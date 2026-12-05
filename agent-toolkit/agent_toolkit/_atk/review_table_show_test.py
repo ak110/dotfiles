@@ -17,19 +17,6 @@ from agent_toolkit._testing.review_table_support import _COMPAT_TRACK, _TRACK, _
 __all__ = ["_isolated_home"]
 
 
-def test_show_can_filter_by_track(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
-    path = tmp_path / "review.tsv"
-    table.init(path)
-    table.add(path, "1", _TRACK, "module.py:10", "統合後指摘")
-    table.add(path, "1", "independent", "module.py:10", "盲検指摘")
-    capsys.readouterr()
-
-    assert table.show(path, track=_TRACK) == 0
-    output = capsys.readouterr().out
-    assert "統合後指摘" in output
-    assert "盲検指摘" not in output
-
-
 def test_show_filters_rows_by_round(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
     path = tmp_path / "review.tsv"
     table.init(path)

@@ -5,7 +5,7 @@ import pathlib
 from typing import TYPE_CHECKING, Any
 
 from agent_toolkit._agents_server import delegation_ownership as ownership
-from agent_toolkit._agents_server import handoff_wait, shared_layout, wait_receipt
+from agent_toolkit._agents_server import shared_layout, shared_roots, wait_legacy
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._common import process_loop_session, session_activity, session_launchers, session_registry, status_reader
 from agent_toolkit._common.next_action import ActionableError
@@ -46,23 +46,43 @@ class ServiceHandoff:
             None,
         )
 
-    def _wait_source(self, parent: str, identifier: str | None = None) -> tuple[str, str]:
+    def _wait_source(self, parent: str, identifier: str) -> tuple[str, str]:
         origin = self.managers.conversations.get(parent)
         if origin is not None:
             root, writer = origin.manager.status_owner()
             if root and writer:
                 return root, writer
         state_root = self.directory.parent.parent
-        if identifier is not None:
-            record = session_registry.resolve(identifier, state_root=state_root)
-            if record.owner_root_session_id is not None:
-                root = record.owner_root_session_id
-                row = status_reader.load_root(root, state_root).sessions.get(identifier, {})
-                if isinstance((writer := row.get("owner_status_file")), str):
-                    return root, writer
-                if root != parent:
-                    return root, f"{parent}.json"
+        record = session_registry.resolve(identifier, state_root=state_root)
+        if record.owner_root_session_id is not None:
+            root = record.owner_root_session_id
+            row = status_reader.load_root(root, state_root).sessions.get(identifier, {})
+            if isinstance((writer := row.get("owner_status_file")), str):
+                return root, writer
+            if root != parent:
+                return root, f"{parent}.json"
         return parent, "root.json"
+
+    def _previous_wait_route(self, previous: str) -> tuple[str, str]:
+        """前任が待機に使った経路を、生きている会話か、待機側と同じ永続索引から復元する。  pyfltr: allow-comment"""
+        origin = self.managers.conversations.get(previous)
+        if origin is not None:
+            root, writer = origin.manager.status_owner()
+            if root and writer:
+                return root, writer
+        try:
+            identity = shared_roots.persisted_wait_identity(previous, self.directory.parent.parent)
+        except (OSError, ValueError) as error:
+            raise ActionableError(
+                f"前任 {previous} の待機の経路を索引から読めないため、移譲を確定していません: {error}",
+                next_action="前任の会話のルート索引と状態ディレクトリの読取権限を確かめ、同じ移譲を再実行する",
+            ) from error
+        if identity is None:
+            raise ActionableError(
+                f"前任 {previous} の待機の経路を確定できないため、移譲を確定していません",
+                next_action="前任の会話のルート索引と書込主体索引を確かめ、同じ移譲を再実行する",
+            )
+        return identity.root_session_id, identity.file_name
 
     async def _check_grandchild(self, successor: str, previous: str, manager: AgentsServerManager) -> None:
         logical = await run_file_operation(ownership.lookup, previous, self.directory.parent.parent)
@@ -119,7 +139,6 @@ class ServiceHandoff:
             targets = sorted(set(recorded.get(predecessor, ())) | local | {row.session_id for row in assigned})
         else:
             targets = [identifier]
-        receipts = wait_receipt.HandoffReceipts(root)
         received = []
         skipped = []
         refresh_statusline = False
@@ -158,17 +177,19 @@ class ServiceHandoff:
                         if existing is None
                         else (existing.source_root, existing.source_writer)
                     )
-                    previous_waiter = await run_file_operation(self._wait_source, previous) if existing is not None else source
-                    async with ownership.lock_wait_route(root, previous_waiter):
-                        wait_stashes = await run_file_operation(
-                            handoff_wait.pending_stashes,
-                            previous_waiter,
-                            target,
-                            root,
-                            owner=previous,
-                            receipts=receipts,
-                            include_received_results=True,
-                        )
+                    # 未案内の終了と通知は移譲前の経路に残り、後任の待機がそこから取り出す。  # pyfltr: allow-comment
+                    # 旧版の後任は所有の行の待機runだけを探すため、前任の経路の退避先を足す。  # pyfltr: allow-comment
+                    previous_waiter = (
+                        await run_file_operation(self._previous_wait_route, previous) if existing is not None else source
+                    )
+                    async with wait_legacy.predecessor_wait_lock(previous_waiter, root):
+                        try:
+                            wait_stashes = await run_file_operation(wait_legacy.pending_stashes, previous_waiter, target, root)
+                        except OSError as error:
+                            raise ActionableError(
+                                f"session {target}の前任の待機runを列挙できないため、移譲を確定していません: {error}",
+                                next_action="前任の状態ディレクトリの読取権限を確かめ、同じ移譲を再実行する",
+                            ) from error
                         refresh_statusline = True
                         result = await run_file_operation(
                             ownership.move,

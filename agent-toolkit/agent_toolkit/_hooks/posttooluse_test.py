@@ -97,16 +97,16 @@ def test_list_response_writes_conversation_root_alias(monkeypatch: pytest.Monkey
 
 
 @pytest.mark.parametrize(
-    ("operation", "structured"),
+    ("operation", "structured", "expected"),
     [
-        ("start", {"session_id": "remote-session", "turn_id": "turn-1", "status": "running"}),
+        ("start", {"session_id": "remote-session", "turn_id": "turn-1", "status": "running"}, {"remote-session"}),
         # 統合前の起動ツール名を公開する従来のサーバーの応答も同じく扱う。
-        ("start_custom", {"session_id": "remote-session", "turn_id": "turn-1", "status": "running"}),
-        ("start_explore", {"session_id": "remote-session", "turn_id": "turn-1", "status": "running"}),
-        ("start_write", {"session_id": "remote-session", "turn_id": "turn-1", "status": "running"}),
-        ("start_shell", {"session_id": "remote-session", "turn_id": "turn-1", "status": "running"}),
-        ("send_message", {"delivery": "reply_started"}),
-        ("send_message", {"delivery": "reply_ambiguous"}),
+        ("start_custom", {"session_id": "remote-session", "turn_id": "turn-1", "status": "running"}, {"remote-session"}),
+        ("start_shell", {"session_id": "remote-session", "turn_id": "turn-1", "status": "running"}, {"remote-session"}),
+        ("send_message", {"delivery": "reply_started"}, {"remote-session"}),
+        ("send_message", {"delivery": "reply_ambiguous"}, {"remote-session"}),
+        # 既存turnへ追送するsteerは、新しい待機対象として登録しない。
+        ("send_message", {"delivery": "steered"}, set()),
     ],
 )
 def test_start_and_reply_register_wait_target_for_caller(
@@ -114,13 +114,13 @@ def test_start_and_reply_register_wait_target_for_caller(
     tmp_path: pathlib.Path,
     operation: str,
     structured: dict[str, object],
+    expected: set[str],
 ) -> None:
     """開始または再開したsessionを、PostToolUseの呼出主体の待機対象へ登録する。"""
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "root-session")
     monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
     monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
     monkeypatch.delenv("CODEX_THREAD_ID", raising=False)
-    monkeypatch.setattr(_POSTTOOLUSE_MODULE, "update_state", lambda *_args: None)
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     tool_input: dict[str, object] = {"session_id": "remote-session"}
     if operation in _agents_server_tool_names.RECORDED_START_OPERATIONS:
@@ -144,7 +144,7 @@ def test_start_and_reply_register_wait_target_for_caller(
         tmp_path,
     )
     assert exit_code == 0
-    assert retained == {"remote-session"}
+    assert retained == expected
     assert error is None
 
 
@@ -234,35 +234,6 @@ def test_any_response_with_root_writes_alias_except_in_delegate(
         assert json.loads(alias.read_text(encoding="utf-8")) == {"version": 1, "root_session_id": "mcp-root"}
 
 
-def test_steer_does_not_register_wait_target(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    """既存turnへ追送するsteerは、新しい待機対象として登録しない。"""
-    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "root-session")
-    monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
-    monkeypatch.setattr(_POSTTOOLUSE_MODULE, "update_state", lambda *_args: None)
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
-
-    exit_code = _POSTTOOLUSE_MODULE.main(
-        json.dumps(
-            {
-                "session_id": "root-session",
-                "cwd": str(tmp_path),
-                "tool_name": "mcp__plugin_agent-toolkit_agents_server__send_message",
-                "tool_input": {"session_id": "remote-session", "prompt": "補足する"},
-                "tool_response": {"structuredContent": {"delivery": "steered"}},
-            }
-        )
-    )
-
-    retained, error = wait_targets.read_wait_targets(
-        "root-session",
-        "root.json",
-        tmp_path,
-    )
-    assert exit_code == 0
-    assert retained == set()
-    assert error is None
-
-
 def test_start_registers_wait_target_for_delegated_caller(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
@@ -271,7 +242,6 @@ def test_start_registers_wait_target_for_delegated_caller(
     monkeypatch.setenv("AGENT_TOOLKIT_DELEGATED_SESSION", "1")
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "delegate-session")
     monkeypatch.delenv("CODEX_THREAD_ID", raising=False)
-    monkeypatch.setattr(_POSTTOOLUSE_MODULE, "update_state", lambda *_args: None)
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
 
     exit_code = _POSTTOOLUSE_MODULE.main(

@@ -15,14 +15,10 @@ _LEGACY_CONTENT = _plan_fixture.legacy_materials_single_file_plan()
 
 _BUG_SECTION = _plan_fixture.inline_bug_section()
 _BUG_FILE_CONTENT = _plan_fixture.bug_file()
-_LEGACY_TABLES_BUG_FILE_CONTENT = _plan_fixture.bug_file(variant=_plan_fixture.BUG_VARIANT_LEGACY_TABLES)
-_LEGACY_BUG_FILE_CONTENT = _plan_fixture.bug_file(variant=_plan_fixture.BUG_VARIANT_LEGACY_STANDALONE)
 
 _HUMAN_MAIN_CONTENT = _plan_fixture.human_main(related_wi=_plan_fixture.WI_FILES)
 _HUMAN_DETAIL_CONTENT = _plan_fixture.human_detail()
 _HUMAN_PARTIAL_ROW = _plan_fixture.WI_ACTION_ROW
-_HUMAN_PARTIAL_REASON = _plan_fixture.WI_ACTION_REASON
-
 _VALID_MAIN_CONTENT = _plan_fixture.two_file_main()
 _VALID_DETAIL_CONTENT = _plan_fixture.two_file_detail()
 

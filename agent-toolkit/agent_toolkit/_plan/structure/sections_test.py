@@ -19,7 +19,6 @@ from agent_toolkit._testing.plan_structure_support import (
     _VALID_DETAIL_CONTENT,
     _VALID_MAIN_CONTENT,
     _canonical_main_content,
-    _origin_check,
 )
 
 pytestmark = pytest.mark.windows
@@ -539,14 +538,6 @@ def test_detail_structure_rejects_bug_section_for_normal_work_type() -> None:
     content = "## バグ調査結果\n\n未使用。\n\n" + _VALID_DETAIL_CONTENT
     errors = plan_sections.check_plan_detail_structure(content, "通常変更")
     assert any(f"`## {_plan_format.PLAN_H2_BUG}`は置かない" in error for error in errors), errors
-
-
-def test_origin_check_needs_no_wi_body(tmp_path: pathlib.Path) -> None:
-    (tmp_path / "inbox").mkdir(parents=True)
-    errors, notices, skips = _origin_check(tmp_path)
-    assert not errors, errors
-    assert not notices, notices
-    assert not skips, skips
 
 
 def test_progress_log_rows_returns_rows_in_document_order() -> None:

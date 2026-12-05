@@ -27,12 +27,13 @@ writes_worktree: false
 
 1. `pending取得結果`を読み、監査の入力を確定する。
    `なし`なら本書「取得」の代替取得を使う。
-   `引き継ぎ記録先`の扱いは`agent-toolkit:process-wi/references/process-wi-review-audit.md`「自動コードレビュー監査担当の起動と受領」に従う。
+   `引き継ぎ記録先`の扱いは`agent-toolkit:process-wi/references/review-audit.md`に従う。
 2. Copilotのレビューは、本書「対象」から「判定済みの記録」までを行う。
-3. Dependabotアラートは、Copilotのレビューの監査を終えた時点で`agent-toolkit:process-wi/references/process-wi-dependabot-audit.md`を読み、その手順で判定する。
+3. Dependabotアラートは、Copilotのレビューの監査を終えた時点で`agent-toolkit:process-wi/references/review-audit.md`を読み、その手順で判定する。
    アラートの分類・却下・記録の条件はこの資料にしか無いためである。
    判定の記録は確認SHA付きで行う。
-   取得・比較・markには同じ確認SHA（通常取得は`dependabot.revision`、代替取得は`default_branch`が指すブランチで固定した完全SHA）を使う。
+   取得・比較・markには同じ確認SHA（`dependabot.revision`）を使う。
+   `pending取得結果`が`なし`の時のDependabotは、`atk review-audit pending`を自ら実行して得る。
    取得に成功した0件は判定対象なしとし、機能無効・権限不足と区別して取得状態を返す。
 4. 却下とmarkの条件は、同じ資料の「却下」「判定したアラートの記録」に従う。
    却下はAPIの終了コード0、応答の`number`の一致と`state=dismissed`を確かめた番号だけを処置完了とし、却下の失敗と未判定はmarkせずに返す。

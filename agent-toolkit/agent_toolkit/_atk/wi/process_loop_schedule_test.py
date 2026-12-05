@@ -4,6 +4,7 @@ import subprocess
 import sys
 import time
 import types
+from collections.abc import Iterator
 from typing import Any
 
 import pytest
@@ -12,7 +13,7 @@ import yaml
 from agent_toolkit import atk
 from agent_toolkit._atk import lane
 from agent_toolkit._atk.config_settings import ConfiguredRepository
-from agent_toolkit._atk.wi import process_loop_log, process_loop_schedule
+from agent_toolkit._atk.wi import process_loop_checks, process_loop_log, process_loop_observe, process_loop_schedule
 from agent_toolkit._common import process_loop_session, state_paths
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.lane_support import _invoke, _selection
@@ -29,11 +30,11 @@ def test_service_observation_keeps_only_shared_service_problems(monkeypatch):
         "CLIが選ぶ隔離領域: 公開バージョンと不一致",
     )
     monkeypatch.setattr(
-        process_loop_schedule.process_tree,
+        process_loop_observe.process_tree,
         "run_with_timeout",
         lambda *_args, **_kwargs: subprocess.CompletedProcess([], 1, stdout="\n".join(rows)),
     )
-    assert process_loop_schedule.observe_service_versions() == rows[1:3]
+    assert process_loop_observe.observe_service_versions() == rows[1:3]
 
 
 def test_background_check_is_reaped_without_waiting_for_next_check(
@@ -41,8 +42,8 @@ def test_background_check_is_reaped_without_waiting_for_next_check(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
-    monkeypatch.setattr(process_loop_schedule, "_atk_command", lambda *_: [sys.executable, "-c", "raise SystemExit(7)"])
-    child = process_loop_schedule._spawn([], tmp_path, "check.log")  # pylint: disable=protected-access
+    monkeypatch.setattr(process_loop_observe, "atk_command", lambda *_: [sys.executable, "-c", "raise SystemExit(7)"])
+    child = process_loop_checks._spawn([], tmp_path, "check.log")  # pylint: disable=protected-access
     try:
         deadline = time.monotonic() + 5
         while child.returncode is None and time.monotonic() < deadline:
@@ -55,14 +56,14 @@ def test_background_check_is_reaped_without_waiting_for_next_check(
 
 def _context(
     *,
-    repositories: tuple[process_loop_schedule.RepositoryObservation, ...] = (),
+    repositories: tuple[process_loop_observe.RepositoryObservation, ...] = (),
     version_mismatches: tuple[str, ...] = (),
     new_work: tuple[tuple[str, str], ...] = (),
-) -> process_loop_schedule.Context:
-    return process_loop_schedule.Context(_START, True, repositories, version_mismatches, new_work)
+) -> process_loop_observe.Context:
+    return process_loop_observe.Context(_START, True, repositories, version_mismatches, new_work)
 
 
-def _kinds(items: list[process_loop_schedule.Item]) -> list[str]:
+def _kinds(items: list[process_loop_observe.Item]) -> list[str]:
     return [item.kind for item in items]
 
 
@@ -77,14 +78,14 @@ def _kinds(items: list[process_loop_schedule.Item]) -> list[str]:
     ],
 )
 def test_rotate_after_three_and_twenty_hours_only_when_rotation_is_supported(elapsed, supported, expected):
-    context = process_loop_schedule.Context(segment_started_at=_START, supports_rotation=supported)
-    items = process_loop_schedule.evaluate(_START + elapsed, context)
+    context = process_loop_observe.Context(segment_started_at=_START, supports_rotation=supported)
+    items = process_loop_observe.evaluate(_START + elapsed, context)
     assert _kinds(items) == ["rotate"] * expected
     assert len({item.id for item in items}) == expected
 
 
-def _repo(count: int, oldest_at: float, oid: str = "a" * 40) -> process_loop_schedule.RepositoryObservation:
-    return process_loop_schedule.RepositoryObservation("repo", count, oid, oldest_at)
+def _repo(count: int, oldest_at: float, oid: str = "a" * 40) -> process_loop_observe.RepositoryObservation:
+    return process_loop_observe.RepositoryObservation("repo", count, oid, oldest_at)
 
 
 @pytest.mark.parametrize(
@@ -93,7 +94,7 @@ def _repo(count: int, oldest_at: float, oid: str = "a" * 40) -> process_loop_sch
 )
 def test_publish_reports_unpublished_integrations_and_whether_the_generic_deadline_passed(count, age, due):
     now = _START + 9500
-    items = process_loop_schedule.evaluate(now, _context(repositories=(_repo(count, now - age),)))
+    items = process_loop_observe.evaluate(now, _context(repositories=(_repo(count, now - age),)))
     assert _kinds(items) == ["publish"]
     assert ("未達" in items[0].text) == (not due)
     assert items[0].id.endswith(f":{int(due)}")
@@ -101,45 +102,78 @@ def test_publish_reports_unpublished_integrations_and_whether_the_generic_deadli
 
 def test_publish_id_changes_only_when_the_state_changes():
     now = _START + 60
-    first = process_loop_schedule.evaluate(now, _context(repositories=(_repo(2, now - 100),)))
-    later = process_loop_schedule.evaluate(now + 60, _context(repositories=(_repo(3, now - 100),)))
-    due = process_loop_schedule.evaluate(now + 9000, _context(repositories=(_repo(3, now - 100),)))
+    first = process_loop_observe.evaluate(now, _context(repositories=(_repo(2, now - 100),)))
+    later = process_loop_observe.evaluate(now + 60, _context(repositories=(_repo(3, now - 100),)))
+    due = process_loop_observe.evaluate(now + 9000, _context(repositories=(_repo(3, now - 100),)))
     assert first[0].id == later[0].id != due[0].id
-    assert not process_loop_schedule.evaluate(now, _context(repositories=(_repo(0, now),)))
+    assert not process_loop_observe.evaluate(now, _context(repositories=(_repo(0, now),)))
 
 
-def test_release_check_repeats_every_thirty_minutes():
-    observation = process_loop_schedule.RepositoryObservation("repo", unreleased_at=_START - 100)
-    ids = [
-        process_loop_schedule.evaluate(_START + offset, _context(repositories=(observation,)))[0].id
-        for offset in (0, 1799, 1800, 3599, 3600)
-    ]
-    assert ids[0] == ids[1] != ids[2] == ids[3] != ids[4]
+@pytest.fixture
+def tokyo_time(monkeypatch):
+    monkeypatch.setenv("TZ", "Asia/Tokyo")
+    time.tzset()
+    yield lambda day, hour, minute=0: time.mktime((2026, 12, day, hour, minute, 0, 0, 0, -1))
+    monkeypatch.undo()
+    time.tzset()
+
+
+def test_release_check_follows_wall_clock_slots(tokyo_time):
+    observation = process_loop_observe.RepositoryObservation("repo", unreleased_at=tokyo_time(4, 9))
+
+    def release_ids(now: float) -> list[str]:
+        items = process_loop_observe.evaluate(now, _context(repositories=(observation,)))
+        return [item.id for item in items if item.kind == "release_check"]
+
+    assert release_ids(tokyo_time(5, 6, 59)) == ["release:repo:20261204-17"]
+    assert release_ids(tokyo_time(5, 7)) == release_ids(tokyo_time(5, 10, 59)) == ["release:repo:20261205-08"]
+    assert release_ids(tokyo_time(5, 11)) == ["release:repo:20261205-12"]
+    assert release_ids(tokyo_time(5, 16)) == release_ids(tokyo_time(6, 6)) == ["release:repo:20261205-17"]
+
+
+def test_release_slot_waits_for_changes_after_cutoff_but_urgent_does_not(tokyo_time):
+    late = process_loop_observe.RepositoryObservation("repo", unreleased_at=tokyo_time(5, 7, 30))
+    slot = process_loop_observe.evaluate(tokyo_time(5, 8), _context(repositories=(late,)))
+    assert [item.kind for item in slot if item.kind == "release_check"] == []
+    urgent = process_loop_observe.RepositoryObservation(
+        "repo", unreleased_at=tokyo_time(5, 7, 30), unreleased_urgent=("20261205-073000-001.md",)
+    )
+    items = process_loop_observe.evaluate(tokyo_time(5, 8), _context(repositories=(urgent,)))
+    items = [item for item in items if item.kind == "release_check"]
+    assert len(items) == 1
+    assert items[0].id.startswith("release:repo:urgent:") and "20261205-073000-001.md" in items[0].text
+
+    def urgent_ids(now: float) -> list[str]:
+        later = process_loop_observe.evaluate(now, _context(repositories=(urgent,)))
+        return [item.id for item in later if item.kind == "release_check" and ":urgent:" in item.id]
+
+    assert urgent_ids(tokyo_time(5, 8, 29)) == [items[0].id]
+    assert urgent_ids(tokyo_time(5, 8, 30)) != [items[0].id]
 
 
 def test_version_mismatch_and_new_work_items_are_stable():
     context = _context(version_mismatches=("agents_server: 不一致",), new_work=(("awi:x.md", "処理可能な新着AWI x.md"),))
-    items = process_loop_schedule.evaluate(_START, context)
+    items = process_loop_observe.evaluate(_START, context)
     assert _kinds(items) == ["version_mismatch", "new_work"]
-    assert items == process_loop_schedule.evaluate(_START + 600, context)
+    assert items == process_loop_observe.evaluate(_START + 600, context)
     assert items[1].id == "new_work:awi:x.md"
 
 
 def test_merge_awis_repeat_without_ordering_other_work():
-    context = process_loop_schedule.Context(
+    context = process_loop_observe.Context(
         _START,
         True,
         version_mismatches=("atk serve: 不一致",),
         new_work=(("awi:m.md", "処理可能な新着AWI m.md"), ("awi:x.md", "処理可能な新着AWI x.md")),
         merges=(("m.md", "github.com/o/r"),),
     )
-    first = process_loop_schedule.evaluate(_START + 60, context)
+    first = process_loop_observe.evaluate(_START + 60, context)
     assert _kinds(first) == ["version_mismatch", "new_work", "merge"]
     assert "m.md" in first[-1].text and "一時停止の対象外" in first[-1].text
     assert "通常の着手順" in first[-1].text
     assert [item.id for item in first if item.kind == "new_work"] == ["new_work:awi:x.md"]
-    same = process_loop_schedule.evaluate(_START + process_loop_schedule.INSPECTION_INTERVAL_SECONDS - 1, context)
-    later = process_loop_schedule.evaluate(_START + process_loop_schedule.INSPECTION_INTERVAL_SECONDS, context)
+    same = process_loop_observe.evaluate(_START + process_loop_observe.INSPECTION_INTERVAL_SECONDS - 1, context)
+    later = process_loop_observe.evaluate(_START + process_loop_observe.INSPECTION_INTERVAL_SECONDS, context)
     assert same[-1].id == first[-1].id
     assert later[-1].id != first[-1].id
 
@@ -167,7 +201,7 @@ def test_observe_merges_selects_inbox_merge_awis_of_loop_targets(monkeypatch, tm
     monkeypatch.setattr(wait, "index_path", lambda notes: notes / "index")
     monkeypatch.setattr(wait, "index_stamp", lambda _path: "stamp-1")
     monkeypatch.setattr(
-        process_loop_schedule, "_configured_repositories", lambda: (types.SimpleNamespace(repo_id="github.com/o/r"),)
+        process_loop_observe, "configured_repositories", lambda: (types.SimpleNamespace(repo_id="github.com/o/r"),)
     )
     state: dict[str, Any] = {}
     assert process_loop_schedule._observe_merges(state) == (("a.md", "github.com/o/r"),)  # pylint: disable=protected-access
@@ -180,10 +214,10 @@ def test_observe_merges_selects_inbox_merge_awis_of_loop_targets(monkeypatch, tm
 def _observed(monkeypatch):
     """外部の照会を差し替え、判定の状態ファイルを実際に読み書きする。  pyfltr: allow-comment"""
     observation = {"repos": (), "versions": ()}
-    monkeypatch.setattr(process_loop_schedule, "host_version", lambda _engine: "1.0.0")
+    monkeypatch.setattr(process_loop_observe, "host_version", lambda _engine: "1.0.0")
     monkeypatch.setattr(process_loop_schedule, "_record_baseline", dict)
-    monkeypatch.setattr(process_loop_schedule, "_configured_repositories", lambda: observation["repos"])
-    monkeypatch.setattr(process_loop_schedule, "observe_service_versions", lambda: observation["versions"])
+    monkeypatch.setattr(process_loop_observe, "configured_repositories", lambda: observation["repos"])
+    monkeypatch.setattr(process_loop_observe, "observe_service_versions", lambda: observation["versions"])
     return observation
 
 
@@ -264,7 +298,7 @@ def test_delivered_ids_are_kept_for_three_sessions():
 
 
 def test_render_stays_within_limit_and_counts_the_rest():
-    items = [process_loop_schedule.Item(f"id{index}", "new_work", "", "長" * 400) for index in range(20)]
+    items = [process_loop_observe.Item(f"id{index}", "new_work", "", "長" * 400) for index in range(20)]
     text = process_loop_schedule.render(items)
     assert len(text) <= process_loop_schedule.RENDER_LIMIT
     assert "ほか" in text and "件は次の配送で示す" in text
@@ -279,6 +313,7 @@ def test_observe_repository_counts_unpublished_wis_and_unreleased_commits(tmp_pa
     work = git_repository.init_repository(tmp_path / "work", initial_branch="main", origin=str(origin), commit_message="init")
     _push_branch(work, "main")
     git_repository.run_git(work, "checkout", "--quiet", "-b", "develop")
+    (work / "published.txt").write_text("公開済み\n", encoding="utf-8")
     git_repository.commit_all(work, "feat: 公開済み\n\nWI: published.md")
     _push_branch(work, "develop")
     git_repository.run_git(work, "fetch", "--quiet", "origin")
@@ -288,12 +323,12 @@ def test_observe_repository_counts_unpublished_wis_and_unreleased_commits(tmp_pa
     git_repository.commit_all(work, "chore: 3")
     git_repository.commit_all(work, "feat: 4\n\nWI: b.md")
     repo = types.SimpleNamespace(worktree=work, branch="develop", key="repo")
-    observed = process_loop_schedule.observe_repository(repo)
+    observed = process_loop_observe.observe_repository(repo)
     assert observed is not None
     assert observed.unpublished_wis == 2
     assert observed.oldest_unpublished == git_repository.git_output(work, "rev-parse", "HEAD~3")
     assert observed.unreleased_at is not None
-    released = process_loop_schedule.observe_repository(types.SimpleNamespace(worktree=work, branch="main", key="repo"))
+    released = process_loop_observe.observe_repository(types.SimpleNamespace(worktree=work, branch="main", key="repo"))
     assert released is not None and released.unreleased_at is None and released.unpublished_wis == 0
 
     notes = tmp_path / "notes"
@@ -303,19 +338,19 @@ def test_observe_repository_counts_unpublished_wis_and_unreleased_commits(tmp_pa
     urgent = "20261202-193800-001.md"
     urgent_path = month / urgent
     urgent_path.write_text("---\ntype: awi\ntarget_repo: repo\npriority: urgent\n---\n", encoding="utf-8")
-    before = process_loop_schedule.observe_repository(repo)
+    before = process_loop_observe.observe_repository(repo)
     assert before is not None and before.unpublished_urgent == ()
     git_repository.commit_all(work, f"fix: 優先\n\nWI: {urgent}")
-    current = process_loop_schedule.observe_repository(repo)
+    current = process_loop_observe.observe_repository(repo)
     assert current is not None and current.oldest_unpublished == observed.oldest_unpublished
     assert current.unpublished_urgent == (urgent,)
     assert observed.oldest_unpublished_at is not None
     now = observed.oldest_unpublished_at + 60
-    previous = process_loop_schedule.Context(now, False, (observed,))
-    active = process_loop_schedule.Context(now, False, (current,))
-    previous_notice = process_loop_schedule.evaluate(now, previous)[0]
-    current_notice = process_loop_schedule.evaluate(now, active)[0]
-    repeat_notice = process_loop_schedule.evaluate(now + 60, active)[0]
+    previous = process_loop_observe.Context(now, False, (observed,))
+    active = process_loop_observe.Context(now, False, (current,))
+    previous_notice = process_loop_observe.evaluate(now, previous)[0]
+    current_notice = process_loop_observe.evaluate(now, active)[0]
+    repeat_notice = process_loop_observe.evaluate(now + 60, active)[0]
     assert previous_notice.id != current_notice.id == repeat_notice.id
     assert urgent in current_notice.text and "未達" in current_notice.text
     assert "優先の根拠と解除条件を確認する" in current_notice.text
@@ -324,13 +359,90 @@ def test_observe_repository_counts_unpublished_wis_and_unreleased_commits(tmp_pa
         "---\ntype: awi\ntarget_repo: repo\npriority: urgent\n---\n## 優先の根拠\n\n公開が止まっている。復旧時に解除する。\n",
         encoding="utf-8",
     )
-    same_priority = process_loop_schedule.observe_repository(repo)
+    same_priority = process_loop_observe.observe_repository(repo)
     assert same_priority is not None
-    updated = process_loop_schedule.evaluate(now, process_loop_schedule.Context(now, False, (same_priority,)))[0]
+    updated = process_loop_observe.evaluate(now, process_loop_observe.Context(now, False, (same_priority,)))[0]
     assert updated == current_notice
     urgent_path.write_text("---\ntype: awi\ntarget_repo: other\npriority: urgent\n---\n", encoding="utf-8")
-    different_target = process_loop_schedule.observe_repository(repo)
+    different_target = process_loop_observe.observe_repository(repo)
     assert different_target is not None and different_target.unpublished_urgent == ()
+    assert current.unreleased_urgent == ()
+    urgent_path.write_text("---\ntype: awi\ntarget_repo: repo\npriority: urgent\n---\n", encoding="utf-8")
+    _push_branch(work, "develop")
+    git_repository.run_git(work, "fetch", "--quiet", "origin")
+    pushed = process_loop_observe.observe_repository(repo)
+    assert pushed is not None and pushed.unreleased_urgent == (urgent,)
+
+
+def test_observe_repository_ignores_release_merged_back_into_develop(tmp_path):
+    origin = git_repository.init_bare_repository(tmp_path / "origin.git")
+    work = git_repository.init_repository(tmp_path / "work", initial_branch="main", origin=str(origin), commit_message="init")
+    git_repository.run_git(work, "branch", "develop")
+    git_repository.commit_all(work, "chore(release): 採番")
+    _push_branch(work, "main")
+    git_repository.run_git(work, "checkout", "--quiet", "develop")
+    git_repository.run_git(work, "merge", "--quiet", "--no-ff", "--no-edit", "main")
+    _push_branch(work, "develop")
+    git_repository.run_git(work, "fetch", "--quiet", "origin")
+    git_repository.run_git(work, "remote", "set-head", "origin", "main")
+    observed = process_loop_observe.observe_repository(types.SimpleNamespace(worktree=work, branch="develop", key="repo"))
+    assert observed is not None and observed.unreleased_at is None
+
+
+def test_unleased_processing_asks_the_orchestrator_once_per_set():
+    now = _START + 60
+    first = process_loop_observe.evaluate(now, process_loop_observe.Context(_START, False, unleased=("a.md",)))
+    (item,) = [item for item in first if item.kind == "unleased_processing"]
+    assert "a.md" in item.text and "atk wi return-to-inbox" in item.text
+    again = process_loop_observe.evaluate(now + 600, process_loop_observe.Context(_START, False, unleased=("a.md",)))
+    assert [entry.id for entry in again if entry.kind == "unleased_processing"] == [item.id]
+    grown = process_loop_observe.evaluate(now, process_loop_observe.Context(_START, False, unleased=("a.md", "b.md")))
+    assert [entry.id for entry in grown if entry.kind == "unleased_processing"] != [item.id]
+
+
+def test_observe_repository_counts_content_only_in_a_merge_resolution(tmp_path):
+    origin = git_repository.init_bare_repository(tmp_path / "origin.git")
+    work = git_repository.init_repository(tmp_path / "work", initial_branch="main", origin=str(origin), commit_message="init")
+    released, candidate = git_repository.diverging_resolutions(work)
+    git_repository.run_git(work, "push", "--quiet", "origin", f"{released}:refs/heads/main", f"{candidate}:refs/heads/develop")
+    git_repository.run_git(work, "checkout", "--quiet", "-b", "develop", candidate)
+    git_repository.run_git(work, "fetch", "--quiet", "origin")
+    git_repository.run_git(work, "remote", "set-head", "origin", "main")
+    observed = process_loop_observe.observe_repository(types.SimpleNamespace(worktree=work, branch="develop", key="repo"))
+    assert observed is not None and observed.unreleased_at is not None
+
+
+def test_release_merged_into_develop_is_published_without_waiting_for_wis(tmp_path):
+    origin = git_repository.init_bare_repository(tmp_path / "origin.git")
+    work = git_repository.init_repository(tmp_path / "work", initial_branch="main", origin=str(origin), commit_message="init")
+    git_repository.run_git(work, "branch", "develop")
+    _push_branch(work, "develop")
+    git_repository.commit_all(work, "chore(release): 採番")
+    _push_branch(work, "main")
+    git_repository.run_git(work, "fetch", "--quiet", "origin")
+    git_repository.run_git(work, "remote", "set-head", "origin", "main")
+    git_repository.run_git(work, "checkout", "--quiet", "develop")
+    repo = types.SimpleNamespace(worktree=work, branch="develop", key="repo")
+    before = process_loop_observe.observe_repository(repo)
+    assert before is not None and before.unpublished_release is None
+    git_repository.run_git(work, "merge", "--quiet", "--no-ff", "--no-edit", "origin/main")
+
+    observed = process_loop_observe.observe_repository(repo)
+
+    release = git_repository.git_output(work, "rev-parse", "origin/main")
+    assert observed is not None and observed.unpublished_wis == 0 and observed.unpublished_release == release
+    assert observed.oldest_unpublished_at is not None
+    now = observed.oldest_unpublished_at + 60
+    publish = [
+        item
+        for item in process_loop_observe.evaluate(now, process_loop_observe.Context(now, False, (observed,)))
+        if item.kind == "publish"
+    ]
+    assert len(publish) == 1 and release in publish[0].id and "期限を待たず" in publish[0].text and "達した" in publish[0].text
+    _push_branch(work, "develop")
+    git_repository.run_git(work, "fetch", "--quiet", "origin")
+    published = process_loop_observe.observe_repository(repo)
+    assert published is not None and published.unpublished_release is None
 
 
 def test_inspection_and_publication_keep_the_integrated_branch_after_lane_cleanup(
@@ -451,7 +563,7 @@ def test_publication_observation_failure_does_not_create_candidate(tmp_path, mon
     git_repository.run_git(work, "worktree", "add", "--track", "-b", "integration", str(integration), "origin/develop")
     git_repository.commit_all(integration, "fix: waiting\n\nWI: 20261203-100634-001.md")
     repo = ConfiguredRepository("demo", work, work / ".git", "develop")
-    checkout = process_loop_schedule.IntegrationCheckout(integration, "integration", tmp_path / "selection.yaml")
+    checkout = process_loop_observe.IntegrationCheckout(integration, "integration", tmp_path / "selection.yaml")
     if failure == "checkout":
         git_repository.run_git(integration, "checkout", "--detach")
     elif failure == "upstream":
@@ -461,11 +573,11 @@ def test_publication_observation_failure_does_not_create_candidate(tmp_path, mon
     elif failure == "remote_ref":
         git_repository.run_git(work, "update-ref", "-d", "refs/remotes/origin/develop")
     else:
-        original_git = process_loop_schedule._git
+        original_git = process_loop_observe.run_git
         monkeypatch.setattr(
-            process_loop_schedule, "_git", lambda cwd, *args: None if args[0] == "log" else original_git(cwd, *args)
+            process_loop_observe, "run_git", lambda cwd, *args: None if args[0] == "log" else original_git(cwd, *args)
         )
-    observed = process_loop_schedule.observe_repository(repo, checkout)
+    observed = process_loop_observe.observe_repository(repo, checkout)
     assert observed.publication is None and not observed.unpublished_wis
     reason = {
         "checkout": "checkout",
@@ -475,7 +587,7 @@ def test_publication_observation_failure_does_not_create_candidate(tmp_path, mon
         "history": "履歴を取得できない",
     }
     assert observed.publication_problem is not None and reason[failure] in observed.publication_problem
-    [notice] = process_loop_schedule.evaluate(_START, process_loop_schedule.Context(_START, False, (observed,)))
+    [notice] = process_loop_observe.evaluate(_START, process_loop_observe.Context(_START, False, (observed,)))
     assert notice.kind == "publication_check" and "公開状況は未確認" in notice.text
 
 
@@ -553,86 +665,88 @@ class _Process:
         return None if self.running else 0
 
     def wait(self) -> int:
-        self.running = False
+        while self.running:
+            time.sleep(0.01)
         return 0
 
 
-def test_inspection_launches_one_process_at_a_time(monkeypatch, tmp_path):
-    launched: list[list[str]] = []
-    processes: list[_Process] = []
+@pytest.fixture(name="popen")
+def _popen(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> Iterator[list[tuple[list[str], pathlib.Path, _Process]]]:
+    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path / "state")
+    monkeypatch.setattr(process_loop_checks, "_inspection", None)
+    monkeypatch.setattr(process_loop_checks, "_alert_checks", {})
+    spawned: list[tuple[list[str], pathlib.Path, _Process]] = []
 
-    def spawn(arguments, cwd, log_name):
-        del cwd, log_name
-        launched.append(arguments)
-        processes.append(_Process())
-        return processes[-1]
+    def popen(command, **kwargs):
+        spawned.append((list(command), kwargs["cwd"], _Process()))
+        return spawned[-1][2]
 
-    monkeypatch.setattr(process_loop_schedule, "_spawn", spawn)
-    monkeypatch.setattr(process_loop_schedule, "_inspection", None)
-    assert process_loop_schedule.launch_inspection(tmp_path)
-    assert not process_loop_schedule.launch_inspection(tmp_path)
-    processes[0].running = False
-    assert process_loop_schedule.launch_inspection(tmp_path)
-    assert launched == [["run-skill", "--args", "inspect", "--work-dir", str(tmp_path), "agent-toolkit:process-loop"]] * 2
+    monkeypatch.setattr(subprocess, "Popen", popen)
+    yield spawned
+    for _, _, process in spawned:
+        process.running = False
 
 
-def test_alert_checks_launch_once_per_worktree_without_overlap(monkeypatch, tmp_path):
+def test_inspection_launches_one_process_at_a_time(popen, tmp_path):
+    assert process_loop_checks.launch_inspection(tmp_path)
+    assert not process_loop_checks.launch_inspection(tmp_path)
+    popen[0][2].running = False
+    assert process_loop_checks.launch_inspection(tmp_path)
+    assert len(popen) == 2
+    assert all(
+        command[-5:] == ["--args", "inspect", "--work-dir", str(tmp_path), "agent-toolkit:process-loop"]
+        for command, *_ in popen
+    )
+
+
+def test_alert_checks_launch_once_per_worktree_without_overlap(monkeypatch, popen, tmp_path):
     first, second = tmp_path / "a", tmp_path / "b"
     repos = [
         types.SimpleNamespace(worktree=first, branch="develop"),
         types.SimpleNamespace(worktree=first, branch="master"),
         types.SimpleNamespace(worktree=second, branch=None),
     ]
-    launched: list[list[str]] = []
-    processes: dict[str, _Process] = {}
-
-    def spawn(arguments, cwd, log_name):
-        del log_name
-        launched.append(arguments)
-        processes[str(cwd)] = _Process()
-        return processes[str(cwd)]
-
-    monkeypatch.setattr(process_loop_schedule, "_configured_repositories", lambda: repos)
-    monkeypatch.setattr(process_loop_schedule, "_spawn", spawn)
-    monkeypatch.setattr(process_loop_schedule, "_alert_checks", {})
-    assert process_loop_schedule.launch_alert_checks() == 2
-    assert launched == [
-        ["wi", "check-alerts", "--periodic", "--target-repo", str(first)],
-        ["wi", "check-alerts", "--periodic", "--target-repo", str(second)],
+    monkeypatch.setattr(process_loop_observe, "configured_repositories", lambda: repos)
+    assert process_loop_checks.launch_alert_checks() == 2
+    assert [(command[-4:], cwd) for command, cwd, _ in popen] == [
+        (["check-alerts", "--periodic", "--target-repo", str(first)], first),
+        (["check-alerts", "--periodic", "--target-repo", str(second)], second),
     ]
-    processes[str(first)].running = False
-    assert process_loop_schedule.launch_alert_checks() == 1
-    assert launched[-1] == ["wi", "check-alerts", "--periodic", "--target-repo", str(first)]
+    popen[0][2].running = False
+    assert process_loop_checks.launch_alert_checks() == 1
+    assert popen[-1][1] == first
 
 
-def test_alert_checks_survive_configuration_error(monkeypatch):
+def test_alert_checks_survive_configuration_error(monkeypatch, popen):
     def broken():
         raise ValueError("登録先のGit作業ツリーを解決できない")
 
-    monkeypatch.setattr(process_loop_schedule, "_configured_repositories", broken)
-    monkeypatch.setattr(process_loop_schedule, "_alert_checks", {})
-    assert process_loop_schedule.launch_alert_checks() == 0
+    monkeypatch.setattr(process_loop_observe, "configured_repositories", broken)
+    assert process_loop_checks.launch_alert_checks() == 0
+    assert not popen
 
 
-def test_review_batch_launch_failure_is_logged_not_raised(monkeypatch, tmp_path):
-    def spawn(*_args):
+def test_review_batch_launch_failure_is_logged_not_raised(monkeypatch, popen, tmp_path):
+    def refuse(*_args, **_kwargs):
         raise OSError("起動できない")
 
-    monkeypatch.setattr(process_loop_schedule, "_spawn", spawn)
-    assert not process_loop_schedule.launch_review_batch(tmp_path)
+    monkeypatch.setattr(subprocess, "Popen", refuse)
+    assert not process_loop_checks.launch_review_batch(tmp_path)
+    assert not popen
 
 
-def test_spawned_children_do_not_inherit_the_orchestrator_identity(monkeypatch, tmp_path):
+def test_spawned_children_do_not_inherit_the_orchestrator_identity(monkeypatch, popen, tmp_path):
     monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
     monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", _SESSION)
     captured: dict[str, Any] = {}
+    popen_fake = subprocess.Popen
 
-    def popen(command, **kwargs):
+    def capture(command, **kwargs):
         captured.update(kwargs, command=command)
-        return _Process()
+        return popen_fake(command, **kwargs)
 
-    monkeypatch.setattr(subprocess, "Popen", popen)
-    process_loop_schedule.launch_review_batch(tmp_path)
+    monkeypatch.setattr(subprocess, "Popen", capture)
+    process_loop_checks.launch_review_batch(tmp_path)
     assert captured["command"][-4:] == ["run-skill", "--args", "batch", "agent-toolkit:review-session"]
     assert "AGENT_TOOLKIT_PROCESS_LOOP_SESSION" not in captured["env"]
     assert "AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID" not in captured["env"]
@@ -654,3 +768,13 @@ def test_public_wait_and_instruct_body_file(tmp_path, capsys):
     assert "レーンの返却が未検収" in capsys.readouterr().out
     with pytest.raises(SystemExit, match="1"):
         atk.main(["wi", "process-loop", "instruct", "本文", "--body-file", str(body)], home=tmp_path)
+
+
+def test_publication_check_identity_follows_the_reason_and_not_the_clock() -> None:
+    def notice(problem: str, now: float) -> str:
+        observation = process_loop_observe.RepositoryObservation("repo", publication_problem=problem)
+        [item] = process_loop_observe.evaluate(now, process_loop_observe.Context(_START, False, (observation,)))
+        return item.id
+
+    assert notice("追跡先が無い", _START) == notice("追跡先が無い", _START + 3600)
+    assert notice("追跡先が無い", _START) != notice("履歴を取得できない", _START)

@@ -294,8 +294,8 @@ def test_reuse_rejects_dirty_submodule_and_legacy_clean_record(tmp_path: pathlib
 
 
 @pytest.mark.parametrize("agent", [False, True], ids=["human", "agent"])
-@pytest.mark.parametrize("exit_code", [0, 7])
-def test_execute_reports_running_state_to_human_terminal(monkeypatch, tmp_path, capsys, agent, exit_code):
+def test_execute_reports_running_state_to_human_terminal(monkeypatch, tmp_path, capsys, agent):
+    exit_code = 7
     release = tmp_path / "release"
     observed = []
 

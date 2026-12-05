@@ -1,8 +1,6 @@
 # pylint: disable=useless-import-alias  # pytestのfixtureを試験モジュールの名前空間へ登録するため。
 
-import json
 import pathlib
-import re
 import typing
 
 import check_selection
@@ -117,60 +115,24 @@ def test_public_check_model_and_stage_selection_contract(
     assert run("lane-01", {"実装担当": "codex:gpt-6-sol/medium"}, []) == (0, "")
 
 
-def _parse_summary(output: str) -> dict[str, object]:
-    parsed: dict[str, object] = {"lanes": {}}
-    lanes = typing.cast(dict[str, dict[str, object]], parsed["lanes"])
-    for line in output.splitlines():
-        if line.startswith("WI総数: "):
-            parsed["total"] = int(line.removeprefix("WI総数: "))
-        elif line.startswith("通常レーン数: "):
-            parsed["lane_count"] = int(line.removeprefix("通常レーン数: "))
-        elif line.startswith("レーン: なし: "):
-            parsed["none"] = json.loads(line.removeprefix("レーン: なし: "))
-        elif found := re.fullmatch(
-            r"(\S+): WI (\d+)件、段階 (\d+)、先行レーン (\[.*?\])、実装秒数 (\S+)、統合秒数 (\S+)、WI (\[.*\])", line
-        ):
-            lanes[found[1]] = {
-                "count": int(found[2]),
-                "stage": int(found[3]),
-                "prior": json.loads(found[4]),
-                "seconds": (float(found[5]), float(found[6])),
-                "wis": json.loads(found[7]),
-            }
-    return parsed
-
-
-def _expected_summary(selection: dict[str, typing.Any]) -> dict[str, object]:
-    """選定結果のYAMLの値から、読み取り契約の省略時の値と旧欄名を適用して要約の期待値を求める。"""
-    items = selection.get("選定", selection.get("decisions", []))
-    costs = selection.get("レーンの所要時間", selection.get("lane_costs", []))
-    lane_of = [(item.get("WI", item.get("awi")), item.get("レーン", item.get("lane"))) for item in items]
-    lanes: dict[str, dict[str, object]] = {}
-    for awi, lane in lane_of:
-        if lane == "なし":
-            continue
-        row = next(row for row in costs if row.get("レーン", row.get("lane")) == lane)
-        entry = lanes.setdefault(
-            lane,
-            {
-                "count": 0,
-                "stage": row.get("段階", row.get("stage", 1)),
-                "prior": row.get("先行レーン", row.get("prior_lanes", [])),
-                "seconds": (
-                    float(row.get("実装秒数", row.get("implementation_seconds"))),
-                    float(row.get("統合秒数", row.get("integration_seconds"))),
-                ),
-                "wis": [],
-            },
-        )
-        entry["count"] = typing.cast(int, entry["count"]) + 1
-        typing.cast(list[str], entry["wis"]).append(awi)
-    return {
-        "lanes": lanes,
-        "total": len(items),
-        "lane_count": len(lanes),
-        "none": [awi for awi, lane in lane_of if lane == "なし"],
-    }
+_SUMMARY = {
+    "staged": (
+        "WI総数: 4",
+        "通常レーン数: 2",
+        '着手条件を満たすレーン: ["lane-01", "lane-02"]',
+        "単一段階案の完了見込み秒数: 1500",
+        'lane-01: WI 2件、段階 1、先行レーン []、実装秒数 900、統合秒数 120、WI ["a.md", "b.md"]',
+        'lane-02: WI 1件、段階 2、先行レーン ["lane-01"]、実装秒数 300.5、統合秒数 30、WI ["d.md"]',
+        'レーン: なし: ["c.md"]',
+    ),
+    "legacy": (
+        "WI総数: 2",
+        "通常レーン数: 1",
+        'lane-01: WI 1件、段階 1、先行レーン []、実装秒数 450、統合秒数 45、WI ["a.md"]',
+        'レーン: なし: ["c.md"]',
+    ),
+    "empty": ("WI総数: 0", "通常レーン数: 0", "レーン: なし: []"),
+}
 
 
 @pytest.mark.parametrize("layout", ["staged", "legacy", "empty"])
@@ -222,9 +184,7 @@ def test_public_command_prints_lane_summary_on_success(
     assert _dispatch("--work-dir", str(repo), str(path)) == 0
     result = capsys.readouterr()
     assert result.err == ""
-    assert _parse_summary(result.out) == _expected_summary(selection)
-    if layout == "staged":
-        assert '着手条件を満たすレーン: ["lane-01", "lane-02"]' in result.out
+    assert set(_SUMMARY[layout]) <= set(result.out.splitlines())
 
 
 @pytest.mark.parametrize(

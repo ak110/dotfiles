@@ -1,6 +1,5 @@
 import os
 import re
-from collections.abc import Mapping
 from dataclasses import dataclass
 from fnmatch import fnmatchcase
 from pathlib import Path
@@ -15,7 +14,6 @@ _TOOLKIT = "agent-toolkit/agent_toolkit"
 _HOOKS = f"{_TOOLKIT}/_hooks"
 _ROLES = f"agent-toolkit/{task_documents.ROLE_DOCUMENT_DIRECTORY}"
 _DOC_ROOTS = ("agent-basics", "agent-toolkit", ".claude/skills")
-_NAME_CHANGES = frozenset({"A", "D", "T"})
 BASICS_SEARCH_SKILLS = ("search", "secret-files")
 ScanMode = Literal["tree", "tracked", "tracked-and-untracked"]
 
@@ -181,14 +179,9 @@ SCANS: dict[str, dict[str, Scan]] = {
     },
     "norm_size_budget_invariant_test.py": {
         "source": Scan(("agent-toolkit/skills",), ("*.md",)),
-        "all-repos": Scan(("agent-toolkit/skills",), ("*all-repos*.md",)),
+        "all-repos": Scan(("agent-toolkit/skills/process-wi",), ("*.md",)),
     },
     "sync_generated_files_invariant_test.py": {"source": Scan(("agent-toolkit/skills",), mode="tracked")},
-    "scripts/verification_scan_rules_test.py": {
-        "source": Scan(
-            names=("*_test.py", "test_*.py"), excluded_directories=("agent-toolkit-codex",), mode="tracked-and-untracked"
-        ),
-    },
 }
 
 
@@ -202,21 +195,3 @@ def scan_files(test_file: str, kind: str = "source", *, repository: Path | None 
 
 def local_import_exists(directory: Path, name: str) -> bool:
     return (directory / f"{name}.py").is_file() or (directory / name).is_dir()
-
-
-def required_scan_tests(changes: Mapping[str, str]) -> list[dict[str, str]]:
-    # 合成結果に存在しない削除・改名前のパスも、ファイルシステムを参照せずに判定する。 pyfltr: allow-comment
-    required = []
-    ordered = sorted(changes.items())
-    for test, scopes in sorted(SCANS.items()):
-        if changes.get(test) == "D":
-            continue
-        for path, status in ordered:
-            matched = [
-                scope for scope in scopes.values() if (not scope.names_only or status in _NAME_CHANGES) and scope.matches(path)
-            ]
-            if matched:
-                what = "内容" if any(not scope.names_only for scope in matched) else "名前・存在"
-                required.append({"test": test, "reason": f"走査対象の{what}の変更: {path} ({status})"})
-                break
-    return required

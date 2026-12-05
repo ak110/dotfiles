@@ -176,6 +176,7 @@ def _launchable_source(
         "from agent_toolkit._agents_server import service\n"
         f"service.__file__ = {str(retained / 'agent_toolkit' / '_agents_server' / 'service.py')!r}\n"
         "service._IDLE_SECONDS = 1.0\n"
+        "service.service_transport._ACCEPT_TIMEOUT_MS = 100\n"
         f"{setup}\n"
         "sys.argv = [sys.argv[0], *sys.argv[-2:]]\n"
         "raise SystemExit(service.main())\n",

@@ -522,26 +522,6 @@ async def test_codex_server_request_marks_target_failed_and_replies(tmp_path: pa
 
 @pytest.mark.usefixtures("agents_server_isolation")
 @pytest.mark.asyncio
-async def test_codex_reader_failure_marks_only_owned_sessions_failed(tmp_path: pathlib.Path) -> None:
-    """reader異常は失敗した接続を所有するactive sessionだけをfailedへ遷移し、別の接続のsessionを変えない。"""
-    async with subject.AppServerManager() as manager:
-        failed_client, other_client = FakeCodexClient(), FakeCodexClient()
-        for session_id, client in (("thread-1", failed_client), ("thread-2", failed_client), ("thread-3", other_client)):
-            manager.sessions[session_id] = state.SessionState(session_id, str(tmp_path), engine="codex")
-            manager._clients[session_id] = cast(Any, client)
-
-        await manager._handle_client_failure(RuntimeError("invalid JSON line"), failed_client)
-
-        owned = [manager.sessions["thread-1"], manager.sessions["thread-2"]]
-        assert {session.status for session in owned} == {"failed"}
-        assert all(session.result_available for session in owned)
-        assert all(session.retention_deadline is not None for session in owned)
-        other = manager.sessions["thread-3"]
-        assert other.status != "failed" and not other.result_available
-
-
-@pytest.mark.usefixtures("agents_server_isolation")
-@pytest.mark.asyncio
 @pytest.mark.parametrize("failure", ["reader", "unknown-request"])
 async def test_codex_connection_failure_preserves_other_engines(tmp_path: pathlib.Path, failure: str) -> None:
     """共有一覧に他engineと保留中Claudeがあっても、Codex接続の失敗はCodexだけを変更する。"""
@@ -560,11 +540,14 @@ async def test_codex_connection_failure_preserves_other_engines(tmp_path: pathli
             ),
             state.SessionState("agy-active", str(tmp_path), engine="agy", turn_id="agy-turn"),
         ]
+        sibling = state.SessionState("codex-sibling", str(tmp_path), engine="codex")
+        other_connection = state.SessionState("codex-other-connection", str(tmp_path), engine="codex")
         client = FakeCodexClient()
-        for session in (active, completed, *others):
+        for session in (active, completed, sibling, other_connection, *others):
             manager.sessions[session.session_id] = session
-        for session in (active, completed):
+        for session in (active, completed, sibling):
             manager._clients[session.session_id] = cast(Any, client)
+        manager._clients[other_connection.session_id] = cast(Any, FakeCodexClient())
         before = [
             (item.status, item.error, item.awaiting_auto_resume, item.result_available, item.pending_result, item.updated_at)
             for item in others
@@ -574,6 +557,8 @@ async def test_codex_connection_failure_preserves_other_engines(tmp_path: pathli
         else:
             await manager._fail_for_request({}, "item/tool/requestUserInput", client)
         assert active.status == "failed" and active.result_available
+        assert sibling.status == "failed" and sibling.result_available and sibling.retention_deadline is not None
+        assert other_connection.status != "failed" and not other_connection.result_available
         assert completed.status == "completed"
         assert [
             (item.status, item.error, item.awaiting_auto_resume, item.result_available, item.pending_result, item.updated_at)

@@ -75,6 +75,10 @@ _ALLOWED_UNRESOLVED_REFERENCE_COUNTS = {
     (f"{_PLUGIN_PREFIX}/agent_toolkit/_atk/commit.py", pathlib.Path("docs/development/audit-sol-2026-11-29.json")): 1,
     (f"{_PLUGIN_PREFIX}/agent_toolkit/_hooks/full_reads.py", pathlib.Path("docs/development/audit-sol-2026-11-29.json")): 1,
     (
+        f"{_PLUGIN_PREFIX}/agent_toolkit/_common/periodic_recheck.py",
+        pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
+    ): 1,
+    (
         f"{_PLUGIN_PREFIX}/agent_toolkit/_hooks/pretooluse/large_reads.py",
         pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
     ): 1,

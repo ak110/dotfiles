@@ -30,8 +30,7 @@
 | 保存済み会話の一覧・検索・選択・発話とツール入力 | 両engineのfixtureを使い、会話を検索・選択して内容を確認する | `browser_sessions_test.py` |
 
 - `atk serve`のブラウザーUI、ブラウザー経由でアクセスされるサーバー側の処理、静的ファイル、実ブラウザーテストを変えたら、`make test-browser`と同じ条件で変更が及ぶ操作を確かめる。
-  レーンの実行と証拠の渡し方は`.claude/skills/develop-dotfiles/references/verification-execution.md`「レーンのブラウザー受入」に従う。
-  必須Chromiumの証拠は `atk lane verify-project` で作成・事前確認し、同じ証拠索引を統合に渡す。
+  レーンでの実行は`.claude/skills/develop-dotfiles/references/verification-execution.md`「レーンのブラウザー受入」に従い、全量と統合の判定はCIの`browser-e2e`が持つ。
   代表操作は選んだテストの入力とassertionへ対応付け、表示だけでなくテストが観測する最終の成果を確かめる。
 - `make setup-browser`（Chromiumとシステム依存パッケージ）と`make setup-pwsh`（Ubuntu/Debian向けPowerShell）は、ユーザーが自分の端末で実行する初期セットアップである。
   エージェントは`make test-browser`の前提の不足を検知したら、システム依存パッケージの導入をユーザーに任せ、不足する前提と未実施の検証項目を報告する。

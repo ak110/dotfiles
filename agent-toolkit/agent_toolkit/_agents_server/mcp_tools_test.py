@@ -223,9 +223,19 @@ async def test_send_message_returns_label_of_delivered_session(
 
 
 @pytest.mark.asyncio
-async def test_public_start_variants_and_send_message_return_minimal_responses(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: pathlib.Path,
+@pytest.mark.parametrize(
+    ("operation", "arguments"),
+    [
+        ("start", {"mode": "delegate", "prompt": "本文", "model_type": "chores"}),
+        ("start", {"mode": "explore", "prompt": "探索"}),
+        ("start", {"mode": "write", "prompt": "定型変更", "model_type": "chores"}),
+        ("start", {"mode": "shell", "command": "make test", "summary_policy": "終了状態"}),
+        ("send_message", {"session_id": "session", "prompt": "続行"}),
+    ],
+    ids=["delegate", "explore", "write", "shell", "send_message"],
+)
+async def test_public_start_and_send_message_return_minimal_responses(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, operation: str, arguments: dict[str, str]
 ) -> None:
     response = {
         "session_id": "session",
@@ -237,62 +247,36 @@ async def test_public_start_variants_and_send_message_return_minimal_responses(
         "root_session_id": "root",
         "label": "担当",
     }
+    started = AsyncMock(return_value=response)
     manager = SimpleNamespace(
         launcher_session_id=lambda: None,
-        start=AsyncMock(return_value=response),
-        start_explore=AsyncMock(return_value=response),
-        start_write=AsyncMock(return_value=response),
-        start_shell=AsyncMock(return_value=response),
+        start=started,
+        start_explore=started,
+        start_write=started,
+        start_shell=started,
         send_message=AsyncMock(
             return_value={"delivery": "replied", "label": "担当", "previous_result": {"status": "completed"}}
         ),
     )
     monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
 
-    identity_fields = {
-        "launch_identity": {
-            "engine": "codex",
-            "model": "model",
-            "effort": "medium",
-            "source": "launch_candidate",
-        },
+    if operation == "send_message":
+        assert await mcp_tools.send_message("session", "続行") == {
+            "delivery": "replied",
+            "label": "担当",
+            "previous_result": {"status": "completed"},
+        }
+        return
+    result = await mcp_tools.start(str(tmp_path), **arguments)
+    if arguments["mode"] == "delegate":
+        assert pathlib.Path(result.pop("handoff_record_path")).is_absolute()
+    assert result == {
+        "session_id": "session",
+        "status": "running",
+        "label": "担当",
+        "root_session_id": "root",
+        "launch_identity": {"engine": "codex", "model": "model", "effort": "medium", "source": "launch_candidate"},
         "observed_identity": None,
-    }
-
-    delegated = await mcp_tools.start(str(tmp_path), mode="delegate", prompt="本文", model_type="chores")
-    assert pathlib.Path(delegated.pop("handoff_record_path")).is_absolute()
-    assert delegated == {
-        "session_id": "session",
-        "status": "running",
-        "label": "担当",
-        "root_session_id": "root",
-        **identity_fields,
-    }
-    assert await mcp_tools.start(str(tmp_path), mode="explore", prompt="探索") == {
-        "session_id": "session",
-        "status": "running",
-        "label": "担当",
-        "root_session_id": "root",
-        **identity_fields,
-    }
-    assert await mcp_tools.start(str(tmp_path), mode="write", prompt="定型変更", model_type="chores") == {
-        "session_id": "session",
-        "status": "running",
-        "label": "担当",
-        "root_session_id": "root",
-        **identity_fields,
-    }
-    assert await mcp_tools.start(str(tmp_path), mode="shell", command="make test", summary_policy="終了状態") == {
-        "session_id": "session",
-        "status": "running",
-        "label": "担当",
-        "root_session_id": "root",
-        **identity_fields,
-    }
-    assert await mcp_tools.send_message("session", "続行") == {
-        "delivery": "replied",
-        "label": "担当",
-        "previous_result": {"status": "completed"},
     }
 
 

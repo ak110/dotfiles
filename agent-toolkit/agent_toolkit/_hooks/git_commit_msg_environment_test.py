@@ -114,11 +114,24 @@ def _hook_environment(tmp_path: pathlib.Path, host_environment: dict[str, str]) 
     environment.update(
         AGENT_TOOLKIT_RUNTIME_DATA=str(tmp_path / "runtime"),
         GIT_CONFIG_PARAMETERS="'color.ui'='never'",
+        # 隔離したホームのuvは導入済みのPythonを探せないため、ホストの導入先を使う。  # pyfltr: allow-comment
+        UV_PYTHON_INSTALL_DIR=_host_python_install_dir(host_environment),
         UV_PYTHON_DOWNLOADS="never",
         UV_OFFLINE="true",
         PYTHONDONTWRITEBYTECODE="1",
     )
     return environment
+
+
+def _host_python_install_dir(host_environment: dict[str, str]) -> str:
+    result = subprocess.run(
+        [str(_uv_path(host_environment)), "python", "dir"],
+        env=host_environment,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return result.stdout.strip()
 
 
 def _uv_path(environment: dict[str, str]) -> pathlib.Path:

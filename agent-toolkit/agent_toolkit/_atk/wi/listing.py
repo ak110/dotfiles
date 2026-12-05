@@ -14,6 +14,7 @@ from collections.abc import Mapping
 from agent_toolkit._atk import config as _config
 from agent_toolkit._atk import config_repositories
 from agent_toolkit._atk import config_settings as _config_settings
+from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.git_sync import has_remote
 from agent_toolkit._atk.wi import background_sync
@@ -21,6 +22,7 @@ from agent_toolkit._atk.wi import branches as _wi_branches
 from agent_toolkit._atk.wi import effect_check as _effect_check
 from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import filters as _wi_filters
+from agent_toolkit._atk.wi import lease as _lease
 from agent_toolkit._atk.wi import observation_record as _wi_observation
 from agent_toolkit._atk.wi import priority as _priority
 from agent_toolkit._atk.wi import progress_source as _progress_source
@@ -473,6 +475,11 @@ def cmd_list(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
         _validate_named_staleness_options(args)
     baseline = _wi_snapshot.read(args.new_since) if getattr(args, "new_since", None) is not None else None
     background_sync.prepare_read(private_notes, skip=args.skip_pull, force=getattr(args, "pull", False))
+    if not args.skip_pull and (
+        (reconciled := _lease.reconcile(private_notes, now=datetime.datetime.now(datetime.UTC), observer=_lease.observer()))
+        and (guidance := _lease.unleased_guidance(reconciled.unleased))
+    ):
+        _outcome.report_warning(guidance[0], next_action=guidance[1])
     if filenames:
         _print_named_staleness(args, private_notes, filenames)
         return
@@ -739,7 +746,7 @@ def _progress_rows(
         and not (entry[4] == WI_TYPE_UWI and not _wi_uwi_scan.is_uwi_answered(entry[2]))
     ]
     new = {entry[0] for entry in _wi_snapshot.new_entries(candidates, baseline)} if baseline is not None else set()
-    started = _wi_snapshot.processing_started(session_id, scope.private_notes) if new else {}
+    started = _lease.held(session_id, scope.private_notes) if new else {}
     with _git_command.timeout_scope(3.0):
         for path, _repo, body, state, kind in candidates:
             source = parse_source(body) or "未指定"
@@ -750,12 +757,8 @@ def _progress_rows(
             if state == WI_STATE_PROCESSING:
                 if path not in new:
                     continue
-                claim = started.get(path.name)
-                if (
-                    not claim
-                    or not scope.revision
-                    or not _progress_source.matches_processing_claim(scope.private_notes, path, body, scope.revision, claim)
-                ):
+                lease_id = started.get(path.name)
+                if not lease_id or _lease.lease_id(body) != lease_id:
                     category = "pending_merge" if source == "implement" and has_branch else "new_wi"
                     why = f"{scope.repository.key} / {path.name}: 着手記録を照合できない（コミット済みWIとの比較）"
                     uncertain[category].append(why)

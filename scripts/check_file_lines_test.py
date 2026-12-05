@@ -1,3 +1,4 @@
+import json
 import pathlib
 import subprocess
 import sys
@@ -7,26 +8,33 @@ import check_file_lines
 import pytest
 from agent_toolkit._testing.git_repository import git_output, init_repository, run_git
 
+_SKILL = "plugin/skills/sample"
+
+
+def _budgets(repository: pathlib.Path, *, default: int = 100, allowances: dict[str, int] | None = None) -> None:
+    path = repository / check_file_lines.BUDGETS_PATH
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"default": default, "targets": {}, "allowances": allowances or {}}), encoding="utf-8")
+
+
+def _skill(repository: pathlib.Path, size: int, *, name: str = _SKILL) -> None:
+    (repository / name / "references").mkdir(parents=True, exist_ok=True)
+    (repository / name / "SKILL.md").write_bytes(b"x" * (size // 2))
+    (repository / name / "references" / "detail.md").write_bytes(b"x" * (size - size // 2))
+
 
 @pytest.mark.parametrize(
     ("name", "content", "expected"),
     [
-        ("file.md", b"x\n" * 250, 0),
-        ("file.md", b"x\n" * 251, 1),
         ("file.py", b"x\n" * 1000, 0),
         ("file.py", b"x\n" * 1001, 1),
-        ("file.md", b"x\n" * 250 + b"last", 0),
-        ("file.md", b"x\n" * 251 + b"last", 1),
-        ("file.md", b"x\r\n" * 250, 0),
-        ("file.md", b"x\r\n" * 251, 1),
-        ("file.md", b"", 0),
+        ("file.py", b"x\r\n" * 1001, 1),
         ("file.py", b"\0" + b"x\n" * 1001, 0),
-        ("日本語 空白.md", b"x\n" * 251, 1),
-        ("rules.md.tmpl", b"x\n" * 250, 0),
-        ("rules.md.tmpl", b"x\n" * 251, 1),
+        ("日本語 空白.py", b"x\n" * 1001, 1),
+        ("notes.md", b"x\n" * 5000, 0),
     ],
 )
-def test_line_boundaries(
+def test_code_lines_and_markdown_outside_skills(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], name: str, content: bytes, expected: int
 ) -> None:
     repository = init_repository(tmp_path)
@@ -36,77 +44,86 @@ def test_line_boundaries(
     assert check_file_lines.check_repository(repository) == expected
     output = capsys.readouterr()
     assert not output.err
-    if expected == 0:
-        assert not output.out
-        return
+    assert output.out.startswith(f"{name}:1: error: ") == bool(expected)
 
-    limit, after = (250, 150) if name.endswith((".md", ".md.tmpl")) else (1000, 600)
-    assert output.out.count("\n") == 1
-    assert output.out.startswith(f"{name}:1: ")
-    for element in (f"{content.count(b'\n')}行", f"{limit}行", f"{after}行", "次の操作"):
-        assert element in output.out
+
+@pytest.mark.parametrize(("size", "expected"), [(100, 0), (101, 1)])
+def test_skill_total_counts_skill_and_references(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], size: int, expected: int
+) -> None:
+    repository = init_repository(tmp_path)
+    _budgets(repository)
+    _skill(repository, size)
+    (repository / _SKILL / "roles").mkdir()
+    (repository / _SKILL / "roles" / "other.md").write_bytes(b"x" * 1000)
+    run_git(repository, "add", ".")
+
+    assert check_file_lines.check_repository(repository) == expected
+    output = capsys.readouterr().out
+    assert (f"{_SKILL}/SKILL.md:1: error: スキルの文書量{size}バイト" in output) == bool(expected)
+    if expected:
+        assert "ファイルを分けずに削除する" in output
+
+
+@pytest.mark.parametrize(
+    ("committed", "staged", "size", "expected", "message"),
+    [
+        (150, 150, 150, 0, "目標100バイトを50バイト超過"),
+        (150, 140, 140, 0, "目標100バイトを40バイト超過"),
+        (150, 160, 150, 1, "許容一覧の"),
+        (None, 150, 150, 1, "なしから150バイトへ増やしている"),
+        (150, 150, 151, 1, "スキルの文書量151バイト"),
+        (150, 150, 90, 1, "許容一覧からこのスキルを外す"),
+    ],
+)
+def test_allowances_only_shrink(
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    committed: int | None,
+    staged: int,
+    size: int,
+    expected: int,
+    message: str,
+) -> None:
+    repository = init_repository(tmp_path)
+    _budgets(repository, allowances={_SKILL: committed} if committed is not None else {})
+    _skill(repository, 50)
+    run_git(repository, "add", ".")
+    run_git(repository, "commit", "-m", "基点")
+    _budgets(repository, allowances={_SKILL: staged})
+    _skill(repository, size)
+    run_git(repository, "add", ".")
+
+    assert check_file_lines.check_repository(repository) == expected
+    assert message in capsys.readouterr().out
+
+
+def test_selected_files_check_only_their_skill_unless_policy_changes(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repository = init_repository(tmp_path)
+    _budgets(repository)
+    _skill(repository, 500)
+    _skill(repository, 10, name="plugin/skills/small")
+    run_git(repository, "add", ".")
+
+    assert check_file_lines.check_repository(repository, [repository / "plugin/skills/small/SKILL.md"]) == 0
+    assert check_file_lines.check_repository(repository, [repository / _SKILL / "references/detail.md"]) == 1
+    assert check_file_lines.check_repository(repository, [repository / check_file_lines.BUDGETS_PATH]) == 1
+    capsys.readouterr()
 
 
 @pytest.mark.parametrize(
     ("attribute", "expected"),
-    [
-        ("linguist-generated", 0),
-        ("linguist-generated=true", 0),
-        ("linguist-vendored", 0),
-        ("-linguist-generated", 1),
-        ("linguist-generated=false", 1),
-    ],
+    [("linguist-generated", 0), ("linguist-vendored", 0), ("-linguist-generated", 1), ("linguist-generated=false", 1)],
 )
 def test_attributes(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], attribute: str, expected: int) -> None:
     repository = init_repository(
-        tmp_path,
-        files={
-            ".gitattributes": f"generated.md {attribute}\nrecord.json linguist-generated\nnotice.md linguist-vendored\n",
-            "generated.md": "x\n" * 251,
-            "record.json": "x\n" * 1001,
-            "notice.md": "x\n" * 251,
-        },
+        tmp_path, files={".gitattributes": f"generated.py {attribute}\n", "generated.py": "x\n" * 1001}
     )
     run_git(repository, "add", ".")
     assert check_file_lines.check_repository(repository) == expected
-    output = capsys.readouterr()
-    assert not output.err
-    assert bool(output.out) is bool(expected)
-    if expected:
-        assert output.out.startswith("generated.md:1:")
-        assert output.out.count("\n") == 1
-
-
-def test_symlink_and_untracked_files(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
-    repository = init_repository(tmp_path)
-    (repository / "untracked.md").write_bytes(b"x\n" * 251)
-    (repository / "link.md").symlink_to("untracked.md")
-    run_git(repository, "add", "link.md")
-    assert check_file_lines.check_repository(repository) == 0
-    output = capsys.readouterr()
-    assert not output.out and not output.err
-
-
-@pytest.mark.parametrize(
-    ("selected", "expected"),
-    [
-        ("[short].md", 0),
-        ("s.md", 1),
-        (".gitattributes", 1),
-        ("nested/.gitattributes", 1),
-        ("pyproject.toml", 1),
-        ("scripts/check_file_lines.py", 1),
-    ],
-)
-def test_selected_paths_keep_repository_wide_checks_for_policy_changes(
-    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], selected: str, expected: int
-) -> None:
-    repository = init_repository(tmp_path, files={"[short].md": "ok\n", "s.md": "x\n" * 251})
-    run_git(repository, "add", ".")
-    assert check_file_lines.check_repository(repository, [repository / selected]) == expected
-    output = capsys.readouterr()
-    assert not output.err
-    assert output.out.startswith("s.md:1:") == bool(expected)
+    assert capsys.readouterr().out.startswith("generated.py:1:") == bool(expected)
 
 
 @pytest.mark.parametrize("query", ["rev-parse", "ls-files", "check-attr"])
@@ -126,13 +143,12 @@ def test_git_query_failure(
     assert check_file_lines.check_repository(repository) == 2
     output = capsys.readouterr()
     assert not output.out
-    assert "Gitの照会に失敗" in output.err
     assert "query failed" in output.err
     assert "次の操作:" in output.err
 
 
 def test_cli_from_subdirectory(tmp_path: pathlib.Path, host_environ) -> None:
-    repository = init_repository(tmp_path, files={"root.md": "x\n" * 251})
+    repository = init_repository(tmp_path, files={"root.py": "x\n" * 1001})
     run_git(repository, "add", ".")
     directory = repository / "nested"
     directory.mkdir()
@@ -147,7 +163,7 @@ def test_cli_from_subdirectory(tmp_path: pathlib.Path, host_environ) -> None:
         timeout=60,
     )
     assert result.returncode == 1
-    assert result.stdout.startswith("root.md:1: error: 251行が上限250行")
+    assert result.stdout.startswith("root.py:1: error: 1001行が上限1000行")
     assert not result.stderr
 
 
@@ -157,42 +173,102 @@ def test_main_outside_git(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatc
     assert check_file_lines.main([]) == 2
     output = capsys.readouterr()
     assert not output.out
-    assert "Gitの照会に失敗" in output.err
     assert "次の操作:" in output.err
 
 
-@pytest.mark.parametrize("case", ["unrelated", "introduced", "worsened", "attribute-removed", "unknown-base"])
-def test_integration_only_exempts_unchanged_over_limit_files(
+@pytest.mark.parametrize("case", ["unrelated", "skill-changed", "code-worsened", "unknown-base"])
+def test_integration_only_exempts_unchanged_overages(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], case: str
 ) -> None:
-    repository = init_repository(
-        tmp_path,
-        files={".gitattributes": "generated.md linguist-generated\n", "known.md": "x\n" * 251, "generated.md": "x\n" * 251},
-        commit_message="統合前",
-    )
+    repository = init_repository(tmp_path, files={"known.py": "x\n" * 1001})
+    _budgets(repository)
+    _skill(repository, 500)
+    run_git(repository, "add", ".")
+    run_git(repository, "commit", "-m", "統合前")
     base = git_output(repository, "rev-parse", "HEAD")
-    if case == "attribute-removed":
-        (repository / ".gitattributes").unlink()
-    elif case in {"introduced", "worsened"}:
-        target = "known.md" if case == "worsened" else "new.md"
-        (repository / target).write_bytes(b"x\n" * 252)
+    if case == "skill-changed":
+        (repository / _SKILL / "references" / "detail.md").write_bytes(b"y" * 300)
+    elif case == "code-worsened":
+        (repository / "known.py").write_bytes(b"x\n" * 1002)
     else:
         (repository / "unrelated.md").write_bytes(b"x\n")
     run_git(repository, "add", "-A")
-    assert check_file_lines.check_repository(repository) == 1
-    capsys.readouterr()
     if case == "unknown-base":
         base = "a" * len(base)
     expected = {"unrelated": 0, "unknown-base": 2}.get(case, 1)
     assert check_file_lines.check_repository(repository, integration_base=base) == expected
-    output = capsys.readouterr()
-    if case == "unknown-base":
-        assert "Gitの照会に失敗" in output.err
-        assert not output.out
-    elif case == "attribute-removed":
-        assert "generated.md:1: error:" in output.out
-    elif case == "worsened":
-        assert "known.md:1: error: 252行" in output.out
+    output = capsys.readouterr().out
+    if case == "unrelated":
+        assert f"{_SKILL}: 統合前から変わらない文書量の上限超過" in output
+        assert "known.py: 統合前から変わらない行数上限超過" in output
+    elif case == "skill-changed":
+        assert f"{_SKILL}/SKILL.md:1: error:" in output
+    elif case == "code-worsened":
+        assert "known.py:1: error: 1002行" in output
+
+
+def _commit_budget_change(repository: pathlib.Path, allowance: int | None, size: int) -> str:
+    _budgets(repository, allowances={_SKILL: allowance} if allowance is not None else {})
+    _skill(repository, size)
+    run_git(repository, "add", ".")
+    run_git(repository, "commit", "-m", "予算を変える")
+    return git_output(repository, "rev-parse", "HEAD")
+
+
+@pytest.mark.parametrize(
+    ("base_allowance", "base_has_budgets", "expected", "message"),
+    [
+        (150, True, 1, "許容一覧のplugin/skills/sampleを150から160バイトへ増やしている"),
+        (170, True, 0, "目標100バイトを60バイト超過"),
+        (None, False, 0, "予算の初回導入"),
+    ],
+)
+def test_committed_allowance_increase_is_checked_against_ci_base(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    base_allowance: int | None,
+    base_has_budgets: bool,
+    expected: int,
+    message: str,
+) -> None:
+    repository = init_repository(tmp_path, files={"README.md": "x\n"})
+    if base_has_budgets:
+        _commit_budget_change(repository, base_allowance, 50)
     else:
-        assert "known.md: 統合前から変わらない行数上限超過" in output.out
-        assert ("new.md:1: error:" in output.out) == (case == "introduced")
+        run_git(repository, "add", ".")
+        run_git(repository, "commit", "-m", "予算の導入前")
+    base = git_output(repository, "rev-parse", "HEAD")
+    _commit_budget_change(repository, 160, 160)
+    monkeypatch.setattr(pathlib.Path, "cwd", lambda: repository)
+
+    assert check_file_lines.main([]) == 0
+    capsys.readouterr()
+    monkeypatch.setenv(check_file_lines.BUDGET_BASE_ENV, base)
+    assert check_file_lines.main([]) == expected
+    assert message in capsys.readouterr().out
+
+
+def test_unknown_budget_base_fails(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+    repository = init_repository(tmp_path, files={"README.md": "x\n"})
+    run_git(repository, "add", ".")
+    run_git(repository, "commit", "-m", "基点")
+    assert check_file_lines.check_repository(repository, budget_base="a" * 40) == 2
+    assert "次の操作:" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("allowance_left", [True, False])
+def test_allowance_for_removed_skill_is_reported(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], allowance_left: bool
+) -> None:
+    repository = init_repository(tmp_path)
+    _budgets(repository, allowances={_SKILL: 150})
+    _skill(repository, 150)
+    run_git(repository, "add", ".")
+    run_git(repository, "commit", "-m", "基点")
+    run_git(repository, "rm", "-r", "--quiet", "--", _SKILL)
+    if not allowance_left:
+        _budgets(repository, allowances={})
+        run_git(repository, "add", ".")
+    assert check_file_lines.check_repository(repository) == int(allowance_left)
+    assert (f"許容一覧の{_SKILL}に対応するスキル" in capsys.readouterr().out) is allowance_left

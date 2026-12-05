@@ -127,7 +127,7 @@ Codexの対象変更はVertex AIへのツール更新の送信方式であり、
 | スキルとプラグインの読み込み | 未導入・未公開と、Code Modeのインラインコマンドが許可待ちになる場合を区別する。`host-claude-code.md`「資料の取得」の実在するrootからの解決は保つ。起動済み委譲先での新規スキルの有効化は未試行。 |
 | Code Mode・MCPの入出力 | 2.1.326で正確なツール名の探索や並行結果の対応に修正が入った。`host-claude-code.md`「Code Modeでのツールの探索と実行結果の回収」が求める公開スキーマ、元の呼び出しと結果の照合は引き続き必要。 |
 | 委譲先の出力と再開 | 2.1.325の出力量・上限到達後の応答の修正を、`agent-toolkit:host-claude-code/references/delegation.md`「結果の受け取り方」と比較した。通知だけでは作業完了を示さない。圧縮後の復元は `work-contract.md` の既存手順を保つ。 |
-| WorktreeCreate | `agent-toolkit:process-wi/references/process-wi-lane-resources.md` はhookが返した作業ツリーのパスを所有登録へ保存する。2.1.325での起動契機・実パスの修正はこの契約を変えない。 |
+| WorktreeCreate | `agent-toolkit:process-wi/references/orchestration.md` はhookが返した作業ツリーのパスを所有登録へ保存する。2.1.325での起動契機・実パスの修正はこの契約を変えない。 |
 | HTTP hook | `agent-basics:agent-document-standards/references/claude-hooks.md`「hookスクリプトの基本プロトコル」は通信・実行失敗の `onFailure` と判定結果の拒否を区別する。履歴の設定修正から組織設定の実効値までは判断しない。 |
 | Stop hookと目標 | 2.1.326でStop hook実行中の目標変更が失われる不具合が修正された。提案: 目標を変更した時は、ターンの終了通知でなく、再開後に保持された目標を確認する。 |
 | 管理設定のPreToolUse拒否 | 拒否をテレメトリーへ記録する修正は、`agent-basics:agent-document-standards/references/claude-hooks.md`「出力フィールドの使い分け」の拒否を送る条件を変えない。観測時は管理設定側の拒否も区別する。 |

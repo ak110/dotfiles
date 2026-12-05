@@ -95,7 +95,6 @@
    Codexなら本書「送信」と同じく非同期受付へ渡す。
    拒否された時は、診断が示す項目と指示に従って再発行する。
 5. 返った`session_id`を`atk agents wait`で観測する。
-   Claude Codeでは、初回の`start`の処理の中でagent-toolkitのmod（会話のイベントを処理するhooks module、host-claude-code「待機中の定期再確認と背景転換」）が定期の再確認を設定し、その結果が`start`の返却の後に通知される。
 
 ### 軽量の起動
 

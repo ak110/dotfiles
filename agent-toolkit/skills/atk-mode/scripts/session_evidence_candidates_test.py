@@ -7,28 +7,13 @@ import pytest
 import session_evidence_candidates as evidence_candidates
 import session_evidence_hook_notices as evidence_hook_notices
 import session_review_evidence as evidence
+from agent_toolkit._testing.session_evidence_support import failed_tool_event, hook_notice_event, warning_event
 
 
 def test_candidate_events_excludes_hook_notices_without_tag() -> None:
     hook_notices = [
-        {
-            "kind": "hook-notice",
-            "record": "main",
-            "line": 1,
-            "text": "規範本文の配送",
-            "hook": None,
-            "hook_name": "SessionStart",
-            "tag": None,
-        },
-        {
-            "kind": "hook-notice",
-            "record": "main",
-            "line": 2,
-            "text": "遮断",
-            "hook": "agent-toolkit/pretooluse",
-            "hook_name": "PreToolUse:Bash",
-            "tag": "block",
-        },
+        hook_notice_event(1, "規範本文の配送", hook=None, hook_name="SessionStart", tag=None),
+        hook_notice_event(2, "遮断", tag="block"),
     ]
 
     candidates = evidence_candidates._candidate_events([], [], hook_notices)  # pylint: disable=protected-access
@@ -42,17 +27,7 @@ def test_candidate_events_reports_no_detail_budget_exclusion_without_omitted_not
 
     値0の区分が残ると、`candidates.md`の「候補から除いた件数」が除外の起きたように読める。
     """
-    hook_notices = [
-        {
-            "kind": "hook-notice",
-            "record": "main",
-            "line": 3,
-            "text": "遮断",
-            "hook": "pretooluse",
-            "hook_name": "PreToolUse:Bash",
-            "tag": "block",
-        }
-    ]
+    hook_notices = [hook_notice_event(3, "遮断", hook="pretooluse", tag="block")]
 
     candidates = evidence_candidates._candidate_events([], [], hook_notices)  # pylint: disable=protected-access
 
@@ -63,24 +38,10 @@ def test_candidate_events_reports_no_detail_budget_exclusion_without_omitted_not
 def test_candidate_events_assigns_shared_locator_to_hook_notice() -> None:
     """hook通知と同じ位置の失敗は、発生源ごとの限定を持つhook通知として扱う。"""
     timeline = [
-        {
-            "kind": "failed-tool",
-            "record": "main",
-            "line": 3,
-            "tool": "toolu_01",
-            "text": "PreToolUse:Bash hook error: 遮断",
-        },
+        failed_tool_event(3, "PreToolUse:Bash hook error: 遮断", tool="toolu_01"),
     ]
     hook_notices = [
-        {
-            "kind": "hook-notice",
-            "record": "main",
-            "line": 3,
-            "text": "遮断",
-            "hook": "agent-toolkit/pretooluse",
-            "hook_name": "PreToolUse:Bash",
-            "tag": "block",
-        },
+        hook_notice_event(3, "遮断", tag="block"),
     ]
 
     candidates = evidence_candidates._candidate_events(timeline, [], hook_notices)  # pylint: disable=protected-access
@@ -93,15 +54,7 @@ def test_candidate_events_assigns_shared_locator_to_hook_notice() -> None:
 def test_candidate_events_separates_block_reasons_after_shared_long_prefix() -> None:
     prefix = "処理対象の検査 " * 15
     notices = [
-        {
-            "kind": "hook-notice",
-            "record": "main",
-            "line": line,
-            "text": f"{prefix} block: {reason}",
-            "hook": "agent-toolkit/pretooluse",
-            "hook_name": "PreToolUse:Bash",
-            "tag": "block",
-        }
+        hook_notice_event(line, f"{prefix} block: {reason}", tag="block")
         for line, reason in [
             (10, "対象ファイルが未読"),
             (11, "対象ファイルが未読"),
@@ -123,42 +76,18 @@ def test_candidate_events_aggregates_each_kind_and_preserves_all_locators() -> N
     位置が重複する警告とhook通知は、先に走査するhook通知の候補として一度だけ数える。
     """
     timeline = [
-        {"kind": "failed-tool", "record": "main", "line": 2, "tool": "Bash", "text": "失敗A\n詳細1"},
-        {"kind": "failed-tool", "record": "main", "line": 5, "tool": "Bash", "text": "失敗A\n詳細1"},
+        failed_tool_event(2, "失敗A\n詳細1", tool="Bash"),
+        failed_tool_event(5, "失敗A\n詳細1", tool="Bash"),
     ]
     warnings = [
-        {"kind": "warning", "record": "main", "line": 7, "text": "警告  A"},
-        {"kind": "warning", "record": "main", "line": 8, "text": "警告 A"},
-        {"kind": "warning", "record": "main", "line": 12, "text": "警告 A"},
+        warning_event(7, "警告  A"),
+        warning_event(8, "警告 A"),
+        warning_event(12, "警告 A"),
     ]
     hook_notices = [
-        {
-            "kind": "hook-notice",
-            "record": "main",
-            "line": 8,
-            "text": "警告 A",
-            "hook": "agent-toolkit/pretooluse",
-            "hook_name": "PreToolUse:Bash",
-            "tag": "block",
-        },
-        {
-            "kind": "hook-notice",
-            "record": "main",
-            "line": 9,
-            "text": "遮断",
-            "hook": "agent-toolkit/pretooluse",
-            "hook_name": "PreToolUse:Bash",
-            "tag": "block",
-        },
-        {
-            "kind": "hook-notice",
-            "record": "main",
-            "line": 10,
-            "text": "通知",
-            "hook": "agent-toolkit/pretooluse",
-            "hook_name": "PreToolUse:Bash",
-            "tag": "notice",
-        },
+        hook_notice_event(8, "警告 A", tag="block"),
+        hook_notice_event(9, "遮断", tag="block"),
+        hook_notice_event(10, "通知", tag="notice"),
     ]
 
     candidates = evidence_candidates._candidate_events(timeline, warnings, hook_notices)  # pylint: disable=protected-access
@@ -181,8 +110,8 @@ def test_candidate_events_aggregates_each_kind_and_preserves_all_locators() -> N
 
 
 def test_candidate_events_keeps_distinct_kinds_at_the_same_locator() -> None:
-    timeline = [{"kind": "failed-tool", "record": "main", "line": 4, "text": "実行失敗"}]
-    warnings = [{"kind": "warning", "record": "main", "line": 4, "text": "実行時警告"}]
+    timeline = [failed_tool_event(4, "実行失敗")]
+    warnings = [warning_event(4, "実行時警告")]
 
     candidates = evidence_candidates._candidate_events(timeline, warnings, [])  # pylint: disable=protected-access
 
@@ -195,8 +124,8 @@ def test_candidate_events_classifies_hook_failures_from_the_reason_after_the_com
     """hook起動コマンドが同じでも、後続の遮断理由が異なる失敗を別候補にする。"""
     prefix = "PreToolUse:Bash hook error: [uv run --project /plugin --locked hook.py]: "
     timeline = [
-        {"kind": "failed-tool", "record": "main", "line": 2, "text": prefix + "再帰検索は除外設定を反映しない"},
-        {"kind": "failed-tool", "record": "main", "line": 3, "text": prefix + "python -cへ複数文を渡している"},
+        failed_tool_event(2, prefix + "再帰検索は除外設定を反映しない"),
+        failed_tool_event(3, prefix + "python -cへ複数文を渡している"),
     ]
 
     candidates = evidence_candidates._candidate_events(timeline, [], [])  # pylint: disable=protected-access
@@ -209,8 +138,8 @@ def test_candidate_events_classifies_hook_failures_from_the_reason_after_the_com
 def test_candidate_events_keeps_hook_failure_bodies_distinct_after_long_shared_prefix() -> None:
     prefix = "PreToolUse:Bash hook error: [hook.py]: " + "共通の診断" * 20
     timeline = [
-        {"kind": "failed-tool", "record": "main", "line": 2, "text": prefix + "。原因A"},
-        {"kind": "failed-tool", "record": "main", "line": 3, "text": prefix + "。原因B"},
+        failed_tool_event(2, prefix + "。原因A"),
+        failed_tool_event(3, prefix + "。原因B"),
     ]
 
     candidates = evidence_candidates._candidate_events(timeline, [], [])  # pylint: disable=protected-access
@@ -220,7 +149,7 @@ def test_candidate_events_keeps_hook_failure_bodies_distinct_after_long_shared_p
 
 
 def test_candidate_events_counts_only_identical_candidate_identity_as_duplicate() -> None:
-    event = {"kind": "warning", "record": "main", "line": 8, "text": "同じ警告"}
+    event = warning_event(8, "同じ警告")
 
     candidates = evidence_candidates._candidate_events([], [event, dict(event)], [])  # pylint: disable=protected-access
 
@@ -230,38 +159,16 @@ def test_candidate_events_counts_only_identical_candidate_identity_as_duplicate(
 
 def test_failed_tools_distinguish_operation_and_full_diagnostic() -> None:
     timeline = [
-        {
-            "kind": "failed-tool",
-            "record": "main",
-            "line": 2,
-            "text": "Exit code 1\n原因A",
-            "tool_name": "Bash",
-            "operation": json.dumps({"command": "git push --dry-run --porcelain"}),
-        },
-        {
-            "kind": "failed-tool",
-            "record": "main",
-            "line": 3,
-            "text": "Exit code 1\n原因B",
-            "tool_name": "Bash",
-            "operation": json.dumps({"command": "git push --dry-run --porcelain"}),
-        },
-        {
-            "kind": "failed-tool",
-            "record": "main",
-            "line": 4,
-            "text": "Exit code 1\n原因A",
-            "tool_name": "Bash",
-            "operation": json.dumps({"command": "git grep needle"}),
-        },
-        {
-            "kind": "failed-tool",
-            "record": "main",
-            "line": 5,
-            "text": "Exit code 1\n原因A",
-            "tool_name": "Bash",
-            "operation": json.dumps({"command": "git push --dry-run --porcelain"}),
-        },
+        failed_tool_event(
+            2, "Exit code 1\n原因A", tool_name="Bash", operation=json.dumps({"command": "git push --dry-run --porcelain"})
+        ),
+        failed_tool_event(
+            3, "Exit code 1\n原因B", tool_name="Bash", operation=json.dumps({"command": "git push --dry-run --porcelain"})
+        ),
+        failed_tool_event(4, "Exit code 1\n原因A", tool_name="Bash", operation=json.dumps({"command": "git grep needle"})),
+        failed_tool_event(
+            5, "Exit code 1\n原因A", tool_name="Bash", operation=json.dumps({"command": "git push --dry-run --porcelain"})
+        ),
     ]
 
     candidates = evidence_candidates._candidate_events(timeline, [], [])  # pylint: disable=protected-access
@@ -288,19 +195,15 @@ def test_hook_notice_keeps_outer_reasons_and_ignores_nested_delivery_tag() -> No
 
 def _hook_failure(line: int, tool: str, reason: str, *, tag: str = "block") -> dict[str, object]:
     """hookが遮断したツール呼び出しの失敗記録を返す。"""
-    return {
-        "kind": "failed-tool",
-        "record": "main",
-        "line": line,
-        "tool": f"toolu_{line}",
-        "tool_name": tool,
-        "operation": "{}",
-        "text": (
-            f"PreToolUse:{tool} hook error: [uv run hook.py pretooluse]: "
-            f'<agent-toolkit-auto-inserted source="agent-toolkit/pretooluse" kind="{tag}">'
-            f"blocked: {reason}</agent-toolkit-auto-inserted>"
-        ),
-    }
+    return failed_tool_event(
+        line,
+        f"PreToolUse:{tool} hook error: [uv run hook.py pretooluse]: "
+        f'<agent-toolkit-auto-inserted source="agent-toolkit/pretooluse" kind="{tag}">'
+        f"blocked: {reason}</agent-toolkit-auto-inserted>",
+        tool=f"toolu_{line}",
+        tool_name=tool,
+        operation="{}",
+    )
 
 
 def test_candidate_events_bounds_hook_failures_with_hook_notices_and_keeps_rare_tools() -> None:
@@ -327,27 +230,18 @@ def test_candidate_events_bounds_hook_failures_with_hook_notices_and_keeps_rare_
 def test_candidate_events_merges_warnings_and_repeats_into_the_originating_hook_notice() -> None:
     session_ids = ["83adb05b-c346-4d6a-9bf7-0dd7016c18ec", "67b0dc56-6a64-4606-8a3b-229829a56427"]
     notices = [
-        {
-            "kind": "hook-notice",
-            "record": "main",
-            "line": 10 + index,
-            "text": evidence_hook_notices._normalize_candidate_kind_text(  # pylint: disable=protected-access
+        hook_notice_event(
+            10 + index,
+            evidence_hook_notices._normalize_candidate_kind_text(  # pylint: disable=protected-access
                 f"`atk agents wait`は位置引数を受理しない。対象: {session_id}"
             ),
-            "hook": "agent-toolkit/pretooluse",
-            "hook_name": "PreToolUse:Bash",
-            "tag": "warn",
-        }
+            tag="warn",
+        )
         for index, session_id in enumerate(session_ids)
     ]
     warnings = [
-        {
-            "kind": "warning",
-            "record": "main",
-            "line": 20,
-            "text": f"`atk agents wait`は位置引数を受理しない。対象: {session_ids[0]}",
-        },
-        {"kind": "warning", "record": "main", "line": 21, "text": "無関係な警告の本文である"},
+        warning_event(20, f"`atk agents wait`は位置引数を受理しない。対象: {session_ids[0]}"),
+        warning_event(21, "無関係な警告の本文である"),
     ]
 
     candidates = evidence_candidates._candidate_events([], warnings, notices)  # pylint: disable=protected-access
@@ -387,16 +281,8 @@ def test_candidate_events_counts_a_hook_notice_and_its_warning_line_once(body: s
     key = evidence_hook_notices._hook_notice_keys(  # pylint: disable=protected-access
         f'<atk-auto source="pretooluse" kind="warn">{body}</atk-auto>', "PreToolUse:Bash"
     )[0]
-    notice = {
-        "kind": "hook-notice",
-        "record": "main",
-        "line": 3,
-        "text": key.kind_text,
-        "hook": key.hook,
-        "hook_name": key.hook_name,
-        "tag": key.tag,
-    }
-    warning = {"kind": "warning", "record": "main", "line": 3, "text": " ".join(body.split())}
+    notice = hook_notice_event(3, key.kind_text, hook=key.hook, hook_name=key.hook_name, tag=key.tag)
+    warning = warning_event(3, " ".join(body.split()))
 
     candidates = evidence_candidates._candidate_events([], [warning], [notice])  # pylint: disable=protected-access
 
@@ -416,15 +302,7 @@ def test_candidate_events_does_not_spend_hook_budget_on_repeat_summaries() -> No
         ("別の検査Dに該当した。", 4),
     ]
     notices = [
-        {
-            "kind": "hook-notice",
-            "record": "main",
-            "line": index * 10 + repeat,
-            "text": text,
-            "hook": "agent-toolkit/pretooluse",
-            "hook_name": "PreToolUse:Bash",
-            "tag": "warn",
-        }
+        hook_notice_event(index * 10 + repeat, text, tag="warn")
         for index, (text, count) in enumerate(variants)
         for repeat in range(count)
     ]
@@ -438,28 +316,12 @@ def test_candidate_events_does_not_spend_hook_budget_on_repeat_summaries() -> No
 
 def test_candidate_events_excludes_wi_body_style_diagnostics() -> None:
     warnings = [
-        {
-            "kind": "warning",
-            "record": "main",
-            "line": 1,
-            "text": (
-                '警告: WI本文の表記診断: 入力元="原稿.md" 論理本文:80:88: '
-                "口語表現 例示語（候補: 置換語） | 文脈: 前【例示語】後"
-            ),
-        },
-        {
-            "kind": "warning",
-            "record": "main",
-            "line": 2,
-            "text": '警告: WI本文の表記診断: 入力元="エディター入力" 論理本文:3:5: ダッシュ — | 文脈: 前【—】後',
-        },
-        {
-            "kind": "warning",
-            "record": "main",
-            "line": 3,
-            "text": "警告: WI本文の表記診断: 2件\n標準エラー保存先: /tmp/diagnostics/stderr.txt",
-        },
-        {"kind": "warning", "record": "main", "line": 4, "text": "警告: 設定キー`model`の候補はありません。本文:1:1の口語表現"},
+        warning_event(
+            1, '警告: WI本文の表記診断: 入力元="原稿.md" 論理本文:80:88: 口語表現 例示語（候補: 置換語） | 文脈: 前【例示語】後'
+        ),
+        warning_event(2, '警告: WI本文の表記診断: 入力元="エディター入力" 論理本文:3:5: ダッシュ — | 文脈: 前【—】後'),
+        warning_event(3, "警告: WI本文の表記診断: 2件\n標準エラー保存先: /tmp/diagnostics/stderr.txt"),
+        warning_event(4, "警告: 設定キー`model`の候補はありません。本文:1:1の口語表現"),
     ]
 
     candidates = evidence_candidates._candidate_events([], warnings, [])  # pylint: disable=protected-access

@@ -22,7 +22,6 @@ from agent_toolkit._atk.wi.formatters import NewWorkItem
 from agent_toolkit._atk.wi.listing import ProgressWiSnapshot
 from agent_toolkit._common import session_state
 from agent_toolkit._common.delegated_session import OWNER_SESSION_ENV
-from agent_toolkit._common.periodic_recheck import PERIODIC_RECHECK_MARKER
 from agent_toolkit._hooks import notice as notice_module
 from agent_toolkit._hooks import progress_self_check
 from agent_toolkit._testing import fork_runner as _fork_runner
@@ -107,15 +106,6 @@ def test_first_observation_records_start_without_notice() -> None:
     sid = _session_id()
     assert progress_self_check.claim_notice({"session_id": sid}, now=1000.0) is None
     assert _entries(sid) == {"main": {"started_at": 1000.0, "last_notified_at": 1000.0}}
-
-
-def test_periodic_recheck_absorbs_one_minute_of_clock_jitter() -> None:
-    sid = _session_id()
-    payload = {"session_id": sid}
-    assert progress_self_check.claim_notice(payload, now=1000.0) is None
-    early = 1000.0 + _INTERVAL - 1
-    assert progress_self_check.claim_notice(payload, now=early) is None
-    assert progress_self_check.claim_notice(payload, now=early, periodic_recheck=True) is not None
 
 
 @pytest.mark.parametrize("mode", ["mixed", "empty", "failure", "delegated"])
@@ -273,9 +263,6 @@ def test_progress_recheck_distinguishes_transfer_receipt_wait_and_lost_evidence(
     assert "対象・担当の対応を確かめる" in recheck(1202.0)[0]
 
 
-_SEND_TOOL = "mcp__plugin_agent-toolkit_agents_server__send_to_user"
-
-
 def _due_notice(sid: str, *, agent: str | None = None) -> str:
     now = time.time()
     payload = {"session_id": sid, **({"agent_id": agent} if agent else {})}
@@ -283,12 +270,6 @@ def _due_notice(sid: str, *, agent: str | None = None) -> str:
     generated = progress_self_check.claim_notice(payload, now=now)
     assert generated is not None
     return generated
-
-
-def _report_hook(subcommand: str, payload: dict) -> dict:
-    result = _run_hook_in_process(subcommand, payload)
-    assert result.returncode in (0, 2), result.stderr
-    return json.loads(result.stdout) if result.stdout else {}
 
 
 @pytest.mark.parametrize(
@@ -347,28 +328,6 @@ def test_progress_notice_checks_records_and_warns_only_about_owned_long_contract
         assert own.read_bytes() == content
 
 
-@pytest.mark.parametrize("tool", [_SEND_TOOL, "mcp__agent-toolkit__send_to_user"])
-def test_received_check_notice_does_not_block_a_report_without_time_estimate(tool: str) -> None:
-    sid = _session_id()
-    notice_module.record_delivery(_due_notice(sid))
-    payload = {
-        "session_id": sid,
-        "tool_name": tool,
-        "hook_event_name": "PreToolUse",
-        "tool_input": {"message": "対象試験が終了0。公開後のCIは未確認。"},
-    }
-
-    response = _report_hook("pretooluse", payload)
-    assert response.get("hookSpecificOutput", {}).get("permissionDecision") != "deny"
-
-
-def test_in_process_subagent_notice_does_not_require_user_report() -> None:
-    generated = _due_notice(_session_id(), agent="subagent-1")
-    assert "委譲元の判断が必要な差は直上へ通知" in generated
-    assert "引き継ぎ記録" not in generated
-    assert "完了見込み" not in generated
-
-
 def test_parallel_claim_of_the_same_subject_is_suppressed() -> None:
     sid = _session_id()
     _seed(sid, "main", started_at=0.0, last_notified_at=0.0)
@@ -394,15 +353,6 @@ def test_notice_reports_elapsed_time_since_session_start(elapsed_seconds: int, e
     assert notice is not None and f"この主体の初回観測から{expected}たった。" in notice
     assert "前回の通知から30分たった" in notice
     assert "+00:00" not in notice
-
-
-def test_agents_in_same_session_have_independent_timers() -> None:
-    sid = _session_id()
-    _seed(sid, "main", started_at=0.0, last_notified_at=0.0)
-    now = float(_INTERVAL * 2)
-    assert progress_self_check.claim_notice({"session_id": sid, "agent_id": "sub-1"}, now=now) is None
-    assert progress_self_check.claim_notice({"session_id": sid}, now=now) is not None
-    assert _entries(sid)["sub-1"] == {"started_at": now, "last_notified_at": now}
 
 
 @pytest.mark.parametrize("now", [86399.0, 86400.0])
@@ -464,10 +414,13 @@ _POSTTOOLUSE_PAYLOAD = {
         ("posttooluse", _POSTTOOLUSE_PAYLOAD),
         (
             "user_prompt_submit",
-            {"hook_event_name": "UserPromptSubmit", "prompt": f"{PERIODIC_RECHECK_MARKER}\n確認する。\n</atk-auto>"},
+            {
+                "hook_event_name": "UserPromptSubmit",
+                "prompt": "<task-notification>\n<status>completed</status>\n</task-notification>",
+            },
         ),
     ],
-    ids=["posttooluse", "periodic-recheck"],
+    ids=["posttooluse", "task-notification"],
 )
 def test_hooks_attach_notice_only_after_interval(subcommand: str, payload: dict) -> None:
     sid = _session_id()
@@ -509,7 +462,10 @@ def test_mixed_event_sequence_keeps_the_period_across_cycles(monkeypatch: pytest
         ("posttooluse", _POSTTOOLUSE_PAYLOAD),
         (
             "user_prompt_submit",
-            {"hook_event_name": "UserPromptSubmit", "prompt": f"{PERIODIC_RECHECK_MARKER}\n確認する。\n</atk-auto>"},
+            {
+                "hook_event_name": "UserPromptSubmit",
+                "prompt": "<task-notification>\n<status>completed</status>\n</task-notification>",
+            },
         ),
     ]
     notified: list[float] = []
@@ -524,17 +480,17 @@ def test_mixed_event_sequence_keeps_the_period_across_cycles(monkeypatch: pytest
     assert notified == [10_000.0 + 1800.0]
 
 
-def test_two_periodic_prompts_notify_just_before_the_normal_due_time(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_two_wait_returns_notify_just_before_the_normal_due_time(monkeypatch: pytest.MonkeyPatch) -> None:
     sid = _session_id()
     clock = {"now": 10_000.0}
     monkeypatch.setattr(progress_self_check.time, "time", lambda: clock["now"])
     _seed(sid, "main", started_at=clock["now"], last_notified_at=clock["now"])
-    periodic = {"session_id": sid, "prompt": f"{PERIODIC_RECHECK_MARKER}\n確認する。\n</atk-auto>"}
+    wait_return = {"session_id": sid, "prompt": "<task-notification>\n<status>completed</status>\n</task-notification>"}
     for index in range(2):
         clock["now"] += _INTERVAL - 1
         assert _OPENING not in _in_process("user_prompt_submit", {"session_id": sid, "prompt": "状況は？"})
         assert _OPENING not in _in_process("posttooluse", {**_POSTTOOLUSE_PAYLOAD, "session_id": sid})
-        assert _in_process("user_prompt_submit", periodic).count(_OPENING) == int(index == 0)
+        assert _in_process("user_prompt_submit", wait_return).count(_OPENING) == int(index == 0)
         entry = _entries(sid)["main"]
         assert entry["last_notified_at"] == 10_000.0 + _INTERVAL - 1
         if index == 1:
@@ -606,7 +562,7 @@ def test_new_wi_details_depend_on_delivered_confirmed_candidates(monkeypatch):
     assert second.filename in sample((second,))
 
 
-def test_process_loop_periodic_recheck_reports_each_open_correction(monkeypatch, tmp_path):
+def test_process_loop_due_notice_reports_each_open_correction(monkeypatch, tmp_path):
     sid = _session_id()
     monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
     monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", sid)

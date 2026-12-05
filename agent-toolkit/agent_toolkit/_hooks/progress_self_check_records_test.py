@@ -166,7 +166,7 @@ def test_progress_uses_prepared_registration_and_branch_settings_without_reloadi
 @pytest.mark.cpu_limit(2.0, reason="実キュー・2階層の受領と交代・別の公開worktreeを通常PostToolUseで照合する（CPU実測1.84秒）")
 def test_posttooluse_reads_observation_start_and_assignment_from_normal_records(tmp_path, monkeypatch):
     from agent_toolkit import atk  # pylint: disable=import-outside-toplevel
-    from agent_toolkit._agents_server import agents_wait, shared_layout, wait_run  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._agents_server import agents_wait, notify, shared_layout, shared_roots, wait_journal  # pylint: disable=import-outside-toplevel
     from agent_toolkit._atk import config, lane_records, managed_temp  # pylint: disable=import-outside-toplevel
     from agent_toolkit._atk.wi import listing  # pylint: disable=import-outside-toplevel
     from agent_toolkit._common import session_registry  # pylint: disable=import-outside-toplevel
@@ -311,8 +311,9 @@ def test_posttooluse_reads_observation_start_and_assignment_from_normal_records(
         launch_info=launch,
     )
     status = shared_layout.status_directory(sid)
-    wait_directory = status / "wait-results" / "root.json"
-    wait_directory.mkdir(parents=True)
+    status.mkdir(parents=True)
+    journal = wait_journal.journal_path(sid)
+    monkeypatch.setattr(agents_wait, "get_cli_wait_timeout", lambda _bucket: 0)
     projection = status / "root.json"
     projection.write_text(
         json.dumps(
@@ -337,21 +338,12 @@ def test_posttooluse_reads_observation_start_and_assignment_from_normal_records(
         },
     )
 
-    def deliver(session, response, *, owner=sid):
-        token = uuid.uuid4().hex
-        directory = wait_directory if owner == sid else status / "wait-results" / f"{owner}.json"
-        directory.mkdir(parents=True, exist_ok=True)
-        output = directory / f"{token}.json"
-        body = f'<atk-auto source="agents-notify" kind="delivery" from="delegate:{session}">\n{response}\n</atk-auto>'
-        result = wait_run.RunningRun(run_id=token, targets=[session]).publish(
-            json.dumps({"session_id": session, "status": "running", "notices": [{"body": body}]}),
-            0,
-            "stdout",
-        )
-        output.write_text(result.model_dump_json(), encoding="utf-8")
-        assert agents_wait._consume_wait_result(output, recipient_session_id=owner) == 0  # pylint: disable=protected-access
-        receipts = session_state.read_state(owner)["agents_server_sessions"][session]["progress_receipt"]
-        assert str(output) in {path for kind in receipts.values() for path in kind.values()}
+    def deliver(session, response):
+        notify.save_notification(response, shared_roots.StatusFileIdentity(sid, "root.json", session))
+        assert agents_wait.wait_for_result(environment=dict(os.environ)) == 0
+        receipts = session_state.read_state(sid)["agents_server_sessions"][session]["progress_receipt"]
+        references = {path for kind in receipts.values() for path in kind.values()}
+        assert any(reference.startswith(f"{journal}#") for reference in references)
 
     acquired = 0
     take_snapshot = listing.configured_repo_snapshot
@@ -593,7 +585,7 @@ def test_posttooluse_reads_observation_start_and_assignment_from_normal_records(
 
 
 def test_progress_receipt_uses_formal_plan_fields_not_quoted_or_comment_lines():
-    from agent_toolkit._agents_server.wait_delivery import assignment_wis  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._agents_server.wait_journal import assignment_wis  # pylint: disable=import-outside-toplevel
 
     first = "20261129-003252-001.md"
     second = "20261129-003433-001.md"

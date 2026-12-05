@@ -28,13 +28,11 @@ async def test_usage_reset_settings_save_explicitly_and_read_back(screen_harness
     page = screen_harness.page
     await page.goto(screen_harness.base_url + "/usage")
     usage = page.locator("#screen-usage")
-    await expect(usage.get_by_role("link", name="リセットの許可を設定")).to_have_count(0)
     refresh = usage.get_by_role("button", name="再取得")
     await expect(refresh).to_be_enabled()
     async with page.expect_response(lambda response: response.url.endswith("/api/usage/refresh")) as pending:
         await refresh.click()
     assert (await pending.value).ok
-    await expect(usage.get_by_role("checkbox", name="リセット権を自動で使う")).to_have_count(0)
     checkbox = usage.get_by_role("checkbox", name=label)
     form = checkbox.locator("..")
     key = "claude_auto_reset"
@@ -55,7 +53,6 @@ async def test_settings_does_not_offer_any_reset_controls(screen_harness: _Scree
     await expect(page.get_by_role("navigation", name="設定の分類")).to_be_visible()
     settings = page.locator("#settings-content")
     await expect(settings.get_by_label("手動リセットを推奨する")).to_have_count(0)
-    await expect(settings.get_by_label("リセット権を自動で使う")).to_have_count(0)
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -188,14 +185,3 @@ async def test_generic_settings_api_never_writes_reset_settings(screen_harness: 
     )
     assert statuses == [400, 400, 400, 400, 200]
     assert calls == [("old-host" if remote else "local", {"action": "set", "key": "codex_fast_mode", "value": "false"})]
-
-
-@pytest.mark.asyncio(loop_scope="session")
-async def test_removed_permission_asset_does_not_affect_other_scripts(screen_harness: _ScreenHarness) -> None:
-    request = screen_harness.page.request
-    base = screen_harness.base_url
-    assert (await request.get(base + "/static/reset_permissions.js")).status == 404
-    for name in ("usage", "settings", "settings_view"):
-        result = await request.get(f"{base}/static/{name}.js")
-        assert result.ok
-        assert "cache-control" in result.headers

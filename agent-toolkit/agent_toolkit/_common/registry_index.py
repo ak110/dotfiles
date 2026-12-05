@@ -12,7 +12,6 @@ from agent_toolkit._common import derived_index, session_launchers, session_layo
 from agent_toolkit._common import state_paths as _state_paths
 
 _PENDING_INTERRUPTIONS = frozenset({session_registry.OWNER_PROCESSES_EXITED, session_registry.OWNER_SERVER_STOPPED})
-_PENDING_RUNS = frozenset({"running", "published"})
 
 
 @dataclasses.dataclass(frozen=True)
@@ -89,8 +88,6 @@ def pending_session_ids(state_root: pathlib.Path | None = None) -> set[str]:
                 for item in listed
                 if (identifier := session_layout.result_session_id(pathlib.Path(item.name))) is not None
             )
-    for targets in _wait_targets(state_root).values():
-        pending.update(targets)
     ancestors = list(pending)
     while ancestors:
         entry = records.get(ancestors.pop())
@@ -121,24 +118,6 @@ def result_collected(session_id: str, turn_seq: int, *, state_root: pathlib.Path
 
 def recorded_server_instances(state_root: pathlib.Path | None = None) -> set[str]:
     return {instance for entry in entries(state_root).values() for instance in entry.server_instances}
-
-
-def _wait_targets(state_root: pathlib.Path) -> dict[str, tuple[str, ...]]:
-
-    def listed() -> Iterable[tuple[str, pathlib.Path, list[int]]]:
-        for root in session_layout.list_root_session_ids(state_root, strict=True):
-            directory = session_layout.status_directory(root, state_root) / "wait-results"
-            for name, path, identity in _listed(directory, depth=2, valid=bool):
-                yield f"{root}/{name}", path, identity
-
-    return derived_index.refreshed(
-        state_root / "agents-server" / "wait-results-index.json",
-        derived_index.code_version(__name__),
-        listed(),
-        lambda _key, path: _derive_wait(path),
-        lambda targets: [list(targets)],
-        lambda fields: tuple(fields[0]),
-    )
 
 
 def _encode_entry(entry: Entry) -> list[Any]:
@@ -197,13 +176,3 @@ def _derive_record(session_id: str, path: pathlib.Path) -> Entry | None:
         claimed=isinstance(payload.get("resume_claim"), dict),
         released=readable and resolution.state is session_registry.Resolution.RELEASED,
     )
-
-
-def _derive_wait(path: pathlib.Path) -> tuple[str, ...]:
-    try:
-        run: Any = json.loads(path.read_bytes())
-    except OSError, ValueError:
-        return ()
-    if not isinstance(run, dict) or run.get("status") not in _PENDING_RUNS or not isinstance(run.get("targets"), list):
-        return ()
-    return tuple(target for target in run["targets"] if isinstance(target, str) and session_layout.valid_session_id(target))

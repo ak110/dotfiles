@@ -30,17 +30,6 @@ def test_locked_update_does_not_create_sidecar_lock(tmp_path: pathlib.Path) -> N
     assert list(lock.parent.glob("*.lock")) == [lock]
 
 
-def test_init_does_not_create_sidecar_lock(tmp_path: pathlib.Path) -> None:
-    """初期化の排他も、表と同じディレクトリへロックを残さない。"""
-    path = tmp_path / "review.tsv"
-    table.init(path)
-
-    assert not path.with_name(path.name + ".lock").exists()
-    lock = table.lock_path(path)
-    assert lock.is_file()
-    assert list(lock.parent.glob("*.lock")) == [lock]
-
-
 def test_lock_path_is_stable_for_same_target(tmp_path: pathlib.Path) -> None:
     """ロックパスは同じ表へ同じ値を返し、別の表とは共有しない。"""
     first = tmp_path / "sample.plan-review.tsv"

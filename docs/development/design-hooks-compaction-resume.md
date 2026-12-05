@@ -55,7 +55,7 @@ Remote Control接続ではホストの自動継続が自動で始まらないた
 `isDelegated`が真のsessionと`agentId`を持つturnは対象から外す。
 コマンドhookが要求の保存、modが再開予約、usage-limit手順が再開後の工程を所有する。
 agents_serverは委譲先の解除待ちを所有する。
-解除待ちの委譲先、背景waitと定期再確認のtaskは保持する。
+解除待ちの委譲先と背景waitは保持する。
 猶予通知の実行中サブエージェントの説明は同じ会話のAgentを指し、独立したagents_serverの解除待ちへ当てはめない。
 猶予時にモデルがcronを予約する案は、最初から拒否されたturnでは操作機会が無く、規範の想起も必要となるため採らない。
 Remote Controlを無効にする案はユーザーの遠隔操作を失わせるため採らない。

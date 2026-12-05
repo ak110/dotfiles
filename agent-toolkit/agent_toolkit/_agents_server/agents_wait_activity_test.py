@@ -8,7 +8,7 @@ import pathlib
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._agents_server import agents_wait, state
+from agent_toolkit._agents_server import agents_wait, state, wait_status
 from agent_toolkit._testing.agents_wait_support import (
     _publish_result_on_sleep,
     _running_body,
@@ -89,9 +89,10 @@ def test_agents_wait_keeps_waiting_after_stall_threshold(
 ) -> None:
     """停滞候補の診断後も待機を続け、次の周回で終了時の結果を回収する。"""
     _write_own_status(wait_environment, [{"session_id": "session-1", "updated_at": "2000-01-01T00:00:00+00:00"}])
-    monotonic_values = iter((0.0, 1.0, state.STALL_NOTICE_SECONDS + 1.0))
+    last_value = state.STALL_NOTICE_SECONDS + 1.0
+    monotonic_values = iter((0.0, 1.0, last_value))
     monkeypatch.setattr(agents_wait, "get_cli_wait_timeout", lambda _bucket: state.STALL_NOTICE_SECONDS + 100.0)
-    monkeypatch.setattr(agents_wait.time, "monotonic", lambda: next(monotonic_values))
+    monkeypatch.setattr(agents_wait.time, "monotonic", lambda: next(monotonic_values, last_value))
 
     monkeypatch.setattr(agents_wait.time, "sleep", _publish_result_on_sleep(wait_environment))
 
@@ -203,8 +204,9 @@ def test_agents_wait_collects_dynamic_target_under_owner_lock(
     """書込主体の単一ロックを保持したまま追加対象を待機集合へ加える。"""
     _write_own_status(wait_environment, [{"session_id": "session-1"}])
     monkeypatch.setattr(agents_wait, "get_cli_wait_timeout", lambda _bucket: 10.0)
-    monotonic_values = iter((0.0, 0.0, 1.0))
-    monkeypatch.setattr(agents_wait.time, "monotonic", lambda: next(monotonic_values))
+    last_value = 1.0
+    monotonic_values = iter((0.0, 0.0, last_value))
+    monkeypatch.setattr(agents_wait.time, "monotonic", lambda: next(monotonic_values, last_value))
 
     def change_targets(_seconds: float) -> None:
         _write_own_status(wait_environment, [{"session_id": "session-1"}, {"session_id": "session-2"}])
@@ -277,7 +279,7 @@ def test_agents_wait_reuses_diagnostic_projection_for_many_targets(
         + [{**_codex_retrying(first_at), "session_id": "session-z", "label": "retrying"}],
     )
     reads = 0
-    original = agents_wait._read_sessions
+    original = wait_status.read_sessions
 
     def read(candidate: pathlib.Path) -> list[dict[str, object]] | None:
         nonlocal reads
@@ -285,7 +287,7 @@ def test_agents_wait_reuses_diagnostic_projection_for_many_targets(
             reads += 1
         return original(candidate)
 
-    monkeypatch.setattr(agents_wait, "_read_sessions", read)
+    monkeypatch.setattr(wait_status, "read_sessions", read)
     assert _wait_for_session_1_result(wait_environment) == 0
     response = json.loads(capsys.readouterr().out)
     assert response["session_id"] == "session-z"
@@ -303,9 +305,9 @@ def test_retry_diagnosis_prefers_first_valid_row_and_reads_again_next_pass(tmp_p
     later.write_text(json.dumps({"version": 1, "sessions": [retry]}), encoding="utf-8")
 
     paths = [invalid, first, later]
-    snapshot = agents_wait._WaitRetryStatus(paths)
+    snapshot = wait_status.WaitRetryStatus(paths)
     assert snapshot.find("session-1") == cleared
     assert snapshot.find("unknown") is None
     first.write_text(json.dumps({"version": 1, "sessions": []}), encoding="utf-8")
     assert snapshot.find("session-1") == cleared
-    assert agents_wait._WaitRetryStatus(paths).find("session-1") == retry
+    assert wait_status.WaitRetryStatus(paths).find("session-1") == retry

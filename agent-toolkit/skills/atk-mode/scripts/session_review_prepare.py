@@ -41,6 +41,7 @@ from session_review_prepare_candidates import (
     _candidate_bodies,
     _candidates_document,
     _past_wi_sections,
+    _PastIndex,
     _similar_records,
     is_mandatory,
 )
@@ -608,7 +609,7 @@ def main(argv: list[str] | None = None, *, now: datetime.datetime | None = None)
         }
     except (OSError, ValueError, KeyError) as error:
         return _missing("bundle", str(error))
-    past = _past_wi_sections() if similar_targets else []
+    past = _past_wi_sections() if similar_targets else _PastIndex([])
     similar_by_id = {
         str(item["candidate_id"]): _similar_records(
             "\n".join(_candidate_bodies(item, evidence_by_id.get(str(item["candidate_id"]), {}))[0])

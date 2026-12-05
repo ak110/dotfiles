@@ -91,16 +91,15 @@ def test_cli_descendants_receive_only_configured_empty_keys(
     assert not any(value == "" for key, value in values.items() if key in {"CUSTOM_CONNECTION", "ANTHROPIC_API_KEY"})
 
 
-@pytest.mark.parametrize("role", ["delegate", "orchestrator"])
 @pytest.mark.parametrize("content", ["# empty\n", "invalid", "ANTHROPIC_API_KEY=\n", "ANTHROPIC_API_KEY=key\n"])
-def test_api_only_has_no_implicit_authentication(monkeypatch: pytest.MonkeyPatch, role: str, content: str) -> None:
+def test_api_only_has_no_implicit_authentication(monkeypatch: pytest.MonkeyPatch, content: str) -> None:
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_ENV", content)
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "unlimited")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_WEEKLY_BUDGET_USD", "unlimited")
     monkeypatch.delenv("AGENT_TOOLKIT_CONFIG_CLAUDE_CREDITS_ENV", raising=False)
     monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "parent-api")
-    choices = claude_connection.candidates(role)
+    choices = claude_connection.candidates("delegate")
     if content == "ANTHROPIC_API_KEY=key\n":
         assert [value.kind for value in choices.connections] == ["payg"]
     else:

@@ -17,7 +17,6 @@ from agent_toolkit._atk import managed_temp
 from agent_toolkit._common import completion_exit, function_hook_requests
 from agent_toolkit._hooks import agents_server_session_advisor
 from agent_toolkit._hooks.pretooluse import dispatch, user_facing_checks
-from agent_toolkit._hooks.pretooluse.decision import Decision
 
 
 def _input(tool: str, text: str) -> dict:
@@ -26,17 +25,6 @@ def _input(tool: str, text: str) -> dict:
     if tool == "AskUserQuestion":
         return {"questions": [{"question": text, "header": "確認", "options": []}]}
     raise AssertionError(f"言語判定対象の入力と回復試験を追加せよ: {tool}")
-
-
-def test_structured_denial_separates_pending_notice(capsys) -> None:
-    assert dispatch._emit(Decision(block="拒否理由", notices=("付随通知",)), ["保留通知"], is_codex=False) == 0
-    captured = capsys.readouterr()
-    assert not captured.err
-    specific = json.loads(captured.out)["hookSpecificOutput"]
-    assert specific["permissionDecision"] == "deny"
-    assert specific["permissionDecisionReason"] == "拒否理由"
-    assert "保留通知" in specific["additionalContext"]
-    assert "付随通知" in specific["additionalContext"]
 
 
 @pytest.mark.parametrize("tool", sorted(user_facing_checks.USER_FACING_TEXT_TOOL_NAMES))

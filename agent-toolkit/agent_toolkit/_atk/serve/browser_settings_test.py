@@ -660,7 +660,7 @@ async def test_repository_corrects_local_path_without_a_compatible_acceptor(
 
 @pytest.mark.parametrize("width", [1280, 390])
 @pytest.mark.asyncio(loop_scope="session")
-async def test_closed_items_are_one_line_and_removed_displays_are_absent(
+async def test_closed_items_are_one_line_and_descriptions_are_hidden(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, width: int
 ) -> None:
     _remotes(tmp_path, monkeypatch, ("alpha",))
@@ -668,10 +668,7 @@ async def test_closed_items_are_one_line_and_removed_displays_are_absent(
     await page.set_viewport_size({"width": width, "height": 900})
     await page.goto(screen_harness.base_url + "/settings")
     expect = playwright.async_api.expect
-    settings = page.locator("#screen-settings")
     await expect(page.locator('[data-setting="serve_host"] [data-host="alpha"] input')).to_have_count(1)
-    for text in ("ホスト別の設定を比較", "Codexの起動時判定", "設定対象ホスト", "全ホスト共通", "このホストだけ（"):
-        await expect(settings.get_by_text(text)).to_have_count(0)
     heights: list[float] = []
     groups = ("工程別モデル", "接続・資格情報", "利用枠", "週次・自動実行", "atk serve", "その他の設定とパス")
     for index, title in enumerate(groups):

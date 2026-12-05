@@ -1,5 +1,5 @@
 ---
-verified-digest: ff9cf08083e55f64d5b50d0ab926b46529be6991de0dc68ae49687098937244f
+verified-digest: 704df79ce040bd4c2f2f16ee0749ccef1a6eb77139d6f087932f1a027728ecaf
 name: git-sync-interleavings
 user-invocable: false
 description: >
@@ -200,3 +200,6 @@ Wの起動1回の内側にある再試行は、製品コードの上限を使う
 - 変更後も、守る性質の向きにコードを一時的に変えて失敗することを確かめてから戻す。
 - 2026年12月3日に着手識別子を進捗点検の記録にも渡す実装で、Linuxの全6シナリオの1,639通りを検証した。
   既知の98通り以外の違反は無かった。
+- 2026年12月5日に、エージェントがリースを持つ`processing`の項目を変える状態遷移を、ローカル保存でなく同期した`Storage.mutation`と既存の`commit_guarded`（push競合の再試行前に上流のリースを照合）へ通した。
+  この網羅検査の主体は`Storage.mutation`と`Mutation.commit`を直接呼び、`transitions.py`の分岐も`commit_guarded`も通らないため、検査が実行するコードは前回と同じで、全シナリオを再実行せずに記録を進めた。
+  照合した側が上流の着手し直しで拒否されて変更を残さないことは、`wi/lease_test.py`の実Gitの2クローンの試験で確かめる。

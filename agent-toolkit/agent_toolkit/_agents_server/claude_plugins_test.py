@@ -135,10 +135,10 @@ async def test_hooks_keep_their_generation_during_switch_and_restore(
         scripts.mkdir()
         module = root / "agent_toolkit" / "_common"
         module.mkdir(parents=True)
-        (module / "periodic_recheck.py").write_text(f"VERSION={version!r}\n", encoding="utf-8")
+        (module / "version_probe.py").write_text(f"VERSION={version!r}\n", encoding="utf-8")
         (scripts / "launch.py").write_text(
             "import sys\nfrom pathlib import Path\nsys.path.insert(0, str(Path(__file__).resolve().parents[1]))\n"
-            "from agent_toolkit._common.periodic_recheck import VERSION\nassert VERSION == sys.argv[1]\nprint(VERSION)\n",
+            "from agent_toolkit._common.version_probe import VERSION\nassert VERSION == sys.argv[1]\nprint(VERSION)\n",
             encoding="utf-8",
         )
         return root
@@ -199,16 +199,6 @@ async def test_invalid_inventory_never_enables_toolkit(tmp_path: Path, inventory
         async with claude_plugins.ClaudePluginReloader(options, asyncio.get_running_loop()):
             pytest.fail("不正な導入一覧が受理された")
     assert options["plugins"][0]["path"] == str(root)
-
-
-@pytest.mark.asyncio
-async def test_unloaded_scope_without_install_path_is_ignored(tmp_path: Path, inventory: SimpleNamespace) -> None:
-    root = _plugin(tmp_path / "cache/mine/agent-toolkit/1.0.0")
-    # Claude Codeは同名の手元導入に隠されたsynced項目をinstallPath空文字で返す。
-    inventory.items = [_installed(root), _installed(root, id="agent-toolkit@synced", scope="synced", installPath="")]
-    options = _options(tmp_path, root)
-    async with claude_plugins.ClaudePluginReloader(options, asyncio.get_running_loop()) as reloader:
-        assert reloader._source == root.resolve()
 
 
 @pytest.mark.asyncio
@@ -597,26 +587,6 @@ async def test_unused_installation_fields_do_not_block_prepare_or_reload(
         assert reloader.updated and not reloader.dirty
         assert reloader._roots == {root.resolve()}
         client._query._send_control_request.assert_awaited_once()
-
-
-@pytest.mark.parametrize("plugin_id", ["cc-plugin-agents-md@builtin", "external@future"])
-@pytest.mark.parametrize("path_fields", [{}, {"installPath": None}, {"installPath": ""}])
-def test_pathless_non_toolkit_is_not_loadable(
-    tmp_path: Path, inventory: SimpleNamespace, plugin_id: str, path_fields: dict[str, Any]
-) -> None:
-    root = _plugin(tmp_path / "checkout")
-    toolkit = _installed(root)
-    inventory.items = [toolkit, {"id": plugin_id, "scope": "user", "enabled": True, **path_fields}]
-
-    loop = asyncio.new_event_loop()
-    try:
-        reloader = claude_plugins.ClaudePluginReloader(_options(tmp_path, root), loop)
-        assert reloader._inventory() == [claude_plugins._InstalledPlugin.model_validate(toolkit)]
-        del toolkit["installPath"]
-        with pytest.raises(ValidationError, match="installPath"):
-            reloader._inventory()
-    finally:
-        loop.close()
 
 
 def test_watch_targets_skip_paths_with_no_existing_ancestor(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

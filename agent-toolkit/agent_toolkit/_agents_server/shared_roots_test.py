@@ -67,18 +67,6 @@ def test_conversation_root_resolution_uses_only_alias_with_existing_target(tmp_p
     assert resolution.mapping_confirmed is True
 
 
-def test_conversation_root_resolution_confirms_direct_root_directory(tmp_path: pathlib.Path) -> None:
-    environment = {"CLAUDE_CODE_SESSION_ID": "root-session"}
-    shared_layout.status_directory("root-session", tmp_path).mkdir(parents=True)
-
-    resolution = shared_roots.resolve_conversation_root(environment, tmp_path)
-
-    assert resolution is not None
-    assert resolution.root_session_id == "root-session"
-    assert resolution.alias_present is False
-    assert resolution.mapping_confirmed is True
-
-
 def test_wait_identity_uses_explicit_existing_root_without_environment(tmp_path: pathlib.Path) -> None:
     shared_layout.status_directory("mcp-root", tmp_path).mkdir(parents=True)
 
@@ -180,24 +168,10 @@ def test_process_loop_claude_wait_requires_writer_proof_for_a_different_root(tmp
     )
 
 
-def test_conversation_root_resolution_rejects_invalid_alias(tmp_path: pathlib.Path) -> None:
-    environment = {"CLAUDE_CODE_SESSION_ID": "current-session"}
-    aliases = shared_layout.aliases_directory(tmp_path)
-    aliases.mkdir(parents=True)
-    (aliases / "current-session.json").write_text("{}", encoding="utf-8")
-
-    resolution = shared_roots.resolve_conversation_root(environment, tmp_path)
-
-    assert resolution is not None
-    assert resolution.root_session_id == "current-session"
-    assert resolution.alias_present is True
-    assert resolution.alias_valid is False
-    assert resolution.mapping_confirmed is False
-
-
 @pytest.mark.parametrize(
     ("alias_text", "alias_valid"),
     [
+        (None, False),
         ("{", False),
         ("{}", False),
         (json.dumps({"version": 1, "root_session_id": "missing-root"}), True),
@@ -208,16 +182,17 @@ def test_conversation_root_resolution_confirms_direct_root_after_alias_failure(
 ) -> None:
     environment = {"CLAUDE_CODE_SESSION_ID": "current-session"}
     shared_layout.status_directory("current-session", tmp_path).mkdir(parents=True)
-    aliases = shared_layout.aliases_directory(tmp_path)
-    aliases.mkdir(parents=True)
-    (aliases / "current-session.json").write_text(alias_text, encoding="utf-8")
+    if alias_text is not None:
+        aliases = shared_layout.aliases_directory(tmp_path)
+        aliases.mkdir(parents=True)
+        (aliases / "current-session.json").write_text(alias_text, encoding="utf-8")
 
     resolution = shared_roots.resolve_conversation_root(environment, tmp_path)
 
     assert resolution == shared_roots.ConversationRootResolution(
         current_session_id="current-session",
         root_session_id="current-session",
-        alias_present=True,
+        alias_present=alias_text is not None,
         alias_valid=alias_valid,
         mapping_confirmed=True,
     )

@@ -201,13 +201,11 @@ class TestReadiness:
         later = _wi_readiness.calculate_readiness(tmp_path, "github.com/example/repo", now=now + datetime.timedelta(days=365))
         entries, warnings = wi_operations.Operations(tmp_path).entries_with_warnings({"status": "inbox"})
 
-        assert not hasattr(result, "confirmation_pending")
         assert result.ready == ("confirmed.md", "required.md", "typo.md")
         assert result.cooldown_pending == ("confirmed-cooldown.md",)
         assert result.invalid_cooldowns == ("required-broken.md",)
         assert result.missing_dependencies == ("required-broken.md",)
         assert result.actionable_count == 4
-        assert not hasattr(later, "confirmation_pending")
         assert later.ready == ("confirmed-cooldown.md", "confirmed.md", "required.md", "typo.md")
         assert not warnings
         assert all("confirmation" not in entry for entry in entries)

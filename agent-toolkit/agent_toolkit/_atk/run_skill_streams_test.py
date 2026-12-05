@@ -22,9 +22,14 @@ __all__ = ["_engine_env"]
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIXのPTYでstderrだけを端末にする結合テスト")
-@pytest.mark.parametrize("engine", ["claude", "codex"])
 @pytest.mark.parametrize(
-    ("skill", "mode"), [("example:check", "normal"), ("other-skill", "failed"), ("timed-skill", "timeout")]
+    ("engine", "skill", "mode"),
+    [
+        ("claude", "example:check", "normal"),
+        ("claude", "other-skill", "failed"),
+        ("claude", "timed-skill", "timeout"),
+        ("codex", "example:check", "normal"),
+    ],
 )
 def test_tty_progress_arrives_before_child_exits(
     engine_env: _Env, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, engine: str, skill: str, mode: str

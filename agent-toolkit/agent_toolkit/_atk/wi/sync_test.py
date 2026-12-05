@@ -28,41 +28,20 @@ class TestRepoLock:
         """ロックファイル配置先を実環境の`user_state_dir`から隔離する。"""
         monkeypatch.setattr(platformdirs, "user_state_dir", lambda _name, **_kwargs: str(tmp_path / "state"))
 
-    def test_second_acquire_times_out_while_held(self, tmp_path: pathlib.Path) -> None:
-        """1つ目のロック保持中は、別インスタンスからの2つ目の取得がタイムアウトする。"""
-        target = tmp_path / "private-notes"
-        target.mkdir()
-        lock1 = _wi_sync.repo_lock(target)  # pylint: disable=protected-access  # noqa: SLF001
-        with lock1:
-            lock2 = _wi_sync.repo_lock(target)  # pylint: disable=protected-access  # noqa: SLF001
-            with pytest.raises(filelock.Timeout):
-                lock2.acquire(timeout=0.2)
+    def test_lock_excludes_second_holder_until_released(self, tmp_path: pathlib.Path) -> None:
+        """保持中は別インスタンスの取得が失敗し、解放後は成功する。
 
-    def test_constructor_timeout_bounds_plain_with_statement(self, tmp_path: pathlib.Path) -> None:
-        """`_repo_lock(..., timeout=...)`のコンストラクタで設定した値が`with lock:`（引数無し取得）へ伝搬する。
-
-        Web要求を処理する際は`acquire(timeout=...)`を明示呼び出しせず`with _repo_lock(private_notes, timeout=...):`
-        の形でロックを使うため、コンストラクタで指定した`timeout`が実際の`with`文へ反映されることを保証する。
+        明示のtimeoutとコンストラクタのtimeoutの両方で確かめる。  pyfltr: allow-comment
         """
         target = tmp_path / "private-notes"
         target.mkdir()
-        lock1 = _wi_sync.repo_lock(target)  # pylint: disable=protected-access  # noqa: SLF001
-        with (
-            lock1,
-            pytest.raises(filelock.Timeout),
-            _wi_sync.repo_lock(target, timeout=0.2),  # pylint: disable=protected-access  # noqa: SLF001
-        ):
-            pass
-
-    def test_second_acquire_succeeds_after_release(self, tmp_path: pathlib.Path) -> None:
-        """1つ目のロック解放後は、別インスタンスからの2つ目の取得が成功する。"""
-        target = tmp_path / "private-notes"
-        target.mkdir()
-        with _wi_sync.repo_lock(target):  # pylint: disable=protected-access  # noqa: SLF001
-            pass
-        lock2 = _wi_sync.repo_lock(target)  # pylint: disable=protected-access  # noqa: SLF001
-        with lock2:
-            assert lock2.is_locked
+        with _wi_sync.repo_lock(target):
+            with pytest.raises(filelock.Timeout):
+                _wi_sync.repo_lock(target).acquire(timeout=0.2)
+            with pytest.raises(filelock.Timeout), _wi_sync.repo_lock(target, timeout=0.2):
+                pass
+        with _wi_sync.repo_lock(target) as lock:
+            assert lock.is_locked
 
     def test_concurrent_transactions_are_serialized(self, tmp_path: pathlib.Path) -> None:
         """2スレッドが同時に`repo_lock`を取得しても、臨界区間が直列化されること。"""

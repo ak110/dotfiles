@@ -1,0 +1,684 @@
+"""常駐スケジューラーの状態・イベント・作用・報告と、判断の入出力の型。  pyfltr: allow-comment
+
+スケジューラーだけが`events.jsonl`へイベントを追記し、`machine.step`で畳み込んだ`LoopState`を写しとして保存する。
+判断はスケジューラーが`input.json`を書き、判断担当が`atk wi process-loop decision-submit`で出力を返す。
+出力の形の誤りはCLIとスケジューラーの両方がこの型で検出する。
+"""
+
+from __future__ import annotations
+
+import enum
+from typing import Annotated, Any, Literal
+
+import pydantic
+
+JudgmentKind = Literal["select", "accept", "comment", "escalate"]
+JUDGMENT_ID_PATTERN = r"^[a-z0-9][a-z0-9-]{0,79}$"
+
+JudgmentId = Annotated[str, pydantic.Field(pattern=JUDGMENT_ID_PATTERN)]
+Text = Annotated[str, pydantic.Field(min_length=1, max_length=2000)]
+Summary = Annotated[str, pydantic.Field(min_length=1, max_length=800)]
+Json = dict[str, Any]
+GitOid = Annotated[str, pydantic.Field(pattern=r"^[0-9a-f]{40}([0-9a-f]{24})?$")]
+
+
+class _Strict(pydantic.BaseModel):
+    # 型の変換を許すと`true`が`1`、`"1"`が`1`になり、誤った判断を別の意味で保存する。  # pyfltr: allow-comment
+    model_config = pydantic.ConfigDict(extra="forbid", frozen=True, strict=True)
+
+
+class SetPriority(_Strict):
+    kind: Literal["set_priority"]
+    file: Text
+    level: Literal["urgent", "normal"]
+    reason: Text
+
+
+class PauseLane(_Strict):
+    kind: Literal["pause_lane"]
+    lane_id: Text
+
+
+class ResumeLane(_Strict):
+    kind: Literal["resume_lane"]
+    lane_id: Text
+
+
+class AbandonLane(_Strict):
+    kind: Literal["abandon_lane"]
+    lane_id: Text
+    reason: Text
+
+
+class MessageLane(_Strict):
+    kind: Literal["message_lane"]
+    lane_id: Text
+    text: Text
+
+
+class PauseSelection(_Strict):
+    kind: Literal["pause_selection"]
+
+
+class ResumeSelection(_Strict):
+    kind: Literal["resume_selection"]
+
+
+class SetCapacityCap(_Strict):
+    kind: Literal["set_capacity_cap"]
+    max: Annotated[int, pydantic.Field(ge=1)] | None
+
+
+class SubmitWi(_Strict):
+    kind: Literal["submit_wi"]
+    repo: Text = pydantic.Field(description="対象リポジトリ（キューの行のrepoと同じ形）")
+    title: Annotated[str, pydantic.Field(min_length=1, max_length=120)]
+    text: Annotated[str, pydantic.Field(min_length=1, max_length=20000)] = pydantic.Field(description="反映内容と反映先")
+    done: Text = pydantic.Field(description="完成条件")
+
+
+class Abort(_Strict):
+    kind: Literal["abort"]
+
+
+Action = Annotated[
+    SetPriority
+    | PauseLane
+    | ResumeLane
+    | AbandonLane
+    | MessageLane
+    | PauseSelection
+    | ResumeSelection
+    | SetCapacityCap
+    | SubmitWi
+    | Abort,
+    pydantic.Field(discriminator="kind"),
+]
+ActionKind = Literal[
+    "set_priority",
+    "pause_lane",
+    "resume_lane",
+    "abandon_lane",
+    "message_lane",
+    "pause_selection",
+    "resume_selection",
+    "set_capacity_cap",
+    "submit_wi",
+    "abort",
+]
+
+
+class QueueRow(_Strict):
+    file: str
+    repo: str
+    branch: str | None = None
+    type: str
+    state: str
+    ready: bool
+    priority: str
+    source: str | None = None
+    merge_branch: str | None = None
+    summary: Annotated[str, pydantic.Field(max_length=300)]
+    owner: str | None = None
+
+
+class QueueSnapshot(_Strict):
+    rows: tuple[QueueRow, ...] = ()
+    problems: tuple[str, ...] = ()
+
+    def ready(self) -> tuple[QueueRow, ...]:
+        return tuple(row for row in self.rows if row.ready)
+
+    def processing(self) -> tuple[QueueRow, ...]:
+        return tuple(row for row in self.rows if row.state == "processing")
+
+
+class Item(_Strict):
+    """観測した通知。内容の意味が変わるとidも変わり、経過時間など表示だけの違いではidを変えない。  pyfltr: allow-comment"""
+
+    id: str
+    kind: str
+    target: str
+    text: str
+
+
+class ReviewEvidence(_Strict):
+    verdict: Literal["pass", "fail"]
+    record: str
+    head: GitOid
+
+
+class VerificationEvidence(_Strict):
+    commands: list[list[str]]
+    passed: bool
+    record: str
+
+
+class Blocker(_Strict):
+    kind: Literal["conflict", "environment", "question", "other"]
+    detail: Text
+
+
+class LaneReport(_Strict):
+    lane_id: str
+    phase: Literal["plan_ready", "integration_ready", "integrated", "blocked"]
+    head: GitOid
+    summary: Summary
+    plan_files: tuple[str, ...] = ()
+    review: ReviewEvidence | None = None
+    verification: VerificationEvidence | None = None
+    integrated_head: GitOid | None = None
+    blocker: Blocker | None = None
+
+
+class ReportFacts(_Strict):
+    head_is_tip: bool
+    integrated_contained: bool = False
+
+
+class LanePhase(enum.StrEnum):
+    LAUNCHING = "launching"
+    PLANNING = "planning"
+    PLAN_REVIEW = "plan_review"
+    IMPLEMENTING = "implementing"
+    INTEGRATION_REVIEW = "integration_review"
+    INTEGRATING = "integrating"
+    CLOSING = "closing"
+    ESCALATED = "escalated"
+
+
+WORKING_PHASES = frozenset({LanePhase.PLANNING, LanePhase.IMPLEMENTING, LanePhase.INTEGRATING})
+REVIEW_PHASES = frozenset({LanePhase.PLAN_REVIEW, LanePhase.INTEGRATION_REVIEW})
+
+
+class Lane(_Strict):
+    lane_id: str
+    repo: str
+    wis: tuple[str, ...]
+    phase: LanePhase
+    phase_since: float
+    created_at: float
+    resume_phase: LanePhase | None = None
+    session_id: str | None = None
+    record_path: str | None = None
+    attempts: int = 0
+    last_report: LaneReport | None = None
+    accepted: bool = False
+    overdue_judged: bool = False
+    generation: int = 0
+
+
+class LaneLine(_Strict):
+    lane_id: str
+    repo: str
+    phase: LanePhase
+    since: float
+    wis: tuple[str, ...]
+    attempts: int = 0
+
+
+class Capacity(_Strict):
+    lanes: Annotated[int, pydantic.Field(ge=1)] = 1
+    cap: Annotated[int, pydantic.Field(ge=1)] | None = None
+    changed_at: float = 0
+    reason: str = "容量の自動調整（S6）までは1で固定"
+
+    def limit(self) -> int:
+        return self.lanes if self.cap is None else min(self.lanes, self.cap)
+
+
+class InboxRequest(_Strict):
+    request_id: Annotated[str, pydantic.Field(pattern=r"^[0-9A-Za-z][0-9A-Za-z_-]{0,79}$")]
+    at: float
+    kind: Literal["comment", "abort", "abort_cancel"]
+    report_id: str | None = None
+    body: Annotated[str, pydantic.Field(max_length=2000)] = ""
+    urgent: bool = False
+
+
+class Request(InboxRequest):
+    origin: Literal["user", "agent"]
+    channel: Literal["serve", "cli"]
+    sender: str | None = None
+
+
+class AppliedAction(_Strict):
+    kind: str
+    ok: bool
+    detail: str
+
+
+class Response(_Strict):
+    request_id: str
+    at: float
+    status: Literal["handled", "rejected", "failed"]
+    text: str
+    actions: tuple[AppliedAction, ...] = ()
+    judgment_id: str | None = None
+
+
+class EscalationLine(_Strict):
+    escalation_id: str
+    lane_id: str | None
+    question: str
+    at: float
+
+
+class DecisionLine(_Strict):
+    judgment_id: str
+    kind: JudgmentKind
+    outcome: str
+    summary: str
+    at: float
+
+
+class ClosedLane(_Strict):
+    lane_id: str
+    repo: str
+    wis: tuple[str, ...]
+    outcome: Literal["adopted", "returned", "held"]
+    at: float
+
+
+class Counts(_Strict):
+    integrated: int
+    closed_wis: int
+    in_lanes: int
+    ready_in_queue: int
+    processing_in_queue: int
+    overdue: int
+
+
+class Report(_Strict):
+    report_id: str
+    at: float
+    kind: Literal["periodic", "escalation", "stopped"]
+    since: float
+    headline: str
+    counts: Counts
+    lanes: tuple[LaneLine, ...]
+    decisions: tuple[DecisionLine, ...]
+    escalations: tuple[EscalationLine, ...]
+    notices: tuple[Item, ...]
+    qcd: Capacity
+    pending_requests: tuple[str, ...]
+    queue_problems: tuple[str, ...] = ()
+
+
+class StateSummary(_Strict):
+    mode: str
+    selection_paused: bool
+    lanes: list[LaneLine]
+    capacity: Capacity
+    ready_in_queue: int
+    pending_requests: int
+
+
+class MachineChecks(_Strict):
+    head_is_tip: bool
+    review_passed: bool
+    review_matches_head: bool
+    verification_passed: bool
+
+    def passed(self) -> bool:
+        return self.head_is_tip and self.review_passed and self.review_matches_head and self.verification_passed
+
+
+class _Input(_Strict):
+    version: Literal[1] = 1
+    judgment_id: JudgmentId
+    created_at: float
+
+
+class SelectInput(_Input):
+    kind: Literal["select"]
+    queue: list[QueueRow]
+    lanes: list[LaneLine]
+    free: Annotated[int, pydantic.Field(ge=0)]
+    qcd: Capacity
+    recent_decisions: list[DecisionLine] = []
+
+
+class AcceptInput(_Input):
+    kind: Literal["accept"]
+    stage: Literal["plan", "integration"]
+    lane: LaneLine
+    report: LaneReport
+    diff_stat: str
+    checks: MachineChecks | None
+    plan_files: list[str] = []
+    review_records: list[str] = []
+
+
+class CommentInput(_Input):
+    kind: Literal["comment"]
+    request: Request
+    report: Report | None
+    state: StateSummary
+    repos: list[str] = pydantic.Field(default=[], description="submit_wiのrepoに書ける登録リポジトリ")
+    allowed_actions: Annotated[list[ActionKind], pydantic.Field(min_length=1)]
+
+
+class EscalateProblem(_Strict):
+    kind: Text
+    lane_id: str | None
+    detail: Text
+    attempts: Annotated[int, pydantic.Field(ge=0)]
+
+
+class EscalateInput(_Input):
+    kind: Literal["escalate"]
+    problem: EscalateProblem
+    state: StateSummary
+
+
+JudgmentInput = Annotated[SelectInput | AcceptInput | CommentInput | EscalateInput, pydantic.Field(discriminator="kind")]
+JUDGMENT_INPUT: pydantic.TypeAdapter[SelectInput | AcceptInput | CommentInput | EscalateInput] = pydantic.TypeAdapter(
+    JudgmentInput
+)
+
+
+def _context_input(info: pydantic.ValidationInfo) -> Any:
+    return info.context.get("input") if isinstance(info.context, dict) else None
+
+
+class Allocation(_Strict):
+    repo: Text
+    wis: Annotated[list[Text], pydantic.Field(min_length=1)]
+    reason: Text
+
+
+class Deferral(_Strict):
+    file: Text
+    reason: Text
+
+
+class SelectResult(_Strict):
+    allocations: list[Allocation] = pydantic.Field(description="新しく作るレーン。入力のfree件以下")
+    defer: list[Deferral] = []
+    summary: Summary
+
+    @pydantic.model_validator(mode="after")
+    def _within_free(self, info: pydantic.ValidationInfo) -> SelectResult:
+        source = _context_input(info)
+        if isinstance(source, SelectInput) and len(self.allocations) > source.free:
+            raise ValueError(f"allocationsは入力のfree（{source.free}件）以下にする（{len(self.allocations)}件）")
+        return self
+
+
+class AcceptResult(_Strict):
+    verdict: Literal["accept", "revise", "abandon", "escalate"]
+    message: Text | None = pydantic.Field(default=None, description="reviseの時は必須。担当へそのまま送る指摘")
+    reasons: Annotated[list[Text], pydantic.Field(min_length=1)]
+    question: Text | None = pydantic.Field(default=None, description="escalateの時だけ必須。ユーザーへの問い")
+
+    @pydantic.model_validator(mode="after")
+    def _verdict_fields(self) -> AcceptResult:
+        if self.verdict == "revise" and self.message is None:
+            raise ValueError("verdictがreviseの時はmessageが必須")
+        if (self.verdict == "escalate") != (self.question is not None):
+            raise ValueError("questionはverdictがescalateの時だけ書く（escalateでは必須）")
+        return self
+
+
+class CommentResult(_Strict):
+    response: Annotated[str, pydantic.Field(min_length=1, max_length=600, description="処置を1〜3文で")]
+    actions: list[Action]
+
+    @pydantic.model_validator(mode="after")
+    def _allowed(self, info: pydantic.ValidationInfo) -> CommentResult:
+        source = _context_input(info)
+        if isinstance(source, CommentInput):
+            denied = sorted({action.kind for action in self.actions} - set(source.allowed_actions))
+            if denied:
+                raise ValueError(f"入力のallowed_actionsに無い操作: {', '.join(denied)}")
+        return self
+
+
+class EscalateResult(_Strict):
+    action: Literal["retry", "abandon_lane", "ask_user"]
+    question: Text | None = pydantic.Field(default=None, description="ask_userの時だけ必須")
+    reason: Text
+
+    @pydantic.model_validator(mode="after")
+    def _question(self) -> EscalateResult:
+        if (self.action == "ask_user") != (self.question is not None):
+            raise ValueError("questionはactionがask_userの時だけ書く（ask_userでは必須）")
+        return self
+
+
+RESULT_TYPES: dict[JudgmentKind, type[SelectResult | AcceptResult | CommentResult | EscalateResult]] = {
+    "select": SelectResult,
+    "accept": AcceptResult,
+    "comment": CommentResult,
+    "escalate": EscalateResult,
+}
+
+
+class JudgmentResult(_Strict):
+    version: Literal[1] = 1
+    judgment_id: JudgmentId
+    kind: JudgmentKind
+    run_id: str | None
+    submitted_at: float
+    result: Json
+
+
+class JudgmentConfirmed(_Strict):
+    launch: str | None
+    envelope: JudgmentResult
+
+
+class PendingJudgment(_Strict):
+    judgment_id: str
+    kind: JudgmentKind
+    subject: str
+    attempt: int
+    started_at: float
+    input: JudgmentInput
+    lane_generation: int | None = None
+
+
+class _Effect(_Strict):
+    effect_id: str
+
+
+class AcquireLease(_Effect):
+    kind: Literal["acquire_lease"] = "acquire_lease"
+    lane_id: str
+    wis: tuple[str, ...]
+
+
+class CreateLane(_Effect):
+    kind: Literal["create_lane"] = "create_lane"
+    lane_id: str
+    repo: str
+    wis: tuple[str, ...]
+
+
+class StartWorker(_Effect):
+    kind: Literal["start_worker"] = "start_worker"
+    lane_id: str
+    handoff_from: str | None = None
+
+
+class SendToLane(_Effect):
+    kind: Literal["send_to_lane"] = "send_to_lane"
+    lane_id: str
+    verb: Literal["実装開始", "統合許可", "レビュー指摘の対応をせよ", "続行", "報告の不足"]
+    text: str
+
+
+class StopWorker(_Effect):
+    kind: Literal["stop_worker"] = "stop_worker"
+    lane_id: str
+
+
+class FinishLane(_Effect):
+    kind: Literal["finish_lane"] = "finish_lane"
+    lane_id: str
+    outcome: Literal["adopted", "returned", "held"]
+
+
+class StartJudgment(_Effect):
+    kind: Literal["start_judgment"] = "start_judgment"
+    attempt: int
+    input: JudgmentInput
+
+
+class WriteResponse(_Effect):
+    kind: Literal["write_response"] = "write_response"
+    response: Response
+
+
+class PublishReport(_Effect):
+    kind: Literal["publish_report"] = "publish_report"
+    report_id: str
+    report_kind: Literal["periodic", "escalation", "stopped"]
+    since: float
+    at: float
+
+
+class Notify(_Effect):
+    kind: Literal["notify"] = "notify"
+    report_id: str
+    title: str
+
+
+class ApplyActions(_Effect):
+    kind: Literal["apply_actions"] = "apply_actions"
+    request_id: str
+    judgment_id: str
+    text: str
+    quote: str
+    applied: tuple[AppliedAction, ...]
+    actions: tuple[Action, ...]
+    expected_priorities: dict[str, Literal["urgent", "normal"]] = pydantic.Field(
+        default={}, description="判断の時点のキューにあった、set_priorityの対象の優先区分"
+    )
+
+
+Effect = Annotated[
+    AcquireLease
+    | CreateLane
+    | StartWorker
+    | SendToLane
+    | StopWorker
+    | FinishLane
+    | StartJudgment
+    | WriteResponse
+    | PublishReport
+    | Notify
+    | ApplyActions,
+    pydantic.Field(discriminator="kind"),
+]
+QUEUE_ACTIONS = frozenset({"set_priority", "submit_wi"})
+LANE_EFFECTS = (AcquireLease, CreateLane, StartWorker, SendToLane, StopWorker, FinishLane)
+
+
+class RunStarted(_Strict):
+    kind: Literal["run_started"] = "run_started"
+    scheduler_id: str
+    pid: int
+    version: str
+    selection: bool = False
+
+
+class Observed(_Strict):
+    kind: Literal["observed"] = "observed"
+    queue: QueueSnapshot
+    notices: tuple[Item, ...]
+
+
+class RequestReceived(_Strict):
+    kind: Literal["request"] = "request"
+    request: Request
+
+
+class LaneReported(_Strict):
+    kind: Literal["lane_report"] = "lane_report"
+    lane_id: str
+    file: str
+    report: LaneReport
+    facts: ReportFacts
+
+
+class LaneSessionEnded(_Strict):
+    kind: Literal["lane_session"] = "lane_session"
+    lane_id: str
+    session_id: str
+    terminal: bool
+
+
+class JudgmentFinished(_Strict):
+    kind: Literal["judgment"] = "judgment"
+    judgment_id: str
+    outcome: Literal["ok", "invalid", "failed", "timeout"]
+    result: Json | None = None
+    detail: str = ""
+
+
+class ClockTick(_Strict):
+    kind: Literal["clock"] = "clock"
+    purpose: Literal["report", "select", "overdue"]
+    subject: str = ""
+
+
+class EffectStarted(_Strict):
+    kind: Literal["effect_started"] = "effect_started"
+    effect_id: str
+
+
+class EffectFinished(_Strict):
+    kind: Literal["effect_finished"] = "effect_finished"
+    effect_id: str
+    ok: bool
+    detail: str = ""
+
+
+EventBody = Annotated[
+    RunStarted
+    | Observed
+    | RequestReceived
+    | LaneReported
+    | LaneSessionEnded
+    | JudgmentFinished
+    | ClockTick
+    | EffectStarted
+    | EffectFinished,
+    pydantic.Field(discriminator="kind"),
+]
+
+
+class Event(_Strict):
+    seq: Annotated[int, pydantic.Field(ge=1)]
+    at: float
+    key: str
+    body: EventBody
+
+
+class LoopState(_Strict):
+    version: Literal[1] = 1
+    scheduler_id: str = ""
+    mode: Literal["running", "draining", "stopped"] = "running"
+    selection_paused: bool = True
+    last_seq: int = 0
+    lanes: dict[str, Lane] = {}
+    judgments: dict[str, PendingJudgment] = {}
+    requests: dict[str, Request] = {}
+    capacity: Capacity = Capacity()
+    queue: QueueSnapshot | None = None
+    notices: dict[str, Item] = {}
+    launched_merges: tuple[str, ...] = ()
+    escalations: dict[str, EscalationLine] = {}
+    recent_decisions: tuple[DecisionLine, ...] = ()
+    closed_lanes: tuple[ClosedLane, ...] = ()
+    outbox: dict[str, Effect] = {}
+    inflight: dict[str, Effect] = {}
+    started_at: float = 0
+    last_report_at: float = 0
+    last_select_at: float = 0
+    next_lane: int = 1
+
+    def free(self) -> int:
+        return max(0, self.capacity.limit() - len(self.lanes))

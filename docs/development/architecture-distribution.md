@@ -28,18 +28,22 @@ Claude CodeとAgent Pluginsは引き続き`agent-toolkit/`を参照する。
 同じバージョンが無い場合はClaude Codeに導入済みのプラグインからhookを起動し、編集途中のdotfiles作業ツリーは自動fallbackに使わない。
 現行バージョンの導入と有効状態の管理はCodex公式CLIへ委ね、古いバージョンの保存台帳は設けない。
 共有するCodex hook定義は、ホストが渡す`${PLUGIN_ROOT}/scripts/launch.py`から当該プラグインのhookを起動する。
-dotfilesが生成する`agent-toolkit-codex/`のhook定義は、個人binの`atk-hook`を安定した起動コマンドにし、インストーラーは`codex plugin add`より先にこのコマンドを配置する。
+dotfilesが生成する`agent-toolkit-codex/`のhook定義は、個人binの`atk-hook`を安定した起動コマンドにし、dotfilesの更新処理（`install_codex_plugins.py`）は`codex plugin add`より先にこのコマンドを配置する。
 
 Codexは`.codex-plugin/plugin.json`が指すMCP設定の`${PLUGIN_ROOT}`を展開せず、相対の`cwd`だけをplugin rootから解決する。
 `cwd`の無いserverは会話のcwdで起動する（Codex 0.170の`codex-mcp/src/plugin_config.rs`で確認）。
 Codex向け`agents_server`は`cwd`をplugin rootに固定し、Claude Code向けの`${CLAUDE_PLUGIN_ROOT}`展開をCodexの起動契約へ流用しない。
 
-既存の外部参照を維持するため、公開互換インストーラーである`install-claude.sh`・`install-claude.ps1`と`docs/guide/claude-code-guide.md`の名前はClaude Code・Codex統合後も変更しない。
+既存の外部参照を維持するため、`install-claude.sh`・`install-claude.ps1`と`docs/guide/claude-code-guide.md`の名前は変更しない。
+対応形態はagent-basics単体とdotfiles全体の2つで、dotfilesを入れないローカル端末へagent-toolkitだけを導入する経路は持たない。
+`install-claude.sh`・`install-claude.ps1`は`--basics-only`（`-BasicsOnly`）でagent-basicsだけを導入し、付けない起動は何も変更せず終了コード2で止まる。
+agent-toolkitのクラウド（`install-claude-cloud.sh`）、claude.aiとCowork、公開マーケットプレイスへの掲載は維持する。
+dotfilesを入れた端末のagent-toolkitは、dotfilesの更新処理が設定する。
 
 | 導入方法 | マーケットプレイス | 設定対象 |
 | --- | --- | --- |
-| 単体インストーラー | Gitマーケットプレイス`ak110/dotfiles` | 双方のプラグイン、共有`agents_server` MCP、`atk`、古いバージョンのインストーラーが配置した規範の削除 |
-| dotfiles `post_apply` | ローカル生成物 | 単体導入の対象に加え、Codex向け`AGENTS.md`（個人用の規範の埋め込み）と共有リンク、OpenCode向けスキルと入口の案内 |
+| 単体インストーラー（`--basics-only`） | Gitマーケットプレイス`ak110/dotfiles` | Claude CodeとCodexのagent-basicsだけ |
+| dotfiles `post_apply` | ローカル生成物 | 双方のagent-toolkitとagent-basics、共有`agents_server` MCP、`atk`、Codex向け`AGENTS.md`（個人用の規範の埋め込み）と共有リンク、OpenCode向けスキルと入口の案内 |
 
 ## スキルの廃止と移設
 
@@ -57,5 +61,5 @@ Codex向け`agents_server`は`cwd`をplugin rootに固定し、Claude Code向け
 既存設定の`instructions`へは専用の`agent-toolkit.md`だけを追加し、OpenCodeはフックを登録しないため、この案内が入口の起動を求める。
 例えば`agent-toolkit-atk-mode`を`skill`ツールで読める。
 グローバル`AGENTS.md`とClaude互換規範の読み込み順位、既存のprovider・permission・mcpなどの値を保持する。
-この導入はMCP登録、TS hook移植と単体インストーラーの対象追加を含まない。
+この導入はMCP登録とTS hook移植を含まない。
 ホストが定める検出と読込の契約は[skills](https://opencode.ai/docs/skills/)と[rules](https://opencode.ai/docs/rules/)にある。

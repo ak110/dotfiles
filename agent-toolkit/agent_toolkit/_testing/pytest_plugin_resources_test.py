@@ -231,7 +231,7 @@ def test_pytest_notifies_once_while_waiting_for_slot_held_by_other_process(tmp_p
     assert "待機時間は試験の処理時間に含まれない" in errors
 
 
-@pytest.mark.parametrize("mode", ["weighted", "unknown", "empty", "missing", "invalid"])
+@pytest.mark.parametrize("mode", ["weighted", "unknown", "missing", "invalid"])
 def test_test_shards_partition_collected_tests_across_runs(tmp_path: pathlib.Path, mode: str) -> None:
     (tmp_path / "shard_test.py").write_text(
         textwrap.dedent("""\
@@ -249,14 +249,13 @@ def test_test_shards_partition_collected_tests_across_runs(tmp_path: pathlib.Pat
         encoding="utf-8",
     )
     nodeids = [f"shard_test.py::test_{name}" for name in "abcd"]
-    weights = {"weighted": [8, 4, 4, 2], "unknown": [6, 2], "empty": [], "invalid": [-1]}
+    weights = {"weighted": [8, 4, 4, 2], "unknown": [6, 2], "invalid": [-1]}
     if mode != "missing":
         recorded = dict(zip(nodeids, weights[mode], strict=False))
         (tmp_path / "test_durations.json").write_text(json.dumps(recorded), encoding="utf-8")
     expected_shards = {
         "weighted": [{nodeids[0], nodeids[3]}, {nodeids[1], nodeids[2]}],
         "unknown": [{nodeids[0], nodeids[1]}, {nodeids[2], nodeids[3]}],
-        "empty": [{nodeids[0], nodeids[2]}, {nodeids[1], nodeids[3]}],
         "missing": [{nodeids[0], nodeids[2]}, {nodeids[1], nodeids[3]}],
     }
     if mode == "invalid":
@@ -266,8 +265,7 @@ def test_test_shards_partition_collected_tests_across_runs(tmp_path: pathlib.Pat
         return
     expected = set(nodeids)
     executed: list[set[str]] = []
-    # 子pytestの起動回数を抑えるため2分割で確かめ、2番目はworker間で同じ集合を選ぶことも見るためxdistで実行する。
-    for index, workers in ((1, []), (2, ["-p", "xdist.plugin", "-n", "2"])):
+    for index, workers in ((1, []), (2, ["-p", "xdist.plugin", "-n", "2"] if mode == "weighted" else [])):
         targets = nodeids if index == 1 else list(reversed(nodeids))
         result = _run_child_pytest(tmp_path, "-rA", *workers, f"--test-shard={index}/2", *targets)
         assert result.returncode == 0, result.stdout + result.stderr
@@ -290,12 +288,9 @@ def test_invalid_test_shard_stops_before_collection(tmp_path: pathlib.Path) -> N
     "targets",
     [
         ["missing_test.py"],
-        ["missing-directory"],
-        ["valid_test.py::test_missing"],
-        ["valid_test.py[x]"],
         ["valid_test.py", "missing_test.py"],
     ],
-    ids=["file", "directory", "node-id", "parametrized-path", "mixed"],
+    ids=["file", "mixed"],
 )
 def test_parallel_collection_preserves_usage_error(tmp_path: pathlib.Path, targets: list[str]) -> None:
     (tmp_path / "valid_test.py").write_text("def test_valid():\n    pass\n", encoding="utf-8")

@@ -58,7 +58,7 @@ hookによるチェックを置くかは、QCDでhookの費用と防ぐ手戻り
 | TS `register.ts`・`send_to_user.tsx` | 公開範囲・入力・言語の保護 | 自moduleのメイン専用toolと文字列入力を守り、言語checker障害は許可して一度通知する |
 | TS `response_language.ts` | 言語例外、deny・支援通知 | 言語違反を差し戻し、checker利用不能は継続する。同じ障害の再送を抑止する |
 | TS `compact_conversation.ts` | 圧縮実行・関連支援 | 自moduleのtool、現在のusageと待機状態を扱う。同じ未完了対象への案内を抑止する |
-| TS `session_exit.ts`・`periodic_recheck.ts` | 終了とcronの装着・回収 | `changedWarning`を共有し、同じ失敗を抑止する。正常化後の再発は通知し、未点検を正常化と扱わない |
+| TS `session_exit.ts` | 終了と交代の保留 | 同じ失敗の案内を抑止する。正常化後の再発は通知し、未点検を正常化と扱わない |
 | TS `usage_limit_resume.ts` | 利用上限の解除後の再開 | 所有する予約を世代で置換し、新turnが始まれば再開を重ねない。上限が継続する間はタイマーだけを更新する |
 
 共通noticeは原因・対象・次の操作を同じ主体と操作範囲に結び付ける。

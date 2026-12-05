@@ -88,45 +88,14 @@ def new_entries(entries: Iterable[EntryRecord], baseline: frozenset[Identifier])
     return [entry for entry in entries if (canonical_repo(entry[1], cache) or "", entry[0].name) not in baseline]
 
 
-_PROCESSING_STARTED = "process_loop_processing_started"
-
-
-def _progress_session_id(*, include_delegate: bool = False) -> str | None:
+def _progress_session_id() -> str | None:
     if os.environ.get("AGENT_TOOLKIT_PROCESS_LOOP_SESSION") != "1":
         return None
     conversation = delegated_session.current_conversation_session_id(os.environ)
     expected = process_loop_session._expected_session_id(os.environ)  # noqa: SLF001  # pylint: disable=protected-access
     if delegated_session.is_delegated(os.environ):
-        owner = delegated_session.owner_session_id(os.environ)
-        return expected if include_delegate and owner == expected else None
+        return None
     return expected if conversation is None or conversation == expected else None
-
-
-def processing_started(session_id: str, private_notes: pathlib.Path) -> dict[str, str]:
-    roots = session_state.read_state(session_id).get(_PROCESSING_STARTED)
-    entries = roots.get(str(private_notes.resolve())) if isinstance(roots, dict) else None
-    return (
-        {name: claim for name, claim in entries.items() if isinstance(name, str) and isinstance(claim, str) and claim}
-        if isinstance(entries, dict)
-        else {}
-    )
-
-
-def remember_processing_started(private_notes: pathlib.Path, filenames: Iterable[str], claim: str) -> None:
-    session_id = _progress_session_id(include_delegate=True)
-    started = dict.fromkeys(filenames, claim)
-    if not session_id or not started:
-        return
-    location = str(private_notes.resolve())
-
-    def remember(state: dict) -> dict:
-        previous = state.get(_PROCESSING_STARTED)
-        roots = previous if isinstance(previous, dict) else {}
-        entries = roots.get(location)
-        known = entries if isinstance(entries, dict) else {}
-        return {**state, _PROCESSING_STARTED: {**roots, location: {**known, **started}}}
-
-    session_state.update_state(session_id, remember)
 
 
 _LEGACY_START = "process_loop_progress_snapshots"

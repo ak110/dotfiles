@@ -13,6 +13,7 @@ from agent_toolkit._agents_server import (
     shared_roots,
     state,
     status_file,
+    wait_output,
     wait_targets,
 )
 from agent_toolkit._common import session_registry
@@ -29,7 +30,7 @@ def test_ancestor_wait_preserves_notice_for_launcher(
 ) -> None:
     monkeypatch.setattr(agents_wait, "get_cli_wait_timeout", lambda _bucket: 0)
     monkeypatch.setattr(agents_wait, "is_human_terminal", lambda: False)
-    monkeypatch.setattr(agents_wait, "is_agent_environment", lambda: False)
+    monkeypatch.setattr(wait_output, "is_agent_environment", lambda: False)
     root = shared_layout.status_directory("ancestor", tmp_path)
     root.mkdir(parents=True)
     (root / "root.json").write_text(json.dumps({"version": 1, "sessions": []}), encoding="utf-8")
@@ -70,23 +71,23 @@ def test_ancestor_wait_preserves_notice_for_launcher(
     assert not any(shared_layout.notices_directory(notice_root, tmp_path).iterdir())
 
 
-def test_stashed_notice_keeps_launcher_ownership(tmp_path: pathlib.Path) -> None:
+def test_notice_keeps_launcher_ownership(tmp_path: pathlib.Path) -> None:
     session_registry.publish(
         "child", state=session_registry.PublicationState.PENDING_RUNNING, launcher_session_id="parent", state_root=tmp_path
     )
-    stash = tmp_path / "stash"
-    stash.mkdir()
-    path = stash / "child.notice.json"
+    directory = shared_layout.notices_directory("root", tmp_path)
+    directory.mkdir(parents=True)
+    path = directory / "child.notice.json"
     path.write_text(
         json.dumps({"version": 1, "session_id": "child", "sent_at": "2026-11-02T00:00:00Z", "body": "親への連絡"}),
         encoding="utf-8",
     )
     assert not notice_inbox.take_notices(
-        "root", "child", tmp_path, recipient_session_id="ancestor", owner_status_file="root.json", stash_directory=stash
+        "root", "child", tmp_path, recipient_session_id="ancestor", owner_status_file="root.json"
     )
     assert path.is_file()
     assert notice_inbox.take_notices(
-        "root", "child", tmp_path, recipient_session_id="parent", owner_status_file="parent.json", stash_directory=stash
+        "root", "child", tmp_path, recipient_session_id="parent", owner_status_file="parent.json"
     ) == [{"body": "親への連絡"}]
 
 
@@ -140,7 +141,7 @@ def test_delegate_without_host_identity_does_not_become_root(tmp_path: pathlib.P
 @pytest.mark.parametrize("projection_file", ["current.json", "current-server.json"])
 def test_current_writer_receives_notice_after_owner_changes(monkeypatch, tmp_path, capsys, projection_file):
     monkeypatch.setattr(agents_wait, "get_cli_wait_timeout", lambda _bucket: 0)
-    monkeypatch.setattr(agents_wait, "is_agent_environment", lambda: False)
+    monkeypatch.setattr(wait_output, "is_agent_environment", lambda: False)
     monkeypatch.setattr(agents_wait, "is_human_terminal", lambda: False)
     root = shared_layout.status_directory("root", tmp_path)
     root.mkdir(parents=True)

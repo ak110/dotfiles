@@ -1,0 +1,147 @@
+from __future__ import annotations
+
+import hashlib
+import json
+import pathlib
+from collections.abc import Container, Mapping
+from typing import Any
+
+from agent_toolkit._agents_server import result_projection, resume_waits, shared_layout, state, wait_output
+
+
+def notice_key(session_id: str, notice: Mapping[str, str]) -> str:
+    identifier = notice.get("notice_id")
+    if not identifier:
+        identifier = hashlib.sha256(notice.get("body", "").encode("utf-8")).hexdigest()[:32]
+    return f"notice:{session_id}:{identifier}"
+
+
+def retained_result_session_ids(result_directory: pathlib.Path, *, owner_status_file: str) -> set[str]:
+    try:
+        paths = tuple(result_directory.iterdir())
+    except OSError:
+        return set()
+    retained: set[str] = set()
+    for path in paths:
+        identifier = shared_layout.result_session_id(path)
+        if identifier is None or not path.is_file():
+            continue
+        result, error = read_result(path)
+        if error is not None:
+            if owner_status_file == "root.json":
+                retained.add(identifier)
+            continue
+        if result is None:
+            continue
+        recorded_owner = result.get("owner_status_file")
+        if recorded_owner == owner_status_file or recorded_owner is None and owner_status_file == "root.json":
+            retained.add(identifier)
+    return retained
+
+
+def read_result(path: pathlib.Path) -> tuple[dict[str, Any] | None, str | None]:
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None, None
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        return None, str(exc)
+    if not isinstance(value, dict):
+        return None, "最上位が辞書ではありません"
+    return value, None
+
+
+def session_is_retained(paths: list[pathlib.Path], session_id: str) -> bool | None:
+    parsed = False
+    for path in paths:
+        sessions = read_sessions(path)
+        if sessions is None:
+            continue
+        parsed = True
+        if any(session["session_id"] == session_id for session in sessions):
+            return True
+    return False if parsed else None
+
+
+def session_output_activity(paths: list[pathlib.Path], session_id: str) -> dict[str, Any]:
+    for path in paths:
+        sessions = read_sessions(path)
+        if sessions is None:
+            continue
+        for session in sessions:
+            if session["session_id"] != session_id:
+                continue
+            updated_at = session.get("updated_at")
+            output_updated_at = session.get("output_updated_at")
+            started_at = session.get("started_at")
+            return result_projection.activity_projection(
+                updated_at=updated_at if isinstance(updated_at, str) else None,
+                output_updated_at=output_updated_at if isinstance(output_updated_at, str) else None,
+                started_at=started_at if isinstance(started_at, str) else None,
+                api_error=session.get("api_error") if isinstance(session.get("api_error"), dict) else None,
+            )
+    return {}
+
+
+class WaitRetryStatus:
+    def __init__(self, paths: list[pathlib.Path]) -> None:
+        self._paths = iter(paths)
+        self._sessions: dict[str, dict[str, Any]] = {}
+
+    def find(self, session_id: str) -> dict[str, Any] | None:
+        while session_id not in self._sessions and (path := next(self._paths, None)) is not None:
+            for session in read_sessions(path) or ():
+                self._sessions.setdefault(session["session_id"], session)
+        return self._sessions.get(session_id)
+
+
+def unnotified_api_retry(session: dict[str, Any] | None, announced: Container[str]) -> tuple[str, int] | None:
+    if session is None:
+        return None
+    api_error = session.get("api_error")
+    if session.get("engine") != "codex" or not isinstance(api_error, dict):
+        return None
+    first_at = api_error.get("first_at")
+    if api_error.get("type") == resume_waits.USAGE_LIMIT_ERROR_TYPE or not isinstance(first_at, str):
+        return None
+    seconds = result_projection.elapsed_seconds(first_at)
+    if seconds is None or seconds < state.API_RETRY_NOTICE_SECONDS:
+        return None
+    if f"api-retry:{session['session_id']}:{first_at}" in announced:
+        return None
+    return first_at, seconds
+
+
+def add_session_label(response: dict[str, Any], paths: list[pathlib.Path], session_id: str) -> None:
+    for path in paths:
+        for session in read_sessions(path) or ():
+            if session["session_id"] == session_id:
+                label = session.get("label")
+                if isinstance(label, str) and label:
+                    response["label"] = label
+                return
+
+
+def read_sessions(path: pathlib.Path) -> list[dict[str, Any]] | None:
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError, OSError, UnicodeError, json.JSONDecodeError:
+        return None
+    sessions = value.get("sessions") if isinstance(value, dict) and value.get("version") == 1 else None
+    if not isinstance(sessions, list):
+        return None
+    if any(not isinstance(session, dict) or not isinstance(session.get("session_id"), str) for session in sessions):
+        return None
+    return sessions
+
+
+def running_response(session_id: str | None, output_activity: Mapping[str, Any]) -> dict[str, Any]:
+    """未終了の待機応答へ最後の活動からの経過を加える。  pyfltr: allow-comment
+
+    対象を1件も解決できない場合は`session_id`を省き、`status`だけを返す。
+    """
+    response: dict[str, Any] = {"status": "running"}
+    if session_id is not None:
+        response = {"session_id": session_id, "status": "running"}
+    response.update(output_activity)
+    return wait_output.public_wait_response(response)

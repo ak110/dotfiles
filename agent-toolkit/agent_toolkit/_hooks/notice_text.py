@@ -207,6 +207,12 @@ PROCESS_OWNER_NOT_CONFIRMED = NoticeText(
     "遮断対象はコマンド名・起動引数・コマンド置換・変数展開したコマンド名・実行名の本文に限る。"
     "検索・表示するだけなら、そのコマンドの引数へ語を移すか、`p[k]ill`のように文字クラスで書いてください。",
 )
+PROCESS_LOOP_REQUEST_FROM_AGENT = NoticeText(
+    "blocked: 統括の受付（`atk serve`の`/api/process-loop/requests`と受付箱`process-loop/inbox/`）は"
+    "ユーザーの入力だけを受け付けるため、エージェントによる送信と受付箱への書き込みを禁止する。",
+    "ユーザーへ伝えたい内容は最終応答で示し、ユーザー自身に統括の画面から送ってもらってください。"
+    "受付を読むだけなら`/api/process-loop/reports`を使ってください。",
+)
 PROCESS_SEARCH_MATCHES_SELF = NoticeText(
     "`pgrep -f`のパターンがこのコマンド自身の本文に一致するため、コマンドを実行するシェル自身を検出し、待機や判定が誤る。",
     "自身が起動したプロセスは起動時のPID（`$!`）か、"
@@ -242,6 +248,10 @@ GIT_WORKTREE_UNCONFIRMED = NoticeText(
     "対象が実在するGit作業ツリーであることを確認して再実行してください。",
 )
 ORCHESTRATOR_REPOSITORY_DENIAL_PREFIX = "巡回の統括は登録リポジトリ"
+LOOP_JUDGMENT_WRITE_DENIAL = NoticeText(
+    "`process-loop`の判断担当は、登録リポジトリとその作業ツリー、`atk`が管理する状態を変更せず、担当やユーザーへ送信しない。",
+    "変更は行わず、必要な処置を判断の結果に書いて`atk wi process-loop decision-submit`で返してください。照会の操作は使えます。",
+)
 
 # セッションの開始、圧縮と一時領域  # pyfltr: allow-comment
 FINAL_REPLY_WITHOUT_SCREEN = NoticeText(
@@ -371,7 +381,7 @@ ASSEMBLY: dict[str, str] = {
     "報告（`completion_report: true`）を保存してから `atk agents-exit-session` で終了してください。",
     "PROCESS_LOOP_CONTROL_PART_2": "`process-loop`への追加指示:\n",
     "WI_QUEUE_CHANGES_BODY": "WIキューに変化があった: ",
-    "WI_QUEUE_CHANGES_BODY_2": "。`agent-toolkit:process-wi/references/process-wi-additions.md`「常駐中の取り込み」に従って選"
+    "WI_QUEUE_CHANGES_BODY_2": "。`agent-toolkit:process-wi/references/orchestration.md`に従って選"
     "定へ加えるかを判断してください。",
     "BUSY_TURNS_BODY": "ツール呼び出しも待機中の作業もないターンが{count}回続いた。",
     "BUSY_TURNS_FIX": "作業が進まない理由を確認し、残る作業を進めるか、途中経過を報告して終了してください。",
@@ -521,6 +531,9 @@ ASSEMBLY: dict[str, str] = {
     "してください。`Claude Code`の`Bash`では`timeout=600000`を指定し、未終了なら同じコマンドを再発行してください。",
     "ATK_OUTPUT_LOSS_BODY": "`{label}`の結果と終了状態を直接受領できない入力（{causes}）を検出した。",
     # 出力の欠落とリポジトリの編集制約  # pyfltr: allow-comment
+    "JUDGMENT_RESULT_MISSING_BODY": "判断{judgment_id}の結果をこの実行で保存していない。\n{detail}",
+    "JUDGMENT_RESULT_MISSING_FIX": "`atk wi process-loop decision-submit --judgment {judgment_id} --file <結果のJSON>`"
+    "で結果を返してから終えてください。",
     "ORCHESTRATOR_REPOSITORY_DENIAL_BODY": "{orchestrator_repository_denial_prefix}{repo_id}とその作業ツリーを直接変更しない。",
     "ORCHESTRATOR_REPOSITORY_DENIAL_FIX": "編集・検証・統合はレーン担当へ、`push`・リリースは公開担当へ指示してください。終わ"
     "ったレーンの回収は`atk lane delete`か`git worktree remove`で行えます。",

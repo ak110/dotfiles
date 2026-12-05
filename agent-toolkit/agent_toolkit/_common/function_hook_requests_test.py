@@ -106,7 +106,7 @@ def test_interactive_missing_reply_is_false_even_with_ready_marker(monkeypatch):
 
 def test_cleanup_does_not_collect_session_with_common_prefix():
 
-    identifier, _ = requests.enqueue("prefix-S", "periodic_recheck", {}, timeout=0)
+    identifier, _ = requests.enqueue("prefix-S", "background_snapshot", {}, timeout=0)
     source = requests.request_path("prefix-S", "ui-request", identifier)
     response = requests.request_path("prefix-S", "ui-response", identifier)
     response.write_text(json.dumps({"id": identifier, "expires": 0}), encoding="utf-8")

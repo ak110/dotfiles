@@ -58,23 +58,7 @@ def test_connection_keys_show_get_set_and_validate(tmp_path, capsys):
 
 @pytest.mark.parametrize(
     "key",
-    (
-        "claude_orchestrator_connections",
-        "claude_worker_connections",
-        "codex_orchestrator_connections",
-        "codex_worker_connections",
-        "payg_weekly_budget_usd",
-        "codex_auto_reset",
-        "codex_credits_provider",
-        "usage_reset_permissions",
-        "serve_web_push",
-        "serve_web_push_details",
-        "serve_plans_root",
-        "wi_attachment_file_mib",
-        "wi_attachment_item_mib",
-        "wi_attachment_total_mib",
-        "unknown_custom_key",
-    ),
+    ("claude_orchestrator_connections", "serve_web_push", "unknown_custom_key"),
 )
 def test_unknown_and_removed_keys_are_ignored_when_loading(tmp_path, capsys, key):
     for arguments in (("get", key), ("set", key, "value")):

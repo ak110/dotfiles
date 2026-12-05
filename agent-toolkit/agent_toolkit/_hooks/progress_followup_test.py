@@ -15,7 +15,7 @@ from agent_toolkit._atk.wi.listing import ProgressWiSnapshot, RepositorySnapshot
 from agent_toolkit._atk.wi.readiness import ReadinessResult
 from agent_toolkit._common import progress_service_load, service_load
 from agent_toolkit._common.session_registry import LaunchInfo, ResumeInfo
-from agent_toolkit._hooks import notice, progress_self_check
+from agent_toolkit._hooks import progress_self_check
 from agent_toolkit._plan import locations, owner_records
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.pretooluse_support import _run_hook_in_process
@@ -570,35 +570,6 @@ def test_progress_reports_threshold_boundaries_without_making_missing_history_ze
     assert "検証枠の飽和" in point
     assert "CPUの飽和" in point
     assert "担当のいないWI" in point
-
-
-def test_notice_uses_the_interval_before_reserving_the_next_notice(monkeypatch):
-    previous = 2000.0
-    state = {progress_self_check.STATE_KEY: {"main": {"started_at": 100.0, "last_notified_at": previous}}}
-
-    def update(_session, apply):
-        assert apply(state) is state
-        return True
-
-    def see_previous(_session, _actor, _now, context, **_kwargs):
-        assert context[progress_self_check.STATE_KEY]["main"]["last_notified_at"] == previous
-        return "", "", None
-
-    monkeypatch.setattr(progress_self_check, "update_state", update)
-    monkeypatch.setattr(progress_self_check, "is_main_agent_context", lambda *_args: True)
-    monkeypatch.setattr(progress_self_check, "is_delegated", lambda *_args: False)
-    monkeypatch.setattr(progress_self_check.process_loop_session, "is_identified_process_loop_session", lambda *_args: True)
-    monkeypatch.setattr(progress_self_check, "_new_wi_text", see_previous)
-    notice.begin_delivery()
-    result = progress_self_check.claim_notice({"session_id": "fixture"}, now=4700.0)
-    assert result
-    entry = state[progress_self_check.STATE_KEY]["main"]
-    assert entry["reserved_at"] == 4700.0
-    assert entry["last_notified_at"] == previous
-    notice.record_delivery(result)
-    assert entry["last_notified_at"] == 4700.0
-    assert "reservation" not in entry
-    assert "reserved_at" not in entry
 
 
 def test_historical_selection_supplies_size_but_does_not_claim_assignment(tmp_path, monkeypatch):

@@ -1,12 +1,11 @@
 import pathlib
-import subprocess
 
 import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk.output_file import AUTO_SAVE_THRESHOLD_BYTES
 from agent_toolkit._atk.wi import show
-from agent_toolkit.atk_test import _make_subprocess_fake, _setup_notes, _write_awi_file, _write_uwi_file
+from agent_toolkit.atk_test import _setup_notes, _write_awi_file, _write_uwi_file
 
 
 @pytest.mark.parametrize("selection", ["single", "multiple", "all"])
@@ -24,7 +23,6 @@ def test_wi_show_saved_output_reports_user_fields(
     names = ["comment.md", "plain.md", "fenced.md", "answered.md"]
     selected = names[:1] if selection == "single" else names
     arguments = ["--all"] if selection == "all" else selected
-    monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
     options = ["--target-repo=all", "--skip-pull"]
 
     with pytest.raises(SystemExit, match="0"):
@@ -60,7 +58,6 @@ def test_wi_show_saved_output_bounds_user_field_delivery(
     for name in names:
         _write_awi_file(notes, name, body="# 表題\n\n## ユーザーコメント\n\nコメント")
     _write_awi_file(notes, "plain.md", body="# 表題\n\n本文")
-    monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
     monkeypatch.setenv("CLAUDECODE", "1")
     with pytest.raises(SystemExit, match="0"):
         atk.main(["wi", "show", *names, "plain.md", "--target-repo=all", "--skip-pull"], home=tmp_path)
@@ -117,7 +114,6 @@ def test_wi_show_saved_output_counts_items_without_user_field(
         _write_awi_file(notes, name, body="# 表題\n\n本文")
     for name in commented:
         _write_awi_file(notes, name, body="# 表題\n\n## ユーザーコメント\n\nコメント")
-    monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
     monkeypatch.setenv("CLAUDECODE", "1")
     arguments = ["--all"] if selection == "all" else [*plain, *commented]
     with pytest.raises(SystemExit, match="0"):

@@ -113,10 +113,10 @@ process-wiのレーンの返却ではprocess-wiスキルのレーンの受領の
    旧形式の`想定外事象:`行は履歴として受理し、未達と判断に必要な影響を結果へ残す。
 4. 不良、是正要求、改善点を受け取ったら、起動のmode、ホスト、階層によらず、受け取った者が対処のタイミングを決める。
    見つけた不良は同じセッションで是正し、先送りできるのはatk-modeの方針が認める場合だけである。
-   process-wiの実行中は`agent-toolkit:process-wi/references/process-wi-lanes.md`「処理中に見つけた不良の扱い」で、進行を戻す暫定の修正と、構造を無くす正式対応のAWIを分けて決める。
+   process-wiの実行中は`agent-toolkit:process-wi/references/orchestration.md`で、進行を戻す暫定の修正と、構造を無くす正式対応のAWIを分けて決める。
    権限外なら判定の材料を委譲元へ渡し、権限内の作業は続ける。
-   保存済みのAWIの正式名を受け取ったら、常駐のprocess-loopでは`agent-toolkit:process-wi/references/process-wi-additions.md`「常駐中の取り込み」へ渡す。
-   手動の単回実行では`agent-toolkit:process-wi/references/process-wi-selection-additions.md`「処理対象WIの追加」へ渡す。
+   保存済みのAWIの正式名を受け取ったら、常駐のprocess-loopでは`agent-toolkit:process-wi/references/orchestration.md`へ渡す。
+   手動の単回実行では`agent-toolkit:process-wi/references/orchestration.md`へ渡す。
    どちらも是正の結果まで追跡する。
    原因分析、起草、投入前の検収を独立した担当に分ける構成は保ち、登録の完了と修正結果の検収を分ける。
 5. 報告が退避の識別子かバックアップの複製のパスを示したら、commit-changesスキルの「作業用ブランチと退避物の扱い」で処置する。
@@ -157,7 +157,7 @@ process-wiのレーンの返却ではprocess-wiスキルのレーンの受領の
    新しい観測と状況の変化だけを追加で判定し、取得済みの証拠を使って、判断に足りない部分だけを補う。
    最終返却には扱った原文を各1回残し、その再掲を新しい通知として扱わない。
 5. 処置を決める。
-   process-wiの実行中は本書「受領後の扱い」の手順4が指す`agent-toolkit:process-wi/references/process-wi-lanes.md`「処理中に見つけた不良の扱い」で、担当のレーンで直すかWIとして保存して選定へ渡すかを決める。
+   process-wiの実行中は本書「受領後の扱い」の手順4が指す`agent-toolkit:process-wi/references/orchestration.md`で、担当のレーンで直すかWIとして保存して選定へ渡すかを決める。
    不要な作業を繰り返す工程と削減量は、修正・検証・統合の負担と比べて優先度に反映する。
    それ以外ではAWIにするかを決める。
    報告元の「対応不要」だけで追認しない。

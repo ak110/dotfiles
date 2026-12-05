@@ -41,22 +41,6 @@ export const languageNotices = {
     "通知への返信・訂正や謝罪の宣言は省いてください。"),
 };
 
-export const periodicRecheckNotices = {
-  notMounted: ({ reason, permission = false }: { reason: string; permission?: boolean }) => automatedMessage("periodic-recheck", "warn",
-    "待機状況の定期確認taskを自動作成できなかった。理由に示したツールの許可と公開状態を確認してください。" +
-    (permission
-      ? "許可設定はユーザーの `~/.claude/settings.json`（`CLAUDE_CONFIG_DIR` 指定時はその配下の `settings.json`）、" +
-        "プロジェクトの `.claude/settings.json` と `.claude/settings.local.json` を確認してください。" +
-        "セッションの権限モードも確認してください。"
-      : "") +
-    "確認できるまでは、委譲先とバックグラウンドタスクの完了通知を待ち、結果を回収してください。" +
-    `\n理由: ${reason}`),
-  notRemoved: ({ reason }: { reason: string }) => automatedMessage("periodic-recheck", "warn",
-    "待機状況の定期確認taskを自動削除できなかった。`CronList`・`CronDelete`の許可と公開状態を確認してください。" +
-    "次にターンを終えるとき、待機対象が全て終了していれば自動削除を再判定する。" +
-    `\n理由: ${reason}`),
-};
-
 const COMPACT_RETRY = "圧縮が必要ならcompact_conversationを引数なしで再予約してください。";
 export const compactionRequestNotices = {
   requiresTerminal: "圧縮後の自動再開は、対話画面がある時だけ予約できます。圧縮だけが必要なら`compact_conversation`を引数なしで再実行してください。",
@@ -108,7 +92,7 @@ export const runtimeNotices = {
   restartUncertain: (recordPath: string) => "再起動後の続行要求を受理したか確認できない。再実行する前に、会話と再開記録で続行済みか確認してください。" + handoffRecovery + "\n再開記録: " + JSON.stringify(recordPath),
   restartRecordNotUpdated: (recordPath: string) => "\n再開記録を更新できなかった。再実行する前に現在の記録を確認してください: " + JSON.stringify(recordPath),
   rotationDeferred: ({ error }: { error: string }) => automatedMessage("rotation-exit", "warn",
-    "巡回の自動交代を保留した。許可された方法で残ったcronの状態か回収権限を確認し、" +
+    "巡回の自動交代を保留した。理由に示された残りの作業やcron taskを確かめ、" +
     "解消後に同じ会話で `atk agents-exit-session` を再実行してください。" +
     `\n理由: ${error}`),
   changed: ({ results }: { results: RuntimeResults }) => automatedMessage("runtime-changes", "notice", runtimeChangeBody(results)),

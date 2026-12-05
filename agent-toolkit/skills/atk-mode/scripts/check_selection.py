@@ -127,10 +127,58 @@ def _lock_transfer(locks: contextlib.ExitStack, output: pathlib.Path, name: str,
                 raise ValueError(f"{name}: 元レーンの統合途中の処置対象は移管できない")
 
 
+_S = _selection
+_EXAMPLES = (
+    "  atk run-script pick-wi-check -- <判断入力YAMLの絶対パス> --generate --candidate-file <候補JSONLの絶対パス> "
+    "--output <選定原本の保存先の絶対パス> --work-dir <対象worktreeの絶対パス>\n"
+    "  atk run-script pick-wi-check -- <選定原本の絶対パス> --merge - --candidate-file <取り直した候補JSONLの絶対パス> "
+    "--output <選定原本の絶対パス> --work-dir <対象worktreeの絶対パス> < <追加の判断入力YAMLの絶対パス>"
+)
+_JUDGMENT_INPUT = f"""実行例（1行目は初回の生成、2行目は既存の選定原本への追加）:
+
+{_EXAMPLES}
+
+初回は判断入力YAMLを位置引数に、追加は既存の選定原本を位置引数に置き、追加の判断入力YAMLを標準入力へ渡す。
+候補JSONLはatk wi list --selection-candidatesの標準出力（atk wi list --helpの実行例）である。
+
+判断入力（--generate --candidate-fileと--merge -へ渡すYAML）:
+
+  {_S.DECISIONS_KEY}:
+  - {_S.WI_KEY}: '<WIファイル名>'
+    {_S.LANE_KEY}: '<lane-NN。追加の新設はlane-<先頭WIのID>。上流要求だけのWIは「なし」>'
+    優先着手できない理由: '<同じレーンでurgentを通常WIより後に置く理由>'  # 省略可
+    {_S.MODEL_TYPES_KEY}: {{実装担当: '<engine:model/effort>', 実行レビュー担当: '<engine:model/effort>'}}  # 明示された役割だけ
+    上流投入: '<上流要求だけ|混在>'  # 省略時「なし」。なし以外では上流投入先・上流要求も書く
+    上流投入先: ['<投入先>']
+    上流要求: '<上流要求と対象側の後続作業>'
+  {_S.LANE_ORDER_KEY}:
+  - {_S.LANE_KEY}: '<lane-NN>'
+    {_S.START_DEPENDENCIES_KEY}: ['<成果が着手に必要なレーン>']  # 省略時[]
+  公開待ち: {{'<後続WI>': ['<未成立の先行WI>']}}  # 先行WIの公開を明示的に待つ後続だけ
+
+同じレーンのWIは実行順に並べる。鮮度・{_S.LANE_CANDIDATE_COUNT_KEY}・{_S.STAGE_KEY}・{_S.PRIOR_LANES_KEY}は検査が候補原本から確定するので書かない。
+文字列は単一引用符で囲み、値の'は''と重ねる。候補が0件なら「{_S.DECISIONS_KEY}: []」を渡す。
+レーン担当へは、検査に成功して保存した選定YAMLの絶対パスだけを渡す。
+{_S.LANE_CANDIDATE_COUNT_KEY}だけが欠落・不正な現形式の原本（atk lane createが拒否する）は、元を残して
+--repair-lane-bound --work-dir <対象worktree> --output <別の保存先>で現在の候補から修復する。
+割当・統合済み・再開の記録は変えない。
+修復先を同じ--work-dirで再検査し、終了0の時だけatk lane create --selection-fileへ渡す。別の欄の不良や旧形式は修復しない。
+終了コード: 0は成功（--require-integratedでは全段の統合済み）、1は未達（未統合のレーンと理由を表示）、
+2は入力の不備（次の操作を表示）。
+"""
+
+
 def main(argv: list[str] | None = None) -> int:
 
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("selection_file", type=pathlib.Path, metavar="PATH", help="メインが保存した選定結果の絶対パス")
+    parser = argparse.ArgumentParser(
+        description=__doc__, epilog=_JUDGMENT_INPUT, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument(
+        "selection_file",
+        type=pathlib.Path,
+        metavar="PATH",
+        help="--generateでは判断入力YAMLの絶対パス、それ以外の操作では保存済みの選定原本の絶対パス",
+    )
     parser.add_argument("--generate", action="store_true", help="対象系統の候補原本から初回の選定を生成する")
     parser.add_argument("--wi", action="append", metavar="WI", help="生成対象のWIを限定する。反復指定可")
     parser.add_argument("--work-dir", type=pathlib.Path, metavar="DIR", default=None, help="対象リポジトリの絶対パス")
@@ -138,7 +186,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--history", action="store_true", help="保存済み選定の履歴を表示する。実行配分の成立判定や更新と併用しない"
     )
-    parser.add_argument("--merge", type=pathlib.Path, metavar="PATH", help="追加選定YAMLのパス。-は標準入力の意味判断")
+    parser.add_argument(
+        "--merge", type=pathlib.Path, metavar="PATH", help="追加選定YAMLのパス。-は追加の判断入力YAMLを標準入力から読む"
+    )
     parser.add_argument("--lane-map", type=pathlib.Path, metavar="PATH", help="追加レーンから最終レーンへの対応JSON")
     parser.add_argument("--output", type=pathlib.Path, metavar="PATH", help="全体チェックに成功した選定結果の保存先")
     parser.add_argument("--require-integrated", action="store_true", help="公開前に全レーンの統合完了を読み取り専用で確認する")

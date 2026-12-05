@@ -164,9 +164,14 @@ def compose_session_start(
             if data["source"] == "process-loop":
                 guidance = (
                     "次の終了契約を読んでください: "
-                    "`agent-toolkit:process-wi/references/process-wi-all-repos-results.md`「結果と終了」。"
+                    "`agent-toolkit:process-wi/references/orchestration.md`。"
                     "常駐では成果の報告後も同じ会話で取り込みか待機へ戻り、終了は"
                     "`agent-toolkit:process-loop/SKILL.md`「中断と再開」の条件に限る。"
+                )
+            elif os.environ.get(skill_modes.PROCESS_LOOP_JUDGMENT_ENV):
+                guidance = (
+                    "この起動は報告用UWIを保存しない。判断の結果は"
+                    "`atk wi process-loop decision-submit`で返し、成功を確かめてから終えてください。"
                 )
             elif (
                 skill_modes.invocation_scope(

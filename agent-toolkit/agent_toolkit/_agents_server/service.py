@@ -372,6 +372,7 @@ async def run(
     publish_deadline = None if unpublished_grace is None else loop.time() + unpublished_grace
     idle_since: float | None = None
     shutdown_since: float | None = None
+    registry_unreadable = False
     idle_exit = contextlib.ExitStack()
 
     handed_over = True
@@ -419,54 +420,75 @@ async def run(
                             _LOG.warning("起動別の所有元を記録できません: %s", instance.instance_id, exc_info=True)
                         coordinator.record_discovery()
                         while not stop.is_set():
-                            if coordinator.can_retire():
-                                for peer_state in tuple(peer_states.values()):
-                                    if (
-                                        peer_state.redirect_supported
+                            try:
+                                if coordinator.can_retire():
+                                    unredirected = [
+                                        (peer_state, peer_state.sender)
+                                        for peer_state in peer_states.values()
+                                        if peer_state.redirect_supported
                                         and peer_state.sender is not None
                                         and not peer_state.redirect_requested
-                                    ):
+                                    ]
+                                    redirect_target = coordinator._current() if unredirected else {}
+                                    for peer_state, sender in unredirected:
+                                        # pyfltr: allow-comment ACKの受理は要求済みが前提のため送る前に立て、
+                                        # pyfltr: allow-comment 送れなければ次の周回で送り直す。
                                         peer_state.redirect_requested = True
-                                        await peer_state.sender.redirect(coordinator._current())
-                                if (
-                                    not any(state.pending for state in peer_states.values())
-                                    and all(
-                                        state.sender is None or state.redirect_acknowledged for state in peer_states.values()
-                                    )
-                                    and coordinator.can_retire()
-                                ):
-                                    coordinator.registry.confirm_handover(generation, target["process"])
-                                    stop.set()
-                                    break
-                            if shutdown_requested is not None and shutdown_requested.is_set():
-                                # pyfltr: allow-comment 取り消せる準備だけを取り消し、作業を保持する間は終了しない。
-                                # pyfltr: allow-comment 作業が無ければ、応答の無い接続が残っても猶予の後に終了する。
-                                coordinator.cancel_preparations()
-                                if coordinator.can_shutdown():
-                                    if shutdown_since is None:
-                                        shutdown_since = loop.time()
+                                        try:
+                                            await sender.redirect(redirect_target)
+                                        except EOFError:
+                                            # pyfltr: allow-comment 終了処理に入った接続は、その回収が状態ごと外す。
+                                            _LOG.info("終了処理中の接続へは切替を通知しません")
+                                        except OSError:
+                                            peer_state.redirect_requested = False
+                                            _LOG.warning("接続切替を通知できないため、次の周回で送り直します", exc_info=True)
                                     if (
-                                        not any(state.pending - {"handshake"} for state in peer_states.values())
-                                        or loop.time() - shutdown_since >= _SHUTDOWN_GRACE_SECONDS
+                                        not any(state.pending for state in peer_states.values())
+                                        and all(
+                                            state.sender is None or state.redirect_acknowledged
+                                            for state in peer_states.values()
+                                        )
+                                        and coordinator.can_retire()
                                     ):
+                                        coordinator.registry.confirm_handover(generation, target["process"])
+                                        stop.set()
                                         break
+                                if shutdown_requested is not None and shutdown_requested.is_set():
+                                    # pyfltr: allow-comment 取り消せる準備だけを取り消し、作業を保持する間は終了しない。
+                                    # pyfltr: allow-comment 作業が無ければ、応答の無い接続が残っても猶予の後に終了する。
+                                    coordinator.cancel_preparations()
+                                    if coordinator.can_shutdown():
+                                        if shutdown_since is None:
+                                            shutdown_since = loop.time()
+                                        if (
+                                            not any(state.pending - {"handshake"} for state in peer_states.values())
+                                            or loop.time() - shutdown_since >= _SHUTDOWN_GRACE_SECONDS
+                                        ):
+                                            break
+                                    else:
+                                        shutdown_since = None
+                                if not peer_states and coordinator.can_shutdown():
+                                    if publish_deadline is not None and loop.time() >= publish_deadline:
+                                        entry = coordinator.registry.generations().get(generation, {})
+                                        if not entry.get("ready") or entry.get("process") != target["process"]:
+                                            break
+                                        publish_deadline = None
+                                    now = loop.time()
+                                    if idle_since is None:
+                                        idle_since = now
+                                    elif now - idle_since >= _IDLE_SECONDS:
+                                        if _lock_idle_exit(coordinator, idle_exit):
+                                            break
+                                        idle_since = now
                                 else:
-                                    shutdown_since = None
-                            if not peer_states and coordinator.can_shutdown():
-                                if publish_deadline is not None and loop.time() >= publish_deadline:
-                                    entry = coordinator.registry.generations().get(generation, {})
-                                    if not entry.get("ready") or entry.get("process") != target["process"]:
-                                        break
-                                    publish_deadline = None
-                                now = loop.time()
-                                if idle_since is None:
-                                    idle_since = now
-                                elif now - idle_since >= _IDLE_SECONDS:
-                                    if _lock_idle_exit(coordinator, idle_exit):
-                                        break
-                                    idle_since = now
+                                    idle_since = None
+                            except OSError:
+                                # pyfltr: allow-comment 登録簿の一時的な読み取りの失敗では止まらず、受付の待機の後に確かめ直す。
+                                if not registry_unreadable:
+                                    _LOG.warning("受付世代の状態を読めないため、次の周回で確かめ直します", exc_info=True)
+                                registry_unreadable = True
                             else:
-                                idle_since = None
+                                registry_unreadable = False
                             accepting = asyncio.create_task(asyncio.to_thread(service_transport.accept_with_origin, listener))
                             stopping = asyncio.create_task(stop.wait())
                             try:

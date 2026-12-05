@@ -8,16 +8,44 @@
 `master`への更新はPRのマージコミットだけに限定し、直接pushを許可しない。
 PRの作成は、条件が成立する`agent-toolkit:atk-mode`の作業`process-wi`と、恒常的な認可または明示指定により公開まで扱う協調モードではエージェントが実施する。
 公開範囲の明示指定を優先し、それ以外では手動で行う。
-PR作成、必須check、レビュー、マージ後同期の固定費を抑えつつmasterへの反映を遅らせすぎないよう、通常変更は時間でまとめる。
-リリースの実施可否と周期は[release-dotfiles「developとmasterのリリース運用」](../../.claude/skills/release-dotfiles/SKILL.md#developとmasterのリリース運用)が定める。
+リリースの手順は[release-dotfiles「手順」](../../.claude/skills/release-dotfiles/SKILL.md#手順)が定める。
 head branchの機械的な限定は設けない。
+
+## release branch
+
+リリースは、push CIが成功した`develop`のcommitを起点に`release/<YYYY-MM-DD>-<HH>`（緊急便は`release/<YYYY-MM-DD>-urgent-<HHMM>`）を作って行う。
+採番のcommitはrelease branchだけに積み、PRは`release/<名前>`から`master`へ出す。
+`develop`の統合はリリース中も止めない。
+マージ後は`atk lane merge-release`が統合先の排他の中で`master`を`develop`へmergeし、次の通常の公開で届ける。
+`develop`へ書き込むのは統合先を持つ担当だけに保ち、GitHub Actionsなど別の書き手から`develop`へpushしない。
+別の書き手がpushすると、手元の統合先と`origin/develop`が分岐し、次の公開のたびに取り込みのレーンが要るためである。
+取り込みが遅れても、次の便の`scripts/release_dotfiles.py prepare`が候補へ公開済み`master`を取り込んでから採番するため、PRは競合しない。
+release branchはマージ後に削除する。
+
+撤去したもの: 候補を`develop`の先端で固定して採番を`develop`に積む方式（`atk lane integrate-publication`と、統合先が進むと候補を捨てる分岐）、マージ後に`origin/develop`を`origin/master`へ直接pushする同期、公開前の手元の広域検証。
+固定方式では公開が終わるまでレーンの統合が待ち、広域検証は一律600秒の上限で打ち切られてやり直しになった（2026年12月4日）。
+広域検証はCIの全体実行と重複するため、候補のOIDで成功したpush CIとrelease branchのCIを根拠にする。
+
+## 便と締切
+
+便は毎日8:00・12:00・17:00（ホストのローカル時刻）で、締切は各便の1時間前とする。
+締切までにpush CIが成功した`develop`の最新のcommitを候補にする。
+締切を1時間前に置くのは、便の時刻までに`master`へ届けるためである。
+2026年12月4日の観測で、`develop`のpush CIは約10〜17分、マージ後の`master`のCI（再利用）は約2分かかった。
+release branchのCI、PRの作成とマージ、反映の検収に担当の操作を加えて30〜45分と見込み、1時間で余裕を持たせた。
+締切の時点で成功しているCIだけを候補にするのは、実行中のCIを待つと公開の時刻が読めなくなるためである。
+締切の直前に統合した変更は次の便へ回る（便の間隔は4〜15時間）。
+進行に支障が出る不具合の修正はこの待ちを許さないため、優先区分urgentのWIが`master`へ未反映の時は、`atk wi process-loop`が便を待たず緊急便の項目を届ける。
+緊急便の候補はそのWIの修正を含むcommitに限る（`candidate --require-wi`）。
+修正のCIが未完了で見送った時に再判定の契機が失われないよう、項目は未反映の間30分ごとに届け直す。
+便と緊急便の判定は`agent_toolkit/_atk/wi/process_loop_release.py`が行う。
 
 repository設定ではマージコミットを有効にし、squash merge、rebase mergeおよびauto-mergeを無効にする。
 マージ後のbranch自動削除も無効にし、エージェントが同期状態を検収した後にだけ次の工程へ進める。
 GitHubのdefault branchは`master`のまま維持する。
 
 `master-release-pr`という固定名のactiveなbranch rulesetを1件だけ使用する。
-rulesetのbypass主体は空にし、PR経由の更新、会話threadの解決、最新の`master`を含む次の9必須check、削除禁止およびforce push禁止を設定する。
+rulesetのbypass主体は空にし、PR経由の更新、会話threadの解決、最新の`master`を含む次の10必須check、削除禁止およびforce push禁止を設定する。
 
 - `test-linux`
 - `test-windows`
@@ -28,3 +56,12 @@ rulesetのbypass主体は空にし、PR経由の更新、会話threadの解決�
 - `statusline-version`
 - `browser-e2e`
 - `update-dotfiles-upgrade (windows)`
+- `Dependency Review`
+
+リリースPRのCIが共通の検証を省いても、検証されていない内容は`master`へ入らない。
+PRの`pull_request` runは非所有の別名（`test-linux (non-owner)`など）しか作らないため、9件の共通の必須checkはPRのheadのcommitに付いたrelease branchの`push` runの結果だけで満たされる。
+そのrunが未完了・失敗・取消なら必須checkが未成功のままでマージできず、headを更新すると新しいcommitの`push` runが必要になる。
+最新の`master`を含むことを求める設定により、マージ結果のtreeはheadのtreeと同じで、検証したtreeがそのまま入る。
+`Dependency Review`は`master`向けの`pull_request`ごとに経路の限定なしで実行される。
+2026年12月5日にPR #309のhead（ccc0e6687）のcheckを照会し、必須名のcheckが`push` runのsuiteだけに付き、`pull_request` runのsuiteには`(non-owner)`名と`Dependency Review`が付くことを確かめた。
+rulesetの必須checkやこの名前の分け方を変える時は、release PRの非所有判定（`scripts/ci_owner.py`）の前提が崩れないかを同時に確かめる。

@@ -216,7 +216,7 @@ def _native_recovery(host: str) -> str:
         inspection = f"`{command}`で稼働配布物の所在を確認し、"
     return (
         f"{label}の資料登録を生成したupdate-dotfilesはPATHに無い。{inspection}"
-        "導入元が提供する公開インストーラーで資料登録を再生成してからstartを再実行する"
+        "dotfilesを導入して`update-dotfiles`をPATHへ通し、資料登録を再生成してからstartを再実行する"
     )
 
 

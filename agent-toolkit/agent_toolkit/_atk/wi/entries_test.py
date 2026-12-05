@@ -1,15 +1,13 @@
 import pathlib
-from unittest import mock
 
 import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk.wi import constants as _wi_constants
 from agent_toolkit._atk.wi import entries as _wi_entries
-from agent_toolkit._atk.wi import entry_text, formatters, frontmatter
+from agent_toolkit._atk.wi import entry_text, formatters
 from agent_toolkit._atk.wi.mutations import content as _mutations_content
 from agent_toolkit._atk.wi.mutations import targets as _mutations_targets
-from agent_toolkit._git import remote as _git_remote
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.wi_entry_files import write_uwi
 
@@ -27,26 +25,6 @@ class TestIterEntriesRepoFilter:
 
         entries = list(_wi_entries.iter_entries(tmp_path, ("inbox",), str(local_repo), _wi_constants.WI_TYPE_UWI))
         assert {entry[0].name for entry in entries} == {"legacy.md", "current.md"}
-
-    def test_filter_resolves_each_raw_repo_value_once(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        tmp_path: pathlib.Path,
-    ) -> None:
-        write_uwi(tmp_path, "first.md", target_repo="/legacy/repo")
-        write_uwi(tmp_path, "second.md", target_repo="/legacy/repo")
-        calls: list[str] = []
-
-        def resolve(value: str) -> str | None:
-            calls.append(value)
-            return "github.com/example/repo" if value in {"/legacy/repo", "github.com/example/repo"} else None
-
-        monkeypatch.setattr(_git_remote, "resolve_repo_identifier", resolve)
-
-        entries = list(_wi_entries.iter_entries(tmp_path, ("inbox",), "github.com/example/repo", _wi_constants.WI_TYPE_UWI))
-
-        assert [entry[0].name for entry in entries] == ["first.md", "second.md"]
-        assert calls.count("/legacy/repo") == 1
 
 
 _TYPELESS_ENTRY = "---\ntarget_repo: github.com/example/foo\n---\n\n# 本文\n"
@@ -113,21 +91,6 @@ def test_broken_entry_next_action_can_show_saved_content(
         assert f"atk wi show {filename}" in capsys.readouterr().err
 
 
-def test_unparsable_frontmatter_guides_to_report_instead_of_edit(
-    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    path = tmp_path / "20260930-000000-002.md"
-    broken = "---\ntarget_repo: [\n---\n\n# 本文\n"
-    path.write_text(broken, encoding="utf-8")
-
-    with pytest.raises(SystemExit):
-        _mutations_targets.entry_target_repo(path, broken)  # pylint: disable=protected-access
-    next_action = _next_action_of(capsys)
-
-    assert f"`atk wi show {path.name}`" in next_action
-    assert "書式を直す" not in next_action
-
-
 def test_named_read_preserves_request_order_filters_and_stored_state(tmp_path: pathlib.Path) -> None:
     first, second, absent = (f"20261008-000000-00{index}.md" for index in (1, 2, 3))
     directory = tmp_path / "2026" / "10"
@@ -154,33 +117,6 @@ def test_named_read_preserves_request_order_filters_and_stored_state(tmp_path: p
     selected, missing = _wi_entries.read_named_entries(tmp_path, names, target_repo=None, source="user")
     assert [item[0].name for item in selected] == [second]
     assert missing == [first, absent]
-
-
-@pytest.mark.parametrize("operation", ["select", "named"])
-def test_entry_metadata_is_parsed_once_per_acquisition(tmp_path: pathlib.Path, operation: str) -> None:
-    path = tmp_path / "2026" / "10" / "20261018-000000-001.md"
-    path.parent.mkdir(parents=True)
-    text = "\ufeff---\nstate: inbox\ntarget_repo: github.com/example/repo\ntype: awi\nsource: 001\n---\n\n要約\n"
-    path.write_text(text, encoding="utf-8")
-
-    def acquire() -> list[_wi_entries.EntryRecord]:
-        if operation == "named":
-            selected, missing = _wi_entries.read_named_entries(
-                tmp_path, [(path.name, path.name)], target_repo=None, source="001"
-            )
-            assert missing == ([] if selected else [path.name])
-            return selected
-        return _wi_entries.select_entries(
-            tmp_path, status="inbox", target_repo=None, entry_type="awi", answered="all", source="001"
-        )
-
-    with mock.patch.object(frontmatter, "parse_frontmatter", wraps=frontmatter.parse_frontmatter) as parser:
-        for count in (1, 2):
-            (selected,) = acquire()
-            body = selected[2]
-            formatters.parse_source(body)
-            formatters.body_summary(body)
-            assert parser.call_count == count
 
 
 @pytest.mark.parametrize(

@@ -63,10 +63,7 @@
       "WebSearch",
       "Write",
       "mcp__plugin_agent-toolkit_agents_server",
-      "mcp__plugin_context7_context7",
-      "CronCreate",
-      "CronList",
-      "CronDelete"
+      "mcp__plugin_context7_context7"
     ],
     "defaultMode": "auto"
   },

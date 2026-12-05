@@ -10,7 +10,6 @@ import pytest
 from agent_toolkit._atk import config_settings, run_script
 from agent_toolkit._testing import git_repository
 from effect_candidate_classification import Change, Observation, Release, classify
-from effect_candidate_queue import _delivered
 from effect_release_evidence import History
 
 _PLUGIN = "github.com/example/dotfiles"
@@ -307,21 +306,6 @@ def test_development_commit_count_shared_by_merged_branches_is_not_resolved(tmp_
     assert found == {1: root, 4: merged}
 
 
-@pytest.mark.parametrize(
-    ("path", "delivered"),
-    [
-        ("agent-toolkit/scripts/test_runner.sh", True),
-        ("agent-toolkit/scripts/runner.py", True),
-        ("agent-toolkit/scripts/test_runner.py", False),
-        ("agent-toolkit/scripts/runner_test.py", False),
-        ("agent-toolkit/conftest.py", False),
-        ("docs/development/notes.md", False),
-    ],
-)
-def test_only_test_modules_and_development_records_are_undelivered(path: str, delivered: bool) -> None:
-    assert _delivered(path) is delivered
-
-
 def test_newer_version_without_the_change_is_not_treated_as_running_it() -> None:
     moment = datetime.datetime(2026, 11, 29, tzinfo=datetime.UTC)
     published = Release("1.1.0", "with-fix", moment)
@@ -361,7 +345,16 @@ def test_reads_effect_candidates_without_changing_the_queue_or_history(
     mod = "agent-toolkit/changed.py"
     base = _commit(repo, {manifest: _marketplace("1.0.0"), mod: "before"})
     fixed = _commit(repo, {mod: "after", "agent-toolkit/unread.py": "other", "docs/development/notes.md": "record"})
-    tests_only = _commit(repo, {"agent-toolkit/changed_test.py": "test"})
+    tests_only = _commit(
+        repo,
+        {
+            "agent-toolkit/changed_test.py": "test",
+            "agent-toolkit/conftest.py": "fixture",
+            "agent-toolkit/scripts/test_runner.py": "test",
+            "agent-toolkit/scripts/runner_test.py": "test",
+            "docs/development/another.md": "record",
+        },
+    )
     public = _commit(repo, {manifest: _marketplace("1.1.0")})
     git_repository.git_output(repo, "update-ref", "refs/remotes/origin/main", public)
     git_repository.git_output(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")

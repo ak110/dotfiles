@@ -10,6 +10,7 @@ from agent_toolkit import atk
 from agent_toolkit._atk import agents_exit_session
 from agent_toolkit._atk.wi import (
     process_loop,
+    process_loop_checks,
     process_loop_control,
     process_loop_env,
     process_loop_log,
@@ -35,7 +36,7 @@ def _launch(monkeypatch: pytest.MonkeyPatch, outcomes: list[bool], tmp_path: pat
     monkeypatch.setattr(process_loop.time, "sleep", lambda _: None)
     # 時機の判定の観測は外部の照会を伴うため、起動の流れの試験では区間の開始と背景起動だけを記録する。  # pyfltr: allow-comment
     monkeypatch.setattr(process_loop_schedule, "begin_segment", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(process_loop_schedule, "launch_review_batch", lambda _cwd: True)
+    monkeypatch.setattr(process_loop_checks, "launch_review_batch", lambda _cwd: True)
 
     def run(_args, cwd, prompt, env, **_kwargs):
         assert "process-loop" in prompt
@@ -203,7 +204,7 @@ def test_rotation_keeps_original_handoff_across_failed_starts_and_partial_takeov
     monkeypatch.setattr(process_loop_session, "run_process_session", run)
     monkeypatch.setattr(process_loop_control, "consume_process_loop_abort", lambda: len(starts) == 4)
     reviews: list[pathlib.Path] = []
-    monkeypatch.setattr(process_loop_schedule, "launch_review_batch", reviews.append)
+    monkeypatch.setattr(process_loop_checks, "launch_review_batch", reviews.append)
     with pytest.raises(SystemExit, match="0"):
         atk.main(["wi", "process-loop"], home=tmp_path)
     assert len(starts) == 4

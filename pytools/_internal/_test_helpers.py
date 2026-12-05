@@ -15,6 +15,7 @@ import psutil
 import pytest
 
 from pytools._internal import claude_common as _claude_common
+from pytools._internal import claude_plugin_references as _claude_plugin_references
 from pytools._internal import common as _common
 from pytools._internal import install_claude_plugins as _install_claude_plugins
 from pytools._internal import setup_cli_common as _setup_cli_common
@@ -119,14 +120,14 @@ def assert_scope_user_install_calls(calls: list[list[str]]) -> None:
     assert any(
         command_matches(
             command,
-            ["claude", "plugin", "install", "agent-toolkit@ak110-dotfiles", "--scope=user"],
+            ["claude", "plugin", "install", "agent-toolkit@ak110-dotfiles", "--scope=user", "-y"],
         )
         for command in calls
     )
     assert any(
         command_matches(
             command,
-            ["claude", "plugin", "install", "sample-plugin@ak110-dotfiles", "--scope=user"],
+            ["claude", "plugin", "install", "sample-plugin@ak110-dotfiles", "--scope=user", "-y"],
         )
         for command in calls
     )
@@ -384,3 +385,17 @@ def _fake_target_info(monkeypatch: pytest.MonkeyPatch) -> None:
         "_read_target_info",
         lambda _root: ({"agent-toolkit": "0.2.0", "sample-plugin": "1.0.0"}, set()),
     )
+
+
+@pytest.fixture(name="isolate_plugin_cleanup", autouse=True)
+def _isolate_plugin_cleanup(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(_install_claude_plugins.external_web_guidance, "run", lambda _host: False)
+    monkeypatch.setattr(_install_claude_plugins.external_pstack, "run", lambda: False)
+    monkeypatch.setattr(_install_claude_plugins, "_remove_unused_plugins", lambda: False)
+    monkeypatch.setattr(_claude_plugin_references, "scan", lambda: ())
+
+
+@pytest.fixture(name="disable_auto_managed_plugins")
+def _disable_auto_managed_plugins(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(_install_claude_plugins, "_auto_disable_plugins", lambda _raw, _enabled: (0, 0))
+    monkeypatch.setattr(_install_claude_plugins, "compute_recommended_commands", lambda _raw, _enabled: [])

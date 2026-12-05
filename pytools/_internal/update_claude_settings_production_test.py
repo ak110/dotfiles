@@ -12,7 +12,6 @@ from pathlib import Path
 
 import pytest
 
-from pytools._internal import removal_registry
 from pytools._internal import update_claude_settings as mod
 from pytools._internal.update_claude_settings import update_claude_settings
 from pytools._internal.update_claude_settings_test_helpers import (
@@ -336,59 +335,3 @@ class TestManagedAutoModeAllowLabelFormat:
             if (match := mod._LABELED_LIST_ITEM_PATTERN.match(item))  # pylint: disable=protected-access
         ]
         assert len(labels) == len(set(labels))
-
-
-class TestRetiredAutoModeAllowLabels:
-    """再編で廃止した`autoMode.allow`ラベルが配布先から除去されることの検査。
-
-    `_strip_stale_labeled_list_items`は配布原本に現存するラベルの旧文面だけを除去するため、
-    配布原本から消えたラベルは`_REMOVED_LIST_ITEM_SUBSTRINGS`へ登録しないと配布先に残り続ける。
-    """
-
-    _RETIRED_LABELS = (
-        "Reconsidered Retry Approval",
-        "Session-Owned Amend",
-        "Exit-Session Termination",
-        "AWI-Originated Gate Revision",
-        "Feedback-Originated Gate Revision",
-        "Background Operator Auto-Approval",
-        "External Marketplace Registration",
-        "Agent Config Read",
-        "Delegation Continuation Message",
-        "Release Workflow Dispatch",
-        "Personal Repo Default-Branch Push",
-        "Merge Approval",
-        "Plan File Write",
-        "WI Queue State Transition",
-        "Feedback Queue State Transition",
-    )
-
-    def test_retired_labels_are_stripped_from_user_settings(self, tmp_path: Path) -> None:
-        target_path = tmp_path / "settings.json"
-        target_path.write_text(
-            json.dumps(
-                {
-                    "autoMode": {
-                        "allow": [
-                            "ラベルを持たないユーザー独自ルール",
-                            *[f"{label}: 旧文面" for label in self._RETIRED_LABELS],
-                        ]
-                    }
-                },
-                ensure_ascii=False,
-            ),
-            encoding="utf-8",
-        )
-
-        update_claude_settings(
-            _PROD_MANAGED_SETTINGS,
-            target_path,
-            removed_list_item_substrings=removal_registry.values(mod._REMOVED_LIST_ITEM_SUBSTRINGS),  # pylint: disable=protected-access
-            stale_labeled_list_paths=("autoMode.allow",),
-        )
-
-        allow = json.loads(target_path.read_text(encoding="utf-8"))["autoMode"]["allow"]
-        assert [item for item in allow if any(item.startswith(f"{label}: ") for label in self._RETIRED_LABELS)] == []
-        assert "ラベルを持たないユーザー独自ルール" in allow
-        managed_allow = json.loads(_PROD_MANAGED_SETTINGS.read_text(encoding="utf-8"))["autoMode"]["allow"]
-        assert [item for item in managed_allow if item not in allow] == []

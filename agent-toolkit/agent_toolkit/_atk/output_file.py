@@ -5,6 +5,7 @@ import io
 import json
 import pathlib
 import sys
+import typing
 from collections.abc import Callable, Generator
 from typing import TextIO
 
@@ -78,6 +79,24 @@ def _utf8_size(text: str) -> int:
     return len(text.encode("utf-8"))
 
 
+class _CountingStream(io.TextIOBase):
+    """書いた内容をそのまま元の出力へ渡し、UTF-8のバイト数だけを数える。  pyfltr: allow-comment"""
+
+    def __init__(self, target: TextIO) -> None:
+        self._target = target
+        self.size = 0
+
+    def write(self, text: str) -> int:
+        self.size += _utf8_size(text)
+        return self._target.write(text)
+
+    def flush(self) -> None:
+        self._target.flush()
+
+    def isatty(self) -> bool:
+        return self._target.isatty()
+
+
 def _streams_to_save(stdout_text: str, stderr_text: str) -> tuple[bool, bool]:
     stdout_size, stderr_size = _utf8_size(stdout_text), _utf8_size(stderr_text)
     if stdout_size + stderr_size <= AUTO_SAVE_THRESHOLD_BYTES:
@@ -138,9 +157,15 @@ def auto_save(
     direct_stdout: bool = False,
     discard_directory: Callable[[pathlib.Path], None] | None = None,
 ) -> Generator[None]:
+    """標準出力と標準エラーを受け取り、終了時に量に応じて表示か保存かを選ぶ。
+
+    `direct_stdout`の呼び出しは標準出力を受け取らずに呼び出し元へ直接書き、標準エラーだけを扱う。
+    出力が届いた後に状態を確定する処理（待機の案内の記録）が、届く前の停止で出力を失わないようにする。  pyfltr: allow-comment
+    """
     stdout_buffer, stderr_buffer = io.StringIO(), io.StringIO()
     saved: pathlib.Path | None = None
     stdout_stream: TextIO = stdout_buffer
+    direct: _CountingStream | None = None
     failed = False
     failure: tuple[str, str] | None = None
 
@@ -159,6 +184,9 @@ def auto_save(
                 next_action="managed-tempの権限・空き容量を確認して同じコマンドを再実行する",
             )
             raise SystemExit(1) from error
+    elif direct_stdout:
+        direct = _CountingStream(sys.stdout)
+        stdout_stream = typing.cast(TextIO, direct)
     try:
         with (
             contextlib.redirect_stdout(stdout_stream),
@@ -188,12 +216,13 @@ def auto_save(
                 elif after_save is not None:
                     after_save(saved, remaining)
             save_stderr = _utf8_size(stderr_text) > AUTO_SAVE_THRESHOLD_BYTES
+        elif direct is not None:
+            direct.flush()
+            stdout_size = direct.size
+            save_stderr = bool(stderr_text) and stdout_size + _utf8_size(stderr_text) > AUTO_SAVE_THRESHOLD_BYTES
         else:
             stdout_text = stdout_buffer.getvalue()
             save_stdout, save_stderr = _streams_to_save(stdout_text, stderr_text)
-            if direct_stdout:
-                total = _utf8_size(stdout_text) + _utf8_size(stderr_text)
-                save_stdout, save_stderr = False, bool(stderr_text) and total > AUTO_SAVE_THRESHOLD_BYTES
             stdout_size = _emit(stdout_text, create_directory, stderr=False, save=save_stdout, after_save=after_save)
 
         def report_failure(_path: pathlib.Path, remaining: int) -> None:

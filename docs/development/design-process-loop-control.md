@@ -49,11 +49,11 @@ Claude Codeでは起動元の`atk wi process-loop`が同じ会話を圧縮して
 短時間再開だけ圧縮を省く案も、再開後の読込を残し分岐を増やすため採らない。
 abortによる停止を予約より優先し、未消費の予約は保持する。
 
-常駐の統括の交代条件は[process-wiの統括の交代](../../agent-toolkit/skills/process-wi/references/process-wi-all-repos.md#統括の交代)に従う。
+常駐の統括の交代条件は[process-loop](../../agent-toolkit/skills/process-loop/SKILL.md)に従う。
 公開単位の検収だけでは交代しない。
 `rotate --handoff-file` で系列と引き継ぎを予約し、旧統括を終了する。
 配下の実行はagents_serverで続き、後任へ論理所有だけを移す。
-通知と結果は旧ルートと待機の退避から回収する。
+通知と結果は旧ルートの待ち行列から回収する。
 途中で後任が止まった場合も系列の各会話から引き取る。
 同じ会話の再開は、手動の予約と利用上限からの回復に使う。
 振り返りでは、Claude・Codexの統括が最終結果を検収し、再開しないと決めて `stop` したレーンを別の分析単位にする。
@@ -85,10 +85,12 @@ WIを調査した時点の後に交代と所有の引き取りが統合され、
 この読み替えは計画工程でレーン担当が判断し、統括が承認した。
 
 起動コマンド（前景の`atk wi process-loop`。交代をまたいで動き続ける）は、60秒ごとに観測して「次の処理」を求める。
-判定は`agent-toolkit/agent_toolkit/_atk/wi/process_loop_schedule.py`の時計を差し替えられる関数に置く。
+判定は`agent-toolkit/agent_toolkit/_atk/wi/process_loop_observe.py`の時計を差し替えられる関数に置き、保存と配送は同じディレクトリの`process_loop_schedule.py`が行う。
 項目は区切り（rotate）、公開（publish）、リリース判定（release_check）、公開時と稼働時のバージョンの不一致（version_mismatch）、新着のWI（new_work）である。
-閾値（3時間、20時間、10件、2時間30分、30分）は従来の値を変えていない。
-配送は起動入力、PostToolUseの制御通知（`abort`・`instruct`と同じ経路）、統括が実行した`atk agents wait`の`status: process_loop_signal`の行、配下が無い時の待機`atk wi process-loop wait`の4経路である。
+閾値（3時間、20時間、10件、2時間30分）は従来の値を変えていない。
+release_checkは2026年12月4日に30分ごとの判定から、定時の便（8:00・12:00・17:00、締切は各1時間前）と、優先区分urgentのWIが未リリースの時の緊急便へ変えた（[release branchの設計](design-release-branches.md)）。
+配送は起動入力、PostToolUseの制御通知（`abort`・`instruct`と同じ経路）、統括の待機`atk wi process-loop wait`（配下の待機と合成した時は`status: process_loop_signal`の行、配下が無い時は本文）の3経路である。
+`atk agents wait`は`process_loop_signal`を返さず、`agents_wait`が受け取る汎用の割り込み源へ`atk.py`が統括の信号源を渡して合成する。
 同じ項目は会話ごとに1回だけ届ける。
 起動コマンドが統括の会話の外で行う仕事は次のとおりである。
 
@@ -119,7 +121,7 @@ WIを調査した時点の後に交代と所有の引き取りが統合され、
 
 撤去: 統括による待機の手動起動（対象ごとの`atk wi wait --new-since`、`atk wi check-alerts --periodic`、`atk agents wait`の並行起動）。
 理由は、待機を重ねて起動し後の待機が終了8で終わった事例（3件以上）と、実行中の待機の出力ファイルへのReadの反復（約5時間で396回）が記録にあったため。
-待機は配下が稼働中なら`atk agents wait`、配下が無ければ`atk wi process-loop wait`の1つにした。
+待機は`atk wi process-loop wait`の1つにした（配下の終了・通知と統括の信号を同時に待つ）。
 再導入の条件: 1つの待機では戻れない契機が見つかり、その契機を起動コマンドの項目にできない場合。
 
 撤去: 統括の30分点検（所要超過・停滞・未検収・取りこぼし・公開時と稼働時のバージョンの不一致の点検）と前区間の振り返りの起動。
@@ -127,3 +129,19 @@ WIを調査した時点の後に交代と所有の引き取りが統合され、
 点検は点検担当（`agent-toolkit/skills/process-loop/references/periodic-inspection.md`）、振り返りは起動コマンドのbatch起動へ移した。
 進捗の通知（hookが30分ごとに求める処理量の報告）は、ユーザーへの報告の要求として統括に残す。
 再導入の条件: 点検担当の通知だけでは統括が処置に必要な事実を得られない事例を観測した場合。
+
+## 起動形の比較
+
+統括とrun-skill、agents_serverの委譲、対話中のメインについて、起動・turn終了・再開の違いを実装から抜き出した比較である。
+実行時の引数は各コマンドの`--help`が正本である。
+
+| 起動形・engine | 起動と最初の入力 | turn終了とプロセスの扱い | 再開・外部制御 |
+| --- | --- | --- | --- |
+| process-loop・claude | 対話型の`claude --model … --effort … <入力>`を常駐の端末のフォアグラウンドで起動する。初回は目的文、再開は元の目的の続行入力 | ターン終了は会話の終了ではない。ランチャーは対話CLIの終了を待つ | IDによる再開と利用上限後の再開は、起動元が同じ会話を圧縮してから`--resume`する。会話選択画面は使わない |
+| process-loop・codex | 対話型の`codex --model … -c model_reasoning_effort=… <目的文>`を常駐の端末のフォアグラウンドで起動する | ターン終了後も対話CLIは操作を待つ | 上限を検出するとCLIを止め、常駐時だけ次の起動で候補の可用性を確かめる。同じ会話の再開は予約から`codex resume`へ接続 |
+| process-loop・agy | 対話型の`agy --model … --effort … --mode auto -i <目的文>`を常駐の端末のフォアグラウンドで起動する | ランチャーは対話CLIの終了を待つ | 再開指定は`--conversation`。IDを省略した会話選択は非対応 |
+| run-skill・claude | 非対話の`claude -p --model … --effort …`。初回入力は目的文 | 報告用UWIの保存を確かめられない場合はStop hookが警告する。バックグラウンドタスクの完了待ちのturn終了は許し、完了通知で再開する。最終応答でCLIが終わり、起動元が報告の保存を検収する | 利用上限の解除後は`claude -p --resume`で自動再開。明示再開は`atk run-skill --resume <RUN_ID>` |
+| run-skill・codex | 非対話の`codex exec --model … -c model_reasoning_effort=… --json <目的文>` | 同上 | 利用上限の解除後は`codex exec resume`で自動再開。明示再開はRUN_ID |
+| run-skill・agy | 非対話の`agy -p <目的文> --model … --effort … --output-format stream-json` | 同上（変換層経由） | 明示再開は`--conversation`。利用上限の自動再開はCLI出力から上限を検出できた場合だけ |
+| agents_server通常委譲 | claudeはClaude Agent SDK、codexはApp Serverの`turn/start`、agyは`agy acp`へ、prompt・`model`・`effort`を渡す | turnの結果を管理して公開する。対話端末の入力待ちとは別の管理 | `send_message`は実行中turnへ配送し、終了済みなら同じ会話を再開する。Antigravityは先行turnを中断して新たなturnを開始し、OpenCodeは実行中の配送を拒否する。`kill`はturnへの中断要求 |
+| ユーザーが直接操作する対話中のメイン | ユーザーが起動引数と入力を選ぶ。統括用ランチャーは適用されない | turn終了後は入力を待つ。統括とrun-skill向けのStop hookの続行判定は働かない | ユーザーの入力とホストの再開操作。Claude Codeの`/restart`・`/update`は同じPID・会話IDで再起動し、modが自身のバックグラウンドwaitを停止した場合だけ自動で続行する |

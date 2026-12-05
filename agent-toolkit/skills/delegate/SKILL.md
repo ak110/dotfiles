@@ -39,7 +39,7 @@ description: >
 - 直接連絡できない別セッションと共有資源の作業を申し送る時は、`agent-toolkit:delegate/references/shared-resource-handoff.md`を読む。
 - 自分が委譲先として起動された時は、`agent-toolkit:delegate/references/subagent.md`に従う。
 
-- Claude Codeで`Agent`ツールかバックグラウンドタスクを起動する、定期の再確認を設定する、Code Mode（JavaScriptからツールを呼ぶ実行形態）でツールを探す時はhost-claude-code、Codexで委譲・待機・状態確認・中断に着手する時はhost-codexに従う。
+- Claude Codeで`Agent`ツールかバックグラウンドタスクを起動する、待機中の義務を判定する、Code Mode（JavaScriptからツールを呼ぶ実行形態）でツールを探す時はhost-claude-code、Codexで委譲・待機・状態確認・中断に着手する時はhost-codexに従う。
 - ホストごとの違い（Claude Code、Codex、Antigravity、OpenCode）を比べる時はrun-commandsで確かめる。
 - 実装の工程を委譲する時の受領の決まりは、作業`process-wi`ではレーンの受領としてprocess-wiが、それ以外はwrite-planが定める。
 - 引き継ぎ記録を書く・読む時と、会話の圧縮の後に委譲の状態を復元する時はwork-contract、レビュー指摘への応答と修正を委譲する時と採否を確定する時はexec-review、結果本文の保存期間と回収を決める時はrun-commandsに従う。

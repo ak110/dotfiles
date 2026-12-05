@@ -52,7 +52,7 @@ WIでの指定は`agent-toolkit:draft-wi/references/wi-saving.md`「投入と取
 
 ## 要求から公開までの担当
 
-メインが主作業ツリーで直接処理する場合は、複数のAWIをまとめる時も`agent-toolkit:process-wi/references/process-wi-single-lane.md`に従う。
+メインが主作業ツリーで直接処理する場合は、複数のAWIをまとめる時も`agent-toolkit:process-wi/references/lane-execution.md`に従う。
 次の手順は専用ブランチの担当に作業を割り当てる場合に使う。
 
 1. 要求の具体化: メインが元の要求・回答・既存の認可を確かめ、対象を選定して配分する。
@@ -78,7 +78,7 @@ WIでの指定は`agent-toolkit:draft-wi/references/wi-saving.md`「投入と取
 目標から必要な作業を構成する依頼は、通常の対話と、単一リポジトリのprocess-wiへの追加指示で受け付ける。
 通常の対話は既存の作業契約と計画へ、process-wiは選定工程の明示された目標からの実行へつなぐ。
 メインが全体の作業構成・結果の採否・方針転換・完了を所有し、局所の担当が設計・実装、独立した担当が実行レビューを担う。
-通常のキュー処理は初回の対象と配分を保ち、開始後の新着は常駐では`agent-toolkit:process-wi/references/process-wi-additions.md`「常駐中の取り込み」で取り込み、手動の単回実行では明示の追加と目標に必要な作業だけを加える。
+通常のキュー処理は初回の対象と配分を保ち、開始後の新着は常駐では`agent-toolkit:process-wi/references/orchestration.md`で取り込み、手動の単回実行では明示の追加と目標に必要な作業だけを加える。
 
 要求の登録は、ユーザーが`atk wi add`、`/atk-mode add-awi-by-user`、`/atk-mode implement`、`atk serve`のWI管理画面から行うほか、処理中のエージェントと振り返り（`/atk-mode review-session`）からも投入できる。
 本文の形式と由来はdraft-wi、状態と依存関係はmanage-wiが定める。

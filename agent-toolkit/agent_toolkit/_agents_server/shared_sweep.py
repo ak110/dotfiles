@@ -5,11 +5,12 @@ from __future__ import annotations
 import datetime
 import json
 import logging
+import os
 import pathlib
 import shutil
 from collections.abc import Callable
 
-from agent_toolkit._agents_server import compaction_metrics, logging_config, wait_run
+from agent_toolkit._agents_server import compaction_metrics, logging_config, wait_legacy
 from agent_toolkit._agents_server.shared_layout import (
     RESERVED_DIRECTORY_NAMES,
     aliases_directory,
@@ -52,7 +53,7 @@ def sweep_stale_shared_state(
         ):
             continue
         try:
-            files = tuple(path for path in directory.rglob("*") if path.is_file())
+            files = files_under(directory)
             if any(path.parent == directory / "results" and result_session_id(path) is not None for path in files):
                 continue
             latest = max((path.stat().st_mtime for path in files), default=directory.stat().st_mtime)
@@ -64,10 +65,7 @@ def sweep_stale_shared_state(
                     for identifier in pending
                 ):
                     continue
-                if any(
-                    path.suffix == ".json" and path.parent.parent == directory / "wait-results" and _uncollected_run(path)
-                    for path in files
-                ):
+                if wait_legacy.retains(directory.name, root):
                     continue
                 shutil.rmtree(directory)
         except OSError as exc:
@@ -109,6 +107,22 @@ def sweep_stale_shared_state(
     )
 
 
+def files_under(directory: pathlib.Path) -> tuple[pathlib.Path, ...]:
+    """`directory`以下のファイル。不在は空とし、列挙の失敗は`OSError`で返す。
+
+    `Path.glob`・`Path.rglob`と既定の`os.walk`は列挙の権限エラーを空の結果にするため、保持の判定には使わない。
+    pyfltr: allow-comment
+    """
+
+    def fail(error: OSError) -> None:
+        if not isinstance(error, FileNotFoundError):
+            raise error
+
+    return tuple(
+        pathlib.Path(parent, name) for parent, _directories, names in os.walk(directory, onerror=fail) for name in names
+    )
+
+
 def _sweep_dangling_aliases(state_root: pathlib.Path) -> None:
     """参照先のrootを失った会話のルート索引を回収する。読めない索引は残す。
 
@@ -126,24 +140,6 @@ def _sweep_dangling_aliases(state_root: pathlib.Path) -> None:
         target = payload.get("root_session_id") if isinstance(payload, dict) else None
         if isinstance(target, str) and valid_session_id(target) and not status_directory(target, state_root).is_dir():
             path.unlink(missing_ok=True)
-
-
-def _uncollected_run(path: pathlib.Path) -> bool:
-    """CLIの回収途中・未配送runと、解釈不能な回復記録を期限掃引から保護する。"""
-    try:
-        if path.name == "current.json":
-            wait_run.read_current(path)
-            return False
-        run = wait_run.read_run(path)
-    except (OSError, UnicodeError, ValueError) as error:
-        _LOG.warning(
-            "待機の回復用記録を読めないため保持します: path=%s error=%s。"
-            "次の操作: 表示したpathとerrorを添えてagents_serverの開発担当へ調査を依頼する。既存runを削除しない。",
-            path,
-            error,
-        )
-        return True
-    return run is not None and wait_run.uncollected(run)
 
 
 def _result_server_instances(base: pathlib.Path) -> set[str]:

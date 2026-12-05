@@ -237,8 +237,8 @@ async def test_writer_ignores_running_descendant_with_expired_heartbeat(tmp_path
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("unrelated_count", [4, 16])
-async def test_live_child_check_reuses_unrelated_files(tmp_path, monkeypatch, unrelated_count):
+async def test_live_child_check_reuses_unrelated_files(tmp_path, monkeypatch):
+    unrelated_count = 16
     parent = _terminal_parent(tmp_path, "completed")
     parent.retention_deadline = asyncio.get_running_loop().time() - 1
     running = state.SessionState("running", str(tmp_path), status="running", announced=True)

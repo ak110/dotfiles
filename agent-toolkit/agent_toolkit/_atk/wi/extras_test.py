@@ -13,6 +13,7 @@ import pytest
 
 from agent_toolkit import atk  # noqa: E402  # pylint: disable=wrong-import-position
 from agent_toolkit._testing import git_repository, wi_bodies  # noqa: E402  # pylint: disable=wrong-import-position
+from agent_toolkit._testing.atk_support import _make_subprocess_fake
 from agent_toolkit._testing.git_fakes import _FIXED_HEAD_COMMIT  # noqa: E402  # pylint: disable=wrong-import-position
 
 # pylint: disable-next=wrong-import-position,import-error
@@ -22,15 +23,26 @@ from agent_toolkit._testing.git_fakes import (
 
 # pylint: disable-next=wrong-import-position,import-error
 from agent_toolkit._testing.git_fakes import make_git_remote_fake as _make_git_remote_fake  # noqa: E402
+from agent_toolkit._testing.wi_entry_files import HELD_LEASE  # noqa: E402  # pylint: disable=wrong-import-position
 from agent_toolkit.atk_test import (  # noqa: E402  # pylint: disable=wrong-import-position
     _FIXED_DT,
     _FIXED_TIMESTAMP,
-    _make_subprocess_fake,
     _setup_notes,
     _setup_notes_with_pending_commit,
     _write_awi_file,
     _write_uwi_file,
 )
+
+
+@pytest.fixture(autouse=True)
+def _git_succeeds(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    if "real_git" not in request.fixturenames:
+        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
+
+
+@pytest.fixture
+def real_git() -> None:
+    """実Gitを使う試験が要求し、Gitを成功させる既定の代役を外す。 pyfltr: allow-comment"""
 
 
 def _add_with_target_repo(home: pathlib.Path, body_file: pathlib.Path) -> None:
@@ -51,64 +63,31 @@ def _add_with_target_repo(home: pathlib.Path, body_file: pathlib.Path) -> None:
     assert exc_info.value.code == 0
 
 
-class TestAddSourceOption:
-    def test_source_recorded_when_given(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        tmp_path: pathlib.Path,
-    ) -> None:
-        notes = _setup_notes(tmp_path)
-        myrepo = tmp_path / "myrepo"
-        myrepo.mkdir()
-        body_file = tmp_path / "body.md"
-        body_file.write_text(wi_bodies.AGENT_AWI_BODY, encoding="utf-8")
+@pytest.mark.parametrize(
+    ("source_args", "body", "recorded"),
+    [(["--source=session-review"], wi_bodies.AGENT_AWI_BODY, True), ([], "メッセージ", False)],
+)
+def test_add_records_source_only_when_given(
+    source_args: list[str], body: str, recorded: bool, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    notes = _setup_notes(tmp_path)
+    myrepo = tmp_path / "myrepo"
+    myrepo.mkdir()
+    body_file = tmp_path / "body.md"
+    body_file.write_text(body, encoding="utf-8")
+    monkeypatch.setattr(subprocess, "run", _make_git_remote_fake(myrepo))
 
-        monkeypatch.setattr(subprocess, "run", _make_git_remote_fake(myrepo))
+    with pytest.raises(SystemExit) as exc_info:
+        atk.main(["wi", "add", *source_args, str(myrepo), "--body-file", str(body_file)], home=tmp_path, now=_FIXED_DT)
 
-        with pytest.raises(SystemExit) as exc_info:
-            atk.main(
-                [
-                    "wi",
-                    "add",
-                    "--source=session-review",
-                    str(myrepo),
-                    "--body-file",
-                    str(body_file),
-                ],
-                home=tmp_path,
-                now=_FIXED_DT,
-            )
-
-        assert exc_info.value.code == 0
-        content = next(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md")).read_text(encoding="utf-8")
-        assert "source: session-review" in content
-
-    def test_source_absent_when_not_given(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        tmp_path: pathlib.Path,
-    ) -> None:
-        notes = _setup_notes(tmp_path)
-        myrepo = tmp_path / "myrepo"
-        myrepo.mkdir()
-        body_file = tmp_path / "body.md"
-        body_file.write_text("メッセージ", encoding="utf-8")
-
-        monkeypatch.setattr(subprocess, "run", _make_git_remote_fake(myrepo))
-
-        with pytest.raises(SystemExit) as exc_info:
-            atk.main(
-                ["wi", "add", str(myrepo), "--body-file", str(body_file)],
-                home=tmp_path,
-                now=_FIXED_DT,
-            )
-
-        assert exc_info.value.code == 0
-        content = next(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md")).read_text(encoding="utf-8")
-        assert "source:" not in content
+    assert exc_info.value.code == 0
+    content = next(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md")).read_text(encoding="utf-8")
+    assert ("source: session-review" in content) is recorded
+    assert ("source:" in content) is recorded
 
 
 class TestCommitSubcommand:
+    @pytest.mark.usefixtures("real_git")
     def test_commit_confirms_plans_only_diff(
         self,
         tmp_path: pathlib.Path,
@@ -153,6 +132,7 @@ class TestCommitSubcommand:
     1.0,
     reason=("実Gitの状態・履歴を使う結合境界。修正前Linux4並列全件計測の所有CPU最大0.566秒。"),
 )
+@pytest.mark.usefixtures("real_git")
 def test_commit_reports_sent_count_then_zero(
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
@@ -175,6 +155,7 @@ def test_commit_reports_sent_count_then_zero(
     1.0,
     reason=("実Gitの状態・履歴を使う結合境界。修正前Linux4並列全件計測の所有CPU最大0.476秒。"),
 )
+@pytest.mark.usefixtures("real_git")
 def test_local_only_commit_reports_skipped_remote_operations(
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
@@ -203,6 +184,7 @@ def test_local_only_commit_reports_skipped_remote_operations(
 @pytest.mark.parametrize(
     "argv", [["pull"], ["list", "--pull", "--target-repo=all"], ["show", "--pull", "--all", "--target-repo=all"]]
 )
+@pytest.mark.usefixtures("real_git")
 def test_read_commands_fast_forward_remote_entry(
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
@@ -245,7 +227,7 @@ def _write_processing_file(
     processing_dir.mkdir(parents=True, exist_ok=True)
     path = processing_dir / filename
     path.write_text(
-        f"---\nstate: processing\ntype: awi\ntarget_repo: {target_repo}\n---\n\n{body}\n",
+        f"---\nstate: processing\n{HELD_LEASE}type: awi\ntarget_repo: {target_repo}\n---\n\n{body}\n",
         encoding="utf-8",
     )
     return path
@@ -267,215 +249,83 @@ def _write_adopted_file(
     return path
 
 
-class TestListAwiStatusDefaultAll:
-    def test_default_shows_inbox_and_processing(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        tmp_path: pathlib.Path,
-        capsys: pytest.CaptureFixture[str],
-    ) -> None:
-        notes = _setup_notes(tmp_path)
-        _write_awi_file(notes, "fb-inbox.md", body="in-body")
-        _write_processing_file(notes, "fb-proc.md", body="proc-body")
-        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
-
-        with pytest.raises(SystemExit) as exc_info:
-            atk.main(["wi", "list", "--type=awi"], home=tmp_path)
-
-        assert exc_info.value.code == 0
-        captured = capsys.readouterr()
-        assert "fb-inbox.md" in captured.out
-        assert "fb-proc.md" in captured.out
-
-
-class TestListAwiStatusProcessing:
-    def test_processing_shows_processing_only(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        tmp_path: pathlib.Path,
-        capsys: pytest.CaptureFixture[str],
-    ) -> None:
-        notes = _setup_notes(tmp_path)
-        _write_awi_file(notes, "fb-inbox.md", body="in-body")
-        _write_processing_file(notes, "fb-proc.md", body="proc-body")
-        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
-
-        with pytest.raises(SystemExit) as exc_info:
-            atk.main(["wi", "list", "--type=awi", "--status=processing"], home=tmp_path)
-
-        assert exc_info.value.code == 0
-        captured = capsys.readouterr()
-        assert "fb-inbox.md" not in captured.out
-        assert "fb-proc.md" in captured.out
-
-
-class TestListAwiStatusAdopted:
-    def test_adopted_shows_adopted_only(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        tmp_path: pathlib.Path,
-        capsys: pytest.CaptureFixture[str],
-    ) -> None:
-        notes = _setup_notes(tmp_path)
-        _write_awi_file(notes, "fb-inbox.md", body="in-body")
-        _write_processing_file(notes, "fb-proc.md", body="proc-body")
-        _write_adopted_file(notes, "fb-adopted.md", body="adopted-body")
-        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
-
-        with pytest.raises(SystemExit) as exc_info:
-            atk.main(["wi", "list", "--type=awi", "--status=adopted"], home=tmp_path)
-
-        assert exc_info.value.code == 0
-        captured = capsys.readouterr()
-        assert "fb-inbox.md" not in captured.out
-        assert "fb-proc.md" not in captured.out
-        assert "fb-adopted.md" in captured.out
-
-
-class TestListAwiStatusAll:
-    def test_all_shows_both(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        tmp_path: pathlib.Path,
-        capsys: pytest.CaptureFixture[str],
-    ) -> None:
-        notes = _setup_notes(tmp_path)
-        _write_awi_file(notes, "fb-inbox.md", body="in-body")
-        _write_processing_file(notes, "fb-proc.md", body="proc-body")
-        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
-
-        with pytest.raises(SystemExit) as exc_info:
-            atk.main(["wi", "list", "--type=awi", "--status=all"], home=tmp_path)
-
-        assert exc_info.value.code == 0
-        captured = capsys.readouterr()
-        assert "fb-inbox.md" in captured.out
-        assert "fb-proc.md" in captured.out
-
-
-class TestListAwiStatusActive:
-    def test_active_excludes_adopted_and_rejected(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        tmp_path: pathlib.Path,
-        capsys: pytest.CaptureFixture[str],
-    ) -> None:
-        notes = _setup_notes(tmp_path)
-        _write_awi_file(notes, "fb-inbox.md", body="in-body")
-        _write_processing_file(notes, "fb-proc.md", body="proc-body")
-        hold_dir = notes / "2026" / "10"
-        hold_dir.mkdir(parents=True, exist_ok=True)
-        (hold_dir / "fb-hold.md").write_text(
-            "---\nstate: hold\ntype: awi\ntarget_repo: github.com/example/foo\n---\n\nhold-body\n",
-            encoding="utf-8",
+def _write_state_queue(notes: pathlib.Path) -> None:
+    _write_awi_file(notes, "fb-inbox.md", body="in-body")
+    _write_processing_file(notes, "fb-proc.md", body="proc-body")
+    _write_adopted_file(notes, "fb-adopted.md", body="adopted-body")
+    for state in ("hold", "rejected"):
+        (notes / "2026" / "10" / f"fb-{state}.md").write_text(
+            f"---\nstate: {state}\ntype: awi\ntarget_repo: github.com/example/foo\n---\n\n{state}-body\n", encoding="utf-8"
         )
-        _write_adopted_file(notes, "fb-adopted.md", body="adopted-body")
-        rejected_dir = notes / "2026" / "10"
-        rejected_dir.mkdir(parents=True, exist_ok=True)
-        (rejected_dir / "fb-rejected.md").write_text(
-            "---\nstate: rejected\ntype: awi\ntarget_repo: github.com/example/foo\n---\n\nrejected-body\n",
-            encoding="utf-8",
-        )
-        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
-
-        with pytest.raises(SystemExit) as exc_info:
-            atk.main(["wi", "list", "--type=awi", "--status=active", "--no-jsonl"], home=tmp_path)
-
-        assert exc_info.value.code == 0
-        captured = capsys.readouterr()
-        assert "fb-inbox.md: github.com/example/foo [inbox/normal/ready] in-body" in captured.out
-        assert "fb-proc.md: github.com/example/foo [processing/normal/ready] proc-body" in captured.out
-        assert "fb-hold.md: github.com/example/foo [hold/normal/complete] hold-body" in captured.out
-        assert "fb-adopted.md" not in captured.out
-        assert "fb-rejected.md" not in captured.out
-
-    def test_default_status_matches_explicit_active(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        tmp_path: pathlib.Path,
-        capsys: pytest.CaptureFixture[str],
-    ) -> None:
-        notes = _setup_notes(tmp_path)
-        _write_awi_file(notes, "fb-inbox.md", body="inbox本文")
-        hold_dir = notes / "2026" / "10"
-        hold_dir.mkdir(parents=True, exist_ok=True)
-        (hold_dir / "fb-hold.md").write_text(
-            "---\nstate: hold\ntype: awi\ntarget_repo: github.com/example/foo\n---\n\nhold本文\n",
-            encoding="utf-8",
-        )
-        _write_adopted_file(notes, "fb-adopted.md", body="adopted本文")
-        _write_uwi_file(notes, f"{_FIXED_TIMESTAMP}-001.md", question="q1", answer="")
-        _write_uwi_file(notes, f"{_FIXED_TIMESTAMP}-002.md", question="q2", answer="回答あり\n")
-        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
-
-        with pytest.raises(SystemExit) as exc_info:
-            atk.main(["wi", "list", "--no-jsonl"], home=tmp_path)
-        assert exc_info.value.code == 0
-        default_out = capsys.readouterr().out
-
-        with pytest.raises(SystemExit) as exc_info:
-            atk.main(["wi", "list", "--status=active", "--no-jsonl"], home=tmp_path)
-        assert exc_info.value.code == 0
-        active_out = capsys.readouterr().out
-
-        assert default_out == active_out
-        assert "fb-inbox.md: github.com/example/foo [inbox/normal/ready] inbox本文" in default_out
-        assert "fb-hold.md: github.com/example/foo [hold/normal/complete] hold本文" in default_out
-        assert "fb-adopted.md" not in default_out
-        assert f"{_FIXED_TIMESTAMP}-001.md" in default_out
-        assert f"{_FIXED_TIMESTAMP}-002.md" in default_out
 
 
-class TestListAwiStatusRejected:
-    def test_rejected_shows_rejected_only(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        tmp_path: pathlib.Path,
-        capsys: pytest.CaptureFixture[str],
-    ) -> None:
-        notes = _setup_notes(tmp_path)
-        _write_awi_file(notes, "fb-inbox.md", body="in-body")
-        rejected_dir = notes / "2026" / "10"
-        rejected_dir.mkdir(parents=True, exist_ok=True)
-        (rejected_dir / "fb-rejected.md").write_text(
-            "---\nstate: rejected\ntype: awi\ntarget_repo: github.com/example/foo\n---\n\nrejected-body\n",
-            encoding="utf-8",
-        )
-        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
+@pytest.mark.parametrize(
+    ("status_args", "expected"),
+    [
+        ([], {"inbox", "proc", "hold"}),
+        (["--status=active"], {"inbox", "proc", "hold"}),
+        (["--status=processing"], {"proc"}),
+        (["--status=adopted"], {"adopted"}),
+        (["--status=rejected"], {"rejected"}),
+        (["--status=all"], {"inbox", "proc", "hold", "adopted", "rejected"}),
+    ],
+)
+def test_list_status_selects_awi_by_state(
+    status_args: list[str], expected: set[str], tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    notes = _setup_notes(tmp_path)
+    _write_state_queue(notes)
 
-        with pytest.raises(SystemExit) as exc_info:
-            atk.main(["wi", "list", "--type=awi", "--status=rejected", "--no-jsonl"], home=tmp_path)
+    with pytest.raises(SystemExit) as exc_info:
+        atk.main(["wi", "list", "--type=awi", *status_args, "--no-jsonl"], home=tmp_path)
 
-        assert exc_info.value.code == 0
-        captured = capsys.readouterr()
-        assert "fb-inbox.md" not in captured.out
-        assert "fb-rejected.md: github.com/example/foo [rejected/normal/complete] rejected-body" in captured.out
+    assert exc_info.value.code == 0
+    listed = {line.split(":", 1)[0] for line in capsys.readouterr().out.splitlines() if line.startswith("fb-")}
+    assert listed == {f"fb-{name}.md" for name in expected}
 
-    def test_rejected_excludes_inbox_uwi_without_notification(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        tmp_path: pathlib.Path,
-        capsys: pytest.CaptureFixture[str],
-    ) -> None:
-        notes = _setup_notes(tmp_path)
-        _write_uwi_file(notes, f"{_FIXED_TIMESTAMP}-001.md", question="q1", answer="")
-        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
 
-        with pytest.raises(SystemExit) as exc_info:
-            atk.main(["wi", "list", "--status=rejected", "--skip-pull"], home=tmp_path)
+def test_list_shows_state_priority_and_readiness_labels(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+    notes = _setup_notes(tmp_path)
+    _write_state_queue(notes)
 
-        assert exc_info.value.code == 0
-        captured = capsys.readouterr()
-        assert not captured.out
-        assert not captured.err
+    with pytest.raises(SystemExit):
+        atk.main(["wi", "list", "--type=awi", "--status=all", "--no-jsonl"], home=tmp_path)
 
-        with pytest.raises(SystemExit) as exc_info:
-            atk.main(["wi", "list", "--type=uwi", "--status=inbox", "--skip-pull"], home=tmp_path)
+    out = capsys.readouterr().out
+    assert "fb-inbox.md: github.com/example/foo [inbox/normal/ready] in-body" in out
+    assert "fb-proc.md: github.com/example/foo [processing/normal/ready] proc-body" in out
+    assert "fb-hold.md: github.com/example/foo [hold/normal/complete] hold-body" in out
+    assert "fb-rejected.md: github.com/example/foo [rejected/normal/complete] rejected-body" in out
 
-        assert exc_info.value.code == 0
-        captured = capsys.readouterr()
-        assert f"{_FIXED_TIMESTAMP}-001.md" in captured.out
-        assert not captured.err
+
+def test_default_list_includes_both_uwi_answer_states(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+    notes = _setup_notes(tmp_path)
+    _write_adopted_file(notes, "fb-adopted.md", body="adopted本文")
+    _write_uwi_file(notes, f"{_FIXED_TIMESTAMP}-001.md", question="q1", answer="")
+    _write_uwi_file(notes, f"{_FIXED_TIMESTAMP}-002.md", question="q2", answer="回答あり\n")
+
+    with pytest.raises(SystemExit):
+        atk.main(["wi", "list", "--no-jsonl"], home=tmp_path)
+
+    out = capsys.readouterr().out
+    assert "fb-adopted.md" not in out
+    assert f"{_FIXED_TIMESTAMP}-001.md" in out
+    assert f"{_FIXED_TIMESTAMP}-002.md" in out
+
+
+def test_rejected_status_excludes_inbox_uwi_without_notification(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    notes = _setup_notes(tmp_path)
+    _write_uwi_file(notes, f"{_FIXED_TIMESTAMP}-001.md", question="q1", answer="")
+
+    with pytest.raises(SystemExit) as exc_info:
+        atk.main(["wi", "list", "--status=rejected", "--skip-pull"], home=tmp_path)
+
+    assert exc_info.value.code == 0
+    captured = capsys.readouterr()
+    assert not captured.out
+    assert not captured.err
 
 
 def _editor_fake_run(
@@ -537,31 +387,6 @@ class TestAddViaEditor:
         assert "編集する場合:" not in captured.out
         assert f"  atk wi edit {files[0].name}\n" not in captured.out
 
-    def test_editor_empty_save_aborts(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        tmp_path: pathlib.Path,
-        capsys: pytest.CaptureFixture[str],
-    ) -> None:
-        notes = _setup_notes(tmp_path)
-        monkeypatch.setenv("EDITOR", "fake-editor")
-        myrepo = tmp_path / "myrepo"
-        myrepo.mkdir()
-
-        def write_blanks(tmp: pathlib.Path) -> int:
-            tmp.write_text("   \n\n", encoding="utf-8")
-            return 0
-
-        monkeypatch.setattr(subprocess, "run", _editor_fake_run(write_blanks, myrepo=myrepo))
-
-        with pytest.raises(SystemExit) as exc_info:
-            atk.main(["wi", "add"], home=tmp_path, now=_FIXED_DT)
-
-        assert exc_info.value.code == 1
-        captured = capsys.readouterr()
-        assert "本文が空" in captured.err
-        assert not list(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))
-
     def test_editor_missing_env_exits(
         self,
         monkeypatch: pytest.MonkeyPatch,
@@ -589,8 +414,15 @@ class TestAddViaEditor:
         captured = capsys.readouterr()
         assert "EDITOR" in captured.err
 
-    def test_editor_nonzero_exit_aborts(
+    @pytest.mark.parametrize(
+        ("editor_result", "message"),
+        [(("   \n\n", 0), "本文が空"), (("", 2), "終了コード2")],
+        ids=["blank-save", "nonzero-exit"],
+    )
+    def test_editor_blank_or_failed_session_aborts_without_saving(
         self,
+        editor_result: tuple[str, int],
+        message: str,
         monkeypatch: pytest.MonkeyPatch,
         tmp_path: pathlib.Path,
         capsys: pytest.CaptureFixture[str],
@@ -599,15 +431,19 @@ class TestAddViaEditor:
         monkeypatch.setenv("EDITOR", "fake-editor")
         myrepo = tmp_path / "myrepo"
         myrepo.mkdir()
+        text, returncode = editor_result
 
-        monkeypatch.setattr(subprocess, "run", _editor_fake_run(lambda _tmp: 2, myrepo=myrepo))
+        def edit(tmp: pathlib.Path) -> int:
+            tmp.write_text(text, encoding="utf-8")
+            return returncode
+
+        monkeypatch.setattr(subprocess, "run", _editor_fake_run(edit, myrepo=myrepo))
 
         with pytest.raises(SystemExit) as exc_info:
             atk.main(["wi", "add"], home=tmp_path, now=_FIXED_DT)
 
         assert exc_info.value.code == 1
-        captured = capsys.readouterr()
-        assert "終了コード2" in captured.err
+        assert message in capsys.readouterr().err
         assert not list(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))
 
 

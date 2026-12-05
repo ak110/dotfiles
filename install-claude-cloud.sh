@@ -10,8 +10,8 @@
 # - agents_serverの依存を依存領域へ事前に準備する（`--check-dependencies`）
 # - 環境変数の欄へ保存する値を表示する
 #
-# install-claude.shはローカルのClaude Code・Codex・uvを必須とし、ルール・Codex plugin・atkラッパーを設定する。
-# Codexを持たないクラウドのセットアップでは成立しないため、クラウド用の工程をこのスクリプトへ分けている。
+# install-claude.shはローカルのClaude Code・Codex・python3を必須とし、agent-basicsだけを導入する。
+# agent-toolkitのクラウド用の工程はこのスクリプトが担う。
 #
 # 取得先は AGENT_TOOLKIT_CLOUD_SRC（省略時 /opt/agent-toolkit-src）、
 # 依存領域は AGENT_TOOLKIT_RUNTIME_DATA（省略時 /opt/agent-toolkit-data）で変更できる。

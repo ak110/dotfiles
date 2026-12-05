@@ -78,27 +78,6 @@ def _assistant_agent_entry(tool_use_id: str, *, sidechain: bool = True) -> dict:
     }
 
 
-def _user_agent_launch_marker_entry(tool_use_id: str, *, status: str | None = None) -> dict:
-    tool_use_result: dict[str, object] = {"isAsync": True, "agentId": "agent-real-shape"}
-    if status is not None:
-        tool_use_result["status"] = status
-    return {
-        "type": "user",
-        "isSidechain": True,
-        "toolUseResult": tool_use_result,
-        "message": {
-            "role": "user",
-            "content": [
-                {
-                    "type": "tool_result",
-                    "tool_use_id": tool_use_id,
-                    "content": [{"type": "text", "text": "Async agent launched successfully"}],
-                }
-            ],
-        },
-    }
-
-
 def _user_background_bash_entry(tool_use_id: str, *, sidechain: bool = False) -> dict:
     """Background Bash起動を記録するuserエントリを生成する。
 

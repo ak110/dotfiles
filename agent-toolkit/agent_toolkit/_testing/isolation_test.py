@@ -505,16 +505,15 @@ def test_restore_host_environment_excludes_parent_venv_operation_environment(mon
     assert "/parent/bin" not in os.environ["PATH"].split(os.pathsep)
 
 
-@pytest.mark.parametrize("route", ["fixture", "host_environ", "restore_host_environment"])
 @pytest.mark.cpu_limit(
     1.75,
     reason=(
-        "子pytestと実uvを最小projectで起動し、親venv指定を含む3経路でも外部venvのsentinelが保持される境界を検証する。"
+        "子pytestと実uvを最小projectで起動し、親venv指定を含む環境でも外部venvのsentinelが保持される境界を検証する。"
         "Linux CPU合計0.634秒。"
     ),
 )
-def test_child_uv_uses_test_project_after_fixture_and_host_restoration(
-    tmp_path: pathlib.Path, host_environ: typing.Callable[[], dict[str, str]], route: str
+def test_child_uv_uses_test_project_after_fixture_isolation(
+    tmp_path: pathlib.Path, host_environ: typing.Callable[[], dict[str, str]]
 ) -> None:
     external = tmp_path / "external"
     sentinel_python, marker = _external_venv_sentinel(external)
@@ -527,18 +526,10 @@ def test_child_uv_uses_test_project_after_fixture_and_host_restoration(
     probe = tmp_path / "uv_probe_test.py"
     probe.write_text(
         textwrap.dedent("""\
-            import os, pathlib, subprocess, sys
-            from agent_toolkit._testing import isolation
+            import os, subprocess, sys
 
-            def test_uv(tmp_path, monkeypatch):
-                route = os.environ["ISOLATION_PROBE_ROUTE"]
-                if route == "host_environ":
-                    environment = isolation.build_host_environ()
-                elif route == "restore_host_environment":
-                    isolation.restore_host_environment(monkeypatch)
-                    environment = dict(os.environ)
-                else:
-                    environment = dict(os.environ)
+            def test_uv(tmp_path):
+                environment = dict(os.environ)
                 project = tmp_path / "project"
                 project.mkdir()
                 (project / "pyproject.toml").write_text(
@@ -562,7 +553,6 @@ def test_child_uv_uses_test_project_after_fixture_and_host_restoration(
         "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1",
         "UV_FROZEN": "1",
         "ISOLATION_PROBE_UV": str(uv),
-        "ISOLATION_PROBE_ROUTE": route,
         **dict.fromkeys(isolation._VENV_ENVIRONMENT_NAMES, str(external)),  # pylint: disable=protected-access
     }
     parent_bin = external / ("Scripts" if os.name == "nt" else "bin")

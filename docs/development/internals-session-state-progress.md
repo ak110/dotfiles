@@ -38,7 +38,7 @@
 - `progress_self_check`: `_hooks/progress_self_check.py`が、呼出主体（`agent_id`、無ければ`main`）ごとに初回観測の`started_at`と最後に送達した観測の`last_notified_at`をepoch秒で保持する。
   PostToolUseとUserPromptSubmitが`update_state`で読み書きし、初回観測は記録だけにする。
   実発話・機械注入・PostToolUseを区別せず、前回の通知か、同じ内容のため省いた最後の点検から1800秒以上たった最初の観測で`source="progress-self-check"`の通知を生成する。
-  Claude Codeメインの定期再確認では、発火時刻の揺れを吸収するため期日を60秒早める。
+  Claude Codeメインでタスク完了通知（`<task-notification>`）から始まるターンでは、背景の`atk agents wait`の待機上限（保持期間1hで1740秒）に合わせて期日を60秒早める。
   同じ主体の並列生成は120秒の予約で抑止する。
   フックの応答を書き出してから同じ予約を送達済みにし、書き出しに失敗した予約は解く。
   通知の時刻は点検を実施した証拠にしない。

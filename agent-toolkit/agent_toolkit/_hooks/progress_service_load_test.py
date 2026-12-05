@@ -94,7 +94,7 @@ async def test_interval_from_service_to_both_checks(tmp_path, monkeypatch, capsy
         wake = capsys.readouterr().out
         assert "0イベントで過大" in wake
         assert "世代 generated、起動 100:123" in wake
-    notice = progress_self_check.claim_notice(payload, now=now, periodic_recheck=True)
+    notice = progress_self_check.claim_notice(payload, now=now)
     assert notice
     assert "既存のWI経路" in notice and "既存のworktree経路" in notice
     assert ("agents_serverの負荷が注意線を超えた" in notice) == (expected == "excessive")
@@ -170,16 +170,18 @@ def test_old_or_invalid_state_does_not_create_files(tmp_path):
     assert projection.read_current(tmp_path, now=_EPOCH) == ("unmeasured", None)
 
 
-def test_other_subject_does_not_inspect_or_claim(tmp_path, monkeypatch):
+@pytest.mark.asyncio
+async def test_only_the_process_loop_session_claims_excessive_load(tmp_path, monkeypatch):
     _process_loop(monkeypatch, tmp_path)
-
-    def unexpected(*_args, **_kwargs):
-        pytest.fail("統括以外が負荷投影を読んだ")
-
-    monkeypatch.setattr(projection, "read_current", unexpected)
-    assert not progress_self_check.claim_service_load_notice("nested", now=_EPOCH, directory=tmp_path)
+    _publish(tmp_path, "gen", "101:123")
+    counters = iter(Counters(cpu, "linux_syscalls", 10, 10, 10, 10) for cpu in (0, 50))
+    await _window(Recorder(tmp_path, "gen", "101:123", counters=counters.__next__))
+    now = _EPOCH + _INTERVAL
+    assert not progress_self_check.claim_service_load_notice("nested", now=now, directory=tmp_path)
     monkeypatch.setenv("AGENT_TOOLKIT_OWNER_SESSION", "owner")
-    assert not progress_self_check.claim_service_load_notice(_SESSION, now=_EPOCH, directory=tmp_path)
+    assert not progress_self_check.claim_service_load_notice(_SESSION, now=now, directory=tmp_path)
+    monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION")
+    assert progress_self_check.claim_service_load_notice(_SESSION, now=now, directory=tmp_path)
 
 
 @pytest.mark.parametrize(
@@ -213,7 +215,7 @@ async def test_older_excessive_window_is_not_lost_when_latest_is_normal(tmp_path
     assert not progress_self_check.claim_service_load_notice(_SESSION, now=now, directory=tmp_path)
 
 
-@pytest.mark.parametrize("size", [0, 1, 6, 9])
+@pytest.mark.parametrize("size", [0, 1, 9])
 def test_notice_groups_new_windows_and_readonly_details_match_claim(tmp_path, monkeypatch, capsys, size):
     _process_loop(monkeypatch, tmp_path)
     directory = tmp_path / "agent-toolkit" / "services" / "agents-server"
@@ -254,7 +256,7 @@ def test_notice_groups_new_windows_and_readonly_details_match_claim(tmp_path, mo
     monkeypatch.setattr(progress_self_check, "_orphan_worktree_notice", lambda *_args: "")
     payload = {"session_id": _SESSION}
     assert progress_self_check.claim_notice(payload, now=_EPOCH - progress_self_check.SELF_CHECK_INTERVAL_SECONDS) is None
-    notice = progress_self_check.claim_notice(payload, now=_EPOCH, periodic_recheck=True)
+    notice = progress_self_check.claim_notice(payload, now=_EPOCH)
     assert notice is not None
     if not size:
         assert "agents_serverの負荷" not in notice

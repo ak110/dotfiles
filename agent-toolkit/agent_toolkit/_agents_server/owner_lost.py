@@ -100,31 +100,6 @@ def count_stranded_notices(session_id: str, own_root_session_id: str | None, sta
     return count
 
 
-def take_stranded_notices(
-    session_id: str,
-    own_root_session_id: str | None,
-    state_root: pathlib.Path | None = None,
-    *,
-    recipient_session_id: str | None,
-    stash_directory: pathlib.Path | None = None,
-    roots: list[str] | None = None,
-) -> list[dict[str, str]]:
-    notices: list[dict[str, str]] = []
-    for root_session_id, owner_file in _notice_owners(session_id, own_root_session_id, state_root, recipient_session_id, roots):
-        stash = None if stash_directory is None else stash_directory / root_session_id
-        notices.extend(
-            notice_inbox.take_notices(
-                root_session_id,
-                session_id,
-                state_root,
-                recipient_session_id=recipient_session_id,
-                owner_status_file=owner_file,
-                stash_directory=stash,
-            )
-        )
-    return notices
-
-
 def _notice_owners(
     session_id: str,
     own_root_session_id: str | None,
@@ -140,10 +115,15 @@ def _notice_owners(
 
 
 def read_stranded_notices(
-    session_id: str, own_root_session_id: str | None, state_root: pathlib.Path | None, *, recipient_session_id: str | None
+    session_id: str,
+    own_root_session_id: str | None,
+    state_root: pathlib.Path | None,
+    *,
+    recipient_session_id: str | None,
+    roots: list[str] | None = None,
 ) -> list[notice_inbox.PendingNotice]:
     notices = []
-    for root, owner in _notice_owners(session_id, own_root_session_id, state_root, recipient_session_id):
+    for root, owner in _notice_owners(session_id, own_root_session_id, state_root, recipient_session_id, roots):
         notices.extend(
             notice_inbox.read_notices(
                 root, session_id, state_root, recipient_session_id=recipient_session_id, owner_status_file=owner
@@ -159,31 +139,28 @@ def has_stranded_result(session_id: str, own_root_session_id: str | None, state_
     )
 
 
-def take_stranded_result(
+def peek_stranded_result(
     session_id: str,
     own_root_session_id: str | None,
     *,
-    collector: str,
     state_root: pathlib.Path | None = None,
-    stash_path: pathlib.Path | None = None,
     roots: list[str] | None = None,
-) -> tuple[dict[str, Any] | None, str | None]:
-    roots = _result_roots(session_id, own_root_session_id, state_root, roots=roots)
-    for root_session_id in roots:
+    deadline: float | None = None,
+) -> tuple[retained_results.Queued | None, str | None]:
+    for root_session_id in _result_roots(session_id, own_root_session_id, state_root, roots=roots):
         payload = retained_results.read_retained_result(root_session_id, session_id, state_root)
         if payload is None:
             continue
         owner = payload.get("owner_status_file")
-        result, error = retained_results.take_result(
+        queued, error = retained_results.peek_result(
             root_session_id,
             session_id,
             owner if isinstance(owner, str) and owner else "root.json",
-            collector=collector,
             state_root=state_root,
-            stash_path=stash_path,
+            deadline=deadline,
         )
-        if result is not None or error is not None:
-            return result, error
+        if queued is not None or error is not None:
+            return queued, error
     return None, None
 
 

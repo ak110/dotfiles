@@ -16,33 +16,32 @@ step-level条件で共通jobの所有を切り替え、所有・非所有の両�
 
 | イベント | head repository | head branch | base branch | 共通8 jobの実処理所有者 | 表示名 |
 | --- | --- | --- | --- | --- | --- |
-| `push` | base repository | `master`、同一treeのdevelop CIを再利用可能 | 該当なし | `develop`の`push` run | 8件の`(non-owner)`名 |
+| `push` | base repository | `master`、同一treeのrelease branchのCIを再利用可能 | 該当なし | release branchの`push` run | 8件の`(non-owner)`名 |
 | `push` | base repository | `master`、その他 | 該当なし | `master`の`push` run | 8件のrequired check名 |
-| `push` | base repository | `develop`、同一SHAの利用可能なmaster runあり | 該当なし | `master`の`push` run | 8件の`(non-owner)`名 |
+| `push` | base repository | `develop`、同一commitの`ci-candidate/*`のCIが成功済み | 該当なし | `ci-candidate/*`の`push` run | 8件の`(non-owner)`名 |
 | `push` | base repository | その他 | 該当なし | この`push` run | 8件のrequired check名 |
-| `pull_request` | base repository | `develop` | `master` | `develop`の`push` run | 8件の`(non-owner)`名 |
-| `pull_request` | base repository | `develop`以外 | `master` | `pull_request` run | 8件のrequired check名 |
+| `pull_request` | base repository | `release/`で始まる | `master` | release branchの`push` run | 8件の`(non-owner)`名 |
+| `pull_request` | base repository | `release/`以外 | `master` | `pull_request` run | 8件のrequired check名 |
 | `pull_request` | base repository以外 | 任意 | `master` | `pull_request` run | 8件のrequired check名 |
 
 先行job`common-ci-owner`が所有判定を1回だけ行い、全共通jobの表示名、非所有marker、後続stepの条件へ同じ出力を渡す。
-masterのpushでは2親のmergeで、第一親が第二親の祖先、mergeと第二親のtreeが同一の場合だけ、第二親のdevelop pushを照会する。
+masterのpushでは2親のmergeで、第一親が第二親の祖先、mergeと第二親のtreeが同一の場合だけ、第二親のrelease branchへのpushを照会する。
 同じリポジトリの正規CIが成功し、Rust・ブラウザーと直下pytest各分割のstepを含む必須jobが同じattemptで実行され、成功した時だけ再利用する。
 master固有の `plugin-version` と配布専用の `statusline-build` は、完了・スキップの場合に限り共通検証の成功に数えない。
 `statusline-build` は、GitHubがmatrix展開前の名前を返した場合も同じように扱う。
 廃止した横断Pylintのjobが実行記録にある場合は成功を要求するが、現行の必須jobには数えない。
-欠落や結果の不一致、APIから取得できない時はmasterで実行する。
-`develop`へのpushでは、`actions: read`を持つ先行jobが同一repository・同一workflowのmaster push runを完全SHAで照会する。
-実行待ち・実行中または成功済みのrunがあれば、そのmaster runを所有者とする。
-該当runがない場合、失敗・取消済みのrunだけの場合、API照会が失敗した場合は、このdevelop runが共通検証を実行する。
+`develop`へのpushでは、同じcommitの`ci-candidate/*`へのpushのrunを照会し、同じ条件で再利用する。
+欠落や結果の不一致、APIから取得できない時はそのpushのrunで実行する。
 `master`へのpushはReleaseの起点として維持する。
-concurrencyはeventとrefを分け、master runとdevelop runを相互取消しの対象にしない。
+concurrencyはeventとrefを分け、master runとrelease branchのrunを相互取消しの対象にしない。
 実行中のmaster runが後に失敗した場合は、その失敗結果が残る。
 非所有側の別名checkはrequired checkの成功を代替しない。
 
 job-level条件を使うと条件が偽のjobがmatrix展開前にskipされ、job名式が評価されないため、非所有時の8件の表示名を保証できない。
 共通jobを開始して非所有markerを成功させる構成により、required check名と異なる表示名を生成し、同名のskip-successで所有runを代替しない。
 pull requestの`GITHUB_SHA`はrunnerがcheckoutするtest merge commitを示すが、check runの`head_sha`はstatusを関連付けるpull request head commitを示すため、両者を同一視しない。
-`master`が`develop`の祖先であり、release merge commitのtreeが`develop` headのtreeと同一になるrelease invariantを、共通CIの実処理を`develop`の`push` runへ帰属させる根拠とする。
+release branchが`master`を祖先に含み、release merge commitのtreeがrelease branchの先端のtreeと同一になるrelease invariantを、共通CIの実処理をrelease branchの`push` runへ帰属させる根拠とする。
+release branchと`ci-candidate/*`へのpushは`develop`と同じく変更領域を選ばず全体を実行し、再利用に必要な全ジョブを揃える。
 
 実ブラウザーE2Eは、共通`python-lint`とは別に、試験所要に基づく2分割を並行実行する。
 必須checkの`browser-e2e`は両方の結果を集約し、片方でも失敗・取消なら成功としない。
@@ -69,11 +68,11 @@ agent_toolkitの起動時の循環importは、pytestの`agent-toolkit/import_cyc
 同じrunの結果集約はAPIを照会せず、依存関係を集約対象の定義元とする。
 
 statuslineのCargo versionとbase・head versionおよびtagの確認は、共通`rust-lint`から分離した`statusline-version` jobが所有する。
-`statusline-version`は`pull_request`かつbaseが`master`の全pull requestと、`develop`へのpushで実行し、head repository、head branchおよびrelease条件を追加の限定に使わない。
+`statusline-version`は`pull_request`かつbaseが`master`の全pull requestと、`develop`とrelease branchへのpushで実行し、head repository、head branchおよびrelease条件を追加の限定に使わない。
 比較基点はpull request起点では`github.event.pull_request.base.sha`、push起点では`git fetch --no-tags origin master`の後の`git merge-base`が返す`master`との共通祖先とする。
 push起点を加えるのは、バージョン更新の抜けをrelease pull requestの必須check一式が実行される前に検出するためである。
-レーン担当はバージョン更新の根拠を渡し、公開担当が自分の準備用worktree（公開担当だけが所有する採番・生成物の同期用のworktree）でバージョンと生成物の更新を1つのcommitとして検証し、`atk lane integrate`で統合する。
-pyfltr側は`pyproject.toml`で無効にしておき、公開担当が公開前のローカル検証で明示的に有効化する。
+statuslineを変更したレーンは同じ変更でバージョンを上げ、統合後の`develop`のpushでこのjobが確かめる。
+pyfltr側は`pyproject.toml`で無効にしておき、手元で確かめる時だけ明示的に有効化する。
 比較先は作業ツリーとしてcommit前の変更も判定し、push前にバージョンの更新忘れを見つける。
 pre-commitの`pyfltr fast`でバージョン更新前の途中commitを遮断しないよう非fastとし、浅いcheckoutの`python-lint` jobでは無効化する。
 同一repositoryのreleaseおよびnon-release pull requestとfork pull requestが同じ検証対象となり、`rust-lint`というrequired名の重複を生成しない。
@@ -82,7 +81,7 @@ agent-toolkitとagent-basicsのバージョン据置きは`plugin-version` job�
 CIの比較基点は、`master`向けPRではPRのbase、`master`へのpushでは直前の公開済みcommitとする。
 比較先はPRのマージ候補またはpush後のcommitとする。
 通常の`develop`へのpushでは公開するバージョンを据え置き、`update-dotfiles`で生成する開発バージョンの配布物として導入する。
-バージョンは[リリースPRの準備](../../.claude/skills/release-dotfiles/SKILL.md#developとmasterのリリース運用)でのみ上げる。
+バージョンは[リリースの手順](../../.claude/skills/release-dotfiles/SKILL.md#手順)のrelease branchでのみ上げる。
 `*_test.py`だけの差分を除き、コメント・文書を含むプラグインroot配下の差分をバージョン更新の対象とする。
 差分の意味（挙動の変化の有無）で対象を絞る案は、文書だけの変更も配布物として稼働環境へ届ける必要があり、機械判定で区別できないため採らない。
 全0のOID、解決できないOID、比較対象のmasterの不在は成功扱いにせず終了2とする。

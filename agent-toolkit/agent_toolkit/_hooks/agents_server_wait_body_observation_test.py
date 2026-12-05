@@ -3,13 +3,8 @@ from __future__ import annotations
 import json
 import os
 import pathlib
-from collections.abc import Mapping
-from contextlib import nullcontext
-from typing import Any
 
-import pytest
-
-from agent_toolkit._agents_server import agents_wait, wait_body_observation, wait_delivery, wait_run
+from agent_toolkit._agents_server import agents_wait, wait_body_observation, wait_journal
 from agent_toolkit._atk import managed_temp
 from agent_toolkit._common import session_registry, session_state
 from agent_toolkit._hooks import agents_server_observations, agents_server_session_advisor
@@ -18,24 +13,6 @@ from agent_toolkit._testing.agents_wait_support import _write_own_status
 
 _OWNER = "wait-body-owner"
 _CHILD = "wait-body-child"
-
-
-def _write_run(path: pathlib.Path, value: Mapping[str, Any]) -> None:
-    path.write_text(json.dumps(value), encoding="utf-8")
-
-
-def _rows(output: str, *_args, **_kwargs) -> list[dict]:
-    rows = [json.loads(line) for line in output.splitlines()]
-    assert all(wait_run.SAVED_BODY_RECEIPT_KEY not in row for row in rows)
-    return rows
-
-
-class _DeliveryFailure(Exception):
-    pass
-
-
-def _refuse_output(*_args, **_kwargs) -> list[dict]:
-    raise _DeliveryFailure
 
 
 def test_saved_wait_resolves_stop_warning_without_command_recognition(wait_environment, capsys):
@@ -76,111 +53,58 @@ def test_saved_wait_resolves_stop_warning_without_command_recognition(wait_envir
     assert agents_server_session_advisor.outstanding_before_completion(recipient, "main")
 
 
-@pytest.mark.parametrize(
-    ("delivery", "interrupt_at"),
-    [
-        ("foreground", None),
-        ("recovered", None),
-        ("not-delivered", None),
-        ("withheld", None),
-        ("other-owner", None),
-        ("foreground", "foreground-delivered"),
-        ("recovered", "consumed"),
-    ],
-)
-def test_pending_observation_requires_committed_delivery(tmp_path, monkeypatch, delivery, interrupt_at):
-    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", _OWNER)
-    monkeypatch.delenv("CODEX_THREAD_ID", raising=False)
+def test_pending_observation_requires_delivered_unchanged_body(wait_environment, capsys, monkeypatch):
+    monkeypatch.setattr(agents_wait, "get_cli_wait_timeout", lambda _bucket: 0)
+    results = wait_environment
+    results.mkdir(parents=True)
+    state_root = results.parents[2]
+    recipient, turn = "root-session", 2
     session_state.update_state(
-        _OWNER, lambda _: {"agents_server_sessions": {_CHILD: {"owner_agent_id": "main", "pending_observation": True}}}
+        recipient, lambda _: {"agents_server_sessions": {_CHILD: {"owner_agent_id": "main", "pending_observation": True}}}
     )
-    run_path = tmp_path / "run.json"
-    _write_run(run_path, wait_run.RunningRun(run_id="result-run", targets=[_CHILD]).model_dump())
-    body_path = wait_delivery.BodyFileWriter().write(_CHILD, {"agent_message": "内容"})
-    assert body_path.parent == managed_temp.resolve_session_temp(_OWNER) / wait_body_observation.BODY_DIRECTORY
-    os.utime(body_path, ns=(1_000_000_000, 1_000_000_000))
-    output = json.dumps(
-        {"session_id": _CHILD, "status": "completed", "agent_message_path": str(body_path), "agent_message": "内容"}
+    _write_own_status(results, [{"session_id": _CHILD}])
+    session_registry.publish(
+        _CHILD, state=session_registry.PublicationState.RESULT_COMPLETED, turn_seq=turn, state_root=state_root
     )
-    turn = 2
-    session_registry.publish(_CHILD, state=session_registry.PublicationState.RESULT_COMPLETED, turn_seq=turn, cwd=str(tmp_path))
 
     def pending() -> list[str]:
-        return agents_server_observations.pending_session_ids(session_state.read_state(_OWNER), "main", conversation_id=_OWNER)
+        return agents_server_observations.pending_session_ids(
+            session_state.read_state(recipient), "main", conversation_id=recipient
+        )
 
-    def write_record(path: pathlib.Path, value: Mapping[str, Any]) -> None:
-        _write_run(path, value)
-        if value["status"] == interrupt_at:
-            raise _DeliveryFailure
-
+    environment = {"CLAUDE_CODE_SESSION_ID": recipient}
     assert pending() == [_CHILD]
-    if delivery == "foreground":
-        with pytest.raises(_DeliveryFailure) if interrupt_at else nullcontext():
-            assert (
-                wait_delivery.publish(
-                    run_path,
-                    output,
-                    0,
-                    write_record=write_record,
-                    print_output=_rows,
-                    result_turns={_CHILD: turn},
-                    recipient_session_id=_OWNER,
-                )
-                == 0
-            )
-    else:
-        with pytest.raises(_DeliveryFailure):
-            wait_delivery.publish(
-                run_path,
-                output,
-                0,
-                write_record=_write_run,
-                print_output=_refuse_output,
-                result_turns={_CHILD: turn},
-                recipient_session_id=_OWNER,
-            )
-        assert pending() == [_CHILD]
-        if delivery != "not-delivered":
-            with pytest.raises(_DeliveryFailure) if interrupt_at else nullcontext():
-                assert (
-                    wait_delivery.consume(
-                        run_path,
-                        write_record=write_record,
-                        print_output=_rows,
-                        recipient_session_id="other-collector" if delivery == "other-owner" else _OWNER,
-                        may_collect=lambda _: delivery != "withheld",
-                    )
-                    == 0
-                )
-    if delivery not in {"foreground", "recovered"}:
-        assert pending() == [_CHILD]
-        return
+    assert agents_wait.wait_for_result(environment=environment, state_root=state_root) == 3
+    capsys.readouterr()
+    assert pending() == [_CHILD]
+
+    (results / f"{_CHILD}.json").write_text(
+        json.dumps({"status": "completed", "agent_message": "内容", "turn_seq": turn, "finalized_at": "2026-11-28T09:00:00Z"}),
+        encoding="utf-8",
+    )
+    assert agents_wait.wait_for_result(environment=environment, state_root=state_root) == 0
+    body_path = pathlib.Path(json.loads(capsys.readouterr().out)["agent_message_path"])
+    assert body_path.parent == managed_temp.resolve_session_temp(recipient) / wait_body_observation.BODY_DIRECTORY
     assert pending() == []
-    if interrupt_at:
 
-        def lose_reference(state: dict) -> dict:
-            state["agents_server_sessions"][_CHILD].pop("wait_result_run")
-            return state
-
-        session_state.update_state(_OWNER, lose_reference)
-        assert pending() == [_CHILD]
-        assert wait_delivery.consume(run_path, write_record=_write_run, print_output=_rows, recipient_session_id=_OWNER) == 8
-        assert pending() == []
+    stamp = (1_000_000_000, 1_000_000_000)
     body_path.write_text("別物", encoding="utf-8")
-    os.utime(body_path, ns=(1_000_000_000, 1_000_000_000))
+    os.utime(body_path, ns=stamp)
     assert pending() == [_CHILD]
     body_path.write_text("内容", encoding="utf-8")
-    os.utime(body_path, ns=(1_000_000_000, 1_000_000_000))
     assert pending() == []
     body_path.unlink()
     assert pending() == [_CHILD]
     body_path.write_text("内容", encoding="utf-8")
     assert pending() == []
-    before = run_path.read_bytes()
-    run_path.unlink()
+
+    journal = wait_journal.journal_path(recipient, state_root)
+    before = journal.read_bytes()
+    journal.unlink()
     assert pending() == [_CHILD]
-    run_path.write_bytes(before)
+    journal.write_bytes(before)
+    assert pending() == []
     session_registry.publish(
-        _CHILD, state=session_registry.PublicationState.RESULT_COMPLETED, turn_seq=turn + 1, cwd=str(tmp_path)
+        _CHILD, state=session_registry.PublicationState.RESULT_COMPLETED, turn_seq=turn + 1, state_root=state_root
     )
     assert pending() == [_CHILD]

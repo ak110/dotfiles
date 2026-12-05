@@ -86,20 +86,7 @@ def test_public_merge_reports_distinct_input_problems_without_writing(inputs, tm
     out.write_bytes(b"unchanged")
     old = existing.read_bytes()
     proposed = added.read_bytes()
-    assert (
-        _dispatch(
-            str(existing),
-            "--merge",
-            str(added),
-            "--lane-map",
-            str(lane_map),
-            "--output",
-            str(out),
-            "--work-dir",
-            str(repo),
-        )
-        == 2
-    )
+    assert _merge(repo, existing, added, lane_map, out) == 2
     stderr = capsys.readouterr().err
     for diagnostic in ("同一WIを二重に追加できない", "続行できない理由を解消", "レーン対応は追加側の全対象レーン"):
         assert diagnostic in stderr, stderr
@@ -194,8 +181,7 @@ def test_public_merge_correction_and_staged_comparison(
         row["補正前の実装秒数"] = 6001
         row["実装秒数"] = 6001 * coefficient
         row["統合秒数"] *= coefficient
-    mapping = tmp_path / "map.json"
-    mapping.write_text(json.dumps({"lane-03": "lane-01", "lane-04": "lane-02"}), encoding="utf-8")
+    mapping = _lane_map(tmp_path, {"lane-03": "lane-01", "lane-04": "lane-02"})
     output = tmp_path / "merged.yaml"
     output.write_text("保存済みの内容", encoding="utf-8")
     for comparison in (None, "成立する段階案なし"):
@@ -203,9 +189,7 @@ def test_public_merge_correction_and_staged_comparison(
             data["段階案の完了見込み秒数"] = comparison
         added.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
         before = output.read_bytes()
-        result = _dispatch(
-            str(existing), "--merge", str(added), "--lane-map", str(mapping), "--output", str(output), "--work-dir", str(repo)
-        )
+        result = _merge(repo, existing, added, mapping, output)
         if coefficient != existing_coefficient:
             assert result != 0
             assert output.read_bytes() == before
@@ -229,8 +213,7 @@ def test_public_merge_keeps_unstarted_assignment_editable(inputs, tmp_path, caps
     processing = notes / "processing" / "c.md"
     pending = inbox / processing.name
     processing.rename(pending)
-    mapping = tmp_path / "map.json"
-    mapping.write_text(json.dumps({"lane-03": "lane-01", "lane-04": "lane-02"}), encoding="utf-8")
+    mapping = _lane_map(tmp_path, {"lane-03": "lane-01", "lane-04": "lane-02"})
     args = (
         str(existing),
         "--merge",
@@ -262,8 +245,7 @@ def test_public_merge_checks_only_new_observation_assignments(inputs, tmp_path, 
     if target == "lane-03":
         addition["選定"].extend(additional_active_items(repo, repo.parent / "notes", "lane-04", 8))
     added.write_text(yaml.safe_dump(addition, allow_unicode=True), encoding="utf-8")
-    mapping = tmp_path / "map.json"
-    mapping.write_text(json.dumps({"lane-03": target, "lane-04": "lane-02"}), encoding="utf-8")
+    mapping = _lane_map(tmp_path, {"lane-03": target, "lane-04": "lane-02"})
     before = existing.read_bytes()
 
     assert _merge_into_existing(repo, existing, added, mapping) == 1
@@ -310,8 +292,7 @@ def test_public_merge_accepts_new_final_lane_with_room(
         addition["選定"].extend(additional_active_items(repo, repo.parent / "notes", "lane-04", count))
         added.write_text(yaml.safe_dump(addition, allow_unicode=True), encoding="utf-8")
     existing.write_text(yaml.safe_dump(original, allow_unicode=True), encoding="utf-8")
-    mapping = tmp_path / "map.json"
-    mapping.write_text(json.dumps({"lane-03": "lane-99", "lane-04": "lane-01"}), encoding="utf-8")
+    mapping = _lane_map(tmp_path, {"lane-03": "lane-99", "lane-04": "lane-01"})
     extra = ["--body-wi", "c.md", "--body-wi", "d.md"] if case == "body" else []
     if case == "cost":
         costs = tmp_path / "costs.json"
@@ -364,8 +345,7 @@ def test_new_final_lane_keeps_whole_selection_constraints(
         addition["選定"][0]["再開位置"] = "/plans/shared.md"
     existing.write_text(yaml.safe_dump(original, allow_unicode=True), encoding="utf-8")
     added.write_text(yaml.safe_dump(addition, allow_unicode=True), encoding="utf-8")
-    mapping = tmp_path / "map.json"
-    mapping.write_text(json.dumps({"lane-03": "lane-99", "lane-04": "lane-01"}), encoding="utf-8")
+    mapping = _lane_map(tmp_path, {"lane-03": "lane-99", "lane-04": "lane-01"})
     before = {path: path.read_bytes() for path in (existing, added, mapping)}
     assert _merge_into_existing(repo, existing, added, mapping) == 1
     expected = {"limit": "上限", "resume": "同じ再開計画"}[case]
@@ -386,17 +366,11 @@ def test_merge_resets_reassigned_lane_state(
     active = additional_active_items(repo, repo.parent / "notes", "lane-03", 9)
     data["選定"].extend(active)
     added.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
-    mapping = tmp_path / "map.json"
-    mapping.write_text(json.dumps({"lane-03": "lane-01", "lane-04": "lane-02"}), encoding="utf-8")
+    mapping = _lane_map(tmp_path, {"lane-03": "lane-01", "lane-04": "lane-02"})
     output = tmp_path / "whole.yaml"
 
     before = existing.read_bytes()
-    assert (
-        _dispatch(
-            str(existing), "--merge", str(added), "--lane-map", str(mapping), "--output", str(output), "--work-dir", str(repo)
-        )
-        == 0
-    )
+    assert _merge(repo, existing, added, mapping, output) == 0
     assert existing.read_bytes() == before
     result = yaml.safe_load(output.read_text(encoding="utf-8"))
     assert result["初回配分"] == original["初回配分"]
@@ -413,14 +387,8 @@ def test_merge_preserves_initial_allocation_and_resets_only_destination(
     for row in original["レーンの所要時間"]:
         row["統合状態"] = "統合済み"
     existing.write_text(yaml.safe_dump(original, allow_unicode=True), encoding="utf-8")
-    mapping = tmp_path / "map.json"
-    mapping.write_text(json.dumps({"lane-03": "lane-01", "lane-04": "lane-01"}), encoding="utf-8")
-    assert (
-        _dispatch(
-            str(existing), "--merge", str(added), "--lane-map", str(mapping), "--output", str(existing), "--work-dir", str(repo)
-        )
-        == 0
-    )
+    mapping = _lane_map(tmp_path, {"lane-03": "lane-01", "lane-04": "lane-01"})
+    assert _merge(repo, existing, added, mapping, existing) == 0
     result = yaml.safe_load(existing.read_text(encoding="utf-8"))
     states = {row["レーン"]: row["統合状態"] for row in result["レーンの所要時間"]}
     assert states == {"lane-01": "未統合", "lane-02": "統合済み"}
@@ -441,18 +409,12 @@ def test_merge_cannot_hide_initial_limit_violation(
     original["選定"][0]["レーン"] = "lane-08"
     original["レーンの所要時間"].append(_cost("lane-08"))
     existing.write_text(yaml.safe_dump(original, allow_unicode=True), encoding="utf-8")
-    mapping = tmp_path / "map.json"
-    mapping.write_text(json.dumps({"lane-03": "lane-01", "lane-04": "lane-02"}), encoding="utf-8")
+    mapping = _lane_map(tmp_path, {"lane-03": "lane-01", "lane-04": "lane-02"})
     addition = yaml.safe_load(added.read_text(encoding="utf-8"))
     addition["選定"].extend(additional_active_items(repo, repo.parent / "notes", "lane-04", 8))
     added.write_text(yaml.safe_dump(addition, allow_unicode=True), encoding="utf-8")
     before = existing.read_bytes()
-    assert (
-        _dispatch(
-            str(existing), "--merge", str(added), "--lane-map", str(mapping), "--output", str(existing), "--work-dir", str(repo)
-        )
-        != 0
-    )
+    assert _merge(repo, existing, added, mapping, existing) != 0
     assert "初回配分: N=11、上限B=2、実レーン数=3" in capsys.readouterr().err
     assert existing.read_bytes() == before
 
@@ -465,19 +427,7 @@ def _merge_with_costs(
     costs: pathlib.Path,
     output: pathlib.Path,
 ) -> int:
-    return _dispatch(
-        str(existing),
-        "--merge",
-        str(added),
-        "--lane-map",
-        str(mapping),
-        "--lane-cost-updates",
-        str(costs),
-        "--output",
-        str(output),
-        "--work-dir",
-        str(repo),
-    )
+    return _merge(repo, existing, added, mapping, output, "--lane-cost-updates", str(costs))
 
 
 def _merge_with_restricted_body(
@@ -487,18 +437,7 @@ def _merge_with_restricted_body(
     *wis: str,
 ) -> int:
     repo, existing, added = inputs
-    return _dispatch(
-        str(existing),
-        "--merge",
-        str(added),
-        "--lane-map",
-        str(mapping),
-        "--output",
-        str(output),
-        "--work-dir",
-        str(repo),
-        *(part for wi in wis for part in ("--body-wi", wi)),
-    )
+    return _merge(repo, existing, added, mapping, output, *(part for wi in wis for part in ("--body-wi", wi)))
 
 
 def test_public_merge_combines_costs_and_both_definitions_once(
@@ -507,8 +446,7 @@ def test_public_merge_combines_costs_and_both_definitions_once(
 ) -> None:
     repo, existing, _added = inputs
     original = existing.read_bytes()
-    mapping = tmp_path / "map.json"
-    mapping.write_text(json.dumps({"lane-03": "lane-01", "lane-04": "lane-02"}), encoding="utf-8")
+    mapping = _lane_map(tmp_path, {"lane-03": "lane-01", "lane-04": "lane-02"})
     temporary = tmp_path / "whole.yaml"
     for output in (temporary, temporary, existing):
         assert _merge_with_restricted_body(inputs, mapping, output, "c.md", "d.md") == 0
@@ -573,12 +511,7 @@ def test_public_merge_failure_preserves_all_files(
     mapping = tmp_path / "map.json"
     mapping.write_text(json.dumps(lane_map), encoding="utf-8")
     before = {path: path.read_bytes() for path in (existing, added, mapping)}
-    assert (
-        _dispatch(
-            str(existing), "--merge", str(added), "--lane-map", str(mapping), "--output", str(existing), "--work-dir", str(repo)
-        )
-        != 0
-    )
+    assert _merge(repo, existing, added, mapping, existing) != 0
     assert "次の操作:" in capsys.readouterr().err
     assert all(path.read_bytes() == data for path, data in before.items())
 
@@ -604,9 +537,7 @@ def test_public_merge_accepts_completion_marker_and_reuses_result(
     )
     before = {path: path.read_bytes() for path in (existing, added, mapping)}
     output = tmp_path / "whole.yaml"
-    assert _dispatch(
-        str(existing), "--merge", str(added), "--lane-map", str(mapping), "--output", str(output), "--work-dir", str(repo)
-    ) == (1 if new_lanes else 0)
+    assert _merge(repo, existing, added, mapping, output) == (1 if new_lanes else 0)
     if new_lanes:
         assert all(path.read_bytes() == data for path, data in before.items())
         assert not output.exists()
@@ -633,22 +564,8 @@ def test_public_merge_accepts_completion_marker_and_reuses_result(
         ),
         encoding="utf-8",
     )
-    next_map = tmp_path / "next-map.json"
-    next_map.write_text(json.dumps({"lane-07": "lane-01"}), encoding="utf-8")
-    assert (
-        _dispatch(
-            str(output),
-            "--merge",
-            str(next_added),
-            "--lane-map",
-            str(next_map),
-            "--output",
-            str(output),
-            "--work-dir",
-            str(repo),
-        )
-        == 0
-    )
+    next_map = _lane_map(tmp_path, {"lane-07": "lane-01"}, "next-map.json")
+    assert _merge(repo, output, next_added, next_map, output) == 0
     final = yaml.safe_load(output.read_text(encoding="utf-8"))
     assert final["続行できない理由"] == ["なし"]
     assert final["選定"][:-1] == first["選定"]
@@ -661,21 +578,23 @@ def test_public_merge_accepts_completion_marker_and_reuses_result(
     ]
 
 
+def _merge(
+    repo: pathlib.Path, existing: pathlib.Path, added: pathlib.Path, mapping: pathlib.Path, output: pathlib.Path, *extra: str
+) -> int:
+    args = ("--merge", str(added), "--lane-map", str(mapping), "--output", str(output), "--work-dir", str(repo), *extra)
+    return _dispatch(str(existing), *args)
+
+
 def _merge_into_existing(
     repo: pathlib.Path, existing: pathlib.Path, added: pathlib.Path, mapping: pathlib.Path, *extra: str
 ) -> int:
-    return _dispatch(
-        str(existing),
-        "--merge",
-        str(added),
-        "--lane-map",
-        str(mapping),
-        "--output",
-        str(existing),
-        "--work-dir",
-        str(repo),
-        *extra,
-    )
+    return _merge(repo, existing, added, mapping, existing, *extra)
+
+
+def _lane_map(tmp_path: pathlib.Path, value: object, name: str = "map.json") -> pathlib.Path:
+    path = tmp_path / name
+    path.write_text(json.dumps(value), encoding="utf-8")
+    return path
 
 
 @pytest.mark.parametrize("new_lane", [False, True])
@@ -684,8 +603,7 @@ def test_public_merge_recounts_unfinished_work_and_preserves_past_allocation(inp
     addition = yaml.safe_load(added.read_text(encoding="utf-8"))
     addition["選定"].extend(additional_active_items(repo, repo.parent / "notes", "lane-04", 8))
     added.write_text(yaml.safe_dump(addition, allow_unicode=True), encoding="utf-8")
-    mapping = tmp_path / "map.json"
-    mapping.write_text(json.dumps({"lane-03": "lane-03", "lane-04": "lane-02"}), encoding="utf-8")
+    mapping = _lane_map(tmp_path, {"lane-03": "lane-03", "lane-04": "lane-02"})
     assert _merge_into_existing(repo, existing, added, mapping) == 0, capsys.readouterr().err
     assert "追加後の上限: N=21、上限B=3" in capsys.readouterr().out
     assert _dispatch(str(existing), "--mark-integrated", "lane-01", "--output", str(existing), "--work-dir", str(repo)) == 0
@@ -720,8 +638,7 @@ def test_public_merge_accepts_unassigned_initial_candidate_and_preserves_history
     initial["候補WI"].append("c.md")
     assert "c.md" not in initial["レーン割当"]
     existing.write_text(yaml.safe_dump(original, allow_unicode=True), encoding="utf-8")
-    mapping = tmp_path / "map.json"
-    mapping.write_text(json.dumps({"lane-03": "lane-01", "lane-04": "lane-02"}), encoding="utf-8")
+    mapping = _lane_map(tmp_path, {"lane-03": "lane-01", "lane-04": "lane-02"})
 
     assert _merge_into_existing(repo, existing, added, mapping) == 0, capsys.readouterr().err
     saved = existing.read_bytes()
@@ -767,8 +684,7 @@ def test_public_merge_applies_bound_only_when_assigning_new_lane(inputs, tmp_pat
     )
     before = existing.read_bytes()
     destination = {"active": "lane-01", "integrated": "lane-06", "new": "lane-03"}[target]
-    mapping = tmp_path / "map.json"
-    mapping.write_text(json.dumps({"lane-03": destination, "lane-04": "lane-02"}), encoding="utf-8")
+    mapping = _lane_map(tmp_path, {"lane-03": destination, "lane-04": "lane-02"})
 
     code = _merge_into_existing(repo, existing, added, mapping)
     diagnostic = capsys.readouterr().err
@@ -781,3 +697,27 @@ def test_public_merge_applies_bound_only_when_assigning_new_lane(inputs, tmp_pat
         latest = result["追加時の配分"][-1]
         assert len(latest) == 7 and latest["c.md"] == destination
         assert _dispatch(str(existing), "--work-dir", str(repo)) == 0, capsys.readouterr().err
+
+
+def test_merge_rejects_temporary_lane_named_after_other_existing_lane(
+    inputs: tuple[pathlib.Path, pathlib.Path, pathlib.Path], tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, existing, added = inputs
+    saved = existing.read_text(encoding="utf-8")
+    addition = yaml.safe_load(added.read_text(encoding="utf-8"))
+    addition["選定"] = [_item("c.md", "lane-02")]
+    addition["レーンの所要時間"] = [_cost("lane-02")]
+    added.write_text(yaml.safe_dump(addition, allow_unicode=True), encoding="utf-8")
+    mapping = tmp_path / "map.json"
+    mapping.write_text(json.dumps({"lane-02": "lane-01"}), encoding="utf-8")
+    capsys.readouterr()
+    assert _merge_into_existing(repo, existing, added, mapping) == 2
+    err = capsys.readouterr().err
+    assert "lane-02" in err
+    assert "仮名を既存レーン名と重ならない名前へ付け替えて同じコマンドを再実行する" in err
+    assert existing.read_text(encoding="utf-8") == saved
+    addition["選定"] = [_item("c.md", "lane-09")]
+    addition["レーンの所要時間"] = [_cost("lane-09")]
+    added.write_text(yaml.safe_dump(addition, allow_unicode=True), encoding="utf-8")
+    mapping.write_text(json.dumps({"lane-09": "lane-01"}), encoding="utf-8")
+    assert _merge_into_existing(repo, existing, added, mapping) == 0, capsys.readouterr().err

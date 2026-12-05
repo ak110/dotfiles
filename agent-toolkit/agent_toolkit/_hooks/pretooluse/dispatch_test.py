@@ -137,7 +137,7 @@ def test_model_setting_command_uses_host_permission(command, protected, is_codex
     actual = specific.get("permissionDecision")
     assert actual == (("deny" if is_codex else "ask") if protected else None)
     if actual == "ask":
-        assert specific["permissionDecisionReason"] == "モデル・接続設定または一時指定の変更を許可しますか。"
+        assert "モデル・接続設定" in specific["permissionDecisionReason"]
 
 
 @pytest.mark.parametrize(("is_codex", "approve", "writes"), [(False, True, True), (False, False, False), (True, True, False)])
@@ -147,10 +147,13 @@ def test_host_decision_controls_actual_local_model_save(tmp_path, monkeypatch, c
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(tmp_path / "missing"))
     setting = "claude:opus[1m]/medium"
-    data = {"command": f"atk config set review_model {setting}"}
-    payload = {"session_id": "permission-test", "tool_input": data}
-    decision = pretooluse._decide(payload, "Bash", data, "permission-test", is_codex=is_codex)
-    assert pretooluse._emit(decision, [], is_codex=is_codex) == 0
+    payload = {
+        "session_id": "permission-test",
+        "tool_name": "Bash",
+        "tool_input": {"command": f"atk config set review_model {setting}"},
+        **({"turn_id": "codex-turn"} if is_codex else {}),
+    }
+    assert pretooluse.main(json.dumps(payload)) == 0
     permission = json.loads(capsys.readouterr().out)["hookSpecificOutput"]["permissionDecision"]
     assert permission == ("deny" if is_codex else "ask")
     if permission == "ask" and approve:

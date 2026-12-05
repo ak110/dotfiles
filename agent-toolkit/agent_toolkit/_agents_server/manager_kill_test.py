@@ -6,10 +6,8 @@ from __future__ import annotations
 # pylint: disable=protected-access
 import asyncio
 import json
-import os
 import pathlib
 import sys
-import threading
 import time
 from types import SimpleNamespace
 from typing import Any
@@ -352,23 +350,6 @@ async def test_kill_stop_retains_result_for_agents_wait(
         diagnostic_writer.line(f"中断後の結果回収: {label} 経過={time.monotonic() - started_at:.3f}秒")
         diagnostic_writer.flush()
 
-    atomic_write = agents_wait.atomic_write
-    fsync = os.fsync
-    test_thread = threading.get_ident()
-
-    def observed_fsync(fd: int) -> None:
-        if threading.get_ident() != test_thread:
-            fsync(fd)
-            return
-        phase("回収記録の同期開始（ホストI/O待ちの寄与は未確認）")
-        fsync(fd)
-        phase("回収記録の同期完了")
-
-    def observed_write(path: pathlib.Path, content: str | bytes, *, fsync: bool = False) -> None:
-        with monkeypatch.context() as patch:
-            patch.setattr(os, "fsync", observed_fsync)
-            atomic_write(path, content, fsync=fsync)
-
     writer = status_file.StatusFileWriter(
         {},
         shared_roots.StatusFileIdentity("root-session", "root.json", None),
@@ -391,7 +372,6 @@ async def test_kill_stop_retains_result_for_agents_wait(
         result_path = shared_layout.results_directory("root-session", tmp_path) / f"{session.session_id}.json"
         assert result_path.exists()
         phase("結果ファイルを確認し待機CLIで回収開始")
-        monkeypatch.setattr(agents_wait, "atomic_write", observed_write)
         assert (
             agents_wait.wait_for_result(
                 environment={"CLAUDE_CODE_SESSION_ID": "root-session"},

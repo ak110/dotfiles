@@ -1,0 +1,45 @@
+from __future__ import annotations
+
+import argparse
+import json
+import pathlib
+import subprocess
+from typing import Any
+
+from agent_toolkit._atk import lane_integration_input, lane_records, outcome
+from agent_toolkit._atk.managed_temp import trial_registry
+from agent_toolkit._git import command as git_command
+
+
+def merge_release(target: pathlib.Path, release_head: str) -> dict[str, Any]:
+    release = trial_registry.oid(release_head)
+    if not target.is_absolute():
+        raise ValueError("統合先worktreeは絶対パスで指定する")
+    target = target.resolve()
+    branch = lane_records.worktrees(target).get(str(target))
+    if not branch:
+        raise ValueError(f"branchをcheckoutした統合先worktreeを指定する: {target}")
+    if git_command.run(["cat-file", "-e", f"{release}^{{commit}}"], target, check=False).returncode:
+        raise ValueError(f"リリースのcommitが手元に無い: {release}（git fetchで取得してから再実行する）")
+    with lane_records.target_locked({"common_dir": lane_records.common(target)}, branch):
+        if git_command.run(["merge-base", "--is-ancestor", release, "HEAD"], target, check=False).returncode == 0:
+            return {"merged_head": lane_records.git(target, "rev-parse", "HEAD"), "already_merged": True}
+        lane_integration_input.assert_quiescent_tree(target, branch)
+        message = f"Merge release {release[:12]} into {branch}"
+        merged = git_command.run(
+            ["merge", "--no-ff", "--no-edit", "-m", message, release], target, capture_output=True, text=True, check=False
+        )
+        if merged.returncode:
+            git_command.run(["merge", "--abort"], target, check=False)
+            raise ValueError(f"リリースのmergeが競合した: {merged.stdout.strip()} {merged.stderr.strip()}")
+        return {"merged_head": lane_records.git(target, "rev-parse", "HEAD"), "release_head": release}
+
+
+def dispatch(args: argparse.Namespace) -> int:
+    try:
+        result = merge_release(args.target_worktree, args.release_head)
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        outcome.report_failure(str(error), next_action="統合先の状態とリリースのcommitを確認する")
+        return 2
+    print(json.dumps(result, ensure_ascii=False))
+    return 0

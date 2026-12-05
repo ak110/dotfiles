@@ -15,10 +15,8 @@
 
 ## 判定基準
 
-プラグインの公開用バージョン番号は、`.claude/skills/release-dotfiles/SKILL.md`「developとmasterのリリース運用」でのみ更新する。
-常駐の公開（process-loopの統括が続けて行う公開）では公開担当が対象と種別を決め、自分が所有する準備用worktreeで採番・生成物の同期・検証・commitを行ってから統合する。
-手順は`agent-toolkit:delegate/roles/publication.subagent.md`「生成物とpush」にある。
-準備用worktreeの所有と排他は`agent-toolkit:process-wi/references/process-wi-lane-resources.md`「書き込み所有権とレーンの境界」にある。
+プラグインの公開用バージョン番号は、`.claude/skills/release-dotfiles/SKILL.md`「手順」のrelease branchでのみ更新する。
+採番はrelease branchだけで行い、`develop`には積まない（採番のcommitはリリース後に`atk lane merge-release`で`develop`へ戻る）。
 `develop`では、`update-dotfiles`がコミット数を付けたバージョン（例: `2.322.3.123`）でローカル導入用のプラグインを生成する。
 Claude CodeとCodexはそこから導入し、新しく起動したagents_serverもローカル導入用のプラグインのバージョンに対応する保持先を使う。
 
@@ -43,9 +41,9 @@ dotfilesの配布プラグインは、リリースworkflowの有無にかかわ�
 
 配布するプラグインで新しいCLI、コマンド、ラッパースクリプトを公開する時は、エンドユーザーの環境で起動できるまでの導入手順をWIの`## 反映内容と反映先`に書く。
 対象は、インストールスクリプト、post-applyの処理、PATHの通し方、bash補完の登録、Windows用のペアファイルの作成である。
-プラグイン単体のエンドユーザーが、PATHの追加と環境変数の設定のほかに特別な設定をせずにコマンドを実行できる状態を目標にする。
+dotfilesを入れないローカル端末へagent-toolkitだけを導入する経路は無いため、対象はdotfilesのエンドユーザーとクラウド（`install-claude-cloud.sh`）である。
 プラグインの`bin/`の実際の配置先はバージョン付きのキャッシュディレクトリになる。
-dotfilesのエンドユーザーは`.bashrc`のPATHの追加で、プラグイン単体のエンドユーザーは`install-claude.sh`・`install-claude.ps1`が置く動的に解決するラッパーで、このパスの構造を意識せずに実行できるようにする。
+dotfilesのエンドユーザーは`.bashrc`のPATHの追加で、このパスの構造を意識せずに実行できるようにする。
 
 ## worktreeでの編集時の注意
 
@@ -84,12 +82,12 @@ hookが新たに操作を止めた時と、修正の後も同じ事象が出る�
    - `setup_codex_links`で、Codex向けのdotfiles固有のスキルと`docs`へのシンボリックリンクを作る。
    - Codexのmarketplaceを登録し、プラグインの導入と更新を終える。
 2. Claude Codeを再起動するか、`/reload-plugins`を実行する。
-   巡回の統括は自分で再起動せず、公開単位の検収後の交代（`agent-toolkit:process-wi/references/process-wi-all-repos.md`「統括の交代」）で新しい会話が反映済みのプラグインを読み込む。
+   巡回の統括は自分で再起動せず、公開単位の検収後の交代（`agent-toolkit:process-wi/references/orchestration.md`）で新しい会話が反映済みのプラグインを読み込む。
    対話のメインは、`mcp__plugin_agent-toolkit_agents_server__apply_runtime_changes`の`targets`へ`plugins`と`agents_server`から必要な対象を指定して反映を予約できる。
    予約した後は今のターンを終え、プラグインの再読み込みとMCPの再接続の結果を確かめる。
    再起動と反映の受付を完了と扱わず、確かめていない操作を自動で繰り返さない。
 
-marketplaceは、初回の導入（bootstrap）で`install-claude.sh`・`install-claude.ps1`がGitHub参照型として登録する。
+marketplaceは、agent-basicsだけを導入する`install-claude.sh --basics-only`・`install-claude.ps1 -BasicsOnly`がGitHub参照型として登録する。
 以後は`chezmoi apply`の事後処理がローカルディレクトリ参照型（絶対パス）に保ち、GitHub型が残っていても移行する。
 Codex向けの生成物`agent-toolkit/.codex-plugin/plugin.json`と`.agents/plugins/marketplace.json`は、prekから動くpyfltrの`sync-generated-files`が毎回再生成する。
 Codexのhook定義は、`pytools/_internal/codex_plugin_manifests.py`がイベント名、matcher、入力契約を検証した許可リストから生成する（手動では`scripts/sync_codex_plugin_manifests.py`を使う）。

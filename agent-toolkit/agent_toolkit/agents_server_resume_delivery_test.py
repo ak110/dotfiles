@@ -5,15 +5,22 @@
 # pylint: disable=protected-access
 
 import asyncio
-import json
 import pathlib
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from agent_toolkit._agents_server import agents_wait, notice_inbox, notify, result_contract, shared_roots, wait_run
-from agent_toolkit._common import session_registry
+from agent_toolkit._agents_server import (
+    agents_wait,
+    notify,
+    result_contract,
+    shared_layout,
+    shared_roots,
+    wait_journal,
+    wait_output,
+)
+from agent_toolkit._common import session_registry, state_paths
 from agent_toolkit._testing.agents_server_resume_support import (
     _RESUME_WAIT_TIMEOUT,
     AssistantMessage,
@@ -29,6 +36,7 @@ from agent_toolkit._testing.agents_server_resume_support import (
     _wait_with_timeout,
 )
 from agent_toolkit._testing.agents_server_resume_support import _isolate_session_registry as _isolate_session_registry
+from agent_toolkit._testing.agents_wait_support import _write_own_status
 from agent_toolkit._testing.helpers import delivery_payload
 
 
@@ -40,42 +48,31 @@ def test_wait_resume_after_notice_output(
     recorded: bool,
 ) -> None:
     body = "同じ待機の通知本文"
-    run_path = tmp_path / "wait.json"
-    stash = run_path.with_suffix("") / "notices"
-    run = wait_run.RunningRun(run_id="wait", targets=["child"])
-    run_path.write_text(run.model_dump_json(), encoding="utf-8")
+    monkeypatch.setattr(agents_wait, "get_cli_wait_timeout", lambda _bucket: 0)
+    monkeypatch.setattr(wait_output, "is_agent_environment", lambda: False)
+    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     session_registry.publish(
-        "child", state=session_registry.PublicationState.PENDING_RUNNING, launcher_session_id="parent", state_root=tmp_path
+        "child", state=session_registry.PublicationState.PENDING_RUNNING, launcher_session_id="root", state_root=tmp_path
     )
-    notify.save_notification(body, shared_roots.StatusFileIdentity("root", "child.json", "child"), state_root=tmp_path)
-    notices = notice_inbox.take_notices(
-        "root", "child", tmp_path, recipient_session_id="parent", owner_status_file="parent.json", stash_directory=stash
-    )
-    assert len(notices) == 1 and len(list(stash.iterdir())) == 1
-    output = json.dumps({"session_id": "child", "status": "running", "notices": notices}, ensure_ascii=False)
-    write_json = agents_wait._write_json
+    _write_own_status(shared_layout.results_directory("root", tmp_path), [{"session_id": "child"}])
+    notify.save_notification(body, shared_roots.StatusFileIdentity("root", "root.json", "child"), state_root=tmp_path)
+    environment = {"CLAUDE_CODE_SESSION_ID": "root"}
 
-    def lose_delivery_record(path: pathlib.Path, payload: dict[str, object]) -> None:
-        if payload.get("status") == "foreground-delivered":
-            raise OSError("interrupted after stdout")
-        write_json(path, payload)
-
-    if recorded:
-        assert agents_wait._publish_wait_result(run_path, output, 0, continuable=True) == 0
-        assert isinstance(wait_run.read_run(run_path), wait_run.ForegroundDeliveredRun)
-    else:
-        with monkeypatch.context() as interrupted:
-            interrupted.setattr(agents_wait, "_write_json", lose_delivery_record)
-            with pytest.raises(OSError, match="after stdout"):
-                agents_wait._publish_wait_result(run_path, output, 0, continuable=True)
-        assert isinstance(wait_run.read_run(run_path), wait_run.PublishedRun)
-        assert len(list(stash.iterdir())) == 1
+    with monkeypatch.context() as interrupted:
+        if recorded:
+            interrupted.setattr(
+                wait_output, "remember_progress_receipts", Mock(side_effect=OSError("interrupted after stdout"))
+            )
+        else:
+            interrupted.setattr(wait_journal.Writer, "flush", Mock(side_effect=OSError("interrupted before the record")))
+        with pytest.raises(OSError, match="interrupted"):
+            agents_wait.wait_for_result(environment=environment, state_root=tmp_path)
     assert capsys.readouterr().out.count(body) == 1
 
-    assert agents_wait._consume_wait_result(run_path) == (8 if recorded else 0)
+    # 出力の後・記録の前に止まった通知は失わず、次の待機がもう一度案内する（at-least-onceで許す重複）。  # pyfltr: allow-comment
+    assert agents_wait.wait_for_result(environment=environment, state_root=tmp_path) == (3 if recorded else 0)
     assert capsys.readouterr().out.count(body) == (0 if recorded else 1)
-    assert not stash.exists()
-    assert agents_wait._consume_wait_result(run_path) == 8
+    assert agents_wait.wait_for_result(environment=environment, state_root=tmp_path) == 3
     assert body not in capsys.readouterr().out
 
 

@@ -15,7 +15,6 @@ from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._testing import git_repository, wi_entry_files
 from agent_toolkit._testing.atk_support import (
     _ATK_PATH,
-    _REMOVED_RUN_SCRIPTS,
     _isolate_agent_and_managed_temp_environment,
     _isolated_cli_environ,
     _make_subprocess_fake,
@@ -233,50 +232,6 @@ def test_note_file_rejects_relative_path_before_environment_changes(
 
     assert exc_info.value.code == 2
     assert not (tmp_path / "private-notes").exists()
-
-
-@pytest.mark.parametrize(
-    "argv",
-    [
-        ["wi", "convert-to-plan", "awi.md", "--plan-file", "/tmp/plan.md"],
-        ["plans", "progress", "2026/09/09-example-1a2b.md"],
-        ["plans", "migrate"],
-    ],
-)
-def test_removed_plan_mutation_commands_are_rejected(argv: list[str]) -> None:
-    parser = atk._build_parser()  # pylint: disable=protected-access  # noqa: SLF001
-    with pytest.raises(SystemExit) as exc_info:
-        parser.parse_args(argv)
-    assert exc_info.value.code == 2
-
-
-@pytest.mark.parametrize(
-    "argv",
-    [
-        ["managed-temp", "list"],
-        ["managed-temp", "create", "--prefix", "example"],
-        ["managed-temp", "cleanup", "--path", "/absolute/example"],
-        ["read-file", "--", "/absolute/example"],
-        ["run-command", "--", "true"],
-        ["watch", "--file", "/absolute/example"],
-        ["plans", "rewrite-references"],
-        ["worktree-stash", "protect", "refs/worktree/example"],
-        ["wait-schedule", "--request-bucket", "main"],
-        *(["run-script", name, "--"] for name in _REMOVED_RUN_SCRIPTS),
-    ],
-)
-def test_removed_public_paths_are_rejected(argv: list[str]) -> None:
-    """標準手段へ置き換えて削除した公開経路を、引数の誤りとして受理しない。"""
-    parser = atk._build_parser()  # pylint: disable=protected-access  # noqa: SLF001
-    with pytest.raises(SystemExit) as exc_info:
-        parser.parse_args(argv)
-    assert exc_info.value.code == 2
-
-
-def test_removed_mq_alias_is_rejected() -> None:
-    with pytest.raises(SystemExit) as raised:
-        atk.main(["mq", "--help"])
-    assert raised.value.code == 2
 
 
 def test_set_dependencies_parser_accepts_repeated_dependencies() -> None:

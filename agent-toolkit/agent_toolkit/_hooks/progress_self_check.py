@@ -72,6 +72,8 @@ __all__ = [
 STATE_KEY = "progress_self_check"
 SOURCE = "progress-self-check"
 _RESERVATION_SECONDS = 120
+# 背景の`atk agents wait`は保持期間1hで1740秒（30分の60秒前）に返る。その完了通知で始まるターンを期日に含める。
+_WAIT_RETURN_TOLERANCE_SECONDS = 60
 _ORPHAN_KEEP_NOTICE_SECONDS = 24 * 60 * 60
 
 _llm_notice = _notice_formatter(SOURCE)
@@ -275,7 +277,7 @@ def _throughput_text(
     target_text = "\n" + target[0] if target else ""
     backlog_text = (
         f"\n点検時刻: {int(now)}。"
-        "\n点検の契約は`agent-toolkit:process-wi/references/progress-evidence.md`「処理量と打ち手」。"
+        "\n点検の契約は`agent-toolkit:process-wi/references/orchestration.md`。"
         "最初の報告に4件数と律速の値を入れ、該当時は打ち手を記す。"
     )
     triggers = f"\n要打ち手: {'、'.join(sorted(remarks))}。" if remarks else ""
@@ -436,7 +438,7 @@ def _answered_wi_text(session_id: str, rows: tuple[NewWorkItem, ...], *, process
     if not answered:
         return ""
     action = (
-        "`agent-toolkit:process-wi/references/process-wi-additions.md`「常駐中の取り込み」から追加へ進む。"
+        "`agent-toolkit:process-wi/references/orchestration.md`から追加へ進む。"
         if process_loop
         else "処理中の主題を保留していた回答はこの回で反映し、それ以外はユーザーから要望がなければ次回に残す。"
     )
@@ -444,7 +446,7 @@ def _answered_wi_text(session_id: str, rows: tuple[NewWorkItem, ...], *, process
         f"\n[answered_uwi] 回答済みで未着手のUWI: {len(answered)}件（例 {answered[0]}）。"
         f"全件: `{_DETAIL_COMMAND} -- --session-id {session_id} --category answered_uwi`。"
         "`agent-toolkit:manage-wi/references/answer-transitions.md`「回答後の状態遷移」と"
-        "`agent-toolkit:process-wi/references/process-wi-selection-additions.md`「処理対象WIの追加」を使う。"
+        "`agent-toolkit:process-wi/references/orchestration.md`を使う。"
         f"{action}\n"
     )
 
@@ -541,7 +543,7 @@ def _corrections_notice(body: str, path: pathlib.Path) -> str:
     return f"\n未処理の是正 {pending}件。作業契約の「完遂事項」で確かめる: {path}\n"
 
 
-def claim_notice(payload: dict, *, now: float | None = None, periodic_recheck: bool = False) -> str | None:
+def claim_notice(payload: dict, *, now: float | None = None, wait_return: bool = False) -> str | None:
     session_id = payload.get("session_id")
     if not isinstance(session_id, str) or not session_id:
         return None
@@ -567,7 +569,7 @@ def claim_notice(payload: dict, *, now: float | None = None, periodic_recheck: b
         previous = started_at if previous is None else previous
         checked = _number(entry.get("last_checked_at"))
         if current_time - max(previous, checked if checked is not None else previous) < (
-            SELF_CHECK_INTERVAL_SECONDS - (60 if periodic_recheck else 0)
+            SELF_CHECK_INTERVAL_SECONDS - (_WAIT_RETURN_TOLERANCE_SECONDS if wait_return else 0)
         ):
             return None
         held_at = _number(entry.get("reserved_at"))

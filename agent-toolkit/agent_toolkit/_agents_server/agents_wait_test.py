@@ -15,6 +15,7 @@ from agent_toolkit._agents_server import (
     shared_layout,
     shared_roots,
     state,
+    wait_output,
 )
 from agent_toolkit._atk import managed_temp
 from agent_toolkit._common import progress_service_load, service_load, session_registry, task_documents
@@ -173,7 +174,7 @@ def test_wait_result_preserves_started_model() -> None:
     session.status = "completed"
     session.agent_message = "完了"
     payload = state.terminal_result_payload(session)
-    assert agents_wait._public_wait_response(payload) == {  # pylint: disable=protected-access
+    assert wait_output.public_wait_response(payload) == {  # pylint: disable=protected-access
         "status": "completed",
         "agent_message": "完了",
         "engine": "claude",
@@ -641,21 +642,25 @@ def test_orchestrator_wait_returns_on_process_loop_signal_only_for_the_orchestra
         monkeypatch.setenv("AGENT_TOOLKIT_DELEGATED_SESSION", "1")
     process_loop_log.append_instruction("公開を急ぐ")
     monkeypatch.setattr(agents_wait, "get_cli_wait_timeout", lambda _bucket: 0.0)
+    # 配下の待機は統括の信号では戻らない。信号は統括の待機（process-loop wait）だけが届ける。  # pyfltr: allow-comment
     with pytest.raises(SystemExit) as exited:
         atk.main(["agents", "wait"])
-    # 委譲先は待機ルートを解決できず別の理由で終わるが、統括向けの理由では戻らない。  # pyfltr: allow-comment
+    assert exited.value.code != 0
+    rows = [json.loads(line) for line in capsys.readouterr().out.splitlines() if line.startswith("{")]
+    assert all(row.get("status") != "process_loop_signal" for row in rows)
+    assert process_loop_log.read_instructions() == [process_loop_log.Instruction("公開を急ぐ")]
+    with pytest.raises(SystemExit) as exited:
+        atk.main(["wi", "process-loop", "wait"])
     assert (exited.value.code == 0) is (caller == "orchestrator")
     rows = [json.loads(line) for line in capsys.readouterr().out.splitlines() if line.startswith("{")]
     if caller != "orchestrator":
         assert process_loop_log.read_instructions() == [process_loop_log.Instruction("公開を急ぐ")]
-        assert all(row.get("status") != "process_loop_signal" for row in rows)
         return
     assert [row["status"] for row in rows] == ["process_loop_signal"]
-    assert "公開を急ぐ" in rows[0]["agent_message"] and "`atk agents wait`を再実行" in rows[0]["next_action"]
+    assert "公開を急ぐ" in rows[0]["agent_message"] and "再実行" in rows[0]["next_action"]
     assert not process_loop_log.read_instructions()
-    monkeypatch.setattr(agents_wait, "get_cli_wait_timeout", lambda _bucket: 0.0)
     with pytest.raises(SystemExit, match="3"):
-        atk.main(["agents", "wait"])
+        atk.main(["wi", "process-loop", "wait", "--timeout", "0"])
     assert _running_body(json.loads(capsys.readouterr().out))["session_id"] == "session-1"
 
 
@@ -665,7 +670,6 @@ def test_orchestrator_wait_reports_service_load_at_deadline(monkeypatch, wait_en
     monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
     monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", "root-session")
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "root-session")
-    monkeypatch.setattr(agents_wait, "get_cli_wait_timeout", lambda _bucket: 0.0)
     windows = [
         service_load.Window(
             sequence=i,
@@ -688,14 +692,14 @@ def test_orchestrator_wait_reports_service_load_at_deadline(monkeypatch, wait_en
     monkeypatch.setattr(service_load, "read_current", lambda *_args, **_kwargs: ("quiet_excessive", sample))
     if count:
         with pytest.raises(SystemExit, match="0"):
-            atk.main(["agents", "wait"])
+            atk.main(["wi", "process-loop", "wait", "--timeout", "0"])
         result = json.loads(capsys.readouterr().out)
         assert result["status"] == "process_loop_signal"
         text = result["agent_message"]
         assert f"注意線を超えた: {count}件" in text
         assert text.count("代表: 区間") == 1 and "0イベントで過大" in text
     with pytest.raises(SystemExit, match="3"):
-        atk.main(["agents", "wait"])
+        atk.main(["wi", "process-loop", "wait", "--timeout", "0"])
     assert _running_body(json.loads(capsys.readouterr().out))["session_id"] == "session-1"
 
 

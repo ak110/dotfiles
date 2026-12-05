@@ -1,5 +1,4 @@
 import argparse
-import contextlib
 import datetime
 import http.server
 import json
@@ -26,6 +25,7 @@ from agent_toolkit._common import json_command as _json_command  # noqa: E402  #
 from agent_toolkit._git import forge_cli
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.isolation import restore_host_environment
+from agent_toolkit._testing.wi_sync_stub import disable_git_sync
 
 _github_head = alerts._github_head  # pylint: disable=protected-access
 _gitlab_head = alerts._gitlab_head  # pylint: disable=protected-access
@@ -45,38 +45,39 @@ def _isolate_branch_head(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(alerts, "_gitlab_failure_diagnostics", lambda _repo, _pipeline_id: "")
 
 
-def test_collect_github_ci_failures_latest_completed_only() -> None:
-    """ワークフローごとに直近の完了runだけを確認し、失敗している場合だけアラート候補を返す。"""
-    runs = [
-        {"workflowName": "CI", "status": "completed", "conclusion": "failure", "databaseId": 2},
-        {"workflowName": "CI", "status": "completed", "conclusion": "success", "databaseId": 1},
-        {"workflowName": "Docs", "status": "completed", "conclusion": "success", "databaseId": 3},
-    ]
+@pytest.mark.parametrize(
+    ("runs", "failed_id"),
+    [
+        (
+            [
+                {"workflowName": "CI", "status": "completed", "conclusion": "failure", "databaseId": 2},
+                {"workflowName": "CI", "status": "completed", "conclusion": "success", "databaseId": 1},
+                {"workflowName": "Docs", "status": "completed", "conclusion": "success", "databaseId": 3},
+            ],
+            2,
+        ),
+        (
+            [
+                {"workflowName": "CI", "status": "in_progress", "databaseId": 3},
+                {"workflowName": "CI", "status": "completed", "conclusion": "failure", "databaseId": 2},
+            ],
+            2,
+        ),
+        # `schedule`の直近完了runの失敗は、同じワークフローの後の`push`の成功に隠されない。  pyfltr: allow-comment
+        (
+            [
+                {"workflowName": "Audit", "event": "push", "status": "completed", "conclusion": "success", "databaseId": 5},
+                {"workflowName": "Audit", "event": "schedule", "status": "completed", "conclusion": "failure", "databaseId": 4},
+                {"workflowName": "Audit", "event": "schedule", "status": "completed", "conclusion": "success", "databaseId": 3},
+            ],
+            4,
+        ),
+    ],
+    ids=["latest-completed", "skips-in-progress", "schedule-after-push-success"],
+)
+def test_collect_github_ci_failures_uses_latest_completed_run_per_workflow(runs: list[dict], failed_id: int) -> None:
     result = alerts.collect_github_ci_failures("owner/repo", "master", run_list_fn=lambda _r, _b: runs)
-    assert [alert.keys for alert in result] == [("github-run:2",)]
-
-
-def test_collect_github_ci_failures_skips_in_progress_latest() -> None:
-    runs = [
-        {"workflowName": "CI", "status": "in_progress", "databaseId": 3},
-        {"workflowName": "CI", "status": "completed", "conclusion": "failure", "databaseId": 2},
-    ]
-    result = alerts.collect_github_ci_failures("owner/repo", "master", run_list_fn=lambda _r, _b: runs)
-    assert [alert.keys for alert in result] == [("github-run:2",)]
-
-
-def test_collect_github_ci_failures_keeps_schedule_failure_after_push_success() -> None:
-    """同じワークフローの`push`の成功が後にあっても、`schedule`の直近完了runの失敗をアラート候補として返す。
-
-    `event`は`alerts._run_gh_run_list`が`gh run list --json`で取得する公開フィールドである。
-    """
-    runs = [
-        {"workflowName": "Audit", "event": "push", "status": "completed", "conclusion": "success", "databaseId": 5},
-        {"workflowName": "Audit", "event": "schedule", "status": "completed", "conclusion": "failure", "databaseId": 4},
-        {"workflowName": "Audit", "event": "schedule", "status": "completed", "conclusion": "success", "databaseId": 3},
-    ]
-    result = alerts.collect_github_ci_failures("owner/repo", "master", run_list_fn=lambda _r, _b: runs)
-    assert [alert.keys for alert in result] == [("github-run:4",)]
+    assert [alert.keys for alert in result] == [(f"github-run:{failed_id}",)]
 
 
 def _gitlab_schedule_api(endpoints: list[str]) -> alerts.GlabApiFn:
@@ -231,16 +232,7 @@ def test_existing_alert_keys_parses_absent_multiple_and_empty(tmp_path: pathlib.
 
 def _prepare_alert_submission(monkeypatch: pytest.MonkeyPatch, notes: pathlib.Path) -> None:
     (notes / "inbox").mkdir(parents=True)
-
-    def no_repo_lock(*_args: object, **_kwargs: object) -> contextlib.AbstractContextManager[None]:
-        return contextlib.nullcontext()
-
-    def no_repository_update(*_args: object, **_kwargs: object) -> None:
-        return None
-
-    monkeypatch.setattr(_wi_sync, "repo_lock", no_repo_lock)
-    monkeypatch.setattr(_wi_sync, "pull", no_repository_update)
-    monkeypatch.setattr(_wi_sync, "commit_and_push", no_repository_update)
+    disable_git_sync(monkeypatch)
 
 
 def _saved_awis_by_heading(notes: pathlib.Path) -> dict[str, str]:
@@ -336,16 +328,9 @@ def test_check_and_submit_alerts_writes_kind_specific_completion(
     assert set(awis) == {"# ワークフローCI失敗", "# パイプライン200失敗"}
 
 
-def test_check_and_submit_alerts_returns_zero_when_empty(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+def test_check_and_submit_alerts_returns_zero_when_empty(tmp_path: pathlib.Path) -> None:
     notes = tmp_path / "private-notes"
     (notes / "inbox").mkdir(parents=True)
-    calls: list[int] = []
-
-    def fake_add(*_args: object, **_kwargs: object) -> list[str]:
-        calls.append(1)
-        return []
-
-    monkeypatch.setattr(alerts._add, "add_entries", fake_add)  # pylint: disable=protected-access
     count = alerts.check_and_submit_alerts(
         notes,
         "github.com/owner/repo",
@@ -355,7 +340,7 @@ def test_check_and_submit_alerts_returns_zero_when_empty(monkeypatch: pytest.Mon
         git_fn=lambda _p, _a: None,
     )
     assert count.submitted == 0
-    assert not calls
+    assert not _saved_awis_by_heading(notes)
 
 
 def test_collect_new_alerts_warns_on_generic_failure(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:

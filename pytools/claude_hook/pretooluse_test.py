@@ -349,19 +349,6 @@ class TestGeneralBehavior:
         result = _run("this is not json")
         assert result.returncode == 0
 
-    def test_mojibake_no_longer_blocks(self):
-        result = _run({"tool_name": "Write", "tool_input": {"file_path": "a.txt", "content": "hello \ufffd world"}})
-        assert result.returncode == 0
-
-    def test_ps1_lf_no_longer_blocks(self):
-        """PS1 EOL チェックは plugin 側に移管されたため dotfiles 側では通す。
-
-        新しい必須ディレクティブ チェックには引っかからないよう両ディレクティブを LF 改行で含めて検証する。
-        """
-        content = "Set-StrictMode -Version Latest\n$ErrorActionPreference = 'Stop'\nWrite-Host 'x'\n"
-        result = _run({"tool_name": "Write", "tool_input": {"file_path": "a.ps1", "content": content}})
-        assert result.returncode == 0
-
 
 def test_internal_module_names_exclude_single_words_and_distributed_modules(tmp_path: pathlib.Path) -> None:
     internal = tmp_path / "pytools" / "_internal"

@@ -7,7 +7,7 @@ dotfilesのWIを処理する担当は、WIごとに取り込みから反映検�
 
 本リポジトリのWIは、選定（取り込み）から、そのWIを含む公開の反映検収までを原則180分以内に収める。
 別cwdのall-repos統括にも適用する。
-選定規則は`agent-toolkit:process-wi/references/process-wi-selection-allocation.md`「調査とレーン分け」に従う。
+選定規則は`agent-toolkit:process-wi/references/orchestration.md`に従う。
 
 各WIの実装・必要な品質確認と、そのWIを含む公開のCI・反映を検収した時点を計測の終点とする。
 選定と統合は公開待ちでも続ける。

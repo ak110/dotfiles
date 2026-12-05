@@ -109,6 +109,12 @@ def test_legacy_deprecated_fields_are_dropped(
     items[0]["公開工程の規範根拠"] = []
     items[0]["プロジェクト規範の指定"] = "旧規範"
     data["レーン間の重なり"] = [{"レーン1": "lane-01", "レーン2": "lane-02", "共通パス": "README.md"}]
+    data["初回配分"]["不可分成分"][0] = {
+        "WI": ["a.md"],
+        "結合条件": [
+            {"WI1": "a.md", "WI2": "a.md", "種別": "書込重複", "根拠": {"定義1": ["f"], "定義2": ["f"], "段階比較": "同段階"}}
+        ],
+    }
     path.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
     assert _dispatch(str(path), "--work-dir", str(repo)) == 0
     assert capsys.readouterr().err == ""
@@ -121,6 +127,7 @@ def test_legacy_deprecated_fields_are_dropped(
         "公開工程の規範根拠",
         "プロジェクト規範の指定",
         "レーン間の重なり",
+        "書込重複",
     ):
         assert obsolete not in saved
 

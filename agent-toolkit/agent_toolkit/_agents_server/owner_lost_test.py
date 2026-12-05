@@ -27,6 +27,7 @@ from agent_toolkit import atk
 from agent_toolkit._agents_server import (
     agents_wait,
     mcp_tools,
+    notice_inbox,
     owner_lost,
     resume_waits,
     retained_results,
@@ -384,9 +385,8 @@ async def test_registry_resolved_send_message_collects_stranded_notices(
             task.cancel()
             with pytest.raises(asyncio.CancelledError):
                 await task
-            assert owner_lost.take_stranded_notices(_SESSION_ID, _NEW_ROOT, tmp_path, recipient_session_id=_LAUNCHER) == [
-                {"body": "終了前の通知"}
-            ]
+            pending = owner_lost.read_stranded_notices(_SESSION_ID, _NEW_ROOT, tmp_path, recipient_session_id=_LAUNCHER)
+            assert notice_inbox.consume_notices(pending) == [{"body": "終了前の通知"}]
         else:
             lock = shared_layout.results_directory(_OLD_ROOT, tmp_path) / f".{_SESSION_ID}.claim.lock"
             with retained_results._locked(lock) if outcome == "contention" else contextlib.nullcontext():

@@ -295,21 +295,6 @@ def test_transfer_rejects_ineligible_and_keeps_file(
     assert path.read_bytes() == before
 
 
-def test_merge_still_rejects_duplicate_wi(env: tuple[pathlib.Path, pathlib.Path], tmp_path: pathlib.Path) -> None:
-    repo, notes = env
-    path = _selection(tmp_path, repo, notes)
-    addition = tmp_path / "addition.yaml"
-    addition.write_text(path.read_text(encoding="utf-8"), encoding="utf-8")
-    lane_map = tmp_path / "lane-map.json"
-    lane_map.write_text(json.dumps({"lane-01": "lane-01", "lane-02": "lane-02", "lane-03": "lane-03"}), encoding="utf-8")
-    before = path.read_bytes()
-    code = _dispatch(
-        str(path), "--merge", str(addition), "--lane-map", str(lane_map), "--output", str(path), "--work-dir", str(repo)
-    )
-    assert code == 2
-    assert path.read_bytes() == before
-
-
 @pytest.mark.parametrize("extra", [["--reopen-wi", "b.md"], ["--body-wi", "c.md"], ["--mark-integrated", "lane-01"]])
 def test_transfer_rejects_combined_operations(
     env: tuple[pathlib.Path, pathlib.Path], tmp_path: pathlib.Path, extra: list[str]

@@ -58,28 +58,8 @@ async def test_answer_save_records_whole_operation_linked_to_requests(browser_ha
     assert all(isinstance(record.get("request_id"), str) and record["request_id"] for record in linked)
     saved = next(record for record in linked if record.get("route") == "/api/entries/answer")
     assert operation["total_ms"] >= saved["fetch_ms"]
-
-
-@pytest.mark.asyncio(loop_scope="session")
-async def test_wi_screen_sends_operation_timings_with_request_ids(browser_harness: _BrowserHarness) -> None:
-    page = browser_harness.page
-
-    await page.add_init_script("Object.defineProperty(navigator, 'sendBeacon', {value: undefined})")
-    await page.goto(browser_harness.base_url + "/")
-
-    async with page.expect_request(
-        lambda request: request.url.endswith("/api/timings") and '"/api/entries"' in (request.post_data or ""),
-        timeout=30000,
-    ) as request_info:
-        await page.evaluate("() => window.dispatchEvent(new Event('pagehide'))")
-    request = await request_info.value
-    body = request.post_data or ""
-    records = json.loads(body)["records"]
-    listed = [record for record in records if record.get("route") == "/api/entries"]
-    assert listed
-    assert all(isinstance(record.get("request_id"), str) and record["request_id"] for record in listed)
-    assert all(record["fetch_ms"] >= 0 and record["render_ms"] >= 0 for record in listed)
     assert all("?" not in record.get("route", "") for record in records)
+    assert all(record["fetch_ms"] >= 0 and record["render_ms"] >= 0 for record in linked if "fetch_ms" in record)
 
 
 @pytest.mark.asyncio(loop_scope="session")

@@ -107,7 +107,7 @@ startup_documents:
 既にある値は判定行から所在を指す。
 
 - `AWI: <WIファイル名|計画由来>`、`判定対象: <完成条件か要求単位の原文を逐語>`
-- `終了区分: 延期adopt`または`終了区分: 終了しない`（`agent-toolkit:process-wi/references/process-wi-lanes.md`「採否の確定と終了区分」の区分のうち、統合時に`adopt`しない値）、および実際の結論を書いた`後続工程:`、`検収時機:`
+- `終了区分: 延期adopt`または`終了区分: 終了しない`（`agent-toolkit:process-wi/references/orchestration.md`の区分のうち、統合時に`adopt`しない値）、および実際の結論を書いた`後続工程:`、`検収時機:`
 - 公開工程で判定する条件は`判定工程: 公開工程`、並行して実施中の画面レビューで判定する条件は`判定工程: ユーザビリティレビュー`かつ`進行状態: 並行中`
 
 `agent-toolkit:delegate/references/subagent.md`「返却形式の受け渡し」に従う。

@@ -47,8 +47,6 @@ def prompt_notice(payload: dict, session_id: str) -> str | None:
 
 
 def notice(payload: dict, tool_name: str, tool_input: dict, session_id: str) -> str | None:
-    if tool_name in {"exec_command", "functions.exec_command"}:
-        tool_name = "Bash"
     if tool_name not in {
         *tool_inputs.CLAUDE_EDIT_TOOLS,
         "NotebookEdit",

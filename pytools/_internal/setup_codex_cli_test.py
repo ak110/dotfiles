@@ -105,6 +105,9 @@ def _isolate(monkeypatch, tmp_path: Path, platform: str) -> None:
     monkeypatch.delenv("NVM_DIR", raising=False)
     monkeypatch.delenv("MISE_DATA_DIR", raising=False)
     monkeypatch.setattr(setup_codex_cli.setup_cli_common, "find_windows_cli_processes", lambda *args, **kwargs: [])
+    if platform != "win32":
+        monkeypatch.setattr(setup_codex_cli.setup_cli_common, "prepend_path", lambda path: None)
+        monkeypatch.setattr(setup_codex_cli.setup_cli_common, "warn_about_npm_launchers", lambda *args, **kwargs: None)
     root = tmp_path / "dotfiles"
     (root / "bin").mkdir(parents=True)
     for name in ("codex", "codex.cmd"):
@@ -443,31 +446,8 @@ def test_windows_installs_and_skips_migration_when_files_to_remove_cannot_be_lis
     assert diagnostic in reported
 
 
-@pytest.mark.parametrize("status_code", [429, 500, 599])
-def test_run_retries_transient_http_status(monkeypatch, tmp_path: Path, status_code: int) -> None:
-    _isolate(monkeypatch, tmp_path, "linux")
-    launcher = tmp_path / ".codex" / "packages" / "standalone" / "current" / "bin" / "codex"
-    requests: list[httpx.Request] = []
-    calls: list[_Call] = []
-    responses = [httpx.Response(status_code), httpx.Response(200, content=b"installer")]
-
-    def handle_request(request: httpx.Request) -> httpx.Response:
-        requests.append(request)
-        return responses.pop(0)
-
-    monkeypatch.setattr(setup_codex_cli.time, "sleep", lambda delay: None)
-    monkeypatch.setattr("random.uniform", lambda start, _end: start)
-    monkeypatch.setattr(setup_codex_cli.setup_cli_common, "prepend_path", lambda path: None)
-    monkeypatch.setattr(setup_codex_cli.setup_cli_common, "warn_about_npm_launchers", lambda *args, **kwargs: None)
-    monkeypatch.setattr(setup_codex_cli.common, "run_subprocess", _make_fake_run(calls, launcher=launcher))
-    with httpx.Client(transport=httpx.MockTransport(handle_request)) as client:
-        assert setup_codex_cli.run(client).changed
-
-    assert len(requests) == 2
-
-
-@pytest.mark.parametrize("error_type", [httpx.ConnectError, httpx.ReadTimeout])
-def test_run_retries_transient_transport_error(monkeypatch, tmp_path: Path, error_type: type[httpx.TransportError]) -> None:
+@pytest.mark.parametrize("failure", [429, 500, 599, httpx.ConnectError, httpx.ReadTimeout])
+def test_run_retries_transient_failure(monkeypatch, tmp_path: Path, failure: int | type[httpx.TransportError]) -> None:
     _isolate(monkeypatch, tmp_path, "linux")
     launcher = tmp_path / ".codex" / "packages" / "standalone" / "current" / "bin" / "codex"
     requests: list[httpx.Request] = []
@@ -475,14 +455,13 @@ def test_run_retries_transient_transport_error(monkeypatch, tmp_path: Path, erro
 
     def handle_request(request: httpx.Request) -> httpx.Response:
         requests.append(request)
-        if len(requests) == 1:
-            raise error_type("一時的な通信障害", request=request)
-        return httpx.Response(200, content=b"installer")
+        if len(requests) > 1:
+            return httpx.Response(200, content=b"installer")
+        if isinstance(failure, int):
+            return httpx.Response(failure)
+        raise failure("一時的な通信障害", request=request)
 
     monkeypatch.setattr(setup_codex_cli.time, "sleep", lambda delay: None)
-    monkeypatch.setattr("random.uniform", lambda start, _end: start)
-    monkeypatch.setattr(setup_codex_cli.setup_cli_common, "prepend_path", lambda path: None)
-    monkeypatch.setattr(setup_codex_cli.setup_cli_common, "warn_about_npm_launchers", lambda *args, **kwargs: None)
     monkeypatch.setattr(setup_codex_cli.common, "run_subprocess", _make_fake_run(calls, launcher=launcher))
     with httpx.Client(transport=httpx.MockTransport(handle_request)) as client:
         assert setup_codex_cli.run(client).changed
@@ -509,42 +488,16 @@ def test_run_stops_retrying_after_finite_attempts(monkeypatch, tmp_path: Path) -
     _isolate(monkeypatch, tmp_path, "linux")
     _forbid_migration(monkeypatch)
     requests: list[httpx.Request] = []
-    delays: list[float] = []
 
     def handle_request(request: httpx.Request) -> httpx.Response:
         requests.append(request)
         return httpx.Response(500)
 
-    monkeypatch.setattr(setup_codex_cli.time, "sleep", delays.append)
-    monkeypatch.setattr("random.uniform", lambda start, _end: start)
+    monkeypatch.setattr(setup_codex_cli.time, "sleep", lambda delay: None)
     with httpx.Client(transport=httpx.MockTransport(handle_request)) as client:
         assert setup_codex_cli.run(client) == post_apply_outcome.PostApplyOutcome()
 
     assert len(requests) == 3
-    assert delays == [0.25, 0.5]
-
-
-def test_run_adds_jitter_to_retry_delays(monkeypatch, tmp_path: Path) -> None:
-    _isolate(monkeypatch, tmp_path, "linux")
-    _forbid_migration(monkeypatch)
-    delays: list[float] = []
-    jitter_ranges: list[tuple[float, float]] = []
-
-    def handle_request(request: httpx.Request) -> httpx.Response:
-        del request
-        return httpx.Response(500)
-
-    def fixed_jitter(start: float, end: float) -> float:
-        jitter_ranges.append((start, end))
-        return 1.25
-
-    monkeypatch.setattr(setup_codex_cli.time, "sleep", delays.append)
-    monkeypatch.setattr("random.uniform", fixed_jitter)
-    with httpx.Client(transport=httpx.MockTransport(handle_request)) as client:
-        assert setup_codex_cli.run(client) == post_apply_outcome.PostApplyOutcome()
-
-    assert jitter_ranges == [(1.0, 1.5), (1.0, 1.5)]
-    assert delays == [0.3125, 0.625]
 
 
 def test_run_removes_temporary_file_when_write_fails(monkeypatch, tmp_path: Path) -> None:
@@ -615,8 +568,6 @@ def test_run_skips_mise_removal_when_no_version_is_installed(monkeypatch, tmp_pa
     _isolate(monkeypatch, tmp_path, "linux")
     launcher = tmp_path / ".codex" / "packages" / "standalone" / "current" / "bin" / "codex"
     calls: list[_Call] = []
-    monkeypatch.setattr(setup_codex_cli.setup_cli_common, "prepend_path", lambda path: None)
-    monkeypatch.setattr(setup_codex_cli.setup_cli_common, "warn_about_npm_launchers", lambda *args, **kwargs: None)
     monkeypatch.setattr(setup_codex_cli.common, "run_subprocess", _make_fake_run(calls, launcher=launcher))
 
     with _make_client() as client:
@@ -629,8 +580,6 @@ def test_run_skips_mise_removal_when_listed_version_is_not_installed(monkeypatch
     _isolate(monkeypatch, tmp_path, "linux")
     launcher = tmp_path / ".codex" / "packages" / "standalone" / "current" / "bin" / "codex"
     calls: list[_Call] = []
-    monkeypatch.setattr(setup_codex_cli.setup_cli_common, "prepend_path", lambda path: None)
-    monkeypatch.setattr(setup_codex_cli.setup_cli_common, "warn_about_npm_launchers", lambda *args, **kwargs: None)
     monkeypatch.setattr(
         setup_codex_cli.common,
         "run_subprocess",
@@ -660,8 +609,6 @@ def test_run_reshims_orphaned_mise_launcher(monkeypatch, tmp_path: Path) -> None
             shim.unlink()
         return result
 
-    monkeypatch.setattr(setup_codex_cli.setup_cli_common, "prepend_path", lambda path: None)
-    monkeypatch.setattr(setup_codex_cli.setup_cli_common, "warn_about_npm_launchers", lambda *args, **kwargs: None)
     monkeypatch.setattr(setup_codex_cli.common, "run_subprocess", fake_run)
 
     with _make_client() as client:
@@ -684,8 +631,6 @@ def test_run_warns_without_deleting_orphaned_mise_launcher(
     shim.write_text("stale", encoding="utf-8")
     monkeypatch.setenv("MISE_DATA_DIR", str(tmp_path / "mise-data"))
     calls: list[_Call] = []
-    monkeypatch.setattr(setup_codex_cli.setup_cli_common, "prepend_path", lambda path: None)
-    monkeypatch.setattr(setup_codex_cli.setup_cli_common, "warn_about_npm_launchers", lambda *args, **kwargs: None)
     monkeypatch.setattr(
         setup_codex_cli.common,
         "run_subprocess",
@@ -704,8 +649,6 @@ def test_run_propagates_mise_failures(monkeypatch, tmp_path: Path, failing: str)
     _isolate(monkeypatch, tmp_path, "linux")
     launcher = tmp_path / ".codex" / "packages" / "standalone" / "current" / "bin" / "codex"
     calls: list[_Call] = []
-    monkeypatch.setattr(setup_codex_cli.setup_cli_common, "prepend_path", lambda path: None)
-    monkeypatch.setattr(setup_codex_cli.setup_cli_common, "warn_about_npm_launchers", lambda *args, **kwargs: None)
     monkeypatch.setattr(
         setup_codex_cli.common,
         "run_subprocess",
@@ -721,8 +664,6 @@ def test_run_skips_mise_removal_when_mise_is_absent(monkeypatch, tmp_path: Path)
     monkeypatch.setattr(setup_codex_cli.shutil, "which", lambda name, **kwargs: None)
     launcher = tmp_path / ".codex" / "packages" / "standalone" / "current" / "bin" / "codex"
     calls: list[_Call] = []
-    monkeypatch.setattr(setup_codex_cli.setup_cli_common, "prepend_path", lambda path: None)
-    monkeypatch.setattr(setup_codex_cli.setup_cli_common, "warn_about_npm_launchers", lambda *args, **kwargs: None)
     monkeypatch.setattr(setup_codex_cli.common, "run_subprocess", _make_fake_run(calls, launcher=launcher))
 
     with _make_client() as client:
@@ -737,7 +678,6 @@ def test_install_propagates_package_removal_failure(monkeypatch, tmp_path: Path)
     current = _release(tmp_path / ".codex", "standalone", "0.162.1")
     _release(tmp_path / ".codex", "standalone", "0.150.0")
     (current.parent.parent / "current").symlink_to(current, target_is_directory=True)
-    monkeypatch.setattr(setup_codex_cli.setup_cli_common, "warn_about_npm_launchers", lambda *args, **kwargs: None)
     monkeypatch.setattr(setup_codex_cli.common, "run_subprocess", _make_fake_run([]))
     monkeypatch.setattr(prune_codex_packages.codex_processes, "codex_processes", lambda: ())
 

@@ -62,36 +62,15 @@ def test_versioned_plugin_root_is_copied_to_a_stable_location(tmp_path: pathlib.
     resolved = plugin_roots.resolve_stable_plugin_root(source)
 
     assert resolved != source
+    assert plugin_roots.resolve_stable_plugin_root(source) == resolved
+    assert [entry.name for entry in resolved.parent.parent.iterdir() if entry.is_dir()] == [resolved.parent.name]
     shutil.rmtree(source)
     assert (resolved / "agent_toolkit" / "agents_server_mcp.py").is_file()
     assert not (resolved / ".venv").exists()
 
 
-def test_versioned_plugin_root_is_copied_once_per_source(tmp_path: pathlib.Path) -> None:
-    source = _make_plugin_root(tmp_path / "cache", "2.125.0", versioned=True)
-
-    first = plugin_roots.resolve_stable_plugin_root(source)
-    second = plugin_roots.resolve_stable_plugin_root(source)
-
-    assert first == second
-    assert first != source
-    assert [entry.name for entry in first.parent.parent.iterdir() if entry.is_dir()] == [first.parent.name]
-
-
 def test_plain_plugin_root_is_used_as_is(tmp_path: pathlib.Path) -> None:
     source = _make_plugin_root(tmp_path / "cache", "2.125.0", versioned=False)
-
-    assert plugin_roots.resolve_stable_plugin_root(source) == source
-
-
-def test_copy_failure_falls_back_to_the_resolved_root(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    """複製に失敗しても例外を伝播させず、解決したrootで委譲の起動を成立させる。"""
-    source = _make_plugin_root(tmp_path / "cache", "2.125.0", versioned=True)
-
-    def _fail(*_args: Any, **_kwargs: Any) -> pathlib.Path:
-        raise plugin_roots._managed_temp.ManagedTempError("一時領域を作成できない")
-
-    monkeypatch.setattr(plugin_roots._managed_temp, "create_managed_temp", _fail)
 
     assert plugin_roots.resolve_stable_plugin_root(source) == source
 

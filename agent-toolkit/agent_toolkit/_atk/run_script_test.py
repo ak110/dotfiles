@@ -202,19 +202,6 @@ def test_dispatch_consumes_session_review_evidence_arguments(
     assert sys.path == previous_path
 
 
-@pytest.mark.parametrize("script_name", ["session-review-decisions", "session-review-report", "report-completion-check"])
-def test_removed_session_review_entries_are_rejected(script_name: str, capsys: pytest.CaptureFixture[str]) -> None:
-    parser = argparse.ArgumentParser()
-    run_script.build_parser(parser)
-
-    with pytest.raises(SystemExit) as raised:
-        parser.parse_args([script_name])
-
-    assert raised.value.code == 2
-    assert script_name in capsys.readouterr().err
-    assert "session-review-prepare" in run_script.SCRIPT_PATHS
-
-
 def test_effect_candidates_is_a_public_run_script() -> None:
     parser = argparse.ArgumentParser()
     run_script.build_parser(parser)
@@ -395,50 +382,6 @@ def test_registered_plan_create_runs_outside_repository_without_pythonpath(tmp_p
     output = pathlib.Path(result.stdout.strip())
     assert output == isolated_home / ".claude" / locations.CREATION_DIRECTORY / "01-0000_external-entry.md"
     assert output.is_file()
-
-
-@pytest.mark.usefixtures("share_package_caches")
-@pytest.mark.cpu_limit(
-    2.75,
-    reason=(
-        "実配布launcherのplan-progress入口で撤去引数を拒否し、起動した資源の回収を確認する（Linux CI CPU合計最大1.242秒）。"
-    ),
-)
-def test_public_plan_progress_entry_rejects_removed_start_head(tmp_path: pathlib.Path) -> None:
-    executable = run_script.PLUGIN_ROOT / "scripts/atk"
-    environment = dict(os.environ)
-    environment.pop("PYTHONPATH", None)
-    environment.pop("VIRTUAL_ENV", None)
-    environment[plugin_environment.RUNTIME_DATA_ENV] = str(tmp_path / "runtime")
-    prepare_plugin_environment(run_script.PLUGIN_ROOT, environment)
-    plan = tmp_path / "plan.md"
-    plan.write_text("# 計画\n", encoding="utf-8")
-    saved = plan.read_bytes()
-
-    rejected = subprocess.run(
-        [
-            executable,
-            "run-script",
-            "plan-progress",
-            "--",
-            str(plan),
-            "--completed-step",
-            "開始",
-            "--result",
-            "専用worktree",
-            "--start-head",
-            "HEAD",
-        ],
-        cwd=tmp_path,
-        env=environment,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-
-    assert rejected.returncode == 2, rejected.stderr
-    assert "--start-head" in rejected.stderr
-    assert plan.read_bytes() == saved
 
 
 def test_unregistered_script_lists_registered_names() -> None:
