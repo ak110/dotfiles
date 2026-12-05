@@ -40,6 +40,7 @@ def window(state: m.LoopState, now: float, *, cpu_pressure: float, usage_headroo
         usage_headroom=usage_headroom,
         ready_in_queue=len(state.queue.ready()) if state.queue else 0,
         active_lanes=len(state.lanes),
+        selecting=state.mode == "running" and not state.selection_paused,
     )
 
 
@@ -72,7 +73,9 @@ def next_capacity(prev: m.Capacity, observed: m.QcdWindow, now: float) -> m.Capa
         )
     calm = prev.calm + 1
     ceiling = MAX_LANES if prev.cap is None else min(MAX_LANES, prev.cap)
-    if calm >= CALM_WINDOWS and observed.ready_in_queue > observed.active_lanes and prev.lanes < ceiling:
+    # 選定が止まっている間に増やすと、再開した時に観測の裏付けの無い本数を一度に起こす。  # pyfltr: allow-comment
+    grows = observed.selecting and observed.ready_in_queue > observed.active_lanes
+    if calm >= CALM_WINDOWS and grows and prev.lanes < ceiling:
         return prev.model_copy(
             update={
                 **common,
@@ -87,6 +90,8 @@ def next_capacity(prev: m.Capacity, observed: m.QcdWindow, now: float) -> m.Capa
         why = f"減らす条件に当たらない窓が{calm}回（増やすには{CALM_WINDOWS}回）"
     elif prev.lanes >= ceiling:
         why = f"上限{ceiling}に達している"
+    elif not observed.selecting:
+        why = "選定が止まっている"
     else:
         why = f"処理可能{observed.ready_in_queue}件が稼働中{observed.active_lanes}本を超えない"
     return prev.model_copy(update={**common, "calm": calm, "reason": f"{prev.lanes}のまま（{why}）"})

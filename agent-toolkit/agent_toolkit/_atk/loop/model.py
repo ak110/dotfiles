@@ -234,6 +234,7 @@ class QcdWindow(_Strict):
     usage_headroom: float = 1
     ready_in_queue: int = 0
     active_lanes: int = 0
+    selecting: bool = True
 
 
 class Capacity(_Strict):

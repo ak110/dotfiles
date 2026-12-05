@@ -31,6 +31,7 @@ CALM = m.QcdWindow(ready_in_queue=5, active_lanes=1)
             id="待ちが無ければ増やさない",
         ),
         pytest.param(m.Capacity(lanes=6, calm=1), CALM, 6, 2, id="最大は6"),
+        pytest.param(m.Capacity(lanes=1, calm=1), CALM.model_copy(update={"selecting": False}), 1, 2, id="選定の停止中は増やさない"),
         pytest.param(m.Capacity(lanes=2, calm=1, cap=2), CALM, 2, 2, id="ユーザーの上限を超えない"),
         pytest.param(
             m.Capacity(lanes=2, calm=1), CALM.model_copy(update={"cpu_pressure": 0.9}), 3, 0, id="閾値ちょうどは減らさない"
@@ -94,6 +95,7 @@ def test_window_reads_the_last_two_hours_of_the_state() -> None:
         usage_headroom=0.4,
         ready_in_queue=1,
         active_lanes=1,
+        selecting=False,
     )
 
 
