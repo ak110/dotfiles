@@ -104,6 +104,58 @@ def _cache_file(root: pathlib.Path, relative: pathlib.Path) -> bool:
     return relative.as_posix() in {"v/cache/nodeids", "v/cache/lastfailed", "v/cache/stepwise"}
 
 
+_TEST_IMPACT_RECORDS = pathlib.Path(".testscope")
+_TEMPLATE_SUFFIXES = frozenset({".example", ".sample", ".template", ".tmpl", ".dist", ".default"})
+
+
+def _raise(error: OSError) -> typing.Never:
+    raise error
+
+
+def _test_impact_records(path: pathlib.Path) -> bool:
+    """testscopeの依存の記録か。testscope・pyfltr・試験の補助が書くJSONとロックだけから成る。  pyfltr: allow-comment
+
+    testscopeは置き場をCACHEDIR.TAGで印さないため、置き場の名前と中身の形で同定する。
+    """
+    for directory, folders, files in path.walk(on_error=_raise):
+        if any(name.casefold() == ".git" for name in (*folders, *files)):
+            return False
+        if any((directory / name).is_junction() for name in folders):
+            return False
+        for name in files:
+            file = directory / name
+            if file.is_symlink() or not file.is_file() or file.suffix not in {".json", ".lock"}:
+                return False
+    return True
+
+
+def _derived_output(worktree: pathlib.Path, raw: str) -> bool:
+    """追跡中のソースを変換した出力か（`messages.po`から作った`messages.mo`など）。  pyfltr: allow-comment
+
+    次の3つがそろう時だけ派生物とする。手書きの設定やメモ・秘密は、どれかを欠くので保持される。
+    - リポジトリが種類ごと無視している（`*.mo`の形の規則に一致する）。
+    - 同じディレクトリに、拡張子だけが違う追跡中のファイルがある（例や雛形の拡張子のものは除く）。
+    - 名前がドットで始まらない（`.env.local`と`.env.example`のような手書きの設定を除く）。
+    """
+    relative = pathlib.PurePosixPath(raw)
+    path = worktree / relative
+    if raw.endswith("/") or not relative.suffix or relative.name.startswith(".") or path.is_symlink() or not path.is_file():
+        return False
+    matched = re.fullmatch(r"(.*):\d+:(.*)", _lane_records.git(worktree, "check-ignore", "--verbose", "--", raw).split("\t")[0])
+    pattern = matched[2] if matched else ""
+    if re.fullmatch(r"(?:\*\*/)?\*" + re.escape(relative.suffix), pattern) is None:
+        return False
+    parent = relative.parent.as_posix()
+    listed = _lane_records.git(worktree, "ls-files", "-z", "--", f":(literal){parent}/" if parent != "." else ".")
+    sources = (pathlib.PurePosixPath(name) for name in listed.split("\0") if name)
+    return any(
+        source.parent == relative.parent
+        and source.stem == relative.stem
+        and source.suffix not in {"", relative.suffix, *_TEMPLATE_SUFFIXES}
+        for source in sources
+    )
+
+
 PROJECTION_MANIFEST = pathlib.Path(".agent-toolkit-generated-files.json")
 _HASH_ONLY_ROOTS = frozenset({".hypothesis", "rust/claude-statusline/target", "agent-toolkit/.claude-plugin/types"})
 
@@ -148,12 +200,9 @@ def _hashed_output_blocker(worktree: pathlib.Path, relative: pathlib.Path) -> pa
     if fingerprints is None:
         return relative
 
-    def on_error(error: OSError) -> typing.Never:
-        raise error
-
     pending = set(fingerprints)
     projected_dirs = {parent.as_posix() for name in pending for parent in pathlib.PurePosixPath(name).parents}
-    for directory, folders, files in path.walk(on_error=on_error):
+    for directory, folders, files in path.walk(on_error=_raise):
         for name in (*folders, *files):
             child = directory / name
             key = child.relative_to(path).as_posix()
@@ -180,6 +229,8 @@ def _registered_generated_directory(worktree: pathlib.Path, raw: str) -> bool:
         return not path.parent.is_symlink() and not path.parent.is_junction() and lane_launch_cache.recognized(path)
     if path.is_symlink() or path.is_junction() or not path.is_dir():
         return False
+    if relative == _TEST_IMPACT_RECORDS:
+        return _test_impact_records(path)
     if path.name == "__pycache__":
         return all(child.is_file() and not child.is_symlink() and child.suffix == ".pyc" for child in path.iterdir())
     if path.name in {".pytest_cache", ".ruff_cache"}:
@@ -199,9 +250,6 @@ def _registered_generated_directory(worktree: pathlib.Path, raw: str) -> bool:
     if not recognized:
         return False
 
-    def on_error(error: OSError) -> typing.Never:
-        raise error
-
     is_venv = relative == pathlib.Path(".venv")
     try:
         installed = _recorded_venv_files(path) if is_venv else {}
@@ -214,7 +262,7 @@ def _registered_generated_directory(worktree: pathlib.Path, raw: str) -> bool:
     projected_dirs = {
         parent.as_posix() for relative in fingerprints or () for parent in pathlib.PurePosixPath(relative).parents
     }
-    for directory, folders, files in path.walk(on_error=on_error):
+    for directory, folders, files in path.walk(on_error=_raise):
         if ".git" in {name.casefold() for name in (*folders, *files)}:
             return False
         if any((directory / name).is_junction() for name in folders):
@@ -356,7 +404,7 @@ def inspect_worktree(
                     blocker = _hashed_output_blocker(worktree, relative)
                     if blocker is not None:
                         ignored.add(blocker.as_posix())
-                elif not _registered_generated_directory(worktree, raw):
+                elif not _registered_generated_directory(worktree, raw) and not _derived_output(worktree, raw):
                     ignored.add(raw)
             except _lane_records.record_errors() as error:
                 result.reasons.append(f"無視対象を確認できない: {raw}: {error}")

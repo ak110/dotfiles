@@ -144,6 +144,7 @@ class Server:
             ("agents", "show"): self._show,
             ("wi", "return-to-inbox"): self._return,
             ("lane", "create"): self._create,
+            ("lane", "delete"): self._delete,
         }.get(verb)
         return handler(args) if handler else _done({})
 
@@ -263,6 +264,22 @@ class Server:
             return _done({}, 1, "prepare failed")
         self.crash_point()
         return _done(record)
+
+    def _delete(self, args: list[str]) -> subprocess.CompletedProcess[str]:
+        """統合済みレーンの回収。回収するか、生成物と同定できない無視対象などで資源を保持する（終了1）。  pyfltr: allow-comment
+
+        保持は回収の判定の結果で、操作の失敗（終了2）とは別に扱われる。
+        """
+        lane_id = args[args.index("--lane") + 1]
+        record = self.world.records.get(lane_id)
+        if record is None:
+            return _done({"removed": [], "retained": []})
+        if self.oracle.pick("removed", "retained") == "retained":
+            kept = {"record_path": record["record_path"], "reason": "Gitの無視対象または新たな変更がある: notes.txt"}
+            return _done({"removed": [], "retained": [kept]}, 1, "警告: 未回収のレーン資源を保持した")
+        del self.world.records[lane_id]
+        self.crash_point()
+        return _done({"removed": [lane_id], "retained": []})
 
     def _show(self, args: list[str]) -> subprocess.CompletedProcess[str]:
         target = self.world.sessions.get(args[2])

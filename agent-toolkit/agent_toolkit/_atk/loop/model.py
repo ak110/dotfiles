@@ -385,6 +385,9 @@ class RetainedLane(_Strict):
     uid: str
     record_path: str
     at: float
+    cleanup: str | None = pydantic.Field(
+        default=None, description="統合済みで回収だけを保持した時の理由。runnerが回収を再試行し、報告に載せる"
+    )
 
 
 PublicationStage = Literal["start", "push", "push_unconfirmed", "ci", "ci_timeout", "release", "reflect", "early"]
@@ -458,6 +461,7 @@ class Report(_Strict):
     pending_requests: tuple[str, ...]
     queue_problems: tuple[str, ...] = ()
     publications: tuple[Publication, ...] = ()
+    retained: tuple[RetainedLane, ...] = ()
 
 
 class StateSummary(_Strict):
@@ -785,7 +789,7 @@ class LaneOpFinished(_Strict):
 
     goneは担当が消えていた、unconfirmedは配送か起動の成否が確定しない、refusedは起動を受け付けなかったと記録で
     確かめた（同じ要求は二度と通らないので、次は新しい要求にする）、pendingは起動中の記録があり次の周期で照会し直す
-    ことを表す。
+    ことを表す。retainedは統合済みのレーンの回収で、`atk lane delete`が資源を保持した（detailに理由）ことを表す。
     """
 
     kind: Literal["lane_op"] = "lane_op"
@@ -796,7 +800,7 @@ class LaneOpFinished(_Strict):
     subject: str = pydantic.Field(
         default="", description="操作の対象（配送ID、引き継ぎの前任）。結果を出した操作が今の操作と同じかの照合に使う"
     )
-    outcome: Literal["ok", "failed", "gone", "unconfirmed", "refused", "pending"]
+    outcome: Literal["ok", "failed", "gone", "unconfirmed", "refused", "pending", "retained"]
     detail: str = ""
     resources: LaneResources | None = pydantic.Field(
         default=None,
