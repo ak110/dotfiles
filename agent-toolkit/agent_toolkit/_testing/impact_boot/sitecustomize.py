@@ -13,11 +13,17 @@ def _start() -> None:
     directory = os.environ.get("DOTFILES_IMPACT_LAUNCHES")
     if not directory:
         return
-    try:
-        from agent_toolkit._testing import impact_launches  # noqa: PLC0415
-    except ImportError:  # pyfltr: allow-comment 読めない子は`tracked`を書かず、試験の終わりの照合で境界に入る
+    # 子が後で自分の`agent_toolkit`を読めるよう、パッケージとしてではなくファイルから読む。  pyfltr: allow-comment
+    import importlib.util  # noqa: PLC0415
+
+    spec = importlib.util.spec_from_file_location(
+        "_dotfiles_impact_launches", os.path.join(os.path.dirname(_here), "impact_launches.py")
+    )
+    if spec is None or spec.loader is None:
         return
-    impact_launches.start_descendant(directory)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    module.start_descendant(directory)
 
 
 _start()
