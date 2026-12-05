@@ -176,15 +176,14 @@ def _lane(phase: m.LanePhase, **fields: typing.Any) -> m.Lane:
     return m.Lane(lane_id="lane-01", repo="r", wis=("w.md",), phase=phase, phase_since=NOW, created_at=NOW, **values)
 
 
-def _finish(before: m.LoopState, kind: type, detail: str = "") -> machine.Transition:
-    (effect,) = [effect for effect in before.outbox.values() if isinstance(effect, kind)]
-    running = before.model_copy(
-        update={
-            "outbox": {k: v for k, v in before.outbox.items() if k != effect.effect_id},
-            "inflight": {effect.effect_id: effect},
-        }
+def _finish(before: m.LoopState, kind: str, detail: str = "") -> machine.Transition:
+    """レーンが次に行う操作が`kind`であることを確かめ、その成功を畳み込む。  pyfltr: allow-comment"""
+    op = machine.lane_op(before.lanes["lane-01"])
+    assert op is not None and op.kind == kind
+    done = m.LaneOpFinished(
+        lane_id=op.lane_id, lane_uid=op.lane_uid, generation=op.generation, op=op.kind, outcome="ok", detail=detail
     )
-    return step(running, m.EffectFinished(effect_id=effect.effect_id, ok=True, detail=detail))
+    return step(before, done)
 
 
 def test_abandoning_a_lane_responds_after_the_lane_is_finished() -> None:
@@ -197,16 +196,16 @@ def test_abandoning_a_lane_responds_after_the_lane_is_finished() -> None:
 
     assert responses(asked) == []
     assert asked.state.lanes["lane-01"].phase is m.LanePhase.CLOSING
-    stopped = _finish(asked.state, m.StopWorker)
+    stopped = _finish(asked.state, "stop_worker")
     assert responses(stopped) == []
-    finished = _finish(stopped.state, m.FinishLane)
+    finished = _finish(stopped.state, "finish_lane")
     (response,) = responses(finished)
     assert (response.status, [(a.kind, a.ok) for a in response.actions]) == ("handled", [("abandon_lane", True)])
     assert finished.state.waiting_responses == {}
     assert [lane.outcome for lane in finished.state.closed_lanes] == ["returned"]
 
 
-def test_resuming_an_escalated_lane_responds_after_the_worker_starts() -> None:
+def test_resuming_an_escalated_lane_responds_after_the_worker_gets_the_resume() -> None:
     lane = _lane(m.LanePhase.ESCALATED, session_id="s-1", resume_phase=m.LanePhase.IMPLEMENTING)
     result = {"response": "再開する。", "actions": [{"kind": "resume_lane", "lane_id": "lane-01"}]}
 
@@ -214,7 +213,7 @@ def test_resuming_an_escalated_lane_responds_after_the_worker_starts() -> None:
 
     assert responses(asked) == []
     assert asked.state.lanes["lane-01"].phase is m.LanePhase.IMPLEMENTING
-    (response,) = responses(_finish(asked.state, m.StartWorker, detail="s-2"))
+    (response,) = responses(_finish(asked.state, "send_to_lane"))
     assert (response.status, [(a.kind, a.ok) for a in response.actions]) == ("handled", [("resume_lane", True)])
 
 
@@ -246,10 +245,23 @@ def test_pause_lane_stops_the_worker_and_resume_lane_hands_it_over() -> None:
 
     paused = after.state.lanes["lane-01"]
     assert (paused.phase, paused.resume_phase) == (m.LanePhase.ESCALATED, m.LanePhase.IMPLEMENTING)
-    assert [effect.kind for effect in after.effects] == ["stop_worker", "write_response"]
+    assert [effect.kind for effect in after.effects] == ["write_response"]
     (response,) = responses(after)
     assert response.status == "handled" and response.actions[0].kind == "pause_lane"
     assert "resume_lane" in machine.allowed_actions(after.state)
+    stopped = _finish(after.state, "stop_worker").state
+    assert machine.lane_op(stopped.lanes["lane-01"]) is None
+
+    resumed = step(
+        judging("q2", lanes=stopped.lanes),
+        m.JudgmentFinished(
+            judgment_id="j-1",
+            outcome="ok",
+            result={"response": "再開", "actions": [{"kind": "resume_lane", "lane_id": "lane-01"}]},
+        ),
+    ).state
+    successor = machine.lane_op(resumed.lanes["lane-01"])
+    assert isinstance(successor, m.StartWorker) and successor.handoff_from == "s-1"
 
 
 def test_message_lane_answers_after_the_message_is_delivered() -> None:
@@ -258,10 +270,11 @@ def test_message_lane_answers_after_the_message_is_delivered() -> None:
 
     after = step(judging("q1", lanes={"lane-01": working}), m.JudgmentFinished(judgment_id="j-1", outcome="ok", result=result))
 
-    (send,) = [effect for effect in after.effects if isinstance(effect, m.SendToLane)]
-    assert (send.verb, send.text) == ("ユーザーからの伝言", "READMEも直して")
+    send = machine.lane_op(after.state.lanes["lane-01"])
+    assert isinstance(send, m.SendToLane)
+    assert (send.order.verb, send.order.text) == ("ユーザーからの伝言", "READMEも直して")
     assert responses(after) == [] and "q1" in after.state.waiting_responses
-    delivered = _finish(after.state, m.SendToLane)
+    delivered = _finish(after.state, "send_to_lane")
     (response,) = responses(delivered)
     assert response.status == "handled" and response.actions[0].kind == "message_lane"
 

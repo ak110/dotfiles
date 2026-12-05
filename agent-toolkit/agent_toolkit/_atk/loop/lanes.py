@@ -12,6 +12,7 @@ import pathlib
 import shutil
 import subprocess
 import time
+import typing
 from typing import Any
 
 import yaml
@@ -22,11 +23,13 @@ from agent_toolkit._atk.loop import model as m
 from agent_toolkit._atk.loop import store as loop_store
 from agent_toolkit._git import command as git_command
 
-Outcome = tuple[bool, str]
+Outcome = tuple[typing.Literal["ok", "failed", "gone", "unconfirmed"], str]
 _DIRECT_VERBS = ("実装開始", "統合許可")
 # 送信先が受理した（またはその配送IDを受理済みと答えた）配送の種類。これ以外は未配送として再試行する。  # pyfltr: allow-comment
 _DELIVERED = frozenset({"reply_started", "steered", "reply_duplicate"})
 _STOP_CONFIRM_SECONDS = 30.0
+# 最初の担当を起動するまで、スケジューラーのrootはagents_serverに無い。  # pyfltr: allow-comment
+_NO_ROOT = "ルートsession対応を確認できません"
 
 
 def lane_directory(lane_id: str) -> pathlib.Path:
@@ -57,51 +60,53 @@ def read_record(lane: m.Lane) -> dict[str, Any]:
     return value
 
 
-def execute(effect: m.Effect, state: m.LoopState) -> Outcome:
-    lane = state.lanes.get(getattr(effect, "lane_id", ""))
-    if lane is None:
-        return False, "レーンが状態に無い"
-    if not isinstance(effect, m.LANE_EFFECTS) or (effect.lane_uid, effect.generation) != (lane.uid, lane.generation):
-        return False, "積んだ後にレーンが回収されたか相が変わったため実行しない"
+def execute(op: m.LaneOp, state: m.LoopState) -> Outcome:
+    """レーンの操作を1つ実行する。実物と照合して動くので、途中で止まった後の再実行も同じ結果になる。  pyfltr: allow-comment"""
+    lane = state.lanes.get(op.lane_id)
+    if lane is None or (op.lane_uid, op.generation) != (lane.uid, lane.generation):
+        return "failed", "操作を決めた後にレーンが回収されたか相が変わったため実行しない"
     session = state.scheduler_id
     try:
-        if isinstance(effect, m.AcquireLease):
-            return _result(children.atk(["wi", "start-processing", *effect.wis], session_id=session))
-        if isinstance(effect, m.CreateLane):
+        if isinstance(op, m.AcquireLease):
+            return _lease(op, session)
+        if isinstance(op, m.CreateLane):
             return _create(lane, session)
-        if isinstance(effect, m.StartWorker):
-            return _start(lane, effect, session)
-        if isinstance(effect, m.SendToLane):
-            return _send(lane, effect, session)
-        if isinstance(effect, m.StopWorker):
+        if isinstance(op, m.StartWorker):
+            return _start(lane, op, session)
+        if isinstance(op, m.SendToLane):
+            return _send(lane, op, session)
+        if isinstance(op, m.StopWorker):
             return _stop(lane, session)
-        if isinstance(effect, m.FinishLane):
-            return _finish(lane, effect, session)
+        return _finish(lane, op, session)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
-        return False, f"{type(error).__name__}: {error}"
-    return False, f"レーンの作用ではない: {effect.kind}"
+        return "failed", f"{type(error).__name__}: {error}"
 
 
-def reconcile(effect: m.StartWorker, state: m.LoopState) -> Outcome | None:
-    """途中で止まった担当の起動の結果を実物から決める。決まらなければNoneで実行し直させる。  pyfltr: allow-comment
-
-    送信・停止・片付けは実行し直しても同じ結果に収束する（送信は配送IDで送信先が重複を受理しない）ので照会しない。
-    """
-    lane = state.lanes.get(effect.lane_id)
-    if lane is None:
-        return False, "レーンが状態に無い"
-    try:
-        return _started_worker(lane, effect, state.scheduler_id)
-    except OSError, ValueError, subprocess.SubprocessError:
-        return None
+def _held(session: str) -> set[str]:
+    return {row.file for row in observe.read_queue().processing() if row.owner == session}
 
 
-def _result(result: subprocess.CompletedProcess[str]) -> Outcome:
-    return result.returncode == 0, children.tail(result, 300)
+def _lease(op: m.AcquireLease, session: str) -> Outcome:
+    missing = [name for name in op.wis if name not in _held(session)]
+    if not missing:
+        return "ok", "リースを取得済み"
+    result = children.atk(["wi", "start-processing", *missing], session_id=session)
+    return ("ok" if result.returncode == 0 else "failed"), children.tail(result, 300)
 
 
 def _create(lane: m.Lane, session: str) -> Outcome:
     target = repository(lane.repo)
+    existing = lane_records.session_directory(session) / f"{lane.lane_id}.json"
+    if existing.exists():
+        # 作成後・記録前に止まった。番号は所有登録が消えるまで予約するので、このレーンの登録である。  # pyfltr: allow-comment
+        record = json.loads(existing.read_text(encoding="utf-8"))
+        resources = m.LaneResources(
+            record_path=str(existing),
+            repo_path=str(target.worktree),
+            worktree=str(record["worktree"]),
+            branch=str(record["branch"]),
+        )
+        return "ok", resources.model_dump_json()
     branch = target.branch or target.default_branch or _current_branch(target.worktree)
     directory = lane_directory(lane.lane_id)
     shutil.rmtree(directory, ignore_errors=True)
@@ -116,7 +121,7 @@ def _create(lane: m.Lane, session: str) -> Outcome:
     args = ["lane", "create", "--repo", str(target.worktree), "--base-branch", branch, "--lane", lane.lane_id]
     result = children.atk([*args, "--selection-file", str(selection), "--session-id", session], session_id=session)
     if result.returncode != 0:
-        return False, children.tail(result)
+        return "failed", children.tail(result)
     record = children.json_output(result)
     resources = m.LaneResources(
         record_path=str(record["record_path"]),
@@ -124,7 +129,7 @@ def _create(lane: m.Lane, session: str) -> Outcome:
         worktree=str(record["worktree"]),
         branch=str(record["branch"]),
     )
-    return True, resources.model_dump_json()
+    return "ok", resources.model_dump_json()
 
 
 def _current_branch(worktree: pathlib.Path) -> str:
@@ -133,14 +138,17 @@ def _current_branch(worktree: pathlib.Path) -> str:
     ).stdout.strip()
 
 
-def _start(lane: m.Lane, effect: m.StartWorker, session: str) -> Outcome:
+def _start(lane: m.Lane, op: m.StartWorker, session: str) -> Outcome:
     children.ensure_service(session)
-    if effect.handoff_from:
-        ok, detail = _launch(lane, effect, session, {"handoff_from": effect.handoff_from})
-        if ok or "unknown session" not in detail:
-            return ok, detail
+    if (running := _started_worker(lane, op, session)) is not None:
+        # 起動の後、結果を記録する前に止まった。起動済みの担当を使い、二人目を起動しない。  # pyfltr: allow-comment
+        return "ok", running
+    if op.handoff_from:
+        outcome, detail = _launch(lane, op, session, {"handoff_from": op.handoff_from})
+        if outcome == "ok" or "unknown session" not in detail:
+            return outcome, detail
         # 会話ごと消えた担当（killなど）は引き継げない。作業ツリーを残したまま新しい担当を起動する。  # pyfltr: allow-comment
-    return _launch(lane, effect, session, _fresh(lane))
+    return _launch(lane, op, session, _fresh(lane))
 
 
 def _fresh(lane: m.Lane) -> dict[str, Any]:
@@ -166,99 +174,125 @@ def _fresh(lane: m.Lane) -> dict[str, Any]:
     }
 
 
-def _launch(lane: m.Lane, effect: m.StartWorker, session: str, arguments: dict[str, Any]) -> Outcome:
-    path = lane_directory(lane.lane_id) / f"start-{effect.effect_id}.json"
+def _launch(lane: m.Lane, op: m.StartWorker, session: str, arguments: dict[str, Any]) -> Outcome:
+    path = lane_directory(lane.lane_id) / f"start-{lane.uid}-g{lane.generation}.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(arguments, ensure_ascii=False), encoding="utf-8")
     result = children.atk(["agents", "start", "--arguments-file", str(path)], session_id=session)
     if result.returncode != 0:
-        return False, children.tail(result)
-    return True, str(children.json_output(result)["session_id"])
+        return "failed", children.tail(result)
+    return "ok", str(children.json_output(result)["session_id"])
 
 
-def _started_worker(lane: m.Lane, effect: m.StartWorker, session: str) -> Outcome | None:
-    listed = children.json_output(children.atk(["agents", "list"], session_id=session))
-    previous = {effect.handoff_from, lane.session_id}
+def _started_worker(lane: m.Lane, op: m.StartWorker, session: str) -> str | None:
+    """このレーンの作業ツリーで動いている、前任と別の担当を探す。  pyfltr: allow-comment"""
+    if lane.resources is None:
+        return None
+    result = children.atk(["agents", "list"], session_id=session, machine_output=True)
+    if result.returncode != 0 and _NO_ROOT in result.stdout + result.stderr:
+        return None
+    listed = children.json_output(result)
+    previous = {op.handoff_from, lane.session_id}
     for item in reversed(listed.get("sessions", [])):
-        if str(item.get("label", "")).startswith(f"{lane.lane_id}-") and item.get("session_id") not in previous:
-            return True, str(item["session_id"])
+        if (
+            str(item.get("label", "")).startswith(f"{lane.lane_id}-")
+            and item.get("cwd") == lane.resources.worktree
+            and item.get("session_id") not in previous
+            and item.get("status") not in sessions.ENDED
+        ):
+            return str(item["session_id"])
     return None
 
 
-def _send(lane: m.Lane, effect: m.SendToLane, session: str) -> Outcome:
+def _send(lane: m.Lane, op: m.SendToLane, session: str) -> Outcome:
     if lane.session_id is None or lane.session_ended:
-        return False, "担当がいない（起動前か後任の起動待ち）"
-    arguments: dict[str, Any] = {"session_id": lane.session_id, "delivery_id": effect.delivery_id}
-    if effect.verb in _DIRECT_VERBS:
-        arguments["instruction"] = effect.verb
-        if effect.approved_head:
+        return "gone", "担当がいない"
+    order = op.order
+    arguments: dict[str, Any] = {"session_id": lane.session_id, "delivery_id": order.delivery_id}
+    if order.verb in _DIRECT_VERBS:
+        arguments["instruction"] = order.verb
+        if order.approved_head:
             arguments["supplement"] = (
-                f"承認HEAD: {effect.approved_head}。`atk lane integrate`の--reviewed-headにこのHEADを渡し、これ以外を統合しない"
+                f"承認HEAD: {order.approved_head}。`atk lane integrate`の--reviewed-headにこのHEADを渡し、これ以外を統合しない"
             )
     else:
-        arguments["prompt"] = f"{effect.verb}: {effect.text}"
+        arguments["prompt"] = f"{order.verb}: {order.text}"
     result = children.atk(
         ["agents", "send-message", "--arguments", json.dumps(arguments, ensure_ascii=False)], session_id=session
     )
     if result.returncode != 0:
-        return False, children.tail(result)
+        detail = children.tail(result)
+        return ("gone" if sessions.UNKNOWN in detail else "failed"), detail
     delivery = children.json_output(result).get("delivery")
-    if delivery not in _DELIVERED:
-        return False, f"未配送（delivery={delivery}）: {children.tail(result, 300)}"
-    return True, f"配送した（{delivery}、配送ID {effect.delivery_id}）"
+    detail = f"delivery={delivery}、配送ID {order.delivery_id}"
+    if delivery in _DELIVERED:
+        return "ok", f"配送した（{detail}）"
+    if delivery == "reply_ambiguous":
+        return "unconfirmed", f"配送の結果が不明（{detail}）。同じIDの再送は保留する"
+    if delivery == "reply_handoff_required":
+        return "gone", f"担当は続行できない（{detail}）。後任を起動する"
+    return "failed", f"未配送（{detail}）: {children.tail(result, 300)}"
 
 
 def _stop(lane: m.Lane, session: str) -> Outcome:
     """担当を止め、終了か消失を確かめてから成功を返す。  pyfltr: allow-comment"""
     if lane.session_id is None:
-        return True, "担当がいない"
+        return "ok", "担当がいない"
     target = json.dumps({"session_id": lane.session_id})
     killed = children.atk(["agents", "kill", "--arguments", target], session_id=session)
     deadline = time.monotonic() + _STOP_CONFIRM_SECONDS
     while (status := sessions.status(lane.session_id, session)) not in sessions.ENDED:
         if time.monotonic() >= deadline:
-            return False, f"担当が止まっていない（{status}）: kill {children.tail(killed, 200)}"
+            return "failed", f"担当が止まっていない（{status}）: kill {children.tail(killed, 200)}"
         time.sleep(1.0)
     # 終了済みの会話の破棄は一覧の整理で、失敗しても担当は動かない。  # pyfltr: allow-comment
     children.atk(["agents", "stop", "--arguments", target], session_id=session)
-    return True, f"担当の終了を確かめた（{status or '消失'}）"
+    return "ok", f"担当の終了を確かめた（{status or '消失'}）"
 
 
-def _finish(lane: m.Lane, effect: m.FinishLane, session: str) -> Outcome:
-    if effect.outcome == "adopted":
+def _finish(lane: m.Lane, op: m.FinishLane, session: str) -> Outcome:
+    if op.outcome == "adopted":
         return _delete(lane, session)
-    returned = children.atk(["wi", "return-to-inbox", *lane.wis], session_id=session)
-    # 終了コードではなくキューの実物で決める。再実行で既にinboxへ戻っていても成功に収束する。  # pyfltr: allow-comment
+    # WIごとにキューの実物と照合し、このスケジューラーがまだ持つものだけを返す。  # pyfltr: allow-comment
+    held = sorted(name for name in lane.wis if name in _held(session))
+    returned = children.atk(["wi", "return-to-inbox", *held], session_id=session) if held else None
     queue = observe.read_queue()
     rows = {row.file: row for row in queue.rows}
-    held = sorted(name for name in lane.wis if (row := rows.get(name)) is not None and row.state == "processing")
+    kept = sorted(
+        name for name in lane.wis if (row := rows.get(name)) is not None and row.state == "processing" and row.owner == session
+    )
     missing = sorted(set(lane.wis) - rows.keys())
-    if held or missing:
+    if kept or missing:
         problems = "、".join(queue.problems)[:200]
-        detail = f"処理中: {held}、キューに無い: {missing}、{problems}"
-        return False, f"WIを受付へ戻したと確かめられない（{detail}）: {children.tail(returned, 200)}"
-    return True, "WIをinboxへ戻した。成果を残すため作業ツリーとbranchは保持する"
+        tail = children.tail(returned, 200) if returned is not None else ""
+        return "failed", f"WIを受付へ戻したと確かめられない（処理中: {kept}、キューに無い: {missing}、{problems}）: {tail}"
+    return "ok", f"WIを受付へ戻した（今回返した: {held}）。成果を残すため作業ツリーとbranchは保持する"
 
 
 def _delete(lane: m.Lane, session: str) -> Outcome:
-    """所有登録・worktree・branchを回収する。登録を消した後に止まった再実行も成功に収束する。  pyfltr: allow-comment"""
+    """所有登録・worktree・branchを回収する。実パス・Git登録・branchの3つの消失で成功とする。  pyfltr: allow-comment"""
     resources = lane.resources
     if resources is None:
-        return False, "回収の対象（所有登録）が記録に無い"
+        return "failed", "回収の対象（所有登録）が記録に無い"
     deleted = ""
     if pathlib.Path(resources.record_path).exists():
         result = children.atk(["lane", "delete", "--session-id", session, "--lane", lane.lane_id], session_id=session)
         if result.returncode != 0:
-            return False, children.tail(result)
+            return "failed", children.tail(result)
         deleted = "所有登録を消し、"
     repo = pathlib.Path(resources.repo_path)
-    left = [
-        *([f"worktree {resources.worktree}"] if resources.worktree in lane_records.worktrees(repo) else []),
-        *([f"branch {resources.branch}"] if resources.branch in lane_records.branches(repo) else []),
-    ]
-    if left:
-        return False, f"所有登録は無いが資源が残る: {'、'.join(left)}"
-    return True, f"{deleted}worktreeとbranchの消失を確かめた"
+    record = {
+        "repo": resources.repo_path,
+        "worktree": resources.worktree,
+        "branch": resources.branch,
+        "common_dir": lane_records.common(repo),
+    }
+    left = lane_records.resource_state(record)
+    if not left.absent:
+        names = {"worktree_path": "実ディレクトリ", "worktree_registered": "Gitのworktree登録", "branch": "branch"}
+        remains = "、".join(name for key, name in names.items() if getattr(left, key))
+        return "failed", f"所有登録は無いが資源が残る（{remains}）: {resources.worktree}、{resources.branch}"
+    return "ok", f"{deleted}作業ツリーの実パス・Git登録・branchの消失を確かめた"
 
 
 def _contract(lane: m.Lane) -> str:

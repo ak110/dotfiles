@@ -22,7 +22,7 @@ import uuid
 from filelock import FileLock, Timeout
 
 from agent_toolkit._atk import lane_report, outcome
-from agent_toolkit._atk.loop import capacity, effects, judgment_runs, machine, observe, publications, sessions
+from agent_toolkit._atk.loop import capacity, effects, judgment_runs, lanes, machine, observe, publications, sessions
 from agent_toolkit._atk.loop import model as m
 from agent_toolkit._atk.loop import store as loop_store
 from agent_toolkit._atk.run_skill_batch_evidence import plugin_version
@@ -246,12 +246,22 @@ class _Runner:
 
     def _execute(self) -> None:
         for _ in range(_EFFECTS_PER_CYCLE):
-            if not self.store.state.outbox:
+            if self.store.state.outbox:
+                effect = next(iter(self.store.state.outbox.values()))
+                self.store.record(f"start:{effect.effect_id}", m.EffectStarted(effect_id=effect.effect_id))
+                ok, detail = effects.execute(effect, self.store)
+                finished = m.EffectFinished(effect_id=effect.effect_id, ok=ok, detail=detail)
+                self.store.record(f"finish:{effect.effect_id}", finished)
+                continue
+            # レーンは積んだ作用を持たず、状態から次の1操作を決めて実行する（照合型）。  # pyfltr: allow-comment
+            op = next((op for lane in self.store.state.lanes.values() if (op := machine.lane_op(lane)) is not None), None)
+            if op is None:
                 return
-            effect = next(iter(self.store.state.outbox.values()))
-            self.store.record(f"start:{effect.effect_id}", m.EffectStarted(effect_id=effect.effect_id))
-            ok, detail = effects.execute(effect, self.store)
-            self.store.record(f"finish:{effect.effect_id}", m.EffectFinished(effect_id=effect.effect_id, ok=ok, detail=detail))
+            outcome, detail = lanes.execute(op, self.store.state)
+            body = m.LaneOpFinished(
+                lane_id=op.lane_id, lane_uid=op.lane_uid, generation=op.generation, op=op.kind, outcome=outcome, detail=detail
+            )
+            self.store.record(f"op:{op.lane_uid}:{self.store.state.last_seq}", body)
 
     def _reconcile(self) -> None:
         for effect in list(self.store.state.inflight.values()):
