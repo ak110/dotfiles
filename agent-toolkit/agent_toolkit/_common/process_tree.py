@@ -644,6 +644,17 @@ def _exited(process: psutil.Process) -> bool:
         return False
 
 
+def _known_ended(known: list[psutil.Process]) -> bool:
+    for target in known:
+        try:
+            target.wait(timeout=RECLAIM_TIMEOUT_SECONDS)
+        except psutil.NoSuchProcess:
+            continue
+        except psutil.TimeoutExpired, psutil.Error, OSError:
+            return False
+    return True
+
+
 def _stop_abandoned(
     process: subprocess.Popen[Any], *, known: list[psutil.Process], pins: ProcessIdentityPins, group: _OwnedGroup | None
 ) -> ReclaimError | None:
@@ -654,6 +665,10 @@ def _stop_abandoned(
     取消でも孫の終了を確かめられなければ`ReclaimError`を返し、呼び出し元は通常の取消の完了と区別して送出する。
     """
     group_failure = None if group is None else group.stop(process, context="run_with_timeout")
+    if group is not None and group_failure is None and sys.platform == "win32" and _known_ended(known):
+        # Windowsのpsutilは終了直後のプロセスを実行中と報告し、終了した親の世代も保持できない。  pyfltr: allow-comment
+        # Jobの所属数0を確かめた後は、観測済みの子孫の終了をプロセスのhandleの待機で確かめる。  pyfltr: allow-comment
+        return None if _reap_owned_child(process) else stop_owned_process(process, context="run_with_timeout")
     # グループを止め終えたら、出力を保持する子孫は残らない。起点と観測済みの子孫だけを回収する。  pyfltr: allow-comment
     output_open = group is None or group_failure is not None
     failure = stop_owned_process(process, context="run_with_timeout", known=known, pins=pins, output_open=output_open)
