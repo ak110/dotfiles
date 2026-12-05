@@ -9,7 +9,7 @@ import os
 import pathlib
 import re
 import typing
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 
 from agent_toolkit._atk import lane_activity as _lane_activity
 from agent_toolkit._atk import lane_launch_cache, lane_prepare_outputs, lane_retirement
@@ -105,38 +105,59 @@ def _cache_file(root: pathlib.Path, relative: pathlib.Path) -> bool:
 
 
 _TEST_IMPACT_RECORDS = pathlib.Path(".testscope")
-_TESTSCOPE_FILES: tuple[tuple[str, type, frozenset[str]], ...] = (
-    ("map.json", dict, frozenset({"version", "created", "commit", "python", "snap", "deps", "tests", "pkgs", "dur"})),
-    ("lastfailed.json", list, frozenset()),
-    ("last-selection.json", dict, frozenset({"changed", "unobserved", "full", "selected"})),
-    ("ai-cache.json", dict, frozenset({"key", "result"})),
-    (r"shard-[A-Za-z0-9_]+\.json", dict, frozenset({"deps", "tests", "dur"})),
-    (r"tmp/[A-Za-z0-9_]+/\d+/\d+-\d+\.json", dict, frozenset({"funcs", "files", "dirs", "pkgs"})),
+_HEX64 = re.compile(r"[0-9a-f]{64}")
+
+
+def _keys(*keys: str) -> Callable[[object], bool]:
+    return lambda content: isinstance(content, dict) and content.keys() == set(keys)
+
+
+def _strings(content: object) -> typing.TypeIs[list[str]]:
+    return isinstance(content, list) and all(isinstance(item, str) for item in content)
+
+
+_IMPACT_RECORD_FILES: tuple[tuple[str, Callable[[object], bool]], ...] = (
+    ("map.json", _keys("version", "created", "commit", "python", "snap", "deps", "tests", "pkgs", "dur")),
+    ("lastfailed.json", _strings),
+    ("last-selection.json", _keys("changed", "unobserved", "full", "selected")),
+    ("ai-cache.json", _keys("key", "result")),
+    (r"shard-[A-Za-z0-9_]+\.json", _keys("deps", "tests", "dur")),
+    (r"tmp/[A-Za-z0-9_]+/\d+/\d+-\d+\.json", _keys("funcs", "files", "dirs", "pkgs")),
+    ("pyfltr.json", lambda content: _strings(content) and len(content) == 2 and all(map(_HEX64.fullmatch, content))),
+    (
+        "boundary.json",
+        lambda content: isinstance(content, dict) and _keys("version", "nodes")(content) and _strings(content["nodes"]),
+    ),
+    (r"boundary-[A-Za-z0-9_]+\.json", _strings),
+    ("modes.json", lambda content: isinstance(content, dict) and all(isinstance(v, str) for v in content.values())),
 )
-"""testscope 0.4.2が`.testscope/`へ書くファイルの名前と、JSONの型・キー。  pyfltr: allow-comment"""
+"""`.testscope/`へ書かれる記録の名前とJSONの形。  pyfltr: allow-comment
+
+testscope 0.4.2（plugin.py・_boot/sitecustomize.py）、pyfltr 3.34.3（command/pytest_impact.py）、
+本リポジトリの試験補助（_testing/impact_boundary.py）の実装から写した。pyfltr.lockは空のロックファイルである。
+"""
 
 
 def _raise(error: OSError) -> typing.Never:
     raise error
 
 
-def _testscope_file(path: pathlib.Path, relative: str) -> bool:
-    for pattern, kind, keys in _TESTSCOPE_FILES:
+def _impact_record(path: pathlib.Path, relative: str) -> bool:
+    if relative == "pyfltr.lock":
+        return path.stat().st_size == 0
+    for pattern, valid in _IMPACT_RECORD_FILES:
         if re.fullmatch(pattern, relative):
             try:
-                content = json.loads(path.read_text(encoding="utf-8"))
+                return valid(json.loads(path.read_text(encoding="utf-8")))
             except UnicodeError, ValueError:
                 return False
-            if kind is list:
-                return isinstance(content, list) and all(isinstance(item, str) for item in content)
-            return isinstance(content, dict) and content.keys() == keys
     return False
 
 
 def _test_impact_records(path: pathlib.Path) -> bool:
-    """testscopeの依存の記録か。testscopeが書く名前と形のファイルだけから成る時に限る。  pyfltr: allow-comment
+    """試験の影響範囲の記録か。testscope・pyfltr・試験補助が書く名前と形のファイルだけから成る時に限る。  pyfltr: allow-comment
 
-    testscopeは置き場をCACHEDIR.TAGで印さないため、書くファイルの名前とJSONのキーで同定する。
+    testscopeは置き場をCACHEDIR.TAGで印さないため、書くファイルの名前とJSONの形で同定する。
     手書きのJSONや他の道具のファイルが1つでもあれば保持する。
     """
     for directory, folders, files in path.walk(on_error=_raise):
@@ -144,7 +165,7 @@ def _test_impact_records(path: pathlib.Path) -> bool:
             return False
         for name in files:
             file = directory / name
-            if file.is_symlink() or not file.is_file() or not _testscope_file(file, file.relative_to(path).as_posix()):
+            if file.is_symlink() or not file.is_file() or not _impact_record(file, file.relative_to(path).as_posix()):
                 return False
     return True
 

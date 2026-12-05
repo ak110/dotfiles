@@ -406,7 +406,7 @@ def test_selected_lane_retains_unknown_ignored_directory(tmp_path, monkeypatch, 
 
 
 def _testscope_records(root: pathlib.Path) -> pathlib.Path:
-    """testscope 0.4.2が記録の実行で`.testscope/`へ書くファイルを、同じ名前とキーで置く。  pyfltr: allow-comment"""
+    """testscope・pyfltr・試験補助が記録の実行で`.testscope/`へ書くファイルを、同じ名前と形で置く。  pyfltr: allow-comment"""
     records = root / ".testscope"
     (records / "tmp" / "gw0" / "1").mkdir(parents=True)
     contents: dict[str, object] = {
@@ -426,14 +426,28 @@ def _testscope_records(root: pathlib.Path) -> pathlib.Path:
         "ai-cache.json": {"key": "k", "result": {"add": [], "info": {}}},
         "shard-gw0.json": {"deps": [], "tests": {}, "dur": {}},
         "tmp/gw0/1/123-4.json": {"funcs": [], "files": [], "dirs": [], "pkgs": []},
+        "pyfltr.json": ["a" * 64, "b" * 64],
+        "boundary.json": {"version": 2, "nodes": ["tests/test_a.py::test_a"]},
+        "boundary-gw0.json": [],
+        "modes.json": {"tests/test_a.py": "100644"},
     }
     for name, content in contents.items():
         (records / name).write_text(json.dumps(content), encoding="utf-8")
+    (records / "pyfltr.lock").write_bytes(b"")
     return records
 
 
 @pytest.mark.parametrize(
-    "kind", ["testscope", "testscope-note", "testscope-edited", "compiled-catalog", "same-stem-config", "named-config"]
+    "kind",
+    [
+        "testscope",
+        "testscope-note",
+        "testscope-edited",
+        "pyfltr-edited",
+        "compiled-catalog",
+        "same-stem-config",
+        "named-config",
+    ],
 )
 @pytest.mark.cpu_limit(2.0, reason="統合済みレーンを実Gitの無視規則と公開CLIで削除か保持する。")
 def test_integrated_lane_removes_test_records_and_keeps_unidentified_data(tmp_path, monkeypatch, capsys, idle_lane, kind):
@@ -451,6 +465,7 @@ def test_integrated_lane_removes_test_records_and_keeps_unidentified_data(tmp_pa
         "testscope": (None, ""),
         "testscope-note": (records / "notes.json", ".testscope/"),
         "testscope-edited": (records / "lastfailed.json", ".testscope/"),
+        "pyfltr-edited": (records / "pyfltr.json", ".testscope/"),
         "compiled-catalog": (locales / "messages.mo", "tests/fixtures/locales/ja/LC_MESSAGES/messages.mo"),
         "same-stem-config": (root / "settings.json", "settings.json"),
         "named-config": (root / "settings.yaml", "settings.yaml"),
