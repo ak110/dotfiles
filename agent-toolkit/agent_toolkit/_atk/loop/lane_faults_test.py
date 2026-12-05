@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import typing
 
+import pytest
+
 from agent_toolkit._atk.loop import lane_rules, machine, work
 from agent_toolkit._atk.loop import model as m
 
@@ -125,6 +127,67 @@ def test_failed_stop_never_returns_the_wis_and_resuming_restarts_only_the_closin
     assert next_op(retried) == "stop_worker"
     finishing = run(retried, "stop_worker").state
     assert next_op(finishing) == "finish_lane"
+
+
+def _stalled_closing() -> m.LoopState:
+    """打ち切りの回収で、WIを返す処置に再試行の上限まで失敗して判断へ上申したレーン。  pyfltr: allow-comment"""
+    closing = step(accept_pending(state(lane(P.INTEGRATION_REVIEW)), ABANDON), judged(ABANDON)).state
+    finishing = run(closing, "stop_worker").state
+    for _ in range(lane_rules.ATTEMPTS + 1):
+        finishing = run(finishing, "finish_lane", "failed", "WIの処置先を確かめられない").state
+    return finishing
+
+
+@pytest.mark.parametrize("action", ["abandon_lane", "retry"])
+def test_the_same_stall_after_a_judgment_goes_to_the_user_instead_of_another_judgment(action: str) -> None:
+    """euryaleの試走: 回収の失敗に判断がabandon_lane（回収のやり直し）を選び続けた。  pyfltr: allow-comment"""
+    stalled = _stalled_closing()
+    (pending,) = stalled.judgments.values()
+    again = step(stalled, judged({"action": action, "reason": "打ち切る"}, pending.judgment_id)).state
+    assert again.lanes["lane-01"].phase is P.CLOSING
+    finishing = run(again, "stop_worker").state
+    for _ in range(lane_rules.ATTEMPTS):
+        finishing = run(finishing, "finish_lane", "failed", "WIの処置先を確かめられない").state
+    asked = run(finishing, "finish_lane", "failed", "WIの処置先を確かめられない")
+    held = asked.state.lanes["lane-01"]
+    assert (held.phase, held.resume_phase) == (P.ESCALATED, P.CLOSING)
+    assert asked.state.judgments == {}
+    (line,) = asked.state.escalations.values()
+    assert "finish_lane_failed" in line.question
+    resumed = step(asked.state, _resume(held)).state
+    assert next_op(resumed) == "stop_worker"
+    closed = run(run(resumed, "stop_worker").state, "finish_lane").state
+    assert "lane-01" not in closed.lanes
+
+
+def test_a_stall_in_another_phase_is_judged_again() -> None:
+    """同じ原因でも、相が進んだ後の止まり方は新しい止まり方として判断へ回す。  pyfltr: allow-comment"""
+    working = lane(P.PLANNING, attempts=lane_rules.ATTEMPTS, session_ended=True)
+    stalled = run(state(working), "start_worker", "failed", "起動できない").state
+    (pending,) = stalled.judgments.values()
+    resumed = step(stalled, judged({"action": "retry", "reason": "再試行"}, pending.judgment_id)).state
+    assert resumed.lanes["lane-01"].judged_stall == ("start_worker_failed", P.PLANNING)
+    started = run(resumed, "start_worker", detail="s-2").state
+    report = m.LaneReport(lane_id="lane-01", phase="plan_ready", head=HEAD, summary="計画")
+    facts = m.ReportFacts(head_is_tip=True)
+    moved = step(started, m.LaneReported(lane_id="lane-01", file="r.json", report=report, facts=facts)).state
+    assert moved.lanes["lane-01"].phase is P.PLAN_REVIEW and moved.lanes["lane-01"].judged_stall is None
+
+
+def test_a_stall_of_a_paused_lane_goes_to_the_user() -> None:
+    """一時停止中の統合の報告で止まったレーンを判断へ回すと、判断の再試行が一時停止を解く。  pyfltr: allow-comment"""
+    paused = lane(P.ESCALATED, resume_phase=P.INTEGRATING, paused=True, approved_head=HEAD, stopped=True)
+    report = m.LaneReport(lane_id="lane-01", phase="integrated", head=OTHER, summary="統合", integrated_head=OTHER)
+    facts = m.ReportFacts(head_is_tip=True, integrated_contained=True)
+    reported = step(state(paused), m.LaneReported(lane_id="lane-01", file="1.json", report=report, facts=facts))
+    held = reported.state.lanes["lane-01"]
+    assert held.paused and held.phase is P.ESCALATED and reported.state.judgments == {}
+    assert len(reported.state.escalations) == 1
+
+
+def _resume(target: m.Lane) -> m.RequestReceived:
+    action = m.ResumeLane(kind="resume_lane", lane_id=target.lane_id)
+    return m.RequestReceived(request=m.Request(request_id="q2", at=NOW, kind="action", action=action, lane=target.ref()))
 
 
 def _abandon(target: m.Lane) -> m.RequestReceived:

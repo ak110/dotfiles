@@ -48,6 +48,8 @@ class World:
     deliveries: dict[str, str] = dataclasses.field(default_factory=dict)
     received: list[tuple[str, str, str | None, str]] = dataclasses.field(default_factory=list)
     integrated: set[str] = dataclasses.field(default_factory=set)
+    settled: dict[str, str] = dataclasses.field(default_factory=dict)
+    """担当が統合とともに処置してキューを離れたWI（WI名→状態）。  pyfltr: allow-comment"""
     journal: list[dict[str, typing.Any]] = dataclasses.field(default_factory=list)
     records: dict[str, dict[str, typing.Any]] = dataclasses.field(default_factory=dict)
     """スケジューラーの会話が持つレーンの所有登録（lane_id→登録）。`atk lane create`が作る。  pyfltr: allow-comment"""
@@ -79,6 +81,7 @@ class World:
             sorted(self.deliveries.items()),
             sorted(self.received),
             sorted(self.integrated),
+            sorted(self.settled.items()),
             self.journal,
             sorted((lane_id, record["ready"]) for lane_id, record in self.records.items()),
         ]
@@ -293,6 +296,10 @@ class Server:
                 self.world.queue[name] = ("inbox", None)
         self.crash_point()
         return _done({})
+
+
+def settled_states(world: World, names: typing.Collection[str]) -> dict[str, str]:
+    return {name: state for name, state in world.settled.items() if name in names}
 
 
 def queue_snapshot(world: World) -> m.QueueSnapshot:

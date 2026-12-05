@@ -20,6 +20,7 @@ from agent_toolkit._atk import config_settings, lane_records
 from agent_toolkit._atk.loop import children, lane_rules, launches, observe, sessions
 from agent_toolkit._atk.loop import model as m
 from agent_toolkit._atk.loop import store as loop_store
+from agent_toolkit._atk.wi.constants import WI_STATE_ADOPTED, WI_STATE_HOLD, WI_STATE_REJECTED
 from agent_toolkit._git import command as git_command
 
 Outcome = tuple[typing.Literal["ok", "failed", "gone", "unconfirmed", "refused", "pending", "retained"], str]
@@ -299,27 +300,34 @@ def _finish(lane: m.Lane, op: m.FinishLane, session: str) -> Outcome:
     returned = children.atk(["wi", "return-to-inbox", *held], session_id=session, timeout=_WI_SECONDS) if held else None
     queue = observe.read_queue()
     rows = {row.file: row for row in queue.rows}
+    # キューに無いWIは、担当が統合とともに処置した（採用・却下・保留）かをWIの状態で確かめる。  # pyfltr: allow-comment
+    settled = observe.settled_states({name for name in lane.wis if name not in rows})
     found: dict[str, list[str]] = {}
     for name in lane.wis:
-        found.setdefault(_disposition(rows.get(name), session), []).append(name)
-    if found.keys() - {"受付", "別の担当が取得"}:
+        found.setdefault(_disposition(rows.get(name), settled.get(name), session), []).append(name)
+    if found.keys() - _DISPOSED:
         problems = "、".join(queue.problems)[:200]
         tail = children.tail(returned, 200) if returned is not None else ""
         listed = "、".join(f"{kind}: {names}" for kind, names in found.items())
         return "failed", f"WIの処置先を確かめられない（{listed}。{problems}）: {tail}"
-    taken = f"、別の担当が取得済み: {found['別の担当が取得']}" if "別の担当が取得" in found else ""
-    return "ok", f"WIを受付へ戻した（今回返した: {held}{taken}）。成果を残すため作業ツリーとbranchは保持する"
+    others = "".join(f"、{kind}: {names}" for kind, names in found.items() if kind != "受付")
+    return "ok", f"WIの処置を確かめた（今回受付へ返した: {held}{others}）。成果を残すため作業ツリーとbranchは保持する"
 
 
-def _disposition(row: m.QueueRow | None, session: str) -> str:
-    """返却後のWIの所在。受付と、別の担当の正当な取得だけを処置済みとする。  pyfltr: allow-comment"""
+# WIの処置（採用・却下・保留）は担当が統合とともに行い、スケジューラーはまだ持つWIを返すだけである。  # pyfltr: allow-comment
+_SETTLED = {WI_STATE_HOLD: "担当が保留済み", WI_STATE_ADOPTED: "担当が採用済み", WI_STATE_REJECTED: "担当が却下済み"}
+_DISPOSED = {"受付", "別の担当が取得済み", *_SETTLED.values()}
+
+
+def _disposition(row: m.QueueRow | None, settled: str | None, session: str) -> str:
+    """返却後のWIの所在。受付、別の担当の正当な取得、担当による処置だけを処置済みとする。  pyfltr: allow-comment"""
     if row is None:
-        return "キューに無い"
+        return _SETTLED.get(settled or "", "キューに無い")
     if row.state != "processing":
         return "受付"
     if row.owner is None:
         return "所有者不明の処理中"
-    return "処理中のまま" if row.owner == session else "別の担当が取得"
+    return "処理中のまま" if row.owner == session else "別の担当が取得済み"
 
 
 def _delete(lane: m.Lane, session: str) -> Outcome:

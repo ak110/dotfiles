@@ -20,6 +20,7 @@ from agent_toolkit._atk.loop import children, lanes, machine, observe, reports, 
 from agent_toolkit._atk.loop import model as m
 from agent_toolkit._atk.loop import store as loop_store
 from agent_toolkit._testing.lane_agents_support import Agents
+from agent_toolkit._testing.wi_entry_files import write_awi
 
 NOW = 1_800_000_000.0
 HEAD = "a" * 40
@@ -185,6 +186,32 @@ def test_returning_tells_a_wi_taken_by_another_from_one_whose_owner_is_unknown(
 def test_returning_wis_fails_when_the_queue_cannot_confirm(monkeypatch, rows: dict, problems: tuple) -> None:
     Queue(monkeypatch, {} if problems else rows, problems)
     assert _run(m.FinishLane(outcome="returned", **T), _closing("w.md"))[0] == "failed"
+
+
+@pytest.mark.parametrize("settled", ["adopted", "rejected", "hold"])
+def test_returning_accepts_a_wi_the_worker_settled_with_its_integration(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, settled: str
+) -> None:
+    """euryaleの試走: 担当が統合とともに採用したWIを、打ち切りの回収が処置先不明として失敗し続けた。  pyfltr: allow-comment
+
+    WIは実物のprivate-notesの配置で終了状態にあり、キューには無い。返却はキューに残るWIだけに行う。
+    """
+    notes = tmp_path / "private-notes"
+    write_awi(notes, "20261130-182214-001.md", state=settled)
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    queue = Queue(monkeypatch, {"b.md": HELD})
+    result, detail = _run(m.FinishLane(outcome="returned", **T), _closing("20261130-182214-001.md", "b.md"))
+    assert (result, queue.returned) == ("ok", [["b.md"]])
+    assert "20261130-182214-001.md" in detail and "担当が" in detail
+
+
+def test_returning_still_fails_for_a_wi_found_nowhere(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+    notes = tmp_path / "private-notes"
+    write_awi(notes, "20261130-000000-001.md", state="adopted")
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    Queue(monkeypatch, {})
+    result, detail = _run(m.FinishLane(outcome="returned", **T), _closing("20261130-182214-001.md"))
+    assert result == "failed" and "キューに無い" in detail
 
 
 def _git(cwd: pathlib.Path, *args: str) -> str:

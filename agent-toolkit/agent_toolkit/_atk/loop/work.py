@@ -95,6 +95,8 @@ class Work:
             "order": lane.order if held else None,
             "nudge": lane.nudge if held else None,
         }
+        if lane.judged_stall is not None and not held and phase is not lane.judged_stall[1]:
+            update["judged_stall"] = None
         if lane.phase is m.LanePhase.ESCALATED and not held:
             update["resume_phase"] = None
             self.update(escalations={k: v for k, v in self.state.escalations.items() if v.lane_id != lane.lane_id})
@@ -228,9 +230,20 @@ class Work:
             self.judge("escalate", lane.lane_id if lane else "loop", build)
 
     def stall(self, lane: m.Lane, problem: str, detail: str) -> None:
+        """レーンを止めて判断へ上申する。判断の処置の後も同じ相で同じ原因で止まればユーザーへ上申する。  pyfltr: allow-comment
+
+        判断は外部の状態を変えられないので、同じ止まり方への再試行や打ち切り（回収中では回収のやり直し）を繰り返させない。
+        一時停止中のレーンも判断の再試行が一時停止を解くので、ユーザーへ上申する。
+        """
         resume = lane.resume_phase if lane.phase is m.LanePhase.ESCALATED else lane.phase
-        moved = self.move(lane, m.LanePhase.ESCALATED, resume_phase=resume, attempts=lane.attempts)
         self.lane_settled(lane.lane_id, ok=False, detail=f"レーンが止まった: {detail[:200]}")
+        seen = (problem, resume) if resume is not None else None
+        if lane.paused or (seen is not None and lane.judged_stall == seen):
+            moved = self.move(lane, m.LanePhase.ESCALATED, resume_phase=resume, attempts=lane.attempts)
+            why = "一時停止中に" if lane.paused else "判断の処置の後も"
+            self.ask_user(moved, f"{why}{resume}が{problem}で止まった。原因を解いて再開する: {detail[:300]}")
+            return
+        moved = self.move(lane, m.LanePhase.ESCALATED, resume_phase=resume, attempts=lane.attempts, judged_stall=seen)
         self.escalate(moved, problem, detail)
         self.publish("escalation", f"{report_id_at(self.now)}-{slug(lane.lane_id)}-{self.event.seq}")
 

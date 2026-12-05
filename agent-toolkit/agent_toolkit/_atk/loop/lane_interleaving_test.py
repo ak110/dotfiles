@@ -35,6 +35,7 @@ from agent_toolkit._testing.lane_interleaving_world import (
     Server,
     World,
     queue_snapshot,
+    settled_states,
 )
 
 P = m.LanePhase
@@ -231,6 +232,7 @@ def _world_server(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> No
     monkeypatch.setattr(lanes, "lane_directory", lambda lane_id: tmp_path / "lanes" / lane_id)
     monkeypatch.setattr(lanes, "_fresh", lambda lane: {"cwd": str(tmp_path), "lane": lane.lane_id})
     monkeypatch.setattr(observe, "read_queue", lambda: queue_snapshot(CURRENT[0][0]))
+    monkeypatch.setattr(observe, "settled_states", lambda names: settled_states(CURRENT[0][0], names))
     absent = types.SimpleNamespace(absent=True)
     monkeypatch.setattr(lanes.lane_records, "common", lambda _repo: "/repo/.git")
     monkeypatch.setattr(lanes.lane_records, "resource_state", lambda _record: absent)
@@ -459,6 +461,14 @@ CONTROLS: dict[str, tuple[str, int, str, typing.Any, str, list[tuple[str, str]]]
         "_lane_report",
         [('if phase is m.LanePhase.LAUNCHING and report.phase in ("plan_ready", "blocked"):', "if False:")],
     ),
+    "stall-judged-again": (
+        "handoff",
+        1,
+        "judged-once",
+        work.Work,
+        "stall",
+        [("if lane.paused or (seen is not None and lane.judged_stall == seen):", "if lane.paused:")],
+    ),
     "undelivered-nudge-dropped": (
         "handoff",
         2,
@@ -469,12 +479,24 @@ CONTROLS: dict[str, tuple[str, int, str, typing.Any, str, list[tuple[str, str]]]
     ),
 }
 
+# 1つの対照で併せて戻す修正。同じ止まり方の繰り返しは、採用済みのWIを認めない回収の失敗で起きる。  # pyfltr: allow-comment
+ALSO: dict[str, list[tuple[typing.Any, str, list[tuple[str, str]]]]] = {
+    "paused-stop-failure-judged": [
+        (work.Work, "stall", [("if lane.paused or (seen", "if (seen")]),
+    ],
+    "stall-judged-again": [
+        (lanes, "_disposition", [('return _SETTLED.get(settled or "", "キューに無い")', 'return "キューに無い"')]),
+    ],
+}
+
 
 @pytest.mark.cpu_limit(3.0, reason="陰性対照は最初の反例で止まる。最大のescalated-end-droppedは約5,500状態を列挙する")
 @pytest.mark.parametrize("control", sorted(CONTROLS))
 def test_the_check_fails_when_a_fix_is_reverted(monkeypatch: pytest.MonkeyPatch, control: str) -> None:
     scenario, faults, violation, owner, name, edits = CONTROLS[control]
     _mutate(monkeypatch, owner, name, edits)
+    for also in ALSO.get(control, ()):
+        _mutate(monkeypatch, *also)
     result = explore(SCENARIOS[scenario](Budget(faults, 1)))
     assert result.counterexample is not None, f"{control}: 反例が無い（{result.states}状態）"
     print(f"{control}: {result.counterexample[0]}（{result.states}状態）: {' / '.join(result.counterexample[1])}")
