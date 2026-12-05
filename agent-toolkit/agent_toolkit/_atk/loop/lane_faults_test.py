@@ -38,10 +38,7 @@ def run(before: m.LoopState, kind: str, outcome: typing.Any = "ok", detail: str 
     """レーンの次の操作が`kind`であることを確かめ、その結果を畳み込む（runnerと同じ順）。  pyfltr: allow-comment"""
     op = lane_rules.lane_op(before.lanes["lane-01"])
     assert op is not None and op.kind == kind
-    done = m.LaneOpFinished(
-        lane_id=op.lane_id, lane_uid=op.lane_uid, generation=op.generation, op=op.kind, outcome=outcome, detail=detail
-    )
-    return step(before, done)
+    return step(before, lane_rules.finished(op, outcome, detail))
 
 
 def kinds(value: m.LoopState) -> list[str]:
@@ -63,15 +60,7 @@ def drive(before: m.LoopState, execute: typing.Callable[[m.LaneOp, m.Lane], tupl
         if op is None:
             return current
         outcome, detail = execute(op, current.lanes[op.lane_id])
-        done = m.LaneOpFinished(
-            lane_id=op.lane_id,
-            lane_uid=op.lane_uid,
-            generation=op.generation,
-            op=op.kind,
-            outcome=typing.cast(typing.Any, outcome),
-            detail=detail,
-        )
-        current = step(current, done).state
+        current = step(current, lane_rules.finished(op, outcome, detail)).state
     raise AssertionError("レーンの操作が収束しない")
 
 

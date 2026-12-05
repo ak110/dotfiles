@@ -314,7 +314,7 @@ LANE_TABLE = [
     (
         "統合の相で起動し直した担当へは、前任が受けた統合許可を同じ配送IDで送る",
         state(lane(P.INTEGRATING, session_ended=True, order=PERMIT)),
-        op_done("start_worker", detail="s-2"),
+        op_done("start_worker", detail="s-2", subject="s-1"),
         P.INTEGRATING,
         ["send_to_lane"],
     ),

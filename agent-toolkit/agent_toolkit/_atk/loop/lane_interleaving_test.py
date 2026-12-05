@@ -168,9 +168,14 @@ _LAUNCHES = {
 }
 REACHED: dict[str, set[str]] = {
     "launch": _COMMON | _LAUNCHES | {"*.start_worker[unknown_launched,continue]->unconfirmed", "*.start_worker[]->refused"},
-    "handoff": _COMMON | _LAUNCHES | {"server.settles[handoff-*->started]"},
+    "handoff": _COMMON | _LAUNCHES | {"server.settles[handoff-*->started]", "*.stop_worker[held]"},
     "permits": _COMMON,
-    "paused": {"*.stop_worker[still_running,continue]->failed", "*.stop_worker[stopped,continue]->ok"},
+    "paused": {
+        "*.stop_worker[still_running,continue]->failed",
+        "*.stop_worker[stopped,continue]->ok",
+        "*.stop_worker[held]",
+        "*.stop_worker.returns[stopped,continue]->ok",
+    },
 }
 MODE = "all" if os.environ.get("AGENT_TOOLKIT_LANE_MACHINE_INTERLEAVINGS") == "all" else "ci"
 

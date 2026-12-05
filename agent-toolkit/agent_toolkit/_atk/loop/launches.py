@@ -23,6 +23,8 @@ from agent_toolkit._atk.loop import children
 
 State = Literal["not_found", "pending", "started", "failed", "unknown"]
 _STATES: frozenset[str] = frozenset({"not_found", "pending", "started", "failed", "unknown"})
+# 受付と照会は起動の完了を待たないので、agents_serverの応答の上限を使う。  # pyfltr: allow-comment
+_QUERY_SECONDS = 60
 
 
 @dataclasses.dataclass(frozen=True)
@@ -68,7 +70,9 @@ def _submit(scheduler_id: str, rid: str, arguments: Callable[[], dict[str, Any]]
         path = directory / f"start-{rid}.json"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps({"request_id": rid, "arguments": arguments()}, ensure_ascii=False), encoding="utf-8")
-        submitted = children.atk(["agents", "start-submit", "--arguments-file", str(path)], session_id=scheduler_id)
+        submitted = children.atk(
+            ["agents", "start-submit", "--arguments-file", str(path)], session_id=scheduler_id, timeout=_QUERY_SECONDS
+        )
         # 受付の応答を失っても、受け付けたかは同じ要求IDの記録で決める。  # pyfltr: allow-comment
         current = _status(scheduler_id, rid)
         if current.state == "not_found":
@@ -82,7 +86,7 @@ def _handoff_id(predecessor: str) -> str:
 
 def _status(scheduler_id: str, rid: str) -> Launch:
     arguments = json.dumps({"request_id": rid})
-    result = children.atk(["agents", "start-status", "--arguments", arguments], session_id=scheduler_id, timeout=60)
+    result = children.atk(["agents", "start-status", "--arguments", arguments], session_id=scheduler_id, timeout=_QUERY_SECONDS)
     if result.returncode != 0:
         raise ValueError(f"起動の記録を照会できない（{rid}）: {children.tail(result, 300)}")
     return _parse(rid, children.json_output(result))

@@ -32,6 +32,8 @@ from agent_toolkit._plan.locations import private_notes_root
 PLUGIN_ROOT = children.PLUGIN_ROOT
 TIMEOUT_SECONDS = 900
 _GRACE_SECONDS = 120
+_STOP_SECONDS = 1.0
+_REAP_SECONDS = 1.0
 _handles: dict[str, subprocess.Popen[bytes]] = {}
 
 
@@ -157,10 +159,11 @@ def _kill(judgment_id: str) -> None:
             return
     except KeyError, TypeError, ValueError, psutil.Error:
         return
-    process_tree.stop_tree(root)
+    # 期限切れの回収は周期のスレッドで動くので、待ちを`jobs.CYCLE_CALL_SECONDS`に収める。  # pyfltr: allow-comment
+    process_tree.stop_tree(root, timeout=_STOP_SECONDS)
     if handle is not None:
         with contextlib.suppress(subprocess.TimeoutExpired):
-            handle.wait(timeout=10)
+            handle.wait(timeout=_REAP_SECONDS)
 
 
 def _log_tail(judgment_id: str) -> str:

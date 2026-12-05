@@ -1,7 +1,10 @@
 """常駐スケジューラーの前景の実行。ロック、周期、作用の実行を担う。  pyfltr: allow-comment
 
-1周期は、受付箱の要求、担当の会話の終了とレーンの報告、判断の子の終了、観測（60秒ごと）、時計の契機をイベントにして畳み込み、
-積まれた作用を実行して写しを書く。受付箱・報告・判断・待機の子は2秒ごとに見るので、次の観測を待たずに畳み込まれる。
+1周期は、終わった仕事の結果、受付箱の要求、担当の会話の終了とレーンの報告、判断の子の終了、観測（60秒ごと）、時計の契機を
+イベントにして畳み込み、状態から決めた操作と積まれた作用を受け付けて写しを書く。受付箱・報告・判断・待機の子は2秒ごとに見て、
+仕事の終了は即座に周期を起こすので、次の観測を待たずに畳み込まれる。
+外部（atkの子、agents_server、Git、GitHub、通知）を呼ぶ操作・作用・観測は`jobs.Jobs`の仕事として受け付けるだけで、
+周期は外部の完了を待たない（周期のスレッドに残す呼び出しと上限は`cycle_calls_test.py`が確かめる）。
 担当の会話の終了は報告より先に読み、報告より後に畳み込む。turnを終える前に書かれた報告が、同じturnの終了より先に相を進めるためである。
 `run.lock`をプロセスの寿命の間保持し、2つ目の起動は稼働中のPIDを示して終了0で戻る。
 稼働の照会（`is_running`）は`run.lock`を取らず、`runner.json`のプロセス識別が生きているかで答える。
@@ -10,6 +13,7 @@
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import os
@@ -18,6 +22,7 @@ import signal
 import sys
 import threading
 import time
+import typing
 import uuid
 
 from filelock import FileLock, Timeout
@@ -26,6 +31,7 @@ from agent_toolkit._atk import lane_report, outcome
 from agent_toolkit._atk.loop import (
     capacity,
     effects,
+    jobs,
     judgment_runs,
     lane_rules,
     lanes,
@@ -47,6 +53,8 @@ POLL_SECONDS = 2.0
 VERSION_SECONDS = 600.0
 PRUNE_SECONDS = 3600.0
 _EFFECTS_PER_CYCLE = 200
+PENDING_RETRY_SECONDS = 10.0
+"""起動中の記録を待つレーンの照会の間隔。仕事の終了ごとに周期が起きても、この間は照会し直さない。  pyfltr: allow-comment"""
 RESTARTED_ENV = "AGENT_TOOLKIT_LOOP_RESTARTED_FROM"
 """配布物の世代の変化で起動し直した新しいプロセスへ、前の世代と目標の世代をJSONで渡す。  pyfltr: allow-comment"""
 _ROOT = pathlib.Path(__file__).resolve().parents[3]
@@ -155,6 +163,11 @@ class _Runner:
         self.cursor_path = directory / "cursor.json"
         self.seen_reports: set[str] = set()
         self.sessions_checked_at = 0.0
+        self.wake = threading.Event()
+        self.jobs = jobs.Jobs(self.wake)
+        self.observed: m.Observed | None = None
+        self.reflects_next = False
+        self.retry_at: dict[str, float] = {}
 
     def heartbeat(self, cycle_at: float | None) -> None:
         loop_store.write_heartbeat(
@@ -170,7 +183,7 @@ class _Runner:
     def loop(self) -> int:
         for name in ("SIGTERM", "SIGINT", "SIGHUP"):
             if hasattr(signal, name):
-                signal.signal(getattr(signal, name), lambda *_: self.stop.set())
+                signal.signal(getattr(signal, name), lambda *_: self._signal())
         self.store.record(
             f"run:{self.started_at}:{os.getpid()}",
             m.RunStarted(
@@ -205,25 +218,28 @@ class _Runner:
         print("停止の信号を受けて終了した", flush=True)
         return 0
 
+    def _signal(self) -> None:
+        self.stop.set()
+        self.wake.set()
+
     def cycle(self, now: float) -> None:
+        self.wake.clear()
+        self.jobs.harvest()
         for path, request in self.store.take_requests():
             self.store.record(f"request:{request.request_id}", m.RequestReceived(request=request), at=now)
             path.replace(self.store.accepted / path.name)
         self._lanes(now)
-        publications.record_observations(self.store, now)
+        self._observe_publications(now)
         for finished in judgment_runs.finished(self.store.state, now):
             self.store.record(f"judgment:{finished.judgment_id}", finished, at=now)
-        observed = None
         if now - self.observed_at >= CYCLE_SECONDS:
-            if now - self.versions_at >= VERSION_SECONDS:
-                self.versions, self.versions_at = observe.service_versions(), now
-            observed = observe.observe(now, self.versions, scheduler_id=self.store.state.scheduler_id)
-            self.observed_at = now
+            self._observe(now)
+        observed, self.observed = self.observed, None
         for key, body in machine.due(self.store.state, now, observed, report_interval=effects.report_interval()):
             self.store.record(key, body, at=now)
         if now - self.store.state.capacity.evaluated_at >= capacity.EVALUATE_SECONDS:
             self.store.record(f"capacity:{int(now // capacity.EVALUATE_SECONDS)}", observe.capacity(), at=now)
-        self._execute()
+        self._execute(now)
         self.store.snapshot()
         if now - self.pruned_at >= PRUNE_SECONDS:
             self.store.rotate(now)
@@ -244,9 +260,9 @@ class _Runner:
         for key, body in ends:
             self.store.record(key, body, at=now)
         if now - self.sessions_checked_at >= CYCLE_SECONDS:
-            # 待機の子が終わった時と観測の周期ごとに、会話ごと消えた担当を探す。  # pyfltr: allow-comment
-            for key, body in sessions.gone(self.store.state, now):
-                self.store.record(key, body, at=now)
+            # 待機の子の終了と観測の周期ごとに、消えた担当を探す（照会は仕事にする）。  # pyfltr: allow-comment
+            current = self.store.state
+            self.jobs.submit("sessions", lambda: sessions.gone(current, now), functools.partial(self._record_all, now))
             # 資源を残したレーンの番号は、ユーザーが所有登録を回収したら空ける。  # pyfltr: allow-comment
             for kept in list(self.store.state.retained.values()):
                 if not pathlib.Path(kept.record_path).exists():
@@ -254,6 +270,40 @@ class _Runner:
             self.sessions_checked_at = now
         if latest != cursor:
             atomic_write(self.cursor_path, json.dumps({"seq": latest}))
+
+    def _record_all(self, at: float, found: list[tuple[str, typing.Any]]) -> None:
+        for key, body in found:
+            self.store.record(key, body, at=at)
+
+    def _observe(self, now: float) -> None:
+        """外部（WIキュー、Git、サービス）の観測を仕事にする。結果は次の周期の`due`へ渡す。  pyfltr: allow-comment"""
+        versions = self.versions if now - self.versions_at < VERSION_SECONDS else None
+        scheduler_id = self.store.state.scheduler_id
+
+        def work() -> tuple[tuple[str, ...] | None, m.Observed]:
+            fresh = observe.service_versions() if versions is None else None
+            return fresh, observe.observe(now, fresh if fresh is not None else versions or (), scheduler_id=scheduler_id)
+
+        def then(result: tuple[tuple[str, ...] | None, m.Observed]) -> None:
+            fresh, self.observed = result
+            if fresh is not None:
+                self.versions, self.versions_at = fresh, now
+
+        if self.jobs.submit("observe", work, then):
+            self.observed_at = now
+
+    def _observe_publications(self, now: float) -> None:
+        """公開と反映を交互に観測する。反映は、前の観測の検収を畳み込んだ後の目標と照合する。  pyfltr: allow-comment"""
+        current = self.store.state
+        if not current.publications:
+            return
+        reflects = self.reflects_next
+        if self.jobs.submit(
+            "publications",
+            functools.partial(publications.observe, current, now, reflects=reflects),
+            functools.partial(self._record_all, now),
+        ):
+            self.reflects_next = not reflects
 
     def _reports(self, lane: m.Lane) -> list[tuple[str, m.LaneReported]]:
         if lane.record_path is None:
@@ -309,48 +359,75 @@ class _Runner:
             current = generation(_ROOT)
         except OSError, ValueError, KeyError:
             return False
-        if current in (self.generation, self.refused) or self.store.state.inflight:
+        if current in (self.generation, self.refused) or self.store.state.inflight or not self.jobs.idle():
             return False
         self.restart_to = current
         return True
 
-    def _execute(self) -> None:
-        # 公開の操作は状態から決め、1周期に各1回だけ実行する（失敗した停止を同じ周期で繰り返さない）。  # pyfltr: allow-comment
-        for op in publication_rules.ops(self.store.state):
-            body = publications.execute(op, self.store.state)
-            self.store.record(f"publication_op:{op.kind}:{body.pub_uid or body.session_id}:{self.store.state.last_seq}", body)
-        # 起動中の記録を待つレーンは、この周期では照会し直さず次の周期へ回す。  # pyfltr: allow-comment
-        deferred: set[str] = set()
-        for _ in range(_EFFECTS_PER_CYCLE):
-            if self.store.state.outbox:
-                effect = next(iter(self.store.state.outbox.values()))
-                self.store.record(f"start:{effect.effect_id}", m.EffectStarted(effect_id=effect.effect_id))
-                ok, detail = effects.execute(effect, self.store)
-                finished = m.EffectFinished(effect_id=effect.effect_id, ok=ok, detail=detail)
-                self.store.record(f"finish:{effect.effect_id}", finished)
+    def _execute(self, now: float) -> None:
+        """状態から決めた操作と作用を、鍵（公開、レーン、作用の列）ごとに1つずつ仕事にする。  pyfltr: allow-comment
+
+        結果は次の周期に畳み込み、その後の状態から次の操作を決める。失敗した操作も次の周期まで繰り返さない。
+        """
+        state = self.store.state
+        for op in publication_rules.ops(state):
+            key = f"publication:{op.session_id if isinstance(op, m.StopSession) else op.key}"
+            self.jobs.submit(key, functools.partial(publications.execute, op, state), self._publication_finished)
+        for lane in state.lanes.values():
+            op = lane_rules.lane_op(lane)
+            if op is None or self.retry_at.get(lane.uid, 0.0) > now:
                 continue
-            # レーンは積んだ作用を持たず、状態から次の1操作を決めて実行する（照合型）。  # pyfltr: allow-comment
-            lanes_now = (lane for lane in self.store.state.lanes.values() if lane.uid not in deferred)
-            op = next((op for lane in lanes_now if (op := lane_rules.lane_op(lane)) is not None), None)
-            if op is None:
-                return
-            outcome, detail = lanes.execute(op, self.store.state)
-            if outcome == "pending":
-                deferred.add(op.lane_uid)
-            body = m.LaneOpFinished(
-                lane_id=op.lane_id, lane_uid=op.lane_uid, generation=op.generation, op=op.kind, outcome=outcome, detail=detail
+            self.jobs.submit(
+                f"lane:{lane.uid}", functools.partial(lanes.execute, op, state), functools.partial(self._lane_finished, op, now)
             )
-            self.store.record(f"op:{op.lane_uid}:{self.store.state.last_seq}", body)
+        self._effects()
+
+    def _publication_finished(self, body: m.PublicationOpFinished) -> None:
+        self.store.record(f"publication_op:{body.op}:{body.pub_uid or body.session_id}:{self.store.state.last_seq}", body)
+
+    def _lane_finished(self, op: m.LaneOp, submitted_at: float, result: lanes.Outcome) -> None:
+        outcome, detail = result
+        if outcome == "pending":
+            # 起動中の記録を待つレーンは、間隔を置いてから照会し直す。  # pyfltr: allow-comment
+            self.retry_at[op.lane_uid] = submitted_at + PENDING_RETRY_SECONDS
+        self.store.record(f"op:{op.lane_uid}:{self.store.state.last_seq}", lane_rules.finished(op, outcome, detail))
+
+    def _effects(self) -> None:
+        """作用を積んだ順に実行する。外部を呼ぶ作用は仕事にし、終わるまで後の作用を始めない。  pyfltr: allow-comment
+
+        開始を記録して終了の記録が無い作用（再起動の照会で決まらなかったもの、仕事が例外で終わったもの）から先に実行する。
+        """
+        for _ in range(_EFFECTS_PER_CYCLE):
+            if self.jobs.busy("effects"):
+                return
+            state = self.store.state
+            effect = next(iter(state.inflight.values()), None) or next(iter(state.outbox.values()), None)
+            if effect is None:
+                return
+            if effect.effect_id not in state.inflight:
+                self.store.record(f"start:{effect.effect_id}", m.EffectStarted(effect_id=effect.effect_id))
+            prepared = effects.prepare(effect, self.store)
+            if not isinstance(prepared, tuple):
+                self.jobs.submit("effects", prepared, functools.partial(self._effect_finished, effect.effect_id))
+                return
+            self._effect_finished(effect.effect_id, prepared)
+
+    def _effect_finished(self, effect_id: str, result: effects.Outcome) -> None:
+        ok, detail = result
+        self.store.record(f"finish:{effect_id}", m.EffectFinished(effect_id=effect_id, ok=ok, detail=detail))
 
     def _reconcile(self) -> None:
+        """再起動時に終了の記録が無い作用の結果を実物から記録する。残りは`_effects`が実行し直す。  pyfltr: allow-comment"""
         for effect in list(self.store.state.inflight.values()):
             result = effects.reconcile(effect, self.store)
-            ok, detail = result if result is not None else effects.execute(effect, self.store)
-            self.store.record(f"finish:{effect.effect_id}", m.EffectFinished(effect_id=effect.effect_id, ok=ok, detail=detail))
+            if result is not None:
+                self._effect_finished(effect.effect_id, result)
 
     def _wait(self) -> None:
         deadline = self.observed_at + CYCLE_SECONDS
         while not self.stop.is_set() and time.time() < deadline:
             if any(self.store.inbox.glob("*.json")) or self._active():
                 return
-            self.stop.wait(POLL_SECONDS)
+            # 仕事の終了と停止の信号はwakeを立てるので、間隔を待たずに次の周期へ進む。  # pyfltr: allow-comment
+            if self.wake.wait(POLL_SECONDS):
+                return

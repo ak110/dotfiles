@@ -1,6 +1,8 @@
 """常駐スケジューラーの作用の実行と、再起動時の照会。  pyfltr: allow-comment
 
 実行するのは、報告・通知・処置の書き込み、判断の起動と停止、COMMENTの判断が返したWIキューへの操作である。
+`prepare`は報告と処置の書き込みをその場で行い、外部（通知の送信、判断の子、`atk wi`）を呼ぶ作用は
+周期の外で動かす関数にして返す（runnerが`jobs.Jobs`の仕事にする）。関数は状態の写しだけを読み、例外を失敗の結果にする。
 レーンと公開の操作はoutboxに積まず、runnerが`lane_rules.lane_op`・`publication_rules.ops`で決めて`lanes`・`publications`で実行する。
 """
 
@@ -8,6 +10,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+from collections.abc import Callable
 
 from agent_toolkit._atk.config_resolution import resolve_mutable_setting
 from agent_toolkit._atk.config_settings import parse_progress_report_argv
@@ -19,6 +22,7 @@ from agent_toolkit._common import process_tree
 from agent_toolkit._common.state_paths import state_dir
 
 Outcome = tuple[bool, str]
+Prepared = Outcome | Callable[[], Outcome]
 DEFAULT_REPORT_MINUTES = 60
 _NOTIFY_TIMEOUT = 60
 _ATK_TIMEOUT = 300
@@ -33,7 +37,8 @@ def report_interval() -> float:
     return (minutes if minutes > 0 else DEFAULT_REPORT_MINUTES) * 60.0
 
 
-def execute(effect: m.Effect, store: Store) -> Outcome:
+def prepare(effect: m.Effect, store: Store) -> Prepared:
+    """書き込みだけの作用はその場で実行して結果を、外部を呼ぶ作用は周期の外で動かす関数を返す。  pyfltr: allow-comment"""
     if isinstance(effect, m.PublishReport):
         report = reports.build_report(
             store.state, report_id=effect.report_id, kind=effect.report_kind, since=effect.since, now=effect.at
@@ -42,17 +47,32 @@ def execute(effect: m.Effect, store: Store) -> Outcome:
     if isinstance(effect, m.WriteResponse):
         return True, str(store.write_response(effect.response))
     if isinstance(effect, m.Notify):
-        return _notify(effect, store)
+        return _guarded(lambda: _notify(effect, store))
     if isinstance(effect, m.StartJudgment):
-        try:
-            return True, judgment_runs.launch(effect.input, store)
-        except (OSError, ValueError, judgments.DecisionError) as error:
-            return False, f"判断を起動できない: {error}"
+        return _guarded(lambda: _start_judgment(effect, store))
     if isinstance(effect, m.StopJudgment):
-        return True, judgment_runs.stop(effect.judgment_id)
+        return _guarded(lambda: (True, judgment_runs.stop(effect.judgment_id)))
     if isinstance(effect, m.ApplyActions):
-        return True, _apply_actions(effect, store)
+        rows = {row.file: row for row in (store.state.queue.rows if store.state.queue else ())}
+        return _guarded(lambda: (True, _apply_actions(effect, rows)))
     return False, f"未知の作用: {effect.kind}"
+
+
+def _guarded(call: Callable[[], Outcome]) -> Callable[[], Outcome]:
+    def run() -> Outcome:
+        try:
+            return call()
+        except Exception as error:  # noqa: BLE001  # pylint: disable=broad-exception-caught
+            return False, f"作用の実行が例外で終わった: {type(error).__name__}: {error}"
+
+    return run
+
+
+def _start_judgment(effect: m.StartJudgment, store: Store) -> Outcome:
+    try:
+        return True, judgment_runs.launch(effect.input, store)
+    except (OSError, ValueError, judgments.DecisionError) as error:
+        return False, f"判断を起動できない: {error}"
 
 
 def reconcile(effect: m.Effect, store: Store) -> Outcome | None:
@@ -64,13 +84,12 @@ def reconcile(effect: m.Effect, store: Store) -> Outcome | None:
     return None
 
 
-def _apply_actions(effect: m.ApplyActions, store: Store) -> str:
+def _apply_actions(effect: m.ApplyActions, rows: dict[str, m.QueueRow]) -> str:
     """キューの操作を順に実行する。  pyfltr: allow-comment
 
     操作ごとの識別子（`<判断ID>-<順番>`）をキュー側へ渡すので、途中で止まった後の再実行は適用済みの操作を変えない。
     優先区分は判断の時点の区分を`--expect`で渡し、その後に他の更新があれば上書きせず失敗にする。
     """
-    rows = {row.file: row for row in (store.state.queue.rows if store.state.queue else ())}
     applied = []
     for index, action in enumerate(effect.actions, 1):
         operation_id = f"{effect.judgment_id}-{index}"

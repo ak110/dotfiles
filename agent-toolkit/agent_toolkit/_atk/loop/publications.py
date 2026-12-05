@@ -98,16 +98,6 @@ def observe(state: m.LoopState, now: float, *, reflects: bool) -> list[tuple[str
     return found
 
 
-def record_observations(store: loop_store.Store, now: float) -> None:
-    """公開・便の観測を記録してから反映を観測する。  pyfltr: allow-comment
-
-    反映の検収は、同じ周期で検収した公開・便を加えた後のreflect_goals（後続の目標）と照合する。
-    """
-    for reflects in (False, True):
-        for key, body in observe(store.state, now, reflects=reflects):
-            store.record(key, body, at=now)
-
-
 def _checked(pub: m.Publication, state: m.LoopState) -> m.PublicationCheck:
     """検収の観測。照会の時間切れなど観測が失敗しても、到達を確かめられない観測として返す。  pyfltr: allow-comment"""
     try:
@@ -149,13 +139,13 @@ def _observe_session(pub: m.Publication, state: m.LoopState) -> list[tuple[str, 
 def stop(session_id: str, scheduler_id: str) -> Outcome:
     """担当を止め、終了か消失を確かめてから成功を返す。  pyfltr: allow-comment"""
     target = json.dumps({"session_id": session_id})
-    killed = children.atk(["agents", "kill", "--arguments", target], session_id=scheduler_id)
+    killed = children.atk(["agents", "kill", "--arguments", target], session_id=scheduler_id, timeout=children.KILL_SECONDS)
     deadline = time.monotonic() + _STOP_CONFIRM_SECONDS
     while (status := sessions.status(session_id, scheduler_id)) not in sessions.ENDED:
         if time.monotonic() >= deadline:
             return False, f"担当が止まっていない（{status}）: kill {children.tail(killed, 200)}"
         time.sleep(1.0)
-    children.atk(["agents", "stop", "--arguments", target], session_id=scheduler_id)
+    children.atk(["agents", "stop", "--arguments", target], session_id=scheduler_id, timeout=60)
     return True, f"担当の終了を確かめた（{status or '消失'}）"
 
 

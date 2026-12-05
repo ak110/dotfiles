@@ -180,15 +180,7 @@ def _finish(before: m.LoopState, kind: str, detail: str = "", outcome: str = "ok
     """レーンが次に行う操作が`kind`であることを確かめ、その結果を畳み込む。  pyfltr: allow-comment"""
     op = lane_rules.lane_op(before.lanes["lane-01"])
     assert op is not None and op.kind == kind
-    done = m.LaneOpFinished(
-        lane_id=op.lane_id,
-        lane_uid=op.lane_uid,
-        generation=op.generation,
-        op=op.kind,
-        outcome=typing.cast(typing.Any, outcome),
-        detail=detail,
-    )
-    return step(before, done)
+    return step(before, lane_rules.finished(op, outcome, detail))
 
 
 def test_abandoning_a_lane_responds_after_the_lane_is_finished() -> None:

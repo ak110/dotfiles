@@ -1,5 +1,5 @@
 ---
-verified-digest: 34e79e339bf66c2636c2e87896e64e2f501f6f992082a46ac9739cb701fa29b6
+verified-digest: 5ed89a9622948a5d96598d7554d55820e802e95901a6e253b097fff094ddac36
 name: lane-machine-interleavings
 user-invocable: false
 description: >
@@ -13,6 +13,8 @@ verifies:
   - agent-toolkit/agent_toolkit/_atk/loop/lanes.py
   - agent-toolkit/agent_toolkit/_atk/loop/launches.py
   - agent-toolkit/agent_toolkit/_atk/loop/sessions.py
+  - agent-toolkit/agent_toolkit/_atk/loop/jobs.py
+  - agent-toolkit/agent_toolkit/_atk/loop/runner.py
   - agent-toolkit/agent_toolkit/_atk/loop/lane_interleaving_test.py
   - agent-toolkit/agent_toolkit/_testing/lane_interleaving_world.py
   - agent-toolkit/agent_toolkit/_testing/lane_interleaving_explore.py
@@ -27,6 +29,8 @@ verifies:
 偽のagents_serverとWIキュー（`Server`、`World`）は`agent-toolkit/agent_toolkit/_testing/lane_interleaving_world.py`にある。
 出来事の列挙と性質（`_successors`、`_violation`、`_progress`）は同じ場所の`lane_interleaving_explore.py`にある。
 状態の遷移は実物の`machine.step`と`lane_rules.lane_op`、作用は実物の`lanes.execute`（`launches`を含む）、runnerの取り込みは実物の`sessions.ended`・`sessions.gone`で動かす。
+runnerはレーンの操作を`jobs.Jobs`の仕事として受け付け、仕事が残るレーンには次の操作を出さない。
+探索も同じく、返らない呼び出しで残った仕事のレーンを除いて操作を列挙する。
 偽るのはagents_serverとWIキューの応答だけで、要求IDと配送IDの記録は実物と同じく冪等にする。
 作り方と追従の一般の手順は`agent-basics:formal-verification`にある。
 
@@ -48,7 +52,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_MACHINE_INTERLEAVINGS=all uv run 
 | 引き継ぎ: started、pending、unknown（後任の候補あり・なし）、failed | `launches.handoff`、要求ID`handoff-<前任>`の`start-submit`と記録。同期の`start`は統括を待たせるので`blocking`とする |
 | 起動中の記録の確定と、起動待ちの期限（`LAUNCH_WAIT_SECONDS`）の経過 | `lane_rules._pending` |
 | 配送: 受理、受理済みで結果不明、未受理で結果不明、未配送 | `lanes._send`、`send_message`の`delivery_id` |
-| 停止: `kill`で終了、`kill`の後も稼働中 | `lanes._stop`（終了を作用の中で待たず、稼働中なら失敗として次の周期で止め直す） |
+| 停止: `kill`で終了、`kill`の後も稼働中、中断の受理の後も返らない（`held`、担当の終了を待ち続ける） | `lanes._stop`（稼働中なら失敗として次の周期で止め直す）。`held`はレーンの仕事として残り、その間も他のレーンの操作、担当の報告、ユーザーの要求を列挙する。後で返る時（`returns`）は、受け付けた時のレーンで同じ操作を実行し直し、結果を今の状態へ畳み込む |
 | 統括の停止（各作用の外部の効果の後、結果の記録の前） | 同じ`lane_op`の再実行 |
 | 担当の報告（plan_ready、integration_ready、integrated、blocked） | `LaneReported` |
 | 担当の報告の無いturnの終了（待機記録にcompletedの行）と会話の消失（行は残らない） | `sessions.ended`の読み位置、`sessions.gone`、`held_ends` |
@@ -56,10 +60,12 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_MACHINE_INTERLEAVINGS=all uv run 
 | 判断（accept・abandon、retry・ask_user・abandon_lane）とユーザーの再開・打ち切り・一時停止 | `JudgmentFinished`、`RequestReceived` |
 
 - シナリオは起動前のレーン（`launch`）、実装中で担当が終わりうるレーン（`handoff`）、同じリポジトリで統合を承認済みの2レーン（`permits`）、一時停止して停止に再試行の上限まで失敗したレーン（`paused`）である。
-- 予算は障害（起動・配送の不明、担当のturnの終了と会話の消失、統括の停止、停止後も稼働中の担当、blockedや統合先が含まない報告）の回数とユーザーの要求の回数で、全量は2回と1回（`permits`は1回と1回）である。
+- 予算は障害（起動・配送の不明、担当のturnの終了と会話の消失、統括の停止、停止後も稼働中の担当、返らないkill、blockedや統合先が含まない報告）の回数とユーザーの要求の回数で、全量は2回と1回（`permits`は1回と1回）である。
 - 状態の同一視は、配送IDと会話IDの名前を出現順に付け替え、時刻と世代番号を除いた写しで行う。
-- 範囲の外: 相の期限超過の判断、選定、ユーザーの伝言、レーンの作成とリース、`runner`のスレッドと、記録と読み位置の書き込みの間の停止。
-  `runner`が起動中のレーンを同じ周期で照会し直さないことは`runner.py`の`deferred`が担い、引き継ぎの応答の保留中に別レーンへ配送し打ち切りを受けることは`lane_effects_test.py`が確かめる。
+- 範囲の外: 相の期限超過の判断、選定、ユーザーの伝言、レーンの作成とリース、kill以外の操作が返らない順序（各操作は1手順で返る）、記録と読み位置の書き込みの間の停止。
+  起動中のレーンを間隔（`runner.PENDING_RETRY_SECONDS`）を置いて照会し直すことは`runner.py`が担う。
+  周期のスレッドが外部を待たないことは`cycle_calls_test.py`が全呼び出し点で確かめ、引き継ぎの応答の保留中と、killが返らない間に、
+  別レーンへ配送し後着の打ち切りを取り込むことは`lane_effects_test.py`が実物のrunnerで確かめる。
 
 ## 性質と害
 
@@ -73,7 +79,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_MACHINE_INTERLEAVINGS=all uv run 
 | `pause-reply`: 一時停止の成功の応答は、そのレーンの担当が動いている間に書かない | ユーザーが止まったと信じた担当が作業ツリーへ書き続ける |
 | `pause-stopped`: 一時停止のレーンで、停止を確かめた後か、停止の操作もユーザーへの上申も無い時に、動く担当が残らない | 止めたはずの後任が作業ツリーへ書き続ける |
 | `progress`: 各レーンに、統括の操作か、判断・上申・一時停止・担当・サービスの次の出来事がある | レーンが誰にも動かされずに止まる |
-| `blocking`: 作用は統括のスレッドで待たない | 1レーンの起動待ちで全レーンの報告と打ち切りが止まる |
+| `blocking`: レーンの操作は起動の確定や同期の起動を待たない | そのレーンの仕事が終わらず、打ち切りと後任の起動が届かない |
 
 ## 陰性対照
 

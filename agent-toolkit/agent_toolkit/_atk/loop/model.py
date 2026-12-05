@@ -821,6 +821,9 @@ class LaneOpFinished(_Strict):
     lane_uid: str
     generation: int
     op: str
+    subject: str = pydantic.Field(
+        default="", description="操作の対象（配送ID、引き継ぎの前任）。結果を出した操作が今の操作と同じかの照合に使う"
+    )
     outcome: Literal["ok", "failed", "gone", "unconfirmed", "refused", "pending"]
     detail: str = ""
 

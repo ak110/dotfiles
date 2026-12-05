@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import typing
 from typing import Any
 
 import pydantic
@@ -51,13 +52,35 @@ def lane_op(lane: m.Lane) -> m.LaneOp | None:
     return None
 
 
+def op_subject(op: m.LaneOp) -> str:
+    """操作の対象。周期の外で動いた操作の結果を、同じ世代の別の指示や引き継ぎと取り違えない。  pyfltr: allow-comment"""
+    if isinstance(op, m.SendToLane):
+        return op.order.delivery_id
+    if isinstance(op, m.StartWorker):
+        return op.handoff_from or ""
+    return ""
+
+
+def finished(op: m.LaneOp, outcome: str, detail: str = "") -> m.LaneOpFinished:
+    """操作の結果。対象（`op_subject`）を添え、今の操作と違う操作の結果を畳み込みで捨てる。  pyfltr: allow-comment"""
+    return m.LaneOpFinished(
+        lane_id=op.lane_id,
+        lane_uid=op.lane_uid,
+        generation=op.generation,
+        op=op.kind,
+        subject=op_subject(op),
+        outcome=typing.cast(typing.Any, outcome),
+        detail=detail,
+    )
+
+
 def lane_op_finished(work: Work, body: m.LaneOpFinished) -> None:
     lane = work.state.lanes.get(body.lane_id)
     if lane is None or (lane.uid, lane.generation) != (body.lane_uid, body.generation):
         return
     op = lane_op(lane)
-    if op is None or op.kind != body.op:
-        # 操作の後にレーンの状態が変わった。結果は今の望む状態に属さない。  # pyfltr: allow-comment
+    if op is None or op.kind != body.op or op_subject(op) != body.subject:
+        # 操作を受け付けた後にレーンの状態が変わった。結果は今の望む状態に属さない。  # pyfltr: allow-comment
         return
     if body.outcome == "pending" and isinstance(op, (m.StartWorker, m.StopWorker)):
         _pending(work, lane, op, body.detail)

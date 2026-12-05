@@ -10,6 +10,7 @@ import json
 import os
 import pathlib
 import subprocess
+import threading
 import typing
 
 from mcp.types import CallToolRequestParams, CallToolResult, TextContent
@@ -37,6 +38,7 @@ class Agents:
         self.crash: str | None = None
         self.launch_fails = 0
         self.hold_handoff = False
+        self.kill_released: threading.Event | None = None
         self.started: list[str] = []
         self.requests = service_start_requests.StartRequests(directory, service_transport.process_identity(os.getpid()))
 
@@ -47,6 +49,9 @@ class Agents:
             return self._send(json.loads(args[3])["delivery_id"])
         if args[:2] == ["agents", "kill"]:
             target = json.loads(args[3])["session_id"]
+            if self.kill_released is not None:
+                # 中断を受理したが担当が終わらず、killは終了を待ち続ける（上限は270秒）。  # pyfltr: allow-comment
+                self.kill_released.wait(30)
             if self.kill_code == 0:
                 self.status[target] = "interrupted"
             return subprocess.CompletedProcess(args, self.kill_code, "", "kill failed" if self.kill_code else "")

@@ -26,6 +26,10 @@ Outcome = tuple[typing.Literal["ok", "failed", "gone", "unconfirmed", "refused",
 _DIRECT_VERBS = ("実装開始", "統合許可")
 # 送信先が受理した（またはその配送IDを受理済みと答えた）配送の種類。これ以外は未配送として再試行する。  # pyfltr: allow-comment
 _DELIVERED = frozenset({"reply_started", "steered", "reply_duplicate"})
+# 子の上限。どれも周期の外の仕事（`jobs.Jobs`）で動くので、1レーンの待ちは他のレーンと周期を止めない。  # pyfltr: allow-comment
+_SEND_SECONDS = 120
+_WI_SECONDS = 300
+_LANE_SECONDS = 900
 
 
 def lane_directory(lane_id: str) -> pathlib.Path:
@@ -86,7 +90,7 @@ def _lease(op: m.AcquireLease, session: str) -> Outcome:
     missing = [name for name in op.wis if name not in _held(session)]
     if not missing:
         return "ok", "リースを取得済み"
-    result = children.atk(["wi", "start-processing", *missing], session_id=session)
+    result = children.atk(["wi", "start-processing", *missing], session_id=session, timeout=_WI_SECONDS)
     return ("ok" if result.returncode == 0 else "failed"), children.tail(result, 300)
 
 
@@ -115,7 +119,9 @@ def _create(lane: m.Lane, session: str) -> Outcome:
     }
     selection.write_text(yaml.safe_dump(document, allow_unicode=True), encoding="utf-8")
     args = ["lane", "create", "--repo", str(target.worktree), "--base-branch", branch, "--lane", lane.lane_id]
-    result = children.atk([*args, "--selection-file", str(selection), "--session-id", session], session_id=session)
+    result = children.atk(
+        [*args, "--selection-file", str(selection), "--session-id", session], session_id=session, timeout=_LANE_SECONDS
+    )
     if result.returncode != 0:
         return "failed", children.tail(result)
     record = children.json_output(result)
@@ -200,7 +206,9 @@ def _send(lane: m.Lane, op: m.SendToLane, session: str) -> Outcome:
     else:
         arguments["prompt"] = f"{order.verb}: {order.text}"
     result = children.atk(
-        ["agents", "send-message", "--arguments", json.dumps(arguments, ensure_ascii=False)], session_id=session
+        ["agents", "send-message", "--arguments", json.dumps(arguments, ensure_ascii=False)],
+        session_id=session,
+        timeout=_SEND_SECONDS,
     )
     if result.returncode != 0:
         detail = children.tail(result)
@@ -221,7 +229,8 @@ def _stop(lane: m.Lane, session: str) -> Outcome:
 
     起動中の記録があれば止めずにpendingを返し、次の周期で照会し直す。成否不明で後任の候補も無い記録は、
     担当の不在を確かめられないのでunconfirmedを返す（WIを返さず上申する）。
-    停止を求めた後も動いている担当はfailedを返す。統括のスレッドで終了を待たず、次の周期で止め直す。
+    停止を求めた後も動いている担当はfailedを返し、次の周期で止め直す。killが担当の終了を待つ間も、
+    この操作はレーンの仕事の中にあるので、統括の周期と他のレーンは止まらない。
     """
     children.ensure_service(session)
     workers, pending, unknown = _workers(lane, session)
@@ -236,11 +245,11 @@ def _stop(lane: m.Lane, session: str) -> Outcome:
     stopped = []
     for worker in workers:
         target = json.dumps({"session_id": worker})
-        killed = children.atk(["agents", "kill", "--arguments", target], session_id=session)
+        killed = children.atk(["agents", "kill", "--arguments", target], session_id=session, timeout=children.KILL_SECONDS)
         if (status := sessions.status(worker, session)) not in sessions.ENDED:
             return "failed", f"担当{worker}が止まっていない（{status}）: kill {children.tail(killed, 200)}"
         # 終了済みの会話の破棄は一覧の整理で、失敗しても担当は動かない。  # pyfltr: allow-comment
-        children.atk(["agents", "stop", "--arguments", target], session_id=session)
+        children.atk(["agents", "stop", "--arguments", target], session_id=session, timeout=_SEND_SECONDS)
         stopped.append(f"{worker}（{status or '消失'}）")
     return "ok", f"担当の終了を確かめた: {'、'.join(stopped) or 'なし'}"
 
@@ -273,7 +282,7 @@ def _finish(lane: m.Lane, op: m.FinishLane, session: str) -> Outcome:
         return _delete(lane, session)
     # WIごとにキューの実物と照合し、このスケジューラーがまだ持つものだけを返す。  # pyfltr: allow-comment
     held = sorted(name for name in lane.wis if name in _held(session))
-    returned = children.atk(["wi", "return-to-inbox", *held], session_id=session) if held else None
+    returned = children.atk(["wi", "return-to-inbox", *held], session_id=session, timeout=_WI_SECONDS) if held else None
     queue = observe.read_queue()
     rows = {row.file: row for row in queue.rows}
     found: dict[str, list[str]] = {}
@@ -306,7 +315,9 @@ def _delete(lane: m.Lane, session: str) -> Outcome:
         return "failed", "回収の対象（所有登録）が記録に無い"
     deleted = ""
     if pathlib.Path(resources.record_path).exists():
-        result = children.atk(["lane", "delete", "--session-id", session, "--lane", lane.lane_id], session_id=session)
+        result = children.atk(
+            ["lane", "delete", "--session-id", session, "--lane", lane.lane_id], session_id=session, timeout=_LANE_SECONDS
+        )
         if result.returncode != 0:
             return "failed", children.tail(result)
         deleted = "所有登録を消し、"

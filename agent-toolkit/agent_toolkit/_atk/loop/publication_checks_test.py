@@ -255,8 +255,12 @@ def test_reflect_is_observed_after_the_same_cycle_accepts_the_later_publication_
         reflect_goals={"r@develop": a},
     )
 
-    # Aの反映の期限切れと、Bの公開の検収の合格が同じ周期で観測される。  # pyfltr: allow-comment
-    publications.record_observations(store, NOW + publication_rules.REFLECT_LIMIT_SECONDS + 1)
+    # Aの反映の期限切れと、Bの公開の検収の合格が続く観測で届く。runnerは公開と反映を交互に観測し、  # pyfltr: allow-comment
+    # 反映は公開の観測を畳み込んだ後の状態で観測する。  # pyfltr: allow-comment
+    late = NOW + publication_rules.REFLECT_LIMIT_SECONDS + 1
+    for reflects in (False, True):
+        for key, body in publications.observe(store.state, late, reflects=reflects):
+            store.record(key, body, at=late)
     state = store.state
     assert state.publications == {} and state.reflect_goals == {} and state.judgments == {}
     assert [(c.kind, c.outcome, c.trigger) for c in state.closed_publications] == [

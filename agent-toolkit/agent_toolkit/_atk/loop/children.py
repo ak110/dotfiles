@@ -23,6 +23,8 @@ from agent_toolkit._common.runtime_environment import CallerContext
 
 PLUGIN_ROOT = pathlib.Path(__file__).resolve().parents[3]
 SESSION_ENV = "CLAUDE_CODE_SESSION_ID"
+KILL_SECONDS = 300
+"""`atk agents kill`の上限。agents_serverが担当の終了を待つ上限（270秒）より長くする。  pyfltr: allow-comment"""
 
 
 def environment(session_id: str | None) -> dict[str, str]:
@@ -41,9 +43,10 @@ def atk(
     args: Sequence[str],
     *,
     session_id: str | None,
-    timeout: float = 900,
+    timeout: float,
     cwd: pathlib.Path | None = None,
 ) -> subprocess.CompletedProcess[str]:
+    """atkを子で呼ぶ。上限（timeout）は必須で、周期のスレッドからは呼ばず`jobs.Jobs`の仕事の中で呼ぶ。  pyfltr: allow-comment"""
     return process_tree.run_with_timeout(
         argv(args),
         env=environment(session_id),

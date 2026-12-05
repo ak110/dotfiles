@@ -30,7 +30,11 @@ class Crash(BaseException):
 
 
 class Blocked(BaseException):
-    """作用が統括のスレッドで待とうとした。  pyfltr: allow-comment"""
+    """作用が外部の完了を待とうとした（同期の起動や起動中の確定の待ち）。  pyfltr: allow-comment"""
+
+
+class Held(BaseException):
+    """受理の後も返らない呼び出し（killが担当の終了を待ち続ける）。レーンの仕事は残る。  pyfltr: allow-comment"""
 
 
 @dataclasses.dataclass
@@ -226,9 +230,14 @@ class Server:
         return _done({"delivery": delivery})
 
     def _kill(self, args: list[str]) -> subprocess.CompletedProcess[str]:
+        """中断の受理。担当が止まる、止まらずに返る、終了を待ち続けて返らない（held）のどれか。  pyfltr: allow-comment"""
         target = self.world.sessions.get(json.loads(args[3])["session_id"])
-        if target is not None and target["status"] == "running" and self.oracle.pick("stopped", "still_running") == "stopped":
-            target["status"] = "interrupted"
+        if target is not None and target["status"] == "running":
+            choice = self.oracle.pick("stopped", "still_running", "held")
+            if choice == "held":
+                raise Held
+            if choice == "stopped":
+                target["status"] = "interrupted"
         self.crash_point()
         return _done({})
 

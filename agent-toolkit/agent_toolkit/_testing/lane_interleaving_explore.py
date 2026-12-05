@@ -22,6 +22,7 @@ from agent_toolkit._testing.lane_interleaving_world import (
     NOW,
     Blocked,
     Crash,
+    Held,
     Oracle,
     World,
     choices,
@@ -40,6 +41,8 @@ class Node:
     cursor: int = 0
     user_paused: frozenset[str] = frozenset()
     early_reply: bool = False
+    jobs: tuple[tuple[m.LaneOp, m.Lane], ...] = ()
+    """返らない外部の呼び出しで終わらずに残るレーンの仕事（受け付けた操作と、その時のレーン）。  pyfltr: allow-comment"""
 
 
 def step(node: Node, body: typing.Any, world: World | None = None, **budget: typing.Any) -> Node:
@@ -71,29 +74,47 @@ def _early_reply(before: m.LoopState, after: m.LoopState, world: World) -> bool:
 
 
 def _ops(node: Node) -> Iterator[tuple[str, Node]]:
+    """runnerと同じく、仕事が残るレーンを除いて各レーンの次の操作を実行する。  pyfltr: allow-comment"""
+    running = {op.lane_id for op, _ in node.jobs}
     for lane in node.state.lanes.values():
         op = lane_rules.lane_op(lane)
-        if op is None:
+        if op is None or lane.lane_id in running:
             continue
+        yield from _run(node, op, lane, f"{lane.lane_id}.{op.kind}")
 
-        def run(oracle: Oracle, op: m.LaneOp = op) -> tuple[World, typing.Any]:
-            world = copy.deepcopy(node.world)
-            CURRENT[:] = [(world, oracle)]
-            try:
-                return world, lanes.execute(op, node.state)
-            except Crash:
-                return world, None
 
-        for oracle, (world, result) in choices(run, node.faults):
-            label = f"{lane.lane_id}.{op.kind}[{','.join(oracle.labels)}]"
-            if result is None:
-                yield label, dataclasses.replace(node, world=world, faults=oracle.faults)
-                continue
-            outcome, detail = result
-            body = m.LaneOpFinished(
-                lane_id=op.lane_id, lane_uid=op.lane_uid, generation=op.generation, op=op.kind, outcome=outcome, detail=detail
-            )
-            yield f"{label}->{outcome}", step(node, body, world, faults=oracle.faults)
+def _run(node: Node, op: m.LaneOp, lane: m.Lane, name: str) -> Iterator[tuple[str, Node]]:
+    """受け付けた時のレーンで操作を実行し、返らなければ仕事として残し、返れば今の状態へ畳み込む。  pyfltr: allow-comment"""
+    jobs = tuple(job for job in node.jobs if job[0].lane_id != op.lane_id)
+    submitted = node.state.model_copy(update={"lanes": {lane.lane_id: lane}})
+
+    def run(oracle: Oracle) -> tuple[World, typing.Any]:
+        world = copy.deepcopy(node.world)
+        CURRENT[:] = [(world, oracle)]
+        try:
+            return world, lanes.execute(op, submitted)
+        except Crash:
+            return world, None
+        except Held:
+            return world, Held
+
+    for oracle, (world, result) in choices(run, node.faults):
+        label = f"{name}[{','.join(oracle.labels)}]"
+        if result is Held:
+            yield label, dataclasses.replace(node, world=world, faults=oracle.faults, jobs=(*jobs, (op, lane)))
+            continue
+        if result is None:
+            yield label, dataclasses.replace(node, world=world, faults=oracle.faults, jobs=jobs)
+            continue
+        outcome, detail = result
+        finished = lane_rules.finished(op, outcome, detail)
+        yield f"{label}->{outcome}", dataclasses.replace(step(node, finished, world, faults=oracle.faults), jobs=jobs)
+
+
+def _job_events(node: Node) -> Iterator[tuple[str, Node]]:
+    """返らなかった呼び出しが返る。受け付けた時のレーンで同じ操作を実行し直す（照合型で冪等）。  pyfltr: allow-comment"""
+    for op, lane in node.jobs:
+        yield from _run(node, op, lane, f"{op.lane_id}.{op.kind}.returns")
 
 
 def _phase(lane: m.Lane) -> m.LanePhase:
@@ -273,6 +294,7 @@ def _user(node: Node) -> Iterator[tuple[str, Node]]:
 
 def _successors(node: Node) -> Iterator[tuple[str, Node]]:
     yield from _ops(node)
+    yield from _job_events(node)
     yield from _worker_events(node)
     yield from _runner_events(node)
     yield from _server_events(node)
@@ -326,7 +348,7 @@ def _violation(node: Node) -> str | None:
 def _progress(node: Node, lane: m.Lane) -> bool:
     """レーンに、統括が進める操作か、判断・上申・担当・サービスの次の出来事があるか。  pyfltr: allow-comment"""
     state, world = node.state, node.world
-    if lane_rules.lane_op(lane) is not None:
+    if lane_rules.lane_op(lane) is not None or any(op.lane_id == lane.lane_id for op, _ in node.jobs):
         return True
     if any(j.subject == lane.lane_id or j.kind == "comment" for j in state.judgments.values()):
         return True
@@ -385,6 +407,7 @@ def _key(node: Node) -> str:
             node.clock,
             node.cursor,
             sorted(node.user_paused),
+            [(op.model_dump_json(), held.model_dump_json(exclude={"phase_since", "created_at"})) for op, held in node.jobs],
         ],
         sort_keys=True,
         default=list,

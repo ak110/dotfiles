@@ -9,6 +9,8 @@ from __future__ import annotations
 import json
 import pathlib
 import subprocess
+import threading
+import time
 import types
 import typing
 
@@ -17,7 +19,7 @@ import pytest
 from agent_toolkit._atk.loop import children, lanes, observe, runner
 from agent_toolkit._atk.loop import model as m
 from agent_toolkit._atk.loop import store as loop_store
-from agent_toolkit._testing.lane_agents_support import Agents, Crash
+from agent_toolkit._testing.lane_agents_support import Agents
 
 NOW = 1_800_000_000.0
 HEAD = "a" * 40
@@ -216,6 +218,24 @@ def _runner(directory: pathlib.Path, before: m.LoopState) -> runner._Runner:  # 
     return runner._Runner(directory, selection=False)  # pylint: disable=protected-access
 
 
+def _settle(scheduler: runner._Runner) -> None:  # pylint: disable=protected-access
+    """runnerと同じく操作を仕事にし、終わりを待って畳み込むことを、操作が尽きるまで繰り返す。  pyfltr: allow-comment"""
+    for _ in range(20):
+        scheduler._execute(NOW)  # pylint: disable=protected-access
+        if scheduler.jobs.idle():
+            return
+        scheduler.jobs.settle()
+        scheduler.jobs.harvest()
+    raise AssertionError("レーンの操作が収束しない")
+
+
+def _crash(scheduler: runner._Runner) -> None:  # pylint: disable=protected-access
+    """操作の途中でスケジューラーが落ちる。仕事は結果を残さず、結果の記録（続き）は動かない。  pyfltr: allow-comment"""
+    scheduler._execute(NOW)  # pylint: disable=protected-access
+    scheduler.jobs.settle()
+    assert scheduler.jobs.harvest() == []
+
+
 @pytest.mark.parametrize(
     ("stop_at", "delivered"),
     [("止まらない", True), ("受理の後・スケジューラーの記録前", True), ("受理と確定の間", False)],
@@ -226,13 +246,11 @@ def test_permit_is_accepted_once_wherever_the_scheduler_or_the_server_stopped(
     first = _runner(tmp_path, state(lane()))
     agents.crash = None if stop_at == "止まらない" else stop_at
     if agents.crash:
-        with pytest.raises(Crash):
-            first._execute()  # pylint: disable=protected-access
+        _crash(first)
         agents.crash = None
     restarted = runner._Runner(tmp_path, selection=False)  # pylint: disable=protected-access
     restarted._reconcile()  # pylint: disable=protected-access
-    restarted._execute()  # pylint: disable=protected-access
-    restarted._execute()  # pylint: disable=protected-access
+    _settle(restarted)
     assert agents.accepted == [PERMIT.delivery_id]
     order = loop_store.Store(tmp_path).state.lanes["lane-01"].order
     assert order is not None
@@ -250,8 +268,7 @@ def _launching() -> m.LoopState:
 def _lost_reply(directory: pathlib.Path, agents: Agents, before: m.LoopState) -> None:
     """起動を受け付けて担当が動き出した後、結果を記録する前にスケジューラーが落ちる。  pyfltr: allow-comment"""
     agents.crash = "起動の後・スケジューラーの記録前"
-    with pytest.raises(Crash):
-        _runner(directory, before)._execute()  # pylint: disable=protected-access
+    _crash(_runner(directory, before))
     agents.crash = None
 
 
@@ -261,8 +278,7 @@ def test_restarted_start_finds_the_worker_whose_launch_reply_was_lost(tmp_path: 
     store.mkdir()
     _lost_reply(store, agents, _launching())
     assert agents.started == ["s-2"]
-    restarted = runner._Runner(store, selection=False)  # pylint: disable=protected-access
-    restarted._execute()  # pylint: disable=protected-access
+    _settle(runner._Runner(store, selection=False))  # pylint: disable=protected-access
     adopted = loop_store.Store(store).state.lanes["lane-01"]
     assert (adopted.phase, adopted.session_id, adopted.launches) == (m.LanePhase.PLANNING, "s-2", 1)
     assert agents.started == ["s-2"]
@@ -283,7 +299,7 @@ def test_abandoning_after_a_lost_launch_reply_stops_the_unrecorded_worker(
     monkeypatch.setattr(observe, "read_queue", lambda: _queue({"w.md": INBOX}))
     aborted = tmp_path / "aborted"
     aborted.mkdir()
-    _runner(aborted, state(closing))._execute()  # pylint: disable=protected-access
+    _settle(_runner(aborted, state(closing)))
     assert ["agents", "kill", "--arguments", json.dumps({"session_id": "s-2"})] in agents.calls
     assert agents.status["s-2"] == "interrupted"
     after = loop_store.Store(aborted).state
@@ -297,7 +313,7 @@ def test_restarted_handoff_finds_the_successor_whose_reply_was_lost(tmp_path: pa
     agents.status["s-1"] = "interrupted"
     ended = state(lane(phase=m.LanePhase.IMPLEMENTING, order=None, session_ended=True, resources=RESOURCES))
     _lost_reply(store, agents, ended)
-    runner._Runner(store, selection=False)._execute()  # pylint: disable=protected-access
+    _settle(runner._Runner(store, selection=False))  # pylint: disable=protected-access
     adopted = loop_store.Store(store).state.lanes["lane-01"]
     assert (adopted.session_id, adopted.session_ended, agents.started) == ("s-2", False, ["s-2"])
 
@@ -308,20 +324,15 @@ def test_a_refused_launch_is_retried_under_a_new_request(tmp_path: pathlib.Path,
     store.mkdir()
     agents.launch_fails = 1
     first = _runner(store, _launching())
-    first._execute()  # pylint: disable=protected-access
+    _settle(first)
     retried = first.store.state.lanes["lane-01"]
     assert (retried.phase, retried.launches, retried.session_id) == (m.LanePhase.PLANNING, 2, "s-2")
     submitted = [json.loads(pathlib.Path(call[3]).read_text("utf-8")) for call in agents.calls if call[1] == "start-submit"]
     assert len({item["request_id"] for item in submitted}) == 2 and agents.started == ["s-2"]
 
 
-def test_a_pending_handoff_does_not_hold_the_cycle_for_other_lanes_or_requests(
-    tmp_path: pathlib.Path, agents: Agents, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """再レビュー#3: 後任の起動が終わらない間も、同じ周期で別レーンへ配送し、打ち切りの要求を受ける。  pyfltr: allow-comment"""
-    agents.hold_handoff = True
-    agents.status.update({"s-1": "interrupted", "s-9": "running"})
-    waiting = lane(phase=m.LanePhase.IMPLEMENTING, order=None, session_ended=True, resources=RESOURCES)
+def _two_lanes(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, waiting: m.Lane) -> runner._Runner:  # pylint: disable=protected-access
+    """`waiting`のレーンと、統合許可が未配送のlane-02を持つスケジューラー。周期の外部の観測は止める。  pyfltr: allow-comment"""
     permit = PERMIT.model_copy(update={"delivery_id": "lane-02-u-g0-order"})
     other = lane(lane_id="lane-02", uid="lane-02-u", session_id="s-9", order=permit, resources=RESOURCES, integration=True)
     before = m.LoopState(
@@ -333,13 +344,45 @@ def test_a_pending_handoff_does_not_hold_the_cycle_for_other_lanes_or_requests(
     store = tmp_path / "store"
     store.mkdir()
     scheduler = _runner(store, before)
-    abort = m.InboxRequest(request_id="q1", at=NOW, kind="abort", body="")
-    (scheduler.store.inbox / "q1.json").write_text(abort.model_dump_json(), encoding="utf-8")
     monkeypatch.setattr(children, "agents_server", lambda: types.SimpleNamespace(journal=lambda _scheduler: []))
-    monkeypatch.setattr(runner.publications, "record_observations", lambda _store, _now: None)
     monkeypatch.setattr(runner.judgment_runs, "finished", lambda _state, _now: [])
     scheduler.observed_at = NOW
-    scheduler.cycle(NOW)
+    scheduler.sessions_checked_at = NOW
+    return scheduler
+
+
+def _abort(scheduler: runner._Runner, request_id: str) -> None:  # pylint: disable=protected-access
+    abort = m.InboxRequest(request_id=request_id, at=NOW, kind="abort", body="")
+    (scheduler.store.inbox / f"{request_id}.json").write_text(abort.model_dump_json(), encoding="utf-8")
+
+
+def _timed_cycle(scheduler: runner._Runner, now: float) -> None:  # pylint: disable=protected-access
+    """周期を1回回す。周期は仕事を受け付けるだけで外部の完了を待たないので、すぐ戻る。  pyfltr: allow-comment"""
+    started = time.monotonic()
+    scheduler.cycle(now)
+    assert time.monotonic() - started < 5.0
+
+
+def _wait_until_done(scheduler: runner._Runner, key: str) -> None:  # pylint: disable=protected-access
+    deadline = time.monotonic() + 10
+    while scheduler.jobs.busy(key):
+        assert time.monotonic() < deadline, f"仕事{key}が終わらない"
+        time.sleep(0.01)
+
+
+def test_a_pending_handoff_does_not_hold_the_cycle_for_other_lanes_or_requests(
+    tmp_path: pathlib.Path, agents: Agents, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """再レビュー#3: 後任の起動が終わらない間も、別レーンへ配送し、打ち切りの要求を受ける。  pyfltr: allow-comment"""
+    agents.hold_handoff = True
+    agents.status.update({"s-1": "interrupted", "s-9": "running"})
+    waiting = lane(phase=m.LanePhase.IMPLEMENTING, order=None, session_ended=True, resources=RESOURCES)
+    scheduler = _two_lanes(tmp_path, monkeypatch, waiting)
+    _abort(scheduler, "q1")
+    _timed_cycle(scheduler, NOW)
+    for key in ("lane:lane-01-u", "lane:lane-02-u"):
+        _wait_until_done(scheduler, key)
+    _timed_cycle(scheduler, NOW + 1)
     after = scheduler.store.state
     assert after.mode == "draining"
     assert after.lanes["lane-02"].order is not None and after.lanes["lane-02"].order.delivered_to == "s-9"
@@ -347,3 +390,31 @@ def test_a_pending_handoff_does_not_hold_the_cycle_for_other_lanes_or_requests(
     assert held.launch_pending_since is not None and held.session_id == "s-1" and held.session_ended
     submitted = [call for call in agents.calls if call[:2] == ["agents", "start-submit"]]
     assert len(submitted) == 1 and ["agents", "start"] not in [call[:2] for call in agents.calls]
+
+
+def test_a_kill_waiting_for_the_worker_to_end_does_not_hold_the_cycle_for_other_lanes_or_late_requests(
+    tmp_path: pathlib.Path, agents: Agents, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """再レビュー#7: killが担当の終了を待ち続ける間も、別レーンへ配送し後着の打ち切りを取り込む。  pyfltr: allow-comment"""
+    agents.kill_released = threading.Event()
+    agents.status["s-9"] = "running"
+    stopping = lane(phase=m.LanePhase.CLOSING, closing="returned", order=None, generation=1, resources=RESOURCES)
+    scheduler = _two_lanes(tmp_path, monkeypatch, stopping)
+    monkeypatch.setattr(observe, "read_queue", lambda: _queue({"w.md": INBOX}))
+    try:
+        _timed_cycle(scheduler, NOW)
+        _wait_until_done(scheduler, "lane:lane-02-u")
+        assert scheduler.jobs.busy("lane:lane-01-u")
+        _abort(scheduler, "q-late")
+        _timed_cycle(scheduler, NOW + 1)
+        during = scheduler.store.state
+        assert during.mode == "draining"
+        assert during.lanes["lane-02"].order is not None and during.lanes["lane-02"].order.delivered_to == "s-9"
+        assert not during.lanes["lane-01"].stopped and scheduler.jobs.busy("lane:lane-01-u")
+        assert [call[:2] for call in agents.calls].count(["agents", "kill"]) == 1
+    finally:
+        agents.kill_released.set()
+    _wait_until_done(scheduler, "lane:lane-01-u")
+    _timed_cycle(scheduler, NOW + 2)
+    assert agents.status["s-1"] == "interrupted"
+    assert scheduler.store.state.lanes["lane-01"].stopped or "lane-01" not in scheduler.store.state.lanes

@@ -73,6 +73,9 @@ w1の便の時刻は、公開の作用を起こす契機の1つとして読む�
   観測、受付、遷移、作用の実行、報告の順に行う。
 - 判断は子プロセスの`atk run-skill`を非同期に起動し、終了と結果ファイルを周期ごとに回収する。
   スケジューラーは判断の完了を待って止まらない。
+- 外部（atkの子、agents_server、Git、GitHub、通知）を呼ぶレーン・公開の操作、作用、観測は、周期が鍵ごとに1つずつ仕事（`jobs.Jobs`）として受け付けるだけで、完了は次の周期で畳み込む。
+  1レーンの長い待ち（担当の終了を待つ`atk agents kill`など）が、他のレーンへの配送や打ち切りの取り込みを止めない。
+  周期のスレッドに残す外部の呼び出しは、受付だけの起動と上限`jobs.CYCLE_CALL_SECONDS`以下の待ちに限り、`cycle_calls_test.py`が源の全呼び出し点から確かめる。
 - 公開後に配布物が更新され、読み込み済みの版と配布物の版が異なったら、開始済みで終了を記録していない作用が無い区切りで`os.execv`により自分を起動し直す。
   状態はファイルにあるので、どの区切りで起動し直しても同じ状態から続く。
 
@@ -234,7 +237,8 @@ class Report(BaseModel, extra="forbid"):
 | `lane_rules.py` | `lane_op(lane: Lane) -> LaneOp \| None`、レーンの操作の結果の遷移 |
 | `store.py` | `Store.append(body: EventBody, key: str) -> Event \| None`、`Store.load() -> LoopState`、`Store.snapshot(state: LoopState) -> None`、`Store.take_requests() -> list[Request]`、`Store.write_response(r: Response) -> None`、`Store.write_report(r: Report) -> None` |
 | `observe.py` | `observe(now: float) -> Observation`。現行の`evaluate`・`observe_repository`・`observe_service_versions`を移す |
-| `effects.py` | `execute(effect: Effect, rt: Runtime) -> EffectOutcome`、`reconcile(effect: Effect, rt: Runtime) -> EffectOutcome \| None` |
+| `effects.py` | `prepare(effect: Effect, store: Store) -> Outcome \| Callable[[], Outcome]`（外部を呼ぶ作用は仕事にする関数を返す）、`reconcile(effect: Effect, store: Store) -> Outcome \| None` |
+| `jobs.py` | `Jobs.submit(key, work, then)`、`Jobs.harvest()`。周期の外で外部を呼ぶ仕事の受付と、結果の周期での取り込み |
 | `judgments.py` | `start(kind: JudgmentKind, subject: str, payload: BaseModel, rt: Runtime) -> PendingJudgment`、`collect(p: PendingJudgment) -> JudgmentFinished \| None`。S1で入出力ファイルの`write_input`・`read_input`・`submit`・`read_result`を置いた |
 | `capacity.py` | `next_capacity(prev: Capacity, window: QcdWindow) -> Capacity` |
 | `reports.py` | `build_report(state: LoopState, events: Sequence[Event], now: float, kind: str) -> Report` |
