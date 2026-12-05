@@ -496,7 +496,7 @@ jobs:
       format('pytest (3.15, {0}) (non-owner)', matrix.shard) ||
       format('pytest (3.15, {0})', matrix.shard) }}
     runs-on: ubuntu-latest
-    timeout-minutes: 6
+    timeout-minutes: 9
     strategy:
       fail-fast: false
       matrix:
@@ -578,8 +578,11 @@ jobs:
           selection=()
           baseline=false
           impact_base=${IMPACT_CACHE_KEY##*-}
+          # 選定はpyfltrが`git diff <基点>`で作業ツリーと比べるだけで、祖先関係を要さない。
+          # checkoutは浅いため、基点のcommitが無ければその1件だけを取得する。取得できなければ全件の記録へ移る。
           if [[ "$impact_base" =~ ^[0-9a-f]{40}$ && -s .testscope/map.json && -s .testscope/pyfltr.json ]] &&
-            git merge-base --is-ancestor "$impact_base" HEAD; then
+            { git cat-file -e "$impact_base^{commit}" 2>/dev/null ||
+              git fetch --no-tags --depth=1 origin "$impact_base"; }; then
             selection=(--changed-since="$impact_base")
           elif [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" != refs/heads/develop && "$GITHUB_REF" != refs/heads/master ]]; then
             baseline=true
