@@ -27,6 +27,7 @@ from agent_toolkit._agents_server import (
     shared_roots,
     state,
     status_file,
+    wait_legacy,
     wait_output,
 )
 from agent_toolkit._agents_server import delegation_ownership as ownership
@@ -39,6 +40,7 @@ from agent_toolkit._common import (
     session_registry,
     state_paths,
 )
+from agent_toolkit._common.file_lock import acquire_lock, release_lock
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing.agents_server_support import _complete
 from agent_toolkit._testing.agents_wait_support import _write_own_status
@@ -512,7 +514,7 @@ async def test_public_show_uses_only_the_transferred_children_record_when_move_i
 
 
 async def _receipt_scenario(
-    tmp_path, monkeypatch, capsys, *, former_kind, former_waited, late_notice=False, legacy_stash=False
+    tmp_path, monkeypatch, capsys, *, former_kind, former_waited, late_notice=False, legacy_stash=False, legacy_waiting=False
 ):
     target = {
         "generation": "current",
@@ -565,6 +567,8 @@ async def _receipt_scenario(
             assert ownership.lookup("child", tmp_path) == before
             listed = await service.call_tool(None, CallToolRequestParams(name="list", arguments={}))
             assert listed.structured_content["root_session_id"] == inspection.structured_content["root_session_id"]
+        if legacy_waiting:
+            await _transfer_refused_while_the_legacy_wait_holds_its_lock(service, arguments, tmp_path, monkeypatch)
         taken = await service.call_tool(None, CallToolRequestParams(name="transfer_ownership", arguments=arguments))
     assert not taken.is_error, taken.content
     assert taken.structured_content["sessions"] == [{"session_id": "child", "owner": "next"}]
@@ -578,6 +582,11 @@ async def _receipt_scenario(
     try:
         if legacy_stash:
             assert _legacy_successor_stashes(tmp_path) == {"run-legacy"}
+        elif legacy_waiting:
+            assert _legacy_successor_stashes(tmp_path) == {"run-late"}
+            monkeypatch.setattr(wait_output, "is_agent_environment", lambda: False)
+            assert agents_wait.wait_for_result(environment={"CLAUDE_CODE_SESSION_ID": "next"}, state_root=tmp_path) == 0
+            assert capsys.readouterr().out.count("退避した本文") == 1
         elif late_notice:
             _assert_late_notice_reaches_successor_once(tmp_path, monkeypatch, capsys)
         else:
@@ -602,6 +611,44 @@ def test_current_transfer_lists_the_legacy_stash_for_a_legacy_successor(tmp_path
     asyncio.run(
         _receipt_scenario(tmp_path, monkeypatch, capsys, former_kind=former_kind, former_waited=False, legacy_stash=True)
     )
+
+
+@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.parametrize("former_kind", ("ended-parent", "turn-ended-middle"))
+def test_transfer_waits_out_the_legacy_predecessor_wait_and_lists_what_it_stashed(tmp_path, monkeypatch, capsys, former_kind):
+    """旧版の前任の待機が待機ロックを持つ間は移譲を確定せず、その間に退避した結果も後任が受け取る。
+
+    旧版の待機は所有を確かめた後に結果を退避するため、ロックの外で列挙すると退避先の一覧から漏れる。  pyfltr: allow-comment
+    """
+    asyncio.run(
+        _receipt_scenario(tmp_path, monkeypatch, capsys, former_kind=former_kind, former_waited=False, legacy_waiting=True)
+    )
+
+
+async def _transfer_refused_while_the_legacy_wait_holds_its_lock(service, arguments, tmp_path, monkeypatch):
+    monkeypatch.setattr(wait_legacy, "PREDECESSOR_WAIT_LOCK_SECONDS", 0.2, raising=False)
+    before = ownership.lookup("child", tmp_path)
+    directory = shared_layout.status_directory("former", tmp_path)
+    (directory / "wait-locks").mkdir(parents=True, exist_ok=True)
+    with (directory / "wait-locks" / "root.json.lock").open("a+b") as handle:
+        acquire_lock(handle, blocking=False)
+        try:
+            refused = await service.call_tool(None, CallToolRequestParams(name="transfer_ownership", arguments=arguments))
+            assert refused.is_error and "前任の待機" in refused.content[0].text, refused.content
+            assert ownership.lookup("child", tmp_path) == before
+            # 旧版の前任の待機が、移譲の確定を待つ間に子の終了を待ち行列から新しい待機runへ退避する。  # pyfltr: allow-comment
+            runs = directory / "wait-results" / "root.json"
+            (runs / "run-late" / "results").mkdir(parents=True)
+            (runs / "run-late" / "results" / "child.json").write_text(
+                json.dumps({"status": "completed", "agent_message": "退避した本文", "turn_seq": 1, "finalized_at": "t"}),
+                encoding="utf-8",
+            )
+            (runs / "run-late.json").write_text(
+                json.dumps({"run_id": "run-late", "targets": ["child"], "status": "running"}), encoding="utf-8"
+            )
+            (shared_layout.results_directory("former", tmp_path) / "child.json").unlink()
+        finally:
+            release_lock(handle)
 
 
 def _legacy_wait_took_the_result(tmp_path):

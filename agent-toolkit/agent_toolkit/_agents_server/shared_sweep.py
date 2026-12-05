@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime
 import json
 import logging
+import os
 import pathlib
 import shutil
 from collections.abc import Callable
@@ -52,7 +53,7 @@ def sweep_stale_shared_state(
         ):
             continue
         try:
-            files = tuple(path for path in directory.rglob("*") if path.is_file())
+            files = files_under(directory)
             if any(path.parent == directory / "results" and result_session_id(path) is not None for path in files):
                 continue
             latest = max((path.stat().st_mtime for path in files), default=directory.stat().st_mtime)
@@ -103,6 +104,23 @@ def sweep_stale_shared_state(
     referenced = registry_index.recorded_server_instances(root) | _result_server_instances(base)
     logging_config.sweep_instance_diagnostics(
         state_root=root, cutoff=cutoff, referenced=referenced, max_total_bytes=instance_max_bytes
+    )
+
+
+def files_under(directory: pathlib.Path) -> tuple[pathlib.Path, ...]:
+    """`directory`以下のファイル。不在は空とし、列挙の失敗は`OSError`で返す。
+
+    `Path.glob`・`Path.rglob`と既定の`os.walk`は列挙の権限エラーを空の結果にするため、保持の判定には使わない。
+    pyfltr: allow-comment
+    """
+    if not os.path.lexists(directory):
+        return ()
+
+    def fail(error: OSError) -> None:
+        raise error
+
+    return tuple(
+        pathlib.Path(parent, name) for parent, _directories, names in os.walk(directory, onerror=fail) for name in names
     )
 
 
