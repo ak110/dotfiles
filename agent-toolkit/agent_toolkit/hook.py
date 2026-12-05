@@ -98,7 +98,7 @@ def _record_activity(payload: object, *, output: str = "", returncode: int = 0) 
             submission = importlib.import_module("agent_toolkit._atk.wi.submit")
             submission.reobserve()
         if payload.get("hook_event_name") == "UserPromptSubmit":
-            review = importlib.import_module("agent_toolkit._atk.run_skill_batch")
+            review = importlib.import_module("agent_toolkit._atk.run_skill_batch_hook")
             review.hook_request(payload, host="codex" if os.environ.get("CODEX_THREAD_ID") else "claude")
 
 

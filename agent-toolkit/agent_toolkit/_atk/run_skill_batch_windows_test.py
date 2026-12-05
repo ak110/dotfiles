@@ -4,7 +4,7 @@ import time
 
 import pytest
 
-from agent_toolkit._atk import run_skill_batch
+from agent_toolkit._atk import run_skill_batch, run_skill_batch_hook
 from agent_toolkit._common import session_activity, session_review, windows_job
 
 pytestmark = [pytest.mark.windows, pytest.mark.skipif(sys.platform != "win32", reason="Windowsの実プロセスで検証する")]
@@ -13,7 +13,7 @@ _HOOK = """
 import os
 from pathlib import Path
 
-from agent_toolkit._atk import run_skill_batch
+from agent_toolkit._atk import run_skill_batch, run_skill_batch_hook
 from agent_toolkit._common import session_activity, session_review
 
 session_activity.host_process = object
@@ -29,7 +29,7 @@ if os.environ["REVIEW_TEST_OUTCOME"] == "accepted":
     )
 else:
     session_review.pending = lambda: [{"host": "claude"}]
-run_skill_batch.hook_request({"hook_event_name": "SessionStart"}, host="claude")
+run_skill_batch_hook.hook_request({"hook_event_name": "SessionStart"}, host="claude")
 """
 
 _CHILD_SETUP = """
@@ -128,11 +128,11 @@ def test_session_start_survives_hook_process_exit(tmp_path, monkeypatch, outcome
     assert launch.with_suffix(".log").read_bytes() == b""
     monkeypatch.setattr(session_activity, "host_process", lambda: None)
     payload = {"hook_event_name": "SessionStart"}
-    notice = run_skill_batch.hook_request(payload, host="claude")
+    notice = run_skill_batch_hook.hook_request(payload, host="claude")
     assert notice is not None and "終了コード17" in notice
     assert result["log_path"].replace("'", "''") in notice
     assert session_review.read(launch)["status"] == "notified"
-    assert run_skill_batch.hook_request(payload, host="claude") is None
+    assert run_skill_batch_hook.hook_request(payload, host="claude") is None
 
 
 def test_session_start_hides_console_windows(tmp_path, monkeypatch):

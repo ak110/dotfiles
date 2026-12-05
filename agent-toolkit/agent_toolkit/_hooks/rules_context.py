@@ -414,10 +414,10 @@ def main(payload_text: str, *, host: str = "claude") -> int:
             update_state(session_id, session_state.set_process_wi_invoked)
             if host == "claude":
                 session_title.observe_skill(session_id, skill_modes.PROCESS_WI, launch[1])
-        from agent_toolkit._atk import run_skill_batch  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+        from agent_toolkit._atk import run_skill_batch_hook  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
 
         started = time.monotonic()
-        review_notice = run_skill_batch.hook_request(payload, host=host) if host in {"claude", "codex"} else None
+        review_notice = run_skill_batch_hook.hook_request(payload, host=host) if host in {"claude", "codex"} else None
         timing.record(payload, "rules_context", started, "ok", stage="review-session-request")
         if review_notice is not None:
             content = f"{content}\n\n{_llm_notice(review_notice)}" if content else _llm_notice(review_notice)

@@ -12,7 +12,7 @@ import types
 
 import pytest
 
-from agent_toolkit._atk import managed_temp, run_skill_batch, weekly_schedule
+from agent_toolkit._atk import managed_temp, run_skill_batch, run_skill_batch_hook, weekly_schedule
 from agent_toolkit._common import session_activity, session_review
 from agent_toolkit._common.process_identity import ProcessIdentity
 from agent_toolkit._common.process_loop_session import is_identified_process_loop_session
@@ -140,7 +140,7 @@ def test_hook_reports_unaccepted_child_failure_at_next_start(tmp_path, monkeypat
         return types.SimpleNamespace(pid=None, wait=lambda: 1)
 
     monkeypatch.setattr(run_skill_batch.subprocess, "Popen", spawn)
-    run_skill_batch.hook_request({"hook_event_name": event, "session_id": "source-main"}, host=host)
+    run_skill_batch_hook.hook_request({"hook_event_name": event, "session_id": "source-main"}, host=host)
     assert session_review.pending()
     monkeypatch.setattr(weekly_schedule, "latest_scheduled_slot", lambda _now: None)
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_SESSION_REVIEW_AUTO_START", "false")
