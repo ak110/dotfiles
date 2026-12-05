@@ -6978,11 +6978,8 @@
     "UserPromptSubmitの同時通知が必要な指示を1回届けることを検証する。": 1
   },
   "agent-toolkit/agent_toolkit/_hooks/user_prompt_submit_test.py": {
-    "Claude Codeでもコンテキストごとに起動案内を一度返し、起動の前後とも同じ案内を繰り返さない。": 1,
     "Claude CodeはPythonのcommand hookが種別と計画名を設定し、Codexはホストの命名を保つ。": 1,
-    "CodexではSkillの起動を観測できないため、コンテキスト1つにつき最初の実ユーザー発話へ1回だけ返す。": 1,
     "agent-toolkit/agent_toolkit/_hooks/user_prompt_submit.py のテスト。 subprocessで起動しexit code・状態ファイルの内容を検証する。 スラッシュコマンド起動時のセッション状態フラグ書き込みを網羅検証する。": 1,
-    "セッション開始後と会話圧縮後の実ユーザー発話に、確認の手順書の取得を促す注記（撤去済み）を付けない。 SessionStart、UserPromptSubmit、PostToolUse(Skill)のhookを`hook.py`のサブコマンドから順に起動し、 入口の起動の前後、機械注入のターン、圧縮の後のどれでも注記が載らないことを確かめる。": 1,
     "既存hook試験と同じホスト入力を使い、時計だけを制御して実時間の待機を省く。": 1,
     "進捗のセルフチェックの時刻を除いたセッション状態を返す。 セルフチェックは発話の種類によらず全てのUserPromptSubmitで時刻を記録する。 本モジュールは発話の種類ごとの状態の違いを検証するため、その記録を比較の対象から外す。 セルフチェック自体の記録は`progress_self_check_test.py`が検証する。": 1
   },
