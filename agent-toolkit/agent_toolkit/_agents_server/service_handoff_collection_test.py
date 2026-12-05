@@ -3,6 +3,7 @@ from __future__ import annotations
 # pylint: disable=protected-access
 import asyncio
 import os
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -30,8 +31,7 @@ from agent_toolkit._testing.agents_server_support import _complete, _write_notic
 _CHILD = "18f5c370-d7bc-46dc-a057-310aebb09fa5"
 
 
-@pytest_asyncio.fixture
-async def collection(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+def _service(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Any, Callable[[str], Conversation]]:
     target = {
         "generation": "current",
         "server_instance": "same-instance",
@@ -51,6 +51,13 @@ async def collection(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         item = Conversation(AgentsServerManager(writer), caller)
         service.managers.conversations[identifier] = item
         return item
+
+    return service, conversation
+
+
+@pytest_asyncio.fixture
+async def collection(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    service, conversation = _service(tmp_path, monkeypatch)
 
     source, successor, other = (conversation(name) for name in ("predecessor", "successor", "other"))
     child = state.SessionState(_CHILD, str(tmp_path), engine="codex", turn_seq=1, announced=True)
@@ -261,26 +268,7 @@ async def test_successor_with_only_expired_sessions_keeps_uncollected_handoff_af
 async def test_successor_collects_grandchild_after_parent_reconnects_past_grace(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    target = {
-        "generation": "current",
-        "server_instance": "same-instance",
-        "process": service_transport.process_identity(os.getpid()),
-    }
-    service = _coordinator(tmp_path / "services" / "agents-server", target)
-    monkeypatch.setattr(service, "_current", lambda: target)
-    monkeypatch.setattr(mcp_tools, "_SERVICE_MANAGERS", service.managers)
-
-    def conversation(identifier: str) -> Conversation:
-        writer = status_file.StatusFileWriter(
-            {}, shared_roots.StatusFileIdentity("shared-root", f"{identifier}.json", identifier), state_root=tmp_path
-        )
-        caller = runtime_environment.CallerContext(
-            {"CODEX_THREAD_ID": identifier, "HOME": str(tmp_path), "USERPROFILE": str(tmp_path)}, tmp_path
-        )
-        item = Conversation(AgentsServerManager(writer), caller)
-        service.managers.conversations[identifier] = item
-        return item
-
+    service, conversation = _service(tmp_path, monkeypatch)
     parent, predecessor, successor = (conversation(name) for name in ("parent", "predecessor", "successor"))
     grandchild = state.SessionState(_CHILD, str(tmp_path), engine="codex", turn_seq=1, announced=True)
     predecessor.manager.sessions[_CHILD] = grandchild
