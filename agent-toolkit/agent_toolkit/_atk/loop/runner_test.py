@@ -83,7 +83,7 @@ def test_restart_goes_through_the_launcher_and_is_not_repeated_for_a_target_it_c
         assert self.generation == target
         self.generation = before
         self.generation_checked_at = 0
-        assert self._generation_changed()  # pylint: disable=protected-access
+        assert self._restart_due()  # pylint: disable=protected-access
         return 0
 
     monkeypatch.setattr(runner._Runner, "loop", loop)  # pylint: disable=protected-access
@@ -101,10 +101,10 @@ def test_restart_goes_through_the_launcher_and_is_not_repeated_for_a_target_it_c
     restarted = runner._Runner(tmp_path / "state", restarted_from=before, restart_target=target)  # pylint: disable=protected-access
     monkeypatch.setattr(runner, "generation", lambda root: target)
     restarted.generation_checked_at = 0
-    assert restarted.refused == target and not restarted._generation_changed()  # pylint: disable=protected-access
+    assert restarted.refused == target and not restarted._restart_due()  # pylint: disable=protected-access
     monkeypatch.setattr(runner, "generation", lambda root: "newer")
     restarted.generation_checked_at = 0
-    assert restarted._generation_changed() and restarted.restart_to == "newer"  # pylint: disable=protected-access
+    assert restarted._restart_due() and restarted.restart_to == "newer"  # pylint: disable=protected-access
 
 
 def _scheduler(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, **fields: typing.Any) -> runner._Runner:  # pylint: disable=protected-access
@@ -297,3 +297,66 @@ def test_a_stop_signal_reaps_a_hung_git_of_the_publication_check_with_its_descen
     assert elapsed < runner.STOP_JOBS_SECONDS + 20
     assert [name for name, process in found.items() if not _exited(process)] == []
     assert not [thread for thread in threading.enumerate() if thread.name == "loop-job publication:x"]
+
+
+@pytest.mark.timeout(60)
+def test_a_generation_change_restarts_within_cycles_while_a_lane_turn_wait_and_periodic_jobs_continue(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """担当のturn終了待ちと周期ごとの観測・照会が続いても、世代が変われば数周期で起動し直す。  pyfltr: allow-comment
+
+    turn終了待ちは`atk agents wait`の子である。
+    euryaleの試走で、観測と担当の照会の仕事が世代の確認と同じ周期に毎回受け付けられ、起動し直しが起きなかった。
+    """
+    now = time.time()
+    lane = m.Lane(
+        lane_id="lane-01",
+        uid="lane-01-1",
+        repo=str(tmp_path),
+        wis=("w1",),
+        phase=m.LanePhase.IMPLEMENTING,
+        phase_since=now,
+        created_at=now,
+        session_id="worker",
+        leased=True,
+    )
+    scheduler = _scheduler(tmp_path, monkeypatch, lanes={"lane-01": lane})
+    scheduler.observed_at = scheduler.sessions_checked_at = 0.0
+    monkeypatch.setattr(runner, "CYCLE_SECONDS", 0.5)
+    monkeypatch.setattr(runner, "POLL_SECONDS", 0.05)
+    marker = f"loop-wait-{os.getpid()}-{time.monotonic_ns()}"
+    monkeypatch.setattr(children, "argv", lambda _args: [sys.executable, "-c", "import time; time.sleep(60)", marker])
+
+    def slow(value: typing.Any) -> typing.Callable[..., typing.Any]:
+        def call(*_args: typing.Any, **_kwargs: typing.Any) -> typing.Any:
+            time.sleep(0.2)
+            return value
+
+        return call
+
+    monkeypatch.setattr(runner.observe, "service_versions", slow(()))
+    monkeypatch.setattr(runner.observe, "observe", slow(None))
+    monkeypatch.setattr(runner.sessions, "status", slow("running"))
+    monkeypatch.setattr(runner.lane_rules, "lane_op", lambda _lane: None)
+    monkeypatch.setattr(runner, "generation", lambda _root: "next")
+    waits: list[psutil.Process] = []
+
+    def give_up() -> None:
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline and not scheduler.stop.is_set():
+            if not waits:
+                waits.extend(child for child in psutil.Process().children(recursive=True) if marker in child.cmdline())
+            time.sleep(0.05)
+        scheduler._signal()  # pylint: disable=protected-access
+
+    helper = threading.Thread(target=give_up, daemon=True)
+    helper.start()
+    started = time.monotonic()
+    assert scheduler.loop() == 0
+    elapsed = time.monotonic() - started
+    scheduler.stop.set()
+    helper.join(10)
+    assert waits, "担当のturn終了待ちの子が起動しなかった"
+    assert scheduler.restart_to == "next", f"{elapsed:.1f}秒で起動し直さなかった"
+    assert elapsed < 10 * runner.CYCLE_SECONDS
+    assert all(_exited(process) for process in waits)

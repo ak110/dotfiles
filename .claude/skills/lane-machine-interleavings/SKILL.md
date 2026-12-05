@@ -1,5 +1,5 @@
 ---
-verified-digest: 0a32ed7146b1561c8d96e020d8afa96aa202312a9b7e7e1f3153774ad463837d
+verified-digest: 19e5baf2cd8395936b05284d4cc6fdd63d137494c8ced71169f5bf218a8fc21a
 name: lane-machine-interleavings
 user-invocable: false
 description: >
