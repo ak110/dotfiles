@@ -44,7 +44,7 @@
 <!-- 生成元: skills/delegate/roles/copilot-review-audit.subagent.md「出力」。手動編集しない。 -->
 ### 監査担当の返却契約
 
-取得状態と処置結果を確かめ、監査が完了した場合は次の形式のみを返す。
+監査が完了した場合は次の形式のみを返す。
 
 ```text
 状態: completed

@@ -215,7 +215,7 @@ def test_claude_content_match_skips_install_but_reflects_source_edits(tmp_path: 
     monkeypatch.setattr(common, "find_dotfiles_root", lambda: root)
     monkeypatch.setattr(common, "resolve_executable", lambda *args, **kwargs: Path("cli"))
     monkeypatch.setattr(claude_marketplace, "ensure_marketplace", lambda: True)
-    monkeypatch.setattr(external_pstack, "run", lambda: False)
+    monkeypatch.setattr(external_pstack, "run", lambda _listing: False)
     monkeypatch.setattr(claude_marketplace, "is_directory_type_registered", lambda: True)
     monkeypatch.setattr(claude_plugin_references, "scan", lambda: [])
     calls: list[list[str]] = []
@@ -307,6 +307,10 @@ def test_untrusted_codex_hook_explains_user_operations(tmp_path: Path, monkeypat
         plugin = root / name / ".codex-plugin/plugin.json"
         plugin.parent.mkdir(parents=True)
         plugin.write_text(json.dumps({"name": name, "version": "1"}), encoding="utf-8")
+    claude_catalog = root / ".claude-plugin/marketplace.json"
+    claude_catalog.parent.mkdir()
+    catalog = {"plugins": [{"name": "agent-toolkit", "source": "./agent-toolkit"}]}
+    claude_catalog.write_text(json.dumps(catalog), encoding="utf-8")
     wrapper = root / "agent-toolkit/scripts/atk-hook"
     wrapper.parent.mkdir()
     wrapper.write_bytes(b"# wrapper")

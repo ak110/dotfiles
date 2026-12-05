@@ -203,7 +203,8 @@ async def test_recovered_stop_finds_older_turns_after_latest_was_collected(
         assert "原因=turn_changed" in str(rejection.value)
         assert "結果が未回収なら`atk agents wait`" in rejection.value.next_action
         assert "`show(verbose=true)`" in rejection.value.next_action
-        assert "`result_turns`にある同じ`session_id`の番号を`turn_seq`と比べる" in rejection.value.next_action
+        assert "wait-journal/journal.jsonl" in rejection.value.next_action
+        assert "result_turns" not in rejection.value.next_action
         assert "番号や本文を確認できない場合も、記録を残して停止を再試行しない" in rejection.value.next_action
     result, error = original.take_result(session_id, collector="cli")
     assert error is None and result is not None and result["agent_message"] == "再開後"

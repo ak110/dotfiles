@@ -595,6 +595,8 @@ _PUBLIC_ENVIRONMENT_VARIABLES = (
     "PIP_INDEX_URL",
     "PLAYWRIGHT_MCP_OUTPUT_DIR",
     "POWERSHELL",
+    "PROCESSOR_ARCHITECTURE",
+    "PROCESSOR_ARCHITEW6432",
     "PROGRAMDATA",
     "PROGRAMFILES",
     "PROGRAMFILES(X86)",
@@ -759,6 +761,93 @@ def environment_variable_names(setting_names: Iterable[str]) -> tuple[str, ...]:
 def runtime_environment_variable_names(parent_environment: Mapping[str, str]) -> tuple[str, ...]:
     """実行時の親環境から継承名を返す。値はCodexの環境配送に委ねる。"""
     return tuple(name for name in parent_environment if name.casefold() not in _NON_INHERITABLE_NAMES)
+
+
+_CALLER_SETTING_PREFIXES = tuple(
+    prefix.casefold()
+    for prefix in (
+        "AGENT_TOOLKIT_",
+        "AGY_",
+        "ANTHROPIC_",
+        "ANTIGRAVITY_",
+        "AWS_",
+        "AZURE_",
+        "CLAUDE_",
+        "CLOUD_ML_",
+        "CODEX_",
+        "GEMINI_",
+        "GOOGLE_",
+        "OPENAI_",
+        "VERTEX_",
+    )
+)
+
+_LAUNCHER_LOCAL_NAMES = frozenset(
+    name.casefold()
+    for name in (
+        "DISPLAY",
+        "ITERM_SESSION_ID",
+        "KITTY_WINDOW_ID",
+        "PYTHONPATH",
+        "SSH_AUTH_SOCK",
+        "SSH_TTY",
+        "STY",
+        "TERM_SESSION_ID",
+        "TMUX",
+        "TMUX_PANE",
+        "UV_PROJECT_ENVIRONMENT",
+        "VIRTUAL_ENV",
+        "VIRTUAL_ENV_PROMPT",
+        "WAYLAND_DISPLAY",
+        "WINDOWID",
+        "WT_SESSION",
+        "XDG_SESSION_CLASS",
+        "XDG_SESSION_ID",
+        "XDG_SESSION_TYPE",
+    )
+)
+
+
+_CREDENTIAL_SUFFIXES = (
+    "_access_key",
+    "_api_key",
+    "_apikey",
+    "_auth",
+    "_credential",
+    "_credentials",
+    "_passphrase",
+    "_passwd",
+    "_password",
+    "_private_key",
+    "_secret",
+    "_secret_key",
+    "_token",
+)
+
+
+def shared_service_environment(environment: Mapping[str, str], *, retained: Iterable[str]) -> dict[str, str]:
+    """共有管理サービスの起動環境を、起動者の環境から除外リストで作る。  pyfltr: allow-comment
+
+    管理サービスは複数の会話が共有し、各要求の設定・認証は要求ごとに受け取る呼出元の環境から使う。
+    Claude Agent SDKは本プロセスの環境へ委譲先の環境を重ねるため、ここに残った名前は呼出元に無い時の値になる。
+    そのため会話に固有の名前、呼出元ごとに受け取る設定・認証（atkと委譲先・提供元の接頭辞）、
+    資格情報の形の名前（`*_TOKEN`・`*_API_KEY`・`*_SECRET`・`*_PASSWORD`・`*_CREDENTIALS`など）、
+    起動者のログイン・端末・作業中のプロジェクトに固有で、より長く生きるサービスでは古くなる名前を除き、
+    それ以外（OS・ロケール・プロキシ・証明書など）は起動者の値をそのまま渡す。
+    `retained`はサービスの起動自体が使う名前で、除外の対象でも残す。
+    """
+    kept = {name.casefold() for name in retained}
+    return {
+        name: value
+        for name, value in environment.items()
+        if (folded := name.casefold()) in kept
+        or not (
+            folded in _NON_INHERITABLE_NAMES
+            or folded in _LAUNCHER_LOCAL_NAMES
+            or folded.startswith(_CALLER_SETTING_PREFIXES)
+            or f"_{folded}".endswith(_CREDENTIAL_SUFFIXES)
+        )
+    }
 
 
 def strip_conversation_context(environment: MutableMapping[str, str]) -> None:

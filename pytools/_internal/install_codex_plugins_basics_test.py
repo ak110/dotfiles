@@ -74,6 +74,11 @@ def _codex_fixture(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> p
         old.parent.mkdir(parents=True)
         old.write_text("利用中の旧版", encoding="utf-8")
     marketplace.write_text(json.dumps({"name": "ak110-dotfiles", "plugins": entries}), encoding="utf-8")
+    claude_catalog = root / ".claude-plugin/marketplace.json"
+    claude_catalog.parent.mkdir()
+    claude_catalog.write_text(
+        json.dumps({"plugins": [{"name": "agent-toolkit", "source": "./agent-toolkit"}]}), encoding="utf-8"
+    )
     wrapper = root / "agent-toolkit/scripts/atk-hook"
     wrapper.parent.mkdir()
     wrapper.write_text("# hook wrapper", encoding="utf-8")

@@ -22,6 +22,7 @@ from agent_toolkit._common import (
 )
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.next_action import ActionableError
+lazy from agent_toolkit._common import plugin_root_leases
 lazy from agent_toolkit._common.windows_elevation import current_process_elevated
 
 SCOPE_ENV = "AGENT_TOOLKIT_AGENTS_SERVICE_SCOPE"
@@ -262,6 +263,9 @@ def _read_distribution(root: pathlib.Path) -> _Distribution:
     return result
 
 
+_PUBLISHED_PER_SOURCE = 32
+
+
 def _published(directory: pathlib.Path) -> dict[str, str]:
     try:
         data = json.loads((directory / "published-distributions.json").read_bytes())
@@ -285,13 +289,40 @@ def isolated_scope(directory: pathlib.Path, root: pathlib.Path) -> str | None:
     return f"{DISTRIBUTION_SCOPE_PREFIX}{source}"
 
 
+def _retained_digests(source: str) -> set[str] | None:
+    """配布元から作られ、使用記録の残る保持コピーの内容を返す。確かめられなければNoneを返す。  pyfltr: allow-comment
+
+    会話・サービスは保持コピーを使う間その使用記録を持つため、生きている会話・サービスが参照する内容はここに含まれる。
+    """
+    digests = set()
+    try:
+        for area in plugin_root_leases.leased_areas():
+            root = plugin_root_leases.completed_plugin_copy(area)
+            if root is not None and os.path.normcase(str(source_root(root))) == source:
+                digests.add(_content_digest(root))
+    except OSError, ValueError, KeyError, TypeError:
+        return None
+    return digests
+
+
 def publish(directory: pathlib.Path, approved: tuple[str, str]) -> None:
     source, digest = approved
     with (directory / "published-distributions.lock").open("a+", encoding="utf-8") as handle:
         file_lock.acquire_lock(handle)
         try:
-            entries = _published(directory)
-            entries[source] = digest
+            # pyfltr: allow-comment 配布元ごとに過去の公開内容も残す。再公開で消すと、旧内容の保持コピーで動く会話が
+            # pyfltr: allow-comment 次の呼び出しから隔離領域と判定され、通常領域の担当を操作できなくなる（2026-12-02、12-04）。
+            entries = {}
+            for key, value in _published(directory).items():
+                entries[key if "\0" in key else f"{key}\0{value}"] = value
+            entries.pop(f"{source}\0{digest}", None)
+            entries[f"{source}\0{digest}"] = digest
+            same_source = [key for key in entries if key.split("\0", 1)[0] == source]
+            # pyfltr: allow-comment 上限は保持コピーの残らない内容だけに当てる。保持コピーを確かめられなければ消さない。
+            if len(same_source) > _PUBLISHED_PER_SOURCE and (retained := _retained_digests(source)) is not None:
+                unreferenced = [key for key in same_source if entries[key] not in retained]
+                for key in unreferenced[: max(0, len(unreferenced) - _PUBLISHED_PER_SOURCE)]:
+                    del entries[key]
             atomic_write(directory / "published-distributions.json", json.dumps(entries, ensure_ascii=False))
         finally:
             file_lock.release_lock(handle)

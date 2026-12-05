@@ -87,7 +87,7 @@ def test_dependency_environments_share_roots_and_ignore_non_dependency_metadata(
 def test_environment_selection_survives_failed_architecture_query(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """環境変数を限定した子が、OSのアーキテクチャ照会に失敗しても起動元と同じ共有環境を選ぶ。  pyfltr: allow-comment
 
-    管理サービスの子は起動元が選んだ環境変数だけを受け取る。
+    当時の管理サービスの子は起動元が選んだ環境変数だけを受け取っていた。
     WindowsのPythonはアーキテクチャをWMIで照会し、失敗すると`PROCESSOR_ARCHITECTURE`へ戻る。
     2026-12-04、Windows CIで子だけがWMIの照会に失敗して別の共有環境を選び、「共有依存環境が未準備」で終了した。
     """

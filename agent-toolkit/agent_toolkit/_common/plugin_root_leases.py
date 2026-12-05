@@ -159,6 +159,18 @@ def register_plugin_root_use(area: Path) -> None:
     temporary.replace(destination)
 
 
+def leased_areas() -> set[Path]:
+    """使用記録のある保持配布物の領域を返す。終了したプロセスの記録も、回収されるまでは含める。  pyfltr: allow-comment"""
+    areas = set()
+    for path in _directory().glob("*.json"):
+        if path.name.startswith("capability-"):
+            continue
+        record = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(record, dict) and isinstance(record.get("path"), str):
+            areas.add(Path(record["path"]))
+    return areas
+
+
 def release_plugin_root_use(area: Path) -> None:
     with plugin_root_lock(area):
         (_directory() / f"{_key(area)}-{os.getpid()}.json").unlink(missing_ok=True)

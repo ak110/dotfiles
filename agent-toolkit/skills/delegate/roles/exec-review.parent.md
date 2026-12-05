@@ -4,11 +4,9 @@
 起動対象: exec-review.subagent.md
 ```
 
-実行レビューは、統合の前に実装と独立した判定で原要求の未達を見つけ、未達の成果がユーザーへ届くのを防ぐためにある。
-起動側は返った指摘ごとに採否と理由を指摘管理表へ残す。
-この文書は、実行レビューを起動する側が実行レビュー担当を起動する前に読み、渡す入力と、返却の受領からレビュー修正、収束までに読む手順を定める。
-起動側は、実装していない担当の判定を受け取り、修正を収束させてから統合へ渡す。
-誰が起動するかと各工程の手順はexec-reviewが持ち、本書は起動と受領の契約を持つ。
+実行レビューは、統合の前に実装と独立した判定で原要求の未達を見つけ、未達の成果がユーザーへ届くのを防ぐ。
+起動する側は、返った指摘ごとに採否と理由を指摘管理表へ残し、修正を収束させてから統合へ渡す。
+誰が起動するかと各工程の手順はexec-reviewが持つ。
 
 ## 入力
 
@@ -34,88 +32,65 @@
 
 <!-- input-contract:exec-review:end -->
 
-レビュー評価で過去の要求を固定する場合だけ、任意入力`評価用WI原本`へ、WI名から保存本文の絶対パスへのJSON辞書の絶対パスを渡す。
-計画・WIの保存版を評価事例で確定し、条件表の生成・起動前検査・レビュー・完成条件証拠の受領で同じ原本を使う。
-一覧の不足・読み取り不能は対象と修正する入力を示して失敗させ、最新キューで補わない。
-通常のWI処理ではこの入力を渡さず、現行キューの契約を維持する。
-
-`WI記録`には対象の名前だけを渡すか、説明を併記する記録に`対象WI: <WI名の一覧>`を1行置く。
-明示行の外の参考・経緯・除外のWI名は対象に加えない。
-
-各入力の値の決め方はexec-reviewの「起動」にあり、`subagent_md_path`には`exec-review`を渡す。
+値の決め方はexec-reviewの「起動」にあり、`subagent_md_path`には`exec-review`を渡す。
+`評価用WI原本`は、レビュー評価で過去の要求を固定する時だけ、WI名から保存本文の絶対パスへのJSON辞書の絶対パスで渡す。
+評価では全工程で同じ原本を使い、一覧の不足・読み取り不能は最新キューで補わずに失敗させる。
 
 ## 条件と行動
 
-各工程の前に、exec-reviewの該当する節に従う。
-レーン内の実行レビューのsession識別名は、agents_serverが所有登録の表示番号（`atk lane create`が記録した`lane-NN`の番号）から`lane-NN-exec-review`と付ける。
-`label`を指定しても、自由本文（delegate・write）で起動しても同じ名前になるため、レーンの担当では名前を指定しない。
-レーンに属さない起動は指定した名前を使う。
+レーン内の実行レビューのsession識別名は、agents_serverがレーンの表示番号から`lane-NN-exec-review`と付けるため、レーンの担当は名前を指定しない。
 
-- 起動の入力を決める前は「起動」、返却を受領する前は「完成条件証拠の受領確認」、差分外の既存不良を受領する前は「返却に含まれる既存不良の受領」に従う。
-- 修正を指示する前は「レビュー修正」、再レビューに進む前は`agent-toolkit:exec-review/references/review-launcher-receipt.md`「ラウンドの遷移」、収束を判定する前は「収束と統合への引渡し」に従う。
+各工程の前に、次の資料を読む。
 
-次の時は、該当する資料を読む。
-いずれも判定・受領の条件がその資料にしか無く、読まずに進めると返却を誤って受理するためである。
-
-- 返却の`達成`行の根拠を受領確認する前と、判定行の形式を確かめる時は、`agent-toolkit:exec-review/references/review-record.md`を読む。
-- 完成条件証拠の検収時に、計画や委譲プロンプトから複数のWI名を取得する場合は、manage-wiの状態と依存の形式に従う。
-- 差分外の不良を受領して対処時機を決める前は、delegateの「受領後の扱い」に従う。
-- process-wi中に差分外の既存不良や正式改善AWIを受領した時は、`agent-toolkit:process-wi/references/orchestration.md`を読む。
-
-ほかに次を守る。
-
-- 初回の起動前に、実装担当はプロジェクトが変更範囲に求める型・lintを済ませ、対象HEADでの検証結果を渡す。
-- レビューの後にHEADが変わった時は`agent-toolkit:exec-review/references/exec-review-head-update.md`を読む。
-- `review_contract`を生成する時は`agent-toolkit:exec-review/references/review-contract.md`を読む。
-- レビュー指摘管理表のパス・保存・操作は`agent-toolkit:exec-review/references/review-record-table.md`にある。
-- 指摘を自分で直す時は`agent-toolkit:exec-review/references/review-fix.md`を使う。
-- 収束の後の統合は`agent-toolkit:process-wi/references/integration.md`に従う。
+- 起動の入力を決める前は、exec-reviewの「起動」。
+- 返却を受領する前は、exec-reviewの「完成条件証拠の受領確認」と`agent-toolkit:exec-review/references/review-record.md`（`達成`行の根拠と判定行の形式）。
+  複数のWI名はmanage-wiの形式で取得する。
+- 差分外の既存不良を受領する前は、exec-reviewの「返却に含まれる既存不良の受領」とdelegateの「受領後の扱い」、process-wi中は`agent-toolkit:process-wi/references/orchestration.md`。
+- 修正を指示する前は、exec-reviewの「レビュー修正」。
+  自分で直す時は`agent-toolkit:exec-review/references/review-fix.md`。
+- 再レビューへ進む前は、`agent-toolkit:exec-review/references/review-launcher-receipt.md`「ラウンドの遷移」。
+  レビュー後にHEADが変わった時は`agent-toolkit:exec-review/references/exec-review-head-update.md`。
+- `review_contract`を生成する時は`agent-toolkit:exec-review/references/review-contract.md`、管理表の操作は`agent-toolkit:exec-review/references/review-record-table.md`。
+- 収束を判定する前は、exec-reviewの「収束と統合への引渡し」。
+  統合は`agent-toolkit:process-wi/references/integration.md`。
 
 <!-- return-contract:exec-review:start -->
 <!-- 生成元: skills/delegate/roles/exec-review.subagent.md「出力」。手動編集しない。 -->
 ## 実行レビューの返却契約
 
-以下の本文返却に加え、同じ担当が正式原本を保存して所在だけを返す方式を選べる。
-正式原本には必須の固定行と必要な全条件判定行を記載する。
-検収済み原本を使う返却通知は次の2行だけとし、同じ原本をパスで引き渡す。
+本文の代わりに、下の全内容を書いた正式原本を保存し、次の2行だけで所在を返してもよい。
+どちらでも必須内容と判定基準は同じである。
 
 ```text
 状態: completed
 正式原本: <この担当が保存・読み戻しした正式原本の絶対パス>
 ```
 
-委譲元は終了した担当と原本を対応付け、その本文へ共通の受領条件と従来の検収を適用する。
-短い本文返却と正式原本返却のどちらでも、以下の必須内容と判定基準を保つ。
+`読者別探索:`は次の1行JSONで申告する。
 
-- 読者別探索は`{"files":{"<相対パス>":{"sessions":["<ID>"]}},"external":{"<絶対パス>":{"sessions":["<ID>"]}}}`の1行JSONで申告する。
-  IDにはUUID、16進数、`agent-`付き16進数、Codexの`task_name`（`/root/<名前>`）を受け付け、起動結果を使う。
-  全読者のIDを各ファイルへ対応付け、集約起動のIDも全対象へ記す。
-  Git管理外の対象がなければ`external`は`{}`とする
-- 各パスの直接確認は`{"direct":[{"読者像":"...","判定":"...","根拠":"...","証拠":"/結果.md"}]}`とする。
-  別読者を起動したら`sessions`も併記する。
-  省略した`direct`・`sessions`は空配列として扱う。
-  適用条件と証拠の保存は`agent-toolkit:delegate/roles/reader-fit-review.parent.md`「起動」に従う。
-  `external`は直接確認の対象外とする
-- Git管理下の申告対象は、削除を除く変更対象の`.md`と`.md.tmpl`のうち、今回のレビュー判定対象commitが変えた範囲とし、改名されたファイルは新しいパスで書く。
-  `review_contract`で判定対象外としたcommitだけによる変更は除き、どの計画にも属さないcommitによる変更は残す。
-  2回目以降は、ファイル別差分が完全に一致するか、読者別探索の起動手順で再起動不要と確認したファイルを`{"omission":"再点検対象なし"}`にできる。
-  差分が変わった場合は再点検不要とした根拠を示す
-- Git管理外の申告対象は、回答下書きの絶対パスと、`Git管理外の変更`の元ファイルのうち`.md`と`.md.tmpl`の絶対パスとする。
-  roundが2以上で、前回の複製本文と現行本文のバイト列が完全に一致するか、同じ起動手順で再起動不要と確認した場合は、`external`の値を`{"omission":"再点検対象なし","previous":"<前回本文の複製の絶対パス>"}`にできる。
-  本文が変わった場合は根拠も示す
-- 初回レビューでは理由を付けて省略せず、Git管理下と管理外の対象ファイルがともに無い場合に限り`文章成果物なし`と申告する
+- 起動したら`{"files":{"<相対パス>":{"sessions":["<ID>"]}},"external":{"<絶対パス>":{"sessions":["<ID>"]}}}`とする。
+  IDは起動結果のUUID、16進数、`agent-`付き16進数、Codexの`task_name`（`/root/<名前>`）で、全読者と集約起動のIDを各対象へ記す。
+  管理外の対象が無ければ`external`は`{}`とする。
+- 直接確認は値を`{"direct":[{"読者像":"...","判定":"...","根拠":"...","証拠":"/結果.md"}]}`とし、別読者も起動したら`sessions`を併記する。
+  省いた`direct`・`sessions`は空配列とみなす。
+  `external`は直接確認の対象外とする。
+- `files`の対象は、今回の判定対象commitが変えた削除以外の`.md`・`.md.tmpl`とする（改名は新パス。`review_contract`で判定対象外のcommitだけによる変更は除き、どの計画にも属さないcommitの変更は残す）。
+  `external`の対象は、回答下書きと`Git管理外の変更`の元ファイルの`.md`・`.md.tmpl`とする。
+- 2回目以降は、差分（管理外は前回の複製と現行本文のバイト列）が完全に一致するか、`agent-toolkit:delegate/roles/reader-fit-review.parent.md`「起動」で再起動不要と確かめた対象を省略できる。
+  省略は`files`では`{"omission":"再点検対象なし"}`、`external`では`{"omission":"再点検対象なし","previous":"<前回本文の複製の絶対パス>"}`と書く。
+  差分が変わっていれば再点検不要の根拠を示す。
+- 初回は理由付きで省略せず、管理下と管理外の対象がともに無い場合に限り`文章成果物なし`とする。
 
-延期またはこのセッションで終わらない項目は、次の値を条件別にWIの残条件か判定の原本で示す。
-既にある値は判定行から所在を指す。
+延期かこのセッションで終わらない条件は、次の値をWIの残条件か判定の原本で示す（既にある値は判定行から所在を指す）。
 
 - `AWI: <WIファイル名|計画由来>`、`判定対象: <完成条件か要求単位の原文を逐語>`
-- `終了区分: 延期adopt`または`終了区分: 終了しない`（`agent-toolkit:process-wi/references/orchestration.md`の区分のうち、統合時に`adopt`しない値）、および実際の結論を書いた`後続工程:`、`検収時機:`
-- 公開工程で判定する条件は`判定工程: 公開工程`、並行して実施中の画面レビューで判定する条件は`判定工程: ユーザビリティレビュー`かつ`進行状態: 並行中`
+- `終了区分: 延期adopt`か`終了区分: 終了しない`と、実際の結論を書いた`後続工程:`、`検収時機:`
+- 公開工程で判定する条件は`判定工程: 公開工程`、並行中の画面レビューで判定する条件は`判定工程: ユーザビリティレビュー`と`進行状態: 並行中`
 
 `agent-toolkit:delegate/references/subagent.md`「返却形式の受け渡し」に従う。
-完成条件証拠の提出を求められた場合は、末尾に`agent-toolkit:exec-review/references/review-record.md`「条件別判定行の形式」の判定行を全条件の数だけ書き、求められていなければ判定行を置かない。
-固定対象を持つWIでは、`agent-toolkit:exec-review/references/review-record-acceptance.md`「固定対象の確認」が定める固定対象証拠の行も末尾に置く。
-一般的な要約などの地の文は加えず、役割固有の規定行だけを返す。
+完成条件証拠を求められた場合だけ、末尾に`agent-toolkit:exec-review/references/review-record.md`「条件別判定行の形式」の判定行を全条件の数だけ書く。
+固定対象を持つWIでは、`agent-toolkit:exec-review/references/review-record-acceptance.md`「固定対象の確認」の固定対象証拠の行も置く。
+要約などの地の文は加えず、役割固有の規定行だけを返す。
 
 ```text
 状態: completed
@@ -133,11 +108,9 @@
 <WI> 引用除外<N>.<K>: <除外区分> — 根拠: <原文単位の出所と理由>
 ```
 
-`達成`行の`根拠:`には`agent-toolkit:exec-review/references/review-record.md`「根拠の書き方」の所在と観測内容の組を書き、この組を示せない条件は`根拠不足`とする。
-
-現在のroundで未回答の指摘が1件以上残る返却は「指摘ありのcompleted」であり、回答は後でレビュー対象者が書く。
-指摘が0件なら収束の候補、1件以上なら修正へ渡す正常な完了であり、どちらも`状態`は`completed`とする。
-複数のレビュー基準を受け取った場合、`未解決の指摘数`は全基準の合算値を書く。
-`要求外の追加:`は初回・再レビューとも毎ラウンド必須とし、差分が導入した新機能・表示・説明・状態・設定・防御のうち、原文要求、観測済みの欠陥、draft-wiの「判断の印」を付けた要件のどれにも対応付かないものを挙げ、該当があれば種類6として管理表へ登録する。
-再レビューはreview-standardsの「再レビューの要否」で判定する。
+- `達成`行の`根拠:`は`agent-toolkit:exec-review/references/review-record.md`「根拠の書き方」の所在と観測内容の組とし、組を示せない条件は`根拠不足`とする。
+- 指摘が0件でも1件以上（回答は後でレビュー対象者が書く）でも、`状態`は`completed`とする。
+- `未解決の指摘数`は、複数のレビュー基準を受け取った場合は全基準の合算値とする。
+- `要求外の追加:`は毎ラウンド必須とし、差分が導入した新機能・表示・説明・状態・設定・防御のうち、原文要求、観測済みの欠陥、draft-wiの「判断の印」を付けた要件のどれにも対応付かないものを挙げ、種類6として管理表へ登録する。
+- 再レビューの要否はreview-standardsの「再レビューの要否」で判定する。
 <!-- return-contract:exec-review:end -->

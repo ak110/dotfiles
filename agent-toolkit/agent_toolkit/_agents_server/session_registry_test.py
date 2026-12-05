@@ -421,22 +421,21 @@ def test_handoff_claim_allows_one_successor_and_survives_republish_and_release(
 @pytest.mark.parametrize(
     ("bound_server", "expected", "refusal"),
     [
-        (None, ("current", 1), None),
+        ("current", ("current", 1), None),
         ("elsewhere", ("current", 1), "owner_moved"),
-        (None, ("previous", 1), "server_changed"),
-        (None, ("current", 2), "turn_changed"),
+        ("current", ("previous", 1), "server_changed"),
+        ("current", ("current", 2), "turn_changed"),
     ],
 )
 def test_release_refusal_names_the_cause_release_used(
     tmp_path: pathlib.Path,
-    bound_server: str | None,
+    bound_server: str,
     expected: tuple[str, int],
     refusal: subject.ReleaseRefusal | None,
 ) -> None:
-    subject.set_owner_server_instance("current")
-    subject.publish("child", state=subject.PublicationState.RESULT_COMPLETED, turn_seq=1, state_root=tmp_path)
-    owner = registry_forwarding.PublicationIdentity(None, bound_server, None) if bound_server is not None else None
-    with registry_forwarding.bind(None, owner=owner):
+    with registry_forwarding.bind(None, owner=registry_forwarding.PublicationIdentity(None, "current", None)):
+        subject.publish("child", state=subject.PublicationState.RESULT_COMPLETED, turn_seq=1, state_root=tmp_path)
+    with registry_forwarding.bind(None, owner=registry_forwarding.PublicationIdentity(None, bound_server, None)):
         assert subject.release_refusal("child", expected_owner=expected, state_root=tmp_path) == refusal
         released = subject.release("child", reason="stopped", expected_owner=expected, state_root=tmp_path)
     assert released is (refusal is None)

@@ -135,7 +135,7 @@ def _machine() -> str:
     """共有環境を識別するアーキテクチャを、環境変数とOSへの照会に依らずに返す。  pyfltr: allow-comment
 
     Windowsの`platform.machine()`はWMIへ照会し、失敗すると`PROCESSOR_ARCHITECTURE`の値を使う。
-    環境変数を限定して起動した子では照会の成否で値が変わるため、Windowsでは実行中のPythonのビルド対象を使い、
+    照会の成否と、起動経路ごとに渡る環境変数の違いで値が変わるため、Windowsでは実行中のPythonのビルド対象を使い、
     従来の`platform.machine()`と同じ表記へ対応付けて既存の共有環境の識別を保つ。
     """
     if sys.platform == "win32":
