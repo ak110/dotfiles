@@ -33,25 +33,6 @@ from agent_toolkit._testing.codex_plugin_support import (
 )
 from agent_toolkit._testing.plugin_environment_support import prepare_plugin_environment
 
-
-def test_plugin_from_any_checkout_reaches_forwarding_with_shared_state(tmp_path, monkeypatch):
-    home = tmp_path / "home"
-    root = tmp_path / "dotfiles" / "agent-toolkit"
-    root.mkdir(parents=True)
-    environment = {"USERPROFILE" if os.name == "nt" else "HOME": str(home)}
-
-    class EnteredForwarding(Exception):
-        pass
-
-    def enter(_caller):
-        raise EnteredForwarding
-
-    monkeypatch.setattr(service_forward_link, "Forwarder", enter)
-    monkeypatch.setattr(service_forward, "_parent_settings", lambda: None)
-    with pytest.raises(EnteredForwarding):
-        service_forward.forward(root=root, environment=environment)
-
-
 # 中継の監視と受信の内部状態を、公開のstdio経路を起動せずに確かめる。
 # pylint: disable=protected-access
 

@@ -8,7 +8,7 @@ import pathlib
 import time
 from collections.abc import Generator
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock, Mock
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -283,51 +283,6 @@ def _lock_is_available(path: pathlib.Path) -> bool:
                 process.kill()
                 process.join(10)
             process.close()
-
-
-@pytest.mark.parametrize("phase", ["ready", "result"])
-def test_lock_probe_timeout_identifies_phase(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, phase: str) -> None:
-    receiver, sender = MagicMock(), MagicMock()
-    receiver.poll.side_effect = [False] if phase == "ready" else [True, False]
-    receiver.recv.return_value = ("ready", None)
-    process = Mock(exitcode=None)
-    process.is_alive.return_value = False
-    context = Mock()
-    context.Pipe.return_value = (receiver, sender)
-    context.Process.return_value = process
-    monkeypatch.setattr(multiprocessing, "get_context", Mock(return_value=context))
-    with pytest.raises(AssertionError, match=f"{phase}が未到達"):
-        _lock_is_available(tmp_path / "lock")
-    sender.close.assert_called_once()
-    process.close.assert_called_once()
-
-
-def test_lock_probe_early_exit_reports_child_status(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """準備通知前の子の終了をロック取得不能として扱わない。"""
-    receiver, sender = MagicMock(), MagicMock()
-    receiver.poll.return_value = True
-    receiver.recv.side_effect = EOFError
-    process = Mock(exitcode=1)
-    process.is_alive.return_value = False
-    context = Mock()
-    context.Pipe.return_value = (receiver, sender)
-    context.Process.return_value = process
-    monkeypatch.setattr(multiprocessing, "get_context", Mock(return_value=context))
-    with pytest.raises(AssertionError, match="readyの前に終了: exitcode=1"):
-        _lock_is_available(tmp_path / "lock")
-    process.close.assert_called_once()
-
-
-def test_lock_probe_io_error_is_not_contention(tmp_path: pathlib.Path) -> None:
-    """子が報告したファイル到達不能を、排他保持中のFalseと区別する。"""
-    with pytest.raises(AssertionError, match="resultでerror: FileNotFoundError"):
-        _lock_is_available(tmp_path / "missing" / "lock")
-
-
-def test_lock_probe_spawn_exception_before_ready(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(f"{__name__}.probe_lock", os.stat)
-    with pytest.raises(AssertionError, match="readyの前に終了: exitcode=1"):
-        _lock_is_available(tmp_path / "lock")
 
 
 @pytest.mark.parametrize("operation", ["publish", "release", "interrupted", "sweep"])

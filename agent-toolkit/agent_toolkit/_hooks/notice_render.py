@@ -616,6 +616,13 @@ def atk_output_loss(
     )
 
 
+def judgment_result_missing(*, judgment_id: str, detail: str) -> NoticeText:
+    return NoticeText(
+        templates.ASSEMBLY["JUDGMENT_RESULT_MISSING_BODY"].format(judgment_id=judgment_id, detail=detail),
+        templates.ASSEMBLY["JUDGMENT_RESULT_MISSING_FIX"].format(judgment_id=judgment_id),
+    )
+
+
 def orchestrator_repository_denial(*, repo_id: str) -> NoticeText:
     return NoticeText(
         templates.ASSEMBLY["ORCHESTRATOR_REPOSITORY_DENIAL_BODY"].format(

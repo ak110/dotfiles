@@ -19,6 +19,7 @@ import dataclasses
 import json
 import logging
 import pathlib
+import stat
 import uuid
 from collections.abc import Mapping
 
@@ -172,6 +173,52 @@ def _resolve_conversation_root(
         alias_valid=alias_valid,
         mapping_confirmed=mapping_confirmed,
     )
+
+
+def persisted_wait_identity(session_id: str, state_root: pathlib.Path | None) -> StatusFileIdentity | None:
+    """会話の環境を持たない側（移譲）が、待機側と同じ索引から会話の待機の経路を復元する。  pyfltr: allow-comment
+
+    経路はルート索引を一度だけ読んだ結果から決める。索引が無い時だけ会話自身の状態ディレクトリへ倒し、
+    索引も状態ディレクトリも無い会話は待機していないため、自身の`root.json`を返す。
+    索引がある時は参照先だけを使い、参照先の状態ディレクトリか書込主体を確定できなければNoneを返す。
+    索引や状態ディレクトリを権限・I/Oの失敗で確かめられない時は`OSError`、索引が壊れている時は`ValueError`を送出する。
+    """
+    if not valid_session_id(session_id):
+        return None
+    alias_root = _read_alias_root(session_id, state_root)
+    if alias_root is None:
+        if not _directory_exists(status_directory(session_id, state_root)):
+            return StatusFileIdentity(session_id, "root.json", None)
+        root = session_id
+    elif _directory_exists(status_directory(alias_root, state_root)):
+        root = alias_root
+    else:
+        return None
+    writer = _confirmed_host_writer(root, session_id, state_root)
+    if writer is not None:
+        return writer
+    return StatusFileIdentity(root, "root.json", None) if root == session_id else None
+
+
+def _read_alias_root(session_id: str, state_root: pathlib.Path | None) -> str | None:
+    path = aliases_directory(state_root) / f"{session_id}.json"
+    try:
+        payload = json.loads(path.read_bytes())
+    except FileNotFoundError:
+        return None
+    except (UnicodeError, json.JSONDecodeError) as error:
+        raise ValueError(f"ルート索引が壊れています: {path}: {error}") from error
+    root = payload.get("root_session_id") if isinstance(payload, dict) and payload.get("version") == 1 else None
+    if not isinstance(root, str) or not valid_session_id(root):
+        raise ValueError(f"ルート索引の形式が不正です: {path}")
+    return root
+
+
+def _directory_exists(path: pathlib.Path) -> bool:
+    try:
+        return stat.S_ISDIR(path.stat().st_mode)
+    except FileNotFoundError:
+        return False
 
 
 def _process_loop_session_id(environment: Mapping[str, str]) -> str | None:

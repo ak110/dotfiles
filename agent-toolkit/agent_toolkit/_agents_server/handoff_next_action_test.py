@@ -7,12 +7,12 @@ from typing import Any
 import pytest
 
 from agent_toolkit._agents_server import (
-    agents_wait,
     handoff_next_action,
     retained_results,
     session_handoff,
     shared_layout,
     state,
+    wait_output,
 )
 from agent_toolkit._agents_server.manager import AgentsServerManager
 from agent_toolkit._common import session_registry, state_paths
@@ -114,11 +114,11 @@ def test_result_guidance_points_to_registered_successor(tmp_path: pathlib.Path) 
 def test_wait_collection_keeps_body_and_points_to_registered_successor(tmp_path: pathlib.Path, status: str) -> None:
     """`atk agents wait`が回収する前任の結果は、本文を保ったまま後任の確定前後で次の操作だけを変える。  pyfltr: allow-comment"""
     result = {"session_id": "predecessor", "status": status, "agent_message": "前任の返却"}
-    before = agents_wait._with_result_next_action(dict(result), tmp_path)
+    before = wait_output.with_result_next_action(dict(result), tmp_path)
     assert before["agent_message"] == "前任の返却"
     assert "引き継ぎ済み" not in before.get("next_action", "")
     _record_successor("predecessor", "successor", tmp_path)
-    after = agents_wait._with_result_next_action(dict(result), tmp_path)
+    after = wait_output.with_result_next_action(dict(result), tmp_path)
     assert after["agent_message"] == "前任の返却" and after["status"] == status
     _assert_successor_guidance(after["next_action"])
 

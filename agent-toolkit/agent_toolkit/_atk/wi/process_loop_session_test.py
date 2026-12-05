@@ -7,11 +7,18 @@ import pathlib
 import shutil
 import subprocess
 import time
+from typing import Any
 
 import pytest
 
 from agent_toolkit._atk.wi import process_loop as _process_loop
-from agent_toolkit._atk.wi import process_loop_cli_monitor, process_loop_log, process_loop_session_argv
+from agent_toolkit._atk.wi import (
+    process_loop_checks,
+    process_loop_cli_monitor,
+    process_loop_log,
+    process_loop_observe,
+    process_loop_session_argv,
+)
 from agent_toolkit._atk.wi import process_loop_env as _pl_env
 from agent_toolkit._atk.wi import process_loop_session as _pl_session
 from agent_toolkit._common import context_policy, process_loop_session
@@ -107,54 +114,33 @@ class TestProcessLoopPromptAndEnv:
         assert "commit" not in prompt
         assert "レビュー" not in prompt
 
-    def test_unstartable_candidate_falls_back_to_next_engine(
+    @pytest.mark.parametrize("claude_starts", [True, False])
+    def test_unstartable_candidate_falls_back_to_next_engine_or_exits_abnormally(
         self,
         tmp_path: pathlib.Path,
         monkeypatch: pytest.MonkeyPatch,
+        claude_starts: bool,
     ) -> None:
         monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CHORES_FAST_MODEL", "codex:gpt-6-luna/medium,claude:haiku/medium")
         calls: list[list[str]] = []
 
         def fake_run(cmd: list[str], *_args: object, **_kwargs: object) -> subprocess.CompletedProcess[str]:
             calls.append(cmd)
-            if cmd[:2] == ["codex", "exec"]:
-                raise FileNotFoundError("codex")
+            if cmd[0] == "codex" or not claude_starts:
+                raise FileNotFoundError(cmd[0])
             return subprocess.CompletedProcess(cmd, 0, "OK\n", "")
 
         monkeypatch.setattr(subprocess, "run", fake_run)
+        candidates = [("codex", "gpt-5.6-sol", "medium"), ("claude", "sonnet", "high")]
 
-        selected = _pl_session.select_available_orchestrator(  # pylint: disable=protected-access  # noqa: SLF001
-            [("codex", "gpt-5.6-sol", "medium"), ("claude", "sonnet", "high")],
-            {},
-            tmp_path,
-        )
-
-        assert selected[:4] == ("claude", "sonnet", "high", None)
-        assert selected[4] is not None and selected[4].kind == "inherit"
-        assert [call[0] for call in calls] == ["codex", "claude"]
-
-    def test_all_unstartable_candidates_use_abnormal_exit(
-        self,
-        tmp_path: pathlib.Path,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CHORES_FAST_MODEL", "codex:gpt-6-luna/medium,claude:haiku/medium")
-        calls: list[list[str]] = []
-
-        def fail_start(cmd: list[str], *_args: object, **_kwargs: object) -> subprocess.CompletedProcess[str]:
-            calls.append(cmd)
-            raise OSError("起動不能")
-
-        monkeypatch.setattr(subprocess, "run", fail_start)
-
-        with pytest.raises(SystemExit) as exc_info:
-            _pl_session.select_available_orchestrator(  # pylint: disable=protected-access  # noqa: SLF001
-                [("codex", "gpt-5.6-sol", "medium"), ("claude", "sonnet", "high")],
-                {},
-                tmp_path,
-            )
-
-        assert exc_info.value.code == 1
+        if claude_starts:
+            selected = _pl_session.select_available_orchestrator(candidates, {}, tmp_path)
+            assert selected[:4] == ("claude", "sonnet", "high", None)
+            assert selected[4] is not None and selected[4].kind == "inherit"
+        else:
+            with pytest.raises(SystemExit) as exc_info:
+                _pl_session.select_available_orchestrator(candidates, {}, tmp_path)
+            assert exc_info.value.code == 1
         assert [call[0] for call in calls] == ["codex", "claude"]
 
 
@@ -352,30 +338,58 @@ def test_monitor_refreshes_schedule_and_launches_inspection_while_orchestrator_r
     refreshed: list[float] = []
     inspections: list[pathlib.Path] = []
     monkeypatch.setattr(process_loop_schedule, "EVALUATE_INTERVAL_SECONDS", 0.2)
-    monkeypatch.setattr(process_loop_schedule, "INSPECTION_INTERVAL_SECONDS", 1.5)
+    monkeypatch.setattr(process_loop_observe, "INSPECTION_INTERVAL_SECONDS", 1.5)
     monkeypatch.setattr(process_loop_schedule, "segment_started_at", lambda: 1.0)
 
-    def refresh(now: float, *, expected_segment: float) -> None:
+    def refresh(now: float, *, expected_segment: float, orchestrator: str | None) -> None:
+        del orchestrator
         assert expected_segment == 1.0
         refreshed.append(now)
 
     monkeypatch.setattr(process_loop_schedule, "refresh", refresh)
-    monkeypatch.setattr(process_loop_schedule, "launch_inspection", inspections.append)
+    monkeypatch.setattr(process_loop_checks, "launch_inspection", inspections.append)
     alert_checks: list[float] = []
 
     def launch_alert_checks() -> int:
         alert_checks.append(time.monotonic())
         return 0
 
-    monkeypatch.setattr(process_loop_schedule, "launch_alert_checks", launch_alert_checks)
+    monkeypatch.setattr(process_loop_checks, "launch_alert_checks", launch_alert_checks)
     env = {key: value for key, value in os.environ.items() if not key.startswith("AGENT_TOOLKIT_PROCESS_LOOP")}
     env[process_loop_session.ONCE_ENV] = "1" if once else "0"
     import sys  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
 
+    # 子は合図のファイルが現れるまで終了しない。  # pyfltr: allow-comment
+    # 試験は点検の期限より後に始まった監視周期を観測してから合図を書く。  # pyfltr: allow-comment
+    release = tmp_path / "release-orchestrator"
+    started: list[float] = []
+    past_deadline: list[float] = []
+    last_record_update = process_loop_cli_monitor._last_record_update  # pylint: disable=protected-access  # noqa: SLF001
+
+    def observe_cycle(*args: Any, **kwargs: Any) -> float:
+        now = time.monotonic()
+        if started and now >= started[0] + process_loop_observe.INSPECTION_INTERVAL_SECONDS:
+            if past_deadline:
+                release.touch()
+            past_deadline.append(now)
+        return last_record_update(*args, **kwargs)
+
+    monkeypatch.setattr(process_loop_cli_monitor, "_last_record_update", observe_cycle)
+    child = (
+        "import sys, time, pathlib\n"
+        "deadline = time.monotonic() + 60\n"
+        "while not pathlib.Path(sys.argv[1]).exists() and time.monotonic() < deadline: time.sleep(0.05)\n"
+        "sys.exit(0 if pathlib.Path(sys.argv[1]).exists() else 3)"
+    )
     result = process_loop_cli_monitor.run_cli_session(  # pylint: disable=protected-access
-        [sys.executable, "-c", "import time; time.sleep(4)"], env, tmp_path, orchestrator="claude"
+        [sys.executable, "-c", child, str(release)],
+        env,
+        tmp_path,
+        orchestrator="claude",
+        on_process_started=lambda _identity: started.append(time.monotonic()),
     )
     assert result.returncode == 0
+    assert len(past_deadline) >= 2
     if once:
         assert not refreshed and not inspections and not alert_checks
         return

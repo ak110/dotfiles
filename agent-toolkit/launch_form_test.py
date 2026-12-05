@@ -588,7 +588,7 @@ def test_prepare_failure_reports_recovery_once_without_publication(
     assert ("同期コマンドの診断" if failure == "exit" else "同期の例外診断") in output.err
     assert ("依存同期が失敗" if failure == "exit" else "共有依存環境を準備できません") in output.err
     assert output.err.count("次の操作:") == 1
-    assert output.err.count("公開インストーラーを再実行") == 1
+    assert output.err.count("install-claude-cloud.sh") == 1
     assert "共有依存環境が未準備" not in output.err
     assert plugin_environment.prepared_python(root, dict(os.environ)) is None
 

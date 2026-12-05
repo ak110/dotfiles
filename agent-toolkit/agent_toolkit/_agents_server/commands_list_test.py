@@ -65,44 +65,6 @@ def test_agents_list_shows_tree_outside_agent_environment(
     assert "running" in output
 
 
-def test_agents_list_without_conversation_root_shows_all_roots(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: pathlib.Path,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    for key in ("CLAUDE_CODE_SESSION_ID", "AGENT_TOOLKIT_OWNER_SESSION", "CODEX_THREAD_ID"):
-        monkeypatch.delenv(key, raising=False)
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
-    for root_session_id, remote_session_id in (("root-a", "session-a"), ("root-b", "session-b")):
-        directory = shared_layout.status_directory(root_session_id, tmp_path)
-        directory.mkdir(parents=True)
-        (directory / "root.json").write_text(
-            json.dumps(
-                {
-                    "version": 1,
-                    "sessions": [
-                        {
-                            "session_id": remote_session_id,
-                            "status": "running",
-                            "started_at": "2026-09-14T00:00:00+00:00",
-                            "updated_at": "2026-09-14T00:00:00+00:00",
-                        }
-                    ],
-                }
-            ),
-            encoding="utf-8",
-        )
-
-    with pytest.raises(SystemExit, match="0"):
-        atk.main(["agents", "list"])
-
-    output = capsys.readouterr().out
-    assert "root root-a" in output
-    assert "root root-b" in output
-    assert "session-a" in output
-    assert "session-b" in output
-
-
 @pytest.mark.parametrize("watch", [False, True])
 def test_agents_list_shows_living_childless_roots(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], watch: bool

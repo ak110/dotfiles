@@ -1,3 +1,10 @@
+"""引き取り・後任予約・待機の案内の有界モデル。  pyfltr: allow-comment
+
+案内の保証は「失わない（at-least-once）」である。
+全宛先を通じて、公開した結果を現在の所有者へ1回以上案内するか、現在の所有者が読める待ち行列に残すことを性質とする。
+重複は、出力の後・記録の前に止まった待機がある順序に限って許し、到達した重複の数を別に数えて出力する。
+"""
+
 from __future__ import annotations
 
 from collections import deque
@@ -8,6 +15,10 @@ import pytest
 _OWNERS = ("launcher", "first-owner", "second-owner")
 _ACTORS = (*_OWNERS, "legitimate-successor", "unrelated")
 _RESERVATIONS = ("candidate-a", "candidate-b")
+_ORDER = {"": ("print", "record"), "record-before-print": ("record", "print")}
+"""ロックの下で所有と記録を確かめてから進む2段の順序。既定は出力してから記録する。  pyfltr: allow-comment"""
+_COUNT_LIMIT = 3
+"""案内回数を数える上限。停止と再案内を繰り返す順序でも状態を有限に保つ。  pyfltr: allow-comment"""
 
 
 @dataclass(frozen=True)
@@ -17,17 +28,51 @@ class State:
     reservations: int = 0
     ended: bool = False
     notified: bool = False
-    stored: bool = False
-    cancelled: bool = False
-    commits: int = 0
-    pending_reply: str = ""
-    lost: bool = False
-    deliveries: int = 0
+    published: bool = False
+    queued: bool = False
+    journals: frozenset[int] = frozenset()
+    """鍵を記録した記録。
+
+    現行はrootごとに1つ（`0`）、旧設計（`per-recipient-journal`）は案内した所有者ごと。  pyfltr: allow-comment
+    """
+    readings: tuple[tuple[int, int], ...] = ()
+    """並行する待機ごとの所有者と確定の段の進み（0は読んだだけ）。
+
+    所有者ごとに1つまで。停止すると消える。  pyfltr: allow-comment
+    """
+    announcements: tuple[int, ...] = (0, 0, 0)
+    """所有者へ案内した回数。所有を失った待機の出力は数えず`misdelivered`へ数える。  pyfltr: allow-comment"""
+    misdelivered: int = 0
+    crashed_between: bool = False
+    """出力の後・記録の前に止まった待機があったか。重複はこの場合に限って許す。  pyfltr: allow-comment"""
+
+
+def _journal(owner: int, defect: str) -> int:
+    return owner if defect == "per-recipient-journal" else 0
+
+
+def _seen(state: State, owner: int, defect: str) -> bool:
+    if defect == "per-recipient-journal":
+        # 旧設計は自分の記録と移譲前の経路（最初の所有者）の記録だけを見た。  # pyfltr: allow-comment
+        return bool(state.journals & {owner, 0})
+    return 0 in state.journals
+
+
+def _locked(state: State) -> bool:
+    """確定の段の途中で、記録のロックを持つ待機がいるか。移譲と他の待機の確定は同じロックを待つ。  pyfltr: allow-comment"""
+    return any(progress == 1 for _reader, progress in state.readings)
+
+
+def _replace_reading(state: State, index: int, reading: tuple[int, int] | None) -> tuple[tuple[int, int], ...]:
+    rest = state.readings[:index] + state.readings[index + 1 :]
+    return tuple(sorted((*rest, reading))) if reading is not None else rest
 
 
 def _step(state: State, operation: tuple[str, ...], defect: str) -> tuple[State, str]:
     name, *args = operation
     if name == "transfer" and state.transfers < 2:
+        if _locked(state) and defect != "unlocked":
+            return state, "blocked"
         return replace(state, transfers=state.transfers + 1), "transferred"
     if name == "inspect":
         return state, "inspected"
@@ -41,27 +86,52 @@ def _step(state: State, operation: tuple[str, ...], defect: str) -> tuple[State,
         return replace(state, reserved=(candidate,), reservations=state.reservations + 1), "reserved"
     if name == "complete" and not state.ended:
         return replace(state, ended=True), "ended"
-    if name == "publish" and state.ended and not state.stored:
-        return replace(state, stored=True), "saved"
+    if name == "publish" and state.ended and not state.published:
+        return replace(state, published=True, queued=True), "saved"
     if name == "notify" and not state.notified:
         return replace(state, notified=True), "notified"
     if name == "observe":
         return state, "ended" if state.ended else "running"
-    if name == "read-unavailable" and state.ended:
+    if name == "read-unavailable" and state.ended and not state.published:
         return state, "unavailable"
-    if name == "cancel" and state.commits == 0 and not state.cancelled:
-        return replace(state, cancelled=True), "cancelled"
-    if name in {"collect", "recover"} and state.stored:
-        repeat_commit = defect == "double-after-cancel" and state.cancelled and state.commits == 1 and name == "recover"
-        if state.commits == 0 or repeat_commit:
-            return replace(state, commits=state.commits + 1, pending_reply=name), "accepted"
-        duplicate = defect == "duplicate-delivery" and name == "recover" and state.cancelled
-        return replace(state, pending_reply=name if not state.deliveries or duplicate else ""), "replayed"
-    if name == "lose-reply" and state.pending_reply and not state.lost:
-        return replace(state, lost=True, pending_reply="", stored=defect != "lost-after-commit"), "lost"
-    if name == "deliver" and state.pending_reply == args[0]:
-        return replace(state, pending_reply="", deliveries=state.deliveries + 1), "delivered"
-    return state, "not-applicable"
+    owner = state.transfers
+    if name == "read":
+        if not state.queued or any(reader == owner for reader, _progress in state.readings):
+            return state, "not-applicable"
+        if _seen(state, owner, defect):
+            return replace(state, queued=False), "discarded"
+        return replace(state, readings=_replace_reading(state, len(state.readings), (owner, 0))), "read"
+    if name not in {"print", "record", "delete", "stop"} or int(args[0]) >= len(state.readings):
+        return state, "not-applicable"
+    index = int(args[0])
+    reader, progress = state.readings[index]
+    order = _ORDER.get(defect, _ORDER[""])
+    if name in order:
+        if order[progress : progress + 1] != (name,):
+            return state, "not-applicable"
+        if progress == 0:
+            if _locked(state) and defect != "unlocked":
+                return state, "waiting"
+            if _seen(state, reader, defect):
+                return replace(state, readings=_replace_reading(state, index, None)), "settled"
+            if reader != owner and defect != "no-owner-check":
+                return replace(state, readings=_replace_reading(state, index, None)), "withdrawn"
+        if name == "record":
+            new = replace(state, journals=state.journals | {_journal(reader, defect)})
+        elif reader == owner:
+            counts = tuple(min(_COUNT_LIMIT, count + (slot == reader)) for slot, count in enumerate(state.announcements))
+            new = replace(state, announcements=counts)
+        else:
+            new = replace(state, misdelivered=min(_COUNT_LIMIT, state.misdelivered + 1))
+        new = replace(new, readings=_replace_reading(state, index, (reader, progress + 1)))
+        return new, "recorded" if name == "record" else "announced"
+    if name == "delete":
+        if progress < 2 and defect != "delete-before-journal":
+            return state, "blocked"
+        return replace(state, queued=False, readings=_replace_reading(state, index, None)), "deleted"
+    between = progress == 1 and order[0] == "print"
+    stopped = replace(state, readings=_replace_reading(state, index, None))
+    return replace(stopped, crashed_between=state.crashed_between or between), "stopped"
 
 
 _OPERATIONS = (
@@ -73,16 +143,12 @@ _OPERATIONS = (
     ("notify",),
     ("observe",),
     ("read-unavailable",),
-    ("cancel",),
-    ("collect",),
-    ("lose-reply",),
-    ("recover",),
-    ("deliver", "collect"),
-    ("deliver", "recover"),
+    ("read",),
+    *((name, str(index)) for name in ("print", "record", "delete", "stop") for index in range(2)),
 )
 
 
-def _contract(state: State, operation: tuple[str, ...], new: State, answer: str) -> str | None:
+def _contract(state: State, operation: tuple[str, ...], new: State, answer: str, defect: str) -> str | None:
     if operation[0] == "reserve":
         actual_owner = _OWNERS[state.transfers]
         lawful = {actual_owner, "legitimate-successor"}
@@ -94,29 +160,31 @@ def _contract(state: State, operation: tuple[str, ...], new: State, answer: str)
         return "terminal-status"
     if operation[0] in {"inspect", "observe"} and state != new:
         return "read-only"
-    if new.commits > 1:
-        return "once"
-    if new.commits and not new.stored:
-        return "recoverable"
-    if new.deliveries > 1:
-        return "one-delivery"
-    if new.deliveries and not new.commits:
-        return "receipt-before-acceptance"
+    if sum(new.announcements) + new.misdelivered > 1 and not new.crashed_between:
+        return "once-unless-crashed"
+    reachable = new.queued and not _seen(new, new.transfers, defect)
+    if new.published and not new.readings and not sum(new.announcements) and not reachable:
+        return "lost"
     return None
 
 
-def _explore(defect: str) -> tuple[int, set[tuple[int, str, str]], tuple[str, tuple[tuple[str, ...], ...]] | None]:
+def _explore(
+    defect: str,
+) -> tuple[int, set[tuple[int, str, str]], tuple[str, tuple[tuple[str, ...], ...]] | None, dict[int, int]]:
     start = State()
     queue: deque[tuple[State, tuple[tuple[str, ...], ...]]] = deque([(start, ())])
     visited = {start}
     covered: set[tuple[int, str, str]] = set()
+    duplicates: dict[int, int] = {}
     while queue:
         state, trace = queue.popleft()
         for operation in _OPERATIONS:
             new, answer = _step(state, operation, defect)
-            if error := _contract(state, operation, new, answer):
-                return len(visited), covered, (error, (*trace, operation))
+            if error := _contract(state, operation, new, answer, defect):
+                return len(visited), covered, (error, (*trace, operation)), duplicates
             key = operation[1] if operation[0] == "reserve" else operation[0]
+            if operation[0] == "print" and answer == "waiting":
+                covered.add((state.transfers, "concurrent-print", answer))
             covered.add((state.transfers, key, answer))
             if operation[0] == "inspect":
                 covered.add((state.transfers, "reserved-inspect" if state.reserved else "empty-inspect", answer))
@@ -126,26 +194,22 @@ def _explore(defect: str) -> tuple[int, set[tuple[int, str, str]], tuple[str, tu
                 covered.add((state.transfers, "transfer-after-reserve", answer))
             if state.notified and operation == ("observe",):
                 covered.add((state.transfers, "observe-with-notice", answer))
-            if state.cancelled and operation == ("recover",) and answer == "replayed":
-                covered.add((state.transfers, "after-cancel", "replayed"))
-            if state.deliveries and operation == ("recover",) and answer == "replayed":
-                covered.add((state.transfers, "previously-received", "replayed"))
-            if state.lost and operation == ("recover",) and answer == "replayed":
-                covered.add((state.transfers, "after-loss", "replayed"))
-            if operation[0] == "deliver":
-                covered.add((state.transfers, operation[1] + "-route", answer))
-            if state.ended and not state.stored and answer == "unavailable":
+            if state.ended and not state.published and answer == "unavailable":
                 covered.add((state.transfers, "unpublished", "unavailable"))
             if new not in visited:
                 visited.add(new)
+                total = sum(new.announcements) + new.misdelivered
+                if total > 1:
+                    duplicates[total] = duplicates.get(total, 0) + 1
                 queue.append((new, (*trace, operation)))
-    return len(visited), covered, None
+    return len(visited), covered, None, duplicates
 
 
-def test_ownership_and_receipt_model() -> None:
-    states, reached, counterexample = _explore("")
-    print(f"共通モデルの到達状態: {states}")
+def test_ownership_and_announcement_model() -> None:
+    states, reached, counterexample, duplicates = _explore("")
+    print(f"共通モデルの到達状態: {states}、重複した案内の状態（案内回数: 状態数）: {duplicates}")
     assert states > 1 and counterexample is None
+    assert duplicates, "出力の後・記録の前の停止による重複に到達していない"
     assert {
         (0, "launcher", "reserved"),
         (2, "second-owner", "reserved"),
@@ -161,15 +225,19 @@ def test_ownership_and_receipt_model() -> None:
         (1, "transfer-after-reserve", "transferred"),
         (2, "observe-with-notice", "ended"),
         (2, "observe-with-notice", "running"),
-        (2, "after-cancel", "replayed"),
-        (2, "previously-received", "replayed"),
         (2, "unpublished", "unavailable"),
-        (2, "cancel", "cancelled"),
-        (2, "lose-reply", "lost"),
-        (2, "after-loss", "replayed"),
-        (2, "deliver", "delivered"),
-        (2, "collect-route", "delivered"),
-        (2, "recover-route", "delivered"),
+        (2, "read", "read"),
+        (2, "read", "discarded"),
+        (2, "print", "announced"),
+        (2, "print", "settled"),
+        (1, "concurrent-print", "waiting"),
+        (1, "print", "withdrawn"),
+        (2, "print", "withdrawn"),
+        (1, "transfer", "blocked"),
+        (2, "record", "recorded"),
+        (2, "delete", "deleted"),
+        (2, "delete", "blocked"),
+        (2, "stop", "stopped"),
     } <= reached
 
 
@@ -178,13 +246,15 @@ def test_ownership_and_receipt_model() -> None:
     [
         ("physical-owner-only", "owner"),
         ("replace-reservation", "one-successor"),
-        ("double-after-cancel", "once"),
-        ("duplicate-delivery", "one-delivery"),
-        ("lost-after-commit", "recoverable"),
+        ("per-recipient-journal", "once-unless-crashed"),
+        ("no-owner-check", "lost"),
+        ("unlocked", "once-unless-crashed"),
+        ("record-before-print", "lost"),
+        ("delete-before-journal", "lost"),
     ],
 )
 def test_model_rejects_known_regression(defect: str, violation: str) -> None:
-    _, _, counterexample = _explore(defect)
+    _, _, counterexample, _ = _explore(defect)
     assert counterexample is not None and counterexample[0] == violation
     print(f"負の対照 {defect}: {counterexample}")
 
@@ -199,4 +269,4 @@ def test_two_transfers_replace_both_previous_owners() -> None:
     current, answer = _step(two, current_candidate, "")
     assert answer == "reserved" and current.reserved == ("candidate-b",)
     old_route, old_answer = _step(two, current_candidate, "physical-owner-only")
-    assert _contract(two, current_candidate, old_route, old_answer) == "owner"
+    assert _contract(two, current_candidate, old_route, old_answer, "") == "owner"

@@ -16,6 +16,7 @@ from agent_toolkit._testing.session_evidence_support import (
     assistant_text,
     claude_call,
     codex_item,
+    hook_context,
     read_jsonl,
     timestamped_entry,
     write_jsonl,
@@ -132,15 +133,7 @@ def test_summary_only_warning_deduplication(tmp_path: pathlib.Path, capsys: pyte
                     "exitCode": 0,
                 },
             },
-            {
-                "type": "attachment",
-                "attachment": {
-                    "type": "hook_additional_context",
-                    "hookName": "PreToolUse:Bash",
-                    "toolUseID": "call-1",
-                    "content": [notice],
-                },
-            },
+            hook_context([notice]),
         ],
     )
     normal = _query(capsys, [str(path), "--warn"])

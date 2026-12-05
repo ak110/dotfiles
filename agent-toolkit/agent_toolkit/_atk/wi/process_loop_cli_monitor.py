@@ -14,6 +14,7 @@ import psutil
 from agent_toolkit._atk import claude_connection as _connection
 from agent_toolkit._atk import codex_connection as _codex_connection
 from agent_toolkit._atk import managed_temp, usage_limit_policy, usage_refresh
+from agent_toolkit._atk.wi import process_loop_checks, process_loop_observe
 from agent_toolkit._atk.wi import process_loop_compaction as _compaction
 from agent_toolkit._atk.wi import process_loop_connection as _live_connection
 from agent_toolkit._atk.wi import process_loop_control as _control
@@ -195,10 +196,10 @@ class _BackgroundCall[T]:
         return self._result
 
 
-def _refresh_schedule(initial: bool, segment: float, notice: _startup.Notice) -> None:
+def _refresh_schedule(initial: bool, segment: float, notice: _startup.Notice, orchestrator: str | None) -> None:
     try:
         with _startup.waiting("起動後の版・公開状況の確認", notice=notice) if initial else contextlib.nullcontext():
-            _schedule.refresh(time.time(), expected_segment=segment)
+            _schedule.refresh(time.time(), expected_segment=segment, orchestrator=orchestrator)
     except Exception as error:  # noqa: BLE001  # 時機の判定の失敗で巡回を止めない
         _process_loop_log.append("schedule_refresh_failed", error=type(error).__name__, detail=str(error))
 
@@ -296,7 +297,7 @@ def run_cli_session(
     next_herdr = last_usage_check
     next_herdr_metadata = last_usage_check
     next_refresh = last_usage_check
-    next_inspection = last_usage_check + _schedule.INSPECTION_INTERVAL_SECONDS
+    next_inspection = last_usage_check + process_loop_observe.INSPECTION_INTERVAL_SECONDS
     # CI失敗の定期確認は巡回の開始直後にも行い、その後は点検と同じ周期で起動する。  # pyfltr: allow-comment
     next_alert_check = last_usage_check
     refresh_call: _BackgroundCall[None] | None = None
@@ -514,7 +515,9 @@ def run_cli_session(
                     if scheduled and (now_monotonic := time.monotonic()) >= next_refresh:
                         # 判定は外部の照会を伴うため別スレッドで行い、前回の終了前は重ねない。  # pyfltr: allow-comment
                         if segment is not None and (refresh_call is None or refresh_call.wait(0)):
-                            refresh_call = _BackgroundCall(_refresh_schedule, refresh_call is None, segment, version_notice)
+                            refresh_call = _BackgroundCall(
+                                _refresh_schedule, refresh_call is None, segment, version_notice, published
+                            )
                         if (
                             segment is not None
                             and not claude_subscription_only
@@ -538,11 +541,11 @@ def run_cli_session(
                             )
                         next_refresh = now_monotonic + _schedule.EVALUATE_INTERVAL_SECONDS
                         if now_monotonic >= next_inspection:
-                            _schedule.launch_inspection(cwd)
-                            next_inspection = now_monotonic + _schedule.INSPECTION_INTERVAL_SECONDS
+                            process_loop_checks.launch_inspection(cwd)
+                            next_inspection = now_monotonic + process_loop_observe.INSPECTION_INTERVAL_SECONDS
                         if now_monotonic >= next_alert_check:
-                            _schedule.launch_alert_checks()
-                            next_alert_check = now_monotonic + _schedule.INSPECTION_INTERVAL_SECONDS
+                            process_loop_checks.launch_alert_checks()
+                            next_alert_check = now_monotonic + process_loop_observe.INSPECTION_INTERVAL_SECONDS
                     updated = _last_record_update(identifier, env, started_at, activity)
                     if (
                         orchestrator == "claude"

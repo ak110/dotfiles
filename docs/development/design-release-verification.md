@@ -36,6 +36,13 @@ CIと同じチェックをpushの前に重ねると、重複する検証の所�
 対象選定をプロジェクト固有の規定へ事象ごとに追加する運用では、表面構造が異なる次の事象を毎回被覆できなかった。
 pushの前に実行したチェックが失敗した場合はCI修正と同じ手順へ進み、pushとCIの往復を経ずに修正する。
 
+dotfilesの統合の検証は、変更ファイルのlintと、変更したモジュールを直接importする試験だけを手元で実行する（`scripts/pyfltr_precommit.py --integration`）。
+手順は`.claude/skills/develop-dotfiles/references/verification-publishing.md`「統合の最終検証」にある。
+手書きの選定規則とエージェントの意味判定で統合前の必須試験を選ぶ方式は撤去した。
+選定漏れのたびに規則と証拠の受け渡しを足し続けていた（経緯は`git log -i -E --grep='横断検証|利用試験'`）。
+統合ごとに候補のCI全体を待つ案（`scripts/ci_candidate.py`）は統合を待たせる。
+`develop`へ速やかにpushする決定（`concepts-workflows-lanes.md`、2026年11月27日）に合わないため、統合の判定にせず任意の道具として残した（2026年12月5日のユーザー判断）。
+
 ## 自動コードレビュー監査
 
 自動コードレビューの取得範囲、判定済み記録および未処置対象の取得は`design-analysis-audit.md`「自動コードレビュー監査の判定済み記録」が記録する。

@@ -2,10 +2,7 @@
 
 from __future__ import annotations
 
-import json
 import pathlib
-import subprocess
-from typing import Any
 
 import pytest
 
@@ -13,9 +10,6 @@ from agent_toolkit import atk
 from agent_toolkit._agents_server import commands as _agents
 from agent_toolkit._atk import worktree_stash as _worktree_stash
 from agent_toolkit._atk.managed_temp import auto_sweep, sweep
-from agent_toolkit._common import periodic_recheck
-from agent_toolkit._common import wait_schedule as _wait_schedule
-from agent_toolkit._hooks import user_prompt_submit
 from agent_toolkit._testing import isolation
 from agent_toolkit._testing.atk_support import _FIXED_DT, _isolate_agent_and_managed_temp_environment
 
@@ -110,83 +104,18 @@ class TestAgentsExitSessionParser:
         assert exc_info.value.code == 2
 
 
-class TestWaitScheduleParser:
-    def test_accepts_no_arguments(self) -> None:
-        parser = atk._build_parser()  # pylint: disable=protected-access  # noqa: SLF001
-        assert parser.parse_args(["wait-schedule"]).command == "wait-schedule"
-
-    @pytest.mark.parametrize(
-        "argv",
-        [
-            ["wait-schedule", "--request-bucket=main"],
-            ["wait-schedule", "--format", "json"],
-            ["wait-schedule", "extra"],
-        ],
-    )
-    def test_rejects_removed_or_extra_arguments(self, argv: list[str]) -> None:
-        parser = atk._build_parser()  # pylint: disable=protected-access  # noqa: SLF001
-        with pytest.raises(SystemExit) as exc_info:
-            parser.parse_args(argv)
-        assert exc_info.value.code == 2
-
-    def test_outputs_main_schedule_and_prompt_as_json(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        tmp_path: pathlib.Path,
-        capsys: pytest.CaptureFixture[str],
-    ) -> None:
-        buckets: list[str] = []
-
-        def fake_get_schedule(request_bucket: str) -> str:
-            buckets.append(request_bucket)
-            return "*/3 * * * *"
-
-        monkeypatch.setattr(_wait_schedule, "get_schedule", fake_get_schedule)
-        with pytest.raises(SystemExit) as exc_info:
-            atk.main(["wait-schedule"], home=tmp_path)
-        assert exc_info.value.code == 0
-        out = capsys.readouterr().out
-        assert out.count("\n") == 1
-        payload = json.loads(out)
-        assert buckets == ["main"]
-        assert payload["cron"] == "*/3 * * * *"
-        assert payload["prompt"].split("\n", 1)[0] == user_prompt_submit.PERIODIC_RECHECK_MARKER
-
-    def test_prompt_only_skips_schedule_resolution_and_sweep(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
-    ) -> None:
-        def unexpected_schedule(request_bucket: str) -> str:
-            pytest.fail(f"共通promptの取得でcron式を解決した: {request_bucket}")
-
-        def unexpected_sweep(_now: object) -> None:
-            pytest.fail("共通promptの取得でmanaged-tempの掃引を要求した")
-
-        monkeypatch.setattr(_wait_schedule, "get_schedule", unexpected_schedule)
-        monkeypatch.setattr(auto_sweep, "schedule", unexpected_sweep)
-        with pytest.raises(SystemExit) as exc_info:
-            atk.main(["wait-schedule", "--prompt-only"], home=tmp_path)
-        assert exc_info.value.code == 0
-        assert json.loads(capsys.readouterr().out) == periodic_recheck.PERIODIC_RECHECK_PROMPT
-
-    @pytest.mark.parametrize("argv", [["wait-schedule"], ["agents", "wait"]])
-    def test_requests_background_sweep_before_dispatch(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, argv: list[str]
-    ) -> None:
+class TestAutomaticSweepBeforeDispatch:
+    def test_requests_background_sweep_before_dispatch(self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
         calls: list[object] = []
 
-        def dispatch(_argument: object) -> str:
+        def dispatch_agents(_argument: object) -> int:
             calls.append("dispatch")
-            return "*/3 * * * *"
-
-        def dispatch_agents(argument: object) -> int:
-            dispatch(argument)
             return 0
 
         monkeypatch.setattr(auto_sweep, "schedule", calls.append)
-        monkeypatch.setattr(_wait_schedule, "get_schedule", dispatch)
         monkeypatch.setattr(_agents, "dispatch", dispatch_agents)
         with pytest.raises(SystemExit) as exc_info:
-            atk.main(argv, home=tmp_path, now=_FIXED_DT)
+            atk.main(["agents", "wait"], home=tmp_path, now=_FIXED_DT)
         assert exc_info.value.code == 0
         assert calls == [_FIXED_DT, "dispatch"]
 
@@ -199,60 +128,8 @@ class TestWaitScheduleParser:
         monkeypatch.setattr(sweep, "automatic_sweep_status", lambda _now: (True, False))
         monkeypatch.setattr(auto_sweep, "_start_worker", fail)
         isolation.allow_automatic_sweep(monkeypatch)
-        monkeypatch.setattr(_wait_schedule, "get_schedule", lambda _request_bucket: "*/3 * * * *")
+        monkeypatch.setattr(_agents, "dispatch", lambda _argument: 0)
         with pytest.raises(SystemExit) as exc_info:
-            atk.main(["wait-schedule"], home=tmp_path, now=_FIXED_DT)
+            atk.main(["agents", "wait"], home=tmp_path, now=_FIXED_DT)
         assert exc_info.value.code == 0
-        captured = capsys.readouterr()
-        assert json.loads(captured.out)["cron"] == "*/3 * * * *"
-        assert "自動掃引を起動できなかった" in captured.err
-
-    def test_does_not_expose_environment_values(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        tmp_path: pathlib.Path,
-        capsys: pytest.CaptureFixture[str],
-    ) -> None:
-        monkeypatch.setenv("ANTHROPIC_API_KEY", "environment-secret")
-        with pytest.raises(SystemExit) as exc_info:
-            atk.main(["wait-schedule"], home=tmp_path)
-        assert exc_info.value.code == 0
-        captured = capsys.readouterr()
-        assert json.loads(captured.out)["cron"] == "*/3 * * * *"
-        assert not captured.err
-        assert "environment-secret" not in captured.out + captured.err
-
-    def test_does_not_expose_auth_output(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        tmp_path: pathlib.Path,
-        capsys: pytest.CaptureFixture[str],
-    ) -> None:
-        """認証応答を公開出力へ混在させない。"""
-
-        def fake_run(cmd: list[str], *args: object, **kwargs: Any) -> subprocess.CompletedProcess[Any]:
-            del args
-            del kwargs
-            return subprocess.CompletedProcess(
-                cmd,
-                returncode=0,
-                stdout=json.dumps(
-                    {
-                        "loggedIn": True,
-                        "authMethod": "claude.ai",
-                        "subscriptionType": "max",
-                        "token": "auth-secret",
-                    }
-                ),
-                stderr="auth-error-secret",
-            )
-
-        monkeypatch.setattr(_wait_schedule.subprocess, "run", fake_run)
-        with pytest.raises(SystemExit) as exc_info:
-            atk.main(["wait-schedule"], home=tmp_path)
-        assert exc_info.value.code == 0
-        captured = capsys.readouterr()
-        assert json.loads(captured.out)["cron"] == "*/30 * * * *"
-        assert not captured.err
-        assert "auth-secret" not in captured.out + captured.err
-        assert "auth-error-secret" not in captured.out + captured.err
+        assert "自動掃引を起動できなかった" in capsys.readouterr().err

@@ -2,7 +2,6 @@
 
 # pylint: disable=protected-access,subprocess-run-check
 
-import contextlib
 import datetime
 import pathlib
 
@@ -11,11 +10,11 @@ import pytest
 from agent_toolkit import atk
 from agent_toolkit._atk.wi import add as add_module
 from agent_toolkit._atk.wi import frontmatter, readiness
-from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import process_loop_session
 from agent_toolkit._testing.wi_add_support import _cmd_add_args, _patch_cmd_add_operations, _run_public_add
 from agent_toolkit._testing.wi_add_support import _isolate_managed_temp as _isolate_managed_temp
+from agent_toolkit._testing.wi_sync_stub import disable_git_sync
 from agent_toolkit.atk_test import _FIXED_DT, _setup_notes
 
 
@@ -27,9 +26,7 @@ def test_add_operation_does_not_infer_plan_file_from_body(
     (notes / "2024" / "01").mkdir(parents=True)
     plan = tmp_path / "plan.md"
     plan.write_text("# plan\n", encoding="utf-8")
-    monkeypatch.setattr(_wi_sync, "repo_lock", lambda *_args, **_kwargs: contextlib.nullcontext())
-    monkeypatch.setattr(_wi_sync, "pull", lambda _path: None)
-    monkeypatch.setattr(_wi_sync, "commit_and_push", lambda *_args, **_kwargs: None)
+    disable_git_sync(monkeypatch)
 
     generated = add_module.add_entries(
         notes,
@@ -52,9 +49,7 @@ def test_add_operation_records_top_level_dependencies(
 ) -> None:
     notes = tmp_path / "private-notes"
     (notes / "2024" / "01").mkdir(parents=True)
-    monkeypatch.setattr(_wi_sync, "repo_lock", lambda *_args, **_kwargs: contextlib.nullcontext())
-    monkeypatch.setattr(_wi_sync, "pull", lambda _path: None)
-    monkeypatch.setattr(_wi_sync, "commit_and_push", lambda *_args, **_kwargs: None)
+    disable_git_sync(monkeypatch)
 
     generated = add_module.add_entries(
         notes,
@@ -77,9 +72,7 @@ def test_add_warns_for_missing_dependency_and_keeps_registering(
 ) -> None:
     notes = _setup_notes(tmp_path)
     monkeypatch.setattr(add_module, "resolve_add_target", lambda _value: ("github.com/example/repo", None))
-    monkeypatch.setattr(_wi_sync, "repo_lock", lambda *_args, **_kwargs: contextlib.nullcontext())
-    monkeypatch.setattr(_wi_sync, "pull", lambda _path: None)
-    monkeypatch.setattr(_wi_sync, "commit_and_push", lambda *_args, **_kwargs: None)
+    disable_git_sync(monkeypatch)
 
     _run_public_add(_cmd_add_args(tmp_path, "本文", depends_on=["absent.md"]), notes, _FIXED_DT, tmp_path)
 
@@ -104,9 +97,7 @@ def test_add_does_not_warn_for_existing_dependency(
     (notes / "2024" / "01").mkdir(parents=True, exist_ok=True)
     (notes / "2024" / "01" / "present.md").write_text("---\nstate: inbox\ntype: awi\n---\n\n本文\n", encoding="utf-8")
     monkeypatch.setattr(add_module, "resolve_add_target", lambda _value: ("github.com/example/repo", None))
-    monkeypatch.setattr(_wi_sync, "repo_lock", lambda *_args, **_kwargs: contextlib.nullcontext())
-    monkeypatch.setattr(_wi_sync, "pull", lambda _path: None)
-    monkeypatch.setattr(_wi_sync, "commit_and_push", lambda *_args, **_kwargs: None)
+    disable_git_sync(monkeypatch)
 
     _run_public_add(_cmd_add_args(tmp_path, "本文", depends_on=["present.md"]), notes, _FIXED_DT, tmp_path)
 
@@ -203,33 +194,6 @@ def test_public_add_legacy_confirmation_is_saved_without_blocking_readiness(
     assert "confirmation" not in parsed[0]
     result = readiness.calculate_readiness(notes, args.target_repo)
     assert result.ready == (path.name,)
-
-
-@pytest.mark.parametrize(
-    "extra_args,value",
-    [
-        ([], "confirmed"),
-        ([], "yes"),
-        (["--type=uwi", "--question-type=yes-no"], "required"),
-    ],
-)
-def test_public_add_ignores_legacy_confirmation_values(
-    tmp_path: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    extra_args: list[str],
-    value: str,
-) -> None:
-    notes = _setup_notes(tmp_path)
-    _patch_cmd_add_operations(monkeypatch)
-    args = _cmd_add_args(tmp_path, f"---\nconfirmation: {value}\n---\n\n本文\n")
-    argv = ["wi", "add", "--target-repo", args.target_repo, "--body-file", args.body_file[0], *extra_args]
-    with pytest.raises(SystemExit) as failed:
-        atk.main(argv, home=tmp_path, now=_FIXED_DT)
-    assert failed.value.code == 0
-    capsys.readouterr()
-    (saved,) = notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md")
-    assert "confirmation:" not in saved.read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize("deadline", ["", "not-a-date", "2026-01-02", "2026-01-02T03:04:05"])

@@ -16,7 +16,7 @@ import pytest
 
 from agent_toolkit._agents_server import codex as codex_backend
 from agent_toolkit._agents_server import manager as server_manager
-from agent_toolkit._agents_server import shared_layout, shared_roots, state, status_file
+from agent_toolkit._agents_server import shared_layout, shared_roots, state, status_file, wait_targets
 from agent_toolkit._common import session_registry, state_paths
 from agent_toolkit._testing.agents_server_resume_support import (
     _RESUME_WAIT_TIMEOUT,
@@ -179,7 +179,6 @@ async def test_agents_wait_cli_keeps_target_until_child_termination_and_same_ses
             XDG_CACHE_HOME=str(tmp_path / "cache"),
         )
         cli = pathlib.Path(__file__).with_name("atk.py")
-        wait_directory = shared_layout.status_directory("root", isolated_state) / "wait-results" / "root.json"
         try:
             session_registry.publish(child, state=session_registry.PublicationState.PENDING_RUNNING)
             await _complete_codex_turn_with_child(backend, session, child)
@@ -195,11 +194,11 @@ async def test_agents_wait_cli_keeps_target_until_child_termination_and_same_ses
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
             )
-            await _await_state(lambda: (wait_directory / "current.json").is_file() or process.returncode is not None)
+            await _await_state(
+                lambda: wait_targets.active_targets("root", "root.json", isolated_state) or process.returncode is not None
+            )
             assert process.returncode is None, "子の待機中に公開CLIが終了した"
-            current = json.loads((wait_directory / "current.json").read_text(encoding="utf-8"))
-            run = json.loads((wait_directory / f"{current['run_id']}.json").read_text(encoding="utf-8"))
-            assert run["targets"] == [session.session_id]
+            assert wait_targets.active_targets("root", "root.json", isolated_state) == {session.session_id}
             assert session_registry.resolve(child).state is session_registry.Resolution.RUNNING
             assert session.awaiting_auto_resume and not session.result_available
             assert not writer.result_exists(session.session_id)

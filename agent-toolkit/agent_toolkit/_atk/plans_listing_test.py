@@ -97,26 +97,6 @@ def test_list_succeeds_when_orphan_lock_cannot_be_removed(
     assert orphan_lock.exists()
 
 
-def test_dispatch_list_prints_owner_and_update_time_per_plan(
-    tmp_path: pathlib.Path,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    home = tmp_path / "home"
-    notes = tmp_path / "private-notes"
-    _init_local_notes(notes)
-    working_root = _plan_file.working_plans_root(home)
-    working_root.mkdir(parents=True)
-    plan = working_root / "30-一覧出力-a1b2.md"
-    plan.write_text("# plan\n", encoding="utf-8")
-    args = types.SimpleNamespace(plans_subcommand="list")
-
-    result = _atk_plans.dispatch(args, notes, home)
-
-    assert result == 0
-    entries = _atk_plans.list_working_plans(home)
-    assert capsys.readouterr().out == f"{plan}\tなし\t{entries[0]['updated_at']}\n"
-
-
 @pytest.mark.parametrize(
     ("owner", "shown"),
     [("mcp-0123456789abcdef0123456789abcdef", "なし"), ("conversation-session", "conversation-session")],
@@ -141,22 +121,8 @@ def test_dispatch_list_shows_only_conversation_owner(
 
     assert _atk_plans.dispatch(types.SimpleNamespace(plans_subcommand="list"), notes, home) == 0
 
-    assert capsys.readouterr().out.split("\t")[1] == shown
-
-
-def test_dispatch_rejects_removed_progress_subcommand(
-    tmp_path: pathlib.Path,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    home = tmp_path / "home"
-    notes = tmp_path / "private-notes"
-    args = types.SimpleNamespace(plans_subcommand="progress", plan_file="2026/09/09-計画.md")
-
-    with pytest.raises(_wi_web_input.WebInputError, match="処理対象WI一覧の未知のサブコマンド: progress"):
-        _atk_plans.dispatch(args, notes, home)
-    assert capsys.readouterr().out == ""
-    assert not home.exists()
-    assert not notes.exists()
+    entries = _atk_plans.list_working_plans(home)
+    assert capsys.readouterr().out == f"{plan}\t{shown}\t{entries[0]['updated_at']}\n"
 
 
 def test_progress_prefers_saved_plan_and_falls_back_to_working_copy(tmp_path: pathlib.Path) -> None:

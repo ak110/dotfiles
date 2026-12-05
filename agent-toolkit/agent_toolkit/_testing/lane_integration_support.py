@@ -77,21 +77,6 @@ def _plan_operation(capsys: pytest.CaptureFixture[str], script: str, *arguments:
     return observed.out, observed.err
 
 
-def _adopt_argv(repo: pathlib.Path, wi: str, commits: list[str], *, note_file: str | None = None) -> list[str]:
-    note = ["--note-file", note_file] if note_file is not None else ["--note=統合検収済み"]
-    return lane._atk_script(  # pylint: disable=protected-access
-        "wi",
-        "adopt",
-        wi,
-        "--target-repo",
-        str(repo),
-        "--skip-push",
-        *note,
-        *(["--effect-check=pending"] if commits else []),
-        *(argument for commit in commits for argument in ("--commit", commit)),
-    )
-
-
 def _integration_selection(
     path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, repo: pathlib.Path, *, integrated: bool = False
 ) -> None:

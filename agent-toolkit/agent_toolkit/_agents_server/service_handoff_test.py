@@ -42,6 +42,24 @@ from agent_toolkit._testing.agents_server_support import (
 )
 
 
+def _public_service(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
+    target = {
+        "generation": "current",
+        "server_instance": "isolated",
+        "process": service_transport.process_identity(os.getpid()),
+    }
+    service = _coordinator(tmp_path / "services" / "agents-server", target)
+    monkeypatch.setattr(service, "_current", lambda: target)
+    monkeypatch.setattr(mcp_tools, "_SERVICE_MANAGERS", service.managers)
+    return service
+
+
+def _caller(tmp_path: Path, identifier: str) -> runtime_environment.CallerContext:
+    return runtime_environment.CallerContext(
+        {"CODEX_THREAD_ID": identifier, "HOME": str(tmp_path), "USERPROFILE": str(tmp_path)}, tmp_path
+    )
+
+
 @pytest.mark.usefixtures("agents_server_isolation")
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
@@ -64,18 +82,9 @@ async def test_public_continuation_routes_a_new_assignment_or_recovered_preferen
     second = ("claude", "second", "medium")
     candidates: list[state.ModelCandidate] = [second]
     monkeypatch.setattr(config, "parse_unresolved_model_candidates", lambda *_args, **_kwargs: candidates)
-    target = {
-        "generation": "current",
-        "server_instance": "isolated",
-        "process": service_transport.process_identity(os.getpid()),
-    }
-    service = _coordinator(tmp_path / "services" / "agents-server", target)
-    monkeypatch.setattr(service, "_current", lambda: target)
-    monkeypatch.setattr(mcp_tools, "_SERVICE_MANAGERS", service.managers)
+    service = _public_service(tmp_path, monkeypatch)
     async with _manager_with_fake("claude") as (manager, backend):
-        caller = runtime_environment.CallerContext(
-            {"CODEX_THREAD_ID": "parent", "HOME": str(tmp_path), "USERPROFILE": str(tmp_path)}, tmp_path
-        )
+        caller = _caller(tmp_path, "parent")
         service.managers.conversations["parent"] = Conversation(manager, caller)
 
         async def call(name, **arguments):
@@ -143,19 +152,10 @@ async def test_public_continuation_routes_a_new_assignment_or_recovered_preferen
 @pytest.mark.parametrize("stage", ["preflight", "candidate-resolution", "excluded", "transport"])
 async def test_handoff_retries_only_a_confirmed_start_failure(tmp_path, monkeypatch, stage):
     confirmed_failure = stage != "transport"
-    target = {
-        "generation": "current",
-        "server_instance": "isolated",
-        "process": service_transport.process_identity(os.getpid()),
-    }
-    service = _coordinator(tmp_path / "services" / "agents-server", target)
-    monkeypatch.setattr(service, "_current", lambda: target)
-    monkeypatch.setattr(mcp_tools, "_SERVICE_MANAGERS", service.managers)
+    service = _public_service(tmp_path, monkeypatch)
     monkeypatch.setattr(config, "parse_unresolved_model_candidates", lambda *_a, **_kw: [("claude", "first", "high")])
     async with _manager_with_fake("claude") as (manager, backend):
-        caller = runtime_environment.CallerContext(
-            {"CODEX_THREAD_ID": "parent", "HOME": str(tmp_path), "USERPROFILE": str(tmp_path)}, tmp_path
-        )
+        caller = _caller(tmp_path, "parent")
         service.managers.conversations["parent"] = Conversation(manager, caller)
 
         async def call(name, **arguments):
@@ -215,14 +215,7 @@ async def test_handoff_retries_only_a_confirmed_start_failure(tmp_path, monkeypa
 async def test_recovered_preference_with_expired_cache_transfers_one_instruction_and_child_result(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, outcome: str
 ) -> None:
-    target = {
-        "generation": "current",
-        "server_instance": "isolated",
-        "process": service_transport.process_identity(os.getpid()),
-    }
-    service = _coordinator(tmp_path / "services" / "agents-server", target)
-    monkeypatch.setattr(service, "_current", lambda: target)
-    monkeypatch.setattr(mcp_tools, "_SERVICE_MANAGERS", service.managers)
+    service = _public_service(tmp_path, monkeypatch)
     first: tuple[Literal["codex"], str, str] = ("codex", "first", "high")
     second: tuple[Literal["claude"], str, str] = ("claude", "second", "medium")
     candidates: list[state.ModelCandidate] = [first, second]
@@ -363,19 +356,10 @@ async def test_recovered_preference_with_expired_cache_transfers_one_instruction
 @pytest.mark.parametrize("via_owner", [False, True])
 @pytest.mark.parametrize("start_confirmed", [False, True])
 async def test_lost_handoff_response_does_not_start_second_successor(tmp_path, monkeypatch, start_confirmed, via_owner):
-    target = {
-        "generation": "current",
-        "server_instance": "isolated",
-        "process": service_transport.process_identity(os.getpid()),
-    }
-    service = _coordinator(tmp_path / "services" / "agents-server", target)
-    monkeypatch.setattr(service, "_current", lambda: target)
-    monkeypatch.setattr(mcp_tools, "_SERVICE_MANAGERS", service.managers)
+    service = _public_service(tmp_path, monkeypatch)
     monkeypatch.setattr(config, "parse_unresolved_model_candidates", lambda *_args, **_kwargs: [("claude", "first", "high")])
     async with _manager_with_fake("claude") as (manager, backend), _manager_with_fake("claude") as (next_manager, _):
-        caller = runtime_environment.CallerContext(
-            {"CODEX_THREAD_ID": "parent", "HOME": str(tmp_path), "USERPROFILE": str(tmp_path)}, tmp_path
-        )
+        caller = _caller(tmp_path, "parent")
         origin = Conversation(manager, caller)
         service.managers.conversations["parent"] = origin
 
@@ -415,7 +399,7 @@ async def test_lost_handoff_response_does_not_start_second_successor(tmp_path, m
         successor = successors[0]
         shown = await call("show", session_id=predecessor)
         request_id = shown.structured_content["handoff_request_id"]
-        reconnected = _coordinator(service.directory, {**target, "generation": "next"})
+        reconnected = _coordinator(service.directory, {**service.target, "generation": "next"})
         reconnected.managers.conversations["parent"] = Conversation(next_manager, caller)
         monkeypatch.setattr(reconnected, "_current", lambda: reconnected.target)
         query = CallToolRequestParams(name="start_status", arguments={"request_id": request_id})
@@ -587,7 +571,6 @@ async def test_formal_handoff_keeps_the_child_at_its_owner(
                     "predecessor.json",
                     collector="atk-agents-wait",
                     state_root=tmp_path,
-                    stash_path=tmp_path / "cli-run" / "results" / f"{identifier}.json",
                 )
                 assert error is None and claimed is not None
                 assert claimed["agent_message"] == "後任起動中に回収した結果"

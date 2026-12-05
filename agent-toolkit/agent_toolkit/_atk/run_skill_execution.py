@@ -63,6 +63,9 @@ def _resume_prompt(*, batch: bool, batch_run_id: str | None) -> str:
     )
 
 
+_JUDGMENT_PLAYBOOK = pathlib.Path(__file__).resolve().parents[2] / "skills" / "process-loop" / "references" / "judgment.md"
+
+
 def build_goal(skill: str, skill_args: str | None, *, launch: str | None = None) -> str:
     """起動したセッション自身が担当するスキルとモードの工程の完遂と、その始め方を目的にする。
 
@@ -77,6 +80,13 @@ def build_goal(skill: str, skill_args: str | None, *, launch: str | None = None)
     起動単位の名前（ロック、ログ、報告用UWIの`scope`）は`skill`のまま保ち、スキルの実在に依存させない。
     """
     scope = skill_modes.invocation_scope(skill, skill_args)
+    if (judgment := skill_modes.process_loop_judgment(skill, skill_args)) is not None:
+        kind, judgment_id = judgment
+        return (
+            f"このセッションは常駐スケジューラーの判断`{judgment_id}`（{kind}）を担当する。"
+            f"`{_JUDGMENT_PLAYBOOK}`を全文読んで従い、結果を"
+            f"`atk wi process-loop decision-submit --judgment {judgment_id}`で返して終える（報告用UWIは保存しない）。"
+        )
     if launch is not None:
         return f"このセッションが担当する作業`{scope}`の工程を完遂する（起動元が終了後に行う検収と確定は含まない）。{launch}"
     if (name := skill_modes.entry_work(skill)) is not None:
@@ -145,6 +155,10 @@ def run_locked(
         env[session_review.TARGET_ENV] = args.target_repo
     if manifest := getattr(args, "batch_manifest", None):
         env[session_review.BATCH_ENV] = manifest
+    env.pop(skill_modes.PROCESS_LOOP_JUDGMENT_ENV, None)
+    env.pop(skill_modes.PROCESS_LOOP_LAUNCH_ENV, None)
+    if judgment_id := getattr(args, "judgment_id", None):
+        env[skill_modes.PROCESS_LOOP_JUDGMENT_ENV] = judgment_id
     env.pop(session_review.WEEKLY_SLOT_ENV, None)
     slot = getattr(args, "weekly_slot", None)
     if slot:
@@ -403,6 +417,7 @@ def run_locked(
                 executor=executor,
                 allow_connection_switch=allow_connection_switch,
                 **({"isolated_private_notes": notes} if notes is not None else {}),
+                **({"judgment_id": judgment_id} if judgment_id else {}),
             )
             if observation is not None:
                 with contextlib.suppress(OSError, ValueError, RuntimeError, subprocess.SubprocessError):

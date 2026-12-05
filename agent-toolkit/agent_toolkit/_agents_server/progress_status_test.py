@@ -379,3 +379,38 @@ def test_progress_coverage_checks_the_transferred_sources(monkeypatch, tmp_path,
     owner, active = progress_history.progress_coverage("next", environment=env)
     assert owner == "next"
     assert active == ({"transferred-a": "next", "transferred-b": "next"} if source != "unavailable" else None)
+
+
+def test_status_reconciles_leases_only_after_pull(tmp_path):
+    remote = git_repository.init_bare_repository(tmp_path / "remote.git")
+    git_repository.init_repository(tmp_path / "seed", initial_branch="main", origin=str(remote), commit_message="空のキュー")
+    git_repository.run_git(tmp_path / "seed", "push", "--quiet", "-u", "origin", "main")
+    for name in ("local", "other"):
+        git_repository.run_git(tmp_path, "clone", "--quiet", str(remote), name)
+    local, other = tmp_path / "local", tmp_path / "other"
+    expired = (
+        "lease:\n  id: aaaa\n  host: elsewhere\n  acquired: '2026-12-05T00:00:00+00:00'\n  expires: '2026-12-05T06:00:00+00:00'"
+    )
+    names = ("20261205-010000-001.md", "20261205-010000-002.md")
+    paths = []
+    for name in names:
+        path = _write_awi_file(other, name)
+        path.write_text(
+            path.read_text(encoding="utf-8").replace("state: inbox", f"state: processing\n{expired}"), encoding="utf-8"
+        )
+        git_repository.commit_all(other, "chore: start processing 1 entry")
+        git_repository.run_git(other, "push", "--quiet")
+        paths.append(path.relative_to(other).as_posix())
+        if name == names[0]:
+            git_repository.run_git(local, "pull", "--quiet")
+    now = datetime.datetime(2026, 12, 5, 12, tzinfo=datetime.UTC).timestamp()
+    before = git_repository.git_output(local, "rev-parse", "HEAD")
+    progress_status.collect(local, None, pull=False, home=tmp_path, now=now)
+    assert git_repository.git_output(local, "rev-parse", "HEAD") == before
+    assert git_repository.git_output(remote, "log", "-1", "--format=%s", "main") == "chore: start processing 1 entry"
+    progress_status.collect(local, None, pull=True, home=tmp_path, now=now)
+    assert git_repository.git_output(remote, "log", "-1", "--format=%s", "main") == "chore: release 2 processing lease(s)"
+    for relative in paths:
+        released = git_repository.git_output(remote, "show", f"main:{relative}")
+        assert "state: inbox" in released and "## 着手の解放" in released
+    assert git_repository.git_output(local, "status", "--porcelain") == ""

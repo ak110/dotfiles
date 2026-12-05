@@ -49,9 +49,9 @@ _LEGACY_REVIEW_RECEIPT = (
 FULL_REVIEW_RECEIPT_ACTIONS = frozenset(
     (REVIEW_RESULT_NEXT_ACTION, READER_FIT_REVIEW_RESULT_NEXT_ACTION, *_LEGACY_REVIEW_RECEIPT)
 )
-_LANE_RECEIPT_DOCUMENT = "agent-toolkit:process-wi/references/lane-receipt.md#「実測と判断の検収」"
+_LANE_RECEIPT_DOCUMENT = "agent-toolkit:process-wi/references/integration.md"
 _LANE_RECEIPT_ACTION = (
-    "`agent-toolkit:process-wi/references/lane-receipt.md`「実測と判断の検収」を読み、"
+    "`agent-toolkit:process-wi/references/integration.md`を読み、"
     "担当の結論が原要求・証拠・現行の方針に合うか確かめてから受理・報告する。"
 )
 

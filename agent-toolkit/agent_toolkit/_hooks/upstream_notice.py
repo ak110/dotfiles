@@ -9,7 +9,7 @@ from agent_toolkit._common import delegated_session, session_layout
 from agent_toolkit._common.session_state import read_state
 from agent_toolkit._hooks import host, message_format, notice
 from agent_toolkit._hooks.agent_id import MAIN_AGENT_ID, resolve_hook_agent_id
-lazy from agent_toolkit._agents_server import delegation_ownership, handoff_wait, notice_inbox, shared_roots
+lazy from agent_toolkit._agents_server import delegation_ownership, notice_inbox, shared_roots, wait_targets
 lazy from agent_toolkit._hooks.notice_render import upstream_notice_summary
 
 _FIELD = "upstream_notice_delivery"
@@ -52,13 +52,9 @@ def _announce(payload: dict, session_id: str) -> str:
             routes.setdefault(source, set()).add(item.session_id)
     for (old_root, old_writer), targets in routes.items():
         pending.update(_inbox(old_root, old_writer, session_id, only=targets))
-    if transferred:
-        for sender, stashed in handoff_wait.stashed_notice_names(transferred).items():
-            previous_names, label = pending.get(sender, (set(), None))
-            pending[sender] = previous_names | stashed, label
     if not pending:
         return ""
-    waiting = handoff_wait.active_targets(root, writer, None)
+    waiting = wait_targets.active_targets(root, writer)
     previous = read_state(session_id).get(_FIELD)
     known = notice.snapshot_names(previous.get("arrivals")) if isinstance(previous, dict) else set()
     new = []

@@ -1,16 +1,14 @@
 import pathlib
-import subprocess
 
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit.atk_test import _make_subprocess_fake, _setup_notes, _write_awi_file, _write_uwi_file
+from agent_toolkit.atk_test import _setup_notes, _write_awi_file, _write_uwi_file
 
 
 @pytest.mark.parametrize("selection", [["awi.md"], ["awi.md", "uwi.md"], ["--all"]])
 def test_show_sections_preserves_repeated_sections_and_fenced_headings(
     tmp_path: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     selection: list[str],
 ) -> None:
@@ -24,7 +22,6 @@ def test_show_sections_preserves_repeated_sections_and_fenced_headings(
         ),
     )
     _write_uwi_file(notes, "uwi.md", question="質問本文", answer="回答本文")
-    monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
     with pytest.raises(SystemExit) as result:
         atk.main(
             ["wi", "show", *selection, "--section", "完成条件", "--section", "回答", "--target-repo=all", "--skip-pull"],

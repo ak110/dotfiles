@@ -77,3 +77,24 @@ def release_wait_target(
 
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.status-file")
+
+
+def active_targets(root_session_id: str, owner_status_file: str, state_root: pathlib.Path | None = None) -> set[str]:
+    """同じ書込主体の`atk agents wait`が実行中なら、その待機対象の登録を返す。
+
+    実行中でなければ空集合を返す。  pyfltr: allow-comment
+    """
+    from agent_toolkit._agents_server.shared_layout import status_directory  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._common import file_lock  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+
+    path = status_directory(root_session_id, state_root) / "wait-locks" / f"{owner_status_file}.lock"
+    try:
+        with path.open("r+b") as handle:
+            try:
+                file_lock.acquire_lock(handle, blocking=False)
+            except OSError:
+                return read_wait_targets(root_session_id, owner_status_file, state_root)[0]
+            file_lock.release_lock(handle)
+    except FileNotFoundError:
+        pass
+    return set()

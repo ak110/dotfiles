@@ -27,8 +27,7 @@ from agent_toolkit._atk.lane_records import git as _git
 from agent_toolkit._atk.managed_temp import permissions as temp_permissions
 from agent_toolkit._common.wait_schedule import get_wait_timeout
 from agent_toolkit._git import command as git_command
-lazy from agent_toolkit._atk import lane_project_verification as _lane_project_verification
-lazy from agent_toolkit._atk import lane_publication as _lane_publication
+lazy from agent_toolkit._atk import lane_release as _lane_release
 
 __all__ = [
     "SESSION_ENV",
@@ -97,30 +96,30 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
     delete_parser.add_argument(
         "--retire-integrated",
         action="store_true",
-        help="終了確認済みの旧所有sessionで、取込み済みの未統合登録を回収する。--session-idが必要。",
+        help=(
+            "終了確認済みの旧所有sessionで、選定の統合状態だけが未統合の登録を、統合先への取込みを確かめて回収する。"
+            "統合先から履歴を辿れるか、tree全体が一致する場合だけ取込みと認める。選定の終了は代行しない。"
+            "--session-idが必要。保持された後も、理由を解消して同じフラグで再実行する。"
+        ),
     )
     recover_parser = help_text.add_command(children, "recover", **help_text.HELP["atk lane recover"])
-    recover_parser.add_argument("--session-id", required=True, help="回復する旧登録の所有session。")
+    recover_parser.add_argument(
+        "--session-id", required=True, help="回復する旧登録、または--suspendで中断するレーンの所有session。"
+    )
     recover_parser.add_argument(
         "--lane",
         action="append",
         default=None,
         help="対象の割当識別子（lane-NNかlane-<先頭WIのID>）。省略すると全登録。複数指定可能。",
     )
-    recover_parser.add_argument("--suspend", action="store_true", help="部分統合済みの1レーンの成果を保持して番号を空ける。")
-    publication_parser = help_text.add_command(
-        children, "integrate-publication", **help_text.HELP["atk lane integrate-publication"]
+    recover_parser.add_argument(
+        "--suspend",
+        action="store_true",
+        help="部分統合済みの1レーンの成果と割当を保持して番号を空ける。再開はatk lane create --integration-worktree。",
     )
-    publication_parser.add_argument("--trial-id", required=True, help="公開準備に使った保持付き試行のID。")
-    publication_parser.add_argument("--target-worktree", type=pathlib.Path, required=True, help="統合先worktreeの絶対パス。")
-    publication_parser.add_argument("--reviewed-head", required=True, help="検収済みの公開準備commitの完全OID。")
-    project = help_text.add_command(children, "verify-project", **help_text.HELP["atk lane verify-project"])
-    project.add_argument("--record", type=pathlib.Path, required=True, help="候補レーンの所有登録の絶対パス。")
-    project.add_argument("--target-worktree", type=pathlib.Path, required=True, help="統合先worktreeの絶対パス。")
-    project.add_argument("--base", required=True, help="統合先HEADの完全OID。")
-    project.add_argument("--candidate-head", required=True, help="現在の候補HEADの完全OID。")
-    project.add_argument("--mode", choices=("prepare", "check"), required=True, help="証拠を作るか、受理可否を確かめるか。")
-    project.add_argument("--session-id", help="所有session。省略すると実行環境から解決する。")
+    release_parser = help_text.add_command(children, "merge-release", **help_text.HELP["atk lane merge-release"])
+    release_parser.add_argument("--target-worktree", type=pathlib.Path, required=True, help="統合先worktreeの絶対パス。")
+    release_parser.add_argument("--release-head", required=True, help="公開済みのリリースのcommitの完全OID。")
     integrate_parser = help_text.add_command(children, "integrate", **help_text.HELP["atk lane integrate"])
     integrate_parser.add_argument("--record", type=pathlib.Path, required=True, help="所有登録の絶対パス。")
     integrate_parser.add_argument(
@@ -211,8 +210,8 @@ def dispatch(args: argparse.Namespace) -> int:
         except (OSError, ValueError) as error:
             outcome.report_failure(str(error), next_action="指定したリポジトリと所有登録の保存先・読取権限を確認する")
             return 2
-    if args.lane_subcommand == "integrate-publication":
-        return _lane_publication.dispatch(args)
+    if args.lane_subcommand == "merge-release":
+        return _lane_release.dispatch(args)
     session_id = args.session_id or _lane_records.current_session_id()
     if session_id is None:
         outcome.report_failure("所有sessionを解決できない", next_action="--session-idで作成したsessionを指定する")
@@ -222,10 +221,6 @@ def dispatch(args: argparse.Namespace) -> int:
             result = _lane_create.create(args, session_id)
         elif args.lane_subcommand == "integrate":
             result = _lane_integration.integrate(args, session_id)
-        elif args.lane_subcommand == "verify-project":
-            result, status = _lane_project_verification.verify_project(args, session_id)
-            _print_result(result)
-            return status
         elif args.lane_subcommand == "recover":
             result = _lane_cleanup.recover(session_id, args.lane, suspend=args.suspend)
         else:

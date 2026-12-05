@@ -7,7 +7,7 @@ import pytest
 import session_review_evidence as evidence
 from agent_toolkit._atk.wi.add_reports import print_draft_openings
 from agent_toolkit._testing.helpers import _write_transcript
-from agent_toolkit._testing.session_evidence_support import execution_tool_use, read_jsonl
+from agent_toolkit._testing.session_evidence_support import execution_tool_use, hook_context, read_jsonl
 from session_evidence_warn import warning_count_main
 
 
@@ -79,40 +79,10 @@ def test_warn_mode_keeps_hook_notices_with_distinct_or_missing_tool_use_ids(
     transcript = _write_transcript(
         tmp_path,
         [
-            {
-                "type": "attachment",
-                "attachment": {
-                    "type": "hook_additional_context",
-                    "hookName": "PreToolUse:Bash",
-                    "toolUseID": "call-1",
-                    "content": [notice],
-                },
-            },
-            {
-                "type": "attachment",
-                "attachment": {
-                    "type": "hook_additional_context",
-                    "hookName": "PreToolUse:Bash",
-                    "toolUseID": "call-2",
-                    "content": [notice],
-                },
-            },
-            {
-                "type": "attachment",
-                "attachment": {
-                    "type": "hook_additional_context",
-                    "hookName": "PreToolUse:Bash",
-                    "content": [notice],
-                },
-            },
-            {
-                "type": "attachment",
-                "attachment": {
-                    "type": "hook_additional_context",
-                    "hookName": "PreToolUse:Bash",
-                    "content": [notice],
-                },
-            },
+            hook_context([notice]),
+            hook_context([notice], tool_use_id="call-2"),
+            hook_context([notice], tool_use_id=None),
+            hook_context([notice], tool_use_id=None),
         ],
     )
 
@@ -382,15 +352,7 @@ def test_bundle_preserves_each_hook_warning_and_its_full_body(tmp_path, capsys):
                     "stderr": "",
                 },
             },
-            {
-                "type": "attachment",
-                "attachment": {
-                    "type": "hook_additional_context",
-                    "toolUseID": "call-1",
-                    "hookName": "PreToolUse:Bash",
-                    "content": [notices],
-                },
-            },
+            hook_context([notices]),
         ],
     )
     output = tmp_path / "bundle"
@@ -528,10 +490,7 @@ def test_warning_count_pairs_emitter_with_result_and_keeps_repeated_markers(
         records.append(records[-1].copy())
     records.append({"type": "assistant", "message": {"role": "assistant", "content": notice}})
     if engine == "claude":
-        hook = {
-            "type": "attachment",
-            "attachment": {"type": "hook_additional_context", "toolUseID": "hook-1", "content": [notice, notice]},
-        }
+        hook = hook_context([notice, notice], tool_use_id="hook-1", hook_name=None)
     else:
         hook = {
             "type": "response_item",

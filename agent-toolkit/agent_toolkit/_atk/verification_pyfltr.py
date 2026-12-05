@@ -93,7 +93,8 @@ def scoped_static_commands(cwd: pathlib.Path, options: RunOptions) -> bool:
     if not all((cwd / name).is_file() for name in targets):
         return False
     if "file-lines" in commands and any(
-        path.name == ".gitattributes" or path.as_posix() in {"pyproject.toml", "scripts/check_file_lines.py"}
+        path.name == ".gitattributes"
+        or path.as_posix() in {"pyproject.toml", "scripts/check_file_lines.py", "scripts/skill_budgets.json"}
         for path in targets
     ):
         return False

@@ -4,6 +4,7 @@ import subprocess
 import pytest
 
 from agent_toolkit import atk
+from agent_toolkit._atk.wi import lease
 from agent_toolkit._atk.wi.constants import BULK_SOURCE_STATES, bulk_source_states
 from agent_toolkit._atk.wi.layout import entry_state_of
 from agent_toolkit._atk.wi.mutations import transitions as mutation_transitions
@@ -63,7 +64,9 @@ class TestStartProcessingMultiple:
         assert entry_state_of(processing / "fb-002.md") == "processing"
         commit_cmds = [c["cmd"] for c in git_calls if "commit" in c["cmd"]]
         assert len(commit_cmds) == 1
-        assert any(arg.startswith("chore: start processing 2 entries\n\nWI-Claim: ") for arg in commit_cmds[0])
+        assert "chore: start processing 2 entries" in commit_cmds[0]
+        leases = {lease.lease_id((processing / name).read_text(encoding="utf-8")) for name in ("fb-001.md", "fb-002.md")}
+        assert len(leases) == 1 and None not in leases
 
     def test_mixed_target_repo_rejects_entire_batch_before_moving(
         self,
@@ -230,9 +233,13 @@ def test_agent_hold_moves_processing_entry_with_explicit_state(
     notes = _setup_notes(tmp_path)
     _write_awi_file(notes, "processing.md")
     _write_awi_file(notes, "inbox.md")
-    _disable_transition_git(monkeypatch)
-    mutation_transitions.transition_entries(notes, action="start-processing", filenames=["processing.md"], now=_FIXED_DT)
+    monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
     _set_agent_environment(monkeypatch, agent=True)
+    # 処理中の項目を保留できるのは、着手のリースを控えた会話に限る。  # pyfltr: allow-comment
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "session-holder")
+    with pytest.raises(SystemExit) as exc_info:
+        atk.main(["wi", "start-processing", "processing.md"], home=tmp_path, now=_FIXED_DT)
+    assert exc_info.value.code == 0
 
     with pytest.raises(SystemExit) as exc_info:
         atk.main(["wi", "hold", "--state=processing", "processing.md"], home=tmp_path, now=_FIXED_DT)

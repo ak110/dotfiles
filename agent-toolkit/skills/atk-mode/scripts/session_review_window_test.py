@@ -163,18 +163,15 @@ def test_window_budget_and_long_locator(tmp_path: pathlib.Path, capsys: pytest.C
         assert result["conversation_window"]["displayed_count"] == 1
 
 
-@pytest.mark.parametrize("conversation_only", [False, True])
 @pytest.mark.cpu_limit(
-    12.75,
+    6.75,
     reason=(
         "3000呼出し/1000途中発話と委譲を公開prepare/detailへ渡し、全期間と詳細の両方を検証する（Linux CI CPU合計最大6.157秒）。"
     ),
 )
 # 長いセッションの記録を扱うため、負荷に応じて所要が伸びる。  # pyfltr: allow-comment
 @pytest.mark.timeout(60)
-def test_long_session_overview_covers_whole_period(
-    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], *, conversation_only: bool
-) -> None:
+def test_long_session_overview_covers_whole_period(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
     transcript = tmp_path / "main.jsonl"
     base = datetime.datetime(2026, 11, 1, tzinfo=datetime.UTC)
     entries: list[dict[str, Any]] = [support.timestamped_entry(base.isoformat(), "判断A: 冒頭で方針を決める")]
@@ -198,7 +195,7 @@ def test_long_session_overview_covers_whole_period(
     work = tmp_path / "work"
     work.mkdir()
     arguments = ["--transcript", str(transcript), "--work-dir", str(work)]
-    assert _run([*arguments, "--conversation-only"] if conversation_only else arguments) == 0
+    assert _run(arguments) == 0
     result, document = _prepared(capsys)
     assert result["conversation_limit_bytes"] == 100000
     assert result["conversation_window"] is None
@@ -278,38 +275,6 @@ def test_overview_shows_return_only_for_observed_assistant_utterances(
     assert "途中の発話" in document
     assert "依頼だけの記録" in document
     assert document.count("\n- 委譲先への依頼 ") == 3
-
-
-@pytest.mark.cpu_limit(
-    2.75,
-    reason=(
-        "300発話と1010委譲を公開prepareへ渡し、文書全体の上限と先頭末尾/省略表示を検証する（Linux CI CPU合計最大1.189秒）。"
-    ),
-)
-def test_many_utterances_and_delegates_fit_whole_document_budget(
-    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """メインの発話と多数の委譲先が同時に予算を超えても、固定部と省略行を含めた文書全体を上限内に収める。"""
-    transcript = tmp_path / "main.jsonl"
-    support.write_jsonl(
-        transcript,
-        [
-            support.timestamped_entry(f"2026-11-01T00:{index // 60:02}:{index % 60:02}Z", f"発話{index}😀" * 20)
-            for index in range(300)
-        ],
-    )
-    for index in range(1010):
-        entry = support.assistant_text(f"担当{index}の返却" + "継続中" * 30)
-        entry["timestamp"] = f"2026-11-01T01:{index // 60 % 60:02}:{index % 60:02}Z"
-        support.write_subagent(transcript.with_suffix("") / "subagents", f"agent-{index:04}", [entry])
-    work = tmp_path / "work"
-    work.mkdir()
-    assert _run(["--transcript", str(transcript), "--work-dir", str(work), "--conversation-only"]) == 0
-    result, document = _prepared(capsys)
-    assert result["conversation_window"] is None
-    assert result["conversation_utf8_bytes"] <= 100000
-    assert "発話0😀" in document and "発話299😀" in document
-    assert "（省略: " in document
 
 
 @pytest.mark.cpu_limit(

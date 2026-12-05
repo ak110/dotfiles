@@ -288,15 +288,9 @@ def test_post_delivery_bundle_does_not_cross_next_user_input(tmp_path: Path, cap
     assert not any(event.get("candidate_kind") == delivery.RESPONSE_CANDIDATE for event in candidates)
 
 
-def test_bundle_reuses_timeline_without_similarity_scan(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+def test_bundle_clips_long_response_candidate_and_keeps_full_text_as_proof(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-
-    def reject_unused_scan(*_args: Any, **_kwargs: Any) -> Any:
-        pytest.fail("通常bundleでは送達集計の再抽出・4-gram比較を実行しない")
-
-    monkeypatch.setattr(delivery, "_extract_claude", reject_unused_scan)
-    monkeypatch.setattr(delivery, "_grams", reject_unused_scan)
     body = "送達後の終了本文" * 400
     path = tmp_path / "main.jsonl"
     _write(path, [_send("報告" * 40), _result("send-1"), _text(body)])

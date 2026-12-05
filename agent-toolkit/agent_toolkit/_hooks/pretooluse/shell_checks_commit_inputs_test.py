@@ -8,7 +8,6 @@ import shlex
 
 import pytest
 
-from agent_toolkit._hooks.pretooluse import shell_checks
 from agent_toolkit._testing.pretooluse_support import _additional_context, _plan_file_state_env, _run
 from agent_toolkit._testing.shell_checks_support import _denial_reason
 from agent_toolkit._testing.shell_checks_support import _existing_work_contract as _existing_work_contract
@@ -65,54 +64,31 @@ def test_bundled_search_patterns_preserve_public_process_protection(command, blo
         assert specific.get("permissionDecision") != "deny"
 
 
-def test_commit_message_file_is_read_with_unknown_pathspec(tmp_path):
-    message = tmp_path / "message.txt"
-    message.write_text("件名\n\n本文\n", encoding="utf-8")
-    quoted = shlex.quote(str(message))
-    assert list(shell_checks._git_commit_messages(f'git commit -F {quoted} -- "$PATHSPEC"')) == ["件名\n\n本文\n"]
-    assert not list(shell_checks._git_commit_messages(f'git commit "$OPT" -F {quoted}'))
-    assert not list(shell_checks._git_commit_messages('git commit -F "$MESSAGE"'))
-
-
 @pytest.mark.parametrize(
-    "command",
+    ("command", "warned"),
     [
-        'R=/repo; git -C $R add -- a.md && git -C $R commit -q -m "件名"',
-        'git -C "$R" commit -q -m "件名"',
-        'git --git-dir "$R/.git" --work-tree "$R" commit -m "件名"',
+        ('git commit -F {file} -- "$PATHSPEC"', True),
+        ('git commit "$OPT" -F {file}', False),
+        ('git commit -F "$MESSAGE"', False),
+        ('R=/repo; git -C $R add -- a.md && git -C $R commit -q -m "件名\n本文"', True),
+        ('git -C "$R" commit -q -m "件名\n本文"', True),
+        ('git --git-dir "$R/.git" --work-tree "$R" commit -m "件名\n本文"', True),
+        ("git -C $R commit -F {file}", True),
+        ("git -C $R commit -F message.txt", False),
+        ("git -C $R commit --file=message.txt", False),
+        ('git --git-dir "$R/.git" commit -F message.txt', False),
+        ('git -c "$CONFIG" commit -m "件名\n本文"', False),
+        ('git --namespace $NS commit -m "件名\n本文"', False),
+        ('git --git-dir=$R/.git commit -m "件名\n本文"', False),
+        ('git $OPTION commit -m "件名\n本文"', False),
     ],
 )
-def test_commit_message_is_checked_when_repository_location_is_unknown(command: str) -> None:
-    """対象リポジトリの指定に展開を含んでも、`-m`で確定するメッセージは検査の対象になる。"""
-    assert list(shell_checks._git_commit_messages(command)) == ["件名"]
-
-
-@pytest.mark.parametrize(
-    "command",
-    [
-        "git -C $R commit -F message.txt",
-        "git -C $R commit --file=message.txt",
-        'git -c "$CONFIG" commit -m "件名"',
-        'git --namespace $NS commit -m "件名"',
-        'git --git-dir=$R/.git commit -m "件名"',
-        'git $OPTION commit -m "件名"',
-    ],
-)
-def test_commit_message_is_not_guessed_from_unknown_location_or_message_affecting_words(
-    tmp_path: pathlib.Path, command: str
-) -> None:
-    """実行位置が不明な場合の相対パスの本文は読まず、メッセージに作用しうる語の未知語では判定しない。"""
-    (tmp_path / "message.txt").write_text("件名\n本文\n", encoding="utf-8")
-    assert not list(shell_checks._git_commit_messages(command, cwd=str(tmp_path)))
-
-
-def test_commit_message_file_with_absolute_path_is_read_when_location_is_unknown(tmp_path: pathlib.Path) -> None:
+def test_commit_message_is_judged_only_when_its_content_is_known(tmp_path: pathlib.Path, command: str, warned: bool) -> None:
     message = tmp_path / "message.txt"
-    message.write_text("件名\n", encoding="utf-8")
-    assert list(shell_checks._git_commit_messages(f"git -C $R commit -F {message}")) == ["件名\n"]
-
-
-def test_commit_warning_lists_all_violations() -> None:
-    command = "git add a.md && git commit -m '件名\n対応: 20261126-123456-001.md'"
-    warning = shell_checks._git_commit_warning(shell_checks._git_commit_messages(command))
-    assert warning and "空行" in warning and "20261126-123456-001.md" in warning
+    message.write_text("件名\n本文\n", encoding="utf-8")
+    command = command.replace("{file}", shlex.quote(str(message)))
+    result = _run({"tool_name": "Bash", "cwd": str(tmp_path), "tool_input": {"command": command}})
+    assert result.returncode == 0 and not result.stderr
+    output = json.loads(result.stdout)["hookSpecificOutput"] if result.stdout else {}
+    text = output.get("permissionDecisionReason", "") + output.get("additionalContext", "")
+    assert ("空行" in text) is warned

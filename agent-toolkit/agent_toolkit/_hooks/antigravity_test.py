@@ -41,6 +41,7 @@ def _run(payload: dict[str, Any], event: str, capsys: pytest.CaptureFixture[str]
         ("run_command", {"CommandLine": '"echo ok"'}, "Bash", "command", "echo ok"),
         ("read_file", {"Path": '"/example/a.py"'}, "Read", "file_path", "/example/a.py"),
         ("write_file", {"Content": '"本文"'}, "Write", "content", "本文"),
+        ("write_file", {"Content": '"1"'}, "Write", "content", "1"),
         ("edit_file", {"Replacement": '"新しい本文"'}, "Edit", "new_string", "新しい本文"),
         (
             "ask_question",
@@ -241,12 +242,6 @@ def test_native_children_are_owned_and_reconciled(tmp_path: pathlib.Path, capsys
     assert not state[antigravity.NATIVE_SUBAGENTS]
 
     assert "child-1" in state["background_task_ids"]
-
-
-def test_shared_decoder_preserves_string_content(tmp_path: pathlib.Path) -> None:
-    raw = _payload(tmp_path, toolCall={"name": "write_file", "args": {"Content": '"1"'}})
-    normalized = antigravity.normalize_payload(raw, "PreToolUse")
-    assert normalized["tool_input"]["content"] == "1"
 
 
 def test_structured_denial_defers_notice_receipts_until_injection(tmp_path, monkeypatch, capsys) -> None:

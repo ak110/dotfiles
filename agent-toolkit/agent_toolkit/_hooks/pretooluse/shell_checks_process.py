@@ -16,7 +16,11 @@ lazy from agent_toolkit._common.bash_invocations import (
 lazy from agent_toolkit._common.shell_segments import extract_execution_segments, split_bash_segments
 lazy from agent_toolkit._common.shell_tokens import split_words
 lazy from agent_toolkit._common.uv_arguments import is_python_token
-lazy from agent_toolkit._hooks.notice_text import PROCESS_OWNER_NOT_CONFIRMED, PROCESS_SEARCH_MATCHES_SELF
+lazy from agent_toolkit._hooks.notice_text import (
+    PROCESS_LOOP_REQUEST_FROM_AGENT,
+    PROCESS_OWNER_NOT_CONFIRMED,
+    PROCESS_SEARCH_MATCHES_SELF,
+)
 lazy from agent_toolkit._hooks.pretooluse.notices import _block_notice, _llm_notice
 lazy from agent_toolkit._hooks.pretooluse.shell_checks_git import git_subcommand_tokens
 lazy from agent_toolkit._hooks.pretooluse.shell_checks_search import (
@@ -228,6 +232,42 @@ def _check_bash_process_kill_by_pattern(command: str) -> str | None:
     if any(_has_process_kill_command(source) for source in (command, *heredoc_substitution_commands(command))):
         return _block_notice(PROCESS_OWNER_NOT_CONFIRMED)
     return None
+
+
+_PROCESS_LOOP_REQUESTS = "/api/process-loop/requests"
+_HTTP_CLIENT = re.compile(
+    r"\b(?:curl|wget|https?|httpie|xh|python[0-9.]*|node|deno|bun|fetch|requests|urllib|aiohttp|httpx|"
+    r"Invoke-WebRequest|Invoke-RestMethod|iwr|irm|nc|ncat|socat)\b",
+    re.IGNORECASE,
+)
+
+
+_PROCESS_LOOP_INBOX = re.compile(r"process-loop[/\\]+inbox")
+_FILE_WRITER = re.compile(
+    r"(?:>|\b(?:tee|cp|mv|install|rsync|ln|dd|touch|python[0-9.]*|node|deno|bun|perl|ruby|"
+    r"Set-Content|Add-Content|Out-File|New-Item|Copy-Item|Move-Item)\b)",
+    re.IGNORECASE,
+)
+
+
+def _check_bash_process_loop_request(command: str) -> str | None:
+    """統括の受付（ユーザーの入力として扱う）へのエージェントの送信を遮断する。  pyfltr: allow-comment
+
+    受付の経路は2つある。serveの`/api/process-loop/requests`へのHTTP送信と、受付箱`process-loop/inbox/`への直接の書き込みである。
+    受付はブラウザーの`Sec-Fetch-Site: same-origin`も求めるが、ヘッダーを付けたHTTP送信は通るため、送信の手段をここで止める。
+    受付箱のファイルは出所を持たず、置かれた受付箱からユーザーの入力と決まるため、受付箱へ書く手段も止める。
+    パスを読むだけの検索（`rg`・`grep`）と一覧（`ls`）は送信・書き込みの手段を含まないので通す。
+    """
+    for source in (command, *heredoc_substitution_commands(command)):
+        if _PROCESS_LOOP_REQUESTS in source and _HTTP_CLIENT.search(source.replace(_PROCESS_LOOP_REQUESTS, " ")):
+            return _block_notice(PROCESS_LOOP_REQUEST_FROM_AGENT)
+        if _PROCESS_LOOP_INBOX.search(source) and _FILE_WRITER.search(_PROCESS_LOOP_INBOX.sub(" ", source)):
+            return _block_notice(PROCESS_LOOP_REQUEST_FROM_AGENT)
+    return None
+
+
+def process_loop_inbox_path(path: str) -> bool:
+    return _PROCESS_LOOP_INBOX.search(path) is not None
 
 
 def _has_process_kill_command(command: str) -> bool:

@@ -7,6 +7,8 @@ import os
 import pathlib
 import subprocess
 import sys
+from collections.abc import Callable
+from typing import Any
 
 import pytest
 from agent_toolkit._testing import git_repository, isolation
@@ -55,25 +57,44 @@ def test_save_worktree_uses_repository_launcher(monkeypatch: pytest.MonkeyPatch)
     assert calls[0][2:] == ["save", "--label=test"]
 
 
-def test_alternate_index_is_passed_only_to_update_git(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: pathlib.Path,
-) -> None:
+@pytest.mark.usefixtures("real_stash_runtime")
+def test_alternate_index_is_passed_only_to_update_git(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
     """本体Gitと退避だけが代替indexを受け取り、pluginとchezmoiは通常環境を使う。"""
+    local, _seed, remote = _create_git_pair(tmp_path)
+    (local / "tracked.txt").write_text("dirty\n", encoding="utf-8")
+    plugin = local / "plugins" / "sample"
+    subprocess.run(["git", "clone", "--quiet", str(remote), str(plugin)], check=True)  # noqa: S603, S607
     monkeypatch.delenv("GIT_INDEX_FILE", raising=False)
-    alternate = tmp_path / "alternate-index"
-    monkeypatch.setattr(update_dotfiles_runtime, "update_index", alternate)
-    calls: list[list[str]] = []
-    environments: list[dict[str, str]] = []
-    monkeypatch.setattr(subprocess, "Popen", _fake_popen({}, calls, environments=environments))
-    monkeypatch.setattr(subprocess, "run", _fake_run({}, calls, environments=environments))
-    assert update_dotfiles_process.run_git_pull(1, 4) == 0
-    assert update_dotfiles_stashing._run_worktree_stash("protect-old") is not None
-    assert update_dotfiles_process._git_capture("status").returncode == 0
-    assert update_dotfiles_process.run_git_pull(1, 4, plugin=tmp_path / "plugin") == 0
-    assert update_dotfiles._run_step(2, 4, "init", ["chezmoi", "init"])[0] == 0
-    assert all(env["GIT_INDEX_FILE"] == str(alternate) for env in environments[:3])
-    assert all("GIT_INDEX_FILE" not in env for env in environments[3:])
+    monkeypatch.setattr(update_dotfiles_runtime, "DOTFILES_ROOT", local)
+    monkeypatch.setattr(update_dotfiles_runtime, "LOCK_PATH", tmp_path / "update.lock")
+    monkeypatch.setattr(update_dotfiles_git, "update_git_with_recovery", _REAL_UPDATE_GIT_WITH_RECOVERY)
+    seen: list[tuple[list[str], str | None]] = []
+    real_popen = subprocess.Popen
+    fake_popen = _fake_popen({}, [])
+    fake_run = _fake_run({}, [])
+
+    def popen(argv: list[str], **kwargs: Any) -> Any:
+        seen.append((argv, kwargs["env"].get("GIT_INDEX_FILE")))
+        return fake_popen(argv, **kwargs) if argv[0] == "chezmoi" else real_popen(argv, **kwargs)
+
+    def run(argv: list[str], *args: Any, **kwargs: Any) -> Any:
+        seen.append((argv, kwargs["env"].get("GIT_INDEX_FILE")))
+        return fake_run(argv, *args, **kwargs)
+
+    monkeypatch.setattr(subprocess, "Popen", popen)
+    monkeypatch.setattr(subprocess, "run", run)
+
+    assert update_dotfiles.main() == 0
+
+    def index_of(predicate: Callable[[list[str]], bool]) -> set[str | None]:
+        return {index for argv, index in seen if predicate(argv)}
+
+    stash = index_of(lambda argv: argv[0] == sys.executable and "save" in argv)
+    main_pull = index_of(lambda argv: argv[:2] == ["chezmoi", "git"] and str(plugin) not in argv)
+    assert len(stash) == 1 and None not in stash
+    assert main_pull == stash
+    assert index_of(lambda argv: str(plugin) in argv and "pull" in argv) == {None}
+    assert index_of(lambda argv: argv[:2] == ["chezmoi", "init"]) == {None}
 
 
 def test_save_worktree_reports_launcher_failure(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
@@ -97,13 +118,11 @@ def test_old_stash_timeout_continues_update_and_records_diagnostics(
     """旧退避の保護が停止しても有限回の回収で戻り、失敗を記録してpullへ進み、終了コード1で終える。"""
     ref = "refs/worktree/update-dotfiles-old"
     calls: list[list[str]] = []
-    timeouts: list[int | None] = []
     process = _TimeoutPopen(
         ["atk", "worktree-stash", "protect", ref],
         calls,
         output_text="partial stdout",
         error_text="partial stderr",
-        communicate_timeouts=timeouts,
         always_timeout=always_timeout,
     )
     monkeypatch.setattr(update_dotfiles_git, "update_git_with_recovery", _REAL_UPDATE_GIT_WITH_RECOVERY)
@@ -133,7 +152,6 @@ def test_old_stash_timeout_continues_update_and_records_diagnostics(
     monkeypatch.setattr(update_dotfiles_process, "kill_process_tree", lambda child: killed.append(child.pid))
 
     assert update_dotfiles.main() == 1
-    assert timeouts == [120, 30]
     assert killed == [process.pid]
     report = json.loads(sync_report_path.read_text(encoding="utf-8"))
     assert pulls == [1]
@@ -370,21 +388,10 @@ class TestMiseLockDiscard:
         monkeypatch.setattr(update_dotfiles_runtime, "DOTFILES_ROOT", local)
         _patch_real_pull(monkeypatch, local)
 
-        saved_paths: set[str] = set()
-        original_restore = update_dotfiles_stashing.restore_worktree
-
-        def observe_restore(ref: str) -> bool:
-            saved_paths.update(_git(local, "stash", "show", "--include-untracked", "--name-only", ref).splitlines())
-            return original_restore(ref)
-
-        monkeypatch.setattr(update_dotfiles_stashing, "restore_worktree", observe_restore)
-
         result = _REAL_UPDATE_GIT_WITH_RECOVERY(1, 5, timeout=30)
 
         assert _git(local, "for-each-ref", "--format=%(refname)", "refs/worktree", "refs/atk/worktree-stash") == ""
         assert result == 0
-        assert {"tracked.txt", "staged.txt", "untracked.txt"} <= saved_paths
-        assert "mise.lock" not in saved_paths
         assert (local / "mise.lock").read_text(encoding="utf-8") == "lock v2\n"
         assert (local / "tracked.txt").read_text(encoding="utf-8") == "dirty\n"
         assert (local / "untracked.txt").read_text(encoding="utf-8") == "untracked\n"

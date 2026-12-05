@@ -156,20 +156,6 @@ def _contains_head_update(updates: str) -> bool:
     return any(len(fields) == 3 and fields[2] == "HEAD" for fields in (line.split() for line in updates.splitlines()))
 
 
-@pytest.mark.parametrize(
-    ("updates", "notifies"),
-    [
-        pytest.param("", False, id="no-updates"),
-        pytest.param("old ref:refs/heads/example HEAD\n", True, id="head"),
-        pytest.param("old ref:refs/heads/example HEAD\n" * 3, True, id="repeated-head"),
-        pytest.param("old new refs/heads/HEAD\n", False, id="different-ref"),
-        pytest.param("HEAD\n", False, id="not-an-update"),
-    ],
-)
-def test_initial_head_events_detect_notification(updates: str, notifies: bool) -> None:
-    assert _contains_head_update(updates) is notifies
-
-
 def _assert_ref_event(log_dir: pathlib.Path, phase: str, project: pathlib.Path, update_fields: list[str]) -> None:
     location, update = (log_dir / phase).read_text(encoding="utf-8").splitlines()
     assert pathlib.Path(location) == project

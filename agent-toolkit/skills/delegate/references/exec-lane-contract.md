@@ -9,7 +9,7 @@
 
 1. `選定結果の出力先ファイル` のうち、`レーン` が自分の `レーン識別子` と一致する項目を選ぶ。
    AWIファイル名、順序、`鮮度`、`担当モデル`、上流投入の3行、`プロジェクト固有の公開後の操作の順序` を読む。
-   書式と省略値は `agent-toolkit:process-wi/references/process-wi-selection-format.md`「選定結果の書式」に従う。
+   書式と省略値は `agent-toolkit:process-wi/references/orchestration.md`に従う。
 2. 該当項目が無い、同じAWIが重複する、必須欄の形式が違う場合は推測せず「続行できない理由」を返す。
 3. 複数レーンなら同じ選定結果で各レーンのWIと自レーンに関係する `先行レーン` を確かめる。
    他の担当のAWI本文や計画を一律に読む必要はなく、単一レーンでは他の担当を確かめない。
@@ -41,9 +41,9 @@ AWI本文を読んだら、本文が明示する担当とモデルの組を選�
   統合の`--writer-session`には、この連鎖で自動除外されない合意済みの書込担当のセッションを渡す。
 - `所有登録`、`統合先worktree`、`統合先branch`: `レーン担当`の起動では必須で、以後この値を保つ。
   `所有登録`は`atk lane create`の所有登録ファイル（`record_path`）の絶対パスで、開始HEADは同じファイルの`initial_head`から読む。
-  開始時刻は`agent-toolkit:process-wi/references/process-wi-lane-resources.md`「レーン資源の作成・再利用・回収」手順6に従い、起動入力へ書かない。
+  開始時刻は`agent-toolkit:process-wi/references/orchestration.md`手順6に従い、起動入力へ書かない。
   統合（lane-integrationの役割文書）では、`統合開始`で送られないこの3つの値を使う。
-- `上流投入結果`、`先行調査記録`、`再開位置`: `agent-toolkit:process-wi/references/process-wi-planning.md`「計画の起草」と、レーンの手順書の「再開」で扱う。
+- `上流投入結果`、`先行調査記録`、`再開位置`: `agent-toolkit:process-wi/references/lane-execution.md`と、レーンの手順書の「再開」で扱う。
   `先行調査記録`の省略時は先行調査なしとして通常の調査から始める。
 - `環境構築`: `レーン担当が実行`なら、対象リポジトリの開発手順に従って実装の前に環境を作る。
   他の値か指定が無ければ準備済みとして扱い、併記された判定をそのまま使う。
@@ -87,11 +87,11 @@ private-notesの操作は、manage-wiの「対象リポジトリとprivate-notes
 | CI修正担当 | 実施しない | CI記録で認可された失敗のみを修正する | 実行可能 | 実施しない |
 
 この許可は、委譲プロンプトや追加の指示を受けた後もそのまま保つ。
-レーン担当は、起動時から実装・レビュー修正・統合準備まで、計画にない追随先も`agent-toolkit:process-wi/references/implementation.md`「実装」の手順6で判断する。
+レーン担当は、起動時から実装・レビュー修正・統合準備まで、計画にない追随先も`agent-toolkit:process-wi/references/lane-execution.md`の手順6で判断する。
 担当WIに直接必要な追随は自分の作業ツリーで行い、委譲元の追加の名指しを待たない。
 レビューの指摘を直す担当は、先に原因を共有する経路を洗い出し、認可された範囲をまとめて直す。
 返す前に、除外条件の広さと他の経路への作用を確かめ、是正で新しい不具合が生じていないかを検証する。
-レビュー修正の`autosquash`と、`agent-toolkit:process-wi/references/lane-integration-format.md`「マージありの統合」で行う統合先のmergeは別の操作であり、一方の禁止を他方へ広げない。
+レビュー修正の`autosquash`と、`agent-toolkit:process-wi/references/integration.md`で行う統合先のmergeは別の操作であり、一方の禁止を他方へ広げない。
 担当種別に必須の操作が委譲プロンプトか追加の指示で禁止されている場合は、着手せずに、禁止の文面と必須の操作を添えて「続行できない理由」を返す。
 `レビュー修正担当`として起動された担当が統合の指示を受けたら、`レーン担当`へ戻って統合する。
 役割を切り替えても同じthreadで、起動時の書き込み所有権・統合入力を保つ。
@@ -106,7 +106,7 @@ private-notesの操作は、manage-wiの「対象リポジトリとprivate-notes
 ## 処理中の処理対象WIの追加の指示
 
 進行中の工程を終え、その区切りを追加WIの最初の区切りの先頭に置く。
-同じレーン・threadで追加WIの詳細化と計画へ進む（`agent-toolkit:process-wi/references/process-wi-planning.md`「詳細化と計画の対象」に従う）。
+同じレーン・threadで追加WIの詳細化と計画へ進む（`agent-toolkit:process-wi/references/lane-execution.md`に従う）。
 先行計画は凍結し、追加指示は受領順に扱う。
 統合には選定・計画と保存済みの返却を照合して作成順で全計画を渡す。
 

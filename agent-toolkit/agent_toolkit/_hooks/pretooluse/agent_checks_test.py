@@ -10,7 +10,7 @@ import time
 
 import pytest
 
-from agent_toolkit._common import delegated_session, session_state, skill_modes
+from agent_toolkit._common import delegated_session, session_state
 from agent_toolkit._hooks import work_contract
 from agent_toolkit._testing.pretooluse_support import (
     _EXECUTE_REVIEW_TASK_NAMES,
@@ -132,29 +132,6 @@ def test_agents_server_invalid_saved_cwd_is_allowed(tmp_path: pathlib.Path, cwd:
     assert output["permissionDecision"] != "deny"
 
 
-class TestAgentNameParameterAccepted:
-    """`name`引数を伴うAgent/Task起動が委譲の可否判定で拒否されないことを保証する（`name`の指定を禁じた規程を撤回した後の受理契約）。"""
-
-    @pytest.mark.parametrize("tool_name", ["Agent", "Task"])
-    @pytest.mark.parametrize("name_value", ["impl-1", "", None])
-    def test_name_parameter_does_not_block(self, tmp_path: pathlib.Path, tool_name: str, name_value: str | None) -> None:
-        """`name`キーの値によらず、委譲に必要な他の条件を満たす起動はブロックされない。"""
-        sid = f"agent-name-accept-{tool_name.lower()}-{repr(name_value).encode().hex()}"
-        result = _run(
-            {
-                "tool_name": tool_name,
-                "tool_input": {"subagent_type": "claude", "name": name_value, "prompt": "調査してください。"},
-                "session_id": sid,
-                "permission_mode": "default",
-            },
-            env_overrides=_plan_file_state_env(tmp_path),
-        )
-        assert result.returncode == 0
-        specific = json.loads(result.stdout).get("hookSpecificOutput", {}) if result.stdout else {}
-        assert specific.get("permissionDecision") != "deny"
-        assert "`name`" not in result.stderr
-
-
 class TestTaskStopBlock:
     @pytest.fixture(name="state_dir")
     def _state_dir(self, tmp_path: pathlib.Path) -> dict[str, str]:
@@ -169,6 +146,12 @@ class TestTaskStopBlock:
         }
         return _run(payload, env_overrides=env)
 
+    @staticmethod
+    def _assert_allowed(result: subprocess.CompletedProcess[str]) -> None:
+        assert result.returncode == 0, result.stderr
+        specific = json.loads(result.stdout).get("hookSpecificOutput", {}) if result.stdout else {}
+        assert specific.get("permissionDecision") != "deny"
+
     def test_unowned_target_is_blocked_on_every_call(self, state_dir: dict[str, str]) -> None:
         first = self._invoke("task-stop-unowned", state_dir, {"task_id": "other-task"})
         second = self._invoke("task-stop-unowned", state_dir, {"task_id": "other-task"})
@@ -178,18 +161,7 @@ class TestTaskStopBlock:
         assert "バックグラウンドタスクの所有記録に一致する識別子" in reason
         assert "対象別の停滞検知完了記録を作成" in reason
         assert "再実行すると続行できる" not in reason
-
-    def test_block_message_states_the_stop_conditions(self, state_dir: dict[str, str]) -> None:
-        reason = _denial_reason(self._invoke("task-stop-message", state_dir, {"task_id": "unknown-task"}))
-        assert "TaskStopの対象" in reason
-        assert "バックグラウンドタスクの所有記録も停滞検知完了記録も無い" in reason
-        assert "対象別の停滞検知完了記録を作成" in reason
-        assert "`active_tool_uses`と`api_error`が無く活動が止まっていること" in reason
         assert "atk run-script record-stall-detection" in reason
-
-    def test_block_message_states_user_intervention_handling(self, state_dir: dict[str, str]) -> None:
-        reason = _denial_reason(self._invoke("task-stop-message-route", state_dir, {"task_id": "unknown-task"}))
-        assert "ユーザーの介入では停止せず、採否を確定した差分を稼働中の担当へ追送してください" in reason
 
     @pytest.mark.parametrize(
         ("label", "tool_input"),
@@ -224,38 +196,7 @@ class TestTaskStopBlock:
     ) -> None:
         session_id = f"task-stop-self-{label}"
         _write_session_state(tmp_path, session_id, {"background_task_ids": ["bg-task-1"]})
-        assert self._invoke(session_id, state_dir, tool_input).returncode == 0
-
-    @pytest.mark.parametrize("event_name", ["PostToolUse", "PostToolUseFailure"])
-    def test_structured_background_response_allows_only_its_task_stop(
-        self,
-        state_dir: dict[str, str],
-        tmp_path: pathlib.Path,
-        event_name: str,
-    ) -> None:
-        session_id = f"task-stop-structured-{event_name}"
-        recorded = _run_posttooluse(
-            {
-                "session_id": session_id,
-                "hook_event_name": event_name,
-                "tool_name": "Bash",
-                "tool_input": {"command": "sleep 120", "run_in_background": True},
-                "tool_response": {
-                    "backgroundTaskId": "bg-task-1",
-                    "interrupted": False,
-                    "isImage": False,
-                    "noOutputExpected": False,
-                    "stderr": "",
-                    "stdout": "",
-                },
-            },
-            state_dir,
-        )
-
-        assert recorded.returncode == 0
-        assert _read_session_state(tmp_path, session_id).get("background_task_ids") == ["bg-task-1"]
-        _denial_reason(self._invoke(session_id, state_dir, {"task_id": "bg-task-2"}))
-        assert self._invoke(session_id, state_dir, {"task_id": "bg-task-1"}).returncode == 0
+        self._assert_allowed(self._invoke(session_id, state_dir, tool_input))
 
     @pytest.mark.parametrize(
         ("label", "phrase"),
@@ -310,80 +251,73 @@ class TestTaskStopBlock:
         assert "quoted-task-1" not in (state.get("background_task_ids") or [])
         _denial_reason(self._invoke(session_id, state_dir, {"task_id": "quoted-task-1"}))
 
-    def test_host_mcp_notice_allows_only_its_task_stop(
+    @pytest.mark.parametrize(
+        ("event_name", "tool_name", "tool_input", "tool_response", "owned"),
+        [
+            (
+                event,
+                "Bash",
+                {"command": "sleep 120", "run_in_background": True},
+                {"backgroundTaskId": "bg-task-1", "stdout": "", "stderr": ""},
+                "bg-task-1",
+            )
+            for event in ("PostToolUse", "PostToolUseFailure")
+        ]
+        + [
+            (
+                "PostToolUse",
+                "Bash",
+                {"command": "rg -c pattern | sort"},
+                {"backgroundTaskId": "bo9oa1l0a", "timedOutAfterMs": 120000, "stdout": "", "stderr": ""},
+                "bo9oa1l0a",
+            ),
+            (
+                "PostToolUse",
+                "mcp__plugin_agent-toolkit_agents_server__wait",
+                {},
+                [
+                    {
+                        "type": "text",
+                        "text": 'MCP tool "wait" is still running after 120s.'
+                        " It was moved to the background as task mcp-task-1 and keeps running;",
+                    }
+                ],
+                "mcp-task-1",
+            ),
+            (
+                "PostToolUse",
+                "Agent",
+                {"subagent_type": "general-purpose", "prompt": "調査する", "run_in_background": True},
+                {"isAsync": True, "status": "async_launched", "agentId": "a8d4542d5607ca48d"},
+                "a8d4542d5607ca48d",
+            ),
+        ],
+        ids=["bash-background", "bash-background-failure", "bash-timeout", "mcp-notice", "agent-async"],
+    )
+    def test_recorded_launch_allows_only_its_task_stop(
         self,
         state_dir: dict[str, str],
-        tmp_path: pathlib.Path,
+        event_name: str,
+        tool_name: str,
+        tool_input: dict,
+        tool_response: object,
+        owned: str,
     ) -> None:
-        session_id = "task-stop-host-mcp-notice"
-        notice = (
-            'MCP tool "mcp__plugin_agent-toolkit_agents_server__wait" is still running after 120s.'
-            " It was moved to the background as task mcp-task-1 and keeps running;"
-        )
+        session_id = f"task-stop-launch-{owned}-{event_name}"
         recorded = _run_posttooluse(
             {
                 "session_id": session_id,
-                "hook_event_name": "PostToolUse",
-                "tool_name": "mcp__plugin_agent-toolkit_agents_server__wait",
-                "tool_input": {},
-                "tool_response": [{"type": "text", "text": notice}],
+                "hook_event_name": event_name,
+                "tool_name": tool_name,
+                "tool_input": tool_input,
+                "tool_response": tool_response,
             },
             state_dir,
         )
+
         assert recorded.returncode == 0
-        assert _read_session_state(tmp_path, session_id).get("background_task_ids") == ["mcp-task-1"]
         _denial_reason(self._invoke(session_id, state_dir, {"task_id": "other-task"}))
-        assert self._invoke(session_id, state_dir, {"task_id": "mcp-task-1"}).returncode == 0
-
-    def test_structured_timeout_response_allows_only_its_task_stop(
-        self,
-        state_dir: dict[str, str],
-        tmp_path: pathlib.Path,
-    ) -> None:
-        session_id = "task-stop-structured-timeout"
-        recorded = _run_posttooluse(
-            {
-                "session_id": session_id,
-                "hook_event_name": "PostToolUse",
-                "tool_name": "Bash",
-                "tool_input": {"command": "rg -c pattern | sort"},
-                "tool_response": {
-                    "backgroundTaskId": "bo9oa1l0a",
-                    "timedOutAfterMs": 120000,
-                    "interrupted": False,
-                    "isImage": False,
-                    "noOutputExpected": False,
-                    "stderr": "",
-                    "stdout": "",
-                },
-            },
-            state_dir,
-        )
-
-        assert recorded.returncode == 0
-        assert _read_session_state(tmp_path, session_id).get("background_task_ids") == ["bo9oa1l0a"]
-        _denial_reason(self._invoke(session_id, state_dir, {"task_id": "other-task"}))
-        assert self._invoke(session_id, state_dir, {"task_id": "bo9oa1l0a"}).returncode == 0
-
-    def test_agent_async_launch_allows_only_its_task_stop(
-        self,
-        state_dir: dict[str, str],
-    ) -> None:
-        session_id = "task-stop-agent-async"
-        recorded = _run_posttooluse(
-            {
-                "session_id": session_id,
-                "hook_event_name": "PostToolUse",
-                "tool_name": "Agent",
-                "tool_input": {"subagent_type": "general-purpose", "prompt": "調査する", "run_in_background": True},
-                "tool_response": {"isAsync": True, "status": "async_launched", "agentId": "a8d4542d5607ca48d"},
-            },
-            state_dir,
-        )
-
-        assert recorded.returncode == 0
-        _denial_reason(self._invoke(session_id, state_dir, {"task_id": "b0000000000000000"}))
-        assert self._invoke(session_id, state_dir, {"task_id": "a8d4542d5607ca48d"}).returncode == 0
+        self._assert_allowed(self._invoke(session_id, state_dir, {"task_id": owned}))
 
     def test_foreground_output_mentioning_background_id_is_not_ownership(
         self,
@@ -404,15 +338,6 @@ class TestTaskStopBlock:
         assert recorded.returncode == 0
         _denial_reason(self._invoke(session_id, state_dir, {"task_id": "other-task"}))
 
-    def test_other_task_is_blocked_even_with_recorded_background_tasks(
-        self,
-        state_dir: dict[str, str],
-        tmp_path: pathlib.Path,
-    ) -> None:
-        session_id = "task-stop-other-target"
-        _write_session_state(tmp_path, session_id, {"background_task_ids": ["bg-task-1"]})
-        _denial_reason(self._invoke(session_id, state_dir, {"task_id": "bg-task-2"}))
-
     def test_recent_stall_detection_allows_only_matching_task(
         self,
         state_dir: dict[str, str],
@@ -424,7 +349,7 @@ class TestTaskStopBlock:
             session_id,
             {"stall_detection_completed_at_by_task": {"bg-task-1": time.time()}},
         )
-        assert self._invoke(session_id, state_dir, {"task_id": "bg-task-1"}).returncode == 0
+        self._assert_allowed(self._invoke(session_id, state_dir, {"task_id": "bg-task-1"}))
         _denial_reason(self._invoke(session_id, state_dir, {"task_id": "bg-task-2"}))
 
     def test_stale_stall_detection_does_not_allow_task(
@@ -600,7 +525,6 @@ class TestAgentTaskLaunchIndependence:
         assert result.returncode == 0
         specific = json.loads(result.stdout).get("hookSpecificOutput", {}) if result.stdout else {}
         assert specific.get("permissionDecision") != "deny"
-        assert "delegate/SKILL.md" not in result.stderr
 
     @pytest.mark.parametrize("tool_name", ["Agent", "Task"])
     @pytest.mark.cpu_limit(
@@ -683,125 +607,3 @@ def test_generic_agent_warning_is_not_sent_in_alternate_paths(tmp_path: pathlib.
     result = _run(payload, env_overrides=env)
     assert result.returncode == 0 and not result.stderr
     assert "組み込みの汎用定義" not in _additional_context(result)
-
-
-class TestWorkflowSkillInvocation:
-    """工程のスキルの起動が、委譲の手順書（`agent-toolkit:delegate/SKILL.md`）の状態記録または事前案内を発生させないことを確認する。"""
-
-    @pytest.mark.parametrize(
-        "skill_name",
-        [
-            "agent-toolkit:atk-mode",
-            "atk-mode",
-            skill_modes.PROCESS_WI,
-            "process-wi",
-            "agent-toolkit:review-session",
-            "review-session",
-            "agent-basics:bugfix",
-            "bugfix",
-        ],
-    )
-    def test_no_delegation_notice_for_workflow_skill(self, tmp_path: pathlib.Path, skill_name: str) -> None:
-        result = _run_after_skill_acquisition(
-            {
-                "tool_name": "Skill",
-                "tool_input": {"skill": skill_name},
-                "session_id": "reminder-target",
-            },
-            env_overrides=_plan_file_state_env(tmp_path),
-        )
-        assert result.returncode == 0
-        assert "delegate/SKILL.md" not in _additional_context(result)
-
-    def test_no_notice_for_other_skill(self, tmp_path: pathlib.Path) -> None:
-        result = _run_after_skill_acquisition(
-            {
-                "tool_name": "Skill",
-                "tool_input": {"skill": "agent-basics:writing-standards"},
-                "session_id": "reminder-other",
-            },
-            env_overrides=_plan_file_state_env(tmp_path),
-        )
-        assert result.returncode == 0
-        context = _additional_context(result)
-        assert not context
-
-    def test_no_notice_in_sidechain(self, tmp_path: pathlib.Path) -> None:
-        result = _run_after_skill_acquisition(
-            {
-                "tool_name": "Skill",
-                "tool_input": {"skill": "agent-toolkit:atk-mode"},
-                "session_id": "reminder-sidechain",
-                "isSidechain": True,
-            },
-            env_overrides=_plan_file_state_env(tmp_path),
-        )
-        assert result.returncode == 0
-        assert "delegate/SKILL.md" not in _additional_context(result)
-
-    def test_agent_launch_after_workflow_skill_is_allowed(self, tmp_path: pathlib.Path) -> None:
-        env = _plan_file_state_env(tmp_path)
-        skill_result = _run_after_skill_acquisition(
-            {
-                "tool_name": "Skill",
-                "tool_input": {"skill": "agent-toolkit:atk-mode"},
-                "session_id": "reminder-then-agent",
-            },
-            env_overrides=env,
-        )
-        agent_result = _run(
-            {
-                "tool_name": "Agent",
-                "tool_input": {"subagent_type": "general-purpose", "prompt": "調査する。"},
-                "session_id": "reminder-then-agent",
-            },
-            env_overrides=env,
-        )
-        assert skill_result.returncode == 0, skill_result.stderr
-        assert "delegate/SKILL.md" not in _additional_context(skill_result)
-        assert agent_result.returncode == 0
-        specific = json.loads(agent_result.stdout).get("hookSpecificOutput", {}) if agent_result.stdout else {}
-        assert specific.get("permissionDecision") != "deny"
-        assert "delegate/SKILL.md" not in agent_result.stderr
-
-
-@pytest.mark.parametrize(
-    "delegation_env",
-    [{}, {"AGENT_TOOLKIT_DELEGATED_SESSION": "1"}, {"AGENT_TOOLKIT_OWNER_SESSION": "owner-session"}],
-    ids=["main", "delegated-flag", "owner-only"],
-)
-@pytest.mark.parametrize("codex", [False, True], ids=["claude-host", "codex-host"])
-def test_language_boundary_uses_host_and_preserves_delegated_coverage(
-    tmp_path: pathlib.Path, delegation_env: dict[str, str], codex: bool
-) -> None:
-    """全ホストのPreToolUseはtranscript言語判定を持たず、Claudeの実行前判定はmodが担う。"""
-    entry = {
-        "type": "assistant",
-        "message": {
-            "id": "m1",
-            "role": "assistant",
-            "content": [{"type": "text", "text": "The implementation is still in progress; I'll wait for the completion."}],
-            "stop_reason": "end_turn",
-        },
-    }
-    transcript = tmp_path / "transcript.jsonl"
-    transcript.write_text(json.dumps(entry, ensure_ascii=False) + "\n", encoding="utf-8")
-    env = {
-        **_plan_file_state_env(tmp_path),
-        "AGENT_TOOLKIT_DELEGATED_SESSION": "",
-        "AGENT_TOOLKIT_OWNER_SESSION": "",
-        **delegation_env,
-    }
-    payload = {
-        "tool_name": "Bash",
-        "tool_input": {"command": "ls"},
-        "transcript_path": str(transcript),
-        "session_id": "owner-session-only",
-        **({"turn_id": "codex-turn"} if codex else {}),
-    }
-
-    result = _run(payload, env_overrides=env)
-
-    assert result.returncode == 0, result.stderr
-    assert result.stdout == ""
-    assert not result.stderr

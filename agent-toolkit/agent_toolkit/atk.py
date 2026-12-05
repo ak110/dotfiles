@@ -14,6 +14,7 @@ from agent_toolkit._atk.environment import is_agent_environment  # noqa: E402
 
 # pylint: disable=wrong-import-position,protected-access
 # 使うサブコマンドだけを読み込む。
+lazy from agent_toolkit._agents_server import agents_wait as _agents_wait
 lazy from agent_toolkit._agents_server import commands as _agents
 lazy from agent_toolkit._agents_server import progress_status as _progress_status
 lazy from agent_toolkit._agents_server import runtime_version as _agents_runtime_version
@@ -38,13 +39,14 @@ lazy from agent_toolkit._atk import setup_project as _setup_project  # noqa: E40
 lazy from agent_toolkit._atk import trial_worktree as _trial_worktree
 lazy from agent_toolkit._atk import usage_refresh as _usage_refresh
 lazy from agent_toolkit._atk import user_events_summary as _user_events_summary  # noqa: E402
-lazy from agent_toolkit._atk import wait_schedule as _wait_schedule_cmd
+lazy from agent_toolkit._atk import wait_background as _wait_background
 lazy from agent_toolkit._atk import weekly_command as _weekly_cmd
 lazy from agent_toolkit._atk import worktree_stash as _worktree_stash  # noqa: E402
 lazy from agent_toolkit._atk.managed_temp import auto_sweep as _auto_sweep
 lazy from agent_toolkit._atk.serve import command as _serve_command
 lazy from agent_toolkit._atk.wi import cli as _wi_cli
 lazy from agent_toolkit._atk.wi import cli_input as _wi_cli_input
+lazy from agent_toolkit._atk.wi import process_loop_schedule as _process_loop_schedule
 lazy from agent_toolkit._atk.wi import process_loop_state_migration as _process_loop_state_migration
 lazy from agent_toolkit._atk.wi import show as _wi_show
 lazy from agent_toolkit._common import inherited_venv as _inherited_venv
@@ -107,7 +109,7 @@ _PARSER_REGISTRATIONS: tuple[tuple[str, Callable[[argparse.ArgumentParser], None
     (_PROCESSING_LIST_COMMAND, lambda parser: _plans.build_parser(parser)),
     ("serve", lambda parser: _serve_command.build_parser(parser)),
     ("config", lambda parser: _config_cmd.build_parser(parser)),
-    ("wait-schedule", lambda parser: _wait_schedule_cmd.build_parser(parser)),
+    ("wait-background", lambda parser: _wait_background.build_parser(parser)),
     ("weekly", lambda parser: _weekly_cmd.build_parser(parser)),
     ("agents", lambda parser: _agents.build_parser(parser)),
     ("agents-exit-session", lambda parser: _agents_exit_session.build_parser(parser)),
@@ -218,10 +220,21 @@ def _auto_saves_output(args: argparse.Namespace) -> bool:
     if (
         args.command == "wi"
         and args.wi_subcommand == "process-loop"
-        and getattr(args, "process_loop_subcommand", None) in (None, "all-repos")
+        and getattr(args, "process_loop_subcommand", None) in (None, "all-repos", "run")
     ):
         return False
     return not (args.command == "agents" and args.agents_subcommand == "logs" and getattr(args, "follow", False))
+
+
+def _writes_stdout_directly(args: argparse.Namespace) -> bool:
+    """出力が呼び出し元へ届いた後に状態を確定する待機か。標準出力を受け取らずに直接書く。  pyfltr: allow-comment"""
+    if args.command == "agents":
+        return args.agents_subcommand == "wait"
+    return (
+        args.command == "wi"
+        and args.wi_subcommand == "process-loop"
+        and getattr(args, "process_loop_subcommand", None) == "wait"
+    )
 
 
 @dataclasses.dataclass(frozen=True)
@@ -299,6 +312,12 @@ def serve_agent_listing(include_terminated: bool) -> list[dict[str, Any]]:
 
 def _dispatch_wi(invocation: _Invocation) -> int:
     args = invocation.args
+    if args.wi_subcommand == "process-loop" and args.process_loop_subcommand == "wait":
+        # 配下の待機と統括の信号の合成は、両方の層をimportできる起動層で行う。  # pyfltr: allow-comment
+        return _process_loop_schedule.wait_for_signal(
+            args.timeout,
+            children_wait=lambda source, deadline: _agents_wait.wait_for_result(interrupt=source, deadline=deadline),
+        )
     if args.wi_subcommand == "process-loop" and args.process_loop_subcommand is None:
         with _process_loop_state_migration.bind_lane_inspector(
             lambda caller, candidates: _service_migration.inspect_lanes(caller, candidates)
@@ -309,7 +328,7 @@ def _dispatch_wi(invocation: _Invocation) -> int:
 
 _COMMANDS: dict[str, Callable[[_Invocation], int]] = {
     "status": lambda invocation: _progress_status.run(invocation.args, home=invocation.home, now=invocation.now.timestamp()),
-    "wait-schedule": lambda invocation: _wait_schedule_cmd.dispatch(invocation.args),
+    "wait-background": lambda invocation: _wait_background.dispatch(invocation.args),
     "weekly": lambda invocation: _weekly_cmd.dispatch(invocation.args),
     "agents": lambda invocation: _agents.dispatch(invocation.args),
     "agents-exit-session": lambda invocation: _agents_exit_session.dispatch(invocation.args),
@@ -410,8 +429,8 @@ def main(
             lambda: _managed_temp.create_output_temp("atk-output"),
             after_save=after_save,
             force_stdout=output_as_file is not None,
-            # waitの要約は自身で境界内に収め、超過分は標準エラーだけ保存する。  # pyfltr: allow-comment
-            direct_stdout=args.command == "agents" and args.agents_subcommand == "wait",
+            # 待機は届いた後に案内を記録するため標準出力を直接書き、超過分は標準エラーだけ保存する。  # pyfltr: allow-comment
+            direct_stdout=_writes_stdout_directly(args),
             discard_directory=_managed_temp.cleanup_managed_temp,
         ):
             main(argv, home=home, now=now, _output_capture_active=True, _saved_show_fields=show_fields)
@@ -455,10 +474,8 @@ def main(
 
 def _skips_managed_temp_sweep(args: argparse.Namespace) -> bool:
     match args.command:
-        case "status":
+        case "status" | "wait-background":
             return True
-        case "wait-schedule":
-            return args.prompt_only
         case "wi":
             return args.wi_subcommand in {"grep", "show", "list"} or _is_wi_draft_preview(args)
         case "wi-processing-lists":

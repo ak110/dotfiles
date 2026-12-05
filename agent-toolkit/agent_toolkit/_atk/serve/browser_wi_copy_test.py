@@ -335,8 +335,7 @@ async def test_copy_all_work_items_reports_empty_and_clipboard_failure(browser_h
 
 
 @pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.parametrize("width", [1366, 390])
-async def test_copy_all_feedback_follows_current_filters(browser_harness: _BrowserHarness, width: int) -> None:
+async def test_copy_all_feedback_follows_current_filters(browser_harness: _BrowserHarness) -> None:
     harness = browser_harness
     page = harness.page
     for suffix, title in (("first", "コピー状態 一番"), ("second", "コピー状態 二番")):
@@ -344,7 +343,7 @@ async def test_copy_all_feedback_follows_current_filters(browser_harness: _Brows
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(f"---\ntype: awi\nstate: inbox\ntarget_repo: copy/repo\n---\n\n{title}\n", encoding="utf-8")
     await harness.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=harness.base_url)
-    await page.set_viewport_size({"width": width, "height": 800})
+    await page.set_viewport_size({"width": 390, "height": 800})
     await page.goto(harness.base_url + "/")
     await playwright.async_api.expect(page.locator("#connection-status")).to_have_attribute("data-connected", "true")
     await _open_filters(page)

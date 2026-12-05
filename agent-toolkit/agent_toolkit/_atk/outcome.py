@@ -99,6 +99,7 @@ VALUE_OUTPUT_COMMANDS = frozenset(
         "atk wi submit",
         "atk wi wait",
         "atk wi process-loop wait",
+        "atk wi process-loop decision-submit",
         "atk worktree-stash save",
         "atk worktree-stash drop",
         "atk review-table init",
@@ -107,8 +108,7 @@ VALUE_OUTPUT_COMMANDS = frozenset(
         "atk lane create",
         "atk lane delete",
         "atk lane integrate",
-        "atk lane integrate-publication",
-        "atk lane verify-project",
+        "atk lane merge-release",
         "atk lane recover",
         "atk trial-worktree create",
         "atk trial-worktree finish",
@@ -140,12 +140,12 @@ READ_ONLY_COMMANDS = frozenset(
         "atk review-table show",
         "atk review-audit list",
         "atk review-audit pending",
-        "atk wait-schedule",
+        "atk wait-background",
     }
 )
 """読み取り専用型のリーフサブコマンド。成功行を書かない。"""
 
-OUT_OF_SCOPE_COMMANDS = frozenset({"atk wi process-loop", "atk serve", "atk run-script"})
+OUT_OF_SCOPE_COMMANDS = frozenset({"atk wi process-loop", "atk wi process-loop run", "atk serve", "atk run-script"})
 """結果行の規約の対象外。process-loop、サーバーおよび委譲先scriptが終了状態を表す。"""
 
 NO_MATCH_COMMANDS = frozenset({"atk wi grep"})

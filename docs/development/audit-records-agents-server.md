@@ -88,13 +88,3 @@ Codexが<https://learn.chatgpt.com/docs/extend/mcp?surface=cli>の`tool_timeout_
 上限値はこの分布に加えて、ホストがMCPツール呼び出しを背景タスクへ移す閾値を制約に持つ。
 2026年9月、Claude Codeで`agents_server`の`wait`が発行から120秒で背景タスクへ移り、完了すると結果本文がそのタスクの通知として届くことを確認した。
 背景移行の閾値の再検証は`wait`を発行し、背景移行の通知を受領した後に完了通知の到達を確認する。
-
-## agent-toolkit/agent_toolkit/_agents_server/codex.py：待機中の独立圧縮turn：2026年11月2日
-
-- 観測日: 2026年11月2日。
-- 確認した環境: Codex CLI 0.166.0。
-  公式App Serverの公開`thread/compact/start`は空オブジェクトを返してから、別turnのcontextCompaction項目とturn/completedを通知した。
-  圧縮中の通常turn/startは`ActiveTurnNotSteerable { turn_kind: Compact }`を返した。
-- 再検証: 公開generate-json-schemaでthreadIdの入力契約を確認し、読み取り専用の新規threadで初回応答、圧縮受付、独立turn完了、保持情報を答える通常turnの順に観測する。
-  2026年11月23日に所有backendによる待機中の圧縮予約を撤去した。
-  この節はホストAPIの当時の観測を残す。

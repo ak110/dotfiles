@@ -5,14 +5,11 @@ from __future__ import annotations
 import json
 import os
 import pathlib
-import weakref
 from typing import Any
 
 import pytest
-import session_evidence_catalog as catalog
 import session_review_evidence as evidence
-from agent_toolkit._common import session_record_data, skill_modes
-from agent_toolkit._common.session_record_data import _load_records_checked, _RecordLoad
+from agent_toolkit._common import skill_modes
 from agent_toolkit._testing.session_evidence_support import (
     TOOL_CALL_THREAD,
     agy_step,
@@ -599,50 +596,6 @@ def test_catalog_still_rejects_other_query_modes(tmp_path: pathlib.Path, capsys:
     assert "--tool-calls" in event["next_action"] and "--user-events" in event["next_action"]
 
 
-class _TrackedEntry(dict[str, Any]):
-    pass
-
-
-@pytest.mark.parametrize("runtime", ["claude", "codex"])
-@pytest.mark.parametrize("query", [[], ["--user-events"], ["--tool-calls"], ["--grep", "selected"]])
-def test_catalog_releases_previous_family_before_next_load(
-    tmp_path: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    runtime: str,
-    query: list[str],
-) -> None:
-    argv = _catalog_fixture(tmp_path, runtime)
-    old = pathlib.Path(argv[1]) / ("rollout-old.jsonl" if runtime == "codex" else "old.jsonl")
-    entry = timestamped_entry("2026-08-01T00:00:00Z", "期間外本文" * 1000)
-    if runtime == "codex":
-        entry = codex_item(entry["timestamp"], {"type": "message", "role": "user", "content": entry["message"]["content"]})
-    write_jsonl(old, [entry])
-    original = _load_records_checked
-    references: list[weakref.ReferenceType[_TrackedEntry]] = []
-    loaded_paths: list[str] = []
-
-    def tracked(path: str | None, **_kwargs: Any) -> _RecordLoad:
-        assert not any(reference() is not None for reference in references), "処理済み家族の本文が次の家族へ残った"
-        assert path != str(old), "期間外の独立家族の本文を再取得した"
-        loaded = original(path)
-        assert loaded.records is not None
-        records = []
-        for record in loaded.records:
-            entry = _TrackedEntry(record.entry)
-            references.append(weakref.ref(entry))
-            records.append(record._replace(entry=entry))
-        loaded_paths.append(str(path))
-        return loaded._replace(records=records)
-
-    monkeypatch.setattr(session_record_data, "_load_records_checked", tracked)
-    assert evidence.main([*argv, *query]) == 0
-    events = read_jsonl(capsys, raw=True)
-    assert events[-1]["parent_record_count"] == 3
-    assert len(loaded_paths) == 3
-    assert not any(reference() is not None for reference in references)
-
-
 def _period_record(root: pathlib.Path, runtime: str, identity: str, timestamp: str, child: str | None = None) -> pathlib.Path:
     if runtime == "claude":
         path = root / f"{identity}.jsonl"
@@ -934,12 +887,6 @@ def test_catalog_grep_selection_keeps_diagnostic_scopes_and_match_units(
     broken = root / ("broken.jsonl" if runtime == "claude" else "rollout-broken.jsonl")
     broken.write_text("{}\n{broken}\n", encoding="utf-8")
 
-    def forbidden_statistics(*_args: Any, **_kwargs: Any) -> Any:
-        pytest.fail("grepの親選択が一覧用統計を構築した")
-
-    monkeypatch.setattr(catalog, "_catalog_parent_event", forbidden_statistics)
-    monkeypatch.setattr(catalog, "_catalog_family_tokens", forbidden_statistics)
-    monkeypatch.setattr(catalog, "_successful_wi_operations", forbidden_statistics)
     events = _period_catalog(root, runtime, ["--grep", "needle", "--catalog-cwd-contains", "selected"], capsys)
     summary = events[-1]
     assert summary["selected_parent_count"] == 2

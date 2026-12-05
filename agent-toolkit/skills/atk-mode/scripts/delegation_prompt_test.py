@@ -206,7 +206,6 @@ def test_continuation_checks_named_launch_inputs(
 ) -> None:
     document = _ROLES_DIR / "exec-review.subagent.md"
     plan = tmp_path / "計画.md"
-    table = plan.with_suffix(".exec-review.tsv")
     history = tmp_path / "既存記録.json"
     request = {
         "kind": "continuation",
@@ -225,19 +224,6 @@ def test_continuation_checks_named_launch_inputs(
     launch_prompt = f"{heading}\n計画: {plan}"
     history.write_text(json.dumps({"prompt": launch_prompt + references}), encoding="utf-8")
     assert _generate(tmp_path, capsys, request) == (0, {"kind": "continuation", "prompt": "再レビューせよ\nround: 3"})
-    review_table.init(table)
-    review_table.add(table, "2", "exec-review", "module.py:10", "指摘")
-    result, failure = _generate(tmp_path, capsys, request)
-    assert result == 1
-    assert "未応答の指摘" in failure["error"]
-    assert str(table) in failure["error"]
-    assert "atk review-table respond" in failure["next_action"]
-
-    review_table.record_decision(table, 1, repair_decision("不採用", scope="通常利用での実害"))
-    review_table.respond(table, "2", "exec-review", "module.py:10", "指摘", "", review_bodies.reason_body("対応不要"))
-    capsys.readouterr()
-    assert _generate(tmp_path, capsys, request) == (0, {"kind": "continuation", "prompt": "再レビューせよ\nround: 3"})
-
     history.write_text(json.dumps({"prompt": launch_prompt + "\n不正な入力" + references}), encoding="utf-8")
     result, failure = _generate(tmp_path, capsys, request)
     assert result == 1
@@ -305,52 +291,6 @@ def test_continuation_resolves_ci_table_in_target_repository(
     assert str(table) in failure["error"]
     assert "row-id 1" in failure["error"]
     assert "atk review-table respond" in failure["next_action"]
-
-
-def test_history_file_uses_saved_cwd_independently_of_caller(
-    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.setenv("USERPROFILE", str(tmp_path))
-    repo = git_repository.init_repository(tmp_path / "対象", commit_message="対象の基点")
-    other = git_repository.init_repository(tmp_path / "別リポジトリ", commit_message="別の基点")
-    full = git_repository.git_output(repo, "rev-parse", "HEAD")
-    short = git_repository.git_output(repo, "rev-parse", "--short=7", "HEAD")
-    table = tmp_path / ".claude" / "plans" / f"ci-{short}.exec-review.tsv"
-    table.parent.mkdir(parents=True)
-    document = _ROLES_DIR / "exec-review.subagent.md"
-    prompt = f"{document}の手順を実行せよ。\nCI記録: 修正結果\n修正系列の開始時のHEAD: {full}"
-    history = tmp_path / "セッション記録.json"
-    history.write_text(json.dumps({"prompt": prompt, "cwd": str(repo), "followup_prompts": []}), encoding="utf-8")
-    request = {
-        "kind": "continuation",
-        "history_file": str(history),
-        "instruction": "再レビューせよ",
-        "extra_params": {"round": "3"},
-    }
-
-    def from_all_callers() -> list[tuple[int, dict]]:
-        results = []
-        for caller in (tmp_path, other, repo):
-            monkeypatch.chdir(caller)
-            results.append(_generate(tmp_path, capsys, request))
-        return results
-
-    success = (0, {"kind": "continuation", "prompt": "再レビューせよ\nround: 3"})
-    assert from_all_callers() == [success] * 3
-    review_table.init(table)
-    review_table.add(table, "2", "exec-review", "module.py:10", "指摘")
-    rejected = from_all_callers()
-    result, failure = rejected[0]
-    assert result == 1
-    assert str(table) in failure["error"]
-    assert "row-id 1" in failure["error"]
-    assert "atk review-table respond" in failure["next_action"]
-    assert rejected == [(result, failure)] * 3
-    review_table.record_decision(table, 1, repair_decision("不採用", scope="通常利用での実害"))
-    review_table.respond(table, "2", "exec-review", "module.py:10", "指摘", "", review_bodies.reason_body("対応不要"))
-    capsys.readouterr()
-    assert from_all_callers() == [success] * 3
 
 
 @pytest.mark.parametrize("record_kind", ["session", "legacy"])

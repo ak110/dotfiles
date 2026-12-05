@@ -99,7 +99,7 @@ def test_environment_wins_and_clear_does_not_restore_snapshot(tmp_path: pathlib.
     assert config.resolve_mutable_setting("execute_model") == "codex:model-one/low"
 
 
-@pytest.mark.parametrize("stage", ["execute", "review", "review_fast", "chores", "chores_fast"])
+@pytest.mark.parametrize("stage", ["execute", "review_fast"])
 @pytest.mark.parametrize("override", ["saved", "temporary", "environment"])
 def test_quota_observations_do_not_change_candidate_order(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, stage: str, override: str

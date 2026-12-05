@@ -1,6 +1,6 @@
 """Function hooks moduleで委譲先の印となる環境変数を読むファイルが、判定関数を持つ1ファイルに限られる。  pyfltr: allow-comment
 
-hooks moduleはPythonの`is_delegated`を呼べず同じ条件を`periodic_recheck.ts`の`isDelegated`へ置くため、
+hooks moduleはPythonの`is_delegated`を呼べず同じ条件を`register.ts`の`isDelegated`へ置くため、
 別のファイルが環境変数を直接読むと、そのファイルだけ条件がずれて委譲先の除外が欠ける。
 hooks moduleのテストはCIで実行されないため、`make test`のpytestでこの不変条件を検出する。
 """
@@ -11,7 +11,7 @@ import shutil
 from agent_toolkit._common import delegated_session
 
 _HOOKS_DIR = pathlib.Path(__file__).resolve().parent
-_JUDGMENT_FILE = "periodic_recheck.ts"
+_JUDGMENT_FILE = "register.ts"
 _ENV_NAMES = (delegated_session.DELEGATED_SESSION_ENV, delegated_session.OWNER_SESSION_ENV)
 
 

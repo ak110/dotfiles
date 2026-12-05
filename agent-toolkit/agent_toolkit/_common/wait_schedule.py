@@ -1,6 +1,6 @@
 """公開情報からプロンプトキャッシュTTLを判定する。
 
-委譲待機用cron式と質問・ダイアログのタイムアウトは、本モジュールのTTL判定を共有する。
+委譲待機の上限と質問・ダイアログのタイムアウトは、本モジュールのTTL判定を共有する。
 
 Claude Codeはプロンプトキャッシュ保持期間を、`FORCE_PROMPT_CACHING_5M`、bucket別の環境変数、
 bucket別の設定、サブエージェント定義のfrontmatterの`cacheTtl`、`ENABLE_PROMPT_CACHING_1H`、
@@ -38,8 +38,6 @@ lazy import pytilpack.jsonc
 from agent_toolkit._common import host_homes as _host_homes
 from agent_toolkit._common.delegated_session import is_delegated
 
-_SCHEDULE_FOR_5M_TTL = "*/3 * * * *"
-_SCHEDULE_FOR_1H_TTL = "*/30 * * * *"
 # キャッシュTTLごとの委譲先の終了を待つ上限。TTLが満了する前に委譲元のターンが再開するよう、上限はTTLより短く取る。
 # 1hのTTLでは、Claude Codeがstdio MCPサーバーへ課すアイドル上限30分が先に働くため、この上限より60秒短い値とする。
 # この値はCLIの`atk agents wait`の上限（`get_cli_wait_timeout`）にも使う。
@@ -157,13 +155,6 @@ def get_prompt_cache_ttl(request_bucket: str) -> str:
     if _has_valid_subscription_status():
         return "1h"
     return "5m"
-
-
-def get_schedule(request_bucket: str) -> str:
-    """プロンプトキャッシュTTLを委譲待機用のcron式へ変換する。"""
-    if get_prompt_cache_ttl(request_bucket) == "1h":
-        return _SCHEDULE_FOR_1H_TTL
-    return _SCHEDULE_FOR_5M_TTL
 
 
 def _ttl_wait_timeout(request_bucket: str) -> float:

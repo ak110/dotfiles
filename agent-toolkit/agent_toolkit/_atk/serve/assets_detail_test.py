@@ -8,7 +8,6 @@ import pytest
 
 from agent_toolkit._atk.serve import app as serve_app
 from agent_toolkit._atk.serve import config, state, wi_operations
-from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import frontmatter as wi_frontmatter
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import uwi as wi_uwi
@@ -125,9 +124,8 @@ def test_preview_preserves_marker_examples_before_answer_separator(tmp_path: pat
         assert '<code class="language-markdown">' in rendered
 
 
-def test_detail_with_empty_frontmatter_renders_body_only(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_detail_with_empty_frontmatter_renders_body_only(tmp_path: pathlib.Path) -> None:
     _write_detail_entry(tmp_path, "---\n---\n\n本文\n")
-    monkeypatch.setattr(_wi_entries, "entry_type_from_metadata", lambda *_args: "awi")
     rendered = typing.cast(str, wi_operations.Operations(tmp_path).detail("inbox", "entry.md")["content_html"])
     assert '<table class="frontmatter">' not in rendered
 

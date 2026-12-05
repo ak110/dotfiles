@@ -29,6 +29,12 @@ from agent_toolkit._testing.plans_support import (
 __all__ = ["_isolate_state_directory"]
 
 
+def _saved_files(notes: pathlib.Path, relative: pathlib.Path) -> dict[str, bytes]:
+    return {
+        path.name: path.read_bytes() for path in (notes / "plans" / relative.parent).glob(f"{relative.stem}*") if path.is_file()
+    }
+
+
 def test_checkout_copies_saved_bundle_into_working_root(tmp_path: pathlib.Path) -> None:
     """保存済みバンドルをbytes保持で`~/.claude/plans`へ取得し、取得時点を記録する。"""
     home = tmp_path / "home"
@@ -216,9 +222,7 @@ def test_commit_rejects_checked_out_plan_when_saved_bundle_changed(
         main.write_text("# concurrent\n", encoding="utf-8")
     else:
         main.with_name(main.stem + ".bugs.md").write_text("# concurrent\n", encoding="utf-8")
-    saved_before = _atk_plans._bundle_contents(  # pylint: disable=protected-access
-        _atk_plans._saved_plan_bundle(notes, relative)  # pylint: disable=protected-access
-    )
+    saved_before = _saved_files(notes, relative)
 
     with pytest.raises(_wi_web_input.WebInputError, match="取得後に保存元") as exc_info:
         _atk_plans.commit_plan(notes, main.name, home=home)
@@ -228,12 +232,7 @@ def test_commit_rejects_checked_out_plan_when_saved_bundle_changed(
     assert "作業先の外へ退避" in exc_info.value.next_action
     assert "別名の一覧" in exc_info.value.next_action
 
-    assert (
-        _atk_plans._bundle_contents(  # pylint: disable=protected-access
-            _atk_plans._saved_plan_bundle(notes, relative)  # pylint: disable=protected-access
-        )
-        == saved_before
-    )
+    assert _saved_files(notes, relative) == saved_before
     assert working_main.read_text(encoding="utf-8") == "# working\n"
 
 
@@ -267,16 +266,12 @@ def test_commit_rejects_remote_saved_bundle_change_after_checkout(
     git_repository.run_git(other, "commit", "-m", "concurrent plan update")
     git_repository.run_git(other, "push")
     git_repository.run_git(notes, "fetch")
-    saved_before = _atk_plans._bundle_contents(  # pylint: disable=protected-access
-        _atk_plans._saved_plan_bundle(notes, relative)  # pylint: disable=protected-access
-    )
+    saved_before = _saved_files(notes, relative)
 
     with pytest.raises(_wi_web_input.WebInputError, match="取得後に保存元"):
         _atk_plans.commit_plan(notes, saved_main.name, home=home)
 
-    actual = _atk_plans._bundle_contents(  # pylint: disable=protected-access
-        _atk_plans._saved_plan_bundle(notes, relative)  # pylint: disable=protected-access
-    )
+    actual = _saved_files(notes, relative)
     assert actual == saved_before
     assert working_main.read_text(encoding="utf-8") == "# working\n"
     assert _atk_plans._read_checkout_record(pathlib.Path(saved_main.name)) is not None  # pylint: disable=protected-access

@@ -10,6 +10,14 @@ agent-basicsはコード・設計・テスト・レビュー・文章の品質�
 品質判断ではbasicsのスキルを直接起動する。
 toolkitの入口`agent-toolkit:atk-mode`と手順書が、運用を開始する時点で必要な運用資料を読み込む。
 
+## 対応形態
+
+ローカル端末の対応形態はagent-basics単体とdotfiles全体の2つである（2026年12月5日のユーザー決定）。
+dotfilesを入れずにagent-toolkitだけを`install-claude.sh`・`install-claude.ps1`で導入する経路は、保守する形態が増えて検証の組み合わせが膨らむため撤去した。
+両スクリプトは`--basics-only`（`-BasicsOnly`）でだけ動く。
+付けない起動は、agent-toolkitも更新されたと誤解されないよう、何も変更せず終了コード2で案内して止まる。
+Claude Codeクラウドの`install-claude-cloud.sh`、claude.aiとCowork向けの案内、公開マーケットプレイスへの掲載は維持する。
+
 配送範囲はtoolkitの`agent-toolkit:atk-mode/references/agent-documents.md`、セッション記録はreview-session、内部フラグとhookの実装仕様は開発専用のagent-toolkit-editが所有する。
 混在する文書では、品質を判断する条件と、委譲・表の保存・工程遷移を分ける。
 basics単独のエンドユーザーには、プロジェクトが採用する認可と作業手順を適用する。

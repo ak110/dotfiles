@@ -126,12 +126,8 @@ def test_pending_sessions_follow_states_results_waits_and_ancestors(tmp_path: pa
     results = session_layout.results_directory(root, tmp_path)
     results.mkdir(parents=True)
     (results / "uncollected.json").write_text("{}", encoding="utf-8")
-    waits = session_layout.status_directory(root, tmp_path) / "wait-results" / "root.json"
-    waits.mkdir(parents=True)
-    (waits / "run-a.json").write_text(json.dumps({"status": "running", "targets": ["awaited"]}), encoding="utf-8")
-    (waits / "run-b.json").write_text(json.dumps({"status": "collected", "targets": ["collected"]}), encoding="utf-8")
-    _settle(*session_registry.registry_directory(tmp_path).glob("*.json"), *waits.glob("*.json"))
-    expected = {"running", "lead", "top", "stopped-owner", "uncollected", "awaited", "claimed"}
+    _settle(*session_registry.registry_directory(tmp_path).glob("*.json"))
+    expected = {"running", "lead", "top", "stopped-owner", "uncollected", "claimed"}
 
     assert registry_index.pending_session_ids(tmp_path) == expected
     assert registry_index.pending_session_ids(tmp_path) == expected

@@ -62,6 +62,11 @@
 - `AGENT_TOOLKIT_RUN_SKILL_ID`: run-skillが子へ渡す実行識別子。
   明示隔離した実行の識別子は`isolated-`で始まる。
   子はこの値に対応する起動入力と実行記録を使う。
+- `AGENT_TOOLKIT_LOOP_JUDGMENT`: run-skillが`--result-file`付きのprocess-loopの判断の子へ渡す、担当する判断の識別子。
+  `decision-submit`は別の識別子の結果を拒否し、PreToolUseのhookは登録リポジトリへの書き込みと照会以外のatkの操作を拒否し、Stopのhookは報告用UWIの代わりにこの実行が書いた結果を確かめる。
+- `AGENT_TOOLKIT_LOOP_LAUNCH`: process-loopのスケジューラーが判断の`atk run-skill`へ渡す起動の識別。
+  run-skillは結果を検証した時に、この値を完了記録`confirmed.json`へ書き、子のセッションへは渡さない。
+  スケジューラーは`launch.json`の値と一致する完了記録だけを回収する。
 - `AGENT_TOOLKIT_RUNTIME_DATA`: 配布ルートの外側に配置する共有依存環境の保存先。
   起動処理がパスを確定し、委譲先へも明示的に引き継ぐ。
 - `AGENT_TOOLKIT_RUNTIME_ENVIRONMENT`・`AGENT_TOOLKIT_CALLER_UV_PROJECT_ENVIRONMENT`: 起動処理が選定した依存環境、および呼び出し元の`UV_PROJECT_ENVIRONMENT`を保持する内部値。

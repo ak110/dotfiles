@@ -1,4 +1,7 @@
-"""Claude Code・Codexの編集ツール入力を共通の操作記録へ正規化する。
+"""Claude Code・Codexのシェルと編集ツールの入力を共通の形へ正規化する。  pyfltr: allow-comment
+
+シェルは`normalize_shell_payload`が、ツール名を`Bash`か`PowerShell`、コマンドを`tool_input.command`、
+実行位置を`cwd`へそろえる。PreToolUseは入口でこれを1回だけ通し、各判定はホストの別名を扱わない。
 
 Claude Codeの`Write` / `Edit` / `MultiEdit`と、Codexの`apply_patch`は、
 同じ「ファイルをどう変えるか」を別々の入力形式で表す。
@@ -19,6 +22,11 @@ from __future__ import annotations
 
 import dataclasses
 import pathlib
+
+from agent_toolkit._common.shell_tokens import ATK_SHELL_TOOLS
+
+# Codexが版と経路により使うシェルのツール名。入力は`cmd`と任意の`workdir`で届く。  # pyfltr: allow-comment
+_CODEX_SHELL_ALIASES: frozenset[str] = frozenset({"exec_command", "functions.exec_command"})
 
 # Codexの編集ツール名。matcher上は`Edit`・`Write`の別名に一致するが、payloadの`tool_name`は`apply_patch`のまま届く。
 CODEX_APPLY_PATCH_TOOL = "apply_patch"
@@ -94,6 +102,25 @@ class MaterializedEdit:
     operation: EditOperation
     before_image: str
     after_image: str
+
+
+def normalize_shell_payload(payload: dict) -> dict:
+    """シェルの入力を、ツール名が`Bash`か`PowerShell`、コマンドが`command`、実行位置が`cwd`の形で返す。  pyfltr: allow-comment
+
+    判定ごとにホストの別名を扱うと、扱い漏れた判定（書き込みの遮断など）だけが働かなくなる。
+    シェル以外のツールの入力はそのまま返す。
+    """
+    name = payload.get("tool_name")
+    tool_input = payload.get("tool_input")
+    if not isinstance(tool_input, dict) or name not in ATK_SHELL_TOOLS | _CODEX_SHELL_ALIASES:
+        return payload
+    normalized = {key: value for key, value in tool_input.items() if key not in ("cmd", "workdir")}
+    normalized["command"] = tool_input.get("command", tool_input.get("cmd"))
+    cwd = payload.get("cwd")
+    workdir = tool_input.get("workdir")
+    if isinstance(workdir, str) and workdir:
+        cwd = str(pathlib.Path(cwd if isinstance(cwd, str) else "", workdir))
+    return payload | {"tool_name": "PowerShell" if name == "PowerShell" else "Bash", "tool_input": normalized, "cwd": cwd}
 
 
 def parse_operations(tool_name: str, tool_input: object, cwd: str) -> list[EditOperation] | None:

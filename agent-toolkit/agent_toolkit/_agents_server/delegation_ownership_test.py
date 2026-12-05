@@ -1,9 +1,13 @@
 import asyncio
 import concurrent.futures
+import contextlib
+import errno
+import io
 import json
 import os
+import pathlib
+import sqlite3
 import threading
-from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
@@ -14,8 +18,6 @@ from agent_toolkit import atk
 from agent_toolkit._agents_server import (
     agents_wait,
     commands,
-    handoff_wait,
-    handoff_wait_results,
     mcp_tools,
     notify,
     progress_history,
@@ -28,25 +30,28 @@ from agent_toolkit._agents_server import (
     shared_roots,
     state,
     status_file,
-    wait_receipt,
-    wait_run,
-    wait_summary,
+    wait_legacy,
+    wait_output,
 )
 from agent_toolkit._agents_server import delegation_ownership as ownership
 from agent_toolkit._agents_server.manager import AgentsServerManager
 from agent_toolkit._agents_server.service_publication_test import _coordinator
 from agent_toolkit._common import (
-    process_identity,
     process_loop_session,
     runtime_environment,
     session_activity,
-    session_record_paths,
     session_registry,
     state_paths,
 )
+from agent_toolkit._common.file_lock import acquire_lock, release_lock
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing.agents_server_support import _complete
 from agent_toolkit._testing.agents_wait_support import _write_own_status
+
+
+@pytest.fixture(autouse=True)
+def _short_wait(monkeypatch):
+    monkeypatch.setattr(agents_wait, "get_cli_wait_timeout", lambda _bucket: 0)
 
 
 def test_two_successors_cannot_take_the_same_child(tmp_path):
@@ -66,13 +71,12 @@ def test_two_successors_cannot_take_the_same_child(tmp_path):
     assert ownership.children(chosen.owner, tmp_path) == [chosen]
 
 
-def test_next_handoff_preserves_physical_parent_and_past_waiters(tmp_path):
+def test_next_handoff_preserves_physical_parent(tmp_path):
     previous = ownership.move(
         "child",
         previous="before",
         successor="middle",
         source=("initial", "root.json"),
-        wait_stashes=(("initial", "root.json", "first"),),
         root=tmp_path,
     )
     assert previous is not None
@@ -83,12 +87,10 @@ def test_next_handoff_preserves_physical_parent_and_past_waiters(tmp_path):
         previous="middle",
         successor="after",
         source=("initial", "root.json"),
-        wait_stashes=(("middle", "root.json", "second"),),
         root=tmp_path,
     )
     assert final is not None
     assert final.physical_parent == "before"
-    assert final.wait_stashes == (("initial", "root.json", "first"), ("middle", "root.json", "second"))
     assert ownership.children("middle", tmp_path) == []
     assert ownership.children("after", tmp_path) == [final]
     ownership.refresh_statusline(tmp_path)
@@ -133,349 +135,97 @@ async def test_partial_batch_transfer_refreshes_statusline(tmp_path, monkeypatch
     ]
 
 
-def test_wait_reads_only_transferred_material_from_old_inbox_and_stash(tmp_path, capsys, monkeypatch):
-    monkeypatch.setattr(agents_wait, "is_agent_environment", lambda: False)
+def test_wait_reads_only_transferred_material_from_the_old_route(tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr(wait_output, "is_agent_environment", lambda: False)
     old = shared_layout.status_directory("former", tmp_path)
-    archived = old / "wait-results" / "root.json"
-    stash = archived / "before"
-    result_dir = stash / "results"
-    result_dir.mkdir(parents=True)
+    results = shared_layout.results_directory("former", tmp_path)
+    results.mkdir(parents=True)
     notices = shared_layout.notices_directory("former", tmp_path)
     notices.mkdir()
-    (notices / "child-notice.1.json").write_text(
-        json.dumps({"version": 1, "session_id": "child-notice", "sent_at": "2026-11-29T00:00:00Z", "body": "通知"}),
-        encoding="utf-8",
-    )
-    (notices / "other.1.json").write_text(
-        json.dumps({"version": 1, "session_id": "other", "sent_at": "2026-11-29T00:00:00Z", "body": "別の会話の通知"}),
-        encoding="utf-8",
-    )
-    (result_dir / "child-result.json").write_text(
-        json.dumps({"status": "completed", "owner_status_file": "root.json"}),
-        encoding="utf-8",
-    )
-    (archived / "current.json").write_text(wait_run.CurrentRun(run_id="before").model_dump_json(), encoding="utf-8")
-    run = wait_run.RunningRun(run_id="before", targets=["child-result"]).publish(
-        '{"status":"completed","session_id":"child-result"}', 0, "stdout"
-    )
-    (archived / "before.json").write_text(run.model_dump_json(), encoding="utf-8")
-    (archived / "current.json").write_text(wait_run.CurrentRun(run_id="later").model_dump_json(), encoding="utf-8")
-    later = wait_run.RunningRun(run_id="later", targets=["sibling"])
-    (archived / "later.json").write_text(later.model_dump_json(), encoding="utf-8")
-    for identifier in ("child-result", "child-notice"):
-        source = ("former", "root.json")
-        wait_stashes = handoff_wait.pending_stashes(source, identifier, tmp_path)
-        assert ownership.move(
-            identifier, previous="former", successor="next", source=source, wait_stashes=wait_stashes, root=tmp_path
+    for identifier in ("child-notice", "other"):
+        (notices / f"{identifier}.1.json").write_text(
+            json.dumps(
+                {"version": 1, "session_id": identifier, "sent_at": "2026-11-29T00:00:00Z", "body": f"{identifier}の通知"}
+            ),
+            encoding="utf-8",
         )
-    old_run = archived / "before.json"
-    assert agents_wait._consume_wait_result(old_run, recipient_session_id="former", state_root=tmp_path) == 0  # pylint: disable=protected-access
-    assert "child-result" not in capsys.readouterr().out
-    assert isinstance(consumed := wait_run.read_run(old_run), wait_run.ConsumedRun)
-    assert not consumed.output
-    assert (result_dir / "child-result.json").is_file()
+    for identifier in ("child-result", "sibling-result"):
+        (results / f"{identifier}.json").write_text(
+            json.dumps({"status": "completed", "owner_status_file": "root.json", "agent_message": f"{identifier}の結果"}),
+            encoding="utf-8",
+        )
+    assert old.is_dir()
+    for identifier in ("child-result", "child-notice"):
+        assert ownership.move(identifier, previous="former", successor="next", source=("former", "root.json"), root=tmp_path)
     environment = {"CLAUDE_CODE_SESSION_ID": "next"}
     assert agents_wait.wait_for_result(environment=environment, state_root=tmp_path) == 0
     delivered = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert {row["session_id"] for row in delivered} == {"child-result", "child-notice"}
-    assert any(row.get("notices") == [{"body": "通知"}] for row in delivered)
+    assert any(row.get("notices") == [{"body": "child-noticeの通知"}] for row in delivered)
+    assert any(row.get("agent_message") == "child-resultの結果" for row in delivered)
     assert (notices / "other.1.json").is_file()
+    assert (results / "sibling-result.json").is_file()
     assert agents_wait.wait_for_result(environment=environment, state_root=tmp_path) != 0
     assert not capsys.readouterr().out
 
 
-@pytest.mark.parametrize("engine", ("claude", "codex", "agy"))
-@pytest.mark.parametrize("received", ("none", "partial", "marker-only", "full", "repl", "input"))
-def test_transfer_wait_uses_saved_tool_result_for_interrupted_delivery(tmp_path, monkeypatch, engine, received):
-    route = ("former", "root.json")
-    base = shared_layout.status_directory(route[0], tmp_path) / "wait-results" / route[1]
-    result_dir = base / "attempt" / "results"
-    result_dir.mkdir(parents=True)
-    (result_dir / "child.json").write_text("{}", encoding="utf-8")
-    run_path = base / "attempt.json"
-    result = {"session_id": "child", "status": "completed", "agent_message": "done"}
-    published = wait_run.RunningRun(run_id="attempt", targets=["child"]).publish(json.dumps(result), 0, "stdout")
-    run_path.write_text(published.model_dump_json(), encoding="utf-8")
-    marker = wait_run.handoff_receipt_line(run_path)
-    complete = f"{marker}\n{wait_summary.terminal_line(result)}\n{wait_summary.body_block('child', 'done')}"
-    output = {
-        "none": "",
-        "partial": marker[:-4],
-        "marker-only": marker + "\n",
-        "full": complete,
-        "repl": f"<result>{complete}</result>",
-        "input": complete,
-    }[received]
-    if engine == "codex":
-        response_type = "custom_tool_call" if received == "input" else "custom_tool_call_output"
-        shell_result = json.dumps({"chunk_id": "test", "output": output}, ensure_ascii=False)
-        row = {"type": "response_item", "payload": {"type": response_type, "output": [{"text": shell_result}]}}
-    elif engine == "agy":
-        row = {
-            "type": "tool",
-            "source": "SYSTEM",
-            "step_index": 1,
-            "state": "DONE",
-            "tool_name": "run_command",
-            "tool_info": {"parameters": {"command": output}} if received == "input" else {"result": output},
-        }
-    else:
-        content_type = "tool_use" if received == "input" else "tool_result"
-        row = {"type": "user", "message": {"content": [{"type": content_type, "content": output}]}}
-    log = tmp_path / "tool.jsonl"
-    log.write_text(json.dumps(row, ensure_ascii=False) + "\n", encoding="utf-8")
-    monkeypatch.setattr(
-        session_record_paths,
-        "find_session_record",
-        lambda *_args, **_kwargs: session_record_paths.SessionRecord(engine, (log,)),
-    )
-    receipts = wait_receipt.HandoffReceipts(tmp_path)
-    found = handoff_wait.pending_stashes(route, "child", tmp_path, owner="former", receipts=receipts)
-    assert found == (() if received in {"full", "repl"} else ((*route, "attempt"),))
-    assert (result_dir / "child.json").is_file()
-
-
-def _former_waited(tmp_path, monkeypatch, capsys, environment, *, replay, received, final_turn=None):
+def _former_arrivals(tmp_path):
     results = shared_layout.results_directory("former", tmp_path)
     results.mkdir(parents=True, exist_ok=True)
     _write_own_status(results, [{"session_id": "child"}])
-    payload = {"status": "completed", "agent_message": "handoff-result"}
-    if final_turn is not None:
-        payload.update(turn_seq=final_turn, finalized_at="2026-11-29T00:00:01Z")
-    (results / "child.json").write_text(json.dumps(payload), encoding="utf-8")
+    (results / "child.json").write_text(
+        json.dumps({"status": "completed", "agent_message": "handoff-result"}), encoding="utf-8"
+    )
     notify.save_notification(
         "handoff-notice", shared_roots.StatusFileIdentity("former", "root.json", "child"), state_root=tmp_path
     )
-    monkeypatch.setattr(agents_wait, "is_agent_environment", lambda: True)
-    if replay:
-        with monkeypatch.context() as patcher:
-            patcher.setattr(agents_wait, "_print_public", Mock(side_effect=KeyboardInterrupt))
-            with pytest.raises(KeyboardInterrupt):
-                agents_wait.wait_for_result(environment=environment, state_root=tmp_path)
-    assert agents_wait.wait_for_result(environment=environment, state_root=tmp_path) == 0
+
+
+def _former_waits(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(wait_output, "is_agent_environment", lambda: False)
+    assert agents_wait.wait_for_result(environment={"CLAUDE_CODE_SESSION_ID": "former"}, state_root=tmp_path) == 0
     printed = capsys.readouterr().out
-    assert printed.startswith(wait_run.HANDOFF_RECEIPT_PREFIX)
-    log = tmp_path / "host.jsonl"
-    host_row = {"type": "user", "message": {"content": [{"type": "tool_result", "content": printed if received else ""}]}}
-    log.write_text(json.dumps(host_row) + "\n", encoding="utf-8")
-    monkeypatch.setattr(
-        session_record_paths,
-        "find_session_record",
-        lambda *_args, **_kwargs: session_record_paths.SessionRecord("claude", (log,)),
-    )
+    assert printed.count("handoff-result") == printed.count("handoff-notice") == 1
 
 
-def _assert_successor_receives_once(tmp_path, monkeypatch, capsys, *, received):
-    monkeypatch.setattr(agents_wait, "is_agent_environment", lambda: False)
+def _assert_successor_receives_once(tmp_path, monkeypatch, capsys, *, former_waited):
+    monkeypatch.setattr(wait_output, "is_agent_environment", lambda: False)
     successor = {"CLAUDE_CODE_SESSION_ID": "next"}
-    assert (agents_wait.wait_for_result(environment=successor, state_root=tmp_path) == 0) is not received
+    assert (agents_wait.wait_for_result(environment=successor, state_root=tmp_path) == 0) is not former_waited
     delivered = capsys.readouterr().out
-    assert (delivered.count("handoff-result"), delivered.count("handoff-notice")) == ((0, 0) if received else (1, 1))
+    assert (delivered.count("handoff-result"), delivered.count("handoff-notice")) == ((0, 0) if former_waited else (1, 1))
     assert agents_wait.wait_for_result(environment=successor, state_root=tmp_path) != 0
     assert not capsys.readouterr().out
 
 
-@pytest.mark.parametrize("replay", (False, True))
-@pytest.mark.parametrize("received", (False, True))
-@pytest.mark.parametrize("process_loop", (False, True))
-def test_transfer_preserves_wait_stash_after_stdout_success(tmp_path, capsys, monkeypatch, replay, received, process_loop):
+@pytest.mark.parametrize("former_waited", (False, True))
+def test_successor_receives_only_what_the_former_wait_did_not_announce(tmp_path, capsys, monkeypatch, former_waited):
     source = ("former", "root.json")
-    environment = {"CLAUDE_CODE_SESSION_ID": "former"}
-    if process_loop:
-        environment.update(AGENT_TOOLKIT_PROCESS_LOOP_SESSION="1", AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID="former")
-    _former_waited(tmp_path, monkeypatch, capsys, environment, replay=replay, received=received)
-    receipts = wait_receipt.HandoffReceipts(tmp_path)
-    stashes = handoff_wait.pending_stashes(source, "child", tmp_path, owner="former", receipts=receipts)
-    assert bool(stashes) is not received
-    assert ownership.move("child", previous="former", successor="next", source=source, wait_stashes=stashes, root=tmp_path)
-    _assert_successor_receives_once(tmp_path, monkeypatch, capsys, received=received)
+    _former_arrivals(tmp_path)
+    if former_waited:
+        _former_waits(tmp_path, monkeypatch, capsys)
+    assert ownership.move("child", previous="former", successor="next", source=source, root=tmp_path)
+    _assert_successor_receives_once(tmp_path, monkeypatch, capsys, former_waited=former_waited)
 
 
-@pytest.mark.parametrize("received", (False, True))
-def test_successor_distinguishes_a_replayed_notice_from_a_new_notice_with_the_same_body(
-    tmp_path, capsys, monkeypatch, received
-):
+def test_successor_distinguishes_an_announced_notice_from_a_new_notice_with_the_same_body(tmp_path, capsys, monkeypatch):
     route = "former", "root.json"
     writer = shared_roots.StatusFileIdentity(*route, "child")
     _write_own_status(shared_layout.results_directory("former", tmp_path), [{"session_id": "child"}])
     notify.save_notification("同じ本文", writer, state_root=tmp_path)
-    monkeypatch.setattr(agents_wait, "is_agent_environment", lambda: True)
+    monkeypatch.setattr(wait_output, "is_agent_environment", lambda: False)
     assert agents_wait.wait_for_result(environment={"CLAUDE_CODE_SESSION_ID": "former"}, state_root=tmp_path) == 0
-    printed = capsys.readouterr().out
-    run_group = shared_layout.status_directory("former", tmp_path) / "wait-results" / "root.json"
-    current = wait_run.read_current(run_group / "current.json")
-    assert current is not None
-    run = wait_run.read_run(run_group / f"{current.run_id}.json")
-    assert isinstance(run, wait_run.ForegroundDeliveredRun)
-    original = json.loads(run.output)["notices"][0]
-    assert original["notice_id"]
-    notice_file = next(
-        line.removeprefix("通知本文ファイル: ") for line in printed.splitlines() if line.startswith("通知本文ファイル: ")
-    )
-    assert f"通知ID: {original['notice_id']}" in Path(notice_file).read_text(encoding="utf-8")
+    [original] = json.loads(capsys.readouterr().out)["notices"]
+    assert original["notice_id"] and "同じ本文" in original["body"]
 
-    log = tmp_path / "observed.jsonl"
-    row = {
-        "type": "user",
-        "message": {"content": [{"type": "tool_result", "content": f"<result>{printed}</result>" if received else ""}]},
-    }
-    log.write_text(json.dumps(row) + "\n", encoding="utf-8")
-    monkeypatch.setattr(
-        session_record_paths,
-        "find_session_record",
-        lambda *_args, **_kwargs: session_record_paths.SessionRecord("claude", (log,)),
-    )
-    receipts = wait_receipt.HandoffReceipts(tmp_path)
-    stashes = handoff_wait.pending_stashes(route, "child", tmp_path, owner="former", receipts=receipts)
-    assert bool(stashes) is not received
     notify.save_notification("同じ本文", writer, state_root=tmp_path)
-    assert ownership.move("child", previous="former", successor="next", source=route, wait_stashes=stashes, root=tmp_path)
+    assert ownership.move("child", previous="former", successor="next", source=route, root=tmp_path)
 
-    monkeypatch.setattr(agents_wait, "is_agent_environment", lambda: False)
     successor = {"CLAUDE_CODE_SESSION_ID": "next"}
     assert agents_wait.wait_for_result(environment=successor, state_root=tmp_path) == 0
-    observed = json.loads(capsys.readouterr().out)["notices"]
-    ids = [notice["notice_id"] for notice in observed]
-    assert len(ids) == len(set(ids)) == (1 if received else 2)
-    assert (original["notice_id"] in ids) is not received
-    assert {notice["body"] for notice in observed} == {original["body"]}
+    [observed] = json.loads(capsys.readouterr().out)["notices"]
+    assert observed["body"] == original["body"] and observed["notice_id"] != original["notice_id"]
     assert agents_wait.wait_for_result(environment=successor, state_root=tmp_path) != 0
-    assert not capsys.readouterr().out
-
-
-@pytest.mark.parametrize("interruption", ["none", "body", "foreground", "next-owner", "next-owner-received", "no-notices"])
-@pytest.mark.parametrize("latest_received", [False, True])
-def test_successor_waits_for_latest_once_and_keeps_earlier_results(
-    tmp_path, monkeypatch, capsys, latest_received, interruption
-):
-    identifier = "child"
-    inbox = shared_layout.results_directory("former", tmp_path) / "child.json"
-    inbox.parent.mkdir(parents=True)
-    _write_own_status(inbox.parent, [{"session_id": identifier}])
-
-    def payload(turn, seconds, body):
-        return {
-            "status": "completed",
-            "turn_seq": turn,
-            "finalized_at": f"2026-12-03T00:00:{seconds:02}+00:00",
-            "agent_message": body,
-        }
-
-    def archive(parent, run_id, result):
-        folder = shared_layout.status_directory(parent, tmp_path) / "wait-results" / "root.json"
-        stash = folder / run_id / "results"
-        stash.mkdir(parents=True)
-        (stash / "child.json").write_text(json.dumps(result), encoding="utf-8")
-        run = (
-            wait_run.RunningRun(run_id=run_id, targets=[identifier])
-            .publish(
-                json.dumps({"session_id": identifier, "status": "completed", "agent_message": result["agent_message"]}),
-                0,
-                "stdout",
-                retain_for_handoff=True,
-            )
-            .deliver(continuable=False)
-        )
-        path = folder / f"{run_id}.json"
-        path.write_text(run.model_dump_json(), encoding="utf-8")
-        return path
-
-    oldest = payload(1, 3, "oldest")
-    older_same_turn = payload(4, 12, "older-same-turn")
-    latest = payload(4, 16, "latest-result")
-    archive("former", "z-last-name", oldest)
-    archive("middle", "a-first-name", oldest)
-    archive("middle", "same-turn", older_same_turn)
-    if latest_received:
-        received_path = archive("middle", "already-read", latest)
-        log = tmp_path / "middle-transcript.jsonl"
-        row = {"session_id": identifier, "status": "completed", "agent_message": latest["agent_message"]}
-        visible = (
-            f"{wait_run.handoff_receipt_line(received_path)}\n"
-            f"{wait_summary.terminal_line(row)}\n{wait_summary.body_block(identifier, latest['agent_message'])}"
-        )
-        receipt = {
-            "type": "user",
-            "message": {"content": [{"type": "tool_result", "content": visible}]},
-        }
-        log.write_text(json.dumps(receipt) + "\n", encoding="utf-8")
-        monkeypatch.setattr(
-            session_record_paths,
-            "find_session_record",
-            lambda owner, **_: session_record_paths.SessionRecord("claude", (log,)) if owner == "middle" else None,
-        )
-    else:
-        retained_results.publish_result(inbox, latest)
-    unrelated = inbox.with_name("unrelated.json")
-    retained_results.publish_result(unrelated, payload(9, 1, "unrelated"))
-    writer = shared_roots.StatusFileIdentity("former", "child.json", identifier)
-    if interruption != "no-notices":
-        notify.save_notification("同文の通知", writer, state_root=tmp_path)
-        notify.save_notification("同文の通知", writer, state_root=tmp_path)
-    receipts = wait_receipt.HandoffReceipts(tmp_path)
-    source = ("former", "root.json")
-    for previous, successor in (("former", "middle"), ("middle", "next")):
-        options = {"include_received_results": True} if latest_received else {}
-        pins = handoff_wait.pending_stashes(
-            (previous, "root.json"), identifier, tmp_path, owner=previous, receipts=receipts, **options
-        )
-        assert ownership.move(
-            identifier, previous=previous, successor=successor, source=source, wait_stashes=pins, root=tmp_path
-        )
-    environment = {"CLAUDE_CODE_SESSION_ID": "next"}
-    monkeypatch.setattr(agents_wait, "is_agent_environment", lambda: False)
-    if interruption in {"next-owner", "next-owner-received"}:
-        monkeypatch.setattr(agents_wait, "is_agent_environment", lambda: True)
-        assert agents_wait.wait_for_result(environment=environment, state_root=tmp_path) == 0
-        printed = capsys.readouterr().out
-        route = ("next", "root.json")
-        pins = handoff_wait.pending_stashes(route, identifier, tmp_path)
-        if interruption == "next-owner-received":
-            log = tmp_path / "next-transcript.jsonl"
-            receipt = {
-                "type": "user",
-                "message": {"content": [{"type": "tool_result", "content": printed}]},
-            }
-            log.write_text(json.dumps(receipt) + "\n", encoding="utf-8")
-            monkeypatch.setattr(
-                session_record_paths,
-                "find_session_record",
-                lambda *_a, **_kw: session_record_paths.SessionRecord("claude", (log,)),
-            )
-            pins = handoff_wait.pending_stashes(
-                route,
-                identifier,
-                tmp_path,
-                owner="next",
-                receipts=wait_receipt.HandoffReceipts(tmp_path),
-                include_received_results=True,
-            )
-        assert ownership.move(identifier, previous="next", successor="last", source=source, wait_stashes=pins, root=tmp_path)
-        environment = {"CLAUDE_CODE_SESSION_ID": "last"}
-        monkeypatch.setattr(agents_wait, "is_agent_environment", lambda: False)
-    elif interruption in {"body", "foreground"}:
-        with monkeypatch.context() as patcher, pytest.raises(KeyboardInterrupt):
-            if interruption == "foreground":
-                patcher.setattr(agents_wait, "_print_public", Mock(side_effect=KeyboardInterrupt))
-            else:
-                patcher.setattr(agents_wait._BodyFileWriter, "write", Mock(side_effect=KeyboardInterrupt))
-            agents_wait.wait_for_result(environment=environment, state_root=tmp_path)
-    assert agents_wait.wait_for_result(environment=environment, state_root=tmp_path) == 0
-    raw = capsys.readouterr().out
-    (row,) = [json.loads(line) for line in raw.splitlines()]
-    assert row["session_id"] == identifier
-    assert row.get("agent_message") == (None if latest_received or interruption == "next-owner-received" else "latest-result")
-    assert "oldest" not in raw and "older-same-turn" not in raw
-    notices = row.get("notices", [])
-    assert len({notice["notice_id"] for notice in notices}) == (
-        0 if interruption in {"next-owner-received", "no-notices"} else 2
-    )
-    if row["status"] == "running":
-        assert "handoff_history_path" in row["next_action"]
-    history = json.loads(Path(row["handoff_history_path"]).read_text(encoding="utf-8"))
-    assert sorted((item["turn_seq"], item["agent_message"]) for item in history) == [(1, "oldest"), (4, "older-same-turn")]
-    assert unrelated.is_file()
-    assert agents_wait.wait_for_result(environment=environment, state_root=tmp_path) != 0
     assert not capsys.readouterr().out
 
 
@@ -661,7 +411,7 @@ async def _grandchild_scenario(tmp_path, monkeypatch, capsys):
         assert denied.is_error and "移譲済み" in str(denied.content) and "parent" in str(denied.content)
         assert delivered == ["続行"]
 
-        monkeypatch.setattr(agents_wait, "is_agent_environment", lambda: False)
+        monkeypatch.setattr(wait_output, "is_agent_environment", lambda: False)
         notify.save_notification(
             "孫の通知", shared_roots.StatusFileIdentity("middle", "grandchild.json", "grandchild"), state_root=tmp_path
         )
@@ -766,7 +516,9 @@ async def test_public_show_uses_only_the_transferred_children_record_when_move_i
             await conversation.manager.close()
 
 
-async def _receipt_scenario(tmp_path, monkeypatch, capsys, *, former_kind, replay, received, after_receipt=None):
+async def _receipt_scenario(
+    tmp_path, monkeypatch, capsys, *, former_kind, former_waited, late_notice=False, legacy_stash=False, legacy_waiting=False
+):
     target = {
         "generation": "current",
         "server_instance": "ownership-fixture",
@@ -803,15 +555,11 @@ async def _receipt_scenario(tmp_path, monkeypatch, capsys, *, former_kind, repla
             "child", str(tmp_path), engine="codex", turn_seq=1, announced=True
         )
         arguments = {"session_id": "child"}
-    _former_waited(
-        tmp_path,
-        monkeypatch,
-        capsys,
-        {"CLAUDE_CODE_SESSION_ID": "former"},
-        replay=replay,
-        received=received,
-        final_turn=1 if after_receipt is not None else None,
-    )
+    _former_arrivals(tmp_path)
+    if legacy_stash:
+        _legacy_wait_took_the_result(tmp_path)
+    if former_waited:
+        _former_waits(tmp_path, monkeypatch, capsys)
     with runtime_environment.bind(service.managers.conversations["next"].caller):
         if former_kind == "ended-parent":
             before = ownership.lookup("child", tmp_path)
@@ -822,6 +570,8 @@ async def _receipt_scenario(tmp_path, monkeypatch, capsys, *, former_kind, repla
             assert ownership.lookup("child", tmp_path) == before
             listed = await service.call_tool(None, CallToolRequestParams(name="list", arguments={}))
             assert listed.structured_content["root_session_id"] == inspection.structured_content["root_session_id"]
+        if legacy_waiting:
+            await _transfer_refused_while_the_legacy_wait_holds_its_lock(service, arguments, tmp_path, monkeypatch)
         taken = await service.call_tool(None, CallToolRequestParams(name="transfer_ownership", arguments=arguments))
     assert not taken.is_error, taken.content
     assert taken.structured_content["sessions"] == [{"session_id": "child", "owner": "next"}]
@@ -833,10 +583,17 @@ async def _receipt_scenario(tmp_path, monkeypatch, capsys, *, former_kind, repla
     }
     shared_layout.status_directory("next", tmp_path).mkdir(parents=True, exist_ok=True)
     try:
-        if after_receipt is not None:
-            _assert_notice_after_transferred_completion(tmp_path, monkeypatch, capsys, after_receipt)
+        if legacy_stash:
+            assert _legacy_successor_stashes(tmp_path) == {"run-legacy"}
+        elif legacy_waiting:
+            assert _legacy_successor_stashes(tmp_path) == {"run-late"}
+            monkeypatch.setattr(wait_output, "is_agent_environment", lambda: False)
+            assert agents_wait.wait_for_result(environment={"CLAUDE_CODE_SESSION_ID": "next"}, state_root=tmp_path) == 0
+            assert capsys.readouterr().out.count("退避した本文") == 1
+        elif late_notice:
+            _assert_late_notice_reaches_successor_once(tmp_path, monkeypatch, capsys)
         else:
-            _assert_successor_receives_once(tmp_path, monkeypatch, capsys, received=received)
+            _assert_successor_receives_once(tmp_path, monkeypatch, capsys, former_waited=former_waited)
     finally:
         for item in service.managers.conversations.values():
             item.manager.sessions.clear()
@@ -844,107 +601,241 @@ async def _receipt_scenario(tmp_path, monkeypatch, capsys, *, former_kind, repla
 
 
 @pytest.mark.usefixtures("agents_server_isolation")
-@pytest.mark.parametrize("received", (False, True))
-@pytest.mark.parametrize("replay", (False, True))
+@pytest.mark.parametrize("former_waited", (False, True))
 @pytest.mark.parametrize("former_kind", ("ended-parent", "turn-ended-middle"))
-def test_public_transfer_delivers_only_unreceived_wait_output(tmp_path, monkeypatch, capsys, former_kind, replay, received):
-    asyncio.run(_receipt_scenario(tmp_path, monkeypatch, capsys, former_kind=former_kind, replay=replay, received=received))
-
-
-def _assert_notice_after_transferred_completion(tmp_path, monkeypatch, capsys, condition):
-    terminal_turn = 1 if condition in {"received", "temporarily-unreadable"} else 2
-    running = condition == "later-running"
-    process = process_identity.ProcessIdentity.of(os.getpid())
-    assert process is not None
-    session_registry.publish(
-        "child",
-        state=session_registry.PublicationState.PENDING_RUNNING
-        if running
-        else session_registry.PublicationState.RESULT_COMPLETED,
-        processes=(process,) if running else (),
-        engine="codex",
-        cwd=str(tmp_path),
-        turn_seq=terminal_turn,
-        launcher_session_id="former",
-        state_root=tmp_path,
-    )
-    identity = shared_roots.StatusFileIdentity("former", "root.json", "child")
-    if condition != "unpublished":
-        notify.save_notification("終了後に届いた案内", identity, state_root=tmp_path)
-    monkeypatch.setattr(agents_wait, "is_agent_environment", lambda: False)
-    successor = {"CLAUDE_CODE_SESSION_ID": "next"}
-    if condition == "temporarily-unreadable":
-        with monkeypatch.context() as read:
-            read.setattr(handoff_wait_results, "collect", Mock(side_effect=OSError("fixture: 終了結果を一時的に読めない")))
-            assert agents_wait.wait_for_result(environment=successor, state_root=tmp_path) == 6
-            assert "fixture: 終了結果を一時的に読めない" in capsys.readouterr().err
-    assert agents_wait.wait_for_result(environment=successor, state_root=tmp_path) == 0
-    output = capsys.readouterr().out
-    rows = [json.loads(line) for line in output.splitlines() if line.startswith("{")]
-    [child] = [row for row in rows if row.get("session_id") == "child"]
-    assert child["status"] == ("running" if running else "completed")
-    assert ("終了後に届いた案内" in output) == (condition != "unpublished")
-    assert "handoff-result" not in output
-    if running:
-        return
-    waiting = shared_layout.wait_targets_directory("next", "root.json", tmp_path) / "child.json"
-    if terminal_turn == 1:
-        assert "next_action" not in child
-        assert child["result_received"] is True and child["result_received_by"] == "former"
-        assert not waiting.exists()
-        notify.save_notification("後から届いた別の案内", identity, state_root=tmp_path)
-        assert agents_wait.wait_for_result(environment=successor, state_root=tmp_path) == 0
-        repeated_output = capsys.readouterr().out
-        [repeated] = [json.loads(line) for line in repeated_output.splitlines() if line.startswith("{")]
-        assert repeated["status"] == "completed"
-        assert repeated["result_received"] is True and repeated["result_received_by"] == "former"
-        assert "後から届いた別の案内" in repeated_output and "agent_message" not in repeated
-        assert "next_action" not in repeated and not waiting.exists()
-    else:
-        assert "結果の受領は未確認" in child["next_action"]
-        assert waiting.is_file()
-        assert "agent_message" not in child and "result_received" not in child
-        assert agents_wait.wait_for_result(environment=successor, state_root=tmp_path) == 0
-        [unreceived] = [json.loads(line) for line in capsys.readouterr().out.splitlines() if line.startswith("{")]
-        assert unreceived["status"] == "completed" and "結果の受領は未確認" in unreceived["next_action"]
-        result = shared_layout.results_directory("former", tmp_path) / "child.json"
-        retained_results.publish_result(
-            result,
-            {
-                "status": "completed",
-                "turn_seq": terminal_turn,
-                "finalized_at": "2026-11-29T00:00:02Z",
-                "agent_message": "later-result",
-            },
-        )
-        assert agents_wait.wait_for_result(environment=successor, state_root=tmp_path) == 0
-        assert capsys.readouterr().out.count("later-result") == 1
-        assert not waiting.exists()
-        notify.save_notification("後任が回収した後の案内", identity, state_root=tmp_path)
-        assert agents_wait.wait_for_result(environment=successor, state_root=tmp_path) == 0
-        notice_output = capsys.readouterr().out
-        [after_receipt] = [json.loads(line) for line in notice_output.splitlines() if line.startswith("{")]
-        assert after_receipt["status"] == "completed"
-        assert after_receipt["result_received"] is True and after_receipt["result_received_by"] == "next"
-        assert "後任が回収した後の案内" in notice_output and "later-result" not in notice_output
-        assert "next_action" not in after_receipt and not waiting.exists()
-        assert agents_wait.wait_for_result(environment=successor, state_root=tmp_path) == 10
-        assert "later-result" not in capsys.readouterr().out
+def test_public_transfer_delivers_only_unannounced_wait_output(tmp_path, monkeypatch, capsys, former_kind, former_waited):
+    asyncio.run(_receipt_scenario(tmp_path, monkeypatch, capsys, former_kind=former_kind, former_waited=former_waited))
 
 
 @pytest.mark.usefixtures("agents_server_isolation")
-@pytest.mark.parametrize(
-    "condition", ("received", "later-unreceived", "later-running", "temporarily-unreadable", "unpublished")
-)
-def test_late_notice_keeps_terminal_status_without_redelivery(tmp_path, monkeypatch, capsys, condition):
+@pytest.mark.parametrize("former_kind", ("ended-parent", "turn-ended-middle"))
+def test_current_transfer_lists_the_legacy_stash_for_a_legacy_successor(tmp_path, monkeypatch, capsys, former_kind):
+    """旧版の前任の待機が結果を退避した後に新版で移譲しても、旧版の後任が所有の行から退避先を辿れる。  pyfltr: allow-comment"""
     asyncio.run(
-        _receipt_scenario(
-            tmp_path,
-            monkeypatch,
-            capsys,
-            former_kind="ended-parent",
-            replay=False,
-            received=True,
-            after_receipt=condition,
-        )
+        _receipt_scenario(tmp_path, monkeypatch, capsys, former_kind=former_kind, former_waited=False, legacy_stash=True)
+    )
+
+
+@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.parametrize("former_kind", ("ended-parent", "turn-ended-middle"))
+def test_transfer_waits_out_the_legacy_predecessor_wait_and_lists_what_it_stashed(tmp_path, monkeypatch, capsys, former_kind):
+    """旧版の前任の待機が待機ロックを持つ間は移譲を確定せず、その間に退避した結果も後任が受け取る。
+
+    旧版の待機は所有を確かめた後に結果を退避するため、ロックの外で列挙すると退避先の一覧から漏れる。  pyfltr: allow-comment
+    """
+    asyncio.run(
+        _receipt_scenario(tmp_path, monkeypatch, capsys, former_kind=former_kind, former_waited=False, legacy_waiting=True)
+    )
+
+
+def _middle_took_the_child(tmp_path, *, alias_root: str):
+    """前任の後の中間の会話が子を引き取り、旧版の待機が共有ルートの書込主体の経路へ子の終了を退避した後に回収された状態。
+
+    pyfltr: allow-comment
+    """
+    assert ownership.move("child", previous="former", successor="middle", source=("former", "root.json"), root=tmp_path)
+    shared_roots.write_root_alias("middle", alias_root, tmp_path)
+    shared = shared_layout.status_directory("shared-root", tmp_path)
+    (shared_layout.hosts_directory("shared-root", tmp_path)).mkdir(parents=True)
+    (shared_layout.hosts_directory("shared-root", tmp_path) / "middle-writer.json").write_text(
+        json.dumps({"version": 1, "host_session_id": "middle"}), encoding="utf-8"
+    )
+    runs = shared / "wait-results" / "middle-writer.json"
+    (runs / "run-b" / "results").mkdir(parents=True)
+    (runs / "run-b" / "results" / "child.json").write_text(
+        json.dumps({"status": "completed", "agent_message": "中間が退避した本文", "turn_seq": 1, "finalized_at": "t"}),
+        encoding="utf-8",
+    )
+    (runs / "run-b.json").write_text(
+        json.dumps({"run_id": "run-b", "targets": ["child"], "status": "running"}), encoding="utf-8"
+    )
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "restored",
+        "unresolved-route",
+        "missing-root-beside-own-directory",
+        "unsearchable-runs",
+        "unreadable-root-alias",
+        "root-alias-unreadable-once",
+        "corrupt-root-alias",
+    ],
+)
+def test_second_transfer_uses_the_wait_route_of_the_collected_middle_conversation(tmp_path, monkeypatch, case):
+    """二度目の移譲は、回収済みの前任の待機の経路を待機側と同じ永続索引から復元し、確定できなければ所有を更新しない。
+
+    経路の待機runを祖先の権限で列挙できない間も確定せず、回復後の再実行で退避先を旧版の後任へ渡す。
+    前任自身の状態ディレクトリがあっても、索引を読めない・壊れている・参照先が無い時はそこへ倒さない。  pyfltr: allow-comment
+    """
+    _middle_took_the_child(tmp_path, alias_root="missing-root" if case == "unresolved-route" else "shared-root")
+    if case in ("root-alias-unreadable-once", "corrupt-root-alias", "missing-root-beside-own-directory"):
+        shared_layout.status_directory("middle", tmp_path).mkdir(parents=True)
+    monkeypatch.setattr(session_activity, "root_activity", lambda key, **_: {"status": "終了"})
+    controller = service_handoff.ServiceHandoff()
+    controller.directory = tmp_path / "agents-server" / "namespace"
+    controller.managers = service_context.ServiceManagers(state_root=tmp_path)
+    manager = Mock()
+    manager.status_owner.return_value = ("next", "root.json")
+    before = ownership.lookup("child", tmp_path)
+
+    async def transfer():
+        return await controller._handoff_sessions("next", manager, predecessor="middle", identifier="child")  # pylint: disable=protected-access
+
+    if case == "unresolved-route":
+        with pytest.raises(ActionableError, match="待機の経路"):
+            asyncio.run(transfer())
+        assert ownership.lookup("child", tmp_path) == before
+        return
+    if case == "unsearchable-runs":
+        searchable = shared_layout.status_directory("shared-root", tmp_path) / "wait-results"
+        scandir, lstat = os.scandir, os.lstat
+
+        def denied(original):
+            def call(path=".", *args, **kwargs):
+                if pathlib.Path(os.fsdecode(path)).is_relative_to(searchable) and pathlib.Path(os.fsdecode(path)) != searchable:
+                    raise PermissionError(errno.EACCES, "Permission denied", os.fsdecode(path))
+                return original(path, *args, **kwargs)
+
+            return call
+
+        with monkeypatch.context() as patch:
+            patch.setattr(os, "scandir", denied(scandir))
+            patch.setattr(os, "lstat", denied(lstat))
+            with pytest.raises(ActionableError, match="列挙できない"):
+                asyncio.run(transfer())
+        assert ownership.lookup("child", tmp_path) == before
+    if case == "unreadable-root-alias":
+        aliases = shared_roots.aliases_directory(tmp_path)
+
+        def unreadable(original):
+            def call(path, *args, **kwargs):
+                if isinstance(path, (str, os.PathLike)) and pathlib.Path(os.fsdecode(path)).is_relative_to(aliases):
+                    raise PermissionError(errno.EACCES, "Permission denied", os.fsdecode(path))
+                return original(path, *args, **kwargs)
+
+            return call
+
+        with monkeypatch.context() as patch:
+            patch.setattr(os, "stat", unreadable(os.stat))
+            patch.setattr(io, "open", unreadable(io.open))
+            with pytest.raises(ActionableError, match="待機の経路"):
+                asyncio.run(transfer())
+        assert ownership.lookup("child", tmp_path) == before
+    if case == "root-alias-unreadable-once":
+        alias = shared_roots.aliases_directory(tmp_path) / "middle.json"
+        denied_once: list[str] = []
+
+        def unreadable_once(original):
+            def call(path, *args, **kwargs):
+                if isinstance(path, (str, os.PathLike)) and pathlib.Path(os.fsdecode(path)) == alias and not denied_once:
+                    denied_once.append(os.fsdecode(path))
+                    raise PermissionError(errno.EACCES, "Permission denied", os.fsdecode(path))
+                return original(path, *args, **kwargs)
+
+            return call
+
+        with monkeypatch.context() as patch:
+            patch.setattr(io, "open", unreadable_once(io.open))
+            with pytest.raises(ActionableError, match="待機の経路"):
+                asyncio.run(transfer())
+        assert denied_once
+        assert ownership.lookup("child", tmp_path) == before
+    if case == "missing-root-beside-own-directory":
+        shared = shared_layout.status_directory("shared-root", tmp_path)
+        away = shared.with_name("shared-root.away")
+        shared.rename(away)
+        with pytest.raises(ActionableError, match="待機の経路"):
+            asyncio.run(transfer())
+        assert ownership.lookup("child", tmp_path) == before
+        away.rename(shared)
+    if case == "corrupt-root-alias":
+        alias = shared_roots.aliases_directory(tmp_path) / "middle.json"
+        intact = alias.read_bytes()
+        alias.write_bytes(b"{")
+        with pytest.raises(ActionableError, match="待機の経路"):
+            asyncio.run(transfer())
+        assert ownership.lookup("child", tmp_path) == before
+        alias.write_bytes(intact)
+    assert asyncio.run(transfer())["sessions"] == [{"session_id": "child", "owner": "next"}]
+    assert _legacy_successor_stashes(tmp_path) == {"run-b"}
+
+
+async def _transfer_refused_while_the_legacy_wait_holds_its_lock(service, arguments, tmp_path, monkeypatch):
+    monkeypatch.setattr(wait_legacy, "PREDECESSOR_WAIT_LOCK_SECONDS", 0.2, raising=False)
+    before = ownership.lookup("child", tmp_path)
+    directory = shared_layout.status_directory("former", tmp_path)
+    (directory / "wait-locks").mkdir(parents=True, exist_ok=True)
+    with (directory / "wait-locks" / "root.json.lock").open("a+b") as handle:
+        acquire_lock(handle, blocking=False)
+        try:
+            refused = await service.call_tool(None, CallToolRequestParams(name="transfer_ownership", arguments=arguments))
+            assert refused.is_error and "前任の待機" in refused.content[0].text, refused.content
+            assert ownership.lookup("child", tmp_path) == before
+            # 旧版の前任の待機が、移譲の確定を待つ間に子の終了を待ち行列から新しい待機runへ退避する。  # pyfltr: allow-comment
+            runs = directory / "wait-results" / "root.json"
+            (runs / "run-late" / "results").mkdir(parents=True)
+            (runs / "run-late" / "results" / "child.json").write_text(
+                json.dumps({"status": "completed", "agent_message": "退避した本文", "turn_seq": 1, "finalized_at": "t"}),
+                encoding="utf-8",
+            )
+            (runs / "run-late.json").write_text(
+                json.dumps({"run_id": "run-late", "targets": ["child"], "status": "running"}), encoding="utf-8"
+            )
+            (shared_layout.results_directory("former", tmp_path) / "child.json").unlink()
+        finally:
+            release_lock(handle)
+
+
+def _legacy_wait_took_the_result(tmp_path):
+    """旧版の前任の待機が、子の終了を待ち行列から待機runの退避物へ移した状態を置く。  pyfltr: allow-comment"""
+    directory = shared_layout.status_directory("former", tmp_path) / "wait-results" / "root.json"
+    stashed = directory / "run-legacy" / "results" / "child.json"
+    stashed.parent.mkdir(parents=True)
+    stashed.write_text(json.dumps({"status": "completed", "turn_seq": 1, "finalized_at": "t"}), encoding="utf-8")
+    (directory / "run-legacy.json").write_text(
+        json.dumps({"run_id": "run-legacy", "targets": ["child"], "status": "running"}), encoding="utf-8"
+    )
+    unrelated = directory / "run-unrelated"
+    unrelated.mkdir()
+    (directory / "run-unrelated.json").write_text(
+        json.dumps({"run_id": "run-unrelated", "targets": ["other"], "status": "consumed", "output": "", "exit_code": 0}),
+        encoding="utf-8",
+    )
+
+
+def _legacy_successor_stashes(tmp_path) -> set[str]:
+    """旧版の後任と同じ読み方（`SELECT *`の6列目のJSON）で、子の退避物がある待機runを辿る。  pyfltr: allow-comment"""
+    path = tmp_path / "agents-server" / "sessions" / "delegation-owners.sqlite3"
+    with contextlib.closing(sqlite3.connect(path)) as connection:
+        rows = {row[0]: row for row in connection.execute("SELECT * FROM ownership")}
+    _session, owner, _parent, _root, _writer, stashes = rows["child"]
+    assert owner == "next"
+    return {
+        run_id
+        for root, writer, run_id in json.loads(stashes)
+        if (
+            shared_layout.status_directory(root, tmp_path) / "wait-results" / writer / run_id / "results" / "child.json"
+        ).is_file()
+    }
+
+
+def _assert_late_notice_reaches_successor_once(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(wait_output, "is_agent_environment", lambda: False)
+    successor = {"CLAUDE_CODE_SESSION_ID": "next"}
+    identity = shared_roots.StatusFileIdentity("former", "root.json", "child")
+    notify.save_notification("移譲後に届いた案内", identity, state_root=tmp_path)
+    assert agents_wait.wait_for_result(environment=successor, state_root=tmp_path) == 0
+    output = capsys.readouterr().out
+    assert output.count("移譲後に届いた案内") == 1
+    assert "handoff-result" not in output and "handoff-notice" not in output
+    assert agents_wait.wait_for_result(environment=successor, state_root=tmp_path) != 0
+    assert not capsys.readouterr().out
+
+
+@pytest.mark.usefixtures("agents_server_isolation")
+def test_late_notice_after_transfer_reaches_successor_once_without_redelivering_the_result(tmp_path, monkeypatch, capsys):
+    asyncio.run(
+        _receipt_scenario(tmp_path, monkeypatch, capsys, former_kind="ended-parent", former_waited=True, late_notice=True)
     )

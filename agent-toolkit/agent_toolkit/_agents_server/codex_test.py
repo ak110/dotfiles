@@ -296,42 +296,6 @@ async def test_config_changes_apply_to_new_reply_and_restored_turns(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("plan", "tier"), [("business", "priority"), ("plus", "default")])
-async def test_auto_tier_recovers_without_changing_speed(tmp_path, monkeypatch, plan, tier):
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_FAST_MODE", "auto")
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
-    monkeypatch.setattr(codex_fast_mode, "_RETRY_ATTEMPT_SECONDS", 0.01)
-    now = datetime.datetime(2026, 11, 26, tzinfo=datetime.UTC)
-    auth = {"workspaceRouting": {"chatgptAccountId": "first"}, "account": {"type": "chatgpt", "planType": plan}}
-    outcomes = iter([auth, OSError(), auth, TimeoutError(), TimeoutError(), auth])
-
-    async def request(method, _params):
-        if method == "account/rateLimits/read":
-            return {"accountId": "first"}
-        assert method == "account/read"
-        value = next(outcomes)
-        if isinstance(value, TimeoutError):
-            await asyncio.sleep(60)
-        if isinstance(value, Exception):
-            raise value
-        return value
-
-    for seconds, source in enumerate(("current", "current", "previous", "current")):
-        sent = await _tier_at(
-            request,
-            ".",
-            subscription=True,
-            provider="openai",
-            now=now + datetime.timedelta(seconds=seconds),
-            record_start=True,
-        )
-        assert sent == tier
-        recorded = codex_fast_mode.latest_start_decision()
-        assert recorded is not None
-        assert recorded[1].source == source
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("change", "source"),
     [

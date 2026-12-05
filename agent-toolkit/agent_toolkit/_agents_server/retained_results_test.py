@@ -124,15 +124,14 @@ def test_take_result_keeps_other_owner_result(tmp_path: pathlib.Path) -> None:
     result_path = shared_layout.results_directory("root-session", tmp_path) / "child-session.json"
     result_path.parent.mkdir(parents=True)
     result_path.write_text(json.dumps({"status": "completed", "owner_status_file": "delegate.json"}), encoding="utf-8")
-    stash_path = tmp_path / "wait-run" / "results" / "child-session.json"
     writer = subject.StatusFileWriter(
         {}, shared_roots.StatusFileIdentity("root-session", "root.json", None), state_root=tmp_path
     )
 
-    assert retained_results.take_result(
-        "root-session", "child-session", "root.json", collector="cli", state_root=tmp_path, stash_path=stash_path
-    ) == (None, None)
-    assert not stash_path.exists()
+    assert retained_results.take_result("root-session", "child-session", "root.json", collector="cli", state_root=tmp_path) == (
+        None,
+        None,
+    )
     assert result_path.exists()
     assert writer.take_result("child-session", collector="mcp-wait") == (None, None)
     assert result_path.exists()

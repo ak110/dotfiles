@@ -10,7 +10,6 @@ from collections.abc import Callable
 import pytest
 
 from agent_toolkit._common import session_state
-from agent_toolkit._common.periodic_recheck import PERIODIC_RECHECK_PROMPT
 from agent_toolkit._hooks import (
     delivered_repost_gate,
     process_loop_exit_gate,
@@ -112,9 +111,12 @@ def _bash_wait() -> list[dict]:
     ]
 
 
+_MACHINE_PROMPT = '<atk-auto source="progress-self-check" kind="notice">\n進捗を点検する。\n</atk-auto>'
+
+
 def _machine_input(source: str) -> list[dict]:
-    if source == "periodic":
-        return [{"type": "user", "isMeta": True, "message": {"content": PERIODIC_RECHECK_PROMPT}}]
+    if source == "machine":
+        return [{"type": "user", "isMeta": True, "message": {"content": _MACHINE_PROMPT}}]
     if source == "result":
         return [_automatic('<atk-auto source="runtime-changes" kind="notice">反映コマンドの応答</atk-auto>')]
     if source == "task":
@@ -124,13 +126,13 @@ def _machine_input(source: str) -> list[dict]:
 
 
 @pytest.mark.parametrize("answer", ["", "…", "新しい確認結果がある。"])
-def test_unchanged_periodic_wait_does_not_repost_previous_correction(tmp_path: pathlib.Path, answer: str) -> None:
+def test_unchanged_machine_wait_does_not_repost_previous_correction(tmp_path: pathlib.Path, answer: str) -> None:
     entries = [
         _human("前の不具合を直して。"),
         _CAPABILITY,
         *_understood(),
         *repl_send_to_user_entries("repl_prior", {"message": _REPORT}, ok=True),
-        *_machine_input("periodic"),
+        *_machine_input("machine"),
     ]
     payload = _payload(
         entries,
@@ -241,7 +243,7 @@ def runtime_review_stop(tmp_path: pathlib.Path, receipt: dict, machine: str, *, 
     return stop.evaluate(json.dumps(payload))
 
 
-@pytest.mark.parametrize("machine", ["none", "periodic", "task", "result"])
+@pytest.mark.parametrize("machine", ["none", "machine", "task", "result"])
 @pytest.mark.parametrize("ok", [False, True])
 @pytest.mark.parametrize("final", [False, True])
 def test_runtime_receipt_allows_pause_but_not_completion(tmp_path: pathlib.Path, machine: str, ok: bool, final: bool) -> None:
@@ -259,7 +261,7 @@ def test_runtime_wait_only_exempts_the_process_loop_exit_gate(
     monkeypatch.setattr(process_loop_exit_gate, "evaluate", lambda _: ("notify_user", "巡回継続の判定"))
     monkeypatch.setattr(run_skill_report_gate, "evaluate", lambda _: ("notify_user", "別の警告"))
     when = time.time() * 1000 + (-1 if expired else 30_000)
-    result = runtime_review_stop(tmp_path, {"id": "c" * 32, "ok": True, "applyBy": when}, "periodic")
+    result = runtime_review_stop(tmp_path, {"id": "c" * 32, "ok": True, "applyBy": when}, "machine")
     assert ("巡回継続の判定" in str(result)) is expired
     assert "別の警告" in str(result)
 
@@ -277,8 +279,8 @@ def test_runtime_stop_then_function_hook(tmp_path: pathlib.Path, host_environ: C
             "agents_serverの再接続は実行中の子turnを中断し、既存の復旧で同じ会話を再開する。"
         ),
     }
-    stop_result = runtime_review_stop(tmp_path, {**receipt, "applyBy": time.time() * 1000 + 30_000}, "periodic")
-    evidence = {"receipt": receipt, "prompt": PERIODIC_RECHECK_PROMPT, "answer": "…", "output": stop_result}
+    stop_result = runtime_review_stop(tmp_path, {**receipt, "applyBy": time.time() * 1000 + 30_000}, "machine")
+    evidence = {"receipt": receipt, "prompt": _MACHINE_PROMPT, "answer": "…", "output": stop_result}
     source = pathlib.Path(__file__).resolve().parents[2]
     plugin = tmp_path / "agent-toolkit"
     shutil.copytree(source / ".claude-plugin", plugin / ".claude-plugin")
@@ -329,7 +331,7 @@ def test_only_successful_report_is_delivered(tmp_path: pathlib.Path, failed_rece
     assert result.get("decision") != "block"
 
 
-@pytest.mark.parametrize("recheck", [False, True])
+@pytest.mark.parametrize("machine_turn", [False, True])
 @pytest.mark.parametrize(
     "notification",
     [
@@ -349,7 +351,7 @@ def test_only_successful_report_is_delivered(tmp_path: pathlib.Path, failed_rece
     ],
 )
 def test_wait_reuses_notification_before_starting_another_wait(
-    tmp_path: pathlib.Path, notification: str, recheck: bool
+    tmp_path: pathlib.Path, notification: str, machine_turn: bool
 ) -> None:
     entries = [_human("委譲先の結果を待って。"), _CAPABILITY, *_understood(), *_bash_wait()]
     path = str(tmp_path / "saved-wait")
@@ -436,8 +438,8 @@ def test_wait_reuses_notification_before_starting_another_wait(
         )
     if notification == "repeated":
         entries.append(notice)
-    if recheck:
-        entries.extend(_machine_input("periodic"))
+    if machine_turn:
+        entries.extend(_machine_input("machine"))
     payload = _payload(entries, tmp_path, last_assistant_message="…", background_tasks=[])
     session_state.update_state(
         payload["session_id"],

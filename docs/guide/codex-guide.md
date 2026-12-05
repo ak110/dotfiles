@@ -2,11 +2,12 @@
 
 モデルと接続の設定は、`atk serve`の「設定」からも変更できる。
 
-Codexはagent-toolkitの標準構成に含まれ、単体インストーラーがCodexプラグインと共有スキルを設定する。
+Codexはagent-toolkitの標準構成に含まれる。
+ローカル端末ではdotfiles全体（`update-dotfiles`）がCodexプラグインと共有スキルを設定し、単体インストーラーが設定するのはagent-basicsだけである。
 概要と導入・初回確認は[agent-toolkitのREADME](../../agent-toolkit/README.md)、共通の詳細操作は[agent-toolkit利用ガイド](claude-code-guide.md)を参照。
 本書はCodexに固有の操作と注意をまとめる。
 
-単体インストーラーは既存の`~/.codex/AGENTS.md`を保護するため、dotfiles固有のグローバル`AGENTS.md`と共有リンクを配置しない。
+単体インストーラー（agent-basicsだけを導入する）は既存の`~/.codex/AGENTS.md`を保護するため、dotfiles固有のグローバル`AGENTS.md`と共有リンクを配置しない。
 dotfilesユーザーは`update-dotfiles`または`chezmoi apply`で、Codex向け`AGENTS.md`（dotfilesの個人用の規範）、スキルのリンク、プラグインをまとめて設定する。
 配布される構成と規範の届け方は[architecture-agents-codex.md](../development/architecture-agents-codex.md#codex向けの配布構成)を参照。
 
@@ -63,9 +64,8 @@ Windowsで公式CLIを導入した後は、新しい端末を開いて更新さ�
 Codex向けプラグインは`update-dotfiles`または`chezmoi apply`で更新する。
 通常利用では正規の`ak110-dotfiles`から導入する。
 作業ツリーに表示される`ak110-dotfiles-development`は開発用であり、通常利用のために有効化する必要はない。
-dotfiles全体を導入しない環境では、OSに合う単体インストーラー（`install-claude.sh`・`install-claude.ps1`）がGitHubから正規配布物を取得する。
-単体で取得した配布物のスキルは利用できるが、Codex 0.173.0はこの配布物のagent-toolkitのフックを読み込まない。
-フックを使う環境では、dotfilesの通常更新でCodex向けの配布物を導入する。
+dotfiles全体を導入しない環境では、OSに合う単体インストーラー（`install-claude.sh --basics-only`・`install-claude.ps1 -BasicsOnly`）がGitHubから正規配布物のagent-basicsを取得する。
+agent-toolkitは単体インストーラーで導入できず、Codexへはdotfilesの通常更新で導入する。
 どちらの方法でも明示的に無効にしたプラグインは再有効化しない。
 実行中のセッションは更新前のプラグインを使い続ける。
 更新したプラグインは新しいセッションで使う。

@@ -18,7 +18,7 @@ import pytest
 from agent_toolkit import hook
 from agent_toolkit._atk import run_skill_batch
 from agent_toolkit._common import automated_prompt, session_state, skill_modes
-from agent_toolkit._hooks import progress_self_check, user_prompt_submit
+from agent_toolkit._hooks import progress_self_check
 from agent_toolkit._hooks.notice_text import VERIFICATION_NOTICE_BODY
 from agent_toolkit._testing import fork_runner as _fork_runner
 from agent_toolkit._testing.helpers import _read_state as _read_full_state
@@ -75,37 +75,6 @@ def _notice_bodies(context: str) -> list[str]:
     return bodies
 
 
-def test_notice_bodies_preserves_outer_body_with_reordered_attributes() -> None:
-    first = (
-        '<atk-auto kind="notice" source="user_prompt_submit">\n'
-        '<atk-auto source="inner" kind="notice">内側</atk-auto>\n'
-        "</atk-auto>"
-    )
-    second = '<atk-auto source="user_prompt_submit" kind="notice">\n次\n</atk-auto>'
-    assert _notice_bodies(f"{first}\n{second}") == [
-        '<atk-auto source="inner" kind="notice">内側</atk-auto>',
-        "次",
-    ]
-
-
-@pytest.mark.parametrize(
-    "opening,closing",
-    [
-        ('<other source="agent-toolkit/user_prompt_submit" kind="notice">', "</other>"),
-        ('<agent-toolkit-auto-inserted kind="notice">', "</agent-toolkit-auto-inserted>"),
-        ('<agent-toolkit-auto-inserted source="wrong" kind="notice">', "</agent-toolkit-auto-inserted>"),
-        (
-            '<agent-toolkit-auto-inserted source="agent-toolkit/user_prompt_submit" kind="wrong">',
-            "</agent-toolkit-auto-inserted>",
-        ),
-        ('<agent-toolkit-auto-inserted source="agent-toolkit/user_prompt_submit" kind="notice">', "</other>"),
-    ],
-)
-def test_notice_bodies_rejects_invalid_boundary(opening: str, closing: str) -> None:
-    with pytest.raises(AssertionError):
-        _notice_bodies(f"{opening}\n本文\n{closing}")
-
-
 def _session_title(result: subprocess.CompletedProcess[str]) -> str | None:
     if not result.stdout:
         return None
@@ -140,185 +109,63 @@ def _run_subcommand(
     return _fork_runner.run_script(_SCRIPT, argv=(subcommand,), input=text, env=env)
 
 
-class TestUserConfirmationSkillPrompt:
-    """セッション開始後と会話圧縮後の実ユーザー発話に、確認の手順書の取得を促す注記（撤去済み）を付けない。
-
-    SessionStart、UserPromptSubmit、PostToolUse(Skill)のhookを`hook.py`のサブコマンドから順に起動し、
-    入口の起動の前後、機械注入のターン、圧縮の後のどれでも注記が載らないことを確かめる。
-    """
-
-    _SKILL = "agent-toolkit:atk-mode"
-    _DOCUMENT = "confirm-with-user/SKILL.md"
-
-    @staticmethod
-    def _session_start(
-        source: str, state_dir: pathlib.Path, *, host: str = "claude", extra_env: dict[str, str] | None = None
-    ) -> None:
-        subcommand = "rules_context_codex" if host == "codex" else "rules_context"
-        payload = {"hook_event_name": "SessionStart", "source": source, "session_id": "confirm"}
-        result = _run_subcommand(subcommand, payload, state_dir=state_dir, extra_env=extra_env)
-        assert result.returncode == 0, result.stderr
-
-    @staticmethod
-    def _prompt(prompt: str, state_dir: pathlib.Path, *, host: str = "claude") -> str:
-        payload: dict[str, str] = {"session_id": "confirm", "prompt": prompt}
-        if host == "codex":
-            payload["model"] = "gpt-5"
-        result = _run(payload, state_dir=state_dir)
-        assert result.returncode == 0, result.stderr
-        if not result.stdout:
-            return ""
-        return json.loads(result.stdout)["hookSpecificOutput"].get("additionalContext", "")
-
-    @classmethod
-    def _invoke_skill(cls, state_dir: pathlib.Path) -> None:
-        payload = {"session_id": "confirm", "tool_name": "Skill", "tool_input": {"skill": cls._SKILL}}
-        result = _run_subcommand("posttooluse", payload, state_dir=state_dir)
-        assert result.returncode == 0, result.stderr
-
-    @classmethod
-    def _has_notice(cls, context: str) -> bool:
-        return cls._DOCUMENT in context
-
-    @pytest.mark.parametrize("source", ["startup", "clear", "compact"])
-    def test_claude_notifies_once_per_context(self, source: str, tmp_path: pathlib.Path) -> None:
-        """Claude Codeでもコンテキストごとに起動案内を一度返し、起動の前後とも同じ案内を繰り返さない。"""
-        self._session_start(source, tmp_path)
-        context = self._prompt("表示が変わった原因は何か", tmp_path)
-        assert not self._has_notice(context)
-        assert "起動・全文取得を確認できない" not in context
-        assert "部分表示やパイプ" not in context
-        assert "「起動契機」から「認可を要する操作」" not in context
-        assert "診断より前に" not in context
-        assert not self._has_notice(self._prompt("続けて", tmp_path))
-        self._invoke_skill(tmp_path)
-        assert not self._has_notice(self._prompt("次の依頼", tmp_path))
-
-    def test_compact_after_invocation_prompts_again(self, tmp_path: pathlib.Path) -> None:
-        self._session_start("startup", tmp_path)
-        self._invoke_skill(tmp_path)
-        self._session_start("compact", tmp_path)
-        assert not self._has_notice(self._prompt("続けて", tmp_path))
-
-    @pytest.mark.parametrize("host", ["claude", "codex"])
-    def test_consumed_notice_is_delivered_once_again_after_compact(self, tmp_path, host):
-        self._session_start("startup", tmp_path, host=host)
-        first = self._prompt("依頼", tmp_path, host=host)
-        assert not self._has_notice(first)
-        assert not self._has_notice(self._prompt("続けて", tmp_path, host=host))
-        self._session_start("compact", tmp_path, host=host)
-        restored = self._prompt("次の依頼", tmp_path, host=host)
-        assert not self._has_notice(restored)
-
-        assert first == restored
-        assert not self._has_notice(self._prompt("続けて", tmp_path, host=host))
-
-    @pytest.mark.parametrize("source", ["resume", "fork"])
-    def test_resume_and_fork_keep_state(self, source: str, tmp_path: pathlib.Path) -> None:
-        self._session_start("startup", tmp_path)
-        self._invoke_skill(tmp_path)
-        self._session_start(source, tmp_path)
-        assert not self._has_notice(self._prompt("続けて", tmp_path))
-
-    @pytest.mark.parametrize("host", ["claude", "codex"])
-    @pytest.mark.parametrize(
-        "prompt",
-        [
-            "<task-notification>完了</task-notification>",
-            '<atk-auto source="process-loop" kind="goal">\n継続\n</atk-auto>',
-            f"{user_prompt_submit.PERIODIC_RECHECK_MARKER}\n稼働状況を確認する。",
-        ],
+def test_usage_limit_resume_prompt_is_machine_injected(
+    tmp_path: pathlib.Path, host_environ: Callable[[], dict[str, str]]
+) -> None:
+    module = _SCRIPTS_DIR.parent / "hooks" / "usage_limit_resume.ts"
+    script = tmp_path / "usage-limit-prompt.mjs"
+    script.write_text(
+        "const {usageLimitResumePrompt} = await import(process.argv[2]);\n"
+        "process.stdout.write(usageLimitResumePrompt(process.argv[3]));\n",
+        encoding="utf-8",
     )
-    def test_machine_injected_turn_neither_receives_nor_consumes(self, prompt: str, tmp_path: pathlib.Path, host: str) -> None:
-        self._session_start("startup", tmp_path, host=host)
-        assert not self._has_notice(self._prompt(prompt, tmp_path, host=host))
-        context = self._prompt("依頼", tmp_path, host=host)
-        assert not self._has_notice(context)
-        assert "診断より前に" not in context
-
-    def test_usage_limit_resume_prompt_is_machine_injected(
-        self, tmp_path: pathlib.Path, host_environ: Callable[[], dict[str, str]]
-    ) -> None:
-        module = _SCRIPTS_DIR.parent / "hooks" / "usage_limit_resume.ts"
-        script = tmp_path / "usage-limit-prompt.mjs"
-        script.write_text(
-            "const {usageLimitResumePrompt} = await import(process.argv[2]);\n"
-            "process.stdout.write(usageLimitResumePrompt(process.argv[3]));\n",
-            encoding="utf-8",
-        )
-        generated = subprocess.run(
-            ["node", str(script), module.as_uri(), str(_SCRIPTS_DIR.parent)],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            timeout=30,
-            env=host_environ(),
-            check=False,
-        )
-        assert generated.returncode == 0, generated.stderr
-        assert generated.stdout.startswith('<atk-auto source="usage-limit-resume" kind="notice">\n')
-        document = _SCRIPTS_DIR.parent / "skills/report-to-user/references/usage-limit.md"
-        assert document.is_file()
-        assert json.dumps(str(document), ensure_ascii=False) in generated.stdout
-        self._session_start("startup", tmp_path)
-        before = _read_state(tmp_path, "confirm")
-        assert not self._has_notice(self._prompt(generated.stdout, tmp_path))
-        assert _read_state(tmp_path, "confirm").get("last_user_prompt_at") == before.get("last_user_prompt_at")
-        assert not self._has_notice(self._prompt("依頼", tmp_path))
-
-    def test_delegated_session_start_does_not_mark(self, tmp_path: pathlib.Path) -> None:
-        self._session_start("startup", tmp_path, extra_env={"AGENT_TOOLKIT_DELEGATED_SESSION": "1"})
-        assert not self._has_notice(self._prompt("依頼", tmp_path))
-
-    def test_user_typed_skill_command_clears(self, tmp_path: pathlib.Path) -> None:
-        self._session_start("startup", tmp_path)
-        assert not self._has_notice(self._prompt(f"/{self._SKILL}", tmp_path))
-        assert not self._has_notice(self._prompt("依頼", tmp_path))
-
-    @pytest.mark.parametrize("source", ["startup", "clear", "compact"])
-    def test_codex_notifies_once_per_context(self, source: str, tmp_path: pathlib.Path) -> None:
-        """CodexではSkillの起動を観測できないため、コンテキスト1つにつき最初の実ユーザー発話へ1回だけ返す。"""
-        self._session_start(source, tmp_path, host="codex")
-        context = self._prompt("表示が変わった原因は何か", tmp_path, host="codex")
-        assert not self._has_notice(context)
-        assert "診断より前に" not in context
-        assert not self._has_notice(self._prompt("続けて", tmp_path, host="codex"))
+    generated = subprocess.run(
+        ["node", str(script), module.as_uri(), str(_SCRIPTS_DIR.parent)],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=30,
+        env=host_environ(),
+        check=False,
+    )
+    assert generated.returncode == 0, generated.stderr
+    assert generated.stdout.startswith('<atk-auto source="usage-limit-resume" kind="notice">\n')
+    document = _SCRIPTS_DIR.parent / "skills/report-to-user/references/usage-limit.md"
+    assert document.is_file()
+    assert json.dumps(str(document), ensure_ascii=False) in generated.stdout
+    result = _run({"session_id": "usage-limit", "prompt": generated.stdout}, state_dir=tmp_path)
+    assert result.returncode == 0, result.stderr
+    assert "発話の理解" not in result.stdout
 
 
 class TestMachineInjectedTurn:
     @staticmethod
     @pytest.mark.parametrize(
-        ("payload_extra", "prompt", "env_extra"),
+        ("payload_extra", "prompt"),
         [
-            ({"source": "system"}, "状況を確認する。", {}),
-            ({}, f"{user_prompt_submit.PERIODIC_RECHECK_MARKER}\n稼働状況を確認する。", {}),
+            ({"source": "system"}, "状況を確認する。"),
             (
                 {},
                 '<agent-toolkit-auto-inserted source="agent-toolkit/periodic-recheck" kind="periodic-recheck">\n確認する。',
-                {},
             ),
-            ({}, "<task-notification>完了</task-notification>", {}),
+            ({}, "<task-notification>完了</task-notification>"),
             (
                 {},
                 '<agent-toolkit-auto-inserted source="agent-toolkit/process-loop" kind="goal">'
                 "継続</agent-toolkit-auto-inserted>",
-                {},
             ),
             (
                 {},
                 '<agent-toolkit-auto-inserted source="agent-toolkit/agents-server" kind="agent-delivery">'
                 "委譲指示</agent-toolkit-auto-inserted>",
-                {},
             ),
         ],
     )
     def test_no_notice_and_no_timestamp(
         payload_extra: dict,
         prompt: str,
-        env_extra: dict,
         tmp_path: pathlib.Path,
     ) -> None:
-        del env_extra
         sid = "machine-injected"
         result = _run({"session_id": sid, "prompt": prompt, **payload_extra}, state_dir=tmp_path)
 
@@ -328,7 +175,6 @@ class TestMachineInjectedTurn:
             context = json.loads(result.stdout)["hookSpecificOutput"].get("additionalContext", "")
         assert VERIFICATION_NOTICE_BODY not in context
         assert "発話の理解" not in context
-        assert _read_state(tmp_path, sid).get("last_user_prompt_at") is None
 
     @staticmethod
     def test_source_user_keeps_current_behavior(tmp_path: pathlib.Path) -> None:
@@ -338,13 +184,14 @@ class TestMachineInjectedTurn:
         assert result.returncode == 0
         context = json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]
         assert context.count("<atk-auto ") == 1 and "発話の理解" in context
-        assert _read_state(tmp_path, sid).get("last_user_prompt_at") is None
+        evidence = _read_state(tmp_path, sid)["termination_evidence"]
+        assert evidence["inputs"][evidence["last_input"]]["text"] == "通常の入力"
 
     @staticmethod
     def test_normal_prompt_after_machine_turn_keeps_context_notice(tmp_path: pathlib.Path) -> None:
         sid = "machine-then-user"
         _run(
-            {"session_id": sid, "prompt": f"{user_prompt_submit.PERIODIC_RECHECK_MARKER}\n確認する。"},
+            {"session_id": sid, "prompt": '<atk-auto source="progress-self-check" kind="notice">\n確認する。'},
             state_dir=tmp_path,
         )
         result = _run({"session_id": sid, "prompt": "実際の依頼"}, state_dir=tmp_path)
@@ -718,7 +565,6 @@ class TestExampleScopeNotice:
         ("extra", "prompt_prefix", "env"),
         [
             pytest.param({"source": "system"}, "", {}, id="source"),
-            pytest.param({}, f"{user_prompt_submit.PERIODIC_RECHECK_MARKER}\n", {}, id="periodic-recheck"),
             pytest.param({}, "", {"AGENT_TOOLKIT_DELEGATED_SESSION": "1"}, id="delegated"),
             pytest.param({}, "<task-notification>", {}, id="task-notification"),
             pytest.param({}, '<atk-auto source="test" kind="goal">\n', {}, id="automated-prompt"),

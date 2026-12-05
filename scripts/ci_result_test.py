@@ -27,7 +27,7 @@ def test_required_check_result(
     environment = {
         **host_environ(),
         "OWNS": owns,
-        "OWNER_REASON": "同期pushの非所有run",
+        "OWNER_REASON": "release PRの非所有run",
         "NEEDS": json.dumps({"common-ci-owner": {"result": "success"}, job: {"result": result}}),
         "PYTHONIOENCODING": "utf-8",
     }
@@ -99,33 +99,19 @@ def _workflow_job_names() -> set[str]:
     ],
 )
 def test_master_reuses_only_a_complete_owner_attempt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, evidence: str) -> None:
-    project, second = "example/dotfiles", "develop-sha"
+    project, second = "example/dotfiles", "release-sha"
     run = {
         "id": 21,
         "run_attempt": 2,
         "status": "completed",
         "conclusion": "success",
         "head_sha": second,
-        "head_branch": "develop",
+        "head_branch": "release/2026-12-05-08",
         "event": "push",
         "head_repository": {"full_name": project},
         "html_url": "https://example.org/actions/runs/21",
     }
-    jobs: list[dict[str, Any]] = [
-        {"name": name, "status": "completed", "conclusion": "success", "steps": []} for name in _workflow_job_names()
-    ]
-    selected = {
-        "browser-e2e (1/2)": "ブラウザーE2Eの実行",
-        "browser-e2e (2/2)": "ブラウザーE2Eの実行",
-        "pytest (3.15, 1/2)": "Python 3.15 pytest 直下",
-        "pytest (3.15, 2/2)": "Python 3.15 pytest 直下",
-        "rust-lint": "Rust検証の実行",
-    }
-    for job in jobs:
-        if job["name"] == "plugin-version" or job["name"].startswith("statusline-build ("):
-            job["conclusion"] = "skipped"
-        if step := selected.get(job["name"]):
-            job["steps"] = [{"name": step, "conclusion": "success"}]
+    jobs = _complete_owner_jobs()
     unix_job = next(job for job in jobs if job["name"] == "test-linux")
     if evidence.startswith("unexpanded-"):
         jobs[:] = [job for job in jobs if not job["name"].startswith("statusline-build (")]
@@ -184,7 +170,7 @@ def test_master_reuses_only_a_complete_owner_attempt(tmp_path: Path, monkeypatch
 
     def pages(path: str, key: str) -> list[dict[str, Any]]:
         if key == "workflow_runs":
-            assert path.startswith(f"repos/{project}/actions/workflows/ci.yaml/runs?branch=develop&event=push&")
+            assert path.startswith(f"repos/{project}/actions/workflows/ci.yaml/runs?event=push&")
             assert f"head_sha={second}" in path
             return [run]
         assert path == f"repos/{project}/actions/runs/21/attempts/2/jobs?per_page=100"
@@ -196,6 +182,25 @@ def test_master_reuses_only_a_complete_owner_attempt(tmp_path: Path, monkeypatch
     ci_owner.main()
     reuses = evidence in {"complete", "observed-attempt", "unexpanded-skipped"}
     assert output.read_text(encoding="utf-8").splitlines()[0] == f"owns={str(not reuses).lower()}"
+
+
+def _complete_owner_jobs() -> list[dict[str, Any]]:
+    jobs: list[dict[str, Any]] = [
+        {"name": name, "status": "completed", "conclusion": "success", "steps": []} for name in _workflow_job_names()
+    ]
+    selected = {
+        "browser-e2e (1/2)": "ブラウザーE2Eの実行",
+        "browser-e2e (2/2)": "ブラウザーE2Eの実行",
+        "pytest (3.15, 1/2)": "Python 3.15 pytest 直下",
+        "pytest (3.15, 2/2)": "Python 3.15 pytest 直下",
+        "rust-lint": "Rust検証の実行",
+    }
+    for job in jobs:
+        if job["name"] == "plugin-version" or job["name"].startswith("statusline-build ("):
+            job["conclusion"] = "skipped"
+        if step := selected.get(job["name"]):
+            job["steps"] = [{"name": step, "conclusion": "success"}]
+    return jobs
 
 
 def _owner_input(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sha: str) -> Path:
@@ -219,8 +224,8 @@ def test_master_ci_reuse_requires_a_same_tree_two_parent_merge(
     commit_all(repository, "initial")
     base = run_git(repository, "branch", "--show-current").stdout.strip()
     run_git(repository, "switch", "-c", "for-ci")
-    (repository / "tracked").write_text("develop\n", encoding="utf-8")
-    commit_all(repository, "develop")
+    (repository / "tracked").write_text("release\n", encoding="utf-8")
+    commit_all(repository, "release")
     second = run_git(repository, "rev-parse", "HEAD").stdout.strip()
     if case != "single-parent":
         run_git(repository, "switch", base)
@@ -233,12 +238,47 @@ def test_master_ci_reuse_requires_a_same_tree_two_parent_merge(
         commit_all(repository, "merge")
     queried = []
 
-    def runs(_repository: str, _branch: str, sha: str) -> list[dict[str, Any]]:
+    def runs(_repository: str, sha: str) -> list[dict[str, Any]]:
         queried.append(sha)
         return []
 
     output = _owner_input(tmp_path, monkeypatch, run_git(repository, "rev-parse", "HEAD").stdout.strip())
-    monkeypatch.setattr(ci_owner, "_matching_push_runs", runs)
+    monkeypatch.setattr(ci_owner, "_push_runs", lambda repository, sha, _prefix: runs(repository, sha))
     ci_owner.main()
     assert output.read_text(encoding="utf-8").splitlines()[0] == "owns=true"
     assert queried == ([second] if case == "same-tree" else [])
+
+
+@pytest.mark.parametrize("candidate", ["success", "failure", "other-branch", "absent"])
+def test_develop_reuses_the_candidate_run_of_the_same_commit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, candidate: str
+) -> None:
+    project, sha = "example/dotfiles", "a" * 40
+    run = {
+        "id": 31,
+        "run_attempt": 1,
+        "status": "completed",
+        "conclusion": "failure" if candidate == "failure" else "success",
+        "head_sha": sha,
+        "head_branch": "feature/x" if candidate == "other-branch" else "ci-candidate/aaaaaaaaaaaa",
+        "event": "push",
+        "head_repository": {"full_name": project},
+        "html_url": "https://example.org/actions/runs/31",
+    }
+    jobs = _complete_owner_jobs()
+
+    def pages(path: str, key: str) -> list[dict[str, Any]]:
+        if key == "workflow_runs":
+            assert f"head_sha={sha}" in path
+            return [] if candidate == "absent" else [run]
+        assert path == f"repos/{project}/actions/runs/31/attempts/1/jobs?per_page=100"
+        return jobs
+
+    monkeypatch.setattr(ci_owner, "_paginated", pages)
+    output = _owner_input(tmp_path, monkeypatch, sha)
+    monkeypatch.setenv("GITHUB_REF", "refs/heads/develop")
+    ci_owner.main()
+    lines = output.read_text(encoding="utf-8").splitlines()
+    assert lines[0] == f"owns={str(candidate != 'success').lower()}"
+    if candidate == "success":
+        assert "統合候補のCI https://example.org/actions/runs/31" in lines[1]

@@ -9,7 +9,6 @@ import pytest
 from agent_toolkit import atk  # noqa: E402  # pylint: disable=wrong-import-position
 from agent_toolkit._atk.wi import bulk as remove_all  # noqa: E402  # pylint: disable=wrong-import-position
 from agent_toolkit._atk.wi import sync as _wi_sync
-from agent_toolkit._atk.wi.layout import entry_state_of
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.git_fakes import make_outside_worktree_fake as _make_outside_worktree_fake  # noqa: E402
 from agent_toolkit._testing.wi_entry_files import entry_path as _test_entry_path
@@ -624,27 +623,6 @@ class TestRemoveAllConcurrentChanges:
         assert added.exists()
         assert commits == [("chore: remove 1 entry", ["2026/10/original.md"])]
         assert "確認後に変更されたため削除しません" not in capsys.readouterr().out
-
-    def test_removes_only_unchanged_entry_of_two(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        tmp_path: pathlib.Path,
-        capsys: pytest.CaptureFixture[str],
-    ) -> None:
-        notes = _setup_notes(tmp_path)
-        unchanged = _write_entry(notes, "inbox", "unchanged.md")
-        changed = _write_entry(notes, "inbox", "changed.md")
-        commits: list[tuple[str, list[str]]] = []
-        _patch_storage(monkeypatch, commits, on_pull=_PullTracker(_change_action("move", changed), at_call=2))
-        monkeypatch.setattr(sys, "stdin", _TtyInput("yes\n"))
-
-        assert _run_main(["wi", "rm", "--all", "--target-repo", "github.com/example/foo"], tmp_path) == 0
-
-        assert not unchanged.exists()
-        assert _test_entry_path(notes, "changed.md").exists()
-        assert entry_state_of(_test_entry_path(notes, "changed.md")) == "processing"
-        assert commits == [("chore: remove 1 entry", ["2026/10/unchanged.md"])]
-        assert "警告: 確認後に変更されたため削除しない: changed.md\n次の操作: " in capsys.readouterr().out
 
 
 class TestRemoveAllSkipPull:

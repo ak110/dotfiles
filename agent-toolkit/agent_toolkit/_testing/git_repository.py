@@ -92,3 +92,24 @@ def commit_all(repository: pathlib.Path, message: str, *, env: Mapping[str, str]
     run_git(repository, "add", "-A", env=env)
     run_git(repository, "commit", "--quiet", "--allow-empty", "-m", message, env=env)
     return git_output(repository, "rev-parse", "HEAD")
+
+
+def diverging_resolutions(repository: pathlib.Path) -> tuple[str, str]:
+    """同じ2つの親を、競合を別々に解消してmergeした2つのcommitを作り、HEADを2つ目にする。
+
+    内容の差は解消（mergeのcommit）だけにある。2つのcommitを作った順に返す。  pyfltr: allow-comment
+    """
+    base = git_output(repository, "rev-parse", "HEAD")
+    run_git(repository, "checkout", "--quiet", "-b", "resolution-one", base)
+    (repository / "resolved.txt").write_text("one\n", encoding="utf-8")
+    first_parent = commit_all(repository, "feat: 一方")
+    run_git(repository, "checkout", "--quiet", "-b", "resolution-two", base)
+    (repository / "resolved.txt").write_text("two\n", encoding="utf-8")
+    second_parent = commit_all(repository, "feat: 他方")
+    merges = []
+    for resolution in ("first resolution", "second resolution"):
+        run_git(repository, "checkout", "--quiet", "--detach", first_parent)
+        run_git(repository, "merge", "--quiet", "--no-ff", "--no-edit", second_parent, check=False)
+        (repository / "resolved.txt").write_text(resolution + "\n", encoding="utf-8")
+        merges.append(commit_all(repository, f"merge: {resolution}"))
+    return merges[0], merges[1]

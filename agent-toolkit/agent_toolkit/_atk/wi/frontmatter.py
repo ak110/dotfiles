@@ -1,8 +1,9 @@
 import pathlib
 import typing
 
+from agent_toolkit._atk.wi.constants import WI_LEASE_KEY, WI_STATE_PROCESSING
 from agent_toolkit._common import frontmatter
-from agent_toolkit._common.frontmatter import normalize_newlines, serialize_frontmatter
+from agent_toolkit._common.frontmatter import normalize_newlines
 
 __all__ = [
     "decode_entry_text",
@@ -17,6 +18,17 @@ _TYPED_KEYS = frozenset({"queue_schedule", "important"})
 
 def parse_frontmatter(text: str) -> tuple[dict[str, typing.Any], str] | None:
     return frontmatter.parse_frontmatter(text, typed_keys=_TYPED_KEYS)
+
+
+def serialize_frontmatter(data: typing.Mapping[str, typing.Any], body: str) -> str:
+    """WIを保存する唯一の書き出しで、processing以外の項目からリースを削除する。
+
+    状態を変える経路ごとにリースを消すと、消し忘れた経路で役目を終えたリースが残る。
+    pyfltr: allow-comment
+    """
+    if data.get("state") != WI_STATE_PROCESSING and WI_LEASE_KEY in data:
+        data = {key: value for key, value in data.items() if key != WI_LEASE_KEY}
+    return frontmatter.serialize_frontmatter(data, body)
 
 
 def decode_entry_text(data: bytes) -> str:

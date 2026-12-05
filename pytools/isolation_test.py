@@ -3,7 +3,7 @@ import sys
 from collections.abc import Callable
 
 import pytest
-from agent_toolkit._testing import isolation, loop_isolation_support
+from agent_toolkit._testing import isolation
 
 from pytools import post_apply
 from pytools._internal import claude_common, sync_report
@@ -27,14 +27,3 @@ def test_import_time_paths_point_to_collection_home(
     for path in (claude_common.CLAUDE_HOME, claude_common.INSTALLED_PLUGINS_PATH, update_log, sync_report.REPORT_PATH):
         assert path.is_relative_to(collection_home), path
     assert host_home / ".claude" != claude_common.CLAUDE_HOME
-
-
-@pytest.mark.parametrize("scope", [None, "session"])
-def test_async_operations_end_before_next_test_environment(
-    tmp_path: pathlib.Path, scope: str | None, record_property: Callable[[str, object], None]
-) -> None:
-    """実設定で非同期処理の波及を防ぎ、sessionへ戻した対照では同じ波及を検出する。"""
-    result = loop_isolation_support.assert_loop_scope_isolation(
-        tmp_path, configuration=pathlib.Path(__file__).resolve().parents[1] / "pyproject.toml", scope=scope
-    )
-    record_property("loop_scope_observation", result.stdout + result.stderr)

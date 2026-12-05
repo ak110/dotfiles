@@ -6,7 +6,7 @@
 
 引き継ぎ・全体作業契約から処理対象と担当が載る選定YAMLの絶対パスと対象の系統を復元する。
 割当の有無はそのYAMLから判断し、キューが `inbox` であるだけで未割当とみなさない。
-照合は `agent-toolkit:process-wi/references/process-wi-all-repos.md`「開始と振り分け」で取り込み契機ごとに行う全対象共通の `atk wi pull` が成功した後、その系統を追跡するworktreeで行う。
+照合は取り込み契機ごとに行う全対象共通の `atk wi pull` が成功した後、その系統を追跡するworktreeで行う。
 対象ごとに同期し直さない。
 共通の同期に失敗したら失敗を記録し、未割当0件と判断せず、同期の復旧後に照合する。
 枠が空いた時や新着を取り込む時も、先行群があれば通常レーンを起動する前に `atk status --selection-file <選定原本の絶対パス>` で先行群の公開状況と復旧先を確かめる。
@@ -18,7 +18,7 @@ atk run-script pick-wi-check -- <選定原本の絶対パス> --work-dir <対象
 
 - 配分延期の理由と見直し条件を既存の引き継ぎなどに記録していれば、`--deferral-record <記録の絶対パス>`も渡し、結果の対象名と記録を照合する。
   照合のために別の記録は作らず、未記録でも着手可能な未割当は候補に残す。
-- `agent-toolkit:process-wi/references/progress-evidence.md`「処理の妨げを解消するWI」で先行の根拠を照合し、残りはWI名の古い順に確かめる。
+- `agent-toolkit:process-wi/references/orchestration.md`で先行の根拠を照合し、残りはWI名の古い順に確かめる。
   枠や本文訂正などで見送る場合は、理由と解除条件を残し、次の取り込み契機に見直す。
   照合結果だけで担当を起動せず、割当は通常どおり選定・採否・空き枠を確かめて決める。
 - 結果の `type: uwi` は回答済みUWIである。
@@ -44,7 +44,7 @@ atk run-script pick-wi-check -- <選定原本の絶対パス> --work-dir <対象
 ## 中断と終了
 
 - `abort`による中断要求の通知かユーザーの中断を受けたら、新たな対象の選定を止め、書き込み担当と公開の結果を回収し、未達の工程を記録して完了報告後に終了する。
-  終了時に続ける範囲はユーザーの明示した指示と`agent-toolkit:process-wi/references/process-wi-publishing-execution.md`「完了報告と終了」の中断時の扱いで決める。
+  終了時に続ける範囲はユーザーの明示した指示と`agent-toolkit:process-wi/references/publishing.md`の中断時の扱いで決める。
   未commitの成果を持つレーン担当には、終了の前にWIごとの退避を指示する。
   WIと変更の対応を知るのはレーン担当であり、レーン単位にまとめると再開する担当が各WIの成果を推定し直すためである。
   - レーン担当は、WIごとに本文へ`WI: <ファイル名>`の行を持つ一時commitを作る。

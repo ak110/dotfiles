@@ -35,7 +35,7 @@ from _test_helpers import (
 _RELEASE_PULL_REQUEST_CONDITIONS = (
     "github.event_name == 'pull_request'",
     "github.event.pull_request.head.repo.full_name == github.repository",
-    "github.head_ref == 'develop'",
+    "startsWith(github.head_ref, 'release/')",
     "github.base_ref == 'master'",
 )
 
@@ -97,9 +97,9 @@ def test_common_jobs_share_owner_output(workflow_data: dict[str, object]) -> Non
                     assert checked.get("if") == _OWNS, checked
                     junit = " && steps.pytest.outputs.junit != ''" if " junit " in command else ""
                     expected = f"${{{{ failure() && steps.{checked['id']}.outcome == 'failure'{junit} }}}}"
-                elif job_name == "pytest-root":
+                elif job_name in {"pytest-root", "pytest-toolkit"}:
                     if step.get("id") == "impact-history":
-                        expected += " && github.event_name == 'push' && matrix.shard == '1/1'"
+                        expected += " && needs.common-ci-owner.outputs.pytest_impact == 'true'"
                     elif action.startswith("actions/cache/save@"):
                         expected += " && steps.pytest.outputs.impact_baseline == 'true'"
                 assert step.get("if") == expected, step
@@ -108,7 +108,8 @@ def test_common_jobs_share_owner_output(workflow_data: dict[str, object]) -> Non
     assert "common-ci-owner" not in str(version.get("needs", ""))
     assert version["if"] == (
         "always() && ((github.event_name == 'pull_request' && github.base_ref == 'master') || "
-        "(github.event_name == 'push' && github.ref == 'refs/heads/develop'))"
+        "(github.event_name == 'push' && (github.ref == 'refs/heads/develop' || "
+        "startsWith(github.ref, 'refs/heads/release/'))))"
     )
     assert workflow_data["concurrency"] == {
         "group": (
@@ -123,96 +124,71 @@ class _WorkflowRunsResponse(io.BytesIO):
     headers: typing.ClassVar[dict[str, str]] = {}
 
 
+def _run_owner_judgment(
+    workflow_data: dict[str, object], tmp_path: Path, monkeypatch: pytest.MonkeyPatch, environment: dict[str, str]
+) -> dict[str, str]:
+    job = workflow_mapping(workflow_jobs(workflow_data)["common-ci-owner"])
+    step = next(step for step in workflow_steps(job) if step.get("id") == "owner")
+    script_path = tmp_path / "owner.py"
+    script_path.write_text(workflow_step_source(step), encoding="utf-8")
+    output = tmp_path / "output"
+    for key, value in {
+        "GITHUB_REPOSITORY": "ak110/dotfiles",
+        "GITHUB_API_URL": "https://api.github.com",
+        "GH_TOKEN": "test-token",
+        "GITHUB_OUTPUT": str(output),
+        **environment,
+    }.items():
+        monkeypatch.setenv(key, value)
+    runpy.run_path(str(script_path), run_name="__main__")
+    return dict(line.split("=", 1) for line in output.read_text(encoding="utf-8").splitlines())
+
+
+class _EmptyRunsResponse(io.BytesIO):
+    headers: typing.ClassVar[dict[str, str]] = {}
+
+
 @pytest.mark.parametrize(
-    ("event", "branch", "release_pr", "run_state", "expected_owns"),
+    ("event", "branch", "release_pr", "expected_owns"),
     [
-        ("push", "develop", False, "queued", False),
-        ("push", "develop", False, "in_progress", False),
-        ("push", "develop", False, "success", False),
-        ("push", "develop", False, "failure", True),
-        ("push", "develop", False, "cancelled", True),
-        ("push", "develop", False, "none", True),
-        ("push", "develop", False, "api-error", True),
-        ("push", "develop", False, "wrong-sha", True),
-        ("push", "develop", False, "wrong-repo", True),
-        ("push", "develop", False, "wrong-branch", True),
-        ("push", "develop", False, "wrong-event", True),
-        ("push", "master", False, "success", True),
-        ("push", "feature", False, "success", True),
-        ("pull_request", "develop", True, "none", False),
-        ("pull_request", "feature", False, "none", True),
-        ("pull_request", "develop", False, "none", True),
+        ("push", "develop", False, True),
+        ("push", "release/2026-12-05-08", False, True),
+        ("push", "feature", False, True),
+        ("pull_request", "release/2026-12-05-08", True, False),
+        ("pull_request", "feature", False, True),
     ],
 )
-def test_common_ci_owner_runs_workflow_judgment(
+def test_common_ci_owner_assigns_release_pr_to_release_push(
     workflow_data: dict[str, object],
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
     event: str,
     branch: str,
     *,
     release_pr: bool,
-    run_state: str,
     expected_owns: bool,
 ) -> None:
-    """実判定へREST応答を与え、同期push・通常push・PR・照会失敗の出力を確かめる。
-
-    応答fieldはGitHub REST list-workflow-runs-for-a-workflowの公開schemaに従う。
-    """
-    job = workflow_mapping(workflow_jobs(workflow_data)["common-ci-owner"])
-    step = next(step for step in workflow_steps(job) if step.get("id") == "owner")
-    script = workflow_step_source(step)
-    script_path = tmp_path / "owner.py"
-    script_path.write_text(script, encoding="utf-8")
-    output = tmp_path / "output"
-    for key, value in {
-        "GITHUB_EVENT_NAME": event,
-        "GITHUB_REF": f"refs/heads/{branch}",
-        "GITHUB_REPOSITORY": "ak110/dotfiles",
-        "GITHUB_SHA": "a" * 40,
-        "GITHUB_API_URL": "https://api.github.com",
-        "GH_TOKEN": "test-token",
-        "RELEASE_PULL_REQUEST": str(release_pr).lower(),
-        "GITHUB_OUTPUT": str(output),
-    }.items():
-        monkeypatch.setenv(key, value)
-    requests: list[str] = []
-
     def urlopen(request: urllib.request.Request, **_kwargs: object) -> io.BytesIO:
-        requests.append(request.full_url)
-        parsed = urllib.parse.urlsplit(request.full_url)
-        assert parsed.path == "/repos/ak110/dotfiles/actions/workflows/ci.yaml/runs"
-        assert urllib.parse.parse_qs(parsed.query) == {
-            "branch": ["master"],
-            "event": ["push"],
-            "head_sha": ["a" * 40],
-            "per_page": ["100"],
-        }
-        if run_state == "api-error":
-            raise urllib.error.URLError("API unavailable")
-        run = {
-            "head_sha": "b" * 40 if run_state == "wrong-sha" else "a" * 40,
-            "head_branch": "feature" if run_state == "wrong-branch" else "master",
-            "head_repository": {"full_name": "other/repo" if run_state == "wrong-repo" else "ak110/dotfiles"},
-            "event": "pull_request" if run_state == "wrong-event" else "push",
-            "status": run_state if run_state in {"queued", "in_progress"} else "completed",
-            "conclusion": run_state if run_state in {"success", "failure", "cancelled"} else "success",
-            "html_url": "https://github.com/ak110/dotfiles/actions/runs/123",
-        }
-        return _WorkflowRunsResponse(json.dumps({"workflow_runs": [] if run_state == "none" else [run]}).encode())
+        if (event, branch) != ("push", "develop"):
+            raise AssertionError(f"master・develop以外のpushとPRはAPIを照会しない: {request.full_url}")
+        assert "head_sha=" + "a" * 40 in request.full_url
+        return _EmptyRunsResponse(b'{"workflow_runs": []}')
 
     monkeypatch.setattr(urllib.request, "urlopen", urlopen)
-    runpy.run_path(str(script_path), run_name="__main__")
-    if run_state == "api-error":
-        diagnostic = capsys.readouterr().out
-        assert "他のCIの成功を確認できないため、このrunで共通検証を実行する: URLError" in diagnostic
-        assert "::warning::" not in diagnostic
-    values = dict(line.split("=", 1) for line in output.read_text(encoding="utf-8").splitlines())
+    values = _run_owner_judgment(
+        workflow_data,
+        tmp_path,
+        monkeypatch,
+        {
+            "GITHUB_EVENT_NAME": event,
+            "GITHUB_REF": f"refs/heads/{branch}",
+            "GITHUB_SHA": "a" * 40,
+            "RELEASE_PULL_REQUEST": str(release_pr).lower(),
+        },
+    )
     assert values["owns"] == str(expected_owns).lower()
-    assert bool(requests) == (event == "push" and branch == "develop")
     if not expected_owns:
-        assert ("develop branch" if release_pr else "/actions/runs/123") in values["reason"]
+        assert "release branch" in values["reason"]
 
 
 @pytest.mark.parametrize(
@@ -288,6 +264,8 @@ def test_common_ci_release_boundary(
         ("docs/development/note.md", "push", "feature", "first", (True, True)),
         ("docs/development/note.md", "push", "develop", "normal", (True, True)),
         ("docs/development/note.md", "push", "master", "normal", (True, True)),
+        ("docs/development/note.md", "push", "release/2026-12-05-08", "normal", (True, True)),
+        ("docs/development/note.md", "push", "ci-candidate/0123456789ab", "normal", (True, True)),
         ("docs/development/note.md", "pull_request", "feature", "pr-base", (False, False)),
         ("docs/development/note.md", "pull_request", "feature", "missing-pr-base", (True, True)),
         ("docs/development/note.md", "push", "feature", "branch-history", (True, False)),
@@ -373,9 +351,12 @@ def test_ci_scope_runs_real_workflow_selection(
     )
     assert result.returncode == 0, result.stderr
     values = dict(line.split("=", 1) for line in output.read_text(encoding="utf-8").splitlines())
-    assert set(values) == {"rust", "browser", "scope_reason"}
+    assert set(values) == {"rust", "browser", "pytest_impact", "scope_reason"}
     assert values["rust"] in {"true", "false"} and values["browser"] in {"true", "false"}
     assert (values["rust"] == "true", values["browser"] == "true") == expected
+    # 影響選択を使うのは、統合先・公開・統合候補以外の作業ブランチへのpushだけ。  pyfltr: allow-comment
+    integration = branch in {"develop", "master"} or branch.startswith(("release/", "ci-candidate/"))
+    assert values["pytest_impact"] == str(event == "push" and not integration).lower()
     assert values["scope_reason"] and values["scope_reason"] in result.stdout
     print(
         json.dumps(

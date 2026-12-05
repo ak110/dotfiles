@@ -21,7 +21,6 @@ from claude_agent_sdk._internal.query import Query
 from claude_agent_sdk._internal.transport.subprocess_cli import SubprocessCLITransport
 
 from agent_toolkit._agents_server import (
-    agents_wait,
     claude,
     manager_resume,
     result_projection,
@@ -31,6 +30,8 @@ from agent_toolkit._agents_server import (
     shared_roots,
     state,
     status_file,
+    wait_journal,
+    wait_output,
     wait_output_tracking,
 )
 from agent_toolkit._agents_server import codex as codex_backend
@@ -198,7 +199,7 @@ async def test_wait_delivers_child_session_result_without_kill(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("case", ["foreground-delivered", "consumed", "published", "old-turn", "other-parent", "legacy"])
+@pytest.mark.parametrize("case", ["delivered", "not-journaled", "old-turn", "other-parent", "no-turn"])
 async def test_shared_wait_delivery_releases_tracking(monkeypatch, tmp_path, case):
     async with _delegate_with_child_writer(monkeypatch, tmp_path) as (manager, backend, delegate, child_writer):
         child = "grandchild"
@@ -207,22 +208,17 @@ async def test_shared_wait_delivery_releases_tracking(monkeypatch, tmp_path, cas
         session_registry.publish(child, state=session_registry.PublicationState.RESULT_COMPLETED, cwd=str(tmp_path), turn_seq=2)
         session_registry.release(child, reason="stopped")
         parent = "different-parent" if case == "other-parent" else delegate.session_id
-        directory = shared_layout.status_directory("root-session", tmp_path) / "wait-results" / f"{parent}.json"
-        directory.mkdir(parents=True)
-        receipt = {
-            "run_id": "wait-run",
-            "status": "foreground-delivered" if case in {"old-turn", "other-parent", "legacy"} else case,
-            "targets": [child],
-            "output": json.dumps({"status": "completed", "session_id": child}),
-            "exit_code": 0,
-        }
-        if case != "legacy":
-            receipt["result_turns"] = {child: 1 if case == "old-turn" else 2}
-        (directory / "wait-run.json").write_text(json.dumps(receipt), encoding="utf-8")
+        row: dict[str, object] = {"status": "completed", "session_id": child}
+        if case != "no-turn":
+            row["turn_seq"] = 1 if case == "old-turn" else 2
+        if case != "not-journaled":
+            wait_journal.record(
+                "root-session", [([f"end:{child}:2:2026-12-04T00:00:00+00:00"], row)], recipient=parent, state_root=tmp_path
+            )
 
         response = await manager.wait()
         assert response["status"] == "completed" and response["agent_message"] == "担当の最終結果"
-        if case in {"foreground-delivered", "consumed"}:
+        if case == "delivered":
             assert "error" not in response
         else:
             assert response["error"] == {"unobservedSessions": [child]}
@@ -234,7 +230,7 @@ async def test_shared_wait_delivery_releases_tracking(monkeypatch, tmp_path, cas
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("restart_at", ["before_receipt_check", "after_receipt_check", "other_receipt_check"])
-async def test_old_wait_delivery_preserves_restarted_child(monkeypatch, tmp_path, restart_at):
+async def test_journaled_delivery_preserves_restarted_child(monkeypatch, tmp_path, restart_at):
     async with _delegate_with_child_writer(monkeypatch, tmp_path) as (manager, backend, delegate, child_writer):
         children = {"child-a", "child-b"}
         for child in children:
@@ -246,17 +242,15 @@ async def test_old_wait_delivery_preserves_restarted_child(monkeypatch, tmp_path
             session_registry.publish(
                 child, state=session_registry.PublicationState.RESULT_COMPLETED, cwd=str(tmp_path), turn_seq=2
             )
-        directory = shared_layout.status_directory("root-session", tmp_path) / "wait-results" / f"{delegate.session_id}.json"
-        directory.mkdir(parents=True)
-        receipt = {
-            "run_id": "wait-run",
-            "status": "foreground-delivered",
-            "targets": sorted(children),
-            "output": "",
-            "exit_code": 0,
-            "result_turns": dict.fromkeys(children, 2),
-        }
-        (directory / "wait-run.json").write_text(json.dumps(receipt), encoding="utf-8")
+        wait_journal.record(
+            "root-session",
+            [
+                ([f"end:{child}:2:2026-12-04T00:00:00+00:00"], {"status": "completed", "session_id": child, "turn_seq": 2})
+                for child in sorted(children)
+            ],
+            recipient=delegate.session_id,
+            state_root=tmp_path,
+        )
         run = manager_resume.run_file_operation
         checks = 0
 
@@ -568,7 +562,7 @@ async def test_claude_child_completion_orders(
                     action = result["error"]["nextAction"]
                     assert "未再開と確認できた場合に限り" in action and "同じ通知を再送しない" in action
                     assert result_projection.public_result(result)["next_action"] == action
-                    assert agents_wait._with_result_next_action(result)["next_action"] == action
+                    assert wait_output.with_result_next_action(result)["next_action"] == action
                     await monitor()
                     assert len(writes) == 1
                     if replace_during_write:

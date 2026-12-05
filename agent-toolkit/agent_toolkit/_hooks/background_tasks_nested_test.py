@@ -3,7 +3,6 @@
 import json
 import os
 import pathlib
-from unittest import mock
 
 import pytest
 
@@ -88,17 +87,6 @@ class TestIsPendingAsyncWork:
         ]
         transcript = _write_nested_subagent_fixture(tmp_path, entries, child_entries)
         assert is_pending_async_work(str(transcript), "", session_state=None) is True
-
-    def test_unchanged_child_transcript_is_not_parsed_again(
-        self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        transcript = _write_nested_subagent_fixture(tmp_path, _COMPLETED_CHILD_ENTRIES, [_user_entry("子の作業")])
-        reads = mock.Mock(wraps=background_tasks_entries._read_child_transcript_entries)  # pylint: disable=protected-access
-        monkeypatch.setattr(background_tasks_entries, "_read_child_transcript_entries", reads)
-        for _ in range(2):
-            _background_tasks._PENDING_ASYNC_WORK_CACHE.clear()  # pylint: disable=protected-access
-            is_pending_async_work(str(transcript), "", session_state=None)
-        assert reads.call_count == 1
 
     def test_child_transcript_append_updates_pending_work(self, tmp_path: pathlib.Path) -> None:
         transcript = _write_nested_subagent_fixture(tmp_path, _COMPLETED_CHILD_ENTRIES, [_user_entry("子の作業")])

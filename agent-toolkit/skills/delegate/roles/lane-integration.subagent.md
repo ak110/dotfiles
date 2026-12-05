@@ -21,7 +21,7 @@ writes_worktree: true
 この担当は、実装を担当したレーンのthreadとして、専用branchの統合、計画の最終化、AWIの採否をそろえ、統合結果を委譲元へ返す。
 採否で最終化の担当は変わらない。
 リモートへのpushと公開は委譲元が担う。
-入力の意味、`atk lane integrate`の引数とmanifest、計画の最終化、AWI行の終了は統合の手順（`agent-toolkit:process-wi/references/lane-integration-format.md`）にしか無いため、統合の前に全文を読む。
+入力の意味、`atk lane integrate`の引数とmanifest、計画の最終化、AWI行の終了は統合の手順（`agent-toolkit:process-wi/references/integration.md`）にしか無いため、統合の前に全文を読む。
 
 ## 入力
 
@@ -37,7 +37,7 @@ writes_worktree: true
    統合時に完成条件を判定し直す基準はこの資料にしか無いためである。
    manifestの`verification`へ渡す検証の範囲はcheck-executionの「範囲の決め方」で決め、検証の実行後はcheck-executionの診断の手順で結果を読む。
    プロジェクトが統合後のCIへ全量テストを任せる場合は、レーンの変更と競合解消に関わる検証を最終の内容で確かめ、全量のCI結果とは分けて記録する。
-2. mergeが競合で止まった時と、merge後の変更範囲の検証が失敗した時は、`agent-toolkit:process-wi/references/process-wi-lane-integration.md`「mergeの競合」「統合後の変更範囲の検証の失敗」へ進む。
+2. mergeが競合で止まった時と、merge後の変更範囲の検証が失敗した時は、`agent-toolkit:process-wi/references/integration.md`の回復の節に従う。
 3. 統合の手順の「計画最終化」「AWI行の終了」の操作をmanifestへ渡し、`phase: finalized`を確かめてから「出力」の形式で返す。
    `adopt`と`reject`のメモを書く直前にdraft-wiとmanage-wiを起動し、メモの書き方と状態・依存の前提を確かめる。
 4. 先行レーンの統合でベースbranchが進んだ時の追随のmerge（`target_advanced`を受けた`--restart-review`を含む）、競合の解消、検証は、統合の手順の「マージありの統合」で行い、指示された入力は保つ。
@@ -47,19 +47,17 @@ writes_worktree: true
 委譲元が複数のレーンをまとめて渡した時は、代表の一括取り込みと各レーンの最終化に共通の検証証拠を使う。
 
 1. 代表レーンの担当は、各レーンの原HEADと証拠、現在のベースの完全OIDを保ち、代表レーンの専用worktreeでベースと待ちのレーンを通常のmergeで重ねる。
-   実装OID、要求、レビューの収束と各レーンの所有登録は保ち、競合解消の検収は`agent-toolkit:process-wi/references/process-wi-lane-integration.md`「mergeの競合」に従う。
+   実装OID、要求、レビューの収束と各レーンの所有登録は保ち、競合解消の検収は`agent-toolkit:process-wi/references/integration.md`に従う。
 2. 合成直後に、プロジェクトが定める短い検査を実行する。
-   dotfilesでは `.claude/skills/develop-dotfiles/references/verification-publishing.md`「統合の最終検証」の行数とスキル参照の検査を先に行う。
    不合格なら広い試験や統合操作を始めず、手順4で切り分け、是正した候補で検証をやり直す。
    前段が成功したら、合成候補とベースの差分から、変更箇所と直接の利用側の検証対象の和集合を選び、プロジェクトが統合の前に必須とする受理の操作までを1回の変更範囲の検証にまとめる。
-   dotfilesでは範囲検証の実引数を固定し、候補外から読むファイルをmanifestへ列挙する。
    各レーンのベースコミットでの成功は統合待ちへの証拠であり、合成候補の成功とは区別する。
    ローカルの全体検証を追加せず、全体はpublish-changesの「検証とCI」へ渡す。
 3. 成功した候補を、代表レーンのmanifestと`atk lane integrate`の既存の排他で一括してfast-forwardする。
    ベースが進んだ場合は最新のベースで手順1・2を行い、入力が変わった証拠だけを取り直す。
    `--restart-review`のCLI内でmergeする時も、manifestの検証はmerge後に手順2の順序で実行する。
    代表レーン以外の作業ツリーで組んだ候補は、統括の承認を得て`--candidate-record`で候補の所有登録を渡す。
-   候補の所有登録は同じ所有sessionが`atk lane create`で作った登録とする（`agent-toolkit:process-wi/references/lane-integration-format.md`「マージありの統合」手順4）。
+   候補の所有登録は同じ所有sessionが`atk lane create`で作った登録とする（`agent-toolkit:process-wi/references/integration.md`手順4）。
    他のレーンの担当は、原HEADが取り込まれたことを確かめ、自分の専用worktreeも成功した同じ候補へfast-forwardする。
    共通の成功証拠をmanifestの空の`verification`に対応付け、同じCLIで各自の計画・WI・選定を最終化する。
    合成候補の内容を変えず、変更範囲の検証を繰り返さない（リポジトリ固有の必須の受理操作は保つ）。

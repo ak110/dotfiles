@@ -266,6 +266,8 @@ class TestEditBodyFile:
         notes = _setup_notes(tmp_path)
         _write_awi_file(notes, "fb-001.md", body="編集前", source="test")
         monkeypatch.setenv("AI_AGENT", "1")
+        # 処理中の項目を保留できるのは、着手のリースを持つ会話に限る。  # pyfltr: allow-comment
+        monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "session-holder")
         monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
 
         for argv in (["start-processing", "fb-001.md"], ["hold", "--state=processing", "fb-001.md"]):

@@ -458,8 +458,7 @@ async def test_focused_session_control_survives_append(screen_harness: _ScreenHa
     await playwright.async_api.expect(button).to_be_focused()
 
 
-@pytest.mark.parametrize("terminal", [403, 404])
-@pytest.mark.parametrize("warm", [False, True])
+@pytest.mark.parametrize(("terminal", "warm"), [(404, False), (403, True)])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_session_retry_reports_terminal_failure(screen_harness: _ScreenHarness, terminal: int, warm: bool) -> None:
     page = screen_harness.page

@@ -13,6 +13,7 @@ description: >
 編集・検証・統合・公開は規模によらず、開発担当と公開担当に任せる。
 登録リポジトリとそのworktreeへのファイル編集とgitの書き込みはhookが遮断する。
 `inspect`で起動された点検担当は、この本文を使わず`agent-toolkit:process-loop/references/periodic-inspection.md`だけを読んで従う。
+`select`・`accept`・`comment`・`escalate`で起動された判断担当は、この本文を使わず`agent-toolkit:process-loop/references/judgment.md`だけを読んで従う。
 統括の起動形・turn終了・再開を説明、提案、変更する時は`agent-toolkit:process-loop/references/orchestrator-runtime.md`を読む。
 引き継ぎ・中断・外部制御は`agent-toolkit:process-loop/references/orchestrator-recovery.md`の該当節を使う。
 
@@ -30,13 +31,13 @@ description: >
 2. 処理可能な作業項目を選定し、同じ専用ブランチで扱う作業のまとまりへ割り当てる。
    再配分でもその前に未処理の是正を原本で照合する。
    process-wiで対象ごとの設定・認可と候補を確かめ、配分はprocess-wiのall-reposの「開始と振り分け」で行う。
-   新着と未着手の取り込みは`agent-toolkit:process-wi/references/process-wi-additions.md`「常駐中の取り込み」で判定する。
+   新着と未着手の取り込みは`agent-toolkit:process-wi/references/orchestration.md`で判定する。
    交代・再開直後や、枠が空いた時は、`agent-toolkit:process-loop/references/orchestrator-recovery.md`「着手可能な未割当の照合」で現行の選定原本とキューを確かめる。
    同じファイルを編集する候補は、既存の作業と同じ専用ブランチで扱えるかを先に比べる。
    既存レーンに加えられる候補は上限を理由に延期しない。
    通常の担当を起動する前に、下の「後続に使う改善の先行」の要否を判断する。
-3. 計画と統合の返却を`agent-toolkit:process-wi/references/lane-receipt.md`で検収し、結論を左右する原本の所在を既存の返答に添える。
-   処理中に見つけた不良と配下の報告は`agent-toolkit:process-wi/references/process-wi-lanes.md`「処理中に見つけた不良の扱い」で扱い、致命的な不良は区切りを待たせない。
+3. 計画と統合の返却を`agent-toolkit:process-wi/references/integration.md`で検収し、結論を左右する原本の所在を既存の返答に添える。
+   処理中に見つけた不良と配下の報告は`agent-toolkit:process-wi/references/orchestration.md`で扱い、致命的な不良は区切りを待たせない。
    点検が届けたレーンの未完了候補と、中間・統合返却の直後に残るWIは、lane-receiptの「レーンの残作業を再開する」で確かめる。
    WIの起草を任せる時は`agent-toolkit:delegate/roles/add-wi.parent.md`「渡す入力」に従う。
 4. 統合済みの変更やpublish・release_checkの項目は`agent-toolkit:process-loop/references/orchestrator-publication.md`「継続中の公開と更新」で確かめる。
@@ -49,13 +50,15 @@ description: >
    公開単位を検収したら、process-wiのall-reposの「統括の交代」で稼働版を照合する担当と交代の要否を決める。
    rotateの項目を受けた時も、担当への指示の送信やWIの状態変更など原子的な操作を終えた区切りで同じく交代する。
 5. 状況照会や点検では `atk status` を使い、要対応と未確認の範囲を確かめる。
-   各点検で`agent-toolkit:process-wi/references/progress-evidence.md`「処理の妨げを解消するWI」を適用し、未担当や偏りを既存の引き受け・移管・再配分で直す。
+   各点検で`agent-toolkit:process-wi/references/orchestration.md`を適用し、未担当や偏りを既存の引き受け・移管・再配分で直す。
    同期や起動は照会と分け、処置先と解除条件を現物から決める。
 6. 待機は1つだけにする。
    待機に入る前に、未処理の是正の次の操作と待機が要る理由を区別し、atk-modeの「会話の容量と作業の区切り」で必要に応じて処置する。
-   配下が稼働中なら`atk agents wait`、配下が無ければ`atk wi process-loop wait`を、どちらもバックグラウンドで起動し、`待機中: <タスクID>`の行でターンを終える。
+   待機は常に`atk wi process-loop wait`をバックグラウンドで起動し、`待機中: <タスクID>`の行でターンを終える。
+   配下の終了・通知と統括の信号を同時に待ち、配下が無ければ信号だけを待つ。
    自分の待機が動いていれば重ねて起動せず、結果は完了通知で受け取り、実行中の待機の出力ファイルをReadで確かめない。
-   `status: process_loop_signal`の行か`atk wi process-loop wait`の本文を受けたら、その項目を手順1から処置する。
+   配下の行は`atk agents wait`と同じ形で届く。
+   `status: process_loop_signal`の行と信号の本文は、届いた項目を手順1から処置する。
    待機の時間切れ（終了コード3）では同じ待機を起動し直す。
 
 ## 後続に使う改善の先行

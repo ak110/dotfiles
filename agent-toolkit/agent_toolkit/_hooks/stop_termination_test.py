@@ -358,23 +358,35 @@ def test_process_loop_report_stop(monkeypatch: pytest.MonkeyPatch, tmp_path: pat
 
 
 @pytest.mark.parametrize(
-    "tasks,expected", [([], "{request}"), (None, "unknown:{request}"), ([{"type": "bash"}], "unknown"), ([{}], "unknown")]
+    "tasks,crons,expected",
+    [
+        ([], None, "{request}"),
+        ([], [], "{request}"),
+        (None, None, "unknown:{request}"),
+        ([{"type": "bash"}], None, "unknown"),
+        ([{}], None, "unknown"),
+        ([], [{"id": "c1", "schedule": "*/30 * * * *", "recurring": True, "prompt": "p"}], "crons:{request}"),
+        ([{"type": "bash"}], [{"id": "c1"}], "unknown"),
+    ],
 )
-def test_rotation_exit_verdict_requires_explicit_empty_snapshot(monkeypatch, tmp_path, tasks, expected):
+def test_rotation_exit_verdict_requires_explicit_empty_snapshot(monkeypatch, tmp_path, tasks, crons, expected):
     request = tmp_path / "request-session.txt"
     verdict = tmp_path / "rotation-verdict-session.txt"
     value = "rotation:" + "a" * 32 + ":waiting"
     request.write_text(value, encoding="utf-8")
     verdict.write_text(value, encoding="utf-8")
     monkeypatch.setattr(stop, "function_hook_paths", lambda _session: (tmp_path / "marker-session.txt", request))
-    monkeypatch.setattr(stop, "is_main_agent_context", lambda payload: not payload.get("agent_id"))
-    payload = {"background_tasks": tasks}
-    stop._rotation_exit_verdict("session", payload, stop._rotation_exit_snapshot("session", payload))
-    assert request.read_text(encoding="utf-8") == value
+    monkeypatch.setattr(stop, "CHECK_MODULE_NAMES", ())
+    monkeypatch.setattr(stop, "_waits_for_input", lambda *_: False)
+    payload = {"session_id": "session", "background_tasks": tasks}
+    if crons is not None:
+        payload["session_crons"] = crons
+    stop.evaluate(json.dumps(payload))
     assert verdict.read_text(encoding="utf-8") == expected.format(request=value)
-    nested = {"background_tasks": [], "agent_id": "child"}
-    stop._rotation_exit_verdict("session", nested, stop._rotation_exit_snapshot("session", nested))
-    assert verdict.read_text(encoding="utf-8") == expected.format(request=value)
+    verdict.unlink()
+    nested = {"session_id": "session", "background_tasks": [], "agent_id": "child"}
+    stop.evaluate(json.dumps(nested))
+    assert not verdict.exists()
 
 
 @pytest.mark.parametrize("change", ["next-turn", "next-stop-first", "new-request", "consumed", "missing"])
@@ -391,24 +403,40 @@ def test_delayed_stop_cannot_approve_a_changed_rotation_request(monkeypatch, tmp
     monkeypatch.setattr(stop, "_completion_verdict", lambda *_: None)
     payload = json.dumps({"session_id": "session", "background_tasks": []})
 
-    def change_during_stop(_session, _payload, _stages, stage, **_options):
-        if stage == "recheck_reset":
-            if change == "missing":
-                request.unlink()
-            else:
-                request.write_text(new.get(change, "consumed"), encoding="utf-8")
-                if change == "next-stop-first":
-                    with monkeypatch.context() as new_stop:
-                        new_stop.setattr(stop, "_write_recheck_verdict", lambda *_args, **_kwargs: None)
-                        stop.evaluate(payload)
+    def change_during_stop(_session, _payload, _stages):
+        if change == "missing":
+            request.unlink()
+        else:
+            request.write_text(new.get(change, "consumed"), encoding="utf-8")
+            if change == "next-stop-first":
+                with monkeypatch.context() as new_stop:
+                    new_stop.setattr(stop, "_sync_background_snapshot", lambda *_args: None)
+                    stop.evaluate(payload)
 
-    monkeypatch.setattr(stop, "_write_recheck_verdict", change_during_stop)
+    monkeypatch.setattr(stop, "_sync_background_snapshot", change_during_stop)
     stop.evaluate(payload)
     if change == "next-stop-first":
         assert verdict.read_text(encoding="utf-8") == next_turn
         return
     assert not verdict.exists()
     if change in new:
-        monkeypatch.setattr(stop, "_write_recheck_verdict", lambda *_args, **_kwargs: None)
+        monkeypatch.setattr(stop, "_sync_background_snapshot", lambda *_args: None)
         stop.evaluate(payload)
         assert verdict.read_text(encoding="utf-8") == new[change]
+
+
+@pytest.mark.parametrize(("crons", "held"), [([{"id": "c1"}], True), ([], False), (None, False)])
+def test_exit_request_is_held_while_session_crons_remain(monkeypatch, tmp_path, crons, held):
+    request = tmp_path / "request-session.txt"
+    request.write_text("requested", encoding="utf-8")
+    monkeypatch.setattr(stop, "function_hook_paths", lambda _session: (tmp_path / "marker-session.txt", request))
+    monkeypatch.setattr(stop, "CHECK_MODULE_NAMES", ())
+    monkeypatch.setattr(stop, "_waits_for_input", lambda *_: False)
+    payload: dict[str, object] = {"session_id": "session", "background_tasks": []}
+    if crons is not None:
+        payload["session_crons"] = crons
+
+    result = stop.evaluate(json.dumps(payload))
+
+    assert request.read_text(encoding="utf-8") == ("consumed" if held else "requested")
+    assert (stop.SESSION_CRONS_NOTICE in str(result.get("systemMessage"))) == held

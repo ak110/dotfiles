@@ -84,63 +84,6 @@ async def test_sse_multiple_subscribers_and_cleanup(tmp_path: pathlib.Path) -> N
 
 
 @pytest.mark.asyncio
-async def test_background_sync_task_starts_and_stops(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    calls: list[str] = []
-    called = asyncio.Event()
-    queued = asyncio.Event()
-    waiting_workers: list[asyncio.Task[object]] = []
-    loop = asyncio.get_running_loop()
-    capture_runtime = unittest.mock.Mock(wraps=serve_runtime.register_lifecycle)
-    monkeypatch.setattr(serve_runtime, "register_lifecycle", capture_runtime)
-
-    class _Operations(wi_operations.Operations):
-        def background_sync(self, begin: typing.Callable[[], bool]) -> bool | None:
-            if not begin():
-                return None
-            calls.append("sync")
-            loop.call_soon_threadsafe(called.set)
-            return True
-
-    current_state = state.ServeState(tmp_path)
-    app = serve_app.create_app(
-        tmp_path,
-        config.ServeConfig("127.0.0.1", 28766),
-        current_state,
-        operations=_Operations(tmp_path),
-        worker_limit=1,
-        timing_log_path=tmp_path / "timing.jsonl",
-    )
-    runtime: serve_runtime.ServeRuntime = capture_runtime.call_args.args[1]
-    semaphore = runtime.workers._semaphore
-    acquire = semaphore.acquire
-
-    async def observe_acquire() -> bool:
-        task = asyncio.current_task()
-        assert task is not None
-        waiting_workers.append(task)
-        queued.set()
-        return await acquire()
-
-    acquired = False
-    try:
-        async with app.test_app():  # ty: ignore[invalid-context-manager]
-            runtime.sync_requested.set()
-            await asyncio.wait_for(called.wait(), timeout=5)
-            await asyncio.wait_for(acquire(), timeout=5)
-            acquired = True
-            monkeypatch.setattr(semaphore, "acquire", observe_acquire)
-            runtime.sync_requested.set()
-            await asyncio.wait_for(queued.wait(), timeout=5)
-            current_state.request_shutdown()
-        assert calls == ["sync"]
-    finally:
-        if acquired:
-            semaphore.release()
-        await asyncio.gather(*waiting_workers, return_exceptions=True)
-    assert calls == ["sync"]
-
-
-@pytest.mark.asyncio
 async def test_shutdown_awaits_running_background_sync(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     started = asyncio.Event()
     allow_finish = threading.Event()

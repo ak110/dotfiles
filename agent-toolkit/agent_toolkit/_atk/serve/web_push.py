@@ -179,6 +179,36 @@ class WebPush:
             atomic_write(self.subscriptions_path, json.dumps(subscriptions))
             return endpoint in subscriptions
 
+    def _deliver(self, endpoint: str, subscription: dict, payload: str) -> bool | None:
+        with self.lock:
+            if self._subscriptions().get(endpoint) != subscription:
+                return None
+        status = _send_with_retry(subscription, payload, self.key_path)
+        if status in (404, 410):
+            with self.lock:
+                latest = self._subscriptions()
+                if latest.get(endpoint) == subscription:
+                    del latest[endpoint]
+                    atomic_write(self.subscriptions_path, json.dumps(latest))
+            return False
+        if not 200 <= status < 300:
+            _LOGGER.warning("Web Pushの送信に失敗しました (HTTP %d)", status)
+            return False
+        return True
+
+    def notify(self, title: str, url: str) -> int:
+        # 題名はロック画面にも出るため、呼び出し元は報告の中身を入れない。 pyfltr: allow-comment
+        payload = json.dumps({"title": title, "body": "", "url": url}, ensure_ascii=False)
+        with self.lock:
+            subscriptions = self._subscriptions()
+        delivered = 0
+        for endpoint, subscription in subscriptions.items():
+            try:
+                delivered += bool(self._deliver(endpoint, subscription, payload))
+            except Exception:  # noqa: BLE001
+                _LOGGER.warning("Web Pushの送信に失敗しました")
+        return delivered
+
     def scan(self, entries: list[dict]) -> None:
         with self.scan_lock:
             self._scan(entries)
@@ -210,19 +240,8 @@ class WebPush:
                 if recipient in sent:
                     continue
                 try:
-                    with self.lock:
-                        if self._subscriptions().get(endpoint) != subscription:
-                            continue
-                    status = _send_with_retry(subscription, payload, self.key_path)
-                    if status in (404, 410):
-                        with self.lock:
-                            latest = self._subscriptions()
-                            if latest.get(endpoint) == subscription:
-                                del latest[endpoint]
-                                atomic_write(self.subscriptions_path, json.dumps(latest))
-                    elif not 200 <= status < 300:
-                        _LOGGER.warning("Web Pushの送信に失敗しました (HTTP %d)", status)
-                    sent.add(recipient)
+                    if self._deliver(endpoint, subscription, payload) is not None:
+                        sent.add(recipient)
                 except _DeliveryPending:
                     remaining = True
                 except Exception:

@@ -93,35 +93,6 @@ def test_wi_commands_report_only_their_results_with_pending_questions(
     assert _wi_entries.entry_state_of(entry) == "adopted"
 
 
-class TestInboxAlwaysEnabled:
-    """inbox常時有効化: フラグファイル不在でもprivate-notesさえ揃えば通常どおり動作すること。"""
-
-    @pytest.mark.parametrize("subcommand", ["enable", "disable", "status"])
-    def test_removed_control_subcommands_exit_with_usage_error(self, subcommand: str) -> None:
-        """削除済みのinbox制御サブコマンドはexit 2で拒否される。"""
-        with pytest.raises(SystemExit) as exc_info:
-            atk.main(["wi", subcommand])
-
-        assert exc_info.value.code == 2
-
-    def test_add_succeeds_without_flag_file(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
-    ) -> None:
-        notes = tmp_path / "private-notes"
-        notes.mkdir()
-        myrepo = tmp_path / "myrepo"
-        myrepo.mkdir()
-        body_path = tmp_path / "body.md"
-        body_path.write_text("dummy message", encoding="utf-8")
-        monkeypatch.setattr(subprocess, "run", _make_git_remote_fake(myrepo))
-
-        with pytest.raises(SystemExit) as exc_info:
-            atk.main(["wi", "add", str(myrepo), "--body-file", str(body_path)], home=tmp_path, now=_FIXED_DT)
-
-        assert exc_info.value.code == 0
-        assert "成功: 1件をinboxへ投入した" in capsys.readouterr().out
-
-
 class TestPrivateNotesMissing:
     """`AGENT_TOOLKIT_PRIVATE_NOTES`で明示指定したパスが不在の場合にexit 1とディレクトリ不在案内を返すこと。
 
@@ -341,15 +312,6 @@ class TestAddRepoPathExpansion:
         assert len(files) == 1
         content = files[0].read_text(encoding="utf-8")
         assert "target_repo: github.com/example/myrepo" in content
-
-
-def test_wi_add_rejects_retired_origin_locator() -> None:
-    parser = atk._build_parser()  # pylint: disable=protected-access  # noqa: SLF001
-
-    with pytest.raises(SystemExit) as exc_info:
-        parser.parse_args(["wi", "add", "--origin-locator", "rollout-123:1"])
-
-    assert exc_info.value.code == 2
 
 
 class TestAddBatchOption:

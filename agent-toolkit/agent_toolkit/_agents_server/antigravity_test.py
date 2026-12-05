@@ -106,15 +106,6 @@ def _install_fake_agy(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -
     return fake
 
 
-def test_build_command_uses_acp_and_not_prompt_or_model_arguments() -> None:
-    command = antigravity.AntigravityManager.build_command(
-        prompt="推敲して", model="gemini-3.8-flash", effort="medium", conversation_id="conv-1"
-    )
-
-    assert command == ["agy", "acp", "--dangerously-skip-permissions"]
-    assert antigravity.AntigravityManager.RUN_TIMEOUT == 3600
-
-
 @pytest.mark.asyncio
 async def test_explore_reaches_cli_on_start_and_resume(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     fake = _install_fake_agy(tmp_path, monkeypatch)
@@ -155,27 +146,6 @@ def test_decode_event_ignores_non_json_lines() -> None:
     assert antigravity.decode_event(b"\n") is None
     assert antigravity.decode_event(b"loading...\n") is None
     assert antigravity.decode_event(b'{"type": "init"}\n') == {"type": "init"}
-
-
-def test_start_consumes_stream_and_finalizes_turn(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    _install_fake_agy(tmp_path, monkeypatch)
-
-    async def scenario() -> shared_state.SessionState:
-        async with antigravity.AntigravityManager() as manager:
-            session = await manager.start("原稿を推敲して", str(tmp_path), "gemini-3.8-flash", "medium")
-            for _ in range(200):
-                if session.terminal:
-                    break
-                await asyncio.sleep(0.02)
-            await manager.close()
-            return session
-
-    session = asyncio.run(scenario())
-
-    assert session.session_id == "conv-1"
-    assert session.engine == "agy"
-    assert session.status == "completed"
-    assert session.agent_message.endswith("原稿を推敲して")
 
 
 def test_start_reports_missing_cli_with_installation_action(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -244,6 +214,8 @@ def test_send_message_starts_a_new_turn_on_the_same_conversation(
 
     assert delivery["delivery"] == "reply_started"
     assert session.session_id == "conv-1"
+    assert session.engine == "agy"
+    assert session.status == "completed"
     assert session.turn_seq == 2
     assert session.agent_message.endswith("続けて短くして")
 

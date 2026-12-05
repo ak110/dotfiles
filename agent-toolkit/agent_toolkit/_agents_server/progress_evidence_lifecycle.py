@@ -18,7 +18,6 @@ from agent_toolkit._agents_server.progress_history import (
     review_requests,
     review_response_times,
 )
-from agent_toolkit._common import json_lines
 from agent_toolkit._common.wi_layout import DATED_NAME
 from agent_toolkit._git import command as git
 
@@ -70,40 +69,28 @@ def _published(repo: pathlib.Path, integrated: str | None, public: str | None) -
     return "not_covered" if result.returncode == 1 else "unknown"
 
 
-def _wait_receipt_names(path: pathlib.Path, session: str, current: SessionResolution, root: pathlib.Path) -> frozenset[str]:
-    from agent_toolkit._agents_server import shared_layout, wait_delivery, wait_run  # pylint: disable=import-outside-toplevel
+def _wait_receipt_names(reference: str, session: str, current: SessionResolution, root: pathlib.Path) -> frozenset[str]:
+    from agent_toolkit._agents_server import wait_journal, wait_legacy  # pylint: disable=import-outside-toplevel
 
-    owner = current.owner_root_session_id
-    if owner is None or not path.is_absolute() or path.is_symlink() or not path.is_file():
+    parsed = wait_journal.parse_reference(reference) or wait_legacy.journal_reference(reference, session)
+    if parsed is None:
         return frozenset()
-    wait_root = shared_layout.status_directory(owner) / "wait-results"
-    if path.resolve().parent.parent != wait_root.resolve() or path.stat().st_size > MAX_RECORD_BYTES:
+    path, seq = parsed
+    if not wait_journal.is_journal_path(path) or path.is_symlink() or not path.is_file():
         return frozenset()
-    run = wait_run.read_run(path)
-    if (
-        not isinstance(run, (wait_run.ForegroundDeliveredRun, wait_run.ConsumedRun))
-        or run.exit_code != 0
-        or run.stream != "stdout"
-        or session not in run.targets
-    ):
+    if path.stat().st_size > MAX_RECORD_BYTES:
         return frozenset()
-    names: set[str] = set()
-    for line in json_lines.split_lines(run.output):
-        row = json.loads(line)
-        if not isinstance(row, dict) or row.get("session_id") != session:
-            continue
-        for notice in row.get("notices") or ():
-            if not isinstance(notice, dict) or not isinstance(body := notice.get("body"), str):
-                continue
-            names.update(wait_delivery.assignment_wis(wait_delivery.assignment_notice_body(session, body)))
-        if row.get("status") == "completed" and (receipt := row.get("agent_message_path")):
-            body = read_owned_evidence(root, receipt)
-            info = current.resume_info or current.handoff_info
-            if info is not None and any(
-                n == run.result_turns.get(session) and text.strip() == body.strip()
-                for n, text in info.launch_info.final_responses
-            ):
-                names.update(wait_delivery.assignment_wis(body))
+    entry = wait_journal.find(path, seq)
+    if entry is None or (row := entry["row"]).get("session_id") != session:
+        return frozenset()
+    names: set[str] = {name for name in row.get(wait_journal.NOTICE_WIS_KEY) or () if isinstance(name, str)}
+    if row.get("status") == "completed" and (receipt := row.get("agent_message_path")):
+        body = read_owned_evidence(root, receipt)
+        info = current.resume_info or current.handoff_info
+        if info is not None and any(
+            n == row.get("turn_seq") and text.strip() == body.strip() for n, text in info.launch_info.final_responses
+        ):
+            names.update(wait_journal.assignment_wis(body))
     return frozenset(names)
 
 
@@ -535,9 +522,7 @@ def read_receipt(
             by_source.setdefault(path, set()).add(name)
     names: set[str] = set()
     for path, expected in by_source.items():
-        received: frozenset[str] = checked(
-            partial(_wait_receipt_names, pathlib.Path(path), session, current, root), frozenset()
-        )
+        received: frozenset[str] = checked(partial(_wait_receipt_names, path, session, current, root), frozenset())
         names.update(received & expected)
     return frozenset(names)
 

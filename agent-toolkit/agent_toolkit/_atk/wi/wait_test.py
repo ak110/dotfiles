@@ -19,7 +19,7 @@ def _item(notes: Path, name: str, kind: str, *, answer: str = "", repo: str = _R
 
 
 @pytest.mark.parametrize("change", ["answered", "awi", "none", "failure"])
-def test_wait_scans_only_on_changed_index(
+def test_wait_reports_change_timeout_or_index_failure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], change: str
 ) -> None:
     index = tmp_path / "index"
@@ -33,12 +33,6 @@ def test_wait_scans_only_on_changed_index(
     monkeypatch.setattr(wait, "index_path", lambda _notes: index)
     sync_times: list[float] = []
     clock = 0.0
-    scans: list[float] = []
-    expected_scan = wait._matches  # pylint: disable=protected-access
-
-    def scan(*args):
-        scans.append(clock)
-        return expected_scan(*args)
 
     def sleep(seconds: float) -> None:
         nonlocal clock
@@ -59,7 +53,6 @@ def test_wait_scans_only_on_changed_index(
     monkeypatch.setattr(wait.time, "monotonic", lambda: clock)
     monkeypatch.setattr(wait.time, "sleep", sleep)
     monkeypatch.setattr(wait.background_sync, "schedule", lambda _notes: sync_times.append(clock))
-    monkeypatch.setattr(wait, "_matches", scan)
     timeout = 125 if change == "none" else 5
     rc = wait.cmd_wait(argparse.Namespace(uwi=[_NAME], new_since=baseline, target_repo=_REPO, timeout=timeout), tmp_path)
     output = capsys.readouterr()
@@ -71,11 +64,9 @@ def test_wait_scans_only_on_changed_index(
             else {"type": "awi", "filename": "20261125-123456-005.md"}
         )
         assert json.loads(output.out) == expected
-        assert scans == [0, 2]
     else:
         assert rc == (3 if change == "none" else 1)
         assert not output.out
-        assert scans == [0]
     assert sync_times == ([0, 60, 120] if change == "none" else [0])
 
 

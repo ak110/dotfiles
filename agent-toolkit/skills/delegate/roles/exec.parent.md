@@ -46,7 +46,7 @@
 
 <!-- input-contract:exec:end -->
 
-レーンの資源の作成と、起動前に確かめる準備の結果は、レーン資源の手順（`agent-toolkit:process-wi/references/process-wi-lane-resources.md`）の「レーン資源の作成・再利用・回収」にある。
+レーンの資源の作成と、起動前に確かめる準備の結果は、レーン資源の手順（`agent-toolkit:process-wi/references/orchestration.md`）の「レーン資源の作成・再利用・回収」にある。
 資源の作成と記録はこの資料にしか無いため、起動の前に読む。
 `agents_server`の`start`を次の引数で呼ぶ。
 
@@ -76,7 +76,7 @@
   作業`process-wi`のレーンの`レビュー修正担当`にも同じ所有登録を渡し、レーン担当へ戻る時は配送された値を保つ。
 - `固有指示`: AWIに固有の処理の順序、公開、確認、検証の個別の指示（上流投入の3行は除く）。
   該当が無ければ省く。
-- `上流投入結果`: `上流投入`が`混在`の項目を持つレーンだけに、`agent-toolkit:process-wi/references/process-wi-additions.md`「上流投入」で受け取った要求ごとの内容、投入先、`ファイル名`、`結果`の組を渡す（選定結果に含まれないため）。
+- `上流投入結果`: `上流投入`が`混在`の項目を持つレーンだけに、`agent-toolkit:process-wi/references/orchestration.md`で受け取った要求ごとの内容、投入先、`ファイル名`、`結果`の組を渡す（選定結果に含まれないため）。
 - `先行調査記録`: レーン資源の手順の「後段レーンの先行調査」の記録の絶対パス。
   調査担当の終了を観測し、未完了と失敗の部分を区別して渡す。
   無ければ省き、記録の受領を待たずにレーンを起動する。
@@ -97,7 +97,7 @@
 - `引き継ぎ記録先`: 引き継ぎ記録の記録先で、`（新規）`・`（継続）`の付け方と省略できる場合はdelegateが定める。
   `再開位置`を渡す再開、`レビュー修正担当`の起動、統合するレーン担当の新規の起動では、先行の記録をそのまま使わせるため`（継続）`とする。
 - `CI記録`: `CI修正担当`だけに渡す。
-  `agent-toolkit:process-wi/references/process-wi-ci-fix.md`の7項目を1つの値にまとめ、全項目がそろうことを起動前に確かめて委譲プロンプトへ直接書く。
+  `agent-toolkit:process-wi/references/publishing.md`の7項目を1つの値にまとめ、全項目がそろうことを起動前に確かめて委譲プロンプトへ直接書く。
   `CI修正担当`への入力からは`選定結果の出力先ファイル`、`レーン識別子`、`固有指示`、`再開位置`、`所有登録`、`統合先worktree`、`統合先branch`を省く。
 
 対象worktree、複製元、プロジェクト規範は`cwd`で決まるため、入力から省く。
@@ -112,10 +112,10 @@
 返却の受領では、次の時に該当する資料を全文読む。
 受領ごとの検収の手順と差し戻しの条件はこれらにしか無く、読まずに受理すると不足した返却を通すためである。
 
-- 計画の準備、実装の完了、質問の下書き、続行不能、統合準備の返却を受領する前は、`agent-toolkit:process-wi/references/lane-receipt.md`を読む。
-- 統合を指示する時と統合完了を受領する時は、`agent-toolkit:process-wi/references/lane-integration-receipt.md`を読む。
-- 統合の返却で競合の判断か、統合先との組合せで必要になった是正commitを受け取る時は、`agent-toolkit:process-wi/references/process-wi-lane-integration.md`「mergeの競合」「統合後の変更範囲の検証の失敗」を読む。
-- 統合の返却で検証結果の警告の判定を受領する時は、`agent-toolkit:process-wi/references/lane-integration-format.md`を読む。
+- 計画の準備、実装の完了、質問の下書き、続行不能、統合準備の返却を受領する前は、`agent-toolkit:process-wi/references/integration.md`を読む。
+- 統合を指示する時と統合完了を受領する時は、`agent-toolkit:process-wi/references/integration.md`を読む。
+- 統合の返却で競合の判断か、統合先との組合せで必要になった是正commitを受け取る時は、`agent-toolkit:process-wi/references/integration.md`の回復の節を読む。
+- 統合の返却で検証結果の警告の判定を受領する時は、`agent-toolkit:process-wi/references/integration.md`を読む。
 - 再レビュー不要の局所修正を受ける時は、`agent-toolkit:exec-review/references/review-record-acceptance.md`で、修正後の証拠を該当する条件に対応付ける。
 
 <!-- return-contract:exec:start -->
@@ -123,7 +123,7 @@
 ## レーン担当の返却契約
 
 全てのcommitと変更範囲の検証を終えた担当は、実装の結果を次の形式でまとめる。
-レーン担当は、これを自分が実行レビューを起動する入力に使い、メインへは送らない（`agent-toolkit:process-wi/references/process-wi-execution.md`「継続する工程」手順3）。
+レーン担当は、これを自分が実行レビューを起動する入力に使い、メインへは送らない（`agent-toolkit:process-wi/references/lane-execution.md`手順3）。
 実装だけを委譲された担当（`CI修正担当`など）は、起動した担当へこの形式だけを返す。
 
 ```text
@@ -157,7 +157,7 @@ UWI保存状況: <原稿の絶対パスと保存済みUWI名を対にしたJSON�
 ## 条件と行動
 
 返却を受けたら、下表が示す節を使う。
-参照先を明記しない行は`agent-toolkit:process-wi/references/lane-receipt.md`を使う。
+参照先を明記しない行は`agent-toolkit:process-wi/references/integration.md`を使う。
 変更されていない本文は読み直さず、参照先はその判断に必要な資料を選ぶ。
 
 | 返却か場面 | 進む節 | 送る継続の指示 |
@@ -166,11 +166,11 @@ UWI保存状況: <原稿の絶対パスと保存済みUWI名を対にしたJSON�
 | `計画作成完了`、`計画なし準備完了`の返却 | 「計画準備の受領」 | `実装開始`か`実装なし` |
 | `CI修正担当`の`実装完了` | 「実装完了の受領」。公開系列は必要なレビュー後に統合権限のある担当へ渡す | なし |
 | `レビュー修正担当`の`対応完了`・`対応完了（再レビュー不要）` | 「実装完了の受領」 | なし（再レビューかCIの確認へ戻る） |
-| `実装担当`の`実装完了` | 起動したレーン担当が受領する。`agent-toolkit:process-wi/references/implementation.md`「レーン内の分担」で、実行記録のモデルと推論の深さ、変更と検証を確かめる | なし（レーンが実行レビューへ進む） |
+| `実装担当`の`実装完了` | 起動したレーン担当が受領する。`agent-toolkit:process-wi/references/lane-execution.md`で、実行記録のモデルと推論の深さ、変更と検証を確かめる | なし（レーンが実行レビューへ進む） |
 | WIへ直接書かれた質問への回答の下書き | 「レーン担当が確定した質問への回答」 | なし（保存したUWIのファイル名を返す） |
 | `続行できない理由`、確認事項、完成条件の変更の判断要請 | 「エスカレーションの受領」 | 必要な回答だけ |
 | `統合準備完了` | 「統合の許可」 | `統合許可` |
-| 統合を指示する時と`統合完了` | `agent-toolkit:process-wi/references/lane-integration-receipt.md`「統合の指示と受領」（統合の入力`統合区分`、`実行レビュー済みHEAD`、`計画ファイル名一覧`、`AWI終了区分`、`書込担当一覧`の値と、`統合完了`の形式を含む） | `統合開始` |
+| 統合を指示する時と`統合完了` | `agent-toolkit:process-wi/references/integration.md`（統合の入力`統合区分`、`実行レビュー済みHEAD`、`計画ファイル名一覧`、`AWI終了区分`、`書込担当一覧`の値と、`統合完了`の形式を含む） | `統合開始` |
 
 レビュー指摘への対応を同じthreadへ指示する`レビュー指摘の対応をせよ`は、`agent-toolkit:exec-review/SKILL.md`「レビュー修正」に従う。
 レーン担当自身の`実装完了`は、レーン担当が自分で実行レビューを起動するための区切りである（メインが受ける`実装完了`は修正担当の返却に限る）。

@@ -15,7 +15,7 @@ from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server import notice_inbox, plugin_root, state
 from agent_toolkit._agents_server.notify import send_notification
 from agent_toolkit._atk import config as _atk_config
-from agent_toolkit._common import inherited_venv, startup_features, state_paths, task_documents
+from agent_toolkit._common import inherited_venv, state_paths, task_documents
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing.agents_server_support import (
     BlockingResumeCodexClient,
@@ -448,27 +448,9 @@ async def test_shared_manager_send_message_resumes_expired_codex_thread(
         response = await manager.send_message("thread-saved", "続行")
 
         assert _without_root(response) == {"delivery": "reply_started", "label": ""}
-        assert next((method, params) for method, params in client.requests if method == "thread/resume") == (
-            "thread/resume",
-            {
-                "threadId": "thread-saved",
-                "baseInstructions": subject.base_instructions(),
-                "cwd": str(tmp_path),
-                "approvalPolicy": "never",
-                "sandbox": "danger-full-access",
-                "serviceTier": "default",
-                "model": "gpt-test",
-                "modelProvider": "openai",
-                "config": {
-                    "bypass_hook_trust": True,
-                    "features": {
-                        "context_management": {"experimental_mode": False},
-                        **dict.fromkeys(startup_features.CODEX_DISABLED, False),
-                    },
-                },
-                "developerInstructions": subject._developer_instructions("delegate"),  # noqa: SLF001
-            },
-        )
+        resume = next(params for method, params in client.requests if method == "thread/resume")
+        assert resume["threadId"] == "thread-saved"
+        assert (resume["cwd"], resume["model"], resume["modelProvider"]) == (str(tmp_path), "gpt-test", "openai")
         assert client.requests[-1][0] == "turn/start"
 
 

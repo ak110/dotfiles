@@ -207,7 +207,7 @@ def pending_async_status(
     session_state: object,
     owner_agent_id: str = "main",
 ) -> str:
-    """待機中のうち実行中のバックグラウンドタスクだけを、装着を要する値として区別する。
+    """待機の状態を`complete`・`pending`・`pending-background`（実行中のバックグラウンドタスクあり）で返す。
 
     以下のいずれかの場合に真を返す。
     - 直前アシスタントターンの最後のtool_useが非同期待機系（`Agent`・`ScheduleWakeup`・

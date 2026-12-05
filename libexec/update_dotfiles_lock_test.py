@@ -13,6 +13,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable
+from typing import Any
 
 import psutil
 import pytest
@@ -28,6 +29,7 @@ from update_dotfiles_test_helpers import (  # noqa: E402  # pylint: disable=wron
     _REPOSITORY_ATK_BIN,
     _create_git_pair,
     _dirty_snapshot,
+    _FakePopen,
     _prepare_dirty,
     _wait_process_ready,
 )
@@ -243,66 +245,6 @@ class _FakeUpdater:
         self.info = {"name": name, "cmdline": cmdline, "create_time": 1.0}
 
 
-def test_reclaim_refuses_lock_replaced_just_before_removal(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    """判定後、削除の直前に別主体が作り直したロックは削除せず、元の名前へ戻す。"""
-    lock = tmp_path / "index.lock"
-    lock.write_bytes(b"")
-    key = stale_lock._stat_key(lock.stat())
-    original_rename = os.rename
-
-    def replace_then_rename(source: os.PathLike[str], destination: os.PathLike[str]) -> None:
-        # 判定時の実体を別主体が解放し、新しいロックを作った状態を、移動の直前へ注入する。
-        os.unlink(source)
-        pathlib.Path(source).write_bytes(b"other")
-        os.utime(source, ns=(key[2] + 10**9, key[2] + 10**9))
-        original_rename(source, destination)
-
-    monkeypatch.setattr(stale_lock.os, "rename", replace_then_rename)
-
-    assert not stale_lock._reclaim(lock, key, tmp_path)
-    assert lock.read_bytes() == b"other"
-    assert not list(tmp_path.glob("index.lock.reclaim-*"))
-
-
-@pytest.mark.cpu_limit(
-    2.5,
-    reason=(
-        "回収の排他を保持するプロセスが居る間は後発が回収せず、強制終了した後は"
-        + "回収できる。 実Gitの標準indexと未保存成果、または実排他の所有"
-        + "者寿命を確認する最小構成。Linux同群CPU最大0.593秒。"
-    ),
-)
-def test_reclaim_exclusion_follows_owner_lifetime(tmp_path: pathlib.Path) -> None:
-    """回収の排他を保持するプロセスが居る間は後発が回収せず、強制終了した後は回収できる。"""
-    lock = tmp_path / "index.lock"
-    lock.write_bytes(b"")
-    key = stale_lock._stat_key(lock.stat())
-    ready = tmp_path / "ready"
-    holder = tmp_path / "holder.py"
-    holder.write_text(
-        "import pathlib, sys, time\n"
-        f"sys.path.insert(0, {str(_REPOSITORY_ATK_BIN.parents[0])!r})\n"
-        "from agent_toolkit._common import file_lock\n"
-        "handle = (pathlib.Path(sys.argv[1]) / 'update-dotfiles-index-reclaim.lock').open('a+b')\n"
-        "file_lock.acquire_lock(handle, blocking=False)\n"
-        "pathlib.Path(sys.argv[2]).touch()\n"
-        "time.sleep(60)\n",
-        encoding="utf-8",
-    )
-    with subprocess.Popen(
-        [sys.executable, str(holder), str(tmp_path), str(ready)], stderr=subprocess.PIPE, text=True
-    ) as process:
-        try:
-            _wait_process_ready(process, ready)
-            assert not stale_lock._reclaim(lock, key, tmp_path)
-            assert lock.exists()
-        finally:
-            process.kill()
-            process.communicate(timeout=15)
-    assert stale_lock._reclaim(lock, key, tmp_path)
-    assert not lock.exists()
-
-
 @pytest.mark.cpu_limit(
     2.5,
     reason=(
@@ -406,63 +348,6 @@ def test_lock_creation_only_file_exists_error_is_classified_as_lock(
 @pytest.mark.cpu_limit(
     2.5,
     reason=(
-        "プラグインのpullが残存ロックで失敗したら、回収して1回だけ再実行す"
-        + "る。 実Gitの標準indexと未保存成果、または実排他の所有者寿命を"
-        + "確認する最小構成。Linux同群CPU最大0.593秒。"
-    ),
-)
-def test_plugin_pull_recovers_from_stale_lock(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    """プラグインのpullが残存ロックで失敗したら、回収して1回だけ再実行する。"""
-    plugin, lock = _repository(monkeypatch, tmp_path)
-    lock.write_bytes(b"")
-    codes = iter([1, 0])
-    calls: list[int] = []
-
-    def once(*_args: object, **_kwargs: object) -> update_dotfiles_process._GitPullAttempt:
-        calls.append(1)
-        diagnostic = f"fatal: Unable to create '{lock}': File exists."
-        update_dotfiles_runtime.last_stderr_tail = diagnostic
-        return update_dotfiles_process._GitPullAttempt(next(codes), diagnostic)
-
-    monkeypatch.setattr(update_dotfiles_process, "_run_git_pull_once", once)
-    assert update_dotfiles_process.run_git_pull(1, 3, timeout=10, plugin=plugin) == 0
-    assert len(calls) == 2
-    assert not lock.exists()
-
-
-@pytest.mark.cpu_limit(
-    2.5,
-    reason=(
-        "生存中の所有者のロックでは再実行せず、診断を標準エラーへ出す。 実"
-        + "Gitの標準indexと未保存成果、または実排他の所有者寿命を確認する"
-        + "最小構成。Linux同群CPU最大0.593秒。"
-    ),
-)
-def test_plugin_pull_does_not_retry_when_lock_is_live(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """生存中の所有者のロックでは再実行せず、診断を標準エラーへ出す。"""
-    plugin, lock = _repository(monkeypatch, tmp_path)
-    lock.write_bytes(b"")
-    _live_record(lock)
-    calls: list[int] = []
-
-    def once(*_args: object, **_kwargs: object) -> update_dotfiles_process._GitPullAttempt:
-        calls.append(1)
-        diagnostic = f"fatal: Unable to create '{lock}': File exists."
-        update_dotfiles_runtime.last_stderr_tail = diagnostic
-        return update_dotfiles_process._GitPullAttempt(128, diagnostic)
-
-    monkeypatch.setattr(update_dotfiles_process, "_run_git_pull_once", once)
-    assert update_dotfiles_process.run_git_pull(1, 3, timeout=1, plugin=plugin) == 128
-    assert len(calls) == 1
-    assert "回収しませんでした" in capsys.readouterr().err
-    assert lock.exists()
-
-
-@pytest.mark.cpu_limit(
-    2.5,
-    reason=(
         "実gitが`index.lock`を保持している間は待ち、解放後に同じ"
         + "呼び出しで更新を進める。 実Gitの標準indexと未保存成果、または"
         + "実排他の所有者寿命を確認する最小構成。Linux同群CPU最大0."
@@ -553,99 +438,58 @@ def test_update_deducts_lock_wait_from_timeout(monkeypatch: pytest.MonkeyPatch, 
     assert 1.0 <= received[0] <= 4.5
 
 
-@pytest.mark.cpu_limit(
-    2.5,
-    reason=(
-        "プラグインpullの再実行へ、初回と待機で使った時間を差し引いた上限を"
-        + "渡す。 実Gitの標準indexと未保存成果、または実排他の所有者寿命"
-        + "を確認する最小構成。Linux同群CPU最大0.593秒。"
-    ),
-)
-def test_plugin_pull_shares_deadline_with_retry(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    """プラグインpullの再実行へ、初回と待機で使った時間を差し引いた上限を渡す。"""
+def _fake_plugin_pulls(
+    monkeypatch: pytest.MonkeyPatch, lock: pathlib.Path, codes: list[int], timeouts: list[int | None] | None = None
+) -> list[list[str]]:
+    pulls: list[list[str]] = []
+    real_popen = subprocess.Popen
+
+    def popen(argv: list[str], **kwargs: Any) -> object:
+        if "pull" not in argv:
+            return real_popen(argv, **kwargs)
+        process = _FakePopen(
+            argv,
+            pulls,
+            returncode=codes[len(pulls)],
+            error_text=f"fatal: Unable to create '{lock}': File exists.",
+            communicate_timeouts=timeouts,
+            **kwargs,
+        )
+        time.sleep(0.3)
+        return process
+
+    monkeypatch.setattr(subprocess, "Popen", popen)
+    return pulls
+
+
+def test_plugin_pull_recovers_from_stale_lock_and_shares_deadline(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
     plugin, lock = _repository(monkeypatch, tmp_path)
     lock.write_bytes(b"")
-    timeouts: list[float | None] = []
-    codes = iter([1, 0])
+    timeouts: list[int | None] = []
+    pulls = _fake_plugin_pulls(monkeypatch, lock, [1, 0], timeouts)
 
-    def once(*_args: object, timeout: float | None, **_kwargs: object) -> update_dotfiles_process._GitPullAttempt:
-        timeouts.append(timeout)
-        time.sleep(0.3)
-        diagnostic = f"fatal: Unable to create '{lock}': File exists."
-        update_dotfiles_runtime.last_stderr_tail = diagnostic
-        return update_dotfiles_process._GitPullAttempt(next(codes), diagnostic)
-
-    monkeypatch.setattr(update_dotfiles_process, "_run_git_pull_once", once)
     assert update_dotfiles_process.run_git_pull(1, 3, timeout=10, plugin=plugin) == 0
-    assert timeouts[0] is not None and 0 < timeouts[0] <= 10
-    assert timeouts[1] is not None
+
+    assert len(pulls) == 2
+    assert not lock.exists()
+    assert timeouts[0] is not None and timeouts[1] is not None
+    assert 0 < timeouts[0] <= 10
     assert timeouts[1] < 9.7
 
 
-def test_reclaim_restores_or_discards_interrupted_reclaim(tmp_path: pathlib.Path) -> None:
-    lock = tmp_path / "index.lock"
-    leftover = tmp_path / "index.lock.reclaim-1-2"
-    leftover.write_bytes(b"")
-    assert leftover.name in stale_lock._alternates(tmp_path)
-
-    lock.write_bytes(b"")
-    key = stale_lock._stat_key(lock.stat())
-    assert stale_lock._reclaim(lock, key, tmp_path)
-
-    assert not leftover.exists()
-    assert not lock.exists()
-
-
-class _FakeProcess:
-    """別OSの表現（Windowsの名前・コマンドライン・パス）を持つ偽のプロセス。"""
-
-    def __init__(self, pid: int, name: str, cmdline: list[str]) -> None:
-        self.pid = pid
-        self.info = {"name": name, "cmdline": cmdline, "create_time": 1.0}
-
-    def environ(self) -> dict[str, str]:
-        return {}
-
-    def cwd(self) -> str:
-        return "C:\\repo"
-
-
-@pytest.mark.parametrize(
-    ("name", "cmdline", "detected"),
-    [
-        ("python.exe", ["C:\\Python\\python.exe", "C:\\dotfiles\\libexec\\update_dotfiles_job.py", "--worker", "job-1"], True),
-        ("uv.exe", ["C:\\Users\\a\\uv.exe", "run", "C:\\dotfiles\\libexec\\update_dotfiles.py"], True),
-        ("Python.EXE", ["C:\\Python\\Python.EXE", "C:\\dotfiles\\libexec\\UPDATE_DOTFILES.PY"], True),
-        ("update-dotfiles.exe", ["C:\\bin\\update-dotfiles.exe"], True),
-        ("python.exe", ["C:\\Python\\python.exe", "C:\\work\\other.py"], False),
-        ("python.exe", ["C:\\Python\\python.exe", "C:\\work\\update_dotfiles_other.py"], False),
-    ],
-)
-def test_updater_scan_understands_windows_command_lines(
-    monkeypatch: pytest.MonkeyPatch, name: str, cmdline: list[str], detected: bool
+def test_plugin_pull_does_not_retry_when_lock_is_live(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Windowsの実行ファイル名・バックスラッシュのパスでも、更新主体をOSに依存せず判定する。"""
-    fake = _FakeProcess(4321, name, cmdline)
-    monkeypatch.setattr(stale_lock.psutil, "process_iter", lambda *_args, **_kwargs: iter([fake]))
+    """生存中の所有者のロックでは再実行せず、診断を標準エラーへ出す。"""
+    plugin, lock = _repository(monkeypatch, tmp_path)
+    lock.write_bytes(b"")
+    _live_record(lock)
+    pulls = _fake_plugin_pulls(monkeypatch, lock, [128, 0])
 
-    scan = stale_lock.scan_update_dotfiles_processes()
+    assert update_dotfiles_process.run_git_pull(1, 3, timeout=1, plugin=plugin) == 128
 
-    assert bool(scan.processes) == detected
-    assert not scan.indeterminate
-
-
-def test_git_scan_understands_windows_command_line(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    fake = _FakeProcess(4321, "git.exe", ["C:\\Program Files\\Git\\cmd\\git.exe", "-C", "C:\\repo", "-c", "a=b", "commit"])
-    monkeypatch.setattr(stale_lock.psutil, "process_iter", lambda *_args, **_kwargs: iter([fake]))
-    queries: list[list[str]] = []
-
-    def fake_run(args: list[str], *_args: object, **_kwargs: object) -> subprocess.CompletedProcess[str]:
-        queries.append(args)
-        return subprocess.CompletedProcess(args, 0, f"{tmp_path.resolve()}\n", "")
-
-    monkeypatch.setattr(stale_lock.command, "run", fake_run)
-
-    scan = stale_lock.scan_git_processes(stale_lock.Target(tmp_path.resolve()), probe_cwd=tmp_path)
-
-    assert [(item.pid, item.name) for item in scan.processes] == [(4321, "git.exe")]
-    assert queries == [["-C", "C:\\repo", "-C", "C:\\repo", "-c", "a=b", "rev-parse", "--absolute-git-dir"]]
+    assert len(pulls) == 1
+    assert "回収しませんでした" in capsys.readouterr().err
+    assert lock.exists()

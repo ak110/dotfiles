@@ -201,9 +201,10 @@ def test_portable_plan_file_resolves_working_copy_before_saved_copy(tmp_path: pa
     assert _plan_file.to_portable_plan_file(working, private_notes=private_notes, home=home) == portable
 
 
-def test_reject_saved_plans_root_write_guides_checkout_and_commit(tmp_path: pathlib.Path) -> None:
+@pytest.mark.parametrize("root", ["plans", "wi-processing-lists"])
+def test_reject_saved_plans_root_write_guides_checkout_and_commit(tmp_path: pathlib.Path, root: str) -> None:
     private_notes = tmp_path / "private-notes"
-    target = private_notes / "plans/2026/08/30-計画保存先移行-d4f9.md"
+    target = private_notes / root / "2026/08/30-計画保存先移行-d4f9.md"
 
     with pytest.raises(ActionableError, match="直接更新できない") as error_info:
         _plan_file.reject_saved_plans_root_write(target, private_notes=private_notes)
@@ -326,19 +327,6 @@ def test_absolute_plan_file_rejects_symlink_escape(tmp_path: pathlib.Path) -> No
         _plan_file.resolve_plan_file(link, private_notes=private_notes)
 
 
-def test_migrated_plan_predicates_and_commit_path_accept_preserved_name(tmp_path: pathlib.Path) -> None:
-    private_notes = tmp_path / "private-notes"
-    main = private_notes / "plans/2026/08/30-legacy-name.md"
-    detail = main.with_name(main.stem + ".detail.md")
-    main.parent.mkdir(parents=True)
-    main.write_text("# 計画\n", encoding="utf-8")
-    detail.write_text("# 詳細\n", encoding="utf-8")
-
-    relative = _plan_file.validate_migrated_plan_relative_path("2026/08/30-legacy-name.md")
-
-    assert relative == pathlib.Path("2026/08/30-legacy-name.md")
-
-
 def test_adjunct_reference_resolves_against_plan_directory(tmp_path: pathlib.Path) -> None:
     working = tmp_path / "working" / "02-計画-1a2b.md"
     saved = tmp_path / "saved" / "2026" / "09" / "02-計画-1a2b.md"
@@ -366,18 +354,6 @@ def test_adjunct_reference_requires_fixed_prefix(tmp_path: pathlib.Path) -> None
     assert _plan_file.is_plan_adjunct_reference("/absolute/02-計画-1a2b.bugs.md") is False
     with pytest.raises(ValueError):
         _plan_file.resolve_plan_adjunct_reference("/absolute/02-計画-1a2b.bugs.md", plan_path=plan_path)
-
-
-def test_portable_reference_resolution_is_unchanged(tmp_path: pathlib.Path) -> None:
-    private_notes = tmp_path / "private-notes"
-    saved = private_notes / "plans/2026/09/02-計画-1a2b.bugs.md"
-    saved.parent.mkdir(parents=True)
-    saved.write_text("# バグ\n", encoding="utf-8")
-    reference = f"{_plan_file.PORTABLE_PLAN_PREFIX}plans/2026/09/02-計画-1a2b.bugs.md"
-
-    resolved = _plan_file.resolve_plan_file(reference, private_notes=private_notes, home=tmp_path / "home")
-
-    assert resolved == saved.resolve()
 
 
 def test_processing_list_references_keep_their_saved_roots(tmp_path: pathlib.Path) -> None:
@@ -439,14 +415,6 @@ def test_processing_list_reference_rejects_a_link_into_the_other_saved_root(tmp_
         _plan_file.resolve_plan_file(current, private_notes=notes)
     with pytest.raises(ActionableError):
         _plan_file.resolve_plan_file(f"$(atk config get private_notes)/wi-processing-lists/{relative}", private_notes=notes)
-
-
-def test_processing_list_saved_root_rejects_direct_write(tmp_path: pathlib.Path) -> None:
-    notes = tmp_path / "private-notes"
-    target = notes / "wi-processing-lists/2026/08/30-作業-d4f9.md"
-
-    with pytest.raises(ActionableError, match="直接更新できない"):
-        _plan_file.reject_saved_plans_root_write(target, private_notes=notes)
 
 
 @pytest.mark.parametrize("saved", [False, True], ids=["working", "saved"])

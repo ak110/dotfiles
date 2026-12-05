@@ -7,6 +7,7 @@ import time
 from types import FrameType
 
 from agent_toolkit._atk import outcome
+from agent_toolkit._atk.wi import process_loop_checks
 from agent_toolkit._atk.wi import process_loop_control as control
 from agent_toolkit._atk.wi import process_loop_env as env
 from agent_toolkit._atk.wi import process_loop_log as log
@@ -104,7 +105,7 @@ def _run_loop(*, once: bool, no_alerts: bool, alert_interval: int, cli_subscript
                 if reserved := log.pending_rotation(identifier, child_env):
                     handoff = identifier, reserved
                     previous = identifier
-                    schedule.launch_review_batch(cwd)
+                    process_loop_checks.launch_review_batch(cwd)
                 elif request is None or previous in (None, identifier):
                     previous = identifier if handoff is not None or not normal else None
         except control.ResumeChanged:

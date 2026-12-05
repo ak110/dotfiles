@@ -30,13 +30,12 @@ Codexは`$agent-toolkit:<name>`・`$<name>`）で発話した手動のスキル�
 ユーザー発話向けの注記の対象は、自動的なプロンプトを除く全てのユーザー発話とする。ユーザー自身が入力した発話は、
 スラッシュコマンド（Claude Codeは`/`、Codexは`$`）で始まるものも対象に含める。
 機械注入ターンでは、実ユーザー発話向けの起動案内を返さず、配送待ちの状態も消費しない。
-機械注入ターンの判定入力は次の5系統とし、いずれかが成立したターンを対象とする。
+機械注入ターンの判定入力は次の4系統とし、いずれかが成立したターンを対象とする。
 
 1. payloadの`source`が存在し、値が`user`以外であること
-2. `prompt`の1行目が`PERIODIC_RECHECK_MARKER`だけの行であること
-3. 委譲先として起動されていること
-4. `prompt`が`<task-notification`で始まること
-5. `prompt`の1行目が新旧の自動挿入要素の開始タグを含むこと
+2. 委譲先として起動されていること
+3. `prompt`が`<task-notification`で始まること
+4. `prompt`の1行目が新旧の自動挿入要素の開始タグを含むこと
 
 例外時はfail-openで exit 0 を返す。
 """
@@ -66,10 +65,6 @@ lazy from agent_toolkit._common import (
 lazy from agent_toolkit._common.delegated_session import (
     is_delegated,  # noqa: E402  # pylint: disable=wrong-import-position,import-error
 )
-lazy from agent_toolkit._common.periodic_recheck import (  # noqa: E402  # pylint: disable=wrong-import-position,import-error
-    LEGACY_PERIODIC_RECHECK_MARKER,
-    PERIODIC_RECHECK_MARKER,
-)
 lazy from agent_toolkit._common.session_state import (  # noqa: E402  # pylint: disable=wrong-import-position,import-error
     set_process_wi_invoked,
     update_state,
@@ -96,26 +91,23 @@ def _is_harness_message(prompt: str) -> bool:
 def _is_machine_injected(payload: dict, prompt: str) -> bool:
     """ユーザーが発話していないターンかを判定する。
 
-    判定入力は次の5系統とし、いずれかが成立したターンを機械注入とする。
+    判定入力は次の4系統とし、いずれかが成立したターンを機械注入とする。
 
     1. payloadの`source`が存在し、値が`user`以外であること
-    2. `prompt`の1行目が`PERIODIC_RECHECK_MARKER`だけの行であること
-    3. 委譲先として起動されていること
-    4. `prompt`がハーネスの挿入する包みで始まること
-    5. `prompt`の1行目が機械生成の本文を示す`atk-auto`（旧形式を含む）の開始タグを含むこと
+    2. 委譲先として起動されていること
+    3. `prompt`がハーネスの挿入する包みで始まること
+    4. `prompt`の1行目が機械生成の本文を示す`atk-auto`（旧形式を含む）の開始タグを含むこと
 
-    Claude Code 2.1.274の時点で`source`は配送されないため、残る4系統で判定する。
+    Claude Code 2.1.274の時点で`source`は配送されないため、残る3系統で判定する。
     監査記録は`docs/development/audit-records.md`の
     「agent-toolkit/agent_toolkit/_hooks/user_prompt_submit.py：UserPromptSubmitの出所欄：2026年9月17日」にある。
     出所を判定入力に持たないと、機械が投入したターンが通常発話として処理され、
     実ユーザー発話が受け取るべき発話の内容を現物で確かめる手順を示す注記をそのターンが消費する。
-    第5の系統は、process-loopが子セッションの最初の入力として渡す本文を対象とする。
+    第4の系統は、process-loopが子セッションの最初の入力として渡す本文を対象とする。
     生成側が付ける`atk-auto`の開始タグだけを判定入力とし、本文の文言を写した別の判定を持たない。
     """
     source = payload.get(_USER_PROMPT_SOURCE_KEY)
     if isinstance(source, str) and source and source != _USER_PROMPT_SOURCE_USER:
-        return True
-    if prompt.split("\n", 1)[0].strip() in {PERIODIC_RECHECK_MARKER, LEGACY_PERIODIC_RECHECK_MARKER}:
         return True
     if is_delegated(os.environ):
         return True
@@ -204,12 +196,8 @@ def main(payload_text: str) -> int:
             )
         )
 
-    periodic_recheck = (
-        not is_codex_payload(payload)
-        and not payload.get("agent_id")
-        and prompt.split("\n", 1)[0].strip() == PERIODIC_RECHECK_MARKER
-    )
-    self_check_notice = _progress_self_check.claim_notice(payload, periodic_recheck=periodic_recheck)
+    wait_return = not is_codex_payload(payload) and not payload.get("agent_id") and prompt.startswith("<task-notification>")
+    self_check_notice = _progress_self_check.claim_notice(payload, wait_return=wait_return)
     report_notice = _progress_self_check.report_notice(payload) if self_check_notice else ""
 
     # 公式契約では`prompt`はユーザーの送信本文である。Claude Code 2.1.221で観測した

@@ -158,15 +158,22 @@ def test_ci_diagnostics_keep_error_after_empty_secret_assignment(monkeypatch: py
     assert "A" * 10 not in result[0].details()
 
 
-def test_malformed_response_redacts_before_truncating(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_malformed_response_redacts_before_truncating(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     payload = ["x" * 170 + " https://" + "A" * 45 + "@example.org"]
-    monkeypatch.setattr(alerts._json_command, "run", lambda *_args, **_kwargs: payload)  # pylint: disable=protected-access
+    monkeypatch.setattr(
+        process_tree,
+        "run_with_timeout",
+        lambda command, **_kwargs: subprocess.CompletedProcess(command, 0, json.dumps({"k": payload}).encode(), b""),
+    )
+    monkeypatch.setattr(subprocess, "run", process_tree.run_with_timeout)
 
-    with pytest.raises(alerts.AlertCollectError) as caught:
-        # pylint: disable-next=protected-access
-        alerts.run_alert_json_command(["gh"], timeout=1, operation="gh run view 1", expected_type=dict)
-    assert "A" * 10 not in str(caught.value)
-    assert "[REDACTED]" in str(caught.value)
+    assert not alerts.collect_new_alerts("github.com/owner/repo", "main", tmp_path, forge="github")
+    err = capsys.readouterr().err
+    assert "応答形状が不正" in err
+    assert "A" * 10 not in err
+    assert "[REDACTED]" in err
 
 
 def test_schedule_list_malformed_response_redacts_before_truncating() -> None:

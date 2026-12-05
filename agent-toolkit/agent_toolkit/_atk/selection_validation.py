@@ -91,7 +91,7 @@ _NEXT_LANE_BOUND = (
     "メインの直接作業・別のサブエージェント・既存レーンへの合流を品質・費用・時間で比較し、"
     "診断が示す時点の上限内のレーンへまとめ、複数成分は同じレーンで順に扱う。"
     "担当者の選択とレーンという資源の数を区別し、"
-    "`agent-toolkit:process-wi/references/process-wi-selection-additions.md`「処理対象WIの追加」手順5に従う"
+    "`agent-toolkit:process-wi/references/orchestration.md`の配分の基準に従う"
 )
 
 
@@ -198,8 +198,7 @@ def saved_structure_errors(selection: object, *, require_bound: bool) -> tuple[l
         elif _selection.INITIAL_ALLOCATION_KEY not in selection:
             errors.append(
                 "初回配分がない。初回候補WI・レーン割当・不可分成分の構成WIと結合条件を、"
-                "元候補と初回選定の記録から補い、`agent-toolkit:process-wi/references/process-wi-selection-format.md`"
-                "「選定結果の書式」の`初回配分`の形式で再実行する"
+                "元候補と初回選定の記録から補って再実行する"
             )
     return errors, model_errors
 

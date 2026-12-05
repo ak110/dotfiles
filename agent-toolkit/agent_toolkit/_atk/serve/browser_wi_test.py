@@ -23,29 +23,6 @@ pytestmark = [
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_legacy_confirmation_has_no_button_or_api(
-    browser_harness: _BrowserHarness, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _disable_wi_git(monkeypatch)
-    path = _entry_path(browser_harness.root, "legacy.md")
-    content = "---\ntype: awi\nstate: inbox\nconfirmation: required\n---\n\n本文\n"
-    path.write_text(content, encoding="utf-8")
-    page = browser_harness.page
-    await page.goto(browser_harness.base_url + "/?filename=" + path.name)
-    detail = page.locator("#detail-dialog")
-    await playwright.async_api.expect(detail).to_be_visible()
-    await playwright.async_api.expect(page.locator("#confirmation-button")).to_have_count(0)
-    await playwright.async_api.expect(page.locator(".confirmation-badge")).to_have_count(0)
-    response = await page.request.post(
-        browser_harness.base_url + "/api/entries/confirmation",
-        data={"filename": path.name, "confirmed": True, "expected_content": content},
-    )
-
-    assert response.status == 405
-    assert path.read_text(encoding="utf-8") == content
-
-
-@pytest.mark.asyncio(loop_scope="session")
 async def test_effect_check_uses_generic_metadata_display(browser_harness: _BrowserHarness) -> None:
     path = _entry_path(browser_harness.root, "effect.md")
     path.write_text(

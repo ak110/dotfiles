@@ -102,13 +102,16 @@ def _compatible(first, second):
     return a[: len(b)] != b and b[: len(a)] != a
 
 
-def _independent_pairs():
-    yield from itertools.combinations(_MEANING_FAULTS, 2)
-    for first, second in itertools.combinations(_CHECK_CASES, 2):
-        if (first in _UNREADABLE or second in _UNREADABLE) and all(
-            _compatible(a, b) for a, b in itertools.product(_mutations(first), _mutations(second))
-        ):
-            yield first, second
+def _independent_groups():
+    yield _MEANING_FAULTS
+    unreadable = [fault for fault in _CHECK_CASES if fault in _UNREADABLE]
+    for index, first in enumerate(unreadable):
+        group = [first]
+        for other in (*unreadable[index + 1 :], *_MEANING_FAULTS):
+            if all(_compatible(a, b) for member in group for a, b in itertools.product(_mutations(member), _mutations(other))):
+                group.append(other)
+        if len(group) > 1:
+            yield tuple(group)
 
 
 def _judgments(faults):
@@ -161,8 +164,8 @@ def test_the_registered_input_decides_execution_or_explained_skip(definition, un
 
 @pytest.mark.parametrize(
     "faults",
-    [(), *((fault,) for fault in _CHECK_CASES), *_independent_pairs()],
-    ids=lambda names: "+".join(names) or "normal",
+    [(), *((fault,) for fault in _CHECK_CASES), *_independent_groups()],
+    ids=lambda names: (names[0] + f"+{len(names) - 1}more" if len(names) > 1 else names[0]) if names else "normal",
 )
 def test_independent_compact_judgment_diagnostics_are_accumulated(env, tmp_path, monkeypatch, capsys, faults):
     repo, notes = env

@@ -483,4 +483,14 @@ def _add_mq_edit_parsers(sub: Any) -> None:
         help="`urgent`は現にある支障やデータ損失の危険、通常の着手前に見込まれる無視できない害の再発を根拠で示せる項目、`normal`は優先の解除。",
     )
     set_priority.add_argument("--reason", metavar="TEXT", help="urgentで必須。影響・証拠・解除条件をまとめた本文。")
+    set_priority.add_argument(
+        "--expect",
+        choices=("urgent", "normal"),
+        help="更新前に想定する優先区分。今の区分と異なれば更新せずに失敗する（他の更新を上書きしない）。",
+    )
+    set_priority.add_argument(
+        "--operation-id",
+        metavar="ID",
+        help="操作の識別子。同じ識別子で適用済みなら何も変えずに成功する（途中で止まった操作の再実行用）。",
+    )
     _arguments.add_target_repo_arg(set_priority, help_extra="省略時は現在の作業リポジトリと一致するか確かめる。")

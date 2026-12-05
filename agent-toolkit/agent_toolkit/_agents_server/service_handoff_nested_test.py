@@ -22,6 +22,7 @@ from agent_toolkit._agents_server import (
     shared_roots,
     state,
     status_file,
+    wait_output,
 )
 from agent_toolkit._agents_server.manager import AgentsServerManager
 from agent_toolkit._agents_server.service_context import Conversation
@@ -46,7 +47,7 @@ async def test_an_outer_handoff_does_not_change_the_lane_that_collects_two_child
     monkeypatch.setattr(service, "_current", lambda: target)
     monkeypatch.setattr(mcp_tools, "_SERVICE_MANAGERS", service.managers)
     monkeypatch.setattr(session_registry, "owner_server_instance", lambda: target["server_instance"])
-    monkeypatch.setattr(agents_wait, "is_agent_environment", lambda: False)
+    monkeypatch.setattr(wait_output, "is_agent_environment", lambda: False)
     monkeypatch.setattr(agents_wait, "get_cli_wait_timeout", lambda _bucket: 0.0)
 
     def make_session() -> state.SessionState:

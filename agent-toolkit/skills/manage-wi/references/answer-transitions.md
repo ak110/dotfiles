@@ -12,14 +12,14 @@
 
 ## 回答後の状態遷移
 
-投入済みで未回答のUWIを持つ間は、定期確認の時機（delegateの待機の規定）ごとに`atk wi`で回答の有無を確かめる。
+投入済みで未回答のUWIを持つ間は、delegateの待機の規定に従い、バックグラウンドの`atk wi wait --uwi`で回答を待つ。
 
 処理するUWIは場面で決まる。
 
 - `process-wi`の実行中はSKILL.mdの「回答済みUWIの取り込み」に従う。
-  回答が得られたUWIはprocess-wiの「処理対象WIの追加」へ渡す。
+  回答が得られたUWIは`agent-toolkit:process-wi/references/orchestration.md`の処理中の取り込みへ渡す。
   処理中の主題を保留していたUWIの回答は同じセッションで反映し、保留していた工程を再開する。
-  常駐の統括は、それ以外の回答済みUWIも`agent-toolkit:process-wi/references/process-wi-additions.md`「常駐中の取り込み」で選定へ加えるかを判定する。
+  常駐の統括は、それ以外の回答済みUWIも`agent-toolkit:process-wi/references/orchestration.md`で選定へ加えるかを判定する。
   手動の単回実行では、ユーザーが告げた場合を除き、次のprocess-wiの実行の選定に任せる。
 - process-wiの実行中でないセッションは、自セッション（委譲先を含む）が投入したUWIだけを処理し、回答済みで反映できる時は、セッションを終える前に、回答の反映から待っていた作業の再開までを終える。
   未回答のまま終了が必要なら、UWIと待つ工程、再開条件を記録して引き継ぐ。
@@ -32,9 +32,9 @@
 報告用UWIはdraft-wiのUWI書式の「構成」に従い、回答の処理対象から除く。
 
 1. 質問と回答を取得する。
-   ユーザーが回答を伝えたUWIは`atk wi show <UWIファイル名> --pull`で取得し、通常の定期確認には`atk wi show <UWIファイル名>`を使う。
+   ユーザーが回答を伝えたUWIは`atk wi show <UWIファイル名> --pull`で取得し、通常の確認には`atk wi show <UWIファイル名>`を使う。
    強制同期と未到達時の再取得はdraft-wiの「投入と取得」に従う。
-   強制同期の後も未回答なら、送信側の同期が終わっていない可能性を考え、後の定期確認の時機に同じ公開操作をもう一度試す。
+   強制同期の後も未回答なら、送信側の同期が終わっていない可能性を考え、次の`atk wi wait`が返った時に同じ公開操作をもう一度試す。
    回答を取得した後に、事前の暫定の判断との差分を確定する。
 2. 反映を始める前に`atk wi start-processing <UWIファイル名>`でUWIを`processing`へ移し、回答を処理中であることをキューと`atk serve`の画面へ示す。
    開始結果でUWIを`processing`へ移したことを確認済みなら、割り当てられた処理担当が回答を反映する。

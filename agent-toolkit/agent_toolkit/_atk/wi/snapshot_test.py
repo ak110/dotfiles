@@ -10,7 +10,7 @@ from agent_toolkit import atk
 from agent_toolkit._atk import config
 from agent_toolkit._atk.wi import listing, readiness, snapshot
 from agent_toolkit._testing import git_repository
-from agent_toolkit.atk_test import _make_subprocess_fake, _setup_notes, _write_awi_file, _write_uwi_file
+from agent_toolkit.atk_test import _setup_notes, _write_awi_file, _write_uwi_file
 
 
 def test_current_progress_remains_available_without_initial_scope(tmp_path, monkeypatch):
@@ -43,7 +43,6 @@ def test_list_snapshot_precedes_filters(
     _write_awi_file(notes, "20261110-123456-001.md")
     _write_awi_file(notes, "20261110-083456-001.md")
     _write_awi_file(notes, "other.md", target_repo="github.com/example/other")
-    monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
     target = ["--configured-repos"] if configured else ["--target-repo=github.com/example/foo"]
     if configured:
         repository = config.ConfiguredRepository("github.com/example/foo", tmp_path, tmp_path / ".git")
@@ -133,11 +132,8 @@ def test_list_snapshot_precedes_filters(
         '[{"target_repo":"","filename":"../x.md"}]',
     ],
 )
-def test_list_rejects_invalid_baseline(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], content: str | None
-) -> None:
+def test_list_rejects_invalid_baseline(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], content: str | None) -> None:
     _setup_notes(tmp_path)
-    monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
     baseline = tmp_path / "baseline.json"
     if content is not None:
         baseline.write_text(content, encoding="utf-8")
@@ -154,10 +150,9 @@ def test_list_rejects_invalid_baseline(
 
 
 def test_list_snapshot_normalizes_repo_and_preserves_broken_entries(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     notes = _setup_notes(tmp_path)
-    monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
     baseline = tmp_path / "baseline.json"
     command = ["wi", "list", "--skip-pull", "--target-repo=all", "--count"]
     with pytest.raises(SystemExit) as result:
@@ -329,7 +324,6 @@ def test_process_loop_progress_reads_new_merge_work_item_from_upstream(tmp_path,
 @pytest.mark.parametrize("save_failed", [False, True])
 def test_first_circuit_list_contract(tmp_path, monkeypatch, configured, explicit, save_failed):
     notes = _setup_notes(tmp_path)
-    monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
     repo = "github.com/example/foo"
     repository = config.ConfiguredRepository(repo, tmp_path, tmp_path / ".git", "main")
     monkeypatch.setattr(config, "resolve_configured_repositories", lambda: (repository,))
@@ -369,7 +363,6 @@ def test_first_circuit_list_contract(tmp_path, monkeypatch, configured, explicit
 @pytest.mark.parametrize("phase", ["resolve", "open-lock", "acquire-lock", "claim"])
 def test_failed_first_circuit_list_does_not_replace_the_initial_set(tmp_path, monkeypatch, phase):
     notes = _setup_notes(tmp_path)
-    monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
     repo = "github.com/example/foo"
     repository = config.ConfiguredRepository(repo, tmp_path, tmp_path / ".git", "main")
     monkeypatch.setattr(config, "resolve_configured_repositories", lambda: (repository,))

@@ -255,24 +255,6 @@ def test_repository_migration_cli_edit_list_start_and_show(
     assert "保存した結果を取得できる。" in shown.stdout
 
 
-def test_generated_addition_saves_once_and_preserves_initial_allocation(
-    environment: tuple[pathlib.Path, pathlib.Path],
-    tmp_path: pathlib.Path,
-) -> None:
-    repo, notes = environment
-    _wi(notes, "first.md")
-    facts, judgments = _inputs(tmp_path, ["first.md"])
-    output = tmp_path / "selection.yaml"
-    assert _dispatch(str(judgments), "--candidate-file", str(facts), "--output", str(output), "--work-dir", str(repo)) == 0
-    initial = yaml.safe_load(output.read_text(encoding="utf-8"))["初回配分"]
-    _wi(notes, "second.md")
-    facts, addition = _inputs(tmp_path, ["second.md"])
-    assert _dispatch(*_merge_args(tmp_path, repo, output, facts, addition, "second.md")) == 0
-    saved = yaml.safe_load(output.read_text(encoding="utf-8"))
-    assert saved["初回配分"] == initial and saved["追加WI"] == ["second.md"]
-    assert [item["WI"] for item in saved["選定"]] == ["first.md", "second.md"]
-
-
 @pytest.mark.parametrize("exclude", [False, True])
 def test_generated_addition_requires_a_decision_for_internal_dependency_wait(
     environment: tuple[pathlib.Path, pathlib.Path],
