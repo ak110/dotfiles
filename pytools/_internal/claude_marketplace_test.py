@@ -1,22 +1,5 @@
-"""pytools._internal.claude_marketplace の単体テスト。
-
-本ファイルでは以下の観点を網羅する。
-
-- 健全性検証: ensure_marketplace / is_directory_type_registered の各分岐
-- 修復ロジック: repair_marketplace の CLI 成功・直接書き換えフォールバック・失敗経路
-- 設定ファイル直書きの境界条件:
-    ファイル不在・書き込み失敗・既存キー保持などのケースを
-    repair_marketplace / ensure_marketplace の振る舞いで確認する
-- marketplace list 出力の各パース形式の許容: ensure_marketplace の CLI 経路で確認
-- ensure_marketplace の各分岐 (file_check True/False/None)
-- refresh_marketplace の成功・失敗
-
-install_claude_plugins_repair_test.py と install_claude_plugins_test.py の
-TestCheckMarketplaceFromFile・TestLegacyGithubTypeMigration・TestRepairMarketplace などとの
-重複を避け、本ファイルではそれらで扱っていない分岐・パラメーター化ケースを追加する。
-"""
-
 import codecs
+import collections.abc
 import json
 import pathlib
 
@@ -463,104 +446,71 @@ class TestEnsureMarketplace:
         assert not add_calls, "dotfiles ルート不在なのに add が呼ばれた"
 
 
-class TestLoadKnownMarketplaceEntry:
-    """known_marketplaces.json の読み込み分岐が is_directory_type_registered() に正しく反映されること。"""
+type _MarketplaceFile = str | collections.abc.Callable[[pathlib.Path], object] | None
 
-    def test_returns_false_when_file_absent(
-        self,
-        marketplace_paths: tuple[pathlib.Path, pathlib.Path],
-    ):
-        del marketplace_paths
-        assert _claude_marketplace.is_directory_type_registered() is False
-
-    def test_returns_false_when_key_missing(
-        self,
-        marketplace_paths: tuple[pathlib.Path, pathlib.Path],
-    ):
-        known, _settings = marketplace_paths
-        known.write_text(json.dumps({"other": {}}, ensure_ascii=False), encoding="utf-8")
-        assert _claude_marketplace.is_directory_type_registered() is False
-
-    def test_returns_false_when_entry_not_dict(
-        self,
-        marketplace_paths: tuple[pathlib.Path, pathlib.Path],
-    ):
-        known, _settings = marketplace_paths
-        known.write_text(
-            json.dumps({_claude_common.MARKETPLACE_NAME: "not-a-dict"}, ensure_ascii=False),
-            encoding="utf-8",
-        )
-        assert _claude_marketplace.is_directory_type_registered() is False
-
-    def test_returns_false_when_invalid_json(
-        self,
-        marketplace_paths: tuple[pathlib.Path, pathlib.Path],
-    ):
-        """JSON 解析失敗の場合は is_directory_type_registered が False。"""
-        known, _settings = marketplace_paths
-        known.write_text("{broken", encoding="utf-8")
-        assert _claude_marketplace.is_directory_type_registered() is False
+_GITHUB_ENTRY: dict[str, object] = {"source": {"source": "github", "repo": "ak110/dotfiles"}}
 
 
-class TestLoadExtraKnownMarketplaceEntry:
-    """settings.json の読み込み分岐が is_directory_type_registered() に正しく反映されること。"""
+def _directory_entry(path: str | None) -> dict[str, object]:
+    return {"source": {"source": "directory", **({} if path is None else {"path": path})}}
 
-    def test_returns_entry_when_exists(
-        self,
-        marketplace_paths: tuple[pathlib.Path, pathlib.Path],
-        dotfiles_root: pathlib.Path,
-    ):
-        """settings.json に健全な directory 型エントリがあれば True。"""
-        _known, settings = marketplace_paths
-        write_settings_entry(settings, {"source": {"source": "directory", "path": str(dotfiles_root)}})
-        assert _claude_marketplace.is_directory_type_registered() is True
 
-    def test_returns_false_when_file_absent(
-        self,
-        marketplace_paths: tuple[pathlib.Path, pathlib.Path],
-    ):
-        """settings.json が存在しない場合は is_directory_type_registered が False。"""
-        del marketplace_paths
-        assert _claude_marketplace.is_directory_type_registered() is False
+@pytest.mark.parametrize(
+    ("known", "settings", "expected"),
+    [
+        (None, None, False),
+        (lambda root: {_claude_common.MARKETPLACE_NAME: {"source": {"source": "github", "path": str(root)}}}, None, False),
+        ("{broken", None, False),
+        (lambda _root: {"other": {}}, None, False),
+        (lambda _root: {_claude_common.MARKETPLACE_NAME: "not-a-dict"}, None, False),
+        (lambda _root: {_claude_common.MARKETPLACE_NAME: _GITHUB_ENTRY}, None, False),
+        (lambda _root: {_claude_common.MARKETPLACE_NAME: _directory_entry("/somewhere/else")}, None, False),
+        (lambda _root: {_claude_common.MARKETPLACE_NAME: _directory_entry("dotfiles")}, None, False),
+        (lambda _root: {_claude_common.MARKETPLACE_NAME: _directory_entry(None)}, None, False),
+        (lambda _root: {_claude_common.MARKETPLACE_NAME: {}}, None, False),
+        (lambda _root: {_claude_common.MARKETPLACE_NAME: {"source": "directory"}}, None, False),
+        (
+            lambda root: {_claude_common.MARKETPLACE_NAME: {**_directory_entry(str(root)), "installLocation": str(root)}},
+            None,
+            True,
+        ),
+        (
+            lambda root: {_claude_common.MARKETPLACE_NAME: {**_directory_entry(str(root)), "installLocation": str(root)}},
+            lambda root: {"extraKnownMarketplaces": {_claude_common.MARKETPLACE_NAME: _directory_entry(str(root))}},
+            True,
+        ),
+        (
+            lambda root: {_claude_common.MARKETPLACE_NAME: {**_directory_entry(str(root)), "installLocation": str(root)}},
+            lambda _root: {"extraKnownMarketplaces": {_claude_common.MARKETPLACE_NAME: _GITHUB_ENTRY}},
+            False,
+        ),
+        (
+            lambda _root: {_claude_common.MARKETPLACE_NAME: _GITHUB_ENTRY},
+            lambda root: {"extraKnownMarketplaces": {_claude_common.MARKETPLACE_NAME: _directory_entry(str(root))}},
+            False,
+        ),
+        (None, lambda _root: {"otherSetting": True}, False),
+        (None, lambda _root: {"extraKnownMarketplaces": "string"}, False),
+        (None, lambda _root: {"extraKnownMarketplaces": {"other": {}}}, False),
+        (None, lambda _root: {"extraKnownMarketplaces": {_claude_common.MARKETPLACE_NAME: "not-a-dict"}}, False),
+        (None, lambda _root: {"extraKnownMarketplaces": {_claude_common.MARKETPLACE_NAME: _GITHUB_ENTRY}}, False),
+        (
+            None,
+            lambda _root: {"extraKnownMarketplaces": {_claude_common.MARKETPLACE_NAME: _directory_entry("home/aki/dotfiles")}},
+            False,
+        ),
+        (None, lambda root: {"extraKnownMarketplaces": {_claude_common.MARKETPLACE_NAME: _directory_entry(str(root))}}, True),
+    ],
+)
+def test_is_directory_type_registered(
+    marketplace_paths: tuple[pathlib.Path, pathlib.Path],
+    dotfiles_root: pathlib.Path,
+    known: _MarketplaceFile,
+    settings: _MarketplaceFile,
+    expected: bool,
+) -> None:
+    for path, content in zip(marketplace_paths, (known, settings), strict=True):
+        if content is not None:
+            path.write_text(content if isinstance(content, str) else json.dumps(content(dotfiles_root)), encoding="utf-8")
 
-    def test_returns_false_when_extra_key_absent(
-        self,
-        marketplace_paths: tuple[pathlib.Path, pathlib.Path],
-    ):
-        """settings.json に extraKnownMarketplaces が無い場合は is_directory_type_registered が False。"""
-        _known, settings = marketplace_paths
-        settings.write_text(json.dumps({"otherSetting": True}, ensure_ascii=False), encoding="utf-8")
-        assert _claude_marketplace.is_directory_type_registered() is False
-
-    def test_returns_false_when_extra_not_dict(
-        self,
-        marketplace_paths: tuple[pathlib.Path, pathlib.Path],
-    ):
-        _known, settings = marketplace_paths
-        settings.write_text(json.dumps({"extraKnownMarketplaces": "string"}, ensure_ascii=False), encoding="utf-8")
-        assert _claude_marketplace.is_directory_type_registered() is False
-
-    def test_returns_false_when_marketplace_key_absent(
-        self,
-        marketplace_paths: tuple[pathlib.Path, pathlib.Path],
-    ):
-        _known, settings = marketplace_paths
-        settings.write_text(
-            json.dumps({"extraKnownMarketplaces": {"other": {}}}, ensure_ascii=False),
-            encoding="utf-8",
-        )
-        assert _claude_marketplace.is_directory_type_registered() is False
-
-    def test_returns_false_when_entry_not_dict(
-        self,
-        marketplace_paths: tuple[pathlib.Path, pathlib.Path],
-    ):
-        _known, settings = marketplace_paths
-        settings.write_text(
-            json.dumps(
-                {"extraKnownMarketplaces": {_claude_common.MARKETPLACE_NAME: "not-a-dict"}},
-                ensure_ascii=False,
-            ),
-            encoding="utf-8",
-        )
-        assert _claude_marketplace.is_directory_type_registered() is False
+    assert _claude_marketplace.is_directory_type_registered() is expected

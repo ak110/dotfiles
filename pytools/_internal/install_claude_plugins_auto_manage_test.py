@@ -19,15 +19,9 @@ from pytools._internal import common as _common
 from pytools._internal import install_claude_plugins as _install_claude_plugins
 
 from ._test_helpers import _FakeResult, _plugin_list_json, command_matches, make_installed_two_plugin_fake
+from ._test_helpers import _isolate_plugin_cleanup as _isolate_plugin_cleanup  # pylint: disable=useless-import-alias
 
 _REAL_REMOVE_UNUSED_PLUGINS = _install_claude_plugins._remove_unused_plugins  # noqa: SLF001  # pylint: disable=protected-access
-
-
-@pytest.fixture(autouse=True)
-def _isolate_plugin_cleanup(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(_install_claude_plugins.external_web_guidance, "run", lambda _host: False)
-    monkeypatch.setattr(_install_claude_plugins.external_pstack, "run", lambda: False)
-    monkeypatch.setattr(_install_claude_plugins, "_remove_unused_plugins", lambda: False)
 
 
 class TestComputeRecommendedCommands:

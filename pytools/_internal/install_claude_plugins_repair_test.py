@@ -1,11 +1,3 @@
-"""pytools._internal.claude_marketplace の marketplace 修復ロジックのテスト。
-
-install-claude.sh bootstrap が残した旧 GitHub 型登録を directory 型へ
-自動マイグレーションする挙動を検証する。基本的な marketplace ファイル検査の
-動作は install_claude_plugins_test.py 側に残しており、本ファイルでは 2 ファイル同時検査・
-修復に関するケースを扱う。
-"""
-
 import json
 import pathlib
 
@@ -46,110 +38,6 @@ def _marketplace_paths(
     monkeypatch.setattr(_claude_marketplace, "_KNOWN_MARKETPLACES_PATH", known)
     monkeypatch.setattr(_claude_marketplace, "_SETTINGS_JSON_PATH", settings)
     return known, settings
-
-
-class TestIsEntryHealthy:
-    """marketplace エントリの健全性が is_directory_type_registered() の結果に反映されること。
-
-    directory 型 + dotfiles 絶対パスの時だけ健全 (True) であることを、
-    known_marketplaces.json に各エントリ形式を書いて確認する。
-    """
-
-    def test_directory_type_with_other_path(
-        self,
-        marketplace_paths: tuple[pathlib.Path, pathlib.Path],
-    ):
-        known, _settings = marketplace_paths
-        write_known_entry(known, {"source": {"source": "directory", "path": "/somewhere/else"}})
-        assert _claude_marketplace.is_directory_type_registered() is False
-
-    def test_directory_type_with_relative_path(
-        self,
-        marketplace_paths: tuple[pathlib.Path, pathlib.Path],
-    ):
-        known, _settings = marketplace_paths
-        write_known_entry(known, {"source": {"source": "directory", "path": "dotfiles"}})
-        assert _claude_marketplace.is_directory_type_registered() is False
-
-    def test_missing_source(
-        self,
-        marketplace_paths: tuple[pathlib.Path, pathlib.Path],
-    ):
-        known, _settings = marketplace_paths
-        write_known_entry(known, {})
-        assert _claude_marketplace.is_directory_type_registered() is False
-
-    def test_source_not_dict(
-        self,
-        marketplace_paths: tuple[pathlib.Path, pathlib.Path],
-    ):
-        known, _settings = marketplace_paths
-        write_known_entry(known, {"source": "directory"})
-        assert _claude_marketplace.is_directory_type_registered() is False
-
-    def test_missing_path(
-        self,
-        marketplace_paths: tuple[pathlib.Path, pathlib.Path],
-    ):
-        known, _settings = marketplace_paths
-        write_known_entry(known, {"source": {"source": "directory"}})
-        assert _claude_marketplace.is_directory_type_registered() is False
-
-
-class TestCheckMarketplaceFromFile:
-    """marketplace ファイル検査の 2 ファイル同時検査ケース。
-
-    各ファイル状態が is_directory_type_registered() / ensure_marketplace() の結果に正しく反映されることを確認する。
-    """
-
-    def test_settings_github_type_is_legacy(
-        self,
-        marketplace_paths: tuple[pathlib.Path, pathlib.Path],
-    ):
-        """settings 側が旧 GitHub 型エントリなら is_directory_type_registered が False。"""
-        _known, settings = marketplace_paths
-        write_settings_entry(settings, {"source": {"source": "github", "repo": "ak110/dotfiles"}})
-        assert _claude_marketplace.is_directory_type_registered() is False
-
-    def test_relative_path_entry_unhealthy(
-        self,
-        marketplace_paths: tuple[pathlib.Path, pathlib.Path],
-    ):
-        _known, settings = marketplace_paths
-        write_settings_entry(settings, {"source": {"source": "directory", "path": "home/aki/dotfiles"}})
-        assert _claude_marketplace.is_directory_type_registered() is False
-
-    def test_only_known_registered_and_healthy(
-        self,
-        marketplace_paths: tuple[pathlib.Path, pathlib.Path],
-        dotfiles_root: pathlib.Path,
-    ):
-        known, _settings = marketplace_paths
-        write_known_entry(
-            known,
-            {
-                "source": {"source": "directory", "path": str(dotfiles_root)},
-                "installLocation": str(dotfiles_root),
-            },
-        )
-        assert _claude_marketplace.is_directory_type_registered() is True
-
-    def test_only_settings_registered_and_healthy(
-        self,
-        marketplace_paths: tuple[pathlib.Path, pathlib.Path],
-        dotfiles_root: pathlib.Path,
-    ):
-        _known, settings = marketplace_paths
-        write_settings_entry(settings, {"source": {"source": "directory", "path": str(dotfiles_root)}})
-        assert _claude_marketplace.is_directory_type_registered() is True
-
-    def test_other_path_entry_unhealthy(
-        self,
-        marketplace_paths: tuple[pathlib.Path, pathlib.Path],
-    ):
-        known, _settings = marketplace_paths
-        write_known_entry(known, {"source": {"source": "directory", "path": "/elsewhere"}})
-        assert _claude_marketplace.is_directory_type_registered() is False
 
 
 class TestRepairMarketplace:
@@ -338,26 +226,3 @@ class TestEnsureMarketplaceHealthy:
         monkeypatch.setattr(_common.os, "replace", fail_replace)
 
         assert _claude_marketplace.ensure_marketplace() is True
-
-
-class TestIsDirectoryTypeRegistered:
-    def test_healthy_directory_type(
-        self,
-        marketplace_paths: tuple[pathlib.Path, pathlib.Path],
-        dotfiles_root: pathlib.Path,
-    ):
-        known, settings = marketplace_paths
-        entry: dict[str, object] = {"source": {"source": "directory", "path": str(dotfiles_root)}}
-        write_known_entry(known, {**entry, "installLocation": str(dotfiles_root)})
-        write_settings_entry(settings, entry)
-        assert _claude_marketplace.is_directory_type_registered() is True
-
-    def test_legacy_github_type(self, marketplace_paths: tuple[pathlib.Path, pathlib.Path]):
-        """旧 GitHub 型が残存している環境では False (マイグレーション前)。"""
-        known, _settings = marketplace_paths
-        write_known_entry(known, {"source": {"source": "github", "repo": "ak110/dotfiles"}})
-        assert _claude_marketplace.is_directory_type_registered() is False
-
-    def test_unregistered(self, marketplace_paths: tuple[pathlib.Path, pathlib.Path]):
-        del marketplace_paths
-        assert _claude_marketplace.is_directory_type_registered() is False
