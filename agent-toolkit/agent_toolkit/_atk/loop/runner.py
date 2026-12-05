@@ -439,7 +439,9 @@ class _Runner:
                 record = lane_report.read_record(pathlib.Path(lane.record_path))
             except OSError, ValueError:
                 continue
-            body = m.LaneReported(lane_id=lane.lane_id, file=path.name, report=report, facts=lane_report.facts(record, report))
+            body = m.LaneReported(
+                lane_id=lane.lane_id, file=path.name, report=report, facts=lane_report.facts(record, report, lane.approved_head)
+            )
             found.append((f"lane_report:{lane.lane_id}:{path.name}", body))
         return found
 

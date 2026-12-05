@@ -3,6 +3,8 @@
 報告は所有登録（`atk lane create`の`record_path`）と同じディレクトリの`reports/`へ1件1ファイルで置く。
 CLIは形とGitの事実（`head`がレーンのbranchの先端であること、`integrated_head`を統合先branchが含むこと）を確かめてから保存し、
 スケジューラーは読み込み時に同じ事実を`facts`で確かめ直す。相を進める根拠は、この報告とGitの事実だけである。
+統合先が進んでいると`atk lane integrate`は承認HEADへ統合先を自動mergeし、その組を所有登録の`follow_merges`へ書く。
+スケジューラーは承認HEADからその記録だけをたどって`head`と一致するかを`facts`の`merged_from`で確かめる。
 """
 
 from __future__ import annotations
@@ -47,7 +49,7 @@ def _git(repo: str, *argv: str) -> subprocess.CompletedProcess[str]:
     return git_command.run(list(argv), repo, capture_output=True, text=True)
 
 
-def facts(record: dict[str, Any], report: m.LaneReport) -> m.ReportFacts:
+def facts(record: dict[str, Any], report: m.LaneReport, approved_head: str | None = None) -> m.ReportFacts:
     tip = _git(record["repo"], "rev-parse", "--verify", "--quiet", f"refs/heads/{record['branch']}^{{commit}}")
     contained = report.integrated_head is not None and (
         _git(
@@ -55,7 +57,20 @@ def facts(record: dict[str, Any], report: m.LaneReport) -> m.ReportFacts:
         ).returncode
         == 0
     )
-    return m.ReportFacts(head_is_tip=tip.returncode == 0 and tip.stdout.strip() == report.head, integrated_contained=contained)
+    return m.ReportFacts(
+        head_is_tip=tip.returncode == 0 and tip.stdout.strip() == report.head,
+        integrated_contained=contained,
+        merged_from=_merged_from(record, approved_head, report.head),
+    )
+
+
+def _merged_from(record: dict[str, Any], approved_head: str | None, head: str) -> str | None:
+    """承認HEADから`atk lane integrate`の自動mergeの記録だけで`head`へ届けば承認HEADを返す。  pyfltr: allow-comment"""
+    current = approved_head
+    for merge in record.get("follow_merges", ()):
+        if current is not None and merge.get("head") == current:
+            current = merge.get("merge")
+    return approved_head if current == head and current != approved_head else None
 
 
 def problems(record: dict[str, Any], report: m.LaneReport, observed: m.ReportFacts) -> list[str]:
