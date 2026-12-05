@@ -16,6 +16,7 @@
 """
 
 import base64
+import concurrent.futures
 import contextlib
 import json
 import pathlib
@@ -43,6 +44,7 @@ from agent_toolkit._common import (  # noqa: E402  # pylint: disable=wrong-impor
 from agent_toolkit._common.session_record_paths import codex_record_roots  # pylint: disable=wrong-import-position
 
 MAX_LIST_ENTRIES = 2000
+_SCAN_OPS = frozenset({"list", "search"})
 
 
 def _entry(index: session_watch.RecordSummaryIndex, path: pathlib.Path, engine: str, session_id: str) -> dict[str, typing.Any]:
@@ -336,7 +338,7 @@ def _start_watch() -> tuple[session_watch.RecordWatch | None, session_watch.Reco
 
 
 def _serve() -> int:
-    """stdinの行区切りJSONリクエストへ応答し、記録の変更を通知する常駐モード。
+    """stdinの行区切りJSONリクエストへ応答し、記録の変更を通知する常駐モード。 pyfltr: allow-comment
 
     RPCプロトコル（行区切りJSON）:
         リクエスト（stdin）: {"id":<int>, "op":"list"}
@@ -349,12 +351,28 @@ def _serve() -> int:
             一覧の再取得: {"type":"refresh"}
             記録1件の更新: {"type":"record", "engine":"claude"|"codex", "path":"<絶対パス>"}
     起動直後に`{"type":"ready","host":...}`を1行出力し、呼び出し側の接続確立の契機とする。
+
+    記録の全件を走査する一覧と検索は初回に数十秒かかる（2026-12-05のeuryaleで一覧88秒、エージェント一覧0.4秒）。
+    エージェント一覧と記録1件の読み取りは別の列で処理し、走査の完了待ちで操作ごとの応答上限を超えないようにする。
+    走査の列は索引を共有するため直列に保つ。応答の順序は要求と一致しなくてよく、呼び出し側はidで対応付ける。
     """
     watch, tracker = _start_watch()
     index = session_watch.RecordSummaryIndex()
+    scans = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+    reads = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+    closed = threading.Event()
+
+    def respond(req: dict[str, typing.Any]) -> None:
+        try:
+            _emit(_handle_request(req, tracker, index))
+        except BrokenPipeError:
+            closed.set()
+
     _emit({"type": "ready", "host": socket.gethostname()})
     try:
         for raw in sys.stdin:
+            if closed.is_set():
+                return 0
             line = raw.strip()
             if not line:
                 continue
@@ -363,11 +381,12 @@ def _serve() -> int:
             except json.JSONDecodeError as error:
                 _emit({"type": "response", "id": -1, "ok": False, "error": f"json: {error}"})
                 continue
-            try:
-                _emit(_handle_request(req, tracker, index))
-            except BrokenPipeError:
-                return 0
+            (scans if isinstance(req, dict) and req.get("op") in _SCAN_OPS else reads).submit(respond, req)
+    except BrokenPipeError:
+        return 0
     finally:
+        scans.shutdown()
+        reads.shutdown()
         if watch is not None:
             watch.stop()
     return 0

@@ -8,6 +8,7 @@ import os
 import pathlib
 import subprocess
 import sys
+import threading
 import types
 import typing
 
@@ -438,6 +439,37 @@ def test_remote_helper_serve_mode_reuses_unchanged_records(tmp_path: pathlib.Pat
     assert [entry["path"] for entry in responses[1]["entries"]] == [str(record)]
 
     assert opened == [record, record]
+
+
+def test_remote_helper_serve_mode_answers_agents_list_during_a_long_scan(monkeypatch: pytest.MonkeyPatch) -> None:
+    helper_path = pathlib.Path(__file__).resolve().parents[3] / "scripts" / "atk_serve_sessions_remote_helper.py"
+    spec = importlib.util.spec_from_file_location("_atk_serve_sessions_remote_helper_under_test", helper_path)
+    assert spec is not None and spec.loader is not None
+    helper = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(helper)
+    answered = threading.Event()
+
+    class Output(io.StringIO):
+        def write(self, text: str) -> int:
+            if '"id": 2' in text:
+                answered.set()
+            return super().write(text)
+
+    def slow_scan(*_args: object) -> dict[str, object]:
+        return {"entries": [], "agents_list_answered_during_scan": answered.wait(timeout=5)}
+
+    monkeypatch.setattr(helper, "_start_watch", lambda: (None, None))
+    monkeypatch.setattr(helper, "_list_payload", slow_scan)
+    monkeypatch.setattr(helper, "_agents_payload", lambda _op: {"roots": [], "records": {}})
+    monkeypatch.setattr(sys, "stdin", io.StringIO('{"id": 1, "op": "list"}\n{"id": 2, "op": "agents-list"}\n'))
+    output = Output()
+    monkeypatch.setattr(sys, "stdout", output)
+
+    assert helper._serve() == 0
+
+    responses = [json.loads(line) for line in output.getvalue().splitlines() if '"response"' in line]
+    assert [response["id"] for response in responses] == [2, 1]
+    assert responses[1]["agents_list_answered_during_scan"] is True
 
 
 @pytest.mark.asyncio
