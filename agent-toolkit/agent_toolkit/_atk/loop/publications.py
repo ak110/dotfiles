@@ -677,7 +677,7 @@ _FAST_FORWARD = frozenset({"push", "pr_merge", "merge_queue_merge"})
 def github_repository(url: str) -> tuple[str, str] | Literal["local"] | None:
     """リモートのURLからGitHubのowner・名前を返す。ローカルのリモートは"local"、特定できなければNone。  pyfltr: allow-comment
 
-    scp形式（`git@github.com:o/r.git`）と、ポートや利用者名を含むURL（`ssh://git@github.com:22/o/r.git`）を構文で解析する。
+    scp形式（`git@github.com:o/r.git`）と、ポートやユーザー名を含むURL（`ssh://git@github.com:22/o/r.git`）を構文で解析する。
     """
     if "://" in url:
         try:
