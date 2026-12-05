@@ -244,7 +244,6 @@ def test_setup_raises_for_systemctl_failures(
             log_tag="test",
             service_name="tool.service",
         )
-    # 接続不能以外の失敗でも、捕捉した標準エラーを失敗の文面へ含める。
     assert "Unit tool.service not found" in str(excinfo.value)
     assert not isinstance(excinfo.value, systemd_user_unit.UserManagerUnavailableError)
     # systemctl失敗時は常駐確認へ到達しない（旧プロセス残存による誤判定を避けるため）。

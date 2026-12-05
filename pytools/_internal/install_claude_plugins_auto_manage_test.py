@@ -18,7 +18,7 @@ from pytools._internal import claude_plugin_settings
 from pytools._internal import common as _common
 from pytools._internal import install_claude_plugins as _install_claude_plugins
 
-from ._test_helpers import _FakeResult, _plugin_list_json, command_matches, make_installed_two_plugin_fake
+from ._test_helpers import _FakeResult, command_matches, make_installed_two_plugin_fake
 from ._test_helpers import _isolate_plugin_cleanup as _isolate_plugin_cleanup  # pylint: disable=useless-import-alias
 
 _REAL_REMOVE_UNUSED_PLUGINS = _install_claude_plugins._remove_unused_plugins  # noqa: SLF001  # pylint: disable=protected-access

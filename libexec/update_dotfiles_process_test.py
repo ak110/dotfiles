@@ -77,7 +77,6 @@ def test_skip_message_preserves_operation_specific_action(operation: str | bool,
 
 
 def test_run_git_pull_invocation_environment_and_decoding(monkeypatch: pytest.MonkeyPatch) -> None:
-    """工程1の取得は、mise自動導入とsubmodule再帰を止め、出力をUTF-8で読む。"""
     calls: list[list[str]] = []
     environments: list[dict[str, str]] = []
     encodings: list[str | None] = []

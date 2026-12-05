@@ -303,7 +303,6 @@ class TestRunFlow:
         assert any("sample-plugin@ak110-dotfiles" in c for c in install_calls)
 
         assert [c for c in calls if command_matches(c, ["claude", "plugin", "update"])] == []
-        # 登録済みのmarketplaceは追加し直さない。
         assert [c for c in calls if command_matches(c, ["claude", "plugin", "marketplace", "add"])] == []
 
     def test_empty_target_versions_skips(self, monkeypatch: pytest.MonkeyPatch):
