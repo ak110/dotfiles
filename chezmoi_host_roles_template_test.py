@@ -55,13 +55,13 @@ def test_myprojects_selects_section_by_role(hostname: str) -> None:
 def test_ssh_peer_hosts_rule_only_for_peer_hosts(hostname: str) -> None:
     text = _execute(SOURCE / "dot_claude" / "rules" / "ssh-peer-hosts.local.md.tmpl", hostname)
     short = hostname.lower()
-    assert ("ssh-unelevated stheno" in text) is (short == "euryale")
+    assert ("ssh-unelevated ms@stheno" in text) is (short == "euryale")
     if short == "stheno":
-        assert "ssh euryale" in text
-        assert "ssh stheno" not in text
+        assert "ssh aki@euryale" in text
+        assert "stheno`" not in text
     elif short == "euryale":
-        assert "ssh stheno" in text
-        assert "ssh euryale" not in text
+        assert "ssh ms@stheno" in text
+        assert "euryale`" not in text
     else:
         assert text.strip() == ""
 
