@@ -251,11 +251,17 @@ def _compaction_notice(session_id: str, transcript_path: object) -> str:
     purpose = "当初の目的と現行の要求を見失わないよう、"
     scope = "その他の資料は次の操作・判断に該当するときに読んでください。"
     resolved = _resolve_transcript(session_id, transcript_path)
+    source = ["--claude-session-id", session_id] if resolved is None else ["--transcript", resolved]
+    search = shlex.join(["run-script", "session-review-evidence", "--", *source, "--grep", "<正規表現>"])
+    exact = (
+        "要約には以前の操作の正確な値（コマンド、出力、エラー文、識別子、数値）が残らないため、"
+        f"それに依拠する前と見当たらないと答える前に、起動部分へ`{search}`を続けてセッション記録を検索し、原文で確かめてください。"
+    )
     if resolved is None:
-        arguments = ["run-script", "session-review-evidence", "--", "--claude-session-id", session_id, "--user-events"]
+        arguments = ["run-script", "session-review-evidence", "--", *source, "--user-events"]
         return (
             f"会話が圧縮された。起動部分へ`{shlex.join(arguments)}`を続けて実行し、"
-            f"{purpose}作業契約と取得したユーザー発話の原文を読んでください。{scope}"
+            f"{purpose}作業契約と取得したユーザー発話の原文を読んでください。{exact}{scope}"
         )
     command = shlex.join(
         ["run-script", "session-review-prepare", "--", "--transcript", resolved, "--conversation-only", "--conversation-digest"]
@@ -264,7 +270,7 @@ def _compaction_notice(session_id: str, transcript_path: object) -> str:
         f"会話が圧縮された。起動部分へ`{command}`を続けて実行し、"
         f"{purpose}作業契約と、出力のconversation_pathが示す要約ファイルを読んでください。"
         "ユーザー発話の返答の印を先に見て、残っている応答とその原文を確かめてください。"
-        f"上限超過時はコマンドが示す上限で再実行してください。{scope}"
+        f"上限超過時はコマンドが示す上限で再実行してください。{exact}{scope}"
     )
 
 

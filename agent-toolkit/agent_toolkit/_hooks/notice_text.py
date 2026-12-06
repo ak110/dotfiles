@@ -265,7 +265,10 @@ QUESTIONS_WITH_TOOL = NoticeText(
 )
 AFTER_CONTEXT_COMPACTION = NoticeText(
     "会話が圧縮された。作業契約と会話の要約で、作業の目的と現行の依頼を復元してください。"
-    "再開時に案内された資料を読み、ほかの資料は次に行う操作・判断の条件に該当した時に読んでください。",
+    "再開時に案内された資料を読み、ほかの資料は次に行う操作・判断の条件に該当した時に読んでください。"
+    "要約には以前の操作の正確な値（コマンド、出力、エラー文、識別子、数値）が残らないため、"
+    "それに依拠する前と見当たらないと答える前に、"
+    "`atk run-script session-review-evidence`の`--grep`でセッション記録を検索し、原文で確かめてください。",
 )
 _STARTUP_REPOSITORY_FAILURE_BODY = (
     "リポジトリ設定を確認できない: {error}。`atk config repos list`で診断を確認してください。"

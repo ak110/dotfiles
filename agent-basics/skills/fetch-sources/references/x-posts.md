@@ -23,9 +23,11 @@ Xへのログインはせず、有料のX APIは「アカウントの投稿一�
      投稿の`status.text`や記事の`preview_text`は本文の代わりにしない。
    - 記事中の埋め込みとリンクは`status.article.content.entityMap[].value`、記事中の画像URLは`status.article.media_entities[].media_info.original_img_url`などを確認する。
      本文を連結しただけでは画像・埋め込みの取得とはしない。
+     画像の本文中の位置は、`content.blocks[].entityRanges[].key`で引いた`entityMap`の値の`data.mediaItems[].mediaId`を`media_entities[].media_id`と照合して決める。
    - 返信先は`status.replying_to.status`（投稿ID）と`status.replying_to.screen_name`（名前）、引用投稿は`status.quote.id`と`status.quote.url`を記録する。
      `replying_to`が明示的に`null`なら返信先なしとし、欠落や取得失敗とは分ける。
    - 本文・記事・メディアに現れる外部リンクも保存し、短縮URLは手順1に従って扱う。
+     投稿本文のリンクの展開先は`status.raw_text.facets[]`のうち`type`が`url`の要素の`replacement`にある。
 4. 投稿に添付された写真のURLは`status.media.photos[].url`から取り出す。
    「添付写真の保存と確認」に従って取得と確認を分ける。
 5. 根拠に使う範囲を投稿IDに対応付ける。
