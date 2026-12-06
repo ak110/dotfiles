@@ -5,7 +5,11 @@ import re
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
+from agent_toolkit._common.codex_execution_inputs import command_inputs
 from agent_toolkit._common.json_lines import split_lines
+from agent_toolkit._common.shell_segments import extract_execution_segments
+from agent_toolkit._common.shell_tokens import is_atk_command
+from session_evidence_candidates_wi import _ADHOC_SHELL_TOOLS
 from session_evidence_extract import _CollectedRecord, _parse_timestamp, _record_timestamp
 from session_evidence_tool_calls_definitions import _cell_object_fields, _cell_tokens
 from session_evidence_tool_calls_records import _record_tool_calls, _recorded_input, _recorded_result
@@ -184,6 +188,16 @@ def _ci_checkout(entries: dict[int, dict[str, Any]]) -> tuple[str, str, str] | N
 
 
 _CI_START_OPERATIONS = frozenset({"start", "start_submit", "start_status"})
+_CI_WAIT_TOOLS = _ADHOC_SHELL_TOOLS | {"commandexecution", "powershell"}
+
+
+def _ci_wait_call(tool: str, text: str) -> bool:
+    leaf = tool.casefold().rsplit("__", 1)[-1].rsplit(".", 1)[-1]
+    return leaf in _CI_WAIT_TOOLS and any(
+        segment.resolved and is_atk_command(segment.tokens) and segment.tokens[1:3] == ("run-script", "wait-ci")
+        for command in command_inputs(tool, text)
+        for segment in extract_execution_segments(command)
+    )
 
 
 def _ci_literal(value: str) -> str | None:
@@ -305,7 +319,7 @@ def collect_quality_events(collected: list[_CollectedRecord], workflow: str) -> 
     legacy_ci_sources: set[str] = set()
     ci_child_checkouts = _ci_child_checkouts(collected)
     for item in collected:
-        pending: dict[str, tuple[str, list[str]]] = {}
+        pending: dict[str, tuple[str, list[str], bool]] = {}
         entries = {record.line: record.entry for record in item.records}
         calls = _record_tool_calls(item.records)
         active_tables: list[str] = []
@@ -339,7 +353,9 @@ def collect_quality_events(collected: list[_CollectedRecord], workflow: str) -> 
             handle = inputs.get("session_id", inputs.get("cell_id"))
             if handle is None and (match := re.search(r"(?:session_id|cell_id)\s*:\s*[\"']?(\d+)", call.text)):
                 handle = match[1]
-            command, command_tables = pending.get(str(handle), (call.text, active_tables))
+            command, command_tables, ci_wait = pending.get(
+                str(handle), (call.text, active_tables, _ci_wait_call(call.tool, call.text))
+            )
             raw = _recorded_result(entries[call.result_line], call.call_id) or ""
             result_sessions = re.findall(r'"session_id"\s*:\s*"([0-9a-f-]{36})"', raw)
             if len(active_tables) == 1 and "start" in command and "agents_server" in command:
@@ -362,9 +378,9 @@ def collect_quality_events(collected: list[_CollectedRecord], workflow: str) -> 
                 if table is not None and len(sessions) == 1:
                     ci_review_sessions[next(iter(sessions))] = table
             for handle in re.findall(r'"session_id"\s*:\s*(\d+)', raw):
-                pending[handle] = command, command_tables
+                pending[handle] = command, command_tables, ci_wait
             if match := re.search(r"Script running with cell ID (\S+)", raw):
-                pending[match[1]] = command, command_tables
+                pending[match[1]] = command, command_tables, ci_wait
             body = _result_text(raw)
             common: dict[str, Any] = {
                 "work": f"table:{active_tables[0]}" if len(active_tables) == 1 else item.record_id,
@@ -482,7 +498,7 @@ def collect_quality_events(collected: list[_CollectedRecord], workflow: str) -> 
                                 "scope": re.findall(r"(?m)^((?:\S+ )?(?:完成条件\d+|原文要求\d+「.+」)): ", tail),
                             }
                         )
-            if "wait_ci" in command or "wait-ci" in command:
+            if ci_wait:
                 if _CI_RESULT_LINE.search(body):
                     legacy_ci_sources.add(item.record_id)
                 ci_body = _ci_result_text(raw)
