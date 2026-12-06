@@ -118,7 +118,7 @@ function makeRemoteEntry(host) {
     sections[engine] = panel;
   }
   card.append(heading, status, columns);
-  return {host, card, status, columns, panels, sections, values: {}, pending: false, generation: 0, failed: new Set(), legacy: false};
+  return {host, card, status, columns, panels, sections, values: {}, pending: false, generation: 0, failed: new Set(), legacy: false, error: ""};
 }
 
 function renderRemote(entry, now = Date.now()) {
@@ -134,10 +134,15 @@ function renderRemote(entry, now = Date.now()) {
   }
   entry.columns.hidden = Object.values(entry.sections).every(section => section.hidden);
   if (entry.pending) {
-    entry.status.textContent = Object.keys(entry.values).length ? "" : "取得中";
+    entry.status.textContent = entry.columns.hidden ? "取得中" : "";
   } else {
     const action = entry.legacy ? "SSH先のatkを更新してください。" : "再取得を試してください。";
-    entry.status.textContent = failures.length ? `${entry.host}の従量課金の額を取得できません（${failures.join("・")}）。${action}` : "";
+    const reason = entry.error ? `${entry.error} ` : "";
+    if (failures.length) {
+      entry.status.textContent = `${entry.host}の従量課金の額を取得できません（${failures.join("・")}）。${reason}${action}`;
+    } else {
+      entry.status.textContent = entry.columns.hidden ? "今週の値がありません。" : "";
+    }
   }
 }
 
@@ -162,15 +167,16 @@ async function updateRemote(host, entry) {
   entry.pending = true;
   renderRemote(entry);
   let data;
-  let legacy = false;
+  let failure;
   try {
     data = await readBudgetSettings(host, {retry: true});
   } catch (error) {
-    legacy = error instanceof LegacySettingsError;
+    failure = error;
   }
   if (entry.generation !== generation) return;
   entry.pending = false;
-  entry.legacy = legacy;
+  entry.legacy = failure instanceof LegacySettingsError;
+  entry.error = entry.legacy ? "" : failure?.message ?? "";
   acceptRemote(entry, data, Object.keys(engines));
   renderRemote(entry);
 }
@@ -413,9 +419,13 @@ async function saveHost(state, row) {
     entry.generation++;
     entry.pending = false;
     entry.legacy = false;
+    entry.error = "";
   }
   const readBack = await loadHost(state, row, {retry: Boolean(row.host), onReadFailure: error => {
-    if (entry) entry.legacy = error instanceof LegacySettingsError;
+    if (entry) {
+      entry.legacy = error instanceof LegacySettingsError;
+      entry.error = entry.legacy ? "" : error.message;
+    }
   }});
   if (entry && remoteEntries.get(row.host) === entry) {
     acceptRemote(entry, readBack, [state.engine]);

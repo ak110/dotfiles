@@ -98,7 +98,7 @@ async def test_weekly_payg_remote_observation_states(
         await expect(delayed.get_by_text("取得中", exact=True)).to_have_count(1)
         await expect(refresh).to_be_enabled()
         release.set()
-        await expect(delayed.get_by_role("status")).to_contain_text("取得できません")
+        await expect(delayed.get_by_role("status")).to_contain_text("接続できません")
         await expect(delayed.locator(".metric-columns")).to_be_hidden()
         await expect(delayed.get_by_role("heading", name="Claude")).to_be_hidden()
         destination = os.environ.get("ATK_PAYG_SCREENSHOTS")
@@ -134,6 +134,50 @@ async def test_weekly_payg_remote_observation_states(
     finally:
         release.set()
         release_ready.set()
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_remote_payg_explains_expired_week_while_idle_and_loading(
+    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    host = "remote-expired"
+    monkeypatch.setattr(usage_routes, "_payg_remote_hosts", lambda: [host])
+    monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_: {})
+    monkeypatch.setattr(usage_exchange, "fetch_daily_rate", lambda: None)
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    release = asyncio.Event()
+    fetches = 0
+    old_budget = {"week_start": "2020-01-06T00:00:00+09:00", "budget_usd": 10, "used_usd": 0}
+
+    async def expired_settings(route: playwright.async_api.Route) -> None:
+        nonlocal fetches
+        fetches += 1
+        if fetches > 1:
+            await release.wait()
+        await route.fulfill(
+            json={
+                "settings_state": "ready",
+                "fetched_at": "2020-01-07T00:00:00+09:00",
+                "payg_budget": {"claude": old_budget, "codex": old_budget},
+            }
+        )
+
+    await page.route("**/api/settings?host=remote-expired**", expired_settings)
+    try:
+        await page.goto(screen_harness.base_url + "/usage")
+        card = page.get_by_role("article", name=host)
+        status = card.get_by_role("status")
+        await expect(status).to_have_text("今週の値がありません。")
+        assert fetches == 1
+        await page.locator("#usage-refresh").click()
+        await expect(status).to_have_text("取得中")
+        await expect(card.locator(".metric-columns")).to_be_hidden()
+        release.set()
+        await expect(status).to_have_text("今週の値がありません。")
+        assert fetches == 2
+    finally:
+        release.set()
 
 
 @pytest.mark.asyncio(loop_scope="session")
