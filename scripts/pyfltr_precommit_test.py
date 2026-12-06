@@ -180,6 +180,29 @@ def test_integration_keeps_marker_deselected_tests_out_of_pytest_only(
     assert targets(tests) == {"mixed_test.py", "empty_test.py"}
 
 
+def test_integration_runs_always_target_tests_even_when_unchanged(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = _repository(tmp_path)
+    (repo / "pyproject.toml").write_text('[tool.pyfltr]\npytest-always-targets = ["*_invariant_test.py"]\n', encoding="utf-8")
+    (repo / "checks").mkdir()
+    (repo / "checks" / "scan_invariant_test.py").write_text("def test_scan():\n    pass\n", encoding="utf-8")
+    commit_all(repo, "init")
+    base = run_git(repo, "rev-parse", "HEAD").stdout.strip()
+    (repo / "src" / "a.py").write_text("x = 2\n", encoding="utf-8")
+    commit_all(repo, "change")
+    monkeypatch.chdir(repo)
+    launched = _record_pyfltr(monkeypatch)
+
+    assert pyfltr_precommit.main(["--integration", base]) == 0
+
+    lint, tests = launched
+    assert "pytest" in lint[3].split(",")
+    assert [path for path in lint if path.startswith(str(repo))] == [str(repo / "src" / "a.py")]
+    assert set(tests[3].split(",")) == {name for name in load_config(config_dir=repo).commands if name != "pytest"}
+    assert [path for path in tests if path.startswith(str(repo))] == [str(repo / "checks" / "scan_invariant_test.py")]
+
+
 def _record_pyfltr(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
     launched: list[list[str]] = []
     actual_run = subprocess.run
