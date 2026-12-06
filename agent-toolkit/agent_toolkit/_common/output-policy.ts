@@ -1,4 +1,4 @@
-export default {
+const outputPolicy = {
   "omit_defaults": true,
   "guidance": {
     "wi_queue": {
@@ -8,9 +8,36 @@ export default {
     "send": {
       "full": "送信済み。作業が残っていれば続けてください。最後は通常のテキストで回答し、送った本文は繰り返さないでください。",
       "short": "送信済み。本文は再掲しないでください。"
+    },
+    "review_receipt": {
+      "full": "レビュー結果を受領しました。採否を確定する前に`agent-basics:review-standards`を起動し、`agent-basics:review-standards/references/reviewee.md`に従ってください。見送りの根拠にする場合は、合意を示すユーザー発話を特定してください。",
+      "short": "結果と根拠を照合し、指摘の採否を確定してください。"
+    },
+    "reader_fit_receipt": {
+      "full": "読者別探索の結果を受領しました。採否を確定する前に`agent-basics:review-standards`を起動し、`reader-fit-review.parent.md`「受領」に従ってください。",
+      "short": "結果と根拠を照合し、指摘の採否を確定してください。"
+    },
+    "lane_receipt": {
+      "full": "`agent-toolkit:process-wi/references/integration.md`を読み、担当の結論が原要求・証拠・現行の方針に合うか確かめてから受理・報告する。",
+      "short": "担当の結論を原要求・証拠・方針と照合してください。"
+    },
+    "wait_improvement": {
+      "full": "`気付いた改善点:`は送達成功記録と比べ、未送達・新しい観測を「受領後の扱い」に従って転記してください。",
+      "short": "改善点は未送達分と新しい観測を転記してください。"
+    },
+    "finalized_wait": {
+      "full": "これは再開したturnの結果ではなく待機表明。`show`で現在のturnと待機対象の状態を確かめる",
+      "short": null
+    },
+    "unobserved_children": {
+      "full": "未回収の子は`unobservedSessions`にある。agents_serverの子の結果が必要なら、`send_message`で元の委譲先に`atk agents wait`での回収を依頼する",
+      "short": null
+    },
+    "search_options": {
+      "full": "`{label}`のオプション終端`--`の後ろにオプション（{options}）がある。`--`の後ろは全てデータとして扱われるため、これらはパスとして解釈され、存在しないパスとして失敗するか、エラーを出力せずに結果を限定する。\nそのコマンド自身のオプションを`--`より前へ移し、`--`の後ろには検索パターンとパスだけを置いて再実行してください。`-`で始まるパスを渡す場合は`./`を前置してください。",
+      "short": "`{label}`の`--`より後ろにオプションが{count}件あります（{options}）。\nそれらを`--`より前へ移してください。`-`で始まるパスには`./`を前置してください。"
     }
   },
-  "wait_improvement_guidance": "`気付いた改善点:`は送達成功記録と比べ、未送達・新しい観測を「受領後の扱い」に従って転記してください。",
   "acceptance": {
     "send_first": {
       "max_chars": 70,
@@ -79,3 +106,19 @@ export default {
     }
   }
 };
+
+export default outputPolicy;
+
+export type GuidanceSubjects = Record<string, string[]>;
+
+export function guidanceText(subjects: GuidanceSubjects, subject: string, name: keyof typeof outputPolicy.guidance) {
+  const entry = outputPolicy.guidance[name];
+  const names = subjects[subject];
+  const first = !(Array.isArray(names) && names.includes(name));
+  return { text: first ? entry.full : entry.short ?? entry.full, first };
+}
+
+export function recordGuidance(subjects: GuidanceSubjects, subject: string, name: keyof typeof outputPolicy.guidance): GuidanceSubjects {
+  const names = subjects[subject];
+  return { ...subjects, [subject]: [...new Set([...(Array.isArray(names) ? names : []), name])] };
+}

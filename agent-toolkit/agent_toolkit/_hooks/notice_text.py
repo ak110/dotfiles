@@ -468,11 +468,6 @@ ASSEMBLY: dict[str, str] = {
     "MANIFEST_EDIT_BODY": "`{tool_name}`で`{label}`の依存の節を編集しようとしている。",
     "REPLACEMENT_CHARACTER_BODY": "`{tool_name}.{field}`にU+FFFD（文字化け）を検出した。文脈: {sample!r}",
     "REPLACEMENT_CHARACTER_FIX": "U+FFFDを意図した文字へ置き換えて再実行してください。",
-    "SEARCH_OPTIONS_AFTER_TERMINATOR_BODY": "`{label}`のオプション終端`--`の後ろにオプション（{options}）がある。`--`の後ろは"
-    "全てデータとして扱われるため、これらはパスとして解釈され、存在しないパスとして失敗するか、エラーを出力せずに結果を限定す"
-    "る。",
-    "SEARCH_OPTIONS_AFTER_TERMINATOR_FIX": "そのコマンド自身のオプションを`--`より前へ移し、`--`の後ろには検索パターンとパス"
-    "だけを置いて再実行してください。`-`で始まるパスを渡す場合は`./`を前置してください。",
     "ATK_OUTPUT_LOSS_PART": "シェルの`&`によるバックグラウンド実行",
     "ATK_OUTPUT_LOSS_PART_2": "`atk`から後段へ出力を渡すパイプ",
     "ATK_OUTPUT_LOSS_PART_3": "出力のリダイレクト",

@@ -547,14 +547,6 @@ def replacement_character(*, tool_name: str, field: str, value: str, position: i
     )
 
 
-def search_options_after_terminator(*, label: str, options: Sequence[str]) -> NoticeText:
-    # 移動対象のオプションは全て必要なので、長い場合は共通の出力制限で全文を保存する。  pyfltr: allow-comment
-    return NoticeText(
-        templates.ASSEMBLY["SEARCH_OPTIONS_AFTER_TERMINATOR_BODY"].format(label=label, options="、".join(options)),
-        templates.ASSEMBLY["SEARCH_OPTIONS_AFTER_TERMINATOR_FIX"],
-    )
-
-
 def atk_output_loss(
     *, is_wait: bool, shell_background: bool, output_pipe: bool, redirected: bool, host_background: bool
 ) -> NoticeText:

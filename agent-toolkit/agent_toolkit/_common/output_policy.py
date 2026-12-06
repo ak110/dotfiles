@@ -3,9 +3,6 @@ import json
 import pathlib
 from typing import TypedDict, cast
 
-from agent_toolkit._common.session_layout import valid_session_id
-from agent_toolkit._common.session_state import read_state
-
 REVIEW_RECEIPT_STATE = "exec_review_receipt_sources"
 REVIEW_RECEIPT_DOCUMENTS = {
     "agent-basics:review-standards/SKILL.md": "SKILL.md",
@@ -14,24 +11,13 @@ REVIEW_RECEIPT_DOCUMENTS = {
 }
 
 
-def has_read_review_guidance(session_id: str, documents: tuple[str, ...]) -> bool:
-    if not valid_session_id(session_id):
-        return False
-    subjects = read_state(session_id).get(REVIEW_RECEIPT_STATE)
-    prior = subjects.get("main", {}) if isinstance(subjects, dict) else {}
+def has_read_review_guidance(state: dict, subject: str, documents: tuple[str, ...]) -> bool:
+    subjects = state.get(REVIEW_RECEIPT_STATE)
+    prior = subjects.get(subject, {}) if isinstance(subjects, dict) else {}
     seen = prior.get("read", {})
     return all(
         document in REVIEW_RECEIPT_DOCUMENTS and seen.get(REVIEW_RECEIPT_DOCUMENTS[document]) is True for document in documents
     )
-
-
-def was_review_guidance_presented(session_id: str, guidance: frozenset[str]) -> bool:
-    if not valid_session_id(session_id):
-        return False
-    subjects = read_state(session_id).get(REVIEW_RECEIPT_STATE)
-    prior = subjects.get("main", {}) if isinstance(subjects, dict) else {}
-    presented = prior.get("presented", [])
-    return bool(guidance) and isinstance(presented, list) and guidance.issubset(presented)
 
 
 class Acceptance(TypedDict):
@@ -42,13 +28,12 @@ class Acceptance(TypedDict):
 
 class Guidance(TypedDict):
     full: str
-    short: str
+    short: str | None
 
 
 class OutputPolicy(TypedDict):
     omit_defaults: bool
     guidance: dict[str, Guidance]
-    wait_improvement_guidance: str
     acceptance: dict[str, Acceptance]
 
 
@@ -60,7 +45,8 @@ def rules() -> OutputPolicy:
     path = pathlib.Path(__file__).with_name("output-policy.ts")
     source = path.read_text(encoding="utf-8").strip()
     # Claude Function hooksはコードだけをimportできるため、定義はJSON互換のTSとして共有する。  # pyfltr: allow-comment
-    return cast(OutputPolicy, json.loads(source.removeprefix("export default ").removesuffix(";")))
+    data, _ = json.JSONDecoder().raw_decode(source.removeprefix("const outputPolicy = "))
+    return cast(OutputPolicy, data)
 
 
 def guidance_text(state: dict, subject: str, name: str) -> tuple[str, bool]:
@@ -69,8 +55,34 @@ def guidance_text(state: dict, subject: str, name: str) -> tuple[str, bool]:
     全文の既出は配送の成否に合わせて`GUIDANCE_STATE`の主体の一覧へ名前を加えて記録する
     （hookは`notice.stage_delivery`へ`GUIDANCE_STATE`・主体・名前を渡し、出力後に記録させる）。
     """
-    entry = rules()["guidance"][name]
     presented = state.get(GUIDANCE_STATE)
     names = presented.get(subject, []) if isinstance(presented, dict) else []
     first = not (isinstance(names, list) and name in names)
-    return (entry["full"] if first else entry["short"]), first
+    return guidance_variant(name, short=not first), first
+
+
+def guidance_variant(name: str, *, short: bool = False) -> str:
+    entry = rules()["guidance"][name]
+    return (entry["short"] if short else None) or entry["full"]
+
+
+def remember_guidance(state: dict, subject: str, names: set[str]) -> dict:
+    subjects = state.get(GUIDANCE_STATE)
+    subjects = dict(subjects) if isinstance(subjects, dict) else {}
+    previous = subjects.get(subject, [])
+    delivered = {item for item in previous if isinstance(item, str)} if isinstance(previous, list) else set()
+    if merged := delivered | names:
+        subjects[subject] = sorted(merged)
+    return {**state, GUIDANCE_STATE: subjects}
+
+
+def forget_guidance(state: dict, subject: str, names: set[str]) -> dict:
+    subjects = state.get(GUIDANCE_STATE)
+    if not isinstance(subjects, dict) or not isinstance(previous := subjects.get(subject), list):
+        return state
+    subjects = dict(subjects)
+    if remaining := [name for name in previous if name not in names]:
+        subjects[subject] = remaining
+    else:
+        subjects.pop(subject)
+    return {**state, GUIDANCE_STATE: subjects}

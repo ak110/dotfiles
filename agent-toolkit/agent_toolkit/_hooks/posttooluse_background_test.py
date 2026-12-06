@@ -6,9 +6,9 @@ import pathlib
 
 import pytest
 
-from agent_toolkit._agents_server.result_projection import FULL_REVIEW_RECEIPT_ACTIONS
+from agent_toolkit._agents_server.result_projection import FULL_REVIEW_RECEIPT_ACTIONS, RESULT_GUIDANCE_NAMES
 from agent_toolkit._common import session_state
-from agent_toolkit._common.output_policy import REVIEW_RECEIPT_STATE
+from agent_toolkit._common.output_policy import GUIDANCE_STATE, REVIEW_RECEIPT_STATE
 from agent_toolkit._hooks import (
     background_task_outputs,
     bugfix_gate,
@@ -211,7 +211,7 @@ def test_bash_result_is_recorded_at_matched_completion(
         assert state[key] == str(plan)
     elif key == REVIEW_RECEIPT_STATE:
         assert state[key]["main"]["required"] == ["agent-basics:review-standards/SKILL.md"]
-        assert state[key]["main"]["presented"] == [receipt]
+        assert state[GUIDANCE_STATE]["main"] == [RESULT_GUIDANCE_NAMES[receipt]]
 
 
 @pytest.mark.parametrize("phase", ("launch", "completion"))
