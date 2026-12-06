@@ -3,9 +3,11 @@ from __future__ import annotations
 import datetime
 import json
 import logging
+import os
 import pathlib
+from typing import Any
 
-from agent_toolkit._common import private_directory, state_paths
+from agent_toolkit._common import delegated_session, private_directory, state_paths
 from agent_toolkit._common.atomic_file import atomic_write
 
 _LOG = logging.getLogger(__name__)
@@ -39,3 +41,8 @@ def clear(run_id: str) -> None:
         path(run_id).unlink(missing_ok=True)
     except OSError as error:
         _LOG.warning("利用上限の解除待ちの記録を消せない: %s", error)
+
+
+def tag_submitter(receipt: dict[str, Any]) -> None:
+    if session_id := delegated_session.current_conversation_session_id(os.environ):
+        receipt["submitter_session"] = session_id

@@ -35,7 +35,6 @@ from agent_toolkit._atk.wi import (
     uwi_scan,
 )
 from agent_toolkit._common import (
-    delegated_session,
     diagnostic_process,
     plugin_environment,
     plugin_root_leases,
@@ -315,8 +314,7 @@ def accept_many(requests: list[Request]) -> list[dict[str, Any]]:
                     raise RuntimeError("保存済み受付の所有移管は成立していない。同じrequest_idの--showで失敗記録を確認する")
             else:
                 receipt = {"request": request.model_dump(), "accepted_at": None, "owner": None, "run_id": None}
-                if session_id := delegated_session.current_conversation_session_id(os.environ):
-                    receipt["submitter_session"] = session_id
+                submit_wait.tag_submitter(receipt)
                 new_receipts.append((path, receipt))
             receipts.append(receipt)
         # 監督が途中の集合を取得しないよう、全件を確認した後に同じロック内で保存する。
