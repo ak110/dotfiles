@@ -123,6 +123,13 @@ def _record_tool_calls(records: list[_Record]) -> list[_ToolCall]:
         for record, entry in zip(records, agy_records.normalize_entries([record.entry for record in records]), strict=True)
     ]
     pending: list[tuple[int, str | None, str, str | None, str | None, str]] = []
+    pending_ids: set[str] = set()
+
+    def remember(call: tuple[int, str | None, str, str | None, str | None, str]) -> None:
+        pending.append(call)
+        if call[3] is not None:
+            pending_ids.add(call[3])
+
     result_lines: dict[str, list[int]] = {}
     active_turn_id: str | None = None
     for record in records:
@@ -143,7 +150,7 @@ def _record_tool_calls(records: list[_Record]) -> list[_ToolCall]:
                 if block.get("type") == "tool_use":
                     name = str(block.get("name", ""))
                     call_id = block.get("id")
-                    pending.append(
+                    remember(
                         (
                             record.line,
                             timestamp,
@@ -162,11 +169,11 @@ def _record_tool_calls(records: list[_Record]) -> list[_ToolCall]:
         item = payload.get("item")
         if payload_type == "item_completed" and isinstance(item, dict) and item.get("type") == "CommandExecution":
             identity = item.get("id")
-            if isinstance(identity, str) and any(call[3] == identity for call in pending):
+            if isinstance(identity, str) and identity in pending_ids:
                 continue
             command = item.get("command", "")
             text = session_evidence_execution.command_execution_input(command)
-            pending.append(
+            remember(
                 (record.line, timestamp, "CommandExecution", str(identity) if identity is not None else None, turn_id, text)
             )
             if isinstance(identity, str):
@@ -174,10 +181,10 @@ def _record_tool_calls(records: list[_Record]) -> list[_ToolCall]:
             continue
         if payload_type == "item_completed" and isinstance(item, dict) and item.get("type") == "McpToolCall":
             identity = item.get("id")
-            if isinstance(identity, str) and any(call[3] == identity for call in pending):
+            if isinstance(identity, str) and identity in pending_ids:
                 continue
             tool = f"mcp__{item.get('server')}__{item.get('tool')}"
-            pending.append(
+            remember(
                 (
                     record.line,
                     timestamp,
@@ -192,7 +199,7 @@ def _record_tool_calls(records: list[_Record]) -> list[_ToolCall]:
             continue
         if payload_type in {"function_call", "custom_tool_call"}:
             name = str(payload.get("name", ""))
-            pending.append(
+            remember(
                 (
                     record.line,
                     timestamp,

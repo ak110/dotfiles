@@ -61,6 +61,7 @@ lazy from agent_toolkit._common import (
     session_activity,
     session_registry,
     session_review,
+    session_review_preparation,
     skill_modes,
     weekly_work,
 )
@@ -169,6 +170,14 @@ def _report_target(targets: list[dict[str, Any]]) -> tuple[str, pathlib.Path]:
         PLUGIN_ROOT,
     )
     return chosen, cwd
+
+
+def _batch_work_dir(preferred: pathlib.Path, notes: pathlib.Path) -> pathlib.Path:
+    """報告先とは別に、Codexの通常のGit検査を通れる既存作業ツリーを選ぶ。"""
+    for path in dict.fromkeys((preferred, PLUGIN_ROOT, notes)):
+        if path.is_dir() and git_command.optional_output(["rev-parse", "--is-inside-work-tree"], path, timeout=5) == "true":
+            return path.resolve()
+    raise ValueError("振り返りの実行cwdに使えるGit作業ツリーが無い。対象かprivate-notesの作業ツリーを確認する")
 
 
 def _meta_report_target(*, now: datetime.datetime) -> str:
@@ -813,21 +822,18 @@ def _run_batches(args: argparse.Namespace, execute: Callable[[argparse.Namespace
         manifest = writer.create(manifest)
         session_review.launch_result(manifest=path)
         try:
-            failed: list[tuple[dict[str, Any], str]] = []
-            deferred: set[str] = set()
-            for target in targets:
-                try:
-                    prepared = _prepare(target)
-                except ValueError as error:
-                    # 1対象の準備失敗で残りの対象と、回答済みの過去UWIを取り込むモデル起動を止めない。
-                    failed.append((target, str(error)))
-                    continue
-                if prepared is None:
-                    # 選定後の活動再開は正常な延期であり、失敗抑止せず次の機会へ残す。
-                    deferred.add(target["key"])
-                    continue
-
-                scope_path = runs / f"{run_id}-{target['key']}.scope"
+            prepared_items: list[tuple[str, dict[str, Any]]] = []
+            try:
+                with session_review_preparation.batch():
+                    prepared_items, failed, deferred = _prepare_targets(targets)
+            except session_review_preparation.LedgerSaveError:
+                # 未確定の資料を回収してから、従来どおり対象ごとの台帳保存と縮退判定で準備し直す。
+                for _, prepared in prepared_items:
+                    with contextlib.suppress(managed_temp.ManagedTempError):
+                        managed_temp.cleanup_managed_temp(prepared["work_dir"])
+                prepared_items, failed, deferred = _prepare_targets(targets)
+            for target_key, prepared in prepared_items:
+                scope_path = runs / f"{run_id}-{target_key}.scope"
                 session_review.write(scope_path, session_review.read(pathlib.Path(prepared["scope_path"])))
                 prepared["bundle_scope_path"] = prepared["scope_path"]
                 prepared["scope_path"] = str(scope_path)
@@ -846,7 +852,8 @@ def _run_batches(args: argparse.Namespace, execute: Callable[[argparse.Namespace
                 target_repo, cwd = _report_target(manifest["targets"])
                 manifest = writer.select(manifest["targets"], target_repo)
             run_args = argparse.Namespace(**vars(args))
-            run_args.target_repo, run_args.work_dir = target_repo, str(cwd)
+            run_args.target_repo = target_repo
+            run_args.work_dir = str(_batch_work_dir(cwd, pathlib.Path(manifest["report_notes"])))
             run_args.batch_manifest, run_args.run_id = str(path), run_id
             code = execute(run_args)
             if getattr(run_args, "batch_launch_deferred", False):
@@ -870,6 +877,27 @@ def _run_batches(args: argparse.Namespace, execute: Callable[[argparse.Namespace
             return 1
     session_review.launch_result()
     return 1 if prepare_failed else 0
+
+
+def _prepare_targets(
+    targets: list[dict[str, Any]],
+) -> tuple[list[tuple[str, dict[str, Any]]], list[tuple[dict[str, Any], str]], set[str]]:
+    prepared_items: list[tuple[str, dict[str, Any]]] = []
+    failed: list[tuple[dict[str, Any], str]] = []
+    deferred: set[str] = set()
+    for target in targets:
+        try:
+            prepared = _prepare(target)
+        except ValueError as error:
+            # 1対象の準備失敗で残りの対象と、回答済みの過去UWIを取り込むモデル起動を止めない。
+            failed.append((target, str(error)))
+            continue
+        if prepared is None:
+            # 選定後の活動再開は正常な延期であり、失敗抑止せず次の機会へ残す。
+            deferred.add(target["key"])
+            continue
+        prepared_items.append((target["key"], prepared))
+    return prepared_items, failed, deferred
 
 
 def _prepare_failure(runs: pathlib.Path, target_repo: str, failed: list[tuple[dict[str, Any], str]]) -> None:
