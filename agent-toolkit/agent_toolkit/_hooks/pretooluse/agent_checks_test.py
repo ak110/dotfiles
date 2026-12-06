@@ -580,6 +580,7 @@ def _generic_payload(tool_name: str, agent_type: str | None, prompt: str = "担�
 
 class _Conversation:
     def __init__(self, tmp_path: pathlib.Path, agent_id: str | None = None) -> None:
+        tmp_path.mkdir(parents=True, exist_ok=True)
         self.transcript = tmp_path / "conversation.jsonl"
         self.transcript.touch()
         self.path = self.transcript
@@ -669,57 +670,46 @@ def test_generic_agent_retry_reads_the_subagent_transcript(tmp_path: pathlib.Pat
     assert "deny" not in _run(conversation.message("Agent", "Explore", ["調べる。"])[0], env_overrides=env).stdout
 
 
-class _Clock:
-    def __init__(self) -> None:
-        self.now = 1_800_000_000.0
-
-    def time(self) -> float:
-        return self.now
-
-
-@pytest.fixture(name="clock")
-def _clock(monkeypatch: pytest.MonkeyPatch) -> _Clock:
-    clock = _Clock()
-    monkeypatch.setattr(agent_checks, "time", clock)
-    return clock
-
-
-def test_generic_agent_retry_is_tracked_per_actor(tmp_path: pathlib.Path, clock: _Clock) -> None:
+def test_generic_agent_retry_is_tracked_per_actor(tmp_path: pathlib.Path) -> None:
+    main = _Conversation(tmp_path / "main")
+    sub = _Conversation(tmp_path / "sub", agent_id="subagent-1")
     env = _plan_file_state_env(tmp_path)
-    main = _generic_payload("Agent", "general-purpose")
-    _denial_reason(_run(main, env_overrides=env))
-    _denial_reason(_run({**main, "agent_id": "subagent-1"}, env_overrides=env))
-    clock.now += 5
-    assert "deny" not in _run(main, env_overrides=env).stdout
-    _denial_reason(_run(_generic_payload("Agent", "general-purpose", "別の作業", agent_id="subagent-1"), env_overrides=env))
+    first = main.message("Agent", "general-purpose", ["担当の作業を進める。"])
+    _denial_reason(_run(first[0], env_overrides=env))
+    main.finish(first)
+    sub_first = sub.message("Agent", "general-purpose", ["担当の作業を進める。"])
+    _denial_reason(_run(sub_first[0], env_overrides=env))
+    assert "deny" not in _run(main.message("Agent", "general-purpose", ["担当の作業を進める。"])[0], env_overrides=env).stdout
+    _denial_reason(_run(sub.message("Agent", "general-purpose", ["別の作業"])[0], env_overrides=env))
 
 
-def test_generic_agent_changed_input_is_blocked_again(tmp_path: pathlib.Path, clock: _Clock) -> None:
+def test_generic_agent_changed_input_is_blocked_again(tmp_path: pathlib.Path) -> None:
+    conversation = _Conversation(tmp_path)
     env = _plan_file_state_env(tmp_path)
-    _denial_reason(_run(_generic_payload("Agent", "Explore", "調べる。"), env_overrides=env))
-    clock.now += 5
-    _denial_reason(_run(_generic_payload("Agent", "Explore", "理由を添えて調べる。"), env_overrides=env))
+    first = conversation.message("Agent", "Explore", ["調べる。"])
+    _denial_reason(_run(first[0], env_overrides=env))
+    conversation.finish(first)
+    _denial_reason(_run(conversation.message("Agent", "Explore", ["理由を添えて調べる。"])[0], env_overrides=env))
 
 
-@pytest.mark.parametrize("transcript", ["none", "missing-file"])
-def test_generic_agent_without_transcript_waits_for_the_retry_interval(
-    tmp_path: pathlib.Path, clock: _Clock, transcript: str
-) -> None:
+@pytest.mark.parametrize("condition", ["no-transcript", "missing-file", "no-tool-use-id"])
+def test_generic_agent_without_verifiable_transcript_only_warns(tmp_path: pathlib.Path, condition: str) -> None:
     env = _plan_file_state_env(tmp_path)
-    extra = {} if transcript == "none" else {"transcript_path": str(tmp_path / "absent.jsonl")}
-    prompt = "点" * 1000
-    first = _generic_payload("Agent", "general-purpose", prompt, tool_use_id="toolu_1", **extra)
-    _denial_reason(_run(first, env_overrides=env))
-    clock.now += 2.0
-    _denial_reason(_run({**first, "tool_use_id": "toolu_2"}, env_overrides=env))
-    clock.now += 0.3
-    _denial_reason(
-        _run(_generic_payload("Agent", "general-purpose", "別の点検。", tool_use_id="toolu_3", **extra), env_overrides=env)
-    )
-    clock.now += 3.0
-    _denial_reason(_run({**first, "tool_use_id": "toolu_4"}, env_overrides=env))
-    clock.now += 4.0
-    assert "deny" not in _run({**first, "tool_use_id": "toolu_5"}, env_overrides=env).stdout
+    extra = {
+        "no-transcript": {"tool_use_id": "toolu_1"},
+        "missing-file": {"tool_use_id": "toolu_1", "transcript_path": str(tmp_path / "absent.jsonl")},
+        "no-tool-use-id": {"transcript_path": str(_Conversation(tmp_path).transcript)},
+    }[condition]
+    batch = [
+        _generic_payload("Agent", "general-purpose", prompt, **extra)
+        for prompt in ("点検する。", "点検する。", "別の点検をする。")
+    ]
+    results = [_run(payload, env_overrides=env) for payload in batch]
+    for result in results:
+        assert result.returncode == 0 and not result.stderr
+        assert "deny" not in result.stdout
+    assert "組み込みの汎用定義" in _additional_context(results[0])
+    assert agent_checks._GENERIC_AGENT_RETRY_KEY not in session_state.read_state("generic-start")
 
 
 def test_generic_agent_retry_uses_a_newer_denial_after_the_transcript_is_replaced(tmp_path: pathlib.Path) -> None:
@@ -747,7 +737,8 @@ def test_generic_agent_passes_with_warning_when_record_cannot_be_saved(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(agent_checks, "update_state", lambda *_args, **_kwargs: False)
-    result = _run(_generic_payload("Agent", "general-purpose"), env_overrides=_plan_file_state_env(tmp_path))
+    payload = _Conversation(tmp_path).message("Agent", "general-purpose", ["担当の作業を進める。"])[0]
+    result = _run(payload, env_overrides=_plan_file_state_env(tmp_path))
     assert "deny" not in result.stdout
     assert "組み込みの汎用定義" in _additional_context(result)
 
