@@ -20,6 +20,18 @@ from agent_toolkit._common import payg_budget
 pytestmark = [pytest.mark.browser]
 
 
+def _row(page: playwright.async_api.Page, engine: str, host: str) -> playwright.async_api.Locator:
+    return page.locator(f'[data-payg-engine="{engine}"] .payg-host-row[data-payg-host="{host}"]')
+
+
+def _rows(page: playwright.async_api.Page, host: str) -> playwright.async_api.Locator:
+    return page.locator(f'.payg-host-row[data-payg-host="{host}"]')
+
+
+def _status(page: playwright.async_api.Page, host: str) -> playwright.async_api.Locator:
+    return page.locator(f'#usage-payg-remote-hosts > [data-payg-host="{host}"]')
+
+
 @pytest.mark.parametrize("width", [1440, 320])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_weekly_payg_remote_observation_states(
@@ -82,55 +94,50 @@ async def test_weekly_payg_remote_observation_states(
             await page.get_by_label("画面を切り替える").locator("visible=true").select_option("usage")
         else:
             await page.locator(".app-nav:visible").get_by_role("link", name="利用枠", exact=True).click()
-        ready = page.get_by_role("article", name=ready_host)
-        delayed = page.get_by_role("article", name=delayed_host)
-        await expect(ready.locator(".metric-columns")).to_be_hidden()
-        await expect(delayed.locator(".metric-columns")).to_be_hidden()
+        await expect(_rows(page, ready_host)).to_have_count(0)
+        await expect(_rows(page, delayed_host)).to_have_count(0)
         assert contacted == []
 
         refresh = page.locator("#usage-refresh")
         await refresh.click()
-        await expect(page.locator('[data-payg-engine="claude"]')).to_contain_text(re.compile(r"USD\s+12\.00"))
-        await expect(ready).to_contain_text(re.compile(r"USD\s+0\.00"))
-        await expect(ready).to_contain_text(re.compile(r"USD\s+3\.50"))
-        await expect(ready).not_to_contain_text("取得時刻")
-        await expect(delayed.get_by_role("status")).to_have_text("取得中")
-        await expect(delayed.get_by_text("取得中", exact=True)).to_have_count(1)
+        claude = page.locator('[data-payg-engine="claude"]')
+        # pyfltr: allow-comment 端末ごとの区画を作らず、製品の区画に端末の行を並べる。
+        await expect(claude.locator(".payg-host-row h6")).to_have_text(["browser-test", ready_host, delayed_host])
+        await expect(_row(page, "claude", "")).to_contain_text(re.compile(r"USD\s+12\.00"))
+        await expect(_row(page, "claude", ready_host)).to_contain_text(re.compile(r"USD\s+0\.00\s*/\s*USD\s+40\.00"))
+        await expect(_row(page, "codex", ready_host)).to_contain_text(re.compile(r"USD\s+3\.50"))
+        await expect(_rows(page, ready_host)).not_to_contain_text(["取得時刻", "取得時刻"])
+        await expect(_rows(page, delayed_host).locator("p")).to_have_text(["取得中", "取得中"])
         await expect(refresh).to_be_enabled()
         release.set()
-        await expect(delayed.get_by_role("status")).to_contain_text("取得できません")
-        await expect(delayed.locator(".metric-columns")).to_be_hidden()
-        await expect(delayed.get_by_role("heading", name="Claude")).to_be_hidden()
+        await expect(_status(page, delayed_host)).to_contain_text("取得できません")
+        await expect(_rows(page, delayed_host)).to_have_count(0)
         destination = os.environ.get("ATK_PAYG_SCREENSHOTS")
         if destination:
-            await delayed.screenshot(path=pathlib.Path(destination) / f"{width}-failed.png")
+            await page.locator("#usage-payg").screenshot(path=pathlib.Path(destination) / f"{width}-failed.png")
         recover = True
         await refresh.click()
-        await expect(delayed).to_contain_text(re.compile(r"USD\s+2\.25"))
-        await expect(delayed).not_to_contain_text("取得時刻")
-        await expect(ready).to_contain_text(re.compile(r"USD\s+0\.00"))
-        await expect(page.locator('[data-payg-engine="claude"]')).to_contain_text(re.compile(r"USD\s+12\.00"))
+        await expect(_row(page, "claude", delayed_host)).to_contain_text(re.compile(r"USD\s+2\.25"))
+        await expect(_row(page, "claude", delayed_host)).not_to_contain_text("取得時刻")
+        await expect(_row(page, "claude", ready_host)).to_contain_text(re.compile(r"USD\s+0\.00"))
+        await expect(_row(page, "claude", "")).to_contain_text(re.compile(r"USD\s+12\.00"))
         if destination:
-            await ready.scroll_into_view_if_needed()
             await page.screenshot(path=pathlib.Path(destination) / f"{width}-usage.png")
-            await ready.screenshot(path=pathlib.Path(destination) / f"{width}-ready.png")
-            await delayed.screenshot(path=pathlib.Path(destination) / f"{width}-recovered.png")
+            await page.locator("#usage-payg").screenshot(path=pathlib.Path(destination) / f"{width}-recovered.png")
         fail_ready = True
         await refresh.click()
-        await expect(ready.get_by_role("status")).to_be_empty()
-        await expect(ready).not_to_contain_text("前回")
-        if destination:
-            await ready.screenshot(path=pathlib.Path(destination) / f"{width}-refreshing.png")
+        await expect(_status(page, ready_host)).to_be_empty()
+        await expect(_row(page, "claude", ready_host)).not_to_contain_text("前回")
         release_ready.set()
-        await expect(ready.get_by_role("status")).to_contain_text("取得できません")
-        await expect(ready.get_by_role("status")).to_contain_text("再取得を試してください。")
-        await expect(ready).not_to_contain_text("前回")
-        await expect(ready).to_contain_text(re.compile(r"USD\s+0\.00"))
-        await expect(delayed).to_contain_text(re.compile(r"USD\s+2\.25"))
-        await expect(delayed.get_by_role("status")).to_have_text(
+        await expect(_status(page, ready_host)).to_contain_text("取得できません")
+        await expect(_status(page, ready_host)).to_contain_text("再取得を試してください。")
+        await expect(_row(page, "claude", ready_host)).not_to_contain_text("前回")
+        await expect(_row(page, "claude", ready_host)).to_contain_text(re.compile(r"USD\s+0\.00"))
+        await expect(_row(page, "claude", delayed_host)).to_contain_text(re.compile(r"USD\s+2\.25"))
+        await expect(_status(page, delayed_host)).to_have_text(
             f"{delayed_host}の従量課金の額を取得できません（Codex）。再取得を試してください。"
         )
-        await expect(delayed).to_contain_text(re.compile(r"USD\s+3\.50"))
+        await expect(_row(page, "codex", delayed_host)).to_contain_text(re.compile(r"USD\s+3\.50"))
     finally:
         release.set()
         release_ready.set()
@@ -168,18 +175,18 @@ async def test_weekly_payg_rereads_host_list_after_failure(
     config.update_settings({"action": "set", "key": "remote_hosts", "value": '["remote-old"]'})
     refresh = page.locator("#usage-refresh")
     await refresh.click()
-    old = page.get_by_role("article", name="remote-old")
+    old = _row(page, "claude", "remote-old")
     await expect(old).to_contain_text(re.compile(r"USD\s+5\.00"))
     await expect(notice).to_be_empty()
     config.update_settings({"action": "set", "key": "remote_hosts", "value": '["remote-mid"]'})
     await refresh.click()
-    middle = page.get_by_role("article", name="remote-mid")
+    middle = _row(page, "claude", "remote-mid")
     await expect(middle).to_contain_text(re.compile(r"USD\s+5\.00"))
     await expect(old).to_have_count(0)
     config.update_settings({"action": "set", "key": "remote_hosts", "value": '["remote-new", "remote-legacy"]'})
     await page.clock.fast_forward(300_000)
-    await expect(page.get_by_role("article", name="remote-new")).to_contain_text(re.compile(r"USD\s+5\.00"))
-    await expect(page.get_by_role("article", name="remote-legacy")).to_contain_text("SSH先のatkを更新してください。")
+    await expect(_row(page, "claude", "remote-new")).to_contain_text(re.compile(r"USD\s+5\.00"))
+    await expect(_status(page, "remote-legacy")).to_contain_text("SSH先のatkを更新してください。")
     await expect(middle).to_have_count(0)
 
 
@@ -214,7 +221,7 @@ async def test_weekly_payg_remote_save_readback_failure_keeps_previous_value(
     page = screen_harness.page
     expect = playwright.async_api.expect
     await page.goto(screen_harness.base_url + "/usage")
-    card = page.get_by_role("article", name=host)
+    card = _row(page, "claude", host)
     await expect(card).to_contain_text(re.compile(r"USD\s+40\.00"))
     await page.get_by_role("button", name="Claudeの週予算を変更", exact=True).click()
     dialog = page.get_by_role("dialog")
@@ -227,7 +234,50 @@ async def test_weekly_payg_remote_save_readback_failure_keeps_previous_value(
     await expect(page.locator('[data-payg-engine="claude"]').get_by_role("status")).to_have_text(
         f"Claudeの週予算を保存しました（{host}）。"
     )
-    await expect(card.get_by_role("status")).to_contain_text("再取得を試してください。")
+    await expect(_status(page, host)).to_contain_text("再取得を試してください。")
     await expect(card).not_to_contain_text("前回")
     await expect(card).to_contain_text(re.compile(r"USD\s+40\.00"))
     await expect(card).not_to_contain_text(re.compile(r"USD\s+60\.00"))
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_weekly_payg_rows_of_the_same_account_are_summed(
+    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    config.update_settings({"action": "set", "key": "remote_hosts", "value": json.dumps(["peer-a", "peer-b"])})
+    config.update_settings({"action": "set", "key": "claude_payg_weekly_budget_usd", "value": "20"})
+    config.update_settings({"action": "set", "key": "claude_payg_account", "value": "team"})
+    monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_: {})
+    monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", lambda _engine, **_: 1)
+    monkeypatch.setattr(payg_budget, "_spend_cache", {})
+    monkeypatch.setattr(usage_exchange, "fetch_daily_rate", lambda: None)
+    period = payg_budget.week_start_jst().isoformat()
+    down = False
+
+    def snapshot(host: str, **_options: bool):
+        if host == "peer-a" and down:
+            raise ValueError("SSH先に接続できません")
+        account, used = ("team", 4) if host == "peer-a" else ("", 2)
+        budget = {"week_start": period, "used_usd": used, "own_used_usd": used, "budget_usd": 20, "account": account}
+        return {"settings": {}, "payg_budget": {"claude": budget}}, None
+
+    monkeypatch.setattr(settings_routes, "_remote_snapshot", snapshot)
+    await page.goto(screen_harness.base_url + "/usage")
+    claude = page.locator('[data-payg-engine="claude"]')
+    team = claude.locator('.payg-host-row[data-payg-account="team"]')
+    await expect(team.locator("h6")).to_have_text("team（browser-test・peer-a）")
+    await expect(team).to_contain_text(re.compile(r"USD\s+5\.00\s*/\s*USD\s+20\.00（25%）"))
+    await expect(_row(page, "claude", "peer-b").locator("h6")).to_have_text("peer-b")
+    await expect(claude.locator(".payg-host-row")).to_have_count(2)
+
+    down = True
+    await page.locator("#usage-refresh").click()
+    await expect(_status(page, "peer-a")).to_contain_text("取得できません")
+    # pyfltr: allow-comment 1台でも取得できない間は各端末が自端末分で判定するため、まとめずに理由を示す。
+    await expect(claude.locator(".payg-share-note")).to_have_text(
+        "アカウントteam: peer-aの使用額を取得できないため、各端末はこの端末の使用額だけで判定します。"
+    )
+    await expect(_row(page, "claude", "")).to_contain_text(re.compile(r"USD\s+1\.00\s*/\s*USD\s+20\.00"))
+    await expect(claude.locator(".payg-host-row")).to_have_count(3)

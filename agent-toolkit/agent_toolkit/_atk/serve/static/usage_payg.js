@@ -3,6 +3,7 @@ import {LegacySettingsError, readBudgetSettings, saveBudgetSetting} from "./sett
 import {createSettingsHostRow, hostLabel} from "./settings_view.js";
 
 const engines = {claude: "Claude", codex: "Codex"};
+const percent = new Intl.NumberFormat("ja-JP", {style: "percent", maximumFractionDigits: 0});
 const currencies = {
   usd: new Intl.NumberFormat("ja-JP", {style: "currency", currency: "USD", currencyDisplay: "code"}),
   usdSmall: new Intl.NumberFormat("ja-JP", {
@@ -68,73 +69,110 @@ function budgetText(value) {
   return Number(value) === 0 ? "無効（USD 0）" : amount(Number(value), false);
 }
 
-function row(list, label, value) {
-  const group = document.createElement("div");
-  const term = document.createElement("dt");
-  const detail = document.createElement("dd");
-  term.textContent = label;
-  detail.textContent = value;
-  group.append(term, detail);
-  list.append(group);
+// pyfltr: allow-comment 週の使用額と予算を、サブスクリプションの枠と同じ使用率の行で示す。残額は2つの値から読めるため示さない。
+function hostRow(hosts, budget, waiting, account = "") {
+  const row = document.createElement("article");
+  row.className = "list-row payg-host-row";
+  row.dataset.paygHost = hosts.join(" ");
+  if (account) row.dataset.paygAccount = account;
+  const heading = document.createElement("h6");
+  const names = hosts.map(hostLabel).join("・");
+  heading.textContent = account ? `${account}（${names}）` : names;
+  const reading = document.createElement("p");
+  reading.className = "metric-reading";
+  row.append(heading, reading);
+  if (!budget) {
+    reading.textContent = waiting;
+    return row;
+  }
+  const used = amount(budget.used_usd);
+  const limit = budget.budget_usd;
+  if (budget.unlimited === true) {
+    reading.textContent = `${used} · 予算 無制限`;
+    return row;
+  }
+  if (!(limit > 0)) {
+    reading.textContent = limit === 0 ? `${used} · 予算 無効` : used;
+    return row;
+  }
+  const ratio = budget.used_usd / limit;
+  reading.textContent = `${used} / ${amount(limit)}（${percent.format(ratio)}）`;
+  const track = document.createElement("div");
+  track.className = "metric-track";
+  const progress = document.createElement("progress");
+  progress.max = 100;
+  progress.value = Math.min(100, 100 * ratio);
+  progress.setAttribute("aria-label", `${heading.textContent}の週予算の使用率`);
+  if (ratio >= 1) progress.dataset.warning = "";
+  track.append(progress);
+  row.append(track);
+  return row;
 }
 
-function renderNumbers(list, value, unknown, expired) {
-  const budget = expired ? undefined : value;
-  list.replaceChildren();
-  row(list, "今週の推定使用額", budget ? amount(budget.used_usd) : unknown);
-  const limit = budget?.budget_usd;
-  row(list, "実効予算", !budget ? unknown : budget.unlimited === true ? "無制限" :
-    limit === 0 ? `無効（${amount(0)}）` : amount(limit));
-  if (Number.isFinite(budget?.remaining_usd)) row(list, "残額", amount(budget.remaining_usd));
+function sharedBudget(members) {
+  const own = members.find(member => !member.host) ?? members[0];
+  const used = members.reduce((total, member) => total + (member.budget.own_used_usd ?? member.budget.used_usd), 0);
+  return {...own.budget, used_usd: used};
+}
+
+// pyfltr: allow-comment 同じアカウント名の端末は予算判定で使用額を合算するため、1行にまとめて合計を示す。
+// pyfltr: allow-comment 1台でも値が無い間は各端末が自端末分で判定するため、まとめずに端末ごとの行と理由を示す。
+function accountRows(engine, members) {
+  const groups = new Map();
+  for (const member of members) {
+    const account = member.budget?.account || remoteAccount(member.host, engine);
+    const key = account ? `account:${account}` : `host:${member.host}`;
+    if (!groups.has(key)) groups.set(key, {account, members: []});
+    groups.get(key).members.push(member);
+  }
+  for (const entry of remoteEntries.values()) {
+    const account = remoteAccount(entry.host, engine);
+    const group = account && groups.get(`account:${account}`);
+    if (group && !group.members.some(member => member.host === entry.host)) group.members.push({host: entry.host});
+  }
+  const shown = [];
+  for (const {account, members: group} of groups.values()) {
+    const hosts = group.map(member => member.host);
+    if (group.length > 1 && group.every(member => member.budget && !member.stale)) {
+      const row = hostRow(hosts, sharedBudget(group), "", account);
+      const budgets = new Set(group.map(member => JSON.stringify([member.budget.budget_usd, member.budget.unlimited === true])));
+      if (budgets.size > 1) {
+        row.append(Object.assign(document.createElement("p"), {
+          className: "secondary-text", textContent: "端末ごとの週予算が異なります。各端末は自分の週予算と合計の使用額で判定します。",
+        }));
+      }
+      shown.push(row);
+      continue;
+    }
+    for (const member of group) shown.push(hostRow([member.host], member.budget, "取得中"));
+    if (group.length > 1) {
+      const missing = group.filter(member => !member.budget || member.stale).map(member => hostLabel(member.host));
+      shown.push(Object.assign(document.createElement("p"), {
+        className: "secondary-text payg-share-note",
+        textContent: `アカウント${account}: ${missing.join("・")}の使用額を取得できないため、各端末はこの端末の使用額だけで判定します。`,
+      }));
+    }
+  }
+  return shown;
+}
+
+function remoteAccount(host, engine) {
+  if (!host) return budgets[engine]?.account || "";
+  return remoteEntries.get(host)?.accounts?.[engine] || "";
 }
 
 function makeRemoteEntry(host) {
-  const card = document.createElement("article");
-  const heading = document.createElement("h4");
   const status = document.createElement("p");
-  const columns = document.createElement("div");
-  heading.className = "section-heading";
-  heading.textContent = host;
-  card.setAttribute("aria-label", host);
   status.className = "secondary-text";
   status.setAttribute("role", "status");
-  columns.className = "metric-columns";
-  const panels = {};
-  const sections = {};
-  for (const [engine, label] of Object.entries(engines)) {
-    const panel = document.createElement("section");
-    const header = document.createElement("header");
-    const product = document.createElement("h5");
-    const list = document.createElement("dl");
-    panel.className = "metric-section";
-    header.className = "metric-provider";
-    product.className = "section-heading";
-    product.textContent = label;
-    list.className = "metric-details";
-    header.append(product);
-    panel.append(header, list);
-    columns.append(panel);
-    panels[engine] = list;
-    sections[engine] = panel;
-  }
-  card.append(heading, status, columns);
-  return {host, card, status, columns, panels, sections, values: {}, pending: false, generation: 0, failed: new Set(), legacy: false};
+  status.dataset.paygHost = host;
+  return {host, status, values: {}, accounts: {}, pending: false, generation: 0, failed: new Set(), legacy: false};
 }
 
-function renderRemote(entry, now = Date.now()) {
-  const failures = [];
-  for (const [engine, list] of Object.entries(entry.panels)) {
-    const value = entry.values[engine];
-    const failed = entry.failed.has(engine);
-    const current = value && value.end > now;
-    renderNumbers(list, value?.budget, "—", !current);
-    // pyfltr: allow-comment 値の無い製品は空のカードを出さず、失敗は下の状態の文だけで示す。
-    entry.sections[engine].hidden = !current;
-    if (failed) failures.push(engines[engine]);
-  }
-  entry.columns.hidden = Object.values(entry.sections).every(section => section.hidden);
+function renderRemoteStatus(entry) {
+  const failures = Object.keys(engines).filter(engine => entry.failed.has(engine)).map(engine => engines[engine]);
   if (entry.pending) {
-    entry.status.textContent = Object.keys(entry.values).length ? "" : "取得中";
+    entry.status.textContent = "";
   } else {
     const action = entry.legacy ? "SSH先のatkを更新してください。" : "再取得を試してください。";
     entry.status.textContent = failures.length ? `${entry.host}の従量課金の額を取得できません（${failures.join("・")}）。${action}` : "";
@@ -145,6 +183,7 @@ function acceptRemote(entry, data, products) {
   const at = Date.parse(data?.fetched_at);
   for (const engine of products) {
     const budget = data?.payg_budget?.[engine];
+    if (typeof budget?.account === "string") entry.accounts[engine] = budget.account;
     const weekStart = Date.parse(budget?.week_start);
     if (Number.isFinite(at) && Number.isFinite(weekStart) && Number.isFinite(budget.used_usd) &&
         (budget.unlimited === true || Number.isFinite(budget.budget_usd))) {
@@ -160,7 +199,7 @@ async function updateRemote(host, entry) {
   if (savingHosts.has(host) || entry.pending) return;
   const generation = ++entry.generation;
   entry.pending = true;
-  renderRemote(entry);
+  renderPayg();
   let data;
   let legacy = false;
   try {
@@ -172,7 +211,7 @@ async function updateRemote(host, entry) {
   entry.pending = false;
   entry.legacy = legacy;
   acceptRemote(entry, data, Object.keys(engines));
-  renderRemote(entry);
+  renderPayg();
 }
 
 export function updateRemotePaygHosts(hosts, {refresh = false} = {}) {
@@ -188,7 +227,7 @@ export function updateRemotePaygHosts(hosts, {refresh = false} = {}) {
   for (const [host, entry] of remoteEntries) {
     if (!names.includes(host)) {
       entry.generation++;
-      entry.card.remove();
+      entry.status.remove();
       remoteEntries.delete(host);
     }
   }
@@ -196,10 +235,10 @@ export function updateRemotePaygHosts(hosts, {refresh = false} = {}) {
     if (!remoteEntries.has(host)) {
       const entry = makeRemoteEntry(host);
       remoteEntries.set(host, entry);
-      remoteHosts.append(entry.card);
-      renderRemote(entry);
+      remoteHosts.append(entry.status);
     }
   }
+  renderPayg();
   if (refresh && document.body.dataset.screen === "usage" && !document.hidden) {
     for (const [host, entry] of remoteEntries) void updateRemote(host, entry);
   }
@@ -218,17 +257,25 @@ async function refreshRemotePaygHosts() {
 
 export function renderPayg() {
   const now = Date.now();
-  for (const entry of remoteEntries.values()) renderRemote(entry, now);
+  for (const entry of remoteEntries.values()) renderRemoteStatus(entry);
   let reset;
   const notices = [];
   for (const engine of Object.keys(engines)) {
-    const values = view.querySelector(`[data-payg-engine="${engine}"] dl`);
+    const rows = view.querySelector(`[data-payg-engine="${engine}"] .payg-host-rows`);
     const budget = budgets[engine];
     const expired = budget?.resets_at && Date.parse(budget.resets_at) <= now;
     if (budget?.resets_at && !expired && budget.budget_usd > 0) reset = budget.resets_at;
     if (budgetFailures.has(engine)) notices.push(engines[engine]);
-    renderNumbers(values, budget, budgetLoading ? "取得中" : "—", expired);
-    values.hidden = !budgetLoading && (!budget || expired);
+    const members = [];
+    if (budgetLoading || (budget && !expired)) members.push({host: "", budget: expired ? undefined : budget});
+    for (const entry of remoteEntries.values()) {
+      const value = entry.values[engine];
+      const current = value && value.end > now;
+      // pyfltr: allow-comment 値の無い端末は空の行を出さず、失敗は状態の文だけで示す。
+      if (current) members.push({host: entry.host, budget: value.budget, stale: entry.failed.has(engine)});
+      else if (entry.pending && !Object.keys(entry.values).length) members.push({host: entry.host});
+    }
+    rows.replaceChildren(...accountRows(engine, members));
   }
   for (const entry of remoteEntries.values()) {
     for (const value of Object.values(entry.values)) {
@@ -419,7 +466,7 @@ async function saveHost(state, row) {
   }});
   if (entry && remoteEntries.get(row.host) === entry) {
     acceptRemote(entry, readBack, [state.engine]);
-    renderRemote(entry);
+    renderPayg();
   }
   if (readBack) editorStatus(row, "保存しました。");
   if (!row.host) void updateBudget();
@@ -462,7 +509,6 @@ async function submit(event) {
 }
 
 export function initializePayg() {
-  document.getElementById("usage-payg-local-host").textContent = SERVE_HOST;
   for (const engine of Object.keys(engines)) {
     view.querySelector(`[data-payg-edit="${engine}"]`).addEventListener("click", () => openEditor(engine));
   }

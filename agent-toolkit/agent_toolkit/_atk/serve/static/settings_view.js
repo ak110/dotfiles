@@ -54,7 +54,7 @@ function groupId(key) {
   return key.startsWith("weekly_") || key === "session_review_auto_start" ? "automation" :
     key.endsWith("_model") || key === "codex_fast_mode" || key === "agents_concurrency" ? "models" :
     (key.startsWith("serve_") || key === "remote_hosts") ? "serve" :
-    /usage|reset|quota_guard/.test(key) ? "usage" :
+    /usage|reset|quota_guard|_payg_account$/.test(key) ? "usage" :
     /provider|_env(?:_file)?$/.test(key) ? "connections" : "other";
 }
 

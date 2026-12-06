@@ -153,6 +153,9 @@ async def test_usage_sections_merge_hosts_by_account_and_name_failed_hosts(
         circe = page.locator("#usage-content .metric-section").filter(has_text="Claude（eco@circe）")
         await expect(circe.get_by_role("progressbar", name="週 · 全体の使用率")).to_have_attribute("value", "41")
         await expect(page.locator("#usage-content")).to_contain_text("down-hostの利用枠を取得できません。")
+        old_host = page.locator("#usage-content .metric-section").filter(has_text="Claude（old-host）")
+        await expect(old_host).to_contain_text("old-hostのClaudeのアカウントを確認できないため、他の端末とまとめていません。")
+        await expect(circe).not_to_contain_text("アカウントを確認できない")
         content = page.locator("#usage-content")
         for hidden in ("追加利用分", "観測", "前の観測", "未取得", "ローカル", "起動元", "プラン", "ペース保護", "もつ見込み"):
             await expect(content).not_to_contain_text(hidden)

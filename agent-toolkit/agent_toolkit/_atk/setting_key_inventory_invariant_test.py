@@ -18,6 +18,14 @@ _SETTING_USES = {
     "claude_auto_reset": ("config_usageの手動リセット推奨", "登録在庫と対象枠を確認して手動操作の案内を出す"),
     "claude_payg_weekly_budget_usd": (_CONNECTION_CONSUMER, "Claudeの従量課金APIの週次上限予算を決める"),
     "codex_payg_weekly_budget_usd": (_CONNECTION_CONSUMER, "Codexの従量課金APIの週次上限予算を決める"),
+    "claude_payg_account": (
+        "config_resolution.payg_budget_statusとpayg_peersの合算",
+        "複数端末で同じClaudeの従量課金アカウントを使う時に週次上限を共有する",
+    ),
+    "codex_payg_account": (
+        "config_resolution.payg_budget_statusとpayg_peersの合算",
+        "複数端末で同じCodexの従量課金アカウントを使う時に週次上限を共有する",
+    ),
     "claude_worker_quota_guard": (
         "manager_start・config_usage・usage_routesのClaude週次ペース保護",
         "Claudeのリセット権を使う週にペース保護を一時的に切にして上限まで使い切る",

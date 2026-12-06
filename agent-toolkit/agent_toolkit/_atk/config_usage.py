@@ -15,7 +15,7 @@ from collections.abc import Callable
 from dataclasses import asdict
 from typing import Any
 
-from agent_toolkit._atk import config_settings, help_text
+from agent_toolkit._atk import config_settings, help_text, payg_peers
 from agent_toolkit._atk.environment import is_human_terminal
 from agent_toolkit._common import (
     claude_quota_guard,
@@ -600,12 +600,17 @@ def dispatch(
     reset_advice = claude_manual_reset_advice(
         claude_rights, display_windows(visible_windows), enabled=resolve("claude_auto_reset") == "true", now=time.time()
     )
+    remote_hosts = config_settings.parse_remote_hosts(resolve("remote_hosts"))
     budgets = [
-        payg_budget.check_payg_budget(
-            engine,
-            resolve(payg_budget.budget_setting_key(engine)),
-            codex_payg_provider=resolve("codex_payg_provider"),
-            include_usage_when_disabled=True,
+        payg_peers.shared_status(
+            payg_budget.check_payg_budget(
+                engine,
+                resolve(payg_budget.budget_setting_key(engine)),
+                codex_payg_provider=resolve("codex_payg_provider"),
+                include_usage_when_disabled=True,
+                account=payg_budget.parse_account(resolve(payg_budget.account_setting_key(engine))),
+            ),
+            remote_hosts,
         )
         for engine in payg_budget.ENGINES
     ]
@@ -632,6 +637,13 @@ def dispatch(
                 )
             else:
                 print(f"{label}: 禁止（0）")
+            if budget.shared_hosts:
+                print(f"  アカウント{budget.account}: {'・'.join(budget.shared_hosts)}の使用額を合算")
+            if budget.shared_failures:
+                print(
+                    f"  アカウント{budget.account}: {'・'.join(budget.shared_failures)}の使用額を取得できないため、"
+                    "この端末の使用額だけで判定"
+                )
         count = metadata["codex"].get("reset_available_count")
         count_text = f"{count:g}回" if count is not None else "未取得"
         print(f"Codex リセット権 在庫: {count_text}")

@@ -33,13 +33,14 @@ def _payg_budgets() -> dict[str, dict[str, Any]]:
     budgets: dict[str, dict[str, Any]] = {}
     for engine in payg_budget.ENGINES:
         try:
-            budget = config.payg_budget_status(engine, include_usage_when_disabled=True)
+            # pyfltr: allow-comment 画面は端末ごとの値を並べてアカウント名で合算するため、自端末分だけを返す。
+            budget = config.payg_budget_status(engine, include_usage_when_disabled=True, include_peers=False)
         except OSError, ValueError:
             budgets[engine] = {}
         else:
             display = budget.to_json()
             budgets[engine] = {
-                **{key: display[key] for key in ("budget_usd", "unlimited", "used_usd", "remaining_usd")},
+                **{key: display[key] for key in ("budget_usd", "unlimited", "used_usd", "remaining_usd", "account")},
                 "resets_at": (budget.week_start + datetime.timedelta(days=7)).isoformat(),
             }
     return budgets

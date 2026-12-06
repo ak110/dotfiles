@@ -587,7 +587,6 @@
         <section id="usage-payg" aria-labelledby="usage-payg-heading">
           <h3 id="usage-payg-heading" class="section-heading">従量課金</h3>
           <p id="usage-payg-week" class="secondary-text"></p>
-          <h4 id="usage-payg-local-host" class="section-heading"></h4>
           <p id="usage-payg-budget-status" class="secondary-text" role="status"></p>
           <div class="metric-columns">
             <section class="metric-section" data-payg-engine="claude" aria-labelledby="usage-payg-claude">
@@ -596,7 +595,7 @@
                 <button class="button-secondary" type="button" data-payg-edit="claude" aria-haspopup="dialog" aria-label="Claudeの週予算を変更">週予算を変更</button>
               </header>
               <p class="secondary-text payg-save-status" role="status"></p>
-              <dl class="metric-details"></dl>
+              <div class="payg-host-rows"></div>
             </section>
             <section class="metric-section" data-payg-engine="codex" aria-labelledby="usage-payg-codex">
               <header class="metric-provider">
@@ -604,7 +603,7 @@
                 <button class="button-secondary" type="button" data-payg-edit="codex" aria-haspopup="dialog" aria-label="Codexの週予算を変更">週予算を変更</button>
               </header>
               <p class="secondary-text payg-save-status" role="status"></p>
-              <dl class="metric-details"></dl>
+              <div class="payg-host-rows"></div>
             </section>
           </div>
           <p id="usage-payg-remote-host-status" class="secondary-text" role="status"></p>

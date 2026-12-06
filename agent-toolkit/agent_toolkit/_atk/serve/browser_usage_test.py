@@ -48,10 +48,13 @@ async def test_weekly_payg_budget_display_and_local_save(
     section = page.get_by_role("region", name="従量課金", exact=True)
     claude_card = section.get_by_role("region", name="Claude", exact=True)
     codex_card = section.get_by_role("region", name="Codex", exact=True)
-    await expect(claude_card).to_contain_text(re.compile(r"USD\s+7\.50"))
-    await expect(claude_card).to_contain_text(re.compile(r"USD\s+12\.50"))
+    # pyfltr: allow-comment 使用額と予算の2つの値と使用率で示し、残額は示さない。
+    await expect(claude_card).to_contain_text(re.compile(r"USD\s+7\.50.*/\s*USD\s+20\.00.*（38%）"))
+    await expect(claude_card.get_by_role("progressbar", name="browser-testの週予算の使用率")).to_have_attribute("value", "37.5")
+    await expect(claude_card).not_to_contain_text(re.compile(r"USD\s+12\.50"))
+    await expect(section).not_to_contain_text("残額")
+    await expect(section).not_to_contain_text("実効予算")
     await expect(codex_card).to_contain_text("無制限")
-    await expect(codex_card.get_by_text("残額", exact=True)).to_have_count(0)
     if has_rate:
         await expect(claude_card).to_contain_text("1,125")
     else:
@@ -139,7 +142,7 @@ async def test_weekly_payg_editor_keeps_effective_overrides_and_remote_scope(
     await page.goto(screen_harness.base_url + "/usage")
     card = page.locator('[data-payg-engine="claude"]')
     await expect(card).to_contain_text("無制限")
-    remote = page.get_by_role("article", name=host)
+    remote = card.locator(f'.payg-host-row[data-payg-host="{host}"]')
     await expect(remote).to_contain_text(re.compile(r"USD\s+40\.00"))
     change = page.get_by_role("button", name="Claudeの週予算を変更", exact=True)
     failed_once = False
@@ -174,8 +177,9 @@ async def test_weekly_payg_editor_keeps_effective_overrides_and_remote_scope(
     await expect(dialog).to_be_hidden()
     await expect(card).to_contain_text("無制限")
     await expect(remote).to_contain_text(re.compile(r"USD\s+60\.00"))
-    await expect(remote).to_contain_text("無制限")
-    await expect(remote).not_to_contain_text(re.compile(r"USD\s+8\.50"))
+    codex_remote = page.locator(f'[data-payg-engine="codex"] .payg-host-row[data-payg-host="{host}"]')
+    await expect(codex_remote).to_contain_text("無制限")
+    await expect(codex_remote).not_to_contain_text(re.compile(r"USD\s+8\.50"))
     await expect(change).to_be_focused()
     await expect(card.get_by_role("status")).to_contain_text(f"browser-test、{host}")
     assert remote_value == "60"
@@ -222,12 +226,12 @@ async def test_weekly_payg_keeps_small_values_and_retries_only_on_the_usage_scre
 
     await page.locator(".app-nav:visible").get_by_role("link", name="利用枠", exact=True).click()
     section = page.get_by_role("region", name="従量課金", exact=True)
-    await expect(section).to_contain_text("—")
+    await expect(section.locator(".payg-host-row")).to_have_count(0)
     assert calls == []
     assert not any(url.endswith("/api/usage/exchange-rate") for url in screen_harness.requests)
     await page.go_back()
     await page.go_forward()
-    await expect(section).to_contain_text("—")
+    await expect(section.locator(".payg-host-row")).to_have_count(0)
     assert calls == []
     assert not any(url.endswith("/api/usage/exchange-rate") for url in screen_harness.requests)
     async with page.expect_response("**/api/usage/exchange-rate"):
@@ -238,7 +242,7 @@ async def test_weekly_payg_keeps_small_values_and_retries_only_on_the_usage_scre
     async with page.expect_response("**/api/usage/exchange-rate"):
         await refresh.click()
     await expect(section).to_contain_text(re.compile(r"USD\s+0\.0012"))
-    await expect(section).to_contain_text(re.compile(r"USD\s+0\.0068"))
+    await expect(section).to_contain_text(re.compile(r"USD\s+0\.0012\s*/\s*USD\s+0\.008（15%）"))
     await expect(section.get_by_text("次の区切り", exact=False)).to_have_count(1)
     healthy = False
     async with page.expect_response("**/api/usage/exchange-rate"):
@@ -278,7 +282,7 @@ async def test_weekly_payg_uses_passive_snapshot_without_waiting_to_switch(
         else:
             await page.locator(".app-nav:visible").get_by_role("link", name="利用枠", exact=True).click()
         section = page.get_by_role("region", name="従量課金", exact=True)
-        await expect(section).to_contain_text("—")
+        await expect(section.locator(".payg-host-row")).to_have_count(0)
         change = page.get_by_role("region", name="Claude", exact=True).get_by_role("button", name="Claudeの週予算を変更")
         await expect(change).to_be_enabled()
         await expect(section.get_by_text("円換算の参考値は未取得です。", exact=True)).to_have_count(0)

@@ -14,6 +14,7 @@ from agent_toolkit._common import session_cost, session_cost_records, session_re
 
 JST = datetime.timezone(datetime.timedelta(hours=9))
 UNLIMITED = "unlimited"
+ACCOUNT_NAME_MAX_LENGTH = 64
 SPEND_CACHE_SECONDS = 60.0
 ENGINES = ("claude", "codex")
 _spend_cache: dict[tuple[str, str, float], tuple[float, float]] = {}
@@ -29,6 +30,10 @@ class PaygBudgetStatus:
     used_usd: float
     week_start: datetime.datetime
     allowed: bool
+    account: str = ""
+    own_used_usd: float | None = None
+    shared_hosts: tuple[str, ...] = ()
+    shared_failures: tuple[str, ...] = ()
 
     @property
     def remaining_usd(self) -> float | None:
@@ -46,6 +51,10 @@ class PaygBudgetStatus:
             "remaining_usd": None if self.remaining_usd is None else round(self.remaining_usd, 4),
             "week_start": self.week_start.isoformat(),
             "allowed": self.allowed,
+            "account": self.account,
+            "own_used_usd": round(self.used_usd if self.own_used_usd is None else self.own_used_usd, 4),
+            "shared_hosts": list(self.shared_hosts),
+            "shared_failures": list(self.shared_failures),
         }
 
 
@@ -85,6 +94,20 @@ def budget_setting_key(engine: str) -> str:
     if engine not in ENGINES:
         raise KeyError(engine)
     return f"{engine}_payg_weekly_budget_usd"
+
+
+def account_setting_key(engine: str) -> str:
+    if engine not in ENGINES:
+        raise KeyError(engine)
+    return f"{engine}_payg_account"
+
+
+def parse_account(raw: str) -> str:
+    """従量課金のアカウント名を前後の空白を除いて返す。空文字列はこの端末だけの枠を表す。 pyfltr: allow-comment"""
+    name = raw.strip()
+    if len(name) > ACCOUNT_NAME_MAX_LENGTH or any(not char.isprintable() for char in name):
+        raise ValueError(f"{ACCOUNT_NAME_MAX_LENGTH}文字以内の表示できる文字で指定する（空文字列でこの端末だけの枠）")
+    return name
 
 
 def _is_payg_record(info: session_registry.ResumeInfo, *, engine: str, codex_payg_provider: str) -> bool:
@@ -299,6 +322,28 @@ def _cached_weekly_spend(engine: str, codex_payg_provider: str, start: datetime.
     return used
 
 
+def with_peers(status: PaygBudgetStatus, peers: dict[str, float], failures: tuple[str, ...]) -> PaygBudgetStatus:
+    """同じアカウント名の他端末の使用額を合算した判定を返す。
+
+    1台でも使用額を取得できない場合は、取得できた端末分だけで判定すると上限を超えて使う恐れがあるため、
+    合算せず自端末分の判定に失敗した端末を添えて返す。
+    pyfltr: allow-comment
+    """
+    if failures:
+        return dataclasses.replace(status, shared_failures=failures)
+    if not peers:
+        return status
+    used = math.fsum([status.used_usd, *peers.values()])
+    budget = status.budget_usd
+    return dataclasses.replace(
+        status,
+        used_usd=used,
+        own_used_usd=status.used_usd,
+        shared_hosts=tuple(peers),
+        allowed=status.unlimited or (budget is not None and budget > 0.0 and used < budget),
+    )
+
+
 def check_payg_budget(
     engine: str,
     raw_budget: str,
@@ -306,6 +351,7 @@ def check_payg_budget(
     codex_payg_provider: str = "",
     now: datetime.datetime | None = None,
     include_usage_when_disabled: bool = False,
+    account: str = "",
 ) -> PaygBudgetStatus:
     budget = parse_budget(raw_budget)
     start = week_start_jst(now)
@@ -318,6 +364,7 @@ def check_payg_budget(
             used_usd=0.0,
             week_start=start,
             allowed=False,
+            account=account,
         )
     used = (
         _cached_weekly_spend(engine, codex_payg_provider, start)
@@ -334,4 +381,5 @@ def check_payg_budget(
         used_usd=used,
         week_start=start,
         allowed=allowed,
+        account=account,
     )
