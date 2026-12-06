@@ -30,6 +30,7 @@ description: >
   負荷制御と外部呼び出し、負荷・データ・外部システムの条件に依存する技術仕様や非機能要件、後の工程が使う前提を変える工程を含む多段の手順も含む。
   インターネットへ公開するサービスの設計・配置（コード変更の有無を問わない）と、公開用の証明書・DNS・リバースプロキシの設定でも読む。
 - クラウドのアカウント・IAM・公開設定・監査ログと、それを定義するIaCを新設・変更・レビューする時は、`agent-basics:design-standards/references/cloud-account-baseline.md` を読む。
+- ゲームの操作感・リアルタイム描画・音響・同期・LLMシステムで案や考慮漏れを探す時は `agent-basics:design-standards/references/domain-vocabulary.md` を読む。
 - MCPサーバーまたはホスト登録ツール（Function hooksなど）の説明、引数、応答を設計・実装・変更・レビューする時は、`agent-basics:design-standards/references/mcp-server-design.md` を読む。
 - パスキー（WebAuthn）による認証を設計・実装・レビューする時は、`agent-basics:design-standards/references/webauthn.md` を読む。
 - ユーザーが法令上の義務やプライバシーの確認を依頼した時は、`agent-basics:design-standards/references/public-service-obligations.md` を読む。
