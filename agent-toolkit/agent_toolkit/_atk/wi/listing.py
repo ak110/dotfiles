@@ -333,6 +333,7 @@ def _print_json_entries(
             "source": parse_source(text),
             "has_merge_branch": entry_type == WI_TYPE_AWI and has_merge_branch(metadata),
             "important": _wi_filters.is_important(text),
+            "merge_branch": _wi_filters.merge_branch(entry_type, metadata),
             "priority": _priority.priority_of(metadata),
             "priority_reason": _priority.reason_of(metadata, body),
             "effect_check": (parse_frontmatter(text) or ({}, ""))[0].get("effect_check"),
@@ -416,6 +417,7 @@ def _validate_named_staleness_options(args: argparse.Namespace) -> None:
         or args.answered != ["all"]
         or args.important != "all"
         or getattr(args, "user_comment", "all") != "all"
+        or getattr(args, "merge_branch", "all") != "all"
     ):
         args.subparser.error("--staleness-forでは--state・--target-repo・同期以外の一覧条件と出力は省略値にしてください。")
 
@@ -473,6 +475,7 @@ def cmd_list(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
         or set(args.answered) != {"all"}
         or getattr(args, "important", "all") != "all"
         or getattr(args, "user_comment", "all") != "all"
+        or getattr(args, "merge_branch", "all") != "all"
         or getattr(args, "effect_check", None) is not None
     ):
         args.subparser.error(
@@ -552,6 +555,10 @@ def cmd_list(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
                 and _wi_filters.important_matches(entry[2], getattr(args, "important", "all"))
                 and _wi_filters.user_comment_matches(entry[2], getattr(args, "user_comment", "all"))
                 and (
+                    getattr(args, "merge_branch", "all") == "all"
+                    or _wi_filters.merge_branch_matches(_wi_filters.merge_branch_of_text(entry[4], entry[2]), args.merge_branch)
+                )
+                and (
                     getattr(args, "effect_check", None) is None
                     or (parse_frontmatter(entry[2]) or ({}, ""))[0].get("effect_check") == args.effect_check
                 )
@@ -603,6 +610,7 @@ def cmd_list(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
         target_branch=target_branch,
         branch_settings=branch_settings,
         user_comment=getattr(args, "user_comment", "all"),
+        merge_branch=getattr(args, "merge_branch", "all"),
     )
     if getattr(args, "effect_check", None) is not None:
         selected = [

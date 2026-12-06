@@ -247,3 +247,49 @@ async def test_typeless_entries_keep_server_running(tmp_path: pathlib.Path, entr
     assert "処理に失敗" in error and "標準エラー" in error and "atk serve logs" in error
     assert (await client.get("/")).status_code == 200
     assert (await client.get("/api/entries/inbox/normal.md")).status_code == 200
+
+
+_MERGE_ENTRIES = {
+    "pending.md": ("inbox", "source: add-awi-by-user\nmerge_branch: feat/pending\n"),
+    "implemented.md": ("hold", "source: implement\nmerge_branch: feat/implemented\n"),
+    "adopted.md": ("adopted", "source: implement\nmerge_branch: feat/adopted\n"),
+    "rejected.md": ("rejected", "merge_branch: feat/rejected\n"),
+    "plain.md": ("inbox", "source: implement\n"),
+}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("merge_pending", "expected"),
+    [
+        (None, {"pending.md", "implemented.md", "adopted.md", "rejected.md", "plain.md"}),
+        ("yes", {"pending.md", "implemented.md"}),
+        ("no", {"adopted.md", "rejected.md", "plain.md"}),
+    ],
+)
+async def test_entries_filter_merge_pending_by_merge_branch_and_active_state(
+    tmp_path: pathlib.Path, merge_pending: str | None, expected: set[str]
+) -> None:
+    for filename, (state_name, extra) in _MERGE_ENTRIES.items():
+        _fixed_path(tmp_path, filename).write_text(
+            f"---\nstate: {state_name}\ntype: awi\ntarget_repo: example/repo\n{extra}---\n\n本文\n", encoding="utf-8"
+        )
+    query = "" if merge_pending is None else f"&merge_pending={merge_pending}"
+
+    response = await _serve_app(tmp_path).test_client().get(f"/api/entries?status=all&period=all{query}")
+
+    assert response.status_code == 200
+    entries = {item["filename"]: item for item in (await response.get_json())["entries"]}
+    assert set(entries) == expected
+    branches: dict[str, str | None] = {"pending.md": "feat/pending", "implemented.md": "feat/implemented"}
+    branches |= {"adopted.md": "feat/adopted", "rejected.md": "feat/rejected", "plain.md": None}
+    assert {name: item["merge_branch"] for name, item in entries.items()} == {name: branches[name] for name in expected}
+    assert {name for name, item in entries.items() if item["merge_pending"]} == expected & {"pending.md", "implemented.md"}
+
+
+@pytest.mark.asyncio
+async def test_entries_reject_invalid_merge_pending(tmp_path: pathlib.Path) -> None:
+    response = await _serve_app(tmp_path).test_client().get("/api/entries?status=all&merge_pending=maybe")
+
+    assert response.status_code == 400
+    assert "merge_pending" in (await response.get_json())["error"]
