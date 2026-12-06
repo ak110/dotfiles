@@ -20,8 +20,7 @@
    両立しない部分があれば保存を控え、元の要求と回答を優先して本文を直す。
    ユーザーだけが決められる値が残る場合に限り、confirm-with-userで確認の要否を決めて確認する。
 3. 原稿と宛先を確かめる。
-   - 新規AWIは起草前に`source`に応じた必須H2の骨格を、draft-wiの通常AWIの本文の「節の構成と分担」で確かめる。
-     `source`は`agent-toolkit:draft-wi/references/origin-and-approval.md`「由来と`source`」で決める。
+   - `source`は`agent-toolkit:draft-wi/references/origin-and-approval.md`「由来と`source`」で決める。
      別の担当が検収・保存する新規原稿では、原稿のfrontmatterに`source`を入れるか、既存の引き継ぎに指定値を添える。
    - 調査の基点を固定する条件はdraft-wiの「対象の調査基点」に従う。
      宛先ブランチは`refs/heads/<ブランチ>`か、宛先に実在し、`/`を含まないブランチ名で指定する。
