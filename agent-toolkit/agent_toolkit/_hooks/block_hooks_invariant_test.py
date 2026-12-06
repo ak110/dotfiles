@@ -25,6 +25,9 @@ ALLOWED_PRETOOLUSE_BLOCK_FUNCTIONS = {
     ),
     ("dispatch", "_decide"): "メイン専用MCPツールの委譲先呼出とsend_to_userの入力契約違反を遮断する",
     ("shell_checks_process", "_check_bash_process_kill_by_pattern"): "所有確認不能なpkill・killallによる一括終了を遮断する",
+    ("user_facing_checks", "_confirmation_block"): (
+        "確認区分か確認の対象を欠く質問を表示前に遮断する。区分と対象を書き足すか、調査で決まる問いを取り下げて解消する"
+    ),
 }
 
 
