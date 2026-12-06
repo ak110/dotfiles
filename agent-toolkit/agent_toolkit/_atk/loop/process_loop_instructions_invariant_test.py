@@ -15,29 +15,38 @@ from agent_toolkit._atk.loop import supervisor as sv
 _SKILL = pathlib.Path(__file__).resolve().parents[3] / "skills" / "process-loop" / "SKILL.md"
 
 
-def _commands(text: str) -> list[str]:
-    return [match.strip() for match in re.findall(r"`(atk [^`]+)`", text)]
+def _commands(text: str) -> list[list[str]]:
+    """本文の`atk ...`を引数の列にする。`exec -- <atkの引数>`は後ろの操作も別のコマンドとして返す。  pyfltr: allow-comment"""
+    commands = []
+    for match in re.findall(r"`(atk [^`]+)`", text):
+        words = shlex.split(re.sub(r"<[^>]+>", "PLACEHOLDER", match.strip()))[1:]
+        if "--" in words:
+            commands.append(words[: words.index("--")])
+            words = words[words.index("--") + 1 :]
+            if not words or words[0] == "PLACEHOLDER":
+                continue
+        commands.append(words)
+    return commands
+
+
+def _rejection(words: list[str]) -> str | None:
+    path = list(itertools.takewhile(lambda word: re.fullmatch(r"[a-z][a-z-]*", word) is not None, words))
+    options = [word.split("=", 1)[0] for word in words if word.startswith("--")]
+    output = io.StringIO()
+    with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+        try:
+            atk._build_parser(path[0]).parse_args([*path, "--help"])  # noqa: SLF001  # pylint: disable=protected-access
+        except SystemExit as error:
+            if error.code not in (0, None):
+                return "atk " + " ".join(words)
+    if missing := [option for option in options if option not in output.getvalue()]:
+        return f"atk {' '.join(words)}（無いオプション: {', '.join(missing)}）"
+    return None
 
 
 def test_commands_the_orchestrator_is_told_to_use_exist() -> None:
     """委譲プロンプトとprocess-loopのスキルが指示する`atk`のサブコマンドとオプションがCLIに実在する。  pyfltr: allow-comment"""
     commands = _commands(sv.BOOT_PROMPT) + _commands(_SKILL.read_text(encoding="utf-8"))
     assert len(commands) >= 8
-    rejected = []
-    for command in commands:
-        words = shlex.split(re.sub(r"<[^>]+>", "PLACEHOLDER", command))[1:]
-        if "--" in words:
-            words = words[: words.index("--")]
-        path = list(itertools.takewhile(lambda word: re.fullmatch(r"[a-z][a-z-]*", word) is not None, words))
-        options = [word.split("=", 1)[0] for word in words if word.startswith("--")]
-        output = io.StringIO()
-        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
-            try:
-                atk._build_parser(path[0]).parse_args([*path, "--help"])  # noqa: SLF001  # pylint: disable=protected-access
-            except SystemExit as error:
-                if error.code not in (0, None):
-                    rejected.append(command)
-                    continue
-        if missing := [option for option in options if option not in output.getvalue()]:
-            rejected.append(f"{command}（無いオプション: {', '.join(missing)}）")
+    rejected = [problem for words in commands if (problem := _rejection(words)) is not None]
     assert not rejected, f"atkが受け付けない操作の指示: {rejected}"
