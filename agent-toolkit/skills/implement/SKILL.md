@@ -80,7 +80,8 @@ AWIの保存と隔離worktreeでの実装は、案が確定して変更を求め
    - exec-reviewの手順で、実装を担当していない実行レビュー担当を、レビュー基準`計画`と`WI`で、手順4の計画と保留中のAWIを渡して起動する（レビュー指摘管理表は計画と同じstemに解決される）。
    - 指摘を同じ隔離worktreeで修正・再検証してcommitし、未解決の指摘が0件になるまで収束させる。
    - 実装前後のコミットと、同じ画面を動かす入力の差分で画面差分を確かめる。
-     照合の手順は`agent-toolkit:delegate/roles/usability-review.parent.md`「画面差分と既存判定の照合」にあり、本手順と`agent-toolkit:implement/references/merge-awi.md`の手順3で読む（必要な合格の有無を、両枝の合格や競合の有無で代えずに判定するため）。
+     照合の手順は`agent-toolkit:delegate/roles/usability-review.parent.md`「画面差分と既存判定の照合」にあり、本手順と`agent-toolkit:implement/references/merge-awi.md`の手順3で読む。
+     必要な合格の有無を、両枝の合格や競合の有無で代えずに判定するためである。
      画面変更には同じ成果を対象にしたユーザビリティレビューの合格を受理してから手順6へ進む。
 6. 一時ブランチをリモートへpushし、対象の完全OIDを確定する。
    - 隔離worktreeがcleanであることを確かめ、`git push origin HEAD:refs/heads/<一時ブランチ名>`でリモートへpushする。
@@ -126,7 +127,8 @@ AWIの保存と隔離worktreeでの実装は、案が確定して変更を求め
 
 ## マージ用AWIの処理
 
-`process-wi`（複数レーン、`single-lane`）とprocess-loop（`atk wi process-loop run`）のレーンがfrontmatterに`merge_branch`を持つマージ用AWIを処理する時は、取り込みの前に`agent-toolkit:implement/references/merge-awi.md`を全文読んで従う。
+`process-wi`（複数レーン、`single-lane`）とprocess-loopのレーンは、frontmatterに`merge_branch`を持つマージ用AWIを取り込む。
+取り込む前に`agent-toolkit:implement/references/merge-awi.md`を全文読んで従う。
 マージ用AWIかは`source`の値によらず、空でない`merge_branch`の有無で決める（`atk wi list --jsonl`の`has_merge_branch`）。
 
 ## 返す報告に含める項目
