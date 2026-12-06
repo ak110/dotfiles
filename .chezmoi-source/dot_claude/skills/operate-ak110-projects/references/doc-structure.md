@@ -49,7 +49,7 @@ Claude CodeとCodexが共通で読む`AGENTS.md`に本章構成を適用する�
 「開発コマンド」章にチェック実行コマンド（`make test`・`uvx --exclude-newer-package pyfltr=false pyfltr run <path>`等）を含める。
 
 「サプライチェーン攻撃対策」章ではロック尊重・公開待機・ピン留め運用の3点を要約として書き、脆弱性検知を設ける場合はこれを加えた4点を要約として書く。
-次の必須事項を共通の文面で揃える。
+次の必須事項は、冒頭の「共通化できる内容」として内容をそろえる（一字一句そろえるのは共通ファイルの原本から写す文面に限る）。
 
 - Pythonパッケージ配布プロジェクト（dotfiles・pyfltr・pytilpack・smpr）はUV_FROZEN=1の常時有効化を採用する。
 - glatasksはPython依存を持たないためUV_FROZENの常時有効化を行わず、`exclude-newer`だけを採用する。
