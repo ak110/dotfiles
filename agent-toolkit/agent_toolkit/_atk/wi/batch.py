@@ -580,6 +580,7 @@ def cmd_add_batch(
     remote同期失敗時は確定済みの入力をstderrへ再表示し、内容の消失を防ぐ。
     """
     texts = _collect_batch_texts(args)
+    resolutions = _cli_resolutions(args)
     if is_agent_environment() and any(_user_comment.has_reserved_heading(text) for text in texts):
         _outcome.report_failure(
             f"投入を拒否した: {_user_comment.AGENT_USER_COMMENT_ADD_ERROR}",
@@ -593,7 +594,7 @@ def cmd_add_batch(
         if prepare_storage is not None:
             private_notes = prepare_storage()
         mapping, skipped, warnings = _save_batch_entries(
-            private_notes, entries, now, _wi_sync.DEFAULT_STORAGE, resolutions=_cli_resolutions(args)
+            private_notes, entries, now, _wi_sync.DEFAULT_STORAGE, resolutions=resolutions
         )
     except WebInputError as error:
         _outcome.report_failure(f"投入を拒否した: {error.reason}", next_action=error.next_action)
@@ -611,10 +612,20 @@ def cmd_add_batch(
     for original, saved in mapping:
         renamed = f"（{original} -> {saved}）" if original != saved else ""
         print(f"  {shorten_home(_wi_entries.entry_path(private_notes, saved), home)}{renamed}")
-    if skipped:
-        print(f"{len(skipped)}件スキップ（同名の既存項目と保存内容が一致するか、同じ項目と指定）:")
-        for original in skipped:
+    designated = [original for original in skipped if resolutions.get(original) == RESOLUTION_SAME]
+    matched = [original for original in skipped if original not in designated]
+    if matched:
+        print(f"{len(matched)}件スキップ（同名の既存項目と保存内容が一致）:")
+        for original in matched:
             print(f"  {original}")
-        print(f"  別の項目として取り込むなら、--batch-distinct <名前>を付けて再投入する。{_REDO_HINT}")
+        print(
+            "  別の項目として取り込むなら、見出しのファイル名を変え、同じ入力内のdepends_onも新しい名前へ直して再投入する。"
+            + _REDO_HINT
+        )
+    if designated:
+        print(f"{len(designated)}件スキップ（--batch-sameで同じ項目と指定）:")
+        for original in designated:
+            print(f"  {original}")
+        print("  別の項目として取り込むなら、--batch-sameの代わりに--batch-distinct <名前>を付けて再投入する")
     for warning in warnings:
         _outcome.report_warning(warning, next_action=MISSING_DEPENDENCY_NEXT_ACTION)

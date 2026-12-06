@@ -286,3 +286,113 @@ def test_cmd_add_batch_passes_resolutions_and_reports_conflicts(
 
     out = capsys.readouterr().out
     assert f"clash.md -> {_FIXED_TIMESTAMP}-001.md" in out
+
+
+def test_cmd_add_batch_skip_of_matching_input_suggests_rename_instead_of_resolution_option(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    notes = _setup_notes(tmp_path)
+    _patch_repo_operations(monkeypatch)
+    args = _batch_args(tmp_path, _entry_text("same.md"))
+    batch.cmd_add_batch(args, notes, _FIXED_DT, tmp_path)
+    capsys.readouterr()
+
+    batch.cmd_add_batch(args, notes, _FIXED_DT, tmp_path)
+
+    out = capsys.readouterr().out
+    assert "1件スキップ（同名の既存項目と保存内容が一致）:\n  same.md\n" in out
+    assert "ファイル名を変え" in out
+    assert "depends_on" in out
+    assert "--batch-distinct" not in out
+    assert "--batch-same" not in out
+
+    renamed = _batch_args(tmp_path, _entry_text("other.md"))
+    batch.cmd_add_batch(renamed, notes, _FIXED_DT, tmp_path)
+    assert "1件をinboxへ取り込んだ" in capsys.readouterr().out
+    assert (notes / "2024" / "01" / "other.md").exists()
+
+
+def test_cmd_add_batch_skip_resolved_as_same_suggests_distinct_and_succeeds_on_retry(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    notes = _setup_notes(tmp_path)
+    _patch_repo_operations(monkeypatch)
+    (notes / "2024" / "01" / "clash.md").write_text(_PROCESSED_CLASH, encoding="utf-8")
+    args = _batch_args(tmp_path, _CLASH_INPUT)
+    args.batch_same = ["clash.md"]
+
+    batch.cmd_add_batch(args, notes, _FIXED_DT, tmp_path)
+
+    out = capsys.readouterr().out
+    assert "1件スキップ（--batch-sameで同じ項目と指定）:\n  clash.md\n" in out
+    assert "--batch-sameの代わりに--batch-distinct <名前>" in out
+    assert "保存内容が一致" not in out
+
+    args.batch_same = None
+    args.batch_distinct = ["clash.md"]
+    batch.cmd_add_batch(args, notes, _FIXED_DT, tmp_path)
+    out = capsys.readouterr().out
+    assert f"clash.md -> {_FIXED_TIMESTAMP}-001.md" in out
+    assert "1件スキップ（同名の既存項目と保存内容が一致）:\n  plan.md\n" in out
+    assert "--batch-sameで同じ項目と指定" not in out
+
+
+def test_cmd_add_batch_reports_matching_and_designated_skips_separately(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    notes = _setup_notes(tmp_path)
+    _patch_repo_operations(monkeypatch)
+    batch.add_batch_entries(notes, texts=[_entry_text("same.md")], now=_FIXED_DT)
+    (notes / "2024" / "01" / "clash.md").write_text(_PROCESSED_CLASH, encoding="utf-8")
+    args = _batch_args(tmp_path, _entry_text("same.md") + _CLASH_INPUT)
+    args.batch_same = ["clash.md"]
+
+    batch.cmd_add_batch(args, notes, _FIXED_DT, tmp_path)
+
+    matched_part, designated_part = capsys.readouterr().out.split("1件スキップ（--batch-sameで同じ項目と指定）:")
+    assert "1件スキップ（同名の既存項目と保存内容が一致）:\n  same.md\n" in matched_part
+    assert "--batch-distinct" not in matched_part
+    assert designated_part.startswith("\n  clash.md\n")
+    assert "--batch-distinct <名前>" in designated_part
+
+
+def test_cmd_add_batch_ambiguous_collision_keeps_cli_resolution_hint(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    notes = _setup_notes(tmp_path)
+    _patch_repo_operations(monkeypatch)
+    (notes / "2024" / "01" / "clash.md").write_text(_PROCESSED_CLASH, encoding="utf-8")
+
+    with pytest.raises(SystemExit) as error_info:
+        batch.cmd_add_batch(_batch_args(tmp_path, _CLASH_INPUT), notes, _FIXED_DT, tmp_path)
+
+    assert error_info.value.code == 1
+    captured = capsys.readouterr()
+    assert "--batch-same <名前>" in captured.err
+    assert "--batch-distinct <名前>" in captured.err
+    assert "スキップ" not in captured.out
+
+
+def test_cmd_add_batch_renumbered_collision_of_different_origin_shows_no_skip_hint(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    notes = _setup_notes(tmp_path)
+    _patch_repo_operations(monkeypatch)
+    batch.add_batch_entries(notes, texts=[_entry_text("clash.md", target_repo="github.com/example/other")], now=_FIXED_DT)
+
+    batch.cmd_add_batch(_batch_args(tmp_path, _entry_text("clash.md")), notes, _FIXED_DT, tmp_path)
+
+    out = capsys.readouterr().out
+    assert f"clash.md -> {_FIXED_TIMESTAMP}-001.md" in out
+    assert "スキップ" not in out
+    assert "--batch-" not in out
