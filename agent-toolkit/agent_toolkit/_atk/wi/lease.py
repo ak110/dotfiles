@@ -6,8 +6,8 @@
 `atk wi list`と`atk status --pull`は同じ`reconcile`を呼び、解放と延長の判定は`judge`だけが行う。
 
 期限は取得から`TTL`で、前回の取得・延長から`RENEW_AFTER`を過ぎた時だけ延長して延長のcommitを抑える。
-延長は所有者が生きている証拠がある時だけ行う。証拠は、着手した会話（`session`）自身の照会、巡回の起動コマンドが監視中の統括とその交代元、
-agents_serverの登録簿で稼働中（running）の委譲先である。
+延長は所有者が生きている証拠がある時だけ行う。証拠は、着手した会話（`session`）自身の照会と、
+agents_serverの登録簿で稼働中（running）の委譲先である。process-loopの監督は自分の会話IDを照会者として定期的に照会する（`loop/leases.py`）。
 `delegated`はagents_serverの委譲先が着手したことを表し、同じホストの登録簿から消えたら期限を待たずに解放する。
 エージェントがprocessingの項目を変える操作は、着手した会話か委譲元が`remember`で控えたリースのidを持つ場合だけ`guard`が通す。
 pyfltr: allow-comment

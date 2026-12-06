@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import datetime
 import hashlib
 import json
 import os
@@ -24,7 +25,7 @@ from typing import Any
 from filelock import FileLock, Timeout
 
 from agent_toolkit._atk import outcome
-from agent_toolkit._atk.loop import children, launches, sessions
+from agent_toolkit._atk.loop import children, launches, leases, sessions
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.run_skill_batch_evidence import plugin_version
 from agent_toolkit._common import state_paths
@@ -206,9 +207,13 @@ class _Loop:
         print(f"監督を起動した（{current}、記録 {self.directory}）", flush=True)
         last_check = 0.0
         last_generation = time.monotonic()
+        last_leases: float | None = None
         try:
             while not self.stopping:
                 now = time.monotonic()
+                if last_leases is None or now - last_leases >= leases.INTERVAL_SECONDS:
+                    last_leases = now
+                    self._renew_leases()
                 woke = self._poll_waiters()
                 if woke or self._requested() or now - last_check >= _CHECK_SECONDS:
                     last_check = now
@@ -225,6 +230,12 @@ class _Loop:
             return 0, False
         finally:
             self.waiter.close()
+
+    def _renew_leases(self) -> None:
+        # 監督の会話IDが持つリースを延長する。結果は監督の記録へ残す（失敗の警告はreconcileが出す）。  # pyfltr: allow-comment
+        result = leases.renew(self.supervisor.supervisor_id, datetime.datetime.now(datetime.UTC))
+        if result is not None and result.renewed:
+            print(f"WIのリースを延長した: {', '.join(result.renewed)}", flush=True)
 
     def _signal(self, _number: int, _frame: object) -> None:
         self.stopping = True
