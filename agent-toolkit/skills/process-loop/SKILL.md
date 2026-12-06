@@ -44,9 +44,9 @@ description: >
 ## レーンの進め方
 
 - レーンは`atk lane create`で作り、担当を`agents start`で起動する。
-  起動引数は`subagent_md_path: exec`、`cwd`はレーンの作業ツリー、`whole_contract_path`は統括が書く作業契約（常駐スケジューラーが管理するレーンであることと、対象のWI）とする。
+  起動引数は`subagent_md_path: exec`、`cwd`はレーンの作業ツリー、`whole_contract_path`は統括が書く作業契約（process-loopの統括が管理するレーンであることと、対象のWI）とする。
   `extra_params`に`担当種別: レーン担当`、`所有登録`、`統合先worktree`、`統合先branch`、`選定結果の出力先ファイル`、`レーン識別子`、`環境構築: レーン担当が実行`を渡す。
-- 担当は相の区切りを`atk lane report`のファイルで報告する（`agent-toolkit:delegate/roles/exec.subagent.md`「常駐スケジューラーが起動したレーン」）。
+- 担当は相の区切りを`atk lane report`のファイルで報告する（`agent-toolkit:delegate/roles/exec.subagent.md`「process-loopの統括が起動したレーン」）。
   統括は報告とGitの事実を読み、計画を受け入れたら`instruction: 実装開始`、統合準備を受け入れたら`instruction: 統合許可`と承認HEADの`supplement`を`agents send-message`で送る。
 - 公開は対象ごとに公開担当を起動して任せ、他のレーンの実装と統合を止めない（`agent-toolkit:delegate/roles/publication.parent.md`）。
   公開の時機はリリースの便の締切の伝言と`release-dotfiles`など各リポジトリの公開の規範で決める。
