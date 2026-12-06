@@ -24,7 +24,7 @@ from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
 
 from agent_toolkit._atk.config_settings import PROCESS_LOOP_SERVICE_SETTING as SETTING
-from agent_toolkit._common import file_lock
+from agent_toolkit._common import file_lock, process_tree
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.next_action import ActionableError
 
@@ -79,7 +79,7 @@ def _run(argv: Sequence[str], *, restoring: bool = False) -> subprocess.Complete
     if left <= 0:
         return subprocess.CompletedProcess(list(argv), 124, "", "保存の待ち上限を超えた")
     try:
-        return subprocess.run(
+        return process_tree.run_with_timeout(
             list(argv),
             stdin=subprocess.DEVNULL,
             capture_output=True,
