@@ -33,10 +33,10 @@ class Window(BaseModel):
     write_bytes: Counter | None
     active_agents_peak: Counter
     events: Counter
-    # 回収した子（委譲先のCLIなど）と終了したスレッドの分。本体の負荷の判定に含めない。旧版の記録には無い。pyfltr: allow-comment
+    # 回収した子のCPUと、子の回収があった区間で子と終了したスレッドに分けられない読み書き。判定に含めない。pyfltr: allow-comment
     reaped_cpu_seconds: NonNegativeFloat | None = None
-    reaped_read_bytes: Counter | None = None
-    reaped_write_bytes: Counter | None = None
+    unattributed_read_bytes: Counter | None = None
+    unattributed_write_bytes: Counter | None = None
 
     def exceeded_metrics(self) -> tuple[str, ...]:
         # 担当と入力に比例する仕事を許し、周期だけで消費が目立つ区間も判定対象にする。pyfltr: allow-comment

@@ -63,6 +63,6 @@
 - agents_serverの負荷の告知: セッション状態には持たない。
   process-loopの監督（`_atk/loop/supervisor.py`の`_load_notice`）は、統括を他の契機で起こす時だけ現役世代の負荷区間を読む（`_common/service_load.py`の`read_current`）。
   `Window.exceeded_metrics`が超過を示す区間（過大と0イベントで過大）があれば、伝言に1行添える。
-  正常・0イベント・未計測の区間と世代交代は知らせず、負荷の告知だけでは統括を起こさない。
+  過大でない区間（正常、過大でない0イベント）、未計測の区間、世代交代は知らせず、負荷の告知だけでは統括を起こさない。
   読み位置は監督の`state.json`の`load_seen`（世代と起動識別子ごとの最大の区間番号）で、配送が確定した時だけ進める。
   統括は伝言の照会コマンド（`atk run-script progress-check-detail -- --category service_load ...`）で区間の内訳を読む。

@@ -28,8 +28,8 @@ class Counters:
     read_bytes: int | None = None
     write_bytes: int | None = None
     reaped_cpu_seconds: float | None = None
-    reaped_read_bytes: int | None = None
-    reaped_write_bytes: int | None = None
+    unattributed_read_bytes: int | None = None
+    unattributed_write_bytes: int | None = None
 
 
 _IO_FIELDS = (b"syscr", b"syscw", b"rchar", b"wchar")
@@ -47,7 +47,8 @@ class _LinuxThreadIO:
     `/proc/self/io`は回収した子と終了したスレッドの生涯の累積を回収の時点で加える。agents_serverは委譲先
     （Claude CLI、Codex app-server）を子として持つため、子の終了した区間に数GBの読み取りが本体へ加わっていた。
     `/proc/self/task/<tid>/io`はそのスレッドだけを数えるので、前回の値との差を足し上げて本体の累積にする。
-    終了したスレッドの前回からの差は本体から外れ、合計との差（回収分）へ入る。  pyfltr: allow-comment
+    終了したスレッドの前回からの差は本体から外れ、合計との差（未帰属）へ入る。
+    区間の帰属は`_attribute`が決める。  pyfltr: allow-comment
     """
 
     def __init__(self) -> None:
@@ -114,6 +115,18 @@ def _delta[T: (int, float)](current: T | None, previous: T | None) -> T | None:
     return current - previous
 
 
+def _attribute(own: int | None, residual: int | None, reaped_cpu: float | None) -> tuple[int | None, int | None]:
+    """合計とスレッドの和の差（残差）を、区間に子の回収があった時だけ未帰属に残す。
+
+    残差は回収した子の生涯の累積と、区間中に終了した本体のスレッドの分の和で、2つを分ける手段がない。
+    子の回収が無い区間（回収した子のCPUが増えていない）の残差は本体のスレッドの分なので本体へ足し、
+    本体の過大を見落とさない。回収があった区間は未帰属として残し、本体の判定に使わない。  pyfltr: allow-comment
+    """
+    if own is None or residual is None or reaped_cpu != 0:
+        return own, residual
+    return own + residual, 0
+
+
 @dataclasses.dataclass(frozen=True)
 class _Baseline:
     at: float
@@ -163,6 +176,17 @@ class Recorder:
         self._sequence += 1
         prior = previous.counters
         source = current.io_source if current.io_source == prior.io_source else None
+        reaped_cpu = _delta(current.reaped_cpu_seconds, prior.reaped_cpu_seconds)
+        read_bytes, unattributed_read = _attribute(
+            _delta(current.read_bytes, prior.read_bytes) if source else None,
+            _delta(current.unattributed_read_bytes, prior.unattributed_read_bytes) if source else None,
+            reaped_cpu,
+        )
+        write_bytes, unattributed_write = _attribute(
+            _delta(current.write_bytes, prior.write_bytes) if source else None,
+            _delta(current.unattributed_write_bytes, prior.unattributed_write_bytes) if source else None,
+            reaped_cpu,
+        )
         self._snapshot.windows.append(
             service_load.Window(
                 sequence=self._sequence,
@@ -173,11 +197,11 @@ class Recorder:
                 io_source=source,
                 read_count=_delta(current.read_count, prior.read_count) if source else None,
                 write_count=_delta(current.write_count, prior.write_count) if source else None,
-                read_bytes=_delta(current.read_bytes, prior.read_bytes) if source else None,
-                write_bytes=_delta(current.write_bytes, prior.write_bytes) if source else None,
-                reaped_cpu_seconds=_delta(current.reaped_cpu_seconds, prior.reaped_cpu_seconds),
-                reaped_read_bytes=_delta(current.reaped_read_bytes, prior.reaped_read_bytes) if source else None,
-                reaped_write_bytes=_delta(current.reaped_write_bytes, prior.reaped_write_bytes) if source else None,
+                read_bytes=read_bytes,
+                write_bytes=write_bytes,
+                reaped_cpu_seconds=reaped_cpu,
+                unattributed_read_bytes=unattributed_read,
+                unattributed_write_bytes=unattributed_write,
                 active_agents_peak=peak,
                 events=events - previous.events,
             )

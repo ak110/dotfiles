@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Iterable, Mapping
 from types import SimpleNamespace
@@ -260,25 +261,77 @@ async def test_reaped_children_reads_are_recorded_apart_and_not_judged(tmp_path)
     assert observed == "normal"
     assert snapshot is not None
     row = snapshot.windows[0]
-    assert (row.reaped_cpu_seconds, row.reaped_read_bytes, row.reaped_write_bytes) == (60.0, 5 * 1024**3, 1024)
-    assert "回収した子と終了したスレッド CPU 60秒・読み/書き 5368709120B/1024B" in progress_service_load.format_window(row)
+    assert (row.reaped_cpu_seconds, row.unattributed_read_bytes, row.unattributed_write_bytes) == (60.0, 5 * 1024**3, 1024)
+    assert "回収した子のCPU 60秒、未帰属（回収した子か終了したスレッド）の読み/書き 5368709120B/1024B" in (
+        progress_service_load.format_window(row)
+    )
+
+
+@pytest.mark.asyncio
+async def test_residual_without_reaped_children_counts_as_service_reads(tmp_path):
+    """子の回収が無い区間の残差（終了した本体スレッドの分）は本体に数え、過大を見落とさない。  pyfltr: allow-comment"""
+    _publish(tmp_path, "generated", "100:123")
+    supplied = iter(
+        [
+            Counters(10, "linux_syscalls", 300, 200, 8000, 4000, 1.0, 0, 0),
+            Counters(12, "linux_syscalls", 305, 204, 8700, 4500, 1.0, 5 * 1024**3, 0),
+        ]
+    )
+    recorder = Recorder(tmp_path, "generated", "100:123", counters=supplied.__next__)
+    await _window(recorder, events=6)
+    observed, snapshot = projection.read_current(tmp_path, now=_EPOCH + _INTERVAL)
+    assert snapshot is not None
+    row = snapshot.windows[0]
+    assert (row.read_bytes, row.unattributed_read_bytes) == (700 + 5 * 1024**3, 0)
+    assert observed == "excessive"
+
+
+def _short_thread_read(path: pathlib.Path) -> None:
+    worker = threading.Thread(target=path.read_bytes)
+    worker.start()
+    worker.join()
+
+
+def _child_read(path: pathlib.Path) -> None:
+    subprocess.run([sys.executable, "-c", f"open({str(path)!r}, 'rb').read()"], check=True)
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="/proc/self/taskの転送量はLinuxだけが持つ")
-def test_linux_counters_keep_reaped_children_out_of_the_service_reads(tmp_path):
-    """委譲先の子が終了して回収された時に、その生涯の読み取りを本体でなく回収分に数える。  pyfltr: allow-comment"""
+@pytest.mark.parametrize(
+    ("thread", "child", "own_at_least", "unattributed_at_least"),
+    [(True, False, 1, 0), (False, True, 0, 1), (True, True, 0, 2)],
+    ids=["本体の短命スレッドだけ", "回収した子だけ", "両方"],
+)
+def test_linux_counters_attribute_short_threads_and_reaped_children(
+    tmp_path, thread, child, own_at_least, unattributed_at_least
+):
+    """回収が無い区間の残差は本体へ足し、回収があった区間の残差は分けられないので未帰属に残す。  pyfltr: allow-comment"""
     data = tmp_path / "data.bin"
     size = 32 * 1024**2
     data.write_bytes(b"\0" * size)
     before = service_load.read_counters()
-    subprocess.run([sys.executable, "-c", f"open({str(data)!r}, 'rb').read()"], check=True)
+    if thread:
+        _short_thread_read(data)
+    if child:
+        _child_read(data)
     after = service_load.read_counters()
     assert before.read_bytes is not None and after.read_bytes is not None
-    assert before.reaped_read_bytes is not None and after.reaped_read_bytes is not None
+    assert before.unattributed_read_bytes is not None and after.unattributed_read_bytes is not None
     assert before.reaped_cpu_seconds is not None and after.reaped_cpu_seconds is not None
-    assert after.reaped_read_bytes - before.reaped_read_bytes >= size
-    assert after.read_bytes - before.read_bytes < size // 2
-    assert after.reaped_cpu_seconds >= before.reaped_cpu_seconds
+    reaped_cpu = after.reaped_cpu_seconds - before.reaped_cpu_seconds
+    assert (reaped_cpu > 0) == child
+    own, unattributed = service_load._attribute(  # pylint: disable=protected-access
+        after.read_bytes - before.read_bytes,
+        after.unattributed_read_bytes - before.unattributed_read_bytes,
+        reaped_cpu,
+    )
+    assert own is not None and unattributed is not None
+    assert own >= own_at_least * size
+    assert unattributed >= unattributed_at_least * size
+    if child:
+        assert own < size // 2, "子の読み取りを本体に数えない"
+    else:
+        assert unattributed == 0
 
 
 class _Orchestrator:
@@ -325,34 +378,75 @@ class _Orchestrator:
         self.status = "completed"
 
 
+async def _record(directory, process, counters, events):
+    recorder = Recorder(directory, "gen-a", process, counters=iter(counters).__next__)
+    total = 0
+    for index, count in enumerate(events):
+        total += count
+        await _window(recorder, start=index * _INTERVAL, active=3 if count else 0, events=total)
+
+
+def _load_lines(text):
+    return [line for line in text.splitlines() if "agents_serverの負荷" in line]
+
+
 @pytest.mark.asyncio
 async def test_excessive_window_reaches_the_process_loop_orchestrator_once(tmp_path, monkeypatch):
-    """サービスの計測が書いた正常・過大の区間を、監督の実際の読み取りで統括への伝言まで通す。  pyfltr: allow-comment"""
+    """サービスの計測が書いた区間を、監督の実際の読み取りで統括への伝言まで通す。
+
+    正常・過大でない0イベント・未計測は伝言に載せず、0イベントで過大と過大だけを1回載せる。
+    起こさない点検では負荷を読まず、子プロセスも起動しない。
+    サービスが起動し直した後の過大は別の伝言に載せる。  pyfltr: allow-comment
+    """
     directory = tmp_path / "agent-toolkit" / "services" / "agents-server"
     monkeypatch.setattr(progress_service_load.service_distribution, "normal_namespace", lambda _caller: directory)
     _publish(directory, "gen-a", "100:123")
-    supplied = iter(
+    io = ("linux_syscalls", 300, 200, 8000, 4000)
+    await _record(
+        directory,
+        "100:123",
         [
-            Counters(10, "linux_syscalls", 300, 200, 8000, 4000),
-            Counters(12, "linux_syscalls", 305, 204, 8700, 4500),
-            Counters(200, "linux_syscalls", 310, 208, 9400, 5000),
-        ]
+            Counters(10, *io),
+            Counters(12, *io),  # 区間1: 正常  # pyfltr: allow-comment
+            Counters(12.5, *io),  # 区間2: 過大でない0イベント  # pyfltr: allow-comment
+            Counters(200, *io),  # 区間3: 0イベントで過大  # pyfltr: allow-comment
+            Counters(201),  # 区間4: 未計測  # pyfltr: allow-comment
+            Counters(400, *io),  # 区間5: 過大  # pyfltr: allow-comment
+        ],
+        [17, 0, 0, 17, 17],
     )
-    recorder = Recorder(directory, "gen-a", "100:123", counters=supplied.__next__)
-    await _window(recorder, active=3, events=17)
-    await _window(recorder, start=_INTERVAL, active=3, events=17)
-    now = _EPOCH + 2 * _INTERVAL
+    now = _EPOCH + 5 * _INTERVAL
     monkeypatch.setattr(time, "time", lambda: now)
-    orchestrator = _Orchestrator(runner.AgentsOperations(tmp_path / "loop"))
+    reader = runner.AgentsOperations(tmp_path / "loop")
+    reads = []
+    monkeypatch.setattr(reader, "read_service_load", lambda real=reader.read_service_load: reads.append(1) or real())
+    orchestrator = _Orchestrator(reader)
     supervisor = sv.Supervisor(tmp_path / "supervisor", orchestrator)
     supervisor.step(now, "dist")
+    orchestrator.status = "completed"
 
-    orchestrator.end_worker(tmp_path)
-    supervisor.step(now + 1, "dist")
-    lines = [line for line in orchestrator.sent[0].splitlines() if "agents_serverの負荷" in line]
-    assert len(lines) == 1, "正常な区間1を除き、過大な区間2だけが伝言に載る"
-    assert "区間2" in lines[0] and "--first 2 --last 2" in lines[0]
+    def no_child(*_args, **_kwargs):
+        raise AssertionError("起こさない点検で子プロセスを起動した")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(subprocess.Popen, "__init__", no_child)
+        supervisor.step(now + 1, "dist")
+    assert not orchestrator.sent and not reads, "負荷の告知だけでは起こさず、負荷を読まない"
 
     orchestrator.end_worker(tmp_path)
     supervisor.step(now + 2, "dist")
-    assert "agents_serverの負荷" not in orchestrator.sent[1], "同じ区間は1回だけ伝言に載る"
+    lines = _load_lines(orchestrator.sent[0])
+    assert len(lines) == 1
+    assert "区間が2件" in lines[0] and "--process 100:123 --first 3 --last 5" in lines[0]
+
+    orchestrator.end_worker(tmp_path)
+    supervisor.step(now + 3, "dist")
+    assert not _load_lines(orchestrator.sent[1]), "同じ区間は1回だけ伝言に載る"
+
+    _publish(directory, "gen-a", "200:456")
+    await _record(directory, "200:456", [Counters(10, *io), Counters(12, *io), Counters(400, *io)], [17, 17])
+    monkeypatch.setattr(time, "time", lambda: _EPOCH + 2 * _INTERVAL)
+    orchestrator.end_worker(tmp_path)
+    supervisor.step(now + 4, "dist")
+    lines = _load_lines(orchestrator.sent[2])
+    assert len(lines) == 1 and "--process 200:456 --first 2 --last 2" in lines[0], "起動し直した後の過大は別の伝言に載る"
