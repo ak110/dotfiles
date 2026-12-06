@@ -29,7 +29,7 @@ Codexから届く正規化済みの入力も同じ操作記録を使う。
     `updatedToolOutput` (Bash / PowerShell。`persisted_output`が判定する)
 12. 一定間隔ごとの進捗のセルフチェック通知（全ツール共通。`progress_self_check`が判定する）
 13. Codexが省略した出力へ、省略を回収する操作の通知 (Bash。`codex_truncation`が判定する)
-14. 作業`implement`で`source: implement`のAWIの保留を解いた直後に、完了報告の残りの工程の案内
+14. 作業`implement`でマージ用AWI（`merge_branch`を持つ）の保留を解いた直後に、完了報告の残りの工程の案内
     (Bash・PowerShell。`implement_completion`が判定する)
 15. `agent-basics:bugfix`・`agent-toolkit:intake-request`の起動の記録（以後その主体へ起動の案内を出さない）。
     スキルの入口（`SKILL.md`）の現在の全文を返した読取も起動として記録する

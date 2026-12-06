@@ -469,6 +469,8 @@ def test_progress_detail_script_returns_all_categories(tmp_path, monkeypatch, ca
     new_wis = (
         NewWorkItem("20261201-050000-001.md", "implement", True, "inbox"),
         NewWorkItem("20261201-050000-002.md", "implement", True, "inbox"),
+        # implementが既存AWIから作ったマージ用AWIは、sourceによらずmerge_branchで取り込み待ちに数える。 pyfltr: allow-comment
+        NewWorkItem("20261201-050000-003.md", "process-wi", True),
         *(NewWorkItem(f"20261201-060000-{index:03}.md", "process-loop", False) for index in range(1, 16)),
         *(NewWorkItem(name, "process-loop", False, answered_inbox=True) for name in uwi_names),
     )
@@ -494,7 +496,7 @@ def test_progress_detail_script_returns_all_categories(tmp_path, monkeypatch, ca
         atk.main(["run-script", "progress-check-detail", "--", "--session-id", sid, "--json"], home=tmp_path)
     assert exited.value.code == 0
     detail = json.loads(capsys.readouterr().out)
-    assert detail["pending_merge"]["count"] == 2
+    assert detail["pending_merge"]["count"] == 3
     assert detail["new_wi"]["count"] == 15
     assert detail["answered_uwi"]["count"] == 12
     assert detail["overrun"]["count"] == 24

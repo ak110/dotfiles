@@ -28,7 +28,6 @@ lazy from agent_toolkit._hooks.notice_render import implement_release_complete
 lazy from agent_toolkit._hooks.termination_evidence_state import named_work
 
 _WORK = "implement"
-_SOURCE = "implement"
 _STATE_INBOX = "inbox"
 
 
@@ -49,7 +48,7 @@ def _unheld_names(command: str) -> list[str]:
     return names
 
 
-def _is_released_implement_awi(root: pathlib.Path, name: str) -> bool:
+def _is_released_merge_awi(root: pathlib.Path, name: str) -> bool:
     try:
         path = wi_layout.entry_path(root, name)
         parsed = parse_frontmatter(path.read_text(encoding="utf-8"))
@@ -58,11 +57,11 @@ def _is_released_implement_awi(root: pathlib.Path, name: str) -> bool:
     if parsed is None:
         return False
     metadata = parsed[0]
-    return metadata.get("source") == _SOURCE and metadata.get("state") == _STATE_INBOX
+    return bool(metadata.get("merge_branch")) and metadata.get("state") == _STATE_INBOX
 
 
 def notice_body(payload: dict, session_id: str, tool_name: str, tool_input: dict, event_name: str) -> NoticeText | None:
-    """`implement`の会話で`source: implement`のAWIの保留を解いた直後なら、残りの工程の案内本文を返す。  pyfltr: allow-comment"""
+    """`implement`の会話でマージ用AWIの保留を解いた直後なら、残りの工程の案内本文を返す。  pyfltr: allow-comment"""
     command = tool_input.get("command")
     if (
         event_name != "PostToolUse"
@@ -84,7 +83,7 @@ def notice_body(payload: dict, session_id: str, tool_name: str, tool_input: dict
     root = private_notes_root()
     if root is None:
         return None
-    released = [name for name in dict.fromkeys(names) if _is_released_implement_awi(root, name)]
+    released = [name for name in dict.fromkeys(names) if _is_released_merge_awi(root, name)]
     if not released:
         return None
     return implement_release_complete(released=released)

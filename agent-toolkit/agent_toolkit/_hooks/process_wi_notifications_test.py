@@ -211,7 +211,7 @@ def test_other_clone_is_notified_after_detached_fetch(tmp_path: pathlib.Path, mo
     assert len(worker) == 1
 
 
-@pytest.mark.parametrize("source", ["implement", "session-review"])
+@pytest.mark.parametrize("source", ["implement", "session-review", "process-wi"])
 def test_circuit_distinguishes_merge_awi_in_immediate_notice(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, source: str
 ) -> None:
