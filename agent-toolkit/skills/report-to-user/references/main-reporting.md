@@ -24,7 +24,7 @@
 処置とAWI化ステータスは発見した時に決め、報告行は`agent-toolkit:report-to-user/references/progress-reporting.md`「進捗報告」の書式と区分で書く。
 
 1. 原因と影響を確かめる最小の調査をその場で行い、処置と担当を決める。
-   `agent-toolkit:atk-mode`「ユーザーの方針」の先送り条件に当たらなければ、自分か認可済みの担当が同じ会話で処置して検収し、AWIにしない。
+   `agent-toolkit:atk-mode`「ユーザーの方針」の先送り条件に当たらなければ、修正先を直接編集できる自分か担当が同じ会話で処置して検収し、AWIにしない（`edit`が`awi`か`deny`の修正先は`agent-toolkit:process-wi/references/orchestration.md`「処理中の取り込みと追加」に従う）。
    原因を調べていないことは、`不要`の理由にも処置不要の根拠にもならない。
    当座の訂正と再発防止は`agent-basics:bugfix`で決め、`agent-basics:handle-rule-failure`の判定結果は既存の原因分析か次の受付の原稿に1回だけ残す。
 2. process-wiでの処置は、`agent-toolkit:process-wi/references/orchestration.md`で決める。
