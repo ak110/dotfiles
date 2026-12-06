@@ -65,11 +65,16 @@ process-loopの統括は、監督が締切を過ぎたと知らせた後、未�
    候補が本スクリプトを持たない世代でも、採番と生成物の同期は候補自身の`scripts/`で行われる。
    緊急便のbranchは`release/<YYYY-MM-DD>-urgent-<HHMM>`とする。
    このコマンドは公開済み`master`の取り込み、採番、生成物の同期、commit、`plugin-version`の検査、release branchへのpushを行う。
+   pushは、作ったcommitの完全OIDを送信元、`refs/heads/release/<名前>`を宛先とし、originに同名のbranchが無い時だけ新しく作る。
+   同名のbranchがあれば、`prepare`はpushせずに失敗する。
+   このpushには`agent-toolkit:publish-changes/SKILL.md`「push前」の手順4・5を適用しない。
+   送信元と宛先はコードが固定するためdry-runで確かめる不確かさが無く、新しいbranchにはpush前のCIのrunが無いため、baselineで除くrunが無い。
    - 完了条件: 出力の`head`が`origin/release/<名前>`の先端と一致する。
    - 一致を確かめた後、`atk trial-worktree finish <ID> --expected-path <作業ツリーの絶対パス> --discard`で回収する（`prepare`がHEADを進めるため、`--discard`が無いと保持される）。
      一致しない時と`prepare`が失敗した時は回収せず、工程8に従う。
 4. release branchのCIを待つ。
    `head`のpush CIを`agent-toolkit:publish-changes/references/ci.md`「CIの待機」で待つ。
+   工程3のpushにはbaselineが無いため、同書「待機の起動と回収」のpush前のbaselineが無い場合として、`head`を`--wait-sha`へ渡す。
    release branchのpushは全ジョブを実行し、その成功がマージ後の`master`のCIで再利用される。
    手元で広域の検証を重ねない（候補のOIDで成功したCIと、このrunが根拠である）。
    - 完了条件: `head`のpush CIが成功している。

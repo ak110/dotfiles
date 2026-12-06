@@ -3,7 +3,8 @@
 
 `candidate`は便の締切までにpush CIが成功したdevelopの最新のcommitを選び、採番が要るプラグインを示す。
 `prepare`は候補をcheckoutした別のworktreeで、公開済みmasterの取り込み・採番・生成物の同期・commitを行い、
-release branchへpushする。採番と生成物の同期には候補自身のscriptsを使うため、本スクリプトを持たない世代の候補も扱える。
+originに無いrelease branchを作ってpushする。同名のbranchがoriginにあればpushせずに失敗する。
+採番と生成物の同期には候補自身のscriptsを使うため、本スクリプトを持たない世代の候補も扱える。
 手順は`.claude/skills/release-dotfiles/SKILL.md`にある。
 """
 
@@ -111,6 +112,12 @@ def prepare(repo: pathlib.Path, candidate: str, branch: str, bumps: list[str]) -
         raise ValueError(f"作業ツリーのHEADが候補{candidate}と異なる")
     if _git(repo, "status", "--porcelain").stdout.strip():
         raise ValueError("作業ツリーに未commitの変更がある")
+    ref = f"refs/heads/{branch}"
+    listed = _git(repo, "ls-remote", "--exit-code", "origin", ref, check=False)
+    if listed.returncode == 0:
+        raise ValueError(f"originに{branch}が既にある。release branchは新しく作る")
+    if listed.returncode != 2:
+        raise ValueError(f"originの{branch}の有無を確かめられない: {listed.stderr.strip()}")
     master = _oid(repo, "origin/master")
     if not _is_ancestor(repo, master, "HEAD"):
         merged = _git(repo, "merge", "--no-ff", "--no-edit", "-m", f"Merge {master[:12]} into release", master, check=False)
@@ -129,7 +136,8 @@ def prepare(repo: pathlib.Path, candidate: str, branch: str, bumps: list[str]) -
     if failures := check_plugin_version.check(repo, base=master, current="HEAD"):
         raise ValueError("採番が足りない: " + " ".join(failures))
     head = _oid(repo, "HEAD")
-    _git(repo, "push", "--quiet", "origin", f"{head}:refs/heads/{branch}")
+    # 確認からpushまでの間に作られたbranchへも積まないよう、宛先が無いことをpushの条件にする。  pyfltr: allow-comment
+    _git(repo, "push", "--quiet", f"--force-with-lease={ref}:", "origin", f"{head}:{ref}")
     return {"branch": branch, "head": head, "candidate": candidate, "master": master}
 
 
@@ -141,7 +149,9 @@ def main(argv: list[str] | None = None) -> int:
     select.add_argument(
         "--require-wi", action="append", default=[], help="緊急便で候補に含める修正のWI名（commitのWI:行）。複数指定可能。"
     )
-    build = commands.add_parser("prepare", help="候補をcheckoutした作業ツリーで採番し、release branchへpushする。")
+    build = commands.add_parser(
+        "prepare", help="候補をcheckoutした作業ツリーで採番し、originに無いrelease branchを作ってpushする。"
+    )
     build.add_argument("--worktree", type=pathlib.Path, required=True, help="候補のOIDをcheckoutしたworktreeの絶対パス。")
     build.add_argument("--candidate", required=True, help="candidateが選んだ完全OID。")
     build.add_argument(

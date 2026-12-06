@@ -112,7 +112,7 @@ path.write_text(json.dumps(data) + "\\n")
 """
 
 
-def test_prepare_bumps_with_candidate_scripts_and_pushes_release_branch(repo, tmp_path):
+def _prepare_origin(repo: pathlib.Path, tmp_path: pathlib.Path) -> tuple[pathlib.Path, str]:
     origin = tmp_path / "origin.git"
     _git(tmp_path, "init", "--quiet", "--bare", str(origin))
     (repo / "scripts").mkdir()
@@ -127,6 +127,11 @@ def test_prepare_bumps_with_candidate_scripts_and_pushes_release_branch(repo, tm
     _git(repo, "push", "--quiet", "origin", "master")
     _git(repo, "fetch", "--quiet", "origin")
     _git(repo, "switch", "--quiet", "--detach", candidate)
+    return origin, candidate
+
+
+def test_prepare_bumps_with_candidate_scripts_and_pushes_release_branch(repo, tmp_path):
+    origin, candidate = _prepare_origin(repo, tmp_path)
 
     result = release_dotfiles.prepare(repo, candidate, "release/2026-12-05-08", ["demo=patch"])
 
@@ -143,3 +148,15 @@ def test_prepare_refuses_worktree_other_than_candidate(repo):
         release_dotfiles.prepare(repo, head, "release/2026-12-05-08", [])
     with pytest.raises(ValueError, match="release/で始める"):
         release_dotfiles.prepare(repo, _git(repo, "rev-parse", "HEAD"), "develop", [])
+
+
+def test_prepare_refuses_release_branch_already_on_origin(repo, tmp_path):
+    origin, candidate = _prepare_origin(repo, tmp_path)
+    _git(repo, "push", "--quiet", "origin", "origin/develop:refs/heads/release/2026-12-05-08")
+    existing = _git(origin, "rev-parse", "refs/heads/release/2026-12-05-08")
+
+    with pytest.raises(ValueError, match="既にある"):
+        release_dotfiles.prepare(repo, candidate, "release/2026-12-05-08", ["demo=patch"])
+
+    assert _git(origin, "rev-parse", "refs/heads/release/2026-12-05-08") == existing
+    assert _git(repo, "rev-parse", "HEAD") == candidate
