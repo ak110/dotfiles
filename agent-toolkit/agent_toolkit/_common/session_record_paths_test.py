@@ -138,3 +138,19 @@ def test_codex_thread_is_found_with_only_an_archived_rollout(tmp_path: pathlib.P
     locator = session_record_paths.RecordLocator(claude_home=tmp_path / "claude", codex_home=tmp_path)
     assert session_record_paths.find_codex_records(thread_id, codex_home=tmp_path) == (archived,)
     assert locator.find(thread_id) == session_record_paths.SessionRecord("codex", (archived,))
+
+
+@pytest.mark.parametrize("copies", [["archived_sessions"], ["sessions"], [], ["sessions", "archived_sessions"]])
+def test_moved_codex_record_returns_the_only_current_location(tmp_path: pathlib.Path, copies: list[str]) -> None:
+    """読めなかった記録の現在の所在は、両方の保存先で一意に見つかった時だけ返す。  pyfltr: allow-comment"""
+    name = "rollout-2026-09-05T00-00-00-01a24ad2-42bf-7d90-881b-55c4580673f5.jsonl"
+    locations = {
+        "sessions": tmp_path / "sessions" / "2026" / "09" / "05" / name,
+        "archived_sessions": tmp_path / "archived_sessions" / name,
+    }
+    for root in copies:
+        _touch(locations[root])
+
+    moved = session_record_paths.moved_codex_record(locations["sessions"], tmp_path)
+
+    assert moved == (locations[copies[0]] if len(copies) == 1 else None)
