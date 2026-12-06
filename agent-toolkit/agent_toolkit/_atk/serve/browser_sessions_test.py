@@ -142,6 +142,38 @@ async def test_closed_tool_summaries_show_distinct_name_suffixes(screen_harness:
 
 
 @pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.parametrize("width", [390, 1280])
+async def test_closed_events_share_row_height_regardless_of_kind(screen_harness: _ScreenHarness, width: int) -> None:
+    page = screen_harness.page
+    await page.set_viewport_size({"width": width, "height": 900})
+    await page.goto(screen_harness.base_url + "/sessions")
+    await page.locator('#sessions .session-item[data-engine="codex"]').click()
+    expect = playwright.async_api.expect
+    await expect(page.locator("#detail > details.kind-tool_call")).to_have_count(2)
+    opened = page.locator("#detail > details.event[open]")
+    for remaining in range(await opened.count(), 0, -1):
+        await opened.first.locator(":scope > summary").click()
+        await expect(opened).to_have_count(remaining - 1)
+    rows = page.locator("#detail > details.event")
+    metrics = await rows.evaluate_all(
+        """rows => rows.map(row => ({
+          kind: row.className.match(/kind-(\\S+)/)[1],
+          preview: row.querySelector(":scope > summary .event-input-summary") !== null,
+          height: row.querySelector(":scope > summary").getBoundingClientRect().height,
+          top: row.getBoundingClientRect().top,
+        }))"""
+    )
+    kinds = {metric["kind"] for metric in metrics}
+    assert {"user", "developer", "assistant", "thinking", "tool_result", "tool_call", "compact_boundary"} <= kinds
+    assert {metric["preview"] for metric in metrics} == {True, False}
+    assert len({metric["height"] for metric in metrics}) == 1, metrics
+    pitches = {round(after["top"] - before["top"], 1) for before, after in zip(metrics, metrics[1:], strict=False)}
+    assert len(pitches) == 1, metrics
+    if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
+        await page.locator("#detail").screenshot(path=Path(directory) / f"closed-event-rows-{width}.png")
+
+
+@pytest.mark.asyncio(loop_scope="session")
 async def test_session_list_omits_message_preview(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
     await page.goto(screen_harness.base_url + "/sessions")
