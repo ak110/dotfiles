@@ -48,11 +48,8 @@ def continuation_wait_snapshot(session_id: str, *, state_root: pathlib.Path | No
     instructions = {entry.instruction for entry in declaration.continuations}
     head = lines[0]
     match head:
-        case "計画作成完了" | "計画なし準備完了":
+        case "計画作成完了" | "計画なし準備完了" | "計画検査完了":
             waiting = head in declaration.result_heads and "実装開始" in instructions
-        case "計画検査完了":
-            sections = [line for line in lines if line.startswith("統合区分:")]
-            waiting = bool(sections) and all(line == "統合区分: マージなし" for line in sections) and "統合許可" in instructions
         case "統合準備完了":
             waiting = head in declaration.result_heads and "統合許可" in instructions
         case "続行できない区分: user_decision" | "続行できない区分: owner_input" | "続行できない区分: authorization":
