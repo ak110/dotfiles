@@ -68,7 +68,7 @@ description: >
 スーパーバイザーの伝言の`定期:`の行は、自ホストのdotfilesの更新、CI失敗とIssue・PRの確認、公開待ちと放置されたレーンの点検、キューの再判定の期日をスーパーバイザーが伝える行である。
 受け取ったら`agent-toolkit:process-loop/references/periodic-jobs.md`を読んで実施し、済ませた仕事を`atk wi process-loop periodic-done <仕事>`で記録する。
 記録しない仕事は次の起こしでまた届く。
-交代の理由が配布物の更新の後任は、同書「自ホストのdotfilesの更新（`dotfiles-update`）」の交代後の確認を行う。
+交代の理由が配布物の更新の後任は、同書「自ホストのdotfilesの更新（`dotfiles-update`）」の手順5に従う。
 
 ## 判断基準
 

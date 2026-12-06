@@ -81,7 +81,8 @@ atk wi process-loop run（スーパーバイザー、前景の常駐プロセス
    停止要求には待つ間も従う。
 2. オーケストレーターを起こす。
    契機は、担当のturn終了（待機1）、`/intervene`からの伝言、急ぎのWIの新着、リリースの便の締切（`process_loop_release.py`の時刻）、定期の仕事の期日である。
-   定期の仕事（自ホストのdotfilesの更新、CI失敗とIssue・PRの確認、公開待ちと放置されたレーンの点検、キューの再判定）は、仕事ごとにオーケストレーターが`atk wi process-loop periodic-done`で記録した前回の実施（`periodic.json`）から30分で期日になる。
+   定期の仕事は、自ホストのdotfilesの更新、CI失敗とIssue・PRの確認、公開待ちと放置されたレーンの点検、キューの再判定である。
+   仕事ごとに、オーケストレーターが`atk wi process-loop periodic-done`で記録した前回の実施（`periodic.json`）から30分で期日になる。
    期日の仕事は他の契機の伝言に毎回含め、他の契機が無ければ単独で起こす（記録の無いまま届け済みの仕事は、単独では30分に1回だけ起こし直す）。
    作り直しの直後は「30分の無変化」だけを契機にしたため、担当のturn終了が続く間は期日が来ず、自ホストの更新やCIの確認が止まった。
    実行と結果の確認はオーケストレーターが行い（`agent-toolkit:process-loop/references/periodic-jobs.md`）、スーパーバイザーは期日を渡すだけである。
