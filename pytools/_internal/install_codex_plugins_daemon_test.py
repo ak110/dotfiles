@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 
+from pytools import post_apply
 from pytools._internal import (
     codex_hook_trust,
     codex_processes,
@@ -24,6 +25,8 @@ from pytools._internal.install_codex_plugins_test_helpers import (
 )
 from pytools._internal.install_codex_plugins_test_helpers import _empty_unused_plugins as _empty_unused_plugins
 from pytools._internal.install_codex_plugins_test_helpers import plugin_env_fixture as plugin_env_fixture
+from pytools._internal.post_apply_test_helpers import _isolate_sync_report as _isolate_sync_report
+from pytools._internal.post_apply_test_helpers import _isolate_update_log as _isolate_update_log
 
 
 def test_plugin_update_keeps_hook_notice_when_daemon_is_stopped(plugin_env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -38,7 +41,9 @@ def test_plugin_update_keeps_hook_notice_when_daemon_is_stopped(plugin_env: Path
     assert "SessionStart" in outcome.notices[0].message
 
 
-def test_plugin_update_leaves_running_daemon_and_reports_restart(plugin_env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_plugin_update_leaves_running_daemon_and_reports_restart(
+    plugin_env: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     calls: list[list[str]] = []
     _set_json_responses(monkeypatch, [_local_marketplace(plugin_env), _installed_state(version="1.2.2"), _installed_state()])
     monkeypatch.setattr(install_codex_plugins, "_command", _recording_success(calls))
@@ -51,17 +56,18 @@ def test_plugin_update_leaves_running_daemon_and_reports_restart(plugin_env: Pat
     outcome = install_codex_plugins.run()
 
     assert outcome.changed and outcome.failure is None
-    assert [notice.command for notice in outcome.notices] == ["/hooks", "codex app-server daemon restart"]
-    restart_notice = outcome.notices[-1].render()
-    assert "更新を担当するエージェント:" in restart_notice
-    assert "接続中のセッションがないことを確認" in restart_notice
-    assert "ユーザーに再起動を依頼しない" in restart_notice
-    assert "すべての進行中の作業が終わるまで待つ" in restart_notice
-    assert "安全に切断できない場合" in restart_notice
-    assert "実行直前に対象daemonが稼働中であることを確認" in restart_notice
-    assert "停止中または稼働が不明なら実行しない" in restart_notice
-    assert "終了コードが0で、JSON応答のstatusがrestarted" in restart_notice
+    assert [notice.command for notice in outcome.notices] == ["/hooks", None]
     assert calls[-1] == ["app-server", "daemon", "version"]
+    monkeypatch.setenv("UPDATE_DOTFILES_RUN_ID", "update")
+    with pytest.raises(SystemExit) as result:
+        post_apply.main(runner=lambda: post_apply.run([("Codex plugin", lambda: outcome)]))
+
+    assert result.value.code == 0
+    captured = capsys.readouterr()
+    assert len(captured.out.splitlines()) == 1
+    assert "docs/guide/codex-guide.md" in captured.out
+    assert "codex app-server daemon restart" not in captured.out
+    assert captured.err.count("/hooks") == 1
 
 
 def test_plugin_update_does_not_restart_stopped_daemon(

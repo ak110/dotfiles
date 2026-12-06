@@ -5,12 +5,11 @@ import collections
 import datetime
 import json
 import re
-import sys
 from pathlib import Path
 from typing import Any
 
 import draft_review_rounds
-from agent_toolkit._common import host_homes, private_notes, session_record_paths
+from agent_toolkit._common import host_homes, next_action, private_notes, session_record_paths
 from agent_toolkit._review import review_table_format as format_table
 from cost_metrics import _history, saved_review_tables
 from session_evidence_stats import _parse_cli_timestamp
@@ -209,8 +208,11 @@ def main(argv: list[str] | None = None) -> int:
                     for role in draft_review_rounds.OTHER_ROLES
                 }
     except (OSError, ValueError) as error:
-        print(f"2回目の合否を集計できない: {error}", file=sys.stderr)
-        print("次の操作: 日時、private-notesの作業ツリーとGit履歴の読取を確認して再実行する", file=sys.stderr)
+        next_action.report_failure(
+            f"2回目の合否を集計できない: {error}",
+            next_action="日時、private-notesの作業ツリーとGit履歴の読取を確認して再実行する",
+            preview_reason="2回目の合否を集計できない",
+        )
         return 2
     print(json.dumps(result, ensure_ascii=False))
     return 0

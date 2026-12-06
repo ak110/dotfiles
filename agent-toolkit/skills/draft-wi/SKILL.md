@@ -32,7 +32,7 @@ description: >
 - 宛先リポジトリが複数ある時は`agent-toolkit:draft-wi/references/cross-repository-submission.md`を読む。
   代表AWI、依存、移管の手順がそこにあるため。
 - 原稿を保存する前後は`agent-toolkit:draft-wi/references/wi-saving.md`を読む。
-  dry-run、原要求の検収、投入前の読み直し、保存結果の検収の順序と`atk`の引数（公開契約）がそこにあるため。
+  原要求の検収、投入前の読み直し、保存結果の検収の順序と`atk`の引数（公開契約）がそこにあるため。
 - 保存前に原稿の意味を検収する時（付随型の委譲元、専念型で独立して原稿をレビューする担当、直接起草するメイン）は`agent-toolkit:draft-wi/references/draft-semantic-review.md`を読む。
   起草者から独立して原要求の充足を判定する順序と差戻しの基準がそこにあるため。
 - WI投入担当（`add-wi`）へ要求を渡す委譲元は、起動の前に`agent-toolkit:draft-wi/references/add-wi-inputs.md`を読む。
@@ -49,7 +49,7 @@ description: >
 4. 要件、委譲元の判断、未確定事項を分け、残るユーザー判断を確認へ回す。
 5. 原因と変更する定義の所有者、対象集合の採否、目標と制約を決め、成り立つ手段を現物で確かめる。
    手段を拘束するか推奨にするかは本書の読込先「採否と実現方式の確定」で区別する。
-6. 本文を起草する。
+6. 新規AWIでは`source`に応じた必須H2の骨格を通常AWIの本文の「節の構成と分担」で確かめてから、本文を起草する。
 7. 確定を判定し、検収の構成（直接起草か独立した検収か）を選ぶ。
 8. `agent-toolkit:draft-wi/references/wi-saving.md`の手順で保存する。
 
@@ -88,7 +88,7 @@ description: >
 共有作業ツリーを動かさず、調査対象として固定したコミットを読む。
 未公開の成果を調べる時は、対象を含む統合先のコミットを使える。
 後続の担当には宛先worktree、宛先ブランチ、一意な短縮OIDを渡す。
-各操作の直前に短縮OIDを解決し、隔離worktree、dry-runと保存の`--draft-base BRANCH OID`に完全OIDを使う。
+各操作の直前に短縮OIDを解決し、隔離worktreeと保存の`--draft-base BRANCH OID`に完全OIDを使う。
 `BRANCH`は宛先の`refs/heads/<ブランチ>`か、宛先に実在し、`/`を含まないブランチ名で指定する。
 統合先を指定する時は、宛先worktreeのローカルブランチ名とその先端か祖先の完全OIDを渡す。
 取得済みの宛先refとの共通祖先から宛先refまでに進んだ変更が、原稿のリポジトリ相対パスと重なる場合や、原稿にパスがない場合は受理しない。

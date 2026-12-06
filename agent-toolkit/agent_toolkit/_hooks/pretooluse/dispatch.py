@@ -561,7 +561,6 @@ def _decide_bash_tool(payload: dict, tool_input: dict, session_id: str, *, is_co
     for check in (
         _check_bash_unquoted_heredoc_substitution,
         _check_bash_self_matching_pgrep,
-        _check_bash_option_after_terminator,
         _check_bash_atk_output_loss,
         _check_read_predicate_stderr_discard,
         _warn_git_rev_parse_short_multiple,
@@ -569,6 +568,8 @@ def _decide_bash_tool(payload: dict, tool_input: dict, session_id: str, *, is_co
     ):
         if message := check(command):
             warnings.append(message)
+    if search_warning := _check_bash_option_after_terminator(command, session_id, _agent_id.resolve_hook_agent_id(payload)):
+        warnings.append(search_warning)
     drive_letter_path_warning = _warn_windows_drive_letter_path(command, is_codex=is_codex)
     if drive_letter_path_warning is not None:
         warnings.append(drive_letter_path_warning)

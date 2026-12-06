@@ -46,12 +46,9 @@ def cmd_grep(args: argparse.Namespace, private_notes: pathlib.Path) -> int:
     try:
         compiled = [re.compile(re.escape(pattern) if args.fixed_strings else pattern, flags) for pattern in patterns]
     except re.error as error:
-        args.subparser.error(
-            f"正規表現が不正です: {error}\n"
-            + _next_action.next_action_line(
-                "Pythonの正規表現の構文を確かめて直すか、記号を文字として探す場合は`\\`でエスケープして再実行する"
-            )
-        )
+        next_action = "Pythonの正規表現の構文を確かめて直すか、記号を文字として探す場合は`\\`でエスケープして再実行する"
+        _next_action.record_failure("検索の正規表現が不正です", next_action=next_action)
+        args.subparser.error(_next_action.with_next_action(f"正規表現が不正です: {error}", next_action))
         raise AssertionError("unreachable") from error  # pragma: no cover - args.subparser.error()はSystemExitを送出する
     lines_only = not (args.count or args.files_with_matches or args.summary_only)
     matched = False

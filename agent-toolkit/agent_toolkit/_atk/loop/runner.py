@@ -18,6 +18,7 @@ import pathlib
 import signal
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Iterable, Mapping
 from typing import Any
@@ -28,7 +29,7 @@ from agent_toolkit._atk import outcome
 from agent_toolkit._atk.loop import children, launches, leases, sessions, urgent
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.run_skill_batch_evidence import plugin_version
-from agent_toolkit._common import private_notes, state_paths
+from agent_toolkit._common import display_time, private_notes, state_paths
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.process_identity import ProcessIdentity
 from agent_toolkit._common.service_code_identity import code_digest
@@ -40,6 +41,7 @@ _TICK_SECONDS = 2.0
 _CHECK_SECONDS = 30.0
 """契機が無い時に統括の状態を照会する間隔。照会は`atk`の子を起動するので毎回は行わない。  pyfltr: allow-comment"""
 _GENERATION_SECONDS = 120.0
+_WAIT_NOTICE_SECONDS = 20.0
 
 
 def root() -> pathlib.Path:
@@ -90,6 +92,7 @@ class AgentsOperations:
         self.directory = directory
         self.supervisor_id = ""
         self._urgent = urgent.UrgentScan(sync_remote=True)
+        self._reported_usage_wait: tuple[str, str, str] | None = None
 
     def start(self, key: str, arguments: Mapping[str, Any]) -> sv.Launch:
         launch = launches.ensure(self.supervisor_id, key, lambda: dict(arguments), self.directory / "launch")
@@ -122,6 +125,7 @@ class AgentsOperations:
         except ValueError:
             return sv.SessionInfo(sv.UNREACHABLE)
         limited, resets_at = sv.usage_limit(value)
+        self._report_usage_wait(session_id, value)
         return sv.SessionInfo(
             str(value.get("status") or ""),
             _number(value.get("context_tokens")),
@@ -129,6 +133,36 @@ class AgentsOperations:
             limited,
             resets_at,
         )
+
+    def _report_usage_wait(self, session_id: str, value: Mapping[str, Any]) -> None:
+        error = value.get("api_error")
+        if value.get("status") != "running" or not isinstance(error, dict) or error.get("type") != "usage_limit":
+            self._reported_usage_wait = None
+            return
+        limit_type = str(error.get("limit_type") or "不明")
+        resets_at = str(error.get("resets_at") or "")
+        key = (session_id, limit_type, resets_at)
+        if key == self._reported_usage_wait:
+            return
+        self._reported_usage_wait = key
+        print(f"統括の利用上限の解除待ち（{limit_type}）。解除予定: {display_time.format_display_iso(resets_at)}", flush=True)
+        try:
+            atomic_write(
+                self.directory / "usage-limit-wait.json",
+                json.dumps(
+                    {
+                        "event": "usage_limit_wait",
+                        "at": time.time(),
+                        "session_id": session_id,
+                        "limit_type": limit_type,
+                        "resets_at": resets_at or None,
+                    },
+                    ensure_ascii=False,
+                )
+                + "\n",
+            )
+        except OSError as error:
+            print(f"統括の利用上限の解除待ちを記録できない: {error}", flush=True)
 
     def send(self, session_id: str, text: str) -> str | None:
         arguments = json.dumps({"session_id": session_id, "prompt": text, "timeout": 120}, ensure_ascii=False)
@@ -204,6 +238,7 @@ class _Loop:
         # 統括と担当はどちらも監督の会話IDを呼出元に起動するので、1つの待機で両方のturn終了を受け取る。  # pyfltr: allow-comment
         self.waiter = sessions.Waiter(directory / "wait.log")
         self.stopping = False
+        self.stop_signal: str | None = None
 
     def run(self) -> tuple[int, bool]:
         identity = ProcessIdentity.of(os.getpid())
@@ -212,10 +247,15 @@ class _Loop:
             json.dumps({"pid": os.getpid(), "process": identity.payload() if identity else None}),
         )
         (self.directory / "stopped.json").unlink(missing_ok=True)
+        started = time.monotonic()
+        try:
+            self._ensure_service(started)
+        except KeyboardInterrupt:
+            print(f"管理サービスの起動待ちを中断した（{time.monotonic() - started:.0f}秒経過）", flush=True)
+            return 130, False
         for name in ("SIGTERM", "SIGINT"):
             if hasattr(signal, name):
                 signal.signal(getattr(signal, name), self._signal)
-        children.ensure_service(self.supervisor.supervisor_id)
         current = generation(_ROOT)
         print(f"監督を起動した（{current}、記録 {self.directory}）", flush=True)
         last_check = 0.0
@@ -240,6 +280,7 @@ class _Loop:
                         print(f"配布物の世代が{current}から{latest}へ変わったため起動し直す", flush=True)
                         return 0, True
                 time.sleep(_TICK_SECONDS)
+            print(f"{self.stop_signal or 'シグナル'}を受けたため監督を止める", flush=True)
             return 0, False
         finally:
             self.waiter.close()
@@ -250,7 +291,24 @@ class _Loop:
         if result is not None and result.renewed:
             print(f"WIのリースを延長した: {', '.join(result.renewed)}", flush=True)
 
-    def _signal(self, _number: int, _frame: object) -> None:
+    def _ensure_service(self, started: float) -> None:
+        print("管理サービスの起動を確かめている", flush=True)
+        done = threading.Event()
+
+        def remind() -> None:
+            while not done.wait(_WAIT_NOTICE_SECONDS):
+                print(f"管理サービスの起動を待っている（{time.monotonic() - started:.0f}秒経過）", flush=True)
+
+        reminder = threading.Thread(target=remind, daemon=True)
+        reminder.start()
+        try:
+            children.ensure_service(self.supervisor.supervisor_id)
+        finally:
+            done.set()
+            reminder.join()
+
+    def _signal(self, number: int, _frame: object) -> None:
+        self.stop_signal = signal.Signals(number).name
         self.stopping = True
 
     def _requested(self) -> bool:

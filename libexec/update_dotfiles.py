@@ -70,6 +70,7 @@ import re
 import subprocess
 import sys
 import time
+from collections.abc import Generator
 from typing import Any
 
 import filelock
@@ -441,6 +442,24 @@ def _post_update(argv: list[str]) -> int:
     return 0
 
 
+@contextlib.contextmanager
+def _acquire_update_lock() -> Generator[None]:
+    lock = filelock.FileLock(str(update_dotfiles_runtime.LOCK_PATH), preserve_lock_file=True)
+    try:
+        lock.acquire(timeout=0)
+    except filelock.Timeout:
+        print(
+            f"他のupdate-dotfilesの完了を待っています（最大{update_dotfiles_runtime.LOCK_TIMEOUT_SEC:.0f}秒）。",
+            file=sys.stderr,
+            flush=True,
+        )
+        lock.acquire(timeout=update_dotfiles_runtime.LOCK_TIMEOUT_SEC)
+    try:
+        yield
+    finally:
+        lock.release()
+
+
 def main(argv: list[str] | None = None) -> int:
     """更新処理を排他ロック下で直列実行し、最終exit codeを返す。"""
     args = _parse_args(argv)
@@ -478,11 +497,7 @@ def main(argv: list[str] | None = None) -> int:
             lock_dir = update_dotfiles_runtime.LOCK_PATH.parent
             lock_dir.mkdir(parents=True, exist_ok=True)
             try:
-                with filelock.FileLock(
-                    str(update_dotfiles_runtime.LOCK_PATH),
-                    timeout=update_dotfiles_runtime.LOCK_TIMEOUT_SEC,
-                    preserve_lock_file=True,
-                ):
+                with _acquire_update_lock():
                     dotfiles_mode.select(args.mode)
                     if args.prune:
                         os.environ["DOTFILES_PRUNE"] = "1"

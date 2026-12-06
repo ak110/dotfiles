@@ -312,6 +312,16 @@ def test_public_stop_allows_report_without_fixed_ending_even_if_observation_fail
     assert "decision" not in response and "continue" not in response
 
 
+@pytest.mark.parametrize("ending", ["", COMPLETION_ENDING, COMPLETION_ENDING.removesuffix("。") + "\n"])
+def test_stop_warns_without_blocking_when_plain_completion_lacks_fixed_ending(monkeypatch, ending):
+    monkeypatch.setattr(agents_server_session_advisor, "outstanding_before_completion", lambda *_: None)
+    body = "## 作業完了報告\n検証を終えた。\n\n" + ending
+    result = stop.evaluate(json.dumps({"session_id": "final-completion", "last_assistant_message": body}))
+    assert "decision" not in result
+    context = str(result.get("hookSpecificOutput", ""))
+    assert ("固定文" in context) is (ending == "")
+
+
 def test_stop_warns_about_unverified_clock_claim_in_plain_completion():
     body = "## 作業完了報告\ndateで確認: 17時48分\n\n" + COMPLETION_ENDING
     result = stop.evaluate(json.dumps({"session_id": "final-completion", "last_assistant_message": body}))

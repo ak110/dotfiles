@@ -27,6 +27,7 @@ from agent_toolkit._agents_server.state import (
     SessionResumeState,
     SessionState,
 )
+from agent_toolkit._atk import managed_temp as _managed_temp
 from agent_toolkit._common import session_registry
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.runtime_identity import distinct_identities
@@ -188,6 +189,31 @@ def public_send_message_response(response: Mapping[str, Any], *, recipient: str 
     if next_action is not None:
         public["next_action"] = next_action
     return public
+
+
+PREVIOUS_RESULT_INLINE_LIMIT = 1000
+"""`previous_result_body="path"`で保存先の参照へ置き換える本文の文字数の境界（超えた本文が対象）。  pyfltr: allow-comment"""
+
+
+def refer_long_previous_result(public: dict[str, Any], session_id: str, recipient: str | None) -> dict[str, Any]:
+    """長い`previous_result.agent_message`を`atk agents wait`と同じ保存先へ書き、応答には`agent_message_path`を残す。
+
+    消費した結果は`atk agents wait`で再取得できないため、保存に失敗した場合は本文を応答に残す。  pyfltr: allow-comment
+    """
+    from agent_toolkit._agents_server import wait_output  # pylint: disable=import-outside-toplevel
+
+    previous = public.get("previous_result")
+    body = previous.get("agent_message") if isinstance(previous, dict) else None
+    if not isinstance(previous, dict) or not isinstance(body, str) or len(body) <= PREVIOUS_RESULT_INLINE_LIMIT:
+        return public
+    try:
+        path = wait_output.BodyFileWriter(recipient).write(session_id, body)
+    except (_managed_temp.ManagedTempError, OSError) as error:
+        _LOG.warning("previous_resultの本文を保存できないため応答に残す: session_id=%s: %s", session_id, error)
+        return public
+    referred = {key: value for key, value in previous.items() if key != "agent_message"}
+    referred["agent_message_path"] = str(path)
+    return {**public, "previous_result": referred}
 
 
 def excluded_candidate_payload(

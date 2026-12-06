@@ -195,7 +195,7 @@ class TestGitConflictRecovery:
     )
     @pytest.mark.parametrize("dirty", [False, True])
     def test_rebase_conflict_preserves_original_commit_and_tracks_upstream(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, dirty: bool
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, dirty: bool, capsys: pytest.CaptureFixture[str]
     ) -> None:
         local, seed, _remote = _create_git_pair(tmp_path)
         (local / "tracked.txt").write_text("local commit\n", encoding="utf-8")
@@ -217,13 +217,23 @@ class TestGitConflictRecovery:
         result = _REAL_UPDATE_GIT_WITH_RECOVERY(1, 5, timeout=30)
 
         recovery_refs = _git(local, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads").splitlines()
-        recovery = next(line.split()[1] for line in recovery_refs if "refs/heads/update-dotfiles-recovery-" in line)
+        recovery_ref, recovery_head = next(
+            line.split() for line in recovery_refs if line.startswith("refs/heads/update-dotfiles-recovery-")
+        )
+        recovery_branch = recovery_ref.removeprefix("refs/heads/")
+        recovery_line = next(line for line in capsys.readouterr().err.splitlines() if f"git switch {recovery_branch}" in line)
         assert result == 0
         assert _git(local, "rev-parse", "HEAD") == _git(local, "rev-parse", "@{upstream}")
-        assert recovery == original_head
+        assert recovery_head == original_head
+        assert recovery_line.count(recovery_branch) == 1
         assert (local / "tracked.txt").read_text(encoding="utf-8") == "upstream\n"
         if dirty:
+            saved = _git(local, "for-each-ref", "--format=%(refname)", "refs/worktree")
+            assert f"git stash apply --index {saved}" in recovery_line
+            assert recovery_line.count(saved) == 1
             _assert_saved_changes_survive_gc(local, tmp_path)
+        else:
+            assert "git stash apply" not in recovery_line
 
     @pytest.mark.cpu_limit(
         1.0,
