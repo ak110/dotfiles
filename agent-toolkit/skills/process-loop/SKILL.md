@@ -24,8 +24,11 @@ description: >
 
 ## 制約
 
-- 状態は会話に持たない。
-  毎turn、レーンの所有登録（`atk wi process-loop status`が示す所在）、担当（`atk agents list`）、WI（`atk wi list`・`atk wi show`）、Gitから読み直す。
+- 状態は会話に持たず、毎turn次の読み取りとGitで読み直す。
+  担当とレーンの所有は監督の会話ID（`atk wi process-loop status`が示す）にあるので、担当とレーンの読み取りも`exec`で行う。
+  - 担当は`atk wi process-loop exec -- agents list --include-terminated`で読む。
+  - レーンは`atk wi process-loop exec -- lane delete --list --session-id <監督の会話ID>`で読む。
+  - WIは`atk wi list`と`atk wi show`で読む。
 - 所有を変える操作（`atk lane`、`atk agents`の起動・送信・停止、WIの状態の変更）は`atk wi process-loop exec -- <atkの引数>`で行う。
   CLIの引数と出力の形は各`--help`で確かめ、本書に写さない。
 - 統括の会話に書いてもユーザーは答えない。
