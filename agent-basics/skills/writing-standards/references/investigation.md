@@ -97,7 +97,7 @@ APIの応答、ログ、データセット、ベンチマーク、会話の記�
   ツールの挙動そのものを検証する場合を除いてツールを無効にし、Claude Codeでは`--tools "" --strict-mcp-config --mcp-config '{"mcpServers":{}}'`を組み合わせる。
   Codexで同等の公開手段を確かめられない時は、再開・分岐と作業指示の実行を避け、保存済みのログの照会と公式一次資料の調査にとどめる。
 - 使えるツールと権限は、初回の実行ログ（Claude Codeではstream-jsonの`system`イベントのうち`subtype: init`の`tools`、`mcp_servers`、`permissionMode`）で確かめてから複数の実行へ広げる。
-- `--allowedTools`は確認なしで実行できるツールの指定であり、ツールの使用を制限する設定とは別である。
+- Claude Codeのツール選択は`agent-toolkit:host-claude-code`「起動方法と権限」を参照する。
 - `codex --ephemeral`はセッションログの永続化を止めるが、ChatGPT認証の更新と`auth.json`への保存は止めない（トークンの期限が5分以内か、前回の更新から8日を超えると保存する）。
 - 認証ファイルは元の場所のまま扱い、検証領域へ複製せず、参照リンクも作らない。
   認証が要る実機検証は、実データと検証領域外への書き込みを隔離できる方法がある時だけ行う。

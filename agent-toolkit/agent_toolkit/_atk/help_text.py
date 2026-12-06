@@ -26,6 +26,25 @@ ROOT_EPILOG = "各コマンドの詳細は`atk <コマンド> --help`で表示�
 ROOT_EPILOG += "\n\n保存したファイルは、ハーネスの読取（Read）か`sed -n '<開始行>,<終了行>p' -- <絶対パス>`で、示した行数を範囲に分けて読む。"
 ROOT_EPILOG += "\n全文を保存したatk wi showは、ユーザー専用の記入欄（ユーザーコメント・回答）がある項目と保存先での開始行を全件示し、記入欄が無い項目は件数を示す。"
 
+ROOT_EPILOG += """
+
+目的から操作を探す（ここでは実行しない）:
+  利用枠を確かめる: atk config usage --help
+  結果・通知を待つ:
+    通常の委譲元は atk agents wait --help。MCPのlist・showは状態照会であり、結果回収ではない。
+    process-loopの統括は監督の伝言を受け取る。atk agents waitは使わない。
+    レーン担当が自分の委譲先を待つ場合は通常の委譲元と同じ。自身の相の報告は atk lane report --help。
+  レーンを作る: atk lane create --help で入力を調べる。process-loopの統括は
+    atk wi process-loop exec -- lane create … で作る。process-wiのレーン準備は
+    agent-toolkit:process-wi を参照。レーン担当や通常の委譲元というだけでは作成役にならない。
+  レーンを統合する: atk lane integrate --help。process-loopでは統括の統合許可と
+    承認HEADを受けたレーン担当が実行する。統括・通常の委譲元は担当に代わって統合しない。
+
+役割の定義: agent-toolkit:process-loop、agent-toolkit:delegate/roles/exec.subagent.md、
+通常の委譲は agent-toolkit:delegate。MCPはホストに登録されたツールと入力スキーマを調べる。
+この一覧にない操作も各サブコマンドのヘルプで探せる。登録・認可・対象の状態は実行環境で確認する。
+"""
+
 CONNECTION_GUIDE_URL = "https://github.com/ak110/dotfiles/blob/master/docs/guide/claude-code-connections.md#接続の使い分け"
 """Claude・Codexの接続の使い分けの説明と条件ごとの設定例を載せたガイドの節。
 

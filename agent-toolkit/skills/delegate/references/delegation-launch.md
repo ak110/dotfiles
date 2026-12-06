@@ -35,7 +35,7 @@
   作業全体の記録が自動で届かない委譲（軽量起動、ホスト組み込み）では該当項目だけを依頼文に入れ、役割の起動では未宣言の入力名を足さず、稼働中の担当へは再読通知か変わった項目が分かる追送で届ける。
 
 引数はMCPツールのスキーマで確かめて`start`を1回発行する。
-Claude Codeでは`agent-toolkit:host-claude-code`「ツールの入出力」のhookが入力を書き換える呼び出しの扱い、Codexの新規起動はhost-codexの`start_submit`と`start_status`に従う。
+Claude Codeの起動形とhookは`agent-toolkit:host-claude-code`「起動方法と権限」「ツールの入出力」、Codexの起動はhost-codexの`start_submit`と`start_status`に従う。
 
 ### `<役割名>.parent.md`を持つ委譲の起動
 
