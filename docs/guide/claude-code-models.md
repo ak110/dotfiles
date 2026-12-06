@@ -47,7 +47,8 @@ atk run-script cost-metrics -- --since 2026-10-05 --until 2026-10-19
 CLIでは `atk config get`、`atk config set` にキー `claude_auto_reset` を指定する。
 
 リセット権を自動では使わない。
-Codexは週次の使用率が契約プランの閾値に届くと委譲を止める（[週次枠の取り置き](codex-guide.md#週次枠の取り置き)）。
+Codexは週次の使用率が契約プランの閾値に届くと、サブスクリプションを使うCodexの委譲を新規に起動しない（[週次枠の取り置き](codex-guide.md#週次枠の取り置き)）。
+工程別設定の他の候補と予算内の従量課金による起動は止めない。
 Claudeでは、登録した在庫・期限・対象と利用枠の状態が合うときだけ、手動操作を推奨する。
 在庫は利用枠画面のClaudeのセクションの「リセット権を登録」で回数と期限を入力して登録し、使ったら同じ欄から削除する（[atk serveの画面](claude-code-serve.md)）。
 CLIでは `atk config usage --set-claude-reset-inventory <JSON配列>` で一覧全体を置き換えて記録する。

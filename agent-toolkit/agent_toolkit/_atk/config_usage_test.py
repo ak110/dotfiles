@@ -310,6 +310,12 @@ def test_usage_output_includes_payg_weekly_budget_in_text_and_json(
     assert (codex["budget_usd"], codex["used_usd"], codex["allowed"]) == (0.0, 3.0, False)
 
 
+def _assert_stops_only_subscription(line: str) -> None:
+    stop, _, rest = line.partition("を止める")
+    assert "サブスク接続" in stop
+    assert "他の候補" in rest and "従量課金" in rest and "止めない" in rest
+
+
 def test_usage_output_includes_claude_quota_guards(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -330,7 +336,9 @@ def test_usage_output_includes_claude_quota_guards(
         assert "有効" in guard_line and "90%" in guard_line
 
         assert ("現在停止中" in guard_line) == ("5時間枠" in label)
+        _assert_stops_only_subscription(guard_line)
     assert "上限に達する見込み" in guard_line
+    _assert_stops_only_subscription(next(line for line in lines if line.startswith("Codex 週次の取り置き")))
 
     assert _main(tmp_path, "config", "usage", "--json") == 0
     payload = json.loads(capsys.readouterr().out)

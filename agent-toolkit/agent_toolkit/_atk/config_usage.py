@@ -38,6 +38,7 @@ MODEL_ORDER_POLICY = (
     "候補は工程別モデル設定の順に試す。"
     "利用枠の観測は残量・見込み表示、Claude委譲保護、reset判断に使い、候補の順序は変更しない。"
 )
+_OTHER_CANDIDATES = "工程別設定の他の候補と予算内の従量課金による起動は止めない"
 
 
 def allowed_temporary_key(key: str) -> bool:
@@ -639,14 +640,15 @@ def dispatch(
         print(
             f"Codex 週次の取り置き: プラン={reserve['plan'] or '不明'}、閾値={reserve['threshold']:g}%、"
             f"使用率={'未取得' if used is None else f'{used:g}%'}"
-            f"（閾値以上ではCodexの委譲を止める{'。現在停止中' if reserve['reached'] else ''}）"
+            "（閾値以上ではCodexのサブスク接続による新規起動と新しいturnを止める"
+            f"{'。現在停止中' if reserve['reached'] else ''}。{_OTHER_CANDIDATES}）"
         )
         for label, guard in (("週次", claude_guard), ("5時間枠", claude_short_guard)):
             print(
                 f"Claude {label}のペース保護: 設定={'有効' if guard['enabled'] else '無効'}、"
                 f"閾値={guard['threshold']}%、見込み={guard['forecast']}"
-                f"（見込み{guard['threshold']}%超ではClaudeのサブスク委譲を止める"
-                f"{'。現在停止中' if guard['blocked'] else ''}）"
+                f"（見込み{guard['threshold']}%超ではClaudeのサブスク接続による新規起動を止める"
+                f"{'。現在停止中' if guard['blocked'] else ''}。{_OTHER_CANDIDATES}）"
             )
         registered = sum(right["count"] for right in claude_rights)
         print(f"Claude リセット権 登録在庫: {registered}回（対象・期限はconfig usage --json）")
