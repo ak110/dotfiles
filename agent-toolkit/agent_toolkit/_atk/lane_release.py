@@ -11,7 +11,7 @@ from agent_toolkit._atk.managed_temp import trial_registry
 from agent_toolkit._git import command as git_command
 
 
-def merge_release(target: pathlib.Path, release_head: str) -> dict[str, Any]:
+def merge_release(target: pathlib.Path, release_head: str, upstream_head: str | None = None) -> dict[str, Any]:
     release = trial_registry.oid(release_head)
     if not target.is_absolute():
         raise ValueError("統合先worktreeは絶対パスで指定する")
@@ -21,7 +21,13 @@ def merge_release(target: pathlib.Path, release_head: str) -> dict[str, Any]:
         raise ValueError(f"branchをcheckoutした統合先worktreeを指定する: {target}")
     if git_command.run(["cat-file", "-e", f"{release}^{{commit}}"], target, check=False).returncode:
         raise ValueError(f"リリースのcommitが手元に無い: {release}（git fetchで取得してから再実行する）")
+    upstream = trial_registry.oid(upstream_head) if upstream_head is not None else None
     with lane_records.target_locked({"common_dir": lane_records.common(target)}, branch):
+        if upstream is not None:
+            lane_integration_input.assert_quiescent_tree(target, branch)
+            if git_command.run(["merge-base", "--is-ancestor", "HEAD", upstream], target, check=False).returncode:
+                raise ValueError(f"統合先を公開済みの上流 {upstream} へ fast-forward できない。上流OIDと未公開の変更を確認する")
+            lane_records.git(target, "merge", "--ff-only", upstream)
         if git_command.run(["merge-base", "--is-ancestor", release, "HEAD"], target, check=False).returncode == 0:
             return {"merged_head": lane_records.git(target, "rev-parse", "HEAD"), "already_merged": True}
         lane_integration_input.assert_quiescent_tree(target, branch)
@@ -37,7 +43,7 @@ def merge_release(target: pathlib.Path, release_head: str) -> dict[str, Any]:
 
 def dispatch(args: argparse.Namespace) -> int:
     try:
-        result = merge_release(args.target_worktree, args.release_head)
+        result = merge_release(args.target_worktree, args.release_head, args.upstream_head)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         outcome.report_failure(str(error), next_action="統合先の状態とリリースのcommitを確認する")
         return 2

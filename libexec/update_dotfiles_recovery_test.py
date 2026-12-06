@@ -513,3 +513,32 @@ def test_update_restore_overwrite_refusal_records_recovery(
     else:
         assert "競合から回復" in log
         assert "git switch update-dotfiles-recovery-" in log
+
+
+@pytest.mark.usefixtures("real_stash_runtime")
+@pytest.mark.parametrize("already_applied", [False, True], ids=["initial", "resume"])
+def test_published_head_refuses_unverified_successor(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, already_applied: bool
+) -> None:
+    local, seed, _remote = _create_git_pair(tmp_path)
+    previous = _git(local, "rev-parse", "HEAD")
+    (seed / "tracked.txt").write_text("公開A\n", encoding="utf-8")
+    published = git_repository.commit_all(seed, "公開A")
+    _git(seed, "push")
+    _git(local, "fetch", "origin")
+    monkeypatch.setattr(update_dotfiles_runtime, "DOTFILES_ROOT", local)
+    if already_applied:
+        assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=10, published_head=published) == 0
+
+    (seed / "tracked.txt").write_text("公開B\n", encoding="utf-8")
+    successor = git_repository.commit_all(seed, "公開B")
+    _git(seed, "push")
+    _git(local, "fetch", "origin")
+
+    assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=10, published_head=published) == 1
+    assert _git(local, "rev-parse", "HEAD") == (published if already_applied else previous)
+    assert _git(local, "status", "--porcelain") == ""
+
+    assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=10, published_head=successor) == 0
+    assert _git(local, "rev-parse", "HEAD") == successor
+    assert (local / "tracked.txt").read_text(encoding="utf-8") == "公開B\n"

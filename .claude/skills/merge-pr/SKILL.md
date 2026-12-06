@@ -54,11 +54,19 @@ description: 「PRをマージして」などの明示的な依頼を受けた�
 5. マージ後にリリースを統合先へ取り込む。
    1. `git fetch origin master`の後、PRの`mergeCommit.oid`と`origin/master`が一致することを確かめ、以降のGit操作は`origin/master`を基準にする。
    2. `git worktree list --porcelain`で`branch refs/heads/develop`を持つ統合先worktreeを探す。
-      このホストに1件だけあれば、`atk lane merge-release`でその統合先へ`origin/master`の完全OIDを取り込む（引数は`--help`で確かめる）。
-      取り込みは統合先の排他の中で行われ、レーンの統合を止めない。
-      取り込んだcommitは次の通常の公開で`develop`へpushされる。
-      統合先が無いか複数の時、統合先が未commitの変更か中断状態を持つ時、競合した時は、取り込まずに理由と`origin/master`の完全OIDを完了報告へ書き、統括か次に統合先を持つ担当へ引き継ぐ。
-      次の便は候補へ`master`を取り込んでから採番するため、取り込みが遅れてもリリースは止まらない。
+      統合先が1件なら `git fetch origin develop` で取得した `origin/develop` の完全OIDを記録し、
+      `atk lane merge-release` にそのOIDを `--upstream-head`、確認した `origin/master` の完全OIDを `--release-head` で渡す。
+      CLIは排他の中で公開済みの上流へfast-forwardしてから取り込むため、遅れは解消し、未公開の変更の上には取り込まない。
+      同じ担当が、返った `merged_head` を公開の記録へ直ちに保存して候補に固定し、`agent-toolkit:publish-changes` の認可・差分・検証の条件をこのOIDで満たしてから公開する。
+      検証中にローカルの `develop` が進んでも候補を差し替えない。
+      直前に上流を再取得し、記録したOIDから進んでいなければ `git push --dry-run --porcelain origin <merged_head>:refs/heads/develop` で宛先を確認し、同じrefspecで送る（強制更新禁止）。
+      取り込み済みで候補と上流が同じ場合はpushせず、そのOIDのCIを照会する。
+      成功したpushは同じ公開先・`develop` push・完全OIDのCIで起動を確かめ、runと検収結果を `master` の結果と分けて返す。
+      統合先が無いか、未公開の変更・未commitの変更・中断状態・競合があるか、上流が進んだか、公開の条件を満たせない場合は、その工程を止める。
+      競合時に残すのは公開済み上流へのfast-forwardまでとし、巻き戻しや強制pushはしない。
+      `master` と公開済み `develop` のOID、取得した候補OID、停止理由と再開条件を統括に返し、公開担当へ再開を、CI失敗ならCI修正担当へ修正を渡す。
+      再開は記録した候補で未完了の工程から行う。
+      未公開のローカル変更は通常の公開条件を満たしてから扱い、上流の前進時は候補を保持して通常のレーンで最新の上流を統合し、再検証した完全OIDで公開する。
    3. `origin/master`がrelease branchの先端を含むことを確かめてから、`git push origin --delete <headのbranch>`でrelease branchを削除する。
    4. マージコミットの完全OIDと一致する`master` pushのCIを特定して結果を確認する。
       release branchへのpushの同一試行で、共通CIの所有判定が必須ジョブと必要なステップの成功を確認した場合は、その再利用を含むCI成功を受理する。
@@ -86,13 +94,14 @@ description: 「PRをマージして」などの明示的な依頼を受けた�
    process-loopの統括が起動した担当では、この変更を通常の公開単位として扱う。
 9. 完了を判定する。
    - 手順5で`origin/master`がマージコミットを指し、release branchを削除し、マージ対象の必須CIと必要なリリースの検収が成功していること。
-   - 手順5の取り込みが`merged_head`か`already_merged`を返したか、取り込まない理由と引継ぎ先を記録していること。
+   - 手順5の取り込みが `merged_head` を返し、そのOIDを `origin/develop` へ公開してCIの起動と結果を照合していること。
+     続行不能なら公開済みの `master` と `develop` の未完了を分け、止まった工程と再開条件・担当を記録する。
    - 手順7を1回行い、各指摘の分類と処置が決まっていること。
 
    合否はリモートの状態と取り込みの結果で判定し、`git status --short`の出力は現状の情報として添える。
    手順8の変更は、検収済みのマージの結果と分けて報告する。
 
-返す報告に含める項目: 対象PRと確認したhead OID、マージコミットの完全OID、`origin/master`との一致、release branchの削除、統合先への取り込みの結果か引継ぎ先、必須CIとReleaseの検収結果、レビューの指摘の処置、`git status --short`。
+返す報告に含める項目: 対象PRと確認したhead OID、マージコミットの完全OID、`origin/master`との一致、release branchの削除、統合先への取り込み、`develop` の公開OIDとCIのrun・結果（未完了なら再開条件と担当）、必須CIとReleaseの検収結果、レビューの指摘の処置、`git status --short`。
 
 ## 失敗時の対応
 

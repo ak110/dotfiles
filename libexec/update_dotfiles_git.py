@@ -189,7 +189,7 @@ def _discard_mise_lock_changes() -> bool:
 _LOG_GUIDANCE = "update-dotfiles logsで永続ログと原因を確認し、解消しない場合はログを添えてdotfilesの作者へ報告してください。"
 
 
-def update_git_with_recovery(step_no: int, total: int, *, timeout: int | None) -> int:
+def update_git_with_recovery(step_no: int, total: int, *, timeout: int | None, published_head: str | None = None) -> int:
     """最初の変更前に所有を確認し、Git更新区間を標準indexロックで保護する。
 
     `timeout`はロックの待機と更新の合計の上限であり、待機に使った時間は更新へ渡す上限から差し引く。
@@ -213,6 +213,8 @@ def update_git_with_recovery(step_no: int, total: int, *, timeout: int | None) -
             operation = _git_operation_after_lock()
             if operation:
                 return _skip_git_update("ロック取得前に開始したGit操作が進行中", operation)
+            if published_head is not None:
+                return _update_to_published_head(published_head)
             remaining = None if timeout is None else max(timeout - (time.monotonic() - started), 1.0)
             return _update_owned_git(step_no, total, timeout=remaining)
     except stale_lock.LockBusy as busy:
@@ -225,6 +227,27 @@ def update_git_with_recovery(step_no: int, total: int, *, timeout: int | None) -
     except OSError as error:
         update_dotfiles_runtime.logger.exception("Git更新のindex管理に失敗")
         return _skip_git_update(f"対象indexの管理に失敗: {error}", action=_LOG_GUIDANCE)
+
+
+def _update_to_published_head(published_head: str) -> int:
+    git_value = update_dotfiles_process.git_value
+    upstream_head = git_value("rev-parse", "--verify", "@{upstream}^{commit}")
+    if upstream_head != published_head:
+        return _skip_git_update(
+            f"追跡先の取得済みOID（{upstream_head or '不明'}）が公開OID（{published_head}）と異なる",
+            action="追跡先と検収済みの公開OIDを照合してください。追跡先が前進済みなら次の検収済み公開へ引き継いでください。",
+        )
+    status = git_value("status", "--porcelain=v1", "--untracked-files=all")
+    if status != "":
+        return _skip_git_update("作業ツリーのclean状態を確認できない", action=_LOG_GUIDANCE)
+    head = git_value("rev-parse", "--verify", "HEAD")
+    if head is None or git_value("merge-base", head, published_head) != head:
+        return _skip_git_update("公開OIDへfast-forwardできない", action=_LOG_GUIDANCE)
+    if head != published_head and not update_dotfiles_process.run_git_change("merge", "--ff-only", published_head):
+        return 1
+    if git_value("rev-parse", "--verify", "HEAD") != published_head:
+        return _skip_git_update("更新後のHEADが公開OIDと異なる", action=_LOG_GUIDANCE)
+    return 0
 
 
 def _update_owned_git(step_no: int, total: int, *, timeout: float | None) -> int:

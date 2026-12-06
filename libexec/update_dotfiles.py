@@ -262,7 +262,11 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--mode", choices=dotfiles_mode.MODES, help="導入モードを保存して適用する")
     parser.add_argument("--prune", action="store_true", help="現在のモードで不要なツールとキャッシュを削除する")
     parser.add_argument("--no-sudo", action="store_true", help="管理一時資源の回収でsudoやUACを使わない")
-    return parser.parse_args([] if argv is None else argv)
+    parser.add_argument("--published-head", help="取得・検収済みの上流commitの完全OIDだけへfast-forwardする。pullは行わない。")
+    args = parser.parse_args([] if argv is None else argv)
+    if args.published_head is not None and not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", args.published_head):
+        parser.error("--published-headには取得・検収済みの完全OIDを指定してください")
+    return args
 
 
 def _show_logs() -> int:
@@ -310,6 +314,10 @@ class _Context:
 def _runners(context: _Context) -> dict[str, update_dotfiles_stages.Runner]:
 
     def git_update(_stage: update_dotfiles_stages.Stage) -> int:
+        if context.args.published_head is not None:
+            return update_dotfiles_git.update_git_with_recovery(
+                1, context.total, timeout=context.git_timeout, published_head=context.args.published_head
+            )
         return update_dotfiles_git.update_git_with_recovery(1, context.total, timeout=context.git_timeout)
 
     def prepare_environment(stage: update_dotfiles_stages.Stage) -> int:

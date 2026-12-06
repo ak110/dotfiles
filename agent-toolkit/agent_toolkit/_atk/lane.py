@@ -131,6 +131,10 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
     release_parser = help_text.add_command(children, "merge-release", **help_text.HELP["atk lane merge-release"])
     release_parser.add_argument("--target-worktree", type=pathlib.Path, required=True, help="統合先worktreeの絶対パス。")
     release_parser.add_argument("--release-head", required=True, help="公開済みのリリースのcommitの完全OID。")
+    release_parser.add_argument(
+        "--upstream-head",
+        help="省略可。取得済みの公開上流の完全OID。統合先が同じかfast-forwardできる場合だけ、そのOIDから取り込む。",
+    )
     integrate_parser = help_text.add_command(children, "integrate", **help_text.HELP["atk lane integrate"])
     integrate_parser.add_argument("--record", type=pathlib.Path, required=True, help="所有登録の絶対パス。")
     integrate_parser.add_argument(

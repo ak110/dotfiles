@@ -349,9 +349,12 @@ def main(
     parser.add_argument("--no-sudo", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--prune-only", action="store_true", help="更新後に不要な導入済みツールとキャッシュだけを削除する")
     parser.add_argument("--prune-only-if-minimal", action="store_true", help="互換入力。モードによらず更新後の整理を実行する")
+    parser.add_argument("--published-head", help=argparse.SUPPRESS)
     parser.add_argument("--internal-uv-cache-maintenance", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument(prune_codex_sessions.INTERNAL_OPTION, action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args([] if runner is not None and argv is None else argv)
+    if args.published_head is not None and not args.prune_only_if_minimal:
+        parser.error("--published-headはupdate-dotfilesで指定してください")
     if args.internal_uv_cache_maintenance:
         # 整理が起動した独立プロセス。モードは起動元が環境変数で渡す。
         with _configure_logging():

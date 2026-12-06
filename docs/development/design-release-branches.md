@@ -16,7 +16,7 @@ head branchの機械的な限定は設けない。
 リリースは、push CIが成功した`develop`のcommitを起点に`release/<YYYY-MM-DD>-<HH>`（緊急便は`release/<YYYY-MM-DD>-urgent-<HHMM>`）を作って行う。
 採番のcommitはrelease branchだけに積み、PRは`release/<名前>`から`master`へ出す。
 `develop`の統合はリリース中も止めない。
-マージ後は`atk lane merge-release`が統合先の排他の中で`master`を`develop`へmergeし、次の通常の公開で届ける。
+マージ後は`atk lane merge-release`が統合先の排他の中で`master`を`develop`へmergeし、同じ担当が取り込みの完全OIDを検証して同じ工程で `origin/develop` に届ける。
 `develop`へ書き込むのは統合先を持つ担当だけに保ち、GitHub Actionsなど別の書き手から`develop`へpushしない。
 別の書き手がpushすると、手元の統合先と`origin/develop`が分岐し、次の公開のたびに取り込みのレーンが要るためである。
 取り込みが遅れても、次の便の`scripts/release_dotfiles.py prepare`が候補へ公開済み`master`を取り込んでから採番するため、PRは競合しない。

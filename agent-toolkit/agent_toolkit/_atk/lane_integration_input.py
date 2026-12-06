@@ -273,6 +273,30 @@ def finalization_wis(manifest: dict[str, typing.Any]) -> set[str]:
     return set(processed_wis(manifest)) | {row["name"] for row in manifest["wis"] if row["commands"]}
 
 
+def implementation_adoptions(manifest: dict[str, typing.Any]) -> set[str]:
+    finalized = finalization_wis(manifest)
+    return {
+        row["name"]
+        for row in manifest["wis"]
+        if row["name"] in finalized and not row.get("no_merge") and any(_wi_adopt(argv) for argv in row["commands"])
+    }
+
+
+def _wi_adopt(argv: list[str]) -> bool:
+    tool = pathlib.Path(argv[0]).name.lower()
+    if tool in {"atk", "atk.cmd", "atk.ps1", "atk.exe"}:
+        return argv[1:3] == ["wi", "adopt"]
+    return (
+        argv[3:5] == ["wi", "adopt"]
+        and argv[:3]
+        in (
+            [argv[0], "-m", "agent_toolkit.atk"],
+            atk_script()[:3],
+        )
+        and tool.startswith("python")
+    )
+
+
 def check_finalization_ownership(record: dict[str, typing.Any], manifest: dict[str, typing.Any]) -> None:
     expected = set(_lane_records.selection_state(record)["lane_wis"])
     if missing := finalization_wis(manifest) - expected:
