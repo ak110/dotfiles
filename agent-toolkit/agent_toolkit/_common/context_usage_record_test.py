@@ -173,8 +173,12 @@ def test_codex_child_reads_its_thread_rollout_not_the_parents(tmp_path: Path, mo
 
     _append(day / f"rollout-2-{_CHILD}.jsonl", _turn("child-turn"), usage_record(_CHILD, 390_000))
     _append(day / f"rollout-3-{_OTHER}.jsonl", _turn("other-turn"), usage_record(_CHILD, 12_000))
-    usage = context_usage_record.context_usage(_SESSION, "codex", str(parent), agent_id=_CHILD)
-    assert usage.tokens == 390_000
-    assert usage.record == str(day / f"rollout-2-{_CHILD}.jsonl")
+    child = day / f"rollout-2-{_CHILD}.jsonl"
+    for transcript in (str(child), None):
+        usage = context_usage_record.context_usage(_SESSION, "codex", transcript, agent_id=_CHILD)
+        assert (usage.tokens, usage.record) == (390_000, str(child))
+    assert context_usage_record.context_usage(_SESSION, "codex", str(parent), agent_id=_CHILD).tokens is None
+    other_turn = context_usage_record.context_usage(_SESSION, "codex", str(child), codex_turn_id="root", agent_id=_CHILD)
+    assert other_turn.tokens is None
     assert context_usage_record.context_usage(_SESSION, "codex", None, agent_id=_OTHER).tokens is None
     assert context_usage_record.context_usage(_SESSION, "codex", str(parent), codex_turn_id="root").tokens == 420_000

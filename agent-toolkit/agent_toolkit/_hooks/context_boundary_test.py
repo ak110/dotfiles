@@ -123,17 +123,19 @@ def test_claude_child_is_told_once_to_hand_off_from_its_own_usage(tmp_path: Path
     assert boundary_notice(_SESSION, {"transcript_path": str(parent)}, environ)
 
 
-def test_codex_child_is_told_to_hand_off_without_the_parents_turn(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_codex_child_is_told_to_hand_off_from_its_own_rollout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("CODEX_HOME", str(tmp_path))
     day = tmp_path / "sessions" / "2026" / "12" / "05"
     day.mkdir(parents=True)
     usage = {"input_tokens": context_policy.BOUNDARY_TOKENS + 1}
+    record = day / f"rollout-1-{_CHILD}.jsonl"
     _append(
-        day / f"rollout-1-{_CHILD}.jsonl",
+        record,
         {"type": "event_msg", "payload": {"type": "task_started", "turn_id": "child-turn"}},
         {"type": "token_usage_record", "payload": {"session_id": _SESSION, "thread_id": _CHILD, "usage": usage}},
     )
-    payload = {"source": "codex", "hook_event_name": "PostToolUse", "agent_id": _CHILD, "turn_id": "root-turn"}
-    notice = boundary_notice(_SESSION, payload | {"transcript_path": None})
+    payload = {"source": "codex", "hook_event_name": "PostToolUse", "agent_id": _CHILD, "transcript_path": str(record)}
+    assert boundary_notice(_SESSION, payload | {"turn_id": "root-turn"}) is None
+    notice = boundary_notice(_SESSION, payload | {"turn_id": "child-turn"})
     assert notice is not None and "context_handoff" in notice
-    assert boundary_notice(_SESSION, payload) is None
+    assert boundary_notice(_SESSION, payload | {"turn_id": "child-turn"}) is None

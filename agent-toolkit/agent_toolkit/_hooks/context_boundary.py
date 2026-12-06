@@ -21,12 +21,11 @@ def boundary_notice(session_id: str, payload: dict, environ: Mapping[str, str] |
     turn_id = payload.get("turn_id")
     if agent_id is None and (path is None or (engine == "codex" and (not isinstance(turn_id, str) or not turn_id))):
         return None
-    # pyfltr: allow-comment -- Codexの子の発火での`turn_id`は観測していないため、子は自分の記録の最新のturnで数える。
     usage = context_usage_record.context_usage(
         session_id,
         engine,
         path,
-        codex_turn_id=turn_id if engine == "codex" and agent_id is None else None,
+        codex_turn_id=turn_id if engine == "codex" and isinstance(turn_id, str) and turn_id else None,
         agent_id=agent_id,
     )
     tokens = usage.tokens

@@ -99,7 +99,7 @@ turnの途中で上限を越えて安全網まで伸びた時は、ホストの�
 | process-loopの統括 | agents_serverの`context_tokens`（ClaudeはSDKの`get_context_usage`、Codexは当該turnの`thread/tokenUsage/updated`） | 監督がturnの区切りで、境界超過で1回知らせ、上限で交代 | 委譲先と同じ |
 | Antigravity・OpenCodeの委譲先 | agents_serverの`context_tokens`だけ（hookは通知しない） | 未対応 | Antigravityは`AGY_CLI_AUTO_COMPACT_OVERRIDE`。OpenCodeは未確認 |
 | Claude Codeの`Agent`の子 | 親の記録の横の`<会話ID>/subagents/agent-<agent_id>.jsonl`で、`isSidechain`かつ同じ`agentId`の行の`usage`（hookの`transcript_path`は親の記録を指す） | 子の中のPostToolUseの通知だけ（`context-boundary`は子を読まない）。`context_handoff`で返し、親が後任を起動 | 親の自動圧縮の窓を継ぐ。エージェント定義の`autoCompactWindow`は下げるだけで、プラグインのエージェントでは無視される |
-| Codexの組み込みの子（`spawn_agent`） | thread IDが`agent_id`のロールアウト記録で、`thread_id`が子の`token_usage_record`か`token_count`（行の`session_id`は親の会話ID） | 同上 | 未確認 |
+| Codexの組み込みの子（`spawn_agent`） | hookの`transcript_path`が指す子自身のロールアウト記録で、`thread_id`が子の`token_usage_record`か`token_count`（行とhookの`session_id`は親の会話ID） | 同上。`turn_id`は子のturn | 親の`model_auto_compact_token_limit`（配布設定の500k）を継ぐ。機能`subagent_default_context_limits`を有効にした時だけモデルの既定へ戻る（既定は無効） |
 
 未対応の行は合格扱いにしない。
 
@@ -119,8 +119,13 @@ Claude Codeの子の記録296件では、自動圧縮36件がClaude Code 2.1.336
 配布設定を500kへ上げた後は、子も境界385kを超えてから自動圧縮まで余裕がある。
 Codexの子では、PostToolUseのhookが`session_id`に親の会話ID、`agent_id`に子のthread IDを持って発火していた。
 2026年12月5日のcodex-cli 0.173.0の子について、agent-toolkitのhook状態に子のthread IDの通知記録が残っていたことで確かめた。
-Codexの子の発火での`transcript_path`と`turn_id`の値は観測していないため使わず、子の記録の最新のturnで数える。
-Codexの子の自動圧縮の条件と、子で境界を超えた事例はまだ観測していない。
+hookの入力の組み立てはcodex-cli 0.174.0のソース（タグ`rust-v0.174.0`の`codex-rs/core/src/hook_runtime.rs`の`run_post_tool_use_hooks`）で確かめた。
+`session_id`はagentの系列の識別子（親の会話ID）、`turn_id`は子のturn、`transcript_path`は子自身のロールアウト記録、`agent_id`は子のthread IDである。
+`transcript_path`が無い時は`agent_id`からロールアウト記録を探す。
+子の設定は親の設定の複製で（`codex-rs/core/src/agent/child_config.rs`の`build_agent_shared_config`）、自動圧縮の上限も親の値を継ぐ。
+機能`subagent_default_context_limits`（開発中、既定は無効）を有効にした時だけ、上限を外してモデルの既定（窓の9割）に戻す。
+通常の自動圧縮は子にも働き、子だけを除く条件は背景の圧縮の開発中の機能`async_compaction_root_only`に限られる。
+子で境界を超えた事例と、子の自動圧縮の実機の発動はまだ観測していない。
 
 第2段の公開時点では、PostToolUseの呼び出し口がメインに限る判定（`is_main_agent_context`）の内側にあった。
 そのため、agents_serverの委譲先と統括には通知が届いていなかった。

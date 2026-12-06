@@ -31,11 +31,11 @@ def context_usage(
     """
     if engine not in {"claude", "codex"}:
         return ContextUsage()
-    path = pathlib.Path(transcript_path) if transcript_path and (engine == "claude" or agent_id is None) else None
-    if path is not None and (not path.is_absolute() or not _matches(path, session_id, engine)):
+    path = pathlib.Path(transcript_path) if transcript_path else None
+    if path is not None and (not path.is_absolute() or (agent_id is None and not _matches(path, session_id, engine))):
         return ContextUsage()
     if agent_id is not None:
-        path = _child_record(engine, path, agent_id)
+        path = _child_record(session_id, engine, path, agent_id)
         if path is None:
             return ContextUsage()
     if path is None:
@@ -66,21 +66,23 @@ def context_usage(
     return ContextUsage(tokens, compacted_at, tail_start, checked_to, str(path))
 
 
-def _child_record(engine: str, parent: pathlib.Path | None, agent_id: str) -> pathlib.Path | None:
+def _child_record(session_id: str, engine: str, parent: pathlib.Path | None, agent_id: str) -> pathlib.Path | None:
     """組み込みの子の記録の所在。
 
     Claude Codeのhookの`transcript_path`は子の中の発火でも親の記録を指し、子の記録はその横の
     `<会話ID>/subagents/agent-<agent_id>.jsonl`にある。
-    Codexの子はthread IDが`agent_id`のロールアウト記録で、使用量の行は`thread_id`で子を示す（`session_id`は親の会話ID）。
-    Codexの子の発火での`transcript_path`の値は観測していないため使わない。  pyfltr: allow-comment
+    Codexの子のhookの`transcript_path`は子自身のロールアウト記録で、`session_id`は親の会話IDである。
+    使用量の行は`thread_id`で子を示す。  pyfltr: allow-comment
     """
     if _AGENT_ID.fullmatch(agent_id) is None:
         return None
     if engine == "claude":
-        if parent is None:
+        if parent is None or not _matches(parent, session_id, engine):
             return None
         path = parent.with_suffix("") / "subagents" / f"agent-{agent_id}.jsonl"
         return path if path.is_file() else None
+    if parent is not None:
+        return parent if _matches(parent, agent_id, engine) else None
     paths = session_record_paths.find_codex_records(agent_id)
     return paths[0] if len(paths) == 1 else None
 
