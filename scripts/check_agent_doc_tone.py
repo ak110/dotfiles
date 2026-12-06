@@ -626,7 +626,7 @@ class DensityMetric:
     element_label: str
     occurrences: tuple[Occurrence, ...]
     sentences: int
-    severity: Severity
+    allowance: str
 
     @property
     def count(self) -> int:
@@ -642,34 +642,20 @@ class DensityMetric:
         """文数が判定の下限以上で、比率が上限を超えるかを返す。"""
         return self.sentences >= _MIN_SENTENCES_FOR_RATIO and self.ratio > self.limit
 
-    def required_rewrites(self) -> int:
-        """文数を変えずに比率を上限以下へ戻すのに必要な最少の書き換え件数を返す。"""
-        remaining = self.count
-        while remaining > 0 and remaining / self.sentences > self.limit:
-            remaining -= 1
-        return self.count - remaining
-
     def summary(self) -> str:
         """比率、上限、件数と次の操作を1行で返す。"""
-        if self.severity is Severity.WARNING:
-            return (
-                f"警告: {self.name} {self.ratio:.1%}（目安 {self.limit:.0%}、{self.count}{self.unit}/{self.sentences}文）。"
-                f"位置を列挙した{self.element_label}を{self.action}。"
-                "明確な禁止や制約は書き換えずに残してよい（終了コードには影響しない）。"
-            )
         return (
-            f"{self.name} {self.ratio:.1%}（上限 {self.limit:.0%}、{self.count}{self.unit}/{self.sentences}文）。"
+            f"警告: {self.name} {self.ratio:.1%}（目安 {self.limit:.0%}、{self.count}{self.unit}/{self.sentences}文）。"
             f"位置を列挙した{self.element_label}を{self.action}。"
-            f"文数を変えずに上限以下へ戻すには、少なくとも{self.required_rewrites()}件を書き換える。"
+            f"{self.allowance}（終了コードには影響しない）。"
         )
 
     def element_messages(self) -> list[tuple[int, str]]:
         """数えた要素ごとの行番号と診断の本文を返す。"""
-        prefix = "警告: " if self.severity is Severity.WARNING else ""
         return [
             (
                 occurrence.line,
-                f"{prefix}{self.name}の超過で数えた{self.element_label}: 「{occurrence.excerpt}」。{self.action}候補。",
+                f"警告: {self.name}の超過で数えた{self.element_label}: 「{occurrence.excerpt}」。{self.action}候補。",
             )
             for occurrence in self.occurrences
         ]
@@ -707,7 +693,7 @@ class Metrics:
                 if _NEGATIVE_ENDING_PATTERN.search(sentence.text)
             ),
             sentences=self.sentences,
-            severity=Severity.WARNING,
+            allowance="明確な禁止や制約は書き換えずに残してよい",
         )
         self.subject_word = DensityMetric(
             name="「当該」の出現率",
@@ -717,7 +703,7 @@ class Metrics:
             element_label="「当該」",
             occurrences=_subject_word_occurrences(blocks),
             sentences=self.sentences,
-            severity=Severity.ERROR,
+            allowance="引用、識別子、指す対象が文脈から明確な箇所は書き換えずに残してよい",
         )
 
     @property
@@ -891,9 +877,9 @@ def main(argv: list[str] | None = None) -> int:
             return 2
     for metric in metrics:
         for density in metric.exceeded_metrics():
-            diagnostics.emit(metric.path, 1, density.severity, density.summary())
+            diagnostics.emit(metric.path, 1, Severity.WARNING, density.summary())
             for line, message in density.element_messages():
-                diagnostics.emit(metric.path, line, density.severity, message)
+                diagnostics.emit(metric.path, line, Severity.WARNING, message)
     return diagnostics.returncode
 
 

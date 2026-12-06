@@ -187,9 +187,9 @@ def test_version_wording_binds_os_assignment_to_the_current_subject(
     assert check_agent_doc_tone.term_cautions(pathlib.Path("guide.md"), body) == ([(1, "版の定型")] if warns else [])
 
 
-@pytest.mark.parametrize(("flag", "expected_rc"), [("--version-only-root", 0), ("--version-warning-root", 1)])
+@pytest.mark.parametrize(("flag", "checks_density"), [("--version-only-root", False), ("--version-warning-root", True)])
 def test_cli_expands_only_version_warnings(
-    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], flag: str, expected_rc: int
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], flag: str, checks_density: bool
 ) -> None:
     docs = tmp_path / "docs"
     docs.mkdir()
@@ -200,12 +200,13 @@ def test_cli_expands_only_version_warnings(
     result = check_agent_doc_tone.main(
         ["--term-root", str(tmp_path / "existing"), flag, str(docs), str(doc), str(fixture), str(preferred)]
     )
-    assert result == expected_rc
+    assert result == 0
     diagnostics = capsys.readouterr().err.splitlines()
     versions = [line for line in diagnostics if "「版の定型」" in line]
     assert len(versions) == 1 and versions[0].startswith(f"{doc}:1: warning: ")
     assert not any("「正本」" in line for line in diagnostics)
-    assert any(": error: " in line for line in diagnostics) is bool(expected_rc)
+    assert not any(": error: " in line for line in diagnostics)
+    assert any("否定形終端率" in line for line in diagnostics) is checks_density
 
 
 @pytest.mark.parametrize(

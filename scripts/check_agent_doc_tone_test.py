@@ -134,7 +134,7 @@ def test_density_keeps_detection_data_out_of_rewrite_candidates(
 
     body = data + "\n" + "当該の対象を読む。当該の値を読む。\n" + prose
     path = _write(tmp_path, body)
-    assert check_agent_doc_tone.main([str(path)]) == 1
+    assert check_agent_doc_tone.main([str(path)]) == 0
     diagnostics = _diagnostic_lines(capsys.readouterr().err, path)
     counted = [(line, message) for line, message in diagnostics if "数えた「当該」: " in message]
     prose_line = len(data.splitlines()) + 2
@@ -156,10 +156,14 @@ def test_density_counts_quote_paragraphs_in_every_indicator(tmp_path: pathlib.Pa
     report = capsys.readouterr()
     assert not report.err
     assert report.out.splitlines()[1].split("\t") == ["20", "1", "1", str(path)]
-    assert check_agent_doc_tone.main([str(path)]) == 1
+    assert check_agent_doc_tone.main([str(path)]) == 0
     counted = _diagnostic_lines(capsys.readouterr().err, path)
     assert [(line, message) for line, message in counted if "数えた「当該」" in message] == [
-        (1, "「当該」の出現率の超過で数えた「当該」: 「当該の値は変更しない」。指す対象を直接書く平易な語へ書き換える候補。")
+        (
+            1,
+            "警告: 「当該」の出現率の超過で数えた「当該」: 「当該の値は変更しない」。"
+            "指す対象を直接書く平易な語へ書き換える候補。",
+        )
     ]
 
 
@@ -183,14 +187,15 @@ def test_ratio_thresholds_apply_to_long_document(tmp_path: pathlib.Path) -> None
     assert any("「当該」の出現率" in problem for problem in problems)
 
 
-def test_main_reports_violation_and_returns_one(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_main_reports_density_as_warning_without_failing(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
     path = _write(tmp_path, "当該対象は変更しない。" * 20)
 
-    assert check_agent_doc_tone.main([str(path)]) == 1
+    assert check_agent_doc_tone.main([str(path)]) == 0
 
     captured = capsys.readouterr().err
-    assert str(path) in captured
-    assert "否定形終端率" in captured
+    assert f"{path}:1: warning: 警告: 否定形終端率" in captured
+    assert f"{path}:1: warning: 警告: 「当該」の出現率" in captured
+    assert ": error: " not in captured
 
 
 def _diagnostic_lines(output: str, path: pathlib.Path) -> list[tuple[int, str]]:
@@ -208,7 +213,7 @@ def test_density_lists_every_counted_element_with_physical_line(
 ) -> None:
     path = _write(tmp_path, _DENSITY_BODY)
 
-    assert check_agent_doc_tone.main([str(path)]) == 1
+    assert check_agent_doc_tone.main([str(path)]) == 0
 
     diagnostics = _diagnostic_lines(capsys.readouterr().err, path)
     negative = [(line, message) for line, message in diagnostics if "否定形で終わる文: " in message]
@@ -223,7 +228,10 @@ def test_density_lists_every_counted_element_with_physical_line(
         "警告: 否定形終端率 26.1%（目安 25%、6/23文）" in message and "明確な禁止や制約は書き換えずに残してよい" in message
         for message in summaries
     )
-    assert any("「当該」の出現率 8.7%（上限 3%、2回/23文）" in message and "少なくとも2件" in message for message in summaries)
+    assert any(
+        "警告: 「当該」の出現率 8.7%（目安 3%、2回/23文）" in message and "指す対象が文脈から明確な箇所は" in message
+        for message in summaries
+    )
 
 
 def test_density_rewriting_required_sentences_clears_the_metric(
@@ -287,8 +295,8 @@ def test_term_scope_preserves_existing_density_check(tmp_path: pathlib.Path, cap
     scope = tmp_path / "separate"
     scope.mkdir()
 
-    assert check_agent_doc_tone.main(["--term-root", str(scope), str(path)]) == 1
-    assert "否定形終端率" in capsys.readouterr().err
+    assert check_agent_doc_tone.main(["--term-root", str(scope), str(path)]) == 0
+    assert "「当該」の出現率" in capsys.readouterr().err
 
 
 def test_read_error_is_a_positioned_diagnostic(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
