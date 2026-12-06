@@ -11,10 +11,19 @@ from agent_toolkit._testing.git_repository import git_output, init_repository, r
 _SKILL = "plugin/skills/sample"
 
 
-def _budgets(repository: pathlib.Path, *, default: int = 100, allowances: dict[str, int] | None = None) -> None:
+def _budgets(
+    repository: pathlib.Path,
+    *,
+    default: int = 100,
+    allowances: dict[str, int] | None = None,
+    body_allowances: dict[str, int] | None = None,
+) -> None:
     path = repository / check_file_lines.BUDGETS_PATH
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"default": default, "targets": {}, "allowances": allowances or {}}), encoding="utf-8")
+    data: dict[str, Any] = {"default": default, "targets": {}, "allowances": allowances or {}, "body_default": 1000}
+    if body_allowances is not None:
+        data["body_allowances"] = body_allowances
+    path.write_text(json.dumps(data), encoding="utf-8")
 
 
 def _skill(repository: pathlib.Path, size: int, *, name: str = _SKILL) -> None:
@@ -47,9 +56,11 @@ def test_code_lines_and_markdown_outside_skills(
     assert output.out.startswith(f"{name}:1: error: ") == bool(expected)
 
 
-@pytest.mark.parametrize(("size", "expected"), [(100, 0), (101, 1)])
-def test_skill_total_counts_skill_and_references(
-    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], size: int, expected: int
+@pytest.mark.parametrize(
+    ("size", "expected", "severity"), [(100, 0, None), (101, 0, "warning"), (200, 0, "warning"), (201, 1, "error")]
+)
+def test_skill_total_warns_above_target_and_fails_above_double(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], size: int, expected: int, severity: str | None
 ) -> None:
     repository = init_repository(tmp_path)
     _budgets(repository)
@@ -60,20 +71,46 @@ def test_skill_total_counts_skill_and_references(
 
     assert check_file_lines.check_repository(repository) == expected
     output = capsys.readouterr().out
-    assert (f"{_SKILL}/SKILL.md:1: error: スキルの文書量{size}バイト" in output) == bool(expected)
-    if expected:
+    assert (f"{_SKILL}/SKILL.md:1: {severity}: スキルの文書量{size}バイト" in output) == bool(severity)
+    if severity == "warning":
+        assert f"比較元から+{size}バイト" in output
+    if severity == "error":
         assert "ファイルを分けずに削除する" in output
+
+
+@pytest.mark.parametrize(
+    ("body", "allowance", "expected", "message"),
+    [
+        (1000, None, 0, ""),
+        (1001, None, 1, "SKILL.md本体1001バイトが上限1000バイト"),
+        (1200, 1200, 0, ""),
+        (1201, 1200, 1, "SKILL.md本体1201バイトが上限1200バイト"),
+        (900, 1200, 1, "本体の許容一覧からこのスキルを外す"),
+    ],
+)
+def test_skill_body_has_its_own_limit(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], body: int, allowance: int | None, expected: int, message: str
+) -> None:
+    repository = init_repository(tmp_path)
+    _budgets(repository, default=5000, body_allowances={_SKILL: allowance} if allowance else {})
+    (repository / _SKILL).mkdir(parents=True)
+    (repository / _SKILL / "SKILL.md").write_bytes(b"x" * body)
+    run_git(repository, "add", ".")
+
+    assert check_file_lines.check_repository(repository) == expected
+    output = capsys.readouterr().out
+    assert (message in output) if message else "error" not in output
 
 
 @pytest.mark.parametrize(
     ("committed", "staged", "size", "expected", "message"),
     [
-        (150, 150, 150, 0, "目標100バイトを50バイト超過"),
-        (150, 140, 140, 0, "目標100バイトを40バイト超過"),
-        (150, 160, 150, 1, "許容一覧の"),
-        (None, 150, 150, 1, "なしから150バイトへ増やしている"),
-        (150, 150, 151, 1, "スキルの文書量151バイト"),
-        (150, 150, 90, 1, "許容一覧からこのスキルを外す"),
+        (250, 250, 250, 0, "目標100バイトを150バイト超えている（比較元から+200バイト"),
+        (250, 240, 240, 0, "目標100バイトを140バイト超えている"),
+        (250, 260, 250, 1, "許容一覧の"),
+        (None, 250, 250, 1, "なしから250バイトへ増やしている"),
+        (250, 250, 251, 1, "スキルの文書量251バイト"),
+        (250, 250, 190, 1, "許容一覧からこのスキルを外す"),
     ],
 )
 def test_allowances_only_shrink(
@@ -217,8 +254,8 @@ def _commit_budget_change(repository: pathlib.Path, allowance: int | None, size:
 @pytest.mark.parametrize(
     ("base_allowance", "base_has_budgets", "expected", "message"),
     [
-        (150, True, 1, "許容一覧のplugin/skills/sampleを150から160バイトへ増やしている"),
-        (170, True, 0, "目標100バイトを60バイト超過"),
+        (250, True, 1, "許容一覧のplugin/skills/sampleを250から260バイトへ増やしている"),
+        (270, True, 0, "目標100バイトを160バイト超えている（比較元から+210バイト"),
         (None, False, 0, "予算の初回導入"),
     ],
 )
@@ -238,7 +275,7 @@ def test_committed_allowance_increase_is_checked_against_ci_base(
         run_git(repository, "add", ".")
         run_git(repository, "commit", "-m", "予算の導入前")
     base = git_output(repository, "rev-parse", "HEAD")
-    _commit_budget_change(repository, 160, 160)
+    _commit_budget_change(repository, 260, 260)
     monkeypatch.setattr(pathlib.Path, "cwd", lambda: repository)
 
     assert check_file_lines.main([]) == 0
@@ -271,3 +308,44 @@ def test_allowance_for_removed_skill_is_reported(
         run_git(repository, "add", ".")
     assert check_file_lines.check_repository(repository) == int(allowance_left)
     assert (f"許容一覧の{_SKILL}に対応するスキル" in capsys.readouterr().out) is allowance_left
+
+
+@pytest.mark.parametrize(
+    ("base_declares", "base_value", "expected"),
+    [(False, None, 0), (True, 1200, 0), (True, 1100, 1), (True, None, 1)],
+)
+def test_body_allowance_increase_is_checked_once_declared(
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    base_declares: bool,
+    base_value: int | None,
+    expected: int,
+) -> None:
+    repository = init_repository(tmp_path)
+    _budgets(repository, default=5000, body_allowances=({_SKILL: base_value} if base_value else {}) if base_declares else None)
+    (repository / _SKILL).mkdir(parents=True)
+    (repository / _SKILL / "SKILL.md").write_bytes(b"x" * 1200)
+    run_git(repository, "add", ".")
+    run_git(repository, "commit", "-m", "基点")
+    _budgets(repository, default=5000, body_allowances={_SKILL: 1200})
+    run_git(repository, "add", ".")
+
+    assert check_file_lines.check_repository(repository) == expected
+    assert ("本体の許容一覧の" in capsys.readouterr().out) == bool(expected)
+
+
+def test_unchanged_skill_over_target_is_not_warned(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+    repository = init_repository(tmp_path)
+    _budgets(repository)
+    _skill(repository, 150)
+    run_git(repository, "add", ".")
+    run_git(repository, "commit", "-m", "基点")
+
+    assert check_file_lines.check_repository(repository) == 0
+    output = capsys.readouterr().out
+    assert "warning" not in output
+    assert "比較元から増減なし" in output
+    (repository / _SKILL / "references" / "detail.md").write_bytes(b"x" * 60)
+    run_git(repository, "add", ".")
+    assert check_file_lines.check_repository(repository) == 0
+    assert "比較元から-15バイト" in capsys.readouterr().out
