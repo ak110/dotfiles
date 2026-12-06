@@ -1,5 +1,7 @@
 # レーンの統合の入出力契約
 
+統合の許可・前・後・回復・受領の手順は `agent-toolkit:process-wi/SKILL.md`「レーンの統合」にあり、本書は起動と返却の契約だけを持つ。
+
 公開操作の引数・manifest・診断の仕様は `atk lane integrate --help`、 `atk wi-processing-lists --help`、 `atk lane delete --help` と入力検査のエラーにある。
 
 ## 統合の起動
