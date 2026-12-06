@@ -1,5 +1,3 @@
-import datetime
-import json
 import pathlib
 import threading
 import time
@@ -36,7 +34,6 @@ async def test_claude_report_and_sdk_windows_render_once(
     now = int(time.time())
     day = 86400
     monkeypatch.setattr(usage_refresh, "refresh", lambda **_kwargs: [])
-    monkeypatch.setattr(usage_refresh, "enabled", lambda **_kwargs: True)
     usage_settings.record_metadata("claude", {"account": "local-claude", "contract": "max"})
     with monkeypatch.context() as earlier:
         earlier.setattr(usage_refresh.time, "time", lambda: now - 60)
@@ -143,7 +140,6 @@ async def test_missing_usage_still_reports_only_a_current_rejection(screen_harne
                     )
                 ],
                 "metadata": {},
-                "claude_inventory": [],
                 "last_refresh_at": now - 240,
             }
         )
@@ -256,32 +252,10 @@ async def test_model_quota_displays_names_and_claude_states_after_refresh(
         await expect(rows.get_by_role("heading", name="週 · 全体")).to_be_visible()
         await expect(rows.get_by_role("heading", name="週の利用枠（追加利用分を含む）")).to_be_visible()
 
-    saved_scope = json.dumps(scope, sort_keys=True)
-    unknown_cli = json.dumps({"surface": "CLI"})
-    unknown_web = json.dumps({"surface": "Web"})
-    usage_settings.save_claude_reset_inventory(
-        json.dumps(
-            [
-                {
-                    "id": right,
-                    "engine": "claude",
-                    "account": "local-claude",
-                    "scope": value,
-                    "count": 1,
-                    "from": datetime.datetime.fromtimestamp(now - 86400, datetime.UTC).isoformat(),
-                    "until": datetime.datetime.fromtimestamp(reset, datetime.UTC).isoformat(),
-                }
-                for right, value in (("fable-right", saved_scope), ("cli-right", unknown_cli), ("web-right", unknown_web))
-            ]
-        )
-    )
     await page.set_viewport_size({"width": 320, "height": 720})
     await page.get_by_role("button", name="再取得").click()
-    for scope_name in (name, "週 · モデル不明（CLI）", "週 · モデル不明（Web）"):
-        await expect(page.get_by_text(scope_name, exact=False).last).to_be_visible()
-    checkbox = page.get_by_role("checkbox", name="手動リセットを推奨する")
-    await expect(checkbox).to_be_enabled()
-    assert await checkbox.evaluate("(input) => input.getBoundingClientRect().right <= innerWidth")
+    await expect(model).to_be_visible()
+    await expect(page.get_by_role("checkbox", name="手動リセットを推奨する")).to_have_count(0)
 
 
 async def test_failed_refresh_displays_newer_independent_observation(
@@ -353,7 +327,7 @@ async def test_main_navigation_opens_local_usage_without_duplicate_settings_link
     await expect(settings.get_by_role("link", name="利用枠の使用率とリセット権を見る")).to_have_count(0)
     await settings.get_by_role("navigation", name="画面").get_by_role("link", name="利用枠", exact=True).click()
     usage = page.locator("#screen-usage")
-    await expect(usage.get_by_role("checkbox", name="手動リセットを推奨する")).to_be_enabled()
+    await expect(usage.get_by_role("button", name="再取得")).to_be_enabled()
     await expect(usage).not_to_contain_text("fixture-remote-window")
     request.node.user_properties.append(("usage_settings_navigation_seconds", time.monotonic() - navigation_started))
 

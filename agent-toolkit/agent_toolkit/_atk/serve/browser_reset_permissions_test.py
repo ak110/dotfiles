@@ -1,9 +1,7 @@
-import asyncio
-
 import pytest
-from playwright.async_api import Route, expect
+from playwright.async_api import expect
 
-from agent_toolkit._atk import config, config_settings, usage_refresh
+from agent_toolkit._atk import config, usage_refresh
 from agent_toolkit._atk.serve import settings_routes
 from agent_toolkit._atk.serve.browser_support_test import (  # noqa: F401  # pylint: disable=unused-import
     _browser_fixture,
@@ -23,8 +21,7 @@ def isolate_settings(monkeypatch, tmp_path):
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_usage_reset_settings_save_explicitly_and_read_back(screen_harness: _ScreenHarness) -> None:
-    label = "手動リセットを推奨する"
+async def test_usage_does_not_offer_claude_reset_controls(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
     await page.goto(screen_harness.base_url + "/usage")
     usage = page.locator("#screen-usage")
@@ -33,17 +30,8 @@ async def test_usage_reset_settings_save_explicitly_and_read_back(screen_harness
     async with page.expect_response(lambda response: response.url.endswith("/api/usage/refresh")) as pending:
         await refresh.click()
     assert (await pending.value).ok
-    checkbox = usage.get_by_role("checkbox", name=label)
-    form = checkbox.locator("..")
-    key = "claude_auto_reset"
-    await expect(checkbox).not_to_be_checked()
-    await checkbox.check()
-    assert config_settings.load_config().get(key) is None
-    await form.get_by_role("button", name="保存").click()
-    await expect(form.get_by_role("status")).to_contain_text("保存しました")
-    await page.reload()
-    await expect(checkbox).to_be_checked()
-    assert config_settings.load_config()[key] == "true"
+    await expect(usage.get_by_role("checkbox", name="手動リセットを推奨する")).to_have_count(0)
+    await expect(usage.get_by_role("button", name="リセット権を登録")).to_have_count(0)
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -53,105 +41,6 @@ async def test_settings_does_not_offer_any_reset_controls(screen_harness: _Scree
     await expect(page.get_by_role("navigation", name="設定の分類")).to_be_visible()
     settings = page.locator("#settings-content")
     await expect(settings.get_by_label("手動リセットを推奨する")).to_have_count(0)
-
-
-@pytest.mark.asyncio(loop_scope="session")
-async def test_failed_save_shows_reason_without_changing_other_setting(screen_harness: _ScreenHarness) -> None:
-    page = screen_harness.page
-
-    async def fail_save(route: Route) -> None:
-        await route.fulfill(status=400, json={"error": "共有先へ書き込めません"})
-
-    await page.route("**/api/usage/reset-setting", fail_save)
-    await page.goto(screen_harness.base_url + "/usage")
-    claude = page.get_by_label("手動リセットを推奨する")
-    await claude.check()
-    await claude.locator("..").get_by_role("button", name="保存").click()
-    await expect(claude.locator("..").get_by_role("status")).to_contain_text("共有先へ書き込めません")
-    await expect(claude).to_be_enabled()
-    assert "claude_auto_reset" not in config_settings.load_config()
-
-
-@pytest.mark.asyncio(loop_scope="session")
-async def test_saved_setting_stays_saved_when_observation_needs_retry(screen_harness: _ScreenHarness) -> None:
-    page = screen_harness.page
-    await page.route(
-        "**/api/usage/reset-setting",
-        lambda route: route.fulfill(
-            json={
-                "reset_settings": {"claude": {"enabled": True}},
-                "observation_error": "利用枠を読み取れません。利用枠の観測を再取得してください。",
-            }
-        ),
-    )
-    await page.goto(screen_harness.base_url + "/usage")
-    choice = page.get_by_role("checkbox", name="手動リセットを推奨する")
-    form = choice.locator("..")
-    await choice.check()
-    await form.get_by_role("button", name="保存").click()
-    await expect(form.get_by_role("status")).to_have_text("保存しました。")
-    banner = page.locator("#update-status")
-    await expect(banner).to_contain_text("利用枠を読み取れません")
-    await expect(banner.get_by_role("button", name="再取得")).to_be_visible()
-
-
-@pytest.mark.parametrize("width", [1280, 390])
-@pytest.mark.asyncio(loop_scope="session")
-async def test_reset_save_keeps_keyboard_in_the_setting(screen_harness: _ScreenHarness, width) -> None:
-    engine, label = "claude", "手動リセットを推奨する"
-    page = screen_harness.page
-    await page.set_viewport_size({"width": width, "height": 900})
-    started = asyncio.Event()
-    release = asyncio.Event()
-    writes = []
-
-    async def fail_once(route: Route) -> None:
-        writes.append(route.request.post_data_json)
-        if len(writes) == 1:
-            started.set()
-            await release.wait()
-            await route.fulfill(status=400, json={"error": "共有先へ書き込めません"})
-        else:
-            await route.continue_()
-
-    await page.route("**/api/usage/reset-setting", fail_once)
-    await page.goto(screen_harness.base_url + "/usage")
-    choice = page.get_by_role("checkbox", name=label)
-    form = choice.locator("..")
-    save = form.get_by_role("button", name="保存")
-    status = form.get_by_role("status")
-    await choice.press("Space")
-    await page.keyboard.press("Tab")
-    await expect(save).to_be_focused()
-    await page.keyboard.press("Enter")
-    try:
-        await asyncio.wait_for(started.wait(), 5)
-        progress = form.get_by_role("progressbar", name="保存中")
-        await expect(progress).to_be_in_viewport()
-        assert await progress.evaluate("""node => [
-          node.closest('[role="status"]').textContent.trim(),
-          getComputedStyle(node, '::before').borderTopStyle,
-          node.closest('form').querySelector('input[type="checkbox"]').matches(':disabled'),
-        ]""") == ["", "solid", True]
-        await expect(status).to_be_focused(timeout=1000)
-        await expect(status).to_be_in_viewport()
-        await page.keyboard.press("Enter")
-        await expect(save).to_be_disabled()
-    finally:
-        release.set()
-    await expect(status).to_contain_text("共有先へ書き込めません")
-    await expect(progress).to_have_count(0)
-    await expect(status).to_be_in_viewport()
-    await expect(choice).to_be_checked()
-    await expect(choice).to_be_focused()
-    assert f"{engine}_auto_reset" not in config_settings.load_config()
-    await page.keyboard.press("Tab")
-    await expect(save).to_be_focused()
-    await page.keyboard.press("Enter")
-    await expect(status).to_contain_text("保存しました")
-    await expect(status).to_be_focused()
-    await expect(status).to_be_in_viewport()
-    assert writes == [{"engine": engine, "enabled": True}] * 2
 
 
 @pytest.mark.parametrize("remote", [False, True])

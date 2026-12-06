@@ -550,10 +550,9 @@ class _SessionOutput:
             return
         if not isinstance(event, dict):
             return
-        if usage_refresh.enabled():
-            usage_refresh.record_claude_event(event.get("rate_limit_info"))
-            if isinstance(report := event.get("usage_report"), dict):
-                usage_refresh.record_claude_report(report)
+        usage_refresh.record_claude_event(event.get("rate_limit_info"))
+        if isinstance(report := event.get("usage_report"), dict):
+            usage_refresh.record_claude_report(report)
         conversation = _antigravity.event_session_id(event)
         if conversation is not None and conversation != self.thread_id:
             self.thread_id = conversation

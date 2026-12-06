@@ -9,7 +9,6 @@ import pytest
 
 from agent_toolkit._agents_server import codex, state
 from agent_toolkit._agents_server import compaction_metrics as subject
-from agent_toolkit._atk import usage_refresh
 from agent_toolkit._common import state_paths
 
 
@@ -109,7 +108,6 @@ async def test_notifications_record_only_completed_compaction(
 async def test_optional_measurement_failures_preserve_codex_completion(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    monkeypatch.setattr(usage_refresh, "enabled", lambda: True)
 
     def fail_record(*_args: object) -> None:
         raise OSError("観測先へ保存できない")

@@ -53,7 +53,7 @@ async def _current_service_tier(
     auth_observed_at: datetime.datetime | None = None,
 ) -> codex_fast_mode.FastTier:
     """現在の接続とアカウントから、Codexに送る速度の候補を得る。  pyfltr: allow-comment"""
-    mode = await run_file_operation(_atk_config.resolve_mutable_setting, "codex_fast_mode")
+    mode = await run_file_operation(_atk_config.resolve_for_current_account, "codex_fast_mode")
     if mode == "auto":
         decision = await codex_fast_mode.auto_service_tier(
             request,

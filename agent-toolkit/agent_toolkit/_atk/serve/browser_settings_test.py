@@ -221,9 +221,9 @@ async def test_settings_shows_supported_keys_and_saves_with_cli_validation(
         config_settings.MUTABLE_KEY_DEFAULTS.keys()
         - {
             "repositories",
-            "claude_auto_reset",
             "progress_report_argv",
             "progress_report_minutes",
+            "account_settings",
         }
         - config_settings.PAYG_BUDGET_KEYS
     )
@@ -460,6 +460,42 @@ async def test_settings_host_scope_and_native_deadline(
     await page.get_by_role("navigation", name="設定の分類").get_by_text("利用枠", exact=True).click()
     for key in ("usage_reset_permissions", "codex_auto_reset", "claude_auto_reset"):
         await expect(page.locator(f'[data-setting="{key}"]')).to_have_count(0)
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_settings_show_which_accounts_have_their_own_values(
+    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "config"))
+    config.save_mutable_settings(
+        {
+            "claude_worker_quota_guard": "false",
+            "account_settings": json.dumps({"claude:mail-a": {"claude_worker_quota_guard": "true"}}),
+        }
+    )
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    await page.goto(screen_harness.base_url + "/settings")
+    await page.get_by_role("navigation", name="設定の分類").get_by_text("利用枠", exact=True).click()
+    guard = page.locator('[data-setting="claude_worker_quota_guard"]')
+    margin = page.locator('[data-setting="claude_worker_quota_margin_percent"]')
+    await expect(margin).to_be_visible()
+    await expect(guard.locator(".settings-account-badge")).to_have_text("アカウント別の値あり（1件）")
+    await expect(margin.locator(".settings-account-badge")).to_be_hidden()
+    await _open_setting(guard)
+    details = guard.locator(".settings-setting-details")
+    await expect(details).to_contain_text(
+        "アカウントごとの値がある: claude:mail-aは有効。この値は、行の無いアカウントに適用される。"
+    )
+    await expect(details.get_by_role("link", name="利用枠画面のアカウントの設定")).to_have_attribute(
+        "href", re.compile("/usage$")
+    )
+    await expect(guard.locator(".setting-description")).not_to_contain_text("（アカウントごとの値は")
+    await _open_setting(page.locator('[data-setting="codex_usage_limit_wait"]'))
+    await expect(page.locator('[data-setting="codex_usage_limit_wait"] .settings-setting-details')).to_contain_text(
+        "アカウントごとの値は無い。この値は全てのアカウントに適用される。"
+    )
 
 
 class _FakeRemotes:
@@ -789,3 +825,45 @@ async def test_closed_items_are_one_line_and_descriptions_are_hidden(
     await expect(item.locator("summary .settings-current-values")).to_be_hidden()
     await expect(item.locator("summary .settings-row-label")).to_be_visible()
     await _screenshot(page, f"settings-item-open-{width}")
+
+
+@pytest.mark.parametrize("width", [1280, 320])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_account_badge_keeps_setting_names_whole_on_narrow_screens(
+    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, width: int
+) -> None:
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "config"))
+    table = {"claude:mail-a": {key: "true" for key in ("claude_worker_quota_guard",)}}
+    table["claude:mail-a"]["claude_usage_limit_wait"] = "always"
+    config.save_mutable_settings({"account_settings": json.dumps(table)})
+    page = screen_harness.page
+    await page.set_viewport_size({"width": width, "height": 900})
+    await page.goto(screen_harness.base_url + "/settings")
+    if width == 320:
+        await page.get_by_label("分類", exact=True).select_option("usage")
+    else:
+        await page.get_by_role("navigation", name="設定の分類").get_by_text("利用枠", exact=True).click()
+    for key in ("claude_worker_quota_guard", "claude_usage_limit_wait"):
+        summary = page.locator(f'[data-setting="{key}"] > summary')
+        await playwright.async_api.expect(summary.locator(".settings-account-badge")).to_be_visible()
+        measured = await summary.evaluate(
+            """node => {
+              const name = node.querySelector(".settings-row-label").getBoundingClientRect();
+              const badge = node.querySelector(".settings-account-badge").getBoundingClientRect();
+              const lineHeight = parseFloat(getComputedStyle(node.querySelector(".settings-row-label")).lineHeight);
+              const row = node.getBoundingClientRect();
+              return {
+                lines: Math.round(name.height / lineHeight),
+                share: name.width / row.width,
+                below: badge.top >= name.bottom - 1,
+                right: badge.right <= row.right + 0.5,
+              };
+            }"""
+        )
+        assert measured["lines"] <= 2, measured
+        assert measured["right"]
+        if width == 320:
+            assert measured["share"] > 0.6, measured
+            assert measured["below"]
+    await _screenshot(page, f"settings-account-badge-{width}")

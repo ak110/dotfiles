@@ -57,6 +57,10 @@
   font-variant-numeric: tabular-nums;
 }
 #settings-content details[open] > summary > .settings-current-values { display: none; }
+#settings-content .settings-account-badge {
+  flex: none;
+  white-space: nowrap;
+}
 #settings-content .settings-draft-state {
   flex: none;
   inline-size: .5rem;
@@ -193,5 +197,12 @@
     padding-inline-start: var(--space-5);
     overflow-wrap: anywhere;
     text-align: start;
+  }
+  #settings-content .settings-account-badge {
+    box-sizing: border-box;
+    flex: 1 0 100%;
+    order: 4;
+    padding-inline-start: var(--space-5);
+    white-space: normal;
   }
 }

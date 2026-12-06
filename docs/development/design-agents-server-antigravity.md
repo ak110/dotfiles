@@ -51,7 +51,7 @@ ACPへの移行前に、`AntigravityManager.start`から旧`agy -p`を5工程す
 | --- | --- | --- | --- | --- |
 | `execute` | `agy:gemini-4-neon/medium` | `delegate` | `README.md`の1行目確認（`exec`相当） | `completed`（16.2s） |
 | `review` | `agy:gemini-4-neon/medium` | `delegate` | `codex_reserve.py`の`threshold`確認（`exec-review`相当） | `completed`（26.1s） |
-| `review_fast` | `agy:gemini-4-hydrogen/medium` | `delegate` | `claude_quota_guard.py`の`THRESHOLD_PERCENT`確認 | `completed`（12.3s） |
+| `review_fast` | `agy:gemini-4-hydrogen/medium` | `delegate` | `claude_quota_guard.py`の閾値確認 | `completed`（12.3s） |
 | `chores` | `agy:gemini-4-neon/medium` | `delegate` | `config_settings.py`の`claude_worker_quota_guard`確認 | `completed`（22.2s） |
 | `chores_fast` | `agy:gemini-4-hydrogen/medium` | `explore` | `AGENTS.md`の1行目確認 | `completed`（13.0s） |
 

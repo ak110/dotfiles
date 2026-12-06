@@ -238,12 +238,7 @@ async def select(
         active_id = quota_workspace or codex_fast_mode.workspace_id(auth)
         snapshot_id = usage.get("accountId")
         if snapshot_id is None or active_id is not None and snapshot_id == active_id:
-            if (
-                usage
-                and quota_workspace is None
-                and (tracked is None or (current_pair and usage_matches_account(auth, usage)))
-                and usage_refresh.enabled()
-            ):
+            if usage and quota_workspace is None and (tracked is None or (current_pair and usage_matches_account(auth, usage))):
                 await run_file_operation(
                     usage_refresh.record_codex,
                     usage,

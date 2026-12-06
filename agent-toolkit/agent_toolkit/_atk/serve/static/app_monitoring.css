@@ -68,40 +68,7 @@
 .metric-reading { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .usage-host-notices { grid-column: 1 / -1; }
 .usage-host-notices > p { margin-block: 0 var(--space-2); }
-.usage-account-notice { display: flex; align-items: center; gap: var(--space-2); margin-block-end: var(--space-2); }
-.usage-account-notice > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.usage-account-notice-close {
-  display: inline-grid;
-  flex: 0 0 2.75rem;
-  width: 2.75rem;
-  height: 2.75rem;
-  padding: 0;
-  place-items: center;
-  border-color: transparent;
-  color: inherit;
-  background: transparent;
-  font-size: var(--font-size-icon);
-  line-height: var(--line-height-icon);
-}
 .usage-official-links { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); margin-block-end: var(--space-2); }
-.usage-reset-rights { margin: 0 0 var(--space-2); padding: 0; list-style: none; }
-.usage-reset-rights > li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  padding-block: var(--space-1);
-}
-.usage-reset-right-form {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: end;
-  gap: var(--space-2) var(--space-3);
-  margin-block-end: var(--space-3);
-}
-.usage-reset-right-form .settings-field { margin-block: 0; }
-.usage-reset-right-form input[type="number"] { inline-size: 8ch; }
-.usage-reset-right-form > p { flex-basis: 100%; margin: 0; }
 .metric-quota-group > h4 { margin-block: var(--space-3) var(--space-1); }
 .metric-quota-group > .metric-row { padding-block: var(--space-2); }
 .metric-quota-group > .metric-row > h5 { margin-block: 0 var(--space-1); }
@@ -169,6 +136,54 @@
   padding-block-start: var(--space-3);
 }
 .metric-recovery :is(h4, p, dl) { margin-block: 0; }
+.account-settings {
+  border-block-start: 1px solid var(--color-border);
+  padding-block-start: var(--space-3);
+}
+.account-settings-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-2);
+  min-block-size: var(--space-4);
+  cursor: pointer;
+}
+.account-settings-summary > * { overflow-wrap: anywhere; }
+.account-settings-summary::before {
+  content: "▸";
+  margin-inline-end: var(--space-1);
+}
+.account-settings[open] > .account-settings-summary::before { content: "▾"; }
+.account-settings[open] .account-settings-values { display: none; }
+.account-settings-title { font-weight: var(--weight-label); }
+.account-setting {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-1);
+  margin-block-start: var(--space-3);
+}
+.account-setting label { font-weight: var(--weight-label); overflow-wrap: anywhere; }
+.account-setting :is(input, select) {
+  box-sizing: border-box;
+  font: inherit;
+  inline-size: 100%;
+}
+.account-setting-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.account-setting :is(.account-setting-hint, .account-setting-origin, .account-setting-status) {
+  margin-block: 0;
+  overflow-wrap: anywhere;
+}
+.account-setting-status:empty { display: none; }
+@media (width >= 40rem) {
+  .account-setting {
+    grid-template-columns: minmax(10rem, 1fr) 17rem auto;
+    align-items: center;
+    column-gap: var(--space-2);
+  }
+  .account-setting :is(.account-setting-hint, .account-setting-origin, .account-setting-status) {
+    grid-column: 1 / -1;
+  }
+}
 .metric-recovery h4:not(:first-child) { margin-block-start: var(--space-2); }
 .metric-evidence summary,
 .agent-action-detail summary { min-block-size: var(--space-4); }

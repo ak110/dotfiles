@@ -39,14 +39,18 @@
 - Claude週次枠のペース保護は、端末ごとの設定`claude_worker_quota_guard`（初期値`true`）が有効な環境で働く。
   新規のClaudeサブスク委譲を、対話セッションを含めて一律に警告付きで抑制する（2026年11月30日、ユーザー回答）。
   端末ごとの入切は、Claudeのリセット権を使う週にペース保護を切にして上限まで使うための設定である（2026年12月2日、ユーザー発話）。
-  抑制するのは、Claudeの週次全体枠の残り時間ペースでの見込み使用率が90%を超えた時、または到達済み（`reached`）の時である（10%のマージンを置き、リセット直前の100%付近で止まらないようにするため。2026年12月2日、ユーザー発話）。
+  抑制するのは、Claudeの週次全体枠の残り時間ペースでの見込み使用率が閾値（100から余裕幅を引いた値）を超えた時、または到達済み（`reached`）の時である（余裕幅の既定は10%で、リセット直前の100%付近で止まらないようにするため。2026年12月2日、ユーザー発話）。
+  余裕幅は端末ごとの設定`claude_worker_quota_margin_percent`（0以上100未満）で変えられる（2026年12月6日、ユーザー発話）。
+  5時間枠では抑制しない（同日、ユーザー発話）。
+  2026年12月3日に加えた5時間枠の保護は、ユーザーの要件ではなく起票時の対策だったため撤去した。
+  上限に達した後は`claude_usage_limit_wait`で解除まで待つ。
   リセット予定時刻を過ぎた観測では止めず、古い観測は取り直してから判定する。
   エージェントが急ぎのバグ修正などで続行すべきと判断できる余地を残すため、`start`の`claude_quota_override`（理由文字列）で1回だけ回避できる。
 - 対話Claude CodeのCode Modeは共有設定`claude_code_mode`（既定`true`）で制御し、仕事環境など従量課金APIを使う環境では`false`にして無効化できる。
   `payg`接続での`process-loop`起動時は自動で無効にする（2026年11月30日、ユーザー要望）。
 - 接続先・資格情報・従量課金の週次予算・Claude週次ペース保護の入切は、private-notesで共有せずホストごとの設定に置く。
   対象は`claude_credits_env`・`claude_payg_env`・`weekly_research_x_env`・`codex_payg_provider`である。
-  従量課金予算2キー（`claude_payg_weekly_budget_usd`・`codex_payg_weekly_budget_usd`）と`claude_worker_quota_guard`も同じくホストごとの設定とする。
+  従量課金予算2キー（`claude_payg_weekly_budget_usd`・`codex_payg_weekly_budget_usd`）と`claude_worker_quota_guard`・`claude_worker_quota_margin_percent`も同じくホストごとの設定とする。
   別のアカウントのサブスクリプションで動かすホストへ同じAPIキーや接続先・保護設定が適用されることを避けるためである（2026年12月1日・12月2日、ユーザーの発話）。
 - 複数ホストで同じ従量課金アカウントを使う場合は、ホストごとの設定`claude_payg_account`・`codex_payg_account`に同じ名前を付け、1つの枠として判定する（2026年12月6日、ユーザーの要望）。
   アカウントの同一性はAPIキーから推測せず、ユーザーが付けた名前で判定する（既定の空文字列はそのホストだけの枠）。
@@ -62,6 +66,15 @@
   今週一度も取得できていないホストは合算から除いてその旨を示し、そのホストの停止だけで全ホストを止めない。
   合算するのは`remote_hosts`に同じ名前のホストを登録したホストだけであり、登録していないホストは自ホストの使用額だけで判定する。
   atk serveの利用枠の画面は、表示しているホストから参照できるアカウントだけを示す。
+- 利用枠に結び付く5つの設定は、アカウントごとの値を共有設定`account_settings`の表に置ける（2026年12月6日、ユーザーが対象を選んだ）。
+  対象のうちClaudeのアカウントは`claude_worker_quota_guard`・`claude_worker_quota_margin_percent`・`claude_usage_limit_wait`である。
+  Codexのアカウントは`codex_usage_limit_wait`・`codex_fast_mode`である。
+  表のキーは`claude:<account_key>`と`codex:<codex_account>`で、どちらも端末をまたいで一致する識別子である。
+  観測できない・代替の識別子（`unknown`始まり、`local`始まり）は行のキーにしない。
+  解決順は、環境変数、一時指定、アカウントの行、端末の保存値、共有設定の値、既定値である。
+  アカウントが分からない時は表を引かず、従来どおり解決する。
+  端末の保存値は移行せず、行の無いアカウントに効く値として残す。
+  資格情報を持つ`claude_credits_env`・`claude_payg_env`、使用額をアカウント別に集計していない従量課金の週次予算、`config.toml`に結び付く`codex_payg_provider`などは対象にしない。
 
 ## 工程別モデル設定とエンジン順の考え方
 

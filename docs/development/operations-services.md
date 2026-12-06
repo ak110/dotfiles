@@ -132,7 +132,7 @@ Linuxの端末では、設定`process_loop_service`（端末ごと、初期値`f
   サービスの操作から設定の書き込みまでを状態ディレクトリの`process-loop/service.lock`で排他し、画面・CLI・SSH先の保存が重なった時は後の保存を待たずに拒否する。
   1回の保存は復元を含めて`SAVE_SECONDS`（300秒）で打ち切り、SSH先の保存はその上限に余裕を足して待つ。
   SSH先のホストでは、SSH先の`atk config update`が同じ処理を通り、失敗の理由と次の操作が設定画面へ届く。
-- 設定は環境変数`AGENT_TOOLKIT_CONFIG_PROCESS_LOOP_SERVICE`で上書きしない（`claude_auto_reset`と同じ扱い）。
+- 設定は環境変数`AGENT_TOOLKIT_CONFIG_PROCESS_LOOP_SERVICE`で上書きしない。
   保存と連動しない値のために、サービスの状態と画面の表示がずれるのを防ぐ。
 - 有効にする時は、ユーザーのsystemdに接続できることを最初に確かめ、接続できなければlingerやunitを変えずに拒否する。
 - 有効にする時は、端末から起動した監督が稼働していれば拒否する。

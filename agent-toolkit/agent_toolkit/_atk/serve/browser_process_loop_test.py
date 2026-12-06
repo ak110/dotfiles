@@ -221,18 +221,14 @@ async def test_status_updates_at_boundary_without_new_utterances(
     monkeypatch.setattr(process_loop_status, "clock", lambda: now)
     monkeypatch.setattr(judgment, "lanes", lambda _owner: frozenset(lanes))
 
-    def readings(*, now: float):
-        window = {"observed_at": now, "resets_at": now + 60}
-        return (window, usage_forecast.Forecast("sufficient", percent=40)), (
-            window,
-            usage_forecast.Forecast("sufficient", percent=99),
-        )
+    def reading(*, now: float):
+        return {"observed_at": now, "resets_at": now + 60}, usage_forecast.Forecast("sufficient", percent=99)
 
-    monkeypatch.setattr(process_loop_status.claude_quota_guard, "observed_pacing", readings)
-    resolve = process_loop_status.config.resolve_mutable_setting
+    monkeypatch.setattr(process_loop_status.claude_quota_guard, "observed", reading)
+    resolve = process_loop_status.config.resolve_for_current_account
     monkeypatch.setattr(
         process_loop_status.config,
-        "resolve_mutable_setting",
+        "resolve_for_current_account",
         lambda key: "true" if key == "claude_worker_quota_guard" else resolve(key),
     )
     monkeypatch.setattr(
@@ -294,7 +290,7 @@ async def test_status_updates_at_boundary_without_new_utterances(
         await expect(status).to_contain_text("ready 0件、保留 1件、処理中 0件")
         await expect(status).to_contain_text("対象が重なる")
         await expect(status).to_contain_text("現在のレーン構成")
-        await expect(status).to_contain_text("停止：5時間枠のペース保護")
+        await expect(status).to_contain_text("停止：週次枠の保護")
         await expect(status).to_contain_text("Claude・予算内の従量課金")
         await expect(status).not_to_contain_text("Claude・サブスクリプション")
         await expect(status).to_contain_text("1本")

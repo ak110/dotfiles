@@ -52,7 +52,7 @@
 ### 候補列と設定の確認・変更
 
 - 値の確認と変更は`atk config`の各サブコマンド（`--help`）で行う。
-- モデル・従量課金予算・Code Mode・`claude_worker_quota_guard`を書き換える操作（`atk config set`、`engine-order <名前>`、一時指定の保存・解除、`atk config update`）は、ユーザーが変更を指示した時だけ行う。
+- モデル・従量課金予算・Code Mode・`claude_worker_quota_*`・`account_settings`を書き換える操作（`atk config set`、`engine-order <名前>`、一時指定の保存・解除、`atk config update`）は、ユーザーが変更を指示した時だけ行う。
   Claude Codeでは直前に確認し、確認を出せないホストではユーザーに端末か設定画面での操作を依頼する。
 - Codexの系列名`astra`・`sol`・`terra`・`luna`は、起動時に同じ系列の最新の完全IDへ解決される。
 - 利用上限による拒否では、待つことを理由に候補やモデルを切り替えない（report-to-userスキル、`agent-toolkit:delegate/references/delegation-recovery.md`「代替起動」）。

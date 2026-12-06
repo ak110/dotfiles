@@ -345,45 +345,45 @@ def _assert_stops_only_subscription(line: str) -> None:
     assert "他の候補" in rest and "従量課金" in rest and "止めない" in rest
 
 
-def test_usage_output_includes_claude_quota_guards(
+def test_usage_output_includes_claude_quota_guard(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     now = 2_000_000_000
     monkeypatch.setattr(config_usage.time, "time", lambda: now)
     usage_settings.record_metadata("claude", {"account": "account", "contract": "max"})
-    for stamp, used in ((now - 900, 30), (now, 50)):
-        usage_observation.observe(
-            [usage_observation.QuotaWindow("claude", "account", "session", used, now + 3600, stamp, contract="max")],
-            setting_signature="unknown",
-            active_seconds=0,
-        )
+    usage_observation.observe(
+        [
+            usage_observation.QuotaWindow("claude", "account", "session", 50, now + 3600, now, contract="max"),
+            usage_observation.QuotaWindow("claude", "account", "weekly_all", 42.5, now + int(3.5 * 86400), now, contract="max"),
+        ],
+        setting_signature="unknown",
+        active_seconds=0,
+    )
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_WORKER_QUOTA_GUARD", "true")
     assert _main(tmp_path, "config", "usage") == 0
     lines = capsys.readouterr().out.splitlines()
-    for label in ("Claude 週次のペース保護", "Claude 5時間枠のペース保護"):
-        guard_line = next(line for line in lines if line.startswith(label))
-        assert "有効" in guard_line and "90%" in guard_line
-
-        assert ("現在停止中" in guard_line) == ("5時間枠" in label)
-        _assert_stops_only_subscription(guard_line)
-    assert "上限に達する見込み" in guard_line
+    assert not any(line.startswith("Claude 5時間枠のペース保護") for line in lines)
+    guard_line = next(line for line in lines if line.startswith("Claude 週次のペース保護"))
+    assert "有効" in guard_line and "閾値=90%" in guard_line and "現在停止中" not in guard_line
+    _assert_stops_only_subscription(guard_line)
     _assert_stops_only_subscription(next(line for line in lines if line.startswith("Codex 週次の取り置き")))
 
     assert _main(tmp_path, "config", "usage", "--json") == 0
     payload = json.loads(capsys.readouterr().out)
-    for key in ("claude_weekly_quota_guard", "claude_five_hour_quota_guard"):
-        assert payload[key]["enabled"] is True
-        assert payload[key]["threshold"] == 90
-
-    assert payload["claude_five_hour_quota_guard"]["blocked"] is True
+    assert "claude_five_hour_quota_guard" not in payload
+    assert payload["claude_weekly_quota_guard"]["enabled"] is True
+    assert payload["claude_weekly_quota_guard"]["threshold"] == 90
     assert payload["claude_weekly_quota_guard"]["blocked"] is False
+
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_WORKER_QUOTA_MARGIN_PERCENT", "20")
+    assert _main(tmp_path, "config", "usage") == 0
+    guard_line = next(line for line in capsys.readouterr().out.splitlines() if line.startswith("Claude 週次のペース保護"))
+    assert "閾値=80%" in guard_line and "現在停止中" in guard_line
 
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_WORKER_QUOTA_GUARD", "false")
     assert _main(tmp_path, "config", "usage") == 0
-    lines = capsys.readouterr().out.splitlines()
-    for label in ("Claude 週次のペース保護", "Claude 5時間枠のペース保護"):
-        guard_line = next(line for line in lines if line.startswith(label))
-        assert "無効" in guard_line and "現在停止中" not in guard_line
+    guard_line = next(line for line in capsys.readouterr().out.splitlines() if line.startswith("Claude 週次のペース保護"))
+    assert "無効" in guard_line and "現在停止中" not in guard_line
 
 
 @pytest.mark.parametrize(
@@ -481,18 +481,3 @@ def test_usage_display_snapshot_merges_accounts_without_exposing_identifiers() -
         "session",
         "weekly_scoped",
     }
-
-
-def test_claude_reset_right_is_added_for_this_account_and_removed_by_id() -> None:
-    usage_settings.record_metadata("claude", {"account": "example-claude", "contract": "max"})
-    config.update_settings(
-        {"action": "claude-reset-right", "operation": "add", "count": 1, "until": "2030-12-16T13:59:00+09:00"}
-    )
-    (entry,) = usage_settings.read_settings()["claude_reset_inventory"]
-    assert entry["account"] == "example-claude" and entry["scope"] == "weekly_all" and entry["count"] == 1
-    with pytest.raises(ValueError, match="今より後"):
-        config.update_settings(
-            {"action": "claude-reset-right", "operation": "add", "count": 1, "until": "1970-01-01T00:00:00Z"}
-        )
-    config.update_settings({"action": "claude-reset-right", "operation": "remove", "id": entry["id"]})
-    assert usage_settings.read_settings()["claude_reset_inventory"] == []

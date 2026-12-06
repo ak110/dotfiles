@@ -421,6 +421,12 @@ async def test_codex_usage_limit_without_connection_advances_to_next_engine(
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "0")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_WEEKLY_BUDGET_USD", "0")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL", "codex:gpt-6-sol/medium,claude:test/medium")
+
+    async def no_reserve_check(_model_type: str | None) -> None:
+        return None
+
+    # 利用上限の観測は常に記録されるため、週次の取り置きが先に止めず、利用上限の除外理由を確かめる。 pyfltr: allow-comment
+    monkeypatch.setattr("agent_toolkit._agents_server.codex_weekly_reserve.check_start", no_reserve_check)
     clients: list[_UsageLimitedCodexClient] = []
     for _ in range(2):
         async with manager.AgentsServerManager(None) as current, codex.AppServerManager(current.sessions) as limited:

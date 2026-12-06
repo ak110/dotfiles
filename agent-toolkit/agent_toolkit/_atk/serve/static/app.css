@@ -464,6 +464,9 @@ h1, h2, h3, p { overflow-wrap: anywhere; }
   border-radius: var(--radius-medium);
   background: var(--color-surface);
 }
+@media (width < 40rem) {
+  .metric-section { padding-inline: var(--space-2); }
+}
 .metric-provider {
   display: flex;
   flex-wrap: wrap;

@@ -222,6 +222,8 @@ async def test_usage_limit_api_migration_and_cold_resume(
 ) -> None:
     configure_claude_payg(monkeypatch, "# 接続\nexport ANTHROPIC_AUTH_TOKEN='dummy-secret'\nCUSTOM_API_NAME=\"one=two\"\n")
     monkeypatch.setattr(server_manager, "START_AVAILABILITY_TIMEOUT", 0.01)
+    # 利用上限の通知は常に観測へ記録され、週次枠の保護が新規起動を止める。移行の確認には使わない。 pyfltr: allow-comment
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_WORKER_QUOTA_GUARD", "false")
     options_seen: list[Any] = []
     settings_seen: list[str] = []
     clients: list[FakeClaudeClient] = []
