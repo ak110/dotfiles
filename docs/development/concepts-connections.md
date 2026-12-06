@@ -63,6 +63,18 @@
   この配置を持つ`codex-balanced`を初期値と同じにする。
   2026年12月2日の初版は、agyの5時間枠を使い切る方向で`execute`・`chores`・`chores_fast`の先頭にagyを置き、`review`・`review_fast`の先頭をClaudeとしていた。
 - `execute_model`は3エンジンとも`medium`、軽い工程（`review_fast`・`chores_fast`）のagy候補は`gemini-4-hydrogen`を使う（同日、ユーザー発話）。
+- Codexの利用枠を優先して消費するため、2026年11月30日にCodex候補の推論量を一段上げた（`execute`を`codex:sol/high`、`chores`を`codex:sol/medium`、`chores_fast`を`codex:luna/medium`）。
+  変更時はCodexの週次枠が0%で担当を起動できず、ユーザーの判断で先に統合し、起動の確認は枠のリセット（2026年12月5日21:42 JST）の後に行った。
+  - `chores`: 2026年12月6日、役割文書を持つ`similar-review`を`codex:sol/medium`（`gpt-6.2-sol`、`medium`）で起動し、作業ツリーで`execute_model`の古い既定値を述べた記述を探させた。
+    最初の応答で返却形式どおりに完了した（該当0行、非該当15行）。
+    起動したホストの保存済みの`chores_model`は上げる前の`codex:sol/low`だったため、このWIの指定を根拠に工程の候補を上書きして起動した。
+  - `chores_fast`: 同日、`codex:luna/medium`（`gpt-6-luna`、`medium`）で`explore`の担当を起動し、`chores_model`・`chores_fast_model`の初期値と、その値を確かめるテストを調べさせた。
+    最初の応答で返却形式どおりに完了した。
+    `chores_fast`を工程に持つ現行の役割文書は無く（`launch_prompts.py`の`pick-wi-explain`は旧形式の読取互換だけ）、この工程を使うのは`explore`・`shell`の軽量起動のため、`explore`で確かめた。
+  - `execute`: 2026年12月2日の上の発話で初期値が`codex:sol/medium`（上げる前と同じ値）へ戻った。
+    上げた候補が初期値に残っていないため、起動の確認は行わなかった。
+  - `orchestrate`と`cli`は確認の対象外とした。
+    `repository-process`は2026年11月30日に撤去され（[design-process-loop-ownership.md](design-process-loop-ownership.md)）、`orchestrate_model`は`atk run-skill`、`cli_model`はprocess-loopの統括という最上位のセッションだけが使い、`agents_server`から起動する役割文書を持つ担当が無いためである（`cli_model`は後に撤去した）。
 - `orchestrate_model`はagyを候補へ補わず、ClaudeとCodexの2エンジン順のまま扱う（2026年12月2日、ユーザー発話）。
 - process-loopの統括CLI用の設定`cli_model`は統括CLIの撤去で使う場所が無くなったため2026年12月6日のユーザー指示で撤去した。
   設定ファイルに残った値は知らない設定キーとして無視する。
