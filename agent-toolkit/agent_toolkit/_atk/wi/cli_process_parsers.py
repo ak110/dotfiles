@@ -43,3 +43,9 @@ def _add_mq_submit_parser(sub: Any) -> None:
     operation.add_argument("--show", metavar="REQUEST_ID", help="受付と同じ実行の処置・未報告を照会する")
     operation.add_argument("--finish", type=pathlib.Path, help="投入専用セッションの要求ごとの結果JSON")
     operation.add_argument("--resume", metavar="REQUEST_ID", help="同じ受付とrun_idの未完了工程を独立監督へ再移管する")
+    operation.add_argument(
+        "--watch",
+        metavar="REQUEST_ID",
+        help="受付の実行が利用上限の解除待ちに入るか、終わるまで待って照会結果を返す",
+    )
+    submit.add_argument("--seen", metavar="WAIT_ID", help="--watchで報告済みの解除待ちの`run.wait.id`。同じ待機では返らない")
