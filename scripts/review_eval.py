@@ -645,6 +645,12 @@ def score(case: _Case, table: pathlib.Path) -> dict[str, Any]:
                 "形式不正は`atk review-table validate <管理表の絶対パス>`で該当行を確かめ、表を直すか取り直す"
             ),
         ) from error
+    # 照合を指定した欄の欠落・空欄を誤指摘なしと数えず、欄を返さない後退を検出する。  pyfltr: allow-comment
+    if missing := sorted({item.field for item in (*case.detect, *case.absent) if item.field and not fields.get(item.field)}):
+        raise ActionableError(
+            f"投入前レビューの返却に照合する欄が無いか空: {table}: {'、'.join(missing)}",
+            next_action="返却契約の欄を欠いた返却として事例を不合格に数え、役割文書の返却形式を確かめる",
+        )
     texts = [f"{row[_LOCATION_COLUMN]}\n{row[_ISSUE_COLUMN]}" for row in rows]
 
     def found(item: _Expectation) -> bool:
