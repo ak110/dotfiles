@@ -10,7 +10,7 @@ import pytest
 from agent_toolkit import atk
 from agent_toolkit._atk import config_settings
 from agent_toolkit._atk.managed_temp import paths as managed_temp_paths
-from agent_toolkit._common import isolated_environment, private_notes, state_paths, storage_locations
+from agent_toolkit._common import dotfiles_mode, isolated_environment, private_notes, state_paths, storage_locations
 
 pytestmark = pytest.mark.windows
 
@@ -63,6 +63,30 @@ def test_storage_root_relocates_every_own_location(tmp_path: pathlib.Path, monke
     monkeypatch.setenv(storage_locations.STORAGE_ROOT_ENV, str(root))
     resolved = _kind_a()
     assert {name: path.is_relative_to(root) for name, path in resolved.items()} == dict.fromkeys(resolved, True)
+
+
+def test_dotfiles_mode_command_writes_only_under_storage_root(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`launch.py`が`atk.main`より先に処理する`atk config set dotfiles_mode`も、ルートの指定に従う。  pyfltr: allow-comment"""
+    root = tmp_path / "storage-root"
+    monkeypatch.setenv(storage_locations.STORAGE_ROOT_ENV, str(root))
+    monkeypatch.setenv(dotfiles_mode.MODE_ENV, "full")
+    monkeypatch.delenv(dotfiles_mode.MODE_ENV)
+    assert dotfiles_mode.dispatch_arguments(["config", "set", "dotfiles_mode", "minimal"]) == 0, capsys.readouterr()
+    written = [path for path in tmp_path.rglob("config.json") if path.is_file()]
+    assert written == [root / "config" / storage_locations.APP_NAME / "config.json"]
+    assert json.loads(written[0].read_text(encoding="utf-8")) == {"dotfiles_mode": "minimal"}
+
+
+def test_dotfiles_mode_command_is_refused_under_test_marker(
+    real_home: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv(dotfiles_mode.MODE_ENV, "full")
+    monkeypatch.delenv(dotfiles_mode.MODE_ENV)
+    assert dotfiles_mode.dispatch_arguments(["config", "set", "dotfiles_mode", "minimal"]) == 2
+    assert "試験中に実ユーザーの保存先を解決しようとした" in capsys.readouterr().err
+    assert not list(real_home.rglob("config.json"))
 
 
 def test_private_notes_variable_overrides_storage_root(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:

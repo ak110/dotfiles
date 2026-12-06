@@ -12,9 +12,6 @@ from agent_toolkit._common import storage_locations
 from scripts.verification_scan_rules import scan_files
 
 _RESOLUTION_MODULE = pathlib.Path(storage_locations.__file__).resolve()
-# `install.sh`・`install.ps1`が依存の導入前に素のPythonで起動するため、解決モジュールをimportできない。  # pyfltr: allow-comment
-# 解決先が`config_dir()`と一致することは`dotfiles_mode_test.py`で確かめる。  # pyfltr: allow-comment
-_STANDALONE_SCRIPTS = frozenset({_RESOLUTION_MODULE.parent / "dotfiles_mode.py"})
 _RESOLVERS = frozenset(
     {
         "home",
@@ -193,7 +190,7 @@ def test_storage_locations_are_resolved_in_one_module() -> None:
     found = [
         item
         for path in scan_files(__file__)
-        if path.resolve() != _RESOLUTION_MODULE and path.resolve() not in _STANDALONE_SCRIPTS
+        if path.resolve() != _RESOLUTION_MODULE
         for item in violations(path.read_text(encoding="utf-8"), path.relative_to(_RESOLUTION_MODULE.parents[1]).as_posix())
     ]
     assert not found, "保存先は`agent_toolkit._common.storage_locations`の関数で解決する:\n" + "\n".join(found)

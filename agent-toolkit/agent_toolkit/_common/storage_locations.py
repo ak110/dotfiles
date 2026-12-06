@@ -18,8 +18,10 @@ SSH先のヘルパーは標準ライブラリと`platformdirs`だけを前提に
 from __future__ import annotations
 
 import functools
+import ntpath
 import os
 import pathlib
+import posixpath
 import sys
 import tempfile
 from collections.abc import Mapping
@@ -232,7 +234,30 @@ def _config_dir() -> pathlib.Path:
         else:
             base = pathlib.Path(env["XDG_CONFIG_HOME"]) if env.get("XDG_CONFIG_HOME") else home() / ".config"
         return (base if base.is_absolute() else caller.cwd / base) / APP_NAME
-    return pathlib.Path(platformdirs.user_config_dir(APP_NAME, appauthor=False))
+    try:
+        return pathlib.Path(platformdirs.user_config_dir(APP_NAME, appauthor=False))
+    except ImportError:
+        # `install.sh`・`install.ps1`は依存の導入前の素のPythonでdotfilesモードを保存する。  # pyfltr: allow-comment
+        # platformdirsを読めないため、同じ規則で求める。  # pyfltr: allow-comment
+        return standard_library_config_dir()
+
+
+def standard_library_config_dir() -> pathlib.Path:
+    """`platformdirs.user_config_dir`と同じ規則で、標準ライブラリだけで求める。  pyfltr: allow-comment
+
+    Windowsは`WIN_PD_OVERRIDE_LOCAL_APPDATA`か既知フォルダーのLocal AppData、
+    それ以外は絶対パスの`XDG_CONFIG_HOME`か既定の配置を使う。
+    """
+    if sys.platform == "win32":
+        override = os.environ.get("WIN_PD_OVERRIDE_LOCAL_APPDATA", "").strip()
+        base = pathlib.Path(override) if ntpath.isabs(override) else known_local_app_data()
+    elif posixpath.isabs(value := os.environ.get("XDG_CONFIG_HOME", "")):
+        base = pathlib.Path(value)
+    elif sys.platform == "darwin":
+        base = home() / "Library" / "Application Support"
+    else:
+        base = home() / ".config"
+    return base / APP_NAME
 
 
 def _data_dir() -> pathlib.Path:
