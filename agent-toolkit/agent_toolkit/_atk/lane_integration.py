@@ -252,13 +252,22 @@ def integrate(args: argparse.Namespace, session_id: str) -> dict[str, typing.Any
                             else ""
                         )
                     )
+            target_head = _lane_records.git(target, "rev-parse", "HEAD")
+            if not args.no_merge and (adoptions := _lane_integration_input.implementation_adoptions(manifest)):
+                missing = sorted(adoptions - _wi_trailers(worktree, reviewed, target_head))
+                if missing:
+                    raise ValueError(
+                        f"統合前の承認HEADにWI: trailerが無い: {', '.join(missing)}。"
+                        "追加commitかrebaseで該当するWI: <ファイル名>を付け、再レビューし、"
+                        "新しいHEADの統合許可を取り直して--reviewed-headにそのOIDを渡す"
+                    )
             state = {
                 "input_digest": digest,
                 "input": identity,
                 "phase": "prepared",
                 "completed": [],
                 "old_head": reviewed,
-                "target_head": _lane_records.git(target, "rev-parse", "HEAD"),
+                "target_head": target_head,
             }
             if integrated_elsewhere:
                 state["reviewed_in_target"] = True
