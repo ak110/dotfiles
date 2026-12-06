@@ -7,8 +7,10 @@ import dataclasses
 import enum
 from typing import Any
 
+from agent_toolkit._common import session_registry_state
+
 USAGE_LIMIT_ERROR_TYPE = "usage_limit"
-TERMINAL_STATUSES = frozenset({"completed", "failed", "interrupted"})
+TERMINAL_STATUSES = session_registry_state.TERMINAL_STATUSES
 
 HELD_RESULT_FINALIZED_KEY = "heldResultFinalized"
 """再開turnの結果ではなく、元の待機表明を確定したときに`error`へ付ける項目名。"""

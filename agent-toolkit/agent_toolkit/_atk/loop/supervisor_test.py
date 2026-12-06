@@ -179,6 +179,55 @@ def test_only_turn_ends_addressed_to_the_supervisor_wake_the_orchestrator(tmp_pa
     assert supervisor.state.ingested == 53
 
 
+def test_rows_other_than_turn_ends_only_advance_the_read_position(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    """監督宛てでも、API再試行の通知や旧版のrunの印など終了でない行では起こさない。  pyfltr: allow-comment"""
+    supervisor, orchestrator = _started(tmp_path, ops)
+    recipient = supervisor.supervisor_id
+    ops.seq = 3
+    ops.entries += [
+        {
+            "seq": 1,
+            "keys": ["api-retry:worker:2026-12-06T00:00:00Z"],
+            "recipient": recipient,
+            "row": {"session_id": "worker", "status": "running"},
+        },
+        {
+            "seq": 2,
+            "keys": ["legacy-run:root.json/run-1:worker", "legacy-run:root.json/run-1"],
+            "recipient": recipient,
+            "row": {"session_id": "worker", "status": "running", "legacy_run": "root.json/run-1"},
+        },
+        {"seq": 3, "keys": ["legacy-run:root.json/run-2"], "recipient": recipient, "row": {"legacy_run": "root.json/run-2"}},
+    ]
+    ops.status[orchestrator] = "completed"
+    supervisor.step(NOW + 10, "gen-1")
+    assert not ops.sent and not supervisor.state.pending
+    assert supervisor.state.ingested == 3
+
+
+def test_turn_ends_with_notices_and_legacy_turn_ends_are_kept(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    supervisor, orchestrator = _started(tmp_path, ops)
+    recipient = supervisor.supervisor_id
+    ops.seq = 2
+    ops.entries += [
+        {
+            "seq": 1,
+            "keys": ["end:worker-a:4:turn-4", "notice:worker-a:n-1"],
+            "recipient": recipient,
+            "row": {"session_id": "worker-a", "status": "completed"},
+        },
+        {
+            "seq": 2,
+            "keys": ["legacy-run:root.json/run-1:worker-b", "legacy-run:root.json/run-1"],
+            "recipient": recipient,
+            "row": {"session_id": "worker-b", "status": "failed", "legacy_run": "root.json/run-1"},
+        },
+    ]
+    ops.status[orchestrator] = "completed"
+    supervisor.step(NOW + 10, "gen-1")
+    assert [_ids(text) for _, text in ops.sent] == [["end-1", "end-2"]]
+
+
 def test_a_restarted_supervisor_neither_loses_nor_repeats(tmp_path: pathlib.Path, ops: FakeOps) -> None:
     supervisor, orchestrator = _started(tmp_path, ops)
     ops.end("worker-a")

@@ -17,7 +17,7 @@ from collections.abc import Iterable, Mapping
 from typing import Any, Literal, Protocol
 
 from agent_toolkit._atk.wi import process_loop_release
-from agent_toolkit._common import display_time
+from agent_toolkit._common import display_time, session_registry_state
 from agent_toolkit._common.atomic_file import atomic_write
 
 HANDOFF_TOKENS = 400_000
@@ -300,7 +300,7 @@ class Supervisor:
         """待機記録の新しい行とユーザーの伝言を項目として状態へ写す。写した後に受付のファイルを移す。
 
         待機記録はrootの木の全ての待機が案内した行を持つ。項目にするのは監督宛てのturn終了だけで、
-        他の担当宛ての行はその担当が受け取り済みであり、進捗の通知だけの行は起こす契機に含めない。
+        他の担当宛ての行はその担当が受け取り済みであり、進捗やAPI再試行の通知など終了でない行は起こす契機に含めない。
         読み位置は全行で進める。  pyfltr: allow-comment
         """
         st = self.state
@@ -316,7 +316,7 @@ class Supervisor:
             raw = entry.get("row")
             row: Mapping[str, Any] = raw if isinstance(raw, Mapping) else {}
             session = row.get("session_id")
-            if session not in own and entry.get("recipient") == st.supervisor_id and not _notice_only(entry):
+            if session not in own and entry.get("recipient") == st.supervisor_id and _turn_end(entry):
                 st.pending.append(
                     {
                         "id": f"end-{entry['seq']}",
@@ -395,12 +395,19 @@ class Supervisor:
         return "continue"
 
 
-def _notice_only(entry: Mapping[str, Any]) -> bool:
-    """担当の進捗の通知だけの行か。turn終了の行は`end:`か旧版の鍵を持つ。  pyfltr: allow-comment"""
-    keys = entry.get("keys")
-    if not isinstance(keys, list) or not keys:
-        return False
-    return all(isinstance(key, str) and key.startswith("notice:") for key in keys)
+def _turn_end(entry: Mapping[str, Any]) -> bool:
+    """turn終了を案内した行か。進捗の通知・API再試行など終了でない行と、行の無い旧版のrunの印は除く。
+
+    現行の終了は`end:`の鍵を持つ（同じ配送の通知の鍵が並ぶことがある）。旧版の待機から写した行は
+    `legacy-run:<run>:<session>`の鍵を持ち、終了の行だけが終了状態を持つ。  pyfltr: allow-comment
+    """
+    keys = [key for key in entry.get("keys") or () if isinstance(key, str)]
+    if any(key.startswith("end:") for key in keys):
+        return True
+    raw = entry.get("row")
+    row: Mapping[str, Any] = raw if isinstance(raw, Mapping) else {}
+    legacy = any(key.startswith("legacy-run:") and key.endswith(f":{row.get('session_id')}") for key in keys)
+    return legacy and row.get("status") in session_registry_state.TERMINAL_STATUSES
 
 
 def _item_line(item: Mapping[str, Any]) -> str:
