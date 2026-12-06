@@ -133,7 +133,7 @@
   vertical-align: baseline;
 }
 #settings-content .settings-repository-hosts input { inline-size: 100%; min-inline-size: 10rem; }
-@media (max-width: 48rem) {
+@media (width <= 48rem) {
   :is(#settings-content, #usage-payg-dialog) .settings-host-rows { grid-template-columns: minmax(0, 1fr); }
   :is(#settings-content, #usage-payg-dialog) .settings-host-row > :is(label, :not(label)) { grid-column: 1; }
   #settings-content .settings-repository-hosts thead { display: none; }
@@ -155,7 +155,7 @@
 .settings-engine-order .engine-order-changed { box-shadow: var(--shadow-selection); }
 .settings-engine-order .engine-order-mark { margin-inline-start: var(--space-2); font-weight: var(--weight-label); }
 
-@media (min-width: 62rem) {
+@media (width >= 62rem) {
   #settings-app .settings-index {
     position: sticky;
     inset-block-start: 0;
@@ -174,7 +174,7 @@
 
 #settings-content .settings-host-failures { margin-block: var(--space-2); }
 #settings-content .settings-host-failures p { margin: 0; }
-@media (max-width: 48rem) {
+@media (width <= 48rem) {
   #settings-content details.settings-row > summary {
     flex-wrap: wrap;
     row-gap: var(--space-1);

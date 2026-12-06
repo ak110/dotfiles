@@ -325,7 +325,7 @@ async function init() {
     refreshCooldownDisplays();
     return initialization.then(() => reloadFromExternalChange());
   });
-  const compact = window.matchMedia('(max-width: 700px)');
+  const compact = window.matchMedia('(width <= 700px)');
   const resetDetailActions = () => {
     const more = byId('detail-more');
     more.open = more.dataset.answering !== 'true' && !compact.matches;

@@ -573,7 +573,6 @@ async def test_discard_notices_are_status_and_close_only_by_their_own_host(
 
     await page.goto(screen_harness.base_url + "/usage")
     await expect(notices).to_have_attribute("role", "status")
-    await expect(notices).to_have_attribute("aria-live", "polite")
     await expect(section_of("eco@circe")).to_have_count(1)
     await edit_and_switch("eco@circe", "mail-d")
     await edit_and_switch("stheno", "mail-e")

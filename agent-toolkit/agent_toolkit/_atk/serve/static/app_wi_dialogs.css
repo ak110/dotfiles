@@ -97,7 +97,7 @@
 :is(#screen-wi, .wi-reference-layer) .detail-more-actions > button:hover {
   background: var(--color-normal-hover);
 }
-@media (max-width: 700px) {
+@media (width <= 700px) {
   :is(#screen-wi, .wi-reference-layer) .detail-more > summary {
     display: list-item;
     padding: var(--space-2) var(--space-row);
@@ -146,7 +146,7 @@
   border-radius: var(--radius-small);
   background: var(--color-background);
 }
-@media (min-width: 64rem) {
+@media (width >= 64rem) {
   :is(#screen-wi, .wi-reference-layer) .detail-metadata {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -341,7 +341,7 @@
     transform: rotate(360deg);
   }
 }
-@media (max-width: 48rem) {
+@media (width <= 48rem) {
   :is(#screen-wi, .wi-reference-layer, #screen-usage) dialog.dialog-shell {
     width: calc(100% - 1rem);
     max-height: calc(100svh - 1rem);
@@ -375,7 +375,7 @@
   }
 }
 /* 低い画面では折り返す操作欄が本文を押し潰すため、詳細全体を単一のスクロール領域にする。 */
-@media (max-height: 30rem) {
+@media (height <= 30rem) {
   :is(#screen-wi, .wi-reference-layer) dialog.detail-dialog {
     overflow-y: auto;
     scroll-padding-block: var(--space-2);

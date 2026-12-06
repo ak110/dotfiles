@@ -202,7 +202,7 @@
 }
 :is(#screen-sessions, #screen-process-loop) .event:is(.kind-tool_call, .kind-tool_result):not([open]) +
     .event:is(.kind-tool_call, .kind-tool_result):not([open]) { margin-block-start: 0; }
-@media (min-width: 481px) {
+@media (width > 480px) {
   :is(#screen-sessions, #screen-process-loop) .event:is(.kind-tool_call, .kind-tool_result):not([open]) > summary {
     block-size: var(--control-height);
     padding-block: 0;
@@ -231,7 +231,7 @@
   scrollbar-width: none;
 }
 :is(#screen-sessions, #screen-process-loop) .event-time-short { display: none; }
-@media (max-width: 480px) {
+@media (width <= 480px) {
   :is(#screen-sessions, #screen-process-loop) .event:not([open]) > summary .event-time:has(.event-time-short) > :first-child { display: none; }
   :is(#screen-sessions, #screen-process-loop) .event:not([open]) > summary .event-time-short { display: inline; }
   :is(#screen-sessions, #screen-process-loop) .kind-tool_call:not([open]) > summary:has(.event-input-summary a) > .event-name:not(:has(a)) {
@@ -256,7 +256,7 @@
     padding: var(--space-2) var(--space-1);
   }
 }
-@media (max-width: 360px) {
+@media (width <= 360px) {
   :is(#screen-sessions, #screen-process-loop) .kind-tool_call:not([open]) > summary:has(.event-input-summary a) {
     column-gap: var(--space-1);
   }
@@ -390,7 +390,7 @@ body[data-screen="agents"] {
   min-inline-size: 0;
 }
 .settings-search input { inline-size: min(100%, 20rem); }
-@media (max-width: 48rem) {
+@media (width <= 48rem) {
   .settings-page-toolbar { column-gap: var(--space-3); }
   .settings-search { flex-basis: 100%; }
   .settings-search input { inline-size: 100%; }
@@ -420,7 +420,7 @@ body[data-screen="agents"] {
   gap: var(--space-1);
 }
 #settings-nav > :is(label, select) { display: none; }
-@media (max-width: 48rem) {
+@media (width <= 48rem) {
   #settings-nav > :is(label, select) { display: block; }
   #settings-group-picker { inline-size: 100%; }
   #settings-group-links { display: none; }
@@ -481,7 +481,7 @@ body[data-screen="agents"] {
 .settings-field input[inputmode="numeric"] {
   inline-size: min(100%, 12ch);
 }
-@media (min-width: 62rem) {
+@media (width >= 62rem) {
   .settings-layout {
     grid-template-columns: minmax(11rem, 0.23fr) minmax(0, 1fr);
   }

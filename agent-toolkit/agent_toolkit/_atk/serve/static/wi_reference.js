@@ -204,7 +204,7 @@ async function openReferencedWi(filename, origin) {
   }
   const bounds = parent?.getBoundingClientRect();
   const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
-  const narrow = window.matchMedia('(max-width: 768px)').matches;
+  const narrow = window.matchMedia('(width <= 48rem)').matches;
   const shift = bounds && !narrow && bounds.width - rem >= 32 * rem && bounds.height - rem >= 20 * rem ? rem : 0;
   if (bounds) Object.assign(dialog.style, {
     left: `${bounds.left + shift}px`, top: `${bounds.top + shift}px`,

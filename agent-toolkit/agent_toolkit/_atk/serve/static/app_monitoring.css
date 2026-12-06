@@ -137,7 +137,7 @@
 #usage-payg-remote-hosts > article > p:empty { margin: 0; }
 #usage-payg :is(#usage-payg-budget-status, #usage-payg-week, #usage-payg-remote-host-status):empty { margin: 0; }
 #usage-payg-save { min-inline-size: 6rem; }
-@media (max-height: 30rem) {
+@media (height <= 30rem) {
   #usage-payg-dialog :is(.dialog-header, .dialog-body, .dialog-footer) { padding-block: var(--space-2); }
   #usage-payg-dialog-heading {
     margin: 0;
@@ -145,7 +145,7 @@
   }
 }
 
-@media (max-width: 480px) {
+@media (width <= 480px) {
   .metric-row > .metric-details {
     grid-template-columns: minmax(0, 1fr);
     row-gap: 0;
