@@ -93,6 +93,7 @@ _NAMING_EXTRA_ALLOWED: dict[str, tuple[_AllowedLocation, ...]] = {
         _AllowedLocation("pytools/_internal/update_claude_settings.py"),
     ),
     "振り返り担当": (_AllowedLocation("docs/development/design-session-review*.md", "振り返り担当"),),
+    "選定メイン": (_AllowedLocation("docs/development/design-terminology.md"),),
 }
 
 _REPORT_DIRECTION_TERM = "ユーザー報告"
@@ -441,6 +442,7 @@ _RETIRED_TERMS = (
             ("調整手順", "「`skills/exec-review/SKILL.md`の手順」"),
             ("読者ごとの探索担当", "読者別探索担当"),
             ("振り返り担当", "現行の主体（メイン）"),
+            ("選定メイン", "オーケストレーター"),
             ("Challenger", "前提を疑う観点"),
             ("処理回", "process-wiの1回の実行"),
             ("分岐検証", "「`references/testing.md`「分岐条件の効果の裏付け」による検証」"),
@@ -679,6 +681,8 @@ _ROLE_NAME_ALLOWED = (
     _AllowedLocation("docs/development/design-process-loop-llm-orchestrator.md", "と呼んでいた"),
     _AllowedLocation("docs/development/design-process-loop-llm-orchestrator.md", "旧い語のまま残す"),
     _AllowedLocation("docs/development/design-process-loop-llm-orchestrator.md", "仕組み化しちゃダメでしょ"),
+    # 用語の処置の一覧の旧い語と新しい語の対  # pyfltr: allow-comment
+    _AllowedLocation("docs/development/design-terminology.md", " → "),
 )
 
 
