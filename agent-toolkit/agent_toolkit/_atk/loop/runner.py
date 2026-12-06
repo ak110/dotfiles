@@ -17,6 +17,7 @@ import pathlib
 import signal
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Iterable, Mapping
 from typing import Any
@@ -39,6 +40,7 @@ _TICK_SECONDS = 2.0
 _CHECK_SECONDS = 30.0
 """契機が無い時に統括の状態を照会する間隔。照会は`atk`の子を起動するので毎回は行わない。  pyfltr: allow-comment"""
 _GENERATION_SECONDS = 120.0
+_WAIT_NOTICE_SECONDS = 20.0
 
 
 def root() -> pathlib.Path:
@@ -199,11 +201,15 @@ class _Loop:
             json.dumps({"pid": os.getpid(), "process": identity.payload() if identity else None}),
         )
         (self.directory / "stopped.json").unlink(missing_ok=True)
+        started = time.monotonic()
+        try:
+            self._ensure_service(started)
+        except KeyboardInterrupt:
+            print(f"管理サービスの起動待ちを中断した（{time.monotonic() - started:.0f}秒経過）", flush=True)
+            return 130, False
         for name in ("SIGTERM", "SIGINT"):
             if hasattr(signal, name):
                 signal.signal(getattr(signal, name), self._signal)
-        print("管理サービスの起動を確かめている", flush=True)
-        children.ensure_service(self.supervisor.supervisor_id)
         current = generation(_ROOT)
         print(f"監督を起動した（{current}、記録 {self.directory}）", flush=True)
         last_check = 0.0
@@ -228,6 +234,22 @@ class _Loop:
             return 0, False
         finally:
             self.waiter.close()
+
+    def _ensure_service(self, started: float) -> None:
+        print("管理サービスの起動を確かめている", flush=True)
+        done = threading.Event()
+
+        def remind() -> None:
+            while not done.wait(_WAIT_NOTICE_SECONDS):
+                print(f"管理サービスの起動を待っている（{time.monotonic() - started:.0f}秒経過）", flush=True)
+
+        reminder = threading.Thread(target=remind, daemon=True)
+        reminder.start()
+        try:
+            children.ensure_service(self.supervisor.supervisor_id)
+        finally:
+            done.set()
+            reminder.join()
 
     def _signal(self, number: int, _frame: object) -> None:
         self.stop_signal = signal.Signals(number).name
