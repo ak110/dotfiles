@@ -8,7 +8,7 @@ MCPサーバーの再起動後と、`show`が`ownership: owner_lost`を示した
 ## 待機手段の選択
 
 完了通知を待機の解除手段とし、`sleep`などのフォアグラウンドの時間待ちをしない（例外は本書「外部サービスの状態変化を待つ場合」）。
-ホストの複雑さに対してエージェントの行動を単純にするために、ユーザーが決めた要件である。
+ホストの複雑さに対してエージェントの行動を単純にするために、ユーザーが決めた要件である（dotfilesでは`docs/development/concepts-waiting.md`）。
 
 | 待機対象 | 待機手段 |
 | --- | --- |
@@ -113,7 +113,7 @@ MCPサーバーの再起動後と、`show`が`ownership: owner_lost`を示した
 - `api_error`の再試行中（Claudeは活動時刻が進まないため`retry_at`を見る）と、Codexの`willRetry: true`・`serverOverloaded`後の自動継続の間（追加の送信を控え`next_action`に従う）。
 - Claudeの`usage_limit`の間。
   `claude_usage_limit_wait`の設定に従い、省略時は解除を待って同じセッションで再開し、別のモデルへ切り替えない。
-  利用上限の間も同じClaudeで続けることはユーザーが決めた要件であり、切替はユーザーの明示の指示だけで、`agent-toolkit:delegate/references/delegation-recovery.md`「代替起動」に従う。
+  利用上限の間も同じClaudeで続けることはユーザーが決めた要件であり（dotfilesでは`docs/development/concepts-connections.md`「委譲全般と利用上限」）、切替はユーザーの明示の指示だけで、`agent-toolkit:delegate/references/delegation-recovery.md`「代替起動」に従う。
 - `active_tool_uses`に同じ呼び出しが同じ開始時刻のまま続く間。
 - `result_held`が真の間（`live_background_tasks`と`live_child_sessions`で待つかを決め、後続が不要なら`kill`で保留中の結果を受け取る）。
 - 引き継ぎ記録が古くても、実行記録で作業が続いている間。
