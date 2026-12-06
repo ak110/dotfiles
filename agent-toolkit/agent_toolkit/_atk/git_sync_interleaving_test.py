@@ -507,7 +507,7 @@ def _follow_up(repositories: _Repositories, scenario: _Scenario, unsynced: set[s
                 except subprocess.CalledProcessError as error:
                     if not (scenario.conflict and git_sync.is_rebase_in_progress(path)):
                         verdict.violate("後続の同期", f"{clone}の同期が{error!r}")
-                except Exception as error:  # noqa: BLE001
+                except Exception as error:  # noqa: BLE001  # 試験の判定。予期しない失敗も性質違反として記録する
                     verdict.violate("後続の同期", f"{clone}の同期が{error!r}")
             if not git_sync.is_rebase_in_progress(path):
                 continue
@@ -517,7 +517,7 @@ def _follow_up(repositories: _Repositories, scenario: _Scenario, unsynced: set[s
                     operation(path)
                 except git_sync.RebaseInProgressError:
                     pass
-                except Exception as error:  # noqa: BLE001
+                except Exception as error:  # noqa: BLE001  # 試験の判定。予期しない失敗も性質違反として記録する
                     verdict.violate("性質2（rebaseの途中は拒否）", f"{clone}の{operation.__name__}が{error!r}")
                 else:
                     verdict.violate("性質2（rebaseの途中は拒否）", f"{clone}の{operation.__name__}が拒否しなかった")

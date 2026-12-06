@@ -214,7 +214,7 @@ class ServiceManagers:
         for key in tuple(self.conversations):
             try:
                 await self.close_conversation(key)
-            except Exception as failure:
+            except Exception as failure:  # noqa: BLE001  # 失敗を集めて回収後にまとめて再送出する
                 failures.append(failure)
         if failures:
             raise ExceptionGroup("会話の資源を回収できませんでした", failures)
@@ -541,7 +541,7 @@ class ServiceManagers:
 
                 try:
                     allow_resume = before_controls is None or await before_controls()  # pylint: disable=not-callable
-                except Exception as error:
+                except Exception as error:  # noqa: BLE001  # 移行前処理の失敗を記録し、再開を見送る
                     # 世代移行の1件の失敗で全会話の状態保存まで毎巡止めない（2026-11-17に旧世代の
                     # 状態がrunningのまま固定された）。再開は移行の成否が確定するまで見送る。
                     allow_resume = False
@@ -575,7 +575,7 @@ class ServiceManagers:
                 if heartbeat:
                     next_heartbeat = asyncio.get_running_loop().time() + status_file.HEARTBEAT_INTERVAL_SECONDS
                 await self._collect_disconnected_conversations()
-            except Exception:
+            except Exception:  # noqa: BLE001  # 監視ループの境界。例外ログに残し次の巡回で再確認する
                 _LOG.exception("共有監視の1巡が失敗しました。所有状態を保持して次の巡回で再確認します")
                 awaiting = False
             await asyncio.sleep(0.1 if awaiting else 1.0)
@@ -612,7 +612,7 @@ class ServiceManagers:
                     await manager.save_control_state()
         except service_turns.MoveRequired:
             return
-        except Exception:
+        except Exception:  # noqa: BLE001  # 操作リクエストの境界。例外ログに残す
             _LOG.exception("操作リクエストを処理できませんでした: path=%s。リクエストの所在と所有状態を確認してください", path)
         finally:
             conversation.active -= 1

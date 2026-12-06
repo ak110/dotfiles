@@ -49,7 +49,7 @@ class SdkResource:
                 except asyncio.CancelledError:
                     result.cancel()
                     raise
-                except Exception as error:
+                except Exception as error:  # noqa: BLE001  # 失敗を要求のfutureへ伝える
                     result.set_exception(error)
 
             async def stop_observations() -> None:
@@ -62,7 +62,7 @@ class SdkResource:
                     async for message in raw.receive_messages():
                         await broker.emit(identifier, {"message": codec.encode(message)})
                     await broker.emit(identifier, {"end": True})
-                except Exception as error:
+                except Exception as error:  # noqa: BLE001  # 読取の失敗を購読側へイベントとして伝える
                     await broker.emit(
                         identifier,
                         {
@@ -103,7 +103,7 @@ class SdkResource:
                             process = getattr(getattr(raw, "_transport", None), "_process", None)
                             value = {"pid": getattr(process, "pid", None)}
                         result.set_result(value)
-                    except Exception as error:
+                    except Exception as error:  # noqa: BLE001  # 失敗を要求のfutureへ伝える
                         result.set_exception(error)
             finally:
                 if not closed:

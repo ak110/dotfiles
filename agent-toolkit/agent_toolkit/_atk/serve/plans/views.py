@@ -260,7 +260,7 @@ async def _search_remote(context: PlansContext, host: str, query: str) -> tuple[
     except RemoteSearchSuperseded:
         # 打ち切りは失敗として扱わず、別の検索語の結果で埋めないため呼び出し元へ伝える。
         raise
-    except Exception as error:  # noqa: BLE001
+    except Exception as error:  # noqa: BLE001  # 警告に残して読取エラーへ変換し再送出する
         logger.warning("リモート本文検索失敗 host=%s: %s", host, error)
         raise _remote_read_error(error) from error
     source_ids = set(context.state.root_info.get(host, {}))
@@ -435,7 +435,7 @@ async def _plan_exists(context: PlansContext, host: str, source_id: str, plan_re
     watcher = context.state.remote_watchers.get(host)
     try:
         await fetch_remote_file(host, plan_rel, context.runner, watcher, source_id=source_id)
-    except Exception as error:  # noqa: BLE001
+    except Exception as error:  # noqa: BLE001  # 取得不可を偽の戻り値で示し、原因をdebugに残す
         logger.debug("付属計画の取得不可 host=%s path=%s: %s", host, plan_rel, error)
         return False
     return True
@@ -480,7 +480,7 @@ async def resolve_text(
         raise PlanFileError(404, "not found") from error
     except PermissionError as error:
         raise PlanFileError(403, "permission denied") from error
-    except Exception as error:  # noqa: BLE001
+    except Exception as error:  # noqa: BLE001  # 警告に残して読取エラーへ変換し再送出する
         logger.warning("リモートファイル取得失敗 host=%s path=%s: %s", host, rel, error)
         raise _remote_read_error(error) from error
 
@@ -578,12 +578,12 @@ def _stop_local_observer(observer: watchdog.observers.api.BaseObserver) -> None:
     errors: list[BaseException] = []
     try:
         observer.stop()
-    except BaseException as error:
+    except BaseException as error:  # noqa: BLE001  # 停止の失敗を集めてまとめて再送出する
         errors.append(error)
     if observer.ident is not None:
         try:
             observer.join()
-        except BaseException as error:
+        except BaseException as error:  # noqa: BLE001  # 停止の失敗を集めてまとめて再送出する
             errors.append(error)
     if len(errors) == 1:
         raise errors[0]

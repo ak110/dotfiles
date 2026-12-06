@@ -225,7 +225,7 @@ def _forward_output(
                     return
                 destination.write(data)
                 destination.flush()
-    except Exception as error:  # threadの失敗をworkerの結果へ伝える境界。
+    except Exception as error:  # noqa: BLE001  # threadの失敗をworkerの結果へ伝える境界。
         errors.put(error)
 
 

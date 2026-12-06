@@ -323,7 +323,7 @@ def _handle_request(req: dict[str, typing.Any]) -> dict[str, typing.Any]:
         return {"type": "response", "id": req_id, "ok": False, "error": f"unknown op: {op}"}
     except (FileNotFoundError, PermissionError, TimeoutError) as error:
         return {"type": "response", "id": req_id, "ok": False, **_read_failure(error)}
-    except Exception as e:  # noqa: BLE001  pylint: disable=broad-exception-caught
+    except Exception as e:  # noqa: BLE001  # RPC境界。失敗を応答のerrorへ変換する
         return {"type": "response", "id": req_id, "ok": False, "error": f"{type(e).__name__}: {e}"}
 
 

@@ -226,7 +226,7 @@ async def search_sessions(
                     args["paths"] = base64.b64encode(json.dumps(batch, ensure_ascii=False).encode()).decode("ascii")
                 try:
                     response = await _remote_call(context, host, "search", args)
-                except Exception as error:  # noqa: BLE001
+                except Exception as error:  # noqa: BLE001  # 失敗を分類し、再試行か警告へ振り分ける
                     if read_failure_status(error) == 503:
                         if batch is None:
                             retry[host] = None

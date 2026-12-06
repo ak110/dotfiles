@@ -37,7 +37,7 @@ def record(
         errors: dict[str, str] = {}
         try:
             payload["available_memory_bytes"] = psutil.virtual_memory().available
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  # 資源記録は補助機能。取得失敗は欠落欄として記録する
             payload["available_memory_bytes"] = None
             errors["available_memory_bytes"] = type(exc).__name__
         if os.name == "nt":
@@ -51,7 +51,7 @@ def record(
                 errors["load_average_1_5_15"] = type(exc).__name__
         payload["unavailable_fields"] = errors
         _LOG.info("resource_snapshot %s", json.dumps(payload, ensure_ascii=False, sort_keys=True))
-    except Exception:
+    except Exception:  # noqa: BLE001  # 資源記録は補助機能。失敗は警告に残して処理を続ける
         _LOG.warning(
             "resource_snapshot_failed event=%s root_session_id=%s session_id=%s turn_seq=%d; "
             "session処理は継続した。資源記録の取得失敗を確認する",

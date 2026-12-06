@@ -343,7 +343,7 @@ def _run_child(request: dict) -> None:
         # pylintの型推論器がSystemExit.codeを誤って定数と解釈する既知の限界に対する回避。
         # pylint: disable-next=using-constant-test
         exit_code = exc.code if isinstance(exc.code, int) else (1 if exc.code else 0)
-    except BaseException:  # pylint: disable=broad-exception-caught
+    except BaseException:  # noqa: BLE001  # 子プロセスの境界。トレースを出力して終了コードへ変換する
         traceback.print_exc()
         exit_code = 1
     finally:

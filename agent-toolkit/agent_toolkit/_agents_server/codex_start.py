@@ -233,7 +233,7 @@ class CodexStartMixin:
                     quota_workspace=selection.quota_workspace,
                     auth_observed_at=selection.auth_observed_at,
                 )
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  # 起動失敗をsessionの状態へ記録する
             if self._turn_start_response_is_ambiguous(client, exc):
                 await self._mark_turn_start_ambiguous(session, exc)
             else:
@@ -428,7 +428,7 @@ class CodexStartMixin:
         except codex_resume_state.IncompatibleResumeError as exc:
             prompt.record_delivery("reply_failed")
             await self._mark_incompatible_resume(session, exc)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  # 送信失敗をsessionの状態へ記録する
             if self._turn_start_response_is_ambiguous(client, exc):
                 prompt.record_delivery("reply_ambiguous")
                 await self._mark_turn_start_ambiguous(session, exc)

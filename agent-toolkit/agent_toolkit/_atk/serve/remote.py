@@ -563,7 +563,7 @@ async def _drain_stderr(stream: asyncio.StreamReader, *, logger: logging.Logger,
             text = line.decode("utf-8", errors="replace").rstrip()
             if text:
                 logger.warning("%s stderr host=%s: %s", label, host, text)
-    except Exception as error:  # noqa: BLE001
+    except Exception as error:  # noqa: BLE001  # stderr読取の失敗は警告に残す
         logger.warning("%sのstderr読取に失敗 host=%s: %s", label, host, error)
 
 

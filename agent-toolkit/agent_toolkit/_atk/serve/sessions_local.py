@@ -221,7 +221,7 @@ def _start_background_rescan(context: SessionsContext, tracker: session_watch.Re
                     state.local_rescan_again = False
         except _atk_serve_remote.ServeStopping:
             pass
-        except Exception:  # pylint: disable=broad-exception-caught
+        except Exception:
             # 背景の走査の失敗では前回の一覧を使い続け、次の変更か上限時間を過ぎた要求で再び走査する。
             logger.warning(
                 "セッション一覧の背景の再走査に失敗しました。前回の一覧を表示し続け、"

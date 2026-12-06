@@ -37,7 +37,7 @@ def _do_dir(target_dir: pathlib.Path) -> None:
                 height_list.append(img.height)
                 with tqdm.tqdm.external_write_mode():
                     logger.info(f"{file.relative_to(target_dir)}: width={img.width} height={img.height}")
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  # 読めない画像は記録して集計から除外する
             logger.info(
                 f"{file.relative_to(target_dir)}: skip ({exc})。"
                 f"画像として読み込めないため集計から除外しました。"

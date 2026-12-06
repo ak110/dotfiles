@@ -396,7 +396,7 @@ class ClaudePluginReloader:
             raise
         # 更新元・ファイル操作・SDKの失敗は、この任意の更新境界で会話の失敗と分離する。
         # CancelledErrorは所有タスクの終了要求なので伝播させる。
-        except Exception:  # pylint: disable=broad-exception-caught
+        except Exception:  # noqa: BLE001  # 任意更新の境界。会話の失敗と分け、例外ログに残す
             _LOG.exception(
                 "claude_plugin_reload_failed session_id=%s。"
                 "この例外ログと同じcwd・設定のclaude plugin list --jsonで更新入力を確認し、"

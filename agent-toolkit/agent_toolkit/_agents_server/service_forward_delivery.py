@@ -82,7 +82,7 @@ def probe(target: dict, budget: float) -> str | None:
             service_rpc.request_sync(target, "ping", {}, timeout=budget)
         except RuntimeError, ValueError:
             outcome.append(None)
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001  # 死活確認の失敗を文字列へ変換して返す
             outcome.append(f"{type(error).__name__}: {error}")
         else:
             outcome.append(None)
@@ -162,7 +162,7 @@ class DeliveryDeadline:
         except RuntimeError, ValueError:
             # pyfltr: allow-comment 内部操作のエラー応答も管理サービスが応答できる証拠になる。
             pass
-        except Exception:
+        except Exception:  # noqa: BLE001  # 死活確認の失敗は不成立として記録する
             # pyfltr: allow-comment 受信経路の失敗では死活確認が成立しない。追送の判定は期限側に任せる。
             self._health.observe(started_at, False)
             return

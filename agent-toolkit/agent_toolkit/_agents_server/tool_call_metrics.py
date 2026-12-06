@@ -34,7 +34,7 @@ class _Log:
                     self._write(path, row)
                 finally:
                     file_lock.release_lock(lock_file)
-        except Exception:
+        except Exception:  # noqa: BLE001  # 計測の書込失敗は欠落数に数え、本処理を止めない
             with self._counter_lock:
                 self._dropped += 1
 

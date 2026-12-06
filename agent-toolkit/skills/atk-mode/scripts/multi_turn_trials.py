@@ -52,7 +52,7 @@ def grade_fixture(candidate: str, specifications: list[tuple[str, Callable[[type
     task = importlib.util.module_from_spec(spec)
     try:
         spec.loader.exec_module(task)
-    except Exception as error:  # 提出コードの構文・import失敗を機能未達として扱う境界。
+    except Exception as error:  # noqa: BLE001  # 提出コードの構文・import失敗を機能未達として扱う境界。
         load_error = repr(error)
     else:
         load_error = None
@@ -64,7 +64,7 @@ def grade_fixture(candidate: str, specifications: list[tuple[str, Callable[[type
         else:
             try:
                 actual = call(task)
-            except Exception as error:
+            except Exception as error:  # noqa: BLE001  # 提出コードの呼び出し失敗を不合格として記録する
                 row.update(passed=False, error=repr(error))
             else:
                 row.update(passed=actual == expected, actual=actual)

@@ -89,7 +89,7 @@ def open_image_with_exif(path: pathlib.Path) -> tuple[PIL.Image.Image, bool]:
         assert img is not None
         try:
             result = PIL.ImageOps.exif_transpose(img)
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:  # noqa: BLE001  # 向き補正の失敗は警告し、補正なしの画像で続ける
             warnings.warn(f"{type(e).__name__}: {e}。画像の向きを確認し、誤っている場合は回転して保存し直す", stacklevel=2)
             result = img.copy()
         return result, used_fallback
@@ -346,7 +346,7 @@ def _convert_one(
                     img2.save(temp_path, format="JPEG", quality=jpeg_quality)
                 else:
                     img2.save(temp_path)
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:  # noqa: BLE001  # 変換失敗を記録して失敗件数へ数える
         # Pillowが画像と認識したファイルのみ変換失敗扱いで`remove_failed`に従って削除する。
         disposition = ("原本を削除します。バックアップから復元してください。") if remove_failed else "原本を保持します。"
         message = (

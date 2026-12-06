@@ -107,7 +107,7 @@ def test_concurrent_new_allocations_never_share_a_number(tmp_path: pathlib.Path,
         )
         try:
             results[lane] = lane_create.create(args, session)
-        except BaseException as error:  # noqa: BLE001  # pylint: disable=broad-exception-caught
+        except BaseException as error:  # noqa: BLE001  # 試験のthread。失敗を集めて主threadで検証する
             errors.append(error)
 
     threads = [threading.Thread(target=run, args=(lane, f"owner-{index}")) for index, lane in enumerate((_NEW, _LATER))]

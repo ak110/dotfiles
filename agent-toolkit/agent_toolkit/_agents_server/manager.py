@@ -781,18 +781,18 @@ class AgentsServerManager(manager_start.ManagerStart):  # pylint: disable=too-ma
                 await self._publish_closed_sessions()
             except status_file.ProjectionWriteError:
                 _LOG.exception("停止時の表示用状態保存に失敗しました。終了時の結果を保持して後始末を続けます")
-            except Exception as error:
+            except Exception as error:  # noqa: BLE001  # 失敗を集めて停止後にまとめて再送出する
                 errors.append(error)
         finally:
             remove_terminal_listener(self._carry_over_unavailable_candidate)
             remove_lifecycle_listener(self._record_resources)
             try:
                 await self._drain_diagnostics()
-            except Exception as error:
+            except Exception as error:  # noqa: BLE001  # 失敗を集めて停止後にまとめて再送出する
                 errors.append(error)
             try:
                 await self._drain_candidate_records()
-            except Exception as error:
+            except Exception as error:  # noqa: BLE001  # 失敗を集めて停止後にまとめて再送出する
                 if errors:
                     errors[0].add_note(f"候補除外記録の保存にも失敗しました: {error}")
                 else:
@@ -802,13 +802,13 @@ class AgentsServerManager(manager_start.ManagerStart):  # pylint: disable=too-ma
                     remove_touch_listener(self._status_writer.schedule)
                     try:
                         await self._status_writer.drain(cancel_scheduled=True)
-                    except Exception as error:
+                    except Exception as error:  # noqa: BLE001  # 失敗を集めて停止後にまとめて再送出する
                         errors.append(error)
                     finally:
                         # 保存taskの回収に失敗しても予約を解除し、所有する状態ファイルを残さない。
                         try:
                             await self._status_writer.deactivate_async()
-                        except Exception as error:
+                        except Exception as error:  # noqa: BLE001  # 失敗を集めて停止後にまとめて再送出する
                             errors.append(error)
         if errors:
             for error in errors[1:]:

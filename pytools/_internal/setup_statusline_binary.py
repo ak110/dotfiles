@@ -199,7 +199,7 @@ def _download_release(client: httpx.Client | None = None) -> bool:
                 common.atomic_write_text(_ETAG_PATH, etag, tag="statusline")
             logger.info(log_format.format_status("statusline", f"インストール完了: {_INSTALL_PATH}"))
             return True
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:  # noqa: BLE001  # 取得失敗は警告に残し、次回の更新で再試行する
             logger.warning(
                 log_format.format_status(
                     "statusline",

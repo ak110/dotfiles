@@ -144,7 +144,7 @@ class RecoveryBridge:
                 self._authenticated.add(task)
                 async with self._connection_lock:
                     await self._relay(front)
-        except Exception as error:  # pylint: disable=broad-exception-caught
+        except Exception as error:  # noqa: BLE001  # サーバーcallbackの失敗を起動所有者へ返す
             if isinstance(error, PermissionError) and task not in self._authenticated:
                 # 未認証のローカル接続にはHTTP 401を返し、所有TUIの寿命へ作用させない。
                 return

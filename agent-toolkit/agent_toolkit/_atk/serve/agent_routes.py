@@ -76,7 +76,7 @@ def register_agent_routes(app: quart.Quart, context: SessionsContext, listing: A
                 roots = payload["roots"]
                 if not isinstance(roots, list):
                     raise ValueError("一覧の形式が不正です")
-            except Exception as error:  # noqa: BLE001
+            except Exception as error:  # noqa: BLE001  # リモート読取の失敗を分類して応答へ変換する
                 response = read_error_response(error)
                 kind = response.headers["X-Atk-Read-Failure"]
                 if failures.get(host) != kind:

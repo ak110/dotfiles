@@ -41,7 +41,7 @@ def main() -> None:
             print(f"{path}")
             if not args.dry_run:
                 shutil.rmtree(path)
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001  # 削除失敗を数え、終了コードへ変換する
             failures += 1
             print(
                 f"{path}: rmtree failed ({e})。"

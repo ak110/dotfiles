@@ -253,7 +253,7 @@ class StartRequests:
         except asyncio.CancelledError:
             receipt.cancel()
             raise
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001  # 失敗を受付のfutureへ伝える
             if not receipt.done():
                 receipt.set_exception(error)
             return
@@ -326,7 +326,7 @@ class StartRequests:
                 record = {**record, "state": "started", "result": data}
             else:
                 record = {**record, "state": "unknown"}
-        except Exception:
+        except Exception:  # noqa: BLE001  # 成否不明の状態として記録し、例外ログに残す
             _LOG.exception("非同期起動の成否を確定できません")
             record = {**record, "state": "unknown"}
         await run_file_operation(atomic_write, path, json.dumps(record))

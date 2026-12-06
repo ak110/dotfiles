@@ -150,7 +150,7 @@ class AgentsOperations:
 
             if web_push.send(title, "/process-loop").failed:
                 print("通知を購読したどの端末にも送れない", flush=True)
-        except Exception as error:  # noqa: BLE001  # pylint: disable=broad-exception-caught
+        except Exception as error:  # noqa: BLE001  # 通知は補助機能。失敗は表示して進行を止めない
             print(f"通知を送れない: {error}", flush=True)
 
 
