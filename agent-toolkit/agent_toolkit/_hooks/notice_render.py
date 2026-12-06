@@ -178,11 +178,20 @@ def implement_release_complete(*, released: Sequence[str]) -> NoticeText:
     return NoticeText(templates.ASSEMBLY["IMPLEMENT_RELEASE_COMPLETE_BODY"].format(released="、".join(released)))
 
 
-def wi_queue_changes(*, changes: Sequence[str]) -> NoticeText:
-    # 対象の一覧は選定に使う。長い時は共通の出力制限で全文を保存する。  pyfltr: allow-comment
-    return NoticeText(
-        templates.ASSEMBLY["WI_QUEUE_CHANGES_BODY"] + "、".join(changes) + templates.ASSEMBLY["WI_QUEUE_CHANGES_BODY_2"]
-    )
+def wi_queue_changes(*, changes: Sequence[Sequence[str] | str], guidance: str) -> NoticeText:
+    # 種類と対象repoが同じ項目は件数を添えてまとめる。長い時は共通の出力制限で全文を保存する。  pyfltr: allow-comment
+    groups: dict[tuple[str, ...], list[str]] = {}
+    for change in changes:
+        if isinstance(change, str):
+            # 旧形式で保留した回答の1行は、そのまま1つの群として示す。  pyfltr: allow-comment
+            groups.setdefault((change,), [])
+            continue
+        label, repo, item = change
+        groups.setdefault((label, repo), []).append(item)
+    parts = [
+        key[0] if not items else f"{key[0]} {len(items)}件（{key[1]}）: " + "、".join(items) for key, items in groups.items()
+    ]
+    return NoticeText(templates.ASSEMBLY["WI_QUEUE_CHANGES_BODY"] + "。".join(parts) + "。" + guidance)
 
 
 def improvement_category(*, status: str, categories: Sequence[str]) -> NoticeText:

@@ -40,15 +40,19 @@ class Acceptance(TypedDict):
     excludes: list[str]
 
 
+class Guidance(TypedDict):
+    full: str
+    short: str
+
+
 class OutputPolicy(TypedDict):
-    suppress_repeats: bool
     omit_defaults: bool
-    full_guidance_once: bool
-    search_guidance: str
+    guidance: dict[str, Guidance]
     wait_improvement_guidance: str
-    send_guidance: str
-    send_repeat: str
     acceptance: dict[str, Acceptance]
+
+
+GUIDANCE_STATE = "output_guidance_presented"
 
 
 @functools.cache
@@ -57,3 +61,16 @@ def rules() -> OutputPolicy:
     source = path.read_text(encoding="utf-8").strip()
     # Claude Function hooksはコードだけをimportできるため、定義はJSON互換のTSとして共有する。  # pyfltr: allow-comment
     return cast(OutputPolicy, json.loads(source.removeprefix("export default ").removesuffix(";")))
+
+
+def guidance_text(state: dict, subject: str, name: str) -> tuple[str, bool]:
+    """案内の全文を主体ごとに初回だけ返し、以後は短縮文を返す。2つ目の値は全文かどうか。  pyfltr: allow-comment
+
+    全文の既出は配送の成否に合わせて`GUIDANCE_STATE`の主体の一覧へ名前を加えて記録する
+    （hookは`notice.stage_delivery`へ`GUIDANCE_STATE`・主体・名前を渡し、出力後に記録させる）。
+    """
+    entry = rules()["guidance"][name]
+    presented = state.get(GUIDANCE_STATE)
+    names = presented.get(subject, []) if isinstance(presented, dict) else []
+    first = not (isinstance(names, list) and name in names)
+    return (entry["full"] if first else entry["short"]), first

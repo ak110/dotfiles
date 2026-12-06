@@ -6,7 +6,8 @@ export const recoveryRoute = "自動終了など送信後にツールを呼ぶ�
 
 export const questionRoute = "回答を求める質問・選択は、ツール一覧に`AskUserQuestion`があればそれで尋ね、なければmessageで送る。";
 export function deliveryGuidance(alreadyDelivered: boolean): string {
-  return alreadyDelivered && outputPolicy.full_guidance_once ? outputPolicy.send_repeat : outputPolicy.send_guidance;
+  const guidance = outputPolicy.guidance.send;
+  return alreadyDelivered ? guidance.short : guidance.full;
 }
 
 // `AWI化ステータス`の値ごとに、理由の先頭に置く区分名と、区分名で始まらない場合の警告を対応付ける。

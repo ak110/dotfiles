@@ -49,7 +49,7 @@ from agent_toolkit._hooks.notice import (
 )
 from agent_toolkit._hooks.notice import formatter as _notice_formatter
 lazy from agent_toolkit._atk.wi import operation_permissions
-lazy from agent_toolkit._common import function_hook_requests, sent_warnings
+lazy from agent_toolkit._common import function_hook_requests, output_policy, sent_warnings
 lazy from agent_toolkit._common.json_lines import split_lines
 lazy from agent_toolkit._common.session_state import read_state, update_state
 lazy from agent_toolkit._common.shell_segments import ExecutionSegment, extract_execution_segments
@@ -449,6 +449,14 @@ def _observe_tool(payload: dict, session_id: str, tool_name: str, tool_input: di
             stage_delivery(
                 text, session_id, "process_wi_change_notifications", "notified", queue_notice.receipt, effect="wi_queue"
             )
+            if queue_notice.full_guidance:
+                stage_delivery(
+                    text,
+                    session_id,
+                    output_policy.GUIDANCE_STATE,
+                    process_wi_notifications.GUIDANCE_SUBJECT,
+                    process_wi_notifications.GUIDANCE_NAME,
+                )
             notices.append(text)
 
     if tool_name == _ASK_USER_QUESTION_TOOL:

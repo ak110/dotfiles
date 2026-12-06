@@ -11,6 +11,7 @@ from agent_toolkit._atk.wi.constants import WI_STATES
 from agent_toolkit._common import session_state, uwi_watch
 from agent_toolkit._hooks import posttooluse, process_wi_notifications, uwi_completion
 from agent_toolkit._testing import git_repository, isolation
+from agent_toolkit._testing.output_policy_support import assert_output_policy
 
 _SESSION = "circuit-session"
 _SENDER = "originating-session"
@@ -227,8 +228,48 @@ def test_circuit_distinguishes_merge_awi_in_immediate_notice(tmp_path: pathlib.P
     _commit(notes)
     notice = process_wi_notifications.build_notice(_SESSION)
     assert notice is not None
-    assert f"取り込み前のマージ用AWI（統合だけで完了・割当停止対象外） {merge_name}" in notice.text.body
-    assert f"処理可能な新着AWI {normal_name}" in notice.text.body
+    assert f"取り込み前のマージ用AWI（統合だけで完了・割当停止対象外） 1件（{_REPO}）: {merge_name}" in notice.text.body
+    assert f"処理可能な新着AWI 1件（{_REPO}）: {normal_name}" in notice.text.body
+
+
+def _deliver(capsys: pytest.CaptureFixture[str]) -> str:
+    payload = json.dumps({"session_id": _SESSION, "tool_name": "Read", "tool_input": {}, "tool_response": "取得した本文"})
+    assert posttooluse.main(payload) == 0
+    rendered = capsys.readouterr().out
+    return json.loads(rendered)["hookSpecificOutput"]["additionalContext"] if rendered.strip() else ""
+
+
+def test_new_wi_notice_groups_kind_and_repository_and_shortens_repeated_guidance(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    notes = _direct_notes(tmp_path, monkeypatch, _SESSION)
+    _save(notes, 9)
+    _record_start(notes)
+    first_names = [_save(notes, 1), _save(notes, 2)]
+    _commit(notes)
+    first = _deliver(capsys)
+    body = first.split("\n", 1)[1].rsplit("\n", 1)[0]
+    assert_output_policy("wi_queue_first", body)
+    assert body.count(_REPO) == 1 and all(name in body for name in first_names)
+
+    third = _save(notes, 3)
+    _commit(notes)
+    second = _deliver(capsys)
+    body = second.split("\n", 1)[1].rsplit("\n", 1)[0]
+    assert_output_policy("wi_queue_repeat", body)
+    assert third in body
+
+
+def test_full_guidance_is_kept_until_the_notice_is_delivered(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    notes = _direct_notes(tmp_path, monkeypatch, _SESSION)
+    _save(notes, 9)
+    _record_start(notes)
+    _save(notes, 1)
+    _commit(notes)
+    undelivered = process_wi_notifications.build_notice(_SESSION)
+    assert undelivered is not None and undelivered.full_guidance
+    retried = process_wi_notifications.build_notice(_SESSION)
+    assert retried is not None and retried.full_guidance and "orchestration.md" in retried.text.body
 
 
 def test_late_delivery_keeps_the_newer_scan_cursor(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:

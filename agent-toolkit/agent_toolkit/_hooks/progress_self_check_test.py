@@ -314,6 +314,8 @@ def test_progress_notice_checks_records_and_warns_only_about_owned_long_contract
     monkeypatch.setattr(pathlib.Path, "read_text", record_read)
     notice = _due_notice(_session_id(), agent=agent)
     assert "繰り返し読む作業記録の重複" in notice
+    # 同じ資料と節を1つの通知で2回案内しない（ユーザー指摘「同じ文章の繰り返し」）。  pyfltr: allow-comment
+    assert notice.count("progress-reporting.md`「進捗点検」") == 1
     assert ("作業契約が4000文字を超えています" in notice) == warns
     assert (str(own) in notice) == warns
     assert "長" * 50 not in notice

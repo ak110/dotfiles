@@ -17,8 +17,7 @@ COMPLETION_DELEGATION_UNAVAILABLE = NoticeText(
     "未確認の結果があれば、その旨を報告に含めてください。",
 )
 PROGRESS_SELF_CHECK_MAIN = (
-    "通知時刻は点検結果ではない。`agent-toolkit:report-to-user/references/progress-reporting.md`「進捗点検」で完成条件の根"
-    "拠と残工程を照合し、差があれば記録を更新して未達と処置を報告してください。"
+    "通知時刻は点検結果ではない。完成条件の根拠と残工程を照合し、差があれば記録を更新して未達と処置を報告してください。"
 )
 
 # 進捗、委譲の待機と観測  # pyfltr: allow-comment
@@ -26,8 +25,8 @@ PROGRESS_SELF_CHECK_DELEGATED = (
     "取得済みの完成条件の根拠と残工程を照合してください。委譲元の判断が必要な差は直上へ通知してください。"
 )
 PROGRESS_SELF_CHECK_RECORDS = (
-    "`agent-toolkit:report-to-user/references/progress-reporting.md`「進捗点検」で、"
-    "繰り返し読む作業記録の重複を確かめてください。"
+    "`agent-toolkit:report-to-user/references/progress-reporting.md`「進捗点検」の手順で、"
+    "繰り返し読む作業記録の重複も確かめてください。"
 )
 TRUNCATED_OUTPUT_GUIDANCE = (
     "この出力は省略された。判断に必要な未取得部分を補ってください。"
@@ -339,8 +338,6 @@ ASSEMBLY: dict[str, str] = {
     "工程7）。保留を解いた`source: implement`のAWI: {released}",
     # 実装の結果と巡回  # pyfltr: allow-comment
     "WI_QUEUE_CHANGES_BODY": "WIキューに変化があった: ",
-    "WI_QUEUE_CHANGES_BODY_2": "。`agent-toolkit:process-wi/references/orchestration.md`に従って選"
-    "定へ加えるかを判断してください。",
     "IMPROVEMENT_CATEGORY_VALUE": "不要",
     "IMPROVEMENT_CATEGORY_VALUE_2": "<理由>",
     "IMPROVEMENT_CATEGORY_VALUE_3": "<再開条件>",
