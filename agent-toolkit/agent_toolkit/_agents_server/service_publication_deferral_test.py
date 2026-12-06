@@ -180,7 +180,7 @@ async def test_publication_keeps_delivered_turn_and_steering_with_previous_owner
 async def test_displaced_previous_owner_finishes_and_releases_delivered_turn(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, registration: str
 ) -> None:
-    await _check_delivered_turn(tmp_path, monkeypatch, legacy=False, registration=registration)
+    await _check_delivered_turn(tmp_path, monkeypatch, legacy=False, registration=registration, diagnose_timeout=True)
 
 
 @pytest.mark.usefixtures("agents_server_isolation", "_owner_session_environment")
@@ -398,10 +398,13 @@ async def _check_delivered_turn(
             assert await service_rpc.request(old, "owns", _OWNED)
             phase("公開直後の新側への所有照会")
             assert not await service_rpc.request(new, "owns", _OWNED)
-            await show_running(new)
-            # pyfltr: allow-comment 公開直後の宛先解決と旧世代への配送は、直接RPCではなく実CLIで確かめる。
-            phase("新側受付時の追送CLI")
-            await steer_cli()
+            # pyfltr: allow-comment missingでは実CLIの宛先解決を索引消失後に、他の事例では公開直後に確かめる。
+            if registration == "missing":
+                await shared_operations(new)
+            else:
+                await show_running(new)
+                phase("新側受付時の追送CLI")
+                await steer_cli()
             expected = 3 if legacy else 2
             assert (tmp_path / "delivered-steer").read_text(encoding="utf-8").splitlines() == ["steered"] * expected
 
@@ -417,6 +420,7 @@ async def _check_delivered_turn(
                 assert await service_rpc.request(old, "owns", _OWNED)
                 assert not await service_rpc.request(new, "owns", _OWNED)
                 if registration == "missing":
+                    phase("旧世代の索引消失後の追送CLI")
                     await steer_cli()
                     assert (tmp_path / "delivered-steer").read_text(encoding="utf-8").splitlines() == ["steered"] * (
                         expected + 1
