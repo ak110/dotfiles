@@ -27,11 +27,10 @@ description: >
   対象は、公開契約と呼び出し元への出力（API、CLI、設定、Webhookなど）、認証・認可・ファイルの受理、永続データ（DB・外部操作との組合せ・保持・移行・削除）、一時状態を含む状態や業務ルールを持つ機能とその不変条件である。
   契約や永続データは、対話やWIで案を出す時点から対象になる。
   これらを変えない内部名だけの改名は、計画の有無によらず対象外である。
-- 並行処理と排他、イベントループ上の処理、複数の主体が同じ保存先へ書く構成、非同期ジョブ・再試行・定期実行・常駐プロセスを設計・変更・レビューする時は、`agent-basics:design-standards/references/design-runtime.md` を読む。
-  再試行を足す・変える時も、同じ資料を読む。
-- インターネットへ公開するサービスを設計・配置する時（コード変更の有無を問わない）と、公開用の証明書・DNS・リバースプロキシを設定する時も、`agent-basics:design-standards/references/design-runtime.md` を読む。
-- キャッシュ、長時間接続、常駐サービスと配下の停止・再開・切替、負荷制御と外部呼び出しを設計・変更・レビューする時も、`agent-basics:design-standards/references/design-runtime.md` を読む。
-  負荷・データ・外部システムの条件に依存する技術仕様や非機能要件と、後の工程が使う前提を変える工程を含む多段の手順を設計・変更・レビューする時も、同じ資料を読む。
+- 次のいずれかの設計・変更・レビューでは、`agent-basics:design-standards/references/design-runtime.md` を読む。
+  対象は、並行処理と排他、イベントループ上の処理、複数の主体が同じ保存先へ書く構成、非同期ジョブ・再試行・定期実行・常駐プロセス、キャッシュ、長時間接続、常駐サービスと配下の停止・再開・切替、負荷制御と外部呼び出しである。
+  負荷・データ・外部システムの条件に依存する技術仕様や非機能要件と、後の工程が使う前提を変える工程を含む多段の手順も対象になる。
+  インターネットへ公開するサービスの設計・配置（コード変更の有無を問わない）と、公開用の証明書・DNS・リバースプロキシの設定でも読む。
 - MCPサーバーまたはホスト登録ツール（Function hooksなど）の説明、引数、応答を設計・実装・変更・レビューする時は、`agent-basics:design-standards/references/mcp-server-design.md` を読む。
 - パスキー（WebAuthn）による認証を設計・実装・レビューする時は、`agent-basics:design-standards/references/webauthn.md` を読む。
 - ユーザーが法令上の義務やプライバシーの確認を依頼した時は、`agent-basics:design-standards/references/public-service-obligations.md` を読む。

@@ -48,8 +48,7 @@
 - `related_wis`: 作業で扱う対象WIのファイル名の一覧。
 
 `wi-processing-list-check` は、一覧のWI本文をprivate-notesから読み、印が必要なAWIの印と、編集するエージェント向け文書のパス（`--agent-rule-path`）を検査する。
-実行基盤のコードを変える新規の計画では`--runtime-change`を付ける。
-本文か引き継ぎ記録の`基盤の影響範囲:`の欄も検査される（書式は`--help`、項目の意味は`agent-basics:design-standards/references/design-heuristics.md`「設計案の予備選別」）。
+`--runtime-change`では本文か引き継ぎ記録の`基盤の影響範囲:`の欄も検査する（意味は`agent-basics:design-standards/references/design-heuristics.md`「設計案の予備選別」）。
 検証・再開は、実行の原本（WIの本文、レビュー指摘管理表、引き継ぎ記録、commit履歴）を参照する。
 詳細化しないWIでは、検査が読む`形式検証の判定:`など本文にない入力だけを引き継ぎ記録へ書く。
 
