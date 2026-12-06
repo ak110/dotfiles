@@ -175,13 +175,20 @@ def leased(private_notes: pathlib.Path, filenames: Iterable[str]) -> bool:
     return False
 
 
-def _not_held(reason: str) -> WebInputError:
+def _not_held(reason: str, *, expires: datetime.datetime | None = None) -> WebInputError:
+    # 解放は照会時に起きるため、時刻ではなく照会の結果でやり直しを決めさせる。  # pyfltr: allow-comment
+    # ユーザーの操作は自分で引き取る時の選択肢として最後に置き、依頼の文にしない。  # pyfltr: allow-comment
+    deadline = "期限の時刻は目安で、過ぎても照会で解放されていなければやり直さない。" if expires is not None else ""
     return WebInputError(
         reason,
         next_action=(
-            "この項目の操作を止める。結果を残す場合は`atk wi edit --append`で本文へ追記する。"
-            "期限切れで解放された後に別の担当が着手し直した可能性があり、"
-            "引き取りが必要ならユーザーが端末か`atk serve`から操作する"
+            "(1) この項目の操作を止める。結果を残す場合は`atk wi edit --append`で本文へ追記する。"
+            "(2) `atk wi list`で現在の状態を照会する。期限切れか所有者の消失で解放されてinboxへ戻っていれば、"
+            "担当が正規の着手（`atk wi start-processing`）からやり直す。"
+            "processingのままなら所有者に、別の担当が着手し直していればその担当に任せる。"
+            f"{deadline}"
+            "(3) ユーザーが自分で引き取ると決めた時は、ユーザーが端末か`atk serve`から操作できる"
+            "（担当からユーザーへこの操作を依頼しない）"
         ),
     )
 
@@ -204,7 +211,9 @@ def guard(
         if not any(record.get(path.name) == current.id for record in owned):
             raise _not_held(
                 f"{path.name}は別の着手（{format_display_time(current.acquired)}、ホスト{current.host}、"
-                f"会話{current.session or '不明'}）が処理中で、この会話はそのリースを持たない"
+                f"会話{current.session or '不明'}）が処理中で、この会話はそのリースを持たない。"
+                f"リースの期限は{format_display_time(current.expires)}の見込み（所有者の活動で延びることがある）",
+                expires=current.expires,
             )
         expected[path.relative_to(private_notes).as_posix()] = current.id
     if not expected:
