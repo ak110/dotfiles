@@ -406,7 +406,7 @@ def test_selected_lane_retains_unknown_ignored_directory(tmp_path, monkeypatch, 
 
 
 def _testscope_records(root: pathlib.Path) -> pathlib.Path:
-    """testscope・pyfltr・試験補助が記録の実行で`.testscope/`へ書くファイルを、同じ名前と形で置く。  pyfltr: allow-comment"""
+    """testscope・pyfltr・試験補助が記録の実行で`.testscope/`へ書くファイルを、同じ名前で置く。  pyfltr: allow-comment"""
     records = root / ".testscope"
     (records / "tmp" / "gw0" / "1").mkdir(parents=True)
     contents: dict[str, object] = {
@@ -442,8 +442,6 @@ def _testscope_records(root: pathlib.Path) -> pathlib.Path:
     [
         "testscope",
         "testscope-note",
-        "testscope-edited",
-        "pyfltr-edited",
         "compiled-catalog",
         "same-stem-config",
         "named-config",
@@ -464,8 +462,6 @@ def test_integrated_lane_removes_test_records_and_keeps_unidentified_data(tmp_pa
     kept, reported = {
         "testscope": (None, ""),
         "testscope-note": (records / "notes.json", ".testscope/"),
-        "testscope-edited": (records / "lastfailed.json", ".testscope/"),
-        "pyfltr-edited": (records / "pyfltr.json", ".testscope/"),
         "compiled-catalog": (locales / "messages.mo", "tests/fixtures/locales/ja/LC_MESSAGES/messages.mo"),
         "same-stem-config": (root / "settings.json", "settings.json"),
         "named-config": (root / "settings.yaml", "settings.yaml"),

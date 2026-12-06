@@ -1,10 +1,8 @@
 """レーン担当が相の区切りの報告を保存する`atk lane report`と、統括が報告を読み直す関数。  pyfltr: allow-comment
 
 報告は所有登録（`atk lane create`の`record_path`）と同じディレクトリの`reports/`へ1件1ファイルで置く。
-CLIは形とGitの事実（`head`がレーンのbranchの先端であること、`integrated_head`を統合先branchが含むこと）を確かめてから保存し、
-読み直す側は同じ事実を`facts`で確かめ直す。完了の根拠は、この報告とGitの事実だけである。
-統合先が進んでいると`atk lane integrate`は承認HEADへ統合先を自動mergeし、その組を所有登録の`follow_merges`へ書く。
-`facts`は承認HEADからその記録だけをたどって`head`と一致するかを`merged_from`で確かめる。
+CLIは形とGitの事実（`head`がレーンのbranchの先端であること、`integrated_head`を統合先branchが含むこと）を確かめてから保存する。
+完了の根拠は、この報告とGitの事実だけである。
 """
 
 from __future__ import annotations
@@ -73,10 +71,6 @@ class LaneReport(_Strict):
 class ReportFacts(_Strict):
     head_is_tip: bool
     integrated_contained: bool = False
-    merged_from: GitOid | None = pydantic.Field(
-        default=None,
-        description="headが、承認HEADから`atk lane integrate`の自動merge（所有登録のfollow_merges）だけで届いた時の承認HEAD",
-    )
 
 
 def validation_problems(error: pydantic.ValidationError) -> tuple[str, ...]:
@@ -107,7 +101,7 @@ def _git(repo: str, *argv: str) -> subprocess.CompletedProcess[str]:
     return git_command.run(list(argv), repo, capture_output=True, text=True)
 
 
-def facts(record: dict[str, Any], report: LaneReport, approved_head: str | None = None) -> ReportFacts:
+def facts(record: dict[str, Any], report: LaneReport) -> ReportFacts:
     tip = _git(record["repo"], "rev-parse", "--verify", "--quiet", f"refs/heads/{record['branch']}^{{commit}}")
     contained = report.integrated_head is not None and (
         _git(
@@ -118,17 +112,7 @@ def facts(record: dict[str, Any], report: LaneReport, approved_head: str | None 
     return ReportFacts(
         head_is_tip=tip.returncode == 0 and tip.stdout.strip() == report.head,
         integrated_contained=contained,
-        merged_from=_merged_from(record, approved_head, report.head),
     )
-
-
-def _merged_from(record: dict[str, Any], approved_head: str | None, head: str) -> str | None:
-    """承認HEADから`atk lane integrate`の自動mergeの記録だけで`head`へ届けば承認HEADを返す。  pyfltr: allow-comment"""
-    current = approved_head
-    for merge in record.get("follow_merges", ()):
-        if current is not None and merge.get("head") == current:
-            current = merge.get("merge")
-    return approved_head if current == head and current != approved_head else None
 
 
 def problems(record: dict[str, Any], report: LaneReport, observed: ReportFacts) -> list[str]:
@@ -156,16 +140,6 @@ def save(record_path: pathlib.Path, report: LaneReport) -> pathlib.Path:
     path = directory / f"{report.lane_id}-{time.time_ns()}-{report.phase}.json"
     atomic_write(path, report.model_dump_json(indent=2))
     return path
-
-
-def prune(directory: pathlib.Path, now: float, *, keep_seconds: float = 30 * 86400) -> None:
-    """読み終えた報告を保持期間（処置・報告と同じ30日）の後に消す。  pyfltr: allow-comment"""
-    for path in directory.glob("*.json") if directory.is_dir() else ():
-        try:
-            if now - path.stat().st_mtime > keep_seconds:
-                path.unlink()
-        except OSError:
-            continue
 
 
 def build_parser(parser: argparse.ArgumentParser) -> None:

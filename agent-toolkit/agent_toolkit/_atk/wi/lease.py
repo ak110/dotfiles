@@ -3,7 +3,7 @@
 `atk wi start-processing`はfrontmatterの`lease`へ着手したホスト・会話・期限を書く。
 所有者の活動が期限を延ばし、所有者が消えたか期限が過ぎた項目は`reconcile`が経緯を本文へ残してinboxへ戻す。
 リース欄の無い項目（リース導入前の着手）は戻さず`Result.unleased`で示し、統括かユーザーが判断して戻す。
-`atk wi list`・`atk status --pull`・巡回のスケジューラは同じ`reconcile`を呼び、解放と延長の判定は`judge`だけが行う。
+`atk wi list`と`atk status --pull`は同じ`reconcile`を呼び、解放と延長の判定は`judge`だけが行う。
 
 期限は取得から`TTL`で、前回の取得・延長から`RENEW_AFTER`を過ぎた時だけ延長して延長のcommitを抑える。
 延長は所有者が生きている証拠がある時だけ行う。証拠は、着手した会話（`session`）自身の照会、巡回の起動コマンドが監視中の統括とその交代元、
