@@ -28,7 +28,7 @@ from agent_toolkit._atk import outcome
 from agent_toolkit._atk.loop import children, launches, sessions
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.run_skill_batch_evidence import plugin_version
-from agent_toolkit._common import state_paths
+from agent_toolkit._common import display_time, state_paths
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.process_identity import ProcessIdentity
 from agent_toolkit._common.service_code_identity import code_digest
@@ -90,6 +90,7 @@ class AgentsOperations:
     def __init__(self, directory: pathlib.Path) -> None:
         self.directory = directory
         self.supervisor_id = ""
+        self._reported_usage_wait: tuple[str, str, str] | None = None
 
     def start(self, key: str, arguments: Mapping[str, Any]) -> sv.Launch:
         launch = launches.ensure(self.supervisor_id, key, lambda: dict(arguments), self.directory / "launch")
@@ -121,9 +122,40 @@ class AgentsOperations:
             value = children.json_output(result)
         except ValueError:
             return sv.SessionInfo(sv.UNREACHABLE)
+        self._report_usage_wait(session_id, value)
         return sv.SessionInfo(
             str(value.get("status") or ""), _number(value.get("context_tokens")), _number(value.get("context_window"))
         )
+
+    def _report_usage_wait(self, session_id: str, value: Mapping[str, Any]) -> None:
+        error = value.get("api_error")
+        if value.get("status") != "running" or not isinstance(error, dict) or error.get("type") != "usage_limit":
+            self._reported_usage_wait = None
+            return
+        limit_type = str(error.get("limit_type") or "不明")
+        resets_at = str(error.get("resets_at") or "")
+        key = (session_id, limit_type, resets_at)
+        if key == self._reported_usage_wait:
+            return
+        self._reported_usage_wait = key
+        print(f"統括の利用上限の解除待ち（{limit_type}）。解除予定: {display_time.format_display_iso(resets_at)}", flush=True)
+        try:
+            atomic_write(
+                self.directory / "usage-limit-wait.json",
+                json.dumps(
+                    {
+                        "event": "usage_limit_wait",
+                        "at": time.time(),
+                        "session_id": session_id,
+                        "limit_type": limit_type,
+                        "resets_at": resets_at or None,
+                    },
+                    ensure_ascii=False,
+                )
+                + "\n",
+            )
+        except OSError as error:
+            print(f"統括の利用上限の解除待ちを記録できない: {error}", flush=True)
 
     def send(self, session_id: str, text: str) -> str | None:
         arguments = json.dumps({"session_id": session_id, "prompt": text, "timeout": 120}, ensure_ascii=False)
