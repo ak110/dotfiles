@@ -288,10 +288,7 @@ def integrate(args: argparse.Namespace, session_id: str) -> dict[str, typing.Any
                 state.update(phase="merging", new_base=base)
                 _lane_records.save(path, record)
                 _lane_records.git(worktree, "-c", "submodule.recurse=false", "merge", "--no-edit", base)
-                merged = _lane_records.git(worktree, "rev-parse", "HEAD")
-                # 衝突なく自分で作ったmergeだけを記録する。スケジューラーは承認HEADからこの記録をたどる。  pyfltr: allow-comment
-                record.setdefault("follow_merges", []).append({"head": current, "base": base, "merge": merged})
-                current = merged
+                current = _lane_records.git(worktree, "rev-parse", "HEAD")
             state.update(phase="verified", new_head=current, verified_base=base, new_base=base)
             _lane_records.save(path, record)
         if state["phase"] == "verified" or (state["phase"] == "prepared" and args.no_merge):

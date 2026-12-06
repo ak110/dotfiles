@@ -209,8 +209,8 @@ CLIと監督（`AgentsOperations.notify`）は同じ`web_push.send`を呼び、`
 
 | 対象 | 扱い |
 | --- | --- |
-| `_atk/loop/children.py`・`launches.py` | 残す。要求IDで1回だけ起動する仕組みを統括の起動と交代に使う |
-| `_atk/loop/sessions.py` | 残す。待機記録の読み位置（`cursor.json`）を監督の配送に使う |
+| `_atk/loop/children.py`・`launches.py` | 残す。要求IDで1回だけ起動する仕組みを統括の起動と交代に使う（引き継ぎの非同期の受付は使わないので消した） |
+| `_atk/loop/sessions.py` | `atk agents wait`の子（`Waiter`）だけを残す。読み位置は監督の`state.json`に置く |
 | `_atk/loop/runner.py`（569行）・`cli.py`（313行） | 監督として書き直す（見込み計約400行）。ロック、2つの待機、起こし、交代、起動し直し、`run`・`status`・`tell`・`stop` |
 | `_atk/lane*.py`（`lane_report`のGitの事実の検査、`lane_integration`、`lane_worktree_cleanup`） | そのまま残す。統括の操作の正しさをCLIで検査する層 |
 | `_atk/wi/lease.py`（w3）、`_agents_server/wait_journal.py`（w2） | そのまま残す |
@@ -226,10 +226,10 @@ CLIと監督（`AgentsOperations.notify`）は同じ`web_push.send`を呼び、`
 
 | PR | 扱い |
 | --- | --- |
-| #338 統合済みレーンの試験の記録 | `lane_worktree_cleanup.py`と`lane_cleanup_ignored_test.py`は残す。`loop/`側の変更は撤去で消える |
+| #338 統合済みレーンの試験の記録 | `.testscope/`の回収は残し、判定を道具が書くファイルの名前だけにした（JSONの形の写しは道具の更新で外れるため）。`loop/`側の変更は撤去で消える |
 | #339 /interveneへの移行 | intervene スキルと`warmup_agents_server.py`の修正は残す。`loop/cli.py`の操作の要求と`request_test.py`は`tell`へ置き換えて消す |
 | #340 配布物の世代での起動し直し | 考え方を監督へ移す。監督は状態を持たないので、受付を閉じて仕事を待つ処理は要らない。`runner_restart_test.py`は監督の試験へ書き直す |
-| #341 承認HEADに統合先を取り込んだ統合 | `lane_report.py`・`lane_integration.py`の変更は残す。`machine.py`側は撤去で消える |
+| #341 承認HEADに統合先を取り込んだ統合 | 全て消した。`follow_merges`と`merged_from`を読むのは撤去した`machine.py`だけで、統括は統合の結果を`atk lane`の出力とGitで読む |
 | #342 担当が処置済みのWIでの回収 | 全て`loop/`の中で、撤去で消える。同じ場面は統括が`atk lane`の出力で判断する |
 | #343 保持配布物の回収 | process-loopと無関係で、そのまま残す |
 | #344 統括画面 | `process_loop.js`とルートは置き換えで消える。`assets.py`・`shell_routes.py`の資産の読み直しと`common.js`の汎用部分は残す |

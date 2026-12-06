@@ -9,7 +9,7 @@ import os
 import pathlib
 import re
 import typing
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Iterable, Mapping
 
 from agent_toolkit._atk import lane_activity as _lane_activity
 from agent_toolkit._atk import lane_launch_cache, lane_prepare_outputs, lane_retirement
@@ -105,67 +105,29 @@ def _cache_file(root: pathlib.Path, relative: pathlib.Path) -> bool:
 
 
 _TEST_IMPACT_RECORDS = pathlib.Path(".testscope")
-_HEX64 = re.compile(r"[0-9a-f]{64}")
-
-
-def _keys(*keys: str) -> Callable[[object], bool]:
-    return lambda content: isinstance(content, dict) and content.keys() == set(keys)
-
-
-def _strings(content: object) -> typing.TypeIs[list[str]]:
-    return isinstance(content, list) and all(isinstance(item, str) for item in content)
-
-
-_IMPACT_RECORD_FILES: tuple[tuple[str, Callable[[object], bool]], ...] = (
-    ("map.json", _keys("version", "created", "commit", "python", "snap", "deps", "tests", "pkgs", "dur")),
-    ("lastfailed.json", _strings),
-    ("last-selection.json", _keys("changed", "unobserved", "full", "selected")),
-    ("ai-cache.json", _keys("key", "result")),
-    (r"shard-[A-Za-z0-9_]+\.json", _keys("deps", "tests", "dur")),
-    (r"tmp/[A-Za-z0-9_]+/\d+/\d+-\d+\.json", _keys("funcs", "files", "dirs", "pkgs")),
-    ("pyfltr.json", lambda content: _strings(content) and len(content) == 2 and all(map(_HEX64.fullmatch, content))),
-    (
-        "boundary.json",
-        lambda content: isinstance(content, dict) and _keys("version", "nodes")(content) and _strings(content["nodes"]),
-    ),
-    (r"boundary-[A-Za-z0-9_]+\.json", _strings),
-    ("modes.json", lambda content: isinstance(content, dict) and all(isinstance(v, str) for v in content.values())),
+_IMPACT_RECORD_NAMES = re.compile(
+    r"map\.json|lastfailed\.json|last-selection\.json|ai-cache\.json|shard-[A-Za-z0-9_]+\.json"
+    r"|tmp/[A-Za-z0-9_]+/\d+/\d+-\d+\.json|pyfltr\.json|pyfltr\.lock|boundary(?:-[A-Za-z0-9_]+)?\.json|modes\.json"
 )
-"""`.testscope/`へ書かれる記録の名前とJSONの形。  pyfltr: allow-comment
-
-testscope 0.4.2（plugin.py・_boot/sitecustomize.py）、pyfltr 3.34.3（command/pytest_impact.py）、
-本リポジトリの試験補助（_testing/impact_boundary.py）の実装から写した。pyfltr.lockは空のロックファイルである。
-"""
+"""`.testscope/`へtestscope・pyfltr・試験補助（_testing/impact_boundary.py）が書く名前。  pyfltr: allow-comment"""
 
 
 def _raise(error: OSError) -> typing.Never:
     raise error
 
 
-def _impact_record(path: pathlib.Path, relative: str) -> bool:
-    if relative == "pyfltr.lock":
-        return path.stat().st_size == 0
-    for pattern, valid in _IMPACT_RECORD_FILES:
-        if re.fullmatch(pattern, relative):
-            try:
-                return valid(json.loads(path.read_text(encoding="utf-8")))
-            except UnicodeError, ValueError:
-                return False
-    return False
-
-
 def _test_impact_records(path: pathlib.Path) -> bool:
-    """試験の影響範囲の記録か。testscope・pyfltr・試験補助が書く名前と形のファイルだけから成る時に限る。  pyfltr: allow-comment
+    """試験の影響範囲の記録か。道具が書く名前の通常ファイルだけから成る時に限る。  pyfltr: allow-comment
 
-    testscopeは置き場をCACHEDIR.TAGで印さないため、書くファイルの名前とJSONの形で同定する。
-    手書きのJSONや他の道具のファイルが1つでもあれば保持する。
+    testscopeは置き場をCACHEDIR.TAGで印さないため、書くファイルの名前で同定する。他の名前が1つでもあれば保持する。
     """
     for directory, folders, files in path.walk(on_error=_raise):
         if any((directory / name).is_junction() for name in folders):
             return False
         for name in files:
             file = directory / name
-            if file.is_symlink() or not file.is_file() or not _impact_record(file, file.relative_to(path).as_posix()):
+            relative = file.relative_to(path).as_posix()
+            if file.is_symlink() or not file.is_file() or not _IMPACT_RECORD_NAMES.fullmatch(relative):
                 return False
     return True
 
