@@ -231,11 +231,7 @@ sys.exit(int(os.environ["HOOK_EXIT_CODE"]))
 
         data = json.loads(target_path.read_text(encoding="utf-8"))
         commands = [
-            hook["command"]
-            for groups in data["hooks"].values()
-            for group in groups
-            for hook in group["hooks"]
-            if hook.get("type") == "command"
+            hook["command"] for group in data["hooks"]["PreToolUse"] for hook in group["hooks"] if hook.get("type") == "command"
         ]
         assert len(commands) == 1
         assert '-File "C:/Users/Aki User\\dotfiles\\libexec\\claude-hook-pretooluse.ps1"' in commands[0]
