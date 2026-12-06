@@ -346,11 +346,15 @@ async def test_session_without_user_message_appears_after_first_message(
     ),
 )
 @pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.parametrize("failure", ["list", "detail", "disappeared"])
+@pytest.mark.parametrize("failure", ["list", "detail", "disappeared", "disappeared-narrow"])
 async def test_session_failures_preserve_host_engine_and_record(screen_harness: _ScreenHarness, failure: str) -> None:
     """一覧の取得失敗と、選択した記録の取得失敗・消失を、実ブラウザーの画面操作で起こし、区別できる表示を確かめる。"""
     harness = screen_harness
     page = harness.page
+    narrow = failure == "disappeared-narrow"
+    if narrow:
+        failure = "disappeared"
+        await page.set_viewport_size({"width": 390, "height": 600})
     if failure == "list":
         await page.route("**/api/sessions/list", lambda route: route.fulfill(status=503, json={"error": "同じ失敗"}))
     elif failure == "detail":
@@ -366,6 +370,8 @@ async def test_session_failures_preserve_host_engine_and_record(screen_harness: 
     await item.click()
     if failure == "disappeared":
         await page.locator("#detail .event").first.wait_for(state="visible")
+        if narrow:
+            await playwright.async_api.expect(page.locator("#detail-title")).to_be_focused()
         await page.route(
             "**/api/sessions/list", lambda route: route.fulfill(json={"sessions": [], "warnings": [], "roots": []})
         )
@@ -382,7 +388,15 @@ async def test_session_failures_preserve_host_engine_and_record(screen_harness: 
         # 理由と次の操作を示し、選択を外して一覧へ戻す。  pyfltr: allow-comment
         await playwright.async_api.expect(alert).to_contain_text("削除されたか、移動先を特定できません。")
         await playwright.async_api.expect(alert).to_contain_text("一覧から記録を選び直してください。")
-        await playwright.async_api.expect(page.locator("#sessions-selection-status")).to_contain_text("見つかりません")
+        status = page.locator("#sessions-selection-status")
+        await playwright.async_api.expect(status).to_have_text(re.compile(r"^選択したセッション記録は見つかりません。"))
+        if narrow:
+            await playwright.async_api.expect(status).to_be_visible()
+            await playwright.async_api.expect(status).to_be_focused()
+            await playwright.async_api.expect(page.locator("#sessions-filter-scope")).to_be_hidden()
+        else:
+            await playwright.async_api.expect(status).to_be_hidden()
+            await playwright.async_api.expect(alert).to_be_visible()
         await playwright.async_api.expect(page.locator('#sessions [aria-current="true"]')).to_have_count(0)
 
 

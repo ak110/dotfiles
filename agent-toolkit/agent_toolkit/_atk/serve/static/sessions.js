@@ -340,12 +340,17 @@ async function fetchList(timing = {}) {
 }
 
 function clearMissingSelection(target) {
-  const message = sessionDiagnostic(target, `選択したセッション記録は見つかりません。${MISSING_REASON}`);
+  const message = `選択したセッション記録は見つかりません。${MISSING_REASON} ${sessionDiagnostic(target, "")}`;
+  const status = document.getElementById("sessions-selection-status");
+  const focusWasInDetail = document.querySelector("#sessions-app main").contains(document.activeElement);
   selected = null;
   detail.clear(message);
-  document.getElementById("sessions-selection-status").textContent = message;
+  status.textContent = message;
   renderSessions();
-  showSessionList({focus: window.matchMedia("(width <= 48rem)").matches && document.querySelector("#sessions-app main").contains(document.activeElement)});
+  showSessionList();
+  if (focusWasInDetail) {
+    (window.matchMedia("(width <= 48rem)").matches ? status : document.getElementById("detail-title")).focus();
+  }
   if (location.pathname.endsWith("/sessions") && location.search) history.replaceState({atkSession: true}, "", location.pathname);
 }
 
