@@ -37,6 +37,7 @@ def test_agents_help_matches_mcp_and_cli_operations(capsys: pytest.CaptureFixtur
     output = capsys.readouterr()
     assert not output.err
     assert "agents_server" in output.out
+    assert "atk run-script cost-metrics -- --only mcp --since YYYY-MM-DD" in output.out
     assert all(name in output.out for name in registered - cli | cli)
 
 
