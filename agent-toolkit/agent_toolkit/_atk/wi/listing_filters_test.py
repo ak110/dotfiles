@@ -69,6 +69,77 @@ def test_list_filters_entries_with_user_comment(
     assert {json.loads(line)["filename"] for line in capsys.readouterr().out.splitlines()} == expected
 
 
+def _write_merge_entries(notes: pathlib.Path) -> None:
+    entries = {
+        "20261206-120000-001.md": ("inbox", "source: add-awi-by-user\nmerge_branch: feat/pending\n"),
+        "20261206-120000-002.md": ("inbox", "source: implement\nmerge_branch: feat/implemented\n"),
+        "20261206-120000-003.md": ("adopted", "source: implement\nmerge_branch: feat/adopted\n"),
+        "20261206-120000-004.md": ("rejected", "merge_branch: feat/rejected\n"),
+        "20261206-120000-005.md": ("inbox", "source: implement\nmerge_branch: ''\n"),
+    }
+    for filename, (state, extra) in entries.items():
+        entry_path(notes, filename).parent.mkdir(parents=True, exist_ok=True)
+        entry_path(notes, filename).write_text(
+            f"---\nstate: {state}\ntarget_repo: github.com/example/foo\ntype: awi\n{extra}---\n\n本文\n", encoding="utf-8"
+        )
+    _write_uwi_file(notes, "20261206-120000-006.md")
+
+
+@pytest.mark.parametrize(
+    ("argv", "expected"),
+    [
+        ([], {"20261206-120000-001.md", "20261206-120000-002.md", "20261206-120000-005.md", "20261206-120000-006.md"}),
+        (["--merge-branch=yes"], {"20261206-120000-001.md", "20261206-120000-002.md"}),
+        (["--merge-branch=no"], {"20261206-120000-005.md", "20261206-120000-006.md"}),
+        (
+            ["--merge-branch=yes", "--state=all"],
+            {"20261206-120000-001.md", "20261206-120000-002.md", "20261206-120000-003.md", "20261206-120000-004.md"},
+        ),
+        (["--merge-branch=no", "--state=all"], {"20261206-120000-005.md", "20261206-120000-006.md"}),
+        (["--merge-branch=yes", "--source=implement"], {"20261206-120000-002.md"}),
+    ],
+)
+def test_list_filters_merge_awi_by_merge_branch_not_source(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], argv: list[str], expected: set[str]
+) -> None:
+    notes = _setup_notes(tmp_path)
+    _write_merge_entries(notes)
+    records = [
+        json.loads(line)
+        for line in _run_wi(capsys, tmp_path, 0, ["wi", "list", "--jsonl", "--skip-pull", *argv]).out.splitlines()
+    ]
+    assert {record["filename"] for record in records} == expected
+
+
+def test_list_jsonl_reports_merge_branch_for_every_row(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+    notes = _setup_notes(tmp_path)
+    _write_merge_entries(notes)
+    out = _run_wi(capsys, tmp_path, 0, ["wi", "list", "--jsonl", "--skip-pull", "--state=all"]).out
+    assert {record["filename"]: record["merge_branch"] for record in map(json.loads, out.splitlines())} == {
+        "20261206-120000-001.md": "feat/pending",
+        "20261206-120000-002.md": "feat/implemented",
+        "20261206-120000-003.md": "feat/adopted",
+        "20261206-120000-004.md": "feat/rejected",
+        "20261206-120000-005.md": None,
+        "20261206-120000-006.md": None,
+    }
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["--state=processable", "--selection-candidates", "--target-repo=github.com/example/foo"],
+        ["--staleness-for=20261206-000000-001.md"],
+    ],
+)
+def test_list_rejects_merge_branch_with_restricted_modes(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], argv: list[str]
+) -> None:
+    _setup_notes(tmp_path)
+    err = _run_wi(capsys, tmp_path, 2, ["wi", "list", "--skip-pull", "--merge-branch=yes", *argv]).err
+    assert "併用できない" in err or "省略値にしてください" in err
+
+
 @pytest.mark.usefixtures("real_git")
 def test_candidate_records_match_filtered_candidates(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     notes = _setup_notes(tmp_path)

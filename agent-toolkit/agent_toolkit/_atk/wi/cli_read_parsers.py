@@ -81,6 +81,18 @@ def _add_mq_read_parsers(sub: Any) -> None:
         ),
     )
     list_.add_argument(
+        "--merge-branch",
+        choices=("all", "yes", "no"),
+        default="all",
+        help=(
+            "マージ用AWI（frontmatterの`merge_branch`が空でないAWI）かどうかで限定する。"
+            "`yes`はマージ用AWIだけ、`no`はそれ以外（UWIを含む）を対象にする。省略時は`all`。"
+            "implementでマージ用へ更新しても`source`は由来の記録として元の値のまま残るため、"
+            "取り込み待ちのAWIは`--source=implement`ではなくこの指定で探す。"
+            "`--state`の省略時はactiveなので、`--merge-branch yes`だけで取り込み待ちを一覧できる。"
+        ),
+    )
+    list_.add_argument(
         "--effect-check",
         choices=("pending", "confirmed", "insufficient", "not_required"),
         help="効果確認の全体判定で限定する。採用済みは--state=adoptedと併用する。",

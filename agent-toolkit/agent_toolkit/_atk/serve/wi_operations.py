@@ -200,11 +200,14 @@ def _entry(
     )
     # 画面用の期限は着手可否判定と同じ適用条件で返す。保存値は詳細の`frontmatter_entries`が別に返す。
     cooldown = wi_readiness.applicable_cooldown_until(kind, metadata.get("cooldown_until"))
+    merge_branch = wi_filters.merge_branch(kind, metadata)
     return {
         "kind": kind,
         "state": state,
         "filename": path.name,
         "important": metadata.get("important") is True,
+        "merge_branch": merge_branch,
+        "merge_pending": wi_filters.is_merge_pending(state, merge_branch),
         "answered": answered,
         "awaiting_observation": _awaiting_observation(kind, state, body),
         "cooldown_until": cooldown.isoformat() if cooldown is not None else None,
@@ -440,6 +443,11 @@ class Operations:
             if plan_filter != "all" and is_plan != (plan_filter == "plan"):
                 continue
             if not wi_filters.important_value_matches(metadata.get("important") is True, filters.get("important", "all")):
+                continue
+            merge_pending_filter = filters.get("merge_pending", "all")
+            if merge_pending_filter != "all" and wi_filters.is_merge_pending(
+                indexed.state, wi_filters.merge_branch(indexed.kind, metadata)
+            ) != (merge_pending_filter == "yes"):
                 continue
             source = _json_compatible(metadata.get("source"))
             if filters.get("source_empty") == "true" and not (source is None or isinstance(source, str) and not source.strip()):

@@ -136,6 +136,8 @@ def _validate_entry_filters(filters: dict[str, str]) -> None:
         raise _wi_operations.WebApiInputError("answeredが不正です")
     if filters.get("important", "all") not in _ANSWERED_FILTERS:
         raise _wi_operations.WebApiInputError("importantが不正です")
+    if filters.get("merge_pending", "all") not in _ANSWERED_FILTERS:
+        raise _wi_operations.WebApiInputError("merge_pendingが不正です")
     if filters.get("plan", "all") not in _PLAN_FILTERS:
         raise _wi_operations.WebApiInputError("planが不正です")
     if filters.get("period", "all") not in _PERIOD_FILTERS:
@@ -194,6 +196,7 @@ def _register_query_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) -> 
             "status",
             "answered",
             "important",
+            "merge_pending",
             "plan",
             "period",
             "page",

@@ -122,6 +122,14 @@
               </select>
             </div>
             <div class="filter-field">
+              <label for="merge-pending-filter">取り込み</label>
+              <select id="merge-pending-filter" title="implementで実装を終え、取り込みを待つマージ用AWI（merge_branchあり）だけに限定する">
+                <option value="all">すべて</option>
+                <option value="yes">取り込み待ち</option>
+                <option value="no">取り込み待ち以外</option>
+              </select>
+            </div>
+            <div class="filter-field">
               <label id="target-branch-filter-label" for="target-branch-filter" hidden>系統</label>
               <select id="target-branch-filter" hidden><option value="">すべて</option></select>
             </div>

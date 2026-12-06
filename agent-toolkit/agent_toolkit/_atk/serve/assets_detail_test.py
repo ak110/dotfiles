@@ -50,6 +50,8 @@ def test_operations_reads_local_entries_and_detail_without_pull(
         "cooldown_until": None,
         "plan": False,
         "important": False,
+        "merge_branch": None,
+        "merge_pending": False,
         "target_repo": "example/repo",
         "source": "test",
         "summary": "要約本文",

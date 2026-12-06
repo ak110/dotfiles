@@ -268,6 +268,7 @@ def select_entries(
     branch_settings: _wi_branches.Registry | None = None,
     user_comment: str = "all",
     indexed: bool = False,
+    merge_branch: str = "all",
 ) -> list[EntryRecord]:
     selected: list[EntryRecord] = []
     states = _wi_filters.resolve_states(status)
@@ -295,6 +296,8 @@ def select_entries(
         if not _wi_filters.important_matches(text, important):
             continue
         if not _wi_filters.user_comment_matches(text, user_comment):
+            continue
+        if not _wi_filters.merge_branch_matches(_wi_filters.merge_branch_of_text(actual_type, text), merge_branch):
             continue
         if target_branch is not None and not _wi_branches.matches(text, entry[1], target_branch, branch_settings or {}):
             continue
