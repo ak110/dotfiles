@@ -35,7 +35,7 @@ function toolInputSummary(event) {
 }
 
 // scope: 開いた操作の本文を1つに保つ範囲。link: {href, allEvents}。renderResult: 整形した本文の後に入れ子で置く結果を返す。  // pyfltr: allow-comment
-export function renderSessionEvent(event, index, {formatTime, scope, linked = false, link = null, nested = false, renderResult = null}) {
+export function renderSessionEvent(event, index, {formatTime, scope, linked = false, link = null, nested = false, renderResult = null, openInitialWork = true}) {
   const block = document.createElement("details");
   block.className = `event kind-${event.kind}`;
   if (linked) block.classList.add("event-linked");
@@ -44,7 +44,7 @@ export function renderSessionEvent(event, index, {formatTime, scope, linked = fa
     block.dataset.recordLine = String(event.line);
     block.dataset.recordOrdinal = String(event.ordinal);
   }
-  block.open = event.kind === "user_report" || event.initial_work === true || event.kind === "user" || event.kind === "assistant";
+  block.open = event.kind === "user_report" || (openInitialWork && event.initial_work === true) || event.kind === "user" || event.kind === "assistant";
   if (!block.open) {
     block.dataset.exclusiveEvent = "true";
   }

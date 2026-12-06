@@ -162,7 +162,7 @@ def _utterances(engine: str, line: bytes) -> list[dict[str, typing.Any]]:
     return [
         event.to_json()
         for event in events
-        if event.text and (event.kind in {"user", "assistant"} or (event.kind == "injected" and event.initial_work))
+        if event.text and event.kind in {"user", "assistant", "injected"}
     ]
 
 

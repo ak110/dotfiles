@@ -35,7 +35,7 @@ async function fetchPage(cursor, limit = PAGE_SIZE) {
 function renderEvents(events) {
   const fragment = document.createDocumentFragment();
   for (const event of events) {
-    fragment.append(renderSessionEvent(event, rendered++, {formatTime: formatDisplayTime, scope: transcript}));
+    fragment.append(renderSessionEvent(event, rendered++, {formatTime: formatDisplayTime, scope: transcript, openInitialWork: false}));
   }
   return fragment;
 }

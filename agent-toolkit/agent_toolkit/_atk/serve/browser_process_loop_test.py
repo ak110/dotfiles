@@ -172,3 +172,34 @@ async def test_stopped_supervisor_shows_start_command(
         await expect(stopped).to_be_visible()
         await expect(stopped.locator("code")).to_have_text("atk wi process-loop run")
         assert await page.title() == "統括 - atk serve"
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_automated_rows_are_closed_on_load_and_refresh(
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write_orchestrators(tmp_path, monkeypatch, running=True)
+    record = tmp_path / "claude" / "projects" / "-orchestrator" / f"{_SESSIONS[-1]}.jsonl"
+
+    def append(text: str) -> None:
+        with record.open("a", encoding="utf-8") as stream:
+            stream.write(json.dumps({"type": "user", "message": {"content": text}}, ensure_ascii=False) + "\n")
+
+    append("<system-reminder>フックの本文</system-reminder>")
+    expect = playwright.async_api.expect
+    async with _serve(_app(tmp_path), browser) as (_context, page, port):
+        await page.clock.install()
+        await page.goto(f"http://127.0.0.1:{port}/process-loop")
+        transcript = page.locator("#process-loop-transcript")
+        hook = transcript.locator(".kind-injected").filter(has_text="フックの本文")
+        await expect(hook.locator("pre")).to_be_hidden()
+        await expect(transcript.locator(".kind-assistant").last.locator(".event-markdown")).to_be_visible()
+        await hook.locator("summary").click()
+        await expect(hook.locator("pre")).to_be_visible()
+        append("[監督から 00:05]\n伝言の本文")
+        await page.clock.fast_forward(11_000)
+        wake = transcript.locator(".kind-injected").filter(has_text="伝言の本文")
+        await expect(wake).to_be_attached()
+        await expect(wake.locator("pre")).to_be_hidden()
+        await wake.locator("summary").click()
+        await expect(wake.locator("pre")).to_be_visible()

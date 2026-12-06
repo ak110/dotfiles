@@ -11,6 +11,7 @@ IMPROVEMENT_MARKER = "気付いた改善点:"
 _RUNTIME_INSERTED_PREFIXES = (
     "You are Codex, an agent based on GPT-6.",
     "<system-reminder>",
+    "[監督から ",
     "[COMPACTION RECOVERY]",
     "This session is being continued",
     "<normative-context",
