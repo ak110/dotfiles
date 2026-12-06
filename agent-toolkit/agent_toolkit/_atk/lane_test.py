@@ -204,8 +204,11 @@ def test_interrupted_lane_can_transfer_to_new_session_without_losing_uncommitted
     assert unfinished.read_text(encoding="utf-8") == "再開する成果"
     assert not pathlib.Path(original["record_path"]).exists()
     assert pathlib.Path(resumed["record_path"]).is_file()
+    _selection(selected, integrated=False)
     code, held, _stderr = _invoke(capsys, "delete")
     assert code == 1 and held["retained"]
+    assert unfinished.read_text(encoding="utf-8") == "再開する成果"
+    _selection(selected)
     git_repository.commit_all(pathlib.Path(resumed["worktree"]), "再開した成果")
     git_repository.run_git(repo, "merge", "--ff-only", resumed["branch"])
     code, deleted, stderr = _invoke(capsys, "delete")
@@ -252,7 +255,7 @@ def test_fixed_placement_is_shared_across_sessions_callers_and_recreation(
     assert not (caller / ".claude" / "worktrees").exists()
 
 
-@pytest.mark.parametrize("condition", ["dirty", "unintegrated", "active-session"])
+@pytest.mark.parametrize("condition", ["unintegrated", "active-session"])
 @pytest.mark.cpu_limit(
     2.5, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有thread合計CPUのLinux観測最大1.122秒。"
 )
@@ -262,10 +265,7 @@ def test_fixed_placement_keeps_previous_unfinished_resource_and_returns_recovery
     """固定作成先に残る未完了の前回資源を上書き・別パスへ回避せず、理由と回復操作を返して再開できる。"""
     repo, selected, original = _create(tmp_path, monkeypatch, capsys)
     worktree = pathlib.Path(original["worktree"])
-    unfinished = worktree / "unfinished.txt"
-    if condition == "dirty":
-        unfinished.write_text("前回の成果", encoding="utf-8")
-    elif condition == "unintegrated":
+    if condition == "unintegrated":
         _selection(selected, integrated=False)
     else:
         owner = session_registry.owner_process()
@@ -278,8 +278,6 @@ def test_fixed_placement_keeps_previous_unfinished_resource_and_returns_recovery
     assert f"--reuse-record {original['record_path']}" in stderr
     assert "atk lane delete --session-id lane-test-session" in stderr
     assert pathlib.Path(original["record_path"]).is_file() and worktree.is_dir()
-    if condition == "dirty":
-        assert unfinished.read_text(encoding="utf-8") == "前回の成果"
     assert not (repo / ".claude" / "worktrees").exists() or sorted(
         path.name for path in (repo / ".claude" / "worktrees").iterdir()
     ) == ["process-wi-lane-01"]
@@ -571,10 +569,10 @@ def test_delete_after_integration_worktree_is_removed(tmp_path, monkeypatch, cap
     assert git_repository.git_output(repo, "symbolic-ref", "HEAD") == base_branch
     assert (repo / ".git").is_dir()
     assert not marker.exists()
-    if variant in {"absent", "implicit", "integrated"}:
+    if variant in {"absent", "implicit", "integrated", "dirty"}:
         assert code == 0, (result, stderr)
         assert result["removed"] == ["lane-01"] and not result["retained"]
-        assert [entry["lane"] for entry in result["missing"]] == ([] if variant == "integrated" else ["lane-01"])
+        assert [entry["lane"] for entry in result["missing"]] == ([] if variant in {"integrated", "dirty"} else ["lane-01"])
         assert not record_path.exists() and not worktree.exists()
         assert record["branch"] not in lane_records.branches(repo)
     else:
@@ -583,7 +581,6 @@ def test_delete_after_integration_worktree_is_removed(tmp_path, monkeypatch, cap
         assert len(result["retained"]) == 1
         expected_reason = {
             "unmerged": "含まれないcommit",
-            "dirty": "未追跡",
             "busy": "使用中の対照",
             "replacement": "Git共通ディレクトリ",
             "late-replacement": "Git共通ディレクトリ",

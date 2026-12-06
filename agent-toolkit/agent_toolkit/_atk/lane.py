@@ -103,6 +103,15 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
             "--session-idが必要。保持された後も、理由を解消して同じフラグで再実行する。"
         ),
     )
+    delete_parser.add_argument(
+        "--discard",
+        action="store_true",
+        help=(
+            "指定した所有session（--laneで1本に限定）のレーンを不要と確定した時に、未統合のcommit、未commit・未追跡の変更、"
+            "生成物を退避せずに捨てて回収する。稼働中の担当、主・統合先のworktree、upstreamを設定したbranch、ロックは保持する。"
+            "成果を引き継ぐ場合は使わず、atk lane create --reuse-recordで移す。"
+        ),
+    )
     recover_parser = help_text.add_command(children, "recover", **help_text.HELP["atk lane recover"])
     recover_parser.add_argument(
         "--session-id", required=True, help="回復する旧登録、または--suspendで中断するレーンの所有session。"
@@ -231,6 +240,9 @@ def dispatch(args: argparse.Namespace) -> int:
             retire = getattr(args, "retire_integrated", False)
             if retire and not args.session_id:
                 raise ValueError("--retire-integratedには終了確認済みの--session-idが必要")
+            discard = getattr(args, "discard", False)
+            if discard and not (args.session_id or args.lane):
+                raise ValueError("--discardには不要と確定した対象の--session-idか--laneが必要")
             caller = pathlib.Path.cwd()
             repo = getattr(args, "repo", None)
             finished_session = bool(args.session_id and repo is not None)
@@ -255,7 +267,9 @@ def dispatch(args: argparse.Namespace) -> int:
                 only = _lane_records.session_directory(session_id) / f"{args.lane}.json"
                 if not only.is_file():
                     raise ValueError(f"指定したレーンの登録が無い: {args.lane}")
-            result = _lane_cleanup.cleanup_session(session_id, only=only, retire_integrated=retire or finished_session)
+            result = _lane_cleanup.cleanup_session(
+                session_id, only=only, retire_integrated=retire or finished_session, discard=discard
+            )
             if only is None:
                 # レーンの下位担当が残した試行も、同じ終了の機会に試行の判定で回収する。  # pyfltr: allow-comment
                 result["trials"] = _trial_worktree.retry()

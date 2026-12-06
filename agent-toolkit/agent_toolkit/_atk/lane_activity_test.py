@@ -48,7 +48,7 @@ def test_agent_lane_create_returns_handoff_without_copying_large_history(
     assert json.loads(record.read_text(encoding="utf-8"))["previous_integration"] == stored["previous_integration"]
 
 
-@pytest.mark.parametrize("condition", ["unintegrated", "dirty", "unmerged", "active-session", "identity-less-session"])
+@pytest.mark.parametrize("condition", ["unintegrated", "unmerged", "active-session", "identity-less-session"])
 @pytest.mark.cpu_limit(
     4.0, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有thread合計CPUのLinux観測最大2.114秒。"
 )
@@ -59,8 +59,6 @@ def test_delete_preserves_unfinished_work_and_recovers_after_condition_is_resolv
     worktree = pathlib.Path(record["worktree"])
     if condition == "unintegrated":
         _selection(selected, integrated=False)
-    elif condition == "dirty":
-        (worktree / "unfinished.txt").write_text("未commitの成果", encoding="utf-8")
     elif condition == "unmerged":
         git_repository.commit_all(worktree, "未統合の成果")
     else:
@@ -80,9 +78,6 @@ def test_delete_preserves_unfinished_work_and_recovers_after_condition_is_resolv
     assert pathlib.Path(record["record_path"]).read_bytes() == before
     if condition == "unintegrated":
         _selection(selected)
-    elif condition == "dirty":
-        git_repository.commit_all(worktree, "保存した成果")
-        git_repository.run_git(repo, "merge", "--ff-only", record["branch"])
     elif condition == "unmerged":
         git_repository.run_git(repo, "merge", "--ff-only", record["branch"])
     else:
