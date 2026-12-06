@@ -35,6 +35,7 @@ lazy from agent_toolkit._hooks.notice_text import (
     PROGRESS_SELF_CHECK_DELEGATED,
     PROGRESS_SELF_CHECK_MAIN,
     PROGRESS_SELF_CHECK_RECORDS,
+    PROGRESS_SELF_CHECK_REPEAT,
 )
 
 if TYPE_CHECKING:
@@ -255,12 +256,7 @@ def _render_notice(
         if text:
             return text
         return _llm_notice(
-            progress_self_check(
-                elapsed=format_elapsed(elapsed) if elapsed >= 0 else None,
-                previous=format_elapsed(since_notice) if since_notice is not None else None,
-                substance=PROGRESS_SELF_CHECK_RECORDS,
-                answered="",
-            ),
+            PROGRESS_SELF_CHECK_REPEAT,
             tag="notice",
             subject="定期点検",
             repeat_identity=str(current_time),

@@ -174,6 +174,7 @@ def test_notice_waits_for_interval_and_fires_once() -> None:
     assert next_notice is not None and next_notice.startswith(_OPENING)
     assert len(next_notice) < len(notice)
     assert "progress-reporting.md" in next_notice
+    assert "たった" not in next_notice and "繰り返し読む作業記録" not in next_notice
     assert _entries(sid)["main"]["last_notified_at"] == 1000.0 + _INTERVAL
     notice_module.record_delivery(next_notice)
     assert _entries(sid)["main"]["last_notified_at"] == 1000.0 + 2 * _INTERVAL
