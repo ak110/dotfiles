@@ -501,7 +501,20 @@ def test_running_codex_with_current_plugin_reports_no_deferral(plugin_env: Path,
 __all__ = ["plugin_env_fixture"]
 
 
-def test_failed_codex_command_logs_cli_output(monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
+@pytest.mark.parametrize(
+    ("call", "args", "failed_value"),
+    [
+        (install_codex_plugins._command, ["plugin", "add", "agent-toolkit@ak110-dotfiles"], False),
+        (install_codex_plugins._codex_json, ["plugin", "list", "--json", "--marketplace", "ak110-dotfiles"], None),
+    ],
+)
+def test_failed_codex_command_logs_cli_output(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    call: Callable[[list[str]], object],
+    args: list[str],
+    failed_value: object,
+) -> None:
     monkeypatch.setattr(
         common,
         "run_subprocess",
@@ -509,19 +522,67 @@ def test_failed_codex_command_logs_cli_output(monkeypatch: pytest.MonkeyPatch, c
     )
 
     with caplog.at_level("INFO"):
-        assert install_codex_plugins._command(["plugin", "add", "agent-toolkit@ak110-dotfiles"]) is False
+        assert call(args) == failed_value
 
     message = caplog.records[-1].getMessage()
-    assert "exit 1: plugin add agent-toolkit@ak110-dotfiles" in message
+    assert f"exit 1: {' '.join(args)}" in message
     assert "stdout-tail" in message
     assert message.endswith("access denied: 2.347.0")
     assert len(message) < 2200
 
 
-def test_successful_codex_command_logs_nothing(monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
-    monkeypatch.setattr(common, "run_subprocess", lambda cmd, **_kwargs: subprocess.CompletedProcess(cmd, 0, "ok", ""))
+@pytest.mark.parametrize(
+    ("call", "args", "stdout"),
+    [
+        (install_codex_plugins._command, ["plugin", "add", "agent-toolkit@ak110-dotfiles"], "ok"),
+        (install_codex_plugins._codex_json, ["plugin", "list", "--json", "--marketplace", "ak110-dotfiles"], "{}"),
+    ],
+)
+def test_successful_codex_command_logs_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    call: Callable[[list[str]], object],
+    args: list[str],
+    stdout: str,
+) -> None:
+    monkeypatch.setattr(common, "run_subprocess", lambda cmd, **_kwargs: subprocess.CompletedProcess(cmd, 0, stdout, ""))
 
     with caplog.at_level("INFO"):
-        assert install_codex_plugins._command(["plugin", "add", "agent-toolkit@ak110-dotfiles"]) is True
+        assert call(args) in (True, {})
 
     assert not caplog.records
+
+
+@pytest.mark.parametrize("failure", ["exit", "timeout", "oserror"])
+def test_plugin_add_failure_guides_to_existing_diagnostic(
+    plugin_env: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    failure: str,
+) -> None:
+    _set_json_responses(monkeypatch, [_local_marketplace(plugin_env), {"installed": []}])
+    real_command = install_codex_plugins._command
+    real_scope = common.process_scope
+
+    def process_scope(cmd: list[str], **kwargs: Any) -> Any:
+        if failure == "oserror":
+            raise OSError("injected start failure")
+        script = "import time; time.sleep(5)" if failure == "timeout" else "import sys; sys.exit(3)"
+        return real_scope([sys.executable, "-c", script], **kwargs)
+
+    monkeypatch.setattr(common, "process_scope", process_scope)
+    monkeypatch.setattr(install_codex_plugins, "_TIMEOUT", 0.5)
+    monkeypatch.setattr(
+        install_codex_plugins, "_command", lambda args: real_command(args) if args[:2] == ["plugin", "add"] else True
+    )
+
+    with caplog.at_level("INFO"):
+        install_codex_plugins.run()
+
+    warning = next(record.getMessage() for record in caplog.records if "plugin addに失敗" in record.getMessage())
+    assert "update-dotfiles logs" in warning
+    assert "`codex: exit`" not in warning
+    assert any(
+        record.getMessage().lstrip().startswith("codex: ") and "plugin add agent-toolkit@ak110-dotfiles" in record.getMessage()
+        for record in caplog.records
+    )
