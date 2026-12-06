@@ -5,6 +5,8 @@ from __future__ import annotations
 lazy import hashlib
 lazy import json
 lazy import os
+lazy import pathlib
+lazy import re
 lazy import time
 lazy import typing
 
@@ -12,6 +14,7 @@ from agent_toolkit._agents_server import (
     tool_names as _agents_server_tool_names,
 )
 lazy from agent_toolkit._common import delegated_session
+lazy from agent_toolkit._common import transcript as _transcript
 lazy from agent_toolkit._common.session_state import (
     read_state,
     update_state,
@@ -49,15 +52,19 @@ AGENTS_SERVER_HOOK_TOOL_NAMES = _AGENTS_SERVER_TOOL_NAMES
 _GENERIC_AGENT_TYPES = frozenset({"general-purpose", "Explore", "Plan", "claude"})
 _GENERIC_AGENT_RETRY_KEY = "generic_agent_retry_by_actor"
 _GENERIC_AGENT_RETRY_LIMIT = 32
+_AGENT_ID_PATTERN = re.compile(r"[A-Za-z0-9_-]+")
 
 
 def check_generic_agent_launch(payload: dict, tool_name: str, tool_input: dict) -> tuple[str | None, str | None]:
-    """組み込みの汎用定義による起動を、主体が同じ入力で再発行するまで拒否する。 pyfltr: allow-comment
+    """組み込みの汎用定義による起動を、主体が拒否を受け取った後に同じ入力で再発行するまで拒否する。 pyfltr: allow-comment
 
     戻り値は（拒否の通知, 非拒否の警告）で、どちらも無ければ対象外である。
     警告は起動を止めないため、1回の操作で並べた起動にも、警告を処置せずに続けた起動にも作用しない。
-    拒否した入力の指紋は主体ごとに直近32件を保ち、並べた起動の全件を再発行できるようにする。
-    同一入力の再発行は`Agent`ツールが要る理由を確かめた起動として通し、以後その主体の起動は警告だけにする。
+    拒否した入力の指紋と呼び出しの`tool_use_id`を主体ごとに直近32件保ち、並べた起動の全件を再発行できるようにする。
+    同じ入力の呼び出しは、拒否した呼び出しがセッション記録に書かれ、かつ現在の呼び出しが同じassistantメッセージに無い時だけ
+    再発行として通す。拒否を読んだ後の発行だけが後続のメッセージになり、同じ操作に並べた同一入力は同じメッセージに属するからである。
+    再発行を通した主体の以後の起動は警告だけにする。
+    セッション記録か`tool_use_id`を得られない場合は区別できないため、指紋の一致だけで再発行とする。
     記録を保存できない場合は、案内した再発行も通せず拒否が続くため、警告だけを返して起動を通す。
     設計の経緯は`docs/development/design-hooks-pretooluse.md`「主体ごとの最初の起動の拒否（2026年12月6日）」にある。
     """
@@ -88,6 +95,10 @@ def _generic_agent_retry(
         return None
     actor = _agent_id.resolve_hook_agent_id(payload)
     fingerprint = hashlib.sha256(json.dumps([tool_name, tool_input], sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+    tool_use_id = payload.get("tool_use_id")
+    tool_use_id = tool_use_id if isinstance(tool_use_id, str) and tool_use_id else None
+    prior = _blocked_calls(read_state(session_id).get(_GENERIC_AGENT_RETRY_KEY), actor).get(fingerprint)
+    later = prior is not None and _is_later_message(payload, prior, tool_use_id)
     outcome: typing.Literal["block", "retry", "released"] | None = None
 
     def update(state: dict) -> dict | None:
@@ -95,23 +106,64 @@ def _generic_agent_retry(
         records = state.get(_GENERIC_AGENT_RETRY_KEY)
         records = dict(records) if isinstance(records, dict) else {}
         record = records.get(actor)
-        record = record if isinstance(record, dict) else {}
-        if record.get("released") is True:
+        if isinstance(record, dict) and record.get("released") is True:
             outcome = "released"
             return None
-        blocked = record.get("blocked")
-        blocked = [value for value in blocked if isinstance(value, str)] if isinstance(blocked, list) else []
-        if fingerprint in blocked:
+        blocked = _blocked_calls(records, actor)
+        if fingerprint in blocked and blocked[fingerprint] == prior and later:
             outcome = "retry"
             records[actor] = {"released": True}
         else:
             outcome = "block"
-            records[actor] = {"blocked": [*blocked, fingerprint][-_GENERIC_AGENT_RETRY_LIMIT:]}
+            blocked.setdefault(fingerprint, tool_use_id or "")
+            entries = [{"fingerprint": key, "tool_use_id": value} for key, value in blocked.items()]
+            records[actor] = {"blocked": entries[-_GENERIC_AGENT_RETRY_LIMIT:]}
         state[_GENERIC_AGENT_RETRY_KEY] = records
         return state
 
     saved = update_state(session_id, update)
     return outcome if saved or outcome == "released" else None
+
+
+def _blocked_calls(records: object, actor: str) -> dict[str, str]:
+    record = records.get(actor) if isinstance(records, dict) else None
+    entries = record.get("blocked") if isinstance(record, dict) else None
+    calls: dict[str, str] = {}
+    for entry in entries if isinstance(entries, list) else []:
+        if isinstance(entry, dict) and isinstance(entry.get("fingerprint"), str) and isinstance(entry.get("tool_use_id"), str):
+            calls.setdefault(entry["fingerprint"], entry["tool_use_id"])
+    return calls
+
+
+def _is_later_message(payload: dict, blocked_tool_use_id: str, tool_use_id: str | None) -> bool:
+    entries = _actor_transcript_entries(payload)
+    if entries is None or not blocked_tool_use_id or tool_use_id is None:
+        return True
+    message_ids: dict[str, object] = {}
+    for entry in entries:
+        message = entry.get("message")
+        if entry.get("type") != "assistant" or not isinstance(message, dict):
+            continue
+        content = message.get("content")
+        for block in content if isinstance(content, list) else []:
+            if isinstance(block, dict) and block.get("type") == "tool_use" and isinstance(block.get("id"), str):
+                message_ids[block["id"]] = message.get("id")
+    blocked_message = message_ids.get(blocked_tool_use_id)
+    return blocked_message is not None and message_ids.get(tool_use_id) != blocked_message
+
+
+def _actor_transcript_entries(payload: dict) -> list[dict] | None:
+    transcript_path = payload.get("transcript_path")
+    if not isinstance(transcript_path, str) or not transcript_path:
+        return None
+    path = pathlib.Path(transcript_path)
+    agent_id = payload.get("agent_id")
+    if isinstance(agent_id, str) and agent_id:
+        if not _AGENT_ID_PATTERN.fullmatch(agent_id):
+            return None
+        path = path.with_suffix("") / "subagents" / f"agent-{agent_id}.jsonl"
+    snapshot = _transcript.read_transcript_snapshot(str(path))
+    return None if snapshot is None else list(snapshot.entries_by_line.values())
 
 
 def _check_task_stop(session_id: str, tool_input: dict) -> str | None:

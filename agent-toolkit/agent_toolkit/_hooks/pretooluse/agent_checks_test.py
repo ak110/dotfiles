@@ -578,34 +578,95 @@ def _generic_payload(tool_name: str, agent_type: str | None, prompt: str = "担�
     return {"session_id": "generic-start", "tool_name": tool_name, "tool_input": tool_input, **extra}
 
 
+class _Conversation:
+    def __init__(self, tmp_path: pathlib.Path, agent_id: str | None = None) -> None:
+        self.transcript = tmp_path / "conversation.jsonl"
+        self.transcript.touch()
+        self.path = self.transcript
+        if agent_id is not None:
+            self.path = tmp_path / "conversation" / "subagents" / f"agent-{agent_id}.jsonl"
+            self.path.parent.mkdir(parents=True)
+            self.path.touch()
+        self.agent_id = agent_id
+        self.count = 0
+
+    def message(self, tool_name: str, agent_type: str | None, prompts: list[str]) -> list[dict]:
+        payloads = []
+        for prompt in prompts:
+            self.count += 1
+            extra = {"tool_use_id": f"toolu_{self.count}", "transcript_path": str(self.transcript)}
+            if self.agent_id is not None:
+                extra["agent_id"] = self.agent_id
+            payloads.append(_generic_payload(tool_name, agent_type, prompt, **extra))
+        return payloads
+
+    def finish(self, payloads: list[dict]) -> None:
+        uses = [{"type": "tool_use", "id": payload["tool_use_id"], "name": payload["tool_name"]} for payload in payloads]
+        results = [{"type": "tool_result", "tool_use_id": payload["tool_use_id"], "content": "拒否"} for payload in payloads]
+        with self.path.open("a", encoding="utf-8") as stream:
+            stream.write(json.dumps({"type": "assistant", "message": {"id": f"msg_{self.count}", "content": uses}}) + "\n")
+            stream.write(json.dumps({"type": "user", "message": {"role": "user", "content": results}}) + "\n")
+
+
 @pytest.mark.parametrize("tool_name", ["Agent", "Task"])
 @pytest.mark.parametrize("agent_type", [None, "", "general-purpose", "Explore", "Plan", "claude"])
-def test_generic_agent_first_launch_is_blocked_until_same_input_retry(
+def test_generic_agent_first_launch_is_blocked_until_retry_after_denial(
     tmp_path: pathlib.Path, tool_name: str, agent_type: str | None
 ) -> None:
-    payload = _generic_payload(tool_name, agent_type)
+    conversation = _Conversation(tmp_path)
     env = _plan_file_state_env(tmp_path)
-    reason = _denial_reason(_run(payload, env_overrides=env))
+    first = conversation.message(tool_name, agent_type, ["担当の作業を進める。"])
+    reason = _denial_reason(_run(first[0], env_overrides=env))
     assert "組み込みの汎用定義" in reason
     assert "`agents_server`の`start`" in reason
     assert "delegation-launch.md`「実行手段」" in reason
     assert "ツール名と入力全体を変えずに再発行" in reason
-    retried = _run(payload, env_overrides=env)
+    conversation.finish(first)
+    retry = conversation.message(tool_name, agent_type, ["担当の作業を進める。"])
+    retried = _run(retry[0], env_overrides=env)
     assert retried.returncode == 0 and not retried.stderr
     assert "deny" not in retried.stdout
     assert "組み込みの汎用定義" in _additional_context(retried)
-    later = _run(_generic_payload(tool_name, agent_type, "別の作業を進める。"), env_overrides=env)
+    conversation.finish(retry)
+    later = _run(conversation.message(tool_name, agent_type, ["別の作業を進める。"])[0], env_overrides=env)
     assert "deny" not in later.stdout
     assert "組み込みの汎用定義" not in _additional_context(later)
 
 
-def test_generic_agent_batch_is_blocked_from_the_first_launch(tmp_path: pathlib.Path) -> None:
+@pytest.mark.parametrize("flushed", [False, True], ids=["unwritten", "streamed"])
+def test_generic_agent_same_input_in_one_message_is_not_a_retry(tmp_path: pathlib.Path, *, flushed: bool) -> None:
+    conversation = _Conversation(tmp_path)
     env = _plan_file_state_env(tmp_path)
-    payloads = [_generic_payload("Agent", "general-purpose", f"グループ{index}を点検する。") for index in range(7)]
-    for payload in payloads:
+    batch = conversation.message("Agent", "general-purpose", ["点検する。", "点検する。", "別の点検をする。"])
+    _denial_reason(_run(batch[0], env_overrides=env))
+    if flushed:
+        conversation.finish(batch)
+    _denial_reason(_run(batch[1], env_overrides=env))
+    _denial_reason(_run(batch[2], env_overrides=env))
+    if not flushed:
+        conversation.finish(batch)
+    assert "deny" not in _run(conversation.message("Agent", "general-purpose", ["点検する。"])[0], env_overrides=env).stdout
+
+
+def test_generic_agent_batch_is_blocked_and_each_can_be_retried(tmp_path: pathlib.Path) -> None:
+    conversation = _Conversation(tmp_path)
+    env = _plan_file_state_env(tmp_path)
+    prompts = [f"グループ{index}を点検する。" for index in range(7)]
+    batch = conversation.message("Agent", "general-purpose", prompts)
+    for payload in batch:
         _denial_reason(_run(payload, env_overrides=env))
-    for payload in payloads:
+    conversation.finish(batch)
+    for payload in conversation.message("Agent", "general-purpose", prompts):
         assert "deny" not in _run(payload, env_overrides=env).stdout
+
+
+def test_generic_agent_retry_reads_the_subagent_transcript(tmp_path: pathlib.Path) -> None:
+    conversation = _Conversation(tmp_path, agent_id="a1b2c3")
+    env = _plan_file_state_env(tmp_path)
+    first = conversation.message("Agent", "Explore", ["調べる。"])
+    _denial_reason(_run(first[0], env_overrides=env))
+    conversation.finish(first)
+    assert "deny" not in _run(conversation.message("Agent", "Explore", ["調べる。"])[0], env_overrides=env).stdout
 
 
 def test_generic_agent_retry_is_tracked_per_actor(tmp_path: pathlib.Path) -> None:
