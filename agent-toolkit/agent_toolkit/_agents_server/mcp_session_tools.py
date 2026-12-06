@@ -395,6 +395,7 @@ def register_session_tools(
         title="実行中turnの中断",
         description=(
             "実行中turnへ中断を要求し、指定時間まで終了を待つ。\n"
+            "方針の訂正だけで済む時は中断せず`send_message`で伝え、作業の継続が不要な時か訂正が届かない時だけ使う。\n"
             "\n"
             "利用上限の解除待ちのsessionは、中断しなければ解除後に同じsessionで自動的に続行する。\n"
             "`timeout`の省略時は270秒を待機上限とし、`timeout=0`を指定すると、中断要求を配送した直後の状態を返す。\n"

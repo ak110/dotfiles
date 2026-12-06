@@ -85,7 +85,7 @@ OpenCodeでは実行中turnへ配送しない。`atk agents wait`で終了を観
 
 SEND_MESSAGE_PROMPT_DESCRIPTION = parameter_description(
     "委譲先へ渡す追加指示または次のturnの依頼本文。実行中turnへは訂正として、終了済みsessionへは新しい依頼として届く。"
-    "instructionと排他的に指定する。"
+    "instructionと排他的に指定する。委譲先が他から得られない情報だけを書き、役割文書や既に渡した資料の手順は再掲しない。"
 )
 
 SEND_MESSAGE_TIMEOUT_DESCRIPTION = parameter_description(
@@ -206,6 +206,7 @@ PROMPT_DESCRIPTION = parameter_description(
     "本文に記録先の行がある場合はその絶対パスを使い、同じパスをhandoff_record_pathで返す。"
     "explore・writeの委譲先へは、この本文のほかに委譲先であることの通知、委譲先の硬い制約、modeの役割、返却の決まりだけが届く。"
     "`<役割名>.subagent.md`を持つ定型作業はtaskで起動する。"
+    "本文には委譲先が他から得られない情報だけを書き、役割文書・規範・参照先の資料が定める手順は再掲しない。"
 )
 
 
