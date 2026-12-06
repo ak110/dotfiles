@@ -45,7 +45,6 @@
 | 段階的開示：[NN/gの段階的開示](https://www.nngroup.com/articles/progressive-disclosure/)、[GOV.UK Details](https://design-system.service.gov.uk/components/details/)、[Carbon Disclosures](https://www.carbondesignsystem.com/building-blocks/core/patterns/disclosures) | 低頻度の条件・操作・補足は使う場所から開けるようにし、その面積を常時取らない。通常の判断・危険の回避に必要な情報や有効な条件と解除を隠さない | 閉じた状態で主作業が進み、必要時は入口を見つけて開閉できる。補助の検索欄などが、通常読む内容より画面を占めない |
 | 内容に合う幅：[GOV.UK Layout](https://design-system.service.gov.uk/styles/layout/#screen-size)・[Table](https://design-system.service.gov.uk/components/table/)、[Carbon Data table](https://www.carbondesignsystem.com/building-blocks/core/components/data-table/guidelines) | 読み物は行長、比較表は列の整列と必要な幅を優先する。記事の幅や製品固有の寸法を表に流用せず、表に作用する操作はその近くに置く | 通常と長いデータで本文の次行・表の主要列・次の操作を追える。列名・識別に必要な部分は押しつぶされず、補助操作が表より目立たない |
 | 状態と回復：[NN/gのヒューリスティクス 1・3・5・9](https://www.nngroup.com/articles/ten-usability-heuristics/)、[Carbon Inline loading](https://www.carbondesignsystem.com/building-blocks/core/components/inline-loading/guidelines)、[USWDS Alert](https://designsystem.digital.gov/components/alert/#guidance) | 対象近くの進捗・非活性化・結果で伝え、通常の待機に説明文を足さない。部品だけでは不明な差、影響、次の行動は説明する。通常の通知は利用を中断しない。続行の危険や期限を逃す損失が中断の負担を上回る時は割り込める | ユーザーの操作の待機・完了・失敗を見分け、必要なら入力を保ったまま回復できる |
-| 通常の表示切替：[W3C APG Tabs](https://www.w3.org/WAI/ARIA/apg/patterns/tabs/#keyboard_interaction) | 遅延なく表示できる範囲を先に準備する。適用はWeb規則の「コンテンツ、状態、画面遷移」に従い、ページリンクにタブのロールを強制しない | 準備後の最初の切替と再訪で、背景更新とは別に切替が取得や組み立てを起こして待たせない |
 | 入力とアイコン：[Apple HIGのIcons](https://developer.apple.com/design/human-interface-guidelines/icons)・[macOSの入力](https://developer.apple.com/design/human-interface-guidelines/designing-for-macos)、[WCAG 2.2](https://www.w3.org/TR/WCAG22/)、[ARIA APG Dialog](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/) | 見慣れた図形で操作と対象を見分けられるなら線幅・大きさ・重さをそろえたアイコンを使う。入力欄の可視ラベルと、文脈で分からない操作を識別できる名前は残す。アクセシブルな名前は、可視の説明を省いても保つ。OS固有の外見は模倣せず、適合条件と実装例を区別する | ポインター・キー・提供する他の入力手段で意味と操作を確かめられる。モーダルを閉じて起点か結果へ戻り、拡大や狭い幅でも操作を失わない |
 
 [unslop-ui 1.0.2](https://github.com/felipebasurto/unslop-ui/blob/78cf65d311da128c7f0a9ea25f62731056834251/skills/unslop-ui/SKILL.md)からは、見出しや自明な操作の言い直しと状態の再掲を省く観点を取り入れる。
@@ -64,6 +63,11 @@
 依頼が画面を明示的に限定した場合はその範囲を守って不統一を報告する。
 画面固有の確定した仕様や公開契約が変わる場合は、差と利害を示してそろえるか確認する。
 事実・数値・機能を説明する文言は確認した挙動にそろえ、裏付けのない主張を足さない。
+
+既存画面の欠陥は、上の優先順と別に、目的の操作への到達と完遂、失敗や中断からの回復、初回・操作後・遅い取得での表示の安定と該当する端末での操作、見た目と動きの仕上げの順に確かめて直す。
+この順は点検と修正の着手順で、守る基準の優先順位ではなく、仕上げを省く理由にもしない。
+どの段階でも、ラベルや注記の過多、同じ情報の重複、説明文で操作を補う作りを本書「操作と情報」と`agent-basics:ui-ux-standards/references/ui-ux-topics.md`「装飾を選ぶ基準」で確かめる。
+戻る手段・状態・次の操作も、文字や警告を足す前に配置・既存の部品・操作の結果で伝える。
 
 コンポーネントは見た目ではなく要素の目的で役割を判定し、同じ役割の既存のコンポーネントを再利用する。
 共通部品の仕様変更は全呼び出し元に適用し、新旧を選ぶ引数を足さない。
@@ -113,7 +117,8 @@
 1つの対象を移動する前後の操作は一組だけ置く。
 別の対象（例えば前後の文書と現在の文書内の検索一致）を移動するなら、対象名と配置で区別する。
 見出し・ラベル・状態名には、そのユーザーが普段使う名前を使う。
-内部だけのキーや列挙値は、照合・入力に必要な場合だけ示す。
+内部だけのキーや列挙値は、照合・入力・診断に必要な場合だけ示す。
+「state=stale（pid 4812）」なら「停止中」へ置き換え、次にできることは再開ボタンの名前で示す。
 
 ## 状態と内容
 
@@ -199,5 +204,3 @@ GOV.UKの[Check answers](https://design-system.service.gov.uk/patterns/check-ans
 - ドラッグと大きさの変更は操作に直接追従させ、動きの途中で再び操作した時はその時点の状態から自然に続ける。
 - 必要な要素だけを動かして描画負荷を抑え、ちらつき・配置のずれ・はみ出しを起こさない。
 - OSの動き軽減設定に従い、設定時は装飾の動きを止め、状態を伝える動きも移動や拡大を伴わない表現（即時の切替、短いフェードなど）へ置き換える。
-
-画面の主題別の基準、アクセシビリティ、完了前の確認は`agent-basics:ui-ux-standards/references/ui-ux-topics.md`にある。
