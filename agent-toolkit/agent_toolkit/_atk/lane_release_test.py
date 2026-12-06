@@ -57,3 +57,59 @@ def test_merge_release_aborts_conflict_without_moving_target(tmp_path, capsys):
     assert rc == 2 and "競合" in stderr
     assert lane_records.git(repo, "rev-parse", "HEAD") == develop
     assert lane_records.git(repo, "status", "--porcelain") == ""
+
+
+def test_merge_release_from_published_upstream_pushes_only_returned_oid(tmp_path, capsys):
+    repo, release = _release_repository(tmp_path)
+    bare = tmp_path / "remote.git"
+    lane_records.git(repo, "init", "--bare", str(bare))
+    develop = lane_records.git(repo, "rev-parse", "HEAD")
+    (repo / "upstream").write_text("公開済み\n", encoding="utf-8")
+    upstream = git_repository.commit_all(repo, "上流が先に進んだ")
+    lane_records.git(repo, "push", str(bare), f"{upstream}:refs/heads/develop")
+    lane_records.git(repo, "switch", "--detach", develop)
+    lane_records.git(repo, "branch", "-f", "develop", develop)
+    lane_records.git(repo, "switch", "develop")
+
+    rc, result, stderr = _invoke(
+        capsys, "merge-release", "--target-worktree", str(repo), "--release-head", release, "--upstream-head", upstream
+    )
+
+    assert rc == 0, stderr
+    candidate = result["merged_head"]
+    assert lane_records.git(repo, "rev-parse", f"{candidate}^1", f"{candidate}^2").splitlines() == [upstream, release]
+    (repo / "unverified").write_text("未検収\n", encoding="utf-8")
+    later = git_repository.commit_all(repo, "別レーンの統合")
+    lane_records.git(repo, "push", str(bare), f"{candidate}:refs/heads/develop")
+    assert lane_records.git(bare, "rev-parse", "refs/heads/develop") == candidate
+    assert lane_records.git(repo, "rev-parse", "HEAD") == later
+
+
+def test_merge_release_with_upstream_preserves_local_unpublished_commit(tmp_path, capsys):
+    repo, release = _release_repository(tmp_path)
+    develop = lane_records.git(repo, "rev-parse", "HEAD")
+    upstream = lane_records.git(repo, "rev-parse", "HEAD^")
+
+    rc, _, stderr = _invoke(
+        capsys, "merge-release", "--target-worktree", str(repo), "--release-head", release, "--upstream-head", upstream
+    )
+
+    assert rc == 2 and "未公開" in stderr
+    assert lane_records.git(repo, "rev-parse", "HEAD") == develop
+    assert lane_records.git(repo, "status", "--porcelain") == ""
+
+
+def test_merge_release_conflict_after_fast_forward_keeps_published_base(tmp_path, capsys):
+    repo, release = _release_repository(tmp_path)
+    lane_records.git(repo, "switch", "-c", "published")
+    (repo / "version").write_text("1.0.1\n", encoding="utf-8")
+    upstream = git_repository.commit_all(repo, "上流で同じ行を変更")
+    lane_records.git(repo, "switch", "develop")
+
+    rc, _, stderr = _invoke(
+        capsys, "merge-release", "--target-worktree", str(repo), "--release-head", release, "--upstream-head", upstream
+    )
+
+    assert rc == 2 and "競合" in stderr
+    assert lane_records.git(repo, "rev-parse", "HEAD") == upstream
+    assert lane_records.git(repo, "status", "--porcelain") == ""

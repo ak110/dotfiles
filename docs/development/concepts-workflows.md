@@ -47,7 +47,7 @@ PRの存在の検出をマージ依頼として扱わない。
 リリースの成立条件はリモートのbranch、CIおよび必要なReleaseとし、ローカル作業ツリーの状態を成立条件にしない。
 ここでのCIはマージ前にPR headで成功を確認する必須checkを指す。
 `master`の祖先を含むrelease branchだけをマージするため、マージコミットの中身は検収済みのPR headと同じであり、`master`のpush CIはrelease branchのrunを再利用する。
-採番のcommitは統合先の排他の中で`atk lane merge-release`が`develop`へmergeし、次の通常の公開で届ける。
+採番のcommitは統合先の排他の中で`atk lane merge-release`が`develop`へmergeし、同じ担当が取り込みの完全OIDを検証して同じ工程で `origin/develop` に届ける。
 統合先が無いホストでは取り込みを統括へ引き継ぎ、完了報告で取り込みの有無を区別して示す。
 リリースの成否判定とは別に、`agent-toolkit:atk-mode`の作業`process-wi`のセッション終了ではベースbranchの公開状態（現在branch、作業ツリーのclean、リモート追跡refへのahead、中断状態）を観測する（2026年9月、ユーザーの発話）。
 未公開のcommitを残した終了が常駐ループの開始前更新を停止させたためであり、解消できない場合はUWIへ引き継ぐ。

@@ -290,7 +290,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
             "\n利用場面: リリースのPRをマージした後。"
             "\n対象と出力: 統合先worktreeとリリースのcommitの完全OIDを受け取り、merge後のHEADを返す。取り込み済みならalready_mergedを返す。"
             "\n前提: リリースのcommitを取得済みで、統合先がcleanで中断状態が無いこと。"
-            "\n復元・後始末: 競合したらmergeを中止して終了2とし、統合先を変えない。pushは通常の公開で行う。"
+            "\n復元・後始末: 競合したらmergeを中止して終了2とし、指定された上流へのfast-forwardだけを保持する。CLIはpushしない。dotfilesでは呼び出し側が同じ公開工程で検収済みのOIDをpushする。"
         ),
         "epilog": "実行例:\n\n  atk lane merge-release --target-worktree <絶対パス> --release-head <完全OID>",
     },

@@ -85,11 +85,11 @@ process-loopの統括は、監督が締切を過ぎたと知らせた後、未�
    作成の直前に`agent-toolkit:review-external-writes/SKILL.md`を読み（タイトルも文面ファイルへ含める）、headを`release/<名前>`、baseを`master`としてPRを作る。
    - 完了条件: PRのURLがあり、PRの`headRefOid`が工程3の`head`と一致する。
 6. PRの完全なURLを指定して`merge-pr`を起動する。
-   `merge-pr`がマージ、統合先へのリリースの取り込み、release branchの削除、`master`のCIとstatuslineのReleaseの検収まで行う。
-   - 完了条件: `merge-pr`がマージコミットの完全OIDと、統合先への取り込み（`atk lane merge-release`の結果）を返している。
+   `merge-pr`がマージ、統合先へのリリースの取り込みとその `origin/develop` への公開、release branchの削除、`master`のCIとstatuslineのReleaseの検収まで行う。
+   - 完了条件: `merge-pr`がマージコミットの完全OIDと、統合先への取り込み（`atk lane merge-release`の結果）、`develop`の公開OIDとCI結果、または未完了の工程と担当・再開条件を返している。
 7. 利用環境へ反映する。
    `master`を追跡するホストでは`update-dotfiles`から稼働中のバージョンの確認まで行う。
-   `develop`を追跡するホストでは、リリースの取り込みを含む`develop`を次の公開で届け、稼働中のバージョンを確かめる。
+   `develop`を追跡するホストでは、工程6で公開した取り込み込みの`develop`のCIが成功した後、稼働中のバージョンを確かめる。
    手順は`docs/development/operations-services.md`「公開単位ごとの反映と稼働中のバージョンの確認」に従い、ホストごとの追跡系統に対応する公開OID・配布物のバージョンを渡す。
    反映に失敗したら`agent-toolkit:publish-changes/SKILL.md`「公開工程の続行不能からの再開」に従う。
    - 完了条件: 対象ホスト全てで、公開OIDと導入済みの両サービスのバージョンの一致を確かめている。
