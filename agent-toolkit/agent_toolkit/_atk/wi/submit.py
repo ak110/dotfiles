@@ -42,7 +42,7 @@ from agent_toolkit._git import remote
 _LOG = logging.getLogger(__name__)
 SKILL = "agent-toolkit:wi-standards"
 """独立WI投入の起動単位の名前。報告用UWIの`scope`、ロック、実行記録へ保存済みの値であり、同名のスキルは無い。"""
-_PLAYBOOK = pathlib.Path("skills/draft-wi/references/wi-submission.md")
+_PLAYBOOK = pathlib.Path("skills/draft-wi/SKILL.md")
 """子セッションが従う手順書の、plugin rootからの相対パス。"""
 _LAUNCH = (
     f"`{SKILL}`は起動単位の保存上の名前であり、同名のスキルは起動しない。"
@@ -635,7 +635,7 @@ def _execute(run_id: str) -> int:
     root = pathlib.Path(__file__).resolve().parents[3]
     args = argparse.Namespace(
         skill=SKILL,
-        args=f"独立WI受付: {path}。手順書: {root / _PLAYBOOK}。投入セッション契約を適用する。",
+        args=f"独立WI受付: {path}。手順書: {root / _PLAYBOOK}。「投入セッション契約」を適用する。",
         launch=_LAUNCH,
         target_repo=run["target_repo"],
         work_dir=None,

@@ -15,6 +15,21 @@ GitLabの参照先: [Projects API](https://docs.gitlab.com/api/projects/)、[独
 `--baseline`での待機と再起動はbaselineの保存値を使うため、これらを省く。
 `--forge gitlab`を明示して`--repo`のホストを省いた場合は、`GITLAB_HOST`、`GITLAB_URI`、`GL_HOST`の順に使い、どれも設定していなければglabの設定を使う。
 
+## wait_ciの起動例
+
+baselineの作成（更新refごと）:
+
+```text
+atk run-script wait-ci -- --repo <owner/repo> --forge github --ref <destination-ref> --source-ref <source-ref> \
+  --write-baseline <managed-tempの新しいディレクトリ>/<更新refごとに一意なファイル名>.json
+```
+
+push前のbaselineが無い場合と、他の主体がpushしたcommitを待つ場合:
+
+```sh
+atk run-script wait-ci -- --wait-sha <40桁のSHA> --failure-record <待機専用JSONの絶対パス> --repo <owner/repo> --forge github --ref <destination-ref> --source-ref <source-ref>
+```
+
 ## wait_ciの終了コード
 
 | 終了コード | 意味 |

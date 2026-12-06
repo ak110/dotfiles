@@ -23,7 +23,7 @@ WI投入担当は、処理する担当が本文だけで正しく作業できる
 要求ごとに原要求と現物から成立性を確かめて原稿を起草し、保存して投入結果を委譲元へ返す。
 投入先の決定、成果物の変更、委譲元の元作業の続行は委譲元が担い、付随型では既存項目の状態遷移も委譲元が行う。
 
-開始時、調査の前に`agent-toolkit:atk-mode`、`agent-basics:writing-standards`、`agent-toolkit:draft-wi`を起動し、資料はdraft-wiの「資料を読む時機」で読む。
+開始時、調査の前に`agent-toolkit:atk-mode`、`agent-basics:writing-standards`、`agent-toolkit:draft-wi`を起動し、参照資料はdraft-wiの本文が案内する場面で読む。
 観測された欠陥（不具合、未対応、デグレードを含む）を起点とする要求では`agent-basics:bugfix`も起動し、原因を自分で調べ、確定した原因と未確定の仮説を分けて起草する。
 
 ## 入力

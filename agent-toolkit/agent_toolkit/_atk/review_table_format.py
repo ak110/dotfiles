@@ -65,7 +65,7 @@ RESPONSE_LABELS = (*LEGACY_RESPONSE_LABELS, ACCEPTANCE_RESULT_LABEL)
 NO_RESPONSE_REASON_LABELS = ("根拠の所在:", "判断主体:")
 DECISION_MAKER_VALUES = ("メイン", "レーン担当", "統括", "ユーザー", "レビュー担当")
 _TRANSFER_TARGET_RE = re.compile(r"[0-9]{8}-[0-9]{6}-[0-9]{3}\.md")
-_LABEL_DEFINITION = "`agent-toolkit:exec-review/SKILL.md`「指摘への採否と応答」"
+_LABEL_DEFINITION = "`agent-toolkit:exec-review/references/review-record-response.md`「指摘への応答と採否の書式」"
 
 
 ACCEPTANCE_LABEL = "検収:"
@@ -74,7 +74,7 @@ _COUNT_RE = re.compile(r"[0-9]+")
 CLASSIFICATION_LABEL = "区分:"
 CLASSIFICATION_VALUES = ("前回から残存", "修正に起因", "前回の見落とし", "新しい変更", "要求追加")
 _ISSUE_LABEL_DEFINITION = "`agent-toolkit:exec-review/SKILL.md`「レビュー指摘管理表への登録」"
-# レビュー担当の指摘ではない担当の記録の書き出し（`agent-toolkit:exec-review/references/review-record-table.md`）。
+# レビュー担当の指摘ではない担当の記録の書き出し（`agent-toolkit:exec-review/SKILL.md`「指摘管理表」）。
 # この行は指摘本文の必須ラベルと再確認の対象外とする。
 _OWN_RECORD_PREFIX = "担当の記録:"
 # 再レビューでレビュー担当が前回の指摘行の応答を確かめた判定。応答のある列の末尾へ1行ずつ追記する。

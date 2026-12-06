@@ -262,7 +262,7 @@ GitLabは権限による応答項目の欠落がないことを確認し、標�
 ## CIの待機
 
 待機は `atk run-script wait-ci` で起動し、引数を `-- --help` で確かめる。
-接続と終了コードの仕様は `agent-toolkit:publish-changes/references/ci.md` にある。
+接続・起動例・終了コードの仕様は `agent-toolkit:publish-changes/references/ci.md` にある。
 公開以外で対象ホストが一意に解決しない時はホスト付きの `--repo`、forgeを解決できない時は `--forge` も指定する。
 GitLabでは `GITLAB_API_HOST` をGitリポジトリの識別子やSSHの宛先で上書きせず、baseline作成・監視・再開で同じ接続を使う。
 
