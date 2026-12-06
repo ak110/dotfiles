@@ -1,8 +1,6 @@
 # Web画面の実装とレビューで確認する規則
 
 Web画面と単体HTMLを作る担当が、操作・表示・性能の誤りをコードの段階で見つけ、エンドユーザーが迷わず速く使える画面を届けられるようにする。
-Web画面・単体HTMLの実装とレビューで、変更する操作・表示をコードから点検する。
-採用技術は「Web技術の選択」（原則9）、性能は計測結果に対応する箇所（原則3）で決める。
 操作結果は`agent-basics:testing-standards/references/testing-design.md`「検証単位の選定」のテストで判定する。
 使いやすさは`agent-basics:ui-ux-standards/references/ui-ux-topics.md`「完了前の実描画確認」で判定する。
 参考資料（[Vercel Web Interface Guidelinesの取得時点の原文](https://github.com/vercel-labs/web-interface-guidelines/blob/e3d624baaf29dc1fc645aff3e38f03e564d2d6b1/command.md)、Impeccableの操作とコンポーネントの基準、[Make Interfaces Feel Better](https://github.com/jakubkrehel/make-interfaces-feel-better)）から、言語や実装を問わず適用できる規則を選び、日本語へ再構成した。
@@ -12,17 +10,24 @@ Web画面・単体HTMLの実装とレビューで、変更する操作・表示�
 
 目的、対象ブラウザー、アクセシビリティ、性能を満たす標準のHTML・CSS・Web APIと、独自実装・第三者依存を比べ、必要な機構が少ない案を選ぶ。
 対応ブラウザーをBaselineの目標へ対応付けて現在の一次資料で確かめ、目標を満たす機能はpolyfillやフォールバックを足さずに使う。
+依存ライブラリが内部で切り替える機能（Three.jsの`WebGPURenderer`がWebGL 2へ切り替えるなど）も呼び出し側で分岐しない。
 付加的な機能は段階的な機能強化で足し、必須の機能には対象ブラウザーで結果を保てる軽いフォールバックを用意する。
 Origin Trial、実験的なAPI、単一ブラウザーの不安定な機能は、ユーザーが許容した対象環境と残るリスクの範囲で採り、Baselineの目標とともにプロジェクトの要件として扱う。
 Modern Web Guidance（[GoogleChrome/modern-web-guidance](https://github.com/GoogleChrome/modern-web-guidance)）とNodeを導入した環境では、実装・変更・レビューの前に該当のskillで必要なガイドを取得し、本書とプロジェクトの規範に照らして採否を決める。
 導入していない環境では、現在の一次資料で同じ判断をする。
 `legacy-scan`は広い近代化やlegacyの監査に限って使い、検出結果をガイドと現物で確かめる。
 
+メディアクエリーの幅の境界はレンジ構文（`width <= 600px`と`width > 600px`）で書き、`max-width: 600px`と`min-width: 601px`の組のように小数の幅で隙間を作らない。
+同じ切替をCSSと`matchMedia`の両方で判定する時は同じ値と単位を使い、表示と操作（一覧へ戻る、フォーカスの移動など）を同じ幅で切り替える。
+
 ## アクセシビリティとフォーカス
 
 - 実行は`button`、遷移は`a`で書き、アイコンだけのボタンには`aria-label`などの名前、意味を持つ画像には`alt`を付け、装飾のアイコンは`aria-hidden="true"`で隠す
 - 入力欄に可視ラベル（`label`、`aria-labelledby`）を関連付け、見出しを階層順に置き、スキップリンクを用意する
 - フォーカスは`:focus-visible`で見せ、`outline`を消す時は同じ状態に同等以上の代替を付け、固定ヘッダーやオーバーレイに隠れないようにする
+- ネイティブの要素と属性が伝える役割・名前・関係を`role`や`aria-*`で重ねない（誤ったARIAは無いより悪い。[APG「Read Me First」](https://www.w3.org/WAI/ARIA/apg/practices/read-me-first/)）。
+  `<nav aria-label="Main Navigation">`のように役割名を言い直す名前や、`fieldset`と`legend`で済むまとまりへの`role="group"`・`aria-labelledby`・各選択肢への`aria-describedby`は省く。
+  同じページの複数の`nav`を見分ける名前と操作に必要な説明は残し、ARIAの件数だけで削除を決めない
 - 色だけで選択・警告・成功を伝えず、形や配置で区別し、それだけで意味が分からなければ短い表示を使う（[WCAG 2.2 SC 1.4.1](https://www.w3.org/TR/WCAG22/#use-of-color)）。
   フォーカスの視認と遮蔽はSC 2.4.7・2.4.11、フォーカス表示や入力境界の対比はSC 1.4.11で判定する
 
@@ -65,7 +70,9 @@ URLで決まる現在地は、画面の見出し、ナビゲーションの現�
   余白が広いか別の面として扱う場合は、半径を個別に決める
 - 短い見出しが複数行になり、行の長さの差が目立つ場合は `text-wrap: balance` を使える。
   短〜中程度の説明文・キャプション・一覧の項目では、最終行が極端に短くなる場合に `text-wrap: pretty` を使える。
+  和文の短い見出しは、`lang="ja"`の要素に`word-break: auto-phrase`を指定して語の途中の折り返しを防ぎ、実描画で確かめる。
   いずれも未対応のブラウザーでは既定の折り返しを保ち、長文・コード・整形済みテキストには適用しない
+- 和文の本文と見出しに、欧文の大文字向けの広い`letter-spacing`を装飾として付けない
 
 ## アニメーション、画像、パフォーマンス
 
@@ -74,6 +81,7 @@ URLで決まる現在地は、画面の見出し、ナビゲーションの現�
   `@keyframes` は一度だけの演出と読み込み中の表示に限る
 - 動かすプロパティを列挙し、`transition: all`やTailwindの`transition-all`で一括指定しない。
   動きの最初にカクつきを実測した場合だけ、該当する `transform`、`opacity`、`filter` に `will-change` を指定して効果を確かめる
+- 時間・倍率・寸法に体感で区別できない端数（`0.31s`、`scale(1.078)`など）を使わず、トークンか区切りのよい値にする
 - 画像には幅と高さを指定してCLSを防ぎ、仮想スクロールの採否は件数ではなく実際の描画負荷で決める
 
 改善候補は、`agent-basics:ui-ux-standards/references/ui-ux-topics.md`「アクセシビリティと性能」の同じ条件での測定から、実測した問題に作用するものだけを採用する。
@@ -122,10 +130,7 @@ Webシステムの一部として動くHTML（テンプレートやコンポー�
 操作に必要な要点と制約は常に表示し、補足だけを `details` と `summary` などの展開要素か本文のリンク先へ移す。
 必要な情報をホバー専用のツールチップへ置かない。
 
-例えば設定の引き継ぎを解説する原稿では、「旧設定を読み込んでから保存する。保存後の設定は古いバージョンでは開けない」を本文に置き、「保存形式の違い」の補足だけを展開要素へ移す。
-図あり版では読み込みから保存への流れを本文の後に図で示し、図なし版では同じ本文から補足へ進む。
-両版とも「要点と制約 → 補足」の順にたどれ、補足を閉じたまま操作できるようにする。
-`agent-basics:ui-ux-standards/references/ui-ux-topics.md`「完了前の実描画確認」では、幅320pxでもこの順で必要情報に到達でき、読み上げ順が成立し、展開要素をキーボードとタッチで開閉できることを確かめる。
+`agent-basics:ui-ux-standards/references/ui-ux-topics.md`「完了前の実描画確認」では、幅320pxでも「要点と制約 → 補足」の順に必要な情報へ到達でき、読み上げ順が成立し、展開要素をキーボードとタッチで開閉できることを確かめる。
 
 ### 技術選択の指針
 

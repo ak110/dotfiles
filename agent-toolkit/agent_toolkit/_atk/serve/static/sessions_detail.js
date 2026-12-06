@@ -542,7 +542,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     document.getElementById("session-context").textContent = [host, entry?.cwd].filter(Boolean).join(" · ");
     detailUsageEl.textContent = "";
     detailScroller().scrollTop = 0;
-    if (focusDetail && matchMedia("(max-width: 768px)").matches) detailTitleEl.focus();
+    if (focusDetail && matchMedia("(width <= 48rem)").matches) detailTitleEl.focus();
     const pendingStatus = document.createElement("div");
     pendingStatus.className = "inline-loading";
     pendingStatus.setAttribute("role", "progressbar");

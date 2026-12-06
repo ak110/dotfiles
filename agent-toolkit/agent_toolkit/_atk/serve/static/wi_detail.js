@@ -228,7 +228,7 @@ export function setDetailMode(mode) {
   byId('confirm-reject-button').hidden = decisionAction !== 'reject';
   const more = byId('detail-more');
   if (more.dataset.answering !== String(answering)) {
-    more.open = !answering && !matchMedia('(max-width: 700px)').matches;
+    more.open = !answering && !matchMedia('(width <= 700px)').matches;
   }
   more.dataset.answering = String(answering);
   const extra = more.querySelector('.detail-more-actions');
