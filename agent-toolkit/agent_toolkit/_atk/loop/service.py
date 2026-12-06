@@ -170,12 +170,30 @@ def saving(value: str) -> Generator[Restore]:
             file_lock.release_lock(handle)
 
 
-def _enabled(*, restoring: bool = False) -> bool:
-    return _systemctl("is-enabled", UNIT, restoring=restoring).returncode == 0
+def _enabled() -> bool:
+    return _systemctl("is-enabled", UNIT).returncode == 0
 
 
 def _active_state() -> str:
     return _systemctl("is-active", UNIT).stdout.strip()
+
+
+def _observed_state() -> tuple[bool, bool]:
+    """unitの有効状態と稼働状態を返す。照会が失敗して状態を確かめられなければ、操作の前に止める。  pyfltr: allow-comment
+
+    `is-enabled`・`is-active`は状態を標準出力に書く。タイムアウトや接続の失敗では何も書かないので、
+    それを無効・停止と取り違えると、失敗後の復元が稼働中のサービスを止めてしまう。  pyfltr: allow-comment
+    """
+    enabled = _systemctl("is-enabled", UNIT)
+    active = _systemctl("is-active", UNIT)
+    enabled_state, active_state = enabled.stdout.strip(), active.stdout.strip()
+    if not enabled_state or not active_state:
+        failed = enabled if not enabled_state else active
+        raise ActionableError(
+            f"process-loopのサービスの状態を確かめられないため、変更しない（{_detail(failed)}）",
+            next_action=f"`systemctl --user status {UNIT}`で状態を確かめてから、設定をもう一度保存する",
+        )
+    return enabled.returncode == 0, active_state == "active"
 
 
 def status_line() -> str | None:
@@ -248,8 +266,7 @@ def _snapshot() -> Restore:
     """unitの有無と内容、有効状態、稼働状態を記録し、それぞれを操作前へ戻す操作を返す。  pyfltr: allow-comment"""
     path = unit_path()
     previous = path.read_text(encoding="utf-8") if path.exists() else None
-    was_enabled = previous is not None and _enabled()
-    was_active = previous is not None and _active_state() == "active"
+    was_enabled, was_active = _observed_state() if previous is not None else (False, False)
 
     def restore() -> None:
         failures: list[str] = []

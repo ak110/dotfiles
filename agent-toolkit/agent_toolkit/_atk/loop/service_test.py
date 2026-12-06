@@ -39,6 +39,7 @@ class FakeHost:
         self.service_supervisor = False
         self.user_manager = True
         self.start_state = "inactive"
+        self.query_fails = False
 
     def run(self, argv: Sequence[str], *, restoring: bool = False) -> subprocess.CompletedProcess[str]:
         del restoring
@@ -63,8 +64,12 @@ class FakeHost:
         command = arguments[0]
         if command == "show-environment":
             return subprocess.CompletedProcess(arguments, 0 if self.user_manager else 1, "", "Failed to connect to bus")
+        if command in ("is-enabled", "is-active") and self.query_fails:
+            return subprocess.CompletedProcess(arguments, 124, "", "保存の待ち上限を超えた")
         if command == "is-enabled":
-            return subprocess.CompletedProcess(arguments, 0 if self.enabled else 1, "", "")
+            return subprocess.CompletedProcess(
+                arguments, 0 if self.enabled else 1, "enabled\n" if self.enabled else "disabled\n", ""
+            )
         if command == "is-active":
             return subprocess.CompletedProcess(arguments, 0 if self.active == "active" else 3, self.active + "\n", "")
         if command == "enable":
@@ -341,6 +346,26 @@ def test_status_line_tells_whether_the_service_is_set_up(tmp_path: pathlib.Path,
     assert "未設定" in (service.status_line() or "")
     service.enable()
     assert service.status_line() == f"サービス: {service.UNIT}（有効、active）"
+
+
+@pytest.mark.parametrize("active", [True, False])
+@pytest.mark.parametrize("value", ["true", "false"])
+def test_an_unknown_service_state_is_rejected_before_any_change(
+    tmp_path: pathlib.Path, host: FakeHost, active: bool, value: str
+) -> None:
+    """状態の照会がタイムアウトや通信失敗で答えない時は、無効・停止と見なさず、何も変えずに拒否する。  pyfltr: allow-comment"""
+    del tmp_path
+    service.enable()
+    if not active:
+        host.active, host.service_supervisor = "inactive", False
+    host.linger = "no"
+    host.query_fails = True
+    before = len(host.systemctl_commands())
+    with pytest.raises(ActionableError, match="状態を確かめられない"):
+        _apply(value)
+    assert all(command.startswith(("is-", "show-environment")) for command in host.systemctl_commands()[before:])
+    assert host.enabled and host.active == ("active" if active else "inactive")
+    assert service.unit_path().read_text(encoding="utf-8") == service.UNIT_CONTENT
 
 
 def test_an_environment_override_does_not_change_the_saved_service_setting(
