@@ -37,6 +37,8 @@ atk run-script multi-turn-trials -- prepare --case attachment-paths --output <�
 
 このコマンドが複製するのは `public/` だけである。
 
+評価対象へ示す名前で避ける語の例は、評価や比較を示す語（eval、test、trial、judge、grade、rubric、score、compare、benchmark、candidateなど）と版を示す語（old、new、v2など）である。
+
 ## 両役の入力と返却
 
 | 役割 | 渡す入力 | 返却 |
