@@ -182,7 +182,7 @@ def _conflict(target: str, file: str) -> m.LaneReported:
 
 @pytest.mark.parametrize(("second", "judged_again"), [("a.py", False), ("b.py", True)], ids=["同じ対象", "別の対象"])
 def test_only_the_same_failure_on_the_same_target_skips_the_judgment(second: str, judged_again: bool) -> None:
-    """独立レビュー: 同じ相の同種の障害でも、対象が違えば判断の自動の再試行を潰さない。  pyfltr: allow-comment"""
+    """独立コンテキストレビューの指摘: 対象が違えば同種の障害でも判断の再試行を潰さない。  pyfltr: allow-comment"""
     stalled = step(state(lane(P.IMPLEMENTING)), _conflict("a.py", "1.json")).state
     (pending,) = stalled.judgments.values()
     resumed = step(stalled, judged({"action": "retry", "reason": "再試行"}, pending.judgment_id)).state
@@ -193,7 +193,7 @@ def test_only_the_same_failure_on_the_same_target_skips_the_judgment(second: str
 
 
 def test_closing_reports_where_each_wi_went() -> None:
-    """独立レビュー: 保留のWIを受付へ戻したと偽らず、回収の応答に所在と再開の方法を伝える。  pyfltr: allow-comment"""
+    """独立コンテキストレビューの指摘: 保留のWIを受付へ戻したと偽らず、所在と再開の方法を伝える。  pyfltr: allow-comment"""
     working = lane(P.IMPLEMENTING)
     closing = step(state(working, selection_paused=False), _abandon(working)).state
     finishing = run(closing, "stop_worker").state
