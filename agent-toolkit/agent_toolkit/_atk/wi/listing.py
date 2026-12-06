@@ -552,8 +552,9 @@ def cmd_list(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
                 and _wi_filters.source_matches_any(parse_source(entry[2]), args.source)
                 and _wi_filters.important_matches(entry[2], getattr(args, "important", "all"))
                 and _wi_filters.user_comment_matches(entry[2], getattr(args, "user_comment", "all"))
-                and _wi_filters.merge_branch_matches(
-                    _wi_filters.merge_branch_of_text(entry[4], entry[2]), getattr(args, "merge_branch", "all")
+                and (
+                    getattr(args, "merge_branch", "all") == "all"
+                    or _wi_filters.merge_branch_matches(_wi_filters.merge_branch_of_text(entry[4], entry[2]), args.merge_branch)
                 )
                 and (
                     getattr(args, "effect_check", None) is None

@@ -297,7 +297,9 @@ def select_entries(
             continue
         if not _wi_filters.user_comment_matches(text, user_comment):
             continue
-        if not _wi_filters.merge_branch_matches(_wi_filters.merge_branch_of_text(actual_type, text), merge_branch):
+        if merge_branch != "all" and not _wi_filters.merge_branch_matches(
+            _wi_filters.merge_branch_of_text(actual_type, text), merge_branch
+        ):
             continue
         if target_branch is not None and not _wi_branches.matches(text, entry[1], target_branch, branch_settings or {}):
             continue

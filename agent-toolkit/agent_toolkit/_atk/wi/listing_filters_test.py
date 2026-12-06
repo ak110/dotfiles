@@ -10,7 +10,7 @@ from _pytest.capture import CaptureResult
 
 from agent_toolkit import atk
 from agent_toolkit._atk import config
-from agent_toolkit._atk.wi import listing
+from agent_toolkit._atk.wi import filters, listing
 from agent_toolkit._atk.wi.layout import entry_path
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.atk_support import _make_subprocess_fake
@@ -123,6 +123,42 @@ def test_list_jsonl_reports_merge_branch_for_every_row(tmp_path: pathlib.Path, c
         "20261206-120000-005.md": None,
         "20261206-120000-006.md": None,
     }
+
+
+@pytest.mark.parametrize("configured", [False, True])
+@pytest.mark.parametrize(
+    ("merge_branch", "expected"),
+    [
+        ("all", {"20261206-120000-001.md", "20261206-120000-002.md", "20261206-120000-005.md"}),
+        ("yes", {"20261206-120000-001.md", "20261206-120000-002.md"}),
+        ("no", {"20261206-120000-005.md"}),
+    ],
+)
+def test_list_parses_merge_branch_only_when_filtering(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    configured: bool,
+    merge_branch: str,
+    expected: set[str],
+) -> None:
+    notes = _setup_notes(tmp_path)
+    _write_merge_entries(notes)
+    parsed: list[str] = []
+    original = filters.merge_branch_of_text
+    monkeypatch.setattr(filters, "merge_branch_of_text", lambda kind, text: parsed.append(text) or original(kind, text))
+    target = ["--configured-repos"] if configured else ["--target-repo=github.com/example/foo"]
+    if configured:
+        repository = config.ConfiguredRepository("github.com/example/foo", tmp_path, tmp_path / ".git")
+        monkeypatch.setattr(config, "resolve_configured_repositories", lambda **_kwargs: (repository,))
+    out = _run_wi(
+        capsys,
+        tmp_path,
+        0,
+        ["wi", "list", "--jsonl", "--skip-pull", "--type=awi", f"--merge-branch={merge_branch}", *target],
+    ).out
+    assert {json.loads(line)["filename"] for line in out.splitlines()} == expected
+    assert bool(parsed) == (merge_branch != "all")
 
 
 @pytest.mark.parametrize(
