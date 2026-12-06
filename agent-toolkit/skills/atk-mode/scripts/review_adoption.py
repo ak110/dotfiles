@@ -16,10 +16,10 @@ import shlex
 from pathlib import Path, PureWindowsPath
 from typing import Any, NamedTuple
 
-from agent_toolkit._atk import review_table_format
 from agent_toolkit._common import host_homes, private_notes, session_record_paths, task_documents
 from agent_toolkit._common.json_lines import split_lines
 from agent_toolkit._common.runtime_identity import distinct_identities
+from agent_toolkit._review import review_table_format
 from cost_metrics import _history, saved_review_tables
 from review_registrations import ADD_RECEIPT, CODEX_TOOL_TYPES, receipt_digests, registered_issues, successful_output
 from session_evidence_execution import command_execution_input

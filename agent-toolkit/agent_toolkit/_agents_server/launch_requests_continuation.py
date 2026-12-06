@@ -11,8 +11,8 @@ from agent_toolkit._agents_server.launch_requests_inputs import _PLUGIN_ROOT_VAR
 from agent_toolkit._agents_server.launch_requests_materials import prepare_reader_materials
 from agent_toolkit._common import runtime_environment, task_documents
 from agent_toolkit._common.next_action import ActionableError
-lazy from agent_toolkit._atk import review_table
 lazy from agent_toolkit._git import command as git_command
+lazy from agent_toolkit._review import table_inputs
 
 _SUPPLEMENT_BOUNDARY = "\n\n## 補足\n\n"
 
@@ -145,7 +145,7 @@ def continuation_prompt(
             ) from error
         if contract.instruction == "レビュー指摘の対応をせよ" and name == "レビュー指摘管理表":
             for path in paths:
-                review_table.require_repair_decisions(path)
+                table_inputs.require_repair_decisions(path)
     for name in (*contract.paths, *contract.references):
         if name not in params:
             continue
@@ -186,7 +186,7 @@ def _check_review_responses(launch_prompt: str, document: pathlib.Path, round_in
             return
     elif inputs.get("CI記録"):
         oid = _review_series_oid(inputs.get("修正系列の開始時のHEAD", ""), cwd)
-        table = review_table.find_ci_review_table(oid, home=runtime_environment.home())
+        table = table_inputs.find_ci_review_table(oid, home=runtime_environment.home())
         if table is None:
             return
     else:
@@ -200,7 +200,7 @@ def _check_review_responses(launch_prompt: str, document: pathlib.Path, round_in
             "roundは1以上の整数で指定する。再レビューは未配送",
             next_action="今回のラウンド番号をroundに指定して再レビューを送り直す",
         ) from error
-    review_table.require_recheck_responses(table, round_value)
+    table_inputs.require_recheck_responses(table, round_value)
 
 
 def _review_series_oid(oid: str, cwd: object) -> str:

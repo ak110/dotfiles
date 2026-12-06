@@ -1,8 +1,8 @@
 # ruff: noqa: E501
 
 from agent_toolkit._common import skill_modes
+from agent_toolkit._review.table_inputs import CI_REVIEW_TABLE_NAME_FORMAT
 
-CI_REVIEW_TABLE_NAME_FORMAT = "ci-<修正系列の開始時のHEADの7文字以上の一意な短縮OID>.exec-review.tsv"
 WI_REVIEW_TABLE_NAME_FORMAT = "wi-<処理開始時点の短縮OID>-<先頭WIのstem>.exec-review.tsv"
 
 WORKFLOW_HELP: dict[str, dict[str, str]] = {

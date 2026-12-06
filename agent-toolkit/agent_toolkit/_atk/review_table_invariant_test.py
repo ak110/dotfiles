@@ -5,7 +5,8 @@ import re
 import pytest
 
 from agent_toolkit._atk import review_table as table
-from agent_toolkit._atk import review_table_cli, review_table_format
+from agent_toolkit._atk import review_table_cli
+from agent_toolkit._review import review_table_format
 
 
 def _parser() -> argparse.ArgumentParser:

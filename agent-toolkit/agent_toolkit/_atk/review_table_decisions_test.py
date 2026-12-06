@@ -6,7 +6,8 @@ from pathlib import Path
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk import review_table, review_table_cli, review_table_format
+from agent_toolkit._atk import review_table, review_table_cli
+from agent_toolkit._review import review_table_format, table_inputs
 from agent_toolkit._testing import review_bodies
 from agent_toolkit._testing.review_table_support import _parser, repair_decision
 
@@ -74,11 +75,11 @@ def test_repair_cannot_close_an_acknowledged_gap_without_fixing_it(tmp_path: Pat
     with pytest.raises(ValueError, match="元の未達は不採用・移管にできない"):
         review_table.record_decision(path, 1, repair_decision(disposition))
     with pytest.raises(ValueError, match="修正前の採否"):
-        review_table.require_repair_decisions(path)
+        table_inputs.require_repair_decisions(path)
     assert path.read_bytes() == before and review_table.summary(path, 1)["unanswered_count"] == 1
 
     review_table.record_decision(path, 1, repair_decision())
-    review_table.require_repair_decisions(path)
+    table_inputs.require_repair_decisions(path)
     assert review_table.summary(path, 1)["unanswered_count"] == 1
 
 
@@ -104,7 +105,7 @@ def test_repair_adopts_unrelated_finding_and_transfers_added_requirement(tmp_pat
     assert path.read_bytes() == before
     transfer = adoption.replace("採否: 採用", "採否: 移管").replace("元の要件・完成条件の未達", "追加要求")
     review_table.record_decision(path, 3, transfer)
-    review_table.require_repair_decisions(path)
+    table_inputs.require_repair_decisions(path)
     review_table.respond(path, "", "", "", "", "", "根拠の所在: 別の要求\n判断主体: メイン\n移管先: 20261104-183257-001.md", 3)
     assert review_table_format.response_state(review_table.read_rows(path)[2]) == "transferred"
     assert path.read_bytes().startswith(old)

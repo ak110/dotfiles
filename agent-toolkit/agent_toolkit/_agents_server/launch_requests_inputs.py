@@ -12,7 +12,7 @@ from agent_toolkit._common import task_documents
 from agent_toolkit._common.markdown_headings import parse_headings
 from agent_toolkit._common.message_format import auto_message
 from agent_toolkit._common.next_action import ActionableError
-lazy from agent_toolkit._atk import review_table
+lazy from agent_toolkit._review import table_inputs
 
 _REQUIRED_INPUT_LINE_FORMAT = (
     "受理する書式: 必須入力の行は`<項目名>:`で始める。"
@@ -86,7 +86,7 @@ def check_declared_inputs(
             raise ActionableError("レビュー指摘管理表がありません", next_action="現在の管理表を指定してstartを再発行する")
         if role in ("レビュー修正担当", "CI修正担当") and table is not None:
             for path in input_file_list("レビュー指摘管理表", table):
-                review_table.require_repair_decisions(path)
+                table_inputs.require_repair_decisions(path)
 
 
 def input_file_list(name: str, value: str) -> list[pathlib.Path]:
