@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import pathlib
+import re
 from collections.abc import Iterable, Mapping
 from typing import Any
 
@@ -19,7 +20,7 @@ class Crash(Exception):
 
 
 class FakeOps:
-    """agents_serverの偽物。配送IDごとに1回だけ受理する（同じIDの再送はreply_duplicate）。  pyfltr: allow-comment"""
+    """agents_serverの偽物。  pyfltr: allow-comment"""
 
     def __init__(self, tmp_path: pathlib.Path) -> None:
         self.tmp_path = tmp_path
@@ -28,7 +29,6 @@ class FakeOps:
         self.entries: list[dict[str, Any]] = []
         self.seq = 0
         self.sent: list[tuple[str, str]] = []
-        self.accepted: set[str] = set()
         self.replies: list[str | None] = []
         self.launches: list[str] = []
         self.launch_results: dict[str, str] = {}
@@ -45,9 +45,9 @@ class FakeOps:
 
     def start(self, key: str, arguments: Mapping[str, Any]) -> sv.Launch:
         self.launches.append(key)
-        if self.launch_results.get(key) == "failed":
-            return sv.Launch("failed", detail="起動を受け付けなかった")
-        if key not in self.started:
+        if self.launch_results.get(key) in ("failed", "unknown"):
+            return sv.Launch(self.launch_results[key], detail="起動の結果")
+        if key not in self.started and key not in self.launch_results:
             self.started.append(key)
             self.counter += 1
             self.status[f"orch-{self.counter}"] = "running"
@@ -62,12 +62,9 @@ class FakeOps:
     def info(self, session_id: str) -> sv.SessionInfo:
         return sv.SessionInfo(self.status.get(session_id), self.tokens.get(session_id), 1_000_000)
 
-    def send(self, session_id: str, text: str, delivery_id: str) -> str | None:
-        if delivery_id in self.accepted:
-            return "reply_duplicate"
+    def send(self, session_id: str, text: str) -> str | None:
         reply = self.replies.pop(0) if self.replies else "reply_started"
         if reply in sv.DELIVERED:
-            self.accepted.add(delivery_id)
             self.sent.append((session_id, text))
             self.status[session_id] = "running"
         self._crash("send")
@@ -272,7 +269,11 @@ def test_an_undeliverable_message_goes_to_the_successor(tmp_path: pathlib.Path, 
     assert "worker-a" in ops.sent[0][1] and "lane-02を止めて" in ops.sent[0][1]
 
 
-def test_a_crash_after_delivery_does_not_repeat_the_message(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+def _ids(text: str) -> list[str]:
+    return re.findall(r"^- \[([^\]]+)\]", text, flags=re.MULTILINE)
+
+
+def test_a_crash_after_delivery_repeats_items_with_the_same_ids(tmp_path: pathlib.Path, ops: FakeOps) -> None:
     supervisor, orchestrator = _started(tmp_path, ops)
     ops.end("worker-a")
     inbox = tmp_path / "supervisor" / "inbox"
@@ -282,14 +283,78 @@ def test_a_crash_after_delivery_does_not_repeat_the_message(tmp_path: pathlib.Pa
     ops.crash_after = "send"
     with pytest.raises(Crash):
         supervisor.step(NOW + 10, "gen-1")
-    assert len(ops.sent) == 1
+
+    ops.status[orchestrator] = "completed"
+    _restarted(tmp_path, ops, NOW + 20)
+    first, second = (_ids(text) for _, text in ops.sent)
+    assert first == second == ["end-1", "msg-1"], "失わず、重複は同じIDで届くので統括が無視できる"
+
+
+def test_a_crash_before_moving_the_inbox_file_keeps_one_item(
+    tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    supervisor, orchestrator = _started(tmp_path, ops)
+    inbox = tmp_path / "supervisor" / "inbox"
+    inbox.mkdir()
+    for name in ("1", "2"):
+        (inbox / f"{name}.json").write_text(json.dumps({"text": f"指示{name}"}), encoding="utf-8")
+    moved: list[str] = []
+
+    def move(source: pathlib.Path, target: pathlib.Path) -> None:
+        if moved:
+            raise Crash("移動の途中")
+        moved.append(source.name)
+        source.rename(target)
+
+    monkeypatch.setattr(sv.shutil, "move", move)
+    with pytest.raises(Crash):
+        supervisor.step(NOW + 5, "gen-1")
+    monkeypatch.undo()
+
+    ops.status[orchestrator] = "completed"
+    _restarted(tmp_path, ops, NOW + 10)
+    assert [_ids(text) for _, text in ops.sent] == [["msg-1", "msg-2"]]
+    assert not list(inbox.glob("*.json"))
+
+
+def test_items_accepted_before_a_crash_reach_the_successor_with_the_same_ids(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    supervisor, orchestrator = _started(tmp_path, ops)
+    ops.end("worker-a")
+    ops.status[orchestrator] = "completed"
+    ops.crash_after = "send"
+    with pytest.raises(Crash):
+        supervisor.step(NOW + 10, "gen-1")
+    (tmp_path / "supervisor" / "handoff.json").write_text(json.dumps({"session_id": orchestrator}), encoding="utf-8")
 
     ops.status[orchestrator] = "completed"
     again = _restarted(tmp_path, ops, NOW + 20)
-    ops.status[orchestrator] = "completed"
+    successor = again.state.orchestrator
+    assert successor not in (None, orchestrator)
+    ops.status[successor] = "completed"
     again.step(NOW + 30, "gen-1")
-    assert len(ops.sent) == 1, "同じ配送IDで送り直し、agents_serverは重複と判定して本文を渡さない"
-    assert again.state.outbox is None and not again.state.pending
+    assert [(session, _ids(text)) for session, text in ops.sent] == [
+        (orchestrator, ["end-1"]),
+        (successor, ["end-1"]),
+    ], "前任が処理済みでも同じIDで届き、後任は引き継ぎの処理済みIDで無視できる"
+
+
+def test_an_unknown_launch_times_out_and_a_late_orchestrator_is_stopped(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    ops.launch_results["orchestrator:0"] = "unknown"
+    supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
+    supervisor.step(NOW, "gen-1")
+    again = _restarted(tmp_path, ops, NOW + sv.LAUNCH_TIMEOUT_SECONDS - 1)
+    assert again.state.orchestrator is None, "期限までは同じ要求を照会する"
+
+    again.step(NOW + sv.LAUNCH_TIMEOUT_SECONDS, "gen-1")
+    again.step(NOW + sv.LAUNCH_TIMEOUT_SECONDS + 1, "gen-1")
+    current = again.state.orchestrator
+    assert current is not None and ops.launches[-1] == "orchestrator:1"
+
+    ops.launch_results["orchestrator:0"] = "late-orchestrator"
+    ops.status["late-orchestrator"] = "running"
+    again.step(NOW + sv.LAUNCH_TIMEOUT_SECONDS + 10, "gen-1")
+    assert ops.stopped == ["late-orchestrator"] and again.state.orchestrator == current
+    assert not again.state.abandoned
 
 
 def test_a_failed_launch_is_retried_with_a_new_request(tmp_path: pathlib.Path, ops: FakeOps) -> None:
