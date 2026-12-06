@@ -235,6 +235,9 @@ sys.exit(int(os.environ["HOOK_EXIT_CODE"]))
         ]
         assert len(commands) == 1
         assert '-File "C:/Users/Aki User\\dotfiles\\libexec\\claude-hook-pretooluse.ps1"' in commands[0]
+        assert data["hooks"]["Notification"] == [
+            {"matcher": mod._INPUT_BELL_MATCHER, "hooks": [{"type": "command", "command": mod._BELL_COMMAND}]}
+        ]
 
     def test_posix_personal_hooks_converge_to_single_current_registration(self, tmp_path: Path) -> None:
         current = json.loads(_PROD_MANAGED_SETTINGS.with_suffix(".posix.json").read_text(encoding="utf-8"))["hooks"]

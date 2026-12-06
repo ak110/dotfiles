@@ -31,6 +31,8 @@ catppuccinが提供する`icon`の書式はcurrent・lastなど全フラグを�
   判定後の通知か、判定する主体の出力で鳴らす
 - Windowsでも`Notification`のベルを、POSIXと同じコマンドとmatcherで配布する。
   Claude Codeはhookの`shell`の指定が無ければコマンドをbash（WindowsではGit Bash）で実行するため、`printf`の同じコマンドが動く。
+  出所はClaude Code公式のhooks仕様（<https://code.claude.com/docs/en/hooks>）の「Command hook fields」の`shell`と「Exec form and shell form」で、2026年12月6日にClaude Code 2.1.337の時点で確かめた。
+  同じ仕様では、Git Bashが無いWindowsは`shell`の既定がPowerShellになり、このコマンドは失敗してベルが鳴らない（`Notification`のhookの失敗は操作を止めない）。
   `update-dotfiles`の設定更新は、配布したベルをこのコマンドとmatcherの組で判別して重複を除くため、両OSの値をそろえる
 - tmux本体はアタッチ済みセッションの現在のwindowへベルフラグを設定しないため、アクティブなwindow自身ではベルアイコンが増えない（仕様どおりの挙動であり是正対象ではない）
 
