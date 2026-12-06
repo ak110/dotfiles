@@ -37,6 +37,7 @@ CHECK_MODULE_NAMES = (
     "queued_notification_advisor",
     "improvement_status_advisor",
     "norm_excuse_gate",
+    "correction_prevention_advisor",
     "completion_exit_gate",
     "skill_launch_advisor",
 )

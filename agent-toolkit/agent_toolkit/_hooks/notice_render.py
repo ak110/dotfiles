@@ -296,6 +296,13 @@ def norm_excuse(*, phrase: str) -> NoticeText:
     )
 
 
+def correction_prevention(*, kinds_guidance: str) -> NoticeText:
+    return NoticeText(
+        templates.ASSEMBLY["CORRECTION_PREVENTION_BODY"].format(kinds_guidance=kinds_guidance),
+        templates.ASSEMBLY["CORRECTION_PREVENTION_FIX"],
+    )
+
+
 def clock_notation(*, display_time: str) -> NoticeText:
     return NoticeText(
         templates.ASSEMBLY["CLOCK_NOTATION_BODY"].format(display_time=display_time),

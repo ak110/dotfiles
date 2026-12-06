@@ -49,6 +49,8 @@ class _Expectation:
     id: str
     description: str
     patterns: tuple[re.Pattern[str], ...]
+    # 投入前レビューの返却で、指摘の代わりに照合する欄の名前（`削れる部分`など）。  pyfltr: allow-comment
+    field: str | None = None
 
     def matches(self, text: str) -> bool:
         return all(pattern.search(text) for pattern in self.patterns)
@@ -96,7 +98,8 @@ class _Case:
 
 def _expectations(items: list[dict[str, Any]]) -> tuple[_Expectation, ...]:
     return tuple(
-        _Expectation(item["id"], item["description"], tuple(re.compile(value) for value in item["patterns"])) for item in items
+        _Expectation(item["id"], item["description"], tuple(re.compile(value) for value in item["patterns"]), item.get("field"))
+        for item in items
     )
 
 
@@ -578,7 +581,7 @@ def prepare(case: _Case, *, out: pathlib.Path, repos: dict[str, pathlib.Path], p
     }
 
 
-def _draft_findings(path: pathlib.Path) -> list[str]:
+def _draft_findings(path: pathlib.Path) -> tuple[list[str], dict[str, str]]:
     text = path.read_text(encoding="utf-8")
     fields = {}
     findings: list[str] = []
@@ -615,16 +618,17 @@ def _draft_findings(path: pathlib.Path) -> list[str]:
         raise ValueError(f"投入前レビューの指摘件数が不一致: {path}")
     if fields["判定"] != ("修正要" if findings else "合格"):
         raise ValueError(f"投入前レビューの判定が不一致: {path}")
-    return findings
+    return findings, fields
 
 
 def score(case: _Case, table: pathlib.Path) -> dict[str, Any]:
+    fields: dict[str, str] = {}
     try:
-        rows = (
-            [["", "", str(table), item] for item in _draft_findings(table)]
-            if case.role == "wi-draft-review"
-            else review_table.read_rows(table)
-        )
+        if case.role == "wi-draft-review":
+            findings, fields = _draft_findings(table)
+            rows = [["", "", str(table), item] for item in findings]
+        else:
+            rows = review_table.read_rows(table)
     except ValueError as error:
         if case.role == "wi-draft-review":
             raise ActionableError(
@@ -641,13 +645,22 @@ def score(case: _Case, table: pathlib.Path) -> dict[str, Any]:
                 "形式不正は`atk review-table validate <管理表の絶対パス>`で該当行を確かめ、表を直すか取り直す"
             ),
         ) from error
+    # 照合を指定した欄の欠落・空欄を誤指摘なしと数えず、欄を返さない後退を検出する。  pyfltr: allow-comment
+    if missing := sorted({item.field for item in (*case.detect, *case.absent) if item.field and not fields.get(item.field)}):
+        raise ActionableError(
+            f"投入前レビューの返却に照合する欄が無いか空: {table}: {'、'.join(missing)}",
+            next_action="返却契約の欄を欠いた返却として事例を不合格に数え、役割文書の返却形式を確かめる",
+        )
     texts = [f"{row[_LOCATION_COLUMN]}\n{row[_ISSUE_COLUMN]}" for row in rows]
-    detected = [item.id for item in case.detect if any(item.matches(text) for text in texts)]
+
+    def found(item: _Expectation) -> bool:
+        return item.matches(fields.get(item.field, "")) if item.field else any(item.matches(text) for text in texts)
+
+    detected = [item.id for item in case.detect if found(item)]
     missed = [item.id for item in case.detect if item.id not in detected]
-    false_findings = [item.id for item in case.absent if any(item.matches(text) for text in texts)]
-    matched_rows = {
-        index for index, text in enumerate(texts) if any(item.matches(text) for item in (*case.detect, *case.absent))
-    }
+    false_findings = [item.id for item in case.absent if found(item)]
+    row_expectations = [item for item in (*case.detect, *case.absent) if not item.field]
+    matched_rows = {index for index, text in enumerate(texts) if any(item.matches(text) for item in row_expectations)}
     unclassified = [
         {"row": index + 1, "location": rows[index][_LOCATION_COLUMN]} for index in range(len(rows)) if index not in matched_rows
     ]

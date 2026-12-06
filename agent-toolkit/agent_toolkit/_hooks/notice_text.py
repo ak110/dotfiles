@@ -401,6 +401,10 @@ ASSEMBLY: dict[str, str] = {
     "NORM_EXCUSE_FIX": "次の操作: `agent-basics:bugfix`を起動し、同スキルの「7つの問い」に従って、既存対策が防げなかった理由"
     "を区分し、文言・出し方の修正と仕組みの変更を比べてください。引用漏れなど実際の見送りでなければ、本文を変える必要はありま"
     "せん。",
+    "CORRECTION_PREVENTION_BODY": "是正を受けたこのターンの報告に、対策の種類の語と要旨で始まる`再発防止:`の行がありません。"
+    "{kinds_guidance}",
+    "CORRECTION_PREVENTION_FIX": "是正への再発防止は報告の前に同じ作業で決め（`agent-basics:handle-rule-failure`の手順4）、結果"
+    "を`再発防止: <種類の語>: <要旨>`の1行で報告に含めてください。",
     # コマンド・ファイル・起動入力  # pyfltr: allow-comment
     "CLOCK_NOTATION_BODY": "ユーザーへ届く本文の時刻「{display_time}」が`UTC`・`T`区切り・タイムゾーン表記を含む。",
     "CLOCK_NOTATION_FIX": "時刻はローカル時刻で`2026-12-01 13:50`の形（タイムゾーン表記なし・空白区切り）に直してください。",
