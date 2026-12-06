@@ -1,4 +1,4 @@
-import {formatDisplayTime, recordUpdateSuccess, runUpdateRetry, setDisplayedReadError, BASE_PATH, SERVE_HOST} from "./common.js";
+import {formatDisplayTime, valueLabel, recordUpdateSuccess, runUpdateRetry, setDisplayedReadError, BASE_PATH, SERVE_HOST} from "./common.js";
 import {registerScreen} from "./shell.js";
 import {DAY, displayTimeFromSeconds, forecast, quotaName, quotaRowTitle, quotaScope} from "./usage_display.js";
 import {initializePayg, renderPayg, usePaygSnapshot, updatePayg, updateRemotePaygHosts} from "./usage_payg.js";
@@ -145,7 +145,13 @@ const remoteUsage = new Map();
 let remoteHostList = [];
 const accountWrites = new Map();
 const accountDrafts = new Map();
+const accountOpen = new Set();
 const settingOrigins = {account: "このアカウントの設定", saved: "この端末の保存値", shared: "共有設定の値", default: "既定値"};
+const MARGIN_KEY = "claude_worker_quota_margin_percent";
+
+function accountStatusId(prefix, key) {
+  return `${prefix}-${key}-status`;
+}
 
 async function saveAccountSetting(host, engine, accountKey, key, value, statusId) {
   accountWrites.set(statusId, {pending: true});
@@ -166,33 +172,65 @@ async function saveAccountSetting(host, engine, accountKey, key, value, statusId
   document.getElementById(statusId)?.focus({preventScroll: true});
 }
 
-function renderAccountSettings(section, engine, suffix, members) {
+function accountSettingsTarget(engine, members) {
   const target = members.find(member => !member.host && member.usage?.account_settings?.[engine]) ??
     members.find(member => member.usage?.account_settings?.[engine]);
-  if (!target) return;
-  const accountKey = target.usage.accounts?.[engine]?.key ?? null;
-  if (!accountKey) return;
+  const accountKey = target?.usage.accounts?.[engine]?.key ?? null;
+  return accountKey ? {target, accountKey} : null;
+}
+
+function accountSettingSummary(engine, items) {
+  const parts = items.map(item => {
+    const value = valueLabel(item.key, item, item.value);
+    return `${item.title} ${item.key === MARGIN_KEY ? `${value}%` : value}`;
+  });
+  const own = items.some(item => item.origin === "account");
+  return `${parts.join(" / ")}${own ? "（このアカウントの設定あり）" : ""}`;
+}
+
+function renderAccountSettings(section, engine, suffix, members) {
+  const found = accountSettingsTarget(engine, members);
+  if (!found) {
+    const observed = section.childElementCount > 1;
+    if (!observed && engine !== "claude") return;
+    const text = observed
+      ? "このアカウントを識別できないため、アカウントごとの設定はできません。端末の設定は設定画面で変更できます。"
+      : "利用枠をまだ観測していません。観測すると、使用率とこのアカウントの設定がここに出ます。";
+    section.append(element("p", text, "secondary-text"));
+    return;
+  }
+  const {target, accountKey} = found;
   const prefix = `usage-${engine}${suffix}-account-settings`;
-  const statusId = `${prefix}-status`;
-  const write = accountWrites.get(statusId);
-  const box = element("div", "", "metric-recovery");
-  const heading = element("h4", "このアカウントの設定", "section-heading");
+  const items = target.usage.account_settings[engine];
+  const details = element("details", "", "account-settings");
+  details.id = prefix;
+  details.open = accountOpen.has(prefix);
+  details.addEventListener("toggle", () => {
+    if (details.open) accountOpen.add(prefix);
+    else accountOpen.delete(prefix);
+  });
+  const summary = element("summary", "", "account-settings-summary");
+  const heading = element("span", "このアカウントの設定", "account-settings-title");
   heading.id = `${prefix}-heading`;
-  heading.tabIndex = -1;
-  box.append(heading);
-  for (const item of target.usage.account_settings[engine]) {
-    const form = element("form", "", "settings-field");
-    form.setAttribute("aria-label", item.description);
+  summary.append(heading, element("span", accountSettingSummary(engine, items), "secondary-text"));
+  details.append(summary);
+  for (const item of items) {
+    const form = element("form", "", "account-setting");
     const id = `${prefix}-${item.key}`;
-    const label = element("label", item.key);
+    const statusId = accountStatusId(prefix, item.key);
+    const write = accountWrites.get(statusId);
+    const busy = write?.pending === true;
+    form.noValidate = true;
+    const label = element("label", item.title);
     label.htmlFor = id;
     let input;
     if (item.choices.length) {
       input = element("select");
-      for (const choice of item.choices) input.append(new Option(choice, choice));
+      for (const choice of item.choices) input.append(new Option(valueLabel(item.key, item, choice), choice));
     } else {
       input = element("input");
       input.type = "number";
+      input.inputMode = "decimal";
       input.min = "0";
       input.max = "99.99";
       input.step = "any";
@@ -200,37 +238,58 @@ function renderAccountSettings(section, engine, suffix, members) {
     input.id = id;
     input.name = item.key;
     input.value = accountDrafts.get(`${engine}:${item.key}`) ?? item.value;
-    input.disabled = write?.pending === true;
-    input.addEventListener("input", () => accountDrafts.set(`${engine}:${item.key}`, input.value));
-    const origin = element("span", `（${settingOrigins[item.origin] ?? item.origin}）`, "secondary-text");
+    input.disabled = busy;
+    const hint = element("span", item.choices.length ? item.description : `${item.description}。${item.format}で入力する。`,
+      "secondary-text account-setting-hint");
+    hint.id = `${id}-hint`;
+    input.setAttribute("aria-describedby", hint.id);
+    const status = element("p", write?.message ?? "", "secondary-text account-setting-status");
+    status.id = statusId;
+    status.tabIndex = -1;
+    status.setAttribute("role", write?.failed ? "alert" : "status");
+    input.addEventListener("input", () => {
+      accountDrafts.set(`${engine}:${item.key}`, input.value);
+      accountWrites.delete(statusId);
+      input.removeAttribute("aria-invalid");
+      status.textContent = "";
+      status.setAttribute("role", "status");
+    });
+    const origin = element("span", settingOrigins[item.origin] ?? item.origin, "secondary-text account-setting-origin");
     const save = element("button", "保存", "button-secondary");
     save.type = "submit";
     save.id = `${id}-save`;
-    save.disabled = write?.pending === true;
+    save.disabled = busy;
     form.addEventListener("submit", event => {
       event.preventDefault();
+      if (!item.choices.length) {
+        const number = Number(input.value);
+        if (input.value.trim() === "" || !Number.isFinite(number) || number < 0 || number >= 100) {
+          accountWrites.set(statusId, {message: `保存していません。${item.format}で入力してください。`, failed: true});
+          status.textContent = accountWrites.get(statusId).message;
+          status.setAttribute("role", "alert");
+          input.setAttribute("aria-invalid", "true");
+          return;
+        }
+      }
       void saveAccountSetting(target.host, engine, accountKey, item.key, input.value, statusId);
     });
-    form.append(label, input, save, origin);
+    const actions = element("span", "", "account-setting-actions");
+    actions.append(save);
     if (item.origin === "account") {
       const clear = element("button", "消す", "button-secondary");
       clear.type = "button";
       clear.id = `${id}-clear`;
-      clear.disabled = write?.pending === true;
-      clear.setAttribute("aria-label", `${item.key}のこのアカウントの設定を消す`);
+      clear.disabled = busy;
+      clear.setAttribute("aria-label", `${item.title}のこのアカウントの設定を消す`);
       clear.addEventListener("click", () => {
         void saveAccountSetting(target.host, engine, accountKey, item.key, null, statusId);
       });
-      form.append(clear);
+      actions.append(clear);
     }
-    box.append(form);
+    form.append(label, input, actions, hint, origin, status);
+    details.append(form);
   }
-  const status = element("p", write?.message ?? "", "secondary-text");
-  status.id = statusId;
-  status.tabIndex = -1;
-  status.setAttribute("role", write?.failed ? "alert" : "status");
-  box.append(status);
-  section.append(box);
+  section.append(details);
 }
 
 function hostName(host) {
@@ -318,8 +377,10 @@ function render(payload, reportFailure = lastReportFailure) {
       }
 
       if (engine === "claude" && own && payload.claude_quota_guard?.blocked) {
-        const choices = "リセットを待つか、設定のclaude_worker_quota_guardで解除してください。";
-        section.append(element("p", `週次のペース保護で、${SERVE_HOST}からのClaudeのサブスクリプション委譲の新規起動を止めています` +
+        const choices = accountSettingsTarget(engine, members)
+          ? "リセットを待つか、下の「このアカウントの設定」で週次枠の保護を無効にするか余裕幅を調整してください。"
+          : "リセットを待つか、設定画面で週次枠の保護を無効にするか余裕幅を調整してください。";
+        section.append(element("p", `週次枠の保護で、${SERVE_HOST}からのClaudeのサブスクリプション委譲の新規起動を止めています` +
           `。${payload.claude_quota_guard.forecast}。${choices}`, "metric-warning"));
       }
       const boundary = engine === "claude" ? latestReportFetch(members) : null;

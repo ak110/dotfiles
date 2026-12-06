@@ -228,6 +228,15 @@ ACCOUNT_SETTING_KEYS = {
     "claude": ("claude_worker_quota_guard", "claude_worker_quota_margin_percent", "claude_usage_limit_wait"),
     "codex": ("codex_usage_limit_wait", "codex_fast_mode"),
 }
+ACCOUNT_SETTING_TITLES = {
+    "claude_worker_quota_guard": "週次枠の保護",
+    "claude_worker_quota_margin_percent": "余裕幅",
+    "claude_usage_limit_wait": "利用上限での待機",
+    "codex_usage_limit_wait": "利用上限での待機",
+    "codex_fast_mode": "高速モード",
+}
+"""アカウントごとの設定を画面で示す短い名前。  pyfltr: allow-comment"""
+
 ACCOUNT_SETTING_ENGINE = {key: engine for engine, keys in ACCOUNT_SETTING_KEYS.items() for key in keys}
 
 SPLIT_SETTING_KEYS = frozenset({"repositories"})
@@ -514,10 +523,7 @@ def setting_description(key: str) -> str:
             "このホストだけで使う接続の環境変数。KEY・TOKEN・SECRET・PASSWORDを含む変数名の値は[REDACTED]と表示し、"
             "[REDACTED]のまま保存すると元の値を保つ。"
         )
-    description = _SETTING_DESCRIPTIONS.get(key, key)
-    if key in ACCOUNT_SETTING_ENGINE:
-        return f"{description}（アカウントごとの値は利用枠画面で設定でき、ここの値は行の無いアカウントに効く）"
-    return description
+    return _SETTING_DESCRIPTIONS.get(key, key)
 
 
 def parse_progress_report_argv(value: str) -> tuple[str, ...]:

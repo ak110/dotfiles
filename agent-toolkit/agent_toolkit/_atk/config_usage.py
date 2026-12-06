@@ -363,6 +363,7 @@ def account_settings_view(profiles: dict[str, dict[str, Any]]) -> dict[str, Any]
         view[engine] = [
             {
                 "key": key,
+                "title": config_settings.ACCOUNT_SETTING_TITLES[key],
                 "value": config_resolution.resolve_mutable_setting(key, account=account),
                 "origin": _setting_origin(key, account),
                 "choices": list(config_settings.SETTING_CHOICES.get(key, ())),

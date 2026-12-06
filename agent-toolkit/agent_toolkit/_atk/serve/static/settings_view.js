@@ -1,10 +1,8 @@
-import {formatDisplayTime, SERVE_HOST} from "./common.js";
+import {BASE_PATH, BOOLEAN_LABELS, choiceLabels, formatDisplayTime, SERVE_HOST, valueLabel} from "./common.js";
 
 // SSH先ホストに残っている廃止済みのリセット設定も編集欄に出さない。 pyfltr: allow-comment
 const resetSettings = new Set(["codex_auto_reset", "usage_reset_permissions", "account_settings"]);
 const usageBudgetSettings = new Set(["claude_payg_weekly_budget_usd", "codex_payg_weekly_budget_usd"]);
-const FAST_MODE_LABELS = {auto: "自動判定", true: "高速", false: "通常"};
-const BOOLEAN_LABELS = {true: "有効", false: "無効"};
 const REPOSITORY_SHARED = [
   ["edit", "編集可否", ["allow", "awi", "deny"]],
   ["platforms", "検証OS（カンマ区切り）"],
@@ -29,16 +27,16 @@ export function hostLabel(name) {
   return name || SERVE_HOST;
 }
 
-function choiceLabels(key, item) {
-  if (key === "codex_fast_mode") return FAST_MODE_LABELS;
-  return item?.choices?.length === 2 && item.choices.includes("true") && item.choices.includes("false") ? BOOLEAN_LABELS : {};
-}
-
-function valueLabel(key, item, value) {
-  if (value == null || value === "") return "未指定";
-  if (item?.array) return JSON.parse(value).join("、") || "なし";
-  const labels = choiceLabels(key, item);
-  return Object.hasOwn(labels, value) ? labels[value] : String(value);
+function accountOverrideNote(key, item) {
+  const note = element("p");
+  const rows = item.account_overrides.map(row => `${row.account}は${valueLabel(key, item, row.value)}`);
+  note.append(rows.length
+    ? `アカウントごとの値がある: ${rows.join("、")}。この値は、行の無いアカウントに適用される。`
+    : "アカウントごとの値は無い。この値は全てのアカウントに適用される。");
+  const link = element("a", "利用枠画面のアカウントの設定");
+  link.href = `${BASE_PATH}/usage`;
+  note.append(link, "で変更できる。");
+  return note;
 }
 
 function reflection(key, item, data) {
@@ -54,7 +52,7 @@ function groupId(key) {
   return key.startsWith("weekly_") || key === "session_review_auto_start" ? "automation" :
     key.endsWith("_model") || key === "codex_fast_mode" || key === "agents_concurrency" ? "models" :
     (key.startsWith("serve_") || key === "remote_hosts") ? "serve" :
-    /usage|reset|quota_guard|_payg_account$/.test(key) ? "usage" :
+    /usage|reset|quota_(?:guard|margin)|_payg_account$/.test(key) ? "usage" :
     /provider|_env(?:_file)?$/.test(key) ? "connections" : "other";
 }
 
@@ -417,7 +415,9 @@ export function createSettingsView({content, navigation, actions}) {
         }
       }
     }
-    record.details.replaceChildren(...lines.map(line => element("p", line)));
+    const nodes = lines.map(line => element("p", line));
+    if (item.account_overrides) nodes.push(accountOverrideNote(key, item));
+    record.details.replaceChildren(...nodes);
   }
 
   function reconcileSetting(key) {

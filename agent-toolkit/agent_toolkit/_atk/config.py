@@ -405,6 +405,17 @@ def saved_setting_value(key: str) -> str:
     return _saved_public_value(key, local, shared, shared_sync)
 
 
+def _account_overrides(key: str, local: dict[str, str], shared: dict[str, str]) -> list[dict[str, str]]:
+    """共有設定の`account_settings`で、そのキーの値を持つアカウントの行を返す。  pyfltr: allow-comment"""
+    try:
+        table = _config_settings.parse_account_settings(
+            _config_settings.raw_mutable_setting("account_settings", local=local, shared=shared)
+        )
+    except ValueError:
+        return []
+    return [{"account": account, "value": row[key]} for account, row in sorted(table.items()) if key in row]
+
+
 def settings_snapshot(home: pathlib.Path) -> dict[str, Any]:
     local, shared_path, shared, shared_sync = _setting_sources()
     temporary = usage_settings.temporary_settings()
@@ -443,6 +454,11 @@ def settings_snapshot(home: pathlib.Path) -> dict[str, Any]:
             "array": key in _config_settings.ARRAY_KEYS,
             "temporary": config_usage.allowed_temporary_key(key),
             "host_reason": _config_settings.HOST_SETTING_REASONS.get(key),
+            **(
+                {"account_overrides": _account_overrides(key, local, shared)}
+                if key in _config_settings.ACCOUNT_SETTING_ENGINE
+                else {}
+            ),
         }
     usage = usage_observation.snapshot(include_history=True)
     state = usage_settings.read_settings()

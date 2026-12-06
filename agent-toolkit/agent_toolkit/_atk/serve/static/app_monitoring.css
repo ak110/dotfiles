@@ -136,6 +136,48 @@
   padding-block-start: var(--space-3);
 }
 .metric-recovery :is(h4, p, dl) { margin-block: 0; }
+.account-settings {
+  border-block-start: 1px solid var(--color-border);
+  padding-block-start: var(--space-3);
+}
+.account-settings-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-2);
+  min-block-size: var(--space-4);
+  cursor: pointer;
+}
+.account-settings-summary > * { overflow-wrap: anywhere; }
+.account-settings-title { font-weight: var(--weight-label); }
+.account-setting {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-1);
+  margin-block-start: var(--space-3);
+}
+.account-setting label { font-weight: var(--weight-label); overflow-wrap: anywhere; }
+.account-setting :is(input, select) {
+  box-sizing: border-box;
+  font: inherit;
+  inline-size: min(100%, 12rem);
+}
+.account-setting-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.account-setting :is(.account-setting-hint, .account-setting-origin, .account-setting-status) {
+  margin-block: 0;
+  overflow-wrap: anywhere;
+}
+.account-setting-status:empty { display: none; }
+@media (width >= 40rem) {
+  .account-setting {
+    grid-template-columns: minmax(10rem, 1fr) 12rem auto;
+    align-items: center;
+    column-gap: var(--space-2);
+  }
+  .account-setting :is(.account-setting-hint, .account-setting-origin, .account-setting-status) {
+    grid-column: 1 / -1;
+  }
+}
 .metric-recovery h4:not(:first-child) { margin-block-start: var(--space-2); }
 .metric-evidence summary,
 .agent-action-detail summary { min-block-size: var(--space-4); }
