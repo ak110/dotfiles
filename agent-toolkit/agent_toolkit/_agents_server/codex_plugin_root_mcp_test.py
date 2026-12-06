@@ -17,7 +17,7 @@ import pytest
 from mcp import ClientSession
 from mcp.client.stdio import StdioServerParameters, stdio_client
 
-from agent_toolkit._common import plugin_environment, process_identity
+from agent_toolkit._common import plugin_environment, process_identity, service_distribution
 from agent_toolkit._testing import late_descendant
 from agent_toolkit._testing.agents_server_tool_contract import EXPECTED_TOOL_NAMES
 from agent_toolkit._testing.codex_plugin_support import (
@@ -144,9 +144,10 @@ async def test_stable_plugin_root_shared_across_processes(
                         await client.send_ping()
                     clients.append(client)
                     records = [json.loads(path.read_text(encoding="utf-8")) for path in lease_directory.glob("*.json")]
-                    leases = [record for record in records if "path" in record]
-                    assert len(records) == len(leases)
+                    leases = [record for record in records if "pid" in record]
+                    retained = [record for record in records if "pid" not in record]
                     assert len(leases) == 2
+                    assert retained == [{"path": leases[0]["path"]}]
                     if owned:
                         assert {record["pid"] for record in leases} == set(owned)
                     areas = {pathlib.Path(record["path"]) for record in leases}
@@ -161,7 +162,12 @@ async def test_stable_plugin_root_shared_across_processes(
                     if observed:
                         assert current["process"] == observed[0]["process"]
                     marker = json.loads((area / ".agent-toolkit-plugin-root.json").read_text(encoding="utf-8"))
-                    assert marker == {"source": str(source), "version": version, "root_name": version}
+                    assert marker == {
+                        "source": str(source),
+                        "version": version,
+                        "root_name": version,
+                        "digest": service_distribution.content_digest(held),
+                    }
                     assert list(area.parent.glob("agents-server-plugin-root-*")) == [area]
                     assert (held / version_file).read_bytes() == original
                     for record in leases:

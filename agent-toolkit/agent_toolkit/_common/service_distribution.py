@@ -73,7 +73,7 @@ def source_root(root: pathlib.Path) -> pathlib.Path:
 
 def identity(root: pathlib.Path) -> tuple[str, str]:
     origin = os.path.normcase(str(source_root(root)))
-    return origin, _content_digest(root)
+    return origin, content_digest(root)
 
 
 def _stamp(info: os.stat_result) -> tuple[int, ...]:
@@ -130,7 +130,7 @@ def _entries(folder: pathlib.Path) -> tuple[str, ...]:
         )
 
 
-def _content_digest(root: pathlib.Path) -> str:
+def content_digest(root: pathlib.Path) -> str:
     return _read_distribution(root.resolve()).digest
 
 
@@ -239,7 +239,7 @@ def _retained_digests(source: str) -> set[str] | None:
         for area in plugin_root_leases.leased_areas():
             root = plugin_root_leases.completed_plugin_copy(area)
             if root is not None and os.path.normcase(str(source_root(root))) == source:
-                digests.add(_content_digest(root))
+                digests.add(content_digest(root))
     except OSError, ValueError, KeyError, TypeError:
         return None
     return digests

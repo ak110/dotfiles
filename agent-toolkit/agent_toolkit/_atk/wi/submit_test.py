@@ -273,7 +273,7 @@ def test_parent_exit_resend_ticket_and_synced_finish(
             assert git_repository.git_output(notes, "rev-parse", "HEAD") == git_repository.git_output(
                 upstream, "rev-parse", "HEAD"
             )
-            assert copy is not None and not copy.exists()
+            assert copy is not None and copy.is_dir()
         else:
             assert value["run"]["report_synced"]
         assert {item["request_id"]: item for item in value["run"]["requests"]} == {

@@ -1,8 +1,5 @@
 from __future__ import annotations
 
-import contextlib
-import datetime
-import json
 import logging
 import os
 import pathlib
@@ -12,7 +9,7 @@ import typing
 
 from agent_toolkit._atk.managed_temp import paths, permissions
 from agent_toolkit._atk.managed_temp.errors import ManagedTempError
-from agent_toolkit._common import file_lock, plugin_root_leases, state_paths
+from agent_toolkit._common import plugin_root_leases
 
 _LOG = logging.getLogger(__name__)
 PLUGIN_ROOT_PREFIX = "agents-server-plugin-root"
@@ -115,25 +112,6 @@ def _remove_tree(path: pathlib.Path) -> None:
         shutil.rmtree(path, onexc=_retry_writable)
 
 
-def remove_finished_plugin_copy(area: pathlib.Path, expected: os.stat_result) -> bool:
-    with contextlib.ExitStack() as locked:
-        try:
-            locked.enter_context(plugin_root_leases.plugin_root_lock(area, blocking=False))
-            current = area.lstat()
-        except OSError:
-            return False
-        if (
-            not os.path.samestat(current, expected)
-            or current.st_mtime_ns != expected.st_mtime_ns
-            or paths.is_link(current)
-            or plugin_root_leases.completed_plugin_copy(area) is None
-            or plugin_root_leases.plugin_root_in_use(area)
-        ):
-            return False
-        _remove_tree(area)
-        return True
-
-
 def cleanup_managed_temp(path_arg: pathlib.Path | str) -> None:
     path = paths.contained_target(path_arg)
     if not os.path.lexists(path):
@@ -151,20 +129,16 @@ def cleanup_managed_temp(path_arg: pathlib.Path | str) -> None:
 
 
 def release_stable_plugin_root(root: pathlib.Path) -> None:
+    """呼出元の使用登録を外す。実体は消さず、最終使用から期限を過ぎた後に掃引が回収する。
+
+    起動した担当はサーバーの世代より長く生き、起動本文が指す実体を使い続けるためである。 pyfltr: allow-comment
+    """
     area = root.parent
     if area.parent != paths.temp_root_path() or plugin_root_leases.completed_plugin_copy(area) != root:
         return
     try:
         validate_managed_temp(area)
         plugin_root_leases.release_plugin_root_use(area)
-        with plugin_root_leases.plugin_root_lock(area, blocking=False):
-            if not area.exists() or plugin_root_leases.plugin_root_in_use(area):
-                return
-            _remove_tree(area)
-        record = {"ts": datetime.datetime.now(datetime.UTC).isoformat(), "pid": os.getpid(), "root": str(root)}
-        file_lock.locked_rotate_and_append(
-            state_paths.state_dir() / "plugin-root-releases.jsonl", json.dumps(record) + "\n", 1024 * 1024
-        )
     except ManagedTempError as exc:
         _LOG.debug("配布物rootを保持します: root=%s error=%s", root, exc)
     except (OSError, ValueError) as exc:
