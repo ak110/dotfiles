@@ -170,8 +170,13 @@ def test_notice_waits_for_interval_and_fires_once() -> None:
 
     assert progress_self_check.claim_notice(payload, now=1000.0 + _INTERVAL + 60) is None
     assert _entries(sid)["main"]["last_notified_at"] == 1000.0 + _INTERVAL
-    assert progress_self_check.claim_notice(payload, now=1000.0 + 2 * _INTERVAL) is None
-    assert _entries(sid)["main"]["last_checked_at"] == 1000.0 + 2 * _INTERVAL
+    next_notice = progress_self_check.claim_notice(payload, now=1000.0 + 2 * _INTERVAL)
+    assert next_notice is not None and next_notice.startswith(_OPENING)
+    assert len(next_notice) < len(notice)
+    assert "progress-reporting.md" in next_notice
+    assert _entries(sid)["main"]["last_notified_at"] == 1000.0 + _INTERVAL
+    notice_module.record_delivery(next_notice)
+    assert _entries(sid)["main"]["last_notified_at"] == 1000.0 + 2 * _INTERVAL
 
 
 def test_render_failure_releases_reservation_so_next_hook_can_retry(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -447,7 +452,7 @@ def _in_process(subcommand: str, payload: dict) -> str:
 @pytest.mark.cpu_limit(
     2.0,
     reason=(
-        "模擬時刻の11イベントを公開User/Postへ順に渡し、3周期で同じ通知の抑止と周期保持を確認する（Linux限定再確認のCPU"
+        "模擬時刻の11イベントを公開User/Postへ順に渡し、3周期でユーザー発話による延期が無いことを確認する（Linux限定再確認のCPU"
         "合計最大0.848秒）。"
     ),
 )
@@ -475,7 +480,7 @@ def test_mixed_event_sequence_keeps_the_period_across_cycles(monkeypatch: pytest
         step += 1
         clock["now"] += 10 * 60
 
-    assert notified == [10_000.0 + 1800.0]
+    assert notified == [10_000.0 + cycle * _INTERVAL for cycle in range(1, 4)]
 
 
 def test_two_wait_returns_notify_just_before_the_normal_due_time(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -484,15 +489,12 @@ def test_two_wait_returns_notify_just_before_the_normal_due_time(monkeypatch: py
     monkeypatch.setattr(progress_self_check.time, "time", lambda: clock["now"])
     _seed(sid, "main", started_at=clock["now"], last_notified_at=clock["now"])
     wait_return = {"session_id": sid, "prompt": "<task-notification>\n<status>completed</status>\n</task-notification>"}
-    for index in range(2):
+    for _ in range(2):
         clock["now"] += _INTERVAL - 1
         assert _OPENING not in _in_process("user_prompt_submit", {"session_id": sid, "prompt": "状況は？"})
         assert _OPENING not in _in_process("posttooluse", {**_POSTTOOLUSE_PAYLOAD, "session_id": sid})
-        assert _in_process("user_prompt_submit", wait_return).count(_OPENING) == int(index == 0)
-        entry = _entries(sid)["main"]
-        assert entry["last_notified_at"] == 10_000.0 + _INTERVAL - 1
-        if index == 1:
-            assert entry["last_checked_at"] == clock["now"]
+        assert _in_process("user_prompt_submit", wait_return).count(_OPENING) == 1
+        assert _entries(sid)["main"]["last_notified_at"] == clock["now"]
 
 
 def test_manually_selected_main_repeats_answered_uwi_until_processing(monkeypatch):

@@ -202,13 +202,13 @@ def claim_notice(payload: dict, *, now: float | None = None, wait_return: bool =
         finish_notice(session_id, agent_id, reservation, delivered=False)
         raise
     if not text:
-        finish_notice(session_id, agent_id, reservation, delivered=False, checked=True)
+        finish_notice(session_id, agent_id, reservation, delivered=False)
         return None
     _notice.stage_delivery(text, session_id, STATE_KEY, agent_id, reservation, effect="progress")
     return text
 
 
-def finish_notice(session_id: str, agent_id: str, reservation: str, *, delivered: bool, checked: bool = False) -> None:
+def finish_notice(session_id: str, agent_id: str, reservation: str, *, delivered: bool) -> None:
     matched = False
 
     def update(state: dict) -> dict | None:
@@ -222,8 +222,6 @@ def finish_notice(session_id: str, agent_id: str, reservation: str, *, delivered
         entry.pop("reservation", None)
         if reserved_at is not None and delivered:
             entry["last_notified_at"] = reserved_at
-        elif reserved_at is not None and checked:
-            entry["last_checked_at"] = reserved_at
         return state
 
     if not update_state(session_id, update) and matched and delivered:
@@ -257,4 +255,16 @@ def _render_notice(
             tag="notice",
             repeat_identity=identity,
         )
-    return text
+        if text:
+            return text
+        return _llm_notice(
+            progress_self_check(
+                elapsed=format_elapsed(elapsed) if elapsed >= 0 else None,
+                previous=format_elapsed(since_notice) if since_notice is not None else None,
+                substance=PROGRESS_SELF_CHECK_RECORDS,
+                answered="",
+            ),
+            tag="notice",
+            subject="定期点検",
+            repeat_identity=str(current_time),
+        )
