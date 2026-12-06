@@ -35,12 +35,31 @@ _RESTRICTED_RUNNER = """
 import importlib.abc
 import sys
 
-allowed = set(sys.stdlib_module_names) | {"agent_toolkit", "platformdirs", "psutil", "watchdog"}
+allowed = set(sys.stdlib_module_names) | {
+    "agent_toolkit",
+    "platformdirs",
+    "psutil",
+    "watchdog",
+    "filelock",
+    "markdown_it",
+    "mdurl",
+    "linkify_it",
+    "uc_micro",
+    "pydantic",
+    "pydantic_core",
+    "annotated_types",
+    "typing_extensions",
+    "typing_inspection",
+    "yaml",
+    "_yaml",
+}
 
 
 class _RemoteRuntimeOnly(importlib.abc.MetaPathFinder):
     def find_spec(self, name, path, target=None):
-        if name.partition(".")[0] not in allowed:
+        top = name.partition(".")[0]
+        # 拡張モジュールの実行時情報とプラットフォーム別の構成情報は、配布物の一部として読み込まれる。
+        if top not in allowed and not top.startswith(("_sysconfigdata_", "_cython_", "cython_runtime")):
             raise ImportError(f"リモートの実行環境に無いモジュール: {name}")
         return None
 
@@ -54,7 +73,7 @@ with open(helper_path, encoding="utf-8") as file:
 """
 
 
-@pytest.mark.parametrize("operation", ["list", "serve"])
+@pytest.mark.parametrize("operation", ["list", "serve", "agents-list", "agents-list-all"])
 def test_helper_imports_only_remote_runtime_dependencies(operation: str) -> None:
     helper_path = pathlib.Path(__file__).resolve().parents[3] / "scripts" / "atk_serve_sessions_remote_helper.py"
     completed = subprocess.run(
@@ -71,8 +90,11 @@ def test_helper_imports_only_remote_runtime_dependencies(operation: str) -> None
     assert completed.returncode == 0, completed.stderr
     assert completed.stderr == ""
     payload = json.loads(completed.stdout)
+    assert "read_failure" not in payload, payload
     if operation == "list":
         assert payload["entries"] == []
+    elif operation.startswith("agents-list"):
+        assert payload["roots"] == []
     else:
         assert payload["type"] == "ready"
 
@@ -402,7 +424,15 @@ def test_remote_helper_is_started_with_observation_dependencies() -> None:
     argv = _atk_serve_remote.remote_command_argv(sessions.REMOTE_BOOTSTRAP, "serve", [], python="3.15.2", offline=True)
 
     with_values = [argv[index + 1] for index, value in enumerate(argv) if value == "--with"]
-    assert with_values == ['"watchdog>=6.0.0,!=7.0.0"', '"platformdirs>=4.0"', '"psutil>=7.2"']
+    assert with_values == [
+        '"watchdog>=6.0.0,!=7.0.0"',
+        '"platformdirs>=4.0"',
+        '"psutil>=7.2"',
+        '"filelock>=3.30"',
+        '"markdown-it-py[linkify]>=4.0.0"',
+        '"pydantic>=2"',
+        '"pyyaml"',
+    ]
 
 
 def test_remote_helper_serve_mode_reuses_unchanged_records(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
