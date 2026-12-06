@@ -257,7 +257,8 @@ const PERIOD_LABELS = {'2w': '直近2週間', '4w': '直近4週間', '8w': '直�
 function hasNonStateFilters() {
   const query = buildQuery();
   return query.has('q') || query.get('type') !== 'all' || query.get('answered') !== 'all' ||
-    query.has('important') || query.has('target_repo') || query.has('target_branch') || query.has('source_kind');
+    query.has('important') || query.has('target_repo') || query.has('target_branch') || query.has('source_kind') ||
+    query.has('source');
 }
 
 function renderEmptyState() {
@@ -350,10 +351,11 @@ export function buildQuery(page = wiState.currentPage) {
   parameters.set('answered', byId('answer-filter').value);
   parameters.set('period', byId('period-filter').value);
   if (byId('important-filter').value !== 'all') parameters.set('important', byId('important-filter').value);
+  const source = byId('source-filter').value;
   const values = {
     target_repo: byId('target-filter').value,
     target_branch: byId('target-branch-filter').value,
-    source_kind: byId('source-filter').value,
+    [['set', 'unset'].includes(source) ? 'source_kind' : 'source']: source,
     q: byId('search-input').value.trim()
   };
   Object.entries(values).forEach(([name, value]) => { if (value) parameters.set(name, value); });
@@ -434,7 +436,7 @@ function renderEffectiveConditions(collisions = repositoryCollisionNames()) {
     if (period) labels.push(period);
   }
   for (const [key, label] of [['q', '検索'], ['type', '種別'], ['answered', '回答'],
-    ['important', '重要'], ['target_repo', '対象リポジトリ'], ['target_branch', '系統'], ['source_kind', '出所']]) {
+    ['important', '重要'], ['target_repo', '対象リポジトリ'], ['target_branch', '系統'], ['source_kind', 'source'], ['source', 'source']]) {
     const value = query.get(key);
     if (value && !(value === 'all' && ['type', 'answered'].includes(key))) {
       const option = {type: KIND_LABELS, answered: {yes: '回答済み', no: '未回答'},

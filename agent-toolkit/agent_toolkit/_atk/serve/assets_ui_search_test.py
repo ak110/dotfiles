@@ -302,6 +302,33 @@ process.stdout.write(JSON.stringify({results}));
         )
 
 
+def test_assets_source_filter_maps_presence_and_exact_values_to_separate_queries() -> None:
+    result = _run_node_ui(
+        """
+const results = [];
+for (const value of ['set', 'unset', 'implement', 'add-awi-by-user']) {
+  setDisplayMode('search');
+  elements['source-filter'].value = value;
+  await loadEntries();
+  results.push({value, query: fetchCalls.filter(call => call.url.includes('/api/entries?')).at(-1).url,
+    conditions: elements['wi-effective-conditions'].textContent});
+}
+process.stdout.write(JSON.stringify({results}));
+"""
+    )
+    base = "/atk/api/entries?type=all&status=all&answered=all&period=all"
+    assert result["results"] == [
+        {"value": "set", "query": base + "&source_kind=set&page=1", "conditions": "source: 設定あり"},
+        {"value": "unset", "query": base + "&source_kind=unset&page=1", "conditions": "source: 未設定"},
+        {"value": "implement", "query": base + "&source=implement&page=1", "conditions": "source: implement"},
+        {
+            "value": "add-awi-by-user",
+            "query": base + "&source=add-awi-by-user&page=1",
+            "conditions": "source: add-awi-by-user",
+        },
+    ]
+
+
 def test_assets_keep_latest_repo_selection_when_stale_sse_candidates_finish() -> None:
     result = _run_node_ui(
         """
