@@ -612,6 +612,36 @@ def test_resolve_old_commit_reports_command_when_process_cannot_start(tmp_path: 
     assert isinstance(exc_info.value.__cause__, FileNotFoundError)
 
 
+def _commit(repo: pathlib.Path, name: str) -> str:
+    (repo / name).write_text(name, encoding="utf-8")
+    subprocess.run(["git", "-C", repo, "add", name], check=True)
+    subprocess.run(
+        ["git", "-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", name], check=True
+    )
+    return subprocess.run(["git", "-C", repo, "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
+
+
+def test_require_ancestor_rejects_release_missing_from_target(tmp_path: pathlib.Path) -> None:
+    subprocess.run(["git", "init", "-q", "-b", "develop", tmp_path], check=True)
+    base = _commit(tmp_path, "base")
+    develop = _commit(tmp_path, "develop")
+    subprocess.run(["git", "-C", tmp_path, "checkout", "-q", "-b", "release", base], check=True)
+    release = _commit(tmp_path, "release")
+
+    upgrade.require_ancestor(tmp_path, base, develop)
+    with pytest.raises(upgrade.UpgradeCheckError, match="祖先ではない") as exc_info:
+        upgrade.require_ancestor(tmp_path, release, develop)
+    assert f"--release-head {release}" in str(exc_info.value)
+
+
+def test_require_ancestor_reports_unknown_commit(tmp_path: pathlib.Path) -> None:
+    subprocess.run(["git", "init", "-q", tmp_path], check=True)
+    current = _commit(tmp_path, "current")
+
+    with pytest.raises(upgrade.UpgradeCheckError, match="判定できなかった"):
+        upgrade.require_ancestor(tmp_path, "0" * 40, current)
+
+
 @pytest.mark.parametrize(
     ("platform_name", "expected"),
     (("linux", "update-dotfiles"), ("windows", "update-dotfiles.cmd")),
