@@ -164,6 +164,8 @@ def test_new_urgent_wi_wakes_the_idle_orchestrator_once_and_again_after_it_was_l
     ops.urgent_names = ["a.md"]
     supervisor.step(NOW + 50, "gen-1")
     assert len(ops.sent) == 2 and "a.md" in ops.sent[1][1], "通常へ戻った後に再び急ぎになれば知らせ直す"
+    first, second = (re.search(r"\[(urgent-[^\]]+)\]", text) for _, text in ops.sent)
+    assert first and second and first[1] != second[1], "再び急ぎになった回は、統括が処理済みとして無視しない別のIDで届く"
 
 
 def test_a_failed_send_is_retried(tmp_path: pathlib.Path, ops: FakeOps) -> None:

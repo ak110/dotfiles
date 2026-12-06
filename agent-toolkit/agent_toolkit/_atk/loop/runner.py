@@ -88,7 +88,7 @@ class AgentsOperations:
     def __init__(self, directory: pathlib.Path) -> None:
         self.directory = directory
         self.supervisor_id = ""
-        self._urgent = urgent.UrgentScan()
+        self._urgent = urgent.UrgentScan(sync_remote=True)
 
     def start(self, key: str, arguments: Mapping[str, Any]) -> sv.Launch:
         launch = launches.ensure(self.supervisor_id, key, lambda: dict(arguments), self.directory / "launch")

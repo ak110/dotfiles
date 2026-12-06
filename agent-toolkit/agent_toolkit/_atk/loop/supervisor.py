@@ -118,6 +118,7 @@ class State:
     rotation_notice: dict[str, str] | None = None
     failures: list[float] = dataclasses.field(default_factory=list)
     urgent_seen: list[str] = dataclasses.field(default_factory=list)
+    urgent_seq: int = 0
 
 
 def _load(path: pathlib.Path) -> State:
@@ -346,7 +347,10 @@ class Supervisor:
             shutil.move(path, sent / path.name)
 
     def _ingest_urgent(self) -> bool:
-        """新しく急ぎになったWIを項目にする。急ぎでなくなった名前は忘れ、再び急ぎになれば知らせ直す。  pyfltr: allow-comment"""
+        """新しく急ぎになったWIを項目にする。急ぎでなくなった名前は忘れ、再び急ぎになれば別のIDで知らせ直す。
+
+        IDは急ぎになった回ごとに連番を付ける。再配送は同じID、新しい急ぎの発生は別のIDになる。  pyfltr: allow-comment
+        """
         st = self.state
         found = self.ops.urgent()
         if found is None:
@@ -354,12 +358,12 @@ class Supervisor:
         current = sorted(set(found))
         if current == st.urgent_seen:
             return False
-        known = {item["id"] for item in st.pending}
-        st.pending.extend(
-            {"id": f"urgent-{name}", "urgent": name}
-            for name in current
-            if name not in st.urgent_seen and f"urgent-{name}" not in known
-        )
+        queued = {item.get("urgent") for item in st.pending}
+        for name in current:
+            if name in st.urgent_seen or name in queued:
+                continue
+            st.urgent_seq += 1
+            st.pending.append({"id": f"urgent-{st.urgent_seq}", "urgent": name})
         st.urgent_seen = current
         return True
 
