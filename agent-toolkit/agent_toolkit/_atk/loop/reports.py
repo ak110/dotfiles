@@ -8,7 +8,7 @@ from agent_toolkit._atk.loop import machine, work
 from agent_toolkit._atk.loop import model as m
 from agent_toolkit._common import display_time
 
-_PHASE_LABELS = {
+PHASE_LABELS = {
     m.LanePhase.LAUNCHING: "起動中",
     m.LanePhase.PLANNING: "計画中",
     m.LanePhase.PLAN_REVIEW: "計画の検収中",
@@ -93,7 +93,7 @@ def render_markdown(report: m.Report) -> str:
     if report.lanes:
         lines += ["", "| レーン | リポジトリ | 相 | 開始 | WI |", "| --- | --- | --- | --- | --- |"]
         lines += [
-            f"| {lane.lane_id} | {lane.repo} | {_PHASE_LABELS.get(lane.phase, lane.phase)} | {_clock(lane.since)} "
+            f"| {lane.lane_id} | {lane.repo} | {PHASE_LABELS.get(lane.phase, lane.phase)} | {_clock(lane.since)} "
             f"| {', '.join(lane.wis)} |"
             for lane in report.lanes
         ]

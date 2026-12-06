@@ -559,7 +559,7 @@
       <a href="__BASE_PATH_HTML__/settings" data-nav-group="管理"><svg class="app-icon" aria-hidden="true"><use href="#icon-settings"></use></svg>設定</a>
     </nav>
     </header>
-    <main id="usage-workspace" tabindex="-1" class="metric-page" aria-labelledby="usage-heading">
+    <main id="usage-workspace" tabindex="-1" aria-labelledby="usage-heading">
       <div class="workspace">
         <h2 id="usage-heading" class="visually-hidden">利用枠</h2>
         <section class="monitor-overview" aria-label="利用枠の操作">
@@ -649,18 +649,29 @@
           <div class="monitor-list-heading" data-update-status-anchor>
             <p id="process-loop-status" class="process-loop-status" role="status"></p>
           </div>
-          <p id="process-loop-summary" class="secondary-text"></p>
-          <ul id="process-loop-escalations" class="process-loop-escalations" role="list" hidden></ul>
           <p id="process-loop-error" class="inline-error" role="alert" hidden></p>
         </section>
-        <section id="process-loop-history" class="process-loop-report" aria-labelledby="process-loop-history-heading">
-          <h3 id="process-loop-history-heading" class="section-heading">要求と処置</h3>
-          <p class="field-hint">操作は<code>/intervene</code>の会話から依頼する（<code>atk wi process-loop</code>の操作のサブコマンドが受付箱へ書く）。</p>
+        <section id="process-loop-attention" class="process-loop-report process-loop-attention" aria-labelledby="process-loop-attention-heading" hidden>
+          <h3 id="process-loop-attention-heading" class="section-heading">判断が必要</h3>
+          <ul id="process-loop-escalations" class="process-loop-list process-loop-questions"></ul>
+          <p class="field-hint">対処は<code>/intervene</code>の会話で依頼する。</p>
         </section>
-        <div id="process-loop-reports" class="process-loop-reports">
-          <progress class="monitor-progress" aria-label="進捗報告を取得中"></progress>
-        </div>
-        <button id="process-loop-more" class="button-secondary" type="button" hidden>前の報告を表示</button>
+        <section class="process-loop-report" aria-labelledby="process-loop-lanes-heading">
+          <h3 id="process-loop-lanes-heading" class="section-heading">進行中の作業</h3>
+          <ul id="process-loop-lanes" class="process-loop-requests" hidden></ul>
+          <p id="process-loop-lanes-empty" class="secondary-text">進行中の作業は無い。</p>
+        </section>
+        <section id="process-loop-history" class="process-loop-report" aria-labelledby="process-loop-history-heading" hidden>
+          <h3 id="process-loop-history-heading" class="section-heading">依頼と結果</h3>
+          <ul id="process-loop-requests" class="process-loop-requests"></ul>
+        </section>
+        <section class="process-loop-report" aria-labelledby="process-loop-reports-heading">
+          <h3 id="process-loop-reports-heading" class="section-heading">これまでの報告</h3>
+          <div id="process-loop-reports" class="process-loop-reports">
+            <progress class="monitor-progress" aria-label="報告を取得中"></progress>
+          </div>
+          <button id="process-loop-more" class="button-secondary" type="button" hidden>前の報告を表示</button>
+        </section>
       </div>
     </main>
   </section>
