@@ -78,6 +78,12 @@ class FakeHost:
             self.active = "inactive"
             self.service_supervisor = False
             return subprocess.CompletedProcess(arguments, 0, "", "")
+        if command == "start":
+            self.active = "active"
+            self.service_supervisor = True
+        if command == "stop":
+            self.active = "inactive"
+            self.service_supervisor = False
         return subprocess.CompletedProcess(arguments, 0, "", "")
 
     def supervisor_pid(self) -> int | None:
@@ -181,6 +187,34 @@ def test_a_rollback_that_fails_reports_both_failures_and_how_to_check(tmp_path: 
         service.enable()
     assert "監督が稼働しなかった" in caught.value.reason and "戻せなかった" in caught.value.reason
     assert f"systemctl --user status {service.UNIT}" in caught.value.next_action
+
+
+def test_a_failed_save_keeps_an_enabled_but_stopped_service_stopped(
+    tmp_path: pathlib.Path, host: FakeHost, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`atk wi process-loop stop`で止めたまま有効なサービスは、保存の失敗で戻した後も止まったまま。  pyfltr: allow-comment"""
+    del tmp_path
+    service.enable()
+    host.active, host.service_supervisor = "inactive", False
+
+    def fail(updates: dict[str, str]) -> bool:
+        raise OSError("書けない")
+
+    monkeypatch.setattr(config, "_save_mutable_settings", fail)
+    with pytest.raises(OSError, match="書けない"):
+        config.save_mutable_settings({service.SETTING: "true"})
+    assert host.enabled and host.active == "inactive"
+    assert service.unit_path().read_text(encoding="utf-8") == service.UNIT_CONTENT
+
+
+def test_a_failed_disable_restores_the_running_service(tmp_path: pathlib.Path, host: FakeHost) -> None:
+    del tmp_path
+    service.enable()
+    host.disable_fails = True
+    with pytest.raises(ActionableError, match="止め"):
+        service.disable()
+    assert host.enabled and host.active == "active"
+    assert service.unit_path().exists()
 
 
 def test_a_failed_save_rolls_the_service_back(tmp_path: pathlib.Path, host: FakeHost, monkeypatch: pytest.MonkeyPatch) -> None:

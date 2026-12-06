@@ -165,14 +165,12 @@ def enable() -> Restore:
         return lambda: None
     _require_login_atk()
     _require_linger()
+    restore = _snapshot()
     path = unit_path()
-    previous = path.read_text(encoding="utf-8") if path.exists() else None
-    was_enabled = previous is not None and _enabled()
-    if previous != UNIT_CONTENT:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        atomic_write(path, UNIT_CONTENT)
-    restore = _restore_enabled(path, previous, was_enabled)
     try:
+        if not path.exists() or path.read_text(encoding="utf-8") != UNIT_CONTENT:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            atomic_write(path, UNIT_CONTENT)
         _check(_systemctl("daemon-reload"), "読み込み直")
         _check(_systemctl("enable", "--now", UNIT), "有効に")
         _wait_until_running()
@@ -182,38 +180,56 @@ def enable() -> Restore:
     return restore
 
 
-def _restore_enabled(path: pathlib.Path, previous: str | None, was_enabled: bool) -> Restore:
-    def restore() -> None:
-        if was_enabled:
-            _restoring([_systemctl("enable", "--now", UNIT)], lambda: None)
-            return
+def disable() -> Restore:
+    path = unit_path()
+    if not supported() or not path.exists():
+        return lambda: None
+    restore = _snapshot()
+    try:
+        _check(_systemctl("disable", "--now", UNIT), "止め")
+        path.unlink(missing_ok=True)
+        _check(_systemctl("daemon-reload"), "読み込み直")
+    except BaseException as error:
+        undo(restore, error)
+        raise
+    return restore
 
-        def files() -> None:
+
+def _snapshot() -> Restore:
+    """unitの有無と内容、有効状態、稼働状態を記録し、それぞれを操作前へ戻す操作を返す。  pyfltr: allow-comment"""
+    path = unit_path()
+    previous = path.read_text(encoding="utf-8") if path.exists() else None
+    was_enabled = previous is not None and _enabled()
+    was_active = previous is not None and _active_state() == "active"
+
+    def restore() -> None:
+        failures: list[str] = []
+        try:
             if previous is None:
+                if path.exists():
+                    failures += _failed(_systemctl("disable", "--now", UNIT))
                 path.unlink(missing_ok=True)
             else:
                 atomic_write(path, previous)
-
-        _restoring([_systemctl("disable", "--now", UNIT)], files)
+        except OSError as error:
+            failures.append(str(error))
+        failures += _failed(_systemctl("daemon-reload"))
+        if previous is not None:
+            failures += _failed(_systemctl("enable" if was_enabled else "disable", UNIT))
+            failures += _failed(_systemctl("start" if was_active else "stop", UNIT))
+        if failures:
+            raise ActionableError(
+                f"process-loopのサービスを操作前の状態へ戻せなかった（{' / '.join(failures)}）",
+                next_action=(
+                    f"`systemctl --user status {UNIT}`で状態を確かめ、設定{SETTING}を望む値でもう一度保存してそろえる"
+                ),
+            )
 
     return restore
 
 
-def _restoring(results: list[subprocess.CompletedProcess[str]], files: Callable[[], None]) -> None:
-    """失敗時の復元の結果を確かめる。戻せなかった時は状態を確かめる次の操作とともに送出する。  pyfltr: allow-comment"""
-    failures = [_detail(result) for result in results if result.returncode != 0]
-    try:
-        files()
-    except OSError as error:
-        failures.append(str(error))
-    reload = _systemctl("daemon-reload")
-    if reload.returncode != 0:
-        failures.append(_detail(reload))
-    if failures:
-        raise ActionableError(
-            f"process-loopのサービスを操作前の状態へ戻せなかった（{' / '.join(failures)}）",
-            next_action=(f"`systemctl --user status {UNIT}`で状態を確かめ、設定{SETTING}を望む値でもう一度保存してそろえる"),
-        )
+def _failed(result: subprocess.CompletedProcess[str]) -> list[str]:
+    return [] if result.returncode == 0 else [_detail(result)]
 
 
 def undo(restore: Restore, error: BaseException) -> None:
@@ -223,24 +239,6 @@ def undo(restore: Restore, error: BaseException) -> None:
     except ActionableError as failure:
         reason = error.reason if isinstance(error, ActionableError) else str(error)
         raise ActionableError(f"{reason}。{failure.reason}", next_action=failure.next_action) from error
-
-
-def disable() -> Restore:
-    path = unit_path()
-    if not supported() or not path.exists():
-        return lambda: None
-    previous = path.read_text(encoding="utf-8")
-    was_enabled = _enabled()
-    _check(_systemctl("disable", "--now", UNIT), "止め")
-    path.unlink(missing_ok=True)
-    _systemctl("daemon-reload")
-
-    def restore() -> None:
-        _restoring([], lambda: atomic_write(path, previous))
-        if was_enabled:
-            _restoring([_systemctl("enable", "--now", UNIT)], lambda: None)
-
-    return restore
 
 
 def _require_login_atk() -> None:
