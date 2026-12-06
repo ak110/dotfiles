@@ -255,7 +255,6 @@ class _Route:
         awaiting = continuation_wait.continuation_notices(self.recipient, set(), self.state_root)
         if awaiting:
             continuation_wait.add_integration_queue_actions(awaiting, self.recipient, self.state_root)
-            awaiting[0]["summary"] = session_listing.activity_summary(())
             print("\n".join(json.dumps(row, ensure_ascii=False, separators=(",", ":")) for row in awaiting), flush=True)
         message = f"待機対象の登録が0件で、保持中のsessionも0件です: owner={self.writer}"
         if interrupted:
@@ -374,7 +373,7 @@ class _Route:
         if selected is not None:
             wait_status.add_session_label(response, status_paths, selected)
         response["next_action"] = _RERUN_WAIT_NEXT_ACTION
-        response["summary"] = self.activity_summary(ordered_ids)
+        session_listing.add_activity_summary(response, self.activity_summary(ordered_ids))
         awaiting = continuation_wait.continuation_notices(self.recipient, set(ordered_ids), self.state_root)
         print(
             "\n".join(json.dumps(row, ensure_ascii=False, separators=(",", ":")) for row in (response, *awaiting)), flush=True
@@ -651,7 +650,9 @@ class _Route:
                     )
                 # 標準出力は自動保存を経ずに呼び出し元へ届く。書けた後にだけ記録する。  # pyfltr: allow-comment
                 ended_ids = {row["session_id"] for row in rows if row.get("status") in state.TERMINAL_STATUSES}
-                everything[0]["summary"] = self.activity_summary([key for key in ordered_ids if key not in ended_ids], sessions)
+                session_listing.add_activity_summary(
+                    everything[0], self.activity_summary([key for key in ordered_ids if key not in ended_ids], sessions)
+                )
                 wait_output.print_rows(everything)
                 for writer in writers.values():
                     writer.flush()

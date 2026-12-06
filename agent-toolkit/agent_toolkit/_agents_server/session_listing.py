@@ -36,6 +36,11 @@ def activity_summary(sessions: Iterable[Mapping[str, Any]]) -> dict[str, int]:
     return summary
 
 
+def add_activity_summary(row: dict[str, Any], summary: dict[str, int]) -> None:
+    if any(summary.values()):
+        row["summary"] = summary
+
+
 def list_groups(
     *, human: bool, root_session_id: str | None, include_terminated: bool, logical_owner: str | None = None
 ) -> list[tuple[str, list[dict[str, Any]]]]:

@@ -40,7 +40,8 @@ def _running_body(response: dict[str, Any]) -> dict[str, Any]:
     if response.get("status") != "running":
         return response
     body = dict(response)
-    assert body.pop("summary").keys() == {"running", "idle"}
+    summary = body.pop("summary", None)
+    assert summary is None or (summary.keys() == {"running", "idle"} and any(summary.values()))
     assert "atk agents wait" in body.pop("next_action")
     return body
 

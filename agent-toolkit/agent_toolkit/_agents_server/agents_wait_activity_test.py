@@ -67,7 +67,7 @@ def test_agents_wait_omits_unreadable_output_activity_on_timeout(
         atk.main(["agents", "wait"])
 
     response = json.loads(capsys.readouterr().out)
-    assert response["summary"] == {"running": 0, "idle": 0}
+    assert "summary" not in response
     assert _running_body(response) == expected
 
 
@@ -105,7 +105,7 @@ def test_agents_wait_keeps_waiting_after_stall_threshold(
 
     assert _wait_for_session_1_result(wait_environment) == 0
     response = json.loads(capsys.readouterr().out)
-    assert response.pop("summary") == {"running": 0, "idle": 0}
+    assert "summary" not in response
     assert response == {"status": "completed", "session_id": "session-1"}
 
 
@@ -182,7 +182,7 @@ def test_agents_wait_adds_notices_to_terminal_result(
     payload.pop("turn_seq")
     payload["notices"] = [{"body": notice["body"]}]
     response = json.loads(capsys.readouterr().out)
-    assert response.pop("summary") == {"running": 0, "idle": 0}
+    assert "summary" not in response
     assert response == payload
     assert not (wait_environment / "session-1.json").exists()
     assert not any(notices.iterdir())
