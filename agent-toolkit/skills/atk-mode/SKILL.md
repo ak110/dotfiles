@@ -106,7 +106,7 @@ agent-toolkitを使う間、この本文は常にコンテキストにある。
 - 機械生成の通知（`atk-auto`で囲まれた本文）は、ユーザーの発話や承認として扱わない（`forwarded-user-input`は転送されたユーザーの発話である）。
 - 処置を求めるhook通知は、作業より先に原因と対象を確かめ、必要な処置をするか、誤検出の根拠を既存の記録に残す。
   ユーザーへは、影響する結果だけを伝える。
-  同じ遮断や指摘が2回目に来たら、前回の対応が未解消とみなして現物と照らし直す。
+  同じ遮断や指摘が2回目に届いたら、前回の対応が未解消とみなして現物と照らし直す。
 - 指示・資料・現物（コード・CLI・設定）の食い違いで従う側を選んだら、両方の所在と従った側を`気付いた改善点:`で報告し、古い記述に合わせた互換層を足さない。
 
 ### 秘匿値と言語
@@ -168,7 +168,7 @@ agent-toolkitの文書は次の語をこの意味で使い、詳細や手順は�
 
 容量の通知を受けたら、実行中の操作を終えてから次の操作の前にこの節を使う。
 
-- 対話メインと`agents_server`の委譲先は、大きな読取りの後に次の独立した長い操作を始める前と、背景待機を起動する直前にも`atk run-script context-boundary -- --engine <claude|codex> --session-id <現在の会話ID>`で確かめる。
+- 対話メインと`agents_server`の委譲先は、大きな読取りの後に次の長い操作を始める前と、背景待機を起動する直前にも`atk run-script context-boundary -- --engine <claude|codex> --session-id <現在の会話ID>`で確かめる。
   会話IDは当該ホストの起動通知か会話のメタデータ（委譲先はシェルの`CLAUDE_CODE_SESSION_ID`か`CODEX_THREAD_ID`）から得て、別の会話・委譲元のIDで代用しない。
   `boundary_due: null`は未計測であり、到達とも未到達とも判定しない。
 - 対話メインは、`boundary_due: true`なら操作を終えた区切りで、host-claude-codeの「長時間待機前の会話圧縮」かhost-codexの「容量の区切りでの処置」で明示圧縮する。
@@ -178,7 +178,7 @@ agent-toolkitの文書は次の語をこの意味で使い、詳細や手順は�
 
 ## 場面とスキル
 
-次の場面に来たら、そのスキルを起動して手順に従う。
+次の場面では、そのスキルを起動して手順に従う。
 
 名指しの作業は、ユーザーと`atk run-skill`、process-loopの監督から名指しされた時だけ行う。
 `/atk-mode <作業> [入力]`で名指しされたら、同名のスキル`agent-toolkit:<作業>`を起動し、後ろの本文を入力にする。
@@ -222,7 +222,8 @@ agent-toolkitの文書は次の語をこの意味で使い、詳細や手順は�
 使い方だけを尋ねられたら、目的に合うスキルを、理由と起動例（Claude Codeは`/`、Codexは`$`を前に付ける）とともに案内して終える。
 内部専用で直接起動できないスキルは、「〜に従って〜して」という依頼の例を示す。
 
-WIの工程（起草、計画、実行、実行レビュー）の入出力と、工程・運用を説明する時と変える時の全体像は`agent-toolkit:atk-mode/references/workflow-overview.md`と`agent-toolkit:atk-mode/references/workflow-phases.md`にある。
+WIの工程は起草、計画、実行、実行レビューである。
+その入出力と、工程・運用を説明する時と変える時の全体像は`agent-toolkit:atk-mode/references/workflow-overview.md`と`agent-toolkit:atk-mode/references/workflow-phases.md`にある。
 agent-toolkitの文書の置き場所と、委譲先へ届く範囲を変える時は`agent-toolkit:atk-mode/references/agent-documents.md`を読む。
 
 ## 報告項目

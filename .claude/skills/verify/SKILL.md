@@ -29,7 +29,7 @@ CLIを確かめる時は「起動」から「後始末」までと、対象の�
    `<S>`に、隔離したホームとXDGの各ディレクトリ、private-notesとその送り先の裸のリポジトリ、git設定、検証対象の`agent-toolkit/scripts/atk`を指す`atk`を作る。
    隔離に使う環境変数は`<S>/sandbox.env`に書き、`<E>`へ写す。
    uvとmiseは、取得し直しとmiseの信頼登録の不足を避けるため、実環境の取得物と状態を使う。
-   最後に`atk info`で依存環境を`<S>/runtime-data`へ準備し（uvのキャッシュからのリンクで数秒）、導入の出力は`<E>`へだけ残す。
+   最後に`atk info`で依存環境を`<S>/runtime-data`へ準備し、導入の出力は`<E>`へだけ残す。
 3. 次の「状態確認」が成功したら使える状態とする。
    CLIはコマンドごとに終わり、常駐するプロセスを起動しない。
 
@@ -69,8 +69,7 @@ Claude Codeを別途起動する時は、この隔離環境で`agent-basics:writ
 ## 機能一覧
 
 CLIは「起動」と「状態確認」の後に対象の操作を実行する。
-重要経路の台帳（`scripts/golden_paths.json`）に載る流れは、台帳の経路の試験も実行する。
-対応する経路は`atk wi process-loop`が`process-loop-*`、WIの投入と同期が`wi-submit-sync`、hookが`hook-delivery`、`atk serve`の統括画面が`process-loop-screen`である。
+重要経路の台帳`scripts/golden_paths.json`の流れ（`process-loop-*`、`wi-submit-sync`、`hook-delivery`、`process-loop-screen`）は経路の試験も実行する。
 CLI以外を確かめる場合は、次の表のうち該当する入口で、使った条件と回収の結果を別に記録する。
 既存のテストが応答を判定する場合は、応答本文を取り直さず、テスト名・合否と確かめた範囲を保存する。
 `<名前>`は前の段の出力から取る値である。
@@ -211,7 +210,6 @@ Linuxで `claude -p` を直接起動すると、非対話でも通常の振り�
    `--area <評価領域> --cwd <評価領域>/work -- claude -p ...`の形で渡すと、起動口は起動ごとに評価領域へ新しい専用ホーム`home-*`を作り、Claude設定・XDGの各保存先をその配下へ置いて照合する。
    起動元のホームや既存のホームは使わない。
    Claude Codeの設定の`env`で保存先の環境変数（`HOME`、`CLAUDE_CONFIG_DIR`、XDGの各変数）を上書きする起動は、照会先がずれるため拒否される。
-   照合の対象は、子の環境から解決した`HOME`、`~/.claude.json`、`CLAUDE_CONFIG_DIR`と配下の`projects`、XDGの各保存先、`agent-toolkit/session-review/pending`、作業ディレクトリ、`--plugin-dir`の実体パスである。
    評価領域の外を指すか確かめられない保存先があれば起動せず終了コード3で終わり、照合の結果は`<評価領域>/launch-evidence.jsonl`に残る。
    空の作業ディレクトリやplan権限だけでは隔離にならない。
    合成のSessionStartを再生する場合も同じ状態ルートの境界で確認する。
