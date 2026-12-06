@@ -31,6 +31,7 @@ def _claude_quota_guard(now: float) -> dict[str, Any]:
 
 def _payg_budgets() -> dict[str, dict[str, Any]]:
     budgets: dict[str, dict[str, Any]] = {}
+    hosts = _payg_remote_hosts() or ()
     for engine in payg_budget.ENGINES:
         try:
             # pyfltr: allow-comment 画面は端末ごとの値を並べてアカウント名で合算するため、自端末分だけを返す。
@@ -40,7 +41,9 @@ def _payg_budgets() -> dict[str, dict[str, Any]]:
         else:
             display = budget.to_json()
             # pyfltr: allow-comment 取得できない端末の値は、予算判定が保存した最後の値を画面にも示し、判定と同じ合計にする。
+            # pyfltr: allow-comment 判定と同じく、現在のremote_hostsに登録した端末の値だけを示す。
             stored = payg_peers.stored_peers(engine, budget.account, display["week_start"]) if budget.account else {}
+            stored = {host: peer for host, peer in stored.items() if host in hosts}
             budgets[engine] = {
                 **{key: display[key] for key in ("budget_usd", "unlimited", "used_usd", "remaining_usd", "account")},
                 "resets_at": (budget.week_start + datetime.timedelta(days=7)).isoformat(),

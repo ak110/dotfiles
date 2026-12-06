@@ -12,6 +12,7 @@ from __future__ import annotations
 import concurrent.futures
 import contextlib
 import json
+import math
 import pathlib
 import threading
 import time
@@ -60,8 +61,26 @@ def stored_peers(engine: str, account: str, week_start: str) -> dict[str, payg_b
     return peers
 
 
-def _save(engine: str, account: str, week_start: str, fetched: list[payg_budget.PeerUsage], left: tuple[str, ...]) -> None:
-    """取得できた値を保存し、別のアカウント名へ移った端末の値を消す。 pyfltr: allow-comment"""
+def _observed_at(entry: object) -> float:
+    if not isinstance(entry, dict):
+        return -math.inf
+    times = [value for key in ("fetched_at", "left_at") if isinstance(value := entry.get(key), (int, float))]
+    return max(times, default=-math.inf)
+
+
+def _save(
+    engine: str,
+    account: str,
+    week_start: str,
+    fetched: list[payg_budget.PeerUsage],
+    left: tuple[tuple[str, float], ...],
+) -> None:
+    """取得できた値を保存し、別のアカウント名へ移った端末の値を移った記録へ置き換える。
+
+    並行する照会は取得の順と保存の順が逆になり得るため、保存済みの記録より新しい観測だけを書く。
+    移った記録（`left_at`）も観測時刻を持ち、それより古い取得で値を戻さない。
+    pyfltr: allow-comment
+    """
     if not fetched and not left:
         return
     path = store_path()
@@ -72,22 +91,29 @@ def _save(engine: str, account: str, week_start: str, fetched: list[payg_budget.
             state = _read_store()
             accounts = state.setdefault(engine, {})
             entries = accounts.setdefault(account, {})
-            for host in left:
-                entries.pop(host, None)
+            changed = False
+            for host, observed_at in left:
+                if _observed_at(entries.get(host)) < observed_at:
+                    entries[host] = {"left_at": observed_at, "week_start": week_start}
+                    changed = True
             for peer in fetched:
-                entries[peer.host] = {
-                    "used_usd": peer.used_usd,
-                    "budget_usd": peer.budget_usd,
-                    "unlimited": peer.unlimited,
-                    "week_start": week_start,
-                    "fetched_at": peer.fetched_at,
-                }
-            atomic_write(path, json.dumps(state, ensure_ascii=False, allow_nan=False) + "\n")
+                if _observed_at(entries.get(peer.host)) < peer.fetched_at:
+                    entries[peer.host] = {
+                        "used_usd": peer.used_usd,
+                        "budget_usd": peer.budget_usd,
+                        "unlimited": peer.unlimited,
+                        "week_start": week_start,
+                        "fetched_at": peer.fetched_at,
+                    }
+                    changed = True
+            if changed:
+                atomic_write(path, json.dumps(state, ensure_ascii=False, allow_nan=False) + "\n")
         finally:
             release_lock(lock)
 
 
-def _peer_usage(host: str, engine: str, account: str, week_start: str) -> payg_budget.PeerUsage | None:
+def _peer_usage(host: str, engine: str, account: str, week_start: str) -> payg_budget.PeerUsage | float:
+    """同じアカウント名の端末の値を返す。別のアカウント名の端末は、その観測時刻を返す。 pyfltr: allow-comment"""
     # pyfltr: allow-comment SSHとWebの依存を持つ設定画面の取得処理は設定の解決から循環して読み込まれるため、使う時に読み込む。
     from agent_toolkit._atk.serve import settings_routes  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
 
@@ -95,7 +121,7 @@ def _peer_usage(host: str, engine: str, account: str, week_start: str) -> payg_b
     budgets = snapshot.get("payg_budget")
     budget: Any = budgets.get(engine) if isinstance(budgets, dict) else None
     if not isinstance(budget, dict) or budget.get("account") != account:
-        return None
+        return time.time()
     if budget.get("week_start") != week_start:
         raise ValueError(f"{host}の集計週が一致しない")
     used = budget.get("own_used_usd", budget.get("used_usd"))
@@ -127,7 +153,7 @@ def peer_usage(
         if cached is not None and current - cached[0] < payg_budget.SPEND_CACHE_SECONDS:
             return cached[1], cached[2]
     fetched: list[payg_budget.PeerUsage] = []
-    left: list[str] = []
+    left: list[tuple[str, float]] = []
     failures: list[str] = []
     with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, len(hosts))) as pool:
         futures = {host: pool.submit(_peer_usage, host, engine, account, week_start) for host in hosts}
@@ -137,10 +163,10 @@ def peer_usage(
             except Exception:  # noqa: BLE001  # pylint: disable=broad-exception-caught
                 failures.append(host)
             else:
-                if peer is None:
-                    left.append(host)
-                else:
+                if isinstance(peer, payg_budget.PeerUsage):
                     fetched.append(peer)
+                else:
+                    left.append((host, peer))
     # pyfltr: allow-comment 保存できなくても今回取得できた値で判定できるため、判定は止めない。次の取得で保存し直す。
     with contextlib.suppress(OSError):
         _save(engine, account, week_start, fetched, tuple(left))

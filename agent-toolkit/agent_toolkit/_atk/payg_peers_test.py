@@ -5,7 +5,7 @@ import typing
 import pytest
 
 from agent_toolkit._atk import config, config_usage, payg_peers
-from agent_toolkit._atk.serve import settings_routes
+from agent_toolkit._atk.serve import settings_routes, usage_routes
 from agent_toolkit._common import payg_budget
 
 
@@ -195,3 +195,49 @@ def test_snapshot_reports_own_usage_and_gate_sums_peers(monkeypatch: pytest.Monk
 
     assert (own.used_usd, own.allowed, own.account) == (4.0, True, "team")
     assert (gate.used_usd, gate.allowed, gate.shared_hosts) == (11.0, False, ("peer",))
+
+
+def _peer(used: float, fetched_at: float) -> payg_budget.PeerUsage:
+    return payg_budget.PeerUsage(host="peer", used_usd=used, budget_usd=10.0, unlimited=False, fetched_at=fetched_at)
+
+
+def test_older_observation_saved_later_does_not_overwrite_the_newer_one(monkeypatch: pytest.MonkeyPatch) -> None:
+    # pyfltr: allow-comment 取得の順（時刻1が古く時刻2が新しい）と保存の順が逆になる2つの照会を順序固定で再現する。
+    monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", lambda _engine, **_kwargs: 6.0)
+    week = payg_budget.week_start_jst().isoformat()
+    payg_peers._save("claude", "team", week, [_peer(6.0, 2.0)], ())  # pylint: disable=protected-access
+    payg_peers._save("claude", "team", week, [_peer(2.0, 1.0)], ())  # pylint: disable=protected-access
+
+    assert payg_peers.stored_peers("claude", "team", week)["peer"].used_usd == 6.0
+    _remote(monkeypatch, {"peer": ValueError("SSH先に接続できません")})
+    down = payg_peers.shared_status(payg_budget.check_payg_budget("claude", "10", account="team"), ("peer",))
+    assert (down.allowed, down.used_usd) == (False, 12.0)
+
+
+def test_older_observation_saved_after_leaving_does_not_restore_the_peer() -> None:
+    week = payg_budget.week_start_jst().isoformat()
+    payg_peers._save("claude", "team", week, [_peer(6.0, 1.0)], ())  # pylint: disable=protected-access
+    payg_peers._save("claude", "team", week, [], (("peer", 3.0),))  # pylint: disable=protected-access
+    payg_peers._save("claude", "team", week, [_peer(6.0, 2.0)], ())  # pylint: disable=protected-access
+
+    assert not payg_peers.stored_peers("claude", "team", week)
+
+    payg_peers._save("claude", "team", week, [_peer(4.0, 4.0)], ())  # pylint: disable=protected-access
+    assert payg_peers.stored_peers("claude", "team", week)["peer"].used_usd == 4.0
+
+
+def test_peer_removed_from_remote_hosts_leaves_both_the_gate_and_the_screen(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", lambda _engine, **_kwargs: 6.0)
+    config.save_mutable_settings(
+        {"claude_payg_weekly_budget_usd": "10", "claude_payg_account": "team", "remote_hosts": '["peer"]'}
+    )
+    _remote(monkeypatch, {"peer": _budget("team", 6.0)})
+    assert not config.payg_budget_status("claude").allowed
+    assert [peer["host"] for peer in usage_routes._payg_budgets()["claude"]["peers"]] == ["peer"]  # pylint: disable=protected-access
+
+    config.save_mutable_settings({"remote_hosts": "[]"})
+    monkeypatch.setattr(payg_peers, "_cache", {})
+
+    gate = config.payg_budget_status("claude")
+    assert (gate.allowed, gate.used_usd, gate.shared_hosts) == (True, 6.0, ())
+    assert usage_routes._payg_budgets()["claude"]["peers"] == []  # pylint: disable=protected-access
