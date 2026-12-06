@@ -282,6 +282,9 @@ ASSEMBLY: dict[str, str] = {
     "COMPLETION_RETAINED_BODY": "完了報告の見送りに再確認が必要な候補が{item_count}件ある（例: {first_item}）。",
     "COMPLETION_RETAINED_FIX": "依頼と認可の範囲で確認できる項目は現物を確かめ、確認結果に沿って処置してから報告してください"
     "。確認できない項目は足りない認可・入力・環境と再開条件を示し、確認した見送りと分けてください。",
+    "COMPLETION_ENDING_BODY": "最後の回答の作業完了報告の末尾に固定文「{ending}」が無い。",
+    "COMPLETION_ENDING_FIX": "作業が全て終わっていれば、次の完了報告から末尾にこの固定文を置いてください。"
+    "残工程や回答待ちがある報告なら、固定文は置かずに残工程と再開の条件を示してください。",
     "COMPLETION_OUTSTANDING_BODY": "委譲先の未回収の結果または応答待ちがある。\n{pending}",
     "COMPLETION_OUTSTANDING_FIX": "未回収の結果を`atk agents wait`で受け取り、応答待ちの担当へ指示を返してください。",
     # 進捗、委譲の待機と観測  # pyfltr: allow-comment

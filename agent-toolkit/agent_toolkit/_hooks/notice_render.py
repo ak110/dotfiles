@@ -29,6 +29,13 @@ def completion_retained(*, item_count: int, first_item: str) -> NoticeText:
     )
 
 
+def completion_ending_missing(*, ending: str) -> NoticeText:
+    return NoticeText(
+        templates.ASSEMBLY["COMPLETION_ENDING_BODY"].format(ending=ending),
+        templates.ASSEMBLY["COMPLETION_ENDING_FIX"],
+    )
+
+
 def completion_outstanding(*, pending: str) -> NoticeText:
     # 一覧の全文を共通の出力制限で保存するため、ここでは一部を切り出さない。 pyfltr: allow-comment
     return NoticeText(

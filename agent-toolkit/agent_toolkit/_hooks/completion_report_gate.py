@@ -8,13 +8,13 @@
 import re
 
 from agent_toolkit._common.markdown_headings import without_literal_blocks
-from agent_toolkit._common.send_to_user import is_completion
+from agent_toolkit._common.send_to_user import COMPLETION_ENDING, is_completion
 from agent_toolkit._hooks.agent_id import is_main_agent_context, resolve_hook_agent_id
 from agent_toolkit._hooks.host import is_antigravity_payload
 from agent_toolkit._hooks.notice import formatter
 from agent_toolkit._hooks.stop_session import append_stop_log, parse_stop_session
 lazy from agent_toolkit._hooks import agents_server_session_advisor, clock_claims
-lazy from agent_toolkit._hooks.notice_render import completion_outstanding, completion_retained
+lazy from agent_toolkit._hooks.notice_render import completion_ending_missing, completion_outstanding, completion_retained
 lazy from agent_toolkit._hooks.notice_text import COMPLETION_DELEGATION_UNAVAILABLE, COMPLETION_NO_SESSION
 
 _notice = formatter("completion_report_gate")
@@ -47,6 +47,12 @@ def retained_item_notice(text: str) -> str:
         removable_cause=True,
         subject="\n".join(suspect),
     )
+
+
+def ending_notice(text: str) -> str:
+    if text.rstrip().removesuffix("。").endswith(COMPLETION_ENDING.removesuffix("。")):
+        return ""
+    return _notice(completion_ending_missing(ending=COMPLETION_ENDING), tag="warn", removable_cause=True)
 
 
 def completion_prerequisite(payload: dict, session_id: str) -> str | None:
@@ -85,7 +91,8 @@ def evaluate(payload_text: str) -> tuple[str, str]:
         )
     except Exception as error:  # noqa: BLE001 -- 時刻の照会が故障しても委譲状態の判定を返す
         _log_check_error(session_id, "clock", error)
-    body = "\n\n".join(part for part in (prerequisite, retained_item_notice(text), warning) if part)
+    parts = (prerequisite, retained_item_notice(text), ending_notice(text), warning)
+    body = "\n\n".join(part for part in parts if part)
     return ("notify", body) if body else ("approve", "")
 
 
