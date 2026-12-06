@@ -59,19 +59,61 @@ def _evaluated_nodes(node: ast.AST) -> list[ast.AST]:
     return nodes
 
 
-def _calls_resolver(node: ast.AST) -> bool:
+_PATH_CLASSES = frozenset({"Path", "PosixPath", "WindowsPath"})
+
+
+def _calls_resolver(node: ast.AST, platformdirs_names: frozenset[str]) -> bool:
     for child in _evaluated_nodes(node):
         if not isinstance(child, ast.Call):
             continue
         function = child.func
         name = function.attr if isinstance(function, ast.Attribute) else function.id if isinstance(function, ast.Name) else ""
-        if name in _RESOLVERS or (isinstance(function, ast.Attribute) and _is_platformdirs(function.value)):
+        if name in _RESOLVERS or (isinstance(function, ast.Attribute) and _is_platformdirs(function.value, platformdirs_names)):
             return True
     return False
 
 
-def _is_platformdirs(node: ast.AST) -> bool:
-    return isinstance(node, ast.Name) and node.id == "platformdirs"
+def _is_platformdirs(node: ast.AST, platformdirs_names: frozenset[str]) -> bool:
+    return isinstance(node, ast.Name) and node.id in platformdirs_names
+
+
+def _bound_names(nodes: list[ast.AST]) -> tuple[frozenset[str], frozenset[str]]:
+    platformdirs_names = {"platformdirs"}
+    path_names = set(_PATH_CLASSES)
+    for node in nodes:
+        if isinstance(node, ast.Import):
+            platformdirs_names.update(
+                alias.asname for alias in node.names if alias.name == "platformdirs" and alias.asname is not None
+            )
+        elif isinstance(node, ast.ImportFrom) and node.module == "pathlib":
+            path_names.update(alias.asname for alias in node.names if alias.name in _PATH_CLASSES and alias.asname is not None)
+    return frozenset(platformdirs_names), frozenset(path_names)
+
+
+def _is_path_class(node: ast.AST, path_names: frozenset[str]) -> bool:
+    return (isinstance(node, ast.Name) and node.id in path_names) or (
+        isinstance(node, ast.Attribute) and node.attr in _PATH_CLASSES
+    )
+
+
+def _home_literal(node: ast.AST) -> bool:
+    return isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value.startswith("~")
+
+
+def _expands_home_literal(node: ast.Call, path_names: frozenset[str]) -> bool:
+    function = node.func
+    name = function.attr if isinstance(function, ast.Attribute) else function.id if isinstance(function, ast.Name) else ""
+    if name != "expanduser":
+        return False
+    if node.args:
+        return _home_literal(node.args[0])
+    receiver = function.value if isinstance(function, ast.Attribute) else None
+    return (
+        isinstance(receiver, ast.Call)
+        and _is_path_class(receiver.func, path_names)
+        and bool(receiver.args)
+        and _home_literal(receiver.args[0])
+    )
 
 
 def _import_time_values(tree: ast.Module) -> list[ast.AST]:
@@ -95,20 +137,23 @@ def violations(source: str, label: str) -> list[str]:
     tree = ast.parse(source, filename=label)
     found: list[str] = []
     names = set(storage_locations.DIRECTORY_ENVIRONMENT_NAMES)
-    for node in ast.walk(tree):
+    nodes = list(ast.walk(tree))
+    platformdirs_names, path_names = _bound_names(nodes)
+    for node in nodes:
         line = getattr(node, "lineno", 0)
         if (
             isinstance(node, ast.Call)
             and isinstance(node.func, ast.Attribute)
             and node.func.attr == "home"
-            and (
-                (isinstance(node.func.value, ast.Name) and node.func.value.id == "Path")
-                or (isinstance(node.func.value, ast.Attribute) and node.func.value.attr == "Path")
-            )
+            and _is_path_class(node.func.value, path_names)
         ):
             found.append(f"{label}:{line}: Path.home()")
-        elif isinstance(node, ast.Attribute) and _is_platformdirs(node.value):
+        elif isinstance(node, ast.Call) and _expands_home_literal(node, path_names):
+            found.append(f"{label}:{line}: `~`の展開")
+        elif isinstance(node, ast.Attribute) and _is_platformdirs(node.value, platformdirs_names):
             found.append(f"{label}:{line}: platformdirs.{node.attr}")
+        elif isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[0] == "platformdirs":
+            found.extend(f"{label}:{line}: platformdirsの{alias.name}の名前でのimport" for alias in node.names)
         elif (
             isinstance(node, ast.Call)
             and isinstance(node.func, ast.Attribute)
@@ -132,7 +177,7 @@ def violations(source: str, label: str) -> list[str]:
     found.extend(
         f"{label}:{getattr(value, 'lineno', 0)}: import時に固まる保存先"
         for value in _import_time_values(tree)
-        if _calls_resolver(value)
+        if _calls_resolver(value, platformdirs_names)
     )
     return found
 
@@ -161,6 +206,12 @@ def test_storage_locations_are_resolved_in_one_module() -> None:
         ("from agent_toolkit._common.state_paths import state_dir\n", "解決関数state_dirの名前でのimport"),
         ("from agent_toolkit._common import state_paths\nROOT = state_paths.state_dir() / 'x'\n", "import時に固まる保存先"),
         ("def f(root=storage_locations.home()):\n    return root\n", "import時に固まる保存先"),
+        ("from platformdirs import user_state_dir\n", "platformdirsのuser_state_dirの名前でのimport"),
+        ("from platformdirs.unix import Unix\n", "platformdirsのUnixの名前でのimport"),
+        ("import platformdirs as pd\ndef f():\n    return pd.user_state_dir('x')\n", "platformdirs.user_state_dir"),
+        ("from pathlib import Path as P\ndef f():\n    return P.home()\n", "Path.home()"),
+        ("import os\ndef f():\n    return os.path.expanduser('~/.config')\n", "`~`の展開"),
+        ("import pathlib\ndef f():\n    return pathlib.Path('~').expanduser()\n", "`~`の展開"),
     ],
 )
 def test_violations_detect_direct_references(source: str, expected: str) -> None:
@@ -171,6 +222,7 @@ def test_violations_allow_names_and_user_paths() -> None:
     source = (
         "import pathlib\n"
         "NAMES = ('HOME', 'XDG_STATE_HOME')\n"
+        "import platformdirs as pd\n"
         "def f(env, value):\n"
         "    env['HOME'] = '/x'\n"
         "    return pathlib.Path(value).expanduser(), storage_locations.state_dir()\n"
