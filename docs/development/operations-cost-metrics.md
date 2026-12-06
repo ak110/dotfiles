@@ -65,20 +65,35 @@ hook通知は、ツール結果だけにある遮断も数え、同一呼び出�
 JSONを1つ返し、永続状態を持たない。
 
 - `lane --agents-session-id <レーン担当のID>`は、指定した担当を含むレーンの1回分と、その配下の全担当を集計する。
-- `period --since <開始> --until <終了> --wi-dir <private-notes>`は、期間内に統合したレーンの全てを、LLMの統括が起動したレーン（`llm-orchestrator`）とそれ以外（`other`）に分けて集計する。
-  監督の`state.json`にある歴代の統括の期間内のトークンを数え、統合したWIの件数で割る。
+  読む記録は、指定した担当と同じ所有登録のレーン担当とその配下に限る。
+- `period --since <開始> --until <終了> --wi-dir <private-notes>`は、期間内に統合したレーンの全てを、レーンを起動した主体で3つの方式に分けて集計する。
+  監督（`process-loop/supervisor/state.json`の`supervisor_id`）が起動したレーンを`llm-orchestrator`とする。
+  常駐スケジューラー（`process-loop/state.json`の`scheduler_id`）が起動したレーンは`scheduler`、それ以外は`previous-orchestrator`とする。
+  どちらかの記録が無い時は標準エラーと`warnings`に示し、JSONとして読めなければ終了2で止める。
 
 レーンの1回分は、同じ所有登録を受けたレーン担当（交代と起動し直しを含む）のうち、統合までの担当である。
 `atk lane integrate`の`phase: finalized`の出力か`atk lane report`の`integrated`の出力が会話に残ったレーンを、統合したレーンとする。
-処理したWIは、会話がそのWIに触れ、処理日時の直後に統合したレーンへ割り当てる。
-割り当てられなかった期間内のWIは`processed_wis_unattributed`に残る。
+WI 1件あたりの分母は、母集団のレーンが処理したWI（採用と却下、却下の件数は`wis_rejected`）を1件につき1レーンで数えた件数である。
+統合の出力の`processed_wis`にあるWIはそのレーンへ、残りは会話がそのWIに触れて処理日時の直後に統合したレーンへ割り当てる。
+割り当てられなかった期間内のWIは`processed_wis_unassigned`に残る。
 
 工程はレーン担当の直下の担当の役割で決め、孫以下の担当は直下の担当の工程とroundへ含める。
-レーン担当の本体（計画・実装・セルフレビューの手順と統合のコマンド）は`レーン担当`の1工程とする。
-レビューのroundは、起動と継続の指示の`round`で決める。
-トークンはCodexの`task_started`とClaude Codeの`promptId`の変わり目で区切ったturnに分け、消費の無いturnは指示との対応付けから除く。
+レーン担当の本体は、`atk lane report`の`plan_ready`より前を`計画`、最初のレビュー（実行・ユーザビリティ）の起動までを`実装・セルフレビュー`、そこから最後の`integration_ready`までを`実行レビュー対応`、その後を`統合`に分ける。
+`atk lane report`を持たない旧方式のレーンは、最初のレビューの起動までを`計画・実装・セルフレビュー`、最後のレビューの終了までを`実行レビュー対応`、その後を`統合`と推定する。
+報告もレビューも無いレーンは`レーン担当（区切り不明）`になる。
+レーンを起動した主体が直接起動したレーン担当以外の担当（公開、WIの登録、回復・検収など）は、期間内の消費をその役割の工程か`統括配下のその他`へ数える。
+`llm-orchestrator`は監督の歴代の統括、`previous-orchestrator`はレーンを起動したルートの会話の期間内の消費を`統括`へ数える。
+統括の`wakes`は起こされたturnの数で、交代後の最初のturnの消費は、後のturnの中央値を引いた下限と、turn全体の上限で示す。
 
-`review_reruns`はレビューの起動と継続のそれぞれを、レーン・役割・種類と系統・`対象HEAD`・評価前提の組で突き合わせる。
+レビューの指示（起動時の指示と継続の指示）は、その本文を`user`の発言に含むturnへ順に対応付ける。
+turnで最初に見つかった指示がそのturnを始めた指示で、同じturnで後に見つかった指示は追送（`steered`）である。
+起動時の指示と`round`を持つ指示が始めたturnをレビューの起動（`starts`）とし、それ以外の指示が始めたturnと指示の無いturnは直前のroundへ含める。
+トークンはCodexの`task_started`とClaude Codeの`promptId`の変わり目で区切ったturnに分ける。
+同じ担当が同じ入力で資料を読むツール（ファイルの読取と`cat`・`sed -n`などの表示）を再び呼んだ件数と結果のバイト数を、読み直しの指標（`rereads`）として工程ごとに示す。
+Codexは`exec_command`の呼び出しと、`exec`のセルの中の`tools.exec_command({cmd: ...})`の両方を読む。
+
+`review_reruns`はレビューの起動を、レーン・役割・種類と系統・`対象HEAD`・評価前提の組で比べる。
+各起動の消費は、その起動から次の起動までの同じ担当のturnの合計である。
 同じ組の2回目以降を、同じ会話の継続（`repeated_same_owner`）と別の会話からの起動（`repeated_after_rotation`）に分ける。
 同じ`対象HEAD`で種類や評価前提が異なる起動は`required_same_head`に入る。
 `対象HEAD`が無い起動と継続で`対象HEAD`を省いた起動は`unmatched`に入り、0件と区別する。

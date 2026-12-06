@@ -1,0 +1,457 @@
+"""wi-stage-costsが使う、agents_serverの登録記録と各担当のセッション記録の読取。
+
+pyfltr: allow-comment
+"""
+
+from __future__ import annotations
+
+import collections
+import dataclasses
+import datetime
+import json
+import pathlib
+import re
+from typing import Any
+
+from agent_toolkit._common import session_record_paths
+from agent_toolkit._common.session_record_data import _load_records, _Record, _record_timestamp
+from session_evidence_stats import _codex_normalized_tokens, _codex_token_usages, _latest_claude_usages
+
+_TOKEN_KEYS = ("input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
+_LANE_ROLE = "exec"
+_REVIEW_ROLES = ("exec-review", "usability-review")
+_STAGES = {
+    "plan-review": "計画",
+    "reader-fit-review": "セルフレビュー",
+    "similar-review": "セルフレビュー",
+    "bulk-replace-review": "セルフレビュー",
+    "exec-review": "実行レビュー",
+    "usability-review": "ユーザビリティレビュー",
+    "lane-integration": "統合",
+    "publication": "公開とCIの修正",
+    "add-wi": "WIの登録",
+    "wi-draft-review": "WIの登録",
+}
+"""直下の担当の役割から工程を決める。孫以下の担当は直下の担当の工程とroundへ含める。
+
+レーン担当の本体は、`atk lane report`の`plan_ready`より前を計画、
+最初のレビュー（実行・ユーザビリティ）の起動までを実装・セルフレビュー、
+そこから最後の`integration_ready`までを実行レビュー対応、その後を統合に分ける。
+報告を持たない旧方式のレーンは、最初のレビューの起動までを計画・実装・セルフレビュー、最後のレビューの終了までを実行レビュー対応、
+その後を統合と推定する。報告もレビューも無いレーンは`レーン担当（区切り不明）`とする。
+pyfltr: allow-comment
+"""
+_KNOWN_ROLES = tuple(sorted({*_STAGES, _LANE_ROLE}, key=len, reverse=True))
+_LANE_PREFIX = re.compile(r"^(?:[a-z0-9]+-)*lane-[0-9a-z-]*?-(?=[a-z])")
+_INPUT_LINE = re.compile(r"^(?P<key>[^:\s][^:]{0,40}):[ \t]*(?P<value>.*)$")
+_PREMISE_KEYS = ("検証結果の返却原本", "review_contract", "受理済みの完成条件証拠", "CI記録", "rewrite_map", "計画", "WI記録")
+_INHERITED_KEYS = ("対象HEAD", "レビュー基準", "レビュー種別", *_PREMISE_KEYS)
+_REVIEW_INPUT_KEYS = frozenset({*_INHERITED_KEYS, "round", "レーン識別子", "対象HEAD引継ぎ"})
+_WI_NAME = re.compile(r"\b(\d{8}-\d{6}-\d{3}\.md)\b")
+_READ_COMMAND = re.compile(r"^\s*(?:cat|sed\s+-n|nl|head|tail)\s")
+_COMMAND_SPLIT = re.compile(r"\s*(?:;|&&|\|\||\||\n)\s*")
+_EXEC_CELL_COMMAND = re.compile(r"\bcmd\s*:\s*(`(?:[^`\\]|\\.)*`|\"(?:[^\"\\]|\\.)*\"|'(?:[^'\\]|\\.)*')", re.DOTALL)
+
+
+@dataclasses.dataclass
+class _Session:
+    session_id: str
+    engine: str | None
+    role: str | None
+    label: str
+    created_at: datetime.datetime | None
+    launcher: str | None
+    prompts: list[str]
+    successor: str | None
+    registration: str | None = None
+
+
+@dataclasses.dataclass
+class _Turn:
+    started_at: datetime.datetime | None
+    tokens: dict[str, int] = dataclasses.field(default_factory=lambda: dict.fromkeys(_TOKEN_KEYS, 0))
+    first_at: datetime.datetime | None = None
+    last_at: datetime.datetime | None = None
+    texts: list[str] = dataclasses.field(default_factory=list)
+
+
+@dataclasses.dataclass
+class _Usage:
+    """1担当のセッション記録のうち集計に使う値。記録の本体は読んだ後に捨てる。  pyfltr: allow-comment"""
+
+    runtime: str | None
+    turns: list[_Turn]
+    points: list[tuple[datetime.datetime | None, dict[str, int]]]
+    integrations: list[dict[str, Any]]
+    markers: list[tuple[datetime.datetime, str]]
+    mentions: set[str]
+    rereads: list[tuple[datetime.datetime | None, int]]
+
+    def tokens(self, since: datetime.datetime | None = None, until: datetime.datetime | None = None) -> dict[str, int]:
+        total = dict.fromkeys(_TOKEN_KEYS, 0)
+        for at, tokens in self.points:
+            if (
+                since is None
+                and until is None
+                or at is not None
+                and (since is None or at >= since)
+                and (until is None or at <= until)
+            ):
+                _add(total, tokens)
+        return total
+
+
+def _add(target: dict[str, int], source: dict[str, int]) -> None:
+    for key in _TOKEN_KEYS:
+        target[key] = target.get(key, 0) + int(source.get(key, 0))
+
+
+def _total(tokens: dict[str, int]) -> int:
+    return sum(int(tokens.get(key, 0)) for key in _TOKEN_KEYS)
+
+
+def _non_cache(tokens: dict[str, int]) -> int:
+    return _total(tokens) - int(tokens.get("cache_read_input_tokens", 0))
+
+
+def _parse_time(value: object) -> datetime.datetime | None:
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        parsed = datetime.datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=datetime.UTC)
+
+
+def _iso(value: datetime.datetime | None) -> str | None:
+    return None if value is None else value.astimezone(datetime.UTC).isoformat()
+
+
+def role_of(role: object, label: str) -> str | None:
+    if isinstance(role, str) and role:
+        return role.removesuffix(".subagent.md")
+    rest = _LANE_PREFIX.sub("", label)
+    return next((known for known in _KNOWN_ROLES if rest == known or rest.startswith(f"{known}-")), None)
+
+
+def _turn_inputs(prompts: list[str]) -> list[dict[str, str]]:
+    turns: list[dict[str, str]] = []
+    previous: dict[str, str] = {}
+    for prompt in prompts:
+        values: dict[str, str] = {}
+        for line in prompt.split("## 手順・参照資料", 1)[0].splitlines():
+            match = _INPUT_LINE.match(line.strip())
+            if match is not None and match["key"].strip() not in values:
+                values[match["key"].strip()] = match["value"].strip()
+        merged = {key: previous[key] for key in _INHERITED_KEYS if key in previous}
+        merged.update(values)
+        if turns and "対象HEAD" not in values:
+            merged["対象HEAD引継ぎ"] = "1"
+        turns.append(merged)
+        previous = merged
+    return turns
+
+
+def load_registry(state_dir: pathlib.Path) -> dict[str, _Session]:
+    sessions: dict[str, _Session] = {}
+    for path in sorted((state_dir / "agents-server" / "sessions").glob("*.json")):
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+        except OSError, ValueError:
+            continue
+        if not isinstance(raw, dict) or not isinstance(raw.get("session_id"), str):
+            continue
+        info = raw.get("handoff_info") if isinstance(raw.get("handoff_info"), dict) else raw
+        label = info.get("label") if isinstance(info.get("label"), str) else ""
+        prompts = [info["prompt"]] if isinstance(info.get("prompt"), str) else []
+        prompts += [text for text in info.get("followup_prompts") or [] if isinstance(text, str)]
+        launcher = raw.get("launcher_session_id") or info.get("launcher_session_id")
+        successor = raw.get("handoff_successor") or info.get("handoff_successor")
+        sessions[raw["session_id"]] = _Session(
+            session_id=raw["session_id"],
+            engine=info.get("engine") if isinstance(info.get("engine"), str) else None,
+            role=role_of(info.get("task_role"), label),
+            label=label,
+            created_at=_parse_time(info.get("created_at")),
+            launcher=launcher if isinstance(launcher, str) else None,
+            prompts=prompts,
+            successor=successor if isinstance(successor, str) else None,
+            registration=_turn_inputs(prompts[:1])[0].get("所有登録") if prompts else None,
+        )
+    return sessions
+
+
+def lane_chain(sessions: dict[str, _Session], session_id: str) -> list[str]:
+    predecessors = {item.successor: key for key, item in sessions.items() if item.successor}
+    first = session_id
+    visited = {first}
+    while first in predecessors and predecessors[first] not in visited:
+        first = predecessors[first]
+        visited.add(first)
+    chain: list[str] = []
+    current: str | None = first
+    while current is not None and current not in chain:
+        chain.append(current)
+        current = sessions[current].successor if current in sessions else None
+    return chain
+
+
+def _created_key(item: _Session) -> tuple[datetime.datetime, str]:
+    return (item.created_at or datetime.datetime.min.replace(tzinfo=datetime.UTC), item.session_id)
+
+
+def _children(sessions: dict[str, _Session]) -> dict[str, list[_Session]]:
+    children: dict[str, list[_Session]] = collections.defaultdict(list)
+    for item in sessions.values():
+        if item.launcher is not None:
+            children[item.launcher].append(item)
+    for items in children.values():
+        items.sort(key=_created_key)
+    return children
+
+
+def _text_of(content: object) -> str:
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "\n".join(
+            _text_of(item.get("text", item.get("content")) if isinstance(item, dict) else item) for item in content
+        )
+    return ""
+
+
+def _json_objects(text: str) -> list[dict[str, Any]]:
+    decoder = json.JSONDecoder()
+    found: list[dict[str, Any]] = []
+    end = 0
+    for match in re.finditer(r"\{", text):
+        if match.start() < end:
+            continue
+        try:
+            value, end = decoder.raw_decode(text, match.start())
+        except ValueError:
+            continue
+        if isinstance(value, dict) and "phase" in value:
+            found.append(value)
+        elif isinstance(value, dict):
+            found.extend(_json_objects(value["output"]) if isinstance(value.get("output"), str) else [])
+    return found
+
+
+def _lane_events(at: datetime.datetime | None, text: str) -> tuple[list[dict[str, Any]], list[tuple[datetime.datetime, str]]]:
+    """ツール出力から統合（`finalized`の統合か`integrated`の報告）と、レーンの報告の段階を読む。
+
+    統合のコマンドは出力をファイルへ移すか背景で実行されることが多く、その後の`integrated`の報告の出力の方が会話に残る。
+    WIは`atk lane integrate`の出力が会話に残った時だけ、その`processed_wis`から得る。
+    pyfltr: allow-comment
+    """
+    events: list[dict[str, Any]] = []
+    markers: list[tuple[datetime.datetime, str]] = []
+    if not any(word in text for word in ("finalized", "integrated", "plan_ready", "integration_ready")):
+        return events, markers
+    for value in _json_objects(text):
+        phase = value.get("phase")
+        if phase == "finalized" and isinstance(value.get("record_path"), str):
+            manifest = (value.get("input") or {}).get("manifest") or {}
+            processed = manifest.get("processed_wis")
+            events.append(
+                {
+                    "at": at,
+                    "lane": pathlib.PurePath(value["record_path"]).stem,
+                    "source": str(value.get("new_head") or value.get("old_head")),
+                    "wis": processed if isinstance(processed, list) else [],
+                }
+            )
+        elif isinstance(value.get("report"), str) and isinstance(phase, str):
+            if phase == "integrated":
+                events.append({"at": at, "lane": str(value.get("lane_id")), "source": value["report"], "wis": []})
+            if at is not None:
+                markers.append((at, phase))
+    return events, markers
+
+
+def _record_files(
+    session_id: str, homes: dict[str, pathlib.Path | None]
+) -> tuple[str | None, list[pathlib.Path], list[pathlib.Path]]:
+    found = session_record_paths.find_session_record(
+        session_id, codex_home=homes["codex"], claude_home=homes["claude"], state_root=homes["state"]
+    )
+    if found is None:
+        return None, [], []
+    paths = list(found.paths)
+    subagents = (
+        [sub for path in paths for sub in sorted((path.parent / session_id / "subagents").glob("*.jsonl"))]
+        if found.engine == "claude"
+        else []
+    )
+    return found.engine, paths, subagents
+
+
+def _user_text(record: _Record, runtime: str) -> str | None:
+    entry = record.entry
+    if runtime == "codex":
+        payload = entry.get("payload")
+        if isinstance(payload, dict) and payload.get("type") == "message" and payload.get("role") == "user":
+            return _text_of(payload.get("content"))
+        return None
+    if entry.get("type") != "user" or entry.get("isMeta"):
+        return None
+    content = (entry.get("message") or {}).get("content")
+    if isinstance(content, str):
+        return content
+    blocks = content if isinstance(content, list) else []
+    if blocks and not any(isinstance(block, dict) and block.get("type") == "tool_result" for block in blocks):
+        return _text_of(blocks)
+    return None
+
+
+def _tool_output(record: _Record, runtime: str) -> list[tuple[object, str]]:
+    entry = record.entry
+    if runtime == "codex":
+        payload = entry.get("payload")
+        if isinstance(payload, dict) and payload.get("type") in {"function_call_output", "custom_tool_call_output"}:
+            return [(payload.get("call_id"), _text_of(payload.get("output")))]
+        return []
+    content = (entry.get("message") or {}).get("content")
+    if entry.get("type") != "user" or not isinstance(content, list):
+        return []
+    return [
+        (block.get("tool_use_id"), _text_of(block.get("content")))
+        for block in content
+        if isinstance(block, dict) and block.get("type") == "tool_result"
+    ]
+
+
+def _is_read(command: str) -> bool:
+    return any(_READ_COMMAND.match(part) for part in _COMMAND_SPLIT.split(command))
+
+
+def _read_calls(record: _Record, runtime: str) -> list[tuple[object, str]]:
+    """資料を読むツール呼び出し（ファイルの読取と、cat・sed -nなどの表示コマンド）を、呼び出しIDと入力の組で返す。
+
+    Codexは`exec_command`の関数呼び出しと、`exec`のセル（JavaScriptの中の`tools.exec_command({cmd: ...})`）の両方を読む。
+    pyfltr: allow-comment
+    """
+    entry = record.entry
+    calls: list[tuple[object, str]] = []
+    if runtime == "codex":
+        payload = entry.get("payload")
+        command: object = None
+        if isinstance(payload, dict) and payload.get("type") == "function_call":
+            try:
+                arguments = json.loads(payload.get("arguments") or "{}")
+            except ValueError:
+                arguments = {}
+            command = arguments.get("cmd") or arguments.get("command") if isinstance(arguments, dict) else None
+            command = " ".join(command) if isinstance(command, list) else command
+        elif isinstance(payload, dict) and payload.get("type") == "custom_tool_call" and isinstance(payload.get("input"), str):
+            command = "\n".join(match[1:-1] for match in _EXEC_CELL_COMMAND.findall(payload["input"]))
+        if isinstance(payload, dict) and isinstance(command, str) and command and _is_read(command):
+            calls.append((payload.get("call_id"), command))
+        return calls
+    content = (entry.get("message") or {}).get("content")
+    for block in content if entry.get("type") == "assistant" and isinstance(content, list) else []:
+        if not isinstance(block, dict) or block.get("type") != "tool_use" or not isinstance(block.get("input"), dict):
+            continue
+        tool_input = block["input"]
+        if block.get("name") == "Read":
+            calls.append((block.get("id"), json.dumps(tool_input, ensure_ascii=False, sort_keys=True)))
+        elif isinstance(tool_input.get("command"), str) and _is_read(tool_input["command"]):
+            calls.append((block.get("id"), tool_input["command"]))
+    return calls
+
+
+def read_usage(session_id: str, homes: dict[str, pathlib.Path | None]) -> _Usage:
+    """セッション記録をturnごとに分け、集計に使う値だけを残す。
+
+    Codexは`task_started`、Claude Codeは`promptId`の変わり目をturnの開始とし、turnの`user`の発言を残して指示と対応付ける。
+    Claude Codeの内部のサブエージェントの記録は、記録の時刻が属するturnへ含める。
+    トークンを読めない実行系と、記録が見つからない担当はturnを持たず、未計測として扱う。
+    同じ担当が同じ入力で資料を読むツールを再び呼んだ件数と結果のバイト数を、読み直しの指標として残す。
+    pyfltr: allow-comment
+    """
+    runtime, paths, subagent_paths = _record_files(session_id, homes)
+    usage = _Usage(runtime, [], [], [], [], set(), [])
+    if runtime not in {"codex", "claude"}:
+        return usage
+    read_inputs: set[str] = set()
+    repeated_calls: set[object] = set()
+    found: dict[tuple[str, str], dict[str, Any]] = {}
+
+    def current(record: _Record) -> _Turn:
+        if not usage.turns:
+            usage.turns.append(_Turn(started_at=_record_timestamp(record)))
+        return usage.turns[-1]
+
+    for path in paths:
+        records = _load_records(str(path)) or []
+        usages = (
+            {record.line: _codex_normalized_tokens(tokens) for record, tokens in _codex_token_usages(records)}
+            if runtime == "codex"
+            else {record.line: tokens for record, tokens in _latest_claude_usages(records)}
+        )
+        prompt_id: object = None
+        for record in records:
+            at = _record_timestamp(record)
+            text = _user_text(record, runtime)
+            if runtime == "codex":
+                payload = record.entry.get("payload")
+                if isinstance(payload, dict) and payload.get("type") == "task_started":
+                    usage.turns.append(_Turn(started_at=at))
+            else:
+                marker = record.entry.get("promptId")
+                if text is not None and marker and marker != prompt_id:
+                    prompt_id = marker
+                    usage.turns.append(_Turn(started_at=at))
+            if text is not None:
+                current(record).texts.append(" ".join(text.split()))
+            if record.line in usages:
+                _count(current(record), usages[record.line], at)
+                usage.points.append((at, usages[record.line]))
+            if ".md" in record.text:
+                usage.mentions.update(_WI_NAME.findall(record.text))
+            for call_id, read_input in _read_calls(record, runtime):
+                if read_input in read_inputs:
+                    repeated_calls.add(call_id)
+                read_inputs.add(read_input)
+            for call_id, output in _tool_output(record, runtime):
+                if call_id in repeated_calls:
+                    usage.rereads.append((at, len(output.encode("utf-8", errors="replace"))))
+                events, markers = _lane_events(at, output)
+                usage.markers.extend(markers)
+                for event in events:
+                    key = (event["lane"], event["source"])
+                    previous = found.get(key)
+                    if previous is None or (at is not None and (previous["at"] is None or at < previous["at"])):
+                        found[key] = event
+    for path in subagent_paths:
+        for record, tokens in _latest_claude_usages(_load_records(str(path)) or []):
+            at = _record_timestamp(record)
+            if not usage.turns:
+                usage.turns.append(_Turn(started_at=at))
+            index = max(
+                (number for number, turn in enumerate(usage.turns) if turn.started_at and at and turn.started_at <= at),
+                default=0,
+            )
+            _count(usage.turns[index], tokens, at)
+            usage.points.append((at, tokens))
+    usage.integrations = sorted(
+        ({**event, "wis": sorted(str(name) for name in event["wis"] if name)} for event in found.values()),
+        key=lambda item: (item["at"] is None, item["at"] or 0, item["lane"]),
+    )
+    usage.markers.sort()
+    return usage
+
+
+def _cached(cache: dict[str, _Usage], session_id: str, homes: dict[str, pathlib.Path | None]) -> _Usage:
+    if session_id not in cache:
+        cache[session_id] = read_usage(session_id, homes)
+    return cache[session_id]
+
+
+def _count(turn: _Turn, tokens: dict[str, int], at: datetime.datetime | None) -> None:
+    _add(turn.tokens, tokens)
+    if at is not None:
+        turn.first_at = at if turn.first_at is None or at < turn.first_at else turn.first_at
+        turn.last_at = at if turn.last_at is None or at > turn.last_at else turn.last_at
