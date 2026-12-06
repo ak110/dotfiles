@@ -138,6 +138,8 @@ circe（Linux）で上の6シナリオを完走し、それぞれ403・17・395�
 workerのシナリオでは2つの更新主体が各1回更新し、Wは受け取った更新を送受信する。
 Wの起動1回の内側にある再試行は、製品コードの上限を使う。
 既存の`git_sync_property_test.py`は1つのプロセスの操作列だけを扱い、並行する主体の順序はこの検査が初めて扱う。
+その性質試験の負の対照（置換位置と期待する失敗）と所要の記録は、`docs/development/audit-records-languages.md`にある。
+見出しは「agent-basics/skills/formal-verification/references/build-check.md：操作列と独立モデルの例：2026年12月6日」である。
 
 ## 既知の反例
 
