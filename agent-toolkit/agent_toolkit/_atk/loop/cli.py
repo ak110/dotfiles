@@ -1,4 +1,4 @@
-"""`atk wi process-loop`の監督の操作（`run`・`status`・`handoff`・`stop`）。  pyfltr: allow-comment"""
+"""`atk wi process-loop`の監督の操作（`run`・`status`・`tell`・`handoff`・`exec`・`stop`）。  pyfltr: allow-comment"""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from agent_toolkit._atk.loop import children, runner
 from agent_toolkit._common import delegated_session
 from agent_toolkit._common.atomic_file import atomic_write
 
-NOT_IMPLEMENTED = 2
+USAGE_ERROR = 2
 
 
 def cmd_run() -> int:
@@ -51,6 +51,29 @@ def build_tell_parser(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("text", metavar="TEXT", help="統括へ伝える本文（ユーザーと合意した内容）")
 
 
+def cmd_tell(args: argparse.Namespace) -> int:
+    """ユーザーと合意した内容を監督の受付箱へ置く。監督は統括のturnの区切りで次の伝言に含めて送る。  pyfltr: allow-comment"""
+    if delegated_session.is_delegated(os.environ):
+        outcome.report_failure(
+            "統括へ伝えられるのはユーザーが起動した会話だけ",
+            next_action="ユーザーに/interveneの会話から伝えてもらう",
+        )
+        return USAGE_ERROR
+    text = args.text.strip()
+    if not text:
+        outcome.report_failure("伝える本文が空", next_action="ユーザーと合意した内容を本文に渡す")
+        return USAGE_ERROR
+    directory = runner.root()
+    target = directory / "inbox" / f"{time.time_ns()}-{os.getpid()}.json"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    atomic_write(target, json.dumps({"at": time.time(), "text": text}, ensure_ascii=False))
+    if runner.is_running(directory):
+        outcome.report_success(f"統括へ伝える内容を受け付けた。統括のturnの区切りで届く（{target}）")
+    else:
+        outcome.report_success(f"監督が止まっているので、次のatk wi process-loop runの後に届く（{target}）")
+    return 0
+
+
 def build_handoff_parser(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--file", required=True, metavar="PATH", help="後任への引き継ぎを書いたUTF-8のファイル")
 
@@ -72,13 +95,13 @@ def cmd_handoff(args: argparse.Namespace) -> int:
             "交代を求められるのは今の統括の会話だけ",
             next_action="統括の会話から実行する。今の統括はatk wi process-loop statusで確かめる",
         )
-        return NOT_IMPLEMENTED
+        return USAGE_ERROR
     source = pathlib.Path(args.file).expanduser().absolute()
     try:
         note = source.read_text(encoding="utf-8")
     except OSError as error:
         outcome.report_failure(f"引き継ぎを読めない: {error}", next_action="引き継ぎを書いたファイルの絶対パスを渡す")
-        return NOT_IMPLEMENTED
+        return USAGE_ERROR
     target = directory / "handoffs" / f"{current}.md"
     target.parent.mkdir(parents=True, exist_ok=True)
     atomic_write(target, note)
@@ -104,11 +127,11 @@ def cmd_exec(args: argparse.Namespace) -> int:
             "監督の会話IDで実行できるのは今の統括の会話だけ",
             next_action="統括の会話から実行する。今の統括はatk wi process-loop statusで確かめる",
         )
-        return NOT_IMPLEMENTED
+        return USAGE_ERROR
     argv = args.argv[1:] if args.argv[:1] == ["--"] else list(args.argv)
     if not argv:
         outcome.report_failure("実行するatkの引数が無い", next_action="exec -- <サブコマンド> ...の形で渡す")
-        return NOT_IMPLEMENTED
+        return USAGE_ERROR
     completed = subprocess.run(children.argv(argv), env=children.environment(state["supervisor_id"]), check=False)
     return completed.returncode
 
@@ -121,8 +144,3 @@ def cmd_stop() -> int:
     atomic_write(directory / "stop.json", json.dumps({"at": time.time()}))
     outcome.report_success("停止を求めた。監督は統括のturnの区切りで止まる。担当とWIのリースはそのまま残る")
     return 0
-
-
-def not_implemented(command: str, unit: str) -> int:
-    outcome.report_failure(f"atk wi process-loop {command}は未実装（{unit}で実装）", next_action=f"{unit}が入った版で実行する")
-    return NOT_IMPLEMENTED

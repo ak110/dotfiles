@@ -283,7 +283,7 @@ def dispatch(
         process_loop_dispatch = {
             "run": _loop_cli.cmd_run,
             "status": _process_loop_status,
-            "tell": lambda: _loop_cli.not_implemented("tell", "U3"),
+            "tell": lambda: _loop_cli.cmd_tell(args),
             "handoff": lambda: _loop_cli.cmd_handoff(args),
             "exec": lambda: _loop_cli.cmd_exec(args),
             "stop": _loop_cli.cmd_stop,

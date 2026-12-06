@@ -209,7 +209,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     },
     "atk wi process-loop tell": {
         "summary": "統括へユーザーと合意した内容を伝える",
-        "description": "統括へユーザーと合意した内容を伝える。\n\n目的: /interveneの会話でユーザーと合意した内容を、監督の次の起こしで統括へ渡す。\n利用場面: /interveneの会話から統括へ依頼するとき。\n対象と出力: 現在は未実装で、終了コード2で終わる（U3で実装）。\n前提: ユーザーが起動した会話から使う。\n復元・後始末: 不要。",
+        "description": "統括へユーザーと合意した内容を伝える。\n\n目的: /interveneの会話でユーザーと合意した内容を、監督の次の起こしで統括へ渡す。\n利用場面: /interveneの会話から統括へ依頼するとき。\n対象と出力: 本文を監督の受付箱`process-loop/supervisor/inbox/`へ置く。監督は統括のturnの区切りで、次の伝言に「ユーザーの指示（/intervene経由）」として含めて送り、送った後に`inbox/sent/`へ移す。監督が止まっていれば次の`run`の後に届く。委譲先（統括・担当）の会話からの実行は終了コード2で拒否する。\n前提: ユーザーが起動した会話から、ユーザーと合意した内容だけを渡す。\n復元・後始末: 送る前なら受付箱のファイルを消すと取り消せる。",
         "epilog": "実行例:\n\n  atk wi process-loop tell 'lane-01を打ち切る'",
     },
     "atk wi process-loop handoff": {

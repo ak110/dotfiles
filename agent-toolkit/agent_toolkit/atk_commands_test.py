@@ -22,7 +22,6 @@ def test_process_loop_commands_only_accept_the_current_orchestrator(
     note.write_text("引き継ぎ", encoding="utf-8")
     for argv, code, expected in (
         (["status"], 0, "監督: 停止"),
-        (["tell", "本文"], 2, "tellは未実装"),
         (["handoff", "--file", str(note)], 2, "今の統括の会話だけ"),
         (["exec", "--", "lane", "list"], 2, "今の統括の会話だけ"),
         (["stop"], 0, "監督は止まっている"),
@@ -36,6 +35,27 @@ def test_process_loop_commands_only_accept_the_current_orchestrator(
     supervisor = tmp_path / "state" / "agent-toolkit" / "process-loop" / "supervisor"
     assert not (supervisor / "handoff.json").exists()
     assert not (tmp_path / "private-notes").exists()
+
+
+def test_tell_reaches_the_supervisor_inbox_only_from_a_user_conversation(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ユーザーの会話からのtellは受付箱へ届き、委譲先（統括・担当）からのtellは拒む。  pyfltr: allow-comment"""
+    inbox = tmp_path / "state" / "agent-toolkit" / "process-loop" / "supervisor" / "inbox"
+    monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
+    monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
+    with pytest.raises(SystemExit) as exc_info:
+        atk.main(["wi", "process-loop", "tell", "lane-01を打ち切る"], home=tmp_path)
+    assert exc_info.value.code == 0
+    assert "次のatk wi process-loop runの後に届く" in capsys.readouterr().out
+    assert [json.loads(path.read_text(encoding="utf-8"))["text"] for path in inbox.glob("*.json")] == ["lane-01を打ち切る"]
+
+    monkeypatch.setenv("AGENT_TOOLKIT_OWNER_SESSION", "supervisor")
+    with pytest.raises(SystemExit) as exc_info:
+        atk.main(["wi", "process-loop", "tell", "委譲先からの伝言"], home=tmp_path)
+    assert exc_info.value.code == 2
+    assert "ユーザーが起動した会話だけ" in capsys.readouterr().err
+    assert len(list(inbox.glob("*.json"))) == 1
 
 
 def test_review_table_subcommands_are_public() -> None:
