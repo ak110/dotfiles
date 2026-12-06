@@ -4,6 +4,7 @@ import re
 import shutil
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote_plus
 
 import playwright.async_api
 import pytest
@@ -345,11 +346,15 @@ async def test_session_without_user_message_appears_after_first_message(
     ),
 )
 @pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.parametrize("failure", ["list", "detail", "disappeared"])
+@pytest.mark.parametrize("failure", ["list", "detail", "disappeared", "disappeared-narrow"])
 async def test_session_failures_preserve_host_engine_and_record(screen_harness: _ScreenHarness, failure: str) -> None:
     """一覧の取得失敗と、選択した記録の取得失敗・消失を、実ブラウザーの画面操作で起こし、区別できる表示を確かめる。"""
     harness = screen_harness
     page = harness.page
+    narrow = failure == "disappeared-narrow"
+    if narrow:
+        failure = "disappeared"
+        await page.set_viewport_size({"width": 390, "height": 600})
     if failure == "list":
         await page.route("**/api/sessions/list", lambda route: route.fulfill(status=503, json={"error": "同じ失敗"}))
     elif failure == "detail":
@@ -365,17 +370,116 @@ async def test_session_failures_preserve_host_engine_and_record(screen_harness: 
     await item.click()
     if failure == "disappeared":
         await page.locator("#detail .event").first.wait_for(state="visible")
+        await page.locator("#detail-title").focus()
         await page.route(
             "**/api/sessions/list", lambda route: route.fulfill(json={"sessions": [], "warnings": [], "roots": []})
         )
+        Path(path).unlink()
         await page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
     if failure == "detail":
         await playwright.async_api.expect(page.locator("#update-status")).to_contain_text("セッションの詳細を取得できません。")
         return
-    alert = page.locator("#detail")
+    alert = page.get_by_role("status").filter(has_text="選択したセッション記録は見つかりません。")
     await playwright.async_api.expect(alert).to_contain_text("セッション / browser-test / Claude")
     await playwright.async_api.expect(alert).to_contain_text(path)
     await playwright.async_api.expect(alert).to_contain_text("見つかりません" if failure == "disappeared" else "取得できません")
+    if failure == "disappeared":
+        # 理由と次の操作を示し、選択を外して一覧へ戻す。  pyfltr: allow-comment
+        await playwright.async_api.expect(alert).to_contain_text("削除されたか、移動先を特定できません。")
+        await playwright.async_api.expect(alert).to_contain_text("一覧から記録を選び直してください。")
+        status = page.locator("#sessions-selection-status")
+        await playwright.async_api.expect(alert).to_have_text(re.compile(r"^選択したセッション記録は見つかりません。"))
+        await playwright.async_api.expect(alert).to_be_visible()
+        await playwright.async_api.expect(alert).to_be_focused()
+        if narrow:
+            await playwright.async_api.expect(status).to_be_visible()
+            await playwright.async_api.expect(page.locator("#sessions-filter-scope")).to_be_hidden()
+        else:
+            await playwright.async_api.expect(status).to_be_hidden()
+        await playwright.async_api.expect(page.locator('#sessions [aria-current="true"]')).to_have_count(0)
+
+
+_CODEX_NAME = "rollout-2026-09-01T00-00-00-aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee.jsonl"
+
+
+async def _open_codex_session(page: playwright.async_api.Page, base_url: str) -> Path:
+    await page.goto(base_url + "/sessions")
+    item = page.locator('#sessions .session-item[data-engine="codex"]')
+    await item.click()
+    await playwright.async_api.expect(page.locator("#detail")).to_contain_text("Codexの発話")
+    path = await item.get_attribute("data-path")
+    assert path is not None and path.endswith(_CODEX_NAME)
+    return Path(path)
+
+
+async def _expect_selected_codex_path(page: playwright.async_api.Page, path: Path) -> None:
+    selected = page.locator('#sessions .session-item[aria-current="true"]')
+    await playwright.async_api.expect(selected).to_have_attribute("data-path", str(path), timeout=10000)
+    await playwright.async_api.expect(page).to_have_url(re.compile("path=" + re.escape(quote_plus(str(path)))))
+    await playwright.async_api.expect(page.locator("#detail")).to_contain_text("Codexの発話")
+    await playwright.async_api.expect(page.locator("#sessions-selection-status")).to_be_empty()
+
+
+@pytest.mark.cpu_limit(
+    1.5,
+    reason="選択中のCodexの記録をアーカイブ・解除で移し、実ブラウザーで選択とURLの追従を確かめる。実ブラウザーの観測が必要。",
+)
+@pytest.mark.asyncio(loop_scope="session")
+async def test_selected_codex_session_follows_archive_and_unarchive(screen_harness: _ScreenHarness, tmp_path: Path) -> None:
+    """Codexがthreadをアーカイブ・解除して記録を移しても、選択と表示を保ったまま移動先へ追従する。  pyfltr: allow-comment"""
+    page = screen_harness.page
+    active = await _open_codex_session(page, screen_harness.base_url)
+    archived = tmp_path / "codex" / "archived_sessions" / _CODEX_NAME
+    archived.parent.mkdir(parents=True, exist_ok=True)
+
+    for source, target in ((active, archived), (archived, active)):
+        source.replace(target)
+        await page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        await _expect_selected_codex_path(page, target)
+    await playwright.async_api.expect(page.locator("#sessions .session-item")).to_have_count(2)
+
+
+@pytest.mark.cpu_limit(
+    1.5,
+    reason="一覧から選択中の記録が外れた時に、記録を読み直して選択を保つことを実ブラウザーで確かめる。実ブラウザーの観測が必要。",
+)
+@pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.parametrize("archived", [False, True])
+async def test_selected_session_survives_a_list_without_it(
+    screen_harness: _ScreenHarness, tmp_path: Path, archived: bool
+) -> None:
+    """一覧の件数上限などで選択中の記録が一覧から外れても、記録が読める限り選択と表示を保つ。  pyfltr: allow-comment
+
+    一覧が移動先を載せる前にアーカイブされた場合も、詳細の読み直しで移動先へ追従する。
+    一覧の再取得1回につき、詳細の取得は1回にまとめる。変更通知による取り直しを混ぜないよう、通知の購読を止める。
+    """
+    page = screen_harness.page
+    await page.route("**/api/sessions/events*", lambda route: route.abort())
+    active = await _open_codex_session(page, screen_harness.base_url)
+    detail_requests: list[str] = []
+    page.on("request", lambda request: detail_requests.append(request.url) if "/api/sessions/detail?" in request.url else None)
+
+    async def without_codex(route: playwright.async_api.Route) -> None:
+        response = await route.fetch()
+        payload = await response.json()
+        payload["sessions"] = [entry for entry in payload["sessions"] if entry["engine"] != "codex"]
+        await route.fulfill(response=response, json=payload)
+
+    await page.route("**/api/sessions/list", without_codex)
+    target = active
+    if archived:
+        target = tmp_path / "codex" / "archived_sessions" / _CODEX_NAME
+        target.parent.mkdir(parents=True, exist_ok=True)
+        active.replace(target)
+    async with page.expect_response(lambda response: "/api/sessions/list" in response.url):
+        await page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+    await playwright.async_api.expect(page.locator("#sessions .session-item")).to_have_count(1)
+    await playwright.async_api.expect(page).to_have_url(re.compile("path=" + re.escape(quote_plus(str(target)))))
+    await playwright.async_api.expect(page.locator("#detail")).to_contain_text("Codexの発話")
+    await playwright.async_api.expect(page.locator("#detail")).not_to_contain_text("見つかりません")
+    await playwright.async_api.expect(page.locator("#sessions-selection-status")).to_be_empty()
+    await page.wait_for_load_state("networkidle")
+    assert len(detail_requests) == 1, detail_requests
 
 
 @pytest.mark.asyncio(loop_scope="session")

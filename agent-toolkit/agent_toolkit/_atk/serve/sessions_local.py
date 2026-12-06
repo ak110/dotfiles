@@ -28,7 +28,7 @@ from agent_toolkit._atk.serve.sessions_models import (
 )
 from agent_toolkit._common import session_cost_records, session_cost_slim, session_launchers
 from agent_toolkit._common.atomic_file import atomic_write
-from agent_toolkit._common.session_record_paths import codex_record_roots
+from agent_toolkit._common.session_record_paths import codex_record_roots, read_codex_record
 
 logger = logging.getLogger("agent_toolkit._atk.serve.sessions")
 
@@ -263,7 +263,15 @@ def _read_local_records(
 ) -> tuple[pathlib.Path, list[dict[str, typing.Any]], int, int]:
     if engine not in {"claude", "codex"} or not is_local_record_path(context, raw_path):
         raise SessionNotFoundError(raw_path)
-    return _read_record_file(raw_path)
+    if engine == "claude":
+        return _read_record_file(raw_path)
+    # 一覧の取得後にCodexがthreadをアーカイブ・解除すると、記録は同じファイル名で他方の保存先へ移る。  pyfltr: allow-comment
+    try:
+        path, (data, omitted) = read_codex_record(pathlib.Path(raw_path), context.codex_home, read_record_tail)
+    except FileNotFoundError as error:
+        raise SessionNotFoundError(raw_path) from error
+    records, broken = session_record_format.parse_records(data.decode("utf-8", errors="replace"), include_positions=True)
+    return path, records, broken, omitted
 
 
 def _read_record_file(raw_path: str) -> tuple[pathlib.Path, list[dict[str, typing.Any]], int, int]:
@@ -283,7 +291,7 @@ def read_local_detail(context: SessionsContext, engine: str, raw_path: str) -> d
     detail = build_detail(engine, records, broken_lines=broken, subagents=subagents, subagents_unavailable=False)
     detail["session_id"] = path.stem if engine == "claude" else session_record_format.codex_session_id(path)
     detail["host"] = context.hostname
-    detail["path"] = raw_path
+    detail["path"] = str(path)
     detail["omitted_bytes"] = omitted
     detail["started_at"] = None if omitted else _started_at(engine, records)
     detail["session_name"] = (

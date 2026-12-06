@@ -2,7 +2,9 @@ import {decorateWiReferences} from "./wi_reference.js";
 import {BASE_PATH, attachScrollEdges, beginOperation, isSelected, timedFetch, readFailure, recordUpdateSuccess, setUpdateError, setDisplayedReadError} from "./common.js";
 import {renderSessionEvent} from "./session_event.js";
 
-export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTime, getSessions, onSelect}) {
+export const MISSING_REASON = "削除されたか、移動先を特定できません。一覧から記録を選び直してください。";
+
+export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTime, getSessions, onSelect, onMove, onMissing}) {
   // サブエージェントの記録は左ペインの一覧に現れないため、委譲元の記録を古い順に保持して戻れるようにする。  // pyfltr: allow-comment
   let parentTrail = [];
   // 詳細の取得の世代。選択の切り替えや再取得の後に届いた古い応答を反映しないために使う。  // pyfltr: allow-comment
@@ -467,7 +469,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     const alert = document.createElement("p");
     alert.setAttribute("role", "status");
     const failure = readFailure(status, kind);
-    const message = failure === "missing" ? "記録が見つかりません。" :
+    const message = failure === "missing" ? `記録が見つかりません。${MISSING_REASON}` :
       failure === "unknown" ? "取得処理で予期しない失敗が起きました。サーバーの診断を確認してください。" :
       status === 403 ? "アクセスが拒否されました。接続先の認証または読み取り権限を確認してください。" :
       "記録を取得できません。";
@@ -475,8 +477,21 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     detailEl.append(alert);
   }
 
+  // Codexはthreadのアーカイブと解除で記録を別の保存先へ移す。選択中の記録が移ったら、選択とURLを移動先へ合わせる。  // pyfltr: allow-comment
+  function followPath(path) {
+    if (!selected || selected.path === path) return;
+    selected = {...selected, path};
+    if (location.pathname.endsWith("/sessions") && location.search) {
+      const url = new URL(location.href);
+      url.searchParams.set("path", path);
+      history.replaceState(history.state, "", url);
+    }
+    onMove(selected);
+  }
+
   // 末尾を読んでいた場合は追記の末尾へ追従し、それ以外は位置を保つ。末尾より上を読んでいる間に届いた追記は、  // pyfltr: allow-comment
   // エンドユーザーが末尾まで読み進めた時点で`renderEventsNearEnd`が描画する。  // pyfltr: allow-comment
+  // 表示していた記録が見つからなくなった場合は、失敗の表示を`onMissing`へ任せる。  // pyfltr: allow-comment
   async function refreshSelectedDetail(timing = {}) {
     if (!selected) return;
     const {host, engine, path} = selected;
@@ -488,11 +503,14 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
       if (!response.ok) {
         const kind = response.headers.get("X-Atk-Read-Failure");
         if (readFailure(response.status, kind) === "temporary") throw new Error("取得失敗");
-        if (generation === detailGeneration) showDetailFailure(response.status, kind);
+        if (generation !== detailGeneration) return;
+        if (readFailure(response.status, kind) === "missing") onMissing(selected);
+        else showDetailFailure(response.status, kind);
         return;
       }
       const detail = await response.json();
       if (generation !== detailGeneration || !isSelected(selected, {host, engine, path})) return;
+      followPath(detail.path);
       recordUpdateSuccess("sessions", "detail");
       const previousCount = currentDetail ? currentDetail.events.length : detail.events.length;
       const readingTail = isReadingTail();
@@ -572,6 +590,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
         return;
       }
       recordUpdateSuccess("sessions", "detail");
+      followPath(detail.path);
       renderDetail(detail);
       moveToUrlEvent();
       void loadDeferredCost(detail);
@@ -621,7 +640,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     }
     detailScroller().addEventListener("scroll", renderEventsNearEnd, {passive: true});
   }
-  function clear(message) {
+  function clear() {
     setUpdateError("sessions", "detail");
     setUpdateError("sessions", "cost");
     selected = currentDetail = null;
@@ -630,8 +649,8 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     detailTitleEl.textContent = "セッションを選ぶ";
     detailUsageEl.textContent = "";
     document.getElementById("session-context").textContent = "";
-    detailEl.textContent = message;
+    detailEl.replaceChildren();
     setReadingControlsVisible(false);
   }
-  return {init, clear, openSession, refreshSelectedDetail, isChild: () => parentTrail.length > 0};
+  return {init, clear, openSession, refreshSelectedDetail, followPath, isChild: () => parentTrail.length > 0};
 }

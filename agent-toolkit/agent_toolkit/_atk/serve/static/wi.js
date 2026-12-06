@@ -16,7 +16,7 @@ import {
   copyAllEntries, refreshCooldownDisplays, setDisplayMode
 } from "./wi_list_render.js";
 import {
-  closeDeleteDialog, closeDetailDialog, enterDecision, enterEdit, enterUserComment,
+  closeDeleteDialog, closeDetailDialog, closeIdleDetailForNotification, enterDecision, enterEdit, enterUserComment,
   reloadOpenDetailFromExternalChange, restoreEntryFromUrl, syncDetailMutationAvailability
 } from "./wi_detail.js";
 import {
@@ -179,6 +179,7 @@ function bindEvents() {
     void initialization.then(() => Promise.all([loadBranchRegistry(), reloadFromExternalChange()]));
   });
   globalThis.addEventListener?.('popstate', () => { void restoreEntryFromUrl(); });
+  document.addEventListener('atk-notification-target-will-open', closeIdleDetailForNotification);
   byId('operation-notice-close-button').addEventListener('click', closeOperationNotice);
   byId('previous-page-button').addEventListener('click', () => { void movePage(-1); });
   byId('copy-all-button').addEventListener('click', () => { void copyAllEntries(); });
