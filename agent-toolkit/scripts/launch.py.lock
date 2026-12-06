@@ -22,7 +22,7 @@ requirements = [
     { name = "platformdirs", specifier = ">=4.0" },
     { name = "psutil", specifier = ">=6" },
     { name = "pydantic", specifier = ">=2" },
-    { name = "pyfltr", specifier = "==3.34.3" },
+    { name = "pyfltr", specifier = ">=3.34.3" },
     { name = "pygments" },
     { name = "pytilpack", extras = ["quart"], specifier = ">=1.54.1" },
     { name = "pywebpush", specifier = ">=2.5.0" },
