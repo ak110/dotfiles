@@ -29,8 +29,9 @@ Codexから届く正規化済みの入力も同じ操作記録を使う。
     `updatedToolOutput` (Bash / PowerShell。`persisted_output`が判定する)
 12. 一定間隔ごとの進捗のセルフチェック通知（全ツール共通。`progress_self_check`が判定する）
 13. Codexが省略した出力へ、省略を回収する操作の通知 (Bash。`codex_truncation`が判定する)
-14. 作業`implement`でマージ用AWI（`merge_branch`を持つ）の保留を解いた直後に、完了報告の残りの工程の案内
-    (Bash・PowerShell。`implement_completion`が判定する)
+14. 作業`implement`でマージ用AWI（`merge_branch`を持つ）の保留を解いた直後と、作業`add-awi-by-user`・
+    `process-user-comments`でWIを保存・更新した直後に、完了報告の残りの工程の案内
+    (Bash・PowerShell。`completion_guidance`が判定する)
 15. `agent-basics:bugfix`・`agent-toolkit:intake-request`の起動の記録（以後その主体へ起動の案内を出さない）。
     スキルの入口（`SKILL.md`）の現在の全文を返した読取も起動として記録する
     (Skill / Read / Bash。`skill_launch_advisor`が判定する)
@@ -64,7 +65,7 @@ lazy from agent_toolkit._hooks import background_tasks as _background_tasks
 lazy from agent_toolkit._hooks import (
     clock_claims,
     codex_truncation,
-    implement_completion,
+    completion_guidance,
     permission_denial_notice,
     process_wi_notifications,
     review_receipt,
@@ -535,8 +536,8 @@ def main(payload_text: str) -> int:
         ):
             notices.append(_llm_notice(truncated))
         notices.extend(_observe_tool(payload, session_id, tool_name, tool_input, cwd, event_name))
-        if implement_body := implement_completion.notice_body(payload, session_id, tool_name, tool_input, event_name):
-            notices.append(_llm_notice(implement_body, tag="notice"))
+        if guidance := completion_guidance.notice_body(payload, session_id, tool_name, tool_input, event_name):
+            notices.append(_llm_notice(guidance, tag="notice"))
         if event_name == "PostToolUse" and (upstream := _upstream_notice.observe(payload, session_id)):
             notices.append(upstream)
         if event_name == "PostToolUse" and (tool_name in ATK_SHELL_TOOLS or tool_name in {"Read", "Skill"}):

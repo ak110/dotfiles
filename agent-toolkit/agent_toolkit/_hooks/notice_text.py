@@ -302,6 +302,9 @@ ASSEMBLY: dict[str, str] = {
     "。確認できない項目は足りない認可・入力・環境と再開条件を示し、確認した見送りと分けてください。",
     "COMPLETION_OUTSTANDING_BODY": "委譲先の未回収の結果または応答待ちがある。\n{pending}",
     "COMPLETION_OUTSTANDING_FIX": "未回収の結果を`atk agents wait`で受け取り、応答待ちの担当へ指示を返してください。",
+    "COMPLETION_UNRESOLVED_CORRECTION_BODY": "作業契約の完遂事項に未処理の是正が{count}件残っている（例: {first}）。",
+    "COMPLETION_UNRESOLVED_CORRECTION_FIX": "是正の工程を終え、実施結果・見送る根拠・正式な引き継ぎを原本で確かめてから"
+    "該当行を作業契約から消し、その後に完了報告を送ってください。",
     # 進捗、委譲の待機と観測  # pyfltr: allow-comment
     "PROGRESS_SELF_CHECK_ELAPSED_TEXT": "この主体の初回観測から{elapsed}たった。",
     "PROGRESS_SELF_CHECK_ELAPSED_TEXT_2": "初回観測の保存時刻が通知生成時刻より後にあるため、経過時間は不明。",
@@ -351,10 +354,16 @@ ASSEMBLY: dict[str, str] = {
     "AGENTS_SERVER_WAIT_REGISTRATION_FAILED_FIX": "`atk agents wait`はこのセッションを待機対象として扱わないため、終了は`agen"
     "ts_server`の`show`で確認してください。",
     "TRUNCATED_OUTPUT_BODY": "観測した元の出力量は{tokens}トークン。{truncated_output_guidance}",
-    "IMPLEMENT_RELEASE_COMPLETE_BODY": "完了で終える場合は、`agent-toolkit:report-to-user/SKILL.md`「工程」に従い、未保存のWI"
-    '原稿を先に保存し（工程3）、作業契約の要求ごとの結果を確かめ（工程5）、完了報告を`send_to_user`の`kind: "completion"`で送'
-    "って送達の成功を確かめてから、最後のツール呼び出しとして`atk agents-exit-session --after-completion`を実行してください（"
-    "工程7）。保留を解いたマージ用AWI: {released}",
+    "COMPLETION_GUIDANCE_BODY": "完了で終える場合は、`agent-toolkit:report-to-user/SKILL.md`「工程」に従い、未保存のWI原稿を先"
+    "に保存し（工程3）、作業契約の要求ごとの結果を確かめ、完遂事項に`- 未処理の是正:`の行が残っていれば先に終えてください（工程"
+    "5）。完了報告は`agent-toolkit:report-to-user/references/report-formats.md`「作業完了報告のフォーマット」で書き、送る前に"
+    '`send_to_user_preflight`で前提を確かめ、`send_to_user`の`kind: "completion"`で送って送達の成功を確かめてから、最後のツー'
+    "ル呼び出しとして`atk agents-exit-session --after-completion`を実行してください（工程7）。{subject}",
+    "COMPLETION_GUIDANCE_SHORT_BODY": "完了で終える場合は、先の案内どおり未処理の是正を終えてから「作業完了報告のフォーマッ"
+    'ト」で書き、`send_to_user_preflight`の後に`kind: "completion"`で送り、最後に`atk agents-exit-session --after-completion'
+    "`を実行してください。{subject}",
+    "COMPLETION_GUIDANCE_RELEASED": "保留を解いたマージ用AWI: {names}",
+    "COMPLETION_GUIDANCE_SAVED": "保存・更新したWI: {names}",
     # 実装の結果と巡回  # pyfltr: allow-comment
     "WI_QUEUE_CHANGES_BODY": "WIキューに変化があった: ",
     "WI_QUEUE_CHANGES_BODY_2": "。`agent-toolkit:process-wi/references/orchestration.md`に従って選"
