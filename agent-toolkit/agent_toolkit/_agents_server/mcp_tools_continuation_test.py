@@ -14,9 +14,10 @@ import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
 from agent_toolkit._agents_server import launch_requests, mcp_tools, plugin_root, session_handoff, state
-from agent_toolkit._atk import managed_temp, review_table, review_table_format
+from agent_toolkit._atk import managed_temp, review_table
 from agent_toolkit._common import delegated_session, plugin_root_leases
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX
+from agent_toolkit._review import review_table_format
 from agent_toolkit._testing.agents_server_mcp_tools_support import _start_exec_review_session, _write_review_plan
 from agent_toolkit._testing.agents_server_support import (
     _complete,
@@ -558,22 +559,19 @@ async def test_declared_role_continuations_keep_required_inputs(
                 assert session.followup_prompts == history
 
 
+@pytest.mark.parametrize("repeat", [False, True])
 @pytest.mark.asyncio
 async def test_repair_request_checks_saved_comparison_before_delivery(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, repeat: bool
 ) -> None:
     table = tmp_path / "repair.exec-review.tsv"
-    review_table.add(table, "4", "exec-review", "置換キー", "変更が反映されない", "仕様")
-    review_table.add(table, "5", "exec-review", "配送順", "確定した訂正が配送不明欄に残る", "仕様")
+    if repeat:
+        review_table.add(table, "1", "exec-review", "置換キー", "変更が反映されない", "仕様")
+    review_table.add(table, "2" if repeat else "1", "exec-review", "配送順", "確定した訂正が配送不明欄に残る", "仕様")
     base = (
         "採否: 採用\n判定対象: 元の要件・完成条件の未達\n発生条件と頻度: 合成条件で再現、通常は未計測\n"
         "最大の影響: 変更が確定しない\n処置量: 条件分岐1件\n"
-        "比較の根拠: 現行の更新と配送履歴を分ける\n同一論点の前回行: 行1"
-    )
-    rows = review_table.read_rows(table)
-    rows[1][3] = review_table_format.issue_with_decision(rows[1][3], base)
-    table.write_text(
-        "".join("\t".join(json.dumps(cell, ensure_ascii=False) for cell in row) + "\n" for row in rows), encoding="utf-8"
+        "比較の根拠: 現行の更新と配送履歴を分ける\n同一論点の前回行: なし"
     )
     extra = {"レビュー指摘管理表": str(table)}
     _recording_candidates(monkeypatch)
@@ -595,16 +593,38 @@ async def test_repair_request_checks_saved_comparison_before_delivery(
         }
         delivery_count = len(backend.prompts)
         for tool, params in (("send_message", continuation), ("start", recovery)):
-            with pytest.raises(ToolError, match="維持:"):
+            with pytest.raises(ToolError, match="修正前の採否"):
                 await mcp_tools.mcp.call_tool(tool, params)
+        with pytest.raises(ToolError, match="修正前の採否"):
+            await mcp_tools.mcp.call_tool(
+                "send_message",
+                {"session_id": started["session_id"], "prompt": f"レビュー指摘の対応をせよ\nレビュー指摘管理表: {table}"},
+            )
         assert len(backend.prompts) == delivery_count
         assert not session.followup_prompts
-        review_table.record_decision(
-            table,
-            2,
-            base + "\n維持: 例外を増やす\n縮小: 確定と更新を分離\n置換: イベント列"
-            "\n保つ要求: 既存の依頼を維持\n方式の結論: 縮小",
-        )
+        notice = f"レビュー結果です。採否を記録してください。\nレビュー指摘管理表: {table}"
+        delivered = await mcp_tools.send_message(session_id=started["session_id"], prompt=notice)
+        assert delivered["delivery"] in ("reply_started", "steered")
+        assert len(backend.prompts) == delivery_count + 1
+        assert delivery_payload(backend.prompts[-1]) == notice
+        if repeat:
+            rows = review_table.read_rows(table)
+            repeated = base.replace("同一論点の前回行: なし", "同一論点の前回行: 行1")
+            rows[1][3] = review_table_format.issue_with_decision(rows[1][3], repeated)
+            table.write_text(
+                "".join("\t".join(json.dumps(cell, ensure_ascii=False) for cell in row) + "\n" for row in rows),
+                encoding="utf-8",
+            )
+            with pytest.raises(ToolError, match="維持:"):
+                await mcp_tools.mcp.call_tool("send_message", continuation)
+            review_table.record_decision(
+                table,
+                2,
+                repeated + "\n維持: 例外を増やす\n縮小: 確定と更新を分離\n置換: イベント列"
+                "\n保つ要求: 既存の依頼を維持\n方式の結論: 縮小",
+            )
+        else:
+            review_table.record_decision(table, 1, base)
         await mcp_tools.mcp.call_tool("send_message", continuation)
         assert str(table) in delivery_payload(backend.prompts[-1])
         await mcp_tools.mcp.call_tool("start", recovery)

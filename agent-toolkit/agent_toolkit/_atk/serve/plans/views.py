@@ -24,7 +24,6 @@ import watchdog.events
 import watchdog.observers
 import watchdog.observers.api
 
-from agent_toolkit._atk import review_table_format as _review_table_format
 from agent_toolkit._atk.serve.plans.local_scan import PlansEventHandler, scan_files, search_files
 from agent_toolkit._atk.serve.plans.remote import (
     RemoteSearchCoordinator,
@@ -66,6 +65,7 @@ from agent_toolkit._plan.viewer_files import (
     root_status,
     root_warning,
 )
+from agent_toolkit._review import review_table_format as _review_table_format
 
 
 @dataclasses.dataclass(frozen=True)
@@ -337,7 +337,7 @@ def _review_location_labels(values: typing.Iterable[str]) -> dict[str, tuple[str
     paths = {path: path.replace("\\", "/")[::-1] for path, _ in locations.values()}
     reversed_paths = sorted(set(paths.values()))
     shared_lengths = dict.fromkeys(reversed_paths, 0)
-    # 逆順に並べると、最も長く語尾が一致する候補は前後だけで足りる。  pyfltr: allow-comment
+    # 逆順に並べると、最も長く語尾が一致する候補は前後に限られる。  pyfltr: allow-comment
     for left, right in zip(reversed_paths, reversed_paths[1:], strict=False):
         shared = next((i for i, (a, b) in enumerate(zip(left, right, strict=False)) if a != b), min(len(left), len(right)))
         shared_lengths[left] = max(shared_lengths[left], shared)

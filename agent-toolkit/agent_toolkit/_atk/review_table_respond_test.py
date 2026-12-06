@@ -9,8 +9,9 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 
 from agent_toolkit._atk import review_table as table
-from agent_toolkit._atk import review_table_cli, review_table_format
+from agent_toolkit._atk import review_table_cli
 from agent_toolkit._common import next_action
+from agent_toolkit._review import review_table_format
 from agent_toolkit._testing import review_bodies
 from agent_toolkit._testing.review_table_support import _TRACK, _isolated_home, _parser, repair_decision
 

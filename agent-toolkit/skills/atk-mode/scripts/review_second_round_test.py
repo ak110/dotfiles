@@ -2,7 +2,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from agent_toolkit._agents_server import wait_summary
-from agent_toolkit._atk import review_table_format as fmt
+from agent_toolkit._review import review_table_format as fmt
 from agent_toolkit._testing.session_evidence_support import write_jsonl
 from draft_review_rounds import _Collected, _Receipt, _request, collect
 from review_second_round import _other_review_period, exec_period

@@ -15,7 +15,7 @@ from typing import Any
 
 import yaml
 from agent_toolkit._agents_server import record_paths, tool_call_metrics
-from agent_toolkit._atk import review_table, review_table_format, session_record_format
+from agent_toolkit._atk import review_table, session_record_format
 from agent_toolkit._atk.wi import layout as wi_layout
 from agent_toolkit._atk.wi.constants import WI_STATES
 from agent_toolkit._common import (
@@ -32,6 +32,7 @@ from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.session_family import _scan_record_metadata
 from agent_toolkit._git import command as git_command
 from agent_toolkit._plan import locations
+from agent_toolkit._review import review_table_format
 from session_ci_failure_evidence import collect as collect_ci_failure
 from session_evidence_catalog import _workflow_evidence
 from session_evidence_extract import _CollectedRecord, _load_records, _parse_timestamp, _Record, _Runtime

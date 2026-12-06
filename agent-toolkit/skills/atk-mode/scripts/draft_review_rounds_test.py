@@ -119,6 +119,86 @@ def test_collects_wrapped_codex_start_and_wait(tmp_path: Path) -> None:
     assert draft_review_rounds.period(draft_review_rounds.collect([path]), _time(25), _time(27))["passed"] == 1
 
 
+def test_collects_wrapped_codex_async_start_and_lane_label(tmp_path: Path) -> None:
+    path = tmp_path / "rollout-parent.jsonl"
+    entries: list[dict[str, object]] = []
+    _wrap_codex(
+        entries,
+        'text(await tools.mcp__agents_server__start_submit({request_id: "r", arguments: {label: "lane-02-wi-draft-review"}}))',
+        '{"request_status":"pending"}',
+    )
+    for request_id, status in (("r", "pending"), ("other", "started"), ("r", "started"), ("r", "started")):
+        _wrap_codex(
+            entries,
+            f'text(await tools.mcp__agents_server__start_status({{request_id: "{request_id}"}}))',
+            json.dumps({"request_status": status, "session_id": "reviewer"}),
+        )
+    for verdict in ("修正要", "合格"):
+        _wrap_codex(
+            entries,
+            "text(await tools.mcp__agents_server__wait({}))",
+            json.dumps(
+                {
+                    "sessions": [
+                        {
+                            "session_id": "reviewer",
+                            "status": "completed",
+                            "agent_message": _judgment("/draft.md", verdict),
+                        }
+                    ]
+                }
+            ),
+        )
+    path.write_text("".join(json.dumps(entry, ensure_ascii=False) + "\n" for entry in entries), encoding="utf-8")
+    collected = draft_review_rounds.collect([path])
+    assert collected.roles == {"reviewer": "wi-draft-review"}
+    assert draft_review_rounds.period(collected, _time(25), _time(27))["passed"] == 1
+
+
+@pytest.mark.parametrize("dynamic", [False, True])
+@pytest.mark.parametrize("label", ["wi-draft-review", "draft-review-custom"])
+def test_collects_codex_async_start_by_response_request_id(tmp_path: Path, dynamic: bool, label: str) -> None:
+    path = tmp_path / "rollout-parent.jsonl"
+    entries: list[dict[str, object]] = []
+    request_id = "d4506b0e-712b-4ba4-9e34-ae73f14165b7"
+    expr = 'load("req")' if dynamic else json.dumps(request_id)
+    _wrap_codex(
+        entries,
+        f"text(await tools.mcp__agents_server__start_submit({{request_id: {expr},"
+        f' arguments: {{subagent_md_path: "{_ROLE}", label: "{label}"}}}}))',
+        json.dumps({"request_id": request_id, "request_status": "pending"}),
+    )
+    for response_id, session in (("other", "unrelated"), (request_id, "reviewer"), (request_id, "reviewer")):
+        status_expr = ('load("other")' if session == "unrelated" else expr) if dynamic else json.dumps(response_id)
+        _wrap_codex(
+            entries,
+            f"text(await tools.mcp__agents_server__start_status({{request_id: {status_expr}}}))",
+            json.dumps({"request_id": response_id, "request_status": "started", "session_id": session, "label": label}),
+        )
+    for verdict in ("修正要", "合格"):
+        _wrap_codex(
+            entries,
+            "text(await tools.mcp__agents_server__wait({}))",
+            json.dumps(
+                {
+                    "sessions": [
+                        {
+                            "session_id": "reviewer",
+                            "status": "completed",
+                            "label": label,
+                            "agent_message": _judgment("/draft.md", verdict),
+                        }
+                    ]
+                }
+            ),
+        )
+    path.write_text("".join(json.dumps(entry, ensure_ascii=False) + "\n" for entry in entries), encoding="utf-8")
+    collected = draft_review_rounds.collect([path])
+    assert collected.roles == {"reviewer": "wi-draft-review"}
+    assert len(collected.requests["reviewer"]) == 1
+    assert draft_review_rounds.period(collected, _time(25), _time(27))["passed"] == 1
+
+
 @pytest.mark.parametrize("pragma", ["", '// @exec: {"yield_time_ms": 1000}\n'])
 def test_collects_wait_process_completion_once(tmp_path: Path, pragma: str) -> None:
     path = tmp_path / "rollout-parent.jsonl"
