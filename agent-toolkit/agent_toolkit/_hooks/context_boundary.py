@@ -1,9 +1,11 @@
 import os
+import pathlib
 from collections.abc import Mapping
 
 from agent_toolkit._common import context_policy, context_usage_record, delegated_session
 from agent_toolkit._common.session_state import update_state
 from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload
+lazy from agent_toolkit._atk.loop import runner
 
 _STATE_KEY = "context_boundary_notified"
 
@@ -47,15 +49,30 @@ def boundary_notice(session_id: str, payload: dict, environ: Mapping[str, str] |
     if not update_state(session_id, claim) or not claimed:
         return None
     if delegated_session.is_delegated(os.environ if environ is None else environ):
+        if _is_orchestrator(payload):
+            return (
+                f"現在の会話は約{tokens:,}トークンです。作業の区切りで引き継ぎをファイルに書き、"
+                "`atk wi process-loop handoff --file <ファイル>`で交代を求めてturnを終えてください。"
+            )
         # pyfltr: allow-comment -- 軽量起動の委譲先はスキルを読まないため、処置の要点を通知に含める。
         return (
             f"現在の会話は約{tokens:,}トークンです。進行中の操作を終えた区切りで、"
             "残る作業をこの会話で終えられなければ、再開情報を引き継ぎ記録先（無ければ返却）へ書き、"
-            "未完の単位を`続行できない区分: context_handoff`で返してターンを終えてください。"
-            "process-loopの統括は起動依頼のとおり`atk wi process-loop handoff`で交代を求めます"
+            "未完の単位を`続行できない区分: context_handoff`で返してターンを終えてください"
             "（agent-toolkit:atk-mode/SKILL.md「会話の容量と作業の区切り」）。"
         )
     return (
         f"現在の会話は約{tokens:,}トークンです。進行中の操作を終えた区切りで、"
         "agent-toolkit:atk-mode/SKILL.md「会話の容量と作業の区切り」に従って処置してください。"
     )
+
+
+def _is_orchestrator(payload: dict) -> bool:
+    """process-loopの統括か。監督は統括を自分の記録の中の作業ディレクトリで起動する。  pyfltr: allow-comment"""
+    cwd = payload.get("cwd")
+    if not isinstance(cwd, str) or not cwd:
+        return False
+    try:
+        return pathlib.Path(cwd).resolve() == runner.orchestrator_cwd().resolve()
+    except OSError:
+        return False

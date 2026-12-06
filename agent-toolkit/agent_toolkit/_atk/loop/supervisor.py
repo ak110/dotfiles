@@ -20,6 +20,8 @@ from agent_toolkit._atk.wi import process_loop_release
 from agent_toolkit._common import context_policy, display_time
 from agent_toolkit._common.atomic_file import atomic_write
 
+WORK_DIRECTORY = "work"
+"""統括の作業ディレクトリの、監督の記録の中の名前。hookは統括の判別に使う。  pyfltr: allow-comment"""
 IDLE_WAKE_SECONDS = 1800
 """契機が無くても統括を起こす間隔。  pyfltr: allow-comment"""
 FAILURE_WINDOW_SECONDS = 3600
@@ -126,7 +128,7 @@ class Supervisor:
         self.directory = directory
         self.ops = ops
         directory.mkdir(parents=True, exist_ok=True)
-        (directory / "work").mkdir(exist_ok=True)
+        (directory / WORK_DIRECTORY).mkdir(exist_ok=True)
         self.state = _load(directory / "state.json")
         self._save()
 
@@ -171,7 +173,7 @@ class Supervisor:
         if not contract.exists():
             atomic_write(contract, CONTRACT)
         return {
-            "cwd": str(self.directory / "work"),
+            "cwd": str(self.directory / WORK_DIRECTORY),
             "mode": "delegate",
             "model_type": "orchestrate",
             "prompt": BOOT_PROMPT,

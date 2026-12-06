@@ -45,6 +45,10 @@ def root() -> pathlib.Path:
     return state_paths.state_dir() / "process-loop" / "supervisor"
 
 
+def orchestrator_cwd() -> pathlib.Path:
+    return root() / sv.WORK_DIRECTORY
+
+
 def read_heartbeat(directory: pathlib.Path) -> dict[str, Any] | None:
     try:
         value = json.loads((directory / "runner.json").read_text(encoding="utf-8"))

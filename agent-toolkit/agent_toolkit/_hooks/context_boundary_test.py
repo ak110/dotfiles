@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 
+from agent_toolkit._atk.loop import runner
 from agent_toolkit._common import context_policy
 from agent_toolkit._hooks.context_boundary import boundary_notice
 
@@ -85,3 +86,15 @@ def test_delegated_session_is_told_to_hand_off_unfinished_work(tmp_path: Path, e
     notice = boundary_notice(_SESSION, {"transcript_path": str(trace)}, environ)
     assert notice is not None
     assert ("context_handoff" in notice) is handoff
+
+
+@pytest.mark.parametrize("orchestrator", [True, False])
+def test_orchestrator_is_told_only_to_request_rotation(tmp_path: Path, orchestrator: bool) -> None:
+    trace = tmp_path / f"{_SESSION}.jsonl"
+    _append(trace, _usage(context_policy.BOUNDARY_TOKENS + 1))
+    cwd = runner.orchestrator_cwd() if orchestrator else tmp_path
+    payload = {"transcript_path": str(trace), "cwd": str(cwd)}
+    notice = boundary_notice(_SESSION, payload, {"AGENT_TOOLKIT_OWNER_SESSION": "supervisor"})
+    assert notice is not None
+    assert ("process-loop handoff" in notice) is orchestrator
+    assert ("context_handoff" in notice) is not orchestrator
