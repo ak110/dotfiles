@@ -85,7 +85,7 @@ description: >
 修正と、その採否、方針、検収は対象worktreeの書き込み所有者が持つ（手順は`agent-toolkit:exec-review/references/review-fix.md`）。
 
 1. 修正依頼・着手の前に、書き込み所有者が`agent-toolkit:exec-review/references/review-record-response.md`の修正前の採否を記録する。
-   指摘全体と修正範囲全体を照合し、正しい指摘を同じ修正で扱う。
+   採否から再レビューの要否までは`agent-basics:review-standards/references/reviewee.md`冒頭の順で判断し、正しい指摘を同じ修正で扱う。
    再レビューでは本書「反復原因の判定」も行う。
    同じWI・変更範囲の統合入力で2回目以降が不合格なら「エスカレーションの事由別の扱い」に従い、統括の回答後に直す。
    起動側が書き込み所有者（レーン担当、single-laneのメイン）なら、`atk review-table validate <表の絶対パス> --for-repair`で確かめてから自分で直す。

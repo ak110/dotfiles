@@ -38,6 +38,7 @@ CHECK_MODULE_NAMES = (
     "improvement_status_advisor",
     "norm_excuse_gate",
     "completion_exit_gate",
+    "skill_launch_advisor",
 )
 
 CODEX_CHECK_MODULE_NAMES = (

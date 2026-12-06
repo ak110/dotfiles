@@ -50,6 +50,10 @@ Write / Edit / MultiEdit / apply_patch:
 全ツール共通:
 
 - 委譲先の全体作業契約が起動後に更新された場合の、更新後の内容ごとに1回の案内 (warn)
+- `## 原因分析`を書く操作で、主体と文脈ごとに`agent-basics:bugfix`の起動を観測していない場合の1回の案内
+  （`operation_skills.OPERATION_SKILLS`）(warn)
+- 是正の分類の後のbugfixの未起動と、外部資料のある`add-awi-by-user`のintake-requestの未起動の1回の案内
+  （`skill_launch_advisor`）(warn)
 
 各チェックの詳細仕様（対象パターン・エラー文言・例外条件）は対応する実装関数のdocstringを参照する。
 
@@ -91,6 +95,7 @@ lazy from agent_toolkit._hooks import (
     delivered_repost_gate,
     permission_denial_notice,
     repository_protection,
+    skill_launch_advisor,
     work_contract,
 )
 lazy from agent_toolkit._hooks import (
@@ -125,6 +130,7 @@ lazy from agent_toolkit._hooks.notice_text import (
 )
 lazy from agent_toolkit._hooks.posttooluse import record_delivered_bash_completion
 lazy from agent_toolkit._hooks.pretooluse import intake_edit, user_facing_checks
+lazy from agent_toolkit._hooks.pretooluse import operation_skills as _operation_skills
 lazy from agent_toolkit._hooks.pretooluse.agent_checks import (
     _AGENTS_SERVER_KILL_TOOLS,
     _AGENTS_SERVER_SEND_TOOLS,
@@ -245,13 +251,25 @@ def main(payload_text: str, *, initial_notices: tuple[str, ...] = ()) -> int:
             )
         if warning := bugfix_gate.verification_notice(payload, tool_name, tool_input, session_id):
             pending_notices.append(warning)
-        if (
-            decision.block is None
-            and not is_codex
-            and not is_antigravity_payload(payload)
-            and (warning := correction_record.correction_notice(payload, tool_name, tool_input, session_id))
-        ):
-            pending_notices.append(warning)
+        correction_warning = (
+            correction_record.correction_notice(payload, tool_name, tool_input, session_id)
+            if decision.block is None and not is_codex and not is_antigravity_payload(payload)
+            else ""
+        )
+        if correction_warning:
+            pending_notices.append(correction_warning)
+        if decision.block is None:
+            skill_warnings = _operation_skills.notices(payload, tool_name, tool_input, session_id)
+            pending_notices.extend(skill_warnings)
+            # pyfltr: allow-comment -- 同じ操作へ是正の記録やbugfixの案内を既に出した時は、是正のbugfixの案内を重ねない。
+            if (
+                not correction_warning
+                and not skill_warnings
+                and (warning := skill_launch_advisor.correction_notice(payload, tool_name, tool_input, session_id))
+            ):
+                pending_notices.append(warning)
+            if warning := skill_launch_advisor.intake_notice(payload, tool_name, tool_input, session_id):
+                pending_notices.append(warning)
         if (
             decision.block is None
             and not is_antigravity_payload(payload)
