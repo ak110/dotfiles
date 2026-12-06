@@ -17,6 +17,7 @@ from collections.abc import Callable
 import quart
 
 from agent_toolkit._atk.loop import model as m
+from agent_toolkit._atk.loop import reports as loop_reports
 from agent_toolkit._atk.loop import store as loop_store
 from agent_toolkit._atk.serve.shell_routes import json_no_store, no_store, render_index, safe_base_path
 from agent_toolkit._atk.wi.web_input import WebInputError
@@ -64,21 +65,18 @@ def read_state(directory: pathlib.Path, now: float) -> dict[str, typing.Any]:
         "recorded": state is not None,
         "running": bool(fresh and _alive(heartbeat.get("process"))),
         "cycle_at": cycle_at,
-        "pid": heartbeat.get("pid"),
-        "version": heartbeat.get("version"),
-        "stale_seconds": STALE_SECONDS,
         "state": None
         if state is None
         else {
             "mode": state.mode,
             "selection_paused": state.selection_paused,
-            "capacity": state.capacity.model_dump(mode="json"),
             "lanes": [
-                lane.model_dump(mode="json", include={"lane_id", "repo", "phase", "phase_since", "wis"})
+                {
+                    **lane.model_dump(mode="json", include={"lane_id", "repo", "phase", "phase_since", "wis"}),
+                    "phase_label": loop_reports.PHASE_LABELS.get(lane.phase, lane.phase),
+                }
                 for lane in state.lanes.values()
             ],
-            "judgments": len(state.judgments),
-            "pending_requests": len(state.waiting_responses),
             "escalations": [line.model_dump(mode="json") for line in state.escalations.values()],
         },
     }

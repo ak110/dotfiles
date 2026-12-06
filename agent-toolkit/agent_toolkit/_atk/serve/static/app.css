@@ -105,6 +105,11 @@ body {
 
 .screen[hidden] { display: none; }
 .screen:not([hidden]) { display: contents; }
+.screen > main {
+  flex: 1 1 auto;
+  min-block-size: 0;
+  overflow: auto;
+}
 
 button,
 :where(input:not([type="checkbox"], [type="radio"]), select, textarea) {
@@ -445,11 +450,6 @@ h1, h2, h3, p { overflow-wrap: anywhere; }
 }
 .page-toolbar > .page-heading { margin-inline-end: auto; }
 .settings-work > .section-heading { margin-block-end: var(--space-3); }
-.metric-page {
-  flex: 1 1 auto;
-  min-block-size: 0;
-  overflow: auto;
-}
 .metric-columns {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 27rem), 1fr));
