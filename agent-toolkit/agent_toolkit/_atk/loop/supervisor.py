@@ -74,7 +74,7 @@ class Operations(Protocol):
     def start(self, key: str, arguments: Mapping[str, Any]) -> Launch: ...
     def stop(self, session_id: str) -> None: ...
     def info(self, session_id: str) -> SessionInfo: ...
-    def send(self, session_id: str, text: str, delivery_id: str) -> str | None: ...
+    def send(self, session_id: str, text: str) -> str | None: ...
     def journal(self) -> Iterable[Mapping[str, Any]]: ...
     def notify(self, title: str) -> None: ...
 
@@ -84,21 +84,28 @@ Outcome = Literal["continue", "stop"]
 DELIVERED = frozenset({"reply_started", "steered", "reply_duplicate"})
 """agents_serverが本文を統括へ渡したと確定した配送の結果。  pyfltr: allow-comment"""
 UNDELIVERABLE = frozenset({"reply_handoff_required", "reply_ambiguous"})
-"""この統括へは届けられない（成否を照合できない）配送の結果。後任へ同じ伝言を送る。  pyfltr: allow-comment"""
+"""この統括へは届けられない（成否を照合できない）配送の結果。後任へ同じ項目を送る。  pyfltr: allow-comment"""
+LAUNCH_TIMEOUT_SECONDS = 600
+"""起動の結果がこの時間確定しなければ失敗とみなし、次の試行へ進む。後で現れた統括は止める。  pyfltr: allow-comment"""
 
 
 @dataclasses.dataclass
 class State:
-    """監督の永続状態。受付のファイルは、内容をここへ書いてから消す。  pyfltr: allow-comment"""
+    """監督の永続状態。受付のファイルは内容をここへ書いてから移し、項目は配送が確定してから消す。
+
+    配送は少なくとも1回で、重複はありうる。項目は安定したID（待機記録の連番、受付ファイル名）を持ち、
+    統括は処理済みのIDを無視する。  pyfltr: allow-comment
+    """
 
     supervisor_id: str
     orchestrator: str | None = None
     generation: int = 0
     launch_attempt: int = 0
+    launch_since: float | None = None
+    abandoned: list[str] = dataclasses.field(default_factory=list)
     distribution: str = ""
     ingested: int = 0
     pending: list[dict[str, Any]] = dataclasses.field(default_factory=list)
-    outbox: dict[str, Any] | None = None
     last_wake_at: float = 0.0
     token_notice: bool = False
     pending_handoff: dict[str, str] | None = None
@@ -137,6 +144,7 @@ class Supervisor:
         """1回の点検。担当の終了は毎回取り込み、送信と交代は統括のturnの区切りでだけ行う。  pyfltr: allow-comment"""
         st = self.state
         self._ingest()
+        self._reap_abandoned()
         if st.pending_handoff is not None:
             return self._continue_handoff(now, distribution)
         if st.orchestrator is None:
@@ -177,16 +185,39 @@ class Supervisor:
     def _launch(self, now: float) -> tuple[str | None, Outcome | None]:
         """統括を起動する。要求は試行番号ごとに1回で、失敗が確定した時だけ次の番号で起動し直す。  pyfltr: allow-comment"""
         st = self.state
-        launch = self.ops.start(f"orchestrator:{st.launch_attempt}", self._arguments())
+        key = f"orchestrator:{st.launch_attempt}"
+        launch = self.ops.start(key, self._arguments())
         if launch.state == "started" and launch.session_id:
             st.launch_attempt += 1
+            st.launch_since = None
             return launch.session_id, None
         if launch.state != "failed":
-            return None, None
+            if st.launch_since is None:
+                st.launch_since = now
+                self._save()
+            if now - st.launch_since < LAUNCH_TIMEOUT_SECONDS:
+                return None, None
+            st.abandoned.append(key)
         st.launch_attempt += 1
+        st.launch_since = None
         if self._record_failure(now):
-            return None, self._failed(now, f"統括を起動できない: {launch.detail}")
+            return None, self._failed(now, f"統括を起動できない（{launch.state}）: {launch.detail}")
         return None, None
+
+    def _reap_abandoned(self) -> None:
+        """失敗とみなした起動の統括が後から現れたら止める。統括は常に1つにする。  pyfltr: allow-comment"""
+        st = self.state
+        kept = []
+        for key in st.abandoned:
+            launch = self.ops.start(key, self._arguments())
+            if launch.state == "started" and launch.session_id:
+                if launch.session_id != st.orchestrator:
+                    self.ops.stop(launch.session_id)
+            elif launch.state != "failed":
+                kept.append(key)
+        if kept != st.abandoned:
+            st.abandoned = kept
+            self._save()
 
     def _start(self, now: float, distribution: str) -> Outcome:
         session, stopped = self._launch(now)
@@ -229,10 +260,6 @@ class Supervisor:
         st.distribution = distribution
         st.token_notice = False
         st.last_wake_at = now
-        if st.outbox is not None:
-            # 前任へ届かなかった伝言は、後任への最初の伝言として組み直す。  # pyfltr: allow-comment
-            st.pending = [*st.outbox["events"], *st.pending]
-            st.outbox = {"messages": st.outbox["messages"]}
         self._save()
         record = {
             "generation": st.generation,
@@ -279,17 +306,16 @@ class Supervisor:
         return sessions
 
     def _ingest(self) -> None:
-        """待機記録の新しい行を監督の状態へ写す。記録は古い行を畳むので、統括へ届くまで監督が持つ。  pyfltr: allow-comment"""
+        """待機記録の新しい行とユーザーの伝言を項目として状態へ写す。写した後に受付のファイルを移す。  pyfltr: allow-comment"""
         st = self.state
+        known = {item["id"] for item in st.pending}
         own = self.orchestrator_sessions()
         entries = sorted(
             (entry for entry in self.ops.journal() if isinstance(entry.get("seq"), int) and entry["seq"] > st.ingested),
             key=lambda entry: entry["seq"],
         )
-        if not entries:
-            return
-        if entries[0]["seq"] > st.ingested + 1 and st.ingested:
-            st.pending.append({"seq": entries[0]["seq"] - 1, "lost": entries[0]["seq"] - 1 - st.ingested})
+        if entries and entries[0]["seq"] > st.ingested + 1 and st.ingested:
+            st.pending.append({"id": f"lost-{entries[0]['seq']}", "lost": entries[0]["seq"] - 1 - st.ingested})
         for entry in entries:
             raw = entry.get("row")
             row: Mapping[str, Any] = raw if isinstance(raw, Mapping) else {}
@@ -297,14 +323,29 @@ class Supervisor:
             if session not in own:
                 st.pending.append(
                     {
-                        "seq": entry["seq"],
+                        "id": f"end-{entry['seq']}",
                         "session": session,
                         "status": row.get("status"),
                         "body": self._keep_body(entry["seq"], row.get("agent_message_path")),
                     }
                 )
             st.ingested = entry["seq"]
+        inbox = sorted((self.directory / "inbox").glob("*.json")) if (self.directory / "inbox").is_dir() else []
+        for path in inbox:
+            if f"msg-{path.stem}" in known:
+                continue
+            try:
+                text = str(json.loads(path.read_text(encoding="utf-8"))["text"])
+            except OSError, ValueError, KeyError, TypeError:
+                text = f"（読めない伝言 {path.name}）"
+            st.pending.append({"id": f"msg-{path.stem}", "text": text})
+        if not entries and not inbox:
+            return
         self._save()
+        sent = self.directory / "inbox" / "sent"
+        for path in inbox:
+            sent.mkdir(parents=True, exist_ok=True)
+            shutil.move(path, sent / path.name)
 
     def _keep_body(self, seq: int, source: object) -> str | None:
         if not isinstance(source, str):
@@ -322,43 +363,13 @@ class Supervisor:
     def _wake(self, now: float, distribution: str, info: SessionInfo) -> Outcome:
         st = self.state
         assert st.orchestrator is not None
-        if (st.outbox is None or not st.outbox.get("delivery_id")) and not self._compose(now, info):
-            return "continue"
-        outbox = st.outbox
-        assert outbox is not None
-        delivery = self.ops.send(st.orchestrator, outbox["text"], outbox["delivery_id"])
-        if delivery in UNDELIVERABLE:
-            return self._begin_handoff(now, distribution, f"統括へ伝言を届けられない（{delivery}）", failure=True)
-        if delivery not in DELIVERED:
-            return "continue"
-        st.outbox = None
-        st.last_wake_at = now
-        if outbox.get("rotation"):
-            st.rotation_notice = None
-        st.token_notice = st.token_notice or bool(outbox.get("tokens_over"))
-        self._save()
-        return "continue"
-
-    def _compose(self, now: float, info: SessionInfo) -> bool:
-        """次の伝言を組み、送る前に状態へ書く。ユーザーの伝言のファイルは書いた後に送信済みへ移す。  pyfltr: allow-comment"""
-        st = self.state
-        carried = st.outbox or {}
-        events = [*carried.get("events", []), *st.pending]
-        lines = [_event_line(event) for event in events]
-        inbox = sorted((self.directory / "inbox").glob("*.json")) if (self.directory / "inbox").is_dir() else []
-        messages = [*carried.get("messages", [])]
-        for path in inbox:
-            try:
-                text = str(json.loads(path.read_text(encoding="utf-8"))["text"])
-            except OSError, ValueError, KeyError, TypeError:
-                text = f"（読めない伝言 {path.name}）"
-            messages.append(text)
-        lines += [f"- ユーザーの指示（/intervene経由）: {text}" for text in messages]
-        if (notice := st.rotation_notice) is not None:
-            note = notice.get("note") or "（無し）"
+        items = list(st.pending)
+        lines = [_item_line(item) for item in items]
+        rotation = st.rotation_notice
+        if rotation is not None:
+            note = rotation.get("note") or "（無し）"
             lines.insert(
-                0,
-                f"- 交代: 前任 {notice['predecessor']} から引き継いだ（理由: {notice['reason']}）。引き継ぎ: {note}",
+                0, f"- 交代: 前任 {rotation['predecessor']} から引き継いだ（理由: {rotation['reason']}）。引き継ぎ: {note}"
             )
         cutoff, slot = process_loop_release.release_cutoff(now)
         if st.last_wake_at < cutoff <= now:
@@ -372,32 +383,33 @@ class Supervisor:
                 "作業の区切りで引き継ぎを書き、atk wi process-loop handoff --file <ファイル>で交代を求める。"
             )
         if not lines:
-            return False
-        st.outbox = {
-            "delivery_id": str(uuid.uuid4()),
-            "text": f"[監督から {_clock(now)}]\n" + "\n".join(lines),
-            "events": events,
-            "messages": messages,
-            "rotation": st.rotation_notice is not None,
-            "tokens_over": tokens_over,
-        }
-        st.pending = []
+            return "continue"
+        delivery = self.ops.send(st.orchestrator, f"[監督から {_clock(now)}]\n" + "\n".join(lines))
+        if delivery in UNDELIVERABLE:
+            return self._begin_handoff(now, distribution, f"統括へ伝言を届けられない（{delivery}）", failure=True)
+        if delivery not in DELIVERED:
+            return "continue"
+        delivered = {item["id"] for item in items}
+        st.pending = [item for item in st.pending if item["id"] not in delivered]
+        st.last_wake_at = now
+        if rotation is not None:
+            st.rotation_notice = None
+        st.token_notice = st.token_notice or tokens_over
         self._save()
-        sent = self.directory / "inbox" / "sent"
-        for path in inbox:
-            sent.mkdir(parents=True, exist_ok=True)
-            shutil.move(path, sent / path.name)
-        return True
+        return "continue"
 
 
-def _event_line(event: Mapping[str, Any]) -> str:
-    if "lost" in event:
+def _item_line(item: Mapping[str, Any]) -> str:
+    head = f"- [{item['id']}]"
+    if "lost" in item:
         return (
-            f"- 待機記録が古い行を畳んだため、担当のturn終了{event['lost']}件を読めなかった。"
+            f"{head} 待機記録が古い行を畳んだため、担当のturn終了{item['lost']}件を読めなかった。"
             "atk wi process-loop exec -- agents list --include-terminatedで担当の状態を確かめる。"
         )
-    body = event.get("body") or "（本文なし）"
-    return f"- 担当 {event.get('session')} のturnが終わった。状態 {event.get('status')}。本文 {body}"
+    if "text" in item:
+        return f"{head} ユーザーの指示（/intervene経由）: {item['text']}"
+    body = item.get("body") or "（本文なし）"
+    return f"{head} 担当 {item.get('session')} のturnが終わった。状態 {item.get('status')}。本文 {body}"
 
 
 def _ceiling(window: float | None) -> float:
