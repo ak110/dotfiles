@@ -1,12 +1,10 @@
 from __future__ import annotations
 
-import contextlib
 import dataclasses
 import hashlib
 import json
 import os
 import pathlib
-import sys
 import threading
 import time
 import types
@@ -16,10 +14,10 @@ import pytest
 
 from agent_toolkit._atk import orchestrator
 from agent_toolkit._atk.wi import submit
-from agent_toolkit._atk.wi.submit_runtime_test import _pending
+from agent_toolkit._atk.wi.submit_runtime_test import _install_executor, _pending
 from agent_toolkit._atk.wi.submit_test import _REQUEST, _call, _defer
 from agent_toolkit._atk.wi.submit_test import _notes as _notes
-from agent_toolkit._common import diagnostic_process, session_registry, state_paths
+from agent_toolkit._common import session_registry, state_paths
 from agent_toolkit._testing.run_skill_support import _engine_env, _Env
 
 __all__ = ["_engine_env"]
@@ -118,30 +116,16 @@ def test_usage_limit_wait_is_shown_to_watch_and_show(
 
 @pytest.fixture(name="gated_executor")
 def _gated_executor(tmp_path, monkeypatch):
-    driver = tmp_path / "executor.py"
-    driver.write_text(_EXECUTOR, encoding="utf-8")
-    original = submit.process_tree.process_scope
-    monkeypatch.setattr(submit.plugin_environment, "prepared_python", lambda *_args, **_kwargs: pathlib.Path(sys.executable))
+    def wait_for_start(run_id, process):
+        folder = state_paths.state_dir() / "wi-submit/runs" / run_id
+        # pyfltr: allow-comment 子の待機の通知を、監督が実行者を保存するより先に固定する。
+        deadline = time.monotonic() + 15
+        while not (folder / "noticed").exists() and process.poll() is None:
+            assert time.monotonic() < deadline
+            time.sleep(0.01)
 
     def install(mode):
-        @contextlib.contextmanager
-        def launch(argv, **kwargs):
-            if len(argv) > 3 and argv[1] == "-c" and "relay_diagnostics" in argv[2]:
-                argv = argv[3:]
-            if argv[1:3] != ["-m", "agent_toolkit._atk.wi.submit"] or argv[-2] != "execute":
-                with original(argv, **kwargs) as process:
-                    yield process
-                return
-            folder = state_paths.state_dir() / "wi-submit/runs" / argv[-1]
-            with original(diagnostic_process.command([sys.executable, str(driver), mode, argv[-1]]), **kwargs) as process:
-                # pyfltr: allow-comment 子の待機の通知を、監督が実行者を保存するより先に固定する。
-                deadline = time.monotonic() + 15
-                while not (folder / "noticed").exists() and process.poll() is None:
-                    assert time.monotonic() < deadline
-                    time.sleep(0.01)
-                yield process
-
-        monkeypatch.setattr(submit.process_tree, "process_scope", launch)
+        _install_executor(tmp_path, monkeypatch, _EXECUTOR, mode, wait_for_start)
 
     return install
 
