@@ -202,10 +202,10 @@ def _lane_op_ok(work: Work, lane: m.Lane, op: m.LaneOp, detail: str) -> None:
             detail = f"{lane.lane_id}の担当の終了を確かめた。resume_laneで{lane.resume_phase}から再開する"
             work.lane_settled(lane.lane_id, ok=True, detail=detail, kind="pause_lane")
     else:
-        _close(work, lane, op)
+        _close(work, lane, op, found=detail)
 
 
-def _close(work: Work, lane: m.Lane, op: m.FinishLane, cleanup: str | None = None) -> None:
+def _close(work: Work, lane: m.Lane, op: m.FinishLane, cleanup: str | None = None, found: str = "") -> None:
     """レーンを閉じる。資源を残したレーンは所有登録が消えるまで番号を予約する。  pyfltr: allow-comment"""
     closed = m.ClosedLane(
         lane_id=lane.lane_id,
@@ -227,7 +227,7 @@ def _close(work: Work, lane: m.Lane, op: m.FinishLane, cleanup: str | None = Non
         retained=retained,
     )
     # 回収の終わりを待つのは打ち切りと、回収の途中で止まったレーンの再開だけである。  # pyfltr: allow-comment
-    done = "WIを受付へ戻した（成果を残すため資源は保持）"
+    done = found[:400] or "WIの所在を確かめた（成果を残すため資源は保持）"
     if op.outcome == "adopted":
         done = "資源を回収した" if cleanup is None else f"統合済み。資源の回収は保持し、後で再試行する: {cleanup[:200]}"
     work.lane_settled(lane.lane_id, ok=True, detail=f"{lane.lane_id}の担当を止め、{done}")

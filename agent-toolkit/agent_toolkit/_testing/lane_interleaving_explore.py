@@ -55,6 +55,10 @@ class Node:
     """返らない呼び出しで残る仕事と、返ったが周期がまだ畳み込んでいない仕事。  pyfltr: allow-comment"""
     overlap: bool = False
     """同じレーンの仕事が残る間に、そのレーンの次の操作を受け付けた。  pyfltr: allow-comment"""
+    judged: frozenset[tuple[str, str, str, str]] = frozenset()
+    """相が変わらない間に判断へ上申した止まり方（レーンの実体、原因、止まった相、障害の詳細）。  pyfltr: allow-comment"""
+    rejudged: bool = False
+    """同じ止まり方を、相が変わらないまま判断へ再び上申した。  pyfltr: allow-comment"""
 
 
 def step(node: Node, body: typing.Any, world: World | None = None, **budget: typing.Any) -> Node:
@@ -62,13 +66,34 @@ def step(node: Node, body: typing.Any, world: World | None = None, **budget: typ
     stepped = machine.step(node.state, event).state
     after = stepped.model_copy(update={"outbox": {}, "inflight": {}})
     world = world or node.world
+    judged, rejudged = _judged(node.judged, stepped)
     return dataclasses.replace(
         node,
         state=after,
         world=world,
         early_reply=node.early_reply or _early_reply(node.state, body, stepped, world),
+        judged=judged,
+        rejudged=node.rejudged or rejudged,
         **budget,
     )
+
+
+def _judged(
+    before: frozenset[tuple[str, str, str, str]], after: m.LoopState
+) -> tuple[frozenset[tuple[str, str, str, str]], bool]:
+    """相が変わらない間の上申を積み、同じ止まり方の2回目の判断を見つける（判断の失敗の再判断は除く）。  pyfltr: allow-comment"""
+    phases = {lane.uid: str(_phase(lane)) for lane in after.lanes.values()}
+    kept = {item for item in before if phases.get(item[0]) == item[2]}
+    again = False
+    for effect in after.outbox.values():
+        source = effect.input if isinstance(effect, m.StartJudgment) and effect.attempt == 1 else None
+        if not isinstance(source, m.EscalateInput) or source.problem.lane_id not in after.lanes:
+            continue
+        lane = after.lanes[source.problem.lane_id]
+        item = (lane.uid, source.problem.kind, str(_phase(lane)), source.problem.detail)
+        again = again or item in kept
+        kept.add(item)
+    return frozenset(kept), again
 
 
 def _early_reply(before: m.LoopState, body: typing.Any, after: m.LoopState, world: World) -> bool:
@@ -222,6 +247,11 @@ def _worker_events(node: Node) -> Iterator[tuple[str, Node]]:
                 continue
             world = copy.deepcopy(node.world)
             world.sessions[sid]["reported"].append(phase)
+            if phase == "integrated":
+                # 担当は統合とともにWIを採用する。後の打ち切りでも採用は戻らない。  # pyfltr: allow-comment
+                for name in world.wis[item["lane"]]:
+                    world.queue.pop(name, None)
+                    world.settled[name] = "adopted"
             if phase == "integrated" and flag:
                 world.integrated.add(item["lane"])
             contained = phase == "integrated" and flag
@@ -379,6 +409,8 @@ def _violation(node: Node) -> str | None:
             return "stopped-before-return"
     if node.overlap:
         return "one-job"
+    if node.rejudged:
+        return "judged-once"
     for lane_id, record in world.records.items():
         if not record["ready"] and any(item["lane"] == lane_id for item in world.sessions.values()):
             return "start-prepared"
@@ -476,6 +508,8 @@ def _key(node: Node) -> str:
                 for job in node.jobs
             ],
             node.overlap,
+            sorted(node.judged),
+            node.rejudged,
         ],
         sort_keys=True,
         default=list,
