@@ -135,6 +135,7 @@ def test_cache_restore_failure_is_reported_and_recovered_by_next_run(
     assert outcome.changed is False
     assert "plugin addと旧cacheの復旧に失敗" in caplog.text
     assert "injected restore failure" in caplog.text
+    assert "update-dotfiles logs" in caplog.text
     assert "表示された内容とパスをdotfilesの作者へ報告してください" in caplog.text
     assert not previous.exists()
 

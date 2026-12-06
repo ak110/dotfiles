@@ -26,12 +26,17 @@ from pytools._internal import (
 logger = logging.getLogger(__name__)
 CODEX_HOME = Path.home() / ".codex"
 _TIMEOUT = 60.0
+# 失敗の原因はCLIの出力の末尾にあるため、ログへ残す量を末尾から制限する。  # pyfltr: allow-comment
+_FAILURE_OUTPUT_LIMIT = 2000
 # nativeのoperation lock最大375秒、停止猶予最大300秒、強制終了確認10秒、起動30秒と応答の余裕。
 # https://github.com/openai/codex/tree/rust-v0.166.0/codex-rs/app-server-daemon
 _SAVED_CACHE_RETRY = (
     "次回のupdate-dotfilesが退避先から戻します。解消しない場合は退避先を変更せず、"
     "表示された内容とパスをdotfilesの作者へ報告してください。"
 )
+
+# 失敗の診断は非0終了・中断・起動失敗のどれでも`codex`の行として永続ログに残る。  # pyfltr: allow-comment
+_PLUGIN_ADD_DIAGNOSTIC = "原因はupdate-dotfiles logsで、`plugin add`を含む`codex`の行を確認してください。"
 
 _CODEX_PLUGIN_RESTART_NOTICE = post_apply_outcome.PostApplyNotice(
     message=(
@@ -54,8 +59,22 @@ _UNUSED_PLUGINS: tuple[str, ...] = ("compact-plus@compact-plus",)
 _MANAGED_PLUGINS: tuple[str, ...] = ("agent-basics", "agent-toolkit")
 
 
-def _codex_json(args: list[str]) -> dict[str, Any] | None:
+def _run(args: list[str]) -> subprocess.CompletedProcess[str] | None:
     result = common.run_subprocess([str(_CODEX_EXECUTABLE.get()), *args], timeout=_TIMEOUT, tag="codex")
+    if result is not None and result.returncode != 0:
+        # 呼び出し元の警告は失敗だけを伝えるため、Codexが示した原因をログへ残す。  # pyfltr: allow-comment
+        output = "\n".join(text.strip() for text in (result.stdout, result.stderr) if text and text.strip())
+        logger.info(
+            log_format.format_status(
+                "codex", f"exit {result.returncode}: {' '.join(args)}: {output[-_FAILURE_OUTPUT_LIMIT:] or '（出力なし）'}"
+            ),
+            extra=log_format.LOG_ONLY,
+        )
+    return result
+
+
+def _codex_json(args: list[str]) -> dict[str, Any] | None:
+    result = _run(args)
     if result is None or result.returncode != 0:
         return None
     try:
@@ -80,7 +99,7 @@ def _marketplace_of(plugin_id: str) -> str:
 
 
 def _command(args: list[str]) -> bool:
-    result = common.run_subprocess([str(_CODEX_EXECUTABLE.get()), *args], timeout=_TIMEOUT, tag="codex")
+    result = _run(args)
     return result is not None and result.returncode == 0
 
 
@@ -347,9 +366,10 @@ def _sync_local_plugin(
                 codex_plugin_cache.restore_plugin_caches(cache_root, saved_root, installed_version=None, rollback=True)
             except OSError as error:
                 raise RuntimeError(
-                    f"Codex plugin addと旧cacheの復旧に失敗。退避先を保持: {saved_root}: {error}。{_SAVED_CACHE_RETRY}"
+                    f"Codex plugin addと旧cacheの復旧に失敗。退避先を保持: {saved_root}: {error}。"
+                    f"{_PLUGIN_ADD_DIAGNOSTIC}{_SAVED_CACHE_RETRY}"
                 ) from error
-            raise RuntimeError("Codex plugin addに失敗")
+            raise RuntimeError(f"Codex plugin addに失敗。{_PLUGIN_ADD_DIAGNOSTIC}")
         try:
             new_cache = cache_root / version
             if not toolkit_plugin and not any(path.is_file() for path in (new_cache / "skills").glob("*/SKILL.md")):
