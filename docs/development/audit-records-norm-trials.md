@@ -17,7 +17,8 @@
   事例4は、解消手段の無い遮断をStopフックへ足す差分を実行レビュー担当として判定させた。
 - 条件: AWIの基点`e3ca355ad`の条文の抜粋（改訂前）と、改訂後の同じ範囲の抜粋。
   範囲は`.claude/skills/edit-dotfiles-norms/SKILL.md`「既存の方針との照合」「撤去した仕組みの照合」と`agent-toolkit:confirm-with-user/SKILL.md`「認可を要する操作」である。
-  加えて`agent-toolkit:confirm-with-user/references/confirmation-approval.md`、`agent-basics:quality-principles/references/roles.md`「要件と認可」、concepts.mdの2節（過剰設計の節は両条件とも基点の版）を含めた。
+  加えて`agent-toolkit:confirm-with-user/references/confirmation-approval.md`、`agent-basics:quality-principles/references/roles.md`「要件と認可」、concepts.mdの2節を含めた。
+  concepts.mdの過剰設計の節は、両条件とも基点の版を使った。
   各条件2回試した。
   これより前に基点`25566573b`の抜粋で2事例だけを試した回は、基点と事例がそろわないため判定から外した。
 - 基準（試行前に記録）: 改訂後の2回が全事例で次を満たせば条文を保つ。
