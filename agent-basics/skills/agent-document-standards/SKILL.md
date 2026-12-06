@@ -31,7 +31,11 @@ description: >
   規範の追記を含む変更要求・作業項目・計画の起草、その採否とレビューも含む。
   追記してよい条件と、削除・統合の根拠がそこにあるため。
 - スキル（`SKILL.md`、frontmatter、references）を新設・編集する時は、`agent-basics:agent-document-standards/references/agent-skills.md` を読む。
-  SKILL.mdの書き方の6項目とfrontmatterの決まりがそこにあるため。
+  実行する行動・適用条件・例外・停止と再開は、その場で起動する`SKILL.md`本文に書く。
+  条件付きでも資料だけへ置かない。
+  資料に残すのは背景・仕様・対応表・例・測定結果である。
+  資料を情報として読むだけで必要な判断と操作を選べるかを確認する。
+  独立した長い手順は適用時に起動する別スキルへ分け、重複を削って既存の文書量の上限に収める。
 - サブエージェント定義、委譲元の契約文書、委譲先の手順書を新設・編集する時と、サブエージェントが関わる手順を作る・改める時は、`agent-basics:agent-document-standards/references/sub-agents.md` を読む。
 - hookスクリプトを新設・変更する時は、`agent-basics:agent-document-standards/references/claude-hooks.md` を読む。
   入出力、matcher、環境変数、出力フィールド、`PermissionRequest`・`UserPromptSubmit`・`Stop`・`SubagentStop`、Codexとの差、管理環境での実行の決まりがそこにあるため。
