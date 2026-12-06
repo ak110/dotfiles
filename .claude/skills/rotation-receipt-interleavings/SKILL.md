@@ -1,5 +1,5 @@
 ---
-verified-digest: ef44920420791109f7df26d5af8f88e324e00e2e6ba6f089470aade91a9a2d04
+verified-digest: a06c28f12d17d7c22cca89afd38afed3c3e8d1e467ff19f184b407f543b55c2d
 name: rotation-receipt-interleavings
 user-invocable: false
 description: >
@@ -45,6 +45,20 @@ uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_agents_server/{agents_w
 旧判定による正当な所有者の拒否、受理済み予約の置換を、それぞれ対応する性質違反として検出する。
 宛先ごとに記録を持つ旧設計（`per-recipient-journal`）と、記録のロックで移譲と確定を直列化しない変更（`unlocked`）は、停止の無い重複（`once-unless-crashed`）として検出する。
 所有を確かめ直さずに前任が出力する変更、出力の前に記録する変更、記録の前に原本を消す変更は、所有者へ案内せず読めもしない結果（`lost`）として検出する。
+
+## 性質と害
+
+`rotation_receipt_model_test.py`の`_contract`が、到達した全状態の全遷移で判定する。
+
+| 性質 | 覆う害 |
+| --- | --- |
+| `owner`: 予約は現在の所有者か正当な後続系列にだけ許し、それ以外は拒否する | 正当な所有者が拒否されて後任が起動しないか、所有していない担当が後任を作る |
+| `one-successor`: 同じ前任への予約は1つに限り、受理済みの予約を置き換えない | 同じ前任に後任が複数でき、処置が重なる |
+| `lost`: 公開した結果は、現在の所有者へ1回以上案内するか、現在の所有者が読める待ち行列に残す | 案内の前に結果を失い、処置できない |
+| `once-unless-crashed`: 同じ結果の2回目以降の案内（所有を失った待機の出力を含む）は、出力の後・記録の前に止まった待機がある順序に限る | 同じ結果に処置を重ねる |
+
+照会が状態を変えないことと、終了した子を実行中と答えないことは、モデルの照会の定義から必ず真になり、実装の誤りを検出できないため性質に数えない。
+照会の前後で所有が変わらないことは`delegation_ownership_test.py`の実操作試験が確かめ、終了状態の報告はセッションの状態を扱う通常の試験（`manager_registry_test.py`など）が扱う。
 
 ## 実装との対応
 
