@@ -51,8 +51,6 @@ def test_verify_command_applies_requested_timeout(
         result = json.loads(capsys.readouterr().out)
         saved = json.loads(pathlib.Path(result["record_path"]).read_text(encoding="utf-8"))
         assert saved["timed_out"] is (expected == 124)
-        # pyfltr: allow-comment -- 変更の無い作業ツリーでは空の一覧を標準出力へ繰り返さず、記録にだけ残す。
-        assert "git_status" not in result and saved["git_status"] == []
 
 
 @pytest.mark.parametrize("name", ["local.conf", "data/.pytest_cache/local.conf"])

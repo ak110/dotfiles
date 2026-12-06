@@ -18,7 +18,6 @@ COMPLETION_DELEGATION_UNAVAILABLE = NoticeText(
 )
 PROGRESS_SELF_CHECK_MAIN = (
     "通知時刻は点検結果ではない。完成条件の根拠と残工程を照合し、差があれば記録を更新して未達と処置を報告してください。"
-    "差が無い時も、照合した対象と方法を1行で報告してください。"
 )
 
 # 進捗、委譲の待機と観測  # pyfltr: allow-comment

@@ -635,8 +635,7 @@ def main() -> int:
 
 def _print_result(observed: dict[str, Any], *, reused_from: pathlib.Path | None = None) -> None:
     fields = ("record_path", "git_head", "git_status", "stdout_path", "stderr_path", "wrapper_exit_code", "failure")
-    # pyfltr: allow-comment -- 変更の無い作業ツリーの空一覧は既定値として省き、変更がある時と取得できない時だけ示す。
-    result = {key: observed[key] for key in fields if not (key == "git_status" and observed[key] == [])}
+    result = {key: observed[key] for key in fields}
     if reused_from is not None:
         result["reused_from"] = str(reused_from)
     print(json.dumps(result, ensure_ascii=False))
