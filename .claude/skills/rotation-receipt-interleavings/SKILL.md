@@ -1,5 +1,5 @@
 ---
-verified-digest: e84ccc93b2fc0b94a5be09b7f547aa8fff63d842dd110bbaa9e8c3eb6d51c2e4
+verified-digest: 5052e577ec2db830912be6cad6eb5dfb6a14cd681228369064654f522635090c
 name: rotation-receipt-interleavings
 user-invocable: false
 description: >
@@ -55,6 +55,7 @@ uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_agents_server/{agents_w
 - 結果の読み取り、案内、記録: `agents_wait`は未案内の項目を`retained_results.peek_result`・`notice_inbox.read_notices`で待ち行列に置いたまま読む。
   本文ファイルを書いてから`wait_journal.locked`で待ち行列のrootの記録をロックし、`wait_origins.may_collect`で所有を確かめ直して出力し、`wait_journal.Writer.flush`で鍵を追記する。
   ロックの外で`retire_result`・`consume_notices`で原本を消す。
+  出力する行へ足す待機対象の件数（`_Route.activity_summary`）は、同じロックの区間で所有表と状態ファイルを読むだけで、所有の確認・記録・原本の削除の順序を変えない。
   移譲で引き取った子の未案内の項目は移譲前の経路に残り、後任はその経路と同じrootの記録を読む。
   `delegation_ownership.move`は同じ記録のロックの下で所有表を書き換える。
   記録に鍵（終了回、通知、API再試行）がある原本は、案内せずに消すだけにする。
