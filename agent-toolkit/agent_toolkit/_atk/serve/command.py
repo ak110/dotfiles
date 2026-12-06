@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import importlib
 import pathlib
+import sys
 from typing import TYPE_CHECKING
 
 from agent_toolkit._atk import cli_support as _cli_support
@@ -67,7 +68,14 @@ def _notify(args: argparse.Namespace) -> int:
     except ValueError as error:
         _cli_support.report_rejected(args, error)
         return 1
-    print(f"Web Pushを{delivered}台の端末へ送った" if delivered else "Web Pushを購読した端末が無いため送らなかった")
+    if delivered.failed:
+        print(f"Web Pushを購読した{delivered.subscribed}台の端末のどれにも送れなかった", file=sys.stderr)
+        return 1
+    print(
+        f"Web Pushを{delivered.delivered}/{delivered.subscribed}台の端末へ送った"
+        if delivered.subscribed
+        else "Web Pushを購読した端末が無いため送らなかった"
+    )
     return 0
 
 

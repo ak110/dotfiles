@@ -1,6 +1,6 @@
 """統括画面の発話を、process-loopの歴代の統括の記録から新しい側のページ単位で読む。  pyfltr: allow-comment
 
-歴代の統括は監督の`orchestrators.jsonl`（1行1世代）にあり、各世代の記録はセッションの記録の探索で引く。
+歴代の統括は監督の`state.json`の`orchestrators`（採用と同じ1回の保存で書く）にあり、各世代の記録はセッションの記録の探索で引く。
 ページの位置は（世代の番号, 記録内のバイト位置）の組で、記録は追記だけなので後から読んでも同じ発話を指す。
 1ページは指定の位置より前を末尾から逆向きに読み、必要な世代の必要な範囲だけを読む。
 発話の形はセッション画面の詳細のイベントと同じにし、画面は同じ部品で描画する。
@@ -24,7 +24,6 @@ from agent_toolkit._atk.loop import runner
 from agent_toolkit._atk.serve.sessions_models import SessionsContext
 from agent_toolkit._atk.serve.shell_routes import json_no_store, no_store, render_index, safe_base_path, with_assistant_html
 from agent_toolkit._atk.serve.wi_operations import WebApiInputError
-from agent_toolkit._common import json_lines
 from agent_toolkit._common.session_record_paths import find_session_record
 
 PAGE_LIMIT = 200
@@ -62,16 +61,15 @@ class Page:
 def generations(directory: pathlib.Path) -> list[tuple[int, str]]:
     """歴代の統括の（世代の番号, 会話ID）を古い順に返す。  pyfltr: allow-comment"""
     try:
-        lines = json_lines.split_lines((directory / "orchestrators.jsonl").read_text(encoding="utf-8"))
-    except OSError:
+        state = json.loads((directory / "state.json").read_text(encoding="utf-8"))
+    except OSError, ValueError:
         return []
+    records = state.get("orchestrators") if isinstance(state, dict) else None
     found: dict[int, str] = {}
-    for line in lines:
-        try:
-            value = json.loads(line)
-            number, session_id = value["generation"], value["session_id"]
-        except ValueError, KeyError, TypeError:
+    for value in records if isinstance(records, list) else []:
+        if not isinstance(value, dict):
             continue
+        number, session_id = value.get("generation"), value.get("session_id")
         if isinstance(number, int) and isinstance(session_id, str):
             found[number] = session_id
     return sorted(found.items())

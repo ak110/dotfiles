@@ -90,13 +90,12 @@ def _setup(tmp_path: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]:
     supervisor = tmp_path / "supervisor"
     supervisor.mkdir()
     history = [(1, _CLAUDE[0]), (2, _CODEX), (3, _CLAUDE[1])]
-    (supervisor / "orchestrators.jsonl").write_text(
-        "".join(
-            json.dumps({"generation": number, "session_id": session, "started_at": 0, "reason": "起動", "predecessor": None})
-            + "\n"
-            for number, session in history
-        ),
-        encoding="utf-8",
+    orchestrators = [
+        {"generation": number, "session_id": session, "started_at": 0, "reason": "起動", "predecessor": None}
+        for number, session in history
+    ]
+    (supervisor / "state.json").write_text(
+        json.dumps({"supervisor_id": "supervisor", "orchestrators": orchestrators}), encoding="utf-8"
     )
     _write(tmp_path / "claude" / "projects" / "-orch" / f"{_CLAUDE[0]}.jsonl", _claude_lines("g1", 5))
     _write(

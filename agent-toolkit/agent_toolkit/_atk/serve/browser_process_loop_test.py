@@ -55,8 +55,8 @@ def _write_orchestrators(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
         record = tmp_path / "claude" / "projects" / "-orchestrator" / f"{session_id}.jsonl"
         record.parent.mkdir(parents=True, exist_ok=True)
         record.write_text("".join(json.dumps(line, ensure_ascii=False) + "\n" for line in lines), encoding="utf-8")
-    (supervisor / "orchestrators.jsonl").write_text(
-        "".join(json.dumps(entry, ensure_ascii=False) + "\n" for entry in history), encoding="utf-8"
+    (supervisor / "state.json").write_text(
+        json.dumps({"supervisor_id": "supervisor", "orchestrators": history}, ensure_ascii=False), encoding="utf-8"
     )
     if running:
         identity = ProcessIdentity.of(os.getpid())
@@ -129,6 +129,32 @@ async def test_new_utterances_appear_while_screen_is_open(
         await page.clock.fast_forward(11_000)
         await expect(events.last).to_contain_text("後から足した応答")
         await expect(events.last).to_be_in_viewport()
+
+
+@pytest.mark.cpu_limit(1.0, reason="空の表示から数百件の発話を読み、上へのスクロールで先頭まで読み足す")
+@pytest.mark.asyncio(loop_scope="session")
+async def test_utterances_arriving_after_an_empty_screen_can_be_read_to_the_first(
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    texts = _write_orchestrators(tmp_path, monkeypatch, running=True)
+    state = tmp_path / "state" / "agent-toolkit" / "process-loop" / "supervisor" / "state.json"
+    saved = state.read_text(encoding="utf-8")
+    state.unlink()
+    expect = playwright.async_api.expect
+    async with _serve(_app(tmp_path), browser) as (_context, page, port):
+        await page.clock.install()
+        await page.goto(f"http://127.0.0.1:{port}/process-loop")
+        await expect(page.locator("#process-loop-transcript")).to_contain_text("統括の発話はまだありません。")
+        state.write_text(saved, encoding="utf-8")
+        await page.clock.fast_forward(11_000)
+        events = page.locator("#process-loop-transcript > .event")
+        await expect(events.last).to_contain_text(texts[-1])
+        for _ in range(20):
+            if await events.count() == len(texts):
+                break
+            await page.locator("#process-loop-app").evaluate("element => { element.scrollTop = 0; }")
+            await page.wait_for_timeout(100)
+        assert await events.locator(".markdown-body, pre").all_inner_texts() == texts
 
 
 @pytest.mark.asyncio(loop_scope="session")

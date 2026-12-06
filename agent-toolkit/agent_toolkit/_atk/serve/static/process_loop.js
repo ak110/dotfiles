@@ -115,8 +115,9 @@ async function refresh() {
     stopped.hidden = page.running;
     const fresh = page.events.filter(event => isNewer(event.position));
     if (!fresh.length) return;
-    // 前回から読み足しの件数を超えて増えた時は、間を欠かさないよう最新のページから読み直す。  // pyfltr: allow-comment
-    if (fresh.length === page.events.length && newest && page.before) {
+    // 空の表示から初めて発話が届いた時と、前回から読み足しの件数を超えて増えた時は、  // pyfltr: allow-comment
+    // 初回と同じく最新のページから読み直し、古い側を読む位置を保存する。  // pyfltr: allow-comment
+    if (!newest || (fresh.length === page.events.length && page.before)) {
       void loadLatest();
       return;
     }

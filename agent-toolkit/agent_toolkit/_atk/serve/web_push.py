@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import contextlib
+import dataclasses
 import hashlib
 import json
 import logging
@@ -196,18 +197,21 @@ class WebPush:
             return False
         return True
 
-    def notify(self, title: str, url: str) -> int:
+    def notify(self, title: str, url: str) -> Delivery:
         # 題名はロック画面にも出るため、呼び出し元は報告の中身を入れない。 pyfltr: allow-comment
         payload = json.dumps({"title": title, "body": "", "url": url}, ensure_ascii=False)
         with self.lock:
             subscriptions = self._subscriptions()
-        delivered = 0
+        subscribed = delivered = 0
         for endpoint, subscription in subscriptions.items():
             try:
-                delivered += bool(self._deliver(endpoint, subscription, payload))
+                outcome = self._deliver(endpoint, subscription, payload)
             except Exception:  # noqa: BLE001
                 _LOGGER.warning("Web Pushの送信に失敗しました")
-        return delivered
+                outcome = False
+            subscribed += outcome is not None
+            delivered += bool(outcome)
+        return Delivery(subscribed, delivered)
 
     def scan(self, entries: list[dict]) -> None:
         with self.scan_lock:
@@ -271,8 +275,20 @@ def screen_url(path: str) -> str:
     return "." + path
 
 
-def send(title: str, path: str) -> int:
-    """購読済みの全端末へ題名と画面のパスを送り、届いた端末の数を返す。  pyfltr: allow-comment"""
+@dataclasses.dataclass(frozen=True)
+class Delivery:
+    subscribed: int
+    """送信を試みた購読の数。0なら購読した端末が無い。  pyfltr: allow-comment"""
+    delivered: int
+
+    @property
+    def failed(self) -> bool:
+        """購読した端末があり、どれにも届かなかった。  pyfltr: allow-comment"""
+        return self.subscribed > 0 and self.delivered == 0
+
+
+def send(title: str, path: str) -> Delivery:
+    """購読済みの全端末へ題名と画面のパスを送り、購読の数と届いた端末の数を返す。  pyfltr: allow-comment"""
     return WebPush(default_directory()).notify(title, screen_url(path))
 
 

@@ -148,7 +148,8 @@ class AgentsOperations:
         try:
             from agent_toolkit._atk.serve import web_push  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
 
-            web_push.send(title, "/process-loop")
+            if web_push.send(title, "/process-loop").failed:
+                print("通知を購読したどの端末にも送れない", flush=True)
         except Exception as error:  # noqa: BLE001  # pylint: disable=broad-exception-caught
             print(f"通知を送れない: {error}", flush=True)
 
