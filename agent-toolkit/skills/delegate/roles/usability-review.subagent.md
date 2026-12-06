@@ -14,8 +14,6 @@ required_inputs:
 optional_inputs:
 - レーン識別子
 writes_worktree: true
-startup_documents:
-- agent-basics:review-standards/references/reviewer-usability.md
 ---
 
 # ユーザビリティレビュータスク
@@ -23,7 +21,7 @@ startup_documents:
 この担当は、実装と独立して変更画面を描画・操作し、ユーザーが通常の入口から作業を終えられるかを判定して、判定と観測証拠を委譲元へ返す。
 実装者が気付きにくい使いにくさを公開の前に見つけるためにある。
 採否と修正は委譲元と実装側が行う。
-review-standardsを起動し、起動本文に届く`agent-basics:review-standards/references/reviewer-usability.md`（以下、基準）で判定する。
+review-standardsを起動し、その本文（以下、基準）で判定する。
 
 ## 入力
 

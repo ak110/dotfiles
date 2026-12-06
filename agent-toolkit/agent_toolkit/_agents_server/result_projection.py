@@ -23,7 +23,7 @@ REVIEW_LABEL_SUFFIX = "-review"
 
 REVIEW_RESULT_NEXT_ACTION = (
     "レビュー結果を受領しました。採否を確定する前に`agent-basics:review-standards`を起動し、"
-    "`agent-basics:review-standards/references/reviewee.md`に従ってください。"
+    "`agent-basics:review-standards/SKILL.md`「レビューイーの採否と修正」に従ってください。"
     "見送りの根拠にする場合は、合意を示すユーザー発話を特定してください。"
 )
 
@@ -35,6 +35,7 @@ READER_FIT_REVIEW_RESULT_NEXT_ACTION = (
 )
 
 _REVIEW_STANDARDS_DOCUMENT = "agent-basics:review-standards/SKILL.md"
+# 移設前の結果に保存された読込要件を受領案内として扱うため、旧資料も集合に残す。
 _REVIEWEE_DOCUMENT = "agent-basics:review-standards/references/reviewee.md"
 _READER_FIT_RECEIPT_DOCUMENT = "agent-toolkit:delegate/roles/reader-fit-review.parent.md#「受領」"
 _REVIEW_RECEIPT_DOCUMENTS = frozenset((_REVIEW_STANDARDS_DOCUMENT, _REVIEWEE_DOCUMENT, _READER_FIT_RECEIPT_DOCUMENT))
@@ -49,9 +50,9 @@ _LEGACY_REVIEW_RECEIPT = (
 FULL_REVIEW_RECEIPT_ACTIONS = frozenset(
     (REVIEW_RESULT_NEXT_ACTION, READER_FIT_REVIEW_RESULT_NEXT_ACTION, *_LEGACY_REVIEW_RECEIPT)
 )
-_LANE_RECEIPT_DOCUMENT = "agent-toolkit:process-wi/references/integration.md"
+_LANE_RECEIPT_DOCUMENT = "agent-toolkit:process-wi/SKILL.md"
 _LANE_RECEIPT_ACTION = (
-    "`agent-toolkit:process-wi/references/integration.md`を読み、"
+    "`agent-toolkit:process-wi/SKILL.md`「レーンの統合」を読み、"
     "担当の結論が原要求・証拠・現行の方針に合うか確かめてから受理・報告する。"
 )
 
@@ -168,7 +169,7 @@ def result_guidance(result: Mapping[str, Any], label: str | None) -> list[tuple[
                 READER_FIT_REVIEW_RESULT_NEXT_ACTION if reader_fit else REVIEW_RESULT_NEXT_ACTION,
                 (
                     _REVIEW_STANDARDS_DOCUMENT,
-                    _READER_FIT_RECEIPT_DOCUMENT if reader_fit else _REVIEWEE_DOCUMENT,
+                    *((_READER_FIT_RECEIPT_DOCUMENT,) if reader_fit else ()),
                 ),
             )
         )

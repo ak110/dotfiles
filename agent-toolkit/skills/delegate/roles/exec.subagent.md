@@ -65,7 +65,7 @@ continuations:
   - 完成条件証拠
 startup_documents:
 - agent-toolkit:delegate/references/exec-lane-contract.md
-- document: agent-toolkit:process-wi/references/lane-execution.md
+- document: agent-toolkit:process-wi/SKILL.md
   when:
     担当種別: レーン担当
 ---
@@ -78,11 +78,11 @@ startup_documents:
 
 ## 読込表
 
-`レーン担当`は起動時に届く`agent-toolkit:process-wi/references/lane-execution.md`の工程に従い、他の資料は次の時に読む。
+`レーン担当`は起動時に届く`agent-toolkit:process-wi/SKILL.md`の「レーン担当の不変条件」から「single-laneでの読み替え」までに従い、他の資料は次の時に読む。
 
 - `実装担当`、`レビュー修正担当`、`CI修正担当`が実装か修正を始める前は、`agent-toolkit:process-wi/SKILL.md`「3. 実装」を読む。
-- レビュー指摘を直す前は`agent-toolkit:exec-review/references/review-fix.md`の全文を読む。
-  `CI修正担当`が`CI記録`の失敗を直す前は、同書「担当種別ごとの修正」と`agent-toolkit:process-wi/SKILL.md`「CI修正」を読む。
+- レビュー指摘を直す前は`agent-toolkit:exec-review/SKILL.md`「担当種別ごとの修正」と、返却の書式を持つ`agent-toolkit:exec-review/references/review-fix.md`を読む。
+  `CI修正担当`が`CI記録`の失敗を直す前は、`agent-toolkit:exec-review/SKILL.md`「担当種別ごとの修正」と`agent-toolkit:process-wi/SKILL.md`「CI修正」を読む。
 - 変更範囲の検証が失敗した時は、`agent-toolkit:process-wi/SKILL.md`「回復で成り立たせること」を読む。
 - 統合入力を確定する時と統合指示を受けた時は、`agent-toolkit:delegate/roles/lane-integration.subagent.md`を全文読む。
 

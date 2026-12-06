@@ -79,9 +79,11 @@ frontmatterに`merge_branch`を持つマージ用AWIは、implementの「マー�
 - 実行中の原子的な工程は終えるか取り消し、新しい工程と担当は起動しない。
   起動済みの担当には一時停止を伝え、終了結果を回収してから解放する。
 - 一時停止のためだけに、push、PRの作成、WIの状態の変更、資源を回収しない。
-- 未統合の差分は各担当のworktreeとブランチに残し、再開の記録を`agent-toolkit:work-contract/references/continuing-work.md`に従って会話の外へ書く。
+- 未統合の差分は各担当のworktreeとブランチに残し、再開の記録を`agent-toolkit:work-contract/SKILL.md`「引き継ぎ記録」に従って会話の外へ書く。
 
 ## 選定
+
+メイン・統括が担う選定工程は、本節から「all-repos」までに従う。
 
 - 候補は所要時間の目標にかかわらず全件選ぶ。
   3時間は配分と工程改善の目標であり、対象の選定・省略・次回送りに使わない。

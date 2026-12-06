@@ -63,7 +63,7 @@ VERIFICATION_NOTICE_BODY = (
 )
 _UNDERSTAND_UTTERANCE_BODY = (
     "調査より先に「発話の理解」を伝えてください。"
-    "送達は`agent-toolkit:confirm-with-user/SKILL.md`「手段の選択」に従ってください。"
+    "送達は`agent-toolkit:confirm-with-user`「手段の選択」に従ってください。"
 )
 UNDERSTAND_UTTERANCE = NoticeText(_UNDERSTAND_UTTERANCE_BODY)
 # 自由記述の検証の要否は発話の文面から選別せず、受領側が現物と比べて決める。  pyfltr: allow-comment
@@ -353,7 +353,7 @@ ASSEMBLY: dict[str, str] = {
     "工程7）。保留を解いた`source: implement`のAWI: {released}",
     # 実装の結果と巡回  # pyfltr: allow-comment
     "WI_QUEUE_CHANGES_BODY": "WIキューに変化があった: ",
-    "WI_QUEUE_CHANGES_BODY_2": "。`agent-toolkit:process-wi/references/orchestration.md`に従って選"
+    "WI_QUEUE_CHANGES_BODY_2": "。`agent-toolkit:process-wi/SKILL.md`「処理中の取り込みと追加」に従って選"
     "定へ加えるかを判断してください。",
     "IMPROVEMENT_CATEGORY_VALUE": "不要",
     "IMPROVEMENT_CATEGORY_VALUE_2": "<理由>",

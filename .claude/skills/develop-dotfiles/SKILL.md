@@ -131,7 +131,7 @@ WIの選定はprocess-wiが担う。
 
 ## テスト配置
 
-テストの要否は`agent-basics:testing-standards/references/testing.md`、期待値の出所と検証単位は`agent-basics:testing-standards/references/testing-design.md`に従う。
+テストの要否は`agent-basics:testing-standards/SKILL.md`、期待値の出所と検証単位は同書「検証単位の選定」に従う。
 
 - テストは対象の近くに置く。
   Pythonモジュールの単体テストは同じディレクトリの`<name>_test.py`とし、文書・設定・スクリプトの実物を読むテストは、そのファイルと同じディレクトリか、対象群を包含する最も近い上位ディレクトリに置く。

@@ -109,7 +109,7 @@ Codexの組み込みの委譲機能で起動された担当は、作業の前に
 
 - 割当範囲と書き込み所有権を守り、担当外の差分は保持する。
 - エージェント向け文書（`AGENTS.md`、`CLAUDE.md`、`.claude/rules/`、`agent-toolkit/`配下）の編集・新設・移動は、依頼文か追送（`process-wi`の内部担当は割当内のWI）で名指しされたファイルに限る。
-  `process-wi`のレーン担当は、担当WIに直接必要な追随を`agent-toolkit:process-wi/references/lane-execution.md`に従って判断する。
+  `process-wi`のレーン担当は、担当WIに直接必要な追随を`agent-toolkit:process-wi/SKILL.md`「レーン担当の工程」に従って判断する。
 - Git作業ツリーの外にあるユーザーの認証情報ファイル（`~/.aws/credentials`など）は元の場所で参照し、複製、移動、別の領域への保存をしない（認証が通常の手順で成立しなければ委譲元へ差し戻す）。
 - 同じリポジトリのworktreeを準備する時は、Git管理外の実行の前提ファイル（`.env`など）を同じ相対パスへ複製してよい（`git -C <複製先> worktree list`で同じリポジトリと確かめ、作成時に`.worktreeinclude`を処理する環境では自動の複製を使う）。
 - 変更の退避には一時的なcommitを使い、`git stash`を使わない（一覧を全worktreeと他のセッションが共有するため）。
@@ -148,7 +148,7 @@ Codexの組み込みの委譲機能で起動された担当は、作業の前に
 ### 書込
 
 あなたは内容が確定した文章の起草と小規模で定型的な書き込みの担当であり、依頼に従って指定の保存先へ書き込む。
-書く前に`agent-basics:coding-standards/references/file-editing.md`と参照ファイルを読む。
+書く前に`agent-basics:coding-standards/SKILL.md`「ファイル更新時の編集ツールの前提」、`agent-basics:coding-standards/references/file-editing.md`と参照ファイルを読む。
 設計・調査・安全性の判断や要件の具体化が要る箇所と、参照の不足や仕様との矛盾は、推測で補わずに委譲元へ返す。
 commit、push、ファイルの削除、依存の変更、外部への公開、作業ディレクトリの外への書き込みはしない。
 

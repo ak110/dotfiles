@@ -39,7 +39,7 @@ Claudeの軽量起動explore・write・shellは全て`disallowed_tools=["Skill"]
 観点・評価軸・判定基準の選定と新しい候補の案出し、走査が返した候補の判定と結論の統合は委譲元の`execute`担当自身が行い、そのための調査を`execute`の`explore`へ渡さない。
 走査と案出しが混在する依頼も全体を`execute`にせず、読み取り・走査を分けて軽量段位へ渡す。
 軽量側の候補では判断材料が不足する中規模の読み取り・要約・走査は`chores`を指定する。
-現行の工程選択は[工程別モデル設定](../../agent-toolkit/skills/delegate/references/model-settings.md#工程別モデル設定)が定める。
+現行の工程選択は[工程別モデル設定](../../agent-toolkit/skills/delegate/SKILL.md#工程別モデル設定)が定める。
 2026年11月1日のユーザーの発話では当時の `execute` を所定の役割に限った。
 計画起草や調査のために上位段位の担当を追加すると、費用が増えたことが契機だった。
 2026年10月24日のユーザーの発話により、それまでの「判定を含む調査は`explore`でも`execute`を明示する」規定を改めた。

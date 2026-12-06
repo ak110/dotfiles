@@ -75,8 +75,8 @@ commitを示す成果物は`agent-toolkit:commit-changes/references/git-identifi
 種別がエージェント向け文書か委譲関連文書なら、委譲元と委譲先の手順が混在せず、委譲先の分岐条件が委譲先から観測できる事象（委譲元の内部名称やコンテキストを含めて確かめる）だけでできており、読み手が登場する役割と自分の役割を区別できることも判定する。
 種別が質問への回答なら、各質問へ個別に直接答え、冒頭で触れた説明が本文に実在し、質問者が知らない内部の呼称を説明なしに使っていないことを判定する。
 種別がWIのユーザー向け記述（AWIのタイトルとH1直下、UWIの冒頭）なら、基準が前提とする知識を持つユーザーを読者とする。
-判定の前に`agent-toolkit:draft-wi/references/wi-drafting-inputs.md`の「ユーザーが読む部分の合格基準」（合否）を読む。
-内容の定義元として、AWIは`agent-toolkit:draft-wi/references/awi-body.md`の「節の構成と分担」、UWIは`agent-toolkit:draft-wi/SKILL.md`の「構成」も読む。
+判定の前に`agent-toolkit:draft-wi/SKILL.md`の「ユーザーが読む部分の合格基準」（合否）を読む。
+内容の定義元として、AWIは`agent-toolkit:draft-wi/SKILL.md`の「節の構成と分担」、UWIは`agent-toolkit:draft-wi/SKILL.md`の「構成」も読む。
 対象部分だけから判定し、説明の足りない表現と多義的な用語を漏れなく指摘する。
 
 判定と証拠はファイルごとに保ち、他のファイルの情報で対象本文の不足を補って合格にしない。

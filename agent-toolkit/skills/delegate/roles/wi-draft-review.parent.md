@@ -10,7 +10,7 @@ WIを起草する作成主体は、保存前に独立した担当へ原稿を読
 
 - 起動の要否は、draft-wiの「直接起草と独立した検収の選択」で決める。
 - `add-awi-by-user`のメインは、その条件によらず各原稿を初回に独立した担当へレビューさせる。
-  返却の検収の前に`agent-toolkit:intake-request/references/omission-check.md`を読み、考慮漏れの全類型を確かめる。
+  返却の検収の前に`agent-toolkit:intake-request/SKILL.md`「点検類型」を読み、考慮漏れの全類型を確かめる。
 - 付随型は、WI投入担当の委譲元がdelegateの「原稿の検収」で検収する。
 
 ## 入力

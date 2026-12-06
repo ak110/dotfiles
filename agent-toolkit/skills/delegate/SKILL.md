@@ -78,7 +78,7 @@ Claude Codeの`Agent`経由で入口が案内だけの場合は、SubagentStart�
   依頼文には`agent-toolkit:delegate/references/subagent.md`と役割文書の絶対パスを書き、役割文書を指定する時は会話を引き継がない形（Codexでは`fork_turns: "none"`）で起動する。
 - Claude Codeの組み込みの`web-fetch`は、直接の`WebFetch`を持たない会話でWebページを読む標準の手段とする。
 - 起動時の候補の切り替えはサーバーに任せ、実行中の担当を経過時間や無応答の長さだけで置き換えない。
-- 認可の範囲でCodex CLIを直接使う時は`agent-toolkit:delegate/references/delegation-recovery.md`の非対話の直接起動に従う。
+- 認可の範囲でCodex CLIを直接使う時は本書「Codex CLIの非対話の直接起動」に従う。
 
 ### 会話を引き継ぐ委譲
 
@@ -329,7 +329,7 @@ MCPサーバーの再起動後と、`show`が`ownership: owner_lost`を示した
 
 - `awaiting_reply`行は返却の理由にならない。
   返信を意図して保留する時は、work-contractの「引き継ぎ記録」に理由と再開条件を書く。
-- 終了行は`agent-toolkit:delegate/references/delegation-receiving.md`で受領し、本文を読み直す時と他の担当へ渡す時は`agent_message_path`を使う。
+- 終了行は本書「委譲の受領と検収」で受領し、本文を読み直す時と他の担当へ渡す時は`agent_message_path`を使う。
 - `notices`の通知は本文を保持し、終了行が無ければ同じターンで再発行する。
   `助言依頼:`で始まる通知は本書「助言の依頼と応答」、所有を引き取った子の通知と結果は`agent-toolkit:delegate/references/delegation-recovery.md`で扱う。
   処置済みの通知の再表示と確かめられた時と、要否が分からない時は処置を繰り返さない。

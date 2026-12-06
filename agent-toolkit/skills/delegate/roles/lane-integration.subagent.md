@@ -19,7 +19,7 @@ writes_worktree: true
 
 レーン統合は、レーンの成果を検収済みの状態で基準のブランチへ届け、計画とWIの採否を実際の成果と一致させるためにある。
 この担当は実装したレーンのthreadのまま、採否によらず統合、計画の最終化、AWIの採否をそろえ、pushと公開は委譲元に任せる。
-統合の前に`agent-toolkit:process-wi/references/integration.md`（統合の手順）を全文読み、引数、manifest、再開の分岐は`atk lane integrate --help`で確かめる。
+統合の前に`agent-toolkit:process-wi/SKILL.md`「レーンの統合」（統合の手順）と`agent-toolkit:process-wi/references/integration.md`（入出力契約）を読み、引数、manifest、再開の分岐は`atk lane integrate --help`で確かめる。
 
 ## 入力
 

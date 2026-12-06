@@ -18,7 +18,7 @@
 ## agent-basics/skills/agent-document-standards/references/agent-documents-basics.md：語調と現行規則の表現：2026年9月16日
 
 条文は2026年10月6日まで`llm-characteristics.md`「知識の想起」にあった。
-同ファイルの撤去に伴って`agent-basics:agent-document-standards/references/agent-documents-basics.md`「語調と現行規則の表現」の理由へ移った。
+同ファイルの撤去に伴って`agent-basics:agent-document-standards/SKILL.md`「語調と現行規則の表現」の理由へ移った。
 
 2026年9月16日、本リポジトリのHEAD `2ee94027`でコーパス分析とA/B実験を実施した。
 

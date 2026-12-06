@@ -17,7 +17,7 @@
   smprは `8b77d91` で適用し、CI run `45117053953` でLinuxとWindowsが成功した。
   dotfilesのホスト上のセットアップとRust検査は維持する。
   gvにLinux検査は新設せず、lcのLinuxセットアップ、glatasksのDocker Compose、pyfltrの環境互換性の検査は維持する
-- 参照先: [dotfilesの比較run](https://github.com/ak110/dotfiles/actions/runs/45116121628) と[CI / リリース関連](ci-and-tooling.md#ci--リリース関連)
+- 参照先: [dotfilesの比較run](https://github.com/ak110/dotfiles/actions/runs/45116121628) と[開発環境とCIの変更](../SKILL.md#開発環境とciの変更)
 - 適用済みの見分け方: 対象ジョブがコンテナーを使い、各プロジェクトの既存CIが成功している
 
 [比較run](https://github.com/ak110/dotfiles/actions/runs/45116121628) の記録を示す。
@@ -170,8 +170,8 @@ pyfltr 3.33.2にそろえた [別runのPylint](https://github.com/ak110/dotfiles
 - 内容: PRで`GitHub Dependency Review`を実行し、依存定義の変更が持ち込む既知の脆弱性を検知する
 - 理由: 依存の脆弱性を定期監査より前の、取り込みの時点で見つける
 - 当てはまる条件: 依存グラフが認識する依存定義を持つ公開リポジトリ（pyfltr、glatasks、gv、lc）
-- 適用方法: [PRの依存差分チェック](ci-and-tooling.md#prの依存差分チェック)の共通方式とリポジトリ別の対象に沿って検知のみを導入し、ルールセットは新設しない
-- 参照先: [PRの依存差分チェック](ci-and-tooling.md#prの依存差分チェック)
+- 適用方法: [PRの依存差分チェック](../SKILL.md#prの依存差分チェック)の共通方式とリポジトリ別の対象に沿って検知のみを導入し、ルールセットは新設しない
+- 参照先: [PRの依存差分チェック](../SKILL.md#prの依存差分チェック)
 - 適用済みの見分け方: 対象の依存定義を変えたPRで比較結果に変更が現れ、比較データを取得できない場合にジョブが成功しない
 
 ## 形式検証の検査が空虚に成功していないことを確かめる

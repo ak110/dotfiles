@@ -283,7 +283,7 @@ def _warn_recurrence_record(
             "原因分析の書式が不正です: " + "。".join(errors),
             strict=strict,
             next_action=(
-                "前回の対策の所在と種類を`agent-basics:bugfix/references/recurrence.md`に従って調べ、"
+                "前回の対策の所在と種類を`agent-basics:bugfix/SKILL.md`「前回の対策を調べる」に従って調べ、"
                 "`## 原因分析`か`## 調査結果と判断根拠`に区分の語で始まる`再発:`の行を置く"
             ),
         )

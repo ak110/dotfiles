@@ -77,7 +77,7 @@
 
 ## 読込表
 
-- 返却を受領する時と統合を指示する時は、`agent-toolkit:process-wi/references/integration.md`を読む。
+- 返却を受領する時と統合を指示する時は、`agent-toolkit:process-wi/SKILL.md`「レーンの統合」と`agent-toolkit:process-wi/references/integration.md`を読む。
 - 再レビュー不要の局所修正を受ける時は、`agent-toolkit:exec-review/references/review-record-acceptance.md`で修正後の証拠を条件に対応付ける。
 
 <!-- return-contract:exec:start -->

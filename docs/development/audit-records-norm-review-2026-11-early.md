@@ -15,7 +15,7 @@
 この記録は`.claude/skills/edit-dotfiles-norms/references/model-host-audit.md`が点検の要否の判定に使う。
 
 - 基準にしたモデルID: `claude-fable-5-2`
-- 基準にしたガイド: [Prompting Claude Fable 5.2](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5-2)と、`agent-basics/skills/agent-document-standards/references/agent-documents-additions.md`「見直す契機と点検観点」
+- 基準にしたガイド: [Prompting Claude Fable 5.2](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5-2)と、`agent-basics/skills/agent-document-standards/SKILL.md`「見直す契機と点検観点」
 - ホストで確認したバージョン: Claude Code 2.1.322、codex-cli 0.167.1
 - 対象のコミット: 2026年11月10日のdevelopからmasterへのマージcommit（`6ec5050fa`）の本文
 - 対象: 572ファイル
@@ -126,9 +126,9 @@ Codexの対象変更はVertex AIへのツール更新の送信方式であり、
 | Hook失敗時の診断 | 2.1.326の表示改善はhookが完了した証拠ではない。`agent-basics:agent-document-standards/references/claude-hooks.md`「出力フィールドの使い分け」の拒否・警告の区分を変える必要はない。 |
 | スキルとプラグインの読み込み | 未導入・未公開と、Code Modeのインラインコマンドが許可待ちになる場合を区別する。`host-claude-code.md`「資料の取得」の実在するrootからの解決は保つ。起動済み委譲先での新規スキルの有効化は未試行。 |
 | Code Mode・MCPの入出力 | 2.1.326で正確なツール名の探索や並行結果の対応に修正が入った。`host-claude-code.md`「Code Modeでのツールの探索と実行結果の回収」が求める公開スキーマ、元の呼び出しと結果の照合は引き続き必要。 |
-| 委譲先の出力と再開 | 2.1.325の出力量・上限到達後の応答の修正を、`agent-toolkit:host-claude-code/references/delegation.md`「結果の受け取り方」と比較した。通知だけでは作業完了を示さない。圧縮後の復元は `work-contract.md` の既存手順を保つ。 |
+| 委譲先の出力と再開 | 2.1.325の出力量・上限到達後の応答の修正を、`agent-toolkit:host-claude-code/SKILL.md`「結果の受け取り方」と比較した。通知だけでは作業完了を示さない。圧縮後の復元は `work-contract.md` の既存手順を保つ。 |
 | WorktreeCreate | `agent-toolkit:process-wi/references/orchestration.md` はhookが返した作業ツリーのパスを所有登録へ保存する。2.1.325での起動契機・実パスの修正はこの契約を変えない。 |
-| HTTP hook | `agent-basics:agent-document-standards/references/claude-hooks.md`「hookスクリプトの基本プロトコル」は通信・実行失敗の `onFailure` と判定結果の拒否を区別する。履歴の設定修正から組織設定の実効値までは判断しない。 |
+| HTTP hook | `agent-basics:agent-document-standards/SKILL.md`「hookスクリプトの基本プロトコル」は通信・実行失敗の `onFailure` と判定結果の拒否を区別する。履歴の設定修正から組織設定の実効値までは判断しない。 |
 | Stop hookと目標 | 2.1.326でStop hook実行中の目標変更が失われる不具合が修正された。提案: 目標を変更した時は、ターンの終了通知でなく、再開後に保持された目標を確認する。 |
 | 管理設定のPreToolUse拒否 | 拒否をテレメトリーへ記録する修正は、`agent-basics:agent-document-standards/references/claude-hooks.md`「出力フィールドの使い分け」の拒否を送る条件を変えない。観測時は管理設定側の拒否も区別する。 |
 | 2.1.325の相対パス・複合コマンドの許可 | `host-claude-code.md`「Code Modeでのツールの探索と実行結果の回収」は入力が拒否された後に迂回しない。複合コマンドの判定修正後も、構成要素を許可済みと扱う案は採らない。相対パス・MCPとの組み合わせの実機結果は未確認。 |

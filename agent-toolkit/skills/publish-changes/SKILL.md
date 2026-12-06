@@ -351,7 +351,7 @@ VRTの差分画像やtest-resultsなどのartifactも取得する。
    実行中のrunがあれば取得済みの失敗から分析し、全ての失敗を確かめてから修正の範囲を確定する。
    分類の結果（VRTでは差分の分類を含む）は既存のCIの記録か進捗へ記し、計画を作る場合は計画の調査の工程へ記す。
    `agent-toolkit:atk-mode`の作業`process-wi`の公開工程では、公開工程が管理する原因分析の結果へ記す。
-   修正範囲を決める前に、`agent-toolkit:process-wi/references/orchestration.md`に従い、関連する先行結果と比べる。
+   修正範囲を決める前に、`agent-toolkit:process-wi/SKILL.md`に従い、関連する先行結果と比べる。
 3. `agent-basics:bugfix/SKILL.md`「対処」に従い、帰属で次の操作を分ける。
    - 今回の変更に帰属する失敗か公開を妨げる欠陥は、原因箇所が環境でも、既存AWIの有無を条件にせず同じ公開系列で直す。
    - 今回の変更と無関係で別件とする場合は、`atk wi list --type=awi --status=active`で同じ事象を扱うAWIを探す。
