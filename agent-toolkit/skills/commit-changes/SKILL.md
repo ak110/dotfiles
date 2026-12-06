@@ -19,9 +19,7 @@ amend・rebaseなどの履歴の書き換えと、コミットメッセージ・
 - amend、fixup、autosquash、rebaseをする時と、commitがpush済みかを判定する時は、`agent-toolkit:commit-changes/references/history-rewrite.md`を上から行う。
   push済みの判定と統合先の選び方、autosquashの制約がそこにあり、誤ると共有履歴を壊すため。
 - コミットメッセージを書く時（計画やPRの説明へ書くメッセージ案を含む）は、`agent-toolkit:commit-changes/references/commit-message.md`に従う。
-  typeと`!`の選び方がそこにあるため。
 - Git識別子を報告や記録に書く時と、worktreeや別のリポジトリを指定して操作する時は、`agent-toolkit:commit-changes/references/git-identifier.md`に従う。
-  読み手ごとに渡す識別子と、操作時の解決方法がそこにあるため。
 - commitの前の検証は、本書「commitとフックの検証」で選ぶ。
 - 既存の未commitの差分を不採用として捨てる時、一時ブランチや退避物を消す時、委譲先の報告が退避の識別子か複製のパスを示した時は、本書「作業用ブランチと退避物の扱い」に従う。
 - push（候補branch、作業branch、履歴を書き換えるpushを含む）、CIの確認と失敗への対処、公開、リリースは、本書を適用してからpublish-changesで行う。
@@ -38,7 +36,7 @@ commitの単位の判断は本節を定義元とし、計画と他の手順書�
    テストや、変更に合わせて値の作成側・利用側・受け渡しを直す作業、整理など、元の変更と一体で検証・取り消しを行う付帯作業は同じ計画・WI・commitに含める。
    この条件に当たらず、独立して検収・公開できる作業は関連を記録して分ける。
    WIを分ける例外はdraft-wiの「AWIの粒度と統合」に従う。
-   各commitの中間の状態でも、その時点の公開契約とテストを満たすように整える（努力目標。git bisectとrevertで各commitを単独で扱えるようにするため）。
+   各commitの中間の状態でも、その時点の公開契約とテストを満たすように整える（努力目標。bisectとrevertで各commitを単独で扱うため）。
 2. commitする主体を確かめる。
    commitの権限はメインが持つ。
    サブエージェントは、明示的な許可か、役割`exec`の役割文書（委譲先向け）の手順がある時だけcommitする。
@@ -116,9 +114,7 @@ commitとフックの後は、保存した本文と最終の内容を比べ、�
 ## 作業用ブランチと退避物の扱い
 
 自分が作った一時ブランチ、退避、hookの退避ファイル、別パスへの複製は、試行・検証・統合の区切りで消し、返却の前に残っていないことを確かめる。
-溜まると必要なデータを見分けにくくなるためである。
 後段の検収や公開が使うものはその完了まで残し、所在と回収する担当を返却に書く。
-委譲先の完了報告が退避の識別子か複製のパスを示した場合は、委譲元が受領と検収の時に本節で処置する。
 
 退避は、所有者の稼働を判定できず不要とも明示されていない差分を保護する時に限って作り、作った担当が役目の終わりに消す。
 対象を指定して不要と明示されたものと、作業用で誰も利用していないと確かめたものは、未commitの差分、未統合のcommit、生成物があっても、bundle、パッチ、退避用のref、複製を作らずに消す。
@@ -141,9 +137,12 @@ commitとフックの後は、保存した本文と最終の内容を比べ、�
      cherry-pickか履歴の整理を経た統合先ではpatch-idが一致しないことがあるため、変更したファイル群を`git diff <対象ブランチ> <統合先> -- <files>`で比べる。
    - `git stash`とworktree固有の退避（`refs/worktree/<ラベル>`）: `git stash show --include-untracked -p <識別子>`で追跡ファイルと未追跡ファイルの差分を確かめ、`atk worktree-stash drop '<識別子>'`で消す。
    - 別パスへの複製: `diff`で複製元と比べる。
-   - originの作業ブランチ: push前に引き継ぎ記録へ`originの作業branch: <branch> <OID> 回収: <担当>`の1行を書き、再送前も更新する。
-     完了時も中断後もこの記録を根拠に、originの先端が記録のOIDと一致する時だけ`git push --force-with-lease=refs/heads/<branch>:<記録のOID> origin :refs/heads/<branch>`で消す。
-     他のrefは保持して報告する。
+   - originの作業ブランチ: 名前に自分のsession IDを含める（レーンは登録のbranch名）。
+     push前に引き継ぎ記録へ`originの作業branch予定: <branch>`を書き、`git push --porcelain --force-with-lease=refs/heads/<branch>: origin <OID>:refs/heads/<branch>`で同名が無い時だけ作る。
+     新規作成を確かめてから`originの作業branch作成済み: <branch> <OID>`を書く。
+     送り直しは記録のOIDをleaseに使い、成功後に記録を直す。
+     作成済みの記録があり、originの先端が記録のOIDと同じで、開いたPRのheadや他の担当の基点でないものだけを`--force-with-lease=refs/heads/<branch>:<OID>`で消す。
+     予定だけ・push失敗・所有か用途の不明なrefは保持して報告する。
    - hookの退避ファイル: 本書「hookの打ち切りと退避の復元」の手順3で復元し、同じ比較で作業ツリーの差分と一致することを確かめてから消す。
      一致しないか復元できない場合は消さずに残し、差分と退避ファイルの所在を報告する。
 
