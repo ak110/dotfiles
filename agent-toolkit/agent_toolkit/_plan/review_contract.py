@@ -130,6 +130,15 @@ def condition_rows(text: str) -> list[list[str]]:
     return rows
 
 
+def _quote_range(source: str, name: str) -> tuple[int | None, int]:
+    match = re.fullmatch(rf"(?:{re.escape(name)} )?引用([1-9][0-9]*)(?:-([1-9][0-9]*))?", source)
+    if match is None:
+        return None, 0
+    first = int(match.group(1))
+    last = int(match.group(2) or first)
+    return (first, last) if first <= last else (None, 0)
+
+
 def _condition_number_details(rows: list[list[str]]) -> str:
     sections: dict[str, list[str]] = {}
     for _name, number, section, _content, _source in rows:
@@ -169,10 +178,13 @@ def validate(
                 f"{name}: 条件番号が不正または重複: {details}。原文照合・主要完成状態・補足条件の間でも条件番号を重ねない"
             )
         original = (originals or {}).get(name, "")
+        origin_rows = [(_quote_range(row[4], name), row[3]) for row in own if row[2] == "原文照合" and bool(row[3])]
+        for (first, last), content in origin_rows:
+            if first is not None and last != first and "除外" not in content:
+                errors.append(f"{name}: 引用{first}-{last} の範囲の原文照合行は、同じ理由で除外する引用にだけ使う")
         for index, _ in enumerate(quoted_passages(original), 1):
             reference = f"引用{index}"
-            sources = {reference, f"{name} {reference}"}
-            if sum(row[2] == "原文照合" and bool(row[3]) and row[4] in sources for row in own) != 1:
+            if sum(first is not None and first <= index <= last for (first, last), _ in origin_rows) != 1:
                 errors.append(f"{name}: {reference} に対応する原文照合行が無いか重複している")
         numbered = {str(number): item for number, item in completion_conditions(original)}
         original_path = (original_paths or {}).get(name)
@@ -370,6 +382,7 @@ def _raw_origin_units(original: str) -> set[str]:
 
 
 _EXCLUSIONS = r"(失効|割当外|投入元で完了|回答済み|背景|重複)"
+_NUMBER_RANGE = r"([1-9][0-9]*)(?:-([1-9][0-9]*))?"
 
 
 def pending_observation_verdict(verdict: str, evidence: str) -> bool:
@@ -434,14 +447,35 @@ def validate_origin_verdicts(result: str, originals: Mapping[str, str], *, pendi
     quotes: dict[str, dict[int, list[tuple[str, str]]]] = {}
     requirements: dict[str, dict[str, tuple[str, str, str]]] = {}
     exclusions: dict[str, dict[int, dict[int, list[str]]]] = {}
+    whole_blocks: dict[str, dict[int, list[str]]] = {}
     errors = []
     for line in result.splitlines():
-        if match := re.fullmatch(r"(\S+) 引用照合([1-9][0-9]*): (達成|未達|根拠不足|除外) — 根拠: (\S.*)", line):
-            name, index, verdict, evidence = match.groups()
-            quotes.setdefault(name, {}).setdefault(int(index), []).append((verdict, evidence))
-        if match := re.fullmatch(rf"(\S+) 引用除外([1-9][0-9]*)\.([1-9][0-9]*): {_EXCLUSIONS} — 根拠: (\S.*)", line):
-            name, block, unit, _, evidence = match.groups()
-            exclusions.setdefault(name, {}).setdefault(int(block), {}).setdefault(int(unit), []).append(evidence)
+        if match := re.fullmatch(
+            r"(\S+) 引用照合([1-9][0-9]*)(?:-([1-9][0-9]*))?: (達成|未達|根拠不足|除外) — 根拠: (\S.*)", line
+        ):
+            name, first, last, verdict, evidence = match.groups()
+            if last is not None and (verdict != "除外" or int(last) <= int(first)):
+                errors.append(f"{name} 引用照合{first}-{last}: 範囲は同じ理由で除外する連続した引用にだけ使う")
+                continue
+            for index in range(int(first), int(last or first) + 1):
+                quotes.setdefault(name, {}).setdefault(index, []).append((verdict, evidence))
+        if match := re.fullmatch(
+            rf"(\S+) 引用除外{_NUMBER_RANGE}(?:\.{_NUMBER_RANGE})?: {_EXCLUSIONS} — 根拠: (\S.*)",
+            line,
+        ):
+            name, block, block_last, unit, unit_last, _, evidence = match.groups()
+            blocks = range(int(block), int(block_last or block) + 1)
+            if (block_last is not None and (unit is not None or int(block_last) <= int(block))) or (
+                unit_last is not None and int(unit_last) <= int(unit)
+            ):
+                errors.append(f"{name} 引用除外{block}: 範囲の指定が不正")
+                continue
+            for index in blocks:
+                if unit is None:
+                    whole_blocks.setdefault(name, {}).setdefault(index, []).append(evidence)
+                    continue
+                for number in range(int(unit), int(unit_last or unit) + 1):
+                    exclusions.setdefault(name, {}).setdefault(index, {}).setdefault(number, []).append(evidence)
         if match := re.fullmatch(r"(\S+) 原文要求([1-9][0-9]*)「(.+)」: (達成|未達|根拠不足) — 根拠: (\S.*)", line):
             name, index, quote, verdict, evidence = match.groups()
             rows = requirements.setdefault(name, {})
@@ -467,12 +501,16 @@ def validate_origin_verdicts(result: str, originals: Mapping[str, str], *, pendi
                     errors.append(f"{name} 原文要求{number}: 原文形式の本文または引用と一致しない")
         matched_deferred: set[str] = set()
         for index, passage in enumerate(passages, 1):
+            block_exclusions = {unit: list(evidence) for unit, evidence in exclusions.get(name, {}).get(index, {}).items()}
+            for evidence in whole_blocks.get(name, {}).get(index, []):
+                for unit in range(1, len(passage) + 1):
+                    block_exclusions.setdefault(unit, []).append(evidence)
             errors.extend(
                 _validate_passage(
                     f"{name} 引用照合{index}",
                     passage,
                     quotes.get(name, {}).get(index, []),
-                    exclusions.get(name, {}).get(index, {}),
+                    block_exclusions,
                     recorded,
                     matched_deferred=matched_deferred if pending_observation else None,
                 )

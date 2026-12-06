@@ -25,9 +25,9 @@ GitLabでは有効project設定が選ぶ独自CI設定と継承するAuto DevOps
 GitLabの標準ファイルだけで不在を決める案も、別projectや外部URLの設定を見逃すため採らない。
 設定の構造は[Projects API](https://docs.gitlab.com/api/projects/)と[独自CI設定](https://docs.gitlab.com/ci/pipelines/settings/#specify-a-custom-cicd-configuration-file)、[Auto DevOps](https://docs.gitlab.com/topics/autodevops/)の仕様に従う。
 
-有効な証拠で定義不在を確定した場合は、ローカル全体検証の成功と組にして「CI定義なし」を受理する。
+有効な証拠で定義不在を確定した場合は、ローカル検証の成功と組にして「CI定義なし」を受理する。
 定義不在、トリガーによるrun未登録、権限や到達性による未判定を分ける。
-ローカル全体検証の成功は照会不能なCIの成功を代替せず、全体検証が失敗した場合は別の未完了として是正する。
+ローカル検証の成功は照会不能なCIの成功を代替せず、ローカル検証が失敗した場合は別の未完了として是正する。
 `wait_ci.py`の非成功終了は保持し、監視の終了を公開工程の正常完了へ読み替えない。
 CIと同じチェックをpushの前に重ねると、重複する検証の所要時間だけCIの開始が遅くなる。
 一方、CIが実行しないチェックまでCIへ委ねると、その種類の失敗が公開後まで残る。

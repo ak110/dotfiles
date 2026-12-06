@@ -34,7 +34,11 @@
      不具合単位を持つAWIは、本文に記録済みの結果を`agent-toolkit:verify-changes/references/defect-units.md`の手順3で確かめ、手順4のとおり`--note-file`の採用メモで渡す。
      反映後の観測、公開後の採用指示、バージョン更新が完成条件に残るAWIは、取り込みと公開を進めても採用せず、`agent-toolkit:process-wi/references/orchestration.md`「反映後の観測と効果記録」の延期adoptへ渡し、採用メモは観測で満たした時に渡す。
    - リモート作業ブランチの削除は、公開工程でベースブランチへの`git push`成功を確認した後に公開担当が実行する。
-     削除前に`merge_branch`が共有ブランチでないことと、リモート先端が取得時のコミットから変わっていないことを再確認し、`git push origin --delete <merge_branch>`を実行する（同名のローカルブランチがあれば`git branch -D`で削除する）。
+     削除前に`merge_branch`が共有ブランチでないことを再確認する。
+     削除には、リモート先端が取得時のコミットと一致する場合だけ成立する`git push --force-with-lease=refs/heads/<ブランチ>:<取得時の完全OID> origin :refs/heads/<ブランチ>`を使う。
+     拒否されたら先端が進んでいるため削除せずに所在を返す。
+     中止時の削除（`agent-toolkit:implement/SKILL.md`「中止と後始末」）と同じ条件である。
+     同名のローカルブランチがあれば`git branch -D`で削除する。
 
 process-loopのレーン:
 

@@ -392,3 +392,43 @@ def test_duplicate_exclusion_applies_only_to_its_occurrence(*, same_block: bool)
     review_contract.validate_origin_verdicts(
         result + f"{_FIRST} 引用除外{address}: 重複 — 根拠: 原文要求1と同一\n", {_FIRST: original}
     )
+
+
+def test_consecutive_background_quotes_are_excluded_once_by_range() -> None:
+    original = "## ユーザー指摘の逐語引用\n\n> 経緯の一文。別の経緯。\n\n> 背景の二。\n\n> 保存を確かめる。\n"
+    accepted = (
+        f"{_FIRST} 引用照合1-2: 除外 — 根拠: 経緯だけの引用\n"
+        f"{_FIRST} 引用除外1-2: 背景 — 根拠: 経緯だけの引用\n"
+        f"{_FIRST} 引用照合3: 達成 — 根拠: 原文要求1\n"
+        f"{_FIRST} 原文要求1「保存を確かめる。」: 達成 — 根拠: 受入試験\n"
+    )
+    review_contract.validate_origin_verdicts(accepted, {_FIRST: original})
+    partial = accepted.replace("引用除外1-2: 背景", "引用除外1.1-1: 背景")
+    with pytest.raises(ValueError, match="範囲の指定が不正"):
+        review_contract.validate_origin_verdicts(partial, {_FIRST: original})
+    one_unit = accepted.replace("引用除外1-2: 背景", "引用除外2: 背景")
+    with pytest.raises(ValueError, match=r"引用照合1\.2: 原文要求の達成または除外の判定が無い"):
+        review_contract.validate_origin_verdicts(one_unit, {_FIRST: original})
+    requirement_in_range = accepted.replace("引用照合1-2: 除外", "引用照合1-3: 除外").replace("引用除外1-2", "引用除外1-3")
+    with pytest.raises(ValueError, match="引用照合3"):
+        review_contract.validate_origin_verdicts(requirement_in_range, {_FIRST: original})
+    with pytest.raises(ValueError, match="範囲は同じ理由で除外"):
+        review_contract.validate_origin_verdicts(accepted.replace("引用照合1-2: 除外", "引用照合1-2: 達成"), {_FIRST: original})
+
+
+def test_condition_table_accepts_one_range_row_only_for_excluded_quotes() -> None:
+    originals = {
+        **_ORIGINALS,
+        _FIRST: _ORIGINALS[_FIRST] + "\n## ユーザー指摘の逐語引用\n\n> 経緯。\n\n> 背景。\n\n> 保存する。\n",
+    }
+    rows = (
+        f"| {_FIRST} | Q1 | 原文照合 | 経緯だけの引用は背景として除外 | 引用1-2 |\n"
+        f"| {_FIRST} | Q2 | 原文照合 | 保存する | 引用3 |\n"
+    )
+    review_contract.validate(_TABLE + rows, _REQUIRED, originals=originals)
+    with pytest.raises(ValueError, match="引用1-2 の範囲"):
+        review_contract.validate(_TABLE + rows.replace("背景として除外", "背景"), _REQUIRED, originals=originals)
+    with pytest.raises(ValueError, match="引用2 に対応する原文照合行が無いか重複"):
+        review_contract.validate(
+            _TABLE + rows + f"| {_FIRST} | Q3 | 原文照合 | 背景 | 引用2 |\n", _REQUIRED, originals=originals
+        )
