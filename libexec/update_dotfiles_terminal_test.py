@@ -89,7 +89,7 @@ class TestLockExclusion:
     """
 
     def test_lock_timeout_returns_1_without_running_chezmoi(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
         calls: list[list[str]] = []
         monkeypatch.setattr(subprocess, "run", _fake_run({}, calls))
@@ -118,3 +118,5 @@ class TestLockExclusion:
                 release_path.write_text("release", encoding="utf-8")
                 holder.wait(timeout=5)
         assert not calls
+        err = capsys.readouterr().err
+        assert err.index("他のupdate-dotfilesの完了を待っています") < err.index("ロック取得に失敗しました")
