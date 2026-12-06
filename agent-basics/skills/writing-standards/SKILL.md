@@ -384,7 +384,7 @@ pyfltrと表記のチェッカーを導入したプロジェクトでは、次�
 - 1対1の表記変更と、限られた候補から選べる反復表現は本書「表記の一括置換」の手順で候補を試し、変えた文を全てレビューする。
 - それ以外の指摘では、意味を保てる局所の修正と、述語や文全体を組み直す案を比べる。
 - `textlint --fix`の自動修正が多くの箇所に及んだら、修正後の差分をレビューする。
-- `.textlintrc.yaml`の`allows`へ登録するのは、緩和が妥当と判断した語に限る（判断は`agent-basics:coding-standards/references/implementation-time.md`「緩和判断のフレーム」）。
+- `.textlintrc.yaml`の`allows`へ登録するのは、緩和が妥当と判断した語に限る（判断は`agent-basics:coding-standards/SKILL.md`「緩和判断のフレーム」）。
 - 書き直しで意味や契約が変わる場合は原則1に従い、指摘の多さや難しさを理由に対応の範囲を狭めない。
 
 ### 典型パターン
@@ -432,7 +432,7 @@ pyfltrと表記のチェッカーを導入したプロジェクトでは、次�
 ## typosの誤検出への対処
 
 typosは`text`コードブロックの中もチェックするため、固有名詞や末尾を省いたファイル名で誤検出しやすい。
-対処はチェックの緩和に当たるため、`agent-basics:coding-standards/references/implementation-time.md`「緩和判断のフレーム」に従う。
+対処はチェックの緩和に当たるため、`agent-basics:coding-standards/SKILL.md`「緩和判断のフレーム」に従う。
 
 - 固有名詞や意味のある語は除外語へ登録する（`pyproject.toml`の`[tool.typos.default.extend-words]`、`.typos.toml`では`[default.extend-words]`）。
 - 変更や破棄を前提とする識別子（自動生成の名前、テスト用のダミー値など）は`XXX`などへ置き換え、元の意図を注釈で書く。

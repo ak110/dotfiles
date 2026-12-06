@@ -230,7 +230,7 @@ def test_quality_source_updates_every_delivery_target(tmp_path: Path) -> None:
     for path, keys in targets.items():
         path.parent.mkdir(parents=True, exist_ok=True)
         blocks = "\n".join(
-            f"<!-- quality-principles:{key}:start -->\n旧本文。\n<!-- quality-principles:{key}:end -->" for key in keys
+            f"<!-- {subject.quality_marker(key)}:{key}:start -->\n旧本文。\n<!-- {subject.quality_marker(key)}:{key}:end -->" for key in keys
         )
         path.write_text(f"# 固有規範\n\n認可本文。\n{blocks}\n末尾の規約。\n", encoding="utf-8")
 
@@ -275,8 +275,8 @@ def test_real_split_quality_sources_preserve_generated_body(tmp_path, monkeypatc
     target.write_text(before, encoding="utf-8")
     subject.sync_quality_principles(tmp_path)
     after = target.read_text(encoding="utf-8")
-    start = f"<!-- quality-principles:{key}:start -->"
-    end = f"<!-- quality-principles:{key}:end -->"
+    start = f"<!-- {subject.quality_marker(key)}:{key}:start -->"
+    end = f"<!-- {subject.quality_marker(key)}:{key}:end -->"
     before_prefix, before_block = before.split(start)
     before_body, before_suffix = before_block.split(end)
     after_prefix, after_block = after.split(start)

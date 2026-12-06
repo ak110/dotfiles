@@ -10,7 +10,7 @@
 Codexにはこのmodを配らない。
 turn実行中の予約はturn完了へ持ち越す。
 自動圧縮の発動条件はホストの設定に従い、バックグラウンド待機からは予約しない。
-状態保存と通知後の復元は`agent-toolkit:delegate/references/delegation-waiting.md`が所有する。
+状態保存と通知後の復元は`agent-toolkit:delegate/SKILL.md`が所有する。
 2026年10月9日のcommand.run方式の観測は監査記録へ保持し、現在の公開APIとturn間の契約は同月23日の記録へ分ける。
 終了要求へ混ぜる案は、再予約できる圧縮とセッションを終える操作の寿命が異なるため採らない。
 対話UIと非対話の結果、ホストのバージョンと再検証手段はaudit-records.mdの会話圧縮予約の項に保持する。

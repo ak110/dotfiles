@@ -91,7 +91,7 @@
 - 理由: 出力後の点検や割り込み処理の欠落を防ぎ、無関係な内容を繰り返し読む負担を減らす
 - 当てはまる条件: プロジェクト固有のスキル、役割手順、規範の文書を持つ
 - 適用方法: 行動を時系列の番号付き手順へ置き、点検を出力前、割り込みに処理と戻り先を置き、読み込み条件ごとに前提・例外を保って分割する（行数の目安は置かない。行数の上限は検査を導入したプロジェクトだけが検査で判定する）
-- 参照先: `github.com/ak110/dotfiles`の`.claude/skills/develop-dotfiles/SKILL.md`とその`references/`、`agent-basics/skills/writing-standards/references/read-method.md`
+- 参照先: `github.com/ak110/dotfiles`の`.claude/skills/develop-dotfiles/SKILL.md`とその`references/`、`agent-basics/skills/writing-standards/SKILL.md`
 - 適用済みの見分け方: 手順から判断資料へ到達でき、各資料を全文で読め、点検と割り込みの戻り先が明確である（行数の上限を検査するプロジェクトでは、その検査が成功している）
 
 ## Cookie認証の防御範囲を点検する
@@ -178,7 +178,7 @@
 - 適用方法: 結果、実際に変えた範囲、必要な次の操作を残す。
   例えば再生成できる資源を回収した報告では、それだけで分かる保護範囲の言い直しを省く。
   保持した対象への確認・承認・復旧が必要なら、その対象と次の操作を書く
-- 参照先: `github.com/ak110/dotfiles`の`agent-basics/skills/writing-standards/references/writing.md`「日本語の書き方」
+- 参照先: `github.com/ak110/dotfiles`の`agent-basics/skills/writing-standards/SKILL.md`「日本語の書き方」
 - 適用済みの見分け方: 各文が実施結果、読み手に必要な条件、次の判断や操作のいずれかを伝え、結果だけで分かる非実施を言い換えていない
 
 ## パスキーの登録・認証・復旧を点検する

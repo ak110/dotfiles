@@ -120,7 +120,7 @@ SessionStartで起動だけを通知されたCodexは`atk-mode`の`SKILL.md`とC
    必要なら案内の条件と既存の認可を満たす時に実施し、満たさない時は延期の条件を引き継ぐ。
    作業をユーザーに頼まない。
 7. 明示の指示が無い限り、Officeファイルは原本を変えずに扱う。
-   共有原本の編集依頼だけでは途中状態の同期は認められないため、編集前に`agent-basics:writing-standards/references/shared-office-documents.md`を全文読む。
+   共有原本の編集依頼だけでは途中状態の同期は認められないため、編集前に`agent-basics:writing-standards/SKILL.md`「共有Office文書の編集」を読む。
    CSVの符号化は利用側の仕様とcoding-standardsの符号化の基本原則に従って決める。
 
 ### 出力の上限と省略時の取り直し

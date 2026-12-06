@@ -18,7 +18,7 @@ dotfilesの規範を変える担当は、ユーザーが確定した方針と、
 | 作業・条件 | 読む資料 |
 | --- | --- |
 | 成果物の品質基準を新設・強化する変更の追従（起草・実装・実行レビュー・採用） | 本書「品質基準を変えた時の規範の追従」 |
-| 読み手・読む時点に合う層を選び、配送範囲とスキルの`description`・冒頭で実際に届くかと責務を確かめる | `.claude/skills/edit-dotfiles-norms/references/norm-layer-map.md`と`agent-basics:agent-document-standards/references/agent-documents-basics.md`「置き場所の選定」、`agent-toolkit:atk-mode/references/agent-documents.md`「配送範囲表」 |
+| 読み手・読む時点に合う層を選び、配送範囲とスキルの`description`・冒頭で実際に届くかと責務を確かめる | `.claude/skills/edit-dotfiles-norms/references/norm-layer-map.md`と`agent-basics:agent-document-standards/SKILL.md`「置き場所の選定」、`agent-toolkit:atk-mode/references/agent-documents.md`「配送範囲表」 |
 | 不具合の原因が過去の対策と同じかを分類する、同じ原因と判定して記録する | 本書「再発の記録」 |
 | 規範を編集する作業を始める（モデルIDとホストのバージョンの点検） | 本書「モデルとホストの更新時の点検」 |
 | 確認するかを決める | `agent-toolkit:confirm-with-user/SKILL.md`「確認要否の判定」 |
@@ -46,7 +46,7 @@ dotfilesの規範を変える担当は、ユーザーが確定した方針と、
 6. 規範の節の内容を変える時は、ファイル名と節名を個別の固定文字列で`docs/development/`から検索し、その節を現行規定の所在として挙げる記録も同じ変更で直す。
    編集の過程で新たな障害が起きたか方針が確定した場合は、対応する記録を直す。
 7. 工程の担当（その工程を実行する主体）を移す時は、工程名（`実行レビュー`、`実装完了`など）を固定文字列で`agent-toolkit/`、`agent-basics/`、`.claude/skills/`から全件検索し、主体を述べる全ての箇所（例示、別の役割の手順、受領の手順を含む）を新しい担当へそろえる。
-8. 品質規範の改訂後の見直しを姉妹プロジェクトへ広げると判断したら、`operate-ak110-projects/references/project-synchronization.md`「台帳への追記」に進む。
+8. 品質規範の改訂後の見直しを姉妹プロジェクトへ広げると判断したら、`operate-ak110-projects/SKILL.md`「台帳への追記」に進む。
 
 ## 変更した規範の自セッション適用
 
@@ -63,7 +63,7 @@ dotfilesの規範を変える担当は、ユーザーが確定した方針と、
 2. 変更が確定した時点から、作業ツリーの最新内容を自分の判断に適用する。
    まだ読み込んでいない変更は `Skill` や `${CLAUDE_PLUGIN_ROOT}` からは届かず、新設したスキルは `Unknown skill` になる。
    適用する本文は作業ツリーの原本を絶対パスで読む。
-   会話圧縮後の取得は`agent-basics:writing-standards/references/read-method.md`「読む条件の当てはめ方」に従う。
+   会話圧縮後の取得は`agent-basics:writing-standards/SKILL.md`「読む条件の当てはめ方」に従う。
 3. 影響を受ける委譲先へ、原本の絶対パス、適用する節、本文のcommit（未commitならその旨と確定時刻）を伝え、委譲先自身が判断の前に読む。
    採用した規範が未配布で、メインや配下の判断を変える場合は、`agent-toolkit:work-contract/SKILL.md`「記録する内容」に従って全体の作業契約へ残す。
    委譲先は全体の記録を編集せず、委譲元へ渡す。
@@ -93,7 +93,7 @@ dotfilesの規範を変える担当は、ユーザーが確定した方針と、
      誤検出・形式的な懸念で止めず、安全性・信頼性・互換性や公開契約の変更はまずプロダクトの価値とQCDで比べる。
    - ユーザーが決めた方針: `docs/development/concepts.md`の決定の要旨とその本文、WIの逐語の要求。
    - 公開契約: スキルと作業の名前、`atk`のコマンドと出力、MCPのツール名、WIの本文形式とfrontmatter、役割文書の入力名と返却形式。
-   - 文書の目的: 各文書の冒頭で、主体とユーザーにとって守る結果を述べた目的文（`agent-basics:agent-document-standards/references/agent-documents-basics.md`「冒頭の責務と目的」）。
+   - 文書の目的: 各文書の冒頭で、主体とユーザーにとって守る結果を述べた目的文（`agent-basics:agent-document-standards/SKILL.md`「冒頭の責務と目的」）。
      重複を圧縮しても意味を残す。
 2. 4種以外の削除・縮小は、記述の由来にかかわらず、失われる価値と読み込み・保守の費用を目的とQCDで比べてエージェントが確定する。
    上位の原則（`agent-basics:quality-principles/SKILL.md`）から導ける細則、同じ規則の再掲、検査・CLI・hookと実際の適用範囲が重複し、削除でQCDが改善する規則の文章は削る。
@@ -122,7 +122,7 @@ dotfilesの規範を変える担当は、ユーザーが確定した方針と、
 1. 仕組みの働き（何を補う・何を代替するか）を表す語で`git log -i -E --grep=<語>`を検索し、撤去を記したcommit本文を探す（名前や名目は導入のたびに変わるため）。
    2026年11月22日より前の撤去は、削除前の台帳にもある（`git log -1 --format=%H --diff-filter=D -- docs/development/removed-mechanisms.md`で得たcommitの親から`git show`で、索引と主題別の分割先を読む）。
    導入前に検討して却下しただけの案は撤去の記録に載らないため、同じ語で`docs/development/design*.md`の却下案の記述も検索する。
-2. 一致する項目があれば、過去の状態へ戻す提案として扱う（`agent-toolkit:draft-wi/references/awi-body.md`「配置規約と導入目的の調査」と同じ扱い）。
+2. 一致する項目があれば、過去の状態へ戻す提案として扱う（`agent-toolkit:draft-wi/SKILL.md`「配置規約と導入目的の調査」と同じ扱い）。
    一致した記録が示す方針の所在の本文と比べ、撤去の理由を新しい案で満たせるかを確定してから進める。
 3. 検索に使った語、一致した項目、判断を計画の記録（実行レビューでは走査記録）へ残す。
 4. 仕組みを撤去・置換する前に、導入したcommitとWIから由来を確かめる。
@@ -178,7 +178,7 @@ WI投入担当、実装担当、実行レビュー担当、採用する公開担
    検索式、検索結果の件数、判定と処置を記録し、読める候補は全件判定して違反を同じ変更で直す。
    同じ変更に収まらない場合は、検索式、該当一覧、判定基準を添えてdotfiles宛てのAWIへ渡し、そのファイル名を記録する。
    遡らず新規作成・改稿だけに当てるのは、ユーザーの決定か、遡る費用と防ぐ害をQCDで比べた理由を記録した場合に限る。
-2. **追従台帳**: `operate-ak110-projects/references/project-synchronization.md`「台帳への追記」が定める条件と様式に従う。
+2. **追従台帳**: `operate-ak110-projects/SKILL.md`「台帳への追記」が定める条件と様式に従う。
    記録対象なら同じ変更で既存台帳へ追記する。
    不要なら理由を残す。
    届かない環境などで手動適用するための記録であり、届く姉妹への追従AWIに代えない。
@@ -235,7 +235,7 @@ WI投入担当、実装担当、実行レビュー担当、採用する公開担
 
 協調モードでは、起点のcommit本文にその時点で確定した公開可能な判定を書く。
 push後に確定した登録結果と非公開のWI名は、同じ起点commitに対応付け、認可済みの非公開の計画バンドルか作業記録にこの行を残す。
-元AWIへ記録できる場合は `agent-toolkit:draft-wi/references/wi-saving.md`「追記」の保存手順を使う。
+元AWIへ記録できる場合は `agent-toolkit:draft-wi/SKILL.md`「追記」の保存手順を使う。
 非公開commit本文にこの行を残せる既存の保存経路があれば同じ記録に使う。
 使える非公開記録が無ければ、確認済みの登録結果と非公開保存が未完了であることを、非公開で受け取れる委譲元へ分けて渡す。
 非公開で渡せない場合は、私的なWI名は送らず、保存の再開に必要な非公開の経路を示す。
@@ -243,7 +243,7 @@ push後に確定した登録結果と非公開のWI名は、同じ起点commit�
 
 ## 再発の記録
 
-dotfilesの不具合を原因分析した担当は、`agent-basics:bugfix/references/recurrence.md`「前回の対策を調べる」で再発を判定して分類する。
+dotfilesの不具合を原因分析した担当は、`agent-basics:bugfix/SKILL.md`「前回の対策を調べる」で再発を判定して分類する。
 再発の場合は、振り返りの担当が原因の違いを問わず同じ害を数え、効果が無かった対策を見直せるように、次の記録を残す。
 
 ### 公開履歴で再発を数える

@@ -45,7 +45,7 @@ run-skillでの作業内容の未達と報告の保存は起動元が確認す�
 
 非対話の`claude -p`はバックグラウンドタスクの完了通知で同じ会話が再開する（`audit-records-hooks-lifecycle.md`の2026年10月10日の実機観測）。
 非同期処理または未回収の結果が残る間は`is_pending_async_work`で判定を保留し、再開後のStopで改めて確認する。
-Codexの最上位には背景の完了通知で会話が再開する待機が無く、結果は同じターンの中で回収する規範である（`agent-toolkit:delegate/references/delegation-waiting.md`「待機区間の構成」）。
+Codexの最上位には背景の完了通知で会話が再開する待機が無く、結果は同じターンの中で回収する規範である（`agent-toolkit:delegate/SKILL.md`「待機区間の構成」）。
 
 以前のStopは証拠が足りない場合にターンの続行を求めた。
 現在は未確認の報告を警告し、それを理由にターンを続行しない。

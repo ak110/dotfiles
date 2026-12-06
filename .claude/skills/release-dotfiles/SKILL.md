@@ -56,7 +56,7 @@ process-loopの統括は、監督が締切を過ぎたと知らせた後、未�
      未反映の変更が締切の後に入っただけなら次の便で扱う。
 2. 採番の種別を決める。
    採番が要るプラグインは工程1の出力の`plugins_to_bump`が示す。
-   それぞれの種別は`.claude/skills/agent-toolkit-edit/references/distribution.md`「判定基準」で決める。
+   それぞれの種別は`.claude/skills/agent-toolkit-edit/SKILL.md`「配布時の採番」で決める。
    `statusline_changed`が真なら、工程7でstatuslineのReleaseも検収する。
    - 完了条件: 挙がった全プラグインに種別と根拠（差分の要約）がある。
 3. release branchを作る。
@@ -69,15 +69,15 @@ process-loopの統括は、監督が締切を過ぎたと知らせた後、未�
    - 一致を確かめた後、`atk trial-worktree finish <ID> --expected-path <作業ツリーの絶対パス> --discard`で回収する（`prepare`がHEADを進めるため、`--discard`が無いと保持される）。
      一致しない時と`prepare`が失敗した時は回収せず、工程8に従う。
 4. release branchのCIを待つ。
-   `head`のpush CIを`agent-toolkit:publish-changes/references/ci.md`「CIの待機」で待つ。
+   `head`のpush CIを`agent-toolkit:publish-changes/SKILL.md`「CIの待機」で待つ。
    release branchのpushは全ジョブを実行し、その成功がマージ後の`master`のCIで再利用される。
    手元で広域の検証を重ねない（候補のOIDで成功したCIと、このrunが根拠である）。
    - 完了条件: `head`のpush CIが成功している。
-   - 失敗したら`agent-toolkit:process-wi/references/publishing.md`「CI修正」で修正を`develop`へ統合し、次の便か緊急便で新しい候補から作り直す。
+   - 失敗したら`agent-toolkit:process-wi/SKILL.md`「CI修正」で修正を`develop`へ統合し、次の便か緊急便で新しい候補から作り直す。
      release branchへ直接修正を積まない。
 5. リリースPRを作る。
    同じheadとbaseを持つopenなPRを確かめ、1件なら再利用し、複数なら番号とURLを報告して止まる。
-   0件なら`agent-basics:writing-standards/references/writing-genres.md`「判断と行動を求める記述」の変更説明の基準でタイトルと本文を一時領域へ書く。
+   0件なら`agent-basics:writing-standards/SKILL.md`「判断と行動を求める記述」の変更説明の基準でタイトルと本文を一時領域へ書く。
    - 本文はユーザーへの影響と必要な操作を先に短く示し、詳しい証拠は記録（計画、WI、CIのrun）の所在で示す。
    - エンドユーザーに影響する変更を先頭の章に置き、変更の種類ごとに章を分け、1件ずつエンドユーザーが読んで分かる粒度で書く。
    - バージョンは末尾の章にまとめる（手本は#209）。
@@ -96,8 +96,8 @@ process-loopの統括は、監督が締切を過ぎたと知らせた後、未�
 8. 結果を分けて報告する。
    - 従来の操作で直る不具合は、公開した配布物の機能を確かめた証拠と工程7の範囲を報告する。
      証拠が足りなければ、公開した配布物を対象にした試験、CI、認可済みで到達できる環境で先に確かめる。
-   - 実際に使い方が変わる場合だけ、`agent-toolkit:process-wi/references/publishing.md`「公開担当の手順」の手順3に従って回答不要の案内UWIを登録する。
-   - ユーザーにしかできない作業が必須なら、試験・CI・認可済みの環境で代替できない理由と残る操作だけを、`agent-toolkit:draft-wi/references/uwi-format.md`「ユーザーへ操作を依頼する場合」で依頼する。
+   - 実際に使い方が変わる場合だけ、`agent-toolkit:process-wi/SKILL.md`「公開担当の手順」の手順3に従って回答不要の案内UWIを登録する。
+   - ユーザーにしかできない作業が必須なら、試験・CI・認可済みの環境で代替できない理由と残る操作だけを、`agent-toolkit:draft-wi/SKILL.md`「ユーザーへ操作を依頼する場合」で依頼する。
    - 途中で止まった場合は、止まった工程、外部の状態（branch、PR、run）と再開に必要な情報を記録し、次の便の項目で工程1から判定し直す。
      ユーザーの権限や操作が要る原因の時だけUWIにする。
    - 完了条件: 下の報告の項目が全て埋まっている。

@@ -200,7 +200,7 @@ def auto_resume_notice() -> str:
 
 ADVICE_REQUEST_NOTICE = _normative(
     "この委譲先は、自分を起動した直上の委譲元へ技術的な助言を依頼できる。\n"
-    "助言依頼を出す条件と手順は`agent-toolkit:delegate/references/advice-request.md`にある。"
+    "助言依頼を出す条件と手順は`agent-toolkit:delegate/SKILL.md`「助言の依頼と応答」にある。"
     "助言依頼を検討するときに、この資料の全文を読め。",
     kind="advice-request",
 )

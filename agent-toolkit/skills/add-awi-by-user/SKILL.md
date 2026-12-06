@@ -33,7 +33,7 @@ description: >
 実装、実装用worktree、WIの状態の`processing`（処理中）への変更、実装担当の起動は後続の`process-wi`が担う。
 
 1. 着手時に、managed-temp直下に現行の作業契約が無ければ、work-contractで作る。
-   宛先の系統（継続して作業が入るoriginのブランチ）は、`agent-toolkit:draft-wi/references/wi-saving.md`「投入」の系統を登録したリポジトリ宛ての項に従って選ぶ。
+   宛先の系統（継続して作業が入るoriginのブランチ）は、`agent-toolkit:draft-wi/SKILL.md`「投入」の系統を登録したリポジトリ宛ての項に従って選ぶ。
    要求が不具合や是正を含むなら、起草の前にbugfixで期待と原因を確かめる（原則5）。
    既存AWIの更新・懸念は、質問や調査の前にmanage-wiの「保留と本文修正」で保留する。
 2. intake-requestの手順で要求を受け付け、方針を確定する。

@@ -29,8 +29,8 @@ commitメッセージには計画外の既存不良の修正であることと�
 本作業で扱った問題と根本原因を同じくする不良は、独立した既存不良として切り離さず、その問題の類似見直しの母集団として扱う（2026年10月10日のユーザーの発話による`agent-basics:bugfix`への集約）。
 範囲・時機・完了は同スキルの次の資料に従う。
 
-- `agent-basics:bugfix/references/prevention.md`「害と費用の比べ方」
-- `agent-basics:bugfix/references/prevention.md`「案を比べる」
+- `agent-basics:bugfix/SKILL.md`「害と費用の比べ方」
+- `agent-basics:bugfix/SKILL.md`「案を比べる」
 
 担当をまたぐ反復は、修正を持つ側だけでは過去の結果がそろわない。
 局所修正の承認と再検証に、既存のCI結果・担当の報告・WIをまとめて読める承認側の検収を置く。

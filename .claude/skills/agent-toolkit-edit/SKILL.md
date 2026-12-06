@@ -30,7 +30,7 @@ description: >
 | 設定キーやWIのfrontmatter項目を加える変更を計画・実行レビューする | 本書「設定キーとWIのfrontmatterを増やす判断」 |
 | サブエージェント定義と役割文書（`<役割名>.parent.md`、`<役割名>.subagent.md`）か、それらが関わる手順を作る・改める | 本書「役割の宣言と接続」。コンテキスト境界の判断は`agent-toolkit:atk-mode/references/agent-documents.md` |
 | 配布するプラグインの文書、スキル、役割の契約を編集する、機構や外部インターフェースの変更に伴う文書と生成物の追随先を確定する、観測に基づく技術的条文と監査記録を扱う | 本書「付帯作業の扱い」以降の対象の節 |
-| 読込表の行を書く・直す | `agent-basics:agent-document-standards/references/agent-documents-basics.md`「読込表」 |
+| 読込表の行を書く・直す | `agent-basics:agent-document-standards/SKILL.md`「読込表」 |
 | WI処理の工程や運用を担うスキル、`agent-toolkit/skills/delegate/roles/`の`<役割名>.subagent.md`、`atk wi`の実装、`agent-toolkit/agent_toolkit/_atk/run_skill.py`、`agent-toolkit/agent_toolkit/_atk/orchestrator.py`を編集する | `agent-toolkit:atk-mode/references/workflow-overview.md`を読む。ユーザーの判断、操作、観測結果が変わる時だけ、対応する`docs/guide/`の節も読む |
 | process-loop（`atk wi process-loop`）を変える | `docs/development/concepts-process-loop.md`に照らし、統括の判断をコードで置き換える局所修正でないかを確かめる。設計は`docs/development/design-process-loop-llm-orchestrator.md` |
 | スキル（`SKILL.md`、`references/`）を新設・編集する | `agent-basics:agent-document-standards/references/agent-skills.md` |
@@ -60,14 +60,14 @@ description: >
   場面ごとのスキル（`delegate`、`process-wi`など）の`SKILL.md`に手順を、各スキルの`references/`に形式の定義を、`delegate/roles/`に役割文書を置く。
   メインはSessionStartのhookの案内（OpenCodeは設定の`instructions`の案内）で入口を起動し、委譲先は`agents_server`が`agent-toolkit/skills/delegate/references/subagent.md`から組み立てた起動の本文で受け取る。
   置き場所と各起動区分への配送は`agent-toolkit:atk-mode/references/agent-documents.md`「置き場所と配送」にある。
-  振り分けの基準は`agent-basics:agent-document-standards/references/agent-documents-additions.md`「規範追記時の判定」にある。
+  振り分けの基準は`agent-basics:agent-document-standards/SKILL.md`「規範追記時の判定」にある。
 - 環境変数の接頭辞は、配布物の中で完結するものを`AGENT_TOOLKIT_<PURPOSE>`、個人の環境で完結するものを`DOTFILES_`とする。
 
 参照の方向は「dotfilesリポジトリ → プラグイン」を許す。
 `pytools/`は同じリポジトリのagent-toolkitをeditableで導入して解決するため、`_`で始まるサブパッケージもimportしてよい。
 プライベートなモジュールを移す・改名する時は、同じ変更で`pytools/`のimportもそろえる。
 特定のツール、データ、命名、CI、運用の形態を前提とする内容はプロジェクトの側に置き、固有の要素を同種の別の要素へ置き換えても判定基準、工程の順、終了条件が成り立つ汎用の内容だけを配布物に入れる。
-記述の置き場所は、読み込まれる時点と成立に必要な前提から`agent-basics:agent-document-standards/references/agent-documents-basics.md`「置き場所の選定」で決める。
+記述の置き場所は、読み込まれる時点と成立に必要な前提から`agent-basics:agent-document-standards/SKILL.md`「置き場所の選定」で決める。
 
 ## 配布物としての記述方針
 
@@ -175,11 +175,11 @@ toolkitのClaudeの依存の配列を、Agent Pluginsのルートのマニフェ
 
 `agent-basics/skills/bugfix/`の`SKILL.md`か確認観点を変える時は、各確認観点の末尾の「この観点が防ぐ失敗例」を変更後の本文へ当てる。
 `SKILL.md`と、その条件が指す確認観点だけを渡した独立した文脈へ失敗例の場面を示し、同じ誤りへ進まないことを確かめる。
-文章を足す変更では、`agent-basics:bugfix/references/prevention.md`「案を比べる」に従い、同じ変更で消すか統合する文章を示す。
+文章を足す変更では、`agent-basics:bugfix/SKILL.md`「案を比べる」に従い、同じ変更で消すか統合する文章を示す。
 
 ## エージェント向け文書の技術的条文
 
-観測に基づく技術的条文の新設と改訂は、`agent-basics:writing-standards/references/investigation.md`「エージェント向け文書の技術的条文」に従い、このリポジトリでは次のとおり記録する。
+観測に基づく技術的条文の新設と改訂は、`agent-basics:writing-standards/SKILL.md`「エージェント向け文書の技術的条文」に従い、このリポジトリでは次のとおり記録する。
 
 1. 観測の記録は`docs/development/audit-records.md`の索引から選ぶ記録ファイルへ置き、見出しを`<ファイルパス>：<節名>：<日付>`とする。
    記録には観測日、観測時のバージョン、再検証の手段の3項目だけを書く（配布先と記録の対応は `.claude/skills/agent-toolkit-edit/references/agent-documents.md`）。
@@ -299,7 +299,7 @@ dotfiles固有の運用（配布先の構成、個人の命名規則など）を
 - `pytools/claude_hook/pretooluse.py`（個人のhook）は、chezmoiで自分のアカウントの`~/.claude/settings.json`にだけマージされる。
   新しいツール名を対象にする時は、`share/claude_settings_json_managed.posix.json`と`share/claude_settings_json_managed.win32.json`の`matcher`を確かめる。
 - `hooks.json`と`share/claude_settings_json_managed.*.json`が指すスクリプトの改名・移動・削除は、起動パスの互換性維持に従う。
-  定義は`agent-basics:agent-document-standards/references/claude-hooks.md`「hookスクリプトの基本プロトコル」にある。
+  定義は`agent-basics:agent-document-standards/SKILL.md`「hookスクリプトの基本プロトコル」にある。
   配布先で導入エラーになる配置は新しい配布物に残さず、以前のバージョンの実体の保持か更新時の移行処理で、更新前の配置を参照する呼び出しを保つ。
 - 同じイベントへhookを足す時のエントリーポイントの集約（同節）は、matcherの条件が互いに重ならない登録なら満たすものとして扱う。
   入力契約の違いなどで統合が難しい時は、理由を書いてエントリを分ける。
@@ -321,11 +321,11 @@ dotfiles固有の運用（配布先の構成、個人の命名規則など）を
 ## 複数hook共存時の識別子
 
 `atk-auto`のタグの`source`属性には、agent-toolkit由来のメッセージなら接頭辞を付けない生成元名を、それ以外の生成元なら`<所有者>/<生成元>`の形を書く。
-XMLタグの境界と属性の書き方は`agent-basics:agent-document-standards/references/claude-hooks-block-warn.md`「エージェント宛てメッセージの標識」に従う。
+XMLタグの境界と属性の書き方は`agent-basics:agent-document-standards/SKILL.md`「エージェント宛てメッセージの標識」に従う。
 
 ## 遮断と警告の選択
 
-遮断か警告か、反復の通知の抑え方は`agent-basics:agent-document-standards/references/claude-hooks-block-warn.md`「遮断と警告の選択」が定め、本リポジトリの実装は次のとおりである。
+遮断か警告か、反復の通知の抑え方は`agent-basics:agent-document-standards/SKILL.md`「遮断と警告の選択」が定め、本リポジトリの実装は次のとおりである。
 
 - 反復の抑止は`agent_toolkit._hooks.notice`の`formatter`と`warning_formatter`が行い、単位は同じ会話、呼び出し主体、操作範囲である。
 - 既存の呼び出し元が渡す`removable_cause`、`escalate_on_repeat`、`summary`は、入力の受理形式を保つために受け付けるが、回数の通知と遮断への格上げの判定には使わない。
@@ -342,7 +342,7 @@ hookの通知は共有のformatterで作る。
   値の並べ方と表示範囲は`notice_render`に置き、定型文を実行側へ書き戻さない。
 - block通知は`block_formatter`、warn通知は`formatter`か`warning_formatter`で整形し、定義で解消手段の`fix`を本文と分ける。
   `fix`が空か空白だけなら`ValueError`を送出し、整形関数は本文の末尾へ`次の操作: <fix>`の行を足す。
-- `agent-basics:agent-document-standards/references/claude-hooks-block-warn.md`「通知本文の整形」は、次の本文にも適用する。
+- `agent-basics:agent-document-standards/SKILL.md`「通知本文の整形」は、次の本文にも適用する。
   TypeScript製のhookの定型は`agent-toolkit/hooks/automated_message.ts`に置き、`automatedMessage`で包む。
   Pythonの`agent-toolkit/agent_toolkit/_common/next_action.py`が組み立てる次の操作にも同じ基準を使う。
 - 通知の反復と配送の記録は`agent_toolkit._hooks.notice`で管理する。
@@ -408,7 +408,7 @@ hookの通知は共有のformatterで作る。
 ## 設定キーとWIのfrontmatterを増やす判断
 
 計画の根拠と実行レビューの判定に、元の要求、既存の値や既定の動作で足りない理由、実際に読む処理を示す。
-設定は`agent-basics:design-standards/references/design-data-interfaces.md`「エンドユーザー接点と公開インターフェース」に従う。
+設定は`agent-basics:design-standards/SKILL.md`「エンドユーザー接点と公開インターフェース」に従う。
 WIのfrontmatterは、履歴を保つ、正本に接続できない時に読む、外部との契約を満たすなど、値を保存する必要と保持期間、削除・移行の要否を確かめる。
 正本から再計算できるだけの項目は設けない。
 既存の読取契約が同じ値の保存を求める場合は、正本と異なる値を通さない。
@@ -474,7 +474,7 @@ WIのfrontmatterは、履歴を保つ、正本に接続できない時に読む�
   読み取り専用のコマンドには、引数を指定しない`Bash`の許可ルールを使う。
 - 秘匿ファイルの読み取りを禁じる`permissions.deny`は共通の配布原本に書かず、そのファイルがある各プロジェクトの`.claude/settings.json`に置く。
   ディレクトリを含まないglob（`Read(*.key)`など）は任意の深さに一致し、全てのプロジェクトのディレクトリの探索で確認のダイアログを出すためである。
-  globの一致の仕方は`agent-basics:agent-document-standards/references/claude-hooks.md`「PermissionRequest」にある。
+  globの一致の仕方は`agent-basics:agent-document-standards/SKILL.md`「PermissionRequest」にある。
 - プラグインの有効化は、永続の設定ファイルへの追記だけで済む時は`share/claude_settings_json_managed*.json`の`enabledPlugins`に書く。
   反映の前にCLIの操作が必要なプラグインだけを、`pytools/_internal/install_claude_plugins.py`のautoの一覧に入れる。
 
@@ -509,7 +509,7 @@ frontmatterのキーと値（`model_type`を含む）、入力名、返却形式
 
 - `<役割名>.parent.md`の起動の節には、`agents_server`の`start`の引数（`cwd`、`subagent_md_path`、`extra_params`、`mode`、`model_type`）へ渡す役割固有の値を書き、`subagent_md_path`には役割名を指定する。
   共通の起動と省略値は次の定義元に従う。
-  定義元は`agent-toolkit:delegate/references/delegation-launch.md`「`<役割名>.parent.md`を持つ委譲の起動」である。
+  定義元は`agent-toolkit:delegate/SKILL.md`「`<役割名>.parent.md`を持つ委譲の起動」である。
 - 委譲先の恒常の手順がClaude Codeの`agents/`に定義済みの時は、`<役割名>.parent.md`だけを置き、`起動対象:`の行にその定義のスコープ付きの識別子を書く。
   入力名は、Claude Code用のfrontmatterとは別に、定義本文の`## 入力`のtextコードブロックで`必須入力名: 対象, 観点`のようにASCIIカンマ区切りで宣言する。
   `roles/*.subagent.md`では、本書「agents_serverのfrontmatter」の`required_inputs`を使う。
@@ -561,7 +561,7 @@ frontmatterのキーと値（`model_type`を含む）、入力名、返却形式
   本文のデータは役割ごとの契約で渡す。
 - `condition`で条件付きの必須値を定めた時は、送る側が対象の工程と履歴から要否を判定する。
 - サーバーと生成CLIは、この宣言から、必須の入力の欠落、宣言外の入力、パスの欄への説明文の混入などを検査する。
-  プロンプトの生成と配送は`agent-toolkit:delegate/references/delegation-prompt.md`「委譲プロンプトの構成」に従う。
+  プロンプトの生成と配送は`agent-toolkit:delegate/SKILL.md`「委譲プロンプトの構成」に従う。
 
 ## 起動対象と入力の案内
 

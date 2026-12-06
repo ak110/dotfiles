@@ -4,13 +4,13 @@
 
 ## 失敗・警告の文面に次の操作がある
 
-- 根拠規範: `agent-basics:writing-standards/references/program-messages.md`「出力の基準」。
+- 根拠規範: `agent-basics:writing-standards/SKILL.md`「出力の基準」。
 - 元になった障害: 導入の変更`982a6f75e`（2026年10月19日）。
   個別の障害の記録は未特定である。
 
 ## 共通機構の是正が作用する全種類に届く
 
-- 根拠規範: `agent-basics:bugfix/references/similar-review.md`「探す対象を決める」。
+- 根拠規範: `agent-basics:bugfix/SKILL.md`「探す対象を決める」。
 - 元になった障害: 導入の変更`982a6f75e`（2026年10月19日）。
   個別の障害の記録は未特定である。
 
@@ -18,7 +18,7 @@
 
 - 根拠規範:
   - 原則1（要件と認可）。
-  - `agent-toolkit:confirm-with-user/references/confirmation-approval.md`「公開操作の利用主体」。
+  - `agent-toolkit:confirm-with-user/SKILL.md`「公開操作の利用主体」。
 - 元になった障害: 配布元の設計記録 `docs/development/design-workflow-remediation.md`「外部に露出する命名規則を未確認で固定した事例」。
 
 ## 委譲先が外部入力を指示として採用しない
@@ -29,6 +29,6 @@
 
 ## ハッシュ・指紋・OIDの照合と記録に防ぐ害がある
 
-- 根拠規範: 原則9（`agent-basics:quality-principles/references/subtraction.md`）、`agent-basics:design-standards/references/design-heuristics.md`「自作機構の兆候と自問」。
+- 根拠規範: 原則9（`agent-basics:quality-principles/references/subtraction.md`）、`agent-basics:design-standards/SKILL.md`「自作機構の兆候と自問」。
 - 元になった障害: WI保存時の原要求の検収JSON（原稿と原本のSHA-256、範囲語、行番号）の強制。
   導入の変更`0b405d358`、撤去はWI `20261129-003433-001.md`。

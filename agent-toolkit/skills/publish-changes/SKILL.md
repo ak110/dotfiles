@@ -179,7 +179,7 @@ pushとCIの確認後、公開対象について方式に対応する4項目を�
    CIの成功を前提とする操作（リリースやデプロイのワークフローの起動を含む）は、対象commitのCIの通過を確かめてから実行する。
    PR・MRのマージ、タグ付け、リリース、配布、再公開の直前は本書「取り消せない影響の確認」に従う。
    他の担当へ分担済みの工程は、その担当に任せる。
-2. PR・MR・Releaseの本文は`agent-basics:writing-standards/references/writing.md`「人が読む部分」に従い、変更理由、ユーザーへの影響と必要な操作を示す。
+2. PR・MR・Releaseの本文は`agent-basics:writing-standards/SKILL.md`「人が読む部分」に従い、変更理由、ユーザーへの影響と必要な操作を示す。
    変更説明の組み立ては、writing-standardsの「判断と行動を求める記述」に従う。
 3. `atk config repos list`の`merge_from`に取り込む側として登録した系統（継続して作業が入るoriginのブランチ）では、リリースの操作（タグ付け、リリースの作成、リリース用ブランチへのマージ、配布）の前に、取り込み元の系統に未取り込みのcommitが無いことを次で確かめる。
 
@@ -347,12 +347,12 @@ VRTの差分画像やtest-resultsなどのartifactも取得する。
 
 1. 原因を取り違えないため、上記の方法で証拠を取得する。
    非決定的な失敗の兆候による対象ジョブの再実行と、取れる証拠の暫定の保存は、plan modeの開始の前に行う。
-2. 各失敗の原因箇所と今回の変更への帰属を、`agent-basics:bugfix/references/ci-failures.md`「分類」に従って別々に調べる。
+2. 各失敗の原因箇所と今回の変更への帰属を、`agent-basics:bugfix/SKILL.md`「分類」に従って別々に調べる。
    実行中のrunがあれば取得済みの失敗から分析し、全ての失敗を確かめてから修正の範囲を確定する。
    分類の結果（VRTでは差分の分類を含む）は既存のCIの記録か進捗へ記し、計画を作る場合は計画の調査の工程へ記す。
    `agent-toolkit:atk-mode`の作業`process-wi`の公開工程では、公開工程が管理する原因分析の結果へ記す。
    修正範囲を決める前に、`agent-toolkit:process-wi/references/orchestration.md`に従い、関連する先行結果と比べる。
-3. `agent-basics:bugfix/references/ci-failures.md`「対処」に従い、帰属で次の操作を分ける。
+3. `agent-basics:bugfix/SKILL.md`「対処」に従い、帰属で次の操作を分ける。
    - 今回の変更に帰属する失敗か公開を妨げる欠陥は、原因箇所が環境でも、既存AWIの有無を条件にせず同じ公開系列で直す。
    - 今回の変更と無関係で別件とする場合は、`atk wi list --type=awi --status=active`で同じ事象を扱うAWIを探す。
      該当があれば`atk wi show <ファイル名> --skip-pull`で緩和策を読み、対処の選択肢と比べる。

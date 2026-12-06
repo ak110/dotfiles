@@ -767,7 +767,7 @@ def summary(path: str | Path, round_value: int, *, track: str = "exec-review") -
         result["repetition_guidance"] = (
             "過去の指摘・応答と今回の指摘を読み、"
             "agent-toolkit/skills/exec-review/SKILL.md「反復原因の判定」と"
-            "agent-basics/skills/review-standards/references/reviewee.md「同じ指摘の反復」に従い、"
+            "agent-basics/skills/review-standards/SKILL.md「同じ指摘の反復」に従い、"
             "違反規定と発生条件を比較して反復原因を判定する"
         )
     return result

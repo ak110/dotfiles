@@ -107,7 +107,7 @@ description: >
 
 エージェントが示した方針・提案・確認を了承する発話（「OK」「この方針で起草」など）である。
 承認だけの発話には、発話の理解を言い換え1行で返し、`目標の状態:`の行を省いて作業を続ける。
-承認は、問うた操作・対象・影響範囲・成立条件が合う範囲にだけ適用し、広げない（`agent-toolkit:confirm-with-user/references/confirmation-approval.md`「承認源と適用範囲」）。
+承認は、問うた操作・対象・影響範囲・成立条件が合う範囲にだけ適用し、広げない（`agent-toolkit:confirm-with-user/SKILL.md`「承認源と適用範囲」）。
 別の論点を含む発話は全ての値を並べ、残りの論点も該当する分類で扱う。
 
 ### 回答
@@ -118,7 +118,7 @@ resolve-user-inputで`AskUserQuestion`の回答に含まれる断言を確かめ
 ### 補足
 
 ユーザー自身の直前の発話へ情報を足す発話である。
-元の発話の要求へ合流させ、`agent-toolkit:work-contract/references/continuing-work.md`「追加入力の統合」で扱う。
+元の発話の要求へ合流させ、`agent-toolkit:work-contract/SKILL.md`「追加入力の統合」で扱う。
 
 ## 成果物の制限
 

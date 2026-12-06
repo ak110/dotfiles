@@ -39,7 +39,7 @@ process-wiの1回の実行の全体を1件へ集約する案は、計画とレ�
 詳細な被覆報告とメインによる成果物再検収は、レビューイーとレビュー担当の責務を重複させるため採用しない。
 
 実行レビューでは、`review_model`で選ばれたengineと実際の起動ツールの一致を
-フックで強制せず、`agent-toolkit:delegate/references/model-settings.md`「工程別モデル設定」と実行レビューを起動するメインの手順で統制する。
+フックで強制せず、`agent-toolkit:delegate/SKILL.md`「工程別モデル設定」と実行レビューを起動するメインの手順で統制する。
 フックは設定値、`<役割名>.subagent.md`および起動ツールを同時に観測できる一方、設定されたengineが実際に応答するかを
 観測できない。
 Codexを指定した状態で`agents_server` MCP自体を利用できない場合、

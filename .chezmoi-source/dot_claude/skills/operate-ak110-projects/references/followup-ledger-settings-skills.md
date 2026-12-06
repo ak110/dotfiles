@@ -31,6 +31,6 @@
 - 当てはまる条件: リポジトリ固有の`.gitmessage`か、PR・Issueの入力テンプレートを持つ
 - 適用方法: タイトルと本文の役割をテンプレートの短い案内に示す。
   本文では変更前の問題と変更後を分け、必要な条件・例外・検証を示し、長いログや試験結果の詳細は所在を記す
-- 参照先: `github.com/ak110/dotfiles`の`agent-basics/skills/writing-standards/references/writing.md`「人が読む部分」と`.gitmessage`
+- 参照先: `github.com/ak110/dotfiles`の`agent-basics/skills/writing-standards/SKILL.md`「人が読む部分」と`.gitmessage`
 - 適用済みの見分け方: 変更の対象と種類がタイトルだけで分かり、手段・原因の詳細で埋めていない。
   本文から変更の理由、判断や再現に要る条件、詳しい検証結果の所在が分かる

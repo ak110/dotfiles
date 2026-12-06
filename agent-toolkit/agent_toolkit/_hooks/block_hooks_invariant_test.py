@@ -1,6 +1,6 @@
 """遮断するhookの一覧を固定し、遮断の追加をレビューで確認できる変更にする。  pyfltr: allow-comment
 
-遮断は`agent-basics:agent-document-standards/references/claude-hooks-block-warn.md`「遮断と警告の選択」の条件
+遮断は`agent-basics:agent-document-standards/SKILL.md`「遮断と警告の選択」の条件
 （認可・破壊・データの整合性・公開契約）と、特定の手段の可否に依存しない解消の操作を満たす時に限る。
 資料の取得やスキルの起動だけで解消する遮断は、観測できないホストや起動できない状況で回復できなくなった（2026-11-24、Antigravity）。
 各項目の値は、スキルや資料の可否に依存しない解消の操作を書く。

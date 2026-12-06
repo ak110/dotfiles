@@ -44,7 +44,7 @@ Playwrightはtesting-standards、設計はdesign-standards、画面はui-ux-stan
 ### コードの簡潔さ
 
 - 依頼に無い入力形式、オプション、フォールバックは足さず、価値があれば提案する。
-  範囲を限る是正は`agent-basics:quality-principles/references/subtraction.md`「変更の範囲」の3通りで判断し、今回足した処理を消す代わりに拒否・警告を足さない。
+  範囲を限る是正は`agent-basics:quality-principles/SKILL.md`「追加と変更の範囲」の3通りで判断し、今回足した処理を消す代わりに拒否・警告を足さない。
   拒否が必要なのは、拒否を求められたか、既存の経路でその入力が誤った結果やデータ破損を起こす場合である。
   信頼境界では目標の状態が受け付ける入力を検証する。
   依頼で具体的な入力が渡された場合は、公開された呼び出しでその入力を処理し、構文検査の成功だけを動作の証拠にしない。
@@ -244,7 +244,7 @@ lintの指摘への対応は原則2で決め、抑制を採用するかもエー
 
 - 宣言した互換範囲（Pythonの`requires-python`、Rustの`rust-version`とedition、C#の`LangVersion`と`TargetFramework`など）で使える新しい言語機能は積極的に使う。
   使えるかは公式のリリースノートと比べ、サポート対象の全てのバージョンで動くかで判断する。
-- 標準機能・既存の依存で必要な機能と性能を満たせるかを調べる（`agent-basics:design-standards/references/design-evaluation.md`「実装方針の選択」）。
+- 標準機能・既存の依存で必要な機能と性能を満たせるかを調べる（`agent-basics:design-standards/SKILL.md`「実装方針の選択」）。
 
 ## 既存ファイルの編集
 
@@ -576,7 +576,7 @@ Biomeやtypescript-eslintなどの検査が導入済みなら、その診断に�
 - 名前の衝突はnamespace import（`import * as X`）かexport側の名前で避け、importの別名は他に手段が無い時だけ使う。
 - 型だけを参照する時は`import type`を使う。
 - オブジェクトのプロパティはドット記法で参照し、値の出どころを明示する。
-  Svelteの`$props()`の分割代入による宣言は例外とする（本書「runesの使い分け」）。
+  Svelteの`$props()`の分割代入による宣言は例外とする（本書「Svelte／SvelteKit」）。
 - 配列の変換と抽出はfor文より`map`、`filter`、`flatMap`を使い、`filter`には型ガードを付けて後続の推論を保つ。
   順に`await`するループなど、for文でしか書けない処理は例外とする。
 

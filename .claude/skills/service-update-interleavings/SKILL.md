@@ -132,7 +132,7 @@ WI 20261129-171031-001の完成条件も根拠にした。
 
 ## 追従
 
-- 対象のリビジョンの記録と対象変更後の追従は、`agent-basics:formal-verification/references/maintain-check.md`「生成するスキル」「追従の手順」に従う。
+- 対象のリビジョンの記録と対象変更後の追従は、`agent-basics:formal-verification/SKILL.md`「生成するスキル」「追従の手順」に従う。
   本リポジトリではpyfltrの`ci`とcommit時の`fast`で記録を検査する。
   確かめた後にだけ、`uv run --frozen pyfltr verification-sync --update .claude/skills/service-update-interleavings/SKILL.md`で記録を進める。
 - 準備・監督へ新しい待ちや取消の経路を足した時は、外から与える出来事として手順へ加える。

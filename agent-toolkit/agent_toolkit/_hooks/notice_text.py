@@ -17,7 +17,7 @@ COMPLETION_DELEGATION_UNAVAILABLE = NoticeText(
     "未確認の結果があれば、その旨を報告に含めてください。",
 )
 PROGRESS_SELF_CHECK_MAIN = (
-    "通知時刻は点検結果ではない。`agent-toolkit:report-to-user/references/progress-reporting.md`「進捗点検」で完成条件の根"
+    "通知時刻は点検結果ではない。`agent-toolkit:report-to-user/SKILL.md`「進捗点検」で完成条件の根"
     "拠と残工程を照合し、差があれば記録を更新して未達と処置を報告してください。"
 )
 
@@ -26,7 +26,7 @@ PROGRESS_SELF_CHECK_DELEGATED = (
     "取得済みの完成条件の根拠と残工程を照合してください。委譲元の判断が必要な差は直上へ通知してください。"
 )
 PROGRESS_SELF_CHECK_RECORDS = (
-    "`agent-toolkit:report-to-user/references/progress-reporting.md`「進捗点検」で、"
+    "`agent-toolkit:report-to-user/SKILL.md`「進捗点検」で、"
     "繰り返し読む作業記録の重複を確かめてください。"
 )
 TRUNCATED_OUTPUT_GUIDANCE = (
@@ -63,7 +63,7 @@ VERIFICATION_NOTICE_BODY = (
 )
 _UNDERSTAND_UTTERANCE_BODY = (
     "調査より先に「発話の理解」を伝えてください。"
-    "送達は`agent-toolkit:confirm-with-user/references/delivery.md`「手段の選択」に従ってください。"
+    "送達は`agent-toolkit:confirm-with-user/SKILL.md`「手段の選択」に従ってください。"
 )
 UNDERSTAND_UTTERANCE = NoticeText(_UNDERSTAND_UTTERANCE_BODY)
 # 自由記述の検証の要否は発話の文面から選別せず、受領側が現物と比べて決める。  pyfltr: allow-comment
@@ -140,7 +140,7 @@ _HOOK_OUTPUT_REFERENCE_BODY = (
 )
 _UWI_ANSWERED_REPOSITORY_BODY = "リポジトリ{target_repo}に新たに回答されたUWIがある: {filenames}。"
 _UWI_ANSWERED_NOTICE = (
-    "{found}`agent-toolkit:manage-wi/references/answer-transitions.md`「回答後の状態遷移」に従って反映してください。"
+    "{found}`agent-toolkit:manage-wi/SKILL.md`「回答後の状態遷移」に従って反映してください。"
 )
 USER_OUTPUT_MAIN_ONLY = NoticeText(
     "メイン専用ツールのため実行していない。表示・圧縮・反映の成功として扱わない。",
@@ -166,7 +166,7 @@ CONTAINER_WRITABLE_HOST_MOUNT = NoticeText(
     '元の起動のマウントを`--mount "type=bind,src=$PWD,dst=/source,readonly" '
     "--mount type=volume,dst=/work`にし、コンテナー内で`cp -a /source/. /work/`として専用領域で作業してください。"
     'ホストへ書く必要があれば`--user "$(id -u):$(id -g)"`で起動してください。'
-    "非`root`実行の原則は`agent-basics:coding-standards/references/dockerfiles.md`「基本」を確認してください。"
+    "非`root`実行の原則は`agent-basics:coding-standards/SKILL.md`「Dockerfile」を確認してください。"
     "正当な`root`実行は、所有者と回収方法を確認した上で継続してよい。",
 )
 GIT_STASH_SHARED = NoticeText(
@@ -403,11 +403,11 @@ ASSEMBLY: dict[str, str] = {
     "GENERIC_AGENT_LAUNCH_MODE": "`delegate`または役割文書を指定する`task`",
     "GENERIC_AGENT_LAUNCH_BODY": "組み込みの汎用定義`{agent_type}`による起動です。",
     "GENERIC_AGENT_LAUNCH_FIX": "次回は対応する`mode`（{mode}）で`agents_server`の`start`を使ってください。組み込みのツールが"
-    "必要な場合は、`agent-toolkit:delegate/references/delegation-launch.md`「実行手段」の条件を確かめ、理由を報告してください。",
+    "必要な場合は、`agent-toolkit:delegate/SKILL.md`「実行手段」の条件を確かめ、理由を報告してください。",
     "GENERIC_AGENT_BLOCK_BODY": "組み込みの汎用定義`{agent_type}`による`{tool_name}`の起動を拒否した。"
     "委譲は`agents_server`の`start`が標準で、汎用定義の作業は対応する`mode`で行える。",
     "GENERIC_AGENT_BLOCK_FIX": "同じ依頼を、`mode`が{mode}の`agents_server`の`start`へ発行してください。"
-    "`{tool_name}`が要る場合は、`agent-toolkit:delegate/references/delegation-launch.md`「実行手段」の条件"
+    "`{tool_name}`が要る場合は、`agent-toolkit:delegate/SKILL.md`「実行手段」の条件"
     "（`agents_server`の`MCP`ツールを呼べない、ユーザーの明示がある、など）に当たることを確かめ、理由を報告してから、"
     "ツール名と入力全体を変えずに再発行してください。再発行が通った後は、この主体の汎用定義の起動を拒否しません。",
     "TRAILING_TOOL_BOUNDARY_BODY": "warn: `{name}`の末尾にツール境界タグ`</content>`と`</invoke>`が混入している。",
@@ -476,7 +476,7 @@ ASSEMBLY: dict[str, str] = {
     "GIT_AUTOSQUASH_AMBIGUOUS_ACTION": "`amend/reword`の`fixup`を作らず`autosquash`を中止してください。",
     "GIT_AUTOSQUASH_AMBIGUOUS_ACTION_2": "`{flag}`を外し、`git commit -m '{value}! {oid}'` で作り直してください。",
     "GIT_AUTOSQUASH_AMBIGUOUS_BODY": "未公開の履歴に同じ件名のコミットがあり、`autosquash`の統合先を一意に決められない。",
-    "GIT_AUTOSQUASH_AMBIGUOUS_FIX": " `agent-toolkit:commit-changes/references/history-rewrite.md`「fixupの実行上の制約」を参"
+    "GIT_AUTOSQUASH_AMBIGUOUS_FIX": " `agent-toolkit:commit-changes/SKILL.md`「fixupの実行上の制約」を参"
     "照してください。",
     "GIT_MULTIPLE_REVISIONS_BODY": "`git rev-parse`の単一リビジョン検証へ{revisions_count}つのリビジョン（{revisions}）を渡し"
     "ている。`--short`または`--verify`は1回に1つのリビジョンだけを受理し、複数指定は失敗する。`--quiet`によって診断と終了コー"

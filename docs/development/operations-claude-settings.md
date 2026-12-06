@@ -67,7 +67,7 @@ How many characters of a successful Bash or PowerShell command's output Claude r
 61,500バイトのファイルは全文で返り、63,000バイトのファイルは`<persisted-output>`で返った。
 同じ形で上限の前後の大きさのファイルを`cat`させ、ストリームの`tool_use_result`の`persistedOutputPath`の有無で再検証する。
 上限値の解釈が変わった疑いがある場合は、本体のバイナリから`bashOutputMaxChars`の説明と、BashツールとPowerShellツールの`maxResultSizeChars`が指定値を4,000から128,000へ収める関数を確かめる。
-検索の手順は`.claude/skills/develop-dotfiles/references/host-binaries.md`「ホスト本体のバイナリの検索」に従う。
+検索の手順は`.claude/skills/develop-dotfiles/SKILL.md`「ホスト本体のバイナリの検索」に従う。
 
 ## 配布する設定と除去する旧設定
 

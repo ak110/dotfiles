@@ -28,7 +28,7 @@ MANDATORY_KINDS = frozenset(
 
 ユーザー介入、ユーザー確認（選択肢どおりの回答と投入したUWI）、WIの記入欄の是正は、
 前例の有無によらず評価を要し、除外区分は`agent-basics:bugfix`の
-`agent-toolkit:interpret-user-input/references/intervention.md`「ユーザー介入と確認の判定」で確かめる。探索の深さと再発防止策の要否は`agent-basics:bugfix/references/prevention.md`「害と費用の比べ方」に従う。
+`agent-toolkit:interpret-user-input/references/intervention.md`「ユーザー介入と確認の判定」で確かめる。探索の深さと再発防止策の要否は`agent-basics:bugfix/SKILL.md`「害と費用の比べ方」に従う。
 参照資料を読み込まなくても必須だと分かるよう候補一覧と1行JSONへ示し、
 振り返り結果報告は各候補の扱いを候補IDで示す（書式は`agent-toolkit:report-to-user/references/report-formats.md`）。
 `definition-body-read`と`definition-read-unresolved`は、準備が起動準備の疑いあり（`launch_check`の`status`が`suspected`）と
@@ -251,7 +251,7 @@ def _candidates_document(
         "探索の深さと対策の要否はbugfixの重大度判断に従う。"
         "definition-body-readは、準備が起動準備の疑いあり（calls[].launch_check.status=suspected）と判定した読取だけを分類し、判定済み（cleared）の読取は判定理由を確かめるだけでよい。"
         "launch_linesは同じ役割を確認した起動、role_unresolved_launch_linesは役割を特定できない起動であり、後者だけの位置を同じ役割の起動と扱わない。"
-        "definition-read-unresolvedも、後続に担当の起動か起動未確定の呼び出しがある（launch_check.status=suspected）発生位置だけについて取得の有無・目的・結果の成否を別々に判定し、clearedの位置は判定理由を確かめるだけでよい。launch_linesは確認した起動、unresolved_launch_linesは起動を否定できない呼び出し（起動未確定）であり、後者を確認済みの起動と扱わない。内側CommandExecutionを結び付けた候補は、外側セルと内側実行の両方の位置を保存索引で確認する。分類と起動準備の違反への対策必須化は`agent-toolkit:review-session/references/review-session-triage.md`「定義本文の読込の判定」に従う。",
+        "definition-read-unresolvedも、後続に担当の起動か起動未確定の呼び出しがある（launch_check.status=suspected）発生位置だけについて取得の有無・目的・結果の成否を別々に判定し、clearedの位置は判定理由を確かめるだけでよい。launch_linesは確認した起動、unresolved_launch_linesは起動を否定できない呼び出し（起動未確定）であり、後者を確認済みの起動と扱わない。内側CommandExecutionを結び付けた候補は、外側セルと内側実行の両方の位置を保存索引で確認する。分類と起動準備の違反への対策必須化は`agent-toolkit:review-session/SKILL.md`「定義本文の読込の判定」に従う。",
         "",
         "## 記録の由来",
         "",

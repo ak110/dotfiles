@@ -37,17 +37,17 @@ def _finish(log, attempt, root, *, complete=True):
 
 
 @pytest.mark.parametrize(
-    ("resume", "completed", "saved", "analyze", "aggregate", "report"),
+    ("resume", "completed", "saved", "aggregate", "report"),
     [
-        (False, (), "add", "実施を確認", ("実施を確認", "実施を確認"), "実施を確認"),
-        (True, ("review-adoption",), "edit", "対象外", ("対象外", "実施を確認"), "実施を確認"),
-        (False, ("review-adoption",), "edit", "実施を確認", ("対象外", "実施を確認"), "実施を確認"),
-        (True, tuple(rules.AGGREGATES), "edit", "対象外", ("対象外", "対象外"), "実施を確認"),
-        (True, tuple(rules.AGGREGATES), "old", "対象外", ("対象外", "対象外"), "未観測"),
-        (True, tuple(rules.AGGREGATES), "none", "対象外", ("対象外", "対象外"), "明確な未達"),
+        (False, (), "add", ("実施を確認", "実施を確認"), "実施を確認"),
+        (True, ("review-adoption",), "edit", ("対象外", "実施を確認"), "実施を確認"),
+        (False, ("review-adoption",), "edit", ("対象外", "実施を確認"), "実施を確認"),
+        (True, tuple(rules.AGGREGATES), "edit", ("対象外", "対象外"), "実施を確認"),
+        (True, tuple(rules.AGGREGATES), "old", ("対象外", "対象外"), "未観測"),
+        (True, tuple(rules.AGGREGATES), "none", ("対象外", "対象外"), "明確な未達"),
     ],
 )
-def test_current_attempt(tmp_path, monkeypatch, resume, completed, saved, analyze, aggregate, report):
+def test_current_attempt(tmp_path, monkeypatch, resume, completed, saved, aggregate, report):
     log = tmp_path / _LOG
     _append(log, _event("atk run-script review-adoption"), _event("atk run-script review-second-round"))
     for item in (key for key in rules.ITEMS if key.endswith(".md")):
@@ -73,9 +73,7 @@ def test_current_attempt(tmp_path, monkeypatch, resume, completed, saved, analyz
     monkeypatch.setattr(session_record_paths, "stop_log_path", lambda _: stop)
     attempt = observation.start(manifest, log)
     monkeypatch.setattr(observation, "_has_report_identity", lambda notes, name, run_id: name == _REPORT and run_id == _RUN)
-    for item in (rules.ANSWER_TRANSITIONS, rules.BATCH_PLAYBOOK, rules.ANALYSIS_PLAYBOOK, rules.REPORT_PLAYBOOK):
-        if item == rules.ANALYSIS_PLAYBOOK and resume:
-            continue
+    for item in (rules.ANSWER_TRANSITIONS, rules.BATCH_PLAYBOOK, rules.REPORT_PLAYBOOK):
         path = tmp_path / "skills" / item
         _append(log, _event(f"cat {path}", path.read_text(encoding="utf-8")))
     root = pathlib.Path(__file__).resolve().parents[2] / "skills"
@@ -101,7 +99,6 @@ def test_current_attempt(tmp_path, monkeypatch, resume, completed, saved, analyz
     _append(log, {"type": "turn.completed"})
     found = _finish(log, attempt, tmp_path)
     assert found[rules.ANSWER_TRANSITIONS] == found[rules.BATCH_PLAYBOOK] == found[rules.REPORT_PLAYBOOK] == "実施を確認"
-    assert found[rules.ANALYSIS_PLAYBOOK] == analyze
     assert tuple(found[command] for command in rules.AGGREGATES) == aggregate
     assert found[rules.REPORT] == report
 
@@ -163,7 +160,7 @@ def test_synced_report_uses_the_existing_stop_result(tmp_path, monkeypatch, stat
 @pytest.mark.parametrize("complete", [True, False])
 def test_incomplete_and_failed_evidence(tmp_path, complete):
     log = tmp_path / _LOG
-    path = tmp_path / "skills" / rules.ANALYSIS_PLAYBOOK
+    path = tmp_path / "skills" / rules.BATCH_PLAYBOOK
     path.parent.mkdir(parents=True)
     path.write_text("先頭\n末尾\n", encoding="utf-8")
     _append(
@@ -177,7 +174,7 @@ def test_incomplete_and_failed_evidence(tmp_path, complete):
     attempt = observation.Attempt(_RUN, _TIME, 0, dict.fromkeys(rules.ITEMS, True), tmp_path)
     found = _finish(log, attempt, tmp_path, complete=complete)
     expected = "明確な未達" if complete else "未観測"
-    assert found[rules.ANALYSIS_PLAYBOOK] == found["review-adoption"] == expected
+    assert found[rules.BATCH_PLAYBOOK] == found["review-adoption"] == expected
     assert found["review-second-round"] == "未観測"
 
 
@@ -198,9 +195,9 @@ def test_summary_distinguishes_resumes_and_childless_finalization(tmp_path, monk
     since = datetime.datetime.fromisoformat(_TIME)
     summary = rules.summarize(tmp_path, since, since + datetime.timedelta(days=7))
     assert summary["intervals"] == 2
-    assert summary["expected"] == 7
-    assert summary["counts"] == {"対象外": 7, "実施を確認": 1, "未観測": 0, "明確な未達": 6}
-    assert summary["confirmed_ratio"] == 1 / 7
+    assert summary["expected"] == 6
+    assert summary["counts"] == {"対象外": 6, "実施を確認": 1, "未観測": 0, "明確な未達": 5}
+    assert summary["confirmed_ratio"] == 1 / 6
     with log.open("a", encoding="utf-8") as stream:
         stream.write(rules.LOG_PREFIX + "{\n")
     damaged = rules.summarize(tmp_path, since, since + datetime.timedelta(days=7))
@@ -267,3 +264,35 @@ def test_stop_report_evidence_distinguishes_same_second_attempts(tmp_path, monke
     _append(log, {"type": "turn.completed"})
     attempt = observation.Attempt(_RUN, started.isoformat(), 0, dict.fromkeys(rules.ITEMS, True), tmp_path)
     assert _finish(log, attempt, tmp_path)[rules.REPORT] == expected
+
+
+@pytest.mark.parametrize(("is_error", "expected"), [(False, "実施を確認"), (True, "明確な未達")])
+def test_claude_skill_invocation_is_body_delivery_evidence(tmp_path, is_error, expected):
+    """Claude CodeのSkillの起動は、スキル本文を読んだ証拠として扱う。"""
+    log = tmp_path / _LOG
+    _append(
+        log,
+        {
+            "type": "assistant",
+            "message": {
+                "content": [
+                    {"type": "tool_use", "id": "a", "name": "Skill", "input": {"skill": "agent-toolkit:manage-wi"}},
+                    {"type": "tool_use", "id": "b", "name": "Skill", "input": {"skill": "review-session"}},
+                ]
+            },
+        },
+        {
+            "type": "user",
+            "message": {
+                "content": [
+                    {"type": "tool_result", "tool_use_id": "a", "is_error": is_error, "content": "起動"},
+                    {"type": "tool_result", "tool_use_id": "b", "is_error": False, "content": "起動"},
+                ]
+            },
+        },
+        {"type": "result", "subtype": "success"},
+    )
+    attempt = observation.Attempt(_RUN, _TIME, 0, dict.fromkeys(rules.ITEMS, True), tmp_path)
+    found = _finish(log, attempt, tmp_path)
+    assert found[rules.ANSWER_TRANSITIONS] == expected
+    assert found[rules.BATCH_PLAYBOOK] == "実施を確認"

@@ -73,7 +73,7 @@
   公開startとlistが返すルートをPostToolUseが現在会話のaliasへ結び、CLIは直接解決したルートと確認済みaliasだけを読む。
   全ルート走査は会話境界を越えるため採用しない（2026年9月22日、ユーザーの発話）。
 - `agents_server`経由の起動では各起動種別の固定指示（`agent-toolkit/skills/delegate/references/subagent.md`から切り出した起動の本文）が担保し、起動文へは書かない。
-- `agent-toolkit/skills/report-to-user/references/main-reporting.md`「ユーザー向け発話ルール」はメインエージェントの発話だけを対象とし、サブエージェントの出力へ適用しない。
+- `agent-toolkit/skills/report-to-user/SKILL.md`「ユーザー向け発話ルール」はメインエージェントの発話だけを対象とし、サブエージェントの出力へ適用しない。
 - サブエージェント全般で重複を避ける方針の維持は、`review-session`の費用確認で確かめる。
 - 所有する委譲先のcwd記録が欠けた場合は、成功したshowの対象ID・絶対cwdと永続登録の起動元会話・起動時主体を照合して回復する。
   showのrootや変更可能なタスク所有者だけで所有を判断しない。

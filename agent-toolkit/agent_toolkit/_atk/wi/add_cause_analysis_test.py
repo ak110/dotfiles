@@ -90,7 +90,7 @@ _SECTIONS.update(_RECURRENCE_CASES)
 @pytest.mark.parametrize(
     ("reason", "warned"),
     [
-        ("`agent-basics/skills/bugfix/references/prevention.md`「再発防止を採用しない場合」", True),
+        ("`agent-basics/skills/bugfix/SKILL.md`「再発防止を採用しない場合」", True),
         ("以前からある規範で防げる。", True),
         ("`docs/guide/general.md`の手順にある。", True),
         ("`AGENTS.md`「CI: `verify` の使い方」", True),

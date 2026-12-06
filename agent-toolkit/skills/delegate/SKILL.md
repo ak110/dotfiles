@@ -126,13 +126,13 @@ Claude Codeでは`agent-toolkit:host-claude-code`「ツールの入出力」のh
    文章規範は`~/.gemini/antigravity-cli/skills/japanese-tech-writing/SKILL.md`とする。
    無ければ`agent-basics:writing-standards/references/writing.md`と`agent-basics:writing-standards/references/tone-examples.md`とする。
    規範を先に読み、事実を足さず、主張・数値・識別子・コマンド・条件・確度・逐語引用・リンク・コードを保ち、出力先だけに書くよう頼む。
-2. 返った文面を下書きと`agent-basics:review-standards/references/review-only-criteria.md`「読解と意味の保持」で比べ、意味が変わった箇所は起草した担当が戻す。
+2. 返った文面を下書きと`agent-basics:review-standards/SKILL.md`「読解と意味の保持」で比べ、意味が変わった箇所は起草した担当が戻す。
 3. 文章チェックと独立コンテキストレビュー（外部への文面は`agent-toolkit:review-external-writes`、エンドユーザー向けの文書は実行レビュー）へ進み、投稿の認可は別に確かめる。
 4. 候補が使えない時や手順2に適合させられない時は、下書きで手順3へ進み、省いた理由を報告に残す。
 
 ## 実機の観測だけを目的とする起動
 
-実機の確認・対照実験・識別子の観測だけのために起動する時も作業に合う工程設定を使い、共有状態は`agent-basics:writing-standards/references/investigation.md`「エージェントCLIを検証で起動する時の隔離」に従って隔離する。
+実機の確認・対照実験・識別子の観測だけのために起動する時も作業に合う工程設定を使い、共有状態は`agent-basics:writing-standards/SKILL.md`「エージェントCLIを検証で起動する時の隔離」に従って隔離する。
 
 - `agents_server`: 起動そのものの検証でない限り`explore`か`shell`にする。
 - Claude CodeのCLI: `--no-session-persistence --setting-sources "" --tools "" --strict-mcp-config --disable-slash-commands --system-prompt <文>`を付ける。
@@ -148,7 +148,7 @@ Claude Codeでは`agent-toolkit:host-claude-code`「ツールの入出力」のh
 
 - ユーザーの発話の逐語。
   原文と出所を`forwarded-user-input`の標識の内側へ置き、提案の評価・採否・実施する依頼と分ける。
-  標識の書式は`agent-toolkit:confirm-with-user/references/delivery.md`「hook以外で生成する本文の要素」に従う（違うとユーザーの発話として扱われない）。
+  標識の書式は`agent-toolkit:confirm-with-user/SKILL.md`「hook以外で生成する本文の要素」に従う（違うとユーザーの発話として扱われない）。
   未評価の提案や未回答の問いは調査・評価の対象としてだけ渡し、正式回答はメインが送る。
 - 対象と基準の記録の絶対パスと対象ID、記録に無い目的・要件・制約・完了の条件（作業契約を持つ委譲元は、起動・追送・受領の時に自分の記録と割り当てを照らして保つ対象と残る完了の条件を入れる）。
 - 委譲元が実物で確かめた事実と実行時に確定した値。
@@ -440,7 +440,7 @@ MCPサーバーの再起動後と、`show`が`ownership: owner_lost`を示した
 
 - 外側のシェルと待機の子プロセスの終了を個別に確かめ、子が生存中ならその終了を待って元の出力ファイルから回収する。
 - 必要な結果が無ければユーザーの再依頼を待たずに同じ対象の観測を再開し、停止されたこと、ホストの理由、再開したことを次の応答で短く伝える。
-- CIの監視は既存のcommit SHAとbaselineで観測を続け（`agent-toolkit:publish-changes/references/ci.md`「CIの待機」）、ジョブや実処理を再起動しない。
+- CIの監視は既存のcommit SHAとbaselineで観測を続け（`agent-toolkit:publish-changes/SKILL.md`「CIの待機」）、ジョブや実処理を再起動しない。
 - 再開にユーザーの判断が要る時は、取得済みの結果を保持してconfirm-with-userスキルで確認する。
 
 ## 管理サービスへの操作が応答しない場合
@@ -520,7 +520,7 @@ process-wiのレーンの返却ではprocess-wiスキルのレーンの受領の
 - 保存済みの実行結果（`agent_message_path`、出力の保存先など）は後続へパスで渡して本文を書き写さず、後続の参照が終わってから回収する。
 - 委譲先の稼働中はその担当範囲のファイルと、worktree全体を任せた担当のworktreeへ書き込まない（並行できる条件は本スキルの「作業ツリーの保護」）。
   終了後に編集する時は作業ツリーと履歴を点検し、捨てた内容を委譲先へ伝える。
-- 受け取った事象は`agent-basics:quality-principles/references/facts.md`「報告の選別と判断記録」の影響の基準で選ぶ。
+- 受け取った事象は`agent-basics:quality-principles/SKILL.md`「報告の選別と判断記録」の影響の基準で選ぶ。
   旧形式の`想定外事象:`行は履歴として受理し、中継しない。
 - 不良、是正要求、改善点は、受け取った者が同じセッションで是正する（先送りはatk-modeの方針が認める場合だけ）。
   process-wiの実行中とAWIの正式名を受け取った時は`agent-toolkit:process-wi/references/orchestration.md`で暫定の修正と正式対応を分け、権限外なら判定の材料を委譲元へ渡す。
@@ -806,7 +806,7 @@ AWIの登録時に確定した調査は、対象の変化か新しい証拠が�
 委譲元は、WI投入担当の返却を要求単位で検収し、ユーザーの要求が欠けも歪みも無くWIへ保存されたことを確かめる。
 起動と返却の形式は`agent-toolkit:delegate/roles/add-wi.parent.md`、本書の「保存の手順」は`agent-toolkit:draft-wi/references/wi-saving.md`を指す。
 
-- 付随型の原稿を検収する前は、`agent-toolkit:draft-wi/references/draft-semantic-review.md`（意味確認の手順）とdraft-wiの「起票目的別の調査出口」を読む。
+- 付随型の原稿を検収する前は、`agent-toolkit:draft-wi/SKILL.md`「WI原稿の意味の確認」とdraft-wiの「起票目的別の調査出口」を読む。
 - 続行不能の返却から質問・資料提供UWIを組む前は（会話の圧縮後の再開を含む）、confirm-with-userで確認するかを決める。
 
 ### WI投入担当の受領と検収
@@ -822,7 +822,7 @@ AWIの登録時に確定した調査は、対象の変化か新しい証拠が�
 1. 起草者から独立に、意味確認の手順を「最初の判定」から行い、原稿・作業記録・CLIの保存出力を直接読む。
    dry-runと抽出の担い手は`agent-toolkit:draft-wi`「保存前の確認」の手順3に従う。
 2. 加えて次を確かめ、満たさない原稿は保存せず戻す。
-   - 過去の判断を変える原稿にはユーザー由来の根拠がある（対象の包含や目的の一致だけで覆した原稿は`agent-toolkit:draft-wi/references/drafting-decisions.md`「方針と判断の記録との比較」へ差し戻す）。
+   - 過去の判断を変える原稿にはユーザー由来の根拠がある（対象の包含や目的の一致だけで覆した原稿は`agent-toolkit:draft-wi/SKILL.md`「方針と判断の記録との比較」へ差し戻す）。
    - 投入先の外の対象を「対応不要」とした原稿は、同書「原因と定義の所有者」と保存の手順の「投入前の読み直し」で、実物で問題が起きないと立証されている。
    - 原要求に無い条件が対象・例外・信頼の範囲かエンドユーザーが観測する結果を変える時は、`追加条件の候補`と検収で独立に見つけた候補が原要求・採否・根拠に対応付き、外した案との比較があり、採否が本文と一致する。
 3. 要求か編集対象が重なる原稿は、保存前にdraft-wiの「AWIの粒度と統合」で単位を決め直し、原文と完成条件を保って1件の`投入する要求`として1担当へ渡し直す。
@@ -851,12 +851,12 @@ AWIの登録時に確定した調査は、対象の変化か新しい証拠が�
 返却が指示した要求集合と一致し、既存項目との比較（draft-wiの「重複判定」の対象外を除く）が返却の検索条件で行われたことを確かめる（計画や実行の工程の検証はそちらへ委ねる）。
 
 - `completed`: 実際のファイル名と保存の手順の「保存結果の検収」を確かめ、意味は原稿の検収（専念型は投入前レビュー）の結果で判断する。
-  正式名は`agent-toolkit:process-wi/references/orchestration.md`「処理中の取り込みと追加」で扱う（手動の単回実行では同じ実行へ加える項目だけ）。
+  正式名は`agent-toolkit:process-wi/SKILL.md`「処理中の取り込みと追加」で扱う（手動の単回実行では同じ実行へ加える項目だけ）。
   部分被覆は、本文が未被覆の部分だけを扱い残りを既存項目が覆うことを`被覆の根拠`で確かめる。
 - `reused`: 既存項目の`被覆の根拠`の箇所で「重複判定」が成立することを確かめ、その項目を投入結果とする（保存CLIの成功は求めない）。
-- `condition_not_met`: `条件判定`に条件、調査対象、結論、根拠、証拠の所在があることを確かめ、人間由来の要求は`agent-toolkit:draft-wi/references/origin-and-approval.md`「承認」で確定する。
+- `condition_not_met`: `条件判定`に条件、調査対象、結論、根拠、証拠の所在があることを確かめ、人間由来の要求は`agent-toolkit:draft-wi/SKILL.md`「承認」で確定する。
 - 分割した組と通知された投入先の外の対象: 引き渡し先が全て`completed`か`reused`であることを確かめ、そうならない単位は新しい要求か割当元のAWIの更新として渡す。
-- 付随型で`agent-toolkit:draft-wi/references/add-wi-inputs.md`「起動前の前提」により保留した既存AWI: 検収後、独立した他の作業より先に委譲元が`atk wi unhold`する。
+- 付随型で`agent-toolkit:draft-wi/SKILL.md`「起動前の前提」により保留した既存AWI: 検収後、独立した他の作業より先に委譲元が`atk wi unhold`する。
 
 ### 修正と再開
 

@@ -276,7 +276,7 @@ SOFTWARE.
   pstackをClaude Code向けに移植したものである。
 - 取り込んだ資料と取り込み先:
   - `skills/interrogate/SKILL.md`。
-    取り込み先は`skills/adversarial-review/SKILL.md`と`skills/review-standards/references/reviewer.md`「指摘内容」。
+    取り込み先は`skills/adversarial-review/SKILL.md`と`skills/review-standards/SKILL.md`「指摘内容」。
   - `skills/how/SKILL.md`、`skills/why/SKILL.md`、`skills/teach/SKILL.md`、`skills/poteto-mode/playbooks/investigation.md`。
     取り込み先は`skills/explain/SKILL.md`。
   - `skills/create-verification-skill/SKILL.md`（`references/feature-map-example/README.md`を含む）、`skills/maintain-verification-skill/SKILL.md`。

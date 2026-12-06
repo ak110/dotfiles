@@ -80,10 +80,10 @@ startup_documents:
 
 `レーン担当`は起動時に届く`agent-toolkit:process-wi/references/lane-execution.md`の工程に従い、他の資料は次の時に読む。
 
-- `実装担当`、`レビュー修正担当`、`CI修正担当`が実装か修正を始める前は、`agent-toolkit:process-wi/references/lane-execution.md`「3. 実装」を読む。
+- `実装担当`、`レビュー修正担当`、`CI修正担当`が実装か修正を始める前は、`agent-toolkit:process-wi/SKILL.md`「3. 実装」を読む。
 - レビュー指摘を直す前は`agent-toolkit:exec-review/references/review-fix.md`の全文を読む。
-  `CI修正担当`が`CI記録`の失敗を直す前は、同書「担当種別ごとの修正」と`agent-toolkit:process-wi/references/publishing.md`「CI修正」を読む。
-- 変更範囲の検証が失敗した時は、`agent-toolkit:process-wi/references/integration.md`「回復で成り立たせること」を読む。
+  `CI修正担当`が`CI記録`の失敗を直す前は、同書「担当種別ごとの修正」と`agent-toolkit:process-wi/SKILL.md`「CI修正」を読む。
+- 変更範囲の検証が失敗した時は、`agent-toolkit:process-wi/SKILL.md`「回復で成り立たせること」を読む。
 - 統合入力を確定する時と統合指示を受けた時は、`agent-toolkit:delegate/roles/lane-integration.subagent.md`を全文読む。
 
 ## process-loopの統括が起動したレーン
@@ -113,7 +113,7 @@ startup_documents:
 `同種の既存画面:`は、画面差分があるか画面の仕様を変えた時に必須で、既存機能の仕様変更では全画面・共通部品の全呼び出し元への適用の有無と未適用の理由を含める。
 それ以外は省略でき、行が無ければ非該当とする。
 
-初期選定が複数レーンの場合は、`agent-toolkit:process-wi/references/lane-execution.md`「5. 統合準備」で統合入力を確定した後、次の形式で返して`統合許可`を待つ（プロジェクトが統合準備時の検証を定めれば、マージありの返却にその記録の絶対パスを添える）。
+初期選定が複数レーンの場合は、`agent-toolkit:process-wi/SKILL.md`「5. 統合準備」で統合入力を確定した後、次の形式で返して`統合許可`を待つ（プロジェクトが統合準備時の検証を定めれば、マージありの返却にその記録の絶対パスを添える）。
 
 ```text
 統合準備完了

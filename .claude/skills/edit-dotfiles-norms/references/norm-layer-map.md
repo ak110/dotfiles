@@ -24,4 +24,4 @@
 2026年11月、全エージェントが30分ごとに行う進捗点検の手順が、hook通知の本文（`progress_self_check.py`）と委譲の資料へ追記された。
 読む主体は全エージェント、読む契機は通知を受けた時であり、表では「場面ごとのスキル」が該当する。
 委譲の資料は委譲の責務に一致せず、hook通知は判断手順の本文を置かない層のため、どちらも置き場所から外れる。
-当時の是正では手順を`agent-toolkit:report-to-user/references/progress-reporting.md`「進捗点検」に置き、通知はその節を参照する。
+当時の是正では手順を`agent-toolkit:report-to-user/SKILL.md`「進捗点検」に置き、通知はその節を参照する。

@@ -7,7 +7,7 @@
 探索とコマンド分離を選ぶ量の目安は、tool_descriptions.pyのLIGHTWEIGHT_MODE_SELECTIONが1つの定義として持ち、server instructionsとstartのmodeの引数説明が同じ文を使う。
 ツール検索の前に届くserver instructionsへ基準を置き、自ら読むか委譲するかの判断に先行させる。
 全ての作業で読む入口へ基準を置く案は読込費用が増えるため、遅延して取得するstartの説明だけへ基準を置く案はこの判断時点に届かないため採らない。
-委譲元の起動から受領までの義務は`agent-toolkit:delegate/references/delegation-launch.md`「軽量の起動」へまとめ、共有資料は節名で参照する。
+委譲元の起動から受領までの義務は`agent-toolkit:delegate/SKILL.md`「軽量の起動」へまとめ、共有資料は節名で参照する。
 起動のたびに共有資料の全文を読む案は、探索や出力分離が節約する量と同程度以上のコンテキストを先に消費するため採らない。
 作業全体の分割を判定する時点は、1件の探索・コマンドの起動とは分けて同書「委譲単位の確定」へ到達させる。
 
@@ -26,7 +26,7 @@
 各群は割当範囲を完了して返し、探索の意味上の完了は委譲元が検収する。
 読了台帳・常設監視と本文の意味からの自動追送は追加しない。
 1件の探索を選ぶ条件はserver instructionsの採算の目安、作業全体の分割は`agent-toolkit/skills/delegate/SKILL.md`「委譲単位の確定」を知識境界とする。
-起動から受領は`agent-toolkit/skills/delegate/references/delegation-launch.md`「軽量の起動」を知識境界とする。
+起動から受領は`agent-toolkit/skills/delegate/SKILL.md`「軽量の起動」を知識境界とする。
 確定コマンドの実行はshell、自由な判断を伴う書込はdelegateへ渡し、対象と操作を委譲元が定める。
 
 `start`の`shell`は`explore`と軽量な文書読み込み条件を共有し、コマンド実行専用の指示を渡す。
@@ -51,7 +51,7 @@ Claudeの軽量起動explore・write・shellは全て`disallowed_tools=["Skill"]
 案出しと判定を上位段位に残せばこの目的は保たれる。
 類似見直しでも走査を軽量段位へ委ね、非該当と返った対象を上位段位で全件再検証しない。
 現に動いている成果物には致命的な問題が少ないとみなし、母集団は縮めずに上位段位の読み取りを該当・判定保留の対象へ集める。
-これは`agent-basics:bugfix/references/prevention.md`「害と費用の比べ方」が許すQを満たす手段どうしの費用比較に当たる。
+これは`agent-basics:bugfix/SKILL.md`「害と費用の比べ方」が許すQを満たす手段どうしの費用比較に当たる。
 その後、軽量起動の設定読込元は`0d7ffbbe6`（2026-09-23）でユーザー設定（`setting_sources=["user"]`）へ変えたため、この確認の空の設定読込元は現行の起動条件と異なる。
 この起動方式はClaude Code組込Exploreとの完全一致を要件にせず、同一認証・設定ディレクトリを維持した軽量化として扱う。
 再検証ではCodexとClaude Agent SDKそれぞれのバージョンをそろえる。
@@ -65,7 +65,7 @@ Codexの`thread/start`応答の`instructionSources`とSDKの`ClaudeAgentOptions`
 
 ## 継続不能
 
-継続不能の詳細な判定条件は`agent-toolkit:delegate/references/delegation-recovery.md`「継続と新規起動」が定める。
+継続不能の詳細な判定条件は`agent-toolkit:delegate/SKILL.md`「継続と新規起動」が定める。
 `atk agents wait`は保持期限を過ぎて結果を回収済みのsessionへ`status`が`expired`の応答を返すが、同じsessionの会話再開用の最小状態は保持され、
 `send_message`は保持された会話再開用の最小状態から暗黙再開するため、保持期限の超過だけを継続不能の根拠にしない。
 呼び出し側が`atk agents wait`の`expired`の応答を継続不能と扱う運用は、再開できるthreadを破棄して規範・計画・対象コードの再読み込みを発生させるため採用しない。

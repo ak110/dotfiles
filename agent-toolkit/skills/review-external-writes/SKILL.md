@@ -49,7 +49,7 @@ description: >
 
 ### 起動
 
-手順1の前に、対象の日本語本文だけを`agent-toolkit:delegate/references/delegation-launch.md`「日本語の文面の書き直し」に従って書き直す。
+手順1の前に、対象の日本語本文だけを`agent-toolkit:delegate/SKILL.md`「日本語の文面の書き直し」に従って書き直す。
 手順1以降の投稿前レビューでは引き続きタイトルも確認する。
 
 1. 確定した文面を、タイトルを含めて読み取り可能なUTF-8の通常ファイルへ保存する。

@@ -43,4 +43,4 @@ CI修正は新しいcommitとして通常の直列統合で次の公開へ入れ
 Claude Codeのメインは、独立した投入・読み取り調査・追加公開工程とサーバー反映を公開担当の起動直後に開始し、既存の担当別記録と保存出力へ入力commit・所有資源・担当とタスク・保存出力・公開結果後の工程を保存してから、共通の引数なし圧縮予約へ進む。
 公開対象なしの短絡では公開担当の起動もこの境界の予約も省く。
 まとめ処理のpush後CI待機は、同じ監視入力とbaselineを保存して同じ手順を使う。
-予約・バックグラウンド待機・通知後の復元の所有者は`agent-toolkit:delegate/references/delegation-waiting.md`であり、公開の意味判断はメインが担い、Function hooks moduleへ移さない。
+予約・バックグラウンド待機・通知後の復元の所有者は`agent-toolkit:delegate/SKILL.md`であり、公開の意味判断はメインが担い、Function hooks moduleへ移さない。

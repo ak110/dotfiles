@@ -41,7 +41,7 @@ agent-toolkitへ取り込んだ第三者素材の原典、改変内容と許諾�
     速くする作業は実測の基準値から始める。
     繰り返して改善する作業は、1回に1つだけ変えて1回測る。
     試作は、決める問いがある時だけ作る。
-  - `skills/verify-changes/references/visual-parity.md`（移行の前に比較の基準を作り、移行の間は比較の基準と仕組みを変えない）。
+  - `skills/verify-changes/SKILL.md`「見た目の完全一致の検収」（移行の前に比較の基準を作り、移行の間は比較の基準と仕組みを変えない）。
 - 改変: 該当の文を日本語へ翻訳し、既存の規範の手順へ要約・再構成して組み込んだ。
   目的の変更と公開の操作に事前の承認を求める条件を加えた。
 - 許諾: [MIT License](https://github.com/cursor/plugins/blob/bf0c7cd80abdbf7fe47b634978a7d1b4071f71a7/pstack/LICENSE)。
@@ -79,12 +79,12 @@ SOFTWARE.
     取り込み先は`skills/delegate/SKILL.md`である。
     1単位を検収まで通してから並行に広げる、委譲の仕組みの費用を数える。
   - `skills/poteto-mode/playbooks/session-pickup.md`。
-    取り込み先は`skills/work-contract/references/continuing-work.md`「圧縮と再開の後の復元」と`skills/delegate/references/delegation-recovery.md`である。
+    取り込み先は`skills/work-contract/SKILL.md`「圧縮と再開の後の復元」と`skills/delegate/references/delegation-recovery.md`である。
     再開の起点を自分で持ち、前の記録を読んでやり直さない。
     残る作業に関わる主張だけを確かめ直し、前の自己申告の成功を証拠にしない。
     引き継いだものとやり直したものを分けて報告する。
   - `skills/ketchup/SKILL.md`。
-    取り込み先は`skills/report-to-user/references/progress-reporting.md`「進捗報告」（ユーザーは自分の最後の発話までを覚えている前提で書く）。
+    取り込み先は`skills/report-to-user/SKILL.md`「進捗報告」（ユーザーは自分の最後の発話までを覚えている前提で書く）。
   - `skills/poteto-mode/references/codex-tools.md`。
     取り込み先は`skills/host-codex/SKILL.md`（ツールの対応表の形式だけ）。
 - 改変: 日本語へ翻訳し、既存の委譲と復元の手順へ要約・再構成して組み込んだ。

@@ -82,7 +82,7 @@ Codexの組み込みの委譲機能で起動された担当は、作業の前に
 完了通知で同じセッションが再開されると実行環境が明示した待機対象に限り、最後の行を`待機中: <実行識別子>`としてターンを終えてよく、返却の固定行や続行できない区分・理由と混ぜない（待機の手順はrun-commandsスキル）。
 
 <!-- quality-principles:result:start -->
-<!-- 生成元: agent-basics/skills/quality-principles/references/facts.md「結果の返却」。手動編集しない。 -->
+<!-- 生成元: agent-basics/skills/quality-principles/SKILL.md「結果の返却」。手動編集しない。 -->
 事実として言い切るのは、そのセッションで自分が観測した範囲に限る。
 観測した事実、他者の報告、推論、価値判断、未検証の仮説を区別し、それぞれの出所を示す。
 要約や中継でも、母集団、数えた範囲、観測の条件、確認していない範囲の限定を保つ。
@@ -92,7 +92,7 @@ Codexの組み込みの委譲機能で起動された担当は、作業の前に
 数値は単位と母集団を示し、比べる値は同じ範囲で数える。
 取得が切り詰められていたら、網羅性や不在の結論は省略のない取得で確かめてから出す。
 
-報告対象の選別と事前記録は、`agent-basics:quality-principles/references/facts.md`「報告の選別と判断記録」に従う。
+報告対象の選別と事前記録は、`agent-basics:quality-principles/SKILL.md`「報告の選別と判断記録」に従う。
 <!-- quality-principles:result:end -->
 
 <!-- subagent-result-contract:end -->

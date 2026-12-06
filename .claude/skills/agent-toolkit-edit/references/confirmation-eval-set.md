@@ -3,8 +3,8 @@
 対象条文:
 
 - `agent-toolkit/skills/confirm-with-user/SKILL.md`「確認要否の判定」
-- `agent-toolkit/skills/intake-request/references/omission-check.md`「点検類型」の(j)
-- `agent-toolkit/skills/confirm-with-user/references/choice-construction.md`「根拠の確定」
+- `agent-toolkit/skills/intake-request/SKILL.md`「点検類型」の(j)
+- `agent-toolkit/skills/confirm-with-user/SKILL.md`「根拠の確定」
 
 | 課題 | 比較対象 |
 | --- | --- |

@@ -30,5 +30,5 @@ description: >
 ## OS別に確かめる
 
 実行できる側は実際に動かし、直接実行できない側は構文を確かめる。
-両方のパスを`.claude/skills/develop-dotfiles/references/verification-execution.md`「検証コマンドの実行」の対象を限定した起動の形に渡す。
-Windowsの実OS固有の動作と、ローカルの`make test`が実行しないCIジョブは、`.claude/skills/develop-dotfiles/references/verification-publishing.md`「push前のチェックとCIだけが実行するチェック」で確かめる。
+両方のパスを`.claude/skills/develop-dotfiles/SKILL.md`「検証コマンドの実行」の対象を限定した起動の形に渡す。
+Windowsの実OS固有の動作と、ローカルの`make test`が実行しないCIジョブは、`.claude/skills/develop-dotfiles/SKILL.md`「push前のチェックとCIだけが実行するチェック」で確かめる。

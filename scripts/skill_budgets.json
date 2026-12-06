@@ -27,10 +27,8 @@
     "agent-basics/skills/bugfix": 59379,
     "agent-basics/skills/coding-standards": 113090,
     "agent-basics/skills/design-standards": 105369,
-    "agent-basics/skills/quality-principles": 43367,
     "agent-basics/skills/review-standards": 83933,
     "agent-basics/skills/testing-standards": 48827,
-    "agent-basics/skills/ui-ux-standards": 66255,
     "agent-basics/skills/writing-standards": 116991,
     "agent-toolkit/skills/atk-mode": 57089,
     "agent-toolkit/skills/confirm-with-user": 65731,
@@ -38,7 +36,6 @@
     "agent-toolkit/skills/exec-review": 153067,
     "agent-toolkit/skills/manage-wi": 43642,
     "agent-toolkit/skills/publish-changes": 48680,
-    "agent-toolkit/skills/refine-prompt": 41196,
     "agent-toolkit/skills/report-to-user": 74631,
     "agent-toolkit/skills/review-session": 171749,
     "agent-toolkit/skills/write-plan": 45276

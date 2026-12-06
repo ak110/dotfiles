@@ -42,7 +42,7 @@ amend・rebaseなどの履歴の書き換えと、コミットメッセージ・
 - エージェント向け文書: 配布先のエージェントの判断と振る舞いを直接定めるため、本文中の判断の分岐の変更、規範の削除、機能的な規範の変更は`chore`にしない。
   振る舞いを変える場合は`fix`、変えない構造の整理は`refactor`とする。
 - scope: 変更が1つのモジュールか特定の機能に閉じる場合だけ、短い名詞で書く（努力目標）。
-- descriptionと任意の本文: 書き手は`agent-basics:writing-standards/references/writing.md`「人が読む部分」に従って日本語で書いて確かめ、公開APIや設定キーなど読者が使う識別子は保つ。
+- descriptionと任意の本文: 書き手は`agent-basics:writing-standards/SKILL.md`「人が読む部分」に従って日本語で書いて確かめ、公開APIや設定キーなど読者が使う識別子は保つ。
 - 内部の認可の情報は公開するメッセージに書かない。
   WIの対応は「通常commit」のtrailerだけを書く。
 
@@ -191,7 +191,7 @@ commitとフックの後は、保存した本文と最終の内容を比べ、�
    fetchまたは照会の失敗は判定不能として扱う。
    `git log --decorate`は参照の先端にしか印を付けず祖先を検出できないため、判定に使わない。
 2. amendとfixupの対象はpush前のcommitに限る。
-   例外は、publish-changesの`agent-toolkit:publish-changes/references/ci.md`「原因commitへ取り込む区分」の3条件を操作の直前に全て確かめた場合だけである。
+   例外は、publish-changesの`agent-toolkit:publish-changes/SKILL.md`「原因commitへ取り込む区分」の3条件を操作の直前に全て確かめた場合だけである。
 
 ### 修正方法の選択
 
@@ -266,7 +266,7 @@ push前で1人の担当が専有する作業ツリーでは、本書「プッシ
 
 ### 失敗時の扱い
 
-`pre_fixup`、`fixup`、`autosquash`、`amend`の各phase名と、続行できない理由を返す形式は、exec-reviewの`agent-toolkit:exec-review/references/review-fix.md`「レビュー修正の履歴統合」の実装担当の契約に従う。
+`pre_fixup`、`fixup`、`autosquash`、`amend`の各phase名と、続行できない理由を返す形式は、exec-reviewの`agent-toolkit:exec-review/SKILL.md`「レビュー修正の履歴統合」の実装担当の契約に従う。
 この契約を受け取っていない担当は、観測した事実をそのまま委譲元へ報告する。
 
 1. 操作前後の履歴、index、作業ツリーを比べ、変更済みの範囲、差分がどの成果に属するか、公開済みかを確かめる。

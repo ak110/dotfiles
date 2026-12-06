@@ -46,7 +46,7 @@ CLIを確かめる時は「起動」から「後始末」までと、対象の�
 `<sandbox> run <S> <ラベル> <コマンド...>`で1コマンドずつ実行する。
 コマンドはGitの作業ツリーの外の`<S>/work`をcwdとし、`<S>/sandbox.env`の環境変数だけを持つ環境で動く。
 `atk`は検証対象のworktreeの起動部分を、`git`は`<S>/gitconfig`を使う。
-Claude Codeを別途起動する時は、この隔離環境で`agent-basics:writing-standards/references/investigation.md`「エージェントCLIを検証で起動する時の隔離」に従う。
+Claude Codeを別途起動する時は、この隔離環境で`agent-basics:writing-standards/SKILL.md`「エージェントCLIを検証で起動する時の隔離」に従う。
 対象リポジトリは`--target-repo github.com/example/verify`のように実在しないURLで指定する。
 原稿は`<S>/work`へ書いて`--body-file`で渡す。
 
@@ -201,7 +201,7 @@ AWIをinboxへ投入し、一覧と本文で確かめ、処理中を経て採用
 ### 実認証で発話分類を確かめる
 
 Linuxで `claude -p` を直接起動すると、非対話でも通常の振り返り待ちに登録される。
-評価では `agent-basics:writing-standards/references/investigation.md`「エージェントCLIを検証で起動する時の隔離」に従い、検証記録は残して状態だけを分ける。
+評価では `agent-basics:writing-standards/SKILL.md`「エージェントCLIを検証で起動する時の隔離」に従い、検証記録は残して状態だけを分ける。
 
 1. 最初の試行の前に、子とhookの環境で `HOME`、`CLAUDE_CONFIG_DIR`、XDGの各保存先と作業ディレクトリの実体パスを確かめる。
    Claude Codeの設定・履歴・作業の書き込み先に加え、絶対パスの `XDG_STATE_HOME` から解決される `agent-toolkit/session-review/pending` と、継承した環境・hook設定による上書き先も評価領域内にあることを記録する。
