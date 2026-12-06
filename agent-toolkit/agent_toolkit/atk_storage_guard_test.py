@@ -189,6 +189,17 @@ def test_real_user_locations_use_account_home_not_environment(
     assert expected in storage_locations.real_user_locations()
 
 
+def test_real_user_locations_follow_the_host_while_platform_is_simulated(monkeypatch: pytest.MonkeyPatch) -> None:
+    storage_locations.real_user_locations.cache_clear()
+    expected = storage_locations.real_user_locations()
+    storage_locations.real_user_locations.cache_clear()
+    monkeypatch.setattr(sys, "platform", "linux" if sys.platform == "win32" else "win32")
+    try:
+        assert storage_locations.real_user_locations() == expected
+    finally:
+        storage_locations.real_user_locations.cache_clear()
+
+
 def test_storage_root_alone_isolates_from_real_home(
     real_home: pathlib.Path, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

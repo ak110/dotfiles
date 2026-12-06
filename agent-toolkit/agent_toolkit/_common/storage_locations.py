@@ -31,6 +31,9 @@ lazy import platformdirs
 from agent_toolkit._common import next_action, runtime_environment
 
 APP_NAME = "agent-toolkit"
+# 実ユーザーの位置は実ホストのOSで決まる。  # pyfltr: allow-comment
+# 試験が`sys.platform`を差し替えている間に初めて判定しても変わらないよう、import時に固定する。  # pyfltr: allow-comment
+_HOST_PLATFORM = sys.platform
 
 STORAGE_ROOT_ENV = "AGENT_TOOLKIT_STORAGE_ROOT"
 
@@ -114,7 +117,7 @@ def known_local_app_data() -> pathlib.Path:
 
 
 def _known_folder(folder: str, label: str) -> pathlib.Path:
-    if sys.platform != "win32":
+    if _HOST_PLATFORM != "win32":
         raise OSError("Windows専用の既知フォルダーです")
     folder_id = (ctypes.c_uint32 * 4).from_buffer_copy(uuid.UUID(folder).bytes_le)
     get_path = ctypes.WinDLL("shell32").SHGetKnownFolderPath
@@ -273,7 +276,7 @@ def _implicit_private_notes_dir(home_directory: pathlib.Path | None = None) -> p
 
 
 def account_home() -> pathlib.Path:
-    if sys.platform == "win32":
+    if _HOST_PLATFORM == "win32":
         return _known_folder(_FOLDERID_PROFILE, "Profile")
     import pwd  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
 
@@ -283,7 +286,7 @@ def account_home() -> pathlib.Path:
 @functools.cache
 def real_user_locations() -> frozenset[str]:
     account = account_home()
-    if sys.platform == "win32":
+    if _HOST_PLATFORM == "win32":
         local = known_local_app_data()
         app = local / APP_NAME
         paths = [
@@ -304,7 +307,7 @@ def real_user_locations() -> frozenset[str]:
             account / ".local" / "share" / APP_NAME / "private-notes",
             account / "private-notes",
         ]
-        if sys.platform == "darwin":
+        if _HOST_PLATFORM == "darwin":
             support = account / "Library" / "Application Support" / APP_NAME
             caches = account / "Library" / "Caches"
             paths.extend(
