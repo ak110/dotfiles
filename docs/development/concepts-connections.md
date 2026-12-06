@@ -71,8 +71,9 @@
   - `chores_fast`: 同日、`codex:luna/medium`（`gpt-6-luna`、`medium`）で`explore`の担当を起動し、`chores_model`・`chores_fast_model`の初期値と、その値を確かめるテストを調べさせた。
     最初の応答で返却形式どおりに完了した。
     `chores_fast`を工程に持つ現行の役割文書は無く（`launch_prompts.py`の`pick-wi-explain`は旧形式の読取互換だけ）、この工程を使うのは`explore`・`shell`の軽量起動のため、`explore`で確かめた。
-  - `execute`: 2026年12月2日の上の発話で初期値が`codex:sol/medium`（上げる前と同じ値）へ戻った。
-    上げた候補が初期値に残っていないため、起動の確認は行わなかった。
+  - `execute`: 起動の確認は行っていない。
+    2026年12月2日にユーザーが「executeのhighはいまいちだったので全部mediumにしちゃって」と指示し（033a0d63e）、初期値は`codex:sol/medium`（上げる前と同じ値）へ戻った。
+    上げた候補はこの後発の判断で退けられたため、`execute`の起動確認は失効したものとして扱う。
   - `orchestrate`と`cli`は確認の対象外とした。
     `repository-process`は2026年11月30日に撤去され（[design-process-loop-ownership.md](design-process-loop-ownership.md)）、`orchestrate_model`は`atk run-skill`、`cli_model`はprocess-loopの統括という最上位のセッションだけが使い、`agents_server`から起動する役割文書を持つ担当が無いためである（`cli_model`は後に撤去した）。
 - `orchestrate_model`はagyを候補へ補わず、ClaudeとCodexの2エンジン順のまま扱う（2026年12月2日、ユーザー発話）。
