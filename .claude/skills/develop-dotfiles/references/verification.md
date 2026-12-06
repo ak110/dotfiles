@@ -38,15 +38,15 @@ dotfilesで検証する担当は、変更したファイルと、変更が壊し
   隔離はこの共通の仕組みだけを使い、試験ごとに保存先の解決関数（`state_dir`など）を差し替えたり、`HOME`・XDG・`AGENT_TOOLKIT_PRIVATE_NOTES`を設定し直したりしない。
   agent-toolkit自身の保存先はテストごとの一時ディレクトリへ解決され、実ユーザーの位置への解決は拒否される（`_common/storage_locations.py`）。
   試験が用意した場所を入力として渡す時だけ、その指定を書く。
-- 設定やキューを読む入口が予約する裏の処理（private-notesの同期、掃引、利用枠の取り直し）は共通の隔離が止める。
-  それらを観測する試験だけが、同モジュールの`allow_owned_background_sync`・`allow_automatic_sweep`・`allow_usage_refresh`で起動を許す。
-- 実OSのプロセス走査、実インストーラー、SSH、ループバック以外への接続は、`real_host`のmarkerが無い試験では拒否される。
-  試験が起動したプロセスを走査で確かめる試験は、同モジュールの`own_process_tree`で走査を自分の子孫へ限る。
-  切り離したデーモンを探すなどホスト全体の走査や、実インストーラーの起動が契約の試験だけにmarkerを付ける（通常の実行に含まれる）。
-  拒否の対象は試験のプロセス内の呼び出しだけで、試験が起動した子プロセスの中の操作は止めない。
   実際のGit操作を伴うテストは、履歴、タグ、ブランチ、作業ツリーの状態をテスト自身の一時リポジトリに作り、全てのGitコマンドで対象リポジトリを明示する（`_testing/git_repository.py`の`init_repository`、`commit_all`、`run_git`を使える）。
   実行元リポジトリの不変条件を検証するテストがあるため、cwdは実行元リポジトリのルートのまま保つ。
   再検証手順は`docs/development/audit-records-project-verification.md`「develop-dotfiles：Git動作テストの状態準備：2026年10月9日」を参照する。
+- 設定やキューの読み取りで予約される裏の処理（private-notesの同期、掃引、利用枠の取り直し）は共通の隔離が止める。
+  それらを観測する試験だけが、同モジュールの`allow_owned_background_sync`・`allow_automatic_sweep`・`allow_usage_refresh`で起動を許す。
+- 実OSのプロセス走査（`psutil.process_iter`・`psutil.pids`、`/proc`そのものの一覧、`ps`・`pgrep`・`pidof`・`tasklist`の子プロセス）、実インストーラー、SSH、ループバック以外への接続は、`real_host`のmarkerが無い試験では拒否される。
+  試験が起動したプロセスを走査で確かめる試験は、同モジュールの`own_process_tree`で走査を自分の子孫へ限る。
+  切り離したデーモンを探すなどホスト全体の走査や、実インストーラーの起動が契約の試験だけにmarkerを付ける（通常の実行に含まれる）。
+  拒否の対象は試験のプロセス内の呼び出しだけで、試験が起動した子プロセスの中の操作は止めない。
 - pytestの外の単発スクリプトで公開コマンドを呼ぶ検証（hook入力の再生など）は、同モジュールの`isolated_development_state(root)`の区間内で呼ぶ。
   保存先を持つモジュールを個別に差し替えると、差し替えていないモジュールが実運用の保存先へ書き込む。
 - 子プロセスは既定で隔離を継承するため、`env`を渡さずに起動する（判断の基準は同モジュールの`apply_development_state_isolation`の説明）。

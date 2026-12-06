@@ -72,7 +72,10 @@ PATHの隔離は、エージェントCLIを含むディレクトリを、CLI以�
 試験ごとに止める方式では、止めていない試験で裏の処理が動き、隔離の追加を繰り返していた。
 裏の処理を観測する試験だけが`allow_owned_background_sync`・`allow_automatic_sweep`・`allow_usage_refresh`で起動を許す。
 
-markerの無い試験は、実OSのプロセス走査（`psutil.process_iter`・`psutil.pids`）、実インストーラーとSSHの子プロセス、ループバック以外への接続を拒否される。
+markerの無い試験は、実OSのプロセス走査、実インストーラーとSSHの子プロセス、ループバック以外への接続を拒否される。
+プロセス走査として拒否するのは、`psutil.process_iter`・`psutil.pids`、`os.listdir`・`os.scandir`による`/proc`そのものの一覧、`ps`・`pgrep`・`pidof`・`tasklist`の子プロセスである。
+`Path.iterdir`・`os.walk`・`glob`による`/proc`の一覧も同じ2関数を経由するため拒否される。
+psutil自身が子孫を求めるために読む`/proc`の一覧は通す。
 拒否した操作は記録し、製品が例外を捕まえて続けても試験の終了時に失敗させる。
 試験が起動したプロセスの検出・回収を確かめる試験は、`own_process_tree`で走査をpytest自身とその子孫に限り、無関係なプロセスの属性を読まない。
 共用ホストの無関係なプロセス（長い引数のプロセスや照会を拒否するgit）で合否が変わる事象を、試験ごとの差し替えで直してきたためである。

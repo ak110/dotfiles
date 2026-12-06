@@ -626,10 +626,32 @@ def test_own_process_tree_lists_only_descendants_without_reading_other_processes
         (["chezmoi", "execute-template"], None),
         (["uv", "run", "python"], None),
         (["git", "status"], None),
+        (["ps", "-e", "-o", "pid=,pgid=,stat="], "実OSのプロセス走査"),
+        (["/usr/bin/pgrep", "-f", "agent"], "実OSのプロセス走査"),
+        ("pidof codex", "実OSのプロセス走査"),
+        ([r"C:\Windows\System32\tasklist.exe", "/NH"], "実OSのプロセス走査"),
     ],
 )
 def test_real_host_operation_classifies_child_commands(argv: list[str], expected: str | None) -> None:
     assert isolation.real_host_operation(argv) == expected
+
+
+@pytest.mark.parametrize(
+    ("path", "expected"),
+    [
+        ("/proc", True),
+        ("/proc/", True),
+        (b"/proc", True),
+        (pathlib.PurePosixPath("/proc"), True),
+        ("/proc/self/task", False),
+        ("/proc/1", False),
+        ("/process", False),
+        (".", False),
+        (3, False),
+    ],
+)
+def test_lists_procfs_matches_only_the_process_table(path: object, expected: bool) -> None:
+    assert isolation.lists_procfs(path) is expected
 
 
 def test_unmarked_test_is_refused_real_host_operations(request: pytest.FixtureRequest) -> None:
@@ -643,8 +665,18 @@ def test_unmarked_test_is_refused_real_host_operations(request: pytest.FixtureRe
         subprocess.run(["uv", "tool", "install", "probe"], check=False)
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe, pytest.raises(AssertionError, match="実ネットワーク"):
         probe.connect(("192.0.2.1", 9))
+    with pytest.raises(AssertionError, match="実OSのプロセス走査"):
+        subprocess.run(["ps", "-e"], check=False)
+    with pytest.raises(AssertionError, match="実OSのプロセス走査"):
+        os.listdir("/proc")
+    with pytest.raises(AssertionError, match="実OSのプロセス走査"):
+        os.scandir("/proc")
+    with pytest.raises(AssertionError, match="実OSのプロセス走査"):
+        list(pathlib.Path("/proc").iterdir())
+    with pytest.raises(AssertionError, match="実OSのプロセス走査"):
+        next(os.walk("/proc"))
     refused = request.node.stash[isolation.REFUSED_OPERATIONS]
-    assert len(refused) == 5
+    assert len(refused) == 10
     # 試験の終了時の失敗は、意図して起こした拒否では起こさない。  # pyfltr: allow-comment
     refused.clear()
 

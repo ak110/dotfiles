@@ -286,6 +286,8 @@ REFUSED_OPERATIONS = pytest.StashKey[list[str]]()
 unrestricted_process_iter = psutil.process_iter
 unrestricted_pids = psutil.pids
 _PSUTIL_DIRECTORY = os.path.dirname(psutil.__file__)
+_STANDARD_LIBRARY_DIRECTORY = os.path.dirname(os.__file__)
+_PROCESS_SCAN_COMMANDS = frozenset({"ps", "pgrep", "pidof", "tasklist"})
 _SSH_COMMANDS = frozenset({"ssh", "scp", "sftp"})
 _INSTALLER_COMMANDS = frozenset({"npx", "winget", "scoop", "choco", "brew", "apt", "apt-get", "dnf"})
 _INSTALLER_SUBCOMMANDS = {
@@ -312,6 +314,8 @@ def real_host_operation(args: object) -> str | None:
     name = ntpath.basename(posixpath.basename(parts[0])).lower()
     for suffix in (".exe", ".cmd", ".bat", ".ps1"):
         name = name.removesuffix(suffix)
+    if name in _PROCESS_SCAN_COMMANDS:
+        return "実OSのプロセス走査"
     if name in _SSH_COMMANDS and not (name == "ssh" and "-G" in parts):
         return "SSH"
     if name in _INSTALLER_COMMANDS:
@@ -323,6 +327,27 @@ def real_host_operation(args: object) -> str | None:
     if name.startswith("python") and parts[1:3] == ["-m", "pip"] and "install" in parts[3:]:
         return "実インストーラー"
     return None
+
+
+def lists_procfs(path: object) -> bool:
+    """`/proc`そのものの一覧（全プロセスの列挙）を求める引数かを返す。  pyfltr: allow-comment
+
+    `/proc/<pid>`の下の読み取りは対象外。
+    """
+    if not isinstance(path, (str, bytes, os.PathLike)):
+        return False
+    return posixpath.normpath(os.fsdecode(os.fspath(path))) == "/proc"
+
+
+def _is_standard_library(filename: str) -> bool:
+    return filename.startswith(_STANDARD_LIBRARY_DIRECTORY) and "-packages" not in filename
+
+
+def _called_from_psutil() -> bool:
+    frame = sys._getframe(2)  # pylint: disable=protected-access
+    while frame is not None and _is_standard_library(frame.f_code.co_filename):
+        frame = frame.f_back
+    return frame is not None and frame.f_code.co_filename.startswith(_PSUTIL_DIRECTORY)
 
 
 def _is_loopback(host: object) -> bool:
@@ -360,6 +385,7 @@ def forbid_real_host(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyP
                 and f"{os.sep}psutil{os.sep}" not in frame.filename
                 and f"{os.sep}subprocess.py" not in frame.filename
                 and f"{os.sep}asyncio{os.sep}" not in frame.filename
+                and not _is_standard_library(frame.filename)
             ),
             "",
         )
@@ -381,6 +407,16 @@ def forbid_real_host(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyP
             return unrestricted_pids()
         raise refuse("実OSのプロセス走査", "psutil.pids")
 
+    def guard_listing(original: Callable[..., typing.Any], name: str) -> Callable[..., typing.Any]:
+        # psutilは`/proc`の一覧から自分の子孫を求めるため通す。  # pyfltr: allow-comment
+        # `Path.iterdir`・`os.walk`・`glob`もこの2関数を経由する。  # pyfltr: allow-comment
+        def listing(path: object = ".", *args: object, **kwargs: object) -> object:
+            if lists_procfs(path) and not _called_from_psutil():
+                raise refuse("実OSのプロセス走査", f"/procの一覧（{name}）")
+            return original(path, *args, **kwargs)
+
+        return listing
+
     popen_init = typing.cast(Callable[..., None], subprocess.Popen.__init__)
 
     def guarded_popen_init(self: object, args: object, *rest: object, **kwargs: object) -> None:
@@ -398,6 +434,8 @@ def forbid_real_host(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyP
 
     monkeypatch.setattr(psutil, "process_iter", process_iter)
     monkeypatch.setattr(psutil, "pids", pids)
+    monkeypatch.setattr(os, "listdir", guard_listing(os.listdir, "os.listdir"))
+    monkeypatch.setattr(os, "scandir", guard_listing(os.scandir, "os.scandir"))
     monkeypatch.setattr(subprocess.Popen, "__init__", guarded_popen_init)
     monkeypatch.setattr(socket.socket, "connect", guard_connect(socket.socket.connect))
     monkeypatch.setattr(socket.socket, "connect_ex", guard_connect(socket.socket.connect_ex))
