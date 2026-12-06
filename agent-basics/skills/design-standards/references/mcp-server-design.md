@@ -13,4 +13,4 @@ MCP仕様は現行のバージョン`2026-07-28`がこの索引の対象であ�
 
 `mcp-server-dev`は公式マーケットプレイス（`anthropics/claude-plugins-official`）のプラグインである。
 有効化しなくても`~/.claude/plugins/marketplaces/claude-plugins-official/plugins/mcp-server-dev/skills/`か[GitHubの同じ配下](https://github.com/anthropics/claude-plugins-official/tree/main/plugins/mcp-server-dev/skills)から読める。
-`build-mcp-server`の冒頭の「Anthropic Directory hard requirements」はAnthropic Directoryへ提出するサーバーだけの審査条件であり、読み書きのツール分割の必須化や説明文での行動指示の禁止を含めて本書の推奨から除く。
+審査条件の扱いはdesign-standards本文「MCPサーバーの設計指針」にある。
