@@ -289,6 +289,35 @@ def test_usage_and_snapshot_keep_existing_window_keys_but_editor_gets_extra_fiel
     assert snapshot["reset_editor"]["windows"][0]["limit_name"] == "fixture-plan"
 
 
+@pytest.mark.parametrize(
+    ("elapsed", "expected"),
+    [
+        (None, "残高不足の観測なし"),
+        (3599, "残高不足のため使用順の後ろへ回しています"),
+        (3600, "観測の期限切れのため次の委譲で再び試します"),
+    ],
+)
+def test_credit_shortage_is_shown_only_in_text_for_configured_credits(tmp_path, monkeypatch, capsys, elapsed, expected):
+    assert _main(tmp_path, "config", "usage", "--json") == 0
+    before = json.loads(capsys.readouterr().out)
+    stamp = 1_800_000_000.0
+    if elapsed is not None:
+        usage_observation.record_credit_shortage("claude", stamp)
+        usage_observation.record_credit_shortage("claude", stamp - 60)
+        monkeypatch.setattr(config_usage.time, "time", lambda: stamp + elapsed)
+        assert usage_observation.read_credit_shortage("claude") == stamp
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_CREDITS_ENV", "ANTHROPIC_API_KEY=fixture")
+    assert _main(tmp_path, "config", "usage") == 0
+    lines = capsys.readouterr().out.splitlines()
+    line = next(line for line in lines if line.startswith("Claude APIクレジット:"))
+    assert expected in line
+    if elapsed is not None:
+        assert display_time.format_display_time(stamp, weekday=True) in line
+    assert any(line.startswith("Claude 従量課金 週次予算:") for line in lines)
+    assert _main(tmp_path, "config", "usage", "--json") == 0
+    assert json.loads(capsys.readouterr().out).keys() == before.keys()
+
+
 def test_usage_output_includes_payg_weekly_budget_in_text_and_json(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -352,9 +381,9 @@ def test_usage_output_includes_claude_quota_guards(
 @pytest.mark.parametrize(
     ("contract", "session_active", "expected_labels"),
     [
-        ("team", True, ["Claude · 週 · 全体", "Claude · 5時間 · 全体", "Claude · 週 · Fable"]),
-        ("team", False, ["Claude · 週 · 全体", "Claude · 5時間 · 全体", "Claude · 週 · Fable"]),
-        ("max", None, ["Claude · 週 · 全体", "Claude · 週 · Fable"]),
+        ("team", True, ["Claude · 週 · 全体", "Claude · 5時間 · 全体", "Claude · 週 · Fable（全体の週次枠の内数）"]),
+        ("team", False, ["Claude · 週 · 全体", "Claude · 5時間 · 全体", "Claude · 週 · Fable（全体の週次枠の内数）"]),
+        ("max", None, ["Claude · 週 · 全体", "Claude · 週 · Fable（全体の週次枠の内数）"]),
     ],
     ids=["team_session_active", "team_weekly_active", "max"],
 )

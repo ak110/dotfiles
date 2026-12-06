@@ -16,6 +16,8 @@ from agent_toolkit._common import claude_usage_limit, file_lock
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.state_paths import state_dir
 
+CREDIT_SHORTAGE_TTL_SECONDS = 60 * 60
+
 _PRODUCER = uuid.uuid4().hex
 
 
@@ -258,6 +260,22 @@ def _writer() -> Generator[sqlite3.Connection]:
                 yield db
         finally:
             file_lock.release_lock(handle)
+
+
+def record_credit_shortage(engine: str, observed_at: float) -> None:
+    key = f"credit_shortage:{engine}"
+    with _writer() as db:
+        if observed_at > _value(db, key, float("-inf")):
+            _set_value(db, key, observed_at)
+
+
+def read_credit_shortage(engine: str) -> float | None:
+    root = state_dir()
+    if not _database_path(root).is_file():
+        return None
+    with _database(root, read_only=True) as db:
+        value = _value(db, f"credit_shortage:{engine}", None)
+    return float(value) if _valid(value) else None
 
 
 def read_codex_metadata(context: str) -> dict[str, Any] | None:
