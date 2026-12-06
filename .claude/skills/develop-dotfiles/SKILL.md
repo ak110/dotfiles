@@ -84,4 +84,5 @@ WIの選定はprocess-wiが担う。
 
 ## コミットメッセージ方針
 
-共通のメッセージ方針を変える時は、配布されるエージェント向けの `agent-toolkit/skills/commit-changes/references/commit-message.md` と、Gitの入力に表示する `.gitmessage` の両方へ反映する。
+共通のメッセージ方針を変える時は、エージェント向けの方針とGit入力時の案内の両方へ反映する。
+原本と配布先の対応は `.claude/skills/develop-dotfiles/references/commit-message.md` にある。
