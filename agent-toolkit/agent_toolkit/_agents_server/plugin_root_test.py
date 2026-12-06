@@ -89,6 +89,19 @@ def test_cli_launch_from_copy_counts_as_last_use(tmp_path, monkeypatch, used):
     assert copy.is_dir() is used
 
 
+def test_cli_entry_marks_the_copy_it_runs_from(tmp_path, monkeypatch):
+    source = _source(tmp_path)
+    monkeypatch.setattr(plugin_root_leases.psutil, "process_iter", lambda: [])
+    copy = plugin_root.resolve_stable_plugin_root(source, independent=True)
+    marker = copy.parent / plugin_root_leases.SHARED_PLUGIN_ROOT_MARKER
+    os.utime(marker, (0, 0))
+    monkeypatch.setattr(atk, "__file__", str(copy / "agent_toolkit" / "atk.py"))
+    monkeypatch.setattr(atk, "main", lambda: None)
+    with pytest.raises(SystemExit):
+        atk._run_cli()  # noqa: SLF001  # pylint: disable=protected-access
+    assert marker.stat().st_mtime > 0
+
+
 def test_cli_launch_outside_copy_does_not_touch_anything(tmp_path):
     source = _source(tmp_path)
     before = sorted(path.stat().st_mtime_ns for path in source.parent.rglob("*"))
