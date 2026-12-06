@@ -427,7 +427,7 @@ def test_delete_recovers_permissions_before_checking_untracked_work(
         assert code == 0, stderr
         assert stat.S_IMODE(locked.stat().st_mode) == 0
         code, result, stderr = _invoke(capsys, operation, "--session-id", "lane-test-session")
-        if dirty:
+        if dirty and operation == "recover":
             assert code == 1, stderr
             assert "未commitまたは未追跡" in result["retained"][0]["reason"]
             assert payload.read_text(encoding="utf-8") == "成果"

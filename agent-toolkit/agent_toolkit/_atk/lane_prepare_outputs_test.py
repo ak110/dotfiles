@@ -101,20 +101,18 @@ def test_lane_prepare_outputs_inventory_reclaims_or_lists_all_blockers(tmp_path,
         (gitdir / "MERGE_HEAD").write_text(record["initial_head"] + "\n", encoding="ascii")
     if operation == "reuse":
         code, replacement, stderr = _create_in(capsys, monkeypatch, "another-owner", repo, selected)
-        if case == "mixed":
-            assert code == 2 and ".cache/evidence.txt" in stderr and "MERGE_HEAD" in stderr
-            assert pathlib.Path(record["record_path"]).is_file()
-        else:
-            assert code == 0, stderr
-            assert replacement["worktree"] == str(worktree)
-            assert not (worktree / "not-ignored").exists()
-            assert not pathlib.Path(record["record_path"]).exists()
+        # 統合済みの前回資源は、判別できない中身があっても退避を作らずに回収して作り直す。  # pyfltr: allow-comment
+        assert code == 0, stderr
+        assert replacement["worktree"] == str(worktree)
+        assert not (worktree / "not-ignored").exists()
+        assert not pathlib.Path(record["record_path"]).exists()
+        assert selected.is_file()
         return
     code, result, stderr = _invoke(capsys, operation, "--session-id", "lane-test-session")
     if case == "locked":
         assert code == 1 and "ロック" in result["retained"][0]["reason"], stderr
         assert (worktree / "not-ignored").read_text(encoding="ascii") == "prepare"
-    elif case == "mixed":
+    elif case == "mixed" and operation == "recover":
         assert code == 1, stderr
         reason = result["retained"][0]["reason"]
         for path in (
@@ -141,6 +139,7 @@ def test_lane_prepare_outputs_inventory_reclaims_or_lists_all_blockers(tmp_path,
             assert git_repository.git_output(repo, "rev-parse", record["branch"]) == record["initial_head"]
         else:
             assert result["removed"] == ["lane-01"]
+            assert selected.is_file()
 
 
 @pytest.mark.usefixtures("idle_lane")
@@ -203,10 +202,14 @@ def test_lane_prepare_outputs_does_not_adopt_unproven_data(tmp_path, monkeypatch
         _legacy(output)
     operation = "recover" if case == "failed" else "delete"
     code, result, stderr = _invoke(capsys, operation, "--session-id", "lane-test-session")
-    assert code == 1, stderr
-    path = ".cache/output/external" if case == "external-link" else ".cache/output"
-    assert path in result["retained"][0]["reason"]
-    assert (worktree / path).exists()
+    if operation == "recover":
+        assert code == 1, stderr
+        assert ".cache/output" in result["retained"][0]["reason"]
+        assert (worktree / ".cache/output").exists()
+    else:
+        # 統合済みのレーンは、準備出力と確かめられない中身があっても回収し、リンク先は辿らない。  # pyfltr: allow-comment
+        assert code == 0 and result["removed"] == ["lane-01"], stderr
+        assert not worktree.exists()
     assert external.read_text(encoding="utf-8") == "外側"
 
 

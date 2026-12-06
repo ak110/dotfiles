@@ -21,7 +21,7 @@ from agent_toolkit._testing.lane_support import _create_in, _invoke
     + [(operation, change) for operation in ("recover", "exit", "fixed") for change in ("none", "unknown")],
 )
 @pytest.mark.cpu_limit(3.0, reason="隔離した旧形式の起動キャッシュと登録済みレーンの回収を公開CLIで照合する。")
-def test_old_launch_cache_does_not_prevent_cleanup_unless_it_contains_unrecognized_data(
+def test_old_launch_cache_blocks_only_recover_when_it_contains_unrecognized_data(
     tmp_path, monkeypatch, capsys, host_environ, operation, change
 ):
     search_path = os.pathsep.join(
@@ -73,13 +73,9 @@ def test_old_launch_cache_does_not_prevent_cleanup_unless_it_contains_unrecogniz
         _legacy(owner_record)
     if operation == "fixed":
         code, created, stderr = _create_in(capsys, monkeypatch, "next-session", repo, tmp_path / "selection.yaml")
-        if change == "none":
-            assert code == 0 and created["worktree"] == str(worktree), stderr
-            assert not cache.exists() and not pathlib.Path(owner_record["record_path"]).exists()
-        else:
-            assert code == 2 and relative.as_posix() in stderr
-            assert pathlib.Path(owner_record["record_path"]).is_file()
-            assert (cache / "data").read_text(encoding="utf-8") == "保持"
+        # 統合済みの前回資源は、判別できない中身があっても退避を作らずに回収して作り直す。  # pyfltr: allow-comment
+        assert code == 0 and created["worktree"] == str(worktree), stderr
+        assert not cache.exists() and not pathlib.Path(owner_record["record_path"]).exists()
         return
     if operation == "exit":
         monkeypatch.setattr(agents_exit_session, "request_termination", lambda **_kwargs: ("unsupported", None))
@@ -87,15 +83,12 @@ def test_old_launch_cache_does_not_prevent_cleanup_unless_it_contains_unrecogniz
             atk.main(["agents-exit-session"])
         output = capsys.readouterr()
         cleanup = json.loads(output.out)["lane_cleanup"]
-        if change == "none":
-            assert ended.value.code == 0 and cleanup["removed"] == ["lane-01"], output.err
-            assert not worktree.exists()
-        else:
-            assert relative.as_posix() in cleanup["retained"][0]["reason"]
-            assert (cache / "data").read_text(encoding="utf-8") == "保持"
+        assert ended.value.code == 0 and cleanup["removed"] == ["lane-01"], output.err
+        assert not worktree.exists()
         return
     code, cleanup, stderr = _invoke(capsys, operation, "--session-id", "lane-test-session")
-    if change == "none":
+    retained = operation == "recover" and change != "none"
+    if not retained:
         assert code == 0, stderr
         if operation == "recover":
             assert cleanup["recovered"][0]["head"] == head
@@ -108,4 +101,4 @@ def test_old_launch_cache_does_not_prevent_cleanup_unless_it_contains_unrecogniz
         assert code == 1 and relative.as_posix() in cleanup["retained"][0]["reason"], stderr
         assert worktree.is_dir()
     assert outside.read_text(encoding="utf-8") == "保持"
-    assert (worktree.as_posix() in git_repository.git_output(repo, "worktree", "list", "--porcelain")) == (change != "none")
+    assert (worktree.as_posix() in git_repository.git_output(repo, "worktree", "list", "--porcelain")) == retained

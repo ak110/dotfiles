@@ -270,13 +270,22 @@ def _registered_generated_directory(worktree: pathlib.Path, raw: str) -> bool:
 
 @dataclasses.dataclass
 class WorktreeData:
+    """回収の可否。reasonsは資源の構造や利用による保持、contentsは作業ツリーの中身による保持を持つ。  pyfltr: allow-comment"""
+
     reasons: list[str] = dataclasses.field(default_factory=list)
+    contents: list[str] = dataclasses.field(default_factory=list)
     generated_untracked: bool = False
     prepare_inventory: lane_prepare_outputs.Inventory = dataclasses.field(default_factory=dict)
+    force: bool = False
 
     @property
     def reason(self) -> str | None:
-        return "; ".join(self.reasons) or None
+        return "; ".join((*self.reasons, *self.contents)) or None
+
+    def discard_contents(self) -> None:
+        """成果の取込みか不要の明示が確定した資源の中身を、保持の理由から外して強制除去にする。  pyfltr: allow-comment"""
+        self.contents.clear()
+        self.force = True
 
 
 def _status_paths(status: Iterable[str]) -> Iterable[tuple[str, str]]:
@@ -325,7 +334,7 @@ def inspect_worktree(
         _lane_activity.prepare_unignored(worktree)
     operations = sorted(name for name in _GIT_OPERATIONS if os.path.lexists(gitdir / name))
     if operations:
-        result.reasons.append(f"worktreeでGit操作が中断中: {', '.join(operations)}")
+        result.contents.append(f"worktreeでGit操作が中断中: {', '.join(operations)}")
     if status is None:
         inspect_args = ("--ignored=matching",) if inspect_ignored else ()
         try:
@@ -383,13 +392,13 @@ def inspect_worktree(
                 elif not _registered_generated_directory(worktree, raw):
                     ignored.add(raw)
             except _lane_records.record_errors() as error:
-                result.reasons.append(f"無視対象を確認できない: {raw}: {error}")
+                result.contents.append(f"無視対象を確認できない: {raw}: {error}")
     if dirty:
-        result.reasons.append(f"未commitまたは未追跡の変更がある: {', '.join(sorted(dirty))}")
+        result.contents.append(f"未commitまたは未追跡の変更がある: {', '.join(sorted(dirty))}")
     if ignored:
-        result.reasons.append(f"Gitの無視対象または新たな変更がある: {', '.join(sorted(ignored))}")
+        result.contents.append(f"Gitの無視対象または新たな変更がある: {', '.join(sorted(ignored))}")
     if blocked:
-        result.reasons.append(f"準備出力として確認できない: {', '.join(sorted(path.as_posix() for path in blocked))}")
+        result.contents.append(f"準備出力として確認できない: {', '.join(sorted(path.as_posix() for path in blocked))}")
     return result
 
 
@@ -409,6 +418,10 @@ def inspect_registered_worktree(
 
 def remove_registered_worktree(repo: pathlib.Path, worktree: pathlib.Path, data: WorktreeData) -> None:
     temp_permissions.prepare_tree(worktree)
+    if data.force:
+        # 中身を捨てると確定した作業ツリーは、退避を作らずにGitの強制除去で片付ける。  # pyfltr: allow-comment
+        _lane_records.git(repo, "worktree", "remove", "--force", str(worktree))
+        return
     if data.generated_untracked:
         # 未追跡の準備出力だけを取り除き、通常のgit worktree removeによるGit側の再判定を残す。  # pyfltr: allow-comment
         index = _lane_records.git(worktree, "ls-files", "--stage", "-z")
@@ -436,7 +449,14 @@ def eligibility(
     *,
     wait_release: bool,
     retire_integrated: bool,
+    discard: bool = False,
 ) -> WorktreeData:
+    """登録済みレーンの回収の可否を返す。  pyfltr: allow-comment
+
+    稼働中の利用、主・統合先のworktree、upstreamのbranch、ロックは常に保持する。
+    作業ツリーの中身（未commit・未追跡・生成物・中断したGit操作）は、成果の取込みを確かめた時と、
+    不要の明示（discard）がある時は保持の理由にしない。未統合の成果はdiscardの時だけ捨てる。
+    """
     data = WorktreeData()
     origin = pathlib.Path(record["repo"])
     worktree = pathlib.Path(record["worktree"])
@@ -445,7 +465,7 @@ def eligibility(
     if not record.get("ready"):
         return WorktreeData(["作成または環境準備が未完了"])
     selected = _lane_records.selection_state(record)["integrated"]
-    if not selected and (not retire_integrated or not state.branch):
+    if not selected and not discard and (not retire_integrated or not state.branch):
         return WorktreeData(["選定の統合状態が未統合"])
     if repo != origin and record["base_branch"] not in _lane_records.branches(repo):
         return WorktreeData(["登録の統合先branchを確認できない"])
@@ -481,7 +501,9 @@ def eligibility(
             )
     elif state.worktree_path:
         return WorktreeData(["登録の無いworktreeが残っている"])
-    if state.branch:
+    if discard:
+        data.discard_contents()
+    elif state.branch:
         try:
             if selected:
                 _lane_records.branch_is_integrated(record, repo)
@@ -491,4 +513,8 @@ def eligibility(
             if not data.reason:
                 raise
             data.reasons.insert(0, str(error))
+        else:
+            data.discard_contents()
+    elif selected:
+        data.discard_contents()
     return data
