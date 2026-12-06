@@ -72,7 +72,7 @@ def test_agents_wait_outputs_every_retained_result(
 
     captured = capsys.readouterr()
     completed, failed = [json.loads(line) for line in captured.out.splitlines()]
-    assert completed == {"session_id": "session-1", "status": "completed"}
+    assert completed == {"session_id": "session-1", "status": "completed", "summary": {"running": 0, "idle": 0}}
     assert "turn_seq" not in completed
     next_action = failed.pop("next_action")
     assert failed == second
@@ -247,6 +247,7 @@ def test_agents_wait_redelivers_result_after_body_file_failure(
         atk.main(["agents", "wait"])
     delivered = json.loads(capsys.readouterr().out)
     assert pathlib.Path(delivered.pop("agent_message_path")).read_text(encoding="utf-8") == "結果本文"
+    assert delivered.pop("summary") == {"running": 0, "idle": 0}
     assert delivered == {"session_id": "session-1", "status": "completed", "agent_message": terminal["agent_message"]}
 
 
@@ -365,7 +366,8 @@ def test_agents_wait_uses_explicit_root_without_environment(
 
     assert agents_wait.wait_for_result(environment={}, state_root=tmp_path, root_session_id="mcp-root") == 0
 
-    assert json.loads(capsys.readouterr().out) == {"session_id": "session-1", "status": "completed"}
+    response = json.loads(capsys.readouterr().out)
+    assert (response["status"], response["session_id"]) == ("completed", "session-1")
 
 
 def test_agents_wait_delivers_collected_results_before_reporting_read_failure(
@@ -382,7 +384,9 @@ def test_agents_wait_delivers_collected_results_before_reporting_read_failure(
         atk.main(["agents", "wait"])
 
     captured = capsys.readouterr()
-    assert [json.loads(line) for line in captured.out.splitlines()] == [payload]
+    (row,) = [json.loads(line) for line in captured.out.splitlines()]
+    assert row.pop("summary") == {"running": 0, "idle": 0}
+    assert row == payload
     assert not captured.err
     assert not (wait_environment / "session-1.json").exists()
     assert unreadable.exists()
@@ -419,6 +423,7 @@ def test_agents_wait_outputs_terminal_result_with_notice_only_session(
 
     captured = capsys.readouterr()
     collected_terminal, running = [json.loads(line) for line in captured.out.splitlines()]
+    assert collected_terminal.pop("summary") == {"running": 0, "idle": 0}
     assert collected_terminal == terminal
     assert "atk agents wait" in running.pop("next_action")
     assert running == {
@@ -469,7 +474,8 @@ def test_wait_displays_recovered_continuation_without_redelivering_result(
     rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert bool(ticks) is (mode != "reply_only")
     if mode == "completes":
-        assert rows.pop(0) == {"session_id": "session-3", "status": "completed"}
+        first = rows.pop(0)
+        assert (first["session_id"], first["status"]) == ("session-3", "completed")
     (row,) = rows
     assert row["session_id"] == "session-2" and row["status"] == "awaiting_reply"
     assert "応答待ち（返却から 42 秒）" in row["next_action"]

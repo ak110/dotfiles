@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import datetime
+import functools
 import hashlib
 import json
 import logging
@@ -21,8 +22,19 @@ import pydantic
 
 from agent_toolkit._atk import orchestrator, outcome, run_skill, run_skill_state
 from agent_toolkit._atk.managed_temp.removal import release_stable_plugin_root
-from agent_toolkit._atk.wi import add, background_sync, frontmatter, layout, submit_recovery, submit_startup, sync, uwi_scan
+from agent_toolkit._atk.wi import (
+    add,
+    background_sync,
+    frontmatter,
+    layout,
+    submit_recovery,
+    submit_startup,
+    submit_wait,
+    sync,
+    uwi_scan,
+)
 from agent_toolkit._common import (
+    delegated_session,
     diagnostic_process,
     plugin_environment,
     plugin_root_leases,
@@ -302,6 +314,8 @@ def accept_many(requests: list[Request]) -> list[dict[str, Any]]:
                     raise RuntimeError("保存済み受付の所有移管は成立していない。同じrequest_idの--showで失敗記録を確認する")
             else:
                 receipt = {"request": request.model_dump(), "accepted_at": None, "owner": None, "run_id": None}
+                if session_id := delegated_session.current_conversation_session_id(os.environ):
+                    receipt["submitter_session"] = session_id
                 new_receipts.append((path, receipt))
             receipts.append(receipt)
         # 監督が途中の集合を取得しないよう、全件を確認した後に同じロック内で保存する。
@@ -369,7 +383,8 @@ def accept(request: Request) -> dict[str, Any]:
 
 def show(identifier: str, *, refresh: bool = False) -> dict[str, Any]:
     receipt = _read(_receipt_path(identifier))
-    run = _read(_run_path(receipt["run_id"])) if receipt.get("run_id") else None
+    run_path = _run_path(receipt["run_id"]) if receipt.get("run_id") else None
+    run = submit_wait.project(run_path.parent.name, _read(run_path)) if run_path is not None else None
     ticket = None
     if receipt.get("accepted_at") is not None:
         ticket = Ticket(
@@ -601,6 +616,7 @@ def _sync_report(run: dict[str, Any], path: pathlib.Path) -> None:
 
 
 def _finalize(path: pathlib.Path, *, failure: str | None) -> None:
+    submit_wait.clear(path.parent.name)
     run = _read(path)
     run["failure"] = failure
     result = Result.model_validate(run["result"]) if run.get("result") else None
@@ -656,6 +672,15 @@ def _execute(run_id: str) -> int:
             lock_timeout=WAIT_SECONDS,
             log_path=None,
         )
+    submitters = sorted(
+        {
+            session_id
+            for identifier in run["request_ids"]
+            if (receipt := _receipt_path(identifier)).is_file()
+            and isinstance(session_id := _read(receipt).get("submitter_session"), str)
+        }
+    )
+    args.observe_usage_limit_wait = functools.partial(submit_wait.publish, run_id, submitters)
     try:
         if args.resume is None:
             args.work_dir = str(submit_startup.checkout(path))
@@ -671,6 +696,8 @@ def _execute(run_id: str) -> int:
             },
         )
         raise
+    finally:
+        submit_wait.clear(path.parent.name)
     _write(
         path.parent / "exit.json",
         {
@@ -691,6 +718,7 @@ def _supervise(path: pathlib.Path) -> None:
         env["PYTHONPATH"] = str(root)
         exit_path = path.parent / "exit.json"
         exit_path.unlink(missing_ok=True)
+        submit_wait.clear(path.parent.name)
         try:
             executable = plugin_environment.prepared_python(root, env)
             if executable is None:

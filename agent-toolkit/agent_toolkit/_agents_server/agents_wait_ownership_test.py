@@ -46,6 +46,7 @@ def test_agents_wait_does_not_consume_another_writer_result(
 
     timed_out = json.loads(capsys.readouterr().out)
     assert "atk agents wait" in timed_out.pop("next_action")
+    assert timed_out.pop("summary") == {"running": 0, "idle": 0}
     assert timed_out == {"session_id": "owned-session", "status": "running"}
     assert foreign_result.exists()
 
@@ -120,6 +121,7 @@ def test_delegate_wait_consumes_own_writer_result(
 
     delivered = json.loads(capsys.readouterr().out)
     assert pathlib.Path(delivered.pop("agent_message_path")).read_text(encoding="utf-8") == "委譲先の結果"
+    assert delivered.pop("summary") == {"running": 0, "idle": 0}
     assert delivered == {
         "session_id": "delegate-result",
         "status": "completed",
@@ -146,6 +148,7 @@ def test_codex_delegate_wait_resolves_writer_alias_and_releases_target(
     assert agents_wait.wait_for_result(environment=environment, state_root=tmp_path) == 3
     timed_out = json.loads(capsys.readouterr().out)
     timed_out.pop("next_action")
+    assert timed_out.pop("summary").keys() == {"running", "idle"}
     assert timed_out == {"session_id": "remote-session", "status": "running"}
 
     results = shared_layout.results_directory("root-session", tmp_path)
@@ -160,7 +163,8 @@ def test_codex_delegate_wait_resolves_writer_alias_and_releases_target(
     (shared_layout.hosts_directory("root-session", tmp_path) / "writer-session.json").unlink()
 
     assert agents_wait.wait_for_result(environment=environment, state_root=tmp_path) == 0
-    assert json.loads(capsys.readouterr().out) == {"session_id": "remote-session", "status": "completed"}
+    response = json.loads(capsys.readouterr().out)
+    assert (response["status"], response["session_id"]) == ("completed", "remote-session")
     assert not result_path.exists()
     assert old_result.exists()
     assert (shared_layout.hosts_directory("root-session", tmp_path) / "old-writer.json").exists()
@@ -227,7 +231,7 @@ def test_agents_wait_resolves_changed_conversation_session(
     with pytest.raises(SystemExit, match="0"):
         atk.main(["agents", "wait"])
 
-    assert json.loads(capsys.readouterr().out) == payload
+    assert json.loads(capsys.readouterr().out) == {**payload, "summary": {"running": 0, "idle": 0}}
     assert not (results / "session-1.json").exists()
 
 
@@ -254,7 +258,7 @@ def test_codex_top_level_lists_and_waits_through_hook_alias(
     monkeypatch.delenv("AI_AGENT")
     with pytest.raises(SystemExit, match="0"):
         atk.main(["agents", "wait"])
-    assert json.loads(capsys.readouterr().out) == payload
+    assert json.loads(capsys.readouterr().out) == {**payload, "summary": {"running": 0, "idle": 0}}
 
 
 def test_codex_top_level_without_alias_guides_root_session_id(

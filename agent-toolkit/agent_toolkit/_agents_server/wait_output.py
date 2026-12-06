@@ -83,7 +83,7 @@ class BodyFileWriter:
 
 def public_wait_response(payload: Mapping[str, Any]) -> dict[str, Any]:
     response = result_projection.public_result(payload)
-    for key in ("seconds_since_activity", "agent_message_path"):
+    for key in ("seconds_since_activity", "agent_message_path", "summary"):
         if key in payload:
             response[key] = payload[key]
     if isinstance(payload.get("api_error"), Mapping):

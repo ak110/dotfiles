@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from agent_toolkit._agents_server import manager_registry_restore, owner_lost, result_projection, state
+from agent_toolkit._agents_server import manager_registry_restore, owner_lost, result_projection, session_listing, state
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.responses import listed_public_session
 from agent_toolkit._agents_server.state import (
@@ -129,6 +129,9 @@ class ManagerRegistryDisplay(manager_registry_restore.ManagerRegistryRestore):
                 response["omitted"] = omitted
         if self._status_writer is not None:
             response["root_session_id"] = self._status_writer.root_session_id
+        for entry in response["sessions"]:
+            if idle := session_listing.idle_status(entry):
+                entry["display_status"] = idle
         return response
 
     async def _apply_registry_end(self, session_id: str, entry: dict[str, Any]) -> None:
@@ -218,6 +221,8 @@ class ManagerRegistryDisplay(manager_registry_restore.ManagerRegistryRestore):
             api_error=getattr(session, "api_error", None) if status == "running" else None,
         )
         response.update(activity)
+        if idle := session_listing.idle_status(response):
+            response["display_status"] = idle
         if isinstance(session, SessionState):
             diagnostics = session.claude_connection_diagnostics + session.claude_mcp_diagnostics
             if diagnostics:

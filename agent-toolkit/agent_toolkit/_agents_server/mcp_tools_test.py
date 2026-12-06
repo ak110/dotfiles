@@ -374,7 +374,9 @@ async def test_send_message_tool_returns_same_root_as_list(monkeypatch: pytest.M
         response = await mcp_tools.send_message(session.session_id, "実装開始")
 
         assert response["delivery"] == "reply_started"
-        assert response["root_session_id"] == (await mcp_tools.list_sessions())["root_session_id"] == "root-session"
+        listed = await mcp_tools.list_sessions()
+        assert response["root_session_id"] == listed["root_session_id"] == "root-session"
+        assert listed["summary"] == {"running": 1, "idle": 0}
 
 
 @pytest.mark.asyncio

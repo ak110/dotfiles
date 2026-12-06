@@ -63,6 +63,7 @@ def test_usage_limit_resumes_work_conversation_outside_timeout(
     monkeypatch.setattr(sys.stderr, "isatty", lambda: progress)
     sleeps: list[float] = []
     timeouts: list[float] = []
+    waits: list[tuple[int, float, pathlib.Path]] = []
     clock = [1000.0]
     monotonic = [0.0]
     real_run_locked = run_skill.run_locked
@@ -73,6 +74,10 @@ def test_usage_limit_resumes_work_conversation_outside_timeout(
         monotonic[0] += delay
 
     def run_with_activity(*args, wait_session, **kwargs) -> int:
+        args[0].observe_usage_limit_wait = lambda _candidate, _limit, resumes_at, log_path: waits.append(
+            (len(sleeps), resumes_at, log_path)
+        )
+
         def timed_wait(*wait_args, timeout: float, **wait_kwargs) -> int:
             result = wait_session(*wait_args, timeout=timeout, **wait_kwargs)
             timeouts.append(timeout)
@@ -89,6 +94,8 @@ def test_usage_limit_resumes_work_conversation_outside_timeout(
     assert code == 0, err
     assert out.startswith("成功: ") and len(out.splitlines()) == 1
     assert sleeps == [10, 300]
+    assert [(previous_sleeps, resumes_at) for previous_sleeps, resumes_at, _ in waits] == [(0, 1010.0), (1, 1310.0)]
+    assert {path for _, _, path in waits} == {_log_files(engine_env)[0].resolve()}
     assert timeouts == [2, 1.5, 1]
     sessions = _records(engine_env, "session")
     assert len(sessions) == 3

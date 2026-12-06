@@ -10,6 +10,7 @@ from pydantic import Field
 
 from agent_toolkit._agents_server import lane_naming, result_projection, service_forward_delivery, state, subagent_contract
 from agent_toolkit._agents_server.file_operations import run_file_operation
+from agent_toolkit._agents_server.session_listing import activity_summary
 from agent_toolkit._agents_server.tool_descriptions import (
     COMMAND_DESCRIPTION,
     CWD_DESCRIPTION,
@@ -520,6 +521,7 @@ def register_session_tools(
             await service.annotate_foreign_owners(response["sessions"])
         if service is not None and (generations := await service.generations()):
             response["server_generations"] = generations
+        response["summary"] = activity_summary(response["sessions"])
         return response
 
     @mcp.tool(

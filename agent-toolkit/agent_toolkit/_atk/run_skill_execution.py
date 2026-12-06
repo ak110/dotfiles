@@ -147,6 +147,8 @@ def run_locked(
 
     def record_wait(candidate: str, usage_limit: _orchestrator.UsageLimitState, delay: float) -> None:
         log_line(log, f"利用上限の解除待ち: {candidate} {usage_limit.describe()}（{int(delay)}秒）")
+        if observe_wait := getattr(args, "observe_usage_limit_wait", None):
+            observe_wait(candidate, usage_limit, clock.time() + delay, log_path.resolve())
 
     def notify(message: str, next_action: str | None) -> None:
         # 標準出力は成功行1行だけとし、cronが標準出力を捨てても失敗時だけ通知が届くよう、判定の経過はログへ書く。

@@ -19,10 +19,10 @@ import pytest
 
 from agent_toolkit import hook
 from agent_toolkit._atk import orchestrator, run_skill, run_skill_state
-from agent_toolkit._atk.wi import add, layout, submit
+from agent_toolkit._atk.wi import add, layout, submit, submit_wait
 from agent_toolkit._atk.wi.submit_test import _REQUEST, _call, _defer
 from agent_toolkit._atk.wi.submit_test import _notes as _notes
-from agent_toolkit._common import diagnostic_process, process_tree, session_registry, state_paths
+from agent_toolkit._common import claude_usage_limit, diagnostic_process, process_tree, session_registry, state_paths
 from agent_toolkit._testing import git_repository, late_descendant
 from agent_toolkit._testing.wi_bodies import UWI_DECISION_FIELDS
 
@@ -527,6 +527,42 @@ def test_submission_dispatch_uses_its_own_git_worktree(monkeypatch):
     monkeypatch.setattr(submit, "_register_runtime_use", lambda: None)
     monkeypatch.setattr(run_skill, "dispatch", dispatch)
     assert submit._execute(run_id) == 0
+
+
+@pytest.mark.usefixtures("notes")
+def test_public_show_distinguishes_usage_limit_wait_from_lock_wait(monkeypatch, tmp_path, capsys):
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "submitter")
+    _defer(monkeypatch)
+    with pytest.raises(OSError):
+        submit.accept(submit.Request.model_validate(_REQUEST))
+    run = submit.show("request-1")["run"]
+    path = submit._run_path(run["run_id"])
+    submit._write(path, {**run, "status": "waiting"})
+    assert submit.show("request-1")["run"]["wait"]["reason"] == "exclusive_lock"
+    submit._write(path, {**run, "status": "running"})
+    resumes_at = time.time() + 3600
+    log_path = tmp_path / "run-skill.log"
+
+    def dispatch(args: argparse.Namespace) -> int:
+        limit = claude_usage_limit.UsageLimitState("rejected", "five_hour", int(resumes_at))
+        args.observe_usage_limit_wait("claude:opus/high", limit, resumes_at, log_path)
+        code, out, err = _call(["--show", "request-1"], capsys)
+        assert code == 0, err
+        waiting = json.loads(out)["run"]
+        assert waiting["status"] == "waiting"
+        reason = waiting["wait"]
+        assert reason["reason"] == "usage_limit"
+        assert reason["candidate"] == "claude:opus/high"
+        assert reason["limit_type"] == limit.limit_type
+        assert datetime.datetime.fromisoformat(reason["resumes_at"]).timestamp() == pytest.approx(resumes_at)
+        assert pathlib.Path(reason["log_path"]) == log_path
+        assert json.loads(submit_wait.path(run["run_id"]).read_text(encoding="utf-8"))["submitters"] == ["submitter"]
+        return 0
+
+    monkeypatch.setattr(submit, "_register_runtime_use", lambda: None)
+    monkeypatch.setattr(run_skill, "dispatch", dispatch)
+    assert submit._execute(run["run_id"]) == 0
+    assert submit.show("request-1")["run"]["status"] == "running"
 
 
 def _save_bound_uwi(notes, run_id, title):

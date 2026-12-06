@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import dataclasses
 import datetime
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 from agent_toolkit._agents_server import (
@@ -17,6 +17,23 @@ from agent_toolkit._agents_server import (
 from agent_toolkit._common import session_activity, session_registry, status_reader
 
 _RIGHT_SEPARATOR = " · "
+_IDLE_SECONDS = 60
+
+
+def idle_status(session: Mapping[str, Any]) -> str | None:
+    """稼働中の無活動の長さを返す。終了や異常の判定ではない。  pyfltr: allow-comment"""
+    seconds = session.get("seconds_since_activity")
+    if session.get("status") == "running" and isinstance(seconds, int) and seconds >= _IDLE_SECONDS:
+        return f"idle({seconds}s)"
+    return None
+
+
+def activity_summary(sessions: Iterable[Mapping[str, Any]]) -> dict[str, int]:
+    summary = {"running": 0, "idle": 0}
+    for session in sessions:
+        if session.get("status") == "running":
+            summary["idle" if idle_status(session) else "running"] += 1
+    return summary
 
 
 def list_groups(
@@ -213,7 +230,7 @@ def status_parts(session: Mapping[str, Any], now: datetime.datetime) -> tuple[st
     if fields.retry_detail is not None:
         right = (fields.retry_detail or "HTTP ?", fields.elapsed or "?", fields.retry_count, fields.usage)
     else:
-        right = (fields.elapsed, fields.usage, fields.status)
+        right = (fields.elapsed, fields.usage, idle_status(session) or fields.status)
     return fields.action, _RIGHT_SEPARATOR.join(part for part in right if part)
 
 

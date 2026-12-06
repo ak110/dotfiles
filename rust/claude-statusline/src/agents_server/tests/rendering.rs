@@ -1,6 +1,24 @@
 use super::*;
 
 #[test]
+fn idle_rendering_uses_activity_timestamp_not_launch_age() {
+    let now = DateTime::parse_from_rfc3339("2026-01-01T00:00:00+00:00")
+        .unwrap()
+        .with_timezone(&Utc);
+    for (updated_at, elapsed) in [("23:59:01", None), ("23:59:00", Some(60))] {
+        let mut row = status_session("candidate", "running", "2025-12-31T23:40:00+00:00");
+        row["updated_at"] = serde_json::json!(format!("2025-12-31T{updated_at}+00:00"));
+        let file = state_file("root.json", Value::Null, serde_json::json!([row]));
+        let lines = render_state_files(&[file], DEFAULT_COLUMNS, now);
+        if let Some(seconds) = elapsed {
+            assert!(lines[0].ends_with(&format!("idle({seconds}s)")));
+        } else {
+            assert!(lines[0].ends_with("running"));
+        }
+    }
+}
+
+#[test]
 fn speed_suffix_follows_codex_state_and_preserves_legacy_rows() {
     for (engine, fast, effort, expected) in [
         (

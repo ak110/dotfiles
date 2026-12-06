@@ -266,6 +266,8 @@ def _public_session(session: Mapping[str, Any], *, detailed: bool = False, human
     if detailed:
         fields += ("cwd", "model_type", "launch_kind", "prompt", "progress", "agent_message")
     result = {key: session[key] for key in fields if key in session}
+    if idle := session_listing.idle_status(session):
+        result["display_status"] = idle
     if detailed:
         preference = session.get("launch_preference")
         result["launch_preference"] = preference if isinstance(preference, dict) else {"reason": "unknown"}
