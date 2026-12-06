@@ -211,7 +211,7 @@ def transition_entries(
                 _inbox_names_with_commit({path: _wi_entries.entry_state_of(path) for path in paths}, commit_values)
             )
         attachment_paths = _attachments.paths_for_removal(private_notes, paths) if action == "remove" else []
-        originals = {path: path.read_bytes() for path in paths} if action == "start-processing" else None
+        originals = _wi_sync.claim_snapshot(private_notes, paths) if action == "start-processing" else None
         _apply_transition(
             paths,
             action=action,
@@ -278,7 +278,7 @@ def apply_bulk_transition(
     )
     inbox_with_commit.extend(_inbox_names_with_commit({entry[0]: entry[3] for entry in candidates}, commit_values))
     lease_check = _lease.guard(notes, paths) if actor_is_agent and action != "start-processing" else None
-    originals = {path: path.read_bytes() for path in paths} if action == "start-processing" else None
+    originals = _wi_sync.claim_snapshot(notes, paths) if action == "start-processing" else None
     _apply_transition(
         paths,
         action=action,
