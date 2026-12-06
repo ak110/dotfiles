@@ -71,9 +71,8 @@ Linuxは相互UID、Windowsは現在SIDのDACL・remote拒否とpeer PID世代�
 - 公開後: `publish`で`current`が新世代へ移る。
   旧世代は退役できる時点で既存の接続へ`redirect`で新しい受付先を渡し、`redirect_ack`を受けてから接続を外す。
 - 退役後: `retire`は`current`でない世代を`retired`にし、その世代は受付先へ戻らない。
-  受付先のプロセスが終了した時は、生存する最新の公開済み世代へ戻す。
 
-世代は世代名・`epoch`（予約順）と、プロセス識別（PIDと起動世代）で区別する。
+世代は世代名と、プロセス識別（PIDと起動世代）で区別する。
 所有移譲と初回旧stdioの限界は`docs/development/design-agents-server-service.md`に記録する。
 
 ## 判定を確定する前に確認すること
