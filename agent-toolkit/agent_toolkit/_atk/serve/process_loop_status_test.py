@@ -10,7 +10,7 @@ import pytest
 
 from agent_toolkit._atk.loop import children, judgment
 from agent_toolkit._atk.serve import process_loop_status as status
-from agent_toolkit._atk.wi.constants import OBSERVATION_ONLY_RESUME_LINE
+from agent_toolkit._atk.wi.constants import OBSERVATION_ONLY_RESUME_LINE, OBSERVATION_RESUME_HEADING
 
 
 def test_uses_one_sample_per_bucket_and_only_exact_hour_old_backlog() -> None:
@@ -21,11 +21,24 @@ def test_uses_one_sample_per_bucket_and_only_exact_hour_old_backlog() -> None:
         return {"ready": len(calls)}
 
     cache = status.Samples(collect)
-    assert cache.get(18001) is cache.get(19799)
+    assert cache.get(18000) is cache.get(19799)
     cache.get(19800)
     cache.get(21600)
     cache.get(27000)
     assert calls == [(18000, None), (19800, None), (21600, 1), (27000, None)]
+
+
+def test_mid_bucket_restart_is_not_an_hour_old_sample() -> None:
+    previous_values = []
+
+    def collect(_at: float, previous: int | None) -> dict[str, Any]:
+        previous_values.append(previous)
+        return {"ready": 3}
+
+    cache = status.Samples(collect)
+    for now in (19740, 19800, 21600, 23400):
+        cache.get(now)
+    assert previous_values == [None, None, None, 3]
 
 
 def test_judgment_changes_only_its_own_file(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -64,13 +77,20 @@ def test_history_uses_git_timestamps_and_observation_marker(tmp_path: pathlib.Pa
     item.write_text("# WI\n", encoding="utf-8")
     git("add", ".")
     git("commit", "-m", "chore: add wi item")
-    item.write_text(f"# WI\n\n{OBSERVATION_ONLY_RESUME_LINE}\n", encoding="utf-8")
+    example = item.with_name("20261206-174600-003.md")
+    example.write_text(f"# 記述例\n\n```md\n{OBSERVATION_ONLY_RESUME_LINE}\n```\n", encoding="utf-8")
+    git("add", ".")
+    git("commit", "-m", "chore: add wi item")
+    item.write_text(f"# WI\n\n## {OBSERVATION_RESUME_HEADING}\n\n{OBSERVATION_ONLY_RESUME_LINE}\n", encoding="utf-8")
     git("commit", "-am", "chore: append wi item")
-    item.write_text(f"# 採用\n\n{OBSERVATION_ONLY_RESUME_LINE}\n", encoding="utf-8")
+    item.write_text("# 採用\n", encoding="utf-8")
     git("commit", "-am", f"chore: process {name} (adopted)")
     at = int(git("show", "-s", "--format=%ct", "HEAD"))
-    assert status._history(tmp_path, at) == ({name: at}, {name: at})  # noqa: SLF001
+    assert status._history(tmp_path, at) == ({name: at, example.name: at}, {name: at})  # noqa: SLF001
     assert status._history(tmp_path, at, observations=True) == ({}, {name: at})  # noqa: SLF001
+    observed = status.collect(status.wi_operations.Operations(tmp_path), tmp_path, at, None)
+    assert observed["windows"][0]["observation"] == 1
+    assert observed["windows"][0]["adopted"] == 1
 
 
 @pytest.mark.parametrize(
@@ -88,7 +108,7 @@ def test_backlog_subtracts_only_additions_within_the_exact_hour(
     history = {"outside.md": at - 3600} | {f"new{i}.md": at - 3599 for i in range(added)}
     monkeypatch.setattr(status, "_history", lambda *_a, **_kw: (history, {}))
     monkeypatch.setattr(status, "_usage", lambda _now: {"Claude": False, "Codex": False})
-    monkeypatch.setattr(status, "_alternatives", lambda _usage: {})
+    monkeypatch.setattr(status, "_alternatives", lambda _usage, _now: {})
     operations = status.wi_operations.Operations(tmp_path)
     assert status.collect(operations, tmp_path, at, previous)["actions"]["残りが減らない"] is expected
 
@@ -110,9 +130,21 @@ def test_queue_counts_uncommitted_merge_items_and_never_starts_a_conversation(
 
     monkeypatch.setattr(children, "atk", unexpected)
     monkeypatch.setattr(status, "_usage", lambda _now: {"Claude": False, "Codex": None})
-    monkeypatch.setattr(status, "_alternatives", lambda _usage: {})
+    monkeypatch.setattr(status, "_alternatives", lambda _usage, _now: {})
     observations = status.collect(status.wi_operations.Operations(tmp_path), tmp_path, 18000, None)
     assert observations["merge"] == {"ready": 1, "processing": 1, "hold": 1}
     assert observations["windows"][0] == {"added": None, "adopted": None, "observation": None, "rotations": None}
     assert observations["actions"]["Claudeのサブスクリプション委譲の停止"] is False
     assert observations["actions"]["Codexのサブスクリプション委譲の停止"] is None
+
+
+def test_judgment_distinguishes_missing_cleared_and_unreadable(tmp_path: pathlib.Path) -> None:
+    path = tmp_path / "judgment.json"
+    assert judgment.read_judgment(path) == {}
+    path.write_text("{}", encoding="utf-8")
+    assert judgment.read_judgment(path) == {}
+    path.write_text('{"action":{"text":"対応"}}', encoding="utf-8")
+    assert judgment.read_judgment(path) is None
+    path.unlink()
+    path.mkdir()
+    assert judgment.read_judgment(path) is None

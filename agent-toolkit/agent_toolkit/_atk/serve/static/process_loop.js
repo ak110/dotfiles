@@ -40,7 +40,7 @@ function displayStatus(data) {
     ["マージ用AWI", data.merge ? `ready ${amount(data.merge.ready)}、保留 ${amount(data.merge.hold)}、処理中 ${amount(data.merge.processing)}` : UNKNOWN],
     ["稼働中のレーン", data.lanes == null ? UNKNOWN : `${data.lanes}本`],
     ["レーンを増やさない理由", reason ?
-      `${reason.text}（${formatDisplayTime(reason.at * 1000)}、${reason.current == null ? UNKNOWN : reason.current ? "現在のレーン構成" : "古い記録"}）` : "記録なし"],
+      `${reason.text}（${formatDisplayTime(reason.at * 1000)}、${reason.current == null ? UNKNOWN : reason.current ? "現在のレーン構成" : "古い記録"}）` : data.judgment_known ? "記録なし" : UNKNOWN],
     ["検証枠の待ち", data.pressure ? `${data.pressure[1]}件（${data.pressure[0]}枠、最長 ${Math.round(data.pressure[2])}秒）` : UNKNOWN],
     ["CPUの1分load", data.load ? `${data.load[0].toFixed(2)}（${data.load[1]}コア）` : UNKNOWN],
   );
@@ -49,10 +49,11 @@ function displayStatus(data) {
     rows.push([`${engine}のサブスクリプション`, protection]);
   }
   for (const [stage, candidates] of Object.entries(data.alternatives)) {
-    rows.push([`${stage}の起動候補（設定）`, candidates == null ? UNKNOWN : candidates.join("、") || "なし"]);
+    rows.push([`${stage}の起動候補（観測範囲）`, candidates == null ? UNKNOWN : candidates.join("、") || "なし"]);
   }
   const actions = Object.entries(data.actions).flatMap(([name, active]) =>
     active == null ? [`${name}：${UNKNOWN}`] : active ? [name] : []);
+  if (!data.judgment_known) actions.push(`統括の判断：${UNKNOWN}`);
   if (data.judgment) actions.push(`${data.judgment.text}（${formatDisplayTime(data.judgment.at * 1000)}）`);
   rows.push(["要打ち手", actions.join("、") || "なし"]);
   statusValues.replaceChildren(...rows.flatMap(([label, value]) => {

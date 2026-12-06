@@ -537,7 +537,6 @@ class Operations:
                 "answered": wi_uwi_scan.is_uwi_answered(row.text)
                 if row.kind == wi_constants.WI_TYPE_UWI and not wi_uwi_scan.is_report(row.text)
                 else None,
-                "awaiting_observation": _awaiting_observation(row.kind or "", row.state, row.body),
             }
             for row in entries
             if row.state in wi_constants.WI_ACTIVE_STATES

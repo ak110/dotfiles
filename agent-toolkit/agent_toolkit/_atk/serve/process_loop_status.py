@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import datetime
+import io
 import os
 import pathlib
 import subprocess
@@ -15,11 +17,13 @@ from typing import Any
 
 import quart
 
+from agent_toolkit._agents_server import backends, engine_availability, unavailable_candidates
 from agent_toolkit._atk import claude_connection, codex_connection, config, status_resources
 from agent_toolkit._atk.loop import judgment as loop_judgment
 from agent_toolkit._atk.loop import runner
 from agent_toolkit._atk.serve import wi_operations
 from agent_toolkit._atk.serve.shell_routes import json_no_store
+from agent_toolkit._atk.wi import observation_record
 from agent_toolkit._atk.wi.constants import OBSERVATION_ONLY_RESUME_LINE
 from agent_toolkit._common import claude_quota_guard, codex_reserve, status_reader
 from agent_toolkit._common.wi_layout import DATED_NAME
@@ -30,35 +34,88 @@ WINDOW = 10800
 clock = time.time
 
 
-def _history(notes: pathlib.Path, now: float, *, observations: bool = False) -> tuple[dict[str, int], dict[str, int]] | None:
-    args = [
-        "log",
-        f"--since=@{int(now - WINDOW)}",
-        "--max-count=257",
-        "--format=%x1e%ct%x00%s",
-        "--name-status",
-        "--no-renames",
-        "-z",
-        "--diff-filter=AM",
-    ]
-    if observations:
-        args += ["-G", OBSERVATION_ONLY_RESUME_LINE]
+def _git_read(notes: pathlib.Path, args: list[str], *, request: bytes | None = None) -> bytes | None:
     try:
         result = git.run(
-            [*args, "HEAD", "--"],
+            args,
             cwd=notes,
             capture_output=True,
+            input=request,
             timeout=5,
             env={**os.environ, "GIT_NO_LAZY_FETCH": "1"},
             recover_stale_lock=False,
         )
     except OSError, subprocess.SubprocessError:
         return None
-    if result.returncode or len(result.stdout) > 512 * 1024 or result.stdout.count(b"\x1e") > 256:
+    return result.stdout if not result.returncode else None
+
+
+def _observation_blobs(notes: pathlib.Path, oids: set[bytes]) -> dict[bytes, bool] | None:
+    if not oids:
+        return {}
+    raw = _git_read(notes, ["cat-file", "--batch"], request=b"\n".join(sorted(oids)) + b"\n")
+    if raw is None or len(raw) > 4 * 1024 * 1024:
         return None
+    stream = io.BytesIO(raw)
+    observed = {}
+    for _ in oids:
+        header = stream.readline().split()
+        if len(header) != 3 or header[0] not in oids or header[1] != b"blob" or not header[2].isdigit():
+            return None
+        blob = stream.read(int(header[2]))
+        if stream.read(1) != b"\n":
+            return None
+        try:
+            lines = observation_record.latest_lines(blob.decode("utf-8")) or ()
+        except UnicodeError:
+            return None
+        observed[header[0]] = next((line.rstrip() for line in lines if line.strip()), "") == OBSERVATION_ONLY_RESUME_LINE
+    return observed if observed.keys() == oids else None
+
+
+def _observation_transitions(notes: pathlib.Path, raw: bytes, now: float) -> dict[str, int] | None:
+    events: list[tuple[str, int, bytes | None, bytes]] = []
+    for block in raw.split(b"\x1e")[1:]:
+        stamp, _, changes = block.partition(b"\0")
+        fields = changes.strip(b"\n\0").split(b"\0") if changes.strip(b"\n\0") else []
+        if not stamp.isdigit() or len(fields) % 2:
+            return None
+        if int(stamp) > now:
+            continue
+        for metadata, path in zip(fields[::2], fields[1::2], strict=True):
+            name = pathlib.PurePosixPath(os.fsdecode(path)).name
+            if not DATED_NAME.fullmatch(name):
+                continue
+            parts = metadata.split()
+            if len(parts) != 5 or parts[4] not in {b"A", b"M"}:
+                return None
+            events.append((name, int(stamp), parts[2] if parts[4] == b"M" else None, parts[3]))
+
+    blobs = _observation_blobs(notes, {oid for _, _, before, after in events for oid in (before, after) if oid is not None})
+    if blobs is None:
+        return None
+    result: dict[str, int] = {}
+    for name, stamp, before, after in events:
+        if blobs[after] and (before is None or not blobs[before]):
+            result[name] = max(stamp, result.get(name, 0))
+    return result
+
+
+def _history(notes: pathlib.Path, now: float, *, observations: bool = False) -> tuple[dict[str, int], dict[str, int]] | None:
+    args = ["log", f"--since=@{int(now - WINDOW)}", "--max-count=257", "--no-renames", "--diff-filter=AM"]
+    if observations:
+        args += ["-G", OBSERVATION_ONLY_RESUME_LINE, "--format=%x1e%ct", "--raw", "--no-abbrev", "-z"]
+    else:
+        args += ["--format=%x1e%ct%x00%s", "--name-status", "-z"]
+    raw = _git_read(notes, [*args, "HEAD", "--"])
+    if raw is None or len(raw) > 512 * 1024 or raw.count(b"\x1e") > 256:
+        return None
+    if observations:
+        waiting = _observation_transitions(notes, raw, now)
+        return None if waiting is None else ({}, waiting)
     added: dict[str, int] = {}
     changed: dict[str, int] = {}
-    for block in result.stdout.split(b"\x1e")[1:]:
+    for block in raw.split(b"\x1e")[1:]:
         raw_stamp, _, rest = block.partition(b"\0")
         title, _, paths = rest.partition(b"\0")
         fields = paths.strip(b"\n\0").split(b"\0") if paths.strip(b"\n\0") else []
@@ -73,7 +130,7 @@ def _history(notes: pathlib.Path, now: float, *, observations: bool = False) -> 
                 continue
             if change == b"A":
                 added[path.name] = min(stamp, added.get(path.name, stamp))
-            if observations or (title.startswith(b"chore: process ") and title.endswith(b" (adopted)")):
+            if title.startswith(b"chore: process ") and title.endswith(b" (adopted)"):
                 changed[path.name] = max(stamp, changed.get(path.name, stamp))
     return added, changed
 
@@ -98,16 +155,26 @@ def _usage(now: float) -> dict[str, str | bool | None]:
     def guard() -> str | bool | None:
         if config.resolve_mutable_setting("claude_worker_quota_guard") != "true":
             return False
-        _, forecast = claude_quota_guard.observed(now=now)
-        if claude_quota_guard.exceeds_threshold(forecast):
-            return f"週次のペース保護（閾値 {claude_quota_guard.THRESHOLD_PERCENT}%）"
-        return False if forecast.kind == "sufficient" else None
+        readings = claude_quota_guard.observed_pacing(now=now)
+        if blocked := claude_quota_guard.blocking_reading(readings, fresh_at=now):
+            return f"{blocked[0]}のペース保護（閾値 {claude_quota_guard.THRESHOLD_PERCENT}%）"
+        return (
+            False
+            if all(
+                not claude_quota_guard.stale(window, now=now) and prediction.kind in {"zero", "sufficient"}
+                for window, prediction in readings
+            )
+            else None
+        )
 
     reserve = codex_reserve.observed(now=now)
-    return {"Claude": guard(), "Codex": None if reserve is None else reserve.describe() if reserve.reached else False}
+    codex = None
+    if reserve is not None and not codex_reserve.stale(reserve, now=now):
+        codex = reserve.describe() if reserve.reached else False
+    return {"Claude": guard(), "Codex": codex}
 
 
-def _alternatives(usage: dict[str, str | bool | None]) -> dict[str, list[str] | None]:
+def _alternatives(usage: dict[str, str | bool | None], now: float) -> dict[str, list[str] | None]:
     try:
         claude = claude_connection.candidates("delegate").connections
         codex = codex_connection.provider_entries("delegate")
@@ -124,14 +191,31 @@ def _alternatives(usage: dict[str, str | bool | None]) -> dict[str, list[str] | 
         result: dict[str, list[str] | None] = {}
         for stage in ("execute", "review", "review_fast", "chores", "chores_fast", "write"):
             found = set()
-            for engine, _, _ in config.parse_unresolved_model_candidates(stage):
+            unknown = False
+            recorded = unavailable_candidates.load_unavailable_candidates(
+                stage, "delegate", now=datetime.datetime.fromtimestamp(now, datetime.UTC)
+            )
+            for candidate in config.parse_unresolved_model_candidates(stage):
+                engine = candidate[0]
+                rejection = recorded.get(candidate)
+                if (
+                    rejection
+                    and backends.excludes_with_recorded_reason(engine, rejection)
+                    and not (engine == "codex" and engine_availability.codex_quota_exclusion(rejection))
+                ):
+                    continue
                 if engine not in connections:
                     found.add(engine)
                     continue
                 for kind in connections[engine]:
-                    if kind not in {"inherit", "subscription"} or usage[engine.capitalize()] is False:
+                    guard = usage[engine.capitalize()]
+                    if kind not in {"inherit", "subscription"} or guard is False:
                         found.add(f"{engine.capitalize()}・{labels[kind]}")
-            result[stage] = sorted(found) if found or all(value is not None for value in usage.values()) else None
+                    elif guard is None:
+                        unknown = True
+            if unknown and found:
+                found.add("一部の接続は未確認")
+            result[stage] = sorted(found) if found or not unknown else None
         return result
     except OSError, ValueError:
         return {"工程別": None}
@@ -171,22 +255,14 @@ def _queue(operations: wi_operations.Operations) -> list[dict[str, object]] | No
 def collect(operations: wi_operations.Operations, directory: pathlib.Path, now: float, previous: int | None) -> dict[str, Any]:
     state = loop_judgment.read_object(directory / "state.json")
     lane_ids = loop_judgment.lanes((state or {}).get("supervisor_id"))
-    judgment = loop_judgment.read_object(directory / "judgment.json")
+    judgment = loop_judgment.read_judgment(directory / "judgment.json")
     queue = _queue(operations)
     history = _history(operations.private_notes, now)
     observation_history = _history(operations.private_notes, now, observations=True)
     added, adopted = (None, None) if history is None else (list(history[0].values()), list(history[1].values()))
     ready = None if queue is None else sum(row["ready"] is True for row in queue)
     unanswered = None if queue is None else sum(row["answered"] is False for row in queue)
-    waiting = (
-        None
-        if queue is None or observation_history is None
-        else [
-            stamp
-            for row in queue
-            if row["awaiting_observation"] is True and (stamp := observation_history[1].get(str(row["filename"]))) is not None
-        ]
-    )
+    waiting = None if observation_history is None else list(observation_history[1].values())
     merge: Counter[str] = Counter()
     if queue is not None:
         for row in queue:
@@ -227,9 +303,10 @@ def collect(operations: wi_operations.Operations, directory: pathlib.Path, now: 
         "lanes": None if lane_ids is None else len(lane_ids),
         "unanswered": unanswered,
         "usage": usage,
-        "alternatives": _alternatives(usage),
+        "alternatives": _alternatives(usage, now),
         "pressure": pressure,
         "load": load,
+        "judgment_known": judgment is not None,
         "reason": reason,
         "judgment": (judgment or {}).get("action"),
         "actions": {
@@ -258,8 +335,10 @@ class Samples:
         bucket = int(now) // INTERVAL
         with self._lock:
             if bucket not in self._rows:
-                previous = self._rows.get(bucket - 2, {}).get("ready")
-                self._rows[bucket] = self._sample(bucket * INTERVAL, previous)
+                at_boundary = int(now) == bucket * INTERVAL
+                previous = self._rows.get(bucket - 2, {}).get("boundary_ready") if at_boundary else None
+                row = self._sample(bucket * INTERVAL, previous)
+                self._rows[bucket] = {**row, "boundary_ready": row.get("ready") if at_boundary else None}
                 self._rows = {key: value for key, value in self._rows.items() if bucket - 2 <= key <= bucket}
             return self._rows[bucket]
 

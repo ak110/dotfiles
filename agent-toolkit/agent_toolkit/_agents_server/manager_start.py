@@ -127,14 +127,7 @@ def _check_claude_quota(model_type: str) -> None:
     if any(claude_quota_guard.stale(window) for window, _ in readings):
         _refresh_claude_quota(role)
         readings = claude_quota_guard.observed_pacing()
-    blocked = next(
-        (
-            (label, window, prediction)
-            for label, (window, prediction) in zip(("週次枠", "5時間枠"), readings, strict=True)
-            if window is not None and claude_quota_guard.exceeds_threshold(prediction)
-        ),
-        None,
-    )
+    blocked = claude_quota_guard.blocking_reading(readings)
     if blocked is None:
         return
     label, window, prediction = blocked
