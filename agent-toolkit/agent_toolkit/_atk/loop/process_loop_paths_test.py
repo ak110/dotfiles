@@ -19,6 +19,7 @@ import pytest
 from agent_toolkit import atk
 from agent_toolkit._atk.loop import cli, runner
 from agent_toolkit._atk.loop import supervisor as sv
+from agent_toolkit._common import service_load
 
 
 class _Agents:
@@ -57,6 +58,9 @@ class _Agents:
 
     def urgent(self) -> Iterable[str] | None:
         return []
+
+    def read_service_load(self) -> service_load.Snapshot | None:
+        return None
 
     def notify(self, title: str) -> None:
         raise AssertionError(f"監督が止まった通知: {title}")
