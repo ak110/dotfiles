@@ -159,6 +159,36 @@ def resolve_old_commit(repo: pathlib.Path, current_oid: str, *, runner: Runner =
     return _git_value(repo, "rev-list", "-1", f"--before=@{cutoff}", current_oid, runner=runner)
 
 
+def require_ancestor(repo: pathlib.Path, old_oid: str, current_oid: str, *, runner: Runner = subprocess.run) -> None:
+    """更新元が更新先の祖先であることを確かめる。 pyfltr: allow-comment
+
+    masterのリリースがdevelopへ取り込まれる前のdevelopを更新先にすると、配布物のバージョンが更新元より下がり、
+    dotfilesユーザーの更新では起きない降格を検証する。
+    2026-12-06には、降格でWindowsの`codex plugin add`が失敗し、原因を取り込み漏れと区別できなかった。
+    """
+    command = ["git", "-C", os.fspath(repo), "merge-base", "--is-ancestor", old_oid, current_oid]
+    try:
+        result = runner(command, check=False, capture_output=True, text=True, encoding="utf-8")
+    except OSError as error:
+        raise UpgradeCheckError(
+            f"子プロセスを起動できなかった: {command!r}: {error}。Gitの導入状況とPATHを修正して検証を再実行する。"
+        ) from error
+    if result.returncode == 0:
+        return
+    if result.returncode == 1:
+        raise UpgradeCheckError(
+            f"更新元{old_oid}が更新先{current_oid}の祖先ではない。"
+            "masterのリリースが更新先のbranchへ取り込まれていないと、配布物のバージョンが更新元より下がる。"
+            "リリースの取り込み漏れなら統合先のworktreeで"
+            f"atk lane merge-release --target-worktree <統合先> --release-head {old_oid}を実行し、"
+            "取り込んだcommitで検証を再実行する。意図した更新元なら更新先の祖先を--old-refへ指定する"
+        )
+    raise UpgradeCheckError(
+        f"更新元と更新先の関係を判定できなかった（終了コード{result.returncode}）: {command!r}: {result.stderr.strip()}。"
+        "git logで両commitが手元にあるかを確かめ、浅いcloneならgit fetch --unshallowで履歴を取得して検証を再実行する。"
+    )
+
+
 def old_python_pin(repo: pathlib.Path, old_oid: str, *, runner: Runner = subprocess.run) -> str | None:
     listed = run_command(("git", "-C", repo, "ls-tree", "--name-only", old_oid, "--", ".python-version"), runner=runner)
     if not listed.stdout.strip():
@@ -449,6 +479,7 @@ def run_upgrade_check(
         raise UpgradeCheckError(
             "更新元と更新先が同じcommitのため更新を検証できない。更新先より前のコミットを指定してください。"
         )
+    require_ancestor(source_repo, old_oid, current_oid, runner=runner)
     print(f"更新検証を開始する: old={old_oid} current={current_oid}")
 
     if platform_name == "windows" and registry is None:

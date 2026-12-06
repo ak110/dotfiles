@@ -6,6 +6,7 @@
 import dataclasses
 import json
 import shutil
+import subprocess
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -498,3 +499,29 @@ def test_running_codex_with_current_plugin_reports_no_deferral(plugin_env: Path,
 
 
 __all__ = ["plugin_env_fixture"]
+
+
+def test_failed_codex_command_logs_cli_output(monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
+    monkeypatch.setattr(
+        common,
+        "run_subprocess",
+        lambda cmd, **_kwargs: subprocess.CompletedProcess(cmd, 1, "x" * 3000 + "stdout-tail", "access denied: 2.347.0"),
+    )
+
+    with caplog.at_level("INFO"):
+        assert install_codex_plugins._command(["plugin", "add", "agent-toolkit@ak110-dotfiles"]) is False
+
+    message = caplog.records[-1].getMessage()
+    assert "exit 1: plugin add agent-toolkit@ak110-dotfiles" in message
+    assert "stdout-tail" in message
+    assert message.endswith("access denied: 2.347.0")
+    assert len(message) < 2200
+
+
+def test_successful_codex_command_logs_nothing(monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
+    monkeypatch.setattr(common, "run_subprocess", lambda cmd, **_kwargs: subprocess.CompletedProcess(cmd, 0, "ok", ""))
+
+    with caplog.at_level("INFO"):
+        assert install_codex_plugins._command(["plugin", "add", "agent-toolkit@ak110-dotfiles"]) is True
+
+    assert not caplog.records
