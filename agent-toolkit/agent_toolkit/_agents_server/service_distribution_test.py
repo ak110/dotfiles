@@ -226,10 +226,21 @@ def test_change_during_read_names_the_changed_paths(tmp_path, monkeypatch):
     assert str(changed[0]) in str(error.value)
 
 
+def _after_coarse_timestamps_settle(monkeypatch) -> None:
+    """時刻が1秒単位のファイルシステム（ext3など）でも、書いた直後の配布物を保存の対象にする。  pyfltr: allow-comment
+
+    秒の境界ちょうどの時刻は次の1秒まで変化を見分けられないため、実装はその間の観測を保存しない。
+    書いた直後に照会する試験では、時計を2秒進めてその待ちが済んだ状態にする。
+    """
+    real = service_distribution.time.time_ns
+    monkeypatch.setattr(service_distribution.time, "time_ns", lambda: real() + 2_000_000_000)
+
+
 def test_stored_observation_skips_hashing_in_the_next_process_until_the_distribution_changes(tmp_path, monkeypatch):
     """中継とCLIの起動ごとに配布物の全ファイルをハッシュせず、内容が変われば計算し直す。  pyfltr: allow-comment"""
     store = tmp_path / "state" / "services" / "distribution-digests"
     root = _distribution(tmp_path / "published")
+    _after_coarse_timestamps_settle(monkeypatch)
 
     def current(target: pathlib.Path) -> str:
         return service_distribution._current_digest(target, store)  # pylint: disable=protected-access
@@ -259,6 +270,7 @@ def test_stored_observation_skips_hashing_in_the_next_process_until_the_distribu
 
 def test_stored_observations_are_bounded(tmp_path, monkeypatch):
     monkeypatch.setattr(service_distribution, "_STORED_LIMIT", 2)
+    _after_coarse_timestamps_settle(monkeypatch)
     store = tmp_path / "distribution-digests"
     for index in range(3):
         service_distribution._current_digest(_distribution(tmp_path / f"published-{index}"), store)  # pylint: disable=protected-access
