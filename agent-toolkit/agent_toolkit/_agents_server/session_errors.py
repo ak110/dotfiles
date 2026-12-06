@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import typing
 
 from agent_toolkit._common.next_action import ActionableError
 
@@ -34,6 +35,18 @@ class ActionableRuntimeError(ActionableError, RuntimeError):
 
 class LaunchInputError(ActionableError):
     pass
+
+
+class StartInputError(ActionableError):
+    def __init__(
+        self,
+        reason: str,
+        *,
+        next_action: str,
+        kind: typing.Literal["missing_required", "type_mismatch", "other"] = "other",
+    ) -> None:
+        super().__init__(reason, next_action=next_action)
+        self.kind = kind
 
 
 class ActionableTimeoutError(ActionableError, TimeoutError):

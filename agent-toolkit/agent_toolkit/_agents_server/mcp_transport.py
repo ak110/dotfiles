@@ -34,10 +34,10 @@ from agent_toolkit._agents_server.session_errors import (
     DelegateBackendError,
     LaunchInputError,
     SessionInitializationTimeoutError,
+    StartInputError,
 )
 from agent_toolkit._agents_server.tool_descriptions import KIND_MCP_TOOL, StartMode, schema_text
 from agent_toolkit._common.next_action import ActionableError, recover_from_failure, with_next_action
-lazy from agent_toolkit._agents_server import launch_requests
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.mcp")
 _START_MODES = typing.get_args(StartMode)
@@ -50,21 +50,8 @@ _WAITING_STATUS = {
 
 
 def _start_input_error(error: ActionableError) -> bool:
-    if isinstance(error, LaunchInputError):
-        return True
-    origin = error.__traceback__
-    if origin is None:
-        return False
-    while origin.tb_next is not None:
-        origin = origin.tb_next
-    # 同じActionableErrorでも起動の失敗はあるため、入力だけを検証する送出元に限る。 pyfltr: allow-comment
-    return origin.tb_frame.f_code in {
-        launch_requests.require_start_cwd.__code__,
-        launch_requests.validate_handoff_inputs.__code__,
-        launch_requests.validate_model_type_for_mode.__code__,
-        launch_requests.validate_start_inputs.__code__,
-        launch_requests.validate_start_label.__code__,
-    }
+    # 同じActionableErrorでも起動の失敗はあるため、入力の検査が送出する型に限る。 pyfltr: allow-comment
+    return isinstance(error, (LaunchInputError, StartInputError))
 
 
 def _exception_result(tool: str, error: BaseException) -> tool_call_metrics.Result:
@@ -95,6 +82,8 @@ def _input_error(tool: str, error: BaseException) -> tool_call_metrics.InputErro
     if isinstance(error, ValidationError):
         kinds = {detail["type"] for detail in error.errors()}
         return "missing_required" if "missing" in kinds else "type_mismatch"
+    if isinstance(error, StartInputError):
+        return error.kind
     return "other"
 
 
@@ -292,6 +281,13 @@ class AgentsServerMCP(MCPServer[None]):
             meta,
             structured_output,
         )
+
+    def require_when(self, tool: str, condition: dict[str, Any], required: dict[str, Any]) -> None:
+        # 検査は引数のモデルと各ツールが持ち、条件は呼び出し前に読まれる案内とする。 pyfltr: allow-comment
+        # Claude APIは最上位のallOf・anyOf・oneOfを拒否するため、最上位のif/then1組に限る。 pyfltr: allow-comment
+        registered = self._tool_manager.get_tool(tool)
+        assert registered is not None, tool
+        registered.parameters = {**registered.parameters, "if": condition, "then": required}
 
     async def _list_registered_tools(
         self, _context: ServerRequestContext[None], _params: PaginatedRequestParams | None

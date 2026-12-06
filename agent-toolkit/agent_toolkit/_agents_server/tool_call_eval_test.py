@@ -108,11 +108,12 @@ async def test_start_series_through_registered_entrance(monkeypatch: pytest.Monk
         for series, arguments in start_series(tmp_path, contract):
             await client.call(series, "start", arguments)
 
+    # 改善前（labelの正規化と種類分けの前）は初回成功率0.4・回復率2/3。 pyfltr: allow-comment
     assert [(attempt.result, attempt.input_error) for attempt in client.attempts] == [
         ("success", None),
-        ("invalid_input", "other"),
+        ("invalid_input", "missing_required"),
         ("success", None),
-        ("invalid_input", "other"),
+        ("success", None),
         ("success", None),
         ("invalid_input", "type_mismatch"),
         ("success", None),
@@ -120,12 +121,13 @@ async def test_start_series_through_registered_entrance(monkeypatch: pytest.Monk
     ]
     assert mcp_eval_client.rates(client.attempts)["start"] == {
         "series": 5,
-        "first_success": 2,
-        "first_input_error": 3,
-        "first_input_error_kinds": {"other": 2, "type_mismatch": 1},
-        "recovered": 2,
+        "first_success": 3,
+        "first_input_error": 2,
+        "first_input_error_kinds": {"missing_required": 1, "type_mismatch": 1},
+        "recovered": 1,
         "first_authorization_denied": 0,
         "unknown_series": 1,
-        "first_success_rate": 0.4,
-        "recovery_rate": 2 / 3,
+        "first_success_rate": 0.6,
+        "recovery_rate": 0.5,
     }
+    assert launched.await_args_list[2].kwargs["label"] == "bad-label"
