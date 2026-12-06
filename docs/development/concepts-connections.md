@@ -66,6 +66,15 @@
   今週一度も取得できていないホストは合算から除いてその旨を示し、そのホストの停止だけで全ホストを止めない。
   合算するのは`remote_hosts`に同じ名前のホストを登録したホストだけであり、登録していないホストは自ホストの使用額だけで判定する。
   atk serveの利用枠の画面は、表示しているホストから見えるアカウントだけを示す。
+- 利用枠に結び付く5つの設定は、アカウントごとの値を共有設定`account_settings`の表に置ける（2026年12月6日、ユーザーが対象を選んだ）。
+  対象のうちClaudeのアカウントは`claude_worker_quota_guard`・`claude_worker_quota_margin_percent`・`claude_usage_limit_wait`である。
+  Codexのアカウントは`codex_usage_limit_wait`・`codex_fast_mode`である。
+  表のキーは`claude:<account_key>`と`codex:<codex_account>`で、どちらも端末をまたいで一致する識別子である。
+  観測できない・代替の識別子（`unknown`始まり、`local`始まり）は行のキーにしない。
+  解決順は、環境変数、一時指定、アカウントの行、端末の保存値、共有設定の値、既定値である。
+  アカウントが分からない時は表を引かず、従来どおり解決する。
+  端末の保存値は移行せず、行の無いアカウントに効く値として残す。
+  資格情報を持つ`claude_credits_env`・`claude_payg_env`、使用額をアカウント別に集計していない従量課金の週次予算、`config.toml`に結び付く`codex_payg_provider`などは対象にしない。
 
 ## 工程別モデル設定とエンジン順の考え方
 

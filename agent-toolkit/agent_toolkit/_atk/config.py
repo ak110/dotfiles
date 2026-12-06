@@ -18,8 +18,10 @@ from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.config_resolution import (
     connection_order,
     connections_configured,
+    current_account,
     mutable_setting_source,
     payg_budget_status,
+    resolve_for_current_account,
     resolve_mutable_setting,
 )
 from agent_toolkit._atk.config_settings import (
@@ -73,10 +75,12 @@ __all__ = [
     "connections_configured",
     "mutable_setting_default",
     "parse_remote_hosts",
+    "current_account",
     "payg_budget_status",
     "process_loop_configuration_path",
     "repository_branch_settings",
     "resolve_configured_repositories",
+    "resolve_for_current_account",
     "resolve_mutable_setting",
     "serve_default_port",
     "target_key",
@@ -487,6 +491,22 @@ def operation_text(payload: dict[str, Any], name: str, *, optional: bool = False
     return value
 
 
+def _update_account_setting_from_screen(payload: dict[str, Any]) -> None:
+    engine = operation_text(payload, "engine")
+    key = operation_text(payload, "key")
+    value = operation_text(payload, "value", optional=True)
+    if engine not in _config_settings.ACCOUNT_SETTING_KEYS or key not in _config_settings.ACCOUNT_SETTING_KEYS[engine]:
+        raise ValueError("アカウントごとに値を持てる設定を指定してください")
+    identifier = current_account(engine)
+    if identifier is None:
+        raise ValueError(f"このホストの{engine}のアカウントを確認できません。利用枠を再取得してから操作してください")
+    if payload.get("account_key") != config_usage.account_display_key(engine):
+        raise ValueError(
+            f"このホストの{engine}のアカウントが画面の表示から変わりました。利用枠を再取得してから操作してください"
+        )
+    update_account_setting(identifier, key, value)
+
+
 def update_settings(payload: dict[str, Any]) -> None:
     action = payload.get("action")
     if action == "temporary-clear":
@@ -497,6 +517,9 @@ def update_settings(payload: dict[str, Any]) -> None:
         if name not in _config_settings.ENGINE_ORDERS:
             raise ValueError("登録済みのエンジン順を選んでください")
         save_mutable_settings(_config_settings.engine_order_models(name, _current_model_values(strict=True)))
+        return
+    if action == "account-setting":
+        _update_account_setting_from_screen(payload)
         return
     if action == "repo":
         operation = operation_text(payload, "operation")
@@ -545,7 +568,67 @@ def update_settings(payload: dict[str, Any]) -> None:
         raise ValueError("設定の操作が不正です")
 
 
+def _account_target(account: str, key: str) -> str:
+    """`--account`の指定を、キーのengineに合う表の行のキーへ解決する。  pyfltr: allow-comment"""
+    engine = _config_settings.ACCOUNT_SETTING_ENGINE.get(key)
+    if engine is None:
+        allowed = ", ".join(_config_settings.ACCOUNT_SETTING_ENGINE)
+        raise ValueError(f"アカウントごとに値を持てないキーである: {key}（{allowed}だけを指定できる）")
+    if account == "current":
+        identifier = current_account(engine)
+        if identifier is None:
+            raise ValueError(
+                f"このホストの{engine}のアカウントを観測していない。`atk config usage --refresh`で取得してから指定する"
+            )
+        return identifier
+    parsed = _config_settings.account_identifier(engine, account.partition(":")[2])
+    if account.partition(":")[0] != engine or parsed != account:
+        raise ValueError(
+            f"{key}は{engine}のアカウントの設定である。`--account {engine}:<識別子>`か`--account current`で指定する"
+        )
+    return account
+
+
+def update_account_setting(account: str, key: str, value: str | None) -> None:
+    """共有設定の`account_settings`の表で、アカウントの行のキーを書き換える。`None`なら消す。  pyfltr: allow-comment"""
+    table = _config_settings.parse_account_settings(resolve_mutable_setting("account_settings"))
+    row = dict(table.get(account, {}))
+    if value is None:
+        row.pop(key, None)
+    else:
+        _config_settings.validate_mutable_setting(key, value)
+        row[key] = value
+    if row:
+        table[account] = row
+    else:
+        table.pop(account, None)
+    save_mutable_settings({"account_settings": _config_settings.normalize_setting("account_settings", json.dumps(table))})
+
+
+def _cmd_config_get_account(args: argparse.Namespace) -> None:
+    for key in cast(list[str], args.key):
+        print(resolve_mutable_setting(key, account=_account_target(args.account, key)))
+
+
+def _cmd_config_set_account(args: argparse.Namespace) -> None:
+    if args.key not in _config_settings.ACCOUNT_SETTING_ENGINE:
+        raise ValueError(f"アカウントごとに値を持てないキーである: {args.key}")
+    if args.clear == (args.value is not None):
+        raise ValueError("`--account`では値を指定するか`--clear`を指定する（どちらか一方）")
+    account = _account_target(args.account, args.key)
+    update_account_setting(account, args.key, None if args.clear else args.value)
+    shown = "を消した" if args.clear else f"={args.value}"
+    _outcome.report_success(f"アカウント{account}の設定を更新した: {args.key}{shown}")
+
+
 def _cmd_config_get(args: argparse.Namespace, home: pathlib.Path) -> None:
+    if getattr(args, "account", None) is not None:
+        try:
+            _cmd_config_get_account(args)
+        except ValueError as error:
+            _outcome.report_failure(str(error), next_action="対象のキーとアカウントの指定を直して再実行する")
+            sys.exit(2)
+        return
     requested_keys = cast(list[str], args.key)
     settings = resolved_settings(home)
     unknown_keys = [key for key in requested_keys if key not in settings]
@@ -572,6 +655,19 @@ def _report_shared_fetch(shared_path: pathlib.Path) -> None:
 
 
 def _cmd_config_set(args: argparse.Namespace) -> None:
+    account, clear = getattr(args, "account", None), getattr(args, "clear", False)
+    if account is not None or clear:
+        try:
+            if account is None:
+                raise ValueError("`--clear`は`--account`と一緒に指定する")
+            _cmd_config_set_account(args)
+        except ValueError as error:
+            _outcome.report_failure(str(error), next_action="対象のキーとアカウントの指定を直して再実行する")
+            sys.exit(2)
+        return
+    if args.value is None:
+        _outcome.report_failure("設定する値が無い", next_action=f"`atk config set {args.key} <VALUE>`で値を指定する")
+        sys.exit(2)
     if args.key not in _config_settings.MUTABLE_KEY_DEFAULTS:
         _outcome.report_failure(
             f"変更できない設定キーを指定した: {args.key}",
@@ -688,6 +784,12 @@ def resolve_model_candidates(model_type: str, *, catalog: list[dict[str, Any]] |
     return resolve_catalog(parse_unresolved_model_candidates(model_type), catalog=catalog)
 
 
+_ACCOUNT_HELP = (
+    "アカウントごとの値を読み書きする。`<claude|codex>:<識別子>`か、そのキーのengineで直近に観測したアカウントを指す`current`。"
+    "対象キー: " + "、".join(_config_settings.ACCOUNT_SETTING_ENGINE)
+)
+
+
 def build_parser(config: argparse.ArgumentParser) -> None:
     sub = _atk_help.add_subcommands(config, dest="config_subcommand", required=False)
     config_usage.build_parser(sub)
@@ -706,9 +808,12 @@ def build_parser(config: argparse.ArgumentParser) -> None:
     config_repositories_cli.build_parser(sub)
     get = _atk_help.add_command(sub, "get", **_atk_help.HELP["atk config get"])
     get.add_argument("key", metavar="KEY", nargs="+", help="取得する1件以上のキー（config showの出力キーと同一）。")
+    get.add_argument("--account", metavar="ACCOUNT", help=_ACCOUNT_HELP)
     set_ = _atk_help.add_command(sub, "set", **_atk_help.HELP["atk config set"])
     set_.add_argument("key", metavar="KEY", help=f"変更可能なキー: {', '.join(_config_settings.MUTABLE_KEY_DEFAULTS)}")
-    set_.add_argument("value", metavar="VALUE", help="設定する値。モデルの複数候補はASCIIカンマ区切りで指定する。")
+    set_.add_argument("value", metavar="VALUE", nargs="?", help="設定する値。モデルの複数候補はASCIIカンマ区切りで指定する。")
+    set_.add_argument("--account", metavar="ACCOUNT", help=_ACCOUNT_HELP)
+    set_.add_argument("--clear", action="store_true", help="`--account`の行からKEYの値を消し、従来の保存値へ戻す。")
     engine_order = _atk_help.add_command(sub, "engine-order", **_atk_help.HELP["atk config engine-order"])
     engine_order.add_argument(
         "engine_order",

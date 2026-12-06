@@ -96,9 +96,9 @@ def _engine_pass1_available(engine: str, model_type: str) -> bool:
             return False
         if choices[0].kind == "credits":
             return True
-        if config.resolve_mutable_setting("claude_worker_quota_guard") == "true":
+        if config.resolve_for_current_account("claude_worker_quota_guard") == "true":
             threshold = claude_quota_guard.threshold_percent(
-                config.resolve_mutable_setting("claude_worker_quota_margin_percent")
+                config.resolve_for_current_account("claude_worker_quota_margin_percent")
             )
             _, prediction = claude_quota_guard.observed()
             if claude_quota_guard.exceeds_threshold(prediction, threshold=threshold):

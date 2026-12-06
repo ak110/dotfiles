@@ -15,11 +15,13 @@ from agent_toolkit._common import claude_quota_guard, payg_budget, process_tree,
 
 def _claude_quota_guard(now: float) -> dict[str, Any]:
     try:
-        enabled = config.resolve_mutable_setting("claude_worker_quota_guard") == "true"
+        enabled = config.resolve_for_current_account("claude_worker_quota_guard") == "true"
     except OSError, ValueError:
         enabled = True
     try:
-        threshold = claude_quota_guard.threshold_percent(config.resolve_mutable_setting("claude_worker_quota_margin_percent"))
+        threshold = claude_quota_guard.threshold_percent(
+            config.resolve_for_current_account("claude_worker_quota_margin_percent")
+        )
     except OSError, ValueError:
         threshold = claude_quota_guard.threshold_percent(
             config_settings.mutable_setting_default("claude_worker_quota_margin_percent")
@@ -192,6 +194,28 @@ def register_usage_routes(app: quart.Quart) -> None:
         if task is not None and not task.done():
             await asyncio.shield(task)
         return json_no_store({"host": host, **remote_usage.get(host, {})})
+
+    @app.post("/api/usage/account-setting")
+    async def usage_account_setting() -> quart.Response:
+        payload = await quart.request.get_json(silent=True)
+        if not isinstance(payload, dict) or not isinstance(payload.get("host"), str):
+            raise WebInputError("アカウントの設定の内容が不正です", next_action="利用枠画面で値を選び直す")
+        host = payload.pop("host")
+        payload["action"] = "account-setting"
+        try:
+            if host:
+                hosts = await asyncio.to_thread(_payg_remote_hosts)
+                if hosts is None or host not in hosts:
+                    raise ValueError("remote_hostsに登録したホストを指定してください")
+                await asyncio.to_thread(settings_routes._remote_update, host, payload)
+                remote_checked.pop(host, None)
+            else:
+                await asyncio.to_thread(config.update_settings, payload)
+        except (ValueError, TypeError, OSError, subprocess.TimeoutExpired) as error:
+            raise WebInputError(
+                str(error) or "アカウントの設定を保存できません", next_action="入力を確かめ、利用枠画面で保存し直す"
+            ) from error
+        return json_no_store({"saved": True})
 
     @app.get("/usage")
     async def usage_index() -> quart.Response:

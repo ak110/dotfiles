@@ -1,13 +1,15 @@
 import hashlib
+import json
 import os
 import pathlib
+import re
 import subprocess
 import time
 
 import playwright.async_api
 import pytest
 
-from agent_toolkit._atk import usage_refresh
+from agent_toolkit._atk import config, usage_refresh
 from agent_toolkit._atk.serve import settings_routes, usage_routes
 from agent_toolkit._atk.serve.browser_support_test import (  # noqa: F401  # pylint: disable=unused-import
     _browser_fixture,
@@ -263,3 +265,37 @@ async def test_weekly_pace_guard_is_shown_only_while_it_stops_new_claude_work(
     await expect(warning).to_contain_text("設定のclaude_worker_quota_guardで解除してください。")
     await expect(warning).not_to_contain_text("リセット権")
     await _shot(page, "usage-guard")
+
+
+async def test_account_settings_are_edited_in_the_account_section_and_saved_to_the_shared_table(
+    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _observe_local(time.time())
+    _serve_local_only(monkeypatch)
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    await page.goto(screen_harness.base_url + "/usage")
+    section = page.locator("#usage-content .metric-section").filter(has_text="Claude（browser-test）")
+    guard = section.get_by_role("form", name=re.compile("新規Claudeサブスク委譲を止めるか"))
+    await expect(guard.get_by_text("（既定値）")).to_be_visible()
+    await guard.get_by_label("claude_worker_quota_guard", exact=True).select_option("false")
+    await guard.get_by_role("button", name="保存").click()
+    await expect(section.locator('[id$="account-settings-status"]')).to_have_text("保存しました。")
+    await expect(guard.get_by_text("（このアカウントの設定）")).to_be_visible()
+    assert json.loads(config.resolve_mutable_setting("account_settings")) == {
+        "claude:mail-a": {"claude_worker_quota_guard": "false"}
+    }
+    assert config.resolve_mutable_setting("claude_worker_quota_guard") == "true"
+    await page.reload()
+    guard = section.get_by_role("form", name=re.compile("新規Claudeサブスク委譲を止めるか"))
+    await expect(guard.get_by_label("claude_worker_quota_guard", exact=True)).to_have_value("false")
+    await guard.locator('[id$="-clear"]').click()
+    await expect(guard.get_by_text("（既定値）")).to_be_visible()
+    assert config.resolve_mutable_setting("account_settings") == "{}"
+    codex = page.locator("#usage-content .metric-section").filter(has_text="Codex（browser-test")
+    await codex.get_by_label("codex_usage_limit_wait", exact=True).select_option("always")
+    await codex.get_by_role("form", name=re.compile("Codexの利用上限")).get_by_role("button", name="保存").click()
+    await expect(codex.locator('[id$="account-settings-status"]')).to_have_text("保存しました。")
+    assert json.loads(config.resolve_mutable_setting("account_settings")) == {
+        "codex:codex-shared": {"codex_usage_limit_wait": "always"}
+    }

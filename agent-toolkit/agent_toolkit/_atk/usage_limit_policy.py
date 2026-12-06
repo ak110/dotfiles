@@ -5,5 +5,5 @@ def should_wait(engine: str, limit_type: str | None) -> bool:
     """利用上限の種類と設定から解除待機の方針を返す。"""
     if engine not in {"claude", "codex"}:
         raise ValueError(f"利用上限の待機方針がないengine: {engine}")
-    policy = config.resolve_mutable_setting(f"{engine}_usage_limit_wait")
+    policy = config.resolve_for_current_account(f"{engine}_usage_limit_wait")
     return policy == "always" or (policy == "five-hour" and limit_type == "five_hour")

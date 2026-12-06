@@ -177,6 +177,7 @@ MUTABLE_KEY_DEFAULTS = {
     "codex_payg_account": "",
     "claude_worker_quota_guard": "true",
     "claude_worker_quota_margin_percent": "10",
+    "account_settings": "{}",
     "claude_code_mode": "true",
     "weekly_research_x_env": "",
     "claude_usage_limit_wait": "five-hour",
@@ -221,6 +222,13 @@ HOST_SETTING_REASONS = {
     "claude_worker_quota_guard": "端末のアカウントごとにClaudeのリセット権を使う週だけ保護を切にできるようにするため",
     "claude_worker_quota_margin_percent": "端末のアカウントごとの週次枠の使い方に合わせて余裕幅を変えられるようにするため",
 }
+
+# アカウントごとに値を持てる設定キー。値は共有設定の`account_settings`の行へ置く。  pyfltr: allow-comment
+ACCOUNT_SETTING_KEYS = {
+    "claude": ("claude_worker_quota_guard", "claude_worker_quota_margin_percent", "claude_usage_limit_wait"),
+    "codex": ("codex_usage_limit_wait", "codex_fast_mode"),
+}
+ACCOUNT_SETTING_ENGINE = {key: engine for engine, keys in ACCOUNT_SETTING_KEYS.items() for key in keys}
 
 SPLIT_SETTING_KEYS = frozenset({"repositories"})
 
@@ -445,6 +453,7 @@ _SETTING_DESCRIPTIONS = {
         "（工程別設定の他の候補と予算内の従量課金による起動は止めない）"
     ),
     "claude_worker_quota_margin_percent": "Claudeの週次枠の保護で、見込み使用率を100%から差し引く余裕幅（%）",
+    "account_settings": "アカウントごとの設定の表（Claudeの保護・待機、Codexの待機・高速モード）",
     "claude_code_mode": "対話Claude CodeでCode Modeを有効にするか",
     "claude_usage_limit_wait": "Claudeの利用上限に達した場合に回復を待つ範囲",
     "codex_usage_limit_wait": "Codexの利用上限に達した場合に回復を待つ範囲",
@@ -491,6 +500,7 @@ def setting_format(key: str) -> str:
         "repositories": "リポジトリIDと登録属性のJSONオブジェクト",
         "agents_concurrency": "上限の整数、論理CPU数への倍率（例: 2.5x）、またはoff",
         "claude_worker_quota_margin_percent": "0以上100未満の数値（%）",
+        "account_settings": "<engine>:<アカウント識別子>をキーとし、対象の設定キーと値を持つJSONオブジェクト",
         "progress_report_minutes": "0以上の整数（分）",
         "progress_report_argv": "空でない文字列を並べたJSON配列（空配列は未設定）",
         "serve_host": "空でないホスト名またはIPアドレス",
@@ -504,7 +514,10 @@ def setting_description(key: str) -> str:
             "このホストだけで使う接続の環境変数。KEY・TOKEN・SECRET・PASSWORDを含む変数名の値は[REDACTED]と表示し、"
             "[REDACTED]のまま保存すると元の値を保つ。"
         )
-    return _SETTING_DESCRIPTIONS.get(key, key)
+    description = _SETTING_DESCRIPTIONS.get(key, key)
+    if key in ACCOUNT_SETTING_ENGINE:
+        return f"{description}（アカウントごとの値は利用枠画面で設定でき、ここの値は行の無いアカウントに効く）"
+    return description
 
 
 def parse_progress_report_argv(value: str) -> tuple[str, ...]:
@@ -512,6 +525,41 @@ def parse_progress_report_argv(value: str) -> tuple[str, ...]:
     if not isinstance(args, list) or any(not isinstance(arg, str) or not arg.strip() or "\0" in arg for arg in args):
         raise ValueError(setting_format("progress_report_argv"))
     return tuple(args)
+
+
+def account_identifier(engine: str, raw: object) -> str | None:
+    """観測したアカウントの識別子から、表の行のキーを返す。代替値や未取得の値は行のキーにしない。  pyfltr: allow-comment"""
+    if not isinstance(raw, str) or not raw.strip() or raw.startswith(("unknown", "local")):
+        return None
+    return f"{engine}:{raw}"
+
+
+def parse_account_settings(value: str) -> dict[str, dict[str, str]]:
+    """`account_settings`の値を検査し、行のキーごとの設定値の表として返す。  pyfltr: allow-comment"""
+    try:
+        table = json.loads(value)
+    except json.JSONDecodeError as error:
+        raise ValueError(f"JSONとして読めない: {error}") from error
+    if not isinstance(table, dict):
+        raise ValueError(setting_format("account_settings"))
+    parsed: dict[str, dict[str, str]] = {}
+    for account, row in table.items():
+        engine, separator, identifier = account.partition(":")
+        if engine not in ACCOUNT_SETTING_KEYS or not separator or account_identifier(engine, identifier) is None:
+            raise ValueError(f"アカウントの行のキーが不正である: {account}（<claude|codex>:<識別子>で指定する）")
+        if not isinstance(row, dict):
+            raise ValueError(f"{account}の行はJSONオブジェクトで指定する")
+        for key, setting in row.items():
+            if key not in ACCOUNT_SETTING_KEYS[engine]:
+                raise ValueError(
+                    f"{account}の行に置けないキーである: {key}（{', '.join(ACCOUNT_SETTING_KEYS[engine])}だけを置ける）"
+                )
+            if not isinstance(setting, str):
+                raise ValueError(f"{account}の{key}は文字列で指定する")
+            validate_mutable_setting(key, setting)
+        if row:
+            parsed[account] = dict(row)
+    return parsed
 
 
 def validate_mutable_setting(key: str, value: str) -> None:
@@ -526,6 +574,8 @@ def validate_mutable_setting(key: str, value: str) -> None:
         payg_budget.parse_account(value)
     elif key == "claude_worker_quota_margin_percent":
         claude_quota_guard.parse_margin_percent(value)
+    elif key == "account_settings":
+        parse_account_settings(value)
     elif key in PROVIDER_KEYS:
         if any(char.isspace() or char == "," for char in value):
             raise ValueError("config.tomlのprovider ID 1つ（空白とカンマを含まない）、または空文字列で指定する")
@@ -687,12 +737,22 @@ def raw_mutable_setting(
     fallback: str | None = None,
     local: Mapping[str, str] | None = None,
     shared: Mapping[str, str] | None = None,
+    account: str | None = None,
 ) -> str:
-    """変更可能な設定の検証前の値を、環境変数、保存値、初期値の順に解決して返す。未知のキーは`KeyError`を送出する。"""
+    """変更可能な設定の検証前の値を、環境変数、アカウントの行、保存値、初期値の順に解決して返す。  pyfltr: allow-comment
+
+    未知のキーは`KeyError`を送出する。
+
+    `account`は`account_identifier`の形の行のキーで、アカウントごとに値を持てるキーだけが表を引く。
+    """
     default = mutable_setting_default(key)
     explicit = runtime_environment.environment().get(config_env_name(key), "")
     if explicit and key not in SAVED_ONLY_KEYS:
         return explicit
+    if account is not None and key in ACCOUNT_SETTING_ENGINE:
+        row = account_row(account, local=local, shared=shared)
+        if key in row:
+            return row[key]
     if local is None:
         local = local_setting_strings(load_config_strict())
     if key in SPLIT_SETTING_KEYS:
@@ -707,6 +767,14 @@ def raw_mutable_setting(
     return default if fallback is None else fallback
 
 
+def account_row(
+    account: str, *, local: Mapping[str, str] | None = None, shared: Mapping[str, str] | None = None
+) -> dict[str, str]:
+    """共有設定の`account_settings`から、アカウントの行を返す。行が無ければ空にする。  pyfltr: allow-comment"""
+    table = raw_mutable_setting("account_settings", local=local, shared=shared)
+    return parse_account_settings(table).get(account, {})
+
+
 def normalize_setting(key: str, value: str) -> str:
     """検証済みの値を保存・表示する正規形へ揃える。"""
     if key == "repositories":
@@ -715,4 +783,6 @@ def normalize_setting(key: str, value: str) -> str:
         return payg_budget.normalize_budget(value)
     if key in PAYG_ACCOUNT_KEYS:
         return payg_budget.parse_account(value)
+    if key == "account_settings":
+        return json.dumps(parse_account_settings(value), ensure_ascii=False, sort_keys=True)
     return value

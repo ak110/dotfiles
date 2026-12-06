@@ -179,6 +179,7 @@ _PROTECTED_POLICY_KEYS = frozenset(
         "claude_code_mode",
         "claude_worker_quota_guard",
         "claude_worker_quota_margin_percent",
+        "account_settings",
     }
 )
 _SEARCH_TOOL_NAMES: frozenset[str] = frozenset({"Grep", "Glob"})
@@ -475,6 +476,19 @@ def _decide_agents_server_tool(payload: dict, tool_name: str, tool_input: dict, 
     return dataclasses.replace(launch, allow=True)
 
 
+def _config_set_key(arguments: tuple[str, ...]) -> str | None:
+    """`atk config set`の引数から、オプションの位置によらずキー（最初の位置引数）を返す。  pyfltr: allow-comment"""
+    skip_next = False
+    for argument in arguments[1:]:
+        if skip_next:
+            skip_next = False
+        elif argument == "--account":
+            skip_next = True
+        elif not argument.startswith("-"):
+            return argument
+    return None
+
+
 def _writes_model_settings(command: str, *, bash: bool = False) -> bool:
     segments = (
         [invocation.segment for invocation in extract_bash_invocations(command)]
@@ -497,11 +511,7 @@ def _writes_model_settings(command: str, *, bash: bool = False) -> bool:
             and not arguments[1].startswith("-")
         ):
             return True
-        if (
-            arguments[:1] == ("set",)
-            and len(arguments) > 1
-            and (arguments[1] in MODEL_DEFAULTS or arguments[1] in _PROTECTED_POLICY_KEYS)
-        ):
+        if arguments[:1] == ("set",) and _config_set_key(arguments) in {*MODEL_DEFAULTS, *_PROTECTED_POLICY_KEYS}:
             return True
         if arguments[:1] == ("update",) and (len(segments) != 1 or _protect_config_update(command)):
             return True

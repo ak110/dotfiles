@@ -439,6 +439,17 @@ for _command in ("atk wi list", "atk wi show", "atk wi grep"):
 HELP["atk wi show"]["description"] += "重要フラグの限定は--all指定時に適用する。"
 HELP["atk config list"] = HELP["atk config show"]
 HELP["atk config set"]["description"] += (
+    "\n`--account <claude|codex>:<識別子>|current`は、`claude_worker_quota_guard`・`claude_worker_quota_margin_percent`・"
+    "`claude_usage_limit_wait`（Claudeのアカウント）と`codex_usage_limit_wait`・`codex_fast_mode`（Codexのアカウント）を、"
+    "共有設定の`account_settings`の表のアカウントの行へ書く。`current`はそのキーのengineで直近に観測したアカウントを指す。"
+    "`--account`と`--clear`でその行のキーを消し、従来の保存値へ戻す。行の無いアカウントは従来の保存値を使う。"
+    "環境変数と一時指定は行より優先する。`account_settings`を直接書き換える操作もユーザーの指示がある時だけ行う。"
+)
+HELP["atk config get"]["description"] += (
+    "\n`--account <claude|codex>:<識別子>|current`を付けると、アカウントごとの値を持てるキーについて、そのアカウントの実効値を返す。"
+)
+
+HELP["atk config set"]["description"] += (
     "\nパス型のserve_*とenvファイル設定は、空文字を保持し相対パスと~をcwd基準の絶対パスへ正規化する。repositoriesは識別子をキーとするJSON mapで、edit（allow/awi/deny、必須）・path（任意）・process_loop（真偽、省略時false）・platforms（linux/windowsの配列、省略時は両方）を持つ。全体setにもreposと同じ検証を適用する。"
 )
 

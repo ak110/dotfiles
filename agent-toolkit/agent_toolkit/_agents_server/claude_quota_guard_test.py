@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import time
 
@@ -150,6 +151,82 @@ def test_claude_weekly_quota_margin_rejects_out_of_range_values(value: str) -> N
 @pytest.mark.parametrize("value", ["0", "10", "20", "99.9"])
 def test_claude_weekly_quota_margin_accepts_values_below_100(value: str) -> None:
     atk_config_settings.validate_mutable_setting("claude_worker_quota_margin_percent", value)
+
+
+def _exhausted_weekly_for_account(monkeypatch: pytest.MonkeyPatch, account_key: str = "key-a") -> None:
+    _record_claude_weekly(monkeypatch, percent=100.0, remaining_seconds=86400)
+    usage_settings.record_metadata("claude", {"account": "guard-test", "contract": "max", "account_key": account_key})
+
+
+def _guard_table(row: dict[str, str] | None, *, account: str = "claude:key-a", saved: str | None = None) -> None:
+    updates = {"account_settings": json.dumps({account: row} if row else {})}
+    if saved is not None:
+        updates["claude_worker_quota_guard"] = saved
+    atk_config.save_mutable_settings(updates)
+
+
+@pytest.mark.parametrize(
+    ("row", "saved", "env", "blocked"),
+    [
+        ({"claude_worker_quota_guard": "false"}, None, None, False),
+        (None, None, None, True),
+        (None, "false", None, False),
+        ({"claude_worker_quota_guard": "true"}, "false", None, True),
+        ({"claude_worker_quota_guard": "false"}, "true", None, False),
+        ({"claude_worker_quota_guard": "false"}, None, "true", True),
+        ({"claude_worker_quota_guard": "true"}, None, "false", False),
+    ],
+)
+def test_account_row_controls_the_guard_for_that_account(
+    monkeypatch: pytest.MonkeyPatch, row: dict[str, str] | None, saved: str | None, env: str | None, blocked: bool
+) -> None:
+    _exhausted_weekly_for_account(monkeypatch)
+    _guard_table(row, saved=saved)
+    if env is not None:
+        monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_WORKER_QUOTA_GUARD", env)
+    if blocked:
+        with pytest.raises(backends.StartCandidateUnavailable, match="Claude週次枠の保護により"):
+            manager_start._check_claude_quota("execute")  # pylint: disable=protected-access
+    else:
+        manager_start._check_claude_quota("execute")  # pylint: disable=protected-access
+
+
+def test_account_row_of_another_account_does_not_change_the_guard(monkeypatch: pytest.MonkeyPatch) -> None:
+    _exhausted_weekly_for_account(monkeypatch, "key-b")
+    _guard_table({"claude_worker_quota_guard": "false"})
+    with pytest.raises(backends.StartCandidateUnavailable, match="Claude週次枠の保護により"):
+        manager_start._check_claude_quota("execute")  # pylint: disable=protected-access
+
+
+def test_account_row_margin_changes_the_threshold_for_that_account(monkeypatch: pytest.MonkeyPatch) -> None:
+    _record_claude_weekly(monkeypatch, percent=42.5, remaining_seconds=int(3.5 * 86400))
+    usage_settings.record_metadata("claude", {"account": "guard-test", "contract": "max", "account_key": "key-a"})
+    manager_start._check_claude_quota("execute")  # pylint: disable=protected-access
+    _guard_table({"claude_worker_quota_margin_percent": "20"})
+    with pytest.raises(backends.StartCandidateUnavailable, match="閾値=80%"):
+        manager_start._check_claude_quota("execute")  # pylint: disable=protected-access
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("row", [True, False])
+async def test_start_follows_the_account_row_for_the_guard(tmp_path, monkeypatch, row):
+    from agent_toolkit._agents_server import session_errors
+    from agent_toolkit._testing.agents_server_support_common import _manager_with_fake
+
+    monkeypatch.setattr(
+        atk_config, "parse_unresolved_model_candidates", lambda *_args, **_kwargs: [("claude", "opus[1m]", "medium")]
+    )
+    _exhausted_weekly_for_account(monkeypatch)
+    _guard_table({"claude_worker_quota_guard": "false"} if row else None)
+
+    async with _manager_with_fake("claude") as (manager, claude_backend):
+        if row:
+            result = await manager.start("execute", "作業", str(tmp_path))
+            assert result["engine"] == "claude"
+        else:
+            with pytest.raises(session_errors.ActionableRuntimeError, match="Claude週次枠の保護"):
+                await manager.start("execute", "作業", str(tmp_path))
+    assert bool(claude_backend.start_calls) is row
 
 
 @pytest.mark.asyncio

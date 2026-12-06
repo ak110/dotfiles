@@ -195,6 +195,21 @@ def mutable_setting_source(
     return "省略時の値"
 
 
+def current_account(engine: str) -> str | None:
+    """このホストで直近に観測したengineのアカウントの行のキーを返す。分からなければ`None`にする。  pyfltr: allow-comment"""
+    try:
+        profile = usage_settings.read_metadata(engine)
+    except OSError, ValueError:
+        return None
+    return config_settings.account_identifier(engine, profile.get("account_key" if engine == "claude" else "account"))
+
+
+def resolve_for_current_account(key: str) -> str:
+    """アカウントごとに値を持てるキーを、このホストの現在のアカウントの行を含めて解決する。  pyfltr: allow-comment"""
+    engine = config_settings.ACCOUNT_SETTING_ENGINE[key]
+    return resolve_mutable_setting(key, account=current_account(engine))
+
+
 def resolve_mutable_setting(
     key: str,
     *,
@@ -203,6 +218,7 @@ def resolve_mutable_setting(
     local_error: ValueError | None = None,
     shared: Mapping[str, str] | None = None,
     temporary: Mapping[str, str] | None = None,
+    account: str | None = None,
 ) -> str:
     if key not in config_settings.MUTABLE_KEY_DEFAULTS:
         raise KeyError(key)
@@ -216,7 +232,7 @@ def resolve_mutable_setting(
     if value is None:
         if local_error is not None:
             raise local_error
-        value = config_settings.raw_mutable_setting(key, fallback=fallback, local=local, shared=shared)
+        value = config_settings.raw_mutable_setting(key, fallback=fallback, local=local, shared=shared, account=account)
     try:
         config_settings.validate_mutable_setting(key, value)
     except ValueError as error:

@@ -143,6 +143,95 @@ function quota(window, now, id, prediction, sharedPeriod) {
 
 const remoteUsage = new Map();
 let remoteHostList = [];
+const accountWrites = new Map();
+const accountDrafts = new Map();
+const settingOrigins = {account: "このアカウントの設定", saved: "この端末の保存値", shared: "共有設定の値", default: "既定値"};
+
+async function saveAccountSetting(host, engine, accountKey, key, value, statusId) {
+  accountWrites.set(statusId, {pending: true});
+  if (data) render(data);
+  try {
+    await request("/api/usage/account-setting", {host, engine, account_key: accountKey, key, value});
+    accountWrites.set(statusId, {message: "保存しました。"});
+    accountDrafts.delete(`${engine}:${key}`);
+    if (host) await updateRemoteUsage(host, true);
+    else {
+      const updated = await request("/api/usage");
+      data = {...updated, refresh_failures: data?.refresh_failures, last_refresh_at: data?.last_refresh_at};
+    }
+  } catch (error) {
+    accountWrites.set(statusId, {message: `保存できませんでした。${error.message}`, failed: true});
+  }
+  if (data) render(data);
+  document.getElementById(statusId)?.focus({preventScroll: true});
+}
+
+function renderAccountSettings(section, engine, suffix, members) {
+  const target = members.find(member => !member.host && member.usage?.account_settings?.[engine]) ??
+    members.find(member => member.usage?.account_settings?.[engine]);
+  if (!target) return;
+  const accountKey = target.usage.accounts?.[engine]?.key ?? null;
+  if (!accountKey) return;
+  const prefix = `usage-${engine}${suffix}-account-settings`;
+  const statusId = `${prefix}-status`;
+  const write = accountWrites.get(statusId);
+  const box = element("div", "", "metric-recovery");
+  const heading = element("h4", "このアカウントの設定", "section-heading");
+  heading.id = `${prefix}-heading`;
+  heading.tabIndex = -1;
+  box.append(heading);
+  for (const item of target.usage.account_settings[engine]) {
+    const form = element("form", "", "settings-field");
+    form.setAttribute("aria-label", item.description);
+    const id = `${prefix}-${item.key}`;
+    const label = element("label", item.key);
+    label.htmlFor = id;
+    let input;
+    if (item.choices.length) {
+      input = element("select");
+      for (const choice of item.choices) input.append(new Option(choice, choice));
+    } else {
+      input = element("input");
+      input.type = "number";
+      input.min = "0";
+      input.max = "99.99";
+      input.step = "any";
+    }
+    input.id = id;
+    input.name = item.key;
+    input.value = accountDrafts.get(`${engine}:${item.key}`) ?? item.value;
+    input.disabled = write?.pending === true;
+    input.addEventListener("input", () => accountDrafts.set(`${engine}:${item.key}`, input.value));
+    const origin = element("span", `（${settingOrigins[item.origin] ?? item.origin}）`, "secondary-text");
+    const save = element("button", "保存", "button-secondary");
+    save.type = "submit";
+    save.id = `${id}-save`;
+    save.disabled = write?.pending === true;
+    form.addEventListener("submit", event => {
+      event.preventDefault();
+      void saveAccountSetting(target.host, engine, accountKey, item.key, input.value, statusId);
+    });
+    form.append(label, input, save, origin);
+    if (item.origin === "account") {
+      const clear = element("button", "消す", "button-secondary");
+      clear.type = "button";
+      clear.id = `${id}-clear`;
+      clear.disabled = write?.pending === true;
+      clear.setAttribute("aria-label", `${item.key}のこのアカウントの設定を消す`);
+      clear.addEventListener("click", () => {
+        void saveAccountSetting(target.host, engine, accountKey, item.key, null, statusId);
+      });
+      form.append(clear);
+    }
+    box.append(form);
+  }
+  const status = element("p", write?.message ?? "", "secondary-text");
+  status.id = statusId;
+  status.tabIndex = -1;
+  status.setAttribute("role", write?.failed ? "alert" : "status");
+  box.append(status);
+  section.append(box);
+}
 
 function hostName(host) {
   return host || SERVE_HOST;
@@ -293,6 +382,7 @@ function render(payload, reportFailure = lastReportFailure) {
         section.append(element("p", `${hosts.join("・")}の${name}のアカウントを確認できないため、他の端末とまとめていません。` +
           "アカウントの確認に失敗している場合は、その端末で利用枠を再取得してください。", "secondary-text"));
       }
+      renderAccountSettings(section, engine, suffix, members);
       if (section.childElementCount > 1) body.append(section);
     }
   }

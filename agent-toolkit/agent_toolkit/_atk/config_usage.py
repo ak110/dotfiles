@@ -13,7 +13,7 @@ from collections.abc import Callable
 from dataclasses import asdict
 from typing import Any
 
-from agent_toolkit._atk import config_settings, help_text, payg_peers
+from agent_toolkit._atk import config_resolution, config_settings, help_text, payg_peers
 from agent_toolkit._atk.environment import is_human_terminal
 from agent_toolkit._common import (
     claude_quota_guard,
@@ -333,6 +333,47 @@ def _account_key(engine: str, value: object) -> str | None:
     return hashlib.sha256(f"{engine}:{value}".encode()).hexdigest()
 
 
+def _display_account(engine: str, profile: dict[str, Any]) -> str | None:
+    return config_settings.account_identifier(engine, profile.get("account_key" if engine == "claude" else "account"))
+
+
+def account_display_key(engine: str) -> str | None:
+    """画面がアカウントの照合に使う鍵（端末をまたいで一致する識別子のハッシュ）を返す。  pyfltr: allow-comment"""
+    profile = read_metadata(engine)
+    return _account_key(engine, profile.get("account_key" if engine == "claude" else "account"))
+
+
+def _setting_origin(key: str, account: str) -> str:
+    if key in config_settings.account_row(account):
+        return "account"
+    if key in config_settings.load_config():
+        return "saved"
+    path = config_settings.shared_settings_path()
+    shared = config_settings.load_shared_settings(path) if path is not None else {}
+    return "shared" if key in shared else "default"
+
+
+def account_settings_view(profiles: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    """アカウントごとの設定の現在値と出所を、観測したアカウントがあるengineについて返す。  pyfltr: allow-comment"""
+    view: dict[str, Any] = {}
+    for engine, keys in config_settings.ACCOUNT_SETTING_KEYS.items():
+        account = _display_account(engine, profiles[engine])
+        if account is None:
+            continue
+        view[engine] = [
+            {
+                "key": key,
+                "value": config_resolution.resolve_mutable_setting(key, account=account),
+                "origin": _setting_origin(key, account),
+                "choices": list(config_settings.SETTING_CHOICES.get(key, ())),
+                "description": config_settings.setting_description(key),
+                "format": config_settings.setting_format(key),
+            }
+            for key in keys
+        ]
+    return view
+
+
 def usage_display_snapshot(observed: dict[str, Any], state: dict[str, Any]) -> dict[str, Any]:
     profiles = {engine: read_metadata(engine) for engine in USAGE_METADATA_FIELDS}
     windows = display_windows(profile_windows(observed), observed.get("history"))
@@ -348,6 +389,7 @@ def usage_display_snapshot(observed: dict[str, Any], state: dict[str, Any]) -> d
             "codex": {"key": _account_key("codex", profiles["codex"].get("account"))},
         },
         "report_fetch": report_fetch(claude_account),
+        "account_settings": account_settings_view(profiles),
     }
     if state.get("refresh_context") == usage_settings.context_id():
         result.update(last_refresh_at=state.get("last_refresh_at"), refresh_failures=state.get("refresh_failures", []))
@@ -506,7 +548,7 @@ def _codex_reserve(metadata: dict[str, Any]) -> dict[str, Any]:
 def dispatch(
     args: argparse.Namespace,
     *,
-    resolve: Callable[[str], str],
+    resolve: Callable[..., str],
     refresh: Callable[..., None] | None,
 ) -> None:
     if args.config_subcommand == "temporary":
@@ -557,9 +599,10 @@ def dispatch(
         for engine in payg_budget.ENGINES
     ]
     reserve = _codex_reserve(metadata["codex"])
+    claude_account = config_resolution.current_account("claude")
     claude_guard = claude_quota_guard.status(
-        enabled=resolve("claude_worker_quota_guard") == "true",
-        threshold=claude_quota_guard.threshold_percent(resolve("claude_worker_quota_margin_percent")),
+        enabled=resolve("claude_worker_quota_guard", account=claude_account) == "true",
+        threshold=claude_quota_guard.threshold_percent(resolve("claude_worker_quota_margin_percent", account=claude_account)),
     )
     if not args.json:
         print(MODEL_ORDER_POLICY)

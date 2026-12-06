@@ -1,5 +1,6 @@
 import asyncio
 import datetime
+import hashlib
 import json
 import pathlib
 import shutil
@@ -536,3 +537,42 @@ async def test_remote_usage_reads_each_host_and_keeps_failures_per_host(usage_cl
     assert set(view["remote_usage"]) == {"new-host", "old-host", "down-host"}
     rejected = await usage_client.post("/api/usage/remote", json={"host": "unknown", "force": True})
     assert rejected.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_account_setting_is_saved_for_the_hosts_account(usage_client, monkeypatch: pytest.MonkeyPatch) -> None:
+    usage_settings.record_metadata("claude", {"account": "local-account", "contract": "max", "account_key": "mail-org"})
+    key = hashlib.sha256(b"claude:mail-org").hexdigest()
+    remote_updates = []
+    monkeypatch.setattr(usage_routes, "_payg_remote_hosts", lambda: ("remote-host",))
+    monkeypatch.setattr(settings_routes, "_remote_update", lambda host, payload: remote_updates.append((host, payload)))
+    request = {"host": "", "engine": "claude", "account_key": key, "key": "claude_worker_quota_guard", "value": "false"}
+
+    async def shown() -> dict:
+        payload = await (await usage_client.get("/api/usage")).get_json()
+        return {item["key"]: item for item in payload["account_settings"]["claude"]}
+
+    assert (await shown())["claude_worker_quota_guard"]["origin"] == "default"
+    assert (await usage_client.post("/api/usage/account-setting", json=request)).status_code == 200
+    item = (await shown())["claude_worker_quota_guard"]
+    assert (item["value"], item["origin"]) == ("false", "account")
+    assert config.resolve_mutable_setting("claude_worker_quota_guard") == "true"
+    assert json.loads(config.resolve_mutable_setting("account_settings")) == {
+        "claude:mail-org": {"claude_worker_quota_guard": "false"}
+    }
+
+    assert (await usage_client.post("/api/usage/account-setting", json={**request, "value": None})).status_code == 200
+    assert (await shown())["claude_worker_quota_guard"]["origin"] == "default"
+
+    for bad in (
+        {**request, "account_key": "changed"},
+        {**request, "key": "claude_code_mode"},
+        {**request, "engine": "codex"},
+        {**request, "value": "maybe"},
+    ):
+        assert (await usage_client.post("/api/usage/account-setting", json=bad)).status_code == 400
+    assert (await usage_client.post("/api/usage/account-setting", json={**request, "host": "remote-host"})).status_code == 200
+    assert remote_updates == [
+        ("remote-host", {**{k: v for k, v in request.items() if k != "host"}, "action": "account-setting"})
+    ]
+    assert (await usage_client.post("/api/usage/account-setting", json={**request, "host": "other"})).status_code == 400

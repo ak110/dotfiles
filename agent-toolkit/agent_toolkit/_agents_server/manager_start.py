@@ -110,7 +110,7 @@ def _check_claude_quota(model_type: str) -> None:
     if override and override.strip():
         _LOG.info("claude_quota_override reason=%s model_type=%s", override.strip(), model_type)
         return
-    if _atk_config.resolve_mutable_setting("claude_worker_quota_guard") != "true":
+    if _atk_config.resolve_for_current_account("claude_worker_quota_guard") != "true":
         return
     role = "cli" if model_type == "cli" else "orchestrate" if model_type == "orchestrate" else "delegate"
     limit = connection_limit.current()
@@ -124,7 +124,9 @@ def _check_claude_quota(model_type: str) -> None:
             )
         if not available or available[0].kind != "subscription":
             return
-    threshold = claude_quota_guard.threshold_percent(_atk_config.resolve_mutable_setting("claude_worker_quota_margin_percent"))
+    threshold = claude_quota_guard.threshold_percent(
+        _atk_config.resolve_for_current_account("claude_worker_quota_margin_percent")
+    )
     window, prediction = claude_quota_guard.observed()
     if claude_quota_guard.stale(window):
         _refresh_claude_quota(role)

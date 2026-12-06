@@ -292,7 +292,7 @@ class CodexStartMixin:
                             "サブスクリプションが利用上限で通常利用できない"
                             f"（ordinaryUsageAllowed=false、上限種別={selection.usage_limit_type or '不明'}、"
                             f"解除予定={resets}）。"
-                            f"`codex_usage_limit_wait`={_atk_config.resolve_mutable_setting('codex_usage_limit_wait')}"
+                            f"`codex_usage_limit_wait`={_atk_config.resolve_for_current_account('codex_usage_limit_wait')}"
                             "はこの上限の解除を待たない"
                         )
                         if not order:
