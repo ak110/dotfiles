@@ -39,8 +39,10 @@ process-wiのレーンの返却ではprocess-wiスキルのレーンの受領の
    `runtime_unavailable`の機械受理は診断の実在だけを示すので、試した代替と停止との因果は委譲元が確かめる。
    認可、外部入力、保護された操作の判断が足りなければ自分の委譲元へ返す。
 3. `続行できない区分: context_handoff`は、会話の容量の区切りで担当が自分で続けられないことを示し、2のやり残しには当たらない。
-   その未完の単位は同じ会話へ続けさせず、前任の終了と書き込み権限の解放を確かめてから後任へ渡す（確かめ方は`agent-toolkit:delegate/references/delegation-recovery.md`「後続操作の共通先行条件」）。
+   その未完の単位は同じ会話へ続けさせず、前任の終了と書き込み権限の解放を確かめてから後任へ渡す。
    `agents_server`の担当は返却の`next_action`に従う。
+   Claude Codeの`Agent`ツールの子は、最終応答の返却（背景で起動した子は完了通知）で終了を確かめる。
+   Codexの子の終了は`agent-toolkit:delegate/references/delegation-recovery.md`「後続操作の共通先行条件」で確かめる。
    組み込みの子（Claude Codeの`Agent`ツールとCodexの`spawn_agent`で起動した子）の後任は、前任と同じ起動手段で起動する。
    後任へは`agent-toolkit:delegate/references/delegation-recovery.md`「代替起動」が`Agent`ツールの後任へ渡す入力（前任の起動時の本文、引き継ぎ記録、追加の入力、各ターンの最終応答の全文、前任の会話）を渡す。
 4. 未達の原因が入力か分担の不適合なら、判断を持つ親が入力と担当の境界を直してから残工程だけを渡す。
