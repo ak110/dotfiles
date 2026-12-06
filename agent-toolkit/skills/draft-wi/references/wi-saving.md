@@ -129,6 +129,8 @@
   判定軸はconfirm-with-userの「原文からの具体化を要する軸」、記録の形式はresolve-user-inputの「原文の保持と取り込み」に従う。
 - 複数リポジトリ: `agent-toolkit:draft-wi/references/cross-repository-submission.md`「独立したAWIへの分割と依存」に従う。
 - UWIの情報: 各情報が`agent-toolkit:draft-wi/references/uwi-format.md`「載せる情報」の基準で必要十分であり、重複しない。
+- 優先: 是正・不具合報告由来のAWIごとに、manage-wiの「状態と依存」で区分を判定し、止まった操作・影響・根拠・解除条件を通常順でも記す。
+  同時に受けた別の不足を一律に繰り上げない。
 
 ## 追記
 
@@ -204,10 +206,9 @@
 2. 既存項目の更新で保留（`hold`）にした項目を解除（`unhold`）する。
    専念型では作成主体が保存本文の一致を確かめた後に、付随型では委譲元が保存結果を検収した後に解除する。
    誤って投入した項目の削除と保留からの終了はmanage-wiが扱う。
-3. `agent-toolkit:manage-wi/references/states-and-dependencies.md`「状態と依存」で新規・既存AWIの優先区分を判定し、繰り上げが必要な理由・根拠・解除条件を示す。
-   優先に該当し、状態が`inbox`・`processing`・`hold`のAWIには、`atk wi set-priority <AWI名> urgent --reason <影響・根拠の所在・解除条件> --target-repo <保存先リポジトリ>`を実行する。
+3. 優先は「投入前の読み直し」の判定（再利用AWIも同じ）に従う。
+   該当し状態が`inbox`・`processing`・`hold`のAWIには、`atk wi set-priority <AWI名> urgent --reason <影響・根拠の所在・解除条件> --target-repo <保存先リポジトリ>`を実行する。
    採用済みで未配布のAWIを再利用する場合は優先区分を変更せず、既存の公開・反映の検収へ渡す。
-   既存AWIが要求を満たす場合は新規登録せず、そのAWIを同じ基準で評価する。
    付随型で既存AWIを再利用するだけの場合は、WI投入担当は変更せず、被覆を検収した委譲元が優先区分を変更する。
    専念型は作成主体が被覆を検収した後に実行する。
 4. 作業中の要求を保存したら、検収した契約の所有者（付随型では委譲元）がwork-contractの手順で作業契約を更新する。
