@@ -17,7 +17,7 @@ from collections.abc import Iterable, Mapping
 from typing import Any, Literal, Protocol
 
 from agent_toolkit._atk.wi import process_loop_release
-from agent_toolkit._common import display_time, json_lines
+from agent_toolkit._common import display_time
 from agent_toolkit._common.atomic_file import atomic_write
 
 HANDOFF_TOKENS = 400_000
@@ -108,6 +108,7 @@ class State:
     pending: list[dict[str, Any]] = dataclasses.field(default_factory=list)
     last_wake_at: float = 0.0
     token_notice: bool = False
+    orchestrators: list[dict[str, Any]] = dataclasses.field(default_factory=list)
     pending_handoff: dict[str, str] | None = None
     rotation_notice: dict[str, str] | None = None
     failures: list[float] = dataclasses.field(default_factory=list)
@@ -260,16 +261,16 @@ class Supervisor:
         st.distribution = distribution
         st.token_notice = False
         st.last_wake_at = now
+        st.orchestrators.append(
+            {
+                "generation": st.generation,
+                "session_id": session_id,
+                "started_at": now,
+                "reason": reason,
+                "predecessor": predecessor,
+            }
+        )
         self._save()
-        record = {
-            "generation": st.generation,
-            "session_id": session_id,
-            "started_at": now,
-            "reason": reason,
-            "predecessor": predecessor,
-        }
-        with (self.directory / "orchestrators.jsonl").open("a", encoding="utf-8") as stream:
-            stream.write(json.dumps(record, ensure_ascii=False) + "\n")
 
     def _record_failure(self, now: float) -> bool:
         st = self.state
@@ -293,17 +294,7 @@ class Supervisor:
         return request if isinstance(request, dict) else {}
 
     def orchestrator_sessions(self) -> set[str]:
-        sessions: set[str] = set()
-        try:
-            lines = json_lines.split_lines((self.directory / "orchestrators.jsonl").read_text(encoding="utf-8"))
-        except OSError:
-            return sessions
-        for line in lines:
-            try:
-                sessions.add(str(json.loads(line)["session_id"]))
-            except ValueError, KeyError, TypeError:
-                continue
-        return sessions
+        return {str(record["session_id"]) for record in self.state.orchestrators}
 
     def _ingest(self) -> None:
         """待機記録の新しい行とユーザーの伝言を項目として状態へ写す。写した後に受付のファイルを移す。  pyfltr: allow-comment"""
