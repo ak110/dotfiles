@@ -85,7 +85,7 @@ agent-toolkitを使う間、この本文は常にコンテキストにある。
   先送りする時は、理由・観測・実施済みの処置・再開条件を書いた作業項目を登録し、既存の項目で覆えるならそこへつなぐ。
   この判定は作業中の発見に使い、ユーザーが明示した追加・起票の依頼には使わない。
 - 協調モードと自律モードを区別する。
-  process-wiの実行中、`atk run-skill`での起動、process-loop（`atk wi process-loop run`）の統括とその担当は自律モードで、それ以外は協調モードである。
+  process-wiの実行中、`atk run-skill`での起動、process-loop（`atk wi process-loop run`）のオーケストレーターとその担当は自律モードで、それ以外は協調モードである。
 - 顧客が確定した目的・要件・選好・認可と、エージェントがプロダクトの価値とQCDで評価して採用した規範・手順の継続的な方針は、次の判断で読む成果物へ保存する。
   その場で保存できなければ、エージェントが後から処理する作業項目にまとめる。
 - 作業の着手・回答・公開再開を左右する事情は、分かった時点で、その判断で開く作業項目に保存する。
@@ -156,10 +156,12 @@ agent-toolkitの文書は次の語をこの意味で使い、詳細や手順は�
 - **役割文書**: 委譲の定型を定める、委譲元が読む`<役割名>.parent.md`と委譲先へ届く`<役割名>.subagent.md`の対（delegate）。
 - **実行レビュー**: 実装者とは別の担当が、完成物を要求・完成条件と照合する工程（exec-review）。
 - **レビュー指摘管理表**: 実行レビューの指摘・応答・採否を記録する表（exec-review）。
-- **独立コンテキストレビュー**: 作成者と会話を共有しない担当によるレビュー（delegate、exec-review）。
+- **独立コンテキストレビュー**: 品質の用語「独立した検証」をレビューとして行う形（delegate、exec-review）。
 - **変更範囲の検証・全体検証**: 変更が及ぶ範囲だけの検証と、通常CIに任せるリポジトリ全体の検査・テスト（verify-changes）。
 - **受入シナリオ**: 要求が求める入口からの操作と期待結果の組（verify-changes）。
 - **選定工程・レーン工程・公開工程**: process-wiの3つの工程（process-wi、publish-changes）。
+- **オーケストレーター・スーパーバイザー**: オーケストレーターは、WIの選定、担当の起動と検収、統合と公開の時機を判断するLLMのセッション（process-wiのメイン、process-loopの常駐セッション）。
+  スーパーバイザーは、判断をせずにオーケストレーターや投入セッションを起動・交代・停止するプロセス（`atk wi process-loop run`、`atk wi submit`の受付）である（process-loop、draft-wi）。
 - **画面差分**: エンドユーザーが操作する画面の追加・変更で、ユーザビリティレビューの対象になる（exec-review）。
 - **セッション記録**: Claude Code・Codexの会話の記録ファイル（review-session）。
 - **hook通知**: hookが`atk-auto`で囲んで届ける通知で、処置は「方針が衝突した時」に従う。
@@ -174,21 +176,21 @@ agent-toolkitの文書は次の語をこの意味で使い、詳細や手順は�
 - 対話メインは、`boundary_due: true`なら操作を終えた区切りで、host-claude-codeの「長時間待機前の会話圧縮」かhost-codexの「容量の区切りでの処置」で明示圧縮する。
   どちらもできなければ処置済みとせず、通常どおり待機するか安全な区切りから作業を続ける。
 - 委譲先は圧縮できないため、`agent-toolkit:delegate/references/subagent.md`「返却と終了」に従って後任へ渡す。
-- process-loopの統括は起動依頼のとおり`atk wi process-loop handoff`で交代を求める。
+- process-loopのオーケストレーターは起動依頼のとおり`atk wi process-loop handoff`で交代を求める。
 
 ## 場面とスキル
 
 次の場面では、そのスキルを起動して手順に従う。
 
-名指しの作業は、ユーザーと`atk run-skill`、process-loopの監督から名指しされた時だけ行う。
+名指しの作業は、ユーザーと`atk run-skill`、process-loopのスーパーバイザーから名指しされた時だけ行う。
 `/atk-mode <作業> [入力]`で名指しされたら、同名のスキル`agent-toolkit:<作業>`を起動し、後ろの本文を入力にする。
 
 - add-awi-by-user: 要求をAWIとして起草・保存する。
 - implement: 保留したAWIを基準に、隔離worktreeで実装してマージ用AWIにする。
 - process-user-comments: AWIのユーザーコメントを本文へ反映する。
 - process-wi: 対象リポジトリの作業項目を選定から公開まで自律で進め、複数の担当に分ける時は同じ専用ブランチで扱う作業ごとに割り当てる。
-- process-loop: `atk wi process-loop run`の統括として、選定、検収、続行できない時の処置を判断する。
-- intervene: process-loopの様子を記録で確かめ、ユーザーと合意した内容を統括へ伝える。
+- process-loop: `atk wi process-loop run`のオーケストレーターとして、選定、検収、続行できない時の処置を判断する。
+- intervene: process-loopの様子を記録で確かめ、ユーザーと合意した内容をオーケストレーターへ伝える。
 - review-session: セッションを振り返り、原因と対策を決める。
 - export-session: 会話をMarkdownとして保存する。
 

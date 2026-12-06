@@ -2,8 +2,8 @@
 
 接続はサブスクリプション（`subscription`）、有限のAPIクレジット（`credits`）、従量課金API（`payg`）の3種別で、
 認証をホストの設定の種別別env項目、従量課金の許可と週次上限を`claude_payg_weekly_budget_usd`が持つ。
-使用順は役割別の固定規約（委譲先は`credits,subscription[,payg]`、統括は`subscription[,payg]`。
-週次枠が90%以上にひっ迫時は統括で`payg`を先頭にする）。
+使用順は役割別の固定規約（委譲先は`credits,subscription[,payg]`、オーケストレーターは`subscription[,payg]`。
+週次枠が90%以上にひっ迫時はオーケストレーターで`payg`を先頭にする）。
 認証を設定していない環境は、親環境と通常の認証解決を引き継ぐ`inherit`接続だけを使う。
 """
 

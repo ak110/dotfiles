@@ -1,8 +1,8 @@
-"""統括へ期日で渡す定期の仕事と、統括が記録する前回の実施時刻。  pyfltr: allow-comment
+"""オーケストレーターへ期日で渡す定期の仕事と、オーケストレーターが記録する前回の実施時刻。  pyfltr: allow-comment
 
-期日は起こしの間隔と分け、仕事ごとに前回の実施（統括の記録）から数える。
-記録は統括が`atk wi process-loop periodic-done`で`periodic.json`へ書き、監督は読むだけにする。
-監督の`state.json`と分けるのは、監督と統括が同じファイルを書き合って更新を失わないためである。
+期日は起こしの間隔と分け、仕事ごとに前回の実施（オーケストレーターの記録）から数える。
+記録はオーケストレーターが`atk wi process-loop periodic-done`で`periodic.json`へ書き、スーパーバイザーは読むだけにする。
+スーパーバイザーの`state.json`と分けるのは、スーパーバイザーとオーケストレーターが同じファイルを書き合って更新を失わないためである。
 """
 
 from __future__ import annotations
@@ -73,13 +73,16 @@ def read(directory: pathlib.Path) -> dict[str, float]:
 
 
 def record(directory: pathlib.Path, session_id: str | None, keys: list[str], at: float | None = None) -> None:
-    """現在の統括が、済ませた仕事の実施時刻を記録する。他の会話からは記録を変えずに失敗する。  pyfltr: allow-comment"""
+    """現在のオーケストレーターが、済ませた仕事の実施時刻を記録する。  pyfltr: allow-comment
+
+    他の会話からは記録を変えずに失敗する。
+    """
     try:
         state = json.loads((directory / "state.json").read_text(encoding="utf-8"))
     except OSError, ValueError:
         state = None
     if not session_id or not isinstance(state, dict) or state.get("orchestrator") != session_id:
-        raise ValueError("定期の仕事の記録は現在の統括の会話から行う")
+        raise ValueError("定期の仕事の記録は現在のオーケストレーターの会話から行う")
     unknown = [key for key in keys if key not in KEYS]
     if unknown or not keys:
         raise ValueError(f"定期の仕事の名前は{'・'.join(KEYS)}のどれかを指定する")

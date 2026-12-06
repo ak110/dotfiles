@@ -1,4 +1,4 @@
-"""監督の起動し直しが、監督の上に残るプロセスの段数を増やさない振る舞い。  pyfltr: allow-comment
+"""スーパーバイザーの起動し直しが、スーパーバイザーの上に残るプロセスの段数を増やさない振る舞い。  pyfltr: allow-comment
 
 `os.execv`は偽物で置き換え、渡す引数を確かめる。
 """
@@ -23,7 +23,8 @@ class _Restarted(Exception):
 def test_restart_argv_bypasses_uv(tmp_path: pathlib.Path) -> None:
     argv = runner.restart_argv(tmp_path, ["wi", "process-loop", "run"])
 
-    # uvを経由すると、置き換わった監督のPIDがuvになり、新しい監督がその子になる。  # pyfltr: allow-comment
+    # uvを経由すると、置き換わったスーパーバイザーのPIDがuvになる。  # pyfltr: allow-comment
+    # 新しいスーパーバイザーはその子になる。  # pyfltr: allow-comment
     assert argv[0] == str(plugin_environment.base_python())
     assert not any(pathlib.Path(part).name in ("uv", "atk", "atk-launcher") for part in argv)
     assert argv[1:] == [
@@ -61,7 +62,7 @@ def test_run_restarts_in_place(tmp_path: pathlib.Path, monkeypatch: pytest.Monke
 
     expected = runner.restart_argv(runner._ROOT, ["wi", "process-loop", "run"])  # pylint: disable=protected-access
     assert calls == [(expected[0], expected)]
-    # 起動し直した監督は、前のプロセスがロックを手放すのを待ってから取る。  # pyfltr: allow-comment
+    # 起動し直したスーパーバイザーは、前のプロセスがロックを手放すのを待ってから取る。  # pyfltr: allow-comment
     assert os.environ.pop(runner.RESTARTED_ENV) == "1"
 
 

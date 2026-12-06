@@ -372,7 +372,10 @@ def test_linux_counters_attribute_short_threads_and_reaped_children(tmp_path, ac
 
 
 class _Orchestrator:
-    """統括1つへの送信と担当のturn終了だけを持つ偽物。負荷は監督の実際の読み取りを使う。  pyfltr: allow-comment"""
+    """オーケストレーター1つへの送信と担当のturn終了だけを持つ偽物。  pyfltr: allow-comment
+
+    負荷はスーパーバイザーの実際の読み取りを使う。
+    """
 
     def __init__(self, reader: runner.AgentsOperations) -> None:
         self.reader = reader
@@ -385,7 +388,7 @@ class _Orchestrator:
         return sv.Launch("started", "orchestrator")
 
     def stop(self, session_id: str) -> None:
-        raise AssertionError(f"統括{session_id}を止めない")
+        raise AssertionError(f"オーケストレーター{session_id}を止めない")
 
     def info(self, session_id: str) -> sv.SessionInfo:
         del session_id
@@ -400,6 +403,9 @@ class _Orchestrator:
     def journal(self) -> Iterable[Mapping[str, Any]]:
         return list(self.entries)
 
+    def urgent(self) -> Iterable[str] | None:
+        return []
+
     def notify(self, title: str) -> None:
         raise AssertionError(f"通知しない: {title}")
 
@@ -411,7 +417,9 @@ class _Orchestrator:
         body = directory / f"worker-{seq}.md"
         body.write_text("報告", encoding="utf-8")
         row = {"session_id": f"worker-{seq}", "status": "completed", "agent_message_path": str(body)}
-        self.entries.append({"seq": seq, "row": row})
+        # スーパーバイザーは自分宛ての待機が案内したturn終了（`end:`の鍵）だけを起こす契機にする。  # pyfltr: allow-comment
+        recipient = json.loads((directory / "supervisor" / "state.json").read_text(encoding="utf-8"))["supervisor_id"]
+        self.entries.append({"seq": seq, "keys": [f"end:worker-{seq}:{seq}"], "recipient": recipient, "row": row})
         self.status = "completed"
 
 
@@ -429,7 +437,7 @@ def _load_lines(text):
 
 @pytest.mark.asyncio
 async def test_excessive_window_reaches_the_process_loop_orchestrator_once(tmp_path, monkeypatch):
-    """サービスの計測が書いた区間を、監督の実際の読み取りで統括への伝言まで通す。
+    """サービスの計測が書いた区間を、スーパーバイザーの実際の読み取りでオーケストレーターへの伝言まで通す。
 
     正常・過大でない0イベント・未計測は伝言に載せず、0イベントで過大と過大だけを1回載せる。
     起こさない点検では負荷を読まず、子プロセスも起動しない。

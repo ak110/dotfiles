@@ -230,5 +230,5 @@ def test_notify_tells_no_subscription_apart_from_all_failures(tmp_path, monkeypa
         return status
 
     monkeypatch.setattr(web_push, "_send", send)
-    assert command._notify(argparse.Namespace(title="統括から確認がある", url="/process-loop")) == exit_code
+    assert command._notify(argparse.Namespace(title="オーケストレーターから確認がある", url="/process-loop")) == exit_code
     assert message in capsys.readouterr()[exit_code]

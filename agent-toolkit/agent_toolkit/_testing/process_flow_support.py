@@ -161,7 +161,7 @@ def _merge(
 ) -> tuple[int, str, str]:
     """`pick-wi-check --merge -`の形で、追加の意味判断を標準入力から渡す。
 
-    `limit`では、巡回の統括が明示したWIだけを足す起動と同じく、追加するWIを`--wi`で限定する。
+    `limit`では、巡回のオーケストレーターが明示したWIだけを足す起動と同じく、追加するWIを`--wi`で限定する。
     pyfltr: allow-comment
     """
     candidates = _candidates(flow, name, initial=False)

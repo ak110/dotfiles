@@ -1,4 +1,7 @@
-"""監督が統括を起こし、交代させ、止まる振る舞い。外部（agents_server）は偽物の操作で置き換える。  pyfltr: allow-comment"""
+"""スーパーバイザーがオーケストレーターを起こし、交代させ、止まる振る舞い。  pyfltr: allow-comment
+
+外部（agents_server）は偽物の操作で置き換える。
+"""
 
 from __future__ import annotations
 
@@ -19,7 +22,7 @@ NOW = 1_800_000_000.0
 
 
 class Crash(Exception):
-    """監督のプロセスがこの時点でkill -9された。  pyfltr: allow-comment"""
+    """スーパーバイザーのプロセスがこの時点でkill -9された。  pyfltr: allow-comment"""
 
 
 class FakeOps:
@@ -98,7 +101,7 @@ class FakeOps:
         return self.load
 
     def end(self, session: str, status: str = "completed", recipient: str | None = None) -> None:
-        """`session`のturn終了を`recipient`（省略時は監督）の待機が案内した行。  pyfltr: allow-comment"""
+        """`session`のturn終了を`recipient`（省略時はスーパーバイザー）の待機が案内した行。  pyfltr: allow-comment"""
         self.seq += 1
         body = self.tmp_path / "results" / f"{session}-{self.seq}.md"
         body.parent.mkdir(exist_ok=True)
@@ -113,7 +116,10 @@ class FakeOps:
         )
 
     def notice(self, session: str, recipient: str | None = None) -> None:
-        """`session`の進捗の通知を`recipient`（省略時は監督）の待機が案内した行。本文を持たない。  pyfltr: allow-comment"""
+        """`session`の進捗の通知を`recipient`の待機が案内した行。  pyfltr: allow-comment
+
+        `recipient`の省略時はスーパーバイザー。本文を持たない。
+        """
         self.seq += 1
         self.entries.append(
             {
@@ -149,14 +155,14 @@ def test_worker_end_reaches_the_orchestrator_once_after_its_turn(tmp_path: pathl
     supervisor, orchestrator = _started(tmp_path, ops)
     ops.end("worker-a")
     supervisor.step(NOW + 5, "gen-1")
-    assert not ops.sent, "統括のturnの実行中は送らない"
+    assert not ops.sent, "オーケストレーターのturnの実行中は送らない"
 
     ops.status[orchestrator] = "completed"
     ops.end(orchestrator)
     supervisor.step(NOW + 10, "gen-1")
     assert len(ops.sent) == 1
     assert "worker-a" in ops.sent[0][1]
-    assert orchestrator not in ops.sent[0][1], "統括自身のturn終了は伝言にしない"
+    assert orchestrator not in ops.sent[0][1], "オーケストレーター自身のturn終了は伝言にしない"
 
     ops.status[orchestrator] = "completed"
     supervisor.step(NOW + 20, "gen-1")
@@ -192,12 +198,12 @@ def test_only_turn_ends_addressed_to_the_supervisor_wake_the_orchestrator(tmp_pa
     ops.end("reviewer-53", recipient="lane-worker")
     ops.status[orchestrator] = "completed"
     supervisor.step(NOW + 20, "gen-1")
-    assert len(ops.sent) == 1, "監督宛てでない行と通知の行だけでは起こさない"
+    assert len(ops.sent) == 1, "スーパーバイザー宛てでない行と通知の行だけでは起こさない"
     assert supervisor.state.ingested == 53
 
 
 def test_rows_other_than_turn_ends_only_advance_the_read_position(tmp_path: pathlib.Path, ops: FakeOps) -> None:
-    """監督宛てでも、API再試行の通知や旧版のrunの印など終了でない行では起こさない。  pyfltr: allow-comment"""
+    """スーパーバイザー宛てでも、API再試行の通知や旧版のrunの印など終了でない行では起こさない。  pyfltr: allow-comment"""
     supervisor, orchestrator = _started(tmp_path, ops)
     recipient = supervisor.supervisor_id
     ops.seq = 3
@@ -257,7 +263,7 @@ def test_a_restarted_supervisor_neither_loses_nor_repeats(tmp_path: pathlib.Path
     again.step(NOW + 20, "gen-1")
     assert [text.count("担当 worker-") for _, text in ops.sent] == [1, 1]
     assert "worker-b" in ops.sent[1][1]
-    assert ops.started == ["orchestrator:0"], "起動し直しで統括を二重に起動しない"
+    assert ops.started == ["orchestrator:0"], "起動し直しでオーケストレーターを二重に起動しない"
 
 
 def test_new_urgent_wi_wakes_the_idle_orchestrator_once_and_again_after_it_was_lowered(
@@ -282,7 +288,9 @@ def test_new_urgent_wi_wakes_the_idle_orchestrator_once_and_again_after_it_was_l
     supervisor.step(NOW + 50, "gen-1")
     assert len(ops.sent) == 2 and "a.md" in ops.sent[1][1], "通常へ戻った後に再び急ぎになれば知らせ直す"
     first, second = (re.search(r"\[(urgent-[^\]]+)\]", text) for _, text in ops.sent)
-    assert first and second and first[1] != second[1], "再び急ぎになった回は、統括が処理済みとして無視しない別のIDで届く"
+    assert first and second and first[1] != second[1], (
+        "再び急ぎになった回は、オーケストレーターが処理済みとして無視しない別のIDで届く"
+    )
 
 
 def test_a_failed_send_is_retried(tmp_path: pathlib.Path, ops: FakeOps) -> None:
@@ -350,7 +358,7 @@ def test_context_usage_is_announced_once_then_the_ceiling_forces_rotation(tmp_pa
 
 
 def _boundary(supervisor: sv.Supervisor, ops: FakeOps, now: float, distribution: str) -> None:
-    """統括のturnが終わった区切りで点検する。  pyfltr: allow-comment"""
+    """オーケストレーターのturnが終わった区切りで点検する。  pyfltr: allow-comment"""
     current = supervisor.state.orchestrator
     assert current is not None
     ops.status[current] = "completed"
@@ -460,7 +468,10 @@ def test_a_stopped_orchestrator_is_replaced_and_repeated_failures_stop(tmp_path:
 def test_an_orchestrator_lost_to_a_reboot_is_replaced_by_the_restarted_supervisor(
     tmp_path: pathlib.Path, ops: FakeOps, after_reboot: str | None
 ) -> None:
-    """再起動で統括の会話が中断扱い（または不明）になっても、起動し直した監督が後任を起動する。  pyfltr: allow-comment"""
+    """再起動でオーケストレーターの会話が中断扱い（または不明）になっても後任を起動する。  pyfltr: allow-comment
+
+    起動し直したスーパーバイザーが後任を起動する。
+    """
     _, orchestrator = _started(tmp_path, ops)
     ops.status[orchestrator] = after_reboot
     restarted = sv.Supervisor(tmp_path / "supervisor", ops)
@@ -584,7 +595,9 @@ def test_periodic_jobs_come_due_while_worker_turn_ends_keep_waking(tmp_path: pat
     texts = [text for _, text in ops.sent]
     assert len(texts) == 12, "担当の終了ごとに起こす"
     first_due = next(index for index, text in enumerate(texts) if _periodic_keys(text))
-    assert (first_due + 1) * 5 * 60 >= interval and first_due * 5 * 60 < interval, "最初の統括の起動から30分で渡す"
+    assert (first_due + 1) * 5 * 60 >= interval and first_due * 5 * 60 < interval, (
+        "最初のオーケストレーターの起動から30分で渡す"
+    )
     assert _periodic_keys(texts[first_due]) == list(periodic.KEYS), "4種類の仕事を全て渡す"
     assert all(_periodic_keys(text) == list(periodic.KEYS) for text in texts[first_due:]), "記録が無ければ次の起こしでも渡す"
 
@@ -622,7 +635,7 @@ def test_recorded_periodic_job_waits_until_its_next_due_time(tmp_path: pathlib.P
 def test_periodic_records_are_written_only_by_the_current_orchestrator(tmp_path: pathlib.Path, ops: FakeOps) -> None:
     supervisor, orchestrator = _started(tmp_path, ops)
     directory = tmp_path / "supervisor"
-    with pytest.raises(ValueError, match="現在の統括"):
+    with pytest.raises(ValueError, match="現在のオーケストレーター"):
         periodic.record(directory, "someone-else", ["alerts"])
     with pytest.raises(ValueError, match="定期の仕事の名前"):
         periodic.record(directory, orchestrator, ["unknown"])
@@ -659,7 +672,7 @@ def test_an_undeliverable_message_goes_to_the_successor(tmp_path: pathlib.Path, 
     ops.status[orchestrator] = "completed"
     ops.replies = [reply]
     supervisor.step(NOW + 10, "gen-1")
-    assert not ops.sent and ops.stopped == [orchestrator], "届かない統括は交代させる"
+    assert not ops.sent and ops.stopped == [orchestrator], "届かないオーケストレーターは交代させる"
 
     successor = supervisor.state.orchestrator
     assert successor not in (None, orchestrator)
@@ -687,7 +700,7 @@ def test_a_crash_after_delivery_repeats_items_with_the_same_ids(tmp_path: pathli
     ops.status[orchestrator] = "completed"
     _restarted(tmp_path, ops, NOW + 20)
     first, second = (_ids(text) for _, text in ops.sent)
-    assert first == second == ["end-1", "msg-1"], "失わず、重複は同じIDで届くので統括が無視できる"
+    assert first == second == ["end-1", "msg-1"], "失わず、重複は同じIDで届くのでオーケストレーターが無視できる"
 
 
 def test_a_crash_before_moving_the_inbox_file_keeps_one_item(
@@ -870,7 +883,7 @@ def test_excessive_service_load_rides_the_next_wake_once(tmp_path: pathlib.Path,
     )
     ops.status[orchestrator] = "completed"
     supervisor.step(NOW + 10, "gen-1")
-    assert not ops.sent, "負荷の告知だけでは統括を起こさない"
+    assert not ops.sent, "負荷の告知だけではオーケストレーターを起こさない"
     assert ops.load_reads == 0, "起こさない点検では負荷を読まない"
 
     ops.end("worker-a")

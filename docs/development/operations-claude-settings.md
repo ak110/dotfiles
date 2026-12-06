@@ -13,9 +13,9 @@ armedされた場合も、端末フォーカスが`focused`の間は自動継続
 フォーカスは端末のfocus-in報告か、`blurred`でない間のキー入力・マウス押下で`focused`になり、focus-out報告まで続く。
 タイマー発火後のユーザー操作も自動継続を取り消す。
 このため、端末多重化ツールがペインのfocus-inを報告する環境では、常駐実行のペインをアクティブにしているだけで、設定した期限は満了しない。
-2026年11月7日、herdrのペインで実行したprocess-loopの統括の質問が5分で自動継続せず、ユーザーの回答まで約3時間52分待った。
+2026年11月7日、herdrのペインで実行したprocess-loopのオーケストレーターの質問が5分で自動継続せず、ユーザーの回答まで約3時間52分待った。
 この事象はこの条件によると推定している（herdrがfocus-inを報告することは観測していない）。
-2026年11月10日のユーザー回答に従い、process-loopのClaude統括も`AskUserQuestion`を使える。
+2026年11月10日のユーザー回答に従い、process-loopのClaudeのオーケストレーターも`AskUserQuestion`を使える。
 フォーカスによる待機延長はユーザーが離席時のペイン状態に気を付けて対処し、質問を拒否してUWIへ固定するhookは撤去した。
 Claude Code 2.1.331で`askUserQuestionTimeout`を`never`にしても、REPL経由の質問は2時間後に`REPL execution exceeded its wall-clock limit`で中断した。
 `dialogExpiry`は対話TUIが描画する`AskUserQuestion`を対象にしない。

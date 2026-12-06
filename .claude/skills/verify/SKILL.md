@@ -70,7 +70,7 @@ Claude Codeを別途起動する時は、この隔離環境で`agent-basics:writ
 
 CLIは「起動」と「状態確認」の後に対象の操作を実行する。
 重要経路の台帳（`scripts/golden_paths.json`）に載る流れは、台帳の経路の試験も実行する。
-対応する経路は`atk wi process-loop`が`process-loop-*`、WIの投入と同期が`wi-submit-sync`、hookが`hook-delivery`、`atk serve`の統括画面が`process-loop-screen`である。
+対応する経路は`atk wi process-loop`が`process-loop-*`、WIの投入と同期が`wi-submit-sync`、hookが`hook-delivery`、`atk serve`のprocess-loop画面が`process-loop-screen`である。
 CLI以外を確かめる場合は、次の表のうち該当する入口で、使った条件と回収の結果を別に記録する。
 既存のテストが応答を判定する場合は、応答本文を取り直さず、テスト名・合否と確かめた範囲を保存する。
 `<名前>`は前の段の出力から取る値である。
@@ -78,7 +78,7 @@ CLI以外を確かめる場合は、次の表のうち該当する入口で、�
 | 機能 | 隔離した代表操作と期待結果 |
 | --- | --- |
 | CLI | 以下のWI・計画・設定を操作し、結果と保存先を比べる |
-| `atk status` | `agent-toolkit/agent_toolkit/_agents_server/progress_status_test.py` の公開コマンドの試験を使う。試験内で隔離キューと2つの登録先を作り、対象別件数、統括が未確認の理由、既定のローカル読取と対象絞り込みを確かめる |
+| `atk status` | `agent-toolkit/agent_toolkit/_agents_server/progress_status_test.py` の公開コマンドの試験を使う。試験内で隔離キューと2つの登録先を作り、対象別件数、オーケストレーターが未確認の理由、既定のローカル読取と対象絞り込みを確かめる |
 | `atk serve` | `.claude/skills/develop-dotfiles/references/browser.md`「画面とブラウザー」の一時データでWIを保存し、画面と保存本文が一致することを確かめる |
 | hook | `<sandbox> run <S> hook env AGENT_TOOLKIT_CONFIG_SESSION_REVIEW_AUTO_START=false uv run --no-cache --no-config --no-project --python 3.15 python <plugin root>/scripts/launch.py agent_toolkit/hook.py rules_context_codex < <S>/work/hook-input.json`で隔離したSessionStart入力を渡し、終了0と通知JSONを確かめる |
 | MCP | 下記の隔離したstdioのテストで、公開ランチャーの応答と転送・管理サービスの回収を確かめる |

@@ -11,7 +11,7 @@
   ],
   "paths": {
     "process-loop-supervisor": {
-      "summary": "監督の常駐を起動し、稼働中の2つ目の起動を無害に終え、停止の求めでturnの区切りに止まり、配布物の世代が変われば起動し直す",
+      "summary": "スーパーバイザーの常駐を起動し、稼働中の2つ目の起動を無害に終え、停止の求めでturnの区切りに止まり、配布物の世代が変われば起動し直す",
       "entry": "atk wi process-loop run / status / stop",
       "state": "状態領域のprocess-loop/supervisor/（run.lock、runner.json、state.json、stop.json、stopped.json）",
       "owners": [
@@ -28,9 +28,9 @@
       "formal_verification": []
     },
     "process-loop-orchestration": {
-      "summary": "ユーザーの伝言（tell）・担当のturn終了・リリース便の締切を統括のturnの区切りで1回だけ届け、統括のhandoffで後任へ引き継ぎ、execを監督の会話IDで実行する",
+      "summary": "ユーザーの伝言（tell）・担当のturn終了・リリース便の締切をオーケストレーターのturnの区切りで1回だけ届け、オーケストレーターのhandoffで後任へ引き継ぎ、execをスーパーバイザーの会話IDで実行する",
       "entry": "atk wi process-loop tell / handoff / exec、agents_serverの待機記録",
-      "state": "process-loop/supervisor/のinbox/、state.json（pending・読み位置・統括の世代）、handoff.json、handoffs/",
+      "state": "process-loop/supervisor/のinbox/、state.json（pending・読み位置・オーケストレーターの世代）、handoff.json、handoffs/",
       "owners": [
         "agent-toolkit/agent_toolkit/_atk/loop/supervisor.py",
         "agent-toolkit/agent_toolkit/_atk/loop/cli.py",
@@ -46,9 +46,9 @@
       "formal_verification": []
     },
     "process-loop-orchestrator-instructions": {
-      "summary": "統括への委譲プロンプトとprocess-loopのスキルが指示するatkの操作が実在し、統括が手順どおりに操作できる",
-      "entry": "agents_server上の統括が読むagent-toolkit:process-loopスキルと監督の委譲プロンプト",
-      "state": "なし（統括の操作の入口の契約）",
+      "summary": "オーケストレーターへの委譲プロンプトとprocess-loopのスキルが指示するatkの操作が実在し、オーケストレーターが手順どおりに操作できる",
+      "entry": "agents_server上のオーケストレーターが読むagent-toolkit:process-loopスキルとスーパーバイザーの委譲プロンプト",
+      "state": "なし（オーケストレーターの操作の入口の契約）",
       "owners": [
         "agent-toolkit/skills/process-loop/**"
       ],
@@ -58,8 +58,8 @@
       "formal_verification": []
     },
     "process-loop-lanes": {
-      "summary": "統括がレーンを作り、報告を受け取り、統合先へ統合し、リリースへmergeし、片付ける",
-      "entry": "atk lane create / report / integrate / merge-release / delete（統括はatk wi process-loop exec経由）",
+      "summary": "オーケストレーターがレーンを作り、報告を受け取り、統合先へ統合し、リリースへmergeし、片付ける",
+      "entry": "atk lane create / report / integrate / merge-release / delete（オーケストレーターはatk wi process-loop exec経由）",
       "state": "レーンの記録、worktreeとbranch、選定ファイルの統合状態、統合先branch、WIの状態",
       "owners": [
         "agent-toolkit/agent_toolkit/_atk/lane*.py",
@@ -74,7 +74,7 @@
       "formal_verification": []
     },
     "process-loop-selection": {
-      "summary": "統括がWIを選び、処理のリースを書いて更新・回収し、統合したWIを採用して次の選定へ進む",
+      "summary": "オーケストレーターがWIを選び、処理のリースを書いて更新・回収し、統合したWIを採用して次の選定へ進む",
       "entry": "atk wi list / start-processing / adopt / edit、atk run-script pick-wi-check",
       "state": "WIのfrontmatterのleaseとstate、private-notesのcommitとpush",
       "owners": [
@@ -108,9 +108,9 @@
       ]
     },
     "process-loop-screen": {
-      "summary": "atk serveの統括画面が統括の会話の記録と監督の状態を返す",
+      "summary": "atk serveのprocess-loop画面がオーケストレーターの会話の記録とスーパーバイザーの状態を返す",
       "entry": "atk serveのGET /process-loop と GET /api/process-loop/transcript",
-      "state": "なし（監督の記録と統括のセッション記録の読み取り）",
+      "state": "なし（スーパーバイザーの記録とオーケストレーターのセッション記録の読み取り）",
       "owners": [
         "agent-toolkit/agent_toolkit/_atk/serve/process_loop_transcript.py",
         "agent-toolkit/agent_toolkit/_atk/serve/static/process_loop.js"

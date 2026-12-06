@@ -1,6 +1,6 @@
-"""統括画面の発話を、process-loopの歴代の統括の記録から新しい側のページ単位で読む。  pyfltr: allow-comment
+"""process-loop画面の発話を、process-loopの歴代のオーケストレーターの記録から新しい側のページ単位で読む。  pyfltr: allow-comment
 
-歴代の統括は監督の`state.json`の`orchestrators`（採用と同じ1回の保存で書く）にあり、各世代の記録はセッションの記録の探索で引く。
+歴代のオーケストレーターはスーパーバイザーの`state.json`の`orchestrators`（採用と同じ1回の保存で書く）にあり、各世代の記録はセッションの記録の探索で引く。
 ページの位置は（世代の番号, 記録内のバイト位置）の組で、記録は追記だけなので後から読んでも同じ発話を指す。
 1ページは指定の位置より前を末尾から逆向きに読み、必要な世代の必要な範囲だけを読む。
 発話の形はセッション画面の詳細のイベントと同じにし、画面は同じ部品で描画する。
@@ -59,7 +59,7 @@ class Page:
 
 
 def generations(directory: pathlib.Path) -> list[tuple[int, str]]:
-    """歴代の統括の（世代の番号, 会話ID）を古い順に返す。  pyfltr: allow-comment"""
+    """歴代のオーケストレーターの（世代の番号, 会話ID）を古い順に返す。  pyfltr: allow-comment"""
     try:
         state = json.loads((directory / "state.json").read_text(encoding="utf-8"))
     except OSError, ValueError:
@@ -87,7 +87,7 @@ def read_page(
     history = generations(directory)
     numbers = [number for number, _ in history]
     if before is not None and before.generation not in numbers:
-        raise ValueError(f"世代{before.generation}は歴代の統括に無い")
+        raise ValueError(f"世代{before.generation}は歴代のオーケストレーターに無い")
     last = numbers.index(before.generation) if before is not None else len(history) - 1
     pages: list[list[dict[str, typing.Any]]] = []
     count = 0

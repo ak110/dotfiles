@@ -70,8 +70,8 @@
    異常時は `systemctl --user status atk-serve.service` と `journalctl --user -u atk-serve.service` を確認する。
 4. `atk serve versions --published <そのホスト向け公開OID> --published-branch <developまたはmaster>` が、対象サービスの全てで一致を返すことを確かめる。
    `--published-branch`には公開先のブランチではなく、検収するホストの追跡系統を渡す。
-   process-loopの統括（監督が起こす常駐のオーケストレーター）自身は、反映のためだけに同じ会話でプラグインとMCPを読み直さない（反映のたびに読み直すと無人の処理が止まるため）。
-   更新後のプラグインとMCPは、監督が配布物の更新で交代させた後任の会話で使う（[LLM統括の設計記録](design-process-loop-llm-orchestrator.md)「交代」）。
+   process-loopのオーケストレーター（スーパーバイザーが起こす常駐のオーケストレーター）自身は、反映のためだけに同じ会話でプラグインとMCPを読み直さない（反映のたびに読み直すと無人の処理が止まるため）。
+   更新後のプラグインとMCPは、スーパーバイザーが配布物の更新で交代させた後任の会話で使う（[LLMオーケストレーターの設計記録](design-process-loop-llm-orchestrator.md)「交代」）。
    `update-dotfiles`の通常の導入で`atk serve`を導入しないホストには`serve_installed=false`を設定する。
    `atk serve versions`はこの設定のホストを対象外と表示する。
    設定がないホストを含め、手動で除外するには`--skip-serve`または`--skip-agents-server`を使う。
@@ -96,7 +96,7 @@ OIDが一致していても、稼働プロセスの配布系統はこの応答�
 CLIが配布物別の隔離領域を選ぶ場合は、その領域と稼働プロセスのバージョンも表示する。
 隔離領域のプロセスだけが古いバージョンでも共有側の判定は変わらない。
 その領域の実行資源は共有側の更新では置き換わらない。
-統括のMCPが接続できているかは、バージョンの照会とは別に確かめる。
+オーケストレーターのMCPが接続できているかは、バージョンの照会とは別に確かめる。
 正規の引き取り後も旧世代に担当が残る場合、MCPの `show` が `status_source: registry` を返すことがある。
 この場合は保存済みの状態で、記録に時刻があれば `updated_at` で読める。
 実行の所有はまだ移っていない。
@@ -123,7 +123,7 @@ GitコミットのOIDを比較し、表示には配布バージョン（develop�
 
 ## process-loopのサービス化
 
-Linuxの端末では、設定`process_loop_service`（端末ごと、初期値`false`）でprocess-loopの監督をsystemd user service`atk-process-loop.service`として常駐させる。
+Linuxの端末では、設定`process_loop_service`（端末ごと、初期値`false`）でprocess-loopのスーパーバイザーをsystemd user service`atk-process-loop.service`として常駐させる。
 `atk-serve.service`と違い、`update-dotfiles`の後処理ではなく設定の保存を契機に配置する（`agent-toolkit/agent_toolkit/_atk/loop/service.py`）。
 設定画面で有効にした時点で起動するためである。
 
@@ -135,18 +135,18 @@ Linuxの端末では、設定`process_loop_service`（端末ごと、初期値`f
 - 設定は環境変数`AGENT_TOOLKIT_CONFIG_PROCESS_LOOP_SERVICE`で上書きしない。
   保存と連動しない値のために、サービスの状態と画面の表示がずれるのを防ぐ。
 - 有効にする時は、ユーザーのsystemdに接続できることを最初に確かめ、接続できなければlingerやunitを変えずに拒否する。
-- 有効にする時は、端末から起動した監督が稼働していれば拒否する。
-  監督のPIDがこのサービスのcgroup（`/proc/<pid>/cgroup`）に属するかで、端末からの起動とサービスを見分ける。
-  unitを起動した後も、監督がサービスの中で稼働するまで待ってから保存する（端末からの起動と競合して監督がロックを取れずに終わった場合も失敗として戻す）。
+- 有効にする時は、端末から起動したスーパーバイザーが稼働していれば拒否する。
+  スーパーバイザーのPIDがこのサービスのcgroup（`/proc/<pid>/cgroup`）に属するかで、端末からの起動とサービスを見分ける。
+  unitを起動した後も、スーパーバイザーがサービスの中で稼働するまで待ってから保存する（端末からの起動と競合してスーパーバイザーがロックを取れずに終わった場合も失敗として戻す）。
 - PCの再起動後にログインを待たず起動するよう、lingerを有効にする。
   `loginctl enable-linger`をsudo無しで試し、できなければサービスを起動せず`sudo loginctl enable-linger <user>`を案内する。
 - `ExecStart`はログインシェルの`atk`（`/bin/bash -lc 'exec atk wi process-loop run'`）を使う。
   プラグインの配布物のパスは更新で退役するため書かない。
-  dotfilesの端末ではcheckoutの`atk`が動くので、`update-dotfiles`の後は監督が配布物の世代の変化を検知して自分で起動し直す。
+  dotfilesの端末ではcheckoutの`atk`が動くので、`update-dotfiles`の後はスーパーバイザーが配布物の世代の変化を検知して自分で起動し直す。
 - `Restart=on-failure`で、強制終了を含む異常終了の後に起動し直す。
-  `atk wi process-loop stop`と、統括が1時間に3回止まった時の終了は終了コード0なので起動し直さない（サービスは有効のまま残り、次の再起動で起動する）。
+  `atk wi process-loop stop`と、オーケストレーターが1時間に3回止まった時の終了は終了コード0なので起動し直さない（サービスは有効のまま残り、次の再起動で起動する）。
 - `KillMode=process`にする。
-  監督が起動したagents_server（ホストの全会話が共有する）と担当のCLIはサービスのcgroupに入るため、停止で巻き込まないためである。
-- 再起動の後は、前の統括の会話がagents_serverで中断（`interrupted`）か不明になり、監督が止まったと見なして後任を起動する。
-  レーン・WIのリース・Gitは監督の会話IDが所有するので、後任がそのまま引き継ぐ。
-- 既にサービスで稼働中に`true`を保存し直すと、lingerとunitの有効化が外れていれば戻し、稼働中の監督は止めない。
+  スーパーバイザーが起動したagents_server（ホストの全会話が共有する）と担当のCLIはサービスのcgroupに入るため、停止で巻き込まないためである。
+- 再起動の後は、前のオーケストレーターの会話がagents_serverで中断（`interrupted`）か不明になり、スーパーバイザーが止まったと見なして後任を起動する。
+  レーン・WIのリース・Gitはスーパーバイザーの会話IDが所有するので、後任がそのまま引き継ぐ。
+- 既にサービスで稼働中に`true`を保存し直すと、lingerとunitの有効化が外れていれば戻し、稼働中のスーパーバイザーは止めない。

@@ -58,7 +58,7 @@
 
 ### 端末別の定期報告
 
-`atk wi process-loop run`の統括は、知らせが要ると判断した時にWeb Pushで知らせる。
+`atk wi process-loop run`のオーケストレーターは、知らせが要ると判断した時にWeb Pushで知らせる。
 `atk config set progress_report_argv <JSON配列>`を設定した端末では、送信操作の配列は実行ファイルと固定引数を絶対パスで並べ、送信先で受理された時だけ終了0を返す操作を選ぶ。
 エージェントは端末別の定期報告を組まず、送信操作も実行しない。
 
@@ -122,7 +122,7 @@
 #### process-wiの公開と更新
 
 process-wiの担当だけが行う。
-`agent-toolkit:process-wi/references/publishing.md`「公開の時機と単位（統括の判断基準）」が定める公開とリリースの要否を別々に点検する。
+`agent-toolkit:process-wi/references/publishing.md`「公開の時機と単位（オーケストレーターの判断基準）」が定める公開とリリースの要否を別々に点検する。
 次の公開単位が無くても、対象プロジェクトのリリース判定へ進む。
 
 #### 委譲先の期限前の返却

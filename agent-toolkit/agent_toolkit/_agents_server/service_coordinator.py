@@ -385,7 +385,7 @@ class ServiceCoordinator(ServiceSessionControl):
         """新turnの受付と配送の確定を待つ。期限か取消で準備を取り消す。  pyfltr: allow-comment
 
         静止の前は会話も射影も移しておらず、取り消しても受理済みの操作と未回収の成果は旧世代に残る。
-        取り消した準備は監督が静止を解き、待っていた後続の起動を旧世代で受け付ける。
+        取り消した準備は監視が静止を解き、待っていた後続の起動を旧世代で受け付ける。
         """
         freezing = asyncio.ensure_future(self.gate.freeze(token))
         stopping = (asyncio.ensure_future(update.aborted.wait()), asyncio.ensure_future(update.expired.wait()))

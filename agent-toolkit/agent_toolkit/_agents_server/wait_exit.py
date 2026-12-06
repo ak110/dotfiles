@@ -20,7 +20,7 @@ class WaitExit(enum.IntEnum):
 
 
 _MEANINGS: dict[WaitExit, str] = {
-    WaitExit.COLLECTED: "終了時の結果・通知を回収した（統括の信号を受けた場合を含む）。",
+    WaitExit.COLLECTED: "終了時の結果・通知を回収した（オーケストレーターの信号を受けた場合を含む）。",
     WaitExit.UNEXPECTED: "想定外の例外で終わった。標準エラーの診断を確かめる。",
     WaitExit.USAGE: "引数が不正。",
     WaitExit.TIMEOUT: "待機上限までに終了を回収できなかった。同じコマンドを再発行する。",

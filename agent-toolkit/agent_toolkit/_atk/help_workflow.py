@@ -30,7 +30,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     },
     "atk run-skill": {
         "summary": "定期実行から任意のスキルを自律モードで1回実行する",
-        "description": "定期実行から任意のスキルを自律モードで1回実行する。\n\n目的: cron、systemd timer、Windowsのタスクスケジューラーなど端末を持たない定期実行から、指定した対象リポジトリで指定したスキルを自律モードの最上位セッションとして1回実行する。\n利用場面: ログの点検など、ユーザーが定期的に任せたいスキルをcronの1行から起動するとき。\n対象と出力: `orchestrate_model`の候補列から可用な候補を選び（Claudeは利用可能な統括接続への切替を先に試し、代替がない場合の利用上限の待機はengine別設定に従う）、Claudeは`claude -p`、Codexは`codex exec`で対象リポジトリの作業ツリーのrootから起動する。--work-dirで実行cwdを指定した場合は--target-repoに報告先repo URLも受理する。review-session batch（--args batch agent-toolkit:review-session）はアカウント共通排他・非活動対象の固定・対象別準備・報告同期後の範囲確定を行い、対象0件ではモデルを起動しない。報告先は対象最多のrepo、全対象不明なら実行pluginの配布元とする。セッションは結果を報告用UWIへ保存し、判断が要る対応は事前承認型UWIへ回す。これらのUWIは`source`が`run-skill`、`scope`がスキル名とモードの組（通常起動はスキル名）となり、回答すると同じ対象リポジトリと同じスキルの次回の実行が取り込む。実行ごとに`atk config get state_dir`が示す状態ディレクトリの`run-skill/`へログを1件作成し、採用した候補、Claudeのセッション識別子、セッションの標準出力と標準エラーおよび終了状態を保存する。標準エラーが端末の場合はログ作成直後に絶対パス、取得直後に子の識別子、実行中にassistantの発言とtool呼出の要約を標準エラーへ表示し、同じログに保存する。標準出力だけのリダイレクトでも表示し、端末の無い起動では追加表示しない。思考と生JSON全体は端末に表示しない。正常終了では標準出力へログの絶対パスを含む成功行を1行書き、それ以外は標準エラーへ失敗行と次の操作を書く。\n再開: `atk run-skill --resume <RUN_ID>`で、ログの「実行識別子」を指定する。元の会話・実行ID・報告先・batchの準備範囲・残時間を引き継ぎ、同じログへ追記する。再開時はスキル・対象・cwd・引数・timeoutを変更しない。完了済み実行は再起動しない。\n終了コード: 0は正常終了。1は同じ対象リポジトリと同じスキル・モードの実行が進行中のため起動しなかった場合とセッションを起動できなかった場合。124は`--timeout`を超えたためセッションと子孫を終了させた場合。それ以外の値はセッションの異常終了の終了コード（シグナルによる終了は128＋シグナル番号）と、全候補の可用性判定の失敗で最後の候補が返した終了コード。2は引数と、`orchestrate_model`の設定の書式の誤り。\n前提: 定期実行の環境変数`PATH`に`atk`・`claude`・`codex`の実行ファイルの場所を含めること。\n復元・後始末: 未完了の実行入力とログは保持する。完了済みの再開記録とログは、最終更新から30日経過後の実行開始時に回収する。ロックは実行の終了時に解放する。",
+        "description": "定期実行から任意のスキルを自律モードで1回実行する。\n\n目的: cron、systemd timer、Windowsのタスクスケジューラーなど端末を持たない定期実行から、指定した対象リポジトリで指定したスキルを自律モードの最上位セッションとして1回実行する。\n利用場面: ログの点検など、ユーザーが定期的に任せたいスキルをcronの1行から起動するとき。\n対象と出力: `orchestrate_model`の候補列から可用な候補を選び（Claudeは利用可能なオーケストレーター接続への切替を先に試し、代替がない場合の利用上限の待機はengine別設定に従う）、Claudeは`claude -p`、Codexは`codex exec`で対象リポジトリの作業ツリーのrootから起動する。--work-dirで実行cwdを指定した場合は--target-repoに報告先repo URLも受理する。review-session batch（--args batch agent-toolkit:review-session）はアカウント共通排他・非活動対象の固定・対象別準備・報告同期後の範囲確定を行い、対象0件ではモデルを起動しない。報告先は対象最多のrepo、全対象不明なら実行pluginの配布元とする。セッションは結果を報告用UWIへ保存し、判断が要る対応は事前承認型UWIへ回す。これらのUWIは`source`が`run-skill`、`scope`がスキル名とモードの組（通常起動はスキル名）となり、回答すると同じ対象リポジトリと同じスキルの次回の実行が取り込む。実行ごとに`atk config get state_dir`が示す状態ディレクトリの`run-skill/`へログを1件作成し、採用した候補、Claudeのセッション識別子、セッションの標準出力と標準エラーおよび終了状態を保存する。標準エラーが端末の場合はログ作成直後に絶対パス、取得直後に子の識別子、実行中にassistantの発言とtool呼出の要約を標準エラーへ表示し、同じログに保存する。標準出力だけのリダイレクトでも表示し、端末の無い起動では追加表示しない。思考と生JSON全体は端末に表示しない。正常終了では標準出力へログの絶対パスを含む成功行を1行書き、それ以外は標準エラーへ失敗行と次の操作を書く。\n再開: `atk run-skill --resume <RUN_ID>`で、ログの「実行識別子」を指定する。元の会話・実行ID・報告先・batchの準備範囲・残時間を引き継ぎ、同じログへ追記する。再開時はスキル・対象・cwd・引数・timeoutを変更しない。完了済み実行は再起動しない。\n終了コード: 0は正常終了。1は同じ対象リポジトリと同じスキル・モードの実行が進行中のため起動しなかった場合とセッションを起動できなかった場合。124は`--timeout`を超えたためセッションと子孫を終了させた場合。それ以外の値はセッションの異常終了の終了コード（シグナルによる終了は128＋シグナル番号）と、全候補の可用性判定の失敗で最後の候補が返した終了コード。2は引数と、`orchestrate_model`の設定の書式の誤り。\n前提: 定期実行の環境変数`PATH`に`atk`・`claude`・`codex`の実行ファイルの場所を含めること。\n復元・後始末: 未完了の実行入力とログは保持する。完了済みの再開記録とログは、最終更新から30日経過後の実行開始時に回収する。ロックは実行の終了時に解放する。",
         "epilog": "実行例:\n\n  atk run-skill --target-repo <リポジトリの絶対パス> my-skill\n  atk run-skill --args '対象: web' --timeout 7200 "
         + skill_modes.PROCESS_WI
         + "\n\ncronへ登録する例（標準出力を破棄し、失敗行だけをcronのメール通知へ渡す）:\n\n  PATH=<atkが見つかるPATH>\n  0 3 */3 * * atk run-skill --target-repo <リポジトリの絶対パス> my-skill >/dev/null",
@@ -84,7 +84,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     },
     "atk wi start-processing": {
         "summary": "AWIまたはUWIをprocessingへ移して処理中にする",
-        "description": "AWIまたはUWIをprocessingへ移して処理中にする。\n\n目的: inboxのAWIまたはUWIをprocessingへ移し、処理中であることをキュー上へ表す。他の巡回やセッションが同じ項目を重ねて処理しないようにする。\n利用場面: 選定した対象の処理を開始するとき。UWIの回答が是正または元項目での作業を求め、その回答を反映する作業を始めるとき。複数件を1回の実行で指定する。\n対象と出力: private-notesのinboxからprocessingへファイルを移動し、frontmatterの`lease`へ着手したホスト・会話・期限（6時間）を書いてcommitとpushを行う。期限は着手した会話の`atk wi list`・`atk status --pull`と、巡回が監視する統括・agents_serverで稼働中の委譲先の生存が延ばす。期限が過ぎた項目と、着手した委譲先がagents_serverの登録から消えた項目は、`atk wi list`・`atk status --pull`・巡回が経緯を本文の`## 着手の解放`へ残してinboxへ戻す。エージェント環境でprocessingの項目を採否・差し戻し・保留できるのは、着手した会話とその委譲先に限る。`--all`ではholdの項目も候補にする。エージェント環境では、成功した各項目に正式なユーザーコメント欄または回答欄があれば、欄の種類・保存本文上の1始まりの開始行・`atk wi show <ファイル名> --section ユーザーコメント`または`--section 回答`の読取方法を示す。欄が無い項目には追加しない。既読・未読は判定しない。\n前提: ファイル名で指定する対象がinboxにあること。\n復元・後始末: `atk wi return-to-inbox`でinboxへ戻す。",
+        "description": "AWIまたはUWIをprocessingへ移して処理中にする。\n\n目的: inboxのAWIまたはUWIをprocessingへ移し、処理中であることをキュー上へ表す。他の巡回やセッションが同じ項目を重ねて処理しないようにする。\n利用場面: 選定した対象の処理を開始するとき。UWIの回答が是正または元項目での作業を求め、その回答を反映する作業を始めるとき。複数件を1回の実行で指定する。\n対象と出力: private-notesのinboxからprocessingへファイルを移動し、frontmatterの`lease`へ着手したホスト・会話・期限（6時間）を書いてcommitとpushを行う。期限は着手した会話の`atk wi list`・`atk status --pull`と、巡回が監視するオーケストレーター・agents_serverで稼働中の委譲先の生存が延ばす。期限が過ぎた項目と、着手した委譲先がagents_serverの登録から消えた項目は、`atk wi list`・`atk status --pull`・巡回が経緯を本文の`## 着手の解放`へ残してinboxへ戻す。エージェント環境でprocessingの項目を採否・差し戻し・保留できるのは、着手した会話とその委譲先に限る。`--all`ではholdの項目も候補にする。エージェント環境では、成功した各項目に正式なユーザーコメント欄または回答欄があれば、欄の種類・保存本文上の1始まりの開始行・`atk wi show <ファイル名> --section ユーザーコメント`または`--section 回答`の読取方法を示す。欄が無い項目には追加しない。既読・未読は判定しない。\n前提: ファイル名で指定する対象がinboxにあること。\n復元・後始末: `atk wi return-to-inbox`でinboxへ戻す。",
         "epilog": "実行例:\n\n  atk wi start-processing <WIのファイル名>\n\n実値の取得:\n\n  atk wi list --state=all --summary-only",
     },
     "atk wi hold": {
@@ -188,54 +188,54 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
         "epilog": "実行例:\n\n  atk wi check-alerts\n  atk wi check-alerts --target-repo <リポジトリの絶対パス> --forge github",
     },
     "atk wi submit": {
-        "summary": "自己完結したWI要求を独立監督へ永続受付する",
-        "description": "WI要求を独立した投入実行へ渡す。\n\n目的: 親の終了後もWIの意味確認・保存・報告を完遂する。\n利用場面: 確定済みの要件と由来・逐語原文・証拠を投入専用セッションへ引き渡すとき。\n対象と出力: --request-fileのJSONを状態ディレクトリのwi-submitへ保存し、監督のPID世代と所有移管を確認してJSON受付票を返す。同じrequest_idの同じ入力は同じ受付へ対応し、異なる入力は拒否する。--showは受付と結果・未報告の所在を返し、実行が待機中なら`run.status`を`waiting`、`run.wait.reason`を利用上限の解除待ち（`usage_limit`。利用枠の種類、候補、解除予定、再開予定、ログの絶対パスを伴う）か排他待ち（`concurrent`）にする。--watchは実行が利用上限の解除待ち（--seenで指定した報告済みの待機を除く）に入るか、終わるまで（最大25分）待って同じ照会結果と`watch_result`（`usage_limit`、`finished`、`timeout`）を返す。--watchも--showと同じ再観測を通し、監督が消えた待機は失敗を確定して`finished`で返す。--finishは対応するrun-skill実行から要求ごとの結果を保存する。\n前提: JSONの項目は`agent-toolkit:draft-wi/references/wi-submission.md`「入力と受付票」、投入セッションの契約は`agent-toolkit:draft-wi/references/wi-submission.md`「投入セッション契約」を参照する。受付票は投入完了と区別する。\n復元・後始末: 未完了・未報告は保持し、SessionStart/SessionEndと--showで再観測する。成否不明の要求を新しいモデルへ再送しない。完了して報告同期済みの受付とログは最終更新から30日後の再観測で回収する。",
+        "summary": "自己完結したWI要求を独立したスーパーバイザーへ永続受付する",
+        "description": "WI要求を独立した投入実行へ渡す。\n\n目的: 親の終了後もWIの意味確認・保存・報告を完遂する。\n利用場面: 確定済みの要件と由来・逐語原文・証拠を投入専用セッションへ引き渡すとき。\n対象と出力: --request-fileのJSONを状態ディレクトリのwi-submitへ保存し、スーパーバイザーのPID世代と所有移管を確認してJSON受付票を返す。同じrequest_idの同じ入力は同じ受付へ対応し、異なる入力は拒否する。--showは受付と結果・未報告の所在を返し、実行が待機中なら`run.status`を`waiting`、`run.wait.reason`を利用上限の解除待ち（`usage_limit`。利用枠の種類、候補、解除予定、再開予定、ログの絶対パスを伴う）か排他待ち（`concurrent`）にする。--watchは実行が利用上限の解除待ち（--seenで指定した報告済みの待機を除く）に入るか、終わるまで（最大25分）待って同じ照会結果と`watch_result`（`usage_limit`、`finished`、`timeout`）を返す。--watchも--showと同じ再観測を通し、スーパーバイザーが消えた待機は失敗を確定して`finished`で返す。--finishは対応するrun-skill実行から要求ごとの結果を保存する。\n前提: JSONの項目は`agent-toolkit:draft-wi/references/wi-submission.md`「入力と受付票」、投入セッションの契約は`agent-toolkit:draft-wi/references/wi-submission.md`「投入セッション契約」を参照する。受付票は投入完了と区別する。\n復元・後始末: 未完了・未報告は保持し、SessionStart/SessionEndと--showで再観測する。成否不明の要求を新しいモデルへ再送しない。完了して報告同期済みの受付とログは最終更新から30日後の再観測で回収する。",
         "epilog": "受付入力: 単一の要求object、または同じtarget_repoと一意のrequest_idを持つ要求objectの非空配列。\n単一入力には単一応答、配列には入力順の応答配列を返す。同時に確定した要求は1つの配列で渡す。\n\n実行例:\n\n  atk wi submit --request-file <要求JSONの絶対パス>\n  atk wi submit --show request-1\n  atk wi submit --watch request-1\n  atk wi submit --watch request-1 --seen <run.wait.id>\n  atk wi submit --finish <結果JSONの絶対パス>\n  atk wi submit --resume request-1",
     },
     "atk wi process-loop": {
-        "summary": "process-loopの監督を起動し、稼働を照会し、統括へ伝える",
-        "description": "process-loopの監督を起動し、稼働を照会し、統括へ伝える。\n\n目的: LLMの統括セッションを監督が起動・起こし・交代・停止し、WI処理を常駐して進める。\n利用場面: 監督を起動するとき（run）、稼働を確かめるとき（status）、/interveneから統括へ伝えるとき（tell）、統括が交代を求めるとき（handoff）、統括がatkの操作を監督の会話IDで行うとき（exec）、統括が判断を記録するとき（judgment）、統括が定期の仕事の実施を記録するとき（periodic-done）、止めるとき（stop）。\n対象と出力: 各サブコマンドを参照する。\n前提: 同じOSアカウントの状態ディレクトリ`process-loop/supervisor/`を使う。\n復元・後始末: 各サブコマンドを参照する。",
+        "summary": "process-loopのスーパーバイザーを起動し、稼働を照会し、オーケストレーターへ伝える",
+        "description": "process-loopのスーパーバイザーを起動し、稼働を照会し、オーケストレーターへ伝える。\n\n目的: LLMのオーケストレーターのセッションをスーパーバイザーが起動・起こし・交代・停止し、WI処理を常駐して進める。\n利用場面: スーパーバイザーを起動するとき（run）、稼働を確かめるとき（status）、/interveneからオーケストレーターへ伝えるとき（tell）、オーケストレーターが交代を求めるとき（handoff）、オーケストレーターがatkの操作をスーパーバイザーの会話IDで行うとき（exec）、オーケストレーターが判断を記録するとき（judgment）、オーケストレーターが定期の仕事の実施を記録するとき（periodic-done）、止めるとき（stop）。\n対象と出力: 各サブコマンドを参照する。\n前提: 同じOSアカウントの状態ディレクトリ`process-loop/supervisor/`を使う。\n復元・後始末: 各サブコマンドを参照する。",
         "epilog": "実行例:\n\n  atk wi process-loop run\n  atk wi process-loop status",
     },
     "atk wi process-loop run": {
-        "summary": "process-loopの監督を前景で起動する",
-        "description": "process-loopの監督を前景で起動する。\n\n目的: 統括セッションを起動し、担当のturn終了などの契機で起こし、交代と停止を行う。\n利用場面: WI処理を常駐して進めるとき。\n対象と出力: 状態ディレクトリの`process-loop/supervisor/`に`run.lock`、稼働の記録`runner.json`、配送の読み位置と統括の会話IDの記録`state.json`（歴代の統括の一覧を含む）を書く。統括をagents_serverの委譲先として起動し、担当と統括のturn終了・`tell`の伝言・リリースの便の締切・定期の仕事（自ホストのdotfilesの更新、CI失敗とIssue・PRの確認、公開待ちと放置されたレーンの点検、キューの再判定）の期日を、統括のturnの区切りで1通にまとめて送る。定期の仕事の期日は、統括が`periodic-done`で記録した前回の実施から30分で、記録が無ければ次の起こしでまた渡す。統括が止まった時、`handoff`で交代を求めた時、配布物が更新された時、コンテキスト使用量が上限を超えた時は後任を起動する。配布物の世代が変わったら自分を起動し直す。`stop`か、統括が1時間に3回止まった時に終了コード0で終わる。\nLinuxでは設定`process_loop_service`を`true`にすると（`atk config set process_loop_service true`か`atk serve`の設定画面）、systemdのユーザーサービス`atk-process-loop.service`として常駐し、異常終了とPCの再起動の後も自動で起動する。\n前提: 同じOSアカウントで1つだけ動く。2つ目の起動は稼働中のPIDを示して終了コード0で戻る。\n復元・後始末: 終了時に`run.lock`を放す。",
+        "summary": "process-loopのスーパーバイザーを前景で起動する",
+        "description": "process-loopのスーパーバイザーを前景で起動する。\n\n目的: オーケストレーターのセッションを起動し、担当のturn終了などの契機で起こし、交代と停止を行う。\n利用場面: WI処理を常駐して進めるとき。\n対象と出力: 状態ディレクトリの`process-loop/supervisor/`に`run.lock`、稼働の記録`runner.json`、配送の読み位置とオーケストレーターの会話IDの記録`state.json`（歴代のオーケストレーターの一覧を含む）を書く。オーケストレーターをagents_serverの委譲先として起動し、担当とオーケストレーターのturn終了・`tell`の伝言・リリースの便の締切・定期の仕事（自ホストのdotfilesの更新、CI失敗とIssue・PRの確認、公開待ちと放置されたレーンの点検、キューの再判定）の期日を、オーケストレーターのturnの区切りで1通にまとめて送る。定期の仕事の期日は、オーケストレーターが`periodic-done`で記録した前回の実施から30分で、記録が無ければ次の起こしでまた渡す。オーケストレーターが止まった時、`handoff`で交代を求めた時、配布物が更新された時、コンテキスト使用量が上限を超えた時は後任を起動する。配布物の世代が変わったら自分を起動し直す。`stop`か、オーケストレーターが1時間に3回止まった時に終了コード0で終わる。\nLinuxでは設定`process_loop_service`を`true`にすると（`atk config set process_loop_service true`か`atk serve`の設定画面）、systemdのユーザーサービス`atk-process-loop.service`として常駐し、異常終了とPCの再起動の後も自動で起動する。\n前提: 同じOSアカウントで1つだけ動く。2つ目の起動は稼働中のPIDを示して終了コード0で戻る。\n復元・後始末: 終了時に`run.lock`を放す。",
         "epilog": "実行例:\n\n  atk wi process-loop run",
     },
     "atk wi process-loop status": {
-        "summary": "process-loopの監督の稼働を表示する",
-        "description": "process-loopの監督の稼働を表示する。\n\n目的: 監督（`atk wi process-loop run`）が動いているかと、今の統括を確かめる。\n利用場面: 稼働を確認するとき。\n対象と出力: `run.lock`の保持者（`runner.json`のプロセス）が生きていれば稼働中とPIDを、いなければ停止を書く。Linuxではサービス`atk-process-loop.service`の有効・稼働の状態（未設定ならその旨）、今の統括の会話IDと世代、監督の会話ID（担当・レーン・WIのリースの所有者）、監督が止まった理由（あれば）、記録の場所も書く。ファイルは変更しない。\n前提: 監督と同じ状態ディレクトリを使う。\n復元・後始末: 変更が無いため不要。",
+        "summary": "process-loopのスーパーバイザーの稼働を表示する",
+        "description": "process-loopのスーパーバイザーの稼働を表示する。\n\n目的: スーパーバイザー（`atk wi process-loop run`）が動いているかと、今のオーケストレーターを確かめる。\n利用場面: 稼働を確認するとき。\n対象と出力: `run.lock`の保持者（`runner.json`のプロセス）が生きていれば稼働中とPIDを、いなければ停止を書く。Linuxではサービス`atk-process-loop.service`の有効・稼働の状態（未設定ならその旨）、今のオーケストレーターの会話IDと世代、スーパーバイザーの会話ID（担当・レーン・WIのリースの所有者）、スーパーバイザーが止まった理由（あれば）、記録の場所も書く。ファイルは変更しない。\n前提: スーパーバイザーと同じ状態ディレクトリを使う。\n復元・後始末: 変更が無いため不要。",
         "epilog": "実行例:\n\n  atk wi process-loop status",
     },
     "atk wi process-loop tell": {
-        "summary": "統括へユーザーと合意した内容を伝える",
-        "description": "統括へユーザーと合意した内容を伝える。\n\n目的: /interveneの会話でユーザーと合意した内容を、監督の次の起こしで統括へ渡す。\n利用場面: /interveneの会話から統括へ依頼するとき。\n対象と出力: 本文を監督の受付箱`process-loop/supervisor/inbox/`へ置く。監督は統括のturnの区切りで、次の伝言に「ユーザーの指示（/intervene経由）」として含めて送り、送った後に`inbox/sent/`へ移す。監督が止まっていれば次の`run`の後に届く。委譲先（統括・担当）の会話からの実行は終了コード2で拒否する。\n前提: ユーザーが起動した会話から、ユーザーと合意した内容だけを渡す。\n復元・後始末: 送る前なら受付箱のファイルを消すと取り消せる。",
+        "summary": "オーケストレーターへユーザーと合意した内容を伝える",
+        "description": "オーケストレーターへユーザーと合意した内容を伝える。\n\n目的: /interveneの会話でユーザーと合意した内容を、スーパーバイザーの次の起こしでオーケストレーターへ渡す。\n利用場面: /interveneの会話からオーケストレーターへ依頼するとき。\n対象と出力: 本文をスーパーバイザーの受付箱`process-loop/supervisor/inbox/`へ置く。スーパーバイザーはオーケストレーターのturnの区切りで、次の伝言に「ユーザーの指示（/intervene経由）」として含めて送り、送った後に`inbox/sent/`へ移す。スーパーバイザーが止まっていれば次の`run`の後に届く。委譲先（オーケストレーター・担当）の会話からの実行は終了コード2で拒否する。\n前提: ユーザーが起動した会話から、ユーザーと合意した内容だけを渡す。\n復元・後始末: 送る前なら受付箱のファイルを消すと取り消せる。",
         "epilog": "実行例:\n\n  atk wi process-loop tell 'lane-01を打ち切る'",
     },
     "atk wi process-loop handoff": {
-        "summary": "統括が後任への交代を求める",
-        "description": "統括が後任への交代を求める。\n\n目的: 統括が作業の区切りで引き継ぎを渡し、後任へ交代する。\n利用場面: 統括がコンテキスト使用量の目安を超えたと知らされ、作業の区切りに達したとき。\n対象と出力: 引き継ぎを監督の記録`handoffs/`へ写し、交代の求めを書く。監督は統括のturnの終了で後任を起動し、後任への最初の伝言に引き継ぎの所在を添える。統括の会話以外からの実行は終了コード2で拒否する。\n前提: 統括の会話から使う。\n復元・後始末: 不要。",
+        "summary": "オーケストレーターが後任への交代を求める",
+        "description": "オーケストレーターが後任への交代を求める。\n\n目的: オーケストレーターが作業の区切りで引き継ぎを渡し、後任へ交代する。\n利用場面: オーケストレーターがコンテキスト使用量の目安を超えたと知らされ、作業の区切りに達したとき。\n対象と出力: 引き継ぎをスーパーバイザーの記録`handoffs/`へ写し、交代の求めを書く。スーパーバイザーはオーケストレーターのturnの終了で後任を起動し、後任への最初の伝言に引き継ぎの所在を添える。オーケストレーターの会話以外からの実行は終了コード2で拒否する。\n前提: オーケストレーターの会話から使う。\n復元・後始末: 不要。",
         "epilog": "実行例:\n\n  atk wi process-loop handoff --file <引き継ぎの絶対パス>",
     },
     "atk wi process-loop exec": {
-        "summary": "統括のatkの操作を監督の会話IDで実行する",
-        "description": "統括のatkの操作を監督の会話IDで実行する。\n\n目的: 担当・レーン・WIのリースの所有を監督の会話IDにそろえ、統括が交代しても所有を失わないようにする。\n利用場面: 統括が担当の起動・送信・停止、レーンとWIの状態を変える操作を行うとき。\n対象と出力: `--`の後の引数でatkを監督の会話IDを呼出元にして実行し、その出力と終了コードをそのまま返す。統括の会話以外からの実行は終了コード2で拒否する。\n前提: 統括の会話から使う。\n復元・後始末: 実行した操作に従う。",
+        "summary": "オーケストレーターのatkの操作をスーパーバイザーの会話IDで実行する",
+        "description": "オーケストレーターのatkの操作をスーパーバイザーの会話IDで実行する。\n\n目的: 担当・レーン・WIのリースの所有をスーパーバイザーの会話IDにそろえ、オーケストレーターが交代しても所有を失わないようにする。\n利用場面: オーケストレーターが担当の起動・送信・停止、レーンとWIの状態を変える操作を行うとき。\n対象と出力: `--`の後の引数でatkをスーパーバイザーの会話IDを呼出元にして実行し、その出力と終了コードをそのまま返す。オーケストレーターの会話以外からの実行は終了コード2で拒否する。\n前提: オーケストレーターの会話から使う。\n復元・後始末: 実行した操作に従う。",
         "epilog": "実行例:\n\n  atk wi process-loop exec -- agents start --arguments-file <起動引数の絶対パス>\n  atk wi process-loop exec -- lane create --repo <リポジトリ> --base-branch develop --lane lane-01 --selection-file <選定YAML>",
     },
     "atk wi process-loop judgment": {
-        "summary": "統括画面に載せる判断を記録・取消する",
-        "description": "現在の統括が、レーンを増やさない理由または判断が要る打ち手を記録する。\n\n目的: 統括の判断を統括画面でユーザーが読めるようにする。\n利用場面: 統括がレーンを増やさないと決めたときと、ユーザーの判断が要る打ち手を示すとき。\n対象と出力: process-loopの状態ディレクトリの`judgment.json`の指定した欄を、500文字以内の本文で置き換える。`lane-reason`には記録時点のレーン一覧も残す。\n前提: 現在の統括の会話から実行する。他の会話からは失敗し、記録を変えない。\n復元・後始末: `--clear`で同じ欄の記録を取り消す。",
+        "summary": "process-loop画面に載せる判断を記録・取消する",
+        "description": "現在のオーケストレーターが、レーンを増やさない理由または判断が要る打ち手を記録する。\n\n目的: オーケストレーターの判断をprocess-loop画面でユーザーが読めるようにする。\n利用場面: オーケストレーターがレーンを増やさないと決めたときと、ユーザーの判断が要る打ち手を示すとき。\n対象と出力: process-loopの状態ディレクトリの`judgment.json`の指定した欄を、500文字以内の本文で置き換える。`lane-reason`には記録時点のレーン一覧も残す。\n前提: 現在のオーケストレーターの会話から実行する。他の会話からは失敗し、記録を変えない。\n復元・後始末: `--clear`で同じ欄の記録を取り消す。",
         "epilog": "実行例:\n\n  atk wi process-loop judgment lane-reason --text '変更範囲が重なる'\n"
         "  atk wi process-loop judgment action --clear",
     },
     "atk wi process-loop periodic-done": {
-        "summary": "統括が済ませた定期の仕事を記録する",
-        "description": "現在の統括が、監督から期日として渡された定期の仕事を済ませたことを記録する。\n\n目的: 監督が仕事ごとの前回の実施から次の期日を数え、作業が続く間も定期の仕事を期日どおりに渡せるようにする。\n利用場面: 統括が`dotfiles-update`（自ホストのdotfilesの更新）・`alerts`（CI失敗とIssue・PRの確認）・`publication`（公開待ちと放置されたレーンの点検）・`queue`（キューの再判定）を済ませたとき。\n対象と出力: process-loopの状態ディレクトリの`periodic.json`へ、指定した仕事ごとに今の時刻を書く。監督は次の起こしからこの時刻の30分後まで、その仕事を伝言に入れない。\n前提: 現在の統括の会話から実行する。他の会話からは失敗し、記録を変えない。\n復元・後始末: 不要。記録しなければ監督は次の起こしで同じ仕事を再び渡す。",
+        "summary": "オーケストレーターが済ませた定期の仕事を記録する",
+        "description": "現在のオーケストレーターが、スーパーバイザーから期日として渡された定期の仕事を済ませたことを記録する。\n\n目的: スーパーバイザーが仕事ごとの前回の実施から次の期日を数え、作業が続く間も定期の仕事を期日どおりに渡せるようにする。\n利用場面: オーケストレーターが`dotfiles-update`（自ホストのdotfilesの更新）・`alerts`（CI失敗とIssue・PRの確認）・`publication`（公開待ちと放置されたレーンの点検）・`queue`（キューの再判定）を済ませたとき。\n対象と出力: process-loopの状態ディレクトリの`periodic.json`へ、指定した仕事ごとに今の時刻を書く。スーパーバイザーは次の起こしからこの時刻の30分後まで、その仕事を伝言に入れない。\n前提: 現在のオーケストレーターの会話から実行する。他の会話からは失敗し、記録を変えない。\n復元・後始末: 不要。記録しなければスーパーバイザーは次の起こしで同じ仕事を再び渡す。",
         "epilog": "実行例:\n\n  atk wi process-loop periodic-done alerts\n  atk wi process-loop periodic-done dotfiles-update queue",
     },
     "atk wi process-loop stop": {
-        "summary": "process-loopの監督と統括を止める",
-        "description": "process-loopの監督と統括を止める。\n\n目的: 統括を区切りで止め、監督も終える。担当とリースは残り、次のrunで続く。\n利用場面: WI処理の常駐を止めるとき。\n対象と出力: 停止の求めを書く。監督は統括のturnの区切りで止まる。監督が止まっていれば何もせず終了コード0で終わる。サービスとして常駐させている場合、サービスは有効のまま残り、PCの再起動後に再び起動する。\n前提: 監督と同じ状態ディレクトリを使う。\n復元・後始末: 次の`atk wi process-loop run`で再開する。サービスは`systemctl --user start atk-process-loop.service`か、設定`process_loop_service`の`true`の再保存で再開する。",
+        "summary": "process-loopのスーパーバイザーとオーケストレーターを止める",
+        "description": "process-loopのスーパーバイザーとオーケストレーターを止める。\n\n目的: オーケストレーターを区切りで止め、スーパーバイザーも終える。担当とリースは残り、次のrunで続く。\n利用場面: WI処理の常駐を止めるとき。\n対象と出力: 停止の求めを書く。スーパーバイザーはオーケストレーターのturnの区切りで止まる。スーパーバイザーが止まっていれば何もせず終了コード0で終わる。サービスとして常駐させている場合、サービスは有効のまま残り、PCの再起動後に再び起動する。\n前提: スーパーバイザーと同じ状態ディレクトリを使う。\n復元・後始末: 次の`atk wi process-loop run`で再開する。サービスは`systemctl --user start atk-process-loop.service`か、設定`process_loop_service`の`true`の再保存で再開する。",
         "epilog": "実行例:\n\n  atk wi process-loop stop",
     },
     "atk wi-processing-lists": {
@@ -317,7 +317,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     },
     "atk lane report": {
         "summary": "レーン担当が相の区切りの報告を検証して保存する",
-        "description": "レーン担当が相の区切りの報告を検証して保存する。\n\n目的: process-loop（`atk wi process-loop run`）の統括がレーンを検収する根拠を、担当の会話の終わり方に依らないファイルで受け取る。\n利用場面: 統括が起動したレーン担当が、計画の準備（plan_ready）、統合準備（integration_ready）、統合の完了（integrated）、続行できない時（blocked）の区切りに達したとき。返却やturnの終了より先に保存する。\n対象と出力: --fileのJSONを報告の形（`--schema`）で検証し、Gitの事実（`head`がレーンのbranchの先端であること、integratedでは`integrated_head`を統合先branchが含み、所有登録の統合が`atk lane integrate`で完了していること）と、相ごとの必須欄（integration_readyのreviewとverification、integratedのintegrated_head、blockedのblocker）を確かめてから、所有登録と同じディレクトリの`reports/`へ1件のファイルとして保存する。保存したパスをJSONで返す。形と事実の誤りは項目ごとの理由を示して終了1で、何も保存しない。所有登録と報告のファイルを読めない時は終了2。\n前提: --recordは`atk lane create`が返した所有登録の絶対パス。\n復元・後始末: 保存した報告は統括が読む。報告は所有登録とともに`atk lane delete`の回収に従う。",
+        "description": "レーン担当が相の区切りの報告を検証して保存する。\n\n目的: process-loop（`atk wi process-loop run`）のオーケストレーターがレーンを検収する根拠を、担当の会話の終わり方に依らないファイルで受け取る。\n利用場面: オーケストレーターが起動したレーン担当が、計画の準備（plan_ready）、統合準備（integration_ready）、統合の完了（integrated）、続行できない時（blocked）の区切りに達したとき。返却やturnの終了より先に保存する。\n対象と出力: --fileのJSONを報告の形（`--schema`）で検証し、Gitの事実（`head`がレーンのbranchの先端であること、integratedでは`integrated_head`を統合先branchが含み、所有登録の統合が`atk lane integrate`で完了していること）と、相ごとの必須欄（integration_readyのreviewとverification、integratedのintegrated_head、blockedのblocker）を確かめてから、所有登録と同じディレクトリの`reports/`へ1件のファイルとして保存する。保存したパスをJSONで返す。形と事実の誤りは項目ごとの理由を示して終了1で、何も保存しない。所有登録と報告のファイルを読めない時は終了2。\n前提: --recordは`atk lane create`が返した所有登録の絶対パス。\n復元・後始末: 保存した報告はオーケストレーターが読む。報告は所有登録とともに`atk lane delete`の回収に従う。",
         "epilog": "実行例:\n\n  atk lane report --record <所有登録の絶対パス> --schema\n  atk lane report --record <所有登録の絶対パス> --file <報告のJSONの絶対パス>",
     },
     "atk review-table": {

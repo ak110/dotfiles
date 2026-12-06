@@ -1,7 +1,8 @@
-"""担当と統括のturnの終了をagents_serverの待機記録へ案内させる`atk agents wait`の子。  pyfltr: allow-comment
+"""担当とオーケストレーターのturnの終了をagents_serverの待機記録へ案内させる`atk agents wait`の子。  pyfltr: allow-comment
 
-監督は統括がいる間`atk agents wait`を子として動かし続け、案内された終了を待機記録から読む（読み位置は監督の`state.json`）。
-agents_serverの状態は統括を起こすきっかけで、完了の根拠にはしない（完了はレーンの報告とGitの事実で判定する）。
+スーパーバイザーはオーケストレーターがいる間`atk agents wait`を子として動かし続け、
+案内された終了を待機記録から読む（読み位置はスーパーバイザーの`state.json`）。
+agents_serverの状態はオーケストレーターを起こすきっかけで、完了の根拠にはしない（完了はレーンの報告とGitの事実で判定する）。
 """
 
 from __future__ import annotations

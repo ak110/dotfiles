@@ -89,7 +89,10 @@ def boundary_notice(session_id: str, payload: dict, environ: Mapping[str, str] |
 
 
 def _is_orchestrator(payload: dict) -> bool:
-    """process-loopの統括か。監督は統括を自分の記録の中の作業ディレクトリで起動する。  pyfltr: allow-comment"""
+    """process-loopのオーケストレーターか。  pyfltr: allow-comment
+
+    スーパーバイザーはオーケストレーターを自分の記録の中の作業ディレクトリで起動する。
+    """
     cwd = payload.get("cwd")
     if not isinstance(cwd, str) or not cwd:
         return False

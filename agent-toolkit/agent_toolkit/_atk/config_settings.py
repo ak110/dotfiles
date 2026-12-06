@@ -444,7 +444,7 @@ _SETTING_DESCRIPTIONS = {
     "review_fast_model": "一括置換後レビューを担当するモデル候補",
     "chores_model": "補助作業を担当するモデル候補",
     "chores_fast_model": "軽量な補助作業を担当するモデル候補",
-    "orchestrate_model": "統括とrun-skillを担当するモデル候補",
+    "orchestrate_model": "オーケストレーターとrun-skillを担当するモデル候補",
     "write_model": "文書執筆を担当するモデル候補",
     "codex_fast_mode": "Codexの高速モード（autoは契約と提供期間で判定）",
     "codex_payg_provider": "Codexの従量課金用provider ID",

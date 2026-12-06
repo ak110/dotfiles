@@ -1,4 +1,4 @@
-"""process-loopの監督が統括を起こすリリースの便の締切の算出。  pyfltr: allow-comment
+"""process-loopのスーパーバイザーがオーケストレーターを起こすリリースの便の締切の算出。  pyfltr: allow-comment
 
 便は壁時計の定時に置き、締切までに統合した変更だけを載せる。
 """

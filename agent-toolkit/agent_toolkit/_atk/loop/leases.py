@@ -1,9 +1,11 @@
-"""監督の会話IDで着手したWIのリースを、監督が動いている間だけ延長する。  pyfltr: allow-comment
+"""スーパーバイザーの会話IDで着手したWIのリースを、スーパーバイザーが動いている間だけ延長する。  pyfltr: allow-comment
 
-統括は`atk wi process-loop exec`でWIへ着手するので、リースの会話は監督の会話ID（`supervisor_id`）になる。
-リースは照会した会話自身の`atk wi list`が延長するが、監督の会話IDで照会する主体は監督のほかに無い。
-そこで監督の常駐ループが、`atk wi list`と同じ点検（`lease.reconcile`）を監督の会話IDを照会者として定期的に行う。
-監督が止まれば延長されず、最後の延長から`lease.TTL`で期限に達し、その後の点検でinboxへ戻る。
+オーケストレーターは`atk wi process-loop exec`でWIへ着手するので、
+リースの会話はスーパーバイザーの会話ID（`supervisor_id`）になる。
+リースは照会した会話自身の`atk wi list`が延長するが、スーパーバイザーの会話IDで照会する主体はスーパーバイザーのほかに無い。
+そこでスーパーバイザーの常駐ループが、`atk wi list`と同じ点検（`lease.reconcile`）を、
+スーパーバイザーの会話IDを照会者として定期的に行う。
+スーパーバイザーが止まれば延長されず、最後の延長から`lease.TTL`で期限に達し、その後の点検でinboxへ戻る。
 """
 
 from __future__ import annotations
@@ -23,7 +25,7 @@ pyfltr: allow-comment
 
 
 def renew(supervisor_id: str, now: datetime.datetime, notes: pathlib.Path | None = None) -> lease.Result | None:
-    """監督の会話IDを照会者として点検し、結果を返す。
+    """スーパーバイザーの会話IDを照会者として点検し、結果を返す。
 
     private-notesが無いか点検できなければ`None`を返す。  pyfltr: allow-comment
     """

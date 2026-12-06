@@ -52,7 +52,7 @@ hookによるチェックを置くかは、QCDでhookの費用と防ぐ手戻り
 | `review_receipt.py` | 受領の支援、warn | レビュー結果の受領で案内した規範を読んだ証拠を、指摘の採否や報告の前に確かめる |
 | `completion_guidance.py` | 関連操作の支援 | `implement`で保留を解いた直後と、`add-awi-by-user`・`process-user-comments`でWIを保存・更新した直後に完了報告の残りの工程を案内し、未保存の原稿、未処理の是正、書式と自動終了の抜けを防ぐ |
 | `uwi_completion.py`（`posttooluse.py`から呼ぶ） | 観測・配送 | この会話が投入したUWIへのユーザーの回答を知らせ、回答を待つ工程が見落とさずに再開できるようにする |
-| `process_wi_notifications.py` | 観測・配送 | 巡回の開始時集合と取り込んだWIを比べ、未通知の新着と回答を統括へ届けて見落としを防ぐ |
+| `process_wi_notifications.py` | 観測・配送 | 巡回の開始時集合と取り込んだWIを比べ、未通知の新着と回答をオーケストレーターへ届けて見落としを防ぐ |
 | `precompact.py` | 費用の支援 | 原本記録から復元できる会話では、圧縮の要約を復元の案内中心に短くするよう求める |
 | `git_commit_msg.py` | warn | Gitで直接作ったcommitの本文もツール経由と同じ規則で検査し、書式とWIとの対応の誤りを公開前に直せるようにする。既存のGit hookを先に実行する |
 | `permissionrequest.py` | 権限応答 | Claude Codeの設定済みの自動許可を返す。新たな遮断・反復通知を持たない |

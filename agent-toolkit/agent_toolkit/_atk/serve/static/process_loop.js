@@ -2,10 +2,10 @@ import {BASE_PATH, formatDisplayTime, recordUpdateSuccess, recoverRead, setDispl
 import {renderSessionEvent} from "./session_event.js";
 import {registerScreen} from "./shell.js";
 
-// 統括画面。歴代の統括の発話を古い順に並べ、初回は最新のページを最下部から見せ、上へ読み進めた時に古いページを足す。  // pyfltr: allow-comment
+// process-loop画面。歴代のオーケストレーターの発話を古い順に並べ、初回は最新のページを最下部から見せ、上へ読み進めた時に古いページを足す。  // pyfltr: allow-comment
 const SCREEN = "process-loop";
 const PAGE_SIZE = 200;
-// 統括は画面の外で発話を足すため、画面を開いている間は最新の発話をこの間隔で読み足す。  // pyfltr: allow-comment
+// オーケストレーターは画面の外で発話を足すため、画面を開いている間は最新の発話をこの間隔で読み足す。  // pyfltr: allow-comment
 const REFRESH_MS = 10_000;
 const REFRESH_SIZE = 50;
 const FOLLOW_TAIL_PX = 48;
@@ -53,7 +53,7 @@ function displayStatus(data) {
   }
   const actions = Object.entries(data.actions).flatMap(([name, active]) =>
     active == null ? [`${name}：${UNKNOWN}`] : active ? [name] : []);
-  if (!data.judgment_known) actions.push(`統括の判断：${UNKNOWN}`);
+  if (!data.judgment_known) actions.push(`オーケストレーターの判断：${UNKNOWN}`);
   if (data.judgment) actions.push(`${data.judgment.text}（${formatDisplayTime(data.judgment.at * 1000)}）`);
   rows.push(["要打ち手", actions.join("、") || "なし"]);
   statusValues.replaceChildren(...rows.flatMap(([label, value]) => {
@@ -70,7 +70,7 @@ async function refreshStatus() {
   statusPending = true;
   try {
     const response = await recoverRead(SCREEN, `${BASE_PATH}/api/process-loop/status`);
-    if (!response.ok) throw new Error(`統括の状況を取得できません（HTTP ${response.status}）。`);
+    if (!response.ok) throw new Error(`オーケストレーターの状況を取得できません（HTTP ${response.status}）。`);
     const data = await response.json();
     if (data.at !== statusAt) {
       displayStatus(data);
@@ -90,7 +90,7 @@ async function fetchPage(cursor, limit = PAGE_SIZE) {
   const response = await recoverRead(SCREEN, `${BASE_PATH}/api/process-loop/transcript?${query}`);
   if (!response.ok) {
     const body = await response.json().catch(() => null);
-    throw new Error(body?.error ?? `統括の発話を取得できません（HTTP ${response.status}）。`);
+    throw new Error(body?.error ?? `オーケストレーターの発話を取得できません（HTTP ${response.status}）。`);
   }
   return response.json();
 }
@@ -120,7 +120,7 @@ async function loadLatest() {
     if (!page.events.length) {
       const empty = document.createElement("p");
       empty.className = "empty-state";
-      empty.textContent = "統括の発話はまだありません。";
+      empty.textContent = "オーケストレーターの発話はまだありません。";
       transcript.append(empty);
     }
     showPage(page);

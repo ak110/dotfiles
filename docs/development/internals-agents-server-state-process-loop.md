@@ -5,7 +5,7 @@
 | 共有状態 | 基準となる保持先 | 読む主体 | 更新できる主体 |
 | --- | --- | --- | --- |
 | ホストsessionの活動記録（`session-activity/`配下の会話別記録） | `session-activity/`配下 | `_common/session_activity.py` | 保存先、作成・更新・削除の主体と契機は`docs/development/internals-session-state-activity.md`が定める |
-| 独立したWI投入の受付・移管票・実行結果 | `wi-submit/requests/<request_id>.json`と`wi-submit/runs/<run_id>/` | `atk wi submit --show`、既存SessionStart/SessionEndの再観測、process-loopの対象別結果の受付票検証 | `_atk/wi/submit.py`。自己完結した要求を原子的に保存し、独立監督のPID世代と所有移管、finishの要求別処置、run-skillの報告同期を対応付ける。未完了・未報告を保持し、完了・同期済みだけを30日後に回収する。製品worktree・process-loopの所有を引き継がない |
+| 独立したWI投入の受付・移管票・実行結果 | `wi-submit/requests/<request_id>.json`と`wi-submit/runs/<run_id>/` | `atk wi submit --show`、既存SessionStart/SessionEndの再観測、process-loopの対象別結果の受付票検証 | `_atk/wi/submit.py`。自己完結した要求を原子的に保存し、独立したスーパーバイザーのPID世代と所有移管、finishの要求別処置、run-skillの報告同期を対応付ける。未完了・未報告を保持し、完了・同期済みだけを30日後に回収する。製品worktree・process-loopの所有を引き継がない |
 | Git統合と計画保存・WI終了の進行 | `lanes/<所有session>/<lane>.json`の`integration`セクション | `atk lane integrate`、および回収可否の判定処理 | `_atk/lane.py`。Git統合の進行状況と成功した最終化処理の記録を保存し、失敗時には残りの工程のみを再開できるようにする。最終化処理の最初のステップを開始する前に確定値（統合後HEADの短縮OID、完了時刻、レーン稼働秒数）を生成して統合状態へ保存し、最初に受け付けた`lane_started_at`を登録の最上位へ保存する（再開時に再生成しない）。すべての最終化処理と、対象ファイル群および統合状態の整合性確認が成功した段階で統合完了を記録する。rebase対応表はmanaged-temp内に保存され、レーン回収後も同一の保持期限内であれば参照できる |
 | 計画の保存と同期の照合 | レーンの統合記録にある`plan_saves`と、同レーンの統合ディレクトリ内の`plan-saves/` | `atk lane integrate`の再開 | 統合CLIが入力とその保存操作を記録し、子の`wi-processing-lists commit`が保存先・本体と付属記録の指紋・ローカルcommitを記録する。再開時は保存証拠とprivate-notesのローカル・リモートを照合する。証拠はレーンの実行記録とともに回収する |
 
@@ -18,19 +18,19 @@ MCPサーバーの`SessionState`やセッション登録簿自体の更新は、
 回収された結果データは専用worktree外のmanaged-tempへ保存され、既存の保持期限ポリシーに従って破棄される。
 なお、未解決のリソース登録は破棄せず保持し、回収処理が削除するのは解決済みのレーン登録のみとする。
 
-## process-loopの監督
+## process-loopのスーパーバイザー
 
-`atk wi process-loop run`の監督の記録は、state_dirの`process-loop/supervisor/`に置く。
-書き手は監督の1プロセスだけで、`run.lock`をプロセスの寿命の間保持する。
-設計は[LLM統括へのprocess-loopの作り直しの設計記録](design-process-loop-llm-orchestrator.md)にある。
+`atk wi process-loop run`のスーパーバイザーの記録は、state_dirの`process-loop/supervisor/`に置く。
+書き手はスーパーバイザーの1プロセスだけで、`run.lock`をプロセスの寿命の間保持する。
+設計は[LLMのオーケストレーターへのprocess-loopの作り直しの設計記録](design-process-loop-llm-orchestrator.md)にある。
 旧スケジューラーの記録（`process-loop/`直下の`events.jsonl`など）は読まない。
 
 | 状態 | 保存先 | 読む主体と更新する主体・寿命 |
 | --- | --- | --- |
-| 稼働の記録 | `runner.json`、`run.lock` | 監督が起動時にPIDとプロセス識別を書く。`status`はプロセス識別の生存で稼働を判定し、`run.lock`は取らない |
-| 監督の会話ID・今の統括・未配送の伝言 | `state.json` | 監督だけが書く。待機記録から取り込んだ位置（`ingested`）、安定したIDを持つ未配送の項目（`pending`。担当の終了とユーザーの伝言）、交代の求め、起動の試行番号と失敗とみなした試行（`abandoned`）、歴代の統括の一覧（`orchestrators`。世代、会話ID、開始の時刻、理由、前任）を持つ。歴代の一覧は採用と同じ1回の保存で書き、統括画面が読む。項目は統括の受理が確定した時だけ消し、重複して届くことはある。`status`・`handoff`・`exec`が今の統括を読む |
-| 担当の終了の本文の写し | `events/<連番>.md` | 監督が待機記録の行を取り込む時に写す。待機記録が畳まれた後も統括が本文を読める |
-| ユーザーの伝言 | `inbox/*.json`、送った後は`inbox/sent/` | `tell`が1件1ファイルで書き、監督が統括へ送った後に移す |
-| 交代の求めと引き継ぎ | `handoff.json`、`handoffs/<統括の会話ID>.md` | 統括の`handoff`が書き、監督が後任を起動した後に消す。引き継ぎのファイルは残し、後任への伝言に所在を添える |
-| 停止の求め・止まった理由 | `stop.json`、`stopped.json` | `stop`が求めを書き、監督が止まる時に消す。統括が1時間に3回止まった時は監督が理由を書き、`status`が示す |
-| 統括の起動の要求 | `launch/`、統括の作業契約`work/contract.md` | 監督が要求IDで1回だけ起動する記録（`launches.py`）。統括の作業ディレクトリは`work/` |
+| 稼働の記録 | `runner.json`、`run.lock` | スーパーバイザーが起動時にPIDとプロセス識別を書く。`status`はプロセス識別の生存で稼働を判定し、`run.lock`は取らない |
+| スーパーバイザーの会話ID・今のオーケストレーター・未配送の伝言 | `state.json` | スーパーバイザーだけが書く。待機記録から取り込んだ位置（`ingested`）、安定したIDを持つ未配送の項目（`pending`。担当の終了とユーザーの伝言）、交代の求め、起動の試行番号と失敗とみなした試行（`abandoned`）、歴代のオーケストレーターの一覧（`orchestrators`。世代、会話ID、開始の時刻、理由、前任）を持つ。歴代の一覧は採用と同じ1回の保存で書き、process-loop画面が読む。項目はオーケストレーターの受理が確定した時だけ消し、重複して届くことはある。`status`・`handoff`・`exec`が今のオーケストレーターを読む |
+| 担当の終了の本文の写し | `events/<連番>.md` | スーパーバイザーが待機記録の行を取り込む時に写す。待機記録が畳まれた後もオーケストレーターが本文を読める |
+| ユーザーの伝言 | `inbox/*.json`、送った後は`inbox/sent/` | `tell`が1件1ファイルで書き、スーパーバイザーがオーケストレーターへ送った後に移す |
+| 交代の求めと引き継ぎ | `handoff.json`、`handoffs/<オーケストレーターの会話ID>.md` | オーケストレーターの`handoff`が書き、スーパーバイザーが後任を起動した後に消す。引き継ぎのファイルは残し、後任への伝言に所在を添える |
+| 停止の求め・止まった理由 | `stop.json`、`stopped.json` | `stop`が求めを書き、スーパーバイザーが止まる時に消す。オーケストレーターが1時間に3回止まった時はスーパーバイザーが理由を書き、`status`が示す |
+| オーケストレーターの起動の要求 | `launch/`、オーケストレーターの作業契約`work/contract.md` | スーパーバイザーが要求IDで1回だけ起動する記録（`launches.py`）。オーケストレーターの作業ディレクトリは`work/` |

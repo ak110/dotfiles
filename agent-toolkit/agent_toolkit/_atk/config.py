@@ -96,7 +96,8 @@ def save_mutable_settings(updates: dict[str, str]) -> bool:
     key = _config_settings.PROCESS_LOOP_SERVICE_SETTING
     if key in updates:
         # サービスを先にそろえ、失敗したら設定を保存しない。保存に失敗したらサービスを戻す。  # pyfltr: allow-comment
-        # loop.serviceは監督の部品を読み、監督の部品はこのモジュールを読むため、使う時だけ読み込む。  # pyfltr: allow-comment
+        # loop.serviceはスーパーバイザーの部品を読み、その部品はこのモジュールを読む。  # pyfltr: allow-comment
+        # 循環を避けるため、使う時だけ読み込む。  # pyfltr: allow-comment
         from agent_toolkit._atk.loop import service as _loop_service  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
 
         _config_settings.validate_mutable_setting(key, updates[key])

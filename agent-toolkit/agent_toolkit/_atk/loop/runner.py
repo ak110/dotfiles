@@ -1,11 +1,11 @@
-"""process-loopの監督（`atk wi process-loop run`）の常駐プロセス。  pyfltr: allow-comment
+"""process-loopのスーパーバイザー（`atk wi process-loop run`）の常駐プロセス。  pyfltr: allow-comment
 
-監督は統括セッションの起動・起こし・交代・停止を担う（設計は`docs/development/design-process-loop-llm-orchestrator.md`）。
+スーパーバイザーはオーケストレーターのセッションの起動・起こし・交代・停止を担う（設計は`docs/development/design-process-loop-llm-orchestrator.md`）。
 記録は状態領域の`process-loop/supervisor/`に置き、旧スケジューラーの記録（`process-loop/`直下）は読まない。
 `run.lock`をプロセスの寿命の間保持し、2つ目の起動は稼働中のPIDを示して終了0で戻る。
 稼働の照会（`is_running`）は`run.lock`を取らず、`runner.json`のプロセス識別が生きているかで答える。
 照会が一瞬でもロックを取ると、その間の起動が稼働中と誤認して何もせずに終わるためである。
-配布物の世代が変わったら`os.execv`で自分を起動し直す。監督の状態はファイルだけにあるので、どの時点でも起動し直せる。
+配布物の世代が変わったら`os.execv`で自分を起動し直す。スーパーバイザーの状態はファイルだけにあるので、どの時点でも起動し直せる。
 POSIXでは起動し直し先をuvを経由しない起動器（`scripts/launch.py`）にし、同じPIDのまま新しい世代の依存環境のPythonへ置き換わる。
 通常のランチャー（`scripts/atk`）は`uv run`を親として残すため、起動し直しのたびにuvが入れ子で増えるからである。
 """
@@ -40,7 +40,7 @@ _ROOT = children.PLUGIN_ROOT
 _RESTART_LOCK_SECONDS = 30.0
 _TICK_SECONDS = 2.0
 _CHECK_SECONDS = 30.0
-"""契機が無い時に統括の状態を照会する間隔。照会は`atk`の子を起動するので毎回は行わない。  pyfltr: allow-comment"""
+"""契機が無い時にオーケストレーターの状態を照会する間隔。照会は`atk`の子を起動するので毎回は行わない。  pyfltr: allow-comment"""
 _GENERATION_SECONDS = 120.0
 
 
@@ -115,7 +115,10 @@ def release_inherited_locks(fd_directory: pathlib.Path = pathlib.Path("/proc/sel
 
 
 class AgentsOperations:
-    """監督の操作をatkの子で行う。呼出元の会話は監督の会話ID（`supervisor_id`）にする。  pyfltr: allow-comment"""
+    """スーパーバイザーの操作をatkの子で行う。  pyfltr: allow-comment
+
+    呼出元の会話はスーパーバイザーの会話ID（`supervisor_id`）にする。
+    """
 
     def __init__(self, directory: pathlib.Path) -> None:
         self.directory = directory
@@ -135,18 +138,18 @@ class AgentsOperations:
             )
             ok, detail = children.outcome(result)
             if not ok:
-                print(f"前任の統括を{command}できない: {detail}", flush=True)
+                print(f"前任のオーケストレーターを{command}できない: {detail}", flush=True)
 
     def info(self, session_id: str) -> sv.SessionInfo:
         try:
             result = children.atk(["agents", "show", session_id], session_id=self.supervisor_id, timeout=60)
         except (OSError, subprocess.SubprocessError) as error:
-            print(f"統括の状態を照会できない: {error}", flush=True)
+            print(f"オーケストレーターの状態を照会できない: {error}", flush=True)
             return sv.SessionInfo(sv.UNREACHABLE)
         if result.returncode != 0:
             if sessions.UNKNOWN in result.stdout + result.stderr:
                 return sv.SessionInfo(None)
-            print(f"統括の状態を照会できない: {children.tail(result, 300)}", flush=True)
+            print(f"オーケストレーターの状態を照会できない: {children.tail(result, 300)}", flush=True)
             return sv.SessionInfo(sv.UNREACHABLE)
         try:
             value = children.json_output(result)
@@ -171,7 +174,7 @@ class AgentsOperations:
         )
         ok, detail = children.outcome(result)
         if not ok:
-            print(f"統括へ送れない: {detail}", flush=True)
+            print(f"オーケストレーターへ送れない: {detail}", flush=True)
             return None
         try:
             delivery = children.json_output(result).get("delivery")
@@ -220,7 +223,7 @@ def run() -> int:
         lock.acquire(timeout=_RESTART_LOCK_SECONDS if restarted else 0)
     except Timeout:
         pid = (read_heartbeat(directory) or {}).get("pid", "不明")
-        outcome.report_success(f"監督は稼働中（PID {pid}）のため、この起動は何もしない")
+        outcome.report_success(f"スーパーバイザーは稼働中（PID {pid}）のため、この起動は何もしない")
         return 0
     try:
         code, restart = _Loop(directory).run()
@@ -240,7 +243,8 @@ class _Loop:
         self.ops = AgentsOperations(directory)
         self.supervisor = sv.Supervisor(directory, self.ops)
         self.ops.supervisor_id = self.supervisor.supervisor_id
-        # 統括と担当はどちらも監督の会話IDを呼出元に起動するので、1つの待機で両方のturn終了を受け取る。  # pyfltr: allow-comment
+        # オーケストレーターと担当はスーパーバイザーの会話IDを呼出元に起動する。  # pyfltr: allow-comment
+        # そのため1つの待機で両方のturn終了を受け取る。  # pyfltr: allow-comment
         self.waiter = sessions.Waiter(directory / "wait.log")
         self.stopping = False
 
@@ -256,7 +260,7 @@ class _Loop:
                 signal.signal(getattr(signal, name), self._signal)
         children.ensure_service(self.supervisor.supervisor_id)
         current = generation(_ROOT)
-        print(f"監督を起動した（{current}、記録 {self.directory}）", flush=True)
+        print(f"スーパーバイザーを起動した（{current}、記録 {self.directory}）", flush=True)
         last_check = 0.0
         last_generation = time.monotonic()
         last_leases: float | None = None
@@ -270,7 +274,7 @@ class _Loop:
                 if woke or self._requested() or now - last_check >= _CHECK_SECONDS:
                     last_check = now
                     if self.supervisor.step(time.time(), current) == "stop":
-                        print("監督を止める", flush=True)
+                        print("スーパーバイザーを止める", flush=True)
                         return 0, False
                 if now - last_generation >= _GENERATION_SECONDS:
                     last_generation = now
@@ -284,7 +288,8 @@ class _Loop:
             self.waiter.close()
 
     def _renew_leases(self) -> None:
-        # 監督の会話IDが持つリースを延長する。結果は監督の記録へ残す（失敗の警告はreconcileが出す）。  # pyfltr: allow-comment
+        # スーパーバイザーの会話IDが持つリースを延長する。  # pyfltr: allow-comment
+        # 結果はスーパーバイザーの記録へ残す（失敗の警告はreconcileが出す）。  # pyfltr: allow-comment
         result = leases.renew(self.supervisor.supervisor_id, datetime.datetime.now(datetime.UTC))
         if result is not None and result.renewed:
             print(f"WIのリースを延長した: {', '.join(result.renewed)}", flush=True)

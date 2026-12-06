@@ -306,7 +306,7 @@ def serve_agent_listing(include_terminated: bool) -> list[dict[str, Any]]:
 def _dispatch_wi(invocation: _Invocation) -> int:
     args = invocation.args
     if args.wi_subcommand == "process-loop" and args.process_loop_subcommand == "run":
-        # 監督が使うagents_serverの起動と待機記録は、両方の層をimportできる起動層で渡す。  # pyfltr: allow-comment
+        # スーパーバイザーが使うagents_serverの起動と待機記録は、両方の層をimportできる起動層で渡す。  # pyfltr: allow-comment
         server = _loop_children.AgentsServer(
             ensure=lambda caller: _service_forward.ensure_service(caller, _loop_children.PLUGIN_ROOT),
             journal=lambda root: _wait_journal.entries(_wait_journal.journal_path(root)),

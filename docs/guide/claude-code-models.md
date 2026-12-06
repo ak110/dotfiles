@@ -146,8 +146,8 @@ READMEや利用ガイドなどで日本語の節を追加するか、節単位�
 `atk serve`の設定画面の「工程別モデル」でも、各エンジン順を開くと、工程ごとに今と適用後の候補の並びを見比べて適用できる（変更が入る工程に印が付く）。
 
 普段は`codex-balanced`（初期値と同じ）を使い、Claudeやagyの利用枠の偏りに合わせて他のエンジン順を選ぶ。
-`codex-balanced`は統括の判断（`orchestrate`）と実装（`execute`）ではClaudeを先頭に、レビュー（`review`・`review_fast`）と雑務（`chores`・`chores_fast`）ではCodexを先頭に置く。
-最近のCodexは手を抜く癖と作り込みすぎる癖があり、統括の判断と実装を任せられないためである。
+`codex-balanced`はオーケストレーターの判断（`orchestrate`）と実装（`execute`）ではClaudeを先頭に、レビュー（`review`・`review_fast`）と雑務（`chores`・`chores_fast`）ではCodexを先頭に置く。
+最近のCodexは手を抜く癖と作り込みすぎる癖があり、オーケストレーターの判断と実装を任せられないためである。
 レビューと雑務は1回で終わり目的がはっきりしているため、Codexに向く。
 `execute`は次のレーンから、`orchestrate`は担当が起動し直した時から有効である。
 

@@ -120,13 +120,13 @@ async def test_known_subscription_exhaustion_obeys_wait_policy_before_start(
 
 @pytest.mark.asyncio
 async def test_orchestrator_role_uses_its_order_and_does_not_switch_on_failure(monkeypatch, tmp_path, provider_environment):
-    """統括担当は統括担当の使用順で起動し、利用上限などの失敗では会話の中で次の候補へ切り替えない。"""
+    """オーケストレーターはオーケストレーターの使用順で起動し、利用上限などの失敗では会話の中で次の候補へ切り替えない。"""
     del provider_environment
     set_connections(monkeypatch, "subscription")
     monkeypatch.setenv(config._config_env_name("codex_usage_limit_wait"), "never")
     client = ProviderClient()
     async with backend_with_client(monkeypatch, client) as backend:
-        session = await backend.start("統括の作業", str(tmp_path), model_type="cli")
+        session = await backend.start("オーケストレーターの作業", str(tmp_path), model_type="cli")
         assert session.codex_model_provider == "openai"
         await complete(backend, session, {"codexErrorInfo": "usageLimitExceeded"})
         assert not session.codex_provider_resume_pending

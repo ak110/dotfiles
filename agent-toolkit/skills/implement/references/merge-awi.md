@@ -50,6 +50,6 @@ process-loopのレーン:
   このmergeはレーンのブランチだけを変え、統合先は変えない。
 - 計画の報告を省き、候補の先端を`head`として`atk lane report`の`integration_ready`で報告する。
   `review`にはAWIに記録された実行レビューの結果（分岐からのmergeで競合を解消した時は、その差分の実行レビューも）、`verification`には各ブランチの`verify-merge`の結果と手順4の検証を書く。
-- 統合先への適用は、統括の`統合許可`に添えた承認HEADを`atk lane integrate`の`--reviewed-head`に渡して行うだけで、統合候補に含めた全てのWIをmanifestの`wis`へ載せ、それぞれの終了コマンドに`atk wi adopt`を置く。
-  統合先では手作業のmergeとpushをしない（`agent-toolkit:delegate/roles/exec.subagent.md`「process-loopの統括が起動したレーン」）。
+- 統合先への適用は、オーケストレーターの`統合許可`に添えた承認HEADを`atk lane integrate`の`--reviewed-head`に渡して行うだけで、統合候補に含めた全てのWIをmanifestの`wis`へ載せ、それぞれの終了コマンドに`atk wi adopt`を置く。
+  統合先では手作業のmergeとpushをしない（`agent-toolkit:delegate/roles/exec.subagent.md`「process-loopのオーケストレーターが起動したレーン」）。
 - push、CIの検収、リモート作業ブランチの削除は、手順5のとおり公開担当が行う。

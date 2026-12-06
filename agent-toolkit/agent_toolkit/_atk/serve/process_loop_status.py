@@ -1,4 +1,4 @@
-"""統括画面の最新の機械集計。会話の起動・配送は行わない。  pyfltr: allow-comment"""
+"""process-loop画面の最新の機械集計。会話の起動・配送は行わない。  pyfltr: allow-comment"""
 
 from __future__ import annotations
 
@@ -307,7 +307,7 @@ def collect(operations: wi_operations.Operations, directory: pathlib.Path, now: 
                 f"{engine}のサブスクリプション委譲の停止": None if value is None else bool(value)
                 for engine, value in usage.items()
             },
-            "監督の停止": None if running is None else not running,
+            "スーパーバイザーの停止": None if running is None else not running,
             "オーケストレーターの停止": _orchestrator_stopped(state, running),
             "回答待ちのUWI": None if unanswered is None else unanswered > 0,
             "検証枠の飽和": None if pressure is None else pressure[1] >= 3 * pressure[0] or pressure[2] >= 900,

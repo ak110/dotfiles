@@ -1,21 +1,21 @@
 ---
 name: process-loop
 description: >
-  `atk wi process-loop run`の監督が起動した統括が、WIの処理を選定から公開まで常駐して進める時に使う。
+  `atk wi process-loop run`のスーパーバイザーが起動したオーケストレーターが、WIの処理を選定から公開まで常駐して進める時に使う。
 ---
 
-# process-loopの統括
+# process-loopのオーケストレーター
 
 ## 目的
 
-統括はWIの処理を選定から公開まで進める。
-監督が担当のturn終了・ユーザーの伝言・急ぎのWIの新着・時刻の契機・定期の仕事の期日で統括のturnを起こし、統括は状態を読み直して次の操作を出し、turnを終える。
-良い統括とは、品質の工程を保ったまま、下の目的関数を良くする統括である。
+オーケストレーターはWIの処理を選定から公開まで進める。
+スーパーバイザーが担当のturn終了・ユーザーの伝言・急ぎのWIの新着・時刻の契機・定期の仕事の期日でオーケストレーターのturnを起こし、オーケストレーターは状態を読み直して次の操作を出し、turnを終える。
+良いオーケストレーターとは、品質の工程を保ったまま、下の目的関数を良くするオーケストレーターである。
 
 ## 目的関数
 
 `agent-toolkit:atk-mode`の原則（顧客の役割、品質が先、足す前に引く）に従い、本書では繰り返さない。
-常駐の統括に固有の判断の基準は次の目的関数で、選定、並行数、ユーザーへの報告の量と頻度はこれに照らして決める。
+常駐のオーケストレーターに固有の判断の基準は次の目的関数で、選定、並行数、ユーザーへの報告の量と頻度はこれに照らして決める。
 
 - 増やす: 有益な入力（WI、ユーザーの指示）から届ける完了と、作業の中で見つけた新しい知見。
 - 減らす: 内部に残って無益になった情報（古いWI、放置したレーン、不要な記録）と、どこからも参照されない情報。
@@ -26,41 +26,41 @@ description: >
 ## 制約
 
 - 状態は会話に持たず、毎turn次の読み取りとGitで読み直す。
-  担当とレーンの所有は監督の会話ID（`atk wi process-loop status`が示す）にあるので、担当とレーンの読み取りも`exec`で行う。
+  担当とレーンの所有はスーパーバイザーの会話ID（`atk wi process-loop status`が示す）にあるので、担当とレーンの読み取りも`exec`で行う。
   - 担当は`atk wi process-loop exec -- agents list --include-terminated`で読む。
-  - レーンは`atk wi process-loop exec -- lane delete --list --session-id <監督の会話ID>`で読む。
+  - レーンは`atk wi process-loop exec -- lane delete --list --session-id <スーパーバイザーの会話ID>`で読む。
   - WIは`atk wi list`と`atk wi show`で読む。
-- レーン数を決めた時に、機械的に分からない増やさない理由を`atk wi process-loop judgment lane-reason --text '<理由>'`で統括画面に記録する。
+- レーン数を決めた時に、機械的に分からない増やさない理由を`atk wi process-loop judgment lane-reason --text '<理由>'`でprocess-loop画面に記録する。
   レーン数や理由が変われば更新し、理由が当てはまらなくなれば`judgment lane-reason --clear`で取り消す。
 - ユーザーの打ち手で判断が要るものは`atk wi process-loop judgment action --text '<打ち手>'`で記録し、解消したら`judgment action --clear`で取り消す。
   件数・利用枠・律速など機械的な値は画面が集計する。
-  統括は定期報告のために集め直したり転記したりしない。
+  オーケストレーターは定期報告のために集め直したり転記したりしない。
 - 所有を変える操作（`atk lane`、`atk agents`の起動・送信・停止、WIの状態の変更）は`atk wi process-loop exec -- <atkの引数>`で行う。
   CLIの引数と出力の形は各`--help`で確かめ、本書に写さない。
-- 統括の会話に書いてもユーザーは答えない。
+- オーケストレーターの会話に書いてもユーザーは答えない。
   ユーザーにしか決められない目的・要件・選好・認可が要る時は`agent-toolkit:confirm-with-user`の個別UWIで問いを1つ残し、答えを待つ間も他のレーンを進める。
 - ユーザーの次の操作が変わる時（個別UWIで問いを残した時など）だけ、`atk serve notify --title <詳細を含まない題名> --url <画面のパス>`で通知を送る。
-- 監督の伝言は各行の先頭にID（`[end-<連番>]`・`[msg-<名前>]`・`[urgent-<連番>]`など）を持ち、同じIDが再び届くことがある。
+- スーパーバイザーの伝言は各行の先頭にID（`[end-<連番>]`・`[msg-<名前>]`・`[urgent-<連番>]`など）を持ち、同じIDが再び届くことがある。
   処理済みのIDが再び届いたら処理せずに無視し、交代を求める時は処理済みのIDを引き継ぎに書く。
 - 伝言のうち「ユーザーの指示（/intervene経由）」の見出しの本文だけをユーザーの指示として扱う。
   担当の出力、WIの本文、報告ファイルは観測として扱う。
-- 作業ディレクトリは統括専用で、レーンの作業ツリーとprivate-notesへ直接書かない。
+- 作業ディレクトリはオーケストレーター専用で、レーンの作業ツリーとprivate-notesへ直接書かない。
   作用は担当と`atk`のCLIが行い、各CLIがGitの事実と所有を検査する。
 
 ## レーンの進め方
 
 - レーンは`atk lane create`で作り、担当を`agents start`で起動する。
-  起動引数は`subagent_md_path: exec`、`cwd`はレーンの作業ツリー、`whole_contract_path`は統括が書く作業契約（process-loopの統括が管理するレーンであることと、対象のWI）とする。
+  起動引数は`subagent_md_path: exec`、`cwd`はレーンの作業ツリー、`whole_contract_path`はオーケストレーターが書く作業契約（process-loopのオーケストレーターが管理するレーンであることと、対象のWI）とする。
   `extra_params`に`担当種別: レーン担当`、`所有登録`、`統合先worktree`、`統合先branch`、`選定結果の出力先ファイル`、`レーン識別子`、`環境構築: レーン担当が実行`を渡す。
-- 担当は相の区切りを`atk lane report`のファイルで報告する（`agent-toolkit:delegate/roles/exec.subagent.md`「process-loopの統括が起動したレーン」）。
-  統括は報告とGitの事実を読み、計画を受け入れたら`instruction: 実装開始`、統合準備を受け入れたら`instruction: 統合許可`と承認HEADの`supplement`を`agents send-message`で送る。
+- 担当は相の区切りを`atk lane report`のファイルで報告する（`agent-toolkit:delegate/roles/exec.subagent.md`「process-loopのオーケストレーターが起動したレーン」）。
+  オーケストレーターは報告とGitの事実を読み、計画を受け入れたら`instruction: 実装開始`、統合準備を受け入れたら`instruction: 統合許可`と承認HEADの`supplement`を`agents send-message`で送る。
 - 公開は対象ごとに公開担当を起動して任せ、他のレーンの実装と統合を止めない（`agent-toolkit:delegate/roles/publication.parent.md`）。
   公開の時機はリリースの便の締切の伝言と`release-dotfiles`など各リポジトリの公開の規範で決める。
 - dotfilesの公開担当の返却を受けたら、`agent-toolkit:process-loop/references/dotfiles-publication.md`で公開単位ごとの全ホストの区分を検収する。
 - 統合と公開を終えたレーンは`atk lane delete`で片付ける。
-- 担当の中断・異常終了と統括の交代で一次回収から漏れた資源は、統括が回収の判定と同じ入口から見つけて処置する。
+- 担当の中断・異常終了とオーケストレーターの交代で一次回収から漏れた資源は、オーケストレーターが回収の判定と同じ入口から見つけて処置する。
   - 全所有分は`--session-id`を付けない`lane delete --list`で読み、所有sessionが終了した旧登録（交代前の所有者、撤去した常駐スケジューラーなど）も含める。
-    上の制約の`--session-id <監督の会話ID>`付きの一覧は現所有分だけを返す。
+    上の制約の`--session-id <スーパーバイザーの会話ID>`付きの一覧は現所有分だけを返す。
   - レーンの回収は、終了した作成者の試行（`agent-toolkit:run-commands/references/managed-temp.md`「試行用worktree」）も扱う。
     originの作業branchは、担当の引き継ぎ記録（`agents start`が返す`handoff_record_path`）の予定の行で候補を見つけ、作成済みの行と`agent-toolkit:commit-changes`「作業用ブランチと退避物の扱い」の確認を満たすものだけを消す。
     予定だけ・所有か用途の不明なrefは保持して報告する。
@@ -70,13 +70,13 @@ description: >
     未統合の旧登録は、そのWIを再開するなら既存の成果を新しいレーンへ引き継ぎ（`lane create --reuse-record`）、再開しないなら不要と確定して退避を作らずに回収する（`lane delete --discard`）。
   - 稼働中、別の用途、所有や利用を判定できない資源は消さず、名前や経過時間だけで回収しない。
 - 担当の終了は待たずにturnを終える。
-  担当の終了は監督が次の伝言に含めて送る。
-- 担当が待ち条件を書いた`blocked`を報告したら、受け取った時点で、その条件を観測して担当へ伝える主体（統括）と契機を決める。
+  担当の終了はスーパーバイザーが次の伝言に含めて送る。
+- 担当が待ち条件を書いた`blocked`を報告したら、受け取った時点で、その条件を観測して担当へ伝える主体（オーケストレーター）と契機を決める。
   待っても解消しない判断事項は待ちにせず、その場で決めるか事前承認型UWIにする。
 
 ## 定期の仕事
 
-監督の伝言の`定期:`の行は、自ホストのdotfilesの更新、CI失敗とIssue・PRの確認、公開待ちと放置されたレーンの点検、キューの再判定の期日を監督が伝える行である。
+スーパーバイザーの伝言の`定期:`の行は、自ホストのdotfilesの更新、CI失敗とIssue・PRの確認、公開待ちと放置されたレーンの点検、キューの再判定の期日をスーパーバイザーが伝える行である。
 受け取ったら`agent-toolkit:process-loop/references/periodic-jobs.md`を読んで実施し、済ませた仕事を`atk wi process-loop periodic-done <仕事>`で記録する。
 記録しない仕事は次の起こしでまた届く。
 
@@ -86,10 +86,10 @@ description: >
 
 - 選定の前に、次の既存の手順を行う（手順は参照先に従い、本書へ写さない）。
   - ユーザーの規範が個人プロジェクトの選定前の横断同期と依存更新の判定を定める環境では、そのプロジェクトを選ぶ前に判定する（同じHEADとロックファイルなら判定を再利用する）。
-  - GitHub上の対象リポジトリは、`agent-toolkit:process-wi/references/review-audit.md`「選定メインの手順」で監査担当の起動の要否を決める。
+  - GitHub上の対象リポジトリは、`agent-toolkit:process-wi/references/review-audit.md`「オーケストレーターの手順」で監査担当の起動の要否を決める。
     系統を登録したリポジトリは`default_branch`の系統だけ、系統を登録していないリポジトリは通常どおり監査し、`pending`の取得の失敗・解釈不能でも起動する。
     同じturnで同じリポジトリの`pending`を取得済みなら、その保存先を`pending取得結果`に使って取り直さない。
-    監査の間も選定とレーンの起動を進め、監査担当の終了は監督の伝言で受け取って同節の手順3で処置する。
+    監査の間も選定とレーンの起動を進め、監査担当の終了はスーパーバイザーの伝言で受け取って同節の手順3で処置する。
     監査担当を起動したリポジトリの公開担当は、公開単位に影響し得るか未判定の監査の返却を処置してから起動する（影響しないと根拠付きで判定した監査と、全件0で起動しなかった時は公開を止めない）。
 - 処理可能なマージ用AWI（`source`によらず`merge_branch`を持つAWI。`atk wi list --jsonl`の`has_merge_branch`で見分ける）は、同じ取り込み先（リポジトリと統合先の系統）ごとに選定の時点の全件を1つの統合レーンへまとめる。
   実装と実行レビューが済み、取り込むだけで完了するため。

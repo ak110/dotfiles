@@ -48,7 +48,7 @@ class Entry:
 
 
 def isolated_environment(workdir: pathlib.Path) -> dict[str, str]:
-    """利用者の状態・設定とエージェントの環境変数を外した、合成環境だけを見る環境変数。"""
+    """ユーザーの状態・設定とエージェントの環境変数を外した、合成環境だけを見る環境変数。"""
     environment = {key: value for key, value in os.environ.items() if key not in _AGENT_VARIABLES}
     environment.update(
         HOME=str(workdir / "home"),

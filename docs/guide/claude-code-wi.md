@@ -145,9 +145,9 @@ process-loopは系統ごとに処理し、登録パスの作業ツリーのブ�
 
 ## process-loop
 
-`atk wi process-loop run` で、登録リポジトリのWIを処理する監督を前景で起動する。
-監督はLLMの統括セッションを起動し、担当のturn終了などの契機で統括を起こし、統括を交代させ、止める。
-新着WIの選定、レーンの担当の起動と検収、統合と公開の時機、ユーザーへの知らせは統括が判断する。
+`atk wi process-loop run` で、登録リポジトリのWIを処理するスーパーバイザーを前景で起動する。
+スーパーバイザーはLLMのオーケストレーターのセッションを起動し、担当のturn終了などの契機でオーケストレーターを起こし、オーケストレーターを交代させ、止める。
+新着WIの選定、レーンの担当の起動と検収、統合と公開の時機、ユーザーへの知らせはオーケストレーターが判断する。
 同じOSアカウントで動くのは1つだけで、2つ目の起動は終了コード0で戻る。
 記録の場所、停止と再起動の扱いは`atk wi process-loop run --help`を参照。
 
@@ -156,7 +156,7 @@ process-loopは系統ごとに処理し、登録パスの作業ツリーのブ�
 要対応、対象別のWI件数、レーンとセッション、取得できなかった情報を分けて表示する。
 `atk status --target-repo ~/project` でその対象に限定できる。
 既定ではローカルの情報だけを読み、private-notesの最新の内容が必要な時だけ `--pull` を指定する。
-`atk wi process-loop status` は監督自身の稼働を表示する別のコマンドである。
+`atk wi process-loop status` はスーパーバイザー自身の稼働を表示する別のコマンドである。
 
 公開GitHubリポジトリの開いているIssueとPRの取り込みは、登録ごとに有効にできる（初期値は無効）。
 
@@ -164,7 +164,7 @@ process-loopは系統ごとに処理し、登録パスの作業ツリーのブ�
 atk config repos set github.com/OWNER/REPO --github-issues
 ```
 
-process-loopの統括は、監督が30分ごとに渡す期日で、`process_loop`が有効でローカルの作業ツリーがある各リポジトリのCI失敗を`atk wi check-alerts`で確かめる。
+process-loopのオーケストレーターは、スーパーバイザーが30分ごとに渡す期日で、`process_loop`が有効でローカルの作業ツリーがある各リポジトリのCI失敗を`atk wi check-alerts`で確かめる。
 取り込みを有効にしたGitHubのリポジトリでは`--periodic`を付けてIssue・PRも同じ照会で取り込み、それ以外は`--periodic`を付けずにCI失敗だけを確かめる。
 `--periodic`の照会はリポジトリごとに1,800秒の間隔で省略される。
 手動で`--periodic`を付けずに`atk wi check-alerts`を実行すると、CI失敗だけを確認する。
@@ -181,20 +181,20 @@ process-loopの統括は、監督が30分ごとに渡す期日で、`process_loo
 ### process-loopへの介入と停止
 
 様子がおかしい時は、会話で`/agent-toolkit:atk-mode intervene <気になった事象>`を起動する。
-その会話が記録と担当の会話を読んで事実を示し、合意した内容を`atk wi process-loop tell`で統括へ伝える。
+その会話が記録と担当の会話を読んで事実を示し、合意した内容を`atk wi process-loop tell`でオーケストレーターへ伝える。
 優先区分の変更は`atk wi set-priority`を直接使える。
-新しい依頼はAWIとして登録すれば統括の選定に入る。
+新しい依頼はAWIとして登録すればオーケストレーターの選定に入る。
 
-`atk wi process-loop stop`は統括を区切りで止め、監督も終える。
-担当とリースは残り、次の`run`の統括が読み直して続ける。
+`atk wi process-loop stop`はオーケストレーターを区切りで止め、スーパーバイザーも終える。
+担当とリースは残り、次の`run`のオーケストレーターが読み直して続ける。
 
 ### Linuxでサービスとして常駐させる
 
-Linuxでは、process-loopの監督をsystemdのユーザーサービス`atk-process-loop.service`として常駐させられる。
+Linuxでは、process-loopのスーパーバイザーをsystemdのユーザーサービス`atk-process-loop.service`として常駐させられる。
 `atk serve`の設定画面で`process_loop_service`を`true`にして保存するか、`atk config set process_loop_service true`を実行すると、その場でサービスが起動する。
 SSH先のホストも、設定画面でホストを選べば同じ操作で切り替えられる。
 サービスは異常終了した時とPCを再起動した時に自動で起動し直す。
-再起動の前に動いていた統括は止まったものとして扱われ、監督が後任を起動して処理を続ける。
+再起動の前に動いていたオーケストレーターは止まったものとして扱われ、スーパーバイザーが後任を起動して処理を続ける。
 
 有効にする前に、次の2点を確かめる。
 
