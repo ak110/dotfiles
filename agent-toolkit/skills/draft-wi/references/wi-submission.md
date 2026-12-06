@@ -1,12 +1,16 @@
-# 独立投入の入力仕様
+# 独立投入の入力例
 
-| 項目 | 形式・意味 |
-| --- | --- |
-| `request_id` | 英数字で始まる英数字・`_`・`-`の128文字以内のID |
-| `target_repo` | 正規化したリポジトリURL（`github.com/example/repository`の形式） |
-| `source` | 起票経路の識別子。登録時もこの値を維持する |
-| `origin` | `kind`が`human`または`agent`、`text`が逐語原文であるobject |
-| `requirements` | 確定要件の非空文字列配列。1件以上 |
-| `observations` | 観測した事象の文字列配列。観測なしは空配列 |
-| `evidence` | 証拠本文を含む文字列配列。1件以上 |
-| `update_targets` | 更新対象と保留の扱いを明記した文字列配列。新規だけの場合もその旨を1件以上記す |
+各項目の必須性と制約はdraft-wi本文「入力と受付票」にある。
+
+```json
+{
+  "request_id": "fix-login-timeout-1",
+  "target_repo": "github.com/example/repository",
+  "source": "<起票経路の識別子>",
+  "origin": {"kind": "human", "text": "<逐語原文>"},
+  "requirements": ["<確定要件>"],
+  "observations": [],
+  "evidence": ["<証拠本文>"],
+  "update_targets": ["新規のみ。既存項目の更新と保留は無い"]
+}
+```
