@@ -20,7 +20,7 @@
     "agent-toolkit/skills/review-session": 60000
   },
   "allowances": {
-    ".chezmoi-source/dot_claude/skills/operate-ak110-projects": 130622,
+    ".chezmoi-source/dot_claude/skills/operate-ak110-projects": 130558,
     ".claude/skills/agent-toolkit-edit": 88791,
     ".claude/skills/develop-dotfiles": 96214,
     "agent-basics/skills/agent-document-standards": 117560,
@@ -30,8 +30,8 @@
     "agent-basics/skills/quality-principles": 43367,
     "agent-basics/skills/review-standards": 83933,
     "agent-basics/skills/testing-standards": 48817,
-    "agent-basics/skills/ui-ux-standards": 66267,
-    "agent-basics/skills/writing-standards": 117031,
+    "agent-basics/skills/ui-ux-standards": 66255,
+    "agent-basics/skills/writing-standards": 116991,
     "agent-toolkit/skills/atk-mode": 57089,
     "agent-toolkit/skills/confirm-with-user": 65731,
     "agent-toolkit/skills/draft-wi": 224506,

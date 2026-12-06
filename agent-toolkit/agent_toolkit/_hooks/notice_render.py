@@ -303,11 +303,21 @@ def clock_notation(*, display_time: str) -> NoticeText:
     )
 
 
+def _generic_agent_mode(agent_type: str) -> str:
+    return "`explore`" if agent_type == "Explore" else templates.ASSEMBLY["GENERIC_AGENT_LAUNCH_MODE"]
+
+
 def generic_agent_launch(*, agent_type: str) -> NoticeText:
-    mode = "`explore`" if agent_type == "Explore" else templates.ASSEMBLY["GENERIC_AGENT_LAUNCH_MODE"]
     return NoticeText(
         templates.ASSEMBLY["GENERIC_AGENT_LAUNCH_BODY"].format(agent_type=agent_type),
-        templates.ASSEMBLY["GENERIC_AGENT_LAUNCH_FIX"].format(mode=mode),
+        templates.ASSEMBLY["GENERIC_AGENT_LAUNCH_FIX"].format(mode=_generic_agent_mode(agent_type)),
+    )
+
+
+def generic_agent_block(*, agent_type: str, tool_name: str) -> NoticeText:
+    return NoticeText(
+        templates.ASSEMBLY["GENERIC_AGENT_BLOCK_BODY"].format(agent_type=agent_type, tool_name=tool_name),
+        templates.ASSEMBLY["GENERIC_AGENT_BLOCK_FIX"].format(mode=_generic_agent_mode(agent_type), tool_name=tool_name),
     )
 
 

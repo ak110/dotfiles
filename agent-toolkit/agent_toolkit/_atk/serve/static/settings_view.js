@@ -146,7 +146,7 @@ function changesRepositoryField(row, index) {
 export function createSettingsView({content, navigation, actions}) {
   const categoryPicker = document.getElementById("settings-group-picker");
   const categoryLinks = document.getElementById("settings-group-links");
-  const compactCategories = matchMedia("(max-width: 48rem)");
+  const compactCategories = matchMedia("(width <= 48rem)");
   const sections = new Map();
   const items = new Map();
   const repositories = new Map();

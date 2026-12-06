@@ -20,6 +20,9 @@ ALLOWED_BLOCK_HOOKS = {
 ALLOWED_PRETOOLUSE_BLOCK_FUNCTIONS = {
     ("agent_checks", "_check_task_stop"): "所有・停滞検知記録の無いTaskStopを遮断し他者のタスクを守る",
     ("agent_checks", "_check_agents_server_continuation_target"): "起動を回復した主体と異なる主体からの操作を遮断する",
+    ("agent_checks", "check_generic_agent_launch"): (
+        "汎用定義の起動を主体の初回に遮断する。同じ依頼をagents_serverのstartへ出すか、同一入力の再発行で解消する"
+    ),
     ("dispatch", "_decide"): "メイン専用MCPツールの委譲先呼出とsend_to_userの入力契約違反を遮断する",
     ("shell_checks_process", "_check_bash_process_kill_by_pattern"): "所有確認不能なpkill・killallによる一括終了を遮断する",
 }

@@ -316,7 +316,7 @@ async function fetchList(timing = {}) {
       selected = null;
       detail.clear(message);
       document.getElementById("sessions-selection-status").textContent = message;
-      showSessionList({focus: window.matchMedia("(max-width: 768px)").matches && document.querySelector("#sessions-app main").contains(document.activeElement)});
+      showSessionList({focus: window.matchMedia("(width <= 48rem)").matches && document.querySelector("#sessions-app main").contains(document.activeElement)});
       if (location.pathname.endsWith("/sessions") && location.search) history.replaceState({atkSession: true}, "", location.pathname);
     }
     listLoaded = true;
@@ -522,7 +522,7 @@ async function init() {
     const entry = selectedRecordFromUrl();
     if (entry && !isSelected(entry, selected ?? {})) void openSession(entry.host, entry.engine, entry.path, [], false);
     else if (!entry && location.pathname === `${BASE_PATH}/sessions`) {
-      showSessionList({focus: matchMedia("(max-width: 768px)").matches});
+      showSessionList({focus: matchMedia("(width <= 48rem)").matches});
     }
   });
   document.getElementById("sessions-prev-btn").addEventListener("click", () => openRelativeSession(-1));
@@ -535,7 +535,7 @@ async function init() {
   const explicitDetail = fromUrl && !selected
     ? openSession(fromUrl.host, fromUrl.engine, fromUrl.path, [], false, false, initialList) : null;
   await initialList;
-  const mobile = window.matchMedia("(max-width: 768px)").matches;
+  const mobile = window.matchMedia("(width <= 48rem)").matches;
   if (explicitDetail) await explicitDetail;
   else if (!selected && sessions.length > 0 && !mobile) {
     await openSession(sessions[0].host, sessions[0].engine, sessions[0].path, [], false, false);

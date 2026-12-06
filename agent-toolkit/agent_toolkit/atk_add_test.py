@@ -377,6 +377,75 @@ class TestAddBatchOption:
         assert exc_info.value.code == 2
         assert "--batchと併用できません" in capsys.readouterr().err
 
+    @pytest.mark.parametrize("option", ["--batch-same", "--batch-distinct"])
+    def test_rejects_resolution_without_batch(
+        self,
+        option: str,
+        tmp_path: pathlib.Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        _setup_notes(tmp_path)
+        body_path = tmp_path / "body.md"
+        body_path.write_text("本文", encoding="utf-8")
+
+        with pytest.raises(SystemExit) as exc_info:
+            atk.main(["wi", "add", option, "keep.md", "--body-file", str(body_path)], home=tmp_path, now=_FIXED_DT)
+
+        assert exc_info.value.code == 2
+        assert f"{option}は--batchと共に指定してください" in capsys.readouterr().err
+
+    def test_rejects_name_resolved_as_both_same_and_distinct(
+        self,
+        tmp_path: pathlib.Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        _setup_notes(tmp_path)
+        body_path = tmp_path / "batch.md"
+        body_path.write_text(self._ENTRY, encoding="utf-8")
+
+        with pytest.raises(SystemExit) as exc_info:
+            atk.main(
+                [
+                    "wi",
+                    "add",
+                    "--batch",
+                    "--batch-same",
+                    "keep.md",
+                    "--batch-distinct",
+                    "keep.md",
+                    "--body-file",
+                    str(body_path),
+                ],
+                home=tmp_path,
+                now=_FIXED_DT,
+            )
+
+        assert exc_info.value.code == 2
+        assert "同じ名前を指定できません: keep.md" in capsys.readouterr().err
+
+    def test_imports_colliding_entry_resolved_as_distinct(
+        self,
+        tmp_path: pathlib.Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        notes = _setup_notes(tmp_path)
+        self._patch_batch_repo_operations(monkeypatch)
+        existing = "---\ntarget_repo: github.com/example/foo\ntype: awi\nstate: adopted\n---\n\n既存の別項目\n"
+        (notes / "2024/01").mkdir(parents=True)
+        (notes / "2024/01/keep.md").write_text(existing, encoding="utf-8")
+        body_path = tmp_path / "batch.md"
+        body_path.write_text(self._ENTRY, encoding="utf-8")
+        command = ["wi", "add", "--batch", "--body-file", str(body_path)]
+
+        with pytest.raises(SystemExit) as rejected:
+            atk.main(command, home=tmp_path, now=_FIXED_DT)
+        with pytest.raises(SystemExit) as imported:
+            atk.main([*command, "--batch-distinct", "keep.md"], home=tmp_path, now=_FIXED_DT)
+
+        assert (rejected.value.code, imported.value.code) == (1, 0)
+        assert (notes / "2024/01/keep.md").read_text(encoding="utf-8") == existing
+        assert "取り込む本文" in (notes / f"2024/01/{_FIXED_DT:%Y%m%d-%H%M%S}-001.md").read_text(encoding="utf-8")
+
     def test_rejects_positional_message_with_body_file(
         self,
         tmp_path: pathlib.Path,

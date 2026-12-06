@@ -157,7 +157,7 @@
       </div>
       <nav id="pagination" class="pagination" aria-label="一覧ページ">
         <button id="previous-page-button" class="button-secondary" type="button" disabled><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-left"></use></svg><span>前のページ</span></button>
-        <span id="pagination-status" class="pagination-status" role="status" aria-live="polite">1 / 1ページ</span>
+        <span id="pagination-status" class="pagination-status" role="status">1 / 1ページ</span>
         <button id="next-page-button" class="button-secondary" type="button" disabled><span>次のページ</span><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-right"></use></svg></button>
       </nav>
       <div id="empty-state" class="empty-state" hidden>
@@ -215,7 +215,7 @@
       <footer id="detail-footer" class="dialog-footer detail-footer form-actions">
         <section id="answer-panel" class="answer-panel detail-footer-answer" aria-label="質問への回答" hidden>
           <p id="waiting-progress" class="secondary-text" role="status" hidden></p>
-          <div id="answer-choices" class="answer-choices" aria-label="回答候補" hidden></div>
+          <div id="answer-choices" class="answer-choices" role="group" aria-label="回答候補" hidden></div>
           <div class="answer-row">
             <label id="answer-input-label" for="answer-input" class="visually-hidden">質問への回答（必須）</label>
             <textarea id="answer-input" rows="1" placeholder="回答を入力" aria-describedby="answer-clear-hint answer-input-error" required></textarea>
@@ -335,7 +335,7 @@
     </form>
   </dialog>
 
-  <div id="operation-notice" class="operation-notice" role="status" aria-live="polite" tabindex="-1" hidden>
+  <div id="operation-notice" class="operation-notice" role="status" tabindex="-1" hidden>
     <span id="operation-notice-message" class="operation-notice-message"></span>
     <button id="operation-notice-close-button" class="operation-notice-close" type="button" aria-label="操作通知を閉じる">×</button>
   </div>
@@ -589,7 +589,7 @@
           </div>
           <progress id="usage-loading" class="monitor-progress" aria-label="利用枠を取得中" hidden></progress>
         </section>
-        <div id="usage-account-notices" class="usage-account-notices" role="status" aria-live="polite"></div>
+        <div id="usage-account-notices" class="usage-account-notices" role="status"></div>
         <div id="usage-content" class="metric-columns">
           <section id="usage-antigravity" class="metric-section" aria-labelledby="usage-antigravity-heading" hidden>
             <header class="metric-provider">
@@ -626,7 +626,7 @@
           <div id="usage-payg-remote-hosts"></div>
         </section>
         <dialog id="usage-payg-dialog" class="dialog-shell" aria-labelledby="usage-payg-dialog-heading">
-          <form id="usage-payg-form" class="dialog-frame" aria-labelledby="usage-payg-dialog-heading">
+          <form id="usage-payg-form" class="dialog-frame">
             <header class="dialog-header">
               <h3 id="usage-payg-dialog-heading" class="page-heading" tabindex="-1" autofocus></h3>
             </header>

@@ -385,6 +385,16 @@ SOFTWARE.
 - 詳細ガイド、コード、文章の転載・翻訳は含めず、必要時に外部skillから取得する。
   外部skill自体の利用には、配布元のライセンスと第三者表示を適用する。
 
+## gemini-frontend-design
+
+- 原典: [google-gemini/demolab](https://github.com/google-gemini/demolab/tree/6a5e364114af46a31afd64f833a41e3d83271da6/skills/gemini-frontend-design)の`skills/gemini-frontend-design/`（確認commit `6a5e364114af46a31afd64f833a41e3d83271da6`、著作者はSKILL.mdのmetadataでGoogle Gemini）。
+- 取り込んだ資料: `SKILL.md`。
+- 取り込み先: `skills/ui-ux-standards/references/ui-ux.md`、`skills/ui-ux-standards/references/ui-ux-topics.md`。
+- 改変: 生成モデルが既定で選びがちな配色、飾りのラベル・チップ・連番・LIVE表示、見出し領域の下の数値帯、宣伝文の水増しを避ける観点を日本語へ再構成し、既存の一覧と箇条へ加えた。
+  本文とコードは転載していない。
+- 許諾: [Apache License 2.0](https://github.com/google-gemini/demolab/blob/6a5e364114af46a31afd64f833a41e3d83271da6/LICENSE)。
+  許諾全文は本書「Impeccable」に示したApache License 2.0と同じである（原典のLICENSEは著作権表示の欄が雛形のまま）。
+
 ## Vercel Web Interface Guidelines
 
 - 原典: [vercel-labs/web-interface-guidelines](https://github.com/vercel-labs/web-interface-guidelines/tree/e3d624baaf29dc1fc645aff3e38f03e564d2d6b1)（確認commit `e3d624baaf29dc1fc645aff3e38f03e564d2d6b1`）。
