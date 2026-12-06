@@ -277,8 +277,9 @@ def _follows_text_only_response(entries: list[dict], tool_use_id: str) -> bool:
     return False
 
 
-def _scope_delivery_failed(entries: list[dict]) -> bool:
+def _unconfirmed_scope_attempt(entries: list[dict]) -> str | None:
     failed: set[str] = set()
+    first_failure = None
     for _, _, body, entry, block in _send_attempts(entries):
         if body is None:
             continue
@@ -286,9 +287,11 @@ def _scope_delivery_failed(entries: list[dict]) -> bool:
         if heading == "発話の理解" or heading.startswith(("発話の理解:", "発話の理解：")):
             if block.get("is_error") is True:
                 failed.add(body)
+                if first_failure is None:
+                    first_failure = block["tool_use_id"]
             elif ui_receipt(entry, block) is not None:
                 failed.discard(body)
-    return bool(failed)
+    return first_failure if failed else None
 
 
 def pretooluse_notice(payload: dict, session_id: str) -> str | None:
@@ -307,10 +310,11 @@ def pretooluse_notice(payload: dict, session_id: str) -> str | None:
     ):
         return None
     turn = _progress_turn(path, session_id)
-    if payload.get("tool_name") in tool_input.CLAUDE_EDIT_TOOLS and _scope_delivery_failed(turn):
+    if payload.get("tool_name") in tool_input.CLAUDE_EDIT_TOOLS and (attempt := _unconfirmed_scope_attempt(turn)) is not None:
         pending_uwi = uwi_watch.awaiting(session_state.read_state(session_id))
         item = SCOPE_DELIVERY_UNCONFIRMED_WITH_UWI if pending_uwi else SCOPE_DELIVERY_UNCONFIRMED
-        return _delivery_notice(item, subject="unconfirmed-scope-before-edit") or None
+        item = item._replace(body=f"{item.body} 対象の送信: {attempt!r}。")
+        return _delivery_notice(item, subject="unconfirmed-scope-before-edit", repeat_identity=attempt) or None
     if _latest_delivery_error(turn) is True:
         return None
     if _visible_response_id(turn, tool_use_id) is None:
