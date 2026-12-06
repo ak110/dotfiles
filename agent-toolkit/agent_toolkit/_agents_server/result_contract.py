@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import pathlib
 import re
 from typing import Any
 
@@ -37,8 +38,8 @@ def initial_result_guidance(launch_kind: str, role: object) -> str:
     return "\n\n" + INITIAL_FREEFORM_RESULT_GUIDANCE if launch_kind in FREEFORM_RESULT_CONTRACT_KINDS and not role else ""
 
 
-def declared_result_heads(role: task_documents.LaunchedRole | None) -> tuple[str, ...]:
-    declaration = role.declaration if role is not None else None
+def declared_result_heads(document: pathlib.Path | None) -> tuple[str, ...]:
+    declaration = task_documents.read_declaration(document) if document is not None else None
     return declaration.result_heads if isinstance(declaration, task_documents.TaskDocumentDeclaration) else ()
 
 
@@ -67,7 +68,7 @@ def is_wait_statement(message: object, result_heads: tuple[str, ...] = ()) -> bo
 def is_session_wait_statement(session: SessionState, message: object) -> bool:
     if not isinstance(message, str) or _WAIT_PREFIX not in message:
         return False
-    return is_wait_statement(message, declared_result_heads(task_documents.launched_role(session.prompt)))
+    return is_wait_statement(message, declared_result_heads(task_documents.launched_task_document(session.prompt)))
 
 
 RECOVERY_NEXT_ACTION = (
@@ -124,7 +125,7 @@ def invalid_result_reason(session: SessionState, result: dict[str, Any]) -> str 
     lines = [line for line in _visible_result_lines(message) if line.strip()]
     if not any(line.startswith(_WAIT_PREFIX) for line in lines):
         return reason
-    heads = declared_result_heads(task_documents.launched_role(session.prompt))
+    heads = declared_result_heads(task_documents.launched_task_document(session.prompt))
     if _has_result_lines(lines, heads):
         conflict = "返却の固定行または続行できない区分・理由と待機表明が混ざっています。"
     elif not lines[-1].startswith(_WAIT_PREFIX):
@@ -171,12 +172,9 @@ def _invalid_result_reason(session: SessionState, result: dict[str, Any]) -> str
                     "空白正規化後24文字以上の逐語診断を引用して再提出してください。"
                     "予算・時間枠・ツール回数枠の自己推定は実行不能の証拠になりません"
                 )
-    role = task_documents.launched_role(session.prompt)
-    document = role.document if role is not None else None
-    freeform_checked = (
-        session.launch_kind in FREEFORM_RESULT_CONTRACT_KINDS and task_documents.launched_task_document(session.prompt) is None
-    )
-    if not freeform_checked and role is None:
+    document = task_documents.launched_task_document(session.prompt)
+    freeform_checked = session.launch_kind in FREEFORM_RESULT_CONTRACT_KINDS and document is None
+    if not freeform_checked and (document is None or not task_documents.is_agent_toolkit_task_document(document)):
         return None
     if not isinstance(message, str):
         return "委譲の返却本文が必要です"
@@ -207,7 +205,7 @@ def _invalid_result_reason(session: SessionState, result: dict[str, Any]) -> str
         if not lines or _STATE_HEAD not in (lines[0].rstrip(" \t"), lines[-1]):
             return f"{session.launch_kind}の返却が完了を示しません。先頭または最終行に状態: completedが必要です"
     if document is not None and document.name == "reader-fit-review.subagent.md":
-        return _reader_fit_reason(session, message)
+        return _reader_fit_reason(session, document, message)
     if (
         document is not None
         and document.name == "usability-review.subagent.md"
@@ -224,8 +222,8 @@ def _invalid_result_reason(session: SessionState, result: dict[str, Any]) -> str
             if len(values) != 1 or not values[0] or (label == "再レビュー" and values[0] not in {"要", "不要"}):
                 return f"投稿前レビューの要否回答に有効な{label}の行が1行必要です"
         return None
-    if role is not None and not has_reason:
-        return _role_head_reason(role, message)
+    if document is not None and not has_reason:
+        return _role_head_reason(document, message)
     return None
 
 
@@ -286,11 +284,11 @@ def _usability_observation(lines: list[str], index: int, prefix: str) -> list[st
     return [observation, *rest] if status == "確認済み" and separator else []
 
 
-def _role_head_reason(role: task_documents.LaunchedRole, message: str) -> str | None:
-    heads = (_STATE_HEAD, *declared_result_heads(role))
+def _role_head_reason(document: pathlib.Path, message: str) -> str | None:
+    heads = (_STATE_HEAD, *declared_result_heads(document))
     lines = [line.strip().removeprefix("- ") for line in _visible_result_lines(message)]
     notify_only = (
-        role.document.name == "exec.subagent.md"
+        document.name == "exec.subagent.md"
         and "統合区分: マージあり" in lines
         and any(_head_matches(line, "計画検査完了") for line in lines)
     )
@@ -319,9 +317,8 @@ def _head_matches(line: str, head: str) -> bool:
     return line == head or line.startswith(head + "（")
 
 
-def _current_named_input(session: SessionState, name: str) -> str:
-    role = task_documents.launched_role(session.prompt)
-    declaration = role.declaration if role is not None else None
+def _current_named_input(session: SessionState, document: pathlib.Path, name: str) -> str:
+    declaration = task_documents.read_declaration(document)
     instructions = (
         {item.instruction for item in declaration.continuations if name in item.accepted}
         if isinstance(declaration, task_documents.TaskDocumentDeclaration)
@@ -360,9 +357,9 @@ def _reader_fit_fields(item_lines: list[str]) -> list[tuple[str, str, str]]:
     return entries
 
 
-def _reader_fit_reason(session: SessionState, message: str) -> str | None:
+def _reader_fit_reason(session: SessionState, document: pathlib.Path, message: str) -> str | None:
     try:
-        value = _current_named_input(session, "成果物").strip()
+        value = _current_named_input(session, document, "成果物").strip()
         targets = json.loads(value) if value.startswith("[") else [value]
     except (ActionableError, KeyError, json.JSONDecodeError) as error:
         return f"reader-fitの入力成果物を復元できません: {error}"
@@ -421,7 +418,8 @@ def hold_invalid_result(session: SessionState, result: dict[str, Any], *, allow_
     reason = invalid_result_reason(session, result)
     if reason is None:
         message = result.get("agent_message")
-        role = task_documents.launched_role(session.prompt) is not None
+        document = task_documents.launched_task_document(session.prompt)
+        role = document is not None and task_documents.is_agent_toolkit_task_document(document)
         if (
             (session.launch_kind != "explore" and not role)
             or result.get("status") != "completed"

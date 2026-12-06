@@ -15,7 +15,7 @@ from pathlib import Path
 lazy import psutil
 
 from agent_toolkit._common import file_lock, private_directory, state_paths
-lazy from agent_toolkit._common import process_identity
+lazy from agent_toolkit._common import process_identity, registry_index
 
 SHARED_PLUGIN_ROOT_PREFIX = "agents-server-plugin-root-shared"
 SHARED_PLUGIN_ROOT_MARKER = ".agent-toolkit-plugin-root.json"
@@ -174,6 +174,21 @@ def leased_areas() -> set[Path]:
     return areas
 
 
+def adopt_session_plugin_roots() -> list[Path]:
+    """担当が参照する保持配布物を呼出元の使用として登録し、登録した領域を返す。更新前の版の回収からも守るために使う。
+
+    pyfltr: allow-comment
+    """
+    adopted = []
+    for name in registry_index.plugin_areas_in_use():
+        area = Path(name)
+        with plugin_root_lock(area):
+            if completed_plugin_copy(area) is not None:
+                register_plugin_root_use(area)
+                adopted.append(area)
+    return adopted
+
+
 def release_plugin_root_use(area: Path) -> None:
     with plugin_root_lock(area):
         (_directory() / f"{_key(area)}-{os.getpid()}.json").unlink(missing_ok=True)
@@ -318,6 +333,9 @@ def plugin_root_in_use(area: Path) -> bool:
         pass
     if not area.name.startswith("agents-server-plugin-root-"):
         return False
+    if sessions := registry_index.plugin_areas_in_use().get(os.path.normcase(str(area))):
+        _usage_details.set(f"未解放の担当の起動本文が参照: {', '.join(sorted(sessions))}")
+        return True
     return _server_may_use_root(area)
 
 

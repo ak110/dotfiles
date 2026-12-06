@@ -220,7 +220,7 @@ def test_continuation_checks_named_launch_inputs(
         references = ""
     else:
         heading = task_documents.task_prompt_header(document) + "\n入力:"
-        references = task_documents.TASK_PROMPT_REFERENCES + document.read_text(encoding="utf-8")
+        references = task_documents.TASK_PROMPT_REFERENCES + "# 手順"
     launch_prompt = f"{heading}\n計画: {plan}"
     history.write_text(json.dumps({"prompt": launch_prompt + references}), encoding="utf-8")
     assert _generate(tmp_path, capsys, request) == (0, {"kind": "continuation", "prompt": "再レビューせよ\nround: 3"})

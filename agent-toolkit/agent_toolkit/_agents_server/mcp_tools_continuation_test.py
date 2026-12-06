@@ -12,9 +12,11 @@ from typing import Any
 import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
-from agent_toolkit._agents_server import launch_requests, mcp_tools, plugin_root, result_contract, session_handoff, state
+from agent_toolkit._agents_server import launch_requests, mcp_tools, plugin_root, session_handoff, state
 from agent_toolkit._atk import managed_temp, review_table, review_table_format
-from agent_toolkit._common import delegated_session
+from agent_toolkit._atk.managed_temp import paths as managed_temp_paths
+from agent_toolkit._atk.managed_temp.removal import release_stable_plugin_root
+from agent_toolkit._common import delegated_session, plugin_root_leases, session_registry
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX
 from agent_toolkit._testing.agents_server_mcp_tools_support import _start_exec_review_session, _write_review_plan
 from agent_toolkit._testing.agents_server_support import (
@@ -356,7 +358,7 @@ async def test_followup_preserves_required_and_updated_inputs(monkeypatch: pytes
         await manager.close()
 
 
-@pytest.mark.parametrize("declaration_state", ["宣言なし", "取得不能"])
+@pytest.mark.parametrize("declaration_state", ["宣言なし", "取得不能", "文書消失"])
 @pytest.mark.asyncio
 async def test_continuation_recovery_without_readable_declaration(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, declaration_state: str
@@ -366,8 +368,10 @@ async def test_continuation_recovery_without_readable_declaration(
     session = manager.sessions[started["session_id"]]
     if declaration_state == "宣言なし":
         monkeypatch.setattr(session, "prompt", "自由文で起動した担当")
+    elif declaration_state == "文書消失":
+        monkeypatch.setattr(launch_requests.task_documents, "find_task_documents", lambda _text: [])
     else:
-        monkeypatch.setattr(launch_requests.task_documents, "read_declaration_unchecked", lambda _path, _text: "読取失敗の診断")
+        monkeypatch.setattr(launch_requests.task_documents, "read_declaration", lambda _path: "読取失敗の診断")
     count = len(backend.prompts)
     retry: dict[str, str] = {}
     try:
@@ -380,7 +384,8 @@ async def test_continuation_recovery_without_readable_declaration(
             if declaration_state == "宣言なし":
                 assert "宣言された定型指示はありません" in message
             else:
-                assert "定型指示は確認できません: 読取失敗の診断" in message
+                diagnosis = "読取失敗の診断" if declaration_state == "取得不能" else "起動記録の役割文書へ到達できません"
+                assert "定型指示は確認できません: " + diagnosis in message
                 assert "定型指示はありません" not in message
             retry, _ = json.JSONDecoder().raw_decode(message.split("自由文の再実行形: ", 1)[1])
         assert retry
@@ -608,13 +613,16 @@ async def test_repair_request_checks_saved_comparison_before_delivery(
 
 
 @pytest.mark.asyncio
-async def test_declared_instruction_survives_removal_of_launch_plugin_root(
+async def test_launch_plugin_root_outlives_server_generation_until_session_ends(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
     source = pathlib.Path(plugin_root.__file__).resolve().parents[2]
-    launch_root = tmp_path / "agents-server-plugin-root-shared-launch" / "agent-toolkit"
+    area = managed_temp_paths.temp_root_path() / f"{plugin_root_leases.SHARED_PLUGIN_ROOT_PREFIX}-launch"
+    launch_root = area / "agent-toolkit"
     for name in (".claude-plugin", "skills"):
         shutil.copytree(source / name, launch_root / name)
+    marker = {"source": str(source), "version": "test", "root_name": launch_root.name}
+    (area / plugin_root_leases.SHARED_PLUGIN_ROOT_MARKER).write_text(json.dumps(marker), encoding="utf-8")
     monkeypatch.setattr(plugin_root, "SERVER_PLUGIN_ROOT", launch_root)
     _recording_candidates(monkeypatch)
     async with _manager_with_fake("codex") as (manager, backend):
@@ -626,12 +634,17 @@ async def test_declared_instruction_survives_removal_of_launch_plugin_root(
         )
         session = manager.sessions[started["session_id"]]
         assert str(launch_root) in session.prompt.splitlines()[0]
-        shutil.rmtree(launch_root.parent)
 
-        _complete(session, message="返却の固定行がない返却")
-        assert result_contract.invalid_result_reason(
-            session, {"status": "completed", "agent_message": "返却の固定行がない返却"}
-        )
+        session.publish_registry = True
+        assert await session.publish_registration_async() is None
+        assert plugin_root_leases.adopt_session_plugin_roots() == [area]
+        release_stable_plugin_root(launch_root)
+        assert launch_root.is_dir()
+        _complete(session, message="完了")
         response = await mcp_tools.send_message(session.session_id, instruction="統合許可", supplement="承認HEAD: " + "a" * 40)
         assert response["delivery"] in ("reply_started", "steered")
         assert delivery_payload(backend.prompts[-1]).startswith("統合許可")
+
+        session_registry.release(session.session_id, reason="stopped")
+        release_stable_plugin_root(launch_root)
+        assert not area.exists()

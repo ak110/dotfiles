@@ -2,9 +2,12 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import datetime
 import json
 import os
 import pathlib
+import re
+import time
 from collections.abc import Callable, Iterable
 from typing import Any
 
@@ -12,6 +15,10 @@ from agent_toolkit._common import derived_index, session_launchers, session_layo
 from agent_toolkit._common import state_paths as _state_paths
 
 _PENDING_INTERRUPTIONS = frozenset({session_registry.OWNER_PROCESSES_EXITED, session_registry.OWNER_SERVER_STOPPED})
+PLUGIN_REFERENCE_SECONDS = 86_400.0
+_PLUGIN_AREA_PATTERN = re.compile(
+    r"(?:[A-Za-z]:)?(?:[/\\][^\s/\\\"'`<>|（）「」]+)*?[/\\]agents-server-plugin-root-[0-9A-Za-z_-]+(?=[/\\])"
+)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -30,6 +37,8 @@ class Entry:
     """再開予約を持ち、予約したプロセスの生存によって実行中と解決し得る。"""
     released: bool
     """所有側が解放したレコード（`resolve`は再開予約が生存しない限り`RELEASED`と解決する）。"""
+    plugin_areas: tuple[str, ...] = ()
+    plugin_areas_until: float | None = None
 
 
 def entries(state_root: pathlib.Path | None = None) -> dict[str, Entry]:
@@ -120,14 +129,40 @@ def recorded_server_instances(state_root: pathlib.Path | None = None) -> set[str
     return {instance for entry in entries(state_root).values() for instance in entry.server_instances}
 
 
+def plugin_areas_in_use(state_root: pathlib.Path | None = None) -> dict[str, list[str]]:
+    """担当の起動本文が参照する保持配布物の領域（`os.path.normcase`済み）と、参照する担当のsession_idを返す。
+
+    turnの実行中の担当は期限なしで数える。turnを終えた担当、所有側を失った担当、保持期限で解放した担当は
+    同じ記録から継続・再開・引き継ぎされるため、最終更新から`PLUGIN_REFERENCE_SECONDS`の間だけ数える。
+    停止で解放した担当は終了を確認済みのため数えない。 pyfltr: allow-comment
+    """
+    now = time.time()
+    areas: dict[str, list[str]] = {}
+    for sid, entry in entries(state_root).items():
+        until = entry.plugin_areas_until
+        if entry.plugin_areas and until is None:
+            # 実行中の記録も所有側の消滅で中断と解決するため、生存を都度確かめる。 pyfltr: allow-comment
+            resolution = session_registry.resolve(sid, state_root=state_root)
+            if resolution.state not in (session_registry.Resolution.RUNNING, session_registry.Resolution.UNREADABLE):
+                until = _reference_until(resolution.recorded_at, resolution)
+        if until is None or now < until:
+            for area in entry.plugin_areas:
+                areas.setdefault(area, []).append(sid)
+    return areas
+
+
+def _plugin_areas(prompt: str) -> tuple[str, ...]:
+    return tuple(sorted({os.path.normcase(match) for match in _PLUGIN_AREA_PATTERN.findall(prompt)}))
+
+
 def _encode_entry(entry: Entry) -> list[Any]:
     fields = dataclasses.astuple(entry)
-    return [*fields[:2], list(entry.server_instances), *fields[3:]]
+    return [*fields[:2], list(entry.server_instances), *fields[3:7], list(entry.plugin_areas), entry.plugin_areas_until]
 
 
 def _decode_entry(fields: list[Any]) -> Entry:
-    launcher, cwd, instances, *flags = fields
-    return Entry(launcher, cwd, tuple(instances), *flags)
+    launcher, cwd, instances, *flags, areas, until = fields
+    return Entry(launcher, cwd, tuple(instances), *flags, plugin_areas=tuple(areas), plugin_areas_until=until)
 
 
 def _listed(
@@ -164,8 +199,9 @@ def _derive_record(session_id: str, path: pathlib.Path) -> Entry | None:
     if not isinstance(payload, dict):
         return Entry(None, None, (), readable=False, pending=False, claimed=False, released=False)
     resolution = session_registry.resolve_payload(session_id, payload)
+    info = resolution.resume_info or resolution.handoff_info
     readable = session_layout.valid_session_id(session_id) and resolution.state is not session_registry.Resolution.UNREADABLE
-    return Entry(
+    entry = Entry(
         launcher=session_launchers.valid_launcher(payload.get(session_registry.LAUNCHER_KEY)),
         cwd=resolution.resume_info.cwd if resolution.resume_info is not None else None,
         server_instances=tuple(sorted(session_registry.payload_server_instances(payload))),
@@ -175,4 +211,18 @@ def _derive_record(session_id: str, path: pathlib.Path) -> Entry | None:
         and (not payload["terminal"] or payload.get("interruption") in _PENDING_INTERRUPTIONS),
         claimed=isinstance(payload.get("resume_claim"), dict),
         released=readable and resolution.state is session_registry.Resolution.RELEASED,
+        plugin_areas=_plugin_areas(info.launch_info.prompt) if info is not None else (),
     )
+    if entry.plugin_areas and not (payload.get("version") == 2 and not payload["terminal"]):
+        entry = dataclasses.replace(entry, plugin_areas_until=_reference_until(payload.get("updated_at"), resolution))
+    return entry
+
+
+def _reference_until(updated_at: object, resolution: session_registry.SessionResolution) -> float:
+    if resolution.state is session_registry.Resolution.RELEASED and resolution.released_reason != "retention_expired":
+        return 0.0
+    try:
+        updated = datetime.datetime.fromisoformat(str(updated_at)).timestamp()
+    except ValueError:
+        return 0.0
+    return updated + PLUGIN_REFERENCE_SECONDS

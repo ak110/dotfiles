@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import json
 import pathlib
 import re
@@ -47,10 +48,8 @@ def continuation_prompt(
     cwd: object = "",
 ) -> str:
     first_line = launch_prompt.split("\n", 1)[0]
-    role = task_documents.launched_role(launch_prompt)
-    if role is None and (documents := task_documents.find_task_documents(first_line)):
-        role = task_documents.LaunchedRole(documents[0], None)
-    declaration = role.declaration if role is not None else None
+    documents = task_documents.find_task_documents(first_line)
+    declaration = task_documents.read_declaration(documents[0]) if documents else None
     if declaration is None and ".subagent.md" in first_line:
         declaration = "起動記録の役割文書へ到達できません"
     if supplement is not None and (instruction is None or prompt is not None):
@@ -97,13 +96,16 @@ def continuation_prompt(
                         next_action="新しい要求と変更した入力だけをpromptへ渡す。参照先の更新は定型継続の名前付き入力で指定する",
                     )
 
-        if role is not None and role.text is not None and text.lstrip().startswith(("#", "---")):
-            candidate = text.replace(_PLUGIN_ROOT_VARIABLE, str(task_documents.document_plugin_root(role.document)))
-            if candidate.strip() == role.text.strip():
-                raise ActionableError(
-                    "保持済みの役割文書が全文再掲されています。配送していません。",
-                    next_action="今回の指示と新しい入力だけをpromptへ渡す",
-                )
+        if documents and text.lstrip().startswith(("#", "---")):
+            with contextlib.suppress(OSError, UnicodeError):
+                root = str(task_documents.document_plugin_root(documents[0]))
+                body = documents[0].read_text(encoding="utf-8").replace(_PLUGIN_ROOT_VARIABLE, root)
+                candidate = text.replace(_PLUGIN_ROOT_VARIABLE, root)
+                if candidate.strip() == body.strip() and body in launch_prompt:
+                    raise ActionableError(
+                        "保持済みの役割文書が全文再掲されています。配送していません。",
+                        next_action="今回の指示と新しい入力だけをpromptへ渡す",
+                    )
         return text
     minimal_form = json.dumps(
         {"instruction": contract.instruction, "extra_params": {name: f"<{name}>" for name in contract.required}},
@@ -156,12 +158,11 @@ def continuation_prompt(
                 f"パス入力{name}を受理できません: {value}",
                 next_action=f"{name}へ実在するファイルの絶対パスだけを渡す。空白を含むファイル名はそのまま指定する",
             )
-    assert role is not None
-    if contract.instruction == "再レビューせよ" and role.document.name == "exec-review.subagent.md":
-        _check_review_responses(launch_prompt, role.document, params["round"], cwd)
+    if contract.instruction == "再レビューせよ" and documents[0].name == "exec-review.subagent.md":
+        _check_review_responses(launch_prompt, documents[0], params["round"], cwd)
     inputs = (
         prepare_reader_materials(params, continuation=True)
-        if role.document.name == "reader-fit-review.subagent.md" and "成果物" in params
+        if documents[0].name == "reader-fit-review.subagent.md" and "成果物" in params
         else params
     )
     body = "\n".join([contract.instruction, *named_input_lines(inputs)])

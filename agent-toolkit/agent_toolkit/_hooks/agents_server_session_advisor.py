@@ -73,9 +73,9 @@ def _declared_waiting_target_ids(last_assistant_message: object, entries: list[d
         if not prompt:
             continue
         body = delegation_delivery_body(prompt) or prompt
-        role = task_documents.launched_role(body)
-        if role is not None:
-            if wait_statement_target(last_assistant_message, declared_result_heads(role)) is None:
+        document = task_documents.launched_task_document(body)
+        if document is not None:
+            if wait_statement_target(last_assistant_message, declared_result_heads(document)) is None:
                 return set()
             break
         if body != prompt:

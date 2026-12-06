@@ -26,6 +26,8 @@ from agent_toolkit._common.runtime_identity import observed_model
 from agent_toolkit._common.session_family import _codex_text_blocks, _text_blocks
 from session_evidence_stats import _parse_cli_timestamp
 
+_PLUGIN_ROOT = pathlib.Path(__file__).resolve().parents[3]
+
 # 自動の回復の文面は`manager_resume.py`が送る本文の先頭で、試験が原本との一致を確かめる。  # pyfltr: allow-comment
 # 文面が示すのは形式の診断か不足申告の有無だけで、担当内で続けられる作業を残した返却かは  # pyfltr: allow-comment
 # どの文面でも判別できない。このため回復は全件をその点で理由不明として別に数える。  # pyfltr: allow-comment
@@ -97,11 +99,17 @@ class Delegation:
 
 
 def _role(info: session_registry.ResumeInfo) -> Role:
-    launched = task_documents.launched_role(info.launch_info.prompt)
-    if launched is None:
+    document = task_documents.launched_task_document(info.launch_info.prompt)
+    if document is None:
         return Role(info.launch_kind)
-    name = launched.document.name.removesuffix(task_documents.TASK_DOCUMENT_SUFFIX)
-    declaration = launched.declaration
+    name = document.name.removesuffix(task_documents.TASK_DOCUMENT_SUFFIX)
+    # 起動時の配布物が後始末で消えた委譲は、同じ役割名の現行の文書で照合する。  # pyfltr: allow-comment
+    if not document.is_file():
+        document = task_documents.find_role_document(_PLUGIN_ROOT, document.name) or document
+    try:
+        declaration = task_documents.read_declaration(document)
+    except OSError, UnicodeError, ValueError:
+        return Role(name, task=True)
     if isinstance(declaration, str):
         return Role(name, task=True)
     return Role(
