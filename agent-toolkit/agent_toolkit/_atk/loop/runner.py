@@ -6,6 +6,8 @@
 稼働の照会（`is_running`）は`run.lock`を取らず、`runner.json`のプロセス識別が生きているかで答える。
 照会が一瞬でもロックを取ると、その間の起動が稼働中と誤認して何もせずに終わるためである。
 配布物の世代が変わったら`os.execv`で自分を起動し直す。監督の状態はファイルだけにあるので、どの時点でも起動し直せる。
+POSIXでは起動し直し先をuvを経由しない起動器（`scripts/launch.py`）にし、同じPIDのまま新しい世代の依存環境のPythonへ置き換わる。
+通常のランチャー（`scripts/atk`）は`uv run`を親として残すため、起動し直しのたびにuvが入れ子で増えるからである。
 """
 
 from __future__ import annotations
@@ -28,7 +30,7 @@ from agent_toolkit._atk import outcome
 from agent_toolkit._atk.loop import children, launches, leases, sessions, urgent
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.run_skill_batch_evidence import plugin_version
-from agent_toolkit._common import private_notes, state_paths
+from agent_toolkit._common import plugin_environment, private_notes, state_paths
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.process_identity import ProcessIdentity
 from agent_toolkit._common.service_code_identity import code_digest
@@ -76,11 +78,36 @@ def generation(plugin_root: pathlib.Path) -> str:
     return f"code-{code[:12]}+deps-{dependencies}"
 
 
-def launcher_argv(plugin_root: pathlib.Path, arguments: list[str]) -> list[str]:
-    """通常のランチャー（scripts/atk）の起動引数。ランチャーが依存の固定内容から依存環境を選ぶ。  pyfltr: allow-comment"""
+def restart_argv(plugin_root: pathlib.Path, arguments: list[str]) -> list[str]:
+    """起動し直しの引数。起動器が依存の固定内容から依存環境を選び、未準備なら準備してから起動する。  pyfltr: allow-comment
+
+    POSIXでは起動器をPython本体で直接起動する。起動器は依存環境のPythonへ`execve`するので、PIDも祖先も変わらない。
+    Windowsの`os.execv`は新しいプロセスを起こして今のプロセスを終えるため、親が残らず、通常のランチャーを使う。
+    """
     if os.name == "nt":
         return [os.environ.get("COMSPEC", "cmd.exe"), "/d", "/c", str(plugin_root / "scripts" / "atk.cmd"), *arguments]
-    return [str(plugin_root / "scripts" / "atk"), *arguments]
+    script = plugin_root / "agent_toolkit" / "atk.py"
+    launch = plugin_root / "scripts" / "launch.py"
+    return [str(plugin_environment.base_python()), str(launch), "--prepare-if-missing", str(script), *arguments]
+
+
+def release_inherited_locks(fd_directory: pathlib.Path = pathlib.Path("/proc/self/fd")) -> None:
+    """起動器が継承させた依存環境の使用ロックを、起動し直し先へ持ち越さない。  pyfltr: allow-comment
+
+    起動し直し先の起動器は新しい世代の環境のロックを取り直すので、古い環境のロックを持ち越すと、
+    起動し直しのたびに記述子が増え、古い環境を回収できなくなる。記述子の参照先を読めないOSでは何もしない。
+    """
+    try:
+        entries = list(fd_directory.iterdir())
+    except OSError:
+        return
+    for entry in entries:
+        try:
+            descriptor = int(entry.name)
+            if descriptor > 2 and os.readlink(entry).endswith(".usage-lock"):
+                os.set_inheritable(descriptor, False)
+        except ValueError, OSError:
+            continue
 
 
 class AgentsOperations:
@@ -190,7 +217,8 @@ def run() -> int:
         lock.release()
     if restart:
         os.environ[RESTARTED_ENV] = "1"
-        argv = launcher_argv(_ROOT, sys.argv[1:])
+        argv = restart_argv(_ROOT, sys.argv[1:])
+        release_inherited_locks()
         os.execv(argv[0], argv)
     return code
 
