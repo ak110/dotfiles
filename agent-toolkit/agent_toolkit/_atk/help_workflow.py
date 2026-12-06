@@ -24,8 +24,16 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
         "description": "レビュー済みレーンを統合し最終化する。\n\n目的: レーンのGit統合と計画保存・WI終了・選定更新を再開可能に実行する。\n利用場面: レーンのレビューと検証が完了したとき。\n対象と出力: --record ABS --reviewed-head OID --manifest ABS --session-id IDを指定する。--target-worktreeと--target-branchは所有登録のrepoとbase_branchが既定で、別の値を指定すると所有登録と一致するか検証する。manifestのplans/wisは{name, commands}の順序付き配列（commandsは最終化argvの配列）、verificationはmerge後の検証argvの配列、verification_recordsは同条件の保存済み成功記録、verification_input_filesは範囲検証が候補外から読むファイルや内側で呼ぶ実行ファイルの絶対パス配列（変化・同定不能なら再実行）、verification_timeoutは正の有限秒数で未指定はCLI側の上限なし。lane_started_atは省略すると所有登録の開始時刻を使う。確定した{{integrated_head_short}}・{{completed_at}}・{{lane_seconds}}と{{expand-file:ABS}}を最終化時に展開し、再開では保存値を使う。工程・HEAD・実行記録JSONを返す。\n前提: 所有登録、cleanなGit状態、レビュー対象HEADとの一致。合意済み書込担当は--writer-sessionへ反復指定する。\n復元・後始末: 分岐時はレーンで最新統合先を通常mergeし、元OIDを保つ。検証後に短い排他で統合先をffする。統合先の前進はtarget_advancedと終了1を返し、現在HEADと--restart-reviewで追加mergeする。競合は成果を保持して解消・commit・レビュー後、現在HEADと--restart-reviewで再開する。検証失敗でも統合先は更新しない。Git統合後は同じ入力で未完了の最終化だけを再開し、そのargvのみの補完には--amend-finalizationを使う。通常統合では履歴書換え対応表を生成しない。",
     },
     "atk run-script": {
-        "summary": "登録済みplugin内Pythonスクリプトを実行する",
-        "description": "登録済みplugin内Pythonスクリプトを実行する。\n\n目的: agent向け補助スクリプトを現在のagent-toolkit環境で実行する。\n利用場面: skillまたは規範が登録名で補助処理を起動するとき。\n対象と出力: 閉じた登録表のscriptだけを実行し、scriptの終了コードをそのまま返す。エージェント環境では、標準出力と標準エラーのそれぞれが`atk --help`の示す長さを超える場合に全量を保存し、標準出力は`保存先:`・`行数:`、標準エラーは`標準エラー保存先:`・`標準エラー行数:`だけを書く。`session-review-evidence`の`--user-events`は逐語引用の出所ファイルとして渡すため、短い標準出力も保存し、続けて`kind`が`user`の行ごとに`発話: record=<record> line=<line> <本文の冒頭（改行を空白へ置き換えた先頭60文字。切り詰めた場合は末尾に`…`）>`を保存ファイルと同じ順で1行ずつ書く（該当が無ければ`発話: 0件`）。保存先と行数の案内を含む標準出力が49152バイトを超える場合は、全件数と保存順の先頭最大20件、保存ファイルから発話を抽出する方法を返す。`--grep`・`--tool-calls`は長い標準出力を保存した場合だけ、`一致: record=<record> line=<line> kind=<kind> [role=<role>] [tool=<tool>] <本文の冒頭>`を保存順で書く。一致が20件を超える場合は、`一致: 全<N>件`、`内訳:`（kindとrole/tool別の件数）、`記録別:`（件数の多い記録から10記録）の行に続けて先頭20件だけを書き、最後に残り件数と保存先から読む方法を示す。冒頭は改行を空白へ置き換えた先頭160文字で、短縮時は末尾に`…`を付け、該当なしは`一致: 0件`を返す。`--summary-only`と`--fixed-string`は一覧を追加しない。エージェント環境でない場合は両出力をそのまま表示する。\n前提: SCRIPTは公開済みの登録名であること。scriptへ渡す引数は`--`の後へ置く。\n復元・後始末: 対象scriptが定める契約に従う。run-script自身は状態を残さない。",
+        "summary": "登録済みの補助スクリプトを実行する",
+        "description": (
+            "登録済みの補助スクリプトを実行し、その終了コードを返す。\n"
+            "登録名はSCRIPTの説明を参照。引数は--の後に置く。各スクリプトの引数は `atk run-script SCRIPT -- --help` で確認する。\n"
+            "\n"
+            "エージェント環境での出力保存は `atk --help` を参照。\n"
+            "session-review-evidenceの--user-eventsは短い出力も保存し、発話の位置と冒頭を表示する。\n"
+            "--grepと--tool-callsは、長い出力を保存した時だけ一致一覧を表示する（--summary-onlyと--fixed-stringを除く）。\n"
+            "一覧に載らない発話や一致は保存先から読む。"
+        ),
         "epilog": "実行例:\n\n  atk run-script wi-processing-list-check -- <処理対象WI一覧の絶対パス>",
     },
     "atk run-skill": {
@@ -73,8 +81,20 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
         ),
     },
     "atk wi show": {
-        "summary": "指定エントリまたは全件の本文を表示する",
-        "description": "指定エントリまたは全件の本文を表示する。\n\n目的: ファイル名で指定した項目、または対象範囲の全件の本文をfrontmatterとともに表示する。\n利用場面: 処理を始める前に要求の原文を確認するとき。複数件を1回の実行で取得するとき。\n対象と出力: private-notesを読み取り、標準出力へtarget_repoごとに区切って書く。各項目の見出し行は`### <ファイル名> [<状態>]`とし、`<状態>`へfrontmatterのstateを書く。通常配置はYYYY/MMで、旧配置の読取互換も同じ状態値へ正規化する。UWIでは状態に続けて`/answered`または`/unanswered`を書く。`--summary-only`ではtarget_repoとファイル名・状態の見出しを同じ形式で書き、その次の行へAWIはH1表題、UWIは質問本文の先頭行を省略せずに書き、frontmatterと他の本文を省く。エージェント環境では、FILENAMEを2件以上指定した場合と`--all`を指定した場合は量によらず標準出力を保存して`保存先:`・`行数:`を返す。FILENAMEが1件の場合と`--summary-only`の場合は`atk --help`が示す長さ以下なら直接表示し、超える場合は同じく保存する。長い標準エラーは`標準エラー保存先:`・`標準エラー行数:`で返す。ファイルは変更しない。\n前提: FILENAMEを1件以上指定するか`--all`を指定する。FILENAME指定時は共通WI配置の年月ディレクトリと旧配置を探索し、`--target-repo`を省略した場合は対象リポジトリで限定しない。\n復元・後始末: 読み取りだけを行うため不要。",
+        "summary": "作業項目の本文や要約を表示する",
+        "description": (
+            "指定した作業項目の本文を表示する。全件を表示するには--allを指定する。\n"
+            "\n"
+            "出力はtarget_repoごとにまとめ、各項目を `### <ファイル名> [<状態>]` で始める。\n"
+            "UWIは回答状況も表示する。--summary-onlyは本文の代わりにAWIの表題またはUWIの質問の先頭行を表示する。\n"
+            "--section H2を指定すると該当節だけを表示する（繰り返し指定可）。\n"
+            "名前を指定する場合は、年月・状態ディレクトリを付けず、ファイル名を渡す。--target-repoで対象を絞れる。\n"
+            "\n"
+            "エージェント環境では、異なるファイル名を2件以上指定するか--allで本文を表示すると、短い出力も保存する。\n"
+            "単発取得や--summary-onlyは通常の長さの判定に従う。リビジョンの照会・照合では自動保存しない。\n"
+            "全文を保存した場合は回答・ユーザーコメント欄の開始行も表示する。表示しきれない場合は全件の索引を別ファイルに保存する。\n"
+            "このコマンドは項目を変更しない。"
+        ),
         "epilog": "実行例:\n\n  atk wi show <WIのファイル名> --skip-pull\n\n実値の取得:\n\n  atk wi list --state=all --summary-only",
     },
     "atk wi grep": {
