@@ -215,9 +215,9 @@ function renderResetSetting(parent, engine, setting) {
 }
 
 const remoteUsage = new Map();
-const rightDrafts = new Map();
 const rightWrites = new Map();
-const rightForms = new Set();
+// pyfltr: allow-comment 登録欄は、入力を始めた時のホストとアカウントの組に結び付け、組が変われば入力を捨てる。
+const rightForms = new Map();
 let remoteHostList = [];
 
 function hostName(host) {
@@ -244,10 +244,7 @@ async function saveRight(key, host, accountKey, payload, status) {
   try {
     await request("/api/usage/claude-reset-right", {host, account_key: accountKey, ...payload});
     rightWrites.set(key, {message: payload.operation === "add" ? "登録しました。" : "削除しました。"});
-    if (payload.operation === "add") {
-      rightDrafts.delete(key);
-      rightForms.delete(key);
-    }
+    if (payload.operation === "add") rightForms.delete(key);
     if (host) await updateRemoteUsage(host, true);
     else {
       const updated = await request("/api/usage");
@@ -260,33 +257,42 @@ async function saveRight(key, host, accountKey, payload, status) {
   document.getElementById(status)?.focus({preventScroll: true});
 }
 
+function validRights(members, now) {
+  return members.flatMap(({host, usage}) => (usage.claude_inventory ?? [])
+    .filter(right => right.count > 0 && Date.parse(right.until) > now * 1000)
+    .map(right => ({host, usage, right})));
+}
+
 function renderRights(recovery, key, members, windows, now) {
   const prefix = `usage-claude-right-${key}`;
   const list = element("ul", "", "usage-reset-rights");
-  for (const {host, usage} of members) {
-    for (const right of usage.claude_inventory ?? []) {
-      const until = Date.parse(right.until);
-      if (!(right.count > 0) || !Number.isFinite(until) || until <= now * 1000) continue;
-      const item = element("li");
-      item.append(element("span", `${rightLabel(right, windows)} ${right.count}回（${rightDeadline(right.until)}）`));
-      if (right.id) {
-        const remove = element("button", "削除", "button-secondary");
-        remove.type = "button";
-        remove.id = `${prefix}-remove-${encodeURIComponent(right.id)}`;
-        remove.setAttribute("aria-label", `${rightLabel(right, windows)}（${rightDeadline(right.until)}）を削除`);
-        remove.disabled = rightWrites.get(key)?.pending === true;
-        remove.addEventListener("click", () => {
-          void saveRight(key, host, usage.accounts?.claude?.key ?? null, {operation: "remove", id: right.id}, `${prefix}-status`);
-        });
-        item.append(remove);
-      }
-      list.append(item);
+  for (const {host, usage, right} of validRights(members, now)) {
+    const item = element("li");
+    item.append(element("span", `${rightLabel(right, windows)} ${right.count}回（${rightDeadline(right.until)}）`));
+    if (right.id) {
+      const remove = element("button", "削除", "button-secondary");
+      remove.type = "button";
+      remove.id = `${prefix}-remove-${encodeURIComponent(right.id)}`;
+      remove.setAttribute("aria-label", `${rightLabel(right, windows)}（${rightDeadline(right.until)}）を削除`);
+      remove.disabled = rightWrites.get(key)?.pending === true;
+      remove.addEventListener("click", () => {
+        void saveRight(key, host, usage.accounts?.claude?.key ?? null, {operation: "remove", id: right.id}, `${prefix}-status`);
+      });
+      item.append(remove);
     }
+    list.append(item);
   }
-  recovery.append(list.childElementCount ? list : element("p", "登録済みのリセット権はありません。"));
+  if (list.childElementCount) recovery.append(list);
   const target = members.find(member => !member.host) ?? members[0];
   if (!target || target.usage.legacy) return;
-  const draft = rightDrafts.get(key) ?? {count: "1", until: ""};
+  const owner = {host: target.host, accountKey: target.usage.accounts?.claude?.key ?? null};
+  const opened = rightForms.get(key);
+  if (opened && (opened.host !== owner.host || opened.accountKey !== owner.accountKey) && rightWrites.get(key)?.pending !== true) {
+    rightForms.delete(key);
+    rightWrites.set(key, {message: `${hostName(opened.host)}のClaudeのアカウントが変わったため、入力を取り消しました。`});
+  }
+  const formState = rightForms.get(key);
+  const draft = formState?.draft ?? {count: "1", until: ""};
   const write = rightWrites.get(key);
   const status = element("p", write?.message ?? "", "secondary-text");
   status.id = `${prefix}-status`;
@@ -298,13 +304,13 @@ function renderRights(recovery, key, members, windows, now) {
     progress.setAttribute("aria-label", "保存中");
     status.append(progress);
   }
-  if (!rightForms.has(key)) {
+  if (!formState) {
     const open = element("button", "リセット権を登録", "button-secondary");
     open.type = "button";
     open.id = `${prefix}-open`;
     open.disabled = write?.pending === true;
     open.addEventListener("click", () => {
-      rightForms.add(key);
+      rightForms.set(key, {...owner, draft: {count: "1", until: ""}});
       rightWrites.delete(key);
       if (data) render(data);
       document.getElementById(`${prefix}-count`)?.focus();
@@ -328,7 +334,7 @@ function renderRights(recovery, key, members, windows, now) {
     } else input.min = localInputValue(new Date());
     input.disabled = write?.pending === true;
     input.addEventListener("input", () => {
-      rightDrafts.set(key, {...(rightDrafts.get(key) ?? draft), [name]: input.value});
+      formState.draft = {...formState.draft, [name]: input.value};
     });
     const caption = element("label", label);
     caption.htmlFor = input.id;
@@ -355,7 +361,7 @@ function renderRights(recovery, key, members, windows, now) {
     const count = Number(form.elements.count.value);
     const until = new Date(form.elements.until.value);
     if (!Number.isInteger(count) || count < 1 || Number.isNaN(until.getTime())) return;
-    void saveRight(key, target.host, target.usage.accounts?.claude?.key ?? null,
+    void saveRight(key, formState.host, formState.accountKey,
       {operation: "add", count, until: until.toISOString(), scope: "weekly_all"}, status.id);
   });
   form.append(...fields, save, cancel, status);
@@ -434,9 +440,11 @@ function render(payload, reportFailure = lastReportFailure) {
         }
       }
       if (engine === "claude" && own && payload.claude_quota_guard?.blocked) {
+        const choices = validRights(members, now).length ?
+          "リセットを待つか、リセット権を使うか、設定のclaude_worker_quota_guardで解除してください。" :
+          "リセットを待つか、設定のclaude_worker_quota_guardで解除してください。";
         section.append(element("p", `週次のペース保護で、${SERVE_HOST}からのClaudeのサブスクリプション委譲の新規起動を止めています` +
-          `（見込み ${payload.claude_quota_guard.forecast}）。リセットを待つか、リセット権を使うか、設定のclaude_worker_quota_guardで解除してください。`,
-        "metric-warning"));
+          `（見込み ${payload.claude_quota_guard.forecast}）。${choices}`, "metric-warning"));
       }
       const boundary = engine === "claude" ? latestReportFetch(members) : null;
       const reported = new Set((boundary?.windows ?? []).map(key => JSON.stringify(key)));

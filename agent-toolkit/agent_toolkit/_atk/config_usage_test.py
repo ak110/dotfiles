@@ -391,10 +391,7 @@ def test_claude_team_and_max_reports_in_config_usage(
 def _observe_euryale_ghost_windows(*, fetched: bool = True) -> None:
     usage_settings.record_metadata("claude", {"account": "example-claude", "contract": "max", "account_key": "mail-org"})
     if fetched:
-        usage_settings.record_metadata(
-            "claude",
-            {"report_fetches": {"example-claude": {"at": 90, "windows": [["session", "all"], ["weekly_all", "all"]]}}},
-        )
+        usage_settings.record_claude_report_fetch("example-claude", 90, [["session", "all"], ["weekly_all", "all"]])
     window = usage_observation.QuotaWindow
     for windows in (
         [window("claude", "example-claude", "seven_day_overage_included", None, 30, 10, contract="max")],
@@ -424,10 +421,7 @@ def test_windows_missing_from_the_latest_claude_report_are_not_displayed(tmp_pat
 def test_switching_accounts_on_one_host_keeps_each_accounts_latest_complete_fetch() -> None:
     _observe_euryale_ghost_windows()
     usage_settings.record_metadata("claude", {"account": "other-claude", "contract": "max", "account_key": "other"})
-    fetches = usage_settings.read_metadata("claude")["report_fetches"]
-    usage_settings.record_metadata(
-        "claude", {"report_fetches": {**fetches, "other-claude": {"at": 100, "windows": [["weekly_all", "all"]]}}}
-    )
+    usage_settings.record_claude_report_fetch("other-claude", 100, [["weekly_all", "all"]])
     usage_settings.record_metadata("claude", {"account": "example-claude", "contract": "max", "account_key": "mail-org"})
     observed = usage_observation.snapshot(include_history=True)
     shown = config_usage.display_windows(config_usage.profile_windows(observed), observed["history"])

@@ -182,7 +182,7 @@ def report_window_keys(windows: list[Any]) -> list[list[str]]:
 
 
 def report_fetch(account: object) -> dict[str, Any] | None:
-    fetches = read_metadata("claude").get("report_fetches")
+    fetches = usage_settings.read_settings().get("claude_report_fetches")
     fetch = fetches.get(account) if isinstance(fetches, dict) and isinstance(account, str) else None
     if (
         not isinstance(fetch, dict)
