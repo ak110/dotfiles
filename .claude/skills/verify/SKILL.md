@@ -69,6 +69,8 @@ Claude Codeを別途起動する時は、この隔離環境で`agent-basics:writ
 ## 機能一覧
 
 CLIは「起動」と「状態確認」の後に対象の操作を実行する。
+重要経路の台帳（`scripts/golden_paths.json`）に載る流れは、台帳の経路の試験も実行する。
+対応する経路は`atk wi process-loop`が`process-loop-*`、WIの投入と同期が`wi-submit-sync`、hookが`hook-delivery`、`atk serve`の統括画面が`process-loop-screen`である。
 CLI以外を確かめる場合は、次の表のうち該当する入口で、使った条件と回収の結果を別に記録する。
 既存のテストが応答を判定する場合は、応答本文を取り直さず、テスト名・合否と確かめた範囲を保存する。
 `<名前>`は前の段の出力から取る値である。

@@ -5,6 +5,9 @@
 選ぶ単位はファイルで、選んだファイルのうち`--test-shard`の分割に入るnodeを出す。
 変更した試験ファイル、記録に無い試験（新しい関数・パラメータ・分割の移動）を収集したファイル、
 記録の届かない子プロセスを起動したファイル（`agent_toolkit._testing.impact_boundary`）は、記録の照合によらず選ぶ。
+台帳（`scripts/golden_paths.json`）の持ち主のglobに当たった重要経路の試験も加える。
+importの依存では選ばれない文書・設定の変更でも、経路の試験はここで選ばれる。
+選んだ経路の試験を、そのファイルだけの分割なしの収集で見つけられない時は、経路の識別子と直し方を標準エラーへ出して終了1。
 影響する試験が無ければ何も出さず終了0。全件が必要な時（記録が無い、形式が違う、ファイルモードの変更、影響範囲を限定できないファイルの変更、収集の失敗）は
 理由を標準エラーへ出して終了3。
 
@@ -18,14 +21,19 @@ import pathlib
 import sys
 import time
 
+import golden_paths
 from agent_toolkit._common import process_tree
 from agent_toolkit._testing import impact_boundary
 from testscope import selection
 
 FULL_RUN_EXIT = 3
+GOLDEN_MISSING_EXIT = 1
 _UNSCOPED_NAMES = frozenset({"conftest.py", ".gitignore"})
 # 試験の外（静的検査、分割の配分）だけが読み、合否を変えない生成物。変更されても全件へ戻さない。  pyfltr: allow-comment
-_RESULT_NEUTRAL = frozenset({".pyfltr-comment-baseline.json", "agent-toolkit/agent_toolkit/_testing/test_durations.json"})
+# 重要経路の台帳の変更は、全経路の試験を加える選定（golden_paths）が扱う。  pyfltr: allow-comment
+_RESULT_NEUTRAL = frozenset(
+    {".pyfltr-comment-baseline.json", "agent-toolkit/agent_toolkit/_testing/test_durations.json", golden_paths.LEDGER_PATH}
+)
 
 
 def select_nodes(root: pathlib.Path, targets: list[str], shard: str | None) -> tuple[list[str] | None, str]:
@@ -70,11 +78,41 @@ def select_nodes(root: pathlib.Path, targets: list[str], shard: str | None) -> t
         or any(path == prefix or path.startswith(prefix.rstrip("/") + "/") for prefix in found.paths)
     }
     selected = [node for node in collected if _file(node) in files]
+    golden = _golden_nodes(root, found.changed, collected, targets, shard)
+    selected += [node for node in golden if node not in selected]
     return (
         selected,
-        f"変更{len(found.changed)}件・未記録の試験{len(unrecorded)}ファイル・記録の届かない子プロセス{len(boundary_files)}ファイルから、"
-        f"収集{len(collected)}件中{len(selected)}件（{len(files)}ファイル）を選択",
+        f"変更{len(found.changed)}件・未記録の試験{len(unrecorded)}ファイル・記録の届かない子プロセス{len(boundary_files)}ファイル・"
+        f"重要経路{len(golden)}件から、収集{len(collected)}件中{len(selected)}件（{len(files)}ファイル）を選択",
     )
+
+
+class GoldenPathError(Exception):
+    """台帳を読めないか、選んだ重要経路の試験を収集できない。  pyfltr: allow-comment"""
+
+
+def _golden_nodes(
+    root: pathlib.Path, changed: list[str], collected: list[str], targets: list[str], shard: str | None
+) -> list[str]:
+    try:
+        ledger = golden_paths.load(root)
+    except ValueError as error:
+        raise GoldenPathError(str(error)) from error
+    if ledger is None:
+        return []
+    reasons = golden_paths.matched_paths(ledger, changed)
+    if not reasons:
+        return []
+    files = golden_paths.spec_files(ledger, reasons, targets)
+    spec_collected = (_collected_nodes(root, files, None) if files else []) if shard else collected
+    if spec_collected is None:
+        raise GoldenPathError("重要経路の試験のファイルを収集できない")
+    nodes, notes, missing = golden_paths.select(ledger, reasons, collected, spec_collected, targets)
+    for note in notes:
+        print(f"重要経路: {note}", file=sys.stderr)
+    if missing:
+        raise GoldenPathError("\n".join(missing))
+    return nodes
 
 
 def _file(node: str) -> str:
@@ -103,7 +141,11 @@ def main() -> int:
     parser.add_argument("targets", nargs="+", help="選定の範囲の試験ファイル（リポジトリルートからの相対パス）")
     args = parser.parse_args()
     started = time.monotonic()
-    selected, summary = select_nodes(pathlib.Path.cwd(), args.targets, args.test_shard)
+    try:
+        selected, summary = select_nodes(pathlib.Path.cwd(), args.targets, args.test_shard)
+    except GoldenPathError as error:
+        print(f"影響選択: 重要経路の試験を選べない\n{error}", file=sys.stderr)
+        return GOLDEN_MISSING_EXIT
     elapsed = time.monotonic() - started
     if selected is None:
         print(f"影響選択: 全件を実行する（{summary}、{elapsed:.1f}秒）", file=sys.stderr)

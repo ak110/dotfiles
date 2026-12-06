@@ -3,6 +3,7 @@ import os
 import pathlib
 import subprocess
 import sys
+from collections.abc import Mapping
 
 import pytest
 import yaml
@@ -129,7 +130,7 @@ exit 99
 def _files(prefix: str = "", extra: dict[str, str] | None = None) -> dict[str, str]:
     scripts = {
         f"scripts/{name}": (_SCRIPTS / name).read_text(encoding="utf-8")
-        for name in ("ci_pytest_select.py", "ci_pytest_impact.sh")
+        for name in ("ci_pytest_select.py", "ci_pytest_impact.sh", "golden_paths.py")
     }
     tests = {f"{prefix}{path}": content for path, content in {**_TESTS, **(extra or {})}.items()}
     return {**scripts, **tests, "conftest.py": _CONFTEST, "pytest.ini": "[pytest]\n", "README.md": "# sample\n"}
@@ -269,6 +270,57 @@ def test_documentation_change_selects_only_untraced_children(recorded: pathlib.P
     (recorded / "README.md").write_text("# changed\n", encoding="utf-8")
 
     assert _select(recorded)[:2] == (0, ["patched_test.py::test_patched_which", "spawn_test.py::test_child"])
+
+
+_LEDGER = {
+    "paths": {
+        "calc": {"owners": ["guide/calc.md"], "tests": ["calc_test.py::test_add"]},
+        "text": {"owners": ["text.py"], "tests": ["text_test.py"]},
+    }
+}
+
+
+def _with_ledger(tmp_path: pathlib.Path, ledger: Mapping[str, object]) -> pathlib.Path:
+    extra = {"scripts/golden_paths.json": json.dumps(ledger), "guide/calc.md": "# calc\n"}
+    root = init_repository(tmp_path / "repo", files={**_files(), **extra}, commit_message="init")
+    _record(root)
+    return root
+
+
+@pytest.mark.timeout(60)
+def test_document_owned_by_a_golden_path_selects_that_paths_tests(tmp_path: pathlib.Path) -> None:
+    """importの依存では選ばれない文書の変更でも、台帳の持ち主のglobに当たった経路の試験を選ぶ。  pyfltr: allow-comment"""
+    root = _with_ledger(tmp_path, _LEDGER)
+    (root / "guide" / "calc.md").write_text("# calc changed\n", encoding="utf-8")
+
+    exit_code, selected, message = _select(root)
+
+    assert exit_code == 0, message
+    assert "calc_test.py::test_add" in selected and "text_test.py::test_shout" not in selected
+    assert "重要経路: calc: 持ち主のファイルの変更（guide/calc.md）" in message
+
+
+@pytest.mark.timeout(60)
+def test_ledger_change_selects_every_golden_path(tmp_path: pathlib.Path) -> None:
+    root = _with_ledger(tmp_path, _LEDGER)
+    (root / "scripts" / "golden_paths.json").write_text(json.dumps(_LEDGER, indent=1), encoding="utf-8")
+
+    exit_code, selected, message = _select(root)
+
+    assert exit_code == 0, message
+    assert {"calc_test.py::test_add", "text_test.py::test_shout"} <= set(selected)
+
+
+@pytest.mark.timeout(60)
+def test_golden_path_whose_test_is_absent_fails_with_its_identifier(tmp_path: pathlib.Path) -> None:
+    ledger = {"paths": {"calc": {"owners": ["guide/calc.md"], "tests": ["calc_test.py::test_removed"]}}}
+    root = _with_ledger(tmp_path, ledger)
+    (root / "guide" / "calc.md").write_text("# calc changed\n", encoding="utf-8")
+
+    exit_code, _, message = _select(root)
+
+    assert exit_code == 1
+    assert "経路calcの試験calc_test.py::test_removedを収集できない" in message and "直し方" in message
 
 
 @pytest.mark.timeout(60)
@@ -412,3 +464,24 @@ def test_ci_step_fails_when_a_change_reaches_only_what_the_record_cannot_see(
 
     assert run.returncode != 0, run.stdout + run.stderr
     assert all(f"{node} FAILED" in run.stdout for node in failed), run.stdout + run.stderr
+
+
+@pytest.mark.timeout(120)
+def test_ci_step_fails_when_a_selected_golden_path_test_is_skipped(tmp_path: pathlib.Path) -> None:
+    """CIのstepは、持ち主の変更で選んだ経路の試験がskipされたら、経路の識別子を示して失敗する。  pyfltr: allow-comment"""
+    ledger = {"paths": {"calc": {"owners": ["guide/calc.md"], "tests": ["calc_test.py::test_add"]}}}
+    extra = {"scripts/golden_paths.json": json.dumps(ledger), "guide/calc.md": "# calc\n"}
+    root = init_repository(tmp_path / "repo", files={**_files(), **extra}, commit_message="init")
+    recording = _run_ci_step(root, tmp_path, "pytest-root", "1/1")
+    assert recording.returncode == 0, recording.stdout + recording.stderr
+    (root / "guide" / "calc.md").write_text("# calc changed\n", encoding="utf-8")
+    (root / "calc_test.py").write_text(
+        "import pytest\n\nimport calc\n\n\n@pytest.mark.skip(reason='一時的に外す')\n"
+        "def test_add():\n    assert calc.add(1, 2) == 3\n",
+        encoding="utf-8",
+    )
+
+    run = _run_ci_step(root, tmp_path, "pytest-root", "1/1")
+
+    assert run.returncode != 0, run.stdout + run.stderr
+    assert "経路calcの試験calc_test.py::test_addがskipされた" in run.stderr
