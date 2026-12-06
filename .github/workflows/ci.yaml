@@ -438,7 +438,7 @@ jobs:
     needs: common-ci-owner
     name: ${{ needs.common-ci-owner.outputs.owns == 'false' && 'python-lint-other (3.15) (non-owner)' || 'python-lint-other (3.15)' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 11
+    timeout-minutes: 14
     container:
       image: ghcr.io/ak110/pyfltr:latest
       options: --user root
@@ -489,6 +489,25 @@ jobs:
         # runの概要へ失敗した検査と箇所を出し、ログの末尾を読まずに原因を特定できるようにする。
         if: ${{ failure() && steps.pyfltr.outcome == 'failure' }}
         run: uv run --frozen python scripts/ci_annotations.py pyfltr "$RUNNER_TEMP/pyfltr.jsonl"
+      - name: 性能回帰の旧版対照と基点比較
+        # 旧版と基点の取り出しに全履歴が要るため、全履歴をcheckoutするこのjobで実行する（設計: docs/development/design-performance-regression.md）。
+        id: perf
+        if: ${{ !cancelled() && needs.common-ci-owner.outputs.owns == 'true' }}
+        env:
+          AGENT_TOOLKIT_PERF_BASE: ${{ needs.common-ci-owner.outputs.compare_base }}
+        # container jobではrunner.tempがコンテナー内のパスと異なるため、記録先をstep出力で保存の手順へ渡す。
+        run: |
+          set -euo pipefail
+          export AGENT_TOOLKIT_WORK_RECORD="$RUNNER_TEMP/perf-work-linux.jsonl"
+          echo "record=$AGENT_TOOLKIT_WORK_RECORD" >> "$GITHUB_OUTPUT"
+          uv run --frozen pytest -v -m perf_controls --maxfail=0 agent-toolkit/agent_toolkit/perf_regression_controls_test.py
+      - name: 性能回帰の測定記録を保存
+        if: ${{ !cancelled() && steps.perf.outputs.record != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: perf-work-linux
+          path: ${{ steps.perf.outputs.record }}
+          if-no-files-found: error
       - name: Prune uv cache for CI
         if: needs.common-ci-owner.outputs.owns == 'true'
         run: uv cache prune --ci
