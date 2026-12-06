@@ -57,3 +57,41 @@ def test_paired_calls_use_start_week_and_count_partial_rotation(tmp_path: Path) 
     assert coverage["dropped_rows_reported"] == 2
     assert coverage["ends_without_in_period_start"] == 1
     assert coverage["malformed_rows"] == 0
+
+
+def test_input_error_kinds_count_only_classified_rows_and_reject_mismatched_kind(tmp_path: Path) -> None:
+    log = tmp_path / "agents-server-tool-calls.jsonl"
+    rows = []
+    for call_id, extra in enumerate(
+        [
+            {"result": "invalid_input", "input_error": "missing_required", "ignored_fields": 1},
+            {"result": "invalid_input", "input_error": "type_mismatch"},
+            {"result": "invalid_input"},
+            {"result": "success", "ignored_fields": 2},
+            {"result": "success", "input_error": "type_mismatch"},
+            {"result": "invalid_input", "input_error": "unknown_kind"},
+        ]
+    ):
+        base = {
+            "timestamp": "2026-11-29T12:01:00+00:00",
+            "tool": "show",
+            "version": "1",
+            "instance_id": "one",
+            "call_id": call_id,
+        }
+        rows.append({**base, "phase": "start"})
+        rows.append({**base, "phase": "end", "elapsed_ms": 1, **extra})
+    log.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+
+    (row,), coverage = session_mcp_tool_metrics.measure(
+        log,
+        datetime.datetime.fromisoformat("2026-11-29T12:00:00+00:00"),
+        datetime.datetime.fromisoformat("2026-11-29T12:30:00+00:00"),
+        lambda timestamp: timestamp.date().isoformat(),
+    )
+
+    assert row["results"]["invalid_input"] == 3
+    assert row["results"]["unknown"] == 2
+    assert row["input_errors"] == {"unknown_tool": 0, "missing_required": 1, "type_mismatch": 1, "other": 0}
+    assert row["calls_with_ignored_fields"] == 2
+    assert coverage["malformed_rows"] == 2
