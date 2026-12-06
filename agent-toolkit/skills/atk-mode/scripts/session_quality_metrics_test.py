@@ -149,13 +149,22 @@ def test_ci_polling_and_rerun_do_not_erase_first_failure() -> None:
             ("atk review-table show /plans/one.exec-review.tsv", ""),
             *_review_route(_REVIEW_ONE, "one", "a" * 40),
             (
-                "wait-ci --write-baseline /before --repo example/project --ref refs/heads/main --source-ref HEAD --sha "
-                + "a" * 40,
+                "atk run-script wait-ci -- --write-baseline /before --repo example/project --ref refs/heads/main "
+                "--source-ref HEAD --sha " + "a" * 40,
                 "[wait_ci] baseline保存: /before (0件)",
             ),
-            ("wait-ci --baseline /before", "CI: completed/failure https://github.com/example/project/actions/runs/1"),
-            ("wait-ci --baseline /before", "CI: completed/failure https://github.com/example/project/actions/runs/1"),
-            ("wait-ci --baseline /before", "CI: completed/success https://github.com/example/project/actions/runs/1"),
+            (
+                "atk run-script wait-ci -- --baseline /before",
+                "CI: completed/failure https://github.com/example/project/actions/runs/1",
+            ),
+            (
+                "atk run-script wait-ci -- --baseline /before",
+                "CI: completed/failure https://github.com/example/project/actions/runs/1",
+            ),
+            (
+                "atk run-script wait-ci -- --baseline /before",
+                "CI: completed/success https://github.com/example/project/actions/runs/1",
+            ),
         ],
         checkout=True,
     )
@@ -433,22 +442,22 @@ def test_codex_wait_output_preserves_observation_and_wait_start_context() -> Non
             ("atk review-table show /plans/one.exec-review.tsv", ""),
             *_review_route(_REVIEW_ONE, "one", "a" * 40),
             (
-                "wait-ci --write-baseline /one --repo example/project --ref refs/heads/main --source-ref HEAD --sha "
-                + "a" * 40,
+                "atk run-script wait-ci -- --write-baseline /one --repo example/project --ref refs/heads/main "
+                "--source-ref HEAD --sha " + "a" * 40,
                 "[wait_ci] baseline保存: /one (0件)",
             ),
-            ("wait-ci --baseline /one", '{"session_id": 408}'),
+            ("atk run-script wait-ci -- --baseline /one", '{"session_id": 408}'),
             ("atk review-table show /plans/two.exec-review.tsv", ""),
             *_review_route(_REVIEW_TWO, "two", "b" * 40),
             ("write_stdin({session_id: 408})", result),
             (
-                "wait-ci --write-baseline /two --repo example/project --ref refs/heads/main --source-ref HEAD --sha "
-                + "b" * 40,
+                "atk run-script wait-ci -- --write-baseline /two --repo example/project --ref refs/heads/main "
+                "--source-ref HEAD --sha " + "b" * 40,
                 "[wait_ci] baseline保存: /two (0件)",
             ),
-            ("wait-ci --baseline /two", f"CI: completed/success {url}1"),
-            ("wait-ci --baseline /two", f"CI: completed/failure {url}2"),
-            ("wait-ci --baseline /two", f"CI: completed/success {url}3"),
+            ("atk run-script wait-ci -- --baseline /two", f"CI: completed/success {url}1"),
+            ("atk run-script wait-ci -- --baseline /two", f"CI: completed/failure {url}2"),
+            ("atk run-script wait-ci -- --baseline /two", f"CI: completed/success {url}3"),
         ]
     )
     events = collect_quality_events(
@@ -481,7 +490,9 @@ def test_codex_wait_output_preserves_observation_and_wait_start_context() -> Non
     assert "run_url" not in one and "ci_success_url" not in two
 
     unlinked = next(
-        event for event in collect_quality_events(_family([("atk wait-ci", result)]), "process-wi") if event["stage"] == "ci"
+        event
+        for event in collect_quality_events(_family([("atk run-script wait-ci", result)]), "process-wi")
+        if event["stage"] == "ci"
     )
     assert (unlinked["identity"], unlinked["outcome"], unlinked["source"]) == (f"{url}1", "unknown", "claude:lane:2")
     assert unlinked["observed_outcome"] == "success"
@@ -491,12 +502,12 @@ def test_unattributed_ci_observations_do_not_change_other_stage_population() -> 
     base = "https://github.com/example/project/actions/runs/"
     visible = "CI: completed/success "
     raw = json.dumps({"type": "CommandExecution", "aggregated_output": f"{visible}{base}1\n{visible}{base}2"})
-    root = _family([("atk wait-ci", f"{visible}{base}1")])[0]
+    root = _family([("atk run-script wait-ci", f"{visible}{base}1")])[0]
     child = _family(
         [
             ("atk review-table show /plans/stale.exec-review.tsv", ""),
-            ("wait-ci --wait-sha " + "f" * 40 + " --repo example/project", raw),
-            ("atk wait-ci", raw),
+            ("atk run-script wait-ci -- --wait-sha " + "f" * 40 + " --repo example/project", raw),
+            ("atk run-script wait-ci", raw),
         ]
     )[0]._replace(record_id="claude:child")
     since = datetime.datetime(2026, 10, 1, tzinfo=datetime.UTC)
@@ -529,10 +540,11 @@ def test_ci_baseline_requires_recorded_checkout(repo: str, ref: str, sha: str, c
             ("atk review-table show /plans/reviewed.exec-review.tsv", ""),
             *_review_route(_REVIEW_ONE, "reviewed", "a" * 40),
             (
-                f"wait-ci --write-baseline /before --repo {repo} --ref refs/heads/{ref} --source-ref HEAD --sha " + sha * 40,
+                f"atk run-script wait-ci -- --write-baseline /before --repo {repo} --ref refs/heads/{ref} "
+                f"--source-ref HEAD --sha " + sha * 40,
                 "[wait_ci] baseline保存: /before (0件)",
             ),
-            ("wait-ci --baseline /before", f"CI: completed/success {url}"),
+            ("atk run-script wait-ci -- --baseline /before", f"CI: completed/success {url}"),
         ]
     )
     if checkout:
@@ -575,10 +587,11 @@ def test_ci_scope_belongs_to_the_launched_reviewer_not_the_waiting_parent(
             *launches,
             result,
             (
-                "wait-ci --write-baseline /before --repo example/a --ref refs/heads/main --source-ref HEAD --sha " + "a" * 40,
+                "atk run-script wait-ci -- --write-baseline /before --repo example/a --ref refs/heads/main "
+                "--source-ref HEAD --sha " + "a" * 40,
                 "[wait_ci] baseline保存: /before (0件)",
             ),
-            ("wait-ci --baseline /before", f"CI: completed/success {url}"),
+            ("atk run-script wait-ci -- --baseline /before", f"CI: completed/success {url}"),
         ]
     )
     parent = family[0]
@@ -633,11 +646,11 @@ def test_ci_wait_does_not_assign_one_plan_to_multiple_codex_launches(
             ("", ""),
             (result[0], result_text),
             (
-                f"wait-ci --write-baseline /before --repo example/{repo} --ref refs/heads/main --source-ref HEAD --sha "
-                + "a" * 40,
+                f"atk run-script wait-ci -- --write-baseline /before --repo example/{repo} --ref refs/heads/main "
+                f"--source-ref HEAD --sha " + "a" * 40,
                 "[wait_ci] baseline保存: /before (0件)",
             ),
-            ("wait-ci --baseline /before", f"CI: completed/success {url}"),
+            ("atk run-script wait-ci -- --baseline /before", f"CI: completed/success {url}"),
         ]
     )
     parent = family[0]
@@ -661,3 +674,230 @@ def test_ci_wait_does_not_assign_one_plan_to_multiple_codex_launches(
     )
     observed = next(row for row in collect_quality_events(family, "process-wi") if row["stage"] == "ci")
     assert (observed["identity"], observed["outcome"], observed["observed_outcome"]) == (url, expected, "success")
+
+
+def _codex_family(record_id: str, calls: list[tuple[str, str | list[str], str]]) -> _CollectedRecord:
+    records = []
+    for index, (kind, source, output) in enumerate(calls):
+        stamp = f"2026-11-01T01:{index:02}:00+00:00"
+        line = len(records) + 1
+        if kind == "command":
+            item = {"type": "CommandExecution", "id": f"item{index}", "command": source, "aggregated_output": output}
+            records.append(
+                _record(line, {"type": "event_msg", "timestamp": stamp, "payload": {"type": "item_completed", "item": item}})
+            )
+            continue
+        call = {"type": "custom_tool_call", "name": "functions.exec", "call_id": f"cell{index}", "input": source}
+        result = {"type": "custom_tool_call_output", "call_id": f"cell{index}", "output": output}
+        records.extend(
+            [
+                _record(line, {"type": "response_item", "timestamp": stamp, "payload": call}),
+                _record(line + 1, {"type": "response_item", "timestamp": stamp, "payload": result}),
+            ]
+        )
+    return _CollectedRecord(record_id, Path(f"{record_id}.jsonl"), records, "codex", None, None, None, "main")
+
+
+_QUOTED_URL = "https://github.com/example/project/actions/runs/7"
+_QUOTED_OUTPUT = (
+    f"    CI: completed/failure {_QUOTED_URL}\nCI: completed/failure {_QUOTED_URL}\n[wait_ci] baseline保存: /before (0件)\n"
+)
+_EDIT_AND_SHOW = (
+    "python3 - <<'EOF'\nfrom pathlib import Path\npath = Path('agent-toolkit/agent_toolkit/wait_ci_test.py')\n"
+    "path.write_text(path.read_text().replace('runs/6', 'runs/7'))\nEOF\n"
+    "sed -n '1,40p' agent-toolkit/agent_toolkit/wait_ci_test.py"
+)
+_DIFF_AND_SHOW = "git diff -- agent-toolkit/agent_toolkit/wait_ci.py; sed -n '1,80p' agent-toolkit/agent_toolkit/wait_ci.py"
+
+
+@pytest.mark.parametrize(
+    "quoting",
+    [
+        ("claude", _EDIT_AND_SHOW),
+        ("claude", _DIFF_AND_SHOW),
+        ("command", _EDIT_AND_SHOW),
+        ("command", _DIFF_AND_SHOW),
+        ("exec", f"text((await tools.exec_command({{cmd: {json.dumps(_DIFF_AND_SHOW)}}})).output);"),
+    ],
+)
+def test_ci_results_quoted_by_display_commands_are_not_observations(quoting: tuple[str, str]) -> None:
+    kind, command = quoting
+    root = _family(
+        [
+            (
+                "atk run-script wait-ci -- --wait-sha " + "f" * 40,
+                "CI: completed/success https://github.com/example/project/actions/runs/1",
+            )
+        ]
+    )[0]
+    if kind == "claude":
+        child = _family([(command, _QUOTED_OUTPUT)])[0]._replace(record_id="claude:child")
+    else:
+        child = _codex_family("codex:child", [(kind, command, _QUOTED_OUTPUT)])
+    since = datetime.datetime(2026, 10, 1, tzinfo=datetime.UTC)
+    until = datetime.datetime(2026, 12, 1, tzinfo=datetime.UTC)
+    assert [event for event in collect_quality_events([child], "process-wi") if event["identity"] != "missing"] == []
+    original = first_pass_metrics(collect_quality_events([root], "process-wi"), since, until)
+    assert first_pass_metrics(collect_quality_events([root, child], "process-wi"), since, until) == original
+
+
+@pytest.mark.parametrize("quote_before_baseline", [True, False])
+def test_formal_ci_result_survives_an_earlier_quote_of_the_same_url(quote_before_baseline: bool) -> None:
+    baseline = (
+        "atk run-script wait-ci -- --write-baseline /before --repo example/project --ref refs/heads/main "
+        "--source-ref HEAD --sha " + "a" * 40,
+        "[wait_ci] baseline保存: /before (0件)",
+    )
+    quote = (_DIFF_AND_SHOW, _QUOTED_OUTPUT)
+    steps = [quote, baseline] if quote_before_baseline else [baseline, quote]
+    family = _family(
+        [
+            ("atk review-table show /plans/reviewed.exec-review.tsv", ""),
+            *_review_route(_REVIEW_ONE, "reviewed", "a" * 40),
+            *steps,
+            ("atk run-script wait-ci -- --baseline /before", f"CI: completed/success {_QUOTED_URL}"),
+        ]
+    )
+    _with_checkout(family, (_REVIEW_ONE, "git@github.com:example/project.git", "main"))
+    events = collect_quality_events(family, "process-wi")
+    assert [(e["work"], e["identity"], e["source"], e["outcome"]) for e in events if e["stage"] == "ci"] == [
+        ("table:reviewed.exec-review.tsv:CI", _QUOTED_URL, "claude:lane:12", "success")
+    ]
+    ci = next(
+        row
+        for row in first_pass_metrics(
+            events,
+            datetime.datetime(2026, 10, 1, tzinfo=datetime.UTC),
+            datetime.datetime(2026, 12, 1, tzinfo=datetime.UTC),
+            include_ci_success_urls=True,
+        )
+        if row["stage"] == "ci"
+    )
+    assert (ci["observed_count"], ci["first_success_count"], ci["unknown_count"]) == (1, 1, 0)
+    assert [(unit["first_outcome"], unit["source"], unit["ci_success_url"]) for unit in ci["units"]] == [
+        ("success", "claude:lane:12", _QUOTED_URL)
+    ]
+
+
+def test_codex_formal_waits_keep_output_and_source() -> None:
+    url = "https://github.com/example/project/actions/runs/"
+    wait = "atk run-script wait-ci -- --wait-sha " + "f" * 40
+    family = _codex_family(
+        "codex:lane",
+        [
+            ("command", wait, f"CI: completed/failure {url}1\n"),
+            ("exec", f"text((await tools.exec_command({{cmd: {json.dumps(wait)}}})).output);", f"CI: completed/success {url}2"),
+            (
+                "exec",
+                f"text((await tools.exec_command({{cmd: {json.dumps(wait)}, yield_time_ms: 1000}})).output);",
+                "Script running with cell ID 5",
+            ),
+            ("exec", 'text(await tools.wait({cell_id: "5"}));', f"CI: completed/success {url}3"),
+        ],
+    )
+    observations = [
+        (event["identity"], event["observed_outcome"], event["outcome"], event["source"])
+        for event in collect_quality_events([family], "process-wi")
+        if event["stage"] == "ci"
+    ]
+    assert observations == [
+        (f"{url}1", "failure", "unknown", "codex:lane:1"),
+        (f"{url}2", "success", "unknown", "codex:lane:3"),
+        (f"{url}3", "success", "unknown", "codex:lane:7"),
+    ]
+
+
+_WAIT = "atk run-script wait-ci -- --wait-sha " + "f" * 40
+_FORMAL_OUTPUT = "CI: completed/success https://github.com/example/project/actions/runs/8\n"
+_SHOWN_OUTPUT = f"CI: completed/failure {_QUOTED_URL}\n"
+
+
+def _ci_rows(family: list[_CollectedRecord]) -> list[tuple[Any, ...]]:
+    return [
+        (event["identity"], event["observed_outcome"], event["outcome"], event["source"])
+        for event in collect_quality_events(family, "process-wi")
+        if event["stage"] == "ci" and event["identity"] != "missing"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("command", "expected"),
+    [
+        (f"cd /repo && {_WAIT} 2>&1 | tail -n 20", [("https://github.com/example/project/actions/runs/8", "success")]),
+        (f"{_WAIT}; cat ci-examples.txt", []),
+        (f"{_WAIT} && sed -n '1,40p' agent-toolkit/agent_toolkit/wait_ci_test.py", []),
+        (f"{_WAIT} | cat - ci-examples.txt", []),
+        (f"{_WAIT} 2>&1 | head -n 5 ci-examples.txt", []),
+        (f"{_WAIT} 2>&1 | tail -n 5 ci-examples.txt", []),
+        (f"{_WAIT} 2>&1 | grep -h CI: - ci-examples.txt", []),
+        (f"{_WAIT} 2>&1 | grep -f patterns.txt", []),
+        (f"{_WAIT} 2>&1 | grep -r CI: .", []),
+        (f"{_WAIT} 2>&1 | tail -n 5 < ci-examples.txt", []),
+        (f"{_WAIT} 2>&1 | grep -- -m 5 ci-examples.txt", []),
+        (f"{_WAIT} 2>&1 | grep -e CI: ci-examples.txt", []),
+        (f"{_WAIT} 2>&1 | tail -n 5 -- ci-examples.txt", []),
+        (f"{_WAIT} 2>&1 | tail -n 20", [("https://github.com/example/project/actions/runs/8", "success")]),
+        (f"{_WAIT} 2>&1 | grep -- CI:", [("https://github.com/example/project/actions/runs/8", "success")]),
+        (f"{_WAIT} 2>&1 | grep -e CI: -e completed", [("https://github.com/example/project/actions/runs/8", "success")]),
+        (
+            f"{_WAIT} 2>&1 | grep -E 'CI:' | head -5 | tee /tmp/ci.log",
+            [("https://github.com/example/project/actions/runs/8", "success")],
+        ),
+    ],
+)
+def test_claude_wait_output_is_taken_only_when_the_whole_result_comes_from_the_wait(
+    command: str, expected: list[tuple[str, str]]
+) -> None:
+    family = _family([(command, _FORMAL_OUTPUT + ("" if expected else _SHOWN_OUTPUT))])
+    assert [(identity, observed, source) for identity, observed, _, source in _ci_rows(family)] == [
+        (*row, "claude:lane:2") for row in expected
+    ]
+    if not expected:
+        since = datetime.datetime(2026, 10, 1, tzinfo=datetime.UTC)
+        until = datetime.datetime(2026, 12, 1, tzinfo=datetime.UTC)
+        root = _family([(_WAIT, _FORMAL_OUTPUT)])[0]
+        child = family[0]._replace(record_id="claude:child")
+        original = first_pass_metrics(collect_quality_events([root], "process-wi"), since, until)
+        assert first_pass_metrics(collect_quality_events([root, child], "process-wi"), since, until) == original
+
+
+def test_codex_cell_mixing_wait_and_display_keeps_only_the_recorded_wait_execution() -> None:
+    cell = (
+        f"const wait = await tools.exec_command({{cmd: {json.dumps(_WAIT)}}}); "
+        "const shown = await tools.exec_command({cmd: 'cat ci-examples.txt'}); text(shown.output);"
+    )
+    shown_only = _codex_family("codex:lane", [("exec", cell, _SHOWN_OUTPUT)])
+    assert _ci_rows([shown_only]) == []
+    since = datetime.datetime(2026, 10, 1, tzinfo=datetime.UTC)
+    until = datetime.datetime(2026, 12, 1, tzinfo=datetime.UTC)
+    root = _family([(_WAIT, _FORMAL_OUTPUT)])[0]
+    original = first_pass_metrics(collect_quality_events([root], "process-wi"), since, until)
+    assert first_pass_metrics(collect_quality_events([root, shown_only], "process-wi"), since, until) == original
+
+    with_items = _codex_family(
+        "codex:lane",
+        [
+            ("exec", cell, _SHOWN_OUTPUT),
+            ("command", ["/bin/bash", "-lc", _WAIT], _FORMAL_OUTPUT),
+            ("command", ["/bin/bash", "-lc", "cat ci-examples.txt"], _SHOWN_OUTPUT),
+        ],
+    )
+    assert _ci_rows([with_items]) == [
+        ("https://github.com/example/project/actions/runs/8", "success", "unknown", "codex:lane:3")
+    ]
+
+
+def test_codex_wait_with_interpolated_arguments_matches_the_fixed_command() -> None:
+    fixed = f"text((await tools.exec_command({{cmd: {json.dumps(_WAIT)}}})).output);"
+    interpolated = (
+        "const sha = '" + "f" * 40 + "'; "
+        "text((await tools.exec_command({cmd: `atk run-script wait-ci -- --wait-sha ${sha}`})).output);"
+    )
+    dynamic_launcher = "const atk = 'atk'; text((await tools.exec_command({cmd: `${atk} run-script wait-ci`})).output);"
+    families = [_codex_family("codex:lane", [("exec", cell, _FORMAL_OUTPUT)]) for cell in (fixed, interpolated)]
+    assert _ci_rows([families[0]]) == [
+        ("https://github.com/example/project/actions/runs/8", "success", "unknown", "codex:lane:2")
+    ]
+    events = [collect_quality_events([family], "process-wi") for family in families]
+    assert events[0] == events[1]
+    assert _ci_rows([_codex_family("codex:lane", [("exec", dynamic_launcher, _FORMAL_OUTPUT)])]) == []
