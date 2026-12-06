@@ -93,14 +93,39 @@ turnの途中で上限を越えて安全網まで伸びた時は、ホストの�
 
 | 会話類型 | 使用量の取得元 | 判定の時機と処置 | ホストの安全網 |
 | --- | --- | --- | --- |
-| Claude Code・Codexの対話メイン | 当該会話の記録（第1段） | PostToolUseの通知と待機前の照会。明示圧縮 | 配布設定の500k |
+| Claude Code・Codexの対話メイン | 当該会話の記録（第1段） | PostToolUseの通知と待機前の照会。明示圧縮 | 配布設定の500k（Claude Code 2.1.337の手元の記録では約467kで自動圧縮） |
 | agents_serverのClaude委譲先 | 当該会話の記録。SDKのhookは`agent_id`を持たずメインの文脈として通知が届く | 同上の時機。`context_handoff`で返して交代 | `setting_sources`に`user`があり、配布した`autoCompactWindow`を読む（発動は未観測） |
 | agents_serverのCodex委譲先 | 当該threadのロールアウト記録。`codex_instructions.py`が`hooks.codex.json`と`features.hooks`を渡す | 同上 | `config.toml`の`model_auto_compact_token_limit`（App Serverでの発動は未観測） |
 | process-loopの統括 | agents_serverの`context_tokens`（ClaudeはSDKの`get_context_usage`、Codexは当該turnの`thread/tokenUsage/updated`） | 監督がturnの区切りで、境界超過で1回知らせ、上限で交代 | 委譲先と同じ |
 | Antigravity・OpenCodeの委譲先 | agents_serverの`context_tokens`だけ（hookは通知しない） | 未対応 | Antigravityは`AGY_CLI_AUTO_COMPACT_OVERRIDE`。OpenCodeは未確認 |
-| Claude Codeの`Agent`の子、Codexの組み込みの子 | `Agent`の子は`subagents/agent-<id>.jsonl`の`usage`にあるが、`context_usage_record.py`は`isSidechain`の行を除く | 未対応（第3段）。hookは`agent_id`付きの発火に通知しない | 未確認 |
+| Claude Codeの`Agent`の子 | 親の記録の横の`<会話ID>/subagents/agent-<agent_id>.jsonl`で、`isSidechain`かつ同じ`agentId`の行の`usage`（hookの`transcript_path`は親の記録を指す） | 子の中のPostToolUseの通知だけ（`context-boundary`は子を読まない）。`context_handoff`で返し、親が後任を起動 | 親の自動圧縮の窓を継ぐ。エージェント定義の`autoCompactWindow`は下げるだけで、プラグインのエージェントでは無視される |
+| Codexの組み込みの子（`spawn_agent`） | thread IDが`agent_id`のロールアウト記録で、`thread_id`が子の`token_usage_record`か`token_count`（行の`session_id`は親の会話ID） | 同上 | 未確認 |
 
 未対応の行は合格扱いにしない。
+
+### 組み込みの子（第3段）
+
+WI `20261207-011045-001.md`で、第1段・第2段と同じ境界と使用量の読み方を組み込みの子へ広げた。
+子は自分の会話を圧縮できないので、委譲先と同じく再開情報を返却に書き、未完の単位を`context_handoff`で返す。
+親は委譲元として、`agent-toolkit:delegate/references/delegation-receiving.md`のとおり後任を起動する。
+完了した子は交代しない。
+hookは`agent_id`を持つ発火を子として扱い、委譲先や統括の判定より先に子の通知を出す。
+通知済みの印は子ごとに分けて親の会話の状態に置くので、親や別の子の印と混ざらない。
+
+使用量の取得元は2026年12月7日に手元の記録とホスト本体で確かめた。
+Claude Codeの子の記録296件では、自動圧縮36件がClaude Code 2.1.336で約360k〜375kで起きていた。
+配布設定の`autoCompactWindow`が400kだった時期にあたり、子が親の窓を継ぐことと合う。
+2.1.337の本体では、子の窓は親の窓とエージェント定義の`autoCompactWindow`の小さい方になる。
+配布設定を500kへ上げた後は、子も境界385kを超えてから自動圧縮まで余裕がある。
+Codexの子では、PostToolUseのhookが`session_id`に親の会話ID、`agent_id`に子のthread IDを持って発火していた。
+2026年12月5日のcodex-cli 0.173.0の子について、agent-toolkitのhook状態に子のthread IDの通知記録が残っていたことで確かめた。
+Codexの子の発火での`transcript_path`と`turn_id`の値は観測していないため使わず、子の記録の最新のturnで数える。
+Codexの子の自動圧縮の条件と、子で境界を超えた事例はまだ観測していない。
+
+第2段の公開時点では、PostToolUseの呼び出し口がメインに限る判定（`is_main_agent_context`）の内側にあった。
+そのため、agents_serverの委譲先と統括には通知が届いていなかった。
+第3段で呼び出しをその判定の外へ出し、主体の判別を通知の側に置いた。
+第2段の効果（委譲先での`context_handoff`の返却と`handoff_from`での後任の起動）は、この修正の公開後に観測する。
 
 ## ユーザーの要求と見直しの基準
 

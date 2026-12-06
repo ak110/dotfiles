@@ -442,9 +442,10 @@ def _observe_tool(payload: dict, session_id: str, tool_name: str, tool_input: di
     ):
         # pyfltr: allow-comment -- 送達した報告への警告は、送信結果の外の添付として届ける（`_common/sent_warnings.py`）。
         notices.extend(sent_warnings.take(session_id, tool_use_id))
+    # pyfltr: allow-comment -- 容量の区切りはメイン、委譲先、組み込みの子のそれぞれに処置があるため、主体の判別は通知側が持つ。
+    if notice := boundary_notice(session_id, payload):
+        notices.append(_llm_notice(notice, tag="notice"))
     if is_main_agent_context(payload):
-        if notice := boundary_notice(session_id, payload):
-            notices.append(_llm_notice(notice, tag="notice"))
         uwi_notice = _uwi_completion.build_notice(session_id)
         if uwi_notice is not None:
             notices.append(_llm_notice(uwi_notice, tag="notice"))
