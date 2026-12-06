@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import dataclasses
 import logging
+import os
 import pathlib
 import sys
 import time
@@ -26,6 +27,51 @@ class Counters:
     write_count: int | None = None
     read_bytes: int | None = None
     write_bytes: int | None = None
+    reaped_cpu_seconds: float | None = None
+    reaped_read_bytes: int | None = None
+    reaped_write_bytes: int | None = None
+
+
+_IO_FIELDS = (b"syscr", b"syscw", b"rchar", b"wchar")
+
+
+def _parse_io(raw: bytes) -> tuple[int, int, int, int]:
+    values = dict(line.split(b": ", 1) for line in raw.splitlines() if b": " in line)
+    counts = [int(values[key]) for key in _IO_FIELDS]
+    return counts[0], counts[1], counts[2], counts[3]
+
+
+class _LinuxThreadIO:
+    """自プロセスのスレッドごとの転送量を足し上げ、回収した子の累積を本体から分ける。
+
+    `/proc/self/io`は回収した子と終了したスレッドの生涯の累積を回収の時点で加える。agents_serverは委譲先
+    （Claude CLI、Codex app-server）を子として持つため、子の終了した区間に数GBの読み取りが本体へ加わっていた。
+    `/proc/self/task/<tid>/io`はそのスレッドだけを数えるので、前回の値との差を足し上げて本体の累積にする。
+    終了したスレッドの前回からの差は本体から外れ、合計との差（回収分）へ入る。  pyfltr: allow-comment
+    """
+
+    def __init__(self) -> None:
+        self._threads: dict[str, tuple[int, int, int, int]] = {}
+        self._total = [0, 0, 0, 0]
+
+    def __call__(self) -> tuple[tuple[int, int, int, int], tuple[int, int, int, int]]:
+        current = {}
+        for task in os.scandir("/proc/self/task"):
+            try:
+                current[task.name] = _parse_io(pathlib.Path(task.path, "io").read_bytes())
+            except FileNotFoundError:
+                continue
+        for tid, values in current.items():
+            before = self._threads.get(tid, (0, 0, 0, 0))
+            for index, (now, then) in enumerate(zip(values, before, strict=True)):
+                self._total[index] += max(0, now - then)
+        self._threads = current
+        whole = _parse_io(pathlib.Path("/proc/self/io").read_bytes())
+        own = (self._total[0], self._total[1], self._total[2], self._total[3])
+        return own, whole
+
+
+_thread_io = _LinuxThreadIO()
 
 
 def read_counters() -> Counters:
@@ -35,14 +81,30 @@ def read_counters() -> Counters:
         cpu = None
     if sys.platform not in ("linux", "win32"):
         return Counters(cpu)
+    if sys.platform == "linux":
+        try:
+            own, whole = _thread_io()
+            children = os.times()
+        except OSError, ValueError, KeyError:
+            return Counters(cpu)
+        # キャッシュ経由の読込も数えるため、物理I/Oでなくsyscallの転送量を使う。pyfltr: allow-comment
+        # 回収分は合計から本体を引いた値で、子のCPUと合わせて別の欄に置き、負荷の判定に使わない。pyfltr: allow-comment
+        return Counters(
+            cpu,
+            "linux_syscalls",
+            own[0],
+            own[1],
+            own[2],
+            own[3],
+            children.children_user + children.children_system,
+            whole[2] - own[2],
+            whole[3] - own[3],
+        )
     try:
         io = psutil.Process().io_counters()
     except OSError, psutil.Error, NotImplementedError:
         return Counters(cpu)
-    if sys.platform == "linux":
-        # キャッシュ経由の読込も数えるため、物理I/Oでなくsyscallの転送量を使う。pyfltr: allow-comment
-        return Counters(cpu, "linux_syscalls", io.read_count, io.write_count, io.read_chars, io.write_chars)
-    # Windowsのプロセス転送統計からファイルだけを分離することはできない。pyfltr: allow-comment
+    # Windowsのプロセス転送統計からファイルだけを分離することはできない。子の転送は含まない。pyfltr: allow-comment
     return Counters(cpu, "windows_transfers", io.read_count, io.write_count, io.read_bytes, io.write_bytes)
 
 
@@ -113,6 +175,9 @@ class Recorder:
                 write_count=_delta(current.write_count, prior.write_count) if source else None,
                 read_bytes=_delta(current.read_bytes, prior.read_bytes) if source else None,
                 write_bytes=_delta(current.write_bytes, prior.write_bytes) if source else None,
+                reaped_cpu_seconds=_delta(current.reaped_cpu_seconds, prior.reaped_cpu_seconds),
+                reaped_read_bytes=_delta(current.reaped_read_bytes, prior.reaped_read_bytes) if source else None,
+                reaped_write_bytes=_delta(current.reaped_write_bytes, prior.reaped_write_bytes) if source else None,
                 active_agents_peak=peak,
                 events=events - previous.events,
             )

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import subprocess
+import sys
 import time
 from collections.abc import Iterable, Mapping
 from types import SimpleNamespace
@@ -144,7 +146,7 @@ def test_old_or_invalid_state_does_not_create_files(tmp_path):
 @pytest.mark.parametrize(
     ("platform", "expected"),
     [
-        ("linux", Counters(1, "linux_syscalls", 2, 3, 6, 7)),
+        ("linux", Counters(1, "linux_syscalls", 2, 3, 6, 7, 0.75, 10, 20)),
         ("win32", Counters(1, "windows_transfers", 2, 3, 4, 5)),
         ("darwin", Counters(1)),
     ],
@@ -154,6 +156,8 @@ def test_process_counter_units(monkeypatch, platform, expected):
     monkeypatch.setattr(service_load.time, "process_time", lambda: 1)
     io = SimpleNamespace(read_count=2, write_count=3, read_bytes=4, write_bytes=5, read_chars=6, write_chars=7)
     monkeypatch.setattr(service_load.psutil, "Process", lambda: SimpleNamespace(io_counters=lambda: io))
+    monkeypatch.setattr(service_load, "_thread_io", lambda: ((2, 3, 6, 7), (12, 13, 16, 27)))
+    monkeypatch.setattr(service_load.os, "times", lambda: SimpleNamespace(children_user=0.5, children_system=0.25))
     assert service_load.read_counters() == expected
 
 
@@ -238,6 +242,43 @@ def test_readonly_details_report_the_requested_windows(tmp_path, monkeypatch, ca
         atk.main(args, home=tmp_path)
     result = json.loads(capsys.readouterr().out)["service_load"]
     assert result["count"] is None and result["windows"] == []
+
+
+@pytest.mark.asyncio
+async def test_reaped_children_reads_are_recorded_apart_and_not_judged(tmp_path):
+    """委譲先の子の回収で加わる数GBの読み取りは別の欄に記録し、本体の過大と判定しない。  pyfltr: allow-comment"""
+    _publish(tmp_path, "generated", "100:123")
+    supplied = iter(
+        [
+            Counters(10, "linux_syscalls", 300, 200, 8000, 4000, 1.0, 0, 0),
+            Counters(12, "linux_syscalls", 305, 204, 8700, 4500, 61.0, 5 * 1024**3, 1024),
+        ]
+    )
+    recorder = Recorder(tmp_path, "generated", "100:123", counters=supplied.__next__)
+    await _window(recorder, events=6)
+    observed, snapshot = projection.read_current(tmp_path, now=_EPOCH + _INTERVAL)
+    assert observed == "normal"
+    assert snapshot is not None
+    row = snapshot.windows[0]
+    assert (row.reaped_cpu_seconds, row.reaped_read_bytes, row.reaped_write_bytes) == (60.0, 5 * 1024**3, 1024)
+    assert "回収した子と終了したスレッド CPU 60秒・読み/書き 5368709120B/1024B" in progress_service_load.format_window(row)
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="/proc/self/taskの転送量はLinuxだけが持つ")
+def test_linux_counters_keep_reaped_children_out_of_the_service_reads(tmp_path):
+    """委譲先の子が終了して回収された時に、その生涯の読み取りを本体でなく回収分に数える。  pyfltr: allow-comment"""
+    data = tmp_path / "data.bin"
+    size = 32 * 1024**2
+    data.write_bytes(b"\0" * size)
+    before = service_load.read_counters()
+    subprocess.run([sys.executable, "-c", f"open({str(data)!r}, 'rb').read()"], check=True)
+    after = service_load.read_counters()
+    assert before.read_bytes is not None and after.read_bytes is not None
+    assert before.reaped_read_bytes is not None and after.reaped_read_bytes is not None
+    assert before.reaped_cpu_seconds is not None and after.reaped_cpu_seconds is not None
+    assert after.reaped_read_bytes - before.reaped_read_bytes >= size
+    assert after.read_bytes - before.read_bytes < size // 2
+    assert after.reaped_cpu_seconds >= before.reaped_cpu_seconds
 
 
 class _Orchestrator:
