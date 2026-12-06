@@ -117,4 +117,4 @@
 
 ## 受領と検収
 
-起草・保存の返却を検収する前に、`agent-toolkit:delegate/references/add-wi-receiving.md`を読む。
+起草・保存の返却を検収する時はdelegateを起動し、「WI投入担当の返却の検収」で対象・検証・保存の証拠を照合する。

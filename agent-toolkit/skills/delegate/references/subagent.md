@@ -118,9 +118,9 @@ Codexの組み込みの委譲機能で起動された担当は、作業の前に
 
 ## 返却と終了
 
-- 作業記録と`引き継ぎ記録先`はwork-contract、`atk wi`の反映はmanage-wi、進捗点検はreport-to-user、所要時間は`agent-toolkit:delegate/references/delegation-waiting.md`「成果物側の観測」に従う。
+- 作業記録と`引き継ぎ記録先`はwork-contract、`atk wi`の反映はmanage-wi、進捗点検はreport-to-user、所要時間はdelegateの「成果物側の観測」に従う。
   返却では未完了の作業の所在も渡す。
-- 自分が起動した担当の改善点は`agent-toolkit:delegate/references/delegation-receiving.md`「改善点の中継と送達の記録」で扱う。
+- 自分が起動した担当の改善点はdelegateの「改善点の中継と送達の記録」で扱う。
 - 読んだ規範に不要だった範囲や再取得があれば、資料のパスと範囲を`気付いた改善点:`に書く。
 
 ## 起動の種類ごとの役割
@@ -158,4 +158,4 @@ commit、push、ファイルの削除、依存の変更、外部への公開、�
 その待機に限り、本書「返却形式の受け渡し」の待機表明でターンを終えてよい。
 Codexの`functions.exec`のcellと`exec_command`のsessionは対象外で、同じターンの中で`functions.wait`か`write_stdin`で回収する。
 `atk agents wait`で回収したセッションも対象外であり、複数の子は先に終わった子をそれで回収して進め、全件を待つだけになってから待機を表明する。
-待機を開始できない時は`agent-toolkit:delegate/references/delegation-waiting.md`「待機を開始できない場合」に従う。
+待機を開始できない時はdelegateの「待機を開始できない場合」に従う。
