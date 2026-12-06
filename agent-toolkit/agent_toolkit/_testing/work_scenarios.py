@@ -298,7 +298,11 @@ def managed_temp_startup(workdir: pathlib.Path, size: int) -> dict[str, object]:
     expired = pathlib.Path(managed_temp.create_managed_temp("probe-expired"))
     for target, stamp in [*((target, pending_ns) for target in targets), (expired, expired_ns)]:
         for path in (target, *target.rglob("*")):
-            os.utime(path, ns=(stamp, stamp), follow_symlinks=False)
+            # Windowsはリンク自身の時刻を変えられないため、リンクは据え置く。  pyfltr: allow-comment
+            if os.utime in os.supports_follow_symlinks:
+                os.utime(path, ns=(stamp, stamp), follow_symlinks=False)
+            elif not path.is_symlink():
+                os.utime(path, ns=(stamp, stamp))
     home = workdir / "home"
     home.mkdir(exist_ok=True)
 

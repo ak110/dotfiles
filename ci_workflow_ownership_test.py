@@ -96,6 +96,12 @@ def test_common_jobs_share_owner_output(workflow_data: dict[str, object]) -> Non
                     assert checked.get("if") == _OWNS, checked
                     junit = " && steps.pytest.outputs.junit != ''" if " junit " in command else ""
                     expected = f"${{{{ failure() && steps.{checked['id']}.outcome == 'failure'{junit} }}}}"
+                elif step.get("id") == "perf":
+                    # 性能回帰の対照は、先行するlintの失敗後も実行して結果を残す。  pyfltr: allow-comment
+                    expected = "${{ !cancelled() && " + _OWNS + " }}"
+                elif "steps.perf.outputs.record" in str(workflow_mapping(step.get("with", {})).get("path", "")):
+                    # 測定記録の保存は、所有条件で実行した対照が記録先を出した時だけ行う。  pyfltr: allow-comment
+                    expected = "${{ !cancelled() && steps.perf.outputs.record != '' }}"
                 elif job_name in {"pytest-root", "pytest-toolkit"}:
                     if step.get("id") == "impact-history":
                         expected += " && needs.common-ci-owner.outputs.pytest_impact == 'true'"

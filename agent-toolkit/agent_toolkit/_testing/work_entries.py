@@ -36,6 +36,9 @@ _AGENT_VARIABLES = (
     "AGENT_TOOLKIT_PRIVATE_NOTES",
     "PYTHONPATH",
 )
+# 利用時に無い開発用の診断。asyncioのdebugはタスクの生成ごとに呼び出し元のソースを読み、  pyfltr: allow-comment
+# ソースの大きさを仕事量へ混ぜる。  pyfltr: allow-comment
+_DEBUG_VARIABLES = ("PYTHONDEVMODE", "PYTHONASYNCIODEBUG")
 
 
 @dataclasses.dataclass(frozen=True)
@@ -49,7 +52,7 @@ class Entry:
 
 def isolated_environment(workdir: pathlib.Path) -> dict[str, str]:
     """ユーザーの状態・設定とエージェントの環境変数を外した、合成環境だけを見る環境変数。"""
-    environment = {key: value for key, value in os.environ.items() if key not in _AGENT_VARIABLES}
+    environment = {key: value for key, value in os.environ.items() if key not in _AGENT_VARIABLES + _DEBUG_VARIABLES}
     environment.update(
         HOME=str(workdir / "home"),
         USERPROFILE=str(workdir / "home"),
