@@ -128,7 +128,8 @@ APIリクエストの`display`パラメーターが`"updates"`の応答のうち
 
 ### 証拠抽出の集計値
 
-セッション記録から集計したトークン量、リクエスト数、所要時間を成果物やユーザー向けの文面に書く時は、`atk run-script session-review-evidence -- <引数>`の出力を典拠とする（独自の集計は根拠から除く）。
+セッション記録から集計したトークン量、リクエスト数、所要時間を成果物やユーザー向けの文面に書く時は、`atk run-script session-review-evidence -- <引数>`の出力を典拠とする。
+拾えない範囲は原記録・計算式・欠測を示して集計し、定義の違いは分ける。
 トークン量とリクエスト数は`--stats`、所要時間は`--elapsed-until <ISO 8601形式の時刻>`で取得する。
 別セッションを含む担当別の費用の要約は`--stats --summary-only`で取得する（トークンの定義と合算は全量の表示と同じ）。
 振り返りの対象候補は`--bundle`が生成する`candidates.jsonl`から取り、`atk run-script session-review-prepare`が`candidates.md`へ整形する。

@@ -12,7 +12,6 @@
   `agents_server`のMCPツールを呼べない時（切り替えた工程、本来のengine・モデル・effort、理由を報告する）、どの`mode`でも候補のエンジンで同等の結果を得られない専用のagent定義を使う時、ユーザーの明示がある時、本書「会話を引き継ぐ委譲」でforkを選んだ時である。
   依頼文には`agent-toolkit:delegate/references/subagent.md`と役割文書の絶対パスを書き、役割文書を指定する時は会話を引き継がない形（Codexでは`fork_turns: "none"`）で起動する。
 - Claude Codeの組み込みの`web-fetch`は、直接の`WebFetch`を持たない会話でWebページを読む標準の手段とする。
-- 起動時の候補の切り替えはサーバーに任せ、実行中の担当を経過時間や無応答の長さだけで置き換えない。
 - 認可の範囲でCodex CLIを直接使う時は`agent-toolkit:delegate/references/delegation-recovery.md`の非対話の直接起動に従う。
 
 ### 会話を引き継ぐ委譲
