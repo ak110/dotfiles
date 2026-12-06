@@ -61,6 +61,7 @@ lazy from agent_toolkit._common import (
     session_activity,
     session_registry,
     session_review,
+    session_review_preparation,
     skill_modes,
     weekly_work,
 )
@@ -823,24 +824,25 @@ def _run_batches(args: argparse.Namespace, execute: Callable[[argparse.Namespace
         try:
             failed: list[tuple[dict[str, Any], str]] = []
             deferred: set[str] = set()
-            for target in targets:
-                try:
-                    prepared = _prepare(target)
-                except ValueError as error:
-                    # 1対象の準備失敗で残りの対象と、回答済みの過去UWIを取り込むモデル起動を止めない。
-                    failed.append((target, str(error)))
-                    continue
-                if prepared is None:
-                    # 選定後の活動再開は正常な延期であり、失敗抑止せず次の機会へ残す。
-                    deferred.add(target["key"])
-                    continue
+            with session_review_preparation.batch():
+                for target in targets:
+                    try:
+                        prepared = _prepare(target)
+                    except ValueError as error:
+                        # 1対象の準備失敗で残りの対象と、回答済みの過去UWIを取り込むモデル起動を止めない。
+                        failed.append((target, str(error)))
+                        continue
+                    if prepared is None:
+                        # 選定後の活動再開は正常な延期であり、失敗抑止せず次の機会へ残す。
+                        deferred.add(target["key"])
+                        continue
 
-                scope_path = runs / f"{run_id}-{target['key']}.scope"
-                session_review.write(scope_path, session_review.read(pathlib.Path(prepared["scope_path"])))
-                prepared["bundle_scope_path"] = prepared["scope_path"]
-                prepared["scope_path"] = str(scope_path)
-                prepared["prepared_at"] = session_review.timestamp()
-                manifest = writer.prepare(prepared)
+                    scope_path = runs / f"{run_id}-{target['key']}.scope"
+                    session_review.write(scope_path, session_review.read(pathlib.Path(prepared["scope_path"])))
+                    prepared["bundle_scope_path"] = prepared["scope_path"]
+                    prepared["scope_path"] = str(scope_path)
+                    prepared["prepared_at"] = session_review.timestamp()
+                    manifest = writer.prepare(prepared)
             if failed:
                 prepare_failed = True
                 _prepare_failure(runs, target_repo, failed)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import datetime
 import json
 import os
 import pathlib
@@ -13,6 +14,7 @@ import pytest
 import session_evidence_candidates as evidence_candidates
 import session_evidence_execution as execution
 import session_review_prepare as prepare
+from agent_toolkit._common import session_review_preparation
 from agent_toolkit._testing import session_evidence_support as support
 from agent_toolkit._testing.failure_records import bash_failure_entries, failure_entries
 from agent_toolkit._testing.session_review_prepare_support import _FIXED_NOW, _work_dir
@@ -426,3 +428,54 @@ def test_parallel_prepare_keeps_both_sessions_in_failure_ledger(tmp_path: pathli
     records = [json.loads(line) for line in ledger.read_text(encoding="utf-8").splitlines()]
     assert {item["session_id"] for item in records} == {"parallel-a", "parallel-b"}
     assert all(item["candidate_kind"] == "command-failure" and item["failure_event"] for item in records)
+
+
+def test_batch_preparation_matches_separate_ledger_updates(tmp_path, capsys) -> None:
+    ledger = tmp_path / "state/session-review/failure-signatures.jsonl"
+    ledger.parent.mkdir(parents=True)
+    before = [
+        {
+            "failure_signature": json.dumps(["tool-failure", "Bash", "", 1, "旧判定"]),
+            "session_id": offset,
+            "observed_at": (_FIXED_NOW - datetime.timedelta(days=30, seconds=seconds)).isoformat(),
+            "failure_summary": "Bash（終了コード1）: 診断",
+        }
+        for offset, seconds in [("境界", 0), ("期限外", 1)]
+    ]
+    seed = "broken\n" + "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in before)
+    transcripts = []
+    for number in range(3):
+        transcript = tmp_path / f"session-{number}.jsonl"
+        support.write_jsonl(transcript, failure_entries("tool-failure", "同じ診断", "failed"))
+        transcripts.append(transcript)
+
+    def prepare_all(batch):
+        ledger.write_text(seed, encoding="utf-8")
+        results = []
+        for index, transcript in enumerate(transcripts):
+            work = tmp_path / f"prepared-{index}"
+            work.mkdir(exist_ok=True)
+            now = _FIXED_NOW + datetime.timedelta(seconds=index)
+            assert prepare.main(["--transcript", str(transcript), "--work-dir", str(work)], now=now) == 0
+            result = json.loads(capsys.readouterr().out)
+            results.append(
+                (
+                    result["failure_ledger_skipped"],
+                    result["candidate_counts"],
+                    result["excluded_counts"],
+                    (work / "bundle/candidates.jsonl").read_bytes(),
+                )
+            )
+            if batch:
+                assert ledger.read_text(encoding="utf-8") == seed
+        return results
+
+    separate = prepare_all(False)
+    expected = ledger.read_bytes()
+    assert b"session-2" in expected
+    assert [row[0] for row in separate] == [1, 0, 0]
+    assert not separate[0][1]
+    assert separate[1][1] == {"tool-failure": 1}
+    with session_review_preparation.batch():
+        assert prepare_all(True) == separate
+    assert ledger.read_bytes() == expected

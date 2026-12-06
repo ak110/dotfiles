@@ -293,9 +293,7 @@ def test_batch_prepares_all_and_commits_scope_after_one_report(tmp_path, monkeyp
         result = subprocess.run(
             ["git", "rev-parse", "--is-inside-work-tree"], cwd=args.work_dir, capture_output=True, check=False
         )
-        assert result.stdout.strip() == b"true", (
-            "Not inside a trusted directory and --skip-git-repo-check was not specified."
-        )
+        assert result.stdout.strip() == b"true", "Not inside a trusted directory and --skip-git-repo-check was not specified."
         assert pathlib.Path(args.work_dir) == notes.resolve()
         assert args.target_repo == "https://example.com/team/repo"
 
