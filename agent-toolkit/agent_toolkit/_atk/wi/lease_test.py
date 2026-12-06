@@ -10,6 +10,7 @@ from agent_toolkit import atk
 from agent_toolkit._atk.wi import lease
 from agent_toolkit._atk.wi.frontmatter import parse_frontmatter, serialize_frontmatter
 from agent_toolkit._testing import git_repository
+from agent_toolkit._testing.git_sync_support import reject_pushes
 from agent_toolkit.atk_test import _setup_notes, _write_awi_file
 
 _NOW = datetime.datetime(2026, 12, 5, 12, 0, tzinfo=datetime.UTC)
@@ -280,3 +281,22 @@ def test_holder_loses_when_the_item_is_reclaimed_between_check_and_push(
     assert data["state"] == "processing" and data[lease.KEY]["id"] == reclaimed.id
     assert git_repository.git_output(host_a, "rev-parse", "HEAD") == before
     assert git_repository.git_output(host_a, "status", "--porcelain") == ""
+
+
+def test_rejected_claim_leaves_no_lease_and_can_be_retried(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """着手のpushをremoteが拒否したら、着手のcommitも保持リースも残さず、再実行で着手できる。  pyfltr: allow-comment"""
+    remote, host_a, _ = _clones(tmp_path, None, state="inbox")
+    before = git_repository.git_output(host_a, "rev-parse", "HEAD")
+    reject_pushes(remote, "cannot lock ref 'refs/heads/main'")
+    assert _atk(host_a, "session-a", monkeypatch, tmp_path, "start-processing") != 0
+    assert "今回の着手を取り消した" in capsys.readouterr().err
+    assert git_repository.git_output(host_a, "rev-parse", "HEAD") == before
+    assert git_repository.git_output(host_a, "status", "--porcelain") == ""
+    assert lease.held("session-a", host_a) == {}
+    assert _remote_state(remote)[0]["state"] == "inbox"
+    assert _atk(host_a, "session-a", monkeypatch, tmp_path, "start-processing") == 0
+    data, _ = _remote_state(remote)
+    assert data["state"] == "processing"
+    assert lease.held("session-a", host_a) == {_NAME: data[lease.KEY]["id"]}

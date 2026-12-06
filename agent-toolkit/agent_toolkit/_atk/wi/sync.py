@@ -2,6 +2,7 @@ import contextlib
 import contextvars
 import dataclasses
 import datetime
+import functools
 import os
 import pathlib
 import re
@@ -428,19 +429,24 @@ def commit_and_push(
     stderrへ出力して元の例外を送出する。
     remoteが直前のpushの処理中に一時的に拒否した場合は、間隔を空けて上限内で送り直す。
     送り直しで回復しない場合と、その他の失敗では、最初のpushの例外を送出する。
-    `exclusive_claim=True`の場合は拒否の後に送り直さない。
+    `exclusive_claim=True`の場合は拒否の後に送り直さない。remoteが拒否した時は今回のcommitを取り消し、
+    HEADをcommit前へ戻してから例外を送出する（拒否された着手を後の別の操作のpushで公開しないため）。
     remote未設定（`init_local_private_notes_repo`が生成したローカル管理リポジトリ等）の場合は
     commitのみ実行しpushをスキップする。
     `skip_push=True`の場合はcommitだけを実行し、remote設定時は未pushのcommitが残る警告と、
     後続の通常操作または`atk wi commit`でpushする手順を標準エラーへ出力する。
     """
+    push_pending_fn = push_pending_commits
+    if exclusive_claim:
+        before = _git_command.output(["rev-parse", "HEAD"], private_notes)
+        push_pending_fn = functools.partial(_push_claim, before=before)
     return _atk_git_sync.commit_and_push(
         private_notes,
         message,
         rel_paths,
         skip_push=skip_push or _LOCAL_SAVE.get(),
         run_git=run_git,
-        push_pending_fn=_push_claim if exclusive_claim else push_pending_commits,
+        push_pending_fn=push_pending_fn,
     )
 
 
@@ -482,11 +488,29 @@ def commit_guarded(
     )
 
 
-def _push_claim(private_notes: pathlib.Path) -> int | None:
+def _push_claim(private_notes: pathlib.Path, *, before: str) -> int | None:
+    """着手のcommitをpushする。remoteが拒否したら、着手のcommitだけを取り消して失敗を返す。
+
+    拒否の後にrebaseして送り直すと、取得時にinboxだった根拠を再検証できないので送り直さない。
+    拒否された着手のcommitを残すと、後の別の操作のpushで公開され、失敗を受け取った担当の知らない処理中の項目になる。
+    `before`は着手のcommitを作る直前（同期の後）のHEADで、同期で取り込んだ更新・先行するcommit・未commitの編集は戻さない。
+    上流が受け取ったかを確かめられない失敗（応答の途切れなど）は取り消さない。
+    pyfltr: allow-comment
+    """
     if not has_remote(private_notes):
         return None
-    # 拒否後にrebaseすると、取得時にinboxだった根拠を再検証できない。  # pyfltr: allow-comment
-    run_git(["push"], private_notes)
+    try:
+        run_git(["push"], private_notes)
+    except subprocess.CalledProcessError as error:
+        if not _atk_git_sync.push_refused(error):
+            raise
+        run_git(["reset", "--keep", before], private_notes)
+        _outcome.report_failure(
+            "着手のpushをremoteが拒否したため、今回の着手を取り消した",
+            next_action="同じ操作を再実行する。別の担当が先に着手していれば、その項目は選び直す",
+        )
+        _atk_git_sync.mark_reported(error)
+        raise
     return 0
 
 

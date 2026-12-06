@@ -118,9 +118,9 @@ def test_same_start_claim_returns_success_to_only_one_clone(tmp_path, monkeypatc
     joined = threading.Barrier(2, timeout=5)
     push = sync._push_claim  # pylint: disable=protected-access
 
-    def concurrent_push(notes):
+    def concurrent_push(notes, **kwargs):
         joined.wait()
-        return push(notes)
+        return push(notes, **kwargs)
 
     monkeypatch.setattr(sync, "_push_claim", concurrent_push)
 
@@ -135,9 +135,16 @@ def test_same_start_claim_returns_success_to_only_one_clone(tmp_path, monkeypatc
         except subprocess.CalledProcessError:
             return False
 
+    base = git_repository.git_output(left, "rev-parse", "HEAD")
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
         results = list(pool.map(claim, (left, right)))
     assert sorted(results) == [False, True]
+    # 負けた側は着手のcommitを取り消し、勝った側の着手が上流に残る。  # pyfltr: allow-comment
+    winner, loser = (left, right) if results[0] else (right, left)
+    assert git_repository.git_output(loser, "rev-parse", "HEAD") == base
+    assert git_repository.git_output(loser, "status", "--porcelain") == ""
+    assert git_repository.git_output(remote, "rev-parse", "main") == git_repository.git_output(winner, "rev-parse", "HEAD")
+    assert git_repository.git_output(remote, "log", "-1", "--format=%s", "main") == "chore: start processing 1 entry"
 
 
 @pytest.mark.parametrize("pending_wi", ["none", "new", "conflict"])
