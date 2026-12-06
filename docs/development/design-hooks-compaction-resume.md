@@ -69,6 +69,10 @@ Remote Control接続での猶予通知と解除後のturnの対応付けは[audi
 
 ## 会話の容量の区切り（委譲先と統括）
 
+区切りは3段で広げた。
+第1段は対話メイン、第2段はagents_serverの委譲先と統括、第3段はホストの組み込みの子（Claude Codeの`Agent`とCodexの`spawn_agent`で起動した子）を対象とする。
+境界は`agent_toolkit._common.context_policy`の`BOUNDARY_TOKENS`で、2026年12月7日の値は385kである。
+
 WI `20261203-111301-001.md`の第2段で、対話メインと同じ境界（`agent_toolkit._common.context_policy`の`BOUNDARY_TOKENS`）と同じ使用量の読み方（`context_usage_record.py`）を委譲先と統括へ広げた。
 委譲先は自分の会話を圧縮できないので、処置は停止と交代である。
 委譲先はPostToolUseの通知か`atk run-script context-boundary`で境界を超えたと知り、残る作業を終えられなければ再開情報を残して`続行できない区分: context_handoff`で返す。
@@ -98,8 +102,8 @@ turnの途中で上限を越えて安全網まで伸びた時は、ホストの�
 | agents_serverのCodex委譲先 | 当該threadのロールアウト記録。`codex_instructions.py`が`hooks.codex.json`と`features.hooks`を渡す | 同上 | `config.toml`の`model_auto_compact_token_limit`（App Serverでの発動は未観測） |
 | process-loopの統括 | agents_serverの`context_tokens`（ClaudeはSDKの`get_context_usage`、Codexは当該turnの`thread/tokenUsage/updated`） | 監督がturnの区切りで、境界超過で1回知らせ、上限で交代 | 委譲先と同じ |
 | Antigravity・OpenCodeの委譲先 | agents_serverの`context_tokens`だけ（hookは通知しない） | 未対応 | Antigravityは`AGY_CLI_AUTO_COMPACT_OVERRIDE`。OpenCodeは未確認 |
-| Claude Codeの`Agent`の子 | 親の記録の横の`<会話ID>/subagents/agent-<agent_id>.jsonl`で、`isSidechain`かつ同じ`agentId`の行の`usage`（hookの`transcript_path`は親の記録を指す） | 子の中のPostToolUseの通知だけ（`context-boundary`は子を読まない）。`context_handoff`で返し、親が後任を起動 | 親の自動圧縮の窓を継ぐ。エージェント定義の`autoCompactWindow`は下げるだけで、プラグインのエージェントでは無視される |
-| Codexの組み込みの子（`spawn_agent`） | hookの`transcript_path`が指す子自身のロールアウト記録で、`thread_id`が子の`token_usage_record`か`token_count`（行とhookの`session_id`は親の会話ID） | 同上。`turn_id`は子のturn | 親の`model_auto_compact_token_limit`（配布設定の500k）を継ぐ。機能`subagent_default_context_limits`を有効にした時だけモデルの既定へ戻る（既定は無効） |
+| Claude Codeの`Agent`の子 | 親の記録の横の`<会話ID>/subagents/agent-<agent_id>.jsonl`で、`isSidechain`かつ同じ`agentId`の行の`usage`（hookの`transcript_path`は親の記録を指す） | 子の中のPostToolUseの通知だけ（`context-boundary`は子を読まない）。`context_handoff`で返し、親が後任を起動 | 親の自動圧縮の窓を継ぐ。ユーザーやプロジェクトのエージェント定義（`.claude/agents/`）の`autoCompactWindow`は窓を下げるだけで、プラグインのエージェントの定義では無視される |
+| Codexの組み込みの子（`spawn_agent`） | hookの`transcript_path`が指す子自身のロールアウト記録の`token_usage_record`か`token_count`。`token_usage_record`は`thread_id`が子の行だけを使う。行とhookの`session_id`は親の会話ID | 同上。`turn_id`は子のturn | 親の`model_auto_compact_token_limit`（配布設定の500k）を継ぐ。機能`subagent_default_context_limits`を有効にした時だけモデルの既定へ戻る（既定は無効） |
 
 未対応の行は合格扱いにしない。
 
@@ -115,8 +119,9 @@ hookは`agent_id`を持つ発火を子として扱い、委譲先や統括の判
 使用量の取得元は2026年12月7日に手元の記録とホスト本体で確かめた。
 Claude Codeの子の記録296件では、自動圧縮36件がClaude Code 2.1.336で約360k〜375kで起きていた。
 配布設定の`autoCompactWindow`が400kだった時期にあたり、子が親の窓を継ぐことと合う。
-2.1.337の本体では、子の窓は親の窓とエージェント定義の`autoCompactWindow`の小さい方になる。
-配布設定を500kへ上げた後は、子も境界385kを超えてから自動圧縮まで余裕がある。
+2.1.337の本体では、子の窓は親の窓と、ユーザーやプロジェクトのエージェント定義の`autoCompactWindow`の小さい方になる。
+プラグインのエージェントの定義の`autoCompactWindow`は無視され、親の窓がそのまま使われる。
+配布設定を500kへ上げた後は、境界（385k）から窓（500k）まで115kあり、メインの記録では約467kで自動圧縮していた。
 Codexの子では、PostToolUseのhookが`session_id`に親の会話ID、`agent_id`に子のthread IDを持って発火していた。
 2026年12月5日のcodex-cli 0.173.0の子について、agent-toolkitのhook状態に子のthread IDの通知記録が残っていたことで確かめた。
 hookの入力の組み立てはcodex-cli 0.174.0のソース（タグ`rust-v0.174.0`の`codex-rs/core/src/hook_runtime.rs`の`run_post_tool_use_hooks`）で確かめた。
@@ -124,7 +129,8 @@ hookの入力の組み立てはcodex-cli 0.174.0のソース（タグ`rust-v0.17
 `transcript_path`が無い時は`agent_id`からロールアウト記録を探す。
 子の設定は親の設定の複製で（`codex-rs/core/src/agent/child_config.rs`の`build_agent_shared_config`）、自動圧縮の上限も親の値を継ぐ。
 機能`subagent_default_context_limits`（開発中、既定は無効）を有効にした時だけ、上限を外してモデルの既定（窓の9割）に戻す。
-通常の自動圧縮は子にも働き、子だけを除く条件は背景の圧縮の開発中の機能`async_compaction_root_only`に限られる。
+通常の自動圧縮は子にも働き、子を対象から外す設定は無い。
+開発中の機能`async_compaction_root_only`は、ターンと並行して先に要約を作る圧縮（機能`async_compaction`、既定は無効）だけを親に限るもので、通常の自動圧縮は変えない。
 子で境界を超えた事例と、子の自動圧縮の実機の発動はまだ観測していない。
 
 第2段の公開時点では、PostToolUseの呼び出し口がメインに限る判定（`is_main_agent_context`）の内側にあった。
