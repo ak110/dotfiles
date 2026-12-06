@@ -3,6 +3,7 @@
 ## バックエンド固有の接続とAPI状態
 
 共有サービスでは`_common/runtime_environment.py`の`CallerContext`が呼び出し元の環境・cwd・親settingsを非永続で保持する。
+本書の会話contextは、共有サービスが委譲元の会話ID（親）ごとに持つ管理状態（`_agents_server/service_context.py`の`Conversation`）を指し、その会話の`CallerContext`と委譲先の管理を含む。
 会話の隔離にはbackend生成、設定解決、非同期タスクとfile operationへの明示的な束縛を使い、`os.environ`は保持する。
 同じ会話はcontextを引き継ぎ、別会話の認証・設定・クレジット不足の観測とは分離する。
 不足値は同じ呼び出し元から再提供を受け、認証値は世代登録・ログ・再開情報への保存対象から除外する。
@@ -86,7 +87,7 @@ Claudeバックエンドでは全起動区分でSDKのenvに設定する。
 CodexバックエンドではセッションごとのApp Serverの子環境に対して、開始時の起動区分と再開時の`SessionState.launch_kind`を設定する（モデル一覧や`thread/read`の問い合わせ用App Serverからは除外する）。
 委譲先フックはこの値を参照して軽量起動かどうかを判別する。
 Claudeの`inherit`接続の場合でも同様に会話コンテキストの除去を適用し、認証や接続設定は通常の継承ルールに従う。
-会話contextを除く根拠は次の観測で、一次記録はリポジトリ外にある。
+この除去の根拠は次の観測で、一次記録はリポジトリ外にある。
 2026年10月16日の調査は、Claude Code 2.1.301のstdio MCP起動処理が自身の環境と`CLAUDE_CODE_SESSION_ID`を渡すことを確かめた。
 同じ調査で、Claude Agent SDK 0.2.165が`os.environ`から`CLAUDECODE`だけを除き、`options.env`を上書きで合成することも確かめた。
 クラウド実行環境の委譲先ではremote変数の継承と識別子の重複を観測したが、`CLAUDE_CODE_POST_FOR_SESSION_INGRESS_V2`だけの切り分けは行っていない。
