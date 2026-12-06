@@ -99,3 +99,19 @@ def test_activity_projection_decides_stall_by_activity_time() -> None:
     assert text_silent["seconds_since_activity"] < state.STALL_NOTICE_SECONDS
     assert inactive["seconds_since_activity"] >= state.STALL_NOTICE_SECONDS
     assert not unreadable
+
+
+@pytest.mark.parametrize(
+    ("message", "guided"),
+    [
+        ("状態: completed\n結果: 実装済み\n続行できない区分: context_handoff\n続行できない理由: 再開情報は/a", True),
+        ("  - 続行できない区分: context_handoff\n    続行できない理由: 再開情報は/a", True),
+        ("```text\n続行できない区分: context_handoff\n```\n状態: completed", False),
+        ("状態: completed\n結果: context_handoffの説明を書いた", False),
+    ],
+)
+def test_context_handoff_result_guides_handoff_instead_of_continuation(message: str, guided: bool) -> None:
+    result = result_projection.with_result_next_action({"status": "completed", "agent_message": message}, None)
+    assert ("handoff_from" in result.get("next_action", "")) is guided
+    failed = result_projection.with_result_next_action({"status": "failed", "agent_message": message}, None)
+    assert "handoff_from" not in failed.get("next_action", "")

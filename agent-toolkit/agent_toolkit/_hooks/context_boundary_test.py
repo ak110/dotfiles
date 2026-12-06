@@ -73,3 +73,15 @@ def test_notifies_after_compaction_leaves_tail_without_rechecking_history(tmp_pa
     _append(trace, {"type": "user", "content": "x" * 270_000})
     sample(boundary + 1)
     assert boundary_notice(_SESSION, payload) is None
+
+
+@pytest.mark.parametrize(
+    ("environ", "handoff"),
+    [({}, False), ({"AGENT_TOOLKIT_DELEGATED_SESSION": "1"}, True), ({"AGENT_TOOLKIT_OWNER_SESSION": "owner"}, True)],
+)
+def test_delegated_session_is_told_to_hand_off_unfinished_work(tmp_path: Path, environ: dict[str, str], handoff: bool) -> None:
+    trace = tmp_path / f"{_SESSION}.jsonl"
+    _append(trace, _usage(context_policy.BOUNDARY_TOKENS + 1))
+    notice = boundary_notice(_SESSION, {"transcript_path": str(trace)}, environ)
+    assert notice is not None
+    assert ("context_handoff" in notice) is handoff
