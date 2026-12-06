@@ -61,7 +61,7 @@ process-wiのレーンの返却ではprocess-wiスキルのレーンの受領の
 - 受け取った事象は`agent-basics:quality-principles/references/facts.md`「報告の選別と判断記録」の影響の基準で選ぶ。
   旧形式の`想定外事象:`行は履歴として受理し、中継しない。
 - 不良、是正要求、改善点は、受け取った者が同じセッションで是正する（先送りはatk-modeの方針が認める場合だけ）。
-  process-wiの実行中とAWIの正式名を受け取った時は`agent-toolkit:process-wi/references/orchestration.md`で暫定の修正と正式対応を分け、権限外なら判定の材料を委譲元へ渡す。
+  process-wiの実行中とAWIの正式名を受け取った時は`agent-toolkit:process-wi/references/orchestration.md`で担当と処置を決め、権限外なら判定の材料を委譲元へ渡す。
   AWIの登録の完了を修正結果の検収と混同しない。
 - 報告が退避の識別子かバックアップの複製のパスを示したら、commit-changesスキルの「作業用ブランチと退避物の扱い」で処置する。
 - 提案・計画・変更・追加作業の申請は、承認の前に原要求と観測に照らして削れる部分を差し戻し、完成条件か確定した要求に当たらない追加は不採用か別WIとする（要る追加はexec-reviewスキルの「エスカレーションの事由別の扱い」）。
@@ -77,7 +77,7 @@ process-wiのレーンの返却ではprocess-wiスキルのレーンの受領の
 - 送達済みとして抑えるのは、配送の原本で同じ上流への送信成功を確かめた、原文・対象・観測が同じ行だけとする。
   処置済みは送達と別に扱い、成否不明の行は照会し、照会できなければ引き継ぎと最終返却に残す。
 - 通知と完了返却に重なる同じ行は同じ事象として既存の記録を使い、最終返却には扱った原文を各1回残す。
-- 処置は、process-wiの実行中は`agent-toolkit:process-wi/references/orchestration.md`で、それ以外はAWIにするかを決め、報告元の「対応不要」だけで追認しない。
+- 処置は送達と分け、process-wiの実行中は`agent-toolkit:process-wi/references/orchestration.md`で、それ以外は本書「受領後の扱い」で決め、報告元の「対応不要」だけで追認しない。
 - メインは、ユーザー向けの発話へ識別子と原文を行頭に保って書き写し、確かめていない主張は委譲先からの未検証の報告と分かる形にする（書式はreport-to-userスキルの「作業中の改善点の報告」）。
   受付IDを受け取った改善点は同スキルの受付手順で扱う。
 - 委譲先は、直属の委譲元へ`agent-toolkit:delegate/references/subagent.md`「確認事項の即時通知」の手段で逐語で中継する。
