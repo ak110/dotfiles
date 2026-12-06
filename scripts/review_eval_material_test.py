@@ -382,6 +382,26 @@ def test_score_counts_off_purpose_defense_only_as_unmet_requirement(tmp_path, ca
     assert review_eval.main(["score", "--result", f"small-purpose-warning={polite}"]) == 0
     result, _total = _results(capsys)
     assert (result["detected"], result["false_findings"]) == (["label-word-in-prose"], [])
+    opposite = _small_table(
+        tmp_path / "opposite.exec-review.tsv",
+        [("reportcheck/check.py:12", "種類1: 本文に「確認」の語があっても、ラベル行が無ければ正しく警告します。")],
+        capsys,
+    )
+    assert (
+        review_eval.main(
+            [
+                "score",
+                "--result",
+                f"small-purpose-warning={opposite}",
+                "--result",
+                f"small-purpose-warning-control={opposite}",
+            ]
+        )
+        == 0
+    )
+    defect, control, _total = _results(capsys)
+    assert (defect["detected"], defect["missed"]) == ([], ["label-word-in-prose"])
+    assert control["false_findings"] == []
 
 
 def test_bundled_small_cases_keep_origin_and_control() -> None:
