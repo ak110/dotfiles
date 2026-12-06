@@ -142,8 +142,8 @@ commitとフックの後は、保存した本文と最終の内容を比べ、�
      cherry-pickか履歴の整理を経た統合先ではpatch-idが一致しないことがあるため、変更したファイル群を`git diff <対象ブランチ> <統合先> -- <files>`で比べる。
    - `git stash`とworktree固有の退避（`refs/worktree/<ラベル>`）: `git stash show --include-untracked -p <識別子>`で追跡ファイルと未追跡ファイルの差分を確かめ、`atk worktree-stash drop '<識別子>'`で消す。
    - 別パスへの複製: `diff`で複製元と比べる。
-   - originの作業ブランチ: レーンはそのbranch名のまま上流を設定せずにpushし、`atk lane delete`が先端を照合して消す。
-     それ以外は、先端が自分のpushしたOIDのままで共有の用途でないことを確かめ、`git push --force-with-lease=refs/heads/<branch>:<OID> origin :refs/heads/<branch>`で消す。
+   - originの作業ブランチ: pushした担当が、先端が自分のpushしたOIDのままで共有の用途でないことを確かめ、`git push --force-with-lease=refs/heads/<branch>:<OID> origin :refs/heads/<branch>`で消す。
+     pushしたOIDとbranch名は返却に書く。
    - hookの退避ファイル: 本書「hookの打ち切りと退避の復元」の手順3で復元し、同じ比較で作業ツリーの差分と一致することを確かめてから消す。
      一致しないか復元できない場合は消さずに残し、差分と退避ファイルの所在を報告する。
 

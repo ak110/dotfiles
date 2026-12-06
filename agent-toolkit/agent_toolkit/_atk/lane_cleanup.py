@@ -53,25 +53,6 @@ def _record_discarded_head(path: pathlib.Path, record: dict[str, typing.Any], re
         )
 
 
-def _remove_origin_branch(repo: pathlib.Path, branch: str, head: str) -> bool:
-    """レーンのbranchと同名でoriginへ送った作業branchを、レーンの先端と同じ時だけ消す。  pyfltr: allow-comment
-
-    originへ送ったことは追跡ref（refs/remotes/origin/<branch>）で知り、無ければ通信しない。
-    originの先端がレーンの先端と異なる時は、別の担当の更新か共有の用途として保持する。
-    """
-    tracking = f"refs/remotes/origin/{branch}"
-    if not _lane_records.git(repo, "for-each-ref", "--format=%(refname)", tracking):
-        return False
-    listed = _lane_records.git(repo, "ls-remote", "origin", f"refs/heads/{branch}").split()
-    if not listed:
-        _lane_records.git(repo, "update-ref", "-d", tracking)
-        return False
-    if listed[0] != head:
-        raise ValueError(f"originの作業branchがレーンの先端と異なる（{listed[0]}）。別の担当の更新か共有の用途か確かめる")
-    _lane_records.git(repo, "push", f"--force-with-lease=refs/heads/{branch}:{head}", "origin", f":refs/heads/{branch}")
-    return True
-
-
 def cleanup_session(
     session_id: str | None,
     *,
@@ -228,8 +209,8 @@ def cleanup_session(
                         else:
                             _lane_records.branch_is_integrated(record, repo)
                         head = _lane_records.git(repo, "rev-parse", "--verify", f"refs/heads/{record['branch']}")
-                    if _remove_origin_branch(repo, record["branch"], head):
-                        result.setdefault("origin_removed", []).append(record["lane"])
+                    if record["branch"] in _lane_records.worktrees(repo).values():
+                        raise ValueError(lane_worktree_cleanup.CHECKED_OUT_REASON)
                     _lane_records.git(repo, "update-ref", "-d", f"refs/heads/{record['branch']}", head)
                 if record["managed_temp"]:
                     managed_temp.cleanup_managed_temp(pathlib.Path(record["managed_temp"]))

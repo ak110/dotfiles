@@ -223,42 +223,6 @@ def _origin(tmp_path: pathlib.Path, repo: pathlib.Path) -> pathlib.Path:
 
 
 @pytest.mark.usefixtures("idle_lane")
-@pytest.mark.parametrize("mode", ["integrated", "discard"])
-@pytest.mark.parametrize("remote_state", ["pushed", "advanced"])
-def test_lane_delete_removes_its_origin_work_branch_only_while_unchanged(tmp_path, monkeypatch, capsys, mode, remote_state):
-    """originへ送ったレーンのbranchは、レーンの先端のままの時だけ回収する。  pyfltr: allow-comment"""
-    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
-    remote = _origin(tmp_path, repo)
-    branch = record["branch"]
-    worktree = pathlib.Path(record["worktree"])
-    (worktree / "lane.txt").write_text("成果", encoding="utf-8")
-    head = git_repository.commit_all(worktree, "レーンの成果")
-    git_repository.run_git(worktree, "push", "origin", branch)
-    if mode == "integrated":
-        git_repository.run_git(repo, "merge", "--ff-only", branch)
-    else:
-        _selection(selected, integrated=False)
-    advanced = None
-    if remote_state == "advanced":
-        advanced = git_repository.git_output(repo, "commit-tree", "-p", head, "-m", "他の担当の更新", f"{head}^{{tree}}")
-        git_repository.run_git(repo, "push", "origin", f"{advanced}:refs/heads/{branch}")
-        git_repository.run_git(repo, "update-ref", f"refs/remotes/origin/{branch}", head)
-    extra = ("--discard",) if mode == "discard" else ()
-    remote_main = git_repository.git_output(remote, "rev-parse", "main")
-
-    code, result, stderr = _invoke(capsys, "delete", "--session-id", "lane-test-session", *extra)
-
-    remote_tip = git_repository.git_output(remote, "for-each-ref", "--format=%(objectname)", f"refs/heads/{branch}")
-    if remote_state == "pushed":
-        assert code == 0 and result["origin_removed"] == ["lane-01"], stderr
-        assert remote_tip == "" and branch not in lane_records.branches(repo)
-    else:
-        assert code == 1 and "originの作業branch" in result["retained"][0]["reason"], stderr
-        assert remote_tip == advanced and branch in lane_records.branches(repo)
-    assert git_repository.git_output(remote, "rev-parse", "main") == remote_main
-
-
-@pytest.mark.usefixtures("idle_lane")
 def test_successor_lists_previous_owner_and_takes_over_or_discards(tmp_path, monkeypatch, capsys):
     """統括の交代後、後任は全所有分の一覧から前任の登録を見つけて処置する。  pyfltr: allow-comment"""
     repo, selected, finished = _create(tmp_path, monkeypatch, capsys)
@@ -307,22 +271,6 @@ def test_two_users_keep_the_resource_until_both_end(tmp_path, monkeypatch, capsy
 
 
 @pytest.mark.usefixtures("idle_lane")
-def test_interrupted_creation_is_kept_until_discarded(tmp_path, monkeypatch, capsys):
-    """作成登録の後、準備の完了前に中断した孤児は、明示が無ければ保持し、不要の明示で回収できる。  pyfltr: allow-comment"""
-    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
-    path = pathlib.Path(record["record_path"])
-    stored = json.loads(path.read_text(encoding="utf-8"))
-    stored["ready"] = False
-    path.write_text(json.dumps(stored), encoding="utf-8")
-
-    code, held, stderr = _invoke(capsys, "delete", "--session-id", "lane-test-session")
-    assert code == 1 and held["retained"][0]["reason"] == "作成または環境準備が未完了", stderr
-    code, removed, stderr = _invoke(capsys, "delete", "--session-id", "lane-test-session", "--discard")
-    assert code == 0 and removed["removed"] == ["lane-01"], stderr
-    assert lane_records.branches(repo) == ["main"] and selected.is_file()
-
-
-@pytest.mark.usefixtures("idle_lane")
 def test_no_backup_is_created_while_discarding(tmp_path, monkeypatch, capsys):
     """処置中のどのGit操作の時点でも、退避用のref・stash・作業ツリー外の複製が増えない。  pyfltr: allow-comment"""
     repo, selected, record = _create(tmp_path, monkeypatch, capsys)
@@ -351,18 +299,140 @@ def test_no_backup_is_created_while_discarding(tmp_path, monkeypatch, capsys):
 
 
 @pytest.mark.usefixtures("idle_lane")
-def test_discarding_the_representative_keeps_lanes_merged_into_its_candidate(tmp_path, monkeypatch, capsys):
-    """代表だけの不要の確定で、合成候補へ取り込んだ他のレーンを消さない。  pyfltr: allow-comment"""
-    repo, selected, representative = _create(tmp_path, monkeypatch, capsys)
+@pytest.mark.parametrize("origin_ref", ["pushed-by-lane", "fetched-only"])
+def test_lane_delete_never_removes_origin_refs(tmp_path, monkeypatch, capsys, origin_ref):
+    """originのrefは所有を推定せずに保持する。pushした担当がcommit-changesの手順で消す。  pyfltr: allow-comment"""
+    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
     _selection(selected, integrated=False)
-    code, waiting, stderr = _create_in(capsys, monkeypatch, "lane-test-session", repo, selected, lane_id="lane-02")
-    assert code == 0, stderr
-    _leave_content(repo, pathlib.Path(waiting["worktree"]), "unmerged")
-    waiting_head = git_repository.git_output(repo, "rev-parse", waiting["branch"])
-    git_repository.run_git(pathlib.Path(representative["worktree"]), "merge", "--no-edit", waiting["branch"])
+    remote = _origin(tmp_path, repo)
+    branch = record["branch"]
+    worktree = pathlib.Path(record["worktree"])
+    head = git_repository.git_output(worktree, "rev-parse", "HEAD")
+    if origin_ref == "pushed-by-lane":
+        git_repository.run_git(worktree, "push", "origin", branch)
+    else:
+        git_repository.run_git(remote, "fetch", str(repo), f"main:refs/heads/{branch}")
+        git_repository.run_git(repo, "fetch", "origin")
+    assert git_repository.git_output(repo, "rev-parse", f"refs/remotes/origin/{branch}") == head
 
     code, result, stderr = _invoke(capsys, "delete", "--session-id", "lane-test-session", "--lane", "lane-01", "--discard")
 
     assert code == 0 and result["removed"] == ["lane-01"], stderr
-    assert pathlib.Path(waiting["record_path"]).is_file() and pathlib.Path(waiting["worktree"]).is_dir()
-    assert git_repository.git_output(repo, "rev-parse", waiting["branch"]) == waiting_head
+    assert git_repository.git_output(remote, "for-each-ref", "--format=%(objectname)", f"refs/heads/{branch}") == head
+
+
+@pytest.mark.usefixtures("idle_lane")
+@pytest.mark.parametrize("location", ["main", "other"])
+@pytest.mark.parametrize("discard", [False, True])
+def test_branch_checked_out_elsewhere_is_kept(tmp_path, monkeypatch, capsys, location, discard):
+    """登録外のworktreeでcheckoutされたレーンのbranchは、先端が同じでも消さない。  pyfltr: allow-comment"""
+    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
+    if discard:
+        _selection(selected, integrated=False)
+    branch = record["branch"]
+    git_repository.run_git(repo, "worktree", "remove", record["worktree"])
+    user = repo if location == "main" else tmp_path / "current-user"
+    if location == "main":
+        git_repository.run_git(repo, "switch", branch)
+    else:
+        git_repository.run_git(repo, "worktree", "add", str(user), branch)
+    head = git_repository.git_output(user, "rev-parse", "HEAD")
+    command = ("delete", "--session-id", "lane-test-session", "--lane", "lane-01", *(("--discard",) if discard else ()))
+
+    code, result, stderr = _invoke(capsys, *command)
+
+    assert code == 1 and "checkout" in result["retained"][0]["reason"], stderr
+    assert git_repository.git_output(user, "rev-parse", "--abbrev-ref", "HEAD") == branch
+    assert git_repository.git_output(repo, "rev-parse", f"refs/heads/{branch}") == head
+    if location == "main":
+        git_repository.run_git(repo, "switch", "main")
+    else:
+        git_repository.run_git(repo, "worktree", "remove", str(user))
+    code, result, stderr = _invoke(capsys, *command)
+    assert code == 0 and result["removed"] == ["lane-01"], stderr
+    assert branch not in lane_records.branches(repo)
+
+
+@pytest.mark.usefixtures("idle_lane")
+@pytest.mark.parametrize("next_step", ["delete", "discard", "create"])
+def test_creation_interrupted_after_registration_before_git(tmp_path, monkeypatch, capsys, next_step):
+    """作成登録の書き込み後・Gitの作成前の中断は、回収でも作成の再試行でも続けられる。  pyfltr: allow-comment"""
+    monkeypatch.setenv(lane_records.SESSION_ENV, "lane-test-session")
+    repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="初期状態")
+    selected = tmp_path / "selection.yaml"
+    _selection(selected)
+    with monkeypatch.context() as patched:
+        _interrupt(patched, ("worktree", "add"))
+        code, _created, stderr = _create_in(capsys, monkeypatch, "lane-test-session", repo, selected)
+    assert code == 2, stderr
+    (path,) = lane_records.session_directory("lane-test-session").glob("lane-*.json")
+    stored = json.loads(path.read_text(encoding="utf-8"))
+    assert not stored["ready"] and not pathlib.Path(stored["worktree"]).exists()
+
+    if next_step == "create":
+        code, created, stderr = _create_in(capsys, monkeypatch, "lane-test-session", repo, selected)
+        assert code == 0 and created["ready"] and pathlib.Path(created["worktree"]).is_dir(), stderr
+        return
+    extra = ("--discard",) if next_step == "discard" else ()
+    code, result, stderr = _invoke(capsys, "delete", "--session-id", "lane-test-session", *extra)
+    # Gitの資源が何も無い登録は、明示が無くても失う成果が無いため登録だけを回収し、消失を警告する。  # pyfltr: allow-comment
+    assert code == 0 and result["removed"] == ["lane-01"], stderr
+    assert [entry["lane"] for entry in result["missing"]] == ["lane-01"]
+    assert not path.exists() and lane_records.branches(repo) == ["main"]
+
+
+@pytest.mark.usefixtures("idle_lane")
+def test_unregistered_trial_worktree_is_not_a_lane_target(tmp_path, monkeypatch, capsys):
+    """負の対照（20261129-191317-001）: 登録の無い試行はレーンの明示回収でも消さない。  pyfltr: allow-comment"""
+    repo, selected, _record = _create(tmp_path, monkeypatch, capsys)
+    _selection(selected, integrated=False)
+    trial = tmp_path / "unregistered-trial"
+    git_repository.run_git(repo, "worktree", "add", "-b", "trial-without-registration", str(trial))
+    (trial / "measure.txt").write_text("試行の出力", encoding="utf-8")
+
+    code, result, stderr = _invoke(capsys, "delete", "--session-id", "lane-test-session", "--discard", "--repo", str(repo))
+
+    assert result["removed"] == ["lane-01"], stderr
+    assert (trial / "measure.txt").is_file() and "trial-without-registration" in lane_records.branches(repo)
+
+
+@pytest.mark.usefixtures("idle_lane")
+def test_integration_worktree_lost_keeps_shared_branch_and_main(tmp_path, monkeypatch, capsys):
+    """負の対照（20261202-161317-002）: 統合先が消えても対象レーンだけを消す。  pyfltr: allow-comment"""
+    repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="初期状態")
+    target = tmp_path / "integration"
+    git_repository.run_git(repo, "worktree", "add", "-b", "develop", str(target))
+    selected = tmp_path / "selection.yaml"
+    _selection(selected, integrated=False)
+    code, record, stderr = _create_in(capsys, monkeypatch, "lane-test-session", target, selected)
+    assert code == 0, stderr
+    _leave_content(repo, pathlib.Path(record["worktree"]), "unmerged")
+    git_repository.run_git(repo, "worktree", "remove", str(target))
+    develop = git_repository.git_output(repo, "rev-parse", "develop")
+
+    code, result, stderr = _invoke(capsys, "delete", "--session-id", "lane-test-session", "--lane", "lane-01", "--discard")
+
+    assert git_repository.git_output(repo, "rev-parse", "develop") == develop
+    assert git_repository.git_output(repo, "symbolic-ref", "--short", "HEAD") == "main"
+    assert code == 0 and result["removed"] == ["lane-01"], stderr
+    assert not pathlib.Path(record["worktree"]).exists() and record["branch"] not in lane_records.branches(repo)
+
+
+@pytest.mark.usefixtures("idle_lane")
+def test_finalizing_only_the_representative_keeps_the_waiting_lane(tmp_path, monkeypatch, capsys):
+    """負の対照（20261202-203925-001）: 代表だけの最終化で待ちのレーンを消さない。  pyfltr: allow-comment"""
+    repo, selected, representative = _create(tmp_path, monkeypatch, capsys)
+    code, waiting, stderr = _create_in(capsys, monkeypatch, "lane-test-session", repo, selected, lane_id="lane-02")
+    assert code == 0, stderr
+    _leave_content(repo, pathlib.Path(waiting["worktree"]), "unmerged")
+    git_repository.run_git(pathlib.Path(representative["worktree"]), "merge", "--ff-only", waiting["branch"])
+    git_repository.run_git(repo, "merge", "--ff-only", representative["branch"])
+    selection = yaml.safe_load(selected.read_text(encoding="utf-8"))
+    selection["レーン順序"][1]["統合状態"] = "未統合"
+    selected.write_text(yaml.safe_dump(selection, allow_unicode=True), encoding="utf-8")
+
+    code, result, stderr = _invoke(capsys, "delete", "--session-id", "lane-test-session")
+
+    assert code == 1 and result["removed"] == ["lane-01"], stderr
+    assert result["retained"][0]["reason"] == "選定の統合状態が未統合"
+    assert pathlib.Path(waiting["worktree"]).is_dir() and waiting["branch"] in lane_records.branches(repo)

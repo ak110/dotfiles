@@ -268,6 +268,9 @@ def _registered_generated_directory(worktree: pathlib.Path, raw: str) -> bool:
     return True
 
 
+CHECKED_OUT_REASON = "レーンのbranchが登録外のworktreeでcheckoutされている"
+
+
 @dataclasses.dataclass
 class WorktreeData:
     """回収の可否。reasonsは資源の構造や利用による保持、contentsは作業ツリーの中身による保持を持つ。  pyfltr: allow-comment"""
@@ -481,6 +484,8 @@ def eligibility(
         or record["branch"] in lane_retirement.upstream_branches(repo)
     ):
         return WorktreeData(["統合先またはupstreamを設定したbranchを回収しない"])
+    if state.branch and any(branch == record["branch"] and path != str(worktree) for path, branch in trees.items()):
+        return WorktreeData([CHECKED_OUT_REASON])
     if state.worktree_registered:
         if trees.get(str(worktree)) != record["branch"]:
             return WorktreeData(["worktreeの登録が所有記録と異なる"])

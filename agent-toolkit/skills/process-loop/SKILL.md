@@ -55,7 +55,8 @@ description: >
 - 担当の中断・異常終了と統括の交代で一次回収から漏れた資源は、統括が回収の判定と同じ入口から見つけて処置する。
   - 全所有分は`--session-id`を付けない`lane delete --list`で読み、所有sessionが終了した旧登録（交代前の所有者、撤去した常駐スケジューラーなど）も含める。
     上の制約の`--session-id <監督の会話ID>`付きの一覧は現所有分だけを返す。
-  - レーンの回収は、そのbranch名でoriginへ送った作業branchと、終了した作成者の試行（`agent-toolkit:run-commands/references/managed-temp.md`「試行用worktree」）も扱う。
+  - レーンの回収は、終了した作成者の試行（`agent-toolkit:run-commands/references/managed-temp.md`「試行用worktree」）も扱う。
+    originの作業branchは、pushした担当の返却で所有が分かるものだけをその担当の手順で消し、所有が分からないものは保持して報告する。
   - 残りを利用中・回収可能・判定不能に分け、件数と最古の経過時間で確かめ、回収可能な残りを放置しない。
     通知や棚卸しを回収の代わりにしない。
   - 統合済みの旧登録は回収する。
