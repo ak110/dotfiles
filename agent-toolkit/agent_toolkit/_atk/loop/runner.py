@@ -27,7 +27,7 @@ from agent_toolkit._atk import outcome
 from agent_toolkit._atk.loop import children, launches, sessions
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.run_skill_batch_evidence import plugin_version
-from agent_toolkit._common import state_paths
+from agent_toolkit._common import progress_service_load, service_load, state_paths
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.process_identity import ProcessIdentity
 from agent_toolkit._common.service_code_identity import code_digest
@@ -143,6 +143,13 @@ class AgentsOperations:
 
     def journal(self) -> Iterable[Mapping[str, Any]]:
         return children.agents_server().journal(self.supervisor_id)
+
+    def read_service_load(self) -> service_load.Snapshot | None:
+        try:
+            return service_load.read_current(progress_service_load.current_directory(os.environ), now=time.time())[1]
+        except (OSError, ValueError) as error:
+            print(f"agents_serverの負荷を読めない: {error}", flush=True)
+            return None
 
     def notify(self, title: str) -> None:
         try:

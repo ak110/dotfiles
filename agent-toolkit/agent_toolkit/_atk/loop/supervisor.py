@@ -17,7 +17,7 @@ from collections.abc import Iterable, Mapping
 from typing import Any, Literal, Protocol
 
 from agent_toolkit._atk.wi import process_loop_release
-from agent_toolkit._common import display_time
+from agent_toolkit._common import display_time, progress_service_load, service_load
 from agent_toolkit._common.atomic_file import atomic_write
 
 HANDOFF_TOKENS = 400_000
@@ -77,6 +77,7 @@ class Operations(Protocol):
     def send(self, session_id: str, text: str) -> str | None: ...
     def journal(self) -> Iterable[Mapping[str, Any]]: ...
     def notify(self, title: str) -> None: ...
+    def read_service_load(self) -> service_load.Snapshot | None: ...
 
 
 Outcome = Literal["continue", "stop"]
@@ -112,6 +113,7 @@ class State:
     pending_handoff: dict[str, str] | None = None
     rotation_notice: dict[str, str] | None = None
     failures: list[float] = dataclasses.field(default_factory=list)
+    load_seen: dict[str, int] = dataclasses.field(default_factory=dict)
 
 
 def _load(path: pathlib.Path) -> State:
@@ -368,6 +370,7 @@ class Supervisor:
         if not lines and now - st.last_wake_at >= IDLE_WAKE_SECONDS:
             lines.append(f"- 定期: 前回の起こしから{int((now - st.last_wake_at) // 60)}分。状況を点検する。")
         tokens_over = info.tokens is not None and info.tokens >= HANDOFF_TOKENS
+        load_seen = self._load_notice(lines) if lines else None
         if lines and tokens_over and not st.token_notice:
             lines.append(
                 f"- コンテキスト使用量が{int(info.tokens or 0)}で目安{HANDOFF_TOKENS}を超えた。"
@@ -385,9 +388,35 @@ class Supervisor:
         st.last_wake_at = now
         if rotation is not None:
             st.rotation_notice = None
+        if load_seen is not None:
+            st.load_seen = load_seen
         st.token_notice = st.token_notice or tokens_over
         self._save()
         return "continue"
+
+    def _load_notice(self, lines: list[str]) -> dict[str, int] | None:
+        """agents_serverが過大と判定した負荷区間を、他の契機で起こす伝言に1回だけ添える。
+
+        判定は`service_load.Window`が持ち、監督は判定しない。負荷の告知だけでは起こさず、
+        正常・0イベント・未計測の区間と世代交代は知らせない。読むのは起こす時だけで、定期の読み取りを増やさない。
+        配送が確定した時に返した読み位置を保存し、知らせなかった区間も含めて同じ区間を二度読まない。  pyfltr: allow-comment
+        """
+        sample = self.ops.read_service_load()
+        if sample is None or not sample.windows:
+            return None
+        key = f"{sample.generation}:{sample.process}"
+        fresh = [row for row in sample.windows if row.sequence > self.state.load_seen.get(key, 0)]
+        if not fresh:
+            return None
+        excessive = [row for row in fresh if row.exceeded_metrics()]
+        if excessive:
+            lines.append(
+                f"- agents_serverの負荷が担当数・イベント数に見合わない区間が{len(excessive)}件あった。"
+                f"最新: {progress_service_load.format_window(excessive[-1])}。作業と公開は止めない。原因を調べるならAWIにする。"
+                f"詳細: atk run-script progress-check-detail -- --category service_load --generation {sample.generation}"
+                f" --process {sample.process} --first {excessive[0].sequence} --last {excessive[-1].sequence}"
+            )
+        return {key: fresh[-1].sequence}
 
 
 def _item_line(item: Mapping[str, Any]) -> str:

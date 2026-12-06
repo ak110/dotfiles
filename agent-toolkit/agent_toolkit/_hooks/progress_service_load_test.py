@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import json
 import time
+from collections.abc import Iterable, Mapping
 from types import SimpleNamespace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
@@ -11,6 +12,8 @@ from agent_toolkit import atk
 from agent_toolkit._agents_server import service_load
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._agents_server.service_load import Counters, Recorder
+from agent_toolkit._atk.loop import runner
+from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._common import progress_service_load
 from agent_toolkit._common import service_load as projection
 
@@ -235,3 +238,80 @@ def test_readonly_details_report_the_requested_windows(tmp_path, monkeypatch, ca
         atk.main(args, home=tmp_path)
     result = json.loads(capsys.readouterr().out)["service_load"]
     assert result["count"] is None and result["windows"] == []
+
+
+class _Orchestrator:
+    """統括1つへの送信と担当のturn終了だけを持つ偽物。負荷は監督の実際の読み取りを使う。  pyfltr: allow-comment"""
+
+    def __init__(self, reader: runner.AgentsOperations) -> None:
+        self.reader = reader
+        self.entries: list[dict[str, Any]] = []
+        self.sent: list[str] = []
+        self.status = "running"
+
+    def start(self, key: str, arguments: Mapping[str, Any]) -> sv.Launch:
+        del key, arguments
+        return sv.Launch("started", "orchestrator")
+
+    def stop(self, session_id: str) -> None:
+        raise AssertionError(f"統括{session_id}を止めない")
+
+    def info(self, session_id: str) -> sv.SessionInfo:
+        del session_id
+        return sv.SessionInfo(self.status)
+
+    def send(self, session_id: str, text: str) -> str | None:
+        del session_id
+        self.sent.append(text)
+        self.status = "running"
+        return "reply_started"
+
+    def journal(self) -> Iterable[Mapping[str, Any]]:
+        return list(self.entries)
+
+    def notify(self, title: str) -> None:
+        raise AssertionError(f"通知しない: {title}")
+
+    def read_service_load(self) -> projection.Snapshot | None:
+        return self.reader.read_service_load()
+
+    def end_worker(self, directory: pathlib.Path) -> None:
+        seq = len(self.entries) + 1
+        body = directory / f"worker-{seq}.md"
+        body.write_text("報告", encoding="utf-8")
+        row = {"session_id": f"worker-{seq}", "status": "completed", "agent_message_path": str(body)}
+        self.entries.append({"seq": seq, "row": row})
+        self.status = "completed"
+
+
+@pytest.mark.asyncio
+async def test_excessive_window_reaches_the_process_loop_orchestrator_once(tmp_path, monkeypatch):
+    """サービスの計測が書いた正常・過大の区間を、監督の実際の読み取りで統括への伝言まで通す。  pyfltr: allow-comment"""
+    directory = tmp_path / "agent-toolkit" / "services" / "agents-server"
+    monkeypatch.setattr(progress_service_load.service_distribution, "normal_namespace", lambda _caller: directory)
+    _publish(directory, "gen-a", "100:123")
+    supplied = iter(
+        [
+            Counters(10, "linux_syscalls", 300, 200, 8000, 4000),
+            Counters(12, "linux_syscalls", 305, 204, 8700, 4500),
+            Counters(200, "linux_syscalls", 310, 208, 9400, 5000),
+        ]
+    )
+    recorder = Recorder(directory, "gen-a", "100:123", counters=supplied.__next__)
+    await _window(recorder, active=3, events=17)
+    await _window(recorder, start=_INTERVAL, active=3, events=17)
+    now = _EPOCH + 2 * _INTERVAL
+    monkeypatch.setattr(time, "time", lambda: now)
+    orchestrator = _Orchestrator(runner.AgentsOperations(tmp_path / "loop"))
+    supervisor = sv.Supervisor(tmp_path / "supervisor", orchestrator)
+    supervisor.step(now, "dist")
+
+    orchestrator.end_worker(tmp_path)
+    supervisor.step(now + 1, "dist")
+    lines = [line for line in orchestrator.sent[0].splitlines() if "agents_serverの負荷" in line]
+    assert len(lines) == 1, "正常な区間1を除き、過大な区間2だけが伝言に載る"
+    assert "区間2" in lines[0] and "--first 2 --last 2" in lines[0]
+
+    orchestrator.end_worker(tmp_path)
+    supervisor.step(now + 2, "dist")
+    assert "agents_serverの負荷" not in orchestrator.sent[1], "同じ区間は1回だけ伝言に載る"
