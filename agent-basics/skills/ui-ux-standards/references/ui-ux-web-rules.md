@@ -25,9 +25,9 @@ Modern Web Guidance（[GoogleChrome/modern-web-guidance](https://github.com/Goog
 - 実行は`button`、遷移は`a`で書き、アイコンだけのボタンには`aria-label`などの名前、意味を持つ画像には`alt`を付け、装飾のアイコンは`aria-hidden="true"`で隠す
 - 入力欄に可視ラベル（`label`、`aria-labelledby`）を関連付け、見出しを階層順に置き、スキップリンクを用意する
 - フォーカスは`:focus-visible`で見せ、`outline`を消す時は同じ状態に同等以上の代替を付け、固定ヘッダーやオーバーレイに隠れないようにする
-- ネイティブの要素と属性が伝える役割・名前・関係を`role`や`aria-*`で重ねない（誤ったARIAは無いより悪い。[APG「Read Me First」](https://www.w3.org/WAI/ARIA/apg/practices/read-me-first/)）。
+- ネイティブの要素と属性が伝える役割・名前・関係を`role`や`aria-*`で重ねない（[APG「Read Me First」](https://www.w3.org/WAI/ARIA/apg/practices/read-me-first/)）。
   `<nav aria-label="Main Navigation">`のように役割名を言い直す名前や、`fieldset`と`legend`で済むまとまりへの`role="group"`・`aria-labelledby`・各選択肢への`aria-describedby`は省く。
-  同じページの複数の`nav`を見分ける名前と操作に必要な説明は残し、ARIAの件数だけで削除を決めない
+  用途が分かる名前（単一の`nav`でも。同じページの複数の`nav`を「画面」「設定の分類」と見分ける名前など）と操作に必要な説明は残し、要素やARIAの件数だけで削除を決めない
 - 色だけで選択・警告・成功を伝えず、形や配置で区別し、それだけで意味が分からなければ短い表示を使う（[WCAG 2.2 SC 1.4.1](https://www.w3.org/TR/WCAG22/#use-of-color)）。
   フォーカスの視認と遮蔽はSC 2.4.7・2.4.11、フォーカス表示や入力境界の対比はSC 1.4.11で判定する
 
@@ -57,7 +57,7 @@ URLで決まる現在地は、画面の見出し、ナビゲーションの現�
 - 非表示にしたモーダルやオーバーレイにはフォーカスが届かないよう、DOMから外すか`inert`を付ける
 - コンポーネントごとにdefault、hover、focus、active、disabled、loading、errorの状態をそろえる。
   非同期の進捗・結果・検証エラーの状態通知は、内容と緊急度に合うロールやライブ領域でフォーカスを移さず伝える（[WCAG 2.2 SC 4.1.3](https://www.w3.org/WAI/WCAG22/Understanding/status-messages.html)）。
-  可視の説明を省いても必要な名前や通知は保ち、必要なら視覚的に隠したテキストを通知に使う。
+  必要なら視覚的に隠したテキストを通知に使う。
   通常の完了・件数は`role="status"`など、すぐ気付く必要があるエラーは`role="alert"`などを選ぶ。
   明示的な`aria-live`を必須にせず、監視で変化しない内容を読み上げ直さない。
   通知を変えたら実際の支援技術で状態の変化・無変化・フォーカス保持を確かめ、DOMの確認と区別する
@@ -104,7 +104,6 @@ URLで決まる現在地は、画面の見出し、ナビゲーションの現�
 
 図、グラフ、進捗、状態バッジは各テーマで文字・線・背景・フォーカスの対比を確認する。
 外部の図を背景色と独立に再着色せず、輪郭を識別できる専用の面か、制御できる素材のテーマ別の対を使う。
-入力のラベルと説明は対応する入力のそばに置く。
 選択肢全体を操作できる場合は、そのまとまりでもフォーカス位置を視認できるようにする。
 
 ## 避けるべき実装
