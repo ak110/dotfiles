@@ -178,6 +178,7 @@ _PROTECTED_POLICY_KEYS = frozenset(
         "codex_payg_account",
         "claude_code_mode",
         "claude_worker_quota_guard",
+        "claude_worker_quota_margin_percent",
     }
 )
 _SEARCH_TOOL_NAMES: frozenset[str] = frozenset({"Grep", "Glob"})

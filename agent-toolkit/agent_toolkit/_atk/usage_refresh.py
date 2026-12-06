@@ -15,7 +15,7 @@ from collections.abc import Awaitable, Callable, Generator, Mapping
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
-from agent_toolkit._atk import claude_connection, config, config_usage
+from agent_toolkit._atk import claude_connection, config_usage
 from agent_toolkit._common import claude_connection as claude_settings
 from agent_toolkit._common import (
     claude_usage_limit,
@@ -45,8 +45,6 @@ _CLAUDE_PRIVATE_TRANSPORT_ENV = (
 @dataclass
 class _ActivityClock:
     tick: float = field(default_factory=time.monotonic)
-    checked_at: float = 0.0
-    enabled: bool = False
     finishing: dict[str, str] = field(default_factory=dict)
 
 
@@ -55,23 +53,6 @@ _LOG = logging.getLogger("agent-toolkit.usage")
 DISPLAY_REFRESH_INTERVAL_SEC = 300
 _CLAUDE_MAX_SHARED_AGE_SECONDS = 30
 _CLAUDE_USAGE_TIMEOUT_SECONDS = 30
-
-
-def enabled(*, force: bool = False) -> bool:
-    now = time.monotonic()
-    if force or now - _CLOCK.checked_at >= 60:
-        try:
-            value = config.resolve_mutable_setting("claude_auto_reset") == "true"
-        except (OSError, ValueError, KeyError) as error:
-            _LOG.warning("リセット設定を読めないため稼働時間の記録を見送る: %s", error)
-            value = False
-        _CLOCK.checked_at = now
-        _CLOCK.enabled = value
-        if not value:
-            _ACTIVE.clear()
-            _SECONDS.clear()
-            _CLOCK.tick = now
-    return _CLOCK.enabled
 
 
 def _tick() -> None:
@@ -83,8 +64,6 @@ def _tick() -> None:
 
 def track_session(session: Any) -> None:
     """稼働区間をengineごとの和集合で数え、終了・上限待機・背景待機を除く。"""
-    if not enabled():
-        return
     _tick()
     active = (
         session.status == "running"
@@ -121,7 +100,7 @@ def cli_activity(
     *,
     service_tier: str | None = None,
 ) -> Generator[None]:
-    if engine not in {"claude", "codex"} or not enabled():
+    if engine not in {"claude", "codex"}:
         yield
         return
     identifier = f"cli:{os.getpid()}"
@@ -353,7 +332,7 @@ def record_claude_report(
 
 
 def record_claude_event(info: Any) -> None:
-    if info is None or not enabled():
+    if info is None:
         return
     values = (
         info
@@ -626,9 +605,6 @@ def refresh(*, quiet: bool = False, environment: Mapping[str, str] | None = None
 
 
 def ensure_fresh(*, force: bool = False, environment: Mapping[str, str] | None = None) -> None:
-    automatic = enabled(force=True)
-    if not force and not automatic:
-        return
     _refresh_locked(force=force, environment=environment)
 
 

@@ -154,17 +154,13 @@ def _usage(now: float) -> dict[str, str | bool | None]:
     def guard() -> str | bool | None:
         if config.resolve_mutable_setting("claude_worker_quota_guard") != "true":
             return False
-        readings = claude_quota_guard.observed_pacing(now=now)
-        if blocked := claude_quota_guard.blocking_reading(readings, fresh_at=now):
-            return f"{blocked[0]}のペース保護（閾値 {claude_quota_guard.THRESHOLD_PERCENT}%）"
-        return (
-            False
-            if all(
-                not claude_quota_guard.stale(window, now=now) and prediction.kind in {"zero", "sufficient"}
-                for window, prediction in readings
-            )
-            else None
-        )
+        threshold = claude_quota_guard.threshold_percent(config.resolve_mutable_setting("claude_worker_quota_margin_percent"))
+        window, prediction = claude_quota_guard.observed(now=now)
+        if window is None or claude_quota_guard.stale(window, now=now):
+            return None
+        if claude_quota_guard.exceeds_threshold(prediction, threshold=threshold):
+            return f"週次枠の保護（閾値 {threshold:g}%）"
+        return False if prediction.kind in {"zero", "sufficient"} else None
 
     reserve = codex_reserve.observed(now=now)
     codex = None

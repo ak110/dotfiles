@@ -60,7 +60,8 @@ def hold(release):
         time.sleep(0.01)
 record_dir = pathlib.Path(os.environ["FAKE_RECORD_DIR"])
 probe = "availability-probe" in args[-1]
-kind = "child" if args[:1] == ["--hold-child"] else "probe" if probe else "session"
+usage = "/usage" in args or args[-2:] == ["auth", "status"] or args[:1] == ["app-server"]
+kind = "child" if args[:1] == ["--hold-child"] else "probe" if probe else "usage" if usage else "session"
 record = {{
     "name": name,
     "kind": kind,
@@ -87,6 +88,8 @@ record_path = record_dir / f"{{time.time_ns()}}-{{uuid.uuid4().hex}}.json"
 pending = record_path.with_suffix('.tmp')
 pending.write_text(json.dumps(record), encoding="utf-8")
 pending.replace(record_path)
+if kind == "usage":
+    sys.exit(1)
 if kind == "child":
     hold(sys.argv[2])
     sys.exit(0)

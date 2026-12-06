@@ -668,7 +668,6 @@ def _quota_observation_cases() -> tuple[datetime.datetime, dict[str, object]]:
         ],
         "metadata": {},
         "permissions": [],
-        "claude_inventory": [],
         "last_refresh_at": now,
     }
 
@@ -701,7 +700,6 @@ async def test_same_period_quota_rows_show_their_own_name_values_and_deadline(
         ],
         "metadata": {"codex": {"reset_available_count": 2}},
         "permissions": [],
-        "claude_inventory": [],
         "last_refresh_at": now.timestamp(),
     }
     await page.clock.set_fixed_time(now)

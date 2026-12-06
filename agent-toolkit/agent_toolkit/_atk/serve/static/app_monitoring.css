@@ -68,40 +68,7 @@
 .metric-reading { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .usage-host-notices { grid-column: 1 / -1; }
 .usage-host-notices > p { margin-block: 0 var(--space-2); }
-.usage-account-notice { display: flex; align-items: center; gap: var(--space-2); margin-block-end: var(--space-2); }
-.usage-account-notice > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.usage-account-notice-close {
-  display: inline-grid;
-  flex: 0 0 2.75rem;
-  width: 2.75rem;
-  height: 2.75rem;
-  padding: 0;
-  place-items: center;
-  border-color: transparent;
-  color: inherit;
-  background: transparent;
-  font-size: var(--font-size-icon);
-  line-height: var(--line-height-icon);
-}
 .usage-official-links { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); margin-block-end: var(--space-2); }
-.usage-reset-rights { margin: 0 0 var(--space-2); padding: 0; list-style: none; }
-.usage-reset-rights > li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  padding-block: var(--space-1);
-}
-.usage-reset-right-form {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: end;
-  gap: var(--space-2) var(--space-3);
-  margin-block-end: var(--space-3);
-}
-.usage-reset-right-form .settings-field { margin-block: 0; }
-.usage-reset-right-form input[type="number"] { inline-size: 8ch; }
-.usage-reset-right-form > p { flex-basis: 100%; margin: 0; }
 .metric-quota-group > h4 { margin-block: var(--space-3) var(--space-1); }
 .metric-quota-group > .metric-row { padding-block: var(--space-2); }
 .metric-quota-group > .metric-row > h5 { margin-block: 0 var(--space-1); }

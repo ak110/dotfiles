@@ -36,23 +36,17 @@ atk run-script cost-metrics -- --since 2026-10-05 --until 2026-10-19
 利用枠は画面の裏で取り直す。
 前回取得できた値は表示に残り、取得できない状態が続いたら「再取得」で取り直せる。
 
-`atk config usage`はClaudeとCodexの残量・回復時刻・最終観測、resetの在庫と案内を表示する。
+`atk config usage`はClaudeとCodexの残量・回復時刻・最終観測、Codexのresetの在庫、Claudeの委譲の保護の状態を表示する。
 `--refresh`で利用枠を取り直し、`--json`で詳細を表示する。
 取得できない枠は不明とし、取得済みの観測は時刻とともに表示する。
 追加課金の使用額、サブスクリプションの使用率、トークンから推定したAPI料金は別の値である。
 
-「利用枠」に、Claudeの「手動リセットを推奨する」がある。
-既定は無効で、無効でも利用枠は読める。
-設定を変えるには項目を選び「保存」を押す。
-CLIでは `atk config get`、`atk config set` にキー `claude_auto_reset` を指定する。
-
-リセット権を自動では使わない。
+利用枠の稼働時間の観測は常に行う。
+リセット権は自動では使わない。
 Codexは週次の使用率が契約プランの閾値に届くと、サブスクリプションを使うCodexの委譲を新規に起動しない（[週次枠の取り置き](codex-guide.md#週次枠の取り置き)）。
 工程別設定の他の候補と予算内の従量課金による起動は止めない。
-Claudeでは、登録した在庫・期限・対象と利用枠の状態が合うときだけ、手動操作を推奨する。
-在庫は利用枠画面のClaudeのセクションの「リセット権を登録」で回数と期限を入力して登録し、使ったら同じ欄から削除する（[atk serveの画面](claude-code-serve.md)）。
-CLIでは `atk config usage --set-claude-reset-inventory <JSON配列>` で一覧全体を置き換えて記録する。
-[Claudeの利用状況画面](https://claude.ai/settings/usage) で手動で使用し、在庫を更新してから `atk config usage --refresh` で残量を取り直す。
+Claudeのリセット権は、[Claudeの利用状況画面](https://claude.ai/settings/usage) で確かめて手動で使う。
+使った後は `atk config usage --refresh` で残量を取り直す。
 Fable限定などの対象を、他モデルや別の枠の回復へ読み替えない。
 
 ### モデル候補の保存
@@ -170,13 +164,14 @@ READMEや利用ガイドなどで日本語の節を追加するか、節単位�
 | キー | 内容 |
 | --- | --- |
 | `codex_fast_mode` | 初期値は`auto`。対象契約のサブスクリプション接続で、追加料金なしの提供期間中だけfast modeを使う。`true`は常に有効、`false`は常に無効 |
-| `claude_worker_quota_guard` | 初期値は`true`（端末ごとの設定）。Claudeの週次枠か5時間枠の見込み使用率が90%を超えた時、または上限に達した時に、Claudeのサブスクリプション委譲の新規起動を止めるか。`false`にするとペース保護を無効化する |
+| `claude_worker_quota_guard` | 初期値は`true`（端末ごとの設定）。Claudeの週次枠の見込み使用率が閾値（100から`claude_worker_quota_margin_percent`を引いた値。初期値では90%）を超えた時、または上限に達した時に、Claudeのサブスクリプション委譲の新規起動を止めるか。5時間枠では止めない。`false`にするとペース保護を無効化する |
+| `claude_worker_quota_margin_percent` | 初期値は`10`（端末ごとの設定）。週次枠のペース保護の余裕幅（%）。0以上100未満の数値で、`20`なら見込み使用率が80%を超えた時に止める |
 | `claude_usage_limit_wait`・`codex_usage_limit_wait` | 利用上限に達した時に解除を待つ範囲。`five-hour`（初期値）は5時間枠だけ、`always`は週次枠なども待ち、`never`は待たずに次の候補へ進む |
 | `claude_payg_weekly_budget_usd`・`codex_payg_weekly_budget_usd` | 製品ごとの従量課金API（`payg`）の週次上限（USD）。初期値は`0`（従量課金を使わない）。正の数値または`unlimited`を指定し、その製品の使用額だけと比べる |
 | `claude_code_mode` | 初期値は`true`。対話Claude CodeでCode Modeを有効にするか。仕事環境で無効にする場合は`false`を設定する |
 
-5時間枠の保護は直近の消費の速さで判定する。
-`atk config usage` の「Claude 5時間枠のペース保護」で、見込みと抑止の状態を確認できる。
+週次枠の保護は、窓の開始からの平均の消費の速さで判定する。
+`atk config usage` の「週次のペース保護」で、閾値・見込み・抑止の状態を確認できる。
 抑止した時は次の候補を試す。
 急ぐ場合は、委譲を起動するエージェントが `agents_server` のMCPツール `start` の引数 `claude_quota_override` に理由を文字列で渡すと、1回だけペース保護を通さずに起動を試せる。
 プロバイダーの利用上限は変わらない。

@@ -3,14 +3,12 @@
 from __future__ import annotations
 
 import argparse
-import datetime
 import hashlib
 import json
 import math
 import os
 import sys
 import time
-import uuid
 from collections.abc import Callable
 from dataclasses import asdict
 from typing import Any
@@ -255,36 +253,6 @@ def display_windows(windows: list[dict[str, Any]], history: list[dict[str, Any]]
     return sorted(visible, key=order)
 
 
-def claude_manual_reset_advice(
-    rights: list[dict[str, Any]], windows: list[dict[str, Any]], *, enabled: bool, now: float
-) -> list[dict[str, Any]]:
-    reset_advice = []
-    for right in rights:
-        tight = enabled and any(
-            window["engine"] == "claude"
-            and window["account"] == right["account"]
-            and window["used_percent"] is not None
-            and window["used_percent"] >= 90
-            and window["resets_at"] is not None
-            and window["resets_at"] - now > 300
-            and (right["scope"] in {"all", window["window_id"], window["scope"], *window.get("aliases", ())})
-            for window in windows
-        )
-        reset_advice.append(
-            {
-                "id": right["id"],
-                "until": right["until"],
-                "scope": right["scope"],
-                "recommended": tight and right["count"] > 0 and deadline(right["from"]) <= now < deadline(right["until"]),
-                "action": (
-                    "自動消費は未対応。https://claude.ai/settings/usage で対象と期限を確認して手動消費後、"
-                    "在庫を更新しconfig usage --refreshで再取得"
-                ),
-            }
-        )
-    return reset_advice
-
-
 def reset_editor_snapshot(
     windows: list[dict[str, Any]], history: list[dict[str, Any]], state: dict[str, Any]
 ) -> dict[str, Any]:
@@ -296,7 +264,6 @@ def reset_editor_snapshot(
             "claude": {"account": claude.get("account"), "plan": claude.get("contract")},
             "codex": {"account": codex.get("permission_account"), "plan": codex.get("contract")},
         },
-        "claude_inventory": state.get("claude_reset_inventory", []),
         "codex_weekly": codex.get("weekly_window"),
         "refresh_failed": bool(failures),
         "failed_engines": [
@@ -381,58 +348,10 @@ def usage_display_snapshot(observed: dict[str, Any], state: dict[str, Any]) -> d
             "codex": {"key": _account_key("codex", profiles["codex"].get("account"))},
         },
         "report_fetch": report_fetch(claude_account),
-        "claude_inventory": [
-            {key: entry[key] for key in ("id", "scope", "count", "until") if key in entry}
-            for entry in state.get("claude_reset_inventory", [])
-            if not claude_account or entry.get("account") in (None, claude_account)
-        ],
     }
     if state.get("refresh_context") == usage_settings.context_id():
         result.update(last_refresh_at=state.get("last_refresh_at"), refresh_failures=state.get("refresh_failures", []))
     return result
-
-
-def update_claude_reset_right(payload: dict[str, Any], *, now: float | None = None) -> None:
-    profile = read_metadata("claude")
-    account = profile.get("account")
-    if not isinstance(account, str) or not account:
-        raise ValueError("このホストのClaudeアカウントを確認できません。利用枠を再取得してから操作してください")
-    if payload.get("account_key") != _account_key("claude", profile.get("account_key")):
-        raise ValueError("このホストのClaudeアカウントが画面の表示から変わりました。利用枠を再取得してから操作してください")
-    operation = payload.get("operation")
-    if operation == "remove":
-        identifier = payload.get("id")
-        if not isinstance(identifier, str) or not identifier:
-            raise ValueError("削除するリセット権を選んでください")
-        usage_settings.update_claude_reset_inventory(
-            lambda entries: [entry for entry in entries if entry.get("id") != identifier or entry.get("account") != account]
-        )
-        return
-    if operation != "add":
-        raise ValueError("リセット権の操作が不正です")
-    count, until, scope = payload.get("count"), payload.get("until"), payload.get("scope", "weekly_all")
-    if not isinstance(count, int) or isinstance(count, bool) or count < 1:
-        raise ValueError("リセット権の回数は1以上の整数で指定してください")
-    if not isinstance(until, str) or not isinstance(scope, str) or not scope:
-        raise ValueError("リセット権の期限と対象を指定してください")
-    try:
-        expires = deadline(until)
-    except ValueError as error:
-        raise ValueError("リセット権の期限は時差付きの日時で指定してください") from error
-    current = time.time() if now is None else now
-    if expires <= current:
-        raise ValueError("リセット権の期限には今より後の日時を指定してください")
-    started = datetime.datetime.fromtimestamp(current, datetime.UTC).isoformat()
-    entry = {
-        "id": f"web-{uuid.uuid4().hex}",
-        "engine": "claude",
-        "account": account,
-        "scope": scope,
-        "count": count,
-        "from": started,
-        "until": until,
-    }
-    usage_settings.update_claude_reset_inventory(lambda entries: [*entries, entry])
 
 
 def build_parser(sub: Any) -> None:
@@ -440,9 +359,6 @@ def build_parser(sub: Any) -> None:
         sub,
         "usage",
         **help_text.HELP["atk config usage"],
-    )
-    usage.add_argument(
-        "--set-claude-reset-inventory", metavar="JSON", help="Claudeのreset登録在庫を置き換える（許可は変更しない）"
     )
     usage.add_argument("--json", action="store_true", help="詳細をJSONで表示する")
     usage.add_argument("--refresh", action="store_true", help="両エンジンの利用枠を更新してから表示する")
@@ -618,8 +534,6 @@ def dispatch(
         else:
             print("一時指定はない。通常設定を使う。")
         return
-    if args.set_claude_reset_inventory is not None:
-        usage_settings.save_claude_reset_inventory(args.set_claude_reset_inventory)
     if args.refresh:
         if refresh is None:
             raise ValueError("利用枠の更新機能が接続されていない")
@@ -628,10 +542,6 @@ def dispatch(
     visible_windows = profile_windows(observed)
     settings = read_settings()
     metadata = {engine: read_metadata(engine) for engine in ("claude", "codex")}
-    claude_rights = settings.get("claude_reset_inventory", [])
-    reset_advice = claude_manual_reset_advice(
-        claude_rights, display_windows(visible_windows), enabled=resolve("claude_auto_reset") == "true", now=time.time()
-    )
     remote_hosts = config_settings.parse_remote_hosts(resolve("remote_hosts"))
     budgets = [
         payg_peers.shared_status(
@@ -647,7 +557,10 @@ def dispatch(
         for engine in payg_budget.ENGINES
     ]
     reserve = _codex_reserve(metadata["codex"])
-    claude_guard, claude_short_guard = claude_quota_guard.pacing_status(enabled=resolve("claude_worker_quota_guard") == "true")
+    claude_guard = claude_quota_guard.status(
+        enabled=resolve("claude_worker_quota_guard") == "true",
+        threshold=claude_quota_guard.threshold_percent(resolve("claude_worker_quota_margin_percent")),
+    )
     if not args.json:
         print(MODEL_ORDER_POLICY)
         for engine in ("claude", "codex"):
@@ -683,18 +596,12 @@ def dispatch(
             "（閾値以上ではCodexのサブスク接続による新規起動と新しいturnを止める"
             f"{'。現在停止中' if reserve['reached'] else ''}。{_OTHER_CANDIDATES}）"
         )
-        for label, guard in (("週次", claude_guard), ("5時間枠", claude_short_guard)):
-            print(
-                f"Claude {label}のペース保護: 設定={'有効' if guard['enabled'] else '無効'}、"
-                f"閾値={guard['threshold']}%、見込み={guard['forecast']}"
-                f"（見込み{guard['threshold']}%超ではClaudeのサブスク接続による新規起動を止める"
-                f"{'。現在停止中' if guard['blocked'] else ''}。{_OTHER_CANDIDATES}）"
-            )
-        registered = sum(right["count"] for right in claude_rights)
-        print(f"Claude リセット権 登録在庫: {registered}回（対象・期限はconfig usage --json）")
-        for advice in reset_advice:
-            if advice["recommended"]:
-                print(f"Claudeの手動リセットを推奨: {advice['action']}")
+        print(
+            f"Claude 週次のペース保護: 設定={'有効' if claude_guard['enabled'] else '無効'}、"
+            f"閾値={claude_guard['threshold']:g}%、見込み={claude_guard['forecast']}"
+            f"（見込み{claude_guard['threshold']:g}%超ではClaudeのサブスク接続による新規起動を止める"
+            f"{'。現在停止中' if claude_guard['blocked'] else ''}。{_OTHER_CANDIDATES}）"
+        )
         for failure in failures:
             print(f"取得失敗: {failure}")
         if failures:
@@ -741,9 +648,6 @@ def dispatch(
                 "payg_budget": {budget.engine: budget.to_json() for budget in budgets},
                 "codex_weekly_reserve": reserve,
                 "claude_weekly_quota_guard": claude_guard,
-                "claude_five_hour_quota_guard": claude_short_guard,
-                "claude_reset_inventory": claude_rights,
-                "claude_reset_advice": reset_advice,
             },
             ensure_ascii=False,
         )

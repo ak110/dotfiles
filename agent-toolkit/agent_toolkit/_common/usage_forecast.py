@@ -18,7 +18,7 @@ JST = datetime.timezone(datetime.timedelta(hours=9))
 class Forecast:
     kind: str
     at: float | None = None
-    percent: float | None = None
+    percent: int | None = None
 
 
 def _finite_number(value: Any) -> float | None:
@@ -28,7 +28,7 @@ def _finite_number(value: Any) -> float | None:
     return result if math.isfinite(result) else None
 
 
-def forecast(window: Mapping[str, Any], now: float | None = None, *, round_percent: bool = True) -> Forecast:
+def forecast(window: Mapping[str, Any], now: float | None = None) -> Forecast:
     current = time.time() if now is None else now
     reset = _finite_number(window.get("resets_at"))
     percent = _finite_number(window.get("used_percent"))
@@ -59,8 +59,7 @@ def forecast(window: Mapping[str, Any], now: float | None = None, *, round_perce
     at = start + elapsed * 100.0 / percent
     if at < reset:
         return Forecast("exhausted", at=at)
-    projected = percent * duration / elapsed
-    return Forecast("sufficient", percent=round(projected) if round_percent else projected)
+    return Forecast("sufficient", percent=round(percent * duration / elapsed))
 
 
 def format_forecast_ja(result: Forecast) -> str:
@@ -68,8 +67,8 @@ def format_forecast_ja(result: Forecast) -> str:
         return "上限に到達"
     if result.kind == "exhausted":
         return f"上限に達する見込み（{display_time.format_display_time(result.at, weekday=True)}）"
-    if result.kind == "sufficient" and result.percent is not None:
-        return f"リセットまでもつ見込み（リセット時点で約{result.percent:.0f}%）"
+    if result.kind == "sufficient":
+        return f"リセットまでもつ見込み（リセット時点で約{result.percent}%）"
     if result.kind == "zero":
         return "使用率0%"
     if result.kind == "early":

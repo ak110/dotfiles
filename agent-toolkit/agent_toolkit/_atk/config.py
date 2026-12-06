@@ -129,7 +129,7 @@ def _save_mutable_settings(updates: dict[str, str]) -> bool:
     local_path = _config_settings.config_file_path()
     with _config_settings.local_config_lock(local_path):
         config = _config_settings.load_config_strict()
-        local_updates = {key: _config_settings.encode_local_setting(key, value) for key, value in updates.items()}
+        local_updates = dict(updates)
         if all(config.get(key) == value for key, value in local_updates.items()):
             return shared_changed
         _config_settings.write_config_locked(local_path, config | local_updates)
@@ -497,9 +497,6 @@ def update_settings(payload: dict[str, Any]) -> None:
         if name not in _config_settings.ENGINE_ORDERS:
             raise ValueError("登録済みのエンジン順を選んでください")
         save_mutable_settings(_config_settings.engine_order_models(name, _current_model_values(strict=True)))
-        return
-    if action == "claude-reset-right":
-        config_usage.update_claude_reset_right(payload)
         return
     if action == "repo":
         operation = operation_text(payload, "operation")

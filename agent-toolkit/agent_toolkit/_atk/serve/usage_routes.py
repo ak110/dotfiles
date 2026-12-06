@@ -6,19 +6,11 @@ from typing import Any
 
 import quart
 
-from agent_toolkit._atk import config, config_usage, payg_peers, usage_refresh
+from agent_toolkit._atk import config, config_settings, config_usage, payg_peers, usage_refresh
 from agent_toolkit._atk.serve import settings_routes, usage_exchange
 from agent_toolkit._atk.serve.shell_routes import json_no_store, no_store, render_index, safe_base_path
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import claude_quota_guard, payg_budget, process_tree, usage_observation, usage_settings
-
-
-def _reset_setting() -> dict[str, Any]:
-    try:
-        enabled = config.resolve_mutable_setting("claude_auto_reset") == "true"
-    except (OSError, ValueError) as error:
-        return {"enabled": None, "error": f"設定を読み取れません: {error}"}
-    return {"enabled": enabled}
 
 
 def _claude_quota_guard(now: float) -> dict[str, Any]:
@@ -26,7 +18,13 @@ def _claude_quota_guard(now: float) -> dict[str, Any]:
         enabled = config.resolve_mutable_setting("claude_worker_quota_guard") == "true"
     except OSError, ValueError:
         enabled = True
-    return claude_quota_guard.status(enabled=enabled, now=now)
+    try:
+        threshold = claude_quota_guard.threshold_percent(config.resolve_mutable_setting("claude_worker_quota_margin_percent"))
+    except OSError, ValueError:
+        threshold = claude_quota_guard.threshold_percent(
+            config_settings.mutable_setting_default("claude_worker_quota_margin_percent")
+        )
+    return claude_quota_guard.status(enabled=enabled, threshold=threshold, now=now)
 
 
 def _payg_budgets() -> dict[str, dict[str, Any]]:
@@ -73,7 +71,7 @@ def _display_data(refresh: dict[str, Any] | None = None) -> dict[str, Any]:
     observed = usage_observation.snapshot(include_history=True)
     result = config_usage.usage_display_snapshot(observed, state)
     now = time.time()
-    result.update(reset_settings={"claude": _reset_setting()}, claude_quota_guard=_claude_quota_guard(now))
+    result.update(claude_quota_guard=_claude_quota_guard(now))
     if "last_refresh_at" in result:
         observed_at = result["last_refresh_at"]
         reuse = (
@@ -101,11 +99,6 @@ def _legacy_usage(snapshot: dict[str, Any]) -> dict[str, Any] | None:
             for engine in names
         },
         "accounts": {engine: {"key": None} for engine in names},
-        "claude_inventory": [
-            {key: entry[key] for key in ("scope", "count", "until") if key in entry}
-            for entry in editor.get("claude_inventory") or []
-            if isinstance(entry, dict)
-        ],
         "refresh_failures": [f"{names[engine]}: 取得失敗" for engine in editor.get("failed_engines") or [] if engine in names],
         "legacy": True,
     }
@@ -200,28 +193,6 @@ def register_usage_routes(app: quart.Quart) -> None:
             await asyncio.shield(task)
         return json_no_store({"host": host, **remote_usage.get(host, {})})
 
-    @app.post("/api/usage/claude-reset-right")
-    async def usage_claude_reset_right() -> quart.Response:
-        payload = await quart.request.get_json(silent=True)
-        if not isinstance(payload, dict) or not isinstance(payload.get("host"), str):
-            raise WebInputError("リセット権の登録内容が不正です", next_action="利用枠画面で回数と期限を入力し直す")
-        host = payload.pop("host")
-        payload["action"] = "claude-reset-right"
-        try:
-            if host:
-                hosts = await asyncio.to_thread(_payg_remote_hosts)
-                if hosts is None or host not in hosts:
-                    raise ValueError("remote_hostsに登録したホストを指定してください")
-                await asyncio.to_thread(settings_routes._remote_update, host, payload)
-                remote_checked.pop(host, None)
-            else:
-                await asyncio.to_thread(config.update_settings, payload)
-        except (ValueError, TypeError, OSError, subprocess.TimeoutExpired) as error:
-            raise WebInputError(
-                str(error) or "リセット権を保存できません", next_action="入力を確かめ、利用枠画面で保存し直す"
-            ) from error
-        return json_no_store({"saved": True})
-
     @app.get("/usage")
     async def usage_index() -> quart.Response:
         return no_store(
@@ -293,33 +264,6 @@ def register_usage_routes(app: quart.Quart) -> None:
             # HTTPリクエストが取り消されても、取得または同じ子の回収が終わるまで所有を保つ。 pyfltr: allow-comment
             await asyncio.shield(agy_task)
         return json_no_store({"windows": agy_windows, "observed_at": agy_observed_at, "stale": agy_stale})
-
-    @app.post("/api/usage/reset-setting")
-    async def usage_reset_setting() -> quart.Response:
-        payload = await quart.request.get_json(silent=True)
-        if not isinstance(payload, dict) or payload.get("engine") != "claude" or not isinstance(payload.get("enabled"), bool):
-            raise WebInputError("リセット設定が不正です", next_action="利用枠画面で有効か無効を選ぶ")
-        engine = payload["engine"]
-        try:
-            await asyncio.to_thread(
-                config.update_settings,
-                {
-                    "action": "set",
-                    "key": "claude_auto_reset",
-                    "value": str(payload["enabled"]).lower(),
-                },
-            )
-        except (OSError, ValueError) as error:
-            raise WebInputError(str(error), next_action="設定と共有先を確認してから利用枠画面で再取得する") from error
-        try:
-            return json_no_store(await asyncio.to_thread(_display_data))
-        except OSError, ValueError:
-            return json_no_store(
-                {
-                    "reset_settings": {engine: {"enabled": payload["enabled"]}},
-                    "observation_error": "利用枠を読み取れません。利用枠の観測を再取得してください。",
-                }
-            )
 
     @app.post("/api/usage/refresh")
     async def usage_refresh_request() -> quart.Response:

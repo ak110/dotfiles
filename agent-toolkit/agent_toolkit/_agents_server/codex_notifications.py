@@ -29,7 +29,6 @@ from agent_toolkit._agents_server.codex_protocol import (
 )
 from agent_toolkit._agents_server.state import TERMINAL_STATUSES, SessionState, append_bounded
 from agent_toolkit._agents_server.wait_output_tracking import consume_agents_server_tool_result
-from agent_toolkit._atk import usage_refresh
 from agent_toolkit._common.shell_segments import extract_execution_segments
 from agent_toolkit._common.shell_tokens import is_agents_wait_command
 
@@ -394,15 +393,13 @@ class CodexNotificationsMixin:
 
     async def _handle_quota_notification(self: CodexManager, method: str, params: dict[str, Any], client: Any) -> None:
         if client is None or not hasattr(client, "request_quota"):
-            if method == codex_quota.QUOTA_NOTIFICATION and usage_refresh.enabled():
+            if method == codex_quota.QUOTA_NOTIFICATION:
                 _LOG.warning("Codexの利用枠の観測を省略する: 通知の接続を確認できない")
             return
         position = client.quota_notification_position
         binding = client.quota_binding
         if binding is not None and (position is None or binding.completed.generation < position.generation):
             client.quota_binding = binding = None
-        if not usage_refresh.enabled():
-            return
         if binding is not None:
             if (
                 method == codex_quota.QUOTA_NOTIFICATION
@@ -432,7 +429,7 @@ class CodexNotificationsMixin:
         async def recover() -> None:
             while client.quota_binding is None and still_subscription():
                 await asyncio.sleep(QUOTA_RETRY_INTERVAL)
-                if client.quota_binding is not None or not still_subscription() or not usage_refresh.enabled():
+                if client.quota_binding is not None or not still_subscription():
                     return
                 try:
                     await codex_providers.recover_quota(client, timeout=QUOTA_RPC_TIMEOUT)

@@ -92,7 +92,7 @@ def test_every_mutable_key_has_one_storage() -> None:
     assert set().union(*groups) == keys
     assert sum(len(group) for group in groups) == len(keys)
     assert all(config_settings.HOST_SETTING_REASONS.values())
-    assert {*config_settings.AUTO_RESET_KEYS, "claude_code_mode"} <= config_settings.SHARED_SETTING_KEYS
+    assert {"claude_code_mode"} <= config_settings.SHARED_SETTING_KEYS
     # 接続先・資格情報・従量課金の予算は、ホストごとにアカウントと契約が異なるためホストの設定に置く。 pyfltr: allow-comment
     assert {
         "claude_credits_env",
@@ -117,7 +117,7 @@ def test_every_repository_attribute_has_one_storage() -> None:
 
 def test_settings_reach_other_clone_but_host_values_stay(hosts, capsys):
     hosts.use("a")
-    assert _main(hosts.tmp_path, "config", "set", "claude_auto_reset", "true") == 0
+    assert _main(hosts.tmp_path, "config", "set", "claude_code_mode", "false") == 0
     assert _main(hosts.tmp_path, "config", "set", "codex_payg_provider", "my-payg") == 0
     assert _main(hosts.tmp_path, "config", "set", "serve_port", "30001") == 0
     assert _main(hosts.tmp_path, "config", "set", "weekly_research_auto_start", "true") == 0

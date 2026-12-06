@@ -220,7 +220,6 @@ async def test_settings_shows_supported_keys_and_saves_with_cli_validation(
         config_settings.MUTABLE_KEY_DEFAULTS.keys()
         - {
             "repositories",
-            "claude_auto_reset",
             "progress_report_argv",
             "progress_report_minutes",
         }

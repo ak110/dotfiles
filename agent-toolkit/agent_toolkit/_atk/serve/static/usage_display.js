@@ -73,17 +73,6 @@ export function quotaName(window) {
   return [period, target || kind].filter(Boolean).join(" · ");
 }
 
-export function claudeResetScopeName(scope, windows) {
-  if (scope === "all") return "全体";
-  const observed = windows.find(window => window.engine === "claude" && window.aliases?.includes(scope));
-  if (observed) return quotaName(observed);
-  if (scope === "weekly_all") return "週 · 全体";
-  if (scope.trimStart().startsWith("{") || scope === "model:opus" || scope === "model:sonnet") {
-    return quotaName({engine: "claude", window_id: "weekly_scoped", scope, duration_seconds: 7 * DAY});
-  }
-  return scope;
-}
-
 export function forecast(window, now = Date.now() / 1000) {
   const reset = window?.resets_at;
   const percent = window?.used_percent;
