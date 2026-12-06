@@ -10,9 +10,6 @@ description: >
 # agent-toolkit（Agent Plugins・Claude Code・Codex・Antigravity）
 
 配布するプラグインを編集する担当が、生成物・配布・hook・役割の規約を外さずに変更し、配布先のユーザー環境へ検証済みのプラグインを届けられるようにする。
-`agent-toolkit/`と`agent-basics/`の配布物、`.claude-plugin/marketplace.json`を編集する時の入口である。
-作業の対象は「作業と資料」、状態とログの所在は「内部仕様の索引」から調べる。
-配布物の生成と反映は`.claude/skills/agent-toolkit-edit/references/distribution.md`に従う。
 エージェント向け文書の改訂に共通する手順（既存の方針との照合、規範を削除・縮小する時の消失確認など）は`.claude/skills/edit-dotfiles-norms/SKILL.md`が扱う。
 
 ## 作業と資料
@@ -72,6 +69,7 @@ description: >
 ## 配布物としての記述方針
 
 本プラグインはdotfilesのエンドユーザー以外にも配るため、環境で変わりうる設定値やディレクトリ構成などの前提は条件付きで書く。
+agent-basicsは分野やプロジェクトの種類も限らずに配る汎用の品質基準であり、dotfilesや姉妹プロジェクトで扱うかどうかで内容の採否を決めない（前提を持つ内容の置き場所は前節の末尾に従う）。
 
 - 本文、docstring、コメントには配布物自身の挙動と仕様だけを書き、個人用のhookとの連携などエンドユーザーの環境の側の固有の設計はプロジェクトの側に置く。
 - agent-toolkitに同梱するスキルは、`agent-basics:review-standards`のようにプラグイン名で修飾した完全名で書く（努力目標。同名のスキルとの取り違えを防ぐため）。

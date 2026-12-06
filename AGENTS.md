@@ -25,6 +25,9 @@ Pythonは標準ライブラリだけの簡単な確認なら `python3`、プロ�
 | LinuxとWindowsのペアファイルの同期 | `sync-platform-pair` |
 | private-notesのGit同期、WIの操作承認、agents_serverの世代交代の更新準備の競合を検証する | Git同期は `git-sync-interleavings`、操作承認は `operation-approval-interleavings`、更新準備は `service-update-interleavings` |
 
+`agent-basics` は分野やプロジェクトの種類を限らずに配る汎用の品質基準であり、dotfilesや姉妹プロジェクトで扱うかどうかで内容の採否を決めず、特定のツールや運用を前提とする内容はプロジェクトの側に置く。
+詳しくは `agent-toolkit-edit` の「配布物としての記述方針」に従う。
+
 ## 実行する操作から選ぶ
 
 | 操作 | スキル |

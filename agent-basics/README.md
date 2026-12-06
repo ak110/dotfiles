@@ -1,6 +1,7 @@
 # agent-basics
 
 コード・設計・テスト・レビュー・文章の品質基準を、作業に応じて読むスキルとして提供する。
+分野やプロジェクトの種類を限らずに使える汎用の品質基準である。
 基本の起動スキルは`agent-basics:writing-standards`と`agent-basics:review-standards`である。
 原因分析は`agent-basics:bugfix`、検証の品質基準は`agent-basics:check-execution`、外部資料の取得手順は`agent-basics:fetch-sources`が扱う。
 変更を複数のモデルに壊させる敵対的レビューは`agent-basics:adversarial-review`、仕組みと経緯の説明は`agent-basics:explain`が扱う。
