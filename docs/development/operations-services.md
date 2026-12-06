@@ -98,3 +98,27 @@ GitコミットのOIDを比較し、表示には配布バージョン（develop�
 公開コミットを特定できた場合は、公開済みの更新を取り込んでから再確認する。
 公開先や稼働サービスに接続できない場合は、ネットワーク・`update-dotfiles logs`・サービスの稼働状態を確認する。
 サービスの運用担当は公開後の案内で、この表示と再確認の操作を必要なユーザーへ伝える。
+
+## process-loopのサービス化
+
+Linuxの端末では、設定`process_loop_service`（端末ごと、初期値`false`）でprocess-loopの監督をsystemd user service`atk-process-loop.service`として常駐させる。
+`atk-serve.service`と違い、`update-dotfiles`の後処理ではなく設定の保存を契機に配置する（`agent-toolkit/agent_toolkit/_atk/loop/service.py`）。
+設定画面で有効にした時点で起動するためである。
+
+- 保存の前にサービスを操作し、失敗したら設定を保存しない。
+  設定の書き込みに失敗した時はサービスを保存前の状態へ戻す。
+  SSH先のホストでは、SSH先の`atk config update`が同じ処理を通り、失敗の理由と次の操作が設定画面へ届く。
+- 有効にする時は、端末から起動した監督が稼働していれば拒否する。
+  監督のPIDがこのサービスのcgroup（`/proc/<pid>/cgroup`）に属するかで、端末からの起動とサービスを見分ける。
+  unitを起動した後も、監督がサービスの中で稼働するまで待ってから保存する（端末からの起動と競合して監督がロックを取れずに終わった場合も失敗として戻す）。
+- PCの再起動後にログインを待たず起動するよう、lingerを有効にする。
+  `loginctl enable-linger`をsudo無しで試し、できなければサービスを起動せず`sudo loginctl enable-linger <user>`を案内する。
+- `ExecStart`はログインシェルの`atk`（`/bin/bash -lc 'exec atk wi process-loop run'`）を使う。
+  プラグインの配布物のパスは更新で退役するため書かない。
+  dotfilesの端末ではcheckoutの`atk`が動くので、`update-dotfiles`の後は監督が配布物の世代の変化を検知して自分で起動し直す。
+- `Restart=on-failure`で、強制終了を含む異常終了の後に起動し直す。
+  `atk wi process-loop stop`と、統括が1時間に3回止まった時の終了は終了コード0なので起動し直さない（サービスは有効のまま残り、次の再起動で起動する）。
+- `KillMode=process`にする。
+  監督が起動したagents_server（ホストの全会話が共有する）と担当のCLIはサービスのcgroupに入るため、停止で巻き込まないためである。
+- 再起動の後は、前の統括の会話がagents_serverで中断（`interrupted`）か不明になり、監督が止まったと見なして後任を起動する。
+  レーン・WIのリース・Gitは監督の会話IDが所有するので、後任がそのまま引き継ぐ。

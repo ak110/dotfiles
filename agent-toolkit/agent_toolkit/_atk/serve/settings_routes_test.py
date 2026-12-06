@@ -9,6 +9,7 @@ import pytest
 import quart
 
 from agent_toolkit._atk import git_sync
+from agent_toolkit._atk.loop import service as loop_service
 from agent_toolkit._atk.serve import settings_routes, shell_routes, ssh_transport
 from agent_toolkit._atk.serve.config import ServeConfig
 from agent_toolkit._atk.wi.web_input import WebInputError
@@ -183,6 +184,27 @@ def test_remote_settings_limit_covers_shared_git_update_without_extending_reads(
         assert calls[1] > git_sync.LOCK_WAIT_TIMEOUT_SECONDS + git_sync.LOCK_HOLD_TIMEOUT_SECONDS
     else:
         assert calls[1] == calls[0]
+
+
+def test_remote_process_loop_service_save_waits_for_the_service_and_returns_its_reason(monkeypatch):
+    calls = []
+
+    def run(command, **kwargs):
+        if command[-1] == "uname -s":
+            return subprocess.CompletedProcess(command, 0, b"Linux\n", b"")
+        calls.append(kwargs["timeout"])
+        if len(calls) == 1:
+            return subprocess.CompletedProcess(command, 0, b'{"settings":{"process_loop_service":{}}}', b"")
+        stderr = "失敗: process-loopが既に端末から稼働している（PID 7）\n次の操作: atk wi process-loop stopで止める\n"
+        return subprocess.CompletedProcess(command, 2, b"", stderr.encode("utf-8"))
+
+    monkeypatch.setattr(settings_routes, "run_with_timeout", run)
+    payload = {"action": "set", "key": "process_loop_service", "value": "true"}
+    with pytest.raises(WebInputError) as caught:
+        settings_routes._remote_update("host", payload)  # noqa: SLF001  # pylint: disable=protected-access
+    assert caught.value.reason == "process-loopが既に端末から稼働している（PID 7）"
+    assert caught.value.next_action == "atk wi process-loop stopで止める"
+    assert calls[1] > loop_service.START_SECONDS
 
 
 @pytest.mark.parametrize("supported", [True, False])

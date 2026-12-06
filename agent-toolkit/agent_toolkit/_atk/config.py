@@ -89,7 +89,22 @@ def save_mutable_settings(updates: dict[str, str]) -> bool:
     他のキーと他用途の設定は保持する。値が既存の保存値と同じキーだけなら書き込まない。
     統一設定の破損と値の不正は`ValueError`（`ActionableError`を含む）、書込失敗は`OSError`で送出する。
     """
-    changed = _save_mutable_settings(updates)
+    restore = undo = None
+    if _config_settings.PROCESS_LOOP_SERVICE_SETTING in updates:
+        # サービスを先にそろえ、失敗したら設定を保存しない。保存に失敗したらサービスを戻す。  # pyfltr: allow-comment
+        # loop.serviceは監督の部品を読み、監督の部品はこのモジュールを読むため、使う時だけ読み込む。  # pyfltr: allow-comment
+        from agent_toolkit._atk.loop import service as _loop_service  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+
+        key = _config_settings.PROCESS_LOOP_SERVICE_SETTING
+        _config_settings.validate_mutable_setting(key, updates[key])
+        restore = _loop_service.apply(_config_settings.normalize_setting(key, updates[key]))
+        undo = _loop_service.undo
+    try:
+        changed = _save_mutable_settings(updates)
+    except BaseException as error:
+        if restore is not None and undo is not None:
+            undo(restore, error)
+        raise
     if claude_code_mode.SETTING in updates:
         claude_code_mode.sync_user_settings()
     return changed

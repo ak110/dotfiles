@@ -44,6 +44,10 @@ _SETTING_USES = {
     "weekly_research_x_api": ("research_sourcesのX取得判定", "料金の掛かるX APIの利用を明示する"),
     "agents_concurrency": ("_agents_server.admission.configured_limit", "ホストの利用可能な資源に同時稼働数を合わせる"),
     "dotfiles_mode": ("_common.dotfiles_modeとpost_apply", "端末の用途に応じて導入範囲を変える"),
+    "process_loop_service": (
+        "loop.serviceのsystemdユーザーサービス",
+        "この端末でprocess-loopを常駐させ、再起動後も自動で起動する",
+    ),
     "serve_host": ("serve.configとserve.commandの待受設定", "アクセスを許す待受アドレスを決める"),
     "serve_installed": ("serve.cliのversions", "未導入のホストではatk serveの版の照合を省く"),
     "serve_port": ("serve.configとserve.commandの待受設定", "同じホストの起動済みサービスとポートを分ける"),
