@@ -37,6 +37,7 @@ class FakeOps:
         self.notified: list[str] = []
         self.crash_after: str | None = None
         self.counter = 0
+        self.urgent_names: list[str] | None = []
 
     def _crash(self, point: str) -> None:
         if self.crash_after == point:
@@ -73,6 +74,9 @@ class FakeOps:
 
     def journal(self) -> Iterable[Mapping[str, Any]]:
         return list(self.entries)
+
+    def urgent(self) -> Iterable[str] | None:
+        return None if self.urgent_names is None else list(self.urgent_names)
 
     def notify(self, title: str) -> None:
         self.notified.append(title)
@@ -137,6 +141,31 @@ def test_a_restarted_supervisor_neither_loses_nor_repeats(tmp_path: pathlib.Path
     assert [text.count("担当 worker-") for _, text in ops.sent] == [1, 1]
     assert "worker-b" in ops.sent[1][1]
     assert ops.started == ["orchestrator:0"], "起動し直しで統括を二重に起動しない"
+
+
+def test_new_urgent_wi_wakes_the_idle_orchestrator_once_and_again_after_it_was_lowered(
+    tmp_path: pathlib.Path, ops: FakeOps
+) -> None:
+    supervisor, orchestrator = _started(tmp_path, ops)
+    ops.status[orchestrator] = "completed"
+    ops.urgent_names = ["a.md"]
+    supervisor.step(NOW + 10, "gen-1")
+    assert len(ops.sent) == 1 and "a.md" in ops.sent[0][1], "30分の無変化を待たずに起こす"
+
+    ops.status[orchestrator] = "completed"
+    ops.urgent_names = None
+    supervisor.step(NOW + 20, "gen-1")
+    ops.urgent_names = ["a.md"]
+    supervisor.step(NOW + 30, "gen-1")
+    assert len(ops.sent) == 1, "照会できなかった回と、知らせ済みの急ぎは送り直さない"
+
+    ops.urgent_names = []
+    supervisor.step(NOW + 40, "gen-1")
+    ops.urgent_names = ["a.md"]
+    supervisor.step(NOW + 50, "gen-1")
+    assert len(ops.sent) == 2 and "a.md" in ops.sent[1][1], "通常へ戻った後に再び急ぎになれば知らせ直す"
+    first, second = (re.search(r"\[(urgent-[^\]]+)\]", text) for _, text in ops.sent)
+    assert first and second and first[1] != second[1], "再び急ぎになった回は、統括が処理済みとして無視しない別のIDで届く"
 
 
 def test_a_failed_send_is_retried(tmp_path: pathlib.Path, ops: FakeOps) -> None:

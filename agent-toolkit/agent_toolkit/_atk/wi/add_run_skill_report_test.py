@@ -1,4 +1,4 @@
-"""run-skillの実行中に保存する報告用UWIへ、`run_skill_report`の印を補う処理を検証する。  pyfltr: allow-comment"""
+"""run-skillの実行中に保存する作業完了報告へ、`run_skill_report`の印を補う処理を検証する。  pyfltr: allow-comment"""
 
 # pylint: disable=protected-access
 import contextlib
@@ -27,11 +27,13 @@ def _notes():
     return path
 
 
-def _save(notes, header="", *, source="run-skill", question_type="report", saved_details=None, destination=None):
+def _save(
+    notes, header="", *, source="run-skill", question_type="post-approval", title=True, saved_details=None, destination=None
+):
     body = (
-        "# 報告: 処理結果\n\n確認した。"
-        if question_type == "report"
-        else f"# 表示順を決める\n\n## 判断材料\n\n{UWI_DECISION_FIELDS}"
+        "# 報告: 処理結果\n\n2026-12-06のpackageの作業結果について、この対応で問題ありませんか？\n\n確認した。"
+        if title
+        else f"# 表示順を決める\n\n表示順はこれでよいですか？\n\n## 判断材料\n\n{UWI_DECISION_FIELDS}"
     )
     return add.add_entries(
         notes if destination is None else destination,
@@ -57,26 +59,36 @@ def _saved(notes):
 
 
 @pytest.mark.parametrize(
-    ("running", "source", "question_type", "header", "expected"),
+    ("running", "source", "question_type", "title", "header", "expected"),
     [
-        (True, "run-skill", "report", "", "true"),
-        (True, "run-skill", "report", "---\nrun_skill_report: true\n---\n", "true"),
-        (True, "run-skill", "report", "---\nrun_skill_report: false\n---\n", "false"),
-        (True, "run-skill", "report", "---\nsource: other\n---\n", None),
-        (True, "other", "report", "", None),
-        (True, "run-skill", "post-approval", "", None),
-        (False, "run-skill", "report", "", None),
+        (True, "run-skill", "post-approval", True, "", "true"),
+        (True, "run-skill", "post-approval", True, "---\nrun_skill_report: true\n---\n", "true"),
+        (True, "run-skill", "post-approval", True, "---\nrun_skill_report: false\n---\n", "false"),
+        (True, "run-skill", "post-approval", True, "---\nsource: other\n---\n", None),
+        (True, "other", "post-approval", True, "", None),
+        (True, "run-skill", "post-approval", False, "", None),
+        (True, "run-skill", "report", True, "", None),
+        (False, "run-skill", "post-approval", True, "", None),
     ],
-    ids=["missing", "explicit-true", "explicit-false", "body-source", "other-source", "not-report", "not-running"],
+    ids=[
+        "missing",
+        "explicit-true",
+        "explicit-false",
+        "body-source",
+        "other-source",
+        "question-not-report",
+        "notification",
+        "not-running",
+    ],
 )
-def test_marks_only_new_run_skill_reports(notes, monkeypatch, running, source, question_type, header, expected):
+def test_marks_only_new_run_skill_reports(notes, monkeypatch, running, source, question_type, title, header, expected):
     if running:
         monkeypatch.setenv("AGENT_TOOLKIT_RUN_SKILL_ID", _RUN_ID)
     else:
         monkeypatch.delenv("AGENT_TOOLKIT_RUN_SKILL_ID", raising=False)
     saved_details: dict[str, dict[str, object | None]] = {}
 
-    names = _save(notes, header, source=source, question_type=question_type, saved_details=saved_details)
+    names = _save(notes, header, source=source, question_type=question_type, title=title, saved_details=saved_details)
 
     data = _saved(notes)[names[0]]
     assert data.get("run_skill_report") == expected

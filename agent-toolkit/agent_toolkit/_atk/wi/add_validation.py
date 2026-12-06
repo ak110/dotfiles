@@ -379,20 +379,16 @@ def normalize_choices(value: object) -> str | None:
 
 
 def _remove_matching_uwi_fields(
-    frontmatter: dict[str, object], *, question_type: str | None, scope: str | None, choices: str | None
+    frontmatter: dict[str, object], body: str, *, question_type: str | None, scope: str | None, choices: str | None
 ) -> str | None:
     body_scope = None
+    report = _uwi.is_report_entry(body, question_type=question_type, metadata=frontmatter)
     for key, expected in (("type", WI_TYPE_UWI), ("question_type", question_type), ("scope", scope), ("choices", choices)):
         if key not in frontmatter:
             continue
         raw = frontmatter.pop(key)
         value = normalize_choices(raw) if key == "choices" else raw.strip() if isinstance(raw, str) else None
-        if (
-            key == "scope"
-            and scope is None
-            and question_type == _constants.QUESTION_TYPE_REPORT
-            and value in _RETROSPECTIVE_SCOPES
-        ):
+        if key == "scope" and scope is None and report and value in _RETROSPECTIVE_SCOPES:
             body_scope = value
             continue
         if value is None or value != expected:
@@ -473,7 +469,9 @@ def _validate_add_entries(
         for key in _RETIRED_ADD_KEYS:
             frontmatter.pop(key, None)
         if entry_type == WI_TYPE_UWI:
-            body_scope = _remove_matching_uwi_fields(frontmatter, question_type=question_type, scope=scope, choices=choices)
+            body_scope = _remove_matching_uwi_fields(
+                frontmatter, body, question_type=question_type, scope=scope, choices=choices
+            )
         rejected_keys = [key for key in _RESERVED_ADD_KEY_NEXT_ACTIONS if key in frontmatter]
         if rejected_keys:
             raise WebInputError(
@@ -524,5 +522,7 @@ def _validate_add_entries(
         )
     if entry_type == WI_TYPE_UWI:
         for frontmatter, body in parsed_messages:
-            _uwi.require_question_grounds(body, source=item_source(frontmatter, source), question_type=question_type)
+            _uwi.require_question_grounds(
+                body, source=item_source(frontmatter, source), question_type=question_type, metadata=frontmatter
+            )
     return parsed_messages, normalized_target_repo, normalized_cooldown

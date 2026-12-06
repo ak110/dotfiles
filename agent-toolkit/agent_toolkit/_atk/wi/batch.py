@@ -39,10 +39,11 @@ from agent_toolkit._atk.wi import user_comment as _user_comment
 from agent_toolkit._atk.wi import web_input as _wi_web_input
 from agent_toolkit._atk.wi.add import body_is_effectively_empty, read_body_files, validate_report_destination
 from agent_toolkit._atk.wi.add_validation import check_agent_awi_sections
-from agent_toolkit._atk.wi.constants import QUESTION_TYPE_REPORT, WI_STATE_INBOX, WI_TYPE_AWI, WI_TYPE_UWI, WI_TYPES
+from agent_toolkit._atk.wi.constants import WI_STATE_INBOX, WI_TYPE_AWI, WI_TYPE_UWI, WI_TYPES
 from agent_toolkit._atk.wi.filenames import MISSING_DEPENDENCY_NEXT_ACTION
 from agent_toolkit._atk.wi.formatters import shorten_home
 from agent_toolkit._atk.wi.layout import entry_state_of, iter_entry_paths
+from agent_toolkit._atk.wi.uwi_body import is_report_entry
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._git import remote as _git_remote
 
@@ -448,7 +449,8 @@ def _parse_batch_entries(
             (data.get("source"), _report_target(entry))
             for entry in entries
             for data in (entry.frontmatter,)
-            if data.get("type") == WI_TYPE_UWI and data.get("question_type") == QUESTION_TYPE_REPORT
+            if data.get("type") == WI_TYPE_UWI
+            and is_report_entry(entry.body, question_type=data.get("question_type"), metadata=data)
         ),
         home=home,
     )

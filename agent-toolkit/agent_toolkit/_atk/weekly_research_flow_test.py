@@ -156,7 +156,7 @@ def _flow(monkeypatch, tmp_path):
             question_type, choices = "choice", "推奨の提案を全て採用,回答欄に書いた提案IDだけ採用,全て見送る"
         else:
             message = f"---\nrun_skill_report: true\n---\n\n# 報告: 外部情報の調査\n\n{body}\n提案は0件。\n"
-            question_type, choices = "report", None
+            question_type, choices = "post-approval", None
         add.add_entries(
             private_notes.default_private_notes(),
             messages=[message],
@@ -207,7 +207,7 @@ def _entries() -> list[tuple[dict[str, object], str]]:
 
 
 @pytest.mark.parametrize("x_key", [False, True])
-@pytest.mark.parametrize(("proposals", "question_type"), [(True, "choice"), (False, "report")])
+@pytest.mark.parametrize(("proposals", "question_type"), [(True, "choice"), (False, "post-approval")])
 def test_manual_research_saves_one_result_without_full_text(flow, capsys, monkeypatch, x_key, proposals, question_type):
     if x_key:
         config.save_mutable_settings({"weekly_research_x_env": f"{research_sources.X_TOKEN_VARIABLE}={_TOKEN}"})

@@ -48,7 +48,7 @@ def save(destination):
         now=datetime.datetime.now(datetime.UTC),
         entry_type="uwi",
         scope=scope,
-        question_type="report",
+        question_type="post-approval",
     )
 
 def finish():

@@ -24,10 +24,10 @@ from typing import Any
 from filelock import FileLock, Timeout
 
 from agent_toolkit._atk import outcome
-from agent_toolkit._atk.loop import children, launches, sessions
+from agent_toolkit._atk.loop import children, launches, sessions, urgent
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.run_skill_batch_evidence import plugin_version
-from agent_toolkit._common import state_paths
+from agent_toolkit._common import private_notes, state_paths
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.process_identity import ProcessIdentity
 from agent_toolkit._common.service_code_identity import code_digest
@@ -88,6 +88,7 @@ class AgentsOperations:
     def __init__(self, directory: pathlib.Path) -> None:
         self.directory = directory
         self.supervisor_id = ""
+        self._urgent = urgent.UrgentScan(sync_remote=True)
 
     def start(self, key: str, arguments: Mapping[str, Any]) -> sv.Launch:
         launch = launches.ensure(self.supervisor_id, key, lambda: dict(arguments), self.directory / "launch")
@@ -143,6 +144,13 @@ class AgentsOperations:
 
     def journal(self) -> Iterable[Mapping[str, Any]]:
         return children.agents_server().journal(self.supervisor_id)
+
+    def urgent(self) -> Iterable[str] | None:
+        try:
+            return self._urgent(private_notes.default_private_notes())
+        except OSError as error:
+            print(f"急ぎのWIを確かめられない: {error}", flush=True)
+            return None
 
     def notify(self, title: str) -> None:
         try:
