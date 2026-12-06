@@ -454,16 +454,16 @@ ASSEMBLY: dict[str, str] = {
     "名だけでなく、何を決めてもらうかと手元の証拠では決められない理由を質問本文に書いてください。書式: 確認区分: 区分: 決めて"
     "もらう対象（区分は目的・要件・選好・認可・ユーザー固有の値）。",
     "DECISION_FACT_QUESTION_BODY": "質問{index}の確認対象「{subject}」は、この会話で調査により確定し"
-    "た事実として登録済みである: {value}（出所: {source}）。認可以外の区分では、確定した事実を利"
-    "用者へ尋ね直さない。",
+    "た事実として登録済みである: {value}（出所: {source}）。認可以外の区分では、確定した事実をユ"
+    "ーザーへ尋ね直さない。",
     "DECISION_FACT_QUESTION_FIX": "登録済みの事実で判断を進め、この質問を外して残りを送るか、質問をやめてください。"
     "事実が誤っているか古い場合は、調べ直した値を`atk run-script decision-signal -"
     "- fact`で登録し直すか、`atk run-script decision-signal -- remov"
-    "e --kind fact --subject <対象>`で外してから送ってください。利用者本人の認可が要る問"
+    "e --kind fact --subject <対象>`で外してから送ってください。ユーザーの認可が要る問"
     "いは、区分を`認可`とし、認可する操作を対象に書いてください。",
     "DECISION_PENDING_EDIT_BODY": "`{path}`への編集は、回答待ちの確認「{subject}」の適用先に当たる（{state}）。",
     "DECISION_PENDING_NO_ANSWER": "登録後の回答なし",
-    "DECISION_PENDING_UNVERIFIED_QUOTE": "記録した逐語を、登録後の利用者の発話に確認できない",
+    "DECISION_PENDING_UNVERIFIED_QUOTE": "記録した逐語を、登録後のユーザーの発話に確認できない",
     "DECISION_PENDING_EDIT_FIX": "回答に依存しない他の箇所の編集は続けられます。回答を得るまで、この適用先の該当箇"
     "所は変えないでください。登録後に`AskUserQuestion`で同じ確認区分の対象を尋ねた回答と、登録時に"
     "結び付けたUWIの回答は自動で数えます。会話の発話で受けた回答は`atk run-script decisio"

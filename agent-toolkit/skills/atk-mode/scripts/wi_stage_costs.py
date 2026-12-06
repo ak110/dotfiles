@@ -1,6 +1,6 @@
-"""process-wiのレーンと統括の利用量を、工程・役割・round別に集計する。
+"""process-wiのレーンとオーケストレーターの利用量を、工程・役割・round別に集計する。
 
-`lane`はレーン担当のIDから、`period`は期間に統合を終えたレーンの全てと、レーンを起動した主体（統括）から集計する。
+`lane`はレーン担当のIDから、`period`は期間に統合を終えたレーンの全てと、レーンを起動した主体（オーケストレーター）から集計する。
 担当の木と役割は`agents_server`の登録記録（`launcher_session_id`・`task_role`・`label`・`handoff_successor`）、
 トークンは各担当のセッション記録（Claude Codeのtranscript、Codexのrollout）から取る。
 pyfltr: allow-comment
@@ -41,8 +41,8 @@ from wi_stage_costs_records import (
     load_registry,
 )
 
-_ORCHESTRATOR_STAGE = "統括"
-_LAUNCHER_OTHER = "統括配下のその他"
+_ORCHESTRATOR_STAGE = "オーケストレーター"
+_LAUNCHER_OTHER = "オーケストレーター配下のその他"
 _MODES = {"supervisor": "llm-orchestrator", "scheduler": "scheduler", "root": "previous-orchestrator"}
 _PROCESSED_AT = re.compile(r"^- 処理日時: (\S+)$", re.MULTILINE)
 _ATTRIBUTION_BEFORE = datetime.timedelta(hours=3)
@@ -62,7 +62,7 @@ def _read_state(path: pathlib.Path, label: str, warnings: list[str]) -> dict[str
         raw = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
         warnings.append(
-            f"{label}が無い: {path}。この方式のレーンと統括を区別できない。"
+            f"{label}が無い: {path}。この方式のレーンとオーケストレーターを区別できない。"
             "次の操作: その方式が稼働していなかったなら無視し、そうでなければ--state-dirか該当する指定を確かめる"
         )
         return {}
@@ -235,9 +235,9 @@ def orchestrator_costs(
     homes: dict[str, pathlib.Path | None],
     cache: dict[str, _Usage],
 ) -> dict[str, Any]:
-    """統括の期間内のトークン、起こされた回数（turn）と、交代後の最初のturnの消費を集計する。
+    """オーケストレーターの期間内のトークン、起こされた回数（turn）と、交代後の最初のturnの消費を集計する。
 
-    最初のturnのうち交代で生じた分は、同じ統括の後のturnの中央値を引いた値を下限、最初のturn全体を上限とする。
+    最初のturnのうち交代で生じた分は、同じオーケストレーターの後のturnの中央値を引いた値を下限、最初のturn全体を上限とする。
     pyfltr: allow-comment
     """
     since, until = period
@@ -364,7 +364,7 @@ def _summarize(
 def period_costs(args: argparse.Namespace) -> dict[str, Any]:
     period = (args.since, args.until)
     warnings: list[str] = []
-    supervisor = _read_state(args.supervisor_dir / "state.json", "監督の記録（LLMの統括）", warnings)
+    supervisor = _read_state(args.supervisor_dir / "state.json", "スーパーバイザーの記録（LLMのオーケストレーター）", warnings)
     scheduler = _read_state(args.scheduler_state, "常駐スケジューラーの記録", warnings)
     sessions = load_registry(args.state_dir)
     homes = _homes(args)
@@ -407,7 +407,7 @@ def period_costs(args: argparse.Namespace) -> dict[str, Any]:
         if mode == _MODES["supervisor"]:
             orchestrators = orchestrator_costs(orchestrator_rows, period, homes, cache)
         elif mode == _MODES["root"]:
-            roots = [(launcher, {"reason": "旧統括"}) for launcher in launchers]
+            roots = [(launcher, {"reason": "旧オーケストレーター"}) for launcher in launchers]
             orchestrators = orchestrator_costs(roots, period, homes, cache)
         summary[mode] = _summarize(members, extra, extra_roles, orchestrators)
         summary[mode]["launchers"] = launchers
@@ -461,7 +461,9 @@ def _time(value: str) -> datetime.datetime:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="process-wiのレーンと統括の利用量を、工程・役割・round別に集計する。")
+    parser = argparse.ArgumentParser(
+        description="process-wiのレーンとオーケストレーターの利用量を、工程・役割・round別に集計する。"
+    )
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument(
         "--state-dir",
@@ -479,7 +481,9 @@ def build_parser() -> argparse.ArgumentParser:
     lane.add_argument(
         "--agents-session-id", action="append", required=True, metavar="ID", help="レーン担当のID。交代の前後も含める。"
     )
-    period = sub.add_parser("period", parents=[common], help="期間に統合を終えたレーンと統括を方式ごとに集計する。")
+    period = sub.add_parser(
+        "period", parents=[common], help="期間に統合を終えたレーンとオーケストレーターを方式ごとに集計する。"
+    )
     period.add_argument("--since", type=_time, required=True, metavar="DATETIME", help="期間の開始（ISO 8601）。")
     period.add_argument("--until", type=_time, required=True, metavar="DATETIME", help="期間の終了（ISO 8601）。")
     period.add_argument(
@@ -494,7 +498,7 @@ def build_parser() -> argparse.ArgumentParser:
         type=pathlib.Path,
         default=None,
         metavar="DIR",
-        help="監督の記録の場所。既定は`<state_dir>/process-loop/supervisor`。",
+        help="スーパーバイザーの記録の場所。既定は`<state_dir>/process-loop/supervisor`。",
     )
     period.add_argument(
         "--scheduler-state",

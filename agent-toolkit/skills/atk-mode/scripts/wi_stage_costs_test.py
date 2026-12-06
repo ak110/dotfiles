@@ -144,7 +144,7 @@ def _homes(tmp_path: pathlib.Path) -> dict[str, pathlib.Path]:
         followup_prompts=["第2ラウンドの再レビューをお願いします。"],
     )
     _register(state, OTHER_LANE, task_role="exec.subagent.md", label="lane-02-exec", launcher_session_id=SCHEDULER)
-    _register(state, ORCHESTRATOR, label="統括", launcher_session_id=SUPERVISOR)
+    _register(state, ORCHESTRATOR, label="オーケストレーター", launcher_session_id=SUPERVISOR)
     _register(state, SUPERVISOR_PUBLISH, task_role="publication.subagent.md", launcher_session_id=SUPERVISOR)
     _rollout(codex, LANE, [_started("2026-12-06T01:00:00Z"), _usage("2026-12-06T01:00:10Z", 100, 101)])
     _rollout(
@@ -316,11 +316,11 @@ def test_period_counts_launcher_sessions_modes_and_orchestrator_wakes(
     orchestrators = llm["orchestrators"]
     assert (orchestrators["total_tokens"], orchestrators["wakes"]) == (31 + 11 + 7, 3)
     assert (orchestrators["first_turn_non_cache_upper"], orchestrators["first_turn_non_cache_lower"]) == (31, 22)
-    assert llm["per_wi"]["統括"]["total_tokens"] == round(49 / 2)
+    assert llm["per_wi"]["オーケストレーター"]["total_tokens"] == round(49 / 2)
     assert sum(value["total_tokens"] for value in llm["rounds"]["実行レビュー"].values()) == 45
     assert (llm["roles"]["publication"]["total_tokens"], llm["roles"]["publication"]["turns"]) == (6 + 9, 2)
-    assert (llm["roles"]["統括"]["total_tokens"], llm["roles"]["統括"]["turns"]) == (49, 3)
-    assert llm["stages"]["統括"]["seconds"] == orchestrators["seconds"]
+    assert (llm["roles"]["オーケストレーター"]["total_tokens"], llm["roles"]["オーケストレーター"]["turns"]) == (49, 3)
+    assert llm["stages"]["オーケストレーター"]["seconds"] == orchestrators["seconds"]
 
 
 def test_period_assigns_each_wi_once_and_splits_lanes_at_reported_integration(
@@ -354,14 +354,14 @@ def test_period_assigns_each_wi_once_and_splits_lanes_at_reported_integration(
     assert [wi["name"] for wi in result["processed_wis_unassigned"]] == [WI_2]
     assert result["lanes_without_integration_in_period"] == 1
     assert result["modes"]["previous-orchestrator"]["wis"] == 1
-    assert any("監督の記録" in warning for warning in result["warnings"])
+    assert any("スーパーバイザーの記録" in warning for warning in result["warnings"])
 
 
 def test_period_rejects_broken_supervisor_state(homes: dict[str, pathlib.Path], capsys: pytest.CaptureFixture[str]) -> None:
     (homes["state"] / "process-loop" / "supervisor" / "state.json").write_text("{", encoding="utf-8")
     paths = ["--state-dir", str(homes["state"]), "--codex-home", str(homes["codex"]), "--claude-home", str(homes["claude"])]
     assert main(["period", *paths, "--since", "2026-12-05T00:00:00Z", "--until", "2026-12-07T00:00:00Z"]) == 2
-    assert "監督の記録（LLMの統括）を読めない" in capsys.readouterr().err
+    assert "スーパーバイザーの記録（LLMのオーケストレーター）を読めない" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(

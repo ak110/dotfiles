@@ -26,7 +26,7 @@ ALLOWED_PRETOOLUSE_BLOCK_FUNCTIONS = {
         "汎用定義の起動を主体の初回に遮断する。同じ依頼をagents_serverのstartへ出すか、同一入力の再発行で解消する"
     ),
     ("decision_signal_checks", "question_fact_block"): (
-        "担当が確定した事実として登録した対象を、認可以外の区分で利用者へ尋ねる問いを表示の前に遮断する。"
+        "担当が確定した事実として登録した対象を、認可以外の区分でユーザーへ尋ねる問いを表示の前に遮断する。"
         "問いを外すか、事実の登録を直すか外して解消する"
     ),
     ("decision_signal_checks", "pending_edit_block"): (

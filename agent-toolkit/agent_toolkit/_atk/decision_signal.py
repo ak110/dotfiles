@@ -75,7 +75,7 @@ def _pending(args: argparse.Namespace, session_id: str) -> str:
         "回答の出所: この後の`AskUserQuestion`で`確認区分: <区分>: "
         f"{args.subject}`の行を含む問いへの回答"
         + (f"、{args.uwi}への回答" if args.uwi else "")
-        + "、または`answer --quote`で記録した利用者の発話の逐語。"
+        + "、または`answer --quote`で記録したユーザーの発話の逐語。"
     )
     return "\n".join(lines)
 
@@ -98,7 +98,7 @@ def _answer(args: argparse.Namespace, session_id: str) -> str:
         raise ValueError("セッション状態へ書き込めない")
     return (
         f"回答の逐語を記録した: {args.subject}。"
-        "編集の前に、登録より後の利用者の発話にこの逐語があるかをセッション記録で確かめ、無ければ編集を止める。"
+        "編集の前に、登録より後のユーザーの発話にこの逐語があるかをセッション記録で確かめ、無ければ編集を止める。"
     )
 
 
@@ -158,7 +158,7 @@ def build_parser() -> argparse.ArgumentParser:
     pending.add_argument("--uwi", metavar="FILENAME", help="この確認を尋ねたUWIのファイル名。その回答で再開する")
     answer = commands.add_parser("answer", help="会話の発話で受けた回答の逐語を記録する")
     answer.add_argument("--subject", required=True, help="回答待ちに登録した判断対象")
-    answer.add_argument("--quote", required=True, help="利用者の発話の逐語（登録より後の発話にあるものだけを数える）")
+    answer.add_argument("--quote", required=True, help="ユーザーの発話の逐語（登録より後の発話にあるものだけを数える）")
     fact = commands.add_parser("fact", help="調査で確定した事実を判断対象へ結び付ける（同じ対象は置き換える）")
     fact.add_argument("--subject", required=True, help="判断対象。質問の`確認区分: <区分>: <対象>`の対象と同じ文字列")
     fact.add_argument("--value", required=True, help="確定した値・条件")
