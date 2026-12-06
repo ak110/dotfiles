@@ -365,6 +365,25 @@ def confirmation_without_subject(*, indexes: Sequence[int]) -> NoticeText:
     )
 
 
+def decision_fact_question(*, index: int, subject: str, value: str, source: str) -> NoticeText:
+    return NoticeText(
+        templates.ASSEMBLY["DECISION_FACT_QUESTION_BODY"].format(
+            index=index, subject=_excerpt(subject, 120), value=_excerpt(value, 300), source=_excerpt(source, 200)
+        ),
+        templates.ASSEMBLY["DECISION_FACT_QUESTION_FIX"],
+    )
+
+
+def decision_pending_edit(*, path: str, subject: str, unverified_quote: bool) -> NoticeText:
+    state = "DECISION_PENDING_UNVERIFIED_QUOTE" if unverified_quote else "DECISION_PENDING_NO_ANSWER"
+    return NoticeText(
+        templates.ASSEMBLY["DECISION_PENDING_EDIT_BODY"].format(
+            path=path, subject=_excerpt(subject, 120), state=templates.ASSEMBLY[state]
+        ),
+        templates.ASSEMBLY["DECISION_PENDING_EDIT_FIX"],
+    )
+
+
 def user_facing_language(*, field_name: str) -> NoticeText:
     return NoticeText(
         templates.ASSEMBLY["USER_FACING_LANGUAGE_BODY"].format(field_name=field_name),
