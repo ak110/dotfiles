@@ -137,6 +137,7 @@ AWIは保存・保留した項目だけを戻す。
 5. 終了と公開後の後始末をする。
    - `atk wi adopt <WIファイル名> --commit <統合後の対象OID> --target-repo=<主作業ツリー>`でAWIを終了し、取り込んだcommitを他の処理対象WIと同じ通常の公開工程（push、CIの検収、必要なリリース）へ合流させる。
      不具合単位を持つAWIは、本文の照合済みの結果を`agent-toolkit:verify-changes/SKILL.md`「不具合単位の記録」の手順3で確かめ、手順4のとおり`--note-file`の採用メモで渡す。
+     反映後の観測、公開後の採用指示、バージョン更新が完成条件に残るAWIは、取り込みと公開を進めても採用せず、`agent-toolkit:process-wi/references/orchestration.md`「反映後の観測と効果記録」の延期adoptへ渡し、採用メモは観測で満たした時に渡す。
    - リモート作業ブランチの削除は、公開工程でベースブランチへの`git push`成功を確認した後に公開担当が実行する。
      削除前に`merge_branch`が共有ブランチでないことと、リモート先端が取得時のコミットから変わっていないことを再確認し、`git push origin --delete <merge_branch>`を実行する（同名のローカルブランチがあれば`git branch -D`で削除する）。
 
