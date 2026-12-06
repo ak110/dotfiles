@@ -568,6 +568,7 @@ def test_explained_wait_does_not_trigger_format_recovery(tmp_path, role, explana
         ("説明\n状態: pending\n待機中: bg-1", "待機表明が混ざっています"),
         ("続行できない区分: external_wait\n待機中: bg-1", "待機表明が混ざっています"),
         ("続行できない理由: 入力待ち\n待機中: bg-1", "待機表明が混ざっています"),
+        ("計画検査完了\n統合区分: マージあり\n待機中: bg-1", "待機表明が混ざっています"),
     ],
 )
 def test_rejected_wait_explains_boundary(message, reason) -> None:

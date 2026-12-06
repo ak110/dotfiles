@@ -287,6 +287,8 @@ def _usability_observation(lines: list[str], index: int, prefix: str) -> list[st
 def _role_head_reason(document: pathlib.Path, message: str) -> str | None:
     heads = (_STATE_HEAD, *declared_result_heads(document))
     lines = [line.strip().removeprefix("- ") for line in _visible_result_lines(message)]
+    if any(line.startswith(_WAIT_PREFIX) for line in lines):
+        return "返却の固定行と待機表明は同じ最終応答に書けません"
     if any(_head_matches(line, head) for line in lines for head in heads):
         return None
     accepted = "、".join(f"`{head}`" for head in heads)
