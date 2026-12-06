@@ -84,8 +84,7 @@ description: >
 
 1. 修正依頼・着手の前に、書き込み所有者が`agent-toolkit:exec-review/references/review-record-response.md`の修正前の採否を記録する。
    採否から再レビューの要否までは`agent-basics:review-standards/references/reviewee.md`冒頭の順で判断し、正しい指摘を同じ修正で扱う。
-   再レビューでは本書「反復原因の判定」も行う。
-   同じWI・変更範囲の統合入力で2回目以降が不合格なら「エスカレーションの事由別の扱い」に従い、統括の回答後に直す。
+   再レビューでは本書「反復原因の判定」を行い、そこで上げると決めた指摘だけ統括の回答後に直す。
    起動側が書き込み所有者（レーン担当、single-laneのメイン）なら、`atk review-table validate <表の絶対パス> --for-repair`で確かめてから自分で直す。
 2. 書き込み所有者が別のthreadなら、必要に応じて比較と暫定の採否を`レビュー参考意見`で渡す。
    採否が未記録なら、定型を使わず自由文の`send_message`で結果・指摘原本と管理表を渡し、書き込み所有者に採否の記録を促す。

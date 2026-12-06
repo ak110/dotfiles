@@ -37,12 +37,23 @@ _MAX_SUBJECT_WORD_RATIO = 0.03
 _MAX_EXCERPT_LENGTH = 40
 _SUBJECT_WORD_CONTEXT = 10
 
+_ATTRIBUTION_TERM = "ユーザーの決定などの帰属の注記"
 # 語そのものを扱う判定用データ。説明文の同義語をここでは定めない。
 _DENIED_PATTERNS = {
     "正本": r"(?<!是)正本|正本(?!文)",
     "足すものがない": r"足すものがない",
     "失効が効く": r"失効が効く",
+    _ATTRIBUTION_TERM: r"[（(]ユーザーの(?:決定|指定|方針)",
 }
+_DENIED_MESSAGES = {
+    _ATTRIBUTION_TERM: (
+        "条文に付けた帰属の注記は、技術的な規則を見直せない固定の制約にし、決めた責任をユーザーへ回す。"
+        "技術的な規則なら守る害と理由で書き直す。"
+        "ユーザーの領分（目的・要件・選好・認可）なら要件として書き、"
+        "docs/development/concepts.md の該当の決定を参照で示す"
+    ),
+}
+_INLINE_CODE_EXEMPT_TERMS = frozenset({_ATTRIBUTION_TERM})
 
 _METAPHORICAL = "metaphorical"
 _ABSTRACT = "abstract"
@@ -478,7 +489,8 @@ def _term_matches(
             (line, name)
             for line, fragment, following in fragments
             for name, pattern in patterns
-            if pattern.search(fragment) or (name == _VERSION_TERM and _version_wording_in_context(fragment, following))
+            if pattern.search(_INLINE_CODE_PATTERN.sub("", fragment) if name in _INLINE_CODE_EXEMPT_TERMS else fragment)
+            or (name == _VERSION_TERM and _version_wording_in_context(fragment, following))
         }
     )
 
@@ -855,9 +867,8 @@ def main(argv: list[str] | None = None) -> int:
                 fragments = _term_fragments(path, text)
                 if path in full_terms:
                     for line, term in _term_matches(fragments, _TERM_PATTERNS):
-                        diagnostics.emit(
-                            path, line, Severity.ERROR, f"「{term}」を説明に使用している。対象と動作が分かる文へ書き直す。"
-                        )
+                        message = _DENIED_MESSAGES.get(term, "対象と動作が分かる文へ書き直す")
+                        diagnostics.emit(path, line, Severity.ERROR, f"「{term}」を説明に使用している。{message}。")
                 cautions = _CAUTION_TERM_PATTERNS if path in full_terms else _VERSION_TERM_PATTERNS
                 for line, term in _term_matches(fragments, cautions):
                     diagnostics.emit(

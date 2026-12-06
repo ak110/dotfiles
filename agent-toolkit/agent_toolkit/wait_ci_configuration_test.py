@@ -129,7 +129,7 @@ class TestGithubCiConfiguration:
         result = _wait_for_ci_without_runs("owner/repository")
         assert result == wait_ci.EXIT_NO_CI_CONFIG
 
-        assert "次の操作: CI定義なしとして、ローカル全体検証の成功と組にして次の工程へ進む" in capsys.readouterr().err
+        assert "次の操作: CI定義なしとして、ローカル検証の成功と組にして次の工程へ進む" in capsys.readouterr().err
 
 
 class TestGitlabCiExclusion:
@@ -168,7 +168,7 @@ class TestGitlabCiExclusion:
             _FULL_SHA,
             ref,
             error,
-            "ローカル全体検証",
+            "ローカル検証",
         ):
             assert value in output
 

@@ -31,8 +31,10 @@ all-reposの公開・CI・リリース・延期adoptは統括が対象ごとの�
 公開担当後の是正commit以外の理由で解消できない場合はUWI（ユーザーの判断を要する確認事項）へ引き継ぎ、観測を経ないまま完了報告へ到達させない。
 
 常駐では公開先branchの認可・pushしたcommitの検証済みtree・そのcommitと公開先refの一致・統合完了の証拠を4項目として検収し、後続の統合によるaheadは区別する。
-単回実行の公開状態の4項目は、Gitのporcelain v2のbranch情報と通常の`status`表示から取得する。
-前者でbranch、未コミット差分および追跡先からのaheadを判定し、後者でrebase・merge・cherry-pickの進行を判定する。
+単回実行の公開状態の4項目は、Gitのporcelain v2のbranch情報、`merge-base --is-ancestor`、通常の`status`表示から取得する。
+porcelain v2でbranch、未コミット差分および追跡先からのaheadを観測し、`merge-base`でpushしたcommitの公開を、`status`でrebase・merge・cherry-pickの進行を判定する。
+未コミット差分とaheadは、今回の公開対象に含めるはずの変更だけを未達とし、ユーザーの未追跡のメモや共同作業者の後続のcommitなど無関係な状態は片付けずに報告する。
+完全なクリーンを一律に求めると、認可済みのcommitを公開してCIも確認済みでも、無関係な状態のために完了を保留するためである（2026年12月6日、品質原則との照合で改めた）。
 親と公開担当は同じ取得形を使う。
 `.git`内部ファイルの探索を組み合わせる案は、linked worktreeのGitディレクトリ（`--git-dir`）の配置を呼び出し側へ漏らすため採用しない。
 
