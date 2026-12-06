@@ -194,7 +194,7 @@ def test_handoff_from_the_orchestrator_starts_a_successor_with_the_note(
 def test_a_new_distribution_restarts_the_supervisor_through_the_launcher(
     agents: _Agents, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """配布物の世代が変わったら、監督は通常のランチャーで自分を起動し直す。  pyfltr: allow-comment"""
+    """配布物の世代が変わったら、監督は起動し直しの引数で自分を起動し直す。  pyfltr: allow-comment"""
     del agents
     generations = iter(["gen-1", "gen-2"])
     monkeypatch.setattr(runner, "generation", lambda root: next(generations))
@@ -213,7 +213,7 @@ def test_a_new_distribution_restarts_the_supervisor_through_the_launcher(
         atk.main(["wi", "process-loop", "run"])
 
     assert "配布物の世代がgen-1からgen-2へ変わったため起動し直す" in capsys.readouterr().out
-    assert restarted and restarted[0][0] == runner.launcher_argv(runner.children.PLUGIN_ROOT, [])[0]
+    assert restarted and restarted[0][0] == runner.restart_argv(runner.children.PLUGIN_ROOT, [])[0]
     assert os.environ.pop(runner.RESTARTED_ENV) == "1"
 
 
