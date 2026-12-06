@@ -5,17 +5,50 @@ import datetime
 import json
 import os
 import pathlib
+import re
 import subprocess
 import sys
 from collections.abc import Mapping, MutableMapping, Sequence
 
-from agent_toolkit._common import delegated_session, host_homes, mcp_environment, runtime_environment, state_paths
+from agent_toolkit._common import (
+    delegated_session,
+    host_homes,
+    mcp_environment,
+    private_directory,
+    runtime_environment,
+    state_paths,
+)
 from agent_toolkit._common.inherited_venv import strip_inherited_venv
 
 EVIDENCE_NAME = "launch-evidence.jsonl"
 EXIT_REFUSED = 3
 _XDG_DEFAULTS = {"XDG_CONFIG_HOME": ".config", "XDG_DATA_HOME": ".local/share", "XDG_CACHE_HOME": ".cache"}
 _LOCATION_KEYS = ("HOME", host_homes.CLAUDE_CONFIG_DIR_ENV, "XDG_STATE_HOME", *_XDG_DEFAULTS)
+_INLINE_SETTINGS = "<--settingsのインラインJSON。値は記録しない>"
+_NEXT_STEP = (
+    "次の操作: 外を指す保存先を評価領域内へ直すか`--isolate`を付け、同じ起動口で再照合する。"
+    "隔離したまま認証できない時は、通常の環境で直接起動せず、実応答を未確認として残す。"
+)
+
+
+def _inline_settings(command: Sequence[str]) -> set[int]:
+    indexes: set[int] = set()
+    for index, value in enumerate(command):
+        if value.startswith("--settings=") and value.removeprefix("--settings=").lstrip().startswith("{"):
+            indexes.add(index)
+        elif value == "--settings" and index + 1 < len(command) and command[index + 1].lstrip().startswith("{"):
+            indexes.add(index + 1)
+    return indexes
+
+
+def recorded_argv(command: Sequence[str]) -> list[str]:
+    inline = _inline_settings(command)
+    return [
+        ("--settings=" + _INLINE_SETTINGS if value.startswith("--settings=") else _INLINE_SETTINGS)
+        if index in inline
+        else value
+        for index, value in enumerate(command)
+    ]
 
 
 def _settings_sources(command: Sequence[str], environ: Mapping[str, str], cwd: pathlib.Path) -> list[tuple[str, str]]:
@@ -58,16 +91,32 @@ def _locations(environ: Mapping[str, str], cwd: pathlib.Path) -> dict[str, pathl
     with runtime_environment.bind(runtime_environment.CallerContext(environment=dict(environ), cwd=cwd)):
         state = state_paths.state_dir(os_name="posix")
     config = host_homes.claude_config_dir(environ, home=home_path)
+    project = re.sub(r"[^A-Za-z0-9]", "-", str(cwd))
     return {
         "HOME": home_path,
         "~/.claude.json": home_path / ".claude.json",
         "CLAUDE_CONFIG_DIR": config,
         "CLAUDE_CONFIG_DIR/.claude.json": config / ".claude.json",
+        "CLAUDE_CONFIG_DIR/projects": config / "projects",
+        "CLAUDE_CONFIG_DIR/projects/<cwd>": config / "projects" / project,
         **{key: pathlib.Path(environ.get(key) or home_path / default) for key, default in _XDG_DEFAULTS.items()},
         "agent-toolkit state": state,
         "session-review pending": state / "session-review" / "pending",
         "cwd": cwd,
     }
+
+
+_TREE_DEFAULTS = {**_XDG_DEFAULTS, "XDG_STATE_HOME": ".local/state"}
+
+
+def _outside_links(tree: pathlib.Path, root: pathlib.Path) -> list[pathlib.Path]:
+    found: list[pathlib.Path] = []
+    for current, dirnames, filenames in os.walk(tree):
+        for name in [*dirnames, *filenames]:
+            path = pathlib.Path(current) / name
+            if path.is_symlink() and not path.resolve().is_relative_to(root):
+                found.append(path)
+    return found
 
 
 def check(
@@ -94,6 +143,19 @@ def check(
             rows.append({"source": label, "name": name, "path": str(path), "resolved": str(resolved), "inside": inside})
             if not inside:
                 problems.append(f"{label}: {name} が評価領域の外を指す（{resolved}）")
+        trees = [
+            locations["CLAUDE_CONFIG_DIR"],
+            locations["agent-toolkit state"],
+            *(
+                pathlib.Path(environment.get(key) or locations["HOME"] / default) / "claude"
+                for key, default in _TREE_DEFAULTS.items()
+            ),
+        ]
+        for tree in trees:
+            if tree.is_dir() and tree.resolve().is_relative_to(root):
+                problems.extend(
+                    f"{label}: {link} のリンク先が評価領域の外を指す（{link.resolve()}）" for link in _outside_links(tree, root)
+                )
 
     judge("環境", environ)
     try:
@@ -117,7 +179,7 @@ def check(
 
 
 def isolated_environment(environ: Mapping[str, str], area: pathlib.Path) -> dict[str, str]:
-    home = area.resolve() / "home"
+    home = private_directory.make_temporary(area.resolve(), "home-")
     result = dict(environ)
     result.update(
         {
@@ -161,7 +223,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--isolate",
         action="store_true",
-        help="ホーム・Claude設定・XDGの各保存先を評価領域の`home/`配下へ組み直し、再照合してから起動する。",
+        help="起動ごとに評価領域へ新しい専用ホーム（`home-*`）を作り、Claude設定・XDGの各保存先をその配下へ組み直して再照合してから起動する。",
     )
     parser.add_argument("command", nargs=argparse.REMAINDER, help="`--`の後に起動するコマンドと引数（例: `claude -p ...`）。")
     return parser
@@ -181,10 +243,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 2
     cwd = args.cwd.resolve()
     evidence = area.resolve() / EVIDENCE_NAME
-    record: dict[str, object] = {"area": str(area.resolve()), "cwd": str(cwd), "argv": command, "isolate": args.isolate}
+    argv = recorded_argv(command)
+    record: dict[str, object] = {"area": str(area.resolve()), "cwd": str(cwd), "argv": argv, "isolate": args.isolate}
     if sys.platform != "linux":
         _append(evidence, {**record, "decision": "refused", "problems": ["Linux以外の保存先の照合は未対応"]})
         print("拒否: Linux以外の保存先の照合は未対応のため起動しない", file=sys.stderr)
+        print(
+            "次の操作: LinuxのClaude Codeでこの起動口を使うか、合成の確認にとどめる。"
+            "通常の環境で直接起動せず、実応答を未確認として残す。",
+            file=sys.stderr,
+        )
         return EXIT_REFUSED
     environ = child_environment(os.environ)
     if args.isolate:
@@ -201,10 +269,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         for problem in problems:
             print(f"- {problem}", file=sys.stderr)
         print(f"根拠: {evidence}", file=sys.stderr)
+        print(_NEXT_STEP, file=sys.stderr)
         return EXIT_REFUSED
     _append(evidence, {**record, "decision": "launched"})
     returncode = subprocess.run(command, cwd=cwd, env=environ, check=False).returncode
-    _append(evidence, {"area": str(area.resolve()), "argv": command, "decision": "finished", "returncode": returncode})
+    _append(evidence, {"area": str(area.resolve()), "argv": argv, "decision": "finished", "returncode": returncode})
     return returncode
 
 
