@@ -381,19 +381,27 @@ function reportExternalDetailFailure(error, deleteConfirmationInvalidated) {
   setTextMessage('detail-alert', `${error.message}${recovery}`);
 }
 
+function detailInputChanged() {
+  const mode = currentDetailMode();
+  return mode === 'edit' && byId('edit-content').value !== wiState.currentEntry?.content ||
+    answerInputChanged() ||
+    mode === 'user-comment' && byId('user-comment-input').value !== (wiState.currentEntry?.user_comment || '') ||
+    mode.startsWith('decide-') && byId('decision-note').value !== '';
+}
+
+// 通知の対象を開く前に、入力も送信中の操作も無い閲覧だけの詳細を閉じる。閉じない詳細は残り、画面は新しいウィンドウでの表示へ回す。 pyfltr: allow-comment
+export function closeIdleDetailForNotification() {
+  if (!byId('detail-dialog').open || document.querySelectorAll('dialog[open]').length !== 1) return;
+  if (wiState.detailMutationPending || wiState.waitingAdvancePending || detailInputChanged()) return;
+  closeDetailDialog({updateUrl: false, force: true});
+}
+
 export function closeDetailDialog({updateUrl = true, force = false} = {}) {
   const detailDialog = byId('detail-dialog');
   const deleteDialog = byId('delete-dialog');
   const hadOpenDialog = detailDialog.open || deleteDialog.open;
   if (!hadOpenDialog && !wiState.currentEntry) return;
-  if (!force) {
-    const mode = currentDetailMode();
-    const changed = mode === 'edit' && byId('edit-content').value !== wiState.currentEntry?.content ||
-      answerInputChanged() ||
-      mode === 'user-comment' && byId('user-comment-input').value !== (wiState.currentEntry?.user_comment || '') ||
-      mode.startsWith('decide-') && byId('decision-note').value !== '';
-    if (changed && !window.confirm('変更した入力を破棄しますか？')) return;
-  }
+  if (!force && detailInputChanged() && !window.confirm('変更した入力を破棄しますか？')) return;
   setUpdateError('wi', 'detail');
   closeWiReferences();
   const returnTarget = detailReturnTarget();

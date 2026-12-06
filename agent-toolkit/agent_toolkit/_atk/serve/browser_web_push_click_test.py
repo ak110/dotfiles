@@ -81,10 +81,16 @@ async def test_click_opens_target_in_existing_window_keeping_input(
         assert page.url == base + "/?filename=question.md"
         await expect(page.locator("#search-input")).to_have_value("入力中の検索語")
 
-        await page.locator("#detail-close-button").click()
+        # 閲覧だけの詳細を開いていても、同じウィンドウで別のWIと統括画面へ切り替える。 pyfltr: allow-comment
+        result = await worker.evaluate(_CLICK, "./?filename=awi.md")
+        assert (result["opened"], len(result["focused"])) == ([], 1)
+        await expect(page.locator("#detail-filename")).to_have_text("awi.md")
+        assert page.url == base + "/?filename=awi.md"
+
         result = await worker.evaluate(_CLICK, "./process-loop")
         assert (result["opened"], len(result["focused"])) == ([], 1)
         await expect(page.locator("#screen-process-loop")).to_be_visible()
+        await expect(page.locator("#detail-dialog")).to_be_hidden()
         assert page.url == base + "/process-loop"
 
 
@@ -108,9 +114,15 @@ async def test_click_keeps_open_dialog_and_opens_new_window(
         await expect(page.locator("#create-content")).to_have_value("書きかけの本文")
         assert page.url == base + "/"
 
-        opened = await context.new_page()
-        await opened.goto(result["opened"][0])
-        await expect(opened.locator("#detail-filename")).to_have_text("question.md")
+        await page.goto(base + "/?filename=question.md")
+        await page.locator("#answer-input").fill("書きかけの回答")
+
+        result = await worker.evaluate(_CLICK, "./?filename=awi.md")
+
+        assert result == {"opened": [base + "/?filename=awi.md"], "focused": []}
+        await expect(page.locator("#detail-filename")).to_have_text("question.md")
+        await expect(page.locator("#answer-input")).to_have_value("書きかけの回答")
+        assert page.url == base + "/?filename=question.md"
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -128,3 +140,9 @@ async def test_click_without_window_opens_new_window_within_scope(
         result = await worker.evaluate(_CLICK, "https://example.com/?filename=question.md")
         assert result == {"opened": [base + "/"], "focused": []}
         assert context.pages == []
+
+        # 新しいウィンドウは他のウィンドウが無い状態で開くため、同じ状態で記録したURLを開く。 pyfltr: allow-comment
+        opened = await context.new_page()
+        await opened.goto(base + "/?filename=question.md")
+        await expect(opened.locator("#detail-dialog")).to_be_visible()
+        await expect(opened.locator("#detail-filename")).to_have_text("question.md")

@@ -91,7 +91,7 @@ function canSwitchScreen(name) {
   return document.dispatchEvent(new CustomEvent("atk-screen-will-change", {detail: name, cancelable: true}));
 }
 
-// ダイアログを開いている間は入力や操作の途中にあるため、通知の対象を開かずに断り、サービスワーカーが新しいウィンドウで開く。 pyfltr: allow-comment
+// 各画面は閲覧だけのダイアログを閉じる。入力や操作の途中のダイアログが残れば通知の対象を開かずに断り、サービスワーカーが新しいウィンドウで開く。 pyfltr: allow-comment
 navigator.serviceWorker?.addEventListener("message", event => {
   if (event.data?.type !== "atk-open-notification-target") return;
   event.ports[0]?.postMessage({opened: openNotificationTarget(event.data.url)});
@@ -104,8 +104,10 @@ function openNotificationTarget(href) {
   } catch {
     return false;
   }
-  if (url.origin !== location.origin || document.querySelector("dialog[open]")) return false;
+  if (url.origin !== location.origin) return false;
   const name = screenNameFromUrl(url);
+  document.dispatchEvent(new CustomEvent("atk-notification-target-will-open", {detail: name}));
+  if (document.querySelector("dialog[open]")) return false;
   // 画面を切り替えても各画面の入力は文書に残るため、離脱の確認は出さずに切り替える。 pyfltr: allow-comment
   if (name !== document.body.dataset.screen) lastScreenUrls.set(document.body.dataset.screen, location.href);
   history.pushState({atkShell: true}, "", url.href);
