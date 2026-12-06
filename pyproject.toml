@@ -288,7 +288,7 @@ path = "uv"
 args = ["run", "--frozen", "python", "scripts/check_file_lines.py", "--"]
 targets = ["*"]
 # 診断として解析し、CIの注釈（scripts/ci_annotations.py）へファイルと行を渡す。
-error-pattern = '^(?P<file>.+?):(?P<line>\d+): (?P<severity>error): (?P<message>.+)$'
+error-pattern = '^(?P<file>.+?):(?P<line>\d+): (?P<severity>error|warning): (?P<message>.+)$'
 # 設定の変更によって全追跡ファイルを調べるため、統合前の検証で実行する。
 fast = false
 

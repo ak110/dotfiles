@@ -32,3 +32,4 @@
 - [利用上限と再開](audit-records-usage-limit.md)
 - [commitの打ち切りと復元](audit-records-commit-timeout.md)
 - [規範の点検](audit-records-norm-review.md)
+- [規範の試行](audit-records-norm-trials.md)
