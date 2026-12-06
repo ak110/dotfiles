@@ -4,10 +4,15 @@ import json
 
 import pytest
 
-from agent_toolkit._hooks.notice_text import TRUNCATED_OUTPUT_GUIDANCE
 from agent_toolkit._testing.pretooluse_support import _run_hook_in_process
 
 _TRUNCATED = "Warning: truncated output (original token count: 9000)\n先頭\n…\n末尾\n"
+_RECOVERY_CONTRACT_POINTS = (
+    "状態を変えるコマンドは再実行せず",
+    "`max_output_tokens`をともに20,000にして1回だけ取り直して",
+    "欠けた範囲だけを行番号で取って",
+    "欠けた読み取りのコマンドだけを、コマンドごとに別のセルで取り直して",
+)
 
 
 @pytest.mark.parametrize(
@@ -30,4 +35,5 @@ def test_truncated_codex_output_gets_recovery_notice(tmp_path, codex: bool, resp
     assert result.returncode == 0
     context = json.loads(result.stdout).get("hookSpecificOutput", {}).get("additionalContext", "") if result.stdout else ""
     assert ("観測した元の出力量は9000トークン。" in context) is notified
-    assert (TRUNCATED_OUTPUT_GUIDANCE in context) is notified
+    for point in _RECOVERY_CONTRACT_POINTS:
+        assert (point in context) is notified, point
