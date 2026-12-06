@@ -293,7 +293,7 @@ def test_usage_and_snapshot_keep_existing_window_keys_but_editor_gets_extra_fiel
     ("elapsed", "expected"),
     [
         (None, "残高不足の観測なし"),
-        (3599, "残高不足のため使用順の後ろへ回しています"),
+        (3599, "残高不足を期限内に観測。観測を保持する会話では使用順の後ろへ回します"),
         (3600, "観測の期限切れのため次の委譲で再び試します"),
     ],
 )

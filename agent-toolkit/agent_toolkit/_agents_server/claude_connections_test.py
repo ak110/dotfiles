@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import pathlib
+import threading
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
@@ -23,7 +24,7 @@ from agent_toolkit._agents_server import (
 )
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._atk import claude_connection, config
-from agent_toolkit._common import connection_limit
+from agent_toolkit._common import connection_limit, file_lock, usage_observation
 from agent_toolkit._common.claude_usage_limit import UsageLimitState
 from agent_toolkit._testing.agents_server_support import (
     AssistantMessage,
@@ -208,6 +209,66 @@ async def test_connection_turn_logs_record_reason_without_failure_body(
     assert secret not in caplog.text
 
     assert api_credits.shortage_active("claude") is (reason == "api_credits")
+
+
+@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.asyncio
+@pytest.mark.parametrize("writable", [True, False])
+async def test_credit_shortage_switch_does_not_wait_for_observation_db(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, writable: bool
+) -> None:
+    monkeypatch.setattr(usage_observation, "state_dir", lambda: tmp_path)
+    monkeypatch.setattr(
+        claude_connection,
+        "candidates",
+        lambda *_args, **_kwargs: claude_connection.Candidates(
+            (claude_connection.Connection("credits"), claude_connection.Connection("subscription"))
+        ),
+    )
+    session = state.SessionState(
+        "credit-lock", str(tmp_path), engine="claude", claude_connection="credits", claude_api_env_file="api.env"
+    )
+    started, finished = asyncio.Event(), asyncio.Event()
+    release = threading.Event()
+    loop = asyncio.get_running_loop()
+    record = usage_observation.record_credit_shortage
+
+    def write(engine: str, stamp: float) -> None:
+        loop.call_soon_threadsafe(started.set)
+        try:
+            if not writable:
+                raise OSError("観測DBへ保存できない")
+            record(engine, stamp)
+        finally:
+            loop.call_soon_threadsafe(finished.set)
+
+    def hold_lock() -> None:
+        with (tmp_path / "usage-observations.lock").open("a+b") as handle:
+            file_lock.acquire_lock(handle)
+            try:
+                loop.call_soon_threadsafe(locked.set)
+                release.wait(3)
+            finally:
+                file_lock.release_lock(handle)
+
+    locked = asyncio.Event()
+    monkeypatch.setattr(usage_observation, "record_credit_shortage", write)
+    holder = asyncio.create_task(asyncio.to_thread(hold_lock))
+    try:
+        await asyncio.wait_for(locked.wait(), 2)
+        result = {"status": "failed", "error": {"message": "credit balance is too low"}}
+        assert resume_waits.begin_usage_limit_wait(session, result)
+        assert session.claude_connection == "subscription"
+        await asyncio.wait_for(started.wait(), 2)
+        if writable:
+            assert not finished.is_set()
+        else:
+            await asyncio.wait_for(finished.wait(), 2)
+    finally:
+        release.set()
+        await holder
+    await asyncio.wait_for(finished.wait(), 2)
+    assert (usage_observation.read_credit_shortage("claude") is not None) is writable
 
 
 @pytest.mark.usefixtures("agents_server_isolation")

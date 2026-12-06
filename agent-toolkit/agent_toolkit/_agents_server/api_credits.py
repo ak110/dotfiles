@@ -14,6 +14,8 @@ APIクレジットは外部から回復するため、接続順の判定には�
 
 from __future__ import annotations
 
+import asyncio
+import contextvars
 import logging
 import pathlib
 import time
@@ -56,16 +58,27 @@ def record_shortage(engine: str, *, now: float | None = None, source: CreditSour
     observations = _observations if caller is None else caller.credit_shortages
     observed_at = time.monotonic() if now is None else now
     observations[engine] = observed_at
-    try:
-        usage_observation.record_credit_shortage(engine, time.time())
-    except (OSError, ValueError) as error:
-        logging.getLogger(__name__).warning("表示用のクレジット残高不足の時刻を保存できません: %s", error)
     if engine == "claude" and source is not None:
         for expired in [
             key for key, stamp in _guard_observations.items() if observed_at - stamp >= CREDIT_SHORTAGE_TTL_SECONDS
         ]:
             del _guard_observations[expired]
         _guard_observations[source] = observed_at
+
+    stamp = time.time()
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        _save_shortage(engine, stamp)
+    else:
+        loop.run_in_executor(None, contextvars.copy_context().run, _save_shortage, engine, stamp)
+
+
+def _save_shortage(engine: str, stamp: float) -> None:
+    try:
+        usage_observation.record_credit_shortage(engine, stamp)
+    except (OSError, ValueError) as error:
+        logging.getLogger(__name__).warning("表示用のクレジット残高不足の時刻を保存できません: %s", error)
 
 
 def merge_caller_observations(source: Mapping[str, float]) -> None:

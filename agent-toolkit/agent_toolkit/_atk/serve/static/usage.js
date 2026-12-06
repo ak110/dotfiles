@@ -373,10 +373,9 @@ function refreshFailure(usage, engine) {
 }
 
 function hostEntries(payload, reportFailure) {
-  const localFailure = engine => reportFailure
-    ? refreshFailure(payload, engine) ?? (!payload.refresh_failures?.length ? "再取得を試してください。" : "")
-    : "";
-  const entries = [{host: "", usage: payload, failure: localFailure}];
+  const localFailed = engine => reportFailure &&
+    (Boolean(refreshFailure(payload, engine)) || !payload.refresh_failures?.length);
+  const entries = [{host: "", usage: payload, failed: localFailed}];
   for (const host of remoteHostList) {
     const state = remoteUsage.get(host) ?? {pending: true};
     const failure = engine => state.usage && !state.usage.legacy ? refreshFailure(state.usage, engine) : "";
@@ -489,9 +488,9 @@ function render(payload, reportFailure = lastReportFailure) {
       provider.append(heading);
       section.append(provider);
       for (const member of members) {
-        const failure = member.failure(engine);
-        if (failure) {
-          section.append(element("p", `${hostName(member.host)}の利用枠を取得できません。${failure}`, "secondary-text"));
+        const failure = member.failure?.(engine);
+        if (failure || member.failed?.(engine)) {
+          section.append(element("p", `${hostName(member.host)}の利用枠を取得できません。${failure ?? ""}`, "secondary-text"));
         }
       }
       if (engine === "claude" && own && payload.claude_quota_guard?.blocked) {
