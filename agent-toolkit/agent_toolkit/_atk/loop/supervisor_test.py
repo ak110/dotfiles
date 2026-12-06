@@ -81,19 +81,41 @@ class FakeOps:
     def notify(self, title: str) -> None:
         self.notified.append(title)
 
-    def end(self, session: str, status: str = "completed") -> None:
+    def _supervisor_id(self) -> str:
+        return json.loads((self.tmp_path / "supervisor" / "state.json").read_text(encoding="utf-8"))["supervisor_id"]
+
+    def end(self, session: str, status: str = "completed", recipient: str | None = None) -> None:
+        """`session`のturn終了を`recipient`（省略時は監督）の待機が案内した行。  pyfltr: allow-comment"""
         self.seq += 1
         body = self.tmp_path / "results" / f"{session}-{self.seq}.md"
         body.parent.mkdir(exist_ok=True)
         body.write_text(f"{session}の報告", encoding="utf-8")
         self.entries.append(
-            {"seq": self.seq, "row": {"session_id": session, "status": status, "agent_message_path": str(body)}}
+            {
+                "seq": self.seq,
+                "keys": [f"end:{session}:{self.seq}:turn-{self.seq}"],
+                "recipient": recipient or self._supervisor_id(),
+                "row": {"session_id": session, "status": status, "agent_message_path": str(body)},
+            }
+        )
+
+    def notice(self, session: str, recipient: str | None = None) -> None:
+        """`session`の進捗の通知を`recipient`（省略時は監督）の待機が案内した行。本文を持たない。  pyfltr: allow-comment"""
+        self.seq += 1
+        self.entries.append(
+            {
+                "seq": self.seq,
+                "keys": [f"notice:{session}:notice-{self.seq}"],
+                "recipient": recipient or self._supervisor_id(),
+                "row": {"session_id": session, "status": "running"},
+            }
         )
 
     def compact(self) -> None:
         """待機記録が古い行を畳み、回収済みの本文も消えた。  pyfltr: allow-comment"""
         for entry in self.entries:
-            pathlib.Path(entry["row"]["agent_message_path"]).unlink(missing_ok=True)
+            if "agent_message_path" in entry["row"]:
+                pathlib.Path(entry["row"]["agent_message_path"]).unlink(missing_ok=True)
         self.entries = []
 
 
@@ -126,6 +148,88 @@ def test_worker_end_reaches_the_orchestrator_once_after_its_turn(tmp_path: pathl
     ops.status[orchestrator] = "completed"
     supervisor.step(NOW + 20, "gen-1")
     assert len(ops.sent) == 1, "同じ終了を二度送らない"
+
+
+def test_only_turn_ends_addressed_to_the_supervisor_wake_the_orchestrator(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    """euryaleの試走（2026-12-06）の待機記録と同じ構成の行を読ませる。  pyfltr: allow-comment"""
+    supervisor, orchestrator = _started(tmp_path, ops)
+    own = {3, 5, 20}
+    others = {11, 13, 15, 27, 28, 34, 47}
+    notices_to_lanes = {24, 32, 37, 38, 39, 40, 41, 42, 44, 48, 49, 50}
+    notices_to_supervisor = {9, 17}
+    for seq in range(1, 52):
+        if seq in own:
+            ops.end(f"worker-{seq}")
+        elif seq in others:
+            ops.end(f"reviewer-{seq}", recipient="lane-worker")
+        elif seq in notices_to_lanes:
+            ops.notice(f"fixer-{seq}", recipient="lane-worker")
+        elif seq in notices_to_supervisor:
+            ops.notice(f"publisher-{seq}")
+        else:
+            ops.end(orchestrator)
+    ops.status[orchestrator] = "completed"
+    ops.replies = [None]
+    supervisor.step(NOW + 10, "gen-1")
+    assert not ops.sent and supervisor.state.ingested == 51, "受け取らない行も読み位置は進める"
+    supervisor.step(NOW + 15, "gen-1")
+    assert [_ids(text) for _, text in ops.sent] == [["end-3", "end-5", "end-20"]], "受理されるまで同じIDで送り直す"
+
+    ops.notice("publisher-52")
+    ops.end("reviewer-53", recipient="lane-worker")
+    ops.status[orchestrator] = "completed"
+    supervisor.step(NOW + 20, "gen-1")
+    assert len(ops.sent) == 1, "監督宛てでない行と通知の行だけでは起こさない"
+    assert supervisor.state.ingested == 53
+
+
+def test_rows_other_than_turn_ends_only_advance_the_read_position(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    """監督宛てでも、API再試行の通知や旧版のrunの印など終了でない行では起こさない。  pyfltr: allow-comment"""
+    supervisor, orchestrator = _started(tmp_path, ops)
+    recipient = supervisor.supervisor_id
+    ops.seq = 3
+    ops.entries += [
+        {
+            "seq": 1,
+            "keys": ["api-retry:worker:2026-12-06T00:00:00Z"],
+            "recipient": recipient,
+            "row": {"session_id": "worker", "status": "running"},
+        },
+        {
+            "seq": 2,
+            "keys": ["legacy-run:root.json/run-1:worker", "legacy-run:root.json/run-1"],
+            "recipient": recipient,
+            "row": {"session_id": "worker", "status": "running", "legacy_run": "root.json/run-1"},
+        },
+        {"seq": 3, "keys": ["legacy-run:root.json/run-2"], "recipient": recipient, "row": {"legacy_run": "root.json/run-2"}},
+    ]
+    ops.status[orchestrator] = "completed"
+    supervisor.step(NOW + 10, "gen-1")
+    assert not ops.sent and not supervisor.state.pending
+    assert supervisor.state.ingested == 3
+
+
+def test_turn_ends_with_notices_and_legacy_turn_ends_are_kept(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    supervisor, orchestrator = _started(tmp_path, ops)
+    recipient = supervisor.supervisor_id
+    ops.seq = 2
+    ops.entries += [
+        {
+            "seq": 1,
+            "keys": ["end:worker-a:4:turn-4", "notice:worker-a:n-1"],
+            "recipient": recipient,
+            "row": {"session_id": "worker-a", "status": "completed"},
+        },
+        {
+            "seq": 2,
+            "keys": ["legacy-run:root.json/run-1:worker-b", "legacy-run:root.json/run-1"],
+            "recipient": recipient,
+            "row": {"session_id": "worker-b", "status": "failed", "legacy_run": "root.json/run-1"},
+        },
+    ]
+    ops.status[orchestrator] = "completed"
+    supervisor.step(NOW + 10, "gen-1")
+    assert [_ids(text) for _, text in ops.sent] == [["end-1", "end-2"]]
 
 
 def test_a_restarted_supervisor_neither_loses_nor_repeats(tmp_path: pathlib.Path, ops: FakeOps) -> None:
