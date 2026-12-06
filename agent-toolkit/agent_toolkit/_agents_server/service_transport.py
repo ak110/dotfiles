@@ -12,7 +12,7 @@ import select
 import socket
 import struct
 import threading
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Mapping
 from multiprocessing import connection
 from typing import TYPE_CHECKING, Any
 
@@ -248,7 +248,7 @@ def connect(address: str, expected_process: str) -> Generator[connection.Connect
         yield peer
 
 
-def send(peer: connection.Connection, payload: dict[str, Any]) -> None:
+def send(peer: connection.Connection, payload: Mapping[str, Any]) -> None:
     peer.send_bytes(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
 
 

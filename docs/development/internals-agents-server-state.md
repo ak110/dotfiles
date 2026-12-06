@@ -59,6 +59,8 @@ Windowsの管理領域は、通常権限では`services/agents-server-standard`�
 直下の`*.json`は世代の記録だけに使うため、この索引は下位のディレクトリへ置き、壊れた索引は再計算した結果で置き換える。
 認証値はIPCの非永続context内だけで扱い、世代登録・ログ・再開情報へ保存しない。
 Linuxは相互UID、Windowsは現在SIDのDACL・remote拒否とpeer PID世代で相手を認証する。
+管理サービスと転送・接続プロセスの間の制御メッセージ（`service_transport.send`）と、資源のイベント列（`ResourceBroker.emit`）の種類と形は`service_wire.py`が定義し、依頼・応答・発生通知の分類を同モジュールのdocstringに記録する。
+発行側と消費側は種類名を直接書かずに同モジュールを参照するため、`service_wire.`で検索すれば両端を列挙できる。
 所有移譲と初回旧stdioの限界は`docs/development/design-agents-server-service.md`に記録する。
 
 ## 判定を確定する前に確認すること

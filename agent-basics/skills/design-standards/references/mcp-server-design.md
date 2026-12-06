@@ -15,8 +15,8 @@ MCP仕様は現行のバージョン`2026-07-28`を対象とし、使うSDKが�
 
 - 仕様: [Tools](https://modelcontextprotocol.io/specification/2026-07-28/server/tools)、[Schema Reference](https://modelcontextprotocol.io/specification/2026-07-28/schema)、[Resources](https://modelcontextprotocol.io/specification/2026-07-28/server/resources)、[Prompts](https://modelcontextprotocol.io/specification/2026-07-28/server/prompts)、[Transports](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports)
 - 開発元の推奨: [MCP Security Best Practices](https://modelcontextprotocol.io/docs/2026-07-28/tutorials/security/security_best_practices)、[Anthropic: Writing effective tools for agents](https://www.anthropic.com/engineering/writing-tools-for-agents)
-- 公式プラグイン`mcp-server-dev`の`build-mcp-server/references/`: [tool-design](https://github.com/anthropics/claude-plugins-official/blob/main/plugins/mcp-server-dev/skills/build-mcp-server/references/tool-design.md)（説明・注釈・構造化出力）、[server-capabilities](https://github.com/anthropics/claude-plugins-official/blob/main/plugins/mcp-server-dev/skills/build-mcp-server/references/server-capabilities.md)（進捗通知・中断・elicitation・sampling）
-- 同じ配下のリモートHTTPサーバーと配備の資料: [auth](https://github.com/anthropics/claude-plugins-official/blob/main/plugins/mcp-server-dev/skills/build-mcp-server/references/auth.md)、[remote-http-scaffold](https://github.com/anthropics/claude-plugins-official/blob/main/plugins/mcp-server-dev/skills/build-mcp-server/references/remote-http-scaffold.md)、[deploy-cloudflare-workers](https://github.com/anthropics/claude-plugins-official/blob/main/plugins/mcp-server-dev/skills/build-mcp-server/references/deploy-cloudflare-workers.md)
+- 公式プラグイン`mcp-server-dev`の`build-mcp-server/references/`配下: tool-design（説明・注釈・構造化出力）、server-capabilities（進捗通知・中断・elicitation・sampling）
+- 同じ配下のリモートHTTPと配備の資料: auth、remote-http-scaffold、deploy-cloudflare-workers
 - 採用する時だけ読む`mcp-server-dev`のスキル: `build-mcpb`（実行環境を同梱した配布形式）、`build-mcp-app`（チャット画面内に表示するUI）
 - ホスト固有: [Anthropic: Introducing advanced tool use](https://www.anthropic.com/engineering/advanced-tool-use)（Claude Developer PlatformのBeta機能）、[Claude Code: Connect Claude Code to tools via MCP](https://code.claude.com/docs/en/mcp)
 
@@ -35,7 +35,7 @@ MCP仕様は現行のバージョン`2026-07-28`を対象とし、使うSDKが�
 - `ToolAnnotations`はクライアントへのヒントで認可と入力検証の代わりにならないため、読み取り専用や非破壊の性質はサーバーの処理で保証する。
 - stdioトランスポートでは標準出力をMCPメッセージだけに使い、ログは標準エラー出力へ出し、外部コマンドを実行するサーバーは子プロセスの標準出力を取り込むか切り離す。
 - Streamable HTTPでは全ての接続で`Origin`ヘッダーを検証し、ローカルのサーバーはlocalhostだけで待ち受けて全ての接続を認証し（後者は仕様の推奨）、認可情報やトークンを扱う設計はSecurity Best Practicesの攻撃手法と対策で確かめる。
-- Toolsはモデルが呼ぶ操作、Resourcesはホストがコンテキストへ取り込む参照情報、Promptsはユーザーが選んで呼ぶ定型のプロンプトであり、モデルが能動的に選ぶ必要の無い静的な資料や定型文はToolにせずにおく。
+- Toolsはモデルが呼ぶ操作、Resourcesはホストがコンテキストへ取り込む参照情報、Promptsはユーザーが選んで呼ぶ定型のプロンプトであり、モデルが能動的に選ぶ必要の無い静的な資料や定型文はToolにしない。
 
 ## 設計の推奨
 
@@ -49,10 +49,10 @@ MCP仕様は現行のバージョン`2026-07-28`を対象とし、使うSDKが�
 
 ### ツール注釈
 
-`ToolAnnotations`で副作用をホストへ伝え、全てのツールに表示名`title`を付ける（ホストは注釈を自動承認、確認の表示、再試行の判断に使う）。
+`ToolAnnotations`で副作用をホストへ伝え（ホストは自動承認、確認の表示、再試行の判断に使う）、全てのツールに表示名`title`を付ける。
 環境を変えないツールに`readOnlyHint: true`を付ける。
-読み取り専用でないツールのうち、追加だけを行うもの（新規作成、追送など）に`destructiveHint: false`、削除・上書き・中断を伴うものに`destructiveHint: true`を付ける（仕様では、読み取り専用でないツールで省略すると`true`として扱う）。
-同じ引数で繰り返し呼んでも2回目以降が環境へ追加の効果を与えない、読み取り専用でないツールに`idempotentHint: true`を付ける。
+読み取り専用でないツールは、追加だけを行うもの（新規作成、追送など）に`destructiveHint: false`、削除・上書き・中断を伴うものに`destructiveHint: true`を付ける（省略すると`true`扱い）。
+同じ引数の2回目以降が環境へ追加の効果を与えないものには`idempotentHint: true`を付ける。
 
 ### 発見と説明
 
@@ -76,8 +76,8 @@ server instructionsにはサーバーの機能の全体像とツールを探し�
 
 ### 大規模なツール群
 
-ツールの定義数や中間結果の量がコンテキストを圧迫する環境では、ホストの動的なツール検索・遅延読込と、コード実行によるツール呼び出しと中間結果の集約を、削減できる呼び出しの費用と増える工程の費用で比べて採否を決める。
-これらはClaude Developer Platformなどの機能であり、サーバー側はツール検索で当たるようにツール名、説明文、instructionsを整える。
+ツールの定義数や中間結果がコンテキストを圧迫する環境では、ホストの動的なツール検索・遅延読込と、コード実行による呼び出しと中間結果の集約（Claude Developer Platformなどの機能）を、削減できる呼び出しの費用と増える工程の費用で比べる。
+サーバー側はツール検索で当たるツール名、説明文、instructionsにする。
 
 ### 評価
 

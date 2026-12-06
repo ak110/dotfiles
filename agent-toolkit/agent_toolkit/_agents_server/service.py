@@ -33,6 +33,7 @@ from agent_toolkit._agents_server import (
     service_owner_lookup,
     service_rpc,
     service_transport,
+    service_wire,
 )
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.service_context import ServiceManagers
@@ -91,7 +92,7 @@ class _ReceiveStream(ObjectReceiveStream[SessionMessage | Exception]):
                 payload = await self._peer.call(service_transport.receive)
             except EOFError:
                 raise anyio.EndOfStream from None
-            if payload.get("kind") != "redirect_ack":
+            if service_wire.kind(payload) != service_wire.REDIRECT_ACK_KIND:
                 break
             if not self._state.redirect_requested:
                 raise ValueError("未要求の接続切替ACKです")
@@ -122,7 +123,7 @@ class _SendStream(ObjectSendStream[SessionMessage]):
 
     async def redirect(self, target: dict) -> None:
         async with self._lock:
-            await self._peer.call(service_transport.send, {"kind": "redirect", "target": target})
+            await self._peer.call(service_transport.send, service_wire.redirect(target))
 
     async def aclose(self) -> None:
         await self._peer.close()
@@ -171,9 +172,9 @@ async def serve_peer(
     try:
         peer_pid = service_transport.authenticate(peer, server=True)
         payload = await owned.call(service_transport.receive)
-        if recovery_only and (payload.get("kind"), payload.get("operation")) != ("rpc", "recover_owner"):
+        if recovery_only and (service_wire.kind(payload), payload.get("operation")) != (service_wire.RPC, "recover_owner"):
             return
-        if payload.get("kind") == "rpc":
+        if service_wire.kind(payload) == service_wire.RPC:
             workload.ingress_events += 1
             peer_state.pending.discard("handshake")
             peer_state.pending.add("rpc")
@@ -196,7 +197,7 @@ async def serve_peer(
         if caller_directory.resolve() != directory.resolve():
             raise PermissionError("異なる状態領域の要求を同じ管理サービスへ渡せません")
         with runtime_environment.bind(caller):
-            await owned.call(service_transport.send, {"ready": True, "protocol": 1})
+            await owned.call(service_transport.send, service_wire.READY)
             peer_state.pending.discard("handshake")
             peer_state.sender = _SendStream(owned, peer_state)
 
@@ -258,7 +259,7 @@ async def serve_peer(
 
 async def _rpc(
     peer: service_transport.AsyncPeer,
-    payload: dict[str, Any],
+    payload: service_wire.RpcRequest,
     resources: ResourceBroker,
     registry: RegistryForwarder,
     projections: ProjectionHub,
@@ -337,7 +338,7 @@ async def _rpc(
             raise ValueError("未対応の管理サービス内部操作")
         else:
             result = await operations[operation](**arguments)
-        response = {"result": result}
+        response: service_wire.RpcReply = {"result": result}
     except service_rpc.RequestNotSentError as error:
         response = {"error": str(error), "category": "not_sent", "next_action": error.next_action}
     except service_rpc.HandoverDeferred as error:
