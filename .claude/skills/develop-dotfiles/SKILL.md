@@ -19,7 +19,7 @@ description: >
 
 | 作業・条件 | 読む資料 |
 | --- | --- |
-| 専用worktree・回収予定の検証用複製・miseの状態ディレクトリを準備する、専用worktreeの変更を`atk`で動かす | `.claude/skills/develop-dotfiles/references/worktree.md` |
+| worktreeでのmise・uv・atkの動作と環境変数を確認する | `.claude/skills/develop-dotfiles/references/worktree.md` |
 | `make update`・`make update-actions`を実行の候補にする | `.claude/skills/develop-dotfiles/references/dependency-update.md`、更新後の検証は`.claude/skills/develop-dotfiles/references/verification.md`「変更範囲の検証の値」 |
 | テストを追加・変更・レビューする | `.claude/skills/develop-dotfiles/references/verification.md`「テスト配置」、`.claude/skills/develop-dotfiles/references/verification-execution.md`「テストとCIの所要基準」 |
 | 変更を検証する（対象の選定、pyfltr・pytest・`make test`・`make format`の実行） | `.claude/skills/develop-dotfiles/references/verification.md`「変更範囲の検証の値」、`.claude/skills/develop-dotfiles/references/verification-execution.md`「検証コマンドの実行」 |
@@ -27,7 +27,7 @@ description: >
 | 統合の最終検証（変更ファイルのlintと直接importする試験）、公開前・push前の検証、ローカルの`make test`が実行しないCIジョブの確認、Windowsの更新を最後まで試す | `.claude/skills/develop-dotfiles/references/verification-publishing.md`（全節） |
 | テストやCIの結果を成功時も含めて判定する | `.claude/skills/develop-dotfiles/references/verification-execution.md`「テストとCIの所要基準」 |
 | `agent-doc-tone`の報告へ対処する | `.claude/skills/develop-dotfiles/references/verification-values-tone.md` |
-| 画面を実描画で確認する、ブラウザーUI・ブラウザー経由のサーバー処理・静的ファイル・実ブラウザーテストを変える、ブラウザーとPowerShellの初期環境を準備する | `.claude/skills/develop-dotfiles/references/browser.md` |
+| 実ブラウザーで確認する操作の試験・起動例・証拠を探す | `.claude/skills/develop-dotfiles/references/browser.md` |
 | `atk`のCLIの変更を、commit前に実プロセスで動かして確かめる | `.claude/skills/verify/SKILL.md` |
 | Claude Code・Codex本体のバイナリを検索する | `.claude/skills/develop-dotfiles/references/host-binaries.md` |
 | commitのtypeを判定する | `docs/development/commit-types.md`（判定例） |
@@ -86,3 +86,50 @@ WIの選定はprocess-wiが担う。
 
 共通のメッセージ方針を変える時は、エージェント向けの方針とGit入力時の案内の両方へ反映する。
 原本と配布先の対応は `.claude/skills/develop-dotfiles/references/commit-message.md` にある。
+
+## atk serveの画面と実ブラウザー
+
+- 端末ごとの比較・編集は1端末1行にし、端末の切替ドロップダウンで代用しない。
+  一覧絞り込み、狭幅での移動、作成先を1つ選ぶ入力は端末別の比較と区別する。
+  CLIと画面の表示値と表示条件をそろえ、件数・状態・案内は操作する対象の近くに置く。
+  取得失敗では影響する対象と取れる操作を示す。
+- WIファイル名だけを太字にせず、詳細題名は本文以上のサイズにし、狭幅の折り返しで状態や閉じる操作を覆わない。
+  同じ役割の部品は既存の配置・余白・文字階層を使い、実装前とユーザビリティレビューで通常幅・狭幅を同種画面と比べる。
+- UI・ブラウザー経由のサーバー処理・静的資産・実ブラウザーテストを変えたら、 `make test-browser` と同条件で影響操作を確かめる。
+  試験の対応と起動例は `.claude/skills/develop-dotfiles/references/browser.md` にある。
+  代表操作をテストの入力とassertionへ対応付け、表示と最終の保存結果を区別して検収する。
+  レーンではブラウザー受入の手順を使い、全量と統合の判定はCIの `browser-e2e` に任せる。
+  システム依存がなければ端末所有者に導入を任せ、不足と未実施の検証を報告する。
+- 手動描画は空の一時領域と空きポートで前景起動し、importの前にホームと状態を隔離する。
+  WI・索引・計画・セッション記録とキャッシュ・計測ログの実体を確かめ、領域外のパスや実リモートを拒否する。
+  CLIでは本番と同じ設定解決で現行・旧形式の設定も一時領域に閉じる。
+  Web Pushとホストを操作する週次処理を起動せず、試験アプリでは合成データと代替操作を使う。
+  時刻表示を変えたら資料のように前日・日付またぎ・冷却を含むデータで確かめる。
+  描画はブラウザーツールか既存のPlaywrightで観測し、終了と回収はrun-commandsで行う。
+- 失敗時はpytest末尾かCI job要約の「ブラウザー試験の失敗」から初回失敗箇所と証拠の所在を読み、 `failure.txt` と `*-trace.zip` で操作を調べる。
+
+## 文書の語調の診断
+
+`agent-doc-tone` の報告では `.claude/skills/develop-dotfiles/references/verification-values-tone.md` の終了状態と閾値を参照し、指示語を対象が分かる語へ変え、不要な否定を肯定形へ直す。
+明確な禁止、専門用語、正式名称、引用、検出データと保存形式名は用途を区別して保つ。
+
+## 作業ツリーの準備
+
+1. 恒久環境と回収する検証用の環境を分ける。
+   試行用worktreeはrun-commandsで所有と回収条件を登録し、裸の `git worktree add` や通常のファイルコピーで代用しない。
+   回収予定の領域はローカル依存の同期だけを行い、CLI導入、bootstrap、Git hook・テンプレート変更は恒久環境に限る。
+   Windowsの実更新の検証は公開前検証のWindowsの手順を選ぶ。
+2. 複製元と異なる `mise.toml` や専用状態領域を使う場合は、作成者が検証前に設定の絶対パスを `mise trust` へ渡す。
+   linked worktreeは元checkoutのルートの設定、複製なら複製先を指定する。
+   専用状態領域の利用・信頼登録が許可されなければmiseが要る検証を未実施とし、許可される時は検証にも同じ環境変数を渡す。
+   既存登録を上書きする `MISE_TRUSTED_CONFIG_PATHS` は使わない。
+3. 信頼登録後にルートの `make sync` を使い、専用のルート `.venv` を `uv.lock` と `.python-version` に合わせる。
+   `agent-toolkit/` には別の仮想環境を作らず、miseのツール・shimは別に用意する。
+   PyPIの名前解決に失敗し、許可されたローカルキャッシュが使える時だけ `UV_OFFLINE=1 make sync` を試し、後続のuvにも同じ値を渡す。
+   キャッシュ不足・同期不可なら依存する検証を未実施とする。
+   Makeの外からuvを起動する時も専用環境を確認する。
+4. 変更した `atk` を動かす担当とその委譲先・入れ子の操作へ、対象worktreeの `agent-toolkit/scripts/atk` の絶対パスを渡す。
+   `info` のrootを対象に照合し、 `agents_server` を直接動かす時は親子とも通常の世代登録簿と分ける。
+   実装の解決順と分離に使う環境変数は `.claude/skills/develop-dotfiles/references/worktree.md` にある。
+5. プロセス終了後にrun-commandsの `finish` で回収し、空の領域を削除する。
+   無視対象の生成物は一緒に捨て、変更・合成コミットを捨てる時だけ `--discard` を使い、保持理由を解消して再実行する。
