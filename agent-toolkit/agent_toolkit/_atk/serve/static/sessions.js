@@ -209,7 +209,7 @@ function renderSessions() {
   document.getElementById("sessions-restart-search").hidden = !searchInterrupted;
   if (fullTextStatus) empty.hidden = true;
   empty.querySelector("p").textContent = sessions.length === 0
-    ? "ユーザーの発話を含むセッション記録はまだありません。発話が保存された記録は自動で一覧へ加わります。"
+    ? "ユーザーの発話を含むセッション記録はまだありません。"
     : "一致するセッションはありません。";
   empty.querySelector("button").hidden = !queryText;
   document.getElementById("sessions-sentinel").hidden = rows.length <= visibleLimit;

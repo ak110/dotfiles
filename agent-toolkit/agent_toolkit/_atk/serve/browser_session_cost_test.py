@@ -21,7 +21,6 @@ from agent_toolkit._atk.serve.browser_support_test import (  # noqa: F401  # pyl
     _wait_screen_requests_consumed,
     _write_entries,
 )
-from agent_toolkit._common.model_pricing import PRICE_DATE
 
 pytestmark = [pytest.mark.browser]
 
@@ -122,7 +121,7 @@ async def test_parent_child_and_delegate_cost_scope(screen_harness: _ScreenHarne
     await page.goto(harness.base_url + "/sessions")
     await page.locator('#sessions .session-item[data-engine="claude"]').first.click()
     await playwright.async_api.expect(page.locator("#detail-usage")).to_contain_text("$3.0007 USD")
-    await playwright.async_api.expect(page.locator("#session-record-meta")).to_contain_text(f"料金表基準日: {PRICE_DATE}")
+    await playwright.async_api.expect(page.locator("#session-record-meta")).not_to_contain_text("料金表基準日")
     await playwright.async_api.expect(page.locator("#session-record-meta")).to_contain_text("子孫を含む")
     await page.locator("#detail .subagents > summary").click()
     await page.locator("#detail .subagent-item").first.click()

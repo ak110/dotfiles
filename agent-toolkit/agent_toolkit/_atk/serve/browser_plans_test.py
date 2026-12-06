@@ -146,9 +146,7 @@ async def test_selecting_deleted_plan_refreshes_list(screen_harness: _ScreenHarn
     await item.click()
 
     preview = page.locator("#preview")
-    await playwright.async_api.expect(preview.get_by_role("status")).to_contain_text(
-        "選択した処理対象WI一覧は見つかりません。一覧を更新しました。"
-    )
+    await playwright.async_api.expect(preview.get_by_role("status")).to_contain_text("選択した処理対象WI一覧は見つかりません。")
     await playwright.async_api.expect(preview.get_by_role("status")).to_contain_text("処理対象WI一覧 / browser-test /")
     await playwright.async_api.expect(preview.get_by_role("status")).to_contain_text("plan.md")
     await playwright.async_api.expect(preview.get_by_role("button", name="再読み込み")).to_have_count(0)
@@ -172,7 +170,7 @@ async def test_deleted_plan_status_remains_visible_while_choosing_next_on_mobile
 
     harness.plan_path.unlink()
     await first.click()
-    message = "選択した処理対象WI一覧は見つかりません。一覧を更新しました。"
+    message = "選択した処理対象WI一覧は見つかりません。"
     await playwright.async_api.expect(page.locator("#plans-sidebar")).to_be_visible()
     await playwright.async_api.expect(page.locator("#plans-app main")).to_be_hidden()
 

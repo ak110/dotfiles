@@ -74,7 +74,7 @@ async def test_post_approval_fixed_choices_show_saved_state(
         await detail.locator("#answer-input").fill(choice + addition)
     await detail.get_by_role("button", name="回答を保存").click()
     await playwright.async_api.expect(detail).to_be_hidden()
-    message = "採用済み（adopted）へ移しました。" if saved_state == "adopted" else "へ回答しました。"
+    message = "採用済みへ移しました。" if saved_state == "adopted" else "へ回答しました。"
     await playwright.async_api.expect(page.get_by_role("status").filter(has_text=message)).to_be_visible()
     assert wi_entries.entry_state_of(_entry_path(harness.root, filename)) == saved_state
     saved = (_entry_path(harness.root, filename)).read_text(encoding="utf-8")
@@ -145,7 +145,6 @@ async def test_answer_change_terminal_edit_and_identifier_surfaces(browser_harne
     await page.locator("#state-filter").select_option("all")
     await page.locator('.entry-select[data-key="adopted.md"]').click()
     await playwright.async_api.expect(detail.locator("#detail-state")).to_have_text("adopted")
-    await playwright.async_api.expect(detail.locator("#readonly-notice")).to_be_hidden()
     await detail.locator("#edit-button").click()
     editor = detail.locator("#edit-content")
     original = await editor.input_value()
@@ -195,7 +194,6 @@ async def test_hold_and_rejected_details_offer_recovery_operations(browser_harne
     await page.keyboard.press("Escape")
 
     await page.locator('.entry-select[data-key="rejected.md"]').click()
-    await playwright.async_api.expect(detail.locator("#readonly-notice")).to_be_hidden()
     await playwright.async_api.expect(detail.get_by_role("button", name="inboxへ戻す", exact=True)).to_be_visible()
     await playwright.async_api.expect(detail.locator("#hold-button")).to_be_visible()
 

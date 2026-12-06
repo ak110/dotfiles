@@ -134,7 +134,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
         time.title = full;
         time.setAttribute("aria-label", full);
       }
-    } else time.textContent = "時刻なし";
+    }
     summary.append(kind, time);
     if (block.dataset.exclusiveEvent) {
       summary.addEventListener("click", event => {
@@ -221,8 +221,6 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
       }
     } else if (event.detail !== null && event.detail !== undefined) {
       body.textContent = JSON.stringify(event.detail, null, 2);
-    } else {
-      appendUnavailable(body, "本文は記録に含まれていません");
     }
     block.append(body);
     decorateWiReferences(body);
@@ -256,10 +254,6 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
         item.addEventListener("click", () => openSession(detail.host, "claude", subagent.path, [...parentTrail, selected]));
       } else {
         item.disabled = true;
-        const status = document.createElement("span");
-        status.className = "secondary-text";
-        status.textContent = "記録なし";
-        item.append(status);
       }
       container.append(item);
       decorateWiReferences(description, {beforeLink: () => {
@@ -267,8 +261,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
         row.className = "subagent-reference-row";
         item.before(row);
         row.append(item, description);
-        item.setAttribute("aria-label", [type.textContent, description.textContent, !subagent.path && "記録なし"]
-          .filter(Boolean).join(" "));
+        item.setAttribute("aria-label", [type.textContent, description.textContent].filter(Boolean).join(" "));
       }});
     }
     return container;
@@ -329,7 +322,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     detailUsageEl.textContent = costText(cost, Boolean(detail.cost_pending));
     detailPricingEl.hidden = !cost;
     detailPricingEl.textContent = cost
-      ? `推定費用（API料金換算）: ${cost.own ? "この記録" : "子孫を含む"} / 料金表基準日: ${cost.pricing?.as_of || "取得不能"}`
+      ? `推定費用（API料金換算）: ${cost.own ? "この記録" : "子孫を含む"}`
       : "";
   }
 
@@ -423,13 +416,9 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
       if (!source) return [];
       const event = {...source, text: row.text};
       if (row.rank === 1) {
-        event.conversationLabel = source.kind === "user" || source.kind === "injected" ? "委譲元からの依頼" :
-          row.text ? "委譲先の最終発話" : "委譲先の発話未観測";
-        if (!row.text) {
-          event.kind = "injected";
-          delete event.detail;
-          delete event.html;
-        }
+        const request = source.kind === "user" || source.kind === "injected";
+        if (!request && !row.text) return [];
+        event.conversationLabel = request ? "委譲元からの依頼" : "委譲先の最終発話";
       } else if (row.rank === 3) {
         event.conversationLabel = row.label.replace(/^- /u, "").replace(/ record:\d+/u, "").replace(/: $/u, "");
       }
@@ -567,7 +556,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     if (detail.omitted_bytes > 0) {
       const note = document.createElement("p");
       note.className = "session-warning notice notice-warning";
-      note.textContent = `先頭の${detail.omitted_bytes.toLocaleString()}バイトを省略し、最新の記録を表示しています。` +
+      note.textContent = "記録の先頭を省略し、最新の記録を表示しています。" +
         "行番号は表示範囲内の番号です。使用量・推定費用は一部のみです。";
       detailEl.append(note);
     }
@@ -583,13 +572,9 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     }
 
     if (detail.broken_lines > 0) {
-      const broken = document.createElement("details");
+      const broken = document.createElement("p");
       broken.className = "session-warning secondary-text";
-      const summary = document.createElement("summary");
-      summary.textContent = `解析できない行が${detail.broken_lines}件あります`;
-      const note = document.createElement("p");
-      note.textContent = sessionDiagnostic(detail, "該当する行は記録本文に表示していません。");
-      broken.append(summary, note);
+      broken.textContent = `解析できない行が${detail.broken_lines}件あります`;
       detailEl.append(broken);
     }
 
