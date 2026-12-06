@@ -7,10 +7,11 @@ PSScriptAnalyzerが導入されている環境では、診断が対象バージ�
 
 ## 改行と文字コード
 
-- `.ps1`はCRLFとBOMを要するため、既存のファイルは`Edit`で編集する（`agent-basics:coding-standards/references/encoding.md`「書込ツールの改行・BOM保全」）。
-- `.gitattributes`で`*.ps1 text eol=crlf`を指定する。
-- 非ASCII文字を含むスクリプトはBOM付きのUTF-8で保存する（`PSUseBOMForUnicodeEncodedFile`）。
+- `.ps1`の改行とBOMは、対応するランタイム、配布先、リポジトリの属性（`.gitattributes`）から決め、既存のファイルの形式だけで決めない。
+  改行をCRLFにそろえる時は`.gitattributes`で`*.ps1 text eol=crlf`を指定する。
+- Windows PowerShell 5.1で動かす非ASCII文字を含むスクリプトはBOM付きのUTF-8で保存する（`PSUseBOMForUnicodeEncodedFile`）。
   Windows PowerShell 5.1は、BOMの無いファイルをANSIコードページで読む。
+- 編集ツールは、決めた改行とBOMを保てるものを選ぶ（`agent-basics:coding-standards/references/encoding.md`「書込ツールの改行・BOM保全」）。
 
 ## 基本スタイル
 
