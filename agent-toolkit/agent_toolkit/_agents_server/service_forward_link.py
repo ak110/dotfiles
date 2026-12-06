@@ -196,7 +196,7 @@ class Forwarder:
             try:
                 if not self._watch_once():
                     return
-            except Exception as error:  # pylint: disable=broad-exception-caught
+            except Exception as error:  # noqa: BLE001  # watchdogの失敗を診断へ記録する
                 self.diagnostics.record("watchdog_failed", error)
 
     def _watch_once(self) -> bool:
@@ -280,7 +280,7 @@ class Forwarder:
                         return
             if buffered.strip():
                 raise ValueError("MCPの最終メッセージが改行で終了していません")
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001  # 入力ループの境界。失敗を保持して後始末へ渡す
             self.failure = error
         finally:
             with self.condition:
@@ -315,7 +315,7 @@ class Forwarder:
             return
         try:
             self._dispatch(message)
-        except Exception as error:  # pylint: disable=broad-exception-caught
+        except Exception as error:  # noqa: BLE001  # 要求ごとの失敗を応答へ変換する
             self._fail_request(message, error)
 
     def _fail_request(self, message: dict, error: Exception, *, sent: bool = False) -> None:
@@ -438,7 +438,7 @@ class Forwarder:
             for message, already_replied in messages:
                 try:
                     self._send(message, already_replied=already_replied)
-                except Exception as error:  # pylint: disable=broad-exception-caught
+                except Exception as error:  # noqa: BLE001  # 要求ごとの失敗を応答へ変換する
                     self._fail_request(message, error)
         finally:
             with self.condition:

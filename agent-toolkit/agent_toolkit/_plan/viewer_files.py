@@ -89,7 +89,7 @@ def explicit_root_spec(root: str | pathlib.Path) -> RootSpec:
 def _private_notes_result() -> tuple[pathlib.Path | None, str | None]:
     try:
         value = _private_notes.default_private_notes()
-    except Exception as error:  # pylint: disable=broad-exception-caught
+    except Exception as error:  # noqa: BLE001  # 取得失敗を警告として呼び出し元へ返す
         warning = f"private_notesの取得に失敗しました: {error}"
         logger.warning("%s。旧rootを継続します", warning)
         return None, warning

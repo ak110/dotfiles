@@ -56,7 +56,7 @@ def _run_in_terminal(timeout: float | None, input_text: str | None) -> tuple[int
 
                     overrides.enter_context(mock.patch.object(update_dotfiles.subprocess, "Popen", ReadyPopen))
                 returncode = update_dotfiles.run_git_pull(1, 4, timeout=timeout)  # noqa: SLF001  # pylint: disable=protected-access
-        except Exception:  # pylint: disable=broad-exception-caught
+        except Exception:  # noqa: BLE001  # 子プロセスの境界。トレースを出力して終了コードへ変換する
             traceback.print_exc()
         finally:
             sys.stdout.flush()

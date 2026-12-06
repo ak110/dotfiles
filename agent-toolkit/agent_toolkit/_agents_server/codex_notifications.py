@@ -506,7 +506,7 @@ class CodexNotificationsMixin:
             await client.request("turn/interrupt", {"threadId": session_id, "turnId": turn_id})
         except JsonRpcResponseError as exc:
             await self._handle_interrupt_response_error(session_id, turn_id, exc)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  # クライアント失敗の処理へ渡す
             await self._handle_client_failure(exc, client)
 
     async def _handle_interrupt_response_error(

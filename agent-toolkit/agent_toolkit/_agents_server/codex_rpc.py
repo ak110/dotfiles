@@ -362,7 +362,7 @@ class JsonRpcProcess:
                     await self._dispatch_stdout_line(raw_line)
         except asyncio.CancelledError:
             raise
-        except BaseException as exc:
+        except BaseException as exc:  # noqa: BLE001  # 読取taskの境界。失敗を保持して停止処理へ渡す
             self._reader_failure = exc
             self._failure_task = asyncio.create_task(self._finish_read_failure(exc))
 
@@ -370,7 +370,7 @@ class JsonRpcProcess:
         """読取taskの外で停止を待ち、停止を確かめられなければ失敗報告にその理由を含める。"""
         try:
             residual = await self.close()
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001  # 停止の失敗を記録し、報告へ含める
             _LOG.exception("出力を読めなくなったCodex App Serverを停止できません")
             residual = [f"停止処理の失敗: {error!r}"]
         reported = exc if not residual else AppServerError(f"{exc}; App Serverの停止を確認できない対象: {'; '.join(residual)}")

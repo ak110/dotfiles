@@ -500,7 +500,7 @@ def register_session_routes(
             detail = await serve_sessions.session_detail(context, engine, host, path)
         except serve_sessions.SessionNotFoundError as error:
             raise FileNotFoundError(str(error)) from error
-        except Exception as error:  # noqa: BLE001
+        except Exception as error:  # noqa: BLE001  # 失敗を読取エラーの応答へ変換する
             return read_error_response(error)
         return json_no_store(with_assistant_html(detail))
 

@@ -135,7 +135,7 @@ def _discard_unused(saved: pathlib.Path, discard_directory: Callable[[pathlib.Pa
         saved.unlink()
         if discard_directory is not None:
             discard_directory(saved.parent)
-    except Exception:  # noqa: BLE001  # 保存先は保持期限後の掃引で回収する
+    except Exception:  # noqa: BLE001, S110  # 保存先は保持期限後の掃引で回収する
         pass
 
 

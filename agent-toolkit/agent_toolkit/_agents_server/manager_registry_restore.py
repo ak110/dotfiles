@@ -236,7 +236,7 @@ class ManagerRegistryRestore(responses.ManagerResponses):
                 return
             try:
                 turns = await backends.turn_history(self._backend(info.engine)).read_thread_turns(session_id)
-            except Exception as exc:  # pylint: disable=broad-exception-caught
+            except Exception as exc:  # noqa: BLE001  # 引き取りを見送り、警告に残す。次回に再確認する
                 _LOG.warning("orphaned_session_takeover_skipped session_id=%s reason=%s", session_id, exc)
                 return
             status = _terminal_turn_status(turns, info.turn_id)

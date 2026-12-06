@@ -166,7 +166,7 @@ class ManagerResume(manager_registry.ManagerRegistry):
         async def deliver() -> None:
             try:
                 delivery = await self._send_with_resources(session, prompt, child_delivery=attempt)
-            except Exception as error:
+            except Exception as error:  # noqa: BLE001  # 失敗を配送記録へ保持する
                 attempt.cause = attempt.cause or child_delivery_error(error)
                 if attempt.outcome == "sent" and not attempt.settled:
                     attempt.outcome = "unconfirmed"
@@ -238,7 +238,7 @@ class ManagerResume(manager_registry.ManagerRegistry):
                 if owns_recovery():
                     session.result_contract_recovery_consumed = False
                 raise
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001  # 回復入力の失敗をsessionのerrorへ記録する
                 if not owns_recovery():
                     return
                 session.clear_hold()
@@ -269,7 +269,7 @@ class ManagerResume(manager_registry.ManagerRegistry):
             assert pending is not None
             try:
                 await self._send_with_resources(session, wrap_delivery_body(codex_providers.CONTINUE_PROMPT))
-            except Exception:
+            except Exception:  # noqa: BLE001  # 送信失敗時は保留していた結果へ戻す
                 session.clear_hold()
                 session.status = pending["status"]
                 session.agent_message = pending["agent_message"]
@@ -421,7 +421,7 @@ class ManagerResume(manager_registry.ManagerRegistry):
                     if repair_message:
                         session.codex_self_message_repair_consumed = False
                     return
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001  # 失敗をsessionのerrorへ記録する
                 session.clear_hold()
                 session.live_child_session_ids.clear()
                 session.status = "failed"
@@ -477,7 +477,7 @@ class ManagerResume(manager_registry.ManagerRegistry):
                     api_env_file=session.claude_api_env_file,
                     existing_session=session,
                 )
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001  # 失敗をsessionのerrorへ記録する
                 session.clear_hold()
                 session.status = pending["status"]
                 session.agent_message = pending["agent_message"]
@@ -501,7 +501,7 @@ class ManagerResume(manager_registry.ManagerRegistry):
         finalize_pending_result(session, touch=False, keep_resume_chain=True)
         try:
             delivery = await self._send_with_resources(session, prompt)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  # 失敗をsessionのerrorへ記録する
             clear_overload_resume(session)
             session.status = pending_result["status"]
             session.agent_message = pending_result["agent_message"]
@@ -532,7 +532,7 @@ class ManagerResume(manager_registry.ManagerRegistry):
         finalize_pending_result(session, touch=False, keep_resume_chain=True)
         try:
             delivery = await self._send_with_resources(session, prompt)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  # 失敗をsessionのerrorへ記録する
             clear_usage_limit_wait(session)
             session.status = pending_result["status"]
             session.agent_message = pending_result["agent_message"]

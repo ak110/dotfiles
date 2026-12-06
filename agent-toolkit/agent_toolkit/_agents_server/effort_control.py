@@ -96,7 +96,7 @@ async def _process_session(
             if warning is not None:
                 raise OSError(f"effort変更後の登録を保存できない: {warning}")
             await session.drain_registration()
-        except Exception as error:  # pylint: disable=broad-exception-caught
+        except Exception as error:  # noqa: BLE001  # 失敗を要求の応答へ記録する
             response["error"] = str(error)
             response["next_action"] = "atk agents showで対象と現在値を確認し、受理段が不明なら親へモデルの対応確認を依頼する"
         if session is not None:
@@ -125,7 +125,7 @@ async def resume_changed(
                 result = await send(session, body)
             if result.get("delivery") not in {"reply_started", "steered", "reply_ambiguous"}:
                 raise RuntimeError(f"effort変更後の再開を確認できない: {result}")
-        except Exception as error:  # pylint: disable=broad-exception-caught
+        except Exception as error:  # noqa: BLE001  # 失敗をsessionのerrorへ記録する
             session.error = {
                 "message": str(error),
                 "nextAction": "atk agents showで状態を確認し、親からsend_messageで続きを指示する",

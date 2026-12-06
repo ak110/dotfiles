@@ -211,7 +211,7 @@ async def serve_peer(
                     _LOG.info("MCP send_messageを管理サービスで受信: connection_id=%s", connection_id)
                 try:
                     return await coordinator.call_tool(context, params)
-                except Exception as error:
+                except Exception as error:  # noqa: BLE001  # MCP境界。失敗をエラー応答へ変換する
                     reason = diagnostic_excerpt(str(error) or type(error).__name__, prefix_chars=logging_config.MESSAGE_LIMIT)
                     _LOG.warning("MCP要求の処理に失敗しました: %s", reason)
                     text = with_next_action(
@@ -344,7 +344,7 @@ async def _rpc(
         response = {"error": str(error), "category": "not_sent", "next_action": error.next_action}
     except service_rpc.HandoverDeferred as error:
         response = {"error": str(error), "category": "handover_deferred", "next_action": error.next_action}
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001  # RPC境界。失敗を応答のerrorへ変換する
         response = {"error": f"{type(error).__name__}: {error}"}
         if isinstance(error, DelegateBackendError) or type(error).__module__.startswith("claude_agent_sdk"):
             response["category"] = "backend"

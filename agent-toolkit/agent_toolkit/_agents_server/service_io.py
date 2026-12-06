@@ -395,7 +395,7 @@ class CodexResource:
 
         try:
             await self._consume_events()
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001  # 受信処理の境界。例外ログと失敗の記録を残す
             _LOG.exception("App Serverイベントの受信処理が停止しました: sequence=%d", self._sequence)
             if self._closed or self._detached:
                 return
@@ -409,7 +409,7 @@ class CodexResource:
     async def _finish_receive_failure(self, cause: str) -> None:
         try:
             residual = await self.close()
-        except Exception as stop_error:
+        except Exception as stop_error:  # noqa: BLE001  # 停止の失敗を記録し、報告へ含める
             _LOG.exception("受信処理が停止したApp Serverを停止できません: sequence=%d", self._sequence)
             residual = [f"停止要求の失敗: {stop_error!r}"]
         if residual:

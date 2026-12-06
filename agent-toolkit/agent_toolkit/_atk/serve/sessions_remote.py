@@ -96,7 +96,7 @@ class RemoteSessionClient:
             except asyncio.CancelledError:
                 self._fail_pending(asyncio.CancelledError("session client cancelled"))
                 raise
-            except Exception as error:  # noqa: BLE001
+            except Exception as error:  # noqa: BLE001  # 常駐接続の失敗は警告に残し再接続する
                 logger.warning("セッション記録の常駐接続に失敗 host=%s: %s", self.host, error)
                 await self._set_status("disconnected")
             finally:
@@ -203,7 +203,7 @@ async def _read_remote(context: SessionsContext, host: str, op: str, args: dict[
     if client is not None and client.is_connected():
         try:
             response = await client.request(op, args)
-        except Exception as error:  # noqa: BLE001
+        except Exception as error:  # noqa: BLE001  # 失敗を分類し、記録してfallbackへ進む
             if isinstance(error, TimeoutError):
                 first, previous = context.state.rpc_timeouts.get(key, (time.time(), 0))
                 count = previous + 1
@@ -255,7 +255,7 @@ async def _remote_sessions(context: SessionsContext, host: str) -> tuple[list[Se
     """1台のリモートホストの一覧を取得する。取得できない場合は失敗の内容を警告として返す。"""
     try:
         payload = await _remote_call(context, host, "list", {})
-    except Exception as error:  # noqa: BLE001
+    except Exception as error:  # noqa: BLE001  # 失敗を分類して警告として返す
         status = _atk_serve_remote.read_failure_status(error)
         reason = {
             403: "読み取り権限を確認してください。",

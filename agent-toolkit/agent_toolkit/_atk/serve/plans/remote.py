@@ -79,7 +79,7 @@ async def fetch_remote_file(
     if watcher is not None and watcher.is_connected():
         try:
             response = await watcher.request("read", request_args)
-        except Exception as error:  # noqa: BLE001
+        except Exception as error:  # noqa: BLE001  # RPC失敗は警告に残してfallbackへ進む
             # RPC失敗（タイムアウト・接続切断・応答エラー等）は警告のうえfallbackする。
             logger.warning("リモートRPC失敗 host=%s path=%s: %s（fallbackへ）", host, rel, error)
         else:
@@ -160,7 +160,7 @@ class RemoteSearchCoordinator:
                     if not request.future.done():
                         request.future.cancel()
                     raise
-                except Exception as error:  # noqa: BLE001
+                except Exception as error:  # noqa: BLE001  # 失敗を要求のfutureへ伝える
                     if not request.future.done():
                         request.future.set_exception(error)
                 else:
@@ -189,7 +189,7 @@ async def search_remote_files(
     if watcher is not None and watcher.is_connected():
         try:
             response = await watcher.request("search", rpc_args)
-        except Exception as error:  # noqa: BLE001
+        except Exception as error:  # noqa: BLE001  # RPC失敗は警告に残してfallbackへ進む
             logger.warning("リモート検索RPC失敗 host=%s: %s（fallbackへ）", host, error)
         else:
             if response.get("ok"):
@@ -331,7 +331,7 @@ class RemoteWatcher:
             except asyncio.CancelledError:
                 self._fail_pending(asyncio.CancelledError("watcher cancelled"))
                 raise
-            except Exception as error:  # noqa: BLE001
+            except Exception as error:  # noqa: BLE001  # watch失敗は警告に残し、ホスト単位で再接続を続ける
                 # 接続失敗・JSON解析失敗・stat不能などをまとめて捕捉し、ホスト単位で再接続継続する。
                 logger.warning("リモートwatch失敗 host=%s: %s", self.host, error)
                 await self._set_status("disconnected")
