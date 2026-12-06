@@ -2,13 +2,14 @@ import contextlib
 import contextvars
 import dataclasses
 import datetime
+import functools
 import os
 import pathlib
 import re
 import subprocess
 import sys
 import time
-from collections.abc import Callable, Generator, Iterable
+from collections.abc import Callable, Generator, Iterable, Mapping
 
 import filelock
 
@@ -69,10 +70,24 @@ class Mutation:
     def commit_guarded(self, message: str, rel_paths: Iterable[str], verify_upstream: Callable[[], None]) -> None:
         commit_guarded(self.private_notes, message, rel_paths, verify_upstream)
 
-    def commit(self, message: str, rel_paths: Iterable[str], *, exclusive_claim: bool = False) -> int | None:
+    def commit(
+        self,
+        message: str,
+        rel_paths: Iterable[str],
+        *,
+        exclusive_claim: bool = False,
+        claim_originals: Mapping[pathlib.Path, ClaimOriginal] | None = None,
+    ) -> int | None:
         """操作で確定した変更を、取得済み方針に従ってcommitする。"""
         if exclusive_claim:
-            return commit_and_push(self.private_notes, message, rel_paths, skip_push=self.skip_push, exclusive_claim=True)
+            return commit_and_push(
+                self.private_notes,
+                message,
+                rel_paths,
+                skip_push=self.skip_push,
+                exclusive_claim=True,
+                claim_originals=claim_originals,
+            )
         return commit_and_push(self.private_notes, message, rel_paths, skip_push=self.skip_push)
 
 
@@ -418,6 +433,7 @@ def commit_and_push(
     *,
     skip_push: bool = False,
     exclusive_claim: bool = False,
+    claim_originals: Mapping[pathlib.Path, ClaimOriginal] | None = None,
 ) -> int | None:
     """指定パスをaddしcommit・pushする。  pyfltr: allow-comment
 
@@ -428,19 +444,26 @@ def commit_and_push(
     stderrへ出力して元の例外を送出する。
     remoteが直前のpushの処理中に一時的に拒否した場合は、間隔を空けて上限内で送り直す。
     送り直しで回復しない場合と、その他の失敗では、最初のpushの例外を送出する。
-    `exclusive_claim=True`の場合は拒否の後に送り直さない。
+    `exclusive_claim=True`の場合は拒否の後に送り直さない。remoteが拒否した時は今回のcommitを取り消し、
+    HEADをcommit前へ戻してから例外を送出する（拒否された着手を後の別の操作のpushで公開しないため）。
+    `claim_originals`は着手で書き換える前の対象ファイルのindexと作業ツリーの内容（`claim_snapshot`）で、
+    取り消しの後に書き戻して未commitの編集を保つ。
     remote未設定（`init_local_private_notes_repo`が生成したローカル管理リポジトリ等）の場合は
     commitのみ実行しpushをスキップする。
     `skip_push=True`の場合はcommitだけを実行し、remote設定時は未pushのcommitが残る警告と、
     後続の通常操作または`atk wi commit`でpushする手順を標準エラーへ出力する。
     """
+    push_pending_fn = push_pending_commits
+    if exclusive_claim:
+        before = _git_command.output(["rev-parse", "HEAD"], private_notes)
+        push_pending_fn = functools.partial(_push_claim, before=before, originals=claim_originals or {})
     return _atk_git_sync.commit_and_push(
         private_notes,
         message,
         rel_paths,
         skip_push=skip_push or _LOCAL_SAVE.get(),
         run_git=run_git,
-        push_pending_fn=_push_claim if exclusive_claim else push_pending_commits,
+        push_pending_fn=push_pending_fn,
     )
 
 
@@ -482,11 +505,74 @@ def commit_guarded(
     )
 
 
-def _push_claim(private_notes: pathlib.Path) -> int | None:
+@dataclasses.dataclass(frozen=True)
+class ClaimOriginal:
+    """着手で書き換える前の対象ファイル。
+
+    `index`はindexの`<mode>,<oid>`、indexに無ければ空文字列、indexを読めなければNone。  pyfltr: allow-comment
+    """
+
+    content: bytes
+    index: str | None
+
+
+def claim_snapshot(private_notes: pathlib.Path, paths: Iterable[pathlib.Path]) -> dict[pathlib.Path, ClaimOriginal]:
+    """着手の前に、対象ファイルのindexと作業ツリーの内容を控える。  pyfltr: allow-comment"""
+    targets = list(paths)
+    relative = {path.relative_to(private_notes).as_posix(): path for path in targets}
+    # indexを読めない時（Gitの外の保存先など）は作業ツリーの内容だけを書き戻す。  # pyfltr: allow-comment
+    staged = _git_command.optional_stdout(["ls-files", "-s", "-z", "--", *relative], private_notes) if relative else None
+    index: dict[str, str | None] = {} if staged is None else dict.fromkeys(relative, "")
+    for record in (staged or "").split("\0"):
+        meta, _, name = record.partition("\t")
+        if name:
+            mode, oid, _stage = meta.split()
+            index[name] = f"{mode},{oid}"
+    return {path: ClaimOriginal(path.read_bytes(), index.get(name)) for name, path in relative.items()}
+
+
+def _withdraw_claim(private_notes: pathlib.Path, before: str, originals: Mapping[pathlib.Path, ClaimOriginal]) -> None:
+    """着手のcommitを外し、対象ファイルのindexと作業ツリーだけを着手前へ戻す。
+
+    対象外のファイルのindexと作業ツリーには触れない。  pyfltr: allow-comment
+    """
+    if not originals:
+        run_git(["reset", "--keep", before], private_notes)
+        return
+    run_git(["reset", "--soft", before], private_notes)
+    for path, original in originals.items():
+        relative = path.relative_to(private_notes).as_posix()
+        if original.index:
+            run_git(["update-index", "--cacheinfo", f"{original.index},{relative}"], private_notes)
+        elif original.index == "":
+            run_git(["update-index", "--force-remove", "--", relative], private_notes)
+        path.write_bytes(original.content)
+
+
+def _push_claim(private_notes: pathlib.Path, *, before: str, originals: Mapping[pathlib.Path, ClaimOriginal]) -> int | None:
+    """着手のcommitをpushする。remoteが拒否したら、着手のcommitだけを取り消して失敗を返す。
+
+    拒否の後にrebaseして送り直すと、取得時にinboxだった根拠を再検証できないので送り直さない。
+    拒否された着手のcommitを残すと、後の別の操作のpushで公開され、失敗を受け取った担当の知らない処理中の項目になる。
+    `before`は着手のcommitを作る直前（同期の後）のHEADで、同期で取り込んだ更新・先行するcommit・未commitの編集は戻さない。
+    着手のcommitは対象ファイルの未commitの編集も含むので、取り消しの後に`originals`（着手で書き換える前のindexと作業ツリー）を書き戻す。
+    上流が受け取ったかを確かめられない失敗（応答の途切れなど）は取り消さない。
+    pyfltr: allow-comment
+    """
     if not has_remote(private_notes):
         return None
-    # 拒否後にrebaseすると、取得時にinboxだった根拠を再検証できない。  # pyfltr: allow-comment
-    run_git(["push"], private_notes)
+    try:
+        run_git(["push"], private_notes)
+    except subprocess.CalledProcessError as error:
+        if not _atk_git_sync.push_refused(error):
+            raise
+        _withdraw_claim(private_notes, before, originals)
+        _outcome.report_failure(
+            "着手のpushをremoteが拒否したため、今回の着手を取り消した",
+            next_action="同じ操作を再実行する。別の担当が先に着手していれば、その項目は選び直す",
+        )
+        _atk_git_sync.mark_reported(error)
+        raise
     return 0
 
 

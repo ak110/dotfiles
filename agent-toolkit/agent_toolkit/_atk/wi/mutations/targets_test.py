@@ -14,6 +14,7 @@ from agent_toolkit._atk.wi.mutations import targets as mutation_targets
 from agent_toolkit._atk.wi.mutations import transitions as mutation_transitions
 from agent_toolkit._common import process_tree
 from agent_toolkit._testing import git_repository, isolation
+from agent_toolkit._testing.git_sync_support import reject_pushes
 from agent_toolkit._testing.wi_mutations_support import (
     _disable_convert_git,
     _disable_transition_git,
@@ -582,28 +583,24 @@ class TestStartProcessingFailureBoundaries:
         self,
         monkeypatch: pytest.MonkeyPatch,
         tmp_path: pathlib.Path,
+        capsys: pytest.CaptureFixture[str],
     ) -> None:
-        """遷移commit後のpush失敗はcleanな未pushcommitを残し、完了扱いしない。"""
+        """着手のpushをremoteが拒否したら、完了扱いせず、着手のcommitを取り消してinboxのまま残す。
+
+        拒否された着手のcommitが残ると、後の別の操作のpushで公開され、失敗を受け取った担当の知らない処理中の項目になる。
+        pyfltr: allow-comment
+        """
         notes = _setup_notes(tmp_path)
         _write_awi_file(notes, "fb-001.md")
         _write_awi_file(notes, "fb-002.md")
         for state in ("processing", "adopted", "rejected"):
             (notes / state).mkdir()
-        _init_notes_with_origin(notes, tmp_path / "origin.git")
+        remote = tmp_path / "origin.git"
+        _init_notes_with_origin(notes, remote)
         monkeypatch.setattr(_wi_sync, "pull", lambda _path: None)
         before_head = git_repository.run_git(notes, "rev-parse", "HEAD").stdout.strip()
-        calls: list[str] = []
+        log = reject_pushes(remote, "cannot lock ref 'refs/heads/main'")
 
-        real_push = _wi_sync.push_pending_commits
-
-        def fail_push(path: pathlib.Path) -> int | None:
-            # 遷移前の同期のpushは実物のまま通し、遷移commitの後のpushだけを失敗させる。
-            if git_repository.git_output(path, "rev-parse", "HEAD") == before_head:
-                return real_push(path)
-            calls.append("push")
-            raise subprocess.CalledProcessError(1, ["git", "push"])
-
-        monkeypatch.setattr(_wi_sync, "_push_claim", fail_push)
         with pytest.raises(subprocess.CalledProcessError) as exc_info:
             mutation_transitions.transition_entries(
                 notes,
@@ -613,17 +610,13 @@ class TestStartProcessingFailureBoundaries:
                 now=_FIXED_DT,
             )
 
-        assert exc_info.value.cmd == ["git", "push"]
-        assert calls == ["push"]
-        assert sorted(path.name for path in (notes / "2026/10").iterdir()) == ["fb-001.md", "fb-002.md"]
-        assert all("state: processing" in path.read_text(encoding="utf-8") for path in (notes / "2026/10").iterdir())
-        assert not (notes / "inbox").exists()
-        after_head = git_repository.run_git(notes, "rev-parse", "HEAD").stdout.strip()
-        assert after_head != before_head
-        status = git_repository.run_git(notes, "status", "--porcelain")
-        assert status.stdout == ""
-        upstream_check = git_repository.run_git(notes, "merge-base", "--is-ancestor", after_head, "@{u}", check=False)
-        assert upstream_check.returncode != 0
+        assert "! [remote rejected] main -> main (cannot lock ref" in exc_info.value.stderr
+        assert log.read_text(encoding="utf-8").split() == ["rejected"]
+        assert git_repository.run_git(notes, "rev-parse", "HEAD").stdout.strip() == before_head
+        assert all("state: inbox" in path.read_text(encoding="utf-8") for path in (notes / "2026/10").iterdir())
+        assert git_repository.run_git(notes, "status", "--porcelain").stdout == ""
+        err = capsys.readouterr().err
+        assert "今回の着手を取り消した" in err and "その項目は選び直す" in err
 
 
 def test_git_head_rejects_non_oid_with_status_guidance(

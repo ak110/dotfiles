@@ -406,6 +406,19 @@ def _push_status_matches(error: subprocess.CalledProcessError, marker: str, reas
     return bool(refusals) and all(line.startswith(marker) and line.endswith(reasons) for line in refusals)
 
 
+def push_refused(error: subprocess.CalledProcessError) -> bool:
+    """pushの失敗が、remoteが参照の更新を拒否したもの（上流が今回のcommitを受け取っていない）かを返す。
+
+    `! [rejected]`（非fast-forwardなど）と`! [remote rejected]`だけを拒否とみなす。
+    拒否の行が無い失敗（通信の途切れなど）は、上流への反映を確かめられないので偽を返す。  pyfltr: allow-comment
+    """
+    if not isinstance(error.stderr, str):
+        return False
+    lines = (_GIT_COLOR.sub("", raw).strip() for raw in error.stderr.splitlines())
+    refusals = [line for line in lines if line.startswith("! ")]
+    return bool(refusals) and all(line.startswith(("! [rejected] ", "! [remote rejected] ")) for line in refusals)
+
+
 def upstream_advanced(private_notes: pathlib.Path, *, run_git: _GitRunner = _run_git) -> bool:
     """remoteを取り直し、手元のHEADに含まれないcommitが上流にあるかを返す。  pyfltr: allow-comment"""
     run_git(["fetch"], private_notes, forward_error_output=False)

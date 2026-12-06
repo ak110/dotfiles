@@ -9,7 +9,9 @@
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
+import datetime
 import json
 import pathlib
 import shutil
@@ -30,6 +32,15 @@ IDLE_WAKE_SECONDS = 1800
 FAILURE_WINDOW_SECONDS = 3600
 FAILURE_LIMIT = 3
 """この時間内にこの回数だけ統括が止まったら、起こし直さずに監督を止める。  pyfltr: allow-comment"""
+DISTRIBUTION_QUIET_SECONDS = 600
+DISTRIBUTION_LIMIT_SECONDS = 1800
+"""配布物の更新による交代は、最後の変化からQUIETたつか、最初の不一致からLIMITたった後のturnの区切りで行う。
+
+手元の統合は数分おきの塊で起きるので、塊の途中で交代せず1回にまとめる。変化が続いても修正が届くまでの遅れはLIMITで抑える。
+pyfltr: allow-comment
+"""
+USAGE_LIMIT_WAIT_SECONDS = 1800
+"""統括が利用上限で失敗し、解除予定時刻が取れない時に待つ間隔。  pyfltr: allow-comment"""
 LABEL = "統括"
 UNREACHABLE = "unreachable"
 """agents_serverへ照会できなかった。統括が止まったとは見なさず、次の点検で確かめ直す。  pyfltr: allow-comment"""
@@ -68,6 +79,48 @@ class SessionInfo:
     status: str | None  # Noneはagents_serverが会話を知らない  # pyfltr: allow-comment
     tokens: float | None = None
     window: float | None = None
+    usage_limited: bool = False
+    resets_at: float | None = None
+
+
+_USAGE_LIMIT_MARKERS = ("usagelimit", "usage_limit", "usage limit", "hit your limit")
+
+
+def usage_limit(value: Mapping[str, Any]) -> tuple[bool, float | None]:
+    """`atk agents show`の結果から、利用上限による失敗かと、分かれば解除予定時刻（epoch秒）を返す。
+
+    agents_serverは利用上限を`api_error`（`type: usage_limit`か`http_status: 429`、`resets_at`）と、
+    終了の`error`（Claudeの`usageLimit`・`apiErrorStatus: 429`、Codexの`codexErrorInfo: usageLimitExceeded`）に残す。
+    待つ種類の上限ならagents_server自身が待つので、ここに届くのは待たない種類（週次の上限など）の失敗である。
+    pyfltr: allow-comment
+    """
+    found: list[float] = []
+    limited = False
+
+    def visit(node: object) -> None:
+        nonlocal limited
+        if isinstance(node, Mapping):
+            for key, item in node.items():
+                if key in ("resets_at", "resetsAt", "retry_at") and isinstance(item, str):
+                    with contextlib.suppress(ValueError):
+                        stamp = datetime.datetime.fromisoformat(item)
+                        if stamp.tzinfo is not None:
+                            found.append(stamp.timestamp())
+                if (
+                    key == "usageLimit"
+                    or (key in ("http_status", "apiErrorStatus") and item == 429)
+                    or (key == "type" and item == "usage_limit")
+                ):
+                    limited = True
+                visit(item)
+        elif isinstance(node, list):
+            for item in node:
+                visit(item)
+        elif isinstance(node, str) and any(marker in node.casefold() for marker in _USAGE_LIMIT_MARKERS):
+            limited = True
+
+    visit({key: value.get(key) for key in ("api_error", "error")})
+    return limited, (max(found) if limited and found else None)
 
 
 class Operations(Protocol):
@@ -119,6 +172,12 @@ class State:
     failures: list[float] = dataclasses.field(default_factory=list)
     urgent_seen: list[str] = dataclasses.field(default_factory=list)
     urgent_seq: int = 0
+    distribution_seen: str | None = None
+    """採用済みと異なる配布物の値のうち最後に見たもの。Noneは不一致が無い。  pyfltr: allow-comment"""
+    distribution_first_at: float | None = None
+    distribution_changed_at: float | None = None
+    usage_limit_until: float | None = None
+    """統括が利用上限で失敗した時、後任を起動せずに待つ期限。  pyfltr: allow-comment"""
 
 
 def _load(path: pathlib.Path) -> State:
@@ -153,14 +212,25 @@ class Supervisor:
         st = self.state
         self._ingest()
         self._reap_abandoned()
+        self._observe_distribution(now, distribution)
         if st.pending_handoff is not None:
             return self._continue_handoff(now, distribution)
         if st.orchestrator is None:
             return self._start(now, distribution)
+        if st.usage_limit_until is not None:
+            return self._await_usage_limit(now, distribution)
         info = self.ops.info(st.orchestrator)
         if info.status in ("running", "pending", "starting", UNREACHABLE):
             return "continue"
         if info.status not in ("completed",):
+            if info.usage_limited:
+                # 同じアカウントの後任も同じ上限で失敗するので、交代せず失敗にも数えずに解除を待つ。  # pyfltr: allow-comment
+                st.usage_limit_until = (
+                    info.resets_at if info.resets_at is not None and info.resets_at > now else now + USAGE_LIMIT_WAIT_SECONDS
+                )
+                self._save()
+                print(f"統括が利用上限で止まった。{_clock(st.usage_limit_until)}まで待ってから後任を起動する", flush=True)
+                return "continue"
             return self._begin_handoff(now, distribution, f"統括が止まった（状態: {info.status or '不明'}）", failure=True)
         if (self.directory / "stop.json").exists():
             (self.directory / "stop.json").unlink(missing_ok=True)
@@ -171,11 +241,46 @@ class Supervisor:
                 (self.directory / "handoff.json").unlink(missing_ok=True)
                 return outcome
             (self.directory / "handoff.json").unlink(missing_ok=True)
-        if st.distribution != distribution:
+        if self._distribution_settled(now):
             return self._begin_handoff(now, distribution, "配布物の更新")
         if info.tokens is not None and info.tokens >= _ceiling(info.window):
             return self._begin_handoff(now, distribution, f"コンテキスト使用量{int(info.tokens)}が上限を超えた")
         return self._wake(now, distribution, info)
+
+    def _await_usage_limit(self, now: float, distribution: str) -> Outcome:
+        """利用上限の解除を待つ。待つ間も停止要求には従い、期限の後は後任を起動する。  pyfltr: allow-comment"""
+        st = self.state
+        assert st.usage_limit_until is not None
+        if (self.directory / "stop.json").exists():
+            (self.directory / "stop.json").unlink(missing_ok=True)
+            return "stop"
+        if now < st.usage_limit_until:
+            return "continue"
+        st.usage_limit_until = None
+        return self._begin_handoff(now, distribution, "利用上限の解除を待った後の再開")
+
+    def _observe_distribution(self, now: float, distribution: str) -> None:
+        """採用済みの配布物との不一致と、値が変わった時刻を記録する。統括のturnの実行中も記録する。  pyfltr: allow-comment"""
+        st = self.state
+        if distribution == st.distribution:
+            if st.distribution_seen is None:
+                return
+            st.distribution_seen = st.distribution_first_at = st.distribution_changed_at = None
+        elif distribution != st.distribution_seen:
+            st.distribution_first_at = now if st.distribution_first_at is None else st.distribution_first_at
+            st.distribution_seen, st.distribution_changed_at = distribution, now
+        else:
+            return
+        self._save()
+
+    def _distribution_settled(self, now: float) -> bool:
+        st = self.state
+        if st.distribution_first_at is None or st.distribution_changed_at is None:
+            return False
+        return (
+            now - st.distribution_changed_at >= DISTRIBUTION_QUIET_SECONDS
+            or now - st.distribution_first_at >= DISTRIBUTION_LIMIT_SECONDS
+        )
 
     def _arguments(self) -> dict[str, Any]:
         contract = self.directory / "contract.md"
@@ -266,6 +371,7 @@ class Supervisor:
         st.orchestrator = session_id
         st.generation += 1
         st.distribution = distribution
+        st.distribution_seen = st.distribution_first_at = st.distribution_changed_at = None
         st.token_notice = False
         st.last_wake_at = now
         st.orchestrators.append(
