@@ -19,6 +19,7 @@ from agent_toolkit._git import command as git_command
 lazy from pyfltr.config.config import load_config
 
 _QUERY_TIMEOUT_SECONDS = 60
+_COLLECT_TIMEOUT_SECONDS = 600
 _STATIC_RECORD_ENV = "DOTFILES_PRECOMMIT_STATIC_RECORD"
 
 
@@ -340,6 +341,19 @@ def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, 
         return 0
     config = load_config(config_dir=root)
     excluded = [name for name, tool in config.commands.items() if tool.type != "linter" and not (tests and name == "pytest")]
+    deselected = _marker_deselected_tests(root, paths) if tests else set()
+    if not deselected:
+        return _run_pyfltr(root, executable, excluded, paths)
+    print(f"{label}: マーカー除外で試験が全件外れるためpytestへ渡さないファイル: {', '.join(sorted(deselected))}")
+    lint = _run_pyfltr(root, executable, [*excluded, "pytest"], paths)
+    remaining = [path for path in paths if path.endswith("_test.py") and path not in deselected]
+    if not remaining:
+        return lint
+    pytest = _run_pyfltr(root, executable, [name for name in config.commands if name != "pytest"], remaining)
+    return lint or pytest
+
+
+def _run_pyfltr(root: pathlib.Path, executable: str, excluded: list[str], paths: list[str]) -> int:
     return subprocess.run(
         [
             executable,
@@ -354,6 +368,34 @@ def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, 
         cwd=root,
         check=False,
     ).returncode
+
+
+def _marker_deselected_tests(root: pathlib.Path, paths: list[str]) -> set[str]:
+    tests = [path for path in paths if path.endswith("_test.py")]
+    if not tests:
+        return set()
+    selected = _collected_files(root, tests, [])
+    unfiltered = _collected_files(root, tests, ["-m="])
+    if selected is None or unfiltered is None:
+        return set()
+    return {path for path in tests if path in unfiltered and path not in selected}
+
+
+def _collected_files(root: pathlib.Path, tests: list[str], extra: list[str]) -> set[str] | None:
+    try:
+        result = subprocess.run(
+            [sys.executable, "-m", "pytest", "--collect-only", "-q", f"--rootdir={root}", *extra, "--", *tests],
+            cwd=root,
+            capture_output=True,
+            check=False,
+            timeout=_COLLECT_TIMEOUT_SECONDS,
+        )
+    except subprocess.TimeoutExpired:
+        return None
+    if result.returncode not in {0, 5}:
+        return None
+    nodes = {line.partition("::")[0] for line in result.stdout.decode(errors="replace").splitlines() if "::" in line}
+    return {str(root / node) for node in nodes}
 
 
 if __name__ == "__main__":
