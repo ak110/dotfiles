@@ -2,6 +2,7 @@
 
 import pathlib
 
+import platformdirs
 import pytest
 
 from agent_toolkit import atk
@@ -15,7 +16,7 @@ from agent_toolkit._atk import config, usage_limit_policy
 )
 def test_configured_usage_wait_policy(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, engine, policy, expected):
     """保存と環境上書きで片方のengineだけの待機方針を変更する。"""
-    monkeypatch.setattr(config.platformdirs, "user_config_dir", lambda _name, **_kwargs: str(tmp_path))
+    monkeypatch.setattr(platformdirs, "user_config_dir", lambda _name, **_kwargs: str(tmp_path))
     for name in config.config_environment_variable_names():
         monkeypatch.delenv(name, raising=False)
     key = f"{engine}_usage_limit_wait"

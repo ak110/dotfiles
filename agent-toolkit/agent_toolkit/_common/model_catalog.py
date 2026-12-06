@@ -6,13 +6,16 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-from agent_toolkit._common import file_lock
+from agent_toolkit._common import file_lock, state_paths
 from agent_toolkit._common.atomic_file import atomic_write
-from agent_toolkit._common.state_paths import state_dir
 
 type Catalog = dict[str, list[str] | None]
 
 _MAX_AGE = 3600
+
+
+def state_dir() -> Path:
+    return state_paths.state_dir()
 
 
 def _path(engine: str) -> Path:

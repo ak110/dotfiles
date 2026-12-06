@@ -140,6 +140,9 @@ SCANS: dict[str, dict[str, Scan]] = {
         "markdown": Scan(("agent-toolkit/skills", "agent-basics/skills", "docs/guide"), ("*.md",)),
         "readme": Scan(("agent-toolkit",), ("README.md",), recursive=False),
     },
+    "agent-toolkit/storage_locations_invariant_test.py": {
+        "source": _python(_TOOLKIT, excluded_directories=("_testing",)),
+    },
     "agent-toolkit/subprocess_encoding_invariant_test.py": {
         "source": _python(_TOOLKIT, "agent-toolkit/scripts", "agent-toolkit/skills", excluded_directories=("tests",)),
     },

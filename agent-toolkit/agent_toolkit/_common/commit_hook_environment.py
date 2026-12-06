@@ -7,7 +7,7 @@ import shlex
 import shutil
 from collections.abc import Mapping, Sequence
 
-from agent_toolkit._common import atomic_file, host_homes, native_launch
+from agent_toolkit._common import atomic_file, host_homes, native_launch, storage_locations
 
 HOOKS_ENV = "AGENT_TOOLKIT_COMMIT_HOOKS"
 _CLAUDE_ROOT_ENV = "AGENT_TOOLKIT_COMMIT_CLAUDE_ROOT"
@@ -61,7 +61,7 @@ def claude_directory(home: pathlib.Path) -> pathlib.Path:
 
 
 def commit_hook_installed(*, is_codex: bool) -> bool:
-    home = pathlib.Path.home()
+    home = storage_locations.home_in(os.environ)
     if is_codex:
         return (host_homes.commit_hook_directory(home, "codex") / "commit-msg").is_file()
     # プラグイン再読込だけでは、既存BashのSessionStart設定は置き換わらない。  # pyfltr: allow-comment
@@ -80,7 +80,7 @@ def original_environment(directory: pathlib.Path, environment: Mapping[str, str]
     original = dict(environment)
     key = "GIT_CONFIG_PARAMETERS"
     directories = [directory]
-    home = pathlib.Path.home()
+    home = storage_locations.home_in(os.environ)
     if directory == claude_directory(home):
         # 入れ子の会話が継承した旧Claude・Codexのラッパーを再実行せず、既存hookへ転送する。  # pyfltr: allow-comment
         directories.extend(host_homes.commit_hook_directory(home, host) for host in ("claude", "codex"))

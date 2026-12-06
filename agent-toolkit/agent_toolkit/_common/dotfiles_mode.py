@@ -11,19 +11,14 @@ import sys
 import tempfile
 from pathlib import Path
 
+from agent_toolkit._common import storage_locations
+
 MODES = ("full", "minimal")
 MODE_ENV = "AGENT_TOOLKIT_CONFIG_DOTFILES_MODE"
 
 
 def configuration_path() -> Path:
-    home = Path.home()
-    if sys.platform == "win32":
-        base = Path(os.environ.get("LOCALAPPDATA", home / "AppData/Local"))
-    elif sys.platform == "darwin":
-        base = home / "Library/Application Support"
-    else:
-        base = Path(os.environ.get("XDG_CONFIG_HOME", home / ".config"))
-    return base / "agent-toolkit/config.json"
+    return storage_locations.config_dir() / "config.json"
 
 
 def validate(value: str) -> str:

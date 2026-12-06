@@ -10,6 +10,7 @@ import socket
 import subprocess
 import sys
 
+import platformdirs
 import pytest
 
 from agent_toolkit import atk
@@ -54,7 +55,7 @@ def test_shared_config_reaches_second_clone_and_local_value_wins(tmp_path, monke
     assert capsys.readouterr().out == override + "\n"
     with monkeypatch.context() as other_host:
         other_host.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(first))
-        other_host.setattr(config_module.platformdirs, "user_state_dir", lambda *_args, **_kw: str(tmp_path / "first-state"))
+        other_host.setattr(platformdirs, "user_state_dir", lambda *_args, **_kw: str(tmp_path / "first-state"))
         assert _main(tmp_path, "config", "get", "review_model") == 0
         assert capsys.readouterr().out == model + "\n"
     assert _main(tmp_path, "config", "temporary", "clear") == 0
@@ -293,7 +294,7 @@ class TestConfigGet:
         monkeypatch.setenv("XDG_STATE_HOME", "relative-state")
         monkeypatch.setenv("HOME", str(tmp_path / "home"))
         monkeypatch.setattr(
-            config_module.platformdirs,
+            platformdirs,
             "user_state_dir",
             lambda _name, **_kwargs: "relative-state/agent-toolkit",
         )

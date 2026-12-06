@@ -48,91 +48,16 @@ from collections.abc import Callable, Generator, Mapping
 import platformdirs
 import pytest
 
+from agent_toolkit._common import isolated_environment, storage_locations
 lazy from agent_toolkit._atk.managed_temp import auto_sweep
 lazy from agent_toolkit._atk.wi import background_sync
 
 AGENT_CLI_NAMES = ("codex", "claude", "agy", "opencode")
 
 TEST_GIT_ENVIRONMENT_NAME = "AGENT_TOOLKIT_TEST_GIT"
-HOME_ENVIRONMENT_NAMES = ("HOME", "USERPROFILE")
-CONFIG_DIRECTORY_ENVIRONMENT_NAMES = (
-    "XDG_CONFIG_HOME",
-    "XDG_CACHE_HOME",
-    "XDG_DATA_HOME",
-    "XDG_STATE_HOME",
-    "APPDATA",
-    "LOCALAPPDATA",
-    "PROGRAMDATA",
-    "ALLUSERSPROFILE",
-    "WIN_PD_OVERRIDE_APPDATA",
-    "WIN_PD_OVERRIDE_LOCAL_APPDATA",
-    "WIN_PD_OVERRIDE_COMMON_APPDATA",
-    "AGENT_TOOLKIT_RUNTIME_DATA",
-)
-DEVELOPMENT_SESSION_ENVIRONMENT_NAMES = (
-    # エージェント環境の判定。継承されるとエージェント環境向けの分岐を確かめるテストの結果が実行環境で変わる。
-    "AI_AGENT",
-    "CODEX_CI",
-    "CLAUDECODE",
-    "CURSOR_AGENT",
-    # 委譲先セッションの標識。process-loopが委譲先へ渡す環境を検証するテストは、実行元に標識が無いことを前提とする。
-    "AGENT_TOOLKIT_DELEGATED_SESSION",
-    "AGENT_TOOLKIT_DELEGATED_LAUNCH_KIND",
-    "AGENT_TOOLKIT_DELEGATED_PLUGIN_ROOT",
-    "AGENT_TOOLKIT_KEEP_SESSION",
-    "AGENT_TOOLKIT_OWNER_SESSION",
-    "AGENT_TOOLKIT_STATUS_HOST_SESSION",
-    "AGENT_TOOLKIT_HANDOFF_PATH",
-    "AGENT_TOOLKIT_LANE_SESSION_ID",
-    "AGENT_TOOLKIT_SESSION_REVIEW_BATCH",
-    "AGENT_TOOLKIT_SESSION_REVIEW_LAUNCH",
-    "AGENT_TOOLKIT_SESSION_START_INPUT",
-    # 委譲先へ渡る管理サービスの経路と起動記録。継承するとテストのagents_serverが実行元の状態を使う。  # pyfltr: allow-comment
-    "AGENT_TOOLKIT_AGENTS_SERVICE_SCOPE",
-    "AGENT_TOOLKIT_CALLER_PLUGIN_ROOT",
-    "AGENT_TOOLKIT_SERVICE_AUTO_PUBLISH",
-    "AGENT_TOOLKIT_AGENTS_SERVER_LAUNCH_RECORD",
-    "AGENT_TOOLKIT_COMPLETION_LAUNCH_ID",
-    # Codexの会話識別子。ownerを持たないCodex最上位では計画の所有会話・UWIの投入元・会話ルートの解決元になるため、
-    # 継承されるとCodex上で実行したテストだけが別の会話として解決する。解決を検証するテストは自身で設定する。
-    "CODEX_THREAD_ID",
-    "ANTIGRAVITY_CONVERSATION_ID",
-    "CODEX_SESSION_ID",
-    "CLAUDE_CODE_SESSION_ID",
-    "CLAUDE_ENV_FILE",
-    "AGENT_TOOLKIT_COMMIT_HOOKS",
-    "AGENT_TOOLKIT_COMMIT_CLAUDE_ROOT",
-    "AGENT_TOOLKIT_COMMIT_CLAUDE_UV",
-    "AGENT_TOOLKIT_RUN_SKILL_ID",
-    # `atk run-skill`がClaudeの子へ渡す背景実行の無効化。継承されると、SessionStartの待機案内とCLIの待機期限が
-    # 非対話起動の値へ変わる。値ごとの分岐を検証するテストは自身で設定する。
-    "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS",
-    "AGENT_TOOLKIT_PROCESS_LOOP_SESSION",
-    # 旧統括の会話の印。新版のrunは他プロセスの環境から読み、実行元に残ると試験の子を旧統括とみなす。  # pyfltr: allow-comment
-    "AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID",
-    "AGENT_TOOLKIT_PROCESS_LOOP_SESSION_CLAIM",
-    # Claude Codeの設定ディレクトリとCodexのホームの指定。継承されると、隔離したホーム配下を前提にするテストの
-    # 解決先が実行環境で変わる。指定した場合の解決を検証するテストは自身で設定する。
-    "CLAUDE_CONFIG_DIR",
-    "CODEX_HOME",
-    # `update-dotfiles`が子へ渡す実行状態。Codex daemonの再起動を経てエージェントのシェルとpytestへ継承される。
-    # 継承されると、単独の公開操作を試すテストが更新処理配下の分岐（案内を親へ任せるなど）へ入る。
-    "UPDATE_DOTFILES_RUN_ID",
-    "DOTFILES_PRUNE",
-    "DOTFILES_CODEX_DAEMON_AUTO_RESTART",
-    # herdrのペイン内の標識。継承すると巡回の起動がherdr監視へ切り替わる。  # pyfltr: allow-comment
-    "HERDR_ENV",
-    "HERDR_PANE_ID",
-    "HERDR_TAB_ID",
-    "HERDR_WORKSPACE_ID",
-    "HERDR_SOCKET_PATH",
-    "HERDR_CLIENT_SOCKET_PATH",
-    "HERDR_STARTUP_CWD",
-    "HERDR_BIN_PATH",
-)
-# `atk config`の設定を環境変数で上書きする接頭辞（`_atk/config.py`の`_CONFIG_ENV_PREFIX`）。
-# `update-dotfiles`は導入モードを`AGENT_TOOLKIT_CONFIG_DOTFILES_MODE`で子へ渡す。上書きを検証するテストは自身で設定する。
-CONFIG_OVERRIDE_ENVIRONMENT_PREFIX = "AGENT_TOOLKIT_CONFIG_"
+HOME_ENVIRONMENT_NAMES = isolated_environment.HOME_ENVIRONMENT_NAMES
+CONFIG_DIRECTORY_ENVIRONMENT_NAMES = isolated_environment.CONFIG_DIRECTORY_ENVIRONMENT_NAMES
+is_development_session_name = isolated_environment.is_development_session_name
 _GIT_IDENTITY_NAME = "test"
 _GIT_IDENTITY_EMAIL = "test@example.invalid"
 # `git rev-parse --local-env-vars`が示す呼び出し元のGit指定を、設定の差し替えより先に解除する。
@@ -161,6 +86,24 @@ _VENV_ENVIRONMENT_NAMES = (
     "AGENT_TOOLKIT_CALLER_UV_PROJECT_ENVIRONMENT",
     "AGENT_TOOLKIT_LAUNCH_RESTORE",
 )
+
+
+def inherited_session_names() -> list[str]:
+    own = _isolation_set_names()
+    return [name for name in isolated_environment.development_session_names(tuple(os.environ)) if name not in own]
+
+
+def _isolation_set_names() -> frozenset[str]:
+    return frozenset(
+        {
+            storage_locations.PRIVATE_NOTES_ENV,
+            storage_locations.TEST_ISOLATION_ENV,
+            auto_sweep.DISABLE_AUTOMATIC_SWEEP_ENV,
+            background_sync.DISABLE_BACKGROUND_SYNC_ENV,
+        }
+    )
+
+
 _HOST_RESTORED_ENVIRONMENT_NAMES = (*HOME_ENVIRONMENT_NAMES, *CONFIG_DIRECTORY_ENVIRONMENT_NAMES, "PATH", "MISE_CEILING_PATHS")
 _HOST_VENV_BINARIES = tuple(
     str(path)
@@ -270,13 +213,13 @@ def apply_development_state_isolation(tmp_path: pathlib.Path, monkeypatch: pytes
     （miseのshimとして提供される`uv`・`node`の起動、委譲先CLIの実機テストなど）に限る。
     実行ファイルの解決だけなら絶対パスを子へ渡し、取得物のキャッシュだけなら`share_package_caches`を使う。
     """
-    home = tmp_path / "home"
-    for name in HOME_ENVIRONMENT_NAMES:
-        monkeypatch.setenv(name, str(home))
-    for name in CONFIG_DIRECTORY_ENVIRONMENT_NAMES:
-        monkeypatch.setenv(name, str(home / name.lower()))
+    for name in (*isolated_environment.development_session_names(tuple(os.environ)), *_VENV_ENVIRONMENT_NAMES):
+        monkeypatch.delenv(name, raising=False)
     # 解決処理は未設定だと実行環境の`~/private-notes/`を読み、実物の有無で結果が変わる。
-    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(tmp_path / "private-notes"))
+    for name, value in isolated_environment.directory_variables(tmp_path).items():
+        monkeypatch.setenv(name, value)
+    # 子プロセスへも継承し、実ユーザーの保存先への解決を拒否させる。  # pyfltr: allow-comment
+    monkeypatch.setenv(storage_locations.TEST_ISOLATION_ENV, "1")
     for name in ("TMPDIR", "TEMP", "TMP"):
         monkeypatch.setenv(name, str(tmp_path))
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
@@ -301,11 +244,6 @@ def apply_development_state_isolation(tmp_path: pathlib.Path, monkeypatch: pytes
     }
     for name, value in git_environment.items():
         monkeypatch.setenv(name, value)
-    for name in (*DEVELOPMENT_SESSION_ENVIRONMENT_NAMES, *_VENV_ENVIRONMENT_NAMES):
-        monkeypatch.delenv(name, raising=False)
-    for name in tuple(os.environ):
-        if name.startswith(CONFIG_OVERRIDE_ENVIRONMENT_PREFIX):
-            monkeypatch.delenv(name)
     # CIにはエージェントCLIが無い。開発機でも同じ条件にし、偽の実装へ差し替えていないテストを開発機で失敗させる。
     monkeypatch.setenv("PATH", path_value)
     # 明示操作を残し、試験から起動する別のCLIにも自動処理を止める環境を渡す。  # pyfltr: allow-comment
@@ -347,6 +285,7 @@ def build_host_environ() -> dict[str, str]:
         environ.pop(name, None)
     environ.update(_HOST_ENVIRON)
     environ["PATH"] = without_parent_venv_path(environ.get("PATH", ""))
+    environ[storage_locations.ALLOW_USER_STORAGE_ENV] = "1"
     return environ
 
 
@@ -445,7 +384,7 @@ def import_time_home(home: pathlib.Path) -> Generator[None]:
             if name != "AGENT_TOOLKIT_RUNTIME_DATA":
                 patch.setenv(name, str(home / name.lower()))
 
-        for name in DEVELOPMENT_SESSION_ENVIRONMENT_NAMES:
+        for name in isolated_environment.development_session_names(tuple(os.environ)):
             patch.delenv(name, raising=False)
         yield
 
@@ -459,6 +398,7 @@ def restore_host_environment(monkeypatch: pytest.MonkeyPatch) -> None:
         else:
             monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("PATH", without_parent_venv_path(os.environ.get("PATH", "")))
+    monkeypatch.setenv(storage_locations.ALLOW_USER_STORAGE_ENV, "1")
 
 
 def restore_live_agents_environment(monkeypatch: pytest.MonkeyPatch, state_base: pathlib.Path) -> None:
@@ -493,11 +433,10 @@ def assert_development_state_isolated(tmp_path: pathlib.Path) -> None:
     for name in _GIT_LOCAL_ENVIRONMENT_NAMES:
         if name != "GIT_CONFIG_COUNT":
             assert name not in os.environ, name
-    for name in DEVELOPMENT_SESSION_ENVIRONMENT_NAMES:
-        assert name not in os.environ, name
+    assert not inherited_session_names()
+    assert os.environ[storage_locations.TEST_ISOLATION_ENV] == "1"
     for name in _VENV_ENVIRONMENT_NAMES:
         assert name not in os.environ, name
-    assert not [name for name in os.environ if name.startswith(CONFIG_OVERRIDE_ENVIRONMENT_PREFIX)]
     for name in AGENT_CLI_NAMES:
         assert shutil.which(name) is None, name
     try:

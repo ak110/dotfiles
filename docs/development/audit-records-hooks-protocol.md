@@ -55,7 +55,8 @@ claude -p --setting-sources '' --strict-mcp-config --mcp-config "$D/mcp.json" \
 別ターン配送は、明示指定のJSONで引数を `timeout-case` に置き換え、Bashを追加で起動せずにターンを終える。
 `prompt` の通知と `transcript_path` が指す記録のユーザー行の間で、`prompt_id` と `promptId` の値が一致することを確かめる。
 
-実行中の配送と失敗記録は、通常の候補hookを追加し、`XDG_STATE_HOME` に空の専用ディレクトリを指定して観測する。
+実行中の配送と失敗記録は、通常の候補hookを追加し、`AGENT_TOOLKIT_STORAGE_ROOT` に空の専用ディレクトリを指定して観測する。
+`XDG_STATE_HOME` だけを一時領域へ向けると、agent-toolkitの保存先の一部だけが付け替わり、hookが隔離の混在として拒否する。
 候補側の `agent-toolkit/hooks/hooks.json` にある `PreToolUse`、`PostToolUse`、`PostToolUseFailure`、`UserPromptSubmit`、`Stop` の登録を専用設定へ追加する。
 `${CLAUDE_PLUGIN_ROOT}` は候補の `agent-toolkit` の絶対パスに置き換える。
 観測用のコマンドは各イベントで候補hookとは別に置く。

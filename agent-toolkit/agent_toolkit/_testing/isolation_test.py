@@ -427,6 +427,8 @@ def test_parent_update_and_config_override_environment_removed(tmp_path: pathlib
                     "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "CODEX_SESSION_ID", "CLAUDE_ENV_FILE",
                     "AGENT_TOOLKIT_COMMIT_HOOKS", "AGENT_TOOLKIT_RUN_SKILL_ID",
                     "AGENT_TOOLKIT_COMMIT_CLAUDE_ROOT", "AGENT_TOOLKIT_COMMIT_CLAUDE_UV",
+                    "AGENT_TOOLKIT_UNKNOWN_FOR_TEST", "CLAUDE_UNKNOWN_FOR_TEST", "HERDR_UNKNOWN_FOR_TEST",
+                    "AGENT_TOOLKIT_STORAGE_ROOT", "AGENT_TOOLKIT_ALLOW_USER_STORAGE",
                 )
                 leaked = [name for name in session_names if name in os.environ]
                 assert not leaked, leaked
@@ -456,6 +458,11 @@ def test_parent_update_and_config_override_environment_removed(tmp_path: pathlib
         "AGENT_TOOLKIT_COMMIT_CLAUDE_ROOT": str(tmp_path / "parent-plugin-root"),
         "AGENT_TOOLKIT_COMMIT_CLAUDE_UV": str(tmp_path / "parent-uv"),
         "AGENT_TOOLKIT_RUN_SKILL_ID": "parent-run",
+        "AGENT_TOOLKIT_UNKNOWN_FOR_TEST": "parent",
+        "CLAUDE_UNKNOWN_FOR_TEST": "parent",
+        "HERDR_UNKNOWN_FOR_TEST": "parent",
+        "AGENT_TOOLKIT_STORAGE_ROOT": str(tmp_path / "parent-storage"),
+        "AGENT_TOOLKIT_ALLOW_USER_STORAGE": "1",
         "PARENT_VENV_BIN": str(tmp_path / "parent-venv" / "bin"),
     }
     environment["PATH"] = os.pathsep.join((environment["PARENT_VENV_BIN"], environment["PATH"]))

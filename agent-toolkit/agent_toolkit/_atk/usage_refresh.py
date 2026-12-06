@@ -24,6 +24,7 @@ from agent_toolkit._common import (
     host_homes,
     json_lines,
     process_tree,
+    storage_locations,
     usage_observation,
     usage_settings,
 )
@@ -494,8 +495,8 @@ def refresh_claude(
         identity,
         contract,
         str(host_homes.claude_config_dir(environment)),
-        environment.get("HOME"),
-        environment.get("USERPROFILE"),
+        storage_locations.environment_directory("HOME", environment),
+        storage_locations.environment_directory("USERPROFILE", environment),
         shutil.which("claude", path=environment.get("PATH")),
         settings,
         proxy,

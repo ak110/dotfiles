@@ -28,7 +28,12 @@ trackerはpytestの終了で自ら終わり、先に停止すると終了時の�
 
 テストを開発機だけにある状態から切り離す隔離は、`agent-toolkit/agent_toolkit/_testing/isolation.py`の1箇所に定義する。
 対象の次元は、ホームと設定ディレクトリ、private-notes、一時ディレクトリ、Gitのglobal・system設定、開発セッションの環境変数、PATH上の開発機専用のエージェントCLI（`codex`・`claude`・`agy`）の6つである。
-開発セッションの環境変数には、`update-dotfiles`が子へ渡す実行状態（`UPDATE_DOTFILES_RUN_ID`など）と`AGENT_TOOLKIT_CONFIG_`で始まる設定の上書きを含める。
+開発セッションの環境変数は、名前の列挙ではなく接頭辞（`AGENT_TOOLKIT_`、`CLAUDE`、`CODEX_`、`ANTIGRAVITY_`、`HERDR_`、`UPDATE_DOTFILES_`、`DOTFILES_`）で除く。
+試験へ通す変数（`AGENT_TOOLKIT_TEST_GIT`など）と認証情報の名前だけを許可一覧に置く。
+定義は`agent-toolkit/agent_toolkit/_common/isolated_environment.py`にある。
+名前を列挙していた時は、新しい変数が出るたびに追記が漏れ、直近1か月（2026年11月〜12月）に5件の流入を起こした。
+空の環境から必要な変数だけを与える方式（手動検証の隔離コマンドが採る方式）は、pytestの本体・xdistのworker・CIのrunnerが要するホストの変数を列挙しきれないため、試験の隔離では採らない。
+`update-dotfiles`が子へ渡す実行状態（`UPDATE_DOTFILES_RUN_ID`など）と`AGENT_TOOLKIT_CONFIG_`で始まる設定の上書きも接頭辞で除かれる。
 Codex daemonの再起動を経てエージェントのシェルとpytestへ継承され、単独の公開操作を試すテストを更新処理配下の分岐へ入れていた。
 ホームと設定ディレクトリは、試験関数ごとの差し替えに加えて、`pytest_plugin`が収集区間だけbasetemp配下へ向ける。
 収集時にimportされる製品モジュールは`Path.home()`などを定数へ確定し、試験関数ごとの差し替えでは実ホームを指したまま残るためである。
@@ -53,6 +58,12 @@ PATHの隔離は、エージェントCLIを含むディレクトリを、CLI以�
 ディレクトリごと外すと同じ場所の`uv`などテストが使うツールまで失われる。
 子プロセスは既定で隔離を継承する。
 ホストへ戻す`host_environ`と`restore_host_environment`を使ってよい範囲は`isolation.py`の`apply_development_state_isolation`の説明に従う。
+
+隔離は試験中の標識（`AGENT_TOOLKIT_TEST_ISOLATION`）を設定し、子プロセスへも継承する。
+標識がある時にagent-toolkit自身の保存先が実ユーザーの位置へ解決されると、`agent-toolkit/agent_toolkit/_common/storage_locations.py`が解決の時点で拒否する。
+隔離の設定漏れを、実データへ書き込む前に試験の失敗として表すためである。
+`host_environ`と`restore_host_environment`だけが許可の変数（`AGENT_TOOLKIT_ALLOW_USER_STORAGE`）を設定して拒否を外す。
+手動検証の隔離コマンド（`scripts/atk_sandbox.py`）は、保存先の変数を同じ`isolated_environment.py`の定義から作る。
 
 pytestの外の単発スクリプト（hook入力を再生する受入probeなど）は、`isolated_development_state(root)`の区間で同じ隔離を適用する。
 2026年11月18日、managed-tempの状態だけを差し替えた受入probeが`rules_context.main`へSessionStartを渡し、合成会話を実運用の振り返り待ちへ登録した。

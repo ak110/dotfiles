@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 from agent_toolkit._agents_server import codex as codex_backend
+from agent_toolkit._agents_server import codex_rpc
 from agent_toolkit._atk import config as toolkit_config
 from agent_toolkit._common import mcp_environment, proxy_environment
 from agent_toolkit._testing import isolation
@@ -204,7 +205,7 @@ async def test_codex_stdio_inherits_proxy_environment(
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "parent-session")
     monkeypatch.delenv("UNSET_VENDOR_SETTING", raising=False)
     observed_names = [*namespace, "UNKNOWN_VENDOR_API_KEY", "UNSET_VENDOR_SETTING", "CLAUDE_CODE_SESSION_ID"]
-    monkeypatch.setattr(codex_backend, "APP_SERVER_WORKING_DIRECTORY", str(tmp_path))
+    monkeypatch.setattr(codex_rpc, "app_server_working_directory", lambda: str(tmp_path))
     child = tmp_path / "proxy-child.py"
     child.write_text(
         "import json, os, urllib.request\n"

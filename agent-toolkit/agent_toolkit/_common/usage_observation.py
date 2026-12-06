@@ -12,13 +12,16 @@ from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any, TypeGuard
 
-from agent_toolkit._common import claude_usage_limit, file_lock
+from agent_toolkit._common import claude_usage_limit, file_lock, state_paths
 from agent_toolkit._common.atomic_file import atomic_write
-from agent_toolkit._common.state_paths import state_dir
 
 CREDIT_SHORTAGE_TTL_SECONDS = 60 * 60
 
 _PRODUCER = uuid.uuid4().hex
+
+
+def state_dir() -> Path:
+    return state_paths.state_dir()
 
 
 @dataclass(frozen=True)

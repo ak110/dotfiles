@@ -1,10 +1,4 @@
 {
-  ".claude/skills/verify/scripts/atk-sandbox.sh": {
-    "atkのCLIを、実ユーザーのホーム・設定・private-notes・依存環境から隔離した作業領域で実プロセスとして動かす。": 1,
-    "uvとmiseだけは実環境の取得物と信頼登録を使う。隔離すると依存とPythonを取得し直し、miseのshimが未信頼で止まる。": 1,
-    "依存環境の準備は起動の一部として済ませ、長い導入の出力は証拠へだけ残す。": 1,
-    "各サブコマンドの使い方と判定は同じスキルのSKILL.mdにある。": 1
-  },
   "PSScriptAnalyzerSettings.psd1": {
     "PSScriptAnalyzer 設定。": 1,
     "install.ps1 は対話的なインストーラであり、進行状況をユーザーに": 1,
