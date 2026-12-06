@@ -202,7 +202,8 @@ def test_returning_accepts_a_wi_the_worker_settled_with_its_integration(
     queue = Queue(monkeypatch, {"b.md": HELD})
     result, detail = _run(m.FinishLane(outcome="returned", **T), _closing("20261130-182214-001.md", "b.md"))
     assert (result, queue.returned) == ("ok", [["b.md"]])
-    assert "20261130-182214-001.md" in detail and "担当が" in detail
+    said = {"adopted": "担当が採用済み", "rejected": "担当が却下済み", "hold": "受付へ戻していない（再開は`atk wi unhold`）"}
+    assert f"{said[settled]}: ['20261130-182214-001.md']" in detail and "受付へ戻した: ['b.md']" in detail
 
 
 def test_returning_still_fails_for_a_wi_found_nowhere(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:

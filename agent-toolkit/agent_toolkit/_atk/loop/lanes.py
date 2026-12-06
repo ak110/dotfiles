@@ -310,13 +310,15 @@ def _finish(lane: m.Lane, op: m.FinishLane, session: str) -> Outcome:
         tail = children.tail(returned, 200) if returned is not None else ""
         listed = "、".join(f"{kind}: {names}" for kind, names in found.items())
         return "failed", f"WIの処置先を確かめられない（{listed}。{problems}）: {tail}"
-    others = "".join(f"、{kind}: {names}" for kind, names in found.items() if kind != "受付")
-    return "ok", f"WIの処置を確かめた（今回受付へ返した: {held}{others}）。成果を残すため作業ツリーとbranchは保持する"
+    where = "、".join(f"{_SAID.get(kind, kind)}: {names}" for kind, names in found.items())
+    return "ok", f"WIの所在を確かめた（{where}）。成果を残すため作業ツリーとbranchは保持する"
 
 
 # WIの処置（採用・却下・保留）は担当が統合とともに行い、スケジューラーはまだ持つWIを返すだけである。  # pyfltr: allow-comment
 _SETTLED = {WI_STATE_HOLD: "担当が保留済み", WI_STATE_ADOPTED: "担当が採用済み", WI_STATE_REJECTED: "担当が却下済み"}
 _DISPOSED = {"受付", "別の担当が取得済み", *_SETTLED.values()}
+# 回収の完了文。受付へ戻したWIと、戻さなかったWIの所在と再開の方法を分けて伝える。  # pyfltr: allow-comment
+_SAID = {"受付": "受付へ戻した", "担当が保留済み": "担当が保留したため受付へ戻していない（再開は`atk wi unhold`）"}
 
 
 def _disposition(row: m.QueueRow | None, settled: str | None, session: str) -> str:

@@ -237,7 +237,8 @@ class Work:
         """
         resume = lane.resume_phase if lane.phase is m.LanePhase.ESCALATED else lane.phase
         self.lane_settled(lane.lane_id, ok=False, detail=f"レーンが止まった: {detail[:200]}")
-        seen = (problem, resume) if resume is not None else None
+        # 同じ対象・操作の同じ障害だけを同じ止まり方とする。別の対象の同種の障害は判断へ回す。  # pyfltr: allow-comment
+        seen = (problem, resume, detail[:500]) if resume is not None else None
         if lane.paused or (seen is not None and lane.judged_stall == seen):
             moved = self.move(lane, m.LanePhase.ESCALATED, resume_phase=resume, attempts=lane.attempts)
             why = "一時停止中に" if lane.paused else "判断の処置の後も"

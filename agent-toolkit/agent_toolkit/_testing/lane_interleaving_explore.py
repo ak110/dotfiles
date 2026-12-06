@@ -55,8 +55,8 @@ class Node:
     """返らない呼び出しで残る仕事と、返ったが周期がまだ畳み込んでいない仕事。  pyfltr: allow-comment"""
     overlap: bool = False
     """同じレーンの仕事が残る間に、そのレーンの次の操作を受け付けた。  pyfltr: allow-comment"""
-    judged: frozenset[tuple[str, str, str]] = frozenset()
-    """相が変わらない間に判断へ上申した止まり方（レーンの実体、原因、止まった相）。  pyfltr: allow-comment"""
+    judged: frozenset[tuple[str, str, str, str]] = frozenset()
+    """相が変わらない間に判断へ上申した止まり方（レーンの実体、原因、止まった相、障害の詳細）。  pyfltr: allow-comment"""
     rejudged: bool = False
     """同じ止まり方を、相が変わらないまま判断へ再び上申した。  pyfltr: allow-comment"""
 
@@ -78,7 +78,9 @@ def step(node: Node, body: typing.Any, world: World | None = None, **budget: typ
     )
 
 
-def _judged(before: frozenset[tuple[str, str, str]], after: m.LoopState) -> tuple[frozenset[tuple[str, str, str]], bool]:
+def _judged(
+    before: frozenset[tuple[str, str, str, str]], after: m.LoopState
+) -> tuple[frozenset[tuple[str, str, str, str]], bool]:
     """相が変わらない間の上申を積み、同じ止まり方の2回目の判断を見つける（判断の失敗の再判断は除く）。  pyfltr: allow-comment"""
     phases = {lane.uid: str(_phase(lane)) for lane in after.lanes.values()}
     kept = {item for item in before if phases.get(item[0]) == item[2]}
@@ -88,7 +90,7 @@ def _judged(before: frozenset[tuple[str, str, str]], after: m.LoopState) -> tupl
         if not isinstance(source, m.EscalateInput) or source.problem.lane_id not in after.lanes:
             continue
         lane = after.lanes[source.problem.lane_id]
-        item = (lane.uid, source.problem.kind, str(_phase(lane)))
+        item = (lane.uid, source.problem.kind, str(_phase(lane)), source.problem.detail)
         again = again or item in kept
         kept.add(item)
     return frozenset(kept), again

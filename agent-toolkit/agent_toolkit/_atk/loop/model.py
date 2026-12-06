@@ -262,9 +262,9 @@ class Lane(_Strict):
     integration_wait: float | None = None
     approved_head: GitOid | None = pydantic.Field(default=None, description="統合の検収で承認した担当のHEAD")
     closing: CloseOutcome | None = pydantic.Field(default=None, description="回収を始めた時の結果種別。回収の再開でも変えない")
-    judged_stall: tuple[str, LanePhase] | None = pydantic.Field(
+    judged_stall: tuple[str, LanePhase, str] | None = pydantic.Field(
         default=None,
-        description="判断へ上申した止まり方（原因、止まった相）。相が変わるまで、同じ止まり方は判断せずユーザーへ上申する",
+        description="判断へ上申した止まり方（原因、止まった相、障害の詳細）。相が変わるまで、同じ止まり方は判断せずユーザーへ上申する",
     )
     overdue_judged: bool = False
     overdue_from: float = pydantic.Field(default=0, description="期限超過の判断で続行した時刻。相の期限をここから数え直す")

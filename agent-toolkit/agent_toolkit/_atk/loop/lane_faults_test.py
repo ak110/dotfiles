@@ -166,12 +166,41 @@ def test_a_stall_in_another_phase_is_judged_again() -> None:
     stalled = run(state(working), "start_worker", "failed", "起動できない").state
     (pending,) = stalled.judgments.values()
     resumed = step(stalled, judged({"action": "retry", "reason": "再試行"}, pending.judgment_id)).state
-    assert resumed.lanes["lane-01"].judged_stall == ("start_worker_failed", P.PLANNING)
+    assert resumed.lanes["lane-01"].judged_stall == ("start_worker_failed", P.PLANNING, "起動できない")
     started = run(resumed, "start_worker", detail="s-2").state
     report = m.LaneReport(lane_id="lane-01", phase="plan_ready", head=HEAD, summary="計画")
     facts = m.ReportFacts(head_is_tip=True)
     moved = step(started, m.LaneReported(lane_id="lane-01", file="r.json", report=report, facts=facts)).state
     assert moved.lanes["lane-01"].phase is P.PLAN_REVIEW and moved.lanes["lane-01"].judged_stall is None
+
+
+def _conflict(target: str, file: str) -> m.LaneReported:
+    blocker = m.Blocker(kind="conflict", detail=f"{target}が統合先と競合する")
+    report = m.LaneReport(lane_id="lane-01", phase="blocked", head=HEAD, summary="競合", blocker=blocker)
+    return m.LaneReported(lane_id="lane-01", file=file, report=report, facts=m.ReportFacts(head_is_tip=True))
+
+
+@pytest.mark.parametrize(("second", "judged_again"), [("a.py", False), ("b.py", True)], ids=["同じ対象", "別の対象"])
+def test_only_the_same_failure_on_the_same_target_skips_the_judgment(second: str, judged_again: bool) -> None:
+    """独立レビュー: 同じ相の同種の障害でも、対象が違えば判断の自動の再試行を潰さない。  pyfltr: allow-comment"""
+    stalled = step(state(lane(P.IMPLEMENTING)), _conflict("a.py", "1.json")).state
+    (pending,) = stalled.judgments.values()
+    resumed = step(stalled, judged({"action": "retry", "reason": "再試行"}, pending.judgment_id)).state
+    assert resumed.lanes["lane-01"].phase is P.IMPLEMENTING
+    again = step(resumed, _conflict(second, "2.json")).state
+    assert again.lanes["lane-01"].phase is P.ESCALATED
+    assert (len(again.judgments), len(again.escalations)) == ((1, 0) if judged_again else (0, 1))
+
+
+def test_closing_reports_where_each_wi_went() -> None:
+    """独立レビュー: 保留のWIを受付へ戻したと偽らず、回収の応答に所在と再開の方法を伝える。  pyfltr: allow-comment"""
+    working = lane(P.IMPLEMENTING)
+    closing = step(state(working, selection_paused=False), _abandon(working)).state
+    finishing = run(closing, "stop_worker").state
+    found = "WIの所在を確かめた（担当が保留したため受付へ戻していない（再開は`atk wi unhold`）: ['w.md']）"
+    closed = run(finishing, "finish_lane", "ok", found)
+    (response,) = [effect.response for effect in closed.effects if isinstance(effect, m.WriteResponse)]
+    assert response.status == "handled" and found in response.text and "受付へ戻した" not in response.text
 
 
 def test_a_stall_of_a_paused_lane_goes_to_the_user() -> None:
