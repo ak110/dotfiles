@@ -296,7 +296,7 @@ async def test_account_settings_are_edited_in_the_account_section_and_saved_to_t
     await expect(waits).to_have_text(["待たずに次の候補へ進む", "5時間枠の上限だけ待つ", "週次枠も含めて常に待つ"])
     guard = details.locator("form").filter(has=page.get_by_label("週次枠の保護", exact=True))
     await expect(guard).to_contain_text("既定値")
-    await expect(guard).to_contain_text("新規Claudeサブスク委譲を止めるか")
+    await expect(guard).to_contain_text("新規起動を止めるか")
     await expect(details).not_to_contain_text("claude_worker_quota_guard")
     await guard.get_by_label("週次枠の保護", exact=True).select_option("false")
     await guard.get_by_role("button", name="保存").click()

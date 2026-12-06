@@ -192,7 +192,7 @@ function renderAccountSettings(section, engine, suffix, members, stopped) {
   const found = accountSettingsTarget(engine, members);
   if (!found) {
     const observed = section.childElementCount > 1;
-    if (!observed && engine !== "claude") return;
+    if (!observed && !(engine === "claude" && members.some(member => !member.host))) return;
     const text = observed
       ? "このアカウントを識別できないため、アカウントごとの設定はできません。端末の設定は設定画面で変更できます。"
       : "利用枠をまだ観測していません。観測すると、使用率とこのアカウントの設定がここに出ます。";
