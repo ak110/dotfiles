@@ -45,7 +45,7 @@
 - 起動の入力を決める前は、exec-reviewの「起動」。
 - 返却を受領する前は、exec-reviewの「完成条件証拠の受領確認」と`agent-toolkit:exec-review/references/review-record.md`（`達成`行の根拠と判定行の形式）。
   複数のWI名はmanage-wiの形式で取得する。
-- 差分外の既存不良を受領する前は、exec-reviewの「返却に含まれる既存不良の受領」とdelegateの「受領後の扱い」、process-wi中は`agent-toolkit:process-wi/references/orchestration.md`。
+- 差分外の既存不良を受領する前は、exec-reviewの「返却に含まれる既存不良の受領」とdelegateの「受領後の扱い」、process-wi中は`agent-toolkit:process-wi/SKILL.md`「処理中の取り込みと追加」と「処理中に見つけた不良（担当側）」。
 - 修正を指示する前は、exec-reviewの「レビュー修正」。
   自分で直す時は`agent-toolkit:exec-review/references/review-fix.md`。
 - 再レビューへ進む前は、`agent-toolkit:exec-review/SKILL.md`「ラウンドの遷移」。
