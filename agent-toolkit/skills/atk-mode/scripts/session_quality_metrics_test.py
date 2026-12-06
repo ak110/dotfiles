@@ -833,7 +833,12 @@ def _ci_rows(family: list[_CollectedRecord]) -> list[tuple[Any, ...]]:
         (f"{_WAIT} 2>&1 | grep -f patterns.txt", []),
         (f"{_WAIT} 2>&1 | grep -r CI: .", []),
         (f"{_WAIT} 2>&1 | tail -n 5 < ci-examples.txt", []),
+        (f"{_WAIT} 2>&1 | grep -- -m 5 ci-examples.txt", []),
+        (f"{_WAIT} 2>&1 | grep -e CI: ci-examples.txt", []),
+        (f"{_WAIT} 2>&1 | tail -n 5 -- ci-examples.txt", []),
         (f"{_WAIT} 2>&1 | tail -n 20", [("https://github.com/example/project/actions/runs/8", "success")]),
+        (f"{_WAIT} 2>&1 | grep -- CI:", [("https://github.com/example/project/actions/runs/8", "success")]),
+        (f"{_WAIT} 2>&1 | grep -e CI: -e completed", [("https://github.com/example/project/actions/runs/8", "success")]),
         (
             f"{_WAIT} 2>&1 | grep -E 'CI:' | head -5 | tee /tmp/ci.log",
             [("https://github.com/example/project/actions/runs/8", "success")],

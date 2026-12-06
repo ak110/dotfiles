@@ -223,28 +223,29 @@ def _ci_stdin_filter(segment: ExecutionSegment) -> bool:
             elif _CI_COUNT_OPTION.fullmatch(arguments[index]):
                 index += 1
             else:
-                return False
+                return arguments[index:] == ["--"]
         return True
     if name != "grep":
         return False
+    positionals = 0
     patterns = 0
+    ended = False
     index = 0
     while index < len(arguments):
         argument = arguments[index]
-        if argument in _CI_GREP_COUNTS and index + 1 < len(arguments) and arguments[index + 1].isdigit():
+        if ended or argument == "-" or not argument.startswith("-"):
+            positionals += 1
+        elif argument == "--":
+            ended = True
+        elif argument in _CI_GREP_COUNTS and index + 1 < len(arguments) and arguments[index + 1].isdigit():
             index += 1
         elif argument == "-e" and index + 1 < len(arguments):
             patterns += 1
             index += 1
-        elif argument == "-":
+        elif argument.startswith("--") or not set(argument[1:]) <= _CI_GREP_FLAGS:
             return False
-        elif argument.startswith("-") and not argument.startswith("--"):
-            if not set(argument[1:]) <= _CI_GREP_FLAGS:
-                return False
-        else:
-            patterns += 1
         index += 1
-    return patterns == 1
+    return positionals == (0 if patterns else 1)
 
 
 def _ci_silent(segment: ExecutionSegment) -> bool:
