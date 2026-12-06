@@ -285,6 +285,16 @@ def find_codex_rollout_copies(session_id: str, name: str, *, codex_home: pathlib
     return (*_codex_matches(session_id, (sessions,), f"*/*/*/{literal}"), *_codex_matches(session_id, (archive,), literal))
 
 
+def moved_codex_record(path: pathlib.Path, codex_home: pathlib.Path) -> pathlib.Path | None:
+    """読めなかったロールアウト記録の、`sessions`と`archived_sessions`の間の現在の所在を返す。  pyfltr: allow-comment
+
+    Codexはthreadのアーカイブと解除で記録をファイル名を保ったまま両方の保存先の間で移す。
+    探す間に元の場所へ戻っていれば元のパスを返す。所在が無いか一意でなければ`None`を返す。
+    """
+    found = find_codex_rollout_copies(codex_session_id(path), path.name, codex_home=codex_home)
+    return found[0] if len(found) == 1 else None
+
+
 def _codex_rollout_name(session_id: str) -> str:
     return f"{CODEX_ROLLOUT_PREFIX}*-{session_id}{RECORD_SUFFIX}"
 

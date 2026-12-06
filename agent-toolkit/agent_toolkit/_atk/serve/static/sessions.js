@@ -5,7 +5,7 @@ import {
   resyncWhenVisible, updateNavButtons, timedFetch, beginOperation, recordUpdateSuccess, setUpdateError, createReadRecovery, setDisplayedReadError
 } from "./common.js";
 import {decorateWiReferences} from "./wi_reference.js";
-import {createSessionDetail} from "./sessions_detail.js";
+import {MISSING_REASON, createSessionDetail} from "./sessions_detail.js";
 import {registerScreen} from "./shell.js";
 
 const ENGINE_LABELS = { claude: "Claude Code", codex: "Codex" };
@@ -300,6 +300,7 @@ async function fetchList(timing = {}) {
     const response = await (timedFetch("sessions", BASE_PATH + "/api/sessions/list", {}, timing));
     if (!response.ok) throw new Error(`一覧を取得できません (${response.status})`);
     const payload = await (response.json());
+    const previousSessions = sessions;
     const previousKeys = new Set(sessions.map(sessionKey));
     const hadMetadataMatch = queryText && sessions.some(matchesMetadata);
     const warnings = payload.warnings || [];
@@ -312,12 +313,13 @@ async function fetchList(timing = {}) {
     const listChanged = currentKeys.size !== previousKeys.size || [...currentKeys].some(key => !previousKeys.has(key));
     for (const key of expandedKeys) if (!currentKeys.has(key)) expandedKeys.delete(key);
     if (selected && previousKeys.has(sessionKey(selected)) && !currentKeys.has(sessionKey(selected))) {
-      const message = sessionDiagnostic(selected, "選択したセッション記録は見つかりません。");
-      selected = null;
-      detail.clear(message);
-      document.getElementById("sessions-selection-status").textContent = message;
-      showSessionList({focus: window.matchMedia("(max-width: 768px)").matches && document.querySelector("#sessions-app main").contains(document.activeElement)});
-      if (location.pathname.endsWith("/sessions") && location.search) history.replaceState({atkSession: true}, "", location.pathname);
+      // 一覧から外れても記録が消えたとは限らない。Codexのアーカイブと解除は記録のパスを変え、一覧は件数の上限で古い記録を外す。  // pyfltr: allow-comment
+      // 同じ記録の移動先が一覧にあれば選択を移し、無ければ記録を読み直して、見つからない時だけ選択を外す。  // pyfltr: allow-comment
+      const previous = previousSessions.find(entry => isSelectedSession(entry));
+      const moved = previous?.session_id ? sessions.filter(entry => entry.host === previous.host
+        && entry.engine === previous.engine && entry.session_id === previous.session_id) : [];
+      if (moved.length === 1) detail.followPath(moved[0].path);
+      void refreshSelectedDetail();
     }
     listLoaded = true;
     recordUpdateSuccess("sessions", "list");
@@ -333,6 +335,16 @@ async function fetchList(timing = {}) {
   } finally {
     document.getElementById("sessions-list-loading").hidden = true;
   }
+}
+
+function clearMissingSelection(target) {
+  const message = sessionDiagnostic(target, `選択したセッション記録は見つかりません。${MISSING_REASON}`);
+  selected = null;
+  detail.clear(message);
+  document.getElementById("sessions-selection-status").textContent = message;
+  renderSessions();
+  showSessionList({focus: window.matchMedia("(max-width: 768px)").matches && document.querySelector("#sessions-app main").contains(document.activeElement)});
+  if (location.pathname.endsWith("/sessions") && location.search) history.replaceState({atkSession: true}, "", location.pathname);
 }
 
 // 通知は2種類ある。`refresh`は一覧の再取得を促し、選択中の記録も取り直す。
@@ -357,7 +369,10 @@ const detail = createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTime
   document.getElementById("sessions-app").dataset.view = "detail";
   document.getElementById("sessions-selection-status").textContent = "";
   renderSessions();
-}});
+}, onMove: (value) => {
+  selected = value;
+  renderSessions();
+}, onMissing: clearMissingSelection});
 const openSession = (...args) => detail.openSession(...args);
 const refreshSelectedDetail = (...args) => detail.refreshSelectedDetail(...args);
 

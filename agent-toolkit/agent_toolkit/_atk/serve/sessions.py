@@ -271,6 +271,11 @@ async def session_detail(context: SessionsContext, engine: str, host: str, path:
     detail = build_detail(
         engine, records, broken_lines=broken, subagents=subagents, subagents_unavailable=subagents_unavailable
     )
+    # アーカイブなどで記録が移っていれば、ヘルパーは移動先のパスを返す。  pyfltr: allow-comment
+    # この欄を返さないヘルパーでは要求のパスを使う。  pyfltr: allow-comment
+    moved = payload.get("path")
+    if isinstance(moved, str) and is_safe_remote_record_path(moved):
+        path = moved
     pure_path = pathlib.PureWindowsPath(path) if "\\" in path else pathlib.PurePosixPath(path)
     detail["session_id"] = pure_path.stem
     detail["host"] = host

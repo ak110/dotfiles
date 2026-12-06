@@ -694,3 +694,43 @@ async def test_session_ssh_255_does_not_retry_auth_rejection(tmp_path, monkeypat
         assert unavailable == ([] if temporary else [peer])
         assert retry == ({peer: None} if temporary else {})
     assert calls == [op]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("host", ["local", "remote"])
+@pytest.mark.parametrize("moved_to", ["archived_sessions", "sessions", None])
+async def test_codex_detail_follows_a_record_moved_by_archive(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, host: str, moved_to: str | None
+) -> None:
+    """Codexがthreadのアーカイブと解除で記録を移しても、元のパスの詳細要求は移動先を読んで返す。  pyfltr: allow-comment
+
+    両方の保存先に無い記録だけを見つからない（404）とする。
+    """
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
+    helper = _load_remote_helper()
+    name = "rollout-2026-09-05T00-00-00-01a24ad2-42bf-7d90-881b-55c4580673f5.jsonl"
+    active = tmp_path / "codex" / "sessions" / "2026" / "09" / "05" / name
+    archived = tmp_path / "codex" / "archived_sessions" / name
+    requested, current = (archived, active) if moved_to == "sessions" else (active, archived)
+    if moved_to is not None:
+        _write(current, [{"type": "response_item", "payload": {"role": "user", "content": [{"text": "移動後も読める"}]}}])
+
+    async def runner(_host: str, op: str, args: list[str]) -> str:
+        assert op == "read"
+        return json.dumps(helper._read_payload(args[0]))
+
+    context = sessions.create_context(
+        hostname="local",
+        claude_home=tmp_path / ".claude",
+        codex_home=tmp_path / "codex",
+        remote_hosts=["remote"],
+        ssh_runner=runner,
+    )
+    if moved_to is None:
+        with pytest.raises((sessions.SessionNotFoundError, FileNotFoundError)):
+            await sessions.session_detail(context, "codex", host, str(requested))
+        return
+    detail = await sessions.session_detail(context, "codex", host, str(requested))
+    assert detail["path"] == str(current)
+    assert [event["text"] for event in detail["events"]] == ["移動後も読める"]

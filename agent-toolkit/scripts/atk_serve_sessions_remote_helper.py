@@ -41,7 +41,7 @@ from agent_toolkit._common import (  # noqa: E402  # pylint: disable=wrong-impor
     session_launchers,
     state_paths,
 )
-from agent_toolkit._common.session_record_paths import codex_record_roots  # pylint: disable=wrong-import-position
+from agent_toolkit._common.session_record_paths import codex_record_roots, moved_codex_record  # pylint: disable=wrong-import-position
 
 MAX_LIST_ENTRIES = 2000
 _SCAN_OPS = frozenset({"list", "search"})
@@ -221,14 +221,22 @@ def _read_payload(path_b64: str) -> dict[str, typing.Any]:
     if not _is_safe_record_path(raw):
         raise ValueError("invalid record path")
     path = pathlib.Path(raw)
-    data, omitted = sessions_models.read_record_tail(path)
+    codex_home = host_homes.codex_home()
+    try:
+        data, omitted = sessions_models.read_record_tail(path)
+    except FileNotFoundError:
+        # Codexがthreadをアーカイブ・解除すると、記録は同じファイル名で他方の保存先へ移る。  pyfltr: allow-comment
+        moved = moved_codex_record(path, codex_home)
+        if moved is None:
+            raise
+        path = moved
+        data, omitted = sessions_models.read_record_tail(path)
     records, broken = session_record_format.parse_records(data.decode("utf-8", errors="replace"))
     engine = (
-        "codex"
-        if any(path.resolve().is_relative_to(root.resolve()) for root in codex_record_roots(host_homes.codex_home()))
-        else "claude"
+        "codex" if any(path.resolve().is_relative_to(root.resolve()) for root in codex_record_roots(codex_home)) else "claude"
     )
     payload: dict[str, typing.Any] = {
+        "path": str(path),
         "data": base64.b64encode(data).decode("ascii"),
         "omitted_bytes": omitted,
         "mtime_epoch": path.stat().st_mtime,
@@ -246,7 +254,7 @@ def _read_payload(path_b64: str) -> dict[str, typing.Any]:
     if engine == "codex":
         # Codexのthread名はロールアウトの記録に無く、このホストの`session_index.jsonl`だけが持つ。
         payload["thread_name"] = session_record_format.codex_thread_name(
-            host_homes.codex_home(), session_record_format.codex_session_id(path)
+            codex_home, session_record_format.codex_session_id(path)
         )
     return payload
 
