@@ -22,7 +22,7 @@ Web画面の実装の規則、アクセシビリティと性能、ロゴの品�
   画面の構成や実描画の判断を伴う時は、上の2つも読む。
 - エンドユーザー向けの画面をHTML、CSS、クライアント側JavaScriptで実装・変更・レビューする時は、`agent-basics:ui-ux-standards/references/ui-ux-web-rules.md`を読む。
   ユーザーへ単体で渡すHTML（レポート、ダッシュボード、可視化など）を作る・直す時も同じ資料を読む。
-- Web性能を改善・設計・レビューする時は、測定の条件と改善候補が分かれているため、上の3つを全て読む。
+- Web性能を改善・設計・レビューする時は、上の3つを全て読む。
 - ロゴ、ワードマーク、ブランドマークとそのアイコン展開を制作・改訂・レビューする時（その計画・作業項目の起草を含む）は、`agent-basics:ui-ux-standards/references/logo-quality.md` を読む。
 
 機能とデータの正しさを確かめる試験はtesting-standards、公開サービスの法令上の義務はdesign-standardsが扱う。
