@@ -311,7 +311,6 @@ async def test_session_empty_state_distinguishes_records_without_user_messages(
     empty = page.locator("#sessions-empty")
     await playwright.async_api.expect(empty).to_be_visible()
     await playwright.async_api.expect(empty).to_contain_text("ユーザーの発話を含むセッション記録はまだありません")
-    await playwright.async_api.expect(empty).to_contain_text("自動で一覧へ加わります")
 
 
 @pytest.mark.asyncio(loop_scope="session")

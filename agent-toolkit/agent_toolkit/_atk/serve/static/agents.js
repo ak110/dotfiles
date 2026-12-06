@@ -1,5 +1,5 @@
 import {decorateWiReferences} from "./wi_reference.js";
-import {BASE_PATH, formatDisplayTime, readFailure, recordUpdateSuccess, recoverRead, retryDisplayedRead, setDisplayedReadError, stopDisplayedRetry} from "./common.js";
+import {BASE_PATH, readFailure, recordUpdateSuccess, recoverRead, retryDisplayedRead, setDisplayedReadError, stopDisplayedRetry} from "./common.js";
 import {registerScreen} from "./shell.js";
 
 const hosts = document.getElementById("agents-hosts");
@@ -51,15 +51,18 @@ function attentionReasons(agent, state, kind = displayKind(agent, state)) {
   ];
 }
 
+// pyfltr: allow-comment 解除時刻が不明な時にサーバーが返す文言で、statuslineとの共有契約のため値そのものは変えない。
+const UNKNOWN_RESET = "解除時刻確認中";
+
 function agentMetrics(agent, state, kind) {
   const usage = ["usage", "コンテキスト使用量", agent.usage];
-  const elapsed = ["elapsed", kind === "normal" ? "経過時間" : "待ち経過", kind === "normal" ? agent.elapsed : (agent.elapsed || "?")];
+  const elapsed = ["elapsed", kind === "normal" ? "経過時間" : "待ち経過", agent.elapsed];
   let fields;
   if (kind === "waiting") {
-    fields = [["reset", "解除予定", agent.retry_detail || "解除時刻確認中"], elapsed, usage];
+    fields = [["reset", "解除予定", agent.retry_detail === UNKNOWN_RESET ? "" : agent.retry_detail], elapsed, usage];
   } else if (kind === "retry") {
     fields = [
-      ["http", "HTTP状態", agent.retry_detail || "HTTP ?"], elapsed,
+      ["http", "HTTP状態", agent.retry_detail], elapsed,
       ["count", "再試行回数", agent.retry_count], usage,
     ];
   } else {
@@ -219,8 +222,7 @@ function watchHost(content, host, heading) {
       failed = true;
       if (lastSuccess === undefined) content.replaceChildren();
       const temporary = readFailure(error?.status, error?.kind) === "temporary";
-      const summary = lastSuccess === undefined ? "一覧を取得できません。" :
-        `一覧を更新できません。前回取得: ${formatDisplayTime(lastSuccess)}`;
+      const summary = lastSuccess === undefined ? "一覧を取得できません。" : "一覧を更新できません。";
       const text = temporary ? summary : `${summary} ${error.message}`;
       if (message.textContent !== text) message.textContent = text;
       failure.hidden = false;
@@ -253,7 +255,7 @@ async function init() {
       const section = document.createElement("section");
       const heading = document.createElement("h4");
       heading.className = "agent-host-heading section-heading";
-      heading.textContent = hostname ?? `${data.local}（ローカル）`;
+      heading.textContent = hostname ?? data.local;
       heading.tabIndex = -1;
       const content = document.createElement("div");
       content.append(agentProgress(`${heading.textContent}のエージェント一覧を取得中`));

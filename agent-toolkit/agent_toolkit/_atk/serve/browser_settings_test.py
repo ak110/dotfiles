@@ -231,18 +231,18 @@ async def test_settings_shows_supported_keys_and_saves_with_cli_validation(
     assert set(await rows.evaluate_all("elements => elements.map(row => row.dataset.setting)")) == ordinary_keys
     await page.get_by_role("navigation", name="設定の分類").get_by_text("atk serve", exact=True).click()
     port = page.locator('[data-setting="serve_port"]')
-    await playwright.async_api.expect(port.get_by_label("ローカル")).to_be_hidden()
+    await playwright.async_api.expect(port.get_by_label("browser-test", exact=True)).to_be_hidden()
     await _open_setting(port)
-    await playwright.async_api.expect(port.get_by_label("ローカル")).to_have_attribute("inputmode", "numeric")
+    await playwright.async_api.expect(port.get_by_label("browser-test", exact=True)).to_have_attribute("inputmode", "numeric")
     await playwright.async_api.expect(port.get_by_text(re.compile("1[～〜]65535"))).to_have_count(0)
     source = port.get_by_text("実効値: 54001（AGENT_TOOLKIT_CONFIG_SERVE_PORT）", exact=False)
     await playwright.async_api.expect(source).to_be_visible()
-    await port.get_by_label("ローカル").fill("65536")
+    await port.get_by_label("browser-test", exact=True).fill("65536")
     await port.get_by_role("button", name="保存").click()
     await playwright.async_api.expect(port.get_by_role("alert")).to_contain_text("65535")
     assert "serve_port" not in config_settings.load_config()
     model = page.locator('[data-setting="execute_model"]')
-    draft = model.get_by_label("ローカル")
+    draft = model.get_by_label("browser-test", exact=True)
     await page.get_by_role("navigation", name="設定の分類").get_by_text("工程別モデル", exact=True).click()
     await playwright.async_api.expect(model.locator(":scope > summary strong")).to_have_text("execute_model")
     summary = model.locator(":scope > summary")
@@ -253,7 +253,7 @@ async def test_settings_shows_supported_keys_and_saves_with_cli_validation(
     await playwright.async_api.expect(draft).to_have_accessible_description(re.compile("実装を担当するモデル候補"))
     await draft.fill("codex:sol/high")
     await page.get_by_role("navigation", name="設定の分類").get_by_text("atk serve", exact=True).click()
-    await port.get_by_label("ローカル").fill("54002")
+    await port.get_by_label("browser-test", exact=True).fill("54002")
     await port.get_by_role("button", name="保存").click()
     expect = playwright.async_api.expect
     warning = port.get_by_role("alert")
@@ -287,13 +287,13 @@ async def test_settings_save_notice_is_visible_at_bottom_of_narrow_screen(
     port = page.locator('[data-setting="serve_port"]')
     await port.locator(":scope > summary").focus()
     await page.keyboard.press("Enter")
-    await port.get_by_label("ローカル").fill("54002")
+    await port.get_by_label("browser-test", exact=True).fill("54002")
     save = port.get_by_role("button", name="保存")
     await save.focus()
     await save.evaluate("(button) => { button.closest('main').scrollTop += button.getBoundingClientRect().bottom - 345; }")
     await page.keyboard.press("Enter")
     notice = port.locator("[data-row-result]")
-    await playwright.async_api.expect(notice).to_contain_text("保存しました: 54002。反映:")
+    await playwright.async_api.expect(notice).to_contain_text("保存しました: 54002。")
     await playwright.async_api.expect(notice).to_be_in_viewport()
     await playwright.async_api.expect(save).to_be_focused()
     summary = port.locator(":scope > summary")
@@ -317,18 +317,18 @@ async def test_settings_temporary_repository_and_array_operations(
     await nav.get_by_text("atk serve", exact=True).click()
     hosts = page.locator('[data-setting="remote_hosts"]')
     await _open_setting(hosts)
-    await hosts.get_by_label("ローカル").fill("example-host")
+    await hosts.get_by_label("browser-test", exact=True).fill("example-host")
     await hosts.get_by_role("button", name="保存", exact=True).click()
     await playwright.async_api.expect(hosts.locator(":scope > summary")).to_contain_text("example-host")
     assert config_settings.load_config()["remote_hosts"] == '["example-host"]'
-    await hosts.get_by_label("ローカル").fill("")
+    await hosts.get_by_label("browser-test", exact=True).fill("")
     await hosts.get_by_role("button", name="保存", exact=True).click()
     await playwright.async_api.expect(hosts.locator(":scope > summary")).to_contain_text("なし")
 
     await nav.get_by_text("リポジトリ", exact=True).click()
     repos = page.locator("#settings-group-repos")
     await repos.get_by_text("リポジトリを追加", exact=True).click()
-    await repos.get_by_label("リポジトリID・URL・ローカルパス").fill("github.com/example/project")
+    await repos.get_by_label("リポジトリID・URL・ファイルパス").fill("github.com/example/project")
     await repos.get_by_role("button", name="追加", exact=True).click()
     existing = repos.locator('[data-repository="github.com/example/project"]')
     await _open_setting(existing)
@@ -430,7 +430,7 @@ async def test_settings_lists_only_the_host_model_catalogs(
     await _open_setting(details)
     await playwright.async_api.expect(details.locator("summary")).to_have_text("ホストごとに取得したモデル候補")
     await playwright.async_api.expect(details.locator("p")).to_have_text(["codex: catalog-model", "agy: other-model"])
-    await playwright.async_api.expect(details.locator(".settings-row-body strong")).to_have_text(["ローカル", "other-host"])
+    await playwright.async_api.expect(details.locator(".settings-row-body strong")).to_have_text(["browser-test", "other-host"])
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -516,12 +516,14 @@ async def test_all_hosts_are_listed_in_one_item_and_saved_together(
     await page.get_by_role("navigation", name="設定の分類").get_by_text("atk serve", exact=True).click()
     item = page.locator('[data-setting="serve_host"]')
     summary = item.locator(":scope > summary")
-    await expect(summary).to_contain_text("ローカル: 127.0.0.1（次回起動: local-host） · alpha: alpha-host · beta: beta-host")
+    await expect(summary).to_contain_text(
+        "browser-test: 127.0.0.1（次回起動: local-host） · alpha: alpha-host · beta: beta-host"
+    )
     await _screenshot(page, "settings-closed")
     await _open_setting(item)
     rows = item.locator("[data-host]")
     assert await rows.evaluate_all("rows => rows.map(row => row.dataset.host)") == ["", "alpha", "beta"]
-    await item.get_by_label("ローカル").fill("local-new")
+    await item.get_by_label("browser-test", exact=True).fill("local-new")
     await item.get_by_label("alpha").fill("alpha-new")
     await item.get_by_label("beta").fill("beta-new")
     await expect(item.locator(".settings-draft-state")).to_be_visible()
@@ -533,7 +535,7 @@ async def test_all_hosts_are_listed_in_one_item_and_saved_together(
         ("beta", "beta-host", "beta-new"),
     ):
         result = item.locator(f'[data-host="{host}"] [data-row-result]')
-        await expect(result).to_contain_text(f"保存しました: {after}。反映: ")
+        await expect(result).to_have_text(f"保存しました: {after}。")
     await expect(item.locator(".settings-draft-state")).to_be_hidden()
     assert config_settings.load_config()["serve_host"] == "local-new"
     assert sorted(remotes.updates, key=lambda update: update[0]) == [
@@ -569,7 +571,7 @@ async def test_saving_keeps_the_screen_usable_and_the_latest_save_wins(
         await _screenshot(page, "settings-saving")
         port = page.locator('[data-setting="serve_port"]')
         await _open_setting(port)
-        await port.get_by_label("ローカル").fill("54003")
+        await port.get_by_label("browser-test", exact=True).fill("54003")
         await port.get_by_role("button", name="保存", exact=True).click()
         await expect(port.locator('[data-host=""] [data-row-result]')).to_contain_text("保存しました")
         await item.locator(":scope > summary").click()
@@ -581,7 +583,7 @@ async def test_saving_keeps_the_screen_usable_and_the_latest_save_wins(
         await expect(row).to_have_attribute("data-saving", "")
     finally:
         first.set()
-    await expect(row.locator("[data-row-result]")).to_have_text("保存しました: second。反映: 次回のatk serve起動時。")
+    await expect(row.locator("[data-row-result]")).to_have_text("保存しました: second。")
     await expect(field).to_have_value("second")
     await expect(row).not_to_have_attribute("data-saving", "")
     assert [payload["value"] for host, payload in remotes.updates if host == "alpha"] == ["first", "second"]
@@ -620,7 +622,7 @@ async def test_an_older_failed_save_does_not_replace_the_newer_input(
         await save.click()
     finally:
         release.set()
-    await expect(row.locator("[data-row-result]")).to_have_text("保存しました: fixed。反映: 次回のatk serve起動時。")
+    await expect(row.locator("[data-row-result]")).to_have_text("保存しました: fixed。")
     await expect(row.get_by_role("alert")).to_have_count(0)
     await expect(field).to_have_value("fixed")
 
@@ -686,7 +688,7 @@ async def test_repository_separates_shared_and_per_host_attributes(
     await expect(shared.get_by_label("ワークツリー")).to_have_count(0)
     hosts = item.get_by_role("table", name="ホストごと")
     await expect(hosts.get_by_role("row")).to_have_count(3)
-    await expect(hosts.get_by_label("ローカルのワークツリー")).to_have_value("")
+    await expect(hosts.get_by_label("browser-testのワークツリー")).to_have_value("")
     await expect(hosts.get_by_label("alphaのワークツリー")).to_have_value("/srv/alpha-clone")
     await expect(item.get_by_label("編集可否")).to_have_count(1)
     await shared.get_by_label("編集可否").select_option("awi")
@@ -719,7 +721,7 @@ async def test_repository_corrects_local_path_without_a_compatible_acceptor(
     await page.get_by_role("navigation", name="設定の分類").get_by_text("リポジトリ", exact=True).click()
     item = page.locator(f'[data-repository="{repo}"]')
     await _open_setting(item)
-    path = item.get_by_label("ローカルのワークツリー")
+    path = item.get_by_label("browser-testのワークツリー")
     result = item.get_by_role("table", name="ホストごと").locator('[data-host=""] [data-row-result]')
     save = item.get_by_role("button", name="保存", exact=True)
     await path.fill(str(wrong))
@@ -769,5 +771,10 @@ async def test_closed_items_are_one_line_and_descriptions_are_hidden(
         assert heights and max(heights) - min(heights) < 1
     item = page.locator('[data-setting="orchestrate_model"]')
     await page.locator("#settings-search").fill("orchestrate_model")
+    closed_value = await item.locator("summary .settings-current-values").text_content()
+    assert closed_value
     await _open_setting(item)
     await expect(item.locator(".setting-description")).to_be_visible()
+    await expect(item.locator("summary .settings-current-values")).to_be_hidden()
+    await expect(item.locator("summary .settings-row-label")).to_be_visible()
+    await _screenshot(page, f"settings-item-open-{width}")

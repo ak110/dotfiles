@@ -48,7 +48,6 @@
 }
 #screen-wi .connection-status,
 #screen-wi .secondary-text,
-#screen-wi .readonly-notice,
 #screen-wi .field-hint {
   color: var(--color-secondary-text);
   font-size: var(--font-size-secondary);
@@ -202,7 +201,6 @@
 }
 #screen-wi #loading-indicator { flex: 0 0 auto; }
 #screen-wi .wi-table-scroll { overflow-x: auto; }
-#screen-wi .wi-table-scroll-hint { display: none; padding-inline: var(--space-3); }
 #screen-wi .wi-entry-table {
   display: grid;
   grid-template-columns: max-content max-content max-content max-content minmax(8rem, 1fr) auto;
@@ -282,7 +280,6 @@
     --wi-filename-width: min(9rem, 42vw);
   }
   #screen-wi .entry-columns { flex-wrap: wrap; }
-  #screen-wi .entry-pane:has(.entry-row) .wi-table-scroll-hint { display: block; }
   #screen-wi .wi-table-scroll { scroll-padding-inline-start: var(--wi-filename-width); }
   #screen-wi .wi-entry-table {
     grid-template-columns: var(--wi-filename-width) min(10rem, 46vw) max-content

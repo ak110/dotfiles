@@ -164,9 +164,6 @@ async def test_mobile_wi_list_starts_with_identifiable_entries(browser_harness: 
     assert await row.locator(".entry-select").evaluate(
         "node => parseInt(getComputedStyle(node).fontWeight)"
     ) == await row.locator(".summary-cell").evaluate("node => parseInt(getComputedStyle(node).fontWeight)")
-    await expect(
-        page.get_by_text("見切れたラベル・種別・リポジトリ・タイトルは横にスクロールして表示できます。")
-    ).to_be_visible()
     summary_box = await row.locator(".summary-cell").bounding_box()
     status_box = await row.locator(".status-cell").bounding_box()
     filename_box = await row.locator(".filename-cell").bounding_box()

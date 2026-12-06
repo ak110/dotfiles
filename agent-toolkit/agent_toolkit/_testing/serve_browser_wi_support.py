@@ -87,7 +87,7 @@ _DETAIL_MUTATION_CASES = {
         "#save-answer-button",
         "**/api/entries/answer",
         "POST",
-        "の回答を保存し、採用済み（adopted）へ移しました。",
+        "の回答を保存し、採用済みへ移しました。",
         "adopted",
     ),
     "answer": _DetailMutationCase(

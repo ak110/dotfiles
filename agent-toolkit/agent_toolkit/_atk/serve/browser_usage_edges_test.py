@@ -71,7 +71,7 @@ async def test_claude_report_and_sdk_windows_render_once(
     weekly = rows.filter(has=page.locator(".metric-tick"))
     await expect(weekly).to_have_count(1)
     if crossed_reset:
-        await expect(weekly).to_contain_text("使用率の値を取得できません")
+        await expect(weekly).not_to_contain_text("使用率")
         await expect(weekly).not_to_contain_text("見込みは出せません")
         await expect(weekly.get_by_role("progressbar")).to_have_count(0)
     else:
@@ -107,23 +107,12 @@ async def test_antigravity_distinguishes_missing_from_expired_usage(
     await expect(short.locator(".metric-marker")).to_contain_text("期間の経過")
     weekly = rows.filter(has=page.get_by_role("heading", name="週", exact=True))
     await expect(weekly.get_by_role("progressbar")).to_have_attribute("value", "60")
-    await short.locator("summary").press("Enter")
-    await expect(short.locator(".metric-observation-detail")).to_contain_text("観測時刻:")
-    await expect(short.locator(".metric-observation-detail")).not_to_contain_text("次回リセット")
-    for title, reason in (
-        ("Missing", "使用率の値を取得できません。"),
-        ("Expired", "現在の使用率は未取得"),
-    ):
+    await expect(card.locator("summary")).to_have_count(0)
+    await expect(card).not_to_contain_text("観測")
+    for title in ("Missing", "Expired"):
         row = rows.filter(has=page.get_by_role("heading", name=title, exact=True))
         await expect(row.get_by_role("progressbar")).to_have_count(0)
-        detail = row.locator(".metric-unavailable")
-        await expect(detail).to_have_text(reason)
-        observation = row.locator(".metric-observation-detail")
-        await expect(observation).to_be_hidden()
-        await row.get_by_text("観測の詳細", exact=True).locator("..").press("Enter")
-        await expect(observation).to_be_visible()
-        await expect(observation).to_contain_text("観測時刻:")
-        await expect(observation).not_to_contain_text("観測時刻: 不明")
+        await expect(row).not_to_contain_text("使用率")
     async with page.expect_response("**/api/usage/antigravity"):
         await page.get_by_role("button", name="再取得").evaluate("node => node.click()")
     await expect(page.locator("#usage-antigravity-loading")).to_be_hidden()
@@ -164,19 +153,13 @@ async def test_missing_usage_still_reports_only_a_current_rejection(screen_harne
     await page.goto(screen_harness.base_url + "/usage")
     rows = page.locator('.metric-row:has(h5[id^="usage-claude-quota"])')
     expect = playwright.async_api.expect
-    await expect(rows).to_have_count(3)
-    for scope, reached in (("rejected", True), ("missing", False), ("expired", False)):
+    await expect(rows).to_have_count(2)
+    await expect(rows.filter(has=page.locator('h5[id*="%22expired%22"]'))).to_have_count(0)
+    for scope, reached in (("rejected", True), ("missing", False)):
         row = rows.filter(has=page.locator(f'h5[id*="%22{scope}%22"]'))
-        await expect(row.locator(".metric-unavailable")).to_have_count(1)
-        detail = row.locator(".metric-observation-detail")
-        await expect(detail).to_be_hidden()
-        await row.locator("summary").press("Enter")
-        await expect(detail).to_contain_text("観測時刻:")
-        if scope == "expired":
-            await expect(row.locator(".metric-unavailable")).to_have_text("現在の使用率は未取得")
-            await expect(row.get_by_text("次回リセット", exact=True)).to_have_count(0)
-        else:
-            await expect(row.get_by_text("次回リセット", exact=True)).to_be_visible()
+        await expect(row).not_to_contain_text("使用率")
+        await expect(row.locator("summary")).to_have_count(0)
+        await expect(row.get_by_text("次回リセット", exact=True)).to_be_visible()
         await expect(row.get_by_text("上限に到達", exact=True)).to_have_count(int(reached))
 
 
@@ -219,7 +202,7 @@ async def test_reset_inventory_distinguishes_zero_and_missing(
         await expect(page.get_by_text(label, exact=True)).to_have_count(0)
     monkeypatch.setattr(usage_refresh, "refresh", refresh)
     await page.get_by_role("button", name="再取得").click()
-    await expect(inventory.locator("dd")).to_have_text("未取得")
+    await expect(inventory).to_have_count(0)
     await expect(balance).to_have_count(0)
     await expect(page.get_by_text("期限は取得できません。")).to_have_count(0)
 
@@ -266,7 +249,7 @@ async def test_model_quota_displays_names_and_claude_states_after_refresh(
             await page.get_by_role("button", name="再取得").click()
         await expect(model).to_have_count(1)
         await expect(model).to_be_visible()
-        await expect(rows.get_by_text("提供元がこの枠に警告を返しました。", exact=True)).to_have_count(1)
+        await expect(rows.get_by_text("提供元がこの枠に警告を返しました。", exact=True)).to_have_count(0)
         await expect(page.get_by_text("無効 · 提供元の警告あり", exact=True)).to_have_count(0)
         await expect(rows.get_by_text("display_name", exact=False)).to_have_count(0)
         await expect(rows.get_by_role("heading", name="週 · 対象不明")).to_be_visible()
