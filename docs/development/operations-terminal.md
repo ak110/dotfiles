@@ -11,7 +11,9 @@ tmuxセッション名は`main`に固定し、デタッチ時にSSH接続も終�
 ## Claude Code入力待ちの通知ベル
 
 Claude Codeの入力待ちでは端末ベルを鳴らす。
-応答の終了はagent-toolkitの`Stop`フックが全てのOSで鳴らし、質問と許可待ちは`share/claude_settings_json_managed.posix.json`がLinuxとmacOSへ配布する`Notification`のhookが鳴らす。
+応答の終了はagent-toolkitの`Stop`フックが全てのOSで鳴らす。
+質問と許可待ちは`Notification`のhookが鳴らす。
+このhookは`share/claude_settings_json_managed.posix.json`がLinuxとmacOSへ、`share/claude_settings_json_managed.win32.json`がWindowsへ同じ内容で配布する。
 tmux内では`monitor-bell`（tmuxの初期値は有効）がwindowへベルフラグを設定し、catppuccinの`@catppuccin_window_flags "icon"`設定によりwindow名へベルアイコンが表示される。
 catppuccinが提供する`icon`の書式はcurrent・lastなど全フラグをアイコン化するため、`@catppuccin_window_flags_icon_format`をベル分岐だけへ上書きし、表示対象をベルアイコンに限定する。
 
@@ -27,7 +29,12 @@ catppuccinが提供する`icon`の書式はcurrent・lastなど全フラグを�
   ユーザーが独自に追加したStopフックによる継続は、agent-toolkitの判定対象外とする
 - ベルを鳴らすかどうかは、遮断・継続の判定と並行して決めない。
   判定後の通知か、判定する主体の出力で鳴らす
-- Windowsはtmux運用外のため、`Notification`のベルのhookは`share/claude_settings_json_managed.win32.json`へ追加しない
+- Windowsでも`Notification`のベルを、POSIXと同じコマンドとmatcherで配布する。
+  Claude Codeはhookの`shell`の指定が無ければコマンドをbash（WindowsではGit Bash）で実行するため、`printf`の同じコマンドが動く。
+  出所はClaude Code公式のhooks仕様（<https://code.claude.com/docs/en/hooks>）の「Command hook fields」の`shell`と「Exec form and shell form」で、2026年12月6日にClaude Code 2.1.337の時点で確かめた。
+  同じ仕様では、Git Bashが無いWindowsは`shell`の既定がPowerShellになり、このコマンドは失敗してベルが鳴らない（`Notification`のhookの失敗は操作を止めない）。
+  対処は同じ仕様の「Failed hooks on Windows without Git Bash」の節にあり、Git for Windowsを導入するか、非標準の場所にあれば`CLAUDE_CODE_GIT_BASH_PATH`で指定し、新しいセッションを始める。
+  `update-dotfiles`の設定更新は、配布したベルをこのコマンドとmatcherの組で判別して重複を除くため、両OSの値をそろえる
 - tmux本体はアタッチ済みセッションの現在のwindowへベルフラグを設定しないため、アクティブなwindow自身ではベルアイコンが増えない（仕様どおりの挙動であり是正対象ではない）
 
 ## tmuxウィンドウのコマンド実行中表示
