@@ -62,7 +62,7 @@ WIでの指定は`agent-toolkit:draft-wi/references/wi-saving.md`「投入と取
 4. 統合: 専用ブランチで作業を受け持った担当が検収済みの成果を統合する。
    複数レーンではメインが依存条件を満たしたレーンへ統合を許可し、`atk lane integrate`は統合先HEADを1レーンずつ更新する。
 5. 公開と後始末: メインがprocess-wiの公開工程に沿って公開・CI・保存状態を検収し、報告と終了へ進む。
-   常駐スケジューラーでは、スケジューラーが公開担当を起動し、選定と統合を止めずに続ける。
+   process-loopでは、統括が公開担当を起動し、選定と統合を止めずに続ける。
    準備・統合・回収の公開操作は`atk lane create`、`atk lane integrate`、`atk lane delete`で、実行前にprocess-wiの該当の手順を確かめる。
    保持資源の回復はprocess-wiと`atk lane delete --help`、`atk lane recover --help`の条件と診断に従う。
 
@@ -77,7 +77,7 @@ WIでの指定は`agent-toolkit:draft-wi/references/wi-saving.md`「投入と取
 目標から必要な作業を構成する依頼は、通常の対話と、単一リポジトリのprocess-wiへの追加指示で受け付ける。
 通常の対話は既存の作業契約と計画へ、process-wiは選定工程の明示された目標からの実行へつなぐ。
 メインが全体の作業構成・結果の採否・方針転換・完了を所有し、局所の担当が設計・実装、独立した担当が実行レビューを担う。
-通常のキュー処理は初回の対象と配分を保ち、開始後の新着は常駐スケジューラーでは次の観測の選定に入り、手動の単回実行では明示の追加と目標に必要な作業だけを加える。
+通常のキュー処理は初回の対象と配分を保ち、開始後の新着はprocess-loopでは統括の次の選定に入り、手動の単回実行では明示の追加と目標に必要な作業だけを加える。
 
 要求の登録は、ユーザーが`atk wi add`、`/atk-mode add-awi-by-user`、`/atk-mode implement`、`atk serve`のWI管理画面から行うほか、処理中のエージェントと振り返り（`/atk-mode review-session`）からも投入できる。
 本文の形式と由来はdraft-wi、状態と依存関係はmanage-wiが定める。
@@ -86,7 +86,7 @@ WIでの指定は`agent-toolkit:draft-wi/references/wi-saving.md`「投入と取
 会話中に回答を得た事項はUWIとして重ねて登録せず、回答を得ないまま終わった確認事項はUWIへ引き継ぐ。
 保存の条件、自律モードでの確認の手段、UWIへの切り替えはconfirm-with-userの手段の選択に従う。
 ユーザーは`atk wi answer`か`atk serve`から回答する。
-回答済みの確認UWIは、常駐スケジューラーでは観測ごとの選定で、手動の単回実行では後のprocess-wiの選定でメインが取り込む（回答後の状態遷移はmanage-wiが定める）。
+回答済みの確認UWIは、process-loopでは統括の選定で、手動の単回実行では後のprocess-wiの選定でメインが取り込む（回答後の状態遷移はmanage-wiが定める）。
 先に同じ対象リポジトリ・同じ起動単位の`atk run-skill`が起動した時も、処理中・終了済みの項目には着手しない。
 `source`が`run-skill`の場合は`scope`のスキルを解決して承認後の手順を使い、解決できなければ入力と診断を保持し、登録・配置を確かめる。
 不具合は`agent-basics:bugfix`で認可内の是正後に再照会し、未解決の影響・試行・再開条件を返す。

@@ -1,12 +1,9 @@
-"""担当の起動を、起動ごとに固定した要求IDで1回だけ行い、同じ記録から担当を特定する。  pyfltr: allow-comment
+"""統括の起動を、起動ごとに固定した要求IDで1回だけ行い、同じ記録から統括を特定する。  pyfltr: allow-comment
 
-要求IDは呼出元（スケジューラー）の会話IDと起動の鍵（レーンの実体と起動の通し番号、公開の実体と試行回数など）から
-決まるUUID v4である。agents_serverの`start_submit`は要求IDを起動の前に予約し、同じIDでは二度起動しない。
-起動の再試行・回収・打ち切りは`start_status`で同じ記録を照会し、起動の応答を失っても担当を特定する。
-どの関数も記録を1回照会して返し、起動中（pending）の確定を待たない。待つのはスケジューラーの周期である。
-引き継ぎ（`handoff_from`）も同じく非同期に受け付けさせ、agents_serverが前任ごとに持つ記録（要求ID `handoff-<前任>`）を照会する。
-後任の起動の完了を同期の`start`で待つと、その間スケジューラーの周期が止まり、他のレーンの報告や打ち切りを処理できない。
-担当名（label）は表示用で、役割と作業ツリーから決まるため照合に使わない。
+要求IDは呼出元（監督）の会話IDと起動の鍵（統括の起動の試行番号）から決まるUUID v4である。
+agents_serverの`start_submit`は要求IDを起動の前に予約し、同じIDでは二度起動しない。
+起動の再試行と回収は`start_status`で同じ記録を照会し、起動の応答を失っても統括を特定する。
+記録を1回照会して返し、起動中（pending）の確定を待たない。待つのは監督の点検の周期である。
 """
 
 from __future__ import annotations
@@ -29,64 +26,42 @@ _QUERY_SECONDS = 60
 
 @dataclasses.dataclass(frozen=True)
 class Launch:
-    """起動の記録の状態。startedだけがsession_idを持つ。unknownは受付後にサービスが落ちて成否不明。  pyfltr: allow-comment
-
-    candidateは、引き継ぎの記録がpendingかunknownの間に、agents_serverが起動前に記録した後任の会話IDである。
-    """
+    """起動の記録の状態。startedだけがsession_idを持つ。unknownは受付後にサービスが落ちて成否不明。  pyfltr: allow-comment"""
 
     state: State
     request_id: str
     session_id: str | None = None
     detail: str = ""
-    candidate: str | None = None
 
 
-def request_id(scheduler_id: str, key: str) -> str:
-    digest = hashlib.sha256(f"{scheduler_id}\0{key}".encode()).digest()
+def request_id(supervisor_id: str, key: str) -> str:
+    digest = hashlib.sha256(f"{supervisor_id}\0{key}".encode()).digest()
     return str(uuid.UUID(bytes=digest[:16], version=4))
 
 
-def status(scheduler_id: str, key: str) -> Launch:
-    return _status(scheduler_id, request_id(scheduler_id, key))
-
-
-def ensure(scheduler_id: str, key: str, arguments: Callable[[], dict[str, Any]], directory: pathlib.Path) -> Launch:
+def ensure(supervisor_id: str, key: str, arguments: Callable[[], dict[str, Any]], directory: pathlib.Path) -> Launch:
     """鍵の起動を1回だけ受け付けさせ、その時点の記録を返す。  pyfltr: allow-comment"""
-    return _submit(scheduler_id, request_id(scheduler_id, key), arguments, directory)
-
-
-def handoff_status(scheduler_id: str, predecessor: str) -> Launch:
-    return _status(scheduler_id, _handoff_id(predecessor))
-
-
-def handoff(scheduler_id: str, predecessor: str, directory: pathlib.Path) -> Launch:
-    """引き継ぎを1回だけ受け付けさせる。応答を失っても前任の記録から後任を決める。  pyfltr: allow-comment"""
-    return _submit(scheduler_id, _handoff_id(predecessor), lambda: {"handoff_from": predecessor}, directory)
-
-
-def _submit(scheduler_id: str, rid: str, arguments: Callable[[], dict[str, Any]], directory: pathlib.Path) -> Launch:
-    current = _status(scheduler_id, rid)
+    rid = request_id(supervisor_id, key)
+    current = _status(supervisor_id, rid)
     if current.state == "not_found":
         path = directory / f"start-{rid}.json"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps({"request_id": rid, "arguments": arguments()}, ensure_ascii=False), encoding="utf-8")
         submitted = children.atk(
-            ["agents", "start-submit", "--arguments-file", str(path)], session_id=scheduler_id, timeout=_QUERY_SECONDS
+            ["agents", "start-submit", "--arguments-file", str(path)], session_id=supervisor_id, timeout=_QUERY_SECONDS
         )
         # 受付の応答を失っても、受け付けたかは同じ要求IDの記録で決める。  # pyfltr: allow-comment
-        current = _status(scheduler_id, rid)
+        current = _status(supervisor_id, rid)
         if current.state == "not_found":
             return Launch("failed", rid, detail=f"起動を受け付けなかった: {children.tail(submitted, 400)}")
     return current
 
 
-def _handoff_id(predecessor: str) -> str:
-    return f"handoff-{predecessor}"
-
-
-def _status(scheduler_id: str, rid: str) -> Launch:
+def _status(supervisor_id: str, rid: str) -> Launch:
     arguments = json.dumps({"request_id": rid})
-    result = children.atk(["agents", "start-status", "--arguments", arguments], session_id=scheduler_id, timeout=_QUERY_SECONDS)
+    result = children.atk(
+        ["agents", "start-status", "--arguments", arguments], session_id=supervisor_id, timeout=_QUERY_SECONDS
+    )
     if result.returncode != 0:
         raise ValueError(f"起動の記録を照会できない（{rid}）: {children.tail(result, 300)}")
     return _parse(rid, children.json_output(result))
@@ -97,6 +72,5 @@ def _parse(rid: str, value: dict[str, Any]) -> Launch:
     if state not in _STATES:
         raise ValueError(f"起動の記録の状態を読めない: {value}")
     session = value.get("session_id") if state == "started" else None
-    candidate = value.get("handoff_candidate") if state in ("pending", "unknown") else None
     detail = "; ".join(str(item) for item in value.get("diagnostics", ())) or str(value.get("next_action", ""))
-    return Launch(state, rid, str(session) if session else None, detail, str(candidate) if candidate else None)
+    return Launch(state, rid, str(session) if session else None, detail)

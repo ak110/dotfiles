@@ -619,12 +619,20 @@ def test_publication_role_accepts_ci_correction_and_success_examples() -> None:
             "続行できない区分: external_wait\n続行できない理由: CIの照会に必要なサービスの復旧待ち\nCIの結果: 未判定",
             True,
         ),
-        ("exec.subagent.md", "計画検査完了\n計画ファイル: なし\n統合区分: マージあり\nAWI: a.md", False),
+        ("exec.subagent.md", "計画検査完了\n計画ファイル: なし\n統合区分: マージあり\nAWI: a.md", True),
         (
             "exec.subagent.md",
             "計画検査完了\n計画ファイル: /plan.md\n統合区分: マージなし\nAWI: a.md\n"
             "計画ファイル: なし\n統合区分: マージあり\nAWI: b.md",
-            False,
+            True,
+        ),
+        # 2026-12-06の試走でplan_readyを報告して実装開始を待つレーンが返し、failedと判定された形。  # pyfltr: allow-comment
+        (
+            "exec.subagent.md",
+            "計画検査完了\n計画ファイル: /plans/06-1523_process-wi_レーン01.md\n統合区分: マージあり\n"
+            "AWI: 20261125-161856-001.md\n\nlane-01の計画は構造検査を通り、`plan_ready`を報告しました。"
+            "`実装開始`の指示を待っています。",
+            True,
         ),
         (
             "exec.subagent.md",
@@ -645,14 +653,6 @@ def test_role_task_requires_fixed_line_or_classified_reason(name: str, message: 
     """役割taskは状態行・役割固有の固定行・待機・区分付きの続行不能だけを完了として公開する。"""
     session = _role_session(name)
     reason = result_contract.invalid_result_reason(session, {"status": "completed", "agent_message": message})
-    assert (reason is None) is valid
-
-
-@pytest.mark.parametrize(("later_result", "valid"), [("", False), ("\n\n統合準備完了", True)])
-def test_generic_success_does_not_finalize_exec_plan_notification(later_result: str, valid: bool) -> None:
-    session = _role_session("exec.subagent.md")
-    message = "状態: completed\n計画検査完了\n計画ファイル: なし\n統合区分: マージあり\nAWI: a.md"
-    reason = result_contract.invalid_result_reason(session, {"status": "completed", "agent_message": message + later_result})
     assert (reason is None) is valid
 
 

@@ -1,13 +1,11 @@
-"""担当の会話のturnの終了を、w2の待機記録から読み位置つきで取り込むための部品。  pyfltr: allow-comment
+"""担当と統括のturnの終了をagents_serverの待機記録へ案内させる`atk agents wait`の子。  pyfltr: allow-comment
 
-監督は担当がいる間`atk agents wait`を子として動かし続け、案内された終了を待機記録から読む。
-読み位置（`cursor.json`）は配送の後に進めるので、途中で落ちても同じ行を読み直す。
+監督は統括がいる間`atk agents wait`を子として動かし続け、案内された終了を待機記録から読む（読み位置は監督の`state.json`）。
 agents_serverの状態は統括を起こすきっかけで、完了の根拠にはしない（完了はレーンの報告とGitの事実で判定する）。
 """
 
 from __future__ import annotations
 
-import json
 import pathlib
 import subprocess
 import time
@@ -17,8 +15,6 @@ from agent_toolkit._common import process_tree
 
 _RETRY_SECONDS = 30.0
 UNKNOWN = "unknown session"
-# 担当がもう動かない状態。Noneはagents_serverが会話を知らない（消えた）ことを表す。  # pyfltr: allow-comment
-ENDED: frozenset[str | None] = frozenset({"completed", "interrupted", "failed", None})
 
 
 class Waiter:
@@ -51,22 +47,3 @@ class Waiter:
     def close(self) -> None:
         if self.process is not None and self.process.poll() is None:
             process_tree.stop_owned_process(self.process, context="atk agents waitの子")
-
-
-def read_cursor(path: pathlib.Path) -> int:
-    try:
-        value = json.loads(path.read_text(encoding="utf-8")).get("seq", 0)
-    except OSError, ValueError, AttributeError:
-        return 0
-    return value if isinstance(value, int) else 0
-
-
-def status(session_id: str, scheduler_id: str) -> str | None:
-    """担当の会話の状態を返す。agents_serverが会話を知らなければNone、照会できなければ例外にする。  pyfltr: allow-comment"""
-    result = children.atk(["agents", "show", session_id], session_id=scheduler_id, timeout=60)
-    if result.returncode == 0:
-        value = children.json_output(result).get("status")
-        return str(value) if value is not None else ""
-    if UNKNOWN in result.stdout + result.stderr:
-        return None
-    raise ValueError(f"担当の状態を照会できない: {children.tail(result, 300)}")

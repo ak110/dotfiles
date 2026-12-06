@@ -16,7 +16,7 @@ CIが成功した`develop`のcommitを起点に`release/<名前>`を作り、採
 公開範囲はユーザーの明示の指示に従う。
 対象は`agent-toolkit:atk-mode`の作業`process-wi`と、`operate-ak110-projects`「リリース運用」の恒常的な認可か明示の指定で公開まで担当する協調モードである。
 統括はprocess-wiを進めるメインを指し、公開を委譲する時は公開担当に本書の工程1から8を割り当てる。
-常駐スケジューラー（`atk wi process-loop run`）では、スケジューラーが公開担当を起動し、利用環境への反映（工程7）は公開担当でなくスケジューラーが起動する反映の担当が行う。
+process-loop（`atk wi process-loop run`）では、統括が公開担当を起動する。
 branchの設計と便の時刻の根拠は`docs/development/design-release-branches.md`にある。
 
 ## 便
@@ -29,11 +29,11 @@ branchの設計と便の時刻の根拠は`docs/development/design-release-branc
 | 緊急便 | 判定した時刻 | 進行に支障が出る不具合の修正を含み、push CIが成功した`develop`の最新のcommit |
 
 時刻はホストのローカル時刻とし、深夜の便は置かない。
-常駐スケジューラーは、締切を過ぎて未反映の変更がある時に便の公開を始める。
+process-loopの統括は、監督が締切を過ぎたと知らせた後、未反映の変更がある時に便の公開を始める。
 優先区分がurgentのWIが`master`へ未反映の時は、便を待たず緊急便を始める。
 緊急便は、そのWI本文で進行に支障が出る不具合の修正だと確かめた時だけ進める。
 進行中の緊急便があれば重ねない。
-項目が届かない協調モードでは、公開担当が締切の時刻か緊急便の要否を確かめた時に工程1から始める。
+統括の居ない協調モードでは、公開担当が締切の時刻か緊急便の要否を確かめた時に工程1から始める。
 
 ## 前提: statuslineのバージョン
 
@@ -50,7 +50,7 @@ branchの設計と便の時刻の根拠は`docs/development/design-release-branc
    本書と同じ世代のcheckout（以下、ツールのcheckout。統合先など）を使う。
    そのルートで`uv run --frozen python scripts/release_dotfiles.py candidate --cutoff <締切の時差付きISO 8601>`を実行する（引数は`--help`で確かめる）。
    緊急便では判定した時刻を締切に渡し、項目が示すWIごとに`--require-wi <WI名>`を付けて、その修正を含む候補だけを選ぶ。
-   修正のCIが未完了なら`candidate`は`null`になり、未反映の間に届け直される項目で判定し直す。
+   修正のCIが未完了なら`candidate`は`null`になり、CIの完了後に判定し直す。
    - 完了条件: 出力の`candidate`が完全OIDで、`ci_run`がそのOIDの成功したpush CIを指す。
    - `candidate`が`null`（終了1）なら、理由を記録してこの便を終える。
      未反映の変更が締切の後に入っただけなら次の便で扱う。
