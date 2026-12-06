@@ -131,7 +131,7 @@ AWIの保存と隔離worktreeでの実装は、案が確定して変更を求め
 
 1. 手動の実行では、選定で`レーン: なし`へ置き、レーン用worktreeの作成、レーン担当の起動、再実装、再レビューを省く。
    通常レーンと並行する処理では、主作業ツリーへの書き込み競合を避けてメインが直接処理する。
-   process-loopではレーンへ割り当て、レーン担当がレーンのworktreeで手順2を行い、手順3から5の代わりに本節末尾の「process-loopのレーン」に従う（再実装と再レビューは省く）。
+   process-loopではレーンへ割り当て、レーン担当がレーンのworktreeで手順2を行い、手順3から5の代わりに`agent-toolkit:implement/references/process-loop-lane.md`に従う（再実装と再レビューは省く）。
 2. 取り込みの前提を確かめる。
    - fetch前にfrontmatterの`merge_branch`がベースブランチ・デフォルトブランチ・登録済みの系統ブランチ（`main`・`master`・`develop`など）でないことを確認する。
      満たさない場合はfetch・merge・削除のいずれも実行しない。
@@ -140,7 +140,7 @@ AWIの保存と隔離worktreeでの実装は、案が確定して変更を求め
      実装した側がCIの失敗の原因を別にあると判断して対応を終えたものとして扱い、再検証へ回さない（ユーザーの決定）。
      統合後のCIの失敗は、公開工程のCI失敗への対処で扱う。
      保留中のマージ用AWIは選定の対象外で、保留した主体が再検証して解除する。
-   - 取り込む側では直せない欠け（`merge_branch`の不正、ブランチの不在、`verify-merge`が示す入力の不正）がある時はその項目をマージしない（差分の競合は手順4と「process-loopのレーン」で解消する）。
+   - 取り込む側では直せない欠け（`merge_branch`の不正、ブランチの不在、`verify-merge`が示す入力の不正）がある時はその項目をマージしない（差分の競合は手順4と手順1のprocess-loopの手順で解消する）。
      統合レーンではその項目だけを統合候補から外して残りを進める。
      原因と待つ条件（入力が直れば次の統合レーンへまとめる）をWIへ追記する。
      その項目は期限付きで待たせ（`processing`の項目は`atk wi return-to-inbox --cooldown-days`）、保留はしない（解除する主体が居なくなると選定へ戻らないため。manage-wiの「保留と本文修正」）。
@@ -165,17 +165,6 @@ AWIの保存と隔離worktreeでの実装は、案が確定して変更を求め
      反映後の観測、公開後の採用指示、バージョン更新が完成条件に残るAWIは、取り込みと公開を進めても採用せず、`agent-toolkit:process-wi/references/orchestration.md`「反映後の観測と効果記録」の延期adoptへ渡し、採用メモは観測で満たした時に渡す。
    - リモート作業ブランチの削除は、公開工程でベースブランチへの`git push`成功を確認した後に公開担当が実行する。
      削除前に`merge_branch`が共有ブランチでないことと、リモート先端が取得時のコミットから変わっていないことを再確認し、`git push origin --delete <merge_branch>`を実行する（同名のローカルブランチがあれば`git branch -D`で削除する）。
-
-process-loopのレーン:
-
-- レーン担当は、割り当てられた全ての`merge_branch`を順にレーンのブランチ上の1つの統合候補へmergeし（祖先なら`git merge --ff-only`、分岐していれば`git merge --no-edit`と画面差分の照合）、競合はその場で解消する。
-  手順2の入力確認はブランチごとに行い、正式な検証（手順4）は統合候補のHEADに対して行う。
-  このmergeはレーンのブランチだけを変え、統合先は変えない。
-- 計画の報告を省き、候補の先端を`head`として`atk lane report`の`integration_ready`で報告する。
-  `review`にはAWIに記録された実行レビューの結果（分岐からのmergeで競合を解消した時は、その差分の実行レビューも）、`verification`には各ブランチの`verify-merge`の結果と手順4の検証を書く。
-- 統合先への適用は、統括の`統合許可`に添えた承認HEADを`atk lane integrate`の`--reviewed-head`に渡して行うだけで、統合候補に含めた全てのWIをmanifestの`wis`へ載せ、それぞれの終了コマンドに`atk wi adopt`を置く。
-  統合先では手作業のmergeとpushをしない（`agent-toolkit:delegate/roles/exec.subagent.md`「process-loopの統括が起動したレーン」）。
-- push、CIの検収、リモート作業ブランチの削除は、手順5のとおり公開担当が行う。
 
 ## 返す報告に含める項目
 
