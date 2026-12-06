@@ -30,9 +30,12 @@ PROGRESS_SELF_CHECK_RECORDS = (
     "繰り返し読む作業記録の重複を確かめてください。"
 )
 TRUNCATED_OUTPUT_GUIDANCE = (
-    "この出力は省略された。判断に必要な未取得部分を補ってください。"
-    "対象や条件を限定するか、収まる範囲に分けて再実行するか、"
-    "内側の`exec_command`と外側の`functions.exec`の`max_output_tokens`をともに省略前の量以上へ上げて1回だけ再実行してください。"
+    "この出力は省略された。状態を変えるコマンドは再実行せず、保存された出力か照会のコマンドで結果を確かめてください。"
+    "読み取りは、元の量が20,000トークン以下で全体が要るなら、そのコマンドだけを1つのセルで"
+    "内側の`exec_command`と外側の`functions.exec`の`max_output_tokens`をともに20,000にして1回だけ取り直してください。"
+    "それを超えるか一部だけが要るなら、資料の行数を別に確かめ、欠けた範囲だけを行番号で取ってください。"
+    "複数のコマンドをまとめたセルなら、欠けた読み取りのコマンドだけを、コマンドごとに別のセルで取り直してください。"
+    "詳細は`agent-toolkit:host-codex/SKILL.md`「出力の上限と省略時の取り直し」にある。"
     "省略は担当内で回収できる不足であり、続行できない理由にしない。"
 )
 
@@ -230,8 +233,9 @@ ENTRY_COMPACT_NOTICE = (
     "進めていた作業のスキルは、次に行う操作・判断の条件に該当した時に起動し直してください。"
 )
 CODEX_ENTRY_READ_NOTICE = (
-    "最初に規範を読む時から、資料の大きさを確かめ、内側のコマンドと外側のセルの両方の出力上限に収まる範囲で取得してください。"
-    "複数の資料を1回の取得に連結せず、省略されたら未取得の範囲だけを読み直してください。"
+    "`max_output_tokens`は内側のコマンドにも外側のセルにも指定せず既定に任せ、"
+    "10,000トークンを超える見込みの時だけ両方に20,000を指定してください。"
+    "出力が省略されたら、状態を変えるコマンドは再実行せず、届いていない部分だけを取ってください。"
 )
 BACKGROUND_TASKS_DISABLED_NOTICE = (
     "この`Claude Code`では`Bash`のバックグラウンド実行が無効で、`run_in_background`は使えない。"
@@ -389,7 +393,13 @@ ASSEMBLY: dict[str, str] = {
     "GENERIC_AGENT_LAUNCH_MODE": "`delegate`または役割文書を指定する`task`",
     "GENERIC_AGENT_LAUNCH_BODY": "組み込みの汎用定義`{agent_type}`による起動です。",
     "GENERIC_AGENT_LAUNCH_FIX": "次回は対応する`mode`（{mode}）で`agents_server`の`start`を使ってください。組み込みのツールが"
-    "必要な場合は、`agent-toolkit:delegate`「起動手段」の手順3を読み、理由を報告してください。",
+    "必要な場合は、`agent-toolkit:delegate/references/delegation-launch.md`「実行手段」の条件を確かめ、理由を報告してください。",
+    "GENERIC_AGENT_BLOCK_BODY": "組み込みの汎用定義`{agent_type}`による`{tool_name}`の起動を拒否した。"
+    "委譲は`agents_server`の`start`が標準で、汎用定義の作業は対応する`mode`で行える。",
+    "GENERIC_AGENT_BLOCK_FIX": "同じ依頼を、`mode`が{mode}の`agents_server`の`start`へ発行してください。"
+    "`{tool_name}`が要る場合は、`agent-toolkit:delegate/references/delegation-launch.md`「実行手段」の条件"
+    "（`agents_server`の`MCP`ツールを呼べない、ユーザーの明示がある、など）に当たることを確かめ、理由を報告してから、"
+    "ツール名と入力全体を変えずに再発行してください。再発行が通った後は、この主体の汎用定義の起動を拒否しません。",
     "TRAILING_TOOL_BOUNDARY_BODY": "warn: `{name}`の末尾にツール境界タグ`</content>`と`</invoke>`が混入している。",
     "TRAILING_TOOL_BOUNDARY_FIX": "末尾のツール境界タグを削除してください。",
     "POWERSHELL_LINE_ENDINGS_BODY": "`{tool_name}.{field}`に`LF`だけの内容を検出した。この書き込みでは`UTF-8`の`BOM`が失われ"
