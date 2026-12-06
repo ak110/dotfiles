@@ -36,6 +36,7 @@ USAGE_LIMIT_PAUSE_EXIT_CODE = 86
 """時間上限を超えた場合の終了コード。`timeout`コマンドと同じ値とする。"""
 
 _TITLE = "atk run-skill"
+_CACHE_TTL_ENV = "CLAUDE_CODE_PROMPT_CACHE_TTL"
 _RESUME_TASK = (
     "中断前の要求・作業契約と成果を確認し、同じ実行の最初の未完了工程から作業を続けてください。"
     "完了済みの操作はその結果を引き継いでください。"
@@ -217,6 +218,10 @@ def run_locked(
     launch_prompt = resume_prompt if resume_cli else goal
     session_id: str | None = record.session_id if record is not None else None
     if orchestrator == "claude":
+        # 数分で終わり要求の間隔も5分未満のため、単価の低い5分を選ぶ。 pyfltr: allow-comment
+        # ユーザー設定の`env`より優先させるため、`--settings`の層にも同じ値を渡す。 pyfltr: allow-comment
+        # 前提の崩れは、要求間隔が5分を超えるか最初の要求の読み取りが減る形で`message.usage`に現れる。 pyfltr: allow-comment
+        env[_CACHE_TTL_ENV] = "5m"
         if getattr(args, "batch_manifest", None):
             env["CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"] = "1"
         else:
@@ -314,6 +319,7 @@ def run_locked(
                     {
                         **_connection.connection_overrides(connection),
                         **claude_code_mode.settings_env(connection_kind=connection.kind),
+                        _CACHE_TTL_ENV: env[_CACHE_TTL_ENV],
                     },
                     None,
                     force_file=True,

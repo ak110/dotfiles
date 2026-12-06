@@ -50,6 +50,8 @@ def test_claude_session_runs_skill_with_goal_and_reports_log(
     argv = sessions[0]["argv"]
     assert sessions[0]["env"]["CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"] is None
     assert sessions[0]["env"]["CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS"] == "0"
+    assert sessions[0]["env"]["CLAUDE_CODE_PROMPT_CACHE_TTL"] == "5m"
+    assert sessions[0]["settings_env"]["CLAUDE_CODE_PROMPT_CACHE_TTL"] == "5m"
     assert argv[:2] == ["claude", "-p"]
     for option, value in (
         ("--permission-mode", "auto"),
