@@ -37,6 +37,7 @@ _LANE_OTHER = "その他の委譲"
 _GAP_LIMIT_SECONDS = 600.0
 _RE_REVIEW = re.compile(
     r"再レビュー|レビューを(?:依頼|お願い)|レビュー\s*第\s*[0-9]+\s*(?:回|ラウンド)|第\s*[0-9]+\s*(?:回|ラウンド)の(?:再|実行|ユーザビリティ)?レビュー"
+    r"|実行レビュー(?:の依頼|して(?:ください|ほしい))|\bround\s*[0-9]+\s*(?:として|の依頼)|^\s*round\s*[0-9]+\s*[（(:：]"
 )
 _ROUND_NUMBER = re.compile(r"第\s*([0-9]+)\s*(?:回|ラウンド)|\bround\s*([0-9]+)")
 _CORRECTION = re.compile(r"訂正|誤り|追記")
@@ -133,8 +134,8 @@ _ReviewSpan = tuple[datetime.datetime, datetime.datetime] | None
 def _requested_round(prompt: str, inputs: dict[str, str], previous: dict[str, str]) -> int | None:
     """`round:`の行を持たずturnを始めた継続の指示が再レビューの依頼なら、本文の回数（読めなければ0）を返す。
 
-    依頼の語（再レビュー、レビューの依頼、レビュー第N回など）を持つか、訂正・追記の語を持たずに新しい`対象HEAD`
-    （`対象HEAD:`の行、または「第N回の固定HEAD」）を渡した指示を依頼とする。
+    依頼の語（再レビュー、レビューの依頼、レビュー第N回、round Nとして・round Nの依頼など）を持つ指示を依頼とする。
+    訂正・追記の語を持たずに新しい`対象HEAD`（`対象HEAD:`の行、または「第N回の固定HEAD」）を渡した指示も依頼とする。
     どちらでもない指示（訂正・回答・追記）はNoneを返す。
     pyfltr: allow-comment
     """

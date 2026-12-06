@@ -425,6 +425,10 @@ def test_is_read_finds_read_commands_in_compound_commands(command: str, expected
         ("第6回の対象HEADの訂正です。統合候補は 82b6a339 に進みました。", None),
         ("round 3の起動後、検証でtextlintの警告が出ました", None),
         ("指摘を採用します。", None),
+        ("round 2 として再判定してください（対象HEADは同じ 2daeac0d8）。", 2),
+        ("round 3 の依頼（lane-10）です。範囲は指摘1の修正だけです。", 3),
+        ("別単位の実行レビューの依頼です（lane-10）。CI修正の commit ab7a2ac37 です。", 0),
+        ("round 5（同じ契約の追加分）: 統合済みの 25bdfe854 を確かめてください。", 5),
     ],
 )
 def test_requested_round_reads_rereview_requests_without_round_line(prompt: str, expected: int | None) -> None:
