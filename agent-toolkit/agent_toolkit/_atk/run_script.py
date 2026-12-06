@@ -19,6 +19,7 @@ SCRIPT_PATHS = {
     "check-exec-review-origin": pathlib.Path("skills/atk-mode/scripts/check_exec_review_origin.py"),
     "review-adoption": pathlib.Path("skills/atk-mode/scripts/review_adoption.py"),
     "review-second-round": pathlib.Path("skills/atk-mode/scripts/review_second_round.py"),
+    "wi-stage-costs": pathlib.Path("skills/atk-mode/scripts/wi_stage_costs.py"),
     "delegation-prompt": pathlib.Path("skills/atk-mode/scripts/delegation_prompt.py"),
     "history-compare": pathlib.Path("skills/atk-mode/scripts/compare_history.py"),
     "commit-with-timeout": pathlib.Path("skills/atk-mode/scripts/run_commit.py"),
