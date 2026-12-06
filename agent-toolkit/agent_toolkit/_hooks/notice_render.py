@@ -37,6 +37,13 @@ def completion_outstanding(*, pending: str) -> NoticeText:
     )
 
 
+def completion_unresolved_correction(*, lines: Sequence[str]) -> NoticeText:
+    return NoticeText(
+        templates.ASSEMBLY["COMPLETION_UNRESOLVED_CORRECTION_BODY"].format(count=len(lines), first=lines[0][:160]),
+        templates.ASSEMBLY["COMPLETION_UNRESOLVED_CORRECTION_FIX"],
+    )
+
+
 def progress_self_check(*, elapsed: str | None, previous: str | None, substance: str, answered: str) -> NoticeText:
     # 未回収・回答済み項目の案内は共通の出力制限で全文を保存できるようにする。  pyfltr: allow-comment
     elapsed_text = (
@@ -173,9 +180,15 @@ def truncated_output(*, tokens: str) -> NoticeText:
     )
 
 
-def implement_release_complete(*, released: Sequence[str]) -> NoticeText:
+def completion_guidance(*, released: Sequence[str] = (), saved: Sequence[str] = (), short: bool = False) -> NoticeText:
     # WI名は全件を示し、長い通知は共通の出力制限で全文を保存する。  pyfltr: allow-comment
-    return NoticeText(templates.ASSEMBLY["IMPLEMENT_RELEASE_COMPLETE_BODY"].format(released="、".join(released)))
+    subjects = []
+    if released:
+        subjects.append(templates.ASSEMBLY["COMPLETION_GUIDANCE_RELEASED"].format(names="、".join(released)))
+    if saved:
+        subjects.append(templates.ASSEMBLY["COMPLETION_GUIDANCE_SAVED"].format(names="、".join(saved)))
+    template = "COMPLETION_GUIDANCE_SHORT_BODY" if short else "COMPLETION_GUIDANCE_BODY"
+    return NoticeText(templates.ASSEMBLY[template].format(subject="。".join(subjects)))
 
 
 def wi_queue_changes(*, changes: Sequence[str]) -> NoticeText:

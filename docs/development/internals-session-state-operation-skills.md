@@ -31,7 +31,7 @@
   解決済みの呼び出しや入力は更新のたびに除外し、バージョンや形式が合わない値は診断を残す。
   別の会話から継承した値は`session_id`の一致を確認してから使う。
   - 作業の名指し: `named_work`はユーザーの明示の起動（`/atk-mode <作業>`か`/<作業>`）だけで上書きし、エージェントによる対象スキルの起動（`implement`の手順が使う`add-awi-by-user`など）では変えない。
-    `implement`の保留解除の後の完了報告の案内（`implement_completion.py`）、WI受付の編集境界の通知（`intake_edit.py`）、完了報告の後の自動終了の要求（`completion_exit_gate.py`）が使う。
+    `implement`の保留解除と`add-awi-by-user`・`process-user-comments`のWIの保存・更新の後の完了報告の案内（`completion_guidance.py`）、WI受付の編集境界の通知（`intake_edit.py`）、完了報告の後の自動終了の要求（`completion_exit_gate.py`）が使う。
     `named_work_origin`は`named_work`を記録した時点の記録のパスと長さ（バイト）を保持し、完了報告の後の自動終了の要求（`completion_exit_gate.py`）が、名指しした作業がその後に完了報告で終わったかを確かめる起点に使う。
     `named_work_input`は名指しした起動入力の`inputs`の参照で、`skill_launch_advisor.py`が起動入力のURLの有無を確かめる。
     圧縮しても参照先の入力を残す。

@@ -38,7 +38,7 @@ hookによるチェックを置くかは、QCDでhookの費用と防ぐ手戻り
 | `response_language_advisor.py` | 記述言語、warn | メインの最終応答の判定結果を知らせ、再出力は求めない |
 | `agents_server_session_advisor.py` | 観測支援、notify | 呼出主体の未観測対象のうち、正常な待機を除いて通知する。応答待ちは同じ返却に1回だけ通知する |
 | `user_response_advisor.py` | 可視本文の欠落支援、notify | 人間入力ごとに本文の有無を調べる。回答の内容は判定せず、同じ不足の反復を共通noticeで抑止する |
-| `completion_report_gate.py` | warn | 完了報告で未回収の委譲結果を知らせる |
+| `completion_report_gate.py` | warn | 完了報告の前に、未回収の委譲結果と作業契約に残る未処理の是正を警告する |
 | `queued_notification_advisor.py` | warn | 未配送対象の受領を一度案内し、通常の終了は止めない |
 | 旧`pending_question_advisor.py` | 意味判断、文書へ移管して撤去 | 疑問符・定型表現から質問の意味を推測する終了判定を撤去した。確認の要否は`agent-toolkit:confirm-with-user/SKILL.md`、手段は`agent-toolkit:confirm-with-user/references/delivery.md`が定める |
 | `subagent_stop_advisor.py` | warn | 空の返却を知らせる。内部返却の言語は判定しない |
@@ -50,7 +50,7 @@ hookによるチェックを置くかは、QCDでhookの費用と防ぐ手戻り
 | `permission_denial_notice.py` | 回復可能な支援、warn | 権限拒否の後に質問・報告・終了へ進む前に既存の確認手順を一度示し、拒否の迂回や確認漏れを防ぐ。新しい許可や再試行はしない |
 | `clock_claims.py` | 事実の支援、warn | 報告や引数に書いた現在時刻を同じ主体の時刻観測と比べ、推測した時刻を事実として残すのを防ぐ |
 | `review_receipt.py` | 受領の支援、warn | レビュー結果の受領で案内した規範を読んだ証拠を、指摘の採否や報告の前に確かめる |
-| `implement_completion.py` | 関連操作の支援 | `implement`で保留を解いた直後に完了報告の残りの工程を案内し、未保存の原稿や自動終了の抜けを防ぐ |
+| `completion_guidance.py` | 関連操作の支援 | `implement`で保留を解いた直後と、`add-awi-by-user`・`process-user-comments`でWIを保存・更新した直後に完了報告の残りの工程を案内し、未保存の原稿、未処理の是正、書式と自動終了の抜けを防ぐ |
 | `uwi_completion.py`（`posttooluse.py`から呼ぶ） | 観測・配送 | この会話が投入したUWIへのユーザーの回答を知らせ、回答を待つ工程が見落とさずに再開できるようにする |
 | `process_wi_notifications.py` | 観測・配送 | 巡回の開始時集合と取り込んだWIを比べ、未通知の新着と回答を統括へ届けて見落としを防ぐ |
 | `precompact.py` | 費用の支援 | 原本記録から復元できる会話では、圧縮の要約を復元の案内中心に短くするよう求める |
