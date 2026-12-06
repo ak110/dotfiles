@@ -10,6 +10,7 @@ import pytest
 from agent_toolkit._atk.loop import model as m
 from agent_toolkit._atk.loop import reports
 from agent_toolkit._atk.loop import store as loop_store
+from agent_toolkit._atk.serve import assets
 from agent_toolkit._atk.serve.browser_support_test import (  # noqa: F401  # pylint: disable=unused-import
     _browser_fixture,
     _screen_harness_fixture,
@@ -22,7 +23,7 @@ pytestmark = [pytest.mark.browser]
 _QUESTION = "統合先のdevelopが先へ進んだ。取り込み直して続けるか、このレーンを打ち切るかを決めてほしい。"
 
 
-def seed_process_loop(directory: Path, now: float) -> None:
+def seed_process_loop(directory: Path, now: float, *, answered: bool = False) -> None:
     lanes = {
         "lane-01": ("github.com/example/alpha", m.LanePhase.ESCALATED, ("20261010-135045-001.md",)),
         "lane-03": ("github.com/example/dotfiles", m.LanePhase.IMPLEMENTING, ("20261201-153131-001.md",)),
@@ -68,12 +69,13 @@ def seed_process_loop(directory: Path, now: float) -> None:
         ),
     )
     store = loop_store.Store(directory)
-    store.state_path.parent.mkdir(parents=True, exist_ok=True)
-    store.state_path.write_text(state.model_dump_json(), encoding="utf-8")
     for index in range(25):
         at = now - 60 * (25 - index)
         kind = "escalation" if index % 5 == 4 else "periodic"
         store.write_report(reports.build_report(state, report_id=f"r-{index:04d}", kind=kind, since=at - 600, now=at))
+    if answered:
+        state = state.model_copy(update={"escalations": {}})
+    store.state_path.write_text(state.model_dump_json(), encoding="utf-8")
     pause = m.InboxRequest(request_id="q1", at=now - 500, kind="action", action=m.PauseSelection(kind="pause_selection"))
     loop_store.submit_request(directory, pause)
     (directory / "requests").mkdir(exist_ok=True)
@@ -144,3 +146,40 @@ async def test_unstarted_loop_hides_empty_sections(screen_harness: _ScreenHarnes
     await expect(page.locator("#process-loop-lanes-empty")).to_be_visible()
     await expect(page.locator("#process-loop-attention")).to_be_hidden()
     await expect(page.locator("#process-loop-history")).to_be_hidden()
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_answered_questions_stay_readable_in_the_report_they_were_asked_in(screen_harness: _ScreenHarness) -> None:
+    seed_process_loop(loop_store.root(), time.time(), answered=True)
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    await page.goto(screen_harness.base_url + "/process-loop")
+    report = page.locator("#report-r-0024")
+    await expect(report.get_by_role("heading")).to_contain_text("判断の依頼")
+
+    await expect(page.locator("#process-loop-attention")).to_be_hidden()
+    question = report.get_by_text(f"alpha 20261010-135045-001.md: {_QUESTION}")
+    await expect(question).to_be_hidden()
+    await report.locator("summary").click()
+    await expect(question).to_be_visible()
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_open_screen_reloads_for_new_assets_once_nothing_typed_is_on_screen(
+    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    page = screen_harness.page
+    await page.goto(screen_harness.base_url + "/")
+    await page.locator("#entry-list").wait_for(state="visible")
+    await page.evaluate("window.openedBeforeUpdate = true")
+    await page.locator("#search-input").fill("入力中")
+
+    monkeypatch.setattr(assets, "ASSET_VERSION", "next")
+    await page.evaluate("fetch(location.origin + '/process-loop').then(response => response.text())")
+    await page.wait_for_timeout(500)
+    assert await page.evaluate("window.openedBeforeUpdate === true")
+
+    async with page.expect_event("load"):
+        await page.locator("nav.app-nav").get_by_role("link", name="統括").click()
+    await page.locator("#process-loop-status").get_by_text("未起動").wait_for()
+    assert await page.evaluate("window.openedBeforeUpdate === undefined")

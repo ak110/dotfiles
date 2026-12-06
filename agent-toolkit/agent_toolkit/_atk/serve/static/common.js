@@ -11,6 +11,28 @@ export const BASE_PATH = typeof bootstrap.base_path === "string" ? bootstrap.bas
 export const SERVE_HOST = bootstrap.host_name || location.hostname;
 export const WI_ROOT = bootstrap.wi_root || "WI保存元";
 
+// 開いたままの画面より新しい資産をサーバーが配る時は、入力中の値が無い時点で画面を読み直す。 pyfltr: allow-comment
+let assetsChanged = false;
+const editedControls = new Set();
+document.addEventListener("input", event => {
+  if (event.isTrusted) editedControls.add(event.target);
+}, true);
+function reloadForNewAssets() {
+  const editing = [...editedControls].some(control => control.isConnected && control.checkVisibility());
+  if (assetsChanged && !editing) location.reload();
+}
+const nativeFetch = globalThis.fetch;
+globalThis.fetch = async (...args) => {
+  const response = await nativeFetch(...args);
+  const served = response.headers.get("X-Atk-Assets");
+  if (bootstrap.assets && served && served !== bootstrap.assets) {
+    assetsChanged = true;
+    reloadForNewAssets();
+  }
+  return response;
+};
+document.addEventListener("visibilitychange", reloadForNewAssets);
+
 // 全画面の人向けの時刻表示はこの関数を通し、ブラウザーのローカル時刻で示す。 pyfltr: allow-comment
 export function formatDisplayTime(value, {weekday = false, seconds = false, unknown = "不明"} = {}) {
   if (value === null || value === undefined || value === "") return unknown;

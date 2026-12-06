@@ -161,15 +161,21 @@ function renderReportBody(body, report) {
     lines.push(element("h4", "process-loop-subheading", "WIファイルの問題"), list);
   }
   const decisions = report.decisions.filter(line => line.outcome !== "stale");
-  if (decisions.length) {
+  if (decisions.length || report.escalations.length) {
     const details = element("details", "process-loop-decisions");
-    details.append(element("summary", "", `判断の記録（${decisions.length}件）`));
+    const counts = [["当時の問い", report.escalations.length], ["判断の記録", decisions.length]].filter(([, count]) => count);
+    details.append(element("summary", "", counts.map(([label, count]) => `${label}${count}件`).join("、")));
+    if (report.escalations.length) {
+      const questions = element("ul", "process-loop-list process-loop-questions");
+      questions.append(...questionItems(report.escalations, report.lanes));
+      details.append(questions);
+    }
     const list = element("ul", "process-loop-list");
     for (const line of decisions) {
       const label = [decisionKinds[line.kind] ?? line.kind, decisionOutcomes[line.outcome]].filter(Boolean).join("・");
       list.append(element("li", "", `${label}: ${line.summary}`));
     }
-    details.append(list);
+    if (decisions.length) details.append(list);
     lines.push(details);
   }
   body.replaceChildren(...lines);
