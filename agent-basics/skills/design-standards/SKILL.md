@@ -20,9 +20,7 @@ description: >
 - 設計案を選ぶ・比べる・採否を決める時、構成要素・機構・例外・フォールバック・処理を止める判定を加えるか変える時、修正対象の存在意義や責務の配置を点検する時は、次の2つを読む。
   `agent-basics:design-standards/references/design-heuristics.md` と `agent-basics:design-standards/references/design-evaluation.md` である。
   計画の起草、実装の完了前、実行レビューで変更後の設計品質や累積したファイル構成を評価する時（エージェント向け文書だけの変更を含む）と、外部資料（論文、ベンチマーク、他プロジェクトの事例など）に基づく改善案を提案・評価する時も読む。
-  設計の判定順は前者に、案の採否・実施順の比べ方、責務の配置、設計品質の劣化確認、外部資料の評価は後者にあるため。
 - 統合、レビュー、試験などの既存の開発運用を見直す時や、新しいプロジェクトで開発の進め方を選ぶ時は、`agent-basics:design-standards/references/development-practices.md` を読む。
-  運用ごとの向く条件、向かない条件、見直す兆候から比較する案を選ぶため。
 - 次のいずれかの設計・変更・レビューでは、`agent-basics:design-standards/references/design-data-interfaces.md`を読む。
   対象は、公開契約と呼び出し元への出力（API、CLI、設定、Webhookなど）、認証・認可・ファイルの受理、永続データ（DB・外部操作との組合せ・保持・移行・削除）、一時状態を含む状態や業務ルールを持つ機能とその不変条件である。
   契約や永続データは、対話やWIで案を出す時点から対象になる。
