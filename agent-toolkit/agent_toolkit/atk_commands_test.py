@@ -13,23 +13,24 @@ from agent_toolkit._testing.atk_support import _assert_review_table_recovery_err
 __all__ = ["_isolate_agent_and_managed_temp_environment"]
 
 
-def test_process_loop_abort_commands_report_and_leave_requests_in_the_inbox(
-    tmp_path: pathlib.Path,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    for command, expected in (
-        ("status", "常駐スケジューラー: 記録なし（atk wi process-loop runで起動する）\n"),
-        ("abort", "成功: 常駐スケジューラーへ中断を要求した（cli-"),
-        ("abort-cancel", "成功: 常駐スケジューラーへ中断の取消を要求した（cli-"),
+def test_process_loop_supervisor_skeleton(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """監督の骨組み: statusは停止を示し、runはrun.lockを取って未実装で終わり、他は未実装で終わる。  pyfltr: allow-comment"""
+    for argv, code, expected in (
+        (["status"], 0, "監督: 停止"),
+        (["run"], 2, "監督は未実装"),
+        (["tell", "本文"], 2, "tellは未実装"),
+        (["handoff", "--file", str(tmp_path / "handoff.md")], 2, "handoffは未実装"),
+        (["stop"], 2, "stopは未実装"),
     ):
         with pytest.raises(SystemExit) as exc_info:
-            atk.main(["wi", "process-loop", command], home=tmp_path)
-        assert exc_info.value.code == 0
-        assert capsys.readouterr().out.startswith(expected)
+            atk.main(["wi", "process-loop", *argv], home=tmp_path)
+        assert exc_info.value.code == code
+        captured = capsys.readouterr()
+        assert expected in captured.out + captured.err
 
-    inbox = tmp_path / "state" / "agent-toolkit" / "process-loop" / "inbox"
-    kinds = sorted(json.loads(path.read_text(encoding="utf-8"))["kind"] for path in inbox.glob("*.json"))
-    assert kinds == ["abort", "abort_cancel"]
+    supervisor = tmp_path / "state" / "agent-toolkit" / "process-loop" / "supervisor"
+    assert (supervisor / "run.lock").exists()
+    assert json.loads((supervisor / "runner.json").read_text(encoding="utf-8"))["pid"] > 0
     assert not (tmp_path / "private-notes").exists()
 
 

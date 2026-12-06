@@ -3,7 +3,7 @@ name: intervene
 argument-hint: "[入力]"
 description: >
   ユーザーが`/atk-mode intervene [入力]`か`/intervene`で名指しした時に、
-  常駐スケジューラー（`atk wi process-loop run`）の様子を記録から確かめ、ユーザーと合意した操作だけを依頼する。
+  process-loop（`atk wi process-loop run`）の様子を記録から確かめ、ユーザーと合意した内容だけを統括へ伝える。
 ---
 
 # 常駐スケジューラーへの介入
@@ -16,25 +16,21 @@ description: >
 
 ## 制約
 
-- スケジューラーへの操作は、`atk wi process-loop`の操作のサブコマンド（`lane`、`selection`、`capacity-cap`、`set-priority`、`abort`、`abort-cancel`）だけで行う。
-  新しい作業は`atk wi add`で登録する。
+- 統括への依頼は`atk wi process-loop tell`だけで行い、止める時は`atk wi process-loop stop`を使う。
+  優先区分の変更は`atk wi set-priority`、新しい作業は`atk wi add`で行う。
   引数と出力の形は各`--help`で確かめ、本書に写さない。
 - 状態を変える操作は、対象と変わる結果をユーザーへ示し、合意を得てから実行する。
   記録の読み取りと調査は合意を待たない。
-- レーンへの操作は、合意の前に`atk wi process-loop status`でレーンのuidと世代を確かめて対象として示し、合意したuid（再開と伝言は世代も）を`lane`へ渡して実行する。
-  レーンの番号は回収後に再利用されるため、実行の直前に読み直した値を渡さない。
-  実体か世代が変わったと拒まれたら、今の状態を示して合意し直す。
 - スケジューラーの記録（状態の写し、イベントの記録、受付箱、要求と処置、判断の入出力）を直接書き換えない。
-  スケジューラーのプロセスと担当の会話を直接止めない（止める必要があれば`abort`か`lane abandon`を依頼する）。
-- 処置はサブコマンドの出力（`status`と`text`）か`atk wi process-loop status`で確かめてから伝える。
-  `pending`は未処置であり、適用済みとして伝えない。
+  スケジューラーのプロセスと担当の会話を直接止めない（止める必要があれば`stop`を使うか、`tell`で統括に頼む）。
+- 統括の応答は`atk agents logs`で統括の発話を読んで確かめてから伝える。
 
 ## 判断基準
 
-1. `atk wi process-loop status`で稼働と状態を読み、記録の所在を`atk wi process-loop run --help`で確かめる。
+1. `atk wi process-loop status`で監督の稼働を読み、記録の所在を`atk wi process-loop run --help`で確かめる。
 2. ユーザーが挙げた事象を、状態の写し（`state.json`）、進捗報告、イベントの記録（`events.jsonl`）、判断の入出力、担当の会話の記録（`atk agents logs`）で突き合わせる。
    事実と推測を分け、事実には記録の所在を添えて示す。
-3. 原因に合う最小の操作（止まったレーンの再開、優先区分や並行数の上限の変更、選定の一時停止など）を提案し、合意を得たら実行して処置を確かめる。
+3. 原因に合う最小の依頼（止まったレーンの再開、優先区分の変更、選定の一時停止など）を提案し、合意を得たら`tell`で統括へ伝えて応答を確かめる。
 4. 原因がスケジューラーや配布物の不具合なら、再現の条件と記録の所在を添えてAWIを起草する（`agent-toolkit:draft-wi`）。
    ユーザーがこの会話での修正を求めた時は、作業`implement`で扱う。
 5. 確かめた事実、実行した操作とその処置、残した作業項目を報告して終える。

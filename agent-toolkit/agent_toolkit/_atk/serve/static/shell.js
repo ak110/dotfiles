@@ -12,7 +12,6 @@ function screenNameFromUrl(url) {
   if (path.endsWith("/wi-processing-lists") || path.endsWith("/plans")) return "plans";
   if (path.endsWith("/sessions")) return "sessions";
   if (path.endsWith("/agents")) return "agents";
-  if (path.endsWith("/process-loop")) return "process-loop";
   if (path.endsWith("/usage")) return "usage";
   if (path.endsWith("/settings")) return "settings";
   return "wi";

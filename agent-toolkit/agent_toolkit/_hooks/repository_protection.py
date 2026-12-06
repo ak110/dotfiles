@@ -1,59 +1,28 @@
-"""明示登録の編集可否による編集ツールとcommitの保護と、常駐スケジューラーの判断担当による書き込みの遮断。  pyfltr: allow-comment
-
-判断担当（環境の印`AGENT_TOOLKIT_LOOP_JUDGMENT`）は、登録リポジトリへの編集ツールとgitの書き込みに加えて、
-`decision-submit`と照会のほかのatkの操作も止める。作用はスケジューラーだけが行うためである。
-"""
+"""明示登録の編集可否による編集ツールとcommitの保護。  pyfltr: allow-comment"""
 
 from __future__ import annotations
 
-import os
 import pathlib
 import subprocess
 
-from agent_toolkit._common import private_notes, shell_cwd, skill_modes
-from agent_toolkit._common.agents_server_tools import MCP_NAMESPACES
+from agent_toolkit._common import private_notes, shell_cwd
 from agent_toolkit._common.bash_invocations import is_unknown_word
 from agent_toolkit._common.shell_tokens import ATK_SHELL_TOOLS, is_atk_command
 from agent_toolkit._git import remote
 from agent_toolkit._hooks import tool_input
 from agent_toolkit._hooks.notice import NoticeText, block_formatter
 from agent_toolkit._hooks.pretooluse.shell_checks_git import _GLOBAL_OPTIONS_WITH_VALUE, git_subcommand_tokens
-lazy from agent_toolkit._atk import config_repositories, config_settings, managed_temp, outcome
+lazy from agent_toolkit._atk import config_repositories, config_settings, managed_temp
 lazy from agent_toolkit._common.diagnostic_redaction import redact_secrets
 lazy from agent_toolkit._hooks.notice_render import repository_edit_restriction
 lazy from agent_toolkit._hooks.notice_text import (
     COMMIT_REPOSITORY_UNRESOLVED,
     COMMIT_TARGET_FROM_ENV_UNRESOLVED,
     GIT_WORKTREE_UNCONFIRMED,
-    LOOP_JUDGMENT_WRITE_DENIAL,
     REPOSITORY_AUTHORIZATION_UNAVAILABLE,
 )
 
 _block = block_formatter("repository-protection")
-# 作業ツリー・index・履歴・リモートを書き換えるgitのサブコマンド。  # pyfltr: allow-comment
-# `worktree`は終わったレーンの回収に使うため含めない。  # pyfltr: allow-comment
-_JUDGMENT_GIT_WRITES = frozenset(
-    {
-        "add",
-        "am",
-        "apply",
-        "checkout",
-        "cherry-pick",
-        "clean",
-        "commit",
-        "merge",
-        "mv",
-        "pull",
-        "push",
-        "rebase",
-        "reset",
-        "restore",
-        "revert",
-        "rm",
-        "stash",
-        "switch",
-    }
-)
 
 
 def _unresolved_commit(expression: str | None, *, initialized_in_command: bool) -> str:
@@ -114,36 +83,12 @@ def _unconfirmed_commit_details(options: tuple[str, ...], *, initialized_in_comm
     return "\n".join(details)
 
 
-_JUDGMENT_ALLOWED_ATK = frozenset({"atk wi process-loop decision-submit"})
-# 判断担当がagents_serverで使える照会。起動・送信・停止は作用のためスケジューラーだけが行う。  # pyfltr: allow-comment
-_JUDGMENT_ALLOWED_AGENTS_TOOLS = frozenset({"list", "show", "start_status"})
-
-
-def _judgment_allows_atk(tokens: tuple[str, ...] | list[str]) -> bool:
-    words = [str(token) for token in tokens[1:]]
-    if any(word in ("-h", "--help") for word in words):
-        return True
-    known = (
-        outcome.STATE_CHANGE_COMMANDS
-        | outcome.VALUE_OUTPUT_COMMANDS
-        | outcome.READ_ONLY_COMMANDS
-        | outcome.OUT_OF_SCOPE_COMMANDS
-    )
-    names = words[: next((index for index, word in enumerate(words) if word.startswith("-")), len(words))]
-    for length in range(len(names), 0, -1):
-        command = " ".join(("atk", *names[:length]))
-        if command in known:
-            return command in outcome.READ_ONLY_COMMANDS or command in _JUDGMENT_ALLOWED_ATK
-    return not names
-
-
 def path_restriction(
     path: str,
     *,
     git_options: tuple[str, ...] = (),
     git_commit: bool = False,
     require_repository: bool = False,
-    judgment: bool = False,
 ) -> NoticeText | None:
     original = pathlib.Path(path).expanduser().absolute()
 
@@ -168,8 +113,6 @@ def path_restriction(
         if repositories is None:
             repositories = config_settings.repository_settings(check_paths=False)
         item = repositories.get(location.repo_id)
-        if judgment and item:
-            return LOOP_JUDGMENT_WRITE_DENIAL
         edit = item["edit"] if item else None
         if edit == "allow":
             continue
@@ -221,14 +164,7 @@ def _fixed_git_base(options: tuple[str, ...]) -> pathlib.Path | None:
 
 
 def check(tool_name: str, tool_input_value: dict, cwd: str) -> str | None:
-    judgment = bool(os.environ.get(skill_modes.PROCESS_LOOP_JUDGMENT_ENV))
-    if judgment and any(
-        tool_name.startswith(prefix) and tool_name.removeprefix(prefix) not in _JUDGMENT_ALLOWED_AGENTS_TOOLS
-        for prefix in MCP_NAMESPACES
-    ):
-        return _block(LOOP_JUDGMENT_WRITE_DENIAL)
     paths: list[tuple[str, tuple[str, ...], bool, bool]] = []
-    judgment_paths: list[tuple[str, tuple[str, ...]]] = []
     if tool_name == "NotebookEdit":
         path = tool_input_value.get("notebook_path")
         if isinstance(path, str) and path:
@@ -242,8 +178,6 @@ def check(tool_name: str, tool_input_value: dict, cwd: str) -> str | None:
         initialized_scopes: set[tuple[object, ...]] = set()
         for invocation, current in shell_cwd.bash_invocation_cwds(command, cwd, effects=True):
             tokens = invocation.segment.tokens
-            if judgment and is_atk_command(tokens) and not _judgment_allows_atk(tokens):
-                return _block(LOOP_JUDGMENT_WRITE_DENIAL)
 
             assignments = invocation.environment_assignments
             if tokens and tokens[0] in {"export", "declare", "typeset", "readonly"}:
@@ -257,16 +191,11 @@ def check(tool_name: str, tool_input_value: dict, cwd: str) -> str | None:
                 continue
             if parsed[0] == "init":
                 initialized_scopes.add(invocation.cwd_scope)
-            commit = parsed[0] == "commit"
-            judgment_write = judgment and parsed[0] in _JUDGMENT_GIT_WRITES and not is_atk_command(tokens)
-            if not commit and not judgment_write:
+            if parsed[0] != "commit":
                 continue
-            # commit以外の判断担当向けの遮断は、対象を解決できた時だけ行う（フェイルオープン）。  # pyfltr: allow-comment
             if any(value.partition("=")[0] in repository_variables for value in invocation.environment_assignments) or any(
                 invocation.cwd_scope[: len(scope)] == scope for scope in modified_scopes
             ):
-                if not commit:
-                    continue
                 return _block(COMMIT_TARGET_FROM_ENV_UNRESOLVED)
             base = pathlib.Path(current.path)
             prefix = tokens[: len(tokens) - len(parsed[1]) - 1]
@@ -275,23 +204,16 @@ def check(tool_name: str, tool_input_value: dict, cwd: str) -> str | None:
                 (index for index, token in enumerate(prefix) if is_unknown_word(token) or "$" in token or "`" in token), None
             )
             if unknown_index is not None:
-                if not commit:
-                    continue
                 expression = dict(invocation.unknown_word_sources).get(unknown_index, prefix[unknown_index])
                 return _unresolved_commit(expression, initialized_in_command=initialized)
             options = () if is_atk_command(tokens) else tuple(prefix[1:])
             if not current.resolved:
                 fixed_base = _fixed_git_base(options)
                 if fixed_base is None:
-                    if not commit:
-                        continue
                     expression = _commit_target_option(options) or current.unresolved_expression
                     return _unresolved_commit(expression, initialized_in_command=initialized)
                 base = fixed_base
-            if commit:
-                paths.append((str(base), options, not current.resolved, initialized))
-            else:
-                judgment_paths.append((str(base), options))
+            paths.append((str(base), options, not current.resolved, initialized))
     else:
         operations = tool_input.parse_operations(tool_name, tool_input_value, cwd)
         if operations is None:
@@ -305,7 +227,6 @@ def check(tool_name: str, tool_input_value: dict, cwd: str) -> str | None:
                 git_options=options,
                 git_commit=tool_name in ATK_SHELL_TOOLS,
                 require_repository=require_repository,
-                judgment=judgment,
             )
             if restriction:
                 if restriction is GIT_WORKTREE_UNCONFIRMED:
@@ -313,13 +234,6 @@ def check(tool_name: str, tool_input_value: dict, cwd: str) -> str | None:
                 return _block(restriction)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         return _block(REPOSITORY_AUTHORIZATION_UNAVAILABLE, details=str(error))
-    for path, options in dict.fromkeys(judgment_paths):
-        try:
-            restriction = path_restriction(path, git_options=options, git_commit=True, judgment=True)
-        except OSError, ValueError, subprocess.SubprocessError:
-            continue
-        if restriction is LOOP_JUDGMENT_WRITE_DENIAL:
-            return _block(restriction)
     return None
 
 

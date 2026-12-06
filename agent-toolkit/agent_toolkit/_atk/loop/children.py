@@ -46,10 +46,7 @@ def atk(
     timeout: float,
     cwd: pathlib.Path | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    """atkを子で呼ぶ。上限（timeout）は必須で、周期のスレッドからは呼ばず`jobs.Jobs`の仕事の中で呼ぶ。  pyfltr: allow-comment
-
-    停止で仕事が中止されたら（`jobs.Jobs.close`）、子を止めて回収し`ProcessCancelled`で戻る。
-    """
+    """atkを子で呼ぶ。上限（timeout）は必須にする。  pyfltr: allow-comment"""
     return process_tree.run_with_timeout(
         argv(args),
         env=environment(session_id),

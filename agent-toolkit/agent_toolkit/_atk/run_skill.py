@@ -108,20 +108,12 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         default=None,
         help=(
             "スキルへ渡す任意の文字列。先頭語がprocess-wiのsingle-lane/all-repos、"
-            f"process-loopの{'/'.join(skill_modes.PROCESS_LOOP_JUDGMENTS)}、review-sessionのbatch/"
+            "review-sessionのbatch/"
             f"{'/'.join(weekly_work.DEFINITIONS)}に"
             "完全一致する時はモードに使い、残りを自由記述として保持する。"
         ),
     )
     parser.add_argument("--resume", metavar="RUN_ID", help="保存した実行識別子の会話を、元の入力・報告先と残時間で再開する。")
-    parser.add_argument(
-        "--result-file",
-        metavar="PATH",
-        help=(
-            "process-loopの判断（--args '<select|accept|comment|escalate> <ID>'）の結果ファイル。"
-            "報告用UWIの代わりに、この実行が書いた正しい形の結果を成功の条件にする。"
-        ),
-    )
     parser.add_argument(
         "--isolated-private-notes",
         metavar="PATH",
@@ -153,7 +145,7 @@ def dispatch(args: argparse.Namespace) -> int:
             saved_skill = skill_modes.qualified(record.input.skill)
             if any(
                 getattr(args, name, None) is not None
-                for name in ("target_repo", "work_dir", "timeout", "isolated_private_notes", "result_file")
+                for name in ("target_repo", "work_dir", "timeout", "isolated_private_notes")
             ) or (explicit_arguments and (args.args or None) != (record.input.arguments or None)):
                 raise ValueError("--resumeでは元の対象・cwd・時間予算・スキル引数・隔離先を変更できない")
             if (
@@ -202,37 +194,6 @@ def dispatch(args: argparse.Namespace) -> int:
 
         return run_skill_batch.dispatch(args, _dispatch_once)
     return _dispatch_once(args)
-
-
-def _judgment_preflight(args: argparse.Namespace, *, resuming: bool) -> tuple[str, str] | None:
-    """判断の起動を入力と結果の所在で確かめ`args.judgment_id`を決め、不備は`(理由, 次の操作)`で返す。  pyfltr: allow-comment"""
-    args.judgment_id = None
-    judgment = skill_modes.process_loop_judgment(args.skill, args.args)
-    result_file = getattr(args, "result_file", None)
-    if judgment is None:
-        if result_file is None:
-            return None
-        return (
-            "--result-fileはprocess-loopの判断（select・accept・comment・escalate）の起動にだけ使う",
-            "--result-fileを外すか、--args '<判断> <ID>' agent-toolkit:process-loopで起動する",
-        )
-    from agent_toolkit._atk.loop import judgments  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
-
-    kind, judgment_id = judgment
-    try:
-        expected = judgments.result_path(judgment_id)
-        source = judgments.read_input(judgment_id)
-    except judgments.DecisionError as error:
-        return str(error), "スケジューラーが書いた判断の入力と、--argsの判断の識別子を確かめる"
-    if source.kind != kind:
-        return (
-            f"判断{judgment_id}の入力は{source.kind}で、起動の{kind}と異なる",
-            f"--args '{source.kind} {judgment_id}'で起動する",
-        )
-    if not resuming and (result_file is None or pathlib.Path(result_file).expanduser().absolute() != expected):
-        return f"判断{judgment_id}の起動には--result-file {expected}が必要", f"--result-file {expected}を指定する"
-    args.judgment_id = judgment_id
-    return None
 
 
 def _is_entry_of(requested: str, saved: str) -> bool:
@@ -357,9 +318,7 @@ def _dispatch_with_log(
                 next_action="報告先repoと実行cwdを確認して再実行する",
             )
         repo_root = repo_root.resolve()
-        if skill_modes.process_loop_judgment(args.skill, args.args) is None:
-            # 判断は報告先を持たない。読む対象のパスのまま渡す（originの無いprivate-notesもある）。  # pyfltr: allow-comment
-            args.target_repo = resolve_repo_id_or_raise(args.target_repo)
+        args.target_repo = resolve_repo_id_or_raise(args.target_repo)
     else:
         repo_root = _resolve_repo_root(resolve_local_worktree(args.target_repo))
     # 再開と`atk wi submit`の`launch`（同名のスキルが無い作業名）は確かめない。  # pyfltr: allow-comment
@@ -368,8 +327,6 @@ def _dispatch_with_log(
         missing = run_skill_lookup.unknown_skill(args.skill, repo_root)
         if missing is not None:
             return _log_preflight_failure(args, log, "unknown-skill", missing[0], next_action=missing[1])
-    if (problem := _judgment_preflight(args, resuming=record is not None)) is not None:
-        return _log_preflight_failure(args, log, "judgment", problem[0], next_action=problem[1])
     try:
         candidates: list[tuple[str, str, str]] = (
             [(record.engine, record.model, record.effort)]
@@ -406,9 +363,7 @@ def _dispatch_with_log(
         )
     lock = filelock.FileLock(
         str(
-            _judgment_lock_path(judgment_id)
-            if (judgment_id := getattr(args, "judgment_id", None))
-            else _lock_path(
+            _lock_path(
                 repo_root,
                 skill_modes.invocation_scope(args.skill, args.args),
                 target_repo=args.target_repo if getattr(args, "work_dir", None) is not None else None,
@@ -528,7 +483,6 @@ def _wait_session(
     executor: _registry.ProcessIdentity | None,
     allow_connection_switch: bool = False,
     isolated_private_notes: pathlib.Path | None = None,
-    judgment_id: str | None = None,
 ) -> int:
     with _session_readers(
         process,
@@ -606,8 +560,6 @@ def _wait_session(
             if output.usage_limit is not None:
                 return returncode
         if _orchestrator.is_normal_session_exit(orchestrator, returncode):
-            if judgment_id is not None:
-                return _check_judgment_result(judgment_id, run_id=run_id, log=log, log_path=log_path)
             if scope == session_review.BATCH_SCOPE or scope in weekly_work.REQUIRED_RESULT_SCOPES:
                 return 0
             try:
@@ -644,31 +596,6 @@ def _wait_session(
             ),
         )
         return exit_code
-
-
-def _check_judgment_result(judgment_id: str, *, run_id: str, log: typing.TextIO, log_path: pathlib.Path) -> int:
-    from agent_toolkit._atk.loop import judgments  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
-
-    try:
-        judgments.confirm(judgment_id, run_id=run_id, launch=os.environ.get(skill_modes.PROCESS_LOOP_LAUNCH_ENV))
-    except OSError as error:
-        _log_line(log, f"判断の完了記録を書けない: {error}")
-        _outcome.report_failure(
-            f"判断{judgment_id}の完了記録を書けない: {error}（ログ: {log_path}）",
-            next_action="状態ディレクトリの空きと権限を確かめ、同じ判断を起動し直す",
-        )
-        return 1
-    except judgments.DecisionError as error:
-        _log_line(log, f"判断の結果を確認できない: {error}")
-        _outcome.report_failure(
-            f"判断{judgment_id}の正しい結果をこの実行が書いていない: {error.summary}（ログ: {log_path}）",
-            next_action="ログで判断担当の経過を確かめ、同じ判断を起動し直す",
-        )
-        return 1
-    _outcome.report_success(
-        f"判断{judgment_id}の結果を検証した（結果: {judgments.result_path(judgment_id)}、ログ: {log_path}）"
-    )
-    return 0
 
 
 def _drain_output(readers: list[threading.Thread], log: typing.TextIO, lock: threading.Lock) -> None:
@@ -758,16 +685,6 @@ def _lock_path(repo_root: pathlib.Path, skill: str, *, target_repo: str | None =
     lock_dir = _state_paths.lock_dir() / _LOG_DIRNAME
     lock_dir.mkdir(parents=True, exist_ok=True)
     return lock_dir / f"{digest}.lock"
-
-
-def _judgment_lock_path(judgment_id: str) -> pathlib.Path:
-    """判断のロックを結果ファイルと同じ単位（状態ディレクトリと判断の識別子）に置く。  pyfltr: allow-comment
-
-    対象リポジトリごとに分けると、別の対象から起動した同じ判断が同じ結果ファイルを上書きし合う。
-    """
-    from agent_toolkit._atk.loop import judgments  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
-
-    return judgments.directory(judgment_id) / "run.lock"
 
 
 def _new_log_path(log_dir: pathlib.Path, skill: str) -> pathlib.Path:

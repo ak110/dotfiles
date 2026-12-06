@@ -4,7 +4,7 @@
 
 ## process-loopのモジュール構成
 
-モジュールの構成は[常駐スケジューラーの実装](../../agent-toolkit/agent_toolkit/_atk/loop/runner.py)と対応する[テスト](../../agent-toolkit/agent_toolkit/_atk/loop/runner_test.py)で確認する。
+モジュールの構成は[監督の実装](../../agent-toolkit/agent_toolkit/_atk/loop/runner.py)で確認する。
 単発は対象作業ツリーの解決と取得・投入結果を報告して終了し、process-wiの1回の実行やDependabot監査を起動しない。
 
 単発用に収集処理を複製する案は、本文・キー・取得範囲の一致を別々に保守するため採らない。

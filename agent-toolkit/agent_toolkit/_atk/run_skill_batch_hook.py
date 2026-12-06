@@ -31,9 +31,6 @@ lazy from agent_toolkit._common.diagnostic_redaction import redact_secrets
 def hook_request(payload: dict[str, Any], *, host: str) -> str | None:
     if delegated_session.is_delegated(os.environ) or payload.get("agent_id"):
         return None
-    if os.environ.get(skill_modes.PROCESS_LOOP_JUDGMENT_ENV):
-        # 常駐スケジューラーの判断は結果ファイルが報告の代わりで、振り返りの費用に見合わない。  # pyfltr: allow-comment
-        return None
     event = payload.get("hook_event_name")
     target_repo = None
     cwd = payload.get("cwd")

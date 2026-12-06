@@ -570,13 +570,6 @@ def atk_output_loss(
     )
 
 
-def judgment_result_missing(*, judgment_id: str, detail: str) -> NoticeText:
-    return NoticeText(
-        templates.ASSEMBLY["JUDGMENT_RESULT_MISSING_BODY"].format(judgment_id=judgment_id, detail=detail),
-        templates.ASSEMBLY["JUDGMENT_RESULT_MISSING_FIX"].format(judgment_id=judgment_id),
-    )
-
-
 def repository_edit_restriction(*, repo_id: str, edit: str | None) -> NoticeText:
     if edit == "awi":
         fix = templates.ASSEMBLY["REPOSITORY_EDIT_RESTRICTION_FIX"].format(repo_id=repo_id)

@@ -281,15 +281,11 @@ def dispatch(
     if sub == "process-loop":
         # これらの操作はprivate-notesを必要としないため、環境の用意より前で処理する。
         process_loop_dispatch = {
-            "run": lambda: _loop_cli.cmd_run(args),
+            "run": _loop_cli.cmd_run,
             "status": _process_loop_status,
-            "abort": _loop_cli.cmd_abort,
-            "abort-cancel": _loop_cli.cmd_abort_cancel,
-            "decision-submit": lambda: _loop_cli.cmd_decision_submit(args),
-            "lane": lambda: _loop_cli.cmd_request(args),
-            "selection": lambda: _loop_cli.cmd_request(args),
-            "capacity-cap": lambda: _loop_cli.cmd_request(args),
-            "set-priority": lambda: _loop_cli.cmd_request(args),
+            "tell": lambda: _loop_cli.not_implemented("tell", "U3"),
+            "handoff": lambda: _loop_cli.not_implemented("handoff", "U2"),
+            "stop": lambda: _loop_cli.not_implemented("stop", "U2"),
         }
         try:
             return process_loop_dispatch[args.process_loop_subcommand]()

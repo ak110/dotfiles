@@ -123,23 +123,17 @@ def compose_session_start(
         # 参照先ごとに適用する時機が異なる。過去の実行のUWIの照会は作業開始前の契約であり、
         # 終了契約と同じ案内に束ねると照会が報告工程まで遅れる。
         # 作業の始め方は目的文が示す。ここでは起動を差し込まず、終了契約の所在だけを示す。
-        if os.environ.get(skill_modes.PROCESS_LOOP_JUDGMENT_ENV):
-            guidance = (
-                "この起動は報告用UWIを保存しない。判断の結果は"
-                "`atk wi process-loop decision-submit`で返し、成功を確かめてから終えてください。"
+        guidance = (
+            f"作業を始める前に、`agent-toolkit:{review_batch_observation.ANSWER_TRANSITIONS}`を全文読み、"
+            "「`atk run-skill`の過去の実行のUWI」に従って過去の実行のUWIを照会してください。"
+        )
+        if data.get("batch_manifest"):
+            # batchの手順書は起動から保存までの手順全体であり、終了契約に含めない。
+            guidance += (
+                "\nbatchの起動から保存までは、"
+                f"`agent-toolkit:{review_batch_observation.BATCH_PLAYBOOK}`を全文読んで従ってください。"
             )
-        else:
-            guidance = (
-                f"作業を始める前に、`agent-toolkit:{review_batch_observation.ANSWER_TRANSITIONS}`を全文読み、"
-                "「`atk run-skill`の過去の実行のUWI」に従って過去の実行のUWIを照会してください。"
-            )
-            if data.get("batch_manifest"):
-                # batchの手順書は起動から保存までの手順全体であり、終了契約に含めない。
-                guidance += (
-                    "\nbatchの起動から保存までは、"
-                    f"`agent-toolkit:{review_batch_observation.BATCH_PLAYBOOK}`を全文読んで従ってください。"
-                )
-            guidance += f"\n次の終了契約: 完了報告の手順書`{completion_playbook_path()}`の全文を読んでください。"
+        guidance += f"\n次の終了契約: 完了報告の手順書`{completion_playbook_path()}`の全文を読んでください。"
         parts.append(
             message_format.auto_message(
                 "起動入力: " + html.escape(json.dumps(data, ensure_ascii=False)) + "\n" + guidance,
