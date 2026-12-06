@@ -35,6 +35,24 @@ def starts_with_kind(text: str) -> bool:
     return _KIND_HEAD.match(text.lstrip(_LEADING_DECORATION)) is not None
 
 
+# 2つ目以降の策の語は、文の区切りの直後に置かれたものだけを数え、要旨の中の語と取り違えない。  pyfltr: allow-comment
+_NEXT_KIND = re.compile(r"[。;；][ \t　*_`]*(?=" + _KIND_HEAD.pattern + ")")
+_SUMMARY_SEPARATORS = " \t　:：、。,;；.*_`"
+
+
+def states_summary(text: str) -> bool:
+    """`再発防止:`の行の本文が種類の語で始まり、各語の後に要旨が続くかを返す。 pyfltr: allow-comment"""
+    body = text.lstrip(_LEADING_DECORATION)
+    if (first := _KIND_HEAD.match(body)) is None:
+        return False
+    kinds = [first, *(_KIND_HEAD.match(body, found.end()) for found in _NEXT_KIND.finditer(body, first.end()))]
+    ends = [kind.start() for kind in kinds[1:] if kind is not None] + [len(body)]
+    return all(
+        body[kind.end() : end].strip(_SUMMARY_SEPARATORS)
+        for kind, end in zip((kind for kind in kinds if kind is not None), ends, strict=True)
+    )
+
+
 RECURRENCE_KINDS = ("未適用", "範囲不足", "効果不足", "読込喪失", "削除", "未配布", "誘発入力")
 """`再発:`の行の先頭に置く、前回の対策が防げなかった理由の区分。
 

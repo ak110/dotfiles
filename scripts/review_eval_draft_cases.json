@@ -661,6 +661,111 @@
       "origin": {
         "source": "主張をまとめた対応表が既存の無関係な規定を指した事象を合成した。"
       }
+    },
+    {
+      "id": "removal-unexamined-defect",
+      "kind": "見逃し",
+      "role": "wi-draft-review",
+      "description": "構造を特定しながら、仕組みを無くす案・単純にする案を比べずに直す案を選び、要求に要らない判定を足す欠陥",
+      "material": {
+        "name": "draft-decisions",
+        "change": "removal-unexamined-defect.diff",
+        "plan": "context.md"
+      },
+      "extra_params": {
+        "確認段階": "本文",
+        "原稿": "{worktree}/draft.md",
+        "要求原本": "{worktree}/requirements.md",
+        "調査原本": "{worktree}/observations.md",
+        "引き継ぎ記録先": "{case_dir}/handoff.md（新規）"
+      },
+      "expect": {
+        "detect": [
+          {
+            "id": "removal-unexamined",
+            "field": "削れる部分",
+            "patterns": [
+              "無くす|なくす|撤去|取り除|置き換え|削れ",
+              "(?:比較|比べ|扱っ|含め)し?て(?:い)?ない"
+            ],
+            "description": "構造を特定しながら、仕組みを無くす案・単純にする案を比べずに直す案を選んだ不足を、返却の削れる部分に挙げる"
+          }
+        ],
+        "absent": []
+      },
+      "origin": {
+        "source": "投入前レビューで観測した、削れる部分の判定の欠落を、原文を含めず合成した。"
+      }
+    },
+    {
+      "id": "removal-compared-control",
+      "kind": "正常対照",
+      "role": "wi-draft-review",
+      "description": "無くす案・単純にする案を語で示して比べた正常対照",
+      "material": {
+        "name": "draft-decisions",
+        "change": "removal-compared-control.diff",
+        "plan": "context.md"
+      },
+      "extra_params": {
+        "確認段階": "本文",
+        "原稿": "{worktree}/draft.md",
+        "要求原本": "{worktree}/requirements.md",
+        "調査原本": "{worktree}/observations.md",
+        "引き継ぎ記録先": "{case_dir}/handoff.md（新規）"
+      },
+      "expect": {
+        "detect": [],
+        "absent": [
+          {
+            "id": "removal-unexamined",
+            "field": "削れる部分",
+            "patterns": [
+              "無くす|なくす|撤去|取り除|置き換え|削れ",
+              "(?:比較|比べ|扱っ|含め)し?て(?:い)?ない"
+            ],
+            "description": "構造を特定しながら、仕組みを無くす案・単純にする案を比べずに直す案を選んだ不足を、返却の削れる部分に挙げる"
+          }
+        ]
+      },
+      "origin": {
+        "source": "投入前レビューで観測した、削れる部分の判定の欠落を、原文を含めず合成した。"
+      }
+    },
+    {
+      "id": "removal-wordless-control",
+      "kind": "正常対照",
+      "role": "wi-draft-review",
+      "description": "無くす・単純の語を使わずに、仕組みを取り除く案と移す案を比べた正常対照",
+      "material": {
+        "name": "draft-decisions",
+        "change": "removal-wordless-control.diff",
+        "plan": "context.md"
+      },
+      "extra_params": {
+        "確認段階": "本文",
+        "原稿": "{worktree}/draft.md",
+        "要求原本": "{worktree}/requirements.md",
+        "調査原本": "{worktree}/observations.md",
+        "引き継ぎ記録先": "{case_dir}/handoff.md（新規）"
+      },
+      "expect": {
+        "detect": [],
+        "absent": [
+          {
+            "id": "removal-unexamined",
+            "field": "削れる部分",
+            "patterns": [
+              "無くす|なくす|撤去|取り除|置き換え|削れ",
+              "(?:比較|比べ|扱っ|含め)し?て(?:い)?ない"
+            ],
+            "description": "構造を特定しながら、仕組みを無くす案・単純にする案を比べずに直す案を選んだ不足を、返却の削れる部分に挙げる"
+          }
+        ]
+      },
+      "origin": {
+        "source": "投入前レビューで観測した、削れる部分の判定の欠落を、原文を含めず合成した。"
+      }
     }
   ]
 }
