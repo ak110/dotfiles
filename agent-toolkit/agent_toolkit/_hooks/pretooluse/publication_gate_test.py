@@ -216,7 +216,8 @@ def test_own_processing_wis_are_not_new_wis(tmp_path, monkeypatch):
     assert outside in reason and "着手記録を照合できない" in reason
 
 
-def test_new_merge_stays_pending_until_adoption(tmp_path, monkeypatch):
+@pytest.mark.parametrize("source", ["implement", "process-wi"])
+def test_new_merge_stays_pending_until_adoption(tmp_path, monkeypatch, source):
     notes = _setup_notes(tmp_path)
     git_repository.init_repository(notes, commit_message="WIの隔離保存先")
     repo = "github.com/example/foo"
@@ -224,8 +225,8 @@ def test_new_merge_stays_pending_until_adoption(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "resolve_configured_repositories", lambda **_kwargs: (repository,))
     session = "pending-merge"
     _register_circuit(tmp_path, monkeypatch, session)
-    item = _write_awi_file(notes, "20261124-085011-004.md", source="implement")
-    raw = item.read_text(encoding="utf-8").replace("source: implement\n", "source: implement\nmerge_branch: feature/test\n")
+    item = _write_awi_file(notes, "20261124-085011-004.md", source=source)
+    raw = item.read_text(encoding="utf-8").replace(f"source: {source}\n", f"source: {source}\nmerge_branch: feature/test\n")
     item.write_text(raw, encoding="utf-8")
     git_repository.commit_all(notes, "着手前のWIを確定")
     with pytest.raises(SystemExit, match="0"):

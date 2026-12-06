@@ -41,7 +41,7 @@ def scan(notes: pathlib.Path, sources: dict, notified: set[str]) -> tuple[dict[s
                 continue
             if kind == WI_TYPE_AWI and identity not in baseline:
                 frontmatter = (parse_frontmatter(body) or ({}, ""))[0]
-                if frontmatter.get("source") == "implement" and frontmatter.get("merge_branch"):
+                if frontmatter.get("merge_branch"):
                     label = "取り込み前のマージ用AWI（統合だけで完了・割当停止対象外）"
                 else:
                     label = "処理可能な新着AWI"

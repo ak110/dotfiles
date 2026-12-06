@@ -13,11 +13,12 @@ _NAME = "20261201-010203-001.md"
 _ATK = "/plugin/scripts/atk"
 
 
-def _save_awi(source: str, *, state: str = "inbox", name: str = _NAME) -> None:
+def _save_awi(source: str, *, state: str = "inbox", name: str = _NAME, merge_branch: bool = True) -> None:
     root = pathlib.Path(os.environ["AGENT_TOOLKIT_PRIVATE_NOTES"]) / name[:4] / name[4:6]
     root.mkdir(parents=True, exist_ok=True)
+    branch = "merge_branch: fix/example\n" if merge_branch else ""
     (root / name).write_text(
-        f"---\ntarget_repo: github.com/example/repo\ntype: awi\nstate: {state}\nsource: {source}\n---\n\n# 件名\n",
+        f"---\ntarget_repo: github.com/example/repo\ntype: awi\nstate: {state}\nsource: {source}\n{branch}---\n\n# 件名\n",
         encoding="utf-8",
     )
 
@@ -46,9 +47,16 @@ def _post(
 
 
 @pytest.mark.parametrize(
-    "launch", ["/atk-mode implement 直して", "/agent-toolkit:atk-mode implement 直して", "/implement 直して"]
+    ("launch", "source"),
+    [
+        ("/atk-mode implement 直して", "implement"),
+        ("/agent-toolkit:atk-mode implement 直して", "implement"),
+        ("/implement 直して", "implement"),
+        # implementが既存の詳細化済みAWIをマージ用へ更新した場合も、sourceによらず案内する。 pyfltr: allow-comment
+        ("/atk-mode implement 直して", "process-wi"),
+    ],
 )
-def test_notice_after_unholding_implement_awi(capsys, launch):
+def test_notice_after_unholding_merge_awi(capsys, launch, source):
     _prompt(launch, capsys)
     _prompt("方針はそれで合っている", capsys)
     # implementの手順が使う起草のスキルを起動しても、ユーザーが名指しした作業は替わらない。 pyfltr: allow-comment
@@ -64,7 +72,7 @@ def test_notice_after_unholding_implement_awi(capsys, launch):
         ),
         after=True,
     )
-    _save_awi("implement")
+    _save_awi(source)
     context = _post(f"{_ATK} wi unhold {_NAME}", capsys)
     assert 'kind="notice"' in context
     assert "完了で終える場合は" in context
@@ -76,7 +84,6 @@ def test_notice_after_unholding_implement_awi(capsys, launch):
 @pytest.mark.parametrize(
     ("prompts", "source", "command", "extra"),
     [
-        pytest.param(["/atk-mode implement 直して"], "add-awi-by-user", f"{_ATK} wi unhold {_NAME}", {}, id="other-source"),
         pytest.param(["/atk-mode implement 直して"], "implement", f"{_ATK} wi hold {_NAME}", {}, id="other-subcommand"),
         pytest.param(["/atk-mode implement 直して"], "implement", f"{_ATK} wi unhold --help", {}, id="help"),
         pytest.param(
@@ -119,4 +126,11 @@ def test_no_notice_outside_implement_completion(capsys, prompts, source, command
 def test_no_notice_when_awi_remains_on_hold(capsys):
     _prompt("/atk-mode implement 直して", capsys)
     _save_awi("implement", state="hold")
+    assert "完了で終える場合は" not in _post(f"{_ATK} wi unhold {_NAME}", capsys)
+
+
+@pytest.mark.parametrize("source", ["implement", "process-wi"])
+def test_no_notice_for_awi_without_merge_branch(capsys, source):
+    _prompt("/atk-mode implement 直して", capsys)
+    _save_awi(source, merge_branch=False)
     assert "完了で終える場合は" not in _post(f"{_ATK} wi unhold {_NAME}", capsys)

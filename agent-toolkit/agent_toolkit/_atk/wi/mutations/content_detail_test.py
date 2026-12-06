@@ -114,8 +114,12 @@ def test_hold_awi_body_freeze(agent_env: pathlib.Path, tmp_path: pathlib.Path, h
         assert "置換" in path.read_text(encoding="utf-8")
 
 
-@pytest.mark.parametrize("header", ["source: implement\n", "source: implement\ndetailed: true\n"], ids=["plain", "detailed"])
-def test_hold_implement_merge_update_is_accepted(agent_env: pathlib.Path, tmp_path: pathlib.Path, header: str) -> None:
+@pytest.mark.parametrize(
+    "header",
+    ["source: implement\n", "source: implement\ndetailed: true\n", "source: process-wi\ndetailed: true\n"],
+    ids=["plain", "detailed", "other-source-detailed"],
+)
+def test_hold_merge_update_is_accepted(agent_env: pathlib.Path, tmp_path: pathlib.Path, header: str) -> None:
     path = _hold_entry(agent_env, header)
     with pytest.raises(SystemExit) as exc_info:
         atk.main(_edit_body_args(tmp_path, "fb-001.md", _MERGE_UPDATE), home=tmp_path)
@@ -139,3 +143,24 @@ def test_processing_merge_update_is_accepted(
     assert (exc_info.value.code or 0) == 0
     assert parsed[0]["state"] == "processing"
     assert parsed[0]["merge_branch"] == "feat/example"
+
+
+def test_hold_detailed_awi_merge_update_then_unhold(agent_env: pathlib.Path, tmp_path: pathlib.Path) -> None:
+    path = _hold_entry(agent_env, "source: process-wi\ndetailed: true\n")
+    draft = f"---\ntype: awi\nstate: hold\nmerge_branch: fix/example\n---\n\n{AGENT_AWI_BODY}\n"
+    with pytest.raises(SystemExit) as edited:
+        atk.main(_edit_body_args(tmp_path, "fb-001.md", draft), home=tmp_path)
+    assert (edited.value.code or 0) == 0
+    saved = frontmatter_parser.parse_frontmatter(path.read_text(encoding="utf-8"))
+    assert saved is not None
+    assert saved[0]["state"] == "hold"
+    assert saved[0]["merge_branch"] == "fix/example"
+    assert saved[1].strip() == AGENT_AWI_BODY.strip()
+
+    with pytest.raises(SystemExit) as released:
+        atk.main(["wi", "unhold", "fb-001.md"], home=tmp_path)
+    assert (released.value.code or 0) == 0
+    unheld = frontmatter_parser.parse_frontmatter(path.read_text(encoding="utf-8"))
+    assert unheld is not None
+    assert unheld[0]["state"] == "inbox"
+    assert unheld[0]["merge_branch"] == "fix/example"

@@ -757,14 +757,14 @@ def _progress_rows(
             source = parse_source(body) or "未指定"
             if source != "未指定" and not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", source):
                 source = "その他"
-            has_branch = bool((parse_frontmatter(body) or ({}, ""))[0].get("merge_branch"))
-            merge = track_merges and kind == WI_TYPE_AWI and source == "implement" and has_branch and path.name in ready
+            has_branch = kind == WI_TYPE_AWI and bool((parse_frontmatter(body) or ({}, ""))[0].get("merge_branch"))
+            merge = track_merges and has_branch and path.name in ready
             if state == WI_STATE_PROCESSING:
                 if path not in new:
                     continue
                 lease_id = started.get(path.name)
                 if not lease_id or _lease.lease_id(body) != lease_id:
-                    category = "pending_merge" if source == "implement" and has_branch else "new_wi"
+                    category = "pending_merge" if has_branch else "new_wi"
                     why = f"{scope.repository.key} / {path.name}: 着手記録を照合できない（コミット済みWIとの比較）"
                     uncertain[category].append(why)
                     if merge:

@@ -336,7 +336,7 @@ ASSEMBLY: dict[str, str] = {
     "IMPLEMENT_RELEASE_COMPLETE_BODY": "完了で終える場合は、`agent-toolkit:report-to-user/SKILL.md`「工程」に従い、未保存のWI"
     '原稿を先に保存し（工程3）、作業契約の要求ごとの結果を確かめ（工程5）、完了報告を`send_to_user`の`kind: "completion"`で送'
     "って送達の成功を確かめてから、最後のツール呼び出しとして`atk agents-exit-session --after-completion`を実行してください（"
-    "工程7）。保留を解いた`source: implement`のAWI: {released}",
+    "工程7）。保留を解いたマージ用AWI: {released}",
     # 実装の結果と巡回  # pyfltr: allow-comment
     "WI_QUEUE_CHANGES_BODY": "WIキューに変化があった: ",
     "WI_QUEUE_CHANGES_BODY_2": "。`agent-toolkit:process-wi/references/orchestration.md`に従って選"

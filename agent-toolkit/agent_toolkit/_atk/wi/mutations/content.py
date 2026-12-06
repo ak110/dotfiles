@@ -535,20 +535,18 @@ def _reject_frozen_hold_edit(path: pathlib.Path, message: str | None) -> None:
     parsed = _frontmatter.parse_frontmatter(path.read_text(encoding="utf-8"))
     if parsed is None or _constants.normalized_wi_type(parsed[0].get("type")) != WI_TYPE_AWI:
         return
-    if parsed[0].get("source") == "implement":
-        if _is_merge_update(message):
-            return
-        reason = (
-            "implementの保留AWIは実行レビューの収束まで計画の基準に使い、"
-            "マージ用への更新（merge_branchの追加）だけを受け付けるため"
-        )
-    elif is_detailed(parsed[0]):
-        reason = "保留中の詳細化済みのAWIは計画の基準に使うため"
-    else:
+    if parsed[0].get("source") != "implement" and not is_detailed(parsed[0]):
+        return
+    if _is_merge_update(message):
         return
     _outcome.report_failure(
-        f"{reason}、エージェント環境から本文を置き換えられない: {path.name}",
-        next_action="実装中に確定した要件の変更は実行レビュー指摘管理表へ記録し、この項目へはatk wi edit --appendで追記する",
+        "保留中の詳細化済みのAWIとimplementの保留AWIは実行レビューの収束まで計画の基準に使い、"
+        "マージ用への更新（merge_branchを持つ本文）だけを受け付けるため、"
+        f"エージェント環境から本文を置き換えられない: {path.name}",
+        next_action=(
+            "マージ用へ更新する場合は保留のままmerge_branchを持つ本文をatk wi edit --body-fileで渡す。"
+            "実装中に確定した要件の変更は実行レビュー指摘管理表へ記録し、この項目へはatk wi edit --appendで追記する"
+        ),
     )
     sys.exit(2)
 
