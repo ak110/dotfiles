@@ -127,7 +127,6 @@ commitとフックの後は、保存した本文と最終の内容を比べ、�
 残す場合は、保護の対象か残るユーザーの判断と、回収の条件を記録する。
 
 1. 作業中の退避には共有の `git stash` を新設しない。
-   メインと委譲先の双方に適用する。
    - 担当の差分は旧基点で一時コミットにするか、旧worktreeに残す。
      担当外の差分はステージせず、その場に残して別の専用worktreeへ移る。
    - 新しい基点では採用分だけを移す。
@@ -142,8 +141,9 @@ commitとフックの後は、保存した本文と最終の内容を比べ、�
      cherry-pickか履歴の整理を経た統合先ではpatch-idが一致しないことがあるため、変更したファイル群を`git diff <対象ブランチ> <統合先> -- <files>`で比べる。
    - `git stash`とworktree固有の退避（`refs/worktree/<ラベル>`）: `git stash show --include-untracked -p <識別子>`で追跡ファイルと未追跡ファイルの差分を確かめ、`atk worktree-stash drop '<識別子>'`で消す。
    - 別パスへの複製: `diff`で複製元と比べる。
-   - originの作業ブランチ: pushした担当が、先端が自分のpushしたOIDのままで共有の用途でないことを確かめ、`git push --force-with-lease=refs/heads/<branch>:<OID> origin :refs/heads/<branch>`で消す。
-     pushしたOIDとbranch名は返却に書く。
+   - originの作業ブランチ: push前に引き継ぎ記録へ`originの作業branch: <branch> <OID> 回収: <担当>`の1行を書き、再送前も更新する。
+     完了時も中断後もこの記録を根拠に、originの先端が記録のOIDと一致する時だけ`git push --force-with-lease=refs/heads/<branch>:<記録のOID> origin :refs/heads/<branch>`で消す。
+     他のrefは保持して報告する。
    - hookの退避ファイル: 本書「hookの打ち切りと退避の復元」の手順3で復元し、同じ比較で作業ツリーの差分と一致することを確かめてから消す。
      一致しないか復元できない場合は消さずに残し、差分と退避ファイルの所在を報告する。
 
