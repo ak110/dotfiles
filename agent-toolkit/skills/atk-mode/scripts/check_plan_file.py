@@ -36,6 +36,7 @@ from check_plan_file_selection import (
     _labeled,
     _validate_expected_wi,
     related_wi_bodies,
+    runtime_impact_problems,
     wi_list_target_checks,
 )
 
@@ -157,6 +158,7 @@ def check(
     agent_rule_paths: tuple[str, ...] = (),
     warning_details: list[_ClassifiedWarning] | None = None,
     handoff_texts: tuple[str, ...] = (),
+    runtime_change: bool = False,
 ) -> tuple[list[str], list[str]]:
     text = plan_path.read_text(encoding="utf-8")
     lines = text.splitlines()
@@ -170,7 +172,9 @@ def check(
     classified_warnings: list[_ClassifiedWarning]
     if plan_format == FORMAT_WI_LIST:
         format_errors = check_wi_list_plan(text, work_dir)
-        target_errors, target_warnings = wi_list_target_checks(text, private_notes, agent_rule_paths, handoff_texts)
+        target_errors, target_warnings = wi_list_target_checks(
+            text, private_notes, agent_rule_paths, handoff_texts, runtime_change=runtime_change
+        )
         format_errors.extend(target_errors)
         classified_warnings = [("advisory", warning) for warning in target_warnings]
     elif plan_format == FORMAT_AWI:
@@ -195,6 +199,8 @@ def check(
         for relative in agent_rule_paths
         if plan_format != FORMAT_WI_LIST and relative not in text
     )
+    if runtime_change and plan_format != FORMAT_WI_LIST:
+        errors.extend(runtime_impact_problems(text))
     _validate_expected_wi(expected_wi, selection_file, lane)
     _validate_added_wi(added_wi, selection_file)
     if starting_wi and selection_file is None:
@@ -252,6 +258,7 @@ def check_plan_set(
     warning_details: list[_ClassifiedWarning] | None = None,
     private_notes: pathlib.Path | str | None = None,
     handoff_texts: tuple[str, ...] = (),
+    runtime_change: bool = False,
 ) -> tuple[list[str], list[str]]:
     resolved = [path.resolve() for path in (*plan_paths, *prior_plans)]
     if len(resolved) != len(set(resolved)):
@@ -297,6 +304,8 @@ def check_plan_set(
         for relative in agent_rule_paths
         if not any(relative in text for text in searchable)
     )
+    if runtime_change:
+        errors.extend(runtime_impact_problems("\n".join(searchable)))
     if selection_file is not None and lane is not None:
         if not selection_file.is_absolute() or _selection.LANE_ID.fullmatch(lane) is None:
             raise ValueError("選定結果の出力先ファイルは絶対パス、レーン識別子はlane-NNかlane-<先頭WIのID>で指定する")
@@ -416,6 +425,15 @@ def main(argv: list[str] | None = None) -> int:
         help="返却予定のエージェント向け文書のリポジトリ相対パス。全件を反復指定し、計画本文に固定文字列として含まれるか確かめる",
     )
     parser.add_argument(
+        "--runtime-change",
+        action="store_true",
+        help=(
+            "実行基盤のコード（agent_toolkit、スキル付属スクリプト、hook、libexec、pytools）を変える新規の計画で指定する。"
+            "対象WIの本文か引き継ぎ記録に、行頭の`基盤の影響範囲:`と続く`- <項目>: <内容>`の箇条書きで"
+            "変わる事実、保持先、書き手、利用入口、失敗後の再開が揃うか確かめる"
+        ),
+    )
+    parser.add_argument(
         "--prior-plan",
         action="append",
         type=pathlib.Path,
@@ -450,6 +468,7 @@ def main(argv: list[str] | None = None) -> int:
             "prior_plans": prior_plans,
             "agent_rule_paths": agent_rule_paths,
             "warning_details": warning_details,
+            "runtime_change": args.runtime_change,
         }
         if len(args.plan_file) == 1:
             errors, warnings = check(args.plan_file[0], args.work_dir, **common)
