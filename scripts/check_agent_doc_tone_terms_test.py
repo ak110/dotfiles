@@ -449,3 +449,42 @@ def test_path_inputs_are_preserved_but_explanations_are_checked(
     assert path.read_text(encoding="utf-8") == body
     path.write_text(explanation if name.endswith(".json") else body + explanation, encoding="utf-8")
     assert check_agent_doc_tone.main([str(path)]) == 1
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "開始時点のOIDでpushする（ユーザーの決定）。\n",
+        "別のモデルへ切り替えない（ユーザーの決定。切替は明示の指示だけで行う）。\n",
+        "出力を保存する（ユーザーの指定）。\n",
+        "| 規則 |\n| --- |\n| 待機は背景で行う(ユーザーの方針) |\n",
+    ],
+)
+def test_cli_rejects_attribution_notes_with_reason_and_fix(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], body: str
+) -> None:
+    path = _write(tmp_path, body)
+
+    assert check_agent_doc_tone.main([str(path)]) == 1
+
+    output = capsys.readouterr().err
+    assert f"{path}:" in output
+    assert "見直せない固定の制約" in output
+    assert "守る害と理由" in output
+    assert "concepts.md" in output
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "ユーザーの決定が要る時は個別のUWIで問う。\n",
+        "条文に`（ユーザーの決定）`のような注記を書かない。\n",
+        "費用の上限はユーザーが決めた要件である（docs/development/concepts.md「所要時間とコスト」）。\n",
+        "> 開始時点のOIDでpushする（ユーザーの決定）。\n",
+    ],
+)
+def test_cli_accepts_domain_wording_without_attribution_note(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], body: str
+) -> None:
+    assert check_agent_doc_tone.main([str(_write(tmp_path, body))]) == 0
+    assert capsys.readouterr().err == ""
