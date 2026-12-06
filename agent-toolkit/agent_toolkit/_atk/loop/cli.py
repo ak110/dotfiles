@@ -39,6 +39,8 @@ def print_status() -> None:
     state = _state(directory)
     if state.get("orchestrator"):
         print(f"統括: {state['orchestrator']}（第{state.get('generation', '?')}世代）")
+    if state.get("supervisor_id"):
+        print(f"レーンの所有登録: {directory.parent.parent / 'lanes' / state['supervisor_id']}")
     try:
         stopped = json.loads((directory / "stopped.json").read_text(encoding="utf-8"))
         print(f"止まった理由: {stopped.get('detail')}")

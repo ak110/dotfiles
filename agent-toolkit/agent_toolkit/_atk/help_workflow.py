@@ -204,7 +204,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     },
     "atk wi process-loop status": {
         "summary": "process-loopの監督の稼働を表示する",
-        "description": "process-loopの監督の稼働を表示する。\n\n目的: 監督（`atk wi process-loop run`）が動いているかと、今の統括を確かめる。\n利用場面: 稼働を確認するとき。\n対象と出力: `run.lock`の保持者（`runner.json`のプロセス）が生きていれば稼働中とPIDを、いなければ停止を書く。今の統括の会話IDと世代、監督が止まった理由（あれば）、記録の場所も書く。ファイルは変更しない。\n前提: 監督と同じ状態ディレクトリを使う。\n復元・後始末: 変更が無いため不要。",
+        "description": "process-loopの監督の稼働を表示する。\n\n目的: 監督（`atk wi process-loop run`）が動いているかと、今の統括を確かめる。\n利用場面: 稼働を確認するとき。\n対象と出力: `run.lock`の保持者（`runner.json`のプロセス）が生きていれば稼働中とPIDを、いなければ停止を書く。今の統括の会話IDと世代、レーンの所有登録の所在、監督が止まった理由（あれば）、記録の場所も書く。ファイルは変更しない。\n前提: 監督と同じ状態ディレクトリを使う。\n復元・後始末: 変更が無いため不要。",
         "epilog": "実行例:\n\n  atk wi process-loop status",
     },
     "atk wi process-loop tell": {
