@@ -1,4 +1,4 @@
-import {BASE_PATH, SERVE_HOST} from "./common.js";
+import {BASE_PATH, SERVE_HOST, formatDisplayTime} from "./common.js";
 import {LegacySettingsError, readBudgetSettings, saveBudgetSetting} from "./settings.js";
 import {createSettingsHostRow, hostLabel} from "./settings_view.js";
 
@@ -109,14 +109,27 @@ function hostRow(hosts, budget, waiting, account = "") {
   return row;
 }
 
+function limitOf(budget) {
+  return budget.unlimited === true || !Number.isFinite(budget.budget_usd) ? Infinity : budget.budget_usd;
+}
+
+function settingText(budget) {
+  return budget.unlimited === true ? "無制限" : budgetText(String(budget.budget_usd));
+}
+
+// pyfltr: allow-comment 予算判定と同じく、使用額は全端末の合計、上限は全端末の設定値の最小値で示す。
 function sharedBudget(members) {
-  const own = members.find(member => !member.host) ?? members[0];
   const used = members.reduce((total, member) => total + (member.budget.own_used_usd ?? member.budget.used_usd), 0);
-  return {...own.budget, used_usd: used};
+  const limit = Math.min(...members.map(member => limitOf(member.budget)));
+  return Number.isFinite(limit) ? {used_usd: used, budget_usd: limit, unlimited: false} : {used_usd: used, unlimited: true};
+}
+
+function note(text) {
+  return Object.assign(document.createElement("p"), {className: "secondary-text payg-share-note", textContent: text});
 }
 
 // pyfltr: allow-comment 同じアカウント名の端末は予算判定で使用額を合算するため、1行にまとめて合計を示す。
-// pyfltr: allow-comment 1台でも値が無い間は各端末が自端末分で判定するため、まとめずに端末ごとの行と理由を示す。
+// pyfltr: allow-comment 今回取得できない端末は、判定と同じく最後に取得した値で合算し、確認不能と最終取得時刻を添える。
 function accountRows(engine, members) {
   const groups = new Map();
   for (const member of members) {
@@ -130,28 +143,38 @@ function accountRows(engine, members) {
     const group = account && groups.get(`account:${account}`);
     if (group && !group.members.some(member => member.host === entry.host)) group.members.push({host: entry.host});
   }
+  const localAccount = budgets[engine]?.account;
+  const localGroup = localAccount && groups.get(`account:${localAccount}`);
+  for (const peer of localGroup ? budgets[engine].peers ?? [] : []) {
+    const member = localGroup.members.find(item => item.host === peer.host);
+    const stored = {budget: {...peer, account: localAccount}, staleAt: peer.fetched_at * 1000};
+    if (!member) localGroup.members.push({host: peer.host, ...stored});
+    else if (!member.budget || (member.stale && member.at < stored.staleAt)) Object.assign(member, stored);
+  }
   const shown = [];
   for (const {account, members: group} of groups.values()) {
-    const hosts = group.map(member => member.host);
-    if (group.length > 1 && group.every(member => member.budget && !member.stale)) {
-      const row = hostRow(hosts, sharedBudget(group), "", account);
-      const budgets = new Set(group.map(member => JSON.stringify([member.budget.budget_usd, member.budget.unlimited === true])));
-      if (budgets.size > 1) {
-        row.append(Object.assign(document.createElement("p"), {
-          className: "secondary-text", textContent: "端末ごとの週予算が異なります。各端末は自分の週予算と合計の使用額で判定します。",
-        }));
-      }
-      shown.push(row);
+    if (group.length === 1) {
+      shown.push(hostRow([group[0].host], group[0].budget, "取得中"));
       continue;
     }
-    for (const member of group) shown.push(hostRow([member.host], member.budget, "取得中"));
-    if (group.length > 1) {
-      const missing = group.filter(member => !member.budget || member.stale).map(member => hostLabel(member.host));
-      shown.push(Object.assign(document.createElement("p"), {
-        className: "secondary-text payg-share-note",
-        textContent: `アカウント${account}: ${missing.join("・")}の使用額を取得できないため、各端末はこの端末の使用額だけで判定します。`,
-      }));
+    for (const member of group) {
+      if (member.stale && member.staleAt === undefined) member.staleAt = member.at;
     }
+    const valued = group.filter(member => member.budget);
+    const row = valued.length ?
+      hostRow(group.map(member => member.host), sharedBudget(valued), "", account) :
+      hostRow(group.map(member => member.host), undefined, "取得中", account);
+    const limits = valued.map(member => limitOf(member.budget));
+    if (new Set(limits).size > 1) {
+      const values = valued.map(member => `${hostLabel(member.host)} ${settingText(member.budget)}`).join("、");
+      row.append(note(`設定不一致: 端末ごとの週予算が異なります（${values}）。最小の週予算で判定します。`));
+    }
+    for (const member of valued.filter(item => item.staleAt !== undefined)) {
+      row.append(note(`${hostLabel(member.host)}は確認不能（最終取得 ${formatDisplayTime(member.staleAt, {monthDay: true})}）。最後に取得した使用額で合算しています。`));
+    }
+    const waiting = group.filter(member => !member.budget).map(member => hostLabel(member.host));
+    if (valued.length && waiting.length) row.append(note(`${waiting.join("・")}の使用額は取得中のため、合計に含めていません。`));
+    shown.push(row);
   }
   return shown;
 }
@@ -272,7 +295,7 @@ export function renderPayg() {
       const value = entry.values[engine];
       const current = value && value.end > now;
       // pyfltr: allow-comment 値の無い端末は空の行を出さず、失敗は状態の文だけで示す。
-      if (current) members.push({host: entry.host, budget: value.budget, stale: entry.failed.has(engine)});
+      if (current) members.push({host: entry.host, budget: value.budget, stale: entry.failed.has(engine), at: value.at});
       else if (entry.pending && !Object.keys(entry.values).length) members.push({host: entry.host});
     }
     rows.replaceChildren(...accountRows(engine, members));

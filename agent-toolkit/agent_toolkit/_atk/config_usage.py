@@ -342,6 +342,23 @@ USAGE_METADATA_FIELDS = {
 }
 
 
+def payg_share_lines(budget: payg_budget.PaygBudgetStatus) -> list[str]:
+    """同じアカウント名の端末との合算の状態を、CLIの補足行として返す。 pyfltr: allow-comment"""
+    prefix = f"アカウント{budget.account}"
+    lines = []
+    if budget.shared_hosts:
+        lines.append(f"{prefix}: {'・'.join(budget.shared_hosts)}の使用額を合算")
+    if budget.budget_settings:
+        values = "、".join(f"{host or 'この端末'}={setting}" for host, setting in budget.budget_settings)
+        lines.append(f"{prefix}: 設定不一致（{values}）。最小の上限で判定")
+    for host, fetched_at in budget.stale_hosts:
+        at = display_time.format_display_time(fetched_at)
+        lines.append(f"{prefix}: {host}は確認不能（最終取得 {at}）。最後に取得した使用額で合算")
+    if budget.missing_hosts:
+        lines.append(f"{prefix}: {'・'.join(budget.missing_hosts)}の使用額を一度も取得できていないため、合計から除いて判定")
+    return lines
+
+
 def _account_key(engine: str, value: object) -> str | None:
     if not isinstance(value, str) or not value or value.startswith("unknown"):
         return None
@@ -637,13 +654,8 @@ def dispatch(
                 )
             else:
                 print(f"{label}: 禁止（0）")
-            if budget.shared_hosts:
-                print(f"  アカウント{budget.account}: {'・'.join(budget.shared_hosts)}の使用額を合算")
-            if budget.shared_failures:
-                print(
-                    f"  アカウント{budget.account}: {'・'.join(budget.shared_failures)}の使用額を取得できないため、"
-                    "この端末の使用額だけで判定"
-                )
+            for line in payg_share_lines(budget):
+                print(f"  {line}")
         count = metadata["codex"].get("reset_available_count")
         count_text = f"{count:g}回" if count is not None else "未取得"
         print(f"Codex リセット権 在庫: {count_text}")

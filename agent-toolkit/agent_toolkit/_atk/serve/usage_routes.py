@@ -6,7 +6,7 @@ from typing import Any
 
 import quart
 
-from agent_toolkit._atk import config, config_usage, usage_refresh
+from agent_toolkit._atk import config, config_usage, payg_peers, usage_refresh
 from agent_toolkit._atk.serve import settings_routes, usage_exchange
 from agent_toolkit._atk.serve.shell_routes import json_no_store, no_store, render_index, safe_base_path
 from agent_toolkit._atk.wi.web_input import WebInputError
@@ -39,9 +39,21 @@ def _payg_budgets() -> dict[str, dict[str, Any]]:
             budgets[engine] = {}
         else:
             display = budget.to_json()
+            # pyfltr: allow-comment 取得できない端末の値は、予算判定が保存した最後の値を画面にも示し、判定と同じ合計にする。
+            stored = payg_peers.stored_peers(engine, budget.account, display["week_start"]) if budget.account else {}
             budgets[engine] = {
                 **{key: display[key] for key in ("budget_usd", "unlimited", "used_usd", "remaining_usd", "account")},
                 "resets_at": (budget.week_start + datetime.timedelta(days=7)).isoformat(),
+                "peers": [
+                    {
+                        "host": peer.host,
+                        "used_usd": peer.used_usd,
+                        "budget_usd": peer.budget_usd,
+                        "unlimited": peer.unlimited,
+                        "fetched_at": peer.fetched_at,
+                    }
+                    for peer in stored.values()
+                ],
             }
     return budgets
 

@@ -94,7 +94,7 @@
 #session-record-meta[hidden] { display: none; }
 #session-record-meta > span:empty,
 #sessions-selection-status:empty { display: none; }
-#session-record-meta > span:not(:empty) ~ span:not(:empty)::before {
+#session-record-meta > span:not(:empty, #session-origin) ~ span:not(:empty)::before {
   content: "·";
   margin-inline-end: var(--space-2);
 }
@@ -564,6 +564,18 @@ body[data-screen="agents"] {
 .reading-navigation > span { font-size: var(--font-size-secondary); }
 .reading-navigation .app-icon { transform: rotate(90deg); }
 .session-detail-meta { overflow-wrap: anywhere; }
+#session-origin { display: none; }
+/* pyfltr: allow-comment 詳細だけを表示する幅では題名と一覧へ戻る操作を1行目に置き、補足を全幅の2行目に回す。 */
+@media (max-width: 48rem) {
+  #session-origin:not(:empty) { display: inline; }
+  #session-record-meta > #session-origin:not(:empty) ~ span:not(:empty)::before {
+    content: "·";
+    margin-inline-end: var(--space-2);
+  }
+  #screen-sessions .session-heading { display: contents; }
+  #screen-sessions .session-heading > h2 { flex: 1 1 0; }
+  #session-record-meta { order: 1; flex-basis: 100%; }
+}
 :is(#screen-sessions, #screen-process-loop) .event > :is(pre, .event-markdown) {
   border: 0;
   border-radius: 0;

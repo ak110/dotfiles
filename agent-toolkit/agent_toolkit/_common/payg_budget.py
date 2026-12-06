@@ -22,6 +22,26 @@ _spend_cache_lock = threading.Lock()
 
 
 @dataclasses.dataclass(frozen=True)
+class PeerUsage:
+    """同じアカウント名の他端末の、自端末分の使用額と週次上限。
+
+    `stale`は今回の取得に失敗し、`fetched_at`（UNIX時刻）に最後に取得できた値を使っていることを表す。
+    pyfltr: allow-comment
+    """
+
+    host: str
+    used_usd: float
+    budget_usd: float | None
+    unlimited: bool
+    fetched_at: float
+    stale: bool = False
+
+    @property
+    def setting(self) -> str:
+        return UNLIMITED if self.unlimited or self.budget_usd is None else normalize_budget(str(self.budget_usd))
+
+
+@dataclasses.dataclass(frozen=True)
 class PaygBudgetStatus:
     engine: str
     raw: str
@@ -33,7 +53,9 @@ class PaygBudgetStatus:
     account: str = ""
     own_used_usd: float | None = None
     shared_hosts: tuple[str, ...] = ()
-    shared_failures: tuple[str, ...] = ()
+    stale_hosts: tuple[tuple[str, float], ...] = ()
+    missing_hosts: tuple[str, ...] = ()
+    budget_settings: tuple[tuple[str, str], ...] = ()
 
     @property
     def remaining_usd(self) -> float | None:
@@ -54,7 +76,9 @@ class PaygBudgetStatus:
             "account": self.account,
             "own_used_usd": round(self.used_usd if self.own_used_usd is None else self.own_used_usd, 4),
             "shared_hosts": list(self.shared_hosts),
-            "shared_failures": list(self.shared_failures),
+            "stale_hosts": [{"host": host, "fetched_at": fetched_at} for host, fetched_at in self.stale_hosts],
+            "missing_hosts": list(self.missing_hosts),
+            "budget_settings": [{"host": host, "setting": setting} for host, setting in self.budget_settings],
         }
 
 
@@ -322,25 +346,37 @@ def _cached_weekly_spend(engine: str, codex_payg_provider: str, start: datetime.
     return used
 
 
-def with_peers(status: PaygBudgetStatus, peers: dict[str, float], failures: tuple[str, ...]) -> PaygBudgetStatus:
-    """同じアカウント名の他端末の使用額を合算した判定を返す。
+def _limit(budget_usd: float | None, unlimited: bool) -> float:
+    return math.inf if unlimited or budget_usd is None else budget_usd
 
-    1台でも使用額を取得できない場合は、取得できた端末分だけで判定すると上限を超えて使う恐れがあるため、
-    合算せず自端末分の判定に失敗した端末を添えて返す。
+
+def with_peers(status: PaygBudgetStatus, peers: list[PeerUsage], missing: tuple[str, ...]) -> PaygBudgetStatus:
+    """同じアカウント名の他端末の使用額を合算し、アカウントで1つの上限と比べた判定を返す。
+
+    上限は全端末の設定値の最小値とし、どの端末も同じ合計と同じ上限で判定する。
+    今回取得できなかった端末は最後に取得できた値（`stale`）で合算し、取得できない間に禁止が許可へ変わらないようにする。
+    一度も取得できていない端末（`missing`）は合算できないため除き、その端末の停止だけで全端末を止めない。
     pyfltr: allow-comment
     """
-    if failures:
-        return dataclasses.replace(status, shared_failures=failures)
     if not peers:
-        return status
-    used = math.fsum([status.used_usd, *peers.values()])
-    budget = status.budget_usd
+        return dataclasses.replace(status, missing_hosts=missing)
+    used = math.fsum([status.used_usd, *(peer.used_usd for peer in peers)])
+    limits = [_limit(status.budget_usd, status.unlimited), *(_limit(peer.budget_usd, peer.unlimited) for peer in peers)]
+    limit = min(limits)
+    unlimited = math.isinf(limit)
+    budget = None if unlimited else limit
+    settings = (("", status.raw), *((peer.host, peer.setting) for peer in peers)) if len(set(limits)) > 1 else ()
     return dataclasses.replace(
         status,
+        budget_usd=budget,
+        unlimited=unlimited,
         used_usd=used,
         own_used_usd=status.used_usd,
-        shared_hosts=tuple(peers),
-        allowed=status.unlimited or (budget is not None and budget > 0.0 and used < budget),
+        shared_hosts=tuple(peer.host for peer in peers),
+        stale_hosts=tuple((peer.host, peer.fetched_at) for peer in peers if peer.stale),
+        missing_hosts=missing,
+        budget_settings=settings,
+        allowed=unlimited or (budget is not None and budget > 0.0 and used < budget),
     )
 
 

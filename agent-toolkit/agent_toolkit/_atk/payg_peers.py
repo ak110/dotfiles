@@ -1,7 +1,8 @@
-"""同じ従量課金のアカウント名を設定した他端末の、今週の自端末分の使用額を集める。
+"""同じ従量課金のアカウント名を設定した他端末の、今週の自端末分の使用額と週次上限を集める。
 
-他端末の使用額は、利用枠の画面が端末ごとの値を読むのと同じ`atk config snapshot --read-only`をSSHで実行して得る。
+他端末の値は、利用枠の画面が端末ごとの値を読むのと同じ`atk config snapshot --read-only`をSSHで実行して得る。
 接続先の値は接続先自身の使用額だけを使い、接続先が合算した値は使わない。合算を重ねて数えないためである。
+取得に成功した値は取得時刻とともに状態ディレクトリへ保存し、取得できない間は最後に取得できた値で合算する。
 使用額の算出と同じ間隔（`payg_budget.SPEND_CACHE_SECONDS`）で結果を再利用し、判定のたびにSSHを繰り返さない。
 pyfltr: allow-comment
 """
@@ -9,17 +10,84 @@ pyfltr: allow-comment
 from __future__ import annotations
 
 import concurrent.futures
+import contextlib
+import json
+import pathlib
 import threading
 import time
 from typing import Any
 
-from agent_toolkit._common import payg_budget
+from agent_toolkit._common import payg_budget, state_paths
+from agent_toolkit._common.atomic_file import atomic_write
+from agent_toolkit._common.file_lock import acquire_lock, release_lock
 
-_cache: dict[tuple[str, str, str, tuple[str, ...]], tuple[float, dict[str, float], tuple[str, ...]]] = {}
+_cache: dict[tuple[str, str, str, tuple[str, ...]], tuple[float, list[payg_budget.PeerUsage], tuple[str, ...]]] = {}
 _cache_lock = threading.Lock()
 
 
-def _peer_usage(host: str, engine: str, account: str, week_start: str) -> float | None:
+def store_path() -> pathlib.Path:
+    return state_paths.state_dir() / "payg-peers.json"
+
+
+def _read_store() -> dict[str, Any]:
+    try:
+        value = json.loads(store_path().read_text(encoding="utf-8"))
+    except FileNotFoundError, ValueError:
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def stored_peers(engine: str, account: str, week_start: str) -> dict[str, payg_budget.PeerUsage]:
+    """最後に取得できた同じアカウント名の端末の値を、今週分だけ返す。 pyfltr: allow-comment"""
+    entries = _read_store().get(engine, {}).get(account, {})
+    peers: dict[str, payg_budget.PeerUsage] = {}
+    if not isinstance(entries, dict):
+        return peers
+    for host, entry in entries.items():
+        if not isinstance(entry, dict) or entry.get("week_start") != week_start:
+            continue
+        used, budget, fetched_at = entry.get("used_usd"), entry.get("budget_usd"), entry.get("fetched_at")
+        if not isinstance(used, (int, float)) or not isinstance(fetched_at, (int, float)):
+            continue
+        peers[host] = payg_budget.PeerUsage(
+            host=host,
+            used_usd=float(used),
+            budget_usd=float(budget) if isinstance(budget, (int, float)) else None,
+            unlimited=entry.get("unlimited") is True,
+            fetched_at=float(fetched_at),
+            stale=True,
+        )
+    return peers
+
+
+def _save(engine: str, account: str, week_start: str, fetched: list[payg_budget.PeerUsage], left: tuple[str, ...]) -> None:
+    """取得できた値を保存し、別のアカウント名へ移った端末の値を消す。 pyfltr: allow-comment"""
+    if not fetched and not left:
+        return
+    path = store_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.with_suffix(".lock").open("a+", encoding="utf-8") as lock:
+        acquire_lock(lock)
+        try:
+            state = _read_store()
+            accounts = state.setdefault(engine, {})
+            entries = accounts.setdefault(account, {})
+            for host in left:
+                entries.pop(host, None)
+            for peer in fetched:
+                entries[peer.host] = {
+                    "used_usd": peer.used_usd,
+                    "budget_usd": peer.budget_usd,
+                    "unlimited": peer.unlimited,
+                    "week_start": week_start,
+                    "fetched_at": peer.fetched_at,
+                }
+            atomic_write(path, json.dumps(state, ensure_ascii=False, allow_nan=False) + "\n")
+        finally:
+            release_lock(lock)
+
+
+def _peer_usage(host: str, engine: str, account: str, week_start: str) -> payg_budget.PeerUsage | None:
     # pyfltr: allow-comment SSHとWebの依存を持つ設定画面の取得処理は設定の解決から循環して読み込まれるため、使う時に読み込む。
     from agent_toolkit._atk.serve import settings_routes  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
 
@@ -31,39 +99,62 @@ def _peer_usage(host: str, engine: str, account: str, week_start: str) -> float 
     if budget.get("week_start") != week_start:
         raise ValueError(f"{host}の集計週が一致しない")
     used = budget.get("own_used_usd", budget.get("used_usd"))
-    if not isinstance(used, (int, float)):
-        raise ValueError(f"{host}の使用額を解釈できない")
-    return float(used)
+    limit = budget.get("budget_usd")
+    unlimited = budget.get("unlimited") is True
+    if not isinstance(used, (int, float)) or (not unlimited and not isinstance(limit, (int, float))):
+        raise ValueError(f"{host}の使用額か週次上限を解釈できない")
+    return payg_budget.PeerUsage(
+        host=host,
+        used_usd=float(used),
+        budget_usd=None if unlimited else float(limit),
+        unlimited=unlimited,
+        fetched_at=time.time(),
+    )
 
 
-def peer_usage(engine: str, account: str, week_start: str, hosts: tuple[str, ...]) -> tuple[dict[str, float], tuple[str, ...]]:
-    """同じアカウント名の端末ごとの使用額と、使用額を確かめられなかった端末を返す。 pyfltr: allow-comment"""
+def peer_usage(
+    engine: str, account: str, week_start: str, hosts: tuple[str, ...]
+) -> tuple[list[payg_budget.PeerUsage], tuple[str, ...]]:
+    """同じアカウント名の端末の値と、一度も取得できていない端末を返す。
+
+    今回取得できなかった端末は、保存済みの今週の値があれば`stale`の値として返す。
+    pyfltr: allow-comment
+    """
     key = (engine, account, week_start, hosts)
     current = time.monotonic()
     with _cache_lock:
         cached = _cache.get(key)
         if cached is not None and current - cached[0] < payg_budget.SPEND_CACHE_SECONDS:
             return cached[1], cached[2]
-    peers: dict[str, float] = {}
+    fetched: list[payg_budget.PeerUsage] = []
+    left: list[str] = []
     failures: list[str] = []
     with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, len(hosts))) as pool:
         futures = {host: pool.submit(_peer_usage, host, engine, account, week_start) for host in hosts}
         for host, future in futures.items():
             try:
-                used = future.result()
+                peer = future.result()
             except Exception:  # noqa: BLE001  # pylint: disable=broad-exception-caught
                 failures.append(host)
             else:
-                if used is not None:
-                    peers[host] = used
+                if peer is None:
+                    left.append(host)
+                else:
+                    fetched.append(peer)
+    # pyfltr: allow-comment 保存できなくても今回取得できた値で判定できるため、判定は止めない。次の取得で保存し直す。
+    with contextlib.suppress(OSError):
+        _save(engine, account, week_start, fetched, tuple(left))
+    stored = stored_peers(engine, account, week_start) if failures else {}
+    peers = [*fetched, *(stored[host] for host in failures if host in stored)]
+    missing = tuple(host for host in failures if host not in stored)
     with _cache_lock:
-        _cache[key] = (current, peers, tuple(failures))
-    return peers, tuple(failures)
+        _cache[key] = (current, peers, missing)
+    return peers, missing
 
 
 def shared_status(status: payg_budget.PaygBudgetStatus, hosts: tuple[str, ...]) -> payg_budget.PaygBudgetStatus:
-    """アカウント名を設定した判定へ、同じ名前の端末の使用額を合算する。 pyfltr: allow-comment"""
-    if not status.account or not hosts or status.unlimited or status.budget_usd == 0.0:
+    """アカウント名を設定した判定へ、同じ名前の端末の使用額と週次上限を合わせる。 pyfltr: allow-comment"""
+    if not status.account or not hosts or status.budget_usd == 0.0:
         return status
-    peers, failures = peer_usage(status.engine, status.account, status.week_start.isoformat(), hosts)
-    return payg_budget.with_peers(status, peers, failures)
+    peers, missing = peer_usage(status.engine, status.account, status.week_start.isoformat(), hosts)
+    return payg_budget.with_peers(status, peers, missing)

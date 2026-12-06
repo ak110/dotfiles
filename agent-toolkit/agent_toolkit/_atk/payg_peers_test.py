@@ -4,7 +4,7 @@ import typing
 
 import pytest
 
-from agent_toolkit._atk import config, payg_peers
+from agent_toolkit._atk import config, config_usage, payg_peers
 from agent_toolkit._atk.serve import settings_routes
 from agent_toolkit._common import payg_budget
 
@@ -15,7 +15,9 @@ def _fresh_cache(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(payg_budget, "_spend_cache", {})
 
 
-def _remote(monkeypatch: pytest.MonkeyPatch, budgets: dict[str, dict[str, typing.Any] | Exception]) -> list[str]:
+def _remote(
+    monkeypatch: pytest.MonkeyPatch, budgets: dict[str, dict[str, typing.Any] | Exception], engine: str = "claude"
+) -> list[str]:
     contacted: list[str] = []
 
     def snapshot(host: str, **_options: bool) -> tuple[dict[str, typing.Any], None]:
@@ -23,14 +25,21 @@ def _remote(monkeypatch: pytest.MonkeyPatch, budgets: dict[str, dict[str, typing
         value = budgets[host]
         if isinstance(value, Exception):
             raise value
-        return {"settings": {}, "payg_budget": {"claude": value}}, None
+        return {"settings": {}, "payg_budget": {engine: value}}, None
 
     monkeypatch.setattr(settings_routes, "_remote_snapshot", snapshot)
     return contacted
 
 
 def _budget(account: str, used: float, **extra: typing.Any) -> dict[str, typing.Any]:
-    return {"account": account, "used_usd": used, "week_start": payg_budget.week_start_jst().isoformat(), **extra}
+    return {
+        "account": account,
+        "used_usd": used,
+        "budget_usd": 10.0,
+        "unlimited": False,
+        "week_start": payg_budget.week_start_jst().isoformat(),
+        **extra,
+    }
 
 
 def test_parse_account_strips_and_rejects_unprintable() -> None:
@@ -65,17 +74,82 @@ def test_same_account_hosts_are_summed_into_the_budget_decision(monkeypatch: pyt
     assert shared.to_json()["own_used_usd"] == 6.0
 
 
-def test_unreachable_host_falls_back_to_the_local_decision(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("engine", payg_budget.ENGINES)
+def test_budget_mismatch_uses_the_smallest_limit_on_every_host(monkeypatch: pytest.MonkeyPatch, engine: str) -> None:
+    # pyfltr: allow-comment 各6 USDで、Aの上限10 USD・Bの上限20 USDの時、どちらの端末も上限10 USDで禁止と判定する。
     monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", lambda _engine, **_kwargs: 6.0)
-    _remote(monkeypatch, {"peer": _budget("team", 5.0), "down": ValueError("SSH先に接続できません")})
+    decisions = []
+    for own, peer in (("10", 20.0), ("20", 10.0)):
+        monkeypatch.setattr(payg_peers, "_cache", {})
+        _remote(monkeypatch, {"peer": _budget("team", 6.0, budget_usd=peer)}, engine)
+        shared = payg_peers.shared_status(payg_budget.check_payg_budget(engine, own, account="team"), ("peer",))
+        decisions.append((shared.allowed, shared.budget_usd, shared.used_usd))
+        assert dict(shared.budget_settings) == {"": own, "peer": f"{peer:g}"}
+        assert any("設定不一致" in line for line in config_usage.payg_share_lines(shared))
+
+    assert decisions == [(False, 10.0, 12.0), (False, 10.0, 12.0)]
+
+
+def test_unlimited_peer_does_not_lift_the_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", lambda _engine, **_kwargs: 6.0)
+    _remote(monkeypatch, {"peer": _budget("team", 6.0, budget_usd=None, unlimited=True)})
+
+    shared = payg_peers.shared_status(payg_budget.check_payg_budget("claude", "10", account="team"), ("peer",))
+
+    assert (shared.allowed, shared.budget_usd, shared.unlimited) == (False, 10.0, False)
+    assert dict(shared.budget_settings) == {"": "10", "peer": "unlimited"}
+
+
+def test_unreachable_host_keeps_the_last_fetched_usage(monkeypatch: pytest.MonkeyPatch) -> None:
+    # pyfltr: allow-comment 合計12 USD・上限10 USDで相手が到達不能でも、最後に取得した値で禁止を保ち、
+    # pyfltr: allow-comment 復旧後は合計で判定する。
+    monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", lambda _engine, **_kwargs: 6.0)
+    local = payg_budget.check_payg_budget("claude", "10", account="team")
+    _remote(monkeypatch, {"peer": _budget("team", 6.0)})
+    assert not payg_peers.shared_status(local, ("peer",)).allowed
+
+    monkeypatch.setattr(payg_peers, "_cache", {})
+    _remote(monkeypatch, {"peer": ValueError("SSH先に接続できません")})
+    down = payg_peers.shared_status(local, ("peer",))
+
+    assert (down.allowed, down.used_usd, down.shared_hosts) == (False, 12.0, ("peer",))
+    assert [host for host, _at in down.stale_hosts] == ["peer"]
+    assert any("peerは確認不能（最終取得 " in line for line in config_usage.payg_share_lines(down))
+    assert down.to_json()["stale_hosts"][0]["host"] == "peer"
+
+    monkeypatch.setattr(payg_peers, "_cache", {})
+    _remote(monkeypatch, {"peer": _budget("team", 7.0)})
+    recovered = payg_peers.shared_status(local, ("peer",))
+
+    assert (recovered.allowed, recovered.used_usd, recovered.stale_hosts) == (False, 13.0, ())
+
+
+def test_never_fetched_host_is_excluded_and_reported(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", lambda _engine, **_kwargs: 6.0)
+    _remote(monkeypatch, {"peer": _budget("team", 1.0), "down": ValueError("SSH先に接続できません")})
     local = payg_budget.check_payg_budget("claude", "10", account="team")
 
     shared = payg_peers.shared_status(local, ("peer", "down"))
 
-    assert shared.used_usd == 6.0
-    assert shared.allowed
-    assert shared.shared_failures == ("down",)
-    assert not shared.shared_hosts
+    assert (shared.allowed, shared.used_usd) == (True, 7.0)
+    assert (shared.shared_hosts, shared.missing_hosts) == (("peer",), ("down",))
+    assert any("downの使用額を一度も取得できていない" in line for line in config_usage.payg_share_lines(shared))
+
+
+def test_host_that_moved_to_another_account_is_forgotten(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", lambda _engine, **_kwargs: 6.0)
+    local = payg_budget.check_payg_budget("claude", "10", account="team")
+    _remote(monkeypatch, {"peer": _budget("team", 6.0)})
+    payg_peers.shared_status(local, ("peer",))
+    monkeypatch.setattr(payg_peers, "_cache", {})
+    _remote(monkeypatch, {"peer": _budget("solo", 6.0)})
+    payg_peers.shared_status(local, ("peer",))
+    monkeypatch.setattr(payg_peers, "_cache", {})
+    _remote(monkeypatch, {"peer": ValueError("SSH先に接続できません")})
+
+    shared = payg_peers.shared_status(local, ("peer",))
+
+    assert (shared.allowed, shared.used_usd, shared.missing_hosts) == (True, 6.0, ("peer",))
 
 
 def test_other_week_is_not_summed(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -85,7 +159,7 @@ def test_other_week_is_not_summed(monkeypatch: pytest.MonkeyPatch) -> None:
     shared = payg_peers.shared_status(payg_budget.check_payg_budget("claude", "10", account="team"), ("peer",))
 
     assert shared.used_usd == 1.0
-    assert shared.shared_failures == ("peer",)
+    assert shared.missing_hosts == ("peer",)
 
 
 def test_without_account_no_host_is_contacted(monkeypatch: pytest.MonkeyPatch) -> None:

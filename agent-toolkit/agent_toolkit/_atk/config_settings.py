@@ -436,10 +436,10 @@ _SETTING_DESCRIPTIONS = {
     "claude_payg_weekly_budget_usd": "Claudeの従量課金APIの週次上限（USD。0で禁止、unlimitedで無制限）",
     "codex_payg_weekly_budget_usd": "Codexの従量課金APIの週次上限（USD。0で禁止、unlimitedで無制限）",
     "claude_payg_account": (
-        "Claudeの従量課金のアカウント名。remote_hostsの端末と同じ名前にすると、週次上限をその端末の使用額との合計で判定する"
+        "Claudeの従量課金のアカウント名。remote_hostsの端末と同じ名前にすると、その端末との使用額の合計を各端末の週次上限の最小値で判定する"
     ),
     "codex_payg_account": (
-        "Codexの従量課金のアカウント名。remote_hostsの端末と同じ名前にすると、週次上限をその端末の使用額との合計で判定する"
+        "Codexの従量課金のアカウント名。remote_hostsの端末と同じ名前にすると、その端末との使用額の合計を各端末の週次上限の最小値で判定する"
     ),
     "claude_worker_quota_guard": "Claudeの週次枠が見込み90%超のペースの時に新規Claudeサブスク委譲を止めるか",
     "claude_code_mode": "対話Claude CodeでCode Modeを有効にするか",

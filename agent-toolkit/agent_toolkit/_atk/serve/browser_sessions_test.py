@@ -458,6 +458,31 @@ async def test_session_search_scope_follows_focus_and_metadata_is_shown(screen_h
     await expect(page.locator("#detail > .event").first).to_be_visible()
     await expect(page.locator("#session-context")).to_be_visible()
     await expect(page.locator("#session-reading").get_by_label("記録内検索")).to_be_visible()
+    # pyfltr: allow-comment 一覧と並べる幅では一覧の行と重ねないため、ホストと開始時刻を詳細に出さない。
+    await expect(page.locator("#session-origin")).to_be_hidden()
+    before = await page.locator("#session-context").evaluate("element => getComputedStyle(element, '::before').content")
+    assert before == "none"
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_narrow_detail_shows_host_and_start_without_disclosure(screen_harness: _ScreenHarness) -> None:
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    await page.set_viewport_size({"width": 390, "height": 800})
+    try:
+        await page.goto(screen_harness.base_url + "/sessions")
+        item = page.locator('#sessions .session-item[data-engine="claude"]').first
+        host = await item.get_attribute("data-host")
+        await item.click()
+        await expect(page.locator("#sessions-sidebar")).to_be_hidden()
+        origin = page.locator("#session-origin")
+        await expect(origin).to_be_visible()
+        await expect(origin).to_contain_text("開始 ")
+        if host:
+            await expect(origin).to_contain_text(host)
+        await expect(page.locator("#session-record-meta details")).to_have_count(0)
+    finally:
+        await page.set_viewport_size({"width": 1280, "height": 800})
 
 
 @pytest.mark.asyncio(loop_scope="session")

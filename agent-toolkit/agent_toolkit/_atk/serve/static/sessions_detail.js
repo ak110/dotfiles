@@ -370,11 +370,18 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     if (anchor) moveToEvent(anchor.index);
   }
 
+  // pyfltr: allow-comment 一覧と並べて表示する幅では一覧の行と重なるため、CSSで詳細だけを表示する狭い幅に限って示す。
+  function setOrigin(host, startedAt) {
+    document.getElementById("session-origin").textContent =
+      [host, startedAt ? `開始 ${formatTime(startedAt)}` : ""].filter(Boolean).join(" · ");
+  }
+
   function renderDetail(detail, preserved = null) {
     currentDetail = detail;
     const engineLabel = ENGINE_LABELS[detail.engine] || detail.engine;
     const entry = getSessions().find(item => isSelected(selected, item));
     detailTitleEl.textContent = detail.session_name || entry?.label || engineLabel;
+    setOrigin(detail.host, detail.started_at);
     document.getElementById("session-context").textContent =
       [detail.session_name || entry?.label ? engineLabel : "", detail.cwd || entry?.cwd].filter(Boolean).join(" · ");
     detailEl.replaceChildren();
@@ -531,6 +538,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     detailEl.replaceChildren();
     const entry = getSessions().find(item => isSelected(selected, item));
     detailTitleEl.textContent = entry?.label || ENGINE_LABELS[engine] || engine;
+    setOrigin(host, entry?.started_at);
     document.getElementById("session-context").textContent = entry?.cwd ?? "";
     detailUsageEl.textContent = "";
     detailScroller().scrollTop = 0;
@@ -620,6 +628,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     detailGeneration++;
     detailTitleEl.textContent = "セッションを選ぶ";
     detailUsageEl.textContent = "";
+    setOrigin("", "");
     document.getElementById("session-context").textContent = "";
     detailEl.textContent = message;
     setReadingControlsVisible(false);
