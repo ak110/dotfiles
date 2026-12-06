@@ -152,9 +152,11 @@ def _rotation_times(state: dict[str, Any]) -> list[float] | None:
 
 def _usage(now: float) -> dict[str, str | bool | None]:
     def guard() -> str | bool | None:
-        if config.resolve_mutable_setting("claude_worker_quota_guard") != "true":
+        if config.resolve_for_current_account("claude_worker_quota_guard") != "true":
             return False
-        threshold = claude_quota_guard.threshold_percent(config.resolve_mutable_setting("claude_worker_quota_margin_percent"))
+        threshold = claude_quota_guard.threshold_percent(
+            config.resolve_for_current_account("claude_worker_quota_margin_percent")
+        )
         window, prediction = claude_quota_guard.observed(now=now)
         if window is None or claude_quota_guard.stale(window, now=now):
             return None

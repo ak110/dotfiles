@@ -225,10 +225,10 @@ async def test_status_updates_at_boundary_without_new_utterances(
         return {"observed_at": now, "resets_at": now + 60}, usage_forecast.Forecast("sufficient", percent=99)
 
     monkeypatch.setattr(process_loop_status.claude_quota_guard, "observed", reading)
-    resolve = process_loop_status.config.resolve_mutable_setting
+    resolve = process_loop_status.config.resolve_for_current_account
     monkeypatch.setattr(
         process_loop_status.config,
-        "resolve_mutable_setting",
+        "resolve_for_current_account",
         lambda key: "true" if key == "claude_worker_quota_guard" else resolve(key),
     )
     monkeypatch.setattr(

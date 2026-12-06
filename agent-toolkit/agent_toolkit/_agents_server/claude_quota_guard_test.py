@@ -10,6 +10,7 @@ from agent_toolkit._agents_server import api_credits, backends, manager_start
 from agent_toolkit._atk import claude_connection, usage_refresh
 from agent_toolkit._atk import config as atk_config
 from agent_toolkit._atk import config_settings as atk_config_settings
+from agent_toolkit._atk.serve import process_loop_status
 from agent_toolkit._common import runtime_environment, usage_settings
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
@@ -387,3 +388,32 @@ async def test_two_pass_payg_fallback_order(tmp_path, monkeypatch: pytest.Monkey
     res2: dict[str, object] = {"status": "failed", "error": {"apiErrorStatus": 429}, "agent_message": ""}
     assert resume_waits.begin_usage_limit_wait(session2, res2) is True
     assert session2.claude_connection == "payg"
+
+
+@pytest.mark.parametrize(
+    ("row", "saved", "stopped"),
+    [
+        ({"claude_worker_quota_guard": "false"}, "true", False),
+        (None, "true", True),
+        ({"claude_worker_quota_guard": "true"}, "false", True),
+        (None, "false", False),
+    ],
+)
+def test_process_loop_status_follows_the_account_row_for_the_guard(
+    monkeypatch: pytest.MonkeyPatch, row: dict[str, str] | None, saved: str, stopped: bool
+) -> None:
+    _exhausted_weekly_for_account(monkeypatch)
+    _guard_table(row, saved=saved)
+    shown = process_loop_status._usage(2_000_000_010)["Claude"]  # pylint: disable=protected-access
+    assert (isinstance(shown, str) and "週次枠の保護" in shown) is stopped
+    if not stopped:
+        assert shown is False
+
+
+def test_process_loop_status_uses_the_account_rows_margin(monkeypatch: pytest.MonkeyPatch) -> None:
+    _record_claude_weekly(monkeypatch, percent=42.5, remaining_seconds=int(3.5 * 86400))
+    usage_settings.record_metadata("claude", {"account": "guard-test", "contract": "max", "account_key": "key-a"})
+    assert process_loop_status._usage(2_000_000_010)["Claude"] is False  # pylint: disable=protected-access
+    _guard_table({"claude_worker_quota_margin_percent": "20"})
+    shown = process_loop_status._usage(2_000_000_010)["Claude"]  # pylint: disable=protected-access
+    assert isinstance(shown, str) and "閾値 80%" in shown
