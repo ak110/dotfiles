@@ -5,9 +5,9 @@ import re
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
-from agent_toolkit._common.codex_execution_inputs import command_inputs
+from agent_toolkit._common.codex_execution_inputs import command_input_observations
 from agent_toolkit._common.json_lines import split_lines
-from agent_toolkit._common.shell_segments import extract_execution_segments
+from agent_toolkit._common.shell_segments import ExecutionSegment, extract_execution_pipelines
 from agent_toolkit._common.shell_tokens import is_atk_command
 from session_evidence_candidates_wi import _ADHOC_SHELL_TOOLS
 from session_evidence_extract import _CollectedRecord, _parse_timestamp, _record_timestamp
@@ -191,13 +191,43 @@ _CI_START_OPERATIONS = frozenset({"start", "start_submit", "start_status"})
 _CI_WAIT_TOOLS = _ADHOC_SHELL_TOOLS | {"commandexecution", "powershell"}
 
 
+_CI_SILENT_COMMANDS = frozenset({"cd"})
+_CI_OUTPUT_FILTERS = frozenset({"tail", "head", "grep", "tee"})
+
+
+def _ci_wait_segment(segment: ExecutionSegment) -> bool:
+    return segment.resolved and is_atk_command(segment.tokens) and segment.tokens[1:3] == ("run-script", "wait-ci")
+
+
+def _ci_commands_in(segments: list[ExecutionSegment], names: frozenset[str]) -> bool:
+    return all(segment.resolved and segment.tokens[:1] and segment.tokens[0] in names for segment in segments)
+
+
 def _ci_wait_call(tool: str, text: str) -> bool:
+    """結果全体が待機の出力だと確かめられる呼び出しだけを真とする。 pyfltr: allow-comment
+
+    待機と表示を連結した呼び出しは結果の行の出所を区別できないため、帰属不明の欠測として残す。
+    Codexのセルは内側の実行ごとの記録を別に持つため、実行が1つのセルに限る。
+    実引数を補間した実行は、テンプレートの固定部分で待機かを確かめる。
+    """
     leaf = tool.casefold().rsplit("__", 1)[-1].rsplit(".", 1)[-1]
-    return leaf in _CI_WAIT_TOOLS and any(
-        segment.resolved and is_atk_command(segment.tokens) and segment.tokens[1:3] == ("run-script", "wait-ci")
-        for command in command_inputs(tool, text)
-        for segment in extract_execution_segments(command)
-    )
+    if leaf not in _CI_WAIT_TOOLS:
+        return False
+    observations = command_input_observations(tool, text)
+    if len(observations) != 1:
+        return False
+    command = observations[0]["command"] or observations[0].get("command_template")
+    if command is None:
+        return False
+    waits = 0
+    for pipeline in extract_execution_pipelines(command):
+        if _ci_wait_segment(pipeline[0]):
+            waits += 1
+            if not _ci_commands_in(pipeline[1:], _CI_OUTPUT_FILTERS):
+                return False
+        elif not _ci_commands_in(pipeline, _CI_SILENT_COMMANDS):
+            return False
+    return waits == 1
 
 
 def _ci_literal(value: str) -> str | None:

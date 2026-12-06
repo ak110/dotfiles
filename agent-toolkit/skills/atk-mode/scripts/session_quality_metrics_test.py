@@ -676,7 +676,7 @@ def test_ci_wait_does_not_assign_one_plan_to_multiple_codex_launches(
     assert (observed["identity"], observed["outcome"], observed["observed_outcome"]) == (url, expected, "success")
 
 
-def _codex_family(record_id: str, calls: list[tuple[str, str, str]]) -> _CollectedRecord:
+def _codex_family(record_id: str, calls: list[tuple[str, str | list[str], str]]) -> _CollectedRecord:
     records = []
     for index, (kind, source, output) in enumerate(calls):
         stamp = f"2026-11-01T01:{index:02}:00+00:00"
@@ -805,3 +805,81 @@ def test_codex_formal_waits_keep_output_and_source() -> None:
         (f"{url}2", "success", "unknown", "codex:lane:3"),
         (f"{url}3", "success", "unknown", "codex:lane:7"),
     ]
+
+
+_WAIT = "atk run-script wait-ci -- --wait-sha " + "f" * 40
+_FORMAL_OUTPUT = "CI: completed/success https://github.com/example/project/actions/runs/8\n"
+_SHOWN_OUTPUT = f"CI: completed/failure {_QUOTED_URL}\n"
+
+
+def _ci_rows(family: list[_CollectedRecord]) -> list[tuple[Any, ...]]:
+    return [
+        (event["identity"], event["observed_outcome"], event["outcome"], event["source"])
+        for event in collect_quality_events(family, "process-wi")
+        if event["stage"] == "ci" and event["identity"] != "missing"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("command", "expected"),
+    [
+        (f"cd /repo && {_WAIT} 2>&1 | tail -n 20", [("https://github.com/example/project/actions/runs/8", "success")]),
+        (f"{_WAIT}; cat ci-examples.txt", []),
+        (f"{_WAIT} && sed -n '1,40p' agent-toolkit/agent_toolkit/wait_ci_test.py", []),
+        (f"{_WAIT} | cat - ci-examples.txt", []),
+    ],
+)
+def test_claude_wait_output_is_taken_only_when_the_whole_result_comes_from_the_wait(
+    command: str, expected: list[tuple[str, str]]
+) -> None:
+    family = _family([(command, _FORMAL_OUTPUT + ("" if expected else _SHOWN_OUTPUT))])
+    assert [(identity, observed) for identity, observed, *_ in _ci_rows(family)] == expected
+    if not expected:
+        since = datetime.datetime(2026, 10, 1, tzinfo=datetime.UTC)
+        until = datetime.datetime(2026, 12, 1, tzinfo=datetime.UTC)
+        root = _family([(_WAIT, _FORMAL_OUTPUT)])[0]
+        child = family[0]._replace(record_id="claude:child")
+        original = first_pass_metrics(collect_quality_events([root], "process-wi"), since, until)
+        assert first_pass_metrics(collect_quality_events([root, child], "process-wi"), since, until) == original
+
+
+def test_codex_cell_mixing_wait_and_display_keeps_only_the_recorded_wait_execution() -> None:
+    cell = (
+        f"const wait = await tools.exec_command({{cmd: {json.dumps(_WAIT)}}}); "
+        "const shown = await tools.exec_command({cmd: 'cat ci-examples.txt'}); text(shown.output);"
+    )
+    shown_only = _codex_family("codex:lane", [("exec", cell, _SHOWN_OUTPUT)])
+    assert _ci_rows([shown_only]) == []
+    since = datetime.datetime(2026, 10, 1, tzinfo=datetime.UTC)
+    until = datetime.datetime(2026, 12, 1, tzinfo=datetime.UTC)
+    root = _family([(_WAIT, _FORMAL_OUTPUT)])[0]
+    original = first_pass_metrics(collect_quality_events([root], "process-wi"), since, until)
+    assert first_pass_metrics(collect_quality_events([root, shown_only], "process-wi"), since, until) == original
+
+    with_items = _codex_family(
+        "codex:lane",
+        [
+            ("exec", cell, _SHOWN_OUTPUT),
+            ("command", ["/bin/bash", "-lc", _WAIT], _FORMAL_OUTPUT),
+            ("command", ["/bin/bash", "-lc", "cat ci-examples.txt"], _SHOWN_OUTPUT),
+        ],
+    )
+    assert _ci_rows([with_items]) == [
+        ("https://github.com/example/project/actions/runs/8", "success", "unknown", "codex:lane:3")
+    ]
+
+
+def test_codex_wait_with_interpolated_arguments_matches_the_fixed_command() -> None:
+    fixed = f"text((await tools.exec_command({{cmd: {json.dumps(_WAIT)}}})).output);"
+    interpolated = (
+        "const sha = '" + "f" * 40 + "'; "
+        "text((await tools.exec_command({cmd: `atk run-script wait-ci -- --wait-sha ${sha}`})).output);"
+    )
+    dynamic_launcher = "const atk = 'atk'; text((await tools.exec_command({cmd: `${atk} run-script wait-ci`})).output);"
+    families = [_codex_family("codex:lane", [("exec", cell, _FORMAL_OUTPUT)]) for cell in (fixed, interpolated)]
+    assert _ci_rows([families[0]]) == [
+        ("https://github.com/example/project/actions/runs/8", "success", "unknown", "codex:lane:2")
+    ]
+    events = [collect_quality_events([family], "process-wi") for family in families]
+    assert events[0] == events[1]
+    assert _ci_rows([_codex_family("codex:lane", [("exec", dynamic_launcher, _FORMAL_OUTPUT)])]) == []
