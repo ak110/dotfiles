@@ -99,7 +99,7 @@ description: 「PRをマージして」などの明示的な依頼を受けた�
 - ローカル同期を見送る場合を除き、CIとリリース以外の工程が失敗したら、完了した外部の状態を保ったまま、失敗した工程、現在の外部の状態、runのURL、再開に必要な情報を報告して停止する。
   PRの作成やマージの再試行、auto-mergeの有効化、自動修復、自動ロールバックはしない。
 - CIかリリースのrunが失敗したら、run全体の終了状態と失敗のログを確かめる。
-  原因は`agent-basics:bugfix/references/ci-failures.md`「分類」と`agent-toolkit:publish-changes/references/ci.md`で分類する。
+  原因は`agent-basics:bugfix/references/ci-failures.md`「分類」とpublish-changesの「CI失敗の証拠と対処」で分類する。
   ネットワーク障害、配布元のタイムアウト、レート制限、ランナー障害などの一時的な外因が疑われる時は、同資料に従って広域の障害を確かめたうえで、同じ原因について失敗したジョブを1回だけ再実行して検収を続ける。
 - 再実行でも失敗した場合、初回のログで一時的な外因が疑われない場合、ログを取得できない場合は、元のrunの失敗を保ったまま上と同じ内容を報告して停止する。
 - 必須CIの結果の所要時間の判定は`.claude/skills/develop-dotfiles/references/verification.md`「テストとCIの所要基準」に従う。
