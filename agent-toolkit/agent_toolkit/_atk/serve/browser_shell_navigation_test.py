@@ -479,12 +479,14 @@ async def test_attached_plan_navigation_is_symmetric(screen_harness: _ScreenHarn
     assert await harness.page.title() == "処理対象WI一覧 - atk serve"
 
     await harness.page.locator('a[data-plan-path="plan.plan-review.tsv"]').click()
-    await harness.page.get_by_role("columnheader", name="ラウンド").wait_for(state="visible")
+    await playwright.async_api.expect(harness.page.locator("#plan-title")).to_have_text("plan.plan-review.tsv")
+    await harness.page.get_by_role("columnheader", name="箇所").wait_for(state="visible")
     await harness.page.get_by_role("cell", name="implementation-review").wait_for(state="visible")
     assert await harness.page.title() == "処理対象WI一覧 - atk serve"
 
     await harness.page.locator('a[data-plan-path="plan.exec-review.tsv"]').click()
-    await harness.page.get_by_role("columnheader", name="対応不要理由").wait_for(state="visible")
+    await playwright.async_api.expect(harness.page.locator("#plan-title")).to_have_text("plan.exec-review.tsv")
+    await harness.page.get_by_role("columnheader", name="箇所").wait_for(state="visible")
     assert await harness.page.title() == "処理対象WI一覧 - atk serve"
 
     await harness.page.locator('a[data-plan-path="plan.md"]').click()
