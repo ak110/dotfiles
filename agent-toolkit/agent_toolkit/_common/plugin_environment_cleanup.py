@@ -6,7 +6,7 @@ from pathlib import Path
 
 import psutil
 
-from agent_toolkit._common import environment_usage, file_lock, plugin_environment
+from agent_toolkit._common import environment_usage, file_lock, plugin_environment, process_identity
 
 
 def _process_references() -> tuple[list[str], bool]:
@@ -21,7 +21,7 @@ def _process_references() -> tuple[list[str], bool]:
                 # 所有者を読めないのは他アカウントやシステムのプロセスであり、同じアカウントの参照の根拠にならない。
                 # 不確実扱いにすると、Windowsでは常に存在するこれらのプロセスのために回収が一度も成立しない。
                 continue
-            if owner != username or process.status() in (psutil.STATUS_ZOMBIE, psutil.STATUS_DEAD):
+            if owner != username or process_identity.terminated(process):
                 continue
             command = process.cmdline()
             references.extend(command)

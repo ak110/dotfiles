@@ -172,7 +172,9 @@ def _active_users(paths: tuple[Path, ...]) -> list[str]:
             continue
         try:
             process = psutil.Process(listed.pid)
-            info = process.as_dict(["name", "exe", "cmdline", attribute, "status"])
+            # Windowsのpsutilはゾンビと消滅中を返さず、状態の取得は  # pyfltr: allow-comment
+            # 1件ごとに全プロセスの一覧を引くため取得しない。  # pyfltr: allow-comment
+            info = process.as_dict(["name", "exe", "cmdline", attribute, *(() if windows else ("status",))])
         except psutil.NoSuchProcess:
             continue
         actual_owner = info.get("username") if windows else getattr(info.get("uids"), "real", None)
