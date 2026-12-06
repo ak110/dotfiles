@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
-from agent_toolkit._agents_server import launch_requests, mcp_tools, plugin_root, session_handoff, state
+from agent_toolkit._agents_server import launch_requests, mcp_tools, plugin_root, session_handoff, state, wait_output
 from agent_toolkit._atk import managed_temp, review_table, review_table_format
 from agent_toolkit._common import delegated_session, plugin_root_leases
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX
@@ -96,6 +96,52 @@ async def test_send_message_tool_returns_previous_result(
             "label": "",
             "previous_result": {"status": "completed", "agent_message": body},
         }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("body", "referred"), [("計画作成完了", False), ("結果の行\n" * 400, True)])
+async def test_send_message_path_option_refers_only_long_previous_result_body(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, body: str, referred: bool
+) -> None:
+    async with _manager_with_fake("codex") as (manager, _):
+        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        monkeypatch.setattr(manager, "launcher_session_id", lambda: "launcher-conversation")
+        session = state.SessionState("thread-path", str(tmp_path), engine="codex")
+        _complete(session, message=body)
+        manager.sessions[session.session_id] = session
+
+        response = await mcp_tools.send_message(session.session_id, "実装開始", previous_result_body="path")
+
+    previous = response["previous_result"]
+    assert previous["status"] == "completed"
+    if not referred:
+        assert previous == {"status": "completed", "agent_message": body}
+        return
+    assert "agent_message" not in previous
+    path = pathlib.Path(previous["agent_message_path"])
+    assert path.parent == managed_temp.resolve_session_temp("launcher-conversation") / "agents-wait"
+    assert path.read_text(encoding="utf-8") == body
+
+
+@pytest.mark.asyncio
+async def test_send_message_path_option_keeps_body_when_saving_fails(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    body = "結果の行\n" * 400
+
+    def fail(*_args: object) -> pathlib.Path:
+        raise OSError("書込不可")
+
+    async with _manager_with_fake("codex") as (manager, _):
+        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        monkeypatch.setattr(wait_output.BodyFileWriter, "write", fail)
+        session = state.SessionState("thread-unsaved", str(tmp_path), engine="codex")
+        _complete(session, message=body)
+        manager.sessions[session.session_id] = session
+
+        response = await mcp_tools.send_message(session.session_id, "実装開始", previous_result_body="path")
+
+    assert response["previous_result"] == {"status": "completed", "agent_message": body}
 
 
 @pytest.mark.asyncio

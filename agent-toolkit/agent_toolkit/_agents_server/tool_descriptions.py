@@ -48,6 +48,8 @@ SEND_MESSAGE_DESCRIPTION = """実行中の担当へ追加指示を送るか、�
 応答の`label`で意図した担当へ届いたかを確かめる。
 未回収の結果を消費して新しいturnを始めた時は、その結果を`previous_result`（`status`・`agent_message`と、ある場合は`error`）で返す。
 この結果は`atk agents wait`で再取得できない。
+`previous_result_body="path"`では、1,000文字を超える本文を`atk agents wait`と同じ保存先へ書き、
+`agent_message`の代わりに`agent_message_path`を返す。
 配送が未確定（`reply_ambiguous`や応答の喪失）なら再送せず、
 `agent-toolkit:delegate/references/delegation-waiting.md`「追送の配送が未確定の場合」で確かめる。
 Antigravityでは実行中turnを中断して新しいturnを始める。
@@ -69,6 +71,13 @@ SEND_MESSAGE_INSTRUCTION_DESCRIPTION = parameter_description(
     "役割文書が宣言する定型継続指示。extra_paramsと組み合わせ、promptと排他的に指定する。任意の説明はsupplementに置く。"
     "指示名は委譲元向け文書の入力契約か`delegation-prompt`の`kind=inputs`で確認する。"
 )
+
+SEND_MESSAGE_PREVIOUS_RESULT_BODY_DESCRIPTION = parameter_description(
+    "消費した`previous_result`の本文の返し方。既定のinlineは`agent_message`に全文を返す。"
+    "pathは1,000文字を超える本文を保存し、`agent_message_path`を返す（保存できなければ全文を返す）。"
+    "エージェントが本文を読む時はpathを指定し、必要な時に保存先を読む。"
+)
+
 
 SEND_MESSAGE_DELIVERY_ID_DESCRIPTION = parameter_description(
     "再送しても一度だけ届けるための呼出元の配送ID。配送の前に予約として記録し、受理で確定する。"

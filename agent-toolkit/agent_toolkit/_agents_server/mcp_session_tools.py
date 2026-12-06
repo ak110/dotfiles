@@ -26,6 +26,7 @@ from agent_toolkit._agents_server.tool_descriptions import (
     SEND_MESSAGE_EXTRA_PARAMS_DESCRIPTION,
     SEND_MESSAGE_INSTRUCTION_DESCRIPTION,
     SEND_MESSAGE_MESSAGE_DESCRIPTION,
+    SEND_MESSAGE_PREVIOUS_RESULT_BODY_DESCRIPTION,
     SEND_MESSAGE_PROMPT_DESCRIPTION,
     SEND_MESSAGE_TIMEOUT_DESCRIPTION,
     SESSION_ID_DESCRIPTION,
@@ -318,8 +319,14 @@ def register_session_tools(
         delivery_id: Annotated[
             str | None, Field(min_length=1, max_length=200, description=SEND_MESSAGE_DELIVERY_ID_DESCRIPTION)
         ] = None,
+        previous_result_body: Annotated[
+            Literal["inline", "path"], Field(description=SEND_MESSAGE_PREVIOUS_RESULT_BODY_DESCRIPTION)
+        ] = "inline",
     ) -> dict[str, Any]:
-        from agent_toolkit._agents_server.responses import public_send_message_response  # pylint: disable=import-outside-toplevel
+        from agent_toolkit._agents_server.responses import (  # pylint: disable=import-outside-toplevel
+            public_send_message_response,
+            refer_long_previous_result,
+        )
 
         if message is not None:
             if prompt is not None:
@@ -355,7 +362,10 @@ def register_session_tools(
                 **options,
             )
         recipient = _manager().launcher_session_id() if response.get("previous_result") else None
-        return public_send_message_response(response, recipient=recipient)
+        public = public_send_message_response(response, recipient=recipient)
+        if previous_result_body == "inline" or "previous_result" not in public:
+            return public
+        return await run_file_operation(refer_long_previous_result, public, session_id, recipient)
 
     @mcp.tool(
         name="collect_handoff",
