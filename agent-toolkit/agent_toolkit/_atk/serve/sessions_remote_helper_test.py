@@ -734,3 +734,46 @@ async def test_codex_detail_follows_a_record_moved_by_archive(
     detail = await sessions.session_detail(context, "codex", host, str(requested))
     assert detail["path"] == str(current)
     assert [event["text"] for event in detail["events"]] == ["移動後も読める"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("host", ["local", "remote"])
+@pytest.mark.parametrize("archive", [True, False])
+async def test_codex_detail_succeeds_when_the_record_moves_right_after_reading(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, host: str, archive: bool
+) -> None:
+    """本文を読んだ直後に記録がアーカイブ・解除で移っても、詳細は読んだ本文で成功する。  pyfltr: allow-comment"""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
+    helper = _load_remote_helper()
+    name = "rollout-2026-09-05T00-00-00-01a24ad2-42bf-7d90-881b-55c4580673f5.jsonl"
+    active = tmp_path / "codex" / "sessions" / "2026" / "09" / "05" / name
+    archived = tmp_path / "codex" / "archived_sessions" / name
+    source, target = (active, archived) if archive else (archived, active)
+    _write(source, [{"type": "response_item", "payload": {"role": "user", "content": [{"text": "読んだ本文"}]}}])
+    target.parent.mkdir(parents=True, exist_ok=True)
+    original = sessions_models.read_record_tail
+
+    def read_then_move(path: pathlib.Path) -> tuple[bytes, int]:
+        result = original(path)
+        if path == source:
+            source.replace(target)
+        return result
+
+    monkeypatch.setattr(helper.sessions_models, "read_record_tail", read_then_move)
+    monkeypatch.setattr(sessions_local, "read_record_tail", read_then_move)
+
+    async def runner(_host: str, op: str, args: list[str]) -> str:
+        assert op == "read"
+        return json.dumps(helper._handle_request({"id": 1, "op": "read", "path": args[0]}))
+
+    context = sessions.create_context(
+        hostname="local",
+        claude_home=tmp_path / ".claude",
+        codex_home=tmp_path / "codex",
+        remote_hosts=["remote"],
+        ssh_runner=runner,
+    )
+    detail = await sessions.session_detail(context, "codex", host, str(source))
+    assert [event["text"] for event in detail["events"]] == ["読んだ本文"]
+    assert target.is_file() and not source.exists()

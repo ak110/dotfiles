@@ -268,6 +268,8 @@ function payloadNotifyDelay(payload) {
 }
 
 const loadList = coalesced(fetchList);
+// 一覧の取得が選択中の記録の読み直しを始めた場合の、その完了。同じ回の再同期は詳細を重ねて取得せず、これを待つ。  // pyfltr: allow-comment
+let selectionCheck = null;
 let remoteRetry;
 const remoteFailures = new Map();
 
@@ -319,7 +321,7 @@ async function fetchList(timing = {}) {
       const moved = previous?.session_id ? sessions.filter(entry => entry.host === previous.host
         && entry.engine === previous.engine && entry.session_id === previous.session_id) : [];
       if (moved.length === 1) detail.followPath(moved[0].path);
-      void refreshSelectedDetail();
+      selectionCheck = refreshSelectedDetail(timing);
     }
     listLoaded = true;
     recordUpdateSuccess("sessions", "list");
@@ -407,8 +409,11 @@ function subscribeEvents() {
 }
 
 const resyncFromServer = coalesced(async (timing) => {
+  selectionCheck = null;
   await loadList({timing});
-  await refreshSelectedDetail(timing);
+  const check = selectionCheck;
+  selectionCheck = null;
+  await (check ?? refreshSelectedDetail(timing));
 }, "external-reload");
 
 function cancelFullTextSearch() {

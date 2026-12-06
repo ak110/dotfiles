@@ -438,9 +438,13 @@ async def test_selected_session_survives_a_list_without_it(
     """一覧の件数上限などで選択中の記録が一覧から外れても、記録が読める限り選択と表示を保つ。  pyfltr: allow-comment
 
     一覧が移動先を載せる前にアーカイブされた場合も、詳細の読み直しで移動先へ追従する。
+    一覧の再取得1回につき、詳細の取得は1回にまとめる。変更通知による取り直しを混ぜないよう、通知の購読を止める。
     """
     page = screen_harness.page
+    await page.route("**/api/sessions/events*", lambda route: route.abort())
     active = await _open_codex_session(page, screen_harness.base_url)
+    detail_requests: list[str] = []
+    page.on("request", lambda request: detail_requests.append(request.url) if "/api/sessions/detail?" in request.url else None)
 
     async def without_codex(route: playwright.async_api.Route) -> None:
         response = await route.fetch()
@@ -461,6 +465,8 @@ async def test_selected_session_survives_a_list_without_it(
     await playwright.async_api.expect(page.locator("#detail")).to_contain_text("Codexの発話")
     await playwright.async_api.expect(page.locator("#detail")).not_to_contain_text("見つかりません")
     await playwright.async_api.expect(page.locator("#sessions-selection-status")).to_be_empty()
+    await page.wait_for_load_state("networkidle")
+    assert len(detail_requests) == 1, detail_requests
 
 
 @pytest.mark.asyncio(loop_scope="session")
