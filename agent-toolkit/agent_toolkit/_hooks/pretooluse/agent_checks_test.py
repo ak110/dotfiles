@@ -12,6 +12,7 @@ import pytest
 
 from agent_toolkit._common import delegated_session, session_state
 from agent_toolkit._hooks import work_contract
+from agent_toolkit._hooks.pretooluse import agent_checks
 from agent_toolkit._testing.pretooluse_support import (
     _EXECUTE_REVIEW_TASK_NAMES,
     _additional_context,
@@ -24,6 +25,7 @@ from agent_toolkit._testing.pretooluse_support import (
     _run_posttooluse,
     _stage_model_env,
     _write_session_state,
+    release_generic_agent_block,
 )
 
 
@@ -366,6 +368,12 @@ class TestTaskStopBlock:
         assert "stall_detection_completed_at_by_task" not in _read_session_state(tmp_path, session_id)
 
 
+@pytest.fixture(name="released_generic_agent")
+def _released_generic_agent(monkeypatch: pytest.MonkeyPatch) -> None:
+    release_generic_agent_block(monkeypatch)
+
+
+@pytest.mark.usefixtures("released_generic_agent")
 class TestExecuteReviewAlternateRouteAllowed:
     @pytest.mark.parametrize("task_name", _EXECUTE_REVIEW_TASK_NAMES)
     def test_codex_setting_allows_sidechain_agent(self, tmp_path: pathlib.Path, task_name: str) -> None:
@@ -504,6 +512,7 @@ class TestPlanFileDoesNotRequireSelfPath:
         assert "trailing path section" not in result.stderr
 
 
+@pytest.mark.usefixtures("released_generic_agent")
 class TestAgentTaskLaunchIndependence:
     @pytest.mark.parametrize("tool_name", ["Agent", "Task"])
     def test_main_launch_after_delivery_is_allowed(self, tmp_path: pathlib.Path, tool_name: str) -> None:
@@ -562,41 +571,78 @@ class TestAgentTaskLaunchIndependence:
         assert specific.get("permissionDecision") != "deny"
 
 
-@pytest.mark.parametrize("tool_name", ["Agent", "Task"])
-@pytest.mark.parametrize(
-    ("agent_type", "expects_warning"),
-    [
-        (None, True),
-        ("general-purpose", True),
-        ("Explore", True),
-        ("Plan", True),
-        ("claude", True),
-        ("web-fetch", False),
-        ("claude-code-guide", False),
-    ],
-)
-def test_generic_agent_warning_does_not_block_start(
-    tmp_path: pathlib.Path, tool_name: str, agent_type: str | None, expects_warning: bool
-) -> None:
-    tool_input = {"prompt": "担当の作業を進める。"}
+def _generic_payload(tool_name: str, agent_type: str | None, prompt: str = "担当の作業を進める。", **extra: str) -> dict:
+    tool_input = {"prompt": prompt}
     if agent_type is not None:
         tool_input["subagent_type"] = agent_type
-    payload = {
-        "session_id": "generic-start",
-        "tool_name": tool_name,
-        "tool_input": tool_input,
-    }
+    return {"session_id": "generic-start", "tool_name": tool_name, "tool_input": tool_input, **extra}
+
+
+@pytest.mark.parametrize("tool_name", ["Agent", "Task"])
+@pytest.mark.parametrize("agent_type", [None, "", "general-purpose", "Explore", "Plan", "claude"])
+def test_generic_agent_first_launch_is_blocked_until_same_input_retry(
+    tmp_path: pathlib.Path, tool_name: str, agent_type: str | None
+) -> None:
+    payload = _generic_payload(tool_name, agent_type)
     env = _plan_file_state_env(tmp_path)
-    result = _run(payload, env_overrides=env)
+    reason = _denial_reason(_run(payload, env_overrides=env))
+    assert "組み込みの汎用定義" in reason
+    assert "`agents_server`の`start`" in reason
+    assert "delegation-launch.md`「実行手段」" in reason
+    assert "ツール名と入力全体を変えずに再発行" in reason
+    retried = _run(payload, env_overrides=env)
+    assert retried.returncode == 0 and not retried.stderr
+    assert "deny" not in retried.stdout
+    assert "組み込みの汎用定義" in _additional_context(retried)
+    later = _run(_generic_payload(tool_name, agent_type, "別の作業を進める。"), env_overrides=env)
+    assert "deny" not in later.stdout
+    assert "組み込みの汎用定義" not in _additional_context(later)
+
+
+def test_generic_agent_batch_is_blocked_from_the_first_launch(tmp_path: pathlib.Path) -> None:
+    env = _plan_file_state_env(tmp_path)
+    payloads = [_generic_payload("Agent", "general-purpose", f"グループ{index}を点検する。") for index in range(7)]
+    for payload in payloads:
+        _denial_reason(_run(payload, env_overrides=env))
+    for payload in payloads:
+        assert "deny" not in _run(payload, env_overrides=env).stdout
+
+
+def test_generic_agent_retry_is_tracked_per_actor(tmp_path: pathlib.Path) -> None:
+    env = _plan_file_state_env(tmp_path)
+    main = _generic_payload("Agent", "general-purpose")
+    _denial_reason(_run(main, env_overrides=env))
+    _denial_reason(_run({**main, "agent_id": "subagent-1"}, env_overrides=env))
+    assert "deny" not in _run(main, env_overrides=env).stdout
+    _denial_reason(_run(_generic_payload("Agent", "general-purpose", "別の作業", agent_id="subagent-1"), env_overrides=env))
+
+
+def test_generic_agent_changed_input_is_blocked_again(tmp_path: pathlib.Path) -> None:
+    env = _plan_file_state_env(tmp_path)
+    _denial_reason(_run(_generic_payload("Agent", "Explore", "調べる。"), env_overrides=env))
+    _denial_reason(_run(_generic_payload("Agent", "Explore", "理由を添えて調べる。"), env_overrides=env))
+
+
+@pytest.mark.parametrize("tool_name", ["Agent", "Task"])
+@pytest.mark.parametrize("agent_type", ["web-fetch", "claude-code-guide", "fork"])
+def test_non_generic_agent_is_not_blocked(tmp_path: pathlib.Path, tool_name: str, agent_type: str) -> None:
+    result = _run(_generic_payload(tool_name, agent_type), env_overrides=_plan_file_state_env(tmp_path))
     assert result.returncode == 0 and not result.stderr
     assert "deny" not in result.stdout
-    assert ("組み込みの汎用定義" in _additional_context(result)) is expects_warning
-    repeated = _run(payload, env_overrides=env)
-    assert "組み込みの汎用定義" not in _additional_context(repeated)
+    assert "組み込みの汎用定義" not in _additional_context(result)
+
+
+def test_generic_agent_passes_with_warning_when_record_cannot_be_saved(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(agent_checks, "update_state", lambda *_args, **_kwargs: False)
+    result = _run(_generic_payload("Agent", "general-purpose"), env_overrides=_plan_file_state_env(tmp_path))
+    assert "deny" not in result.stdout
+    assert "組み込みの汎用定義" in _additional_context(result)
 
 
 @pytest.mark.parametrize("runtime", ["agy", "lightweight"])
-def test_generic_agent_warning_is_not_sent_in_alternate_paths(tmp_path: pathlib.Path, runtime: str) -> None:
+def test_generic_agent_is_not_blocked_in_alternate_paths(tmp_path: pathlib.Path, runtime: str) -> None:
     payload = {"tool_name": "Agent", "session_id": "generic-start", "tool_input": {"subagent_type": "Explore"}}
     env = _plan_file_state_env(tmp_path)
     if runtime == "agy":
@@ -605,4 +651,5 @@ def test_generic_agent_warning_is_not_sent_in_alternate_paths(tmp_path: pathlib.
         env[delegated_session.LAUNCH_KIND_ENV] = "explore"
     result = _run(payload, env_overrides=env)
     assert result.returncode == 0 and not result.stderr
+    assert "deny" not in result.stdout
     assert "組み込みの汎用定義" not in _additional_context(result)

@@ -2,8 +2,11 @@ r"""PreToolUse統合フックで、委譲先の起動・操作を判定する。
 
 from __future__ import annotations
 
+lazy import hashlib
+lazy import json
 lazy import os
 lazy import time
+lazy import typing
 
 from agent_toolkit._agents_server import (
     tool_names as _agents_server_tool_names,
@@ -11,11 +14,13 @@ from agent_toolkit._agents_server import (
 lazy from agent_toolkit._common import delegated_session
 lazy from agent_toolkit._common.session_state import (
     read_state,
+    update_state,
 )
 lazy from agent_toolkit._common.task_stop_state import has_recent_completion, target_ids
+lazy from agent_toolkit._hooks import agent_id as _agent_id
 lazy from agent_toolkit._hooks import agents_server_observations as _agents_server_observations
 lazy from agent_toolkit._hooks.notice import _WARN_TAG
-lazy from agent_toolkit._hooks.notice_render import generic_agent_launch, task_stop_targets
+lazy from agent_toolkit._hooks.notice_render import generic_agent_block, generic_agent_launch, task_stop_targets
 lazy from agent_toolkit._hooks.notice_text import TASK_STOP_OWNER_MISMATCH, TASK_STOP_OWNER_UNCONFIRMED
 lazy from agent_toolkit._hooks.pretooluse.decision import Decision
 lazy from agent_toolkit._hooks.pretooluse.notices import _block_notice, _llm_notice
@@ -42,23 +47,71 @@ _AGENTS_SERVER_TOOL_NAMES = (
 AGENTS_SERVER_HOOK_TOOL_NAMES = _AGENTS_SERVER_TOOL_NAMES
 
 _GENERIC_AGENT_TYPES = frozenset({"general-purpose", "Explore", "Plan", "claude"})
+_GENERIC_AGENT_RETRY_KEY = "generic_agent_retry_by_actor"
+_GENERIC_AGENT_RETRY_LIMIT = 32
 
 
-def generic_agent_notice(payload: dict, tool_input: dict) -> str | None:
+def check_generic_agent_launch(payload: dict, tool_name: str, tool_input: dict) -> tuple[str | None, str | None]:
+    """組み込みの汎用定義による起動を、主体が同じ入力で再発行するまで拒否する。 pyfltr: allow-comment
+
+    戻り値は（拒否の通知, 非拒否の警告）で、どちらも無ければ対象外である。
+    警告は起動を止めないため、1回の操作で並べた起動にも、警告を処置せずに続けた起動にも作用しない。
+    拒否した入力の指紋は主体ごとに直近32件を保ち、並べた起動の全件を再発行できるようにする。
+    同一入力の再発行は`Agent`ツールが要る理由を確かめた起動として通し、以後その主体の起動は警告だけにする。
+    記録を保存できない場合は、案内した再発行も通せず拒否が続くため、警告だけを返して起動を通す。
+    設計の経緯は`docs/development/design-hooks-pretooluse.md`「主体ごとの最初の起動の拒否（2026年12月6日）」にある。
+    """
     if payload.get("runtime") == "agy" or delegated_session.is_lightweight_delegated(os.environ):
-        return None
+        return None, None
     agent_type = tool_input.get("subagent_type", "")
     if not isinstance(agent_type, str):
-        return None
+        return None, None
     agent_type = agent_type or "general-purpose"
     if agent_type not in _GENERIC_AGENT_TYPES:
-        return None
-    return _llm_notice(
+        return None, None
+    warning = _llm_notice(
         generic_agent_launch(agent_type=agent_type),
         tag=_WARN_TAG,
         subject=agent_type,
         removable_cause=False,
     )
+    if _generic_agent_retry(payload, tool_name, tool_input) == "block":
+        return _block_notice(generic_agent_block(agent_type=agent_type, tool_name=tool_name)), None
+    return None, warning
+
+
+def _generic_agent_retry(
+    payload: dict, tool_name: str, tool_input: dict
+) -> typing.Literal["block", "retry", "released"] | None:
+    session_id = payload.get("session_id")
+    if not isinstance(session_id, str) or not session_id:
+        return None
+    actor = _agent_id.resolve_hook_agent_id(payload)
+    fingerprint = hashlib.sha256(json.dumps([tool_name, tool_input], sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+    outcome: typing.Literal["block", "retry", "released"] | None = None
+
+    def update(state: dict) -> dict | None:
+        nonlocal outcome
+        records = state.get(_GENERIC_AGENT_RETRY_KEY)
+        records = dict(records) if isinstance(records, dict) else {}
+        record = records.get(actor)
+        record = record if isinstance(record, dict) else {}
+        if record.get("released") is True:
+            outcome = "released"
+            return None
+        blocked = record.get("blocked")
+        blocked = [value for value in blocked if isinstance(value, str)] if isinstance(blocked, list) else []
+        if fingerprint in blocked:
+            outcome = "retry"
+            records[actor] = {"released": True}
+        else:
+            outcome = "block"
+            records[actor] = {"blocked": [*blocked, fingerprint][-_GENERIC_AGENT_RETRY_LIMIT:]}
+        state[_GENERIC_AGENT_RETRY_KEY] = records
+        return state
+
+    saved = update_state(session_id, update)
+    return outcome if saved or outcome == "released" else None
 
 
 def _check_task_stop(session_id: str, tool_input: dict) -> str | None:

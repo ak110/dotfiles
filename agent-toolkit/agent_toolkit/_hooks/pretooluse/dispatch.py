@@ -24,6 +24,8 @@ mcp__plugin_agent-toolkit_agents_server__start / send_message / kill / list:
 Agent / Task:
 
 - 役割起動で不足する入力や宣言外の説明の案内 (warn)
+- 組み込みの汎用定義の起動を、同じ主体が同一入力で再発行するまで遮断 (block)
+- 汎用定義の再発行を通した後と、再発行の記録を保存できない場合は案内だけ (warn)
 
 Bash:
 
@@ -129,7 +131,7 @@ lazy from agent_toolkit._hooks.pretooluse.agent_checks import (
     _AGENTS_SERVER_TOOL_NAMES,
     _check_agents_server_continuation_target,
     _check_task_stop,
-    generic_agent_notice,
+    check_generic_agent_launch,
 )
 lazy from agent_toolkit._hooks.pretooluse.content_checks import (
     _check_lockfiles,
@@ -354,7 +356,12 @@ def _decide(payload: dict, tool_name: str, tool_input: dict, session_id: str, *,
         return _decide_agents_server_tool(payload, tool_name, tool_input, session_id)
     if tool_name in AGENT_TOOL_NAMES:
         decision = check_task_document_launch(tool_name, tool_input)
-        if warning := generic_agent_notice(payload, tool_input):
+        if decision.block is not None:
+            return decision
+        generic_block, warning = check_generic_agent_launch(payload, tool_name, tool_input)
+        if generic_block:
+            return dataclasses.replace(decision, block=generic_block)
+        if warning:
             return dataclasses.replace(decision, notices=(*decision.notices, warning))
         return decision
     if tool_name in ATK_SHELL_TOOLS:
