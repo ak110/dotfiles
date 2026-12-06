@@ -75,7 +75,7 @@ SEND_MESSAGE_INSTRUCTION_DESCRIPTION = parameter_description(
 SEND_MESSAGE_PREVIOUS_RESULT_BODY_DESCRIPTION = parameter_description(
     "消費した`previous_result`の本文の返し方。既定のinlineは`agent_message`に全文を返す。"
     "pathは1,000文字を超える本文を保存し、`agent_message_path`を返す（保存できなければ全文を返す）。"
-    "エージェントが本文を読む時はpathを指定し、必要な時に保存先を読む。"
+    "エージェントが本文を読む時はpathを指定し、`agent_message_path`が返ったら結果を受領する前にそのファイルを全文読む。"
 )
 
 
