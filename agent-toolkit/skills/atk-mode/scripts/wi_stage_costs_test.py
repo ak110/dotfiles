@@ -8,8 +8,8 @@ from typing import Any
 import pytest
 from agent_toolkit._testing.session_evidence_support import write_jsonl
 from wi_stage_costs import main
-from wi_stage_costs_lane import _lane_phase, review_reruns
-from wi_stage_costs_records import _is_read, role_of
+from wi_stage_costs_lane import _lane_phase, _requested_round, review_reruns
+from wi_stage_costs_records import _is_read, _read_paths, _turn_inputs, role_of
 
 LANE = "10000000-0000-4000-8000-000000000001"
 SUCCESSOR = "10000000-0000-4000-8000-000000000002"
@@ -141,7 +141,7 @@ def _homes(tmp_path: pathlib.Path) -> dict[str, pathlib.Path]:
         launcher_session_id=SUCCESSOR,
         created_at="2026-12-06T05:00:00+00:00",
         prompt="入力:\nround: 1\n画面を確かめる",
-        followup_prompts=["再レビューせよ\nround: 2"],
+        followup_prompts=["第2ラウンドの再レビューをお願いします。"],
     )
     _register(state, OTHER_LANE, task_role="exec.subagent.md", label="lane-02-exec", launcher_session_id=SCHEDULER)
     _register(state, ORCHESTRATOR, label="統括", launcher_session_id=SUPERVISOR)
@@ -221,7 +221,7 @@ def _homes(tmp_path: pathlib.Path) -> dict[str, pathlib.Path]:
                 "type": "user",
                 "promptId": "p2",
                 "timestamp": "2026-12-06T05:10:00Z",
-                "message": {"content": "再レビューせよ\nround: 2"},
+                "message": {"content": "第2ラウンドの再レビューをお願いします。"},
             },
             {
                 "type": "assistant",
@@ -266,7 +266,15 @@ def test_lane_splits_phases_and_maps_turns_to_starting_prompts(
     assert rounds == {"実行レビュー": {"1": 11, "2": 21 + 5 + 8}, "ユーザビリティレビュー": {"1": 4, "2": 6}}
     for name, items in rounds.items():
         assert sum(items.values()) == stages[name]
-    assert lane["review_prompts"] == {"starts": 4, "followup_turns": 0, "steered": 1, "unmatched": 0, "turns_without_prompt": 1}
+    assert lane["review_prompts"] == {
+        "starts": 4,
+        "rounds_from_text": 1,
+        "rounds_inferred": 0,
+        "followup_turns": 0,
+        "steered": 1,
+        "unmatched": 0,
+        "turns_without_prompt": 1,
+    }
     assert lane["roles"]["reader-fit-review"]["total_tokens"] == 8
     assert lane["stages"]["統合"]["rereads"] == {"count": 1, "utf8_bytes": len("本文".encode())}
     assert lane["review_reruns"]["starts"] == 4
@@ -310,6 +318,9 @@ def test_period_counts_launcher_sessions_modes_and_orchestrator_wakes(
     assert (orchestrators["first_turn_non_cache_upper"], orchestrators["first_turn_non_cache_lower"]) == (31, 22)
     assert llm["per_wi"]["統括"]["total_tokens"] == round(49 / 2)
     assert sum(value["total_tokens"] for value in llm["rounds"]["実行レビュー"].values()) == 45
+    assert (llm["roles"]["publication"]["total_tokens"], llm["roles"]["publication"]["turns"]) == (6 + 9, 2)
+    assert (llm["roles"]["統括"]["total_tokens"], llm["roles"]["統括"]["turns"]) == (49, 3)
+    assert llm["stages"]["統括"]["seconds"] == orchestrators["seconds"]
 
 
 def test_period_assigns_each_wi_once_and_splits_lanes_at_reported_integration(
@@ -402,3 +413,26 @@ def test_lane_phase_uses_reports_then_review_span(hour: int, with_markers: bool,
 )
 def test_is_read_finds_read_commands_in_compound_commands(command: str, expected: bool) -> None:
     assert _is_read(command) is expected
+
+
+@pytest.mark.parametrize(
+    ("prompt", "expected"),
+    [
+        ("実行レビュー第5回を依頼します。\n- 対象HEAD: " + HEAD_B, 5),
+        ("第2ラウンドの再レビューをお願いします。固定HEAD 48e9e52", 2),
+        ("第3ラウンドの固定HEADは ad04a738 です。", 3),
+        ("再レビューせよ\n対象HEAD: " + HEAD_B, 0),
+        ("第6回の対象HEADの訂正です。統合候補は 82b6a339 に進みました。", None),
+        ("round 3の起動後、検証でtextlintの警告が出ました", None),
+        ("指摘を採用します。", None),
+    ],
+)
+def test_requested_round_reads_rereview_requests_without_round_line(prompt: str, expected: int | None) -> None:
+    inputs = _turn_inputs([FIRST_PROMPT, prompt])[1]
+    assert _requested_round(prompt, inputs, _turn_inputs([FIRST_PROMPT])[0]) == expected
+
+
+def test_read_paths_treats_ranges_of_the_same_file_as_one_document() -> None:
+    first = _read_paths(json.dumps({"file_path": "/a/SKILL.md", "offset": 1}))
+    assert first & _read_paths(json.dumps({"file_path": "/a/SKILL.md", "offset": 80}))
+    assert _read_paths("sed -n '1,9p' docs/a.md") & _read_paths("cat docs/a.md")

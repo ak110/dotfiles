@@ -20,7 +20,7 @@ from typing import Any
 
 from agent_toolkit._common import host_homes
 from agent_toolkit._common import state_paths as _state_paths
-from wi_stage_costs_lane import _bucket, _put_tokens, _seconds, _with_total, lane_costs, review_reruns
+from wi_stage_costs_lane import _bucket, _put_tokens, _role_key, _seconds, _with_total, lane_costs, review_reruns
 from wi_stage_costs_records import (
     _LANE_ROLE,
     _STAGES,
@@ -35,6 +35,7 @@ from wi_stage_costs_records import (
     _parse_time,
     _Session,
     _total,
+    _Turn,
     _Usage,
     lane_chain,
     load_registry,
@@ -194,7 +195,7 @@ def launcher_costs(
     period: tuple[datetime.datetime, datetime.datetime],
     homes: dict[str, pathlib.Path | None],
     cache: dict[str, _Usage],
-) -> tuple[dict[str, dict[str, Any]], dict[str, Any]]:
+) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]], dict[str, Any]]:
     """レーンを起動した主体が直接起動した、レーン担当以外の担当（公開、WIの登録、回復・検収など）の期間内の消費。
 
     子孫は直下の担当の工程へ含める。母集団に入らなかったレーン担当（統合に至らないか期間外に統合）は、工程へ数えず別に返す。
@@ -202,19 +203,30 @@ def launcher_costs(
     """
     children = _children(sessions)
     stages: dict[str, dict[str, Any]] = collections.defaultdict(_bucket)
+    roles: dict[str, dict[str, Any]] = collections.defaultdict(_bucket)
     outside = _bucket()
     for child in children.get(launcher, []):
         if child.session_id in excluded:
             continue
-        bucket = outside if child.role == _LANE_ROLE else stages[_STAGES.get(child.role or "", _LAUNCHER_OTHER)]
+        lane = child.role == _LANE_ROLE
+        bucket = outside if lane else stages[_STAGES.get(child.role or "", _LAUNCHER_OTHER)]
         pending = [child]
         while pending:
             item = pending.pop()
-            tokens = _cached(cache, item.session_id, homes).tokens(*period)
+            usage = _cached(cache, item.session_id, homes)
+            tokens = usage.tokens(*period)
             if _total(tokens):
-                _put_tokens(bucket, item.session_id, tokens, 0.0)
+                turns = _period_turns(usage, period)
+                for target in (bucket,) if lane else (bucket, roles[_role_key(item)]):
+                    _put_tokens(target, item.session_id, tokens, _seconds(turns))
+                    target["turns"] += len(turns)
             pending.extend(children.get(item.session_id, []))
-    return stages, outside
+    return stages, roles, outside
+
+
+def _period_turns(usage: _Usage, period: tuple[datetime.datetime, datetime.datetime]) -> list[_Turn]:
+    since, until = period
+    return [turn for turn in usage.turns if _total(turn.tokens) and turn.started_at and since <= turn.started_at <= until]
 
 
 def orchestrator_costs(
@@ -233,6 +245,7 @@ def orchestrator_costs(
     total = dict.fromkeys(_TOKEN_KEYS, 0)
     reasons: collections.Counter[str] = collections.Counter()
     first_upper = first_lower = wakes = 0
+    seconds = 0.0
     for session_id, entry in entries:
         usage = _cached(cache, session_id, homes)
         tokens = usage.tokens(since, until)
@@ -240,8 +253,9 @@ def orchestrator_costs(
             continue
         _add(total, tokens)
         reasons[str(entry.get("reason"))] += 1
-        turns = [turn for turn in usage.turns if _total(turn.tokens) and turn.started_at and since <= turn.started_at <= until]
+        turns = _period_turns(usage, period)
         wakes += len(turns)
+        seconds += _seconds(turns)
         first = _non_cache(turns[0].tokens) if turns else 0
         later = [_non_cache(turn.tokens) for turn in turns[1:]]
         typical = int(statistics.median(later)) if later else 0
@@ -264,6 +278,7 @@ def orchestrator_costs(
         "generations": rows,
         "rotation_reasons": dict(reasons),
         "wakes": wakes,
+        "seconds": round(seconds, 1),
         "tokens": total,
         "total_tokens": _total(total),
         "non_cache_tokens": _non_cache(total),
@@ -286,7 +301,10 @@ def _view(bucket: dict[str, Any]) -> dict[str, Any]:
 
 
 def _summarize(
-    lanes: list[dict[str, Any]], extra: dict[str, dict[str, Any]], orchestrators: dict[str, Any] | None
+    lanes: list[dict[str, Any]],
+    extra: dict[str, dict[str, Any]],
+    extra_roles: dict[str, dict[str, Any]],
+    orchestrators: dict[str, Any] | None,
 ) -> dict[str, Any]:
     stages: dict[str, dict[str, Any]] = collections.defaultdict(_bucket)
     rounds: dict[str, dict[str, dict[str, Any]]] = collections.defaultdict(lambda: collections.defaultdict(_bucket))
@@ -307,11 +325,14 @@ def _summarize(
         max_rounds[max((int(number) for number in lane["rounds"].get("実行レビュー", {})), default=0)] += 1
     for name, value in extra.items():
         _merge_stage(stages[name], value)
+    for name, value in extra_roles.items():
+        _merge_stage(roles[name], value)
     if orchestrators is not None:
-        bucket = stages[_ORCHESTRATOR_STAGE]
-        _add(bucket["tokens"], orchestrators["tokens"])
-        bucket["turns"] += orchestrators["wakes"]
-        bucket["sessions"].extend(row["session_id"] for row in orchestrators["generations"])
+        for bucket in (stages[_ORCHESTRATOR_STAGE], roles[_ORCHESTRATOR_STAGE]):
+            _add(bucket["tokens"], orchestrators["tokens"])
+            bucket["turns"] += orchestrators["wakes"]
+            bucket["seconds"] = round(bucket["seconds"] + orchestrators["seconds"], 1)
+            bucket["sessions"].extend(row["session_id"] for row in orchestrators["generations"])
     wis = len({name for lane in lanes for name in lane["wis"]})
     totals = {name: _view(value) for name, value in stages.items()}
     return {
@@ -373,11 +394,14 @@ def period_costs(args: argparse.Namespace) -> dict[str, Any]:
             continue
         launchers = sorted({lane["launcher"] for lane in members if lane["launcher"]})
         extra: dict[str, dict[str, Any]] = collections.defaultdict(_bucket)
+        extra_roles: dict[str, dict[str, Any]] = collections.defaultdict(_bucket)
         outside = _bucket()
         for launcher in launchers:
-            stages, left = launcher_costs(launcher, sessions, excluded, period, homes, cache)
+            stages, roles, left = launcher_costs(launcher, sessions, excluded, period, homes, cache)
             for name, value in stages.items():
                 _merge_stage(extra[name], value)
+            for name, value in roles.items():
+                _merge_stage(extra_roles[name], value)
             _merge_stage(outside, left)
         orchestrators = None
         if mode == _MODES["supervisor"]:
@@ -385,7 +409,7 @@ def period_costs(args: argparse.Namespace) -> dict[str, Any]:
         elif mode == _MODES["root"]:
             roots = [(launcher, {"reason": "旧統括"}) for launcher in launchers]
             orchestrators = orchestrator_costs(roots, period, homes, cache)
-        summary[mode] = _summarize(members, extra, orchestrators)
+        summary[mode] = _summarize(members, extra, extra_roles, orchestrators)
         summary[mode]["launchers"] = launchers
         summary[mode]["lanes_launched_but_not_in_population"] = _view(outside)
         summary[mode]["wis_rejected"] = sum(1 for lane in members for name in lane["wis"] if states.get(name) == "rejected")

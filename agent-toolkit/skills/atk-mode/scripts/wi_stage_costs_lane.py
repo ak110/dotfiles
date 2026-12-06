@@ -35,6 +35,12 @@ _LANE_UNKNOWN = "レーン担当（区切り不明）"
 _LANE_REVIEW_FIX = "実行レビュー対応"
 _LANE_OTHER = "その他の委譲"
 _GAP_LIMIT_SECONDS = 600.0
+_RE_REVIEW = re.compile(
+    r"再レビュー|レビューを(?:依頼|お願い)|レビュー\s*第\s*[0-9]+\s*(?:回|ラウンド)|第\s*[0-9]+\s*(?:回|ラウンド)の(?:再|実行|ユーザビリティ)?レビュー"
+)
+_ROUND_NUMBER = re.compile(r"第\s*([0-9]+)\s*(?:回|ラウンド)|\bround\s*([0-9]+)")
+_CORRECTION = re.compile(r"訂正|誤り|追記")
+_ROUND_HEAD = re.compile(r"第\s*[0-9]+\s*(?:回|ラウンド)の(?:固定|対象)HEAD")
 _MATCH_CHARS = 120
 
 
@@ -124,6 +130,26 @@ def _match_turns(prompts: list[str], turns: list[_Turn]) -> tuple[dict[int, int]
 _ReviewSpan = tuple[datetime.datetime, datetime.datetime] | None
 
 
+def _requested_round(prompt: str, inputs: dict[str, str], previous: dict[str, str]) -> int | None:
+    """`round:`の行を持たずturnを始めた継続の指示が再レビューの依頼なら、本文の回数（読めなければ0）を返す。
+
+    依頼の語（再レビュー、レビューの依頼、レビュー第N回など）を持つか、訂正・追記の語を持たずに新しい`対象HEAD`
+    （`対象HEAD:`の行、または「第N回の固定HEAD」）を渡した指示を依頼とする。
+    どちらでもない指示（訂正・回答・追記）はNoneを返す。
+    pyfltr: allow-comment
+    """
+    if "round" in inputs:
+        return None
+    correction = _CORRECTION.search(prompt) is not None
+    new_head = (
+        "対象HEAD" in inputs and "対象HEAD引継ぎ" not in inputs and inputs["対象HEAD"] != previous.get("対象HEAD")
+    ) or _ROUND_HEAD.search(prompt) is not None
+    if not _RE_REVIEW.search(prompt) and (correction or not new_head):
+        return None
+    found = _ROUND_NUMBER.search(prompt)
+    return int(found[1] or found[2]) if found else 0
+
+
 def _lane_phase(at: datetime.datetime | None, markers: list[tuple[datetime.datetime, str]], reviews: _ReviewSpan) -> str:
     plans = [stamp for stamp, phase in markers if phase == "plan_ready"]
     readies = [stamp for stamp, phase in markers if phase == "integration_ready"]
@@ -173,7 +199,15 @@ def lane_costs(
     roles: dict[str, dict[str, Any]] = collections.defaultdict(_bucket)
     unmeasured: list[dict[str, str | None]] = []
     reviews: list[dict[str, Any]] = []
-    prompts = {"starts": 0, "followup_turns": 0, "steered": 0, "unmatched": 0, "turns_without_prompt": 0}
+    prompts = {
+        "starts": 0,
+        "rounds_from_text": 0,
+        "rounds_inferred": 0,
+        "followup_turns": 0,
+        "steered": 0,
+        "unmatched": 0,
+        "turns_without_prompt": 0,
+    }
     delegated = 0
     markers = sorted(marker for session_id in chain for marker in usage(session_id).markers)
     review_children = [
@@ -210,9 +244,13 @@ def lane_costs(
         review: dict[str, Any] | None = None
         for number, turn in enumerate(child_usage.turns):
             index = started.get(number)
+            requested = _requested_round(child.prompts[index], inputs[index], inputs[index - 1]) if index else None
             if index is not None and inputs[index].get("round", "").isdigit():
                 current_round = int(inputs[index]["round"])
-            if index is not None and (index == 0 or "round" in inputs[index]):
+            elif requested is not None:
+                current_round = requested or current_round + 1
+                prompts["rounds_from_text" if requested else "rounds_inferred"] += 1
+            if index is not None and (index == 0 or "round" in inputs[index] or requested is not None):
                 prompts["starts"] += 1
                 review = {
                     "lane_session": lane_session,

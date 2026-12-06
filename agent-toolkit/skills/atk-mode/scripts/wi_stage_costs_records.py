@@ -11,6 +11,7 @@ import datetime
 import json
 import pathlib
 import re
+import shlex
 from typing import Any
 
 from agent_toolkit._common import session_record_paths
@@ -49,6 +50,7 @@ _INHERITED_KEYS = ("対象HEAD", "レビュー基準", "レビュー種別", *_P
 _REVIEW_INPUT_KEYS = frozenset({*_INHERITED_KEYS, "round", "レーン識別子", "対象HEAD引継ぎ"})
 _WI_NAME = re.compile(r"\b(\d{8}-\d{6}-\d{3}\.md)\b")
 _READ_COMMAND = re.compile(r"^\s*(?:cat|sed\s+-n|nl|head|tail)\s")
+_PATH_WORD = re.compile(r"/|\.[A-Za-z0-9]{1,6}$")
 _COMMAND_SPLIT = re.compile(r"\s*(?:;|&&|\|\||\||\n)\s*")
 _EXEC_CELL_COMMAND = re.compile(r"\bcmd\s*:\s*(`(?:[^`\\]|\\.)*`|\"(?:[^\"\\]|\\.)*\"|'(?:[^'\\]|\\.)*')", re.DOTALL)
 
@@ -141,7 +143,7 @@ def _turn_inputs(prompts: list[str]) -> list[dict[str, str]]:
     for prompt in prompts:
         values: dict[str, str] = {}
         for line in prompt.split("## 手順・参照資料", 1)[0].splitlines():
-            match = _INPUT_LINE.match(line.strip())
+            match = _INPUT_LINE.match(line.strip().removeprefix("- "))
             if match is not None and match["key"].strip() not in values:
                 values[match["key"].strip()] = match["value"].strip()
         merged = {key: previous[key] for key in _INHERITED_KEYS if key in previous}
@@ -327,6 +329,30 @@ def _is_read(command: str) -> bool:
     return any(_READ_COMMAND.match(part) for part in _COMMAND_SPLIT.split(command))
 
 
+def _read_paths(read_input: str) -> set[str]:
+    """読取の入力から、読んだ資料のパスを返す。
+
+    Readの入力は`file_path`、コマンドは表示コマンドの引数のうちパスらしい語を使う。
+    pyfltr: allow-comment
+    """
+    if read_input.startswith("{"):
+        try:
+            value = json.loads(read_input)
+        except ValueError:
+            return {read_input}
+        return {str(value.get("file_path"))} if isinstance(value, dict) and value.get("file_path") else {read_input}
+    paths: set[str] = set()
+    for part in _COMMAND_SPLIT.split(read_input):
+        if not _READ_COMMAND.match(part):
+            continue
+        try:
+            words = shlex.split(part)
+        except ValueError:
+            words = part.split()
+        paths.update(word for word in words[1:] if not word.startswith("-") and _PATH_WORD.search(word))
+    return paths or {read_input}
+
+
 def _read_calls(record: _Record, runtime: str) -> list[tuple[object, str]]:
     """資料を読むツール呼び出し（ファイルの読取と、cat・sed -nなどの表示コマンド）を、呼び出しIDと入力の組で返す。
 
@@ -368,7 +394,8 @@ def read_usage(session_id: str, homes: dict[str, pathlib.Path | None]) -> _Usage
     Codexは`task_started`、Claude Codeは`promptId`の変わり目をturnの開始とし、turnの`user`の発言を残して指示と対応付ける。
     Claude Codeの内部のサブエージェントの記録は、記録の時刻が属するturnへ含める。
     トークンを読めない実行系と、記録が見つからない担当はturnを持たず、未計測として扱う。
-    同じ担当が同じ入力で資料を読むツールを再び呼んだ件数と結果のバイト数を、読み直しの指標として残す。
+    同じ担当が一度読んだ資料（パス）を範囲や書き方を変えて再び読んだ件数と結果のバイト数を、読み直しの指標として残す。
+    担当をまたぐ読み直し（交代の後任、レビュー担当とその子）は含まないため、読み直しの下限である。
     pyfltr: allow-comment
     """
     runtime, paths, subagent_paths = _record_files(session_id, homes)
@@ -412,9 +439,10 @@ def read_usage(session_id: str, homes: dict[str, pathlib.Path | None]) -> _Usage
             if ".md" in record.text:
                 usage.mentions.update(_WI_NAME.findall(record.text))
             for call_id, read_input in _read_calls(record, runtime):
-                if read_input in read_inputs:
+                paths = _read_paths(read_input)
+                if paths & read_inputs:
                     repeated_calls.add(call_id)
-                read_inputs.add(read_input)
+                read_inputs.update(paths)
             for call_id, output in _tool_output(record, runtime):
                 if call_id in repeated_calls:
                     usage.rereads.append((at, len(output.encode("utf-8", errors="replace"))))
