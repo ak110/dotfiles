@@ -80,7 +80,7 @@ SessionStartは、セッションごとに一時root直下へ専用のディレ�
 ## 試行用worktree
 
 レビュー、検証、測定、評価のために別のHEADを取り出すworktreeは、`atk trial-worktree`で所有者と処分条件を登録して作り、裸の`git worktree add`を使わない。
-process-wiのレーン本体、実装成果を引き継ぐ隔離worktree、ユーザーが任意に作るworktree、テストが所有するfixtureは対象外とする。
+process-wiのレーン本体、実装成果を引き継ぐ隔離worktree、ユーザーが任意に作るworktree、テストが所有するfixtureは対象外とする（レーン内の群は`--hold`で作って対象にする）。
 
 1. 作業用ディレクトリの中へ`atk trial-worktree create <作成先の絶対パス> --repo <元のworktree> --base <完全OID>`で作り、返された`id`を回収まで控える。
    専用ブランチが要る時は`--branch`を付ける（`refs/heads/atk-trial/<id>`を作る）。

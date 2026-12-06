@@ -462,7 +462,7 @@ def eligibility(
     worktree = pathlib.Path(record["worktree"])
     if state.absent:
         return data
-    if not record.get("ready"):
+    if not record.get("ready") and not discard:
         return WorktreeData(["作成または環境準備が未完了"])
     selected = _lane_records.selection_state(record)["integrated"]
     if not selected and not discard and (not retire_integrated or not state.branch):

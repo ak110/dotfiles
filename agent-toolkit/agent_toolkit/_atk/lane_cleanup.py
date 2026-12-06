@@ -39,6 +39,39 @@ def _cleanup_state(record: dict[str, typing.Any], repo: pathlib.Path) -> _lane_r
     return _lane_records.resource_state(record, lookup=repo)
 
 
+def _record_discarded_head(path: pathlib.Path, record: dict[str, typing.Any], repo: pathlib.Path) -> None:
+    """不要と確定した時のbranchの先端を登録へ保存し、再試行では同じ先端の時だけ処置を続ける。  pyfltr: allow-comment"""
+    head = _lane_records.git(repo, "rev-parse", "--verify", f"refs/heads/{record['branch']}^{{commit}}")
+    saved = record.get("discarded_head")
+    if saved is None:
+        record["discarded_head"] = head
+        _lane_records.save(path, record)
+    elif saved != head:
+        raise ValueError(
+            f"不要と確定した後にbranchの先端が変わった（{saved}→{head}）。"
+            "別の用途の成果か確かめ、不要ならそのbranchを消してから同じlane deleteを再実行する"
+        )
+
+
+def _remove_origin_branch(repo: pathlib.Path, branch: str, head: str) -> bool:
+    """レーンのbranchと同名でoriginへ送った作業branchを、レーンの先端と同じ時だけ消す。  pyfltr: allow-comment
+
+    originへ送ったことは追跡ref（refs/remotes/origin/<branch>）で知り、無ければ通信しない。
+    originの先端がレーンの先端と異なる時は、別の担当の更新か共有の用途として保持する。
+    """
+    tracking = f"refs/remotes/origin/{branch}"
+    if not _lane_records.git(repo, "for-each-ref", "--format=%(refname)", tracking):
+        return False
+    listed = _lane_records.git(repo, "ls-remote", "origin", f"refs/heads/{branch}").split()
+    if not listed:
+        _lane_records.git(repo, "update-ref", "-d", tracking)
+        return False
+    if listed[0] != head:
+        raise ValueError(f"originの作業branchがレーンの先端と異なる（{listed[0]}）。別の担当の更新か共有の用途か確かめる")
+    _lane_records.git(repo, "push", f"--force-with-lease=refs/heads/{branch}:{head}", "origin", f":refs/heads/{branch}")
+    return True
+
+
 def cleanup_session(
     session_id: str | None,
     *,
@@ -146,6 +179,8 @@ def cleanup_session(
                     raise ValueError(reason)
                 if _cleanup_state(record, repo) != state:
                     raise ValueError("回収直前にレーン資源が変わった。同じ回収操作を再実行する")
+                if discard and state.branch:
+                    _record_discarded_head(path, record, repo)
                 if not record["teardown_done"] and state.worktree_path:
                     _lane_records.procedure(record, "delete")
                     record["teardown_done"] = True
@@ -183,11 +218,19 @@ def cleanup_session(
                 if _cleanup_state(record, repo).branch:
                     if repo != pathlib.Path(record["repo"]) and record["base_branch"] not in _lane_records.branches(repo):
                         raise ValueError("登録の統合先branchを確認できない")
-                    if not discard and retire_integrated and not _lane_records.selection_state(record)["integrated"]:
-                        lane_retirement.prove(record, repo)
-                    elif not discard:
-                        _lane_records.branch_is_integrated(record, repo)
-                    _lane_records.git(repo, "branch", "-D", record["branch"])
+                    if discard:
+                        # 不要と確定した時の先端のままの時だけ消し、別用途へ進んだbranchは保持する。  # pyfltr: allow-comment
+                        _record_discarded_head(path, record, repo)
+                        head = record["discarded_head"]
+                    else:
+                        if retire_integrated and not _lane_records.selection_state(record)["integrated"]:
+                            lane_retirement.prove(record, repo)
+                        else:
+                            _lane_records.branch_is_integrated(record, repo)
+                        head = _lane_records.git(repo, "rev-parse", "--verify", f"refs/heads/{record['branch']}")
+                    if _remove_origin_branch(repo, record["branch"], head):
+                        result.setdefault("origin_removed", []).append(record["lane"])
+                    _lane_records.git(repo, "update-ref", "-d", f"refs/heads/{record['branch']}", head)
                 if record["managed_temp"]:
                     managed_temp.cleanup_managed_temp(pathlib.Path(record["managed_temp"]))
                 integration_directory = _lane_records.integration_directory(record)
