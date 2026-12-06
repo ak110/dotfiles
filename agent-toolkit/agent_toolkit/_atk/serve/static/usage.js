@@ -240,11 +240,12 @@ function localInputValue(date) {
 }
 
 async function saveRight(key, host, accountKey, payload, status) {
-  rightWrites.set(key, {pending: true});
+  const owner = {host, accountKey};
+  rightWrites.set(key, {...owner, pending: true});
   if (data) render(data);
   try {
     await request("/api/usage/claude-reset-right", {host, account_key: accountKey, ...payload});
-    rightWrites.set(key, {message: payload.operation === "add" ? "登録しました。" : "削除しました。"});
+    rightWrites.set(key, {...owner, message: payload.operation === "add" ? "登録しました。" : "削除しました。"});
     if (payload.operation === "add") rightForms.delete(key);
     if (host) await updateRemoteUsage(host, true);
     else {
@@ -252,7 +253,7 @@ async function saveRight(key, host, accountKey, payload, status) {
       data = {...updated, refresh_failures: data?.refresh_failures, last_refresh_at: data?.last_refresh_at};
     }
   } catch (error) {
-    rightWrites.set(key, {message: `保存できませんでした。${error.message}`, failed: true});
+    rightWrites.set(key, {...owner, message: `保存できませんでした。${error.message}`, failed: true});
   }
   if (data) render(data);
   document.getElementById(status)?.focus({preventScroll: true});
@@ -287,16 +288,11 @@ function renderRights(recovery, key, members, windows, now) {
   const target = members.find(member => !member.host) ?? members[0];
   if (!target || target.usage.legacy) return;
   const owner = {host: target.host, accountKey: target.usage.accounts?.claude?.key ?? null};
-  const opened = rightForms.get(key);
-  if (opened && (opened.host !== owner.host || opened.accountKey !== owner.accountKey) && rightWrites.get(key)?.pending !== true) {
-    rightForms.delete(key);
-    const edited = opened.draft.count !== EMPTY_RIGHT.count || opened.draft.until !== EMPTY_RIGHT.until;
-    if (edited) rightWrites.set(key, {message: `${hostName(opened.host)}のClaudeのアカウントが変わったため、入力を取り消しました。`});
-    else rightWrites.delete(key);
-  }
-  const formState = rightForms.get(key);
+  const sameOwner = state => state && state.host === owner.host && state.accountKey === owner.accountKey;
+  const formState = sameOwner(rightForms.get(key)) ? rightForms.get(key) : null;
   const draft = formState?.draft ?? EMPTY_RIGHT;
-  const write = rightWrites.get(key);
+  const stored = rightWrites.get(key);
+  const write = stored && members.some(member => member.host === stored.host) ? stored : undefined;
   const status = element("p", write?.message ?? "", "secondary-text");
   status.id = `${prefix}-status`;
   status.tabIndex = -1;
@@ -315,6 +311,7 @@ function renderRights(recovery, key, members, windows, now) {
     open.addEventListener("click", () => {
       rightForms.set(key, {...owner, draft: EMPTY_RIGHT});
       rightWrites.delete(key);
+      discardNotices.clear();
       if (data) render(data);
       document.getElementById(`${prefix}-count`)?.focus();
     });
@@ -385,6 +382,25 @@ function hostEntries(payload, reportFailure) {
 }
 
 let lastReportFailure = false;
+const seenAccounts = new Map();
+const discardNotices = new Set();
+
+// pyfltr: allow-comment 区画の描画によらず、アカウントが変わったホストの入力と結果の表示を捨てる。区画は統合・分離で描画されないことがある。
+function reconcileAccounts(entries) {
+  for (const entry of entries) {
+    if (entry.usage) seenAccounts.set(entry.host, entry.usage.accounts?.claude?.key ?? null);
+  }
+  const changed = state => state && state.pending !== true && seenAccounts.has(state.host) &&
+    seenAccounts.get(state.host) !== state.accountKey;
+  for (const [key, form] of rightForms) {
+    if (!changed(form) || rightWrites.get(key)?.pending === true) continue;
+    rightForms.delete(key);
+    if (form.draft.count !== EMPTY_RIGHT.count || form.draft.until !== EMPTY_RIGHT.until) discardNotices.add(form.host);
+  }
+  for (const [key, write] of rightWrites) {
+    if (changed(write)) rightWrites.delete(key);
+  }
+}
 
 // pyfltr: allow-comment 同じアカウントの全ホストのうち最新の完全取得を境界にし、それより前の観測でその取得に無い枠を除く。
 function latestReportFetch(members) {
@@ -402,7 +418,11 @@ function render(payload, reportFailure = lastReportFailure) {
   };
   const body = document.createDocumentFragment();
   const entries = hostEntries(payload, reportFailure);
+  reconcileAccounts(entries);
   const notices = element("div", "", "usage-host-notices");
+  for (const host of discardNotices) {
+    notices.append(element("p", `${hostName(host)}のClaudeのアカウントが変わったため、リセット権の入力を取り消しました。`, "secondary-text"));
+  }
   for (const entry of entries) {
     if (entry.usage) continue;
     if (entry.error) notices.append(element("p", `${hostName(entry.host)}の利用枠を取得できません。${entry.error}`, "secondary-text"));

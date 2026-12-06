@@ -3,6 +3,7 @@ import datetime
 import hashlib
 import os
 import pathlib
+import re
 import subprocess
 import time
 
@@ -342,9 +343,11 @@ async def test_reset_right_input_is_discarded_when_the_hosts_account_changes(
     async with page.expect_response("**/api/usage/refresh"):
         await page.locator("#usage-refresh").click()
     await expect(form).to_have_count(0)
-    await expect(section.locator("#usage-claude-right-self-status")).to_have_text(
-        "browser-testのClaudeのアカウントが変わったため、入力を取り消しました。" if edited else ""
-    )
+    notice = page.locator("#usage-content .usage-host-notices")
+    if edited:
+        await expect(notice).to_have_text("browser-testのClaudeのアカウントが変わったため、リセット権の入力を取り消しました。")
+    else:
+        await expect(notice).to_have_count(0)
     await _shot(page, f"usage-right-switched-{'edited' if edited else 'unedited'}")
     await section.get_by_role("button", name="リセット権を登録").click()
     await expect(form.get_by_label("回数")).to_have_value("1")
@@ -394,3 +397,131 @@ async def test_weekly_pace_guard_is_shown_only_while_it_stops_new_claude_work(
     else:
         await expect(warning).not_to_contain_text("リセット権")
     await _shot(page, f"usage-guard-{'with' if registered else 'without'}-right")
+
+
+@pytest.mark.parametrize("edited", [True, False])
+@pytest.mark.parametrize("target", ["local", "remote"])
+async def test_reset_right_drafts_follow_account_changes_even_when_sections_merge(
+    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch, target: str, edited: bool
+) -> None:
+    now = time.time()
+    _observe_local(now)
+    _serve_local_only(monkeypatch)
+    hosts = ("stheno", "eco@circe")
+    monkeypatch.setattr(usage_routes, "_payg_remote_hosts", lambda: hosts)
+    monkeypatch.setattr(settings_routes, "_remote_hosts", lambda: hosts)
+    accounts = {"": "mail-a", "stheno": "mail-a", "eco@circe": "mail-b"}
+    saved: list[tuple[str, dict]] = []
+
+    def display(host: str) -> dict[str, object]:
+        return {
+            "windows": [_window("claude", "weekly_all", 5, now)],
+            "metadata": {"claude": {}, "codex": {}},
+            "accounts": {"claude": {"key": _key("claude", accounts[host])}, "codex": {"key": None}},
+            "claude_inventory": [],
+            "refresh_failures": [],
+        }
+
+    monkeypatch.setattr(
+        settings_routes, "_remote_snapshot", lambda host, **_: ({"settings": {}, "usage_display": display(host)}, None)
+    )
+    monkeypatch.setattr(settings_routes, "_remote_update", lambda host, payload: saved.append((host, payload)))
+    owner = "" if target == "local" else "eco@circe"
+    original = accounts[owner]
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    await page.set_viewport_size({"width": 1280, "height": 1400})
+    content = page.locator("#usage-content")
+    forms = content.get_by_role("form", name="リセット権の登録")
+    notice = content.locator(".usage-host-notices")
+    message = f"{owner or 'browser-test'}のClaudeのアカウントが変わったため、リセット権の入力を取り消しました。"
+
+    def section_of(name: str) -> playwright.async_api.Locator:
+        return content.locator(".metric-section").filter(has=page.locator("h3", has_text=re.compile(name)))
+
+    async def switch(account: str) -> None:
+        accounts[owner] = account
+        if not owner:
+            usage_settings.record_metadata("claude", {"account": f"local-{account}", "contract": "max", "account_key": account})
+        async with (
+            page.expect_response("**/api/usage/refresh"),
+            page.expect_response(
+                lambda response: (
+                    response.url.endswith("/api/usage/remote") and "eco@circe" in (response.request.post_data or "")
+                )
+            ),
+        ):
+            await page.locator("#usage-refresh").click()
+
+    async def open_form(name: str) -> None:
+        await section_of(name).get_by_role("button", name="リセット権を登録").click()
+        if edited:
+            await forms.get_by_label("回数").fill("2")
+            await forms.get_by_label("期限").fill("2099-12-16T13:59")
+
+    async def discarded() -> None:
+        await expect(forms).to_have_count(0)
+        if edited:
+            await expect(notice).to_contain_text(message)
+        else:
+            await expect(content).not_to_contain_text("入力を取り消しました")
+
+    own_section = r"^Claude（browser-test" if target == "local" else r"^Claude（eco@circe）$"
+    await page.goto(screen_harness.base_url + "/usage")
+    await expect(section_of(r"^Claude（eco@circe）$")).to_have_count(1)
+    # pyfltr: allow-comment 別アカウントへの切替。
+    await open_form(own_section)
+    await switch("mail-c")
+    await discarded()
+    # pyfltr: allow-comment 元のアカウントへの復帰で、下書きは戻らない。
+    await switch(original)
+    await expect(forms).to_have_count(0)
+    # pyfltr: allow-comment 共有アカウントへの統合。
+    await open_form(own_section)
+    await switch("mail-b" if target == "local" else "mail-a")
+    await discarded()
+    if target == "remote" and edited:
+        destination = os.environ.get("ATK_USAGE_SCREENSHOTS")
+        for width in (1280, 375):
+            await page.set_viewport_size({"width": width, "height": 1400})
+            if destination:
+                await page.screenshot(path=pathlib.Path(destination) / f"usage-right-merged-remote-{width}.png")
+        await page.set_viewport_size({"width": 1280, "height": 1400})
+    # pyfltr: allow-comment 共有からの分離。自ホストの入力は自ホストのアカウントが変わった時だけ捨てる。
+    merged = r"^Claude（browser-test・stheno・eco@circe）$" if target == "remote" else r"^Claude（browser-test・eco@circe）$"
+    await open_form(merged)
+    await switch(original)
+    if target == "local":
+        await discarded()
+    else:
+        await expect(forms).to_have_count(1)
+        await forms.get_by_role("button", name="キャンセル").click()
+    # pyfltr: allow-comment 同じアカウントのままの再取得と、保存失敗からの再送。
+    await open_form(own_section)
+    await switch(original)
+    await expect(forms).to_have_count(1)
+    expected = "2" if edited else "1"
+    await expect(forms.get_by_label("回数")).to_have_value(expected)
+    await forms.get_by_label("期限").fill("2099-12-16T13:59")
+    failures = [True]
+
+    async def fail_once(route: playwright.async_api.Route) -> None:
+        if failures:
+            failures.pop()
+            await route.fulfill(status=503, json={"error": "一時的に保存できません"})
+        else:
+            await route.continue_()
+
+    await page.route("**/api/usage/claude-reset-right", fail_once)
+    await forms.get_by_role("button", name="登録").click()
+    await expect(forms.get_by_role("alert")).to_contain_text("保存できませんでした。")
+    await expect(forms.get_by_label("回数")).to_have_value(expected)
+    await forms.get_by_role("button", name="登録").click()
+    await expect(forms).to_have_count(0)
+    if target == "remote":
+        assert [(host, payload["account_key"], payload["count"]) for host, payload in saved] == [
+            ("eco@circe", _key("claude", "mail-b"), int(expected))
+        ]
+    else:
+        (entry,) = usage_settings.read_settings()["claude_reset_inventory"]
+        assert entry["count"] == int(expected) and entry["account"] == "local-mail-a"
