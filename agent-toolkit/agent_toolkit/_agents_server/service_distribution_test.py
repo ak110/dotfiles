@@ -224,3 +224,42 @@ def test_change_during_read_names_the_changed_paths(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="読取中に配布物が変化した") as error:
         service_distribution._read_distribution(root)  # pylint: disable=protected-access
     assert str(changed[0]) in str(error.value)
+
+
+def test_stored_observation_skips_hashing_in_the_next_process_until_the_distribution_changes(tmp_path, monkeypatch):
+    """中継とCLIの起動ごとに配布物の全ファイルをハッシュせず、内容が変われば計算し直す。  pyfltr: allow-comment"""
+    store = tmp_path / "state" / "services" / "distribution-digests"
+    root = _distribution(tmp_path / "published")
+
+    def current(target: pathlib.Path) -> str:
+        return service_distribution._current_digest(target, store)  # pylint: disable=protected-access
+
+    first = current(root)
+    assert first == service_distribution.content_digest(root)
+
+    def no_hashing(*_args, **_kwargs):
+        raise AssertionError("保存した観測を使わずにハッシュを計算した")
+
+    service_distribution._cached_observation.cache_clear()  # pylint: disable=protected-access
+    with monkeypatch.context() as patch:
+        patch.setattr(service_distribution.hashlib, "file_digest", no_hashing)
+        assert current(root) == first
+
+    service_distribution._cached_observation.cache_clear()  # pylint: disable=protected-access
+    (root / "scripts" / "launch.py").write_text("changed", encoding="utf-8")
+    changed = current(root)
+    assert changed != first
+    assert changed == service_distribution.content_digest(root)
+
+    service_distribution._cached_observation.cache_clear()  # pylint: disable=protected-access
+    stored = service_distribution._store_path(store, root)  # pylint: disable=protected-access
+    stored.write_text("{", encoding="utf-8")
+    assert current(root) == changed, "読めない保存は使わずに計算し直す"
+
+
+def test_stored_observations_are_bounded(tmp_path, monkeypatch):
+    monkeypatch.setattr(service_distribution, "_STORED_LIMIT", 2)
+    store = tmp_path / "distribution-digests"
+    for index in range(3):
+        service_distribution._current_digest(_distribution(tmp_path / f"published-{index}"), store)  # pylint: disable=protected-access
+    assert len(list(store.glob("*.json"))) == 2
