@@ -23,5 +23,34 @@ self.addEventListener('notificationclick', event => {
     if (candidate.origin === scope.origin && candidate.pathname.startsWith(scope.pathname)) target = candidate;
   } catch {
   }
-  event.waitUntil(self.clients.openWindow(target.href));
+  event.waitUntil(openTarget(scope, target));
 });
+
+// 開いている画面の応答を待つ上限。応答の処理を持たない旧版の画面が開いていても、新しいウィンドウで開けるようにする。  // pyfltr: allow-comment
+const OPEN_REPLY_TIMEOUT_MS = 2000;
+
+async function openTarget(scope, target) {
+  const windows = await self.clients.matchAll({type: 'window', includeUncontrolled: true});
+  // 前面のウィンドウ、表示中のウィンドウの順に、入力を失わずに対象を開けるウィンドウを探す。  // pyfltr: allow-comment
+  const rank = client => client.focused ? 0 : client.visibilityState === 'visible' ? 1 : 2;
+  const candidates = windows.filter(client => client.url.startsWith(scope.href)).sort((a, b) => rank(a) - rank(b));
+  for (const client of candidates) {
+    if (await openIn(client, target)) {
+      await client.focus();
+      return;
+    }
+  }
+  await self.clients.openWindow(target.href);
+}
+
+function openIn(client, target) {
+  return new Promise(resolve => {
+    const channel = new MessageChannel();
+    const timer = setTimeout(() => resolve(false), OPEN_REPLY_TIMEOUT_MS);
+    channel.port1.onmessage = event => {
+      clearTimeout(timer);
+      resolve(event.data?.opened === true);
+    };
+    client.postMessage({type: 'atk-open-notification-target', url: target.href}, [channel.port2]);
+  });
+}
