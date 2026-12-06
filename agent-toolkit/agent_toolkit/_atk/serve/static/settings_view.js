@@ -354,7 +354,9 @@ export function createSettingsView({content, navigation, actions}) {
     unsaved.setAttribute("aria-label", "未保存");
     unsaved.title = "未保存";
     unsaved.hidden = true;
-    summary.append(name, current, unsaved);
+    const accountBadge = element("span", "", "settings-account-badge secondary-text");
+    accountBadge.hidden = true;
+    summary.append(name, current, accountBadge, unsaved);
     const body = element("div", "", "settings-row-body");
     const description = element("p", "", "secondary-text setting-description");
     description.id = `settings-description-${++fieldCount}`;
@@ -370,7 +372,7 @@ export function createSettingsView({content, navigation, actions}) {
     form.append(rows, footer);
     body.append(description, form);
     block.append(summary, body);
-    const record = {key, block, summary, current, unsaved, description, rows, form, footer, outcome, submit,
+    const record = {key, block, summary, current, accountBadge, unsaved, description, rows, form, footer, outcome, submit,
       details: element("div", "", "settings-setting-details secondary-text"), hostRows: new Map(), searchText};
     body.insertBefore(record.details, form.nextSibling);
     record.collect = () => [...record.hostRows.values()];
@@ -448,6 +450,9 @@ export function createSettingsView({content, navigation, actions}) {
     }
     record.block.toggleAttribute("data-shared", sharedWith(key, ""));
     record.current.textContent = summaryValue(key);
+    const overrides = data("").settings[key]?.account_overrides ?? [];
+    record.accountBadge.hidden = overrides.length === 0;
+    record.accountBadge.textContent = `アカウント別の値あり（${overrides.length}件）`;
     record.submit.hidden = ![...record.hostRows.values()].some(row => row.inputs.length);
   }
 

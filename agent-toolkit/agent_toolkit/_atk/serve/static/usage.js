@@ -145,7 +145,7 @@ const remoteUsage = new Map();
 let remoteHostList = [];
 const accountWrites = new Map();
 const accountDrafts = new Map();
-const accountOpen = new Set();
+const accountOpen = new Map();
 const settingOrigins = {account: "このアカウントの設定", saved: "この端末の保存値", shared: "共有設定の値", default: "既定値"};
 const MARGIN_KEY = "claude_worker_quota_margin_percent";
 
@@ -188,7 +188,7 @@ function accountSettingSummary(engine, items) {
   return `${parts.join(" / ")}${own ? "（このアカウントの設定あり）" : ""}`;
 }
 
-function renderAccountSettings(section, engine, suffix, members) {
+function renderAccountSettings(section, engine, suffix, members, stopped) {
   const found = accountSettingsTarget(engine, members);
   if (!found) {
     const observed = section.childElementCount > 1;
@@ -204,15 +204,12 @@ function renderAccountSettings(section, engine, suffix, members) {
   const items = target.usage.account_settings[engine];
   const details = element("details", "", "account-settings");
   details.id = prefix;
-  details.open = accountOpen.has(prefix);
-  details.addEventListener("toggle", () => {
-    if (details.open) accountOpen.add(prefix);
-    else accountOpen.delete(prefix);
-  });
+  details.open = accountOpen.get(prefix) ?? stopped;
+  details.addEventListener("toggle", () => accountOpen.set(prefix, details.open));
   const summary = element("summary", "", "account-settings-summary");
   const heading = element("span", "このアカウントの設定", "account-settings-title");
   heading.id = `${prefix}-heading`;
-  summary.append(heading, element("span", accountSettingSummary(engine, items), "secondary-text"));
+  summary.append(heading, element("span", accountSettingSummary(engine, items), "secondary-text account-settings-values"));
   details.append(summary);
   for (const item of items) {
     const form = element("form", "", "account-setting");
@@ -443,7 +440,7 @@ function render(payload, reportFailure = lastReportFailure) {
         section.append(element("p", `${hosts.join("・")}の${name}のアカウントを確認できないため、他の端末とまとめていません。` +
           "アカウントの確認に失敗している場合は、その端末で利用枠を再取得してください。", "secondary-text"));
       }
-      renderAccountSettings(section, engine, suffix, members);
+      renderAccountSettings(section, engine, suffix, members, engine === "claude" && own && payload.claude_quota_guard?.blocked === true);
       if (section.childElementCount > 1) body.append(section);
     }
   }

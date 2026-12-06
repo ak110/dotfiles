@@ -264,6 +264,9 @@ async def test_weekly_pace_guard_is_shown_only_while_it_stops_new_claude_work(
     await expect(warning).to_contain_text("下の「このアカウントの設定」で週次枠の保護を無効にするか余裕幅を調整してください。")
     await expect(warning).not_to_contain_text("リセット権")
     await expect(warning).not_to_contain_text("ペース保護")
+    claude_details = section.locator("details.account-settings")
+    await expect(claude_details).to_have_attribute("open", "")
+    await expect(claude_details.locator(".account-settings-values")).not_to_be_visible()
     await _shot(page, "usage-guard")
 
 
@@ -285,7 +288,12 @@ async def test_account_settings_are_edited_in_the_account_section_and_saved_to_t
     details = section.locator("details.account-settings")
     await expect(details).not_to_have_attribute("open", "")
     await expect(details.locator("summary")).to_contain_text("週次枠の保護 有効 / 余裕幅 10%")
+    assert await details.locator("summary").evaluate("node => getComputedStyle(node, '::before').content") == '"▸"'
     await _open_account_settings(section)
+    assert await details.locator("summary").evaluate("node => getComputedStyle(node, '::before').content") == '"▾"'
+    await expect(details.locator(".account-settings-values")).not_to_be_visible()
+    waits = details.get_by_label("利用上限での待機", exact=True).locator("option")
+    await expect(waits).to_have_text(["待たない（次の候補へ進む）", "5時間枠の上限だけ待つ", "週次枠も含めて常に待つ"])
     guard = details.locator("form").filter(has=page.get_by_label("週次枠の保護", exact=True))
     await expect(guard).to_contain_text("既定値")
     await expect(guard).to_contain_text("新規Claudeサブスク委譲を止めるか")

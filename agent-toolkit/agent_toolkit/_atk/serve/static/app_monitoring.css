@@ -149,6 +149,12 @@
   cursor: pointer;
 }
 .account-settings-summary > * { overflow-wrap: anywhere; }
+.account-settings-summary::before {
+  content: "▸";
+  margin-inline-end: var(--space-1);
+}
+.account-settings[open] > .account-settings-summary::before { content: "▾"; }
+.account-settings[open] .account-settings-values { display: none; }
 .account-settings-title { font-weight: var(--weight-label); }
 .account-setting {
   display: grid;

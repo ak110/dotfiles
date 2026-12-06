@@ -37,8 +37,11 @@ document.addEventListener("visibilitychange", reloadForNewAssets);
 const FAST_MODE_LABELS = {auto: "自動判定", true: "高速", false: "通常"};
 export const BOOLEAN_LABELS = {true: "有効", false: "無効"};
 
+const USAGE_LIMIT_WAIT_LABELS = {never: "待たない（次の候補へ進む）", "five-hour": "5時間枠の上限だけ待つ", always: "週次枠も含めて常に待つ"};
+
 export function choiceLabels(key, item) {
   if (key === "codex_fast_mode") return FAST_MODE_LABELS;
+  if (key.endsWith("_usage_limit_wait")) return USAGE_LIMIT_WAIT_LABELS;
   return item?.choices?.length === 2 && item.choices.includes("true") && item.choices.includes("false") ? BOOLEAN_LABELS : {};
 }
 

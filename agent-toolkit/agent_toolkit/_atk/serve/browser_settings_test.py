@@ -480,6 +480,8 @@ async def test_settings_show_which_accounts_have_their_own_values(
     guard = page.locator('[data-setting="claude_worker_quota_guard"]')
     margin = page.locator('[data-setting="claude_worker_quota_margin_percent"]')
     await expect(margin).to_be_visible()
+    await expect(guard.locator(".settings-account-badge")).to_have_text("アカウント別の値あり（1件）")
+    await expect(margin.locator(".settings-account-badge")).to_be_hidden()
     await _open_setting(guard)
     details = guard.locator(".settings-setting-details")
     await expect(details).to_contain_text(
