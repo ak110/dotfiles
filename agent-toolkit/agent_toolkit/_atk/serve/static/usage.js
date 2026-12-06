@@ -311,7 +311,7 @@ function renderRights(recovery, key, members, windows, now) {
     open.addEventListener("click", () => {
       rightForms.set(key, {...owner, draft: EMPTY_RIGHT});
       rightWrites.delete(key);
-      discardNotices.clear();
+      if (discardNotices.delete(owner.host)) renderDiscardNotices();
       if (data) render(data);
       document.getElementById(`${prefix}-count`)?.focus();
     });
@@ -384,6 +384,30 @@ function hostEntries(payload, reportFailure) {
 let lastReportFailure = false;
 const seenAccounts = new Map();
 const discardNotices = new Set();
+const accountNotices = document.getElementById("usage-account-notices");
+
+// pyfltr: allow-comment 状態領域は常設し、通知の増減だけを反映する。同じ文の再挿入で読み上げを繰り返さない。
+function renderDiscardNotices() {
+  const shown = new Map([...accountNotices.children].map(node => [node.dataset.host, node]));
+  for (const [host, node] of shown) {
+    if (!discardNotices.has(host)) node.remove();
+  }
+  for (const host of discardNotices) {
+    if (shown.has(host)) continue;
+    const notice = element("div", "", "usage-account-notice");
+    notice.dataset.host = host;
+    const close = element("button", "×", "usage-account-notice-close");
+    close.type = "button";
+    close.setAttribute("aria-label", `${hostName(host)}の取消の通知を閉じる`);
+    close.addEventListener("click", () => {
+      discardNotices.delete(host);
+      renderDiscardNotices();
+      refreshButton.focus();
+    });
+    notice.append(element("span", `${hostName(host)}のClaudeのアカウントが変わったため、リセット権の入力を取り消しました。`), close);
+    accountNotices.append(notice);
+  }
+}
 
 // pyfltr: allow-comment 区画の描画によらず、アカウントが変わったホストの入力と結果の表示を捨てる。区画は統合・分離で描画されないことがある。
 function reconcileAccounts(entries) {
@@ -419,10 +443,8 @@ function render(payload, reportFailure = lastReportFailure) {
   const body = document.createDocumentFragment();
   const entries = hostEntries(payload, reportFailure);
   reconcileAccounts(entries);
+  renderDiscardNotices();
   const notices = element("div", "", "usage-host-notices");
-  for (const host of discardNotices) {
-    notices.append(element("p", `${hostName(host)}のClaudeのアカウントが変わったため、リセット権の入力を取り消しました。`, "secondary-text"));
-  }
   for (const entry of entries) {
     if (entry.usage) continue;
     if (entry.error) notices.append(element("p", `${hostName(entry.host)}の利用枠を取得できません。${entry.error}`, "secondary-text"));

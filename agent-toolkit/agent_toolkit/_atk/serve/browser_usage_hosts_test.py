@@ -343,11 +343,13 @@ async def test_reset_right_input_is_discarded_when_the_hosts_account_changes(
     async with page.expect_response("**/api/usage/refresh"):
         await page.locator("#usage-refresh").click()
     await expect(form).to_have_count(0)
-    notice = page.locator("#usage-content .usage-host-notices")
+    notice = page.locator("#usage-account-notices")
     if edited:
-        await expect(notice).to_have_text("browser-testのClaudeのアカウントが変わったため、リセット権の入力を取り消しました。")
+        await expect(notice.locator(".usage-account-notice > span")).to_have_text(
+            "browser-testのClaudeのアカウントが変わったため、リセット権の入力を取り消しました。"
+        )
     else:
-        await expect(notice).to_have_count(0)
+        await expect(notice).to_have_text("")
     await _shot(page, f"usage-right-switched-{'edited' if edited else 'unedited'}")
     await section.get_by_role("button", name="リセット権を登録").click()
     await expect(form.get_by_label("回数")).to_have_value("1")
@@ -433,7 +435,7 @@ async def test_reset_right_drafts_follow_account_changes_even_when_sections_merg
     await page.set_viewport_size({"width": 1280, "height": 1400})
     content = page.locator("#usage-content")
     forms = content.get_by_role("form", name="リセット権の登録")
-    notice = content.locator(".usage-host-notices")
+    notice = page.locator("#usage-account-notices")
     message = f"{owner or 'browser-test'}のClaudeのアカウントが変わったため、リセット権の入力を取り消しました。"
 
     def section_of(name: str) -> playwright.async_api.Locator:
@@ -525,3 +527,70 @@ async def test_reset_right_drafts_follow_account_changes_even_when_sections_merg
     else:
         (entry,) = usage_settings.read_settings()["claude_reset_inventory"]
         assert entry["count"] == int(expected) and entry["account"] == "local-mail-a"
+
+
+async def test_discard_notices_are_status_and_close_only_by_their_own_host(
+    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = time.time()
+    _observe_local(now)
+    _serve_local_only(monkeypatch)
+    hosts = ("stheno", "eco@circe")
+    monkeypatch.setattr(usage_routes, "_payg_remote_hosts", lambda: hosts)
+    monkeypatch.setattr(settings_routes, "_remote_hosts", lambda: hosts)
+    accounts = {"stheno": "mail-c", "eco@circe": "mail-b"}
+
+    def display(host: str) -> dict[str, object]:
+        return {
+            "windows": [_window("claude", "weekly_all", 5, now)],
+            "metadata": {"claude": {}, "codex": {}},
+            "accounts": {"claude": {"key": _key("claude", accounts[host])}, "codex": {"key": None}},
+            "claude_inventory": [],
+            "refresh_failures": [],
+        }
+
+    monkeypatch.setattr(
+        settings_routes, "_remote_snapshot", lambda host, **_: ({"settings": {}, "usage_display": display(host)}, None)
+    )
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    await page.set_viewport_size({"width": 1280, "height": 1400})
+    content = page.locator("#usage-content")
+    notices = page.locator("#usage-account-notices")
+
+    def section_of(host: str) -> playwright.async_api.Locator:
+        return content.locator(".metric-section").filter(has=page.locator("h3", has_text=f"Claude（{host}）"))
+
+    async def edit_and_switch(host: str, account: str) -> None:
+        await section_of(host).get_by_role("button", name="リセット権を登録").click()
+        await content.get_by_role("form", name="リセット権の登録").get_by_label("回数").fill("2")
+        accounts[host] = account
+        async with page.expect_response(
+            lambda response: response.url.endswith("/api/usage/remote") and host in (response.request.post_data or "")
+        ):
+            await page.locator("#usage-refresh").click()
+        await expect(content.get_by_role("form", name="リセット権の登録")).to_have_count(0)
+
+    await page.goto(screen_harness.base_url + "/usage")
+    await expect(notices).to_have_attribute("role", "status")
+    await expect(notices).to_have_attribute("aria-live", "polite")
+    await expect(section_of("eco@circe")).to_have_count(1)
+    await edit_and_switch("eco@circe", "mail-d")
+    await edit_and_switch("stheno", "mail-e")
+    circe = "eco@circeのClaudeのアカウントが変わったため、リセット権の入力を取り消しました。"
+    stheno = "sthenoのClaudeのアカウントが変わったため、リセット権の入力を取り消しました。"
+    await expect(notices.locator(".usage-account-notice > span")).to_have_text([circe, stheno])
+    destination = os.environ.get("ATK_USAGE_SCREENSHOTS")
+    for width in (1280, 375):
+        await page.set_viewport_size({"width": width, "height": 1400})
+        if destination:
+            await page.screenshot(path=pathlib.Path(destination) / f"usage-discard-notices-{width}.png")
+    await page.set_viewport_size({"width": 1280, "height": 1400})
+    await section_of("browser-test").get_by_role("button", name="リセット権を登録").click()
+    await expect(notices.locator(".usage-account-notice > span")).to_have_text([circe, stheno])
+    await content.get_by_role("form", name="リセット権の登録").get_by_role("button", name="キャンセル").click()
+    await section_of("eco@circe").get_by_role("button", name="リセット権を登録").click()
+    await expect(notices.locator(".usage-account-notice > span")).to_have_text([stheno])
+    await notices.get_by_role("button", name="sthenoの取消の通知を閉じる").click()
+    await expect(notices.locator(".usage-account-notice")).to_have_count(0)
+    await expect(page.locator("#usage-refresh")).to_be_focused()
