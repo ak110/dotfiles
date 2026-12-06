@@ -238,8 +238,10 @@ U4は、利用枠の画面を変える別の作業（ブランチ`feat/usage-hos
 隔離した状態領域（`XDG_STATE_HOME`）で作業ツリーのagents_server（2.346.0）を起動し、監督の会話IDを呼出元にして次を確かめた。
 
 - 監督を呼出元にした`atk agents start`で統括を起動でき、統括のturn終了は監督の`atk agents wait`に出た。
-- `handoff_from`の後任が`transfer_ownership`で前任の子を引き取ると、子のturn終了は後任を呼出元にした`atk agents wait`に出た。前任を呼出元にした待機は0件になった。
-- turn中の統括への`send_message`は拒否されなかった（Codexは`steered`で実行中のturnへ入り、Claudeは`reply_started`）。監督はそれでもturnの区切りで送る（伝言の順と区切りを保つため）。
+- `handoff_from`の後任が`transfer_ownership`で前任の子を引き取ると、子のturn終了は後任を呼出元にした`atk agents wait`に出た。
+  前任を呼出元にした待機は0件になった。
+- turn中の統括への`send_message`は拒否されなかった（Codexは`steered`で実行中のturnへ入り、Claudeは`reply_started`）。
+  監督はそれでもturnの区切りで送る（伝言の順と区切りを保つため）。
 - `atk agents show`は`context_tokens`と`context_window`を返した（Codex 27,152／828,400、Claude 28,340）。
 
 前提は崩れていないので、U1へ進む。
