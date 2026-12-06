@@ -45,6 +45,7 @@ process-wiのレーンの返却ではprocess-wiスキルのレーンの受領の
    Codexの子の終了は`agent-toolkit:delegate/references/delegation-recovery.md`「後続操作の共通先行条件」で確かめる。
    組み込みの子（Claude Codeの`Agent`ツールとCodexの`spawn_agent`で起動した子）の後任は、前任と同じ起動手段で起動する。
    後任へは`agent-toolkit:delegate/references/delegation-recovery.md`「代替起動」が`Agent`ツールの後任へ渡す入力（前任の起動時の本文、引き継ぎ記録、追加の入力、各ターンの最終応答の全文、前任の会話）を渡す。
+   Codexの子の後任にも同じ入力を渡す（後任は前任の会話を持たないため）。
 4. 未達の原因が入力か分担の不適合なら、判断を持つ親が入力と担当の境界を直してから残工程だけを渡す。
    同じ入力の再送や、早い返却を理由にしたeffortの引き上げで対処しない（引き上げは`agent-toolkit:delegate/references/model-settings.md`「成果が受入れ基準に届かないときの引き上げ順」）。
 5. 不合格は要求か成果物の単位で、対象・理由・証拠・修正範囲を同じ担当へ渡し、合格済みの成果と成功した検証は保つ。
