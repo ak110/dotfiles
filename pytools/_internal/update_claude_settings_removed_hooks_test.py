@@ -18,7 +18,7 @@ from pytools._internal.update_claude_settings_test_helpers import (
 
 
 class TestStripRemovedHooks:
-    @pytest.mark.parametrize("platform", ["linux", "darwin"])
+    @pytest.mark.parametrize("platform", ["linux", "darwin", "win32"])
     @pytest.mark.parametrize(
         "user_setting",
         [{}, {"AGENT_TOOLKIT_CONFIG_CLAUDE_STOP_BELL": "false"}, {"AGENT_TOOLKIT_CONFIG_CLAUDE_STOP_BELL": "true"}],
