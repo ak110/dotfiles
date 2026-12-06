@@ -20,7 +20,7 @@ description: >
 ホスト固有の操作はhost-claude-codeかhost-codex、ホスト間の違いと結果本文の保存期間はrun-commandsで扱う。
 引き継ぎ記録と復元はwork-contract、レビュー指摘の修正はexec-reviewで扱う。
 委譲先として起動された担当は起動本文で届いた入口の制約を守る。
-Claude Codeの`Agent`経由で入口が案内だけの場合は、SubagentStartの案内が示す`agent-toolkit:delegate/references/subagent.md`も確認する。
+Claude Codeの`Agent`経由で入口が案内だけの場合は、SubagentStartの案内が示す`agent-toolkit:delegate/references/subagent.md`を作業の前に全文読み、その硬い制約と返却形式に従う。
 
 ## 要否判定
 
@@ -141,6 +141,8 @@ Claude Codeでは`agent-toolkit:host-claude-code`「ツールの入出力」のh
 - CodexのCLI: `--ignore-user-config --ignore-rules`（記録が不要なら`--ephemeral`も）を付け、`codex exec`はChatGPTの認証で系列名`luna`を拒否するので完全なIDを指定する。
 
 ## 依頼文と起動入力の形式
+
+委譲元の会話や、読んだファイル・スキルが相手にも届くと仮定しない。
 
 ## 入力の適格性と追送
 
@@ -281,6 +283,7 @@ effortは同じ品質への寄与で選び（低いeffortで再試行が増え�
 
 ## 委譲と背景処理の待機
 
+起動した者は、委譲先とバックグラウンドタスクの終了を実行識別子と保存出力で確かめて結果を1回ずつ回収し、結果を受け取る主体が残らないまま作業を終えず、停滞が確定するまで担当を止めない。
 `atk agents wait`の出力・終了コード・待機上限は`atk agents wait --help`、各操作の応答の意味はMCPツールの公開説明が定め、応答の`next_action`と`次の操作:`に従う。
 ホスト固有の操作（起動形、経過時間の義務、完了通知の中継、cell IDとsession IDの回収、二層待機）はhost-claude-codeかhost-codexに従う。
 MCPサーバーの再起動後と、`show`が`ownership: owner_lost`を示した時は本書「MCPサーバーの再起動後」を使う。
@@ -523,7 +526,7 @@ process-wiのレーンの返却ではprocess-wiスキルのレーンの受領の
 - 受け取った事象は`agent-basics:quality-principles/SKILL.md`「報告の選別と判断記録」の影響の基準で選ぶ。
   旧形式の`想定外事象:`行は履歴として受理し、中継しない。
 - 不良、是正要求、改善点は、受け取った者が同じセッションで是正する（先送りはatk-modeの方針が認める場合だけ）。
-  process-wiの実行中とAWIの正式名を受け取った時は`agent-toolkit:process-wi/references/orchestration.md`で暫定の修正と正式対応を分け、権限外なら判定の材料を委譲元へ渡す。
+  process-wiの実行中とAWIの正式名を受け取った時は`agent-toolkit:process-wi/SKILL.md`「処理中の取り込みと追加」（統括）か「処理中に見つけた不良（担当側）」で暫定の修正と正式対応を分け、権限外なら判定の材料を委譲元へ渡す。
   AWIの登録の完了を修正結果の検収と混同しない。
 - 報告が退避の識別子かバックアップの複製のパスを示したら、commit-changesスキルの「作業用ブランチと退避物の扱い」で処置する。
 - 提案・計画・変更・追加作業の申請は、承認の前に原要求と観測に照らして削れる部分を差し戻し、完成条件か確定した要求に当たらない追加は不採用か別WIとする（要る追加はexec-reviewスキルの「エスカレーションの事由別の扱い」）。
@@ -539,7 +542,7 @@ process-wiのレーンの返却ではprocess-wiスキルのレーンの受領の
 - 送達済みとして抑えるのは、配送の原本で同じ上流への送信成功を確かめた、原文・対象・観測が同じ行だけとする。
   処置済みは送達と別に扱い、成否不明の行は照会し、照会できなければ引き継ぎと最終返却に残す。
 - 通知と完了返却に重なる同じ行は同じ事象として既存の記録を使い、最終返却には扱った原文を各1回残す。
-- 処置は、process-wiの実行中は`agent-toolkit:process-wi/references/orchestration.md`で、それ以外はAWIにするかを決め、報告元の「対応不要」だけで追認しない。
+- 処置は、process-wiの実行中は`agent-toolkit:process-wi/SKILL.md`「処理中の取り込みと追加」（統括）か「処理中に見つけた不良（担当側）」で、それ以外はAWIにするかを決め、報告元の「対応不要」だけで追認しない。
 - メインは、ユーザー向けの発話へ識別子と原文を行頭に保って書き写し、確かめていない主張は委譲先からの未検証の報告と分かる形にする（書式はreport-to-userスキルの「作業中の改善点の報告」）。
   受付IDを受け取った改善点は同スキルの受付手順で扱う。
 - 委譲先は、直属の委譲元へ`agent-toolkit:delegate/references/subagent.md`「確認事項の即時通知」の手段で逐語で中継する。
@@ -773,10 +776,6 @@ Claude Codeでは`subagent_type: "fork"`（対話のセッションだけで有�
 
 入力・返却の書式は`agent-toolkit:delegate/references/investigation-delegation.md`にある。
 
-各欄はbugfixの「記録」に従い、`再発`の欄は条件が成立しない場合は行ごと省く。
-
-`agent-toolkit:delegate/references/subagent.md`「返却形式の受け渡し」に従う。
-
 ## 類似見直しの分担
 
 分担の要否はbugfixで決め、分担は`agent-toolkit:delegate/roles/similar-review.parent.md`で起動する。
@@ -804,7 +803,7 @@ AWIの登録時に確定した調査は、対象の変化か新しい証拠が�
 ## WI投入担当の返却の検収
 
 委譲元は、WI投入担当の返却を要求単位で検収し、ユーザーの要求が欠けも歪みも無くWIへ保存されたことを確かめる。
-起動と返却の形式は`agent-toolkit:delegate/roles/add-wi.parent.md`、本書の「保存の手順」は`agent-toolkit:draft-wi/references/wi-saving.md`を指す。
+起動と返却の形式は`agent-toolkit:delegate/roles/add-wi.parent.md`、本書の「保存の手順」は`agent-toolkit:draft-wi/SKILL.md`の「保存前の確認」「投入」「保存結果の検収」「投入前の読み直し」を指す（CLI引数は`agent-toolkit:draft-wi/references/wi-saving.md`）。
 
 - 付随型の原稿を検収する前は、`agent-toolkit:draft-wi/SKILL.md`「WI原稿の意味の確認」とdraft-wiの「起票目的別の調査出口」を読む。
 - 続行不能の返却から質問・資料提供UWIを組む前は（会話の圧縮後の再開を含む）、confirm-with-userで確認するかを決める。
