@@ -135,7 +135,7 @@ agent-toolkitには、advisorとは別に、委譲先が自分を起動した委
 委譲元は委譲先の会話の抜粋だけを読んで助言を返すため、会話全体を読むadvisorより追加の使用量が小さく、Codexなどの委譲先でも使える。
 設定は不要で、対象になる組み合わせ（[助言の経路の設計](../development/design-delegation.md)を参照）では自動で有効になる。
 
-実装・修正の委譲には `execute_model` を使う（エージェントの起動手順は[delegateスキル](../../agent-toolkit/skills/delegate/SKILL.md)の「モデル設定とモデル・effortの選び方」にある）。
+実装・修正の委譲には `execute_model` を使う（工程とモデル設定のキーの対応は[モデル設定](../../agent-toolkit/skills/delegate/references/model-settings.md)にある）。
 `write_model` の既定値は `agy:gemini-4-neon/medium` で、設定済みの値があればそちらを使う。
 PR・MR・イシュー・Releaseの日本語本文を作成・編集するときは、下書きを執筆モデルで書き直す。
 READMEや利用ガイドなどで日本語の節を追加するか、節単位以上で改稿するときも同様である。

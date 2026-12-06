@@ -20,7 +20,7 @@
 AWIの登録自体は別に確かめる（`agent-toolkit:process-wi/SKILL.md`「処理中の取り込みと追加」）。
 原因と対象が定まった不良では調査を分ける目的が成立せず、AWIの処理を待ってから直すと投入担当とレーン担当が同じ検証を二重に実行するためである。
 修正は計画の実装と別のcommitにし、両方を終えてから変更範囲の検証を1回実行する。
-認可と修正内容は会話とGitを参照し、確定済みの計画は書き換えない（`agent-toolkit/skills/process-wi/SKILL.md`「レーンの統合」）。
+認可と修正内容は会話とGitを参照し、確定済みの計画は書き換えない（凍結した計画の扱いは`agent-toolkit/skills/write-plan/SKILL.md`「進め方」）。
 実行レビュー担当へは同じ認可を`review_contract`で渡す（`agent-toolkit:exec-review/SKILL.md`「`review_contract`の生成」）。
 commitメッセージには計画外の既存不良の修正であることと修正理由だけを書く。
 公開commit本文の読み手は内部の認可記録へ到達できないためである。

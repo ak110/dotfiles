@@ -16,6 +16,7 @@
 ## 先行計画間の引継ぎ
 
 引継ぎの記録は、現在の一覧と同じstemの `<計画名>.prior-handoffs.json`（引継ぎ対象の一覧）と `<計画名>.prior-handoff-review.json`（独立担当が返す検収の原本）の2つで、計画と一緒に保存する。
+独立担当は、計画の作成者とレーン担当から独立して引継ぎを検収する担当である。
 
 両方のJSONオブジェクトに `lane`（例: `lane-08`）と `handoffs`（配列）を置き、各行に `wi`（WIの完全なファイル名）、`before` と `after`（旧・後続の保存計画）を持つ。
 `before` と `after` は `plan`（`private-notes` からの相対パス）、`revision`（その計画を追加した完全なcommit OID）を持つ。

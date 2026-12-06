@@ -6,7 +6,6 @@
 | 統合の検証 | `atk lane integrate`が変更ファイルのlintと、変更したモジュールを直接importする試験を実行する（develop-dotfiles「統合の最終検証」） |
 | CIの所要時間 | develop-dotfiles「テストとCIの所要基準」の10分の改善判断値 |
 | リリース方式 | 通常のdevelopへのpushと全体CI、`release-dotfiles`によるCI成功済みPRのmasterへのマージ |
-| まとめる上限 | 共通の既定値を使う |
 
 ## pytest分割の計測例
 

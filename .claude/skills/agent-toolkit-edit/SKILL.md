@@ -182,7 +182,8 @@ toolkitのClaudeの依存の配列を、Agent Pluginsのルートのマニフェ
 観測に基づく技術的条文の新設と改訂は、`agent-basics:writing-standards/SKILL.md`「エージェント向け文書の技術的条文」に従い、このリポジトリでは次のとおり記録する。
 
 1. 観測の記録は`docs/development/audit-records.md`の索引から選ぶ記録ファイルへ置き、見出しを`<ファイルパス>：<節名>：<日付>`とする。
-   記録には観測日、観測時のバージョン、再検証の手段の3項目だけを書く（記録ファイルは `docs/development/audit-records.md` の索引から特定する）。
+   記録には観測日、観測時のバージョン、再検証の手段の3項目だけを書く。
+   記録ファイルは、まず`git grep -n '<ファイルパス>' -- 'docs/development/audit-records*.md'`で同じ条文の既存記録を探し、無ければ索引の主題から選ぶ。
 2. 条文の本文には、観測の環境とモデルのバージョンを書かない（対象のバージョンは除く）。
 3. 記録の所在の示し方は、文書の配布の範囲で分ける。
    - `agent-basics`の配布物（`agent-basics/skills/`配下）は条文に記録の所在の文を置かない。

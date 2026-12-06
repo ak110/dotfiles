@@ -60,8 +60,10 @@ process-loopの統括は、監督が締切を過ぎたと知らせた後、未�
    `statusline_changed`が真なら、工程7でstatuslineのReleaseも検収する。
    - 完了条件: 挙がった全プラグインに種別と根拠（差分の要約）がある。
 3. release branchを作る。
-   `atk trial-worktree create <managed-temp内の絶対パス> --base <候補のOID>`（run-commandsの「試行用worktree」）で作業ツリーを作り、develop-dotfilesの「作業ツリーの準備」に従ってmiseの信頼登録と`make sync`をする。
-   ツールのcheckoutのルートで`uv run --frozen python scripts/release_dotfiles.py prepare --worktree <作業ツリーの絶対パス> --candidate <OID> --branch release/<YYYY-MM-DD>-<HH> --bump <プラグイン>=<種別> ...`を実行する。
+   ツールのcheckoutのルートで`atk trial-worktree create <managed-temp内の絶対パス> --base <候補のOID>`（run-commandsの「試行用worktree」）を実行して作業ツリーを作る。
+   作った作業ツリーでは、develop-dotfilesの「作業ツリーの準備」に従ってmiseの信頼登録と`make sync`をする。
+   続けて、ツールのcheckoutのルートで`uv run --frozen python scripts/release_dotfiles.py prepare`を実行する。
+   引数は`--worktree <作業ツリーの絶対パス> --candidate <OID> --branch release/<YYYY-MM-DD>-<HH> --bump <プラグイン>=<種別> ...`とする。
    候補が本スクリプトを持たない世代でも、採番と生成物の同期は候補自身の`scripts/`で行われる。
    緊急便のbranchは`release/<YYYY-MM-DD>-urgent-<HHMM>`とする。
    このコマンドは公開済み`master`の取り込み、採番、生成物の同期、commit、`plugin-version`の検査、release branchへのpushを行う。

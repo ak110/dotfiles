@@ -115,7 +115,7 @@ WIの選定はprocess-wiが担う。
 1. 恒久環境と回収する検証用の環境を分ける。
    試行用worktreeはrun-commandsで所有と回収条件を登録し、裸の `git worktree add` や通常のファイルコピーで代用しない。
    回収予定の領域はローカル依存の同期だけを行い、CLI導入、bootstrap、Git hook・テンプレート変更は恒久環境に限る。
-   試行用worktreeを作った時は、返された `id` を回収まで控える。
+   試行用worktreeを作った時は、`atk trial-worktree create`が返した`id`を回収まで控える。
    一時複製でWindowsの更新を最後まで試す場合は、本書「Windowsの更新を最後まで試す」を使う。
 2. 複製元と異なる `mise.toml` や専用状態領域を使う場合は、作成者が検証前に設定の絶対パスを `mise trust` へ渡す。
    linked worktreeは元checkoutのルートの設定、複製なら複製先を指定する。
@@ -397,7 +397,7 @@ pytestの分割間で所要に偏りがあれば本書「pytest分割の所要�
 
 ## 公開前の検証
 
-リリース方式は`develop`へのpushと全体CI、`release-dotfiles`によるCI成功済みPRの`master`へのマージとし、まとめる上限は共通の既定値を使う。
+リリース方式は`develop`へのpushと全体CI、`release-dotfiles`によるCI成功済みPRの`master`へのマージとする。
 既存の公開用checkoutは反映後の最初のpushより前に `make install-plugin-version-hook` でバージョン検査を導入する。
 
 `develop`へは統合後すぐにpushし、CI全体はpushの後に並行させる。

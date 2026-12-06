@@ -105,6 +105,7 @@ Claude Codeでは`agent-toolkit:host-claude-code`「ツールの入出力」のh
 ### `<役割名>.parent.md`を持つ委譲の起動
 
 呼び出し元の起動契約（共有の`<役割名>.parent.md`か、呼び出し元の手順書へ統合された契約）がある委譲は、前提、入力値の決め方、受領と検収をその契約に従う。
+委譲元は起動の前に、その契約の文書を開いて全文読む。
 入力名と説明は相手の`<役割名>.subagent.md`を開かずに得る。
 要求JSON`{"kind": "inputs", "subagent_md_path": "<役割名>"}`を`atk run-script delegation-prompt -- --input <要求JSONの絶対パス>`へ渡す。
 `start`には契約が定める`cwd`、役割名の`subagent_md_path`、名前付きの入力の`extra_params`を渡し、`mode`は渡さず、`model_type`と`whole_contract_path`は契約が案内する時だけ渡す。

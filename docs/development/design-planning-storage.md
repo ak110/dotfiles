@@ -9,7 +9,7 @@
 同一の事実、数値または要約は1箇所で定義し、節間では必要な場合だけ参照する。
 
 保存の契機に達した時点で、所有主体が計画stemのバンドルを`atk wi-processing-lists commit`へ渡す。
-契機は起動形態ごとに`agent-toolkit/skills/write-plan/SKILL.md`の`## 名前と保存の契機`が定め、本節は保存の契機を再掲しない。
+保存の契機は`agent-toolkit/skills/write-plan/SKILL.md`の`## 名前と保存の契機`が定め、本節は保存の契機を再掲しない。
 同コマンドはprivate-notesへ移動して対象限定のローカルcommitを確定し、作業側を回収する。
 送信は裏の同期に任せる。
 `--skip-push`はその呼び出しから裏の同期を起動しない。

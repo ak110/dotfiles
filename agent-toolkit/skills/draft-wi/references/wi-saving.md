@@ -8,7 +8,7 @@
 | 用途 | コマンドの形 |
 | --- | --- |
 | 新規 | `atk wi add --dry-run --body-file <原稿の絶対パス> --source <source>` |
-| 基点を固定した新規AWIへ加える引数 | `--target-repo <宛先worktree> --draft-base <調査したブランチ> <完全OID>` |
+| 基点を固定した新規AWIへ加える引数 | `--target-repo <宛先worktree> --draft-base <宛先ブランチ> <完全OID>` |
 | 更新 | `atk wi edit <ファイル名> --dry-run --body-file <原稿の絶対パス>` |
 | 追記 | `atk wi edit <ファイル名> --append --dry-run --body-file <追記原稿の絶対パス> --target-repo <対象リポジトリ>` |
 | 宛先リポジトリを変える更新（新しい宛先worktreeで実行） | `atk wi edit <ファイル名> --dry-run --body-file <原稿の絶対パス> --draft-base <宛先ブランチ> <完全OID>` |
