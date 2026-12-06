@@ -33,6 +33,7 @@ WIを操作する担当は、実行前に状態と所有を確かめ、対象の
 
 同じ遷移、メモ、commit、対象リポジトリで終了できる複数の項目は、個別に確かめたファイル名を並べて1回の`atk wi adopt <ファイル名>...`か`atk wi reject <ファイル名>...`で終了する。
 効果確認を指定する採用をまとめるには、process-wiの効果記録の「観測の判定と記録」にある判定と理由もそろえる。
+採用後の効果は`agent-toolkit:process-wi/references/orchestration.md`の効果記録と`atk wi effect-check --help`に従う。
 `--commit`は任意で、省略すると対象リポジトリの`git log --grep "WI: <ファイル名>"`で見つかったcommitの短縮OIDと件名が処理結果へ自動で記録される（見つからなければ記録なしで成功する）。
 
 ## 保留と本文修正
