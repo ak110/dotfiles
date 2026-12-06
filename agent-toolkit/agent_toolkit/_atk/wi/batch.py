@@ -241,32 +241,40 @@ def _skipped_original_names(
 ) -> set[str]:
     key = functools.partial(_wi_filenames.comparison_key, case_sensitive=case_sensitive)
     existing_by_key = {key(name): name for name in existing}
-    colliding: set[str] = set()
     skipped: set[str] = set()
     unresolved: list[str] = []
+    misapplied: dict[str, str] = {}
     for entry in entries:
-        stored_name = existing_by_key.get(key(entry.original_name))
-        if stored_name is None:
-            continue
-        stored_path = _existing_entry_path(private_notes, stored_name)
-        if stored_path is None:
-            continue
-        colliding.add(entry.original_name)
         resolution = resolutions.get(entry.original_name)
-        if resolution is not None:
-            if resolution == RESOLUTION_SAME:
-                skipped.add(entry.original_name)
+        stored_name = existing_by_key.get(key(entry.original_name))
+        stored_path = None if stored_name is None else _existing_entry_path(private_notes, stored_name)
+        if stored_path is None:
+            if resolution is not None:
+                misapplied[entry.original_name] = "同名の既存項目が無い"
             continue
         stored_text = _frontmatter.decode_entry_text(stored_path.read_bytes())
         normalized = _frontmatter.normalize_newlines(entry.raw_text)
         if stored_text in (normalized, _inbox_content(normalized)):
+            if resolution is not None:
+                misapplied[entry.original_name] = "既存項目と保存内容が一致し、指定なしで同じ項目として省く"
             skipped.add(entry.original_name)
-        elif _same_origin(entry.frontmatter, _frontmatter.parse_frontmatter(stored_text)):
+        elif not _same_origin(entry.frontmatter, _frontmatter.parse_frontmatter(stored_text)):
+            if resolution is not None:
+                misapplied[entry.original_name] = "既存項目と対象・種類・作成元が違い、指定なしで別の項目として再採番する"
+        elif resolution == RESOLUTION_SAME:
+            skipped.add(entry.original_name)
+        elif resolution is None:
             unresolved.append(f"{entry.original_name}（既存: {entry_state_of(stored_path, stored_text)}）")
-    if stray := sorted(set(resolutions) - colliding):
+    input_names = {entry.original_name for entry in entries}
+    misapplied |= {name: "入力に同名の見出しが無い" for name in resolutions if name not in input_names}
+    if misapplied:
         raise WebInputError(
-            f"同名の既存項目と衝突しない名前へ解消を指定しています: {'、'.join(stray)}",
-            next_action="`--batch-same`・`--batch-distinct`には、入力のうち同名の既存項目がある見出しのファイル名だけを指定する",
+            "解消の指定を受け付けない名前があります: "
+            + "、".join(f"{name}（{reason}）" for name, reason in sorted(misapplied.items())),
+            next_action=(
+                "`--batch-same`・`--batch-distinct`には、同名の既存項目と対象・種類・作成元が一致し"
+                "内容が違うとして拒否された見出しのファイル名だけを指定する"
+            ),
         )
     if unresolved:
         raise WebInputError(
@@ -310,7 +318,7 @@ def _has_inline_value(inline: str) -> bool:
     return bool(split.group("scalar").strip())
 
 
-def _rewrite_depends_on(entry: BatchEntry, renames: dict[str, str]) -> str:
+def _rewrite_depends_on(entry: BatchEntry, renames: dict[str, str], *, case_sensitive: bool) -> str:
     """再採番された元ファイル名を参照する`depends_on`要素行だけを差し替える。
 
     差し替えはfrontmatter内の`depends_on`ブロック（行頭`depends_on:`行と直後に続く
@@ -321,11 +329,13 @@ def _rewrite_depends_on(entry: BatchEntry, renames: dict[str, str]) -> str:
     一意に特定できない要素行は`WebInputError`で拒否する。
     見出し行末尾のYAMLコメントは値と見なさず、後続の要素行をブロックとして受理する。
     """
+    key = functools.partial(_wi_filenames.comparison_key, case_sensitive=case_sensitive)
+    renames_by_key = {key(original): saved for original, saved in renames.items()}
     raw_dependencies = entry.frontmatter.get("depends_on")
     dependencies: list[typing.Any] = raw_dependencies if isinstance(raw_dependencies, list) else []
-    renamed = [value for value in dependencies if isinstance(value, str) and value in renames]
+    renamed = [value for value in dependencies if isinstance(value, str) and key(value) in renames_by_key]
     if not renamed:
-        if isinstance(raw_dependencies, str) and raw_dependencies in renames:
+        if isinstance(raw_dependencies, str) and key(raw_dependencies) in renames_by_key:
             raise WebInputError(
                 f"depends_onがブロック形式シーケンスではないため読み替えできません: {entry.original_name}",
                 next_action=_DEPENDS_ON_BLOCK_NEXT_ACTION,
@@ -364,7 +374,7 @@ def _rewrite_depends_on(entry: BatchEntry, renames: dict[str, str]) -> str:
             next_action=_DEPENDS_ON_BLOCK_NEXT_ACTION,
         )
     for (index, indent, value), dependency in zip(elements, dependencies, strict=True):
-        if not isinstance(dependency, str) or dependency not in renames:
+        if not isinstance(dependency, str) or key(dependency) not in renames_by_key:
             continue
         split = _DEPENDS_ON_VALUE_RE.fullmatch(value)
         assert split is not None
@@ -374,7 +384,7 @@ def _rewrite_depends_on(entry: BatchEntry, renames: dict[str, str]) -> str:
                 next_action=f"depends_onの要素行から行末のコメントを除き、{_DEPENDS_ON_BLOCK_NEXT_ACTION}",
             )
 
-        lines[index] = f"{indent}- {renames[dependency]}{split.group('trailing')}"
+        lines[index] = f"{indent}- {renames_by_key[key(dependency)]}{split.group('trailing')}"
     return "\n".join(lines)
 
 
@@ -509,7 +519,10 @@ def _save_batch_entries(
         )
         renames = {original: saved for original, saved in assignments.items() if original != saved}
         contents = [
-            (assignments[entry.original_name], _frontmatter.normalize_newlines(_rewrite_depends_on(entry, renames)))
+            (
+                assignments[entry.original_name],
+                _frontmatter.normalize_newlines(_rewrite_depends_on(entry, renames, case_sensitive=case_sensitive)),
+            )
             for entry in imported
         ]
         for filename, content in contents:
