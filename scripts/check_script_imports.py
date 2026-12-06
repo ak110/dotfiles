@@ -78,6 +78,42 @@ _AGENT_TOOLKIT_ROOT_MODULES = frozenset(
     {"hook.py", "atk.py", "agents_server_mcp.py", "wait_ci.py", "__init__.py", "conftest.py"}
 )
 
+
+@dataclasses.dataclass(frozen=True)
+class _ImportBoundary:
+    """`importers`から`internals`への静的importを、`allowed_edges`の既存の辺を除いて失敗にする境界。
+
+    境界の選び方と解消順は`docs/development/design-packages-layout.md`「境界をまたぐ依存の検査と段階計画」が示す。
+    pyfltr: allow-comment
+    """
+
+    name: str
+    importers: tuple[str, ...]
+    internals: tuple[str, ...]
+    public_entry: str
+    allowed_edges: tuple[tuple[str, str], ...]
+
+
+_IMPORT_BOUNDARIES: tuple[_ImportBoundary, ...] = (
+    _ImportBoundary(
+        name="レビュー表CLIの内部",
+        importers=("agent_toolkit._agents_server", "agent_toolkit._hooks"),
+        internals=(
+            "agent_toolkit._atk.review_table",
+            "agent_toolkit._atk.review_table_cli",
+            "agent_toolkit._atk.review_table_format",
+        ),
+        public_entry="レビュー表の入力検査と書式を切り出す`agent_toolkit._review`",
+        allowed_edges=(
+            (
+                "agent-toolkit/agent_toolkit/_agents_server/launch_requests_continuation.py",
+                "agent_toolkit._atk.review_table",
+            ),
+            ("agent-toolkit/agent_toolkit/_agents_server/launch_requests_inputs.py", "agent_toolkit._atk.review_table"),
+        ),
+    ),
+)
+
 # PEP 723インラインメタデータブロックの抽出パターン（公式仕様のリファレンス実装に準拠）。
 _PEP723_BLOCK_RE = re.compile(r"(?m)^# /// (?P<type>[A-Za-z0-9-]+)$\s(?P<content>(?:^#(?:| .*)$\s)+)^# ///$")
 
@@ -728,6 +764,56 @@ def _check_project_scripts() -> list[str]:
     return problems
 
 
+def _static_import_names(tree: ast.Module) -> set[str]:
+    names: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            names.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and not node.level and node.module:
+            names.add(node.module)
+            names.update(f"{node.module}.{alias.name}" for alias in node.names if alias.name != "*")
+    return names
+
+
+def _module_of(path: pathlib.Path, package_root: pathlib.Path) -> str:
+    parts = path.relative_to(package_root.parent).with_suffix("").parts
+    return ".".join(parts[:-1] if parts[-1] == "__init__" else parts)
+
+
+def _within(name: str, prefixes: tuple[str, ...]) -> str | None:
+    return next((prefix for prefix in prefixes if name == prefix or name.startswith(f"{prefix}.")), None)
+
+
+def _check_import_boundaries(boundaries: tuple[_ImportBoundary, ...] | None = None) -> list[str]:
+    package_root = _REPO_ROOT / "agent-toolkit/agent_toolkit"
+    problems: list[str] = []
+    for boundary in _IMPORT_BOUNDARIES if boundaries is None else boundaries:
+        observed: set[tuple[str, str]] = set()
+        for path in sorted(package_root.rglob("*.py")):
+            if "__pycache__" in path.parts or path.name.endswith("_test.py") or path.name == "conftest.py":
+                continue
+            if _within(_module_of(path, package_root), boundary.importers) is None:
+                continue
+            tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+            for name in _static_import_names(tree):
+                internal = _within(name, boundary.internals)
+                if internal is not None:
+                    observed.add((_display_path(path).as_posix(), internal))
+        allowed = set(boundary.allowed_edges)
+        problems.extend(
+            f"{importer}: 境界「{boundary.name}」の内部`{internal}`を新たにimportしている。"
+            f"次の操作: 正式な呼び出し先（{boundary.public_entry}）を使う。"
+            "公開入口に無い処理が要るなら公開入口へ移してから使う"
+            for importer, internal in sorted(observed - allowed)
+        )
+        problems.extend(
+            f"scripts/check_script_imports.py: 境界「{boundary.name}」の許容辺`{importer}` -> `{internal}`が現物に無い。"
+            "次の操作: 解消した辺を`_IMPORT_BOUNDARIES`の`allowed_edges`から除く"
+            for importer, internal in sorted(allowed - observed)
+        )
+    return problems
+
+
 def main() -> int:
     problems = (
         _check_script_directories()
@@ -736,6 +822,7 @@ def main() -> int:
         + _check_agent_toolkit_root_modules()
         + _check_agent_toolkit_sources()
         + _check_project_modules_have_no_pep723()
+        + _check_import_boundaries()
     )
     for problem in problems:
         print(f"error: {problem}", file=sys.stderr)
