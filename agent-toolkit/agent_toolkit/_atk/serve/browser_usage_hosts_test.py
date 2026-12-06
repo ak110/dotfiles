@@ -293,7 +293,7 @@ async def test_account_settings_are_edited_in_the_account_section_and_saved_to_t
     assert await details.locator("summary").evaluate("node => getComputedStyle(node, '::before').content") == '"▾"'
     await expect(details.locator(".account-settings-values")).not_to_be_visible()
     waits = details.get_by_label("利用上限での待機", exact=True).locator("option")
-    await expect(waits).to_have_text(["待たない（次の候補へ進む）", "5時間枠の上限だけ待つ", "週次枠も含めて常に待つ"])
+    await expect(waits).to_have_text(["待たずに次の候補へ進む", "5時間枠の上限だけ待つ", "週次枠も含めて常に待つ"])
     guard = details.locator("form").filter(has=page.get_by_label("週次枠の保護", exact=True))
     await expect(guard).to_contain_text("既定値")
     await expect(guard).to_contain_text("新規Claudeサブスク委譲を止めるか")
@@ -407,3 +407,34 @@ async def test_usage_sections_explain_that_nothing_is_observed_yet(
     await expect(section).to_contain_text("利用枠をまだ観測していません。")
     await expect(section.locator("details.account-settings")).to_have_count(0)
     await expect(page.locator("#usage-content .metric-section").filter(has_text="Codex")).to_have_count(0)
+
+
+@pytest.mark.parametrize("width", [1280, 390, 320])
+async def test_account_setting_selects_show_every_option_without_clipping(
+    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch, width: int
+) -> None:
+    _observe_local(time.time())
+    _serve_local_only(monkeypatch)
+    page = screen_harness.page
+    await page.set_viewport_size({"width": width, "height": 900})
+    await page.goto(screen_harness.base_url + "/usage")
+    for name in ("Claude（browser-test）", "Codex（browser-test"):
+        section = page.locator("#usage-content .metric-section").filter(has_text=name)
+        await _open_account_settings(section)
+        clipped = await section.locator("details.account-settings").evaluate(
+            """node => {
+              const canvas = document.createElement("canvas").getContext("2d");
+              const clipped = [];
+              for (const select of node.querySelectorAll("select")) {
+                const style = getComputedStyle(select);
+                canvas.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+                const room = select.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - 24;
+                for (const option of select.options) {
+                  if (canvas.measureText(option.text).width > room) clipped.push(option.text);
+                }
+              }
+              return clipped;
+            }"""
+        )
+        assert clipped == []
+        await _shot(page, f"usage-account-selects-{width}-{name[:5]}")

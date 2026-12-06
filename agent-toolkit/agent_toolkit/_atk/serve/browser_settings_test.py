@@ -824,3 +824,45 @@ async def test_closed_items_are_one_line_and_descriptions_are_hidden(
     await expect(item.locator("summary .settings-current-values")).to_be_hidden()
     await expect(item.locator("summary .settings-row-label")).to_be_visible()
     await _screenshot(page, f"settings-item-open-{width}")
+
+
+@pytest.mark.parametrize("width", [1280, 320])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_account_badge_keeps_setting_names_whole_on_narrow_screens(
+    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, width: int
+) -> None:
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "config"))
+    table = {"claude:mail-a": {key: "true" for key in ("claude_worker_quota_guard",)}}
+    table["claude:mail-a"]["claude_usage_limit_wait"] = "always"
+    config.save_mutable_settings({"account_settings": json.dumps(table)})
+    page = screen_harness.page
+    await page.set_viewport_size({"width": width, "height": 900})
+    await page.goto(screen_harness.base_url + "/settings")
+    if width == 320:
+        await page.get_by_label("分類", exact=True).select_option("usage")
+    else:
+        await page.get_by_role("navigation", name="設定の分類").get_by_text("利用枠", exact=True).click()
+    for key in ("claude_worker_quota_guard", "claude_usage_limit_wait"):
+        summary = page.locator(f'[data-setting="{key}"] > summary')
+        await playwright.async_api.expect(summary.locator(".settings-account-badge")).to_be_visible()
+        measured = await summary.evaluate(
+            """node => {
+              const name = node.querySelector(".settings-row-label").getBoundingClientRect();
+              const badge = node.querySelector(".settings-account-badge").getBoundingClientRect();
+              const lineHeight = parseFloat(getComputedStyle(node.querySelector(".settings-row-label")).lineHeight);
+              const row = node.getBoundingClientRect();
+              return {
+                lines: Math.round(name.height / lineHeight),
+                share: name.width / row.width,
+                below: badge.top >= name.bottom - 1,
+                right: badge.right <= row.right + 0.5,
+              };
+            }"""
+        )
+        assert measured["lines"] <= 2, measured
+        assert measured["right"]
+        if width == 320:
+            assert measured["share"] > 0.6, measured
+            assert measured["below"]
+    await _screenshot(page, f"settings-account-badge-{width}")
