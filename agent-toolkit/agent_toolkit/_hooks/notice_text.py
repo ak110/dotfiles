@@ -52,6 +52,20 @@ VERIFICATION_FAILURE_OBSERVED = NoticeText(
     "検証・CIの失敗を観測した。",
     "失敗の診断を確かめ、`agent-basics:bugfix`の適用条件に従って対処してください。",
 )
+ROOT_CAUSE_BUGFIX_NOT_STARTED = NoticeText(
+    "`## 原因分析`を書く前に、この文脈で`agent-basics:bugfix`の起動を確認できない。",
+    "`agent-basics:bugfix`を起動し、その手順で原因と類似見直しの範囲を確かめてから原因分析を書いてください。",
+)
+CORRECTION_BUGFIX_NOT_STARTED = NoticeText(
+    "`分類:`に是正を含む応答の後、直近のユーザー発話以降に`agent-basics:bugfix`の起動を確認できない。",
+    "処置を進める前に`agent-basics:bugfix`を起動し、その手順で是正の原因を診断してください。",
+)
+INTAKE_REQUEST_NOT_STARTED = NoticeText(
+    "作業`add-awi-by-user`の起動入力にURLがあるが、`agent-toolkit:intake-request`の起動を確認できないまま"
+    "`atk wi add`を実行しようとしている。",
+    "`agent-toolkit:intake-request`を起動し、外部資料の主張を既存の仕組みと品質・費用・時間で比べて方針を組んでから"
+    "保存してください。",
+)
 
 # タスク起動と発話  # pyfltr: allow-comment
 VERIFICATION_NOTICE_BODY = (

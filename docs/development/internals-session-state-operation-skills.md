@@ -6,7 +6,21 @@
 
 `pretooluse/operation_skills.py`の`written_paths`は、終了工程の成果作業とWI受付の編集境界の観測で共有する。
 `is_verification_operation`は検証・CIの実際の失敗を観測する対象を選ぶ。
-`full_reads.py`の全文取得の判定は退避出力の回収とレビュー返却の受領で共有し、スキル起動の台帳は持たない。
+`full_reads.py`の全文取得の判定は退避出力の回収、レビュー返却の受領、スキルの`SKILL.md`の読取による起動の観測で共有する。
+
+- `operation_skills_observed`: `agent-basics:bugfix`と`agent-toolkit:intake-request`の起動を、主体とスキルごとに最後の1件だけ保持する。
+  PostToolUseが`Skill`（REPLの`tools.Skill`は`tool_use_id`が`repl_`の内側の呼び出しとして届く）と、`SKILL.md`の現在の全文を返した読取（Codexなど）を記録する。
+  値は起動時点の直近のユーザー発話の`uuid`（Claude Codeのメインだけ）とセッション記録の長さ（バイト）で、是正の後か作業の起動の後かの判定に使う。
+  SessionStartの`clear`・`compact`で主体ごとに消し、`## 原因分析`の案内（`bugfix-root-cause`）を次の文脈で1回出せるようにする。
+- `skill_launch_notices`: `skill_launch_advisor.py`が案内済みの対象を保持する。
+  `correction`は是正の案内を出した直近のユーザー発話の`uuid`、`intake`は案内を出した`add-awi-by-user`の起動（`named_work_origin`と起動入力）である。
+  PreToolUseとStopで同じ値を使い、同じ発話・起動へ2回目を出さない。
+  是正の案内はPreToolUseの度にセッション記録の末尾1MiBを読むため、JSONの解析の前に「分類」と「是正」のバイト列で対象を限定する。
+  Codexは対象外とした（2026年12月6日の確認）。
+  Codexで応答本文を受け取るhookはStopの`last_assistant_message`だけで、CodexのStopは`hookSpecificOutput`を受理せず（[Stopの監査記録](audit-records-hooks-lifecycle.md)）、`stop.py`はCodexの非遮断の通知をユーザー向けの`systemMessage`へ回している。
+  モデルへ届けるには`decision: "block"`で継続させるしかなく、遮断しない案内という要件と合わない。
+  ツール呼び出しの間の応答本文はPreToolUseの入力に含まれない。
+  原因分析の記述の案内と`add-awi-by-user`の案内は、Codexでも同じ判定で出す。
 
 - `verification_bugfix`: 検証・CIの実失敗を観測した主体ごとに、最後の失敗のtool_use_idと案内待ちの印を保持する。
   PostToolUseが失敗を記録し、次のPreToolUseで案内待ちを排他消費して一度だけ原因分析を促す。
@@ -19,6 +33,8 @@
   - 作業の名指し: `named_work`はユーザーの明示の起動（`/atk-mode <作業>`か`/<作業>`）だけで上書きし、エージェントによる対象スキルの起動（`implement`の手順が使う`add-awi-by-user`など）では変えない。
     `implement`の保留解除の後の完了報告の案内（`implement_completion.py`）、WI受付の編集境界の通知（`intake_edit.py`）、完了報告の後の自動終了の要求（`completion_exit_gate.py`）が使う。
     `named_work_origin`は`named_work`を記録した時点の記録のパスと長さ（バイト）を保持し、完了報告の後の自動終了の要求（`completion_exit_gate.py`）が、名指しした作業がその後に完了報告で終わったかを確かめる起点に使う。
+    `named_work_input`は名指しした起動入力の`inputs`の参照で、`skill_launch_advisor.py`が起動入力のURLの有無を確かめる。
+    圧縮しても参照先の入力を残す。
   - 成果作業: 成功した対象スキルの開始、自身のリポジトリ編集、計画・WIの保存、commit・pushを`deliverables`へ記録する。
   - 作業の対象: 観測したリポジトリのルートを`repositories`へ、成功した編集の相対パスを`edits`へ記録する。
     Gitの`-C`、シェルの移動先と静的に確定した書込先を使い、所属不明は`null`で保持する。

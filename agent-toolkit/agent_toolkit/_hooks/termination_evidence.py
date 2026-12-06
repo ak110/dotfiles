@@ -19,6 +19,7 @@ lazy from agent_toolkit._hooks.termination_evidence_operations import (
     published_git_operations,
 )
 lazy from agent_toolkit._hooks.termination_evidence_state import (
+    NAMED_WORK_INPUT_KEY,
     NAMED_WORK_KEY,
     NAMED_WORK_ORIGIN_KEY,
     STATE_KEY,
@@ -83,6 +84,7 @@ def observe_user(payload_text: str, *, named_work: str | None = None) -> None:
         _store_input(data, reference, prompt, human=human, offset=offset)
         if human and named_work is not None:
             data[NAMED_WORK_KEY] = named_work
+            data[NAMED_WORK_INPUT_KEY] = data["last_human_input"]
             path = payload.get("transcript_path")
             if isinstance(path, str) and path:
                 data[NAMED_WORK_ORIGIN_KEY] = {"transcript_path": path, "offset": offset}
