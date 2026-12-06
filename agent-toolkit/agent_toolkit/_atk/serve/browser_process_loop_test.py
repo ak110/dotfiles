@@ -1,16 +1,19 @@
 import json
 import os
 import pathlib
+from types import SimpleNamespace
 
 import playwright.async_api
 import pytest
 
+from agent_toolkit._atk.loop import judgment
+from agent_toolkit._atk.serve import process_loop_status
 from agent_toolkit._atk.serve.browser_support_test import (  # noqa: F401  # pylint: disable=unused-import
     _browser_app,
     _browser_fixture,
     _serve,
 )
-from agent_toolkit._common import state_paths
+from agent_toolkit._common import state_paths, usage_forecast
 from agent_toolkit._common.process_identity import ProcessIdentity
 
 pytestmark = [pytest.mark.browser]
@@ -172,3 +175,201 @@ async def test_stopped_supervisor_shows_start_command(
         await expect(stopped).to_be_visible()
         await expect(stopped.locator("code")).to_have_text("atk wi process-loop run")
         assert await page.title() == "統括 - atk serve"
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_automated_rows_are_closed_on_load_and_refresh(
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write_orchestrators(tmp_path, monkeypatch, running=True)
+    record = tmp_path / "claude" / "projects" / "-orchestrator" / f"{_SESSIONS[-1]}.jsonl"
+
+    def append(text: str) -> None:
+        with record.open("a", encoding="utf-8") as stream:
+            stream.write(json.dumps({"type": "user", "message": {"content": text}}, ensure_ascii=False) + "\n")
+
+    append("<system-reminder>フックの本文</system-reminder>")
+    expect = playwright.async_api.expect
+    async with _serve(_app(tmp_path), browser) as (_context, page, port):
+        await page.clock.install()
+        await page.goto(f"http://127.0.0.1:{port}/process-loop")
+        transcript = page.locator("#process-loop-transcript")
+        hook = transcript.locator(".kind-injected").filter(has_text="フックの本文")
+        await expect(hook.locator("pre")).to_be_hidden()
+        await expect(transcript.locator(".kind-assistant").last.locator(".event-markdown")).to_be_visible()
+        await hook.locator("summary").click()
+        await expect(hook.locator("pre")).to_be_visible()
+        append("[監督から 00:05]\n伝言の本文")
+        await page.clock.fast_forward(11_000)
+        wake = transcript.locator(".kind-injected").filter(has_text="伝言の本文")
+        await expect(wake).to_be_attached()
+        await expect(wake.locator("pre")).to_be_hidden()
+        await wake.locator("summary").click()
+        await expect(wake.locator("pre")).to_be_visible()
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_status_updates_at_boundary_without_new_utterances(
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    texts = _write_orchestrators(tmp_path, monkeypatch, running=True)
+    supervisor = tmp_path / "state" / "agent-toolkit" / "process-loop" / "supervisor"
+    at = 1_796_562_000
+    now = at + 1799
+    run_times: list[float] = []
+    lanes = {"lane-1"}
+    monkeypatch.setattr(process_loop_status, "clock", lambda: now)
+    monkeypatch.setattr(judgment, "lanes", lambda _owner: frozenset(lanes))
+
+    def readings(*, now: float):
+        window = {"observed_at": now, "resets_at": now + 60}
+        return (window, usage_forecast.Forecast("sufficient", percent=40)), (
+            window,
+            usage_forecast.Forecast("sufficient", percent=99),
+        )
+
+    monkeypatch.setattr(process_loop_status.claude_quota_guard, "observed_pacing", readings)
+    resolve = process_loop_status.config.resolve_mutable_setting
+    monkeypatch.setattr(
+        process_loop_status.config,
+        "resolve_mutable_setting",
+        lambda key: "true" if key == "claude_worker_quota_guard" else resolve(key),
+    )
+    monkeypatch.setattr(
+        process_loop_status.config, "parse_unresolved_model_candidates", lambda _stage: [("claude", "sonnet", "medium")]
+    )
+    monkeypatch.setattr(process_loop_status.codex_connection, "provider_entries", lambda _role: ())
+    claude = process_loop_status.claude_connection
+    monkeypatch.setattr(claude, "managed", lambda: True)
+    monkeypatch.setattr(claude, "isolation_env_files", tuple)
+    monkeypatch.setattr(claude, "subscription_available", lambda *_args, **_kwargs: True)
+    monkeypatch.setattr(claude, "_api_env_file", lambda kind: ("fixture", None) if kind == "payg" else (None, None))
+
+    def budget(_engine: str) -> SimpleNamespace:
+        return SimpleNamespace(allowed=now < at + 1800, budget_usd=10.0, used_usd=10.0)
+
+    monkeypatch.setattr(claude.config_resolution, "payg_budget_status", budget)
+    monkeypatch.setattr(claude, "payg_budget_status", budget)
+    monkeypatch.setattr(process_loop_status.status_resources, "queue_pressure", lambda _now: (2, 6, 12))
+    monkeypatch.setattr(process_loop_status.status_resources, "load_pressure", lambda: (5.0, 2))
+    state_file = supervisor / "state.json"
+    state = json.loads(state_file.read_text(encoding="utf-8"))
+    state["orchestrator"] = _SESSIONS[-1]
+    state["orchestrators"][0]["started_at"] = at - 10
+    state["orchestrators"][1].update(predecessor=_SESSIONS[0], started_at=at - 5)
+    state_file.write_text(json.dumps(state), encoding="utf-8")
+    judgment.update(supervisor, _SESSIONS[-1], "lane_reason", "対象が重なる")
+    judgment.update(supervisor, _SESSIONS[-1], "action", "ユーザー判断が必要")
+
+    def history(_notes: pathlib.Path, stamp: float, *, observations: bool = False):
+        if observations:
+            return {}, {"waiting.md": at}
+        run_times.append(stamp)
+        return {"new.md": at - 1, "another.md": at + 1}, {"adopted.md": at - 3601}
+
+    monkeypatch.setattr(process_loop_status, "_history", history)
+    records = [
+        dict(filename="waiting.md", kind="awi", state="inbox", ready=True, answered=None, awaiting_observation=True),
+        dict(
+            filename="incoming.md",
+            kind="awi",
+            state="hold",
+            ready=False,
+            answered=None,
+            awaiting_observation=False,
+            merge_branch=True,
+        ),
+        dict(filename="question.md", kind="uwi", state="inbox", ready=False, answered=False, awaiting_observation=False),
+    ]
+    monkeypatch.setattr(process_loop_status, "_queue", lambda _ops: records)
+    expect = playwright.async_api.expect
+    async with _serve(_app(tmp_path), browser) as (_context, page, port):
+        await page.clock.install()
+        url = f"http://127.0.0.1:{port}/process-loop"
+        await page.goto(url)
+        status = page.locator("#process-loop-status")
+        await expect(status).to_contain_text("採用 0件、統合済み（観測待ち） 1件、新規 1件、交代 1件")
+        await expect(status).to_contain_text("採用 1件、統合済み（観測待ち） 1件、新規 1件、交代 1件")
+        await expect(status).to_contain_text("処理可能 1件、回答待ちのUWI 1件")
+        await expect(status).to_contain_text("ready 0件、保留 1件、処理中 0件")
+        await expect(status).to_contain_text("対象が重なる")
+        await expect(status).to_contain_text("現在のレーン構成")
+        await expect(status).to_contain_text("停止：5時間枠のペース保護")
+        await expect(status).to_contain_text("Claude・予算内の従量課金")
+        await expect(status).not_to_contain_text("Claude・サブスクリプション")
+        await expect(status).to_contain_text("1本")
+        await expect(status).to_contain_text("6件（2枠、最長 12秒）")
+        await expect(status).to_contain_text("5.00（2コア）")
+        await expect(status).to_contain_text("残りが減らない：未確認")
+        await expect(status).to_contain_text("ユーザー判断が必要")
+        await expect(page.locator("#process-loop-transcript > .event").last).to_contain_text(texts[-1])
+
+        await page.reload()
+        await expect(status).to_contain_text("ユーザー判断が必要")
+        assert run_times == [at]
+        value_before = await status.locator("dd").first.inner_text()
+        judgment.update(supervisor, _SESSIONS[-1], "action", "")
+        lanes.add("lane-2")
+        now = at + 1800
+        await page.clock.fast_forward(11_000)
+        await expect(status.locator("dd").first).not_to_have_text(value_before)
+        await expect(status).to_contain_text("採用 0件、統合済み（観測待ち） 0件、新規 1件、交代 0件")
+        await expect(status).to_contain_text("古い記録")
+        await expect(status).not_to_contain_text("Claude・予算内の従量課金")
+        await expect(status).not_to_contain_text("ユーザー判断が必要")
+        assert run_times == [at, at + 1800]
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_status_distinguishes_absence_from_unavailable_input(
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write_orchestrators(tmp_path, monkeypatch, running=True)
+    supervisor = tmp_path / "state" / "agent-toolkit" / "process-loop" / "supervisor"
+    start = 1_796_562_000
+    now = start
+    records: list[dict[str, object]] | None = []
+
+    def history(_notes: pathlib.Path, _now: float, *, observations: bool = False):
+        return ({}, {}) if records is not None else None
+
+    monkeypatch.setattr(process_loop_status, "clock", lambda: now)
+    monkeypatch.setattr(process_loop_status, "_history", history)
+    monkeypatch.setattr(process_loop_status, "_queue", lambda _ops: records)
+    monkeypatch.setattr(process_loop_status, "_usage", lambda _now: {"Claude": False, "Codex": False})
+    monkeypatch.setattr(process_loop_status, "_alternatives", lambda _usage, _now: {})
+    monkeypatch.setattr(process_loop_status, "_orchestrator_stopped", lambda *_args: False)
+    monkeypatch.setattr(judgment, "lanes", lambda _owner: frozenset())
+    monkeypatch.setattr(process_loop_status.status_resources, "queue_pressure", lambda _now: (2, 0, 0))
+    monkeypatch.setattr(process_loop_status.status_resources, "load_pressure", lambda: (0.0, 2))
+    expect = playwright.async_api.expect
+    async with _serve(_app(tmp_path), browser) as (_context, page, port):
+        await page.clock.install()
+        await page.goto(f"http://127.0.0.1:{port}/process-loop")
+        status = page.locator("#process-loop-status")
+        actions = status.locator("dd").last
+        await expect(status).to_contain_text("処理可能 0件")
+        await expect(status).to_contain_text("記録なし")
+        await expect(status).to_contain_text("0本")
+        await expect(actions).to_have_text("なし")
+
+        (supervisor / "judgment.json").write_text("{broken", encoding="utf-8")
+        now = start + 1800
+        await page.clock.fast_forward(11_000)
+        await expect(actions).to_have_text("統括の判断：未確認")
+        (supervisor / "judgment.json").write_text("{}", encoding="utf-8")
+        records = [dict(kind="awi", ready=True, answered=None)]
+        now = start + 3600
+        await page.clock.fast_forward(11_000)
+        await expect(actions).to_have_text("残りが減らない")
+
+        records = []
+        now = start + 5400
+        await page.clock.fast_forward(11_000)
+        await expect(actions).to_have_text("なし")
+
+        records = None
+        now = start + 7200
+        await page.clock.fast_forward(11_000)
+        await expect(status).to_contain_text("採用 未確認、統合済み（観測待ち） 未確認、新規 未確認")
+        await expect(actions).to_contain_text("残りが減らない：未確認")

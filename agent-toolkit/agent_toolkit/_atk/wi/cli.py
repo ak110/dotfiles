@@ -291,6 +291,7 @@ def dispatch(
             "run": _loop_cli.cmd_run,
             "status": _process_loop_status,
             "tell": lambda: _loop_cli.cmd_tell(args),
+            "judgment": lambda: _loop_cli.cmd_judgment(args),
             "handoff": lambda: _loop_cli.cmd_handoff(args),
             "exec": lambda: _loop_cli.cmd_exec(args),
             "stop": _loop_cli.cmd_stop,

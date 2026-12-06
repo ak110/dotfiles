@@ -159,11 +159,7 @@ def _utterances(engine: str, line: bytes) -> list[dict[str, typing.Any]]:
     if not isinstance(record, dict):
         return []
     events = session_record_format.record_events(engine, [record])
-    return [
-        event.to_json()
-        for event in events
-        if event.text and (event.kind in {"user", "assistant"} or (event.kind == "injected" and event.initial_work))
-    ]
+    return [event.to_json() for event in events if event.text and event.kind in {"user", "assistant", "injected"}]
 
 
 def register(
