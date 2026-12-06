@@ -18,9 +18,7 @@ description: >
 各担当が読む資料は次のとおりである。
 
 - レビュー担当として起動されたら、`agent-toolkit:exec-review/references/exec-review.md`の手順で要求と実物を照合して返す。
-  期待の決め方、判定行と指摘の記録、返却前の処理がそこにあるため。
 - 指摘かCI失敗を直す担当は、着手前に`agent-toolkit:exec-review/references/review-fix.md`を読む。
-  採否の記録、履歴の統合、返却の形式がそこにあるため。
 
 ## 起動
 
@@ -35,7 +33,6 @@ description: >
    対象WIの`担当モデル.実行レビュー担当`がユーザー由来なら、その値を`model_type`と比較用の入力`担当モデル`へ渡し、WIごとに違えばレビューを分ける。
    指定がある場合は`model_override=user_instruction`を渡す。
 3. 単一計画の初回でない起動は、起動方法ごとの次の資料を読んでから入力を決める。
-   起動方法ごとに渡す入力と表の引き継ぎ方が違うため。
    - 内部の群は`agent-toolkit:exec-review/references/exec-review-launch-groups.md`を読む。
    - 複数の計画は`agent-toolkit:exec-review/references/exec-review-launch-plans.md`を読む。
    - `CI記録`だけの基準は`agent-toolkit:exec-review/references/exec-review-launch-ci.md`を読む。
@@ -68,6 +65,7 @@ description: >
    手順2の指定がある場合は`model_type`と`model_override`を`extra_params`の外に置く。
    通知を変えた差分では、検証記録の最終の配送本文の保存先と入力・ホスト・生成元とそのリビジョンを渡し、レビュー担当が全文を開けることを確かめる（ソースのリテラルや合格の総数で代用しない）。
 7. 画面表示の変更があれば、実装の返却の`同種の既存画面`を渡し、役割`usability-review`でユーザビリティレビュー担当も並行して起動する。
+   画面以外の公開インターフェース（CLI、MCPツール、スキルの起動入力、ライブラリの公開API）の新設・変更では、役割`usage-trial`の委譲元向け役割文書で要否を決めて起動・受領する。
    文章成果物の読者別探索は、役割`reader-fit-review`の委譲元向け役割文書にある直接確認の条件、起動単位、入力に従う。
 8. 起動の後もレーンは同じ作業ツリーで別の修正を続けてよい（検証の場所はレビュー担当が決める）。
    渡すWIと、計画の`related_wis`を合わせて対象WI集合と呼び、これが空でないかユーザーの発話に由来する要求がある時は返却に条件別判定行が出る。
