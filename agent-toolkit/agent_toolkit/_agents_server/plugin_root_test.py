@@ -9,6 +9,7 @@ import typing
 
 import pytest
 
+from agent_toolkit import atk
 from agent_toolkit._agents_server import plugin_root, service_forward
 from agent_toolkit._atk import managed_temp
 from agent_toolkit._common import plugin_environment, plugin_root_leases, state_paths
@@ -62,13 +63,51 @@ def test_released_root_is_reused_and_kept_until_expiry(tmp_path, monkeypatch):
     plugin_root.release_stable_plugin_root(first)
     assert (first / "content.py").is_file()
     now = datetime.datetime.now(datetime.UTC)
-    assert not managed_temp.sweep_managed_temp(now=now + datetime.timedelta(days=managed_temp.MAX_AGE_DAYS - 1)).deleted
-    assert (
-        first.parent
-        in managed_temp.sweep_managed_temp(now=now + datetime.timedelta(days=managed_temp.MAX_AGE_DAYS + 1)).deleted
-    )
+    assert not managed_temp.sweep_managed_temp(now=now + datetime.timedelta(hours=23), force=True).deleted
+    assert first.parent in managed_temp.sweep_managed_temp(now=now + datetime.timedelta(hours=25), force=True).deleted
     plugin_root_leases.sweep_plugin_root_records()
     assert not list((state_paths.state_dir() / "plugin-root-leases").glob("*.json"))
+
+
+def _age_tree(area: pathlib.Path, seconds_ago: float) -> None:
+    stamp = datetime.datetime.now(datetime.UTC).timestamp() - seconds_ago
+    for path in [*area.rglob("*"), area]:
+        os.utime(path, (stamp, stamp), follow_symlinks=False)
+
+
+@pytest.mark.parametrize("used", [True, False])
+def test_cli_launch_from_copy_counts_as_last_use(tmp_path, monkeypatch, used):
+    source = _source(tmp_path)
+    monkeypatch.setattr(plugin_root_leases.psutil, "process_iter", lambda: [])
+    copy = plugin_root.resolve_stable_plugin_root(source, independent=True)
+    plugin_root.release_stable_plugin_root(copy)
+    _age_tree(copy.parent, 2 * 24 * 60 * 60)
+    if used:
+        atk.mark_plugin_copy_use(copy)
+    deleted = managed_temp.sweep_managed_temp(now=datetime.datetime.now(datetime.UTC), force=True).deleted
+    assert (copy.parent in deleted) is not used
+    assert copy.is_dir() is used
+
+
+def test_cli_entry_marks_the_copy_it_runs_from(tmp_path, monkeypatch):
+    source = _source(tmp_path)
+    monkeypatch.setattr(plugin_root_leases.psutil, "process_iter", lambda: [])
+    copy = plugin_root.resolve_stable_plugin_root(source, independent=True)
+    marker = copy.parent / plugin_root_leases.SHARED_PLUGIN_ROOT_MARKER
+    os.utime(marker, (0, 0))
+    monkeypatch.setattr(atk, "__file__", str(copy / "agent_toolkit" / "atk.py"))
+    monkeypatch.setattr(atk, "main", lambda: None)
+    with pytest.raises(SystemExit):
+        atk._run_cli()  # noqa: SLF001  # pylint: disable=protected-access
+    assert marker.stat().st_mtime > 0
+
+
+def test_cli_launch_outside_copy_does_not_touch_anything(tmp_path):
+    source = _source(tmp_path)
+    before = sorted(path.stat().st_mtime_ns for path in source.parent.rglob("*"))
+    atk.mark_plugin_copy_use(source)
+    assert sorted(path.stat().st_mtime_ns for path in source.parent.rglob("*")) == before
+    assert not (source.parent / plugin_root_leases.SHARED_PLUGIN_ROOT_MARKER).exists()
 
 
 def test_checkout_resolution_does_not_write_capability_record(tmp_path):

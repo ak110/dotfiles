@@ -26,7 +26,7 @@ import psutil
 from agent_toolkit._atk.managed_temp import creation, git_cleanup, legacy_state, paths, permissions, resources, trial_registry
 from agent_toolkit._atk.managed_temp.cleanup_times import CleanupTimes, update_time
 from agent_toolkit._atk.managed_temp.errors import ManagedTempError, ManagedTempPermissionError
-from agent_toolkit._atk.managed_temp.removal import plugin_root_in_use, remove_tree
+from agent_toolkit._atk.managed_temp.removal import PLUGIN_ROOT_PREFIX, plugin_root_in_use, remove_tree
 from agent_toolkit._atk.managed_temp.sweep_lock import persistent_lock_path, sweep_access
 from agent_toolkit._common import (
     plugin_root_leases,
@@ -881,6 +881,7 @@ def _daily_sweep(
 ) -> None:
     references = functools.cache(resources.process_references)
     recorded_sessions = functools.cache(_recorded_sessions)
+    plugin_root_cutoff_ns = max(cutoff_ns, now_ns - paths.PLUGIN_ROOT_MAX_AGE_SECONDS * _NANOSECONDS_PER_SECOND)
 
     for child in _sweep_entries(temp_root, state_root):
         try:
@@ -915,7 +916,7 @@ def _daily_sweep(
                 state_root,
                 child,
                 metadata,
-                cutoff_ns,
+                plugin_root_cutoff_ns if child.name.startswith(PLUGIN_ROOT_PREFIX) else cutoff_ns,
                 now_ns,
                 protected_sessions,
                 times,

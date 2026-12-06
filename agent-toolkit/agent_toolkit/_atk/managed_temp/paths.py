@@ -15,6 +15,8 @@ from agent_toolkit._common import state_paths as _state_paths
 MAX_AGE_DAYS = 7
 """一時root直下の対象を自動削除するまでの日数。配下を含む最終更新からの経過で判定する。"""
 
+PLUGIN_ROOT_MAX_AGE_SECONDS = 24 * 60 * 60
+
 LEGACY_MARKER_NAME = ".agent-toolkit-managed-temp.json"
 """領域の内側へ書かれていた管理情報のファイル名。旧形式を使うプロセスとの混在期間の判定にだけ読む。"""
 
