@@ -1,4 +1,7 @@
-"""`atk wi process-loop`の監督の操作（`run`・`status`・`tell`・`handoff`・`exec`・`stop`）。  pyfltr: allow-comment"""
+"""`atk wi process-loop`の監督の操作。  pyfltr: allow-comment
+
+`run`・`status`・`tell`・`handoff`・`exec`・`judgment`・`periodic-done`・`stop`を扱う。
+"""
 
 from __future__ import annotations
 
@@ -10,7 +13,7 @@ import subprocess
 import time
 
 from agent_toolkit._atk import outcome
-from agent_toolkit._atk.loop import children, judgment, runner, service
+from agent_toolkit._atk.loop import children, judgment, periodic, runner, service
 from agent_toolkit._common import delegated_session
 from agent_toolkit._common.atomic_file import atomic_write
 
@@ -167,4 +170,17 @@ def cmd_judgment(args: argparse.Namespace) -> int:
         raise ValueError("判断の本文を指定するか、--clearで記録を取り消す")
     judgment.update(runner.root(), _own_session(), args.field.replace("-", "_"), text)
     outcome.report_success("判断の記録を更新した")
+    return 0
+
+
+def build_periodic_done_parser(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "jobs", nargs="+", choices=periodic.KEYS, metavar="JOB", help=f"済ませた定期の仕事（{'・'.join(periodic.KEYS)}）"
+    )
+
+
+def cmd_periodic_done(args: argparse.Namespace) -> int:
+    """統括が済ませた定期の仕事を記録する。監督はこの時刻から次の期日を数える。  pyfltr: allow-comment"""
+    periodic.record(runner.root(), _own_session(), list(args.jobs))
+    outcome.report_success(f"定期の仕事の実施を記録した（{'・'.join(args.jobs)}）。次の期日は今から30分後")
     return 0

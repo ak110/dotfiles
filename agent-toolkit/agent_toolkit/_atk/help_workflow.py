@@ -194,12 +194,12 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     },
     "atk wi process-loop": {
         "summary": "process-loopの監督を起動し、稼働を照会し、統括へ伝える",
-        "description": "process-loopの監督を起動し、稼働を照会し、統括へ伝える。\n\n目的: LLMの統括セッションを監督が起動・起こし・交代・停止し、WI処理を常駐して進める。\n利用場面: 監督を起動するとき（run）、稼働を確かめるとき（status）、/interveneから統括へ伝えるとき（tell）、統括が交代を求めるとき（handoff）、統括がatkの操作を監督の会話IDで行うとき（exec）、止めるとき（stop）。\n対象と出力: 各サブコマンドを参照する。\n前提: 同じOSアカウントの状態ディレクトリ`process-loop/supervisor/`を使う。\n復元・後始末: 各サブコマンドを参照する。",
+        "description": "process-loopの監督を起動し、稼働を照会し、統括へ伝える。\n\n目的: LLMの統括セッションを監督が起動・起こし・交代・停止し、WI処理を常駐して進める。\n利用場面: 監督を起動するとき（run）、稼働を確かめるとき（status）、/interveneから統括へ伝えるとき（tell）、統括が交代を求めるとき（handoff）、統括がatkの操作を監督の会話IDで行うとき（exec）、統括が判断を記録するとき（judgment）、統括が定期の仕事の実施を記録するとき（periodic-done）、止めるとき（stop）。\n対象と出力: 各サブコマンドを参照する。\n前提: 同じOSアカウントの状態ディレクトリ`process-loop/supervisor/`を使う。\n復元・後始末: 各サブコマンドを参照する。",
         "epilog": "実行例:\n\n  atk wi process-loop run\n  atk wi process-loop status",
     },
     "atk wi process-loop run": {
         "summary": "process-loopの監督を前景で起動する",
-        "description": "process-loopの監督を前景で起動する。\n\n目的: 統括セッションを起動し、担当のturn終了などの契機で起こし、交代と停止を行う。\n利用場面: WI処理を常駐して進めるとき。\n対象と出力: 状態ディレクトリの`process-loop/supervisor/`に`run.lock`、稼働の記録`runner.json`、配送の読み位置と統括の会話IDの記録`state.json`（歴代の統括の一覧を含む）を書く。統括をagents_serverの委譲先として起動し、担当と統括のturn終了・`tell`の伝言・リリースの便の締切・30分の無変化を、統括のturnの区切りで1通にまとめて送る。統括が止まった時、`handoff`で交代を求めた時、配布物が更新された時、コンテキスト使用量が上限を超えた時は後任を起動する。配布物の世代が変わったら自分を起動し直す。`stop`か、統括が1時間に3回止まった時に終了コード0で終わる。\nLinuxでは設定`process_loop_service`を`true`にすると（`atk config set process_loop_service true`か`atk serve`の設定画面）、systemdのユーザーサービス`atk-process-loop.service`として常駐し、異常終了とPCの再起動の後も自動で起動する。\n前提: 同じOSアカウントで1つだけ動く。2つ目の起動は稼働中のPIDを示して終了コード0で戻る。\n復元・後始末: 終了時に`run.lock`を放す。",
+        "description": "process-loopの監督を前景で起動する。\n\n目的: 統括セッションを起動し、担当のturn終了などの契機で起こし、交代と停止を行う。\n利用場面: WI処理を常駐して進めるとき。\n対象と出力: 状態ディレクトリの`process-loop/supervisor/`に`run.lock`、稼働の記録`runner.json`、配送の読み位置と統括の会話IDの記録`state.json`（歴代の統括の一覧を含む）を書く。統括をagents_serverの委譲先として起動し、担当と統括のturn終了・`tell`の伝言・リリースの便の締切・定期の仕事（自ホストのdotfilesの更新、CI失敗とIssue・PRの確認、公開待ちと放置されたレーンの点検、キューの再判定）の期日を、統括のturnの区切りで1通にまとめて送る。定期の仕事の期日は、統括が`periodic-done`で記録した前回の実施から30分で、記録が無ければ次の起こしでまた渡す。統括が止まった時、`handoff`で交代を求めた時、配布物が更新された時、コンテキスト使用量が上限を超えた時は後任を起動する。配布物の世代が変わったら自分を起動し直す。`stop`か、統括が1時間に3回止まった時に終了コード0で終わる。\nLinuxでは設定`process_loop_service`を`true`にすると（`atk config set process_loop_service true`か`atk serve`の設定画面）、systemdのユーザーサービス`atk-process-loop.service`として常駐し、異常終了とPCの再起動の後も自動で起動する。\n前提: 同じOSアカウントで1つだけ動く。2つ目の起動は稼働中のPIDを示して終了コード0で戻る。\n復元・後始末: 終了時に`run.lock`を放す。",
         "epilog": "実行例:\n\n  atk wi process-loop run",
     },
     "atk wi process-loop status": {
@@ -227,6 +227,11 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
         "description": "現在の統括が、レーンを増やさない理由または判断が要る打ち手を記録する。\n\n目的: 統括の判断を統括画面でユーザーが読めるようにする。\n利用場面: 統括がレーンを増やさないと決めたときと、ユーザーの判断が要る打ち手を示すとき。\n対象と出力: process-loopの状態ディレクトリの`judgment.json`の指定した欄を、500文字以内の本文で置き換える。`lane-reason`には記録時点のレーン一覧も残す。\n前提: 現在の統括の会話から実行する。他の会話からは失敗し、記録を変えない。\n復元・後始末: `--clear`で同じ欄の記録を取り消す。",
         "epilog": "実行例:\n\n  atk wi process-loop judgment lane-reason --text '変更範囲が重なる'\n"
         "  atk wi process-loop judgment action --clear",
+    },
+    "atk wi process-loop periodic-done": {
+        "summary": "統括が済ませた定期の仕事を記録する",
+        "description": "現在の統括が、監督から期日として渡された定期の仕事を済ませたことを記録する。\n\n目的: 監督が仕事ごとの前回の実施から次の期日を数え、作業が続く間も定期の仕事を期日どおりに渡せるようにする。\n利用場面: 統括が`dotfiles-update`（自ホストのdotfilesの更新）・`alerts`（CI失敗とIssue・PRの確認）・`publication`（公開待ちと放置されたレーンの点検）・`queue`（キューの再判定）を済ませたとき。\n対象と出力: process-loopの状態ディレクトリの`periodic.json`へ、指定した仕事ごとに今の時刻を書く。監督は次の起こしからこの時刻の30分後まで、その仕事を伝言に入れない。\n前提: 現在の統括の会話から実行する。他の会話からは失敗し、記録を変えない。\n復元・後始末: 不要。記録しなければ監督は次の起こしで同じ仕事を再び渡す。",
+        "epilog": "実行例:\n\n  atk wi process-loop periodic-done alerts\n  atk wi process-loop periodic-done dotfiles-update queue",
     },
     "atk wi process-loop stop": {
         "summary": "process-loopの監督と統括を止める",
