@@ -52,6 +52,7 @@ __all__ = [
     "collect_progress_findings",
     "current_restart",
     "observation_status",
+    "reset_notice",
     "start_status",
     "time_overruns",
     "transfer_status",
@@ -60,6 +61,7 @@ __all__ = [
 
 STATE_KEY = "progress_self_check"
 SOURCE = "progress-self-check"
+_NOTICE_SCOPE = "progress_self_check"
 _RESERVATION_SECONDS = 120
 # 背景の`atk agents wait`は保持期間1hで1740秒（30分の60秒前）に返る。その完了通知で始まるターンを期日に含める。
 _WAIT_RETURN_TOLERANCE_SECONDS = 60
@@ -206,6 +208,22 @@ def claim_notice(payload: dict, *, now: float | None = None, wait_return: bool =
     return text
 
 
+def reset_notice(session_id: str, agent_id: str) -> None:
+    prefix = f"{_NOTICE_SCOPE}|{agent_id}|"
+
+    def forget(state: dict) -> dict | None:
+        notices = state.get("notice_fingerprints")
+        if not isinstance(notices, dict):
+            return None
+        kept = {name: value for name, value in notices.items() if not name.startswith(prefix)}
+        if len(kept) == len(notices):
+            return None
+        state["notice_fingerprints"] = kept
+        return state
+
+    update_state(session_id, forget)
+
+
 def finish_notice(session_id: str, agent_id: str, reservation: str, *, delivered: bool) -> None:
     matched = False
 
@@ -242,7 +260,7 @@ def _render_notice(
     contract = _contract_notice(session_id) if agent_id == MAIN_AGENT_ID else ""
     substance = contract + instruction + PROGRESS_SELF_CHECK_RECORDS + orphans
     identity = f"{current_time}\n{substance}{answered}" if answered else substance
-    with _notice.notice_cycle(session_id, "progress_self_check", agent_id):
+    with _notice.notice_cycle(session_id, _NOTICE_SCOPE, agent_id):
         text = _llm_notice(
             progress_self_check(
                 elapsed=format_elapsed(elapsed) if elapsed >= 0 else None,

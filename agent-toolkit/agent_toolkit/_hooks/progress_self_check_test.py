@@ -173,11 +173,18 @@ def test_notice_waits_for_interval_and_fires_once() -> None:
     next_notice = progress_self_check.claim_notice(payload, now=1000.0 + 2 * _INTERVAL)
     assert next_notice is not None and next_notice.startswith(_OPENING)
     assert len(next_notice) < len(notice)
-    assert "progress-reporting.md" in next_notice
     assert "たった" not in next_notice and "繰り返し読む作業記録" not in next_notice
     assert _entries(sid)["main"]["last_notified_at"] == 1000.0 + _INTERVAL
     notice_module.record_delivery(next_notice)
     assert _entries(sid)["main"]["last_notified_at"] == 1000.0 + 2 * _INTERVAL
+    third_notice = progress_self_check.claim_notice(payload, now=1000.0 + 3 * _INTERVAL)
+    assert third_notice == next_notice
+    notice_module.record_delivery(third_notice)
+
+    # 圧縮で前の全文を失うため、次の期日には手順の所在を含む全文を出し直す。  pyfltr: allow-comment
+    progress_self_check.reset_notice(sid, "main")
+    restored = progress_self_check.claim_notice(payload, now=1000.0 + 4 * _INTERVAL)
+    assert restored is not None and "progress-reporting.md" in restored and "完成条件の根拠と残工程" in restored
 
 
 def test_render_failure_releases_reservation_so_next_hook_can_retry(monkeypatch: pytest.MonkeyPatch) -> None:

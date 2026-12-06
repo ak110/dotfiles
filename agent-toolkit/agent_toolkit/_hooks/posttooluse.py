@@ -512,6 +512,7 @@ def _observe_tool(payload: dict, session_id: str, tool_name: str, tool_input: di
 def main(payload_text: str) -> int:
     begin_delivery()
     notices: list[str] = []
+    self_check_notice: str | None = None
     try:
         payload = json.loads(payload_text)
     except json.JSONDecodeError, ValueError:
@@ -557,8 +558,7 @@ def main(payload_text: str) -> int:
             _persisted_output.observe(payload, session_id, tool_name, tool_input, cwd)
         if language_notice := deferred_language_notice(payload):
             notices.append(language_notice)
-        if (self_check_notice := _progress_self_check.claim_notice(payload)) is not None:
-            notices.append(self_check_notice)
+        self_check_notice = _progress_self_check.claim_notice(payload)
     try:
         termination_evidence.observe_tool(payload_text, after=True)
     except (OSError, ValueError, TypeError, KeyError) as error:
@@ -575,6 +575,9 @@ def main(payload_text: str) -> int:
         new_notices(session if isinstance(session, str) else "", resolve_hook_agent_id(payload), "posttooluse", notices)
     )
     notices = list(dict.fromkeys(text for text in notices if text in fresh))
+    # 点検通知は期日ごとに同じ本文を届けるため、周期の管理に任せて重複の除外から外す。  pyfltr: allow-comment
+    if self_check_notice is not None:
+        notices.append(self_check_notice)
     if notices or updated_output is not None:
         event_name = payload.get("hook_event_name", "PostToolUse")
         if event_name not in {"PostToolUse", "PostToolUseFailure"}:

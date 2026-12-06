@@ -677,6 +677,31 @@ def test_task_completion_notice_has_japanese_automated_boundary(tmp_path: pathli
     assert "この発話を受けた時点で" not in context
 
 
+def test_unchanged_progress_notice_reaches_posttooluse_every_cycle(monkeypatch, capsys):
+    sid = "progress-posttooluse-cycles"
+    opening = '<atk-auto source="progress-self-check" kind="notice">'
+    started_at = 2000000.0
+    contexts = []
+    for minute in (0, 30, 60, 90):
+        monkeypatch.setattr(progress_self_check.time, "time", lambda minute=minute: started_at + minute * 60)
+        payload = {
+            "session_id": sid,
+            "hook_event_name": "PostToolUse",
+            "tool_name": "Read",
+            "tool_input": {},
+            "tool_response": {},
+        }
+        with io.TextIOWrapper(io.BytesIO(json.dumps(payload).encode("utf-8"))) as stdin:
+            monkeypatch.setattr("sys.stdin", stdin)
+            assert hook.main(["posttooluse"]) == 0
+        captured = capsys.readouterr()
+        output = json.loads(captured.out) if captured.out else {}
+        contexts.append(output.get("hookSpecificOutput", {}).get("additionalContext", ""))
+    assert opening not in contexts[0]
+    assert all(opening in context for context in contexts[1:])
+    assert contexts[2] == contexts[3]
+
+
 @pytest.mark.parametrize("host_fields", [{}, {"model": "gpt-test", "turn_id": "turn-test"}], ids=["claude", "codex"])
 def test_progress_notice_keeps_thirty_minute_cycles_during_user_prompts(monkeypatch, capsys, record_property, host_fields):
 

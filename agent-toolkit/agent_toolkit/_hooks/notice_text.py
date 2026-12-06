@@ -24,10 +24,7 @@ PROGRESS_SELF_CHECK_MAIN = (
 PROGRESS_SELF_CHECK_DELEGATED = (
     "取得済みの完成条件の根拠と残工程を照合してください。委譲元の判断が必要な差は直上へ通知してください。"
 )
-PROGRESS_SELF_CHECK_REPEAT = (
-    "定期点検の時刻になった。"
-    "`agent-toolkit:report-to-user/references/progress-reporting.md`「進捗点検」の手順で点検してください。"
-)
+PROGRESS_SELF_CHECK_REPEAT = "同じ手順で進捗を点検してください。"
 PROGRESS_SELF_CHECK_RECORDS = (
     "`agent-toolkit:report-to-user/references/progress-reporting.md`「進捗点検」の手順で、"
     "繰り返し読む作業記録の重複も確かめてください。"
