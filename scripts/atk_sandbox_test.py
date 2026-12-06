@@ -1,6 +1,7 @@
 import json
 import os
 import pathlib
+import stat
 import subprocess
 import sys
 import time
@@ -103,6 +104,17 @@ def test_remaining_processes_detects_only_sandbox_home(tmp_path: pathlib.Path) -
     assert not scratch.exists()
 
 
+def test_cleanup_removes_read_only_files(tmp_path: pathlib.Path) -> None:
+    scratch, _ = _scratch(tmp_path)
+    objects = scratch / "notes-remote.git" / "objects" / "25"
+    objects.mkdir(parents=True)
+    packed = objects / "5b0c7d0b"
+    packed.write_bytes(b"object")
+    packed.chmod(stat.S_IREAD)
+    assert atk_sandbox.cleanup(scratch) == 0
+    assert not scratch.exists()
+
+
 def test_setup_rejects_non_empty_scratch_and_evidence_inside(tmp_path: pathlib.Path) -> None:
     scratch = tmp_path / "scratch"
     (scratch / "left").mkdir(parents=True)
@@ -115,6 +127,8 @@ def test_setup_rejects_non_empty_scratch_and_evidence_inside(tmp_path: pathlib.P
 
 
 @pytest.mark.windows
+# 切り離された裏同期のworkerは試験の子孫から外れるため、残存の検出にはホスト全体の走査が要る。  # pyfltr: allow-comment
+@pytest.mark.real_host
 @pytest.mark.cpu_limit(
     30.0, reason="作業ツリーのatkを隔離環境で準備から実行まで起動する通し試験（依存は共有キャッシュから入れる）。"
 )

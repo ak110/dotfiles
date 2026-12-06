@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from agent_toolkit._common import dotfiles_mode
+from agent_toolkit._common import dotfiles_mode, storage_locations
 
 
 def test_mode_is_persisted_without_losing_other_settings(tmp_path, monkeypatch):
@@ -24,3 +24,8 @@ def test_invalid_mode_leaves_saved_settings_unchanged(value, tmp_path, monkeypat
     with pytest.raises(ValueError):
         dotfiles_mode.select(value)
     assert path.read_text() == '{"dotfiles_mode": "full"}'
+
+
+def test_configuration_path_matches_atk_config_without_importing_the_resolver():
+    # 導入前の素のPythonで動くため解決モジュールを使わず、同じ位置へ解決することだけを確かめる。  # pyfltr: allow-comment
+    assert dotfiles_mode.configuration_path() == storage_locations.config_dir() / "config.json"

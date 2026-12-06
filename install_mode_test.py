@@ -26,7 +26,7 @@ def test_install_entry_persists_and_transmits_mode(mode, shell, tmp_path):
     script.parent.mkdir(parents=True)
     shutil.copy2(ROOT / "agent-toolkit/agent_toolkit/_common/dotfiles_mode.py", script)
     uv = bin_directory / "uv"
-    uv.write_text(f'#!/bin/sh\nshift 6\nexec "{sys.executable}" "$@"\n')
+    uv.write_text(f'#!/bin/sh\nshift 6\nexec "{sys.executable}" -I -S "$@"\n')
     uv.chmod(0o755)
     chezmoi = bin_directory / "chezmoi"
     chezmoi.write_text(

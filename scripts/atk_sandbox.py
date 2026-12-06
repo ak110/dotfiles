@@ -18,9 +18,10 @@ import os
 import pathlib
 import re
 import shutil
+import stat
 import subprocess
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 
 import psutil
 from agent_toolkit._common import host_homes, isolated_environment, process_tree, storage_locations
@@ -290,6 +291,16 @@ def doctor(scratch: pathlib.Path) -> int:
     return 0
 
 
+def _remove_readonly(function: Callable[[str], object], path: str, error: BaseException) -> None:
+    """Windowsで読み取り専用のファイル（Gitのオブジェクトなど）は属性を外して消し直す。  pyfltr: allow-comment"""
+    if isinstance(error, FileNotFoundError):
+        return
+    if not isinstance(error, PermissionError):
+        raise error
+    os.chmod(path, stat.S_IWRITE)
+    function(path)
+
+
 def cleanup(scratch: pathlib.Path) -> int:
     state = _load(scratch)
     if remaining := remaining_processes(scratch):
@@ -297,7 +308,7 @@ def cleanup(scratch: pathlib.Path) -> int:
         for process in remaining:
             print(f"残存PID: {process.pid}", file=sys.stderr)
         return 1
-    shutil.rmtree(scratch)
+    shutil.rmtree(scratch, onexc=_remove_readonly)
     if scratch.exists():
         print(f"失敗: 作業領域が残っている: {scratch}", file=sys.stderr)
         return 1
