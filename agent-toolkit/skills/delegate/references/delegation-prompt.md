@@ -52,9 +52,11 @@
 
 ユーザーが程度の語（「軽微」「十分」など）で示した基準は、解釈で結果が変わるなら対象・主体・時機・除外の形に具体化し、確認の要否はconfirm-with-userスキルで決める。
 
-ホスト組み込みの委譲の本文は、`atk run-script delegation-prompt`（要求JSONは`--help`）が返す`prompt`をそのまま使う。
-`agents_server`の継続は`send_message`で今回の差分だけを渡し、`supplement`を必須入力や認可の代わりにしない。
-終了済みの担当への`send_message`には`previous_result_body: "path"`を指定し、応答の`previous_result`に`agent_message_path`があれば結果を受領する前に全文読む。
+ホスト組み込みの委譲本文は`atk run-script delegation-prompt`の`prompt`をそのまま使う（要求JSONは`--help`）。
+`agents_server`の継続は`send_message`に差分だけを渡す。
+`supplement`で必須入力や認可を代用しない。
+終了済み担当の`send_message`には`previous_result_body: "path"`を指定する。
+`previous_result.agent_message_path`があれば受領前に全文を読む。
 
 ## 引き継ぎ記録先
 
