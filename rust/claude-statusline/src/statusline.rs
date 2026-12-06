@@ -66,7 +66,7 @@ fn render_primary_line(data: &Value, home: Option<&str>) -> String {
         .map(|name| name.replacen(" (1M context)", "[1m]", 1));
     let effort_level = get_nested_str(data, &["effort", "level"]);
     let cwd = get_nested_str(data, &["workspace", "current_dir"]);
-    let ctx_pct = get_nested_number(data, &["context_window", "used_percentage"]);
+    let ctx_pct = context_percentage(data);
     let total_cost = get_nested_number(data, &["cost", "total_cost_usd"]);
     let duration_ms = get_nested_number(data, &["cost", "total_duration_ms"]);
     let five_hour_pct = get_nested_number(data, &["rate_limits", "five_hour", "used_percentage"]);
@@ -104,6 +104,33 @@ fn render_primary_line(data: &Value, home: Option<&str>) -> String {
     }
     segments.extend(tail);
     segments.join(" | ")
+}
+
+const CURRENT_CONTEXT_TOKENS_SINCE: (u64, u64, u64) = (2, 1, 132);
+
+fn context_percentage(data: &Value) -> Option<f64> {
+    let version = parse_version(&get_nested_str(data, &["version"])?)?;
+    if version < CURRENT_CONTEXT_TOKENS_SINCE {
+        return get_nested_number(data, &["context_window", "used_percentage"]);
+    }
+    let window = get_nested(data, &["context_window"])?;
+    crate::render::context_usage_pct(
+        window.get("total_input_tokens"),
+        window.get("context_window_size"),
+    )
+    .filter(|percentage| *percentage > 0.0)
+}
+
+fn parse_version(text: &str) -> Option<(u64, u64, u64)> {
+    let mut parts = text.splitn(3, '.');
+    let major = parts.next()?.parse().ok()?;
+    let minor = parts.next()?.parse().ok()?;
+    let rest = parts.next()?;
+    let digits_end = rest
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(rest.len());
+    let patch = rest[..digits_end].parse().ok()?;
+    Some((major, minor, patch))
 }
 
 fn build_rate_limits_segment(five_hour: Option<f64>, seven_day: Option<f64>) -> Option<String> {
@@ -422,22 +449,73 @@ mod tests {
         assert_eq!(render(data), format!("{BLUE}/tmp/repo{RESET}"));
     }
 
+    fn context_input(version: &str, tokens: Value, window: Value, used: Value) -> Value {
+        serde_json::json!({
+            "version": version,
+            "context_window": {
+                "total_input_tokens": tokens,
+                "context_window_size": window,
+                "used_percentage": used
+            }
+        })
+    }
+
+    fn context_text(percentage: &str, code: &str) -> String {
+        format!("{code}{LABEL_CONTEXT}: {percentage}%{RESET}")
+    }
+
+    #[test]
+    fn context_percentage_uses_model_limit_not_auto_compact_window() {
+        let auto_compact = context_input("2.1.336", 96436.into(), 1000000.into(), 24.into());
+        assert_eq!(render(auto_compact), context_text("10", GREEN));
+        for used in [Value::from(90), Value::from(0), Value::Null] {
+            let data = context_input("2.1.336", 96436.into(), 1000000.into(), used);
+            assert_eq!(render(data), context_text("10", GREEN));
+        }
+        let other_limit = context_input("2.1.336", 96436.into(), 200000.into(), 24.into());
+        assert_eq!(render(other_limit), context_text("48", GREEN));
+    }
+
     #[test]
     fn context_percentage_color_thresholds() {
         let cases = [
-            (0.0, GREEN),
-            (50.0, GREEN),
-            (51.0, YELLOW),
-            (80.0, YELLOW),
-            (81.0, RED),
+            (500000, "50", GREEN),
+            (500001, "50", YELLOW),
+            (800000, "80", YELLOW),
+            (800001, "80", RED),
         ];
-        for (value, expected) in cases {
-            let data = serde_json::json!({"context_window": {"used_percentage": value}});
-            assert_eq!(
-                render(data),
-                format!("{expected}{LABEL_CONTEXT}: {value:.0}%{RESET}")
-            );
+        for (tokens, percentage, expected) in cases {
+            let data = context_input("2.1.337", tokens.into(), 1000000.into(), 1.into());
+            assert_eq!(render(data), context_text(percentage, expected));
         }
+    }
+
+    #[test]
+    fn context_percentage_omitted_when_limit_version_or_usage_unknown() {
+        let cases = [
+            context_input("2.1.336", 96436.into(), Value::Null, 24.into()),
+            context_input("2.1.336", 96436.into(), 0.into(), 24.into()),
+            context_input("2.1.336", 96436.into(), (-1).into(), 24.into()),
+            context_input("2.1.336", 96436.into(), "1000000".into(), 24.into()),
+            context_input("2.1.336", Value::Null, 1000000.into(), 24.into()),
+            context_input("2.1.336", 0.into(), 1000000.into(), Value::Null),
+            context_input("unknown", 96436.into(), 1000000.into(), 24.into()),
+            context_input("2.1", 96436.into(), 1000000.into(), 24.into()),
+            serde_json::json!({"context_window": {"total_input_tokens": 96436, "context_window_size": 1000000, "used_percentage": 24}}),
+        ];
+        for data in cases {
+            assert_eq!(render(data), "");
+        }
+    }
+
+    #[test]
+    fn context_percentage_keeps_used_percentage_before_current_token_counts() {
+        let cumulative = context_input("2.1.131", 5000000.into(), 1000000.into(), 12.into());
+        assert_eq!(render(cumulative), context_text("12", GREEN));
+        let boundary = context_input("2.1.132", 5000000.into(), 10000000.into(), 12.into());
+        assert_eq!(render(boundary), context_text("50", GREEN));
+        let suffixed = context_input("2.1.336-beta", 96436.into(), 1000000.into(), 24.into());
+        assert_eq!(render(suffixed), context_text("10", GREEN));
     }
 
     #[test]
