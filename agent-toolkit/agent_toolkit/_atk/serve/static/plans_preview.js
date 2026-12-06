@@ -19,7 +19,7 @@ export function createPlanPreview({
   // CDNが応答を返さないと読込は完了も失敗もせず、プレビューが描画中のまま戻らない。上限を過ぎたら図の位置へエラーを表示する。 pyfltr: allow-comment
   const MERMAID_LOAD_TIMEOUT_MS = 30000;
   const PREVIEW_LOADING_DELAY_MS = 500;
-  const MISSING_SELECTION_MESSAGE = "選択した処理対象WI一覧は見つかりません。一覧を更新しました。";
+  const MISSING_SELECTION_MESSAGE = "選択した処理対象WI一覧は見つかりません。";
   let previewGeneration = 0;
   let previewLoadingTimer = null;
   let copyStatusTimer = null;
@@ -40,8 +40,8 @@ export function createPlanPreview({
 
   function planTarget(host = selection.host, source = selection.source, path = selection.path) {
     const info = rootInfo(host, source);
-    const root = info?.portable_root || info?.root || "保存元未取得";
-    return path ? `${root}/${path}` : root;
+    const root = info?.portable_root || info?.root || "";
+    return path && root ? `${root}/${path}` : path || root;
   }
 
   function planDiagnostic(reason, browser = false) {

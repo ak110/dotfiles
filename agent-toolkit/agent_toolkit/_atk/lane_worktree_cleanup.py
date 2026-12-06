@@ -9,7 +9,7 @@ import os
 import pathlib
 import re
 import typing
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 
 from agent_toolkit._atk import lane_activity as _lane_activity
 from agent_toolkit._atk import lane_launch_cache, lane_prepare_outputs, lane_retirement
@@ -104,6 +104,72 @@ def _cache_file(root: pathlib.Path, relative: pathlib.Path) -> bool:
     return relative.as_posix() in {"v/cache/nodeids", "v/cache/lastfailed", "v/cache/stepwise"}
 
 
+_TEST_IMPACT_RECORDS = pathlib.Path(".testscope")
+_HEX64 = re.compile(r"[0-9a-f]{64}")
+
+
+def _keys(*keys: str) -> Callable[[object], bool]:
+    return lambda content: isinstance(content, dict) and content.keys() == set(keys)
+
+
+def _strings(content: object) -> typing.TypeIs[list[str]]:
+    return isinstance(content, list) and all(isinstance(item, str) for item in content)
+
+
+_IMPACT_RECORD_FILES: tuple[tuple[str, Callable[[object], bool]], ...] = (
+    ("map.json", _keys("version", "created", "commit", "python", "snap", "deps", "tests", "pkgs", "dur")),
+    ("lastfailed.json", _strings),
+    ("last-selection.json", _keys("changed", "unobserved", "full", "selected")),
+    ("ai-cache.json", _keys("key", "result")),
+    (r"shard-[A-Za-z0-9_]+\.json", _keys("deps", "tests", "dur")),
+    (r"tmp/[A-Za-z0-9_]+/\d+/\d+-\d+\.json", _keys("funcs", "files", "dirs", "pkgs")),
+    ("pyfltr.json", lambda content: _strings(content) and len(content) == 2 and all(map(_HEX64.fullmatch, content))),
+    (
+        "boundary.json",
+        lambda content: isinstance(content, dict) and _keys("version", "nodes")(content) and _strings(content["nodes"]),
+    ),
+    (r"boundary-[A-Za-z0-9_]+\.json", _strings),
+    ("modes.json", lambda content: isinstance(content, dict) and all(isinstance(v, str) for v in content.values())),
+)
+"""`.testscope/`へ書かれる記録の名前とJSONの形。  pyfltr: allow-comment
+
+testscope 0.4.2（plugin.py・_boot/sitecustomize.py）、pyfltr 3.34.3（command/pytest_impact.py）、
+本リポジトリの試験補助（_testing/impact_boundary.py）の実装から写した。pyfltr.lockは空のロックファイルである。
+"""
+
+
+def _raise(error: OSError) -> typing.Never:
+    raise error
+
+
+def _impact_record(path: pathlib.Path, relative: str) -> bool:
+    if relative == "pyfltr.lock":
+        return path.stat().st_size == 0
+    for pattern, valid in _IMPACT_RECORD_FILES:
+        if re.fullmatch(pattern, relative):
+            try:
+                return valid(json.loads(path.read_text(encoding="utf-8")))
+            except UnicodeError, ValueError:
+                return False
+    return False
+
+
+def _test_impact_records(path: pathlib.Path) -> bool:
+    """試験の影響範囲の記録か。testscope・pyfltr・試験補助が書く名前と形のファイルだけから成る時に限る。  pyfltr: allow-comment
+
+    testscopeは置き場をCACHEDIR.TAGで印さないため、書くファイルの名前とJSONの形で同定する。
+    手書きのJSONや他の道具のファイルが1つでもあれば保持する。
+    """
+    for directory, folders, files in path.walk(on_error=_raise):
+        if any((directory / name).is_junction() for name in folders):
+            return False
+        for name in files:
+            file = directory / name
+            if file.is_symlink() or not file.is_file() or not _impact_record(file, file.relative_to(path).as_posix()):
+                return False
+    return True
+
+
 PROJECTION_MANIFEST = pathlib.Path(".agent-toolkit-generated-files.json")
 _HASH_ONLY_ROOTS = frozenset({".hypothesis", "rust/claude-statusline/target", "agent-toolkit/.claude-plugin/types"})
 
@@ -148,12 +214,9 @@ def _hashed_output_blocker(worktree: pathlib.Path, relative: pathlib.Path) -> pa
     if fingerprints is None:
         return relative
 
-    def on_error(error: OSError) -> typing.Never:
-        raise error
-
     pending = set(fingerprints)
     projected_dirs = {parent.as_posix() for name in pending for parent in pathlib.PurePosixPath(name).parents}
-    for directory, folders, files in path.walk(on_error=on_error):
+    for directory, folders, files in path.walk(on_error=_raise):
         for name in (*folders, *files):
             child = directory / name
             key = child.relative_to(path).as_posix()
@@ -180,6 +243,8 @@ def _registered_generated_directory(worktree: pathlib.Path, raw: str) -> bool:
         return not path.parent.is_symlink() and not path.parent.is_junction() and lane_launch_cache.recognized(path)
     if path.is_symlink() or path.is_junction() or not path.is_dir():
         return False
+    if relative == _TEST_IMPACT_RECORDS:
+        return _test_impact_records(path)
     if path.name == "__pycache__":
         return all(child.is_file() and not child.is_symlink() and child.suffix == ".pyc" for child in path.iterdir())
     if path.name in {".pytest_cache", ".ruff_cache"}:
@@ -199,9 +264,6 @@ def _registered_generated_directory(worktree: pathlib.Path, raw: str) -> bool:
     if not recognized:
         return False
 
-    def on_error(error: OSError) -> typing.Never:
-        raise error
-
     is_venv = relative == pathlib.Path(".venv")
     try:
         installed = _recorded_venv_files(path) if is_venv else {}
@@ -214,7 +276,7 @@ def _registered_generated_directory(worktree: pathlib.Path, raw: str) -> bool:
     projected_dirs = {
         parent.as_posix() for relative in fingerprints or () for parent in pathlib.PurePosixPath(relative).parents
     }
-    for directory, folders, files in path.walk(on_error=on_error):
+    for directory, folders, files in path.walk(on_error=_raise):
         if ".git" in {name.casefold() for name in (*folders, *files)}:
             return False
         if any((directory / name).is_junction() for name in folders):

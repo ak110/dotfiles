@@ -33,6 +33,7 @@ def test_week_start_jst_is_monday_midnight() -> None:
 
 def test_check_payg_budget_enforces_limit_unlimited_and_zero(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", lambda _engine, **_kwargs: 25.0)
+    monkeypatch.setattr(payg_budget, "_spend_cache", {})
     within = payg_budget.check_payg_budget("codex", "30")
     assert within.allowed
     assert within.remaining_usd == 5.0

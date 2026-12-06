@@ -110,6 +110,9 @@ def _record_process_use(
     return True
 
 
+_RETAINED = "retained"
+
+
 def _key(path: Path) -> str:
     return hashlib.sha256(os.fsencode(os.path.normcase(os.path.abspath(path)))).hexdigest()
 
@@ -145,7 +148,13 @@ def _lock(path: Path, *, blocking: bool) -> Generator[None]:
 
 
 def register_plugin_root_use(area: Path) -> None:
-    """呼出元のPIDと作成時刻を記録する。呼出元は領域のロックを保持する。"""
+    """呼出元のPIDと作成時刻を記録し、期限の掃引が数える最終使用を更新する。
+
+    呼出元は領域のロックを保持する。 pyfltr: allow-comment
+    """
+    if (area / SHARED_PLUGIN_ROOT_MARKER).is_file():
+        os.utime(area / SHARED_PLUGIN_ROOT_MARKER)
+        retain_from_previous_versions(area)
     try:
         process = psutil.Process()
         record = {
@@ -160,6 +169,16 @@ def register_plugin_root_use(area: Path) -> None:
     temporary = destination.with_suffix(".tmp")
     temporary.write_text(json.dumps(record), encoding="utf-8")
     temporary.replace(destination)
+
+
+def retain_from_previous_versions(area: Path) -> None:
+    """PIDを持たない記録を置き、プロセスの終了や1時間の猶予で回収していた更新前の版に、使用中と判定させる。
+
+    pyfltr: allow-comment
+    """
+    destination = _directory() / f"{_key(area)}-{_RETAINED}.json"
+    if not destination.exists():
+        destination.write_text(json.dumps({"path": str(area)}), encoding="utf-8")
 
 
 def leased_areas() -> set[Path]:
@@ -230,6 +249,10 @@ def sweep_plugin_root_records() -> None:
                     path.unlink(missing_ok=True)
                 continue
             key, separator, pid = path.stem.rpartition("-")
+            if pid == _RETAINED:
+                if not Path(json.loads(path.read_text(encoding="utf-8"))["path"]).exists():
+                    path.unlink(missing_ok=True)
+                continue
             if not separator or len(key) != 64 or any(char not in "0123456789abcdef" for char in key) or not pid.isdecimal():
                 continue
             with _lock(directory / f"{key}.lock", blocking=False):
@@ -280,6 +303,8 @@ def plugin_root_in_use(area: Path) -> bool:
             _usage_details.set(f"未完了または未報告の独立WI受付: {run_path}")
             return True
     for path in _directory().glob(f"{_key(area)}-*.json"):
+        if path.stem.endswith(f"-{_RETAINED}"):
+            continue
         try:
             record = json.loads(path.read_text(encoding="utf-8"))
             if (

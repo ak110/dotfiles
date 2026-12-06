@@ -4,16 +4,18 @@ from __future__ import annotations
 
 # テストでは共有状態とバックエンドの内部境界も直接検証する。
 # pylint: disable=protected-access
+import datetime
 import json
 import pathlib
+import shutil
 from typing import Any
 
 import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
-from agent_toolkit._agents_server import launch_requests, mcp_tools, session_handoff, state
+from agent_toolkit._agents_server import launch_requests, mcp_tools, plugin_root, session_handoff, state
 from agent_toolkit._atk import managed_temp, review_table, review_table_format
-from agent_toolkit._common import delegated_session
+from agent_toolkit._common import delegated_session, plugin_root_leases
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX
 from agent_toolkit._testing.agents_server_mcp_tools_support import _start_exec_review_session, _write_review_plan
 from agent_toolkit._testing.agents_server_support import (
@@ -607,3 +609,35 @@ async def test_repair_request_checks_saved_comparison_before_delivery(
         assert str(table) in delivery_payload(backend.prompts[-1])
         await mcp_tools.mcp.call_tool("start", recovery)
         assert str(table) in delivery_payload(backend.prompts[-1])
+
+
+@pytest.mark.asyncio
+async def test_launch_plugin_root_outlives_server_generation_until_expiry(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    source = tmp_path / "checkout"
+    for name in (".claude-plugin", "skills"):
+        shutil.copytree(pathlib.Path(plugin_root.__file__).resolve().parents[2] / name, source / name)
+    launch_root = plugin_root.resolve_stable_plugin_root(source, independent=True)
+    monkeypatch.setattr(plugin_root, "SERVER_PLUGIN_ROOT", launch_root)
+    monkeypatch.setattr(plugin_root_leases.psutil, "process_iter", lambda: [])
+    _recording_candidates(monkeypatch)
+    async with _manager_with_fake("codex") as (manager, backend):
+        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        worktree = tmp_path / "worktree"
+        worktree.mkdir()
+        started = await mcp_tools.start(
+            str(worktree), subagent_md_path="exec", extra_params=_observed_input_params("exec.subagent.md", worktree)
+        )
+        session = manager.sessions[started["session_id"]]
+        assert str(launch_root) in session.prompt.splitlines()[0]
+
+        plugin_root.release_stable_plugin_root(launch_root)
+        expiry = datetime.datetime.now(datetime.UTC) + datetime.timedelta(days=managed_temp.MAX_AGE_DAYS)
+        assert not managed_temp.sweep_managed_temp(now=expiry - datetime.timedelta(days=1)).deleted
+        _complete(session, message="完了")
+        response = await mcp_tools.send_message(session.session_id, instruction="統合許可", supplement="承認HEAD: " + "a" * 40)
+        assert response["delivery"] in ("reply_started", "steered")
+        assert delivery_payload(backend.prompts[-1]).startswith("統合許可")
+
+        assert launch_root.parent in managed_temp.sweep_managed_temp(now=expiry + datetime.timedelta(days=1)).deleted

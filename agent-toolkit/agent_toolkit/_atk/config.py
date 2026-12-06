@@ -458,6 +458,7 @@ def settings_snapshot(home: pathlib.Path) -> dict[str, Any]:
         "usage": config_usage.cli_windows(windows),
         "can_observe_usage": True,
         "reset_editor": config_usage.reset_editor_snapshot(windows, usage["history"], state),
+        "usage_display": config_usage.usage_display_snapshot(usage, state),
         "model_order_policy": config_usage.MODEL_ORDER_POLICY,
     }
 
@@ -481,6 +482,9 @@ def update_settings(payload: dict[str, Any]) -> None:
         if name not in _config_settings.ENGINE_ORDERS:
             raise ValueError("登録済みのエンジン順を選んでください")
         save_mutable_settings(_config_settings.engine_order_models(name, _current_model_values(strict=True)))
+        return
+    if action == "claude-reset-right":
+        config_usage.update_claude_reset_right(payload)
         return
     if action == "repo":
         operation = operation_text(payload, "operation")

@@ -22,8 +22,16 @@ import typing
 from agent_toolkit._atk import config_repositories, config_settings, lane_integration_input, orchestrator
 from agent_toolkit._atk.loop import children
 from agent_toolkit._atk.loop import model as m
-from agent_toolkit._atk.wi import background_sync, layout, lease, listing, priority, process_loop_release, uwi_scan
-from agent_toolkit._atk.wi.constants import WI_STATE_INBOX, WI_STATE_PROCESSING, WI_TYPE_AWI, WI_TYPE_UWI
+from agent_toolkit._atk.wi import background_sync, entries, layout, lease, listing, priority, process_loop_release, uwi_scan
+from agent_toolkit._atk.wi.constants import (
+    WI_STATE_ADOPTED,
+    WI_STATE_HOLD,
+    WI_STATE_INBOX,
+    WI_STATE_PROCESSING,
+    WI_STATE_REJECTED,
+    WI_TYPE_AWI,
+    WI_TYPE_UWI,
+)
 from agent_toolkit._atk.wi.entry_text import parse_frontmatter
 from agent_toolkit._atk.wi.formatters import body_summary, parse_source
 from agent_toolkit._atk.wi.priority import priority_of
@@ -388,6 +396,18 @@ def read_queue() -> m.QueueSnapshot:
             )
     unique = {(row.repo, row.file): row for row in rows}
     return m.QueueSnapshot(rows=tuple(sorted(unique.values(), key=lambda row: row.file)), problems=tuple(problems))
+
+
+def settled_states(names: typing.Collection[str]) -> dict[str, str]:
+    """キューを離れたWI（保留・採用・却下）の状態。読めない時と見つからないWIは含めない。  pyfltr: allow-comment"""
+    notes = uwi_scan.private_notes_root()
+    if notes is None or not names:
+        return {}
+    states = (WI_STATE_HOLD, WI_STATE_ADOPTED, WI_STATE_REJECTED)
+    try:
+        return {path.name: state for path, _r, _t, state, _k in entries.iter_entries(notes, states, None) if path.name in names}
+    except _ERRORS:
+        return {}
 
 
 def _owner(metadata: dict) -> str | None:

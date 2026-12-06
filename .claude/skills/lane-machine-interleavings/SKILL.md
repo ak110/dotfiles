@@ -1,5 +1,5 @@
 ---
-verified-digest: 0021002c7ccf05681cd210852a6ef001610232d59d06b675b48e88b5f1347ef3
+verified-digest: 012891f626edc0d4eaeedf889d4da2bf64e8fd85e651d362a86d526223d2d144
 name: lane-machine-interleavings
 user-invocable: false
 description: >
@@ -49,13 +49,14 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_MACHINE_INTERLEAVINGS=all uv run 
 | 外部の出来事（非決定の選択肢） | 実際のコード |
 | --- | --- |
 | 所有登録の作成: 作成、作成の後に統括の停止、返らない（`held`、後で返る）、登録を保存した後の準備の失敗（`prepare_failed`、登録は準備未完了のまま残る） | `lanes._create`、`atk lane create`、所有登録（`lane_records.session_directory`）の照合 |
+| 統合済みレーンの回収: 回収、回収の判定で資源を保持（`retained`、終了1） | `lanes._delete`、`atk lane delete --lane` |
 | 新規起動: started、pending、unknown（担当あり・なし）、refused | `launches.ensure`、`atk agents start-submit`・`start-status` |
 | 引き継ぎ: started、pending、unknown（後任の候補あり・なし）、failed | `launches.handoff`、要求ID`handoff-<前任>`の`start-submit`と記録。同期の`start`は統括を待たせるので`blocking`とする |
 | 起動中の記録の確定と、起動待ちの期限（`LAUNCH_WAIT_SECONDS`）の経過 | `lane_rules._pending` |
 | 配送: 受理、受理済みで結果不明、未受理で結果不明、未配送 | `lanes._send`、`send_message`の`delivery_id` |
 | 停止: `kill`で終了、`kill`の後も稼働中、中断の受理の後も返らない（`held`、担当の終了を待ち続ける） | `lanes._stop`（稼働中なら失敗として次の周期で止め直す）。`held`はレーンの仕事として残り、その間も他のレーンの操作、担当の報告、ユーザーの要求を列挙する。後で返る時（`returns`）は、受け付けた時のレーンで同じ操作を実行し直して結果を仕事に残し、畳み込み（`harvest`）は別の出来事にする |
 | 統括の停止（各作用の外部の効果の後、結果の記録の前） | 同じ`lane_op`の再実行 |
-| 担当の報告（plan_ready、integration_ready、integrated、blocked） | `LaneReported` |
+| 担当の報告（plan_ready、integration_ready、integrated、blocked）。integratedを報告した担当はWIを採用済みにし、WIはキューを離れる | `LaneReported`、`observe.settled_states`（`World.settled`） |
 | 担当の報告の無いturnの終了（待機記録にcompletedの行）と会話の消失（行は残らない） | `sessions.ended`の読み位置、`sessions.gone`、`held_ends` |
 | runnerが待機記録を読み位置から読む周期と、会話の状態を照会する周期 | `runner._lanes` |
 | 判断（accept・abandon、retry・ask_user・abandon_lane）とユーザーの再開・打ち切り・一時停止 | `JudgmentFinished`、`RequestReceived` |
@@ -74,7 +75,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_MACHINE_INTERLEAVINGS=all uv run 
 | 性質 | 破れた時の害 |
 | --- | --- |
 | `one-job`: レーンの仕事が返ってから周期が畳み込むまで、そのレーンの次の操作を受け付けない | 同じ操作が結果の反映前に二度実行される（作用の通知も同じ実行器で二度送られる） |
-| `keep-record`: 資源を残して回収したレーンの番号は、所有登録が残る間予約される | 次のレーンが同じ番号を取り、前のレーンの所有登録と作業ツリーを自分のものとして引き取る |
+| `keep-record`: 閉じたレーンの番号は、所有登録が残る間予約される（統合済みで回収だけを保持したレーンも含む） | 次のレーンが同じ番号を取り、前のレーンの所有登録と作業ツリーを自分のものとして引き取る |
 | `start-prepared`: 担当は所有登録の準備が終わったレーンでだけ起動する | 準備に失敗した作業ツリーで担当が作業を始める |
 | `one-id`: 同じ担当への同じ論理の指示（実装開始、同じHEADの統合許可）は1つの配送IDだけ | 統合許可が重なり、担当が同じ統合を2回行う |
 | `one-permit`: 同じリポジトリで統合許可を受けたか受けた可能性がある担当のレーンは1つ | 2つの担当が同じ統合先へ並行して書く |
@@ -83,18 +84,21 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_MACHINE_INTERLEAVINGS=all uv run 
 | `pause`: ユーザーが一時停止したレーンは、ユーザーの再開か打ち切りまで一時停止の上申にとどまる | ユーザーの一時停止が黙って解ける |
 | `pause-reply`: 一時停止の成功の応答は、そのレーンの担当が動いている間に書かない | ユーザーが止まったと信じた担当が作業ツリーへ書き続ける |
 | `pause-stopped`: 一時停止のレーンで、停止を確かめた後か、停止の操作もユーザーへの上申も無い時に、動く担当が残らない | 止めたはずの後任が作業ツリーへ書き続ける |
+| `judged-once`: 同じレーンが同じ相で同じ原因・同じ詳細（対象と操作）の障害に止まった時、相が変わるまで判断へ上申するのは1回だけ（判断の失敗による再判断は除く） | 判断が状態を変えられない失敗へ再試行や回収のやり直しを選び続け、レーンが閉じないまま判断を繰り返す |
 | `progress`: 各レーンに、統括の操作か、判断・上申・一時停止・担当・サービスの次の出来事がある | レーンが誰にも動かされずに止まる |
 | `blocking`: レーンの操作は起動の確定や同期の起動を待たない | そのレーンの仕事が終わらず、打ち切りと後任の起動が届かない |
 
 ## 陰性対照
 
 `CONTROLS`は、修正を戻すように実物の関数の源を書き換えて差し替え、検査が該当の性質で落ちることを確かめる（`_mutate`）。
+反例に2つの修正の取り消しが要る対照は、`ALSO`に併せて戻す書き換えを持つ。
 書き換え元が無ければ試験が誤りとして止まるので、対象の関数を変えたら対照も直す。
 
 | 対照 | 戻す修正 | 落ちる性質 |
 | --- | --- | --- |
 | `key-released-before-harvest` | 仕事が終わった時点で鍵を空ける（`jobs.Jobs._run`） | `one-job` |
 | `registration-only-from-create` | 所有登録の照合を作成の結果にだけ添える（`lanes.execute`） | `keep-record` |
+| `integrated-retention-released` | 統合済みで回収を保持したレーンを、番号を予約せずに閉じる（`lane_rules._close`） | `keep-record` |
 | `unprepared-registration-starts` | 準備未完了の登録も起動の条件にする（`lane_rules.lane_op`） | `start-prepared` |
 | `unknown-candidate` | 起動の結果不明で後任の候補を止めず、候補の無い不明も無視する | `pause-reply` |
 | `resume-reissues-permit` | 再開で届いた統合許可を別IDで作り直す | `one-id` |
@@ -109,7 +113,8 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_MACHINE_INTERLEAVINGS=all uv run 
 | `escalated-end-dropped` | 上申中のturnの終了で続行を持ち越さない | `progress` |
 | `blocking-handoff-start` | 引き継ぎを同期の`start`で行う | `blocking` |
 | `pause-reply-before-stop` | 一時停止の処置を停止の確認の前に成功として応答する | `pause-reply` |
-| `paused-stop-failure-judged` | 一時停止中の停止の失敗を判断へ回し、判断の再試行で一時停止を解く | `pause` |
+| `paused-stop-failure-judged` | 一時停止中の停止の失敗を判断へ回し、判断の再試行で一時停止を解く（`Work.stall`の一時停止の上申も併せて戻す） | `pause` |
+| `stall-judged-again` | 判断の処置の後の同じ止まり方を再び判断へ回す（`Work.stall`）。担当が採用済みのWIを処置済みと認めない回収（`lanes._disposition`）も併せて戻す | `judged-once` |
 
 ## 欠陥と検証の誤りの区別
 

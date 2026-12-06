@@ -94,6 +94,10 @@ def lane_op_finished(work: Work, body: m.LaneOpFinished) -> None:
         return
     # 起動中の記録を待つ期限は、その操作が起動中以外の結果で終わったら数え直す。  # pyfltr: allow-comment
     lane = lane.model_copy(update={"launch_pending_since": None})
+    if body.outcome == "retained" and isinstance(op, m.FinishLane):
+        # 統合済みで資源だけが残った。判断は資源を消せないので上申せず閉じ、回収はrunnerが再試行する。  # pyfltr: allow-comment
+        _close(work, lane, op, cleanup=body.detail)
+        return
     if body.outcome == "ok":
         _lane_op_ok(work, lane, op, body.detail)
         return
@@ -198,29 +202,36 @@ def _lane_op_ok(work: Work, lane: m.Lane, op: m.LaneOp, detail: str) -> None:
             detail = f"{lane.lane_id}の担当の終了を確かめた。resume_laneで{lane.resume_phase}から再開する"
             work.lane_settled(lane.lane_id, ok=True, detail=detail, kind="pause_lane")
     else:
-        closed = m.ClosedLane(
-            lane_id=lane.lane_id,
-            repo=lane.repo,
-            wis=lane.wis,
-            outcome=op.outcome,
-            at=work.now,
-            created_at=lane.created_at,
-            integration_wait=lane.integration_wait,
+        _close(work, lane, op, found=detail)
+
+
+def _close(work: Work, lane: m.Lane, op: m.FinishLane, cleanup: str | None = None, found: str = "") -> None:
+    """レーンを閉じる。資源を残したレーンは所有登録が消えるまで番号を予約する。  pyfltr: allow-comment"""
+    closed = m.ClosedLane(
+        lane_id=lane.lane_id,
+        repo=lane.repo,
+        wis=lane.wis,
+        outcome=op.outcome,
+        at=work.now,
+        created_at=lane.created_at,
+        integration_wait=lane.integration_wait,
+    )
+    retained = dict(work.state.retained)
+    if (op.outcome != "adopted" or cleanup is not None) and lane.record_path is not None:
+        retained[lane.lane_id] = m.RetainedLane(
+            lane_id=lane.lane_id, uid=lane.uid, record_path=lane.record_path, at=work.now, cleanup=cleanup
         )
-        retained = dict(work.state.retained)
-        if op.outcome != "adopted" and lane.record_path is not None:
-            retained[lane.lane_id] = m.RetainedLane(
-                lane_id=lane.lane_id, uid=lane.uid, record_path=lane.record_path, at=work.now
-            )
-        work.update(
-            lanes={key: value for key, value in work.state.lanes.items() if key != lane.lane_id},
-            closed_lanes=(*work.state.closed_lanes, closed)[-RECENT:],
-            retained=retained,
-        )
-        # 回収の終わりを待つのは打ち切りと、回収の途中で止まったレーンの再開だけである。  # pyfltr: allow-comment
-        done = "資源を回収した" if op.outcome == "adopted" else "WIを受付へ戻した（成果を残すため資源は保持）"
-        work.lane_settled(lane.lane_id, ok=True, detail=f"{lane.lane_id}の担当を止め、{done}")
-        work.maybe_select()
+    work.update(
+        lanes={key: value for key, value in work.state.lanes.items() if key != lane.lane_id},
+        closed_lanes=(*work.state.closed_lanes, closed)[-RECENT:],
+        retained=retained,
+    )
+    # 回収の終わりを待つのは打ち切りと、回収の途中で止まったレーンの再開だけである。  # pyfltr: allow-comment
+    done = found[:400] or "WIの所在を確かめた（成果を残すため資源は保持）"
+    if op.outcome == "adopted":
+        done = "資源を回収した" if cleanup is None else f"統合済み。資源の回収は保持し、後で再試行する: {cleanup[:200]}"
+    work.lane_settled(lane.lane_id, ok=True, detail=f"{lane.lane_id}の担当を止め、{done}")
+    work.maybe_select()
 
 
 def lane_session(work: Work, body: m.LaneSessionEnded) -> None:

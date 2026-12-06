@@ -16,10 +16,11 @@ import typing
 
 import pytest
 
-from agent_toolkit._atk.loop import children, lanes, observe, runner
+from agent_toolkit._atk.loop import children, lanes, machine, observe, reports, runner
 from agent_toolkit._atk.loop import model as m
 from agent_toolkit._atk.loop import store as loop_store
 from agent_toolkit._testing.lane_agents_support import Agents
+from agent_toolkit._testing.wi_entry_files import write_awi
 
 NOW = 1_800_000_000.0
 HEAD = "a" * 40
@@ -187,6 +188,33 @@ def test_returning_wis_fails_when_the_queue_cannot_confirm(monkeypatch, rows: di
     assert _run(m.FinishLane(outcome="returned", **T), _closing("w.md"))[0] == "failed"
 
 
+@pytest.mark.parametrize("settled", ["adopted", "rejected", "hold"])
+def test_returning_accepts_a_wi_the_worker_settled_with_its_integration(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, settled: str
+) -> None:
+    """euryaleの試走: 担当が統合とともに採用したWIを、打ち切りの回収が処置先不明として失敗し続けた。  pyfltr: allow-comment
+
+    WIは実物のprivate-notesの配置で終了状態にあり、キューには無い。返却はキューに残るWIだけに行う。
+    """
+    notes = tmp_path / "private-notes"
+    write_awi(notes, "20261130-182214-001.md", state=settled)
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    queue = Queue(monkeypatch, {"b.md": HELD})
+    result, detail = _run(m.FinishLane(outcome="returned", **T), _closing("20261130-182214-001.md", "b.md"))
+    assert (result, queue.returned) == ("ok", [["b.md"]])
+    said = {"adopted": "担当が採用済み", "rejected": "担当が却下済み", "hold": "受付へ戻していない（再開は`atk wi unhold`）"}
+    assert f"{said[settled]}: ['20261130-182214-001.md']" in detail and "受付へ戻した: ['b.md']" in detail
+
+
+def test_returning_still_fails_for_a_wi_found_nowhere(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+    notes = tmp_path / "private-notes"
+    write_awi(notes, "20261130-000000-001.md", state="adopted")
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    Queue(monkeypatch, {})
+    result, detail = _run(m.FinishLane(outcome="returned", **T), _closing("20261130-182214-001.md"))
+    assert result == "failed" and "キューに無い" in detail
+
+
 def _git(cwd: pathlib.Path, *args: str) -> str:
     return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()
 
@@ -218,6 +246,43 @@ def test_adopted_lane_is_finished_only_when_path_registration_and_branch_are_gon
     assert not [call for call in agents.calls if call[:2] == ["lane", "delete"]]
 
 
+@pytest.mark.parametrize("code", [1, 2], ids=["回収の判定で保持", "操作の失敗"])
+def test_integrated_lane_closes_and_reports_resources_the_cleanup_kept(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, code: int
+) -> None:
+    """統合済みで資源だけが残ったレーンは上申せずに閉じ、番号を予約したまま報告に載せる。  pyfltr: allow-comment"""
+    record = tmp_path / "lanes" / "lane-01.json"
+    record.parent.mkdir()
+    record.write_text("{}", encoding="utf-8")
+    reason = "Gitの無視対象または新たな変更がある: notes.txt"
+    output = json.dumps({"removed": [], "retained": [{"record_path": str(record), "reason": reason}]}, ensure_ascii=False)
+    calls: list[list[str]] = []
+
+    def delete(args: typing.Sequence[str], **_kwargs: typing.Any) -> subprocess.CompletedProcess[str]:
+        calls.append(list(args))
+        if code == 2:
+            return subprocess.CompletedProcess(list(args), 2, "", "失敗: 所有記録を読めない")
+        return subprocess.CompletedProcess(list(args), 1, output + "\n", "警告: 未回収のレーン資源を保持した")
+
+    monkeypatch.setattr(children, "atk", delete)
+    monkeypatch.setattr(lanes.lane_records, "session_directory", lambda _session: record.parent)
+    resources = m.LaneResources(record_path=str(record), repo_path="/repo", worktree="/wt", branch="b", ready=True)
+    closing = state(lane(phase=m.LanePhase.CLOSING, closing="adopted", stopped=True, resources=resources))
+    body = lanes.execute(m.FinishLane(outcome="adopted", **T), closing)
+    after = machine.step(closing, m.Event(seq=1, at=NOW, key="k", body=body)).state
+
+    assert calls == [["lane", "delete", "--session-id", "x", "--lane", "lane-01"]]
+    if code == 2:
+        assert body.outcome == "failed" and "lane-01" in after.lanes
+        return
+    assert (body.outcome, body.detail) == ("retained", reason)
+    assert "lane-01" not in after.lanes and not after.escalations and not after.judgments
+    assert after.closed_lanes[-1].outcome == "adopted"
+    assert after.retained["lane-01"].cleanup == reason
+    report = reports.build_report(after, report_id="r", kind="periodic", since=NOW - 1, now=NOW)
+    assert f"- lane-01: {reason}（{record}）" in reports.render_markdown(report)
+
+
 def _runner(directory: pathlib.Path, before: m.LoopState) -> runner._Runner:  # pylint: disable=protected-access
     (directory / "base.json").write_text(json.dumps({"state": before.model_dump(mode="json"), "keys": {}}), encoding="utf-8")
     return runner._Runner(directory)  # pylint: disable=protected-access
@@ -232,6 +297,37 @@ def _settle(scheduler: runner._Runner) -> None:  # pylint: disable=protected-acc
         scheduler.jobs.settle()
         scheduler.jobs.harvest()
     raise AssertionError("レーンの操作が収束しない")
+
+
+def test_runner_retries_the_kept_cleanup_and_frees_the_number_once_the_registration_is_gone(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    record = tmp_path / "lane-01.json"
+    record.write_text("{}", encoding="utf-8")
+    calls: list[list[str]] = []
+
+    def delete(args: typing.Sequence[str], **_kwargs: typing.Any) -> subprocess.CompletedProcess[str]:
+        calls.append(list(args))
+        record.unlink()
+        return subprocess.CompletedProcess(list(args), 0, "{}", "")
+
+    monkeypatch.setattr(children, "atk", delete)
+    monkeypatch.setattr(runner.sessions, "gone", lambda _state, _now: [])
+    monkeypatch.setattr(runner.sessions, "ended", lambda _state, cursor: ([], cursor))
+    kept = m.RetainedLane(lane_id="lane-01", uid="u", record_path=str(record), at=NOW, cleanup="生成物")
+    returned = m.RetainedLane(lane_id="lane-02", uid="v", record_path=str(tmp_path / "lane-02.json"), at=NOW)
+    (tmp_path / "lane-02.json").write_text("{}", encoding="utf-8")
+    store = tmp_path / "store"
+    store.mkdir()
+    scheduler = _runner(store, m.LoopState(scheduler_id="x", retained={"lane-01": kept, "lane-02": returned}))
+    scheduler._lanes(NOW)  # pylint: disable=protected-access
+    scheduler.jobs.settle()
+    scheduler.jobs.harvest()
+    assert calls == [["lane", "delete", "--session-id", "x", "--lane", "lane-01"]]
+    scheduler.sessions_checked_at = 0.0
+    scheduler._lanes(NOW + 1)  # pylint: disable=protected-access
+    assert set(scheduler.store.state.retained) == {"lane-02"}
+    scheduler.jobs.close(1.0)
 
 
 def _crash(scheduler: runner._Runner) -> None:  # pylint: disable=protected-access

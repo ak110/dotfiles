@@ -168,6 +168,10 @@ class LaneReport(_Strict):
 class ReportFacts(_Strict):
     head_is_tip: bool
     integrated_contained: bool = False
+    merged_from: GitOid | None = pydantic.Field(
+        default=None,
+        description="headが、承認HEADから`atk lane integrate`の自動merge（所有登録のfollow_merges）だけで届いた時の承認HEAD",
+    )
 
 
 class LanePhase(enum.StrEnum):
@@ -258,6 +262,10 @@ class Lane(_Strict):
     integration_wait: float | None = None
     approved_head: GitOid | None = pydantic.Field(default=None, description="統合の検収で承認した担当のHEAD")
     closing: CloseOutcome | None = pydantic.Field(default=None, description="回収を始めた時の結果種別。回収の再開でも変えない")
+    judged_stall: tuple[str, LanePhase, str] | None = pydantic.Field(
+        default=None,
+        description="判断へ上申した止まり方（原因、止まった相、障害の詳細）。相が変わるまで、同じ止まり方は判断せずユーザーへ上申する",
+    )
     overdue_judged: bool = False
     overdue_from: float = pydantic.Field(default=0, description="期限超過の判断で続行した時刻。相の期限をここから数え直す")
     generation: int = 0
@@ -385,6 +393,9 @@ class RetainedLane(_Strict):
     uid: str
     record_path: str
     at: float
+    cleanup: str | None = pydantic.Field(
+        default=None, description="統合済みで回収だけを保持した時の理由。runnerが回収を再試行し、報告に載せる"
+    )
 
 
 PublicationStage = Literal["start", "push", "push_unconfirmed", "ci", "ci_timeout", "release", "reflect", "early"]
@@ -458,6 +469,7 @@ class Report(_Strict):
     pending_requests: tuple[str, ...]
     queue_problems: tuple[str, ...] = ()
     publications: tuple[Publication, ...] = ()
+    retained: tuple[RetainedLane, ...] = ()
 
 
 class StateSummary(_Strict):
@@ -785,7 +797,7 @@ class LaneOpFinished(_Strict):
 
     goneは担当が消えていた、unconfirmedは配送か起動の成否が確定しない、refusedは起動を受け付けなかったと記録で
     確かめた（同じ要求は二度と通らないので、次は新しい要求にする）、pendingは起動中の記録があり次の周期で照会し直す
-    ことを表す。
+    ことを表す。retainedは統合済みのレーンの回収で、`atk lane delete`が資源を保持した（detailに理由）ことを表す。
     """
 
     kind: Literal["lane_op"] = "lane_op"
@@ -796,7 +808,7 @@ class LaneOpFinished(_Strict):
     subject: str = pydantic.Field(
         default="", description="操作の対象（配送ID、引き継ぎの前任）。結果を出した操作が今の操作と同じかの照合に使う"
     )
-    outcome: Literal["ok", "failed", "gone", "unconfirmed", "refused", "pending"]
+    outcome: Literal["ok", "failed", "gone", "unconfirmed", "refused", "pending", "retained"]
     detail: str = ""
     resources: LaneResources | None = pydantic.Field(
         default=None,

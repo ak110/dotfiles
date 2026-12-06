@@ -3,27 +3,34 @@ import {registerScreen} from "./shell.js";
 
 const screen = "process-loop";
 const statusLine = document.getElementById("process-loop-status");
-const summaryLine = document.getElementById("process-loop-summary");
+const attention = document.getElementById("process-loop-attention");
 const escalationList = document.getElementById("process-loop-escalations");
+const laneList = document.getElementById("process-loop-lanes");
+const laneEmpty = document.getElementById("process-loop-lanes-empty");
 const errorLine = document.getElementById("process-loop-error");
 const history = document.getElementById("process-loop-history");
+const historyList = document.getElementById("process-loop-requests");
 const reportList = document.getElementById("process-loop-reports");
 const moreButton = document.getElementById("process-loop-more");
 const PAGE = 20;
-const modeLabels = {running: "巡回中", draining: "中断の要求により停止を待っている", stopped: "停止"};
-const kindLabels = {periodic: "進捗報告", escalation: "判断を求めている", stopped: "停止の報告"};
+const kindLabels = {periodic: "定期報告", escalation: "判断の依頼", stopped: "停止"};
 const actionLabels = {
   set_priority: "優先度の変更",
-  pause_selection: "選定の停止",
-  resume_selection: "選定の再開",
-  set_capacity_cap: "並行レーン数の上限",
-  pause_lane: "レーンの一時停止",
-  resume_lane: "レーンの再開",
-  abandon_lane: "レーンの打ち切り",
-  message_lane: "レーンへの伝言",
+  pause_selection: "新しい着手の停止",
+  resume_selection: "新しい着手の再開",
+  set_capacity_cap: "同時に進める数の上限",
+  pause_lane: "作業の一時停止",
+  resume_lane: "作業の再開",
+  abandon_lane: "作業の打ち切り",
+  message_lane: "担当への伝言",
 };
 const requestLabels = {abort: "中断", abort_cancel: "中断の取り消し"};
-const statusLabels = {handled: ["処置済み", "success"], rejected: ["却下", "rejected"], failed: ["処置できなかった", "rejected"]};
+const statusLabels = {handled: ["完了", "success"], rejected: ["却下", "rejected"], failed: ["失敗", "rejected"]};
+const decisionKinds = {select: "着手するWIの選定", accept: "検収", escalate: "問題への対処"};
+const decisionOutcomes = {
+  accept: "合格", revise: "差し戻し", abandon: "打ち切り", escalate: "判断を依頼",
+  retry: "再試行", abandon_lane: "打ち切り", ask_user: "判断を依頼", failed: "失敗",
+};
 const articles = new Map();
 const reports = new Map();
 let olderCursor = null;
@@ -54,51 +61,65 @@ function elapsed(seconds) {
   return minutes < 1 ? "1分未満" : minutes < 60 ? `${minutes}分` : `${Math.floor(minutes / 60)}時間${minutes % 60}分`;
 }
 
+function repoName(repo) {
+  return repo.split("/").at(-1);
+}
+
+function laneSubject(lane) {
+  return `${repoName(lane.repo)} ${lane.wis.join("、")}`;
+}
+
 async function getJson(url) {
   const response = await recoverRead(screen, BASE_PATH + url);
   if (!response.ok) throw new Error(`取得に失敗しました（HTTP ${response.status}）。`);
   return response.json();
 }
 
+function questionItems(escalations, lanes) {
+  const byId = new Map(lanes.map(lane => [lane.lane_id, lane]));
+  return escalations.map(line => {
+    const lane = byId.get(line.lane_id);
+    return element("li", "", lane ? `${laneSubject(lane)}: ${line.question}` : line.question);
+  });
+}
+
 function renderState(data) {
   const state = data.state;
   if (!data.recorded) {
-    statusLine.replaceChildren(chip("記録なし"), " 統括はまだ起動していない（atk wi process-loop runで起動する）");
-  } else if (data.running) {
-    statusLine.replaceChildren(chip("稼働中", "running"), ` 最後の周期 ${clock(data.cycle_at)}`);
+    statusLine.replaceChildren(chip("未起動"), " atk wi process-loop runで起動する");
+  } else if (!data.running) {
+    const last = typeof data.cycle_at === "number" ? ` ${clock(data.cycle_at)}から動きが無い` : "";
+    statusLine.replaceChildren(chip("停止", "rejected"), last);
   } else {
-    const last = typeof data.cycle_at === "number" ? `最後の周期 ${clock(data.cycle_at)}` : "周期の記録が無い";
-    statusLine.replaceChildren(chip("停止", "rejected"), ` ${last}。${Math.round(data.stale_seconds / 60)}分を超えて周期が無い`);
+    const note = state?.mode === "draining" ? " 中断の依頼により、進行中の作業の終了を待っている"
+      : state?.selection_paused ? " 新しいWIの着手を止めている" : "";
+    statusLine.replaceChildren(chip("稼働中", "running"), note);
   }
-  if (!state) {
-    summaryLine.textContent = "";
-    escalationList.hidden = true;
-    return;
-  }
-  const capacity = state.capacity.cap == null ? `${state.capacity.lanes}` : `${state.capacity.lanes}（上限${state.capacity.cap}）`;
-  summaryLine.textContent = [
-    modeLabels[state.mode] ?? state.mode,
-    state.selection_paused ? "選定は停止中" : "選定は稼働中",
-    `並行レーン数 ${capacity}（${state.capacity.reason}）`,
-    `レーン${state.lanes.length}本`,
-    `判断中${state.judgments}件`,
-    `処置待ちの要求${state.pending_requests}件`,
-  ].join("、");
-  escalationList.replaceChildren(...state.escalations.map(line => element(
-    "li", "process-loop-escalation", `${line.lane_id ?? "全体"}: ${line.question}`,
-  )));
-  escalationList.hidden = !state.escalations.length;
+  const lanes = state?.lanes ?? [];
+  const escalations = state?.escalations ?? [];
+  escalationList.replaceChildren(...questionItems(escalations, lanes));
+  attention.hidden = !escalations.length;
+  laneList.replaceChildren(...lanes.map(lane => {
+    const row = element("li", "process-loop-lane");
+    row.title = lane.repo;
+    row.append(element("p", "process-loop-lane-subject", laneSubject(lane)));
+    const meta = element("p", "secondary-text");
+    meta.append(chip(lane.phase_label, lane.phase === "escalated" ? "warning" : undefined), ` ${elapsed(lane.phase_since)}前から`);
+    row.append(meta);
+    return row;
+  }));
+  laneList.hidden = !lanes.length;
+  laneEmpty.hidden = Boolean(lanes.length);
 }
 
 function requestLabel(request) {
   if (request.kind !== "action") return requestLabels[request.kind] ?? request.kind;
-  const target = request.action.lane_id ?? request.action.file;
-  return [actionLabels[request.action.kind] ?? request.action.kind, target].filter(Boolean).join(" ");
+  return actionLabels[request.action.kind] ?? request.action.kind;
 }
 
 function renderRequest(item) {
   const {request, response, accepted} = item;
-  const row = element("li", "process-loop-request list-row");
+  const row = element("li", "process-loop-request");
   row.dataset.requestId = request.request_id;
   const meta = element("p", "process-loop-request-meta secondary-text");
   meta.append(`${requestLabel(request)} ${clock(request.at)}`);
@@ -106,92 +127,67 @@ function renderRequest(item) {
     const [label, state] = statusLabels[response.status] ?? [response.status];
     meta.append(" ", chip(label, state));
   } else {
-    meta.append(" ", chip(accepted ? `処置待ち（経過${elapsed(request.at)}）` : "受付待ち", "processing"));
+    meta.append(" ", chip(accepted ? `対応中（${elapsed(request.at)}）` : "受付待ち", "processing"));
   }
   row.append(meta);
   if (response) {
     const answer = element("div", "process-loop-response");
     answer.append(element("p", "", response.text));
-    if (response.actions.length) {
-      const list = element("ul", "process-loop-actions");
-      for (const action of response.actions) {
-        list.append(element("li", action.ok ? "" : "process-loop-action-failed",
-          `${actionLabels[action.kind] ?? action.kind}: ${action.ok ? "適用した" : "適用できなかった"}（${action.detail}）`));
-      }
-      answer.append(list);
+    for (const action of response.actions.filter(action => !action.ok)) {
+      answer.append(element("p", "process-loop-action-failed", `${actionLabels[action.kind] ?? action.kind}ができなかった（${action.detail}）`));
     }
     row.append(answer);
   }
   return row;
 }
 
-const historyList = element("ul", "process-loop-requests");
-historyList.setAttribute("role", "list");
-historyList.setAttribute("aria-label", "要求と処置");
-const historyEmpty = element("p", "empty-state", "要求はまだ無い。");
-history.append(historyList, historyEmpty);
-
 function renderRequests(items) {
   const snapshot = JSON.stringify(items);
   if (historyList.dataset.snapshot === snapshot) return;
   historyList.dataset.snapshot = snapshot;
   historyList.replaceChildren(...items.map(renderRequest));
-  historyList.hidden = !items.length;
-  historyEmpty.hidden = Boolean(items.length);
+  history.hidden = !items.length;
 }
 
 function renderReportBody(body, report) {
   const lines = [];
   const counts = report.counts;
-  const dl = element("dl", "process-loop-counts");
-  for (const [label, value] of [
-    ["統合", counts.integrated], ["閉じたWI", counts.closed_wis], ["レーン中のWI", counts.in_lanes],
-    ["処理可能", counts.ready_in_queue], ["処理中", counts.processing_in_queue], ["滞留", counts.overdue],
-  ]) {
-    const pair = element("div");
-    pair.append(element("dt", "", label), element("dd", "", String(value)));
-    dl.append(pair);
-  }
-  lines.push(element("p", "process-loop-headline", report.headline), dl);
-  if (report.lanes.length) {
-    const table = element("table", "process-loop-lanes");
-    const head = element("tr");
-    for (const name of ["レーン", "リポジトリ", "相", "開始", "WI"]) head.append(element("th", "", name));
-    table.append(element("thead"));
-    table.tHead.append(head);
-    const tbody = element("tbody");
-    for (const lane of report.lanes) {
-      const row = element("tr");
-      for (const value of [lane.lane_id, lane.repo, lane.phase, clock(lane.since), lane.wis.join("、")]) row.append(element("td", "", value));
-      tbody.append(row);
-    }
-    table.append(tbody);
-    lines.push(table);
-  }
-  for (const [title, items, text] of [
-    ["判断を求めている問い", report.escalations, line => `${line.lane_id ?? "全体"}: ${line.question}`],
-    ["期間内の判断", report.decisions, line => `${line.kind}（${line.outcome}）: ${line.summary}`],
-    ["お知らせ", report.notices, item => item.text],
-    ["キューの問題", report.queue_problems, text => text],
-  ]) {
-    if (!items.length) continue;
+  const done = [["統合", counts.integrated], ["公開", counts.published], ["閉じたWI", counts.closed_wis]]
+    .filter(([, value]) => value).map(([label, value]) => `${label}${value}件`);
+  if (done.length) lines.push(element("p", "process-loop-headline", done.join("、")));
+  if (report.queue_problems.length) {
     const list = element("ul", "process-loop-list");
-    for (const item of items) list.append(element("li", "", text(item)));
-    lines.push(element("h4", "process-loop-subheading", title), list);
+    for (const text of report.queue_problems) list.append(element("li", "", text));
+    lines.push(element("h4", "process-loop-subheading", "WIファイルの問題"), list);
+  }
+  const decisions = report.decisions.filter(line => line.outcome !== "stale");
+  if (decisions.length || report.escalations.length) {
+    const details = element("details", "process-loop-decisions");
+    const counts = [["当時の問い", report.escalations.length], ["判断の記録", decisions.length]].filter(([, count]) => count);
+    details.append(element("summary", "", counts.map(([label, count]) => `${label}${count}件`).join("、")));
+    if (report.escalations.length) {
+      const questions = element("ul", "process-loop-list process-loop-questions");
+      questions.append(...questionItems(report.escalations, report.lanes));
+      details.append(questions);
+    }
+    const list = element("ul", "process-loop-list");
+    for (const line of decisions) {
+      const label = [decisionKinds[line.kind] ?? line.kind, decisionOutcomes[line.outcome]].filter(Boolean).join("・");
+      list.append(element("li", "", `${label}: ${line.summary}`));
+    }
+    if (decisions.length) details.append(list);
+    lines.push(details);
   }
   body.replaceChildren(...lines);
 }
 
 function reportArticle(report) {
-  const article = element("article", "process-loop-report");
+  const article = element("article", "process-loop-entry");
   article.id = `report-${report.report_id}`;
-  const header = element("header", "process-loop-report-header");
-  const heading = element("h3", "section-heading", `${clock(report.at)} の${kindLabels[report.kind] ?? report.kind}`);
+  const heading = element("h4", "section-heading", `${clock(report.at)} ${kindLabels[report.kind] ?? report.kind}`);
   heading.tabIndex = -1;
-  header.append(heading, chip(report.kind === "periodic" ? "定期" : kindLabels[report.kind] ?? report.kind,
-    report.kind === "escalation" ? "warning" : report.kind === "stopped" ? "rejected" : undefined));
   const body = element("div", "process-loop-report-body");
-  article.append(header, body);
+  article.append(heading, body);
   return {article, body, snapshot: null};
 }
 
@@ -215,12 +211,12 @@ function renderReports() {
   ordered.forEach((article, index) => {
     if (reportList.children[index] !== article) reportList.insertBefore(article, reportList.children[index] ?? null);
   });
-  if (!reports.size) reportList.replaceChildren(element("p", "empty-state", "進捗報告はまだ無い。"));
+  if (!reports.size) reportList.replaceChildren(element("p", "empty-state", "報告はまだ無い。"));
   moreButton.hidden = !olderCursor;
   const target = new URL(location.href).searchParams.get("report");
   if (target && !focusedOnce && articles.has(target)) {
     focusedOnce = true;
-    const heading = articles.get(target).article.querySelector("h3");
+    const heading = articles.get(target).article.querySelector("h4");
     heading.scrollIntoView({block: "start"});
     heading.focus({preventScroll: true});
   }

@@ -147,7 +147,7 @@ def _ssh_unelevated(
     try:
         return _run_setting_attempts(host, operation, payload, timeout, launch)
     except FileNotFoundError as error:
-        raise ValueError("SSH先の設定を非昇格で操作するため、ローカルにssh-unelevatedを導入してください") from error
+        raise ValueError("SSH先の設定を非昇格で操作するため、このホストにssh-unelevatedを導入してください") from error
 
 
 type _ConfigRunner = typing.Callable[[str, str, dict[str, typing.Any] | None], subprocess.CompletedProcess[bytes]]
@@ -183,7 +183,7 @@ def _read_failure_reason(error: Exception) -> str:
     if isinstance(error, subprocess.TimeoutExpired):
         return "SSH先が時間内に応答しませんでした。接続先の状態を確認してください"
     if isinstance(error, OSError):
-        return "SSHを実行できません。ローカルのsshの導入を確認してください"
+        return "SSHを実行できません。このホストのsshの導入を確認してください"
     return str(error) or "設定を取得できません"
 
 
@@ -300,7 +300,7 @@ def _unconfirmed_remote_save() -> WebInputError:
 def _request_host() -> str:
     host = quart.request.args.get("host", "")
     if host and host not in _remote_hosts():
-        raise ValueError("ローカル設定のremote_hostsに登録したホストを選んでください")
+        raise ValueError("このホストの設定のremote_hostsに登録したホストを選んでください")
     return host
 
 

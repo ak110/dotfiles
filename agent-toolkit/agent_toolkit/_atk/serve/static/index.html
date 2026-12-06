@@ -38,7 +38,7 @@
       <button id="notification-button" class="button-secondary" type="button" hidden>通知を有効化</button>
       <button id="push-subscribe-button" class="button-secondary" type="button" hidden>閉じていても通知する</button>
       <button id="push-unsubscribe-button" class="button-secondary" type="button" hidden>Web Pushを解除</button>
-      <button id="refresh-button" class="button-secondary" type="button" title="今すぐ同期"><svg class="app-icon" aria-hidden="true"><use href="#icon-refresh-cw"></use></svg><span data-button-label>今すぐ同期</span></button>
+      <button id="refresh-button" class="button-secondary" type="button"><svg class="app-icon" aria-hidden="true"><use href="#icon-refresh-cw"></use></svg><span data-button-label>今すぐ同期</span></button>
       <button id="create-button" class="button-primary" type="button"><svg class="app-icon" aria-hidden="true"><use href="#icon-plus"></use></svg>新規追加</button>
     </div>
     <aside class="filters card" aria-label="フィルター条件">
@@ -146,7 +146,6 @@
         </div>
         <button id="copy-all-button" class="button-text" type="button" title="絞り込み結果の全ページをコピー" aria-label="絞り込み結果の全ページをコピー"><svg class="app-icon" aria-hidden="true"><use href="#icon-copy"></use></svg>全ページをコピー</button>
       </div>
-      <p class="wi-table-scroll-hint secondary-text">見切れたラベル・種別・リポジトリ・タイトルは横にスクロールして表示できます。</p>
       <div class="wi-table-scroll" tabindex="0" role="region" aria-label="ワークアイテム一覧のスクロール">
         <div class="wi-entry-table" role="table" aria-label="ワークアイテム一覧">
           <div class="wi-entry-head" role="row">
@@ -157,9 +156,9 @@
         </div>
       </div>
       <nav id="pagination" class="pagination" aria-label="一覧ページ">
-        <button id="previous-page-button" class="button-secondary" type="button" disabled title="前のページ"><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-left"></use></svg><span>前のページ</span></button>
+        <button id="previous-page-button" class="button-secondary" type="button" disabled><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-left"></use></svg><span>前のページ</span></button>
         <span id="pagination-status" class="pagination-status" role="status" aria-live="polite">1 / 1ページ</span>
-        <button id="next-page-button" class="button-secondary" type="button" disabled title="次のページ"><span>次のページ</span><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-right"></use></svg></button>
+        <button id="next-page-button" class="button-secondary" type="button" disabled><span>次のページ</span><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-right"></use></svg></button>
       </nav>
       <div id="empty-state" class="empty-state" hidden>
         <p id="empty-state-message"></p>
@@ -185,7 +184,6 @@
         <div id="detail-status" class="dialog-message success-message notice notice-success" role="status" hidden></div>
         <template id="detail-view-template">
           <section id="detail-view" hidden>
-            <p id="readonly-notice" class="readonly-notice" hidden>この項目は編集と回答の対象外です。</p>
             <dl id="detail-metadata" class="metadata detail-metadata"></dl>
             <div class="detail-body">
               <div id="detail-content" class="entry-content markdown-body"></div>
@@ -559,33 +557,31 @@
       <a href="__BASE_PATH_HTML__/settings" data-nav-group="管理"><svg class="app-icon" aria-hidden="true"><use href="#icon-settings"></use></svg>設定</a>
     </nav>
     </header>
-    <main id="usage-workspace" tabindex="-1" class="metric-page" aria-labelledby="usage-heading">
+    <main id="usage-workspace" tabindex="-1" aria-labelledby="usage-heading">
       <div class="workspace">
         <h2 id="usage-heading" class="visually-hidden">利用枠</h2>
         <section class="monitor-overview" aria-label="利用枠の操作">
           <div class="monitor-list-heading" data-update-status-anchor>
             <div class="monitor-toolbar">
-              <button id="usage-refresh" class="button-secondary" type="button" aria-describedby="usage-antigravity-refresh-scope">再取得</button>
+              <button id="usage-refresh" class="button-secondary" type="button">再取得</button>
             </div>
           </div>
-          <p id="usage-antigravity-refresh-scope" class="secondary-text" hidden></p>
           <progress id="usage-loading" class="monitor-progress" aria-label="利用枠を取得中" hidden></progress>
-          <p id="usage-overview" class="secondary-text" role="status" hidden></p>
         </section>
+        <div id="usage-account-notices" class="usage-account-notices" role="status" aria-live="polite"></div>
         <div id="usage-content" class="metric-columns">
           <section id="usage-antigravity" class="metric-section" aria-labelledby="usage-antigravity-heading" hidden>
             <header class="metric-provider">
               <h3 id="usage-antigravity-heading" class="section-heading">Antigravity</h3>
               <progress id="usage-antigravity-loading" class="monitor-progress" aria-label="Antigravityを再取得中" hidden></progress>
             </header>
-            <p id="usage-antigravity-status" class="visually-hidden" role="status"></p>
             <div id="usage-antigravity-windows"></div>
           </section>
         </div>
         <section id="usage-payg" aria-labelledby="usage-payg-heading">
           <h3 id="usage-payg-heading" class="section-heading">従量課金</h3>
           <p id="usage-payg-week" class="secondary-text"></p>
-          <h4 id="usage-payg-local-host" class="section-heading">起動元</h4>
+          <h4 id="usage-payg-local-host" class="section-heading"></h4>
           <p id="usage-payg-budget-status" class="secondary-text" role="status"></p>
           <div class="metric-columns">
             <section class="metric-section" data-payg-engine="claude" aria-labelledby="usage-payg-claude">
@@ -607,7 +603,6 @@
           </div>
           <p id="usage-payg-remote-host-status" class="secondary-text" role="status"></p>
           <div id="usage-payg-remote-hosts"></div>
-          <p id="usage-payg-reference" class="secondary-text"></p>
         </section>
         <dialog id="usage-payg-dialog" class="dialog-shell" aria-labelledby="usage-payg-dialog-heading">
           <form id="usage-payg-form" class="dialog-frame" aria-labelledby="usage-payg-dialog-heading">
@@ -649,18 +644,29 @@
           <div class="monitor-list-heading" data-update-status-anchor>
             <p id="process-loop-status" class="process-loop-status" role="status"></p>
           </div>
-          <p id="process-loop-summary" class="secondary-text"></p>
-          <ul id="process-loop-escalations" class="process-loop-escalations" role="list" hidden></ul>
           <p id="process-loop-error" class="inline-error" role="alert" hidden></p>
         </section>
-        <section id="process-loop-history" class="process-loop-report" aria-labelledby="process-loop-history-heading">
-          <h3 id="process-loop-history-heading" class="section-heading">要求と処置</h3>
-          <p class="field-hint">操作は<code>/intervene</code>の会話から依頼する（<code>atk wi process-loop</code>の操作のサブコマンドが受付箱へ書く）。</p>
+        <section id="process-loop-attention" class="process-loop-report process-loop-attention" aria-labelledby="process-loop-attention-heading" hidden>
+          <h3 id="process-loop-attention-heading" class="section-heading">判断が必要</h3>
+          <ul id="process-loop-escalations" class="process-loop-list process-loop-questions"></ul>
+          <p class="field-hint">対処は<code>/intervene</code>の会話で依頼する。</p>
         </section>
-        <div id="process-loop-reports" class="process-loop-reports">
-          <progress class="monitor-progress" aria-label="進捗報告を取得中"></progress>
-        </div>
-        <button id="process-loop-more" class="button-secondary" type="button" hidden>前の報告を表示</button>
+        <section class="process-loop-report" aria-labelledby="process-loop-lanes-heading">
+          <h3 id="process-loop-lanes-heading" class="section-heading">進行中の作業</h3>
+          <ul id="process-loop-lanes" class="process-loop-requests" hidden></ul>
+          <p id="process-loop-lanes-empty" class="secondary-text">進行中の作業は無い。</p>
+        </section>
+        <section id="process-loop-history" class="process-loop-report" aria-labelledby="process-loop-history-heading" hidden>
+          <h3 id="process-loop-history-heading" class="section-heading">依頼と結果</h3>
+          <ul id="process-loop-requests" class="process-loop-requests"></ul>
+        </section>
+        <section class="process-loop-report" aria-labelledby="process-loop-reports-heading">
+          <h3 id="process-loop-reports-heading" class="section-heading">これまでの報告</h3>
+          <div id="process-loop-reports" class="process-loop-reports">
+            <progress class="monitor-progress" aria-label="報告を取得中"></progress>
+          </div>
+          <button id="process-loop-more" class="button-secondary" type="button" hidden>前の報告を表示</button>
+        </section>
       </div>
     </main>
   </section>

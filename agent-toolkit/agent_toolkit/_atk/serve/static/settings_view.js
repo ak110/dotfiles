@@ -1,4 +1,4 @@
-import {formatDisplayTime} from "./common.js";
+import {formatDisplayTime, SERVE_HOST} from "./common.js";
 
 // SSH先ホストに残っている廃止済みのリセット設定も編集欄に出さない。 pyfltr: allow-comment
 const resetSettings = new Set(["claude_auto_reset", "codex_auto_reset", "usage_reset_permissions"]);
@@ -26,7 +26,7 @@ const GROUPS = [
 const GUIDE = "https://github.com/ak110/dotfiles/blob/master/docs/guide/";
 
 export function hostLabel(name) {
-  return name || "ローカル";
+  return name || SERVE_HOST;
 }
 
 function choiceLabels(key, item) {
@@ -223,11 +223,6 @@ export function createSettingsView({content, navigation, actions}) {
     return false;
   }
 
-  function staleNote(row) {
-    const entry = state.entries.get(row.host);
-    return entry?.state === "error" ? "最新の値を取得できません（前回取得の値）" : "";
-  }
-
   // 保存中・編集中の入力欄は書き換えず、保存済みの値だけを最新にする。  pyfltr: allow-comment
   function reconcileInputs(row, values) {
     const editing = row.saved !== undefined && rowDirty(row);
@@ -253,7 +248,7 @@ export function createSettingsView({content, navigation, actions}) {
     if (hostUnavailable(row)) return;
     const item = data(row.host).settings[key];
     const value = row.element.querySelector(".settings-host-value");
-    const notes = [staleNote(row)];
+    const notes = [];
     if (!item) {
       value.append(element("span", "このホストのatkにはない設定です", "secondary-text"));
     } else if (item.invalid_local) {
@@ -284,16 +279,14 @@ export function createSettingsView({content, navigation, actions}) {
       notes.push(codexStartNote(row.host));
     }
     if (item.error) notes.push(item.error);
-    if (item.environment && !row.host && item.storage) notes.push(`保存先: ${item.storage}`);
     return notes;
   }
 
   function codexStartNote(host) {
     const start = data(host)?.codex_fast_start;
-    if (start === undefined) return "起動時判定を確認できません";
-    if (start === null) return "起動時判定の記録なし";
+    if (!start) return "";
     const value = start.speed ? `${start.speed}（${start.source}）` : start.source;
-    return `最後の起動時判定: ${value} — ${formatDisplayTime(start.at)}`;
+    return `最後の起動時判定: ${value}`;
   }
 
   function showNote(row, notes) {
@@ -308,7 +301,7 @@ export function createSettingsView({content, navigation, actions}) {
       return;
     }
     reconcileInputs(row, settingRowValues(key, item));
-    showNote(row, [staleNote(row), ...valueNotes(row, key, item)]);
+    showNote(row, valueNotes(row, key, item));
   }
 
   function newSettingRow(record, host, label) {
@@ -325,8 +318,7 @@ export function createSettingsView({content, navigation, actions}) {
     row.describe = () => {
       const item = data(host)?.settings?.[record.key];
       if (!item) return "保存しました。";
-      const timing = reflection(record.key, item, data(host));
-      return `保存しました: ${valueLabel(record.key, item, item.saved)}。${timing ? `反映: ${timing}。` : ""}`;
+      return `保存しました: ${valueLabel(record.key, item, item.saved)}。`;
     };
     return row;
   }
@@ -400,7 +392,7 @@ export function createSettingsView({content, navigation, actions}) {
     record = newRecord(key, key, `${key} ${item.description ?? ""}`.toLowerCase());
     record.block.dataset.setting = key;
     record.block.dataset.search = record.searchText;
-    record.description.textContent = item.description || key;
+    record.description.textContent = item.description || "";
     items.set(key, record);
     sections.get(groupId(key)).append(record.block);
     return record;
@@ -416,7 +408,8 @@ export function createSettingsView({content, navigation, actions}) {
     if (key === "codex_fast_mode" && sharedWith(key, "")) {
       for (const host of state.names) {
         if (ready(host) && sharedWith(key, host) && data(host)?.settings?.[key]?.effective === "auto") {
-          lines.push(`${hostLabel(host)}: ${codexStartNote(host)}`);
+          const note = codexStartNote(host);
+          if (note) lines.push(`${hostLabel(host)}: ${note}`);
         }
       }
     }
@@ -561,7 +554,7 @@ export function createSettingsView({content, navigation, actions}) {
     row.saved = undefined;
     const attributes = entry.data.repositories?.[repo];
     reconcileInputs(row, {raw: JSON.stringify(repositoryHostValues(attributes)), fields: repositoryHostValues(attributes), label: ""});
-    row.note.textContent = staleNote(row);
+    row.note.textContent = "";
     row.note.hidden = !row.note.textContent;
   }
 
@@ -617,7 +610,7 @@ export function createSettingsView({content, navigation, actions}) {
     const output = element("p", "", "settings-row-result");
     output.setAttribute("role", "status");
     const fields = {};
-    for (const [name, label, choices] of [["repo", "リポジトリID・URL・ローカルパス"], ...REPOSITORY_SHARED, ["path", "ワークツリー（ローカル）"]]) {
+    for (const [name, label, choices] of [["repo", "リポジトリID・URL・ファイルパス"], ...REPOSITORY_SHARED, ["path", `ワークツリー（${SERVE_HOST}）`]]) {
       const wrapper = element("div", "", "settings-field");
       const input = control(choices);
       const caption = element("label", label);

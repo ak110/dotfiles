@@ -143,6 +143,7 @@ def render_index(
         "stall_ms": int(_runtime.SSE_STALL_SEC * 1000),
         "host_name": plans_context.hostname,
         "wi_root": str(quart.current_app.config["SERVE_STATE"].root),
+        "assets": assets.ASSET_VERSION,
     }
     plans_bootstrap = {
         "local_host_name": plans_context.hostname,
@@ -183,6 +184,11 @@ def register_awi_asset_routes(app: quart.Quart, plans_context: serve_plans.Plans
 
 
 def register_shell_routes(app: quart.Quart) -> None:
+
+    @app.after_request
+    async def mark_assets(response: quart.Response) -> quart.Response:
+        response.headers["X-Atk-Assets"] = assets.ASSET_VERSION
+        return response
 
     @app.get("/static/<name>.js")
     async def javascript(name: str) -> quart.Response:

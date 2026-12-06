@@ -8,6 +8,7 @@
 仕事は状態の不変な写し（`LoopState`はfrozen）を受け取り、状態を書かない。
 例外で終わった仕事は続きを動かさずに鍵だけ空ける。状態から決める操作は次の周期で同じ操作を受け付け直し、
 作用は再起動時の照会で決める。
+配布物の世代が変わったら`drain`で作用の列（停止の報告と通知に要る）以外の受付を閉じ、受け付けた仕事が終わって`idle`になった区切りで起動し直す。
 停止では`close`で受付を閉じ、仕事の中の子を止めて、上限まで終わりを待つ。仕事は`process_tree.cancel_scope`の中で動くので、
 `process_tree.run_with_timeout`で起動する子（atk、通知、Gitラッパーのgitとその子孫）は呼び出しの層を問わず止まる。
 周期のスレッドに残す外部の呼び出しと上限は`cycle_calls_test.py`が全呼び出し点から確かめる。
@@ -32,6 +33,8 @@ class Jobs:
         self._wake = wake
         self._lock = threading.Lock()
         self._cancelled = threading.Event()
+        self._accepting: frozenset[str] | None = None
+        """受け付ける鍵。Noneは全ての鍵を受け付ける。  pyfltr: allow-comment"""
         self._reserved: dict[str, threading.Thread] = {}
         """受け付けてから続きを動かし終えるまでの鍵と、その仕事のスレッド。  pyfltr: allow-comment"""
         self._done: list[tuple[str, Callable[[], None] | None]] = []
@@ -47,7 +50,7 @@ class Jobs:
     def submit[T](self, key: str, work: Callable[[], T], then: Callable[[T], None]) -> bool:
         """鍵が空いていれば受け付けて真を返す。workは別のスレッド、thenは次の`harvest`で動く。  pyfltr: allow-comment"""
         with self._lock:
-            if key in self._reserved or self._cancelled.is_set():
+            if key in self._reserved or (self._accepting is not None and key not in self._accepting):
                 return False
             thread = threading.Thread(target=self._run, args=(key, work, then), name=f"loop-job {key}", daemon=True)
             self._reserved[key] = thread
@@ -81,6 +84,11 @@ class Jobs:
                     del self._reserved[key]
         return [key for key, _finish in done]
 
+    def drain(self, *keep: str) -> None:
+        """keep以外の鍵の受付を閉じる。受け付けた仕事は止めずに終わりと続きを待つ。  pyfltr: allow-comment"""
+        with self._lock:
+            self._accepting = frozenset(keep)
+
     def close(self, timeout: float) -> list[str]:
         """受付を閉じ、仕事の中の子を止め、仕事のスレッドの終わりを上限まで待つ。終わらなかった鍵を返す。  pyfltr: allow-comment
 
@@ -88,6 +96,7 @@ class Jobs:
         その操作は次の起動で状態から受け付け直すか、作用の照会で決める。
         """
         with self._lock:
+            self._accepting = frozenset()
             self._cancelled.set()
             threads = dict(self._reserved)
         deadline = time.monotonic() + timeout

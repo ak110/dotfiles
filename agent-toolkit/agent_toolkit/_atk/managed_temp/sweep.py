@@ -26,7 +26,7 @@ import psutil
 from agent_toolkit._atk.managed_temp import creation, git_cleanup, legacy_state, paths, permissions, resources, trial_registry
 from agent_toolkit._atk.managed_temp.cleanup_times import CleanupTimes, update_time
 from agent_toolkit._atk.managed_temp.errors import ManagedTempError, ManagedTempPermissionError
-from agent_toolkit._atk.managed_temp.removal import plugin_root_in_use, remove_finished_plugin_copy, remove_tree
+from agent_toolkit._atk.managed_temp.removal import plugin_root_in_use, remove_tree
 from agent_toolkit._atk.managed_temp.sweep_lock import persistent_lock_path, sweep_access
 from agent_toolkit._common import (
     plugin_root_leases,
@@ -882,17 +882,6 @@ def _daily_sweep(
     references = functools.cache(resources.process_references)
     recorded_sessions = functools.cache(_recorded_sessions)
 
-    @functools.cache
-    def legacy_targets() -> tuple[pathlib.Path, ...] | None:
-        try:
-            return tuple(
-                pathlib.Path(target) for _, target in legacy_state.legacy_session_references(state_root, skip_unreadable=False)
-            )
-        except OSError as error:
-            target = pathlib.Path(error.filename or state_root / ".sessions")
-            failed.append((target, _failure_reason(error, target)))
-            return None
-
     for child in _sweep_entries(temp_root, state_root):
         try:
             metadata = child.lstat()
@@ -922,19 +911,6 @@ def _daily_sweep(
                         times=times,
                     )
                 )
-            if (
-                cutoff_ns <= latest < now_ns - _EARLY_RECLAIM_GRACE_NS
-                and not has_git
-                and stat.S_ISDIR(metadata.st_mode)
-                and child.name.startswith(f"{plugin_root_leases.SHARED_PLUGIN_ROOT_PREFIX}-")
-                and (not hasattr(os, "getuid") or metadata.st_uid == os.getuid())
-                and (targets := legacy_targets()) is not None
-                and not any(target.is_relative_to(child) for target in targets)
-                and not has_live_owner(child)
-                and remove_finished_plugin_copy(child, metadata)
-            ):
-                deleted.append(child)
-                continue
             if _examine(
                 state_root,
                 child,

@@ -16,7 +16,6 @@ import pytest
 
 from agent_toolkit._atk import managed_temp
 from agent_toolkit._atk.managed_temp import paths, resources, sweep
-from agent_toolkit._atk.managed_temp.removal import release_stable_plugin_root
 from agent_toolkit._atk.managed_temp.sweep_test_support import (
     _NOW,
     _age,
@@ -26,7 +25,7 @@ from agent_toolkit._atk.managed_temp.sweep_test_support import (
     _set_times,
 )
 from agent_toolkit._atk.managed_temp.sweep_test_support import _default_free_ratio as _default_free_ratio
-from agent_toolkit._common import file_lock, plugin_root_leases, state_paths
+from agent_toolkit._common import file_lock, plugin_root_leases
 
 pytestmark = pytest.mark.windows
 
@@ -51,59 +50,6 @@ def test_pressure_reclaims_finished_plugin_copy_before_expiry(tmp_path: pathlib.
     assert result.pressure is not None and result.pressure.free_before == 50
     assert not finished.exists()
     assert (live / "agent-toolkit/data").is_file() and incomplete.is_dir()
-
-
-@pytest.mark.parametrize("release", [False, True], ids=["without-release", "after-handoff"])
-def test_daily_reclaims_finished_plugin_copy_before_expiry(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, release: bool
-) -> None:
-    marker = json.dumps({"source": str(tmp_path / "source"), "version": "1", "root_name": "agent-toolkit"})
-    files = {plugin_root_leases.SHARED_PLUGIN_ROOT_MARKER: marker, "agent-toolkit/data": "x" * 500}
-    prefix = plugin_root_leases.SHARED_PLUGIN_ROOT_PREFIX
-    area = _area(f"{prefix}-finished", days=2, files=files)
-    incomplete = _area(f"{prefix}-partial", days=2, files={"agent-toolkit/data": "x"})
-    unknown = _area(f"{prefix}-unknown", days=2, files={**files, "retained-result.txt": "result"})
-    legacy = _area(f"{prefix}-legacy-reference", days=2, files=files)
-    legacy_reference = paths.state_root() / ".sessions" / "previous-session"
-    legacy_reference.parent.mkdir(parents=True, exist_ok=True)
-    legacy_reference.write_text(json.dumps({"path": str(legacy / "agent-toolkit")}), encoding="utf-8")
-    fresh = _area(f"{prefix}-fresh", days=1 / 48, files=files)
-    monkeypatch.setattr(sweep, "_disk_usage", _FakeDisk(10_000, 9000, paths.temp_root()))
-    monkeypatch.setattr(plugin_root_leases.psutil, "process_iter", lambda: [])
-    with plugin_root_leases.plugin_root_lock(area):
-        plugin_root_leases.register_plugin_root_use(area)
-    (lease,) = (state_paths.state_dir() / "plugin-root-leases").glob("*.json")
-    root = area / "agent-toolkit"
-    run = state_paths.state_dir() / "wi-submit" / "runs" / "pending" / "run.json"
-    if release:
-        run.parent.mkdir(parents=True)
-        run.write_text(json.dumps({"runtime_root": str(root), "status": "completed"}), encoding="utf-8")
-        release_stable_plugin_root(root)
-    assert lease.exists() is not release
-    assert area.is_dir()
-    first = managed_temp.sweep_managed_temp(now=_NOW)
-    assert not first.deleted and not first.failed and first.pressure is None
-    if release:
-        run.write_text(json.dumps({"runtime_root": str(root), "status": "completed", "report_synced": True}), encoding="utf-8")
-    else:
-        process = plugin_root_leases.psutil.Process
-
-        def lookup(pid: int | None = None) -> typing.Any:
-            if pid == os.getpid():
-                raise plugin_root_leases.psutil.NoSuchProcess(pid)
-            return process(pid)
-
-        monkeypatch.setattr(plugin_root_leases.psutil, "Process", lookup)
-    assert not managed_temp.sweep_managed_temp(now=_NOW + datetime.timedelta(minutes=5)).deleted
-    tomorrow = _NOW + datetime.timedelta(days=1)
-    _set_times(fresh / "agent-toolkit/data", tomorrow.timestamp())
-    next_daily = managed_temp.sweep_managed_temp(now=tomorrow)
-
-    assert next_daily.deleted == [area] and not next_daily.failed and next_daily.pressure is None
-    assert not area.exists() and incomplete.is_dir() and fresh.is_dir()
-    assert not lease.exists()
-    assert (unknown / "retained-result.txt").read_text(encoding="utf-8") == "result"
-    assert (legacy / "agent-toolkit/data").is_file() and legacy_reference.is_file()
 
 
 def test_daily_rechecks_plugin_copy_when_new_use_wins_lock(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
