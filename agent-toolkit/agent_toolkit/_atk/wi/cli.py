@@ -284,8 +284,9 @@ def dispatch(
             "run": _loop_cli.cmd_run,
             "status": _process_loop_status,
             "tell": lambda: _loop_cli.not_implemented("tell", "U3"),
-            "handoff": lambda: _loop_cli.not_implemented("handoff", "U2"),
-            "stop": lambda: _loop_cli.not_implemented("stop", "U2"),
+            "handoff": lambda: _loop_cli.cmd_handoff(args),
+            "exec": lambda: _loop_cli.cmd_exec(args),
+            "stop": _loop_cli.cmd_stop,
         }
         try:
             return process_loop_dispatch[args.process_loop_subcommand]()

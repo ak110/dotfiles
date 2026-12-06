@@ -13,14 +13,19 @@ from agent_toolkit._testing.atk_support import _assert_review_table_recovery_err
 __all__ = ["_isolate_agent_and_managed_temp_environment"]
 
 
-def test_process_loop_supervisor_skeleton(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
-    """監督の骨組み: statusは停止を示し、runはrun.lockを取って未実装で終わり、他は未実装で終わる。  pyfltr: allow-comment"""
+def test_process_loop_commands_only_accept_the_current_orchestrator(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """統括の会話でない呼出元からのhandoffとexecは拒み、停止中の監督へのstopは何もしない。  pyfltr: allow-comment"""
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "not-the-orchestrator")
+    note = tmp_path / "handoff.md"
+    note.write_text("引き継ぎ", encoding="utf-8")
     for argv, code, expected in (
         (["status"], 0, "監督: 停止"),
-        (["run"], 2, "監督は未実装"),
         (["tell", "本文"], 2, "tellは未実装"),
-        (["handoff", "--file", str(tmp_path / "handoff.md")], 2, "handoffは未実装"),
-        (["stop"], 2, "stopは未実装"),
+        (["handoff", "--file", str(note)], 2, "今の統括の会話だけ"),
+        (["exec", "--", "lane", "list"], 2, "今の統括の会話だけ"),
+        (["stop"], 0, "監督は止まっている"),
     ):
         with pytest.raises(SystemExit) as exc_info:
             atk.main(["wi", "process-loop", *argv], home=tmp_path)
@@ -29,8 +34,7 @@ def test_process_loop_supervisor_skeleton(tmp_path: pathlib.Path, capsys: pytest
         assert expected in captured.out + captured.err
 
     supervisor = tmp_path / "state" / "agent-toolkit" / "process-loop" / "supervisor"
-    assert (supervisor / "run.lock").exists()
-    assert json.loads((supervisor / "runner.json").read_text(encoding="utf-8"))["pid"] > 0
+    assert not (supervisor / "handoff.json").exists()
     assert not (tmp_path / "private-notes").exists()
 
 

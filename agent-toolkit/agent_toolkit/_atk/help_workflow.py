@@ -194,17 +194,17 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     },
     "atk wi process-loop": {
         "summary": "process-loopの監督を起動し、稼働を照会し、統括へ伝える",
-        "description": "process-loopの監督を起動し、稼働を照会し、統括へ伝える。\n\n目的: LLMの統括セッションを監督が起動・起こし・交代・停止し、WI処理を常駐して進める。\n利用場面: 監督を起動するとき（run）、稼働を確かめるとき（status）、/interveneから統括へ伝えるとき（tell）、統括が交代を求めるとき（handoff）、止めるとき（stop）。\n対象と出力: 各サブコマンドを参照する。\n前提: 同じOSアカウントの状態ディレクトリ`process-loop/supervisor/`を使う。\n復元・後始末: 各サブコマンドを参照する。",
+        "description": "process-loopの監督を起動し、稼働を照会し、統括へ伝える。\n\n目的: LLMの統括セッションを監督が起動・起こし・交代・停止し、WI処理を常駐して進める。\n利用場面: 監督を起動するとき（run）、稼働を確かめるとき（status）、/interveneから統括へ伝えるとき（tell）、統括が交代を求めるとき（handoff）、統括がatkの操作を監督の会話IDで行うとき（exec）、止めるとき（stop）。\n対象と出力: 各サブコマンドを参照する。\n前提: 同じOSアカウントの状態ディレクトリ`process-loop/supervisor/`を使う。\n復元・後始末: 各サブコマンドを参照する。",
         "epilog": "実行例:\n\n  atk wi process-loop run\n  atk wi process-loop status",
     },
     "atk wi process-loop run": {
         "summary": "process-loopの監督を前景で起動する",
-        "description": "process-loopの監督を前景で起動する。\n\n目的: 統括セッションを起動し、担当のturn終了などの契機で起こし、交代と停止を行う。\n利用場面: WI処理を常駐して進めるとき。\n対象と出力: 状態ディレクトリの`process-loop/supervisor/`に`run.lock`と稼働の記録`runner.json`を書く。現在は未実装で、終了コード2で終わる（U2で実装）。\n前提: 同じOSアカウントで1つだけ動く。2つ目の起動は稼働中のPIDを示して終了コード0で戻る。\n復元・後始末: 終了時に`run.lock`を放す。",
+        "description": "process-loopの監督を前景で起動する。\n\n目的: 統括セッションを起動し、担当のturn終了などの契機で起こし、交代と停止を行う。\n利用場面: WI処理を常駐して進めるとき。\n対象と出力: 状態ディレクトリの`process-loop/supervisor/`に`run.lock`、稼働の記録`runner.json`、配送の読み位置と統括の会話IDの記録`state.json`、歴代の統括`orchestrators.jsonl`を書く。統括をagents_serverの委譲先として起動し、担当と統括のturn終了・`tell`の伝言・リリースの便の締切・30分の無変化を、統括のturnの区切りで1通にまとめて送る。統括が止まった時、`handoff`で交代を求めた時、配布物が更新された時、コンテキスト使用量が上限を超えた時は後任を起動する。配布物の世代が変わったら自分を起動し直す。`stop`か、統括が1時間に3回止まった時に終了コード0で終わる。\n前提: 同じOSアカウントで1つだけ動く。2つ目の起動は稼働中のPIDを示して終了コード0で戻る。\n復元・後始末: 終了時に`run.lock`を放す。",
         "epilog": "実行例:\n\n  atk wi process-loop run",
     },
     "atk wi process-loop status": {
         "summary": "process-loopの監督の稼働を表示する",
-        "description": "process-loopの監督の稼働を表示する。\n\n目的: 監督（`atk wi process-loop run`）が動いているかを確かめる。\n利用場面: 稼働を確認するとき。\n対象と出力: `run.lock`の保持者（`runner.json`のプロセス）が生きていれば稼働中とPIDを、いなければ停止を書く。ファイルは変更しない。\n前提: 監督と同じ状態ディレクトリを使う。\n復元・後始末: 変更が無いため不要。",
+        "description": "process-loopの監督の稼働を表示する。\n\n目的: 監督（`atk wi process-loop run`）が動いているかと、今の統括を確かめる。\n利用場面: 稼働を確認するとき。\n対象と出力: `run.lock`の保持者（`runner.json`のプロセス）が生きていれば稼働中とPIDを、いなければ停止を書く。今の統括の会話IDと世代、監督が止まった理由（あれば）、記録の場所も書く。ファイルは変更しない。\n前提: 監督と同じ状態ディレクトリを使う。\n復元・後始末: 変更が無いため不要。",
         "epilog": "実行例:\n\n  atk wi process-loop status",
     },
     "atk wi process-loop tell": {
@@ -214,12 +214,17 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     },
     "atk wi process-loop handoff": {
         "summary": "統括が後任への交代を求める",
-        "description": "統括が後任への交代を求める。\n\n目的: 統括が作業の区切りで引き継ぎを渡し、後任へ交代する。\n利用場面: 統括が交代の目安を超えたと知らされ、区切りに来たとき。\n対象と出力: 現在は未実装で、終了コード2で終わる（U2で実装）。\n前提: 統括の会話から使う。\n復元・後始末: 不要。",
+        "description": "統括が後任への交代を求める。\n\n目的: 統括が作業の区切りで引き継ぎを渡し、後任へ交代する。\n利用場面: 統括がコンテキスト使用量の目安を超えたと知らされ、作業の区切りに達したとき。\n対象と出力: 引き継ぎを監督の記録`handoffs/`へ写し、交代の求めを書く。監督は統括のturnの終了で後任を起動し、後任への最初の伝言に引き継ぎの所在を添える。統括の会話以外からの実行は終了コード2で拒否する。\n前提: 統括の会話から使う。\n復元・後始末: 不要。",
         "epilog": "実行例:\n\n  atk wi process-loop handoff --file <引き継ぎの絶対パス>",
+    },
+    "atk wi process-loop exec": {
+        "summary": "統括のatkの操作を監督の会話IDで実行する",
+        "description": "統括のatkの操作を監督の会話IDで実行する。\n\n目的: 担当・レーン・WIのリースの所有を監督の会話IDにそろえ、統括が交代しても所有を失わないようにする。\n利用場面: 統括が担当の起動・送信・停止、レーンとWIの状態を変える操作を行うとき。\n対象と出力: `--`の後の引数でatkを監督の会話IDを呼出元にして実行し、その出力と終了コードをそのまま返す。統括の会話以外からの実行は終了コード2で拒否する。\n前提: 統括の会話から使う。\n復元・後始末: 実行した操作に従う。",
+        "epilog": "実行例:\n\n  atk wi process-loop exec -- agents start --arguments-file <起動引数の絶対パス>\n  atk wi process-loop exec -- lane create --repo <リポジトリ> --base-branch develop --lane lane-01 --selection-file <選定YAML>",
     },
     "atk wi process-loop stop": {
         "summary": "process-loopの監督と統括を止める",
-        "description": "process-loopの監督と統括を止める。\n\n目的: 統括を区切りで止め、監督も終える。担当とリースは残り、次のrunで続く。\n利用場面: WI処理の常駐を止めるとき。\n対象と出力: 現在は未実装で、終了コード2で終わる（U2で実装）。\n前提: 監督が稼働中であること。\n復元・後始末: 次の`atk wi process-loop run`で再開する。",
+        "description": "process-loopの監督と統括を止める。\n\n目的: 統括を区切りで止め、監督も終える。担当とリースは残り、次のrunで続く。\n利用場面: WI処理の常駐を止めるとき。\n対象と出力: 停止の求めを書く。監督は統括のturnの区切りで止まる。監督が止まっていれば何もせず終了コード0で終わる。\n前提: 監督と同じ状態ディレクトリを使う。\n復元・後始末: 次の`atk wi process-loop run`で再開する。",
         "epilog": "実行例:\n\n  atk wi process-loop stop",
     },
     "atk wi-processing-lists": {
