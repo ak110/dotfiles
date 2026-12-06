@@ -189,7 +189,7 @@ class TestReadiness:
             write_awi(tmp_path, "required-broken.md", cooldown_until="not-a-date", depends_on=("absent.md",)),
             "confirmation: required",
         )
-        # 未到来の期限は維持し、期限が切れれば着手可能になる。
+        # 未到来の期限は維持し、期限を過ぎれば着手可能になる。
         _with_frontmatter(
             write_awi(tmp_path, "confirmed-cooldown.md", cooldown_until="2026-08-13T00:00:00+00:00"),
             "confirmation: confirmed",

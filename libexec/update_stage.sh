@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 呼出し元の前景で端末のINTと期限のTERMを受け、今回の段だけに転送する。
+# 呼出し元の前景で端末のINTと期限のTERMを受け取り、今回の段だけに転送する。
 set -mu
 stopping=''
 stop_stage() {

@@ -154,7 +154,7 @@ process-loopは系統ごとに処理し、登録パスの作業ツリーのブ�
 今の処理状況を横断で見るには `atk status` を使う。
 対象は、ローカルのcloneやworktreeを関連付けて巡回を有効にした登録先に限り、系統の登録があれば系統別に表示する。
 要対応、対象別のWI件数、レーンとセッション、取得できなかった情報を分けて表示する。
-`atk status --target-repo ~/project` でその対象の中から絞れる。
+`atk status --target-repo ~/project` でその対象に限定できる。
 既定ではローカルの情報だけを読み、private-notesの最新の内容が必要な時だけ `--pull` を指定する。
 `atk wi process-loop status` は監督自身の稼働を表示する別のコマンドである。
 

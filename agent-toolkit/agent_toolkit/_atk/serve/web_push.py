@@ -124,7 +124,7 @@ def _send_with_retry(subscription: dict, payload: str, key_path: Path) -> int:
             if isinstance(error, requests.exceptions.SSLError):
                 raise
             # 宛先の認証付きURLと応答本文を再試行のログに渡さない。 pyfltr: allow-comment
-            raise _DeliveryPending("Web Pushの接続が切れたか時間切れになった") from None
+            raise _DeliveryPending("Web Pushの接続が切断されたか時間切れになった") from None
         if status in network_failures.TRANSIENT_HTTP_STATUS_CODES:
             raise _DeliveryPending(f"Web Pushの一時失敗（HTTP {status}）")
         return status

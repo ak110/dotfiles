@@ -11,9 +11,9 @@ _ENTRY = Path(__file__).resolve().parent / skill_modes.ENTRY_SKILL / "SKILL.md"
 _ROOT = _ENTRY.parents[3]
 _SKILLS = _ENTRY.parents[1]
 
-# Claude Codeは自動圧縮の後、起動済みのスキルの内容を付け直すが、長い内容は途中で切る。
+# Claude Codeは自動圧縮の後、起動済みのスキルの内容を付け直すが、長い内容は途中までに短縮する。
 # 付け直す内容は「Base directory for this skill: <導入先の絶対パス>」の1行と、frontmatterを除いた本文である。
-# Claude Code 2.1.327のtranscriptの`invoked_skills`では、この内容を19,900文字で切り、切った印を付けて計20,000文字にしていた。
+# Claude Code 2.1.327のtranscriptの`invoked_skills`では、この内容を19,900文字に縮め、短縮の印を付けて計20,000文字にしていた。
 # 先頭の1行の分（約150文字）と余裕を引いた本文の文字数を上限にする。
 _MAX_BODY_CHARACTERS = 19_000
 

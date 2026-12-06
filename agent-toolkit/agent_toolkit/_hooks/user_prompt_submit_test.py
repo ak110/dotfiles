@@ -600,7 +600,7 @@ def test_ordinary_prompts_keep_input_observation_without_reinjecting_procedure(t
         assert result.returncode == 0, result.stderr
         context = json.loads(result.stdout)["hookSpecificOutput"].get("additionalContext", "") if result.stdout else ""
         bodies = _notice_bodies(context) if context else []
-        # 同じ案内の繰り返しは読み飛ばされるため、最初の入力にだけ届ける。 pyfltr: allow-comment
+        # 同じ案内の繰り返しは読まれずに見過ごされるため、最初の入力にだけ届ける。 pyfltr: allow-comment
         if index:
             assert not bodies
         else:

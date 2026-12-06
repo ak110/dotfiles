@@ -441,7 +441,7 @@ async def run(
                                     ]
                                     redirect_target = coordinator._current() if unredirected else {}
                                     for peer_state, sender in unredirected:
-                                        # pyfltr: allow-comment ACKの受理は要求済みが前提のため送る前に立て、
+                                        # pyfltr: allow-comment ACKの受理は要求済みが前提のため送る前に要求済みにし、
                                         # pyfltr: allow-comment 送れなければ次の周回で送り直す。
                                         peer_state.redirect_requested = True
                                         try:

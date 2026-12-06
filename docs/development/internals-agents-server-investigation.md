@@ -48,7 +48,7 @@ Claude Codeにおける作業ディレクトリのスラッグは、絶対パス
 ## 切り分けの順序
 
 1. 原因分析の基準を揃えるため、`agent-basics:bugfix`を起動し、`agent-basics:bugfix/references/causes.md`「観測と推測の区別」「場面ごとの確かめ方」を適用する。
-2. 発生箇所を絞るため、「観測できる記録の所在」から診断を取得する。
+2. 発生箇所を特定するため、「観測できる記録の所在」から診断を取得する。
    通常の応答では`seconds_since_activity`で最後の活動からの経過時間を確認し、絶対時刻や実行パラメーターの比較には`show(verbose=True)`を使う。
    API失敗の公開診断にはエラー種別、HTTPステータスコード、経過時間、初期化診断には受信メッセージの種別と失敗箇所の詳細がある。
    Claude接続候補の試行・選択・失敗は`claude_connection_attempt`・`claude_connection_selected`・`claude_connection_failed`を確認する。
