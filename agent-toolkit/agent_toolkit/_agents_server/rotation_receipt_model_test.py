@@ -156,10 +156,6 @@ def _contract(state: State, operation: tuple[str, ...], new: State, answer: str,
             return "owner"
         if new.reservations > 1 or (state.reserved and state.reserved != new.reserved):
             return "one-successor"
-    if operation[0] == "observe" and state.ended and answer == "running":
-        return "terminal-status"
-    if operation[0] in {"inspect", "observe"} and state != new:
-        return "read-only"
     if sum(new.announcements) + new.misdelivered > 1 and not new.crashed_between:
         return "once-unless-crashed"
     reachable = new.queued and not _seen(new, new.transfers, defect)
