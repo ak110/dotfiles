@@ -93,6 +93,16 @@ REPORT_DELIVERY_CONTINUED_AFTER_TEXT = NoticeText(
     "送達指定のある会話で、通常本文だけの応答の後、ユーザーの発話が無いままツール呼び出しが続いています。",
     "途中の報告は `send_to_user` で送ってからツールを呼び、通常の本文はターンの最後の回答だけにしてください。",
 )
+SCOPE_DELIVERY_UNCONFIRMED = NoticeText(
+    "この発話の理解は送達結果を確認できていません。未表示とは限りません。",
+    "同じ本文は再送せず、ユーザーだけが決める未確定の範囲は反映しないでください。"
+    "確定した範囲は続け、判断が要る部分だけを確認してください。",
+)
+SCOPE_DELIVERY_UNCONFIRMED_WITH_UWI = NoticeText(
+    SCOPE_DELIVERY_UNCONFIRMED.body + "この会話には回答待ちとして記録されたUWIがあります。",
+    "既存のUWIの回答状況と対象範囲を確認し、同じ質問は送り直さないでください。"
+    "未回答の判断に依存する変更だけを保留し、確定した範囲は続けてください。",
+)
 REPORT_DELIVERY_SHARED_WITH_TOOL = NoticeText(
     "送達指定のある会話で、ツール呼び出しと同じ応答に通常本文があります。",
     "後にツール呼び出しが続く報告や確認の前置きは `send_to_user` で送り、最後の回答は通常のテキストで書いてください。",

@@ -14,14 +14,19 @@ lazy import os
 
 from agent_toolkit._common.agents_server_tools import is_send_to_user_tool
 from agent_toolkit._hooks import notice
-lazy from agent_toolkit._common import session_state, transcript
+lazy from agent_toolkit._common import session_state, transcript, uwi_watch
 lazy from agent_toolkit._common.completion_exit import ui_receipt
 lazy from agent_toolkit._common.json_lines import split_joined_line
 lazy from agent_toolkit._common.message_format import starts_with_auto_element
-lazy from agent_toolkit._hooks import agent_id
+lazy from agent_toolkit._hooks import agent_id, tool_input
 lazy from agent_toolkit._hooks.background_tasks_notifications import _delivered_user_body
 lazy from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload
-lazy from agent_toolkit._hooks.notice_text import REPORT_DELIVERY_CONTINUED_AFTER_TEXT, REPORT_DELIVERY_SHARED_WITH_TOOL
+lazy from agent_toolkit._hooks.notice_text import (
+    REPORT_DELIVERY_CONTINUED_AFTER_TEXT,
+    REPORT_DELIVERY_SHARED_WITH_TOOL,
+    SCOPE_DELIVERY_UNCONFIRMED,
+    SCOPE_DELIVERY_UNCONFIRMED_WITH_UWI,
+)
 lazy from agent_toolkit._hooks.transcript_scan import read_stop_entries
 lazy from agent_toolkit._hooks.user_response_advisor import _human_prompt, _input_text
 
@@ -272,6 +277,17 @@ def _follows_text_only_response(entries: list[dict], tool_use_id: str) -> bool:
     return False
 
 
+def _scope_delivery_failed(entries: list[dict]) -> bool:
+    failed = False
+    for _, _, body, _, block in _send_attempts(entries):
+        if body is None:
+            continue
+        heading = body.lstrip().partition("\n")[0].strip("# *")
+        if heading == "発話の理解" or heading.startswith(("発話の理解:", "発話の理解：")):
+            failed = block.get("is_error") is True
+    return failed
+
+
 def pretooluse_notice(payload: dict, session_id: str) -> str | None:
     path = payload.get("transcript_path")
     tool_use_id = payload.get("tool_use_id")
@@ -288,6 +304,10 @@ def pretooluse_notice(payload: dict, session_id: str) -> str | None:
     ):
         return None
     turn = _progress_turn(path, session_id)
+    if payload.get("tool_name") in tool_input.CLAUDE_EDIT_TOOLS and _scope_delivery_failed(turn):
+        pending_uwi = uwi_watch.awaiting(session_state.read_state(session_id))
+        item = SCOPE_DELIVERY_UNCONFIRMED_WITH_UWI if pending_uwi else SCOPE_DELIVERY_UNCONFIRMED
+        return _delivery_notice(item, subject="unconfirmed-scope-before-edit") or None
     if _latest_delivery_error(turn) is True:
         return None
     if _visible_response_id(turn, tool_use_id) is None:

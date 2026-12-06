@@ -7,7 +7,7 @@ import pathlib
 
 import pytest
 
-from agent_toolkit._common import session_state
+from agent_toolkit._common import session_state, uwi_watch
 from agent_toolkit._hooks import delivered_repost_gate, stop
 from agent_toolkit._hooks.pretooluse import dispatch
 
@@ -436,3 +436,34 @@ def test_pretooluse_falls_back_when_new_delivery_contract_has_no_line_ending(
         stream.write(json.dumps(_SEND_NOTICE))
 
     assert delivered_repost_gate.pretooluse_notice(payload, "delivery-progress")
+
+
+@pytest.mark.parametrize(
+    ("tool", "later", "expected"),
+    [
+        ("Edit", [], True),
+        ("Read", [], False),
+        ("Edit", [_HUMAN], False),
+        ("Edit", [_call(_SEND_TO_USER, "s2", {"message": "発話の理解: 対象を確定しました。"}), _result("s2")], False),
+        ("Edit", [_SEND, _result()], True),
+    ],
+)
+@pytest.mark.parametrize("pending", [False, True])
+def test_scope_delivery_failure_is_noticed_only_on_edit(tmp_path, monkeypatch, tool, later, expected, pending):
+    monkeypatch.setattr(session_state, "state_path", lambda _, *, state_root=None: (state_root or tmp_path) / "state.json")
+    if pending:
+        uwi_watch.add("scope-delivery", ["20261204-173521-001.md"])
+    path = tmp_path / "transcript.jsonl"
+    scope = _call(_SEND_TO_USER, "scope", {"message": "発話の理解: 既存の項目だけを編集します。"})
+    path.write_text(
+        "\n".join(
+            json.dumps(entry, ensure_ascii=False)
+            for entry in [_SEND_NOTICE, _HUMAN, scope, _result("scope", error=True), *later]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    payload = {"tool_name": tool, "transcript_path": str(path), "tool_use_id": "next"}
+    notice = delivered_repost_gate.pretooluse_notice(payload, "scope-delivery")
+    assert bool(notice and "送達結果を確認できていません" in notice) is expected
+    assert bool(notice and "既存のUWIの回答状況" in notice) is (expected and pending)
