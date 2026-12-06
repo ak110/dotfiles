@@ -29,6 +29,6 @@
 
 ## ハッシュ・指紋・OIDの照合と記録に防ぐ害がある
 
-- 根拠規範: 原則9（`agent-basics:quality-principles/references/subtraction.md`）、`agent-basics:design-standards/SKILL.md`「自作機構の兆候と自問」。
+- 根拠規範: 原則9（`agent-basics:quality-principles/SKILL.md`「追加と変更の範囲」）、`agent-basics:design-standards/SKILL.md`「自作機構の兆候と自問」。
 - 元になった障害: WI保存時の原要求の検収JSON（原稿と原本のSHA-256、範囲語、行番号）の強制。
   導入の変更`0b405d358`、撤去はWI `20261129-003433-001.md`。
