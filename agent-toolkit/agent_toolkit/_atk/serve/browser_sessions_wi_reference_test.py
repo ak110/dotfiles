@@ -131,7 +131,7 @@ async def test_session_reference_links_keep_their_own_actions(screen_harness: _S
         await _open_reference(page, link)
         await _open_reference_in_new_page(page, link)
         assert not await block.evaluate("element => element.open")
-        await summary.get_by_text("時刻なし").click()
+        await summary.locator(".event-kind").click()
         await expect(block).to_have_attribute("open", "")
         return
 

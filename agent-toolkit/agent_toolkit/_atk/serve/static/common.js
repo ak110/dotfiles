@@ -34,7 +34,7 @@ globalThis.fetch = async (...args) => {
 document.addEventListener("visibilitychange", reloadForNewAssets);
 
 // 全画面の人向けの時刻表示はこの関数を通し、ブラウザーのローカル時刻で示す。 pyfltr: allow-comment
-export function formatDisplayTime(value, {weekday = false, seconds = false, unknown = "不明"} = {}) {
+export function formatDisplayTime(value, {weekday = false, seconds = false, monthDay = false, unknown = "不明"} = {}) {
   if (value === null || value === undefined || value === "") return unknown;
   const date = value instanceof Date ? value : new Date(value);
   if (Number.isNaN(date.getTime())) return unknown;
@@ -42,6 +42,7 @@ export function formatDisplayTime(value, {weekday = false, seconds = false, unkn
     year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
     second: seconds ? "2-digit" : undefined, hourCycle: "h23",
   }).formatToParts(date).map(item => [item.type, item.value]));
+  if (monthDay) return `${Number(part.month)}月${Number(part.day)}日 ${part.hour}:${part.minute}`;
   const day = weekday ? `(${new Intl.DateTimeFormat("ja-JP", {weekday: "short"}).format(date)})` : "";
   return `${part.year}-${part.month}-${part.day}${day} ${part.hour}:${part.minute}${seconds ? `:${part.second}` : ""}`;
 }
@@ -188,9 +189,7 @@ export function setUpdateError(screen, key, message, retry) {
   const errors = updateErrors.get(screen);
   const historyKey = JSON.stringify([screen, key]);
   if (message) {
-    const time = updateTimes.get(historyKey);
-    const last = time && formatDisplayTime(time);
-    errors.set(key, {message: last ? `${message} 前回取得: ${last}。以前の情報を表示しています。` : message, retry, stale: Boolean(last)});
+    errors.set(key, {message, retry, stale: updateTimes.has(historyKey)});
   } else {
     stopDisplayedRetry(screen, key);
     errors.delete(key);
