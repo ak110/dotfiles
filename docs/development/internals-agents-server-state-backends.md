@@ -3,6 +3,7 @@
 ## バックエンド固有の接続とAPI状態
 
 共有サービスでは`_common/runtime_environment.py`の`CallerContext`が呼び出し元の環境・cwd・親settingsを非永続で保持する。
+本書の会話contextは、共有サービスが委譲元の会話ID（親）ごとに持つ管理状態（`_agents_server/service_context.py`の`Conversation`）を指し、その会話の`CallerContext`と委譲先の管理を含む。
 会話の隔離にはbackend生成、設定解決、非同期タスクとfile operationへの明示的な束縛を使い、`os.environ`は保持する。
 同じ会話はcontextを引き継ぎ、別会話の認証・設定・クレジット不足の観測とは分離する。
 不足値は同じ呼び出し元から再提供を受け取り、認証値は世代登録・ログ・再開情報への保存対象から除外する。
@@ -19,7 +20,7 @@
 | Codex会話の選択済みprovider ID、通常サブスクのprovider IDと検証済みの会話状態生成元`codex_state_provider`（provider IDの種別`payg`は現在の`codex_payg_provider`との一致で判定する。process-loopのCodexオーケストレーターも選んだprovider IDを登録簿へ保存する） | `SessionState`、リソース解放時の`SessionResumeState`、および既存セッション登録簿内の内部再開情報 | Codexバックエンド、およびManagerの復元処理（公開用の状態、レスポンス、通知、結果の射影データからは読み取らない） | Codexバックエンドが接続先を確定し、新規開始時および互換性を確認した再開時のみ生成元を確定する。所有MCPサーバーはリソース解放済みの記録にもこれを保存し、既存の7日間掃引処理に委ねる。認証情報は保存しない |
 | Claude会話の役割（`orchestrator`・`delegate`）、選択済みの接続（`credits`・`payg`・`subscription`・`inherit`。種別を区別する前に保存した`api`は再開時にクレジットのenvファイルとの一致で`credits`か`payg`へ読み替える）とAPI接続の共有設定への参照（`atk-env:`とJSON配列`[共有ファイルの絶対パス, 設定キー]`。旧記録はenvファイルの絶対パス） | `SessionState`の`claude_role`・`claude_connection`・`claude_api_env_file`、`SessionResumeState`、およびセッション登録簿の内部再開情報 | Claudeバックエンド、Managerの復元処理、およびprocess-loop再開時の可用性判定 | 接続方式はClaudeバックエンドが起動時および切り替え時に確定し、所有MCPサーバーが保存する。process-loopのオーケストレーターも自身の役割と接続方式を登録する。新規セッションは役割別の固定接続順（委譲先`credits→subscription→予算内payg`、オーケストレーター`subscription→予算内payg`）に従って選択され、再開時には保存済みの接続方式を使用する（その種別が現在の接続順から外れた場合だけ先頭の利用可能な候補へ移す）。利用上限到達によってサブスクリプションからAPI接続へ切り替えた委譲先は、`claude_subscription_retry_at`をメモリー上でのみ保持し、指定時刻を過ぎた最初のプロンプト追送や自動再開のタイミングで、使用順でサブスクリプションが現在の種別より前にあればサブスクリプション接続へと戻す。接続設定を持たない環境で起動した`inherit`会話は、接続を管理しない間は親環境の設定と通常の認証情報を維持する。共有設定のenv項目は各起動時に直接読み取るものとし、登録簿や公開状態へ値を複製・保存することはない |
 | Claude起動別の合成settings | `<状態ディレクトリ>/agents-server/<ルートsession識別子>/claude-settings/settings-<一意な値>.json`（ルート識別子を受け取らない直接構築時は`settings-<一意な値>`をルート名として使用） | 該当の起動におけるClaude CLI | Claudeバックエンドは親の設定形式によらず、実行ユーザーだけが読み書きできる起動別ファイルを渡す。Windowsでは親から継承しないDACLを作成時に設定し、確認できない場合は内容を書かない。起動側は接続終了時・起動失敗時・依存確認の終了時に自身のファイルを回収する |
-| APIクレジットの残高不足の観測時刻（Claude） | MCPサーバーのメモリー（`_agents_server/api_credits.py`。`time.monotonic()`の値） | 新しい委譲先の使用順を決めるClaudeバックエンド | 同じMCPサーバーのClaudeバックエンドが`credits`接続のturnの残高不足で記録する。観測から1時間（`CREDIT_SHORTAGE_TTL_SECONDS`）以内に起動する同じエンジンの委譲先では、`credits`候補を使用順の後ろへ回す（候補からは外さない）。オーケストレーターの接続順は変えない。接続順の判定に使う時刻をファイルへ永続化せず、期限切れか会話contextの終了で通常の接続順に戻る。表示用には別途、エンジンごとの最新の壁時計の観測時刻だけを利用枠の観測DBの値の表に保存する。保存はイベントループの外で行い、接続切替はその完了を待たない。CLIは保存時刻を履歴として示す。会話がメモリー上の観測を失っても履歴は残るため、CLIは個々の会話の現在の接続順を示さない。エラーの本文は保存しない |
+| APIクレジットの残高不足の観測時刻（Claude） | MCPサーバーのメモリー（`_agents_server/api_credits.py`。`time.monotonic()`の値） | 新しい委譲先の使用順を決めるClaudeバックエンド | 同じMCPサーバーのClaudeバックエンドが`credits`接続のturnの残高不足で記録する。観測から1時間（`CREDIT_SHORTAGE_TTL_SECONDS`）以内に起動する同じエンジンの委譲先では、`credits`候補を使用順の後ろへ回す（候補からは外さない）。オーケストレーターの接続順は変えない。接続順の判定に使う時刻をファイルへ永続化せず、期限切れかサーバーのプロセスの終了で通常の接続順に戻る。接続を保たないCLIの委譲元は子が終わるたびに会話contextが回収されるため、回収した会話の観測は期限まで同じ会話IDの次の会話contextへ引き継ぐ（`_agents_server/service_context.py`）。表示用には別途、エンジンごとの最新の壁時計の観測時刻だけを利用枠の観測DBの値の表に保存する。保存はイベントループの外で行い、接続切替はその完了を待たない。CLIは保存時刻を履歴として示す。会話がメモリー上の観測を失っても履歴は残るため、CLIは個々の会話の現在の接続順を示さない。エラーの本文は保存しない |
 | engineの可用性を理由に除外した候補（解除待ちの対象のClaude利用上限は記録せず、利用枠の種類を区別する前に記録した理由`429`のClaude候補は読み込み時に除外の根拠から外す） | `<状態ディレクトリ>/unavailable-candidates.json` | 起動候補リストを解決するMCPサーバーと、除外中の候補を示すprocess-loop画面 | 当該の状態ディレクトリを共有する各MCPサーバー（ファイルロックを取得した上で読み書きを行う） |
 | Claude・Codexの利用枠、消費ペース、Codexの正式readで得た付随情報 | `<状態ディレクトリ>/usage-observations.sqlite3`と`usage-observations.lock` | `config usage`、利用枠画面、Codexの週次枠の取り置き | `usage_refresh.py`が公式読み取り・通知を正規化し、`_common/usage_observation.py`が排他して保存する。履歴は30日・最新10000件、最終状態は10000窓まで。Codexの付随情報は最新256環境まで。定期確認は同じ接続で確認したアカウント・契約・枠・設定の予測だけを読む |
 | 単一の期限付き一時設定、利用枠の取得キャッシュ、Claudeの付随情報 | `<状態ディレクトリ>/usage-settings.json`と同stemの`.lock`・`.refresh.lock` | 設定解決・`config usage`・`usage_refresh.py` | 設定CLIが一時上書きを、観測処理が付随情報と5分の取得キャッシュを保存する。付随情報は最新256環境まで。期限後は現行の通常設定へ戻る。認証の値は保存せず、元の資格情報を参照する |
@@ -86,7 +87,7 @@ Claudeバックエンドでは全起動区分でSDKのenvに設定する。
 CodexバックエンドではセッションごとのApp Serverの子環境に対して、開始時の起動区分と再開時の`SessionState.launch_kind`を設定する（モデル一覧や`thread/read`の問い合わせ用App Serverからは除外する）。
 委譲先フックはこの値を参照して軽量起動かどうかを判別する。
 Claudeの`inherit`接続の場合でも同様に会話コンテキストの除去を適用し、認証や接続設定は通常の継承ルールに従う。
-会話contextを除く根拠は次の観測で、一次記録はリポジトリ外にある。
+この除去の根拠は次の観測で、一次記録はリポジトリ外にある。
 2026年10月16日の調査は、Claude Code 2.1.301のstdio MCP起動処理が自身の環境と`CLAUDE_CODE_SESSION_ID`を渡すことを確かめた。
 同じ調査で、Claude Agent SDK 0.2.165が`os.environ`から`CLAUDECODE`だけを除き、`options.env`を上書きで合成することも確かめた。
 クラウド実行環境の委譲先ではremote変数の継承と識別子の重複を観測したが、`CLAUDE_CODE_POST_FOR_SESSION_INGRESS_V2`だけの切り分けは行っていない。
