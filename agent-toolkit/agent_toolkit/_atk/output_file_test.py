@@ -431,7 +431,14 @@ def test_large_user_events_keep_full_file_and_bound_delivery(
     shown = [line for line in lines if line.startswith("発話: record=")]
     assert len(shown) == 20
     assert shown[0].startswith(f"発話: record={saved[0]['record']} line={saved[0]['line']} 0: ")
-    assert 'select(.kind == "user")' in lines[-1]
+    assert "--user-events-file" in lines[-1] and "--user-event-at" in lines[-1]
+    position = f"{saved[3]['record']}:{saved[3]['line']}"
+    code, detail, error = run_atk(
+        ["run-script", "session-review-evidence", "--", "--user-events-file", str(path), "--user-event-at", position],
+        capsys,
+    )
+    assert code == 0, error
+    assert texts[3] in detail
 
 
 @pytest.mark.parametrize("mode", ["--grep", "--tool-calls"])

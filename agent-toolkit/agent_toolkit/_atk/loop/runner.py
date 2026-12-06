@@ -190,6 +190,7 @@ class _Loop:
         # 統括と担当はどちらも監督の会話IDを呼出元に起動するので、1つの待機で両方のturn終了を受け取る。  # pyfltr: allow-comment
         self.waiter = sessions.Waiter(directory / "wait.log")
         self.stopping = False
+        self.stop_signal: str | None = None
 
     def run(self) -> tuple[int, bool]:
         identity = ProcessIdentity.of(os.getpid())
@@ -201,6 +202,7 @@ class _Loop:
         for name in ("SIGTERM", "SIGINT"):
             if hasattr(signal, name):
                 signal.signal(getattr(signal, name), self._signal)
+        print("管理サービスの起動を確かめている", flush=True)
         children.ensure_service(self.supervisor.supervisor_id)
         current = generation(_ROOT)
         print(f"監督を起動した（{current}、記録 {self.directory}）", flush=True)
@@ -222,11 +224,13 @@ class _Loop:
                         print(f"配布物の世代が{current}から{latest}へ変わったため起動し直す", flush=True)
                         return 0, True
                 time.sleep(_TICK_SECONDS)
+            print(f"{self.stop_signal or 'シグナル'}を受けたため監督を止める", flush=True)
             return 0, False
         finally:
             self.waiter.close()
 
-    def _signal(self, _number: int, _frame: object) -> None:
+    def _signal(self, number: int, _frame: object) -> None:
+        self.stop_signal = signal.Signals(number).name
         self.stopping = True
 
     def _requested(self) -> bool:
