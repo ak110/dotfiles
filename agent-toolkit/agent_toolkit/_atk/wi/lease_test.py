@@ -283,9 +283,10 @@ def test_holder_loses_when_the_item_is_reclaimed_between_check_and_push(
     assert git_repository.git_output(host_a, "status", "--porcelain") == ""
 
 
+@pytest.mark.parametrize("staged", ["edit", "removal"])
 @pytest.mark.parametrize("bulk", [False, True], ids=["named", "all"])
 def test_rejected_claim_leaves_no_lease_and_can_be_retried(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], bulk: bool
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], bulk: bool, staged: str
 ) -> None:
     """着手のpushをremoteが拒否したら、着手のcommitも保持リースも残さず、indexと作業ツリーの未commitの編集を保ち、再実行で着手できる。
 
@@ -298,11 +299,17 @@ def test_rejected_claim_leaves_no_lease_and_can_be_retried(
     git_repository.run_git(host_a, "push", "--quiet")
     before = git_repository.git_output(host_a, "rev-parse", "HEAD")
     target = host_a / "2026" / "12" / _NAME
+    relative = target.relative_to(host_a).as_posix()
     staged_target = target.read_text(encoding="utf-8") + "\nステージ済みの書きかけ\n"
-    target.write_text(staged_target, encoding="utf-8")
-    git_repository.run_git(host_a, "add", target.relative_to(host_a).as_posix())
+    if staged == "edit":
+        target.write_text(staged_target, encoding="utf-8")
+        git_repository.run_git(host_a, "add", relative)
+    else:
+        git_repository.run_git(host_a, "rm", "--cached", "--quiet", relative)
     edited_target = staged_target + "\n着手前の書きかけ\n"
     target.write_text(edited_target, encoding="utf-8")
+    other.write_text("対象外のステージ済み\n", encoding="utf-8")
+    git_repository.run_git(host_a, "add", "notes.txt")
     other.write_text("対象外の書きかけ\n", encoding="utf-8")
     reject_pushes(remote, "cannot lock ref 'refs/heads/main'")
     argv = ("start-processing", "--all", "--yes") if bulk else ("start-processing",)
@@ -320,7 +327,11 @@ def test_rejected_claim_leaves_no_lease_and_can_be_retried(
     assert "今回の着手を取り消した" in capsys.readouterr().err
     assert git_repository.git_output(host_a, "rev-parse", "HEAD") == before
     assert target.read_text(encoding="utf-8") == edited_target
-    assert git_repository.git_output(host_a, "show", f":2026/12/{_NAME}") + "\n" == staged_target, "indexの内容も着手前へ戻す"
+    if staged == "edit":
+        assert git_repository.git_output(host_a, "show", f":{relative}") + "\n" == staged_target, "indexの内容も着手前へ戻す"
+    else:
+        assert git_repository.git_output(host_a, "ls-files", "--", relative) == "", "indexに無い状態も着手前へ戻す"
+    assert git_repository.git_output(host_a, "show", ":notes.txt") == "対象外のステージ済み", "対象外のindexに触れない"
     assert other.read_text(encoding="utf-8") == "対象外の書きかけ\n"
     assert lease.held("session-a", host_a) == {}
     assert _remote_state(remote)[0]["state"] == "inbox"

@@ -507,7 +507,10 @@ def commit_guarded(
 
 @dataclasses.dataclass(frozen=True)
 class ClaimOriginal:
-    """着手で書き換える前の対象ファイル。`index`はindexの`<mode>,<oid>`で、indexに無ければNone。  pyfltr: allow-comment"""
+    """着手で書き換える前の対象ファイル。
+
+    `index`はindexの`<mode>,<oid>`、indexに無ければ空文字列、indexを読めなければNone。  pyfltr: allow-comment
+    """
 
     content: bytes
     index: str | None
@@ -519,13 +522,31 @@ def claim_snapshot(private_notes: pathlib.Path, paths: Iterable[pathlib.Path]) -
     relative = {path.relative_to(private_notes).as_posix(): path for path in targets}
     # indexを読めない時（Gitの外の保存先など）は作業ツリーの内容だけを書き戻す。  # pyfltr: allow-comment
     staged = _git_command.optional_stdout(["ls-files", "-s", "-z", "--", *relative], private_notes) if relative else None
-    index: dict[str, str] = {}
+    index: dict[str, str | None] = {} if staged is None else dict.fromkeys(relative, "")
     for record in (staged or "").split("\0"):
         meta, _, name = record.partition("\t")
         if name:
             mode, oid, _stage = meta.split()
             index[name] = f"{mode},{oid}"
     return {path: ClaimOriginal(path.read_bytes(), index.get(name)) for name, path in relative.items()}
+
+
+def _withdraw_claim(private_notes: pathlib.Path, before: str, originals: Mapping[pathlib.Path, ClaimOriginal]) -> None:
+    """着手のcommitを外し、対象ファイルのindexと作業ツリーだけを着手前へ戻す。
+
+    対象外のファイルのindexと作業ツリーには触れない。  pyfltr: allow-comment
+    """
+    if not originals:
+        run_git(["reset", "--keep", before], private_notes)
+        return
+    run_git(["reset", "--soft", before], private_notes)
+    for path, original in originals.items():
+        relative = path.relative_to(private_notes).as_posix()
+        if original.index:
+            run_git(["update-index", "--cacheinfo", f"{original.index},{relative}"], private_notes)
+        elif original.index == "":
+            run_git(["update-index", "--force-remove", "--", relative], private_notes)
+        path.write_bytes(original.content)
 
 
 def _push_claim(private_notes: pathlib.Path, *, before: str, originals: Mapping[pathlib.Path, ClaimOriginal]) -> int | None:
@@ -545,12 +566,7 @@ def _push_claim(private_notes: pathlib.Path, *, before: str, originals: Mapping[
     except subprocess.CalledProcessError as error:
         if not _atk_git_sync.push_refused(error):
             raise
-        run_git(["reset", "--keep", before], private_notes)
-        for path, original in originals.items():
-            if original.index is not None:
-                relative = path.relative_to(private_notes).as_posix()
-                run_git(["update-index", "--cacheinfo", f"{original.index},{relative}"], private_notes)
-            path.write_bytes(original.content)
+        _withdraw_claim(private_notes, before, originals)
         _outcome.report_failure(
             "着手のpushをremoteが拒否したため、今回の着手を取り消した",
             next_action="同じ操作を再実行する。別の担当が先に着手していれば、その項目は選び直す",
