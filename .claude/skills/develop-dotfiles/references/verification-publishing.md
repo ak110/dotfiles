@@ -48,4 +48,4 @@ Python 3.15のpytestは`pytest (3.15)`（直下）と、toolkitを`--test-shard`
 Rustとfixtureの変更は`rust-lint`、Pythonとserveの変更は`browser-e2e`を実行し、文書だけの変更では両方を省く。
 共有設定、未知の変更、比較不能、初回push、`master`・`develop`・release branch・`ci-candidate/*`へのpushは両方を実行する。
 選ばずに成功とした結果と判定の失敗・出力の欠落は異なる状態である。
-Pythonのpytest・lint、完全導入と更新の検証には領域の選択を当てない。
+Pythonのpytest・lint、完全導入と更新の検証は領域の選択の対象外である。

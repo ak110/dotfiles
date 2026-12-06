@@ -17,7 +17,7 @@ description: >
 
 ## 作業と資料
 
-| 作業・条件 | 読む資料 |
+| 作業・条件 | 参照する資料（事実・操作例） |
 | --- | --- |
 | worktreeでのmise・uv・atkの動作と環境変数を確認する | `.claude/skills/develop-dotfiles/references/worktree.md` |
 | `make update`・`make update-actions`を実行の候補にする | `.claude/skills/develop-dotfiles/references/dependency-update.md`、更新後は本書「変更範囲の検証の値」 |
@@ -41,19 +41,21 @@ GitHub Actionsのハッシュピンだけなら `make update-actions` を使う�
 両uvロックの更新後は `ci-deps-check` でコンテナー内の導入を確かめ、 `prek autoupdate`、 `mise lock`、 `pinact` へ進む。
 Rustのロックは `Cargo.toml` の制約内で更新し、fmt・clippy・testを実行する。
 全量の検証はCIへ任せ、手元で全量のpytestを実行しない。
-統合前に全体の結果が要れば `scripts/ci_candidate.py` を使う。
+統合前に全体の結果が要る時は本書「実行の記録と検証範囲」の手順4に従う。
 
 ## ホスト本体のバイナリの検索
 
 公式資料と提供元のIssueで判断できない挙動は、実体のバイナリの検索で補う。
 検索対象のパスを解決し、件数は `rg` の固定文字列検索、前後の文は検索文字列をエスケープした正規表現で取得する。
-タイムアウトと該当なしを区別し、件数が少なければ文字列テーブルとJavaScriptソースの両方の一致を調べるために `-m` で制限せず全件をmanaged-tempへ保存する。
+前後の文の出力はmanaged-tempへ保存してから読む。
+タイムアウトと該当なしを区別し、件数が少なければ文字列テーブルとJavaScriptソースの両方の一致を調べるために `-m` で制限せず全件を保存する。
 検索例は `.claude/skills/develop-dotfiles/references/host-binaries.md` にある。
-公式資料・Issue・バイナリの観測を合わせてbugfixで原因・回避策を判断する。
+公式資料・Issue・バイナリの観測を合わせ、`agent-basics:bugfix/references/causes.md`「場面ごとの確かめ方」に沿って原因・回避策を判断する。
 
 ## 所要時間と完了条件
 
 本リポジトリのWIは、選定（取り込み）から、そのWIを含む公開の反映検収までを原則180分以内に収める。
+時間目標を見直す時は原則2（`agent-basics:quality-principles/references/qcd.md`）に従う。
 別cwdのall-repos統括にも適用する。
 WIの選定はprocess-wiが担う。
 
@@ -75,7 +77,7 @@ WIの選定はprocess-wiが担う。
 進行中の30分点検では、残量・実測速度・待ち・依存を比較し、上限内で構成を見直す。
 計測範囲は`.chezmoi-source/dot_claude/docs/session-review-dotfiles.md`「セッションの所要時間目標」に従う。
 
-振り返りの比較には `.claude/skills/develop-dotfiles/references/process-wi-duration.md` に示す基準値を使う。
+振り返りでWI処理の所要を比較する時は、`docs/development/design-session-review-materials.md`「所要分析の基準値」を使う。
 
 ## コミットメッセージ方針
 
@@ -113,10 +115,11 @@ WIの選定はprocess-wiが担う。
 1. 恒久環境と回収する検証用の環境を分ける。
    試行用worktreeはrun-commandsで所有と回収条件を登録し、裸の `git worktree add` や通常のファイルコピーで代用しない。
    回収予定の領域はローカル依存の同期だけを行い、CLI導入、bootstrap、Git hook・テンプレート変更は恒久環境に限る。
-   Windowsの実更新の検証は公開前検証のWindowsの手順を選ぶ。
+   試行用worktreeを作った時は、返された `id` を回収まで控える。
+   一時複製でWindowsの更新を最後まで試す場合は、本書「Windowsの更新を最後まで試す」を使う。
 2. 複製元と異なる `mise.toml` や専用状態領域を使う場合は、作成者が検証前に設定の絶対パスを `mise trust` へ渡す。
    linked worktreeは元checkoutのルートの設定、複製なら複製先を指定する。
-   専用状態領域の利用・信頼登録が許可されなければmiseが要る検証を未実施とし、許可される時は検証にも同じ環境変数を渡す。
+   信頼登録は状態ディレクトリ配下へ保存されるため、専用状態領域の利用・信頼登録が許可されなければmiseが要る検証を未実施とし、許可される時は検証にも同じ環境変数を渡す。
    既存登録を上書きする `MISE_TRUSTED_CONFIG_PATHS` は使わない。
 3. 信頼登録後にルートの `make sync` を使い、専用のルート `.venv` を `uv.lock` と `.python-version` に合わせる。
    `agent-toolkit/` には別の仮想環境を作らず、miseのツール・shimは別に用意する。
@@ -161,9 +164,11 @@ WIの選定はprocess-wiが担う。
 
 ## 変更範囲の検証の値
 
-check-executionで対象を選び、手元は変更と直接影響を検証し、網羅はCIに任せる。
+`agent-basics:check-execution/references/verification-scope.md`「直接影響範囲の類型」で対象を選び、ローカルで実行する範囲の上限は同じ資料の「ローカルとCIの分担」に従う。
+手元は変更と直接影響を検証し、網羅はCIに任せる。
 変更名から選ばれない試験もあるため、特定した試験を引数へ明記する。
-実行コマンド、run_idと終了コード、対象と利用側、統合・CI・公開前の判定、未実施理由と所要超過の判定を対応付け、他の担当が開ける結果と対象commit・argvを残す。
+実行コマンド、run_idと終了コード、対象と利用側、統合・CI・公開前の判定、未実施理由と所要超過の判定を対応付け、`agent-basics:check-execution/references/diagnostics.md`「合否の判定」で確かめる。
+他の担当が後で読む時は、`agent-toolkit:report-to-user/references/report-formats.md`「検証結果と実行記録」に従い、開ける結果と対象commit・argvを残す。
 
 - 横断テスト: 全量を確認する`pyfltr`の実行には`pytest-always-targets`で横断テストが加わり、`agent-toolkit/`を含むリポジトリ全体を直下の仮想環境で1回に実行する。
   保存した出力のpytestの終了状態と収集件数を確かめて、横断テストの結果に充てる。
@@ -228,6 +233,7 @@ toolkitの3分割かブラウザーE2Eの2分割に偏りがあれば、両方�
 
 ## 検証コマンドの実行
 
+段階の選び方と超過時の検討は`agent-basics:testing-standards/references/testing.md`「速度」に従い、所要時間の比べ方は`agent-basics:check-execution/references/diagnostics.md`「読む出力」に従う。
 共有枠の対象と具体コマンドは `.claude/skills/develop-dotfiles/references/verification-execution.md` の対応表を使う。
 
 読み取り専用のサンドボックスでは、pytestと枠を使う検証は一時領域と`execution.queue.lock`へ書けず、試験の前に終わる（`No usable temporary directory`、`Read-only file system`）。
@@ -387,11 +393,11 @@ pytestの分割間で所要に偏りがあれば本書「pytest分割の所要�
 
 1. 統合する担当は、統合先の最新内容へ追随した候補をcommitし、process-wiの統合条件を満たして`atk lane integrate`を実行する。
    manifestの`verification`にはレーンの変更範囲の検証を渡す。
-2. 危険な変更を統合前にCI全体で確かめたい時に限り、レーンの作業ツリーで`uv run --frozen python scripts/ci_candidate.py`を実行してよい。
-   任意の道具であり、統合の既定の判定にはしない（使い方は`--help`）。
+2. 統合前のCI全体の確認（`scripts/ci_candidate.py`）は任意の道具であり、統合の既定の判定にはしない（条件は本書「実行の記録と検証範囲」の手順4、使い方は`--help`）。
 
 ## 公開前の検証
 
+リリース方式は`develop`へのpushと全体CI、`release-dotfiles`によるCI成功済みPRの`master`へのマージとし、まとめる上限は共通の既定値を使う。
 既存の公開用checkoutは反映後の最初のpushより前に `make install-plugin-version-hook` でバージョン検査を導入する。
 
 `develop`へは統合後すぐにpushし、CI全体はpushの後に並行させる。
@@ -422,6 +428,7 @@ push前の検証は`agent-toolkit:publish-changes/SKILL.md`「検証とCI」に�
 
 Windows実機のテストにはテスト側へ `windows` markerを付ける。
 CIの領域選択を変える時は、選ばずに成功とした結果と判定の失敗・出力の欠落を分け、必須check名と失敗の伝播を保つ。
+Pythonのpytest・lint、完全導入と更新の検証には領域の選択を当てない。
 
 ## CI試験の初回結果を確認する
 
