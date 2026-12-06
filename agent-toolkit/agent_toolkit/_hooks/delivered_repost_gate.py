@@ -278,14 +278,17 @@ def _follows_text_only_response(entries: list[dict], tool_use_id: str) -> bool:
 
 
 def _scope_delivery_failed(entries: list[dict]) -> bool:
-    failed = False
-    for _, _, body, _, block in _send_attempts(entries):
+    failed: set[str] = set()
+    for _, _, body, entry, block in _send_attempts(entries):
         if body is None:
             continue
         heading = body.lstrip().partition("\n")[0].strip("# *")
         if heading == "発話の理解" or heading.startswith(("発話の理解:", "発話の理解：")):
-            failed = block.get("is_error") is True
-    return failed
+            if block.get("is_error") is True:
+                failed.add(body)
+            elif ui_receipt(entry, block) is not None:
+                failed.discard(body)
+    return bool(failed)
 
 
 def pretooluse_notice(payload: dict, session_id: str) -> str | None:

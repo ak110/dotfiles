@@ -438,13 +438,20 @@ def test_pretooluse_falls_back_when_new_delivery_contract_has_no_line_ending(
     assert delivered_repost_gate.pretooluse_notice(payload, "delivery-progress")
 
 
+_SCOPE_BODY = "発話の理解: 既存の項目だけを編集します。"
+_RETRY_SCOPE = _call(_SEND_TO_USER, "s2", {"message": _SCOPE_BODY})
+_SCOPE_RECEIPT = _result("s2", content='{"ok":true}')
+
+
 @pytest.mark.parametrize(
     ("tool", "later", "expected"),
     [
         ("Edit", [], True),
         ("Read", [], False),
         ("Edit", [_HUMAN], False),
-        ("Edit", [_call(_SEND_TO_USER, "s2", {"message": "発話の理解: 対象を確定しました。"}), _result("s2")], False),
+        ("Edit", [_RETRY_SCOPE, _result("s2")], True),
+        ("Edit", [_RETRY_SCOPE, _SCOPE_RECEIPT], False),
+        ("Edit", [_call(_SEND_TO_USER, "s2", {"message": "発話の理解: 対象を確定しました。"}), _SCOPE_RECEIPT], True),
         ("Edit", [_SEND, _result()], True),
     ],
 )
@@ -454,7 +461,7 @@ def test_scope_delivery_failure_is_noticed_only_on_edit(tmp_path, monkeypatch, t
     if pending:
         uwi_watch.add("scope-delivery", ["20261204-173521-001.md"])
     path = tmp_path / "transcript.jsonl"
-    scope = _call(_SEND_TO_USER, "scope", {"message": "発話の理解: 既存の項目だけを編集します。"})
+    scope = _call(_SEND_TO_USER, "scope", {"message": _SCOPE_BODY})
     path.write_text(
         "\n".join(
             json.dumps(entry, ensure_ascii=False)
