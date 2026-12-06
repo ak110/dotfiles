@@ -6,7 +6,7 @@ import re
 import playwright.async_api
 import pytest
 
-from agent_toolkit._atk import config, config_env, config_settings, usage_refresh
+from agent_toolkit._atk import config, config_settings, usage_refresh
 from agent_toolkit._atk.serve.browser_settings_test import _open_setting
 from agent_toolkit._atk.serve.browser_support_test import (  # noqa: F401  # pylint: disable=unused-import
     _browser_fixture,
@@ -44,12 +44,12 @@ async def test_host_env_editor_masks_preserves_overwrites_and_deletes(screen_har
     expect = playwright.async_api.expect
     await expect(row.locator(":scope > summary strong")).to_have_text("claude_payg_env")
     await _open_setting(row)
-    field = row.get_by_label("ローカル")
+    field = row.get_by_label("browser-test", exact=True)
     await expect(field).to_have_value(
         "ANTHROPIC_API_KEY=[REDACTED]\nANTHROPIC_BASE_URL=https://example.invalid\nAWS_REGION=us-east-1"
     )
     await expect(field).to_have_accessible_description(re.compile("このホストだけで使う"))
-    await expect(row.locator('[data-host=""] .settings-row-note')).to_have_text(f"保存先: {config_env.path()}")
+    await expect(row.locator('[data-host=""] .settings-row-note')).not_to_contain_text("保存先")
     await expect(row.locator('[data-host]:not([data-host=""]) .settings-row-note')).to_have_count(0)
     redaction = await row.evaluate(
         """item => [...item.querySelectorAll(".settings-row-body p")]

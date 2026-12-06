@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import argparse
+import datetime
+import hashlib
 import json
 import math
 import os
 import sys
 import time
+import uuid
 from collections.abc import Callable
+from dataclasses import asdict
 from typing import Any
 
 from agent_toolkit._atk import config_settings, help_text
@@ -172,6 +176,35 @@ def _normalized_window(original: dict[str, Any]) -> dict[str, Any]:
     return window
 
 
+def report_window_keys(windows: list[Any]) -> list[list[str]]:
+    keys = {_display_key(_normalized_window(asdict(window)))[1:] for window in windows}
+    return sorted([list(key) for key in keys])
+
+
+def report_fetch(account: object) -> dict[str, Any] | None:
+    fetches = usage_settings.read_settings().get("claude_report_fetches")
+    fetch = fetches.get(account) if isinstance(fetches, dict) and isinstance(account, str) else None
+    if (
+        not isinstance(fetch, dict)
+        or not isinstance(fetch.get("at"), (int, float))
+        or not isinstance(fetch.get("windows"), list)
+    ):
+        return None
+    return fetch
+
+
+def drop_missing_from_report(windows: list[dict[str, Any]], fetch: dict[str, Any] | None) -> list[dict[str, Any]]:
+    # pyfltr: allow-comment 最新の完全取得より前の観測で、その取得に無いClaudeの枠だけを除く。後で届いたイベントの枠は残す。
+    if fetch is None:
+        return windows
+    reported = {tuple(key) for key in fetch["windows"] if isinstance(key, list)}
+    return [
+        window
+        for window in windows
+        if window["engine"] != "claude" or window["observed_at"] >= fetch["at"] or _display_key(window)[1:] in reported
+    ]
+
+
 def display_windows(windows: list[dict[str, Any]], history: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
     grouped: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
     for original in windows:
@@ -205,6 +238,11 @@ def display_windows(windows: list[dict[str, Any]], history: list[dict[str, Any]]
                 prior = max(older, key=lambda row: row["observed_at"])
                 latest.update(used_percent=prior["used_percent"], usage_observed_at=prior["observed_at"])
         visible.append(latest)
+    claude_accounts = {window["account"] for window in visible if window["engine"] == "claude"}
+    for account in claude_accounts:
+        own = [window for window in visible if window["engine"] == "claude" and window["account"] == account]
+        kept = drop_missing_from_report(own, report_fetch(account))
+        visible = [window for window in visible if window not in own or window in kept]
 
     def order(window: dict[str, Any]) -> tuple[str, str, float, str]:
         engine, kind, scope = _display_key(window)
@@ -265,6 +303,118 @@ def reset_editor_snapshot(
         ],
         "windows": display_windows(windows, history),
     }
+
+
+USAGE_WINDOW_FIELDS = (
+    "engine",
+    "window_id",
+    "used_percent",
+    "resets_at",
+    "observed_at",
+    "usage_observed_at",
+    "scope",
+    "aliases",
+    "duration_seconds",
+    "rejected",
+    "group",
+    "severity",
+    "is_active",
+    "limit_name",
+)
+USAGE_METADATA_FIELDS = {
+    "claude": (
+        "contract",
+        "extra_usage_enabled",
+        "extra_usage_spend",
+        "extra_usage_limit",
+        "extra_usage_utilization",
+        "currency",
+    ),
+    "codex": (
+        "contract",
+        "ordinaryUsageAllowed",
+        "spendControlReached",
+        "rateLimitReachedType",
+        "credits",
+        "reset_available_count",
+        "reset_credit_details",
+    ),
+}
+
+
+def _account_key(engine: str, value: object) -> str | None:
+    if not isinstance(value, str) or not value or value.startswith("unknown"):
+        return None
+    return hashlib.sha256(f"{engine}:{value}".encode()).hexdigest()
+
+
+def usage_display_snapshot(observed: dict[str, Any], state: dict[str, Any]) -> dict[str, Any]:
+    profiles = {engine: read_metadata(engine) for engine in USAGE_METADATA_FIELDS}
+    windows = display_windows(profile_windows(observed), observed.get("history"))
+    claude_account = profiles["claude"].get("account")
+    result: dict[str, Any] = {
+        "windows": [{key: window[key] for key in USAGE_WINDOW_FIELDS if key in window} for window in windows],
+        "metadata": {
+            engine: {key: profiles[engine][key] for key in fields if key in profiles[engine]}
+            for engine, fields in USAGE_METADATA_FIELDS.items()
+        },
+        "accounts": {
+            "claude": {"key": _account_key("claude", profiles["claude"].get("account_key")) if claude_account else None},
+            "codex": {"key": _account_key("codex", profiles["codex"].get("account"))},
+        },
+        "report_fetch": report_fetch(claude_account),
+        "claude_inventory": [
+            {key: entry[key] for key in ("id", "scope", "count", "until") if key in entry}
+            for entry in state.get("claude_reset_inventory", [])
+            if not claude_account or entry.get("account") in (None, claude_account)
+        ],
+    }
+    if state.get("refresh_context") == usage_settings.context_id():
+        result.update(last_refresh_at=state.get("last_refresh_at"), refresh_failures=state.get("refresh_failures", []))
+    return result
+
+
+def update_claude_reset_right(payload: dict[str, Any], *, now: float | None = None) -> None:
+    profile = read_metadata("claude")
+    account = profile.get("account")
+    if not isinstance(account, str) or not account:
+        raise ValueError("このホストのClaudeアカウントを確認できません。利用枠を再取得してから操作してください")
+    if payload.get("account_key") != _account_key("claude", profile.get("account_key")):
+        raise ValueError("このホストのClaudeアカウントが画面の表示から変わりました。利用枠を再取得してから操作してください")
+    operation = payload.get("operation")
+    if operation == "remove":
+        identifier = payload.get("id")
+        if not isinstance(identifier, str) or not identifier:
+            raise ValueError("削除するリセット権を選んでください")
+        usage_settings.update_claude_reset_inventory(
+            lambda entries: [entry for entry in entries if entry.get("id") != identifier or entry.get("account") != account]
+        )
+        return
+    if operation != "add":
+        raise ValueError("リセット権の操作が不正です")
+    count, until, scope = payload.get("count"), payload.get("until"), payload.get("scope", "weekly_all")
+    if not isinstance(count, int) or isinstance(count, bool) or count < 1:
+        raise ValueError("リセット権の回数は1以上の整数で指定してください")
+    if not isinstance(until, str) or not isinstance(scope, str) or not scope:
+        raise ValueError("リセット権の期限と対象を指定してください")
+    try:
+        expires = deadline(until)
+    except ValueError as error:
+        raise ValueError("リセット権の期限は時差付きの日時で指定してください") from error
+    current = time.time() if now is None else now
+    if expires <= current:
+        raise ValueError("リセット権の期限には今より後の日時を指定してください")
+    started = datetime.datetime.fromtimestamp(current, datetime.UTC).isoformat()
+    entry = {
+        "id": f"web-{uuid.uuid4().hex}",
+        "engine": "claude",
+        "account": account,
+        "scope": scope,
+        "count": count,
+        "from": started,
+        "until": until,
+    }
+    usage_settings.update_claude_reset_inventory(lambda entries: [*entries, entry])
 
 
 def build_parser(sub: Any) -> None:

@@ -32,6 +32,7 @@ async def test_weekly_payg_remote_observation_states(
     config.update_settings({"action": "set", "key": "claude_payg_weekly_budget_usd", "value": "12"})
     monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_: {})
     monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", lambda _engine, **_: 1)
+    monkeypatch.setattr(payg_budget, "_spend_cache", {})
     monkeypatch.setattr(usage_exchange, "fetch_daily_rate", lambda: None)
 
     def unavailable(_host: str, **_options: bool) -> None:
@@ -83,8 +84,8 @@ async def test_weekly_payg_remote_observation_states(
             await page.locator(".app-nav:visible").get_by_role("link", name="利用枠", exact=True).click()
         ready = page.get_by_role("article", name=ready_host)
         delayed = page.get_by_role("article", name=delayed_host)
-        await expect(ready).to_contain_text("未取得")
-        await expect(delayed).to_contain_text("未取得")
+        await expect(ready.locator(".metric-columns")).to_be_hidden()
+        await expect(delayed.locator(".metric-columns")).to_be_hidden()
         assert contacted == []
 
         refresh = page.locator("#usage-refresh")
@@ -92,19 +93,21 @@ async def test_weekly_payg_remote_observation_states(
         await expect(page.locator('[data-payg-engine="claude"]')).to_contain_text(re.compile(r"USD\s+12\.00"))
         await expect(ready).to_contain_text(re.compile(r"USD\s+0\.00"))
         await expect(ready).to_contain_text(re.compile(r"USD\s+3\.50"))
-        await expect(ready).to_contain_text("取得時刻")
+        await expect(ready).not_to_contain_text("取得時刻")
         await expect(delayed.get_by_role("status")).to_have_text("取得中")
         await expect(delayed.get_by_text("取得中", exact=True)).to_have_count(1)
         await expect(refresh).to_be_enabled()
         release.set()
         await expect(delayed.get_by_role("status")).to_contain_text("取得できません")
+        await expect(delayed.locator(".metric-columns")).to_be_hidden()
+        await expect(delayed.get_by_role("heading", name="Claude")).to_be_hidden()
         destination = os.environ.get("ATK_PAYG_SCREENSHOTS")
         if destination:
             await delayed.screenshot(path=pathlib.Path(destination) / f"{width}-failed.png")
         recover = True
         await refresh.click()
         await expect(delayed).to_contain_text(re.compile(r"USD\s+2\.25"))
-        await expect(delayed).to_contain_text("取得時刻")
+        await expect(delayed).not_to_contain_text("取得時刻")
         await expect(ready).to_contain_text(re.compile(r"USD\s+0\.00"))
         await expect(page.locator('[data-payg-engine="claude"]')).to_contain_text(re.compile(r"USD\s+12\.00"))
         if destination:
@@ -114,17 +117,19 @@ async def test_weekly_payg_remote_observation_states(
             await delayed.screenshot(path=pathlib.Path(destination) / f"{width}-recovered.png")
         fail_ready = True
         await refresh.click()
-        await expect(ready.get_by_role("status")).to_have_text("再取得中。前回の値を表示しています。")
-        await expect(ready).to_contain_text("前回の取得時刻")
+        await expect(ready.get_by_role("status")).to_be_empty()
+        await expect(ready).not_to_contain_text("前回")
         if destination:
             await ready.screenshot(path=pathlib.Path(destination) / f"{width}-refreshing.png")
         release_ready.set()
         await expect(ready.get_by_role("status")).to_contain_text("取得できません")
         await expect(ready.get_by_role("status")).to_contain_text("再取得を試してください。")
-        await expect(ready).to_contain_text("前回の取得時刻")
+        await expect(ready).not_to_contain_text("前回")
         await expect(ready).to_contain_text(re.compile(r"USD\s+0\.00"))
         await expect(delayed).to_contain_text(re.compile(r"USD\s+2\.25"))
-        await expect(delayed.get_by_role("status")).to_have_text("Codexの従量課金を取得できません。再取得を試してください。")
+        await expect(delayed.get_by_role("status")).to_have_text(
+            f"{delayed_host}の従量課金の額を取得できません（Codex）。再取得を試してください。"
+        )
         await expect(delayed).to_contain_text(re.compile(r"USD\s+3\.50"))
     finally:
         release.set()
@@ -219,10 +224,10 @@ async def test_weekly_payg_remote_save_readback_failure_keeps_previous_value(
     await dialog.get_by_role("button", name="保存", exact=True).click()
     await expect(dialog).to_be_hidden()
     assert saved
-    await expect(page.locator('[data-payg-engine="claude"]').get_by_role("status")).to_contain_text(
-        "最新の値を取得できませんでした。"
+    await expect(page.locator('[data-payg-engine="claude"]').get_by_role("status")).to_have_text(
+        f"Claudeの週予算を保存しました（{host}）。"
     )
     await expect(card.get_by_role("status")).to_contain_text("再取得を試してください。")
-    await expect(card).to_contain_text("前回の取得時刻")
+    await expect(card).not_to_contain_text("前回")
     await expect(card).to_contain_text(re.compile(r"USD\s+40\.00"))
     await expect(card).not_to_contain_text(re.compile(r"USD\s+60\.00"))

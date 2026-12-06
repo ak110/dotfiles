@@ -7,45 +7,10 @@ from typing import Any
 import quart
 
 from agent_toolkit._atk import config, config_usage, usage_refresh
-from agent_toolkit._atk.serve import usage_exchange
+from agent_toolkit._atk.serve import settings_routes, usage_exchange
 from agent_toolkit._atk.serve.shell_routes import json_no_store, no_store, render_index, safe_base_path
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import claude_quota_guard, payg_budget, process_tree, usage_observation, usage_settings
-
-_WINDOW_FIELDS = (
-    "engine",
-    "window_id",
-    "used_percent",
-    "resets_at",
-    "observed_at",
-    "usage_observed_at",
-    "scope",
-    "duration_seconds",
-    "rejected",
-    "group",
-    "severity",
-    "is_active",
-    "limit_name",
-)
-_METADATA_FIELDS = {
-    "claude": (
-        "contract",
-        "extra_usage_enabled",
-        "extra_usage_spend",
-        "extra_usage_limit",
-        "extra_usage_utilization",
-        "currency",
-    ),
-    "codex": (
-        "contract",
-        "ordinaryUsageAllowed",
-        "spendControlReached",
-        "rateLimitReachedType",
-        "credits",
-        "reset_available_count",
-        "reset_credit_details",
-    ),
-}
 
 
 def _reset_setting() -> dict[str, Any]:
@@ -89,33 +54,59 @@ def _payg_remote_hosts() -> tuple[str, ...] | None:
 
 def _display_data(refresh: dict[str, Any] | None = None) -> dict[str, Any]:
     state = usage_settings.read_settings() if refresh is None else refresh
-    profiles = {engine: usage_settings.read_metadata(engine) for engine in _METADATA_FIELDS}
     observed = usage_observation.snapshot(include_history=True)
-    windows = config_usage.display_windows(config_usage.profile_windows(observed), observed["history"])
-    reset_settings = {"claude": _reset_setting()}
+    result = config_usage.usage_display_snapshot(observed, state)
     now = time.time()
-    result: dict[str, Any] = {
-        "windows": [{key: window[key] for key in _WINDOW_FIELDS if key in window} for window in windows],
-        "metadata": {
-            engine: {key: profiles[engine][key] for key in fields if key in profiles[engine]}
-            for engine, fields in _METADATA_FIELDS.items()
-        },
-        "reset_settings": reset_settings,
-        "claude_quota_guard": _claude_quota_guard(now),
-        "claude_inventory": [
-            {key: entry[key] for key in ("scope", "count", "until")} for entry in state.get("claude_reset_inventory", [])
-        ],
-    }
-    if state.get("refresh_context") == usage_settings.context_id():
-        observed_at = state.get("last_refresh_at")
-        failures = state.get("refresh_failures", [])
+    result.update(reset_settings={"claude": _reset_setting()}, claude_quota_guard=_claude_quota_guard(now))
+    if "last_refresh_at" in result:
+        observed_at = result["last_refresh_at"]
         reuse = (
             isinstance(observed_at, (int, float))
-            and not failures
+            and not result["refresh_failures"]
             and now - observed_at < usage_refresh.DISPLAY_REFRESH_INTERVAL_SEC
         )
-        result.update(last_refresh_at=observed_at, refresh_failures=failures, refresh_due=not reuse)
+        result["refresh_due"] = not reuse
     return result
+
+
+def _legacy_usage(snapshot: dict[str, Any]) -> dict[str, Any] | None:
+    editor = snapshot.get("reset_editor")
+    windows = editor.get("windows") if isinstance(editor, dict) else None
+    if not isinstance(editor, dict) or not isinstance(windows, list) or not all(isinstance(row, dict) for row in windows):
+        return None
+    accounts = editor.get("accounts") if isinstance(editor.get("accounts"), dict) else {}
+    names = {"claude": "Claude", "codex": "Codex"}
+    return {
+        "windows": [{key: window[key] for key in config_usage.USAGE_WINDOW_FIELDS if key in window} for window in windows],
+        "metadata": {
+            engine: {"contract": plan}
+            if isinstance(plan := (accounts.get(engine) or {}).get("plan"), str) and not plan.startswith("unknown")
+            else {}
+            for engine in names
+        },
+        "accounts": {engine: {"key": None} for engine in names},
+        "claude_inventory": [
+            {key: entry[key] for key in ("scope", "count", "until") if key in entry}
+            for entry in editor.get("claude_inventory") or []
+            if isinstance(entry, dict)
+        ],
+        "refresh_failures": [f"{names[engine]}: 取得失敗" for engine in editor.get("failed_engines") or [] if engine in names],
+        "legacy": True,
+    }
+
+
+def _remote_usage(host: str) -> dict[str, Any]:
+    try:
+        snapshot, _runner = settings_routes._remote_snapshot(host, read_only=True, observe_usage=True)
+    except settings_routes._ReadOnlyUnsupported:
+        return {"error": "SSH先のatkを更新してください"}
+    except (ValueError, TypeError, OSError, subprocess.TimeoutExpired, WebInputError) as error:
+        return {"error": settings_routes._read_failure_reason(error)}
+    display = snapshot.get("usage_display")
+    usage = display if isinstance(display, dict) and isinstance(display.get("windows"), list) else _legacy_usage(snapshot)
+    if usage is None:
+        return {"error": "SSH先のatkを更新してください"}
+    return {"usage": usage}
 
 
 def register_usage_routes(app: quart.Quart) -> None:
@@ -155,6 +146,66 @@ def register_usage_routes(app: quart.Quart) -> None:
         finally:
             agy_checked_at = time.monotonic()
 
+    remote_usage: dict[str, dict[str, Any]] = {}
+    remote_checked: dict[str, float] = {}
+    remote_tasks: dict[str, asyncio.Task[None]] = {}
+
+    async def refresh_remote_usage(host: str) -> None:
+        try:
+            result = await asyncio.to_thread(_remote_usage, host)
+        finally:
+            remote_checked[host] = time.monotonic()
+        previous = remote_usage.get(host, {})
+        # pyfltr: allow-comment 取得に失敗したホストも前回の値を残し、失敗はホスト名で示す。
+        remote_usage[host] = {**({"usage": previous["usage"]} if "usage" in previous else {}), **result}
+        if "usage" in result:
+            remote_usage[host].pop("error", None)
+
+    @app.post("/api/usage/remote")
+    async def usage_remote() -> quart.Response:
+        payload = await quart.request.get_json(silent=True)
+        host = payload.get("host") if isinstance(payload, dict) else None
+        if not isinstance(host, str) or not host or not isinstance(payload.get("force"), bool):
+            raise WebInputError("取得するホストを指定してください", next_action="利用枠画面を開き直して再取得する")
+        hosts = await asyncio.to_thread(_payg_remote_hosts)
+        if hosts is None or host not in hosts:
+            raise WebInputError(
+                "remote_hostsに登録したホストを指定してください", next_action="設定画面でremote_hostsを確認する"
+            )
+        task = remote_tasks.get(host)
+        due = (
+            payload["force"]
+            or "error" in remote_usage.get(host, {"error": ""})
+            or time.monotonic() - remote_checked.get(host, float("-inf")) >= usage_refresh.DISPLAY_REFRESH_INTERVAL_SEC
+        )
+        if (task is None or task.done()) and due:
+            task = remote_tasks[host] = asyncio.create_task(refresh_remote_usage(host))
+        if task is not None and not task.done():
+            await asyncio.shield(task)
+        return json_no_store({"host": host, **remote_usage.get(host, {})})
+
+    @app.post("/api/usage/claude-reset-right")
+    async def usage_claude_reset_right() -> quart.Response:
+        payload = await quart.request.get_json(silent=True)
+        if not isinstance(payload, dict) or not isinstance(payload.get("host"), str):
+            raise WebInputError("リセット権の登録内容が不正です", next_action="利用枠画面で回数と期限を入力し直す")
+        host = payload.pop("host")
+        payload["action"] = "claude-reset-right"
+        try:
+            if host:
+                hosts = await asyncio.to_thread(_payg_remote_hosts)
+                if hosts is None or host not in hosts:
+                    raise ValueError("remote_hostsに登録したホストを指定してください")
+                await asyncio.to_thread(settings_routes._remote_update, host, payload)
+                remote_checked.pop(host, None)
+            else:
+                await asyncio.to_thread(config.update_settings, payload)
+        except (ValueError, TypeError, OSError, subprocess.TimeoutExpired) as error:
+            raise WebInputError(
+                str(error) or "リセット権を保存できません", next_action="入力を確かめ、利用枠画面で保存し直す"
+            ) from error
+        return json_no_store({"saved": True})
+
     @app.get("/usage")
     async def usage_index() -> quart.Response:
         return no_store(
@@ -166,6 +217,9 @@ def register_usage_routes(app: quart.Quart) -> None:
     async def usage_view() -> quart.Response:
         display = await asyncio.to_thread(_display_data)
         display["payg_remote_hosts"] = await asyncio.to_thread(_payg_remote_hosts)
+        display["remote_usage"] = {
+            host: remote_usage[host] for host in display["payg_remote_hosts"] or () if host in remote_usage
+        }
         snapshot: dict[str, Any] = {}
         current_week = payg_budget.week_start_jst().timestamp()
         observations = {engine: entry for engine, entry in payg_observations.items() if entry[0] >= current_week}

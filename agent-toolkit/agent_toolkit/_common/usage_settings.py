@@ -7,6 +7,7 @@ import logging
 import os
 import pathlib
 import time
+from collections.abc import Callable
 from typing import Any
 
 from agent_toolkit._common import state_paths, usage_observation
@@ -113,6 +114,26 @@ def _save_metadata(engine: str, metadata: dict[str, Any], *, identified_account:
             release_lock(lock)
 
 
+def record_claude_report_fetch(account: str, at: float, windows: list[list[str]]) -> None:
+    path = settings_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.with_suffix(".lock").open("a+", encoding="utf-8") as lock:
+        acquire_lock(lock)
+        try:
+            state = read_settings()
+            fetches = state.get("claude_report_fetches")
+            fetches = dict(fetches) if isinstance(fetches, dict) else {}
+            current = fetches.get(account)
+            if isinstance(current, dict) and isinstance(current.get("at"), (int, float)) and current["at"] >= at:
+                return
+            fetches[account] = {"at": at, "windows": windows}
+            latest = sorted(fetches.items(), key=lambda item: item[1].get("at", 0) if isinstance(item[1], dict) else 0)
+            state["claude_report_fetches"] = dict(latest[-16:])
+            atomic_write(path, json.dumps(state, ensure_ascii=False, allow_nan=False) + "\n")
+        finally:
+            release_lock(lock)
+
+
 def validate_permissions(value: str) -> None:
     entries = json.loads(value)
     if not isinstance(entries, list):
@@ -134,6 +155,22 @@ def validate_permissions(value: str) -> None:
             raise ValueError("reset許可にはfromとuntilの日時を指定する")
         if deadline(entry["from"]) >= deadline(entry["until"]):
             raise ValueError("reset許可の期間はfromよりuntilを後にする")
+
+
+def update_claude_reset_inventory(update: Callable[[list[dict[str, Any]]], list[dict[str, Any]]]) -> None:
+    path = settings_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.with_suffix(".lock").open("a+", encoding="utf-8") as lock:
+        acquire_lock(lock)
+        try:
+            state = read_settings()
+            inventory = update(list(state.get("claude_reset_inventory", [])))
+            value = json.dumps(inventory, ensure_ascii=False, allow_nan=False)
+            validate_permissions(value)
+            state["claude_reset_inventory"] = inventory
+            atomic_write(path, json.dumps(state, ensure_ascii=False, allow_nan=False) + "\n")
+        finally:
+            release_lock(lock)
 
 
 def save_claude_reset_inventory(value: str, *, migrate: bool = False) -> None:
