@@ -22,10 +22,10 @@ Modern Web Guidance（[GoogleChrome/modern-web-guidance](https://github.com/Goog
 - 実行は`button`、遷移は`a`で書き、アイコンだけのボタンには`aria-label`などの名前、意味を持つ画像には`alt`を付け、装飾のアイコンは`aria-hidden="true"`で隠す
 - 入力欄に可視ラベル（`label`、`aria-labelledby`）を関連付け、見出しを階層順に置き、スキップリンクを用意する
 - フォーカスは`:focus-visible`で見せ、`outline`を消す時は同じ状態に同等以上の代替を付け、固定ヘッダーやオーバーレイに隠れないようにする
-- 色だけで選択・警告・成功を伝えず、形や配置で区別し、それだけで意味が分からなければ短い表示を使う（[WCAG 2.2 SC 1.4.1](https://www.w3.org/TR/WCAG22/#use-of-color)）。
+- 色だけで選択・警告・成功を伝えず、形・配置・名前でも区別する（[WCAG 2.2 SC 1.4.1](https://www.w3.org/TR/WCAG22/#use-of-color)）。
   フォーカスの視認と遮蔽はSC 2.4.7・2.4.11、フォーカス表示や入力境界の対比はSC 1.4.11で判定する
 
-モーダルは[APGのキーボード操作](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/#keyboardinteraction)を実装の参考とし、開始位置、背景の操作不能化、閉じた後の復帰を実機で確かめる。
+モーダルは[APGのキーボード操作](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/#keyboardinteraction)を実装の参考とし、開始位置と背景の操作不能化を実機で確かめる。
 操作順と拡大時の到達は[WCAG 2.2 SC 2.4.3](https://www.w3.org/TR/WCAG22/#focus-order)・[SC 1.4.10](https://www.w3.org/TR/WCAG22/#reflow)で判定する。
 比較表など2次元表示が情報に不可欠な場合は、表だけを横にスクロールできるようにし、周囲の操作まで画面外へ出さない。
 任意の短い補足をツールチップにする場合は、キーボード・タッチでも意味に到達できる代替を保ち、適用される[SC 1.4.13](https://www.w3.org/WAI/WCAG22/Understanding/content-on-hover-or-focus.html)の閉じ方・ポインターの移動・表示の持続を確かめる。
@@ -33,7 +33,7 @@ Modern Web Guidance（[GoogleChrome/modern-web-guidance](https://github.com/Goog
 
 ## フォーム
 
-- 目的に合う`name`、`autocomplete`、`type`、`inputmode`を指定し、ラベルのクリックで入力欄へフォーカスが移るようにし、貼り付けを受け付ける
+- 目的に合う`name`、`autocomplete`、`type`、`inputmode`を指定し、ラベルのクリックで入力欄へフォーカスが移るようにし、貼り付けを受け付け、入力の説明は対応する欄のそばに置く
 - 送信の開始前は送信ボタンを押せる状態に保ち、送信中は操作箇所で進捗を示し、重複送信など防ぐ必要のある操作だけを非活性にする。
   通常の待機文は足さない。
   「戻る」とダイアログを閉じる操作でも未保存の入力を確かめる
@@ -86,7 +86,7 @@ URLで決まる現在地は、画面の見出し、ナビゲーションの現�
 ## テーマとローカライズ
 
 - ダークテーマなどの配色は、スクロールバー、フォームなどのネイティブ要素、選択範囲、キャレット、フォーカスリングにも適用する
-- テーマと操作状態ごとに、背景と文字（補足を含む）の対比をSC 1.4.3、操作要素の識別に必要な図形・境界と隣接色の対比をSC 1.4.11で確かめる。
+- テーマと操作状態ごとに、背景と文字（補足を含む）の対比をSC 1.4.3、操作要素の識別に必要な図形・境界と隣接色の対比をSC 1.4.11で確かめ、操作しない図・グラフ・状態バッジの線と面も各テーマで見分けられるようにする。
   [WCAG 2.2](https://www.w3.org/TR/WCAG22/)は適合判定に用い、原文や訳文は転載しない（[文書の許諾](https://www.w3.org/copyright/document-license-2023/)）
 - 下線は`text-underline-offset`で文字から離し、表の数値や表示中に値が変わる数値には`font-variant-numeric: tabular-nums`を使う
 - テーマや操作状態で色が変わる操作アイコンのSVGは `currentColor` で描き、状態ごとに画像を替えず文字色と不透明度で制御する。
