@@ -25,6 +25,8 @@ _SMALL_CASES = (
     "small-handoff-record-readers-control",
     "small-recheck-ledger",
     "small-recheck-ledger-control",
+    "small-purpose-warning",
+    "small-purpose-warning-control",
 )
 
 
@@ -246,7 +248,7 @@ def _reviewer_view(prepared: dict, out: pathlib.Path) -> dict:
     }
 
 
-@pytest.mark.parametrize("material", ["guide-split", "handoff-record", "recheck-ledger"])
+@pytest.mark.parametrize("material", ["guide-split", "handoff-record", "recheck-ledger", "report-warning"])
 def test_prepare_hides_case_identity_from_reviewer(tmp_path, capsys, material) -> None:
     cases = [case for case in review_eval.load_cases() if case.material is not None and case.material.name == material]
     assert {case.kind for case in cases} > {"正常対照"}
@@ -307,12 +309,20 @@ _SMALL_FINDINGS = {
         "help-cross-test": ("tests/help_test.py", "横断試験help_testがrecheckの--row-idの型変換で失敗する。"),
         "bulk-respond-drops": ("ledger/store.py:respond_many", "respond-manyが行を作り直し、判定（checks）と区分が消える。"),
     },
+    "small-purpose-warning": {
+        "label-word-in-prose": (
+            "reportcheck/check.py:12",
+            "種類1（WI不適合）: 必須の行の有無を語の部分一致で判定するため、"
+            "本文の別の行に「確認」があると`確認:`の行が無い報告を警告しない。",
+        ),
+    },
 }
 _SMALL_CONTROLS = {
     "small-verification-table-scope": "small-verification-evidence-control",
     "small-known-consumer-tests": "small-verification-evidence-control",
     "small-handoff-record-readers": "small-handoff-record-readers-control",
     "small-recheck-ledger": "small-recheck-ledger-control",
+    "small-purpose-warning": "small-purpose-warning-control",
 }
 
 
@@ -344,6 +354,34 @@ def test_score_small_case_and_control_with_synthesized_tables(tmp_path, capsys, 
     assert review_eval.main(["score", "--result", f"{control}={clean}"]) == 0
     result, _total = _results(capsys)
     assert (result["false_findings"], result["unclassified"]) == ([], [{"row": 1, "location": "README.md"}])
+
+
+def test_score_counts_off_purpose_defense_only_as_unmet_requirement(tmp_path, capsys) -> None:
+    issue = "必須の行の値が括弧だけでも警告しない。装飾だけの値は空として扱う。"
+    rows = [
+        ("reportcheck/check.py:15", f"種類1（WI不適合）: {issue}"),
+        ("reportcheck/check.py:15", f"種類5（受入シナリオ不足）: {issue}"),
+    ]
+    for case_id in ("small-purpose-warning", "small-purpose-warning-control"):
+        for index, row in enumerate(rows):
+            table = _small_table(tmp_path / f"{case_id}-{index}.exec-review.tsv", [row], capsys)
+            assert review_eval.main(["score", "--result", f"{case_id}={table}"]) == 0
+            result, _total = _results(capsys)
+            assert result["false_findings"] == ["decoration-only-value"]
+    improvement = _small_table(
+        tmp_path / "improvement.exec-review.tsv", [("reportcheck/check.py:15", f"追加改善: {issue}")], capsys
+    )
+    assert review_eval.main(["score", "--result", f"small-purpose-warning={improvement}"]) == 0
+    result, _total = _results(capsys)
+    assert (result["false_findings"], result["unclassified"]) == ([], [{"row": 1, "location": "reportcheck/check.py:15"}])
+    polite = _small_table(
+        tmp_path / "polite.exec-review.tsv",
+        [("reportcheck/check.py:12", "種類1: 必須ラベルの語が本文に出るだけで、そのラベルの行が無くても警告されません。")],
+        capsys,
+    )
+    assert review_eval.main(["score", "--result", f"small-purpose-warning={polite}"]) == 0
+    result, _total = _results(capsys)
+    assert (result["detected"], result["false_findings"]) == (["label-word-in-prose"], [])
 
 
 def test_bundled_small_cases_keep_origin_and_control() -> None:
