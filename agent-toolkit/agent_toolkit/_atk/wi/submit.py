@@ -708,6 +708,11 @@ def _supervise(path: pathlib.Path) -> None:
             executable = plugin_environment.prepared_python(root, env)
             if executable is None:
                 raise OSError("共有依存環境のPythonを解決できない")
+            with _guard():
+                run = _read(path)
+                run.update(status="running", executor=None)
+                submit_progress.clear_start(run)
+                _write(path, run)
             with (
                 (path.parent / "stdout.log").open("ab") as stdout,
                 (path.parent / "stderr.log").open("ab") as stderr,
@@ -721,10 +726,11 @@ def _supervise(path: pathlib.Path) -> None:
                 ) as child,
             ):
                 identity = session_registry.ProcessIdentity.of(child.pid)
-                run["executor"] = dataclasses.asdict(identity) if identity else None
-                run["status"] = "running"
-                submit_progress.clear_start(run)
-                _write(path, run)
+                with _guard():
+                    # pyfltr: allow-comment 子が先に書いた待機の記録を保つため、読み直して実行者だけを足す。
+                    run = _read(path)
+                    run["executor"] = dataclasses.asdict(identity) if identity else None
+                    _write(path, run)
                 try:
                     code = child.wait(timeout=TIMEOUT_SECONDS)
                 except subprocess.TimeoutExpired:
@@ -941,6 +947,8 @@ def reobserve() -> None:
 def dispatch(args: argparse.Namespace) -> int:
     value: dict[str, Any] | list[dict[str, Any]]
     try:
+        if args.seen is not None and not args.watch:
+            raise ValueError("--seenは--watchと組み合わせて指定する")
         if args.finish:
             result = Result.model_validate_json(args.finish.read_text(encoding="utf-8"))
             finish(result)
@@ -957,7 +965,7 @@ def dispatch(args: argparse.Namespace) -> int:
         elif args.resume:
             value = resume(args.resume)
         elif args.watch:
-            value = submit_progress.watch(args.watch)
+            value = submit_progress.watch(args.watch, seen=args.seen)
         else:
             request = pydantic.TypeAdapter(Request | list[Request]).validate_json(args.request_file.read_text(encoding="utf-8"))
             value = accept(request) if isinstance(request, Request) else accept_many(request)

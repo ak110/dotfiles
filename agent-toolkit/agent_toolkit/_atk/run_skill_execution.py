@@ -488,8 +488,8 @@ def run_locked(
             delay = usage_limit.delay_seconds(clock.time())
             record_wait(candidate, usage_limit, delay)
             clock.sleep(delay)
-            if observe_start is not None:
-                observe_start("resumed", {"candidate": candidate, "log_path": str(log_path.resolve())})
+        if observe_start is not None:
+            observe_start("resumed", {"candidate": candidate, "log_path": str(log_path.resolve())})
         if orchestrator == "claude":
             assert session_id is not None
             argv = [

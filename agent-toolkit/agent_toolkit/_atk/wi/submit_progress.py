@@ -8,13 +8,14 @@ from __future__ import annotations
 
 import pathlib
 import time
+import uuid
 from typing import Any
 
 from agent_toolkit._common import display_time
 lazy from agent_toolkit._atk.wi import submit
 
-WATCH_SECONDS = 900.0
-"""可用性判定の時間上限（候補ごとに180秒）を数候補分含む値として決めた。  pyfltr: allow-comment"""
+WATCH_SECONDS = 1500.0
+"""バックグラウンド実行の既定の時間上限（30分）より短く、再実行の頻度を抑える値として決めた。  pyfltr: allow-comment"""
 
 
 def observe_start(path: pathlib.Path, event: str, detail: dict[str, Any]) -> None:
@@ -28,6 +29,7 @@ def observe_start(path: pathlib.Path, event: str, detail: dict[str, Any]) -> Non
             run["status"] = "waiting"
             run["wait"] = {
                 "reason": "usage_limit",
+                "id": uuid.uuid4().hex,
                 "since": display_time.format_display_time(now),
                 "resume_at": display_time.format_display_time(now + detail["wait_seconds"]),
                 **detail,
@@ -55,17 +57,29 @@ def clear_start(run: dict[str, Any]) -> None:
         run.pop(name, None)
 
 
-def _settled(run: dict[str, Any] | None) -> bool:
-    return run is not None and (run.get("status") in {"waiting", "completed", "failed"} or run.get("launched_at") is not None)
+def _watch_result(run: dict[str, Any] | None, seen: str | None) -> str | None:
+    if run is None:
+        return None
+    if run.get("status") in {"completed", "failed"}:
+        return "finished"
+    wait = run.get("wait") or {}
+    if run.get("status") == "waiting" and wait.get("reason") == "usage_limit" and wait.get("id") != seen:
+        return "usage_limit"
+    return None
 
 
-def watch(identifier: str, *, timeout: float | None = None) -> dict[str, Any]:
+def watch(identifier: str, *, seen: str | None = None, timeout: float | None = None) -> dict[str, Any]:
+    """利用上限の解除待ち（`seen`で報告済みの待機を除く）に入るか、終わるまで待って`show`の結果を返す。  pyfltr: allow-comment
+
+    排他待ちと起動では終えない。起動後の会話で初めて利用上限に当たる場合も同じ条件で返す。
+    """
     deadline = time.monotonic() + (WATCH_SECONDS if timeout is None else timeout)
     while True:
         receipt = submit._read(submit._receipt_path(identifier))  # pylint: disable=protected-access
         run = submit._read(submit._run_path(receipt["run_id"])) if receipt.get("run_id") else None  # pylint: disable=protected-access
-        if _settled(run) or time.monotonic() >= deadline:
+        result = _watch_result(run, seen)
+        if result is not None or time.monotonic() >= deadline:
             value = submit.show(identifier)
-            value["start_settled"] = _settled(value["run"])
+            value["watch_result"] = _watch_result(value["run"], seen) or "timeout"
             return value
         time.sleep(submit.POLL_SECONDS)

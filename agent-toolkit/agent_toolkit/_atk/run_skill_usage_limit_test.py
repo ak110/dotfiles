@@ -11,7 +11,7 @@ import types
 
 import pytest
 
-from agent_toolkit._atk import orchestrator, run_skill, run_skill_state
+from agent_toolkit._atk import claude_connection, orchestrator, run_skill, run_skill_execution, run_skill_state
 from agent_toolkit._common import claude_usage_limit, display_time
 from agent_toolkit._testing.run_skill_support import (
     _engine_env,
@@ -159,3 +159,45 @@ def test_claude_session_retry_pauses_without_waiting_for_cli_exit(engine_env, mo
     assert "seven_day" in err and reset in err and "run-skill --resume" in err
     log = _log_files(engine_env)[0].read_text(encoding="utf-8")
     assert reset in log and "run-skill --resume" in log
+
+
+def test_alternative_connection_recheck_reports_resumed_after_wait(
+    engine_env: _Env, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_USAGE_LIMIT_WAIT", "always")
+    set_orchestrate_environment(monkeypatch, "claude:test-model/high")
+    monkeypatch.setenv("FAKE_SESSION_LIMIT_COUNT", "1")
+    monkeypatch.setenv("FAKE_LIMIT_TYPE", "five_hour")
+    inherit = run_skill_execution._connection.Connection("inherit")  # pylint: disable=protected-access
+    monkeypatch.setattr(
+        run_skill_execution._connection,  # pylint: disable=protected-access
+        "candidates",
+        lambda *_args, **_kwargs: claude_connection.Candidates(
+            (inherit, run_skill_execution._connection.Connection("payg")),  # pylint: disable=protected-access
+            role="orchestrate",
+        ),
+    )
+    selections: list[int] = []
+
+    def select(candidates, _env, _cwd, context):
+        selections.append(len(selections))
+        orchestrator_name, model, effort = candidates[0]
+        if len(selections) == 2:
+            limit = claude_usage_limit.UsageLimitState("rejected", "five_hour", None)
+            context.record_wait(f"{orchestrator_name}:{model}/{effort}", limit, 5.0)
+        return orchestrator_name, model, effort, None, inherit
+
+    monkeypatch.setattr(run_skill_execution._orchestrator, "select_available_with_provider", select)  # pylint: disable=protected-access
+    events: list[str] = []
+    real_run_locked = run_skill.run_locked
+
+    def run_with_observer(args, *rest, **kwargs) -> int:
+        args.observe_start = lambda event, _detail: events.append(event)
+        return real_run_locked(args, *rest, **kwargs)
+
+    monkeypatch.setattr(run_skill, "run_locked", run_with_observer)
+    code, _out, err = _run(["--target-repo", str(engine_env.repo), "resume-skill"], capsys)
+    assert code == 0, err
+    assert len(selections) == 2
+    assert events == ["launched", "usage_limit_wait", "resumed"]
+    assert len(_records(engine_env, "session")) == 2

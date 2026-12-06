@@ -46,5 +46,6 @@ def _add_mq_submit_parser(sub: Any) -> None:
     operation.add_argument(
         "--watch",
         metavar="REQUEST_ID",
-        help="受付の実行が利用上限などの待機に入るか、セッションを起動するか、終わるまで待って照会結果を返す",
+        help="受付の実行が利用上限の解除待ちに入るか、終わるまで待って照会結果を返す",
     )
+    submit.add_argument("--seen", metavar="WAIT_ID", help="--watchで報告済みの解除待ちの`run.wait.id`。同じ待機では返らない")
