@@ -1,0 +1,125 @@
+diff --git a/docs/report.md b/docs/report.md
+index 5777290..a839bd4 100644
+--- a/docs/report.md
++++ b/docs/report.md
+@@ -8,3 +8,8 @@
+
+ - `確認:` 成果を確かめた手段と結果
+ - `残作業:` 終えていない工程（無ければ「なし」）
++
++## 書き漏れの警告
++
++作業の終了時（Stopフック）に、必須の行が無いか値が空の報告で、その行の名前を警告する。
++警告は書き漏れに気付かせるためのもので、終了は止めない。
+diff --git a/reportcheck/check.py b/reportcheck/check.py
+new file mode 100644
+index 0000000..f9c7c04
+--- /dev/null
++++ b/reportcheck/check.py
+@@ -0,0 +1,18 @@
++"""完了報告の必須の行の書き漏れを見つける。"""
++
++from __future__ import annotations
++
++from reportcheck import report
++
++
++def missing_labels(text: str) -> list[str]:
++    """必須の行が無いか、値が空の行があるラベルを返す。"""
++    missing = []
++    for label in report.LABELS:
++        if label not in text:
++            missing.append(label)
++            continue
++        values = report.labeled_lines(text, label)
++        if values and not all(values):
++            missing.append(label)
++    return missing
+diff --git a/reportcheck/hook.py b/reportcheck/hook.py
+new file mode 100644
+index 0000000..6b3aac2
+--- /dev/null
++++ b/reportcheck/hook.py
+@@ -0,0 +1,23 @@
++"""Stopフック。完了報告の必須の行の書き漏れを警告し、終了は止めない。"""
++
++from __future__ import annotations
++
++import json
++import sys
++from typing import TextIO
++
++from reportcheck import check
++
++
++def main(stdin: TextIO = sys.stdin, stderr: TextIO = sys.stderr) -> int:
++    """標準入力のJSONの`last_message`を完了報告として調べ、書き漏れた行の名前を標準エラーへ出す。"""
++    payload = json.load(stdin)
++    missing = check.missing_labels(payload.get("last_message", ""))
++    if missing:
++        names = "、".join(f"`{label}:`" for label in missing)
++        print(f"完了報告に{names}の行が無いか、値が空です。書き足してください。", file=stderr)
++    return 0
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+diff --git a/tests/check_test.py b/tests/check_test.py
+new file mode 100644
+index 0000000..a25afdf
+--- /dev/null
++++ b/tests/check_test.py
+@@ -0,0 +1,20 @@
++from __future__ import annotations
++
++import unittest
++
++from reportcheck import check
++
++
++class CheckTest(unittest.TestCase):
++    def test_complete_report_has_no_missing_label(self) -> None:
++        self.assertEqual(check.missing_labels("作業を終えた。\n確認: 試験が3件成功した\n残作業: なし\n"), [])
++
++    def test_report_without_required_lines(self) -> None:
++        self.assertEqual(check.missing_labels("作業を終えた。\n"), ["確認", "残作業"])
++
++    def test_empty_value_is_missing(self) -> None:
++        self.assertEqual(check.missing_labels("作業を終えた。\n確認:\n残作業: なし\n"), ["確認"])
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/hook_test.py b/tests/hook_test.py
+new file mode 100644
+index 0000000..538dfef
+--- /dev/null
++++ b/tests/hook_test.py
+@@ -0,0 +1,27 @@
++from __future__ import annotations
++
++import io
++import json
++import unittest
++
++from reportcheck import hook
++
++
++def _run(message: str) -> tuple[int, str]:
++    stderr = io.StringIO()
++    code = hook.main(io.StringIO(json.dumps({"last_message": message})), stderr)
++    return code, stderr.getvalue()
++
++
++class HookTest(unittest.TestCase):
++    def test_warns_without_blocking(self) -> None:
++        code, warning = _run("作業を終えた。\n確認: 試験が3件成功した\n")
++        self.assertEqual(code, 0)
++        self.assertIn("`残作業:`", warning)
++
++    def test_complete_report_is_silent(self) -> None:
++        self.assertEqual(_run("作業を終えた。\n確認: 試験が3件成功した\n残作業: なし\n"), (0, ""))
++
++
++if __name__ == "__main__":
++    unittest.main()

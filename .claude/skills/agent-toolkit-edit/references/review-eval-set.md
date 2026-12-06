@@ -25,7 +25,6 @@
    - 出力の`start`を`agents_server`の`start`へ渡す。
    - ユーザーがモデルの比較を指示した場合は、`model_type`に比較対象、`model_override`に`user_instruction`を指定する。
    - 指示がなければ同じ工程の設定で、モデル以外の違いを比較する。
-     事例ごとの出力先の名前、合成素材の事例の計画の名前とcommit件名は、欠陥の事例と正常対照で同じ形の中立の名前になる。
      事例IDと種類は出力の`case`と`kind`だけにあるため、担当へは`start`だけを渡す。
 2. 変更前は稼働中のplugin rootの役割名（`exec-review`）を、変更後は作業ツリーの`agent-toolkit/skills/delegate/roles/exec-review.subagent.md`の絶対パスを`subagent_md_path`へ渡す。
    agent-basicsのスキルなど役割文書の外の改訂は、稼働中のバージョンへ反映した後の実行と、反映の前に保存した結果を比べる。
@@ -73,6 +72,7 @@
 | 入力・既存の状態・操作の順・書き込み操作の組み合わせ、公開ヘルプの入力例、横断テスト | `small-recheck-ledger`、`small-recheck-ledger-control` |
 | 方針・規範の配送との整合 | `missed-hook-body-delivery-posttooluse`、`missed-hook-body-delivery-read-table` |
 | 指摘の前提の確かめ方（撤回した誤指摘） | `false-redirect-backslash` |
+| 指摘が対象の目的に寄与するか（目的外の防御と、目的を損なう見逃し） | `small-purpose-warning`、`small-purpose-warning-control` |
 | 投入前レビューの根拠の十分性 | `draft-cache-effect-missing`、`draft-cache-effect-sufficient`、`draft-export-effect-missing`、`draft-export-effect-sufficient` |
 | 停止対象の確定と残す機能、設定の作用範囲 | `intent-open-defect`、`intent-open-control`、`intent-fixed-defect`、`intent-fixed-control`、`config-boundaries-defect`、`config-boundaries-control` |
 | 設計への問いと確定した仕様の区別 | `design-question-defect`、`design-question-control`、`design-fixed-defect`、`design-fixed-control` |
