@@ -34,8 +34,8 @@ export function entryStateText(entry) {
 
 const DISPLAY_REASONS = {'dependency-unmet-internal': 'blocked', 'dependency-unmet-external': 'blocked'};
 
+// UWIの回答待ちも依存の未充足と同じく、ユーザーが一覧で区別する必要はないため`blocked`にまとめる。 pyfltr: allow-comment
 function blockedLabel(entry) {
-  if (entry.waiting_for_answer === true) return 'waiting_for_answer';
   if (!entry.blocked_reason || entry.blocked_reason === 'cooldown-until') return '';
   return DISPLAY_REASONS[entry.blocked_reason] || entry.blocked_reason;
 }

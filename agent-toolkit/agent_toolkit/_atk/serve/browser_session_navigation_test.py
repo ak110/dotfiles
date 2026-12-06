@@ -61,7 +61,6 @@ async def test_touch_session_user_navigation_does_not_cover_the_reply(screen_har
         await page.goto(screen_harness.base_url + "/sessions")
         await page.locator('#sessions .session-item[data-engine="codex"]').filter(has_text="other").tap()
         toolbar = page.locator("#session-reading")
-        await toolbar.locator("#session-reading-tools > summary").tap()
         navigation = toolbar.get_by_role("group", name="ユーザー発話", exact=True)
         previous = navigation.get_by_role("button", name="前のユーザー発話")
         following = navigation.get_by_role("button", name="次のユーザー発話")
@@ -120,7 +119,6 @@ async def test_touch_session_moves_to_next_user_after_moving_back(screen_harness
         await page.locator('#sessions .session-item[data-engine="codex"]').filter(has_text="other").tap()
         toolbar = page.locator("#session-reading")
         await toolbar.get_by_role("button", name="末尾へ", exact=True).tap()
-        await toolbar.locator("#session-reading-tools > summary").tap()
         previous = toolbar.get_by_role("button", name="前のユーザー発話")
         next_user = toolbar.get_by_role("button", name="次のユーザー発話")
         await previous.tap()
@@ -155,10 +153,8 @@ async def test_session_detail_keeps_navigation_and_focus_in_view(
     reading_toolbar = page.locator("#session-reading")
     search = reading_toolbar.get_by_label("記録内検索")
     end = reading_toolbar.get_by_role("button", name="末尾へ", exact=True)
-    await playwright.async_api.expect(search).to_be_hidden()
-    await playwright.async_api.expect(end).to_be_visible()
-    await reading_toolbar.locator("#session-reading-tools > summary").press("Enter")
     await playwright.async_api.expect(search).to_be_visible()
+    await playwright.async_api.expect(end).to_be_visible()
     before = await toolbar.bounding_box()
     assert before is not None
 
@@ -202,7 +198,6 @@ async def test_long_session_can_search_jump_and_link_without_initially_rendering
     await expect(events.first).to_be_visible()
     assert await events.count() < len(entries)
     await expect(page.get_by_role("button", name="末尾へ", exact=True)).to_be_visible()
-    await page.locator("#session-reading-tools > summary").click()
     await page.get_by_role("button", name="次のユーザー発話").click()
     await expect(events.last).to_contain_text("目印の検索語")
     await page.get_by_role("button", name="先頭へ", exact=True).click()
@@ -538,8 +533,7 @@ async def test_session_report_markdown_and_result_follow_the_view_mode(screen_ha
     await expect(result.locator("pre")).to_be_visible()
     if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
         await page.set_viewport_size({"width": 1280, "height": 900})
-        await page.locator("#session-record-meta > summary").click()
-        pricing = page.locator("#session-record-meta .detail-pricing")
+        pricing = page.locator("#detail-usage")
         await pricing.wait_for()
         await pricing.evaluate(
             """price => {

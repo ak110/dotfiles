@@ -1,8 +1,8 @@
 import {bindSearchScopeTooltip, formatDisplayTime, readFailure} from "./common.js";
 // セッション画面。左ペインで保存済み記録を選び、右ペインへ発話を時系列に表示する。
 import {
-  BASE_PATH, SERVE_HOST, diagnostic, connectEvents, handleSseMessage, isSelected, navigateRelative, renderList, renderWarnings,
-  resyncWhenVisible, updateNavButtons, timedFetch, beginOperation, recordUpdateSuccess, setUpdateError, createReadRecovery, setDisplayedReadError
+  BASE_PATH, SERVE_HOST, diagnostic, connectEvents, handleSseMessage, isSelected, renderList, renderWarnings,
+  resyncWhenVisible, timedFetch, beginOperation, recordUpdateSuccess, setUpdateError, createReadRecovery, setDisplayedReadError
 } from "./common.js";
 import {decorateWiReferences} from "./wi_reference.js";
 import {createSessionDetail} from "./sessions_detail.js";
@@ -24,7 +24,6 @@ let fullTextRequest = null;
 let fullTextStatus = "";
 let searchInterrupted = false;
 const expandedKeys = new Set();
-let visibleSessions = [];
 // 画面DOMの参照は初回の`init`で確定する。
 let listEl = null;
 let warningsEl = null;
@@ -95,7 +94,6 @@ function showSessionList({focus = false} = {}) {
 
 function renderSessions() {
   const rows = treeRows();
-  visibleSessions = rows.map(row => row.entry);
   renderList(listEl, rows.slice(0, visibleLimit), ({entry}) => sessionKey(entry), ({entry, level, childCount}, existing) => {
     const key = sessionKey(entry);
     let row = existing;
@@ -213,14 +211,6 @@ function renderSessions() {
     : "一致するセッションはありません。";
   empty.querySelector("button").hidden = !queryText;
   document.getElementById("sessions-sentinel").hidden = rows.length <= visibleLimit;
-  updateNavButtons(
-    document.getElementById("sessions-prev-btn"), document.getElementById("sessions-next-btn"),
-    visibleSessions, isSelectedSession
-  );
-}
-
-function openRelativeSession(delta) {
-  navigateRelative(visibleSessions, isSelectedSession, delta, (target) => openSession(target.host, target.engine, target.path));
 }
 
 // 取得中に再び呼ばれた処理は新しいリクエストを並行して発行せず、進行中の取得の完了後に1回だけ取り直す。  // pyfltr: allow-comment
@@ -525,8 +515,6 @@ async function init() {
       showSessionList({focus: matchMedia("(max-width: 768px)").matches});
     }
   });
-  document.getElementById("sessions-prev-btn").addEventListener("click", () => openRelativeSession(-1));
-  document.getElementById("sessions-next-btn").addEventListener("click", () => openRelativeSession(1));
   const fromUrl = selectedRecordFromUrl();
   subscribeEvents();
   await Promise.race([firstSubscription, new Promise(resolve => setTimeout(resolve, INITIAL_SUBSCRIBE_WAIT_MS))]);

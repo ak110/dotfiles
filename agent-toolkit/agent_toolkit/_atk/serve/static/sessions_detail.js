@@ -15,7 +15,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
   const RENDER_AHEAD_PX = 400;
 
   let selected = null;
-  let detailEl, detailTitleEl, detailUsageEl, detailPricingEl, recordMeta, recordFacts;
+  let detailEl, detailTitleEl, detailUsageEl, recordMeta, recordFacts;
   function usageText(usage) {
     if (!usage) return "";
     const parts = [];
@@ -162,11 +162,9 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
   // ローカルの記録は本文の後に費用を別に取得するため、取得中は前回の値か「算出中」を表示する。  // pyfltr: allow-comment
   function renderCost(detail) {
     const cost = detailCost(detail);
-    detailUsageEl.textContent = costText(cost, Boolean(detail.cost_pending));
-    detailPricingEl.hidden = !cost;
-    detailPricingEl.textContent = cost
-      ? `推定費用（API料金換算）: ${cost.own ? "この記録" : "子孫を含む"}`
-      : "";
+    const text = costText(cost, Boolean(detail.cost_pending));
+    detailUsageEl.textContent = cost ? `${text}（${cost.own ? "この記録" : "子孫を含む"}）` : text;
+    detailUsageEl.title = cost ? "API料金で換算した推定費用" : "";
   }
 
   // 推定費用は子孫の全記録を読むため、本文の表示を待たせないよう別のリクエストで取得する。  // pyfltr: allow-comment
@@ -378,7 +376,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     const entry = getSessions().find(item => isSelected(selected, item));
     detailTitleEl.textContent = detail.session_name || entry?.label || engineLabel;
     document.getElementById("session-context").textContent =
-      [detail.session_name || entry?.label ? engineLabel : "", detail.host, detail.cwd || entry?.cwd].filter(Boolean).join(" · ");
+      [detail.session_name || entry?.label ? engineLabel : "", detail.cwd || entry?.cwd].filter(Boolean).join(" · ");
     detailEl.replaceChildren();
 
     if (parentTrail.length > 0) {
@@ -386,13 +384,8 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     }
 
     recordFacts.replaceChildren();
-    for (const value of [
-      detail.started_at ? `開始: ${formatTime(detail.started_at)}` : "",
-      usageText(detail.usage) ? `${detail.omitted_bytes ? "表示範囲の使用量: " : ""}${usageText(detail.usage)}` : "",
-    ].filter(Boolean)) {
-      const item = document.createElement("span");
-      item.textContent = value;
-      recordFacts.append(item);
+    if (usageText(detail.usage)) {
+      recordFacts.textContent = `${detail.omitted_bytes ? "表示範囲の" : ""}トークン ${usageText(detail.usage)}`;
     }
     renderCost(detail);
 
@@ -534,12 +527,11 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     conversationOnly = new URLSearchParams(location.search).get("view") === "conversation";
     document.getElementById("session-conversation").checked = conversationOnly;
     setReadingControlsVisible(false);
-    recordMeta.open = false;
     onSelect(selected);
     detailEl.replaceChildren();
     const entry = getSessions().find(item => isSelected(selected, item));
     detailTitleEl.textContent = entry?.label || ENGINE_LABELS[engine] || engine;
-    document.getElementById("session-context").textContent = [host, entry?.cwd].filter(Boolean).join(" · ");
+    document.getElementById("session-context").textContent = entry?.cwd ?? "";
     detailUsageEl.textContent = "";
     detailScroller().scrollTop = 0;
     if (focusDetail && matchMedia("(max-width: 768px)").matches) detailTitleEl.focus();
@@ -601,7 +593,6 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     detailUsageEl = document.getElementById("detail-usage");
     recordMeta = document.getElementById("session-record-meta");
     recordFacts = document.getElementById("session-record-facts");
-    detailPricingEl = recordMeta.querySelector(".detail-pricing");
     const controls = document.getElementById("session-reading");
     new ResizeObserver(() => detailEl.style.setProperty("--reading-height", `${controls.offsetHeight}px`)).observe(controls);
     updateScrollEdges = attachScrollEdges(detailScroller(), controls.querySelector(".reading-options"), detailEl, {

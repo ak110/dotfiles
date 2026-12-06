@@ -125,7 +125,6 @@
   margin-block: 0;
   font-size: var(--font-size-base);
 }
-#screen-sessions .browse-masthead > h2 { text-wrap: balance; }
 .plan-heading > h2 {
   white-space: nowrap;
   overflow: hidden;
@@ -139,8 +138,6 @@
     background: var(--color-surface);
   }
 }
-.record-context > summary,
-.record-context > :not(summary) { overflow-wrap: anywhere; }
 .browse-workspace .pane-search {
   grid-template-columns: minmax(0, 1fr);
   align-items: center;
@@ -159,7 +156,7 @@
   margin-inline-start: auto;
   gap: var(--space-1);
 }
-.browse-workspace :is(.detail-toolbar > .detail-navigation, .detail-toolbar > .scroll-edges) {
+.browse-workspace .detail-toolbar > .scroll-edges {
   gap: var(--space-1);
 }
 .browse-icon-action {
@@ -171,12 +168,12 @@
 }
 .browse-icon-action .app-icon { inline-size: 1.125rem; block-size: 1.125rem; }
 @media (hover: none) {
-  .browse-workspace .browse-icon-action:is(.nav-btn, .event-link, .session-tree-toggle, .scroll-edges > button, .reading-matches > button, .reading-navigation > button) {
+  .browse-workspace .browse-icon-action:is(.event-link, .session-tree-toggle, .scroll-edges > button, .reading-matches > button, .reading-navigation > button) {
     display: inline-grid;
     inline-size: var(--control-height);
     padding: 0;
   }
-  .browse-workspace .browse-icon-action:is(.nav-btn, .event-link, .session-tree-toggle, .scroll-edges > button, .reading-matches > button, .reading-navigation > button)::after {
+  .browse-workspace .browse-icon-action:is(.event-link, .session-tree-toggle, .scroll-edges > button, .reading-matches > button, .reading-navigation > button)::after {
     content: none;
   }
   #copy-btn::after { content: "本文"; }
@@ -244,22 +241,16 @@
 #screen-plans .review-table {
   table-layout: fixed;
   inline-size: 100%;
-  min-inline-size: 44rem;
+  min-inline-size: 30rem;
   margin-block-start: 0;
   border-collapse: separate;
   border-spacing: 0;
 }
-#screen-plans .review-round { inline-size: 8.5%; }
-#screen-plans .review-track { inline-size: 14%; }
-#screen-plans .review-location { inline-size: 14%; }
-#screen-plans .review-level { inline-size: 10.5%; }
-#screen-plans .review-no-response-reason { inline-size: 8%; }
+#screen-plans .review-location { inline-size: 22%; }
+#screen-plans .review-issue { inline-size: 39%; }
 @media (max-width: 48rem) {
-  #screen-plans .review-round { inline-size: 8%; }
-  #screen-plans .review-track { inline-size: 11%; }
-  #screen-plans .review-location { inline-size: 18%; }
-  #screen-plans .review-level { inline-size: 8%; }
-  #screen-plans .review-no-response-reason { inline-size: 10%; }
+  #screen-plans .review-location { inline-size: 28%; }
+  #screen-plans .review-issue { inline-size: 36%; }
 }
 #screen-plans .review-table :is(th, td) {
   padding: var(--space-2);
@@ -272,36 +263,26 @@
   position: sticky;
   inset-block-start: 0;
   z-index: 1;
+  padding-inline: var(--space-1);
   background: var(--color-background);
   border-block-start: 1px solid var(--color-border);
+  white-space: nowrap;
 }
 #screen-plans .review-table td {
   overflow-wrap: anywhere;
   line-height: var(--line-height-body);
+  white-space: pre-wrap;
 }
-#screen-plans .review-table td:nth-child(-n+2) { font-size: var(--font-size-body); }
-#screen-plans .review-table th {
-  padding-inline: var(--space-1);
-  white-space: normal;
-  text-wrap: balance;
-  overflow-wrap: anywhere;
+#screen-plans .review-table td:not(:first-child) { overflow-wrap: break-word; }
+#screen-plans .review-location-text { font-family: var(--font-family-code); font-size: var(--font-size-secondary); }
+#screen-plans .review-meta {
+  margin-block-start: var(--space-1);
+  color: var(--color-secondary-text);
+  font-size: var(--font-size-secondary);
 }
-#screen-plans .review-table td:nth-child(6) { overflow-wrap: break-word; }
-#screen-plans .review-path > summary {
-  cursor: pointer;
-  display: flex;
-  white-space: nowrap;
-}
-#screen-plans .review-path > summary::before {
-  content: "▸";
-  margin-inline-end: var(--space-1);
-}
-#screen-plans .review-path[open] > summary::before { content: "▾"; }
-#screen-plans .review-path-name {
-  min-inline-size: 0;
-  white-space: break-spaces;
-  overflow-wrap: anywhere;
-}
+#screen-plans .review-response-text + .review-response-text { margin-block-start: var(--space-2); }
+#screen-plans .review-no-response,
+#screen-plans .review-unanswered { color: var(--color-secondary-text); font-weight: var(--weight-label); }
 #screen-plans .diagram {
   margin: 1.5rem 0;
   padding: var(--space-4);

@@ -220,7 +220,7 @@ async def test_plan_and_session_panes_share_the_768px_boundary(screen_harness: _
         assert await page.locator("#plans-menu-btn").is_visible() is mobile
 
         toolbar = page.locator("#screen-plans .detail-toolbar")
-        for control in ("#copy-btn", "#copy-path-btn", "#prev-btn", "#next-btn"):
+        for control in ("#copy-btn", "#copy-path-btn"):
             assert await toolbar.evaluate(
                 """(toolbar, selector) => {
                     const available = toolbar.getBoundingClientRect();
@@ -253,7 +253,7 @@ async def test_plan_toolbar_keeps_actions_in_view_while_scrolling(screen_harness
     toolbar = main.locator(".browse-masthead")
     first = toolbar.get_by_role("button", name="先頭へ", exact=True)
     last = toolbar.get_by_role("button", name="末尾へ", exact=True)
-    controls = [toolbar.locator(f"#{name}") for name in ("copy-btn", "copy-path-btn", "prev-btn", "next-btn")]
+    controls = [toolbar.locator(f"#{name}") for name in ("copy-btn", "copy-path-btn")]
     if width <= 768:
         menu = toolbar.locator("#plans-menu-btn")
         await page.locator("#files .file").first.click()
@@ -323,8 +323,11 @@ async def test_mobile_list_detail_labels_titles_and_reduced_motion(screen_harnes
 async def test_detail_toolbars_use_the_same_tokens(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
     observed = {}
-    for screen in ("plans", "sessions"):
+    # 一覧へ戻るボタンが表示される幅で開き、両画面の操作列にボタンが並ぶ状態で比べる。 pyfltr: allow-comment
+    await page.set_viewport_size({"width": 600, "height": 800})
+    for screen, item in (("plans", "#files .file"), ("sessions", "#sessions .session-item")):
         await page.goto(screen_harness.base_url + "/" + screen)
+        await page.locator(item).first.click()
         toolbar = page.locator(f"#screen-{screen} .detail-toolbar").first
         await toolbar.wait_for()
         observed[screen] = await toolbar.evaluate(
@@ -344,8 +347,21 @@ async def test_detail_toolbars_use_the_same_tokens(screen_harness: _ScreenHarnes
         )
         assert float(observed[screen]["font"].removesuffix("px")) >= 16
     for result in observed.values():
-        assert result.pop("edgeOffset") == pytest.approx(0, abs=1)
+        result.pop("edgeOffset")
     assert observed["plans"] == observed["sessions"]
+    # 広い幅では操作列を右端へ寄せる。セッション画面の操作列は狭い幅の一覧へ戻るボタンだけを持つ。 pyfltr: allow-comment
+    await page.set_viewport_size({"width": 1280, "height": 800})
+    await page.goto(screen_harness.base_url + "/plans")
+    toolbar = page.locator("#screen-plans .detail-toolbar")
+    await toolbar.wait_for()
+    edge = await toolbar.evaluate(
+        """toolbar => {
+            const masthead = toolbar.closest('.browse-masthead');
+            return masthead.getBoundingClientRect().right - toolbar.getBoundingClientRect().right
+                - parseFloat(getComputedStyle(masthead).paddingRight);
+        }"""
+    )
+    assert edge == pytest.approx(0, abs=1)
 
 
 @pytest.mark.asyncio(loop_scope="session")

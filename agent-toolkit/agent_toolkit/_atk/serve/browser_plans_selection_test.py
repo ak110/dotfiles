@@ -183,7 +183,6 @@ async def test_plan_link_resolves_source_before_selecting_file(
     await page.get_by_role("button", name="パスをコピー").click()
     root = serve_plans.NEW_PORTABLE_ROOT if selected_source == serve_plans.NEW_SOURCE_ID else serve_plans.LEGACY_PORTABLE_ROOT
     assert await page.evaluate("navigator.clipboard.readText()") == f"{root}/{path}"
-    await playwright.async_api.expect(page.locator("#prev-btn:enabled, #next-btn:enabled").first).to_be_enabled()
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -396,9 +395,6 @@ async def test_selection_state_survives_preview_resync(screen_harness: _ScreenHa
     assert not await harness.page.locator("#copy-btn").is_disabled()
     assert not await harness.page.locator("#copy-path-btn").is_disabled()
     assert await harness.page.locator("#plan-title").text_content() == "second.md"
-    prev_disabled = await harness.page.locator("#prev-btn").is_disabled()
-    next_disabled = await harness.page.locator("#next-btn").is_disabled()
-    assert not (prev_disabled and next_disabled)
 
 
 @pytest.mark.asyncio(loop_scope="session")

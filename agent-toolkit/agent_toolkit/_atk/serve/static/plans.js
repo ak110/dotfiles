@@ -1,7 +1,7 @@
 import {bindSearchScopeTooltip, readFailure} from "./common.js";
 import {
-  BASE_PATH, SERVE_HOST, diagnostic, connectEvents, handleSseMessage, isSelected, navigateRelative, renderList, renderWarnings,
-  resyncWhenVisible, updateNavButtons, timedFetch, beginOperation, notifyDelayMs, attachScrollEdges, recordUpdateSuccess, setUpdateError, createReadRecovery, setDisplayedReadError
+  BASE_PATH, SERVE_HOST, diagnostic, connectEvents, handleSseMessage, isSelected, renderList, renderWarnings,
+  resyncWhenVisible, timedFetch, beginOperation, notifyDelayMs, attachScrollEdges, recordUpdateSuccess, setUpdateError, createReadRecovery, setDisplayedReadError
 } from "./common.js";
 import {createPlanPreview, planPreviewScroller} from "./plans_preview.js";
 import {registerScreen} from "./shell.js";
@@ -120,16 +120,6 @@ function showPlanList({focus = false} = {}) {
   }
 }
 
-// 段階展開前の項目へ移る時は、一覧にも選択した行が現れるまで表示範囲を広げる。 pyfltr: allow-comment
-function openRelativeFile(target, position) {
-  if (position >= visibleLimit) {
-    visibleLimit = Math.ceil((position + 1) / VISIBLE_FILES_STEP) * VISIBLE_FILES_STEP;
-    renderFiles();
-  }
-  history.pushState({atkPlan: true}, "", filePageUrl(target.host, target.path, fileSource(target)));
-  void planPreview.openFile(target.host, target.path, fileSource(target));
-}
-
 function createFileItem(file) {
   // 1ファイルエントリのDOMノードを生成する。差分更新で項目を追加する際に呼ぶ。
   const item = document.createElement("a");
@@ -224,9 +214,6 @@ function renderFiles() {
   if (sentinel) {
     sentinel.hidden = renderCount >= visibleFiles.length;
   }
-  updateNavButtons(
-    document.getElementById("prev-btn"), document.getElementById("next-btn"), visibleFiles, isSelectedFile
-  );
   planPreview.updatePlanIdentity();
   renderRootWarnings();
   const empty = document.getElementById("plans-empty");
@@ -495,12 +482,6 @@ function bindScreenEvents() {
   });
   document.getElementById("copy-btn").addEventListener("click", planPreview.copySelectedRaw);
   document.getElementById("copy-path-btn").addEventListener("click", planPreview.copySelectedPath);
-  document.getElementById("prev-btn").addEventListener("click", () => {
-    navigateRelative(visibleFiles, isSelectedFile, -1, openRelativeFile);
-  });
-  document.getElementById("next-btn").addEventListener("click", () => {
-    navigateRelative(visibleFiles, isSelectedFile, 1, openRelativeFile);
-  });
   document.getElementById("plans-menu-btn").addEventListener("click", () => showPlanList({focus: true}));
   document.getElementById("plans-clear-filter").addEventListener("click", () => {
     document.getElementById("plans-filter").value = "";

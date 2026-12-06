@@ -377,6 +377,16 @@ async def test_settings_engine_order_shows_reordered_candidates_and_applies(
     nav = page.get_by_role("navigation", name="設定の分類")
     await nav.get_by_text("工程別モデル", exact=True).click()
     engine_order = page.locator("[data-engine-order]")
+    # engine-orderは*_modelの並びを切り替えるため、別系統の設定より前の最後の*_modelの直後に並ぶ。 pyfltr: allow-comment
+    assert await page.locator(".settings-engine-orders").evaluate(
+        """block => {
+            const previous = block.previousElementSibling?.dataset.setting ?? "";
+            const following = [...block.parentElement.querySelectorAll(":scope > [data-setting]")]
+                .filter(row => block.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING)
+                .map(row => row.dataset.setting);
+            return previous.endsWith("_model") && following.every(key => !key.endsWith("_model"));
+        }"""
+    )
     await engine_order.locator("summary").click()
     order = engine_order.get_by_label("engine-order")
     await order.select_option("claude-primary")
