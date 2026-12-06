@@ -22,15 +22,14 @@ MCP仕様は現行のバージョン`2026-07-28`を対象とし、使うSDKが�
 
 `mcp-server-dev`は公式マーケットプレイス（`anthropics/claude-plugins-official`）のプラグインである。
 有効化しなくても`~/.claude/plugins/marketplaces/claude-plugins-official/plugins/mcp-server-dev/skills/`か[GitHubの同じ配下](https://github.com/anthropics/claude-plugins-official/tree/main/plugins/mcp-server-dev/skills)から読める。
-`build-mcp-server`の冒頭の「Anthropic Directory hard requirements」はAnthropic Directoryへ提出するサーバーだけの審査条件であり、読み書きのツール分割の必須化や説明文での行動指示の禁止を含めて本書の推奨から除く。
+`build-mcp-server`冒頭の「Anthropic Directory hard requirements」（読み書きのツール分割の必須化、説明文での行動指示の禁止など）はDirectoryへ提出するサーバーだけの審査条件で、本書の推奨から除く。
 
 ## 仕様が要求する契約
 
 - `inputSchema`は有効なJSON Schemaの`object`型とし（`null`は不可）、引数の無いツールも`{"type": "object", "additionalProperties": false}`を明示する（仕様の推奨）。
 - `outputSchema`を宣言したツールはスキーマに合う構造化データを`structuredContent`に入れて返し、互換のため同じJSONを文字列化したテキストも返す（後者は仕様の推奨）。
 - 未知のツールとリクエスト形式の不備はJSON-RPCのプロトコルエラー、入力検証の失敗・外部APIの失敗・業務ロジックのエラーは`isError: true`のツール実行エラーで返し、モデルが引数を直して再試行できる具体的な情報を含める。
-- `tools/list`はページネーションに対応する。
-  `listChanged`を宣言したサーバーは一覧の更新時に、`subscriptions/listen`で`toolsListChanged: true`を指定したクライアントへ`notifications/tools/list_changed`を送る（仕様の推奨）。
+- `tools/list`はページネーションに対応し、`listChanged`を宣言したら一覧の更新を仕様の購読の手順で通知する（仕様の推奨）。
 - サーバー側で全ての入力を厳格に検証し、アクセス制御、呼び出し頻度の制限、出力の無害化を実装する。
 - `ToolAnnotations`はクライアントへのヒントで認可と入力検証の代わりにならないため、読み取り専用や非破壊の性質はサーバーの処理で保証する。
 - stdioトランスポートでは標準出力をMCPメッセージだけに使い、ログは標準エラー出力へ出し、外部コマンドを実行するサーバーは子プロセスの標準出力を取り込むか切り離す。

@@ -7,7 +7,7 @@
 
 制御メッセージ（`service_transport.send`）の分類:
 
-- 接続の申込み（依頼、転送→管理サービス）: `hello`。応答は`READY`。
+- 接続の申込み（依頼、転送→管理サービス）: `hello`が作る`Hello`。管理サービスは受領した形を`Hello`として読む。応答は`READY`。
 - 内部操作（依頼、`kind="rpc"`）: `rpc_request`。応答は`RpcReply`（`result`か`error`）。1接続に1往復。
 - 接続切替（依頼、`kind="redirect"`、管理サービス→転送）: `redirect`。応答は`REDIRECT_ACK`（`kind="redirect_ack"`）。
 - MCPのJSON-RPCメッセージは`mcp.types.JSONRPCMessage`が定義し、本モジュールの対象外とする。
@@ -30,6 +30,7 @@ from typing import Any, Final, Literal, NotRequired, TypedDict
 RPC: Final = "rpc"
 REDIRECT: Final = "redirect"
 REDIRECT_ACK_KIND: Final = "redirect_ack"
+FORWARDER_PROTOCOL: Final = 1
 
 
 class Hello(TypedDict):
@@ -70,7 +71,7 @@ def hello(environment: dict[str, str], cwd: str, connection_id: str | None, pare
         "cwd": cwd,
         "connection_id": connection_id,
         "parent_settings": parent_settings,
-        "forwarder_protocol": 1,
+        "forwarder_protocol": FORWARDER_PROTOCOL,
     }
 
 

@@ -61,6 +61,19 @@ Windowsの管理領域は、通常権限では`services/agents-server-standard`�
 Linuxは相互UID、Windowsは現在SIDのDACL・remote拒否とpeer PID世代で相手を認証する。
 管理サービスと転送・接続プロセスの間の制御メッセージ（`service_transport.send`）と、資源のイベント列（`ResourceBroker.emit`）の種類と形は`service_wire.py`が定義し、依頼・応答・発生通知の分類を同モジュールのdocstringに記録する。
 発行側と消費側は種類名を直接書かずに同モジュールを参照するため、`service_wire.`で検索すれば両端を列挙できる。
+
+世代交代の各時点で受付可能と判断する信号と、旧世代との区別は次のとおり（`agent-basics:design-standards/references/design-runtime.md`「常駐サービス設計」の世代交代の例に対応する）。
+
+- 予約直後: `reserve`は`generations.json`へ`ready`が偽の項目を足すだけで、受付先（`current`）は旧世代のまま。
+  転送側は旧世代へ接続する。
+- 起動後・公開前: 新世代は受付を始めてから`<generation>.json`に接続先を置く。
+  起動した転送側は接続し、内部操作`ping`の応答の`generation`が自分の起動した世代と一致した時だけ受付可能とする。
+- 公開後: `publish`で`current`が新世代へ移る。
+  旧世代は退役できる時点で既存の接続へ`redirect`で新しい受付先を渡し、`redirect_ack`を受けてから接続を外す。
+- 退役後: `retire`は`current`でない世代を`retired`にし、その世代は受付先へ戻らない。
+  受付先のプロセスが終了した時は、生存する最新の公開済み世代へ戻す。
+
+世代は世代名・`epoch`（予約順）と、プロセス識別（PIDと起動世代）で区別する。
 所有移譲と初回旧stdioの限界は`docs/development/design-agents-server-service.md`に記録する。
 
 ## 判定を確定する前に確認すること

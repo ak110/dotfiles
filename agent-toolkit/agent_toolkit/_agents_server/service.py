@@ -11,9 +11,9 @@ import pathlib
 import signal
 import sys
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from multiprocessing import connection
-from typing import Any
+from typing import Any, cast
 
 import anyio
 from anyio.abc import ObjectReceiveStream, ObjectSendStream
@@ -129,7 +129,7 @@ class _SendStream(ObjectSendStream[SessionMessage]):
         await self._peer.close()
 
 
-def _caller(payload: dict[str, Any], *, allow_detached: bool = False) -> runtime_environment.CallerContext:
+def _caller(payload: Mapping[str, Any], *, allow_detached: bool = False) -> runtime_environment.CallerContext:
     env = payload.get("environment")
     cwd = payload.get("cwd")
     if not isinstance(env, dict) or not all(isinstance(key, str) and isinstance(value, str) for key, value in env.items()):
@@ -186,13 +186,14 @@ async def serve_peer(
         if coordinator.registration_lost():
             # pyfltr: allow-comment 新しい接続だけを閉じる。認証済みの単発操作と既存接続は回収と移譲に使う。
             return
-        caller = _caller(payload)
+        hello = cast("service_wire.Hello", payload)
+        caller = _caller(hello)
         host, settings = await asyncio.to_thread(host_observation.observe_host, peer_pid)
         caller = dataclasses.replace(caller, host_process=host, parent_settings=settings or caller.parent_settings)
         connection_id = caller.connection_id
         if connection_id is not None:
             attachment = coordinator.attach(connection_id)
-        peer_state.redirect_supported = payload.get("forwarder_protocol") == 1
+        peer_state.redirect_supported = hello.get("forwarder_protocol") == service_wire.FORWARDER_PROTOCOL
         caller_directory = await run_file_operation(service_transport.namespace, caller)
         if caller_directory.resolve() != directory.resolve():
             raise PermissionError("異なる状態領域の要求を同じ管理サービスへ渡せません")
