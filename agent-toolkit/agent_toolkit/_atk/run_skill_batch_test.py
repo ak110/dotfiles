@@ -282,11 +282,23 @@ def test_early_launch_exit_records_code_and_notifies_once(monkeypatch):
 @pytest.mark.parametrize("followup", [False, True])
 def test_batch_prepares_all_and_commits_scope_after_one_report(tmp_path, monkeypatch, followup) -> None:
     notes = _notes()
+    plugin = tmp_path / "cached-plugin"
+    plugin.mkdir()
+    monkeypatch.setattr(run_skill_batch, "PLUGIN_ROOT", plugin)
     _target(tmp_path, "one")
     _target(tmp_path, "two")
     calls = []
 
     def execute(args):
+        result = subprocess.run(
+            ["git", "rev-parse", "--is-inside-work-tree"], cwd=args.work_dir, capture_output=True, check=False
+        )
+        assert result.stdout.strip() == b"true", (
+            "Not inside a trusted directory and --skip-git-repo-check was not specified."
+        )
+        assert pathlib.Path(args.work_dir) == notes.resolve()
+        assert args.target_repo == "https://example.com/team/repo"
+
         manifest = session_review.read(pathlib.Path(args.batch_manifest))
         calls.append(manifest)
         assert len(manifest["prepared"]) == 2

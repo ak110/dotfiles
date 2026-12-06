@@ -171,6 +171,14 @@ def _report_target(targets: list[dict[str, Any]]) -> tuple[str, pathlib.Path]:
     return chosen, cwd
 
 
+def _batch_work_dir(preferred: pathlib.Path, notes: pathlib.Path) -> pathlib.Path:
+    """報告先とは別に、Codexの通常のGit検査を通れる既存作業ツリーを選ぶ。"""
+    for path in dict.fromkeys((preferred, PLUGIN_ROOT, notes)):
+        if path.is_dir() and git_command.optional_output(["rev-parse", "--is-inside-work-tree"], path, timeout=5) == "true":
+            return path.resolve()
+    raise ValueError("振り返りの実行cwdに使えるGit作業ツリーが無い。対象かprivate-notesの作業ツリーを確認する")
+
+
 def _meta_report_target(*, now: datetime.datetime) -> str:
     first = (now - datetime.timedelta(days=7)).strftime("%Y%m%d-%H%M%S")
     last = now.strftime("%Y%m%d-%H%M%S")
@@ -846,7 +854,8 @@ def _run_batches(args: argparse.Namespace, execute: Callable[[argparse.Namespace
                 target_repo, cwd = _report_target(manifest["targets"])
                 manifest = writer.select(manifest["targets"], target_repo)
             run_args = argparse.Namespace(**vars(args))
-            run_args.target_repo, run_args.work_dir = target_repo, str(cwd)
+            run_args.target_repo = target_repo
+            run_args.work_dir = str(_batch_work_dir(cwd, pathlib.Path(manifest["report_notes"])))
             run_args.batch_manifest, run_args.run_id = str(path), run_id
             code = execute(run_args)
             if getattr(run_args, "batch_launch_deferred", False):
