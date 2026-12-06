@@ -17,7 +17,7 @@ import {
 } from "./wi_list_render.js";
 import {
   closeDeleteDialog, closeDetailDialog, enterDecision, enterEdit, enterUserComment,
-  reloadOpenDetailFromExternalChange, restoreEntryFromUrl
+  reloadOpenDetailFromExternalChange, restoreEntryFromUrl, syncDetailMutationAvailability
 } from "./wi_detail.js";
 import {
   clearCreateTargetError, createEntry, openCreateDialog, updateCreateBranchChoices, updateCreateChoices, updateCreateFields
@@ -235,6 +235,7 @@ function bindEvents() {
   byId('save-entry-button').addEventListener('click', saveEntry);
   byId('save-answer-button').addEventListener('click', saveAnswer);
   byId('save-next-answer-button').addEventListener('click', () => { void saveAnswer({next: true}); });
+  byId('answer-input').addEventListener('input', syncDetailMutationAvailability);
   byId('skip-answer-button').addEventListener('click', () => { void skipWaitingAnswer(); });
   byId('save-user-comment-button').addEventListener('click', saveUserComment);
   byId('adopt-button').addEventListener('click', () => enterDecision('adopt'));
