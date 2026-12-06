@@ -182,7 +182,7 @@ HELP: dict[str, dict[str, str]] = {
     "atk agents": {
         "summary": "委譲sessionの待機・通知・一覧・詳細・記録表示を行う",
         "description": "委譲sessionの待機・通知・一覧・詳細・記録表示を行う。\n\n目的: `agents_server`が保持する委譲sessionをCLIから待機、通知または診断する。\n利用場面: バックグラウンドタスクでの終了待機、委譲元への即時通知、保持中sessionの調査を行うとき。\n対象と出力: `wait`は結果を受領する正式な手段、`notify`は実行中通知、`list`と`show`は共有状態ファイルの診断の手段として動作する。\n前提: `wait`と`notify`は対象sessionと同じルートセッションで実行する。直接端末の`list`は有効な全ルートを統合し、`show`はsession IDが一意な場合に所有ルートを解決する。\n復元・後始末: `wait`が回収した結果ファイルと通知ファイルは削除される。追加の結果受領操作は不要である。",
-        "epilog": "実行例:\n\n  atk agents wait\n  atk agents list\n  atk agents show <session_id>\n  atk agents logs <session_id> --follow",
+        "epilog": "実行例:\n\n  atk agents wait\n  atk agents list\n  atk agents show <session_id>\n  atk agents logs <session_id> --follow\n  atk run-script cost-metrics -- --only mcp --since YYYY-MM-DD  # MCPの件数・結果（invalid_inputなど）・所要（p95_msなど）",
     },
     "atk agents wait": {
         "summary": "委譲先sessionの終了時の結果と実行中通知を待って回収できた全件を出力する",

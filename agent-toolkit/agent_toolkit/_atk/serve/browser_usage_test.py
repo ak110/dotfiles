@@ -488,6 +488,7 @@ async def test_usage_displays_observations_and_refresh_failure_without_losing_va
     finally:
         release.set()
     await expect(page.locator("#update-status")).to_contain_text("利用枠を取得できません。")
+    await expect(screen.get_by_text("browser-testの利用枠を取得できません。", exact=True)).to_be_visible()
     await expect(screen.get_by_text("取得失敗: Codex:", exact=False)).to_have_count(0)
     await expect(screen.get_by_role("progressbar")).to_have_attribute("value", "80")
     await expect(screen.get_by_text("codex:primary", exact=True)).to_have_count(0)

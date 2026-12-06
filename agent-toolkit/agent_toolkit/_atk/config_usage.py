@@ -500,12 +500,26 @@ def _window_display_name(window: dict[str, Any]) -> str:
     elif kind in ("session", "weekly_all"):
         target = "全体"
     elif kind == "weekly_scoped":
-        target = _scope_label(scope)
+        target = f"{_scope_label(scope)}（全体の週次枠の内数）"
     return " · ".join(filter(None, (period, target)))
 
 
 def _display_weekday_time(value: float | None) -> str:
     return display_time.format_display_time(value, weekday=True)
+
+
+def _claude_credit_status() -> str:
+    try:
+        observed_at = usage_observation.read_credit_shortage("claude")
+    except OSError, ValueError:
+        return "残高不足の観測を読み取れません"
+    if observed_at is None:
+        return "残高不足の観測なし"
+    if time.time() - observed_at < usage_observation.CREDIT_SHORTAGE_TTL_SECONDS:
+        status = "残高不足を期限内に観測。観測を保持する会話では使用順の後ろへ回します"
+    else:
+        status = "観測の期限切れのため次の委譲で再び試します"
+    return f"{status}。最後の観測: {_display_weekday_time(observed_at)}"
 
 
 def _quota_report(observed: dict[str, Any], raw_windows: list[dict[str, Any]], failures: list[str]) -> None:
@@ -620,6 +634,8 @@ def dispatch(
             settings.get("refresh_failures", []) if settings.get("refresh_context") == usage_settings.context_id() else []
         )
         _quota_report(observed, visible_windows, failures)
+        if resolve("claude_credits_env"):
+            print(f"Claude APIクレジット: {_claude_credit_status()}")
         for budget in budgets:
             label = f"{budget.engine.capitalize()} 従量課金 週次予算"
             if budget.unlimited:

@@ -16,6 +16,8 @@ from agent_toolkit._common import claude_usage_limit, file_lock
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.state_paths import state_dir
 
+CREDIT_SHORTAGE_TTL_SECONDS = 60 * 60
+
 _PRODUCER = uuid.uuid4().hex
 
 
@@ -194,10 +196,13 @@ def _insert(
         db.execute("INSERT OR REPLACE INTO rates VALUES (?, ?, ?)", (key, row["setting"], seq))
 
 
-def _migrate(root: Path, data: dict[str, Any]) -> None:
+def _migrate(root: Path, data: dict[str, Any], *, deadline: float | None = None) -> None:
     # 従来の観測処理は観測lockを離してから付随情報lockを取る。切替中だけ同じ順序で両方を保持する。 pyfltr: allow-comment
     with (root / "usage-settings.lock").open("a+", encoding="utf-8") as settings_lock:
-        file_lock.acquire_lock(settings_lock)
+        if deadline is None:
+            file_lock.acquire_lock(settings_lock)
+        else:
+            file_lock.acquire_until(settings_lock, deadline, target=str(root / "usage-settings.lock"))
         try:
             path = root / "usage-settings.json"
             settings = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
@@ -243,21 +248,40 @@ def _migrate(root: Path, data: dict[str, Any]) -> None:
 
 
 @contextmanager
-def _writer() -> Generator[sqlite3.Connection]:
+def _writer(*, deadline: float | None = None) -> Generator[sqlite3.Connection]:
     root = state_dir()
     root.mkdir(parents=True, exist_ok=True)
     with (root / "usage-observations.lock").open("a+b") as handle:
-        file_lock.acquire_lock(handle)
+        if deadline is None:
+            file_lock.acquire_lock(handle)
+        else:
+            file_lock.acquire_until(handle, deadline, target=str(root / "usage-observations.lock"))
         try:
             legacy = _load_legacy(root)
             if legacy != _FORMAT:
-                _migrate(root, legacy)
+                _migrate(root, legacy, deadline=deadline)
             if not _database_path(root).is_file():
                 raise ValueError("切替済みの利用枠の観測DBがありません")
             with _database(root) as db:
                 yield db
         finally:
             file_lock.release_lock(handle)
+
+
+def record_credit_shortage(engine: str, observed_at: float) -> None:
+    key = f"credit_shortage:{engine}"
+    with _writer(deadline=time.monotonic() + 5) as db:
+        if observed_at > _value(db, key, float("-inf")):
+            _set_value(db, key, observed_at)
+
+
+def read_credit_shortage(engine: str) -> float | None:
+    root = state_dir()
+    if not _database_path(root).is_file():
+        return None
+    with _database(root, read_only=True) as db:
+        value = _value(db, f"credit_shortage:{engine}", None)
+    return float(value) if _valid(value) else None
 
 
 def read_codex_metadata(context: str) -> dict[str, Any] | None:

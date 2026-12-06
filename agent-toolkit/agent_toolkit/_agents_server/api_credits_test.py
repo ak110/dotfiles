@@ -4,6 +4,7 @@ import pytest
 
 from agent_toolkit._agents_server import api_credits
 from agent_toolkit._atk import claude_connection
+from agent_toolkit._common import usage_observation
 
 _CREDITS = claude_connection.Connection("credits", "credits.env", ("credits.env",))
 _SUBSCRIPTION = claude_connection.Connection("subscription", isolation_env_files=("credits.env",))
@@ -32,6 +33,14 @@ def test_observation_is_kept_per_engine() -> None:
     assert not api_credits.shortage_active("claude", now=1.0)
     providers = (("credits", "credit-provider"), ("subscription", "openai"))
     assert api_credits.order(providers, lambda item: item[0], engine="codex", now=1.0) == providers[::-1]
+
+
+def test_wall_clock_observation_is_saved_but_does_not_control_order(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(api_credits.time, "time", lambda: 1_800_000_000.0)
+    api_credits.record_shortage("claude", now=1.0)
+    api_credits.clear()
+    assert usage_observation.read_credit_shortage("claude") == 1_800_000_000.0
+    assert not api_credits.shortage_active("claude", now=2.0)
 
 
 def test_clear_forgets_observation() -> None:
