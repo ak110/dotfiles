@@ -96,7 +96,7 @@ description: >
    - 前提の誤り（bugfixの「バグの類型」）: 根拠と代替案を示す。
    - 採用しない提案: 検討の結果、採用しないと決めた提案。
      根拠を示す。
-3. 既存の判断を是正した介入は、分類とは別に`agent-toolkit:interpret-user-input/references/intervention.md`「ユーザー介入と確認の判定」で評価する。
+3. 既存の判断を是正した介入は、分類とは別に`agent-toolkit:interpret-user-input/SKILL.md`「ユーザー介入と確認の判定」で評価する（除外区分の表は`agent-toolkit:interpret-user-input/references/intervention.md`）。
    以後の同種の作業にも当てる方針の候補を含むかは、今回の原稿への反映と分けて判定する。
 4. 考慮漏れは、bugfixで原因と類似見直しを済ませてから反映する。
    再発防止策にもdraft-wiの「AWIの粒度と統合」を適用する。
