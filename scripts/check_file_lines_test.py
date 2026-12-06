@@ -326,7 +326,6 @@ def test_body_allowance_increase_is_checked_once_declared(
     base_body: int,
     expected: int,
 ) -> None:
-    """初回（比較元に本体の許容一覧が無い）は比較元の実測まで、宣言後は増額を止める。"""
     repository = init_repository(tmp_path)
     _budgets(repository, default=5000, body_allowances=({_SKILL: base_value} if base_value else {}) if base_declares else None)
     (repository / _SKILL).mkdir(parents=True)

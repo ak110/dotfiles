@@ -272,7 +272,8 @@ def check_repository(
         measured = _skill_sizes_at(root, compared, skills) if compared else ({}, {})
         if compared is not None and budget_text is not None:
             previous = _budgets_at(root, compared)
-            diagnostics += _allowance_diagnostics(previous and _budgets(previous), budgets, compared, measured)
+            previous_budgets = _budgets(previous) if previous is not None else None
+            diagnostics += _allowance_diagnostics(previous_budgets, budgets, compared, measured)
         wanted = set(selected) if selected else None
         wanted_skills = None if wanted is None else {skill for path in wanted if (skill := _skill_of(path, skills))}
         totals: dict[str, int] = {}
