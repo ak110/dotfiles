@@ -638,7 +638,7 @@ def main(argv: list[str] | None = None) -> int:
         help=(
             "MCPの計測か、初回CIと失敗の証拠だけを集計する。"
             "MCPの行は週・ツール・版ごとに、結果別件数、入力不正の種類別件数（input_errors: unknown_tool・"
-            "missing_required・type_mismatch・other。otherはツール固有の入力検査の拒否）、"
+            "missing_required・type_mismatch・other。otherは他の種類に分類されない入力不正で、ツール固有の入力検査の拒否はその一例）、"
             "宣言外の引数を捨てた呼び出し数（calls_with_ignored_fields）、所要の中央値とp95を示す。"
             "期間の先頭まで記録が残っていない時は、cost-metrics-coverageのperiod_start_not_retainedが真になる。"
         ),
