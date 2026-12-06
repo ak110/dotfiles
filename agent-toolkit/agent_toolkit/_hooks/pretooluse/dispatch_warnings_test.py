@@ -206,7 +206,7 @@ def test_user_facing_tools_warn_without_denying_or_changing_input(
 ) -> None:
     phrase = "既存の条文で足りる"
     text = f"「{phrase}」では再発防止にならない。" if quoted else f"{phrase}ため、再発防止のWIは作らない。"
-    args = {"questions": [{"question": text}]} if tool == "AskUserQuestion" else {"plan": text}
+    args = {"questions": [{"question": f"確認区分: 選好: 対象範囲\n{text}"}]} if tool == "AskUserQuestion" else {"plan": text}
     payload = {"session_id": "quoted-warning", "tool_name": tool, "tool_input": args}
     assert pretooluse.main(json.dumps(payload)) == 0
     out = capsys.readouterr().out
@@ -220,7 +220,7 @@ def test_user_facing_warning_does_not_repeat_same_content(tmp_path, tool: str) -
     def deliver(text: str, call: str) -> bool:
         match tool:
             case "AskUserQuestion":
-                inputs = {"questions": [{"question": text}]}
+                inputs = {"questions": [{"question": f"確認区分: 選好: 対象範囲\n{text}"}]}
             case "ExitPlanMode":
                 inputs = {"plan": text}
             case _:

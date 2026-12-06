@@ -55,7 +55,7 @@ hook、検査、CLIの判定や通知を新設・変更・レビューする時�
 害の前に届かない警告は遮断にするか、害の前に働く別の手段（規範の読込の時点の記述など）へ移し、対話のツールの判定は表示の前に働くことをテストで確かめる。
 
 ユーザーへ直接示す文章の検証（`AskUserQuestion`の選択肢、`ExitPlanMode`の計画など）は、ユーザー自身が読んで指摘できるため警告で返す。
-記述言語についても警告し、すでに送達した本文の再出力は求めない。
+記述言語は警告、確認区分・対象の欠落は送信前に遮断する。
 
 この基準は`PreToolUse`、`PostToolUse`、`Stop`、`SubagentStop`の遮断に適用する。
 `Stop`・`SubagentStop`では`agent-basics:agent-document-standards/references/claude-hooks.md`「遮断の条件と再帰呼び出し対策」も適用する。

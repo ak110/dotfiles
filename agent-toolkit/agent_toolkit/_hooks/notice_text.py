@@ -417,12 +417,11 @@ ASSEMBLY: dict[str, str] = {
     "する結果は、修正した指定で実行して確かめてください。",
     "GIT_BASH_PATH_FIX": "`/c/Users/...`の形で書くか、`\"$(cygpath -u '<Windows形式のパス>')\"`で変換した値を`PATH`へ加えて再"
     "実行してください。",
-    "CONFIRMATION_WITHOUT_SUBJECT_BODY": "確認区分と対象がない問い: {display}。この送信は止めません。",
+    "CONFIRMATION_WITHOUT_SUBJECT_BODY": "有効な確認区分と対象がないため送信を止めました: {display}。",
     "CONFIRMATION_WITHOUT_SUBJECT_QUESTIONS": "質問{index}",
-    "CONFIRMATION_WITHOUT_SUBJECT_FIX": "技術・`QCD`・既存の認可で決まることは自分で決めてください。ツールや手続きの不足を理"
-    "由に案を退けた場合は、ツールや手続きを直して実行する案とも比べてください。ユーザーにしか決められない点があるときは、区分"
-    "名だけでなく、何を決めてもらうかと手元の証拠では決められない理由を質問本文に書いてください。書式: 確認区分: 区分: 決めて"
-    "もらう対象（区分は目的・要件・選好・認可・ユーザー固有の値）。",
+    "CONFIRMATION_WITHOUT_SUBJECT_FIX": "ユーザーだけが決められるなら、該当する問いに「確認区分: 区分: 決めてもらう対象」と、"
+    "手元の証拠で決められない理由を書いて送り直す。区分は目的・要件・選好・認可・ユーザー固有の値。"
+    "推奨案を覆すユーザー固有の事情を挙げられないなら、その問いは取り下げて自分で決める。",
     "USER_FACING_LANGUAGE_BODY": "対象の入力欄: `{field_name}`。この入力本文を日本語の説明として判定できない。",
     # タスク起動と発話  # pyfltr: allow-comment
     "PLAN_FILE_CHECK_BODY": "処理対象WI一覧 {file_path} への書き込み後は、一覧の構造を確かめてください: 起動部分へ`run-script"
