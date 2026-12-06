@@ -762,7 +762,8 @@ def main() -> int:
     parser.add_argument("table", type=Path)
     parser.add_argument("summary", type=Path)
     args = parser.parse_args()
-    notices = [json.loads(line) for line in args.notices.read_text(encoding="utf-8").splitlines()]
+    with args.notices.open(encoding="utf-8") as handle:
+        notices = [json.loads(line) for line in handle if line.strip()]
     rows = classify(notices, load_streams(args.conversation))
     fields = [
         "record",
