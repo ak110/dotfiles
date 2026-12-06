@@ -122,5 +122,5 @@ startup_documents:
 ## 条件と行動
 
 - 起動時はレビュー手順書の「着手時の確認」から、`再レビューせよ`では同書「再レビュー」から実行し、記録は同書「返却前の処理」と`agent-toolkit:exec-review/references/review-record-verdicts.md`の区分に従う。
-- 操作と検証の手段は`agent-toolkit:exec-review/SKILL.md`「操作区分」と「レビュー対象HEADと異なる作業ツリーでの検証」に従う。
+- 操作と検証の手段は`agent-toolkit:exec-review/references/exec-review.md`「操作区分」と「レビュー対象HEADと異なる作業ツリーでの検証」に従う。
 - 正式原本は保存後に全文を読み戻し、HEAD・round・管理表・読者の全対象・条件番号と根拠が判定結果と一致しなければ同じ原本へ補う。
