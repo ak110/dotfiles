@@ -9,6 +9,7 @@ import pytest
 from agent_toolkit import atk
 from agent_toolkit._atk.wi import lease
 from agent_toolkit._atk.wi.frontmatter import parse_frontmatter, serialize_frontmatter
+from agent_toolkit._common.display_time import format_display_time
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.git_sync_support import reject_pushes
 from agent_toolkit.atk_test import _setup_notes, _write_awi_file
@@ -233,6 +234,20 @@ def _atk(notes: pathlib.Path, session: str, monkeypatch: pytest.MonkeyPatch, tmp
     return int(finished.value.code or 0)
 
 
+def _assert_guidance_order(err: str) -> None:
+    """拒否の案内が、操作の停止、照会と解放後の正規の着手、ユーザーの選択肢の順に並ぶことを確かめる。  pyfltr: allow-comment"""
+    guidance = err.split("次の操作: ", 1)[1]
+    steps = [
+        "この項目の操作を止める",
+        "`atk wi list`で現在の状態を照会する",
+        "`atk wi start-processing`",
+        "ユーザーが自分で引き取ると決めた時",
+    ]
+    positions = [guidance.index(step) for step in steps]
+    assert positions == sorted(positions)
+    assert "担当からユーザーへこの操作を依頼しない" in guidance
+
+
 def test_released_holder_cannot_finish_an_item_another_agent_reclaimed(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -247,8 +262,14 @@ def test_released_holder_cannot_finish_an_item_another_agent_reclaimed(
     assert second != first
     capsys.readouterr()
     assert _atk(host_a, "session-a", monkeypatch, tmp_path, "reject", "--note", "古い担当の結果") != 0
-    assert "この会話はそのリースを持たない" in capsys.readouterr().err
+    err = capsys.readouterr().err
     data, _ = _remote_state(remote)
+    expires = lease.Lease.parse(data[lease.KEY])
+    assert expires is not None
+    assert "この会話はそのリースを持たない" in err
+    assert f"リースの期限は{format_display_time(expires.expires)}の見込み（所有者の活動で延びることがある）" in err
+    assert "過ぎても照会で解放されていなければやり直さない" in err
+    _assert_guidance_order(err)
     assert data["state"] == "processing" and data[lease.KEY]["id"] == second
     assert git_repository.git_output(host_a, "status", "--porcelain") == ""
     assert _atk(host_b, "session-b", monkeypatch, tmp_path, "reject", "--note", "新しい担当の結果") == 0
@@ -276,7 +297,10 @@ def test_holder_loses_when_the_item_is_reclaimed_between_check_and_push(
     monkeypatch.setattr(lease, "guard", reclaim_after_check)
     capsys.readouterr()
     assert _atk(host_a, "session-a", monkeypatch, tmp_path, "reject", "--note", "古い担当の結果") != 0
-    assert "確認の後に他の更新で解放か着手し直しされた" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "確認の後に他の更新で解放か着手し直しされた" in err
+    assert "期限" not in err.split("次の操作: ", 1)[0] and "期限の時刻は目安" not in err
+    _assert_guidance_order(err)
     data, _ = _remote_state(remote)
     assert data["state"] == "processing" and data[lease.KEY]["id"] == reclaimed.id
     assert git_repository.git_output(host_a, "rev-parse", "HEAD") == before
