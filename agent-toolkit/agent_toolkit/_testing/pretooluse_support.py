@@ -13,6 +13,7 @@ from agent_toolkit._common import message_format as _message_format
 from agent_toolkit._common import persisted_output_reference
 from agent_toolkit._common import task_documents as _task_documents
 from agent_toolkit._common.session_state import state_path
+from agent_toolkit._hooks.pretooluse import agent_checks as _agent_checks
 
 _SCRIPT = pathlib.Path(__file__).resolve().parents[1] / "hook.py"
 
@@ -27,6 +28,10 @@ _ROLES_DIR = _task_documents.role_document_directory(_PLUGIN_ROOT)
 
 
 _EXECUTE_REVIEW_TASK_NAMES: tuple[str, ...] = ("exec-review.subagent.md",)
+
+
+def release_generic_agent_block(monkeypatch) -> None:
+    monkeypatch.setattr(_agent_checks, "_generic_agent_retry", lambda *_args: "released")
 
 
 _NOTICE_PREFIX = _message_format.opening_tag(_message_format.AUTO_INSERTED_ELEMENT, {"source": "pretooluse", "kind": "warn"})

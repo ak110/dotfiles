@@ -16,10 +16,16 @@ from agent_toolkit._testing.pretooluse_support import (
     _additional_context,
     _plan_file_state_env,
     _run,
+    release_generic_agent_block,
 )
 
 _EXEC_DOCUMENT = _ROLES_DIR / "exec.subagent.md"
 _READER_FIT_DOCUMENT = _ROLES_DIR / "reader-fit-review.subagent.md"
+
+
+@pytest.fixture(autouse=True)
+def _released_generic_agent(monkeypatch: pytest.MonkeyPatch) -> None:
+    release_generic_agent_block(monkeypatch)
 
 
 def _lane_inputs(tmp_path: pathlib.Path) -> str:
