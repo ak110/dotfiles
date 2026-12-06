@@ -103,6 +103,15 @@ def _base_revision() -> str:
     ).stdout.strip()
 
 
+_BASE_ALLOWANCES = {
+    # 2026-12-07（fix/agents-server-load）: 区間を閉じる巡回（5分に1回）で、回収した子の読み書きを本体から分けるため、
+    # /proc/self/taskの各スレッドの転送量と生存中の子を読む。回数はスレッドプールのスレッド数で揺れる。
+    # 基点がこの変更を含んだら外す。
+    "server_tick": ("open_proc", "list_proc"),
+}
+"""入口名 → 基点との比較から外す項目。増やす変更は、理由と日付と外す条件を記録する。"""
+
+
 @pytest.mark.parametrize("entry", work_entries.ENTRIES, ids=lambda entry: entry.name)
 def test_candidate_does_not_worsen_unit_cost_against_base(
     entry: work_entries.Entry, trees: Callable[[str], pathlib.Path], tmp_path: pathlib.Path
@@ -116,17 +125,28 @@ def test_candidate_does_not_worsen_unit_cost_against_base(
     candidate = work_entries.measure_series(entry, _CANDIDATE, tmp_path)
     work_entries.record(entry.name, revision, base)
     work_entries.record(entry.name, "candidate", candidate)
-    verdict = work_probe.judge_against_base(work_entries.counts_only(base), work_entries.counts_only(candidate))
+    verdict = work_probe.judge_against_base(
+        work_entries.counts_only(base), work_entries.counts_only(candidate), allow=_BASE_ALLOWANCES.get(entry.name, ())
+    )
     assert verdict.ok, f"{entry.name}: {verdict.detail}"
 
 
-_TIMED = ("hook_pretooluse", "hook_posttooluse", "atk_wi_list")
-"""時間を比べる入口。頻出のフックと一覧で、同じ負荷の下の単価の悪化を校正した時間で補う。"""
+_TIMED = tuple(entry.name for entry in work_entries.ENTRIES if entry.name not in work_entries.IN_PROCESS)
+"""起動から終了までの時間を比べる入口（フックとCLIの全入口）。"""
 
 
-@pytest.mark.parametrize("name", _TIMED)
-def test_candidate_time_against_base(name: str, trees: Callable[[str], pathlib.Path], tmp_path: pathlib.Path) -> None:
-    """基点と候補を中くらいの規模で交互に3回ずつ起動し、反復の揺れを見積もってから時間を比べる。"""
+@pytest.mark.parametrize(
+    ("name", "metric"),
+    [*((name, "seconds") for name in _TIMED), *((name, "cpu_seconds") for name in sorted(work_entries.IN_PROCESS))],
+)
+def test_candidate_time_against_base(
+    name: str, metric: str, trees: Callable[[str], pathlib.Path], tmp_path: pathlib.Path
+) -> None:
+    """基点と候補を中規模（100件）で交互に3回ずつ測り、基点の反復の揺れを見積もってから時間・CPUの中央値を比べる。
+
+    フックとCLIは起動から終了までの時間、同じプロセス内の操作（管理サービスの起動・周期・イベントなど）はCPU時間を比べ、
+    仕事量の回数が同じでもCPUの単価だけが悪化した場合を止める。
+    """
     entry = next(item for item in work_entries.ENTRIES if item.name == name)
     base_tree = trees(_base_revision())
     size = work_entries.SIZES[1]
@@ -135,8 +155,11 @@ def test_candidate_time_against_base(name: str, trees: Callable[[str], pathlib.P
     for index in range(3):
         for side in ("base", "candidate"):
             (tmp_path / f"{side}-{index}").mkdir()
-        base.append(entry.measure(base_tree, tmp_path / f"base-{index}", size)["seconds"])
-        candidate.append(entry.measure(_CANDIDATE, tmp_path / f"candidate-{index}", size)["seconds"])
-    work_entries.record(f"{name}:seconds", "base-vs-candidate", {"base": base, "candidate": candidate})
+        try:
+            base.append(entry.measure(base_tree, tmp_path / f"base-{index}", size)[metric])
+        except work_entries.EntryUnavailable:
+            pytest.skip("基点にこの入口が無い（旧版の起動不能は退行に数えない）")
+        candidate.append(entry.measure(_CANDIDATE, tmp_path / f"candidate-{index}", size)[metric])
+    work_entries.record(f"{name}:{metric}", "base-vs-candidate", {"base": base, "candidate": candidate})
     verdict = work_probe.judge_time(base, candidate)
     assert verdict.ok, f"{name}: {verdict.detail}"

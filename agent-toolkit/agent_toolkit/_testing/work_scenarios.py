@@ -52,13 +52,17 @@ def _hook(event: str, args: tuple[object, ...]) -> None:
         return
     counts = _counts[-1]
     if event == "open":
-        counts["open"] += 1
-        counts["open_proc"] += bool(args) and _is_proc(args[0])
+        if args and _is_proc(args[0]):
+            counts["open_proc"] += 1
+        else:
+            counts["open"] += 1
     elif event in ("os.listdir", "os.scandir"):
         target = args[0] if args else None
         counts["list"] += 1
-        counts["list_proc"] += _is_proc(target)
-        counts["list_entries"] += _entries(target) if target is not None else _entries(".")
+        if _is_proc(target):
+            counts["list_proc"] += 1
+        else:
+            counts["list_entries"] += _entries(target) if target is not None else _entries(".")
     elif event in ("subprocess.Popen", "os.posix_spawn", "os.fork", "os.exec", "os.system", "os.spawn"):
         counts["spawn"] += 1
 
@@ -166,6 +170,44 @@ def status_event(workdir: pathlib.Path, size: int) -> dict[str, object]:
     return {"counts": counts, "checks": {"状態の変化を投影へ書いた": changed}}
 
 
+def server_tick(workdir: pathlib.Path, size: int) -> dict[str, object]:
+    """管理サービスの周期処理1巡（状態の投影の定期書込と負荷の区間計測）。担当数に比例する投影の書込だけを許す。"""
+    from agent_toolkit._agents_server import shared_roots, state, status_file  # noqa: PLC0415
+
+    try:
+        from agent_toolkit._agents_server import service_load  # noqa: PLC0415
+
+        recorder_class = vars(service_load)["Recorder"]
+    except ImportError, KeyError:
+        sys.exit(UNAVAILABLE)
+    root = workdir / "state"
+    sessions = {
+        f"s-{index:04d}": state.SessionState(f"s-{index:04d}", str(workdir), announced=True) for index in range(max(size, 1))
+    }
+    for session in sessions.values():
+        session.record_turn_started(f"turn-{session.session_id}")
+    writer = status_file.StatusFileWriter(
+        sessions, shared_roots.StatusFileIdentity("current", "root.json", None), state_root=root
+    )
+    recorder = recorder_class(workdir / "load", "generation", "100:123")
+    (workdir / "load").mkdir()
+
+    async def scenario() -> tuple[dict[str, float], bool]:
+        await writer.activate_async()
+        # 区間を閉じる巡回（最も仕事の多い巡回）を数えるため、それまでの巡回は数えずに進める。
+        for tick in range(0, 300, 10):
+            await recorder.sample(at=float(tick), wall_time=float(tick), active=size, events=0)
+        with _counting() as counts:
+            await writer.flush_heartbeat()
+            await recorder.sample(at=300.0, wall_time=300.0, active=size, events=1)
+        recorded = any((workdir / "load").iterdir())
+        await writer.deactivate_async()
+        return counts, recorded
+
+    counts, recorded = asyncio.run(scenario())
+    return {"counts": counts, "checks": {"負荷の区間を記録した": recorded}}
+
+
 def session_end(workdir: pathlib.Path, size: int) -> dict[str, object]:
     """SessionEndのhook本体。間隔内の2回目が全件を見ないことと、clearで自会話の状態を消すこと。"""
     from agent_toolkit._common import session_state  # noqa: PLC0415
@@ -271,6 +313,7 @@ def managed_temp_startup(workdir: pathlib.Path, size: int) -> dict[str, object]:
 SCENARIOS = {
     "status_writer": status_writer,
     "status_event": status_event,
+    "server_tick": server_tick,
     "session_end": session_end,
     "lifetime": lifetime,
     "managed_temp_startup": managed_temp_startup,

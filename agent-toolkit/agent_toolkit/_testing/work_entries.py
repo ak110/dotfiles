@@ -52,6 +52,9 @@ def isolated_environment(workdir: pathlib.Path) -> dict[str, str]:
     environment = {key: value for key, value in os.environ.items() if key not in _AGENT_VARIABLES}
     environment.update(
         HOME=str(workdir / "home"),
+        USERPROFILE=str(workdir / "home"),
+        LOCALAPPDATA=str(workdir / "state"),
+        APPDATA=str(workdir / "config"),
         XDG_STATE_HOME=str(workdir / "state"),
         XDG_CACHE_HOME=str(workdir / "cache"),
         XDG_CONFIG_HOME=str(workdir / "config"),
@@ -235,6 +238,8 @@ def launcher_hook(tree: pathlib.Path, workdir: pathlib.Path) -> work_probe.Work:
     return work_probe.run(argv, workdir=workdir, env=environment, cwd=project, stdin=body)
 
 
+_PROC_SELF = ("open_proc", "list_proc")
+
 STARTUP_JUDGE = functools.partial(work_probe.judge_constant, allow=("list_entries", "read_bytes"))
 """atkの共通起動の判定。期限の候補を探す一時rootの1回の列挙（項目数と、その読取バイト）は、
 期限を迎えた対象の処置に要るため件数に比例してよい。"""
@@ -264,6 +269,8 @@ ENTRIES = (
     ),
     Entry("server_start", _in_process("status_writer"), work_probe.judge_constant),
     Entry("server_event", _in_process("status_event"), work_probe.judge_linear),
+    # 区間を閉じる巡回は/proc/self/taskをスレッドごとに読み、その回数はスレッドプールのスレッド数で揺れる。
+    Entry("server_tick", _in_process("server_tick"), functools.partial(work_probe.judge_linear, allow=_PROC_SELF)),
     Entry("sessionend_body", _in_process("session_end"), work_probe.judge_constant),
     Entry("atk_startup", _in_process("managed_temp_startup"), STARTUP_JUDGE),
     Entry("atk_agents_list", _atk("agents", "list", sessions=True), work_probe.judge_linear),
@@ -271,7 +278,11 @@ ENTRIES = (
     Entry("atk_wi_show", _atk("wi", "show", "20261001-000000-001.md"), work_probe.judge_constant),
     Entry("atk_wi_hold", _atk("wi", "hold", "20261001-000001-001.md"), work_probe.judge_constant),
 )
-"""代表入口。周期処理の全プロセス列挙は`_agents_server/service_context_test.py`の既存の試験が保証する。"""
+"""代表入口。管理サービスの周期処理（`server_tick`）は区間を閉じる巡回を数える。
+ホスト全体のプロセス列挙を周期処理へ戻さないことは、`_agents_server/service_context_test.py`の既存の試験も保証する。"""
+
+IN_PROCESS = frozenset({"server_start", "server_event", "server_tick", "sessionend_body", "atk_startup"})
+"""同じプロセス内で数える入口。CPU時間を測れるため、基点とのCPU単価の比較に使う。"""
 
 
 def measure_series(

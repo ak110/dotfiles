@@ -30,8 +30,11 @@ _SPAWN_BUDGETS = {
 予算を増やす変更は、増えた起動と必要な理由をここへ記録する。
 """
 
+_LINUX_ONLY_BUDGETS = frozenset({"atk_wi_hold"})
+"""Linuxの実測で決めた予算。Windowsはcommitのhookの起動形が異なるため、規模の判定と記録だけを行う。"""
 
-@pytest.mark.skipif(sys.platform == "win32", reason="仕事量の基準はLinuxで校正した。Windowsは記録だけを対象外とする")
+
+@pytest.mark.windows
 @pytest.mark.timeout(240)
 @pytest.mark.cpu_limit(30.0, reason="代表入口1つを3段階の規模の合成環境で、それぞれ別プロセスとして起動する")
 @pytest.mark.parametrize("entry", work_entries.ENTRIES, ids=lambda entry: entry.name)
@@ -41,7 +44,7 @@ def test_entry_work_matches_its_scale(entry: work_entries.Entry, tmp_path: pathl
     work_entries.record(entry.name, "candidate", series)
     verdict = entry.judge(work_entries.counts_only(series))
     assert verdict.ok, f"{entry.name}: {verdict.detail}"
-    if entry.name in _SPAWN_BUDGETS:
+    if entry.name in _SPAWN_BUDGETS and (sys.platform != "win32" or entry.name not in _LINUX_ONLY_BUDGETS):
         spawn, processes = _SPAWN_BUDGETS[entry.name]
         largest = series[max(series)]
         assert largest["spawn"] <= spawn and largest["processes"] <= processes, (
@@ -97,6 +100,13 @@ def test_time_judge_separates_load_from_slower_code() -> None:
     assert work_probe.judge_time([0.9, 1.1, 1.0], [1.05, 1.2, 0.95]).ok
     assert work_probe.judge_time([2.7, 3.3, 3.0], [3.1, 3.5, 2.9]).ok
     assert not work_probe.judge_time([0.9, 1.1, 1.0], [2.4, 2.6, 2.5]).ok
+
+
+def test_cpu_only_regression_is_rejected_although_counts_match() -> None:
+    """回数（開く・列挙・子の生成）が基点と同じでも、CPUの単価だけが悪化した候補は止める。"""
+    counts = {100: {"open": 9, "list": 1, "spawn": 0}}
+    assert work_probe.judge_against_base(counts, counts).ok
+    assert not work_probe.judge_time([0.0030, 0.0034, 0.0032], [0.0098, 0.0101, 0.0105]).ok
 
 
 def test_rate_judge_rejects_frequent_host_scan() -> None:

@@ -1,7 +1,7 @@
 """フック・CLI・管理サービスの仕事量を、時間に左右されない回数で数える性能回帰検査の計測部。
 
-数えるのは、ファイルを開いた回数、ディレクトリの列挙の回数と列挙した項目数、子プロセスの生成の回数と、それぞれのうち
-Linuxの`/proc`（プロセスの走査）に向いた回数である。Pythonの監査フック（`sys.addaudithook`）で数えるので、
+数えるのは、ファイルを開いた回数（`/proc`以外）、ディレクトリの列挙の回数と列挙した項目数、子プロセスの生成の回数と、
+Linuxの`/proc`（プロセスの走査）を開いた回数・列挙した回数である。Pythonの監査フック（`sys.addaudithook`）で数えるので、
 ホストの負荷や速さに左右されず、同じ入力なら同じ値になる。時間は参考として別に記録する。
 
 別プロセスの入口は、`sitecustomize`を置いたディレクトリを`PYTHONPATH`の先頭へ足して起動し、
@@ -57,9 +57,10 @@ if _os.environ.get("{env}"):
         if _inside:
             return
         if event == "open":
-            _counts["open"] += 1
             if args and _is_proc(args[0]):
                 _counts["open_proc"] += 1
+            else:
+                _counts["open"] += 1
         elif event in ("os.listdir", "os.scandir"):
             if _inside:
                 return
@@ -67,7 +68,7 @@ if _os.environ.get("{env}"):
             _counts["list"] += 1
             if _is_proc(target):
                 _counts["list_proc"] += 1
-            if isinstance(target, (str, bytes, _os.PathLike)):
+            elif isinstance(target, (str, bytes, _os.PathLike)):
                 _inside.append(True)
                 try:
                     _counts["list_entries"] += len(_os.listdir(target))
@@ -202,10 +203,11 @@ def judge_constant(series: Series, *, slack: int = 2, allow: Sequence[str] = ())
     return Verdict(not grown, f"件数{sizes}の仕事量 {[dict(series[size]) for size in sizes]}、増えた項目 {grown}")
 
 
-def judge_linear(series: Series, *, ratio: float = 1.5, slack: int = 4) -> Verdict:
+def judge_linear(series: Series, *, ratio: float = 1.5, slack: int = 4, allow: Sequence[str] = ()) -> Verdict:
     """必要な全件の処理（件数に比例する仕事）は許し、1件あたりの増分が規模とともに伸びる（二次以上）ことを検出する。
 
     小→中の1件あたりの増分に対し、中→大の1件あたりの増分が`ratio`倍を超えた項目を不合格にする。
+    `allow`は、件数と無関係に揺れるため判定しない項目である。
     """
     sizes = sorted(series)
     if len(sizes) < 3:
@@ -215,6 +217,8 @@ def judge_linear(series: Series, *, ratio: float = 1.5, slack: int = 4) -> Verdi
     second = sizes[-1] - sizes[-2]
     worse = {}
     for key in _judged(small):
+        if key in allow:
+            continue
         before = max(0.0, middle[key] - small[key]) / first
         after = max(0.0, large[key] - middle[key]) / second
         if after > before * ratio + _slack(key, slack) / second:
@@ -222,16 +226,19 @@ def judge_linear(series: Series, *, ratio: float = 1.5, slack: int = 4) -> Verdi
     return Verdict(not worse, f"件数{sizes}の仕事量 {[dict(series[size]) for size in sizes]}、1件あたりの増分の伸び {worse}")
 
 
-def judge_against_base(base: Series, candidate: Series, *, ratio: float = 1.25, slack: int = 4) -> Verdict:
+def judge_against_base(
+    base: Series, candidate: Series, *, ratio: float = 1.25, slack: int = 4, allow: Sequence[str] = ()
+) -> Verdict:
     """同じ件数での単価の悪化（基点の版より仕事量が意味のある幅で多い）を検出する。
 
     基点と候補を同じ合成環境で数えた結果を、規模ごとに比べる。子孫の生成（`spawn`・`processes`）は1つでも増えれば
     不合格にする。基点に無い項目は比べない（旧版の起動不能や計測項目の追加を退行に数えない）。
+    `allow`は、候補が理由を記録して増やした項目で、比べない。
     """
     worse = {}
     for size in sorted(set(base) & set(candidate)):
         for key in _judged(candidate[size]):
-            if key not in base[size]:
+            if key not in base[size] or key in allow:
                 continue
             before, after = base[size][key], candidate[size][key]
             allowed = before if key in ("spawn", "processes") else before * ratio + _slack(key, slack)

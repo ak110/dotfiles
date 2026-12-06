@@ -12,12 +12,26 @@
 ## 測るもの
 
 時間はホストの負荷で変わり、固定秒の上限は正常な変更を止めるため、主な判定には使わない。
-代わりにPythonの監査フック（`sys.addaudithook`）で、ファイルを開いた回数、ディレクトリの列挙の回数と列挙した項目数、子プロセスの生成の回数と、そのうちLinuxの`/proc`（プロセスの走査）に向いた回数を数える。
+代わりにPythonの監査フック（`sys.addaudithook`）で、時間に左右されない回数を数える。
 同じ入力なら同じ値になるため、CIの共有ランナーでも揺れずに比べられる。
-列挙した項目数を数えるのは、旧版のSessionEndのように少数のディレクトリの列挙で全件を見る処理が、列挙の回数では件数に依存しないためである。
-別プロセスの入口（フック、CLI）は`sitecustomize`を`PYTHONPATH`の先頭に置いて起動されたPythonのプロセスごとに数え、起動からプロセス終了までの時間と、起動されたPythonのプロセス数（子孫の生成）も記録する。
-同じプロセス内の操作（管理サービスの起動・イベント、SessionEndの本体、atkの共通起動）は`work_scenarios.py`が準備を数えずに測る操作だけを数え、CPU時間とファイルI/Oの回数・バイトも記録する。
+別プロセスの入口（フック、CLI）は`sitecustomize`を`PYTHONPATH`の先頭に置いて起動されたPythonのプロセスごとに数える。
+同じプロセス内の操作（管理サービスの起動・周期処理・イベント、SessionEndの本体、atkの共通起動）は`work_scenarios.py`が準備を数えずに測る操作だけを数える。
 計測部は`agent-toolkit/agent_toolkit/_testing/work_probe.py`、入口と合成環境は`work_entries.py`、同じプロセス内の操作は`work_scenarios.py`にある。
+
+| 項目 | 内容 | 扱い |
+| --- | --- | --- |
+| `open` | `/proc`以外のファイルを開いた回数 | 判定 |
+| `list`・`list_entries` | ディレクトリの列挙の回数と、`/proc`以外で列挙した項目数 | 判定 |
+| `open_proc`・`list_proc` | Linuxの`/proc`を開いた回数と列挙した回数（プロセスの走査） | 判定 |
+| `spawn`・`processes` | 子プロセスの生成の回数と、起動されたPythonのプロセス数（別プロセスの入口だけ） | 判定 |
+| `read_bytes`・`write_bytes` | ファイルI/Oのバイト（同じプロセス内の操作だけ） | 判定 |
+| `seconds` | 起動から終了までの時間（別プロセスの入口） | 基点との時間の比較だけで判定 |
+| `cpu_seconds` | CPU時間（同じプロセス内の操作） | 基点との時間の比較だけで判定 |
+| `read_ops`・`write_ops` | ファイルI/Oの回数（読み書きのsyscall） | 記録だけ |
+
+列挙した項目数を数えるのは、旧版のSessionEndのように少数のディレクトリの列挙で全件を見る処理が、列挙の回数では件数に依存しないためである。
+`/proc`を開く・列挙する回数を他と分けるのは、管理サービスが読む`/proc/self/task`がスレッドプールのスレッド数で揺れ、`/proc`以外の回数まで揺らさないためである。
+I/Oの回数は、読み書きの単位（バッファの大きさ）で変わり、意味のある悪化と区別できないため判定に使わない。
 
 ## 規模軸と判定
 
@@ -26,20 +40,23 @@
 現場の状態やアカウントの写しは使わない。
 判定は回帰の型ごとに分ける。
 
-- 一件の操作で無関係な全件を見る処理: 件数を増やしても仕事量が増えないこと（`judge_constant`）。
+- 一件の操作で無関係な全件を見る処理: 最小と最大の件数で、判定する項目が2回（バイトは4KiB）を超えて増えないこと（`judge_constant`）。
   入口の機能に必要で件数に比例してよい項目は、入口ごとに名前を挙げて許す（atkの共通起動の一時rootの1回の列挙）。
-- 必要な全件処理（一覧の出力、担当数に比例する状態の投影）: 小→中の1件あたりの増分に対して、中→大の増分が1.5倍を超えないこと（`judge_linear`）。
+- 必要な全件処理（一覧の出力、担当数に比例する状態の投影）: 小→中の1件あたりの増分に対して、中→大の増分が1.5倍と小さな差を超えないこと（`judge_linear`）。
   線形は通し、二次以上の伸びを止める。
+  管理サービスの周期処理（`server_tick`）は、スレッド数で揺れる`open_proc`・`list_proc`をこの判定から外す。
 - 子孫の生成: 入口ごとの予算（`perf_regression_test.py`の`_SPAWN_BUDGETS`）と、基点と比べて1つも増えないこと。
   予算を増やす変更は、増えた起動と理由を予算の横へ記録する。
-- 同じ件数での単価の悪化: 基点（統合先との分岐点）と候補を同じ合成環境で数え、1.25倍と小さな差を超えた項目を留める（`judge_against_base`）。
+- 同じ件数での単価の悪化: 基点（統合先との分岐点）と候補を同じ合成環境で3段階の件数ごとに数え、判定する項目が基点の1.25倍と小さな差（4回、4KiB）を超えたら止める（`judge_against_base`）。
   基点に無い入口と項目は比べず、旧版の起動不能を退行に数えない。
-- 時間: 頻出のフック2つと`atk wi list`を、基点と候補で交互に3回ずつ起動し、基点の反復の揺れ（最大/最小）と1.5倍の大きい方を超えた時だけ止める（`judge_time`）。
+  候補が理由を記録して増やした項目は`perf_regression_controls_test.py`の`_BASE_ALLOWANCES`に入口ごとに挙げ、基点がその変更を含んだら外す。
+- 時間とCPU: 中規模（100件）の合成環境で基点と候補を交互に3回ずつ測り、候補の中央値が「基点の中央値 × max(1.5, 基点の最大/最小)」を超えたら止める（`judge_time`）。
+  フックとCLIの全入口は起動から終了までの時間、同じプロセス内の操作はCPU時間を比べ、回数が同じでもCPUの単価だけが悪化した候補を止める。
   別の負荷で両方が遅くなった場合は比が変わらず通る。
-- 常駐の周期処理: 監視時間あたりのホスト全体の走査の回数を予算と比べる（`judge_rate`）。
-  管理サービスの周期処理が全プロセスを列挙しないことは、既存の`_agents_server/service_context_test.py`（`f6e4548aa`）が保証するため重ねない。
+- 常駐の周期処理の頻度: 撤去済みの寿命監視の対照では、監視時間あたりのホスト全体の走査の回数を予算と比べる（`judge_rate`）。
+  現行の管理サービスの周期処理が全プロセスを列挙しないことは、既存の`_agents_server/service_context_test.py`（`f6e4548aa`）も保証する。
 
-入口が計測の結果を残さない、旧版・基点を取り出せない、必要な処理（自会話の状態の削除、期限を過ぎた一時領域の回収、状態の変化の書込など）が行われない場合は、合格にせず失敗させる。
+入口が計測の結果を残さない、旧版・基点を取り出せない、必要な処理（自会話の状態の削除、期限を過ぎた一時領域の回収、状態の変化の書込、負荷区間の記録など）が行われない場合は、合格にせず失敗させる。
 判定ごとの負例と正常対照は`perf_regression_test.py`にある。
 
 ## 旧版5対照
@@ -47,22 +64,32 @@
 5件の修正commitの親（旧版）と修正commitを`git archive`で取り出し、同じ合成環境で同じ判定へ通す。
 旧版が不合格、修正版が合格になることで、判定がその型の回帰を止められることを確かめる。
 撤去済みの入口（`be220ecb1`の寿命監視`ServerLifetime`）は現行へ戻さず旧版のソースだけで再現する。
-`c089770dd`の対照ではPythonのランチャー（`scripts/launch.py`）でフックを1回起動して、起動されたPythonのプロセス数を比べる。
+`c089770dd`の対照ではPythonのランチャー（`agent-toolkit/scripts/launch.py`）でフックを1回起動して、起動されたPythonのプロセス数を比べる。
 現行の配布はネイティブランチャーから起動するが、二重起動の再導入はPythonのプロセス数の増加として現れるため、現行版にも同じ予算を課す。
 依存の同期を省くため、ランチャーが探す共有依存環境は試験の仮想環境へのリンクで用意する。
 
-## CIへの配置
+## CIへの配置と手元での再実行
 
-現行版の規模判定と判定の負例（`perf_regression_test.py`）は通常のpytest（`pytest-toolkit`）で全段（3段階）を実行する。
-並列実行で約40秒であり、間引いた軽い判定に分ける必要はなかった。
-旧版5対照と基点比較（`perf_regression_controls_test.py`）は旧版と基点の取り出しに全履歴が要るため、マーカー`perf_controls`で通常のpytestから外し、全履歴をcheckoutする`python-lint-other`のjobの手順で全段を実行する。
+| 試験 | CIで実行する場所 | 実行の条件 |
+| --- | --- | --- |
+| 現行版の規模判定と判定の負例（`perf_regression_test.py`） | Linuxは`pytest-toolkit`、Windowsは`test-windows (tests)`（マーカー`windows`） | 統合先・公開・統合候補のbranchへのpushとPRは毎回実行する。作業branchへのpushは、影響する試験の選択（`scripts/ci_pytest_impact.sh`）で選ばれた時だけ実行する。Windowsは毎回実行する |
+| 旧版5対照と基点比較（`perf_regression_controls_test.py`、マーカー`perf_controls`） | Linuxの`python-lint-other`の手順「性能回帰の旧版対照と基点比較」 | このjobを実行する全てのpushとPRで毎回実行する |
+
+現行版の規模判定は並列で約40秒で、間引いた軽い判定に分ける必要はなかった。
+旧版5対照と基点比較は旧版と基点の取り出しに全履歴が要るため、通常のpytestから外し、全履歴をcheckoutする既存のjobへ置いた。
 新しいjobと全量の重い検査は増やさない。
-手で実行する時は`uv run --frozen pytest -m perf_controls agent-toolkit/agent_toolkit/perf_regression_controls_test.py`を使う。
 基点は環境変数`AGENT_TOOLKIT_PERF_BASE`（CIは`common-ci-owner`の比較元）で渡し、未設定なら`origin/develop`との分岐点を使う。
-測った仕事量は`AGENT_TOOLKIT_WORK_RECORD`のファイルへOS名付きで追記し、CIは`perf-work-linux`として保存する。
+測った仕事量は`AGENT_TOOLKIT_WORK_RECORD`のファイルへOS名付きで追記し、CIは`perf-work-linux`と`perf-work-windows-<試行番号>`として保存する。
+
+手元で失敗を再実行する時は次を使う。
+
+- 現行版: `uv run --frozen pytest -v agent-toolkit/agent_toolkit/perf_regression_test.py`（`-k <入口名>`で1つを選ぶ）。
+- 旧版対照と基点比較: `uv run --frozen pytest -v -m perf_controls agent-toolkit/agent_toolkit/perf_regression_controls_test.py`（全履歴のcheckoutで実行する）。
+  CIと同じ基点で比べる時は、`AGENT_TOOLKIT_PERF_BASE`にCIの比較元を渡す。
 
 ## 対象外と既知の制約
 
-仕事量の基準はLinuxで校正した。
-Windowsは`/proc`が無く、ランチャーの共有依存環境の配置も異なるため、これらの試験をskipし、Windowsの記録は未取得である。
+仕事量の基準（予算と許容差）はLinuxで決めた。
+Windowsでは現行版の規模判定と子孫の生成の予算を同じ基準で判定し、`wi hold`の予算だけはcommitのhookの起動形が異なるため規模の判定と記録に留める。
+ランチャーの対照（`c089770dd`）は共有依存環境のリンクがPOSIXの配置を前提にするため、旧版対照と基点比較はLinuxだけで行う。
 稼働中の負荷は、配布後の管理サービスが区間ごとに集計し（`_agents_server/service_load.py`）、過大な区間だけを監督が伝言に添えて統括へ届ける（[LLM統括への作り直し](design-process-loop-llm-orchestrator.md)「起こし方の形」）。
