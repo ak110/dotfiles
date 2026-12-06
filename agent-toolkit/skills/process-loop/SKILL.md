@@ -29,6 +29,11 @@ description: >
   - 担当は`atk wi process-loop exec -- agents list --include-terminated`で読む。
   - レーンは`atk wi process-loop exec -- lane delete --list --session-id <監督の会話ID>`で読む。
   - WIは`atk wi list`と`atk wi show`で読む。
+- レーン数を決めた時に、機械的に分からない増やさない理由を`atk wi process-loop judgment lane-reason --text '<理由>'`で統括画面に記録する。
+  レーン数や理由が変われば更新し、理由が当てはまらなくなれば`judgment lane-reason --clear`で取り消す。
+- ユーザーの打ち手で判断が要るものは`atk wi process-loop judgment action --text '<打ち手>'`で記録し、解消したら`judgment action --clear`で取り消す。
+  件数・利用枠・律速など機械的な値は画面が集計する。
+  統括は定期報告のために集め直したり転記したりしない。
 - 所有を変える操作（`atk lane`、`atk agents`の起動・送信・停止、WIの状態の変更）は`atk wi process-loop exec -- <atkの引数>`で行う。
   CLIの引数と出力の形は各`--help`で確かめ、本書に写さない。
 - 統括の会話に書いてもユーザーは答えない。

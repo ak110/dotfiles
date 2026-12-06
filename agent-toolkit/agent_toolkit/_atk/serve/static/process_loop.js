@@ -21,6 +21,68 @@ let rendered = 0;
 let newest = null;
 let refreshing = false;
 
+const statusValues = document.getElementById("process-loop-status-values");
+const UNKNOWN = "未確認";
+const amount = value => value == null ? UNKNOWN : `${value}件`;
+let statusPending = false;
+let statusAt = null;
+
+function displayStatus(data) {
+  const rows = [["集計時刻", formatDisplayTime(data.at * 1000)]];
+  for (const [index, label] of ["直近30分", "直近3時間"].entries()) {
+    const values = data.windows[index];
+    rows.push([label, `採用 ${amount(values.adopted)}、統合済み（観測待ち） ${amount(values.observation)}、` +
+      `新規 ${amount(values.added)}、交代 ${amount(values.rotations)}`]);
+  }
+  const reason = data.reason;
+  rows.push(
+    ["WI", `処理可能 ${amount(data.ready)}、回答待ちのUWI ${amount(data.unanswered)}`],
+    ["マージ用AWI", data.merge ? `ready ${amount(data.merge.ready)}、保留 ${amount(data.merge.hold)}、処理中 ${amount(data.merge.processing)}` : UNKNOWN],
+    ["稼働中のレーン", data.lanes == null ? UNKNOWN : `${data.lanes}本`],
+    ["レーンを増やさない理由", reason ?
+      `${reason.text}（${formatDisplayTime(reason.at * 1000)}、${reason.current == null ? UNKNOWN : reason.current ? "現在のレーン構成" : "古い記録"}）` : "記録なし"],
+    ["検証枠の待ち", data.pressure ? `${data.pressure[1]}件（${data.pressure[0]}枠、最長 ${Math.round(data.pressure[2])}秒）` : UNKNOWN],
+    ["CPUの1分load", data.load ? `${data.load[0].toFixed(2)}（${data.load[1]}コア）` : UNKNOWN],
+  );
+  for (const [engine, guard] of Object.entries(data.usage)) {
+    const protection = guard == null ? UNKNOWN : guard === false ? "保護による停止なし" : `停止：${guard}`;
+    rows.push([`${engine}のサブスクリプション`, protection]);
+  }
+  for (const [stage, candidates] of Object.entries(data.alternatives)) {
+    rows.push([`${stage}の起動候補（設定）`, candidates == null ? UNKNOWN : candidates.join("、") || "なし"]);
+  }
+  const actions = Object.entries(data.actions).flatMap(([name, active]) =>
+    active == null ? [`${name}：${UNKNOWN}`] : active ? [name] : []);
+  if (data.judgment) actions.push(`${data.judgment.text}（${formatDisplayTime(data.judgment.at * 1000)}）`);
+  rows.push(["要打ち手", actions.join("、") || "なし"]);
+  statusValues.replaceChildren(...rows.flatMap(([label, value]) => {
+    const term = document.createElement("dt");
+    const description = document.createElement("dd");
+    term.textContent = label;
+    description.textContent = value;
+    return [term, description];
+  }));
+}
+
+async function refreshStatus() {
+  if (statusPending || document.hidden || document.body.dataset.screen !== SCREEN) return;
+  statusPending = true;
+  try {
+    const response = await recoverRead(SCREEN, `${BASE_PATH}/api/process-loop/status`);
+    if (!response.ok) throw new Error(`統括の状況を取得できません（HTTP ${response.status}）。`);
+    const data = await response.json();
+    if (data.at !== statusAt) {
+      displayStatus(data);
+      statusAt = data.at;
+    }
+    recordUpdateSuccess(SCREEN, "status");
+  } catch (error) {
+    setDisplayedReadError(SCREEN, "status", error.message, refreshStatus);
+  } finally {
+    statusPending = false;
+  }
+}
+
 async function fetchPage(cursor, limit = PAGE_SIZE) {
   const query = new URLSearchParams({limit: String(limit)});
   if (cursor) query.set("before", cursor);
@@ -142,9 +204,14 @@ function loadOlderNearTop() {
 scroller.addEventListener("scroll", loadOlderNearTop, {passive: true});
 // 画面を開くたびに（最初に開いた時も含む）最新のページから読み直す。  // pyfltr: allow-comment
 document.addEventListener("atk-screen-change", event => {
-  if (event.detail === SCREEN) void loadLatest();
+  if (event.detail !== SCREEN) return;
+  void refreshStatus();
+  void loadLatest();
 });
 
-setInterval(() => void refresh(), REFRESH_MS);
+setInterval(() => {
+  void refreshStatus();
+  void refresh();
+}, REFRESH_MS);
 
 registerScreen(SCREEN, {init() {}});

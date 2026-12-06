@@ -516,6 +516,33 @@ class Operations:
             return sorted(result, key=lambda item: (item["important"] is not True, str(item["filename"]))), warnings
         return sorted(result, key=lambda item: str(item["filename"]), reverse=True), warnings
 
+    def process_loop_queue(self) -> tuple[list[dict[str, object]], list[dict[str, str]]]:
+        entries, warnings = self._entry_index.scan(wi_constants.WI_STATES)
+        resolver_cache: dict[str, str | None] = {}
+        readiness = wi_readiness.calculate_readiness(
+            self.private_notes,
+            None,
+            snapshot=wi_readiness.snapshot_from_index(entries, resolver_cache=resolver_cache),
+            branch_settings=wi_branches.registry(),
+            resolver_cache=resolver_cache,
+        )
+        ready = set(readiness.ready)
+        return [
+            {
+                "filename": row.path.name,
+                "kind": row.kind or "unknown",
+                "state": row.state,
+                "ready": row.path.name in ready,
+                "merge_branch": bool(row.metadata.get("merge_branch")),
+                "answered": wi_uwi_scan.is_uwi_answered(row.text)
+                if row.kind == wi_constants.WI_TYPE_UWI and not wi_uwi_scan.is_report(row.text)
+                else None,
+                "awaiting_observation": _awaiting_observation(row.kind or "", row.state, row.body),
+            }
+            for row in entries
+            if row.state in wi_constants.WI_ACTIVE_STATES
+        ], warnings
+
     def entries_with_warnings(
         self,
         filters: dict[str, str],

@@ -10,7 +10,7 @@ import subprocess
 import time
 
 from agent_toolkit._atk import outcome
-from agent_toolkit._atk.loop import children, runner
+from agent_toolkit._atk.loop import children, judgment, runner
 from agent_toolkit._common import delegated_session
 from agent_toolkit._common.atomic_file import atomic_write
 
@@ -145,4 +145,20 @@ def cmd_stop() -> int:
         return 0
     atomic_write(directory / "stop.json", json.dumps({"at": time.time()}))
     outcome.report_success("停止を求めた。監督は統括のturnの区切りで止まる。担当とWIのリースはそのまま残る")
+    return 0
+
+
+def build_judgment_parser(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("field", choices=("lane-reason", "action"), help="増やさない理由か、判断が要る打ち手")
+    value = parser.add_mutually_exclusive_group(required=True)
+    value.add_argument("--text", help="表示する短い本文")
+    value.add_argument("--clear", action="store_true", help="記録を取り消す")
+
+
+def cmd_judgment(args: argparse.Namespace) -> int:
+    text = "" if args.clear else args.text.strip()
+    if not text and not args.clear:
+        raise ValueError("判断の本文を指定するか、--clearで記録を取り消す")
+    judgment.update(runner.root(), _own_session(), args.field.replace("-", "_"), text)
+    outcome.report_success("判断の記録を更新した")
     return 0

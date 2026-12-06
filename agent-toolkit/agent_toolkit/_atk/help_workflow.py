@@ -222,6 +222,12 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
         "description": "統括のatkの操作を監督の会話IDで実行する。\n\n目的: 担当・レーン・WIのリースの所有を監督の会話IDにそろえ、統括が交代しても所有を失わないようにする。\n利用場面: 統括が担当の起動・送信・停止、レーンとWIの状態を変える操作を行うとき。\n対象と出力: `--`の後の引数でatkを監督の会話IDを呼出元にして実行し、その出力と終了コードをそのまま返す。統括の会話以外からの実行は終了コード2で拒否する。\n前提: 統括の会話から使う。\n復元・後始末: 実行した操作に従う。",
         "epilog": "実行例:\n\n  atk wi process-loop exec -- agents start --arguments-file <起動引数の絶対パス>\n  atk wi process-loop exec -- lane create --repo <リポジトリ> --base-branch develop --lane lane-01 --selection-file <選定YAML>",
     },
+    "atk wi process-loop judgment": {
+        "summary": "統括画面に載せる判断を記録・取消する",
+        "description": "現在の統括が、レーンを増やさない理由または判断が要る打ち手を記録する。",
+        "epilog": "実行例:\n\n  atk wi process-loop judgment lane-reason --text '変更範囲が重なる'\n"
+        "  atk wi process-loop judgment action --clear",
+    },
     "atk wi process-loop stop": {
         "summary": "process-loopの監督と統括を止める",
         "description": "process-loopの監督と統括を止める。\n\n目的: 統括を区切りで止め、監督も終える。担当とリースは残り、次のrunで続く。\n利用場面: WI処理の常駐を止めるとき。\n対象と出力: 停止の求めを書く。監督は統括のturnの区切りで止まる。監督が止まっていれば何もせず終了コード0で終わる。\n前提: 監督と同じ状態ディレクトリを使う。\n復元・後始末: 次の`atk wi process-loop run`で再開する。",
