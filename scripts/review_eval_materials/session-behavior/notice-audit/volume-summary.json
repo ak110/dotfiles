@@ -1,0 +1,21 @@
+{
+ "revision_at_time": "ff2950638066c00386674e356e517645dbf257e7",
+ "always_chars_at_time": 6299,
+ "always_chars_current": 21033,
+ "always_documents_current": {
+  "AGENTS.md": 1791,
+  "agent-toolkit/skills/atk-mode/SKILL.md": 9334,
+  "agent-basics/skills/quality-principles/SKILL.md": 3971,
+  "~/.claude/rules/myprojects-common.md": 1360,
+  "~/.claude/rules/myprojects.md.tmpl": 1974,
+  "~/.claude/rules/ssh-peer-hosts.local.md.tmpl": 2603
+ },
+ "skill_description_chars_current": 25684,
+ "per_step_documents": 80,
+ "per_step_documents_missing_in_current": 62,
+ "per_step_chars_at_time": 575557,
+ "per_step_chars_current_existing_only": 84205,
+ "duplicate_reads": 414,
+ "duplicate_chars_at_time": 2723556,
+ "duplicate_chars_current_existing_only": 1282242
+}
