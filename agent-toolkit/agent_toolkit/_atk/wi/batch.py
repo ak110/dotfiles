@@ -124,6 +124,13 @@ _SHOW_FORMAT_NEXT_ACTION = (
     "本文の各行）"
 )
 _REDO_HINT = "処理済みの項目をやり直すなら`atk wi return-to-inbox`で既存項目を戻す"
+_SKIPPED_AS_DISTINCT_HINT = (
+    "別の項目として残すなら、入力全体は再投入しない（取り込み済みの他の見出しが重複する）。"
+    "その見出し1件だけを未使用の新しいファイル名へ変え、そのdepends_onも前回の取り込み結果の保存名へ直したファイルを"
+    "`atk wi add --batch --body-file <ファイル>`で投入する。"
+    "前回保存された項目のdepends_onは書き換わらないため、新しい名前へ依存させる項目は"
+    "`atk wi set-dependencies <その項目> --depends-on <依存先>`で、残す依存と新しい名前を全て指定して直す。"
+)
 _DEPENDS_ON_BLOCK_NEXT_ACTION = "depends_onを`- <ファイル名>`を1行ずつ並べたブロック形式で書き直して再投入する"
 
 
@@ -222,32 +229,67 @@ def _same_origin(imported: dict[str, typing.Any], stored: tuple[dict[str, typing
     )
 
 
-def _duplicate_original_names(
+RESOLUTION_SAME = "same"
+RESOLUTION_DISTINCT = "distinct"
+
+_RESOLVE_NEXT_ACTION = (
+    "既存項目と入力を見比べ、同じ項目なら`--batch-same <名前>`、別の項目なら`--batch-distinct <名前>`を"
+    "`atk wi add --batch`へ付けて再投入する（別の項目は再採番し、同じ入力内のdepends_onも書き換える）"
+)
+
+
+def _skipped_original_names(
     private_notes: pathlib.Path,
     entries: list[BatchEntry],
     *,
     existing: set[str],
     case_sensitive: bool,
+    resolutions: typing.Mapping[str, str],
 ) -> set[str]:
     key = functools.partial(_wi_filenames.comparison_key, case_sensitive=case_sensitive)
     existing_by_key = {key(name): name for name in existing}
-    duplicated: set[str] = set()
+    skipped: set[str] = set()
+    unresolved: list[str] = []
+    misapplied: dict[str, str] = {}
     for entry in entries:
+        resolution = resolutions.get(entry.original_name)
         stored_name = existing_by_key.get(key(entry.original_name))
-        if stored_name is None:
-            continue
-        stored_path = _existing_entry_path(private_notes, stored_name)
+        stored_path = None if stored_name is None else _existing_entry_path(private_notes, stored_name)
         if stored_path is None:
+            if resolution is not None:
+                misapplied[entry.original_name] = "同名の既存項目が無い"
             continue
         stored_text = _frontmatter.decode_entry_text(stored_path.read_bytes())
-        if entry_state_of(stored_path, stored_text) != WI_STATE_INBOX:
-            if _same_origin(entry.frontmatter, _frontmatter.parse_frontmatter(stored_text)):
-                duplicated.add(entry.original_name)
-            continue
         normalized = _frontmatter.normalize_newlines(entry.raw_text)
         if stored_text in (normalized, _inbox_content(normalized)):
-            duplicated.add(entry.original_name)
-    return duplicated
+            if resolution is not None:
+                misapplied[entry.original_name] = "既存項目と保存内容が一致し、指定なしで同じ項目として省く"
+            skipped.add(entry.original_name)
+        elif not _same_origin(entry.frontmatter, _frontmatter.parse_frontmatter(stored_text)):
+            if resolution is not None:
+                misapplied[entry.original_name] = "既存項目と対象・種類・作成元が違い、指定なしで別の項目として再採番する"
+        elif resolution == RESOLUTION_SAME:
+            skipped.add(entry.original_name)
+        elif resolution is None:
+            unresolved.append(f"{entry.original_name}（既存: {entry_state_of(stored_path, stored_text)}）")
+    input_names = {entry.original_name for entry in entries}
+    misapplied |= {name: "入力に同名の見出しが無い" for name in resolutions if name not in input_names}
+    if misapplied:
+        raise WebInputError(
+            "解消の指定を受け付けない名前があります: "
+            + "、".join(f"{name}（{reason}）" for name, reason in sorted(misapplied.items())),
+            next_action=(
+                "`--batch-same`・`--batch-distinct`には、同名の既存項目と対象・種類・作成元が一致し"
+                "内容が違うとして拒否された見出しのファイル名だけを指定する"
+            ),
+        )
+    if unresolved:
+        raise WebInputError(
+            "同名の既存項目と対象・種類・作成元が一致し内容が違うため、同じ項目か別の項目かを決められません: "
+            + "、".join(unresolved),
+            next_action=_RESOLVE_NEXT_ACTION,
+        )
+    return skipped
 
 
 def _assign_filenames(
@@ -283,7 +325,7 @@ def _has_inline_value(inline: str) -> bool:
     return bool(split.group("scalar").strip())
 
 
-def _rewrite_depends_on(entry: BatchEntry, renames: dict[str, str]) -> str:
+def _rewrite_depends_on(entry: BatchEntry, renames: dict[str, str], *, case_sensitive: bool) -> str:
     """再採番された元ファイル名を参照する`depends_on`要素行だけを差し替える。
 
     差し替えはfrontmatter内の`depends_on`ブロック（行頭`depends_on:`行と直後に続く
@@ -294,11 +336,13 @@ def _rewrite_depends_on(entry: BatchEntry, renames: dict[str, str]) -> str:
     一意に特定できない要素行は`WebInputError`で拒否する。
     見出し行末尾のYAMLコメントは値と見なさず、後続の要素行をブロックとして受理する。
     """
+    key = functools.partial(_wi_filenames.comparison_key, case_sensitive=case_sensitive)
+    renames_by_key = {key(original): saved for original, saved in renames.items()}
     raw_dependencies = entry.frontmatter.get("depends_on")
     dependencies: list[typing.Any] = raw_dependencies if isinstance(raw_dependencies, list) else []
-    renamed = [value for value in dependencies if isinstance(value, str) and value in renames]
+    renamed = [value for value in dependencies if isinstance(value, str) and key(value) in renames_by_key]
     if not renamed:
-        if isinstance(raw_dependencies, str) and raw_dependencies in renames:
+        if isinstance(raw_dependencies, str) and key(raw_dependencies) in renames_by_key:
             raise WebInputError(
                 f"depends_onがブロック形式シーケンスではないため読み替えできません: {entry.original_name}",
                 next_action=_DEPENDS_ON_BLOCK_NEXT_ACTION,
@@ -337,7 +381,7 @@ def _rewrite_depends_on(entry: BatchEntry, renames: dict[str, str]) -> str:
             next_action=_DEPENDS_ON_BLOCK_NEXT_ACTION,
         )
     for (index, indent, value), dependency in zip(elements, dependencies, strict=True):
-        if not isinstance(dependency, str) or dependency not in renames:
+        if not isinstance(dependency, str) or key(dependency) not in renames_by_key:
             continue
         split = _DEPENDS_ON_VALUE_RE.fullmatch(value)
         assert split is not None
@@ -347,7 +391,7 @@ def _rewrite_depends_on(entry: BatchEntry, renames: dict[str, str]) -> str:
                 next_action=f"depends_onの要素行から行末のコメントを除き、{_DEPENDS_ON_BLOCK_NEXT_ACTION}",
             )
 
-        lines[index] = f"{indent}- {renames[dependency]}{split.group('trailing')}"
+        lines[index] = f"{indent}- {renames_by_key[key(dependency)]}{split.group('trailing')}"
     return "\n".join(lines)
 
 
@@ -434,13 +478,19 @@ def add_batch_entries(
     texts: list[str],
     now: datetime.datetime,
     storage: _wi_sync.Storage = _wi_sync.DEFAULT_STORAGE,
+    resolutions: typing.Mapping[str, str] | None = None,
 ) -> tuple[list[tuple[str, str]], list[str], list[str]]:
     entries = _parse_batch_entries(private_notes, texts)
-    return _save_batch_entries(private_notes, entries, now, storage)
+    return _save_batch_entries(private_notes, entries, now, storage, resolutions=resolutions or {})
 
 
 def _save_batch_entries(
-    private_notes: pathlib.Path, entries: list[BatchEntry], now: datetime.datetime, storage: _wi_sync.Storage
+    private_notes: pathlib.Path,
+    entries: list[BatchEntry],
+    now: datetime.datetime,
+    storage: _wi_sync.Storage,
+    *,
+    resolutions: typing.Mapping[str, str],
 ) -> tuple[list[tuple[str, str]], list[str], list[str]]:
     inbox_dir = private_notes
     for entry in entries:
@@ -463,7 +513,9 @@ def _save_batch_entries(
                 next_action="重複した見出しのファイル名を別名にして再投入する",
             )
         existing = _wi_filenames.existing_entry_filenames(private_notes)
-        skipped = _duplicate_original_names(private_notes, entries, existing=existing, case_sensitive=case_sensitive)
+        skipped = _skipped_original_names(
+            private_notes, entries, existing=existing, case_sensitive=case_sensitive, resolutions=resolutions
+        )
         imported = [entry for entry in entries if entry.original_name not in skipped]
         assignments = _assign_filenames(
             private_notes,
@@ -474,7 +526,10 @@ def _save_batch_entries(
         )
         renames = {original: saved for original, saved in assignments.items() if original != saved}
         contents = [
-            (assignments[entry.original_name], _frontmatter.normalize_newlines(_rewrite_depends_on(entry, renames)))
+            (
+                assignments[entry.original_name],
+                _frontmatter.normalize_newlines(_rewrite_depends_on(entry, renames, case_sensitive=case_sensitive)),
+            )
             for entry in imported
         ]
         for filename, content in contents:
@@ -512,6 +567,12 @@ def _collect_batch_texts(args: argparse.Namespace) -> list[str]:
     return [text]
 
 
+def _cli_resolutions(args: argparse.Namespace) -> dict[str, str]:
+    resolutions: dict[str, str] = {name: RESOLUTION_SAME for name in getattr(args, "batch_same", None) or ()}
+    resolutions.update({name: RESOLUTION_DISTINCT for name in getattr(args, "batch_distinct", None) or ()})
+    return resolutions
+
+
 def cmd_add_batch(
     args: argparse.Namespace,
     private_notes: pathlib.Path,
@@ -526,6 +587,7 @@ def cmd_add_batch(
     remote同期失敗時は確定済みの入力をstderrへ再表示し、内容の消失を防ぐ。
     """
     texts = _collect_batch_texts(args)
+    resolutions = _cli_resolutions(args)
     if is_agent_environment() and any(_user_comment.has_reserved_heading(text) for text in texts):
         _outcome.report_failure(
             f"投入を拒否した: {_user_comment.AGENT_USER_COMMENT_ADD_ERROR}",
@@ -538,7 +600,9 @@ def cmd_add_batch(
         entries = _parse_batch_entries(private_notes, texts, home=home, source_texts=source_texts)
         if prepare_storage is not None:
             private_notes = prepare_storage()
-        mapping, skipped, warnings = _save_batch_entries(private_notes, entries, now, _wi_sync.DEFAULT_STORAGE)
+        mapping, skipped, warnings = _save_batch_entries(
+            private_notes, entries, now, _wi_sync.DEFAULT_STORAGE, resolutions=resolutions
+        )
     except WebInputError as error:
         _outcome.report_failure(f"投入を拒否した: {error.reason}", next_action=error.next_action)
         sys.exit(1)
@@ -555,10 +619,17 @@ def cmd_add_batch(
     for original, saved in mapping:
         renamed = f"（{original} -> {saved}）" if original != saved else ""
         print(f"  {shorten_home(_wi_entries.entry_path(private_notes, saved), home)}{renamed}")
-    if skipped:
-        print(f"{len(skipped)}件スキップ（同名の既存項目と本文が一致するか、処理を始めた同名項目と対象・種類・作成元が一致）:")
-        for original in skipped:
+    designated = [original for original in skipped if resolutions.get(original) == RESOLUTION_SAME]
+    matched = [original for original in skipped if original not in designated]
+    if matched:
+        print(f"{len(matched)}件スキップ（同名の既存項目と保存内容が一致）:")
+        for original in matched:
             print(f"  {original}")
-        print(f"  別の項目として取り込むなら、見出しのファイル名を変えて再投入する。{_REDO_HINT}")
+        print(f"  {_SKIPPED_AS_DISTINCT_HINT}{_REDO_HINT}")
+    if designated:
+        print(f"{len(designated)}件スキップ（--batch-sameで同じ項目と指定）:")
+        for original in designated:
+            print(f"  {original}")
+        print(f"  {_SKIPPED_AS_DISTINCT_HINT}")
     for warning in warnings:
         _outcome.report_warning(warning, next_action=MISSING_DEPENDENCY_NEXT_ACTION)
