@@ -98,6 +98,7 @@ def _cancel_after_root_exits(pids: pathlib.Path, cancelled: threading.Event, hol
     return thread
 
 
+@pytest.mark.real_host
 @pytest.mark.cpu_limit(3.0, reason="起点が先に終わり出力を保持する孫が残る実プロセス2つで、取消が孫まで止めることを確かめる。")
 def test_cancel_after_root_exits_stops_the_output_holder(tmp_path):
     """再レビュー#10-1: 起点が先に終わって親から離れた孫も、取消で止めてから`ProcessCancelled`を返す。  pyfltr: allow-comment"""
