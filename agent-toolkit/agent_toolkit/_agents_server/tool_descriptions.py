@@ -46,9 +46,8 @@ SEND_MESSAGE_DESCRIPTION = """実行中の担当へ追加指示を送るか、�
 - `reply_started`: 新しいturnを開始した。
 - `reply_handoff_required`・`reply_failed`・`reply_ambiguous`・`reply_duplicate`: 応答の`next_action`に従う。
 応答の`label`で意図した担当へ届いたかを確かめる。
-未回収の結果を消費して新しいturnを始めた時は、その結果を`previous_result`で返す。
+未回収の結果を消費して新しいturnを始めた時は、その結果を`previous_result`（`status`・`agent_message`と、ある場合は`error`）で返す。
 この結果は`atk agents wait`で再取得できない。
-長い本文は`agent_message`の代わりに保存先の`agent_message_path`で返すので、そのファイルを読む。
 配送が未確定（`reply_ambiguous`や応答の喪失）なら再送せず、
 `agent-toolkit:delegate/references/delegation-waiting.md`「追送の配送が未確定の場合」で確かめる。
 Antigravityでは実行中turnを中断して新しいturnを始める。
