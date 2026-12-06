@@ -15,11 +15,13 @@
 
 ## 先行計画間の引継ぎ
 
+引継ぎの記録は、現在の一覧と同じstemの `<計画名>.prior-handoffs.json`（引継ぎ対象の一覧）と `<計画名>.prior-handoff-review.json`（独立担当が返す検収の原本）の2つで、計画と一緒に保存する。
+
 両方のJSONオブジェクトに `lane`（例: `lane-08`）と `handoffs`（配列）を置き、各行に `wi`（WIの完全なファイル名）、`before` と `after`（旧・後続の保存計画）を持つ。
 `before` と `after` は `plan`（`private-notes` からの相対パス）、`revision`（その計画を追加した完全なcommit OID）を持つ。
-独立担当が返す `.prior-handoff-review.json` のトップレベルに、担当の識別子を空白だけではない文字列として `reviewer` に1回だけ入る。
-引継ぎ対象の一覧 `.prior-handoffs.json` と、独立検収原本の各 `handoffs` 行には `reviewer` が無い。
-独立担当が判定した行に限り `scope` を `plan-handoff`、承認なら `decision` を `approved` となる。
+独立担当が返す `.prior-handoff-review.json` のトップレベルに、担当の識別子を空白だけではない文字列とする `reviewer` を1回だけ持つ。
+引継ぎ対象の一覧 `.prior-handoffs.json` と、独立検収原本の各 `handoffs` 行は `reviewer` を持たない。
+独立担当が判定した行は `scope` に `plan-handoff` を持ち、承認した行は `decision` に `approved` を持つ。
 検査は両方を読み、WIと両保存版が一致する承認が1つあることを照合する。
 検査は一覧と保存commitの先後、対象WI、レーン、worktreeを照合する。
 正式な引継ぎを持たない新規計画の重複や、全ての先行記載を引継ぎでつなげられない重複は拒否する。
