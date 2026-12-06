@@ -143,7 +143,6 @@ READMEや利用ガイドなどで日本語の節を追加するか、節単位�
 タイトルだけの作成・編集、誤字や数語の訂正、表やコード例だけの変更は対象にしない。
 執筆モデルが使えないときは、下書きのまま、既存の文章チェックと文面に応じたレビューへ進む。
 コメントなど対象外の文面では、これまでどおりユーザーが執筆モデルを指定した場合だけ使う。
-後任も含め、設定済みの執筆モデルを使うために専用の指定行や原文の所在を渡す必要はない。
 設定した候補を使う場合と、[ユーザーが候補を直接指定する場合](../../agent-toolkit/skills/delegate/references/model-settings.md#ユーザー指定による上書き)は別の手順である。
 
 `atk config engine-order <名前>`は`write_model`を除く6工程について、各工程でagy・Codex・Claudeをどの順に使うか（エンジン順）を一括で切り替える。
@@ -153,8 +152,7 @@ READMEや利用ガイドなどで日本語の節を追加するか、節単位�
 
 普段は`codex-balanced`（初期値と同じ）を使い、Claudeやagyの利用枠の偏りに合わせて他のエンジン順を選ぶ。
 `codex-balanced`は統括の判断（`orchestrate`）と実装（`execute`）ではClaudeを先頭に、レビュー（`review`・`review_fast`）と雑務（`chores`・`chores_fast`）ではCodexを先頭に置く。
-最近のCodexは手を抜く癖と作り込みすぎる癖があり、統括の判断と実装を任せられないためである。
-レビューと雑務は1回で終わり目的がはっきりしているため、Codexに向く。
+この配置の理由は[接続とモデルの方針](../development/concepts-connections.md#工程別モデル設定とエンジン順の考え方)にある。
 `execute`は次のレーンから、`orchestrate`は担当が起動し直した時から有効である。
 
 | エンジン順 | execute | orchestrate | chores・chores_fast | review・review_fast |
