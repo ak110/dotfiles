@@ -104,7 +104,7 @@ def main() -> int:
     try:
         result = materialize(args.base_diff, args.change_diff)
     except (OSError, RuntimeError, ValueError) as error:
-        next_action.report(
+        next_action.report_failure(
             str(error),
             next_action=(
                 "差分ファイルの絶対パスと診断を確認してください。原因を直したら "

@@ -6,12 +6,12 @@ import pathlib
 from agent_toolkit._common.agents_server_tools import MCP_NAMESPACES
 from agent_toolkit._common.full_reads import full_reads, response_text, skill_entry
 from agent_toolkit._common.json_lines import split_lines
-from agent_toolkit._common.output_policy import REVIEW_RECEIPT_STATE
+from agent_toolkit._common.output_policy import REVIEW_RECEIPT_STATE, forget_guidance, remember_guidance
 from agent_toolkit._common.session_state import read_state, update_state
 from agent_toolkit._common.shell_segments import extract_execution_segments
 from agent_toolkit._common.shell_tokens import is_agents_wait_command, is_atk_command
 from agent_toolkit._hooks.agent_id import resolve_hook_agent_id
-lazy from agent_toolkit._agents_server.result_projection import FULL_REVIEW_RECEIPT_ACTIONS
+lazy from agent_toolkit._agents_server.result_projection import RESULT_GUIDANCE_NAMES, result_guidance_presented
 
 _GUIDANCE = {
     "agent-basics:review-standards/SKILL.md": "SKILL.md",
@@ -49,17 +49,18 @@ def _wait_delivery(text: str) -> tuple[set[str], set[str]]:
                     continue
                 if isinstance(names, list):
                     result.update(name for name in names if isinstance(name, str) and name in _GUIDANCE)
-                    _, _, action = fields.partition(" next_action=")
-                    presented.update(known for known in FULL_REVIEW_RECEIPT_ACTIONS if known in action)
+                    _, _, field = fields.partition(" next_action=")
+                    try:
+                        action = json.JSONDecoder().raw_decode(field)[0] if field.startswith('"') else field.split(" ", 1)[0]
+                    except json.JSONDecodeError:
+                        continue
+                    presented.update(result_guidance_presented({"status": "completed", "next_action": action}))
         elif not in_body and line.startswith("{"):
             try:
                 row = json.loads(line)
             except ValueError:
                 continue
-            if isinstance(row, dict) and row.get("status") == "completed":
-                action = row.get("next_action")
-                if isinstance(action, str):
-                    presented.update(FULL_REVIEW_RECEIPT_ACTIONS.intersection(action.splitlines()))
+            presented.update(result_guidance_presented(row))
     return result, presented
 
 
@@ -73,8 +74,7 @@ def _mcp_delivery(response: object) -> set[str]:
         return set()
     result = response.get("structuredContent", response)
     previous = result.get("previous_result") if isinstance(result, dict) else None
-    action = previous.get("next_action") if isinstance(previous, dict) and previous.get("status") == "completed" else None
-    return set(FULL_REVIEW_RECEIPT_ACTIONS.intersection(action.splitlines())) if isinstance(action, str) else set()
+    return result_guidance_presented(previous)
 
 
 def is_mcp_delivery(tool_name: str) -> bool:
@@ -107,9 +107,9 @@ def observe(payload: dict, session_id: str, tool_name: str, tool_input: dict, cw
             **prior,
             "required": sorted(set(prior.get("required", [])) | required),
             "read": {**prior.get("read", {}), **read},
-            "presented": sorted(set(prior.get("presented", [])) | presented),
         }
-        return {**state, REVIEW_RECEIPT_STATE: subjects}
+        state = {**state, REVIEW_RECEIPT_STATE: subjects}
+        return remember_guidance(state, actor, presented) if presented else state
 
     update_state(session_id, remember)
     return _missing(_receipt(payload, session_id)) if required else []
@@ -141,13 +141,15 @@ def missing_before_response(payload: dict, session_id: str, tool_input: dict) ->
 
 def forget_reads(session_id: str, actor: str, *, retain_requirements: bool) -> None:
     def forget(state: dict) -> dict | None:
+        prior_state = state
         subjects = state.get(REVIEW_RECEIPT_STATE)
-        if not isinstance(subjects, dict) or actor not in subjects:
-            return None
-        active = dict(subjects)
-        prior = active.pop(actor)
-        if retain_requirements:
-            active[actor] = {**prior, "read": {}, "presented": []}
-        return {**state, REVIEW_RECEIPT_STATE: active}
+        if isinstance(subjects, dict) and actor in subjects:
+            active = dict(subjects)
+            prior = active.pop(actor)
+            if retain_requirements:
+                active[actor] = {**prior, "read": {}}
+            state = {**state, REVIEW_RECEIPT_STATE: active}
+        updated = forget_guidance(state, actor, set(RESULT_GUIDANCE_NAMES.values()))
+        return updated if updated is not prior_state else None
 
     update_state(session_id, forget)

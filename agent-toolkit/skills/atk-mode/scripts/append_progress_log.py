@@ -186,10 +186,10 @@ def main(argv: list[str] | None = None, *, description: str | None = None) -> in
         else:
             append_progress_log(args.plan_file, args.completed_step, args.result)
     except _next_action.ActionableError as error:
-        _next_action.report(f"進捗ログを更新できません: {error.reason}", next_action=error.next_action)
+        _next_action.report_failure(f"進捗ログを更新できません: {error.reason}", next_action=error.next_action)
         return 1
     except (OSError, ValueError) as error:
-        _next_action.report(
+        _next_action.report_failure(
             f"進捗ログを更新できません: {error}",
             next_action="計画または引き継ぎ記録のパスと読み書きの権限を確かめ、同じ引数で再実行する",
         )

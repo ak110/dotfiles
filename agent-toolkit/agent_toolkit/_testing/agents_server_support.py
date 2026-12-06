@@ -181,6 +181,7 @@ LISTED_SESSION_KEYS = frozenset(
     {
         "session_id",
         "status",
+        "display_status",
         "engine",
         "model",
         "effort",

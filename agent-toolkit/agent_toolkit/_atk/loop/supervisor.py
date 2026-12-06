@@ -33,19 +33,7 @@ LABEL = "統括"
 UNREACHABLE = "unreachable"
 """agents_serverへ照会できなかった。統括が止まったとは見なさず、次の点検で確かめ直す。  pyfltr: allow-comment"""
 
-BOOT_PROMPT = """process-loopの統括として動く。
-`agent-toolkit:process-loop`スキルを読み、目的・制約・判断基準に従う。
-状態は会話に持たず、レーンの登録、WI（`atk wi list`）、Gitから毎回読み直して続ける。
-交代で起動された時は、監督の最初の伝言にある前任の引き継ぎを読む。
-担当の起動・送信・停止、レーンとWIの状態を変える`atk`の操作は`atk wi process-loop exec -- <atkの引数>`で行う。
-この操作は監督の会話IDを所有者にするので、統括が交代しても担当・レーン・WIのリースの所有は変わらない。
-agents_serverのMCPツールで担当を起動しない（所有が統括の会話に付き、交代で失われる）。
-担当の終了は`atk agents wait`で待たずにturnを終える。監督が担当のturn終了・ユーザーの伝言・時刻の契機で次のturnを起こす。
-各turnの最後の応答は先頭行を`状態: completed`にし、そのturnで行ったことと次に待つ契機を短く書く。
-統括として続けられない時だけ、続行できない区分と理由で返す（監督は後任を起動する）。
-コンテキストの使用量が目安を超えたと知らされたら、作業の区切りで引き継ぎ（進行中の意図と約束だけ）をファイルに書き、
-`atk wi process-loop handoff --file <ファイル>`で交代を求めてturnを終える。
-"""
+BOOT_PROMPT = "`agent-toolkit:process-loop`スキルを読み、その手順に従って統括として動く。"
 
 CONTRACT = """# process-loopの統括の作業契約
 

@@ -634,7 +634,7 @@ def test_removes_installed_unused_plugin_and_returns_notice(plugin_env: Path, mo
 
     assert outcome.changed is True
     assert ["plugin", "remove", "compact-plus@compact-plus"] in calls
-    assert [notice.command for notice in outcome.notices] == ["/hooks", "codex app-server daemon restart"]
+    assert [notice.command for notice in outcome.notices] == ["/hooks", None]
 
 
 def test_running_codex_session_defers_unused_plugin_removal(plugin_env: Path, monkeypatch: pytest.MonkeyPatch) -> None:

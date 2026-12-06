@@ -54,6 +54,7 @@
 
 ホスト組み込みの委譲の本文は、`atk run-script delegation-prompt`（要求JSONは`--help`）が返す`prompt`をそのまま使う。
 `agents_server`の継続は`send_message`で今回の差分だけを渡し、`supplement`を必須入力や認可の代わりにしない。
+終了済みの担当への`send_message`には`previous_result_body: "path"`を指定し、応答の`previous_result`に`agent_message_path`があれば結果を受領する前に全文読む。
 
 ## 引き継ぎ記録先
 

@@ -77,7 +77,8 @@ v2.1.296: Changed the default limit on MCP tool descriptions sent up front and o
 agents_serverは全説明とinstructionsを初期送信の4,096文字以内に保つ。
 検索後の16,384文字も同時に満たすため、検索の有無で説明を変えない。
 説明長とinstructions長は`_agents_server/tool_descriptions_test.py::test_tool_descriptions_fit_claude_code_truncation_and_describe_every_argument`が確かめる。
-説明の先頭4,096文字に`EXPLORE_CAPABILITIES`が届くことは、`tool_descriptions.py`が`start`の説明へこの定数を連結する構成と、同じ説明長のテストで保つ。
+軽量起動の委譲先へ届く内容は、`tool_descriptions.py`の`MODE_DESCRIPTION`（`start`の`mode`の引数説明）が示す。
+`start`の説明へ連結していた定数`EXPLORE_CAPABILITIES`は`1a80b6b65`で除いた。
 登録済み`start`の説明と`mode`引数への到達、軽量modeの選択基準、起動プロンプトへの能力説明の有無を確かめていた3件のテストは、定数の写しを含むテストの整理として2026年11月12日の`7d138ed8d`で除いた。
 現行のテストが確かめるのは長さだけである。
 配送内容の再検証は、公開schemaの`start`の説明と`mode`引数を取得し、組立箇所（`tool_descriptions.py`と起動プロンプトの組立）と照合して行う。

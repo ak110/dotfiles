@@ -13,6 +13,7 @@ from typing import Any
 
 import filelock
 
+from agent_toolkit._atk.wi import submit_wait
 from agent_toolkit._common import display_time
 lazy from agent_toolkit._atk.wi import submit
 
@@ -25,6 +26,7 @@ def observe_start(path: pathlib.Path, event: str, detail: dict[str, Any]) -> Non
         run = submit._read(path)  # pylint: disable=protected-access
         if run.get("status") not in {"running", "waiting"}:
             return
+        was_usage_wait = (run.get("wait") or {}).get("reason") == "usage_limit"
         run["run_skill_logs"] = sorted(set(run.get("run_skill_logs", [])) | {detail["log_path"]})
         now = time.time()
         if event == "usage_limit_wait":
@@ -43,6 +45,21 @@ def observe_start(path: pathlib.Path, event: str, detail: dict[str, Any]) -> Non
                 run.update(launched_at=now, launched_candidate=detail["candidate"])
         run["updated_at"] = now
         submit._write(path, run)  # pylint: disable=protected-access
+        if event == "usage_limit_wait":
+            submitters = sorted({session for request in run["request_ids"] if (session := _submitter(request))})
+            if submitters:
+                submit_wait.publish(path.parent.name, run["wait"]["id"], submitters, now + detail["wait_seconds"])
+        elif was_usage_wait:
+            submit_wait.clear(path.parent.name)
+
+
+def _submitter(request_id: str) -> str | None:
+    try:
+        receipt = submit._read(submit._receipt_path(request_id))  # pylint: disable=protected-access
+    except OSError, ValueError:
+        return None
+    value = receipt.get("submitter_session")
+    return value if isinstance(value, str) else None
 
 
 def concurrent_wait(log_path: str | None) -> dict[str, Any]:

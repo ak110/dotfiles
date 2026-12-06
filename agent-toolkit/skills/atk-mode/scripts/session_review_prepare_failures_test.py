@@ -13,10 +13,38 @@ import pytest
 import session_evidence_candidates as evidence_candidates
 import session_evidence_execution as execution
 import session_review_prepare as prepare
+from agent_toolkit._atk import output_file
 from agent_toolkit._testing import session_evidence_support as support
 from agent_toolkit._testing.failure_records import bash_failure_entries, failure_entries
 from agent_toolkit._testing.session_review_prepare_support import _FIXED_NOW, _work_dir
 from agent_toolkit._testing.session_review_prepare_support import _isolate_failure_ledger as _isolate_failure_ledger
+
+
+@pytest.mark.parametrize("upstream_action", [False, True])
+def test_long_missing_detail_is_saved_without_replacing_its_action(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], upstream_action: bool
+) -> None:
+    detail = "対象記録を確認できなかった\n" * 2100
+    upstream = "次の操作: 元の記録を読み直す"
+    if upstream_action:
+        detail += upstream
+    assert prepare._missing("bundle", detail) == 2  # noqa: SLF001
+    ordinary = capsys.readouterr()
+    assert ordinary.out == ""
+    assert ordinary.err.count("次の操作: ") == 1
+    if upstream_action:
+        assert ordinary.err.splitlines()[-1] == upstream
+
+    with pytest.raises(SystemExit) as error, output_file.auto_save(lambda: tmp_path):
+        raise SystemExit(prepare._missing("bundle", detail))  # noqa: SLF001
+    assert error.value.code == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    saved, *preview = captured.err.splitlines()
+    assert saved.startswith("標準エラー保存先: ")
+    assert pathlib.Path(saved.removeprefix("標準エラー保存先: ")).read_bytes() == ordinary.err.encode("utf-8")
+    expected = "次の操作: 保存先の詳細にある次の操作を確認する" if upstream_action else ordinary.err.splitlines()[-1]
+    assert preview[-2:] == ["失敗: 不足: bundle", expected]
 
 
 def test_prepare_reuses_syntax_within_one_run_without_carryover(tmp_path, capsys, monkeypatch) -> None:

@@ -30,7 +30,7 @@ from agent_toolkit._atk import help_text as _help
 from agent_toolkit._atk import session_record_format
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._common import delegated_session, effort_requests, session_registry, status_reader
-from agent_toolkit._common.next_action import recover_from_failure, report, with_next_action
+from agent_toolkit._common.next_action import recover_from_failure, report, report_failure, with_next_action
 lazy from agent_toolkit._agents_server import delegation_ownership
 
 _WATCH_INTERVAL_SECONDS = 2.0
@@ -125,7 +125,7 @@ def dispatch(args: argparse.Namespace, *, environment: Mapping[str, str] | None 
         try:
             response = effort_requests.request(args.direction, args.session_id, env)
         except (OSError, ValueError, TimeoutError) as error:
-            report(
+            report_failure(
                 str(error),
                 next_action=recover_from_failure(
                     component="effortの変更",
@@ -175,7 +175,7 @@ def dispatch(args: argparse.Namespace, *, environment: Mapping[str, str] | None 
             and not root_resolution.mapping_confirmed
         ):
             reason, next_action = shared_roots.unconfirmed_root_recovery(root_resolution, "atk agents list")
-            report(reason, next_action=next_action)
+            report_failure(reason, next_action=next_action)
             return 4
         if human:
             print(_human_tree(groups, columns=shutil.get_terminal_size().columns, now=datetime.datetime.now(datetime.UTC)))
@@ -225,14 +225,14 @@ def dispatch(args: argparse.Namespace, *, environment: Mapping[str, str] | None 
     transfer = delegation_ownership.lookup(args.session_id) if logical_owner is not None else None
     if transfer is not None and transfer.owner != logical_owner:
         error = delegation_ownership.transferred_error(args.session_id, transfer.owner)
-        report(str(error), next_action=error.next_action)
+        report_failure(str(error), next_action=error.next_action)
         return 2
     if transfer is not None:
         selected = session_listing.transferred_session(transfer)
     else:
         selected = _show_session(args.session_id, root_session_id)
     if selected is None:
-        report(
+        report_failure(
             f"unknown session: {args.session_id}",
             next_action=(
                 "`atk agents list --include-terminated`で保持中のsession_idを確かめる。"
@@ -266,6 +266,8 @@ def _public_session(session: Mapping[str, Any], *, detailed: bool = False, human
     if detailed:
         fields += ("cwd", "model_type", "launch_kind", "prompt", "progress", "agent_message")
     result = {key: session[key] for key in fields if key in session}
+    if idle := session_listing.idle_status(session):
+        result["display_status"] = idle
     if detailed:
         preference = session.get("launch_preference")
         result["launch_preference"] = preference if isinstance(preference, dict) else {"reason": "unknown"}
@@ -391,7 +393,7 @@ def _truncate(text: str, budget: int) -> str:
 def _show_logs(session_id: str, *, follow: bool, verbose: bool) -> int:
     selected = record_paths.find_session_record(session_id)
     if selected is None:
-        report(f"sessionの記録が見つかりません: {session_id}", next_action=logs_export.MISSING_RECORD_NEXT_ACTION)
+        report_failure(f"sessionの記録が見つかりません: {session_id}", next_action=logs_export.MISSING_RECORD_NEXT_ACTION)
         return 2
 
     engine, path = selected.engine, selected.paths[0]
@@ -414,7 +416,9 @@ def _show_logs(session_id: str, *, follow: bool, verbose: bool) -> int:
                     break
                 time.sleep(0.2)
     except (OSError, UnicodeError) as error:
-        report(f"sessionの記録を読めません: {session_id}: {error}", next_action=logs_export.UNREADABLE_RECORD_NEXT_ACTION)
+        report_failure(
+            f"sessionの記録を読めません: {session_id}: {error}", next_action=logs_export.UNREADABLE_RECORD_NEXT_ACTION
+        )
         return 2
     except KeyboardInterrupt:
         pass

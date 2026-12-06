@@ -31,6 +31,7 @@ description: >
   - WIは`atk wi list`と`atk wi show`で読む。
 - 所有を変える操作（`atk lane`、`atk agents`の起動・送信・停止、WIの状態の変更）は`atk wi process-loop exec -- <atkの引数>`で行う。
   CLIの引数と出力の形は各`--help`で確かめ、本書に写さない。
+  agents_serverのMCPツールで担当を起動すると所有が統括の会話に付くため、使わない。
 - 統括の会話に書いてもユーザーは答えない。
   ユーザーの決定が要る時は`agent-toolkit:confirm-with-user`の個別UWIで問いを1つ残し、答えを待つ間も他のレーンを進める。
 - ユーザーの次の操作が変わる時（個別UWIで問いを残した時など）だけ、`atk serve notify --title <詳細を含まない題名> --url <画面のパス>`で通知を送る。
@@ -51,8 +52,17 @@ description: >
 - 公開は対象ごとに公開担当を起動して任せ、他のレーンの実装と統合を止めない（`agent-toolkit:delegate/roles/publication.parent.md`）。
   公開の時機はリリースの便の締切の伝言と`release-dotfiles`など各リポジトリの公開の規範で決める。
 - 統合と公開を終えたレーンは`atk lane delete`で片付ける。
-- 担当の終了は待たずにturnを終える。
+- 担当の終了は`atk agents wait`で待たずにturnを終える。
   担当の終了は監督が次の伝言に含めて送る。
+
+## 交代とturnの返却
+
+- 後任は、監督の最初の伝言が示す前任の引き継ぎを読み、登録とGitから状態を読み直す。
+- 使用量が目安を超えたと監督から知らされたら、作業の区切りで進行中の意図、約束、処理済みの伝言IDだけをファイルに書く。
+  `atk wi process-loop handoff --file <ファイル>`で交代を求め、turnを終える。
+- 各turnの最終応答の先頭行は`状態: completed`とし、そのturnで行ったことと次に待つ契機を短く書く。
+  統括として続けられない時だけ続行できない区分と理由で返す。
+  監督は後任を起動する。
 
 ## 判断基準
 

@@ -196,6 +196,7 @@ def _add_wi_add_parser(sub: Any) -> None:
     _arguments.add_target_repo_arg(
         add,
         help_extra=(
+            "通常は対象リポジトリのディレクトリ（worktree）のパスを指定し、URLはローカルにcloneが無い時だけ使う。"
             "ローカルパス指定時は指定worktree、正規化リモートURL指定時は"
             "ローカルHEADを持たないリポジトリ識別子として解決する。"
             "実行元worktreeのorigin以外の登録リモートだけに一致するURLは警告付きで受理する。"

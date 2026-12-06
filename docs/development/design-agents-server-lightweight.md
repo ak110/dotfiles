@@ -4,9 +4,9 @@
 
 ## `explore`と`shell`
 
-探索とコマンド分離を選ぶ量の目安は、tool_descriptions.pyのLIGHTWEIGHT_MODE_SELECTIONが1つの定義として持ち、server instructionsとstartのmodeの引数説明が同じ文を使う。
-ツール検索の前に届くserver instructionsへ基準を置き、自ら読むか委譲するかの判断に先行させる。
-全ての作業で読む入口へ基準を置く案は読込費用が増えるため、遅延して取得するstartの説明だけへ基準を置く案はこの判断時点に届かないため採らない。
+`explore`と`delegate`を選ぶ目安（単一対象の調査か、複数の独立した対象の網羅か）は、`tool_descriptions.py`の`MODE_DESCRIPTION`（`start`の`mode`の引数説明）だけが持つ。
+server instructionsはmodeの種類を挙げ、条件は`start`と各引数の説明へ委ねる。
+`1a80b6b65`でinstructionsとツールの説明を入出力の決まりに限定した時、instructionsと`mode`の説明が共有していた定数`LIGHTWEIGHT_MODE_SELECTION`を除いた。
 委譲元の起動から受領までの義務は`agent-toolkit:delegate/references/delegation-launch.md`「軽量の起動」へまとめ、共有資料は節名で参照する。
 起動のたびに共有資料の全文を読む案は、探索や出力分離が節約する量と同程度以上のコンテキストを先に消費するため採らない。
 作業全体の分割を判定する時点は、1件の探索・コマンドの起動とは分けて同書「委譲単位の確定」へ到達させる。

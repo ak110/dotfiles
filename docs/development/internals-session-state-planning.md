@@ -17,6 +17,14 @@ run-skillが保持する元の実行入力・会話・時間予算は、[共有�
 - `exec_review_receipt_sources`: 実行レビューの終了行が指定した取得資料と、主体が取得した資料の識別情報を保持する。
   `atk review-table respond`の直前に資料の取得を確認する。
   compactのSessionStartでは取得結果を捨て、clearでは対象の資料指定も捨てる。
+- `output_guidance_presented`: 主体ごとに、全文を届けた案内の識別名を保持する。
+  案内の本文は保存しない。
+  新着WIと検索の案内は、出力に採用したときに記録する。
+  結果の受領案内は、成功したCLI出力やMCP応答をhookが観測したときに記録する。
+  compactとclearでは結果の受領案内を既出の一覧から外す。
+  新着WIと検索の案内はこの処理で外さない。
+  Claude CodeのFunction hookは、`send_to_user`の成功応答を書いた後、同じキーと形式でプラグイン状態へ記録する。
+  Pythonのセッション状態とは別に保持する。
 - `whole_contract_launch`: 委譲先が起動時に受け取った全体作業契約の所在と本文識別子（起動の本文の`kind="work-contract-reference"`の要素が示す本文識別子）。
   最初の判定で`agents_server`の登録簿の起動本文から求めて保持し、登録簿にまだ無いsessionは記録せず次の操作で求め直す。
   節を比較する場合は、起動時の「目的」と「守る制約」を合わせたSHA-256も保持する。
