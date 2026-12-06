@@ -14,12 +14,11 @@ from typing import Any
 
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._hooks import timing
-lazy from agent_toolkit._agents_server import delegation_ownership
 lazy from agent_toolkit._atk.agents_exit_session import function_hook_paths
-lazy from agent_toolkit._common import completion_exit, session_registry, state_paths
+lazy from agent_toolkit._common import completion_exit, session_registry
 lazy from agent_toolkit._common.function_hook_requests import cleanup, enqueue
 lazy from agent_toolkit._common.session_state import read_state  # noqa: E402  # pylint: disable=wrong-import-position
-lazy from agent_toolkit._hooks import delivered_repost_gate
+lazy from agent_toolkit._hooks import delivered_repost_gate, work_contract
 lazy from agent_toolkit._hooks.agent_id import is_main_agent_context, resolve_hook_agent_id
 lazy from agent_toolkit._hooks.background_tasks import pending_async_status
 lazy from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload
@@ -246,12 +245,8 @@ def _waits_for_input(session_id: str, payload: dict) -> bool:
 
 
 def _has_running_delegations(session_id: str) -> bool:
-    state_root = state_paths.state_dir()
-    physical = set(session_registry.delegation_children(state_root=state_root).get(session_id, []))
-    outgoing = {grant.session_id for grant in delegation_ownership.physical_children(session_id) if grant.owner != session_id}
-    incoming = {grant.session_id for grant in delegation_ownership.children(session_id)}
-    for child in sorted((physical - outgoing) | incoming):
-        state = session_registry.resolve(child, state_root=state_root).state
+    for child in sorted(work_contract.owned_delegations(session_id)):
+        state = session_registry.resolve(child).state
         if state is session_registry.Resolution.RUNNING:
             return True
         if state is session_registry.Resolution.UNREADABLE:
