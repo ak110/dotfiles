@@ -48,7 +48,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
             "利用場面: マージ用WIの取り込み直前。\n"
             "対象と出力: 指定した先端の完全OIDのpush・手動CIを確認する。作業ブランチがCI対象外で実行が無ければ、取り込み先のpush CIが確認できるか、同等検証の記録があるかで判定する。\n"
             "前提: WIにtarget_repoとmerge_branchを記録し、そのブランチの先端を取得していること。\n"
-            "復元・後始末: WIとGitは変更しない。取り込み先の既知のCI失敗なら、処理中は`atk wi hold --state=processing <ファイル名>`で保留し、holdへの移行を確認する。修正後のベースブランチを作業ブランチへmergeしてpushし、新しい先端で同じ確認に成功してから保留を解く。"
+            "復元・後始末: WIとGitは変更しない。保留されていないマージ用WIでは、CIの失敗・未確認は取り込みを止めない（取り込みの判断はimplementスキルの「マージ用AWIの処理」）。"
         ),
         "epilog": "実行例:\n\n  atk wi verify-merge <WIのファイル名> --head <40桁のSHA>\n\n実値の取得:\n\n  atk wi list --state=all --summary-only\n\n先端のOIDは取り込むブランチを取得してから `git rev-parse <取り込むブランチ>` で確認する。",
     },
@@ -89,7 +89,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     },
     "atk wi hold": {
         "summary": "inbox・processingまたは終了した項目を保留する",
-        "description": "inbox・processingまたは終了した項目を保留する。\n\n目的: 項目をholdへ移し、自動処理の対象から外す。見直しや判断を待つ項目が古い内容のまま自動処理されるのを防ぐ。\n利用場面: 外部条件が整うまで処理させないとき。誤って終了した項目を回答待ちにするとき。\n対象と出力: private-notesの該当ディレクトリからholdへファイルを移動し、commitとpushを行う。終了からの移動では旧処理結果を除く。エージェント環境では、成功した各項目に正式なユーザーコメント欄または回答欄があれば、欄の種類・保存本文上の1始まりの開始行・`atk wi show <ファイル名> --section ユーザーコメント`または`--section 回答`の読取方法を示す。欄が無い項目には追加しない。既読・未読は判定しない。\n前提: 対象がinboxまたはprocessingにあること。adoptedまたはrejectedから移す場合は`--state`を指定する。エージェント環境（`AI_AGENT`・`CODEX_CI`・`CLAUDECODE`・`CURSOR_AGENT`のいずれかを設定した環境）では、processingの項目の保留に`--state=processing`を要し、指定しない場合は移さずに失敗する。別セッションが処理中の要求を改訂する場合は保留せず、新しい項目の投入か`atk wi edit --append`による追記を使う。`--all`はエージェント環境ではprocessingの項目を候補に含めない。\n復元・後始末: `atk wi unhold`でinboxへ戻す。holdは自動処理からの除外だけを意味し、編集、回答、採用、不採用、削除はinboxと同じ条件で行える。",
+        "description": "inbox・processingまたは終了した項目を保留する。\n\n目的: 項目をholdへ移し、自動処理の対象から外す。見直しや判断を待つ項目が古い内容のまま自動処理されるのを防ぐ。\n利用場面: 本文の編集など、保留した主体が同じ手順の中で編集・検収と解除まで行うとき。誤って終了した項目を戻し、同じ手順で修正して解除するとき。ユーザーの回答や外部の条件（CIの修正、他の項目の取り込み、時刻）を待つ時は保留しない。保留は解除する主体が居なくなると選定へ戻らないため、inboxの項目は`atk wi edit --cooldown-until`の期限か`atk wi set-dependencies`の依存で、processingの項目は`atk wi return-to-inbox --cooldown-days`で待たせる。\n対象と出力: private-notesの該当ディレクトリからholdへファイルを移動し、commitとpushを行う。終了からの移動では旧処理結果を除く。エージェント環境では、成功した各項目に正式なユーザーコメント欄または回答欄があれば、欄の種類・保存本文上の1始まりの開始行・`atk wi show <ファイル名> --section ユーザーコメント`または`--section 回答`の読取方法を示す。欄が無い項目には追加しない。既読・未読は判定しない。\n前提: 対象がinboxまたはprocessingにあること。adoptedまたはrejectedから移す場合は`--state`を指定する。エージェント環境（`AI_AGENT`・`CODEX_CI`・`CLAUDECODE`・`CURSOR_AGENT`のいずれかを設定した環境）では、processingの項目の保留に`--state=processing`を要し、指定しない場合は移さずに失敗する。別セッションが処理中の要求を改訂する場合は保留せず、新しい項目の投入か`atk wi edit --append`による追記を使う。`--all`はエージェント環境ではprocessingの項目を候補に含めない。\n復元・後始末: `atk wi unhold`でinboxへ戻す。holdは自動処理からの除外だけを意味し、編集、回答、採用、不採用、削除はinboxと同じ条件で行える。",
         "epilog": "実行例:\n\n  atk wi hold <WIのファイル名>\n\n実値の取得:\n\n  atk wi list --state=all --summary-only",
     },
     "atk wi unhold": {

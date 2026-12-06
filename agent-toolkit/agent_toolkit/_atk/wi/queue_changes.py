@@ -11,7 +11,7 @@ import pathlib
 from agent_toolkit._atk import config
 from agent_toolkit._atk.wi import listing, sections, snapshot, uwi_scan
 from agent_toolkit._atk.wi.constants import WI_TYPE_AWI, WI_TYPE_UWI
-from agent_toolkit._atk.wi.frontmatter import parse_frontmatter
+from agent_toolkit._atk.wi.frontmatter import has_merge_branch, parse_frontmatter
 
 
 def scan(notes: pathlib.Path, sources: dict, notified: set[str]) -> tuple[dict[str, str], dict[str, tuple[str, str]]]:
@@ -41,7 +41,7 @@ def scan(notes: pathlib.Path, sources: dict, notified: set[str]) -> tuple[dict[s
                 continue
             if kind == WI_TYPE_AWI and identity not in baseline:
                 frontmatter = (parse_frontmatter(body) or ({}, ""))[0]
-                if frontmatter.get("source") == "implement" and frontmatter.get("merge_branch"):
+                if has_merge_branch(frontmatter):
                     label = "取り込み前のマージ用AWI（統合だけで完了・割当停止対象外）"
                 else:
                     label = "処理可能な新着AWI"

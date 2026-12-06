@@ -441,7 +441,10 @@ _SETTING_DESCRIPTIONS = {
     "codex_payg_account": (
         "Codexの従量課金のアカウント名。remote_hostsの端末と同じ名前にすると、その端末との使用額の合計を各端末の週次上限の最小値で判定する"
     ),
-    "claude_worker_quota_guard": "Claudeの週次枠が見込み90%超のペースの時に新規Claudeサブスク委譲を止めるか",
+    "claude_worker_quota_guard": (
+        "Claudeの週次枠か5時間枠が見込み90%超のペースの時に、Claudeのサブスク接続による新規起動を止めるか"
+        "（工程別設定の他の候補と予算内の従量課金による起動は止めない）"
+    ),
     "claude_code_mode": "対話Claude CodeでCode Modeを有効にするか",
     "claude_usage_limit_wait": "Claudeの利用上限に達した場合に回復を待つ範囲",
     "codex_usage_limit_wait": "Codexの利用上限に達した場合に回復を待つ範囲",

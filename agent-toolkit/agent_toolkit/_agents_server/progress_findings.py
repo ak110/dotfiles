@@ -358,11 +358,7 @@ def inspect_scope(
 
 
 def classify_new_wis(rows: Sequence[NewWorkItem]) -> tuple[list[NewWorkItem], list[NewWorkItem], list[NewWorkItem]]:
-    pending_merges = [
-        row
-        for row in rows
-        if row.merge_pending != "processing" and (row.merge_pending or (row.source == "implement" and row.has_merge_branch))
-    ]
+    pending_merges = [row for row in rows if row.merge_pending != "processing" and (row.merge_pending or row.has_merge_branch)]
     tracked = [row for row in rows if row.merge_pending == "processing"]
     regular = [row for row in rows if not row.answered_inbox and row not in pending_merges and row not in tracked]
     return pending_merges, regular, tracked

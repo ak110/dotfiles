@@ -76,7 +76,7 @@ atk wi process-loop run（監督、前景の常駐プロセス）
 
 統括（LLM）の責務は、選定と優先、レーンの起動と指示、検収、統合と公開の時機、続行できない時の処置、ユーザーへの知らせ（Web Push）である。
 手順は書かず、目的・制約・判断基準だけを`agent-toolkit:process-loop`スキルに書く。
-判断基準は現行スキルのselect・accept・escalateの節をそのまま使う。
+判断基準は`agent-toolkit:process-loop`スキルの「選定」「検収」「続行できない時」の節に置く。
 
 統括が状態を変える操作は`atk lane`（作成、報告の検査、統合、削除）、`atk wi`、`atk agents`のCLIで行い、各CLIがGitの事実と所有を検査する。
 統括は推測でなくCLIの出力と`git`で事実を確かめる。
