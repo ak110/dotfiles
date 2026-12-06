@@ -19,9 +19,9 @@ from agent_toolkit._common.session_record_data import _load_records, _record_tim
 from session_evidence_calls import _record_tool_calls, _recorded_input, _recorded_result
 
 _FIELD = re.compile(r"^\s*(?:-\s+)?(要求識別子|判定|確認段階|対象資料):[ \t]*(.*?)\s*$")
-_WRAPPED_CALL = re.compile(r"\btools\.mcp__agents_server__(start|send_message|wait)\s*\(")
+_WRAPPED_CALL = re.compile(r"\btools\.mcp__agents_server__(start_submit|start_status|start|send_message|wait)\s*\(")
 _WRAPPED_ARGUMENT = re.compile(
-    r"""(?:["']?(subagent_md_path|handoff_from|session_id|instruction|原稿|要求識別子)["']?)\s*:\s*"""
+    r"""(?:["']?(subagent_md_path|handoff_from|session_id|request_id|label|instruction|原稿|要求識別子)["']?)\s*:\s*"""
     r"""("(?:[^"\\\r\n]|\\.)*"|'(?:[^'\\\r\n]|\\.)*')"""
 )
 
@@ -117,7 +117,15 @@ def _structured(value: object) -> object:
     return None
 
 
-def _bodies(value: object) -> Iterator[tuple[str, str]]:
+def _review_role(value: object) -> str | None:
+    if not isinstance(value, str):
+        return None
+    role = value.replace("\\", "/").rsplit("/", 1)[-1].removesuffix(".subagent.md")
+    role = re.sub(r"^lane-[0-9]+-", "", role)
+    return role if role in (_DRAFT_ROLE, *OTHER_ROLES) else None
+
+
+def _bodies(value: object) -> Iterator[tuple[str, str, object]]:
     if isinstance(value, dict):
         value = value.get("sessions", [value])
     if isinstance(value, list):
@@ -125,25 +133,25 @@ def _bodies(value: object) -> Iterator[tuple[str, str]]:
             if isinstance(row, dict) and row.get("status") == "completed":
                 session, body = row.get("session_id"), row.get("agent_message")
                 if isinstance(session, str) and isinstance(body, str):
-                    yield session, body
+                    yield session, body, row.get("label")
     if not isinstance(value, str):
         return
-    completed = None
+    completed: tuple[str, str] | None = None
     lines = iter(value.splitlines())
     for line in lines:
         if line.startswith(wait_summary.TERMINAL_LINE_PREFIX):
             match = re.match(
-                rf"{re.escape(wait_summary.TERMINAL_LINE_PREFIX)}session_id=(\S+) .*?\sstatus=([a-z_]+)(?:\s|$)",
+                rf"{re.escape(wait_summary.TERMINAL_LINE_PREFIX)}session_id=(\S+) label=(.*?)\sstatus=([a-z_]+)(?:\s|$)",
                 line,
             )
-            completed = match[1] if match and match[2] == "completed" else None
+            completed = (match[1], match[2]) if match and match[3] == "completed" else None
         elif line.startswith(wait_summary.WAIT_BODY_START_PREFIX):
             session = line.removeprefix(wait_summary.WAIT_BODY_START_PREFIX)
             body = []
             for inner in lines:
                 if inner == wait_summary.WAIT_BODY_END_PREFIX + session:
-                    if session == completed:
-                        yield session, "\n".join(body)
+                    if completed is not None and session == completed[0]:
+                        yield session, "\n".join(body), completed[1]
                     break
                 body.append(inner)
             completed = None
@@ -255,6 +263,8 @@ def _extract(path: Path) -> _Record | None:
     requests: dict[str, list[_Request]] = defaultdict(list)
     entries = {record.line: record for record in records}
     pending: dict[str, list[str]] = {}
+    submissions: dict[str, dict[str, Any]] = {}
+    joined: set[tuple[str, str]] = set()
     deliveries: dict[str, int] = defaultdict(int)
     continued: set[tuple[str, str, int]] = set()
     redirects: dict[str, _SavedWait] = {}
@@ -291,7 +301,7 @@ def _extract(path: Path) -> _Record | None:
                 args = _wrapped_arguments(call.text)
             elif not operations and "tools.write_stdin" not in call.text and re.search(r"\bagents\s+wait\b", call.text):
                 operation = "wait"
-        if operation not in {"start", "send_message", "wait"} or call.result_line is None:
+        if operation not in {"start", "start_submit", "start_status", "send_message", "wait"} or call.result_line is None:
             continue
         result = entries[call.result_line]
         payload = result.entry.get("payload")
@@ -345,12 +355,33 @@ def _extract(path: Path) -> _Record | None:
             value = "".join([*chunks, chunk])
         if value is None:
             continue
+        if operation == "start_submit":
+            if isinstance(value, dict) and isinstance(request_id := args.get("request_id"), str):
+                arguments = args.get("arguments", args)
+                if isinstance(arguments, dict):
+                    submissions.setdefault(request_id, arguments)
+            continue
+        if operation == "start_status":
+            request_id = args.get("request_id")
+            if (
+                not isinstance(request_id, str)
+                or request_id not in submissions
+                or not isinstance(value, dict)
+                or value.get("request_status") != "started"
+                or not isinstance(session := value.get("session_id"), str)
+                or (request_id, session) in joined
+            ):
+                continue
+            joined.add((request_id, session))
+            operation, args = "start", submissions[request_id]
         if operation == "start" and isinstance(value, dict) and isinstance(session := value.get("session_id"), str):
-            role = args.get("subagent_md_path")
-            if isinstance(role, str):
-                name = role.replace("\\", "/").rsplit("/", 1)[-1].removesuffix(".subagent.md")
-                if name in (_DRAFT_ROLE, *OTHER_ROLES):
-                    reviewers[session] = name
+            role = (
+                _review_role(args.get("subagent_md_path"))
+                or _review_role(value.get("label"))
+                or _review_role(args.get("label"))
+            )
+            if role is not None:
+                reviewers[session] = role
             if isinstance(parent := args.get("handoff_from"), str):
                 parents[session] = parent
         timestamp = saved.timestamp if saved is not None else _record_timestamp(result)
@@ -375,7 +406,9 @@ def _extract(path: Path) -> _Record | None:
                     _request(timestamp, prompt if isinstance(prompt, str) else json.dumps(prompt, ensure_ascii=False))
                 )
         if operation == "wait":
-            for session, body in _bodies(value):
+            for session, body, label in _bodies(value):
+                if (role := _review_role(label)) is not None:
+                    reviewers.setdefault(session, role)
                 body = body.strip()
                 digest = _hash_text(body)
                 revision = saved.deliveries.get(session, 0) if saved is not None else deliveries[session]
