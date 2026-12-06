@@ -30,9 +30,7 @@ description: >
 | 画面を実描画で確認する、ブラウザーUI・ブラウザー経由のサーバー処理・静的ファイル・実ブラウザーテストを変える、ブラウザーとPowerShellの初期環境を準備する | `.claude/skills/develop-dotfiles/references/browser.md` |
 | `atk`のCLIの変更を、commit前に実プロセスで動かして確かめる | `.claude/skills/verify/SKILL.md` |
 | Claude Code・Codex本体のバイナリを検索する | `.claude/skills/develop-dotfiles/references/host-binaries.md` |
-| コミットメッセージ方針や`.gitmessage`を編集する | `.claude/skills/develop-dotfiles/references/commit-message.md` |
 | commitのtypeを判定する | `docs/development/commit-types.md`（判定例） |
-| 本リポジトリを対象に含む`agent-toolkit:atk-mode`の作業`process-wi`（all-repos統括を含む）の所要時間目標と完了条件を適用する、選定の完了を判定する | `.claude/skills/develop-dotfiles/references/process-wi-duration.md` |
 | `/atk-mode review-session`で本リポジトリ固有の振り返りの参照文書（所要時間の目標と振り返りの観点）を読む | Claude Codeでは`~/.claude/docs/session-review-dotfiles.md`、Codexでは`~/.codex/docs/session-review-dotfiles.md`（原本は`.chezmoi-source/dot_claude/docs/session-review-dotfiles.md`） |
 
 ## 読込表
@@ -40,3 +38,50 @@ description: >
 | 時点または条件 | 全文読む資料 |
 | --- | --- |
 | 不変条件のテストの検証対象を探索する時 | `agent-basics:check-execution/references/verification-scope.md` |
+
+## 依存関係の更新
+
+GitHub Actionsのハッシュピンだけなら `make update-actions` を使う。
+それ以外の依存には、現行の `Makefile` の `update` と子targetが依頼対象を含む時だけ `make update` を候補にする。
+両uvロックの更新後は `ci-deps-check` でコンテナー内の導入を確かめ、 `prek autoupdate`、 `mise lock`、 `pinact` へ進む。
+Rustのロックは `Cargo.toml` の制約内で更新し、fmt・clippy・testを実行する。
+全量の検証はCIへ任せ、手元で全量のpytestを実行しない。
+統合前に全体の結果が要れば `scripts/ci_candidate.py` を使う。
+
+## ホスト本体のバイナリの検索
+
+公式資料と提供元のIssueで判断できない挙動は、実体のバイナリの検索で補う。
+検索対象のパスを解決し、件数は `rg` の固定文字列検索、前後の文は検索文字列をエスケープした正規表現で取得する。
+タイムアウトと該当なしを区別し、件数が少なければ文字列テーブルとJavaScriptソースの両方の一致を調べるために `-m` で制限せず全件をmanaged-tempへ保存する。
+検索例は `.claude/skills/develop-dotfiles/references/host-binaries.md` にある。
+公式資料・Issue・バイナリの観測を合わせてbugfixで原因・回避策を判断する。
+
+## 所要時間と完了条件
+
+本リポジトリのWIは、選定（取り込み）から、そのWIを含む公開の反映検収までを原則180分以内に収める。
+別cwdのall-repos統括にも適用する。
+WIの選定はprocess-wiが担う。
+
+各WIの実装・必要な品質確認と、そのWIを含む公開のCI・反映を検収した時点を計測の終点とする。
+選定と統合は公開待ちでも続ける。
+着手後は選んだ全件と必要な品質工程を保ち、完遂する。
+目標と反映検収までの実績を比べ、超過した工程と原因を記録する。
+繰り返す遅れや削れる負担のうち、改善策があり未登録の問題をAWIにする。
+既存WIが扱う問題はそのWIへ追記する。
+進行中の残件にも効く改善は、必要な品質を保った上で、追加の作業と短縮できる待ちを比べて着手時機を決める。
+
+レーン数の上限は取り込み時点の対象系統の候補数から既存の式で決まる。
+独立準備・先行レビュー・共有検証と成功再利用により、選んだ仕事を効率よく処理する。
+同じホストで把握している方式・性能の全量比較も共有実行枠を占める有限資源として配分に含める。
+この処理の統括（単回実行では選定メイン）が起動する計測は必須検証と重ならない時間へ置く（`.claude/skills/develop-dotfiles/references/verification-execution.md`「検証コマンドの実行」）。
+別セッションが起動元の計測は制御できるとみなさず、その計測の担当と合意した空き時間で行う。
+内部担当の読み取り・実装・レビューを合わせた同時数Cは資源・サービス・総費用から選ぶ。
+マシン全体で作業中の委譲先の数は、役割を問わずagents_serverの上限（`atk config`の`agents_concurrency`。初期値は論理CPU数×2.5）で起動時に制限されるため、レーン担当と評価用担当を含めた合計がこの上限を超えるCを見込みに使わない。
+進行中の30分点検では、残量・実測速度・待ち・依存を比較し、上限内で構成を見直す。
+計測範囲は`.chezmoi-source/dot_claude/docs/session-review-dotfiles.md`「セッションの所要時間目標」に従う。
+
+振り返りの比較には `.claude/skills/develop-dotfiles/references/process-wi-duration.md` に示す基準値を使う。
+
+## コミットメッセージ方針
+
+共通のメッセージ方針を変える時は、配布されるエージェント向けの `agent-toolkit/skills/commit-changes/references/commit-message.md` と、Gitの入力に表示する `.gitmessage` の両方へ反映する。
