@@ -610,7 +610,7 @@ export function createSettingsView({content, navigation, actions}) {
     const output = element("p", "", "settings-row-result");
     output.setAttribute("role", "status");
     const fields = {};
-    for (const [name, label, choices] of [["repo", "リポジトリID・URL・ローカルパス"], ...REPOSITORY_SHARED, ["path", `ワークツリー（${SERVE_HOST}）`]]) {
+    for (const [name, label, choices] of [["repo", "リポジトリID・URL・ファイルパス"], ...REPOSITORY_SHARED, ["path", `ワークツリー（${SERVE_HOST}）`]]) {
       const wrapper = element("div", "", "settings-field");
       const input = control(choices);
       const caption = element("label", label);

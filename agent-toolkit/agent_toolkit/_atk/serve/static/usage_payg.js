@@ -100,6 +100,7 @@ function makeRemoteEntry(host) {
   status.setAttribute("role", "status");
   columns.className = "metric-columns";
   const panels = {};
+  const sections = {};
   for (const [engine, label] of Object.entries(engines)) {
     const panel = document.createElement("section");
     const header = document.createElement("header");
@@ -114,9 +115,10 @@ function makeRemoteEntry(host) {
     panel.append(header, list);
     columns.append(panel);
     panels[engine] = list;
+    sections[engine] = panel;
   }
   card.append(heading, status, columns);
-  return {host, card, status, panels, values: {}, pending: false, generation: 0, failed: new Set(), legacy: false};
+  return {host, card, status, columns, panels, sections, values: {}, pending: false, generation: 0, failed: new Set(), legacy: false};
 }
 
 function renderRemote(entry, now = Date.now()) {
@@ -124,9 +126,13 @@ function renderRemote(entry, now = Date.now()) {
   for (const [engine, list] of Object.entries(entry.panels)) {
     const value = entry.values[engine];
     const failed = entry.failed.has(engine);
-    renderNumbers(list, value?.budget, "—", value && value.end <= now);
+    const current = value && value.end > now;
+    renderNumbers(list, value?.budget, "—", !current);
+    // pyfltr: allow-comment 値の無い製品は空のカードを出さず、失敗は下の状態の文だけで示す。
+    entry.sections[engine].hidden = !current;
     if (failed) failures.push(engines[engine]);
   }
+  entry.columns.hidden = Object.values(entry.sections).every(section => section.hidden);
   if (entry.pending) {
     entry.status.textContent = Object.keys(entry.values).length ? "" : "取得中";
   } else {
@@ -219,9 +225,15 @@ export function renderPayg() {
     const values = view.querySelector(`[data-payg-engine="${engine}"] dl`);
     const budget = budgets[engine];
     const expired = budget?.resets_at && Date.parse(budget.resets_at) <= now;
-    if (budget?.resets_at && !expired) reset = budget.resets_at;
+    if (budget?.resets_at && !expired && budget.budget_usd > 0) reset = budget.resets_at;
     if (budgetFailures.has(engine)) notices.push(engines[engine]);
     renderNumbers(values, budget, budgetLoading ? "取得中" : "—", expired);
+    values.hidden = !budgetLoading && (!budget || expired);
+  }
+  for (const entry of remoteEntries.values()) {
+    for (const value of Object.values(entry.values)) {
+      if (!reset && value.end > now && value.budget.budget_usd > 0) reset = new Date(value.end + 9 * 3600_000).toISOString();
+    }
   }
   budgetStatus.textContent = notices.length ? `${SERVE_HOST}の従量課金の額を取得できません（${notices.join("・")}）。再取得を試してください。` : "";
   week.textContent = reset ? `次の区切り: ${reset.slice(0, 10)} 0:00（日本時間）` : "";

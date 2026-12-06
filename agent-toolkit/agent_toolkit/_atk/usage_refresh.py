@@ -332,10 +332,13 @@ def record_claude_report(
     ]
     _store(windows)
     if rows and all(isinstance(row, dict) and "kind" in row for row in rows):
-        usage_settings.record_metadata(
-            "claude",
-            {"report_fetch": {"account": account, "at": now, "windows": config_usage.report_window_keys(windows)}},
-        )
+        fetches = usage_settings.read_metadata("claude").get("report_fetches")
+        fetches = {
+            **(fetches if isinstance(fetches, dict) else {}),
+            account: {"at": now, "windows": config_usage.report_window_keys(windows)},
+        }
+        latest = sorted(fetches.items(), key=lambda item: item[1].get("at", 0) if isinstance(item[1], dict) else 0)[-16:]
+        usage_settings.record_metadata("claude", {"report_fetches": dict(latest)})
     assert isinstance(limits, dict)
     extra = limits.get("extra_usage")
     if isinstance(extra, dict):

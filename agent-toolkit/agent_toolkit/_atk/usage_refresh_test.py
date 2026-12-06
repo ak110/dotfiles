@@ -515,10 +515,9 @@ def test_claude_account_key_ignores_the_config_directory(tmp_path: pathlib.Path,
 def test_claude_report_fetch_is_recorded_only_for_complete_reports(rows, updated) -> None:
     usage_settings.record_metadata("claude", {"account": "example-claude", "contract": "max"})
     usage_refresh.record_claude_report({"rate_limits": {"limits": rows}})
-    fetch = usage_settings.read_metadata("claude").get("report_fetch")
+    fetch = (usage_settings.read_metadata("claude").get("report_fetches") or {}).get("example-claude")
     if updated:
         assert isinstance(fetch, dict)
-        assert fetch["account"] == "example-claude"
         assert fetch["windows"] == [["session", "all"], ["weekly_all", "all"]]
     else:
         assert fetch is None

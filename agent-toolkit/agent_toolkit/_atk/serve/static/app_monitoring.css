@@ -68,6 +68,7 @@
 .metric-reading { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .usage-host-notices { grid-column: 1 / -1; }
 .usage-host-notices > p { margin-block: 0 var(--space-2); }
+.usage-official-links { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); margin-block-end: var(--space-2); }
 .usage-reset-rights { margin: 0 0 var(--space-2); padding: 0; list-style: none; }
 .usage-reset-rights > li {
   display: flex;

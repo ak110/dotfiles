@@ -189,7 +189,7 @@ async def test_agent_launch_reason_is_not_listed(
                 await expect(row.get_by_text(text, exact=False)).to_have_count(0)
         waiting = root.locator('[data-agent-id="child-usage_limit"]')
         await expect(waiting.locator(".agent-status")).to_have_count(0)
-        await expect(waiting.locator(".agent-reset .agent-value")).to_have_text("解除時刻確認中")
+        await expect(waiting.locator(".agent-reset .agent-value")).to_have_count(0)
         await expect(waiting.locator("details > p")).to_be_hidden()
         await waiting.locator("summary").press("Space")
         await expect(waiting.locator("details[open] > p")).to_contain_text("利用上限の解除待ち")
@@ -441,7 +441,9 @@ async def test_agent_row_values_match_shared_statusline_contract(screen_harness:
         for case in cases:
             row = panel.locator(f'[data-agent-id="{case["id"]}"] > .agent-row')
             values = row.locator(".agent-value")
-            await playwright.async_api.expect(values).to_have_text(case["values"])
+            # pyfltr: allow-comment 値が不明な時の共有契約の印は、画面では出さない。
+            shown = [value for value in case["values"] if value not in {"?", "HTTP ?", "解除時刻確認中"}]
+            await playwright.async_api.expect(values).to_have_text(shown)
             assert await values.evaluate_all("""nodes => {
               const range = document.createRange();
               if (!nodes.every(node => {

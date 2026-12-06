@@ -1,5 +1,6 @@
 import asyncio
 import datetime
+import hashlib
 import json
 import pathlib
 import shutil
@@ -571,7 +572,8 @@ async def test_claude_reset_right_is_saved_on_the_chosen_host(usage_client, monk
     remote_updates = []
     monkeypatch.setattr(usage_routes, "_payg_remote_hosts", lambda: ("remote-host",))
     monkeypatch.setattr(settings_routes, "_remote_update", lambda host, payload: remote_updates.append((host, payload)))
-    payload = {"operation": "add", "count": 1, "until": "2099-12-16T13:59:00+09:00"}
+    key = hashlib.sha256(b"claude:mail-org").hexdigest()
+    payload = {"operation": "add", "count": 1, "until": "2099-12-16T13:59:00+09:00", "account_key": key}
     assert (await usage_client.post("/api/usage/claude-reset-right", json={"host": "", **payload})).status_code == 200
     (right,) = (await (await usage_client.get("/api/usage")).get_json())["claude_inventory"]
     assert right["count"] == 1 and right["until"] == payload["until"]
@@ -580,7 +582,51 @@ async def test_claude_reset_right_is_saved_on_the_chosen_host(usage_client, monk
     ).status_code == 200
     assert remote_updates == [("remote-host", {**payload, "action": "claude-reset-right"})]
     removed = await usage_client.post(
-        "/api/usage/claude-reset-right", json={"host": "", "operation": "remove", "id": right["id"]}
+        "/api/usage/claude-reset-right", json={"host": "", "operation": "remove", "id": right["id"], "account_key": key}
     )
     assert removed.status_code == 200
     assert (await (await usage_client.get("/api/usage")).get_json())["claude_inventory"] == []
+
+
+@pytest.mark.asyncio
+async def test_claude_reset_right_is_not_saved_after_the_hosts_account_changes(
+    usage_client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def login(account: str) -> None:
+        usage_settings.record_metadata("claude", {"account": account, "contract": "max", "account_key": f"mail-{account}"})
+
+    def right(identifier: str, account: str) -> dict:
+        return {
+            "id": identifier,
+            "engine": "claude",
+            "account": account,
+            "scope": "weekly_all",
+            "count": 1,
+            "from": "2026-01-01T00:00:00+00:00",
+            "until": "2099-12-16T13:59:00+09:00",
+        }
+
+    login("a")
+    usage_settings.update_claude_reset_inventory(lambda _entries: [right("a-1", "a"), right("a-2", "a"), right("b-1", "b")])
+    shown = await (await usage_client.get("/api/usage")).get_json()
+    assert [entry["id"] for entry in shown["claude_inventory"]] == ["a-1", "a-2"]
+    # pyfltr: allow-comment SSH先の保存を、同じ処理を呼ぶ自ホストの更新で代用する。
+    monkeypatch.setattr(usage_routes, "_payg_remote_hosts", lambda: ("remote-host",))
+    monkeypatch.setattr(settings_routes, "_remote_update", lambda _host, payload: config.update_settings(payload))
+    login("b")
+    add = {"operation": "add", "count": 2, "until": "2099-12-20T13:59:00+09:00"}
+    for request in (add, {"operation": "remove", "id": "a-1"}):
+        response = await usage_client.post(
+            "/api/usage/claude-reset-right",
+            json={"host": "remote-host", "account_key": shown["accounts"]["claude"]["key"], **request},
+        )
+        assert response.status_code == 400
+        assert "再取得" in (await response.get_json())["error"]
+    assert [entry["id"] for entry in usage_settings.read_settings()["claude_reset_inventory"]] == ["a-1", "a-2", "b-1"]
+    login("a")
+    removed = await usage_client.post(
+        "/api/usage/claude-reset-right",
+        json={"host": "remote-host", "account_key": shown["accounts"]["claude"]["key"], "operation": "remove", "id": "a-1"},
+    )
+    assert removed.status_code == 200
+    assert [entry["id"] for entry in usage_settings.read_settings()["claude_reset_inventory"]] == ["a-2", "b-1"]

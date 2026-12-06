@@ -83,8 +83,8 @@ async def test_weekly_payg_remote_observation_states(
             await page.locator(".app-nav:visible").get_by_role("link", name="利用枠", exact=True).click()
         ready = page.get_by_role("article", name=ready_host)
         delayed = page.get_by_role("article", name=delayed_host)
-        await expect(ready).to_contain_text("—")
-        await expect(delayed).to_contain_text("—")
+        await expect(ready.locator(".metric-columns")).to_be_hidden()
+        await expect(delayed.locator(".metric-columns")).to_be_hidden()
         assert contacted == []
 
         refresh = page.locator("#usage-refresh")
@@ -98,6 +98,8 @@ async def test_weekly_payg_remote_observation_states(
         await expect(refresh).to_be_enabled()
         release.set()
         await expect(delayed.get_by_role("status")).to_contain_text("取得できません")
+        await expect(delayed.locator(".metric-columns")).to_be_hidden()
+        await expect(delayed.get_by_role("heading", name="Claude")).to_be_hidden()
         destination = os.environ.get("ATK_PAYG_SCREENSHOTS")
         if destination:
             await delayed.screenshot(path=pathlib.Path(destination) / f"{width}-failed.png")

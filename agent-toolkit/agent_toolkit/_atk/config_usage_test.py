@@ -393,7 +393,7 @@ def _observe_euryale_ghost_windows(*, fetched: bool = True) -> None:
     if fetched:
         usage_settings.record_metadata(
             "claude",
-            {"report_fetch": {"account": "example-claude", "at": 90, "windows": [["session", "all"], ["weekly_all", "all"]]}},
+            {"report_fetches": {"example-claude": {"at": 90, "windows": [["session", "all"], ["weekly_all", "all"]]}}},
         )
     window = usage_observation.QuotaWindow
     for windows in (
@@ -419,6 +419,21 @@ def test_windows_missing_from_the_latest_claude_report_are_not_displayed(tmp_pat
     assert _main(tmp_path, "config", "usage") == 0
     report = capsys.readouterr().out
     assert ("追加利用分" in report) is not fetched
+
+
+def test_switching_accounts_on_one_host_keeps_each_accounts_latest_complete_fetch() -> None:
+    _observe_euryale_ghost_windows()
+    usage_settings.record_metadata("claude", {"account": "other-claude", "contract": "max", "account_key": "other"})
+    fetches = usage_settings.read_metadata("claude")["report_fetches"]
+    usage_settings.record_metadata(
+        "claude", {"report_fetches": {**fetches, "other-claude": {"at": 100, "windows": [["weekly_all", "all"]]}}}
+    )
+    usage_settings.record_metadata("claude", {"account": "example-claude", "contract": "max", "account_key": "mail-org"})
+    observed = usage_observation.snapshot(include_history=True)
+    shown = config_usage.display_windows(config_usage.profile_windows(observed), observed["history"])
+    assert {row["window_id"] for row in shown} == {"session", "weekly_all", "weekly_scoped"}
+    display = config_usage.usage_display_snapshot(observed, {})
+    assert display["report_fetch"] == {"at": 90, "windows": [["session", "all"], ["weekly_all", "all"]]}
 
 
 def test_usage_display_snapshot_merges_accounts_without_exposing_identifiers() -> None:

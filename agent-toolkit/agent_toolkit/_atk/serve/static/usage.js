@@ -62,7 +62,6 @@ function forecastText(result) {
   switch (result.kind) {
     case "reached": return "上限に到達";
     case "exhausted": return `上限に達する見込み: ${displayTimeFromSeconds(result.at)}`;
-    case "sufficient": return `リセットまでもつ見込み（リセット時点で約${result.percent}%）。`;
     case "expired":
     case "zero": return "";
     default: return "";
@@ -218,6 +217,7 @@ function renderResetSetting(parent, engine, setting) {
 const remoteUsage = new Map();
 const rightDrafts = new Map();
 const rightWrites = new Map();
+const rightForms = new Set();
 let remoteHostList = [];
 
 function hostName(host) {
@@ -238,13 +238,16 @@ function localInputValue(date) {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-async function saveRight(key, host, payload, status) {
+async function saveRight(key, host, accountKey, payload, status) {
   rightWrites.set(key, {pending: true});
   if (data) render(data);
   try {
-    await request("/api/usage/claude-reset-right", {host, ...payload});
+    await request("/api/usage/claude-reset-right", {host, account_key: accountKey, ...payload});
     rightWrites.set(key, {message: payload.operation === "add" ? "登録しました。" : "削除しました。"});
-    if (payload.operation === "add") rightDrafts.delete(key);
+    if (payload.operation === "add") {
+      rightDrafts.delete(key);
+      rightForms.delete(key);
+    }
     if (host) await updateRemoteUsage(host, true);
     else {
       const updated = await request("/api/usage");
@@ -273,18 +276,42 @@ function renderRights(recovery, key, members, windows, now) {
         remove.setAttribute("aria-label", `${rightLabel(right, windows)}（${rightDeadline(right.until)}）を削除`);
         remove.disabled = rightWrites.get(key)?.pending === true;
         remove.addEventListener("click", () => {
-          void saveRight(key, host, {operation: "remove", id: right.id}, `${prefix}-status`);
+          void saveRight(key, host, usage.accounts?.claude?.key ?? null, {operation: "remove", id: right.id}, `${prefix}-status`);
         });
         item.append(remove);
       }
       list.append(item);
     }
   }
-  if (list.childElementCount) recovery.append(list);
+  recovery.append(list.childElementCount ? list : element("p", "登録済みのリセット権はありません。"));
   const target = members.find(member => !member.host) ?? members[0];
   if (!target || target.usage.legacy) return;
   const draft = rightDrafts.get(key) ?? {count: "1", until: ""};
   const write = rightWrites.get(key);
+  const status = element("p", write?.message ?? "", "secondary-text");
+  status.id = `${prefix}-status`;
+  status.tabIndex = -1;
+  status.setAttribute("role", write?.failed ? "alert" : "status");
+  if (write?.pending) {
+    const progress = element("span", "", "inline-loading");
+    progress.setAttribute("role", "progressbar");
+    progress.setAttribute("aria-label", "保存中");
+    status.append(progress);
+  }
+  if (!rightForms.has(key)) {
+    const open = element("button", "リセット権を登録", "button-secondary");
+    open.type = "button";
+    open.id = `${prefix}-open`;
+    open.disabled = write?.pending === true;
+    open.addEventListener("click", () => {
+      rightForms.add(key);
+      rightWrites.delete(key);
+      if (data) render(data);
+      document.getElementById(`${prefix}-count`)?.focus();
+    });
+    recovery.append(open, status);
+    return;
+  }
   const form = element("form", "", "usage-reset-right-form");
   const fields = [["count", "回数", "number"], ["until", "期限", "datetime-local"]].map(([name, label, type]) => {
     const field = element("div", "", "settings-field");
@@ -308,29 +335,30 @@ function renderRights(recovery, key, members, windows, now) {
     field.append(caption, input);
     return field;
   });
-  const save = element("button", "リセット権を登録", "button-secondary");
+  const save = element("button", "登録", "button-secondary");
   save.type = "submit";
   save.id = `${prefix}-save`;
   save.disabled = write?.pending === true;
-  const status = element("p", write?.message ?? "", "secondary-text");
-  status.id = `${prefix}-status`;
-  status.tabIndex = -1;
-  status.setAttribute("role", write?.failed ? "alert" : "status");
-  if (write?.pending) {
-    const progress = element("span", "", "inline-loading");
-    progress.setAttribute("role", "progressbar");
-    progress.setAttribute("aria-label", "保存中");
-    status.append(progress);
-  }
+  const cancel = element("button", "キャンセル", "button-secondary");
+  cancel.type = "button";
+  cancel.id = `${prefix}-cancel`;
+  cancel.disabled = write?.pending === true;
+  cancel.addEventListener("click", () => {
+    rightForms.delete(key);
+    rightWrites.delete(key);
+    if (data) render(data);
+    document.getElementById(`${prefix}-open`)?.focus();
+  });
   form.setAttribute("aria-label", "リセット権の登録");
   form.addEventListener("submit", event => {
     event.preventDefault();
     const count = Number(form.elements.count.value);
     const until = new Date(form.elements.until.value);
     if (!Number.isInteger(count) || count < 1 || Number.isNaN(until.getTime())) return;
-    void saveRight(key, target.host, {operation: "add", count, until: until.toISOString(), scope: "weekly_all"}, status.id);
+    void saveRight(key, target.host, target.usage.accounts?.claude?.key ?? null,
+      {operation: "add", count, until: until.toISOString(), scope: "weekly_all"}, status.id);
   });
-  form.append(...fields, save, status);
+  form.append(...fields, save, cancel, status);
   recovery.append(form);
 }
 
@@ -349,6 +377,13 @@ function hostEntries(payload, reportFailure) {
 
 let lastReportFailure = false;
 
+// pyfltr: allow-comment 同じアカウントの全ホストのうち最新の完全取得を境界にし、それより前の観測でその取得に無い枠を除く。
+function latestReportFetch(members) {
+  return members.map(member => member.usage.report_fetch)
+    .filter(fetch => Number.isFinite(fetch?.at) && Array.isArray(fetch.windows))
+    .reduce((latest, fetch) => !latest || fetch.at > latest.at ? fetch : latest, null);
+}
+
 function render(payload, reportFailure = lastReportFailure) {
   lastReportFailure = reportFailure;
   const now = Date.now() / 1000;
@@ -364,6 +399,13 @@ function render(payload, reportFailure = lastReportFailure) {
     if (entry.error) notices.append(element("p", `${hostName(entry.host)}の利用枠を取得できません。${entry.error}`, "secondary-text"));
   }
   if (notices.childElementCount) body.append(notices);
+  const shownEngines = providers.filter(engine => entries.some(entry => entry.usage));
+  if (shownEngines.length) {
+    const links = element("nav", "", "usage-official-links");
+    links.setAttribute("aria-label", "公式の利用状況");
+    for (const engine of shownEngines) links.append(link(`${providerNames[engine]}の公式の利用状況を開く`, url[engine]));
+    body.append(links);
+  }
   for (const engine of providers) {
     const name = providerNames[engine];
     const sections = new Map();
@@ -384,25 +426,27 @@ function render(payload, reportFailure = lastReportFailure) {
       heading.id = `usage-${engine}${suffix}`;
       heading.tabIndex = -1;
       section.setAttribute("aria-labelledby", heading.id);
-      provider.append(heading, link("公式の利用状況を開く", url[engine]));
+      provider.append(heading);
       section.append(provider);
       for (const member of members) {
         if (member.failed(engine)) {
           section.append(element("p", `${hostName(member.host)}の利用枠を取得できません。${member.error ?? ""}`, "secondary-text"));
         }
       }
-      const plan = members.map(member => member.usage.metadata?.[engine]?.contract).find(Boolean);
-      values(section, [["プラン", plan]]);
-      if (engine === "claude" && own && payload.claude_quota_guard) {
-        const guard = payload.claude_quota_guard;
-        const summary = `設定=${guard.enabled ? "有効" : "無効"}、閾値=${guard.threshold}%、見込み=${guard.forecast}` +
-          (guard.blocked ? "（現在停止中）" : "");
-        values(section, [["週次のペース保護", summary]]);
+      if (engine === "claude" && own && payload.claude_quota_guard?.blocked) {
+        section.append(element("p", `週次のペース保護で、${SERVE_HOST}からのClaudeのサブスクリプション委譲の新規起動を止めています` +
+          `（見込み ${payload.claude_quota_guard.forecast}）。リセットを待つか、リセット権を使うか、設定のclaude_worker_quota_guardで解除してください。`,
+        "metric-warning"));
       }
+      const boundary = engine === "claude" ? latestReportFetch(members) : null;
+      const reported = new Set((boundary?.windows ?? []).map(key => JSON.stringify(key)));
       const merged = new Map();
       for (const member of members) {
         for (const window of member.usage.windows ?? []) {
           if (window.engine !== engine) continue;
+          if (boundary && (window.observed_at ?? -Infinity) < boundary.at && !reported.has(JSON.stringify([window.window_id, window.scope]))) {
+            continue;
+          }
           const settled = settleWindow(window, now);
           if (!settled) continue;
           const windowKey = JSON.stringify([settled.window_id, settled.scope]);

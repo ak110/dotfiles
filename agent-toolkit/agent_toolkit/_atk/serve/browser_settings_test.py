@@ -328,7 +328,7 @@ async def test_settings_temporary_repository_and_array_operations(
     await nav.get_by_text("リポジトリ", exact=True).click()
     repos = page.locator("#settings-group-repos")
     await repos.get_by_text("リポジトリを追加", exact=True).click()
-    await repos.get_by_label("リポジトリID・URL・ローカルパス").fill("github.com/example/project")
+    await repos.get_by_label("リポジトリID・URL・ファイルパス").fill("github.com/example/project")
     await repos.get_by_role("button", name="追加", exact=True).click()
     existing = repos.locator('[data-repository="github.com/example/project"]')
     await _open_setting(existing)
@@ -771,5 +771,10 @@ async def test_closed_items_are_one_line_and_descriptions_are_hidden(
         assert heights and max(heights) - min(heights) < 1
     item = page.locator('[data-setting="orchestrate_model"]')
     await page.locator("#settings-search").fill("orchestrate_model")
+    closed_value = await item.locator("summary .settings-current-values").text_content()
+    assert closed_value
     await _open_setting(item)
     await expect(item.locator(".setting-description")).to_be_visible()
+    await expect(item.locator("summary .settings-current-values")).to_be_hidden()
+    await expect(item.locator("summary .settings-row-label")).to_be_visible()
+    await _screenshot(page, f"settings-item-open-{width}")
