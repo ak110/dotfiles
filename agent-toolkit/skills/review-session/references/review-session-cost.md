@@ -4,7 +4,7 @@
 `agent-toolkit:review-session/references/review-session-analysis.md`の工程2から使う。
 数値に未計測を混ぜず（原則3）、母集団と単位は`agent-toolkit:review-session/references/session-records.md`の「集計値の典拠」で確かめる。
 費用は「コストの無駄の確認」、経過時間は「所要時間の分析と改善」へ進む。
-規範が原因なら「規範適用による目的逸脱」、hookを扱った時は「hookの所要時間」も使う。
+規範が原因なら`agent-toolkit:review-session/references/review-session-analysis-judgment.md`「規範の未適用と目的逸脱」、hookを扱った時は「hookの所要時間」も使う。
 CIを扱った時は`agent-toolkit:review-session/references/review-session-ci.md`を使う。
 案の比較と採否はbugfixの「案を比べる」「害と費用の比べ方」で決め、見送りは同じく「再発防止を採用しない場合」の区分を使う。
 
@@ -46,17 +46,6 @@ CIを扱った時は`agent-toolkit:review-session/references/review-session-ci.m
 - ユーザー向けの文面と原稿全体の独立した確認: 役割ごとに必要な入力と起動の統合
 - 起動と保存: 準備、入力の生成、保存の集約
 - 振り返り自身の再整理と起草: 確認済みの事実や比較結果の再利用による再照会と起草の削減
-
-## 規範適用による目的逸脱
-
-規範に従った結果、処理の停止、差し戻し、空転、不要な反復、過大な読み込みや準備が生じた事象を扱う。
-規範が適用されなかった事象との切り分けと、記録の照会による判定は、`agent-toolkit:review-session/references/review-session-analysis-judgment.md`の「規範の未適用と目的逸脱」で行う。
-前提の評価にはbugfixの「規範に従った結果の失敗」を適用し、条文の緩和・削除・一般化と追加を同じ軸で比べる。
-正常に完了した作業でも、読み込み、準備、検収、後始末の作業量を成果と比べ、規範が求める工程を簡略化できないかを検討する。
-
-- 記録すること: 対象の条文の所在（ファイル名と節）、観測された処理の停止、採る改善案と根拠
-- 改訂を採用する時: 対象の条文を改訂するAWIへ渡す（review-standardsの「修正要否の立証」が求める規範改訂の提案も、このAWIで行う）
-- 現状維持の時: 再現の条件と許容する理由を、振り返り結果報告の`### 対策を見送った問題`に書く
 
 ## 所要時間の分析と改善
 
