@@ -41,7 +41,7 @@ from agent_toolkit._common import (  # noqa: E402  # pylint: disable=wrong-impor
     session_launchers,
     state_paths,
 )
-from agent_toolkit._common.session_record_paths import codex_record_roots, moved_codex_record  # pylint: disable=wrong-import-position
+from agent_toolkit._common.session_record_paths import codex_record_roots, read_codex_record  # pylint: disable=wrong-import-position
 
 MAX_LIST_ENTRIES = 2000
 _SCAN_OPS = frozenset({"list", "search"})
@@ -222,15 +222,8 @@ def _read_payload(path_b64: str) -> dict[str, typing.Any]:
         raise ValueError("invalid record path")
     path = pathlib.Path(raw)
     codex_home = host_homes.codex_home()
-    try:
-        data, omitted = sessions_models.read_record_tail(path)
-    except FileNotFoundError:
-        # Codexがthreadをアーカイブ・解除すると、記録は同じファイル名で他方の保存先へ移る。  pyfltr: allow-comment
-        moved = moved_codex_record(path, codex_home)
-        if moved is None:
-            raise
-        path = moved
-        data, omitted = sessions_models.read_record_tail(path)
+    # Codexがthreadをアーカイブ・解除すると、記録は同じファイル名で他方の保存先へ移る。  pyfltr: allow-comment
+    path, (data, omitted) = read_codex_record(path, codex_home, sessions_models.read_record_tail)
     records, broken = session_record_format.parse_records(data.decode("utf-8", errors="replace"))
     engine = (
         "codex" if any(path.resolve().is_relative_to(root.resolve()) for root in codex_record_roots(codex_home)) else "claude"

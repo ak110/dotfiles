@@ -8,7 +8,7 @@ import pathlib
 import re
 import tempfile
 import uuid
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 
 from agent_toolkit._common import host_homes
 from agent_toolkit._common import session_layout as shared_layout
@@ -293,6 +293,31 @@ def moved_codex_record(path: pathlib.Path, codex_home: pathlib.Path) -> pathlib.
     """
     found = find_codex_rollout_copies(codex_session_id(path), path.name, codex_home=codex_home)
     return found[0] if len(found) == 1 else None
+
+
+_MOVED_RECORD_ATTEMPTS = 3
+
+
+def read_codex_record[T](
+    path: pathlib.Path, codex_home: pathlib.Path, read: Callable[[pathlib.Path], T]
+) -> tuple[pathlib.Path, T]:
+    """Codexのロールアウト記録を読み、読んだパスと結果を返す。元のパスに無ければ移動先を読む。  pyfltr: allow-comment
+
+    アーカイブと解除は記録を保存先の間で移し、移動先を探す間にも戻り得る。
+    このため元のパスと移動先を数回読み直し、全て見つからない時だけ`FileNotFoundError`を送出する。
+    """
+    for _ in range(_MOVED_RECORD_ATTEMPTS):
+        try:
+            return path, read(path)
+        except FileNotFoundError:
+            pass
+        moved = moved_codex_record(path, codex_home)
+        if moved is not None and moved != path:
+            try:
+                return moved, read(moved)
+            except FileNotFoundError:
+                pass
+    raise FileNotFoundError(path)
 
 
 def _codex_rollout_name(session_id: str) -> str:
