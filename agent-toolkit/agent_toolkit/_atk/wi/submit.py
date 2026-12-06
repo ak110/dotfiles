@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import datetime
+import functools
 import hashlib
 import json
 import logging
@@ -21,7 +22,17 @@ import pydantic
 
 from agent_toolkit._atk import orchestrator, outcome, run_skill, run_skill_state
 from agent_toolkit._atk.managed_temp.removal import release_stable_plugin_root
-from agent_toolkit._atk.wi import add, background_sync, frontmatter, layout, submit_recovery, submit_startup, sync, uwi_scan
+from agent_toolkit._atk.wi import (
+    add,
+    background_sync,
+    frontmatter,
+    layout,
+    submit_progress,
+    submit_recovery,
+    submit_startup,
+    sync,
+    uwi_scan,
+)
 from agent_toolkit._common import (
     diagnostic_process,
     plugin_environment,
@@ -602,6 +613,7 @@ def _sync_report(run: dict[str, Any], path: pathlib.Path) -> None:
 
 def _finalize(path: pathlib.Path, *, failure: str | None) -> None:
     run = _read(path)
+    run.pop("wait", None)
     run["failure"] = failure
     result = Result.model_validate(run["result"]) if run.get("result") else None
     try:
@@ -656,6 +668,7 @@ def _execute(run_id: str) -> int:
             lock_timeout=WAIT_SECONDS,
             log_path=None,
         )
+    args.observe_start = functools.partial(submit_progress.observe_start, path)
     try:
         if args.resume is None:
             args.work_dir = str(submit_startup.checkout(path))
@@ -710,6 +723,7 @@ def _supervise(path: pathlib.Path) -> None:
                 identity = session_registry.ProcessIdentity.of(child.pid)
                 run["executor"] = dataclasses.asdict(identity) if identity else None
                 run["status"] = "running"
+                submit_progress.clear_start(run)
                 _write(path, run)
                 try:
                     code = child.wait(timeout=TIMEOUT_SECONDS)
@@ -738,6 +752,7 @@ def _supervise(path: pathlib.Path) -> None:
                 return
             run = _read(path)
             run["status"] = "waiting"
+            run["wait"] = submit_progress.concurrent_wait(exited.get("log_path"))
             _write(path, run)
             time.sleep(min(1.0, max(0, deadline - time.monotonic())))
             continue
@@ -941,6 +956,8 @@ def dispatch(args: argparse.Namespace) -> int:
                 value["reobserve_error"] = observed_error
         elif args.resume:
             value = resume(args.resume)
+        elif args.watch:
+            value = submit_progress.watch(args.watch)
         else:
             request = pydantic.TypeAdapter(Request | list[Request]).validate_json(args.request_file.read_text(encoding="utf-8"))
             value = accept(request) if isinstance(request, Request) else accept_many(request)

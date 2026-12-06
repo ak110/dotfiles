@@ -20,6 +20,7 @@ from agent_toolkit._common import automated_prompt as _automated_prompt
 from agent_toolkit._common import claude_connection as _claude_settings
 from agent_toolkit._common import claude_usage_limit as _claude_usage_limit
 from agent_toolkit._common import codex_usage_limit as _codex_usage_limit
+from agent_toolkit._common import display_time as _display_time
 from agent_toolkit._common import host_homes as _host_homes
 from agent_toolkit._common import mcp_environment, recorded_process, session_review, skill_modes, weekly_work
 from agent_toolkit._common import process_tree as _process_tree
@@ -45,6 +46,10 @@ _PATH_ACTION = (
     "PATHに問題が無い場合は`atk config set orchestrate_engine <engine順>`か"
     "`atk config set <engine>_execute_model <モデル>`で候補を変える"
 )
+
+
+StartObserver = typing.Callable[[str, dict[str, typing.Any]], None]
+"""`args.observe_start`の型。事象は`usage_limit_wait`、`launched`、`resumed`。  pyfltr: allow-comment"""
 
 
 def _resume_prompt(*, batch: bool, batch_run_id: str | None) -> str:
@@ -145,8 +150,22 @@ def run_locked(
         env[session_review.WEEKLY_SLOT_ENV] = slot
     log_line(log, f"実行識別子: {run_id}")
 
+    observe_start: StartObserver | None = getattr(args, "observe_start", None)
+
     def record_wait(candidate: str, usage_limit: _orchestrator.UsageLimitState, delay: float) -> None:
         log_line(log, f"利用上限の解除待ち: {candidate} {usage_limit.describe()}（{int(delay)}秒）")
+        if observe_start is not None:
+            observe_start(
+                "usage_limit_wait",
+                {
+                    "candidate": candidate,
+                    "limit_type": usage_limit.limit_type,
+                    "resets_at": _display_time.format_display_time(usage_limit.resets_at),
+                    "wait_seconds": int(delay),
+                    "detail": usage_limit.describe(),
+                    "log_path": str(log_path.resolve()),
+                },
+            )
 
     def notify(message: str, next_action: str | None) -> None:
         # 標準出力は成功行1行だけとし、cronが標準出力を捨てても失敗時だけ通知が届くよう、判定の経過はログへ書く。
@@ -181,6 +200,8 @@ def run_locked(
             return error.returncode or 1
     candidate = f"{orchestrator}:{model}/{effort}"
     log_line(log, f"採用した候補: {candidate}")
+    if observe_start is not None:
+        observe_start("launched", {"candidate": candidate, "log_path": str(log_path.resolve())})
     batch_run_id = run_id if manifest else None
     goal = _automated_prompt.wrap(
         build_goal(args.skill, args.args, launch=getattr(args, "launch", None)),
@@ -467,6 +488,8 @@ def run_locked(
             delay = usage_limit.delay_seconds(clock.time())
             record_wait(candidate, usage_limit, delay)
             clock.sleep(delay)
+            if observe_start is not None:
+                observe_start("resumed", {"candidate": candidate, "log_path": str(log_path.resolve())})
         if orchestrator == "claude":
             assert session_id is not None
             argv = [
