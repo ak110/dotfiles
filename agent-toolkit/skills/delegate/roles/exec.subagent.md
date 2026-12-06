@@ -93,6 +93,7 @@ startup_documents:
 - 報告の形は`atk lane report --record <所有登録> --schema`で確かめ、誤りを返されたら直して出し直す。
 - `計画作成完了`・`計画なし準備完了`・`計画検査完了`は`plan_ready`（`plan_files`に計画の絶対パス）、`統合準備完了`は`integration_ready`（`head`、実行レビューの`review`、変更範囲の検証の`verification`）で報告する。
 - `plan_ready`の後は`実装開始`を、`integration_ready`の後は`統合許可`を受けるまで次の工程へ進まない（レーンの数に依らない）。
+- マージ用AWI（`merge_branch`を持つAWI）は計画の報告を省き、implementの「マージ用AWIの処理」の確認と取り込みを終えてから`integration_ready`で報告する。
 - 統合は`atk lane integrate`で、統合許可に添えた承認HEADを`--reviewed-head`に渡して行い、手作業のmergeとpushをしない。
   完了したら`integrated`（`integrated_head`は統合後の統合先branchの先端）で報告する。
 - 続行できない時とユーザーの判断が要る時は、ユーザーへ質問せず`blocked`（`blocker`に種類と内容）で報告する。

@@ -52,8 +52,8 @@
    異常時は `systemctl --user status atk-serve.service` と `journalctl --user -u atk-serve.service` を確認する。
 3. `atk serve versions --published <そのホスト向け公開OID> --published-branch <developまたはmaster>` が、対象サービスの全てで一致を返すことを確かめる。
    `--published-branch`には公開先のブランチではなく、検収するホストの追跡系統を渡す。
-   巡回の統括自身は、反映のためだけに同じ会話でプラグインとMCPを読み直さない（反映のたびに読み直すと無人の巡回が止まるため）。
-   更新後のプラグインとMCPは、`agent-toolkit:process-wi/references/orchestration.md`で移った新しい会話で使う。
+   process-loopの統括（監督が起こす常駐のオーケストレーター）自身は、反映のためだけに同じ会話でプラグインとMCPを読み直さない（反映のたびに読み直すと無人の処理が止まるため）。
+   更新後のプラグインとMCPは、監督が配布物の更新で交代させた後任の会話で使う（[LLM統括の設計記録](design-process-loop-llm-orchestrator.md)「交代」）。
    `update-dotfiles`の通常の導入で`atk serve`を導入しないホストには`serve_installed=false`を設定する。
    `atk serve versions`はこの設定のホストを対象外と表示する。
    設定がないホストを含め、手動で除外するには`--skip-serve`または`--skip-agents-server`を使う。

@@ -17,11 +17,11 @@
 調査を委譲するのは、原因分析と類似見直しの過程で得る無関係な情報を、メインと修正を担うレーンのコンテキストへ入れないためである。
 投入されたAWIは原因と対策を確定済みであるため、修正を既存レーンのコンテキストで行ってもこの目的を損なわない。
 レーン担当が自レーンの検証を妨げる既存不良を報告し、修正の対象と方向が報告と現物から技術的に定まる場合は、メインは正式対応AWIの登録を待たずに同じレーンへ修正を認可する。
-AWIの登録自体は別に確かめる（`agent-toolkit:process-wi/references/orchestration.md`手順4）。
+AWIの登録自体は別に確かめる（`agent-toolkit:process-wi/references/orchestration.md`「処理中の取り込みと追加」）。
 原因と対象が定まった不良では調査を分ける目的が成立せず、AWIの処理を待ってから直すと投入担当とレーン担当が同じ検証を二重に実行するためである。
 修正は計画の実装と別のcommitにし、両方を終えてから変更範囲の検証を1回実行する。
 認可と修正内容は会話とGitを参照し、確定済みの計画は書き換えない（`agent-toolkit/skills/process-wi/references/integration.md`）。
-実行レビュー担当へは同じ認可を`review_contract`で渡す（`agent-toolkit:process-wi/references/orchestration.md`手順4）。
+実行レビュー担当へは同じ認可を`review_contract`で渡す（`agent-toolkit:exec-review/references/review-contract.md`「`review_contract`の生成」の計画外の即時修正）。
 commitメッセージには計画外の既存不良の修正であることと修正理由だけを書く。
 公開commit本文の読み手は内部の認可記録へ到達できないためである。
 公開工程の開始後も、現在発生中の不良は共通の先送り条件に当たらなければ正式対応へ進め、追加統合後の再公開へ接続する。

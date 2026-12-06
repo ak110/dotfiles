@@ -9,8 +9,6 @@ process-loop・`atk serve`・別セッションが同じキューを扱うため
 - 先行成果、時間、ユーザーの入力を待つ時は、「着手不能要因の分類」で要因を分け、「依存と冷却時間」かSKILL.mdの「承認型UWIと元項目」へ進む。
 - 対象リポジトリとキューを操作する時は「対象リポジトリとprivate-notesの区別」を使い、委譲先は「委譲先によるprivate-notesへの反映」も使う。
 
-最後まで確認する責任は原則7、不可逆操作の確認は原則4、採用後の効果は`agent-toolkit:process-wi/references/orchestration.md`の効果記録と`atk wi effect-check --help`に従う。
-
 ## 状態と依存
 
 WIの保存先は`private-notes/yyyy/MM/<filename>`に固定し、種別と保存状態はfrontmatterの`type`と`state`で表す。

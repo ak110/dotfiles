@@ -101,24 +101,22 @@ AWIは保存・保留した項目だけを戻す。
 ## マージ用AWIの処理
 
 `process-wi`（複数レーン、`single-lane`）とprocess-loop（`atk wi process-loop run`）のレーンがfrontmatterに`merge_branch`を持つマージ用AWIを処理する時の手順である。
+マージ用AWIかは`source`の値によらず、空でない`merge_branch`の有無で決める（`atk wi list --jsonl`の`has_merge_branch`）。
 
 1. 手動の実行では、選定で`レーン: なし`へ置き、レーン用worktreeの作成、レーン担当の起動、再実装、再レビューを省く。
    通常レーンと並行する処理では、主作業ツリーへの書き込み競合を避けてメインが直接処理する。
-   process-loopではレーンへ割り当て、レーン担当がレーンのworktreeで以下の手順を行う（再実装と再レビューは省く）。
-2. fetch前にfrontmatterの`merge_branch`がベースブランチ・デフォルトブランチ・登録済みの系統ブランチ（`main`・`master`・`develop`など）でないことを確認する。
-   条件を満たさない場合はfetch・merge・削除のいずれも実行せず、原因を調べて報告し、`atk wi hold`で保留する。
-   条件を満たしたら`git fetch origin <merge_branch>`で取得する。
-   取り込み前に`atk wi verify-merge <ファイル名> --head <FETCH_HEADの完全OID>`を実行する。
-   ブランチ不在の場合もマージせず、原因を調べて報告または保留する。
-   - `verify-merge`が非0なら、理由を問わずマージしない。
-     処理中のセッションが`atk wi hold --state=processing <ファイル名>`を実行し、`hold`への移行を確認する。
-     保留に失敗したら後続の操作へ進まない。
-   - 取り込み先のブランチに既にある失敗が原因なら、そのブランチで修正された後に、修正済みのベースブランチを作業ブランチへmergeしてpushする。
-     取り込み先でも直っていない失敗はpublish-changesのCI失敗への対処に従い、保留を維持する。
-     修正されるまで後続の操作へ進まない。
-     - mergeで競合を解消した場合は、更新前に解消の差分を別のコンテキストでの実行レビューへ出し、指摘を解消する。
-     - 競合の有無にかかわらず、push済みの新しい完全OIDを取得して`atk wi verify-merge <ファイル名> --head <新しい完全OID>`で判定する。
-       公開工程のCIや同等検証を用いる場合も、終了コード0なら`atk wi unhold <ファイル名>`で保留を解き、非0なら保留を維持する。
+   process-loopではレーンへ割り当て、レーン担当がレーンのworktreeで手順2を行い、手順3から5の代わりに本節末尾の「process-loopのレーン」に従う（再実装と再レビューは省く）。
+2. 取り込みの前提を確かめる。
+   - fetch前にfrontmatterの`merge_branch`がベースブランチ・デフォルトブランチ・登録済みの系統ブランチ（`main`・`master`・`develop`など）でないことを確認する。
+     満たさない場合はfetch・merge・削除のいずれも実行しない。
+   - 満たしたら`git fetch origin <merge_branch>`で取得し、`atk wi verify-merge <ファイル名> --head <FETCH_HEADの完全OID>`を実行して結果を記録する。
+   - 保留されていないマージ用AWIは、`verify-merge`がCIの失敗・未確認（同等の検証記録の不足を含む）で非0でも取り込む。
+     実装した側がCIの失敗の原因を別にあると判断して対応を終えたものとして扱い、再検証へ回さない（ユーザーの決定）。
+     統合後のCIの失敗は、公開工程のCI失敗への対処で扱う。
+     保留中のマージ用AWIは選定の対象外で、保留した主体が再検証して解除する。
+   - 取り込めない前提の欠け（`merge_branch`の不正、ブランチの不在、`verify-merge`が示す入力の不正、解消できない差分の競合）がある時はマージしない。
+     原因と待つ条件をWIへ追記してから期限付きで待たせ（`processing`の項目は`atk wi return-to-inbox --cooldown-days`）、保留はしない（解除する主体が居なくなると選定へ戻らないため。manage-wiの「保留と本文修正」）。
+   - 期限明けに再び選定された時は、追記した待つ条件が解消したかを確かめてから取り込み、解消していなければ条件を更新して再び期限を付ける。
 3. 主作業ツリーのベースブランチへ取り込む。
    - ベースブランチが取得済みの先端の祖先なら、取得済みの先端コミットと検収済みの画面成果を画面差分の照合にかけてから、照合した候補コミットを`git merge --ff-only <候補のOID>`で取り込む。
    - 分岐していれば、ベースと取得済みOIDから隔離worktreeで`git merge --no-edit`し、できた統合候補を検証してから取り込む。
@@ -136,6 +134,15 @@ AWIは保存・保留した項目だけを戻す。
    - `atk wi adopt <WIファイル名> --commit <統合後の対象OID> --target-repo=<主作業ツリー>`でAWIを終了し、取り込んだcommitを他の処理対象WIと同じ通常の公開工程（push、CIの検収、必要なリリース）へ合流させる。
    - リモート作業ブランチの削除は、公開工程でベースブランチへの`git push`成功を確認した後に公開担当が実行する。
      削除前に`merge_branch`が共有ブランチでないことと、リモート先端が取得時のコミットから変わっていないことを再確認し、`git push origin --delete <merge_branch>`を実行する（同名のローカルブランチがあれば`git branch -D`で削除する）。
+
+process-loopのレーン:
+
+- レーン担当は、取得した先端を手順3と同じ判断でレーンのブランチへ取り込み（祖先なら`git merge --ff-only`、分岐していれば`git merge --no-edit`と画面差分の照合）、手順4の検証をする。
+- 計画の報告を省き、`atk lane report`の`integration_ready`で報告する。
+  `review`にはAWIに記録された実行レビューの結果（分岐からのmergeで競合を解消した時は、その差分の実行レビューも）、`verification`には`verify-merge`の結果と手順4の検証を書く。
+- 統括の`統合許可`を受けてから`atk lane integrate`で統合し、manifestの`wis`の終了コマンドに`atk wi adopt`を置く。
+  手作業のmergeとpushはしない（`agent-toolkit:delegate/roles/exec.subagent.md`「process-loopの統括が起動したレーン」）。
+- push、CIの検収、リモート作業ブランチの削除は、手順5のとおり公開担当が行う。
 
 ## 返す報告に含める項目
 
