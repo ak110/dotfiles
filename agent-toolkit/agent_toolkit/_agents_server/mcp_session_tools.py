@@ -157,6 +157,7 @@ def register_session_tools(
         ignored_contract = whole_contract_path is not None and mode in {"explore", "write", "shell"}
         if ignored_contract:
             whole_contract_path = None
+        label = launch_requests.normalize_start_label(label)
         launch_requests.validate_start_label(label)
         if cwd is None:
             launch_requests.require_start_cwd()
@@ -278,6 +279,13 @@ def register_session_tools(
                 }
             )
         return public_start_response(response)
+
+    # 実記録で多い`mode=delegate`の`model_type`欠落を、呼び出し前に読まれるスキーマで示す。 pyfltr: allow-comment
+    mcp.require_when(
+        "start",
+        {"properties": {"mode": {"const": "delegate"}}, "required": ["mode"]},
+        {"properties": {"model_type": {"type": "string", "minLength": 1}}, "required": ["model_type"]},
+    )
 
     class _HandoffOptions(TypedDict, total=False):
         model_override: str

@@ -233,7 +233,7 @@ SUMMARY_POLICY_DESCRIPTION = parameter_description(
 LABEL_DESCRIPTION = parameter_description(
     "そのsessionを人が識別する短い名前。`show`・`atk agents list`・statuslineへ現れる。"
     "32文字以内のASCII小文字・数字・ひらがな・カタカナ・漢字・長音符・繰返し記号を使い、語はASCIIハイフンで区切る。"
-    "空白・改行・不可視文字・空の語・句読点は受理しない。"
+    "ASCIIの大文字は小文字へ、語の間の空白はハイフンへ変えて受理し、不可視文字・空の語・句読点は受理しない。"
     "`<…1〜2語>`は英小文字・数字・日本語の語をハイフンで連結した1〜2語とし、依頼本文や文章をそのまま使わない。"
     "modeごとの形式と省略時の値は次のとおり。"
     "taskは省略してよく、`extra_params`に`レーン識別子`があれば`<レーン識別子>-<役割名>`、"

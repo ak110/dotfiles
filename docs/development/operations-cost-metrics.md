@@ -40,6 +40,7 @@ PRからの起動は、これらに加えて同じPR番号の場合に除外す�
 
 `cost-metrics-mcp-tool-call` は、週・ツール・サーバーのバージョンごとに結果別件数と所要の中央値・95パーセンタイルを返す。
 `input_errors` は入力不正の種類別件数（`unknown_tool`・`missing_required`・`type_mismatch`・`other`。種類を記録する前の行は数えない）、`calls_with_ignored_fields` は宣言外の引数をSDKが捨てた呼び出しの件数である。
+`start`が入力を拒否した呼び出しは、必須入力の欠落を`missing_required`、`label`の形式違反を`type_mismatch`、それ以外を`other`に数える（この区分より前の版は全て`other`）ため、版をまたいで比べる時は種類の合計と入力エラー率で比べる。
 呼び出しは開始週に数える。
 所要は期間内の開始と終了を同じサーバー起動・呼び出しIDで照合できたものだけを、ミリ秒で集計する。
 終了だけが残った呼び出しは件数に加えない。
