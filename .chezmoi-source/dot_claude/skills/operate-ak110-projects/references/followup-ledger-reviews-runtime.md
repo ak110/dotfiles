@@ -82,7 +82,7 @@
   - Webの部品では、文字の計算値が役割に応じた段または下限を満たすようにする。
     ネイティブGUIでは、既存のデザインシステム、ユーザーの指定、OS・ツールキットの既定値を参照し、用途がある等幅指定などを一律に変えない
 - 参照先:
-  - `github.com/ak110/dotfiles`の`agent-basics/skills/ui-ux-standards/references/ui-ux.md`
+  - `github.com/ak110/dotfiles`の`agent-basics/skills/ui-ux-standards/SKILL.md`
   - 同じリポジトリの`agent-toolkit/agent_toolkit/_atk/serve/static/app.css`の文字サイズのトークン
 - 適用済みの見分け方: 描画したWebの部品は役割に応じた段または下限を満たす。
   ネイティブGUIは対象OSで文字と表示倍率の設定を尊重し、倍率を変えても文字を読めて操作できる
@@ -98,7 +98,7 @@
   - 画面ごとに更新の方式（変更通知、定期取得）を確かめ、手動の再読込でしか更新されない画面に通知か定期取得を加える
   - 編集中の入力を更新で消さない。
     一時的な取得失敗は同じ対象の直前の成功値と入力を保ち、回復中の表示は参照先の「自動更新」に従う
-- 参照先: `github.com/ak110/dotfiles`の`agent-basics/skills/ui-ux-standards/references/ui-ux.md`と`docs/development/design-serve-shell.md`
+- 参照先: `github.com/ak110/dotfiles`の`agent-basics/skills/ui-ux-standards/SKILL.md`と`docs/development/design-serve-shell.md`
 - 適用済みの見分け方: 画面の外でデータを変えると、操作なしで表示が更新され、編集中の入力が残る。
   同じ対象の一時的な取得失敗では直前の成功値と入力が残る。
   回復中と回復不能が確定した後の表示・再取得の操作も、参照先の「自動更新」に従う
