@@ -319,6 +319,7 @@ export async function selectEntry(entry, origin = null, {ignoreNotFound = false,
   if (!recovering) setUpdateError('wi', 'detail');
   const requestGeneration = ++wiState.detailRequestGeneration;
   const sessionGeneration = ++wiState.detailSessionGeneration;
+  wiState.waitingSavedFilename = '';
   const requestIsCurrent = () => requestGeneration === wiState.detailRequestGeneration &&
     sessionGeneration === wiState.detailSessionGeneration;
   wiState.detailOrigin = origin || document.activeElement;
@@ -411,6 +412,7 @@ export function closeDetailDialog({updateUrl = true, force = false} = {}) {
   closeDialog(detailDialog, {restoreFocus: false});
   wiState.currentEntry = null;
   wiState.unconfirmedDetailSave = null;
+  wiState.waitingSavedFilename = '';
   wiState.detailOriginKey = '';
   wiState.detailRefreshRequired = false;
   setTextMessage('detail-alert', '');

@@ -175,6 +175,47 @@ async def test_waiting_edit_answered_question_saves_and_advances(browser_harness
     await expect(answer).to_have_value("")
 
 
+@pytest.mark.parametrize("advance_fails", [False, True])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_waiting_reopened_after_save_accepts_new_edit(browser_harness: _BrowserHarness, advance_fails: bool) -> None:
+    harness = browser_harness
+    uwi = _question(harness.root, "20200101-000000-001.md")
+    page = harness.page
+    expect = playwright.async_api.expect
+    await page.goto(harness.base_url + "/")
+    await page.get_by_role("radio", name="判断待ち", exact=True).check()
+    await page.get_by_label("判断待ちの対象リポジトリ", exact=True).select_option("github.com/example/a")
+    row = page.locator(f'.entry-select[data-key="{uwi.name}"]')
+    await row.click()
+    answer = page.locator("#answer-input")
+    save_next = page.get_by_role("button", name="保存して次へ", exact=True)
+    await answer.fill("はい")
+
+    async def fail_list(route: playwright.async_api.Route) -> None:
+        await route.fulfill(status=500, json={"error": "一覧の取得に失敗"})
+
+    if advance_fails:
+        await page.route("**/api/entries?*", fail_list)
+    await save_next.click()
+    if advance_fails:
+        await expect(page.locator("#detail-alert")).to_contain_text("次の項目を取得できませんでした")
+        await expect(save_next).to_be_disabled()
+        await page.unroute("**/api/entries?*", fail_list)
+        page.once("dialog", lambda dialog: dialog.accept())
+        await page.keyboard.press("Escape")
+    await expect(page.locator("#detail-dialog")).to_be_hidden()
+    assert uwi.read_text(encoding="utf-8").endswith("はい\n")
+    await row.click()
+    await expect(answer).to_have_value("はい")
+    await expect(save_next).to_be_disabled()
+    await answer.fill("いいえ")
+    await expect(save_next).to_be_enabled()
+    await save_next.click()
+    await expect(page.locator("#detail-dialog")).to_be_hidden()
+    assert uwi.read_text(encoding="utf-8").endswith("いいえ\n")
+    assert harness.operations.answer_calls == 2
+
+
 @pytest.mark.asyncio(loop_scope="session")
 async def test_waiting_save_failure_and_external_change_keep_current_input(browser_harness: _BrowserHarness) -> None:
     harness = browser_harness
