@@ -243,7 +243,8 @@ WIの工程は起草、計画、実行、実行レビュー。
 実行レビューは独立性を保って提出されたテストと検証結果を確かめ、対象を実際に動かす再検証は実装担当が担う。
 再レビューでは前回の指摘、修正差分、修正で結果が変わり得る利用経路を確かめる。
 必要なユーザー確認は特定の工程の末まで延ばさない。
-回答済みUWIは、process-loopでは統括の選定で、手動の単回実行では後のprocess-wiの選定でメインが取り込む（状態遷移はmanage-wi「回答後の状態遷移」）。
+process-loopでは、回答済みUWIを統括が選定して取り込む。
+手動の単回実行では、後のprocess-wiのメインが選定して取り込む（状態遷移はmanage-wi「回答後の状態遷移」）。
 処理中のprocess-wiへ伝えられた回答は、同じ実行への追加指示とする（`agent-toolkit:process-wi/SKILL.md`「処理中の取り込みと追加」）。
 会話中に回答を得た事項はUWIとして重ねて登録しない。
 その入出力と、工程・運用を説明する時と変える時の全体像は`agent-toolkit:atk-mode/references/workflow-overview.md`と`agent-toolkit:atk-mode/references/workflow-phases.md`にある。

@@ -24,7 +24,7 @@
 委譲先のClaude Code・Codexは`agents_server`のプロセス環境を継承し、プラグインの起動コマンド（`uv`・`uvx`）を同じPATHと委譲先の作業ディレクトリから解決する。
 PATHの先頭にmiseのshimがあると、作業ディレクトリの未trustの設定でshimが失敗する。
 `agents_server`は`start()`（全`mode`が経由する）と終了済みsessionの再開の直前に、委譲先の作業ディレクトリで`uv --version`と`uvx --version`を実行し、失敗時は子を起動せずに`cwd`と標準エラーを含む例外を返す。
-process-wiはメインの選定開始前に対象リポジトリのmise trustを準備する。
+委譲先の作業ディレクトリのmise trustは、そのworktreeの環境を準備する担当が委譲先の起動前に済ませる。
 知識境界として、事前確認のコマンド集合は`agent-toolkit/agent_toolkit/_agents_server/launch_requests.py`の`PREFLIGHT_COMMANDS`が持ち、プラグインの起動コマンドを全て含むことを同モジュールのテストで確かめる。
 trustの判断は隔離worktreeの環境を準備する手順（`agent-toolkit/skills/implement/SKILL.md`の手順3と、対象リポジトリの開発スキル）が持つ。
 MCP設定の`command`を絶対パスにする案は、`uv`の配置がホストとOSで異なり全エンドユーザーで共通の設定に固定できないため採用しない。
