@@ -123,8 +123,10 @@ class AgentsOperations:
             str(value.get("status") or ""), _number(value.get("context_tokens")), _number(value.get("context_window"))
         )
 
-    def send(self, session_id: str, text: str) -> bool:
-        arguments = json.dumps({"session_id": session_id, "prompt": text, "timeout": 120}, ensure_ascii=False)
+    def send(self, session_id: str, text: str, delivery_id: str) -> str | None:
+        arguments = json.dumps(
+            {"session_id": session_id, "prompt": text, "delivery_id": delivery_id, "timeout": 120}, ensure_ascii=False
+        )
         path = self.directory / "launch" / "send.json"
         path.parent.mkdir(parents=True, exist_ok=True)
         atomic_write(path, arguments)
@@ -134,7 +136,12 @@ class AgentsOperations:
         ok, detail = children.outcome(result)
         if not ok:
             print(f"統括へ送れない: {detail}", flush=True)
-        return ok
+            return None
+        try:
+            delivery = children.json_output(result).get("delivery")
+        except ValueError:
+            delivery = None
+        return str(delivery) if delivery else None
 
     def journal(self) -> Iterable[Mapping[str, Any]]:
         return children.agents_server().journal(self.supervisor_id)
@@ -225,7 +232,7 @@ class _Loop:
 
     def _requested(self) -> bool:
         st = self.supervisor.state
-        if st.pending_handoff is not None or st.orchestrator is None:
+        if st.pending_handoff is not None or st.orchestrator is None or st.outbox is not None:
             return True
         inbox = self.directory / "inbox"
         return (
