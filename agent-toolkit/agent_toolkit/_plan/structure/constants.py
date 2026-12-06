@@ -437,7 +437,7 @@ CAUSE_RECORD_OPTIONAL_LABELS: dict[str, str] = {
 }
 """条件が成立した時だけ加える行の行頭語と、その行に書く内容。
 
-書く内容の定義元は`agent-basics:bugfix/references/recurrence.md`である。
+書く内容の定義元は`agent-basics:bugfix/SKILL.md`「再発していた時」である。
 """
 
 PLAN_PERMANENCE_TABLE_HEADER: tuple[str, ...] = ("知見", "出所", "反映先", "根拠")

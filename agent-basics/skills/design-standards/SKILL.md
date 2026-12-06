@@ -16,7 +16,7 @@ description: >
 
 変更検出・同期・照合では必要な精度を定め、既存の更新日時・状態・フラグ・版や現物の再取得を先に比べる。
 本文の保存・ハッシュの追加・識別子の転記を選ぶなら、軽い案では満たせない条件と防ぐ害を既存の設計・WIなどの検収記録に書く。
-ハッシュ・指紋・OIDの扱いは原則9の`agent-basics:quality-principles/references/subtraction.md`に従う。
+ハッシュ・指紋・OIDの扱いは原則9の`agent-basics:quality-principles/SKILL.md`「追加と変更の範囲」に従う。
 Git操作の正確な参照や、代替できない競合・認可の保護は残す。
 
 ## 場面別の基準

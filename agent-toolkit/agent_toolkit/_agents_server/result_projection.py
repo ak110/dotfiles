@@ -184,9 +184,7 @@ def result_guidance(result: Mapping[str, Any], label: str | None) -> list[tuple[
             )
         )
     if isinstance(message, str) and runtime_inserted.reported_improvement_lines(message):
-        guidance.append(
-            (improvement_result_next_action(), ("agent-toolkit:delegate/references/delegation-receiving.md#「受領後の扱い」",))
-        )
+        guidance.append((improvement_result_next_action(), ("agent-toolkit:delegate/SKILL.md#「受領後の扱い」",)))
     return guidance
 
 

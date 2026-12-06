@@ -461,7 +461,7 @@ publish-changesで、バージョン・生成物、push、CI、公開後の操�
    - 公開後に到達可能で認可済みの環境の操作を実施し、案内UWIを`--question-type=report`で登録する（リリースならリリース完了後）。
      残る操作は個別UWIで依頼する。
 4. CIの失敗したjobを見たら全体の終了を待たず、入力SHA・job・診断を起動元へ伝え、監視は続ける。
-   分類は`agent-toolkit:publish-changes/references/ci.md`に従い、同じ公開系列で直すものは本書「CI修正」へ渡す。
+   分類は`agent-toolkit:publish-changes/SKILL.md`「CI失敗の証拠と対処」に従い、同じ公開系列で直すものは本書「CI修正」へ渡す。
 5. リリースはプロジェクトの手順（dotfilesは`release-dotfiles`）に従い、そのリリース単位のCI成功を条件とする。
    通常のpushのCIと利用環境への反映は、リリースの結果と分けて検収する。
    見送り・未完了は、阻害と次の動作・判定時機・担当を返す。

@@ -83,7 +83,7 @@ def _answered_wi_text(session_id: str, rows: tuple[NewWorkItem, ...]) -> str:
         f"\n[answered_uwi] 回答済みで未着手のUWI: {len(answered)}件（例 {answered[0]}）。"
         f"全件: `{_DETAIL_COMMAND} -- --session-id {session_id} --category answered_uwi`。"
         "`agent-toolkit:manage-wi/SKILL.md`「回答後の状態遷移」と"
-        "`agent-toolkit:process-wi/references/orchestration.md`を使う。"
+        "`agent-toolkit:process-wi/SKILL.md`「処理中の取り込みと追加」を使う。"
         "処理中の主題を保留していた回答はこの回で反映し、それ以外はユーザーから要望がなければ次回に残す。\n"
     )
 

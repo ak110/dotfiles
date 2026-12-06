@@ -50,7 +50,7 @@ Rustのロックは `Cargo.toml` の制約内で更新し、fmt・clippy・test�
 前後の文の出力はmanaged-tempへ保存してから読む。
 タイムアウトと該当なしを区別し、件数が少なければ文字列テーブルとJavaScriptソースの両方の一致を調べるために `-m` で制限せず全件を保存する。
 検索例は `.claude/skills/develop-dotfiles/references/host-binaries.md` にある。
-公式資料・Issue・バイナリの観測を合わせ、`agent-basics:bugfix/references/causes.md`「場面ごとの確かめ方」に沿って原因・回避策を判断する。
+公式資料・Issue・バイナリの観測を合わせ、`agent-basics:bugfix/SKILL.md`「場面ごとの確かめ方」に沿って原因・回避策を判断する。
 
 ## 所要時間と完了条件
 
@@ -167,8 +167,8 @@ WIの選定はprocess-wiが担う。
 `agent-basics:check-execution/references/verification-scope.md`「直接影響範囲の類型」で対象を選び、ローカルで実行する範囲の上限は同じ資料の「ローカルとCIの分担」に従う。
 手元は変更と直接影響を検証し、網羅はCIに任せる。
 変更名から選ばれない試験もあるため、特定した試験を引数へ明記する。
-実行コマンド、run_idと終了コード、対象と利用側、統合・CI・公開前の判定、未実施理由と所要超過の判定を対応付け、`agent-basics:check-execution/references/diagnostics.md`「合否の判定」で確かめる。
-他の担当が後で読む時は、`agent-toolkit:report-to-user/references/report-formats.md`「検証結果と実行記録」に従い、開ける結果と対象commit・argvを残す。
+実行コマンド、run_idと終了コード、対象と利用側、統合・CI・公開前の判定、未実施理由と所要超過の判定を対応付け、`agent-basics:check-execution/SKILL.md`「合否の判定」で確かめる。
+他の担当が後で読む時は、`agent-toolkit:report-to-user/SKILL.md`「検証結果と実行記録」に従い、開ける結果と対象commit・argvを残す。
 
 - 横断テスト: 全量を確認する`pyfltr`の実行には`pytest-always-targets`で横断テストが加わり、`agent-toolkit/`を含むリポジトリ全体を直下の仮想環境で1回に実行する。
   保存した出力のpytestの終了状態と収集件数を確かめて、横断テストの結果に充てる。
@@ -233,7 +233,7 @@ toolkitの3分割かブラウザーE2Eの2分割に偏りがあれば、両方�
 
 ## 検証コマンドの実行
 
-段階の選び方と超過時の検討は`agent-basics:testing-standards/references/testing.md`「速度」に従い、所要時間の比べ方は`agent-basics:check-execution/references/diagnostics.md`「読む出力」に従う。
+段階の選び方と超過時の検討は`agent-basics:testing-standards/references/testing.md`「速度」に従い、所要時間の比べ方は`agent-basics:check-execution/SKILL.md`「読む出力」に従う。
 共有枠の対象と具体コマンドは `.claude/skills/develop-dotfiles/references/verification-execution.md` の対応表を使う。
 
 読み取り専用のサンドボックスでは、pytestと枠を使う検証は一時領域と`execution.queue.lock`へ書けず、試験の前に終わる（`No usable temporary directory`、`Read-only file system`）。

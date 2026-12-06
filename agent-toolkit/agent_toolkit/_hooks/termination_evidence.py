@@ -253,12 +253,12 @@ def main(argv: list[str] | None = None) -> int:
         if isinstance(error, _FailureEvidenceError):
             recovery = (
                 "失敗応答を返したツール呼び出しの`call_id`で記録してください。受理する証拠は"
-                f"{termination_evidence_reference()}「受理する証拠」に従ってください。" + host_stop_fix()
+                f"{termination_evidence_reference()}「終了方法の分岐」に従ってください。" + host_stop_fix()
             )
         elif isinstance(error, _InactiveWaitError):
             recovery = (
                 "`atk agents wait`で待機を開始するか回収後の残工程へ戻ってください。"
-                f"{termination_evidence_reference()}「受理する証拠」に従ってください。" + host_stop_fix()
+                f"{termination_evidence_reference()}「終了方法の分岐」に従ってください。" + host_stop_fix()
             )
         next_action.report(
             str(error),

@@ -47,12 +47,13 @@
   複数のWI名はmanage-wiの形式で取得する。
 - 差分外の既存不良を受領する前は、exec-reviewの「返却に含まれる既存不良の受領」とdelegateの「受領後の扱い」、process-wi中は`agent-toolkit:process-wi/SKILL.md`「処理中の取り込みと追加」と「処理中に見つけた不良（担当側）」。
 - 修正を指示する前は、exec-reviewの「レビュー修正」。
-  自分で直す時は`agent-toolkit:exec-review/references/review-fix.md`。
+  自分で直す時は`agent-toolkit:exec-review/SKILL.md`「担当種別ごとの修正」（返却の書式は`agent-toolkit:exec-review/references/review-fix.md`）。
 - 再レビューへ進む前は、`agent-toolkit:exec-review/SKILL.md`「ラウンドの遷移」。
-  レビュー後にHEADが変わった時は`agent-toolkit:exec-review/references/exec-review-head-update.md`。
-- `review_contract`を生成する時は`agent-toolkit:exec-review/references/review-contract.md`、管理表の操作は`agent-toolkit:exec-review/references/review-record-table.md`。
+  レビュー後にHEADが変わった時は`agent-toolkit:exec-review/SKILL.md`「HEADの更新と再レビューの要否」（比較コマンドは`agent-toolkit:exec-review/references/exec-review-head-update.md`）。
+- `review_contract`を生成する時は`agent-toolkit:exec-review/SKILL.md`「`review_contract`の生成」（書式は`agent-toolkit:exec-review/references/review-contract.md`）。
+  管理表の操作は同「指摘管理表」。
 - 収束を判定する前は、exec-reviewの「収束と統合への引渡し」。
-  統合は`agent-toolkit:process-wi/references/integration.md`。
+  統合は`agent-toolkit:process-wi/SKILL.md`「レーンの統合」。
 
 <!-- return-contract:exec-review:start -->
 <!-- 生成元: skills/delegate/roles/exec-review.subagent.md「出力」。手動編集しない。 -->

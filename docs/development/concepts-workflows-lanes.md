@@ -74,8 +74,8 @@ WIの選定・追加・状態管理と本文の受け渡しの方針は、[WI選
 全体の結果はCIで検収し、ローカルの変更範囲の成功で代用しない。
 2026年11月27日のユーザーの発話で、通常のベースへのpushは速やかに行い、CI待ちを次のレーンの作業と並行し、失敗は修正レーンで次のpushへ入れる形へ改めた。
 リリースはその単位のCI成功を条件にする。
-統合の流れは`agent-toolkit:process-wi/references/integration.md`と、担当の手順の`agent-toolkit:delegate/roles/lane-integration.subagent.md`「複数レーンの集約」にある。
-公開の流れは`agent-toolkit:process-wi/references/publishing.md`、プロジェクトの値は`develop-dotfiles`にある。
+統合の流れは`agent-toolkit:process-wi/SKILL.md`「レーンの統合」と、担当の手順の`agent-toolkit:delegate/roles/lane-integration.subagent.md`「複数レーンの集約」にある。
+公開の流れは`agent-toolkit:process-wi/SKILL.md`「公開の時機と単位（統括の判断基準）」「公開担当の手順」、プロジェクトの値は`develop-dotfiles`にある。
 投入前レビューは2026年9月29日に全投入を委譲することを条件に廃止した。
 2026年10月16日の専念型の完結する手順への変更で、親が意味を検収しない手順へ投入前レビューを戻した。
 
@@ -112,6 +112,6 @@ WIの選定・追加・状態管理と本文の受け渡しの方針は、[WI選
 体裁に関する指摘の採否は、根拠の確認と何も変更しない案を含めた費用の比較で確定する
 （2026年9月15日、ユーザーの発話。体裁を規範の是正対象から一律に外す扱いを撤去した）。
 
-- 要求を書く節の書き方の定義元は、通常AWIの本文と同じ`agent-toolkit/skills/draft-wi/references/awi-body.md`とその条件別資料の1か所とする（2026年11月16日の同じ決定）
+- 要求を書く節の書き方の定義元は、`agent-toolkit/skills/draft-wi/SKILL.md`「通常AWIの本文」とその条件別の節の1か所とする（2026年11月16日の同じ決定）
 - 保存済みの表付き形式（2026年11月18日〜）、8節形式とそれ以前の形式の計画は、読み取り、進捗ログの追記、対応commitの記録で引き続き受け付け、書き換えない
 - 旧二ファイル形式と計画レビューは過去の運用方針であり、読み取り互換だけを維持する（2026年8月の方針を2026年9月13日に改訂）

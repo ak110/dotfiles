@@ -7,7 +7,7 @@
 終了工程では、元要求・成果・未回収対象・ユーザーへ届ける結果をメインが照合する。
 完了報告の手順書を全文取得した事実は、その工程の完遂や送達を証明しない。
 このため、全文取得のdigest・圧縮後の読込状態・読まないための省略資格と、Stopでの読込・計画保存の案内は持たない。
-規範の読込時機は`agent-toolkit:report-to-user/SKILL.md`、計画保存の契機は`agent-toolkit:write-plan/references/plan-storage.md`が定める。
+規範の読込時機は`agent-toolkit:report-to-user/SKILL.md`、計画保存の契機は`agent-toolkit:write-plan/SKILL.md`「名前と保存の契機」が定める。
 
 `termination_evidence`は成果作業の対象、ユーザーの中止・置換、待機、実際の失敗と公開範囲の判断を保持する。
 private-notesとGitリポジトリ外の書き込みは成果作業の編集へ含めない。

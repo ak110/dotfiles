@@ -78,7 +78,7 @@
 ## 読込表
 
 - 返却を受領する時と統合を指示する時は、`agent-toolkit:process-wi/SKILL.md`「レーンの統合」と`agent-toolkit:process-wi/references/integration.md`を読む。
-- 再レビュー不要の局所修正を受ける時は、`agent-toolkit:exec-review/references/review-record-acceptance.md`で修正後の証拠を条件に対応付ける。
+- 再レビュー不要の局所修正を受ける時は、`agent-toolkit:exec-review/SKILL.md`「統合時の完成条件判定」で修正後の証拠を条件に対応付ける。
 
 <!-- return-contract:exec:start -->
 <!-- 生成元: skills/delegate/roles/exec.subagent.md「出力」。手動編集しない。 -->
@@ -111,16 +111,16 @@ UWI保存状況: <原稿の絶対パスと保存済みUWI名を対にしたJSON�
 
 ## 条件と行動
 
-節だけの行は`agent-toolkit:process-wi/references/integration.md`の節である。
+節だけの行は`agent-toolkit:process-wi/SKILL.md`の節である（「統合の起動」だけは`agent-toolkit:process-wi/references/integration.md`の節）。
 
 | 返却か場面 | 検収に使う資料 | 送る継続の指示 |
 | --- | --- | --- |
-| `計画作成完了`、`計画なし準備完了`、`計画検査完了` | 「受領（統括）」 | `実装開始`か`実装なし`。全組`マージなし`の`計画検査完了`は統合の指示へ進む |
+| `計画作成完了`、`計画なし準備完了`、`計画検査完了` | 「計画準備とエスカレーションの受領（統括）」 | `実装開始`か`実装なし`。全組`マージなし`の`計画検査完了`は統合の指示へ進む |
 | `CI修正担当`の`実装完了` | `agent-toolkit:process-wi/SKILL.md`「CI修正」。公開系列は必要なレビュー後に統合権限のある担当へ渡す | なし |
 | `レビュー修正担当`の`対応完了`・`対応完了（再レビュー不要）` | exec-reviewの「レビュー修正」 | なし（再レビューかCIの確認へ戻る） |
 | `実装担当`の`実装完了` | 起動したレーン担当が`agent-toolkit:process-wi/SKILL.md`「3. 実装」で、実行記録のモデルと推論の深さ、変更と検証を確かめる | なし（レーンが実行レビューへ進む） |
 | WIへ直接書かれた質問への回答の下書き | confirm-with-userの個別UWIで保存する | なし（保存したUWIのファイル名を返す） |
-| `続行できない理由`、確認事項、完成条件の変更の判断要請 | 「受領（統括）」 | 必要な回答だけ |
+| `続行できない理由`、確認事項、完成条件の変更の判断要請 | 「計画準備とエスカレーションの受領（統括）」 | 必要な回答だけ |
 | `統合準備完了` | 「統合の許可（統括）」。通知でも同じ候補として扱う | `統合許可` |
 | 統合を指示する時と`統合完了` | 「統合の起動」「統合の後（統括の検収）」 | `統合開始` |
 

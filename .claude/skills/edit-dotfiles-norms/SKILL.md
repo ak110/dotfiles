@@ -174,7 +174,7 @@ WI投入担当、実装担当、実行レビュー担当、採用する公開担
 
 ### 3つの追従
 
-1. **dotfiles自身**: 原則9（`agent-basics:quality-principles/references/subtraction.md`）を既存成果物全体に当てる。
+1. **dotfiles自身**: 原則9（`agent-basics:quality-principles/SKILL.md`「追加と変更の範囲」）を既存成果物全体に当てる。
    検索式、検索結果の件数、判定と処置を記録し、読める候補は全件判定して違反を同じ変更で直す。
    同じ変更に収まらない場合は、検索式、該当一覧、判定基準を添えてdotfiles宛てのAWIへ渡し、そのファイル名を記録する。
    遡らず新規作成・改稿だけに当てるのは、ユーザーの決定か、遡る費用と防ぐ害をQCDで比べた理由を記録した場合に限る。
@@ -216,7 +216,7 @@ WI投入担当、実装担当、実行レビュー担当、採用する公開担
   push後に登録の失敗があれば、統合後の手順と同じく未登録分だけを再開する。
 
 公開後の操作の指定は `agent-toolkit:process-wi/SKILL.md`「選定」に従う。
-延期する時は `agent-toolkit:process-wi/references/integration.md`を使う。
+延期する時は `agent-toolkit:process-wi/SKILL.md`「反映後の観測と効果記録」を使う。
 この手順の配布より前に選定したAWIには遡って適用せず、延期 `adopt` も付けない。
 以前の採用分を別途見直す際は、採用記録に「規範の追従:」行が無いことを境界とする。
 

@@ -10,7 +10,7 @@
 返却された管理表の採点と、消費済み評価worktreeの回収を担う。
 事例の入力は、private-notesに保存した過去の計画と対象リポジトリのcommitから再構成するか、
 `review_eval_materials/`の合成素材（差分・計画・WI原本）から小さいリポジトリを作って用意する。
-手順は`.claude/skills/agent-toolkit-edit/references/review-eval-set.md`にある。
+手順は`.claude/skills/agent-toolkit-edit/SKILL.md`「評価の手順」にある。
 """
 
 from __future__ import annotations
@@ -133,7 +133,7 @@ def load_cases(path: pathlib.Path | None = None) -> list[_Case]:
     except (OSError, ValueError, KeyError, TypeError, re.error) as error:
         raise ActionableError(
             f"評価セットを読み込めない: {path}: {error!r}",
-            next_action=f"{path}を`.claude/skills/agent-toolkit-edit/references/review-eval-set.md`のレビュー評価セットの事例の形式へ直す",
+            next_action=f"{path}を`.claude/skills/agent-toolkit-edit/SKILL.md`「事例の追加」に沿ってレビュー評価セットの事例の形式へ直す",
         ) from error
     ids = [case.id for case in cases]
     duplicated = sorted({value for value in ids if ids.count(value) > 1})

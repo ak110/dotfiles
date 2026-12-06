@@ -30,7 +30,7 @@ def completion_playbook_path() -> pathlib.Path:
 
 
 def termination_evidence_reference() -> str:
-    return f"`{plugin_resources.skill_document_path('report-to-user/references/termination-evidence.md')}`"
+    return f"`{plugin_resources.skill_document_path('report-to-user/SKILL.md')}`"
 
 
 class _FailureEvidenceError(ValueError):
@@ -42,7 +42,7 @@ class _InactiveWaitError(ValueError):
 
 
 def host_stop_fix() -> str:
-    return f"技術的不成立の判定と確認手段は{termination_evidence_reference()}「技術的不成立の判定」に従ってください。"
+    return f"技術的不成立の判定と確認手段は{termination_evidence_reference()}「終了方法の分岐」に従ってください。"
 
 
 _GIT_PUSH_VALUE_OPTIONS = frozenset(

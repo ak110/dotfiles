@@ -24,12 +24,12 @@ agent-toolkitへ取り込んだ第三者素材の原典、改変内容と許諾�
   - `skills/draft-wi/SKILL.md`（最も元に近い資料へ戻る、第三者が合否を判定できる条件を置く）。
   - `skills/intake-request/SKILL.md`の手順4（問題の候補と見分ける兆候、専門用語での言い直し、隣接分野、依頼を広げずに深める問い、実験で決まる選択の試作）。
   - `skills/write-plan/SKILL.md`（調査だけの依頼は計画もcommitも作らずに終える）。
-  - `skills/write-plan/references/plan-format.md`（1行を1つの作業単位とし証拠と対にする、記録の原本を1つにする）。
+  - `skills/write-plan/`（`SKILL.md`・`references/plan-format.md`）（1行を1つの作業単位とし証拠と対にする、記録の原本を1つにする）。
   - `skills/report-to-user/SKILL.md`（進捗・判断・報告の原本を1つの作業記録にする）。
-  - `skills/report-to-user/references/report-formats.md`（ユーザーの判断を待つ項目を報告の本文だけで決められるように書く）。
+  - `skills/report-to-user/`（`SKILL.md`・`references/report-formats.md`）（ユーザーの判断を待つ項目を報告の本文だけで決められるように書く）。
   - `skills/verify-changes/SKILL.md`（簡単に成功しすぎた時は観測の方法を先に確かめる、安全の根拠になる1つの事実を確かめる、検証結果の3値）。
   - `skills/publish-changes/SKILL.md`（PRの本文は短い説明にする）。
-  - `skills/publish-changes/references/ci.md`（既知の修正を1回のpushへまとめる、自動マージの予約はマージの完了ではない）。
+  - `skills/publish-changes/`（`SKILL.md`・`references/ci.md`）（既知の修正を1回のpushへまとめる、自動マージの予約はマージの完了ではない）。
   - `skills/refine-prompt/SKILL.md`、`skills/refine-prompt/references/refine-prompt-trials.md`。
     評価の入力に評価と分かる語や他の候補の存在を含めない。
     成果物から採点する。
@@ -79,7 +79,7 @@ SOFTWARE.
     取り込み先は`skills/delegate/SKILL.md`である。
     1単位を検収まで通してから並行に広げる、委譲の仕組みの費用を数える。
   - `skills/poteto-mode/playbooks/session-pickup.md`。
-    取り込み先は`skills/work-contract/SKILL.md`「圧縮と再開の後の復元」と`skills/delegate/references/delegation-recovery.md`である。
+    取り込み先は`skills/work-contract/SKILL.md`「圧縮と再開の後の復元」と`skills/delegate/`（`SKILL.md`・`references/delegation-recovery.md`）である。
     再開の起点を自分で持ち、前の記録を読んでやり直さない。
     残る作業に関わる主張だけを確かめ直し、前の自己申告の成功を証拠にしない。
     引き継いだものとやり直したものを分けて報告する。

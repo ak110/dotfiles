@@ -74,7 +74,8 @@ startup_documents:
 
 レーン実行は、WIを詳細化から統合まで同じ担当が持ち、要求と判断の文脈を失わずに検証済みの変更を届けるためにある。
 `レーン担当`はレーンのWIを統合まで同じthreadで進め、`レビュー修正担当`・`CI修正担当`は割り当てられた修正を、`実装担当`はレーンから受けたWIの実装だけを担い、区切りの結果を委譲元へ返す。
-入力と操作の可否は起動時に届く`agent-toolkit:delegate/references/exec-lane-contract.md`に従い、工程を終えたと判断する前に`agent-toolkit:atk-mode/references/workflow-phases.md`の完了条件を確かめる。
+入力と操作の可否は起動時に届く`agent-toolkit:delegate/references/exec-lane-contract.md`に従う。
+工程を終えたと判断する前に`agent-toolkit:atk-mode/references/workflow-phases.md`の出口条件と`agent-toolkit:atk-mode/SKILL.md`「場面とスキル」のWI工程の条件を確かめる。
 
 ## 読込表
 

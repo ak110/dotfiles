@@ -92,7 +92,7 @@ Codex 0.151.0はスキルのfrontmatterの`context: fork`を分離コンテキ�
 工程ごとの対応は次のとおりである。
 
 - 選定理由への質問: 選定したメインが保存済みの選定結果と判断から答える。
-  説明担当は撤去し、未取得の事実の収集だけを読み取り専用の探索へ渡す（`agent-toolkit/skills/process-wi/references/orchestration.md`）
+  説明担当は撤去し、未取得の事実の収集だけを読み取り専用の探索へ渡す（`agent-toolkit/skills/process-wi/SKILL.md`）
 - WI投入: 委譲元の初動は投入先と要求の範囲の確定に必要な観測に限り、原因・対策・類似見直しの確定はWI投入担当が所有する。
   付随型の原稿返却、委譲元の意味の検収、保存開始の二段階と、専念型の投入前レビューは保つ（`agent-toolkit/skills/delegate/roles/add-wi.parent.md`）
 - レーン: レーン数によらず各レーンの同じ担当が計画・実装・実行レビューの調整・指摘対応を続ける。

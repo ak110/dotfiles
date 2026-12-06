@@ -64,7 +64,7 @@ continuations:
 ## 観点
 
 想定読者が文面だけから行為者と対象を一意に特定し、判断・操作・検証へ正しく進めるか、冒頭の1文が最初の疑問へ答えているかを判定する。
-文章の書き方の基準は、届いた配布rootの`agent-basics:writing-standards/references/writing.md`の該当節を先に読んで照らし、到達できなければ確認できなかった判定を分けて返す。
+文章の書き方の基準は、届いた配布rootの`agent-basics:writing-standards/SKILL.md`「文章の共通規定」の該当節を先に読んで照らし、到達できなければ確認できなかった判定を分けて返す。
 commitを示す成果物は`agent-toolkit:commit-changes/references/git-identifier.md`の「読み手ごとの識別子」を読んで判定する（レビュー担当には届かない）。
 
 - 既知と未知の整理: 既知の情報を重ねず、未習熟の用語・内部の呼称・環境固有の識別子に短い説明があり、名指しした対象の定義元へ読者が到達できること。

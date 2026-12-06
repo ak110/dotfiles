@@ -6,7 +6,7 @@
 
 公開工程は、検収済みの変更をCIの成功を確かめてからユーザーへ届けるためにある。
 この文書は、公開工程を扱うメインが公開担当の起動か公開の直接実行の前に読み、公開する変更の前提、渡す入力、受領後の検収を定める。
-公開の時機と単位、CI修正、続行不能からの再開は`agent-toolkit:process-wi/references/publishing.md`（以下「公開手順」）に従う。
+公開の時機と単位、CI修正、続行不能からの再開は`agent-toolkit:process-wi/SKILL.md`（以下「公開手順」。CI記録の項目だけは`agent-toolkit:process-wi/references/publishing.md`）に従う。
 延期adoptと反映後の観測は`agent-toolkit:process-wi/SKILL.md`「反映後の観測と効果記録」（以下「観測手順」）に従う。
 
 - process-loop（`atk wi process-loop run`）では、統括が対象ごとに公開担当を起動し、他のレーンの実装と統合を並行して続ける。
@@ -127,4 +127,4 @@ CIの照会不能や公開後の操作の前提不足は`CI修正待ち`とせ�
      リリース判定を割り当てた場合は、判定の根拠（対象OID、CI、最古の未反映commitの経過時間と期限）と、リリースの結果か見送り・続行不能の次の動作・判定時機・担当を受け取る。
    - `延期後にadoptしたAWI`が渡した延期`adopt`の部分集合で、`atk wi show <ファイル名>... --summary-only --target-repo=<対象リポジトリの絶対パス> --skip-pull`の状態が、adoptした項目で`adopted`、残りで`processing`である。
 3. 延期の対象から`延期後にadoptしたAWI`を除いた集合を観測手順へ渡す。
-   報告の前に観測手順に従って処置を示す全WIの保存を確かめ、公開手順「完了と終了」に従って終える。
+   報告の前に観測手順に従って処置を示す全WIの保存を確かめ、公開手順「終了と報告」に従って終える。

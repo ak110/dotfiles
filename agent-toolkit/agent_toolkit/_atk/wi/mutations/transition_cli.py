@@ -248,7 +248,7 @@ def cmd_return_to_inbox(args: argparse.Namespace, private_notes: pathlib.Path, n
     """return-to-inboxサブコマンド: processingからinbox/へ戻しcommit・push。  pyfltr: allow-comment
 
     保留判定でprocessing化済みの対象を未処理状態へ戻す用途で使う
-    （`agent-toolkit:process-wi/references/orchestration.md`参照）。
+    （`agent-toolkit:process-wi/SKILL.md`「処理中の取り込みと追加」参照）。
     位置引数の重複は`_wi_filenames.dedup_positional_filenames`で除去し、除去件数が0より大きい場合は警告する。
     """
     if args.all:

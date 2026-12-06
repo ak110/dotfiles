@@ -746,7 +746,7 @@ def handoff_notice(path: pathlib.Path | None, root: pathlib.Path) -> str:
     record_line = f"引き継ぎ記録先: {path}（新規）\n" if path is not None else ""
     return auto_message(
         record_line + "継続なら既存の引き継ぎ記録を読む。原本から戻せない再開情報がなければファイルを作らない。"
-        f"{root / 'skills/work-contract/references/continuing-work.md'}「引き継ぎ記録」に従う。",
+        f"{root / 'skills/work-contract/SKILL.md'}「引き継ぎ記録」に従う。",
         source="agents-server",
         kind="work-contract",
     )

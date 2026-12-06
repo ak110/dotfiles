@@ -176,7 +176,7 @@ bugfixの`SKILL.md`と確認観点を変える時は、`.claude/skills/agent-too
 ```
 
 規範（基準、規約、手順）を足す変更では、同じ変更で既存の成果物から新しい規範への違反を探して直す。
-実行時の規定は`agent-basics:quality-principles/references/subtraction.md`（原則9）にある。
+実行時の規定は`agent-basics:quality-principles/SKILL.md`「追加と変更の範囲」（原則9）にある。
 努力目標の規定を新しく書く記述にだけ適用するとしていた例外は、同じ日に撤去した。
 この例外は`agent-basics:quality-principles/SKILL.md`「安全境界の適用」にあった。
 `agent-basics:agent-document-standards/SKILL.md`「既存対象への波及」にも同じ例外があった。
