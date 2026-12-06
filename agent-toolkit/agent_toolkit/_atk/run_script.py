@@ -12,6 +12,7 @@ from agent_toolkit._common.next_action import recover_from_failure
 PLUGIN_ROOT = pathlib.Path(__file__).resolve().parents[2]
 SCRIPT_PATHS = {
     "wait-ci": pathlib.Path("agent_toolkit/wait_ci.py"),
+    "decision-signal": pathlib.Path("agent_toolkit/_atk/decision_signal.py"),
     "cost-metrics": pathlib.Path("skills/atk-mode/scripts/cost_metrics.py"),
     "work-dir": pathlib.Path("agent_toolkit/_atk/managed_temp/work_dir.py"),
     "effect-candidates": pathlib.Path("skills/atk-mode/scripts/effect_candidates.py"),
