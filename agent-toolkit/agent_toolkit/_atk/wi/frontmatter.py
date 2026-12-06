@@ -7,6 +7,7 @@ from agent_toolkit._common.frontmatter import normalize_newlines
 
 __all__ = [
     "decode_entry_text",
+    "has_merge_branch",
     "normalize_newlines",
     "parse_frontmatter",
     "serialize_frontmatter",
@@ -18,6 +19,16 @@ _TYPED_KEYS = frozenset({"queue_schedule", "important"})
 
 def parse_frontmatter(text: str) -> tuple[dict[str, typing.Any], str] | None:
     return frontmatter.parse_frontmatter(text, typed_keys=_TYPED_KEYS)
+
+
+def has_merge_branch(metadata: typing.Mapping[str, typing.Any]) -> bool:
+    """マージ用AWIかを、起票経路（`source`）によらず空でない`merge_branch`の有無で判定する。
+
+    implementで実装したAWIも`add-awi-by-user`など別の`source`を持つため、`source`を判定に使わない。
+    pyfltr: allow-comment
+    """
+    value = metadata.get("merge_branch")
+    return isinstance(value, str) and bool(value.strip())
 
 
 def serialize_frontmatter(data: typing.Mapping[str, typing.Any], body: str) -> str:

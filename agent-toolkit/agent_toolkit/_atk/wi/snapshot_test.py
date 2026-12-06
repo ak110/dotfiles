@@ -208,7 +208,7 @@ def test_process_loop_baseline_finds_new_merge_work_item(tmp_path, monkeypatch, 
     assert invocation.value.code == 0
     capsys.readouterr()
     original = baseline.read_bytes()
-    path = _write_awi_file(notes, new, source="implement")
+    path = _write_awi_file(notes, new, source="add-awi-by-user")
     path.write_text(
         path.read_text(encoding="utf-8").replace("state: inbox", "state: inbox\nmerge_branch: worktree-done"),
         encoding="utf-8",
@@ -228,7 +228,7 @@ def test_process_loop_baseline_finds_new_merge_work_item(tmp_path, monkeypatch, 
         atk.main(["wi", "list", "--skip-pull", "--count", target, "--snapshot-output", str(later_baseline)], home=tmp_path)
     assert invocation.value.code == 0
     capsys.readouterr()
-    expected = (listing.NewWorkItem(new, "implement", True),)
+    expected = (listing.NewWorkItem(new, "add-awi-by-user", True),)
     assert listing.progress_new_wis("snapshot-loop") == expected
     current = listing.progress_wi_snapshot("snapshot-loop", include_current=True)
     assert current is not None and current.new_wis == expected

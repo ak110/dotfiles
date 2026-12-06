@@ -219,7 +219,7 @@ def test_progress_distinguishes_zero_and_unavailable_snapshots(progress_notes):
 
 def test_progress_preserves_independent_counts_until_claim_is_recorded(progress_notes):
     notes, _ = progress_notes
-    first = _write_awi_file(notes, _FIRST, source="implement")
+    first = _write_awi_file(notes, _FIRST, source="process-loop")
     first.write_text(
         first.read_text(encoding="utf-8").replace("state: inbox", "state: inbox\nmerge_branch: feature/git"), encoding="utf-8"
     )

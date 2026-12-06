@@ -7,6 +7,7 @@ from typing import Any, cast
 
 from agent_toolkit._atk.wi import listing, priority
 from agent_toolkit._atk.wi.constants import WI_STATE_INBOX, WI_TYPE_AWI, WI_TYPE_UWI
+from agent_toolkit._atk.wi.frontmatter import has_merge_branch
 from agent_toolkit._common.frontmatter import parse_frontmatter
 from agent_toolkit._plan import locations, selection
 from check_selection_loading import compact_input, load_selection
@@ -107,7 +108,7 @@ def _inbox_candidates(document: dict[str, object], snapshot: listing.RepositoryS
         if parsed is None:
             continue
         meta = parsed[0]
-        if kind == WI_TYPE_AWI and meta.get("source") == "implement" and meta.get("merge_branch"):
+        if kind == WI_TYPE_AWI and has_merge_branch(meta):
             continue
         candidates.append({"filename": name, "type": kind, "priority": priority.priority_of(meta)})
     return candidates

@@ -8,8 +8,8 @@ from agent_toolkit._atk import run_script
 from agent_toolkit._testing import git_repository, wi_entry_files
 
 _REPO = "github.com/test/selection"
-_ASSIGNED, _URGENT, _NORMAL, _COOLDOWN, _DEPENDENT, _MERGE, _OTHER_REPO, _OTHER_BRANCH = [
-    f"20261023-100000-{index:03d}.md" for index in range(1, 9)
+_ASSIGNED, _URGENT, _NORMAL, _COOLDOWN, _DEPENDENT, _MERGE, _OTHER_REPO, _OTHER_BRANCH, _MERGE_OTHER_SOURCE = [
+    f"20261023-100000-{index:03d}.md" for index in range(1, 10)
 ]
 
 
@@ -63,6 +63,7 @@ def queue(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> tuple[path
     _write(notes, _COOLDOWN, cooldown_until="2099-01-01T00:00:00+00:00")
     _write(notes, _DEPENDENT, depends_on=["20261023-124500-001.md"])
     _write(notes, _MERGE, source="implement", merge_branch="proposal")
+    _write(notes, _MERGE_OTHER_SOURCE, source="add-awi-by-user", merge_branch="proposal-2")
     _write(notes, _OTHER_REPO, target_repo="github.com/other/repo")
     _write(notes, _OTHER_BRANCH, target_branch="release")
     git_repository.commit_all(notes, "交代前のキュー")
