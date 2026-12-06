@@ -28,17 +28,20 @@ def _allows_conditional(node: ast.expr | None, expected: str) -> bool:
 
 
 @pytest.mark.cpu_limit(
-    5.0,
+    2.0,
     reason=(
-        "本体Python全量のASTで全text subprocessのencoding/errorsを検査し、任意の新規呼出しも検出する"
-        "（Linux CI CPU合計最大2.320秒）。"
+        "本体Pythonのうち`subprocess`を含む全ファイルのASTで全text subprocessのencoding/errorsを検査し、"
+        "任意の新規呼出しも検出する（手元の負荷時にCPU合計1.29秒）。"
     ),
 )
 def test_text_subprocesses_use_utf8_with_replacement() -> None:
     """テキストモードの全呼び出しでUTF-8と置換処理を明示する。"""
     violations: list[str] = []
     for path in scan_files(__file__):
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        source = path.read_text(encoding="utf-8")
+        if "subprocess" not in source:
+            continue
+        tree = ast.parse(source, filename=str(path))
         for node in ast.walk(tree):
             if not isinstance(node, ast.Call):
                 continue

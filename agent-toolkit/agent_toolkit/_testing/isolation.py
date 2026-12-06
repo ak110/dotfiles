@@ -120,6 +120,15 @@ DEVELOPMENT_SESSION_ENVIRONMENT_NAMES = (
     "UPDATE_DOTFILES_RUN_ID",
     "DOTFILES_PRUNE",
     "DOTFILES_CODEX_DAEMON_AUTO_RESTART",
+    # 更新workerと更新後処理が子へ渡す状態。同じ経路で継承され、  # pyfltr: allow-comment
+    # post-applyの試験が画面の表示と整理の工程を更新処理配下の形へ変える。  # pyfltr: allow-comment
+    "DOTFILES_PRUNE_READY_FILE",
+    "DOTFILES_PRUNE_OUTSIDE_UV",
+    "DOTFILES_PYTOOLS_INSTALL_STATE",
+    "DOTFILES_PYTOOLS_INSTALL_DETAIL",
+    "UPDATE_DOTFILES_BOOTSTRAP_REPORT",
+    "UPDATE_DOTFILES_BOOTSTRAP_FAILURES",
+    "UPDATE_DOTFILES_BOOTSTRAP_ACK",
     # herdrのペイン内の標識。継承すると巡回の起動がherdr監視へ切り替わる。  # pyfltr: allow-comment
     "HERDR_ENV",
     "HERDR_PANE_ID",
