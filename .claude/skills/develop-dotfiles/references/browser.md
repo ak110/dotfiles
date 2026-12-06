@@ -43,7 +43,7 @@
   レーンでの実行は`.claude/skills/develop-dotfiles/references/verification-execution.md`「レーンのブラウザー受入」に従い、全量と統合の判定はCIの`browser-e2e`が持つ。
   代表操作は選んだテストの入力とassertionへ対応付け、表示だけでなくテストが観測する最終の成果を確かめる。
 - `make setup-browser`（Chromiumとシステム依存パッケージ）と`make setup-pwsh`（Ubuntu/Debian向けPowerShell）は、ユーザーが自分の端末で実行する初期セットアップであり、エージェントは端末のシステム設定を認可なく変えない。
-  `make test-browser`の前提の不足を検知したら、認可済みの使い捨て環境や候補branchの既存CI（`browser-e2e`）で同じ試験を実行できるかを先に比べて使う。
+  `make test-browser`の前提の不足を検知したら、認可済みの使い捨て環境があればそこで同じ試験を実行し、無ければ変更をpushしたbranchの既存CI（`browser-e2e`）で確かめる。
   代替できず、導入をユーザーだけが行える場合に限り、不足する前提と未実施の検証項目を報告して導入を依頼する。
 
 ### 手動で描画を確かめる

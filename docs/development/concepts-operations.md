@@ -11,7 +11,7 @@
 ## [developとmasterのリリース運用](concepts-workflows.md#developとmasterのリリース運用)
 
 - `master`は必須CIを通過したPRのマージコミットだけで更新し、auto-merge、マージ失敗後の自動再試行、自動rollbackを導入しない。
-  未適用と前提を確かめ直してから1回発行し直すことは、自動再試行に含めない。
+  マージが未適用だと確かめ、前提を確かめ直してから1回マージを発行し直すことは、自動再試行に含めない。
 - リリースの実施可否にWIキューの状態を参照せず、`origin/develop`と`origin/master`の差分だけで判定する。
 
 ## [WIの状態と遷移](concepts-wi-states.md#wiの状態と遷移)
