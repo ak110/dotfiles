@@ -29,6 +29,13 @@ IDLE_WAKE_SECONDS = 1800
 FAILURE_WINDOW_SECONDS = 3600
 FAILURE_LIMIT = 3
 """この時間内にこの回数だけ統括が止まったら、起こし直さずに監督を止める。  pyfltr: allow-comment"""
+DISTRIBUTION_QUIET_SECONDS = 600
+DISTRIBUTION_LIMIT_SECONDS = 1800
+"""配布物の更新による交代は、最後の変化からQUIETたつか、最初の不一致からLIMITたった後のturnの区切りで行う。
+
+手元の統合は数分おきの塊で起きるので、塊の途中で交代せず1回にまとめる。変化が続いても修正が届くまでの遅れはLIMITで抑える。
+pyfltr: allow-comment
+"""
 LABEL = "統括"
 UNREACHABLE = "unreachable"
 """agents_serverへ照会できなかった。統括が止まったとは見なさず、次の点検で確かめ直す。  pyfltr: allow-comment"""
@@ -112,6 +119,10 @@ class State:
     pending_handoff: dict[str, str] | None = None
     rotation_notice: dict[str, str] | None = None
     failures: list[float] = dataclasses.field(default_factory=list)
+    distribution_seen: str | None = None
+    """採用済みと異なる配布物の値のうち最後に見たもの。Noneは不一致が無い。  pyfltr: allow-comment"""
+    distribution_first_at: float | None = None
+    distribution_changed_at: float | None = None
 
 
 def _load(path: pathlib.Path) -> State:
@@ -146,6 +157,7 @@ class Supervisor:
         st = self.state
         self._ingest()
         self._reap_abandoned()
+        self._observe_distribution(now, distribution)
         if st.pending_handoff is not None:
             return self._continue_handoff(now, distribution)
         if st.orchestrator is None:
@@ -164,11 +176,34 @@ class Supervisor:
                 (self.directory / "handoff.json").unlink(missing_ok=True)
                 return outcome
             (self.directory / "handoff.json").unlink(missing_ok=True)
-        if st.distribution != distribution:
+        if self._distribution_settled(now):
             return self._begin_handoff(now, distribution, "配布物の更新")
         if info.tokens is not None and info.tokens >= _ceiling(info.window):
             return self._begin_handoff(now, distribution, f"コンテキスト使用量{int(info.tokens)}が上限を超えた")
         return self._wake(now, distribution, info)
+
+    def _observe_distribution(self, now: float, distribution: str) -> None:
+        """採用済みの配布物との不一致と、値が変わった時刻を記録する。統括のturnの実行中も記録する。  pyfltr: allow-comment"""
+        st = self.state
+        if distribution == st.distribution:
+            if st.distribution_seen is None:
+                return
+            st.distribution_seen = st.distribution_first_at = st.distribution_changed_at = None
+        elif distribution != st.distribution_seen:
+            st.distribution_first_at = now if st.distribution_first_at is None else st.distribution_first_at
+            st.distribution_seen, st.distribution_changed_at = distribution, now
+        else:
+            return
+        self._save()
+
+    def _distribution_settled(self, now: float) -> bool:
+        st = self.state
+        if st.distribution_first_at is None or st.distribution_changed_at is None:
+            return False
+        return (
+            now - st.distribution_changed_at >= DISTRIBUTION_QUIET_SECONDS
+            or now - st.distribution_first_at >= DISTRIBUTION_LIMIT_SECONDS
+        )
 
     def _arguments(self) -> dict[str, Any]:
         contract = self.directory / "contract.md"
@@ -259,6 +294,7 @@ class Supervisor:
         st.orchestrator = session_id
         st.generation += 1
         st.distribution = distribution
+        st.distribution_seen = st.distribution_first_at = st.distribution_changed_at = None
         st.token_notice = False
         st.last_wake_at = now
         st.orchestrators.append(

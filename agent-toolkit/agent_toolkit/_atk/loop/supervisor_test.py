@@ -196,10 +196,96 @@ def test_context_usage_is_announced_once_then_the_ceiling_forces_rotation(tmp_pa
     assert ops.stopped == [orchestrator]
 
 
-def test_distribution_update_rotates_the_orchestrator(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+def _boundary(supervisor: sv.Supervisor, ops: FakeOps, now: float, distribution: str) -> None:
+    """統括のturnが終わった区切りで点検する。  pyfltr: allow-comment"""
+    current = supervisor.state.orchestrator
+    assert current is not None
+    ops.status[current] = "completed"
+    supervisor.step(now, distribution)
+
+
+def _rotations(supervisor: sv.Supervisor) -> list[str]:
+    return [record["reason"] for record in supervisor.state.orchestrators[1:]]
+
+
+def test_distribution_updates_in_a_burst_rotate_once_after_they_settle(tmp_path: pathlib.Path, ops: FakeOps) -> None:
     supervisor, orchestrator = _started(tmp_path, ops)
+    _boundary(supervisor, ops, NOW + 10, "gen-2")
+    assert not ops.stopped, "最初に不一致を見た区切りでは交代しない"
+    for index, minute in enumerate((3, 6), start=3):
+        _boundary(supervisor, ops, NOW + 10 + minute * 60, f"gen-{index}")
+    last_change = NOW + 10 + 6 * 60
+    _boundary(supervisor, ops, last_change + sv.DISTRIBUTION_QUIET_SECONDS - 1, "gen-4")
+    assert not ops.stopped, "最後の変化から静かになるまで交代しない"
+    _boundary(supervisor, ops, last_change + sv.DISTRIBUTION_QUIET_SECONDS, "gen-4")
+    assert ops.stopped == [orchestrator]
+    assert _rotations(supervisor) == ["配布物の更新"]
+    assert supervisor.state.distribution == "gen-4" and supervisor.state.distribution_seen is None
+    _boundary(supervisor, ops, last_change + 2 * sv.DISTRIBUTION_QUIET_SECONDS, "gen-4")
+    assert _rotations(supervisor) == ["配布物の更新"], "採用した後は交代しない"
+
+
+def test_distribution_updates_that_never_settle_rotate_after_the_limit(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    supervisor, orchestrator = _started(tmp_path, ops)
+    first = NOW + 10
+    now = first
+    for index in range(2, 100):
+        now = first + (index - 2) * 300
+        if now - first >= sv.DISTRIBUTION_LIMIT_SECONDS:
+            break
+        _boundary(supervisor, ops, now, f"gen-{index}")
+        assert not ops.stopped
+    latest = f"gen-{index}"
+    ops.status[orchestrator] = "running"
+    supervisor.step(now, latest)
+    assert not ops.stopped, "上限を過ぎてもturnを中断しない"
+    _boundary(supervisor, ops, now + 60, latest)
+    assert ops.stopped == [orchestrator] and supervisor.state.distribution == latest
+    _boundary(supervisor, ops, now + 120, f"gen-{index + 1}")
+    assert len(ops.stopped) == 1, "続く変化は新しい不一致として扱う"
+
+
+def test_distribution_back_to_the_adopted_value_clears_the_record(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    supervisor, _ = _started(tmp_path, ops)
+    _boundary(supervisor, ops, NOW + 10, "gen-2")
+    _boundary(supervisor, ops, NOW + 20, "gen-1")
+    assert supervisor.state.distribution_seen is None
+    _boundary(supervisor, ops, NOW + 10 + sv.DISTRIBUTION_LIMIT_SECONDS, "gen-1")
+    assert not ops.stopped
+
+
+@pytest.mark.parametrize("cause", ["failed", "handoff", "ceiling"])
+def test_other_rotations_do_not_wait_and_adopt_the_current_distribution(
+    tmp_path: pathlib.Path, ops: FakeOps, cause: str
+) -> None:
+    supervisor, orchestrator = _started(tmp_path, ops)
+    _boundary(supervisor, ops, NOW + 10, "gen-2")
+    if cause == "handoff":
+        (tmp_path / "supervisor" / "handoff.json").write_text(
+            json.dumps({"session_id": orchestrator, "note": "x"}), encoding="utf-8"
+        )
+    if cause == "ceiling":
+        ops.tokens[orchestrator] = sv.CEILING_TOKENS + 1
+    ops.status[orchestrator] = "failed" if cause == "failed" else "completed"
+    supervisor.step(NOW + 20, "gen-2")
+    assert ops.stopped == [orchestrator]
+    assert supervisor.state.distribution == "gen-2" and supervisor.state.distribution_seen is None
+    _boundary(supervisor, ops, NOW + 20 + sv.DISTRIBUTION_LIMIT_SECONDS, "gen-2")
+    assert len(ops.stopped) == 1, "続けて配布物の更新の交代は起きない"
+
+
+def test_stop_request_keeps_the_distribution_record_across_restarts(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    supervisor, orchestrator = _started(tmp_path, ops)
+    (tmp_path / "supervisor" / "stop.json").write_text("{}", encoding="utf-8")
     ops.status[orchestrator] = "completed"
-    supervisor.step(NOW + 10, "gen-2")
+    assert supervisor.step(NOW + 10, "gen-2") == "stop"
+    assert not ops.stopped and ops.started == ["orchestrator:0"], "停止要求では後任を起動しない"
+
+    again = sv.Supervisor(tmp_path / "supervisor", ops)
+    assert again.state.distribution_first_at == NOW + 10
+    _boundary(again, ops, NOW + 10 + sv.DISTRIBUTION_QUIET_SECONDS - 1, "gen-2")
+    assert not ops.stopped
+    _boundary(again, ops, NOW + 10 + sv.DISTRIBUTION_QUIET_SECONDS, "gen-2")
     assert ops.stopped == [orchestrator]
 
 
@@ -421,9 +507,11 @@ def test_lines_compacted_before_ingestion_are_reported(tmp_path: pathlib.Path, o
 def test_a_crash_right_after_adoption_keeps_the_generation_index(tmp_path: pathlib.Path, ops: FakeOps) -> None:
     supervisor, orchestrator = _started(tmp_path, ops)
     ops.status[orchestrator] = "completed"
+    supervisor.step(NOW + 10, "gen-2")
+    ops.status[orchestrator] = "completed"
     ops.crash_after = "stop"
     with pytest.raises(Crash):
-        supervisor.step(NOW + 10, "gen-2")
+        supervisor.step(NOW + 10 + sv.DISTRIBUTION_QUIET_SECONDS, "gen-2")
 
     again = sv.Supervisor(tmp_path / "supervisor", ops)
     state = json.loads((tmp_path / "supervisor" / "state.json").read_text(encoding="utf-8"))
