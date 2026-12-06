@@ -19,7 +19,7 @@ _ACCEPTED = frozenset({"reply_started", "steered"})
 
 
 class DeliveryRecords:
-    """会話ごとの配送IDの記録。読みと書きの間に間にawaitを置かず、同じループの送信は競合しない。  pyfltr: allow-comment"""
+    """会話ごとの配送IDの記録。読みと書きの間にawaitを置かず、同じループの送信は競合しない。  pyfltr: allow-comment"""
 
     def __init__(self, directory: pathlib.Path | None) -> None:
         self.directory = directory
