@@ -11,7 +11,7 @@ from pathlib import Path
 from agent_toolkit._agents_server import role_runtime
 from agent_toolkit._atk import managed_temp as _managed_temp
 from agent_toolkit._atk.managed_temp.removal import release_stable_plugin_root
-from agent_toolkit._common import inherited_venv, plugin_environment, plugin_root_leases
+from agent_toolkit._common import inherited_venv, plugin_environment, plugin_root_leases, service_distribution
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.plugin-root")
 
@@ -69,12 +69,11 @@ def resolve_stable_plugin_root(plugin_root: Path | None = None, *, independent: 
     cached = None if independent else _stable_plugin_roots.get(root)
     if cached is not None:
         return cached
-    versioned = _plugin_root_is_versioned(root)
-    if not independent and not versioned:
+    if not independent and not _plugin_root_is_versioned(root):
         _stable_plugin_roots[root] = root
         return root
     try:
-        destination = _resolve_shared_root(root, fresh_input=independent and not versioned)
+        destination = _resolve_shared_root(root)
     except (OSError, ValueError, _managed_temp.ManagedTempError) as exc:
         if independent:
             raise
@@ -86,8 +85,13 @@ def resolve_stable_plugin_root(plugin_root: Path | None = None, *, independent: 
     return destination
 
 
-def _resolve_shared_root(root: Path, *, fresh_input: bool = False) -> Path:
-    """配布元別の排他の下で完成済み実体を見つけ、使用登録を済ませて返す。"""
+def _resolve_shared_root(root: Path) -> Path:
+    """配布元別の排他の下で、同じ内容の完成済み実体を見つけるか作り、使用登録を済ませて返す。
+
+    実体は使い終えたプロセスが消さず、最終使用から期限を過ぎた後に掃引が回収する（`managed_temp.MAX_AGE_DAYS`）。
+    担当は起動したサーバーの世代より長く生き、起動本文が指す実体を使い続けるためである。
+    同じ内容の起動は同じ実体を共有し、期限内の実体の数を内容の版の数に抑える。 pyfltr: allow-comment
+    """
 
     if (root.parent / _SHARED_MARKER).is_file():
         with plugin_root_leases.plugin_root_lock(root.parent):
@@ -106,9 +110,14 @@ def _resolve_shared_root(root: Path, *, fresh_input: bool = False) -> Path:
                 plugin_root_leases.register_plugin_root_use(root.parent)
                 return root
     version = json.loads((root / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["version"]
-    identity = {"source": str(root.resolve()), "version": version, "root_name": root.name}
+    identity = {
+        "source": str(root.resolve()),
+        "version": version,
+        "root_name": root.name,
+        "digest": service_distribution.content_digest(root),
+    }
     with plugin_root_leases.plugin_root_lock(root):
-        for area in () if fresh_input else _managed_temp.list_managed_temp(STABLE_PLUGIN_ROOT_PREFIX):
+        for area in _managed_temp.list_managed_temp(STABLE_PLUGIN_ROOT_PREFIX):
             with plugin_root_leases.plugin_root_lock(area):
                 try:
                     marker = json.loads((area / _SHARED_MARKER).read_text(encoding="utf-8"))
@@ -130,12 +139,24 @@ def _resolve_shared_root(root: Path, *, fresh_input: bool = False) -> Path:
                     ignore=shutil.ignore_patterns(*STABLE_PLUGIN_ROOT_EXCLUDED),
                     symlinks=True,
                 )
+                identity["digest"] = service_distribution.content_digest(destination)
                 (area / _SHARED_MARKER).write_text(json.dumps(identity), encoding="utf-8")
                 plugin_root_leases.register_plugin_root_use(area)
         except OSError:
             _managed_temp.cleanup_managed_temp(area)
             raise
         return destination
+
+
+def retain_existing_copies() -> None:
+    """更新前の版が終了時に消す既存の実体も、担当のために期限の掃引まで残す。 pyfltr: allow-comment"""
+    try:
+        for area in _managed_temp.list_managed_temp(plugin_root_leases.SHARED_PLUGIN_ROOT_PREFIX):
+            with plugin_root_leases.plugin_root_lock(area):
+                if plugin_root_leases.completed_plugin_copy(area) is not None:
+                    plugin_root_leases.retain_from_previous_versions(area)
+    except (OSError, ValueError, _managed_temp.ManagedTempError) as error:
+        _LOG.warning("既存の保持配布物を更新前の版の回収から守れません: %s", error)
 
 
 def main(arguments: list[str]) -> int:

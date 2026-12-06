@@ -15,7 +15,7 @@ from pathlib import Path
 lazy import psutil
 
 from agent_toolkit._common import file_lock, private_directory, state_paths
-lazy from agent_toolkit._common import process_identity, registry_index
+lazy from agent_toolkit._common import process_identity
 
 SHARED_PLUGIN_ROOT_PREFIX = "agents-server-plugin-root-shared"
 SHARED_PLUGIN_ROOT_MARKER = ".agent-toolkit-plugin-root.json"
@@ -110,6 +110,9 @@ def _record_process_use(
     return True
 
 
+_RETAINED = "retained"
+
+
 def _key(path: Path) -> str:
     return hashlib.sha256(os.fsencode(os.path.normcase(os.path.abspath(path)))).hexdigest()
 
@@ -145,7 +148,13 @@ def _lock(path: Path, *, blocking: bool) -> Generator[None]:
 
 
 def register_plugin_root_use(area: Path) -> None:
-    """呼出元のPIDと作成時刻を記録する。呼出元は領域のロックを保持する。"""
+    """呼出元のPIDと作成時刻を記録し、期限の掃引が数える最終使用を更新する。
+
+    呼出元は領域のロックを保持する。 pyfltr: allow-comment
+    """
+    if (area / SHARED_PLUGIN_ROOT_MARKER).is_file():
+        os.utime(area / SHARED_PLUGIN_ROOT_MARKER)
+        retain_from_previous_versions(area)
     try:
         process = psutil.Process()
         record = {
@@ -162,6 +171,16 @@ def register_plugin_root_use(area: Path) -> None:
     temporary.replace(destination)
 
 
+def retain_from_previous_versions(area: Path) -> None:
+    """PIDを持たない記録を置き、プロセスの終了や1時間の猶予で回収していた更新前の版に、使用中と判定させる。
+
+    pyfltr: allow-comment
+    """
+    destination = _directory() / f"{_key(area)}-{_RETAINED}.json"
+    if not destination.exists():
+        destination.write_text(json.dumps({"path": str(area)}), encoding="utf-8")
+
+
 def leased_areas() -> set[Path]:
     """使用記録のある保持配布物の領域を返す。終了したプロセスの記録も、回収されるまでは含める。  pyfltr: allow-comment"""
     areas = set()
@@ -172,21 +191,6 @@ def leased_areas() -> set[Path]:
         if isinstance(record, dict) and isinstance(record.get("path"), str):
             areas.add(Path(record["path"]))
     return areas
-
-
-def adopt_session_plugin_roots() -> list[Path]:
-    """担当が参照する保持配布物を呼出元の使用として登録し、登録した領域を返す。更新前の版の回収からも守るために使う。
-
-    pyfltr: allow-comment
-    """
-    adopted = []
-    for name in registry_index.plugin_areas_in_use():
-        area = Path(name)
-        with plugin_root_lock(area):
-            if completed_plugin_copy(area) is not None:
-                register_plugin_root_use(area)
-                adopted.append(area)
-    return adopted
 
 
 def release_plugin_root_use(area: Path) -> None:
@@ -245,6 +249,10 @@ def sweep_plugin_root_records() -> None:
                     path.unlink(missing_ok=True)
                 continue
             key, separator, pid = path.stem.rpartition("-")
+            if pid == _RETAINED:
+                if not Path(json.loads(path.read_text(encoding="utf-8"))["path"]).exists():
+                    path.unlink(missing_ok=True)
+                continue
             if not separator or len(key) != 64 or any(char not in "0123456789abcdef" for char in key) or not pid.isdecimal():
                 continue
             with _lock(directory / f"{key}.lock", blocking=False):
@@ -295,6 +303,8 @@ def plugin_root_in_use(area: Path) -> bool:
             _usage_details.set(f"未完了または未報告の独立WI受付: {run_path}")
             return True
     for path in _directory().glob(f"{_key(area)}-*.json"):
+        if path.stem.endswith(f"-{_RETAINED}"):
+            continue
         try:
             record = json.loads(path.read_text(encoding="utf-8"))
             if (
@@ -333,9 +343,6 @@ def plugin_root_in_use(area: Path) -> bool:
         pass
     if not area.name.startswith("agents-server-plugin-root-"):
         return False
-    if sessions := registry_index.plugin_areas_in_use().get(os.path.normcase(str(area))):
-        _usage_details.set(f"未解放の担当の起動本文が参照: {', '.join(sorted(sessions))}")
-        return True
     return _server_may_use_root(area)
 
 

@@ -173,10 +173,6 @@ _STDLIB_ALLOWED_EDGES: dict[tuple[str, str], str] = {
     ("agent_toolkit._common.plugin_root_leases", "agent_toolkit._common.process_identity"): (
         "使用記録の生存判定だけが使う（psutilの辺と同じ根拠）"
     ),
-    ("agent_toolkit._common.plugin_root_leases", "agent_toolkit._common.registry_index"): (
-        "担当の参照による使用判定（plugin_root_in_use）と起動時の引き継ぎ（adopt_session_plugin_roots）だけが使う"
-        "（psutilの辺と同じ根拠）"
-    ),
     ("agent_toolkit._common.commit_hook_environment", "tomlkit"): (
         "merge_codex_configだけが使い、呼ぶのはscripts/install_git_hooks.py。起動部分のatk_environmentは使わない"
     ),

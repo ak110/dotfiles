@@ -180,7 +180,7 @@ def _stop_mcp_service_generation(state_base: pathlib.Path, path: pathlib.Path) -
         targets = []
 
         for lease in leases:
-            if not pathlib.Path(entry["root"]).is_relative_to(pathlib.Path(lease["path"])):
+            if "pid" not in lease or not pathlib.Path(entry["root"]).is_relative_to(pathlib.Path(lease["path"])):
                 continue
             try:
                 member = psutil.Process(lease["pid"])

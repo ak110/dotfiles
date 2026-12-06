@@ -53,21 +53,22 @@ def test_independent_copy_failure_never_falls_back_to_source(tmp_path, monkeypat
     assert source.is_dir()
 
 
-def test_finished_independent_roots_do_not_accumulate(tmp_path, monkeypatch):
+def test_released_root_is_reused_and_kept_until_expiry(tmp_path, monkeypatch):
     source = _source(tmp_path)
     monkeypatch.setattr(plugin_root_leases.psutil, "process_iter", lambda: [])
-    protected = plugin_root.resolve_stable_plugin_root(source, independent=True)
-    for _ in range(3):
-        finished = plugin_root.resolve_stable_plugin_root(source, independent=True)
-        assert finished.parent != protected.parent
-        plugin_root.release_stable_plugin_root(finished)
-        assert not finished.parent.exists()
-        assert (protected / "content.py").read_text(encoding="utf-8") == "value = 1\n"
-    plugin_root.release_stable_plugin_root(protected)
-    assert not protected.parent.exists()
-    log = (state_paths.state_dir() / "plugin-root-releases.jsonl").read_text(encoding="utf-8")
-    last = json.loads(log.splitlines()[-1])
-    assert last["root"] == str(protected) and last["pid"] == os.getpid()
+    first = plugin_root.resolve_stable_plugin_root(source, independent=True)
+    plugin_root.release_stable_plugin_root(first)
+    assert plugin_root.resolve_stable_plugin_root(source, independent=True) == first
+    plugin_root.release_stable_plugin_root(first)
+    assert (first / "content.py").is_file()
+    now = datetime.datetime.now(datetime.UTC)
+    assert not managed_temp.sweep_managed_temp(now=now + datetime.timedelta(days=managed_temp.MAX_AGE_DAYS - 1)).deleted
+    assert (
+        first.parent
+        in managed_temp.sweep_managed_temp(now=now + datetime.timedelta(days=managed_temp.MAX_AGE_DAYS + 1)).deleted
+    )
+    plugin_root_leases.sweep_plugin_root_records()
+    assert not list((state_paths.state_dir() / "plugin-root-leases").glob("*.json"))
 
 
 def test_checkout_resolution_does_not_write_capability_record(tmp_path):

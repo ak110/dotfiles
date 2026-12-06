@@ -4,6 +4,7 @@ from __future__ import annotations
 
 # テストでは共有状態とバックエンドの内部境界も直接検証する。
 # pylint: disable=protected-access
+import datetime
 import json
 import pathlib
 import shutil
@@ -14,9 +15,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 from agent_toolkit._agents_server import launch_requests, mcp_tools, plugin_root, session_handoff, state
 from agent_toolkit._atk import managed_temp, review_table, review_table_format
-from agent_toolkit._atk.managed_temp import paths as managed_temp_paths
-from agent_toolkit._atk.managed_temp.removal import release_stable_plugin_root
-from agent_toolkit._common import delegated_session, plugin_root_leases, session_registry
+from agent_toolkit._common import delegated_session, plugin_root_leases
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX
 from agent_toolkit._testing.agents_server_mcp_tools_support import _start_exec_review_session, _write_review_plan
 from agent_toolkit._testing.agents_server_support import (
@@ -613,17 +612,15 @@ async def test_repair_request_checks_saved_comparison_before_delivery(
 
 
 @pytest.mark.asyncio
-async def test_launch_plugin_root_outlives_server_generation_until_session_ends(
+async def test_launch_plugin_root_outlives_server_generation_until_expiry(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
-    source = pathlib.Path(plugin_root.__file__).resolve().parents[2]
-    area = managed_temp_paths.temp_root_path() / f"{plugin_root_leases.SHARED_PLUGIN_ROOT_PREFIX}-launch"
-    launch_root = area / "agent-toolkit"
+    source = tmp_path / "checkout"
     for name in (".claude-plugin", "skills"):
-        shutil.copytree(source / name, launch_root / name)
-    marker = {"source": str(source), "version": "test", "root_name": launch_root.name}
-    (area / plugin_root_leases.SHARED_PLUGIN_ROOT_MARKER).write_text(json.dumps(marker), encoding="utf-8")
+        shutil.copytree(pathlib.Path(plugin_root.__file__).resolve().parents[2] / name, source / name)
+    launch_root = plugin_root.resolve_stable_plugin_root(source, independent=True)
     monkeypatch.setattr(plugin_root, "SERVER_PLUGIN_ROOT", launch_root)
+    monkeypatch.setattr(plugin_root_leases.psutil, "process_iter", lambda: [])
     _recording_candidates(monkeypatch)
     async with _manager_with_fake("codex") as (manager, backend):
         monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
@@ -635,16 +632,12 @@ async def test_launch_plugin_root_outlives_server_generation_until_session_ends(
         session = manager.sessions[started["session_id"]]
         assert str(launch_root) in session.prompt.splitlines()[0]
 
-        session.publish_registry = True
-        assert await session.publish_registration_async() is None
-        assert plugin_root_leases.adopt_session_plugin_roots() == [area]
-        release_stable_plugin_root(launch_root)
-        assert launch_root.is_dir()
+        plugin_root.release_stable_plugin_root(launch_root)
+        expiry = datetime.datetime.now(datetime.UTC) + datetime.timedelta(days=managed_temp.MAX_AGE_DAYS)
+        assert not managed_temp.sweep_managed_temp(now=expiry - datetime.timedelta(days=1)).deleted
         _complete(session, message="完了")
         response = await mcp_tools.send_message(session.session_id, instruction="統合許可", supplement="承認HEAD: " + "a" * 40)
         assert response["delivery"] in ("reply_started", "steered")
         assert delivery_payload(backend.prompts[-1]).startswith("統合許可")
 
-        session_registry.release(session.session_id, reason="stopped")
-        release_stable_plugin_root(launch_root)
-        assert not area.exists()
+        assert launch_root.parent in managed_temp.sweep_managed_temp(now=expiry + datetime.timedelta(days=1)).deleted
