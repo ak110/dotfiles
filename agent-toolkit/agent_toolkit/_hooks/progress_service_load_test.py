@@ -1,10 +1,8 @@
 from __future__ import annotations
 
 import json
-import os
 import subprocess
 import sys
-import threading
 import time
 from collections.abc import Iterable, Mapping
 from types import SimpleNamespace
@@ -313,18 +311,25 @@ async def test_residual_with_possible_children_stays_unattributed(tmp_path, star
     assert (row.read_count, row.unattributed_read_count) == (5, 3)
 
 
-def _short_thread_read(path: pathlib.Path) -> None:
+_MEASURE_READS = """
+import json, os, pathlib, subprocess, sys, threading
+from agent_toolkit._agents_server import service_load
+
+path = pathlib.Path(sys.argv[1])
+
+
+def thread_read():
     worker = threading.Thread(target=path.read_bytes)
     worker.start()
     worker.join()
 
 
-def _child_read(path: pathlib.Path) -> None:
+def child_read():
     subprocess.run([sys.executable, "-c", f"open({str(path)!r}, 'rb').read()"], check=True)
 
 
-def _short_fork_read(path: pathlib.Path) -> None:
-    """CPUのtickに満たない短命の子。回収した子のCPUは増えない。  pyfltr: allow-comment"""
+def fork_read():
+    # CPUのtickに満たない短命の子。回収した子のCPUは増えない。
     pid = os.fork()
     if not pid:
         with path.open("rb") as stream:
@@ -334,35 +339,48 @@ def _short_fork_read(path: pathlib.Path) -> None:
     assert status == 0
 
 
+actions = {"thread": thread_read, "child": child_read, "fork": fork_read}
+before = service_load.read_counters()
+for name in sys.argv[2:]:
+    actions[name]()
+after = service_load.read_counters()
+without_children = service_load._without_children(after, before)
+own, unattributed = service_load._attribute(
+    after.read_bytes - before.read_bytes,
+    after.unattributed_read_bytes - before.unattributed_read_bytes,
+    without_children=without_children,
+)
+print(json.dumps({"without_children": without_children, "own": own, "unattributed": unattributed}))
+"""
+
+
 @pytest.mark.skipif(sys.platform != "linux", reason="/proc/self/taskの転送量はLinuxだけが持つ")
 @pytest.mark.parametrize(
     ("actions", "service_reads"),
     [
-        ((_short_thread_read,), True),
-        ((_child_read,), False),
-        ((_short_fork_read,), False),
-        ((_short_thread_read, _short_fork_read), False),
+        (("thread",), True),
+        (("child",), False),
+        (("fork",), False),
+        (("thread", "fork"), False),
     ],
     ids=["本体の短命スレッドだけ", "回収した子だけ", "CPUが0の短命の子だけ", "スレッドと短命の子の両方"],
 )
 def test_linux_counters_attribute_short_threads_and_reaped_children(tmp_path, actions, service_reads):
-    """子が関わらなかった区間の残差だけを本体へ足し、子が関わった区間の残差は未帰属に残す。  pyfltr: allow-comment"""
+    """子が関わらなかった区間の残差だけを本体へ足し、子が関わった区間の残差は未帰属に残す。
+
+    計測は新しいプロセスで行う。
+    同じワーカーで先に動いた試験の子やスレッドが計測の区間に混ざると、
+    子の有無の判定が試験の操作と無関係に変わるため。  pyfltr: allow-comment
+    """
     data = tmp_path / "data.bin"
     size = 32 * 1024**2
     data.write_bytes(b"\0" * size)
-    before = service_load.read_counters()
-    for action in actions:
-        action(data)
-    after = service_load.read_counters()
-    assert before.read_bytes is not None and after.read_bytes is not None
-    assert before.unattributed_read_bytes is not None and after.unattributed_read_bytes is not None
-    without_children = service_load._without_children(after, before)  # pylint: disable=protected-access
-    assert without_children == service_reads
-    own, unattributed = service_load._attribute(  # pylint: disable=protected-access
-        after.read_bytes - before.read_bytes,
-        after.unattributed_read_bytes - before.unattributed_read_bytes,
-        without_children=without_children,
+    measured = subprocess.run(
+        [sys.executable, "-c", _MEASURE_READS, str(data), *actions], capture_output=True, text=True, check=True, timeout=60
     )
+    result = json.loads(measured.stdout)
+    assert result["without_children"] == service_reads
+    own, unattributed = result["own"], result["unattributed"]
     assert own is not None and unattributed is not None
     if service_reads:
         assert own >= size and unattributed == 0
