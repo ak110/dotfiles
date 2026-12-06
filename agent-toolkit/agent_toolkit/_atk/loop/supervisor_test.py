@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 
+from agent_toolkit._atk.loop import periodic
 from agent_toolkit._atk.loop import supervisor as sv
 
 NOW = 1_800_000_000.0
@@ -550,8 +551,73 @@ def test_user_message_and_quiet_period_wake_the_orchestrator(tmp_path: pathlib.P
     assert not list(inbox.glob("*.json")), "送った伝言は送信済みへ移す"
 
     ops.status[orchestrator] = "completed"
-    supervisor.step(NOW + 70 + sv.IDLE_WAKE_SECONDS, "gen-1")
+    supervisor.step(NOW + 70 + periodic.JOBS[0].interval, "gen-1")
     assert "定期" in ops.sent[-1][1]
+
+
+def _periodic_keys(text: str) -> list[str]:
+    return re.findall(r"periodic-done (\S+)で記録する", text)
+
+
+def test_periodic_jobs_come_due_while_worker_turn_ends_keep_waking(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    """担当のturn終了が5分ごとに続き、30分の無変化が来なくても、定期の仕事は期日に伝言へ入る。  pyfltr: allow-comment"""
+    supervisor, orchestrator = _started(tmp_path, ops)
+    interval = periodic.JOBS[0].interval
+    for minute in range(5, 65, 5):
+        ops.end(f"worker-{minute}")
+        ops.status[orchestrator] = "completed"
+        supervisor.step(NOW + minute * 60, "gen-1")
+    texts = [text for _, text in ops.sent]
+    assert len(texts) == 12, "担当の終了ごとに起こす"
+    first_due = next(index for index, text in enumerate(texts) if _periodic_keys(text))
+    assert (first_due + 1) * 5 * 60 >= interval and first_due * 5 * 60 < interval, "最初の統括の起動から30分で渡す"
+    assert _periodic_keys(texts[first_due]) == list(periodic.KEYS), "4種類の仕事を全て渡す"
+    assert all(_periodic_keys(text) == list(periodic.KEYS) for text in texts[first_due:]), "記録が無ければ次の起こしでも渡す"
+
+
+def test_recorded_periodic_job_waits_until_its_next_due_time(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    supervisor, orchestrator = _started(tmp_path, ops)
+    directory = tmp_path / "supervisor"
+    interval = periodic.JOBS[0].interval
+    due = NOW + interval
+    ops.end("worker-a")
+    ops.status[orchestrator] = "completed"
+    supervisor.step(due, "gen-1")
+    assert _periodic_keys(ops.sent[-1][1]) == list(periodic.KEYS)
+    assert "前回 記録なし" in ops.sent[-1][1]
+
+    periodic.record(directory, orchestrator, ["alerts", "queue"], at=due + 60)
+    ops.end("worker-b")
+    ops.status[orchestrator] = "completed"
+    supervisor.step(due + 120, "gen-1")
+    assert _periodic_keys(ops.sent[-1][1]) == ["dotfiles-update", "publication"], (
+        "記録した仕事は次の期日まで入れず、未記録の仕事は次の起こしでまた渡す"
+    )
+
+    ops.status[orchestrator] = "completed"
+    supervisor.step(due + 180, "gen-1")
+    supervisor.step(due + 60 + interval - 1, "gen-1")
+    assert len(ops.sent) == 2, "届け済みで未記録の仕事だけでは、間隔の前に単独で起こし直さない"
+
+    supervisor.step(due + 60 + interval, "gen-1")
+    assert len(ops.sent) == 3, "記録から30分で単独でも起こす"
+    assert _periodic_keys(ops.sent[-1][1]) == list(periodic.KEYS)
+    assert f"前回 {sv._clock(due + 60)}" in ops.sent[-1][1]  # noqa: SLF001  # pylint: disable=protected-access
+
+
+def test_periodic_records_are_written_only_by_the_current_orchestrator(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    supervisor, orchestrator = _started(tmp_path, ops)
+    directory = tmp_path / "supervisor"
+    with pytest.raises(ValueError, match="現在の統括"):
+        periodic.record(directory, "someone-else", ["alerts"])
+    with pytest.raises(ValueError, match="定期の仕事の名前"):
+        periodic.record(directory, orchestrator, ["unknown"])
+    assert periodic.read(directory) == {}
+    (directory / periodic.FILE).write_text("{broken", encoding="utf-8")
+    assert periodic.read(directory) == {}, "壊れた記録は無いものとして次の起こしで渡し直す"
+    periodic.record(directory, orchestrator, ["alerts"], at=NOW)
+    assert periodic.read(directory) == {"alerts": NOW}
+    assert supervisor.state.orchestrator == orchestrator
 
 
 def test_stop_request_ends_at_the_turn_boundary(tmp_path: pathlib.Path, ops: FakeOps) -> None:

@@ -1,6 +1,6 @@
 """常駐の統括（agents_server上のLLMのセッション）を起こし、交代させ、生かしておく監督の本体。  pyfltr: allow-comment
 
-監督は判断をしない。担当のturn終了・ユーザーの伝言・急ぎのWIの新着・時刻の契機を統括のturnの区切りで1通にまとめて送り、
+監督は判断をしない。担当のturn終了・ユーザーの伝言・急ぎのWIの新着・時刻の契機・定期の仕事の期日を統括のturnの区切りで1通にまとめて送り、
 統括が止まったか交代を求めた時に後任を起動するだけである（設計は`docs/development/design-process-loop-llm-orchestrator.md`）。
 監督の記録（`state.json`）は配送の読み位置（知らせ済みの急ぎのWIの名前を含む）と統括の会話IDだけで、
 レーンとWIの状態は持たない（正はレーンの登録・WIのリース・Git）。
@@ -19,6 +19,7 @@ import uuid
 from collections.abc import Iterable, Mapping
 from typing import Any, Literal, Protocol
 
+from agent_toolkit._atk.loop import periodic
 from agent_toolkit._atk.wi import process_loop_release
 from agent_toolkit._common import display_time, session_registry_state
 from agent_toolkit._common.atomic_file import atomic_write
@@ -27,8 +28,6 @@ HANDOFF_TOKENS = 400_000
 """コンテキスト使用量の交代の目安。超えたら統括へ知らせ、統括が区切りで交代を求める。  pyfltr: allow-comment"""
 CEILING_TOKENS = 600_000
 """統括の求めが無くても交代させる安全側の上限。エンジンの上限の9割の方が小さければそちらを使う。  pyfltr: allow-comment"""
-IDLE_WAKE_SECONDS = 1800
-"""契機が無くても統括を起こす間隔。  pyfltr: allow-comment"""
 FAILURE_WINDOW_SECONDS = 3600
 FAILURE_LIMIT = 3
 """この時間内にこの回数だけ統括が止まったら、起こし直さずに監督を止める。  pyfltr: allow-comment"""
@@ -53,7 +52,7 @@ BOOT_PROMPT = """process-loopの統括として動く。
 この操作は監督の会話IDを所有者にするので、統括が交代しても担当・レーン・WIのリースの所有は変わらない。
 agents_serverのMCPツールで担当を起動しない（所有が統括の会話に付き、交代で失われる）。
 担当の終了は`atk agents wait`で待たずにturnを終える。
-監督が担当のturn終了・ユーザーの伝言・急ぎのWIの新着・時刻の契機で次のturnを起こす。
+監督が担当のturn終了・ユーザーの伝言・急ぎのWIの新着・時刻の契機・定期の仕事の期日で次のturnを起こす。
 各turnの最後の応答は先頭行を`状態: completed`にし、そのturnで行ったことと次に待つ契機を短く書く。
 統括として続けられない時だけ、続行できない区分と理由で返す（監督は後任を起動する）。
 コンテキストの使用量が目安を超えたと知らされたら、作業の区切りで引き継ぎ（進行中の意図と約束だけ）をファイルに書き、
@@ -178,6 +177,8 @@ class State:
     distribution_changed_at: float | None = None
     usage_limit_until: float | None = None
     """統括が利用上限で失敗した時、後任を起動せずに待つ期限。  pyfltr: allow-comment"""
+    periodic_sent: dict[str, float] = dataclasses.field(default_factory=dict)
+    """定期の仕事ごとに、期日の行を最後に届けた時刻。単独で起こし直す間隔の判定に使う。  pyfltr: allow-comment"""
 
 
 def _load(path: pathlib.Path) -> State:
@@ -505,8 +506,9 @@ class Supervisor:
         cutoff, slot = process_loop_release.release_cutoff(now)
         if st.last_wake_at < cutoff <= now:
             lines.append(f"- リリースの便（{_clock(slot)}）の締切（{_clock(cutoff)}）を過ぎた。")
-        if not lines and now - st.last_wake_at >= IDLE_WAKE_SECONDS:
-            lines.append(f"- 定期: 前回の起こしから{int((now - st.last_wake_at) // 60)}分。状況を点検する。")
+        due = self._due_jobs(now)
+        if lines or any(standalone for _, _, standalone in due):
+            lines += [_periodic_line(job, done) for job, done, _ in due]
         tokens_over = info.tokens is not None and info.tokens >= HANDOFF_TOKENS
         if lines and tokens_over and not st.token_notice:
             lines.append(
@@ -523,11 +525,43 @@ class Supervisor:
         delivered = {item["id"] for item in items}
         st.pending = [item for item in st.pending if item["id"] not in delivered]
         st.last_wake_at = now
+        st.periodic_sent.update({job.key: now for job, _, _ in due})
         if rotation is not None:
             st.rotation_notice = None
         st.token_notice = st.token_notice or tokens_over
         self._save()
         return "continue"
+
+    def _due_jobs(self, now: float) -> list[tuple[periodic.Job, float | None, bool]]:
+        """期日を過ぎた定期の仕事と、前回の実施時刻、単独でも起こすか。
+
+        期日は統括が記録した前回の実施から数え、一度も記録も配送もしていない仕事は最初の統括の起動から数える。
+        他の契機の伝言には期日の仕事を毎回含める。
+        記録が無いまま届け済みの仕事は、単独では間隔ごとに1回だけ起こし直す（統括が記録しないまま起こし続けないため）。
+        pyfltr: allow-comment
+        """
+        st = self.state
+        done = periodic.read(self.directory)
+        first = float(st.orchestrators[0].get("started_at") or now) if st.orchestrators else now
+        due = []
+        for job in periodic.JOBS:
+            last = done.get(job.key)
+            sent = st.periodic_sent.get(job.key)
+            # 記録が無く届け済みの仕事は、期日を過ぎたまま未実施なので毎回含める。  # pyfltr: allow-comment
+            since = last if last is not None else (first if sent is None else None)
+            if since is not None and now - since < job.interval:
+                continue
+            standalone = sent is None or (last is not None and sent <= last) or now - sent >= job.interval
+            due.append((job, last, standalone))
+        return due
+
+
+def _periodic_line(job: periodic.Job, done: float | None) -> str:
+    previous = _clock(done) if done is not None else "記録なし"
+    return (
+        f"- 定期: {job.title}の期日（前回 {previous}）。{job.action}。"
+        f"済んだらatk wi process-loop periodic-done {job.key}で記録する。"
+    )
 
 
 def _turn_end(entry: Mapping[str, Any]) -> bool:

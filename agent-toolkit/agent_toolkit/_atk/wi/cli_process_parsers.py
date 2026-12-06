@@ -36,6 +36,9 @@ def _add_mq_process_loop_parser(sub: Any) -> None:
     _loop_cli.build_judgment_parser(
         _atk_help.add_command(loop_sub, "judgment", **_atk_help.HELP["atk wi process-loop judgment"])
     )
+    _loop_cli.build_periodic_done_parser(
+        _atk_help.add_command(loop_sub, "periodic-done", **_atk_help.HELP["atk wi process-loop periodic-done"])
+    )
     _atk_help.add_command(loop_sub, "stop", **_atk_help.HELP["atk wi process-loop stop"])
 
 

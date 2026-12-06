@@ -1,0 +1,101 @@
+"""統括へ期日で渡す定期の仕事と、統括が記録する前回の実施時刻。  pyfltr: allow-comment
+
+期日は起こしの間隔と分け、仕事ごとに前回の実施（統括の記録）から数える。
+記録は統括が`atk wi process-loop periodic-done`で`periodic.json`へ書き、監督は読むだけにする。
+監督の`state.json`と分けるのは、監督と統括が同じファイルを書き合って更新を失わないためである。
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import json
+import pathlib
+import time
+from typing import Any
+
+from agent_toolkit._common import file_lock
+from agent_toolkit._common.atomic_file import atomic_write
+
+FILE = "periodic.json"
+
+
+@dataclasses.dataclass(frozen=True)
+class Job:
+    key: str
+    title: str
+    action: str
+    interval: float = 1800.0
+
+
+JOBS: tuple[Job, ...] = (
+    Job(
+        "dotfiles-update",
+        "自ホストのdotfilesの更新",
+        "追跡系統の上流が適用済みの版より進んでいればupdate-dotfilesを実行し、終了コードと稼働版を確かめる",
+    ),
+    Job(
+        "alerts",
+        "CI失敗とIssue・PRの確認",
+        "巡回対象の各リポジトリでatk wi check-alertsを1回ずつ実行し、CI失敗と取り込んだIssue・PRを処理へ回す",
+    ),
+    Job(
+        "publication",
+        "公開待ちと放置されたレーンの点検",
+        "統合済みで未公開の変更と片付いていないレーンを確かめ、公開担当の起動か片付けを判断する",
+    ),
+    Job(
+        "queue",
+        "キューの再判定",
+        "atk wi listで新着のAWI・回答済みのUWI・期限を過ぎた候補を確かめ、着手するかを判定する",
+    ),
+)
+KEYS = tuple(job.key for job in JOBS)
+
+
+def read(directory: pathlib.Path) -> dict[str, float]:
+    """仕事ごとの前回の実施時刻（epoch秒）。
+
+    読めない記録と不正な値は無いものとして扱い、次の起こしで渡し直す。  pyfltr: allow-comment
+    """
+    try:
+        raw = json.loads((directory / FILE).read_text(encoding="utf-8"))
+    except OSError, ValueError:
+        return {}
+    if not isinstance(raw, dict):
+        return {}
+    done: dict[str, float] = {}
+    for key in KEYS:
+        item: Any = raw.get(key)
+        at = item.get("at") if isinstance(item, dict) else None
+        if isinstance(at, (int, float)) and not isinstance(at, bool) and 0 <= at <= 8.64e12:
+            done[key] = float(at)
+    return done
+
+
+def record(directory: pathlib.Path, session_id: str | None, keys: list[str], at: float | None = None) -> None:
+    """現在の統括が、済ませた仕事の実施時刻を記録する。他の会話からは記録を変えずに失敗する。  pyfltr: allow-comment"""
+    try:
+        state = json.loads((directory / "state.json").read_text(encoding="utf-8"))
+    except OSError, ValueError:
+        state = None
+    if not session_id or not isinstance(state, dict) or state.get("orchestrator") != session_id:
+        raise ValueError("定期の仕事の記録は現在の統括の会話から行う")
+    unknown = [key for key in keys if key not in KEYS]
+    if unknown or not keys:
+        raise ValueError(f"定期の仕事の名前は{'・'.join(KEYS)}のどれかを指定する")
+    stamp = time.time() if at is None else at
+    lock_path = directory / "periodic.lock"
+    with lock_path.open("a+b") as handle:
+        file_lock.acquire_lock(handle)
+        try:
+            try:
+                current = json.loads((directory / FILE).read_text(encoding="utf-8"))
+            except FileNotFoundError, ValueError:
+                current = {}
+            if not isinstance(current, dict):
+                current = {}
+            for key in keys:
+                current[key] = {"at": stamp, "session_id": session_id}
+            atomic_write(directory / FILE, json.dumps(current, ensure_ascii=False))
+        finally:
+            file_lock.release_lock(handle)

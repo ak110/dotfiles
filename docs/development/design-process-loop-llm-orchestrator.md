@@ -68,7 +68,12 @@ atk wi process-loop run（監督、前景の常駐プロセス）
    待つ間も担当のturn終了と伝言は取り込み、後任へ届ける。
    停止要求には待つ間も従う。
 2. 統括を起こす。
-   契機は、担当のturn終了（待機1）、`/intervene`からの伝言、急ぎのWIの新着、リリースの便の締切（`process_loop_release.py`の時刻）、30分の無変化である。
+   契機は、担当のturn終了（待機1）、`/intervene`からの伝言、急ぎのWIの新着、リリースの便の締切（`process_loop_release.py`の時刻）、定期の仕事の期日である。
+   定期の仕事（自ホストのdotfilesの更新、CI失敗とIssue・PRの確認、公開待ちと放置されたレーンの点検、キューの再判定）は、仕事ごとに統括が`atk wi process-loop periodic-done`で記録した前回の実施（`periodic.json`）から30分で期日になる。
+   期日の仕事は他の契機の伝言に毎回含め、他の契機が無ければ単独で起こす（記録の無いまま届け済みの仕事は、単独では30分に1回だけ起こし直す）。
+   作り直しの直後は「30分の無変化」だけを契機にしたため、担当のturn終了が続く間は期日が来ず、自ホストの更新やCIの確認が止まった。
+   実行と結果の確認は統括が行い（`agent-toolkit:process-loop/references/periodic-jobs.md`）、監督は期日を渡すだけである。
+   `update-dotfiles`を監督のコードから実行しないのは、遅さや失敗に統括が気付いて対処できるようにするためである。
    統括のturnの実行中は送らずに溜め、turnの終了（待機2）で1通にまとめて送る。
 3. 交代。
    統括が交代を求めた時（下の「交代」）、配布物のバージョンが変わった時（変化の塊を待ってまとめる。条件は下の「交代」）、コンテキスト使用量が安全側の上限を超えた時に、統括のturnの区切りで後任を新しく起動し、前任の会話を止める。
@@ -242,7 +247,7 @@ CLIと監督（`AgentsOperations.notify`）は同じ`web_push.send`を呼び、`
 | `_atk/loop/runner.py`（569行）・`cli.py`（313行） | 監督として書き直す（見込み計約400行）。ロック、2つの待機、起こし、交代、起動し直し、`run`・`status`・`tell`・`stop` |
 | `_atk/lane*.py`（`lane_report`のGitの事実の検査、`lane_integration`、`lane_worktree_cleanup`） | そのまま残す。統括の操作の正しさをCLIで検査する層 |
 | `_atk/wi/lease.py`（w3）、`_agents_server/wait_journal.py`（w2） | そのまま残す |
-| `_atk/wi/process_loop_release.py`・`process_loop_alerts.py` | 残す。便の締切は監督の起こす契機、check-alertsは統括が使う |
+| `_atk/wi/process_loop_release.py`・`process_loop_alerts.py` | 残す。便の締切は監督の起こす契機。`atk wi check-alerts`は統括が定期の仕事`alerts`の期日に巡回対象の各リポジトリで1回ずつ使い、取り込みを有効にしたGitHubのリポジトリだけ`--periodic`を付ける |
 | `agent-toolkit:process-loop`スキル | 判断担当向けから統括向けへ書き直す（目的・制約・判断基準、約80行） |
 | `agent-toolkit:intervene`スキル | 操作のサブコマンドを`tell`へ置き換える |
 
