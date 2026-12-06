@@ -21,7 +21,7 @@
   },
   "allowances": {
     ".chezmoi-source/dot_claude/skills/operate-ak110-projects": 130622,
-    ".claude/skills/agent-toolkit-edit": 88791,
+    ".claude/skills/agent-toolkit-edit": 88690,
     ".claude/skills/develop-dotfiles": 96214,
     "agent-basics/skills/agent-document-standards": 117560,
     "agent-basics/skills/bugfix": 59379,
