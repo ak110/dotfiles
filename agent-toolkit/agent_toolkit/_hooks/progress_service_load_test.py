@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import threading
@@ -147,7 +148,7 @@ def test_old_or_invalid_state_does_not_create_files(tmp_path):
 @pytest.mark.parametrize(
     ("platform", "expected"),
     [
-        ("linux", Counters(1, "linux_syscalls", 2, 3, 6, 7, 0.75, 10, 20)),
+        ("linux", Counters(1, "linux_syscalls", 2, 3, 6, 7, 0.75, 10, 20, 10, 10, 4, 1)),
         ("win32", Counters(1, "windows_transfers", 2, 3, 4, 5)),
         ("darwin", Counters(1)),
     ],
@@ -157,7 +158,8 @@ def test_process_counter_units(monkeypatch, platform, expected):
     monkeypatch.setattr(service_load.time, "process_time", lambda: 1)
     io = SimpleNamespace(read_count=2, write_count=3, read_bytes=4, write_bytes=5, read_chars=6, write_chars=7)
     monkeypatch.setattr(service_load.psutil, "Process", lambda: SimpleNamespace(io_counters=lambda: io))
-    monkeypatch.setattr(service_load, "_thread_io", lambda: ((2, 3, 6, 7), (12, 13, 16, 27)))
+    monkeypatch.setattr(service_load, "_thread_io", lambda: ((2, 3, 6, 7), (12, 13, 16, 27), 1))
+    monkeypatch.setattr(service_load, "_children_started", lambda: 4)
     monkeypatch.setattr(service_load.os, "times", lambda: SimpleNamespace(children_user=0.5, children_system=0.25))
     assert service_load.read_counters() == expected
 
@@ -262,7 +264,7 @@ async def test_reaped_children_reads_are_recorded_apart_and_not_judged(tmp_path)
     assert snapshot is not None
     row = snapshot.windows[0]
     assert (row.reaped_cpu_seconds, row.unattributed_read_bytes, row.unattributed_write_bytes) == (60.0, 5 * 1024**3, 1024)
-    assert "回収した子のCPU 60秒、未帰属（回収した子か終了したスレッド）の読み/書き 5368709120B/1024B" in (
+    assert "回収した子のCPU 60秒、未帰属（子か終了したスレッド）の読み/書き 5368709120B/1024B" in (
         progress_service_load.format_window(row)
     )
 
@@ -273,8 +275,8 @@ async def test_residual_without_reaped_children_counts_as_service_reads(tmp_path
     _publish(tmp_path, "generated", "100:123")
     supplied = iter(
         [
-            Counters(10, "linux_syscalls", 300, 200, 8000, 4000, 1.0, 0, 0),
-            Counters(12, "linux_syscalls", 305, 204, 8700, 4500, 1.0, 5 * 1024**3, 0),
+            Counters(10, "linux_syscalls", 300, 200, 8000, 4000, 1.0, 0, 0, 0, 0, 5, 0),
+            Counters(12, "linux_syscalls", 305, 204, 8700, 4500, 1.0, 5 * 1024**3, 0, 40, 0, 5, 0),
         ]
     )
     recorder = Recorder(tmp_path, "generated", "100:123", counters=supplied.__next__)
@@ -283,7 +285,32 @@ async def test_residual_without_reaped_children_counts_as_service_reads(tmp_path
     assert snapshot is not None
     row = snapshot.windows[0]
     assert (row.read_bytes, row.unattributed_read_bytes) == (700 + 5 * 1024**3, 0)
+    assert (row.read_count, row.unattributed_read_count) == (45, 0)
     assert observed == "excessive"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("started", "alive"),
+    [((5, 6), (0, 0)), ((5, 5), (1, 0)), ((None, None), (None, None))],
+    ids=["区間中に子を起動した", "区間の開始時に子が生存していた", "子の有無を読めない"],
+)
+async def test_residual_with_possible_children_stays_unattributed(tmp_path, started, alive):
+    """回収した子のCPUが増えなくても、子が関わりうる区間の残差は本体へ足さず未帰属に残す。  pyfltr: allow-comment"""
+    _publish(tmp_path, "generated", "100:123")
+    supplied = iter(
+        [
+            Counters(10, "linux_syscalls", 300, 200, 8000, 4000, 1.0, 0, 0, 0, 0, started[0], alive[0]),
+            Counters(12, "linux_syscalls", 305, 204, 8700, 4500, 1.0, 1024**2, 0, 3, 0, started[1], alive[1]),
+        ]
+    )
+    recorder = Recorder(tmp_path, "generated", "100:123", counters=supplied.__next__)
+    await _window(recorder, events=6)
+    _, snapshot = projection.read_current(tmp_path, now=_EPOCH + _INTERVAL)
+    assert snapshot is not None
+    row = snapshot.windows[0]
+    assert (row.read_bytes, row.unattributed_read_bytes) == (700, 1024**2)
+    assert (row.read_count, row.unattributed_read_count) == (5, 3)
 
 
 def _short_thread_read(path: pathlib.Path) -> None:
@@ -296,42 +323,52 @@ def _child_read(path: pathlib.Path) -> None:
     subprocess.run([sys.executable, "-c", f"open({str(path)!r}, 'rb').read()"], check=True)
 
 
+def _short_fork_read(path: pathlib.Path) -> None:
+    """CPUのtickに満たない短命の子。回収した子のCPUは増えない。  pyfltr: allow-comment"""
+    pid = os.fork()
+    if not pid:
+        with path.open("rb") as stream:
+            stream.read()
+        os._exit(0)
+    _, status = os.waitpid(pid, 0)
+    assert status == 0
+
+
 @pytest.mark.skipif(sys.platform != "linux", reason="/proc/self/taskの転送量はLinuxだけが持つ")
 @pytest.mark.parametrize(
-    ("thread", "child", "own_at_least", "unattributed_at_least"),
-    [(True, False, 1, 0), (False, True, 0, 1), (True, True, 0, 2)],
-    ids=["本体の短命スレッドだけ", "回収した子だけ", "両方"],
+    ("actions", "service_reads"),
+    [
+        ((_short_thread_read,), True),
+        ((_child_read,), False),
+        ((_short_fork_read,), False),
+        ((_short_thread_read, _short_fork_read), False),
+    ],
+    ids=["本体の短命スレッドだけ", "回収した子だけ", "CPUが0の短命の子だけ", "スレッドと短命の子の両方"],
 )
-def test_linux_counters_attribute_short_threads_and_reaped_children(
-    tmp_path, thread, child, own_at_least, unattributed_at_least
-):
-    """回収が無い区間の残差は本体へ足し、回収があった区間の残差は分けられないので未帰属に残す。  pyfltr: allow-comment"""
+def test_linux_counters_attribute_short_threads_and_reaped_children(tmp_path, actions, service_reads):
+    """子が関わらなかった区間の残差だけを本体へ足し、子が関わった区間の残差は未帰属に残す。  pyfltr: allow-comment"""
     data = tmp_path / "data.bin"
     size = 32 * 1024**2
     data.write_bytes(b"\0" * size)
     before = service_load.read_counters()
-    if thread:
-        _short_thread_read(data)
-    if child:
-        _child_read(data)
+    for action in actions:
+        action(data)
     after = service_load.read_counters()
     assert before.read_bytes is not None and after.read_bytes is not None
     assert before.unattributed_read_bytes is not None and after.unattributed_read_bytes is not None
-    assert before.reaped_cpu_seconds is not None and after.reaped_cpu_seconds is not None
-    reaped_cpu = after.reaped_cpu_seconds - before.reaped_cpu_seconds
-    assert (reaped_cpu > 0) == child
+    without_children = service_load._without_children(after, before)  # pylint: disable=protected-access
+    assert without_children == service_reads
     own, unattributed = service_load._attribute(  # pylint: disable=protected-access
         after.read_bytes - before.read_bytes,
         after.unattributed_read_bytes - before.unattributed_read_bytes,
-        reaped_cpu,
+        without_children=without_children,
     )
     assert own is not None and unattributed is not None
-    assert own >= own_at_least * size
-    assert unattributed >= unattributed_at_least * size
-    if child:
-        assert own < size // 2, "子の読み取りを本体に数えない"
+    if service_reads:
+        assert own >= size and unattributed == 0
     else:
-        assert unattributed == 0
+        assert own + unattributed >= size * len(actions)
+        assert unattributed >= size, "子の読み取りを本体へ足さない"
 
 
 class _Orchestrator:

@@ -37,6 +37,8 @@ class Window(BaseModel):
     reaped_cpu_seconds: NonNegativeFloat | None = None
     unattributed_read_bytes: Counter | None = None
     unattributed_write_bytes: Counter | None = None
+    unattributed_read_count: Counter | None = None
+    unattributed_write_count: Counter | None = None
 
     def exceeded_metrics(self) -> tuple[str, ...]:
         # 担当と入力に比例する仕事を許し、周期だけで消費が目立つ区間も判定対象にする。pyfltr: allow-comment

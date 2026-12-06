@@ -32,7 +32,12 @@ def format_window(row: service_load.Window) -> str:
     if row.unattributed_read_bytes is not None or row.reaped_cpu_seconds is not None:
         reaped_cpu = "未計測" if row.reaped_cpu_seconds is None else f"{row.reaped_cpu_seconds:.4g}秒"
         reaped_sizes = _service_io_pair(row.unattributed_read_bytes, row.unattributed_write_bytes, "B")
-        reaped = f"、回収した子のCPU {reaped_cpu}、未帰属（回収した子か終了したスレッド）の読み/書き {reaped_sizes}"
+        reaped_counts = (
+            ""
+            if row.unattributed_read_count is None and row.unattributed_write_count is None
+            else _service_io_pair(row.unattributed_read_count, row.unattributed_write_count, "回") + "・"
+        )
+        reaped = f"、回収した子のCPU {reaped_cpu}、未帰属（子か終了したスレッド）の読み/書き {reaped_counts}{reaped_sizes}"
     return (
         f"区間{row.sequence}（{ended}までの{row.elapsed_seconds:.4g}秒、{tag}）: "
         f"稼働担当最大{row.active_agents_peak}、イベント{row.events}、CPU {cpu}、"
