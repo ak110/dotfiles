@@ -37,18 +37,13 @@ class FakeAppServer:
         records = [json.loads(line) for line in self.log_path.read_text(encoding="utf-8").splitlines() if line.strip()]
         return [record for record in records if event is None or record["event"] == event]
 
-    async def complete_turn(self, thread_id: str) -> None:
+    async def complete_turn(self, thread_id: str, turn_id: str) -> None:
         async with asyncio.timeout(10):
-            while True:
-                ready = [
-                    row
-                    for row in self.events("turn/ready")
-                    if row["thread"] == thread_id and not pathlib.Path(row["release"]).exists()
-                ]
-                if ready:
-                    pathlib.Path(ready[-1]["release"]).touch()
-                    return
+            while not (
+                ready := [row for row in self.events("turn/ready") if row["thread"] == thread_id and row["turn"] == turn_id]
+            ):
                 await asyncio.sleep(0.01)
+        pathlib.Path(ready[-1]["release"]).touch()
 
     def server_pid(self, thread_id: str) -> int:
         return [record["server"] for record in self.events() if record.get("thread") == thread_id][-1]

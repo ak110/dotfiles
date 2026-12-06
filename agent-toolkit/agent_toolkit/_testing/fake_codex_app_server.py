@@ -190,7 +190,7 @@ class _Server:
                 return
             assert time.monotonic() < deadline, (
                 f"turnの解放通知が届かない: thread={thread_id}, turn={turn['id']}, release={release}。"
-                f"試験側でFakeAppServer.complete_turn({thread_id!r})を呼び出し、"
+                f"試験側でFakeAppServer.complete_turn({thread_id!r}, {turn['id']!r})を呼び出し、"
                 "turn/ready記録のreleaseと解放ファイルの作成先が一致するか確認する。"
             )
         self.send({"method": "turn/completed", "params": {"threadId": thread_id, "turn": turn}})
