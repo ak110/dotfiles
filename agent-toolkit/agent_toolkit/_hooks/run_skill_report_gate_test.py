@@ -226,7 +226,7 @@ def test_approves_report_saved_without_mark(tmp_path: pathlib.Path, monkeypatch:
         storage=wi_sync.Storage(local_only=True),
         entry_type="uwi",
         scope=_SKILL,
-        question_type="report",
+        question_type="post-approval",
     )
 
     assert run_skill_report_gate.evaluate(_payload(tmp_path))[0] == "approve"

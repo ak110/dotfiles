@@ -55,7 +55,7 @@ if not concurrent and mode in {"normal", "concurrent-once"}:
     if not add.has_synced_run_report(notes, run_id=run_id, scope=submit.SKILL):
         add.add_entries(notes, messages=["---\\nrun_skill_report: true\\n---\\n\\n# 報告: 処置を完了した。"],
             target_repo=run["target_repo"], source="run-skill", now=datetime.datetime.now(datetime.UTC),
-            entry_type="uwi", question_type="report", scope=submit.SKILL)
+            entry_type="uwi", question_type="post-approval", scope=submit.SKILL)
 (path.parent / "exit.json").write_text(json.dumps({"code": code, "concurrent": concurrent}))
 sys.exit(code)
 """
@@ -294,7 +294,8 @@ def test_disappeared_supervisor_is_reobserved_without_resubmission(notes, monkey
     assert observed["run"]["status"] == "failed"
     assert "監督消失" in observed["run"]["failure"]
     assert observed["run"]["report_synced"]
-    assert sorted(layout.entry_state_of(entry) for entry in layout.iter_entry_paths(notes)) == ["adopted", "inbox"]
+    # pyfltr: allow-comment 監督の失敗の報告は事後承認型で、回答を待つためinboxに残る。
+    assert sorted(layout.entry_state_of(entry) for entry in layout.iter_entry_paths(notes)) == ["inbox", "inbox"]
 
 
 @pytest.mark.usefixtures("notes")

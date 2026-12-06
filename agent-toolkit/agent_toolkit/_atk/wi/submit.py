@@ -562,6 +562,9 @@ def _sync_report(run: dict[str, Any], path: pathlib.Path) -> None:
                 body = (
                     "---\nrun_skill_report: true\n---\n\n"
                     "# 報告: 独立WI投入の処置が未完了\n\n"
+                    f"{datetime.date.today().strftime('%Y-%m-%d')}の{run['target_repo'].rsplit('/', 1)[-1]}"
+                    "の作業結果について、この対応で問題ありませんか？"
+                    "問題があれば、回答欄に是正内容を書いてください。\n\n"
                     f"独立WI投入の処置が未完了である。\n実行: {run['run_id']}\n"
                     f"受付: {', '.join(run['request_ids'])}\n理由: {run.get('failure')}\n"
                     f"記録: {path}\n同じ実行と保存済みWIを照会し、"
@@ -575,7 +578,7 @@ def _sync_report(run: dict[str, Any], path: pathlib.Path) -> None:
                     now=datetime.datetime.now(datetime.UTC),
                     entry_type="uwi",
                     scope=SKILL,
-                    question_type="report",
+                    question_type="post-approval",
                     storage=sync.Storage(local_only=True, lock_timeout=30),
                 )
         run["report_committed"] = add.has_committed_run_report(notes, run_id=run["run_id"], scope=SKILL)

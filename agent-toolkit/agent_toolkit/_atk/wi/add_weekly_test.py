@@ -78,7 +78,7 @@ def test_failure_report_from_launcher_has_no_slot(notes, monkeypatch):
         source="run-skill",
         entry_type="uwi",
         scope=session_review.RESEARCH_SCOPE,
-        question_type="report",
+        question_type="post-approval",
     )
     assert "weekly_slot" not in _saved(notes)[names[0]][0]
 
@@ -124,7 +124,7 @@ def test_new_weekly_report_without_proposals_completes_slot(notes, monkeypatch, 
         source="run-skill",
         entry_type="uwi",
         scope=f"agent-toolkit:review-session {mode}",
-        question_type="report",
+        question_type="post-approval",
     )
     assert _saved(notes)[names[0]][0]["weekly_slot"] == slot
     assert weekly_schedule.completed_slot(mode, datetime.date(2026, 11, 22))

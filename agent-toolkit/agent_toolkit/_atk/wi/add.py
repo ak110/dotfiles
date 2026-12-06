@@ -88,12 +88,12 @@ def _track_batch_report_save(
 ) -> Generator[None]:
     active = None
     if entry_type == WI_TYPE_UWI:
-        for data, _ in parsed_messages:
+        for data, body in parsed_messages:
             if (
                 data.get("source", source) == "run-skill"
                 and (
                     data.get("run_skill_report") == "true"
-                    or needs_run_skill_report_mark(data, source=source, question_type=question_type)
+                    or needs_run_skill_report_mark(data, source=source, question_type=question_type, body=body)
                 )
                 and (active := _active_report_batch(item_scope(data, scope))) is not None
             ):
@@ -153,10 +153,12 @@ def validate_report_destination(
             )
 
 
-def needs_run_skill_report_mark(data: dict[str, object], *, source: str | None, question_type: str | None) -> bool:
-    """run-skillの実行中に新しく保存する報告用UWIで、本文に`run_skill_report`が無いかを返す。  pyfltr: allow-comment
+def needs_run_skill_report_mark(
+    data: dict[str, object], *, source: str | None, question_type: str | None, body: str = ""
+) -> bool:
+    """run-skillの実行中に新しく保存する作業完了の報告で、本文に`run_skill_report`が無いかを返す。  pyfltr: allow-comment
 
-    印の要否は実行中か、`source`、確認の種類から機械的に決まるため、担当の書き忘れをCLIが補う。
+    印の要否は実行中か、`source`、報告の判定から機械的に決まるため、担当の書き忘れをCLIが補う。
     本文の明示値は`false`も含めて優先する。
     """
     kind = question_type if question_type is not None else data.get("question_type")
@@ -164,15 +166,20 @@ def needs_run_skill_report_mark(data: dict[str, object], *, source: str | None, 
         "run_skill_report" not in data
         and bool(os.environ.get(run_skill_state.RUN_ID_ENV))
         and item_source(data, source) == "run-skill"
-        and kind == QUESTION_TYPE_REPORT
+        and _uwi.is_work_report(body, question_type=kind, metadata=data)
     )
 
 
 def run_report_metadata(
-    data: dict[str, object], *, question_type: str | None = None, scope: str | None = None, new_report: bool = False
+    data: dict[str, object],
+    *,
+    question_type: str | None = None,
+    scope: str | None = None,
+    new_report: bool = False,
+    body: str = "",
 ) -> dict[str, object]:
     raw_scope = scope if scope is not None else data.get("scope")
-    if new_report and needs_run_skill_report_mark(data, source=None, question_type=question_type):
+    if new_report and needs_run_skill_report_mark(data, source=None, question_type=question_type, body=body):
         data = {**data, "run_skill_report": "true"}
     if (
         new_report
@@ -389,17 +396,17 @@ def add_entries_locked(
         effective_scope = item_scope(frontmatter, scope)
         if entry_type == WI_TYPE_UWI:
             if auto_marked is not None and needs_run_skill_report_mark(
-                frontmatter_data, source=None, question_type=question_type
+                frontmatter_data, source=None, question_type=question_type, body=body
             ):
                 auto_marked.add(filename)
             frontmatter_data = run_report_metadata(
-                frontmatter_data, question_type=question_type, scope=effective_scope, new_report=True
+                frontmatter_data, question_type=question_type, scope=effective_scope, new_report=True, body=body
             )
         if entry_type != WI_TYPE_AWI:
             if effective_scope:
                 frontmatter_data["scope"] = effective_scope
             frontmatter_data["question_type"] = question_type
-            if question_type == QUESTION_TYPE_REPORT:
+            if _uwi.is_report_entry(body, question_type=question_type, metadata=frontmatter_data):
                 validate_retrospective_report(private_notes, body, frontmatter_data)
             if choices:
                 frontmatter_data["choices"] = choices
@@ -482,6 +489,7 @@ def add_entries(
     系統を登録したrepository宛てで省略した項目はdefault_branchの系統で保存し、登録に無い系統は保存前に拒否する。
     `initial_state`は保存する状態で、`WI_STATE_HOLD`なら保存した時点から自動処理の対象に入れない。
     回答を求めない報告（`QUESTION_TYPE_REPORT`）は、`WI_STATE_INBOX`の指定を`WI_STATE_ADOPTED`へ読み替える。
+    作業完了の報告（事後承認型）は回答を待つため、指定どおりの状態で保存する。
     `target_commit`は`target_repo`と`target_branch`の解決結果が一致する項目にだけ記録する。
     `detailed`はAWIへ詳細化済みの印（`detailed: true`）を付け、計画を作る時点の詳細化の対象から外す。
     """
@@ -501,10 +509,14 @@ def add_entries(
         cooldown_until=cooldown_until,
         agent_cli=agent_cli,
     )
-    if entry_type == WI_TYPE_UWI and question_type == QUESTION_TYPE_REPORT:
+    if entry_type == WI_TYPE_UWI:
         validate_report_destination(
             private_notes,
-            ((item_source(data, source), data.get("target_repo", normalized_target_repo)) for data, _ in parsed_messages),
+            (
+                (item_source(data, source), data.get("target_repo", normalized_target_repo))
+                for data, body in parsed_messages
+                if _uwi.is_report_entry(body, question_type=question_type, metadata=data)
+            ),
             home=home,
         )
     item_branches, target_commit_branch = resolve_item_branches(parsed_messages, normalized_target_repo, target_branch)

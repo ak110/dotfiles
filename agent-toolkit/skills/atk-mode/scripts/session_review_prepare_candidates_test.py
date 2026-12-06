@@ -60,12 +60,22 @@ def test_prepare_marks_wi_candidates_and_similar_past_records(
     _write_wi(
         root, "adopted", "20261006-100000-002.md", {**uwi, "submitter_session": session_id}, _uwi_body("確認B？", correction)
     )
+    report = {"target_repo": "github.com/example/repo", "type": "uwi", "question_type": "post-approval"}
     _write_wi(
         root,
         "inbox",
         "20261006-100000-003.md",
-        {**uwi, "submitter_session": session_id},
-        _uwi_body("2026年10月6日のrepoの作業結果と振り返りについて、この対応で問題ありませんか？", "問題がある"),
+        {**report, "submitter_session": session_id},
+        _uwi_body(
+            "# 報告: 振り返り\n\n2026-10-06のrepoの作業結果について、この対応で問題ありませんか？", "問題がある\n報告の是正"
+        ),
+    )
+    _write_wi(
+        root,
+        "inbox",
+        "20261006-100000-008.md",
+        {**report, "submitter_session": session_id},
+        _uwi_body("2026年10月6日のrepoの作業結果と振り返りについて、この対応で問題ありませんか？", "その対応で問題無い"),
     )
     _write_wi(root, "adopted", "20261006-100000-004.md", uwi, _uwi_body("他のセッションの確認？", "読んだだけの是正の記入"))
     _write_wi(root, "processing", "20261006-100000-005.md", uwi, _uwi_body("処理した確認？", "処理した是正の記入"))
@@ -128,14 +138,15 @@ def test_prepare_marks_wi_candidates_and_similar_past_records(
     ]
     assert [item["wi_file"] for item in responses] == [
         "20261006-100000-002.md",
+        "20261006-100000-003.md",
         "20261006-100000-005.md",
         "20261006-100000-006.md",
     ]
-    assert record["candidate_counts"] == {"confirmation-request": 2, "user-intervention": 2, "wi-user-response": 3}
+    assert record["candidate_counts"] == {"confirmation-request": 2, "user-intervention": 2, "wi-user-response": 4}
     assert sorted(record["mandatory_candidates"]) == sorted(
         line.split()[1] for line in candidates.splitlines() if "評価が必須）" in line
     )
-    assert len(record["mandatory_candidates"]) == 7
+    assert len(record["mandatory_candidates"]) == 8
     by_text = {line.split()[1]: line for line in candidates.splitlines() if line.startswith("- c") and "評価が必須" in line}
     intervention_id = next(
         candidate_id for candidate_id, line in by_text.items() if "user-intervention" in line and "委ねないで" in line

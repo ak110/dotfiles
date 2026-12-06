@@ -776,9 +776,11 @@ def _cmd_edit(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
                 if is_uwi and not _uwi_scan.is_uwi_answered(original):
                     question = body.rpartition(f"\n{_uwi.ANSWER_HEADING}")[0] or body
                     _uwi_body.require_question_grounds(
-                        question, source=metadata.get("source"), question_type=metadata.get("question_type")
+                        question, source=metadata.get("source"), question_type=metadata.get("question_type"), metadata=metadata
                     )
-                if entry_type == WI_TYPE_UWI and metadata.get("question_type") == _constants.QUESTION_TYPE_REPORT:
+                if entry_type == WI_TYPE_UWI and _uwi_body.is_report_entry(
+                    body, question_type=metadata.get("question_type"), metadata=metadata
+                ):
                     _add_validation.validate_retrospective_report(private_notes, body, metadata)
             _add_validation.warn_cause_analysis_format(
                 edited, original=original, entry_type=entry_type if isinstance(entry_type, str) else WI_TYPE_AWI
