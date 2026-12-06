@@ -7,6 +7,7 @@ from collections.abc import Container, Mapping
 from typing import Any
 
 from agent_toolkit._agents_server import result_projection, resume_waits, shared_layout, state, wait_output
+from agent_toolkit._common import session_registry
 
 
 def notice_key(session_id: str, notice: Mapping[str, str]) -> str:
@@ -81,6 +82,19 @@ def session_output_activity(paths: list[pathlib.Path], session_id: str) -> dict[
                 api_error=session.get("api_error") if isinstance(session.get("api_error"), dict) else None,
             )
     return {}
+
+
+def seconds_since_start(paths: list[pathlib.Path], session_id: str, state_root: pathlib.Path | None) -> int | None:
+    """担当の開始からの経過秒数を、状態投影の開始時刻、無ければ登録簿の記録から求める。  pyfltr: allow-comment"""
+    for path in paths:
+        for session in read_sessions(path) or ():
+            if session["session_id"] != session_id:
+                continue
+            seconds = result_projection.elapsed_seconds(session.get("started_at"))
+            if seconds is not None:
+                return seconds
+    resume_info = session_registry.resolve(session_id, state_root=state_root).resume_info
+    return result_projection.elapsed_seconds(resume_info.started_at) if resume_info is not None else None
 
 
 class WaitRetryStatus:

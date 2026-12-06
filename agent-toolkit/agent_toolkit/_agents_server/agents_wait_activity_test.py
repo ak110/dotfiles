@@ -4,11 +4,13 @@
 import datetime
 import json
 import pathlib
+import re
 
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._agents_server import agents_wait, state, wait_status
+from agent_toolkit._agents_server import agents_wait, state, wait_status, wait_targets
+from agent_toolkit._common import session_registry
 from agent_toolkit._testing.agents_wait_support import (
     _publish_result_on_sleep,
     _running_body,
@@ -37,6 +39,37 @@ def test_agents_wait_reports_seconds_since_output_on_timeout(
     assert {"output_updated_at", "updated_at", "seconds_since_output"}.isdisjoint(response)
     assert response["seconds_since_activity"] == 0
     assert "atk agents wait" in response["next_action"]
+
+
+def test_agents_wait_reports_seconds_since_start_on_timeout(
+    wait_environment: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """待機上限の応答は状態投影か登録簿の開始時刻から各対象の経過を示す。  pyfltr: allow-comment"""
+    started_at = (datetime.datetime.now(datetime.UTC) - datetime.timedelta(seconds=3600)).isoformat()
+    _write_own_status(wait_environment, [{"session_id": "session-1", "started_at": started_at}])
+    session_registry.publish(
+        "session-2",
+        state=session_registry.PublicationState.PENDING_RUNNING,
+        engine="claude",
+        cwd="/work",
+        started_at=(datetime.datetime.now(datetime.UTC) - datetime.timedelta(seconds=600)).isoformat(),
+        state_root=wait_environment.parents[2],
+    )
+    wait_targets.retain_wait_targets("root-session", "root.json", ["session-2"], wait_environment.parents[2])
+
+    with pytest.raises(SystemExit, match="3"):
+        atk.main(["agents", "wait"])
+
+    response = json.loads(capsys.readouterr().out)
+    assert response["session_id"] == "session-1"
+    assert 3600 <= response["seconds_since_start"] < 3700
+    next_action = response["next_action"]
+    assert re.search(r"session-1 36\d\d秒", next_action)
+    assert re.search(r"session-2 6\d\d秒", next_action)
+    assert "見込み" in next_action
+    assert "成果物の側" in next_action
+    assert "atk agents wait" in next_action
 
 
 @pytest.mark.parametrize(
