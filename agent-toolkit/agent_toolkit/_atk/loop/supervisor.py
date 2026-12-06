@@ -17,7 +17,7 @@ from collections.abc import Iterable, Mapping
 from typing import Any, Literal, Protocol
 
 from agent_toolkit._atk.wi import process_loop_release
-from agent_toolkit._common import display_time
+from agent_toolkit._common import display_time, json_lines
 from agent_toolkit._common.atomic_file import atomic_write
 
 HANDOFF_TOKENS = 400_000
@@ -244,7 +244,7 @@ class Supervisor:
     def orchestrator_sessions(self) -> set[str]:
         sessions: set[str] = set()
         try:
-            lines = (self.directory / "orchestrators.jsonl").read_text(encoding="utf-8").splitlines()
+            lines = json_lines.split_lines((self.directory / "orchestrators.jsonl").read_text(encoding="utf-8"))
         except OSError:
             return sessions
         for line in lines:
