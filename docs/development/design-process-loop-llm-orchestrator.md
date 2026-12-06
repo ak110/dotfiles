@@ -95,7 +95,11 @@ atk wi process-loop run（監督、前景の常駐プロセス）
 - 統括は作業の区切り（担当への指示を出し終えた、待ちに入るなど）で、引き継ぎを書いて`atk wi process-loop handoff --file <引き継ぎ>`で交代を求め、turnを終える。
   監督はそのturnの終了で後任を起動する。
 - 監督が統括の求めなしに交代させるのは、配布物の更新と、安全側の上限（初期値600kトークン、またはエンジンの`context_window`の9割の小さい方）を超えた時だけで、どちらもturnの区切りで行う。
-- 後任は`handoff_from`で起動し、担当（統括の子）の所有と待機記録の場所を引き継ぐ（agents_serverの既存の移譲）。
+- 後任は`handoff_from`で起動する。
+  担当（統括の子）の所有は、後任が最初にMCPツール`transfer_ownership`で引き取る（CLIからは行えない）。
+  監督は`atk agents list`で前任の所有の子が残っていないことを確かめ、残っていれば次の起こしで引き取りを求める。
+- `handoff_from`の後任は前任の起動依頼を続けて実行する（U0で観測）。
+  統括の起動依頼は「登録とGitを読み直して続ける」形にし、何度実行しても同じ結果になるようにする。
 - 後任への最初の伝言は、スキルの起動と、前任の引き継ぎ（あれば）と最後の発話の所在だけである。
   引き継ぎは進行中の意図と約束だけを書き、状態の写しを書かない（正は登録とGit）。
 - 交代は統括のturnの区切りでだけ行い、統括が担当へ送信中の操作を中断させない。
@@ -167,7 +171,6 @@ atk wi process-loop run（監督、前景の常駐プロセス）
 | `_atk/wi/process_loop_release.py`・`process_loop_alerts.py` | 残す。便の締切は監督の起こす契機、check-alertsは統括が使う |
 | `agent-toolkit:process-loop`スキル | 判断担当向けから統括向けへ書き直す（目的・制約・判断基準、約80行） |
 | `agent-toolkit:intervene`スキル | 操作のサブコマンドを`tell`へ置き換える |
-| `_testing/loop_isolation_support.py` | 通し試験の隔離に残す |
 
 ### 足すもの（見込み）
 
@@ -230,9 +233,18 @@ U4は、利用枠の画面を変える別の作業（ブランチ`feat/usage-hos
 6. 配布物を更新して監督が起動し直し、統括が区切りで交代する。
 7. 統括が要と判断した時だけWeb Pushが届く。
 
+## U0の結果（2026年12月6日）
+
+隔離した状態領域（`XDG_STATE_HOME`）で作業ツリーのagents_server（2.346.0）を起動し、監督の会話IDを呼出元にして次を確かめた。
+
+- 監督を呼出元にした`atk agents start`で統括を起動でき、統括のturn終了は監督の`atk agents wait`に出た。
+- `handoff_from`の後任が`transfer_ownership`で前任の子を引き取ると、子のturn終了は後任を呼出元にした`atk agents wait`に出た。前任を呼出元にした待機は0件になった。
+- turn中の統括への`send_message`は拒否されなかった（Codexは`steered`で実行中のturnへ入り、Claudeは`reply_started`）。監督はそれでもturnの区切りで送る（伝言の順と区切りを保つため）。
+- `atk agents show`は`context_tokens`と`context_window`を返した（Codex 27,152／828,400、Claude 28,340）。
+
+前提は崩れていないので、U1へ進む。
+
 ## 未解決
 
-- 統括のturn中に`send_message`した時のagents_serverの挙動（拒否か待ち行列か）はU0で確かめる。
-  本書は「送らずに溜める」前提で、どちらでも成り立つ。
 - 旧スケジューラーが所有する担当の移譲の可否（移行の節）。
 - 交代の目安400kと安全側の上限600kは初期値で、試走の交代の頻度と統括の判断の質で決め直す。
