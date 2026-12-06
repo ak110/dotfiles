@@ -17,6 +17,7 @@ Claude Codeで動く担当が共通の手順をこのホストのツールと通
 ## 読む時機
 
 - ユーザーへ届ける、尋ねる、ターンを終える時は、本書「ツールの入出力」「ユーザー確認（AskUserQuestion）」「ターンの終え方」を使う。
+- `ant`・`claude -p`・Agent SDKで起動する時と、その起動形を確かめる時は`agent-toolkit:host-claude-code/references/launch-and-permissions.md`を読む。
 - 自分のセッションIDやtranscriptを使う時と委譲先へ渡す時は、本書「自身の会話の記録」を使う。
 - 利用上限の猶予通知を受けた時とhookが示した資料を取得する時は、本書「利用上限の猶予通知」「資料の取得」を使う。
 - Code Modeで、ツールの有無、接続、バックグラウンド実行の状態を判断・報告する時は、本書「Code Modeでのツールの探索と実行結果の回収」を使う。
@@ -25,29 +26,6 @@ Claude Codeで動く担当が共通の手順をこのホストのツールと通
   即時通知の宛先だけは本書「即時通知の宛先」にある。
 - hookで`Stop`と`SubagentStop`を扱う時は、本書「委譲先での発火」を使う。
 - バックグラウンド処理や委譲の完了を待つ時は、本書「背景ジョブの起動形（Claude Code）」「待機中の背景転換」「長時間待機前の会話圧縮」を使う。
-
-## 起動方法と権限
-
-単発のAPI照会は`ant`、CLIでファイルやツールを使うなら`claude -p`、アプリからセッションとイベントを制御するならAgent SDKを使う。
-
-| 判断する項目 | `ant`（Messages API） | `claude -p` | Agent SDK（Python） |
-| --- | --- | --- | --- |
-| ツールの登録 | リクエストの`tools`。クライアント側ツールの実行は呼出元が担う | `--tools`で組み込みツールを選ぶ | `ClaudeAgentOptions.tools`で組み込みツールを選ぶ |
-| 事前許可・権限モード | Claude Codeの権限モードは適用しない | `--allowedTools`で確認を省く許可、`--permission-mode`でモードを指定する | `allowed_tools`、`permission_mode`で指定する |
-| MCP | 明示的にAPIのMCPコネクタを使う場合はリクエストで指定する。ローカル設定は読み込まない | `--mcp-config`で指定し、`--strict-mcp-config`でその指定に限る | `mcp_servers`で渡す。設定由来のMCPも調べ、限定するときは`extra_args`で`strict-mcp-config`を渡す |
-| 設定・hook | Claude Codeの設定・hookは読み込まない | `--setting-sources`で読込元を選ぶ。`--bare`は自動検出なども省く別の起動形 | `setting_sources`で読込元を、`hooks`でSDKから渡すhookを指定する |
-| 認証 | APIの認証を使う | 通常起動と`--bare`で認証の探し方が異なる | 使用するCLI・プロバイダーとSDKの認証要件に従う |
-
-事前許可はツールを登録・除外する指定ではなく、許可ルールだけでは使用可能なツールを限定しない。
-設定の読込元を指定しても管理側の設定まで無効になるとはみなさない。
-`--bare`を既存の起動へ一律に足さない。
-指定の詳細は[CLIリファレンス](https://code.claude.com/docs/en/cli-reference)と[Agent SDKリファレンス](https://code.claude.com/docs/en/agent-sdk/python)で使用中のバージョンに照らす。
-
-CLI・SDKの更新時は、一時リポジトリにダミーのファイル、MCP、マーカーだけを残すhookを用意し、比較する起動形ごとにCLIとSDKのバージョン、オプション、終了結果を記録する。
-実ユーザーのホーム・設定・認証情報は複製しない。
-対応するダミーのAPI応答か認可済みの隔離認証を使う。
-初期化イベントの`tools`、`mcp_servers`、`permissionMode`に加え、実際の読取結果と、ダミー設定を有効にした対照／除外した時のhookマーカーの有無を確認する。
-認証などで実行できない起動形は未確認として、他の起動形の合格を流用しない。
 
 ## ツールの入出力
 
@@ -123,7 +101,6 @@ JavaScriptからツールを呼ぶCode Modeでは、ツールの一覧とバッ�
 4. 拒否された指定（`run_in_background`など）は拒否として受け入れ、別の切り離し方で迂回せずに、未実行の操作だけを公開された方法（通常のawaitとPoll）で実行する。
 
 機械処理と原文確認の使い分けはrun-commandsに従う。
-例えば`describeTool`で配列を返す契約を確認した読み取りツールなら、REPLで応答を`await`し、成功した配列を集計して件数だけを返せる。
 診断や実行中の識別子は元の応答から回収する。
 Code Modeを使えない場合は通常の公開ツールやCLIを使う。
 
