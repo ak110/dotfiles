@@ -35,7 +35,7 @@ WIを操作する担当は、実行前に状態と所有を確かめ、対象の
 | `hold`→`adopted`か`rejected` | `atk wi adopt`、`atk wi reject` | 保留中の項目の採否が確定して残作業が無い時に、採否を確定した主体が`unhold`を実行せずに直接終了する（`unhold`すると、終了の前に`atk wi process-loop`が取得し得る） |
 | `processing`→`inbox` | `atk wi return-to-inbox` | 上流リポジトリへ投入したAWIの終了を待つ項目をキューへ戻す時（draft-wiの「上流リポジトリへの投入と元項目」）、依存の保存の後、`--cooldown-days`で待たせる時 |
 | `adopted`か`rejected`→`inbox` | `atk wi return-to-inbox --state=<adoptedかrejected>` | 誤って採否を確定した項目から過去の処理結果を除き、再処理のためにキューへ戻す時 |
-| `adopted`か`rejected`→`hold` | `atk wi hold --state=<adoptedかrejected>` | 誤って採否を確定した項目から過去の処理結果を除き、確認や修正の間保留する時 |
+| `adopted`か`rejected`→`hold` | `atk wi hold --state=<adoptedかrejected>` | 誤って採否を確定した項目から過去の処理結果を除き、同じ手順で直して解除する時 |
 
 同じ遷移、メモ、commit、対象リポジトリで終了できる複数の項目は、個別に確かめたファイル名を並べて1回の`atk wi adopt <ファイル名>...`か`atk wi reject <ファイル名>...`で終了する。
 効果確認を指定する採用をまとめるには、process-wiの効果記録の「観測の判定と記録」にある判定と理由もそろえる。
@@ -48,7 +48,7 @@ WIを操作する担当は、実行前に状態と所有を確かめ、対象の
 `atk wi hold`が失敗した時は、その項目を未保留として扱う。
 
 保留した項目は、保留した主体が解除するまで選定に戻らない。
-外部の条件（CIの修正、他の項目の取り込み、時刻）やユーザーの回答を待つ時は保留せず、理由をWIへ追記して`agent-toolkit:manage-wi/references/states-and-dependencies.md`「着手不能要因の分類」の期限か依存で待たせる。
+外部の条件（CIの修正、他の項目の取り込み、時刻）やユーザーの回答を待つ時は保留せず、理由を追記して`agent-toolkit:manage-wi/references/states-and-dependencies.md`「着手不能要因の分類」の期限か依存で待たせる。
 `processing`の項目は`atk wi return-to-inbox --cooldown-days`か依存の保存の後に戻し、`hold`の項目は期限か依存を付けてから`unhold`する。
 保留した主体が解除の前に終わる時（委譲先の終了、レーンの回収、会話の交代）は、先に解除するか解除の担当と契機を引き継ぐ。
 

@@ -74,7 +74,7 @@ Dependabotアラートも同じ監査へ集約する。
 以前は`atk wi process-loop`の待機中確認だけがアラートを取得してAWIを起票していたため、キューが空にならない間は取得処理へ到達せず、検出されない区間が生じた。
 取り込みをprocess-wiの実行ごとの共通取得へまとめ、待機中確認も同じ関数で未判定件数を調べて、1件以上ならAWIを起票せずprocess-wiを起動していた。
 2026年12月5〜6日のprocess-loopの作り直し（LLM統括への移行）で待機中確認は撤去された。
-現行では、統括が選定の前に`atk review-audit pending`で未判定件数を調べ、1件以上なら監査担当を起動する。
+現行では、統括が選定の前に`atk review-audit pending`で未判定件数を調べ、1件以上か取得の失敗・解釈不能なら監査担当を起動し、全件0なら起動しない。
 規定は`agent-toolkit:process-loop`スキルの「選定」と`agent-toolkit:process-wi/references/review-audit.md`「選定メインの手順」にある。
 
 バージョンの比較を要する判定は監査担当が担う。

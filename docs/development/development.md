@@ -117,7 +117,8 @@ Pythonの検出結果は従来どおりCode Scanningで管理する。
   1回の実行ごとに行う自動コードレビュー監査（`atk review-audit pending`）で取得し、削除済みマニフェストに
   紐づく誤検知は却下し、実在する脆弱性は依存更新へ回す。
   `atk wi process-loop`では、統括（常駐のオーケストレーター）が選定の前に同じ`atk review-audit pending`を確かめ、
-  未判定のアラートがあれば監査担当を起動するだけで、AWIを起票しない。
+  1件以上か取得の失敗・解釈不能なら監査担当を起動し、全件0なら起動しない（定義は`agent-toolkit:process-wi/references/review-audit.md`「選定メインの手順」）。
+  どの場合もAWIは起票しない。
   Code Scanning由来のアラートは
   これらの処理の対象に含めない
 

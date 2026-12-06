@@ -137,11 +137,12 @@ AWIは保存・保留した項目だけを戻す。
 
 process-loopのレーン:
 
-- レーン担当は、取得した先端を手順3と同じ判断でレーンのブランチへ取り込み（祖先なら`git merge --ff-only`、分岐していれば`git merge --no-edit`と画面差分の照合）、手順4の検証をする。
-- 計画の報告を省き、`atk lane report`の`integration_ready`で報告する。
+- レーン担当は、取得した先端からレーンのブランチ上に統合候補を作り（祖先なら`git merge --ff-only`、分岐していれば`git merge --no-edit`と画面差分の照合）、手順4の検証をする。
+  このmergeはレーンのブランチだけを変え、統合先は変えない。
+- 計画の報告を省き、候補の先端を`head`として`atk lane report`の`integration_ready`で報告する。
   `review`にはAWIに記録された実行レビューの結果（分岐からのmergeで競合を解消した時は、その差分の実行レビューも）、`verification`には`verify-merge`の結果と手順4の検証を書く。
-- 統括の`統合許可`を受けてから`atk lane integrate`で統合し、manifestの`wis`の終了コマンドに`atk wi adopt`を置く。
-  手作業のmergeとpushはしない（`agent-toolkit:delegate/roles/exec.subagent.md`「process-loopの統括が起動したレーン」）。
+- 統合先への適用は、統括の`統合許可`に添えた承認HEADを`atk lane integrate`の`--reviewed-head`に渡して行うだけで、manifestの`wis`の終了コマンドに`atk wi adopt`を置く。
+  統合先では手作業のmergeとpushをしない（`agent-toolkit:delegate/roles/exec.subagent.md`「process-loopの統括が起動したレーン」）。
 - push、CIの検収、リモート作業ブランチの削除は、手順5のとおり公開担当が行う。
 
 ## 返す報告に含める項目
