@@ -53,15 +53,12 @@ async def test_backends_satisfy_protocol(tmp_path: pathlib.Path) -> None:
         created["opencode"].unavailable_reason(_failed("opencode", {"stderr": "authentication failed"}))
         == "authentication failed"
     )
-    assert not backends.excludes_with_recorded_reason("claude", engine_availability.LEGACY_CLAUDE_RATE_LIMIT_REASON)
-    assert backends.excludes_with_recorded_reason("codex", engine_availability.LEGACY_CLAUDE_RATE_LIMIT_REASON)
     assert backends.interrupt_requires_turn_id("codex")
     assert not backends.interrupt_requires_turn_id("claude")
 
 
 def test_unsupported_engine_has_no_backend() -> None:
     assert backends.backend_class("other") is None
-    assert backends.excludes_with_recorded_reason("other", "429")
     with pytest.raises(ValueError, match="unsupported engine: other"):
         backends.create_backend(
             "other",

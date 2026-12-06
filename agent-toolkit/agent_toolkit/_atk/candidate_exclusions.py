@@ -1,0 +1,34 @@
+"""記録済みの除外理由から起動候補を除外するかを判定する。起動と統括画面で共有する。  pyfltr: allow-comment"""
+
+from __future__ import annotations
+
+# 利用枠別に記録する前のClaudeの429。週次と5時間の上限も含むため除外の根拠にせず、起動して判定し直す。 pyfltr: allow-comment
+LEGACY_CLAUDE_RATE_LIMIT_REASON = "429"
+
+_CODEX_EXPLORE_SANDBOX_REASONS = frozenset(
+    {
+        "exploreSandboxNamespaceDenied",
+        "exploreSandboxRpcError",
+        "exploreSandboxTimeout",
+        "exploreSandboxInitializationFailed",
+        "exploreSandboxProbeFailed",
+        "exploreSandboxInvalidResponse",
+        "exploreSandboxCommandFailed",
+    }
+)
+
+
+def codex_quota_exclusion(reason: str) -> bool:
+    # 診断文そのものが候補除外として保存された記録にも対応する。pyfltr: allow-comment
+    return reason == "usageLimitExceeded" or (
+        reason.startswith("Codexの接続を開始していない（provider=") and "ordinaryUsageAllowed=false" in reason
+    )
+
+
+def excludes_recorded(engine: str, reason: str) -> bool:
+    """記録済みの理由が、そのengineの候補を次の起動で除外する根拠になるかを返す。  pyfltr: allow-comment"""
+    if engine == "claude":
+        return reason != LEGACY_CLAUDE_RATE_LIMIT_REASON
+    if engine == "codex":
+        return reason.partition(":")[0] not in _CODEX_EXPLORE_SANDBOX_REASONS and not codex_quota_exclusion(reason)
+    return True

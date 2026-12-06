@@ -644,7 +644,7 @@
     "Codex接続先の選定と起動を検証する。": 1,
     "公開結果とRPCの内部状態を比較する。": 1,
     "接続先の拒否と応答の契約違反は、次のengineへ進める型にせず原因を保ったエラーで返す。": 1,
-    "記録済みの理由は保持期間の間、Codexの確認を省いて次の候補から始める根拠になる。": 1
+    "利用上限の診断は記録されていても除外の根拠にせず、起動のたびに確かめ直す。": 1
   },
   "agent-toolkit/agent_toolkit/_agents_server/codex_release_process_test.py": {
     "Codexのrelease_processを検証する。": 1,
@@ -835,7 +835,6 @@
     "401（authentication_error）と403（permission_error）は、認証情報の不備と権限の不足という": 1,
     "429（rate_limit_error）と529（overloaded_error）は公式なエラーコード表が再試行可能とする。": 1,
     "500（api_error）はサービス内部の失敗であり、候補の変更で解決するとは限らないため含めない。": 1,
-    "Claudeの429を利用枠別に記録する前の汎用の除外理由。Weekly limitと5時間の利用上限による拒否も含むため、": 1,
     "Codex CLI 0.159.1の`codex app-server generate-json-schema`が出力する`CodexErrorInfo`の列挙にはモデルの不受理を表す値が無く、": 1,
     "`apiErrorStatus`が可用性の失敗のHTTPステータスであればその値を、そうでなければ`None`を返す。": 1,
     "`codex app-server generate-json-schema`が出力する`CodexErrorInfo`列挙のうち、": 1,
@@ -1991,14 +1990,6 @@
   },
   "agent-toolkit/agent_toolkit/_agents_server/ui_panel_test.py": {
     "原本の解釈失敗を空の費用として返さない。": 1
-  },
-  "agent-toolkit/agent_toolkit/_agents_server/unavailable_candidates.py": {
-    "engineの可用性を理由に除外した起動候補の記録（`unavailable-candidates.json`）の読み書き。": 1,
-    "可用性を理由に除外した候補を、最終除外時刻から保持し続ける秒数。 上限の回復を検知する遅れと、枯渇した候補を先頭から試す待機の発生頻度との兼ね合いで選んだ値である。": 1,
-    "記録ファイルを排他区間で読み書きし、保持期間を過ぎた項目を取り除く。": 1
-  },
-  "agent-toolkit/agent_toolkit/_agents_server/unavailable_candidates_test.py": {
-    "`_agents_server/unavailable_candidates.py`の振る舞いを検証する。": 1
   },
   "agent-toolkit/agent_toolkit/_agents_server/wait_output_tracking.py": {
     "CLI待機はBashとCodexのcommandExecutionの両方から同じ回収処理へ入る。": 1,
@@ -5215,6 +5206,14 @@
     "UTF-8の途中で途切れた断片に連結された直前の応答を、同じ位置で読み、他の行も読む。": 1,
     "agent-toolkit/agent_toolkit/_common/transcript.py のテスト。": 1,
     "テキストを持つ直近ターンの抽出契約を検証する。": 1
+  },
+  "agent-toolkit/agent_toolkit/_common/unavailable_candidates.py": {
+    "engineの可用性を理由に除外した起動候補の記録（`unavailable-candidates.json`）の読み書き。": 1,
+    "可用性を理由に除外した候補を、最終除外時刻から保持し続ける秒数。 上限の回復を検知する遅れと、枯渇した候補を先頭から試す待機の発生頻度との兼ね合いで選んだ値である。": 1,
+    "記録ファイルを排他区間で読み書きし、保持期間を過ぎた項目を取り除く。": 1
+  },
+  "agent-toolkit/agent_toolkit/_common/unavailable_candidates_test.py": {
+    "`_common/unavailable_candidates.py`の振る舞いを検証する。": 1
   },
   "agent-toolkit/agent_toolkit/_common/usage_settings.py": {
     "契約から読めた課金・reset情報を残量と分けて表示する。": 1,

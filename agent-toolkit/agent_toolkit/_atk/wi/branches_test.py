@@ -40,6 +40,7 @@ _LEGACY_JSON_KEYS = {
     "source",
     "important",
     "merge_branch",
+    "has_merge_branch",
     "priority",
     "priority_reason",
     "effect_check",

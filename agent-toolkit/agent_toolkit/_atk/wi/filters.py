@@ -4,6 +4,7 @@ from agent_toolkit._atk.wi import user_comment as _wi_user_comment
 from agent_toolkit._atk.wi import uwi_scan as _wi_uwi_scan
 from agent_toolkit._atk.wi.constants import WI_ACTIVE_STATES, WI_PROCESSABLE_STATES, WI_STATES, WI_TYPE_AWI, WI_TYPE_UWI
 from agent_toolkit._atk.wi.entry_text import parse_frontmatter
+from agent_toolkit._atk.wi.frontmatter import has_merge_branch
 from agent_toolkit._git import remote as _git_remote
 
 
@@ -75,7 +76,7 @@ def important_value_matches(important: bool, filter_values: str | Iterable[str])
 
 def merge_branch(kind: str | None, metadata: Mapping[str, object]) -> str | None:
     value = metadata.get("merge_branch")
-    return value if kind == WI_TYPE_AWI and isinstance(value, str) and value else None
+    return value if kind == WI_TYPE_AWI and isinstance(value, str) and has_merge_branch(metadata) else None
 
 
 def merge_branch_of_text(kind: str | None, text: str) -> str | None:

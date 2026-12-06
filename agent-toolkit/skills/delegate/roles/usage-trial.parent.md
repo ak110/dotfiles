@@ -49,6 +49,25 @@
 
 <!-- input-contract:usage-trial:end -->
 
+<!-- return-contract:usage-trial:start -->
+<!-- 生成元: skills/delegate/roles/usage-trial.subagent.md「出力」。手動編集しない。 -->
+## 使い手の試行の返却契約
+
+役割固有の結果は次の形式のみを返し、共通返却契約で求める行は同契約に従って返す（`agent-toolkit:delegate/references/subagent.md`「返却形式の受け渡し」）。
+
+```text
+判定: 到達 | 一部 | 未到達
+記録: <観測の原本の絶対パス>
+経路: <目的に向けて実際に使った入口と操作の順>
+不具合:
+- <契約どおりに動かない事象> | 再現: <コマンドと出力の所在>
+使い勝手:
+- <迷い | 誤用 | 手戻り | 説明の不足> | <起きた場面と、その時に読んだ説明>
+```
+
+該当が無い欄は`- なし`と書く。
+<!-- return-contract:usage-trial:end -->
+
 ## 受領
 
 1. `不具合`は、`再現`の手順で再現を確かめてから修正し、回帰の試験へつなぐ（`agent-basics:testing-standards/references/testing-design.md`「受入シナリオと探索」）。

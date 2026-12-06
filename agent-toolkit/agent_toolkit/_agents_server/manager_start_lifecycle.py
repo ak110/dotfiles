@@ -12,14 +12,12 @@ from typing import Any
 
 from agent_toolkit._agents_server import (
     backends,
-    engine_availability,
     launch_requests,
     manager_mode_start,
     session_handoff,
     state,
     status_file,
     subagent_contract,
-    unavailable_candidates,
     wait_targets,
 )
 from agent_toolkit._agents_server import model_override as _model_override
@@ -31,8 +29,16 @@ from agent_toolkit._agents_server.launch_requests_preflight import require_worki
 from agent_toolkit._agents_server.responses import excluded_candidate_payload
 from agent_toolkit._agents_server.session_errors import SessionInitializationTimeoutError
 from agent_toolkit._agents_server.state import LaunchKind, ModelCandidate, SessionResumeState, SessionState
+from agent_toolkit._atk import candidate_exclusions
 from agent_toolkit._atk import config as _atk_config
-from agent_toolkit._common import codex_models, connection_limit, startup_features, task_documents, usage_settings
+from agent_toolkit._common import (
+    codex_models,
+    connection_limit,
+    startup_features,
+    task_documents,
+    unavailable_candidates,
+    usage_settings,
+)
 from agent_toolkit._common.next_action import ActionableError
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.mcp")
@@ -276,9 +282,7 @@ class ManagerStartLifecycle(manager_mode_start.ManagerModeStart):  # pylint: dis
         excluded = {
             candidate: recorded[candidate]
             for candidate in candidates
-            if candidate in recorded
-            and backends.excludes_with_recorded_reason(candidate[0], recorded[candidate])
-            and not (candidate[0] == "codex" and engine_availability.codex_quota_exclusion(recorded[candidate]))
+            if candidate in recorded and candidate_exclusions.excludes_recorded(candidate[0], recorded[candidate])
         }
         if all(item in excluded for item in candidates):
             return candidates, unsupported, preferred
@@ -348,7 +352,7 @@ class ManagerStartLifecycle(manager_mode_start.ManagerModeStart):  # pylint: dis
             if candidate is not None
             and candidate != last_candidate
             and reason is not None
-            and not (predecessor.engine == "codex" and engine_availability.codex_quota_exclusion(reason))
+            and not (predecessor.engine == "codex" and candidate_exclusions.codex_quota_exclusion(reason))
             else {}
         )
         prepare = (

@@ -119,7 +119,7 @@ def _locked_ledger() -> Generator[_FailureLedger]:
 
 
 def _failure_ledger(candidates: list[dict[str, Any]], session_id: str, now: datetime.datetime) -> tuple[dict[str, int], int]:
-    """既存の判定・期限を各対象に適用し、batchでは台帳の読込と原子的な保存を1回にまとめる。"""
+    """既存の判定・期限を各対象に適用し、batchでは台帳の読込と原子的な保存を1回にまとめる。  pyfltr: allow-comment"""
     if (ledger := _active_ledger.get()) is not None:
         return ledger.record(candidates, session_id, now)
     try:

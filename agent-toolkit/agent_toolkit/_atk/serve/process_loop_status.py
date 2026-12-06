@@ -17,15 +17,14 @@ from typing import Any
 
 import quart
 
-from agent_toolkit._agents_server import backends, engine_availability, unavailable_candidates
-from agent_toolkit._atk import claude_connection, codex_connection, config, status_resources
+from agent_toolkit._atk import candidate_exclusions, claude_connection, codex_connection, config, status_resources
 from agent_toolkit._atk.loop import judgment as loop_judgment
 from agent_toolkit._atk.loop import runner
 from agent_toolkit._atk.serve import wi_operations
 from agent_toolkit._atk.serve.shell_routes import json_no_store
 from agent_toolkit._atk.wi import observation_record
 from agent_toolkit._atk.wi.constants import OBSERVATION_ONLY_RESUME_LINE
-from agent_toolkit._common import claude_quota_guard, codex_reserve, status_reader
+from agent_toolkit._common import claude_quota_guard, codex_reserve, status_reader, unavailable_candidates
 from agent_toolkit._common.wi_layout import DATED_NAME
 from agent_toolkit._git import command as git
 
@@ -198,11 +197,7 @@ def _alternatives(usage: dict[str, str | bool | None], now: float) -> dict[str, 
             for candidate in config.parse_unresolved_model_candidates(stage):
                 engine = candidate[0]
                 rejection = recorded.get(candidate)
-                if (
-                    rejection
-                    and backends.excludes_with_recorded_reason(engine, rejection)
-                    and not (engine == "codex" and engine_availability.codex_quota_exclusion(rejection))
-                ):
+                if rejection and candidate_exclusions.excludes_recorded(engine, rejection):
                     continue
                 if engine not in connections:
                     found.add(engine)

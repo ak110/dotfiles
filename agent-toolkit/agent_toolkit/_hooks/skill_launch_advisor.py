@@ -116,10 +116,10 @@ def observe(payload: dict, session_id: str, tool_name: str, tool_input: dict, cw
 
 def _classified_as_correction(entries: list[dict], last_message: object) -> bool:
     if isinstance(last_message, str):
-        for line in reversed(list(correction_record._unquoted_lines(last_message))):  # pylint: disable=protected-access
+        for line in reversed(list(correction_record.unquoted_lines(last_message))):
             if categories := interpretation_categories(line):
                 return CORRECTION_CATEGORY in categories
-    return correction_record._classified(entries)  # pylint: disable=protected-access
+    return correction_record.classified(entries)
 
 
 def _claim(session_id: str, kind: str, value: str) -> bool:
@@ -141,7 +141,7 @@ def _correction_notice(payload: dict, session_id: str, *, last_message: object =
     path = payload.get("transcript_path")
     if not isinstance(path, str) or not path or not _may_classify_correction(path, last_message):
         return ""
-    current = correction_record._turn(path)  # pylint: disable=protected-access
+    current = correction_record.latest_turn(path)
     if current is None or not current[2]:
         return ""
     _, entries, human_id = current

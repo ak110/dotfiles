@@ -1,14 +1,11 @@
-"""`_agents_server/unavailable_candidates.py`の振る舞いを検証する。"""
+"""`_common/unavailable_candidates.py`の振る舞いを検証する。"""
 
 from __future__ import annotations
 
 import datetime
 import pathlib
 
-from agent_toolkit._agents_server import (
-    shared_layout,
-    unavailable_candidates,
-)
+from agent_toolkit._common import unavailable_candidates
 
 
 def test_unavailable_candidates_are_kept_until_the_retention_period_elapses(tmp_path: pathlib.Path) -> None:
@@ -62,13 +59,3 @@ def test_clearing_an_unrecorded_candidate_creates_no_file(tmp_path: pathlib.Path
     )
 
     assert not unavailable_candidates.unavailable_candidates_path(tmp_path).exists()
-
-
-def test_unavailable_candidates_record_is_a_file_and_not_a_root_session(tmp_path: pathlib.Path) -> None:
-    now = datetime.datetime(2026, 9, 16, 0, 0, tzinfo=datetime.UTC)
-    unavailable_candidates.record_unavailable_candidate(
-        "plan", "delegate", ("claude", "opus", "high"), "401", now=now, state_root=tmp_path
-    )
-
-    assert unavailable_candidates.unavailable_candidates_path(tmp_path).is_file()
-    assert shared_layout.list_root_session_ids(tmp_path) == []

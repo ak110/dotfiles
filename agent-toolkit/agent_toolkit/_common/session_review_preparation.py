@@ -1,4 +1,4 @@
-"""同じbatch内で準備スクリプトが使う資源の有効範囲。"""
+"""同じbatch内で`atk run-script session-review-prepare`が使う資源の有効範囲。  pyfltr: allow-comment"""
 
 import contextlib
 import contextvars
@@ -10,7 +10,7 @@ resources: contextvars.ContextVar[contextlib.ExitStack | None] = contextvars.Con
 
 
 class LedgerSaveError(OSError):
-    """集約していた台帳を確定できなかった。"""
+    """集約していた台帳を確定できなかった。  pyfltr: allow-comment"""
 
 
 @contextlib.contextmanager

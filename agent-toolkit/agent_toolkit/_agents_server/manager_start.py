@@ -23,7 +23,6 @@ from agent_toolkit._agents_server import (
     service_turns,
     session_identity,
     state,
-    unavailable_candidates,
     unstarted_switch,
 )
 from agent_toolkit._agents_server.file_operations import run_file_operation
@@ -51,6 +50,7 @@ from agent_toolkit._agents_server.responses import excluded_candidate_payload
 from agent_toolkit._agents_server.session_errors import ActionableRuntimeError
 from agent_toolkit._agents_server.session_state import StartRequest
 from agent_toolkit._agents_server.state import LaunchKind, ModelCandidate, SessionState
+from agent_toolkit._atk import candidate_exclusions
 from agent_toolkit._atk import claude_connection as _claude_connection
 from agent_toolkit._atk import codex_connection as _codex_connection
 from agent_toolkit._atk import config as _atk_config
@@ -65,6 +65,7 @@ from agent_toolkit._common import (
     startup_documents,
     startup_features,
     task_documents,
+    unavailable_candidates,
     usage_forecast,
 )
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
@@ -425,7 +426,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
                             pass_excluded.add(candidate)
                             if exc.next_action:
                                 candidate_actions[candidate] = exc.next_action
-                            if engine != "codex" or not engine_availability.codex_quota_exclusion(exc.reason):
+                            if engine != "codex" or not candidate_exclusions.codex_quota_exclusion(exc.reason):
                                 await run_file_operation(
                                     unavailable_candidates.record_unavailable_candidate,
                                     model_type,
@@ -479,7 +480,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
                         else "unknown"
                         if preferred_reason is None
                         else "usage_limit"
-                        if preferred[0] == "codex" and engine_availability.codex_quota_exclusion(preferred_reason)
+                        if preferred[0] == "codex" and candidate_exclusions.codex_quota_exclusion(preferred_reason)
                         else "unavailable"
                     )
                     session.launch_preference = {
@@ -579,7 +580,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
                     if (
                         candidate == preferred
                         and engine == "codex"
-                        and engine_availability.codex_quota_exclusion(unavailable_reason)
+                        and candidate_exclusions.codex_quota_exclusion(unavailable_reason)
                     ):
                         read_origin = getattr(self._backend(engine), "session_quota_origin", None)
                         if callable(read_origin) and isinstance(origin := read_origin(session), dict):

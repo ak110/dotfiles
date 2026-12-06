@@ -101,7 +101,8 @@ description: 「PRをマージして」などの明示的な依頼を受けた�
    合否はリモートの状態と取り込みの結果で判定し、`git status --short`の出力は現状の情報として添える。
    手順8の変更は、検収済みのマージの結果と分けて報告する。
 
-返す報告に含める項目: 対象PRと確認したhead OID、マージコミットの完全OID、`origin/master`との一致、release branchの削除、統合先への取り込み、`develop` の公開OIDとCIのrun・結果（未完了なら再開条件と担当）、必須CIとReleaseの検収結果、レビューの指摘の処置、`git status --short`。
+返す報告には、対象PRと確認したhead OID、マージコミットの完全OID、`origin/master`との一致、release branchの削除、統合先への取り込みを含める。
+あわせて、`develop` の公開OIDとCIのrun・結果（未完了なら再開条件と担当）、必須CIとReleaseの検収結果、レビューの指摘の処置、`git status --short`を含める。
 
 ## 失敗時の対応
 

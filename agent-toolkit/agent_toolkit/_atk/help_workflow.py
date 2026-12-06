@@ -224,7 +224,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     },
     "atk wi process-loop judgment": {
         "summary": "統括画面に載せる判断を記録・取消する",
-        "description": "現在の統括が、レーンを増やさない理由または判断が要る打ち手を記録する。",
+        "description": "現在の統括が、レーンを増やさない理由または判断が要る打ち手を記録する。\n\n目的: 統括の判断を統括画面でユーザーが読めるようにする。\n利用場面: 統括がレーンを増やさないと決めたときと、ユーザーの判断が要る打ち手を示すとき。\n対象と出力: process-loopの状態ディレクトリの`judgment.json`の指定した欄を、500文字以内の本文で置き換える。`lane-reason`には記録時点のレーン一覧も残す。\n前提: 現在の統括の会話から実行する。他の会話からは失敗し、記録を変えない。\n復元・後始末: `--clear`で同じ欄の記録を取り消す。",
         "epilog": "実行例:\n\n  atk wi process-loop judgment lane-reason --text '変更範囲が重なる'\n"
         "  atk wi process-loop judgment action --clear",
     },

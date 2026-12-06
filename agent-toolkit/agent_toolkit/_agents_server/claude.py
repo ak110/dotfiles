@@ -117,10 +117,6 @@ class ClaudeServerManager(ClaudeStream):
 
         return engine_availability.unavailable_reason(session, api_status_reason=api_status_reason)
 
-    @staticmethod
-    def excludes_with_recorded_reason(reason: str) -> bool:
-        return reason != engine_availability.LEGACY_CLAUDE_RATE_LIMIT_REASON
-
     async def start(
         self,
         prompt: str,

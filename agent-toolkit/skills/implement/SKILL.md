@@ -103,7 +103,8 @@ AWIの保存と隔離worktreeでの実装は、案が確定して変更を求め
        `verify-merge`はこの場合を`情報:`行で示す。
      - 取り込み先CIを確定できない場合は、同じ完全OIDで同等検証と独立コンテキストレビューを済ませ、保留解除前に`merge_local_verification`を保存する。
        証拠の書式は`atk wi verify-merge --help`に従う。
-   - 本文はdraft-wiが定める通常AWI本文の形式を保ち、`## 反映内容と反映先`へ変更ファイル・変更内容を、`## 調査結果と判断根拠`へ検証コマンドと結果および実行レビューの収束結果（不具合単位があれば`agent-toolkit:verify-changes/references/defect-units.md`の手順3で照合した結果を含む）を書く。
+   - 本文はdraft-wiの通常AWI本文の形式を保ち、`## 反映内容と反映先`へ変更ファイル・変更内容を書く。
+     `## 調査結果と判断根拠`へ検証コマンドと結果、実行レビューの収束結果（不具合単位は`agent-toolkit:verify-changes/references/defect-units.md`の手順3の照合結果を含む）を書く。
    - 保存した本文の一致を確かめてから`atk wi unhold`で保留を解く（manage-wiの「保留と本文修正」）。
    - 採否を終え、commit-changesの「作業用ブランチと退避物の扱い」で移行済みと必要な証拠を確かめた後、`git worktree remove <隔離worktree>`、一時ディレクトリの削除、`git branch -D <一時ブランチ名>`でローカルの一時資源を回収する。
 8. 完了を報告する。

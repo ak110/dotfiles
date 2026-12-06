@@ -5,11 +5,11 @@ import logging
 import shutil
 from typing import Any
 
-from agent_toolkit._agents_server import codex_spawn_diagnostics, engine_availability, unavailable_candidates
+from agent_toolkit._agents_server import codex_spawn_diagnostics
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.state import SessionState
-from agent_toolkit._atk import claude_connection, codex_connection, config, config_settings
-from agent_toolkit._common import claude_quota_guard, codex_models, codex_reserve
+from agent_toolkit._atk import candidate_exclusions, claude_connection, codex_connection, config, config_settings
+from agent_toolkit._common import claude_quota_guard, codex_models, codex_reserve, unavailable_candidates
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.configured-model")
 
@@ -65,7 +65,7 @@ async def changed_model_error(session: SessionState) -> dict[str, Any] | None:
         if candidate[:2] == (session.engine, session.model):
             return None
         if candidate in recorded and not (
-            engine == "claude" and recorded[candidate] == engine_availability.LEGACY_CLAUDE_RATE_LIMIT_REASON
+            engine == "claude" and recorded[candidate] == candidate_exclusions.LEGACY_CLAUDE_RATE_LIMIT_REASON
         ):
             continue
         if engine != session.engine and not await run_file_operation(_engine_pass1_available, engine, model_type):
@@ -124,8 +124,8 @@ def has_other_pass1_candidate(session: SessionState) -> bool:
         if engine == session.engine:
             continue
         if candidate in recorded and not (
-            (engine == "claude" and recorded[candidate] == engine_availability.LEGACY_CLAUDE_RATE_LIMIT_REASON)
-            or (engine == "codex" and engine_availability.codex_quota_exclusion(recorded[candidate]))
+            (engine == "claude" and recorded[candidate] == candidate_exclusions.LEGACY_CLAUDE_RATE_LIMIT_REASON)
+            or (engine == "codex" and candidate_exclusions.codex_quota_exclusion(recorded[candidate]))
         ):
             continue
         if _engine_pass1_available(engine, model_type):

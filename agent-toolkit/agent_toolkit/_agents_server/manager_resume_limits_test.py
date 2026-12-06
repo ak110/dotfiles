@@ -11,9 +11,9 @@ import pathlib
 import pytest
 
 from agent_toolkit._agents_server import manager as server_manager
-from agent_toolkit._agents_server import resume_waits, unavailable_candidates
+from agent_toolkit._agents_server import resume_waits
 from agent_toolkit._atk import config as _atk_config
-from agent_toolkit._common import claude_usage_limit
+from agent_toolkit._common import claude_usage_limit, unavailable_candidates
 from agent_toolkit._testing.agents_server_support import (
     _OVERLOAD_ERROR,
     AssistantMessage,

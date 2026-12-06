@@ -14,10 +14,11 @@ from typing import Any
 import pytest
 
 from agent_toolkit._agents_server import manager as server_manager
-from agent_toolkit._agents_server import session_errors, unavailable_candidates
+from agent_toolkit._agents_server import session_errors
 from agent_toolkit._agents_server.codex_protocol import ResourceReleaseError
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._atk import config_resolution, usage_refresh
+from agent_toolkit._common import unavailable_candidates
 from agent_toolkit._testing.agents_server_support import (
     DelayedUnavailableBackend,
     FakeBackend,

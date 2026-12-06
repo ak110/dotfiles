@@ -36,7 +36,8 @@ Release runはmaster CIの成功を契機に起動するため、statuslineの�
 
 採番のcommitは`atk lane merge-release`が統合先の排他の中で`develop`へmergeする。
 以前は`origin/master:refs/heads/develop`を直接pushして`develop`を`master`へ揃えていたが、リリース中も統合を続けると手元の統合先と`origin/develop`が分岐するため撤去した（2026年12月4日）。
-取り込みは統合先の作業ツリーがcleanで中断状態の無い時だけ行い、公開済み上流に遅れていれば排他の中でfast-forwardする。未公開の変更があれば受け付けず、競合したらリリースのmergeだけを中止する。
+取り込みは統合先の作業ツリーがcleanで中断状態の無い時だけ行い、公開済み上流に遅れていれば排他の中でfast-forwardする。
+未公開の変更があれば受け付けず、競合したらリリースのmergeだけを中止する。
 マージ担当は返された完全OIDを固定し、公開条件を満たしたそのOIDだけを `origin/develop` へpushし、同じOIDのpush CIで確かめる。
 release branchは`origin/master`がその先端を含むと確かめてから削除する。
 
