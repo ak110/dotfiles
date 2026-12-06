@@ -9,7 +9,7 @@
 
 接続の使用順は役割ごとに固定されている。
 委譲先と`orchestrate_model`は全モデル候補のサブスクリプション（Claude委譲先はAPIクレジット→サブスクリプション）を先に試し、どの候補も起動できない時だけ予算内の従量課金APIを使う。
-Claudeの統括担当は、従量課金を許可しても、サブスクリプションに余裕があればサブスクリプションを先に使う。
+Claudeのオーケストレーターは、従量課金を許可しても、サブスクリプションに余裕があればサブスクリプションを先に使う。
 ClaudeとCodexそれぞれの接続順は[接続の使い分け](claude-code-connections.md)を参照する。
 
 従量課金APIは、製品ごとの週次上限（Claudeは`claude_payg_weekly_budget_usd`、Codexは`codex_payg_weekly_budget_usd`）が`0`（既定）の間は使わない。

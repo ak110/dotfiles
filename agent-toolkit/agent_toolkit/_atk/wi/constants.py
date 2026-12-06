@@ -32,9 +32,9 @@ PROCESS_LOOP_GOAL_BODY = (
     "このセッションが統括として担当するagent-toolkit:process-wi all-reposの工程を完遂する"
     "（正当な先送りを結果へ記録した終了を含み、終了後に常駐が行う検収は含まない）"
 )
-"""従来の`atk wi process-loop`が統括セッションへ渡した目的文の本体。  pyfltr: allow-comment
+"""従来の`atk wi process-loop`がオーケストレーターのセッションへ渡した目的文の本体。  pyfltr: allow-comment
 
-`session_records.py`などが過去のセッション記録から従来の起動方式の統括を判別するために残すので、本文は変えない。
+`session_records.py`などが過去のセッション記録から従来の起動方式のオーケストレーターを判別するために残すので、本文は変えない。
 従来の起動処理は最初のプロンプトを`atk-auto`要素で囲んだため、記録側は本文の包含で判定する。
 """
 

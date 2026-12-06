@@ -354,7 +354,7 @@ async def test_workspace_headings_identify_main_without_repeating_screen_name(sc
     await page.goto(screen_harness.base_url + "/")
     for screen, label in (
         (None, "ワークアイテム一覧"),
-        ("統括", "統括"),
+        ("process-loop", "process-loop"),
         ("エージェント", "エージェント"),
         ("利用枠", "利用枠"),
         ("設定", "設定"),

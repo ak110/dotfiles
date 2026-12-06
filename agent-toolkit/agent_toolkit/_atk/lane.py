@@ -128,7 +128,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         "--candidate-record",
         type=pathlib.Path,
         metavar="PATH",
-        help="統括が使用を承認した、同じ所有sessionとリポジトリにある合成候補の所有登録。省略時は--recordの作業ツリー。",
+        help="オーケストレーターが使用を承認した、同じ所有sessionとリポジトリにある合成候補の所有登録。省略時は--recordの作業ツリー。",
     )
     integrate_parser.add_argument("--reviewed-head", required=True, help="受理済みレビュー対象HEAD。")
     integrate_parser.add_argument(

@@ -52,7 +52,7 @@
    異常時は `systemctl --user status atk-serve.service` と `journalctl --user -u atk-serve.service` を確認する。
 3. `atk serve versions --published <そのホスト向け公開OID> --published-branch <developまたはmaster>` が、対象サービスの全てで一致を返すことを確かめる。
    `--published-branch`には公開先のブランチではなく、検収するホストの追跡系統を渡す。
-   巡回の統括自身は、反映のためだけに同じ会話でプラグインとMCPを読み直さない（反映のたびに読み直すと無人の巡回が止まるため）。
+   巡回のオーケストレーター自身は、反映のためだけに同じ会話でプラグインとMCPを読み直さない（反映のたびに読み直すと無人の巡回が止まるため）。
    更新後のプラグインとMCPは、`agent-toolkit:process-wi/references/orchestration.md`で移った新しい会話で使う。
    `update-dotfiles`の通常の導入で`atk serve`を導入しないホストには`serve_installed=false`を設定する。
    `atk serve versions`はこの設定のホストを対象外と表示する。
@@ -74,7 +74,7 @@ OIDが一致していても、稼働プロセスの配布系統はこの応答�
 CLIが配布物別の隔離領域を選ぶ場合は、その領域と稼働プロセスのバージョンも表示する。
 隔離領域のプロセスだけが古いバージョンでも共有側の判定は変わらない。
 その領域の実行資源は共有側の更新では置き換わらない。
-統括のMCPが接続できているかは、バージョンの照会とは別に確かめる。
+オーケストレーターのMCPが接続できているかは、バージョンの照会とは別に確かめる。
 正規の引き取り後も旧世代に担当が残る場合、MCPの `show` が `status_source: registry` を返すことがある。
 この場合は保存済みの状態で、記録に時刻があれば `updated_at` で読める。
 実行の所有はまだ移っていない。

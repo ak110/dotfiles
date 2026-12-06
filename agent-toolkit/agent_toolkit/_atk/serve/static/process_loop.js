@@ -2,10 +2,10 @@ import {BASE_PATH, formatDisplayTime, recordUpdateSuccess, recoverRead, setDispl
 import {renderSessionEvent} from "./session_event.js";
 import {registerScreen} from "./shell.js";
 
-// 統括画面。歴代の統括の発話を古い順に並べ、初回は最新のページを最下部から見せ、上へ読み進めた時に古いページを足す。  // pyfltr: allow-comment
+// process-loop画面。歴代のオーケストレーターの発話を古い順に並べ、初回は最新のページを最下部から見せ、上へ読み進めた時に古いページを足す。  // pyfltr: allow-comment
 const SCREEN = "process-loop";
 const PAGE_SIZE = 200;
-// 統括は画面の外で発話を足すため、画面を開いている間は最新の発話をこの間隔で読み足す。  // pyfltr: allow-comment
+// オーケストレーターは画面の外で発話を足すため、画面を開いている間は最新の発話をこの間隔で読み足す。  // pyfltr: allow-comment
 const REFRESH_MS = 10_000;
 const REFRESH_SIZE = 50;
 const FOLLOW_TAIL_PX = 48;
@@ -27,7 +27,7 @@ async function fetchPage(cursor, limit = PAGE_SIZE) {
   const response = await recoverRead(SCREEN, `${BASE_PATH}/api/process-loop/transcript?${query}`);
   if (!response.ok) {
     const body = await response.json().catch(() => null);
-    throw new Error(body?.error ?? `統括の発話を取得できません（HTTP ${response.status}）。`);
+    throw new Error(body?.error ?? `オーケストレーターの発話を取得できません（HTTP ${response.status}）。`);
   }
   return response.json();
 }
@@ -57,7 +57,7 @@ async function loadLatest() {
     if (!page.events.length) {
       const empty = document.createElement("p");
       empty.className = "empty-state";
-      empty.textContent = "統括の発話はまだありません。";
+      empty.textContent = "オーケストレーターの発話はまだありません。";
       transcript.append(empty);
     }
     showPage(page);

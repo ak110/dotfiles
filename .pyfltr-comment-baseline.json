@@ -23,7 +23,7 @@
   },
   "agent-toolkit/agent_toolkit/_agents_server/admission.py": {
     "`atk config`の設定（環境変数を含む）から上限を求める。 旧設定の移行を伴う`config.resolve_mutable_setting`は使わず、保存値を読むだけにする。 起動のたびに設定ファイルの書換えを起こさず、イベントループ上で書込を行わないためである。": 1,
-    "マシン全体で作業中の委譲先の数を数え、上限に達した起動を空きが出るまで待たせる。 同時数を役割や担当ごとに分けて定めると合計を止める主体がなく、CPUが飽和して全操作の応答が遅れた （2026年11月15日の巡回で作業中のCodexセッションが39まで増え、hookの所要が6倍を超えた）。 このため起動経路そのものでエンジン・役割・起動ディレクトリを問わず合算する。 作業中の数は既存の状態ファイル（30秒周期のheartbeat付き）から求め、新しい常駐の監視は作らない。 子を持つ委譲元も自身が作業を続けていれば作業中に数える。 `atk agents wait`で子を待っている最中の委譲元（待機runの記録が実行中）と、子の起動の許可を待っている委譲元は、 子を待つだけとして数えない。 待つだけの親が枠を持つと子や孫を起動できずに全体が止まるためである。 上限の判定は起動の許可時点で行う。許可を待つ間は依頼元を数えないため、許可後に依頼元が待機へ入らず作業を続けると、 依頼元1件につき最大1件だけ一時的に上限を超える（2026年11月17日の統括の技術判断。起動を待たせたまま即時に返す方式は 識別子をバックエンドが起動時に払い出すため採らない）。": 1,
+    "マシン全体で作業中の委譲先の数を数え、上限に達した起動を空きが出るまで待たせる。 同時数を役割や担当ごとに分けて定めると合計を止める主体がなく、CPUが飽和して全操作の応答が遅れた （2026年11月15日の巡回で作業中のCodexセッションが39まで増え、hookの所要が6倍を超えた）。 このため起動経路そのものでエンジン・役割・起動ディレクトリを問わず合算する。 作業中の数は既存の状態ファイル（30秒周期のheartbeat付き）から求め、新しい常駐の監視は作らない。 子を持つ委譲元も自身が作業を続けていれば作業中に数える。 `atk agents wait`で子を待っている最中の委譲元（待機runの記録が実行中）と、子の起動の許可を待っている委譲元は、 子を待つだけとして数えない。 待つだけの親が枠を持つと子や孫を起動できずに全体が止まるためである。 上限の判定は起動の許可時点で行う。許可を待つ間は依頼元を数えないため、許可後に依頼元が待機へ入らず作業を続けると、 依頼元1件につき最大1件だけ一時的に上限を超える（2026年11月17日のオーケストレーターの技術判断。起動を待たせたまま即時に返す方式は 識別子をバックエンドが起動時に払い出すため採らない）。": 1,
     "待機が失われたものとして削除し、依頼順の先頭を塞がないようにする。": 1,
     "待機の全員が毎秒読むと、待つ起動の数だけ全rootの走査が重なる。": 1,
     "待機の継続を示す時刻を更新する。外から消された場合も依頼順を保てるよう、元の名前で書き直す。": 1,
@@ -499,7 +499,7 @@
     "「agent-toolkit/agent_toolkit/_agents_server/codex_resume_state.py：会話状態の生成先：2026年10月23日」にある。": 1,
     "保存済みCodex threadを現在の実行条件で再開する。": 1,
     "候補切替の間は失敗を公開せず、既存の監視から継続を一度だけ配送する。": 1,
-    "利用上限で終了した失敗と、移行済みAPIが受け付けなかった失敗だけを、代替の接続先での試行の対象と判定する。 統括担当は会話の中で接続を切り替えないため対象にしない。": 1,
+    "利用上限で終了した失敗と、移行済みAPIが受け付けなかった失敗だけを、代替の接続先での試行の対象と判定する。 オーケストレーターは会話の中で接続を切り替えないため対象にしない。": 1,
     "新しいturnを開始する前に、同じthreadを独立API認証の次候補へcold resumeする。": 1,
     "状態の生成先の観測根拠は`docs/development/audit-records.md`の": 1
   },
@@ -630,7 +630,7 @@
     "Codex接続先のusageを検証する。": 1,
     "公開結果とRPCの内部状態を比較する。": 1,
     "接続切替前の配送失敗は、理由を保留し続けず元の失敗結果を回収可能にする。": 1,
-    "統括担当は統括担当の使用順で起動し、利用上限などの失敗では会話の中で次の候補へ切り替えない。": 1,
+    "オーケストレーターはオーケストレーターの使用順で起動し、利用上限などの失敗では会話の中で次の候補へ切り替えない。": 1,
     "起動前の枯渇報告も、通知後の待機と同じ利用枠の種類で接続候補を選ぶ。": 1
   },
   "agent-toolkit/agent_toolkit/_agents_server/codex_providers.py": {
@@ -4210,10 +4210,10 @@
     "報告同期の間に同じ会話がfinishを保存しても、その要求ごとの結果を保持する。": 1,
     "子セッションが従う手順書の、plugin rootからの相対パス。": 1,
     "子セッションの目的文へ足す作業の始め方。起動単位の名前とスキルの実在を切り離す。": 1,
-    "子孫が残る間は実行を確定しない。監督の消失を検出する処理が、": 1,
+    "子孫が残る間は実行を確定しない。スーパーバイザーの消失を検出する処理が、": 1,
     "従来の申請読取処理はowner/executorをProcessIdentity(**value)で読むため、追加情報を同じobjectへ入れない。": 1,
     "独立WI投入の起動単位の名前。報告用UWIの`scope`、ロック、実行記録へ保存済みの値であり、同名のスキルは無い。": 1,
-    "監督が途中の集合を取得しないよう、全件を確認した後に同じロック内で保存する。": 1,
+    "スーパーバイザーが途中の集合を取得しないよう、全件を確認した後に同じロック内で保存する。": 1,
     "製品側の待機集合から独立受付を外すための所有移管票。": 1,
     "記録した同じ実行者へ停止を再試行してから確定する。": 1
   },
@@ -5551,7 +5551,7 @@
   "agent-toolkit/agent_toolkit/_hooks/antigravity_test.py": {
     "Antigravityの公開入力と応答形式、共通判定への接続を確かめる。": 1,
     "JSON文字列と展開済み引数を、共通判定の読み手へそろえる。": 1,
-    "統括の確保は、SessionStartの状態更新や古い状態の除去が失敗しても先に成立し、入れ子の会話へ奪われない。": 1,
+    "オーケストレーターの確保は、SessionStartの状態更新や古い状態の除去が失敗しても先に成立し、入れ子の会話へ奪われない。": 1,
     "配布のatk-hook antigravity Eventと同じ引数で応答を得る。": 1
   },
   "agent-toolkit/agent_toolkit/_hooks/antigravity_transcript_test.py": {
@@ -5566,7 +5566,7 @@
   "agent-toolkit/agent_toolkit/_hooks/background_tasks.py": {
     "Claude Code agent-toolkit: バックグラウンドタスクと非同期待機の追跡から、セッションが構造的に継続中かを判定する。 Claude CodeのStop入力に完全に有効な`background_tasks`一覧が含まれる場合は、現在のtask申告から実行中のtaskを確定する。 フィールドが無い旧ホスト、無効な申告およびCodexでは、transcript JSONLから復元した判定へフォールバックする。 本モジュールは構造的な継続判定（`is_pending_async_work`）を提供する。 完了文言・質問・待機語など言語面の判定はLLM側（スキル本体の起動方針節）へ委譲する。 transcript上のbackground task起動の検出条件は次の4種を統合して扱う。 - `toolUseResult.status == \"async_launched\"`、または対応するAgent・Taskの`tool_result`本文に `_AGENT_ASYNC_LAUNCH_MARKER`を含み、同期完了statusでない（背景Agent初回起動） - `toolUseResult.backgroundTaskId`が文字列として存在する（背景Bash起動） - `tool_result`ブロックの`tool_use_id`がSendMessage呼び出し由来かつ、`toolUseResult.resumedAgentId`が 文字列で存在するか、text本文に`_SENDMESSAGE_BG_RESUME_MARKER`を含む （SendMessageによるサブエージェント背景再開） - 非sidechainのMCP tool_useに対応するtool_result本文がホストのMCP移行通知の形で始まる （MCPバックグラウンドタスク。形は`_MCP_BACKGROUND_NOTICE_RE`） SendMessage背景再開は前2者と異なり`toolUseResult`側に起動状態を示すstatusを持たないため、 SendMessage呼び出し由来のtool_resultへ限定したうえで`resumedAgentId`の有無で識別する。 このフィールドを持たない旧形式に限りテキストマーカー判定へフォールバックする。 完了集合は`<task-notification>`による完了通知、最上位transcriptの `queue-operation`に含まれる完了通知およびTaskStopの停止成功結果から構成する。 停止成功は`toolUseResult`が文字列の`task_id`と`_TASK_STOP_SUCCESS_PREFIX`で始まる`message`を持ち、 対応する`tool_result`の`is_error`が真でない場合に限る。 走査範囲は呼び出し元に応じて切り替え、メインのStop判定では非sidechainに限定し、 SubagentStop判定ではsidechainを含める。 `<task-notification>`要素に`<tool-use-id>`が含まれない通知形式では、 `<task-id>`要素とagentId→tool_use_id集合マップ（`_collect_task_id_tool_use_ids`）による フォールバック解決を行う。両者で解決できない通知のうち、対応するassistant側`tool_use`の `name`が`\"Monitor\"`と突合できたもの（`_collect_monitor_task_ids`）は追跡対象外の既知通知として ログへ記録せず無視する。それ以外で解決できない通知は`task_notification_unresolved`として常時ログへ明示出力し、 通知形式が変わって完了を解決できず、起動済みのタスクが未完了として残り続ける事象を検出できるようにする。 本モジュールへ判定不能時に終了を拒否する関数を追加する場合は次の2点を守る。 完了の判定には複数キーによるフォールバック解決を使い、どのキーでも解決できない通知または停止結果は 永続ログへ明示出力して未解決状態を可視化する（起動時に記録した全background taskが 完了通知または停止成功結果のいずれかで完了集合へ解決できることを不変条件として維持する）。 判定は`launched - completed`の残りが空でないことで行う （起動集合だけで判定すると完了通知を受け取った後も真を返し続け、以後のターンが状態を述べただけで終わっても全て判定を通過する）。 判定根拠の常時ログは`stop_session.append_stop_log`へ書き、詳細stderr出力（`_emit_debug`）は 環境変数`AGENT_TOOLKIT_STOP_GATE_DEBUG`が真値の場合のみ発火するDEBUG相当 （last_tool・launched・pending・pending_ids・payload task件数・判定源）で、原因を特定する用途に限定する。": 1,
     "Code ModeのBashを圧縮だけの待機として観測し、TaskStopの所有記録とは分ける。": 1,
-    "Stop入力のtranscriptパスを正規化し、入力と保存状態から非同期待機を判定する。 Codexの入力では常に偽を返す。Codexの最上位には背景の完了通知で同じ会話を再開する待機が無く、 待機を理由に終了を許すと対話の統括が入力待ちで止まるためである（結果は同じターンの中で回収する）。": 1,
+    "Stop入力のtranscriptパスを正規化し、入力と保存状態から非同期待機を判定する。 Codexの入力では常に偽を返す。Codexの最上位には背景の完了通知で同じ会話を再開する待機が無く、 待機を理由に終了を許すと対話のオーケストレーターが入力待ちで止まるためである（結果は同じターンの中で回収する）。": 1,
     "`is_pending_async_work`が継続の根拠とする非同期対象を、識別子の集合で返す。 根拠の採否は`is_pending_async_work`と同じとし、agents_serverの未回収結果だけはセッション全体の 状態に属して起動の位置を持たないため含めない。識別子は起動`tool_use_id`、背景Bashの`backgroundTaskId`、 背景Agentの`agentId`、MCPのタスクIDおよびStop入力の`background_tasks`の`id`の混在とし、 `async_launch_offsets`で起動の位置へ対応付ける。": 1,
     "公開Bashのデフォルト値。取消時のPostが届かなくても、実行期限の5秒後に圧縮候補から外す。": 1,
     "待機の状態を`complete`・`pending`・`pending-background`（実行中のバックグラウンドタスクあり）で返す。 以下のいずれかの場合に真を返す。 - 直前アシスタントターンの最後のtool_useが非同期待機系（`Agent`・`ScheduleWakeup`・ `CronCreate`・`Monitor`、または`Bash`かつ`input.run_in_background == true`） - 未完了のbackground task（Agent・Bash・SendMessage背景再開・MCP）が存在する - 最上位transcriptのキューへ投入され、モデルへまだ配送されていない完了通知が存在する - 呼出主体がまだ回収していないagents_serverの終了時の結果がセッション状態に存在する Stop入力の`background_tasks`に有効な非`teammate` taskがあれば、無効な要素の混在に かかわらず真を返す。個別taskの`status`その他の任意フィールドは判定に使わない。 `background_tasks`がlistで全要素が有効な場合は空listと`teammate`だけの一覧も現在状態の 権威ある申告とし、この入力が申告する背景Agent、背景BashおよびSendMessage背景再開の transcript由来残差を根拠にしない。MCPツールのバックグラウンドタスクへの移行はStop入力へ現れないため、 transcriptから復元した残差を独立した根拠とする。フィールド欠落、listでない入力、 無効な要素を含むlistおよびCodexでは、transcriptから復元した全種別の判定を代替入力として用いる。 直前の非同期待機系tool_useと有効な非`teammate` taskは、一覧の権威性にかかわらず独立した根拠とする。 transcript由来の後者はtranscript全体を走査して判定する。 起動集合は非sidechainの`type==\"user\"`エントリのうち、次のいずれかを持つものから抽出する。 - `toolUseResult.status == \"async_launched\"`、または対応するAgent・Taskの`tool_result`本文に `_AGENT_ASYNC_LAUNCH_MARKER`を含み、同期完了statusでない（背景Agent起動） - `toolUseResult.backgroundTaskId`が文字列として存在する（背景Bash起動） - `message.content`内の`tool_result`ブロックの`tool_use_id`がSendMessage呼び出し由来かつ、 `toolUseResult.resumedAgentId`が文字列で存在するか、text本文に `_SENDMESSAGE_BG_RESUME_MARKER`を含む（SendMessageによるサブエージェント背景再開） - 非sidechainのMCP tool_useに対応するuser tool_result本文がホストのMCP移行通知の形で始まる （MCPバックグラウンドタスク） 完了集合は後続エントリの`<task-notification>`要素、最上位transcriptの `queue-operation`に含まれる完了通知およびTaskStopの停止成功結果から構成する。 停止成功結果は`toolUseResult.task_id`を背景Bashの`backgroundTaskId`対応表または agentId→tool_use_id集合マップで解決する。 完了通知エントリは次の3形式が併存する。 - 旧形式: 非sidechainの`type==\"user\"`エントリのtext content内に含まれる`<task-notification>`要素 - 新形式: `type==\"attachment\"`かつ`attachment.commandMode==\"task-notification\"`のエントリの `attachment.prompt`文字列に含まれる`<task-notification>`要素（Claude Code 2.1系以降） - 多段委譲形式: `type==\"queue-operation\"`かつ`operation`が`enqueue`または`remove`のエントリの `content`文字列に含まれる`<task-notification>`要素 `<task-notification>`要素に`<tool-use-id>`が含まれない場合は`<task-id>`要素と agentId→tool_use_id集合マップによるフォールバック解決を試み、それでも解決できない通知は `task_notification_unresolved`として常時ログへ明示出力する。 停止成功結果を同じ2つのキーで解決できない場合も同形式で常時ログへ明示出力する。 起動集合から完了集合を差し引いて1件以上残れば「未完了background taskあり」と判断する。 `transcript_path`が与えられた最上位Stop判定では、同じstemの`subagents`配下にある `agent-*.jsonl`をmetadataの親子関係で直接の子に限定して読み、サブエージェント記録から孫Agent起動と task-id対応表を起動集合へ加える。サブエージェント記録の不在・破損・無関係なmetadataは無視する。 この追加走査は非sidechainの最上位Stop判定だけで行い、SubagentStopの走査範囲は拡張しない。 この処理は非sidechainエントリだけを走査する。 transcriptを読み取れない異常系ではtranscript由来の根拠を偽とし、 Stop入力とセッション状態の根拠は独立に判定する。 `session_id`は常時ログ（`append_stop_log`）の宛先ファイル特定にのみ使う。 `session_state`は省略できない。省くとagents_serverの未回収の終了結果を根拠にした待機を判定できず、 呼び出し元ごとの付け忘れが待機中のセッションの誤判定になるため、状態を持たない呼び出しは`None`を明示する。": 1,
@@ -6109,8 +6109,8 @@
     "作業の始め方は目的文が示し、SessionStartは起動を差し込まずに終了契約の所在だけを示す。": 1,
     "圧縮後は作業契約の通知も同じ本文へ加わるため、契約の有無と長さを変えても上限へ収まることを確かめる。": 1,
     "完了報告の手順書の所在は本番の定義から取り、plugin rootの違いに依らないよう相対部分で照合する。": 1,
-    "常駐の統括には、移した手順書の「結果と終了」を終了契約として示す。": 1,
-    "統括が起動した入れ子のCLIは起動入力と環境印を継承するが、会話IDが統括と異なるため自律モードを立てない。": 1,
+    "常駐のオーケストレーターには、移した手順書の「結果と終了」を終了契約として示す。": 1,
+    "オーケストレーターが起動した入れ子のCLIは起動入力と環境印を継承するが、会話IDがオーケストレーターと異なるため自律モードを立てない。": 1,
     "自律モードの状態は起動入力が作業`process-wi`を名指しした最上位のセッションでだけ立てる。 圧縮後のSessionStartでは再び設定しない。エージェントによる入口の起動から立てないことは、 PostToolUseの試験（`posttooluse_process_wi_test.py`）が確かめる。": 1,
     "過去の実行のUWIの照会は開始前の契約であり、終了契約の案内に含めない。": 1
   },
@@ -6122,7 +6122,7 @@
     "Claude委譲先とCodexへメイン自身の記録取得の通知を配送しない。": 1,
     "rules_contextの契約テスト。": 1,
     "委譲先へは圧縮の後だけ、起動の本文の原本と役割文書の読み直しを1行で求める。メインへは渡さない。 委譲先は`agents_server`の環境変数か、組み込みの委譲機能の子が入力に持つ`agent_id`で判定する。 委譲先の起動時は起動の本文かSubagentStartが入口を届けるため、案内を重ねない。": 1,
-    "統括の確保は、source検証や以後のSessionStart処理が例外で失敗しても成立し、後から始まる入れ子の会話は統括にならない。": 1
+    "オーケストレーターの確保は、source検証や以後のSessionStart処理が例外で失敗しても成立し、後から始まる入れ子の会話はオーケストレーターにならない。": 1
   },
   "agent-toolkit/agent_toolkit/_hooks/run_skill_report_gate.py": {
     "run-skillの起動元が渡す実行識別子の環境変数。": 1

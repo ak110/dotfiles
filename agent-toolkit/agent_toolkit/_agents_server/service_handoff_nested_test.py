@@ -93,7 +93,12 @@ async def test_an_outer_handoff_does_not_change_the_lane_that_collects_two_child
     source, _ = conversation(predecessor.session_id)
     following, _ = conversation(successor.session_id)
     inner, writer = conversation(lane.session_id)
-    launches = {"統括": (outer, predecessor), "レーン": (source, lane), "最初": (inner, first), "二番目": (inner, second)}
+    launches = {
+        "オーケストレーター": (outer, predecessor),
+        "レーン": (source, lane),
+        "最初": (inner, first),
+        "二番目": (inner, second),
+    }
 
     async def start_explore(manager, prompt, cwd, *, label=None, model_type=None):
         body, _notice = delegated_session.split_own_contract_notice(prompt)

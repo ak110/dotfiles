@@ -319,7 +319,7 @@ def collect(
     )
     report.freshness["sessions"] = "live_projection" if assigned.complete else "partial"
     if not assigned.complete:
-        report.unknown("sessions", "現在の統括・稼働・受領記録を照合できない")
+        report.unknown("sessions", "現在のオーケストレーター・稼働・受領記録を照合できない")
     report.priority_publications, unreadable = progress_findings.priority_publications(progress, assigned, selection_files)
     for path in unreadable:
         report.unknown("priority_publication", f"先行群の選定原本を確認する: {path}")

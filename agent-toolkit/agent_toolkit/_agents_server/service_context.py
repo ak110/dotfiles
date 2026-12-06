@@ -245,7 +245,7 @@ class ServiceManagers:
         """`transfer_ownership`で引き取った子が終わるまで、引き取った会話を回収しない。  pyfltr: allow-comment
 
         引き取った子の状態は物理的な親（前任）の会話の管理に残り、引き取った会話の管理には入らない。
-        2026-12-04に、稼働中の子を引き取った統括の会話が回収され、MCPからの追送が失敗し続けた。
+        2026-12-04に、稼働中の子を引き取ったオーケストレーターの会話が回収され、MCPからの追送が失敗し続けた。
         """
         for row in await run_file_operation(ownership.children, owner, self._state_root):
             origin = self.conversations.get(row.physical_parent)

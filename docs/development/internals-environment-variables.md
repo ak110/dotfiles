@@ -40,15 +40,15 @@
   この変数を渡さない転送側からの接続では委譲元のCLIのバージョンが分からないため、明示された委譲元の起動部分か委譲元での実行結果を使うよう案内する。
   その結果を得られない場合は合否を確定せず、委譲元へ同じ原稿と引数で再実行する操作を返すよう案内する。
   検証用の起動が本来の名前空間へ開発用の配布物の世代を公開する原因は、別のAWIで扱う。
-- `AGENT_TOOLKIT_PROCESS_LOOP_MCP_ROOT`: 通常のClaude統括を起動する時点で確認した公開済み配布物の絶対パス。
-  通常のClaude統括のMCPと対象の管理操作は、実会話IDが統括の会話IDと一致する時に通常の管理領域の受付世代を優先する。
+- `AGENT_TOOLKIT_PROCESS_LOOP_MCP_ROOT`: 通常のClaudeのオーケストレーターを起動する時点で確認した公開済み配布物の絶対パス。
+  通常のClaudeのオーケストレーターのMCPと対象の管理操作は、実会話IDがオーケストレーターの会話IDと一致する時に通常の管理領域の受付世代を優先する。
   受付世代がない場合に限り、この配布物を接続候補にする。
   対象の管理操作は `atk agents` の `list`、`show`、`wait`、`start`、`send-message`、`kill`、`stop` の実行に限る。
   `notify` や `--help`・`-h`・`--schema` を指定した表示では、この配布先を選択しない。
   明示隔離と更新用の起動経路は変えない。
-- `AGENT_TOOLKIT_PROCESS_LOOP_CONTROL_ROOT`: 状態ホームを移した統括に、移行前の巡回制御ファイルを読むためランチャーが渡す絶対パス。
-- `AGENT_TOOLKIT_PROCESS_LOOP_MIGRATION`: 状態ホームを移した統括に、旧側の受付と操作対象の旧レーンを識別するためランチャーが渡す内部値。
-  MCP転送は移行の予約と再開した統括の会話が一致した場合に、対象の旧レーンへの `show`・`send_message`・`kill` だけを旧側へ転送する。
+- `AGENT_TOOLKIT_PROCESS_LOOP_CONTROL_ROOT`: 状態ホームを移したオーケストレーターに、移行前の巡回制御ファイルを読むためランチャーが渡す絶対パス。
+- `AGENT_TOOLKIT_PROCESS_LOOP_MIGRATION`: 状態ホームを移したオーケストレーターに、旧側の受付と操作対象の旧レーンを識別するためランチャーが渡す内部値。
+  MCP転送は移行の予約と再開したオーケストレーターの会話が一致した場合に、対象の旧レーンへの `show`・`send_message`・`kill` だけを旧側へ転送する。
 - `AGENT_TOOLKIT_PROCESS_LOOP_ACTIVE_MIGRATION_HOME`: 移行に成功したランチャーが同じ稼働中の次回起動で使う移行先の状態ホーム。
 - `AGENT_TOOLKIT_PROCESS_LOOP_INSTRUCTION`: 常駐実行がセッション起動時に渡す追加指示の本文。
   `rules_context`が委譲先を除くメインセッション開始時のコンテキストへ配置する。
@@ -87,11 +87,11 @@ Claude Code公式の`CLAUDE_CODE_EXPERIMENTAL_CODE_MODE`は対応する対話タ
 Agent SDKを使う`claude_options.py`は接続環境と親設定を合成した後に`0`を指定し、通常起動の`1`をSDKへ継承しない。
 Claude Codeはユーザー設定（`~/.claude/settings.json`）の`env`をプロセスの環境変数より優先する（2026年12月1日、2.1.333で観測）。
 このため起動ごとに変える値はプロセスの環境変数ではなく`--settings`の`env`で渡す。
-ラッパー（`pytools/agent_launcher.py`）と巡回の統括・可用性判定・`atk run-skill`の起動では、`_atk/claude_code_mode.py`の`settings_env`で`claude_code_mode`の値を渡す。
+ラッパー（`pytools/agent_launcher.py`）と巡回のオーケストレーター・可用性判定・`atk run-skill`の起動では、`_atk/claude_code_mode.py`の`settings_env`で`claude_code_mode`の値を渡す。
 起動ごとの層を持たない素の`claude`のために、`claude_code_mode`の保存時とメインのSessionStartで、ユーザー設定に同じキーがあれば値をそろえる。
 
 会話内パネルのeffort操作は、`$.session.id()`の実会話IDを`process.run`の`CLAUDE_CODE_SESSION_ID`へ渡す。
 `effort_requests.py`の既存の呼び出し元セッション・直接の親の判定を使い、対象担当のIDを呼び出し元として渡さない。
 
-Antigravity・OpenCodeの委譲先とAntigravityの統括を起動する時は、親の会話環境を除去した後に`AI_AGENT=1`を設定する。
+Antigravity・OpenCodeの委譲先とAntigravityのオーケストレーターを起動する時は、親の会話環境を除去した後に`AI_AGENT=1`を設定する。
 親のホスト名は継承せず、端末上でもエージェント実行と判断できるようにする。

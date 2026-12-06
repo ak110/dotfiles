@@ -89,7 +89,10 @@ _TASK_MODEL_TYPES = launch_prompts.TASK_MODEL_TYPES
 
 _TASK_DOCUMENT_SUFFIX = task_documents.TASK_DOCUMENT_SUFFIX
 LEGACY_PUBLICATION_ROLE = "session-termination"
-"""移行前の公開担当の役割名。統括や保存済みの依頼文が渡す名前とパスを`publication`へ解決する。  pyfltr: allow-comment"""
+"""移行前の公開担当の役割名。  pyfltr: allow-comment
+
+オーケストレーターや保存済みの依頼文が渡す名前とパスを`publication`へ解決する。
+"""
 PUBLICATION_ROLE = "publication"
 _LEGACY_PUBLICATION_DOCUMENT = f"{LEGACY_PUBLICATION_ROLE}{_TASK_DOCUMENT_SUFFIX}"
 _PUBLICATION_DOCUMENT = f"{PUBLICATION_ROLE}{_TASK_DOCUMENT_SUFFIX}"

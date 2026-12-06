@@ -1,8 +1,8 @@
-"""監督が起動する子プロセス（atkの操作と待機）の環境。  pyfltr: allow-comment
+"""スーパーバイザーが起動する子プロセス（atkの操作と待機）の環境。  pyfltr: allow-comment
 
 atkを子で呼ぶ部品はここだけに置く。
 
-atkの操作は監督と同じ配布物のコードで動かす。統括と担当の起動・送信・待機・WIの着手は監督の会話ID
+atkの操作はスーパーバイザーと同じ配布物のコードで動かす。オーケストレーターと担当の起動・送信・待機・WIの着手はスーパーバイザーの会話ID
 （`supervisor_id`）を呼出元の会話として渡し、agents_serverのルートとWIのリースの所有者を1つにそろえる。
 """
 
@@ -28,7 +28,7 @@ KILL_SECONDS = 300
 
 
 def environment(session_id: str | None) -> dict[str, str]:
-    # 起動した端末の会話・委譲の印を子へ漏らさず、呼出元の会話は監督の会話IDにする。  # pyfltr: allow-comment
+    # 起動した端末の会話・委譲の印を子へ漏らさず、呼出元の会話はスーパーバイザーの会話IDにする。  # pyfltr: allow-comment
     env = plugin_environment.direct_environment(PLUGIN_ROOT, orchestrator.child_env())
     if session_id:
         env[SESSION_ENV] = session_id

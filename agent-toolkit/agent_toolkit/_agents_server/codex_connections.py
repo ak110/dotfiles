@@ -330,7 +330,7 @@ class CodexConnectionsMixin:
     def _provider_failure(session: SessionState, error: Any = None) -> bool:
         """利用上限で終了した失敗と、移行済みAPIが受け付けなかった失敗だけを、代替の接続先での試行の対象と判定する。
 
-        統括担当は会話の中で接続を切り替えないため対象にしない。
+        オーケストレーターは会話の中で接続を切り替えないため対象にしない。
         """
         if not session.codex_model_provider or not session.turn_completed or session.turn_start_ambiguous:
             return False

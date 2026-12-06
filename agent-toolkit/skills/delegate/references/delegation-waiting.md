@@ -130,7 +130,7 @@ MCPサーバーの再起動後と、`show`が`ownership: owner_lost`を示した
 - 別の世代やプロセスが所有する対象を処置する前に、委譲先の成果（引き継ぎ記録、結果ファイル、差分）を保全し、自身のMCPの接続先（`list`の`queried_server_instance`、`server_generations`の`queried: true`）を止めない。
 - 追送の`reply_ambiguous`と応答の喪失は再送せず、本書「追送の配送が未確定の場合」で確かめる。
   `kill`の応答が不明なら`atk agents wait`で対象turnを確かめる。
-  統括は未配送と成否不明の宛先を進捗点検に残す。
+  オーケストレーターは未配送と成否不明の宛先を進捗点検に残す。
 - MCPの接続だけが失われた間は、`atk agents`の`start`・`send-message`・`kill`・`stop`で続ける。
 
 ## 終了コードと呼び出しの失敗

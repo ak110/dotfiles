@@ -1,6 +1,6 @@
 import {decorateWiReferences} from "./wi_reference.js";
 
-// セッション画面と統括画面が共有する、記録の1件（発話・操作）の描画。  // pyfltr: allow-comment
+// セッション画面とprocess-loop画面が共有する、記録の1件（発話・操作）の描画。  // pyfltr: allow-comment
 const KIND_LABELS = {
   user: "ユーザー",
   developer: "開発者",

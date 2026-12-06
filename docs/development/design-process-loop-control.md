@@ -4,10 +4,10 @@
 
 ## process-loopの停止
 
-`atk wi process-loop stop`は、監督（`atk wi process-loop run`）に統括のturnの区切りで止まるよう求める。
-担当とWIのリースは残り、次の`run`の統括が読み直して続ける。
-レーンの打ち切りなど処理の途中の変更は、`/intervene`から`atk wi process-loop tell`で統括に頼む。
-設計は[LLM統括への作り直し](design-process-loop-llm-orchestrator.md)にある。
+`atk wi process-loop stop`は、スーパーバイザー（`atk wi process-loop run`）にオーケストレーターのturnの区切りで止まるよう求める。
+担当とWIのリースは残り、次の`run`のオーケストレーターが読み直して続ける。
+レーンの打ち切りなど処理の途中の変更は、`/intervene`から`atk wi process-loop tell`でオーケストレーターに頼む。
+設計は[LLMのオーケストレーターへの作り直し](design-process-loop-llm-orchestrator.md)にある。
 
 ## 起動形の比較
 

@@ -647,7 +647,7 @@ def test_wait_frontloads_finished_and_handoff_sessions_among_many_long_results(
 ) -> None:
     """17件の終了と長い本文でも、先頭で終了・後任起動が必要・起動済みの担当を区別できる。  pyfltr: allow-comment
 
-    2026-11-29、22KBの待機出力の冒頭だけを読んだ統括が、11本のレーンの失敗に約10分気付かなかった。
+    2026-11-29、22KBの待機出力の冒頭だけを読んだオーケストレーターが、11本のレーンの失敗に約10分気付かなかった。
     """
     body = tmp_path / "body.md"
     body.write_text("長い本文" * wait_summary.BODY_BUDGET_BYTES, encoding="utf-8")

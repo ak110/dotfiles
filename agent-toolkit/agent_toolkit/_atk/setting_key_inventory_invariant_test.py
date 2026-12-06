@@ -12,7 +12,7 @@ _SETTING_USES = {
     "review_fast_model": (_MODEL_CONSUMER, "短いレビューの応答時間を短くする"),
     "chores_model": (_MODEL_CONSUMER, "定型処理に使うモデルの費用を変える"),
     "chores_fast_model": (_MODEL_CONSUMER, "短い定型処理で応答時間を短くする"),
-    "orchestrate_model": (_MODEL_CONSUMER, "統括とrun-skillに合うモデルを選ぶ"),
+    "orchestrate_model": (_MODEL_CONSUMER, "オーケストレーターとrun-skillに合うモデルを選ぶ"),
     "write_model": (_MODEL_CONSUMER, "執筆に使うモデルを選ぶ"),
     "codex_fast_mode": ("codex_instructionsのservice_tier", "速い応答に追加料金を許す"),
     "claude_auto_reset": ("config_usageの手動リセット推奨", "登録在庫と対象枠を確認して手動操作の案内を出す"),

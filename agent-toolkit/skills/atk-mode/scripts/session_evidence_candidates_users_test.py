@@ -14,7 +14,7 @@ from agent_toolkit._testing.session_evidence_support import timeline_event
 
 
 def _legacy_loop_goal() -> str:
-    """撤去した旧統括が起動時に渡した目的文。過去の記録を判別できることを確かめる。  pyfltr: allow-comment"""
+    """撤去した旧オーケストレーターが起動時に渡した目的文。過去の記録を判別できることを確かめる。  pyfltr: allow-comment"""
     return automated_prompt.wrap(
         skill_modes.entry_launch("process-loop", free_text=False),
         source=automated_prompt.SOURCE_PROCESS_LOOP,

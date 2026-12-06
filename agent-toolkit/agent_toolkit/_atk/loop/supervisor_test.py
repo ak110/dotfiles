@@ -1,4 +1,7 @@
-"""監督が統括を起こし、交代させ、止まる振る舞い。外部（agents_server）は偽物の操作で置き換える。  pyfltr: allow-comment"""
+"""スーパーバイザーがオーケストレーターを起こし、交代させ、止まる振る舞い。  pyfltr: allow-comment
+
+外部（agents_server）は偽物の操作で置き換える。
+"""
 
 from __future__ import annotations
 
@@ -16,7 +19,7 @@ NOW = 1_800_000_000.0
 
 
 class Crash(Exception):
-    """監督のプロセスがこの時点でkill -9された。  pyfltr: allow-comment"""
+    """スーパーバイザーのプロセスがこの時点でkill -9された。  pyfltr: allow-comment"""
 
 
 class FakeOps:
@@ -110,14 +113,14 @@ def test_worker_end_reaches_the_orchestrator_once_after_its_turn(tmp_path: pathl
     supervisor, orchestrator = _started(tmp_path, ops)
     ops.end("worker-a")
     supervisor.step(NOW + 5, "gen-1")
-    assert not ops.sent, "統括のturnの実行中は送らない"
+    assert not ops.sent, "オーケストレーターのturnの実行中は送らない"
 
     ops.status[orchestrator] = "completed"
     ops.end(orchestrator)
     supervisor.step(NOW + 10, "gen-1")
     assert len(ops.sent) == 1
     assert "worker-a" in ops.sent[0][1]
-    assert orchestrator not in ops.sent[0][1], "統括自身のturn終了は伝言にしない"
+    assert orchestrator not in ops.sent[0][1], "オーケストレーター自身のturn終了は伝言にしない"
 
     ops.status[orchestrator] = "completed"
     supervisor.step(NOW + 20, "gen-1")
@@ -136,7 +139,7 @@ def test_a_restarted_supervisor_neither_loses_nor_repeats(tmp_path: pathlib.Path
     again.step(NOW + 20, "gen-1")
     assert [text.count("担当 worker-") for _, text in ops.sent] == [1, 1]
     assert "worker-b" in ops.sent[1][1]
-    assert ops.started == ["orchestrator:0"], "起動し直しで統括を二重に起動しない"
+    assert ops.started == ["orchestrator:0"], "起動し直しでオーケストレーターを二重に起動しない"
 
 
 def test_a_failed_send_is_retried(tmp_path: pathlib.Path, ops: FakeOps) -> None:
@@ -260,7 +263,7 @@ def test_an_undeliverable_message_goes_to_the_successor(tmp_path: pathlib.Path, 
     ops.status[orchestrator] = "completed"
     ops.replies = [reply]
     supervisor.step(NOW + 10, "gen-1")
-    assert not ops.sent and ops.stopped == [orchestrator], "届かない統括は交代させる"
+    assert not ops.sent and ops.stopped == [orchestrator], "届かないオーケストレーターは交代させる"
 
     successor = supervisor.state.orchestrator
     assert successor not in (None, orchestrator)
@@ -288,7 +291,7 @@ def test_a_crash_after_delivery_repeats_items_with_the_same_ids(tmp_path: pathli
     ops.status[orchestrator] = "completed"
     _restarted(tmp_path, ops, NOW + 20)
     first, second = (_ids(text) for _, text in ops.sent)
-    assert first == second == ["end-1", "msg-1"], "失わず、重複は同じIDで届くので統括が無視できる"
+    assert first == second == ["end-1", "msg-1"], "失わず、重複は同じIDで届くのでオーケストレーターが無視できる"
 
 
 def test_a_crash_before_moving_the_inbox_file_keeps_one_item(

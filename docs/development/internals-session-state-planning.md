@@ -42,6 +42,6 @@ run-skillが保持する元の実行入力・会話・時間予算は、[共有�
   通常状態ファイルと同様の保持期限および`clear`のタイミングで消去される
 - `session_title_kind`: PostToolUse(Skill)、およびスキルの手動起動を受け取ったUserPromptSubmitが記録する命名用の種別（`process-wi`、`single-lane`、`all-repos`）。
   UserPromptSubmitのコマンドhookがセッション名を選択する際に参照する。
-  process-loopの環境識別印と会話IDが一致している場合は、記録された種別を問わず、計画名を連結しない統括名`process-loop`（`--once`の単回起動では`process-loop --once`）を使う。
-  それ以外で種別が`all-repos`の場合は、計画名を連結しない統括名`process-wi all-repos`を使う。
+  process-loopの環境識別印と会話IDが一致している場合は、記録された種別を問わず、計画名を連結しないオーケストレーターの名前`process-loop`（`--once`の単回起動では`process-loop --once`）を使う。
+  それ以外で種別が`all-repos`の場合は、計画名を連結しないオーケストレーターの名前`process-wi all-repos`を使う。
   生存期間は通常状態ファイルと同一とする

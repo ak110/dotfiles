@@ -24,7 +24,7 @@ _PER_GENERATION = 130
 
 
 def _write_orchestrators(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, *, running: bool) -> list[str]:
-    """3世代の統括の記録（各世代130往復）を作り、全発話を古い順に返す。  pyfltr: allow-comment"""
+    """3世代のオーケストレーターの記録（各世代130往復）を作り、全発話を古い順に返す。  pyfltr: allow-comment"""
     state_root = tmp_path / "state" / "agent-toolkit"
     monkeypatch.setattr(state_paths, "state_dir", lambda: state_root)
     supervisor = state_root / "process-loop" / "supervisor"
@@ -85,7 +85,7 @@ async def test_transcript_opens_at_newest_and_loads_older_pages_upward(
         await expect(newest).to_be_in_viewport()
         assert await events.count() < len(texts)
         await expect(page.locator("#process-loop-stopped")).to_be_hidden()
-        await expect(page.locator(".screen:not([hidden]) nav.app-nav a[aria-current='page']")).to_have_text("統括")
+        await expect(page.locator(".screen:not([hidden]) nav.app-nav a[aria-current='page']")).to_have_text("process-loop")
 
         anchor = events.first
         anchor_text = await anchor.locator(".markdown-body, pre").first.inner_text()
@@ -144,7 +144,7 @@ async def test_utterances_arriving_after_an_empty_screen_can_be_read_to_the_firs
     async with _serve(_app(tmp_path), browser) as (_context, page, port):
         await page.clock.install()
         await page.goto(f"http://127.0.0.1:{port}/process-loop")
-        await expect(page.locator("#process-loop-transcript")).to_contain_text("統括の発話はまだありません。")
+        await expect(page.locator("#process-loop-transcript")).to_contain_text("オーケストレーターの発話はまだありません。")
         state.write_text(saved, encoding="utf-8")
         await page.clock.fast_forward(11_000)
         events = page.locator("#process-loop-transcript > .event")
@@ -165,10 +165,10 @@ async def test_stopped_supervisor_shows_start_command(
     expect = playwright.async_api.expect
     async with _serve(_app(tmp_path), browser) as (_context, page, port):
         await page.goto(f"http://127.0.0.1:{port}/")
-        await page.locator("nav.app-nav").get_by_role("link", name="統括").click()
+        await page.locator("nav.app-nav").get_by_role("link", name="process-loop").click()
         assert page.url == f"http://127.0.0.1:{port}/process-loop"
         await expect(page.locator("#process-loop-transcript > .event").filter(has_text=texts[-1])).to_be_in_viewport()
         stopped = page.locator("#process-loop-stopped")
         await expect(stopped).to_be_visible()
         await expect(stopped.locator("code")).to_have_text("atk wi process-loop run")
-        assert await page.title() == "統括 - atk serve"
+        assert await page.title() == "process-loop - atk serve"

@@ -123,7 +123,7 @@ def _wait_receipt(identifier: str) -> dict[str, Any]:
             if not owner.exists():
                 return value
         time.sleep(0.02)
-    return pytest.fail(f"独立監督が終了しなかった: {submit.show(identifier)}")
+    return pytest.fail(f"独立したスーパーバイザーが終了しなかった: {submit.show(identifier)}")
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIXのshebangと独立セッションの実境界を確認する")

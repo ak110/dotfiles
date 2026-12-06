@@ -15,8 +15,8 @@ description: >
 CIが成功した`develop`のcommitを起点に`release/<名前>`を作り、採番のcommitはそのbranchだけに積み、PRは`release/<名前>`から`master`へ出す。
 公開範囲はユーザーの明示の指示に従う。
 対象は`agent-toolkit:atk-mode`の作業`process-wi`と、`operate-ak110-projects`「リリース運用」の恒常的な認可か明示の指定で公開まで担当する協調モードである。
-統括はprocess-wiを進めるメインを指し、公開を委譲する時は公開担当に本書の工程1から8を割り当てる。
-process-loop（`atk wi process-loop run`）では、統括が公開担当を起動する。
+オーケストレーターはprocess-wiを進めるメインを指し、公開を委譲する時は公開担当に本書の工程1から8を割り当てる。
+process-loop（`atk wi process-loop run`）では、オーケストレーターが公開担当を起動する。
 branchの設計と便の時刻の根拠は`docs/development/design-release-branches.md`にある。
 
 ## 便
@@ -29,11 +29,11 @@ branchの設計と便の時刻の根拠は`docs/development/design-release-branc
 | 緊急便 | 判定した時刻 | 進行に支障が出る不具合の修正を含み、push CIが成功した`develop`の最新のcommit |
 
 時刻はホストのローカル時刻とし、深夜の便は置かない。
-process-loopの統括は、監督が締切を過ぎたと知らせた後、未反映の変更がある時に便の公開を始める。
+process-loopのオーケストレーターは、スーパーバイザーが締切を過ぎたと知らせた後、未反映の変更がある時に便の公開を始める。
 優先区分がurgentのWIが`master`へ未反映の時は、便を待たず緊急便を始める。
 緊急便は、そのWI本文で進行に支障が出る不具合の修正だと確かめた時だけ進める。
 進行中の緊急便があれば重ねない。
-統括の居ない協調モードでは、公開担当が締切の時刻か緊急便の要否を確かめた時に工程1から始める。
+オーケストレーターの居ない協調モードでは、公開担当が締切の時刻か緊急便の要否を確かめた時に工程1から始める。
 
 ## 前提: statuslineのバージョン
 

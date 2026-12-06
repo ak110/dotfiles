@@ -133,7 +133,7 @@ daemonへの更新を反映する手順は[プラグイン更新の反映](#プ�
 
 ## CodexのサブスクとAPI接続先
 
-`agents_server`のCodex委譲先と、Codexで動く統括担当は、サブスクリプションと従量課金APIを役割ごとの固定の使用順で使い分ける。
+`agents_server`のCodex委譲先と、Codexで動くオーケストレーターは、サブスクリプションと従量課金APIを役割ごとの固定の使用順で使い分ける。
 Codexではクレジットの接続を自動で使わない。
 使用順と設定例は、Claudeと共通の[接続の使い分け](claude-code-connections.md#接続の使い分け)を参照する。
 本節はCodex固有のprovider定義だけを扱う。

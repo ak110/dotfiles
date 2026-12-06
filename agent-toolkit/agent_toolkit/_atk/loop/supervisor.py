@@ -1,8 +1,10 @@
-"""常駐の統括（agents_server上のLLMのセッション）を起こし、交代させ、生かしておく監督の本体。  pyfltr: allow-comment
+"""スーパーバイザーの本体。  pyfltr: allow-comment
 
-監督は判断をしない。担当のturn終了・ユーザーの伝言・時刻の契機を統括のturnの区切りで1通にまとめて送り、
-統括が止まったか交代を求めた時に後任を起動するだけである（設計は`docs/development/design-process-loop-llm-orchestrator.md`）。
-監督の記録（`state.json`）は配送の読み位置と統括の会話IDだけで、レーンとWIの状態は持たない（正はレーンの登録・WIのリース・Git）。
+常駐のオーケストレーター（agents_server上のLLMのセッション）を起こし、交代させ、生かしておく。
+
+スーパーバイザーは判断をしない。担当のturn終了・ユーザーの伝言・時刻の契機をオーケストレーターのturnの区切りで1通にまとめて送り、
+オーケストレーターが止まったか交代を求めた時に後任を起動するだけである（設計は`docs/development/design-process-loop-llm-orchestrator.md`）。
+スーパーバイザーの記録（`state.json`）は配送の読み位置とオーケストレーターの会話IDだけで、レーンとWIの状態は持たない（正はレーンの登録・WIのリース・Git）。
 読み位置は送信の成功の後に進めるので、途中で落ちた時は同じ伝言を送り直す（少なくとも1回）。
 """
 
@@ -21,33 +23,40 @@ from agent_toolkit._common import display_time
 from agent_toolkit._common.atomic_file import atomic_write
 
 HANDOFF_TOKENS = 400_000
-"""コンテキスト使用量の交代の目安。超えたら統括へ知らせ、統括が区切りで交代を求める。  pyfltr: allow-comment"""
+"""コンテキスト使用量の交代の目安。  pyfltr: allow-comment
+
+超えたらオーケストレーターへ知らせ、オーケストレーターが区切りで交代を求める。
+"""
 CEILING_TOKENS = 600_000
-"""統括の求めが無くても交代させる安全側の上限。エンジンの上限の9割の方が小さければそちらを使う。  pyfltr: allow-comment"""
+"""オーケストレーターの求めが無くても交代させる安全側の上限。  pyfltr: allow-comment
+
+エンジンの上限の9割の方が小さければそちらを使う。
+"""
 IDLE_WAKE_SECONDS = 1800
-"""契機が無くても統括を起こす間隔。  pyfltr: allow-comment"""
+"""契機が無くてもオーケストレーターを起こす間隔。  pyfltr: allow-comment"""
 FAILURE_WINDOW_SECONDS = 3600
 FAILURE_LIMIT = 3
-"""この時間内にこの回数だけ統括が止まったら、起こし直さずに監督を止める。  pyfltr: allow-comment"""
-LABEL = "統括"
+"""この時間内にこの回数だけオーケストレーターが止まったら、起こし直さずにスーパーバイザーを止める。  pyfltr: allow-comment"""
+LABEL = "オーケストレーター"
 UNREACHABLE = "unreachable"
-"""agents_serverへ照会できなかった。統括が止まったとは見なさず、次の点検で確かめ直す。  pyfltr: allow-comment"""
+"""agents_serverへ照会できなかった。オーケストレーターが止まったとは見なさず、次の点検で確かめ直す。  pyfltr: allow-comment"""
 
-BOOT_PROMPT = """process-loopの統括として動く。
+BOOT_PROMPT = """process-loopのオーケストレーターとして動く。
 `agent-toolkit:process-loop`スキルを読み、目的・制約・判断基準に従う。
 状態は会話に持たず、レーンの登録、WI（`atk wi list`）、Gitから毎回読み直して続ける。
-交代で起動された時は、監督の最初の伝言にある前任の引き継ぎを読む。
+交代で起動された時は、スーパーバイザーの最初の伝言にある前任の引き継ぎを読む。
 担当の起動・送信・停止、レーンとWIの状態を変える`atk`の操作は`atk wi process-loop exec -- <atkの引数>`で行う。
-この操作は監督の会話IDを所有者にするので、統括が交代しても担当・レーン・WIのリースの所有は変わらない。
-agents_serverのMCPツールで担当を起動しない（所有が統括の会話に付き、交代で失われる）。
-担当の終了は`atk agents wait`で待たずにturnを終える。監督が担当のturn終了・ユーザーの伝言・時刻の契機で次のturnを起こす。
+この操作はスーパーバイザーの会話IDを所有者にするので、オーケストレーターが交代しても担当・レーン・WIのリースの所有は変わらない。
+agents_serverのMCPツールで担当を起動しない（所有がオーケストレーターの会話に付き、交代で失われる）。
+担当の終了は`atk agents wait`で待たずにturnを終える。
+スーパーバイザーが担当のturn終了・ユーザーの伝言・時刻の契機で次のturnを起こす。
 各turnの最後の応答は先頭行を`状態: completed`にし、そのturnで行ったことと次に待つ契機を短く書く。
-統括として続けられない時だけ、続行できない区分と理由で返す（監督は後任を起動する）。
+オーケストレーターとして続けられない時だけ、続行できない区分と理由で返す（スーパーバイザーは後任を起動する）。
 コンテキストの使用量が目安を超えたと知らされたら、作業の区切りで引き継ぎ（進行中の意図と約束だけ）をファイルに書き、
 `atk wi process-loop handoff --file <ファイル>`で交代を求めてturnを終える。
 """
 
-CONTRACT = """# process-loopの統括の作業契約
+CONTRACT = """# process-loopのオーケストレーターの作業契約
 
 目的: WIの処理を選定から公開まで進め、ユーザーへ届く有益な完了と新しい知見を増やし、コストと無益な残存情報を減らす。
 制約: ユーザーの時間・費用・計算資源。状態はレーンの登録・WIのリース・Gitに置き、会話に持たない。
@@ -69,7 +78,7 @@ class SessionInfo:
 
 
 class Operations(Protocol):
-    """監督が外部（agents_server）へ行う操作。試験では偽物に差し替える。  pyfltr: allow-comment"""
+    """スーパーバイザーが外部（agents_server）へ行う操作。試験では偽物に差し替える。  pyfltr: allow-comment"""
 
     def start(self, key: str, arguments: Mapping[str, Any]) -> Launch: ...
     def stop(self, session_id: str) -> None: ...
@@ -82,19 +91,22 @@ class Operations(Protocol):
 Outcome = Literal["continue", "stop"]
 
 DELIVERED = frozenset({"reply_started", "steered", "reply_duplicate"})
-"""agents_serverが本文を統括へ渡したと確定した配送の結果。  pyfltr: allow-comment"""
+"""agents_serverが本文をオーケストレーターへ渡したと確定した配送の結果。  pyfltr: allow-comment"""
 UNDELIVERABLE = frozenset({"reply_handoff_required", "reply_ambiguous"})
-"""この統括へは届けられない（成否を照合できない）配送の結果。後任へ同じ項目を送る。  pyfltr: allow-comment"""
+"""このオーケストレーターへは届けられない（成否を照合できない）配送の結果。後任へ同じ項目を送る。  pyfltr: allow-comment"""
 LAUNCH_TIMEOUT_SECONDS = 600
-"""起動の結果がこの時間確定しなければ失敗とみなし、次の試行へ進む。後で現れた統括は止める。  pyfltr: allow-comment"""
+"""起動の結果がこの時間確定しなければ失敗とみなし、次の試行へ進む。  pyfltr: allow-comment
+
+後で現れたオーケストレーターは止める。
+"""
 
 
 @dataclasses.dataclass
 class State:
-    """監督の永続状態。受付のファイルは内容をここへ書いてから移し、項目は配送が確定してから消す。
+    """スーパーバイザーの永続状態。受付のファイルは内容をここへ書いてから移し、項目は配送が確定してから消す。
 
     配送は少なくとも1回で、重複はありうる。項目は安定したID（待機記録の連番、受付ファイル名）を持ち、
-    統括は処理済みのIDを無視する。  pyfltr: allow-comment
+    オーケストレーターは処理済みのIDを無視する。  pyfltr: allow-comment
     """
 
     supervisor_id: str
@@ -142,7 +154,10 @@ class Supervisor:
         atomic_write(self.directory / "state.json", json.dumps(dataclasses.asdict(self.state), ensure_ascii=False))
 
     def step(self, now: float, distribution: str) -> Outcome:
-        """1回の点検。担当の終了は毎回取り込み、送信と交代は統括のturnの区切りでだけ行う。  pyfltr: allow-comment"""
+        """1回の点検。  pyfltr: allow-comment
+
+        担当の終了は毎回取り込み、送信と交代はオーケストレーターのturnの区切りでだけ行う。
+        """
         st = self.state
         self._ingest()
         self._reap_abandoned()
@@ -154,13 +169,15 @@ class Supervisor:
         if info.status in ("running", "pending", "starting", UNREACHABLE):
             return "continue"
         if info.status not in ("completed",):
-            return self._begin_handoff(now, distribution, f"統括が止まった（状態: {info.status or '不明'}）", failure=True)
+            return self._begin_handoff(
+                now, distribution, f"オーケストレーターが止まった（状態: {info.status or '不明'}）", failure=True
+            )
         if (self.directory / "stop.json").exists():
             (self.directory / "stop.json").unlink(missing_ok=True)
             return "stop"
         if (request := self._read_request("handoff.json")) is not None:
             if request.get("session_id") == st.orchestrator:
-                outcome = self._begin_handoff(now, distribution, "統括の求め", note=str(request.get("note", "")))
+                outcome = self._begin_handoff(now, distribution, "オーケストレーターの求め", note=str(request.get("note", "")))
                 (self.directory / "handoff.json").unlink(missing_ok=True)
                 return outcome
             (self.directory / "handoff.json").unlink(missing_ok=True)
@@ -184,7 +201,10 @@ class Supervisor:
         }
 
     def _launch(self, now: float) -> tuple[str | None, Outcome | None]:
-        """統括を起動する。要求は試行番号ごとに1回で、失敗が確定した時だけ次の番号で起動し直す。  pyfltr: allow-comment"""
+        """オーケストレーターを起動する。  pyfltr: allow-comment
+
+        要求は試行番号ごとに1回で、失敗が確定した時だけ次の番号で起動し直す。
+        """
         st = self.state
         key = f"orchestrator:{st.launch_attempt}"
         launch = self.ops.start(key, self._arguments())
@@ -202,11 +222,14 @@ class Supervisor:
         st.launch_attempt += 1
         st.launch_since = None
         if self._record_failure(now):
-            return None, self._failed(now, f"統括を起動できない（{launch.state}）: {launch.detail}")
+            return None, self._failed(now, f"オーケストレーターを起動できない（{launch.state}）: {launch.detail}")
         return None, None
 
     def _reap_abandoned(self) -> None:
-        """失敗とみなした起動の統括が後から現れたら止める。統括は常に1つにする。  pyfltr: allow-comment"""
+        """失敗とみなした起動のオーケストレーターが後から現れたら止める。  pyfltr: allow-comment
+
+        オーケストレーターは常に1つにする。
+        """
         st = self.state
         kept = []
         for key in st.abandoned:
@@ -233,7 +256,7 @@ class Supervisor:
         assert st.orchestrator is not None
         if failure and self._record_failure(now):
             self.ops.stop(st.orchestrator)
-            return self._failed(now, f"統括が{FAILURE_LIMIT}回止まった。最後: {reason}")
+            return self._failed(now, f"オーケストレーターが{FAILURE_LIMIT}回止まった。最後: {reason}")
         st.pending_handoff = {"predecessor": st.orchestrator, "reason": reason, "note": note or ""}
         self._save()
         return self._continue_handoff(now, distribution)
@@ -243,7 +266,7 @@ class Supervisor:
         pending = st.pending_handoff
         assert pending is not None
         # 後任は会話を引き継がずに新しく起動する。  # pyfltr: allow-comment
-        # 状態はレーンの登録・WI・Gitにあり、所有は監督の会話IDにあるため。  # pyfltr: allow-comment
+        # 状態はレーンの登録・WI・Gitにあり、所有はスーパーバイザーの会話IDにあるため。  # pyfltr: allow-comment
         session, stopped = self._launch(now)
         if session is None:
             self._save()
@@ -280,7 +303,7 @@ class Supervisor:
 
     def _failed(self, now: float, detail: str) -> Outcome:
         atomic_write(self.directory / "stopped.json", json.dumps({"at": now, "detail": detail}, ensure_ascii=False))
-        self.ops.notify("process-loopの監督が止まった")
+        self.ops.notify("process-loopのスーパーバイザーが止まった")
         return "stop"
 
     def _read_request(self, name: str) -> dict[str, Any] | None:
@@ -375,9 +398,9 @@ class Supervisor:
             )
         if not lines:
             return "continue"
-        delivery = self.ops.send(st.orchestrator, f"[監督から {_clock(now)}]\n" + "\n".join(lines))
+        delivery = self.ops.send(st.orchestrator, f"[スーパーバイザーから {_clock(now)}]\n" + "\n".join(lines))
         if delivery in UNDELIVERABLE:
-            return self._begin_handoff(now, distribution, f"統括へ伝言を届けられない（{delivery}）", failure=True)
+            return self._begin_handoff(now, distribution, f"オーケストレーターへ伝言を届けられない（{delivery}）", failure=True)
         if delivery not in DELIVERED:
             return "continue"
         delivered = {item["id"] for item in items}

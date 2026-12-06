@@ -69,7 +69,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_SERVICE_UPDATE_INTERLEAVINGS=all uv ru
 
 ## 性質と害
 
-性質は、`ServiceCoordinator`の準備・静止・監督・取消のdocstringと、`docs/development/design-agents-server-service.md`の世代交代の節から導いた。
+性質は、`ServiceCoordinator`の準備・静止・監視・取消のdocstringと、`docs/development/design-agents-server-service.md`の世代交代の節から導いた。
 WI 20261129-171031-001の完成条件も根拠にした。
 文面は、実装を担当していない別の担当が契約と照らしてレビューし、指摘に沿って性質1の公開時点の判定と性質3の前提を加えた。
 
@@ -118,9 +118,9 @@ WI 20261129-171031-001の完成条件も根拠にした。
   例（`turn-held-deadline`）: `deadline.expire`、`publisher.prepare`、`later.admit`、`publisher.stages`、`publisher.decide`の後も、準備の応答が返らず、後続の起動が待ち続ける。
 - この検査の作成時に、修正後のコードで性質1の反例が見つかった。
   例（`turn-finishes-deadline-shutdown`）: `deadline.expire`、`publisher.prepare`、`turn.finish`、`shutdown.cancel`、`publisher.stages`、`publisher.decide`、`later.admit`。
-  静止を終えて射影の静止を待つ準備が終了要求で取り消されても成功を返し、公開元が公開した一方で、監督は取消を見て旧受付のまま静止を解いた。
+  静止を終えて射影の静止を待つ準備が終了要求で取り消されても成功を返し、公開元が公開した一方で、監視は取消を見て旧受付のまま静止を解いた。
   `fix(agents-server): 静止後の段で取り消した準備を成功として返さないようにする`で、取り消された準備を最後の段の後で失敗として返す形に直した。
-- 同じ作成時に、監督の`asyncio.wait`が確定と取消の両方の完了を待っていた（`return_when`の既定）ため、確定の後も公開元の生存確認の周期まで静止を解かないことが見つかり、同じcommitで直した。
+- 同じ作成時に、監視の`asyncio.wait`が確定と取消の両方の完了を待っていた（`return_when`の既定）ため、確定の後も公開元の生存確認の周期まで静止を解かないことが見つかり、同じcommitで直した。
 
 ## 欠陥と検証の誤りの区別
 
@@ -135,14 +135,14 @@ WI 20261129-171031-001の完成条件も根拠にした。
 - 対象のリビジョンの記録と対象変更後の追従は、`agent-basics:formal-verification/references/maintain-check.md`「生成するスキル」「追従の手順」に従う。
   本リポジトリではpyfltrの`ci`とcommit時の`fast`で記録を検査する。
   確かめた後にだけ、`uv run --frozen pyfltr verification-sync --update .claude/skills/service-update-interleavings/SKILL.md`で記録を進める。
-- 準備・監督へ新しい待ちや取消の経路を足した時は、外から与える出来事として手順へ加える。
+- 準備・監視へ新しい待ちや取消の経路を足した時は、外から与える出来事として手順へ加える。
   手順にしない待ちは、その中の順序が列挙されない。
 - 当初の7シナリオ版では、作業ツリーのコードへ次の変異を一時的に適用し、`AGENT_TOOLKIT_SERVICE_UPDATE_INTERLEAVINGS=all`で確かめてから戻した。
   - `prepare`の最後の取消の確認を外す: `turn-finishes-deadline-shutdown`で性質1が破れた。
   - `cancel_preparations`が静止を終えた準備も取り消す: `turn-finishes-deadline-shutdown`で性質1が破れた。
   - `_supervise`の取消の確認を外す: 全7シナリオで性質3が破れた。
   - `_freeze_turns`が期限を待たない: `turn-held-silent-publisher-deadline`で性質3が破れた。
-  - 取り消した準備の監督が公開元を受付先として観測する: 全7シナリオで性質1（見送り後の受付）が破れた。
+  - 取り消した準備の監視が公開元を受付先として観測する: 全7シナリオで性質1（見送り後の受付）が破れた。
   - `TurnGate.freeze`が受付処理中の新しいturnの終了を待たない（`service_turns.py`）: 公開元が判断する5シナリオで性質1（公開時点の受付処理）が、判断しない2シナリオで性質3が破れた。
   - `abort_update`が確定済みの準備も取り消す変異は、範囲の外の順序でしか違いが出ないため違反にならない（範囲の外の変異）。
   - 修正前のコード: 受理済みのturnが終わらない5シナリオで性質3が破れた。

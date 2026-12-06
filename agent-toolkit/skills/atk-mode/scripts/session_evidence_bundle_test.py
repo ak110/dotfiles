@@ -31,7 +31,7 @@ def test_bundle_excludes_registered_lane_and_inherits_processed_prefix(
         tmp_path / f"{name}.jsonl" for name in ("orchestrator", "transcript_full", "worker", "unattended")
     )
     for path, text in (
-        (parent, "統括の記録"),
+        (parent, "オーケストレーターの記録"),
         (lane, "前回分析済み"),
         (descendant, "レーンの子"),
         (unattended, "未登録のレーン"),

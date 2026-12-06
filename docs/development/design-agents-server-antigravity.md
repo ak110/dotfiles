@@ -17,7 +17,7 @@ agents_serverは認証を上書きする引数を渡さず、資格情報も読�
 
 2026年12月2日のユーザーの発話で、`write_model`に加えて`execute`・`review`・`review_fast`・`chores`・`chores_fast`の5工程の既定値と全エンジン順へ`agy`を加えた。
 `agy`は5時間枠で週次枠を持たないため、まず`agy`の5時間枠を使い切る配置（`codex-balanced`）を新しい初期値とした。
-2026年12月6日に`codex-balanced`と初期値を、統括の判断と実装はClaude先頭、レビューと雑務はCodex先頭へ改めた（[工程別モデル設定とエンジン順の考え方](concepts-connections.md#工程別モデル設定とエンジン順の考え方)）。
+2026年12月6日に`codex-balanced`と初期値を、オーケストレーターの判断と実装はClaude先頭、レビューと雑務はCodex先頭へ改めた（[工程別モデル設定とエンジン順の考え方](concepts-connections.md#工程別モデル設定とエンジン順の考え方)）。
 `orchestrate_model`は引き続きClaudeとCodexの2エンジン順のまま扱い、`agy`は加えない。
 委譲先が失敗で終了した場合は、共通の`cli_turn.py`から継承する`unavailable_reason`が標準エラー出力か失敗の本文を除外理由として返し、記録した除外理由は全てそのengineを除外する根拠になる。
 
@@ -39,7 +39,7 @@ Antigravity CLIの権限を見直す作業は、この記録を根拠として�
 実行中の追送では先行turnを`session/cancel`で止め、出力があれば先行結果に残してから次のturnを開始する。
 `kill`も同じ中断操作を使う。
 委譲のturnは3600秒を上限とし、接続や認証・可用性の失敗は共通の候補切替へ渡す。
-`run-skill`や`process-loop`の統括起動と、以前のセッション記録の読み方は変えない。
+`run-skill`や`process-loop`のオーケストレーターの起動と、以前のセッション記録の読み方は変えない。
 実機で確かめたACPの条件と再実行手順は、[委譲先のACP切替](audit-records-antigravity.md#委譲先のacp切替)に記録する。
 
 ## 5工程で構成した当初の起動試行（2026年12月2日、`euryale`）

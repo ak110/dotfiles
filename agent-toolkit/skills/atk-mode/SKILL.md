@@ -85,7 +85,7 @@ process-wiを進めるメインはプロダクトマネージャー（PdM）と�
 - 先送りしてよいのは、そのセッションで調査や合意ができない事象、時間の経過や外部公開を待つ残工程、別リポジトリの計画が要る事象、編集できないリポジトリの是正に限る。
   先送りする時は、事象・原因・対応案を書いた作業項目を登録する。
 - 協調モードと自律モードを区別する。
-  process-wiの実行中、`atk run-skill` での起動、process-loop（`atk wi process-loop run`）の統括とその担当は自律モードで、それ以外は協調モードである。
+  process-wiの実行中、`atk run-skill` での起動、process-loop（`atk wi process-loop run`）のオーケストレーターとその担当は自律モードで、それ以外は協調モードである。
   確認するかどうかはconfirm-with-userが扱う。
 - 顧客が確定した目的・要件・選好・認可と、エージェントがプロダクトの価値とQCDで評価して採用した規範・手順の継続的な方針は、次の判断で読む成果物へ保存する。
   その場で保存できなければ、エージェントが後から処理する作業項目にまとめる。
@@ -171,6 +171,8 @@ agent-toolkitの文書は次の語をこの意味で使う。
   全体は通常CIに任せる（verify-changes）。
 - **受入シナリオ**: 要求が求める入口からの操作と期待結果の組（verify-changes）。
 - **選定工程・レーン工程・公開工程**: process-wiの3つの工程（process-wi、publish-changes）。
+- **オーケストレーター・スーパーバイザー**: オーケストレーターは、WIの選定、担当の起動と検収、統合と公開の時機を判断するLLMのセッション（process-wiのメイン、process-loopの常駐セッション）。
+  スーパーバイザーは、判断をせずにオーケストレーターや投入セッションを起動・交代・停止するプロセス（`atk wi process-loop run`、`atk wi submit`の受付）である（process-loop、draft-wi）。
 - **画面差分**: エンドユーザーが操作する画面の追加・変更。
   ユーザビリティレビューの対象になる（exec-review）。
 - **セッション記録**: Claude Code・Codexの会話の記録ファイル（review-session）。
@@ -194,15 +196,15 @@ agent-toolkitの文書は次の語をこの意味で使う。
 次の場面に来たら、そのスキルを起動して手順に従う。
 各スキルのdescriptionにも同じ起動条件がある。
 
-名指しの作業は、ユーザーと`atk run-skill`、process-loopの監督から名指しされた時だけ行う。
+名指しの作業は、ユーザーと`atk run-skill`、process-loopのスーパーバイザーから名指しされた時だけ行う。
 `/atk-mode <作業> [入力]` で名指しされたら、同名のスキル `agent-toolkit:<作業>` を起動し、後ろの本文を入力にする。
 
 - add-awi-by-user: 要求をAWIとして起草・保存する。
 - implement: 保留したAWIを基準に、隔離worktreeで実装してマージ用AWIにする。
 - process-user-comments: AWIのユーザーコメントを本文へ反映する。
 - process-wi: 対象リポジトリの作業項目を選定から公開まで自律で進め、複数の担当に分ける時は同じ専用ブランチで扱う作業ごとに割り当てる。
-- process-loop: `atk wi process-loop run`の統括として、選定、検収、続行できない時の処置を判断する。
-- intervene: process-loopの様子を記録で確かめ、ユーザーと合意した内容を統括へ伝える。
+- process-loop: `atk wi process-loop run`のオーケストレーターとして、選定、検収、続行できない時の処置を判断する。
+- intervene: process-loopの様子を記録で確かめ、ユーザーと合意した内容をオーケストレーターへ伝える。
 - review-session: セッションを振り返り、原因と対策を決める。
 - export-session: 会話をMarkdownとして保存する。
 

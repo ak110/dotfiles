@@ -266,7 +266,7 @@ def _launch_worker(target: str) -> subprocess.Popen[bytes]:
     if sys.platform == "win32":
         creationflags = windows_job.HIDDEN_DETACHED_CREATIONFLAGS
     with (cwd / "supervisor.stdout.log").open("ab") as stdout, (cwd / "supervisor.stderr.log").open("ab") as stderr:
-        return subprocess.Popen(  # noqa: SIM115 -- 所有権は永続受付と独立監督へ移す
+        return subprocess.Popen(  # noqa: SIM115 -- 所有権は永続受付と独立したスーパーバイザーへ移す
             diagnostic_process.command(
                 [str(executable), "-m", "agent_toolkit._agents_server.plugin_root", "--wi-submit-worker", target]
             ),
@@ -304,7 +304,7 @@ def accept_many(requests: list[Request]) -> list[dict[str, Any]]:
                 receipt = {"request": request.model_dump(), "accepted_at": None, "owner": None, "run_id": None}
                 new_receipts.append((path, receipt))
             receipts.append(receipt)
-        # 監督が途中の集合を取得しないよう、全件を確認した後に同じロック内で保存する。
+        # スーパーバイザーが途中の集合を取得しないよう、全件を確認した後に同じロック内で保存する。
         for path, receipt in new_receipts:
             _write(path, receipt)
         if all(receipt.get("accepted_at") is not None for receipt in receipts):
@@ -327,10 +327,10 @@ def accept_many(requests: list[Request]) -> list[dict[str, Any]]:
             code = child.poll()
             if code is not None:
                 if code != 0:
-                    raise RuntimeError(f"監督が所有移管前に終了した: {code}")
+                    raise RuntimeError(f"スーパーバイザーが所有移管前に終了した: {code}")
                 child = _launch_worker(target)
             time.sleep(POLL_SECONDS)
-        raise TimeoutError("監督への所有移管を時間内に確認できない")
+        raise TimeoutError("スーパーバイザーへの所有移管を時間内に確認できない")
     except (OSError, RuntimeError, TimeoutError) as error:
         with _guard():
             unaccepted = [(path, receipt) for path in paths if (receipt := _read(path)).get("accepted_at") is None]
@@ -472,7 +472,7 @@ def resume(identifier: str) -> dict[str, Any]:
         ):
             return show(identifier)
         if child.poll() not in (None, 0):
-            raise RuntimeError("再開の監督が所有移管前に終了した。保存記録と報告UWIを確認する")
+            raise RuntimeError("再開のスーパーバイザーが所有移管前に終了した。保存記録と報告UWIを確認する")
         time.sleep(POLL_SECONDS)
     if child.poll() is None:
         process_tree.log_residual(process_tree.stop_process_tree(child), context="wi submit resume handoff")
@@ -581,7 +581,7 @@ def _sync_report(run: dict[str, Any], path: pathlib.Path) -> None:
         run["report_committed"] = add.has_committed_run_report(notes, run_id=run["run_id"], scope=SKILL)
         run["report_synced"] = run["report_committed"] and not sync.has_remote(notes)
         if run["report_committed"]:
-            # pyfltr: allow-comment 同期の子が同じ配布物を読むため、独立監督は子が終わるまで使用登録を保つ。
+            # pyfltr: allow-comment 同期の子が同じ配布物を読むため、独立したスーパーバイザーは子が終わるまで使用登録を保つ。
             background_sync.finish_local_save(notes, 0, skip=False, wait_for_worker=True)
         run["report_error"] = None
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError, filelock.Timeout) as error:
@@ -716,7 +716,7 @@ def _supervise(path: pathlib.Path) -> None:
                 except subprocess.TimeoutExpired:
                     failure = recorded_process.stop_recorded_executor(identity) if identity is not None else None
                     if failure is not None:
-                        # 子孫が残る間は実行を確定しない。監督の消失を検出する処理が、
+                        # 子孫が残る間は実行を確定しない。スーパーバイザーの消失を検出する処理が、
                         # 記録した同じ実行者へ停止を再試行してから確定する。
                         _LOG.error("時間上限の子を回収できない: %s。実行 %s の確定を保留する", failure, run["run_id"])
                         return
@@ -765,7 +765,8 @@ def _recover_runs(target: str, owner: session_registry.ProcessIdentity) -> None:
             failures = [failure for identity in executors if (failure := recorded_process.stop_recorded_executor(identity))]
             if failures:
                 _LOG.error(
-                    "監督消失後の子を終了できない: %s。次の操作: atk wi submit --show %s で実行 %s の保存記録を照会し、"
+                    "スーパーバイザーの消失後の子を終了できない: %s。"
+                    "次の操作: atk wi submit --show %s で実行 %s の保存記録を照会し、"
                     "保存されたexecutorのPID・作成時刻と現在のプロセスの一致および終了を確認する。"
                     "終了未確認の間は要求を再投入しない",
                     failures,
@@ -773,7 +774,7 @@ def _recover_runs(target: str, owner: session_registry.ProcessIdentity) -> None:
                     run["run_id"],
                 )
                 continue
-            _finalize(path, failure="監督消失（同じ実行と保存済みWIの照会が必要）")
+            _finalize(path, failure="スーパーバイザーの消失（同じ実行と保存済みWIの照会が必要）")
         elif not _report_committed(run):
             _report(run, path)
             if _report_committed(run) and run.get("result") and run.get("failure") in {"報告未同期", "報告未保存"}:
@@ -796,13 +797,13 @@ def _register_runtime_use() -> None:
 
 def worker(target: str) -> int:
     if re.fullmatch(r"[0-9a-f]{64}", target) is None:
-        raise ValueError("監督の対象識別子が不正")
+        raise ValueError("スーパーバイザーの対象識別子が不正")
     _register_runtime_use()
     work = _root() / "work" / target
     work.mkdir(parents=True, exist_ok=True)
     owner = session_registry.ProcessIdentity.of(os.getpid())
     if owner is None:
-        raise RuntimeError("監督のPID世代を取得できない")
+        raise RuntimeError("スーパーバイザーのPID世代を取得できない")
     try:
         with filelock.FileLock(str(work / "worker.lock"), timeout=0):
             with _guard():

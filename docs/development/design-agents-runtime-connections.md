@@ -32,18 +32,18 @@ Claude SDKの初期化応答がMCP接続失敗を示す場合、新規起動・�
 `test_mcp_reconnect_is_once_per_new_and_resumed_process`と`test_slow_mcp_recovery_keeps_start_budget_and_updates_show`を実行する。
 このテストはテストダブルによる契約の検証であり、実Claude CLIと外部MCPサーバーの接続障害は再現していない。
 
-Claudeの巡回統括は、同じアカウントと契約の過去15分の五時間枠・週間枠の観測から次の作業の区切り（判定時点から31分以内）までの枯渇を見積もる。
+Claudeの巡回のオーケストレーターは、同じアカウントと契約の過去15分の五時間枠・週間枠の観測から次の作業の区切り（判定時点から31分以内）までの枯渇を見積もる。
 観測不明は枯渇と扱わず、サブスクリプションを先に試す。
 初回・交代・再開の候補順をそろえ、保存した接続で予算や順序を上書きしない。
 稼働中の枯渇予測と従量課金の予算消化は既存の交代で通知し、次の起動で可用性を判定する。
 
 Codexの接続先は、役割別の固定接続順、`codex_payg_weekly_budget_usd`、および種別ごとのprovider IDから決める。
 委譲先と`orchestrate_model`は1巡目で全モデル候補のサブスクリプション（Claude委譲先は`credits`と`subscription`、agyは自身の認証）を試し、どの候補も起動できない時だけ2巡目で予算内の`payg`を使う。
-Codexの`atk wi process-loop`の統括CLI（撤去済み）は、従量課金の週次予算が`unlimited`か残額が週次予算の半分以上の間は1巡目から`payg`を先頭にし、半分を下回ると通常どおり`subscription`を先頭にする（週次枠90%以上のひっ迫時は`payg`を先頭）。
+Codexの`atk wi process-loop`のオーケストレーターCLI（撤去済み）は、従量課金の週次予算が`unlimited`か残額が週次予算の半分以上の間は1巡目から`payg`を先頭にし、半分を下回ると通常どおり`subscription`を先頭にする（週次枠90%以上のひっ迫時は`payg`を先頭）。
 委譲先は待機対象外のサブスク利用上限とAPIの不受理で、状態互換性を確認して使用順の次の候補へ同じ会話を移すが、待たない利用上限で他に1巡目で起動できるモデル候補がある間は`payg`へ移らず引き継ぎを案内する。
-統括担当は会話の中で切り替えない。
+オーケストレーターは会話の中で切り替えない。
 `codex_payg_provider`を設定しない場合はCodex通常設定に従い代替試行しない。
-`codex` CLIで起動するprocess-loopの統括担当は、可用性判定（`--ignore-user-config`を付けた`codex exec`）をproviderごとに行う。
+`codex` CLIで起動するprocess-loopのオーケストレーターは、可用性判定（`--ignore-user-config`を付けた`codex exec`）をproviderごとに行う。
 可用性判定は`config.toml`を読まないため、本起動が読む`config.toml`の`model_providers.<ID>`の定義を`-c`で同じ判定へ渡し、判定と本起動で同じ定義を評価させる。
 判定だけ`--ignore-user-config`を外す案は、ユーザー設定のMCPやrulesを判定へ持ち込むため採らない。
 切替のための新しい上限台帳や監視は設けず、既存の監視と再開情報を使う。

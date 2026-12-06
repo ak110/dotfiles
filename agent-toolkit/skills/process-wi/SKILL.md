@@ -10,7 +10,7 @@ description: >
 
 このスキルは、対象リポジトリのAWIを自律モードで選定・実装・実行レビュー・統合・公開まで進め、ユーザーにしか決められない事項だけをユーザーへ渡す。
 手動の入口は`/atk-mode process-wi [single-lane|all-repos] [追加指示]`である。
-継続して処理する時はprocess-loop（`atk wi process-loop run`）の統括が選定と配分を担い、起動したレーン担当は`exec`の役割文書と本書のレーン工程に従う。
+継続して処理する時はprocess-loop（`atk wi process-loop run`）のオーケストレーターが選定と配分を担い、起動したレーン担当は`exec`の役割文書と本書のレーン工程に従う。
 メインの責任と担当の境界は`agent-toolkit:atk-mode/SKILL.md`の「入口ごとの役割」に従う。
 CLIの引数・入力ファイルの書式・出力の欄は文書に写さない。
 `atk <コマンド> --help`、入力検査のエラーが示す次の操作、雛形の出力に従う。
@@ -28,9 +28,9 @@ CLIの引数・入力ファイルの書式・出力の欄は文書に写さな�
 
 | 担当・場面 | 読む資料 |
 | --- | --- |
-| メイン・統括: 選定工程、レーン分けと配分、処理中の取り込み、進行の観測、反映後の観測、all-repos | `agent-toolkit:process-wi/references/orchestration.md` |
+| メイン・オーケストレーター: 選定工程、レーン分けと配分、処理中の取り込み、進行の観測、反映後の観測、all-repos | `agent-toolkit:process-wi/references/orchestration.md` |
 | レーン担当: レーン工程（詳細化と計画、実装、実行レビュー、統合準備、再開） | `agent-toolkit:process-wi/references/lane-execution.md` |
-| 統合する担当と、統合を許可・検収する統括 | `agent-toolkit:process-wi/references/integration.md` |
+| 統合する担当と、統合を許可・検収するオーケストレーター | `agent-toolkit:process-wi/references/integration.md` |
 | 公開担当、CI失敗を直す担当 | `agent-toolkit:process-wi/references/publishing.md` |
 | 自動コードレビュー・Dependabotアラートの監査 | `agent-toolkit:process-wi/references/review-audit.md` |
 
@@ -44,7 +44,7 @@ frontmatterに`merge_branch`を持つマージ用AWIは、implementの「マー�
 - **レーン担当**: 専用ブランチとworktreeで、計画、実装、レビュー指摘の修正、統合までを同じスレッドで担う担当。
   担当の種別と操作区分は`agent-toolkit:delegate/references/exec-lane-contract.md`で決まる。
 - **主作業ツリー**: マージ先のブランチを追跡する作業ツリー。
-  all-reposでは、統括が対象リポジトリと系統ごとに準備した作業ツリー（`worktree-`で始まるブランチ）を指す。
+  all-reposでは、オーケストレーターが対象リポジトリと系統ごとに準備した作業ツリー（`worktree-`で始まるブランチ）を指す。
 - **公開担当**: push、CI、検証の失敗の修正、公開後の操作、延期adoptを担う委譲先。
 
 ## 不変条件

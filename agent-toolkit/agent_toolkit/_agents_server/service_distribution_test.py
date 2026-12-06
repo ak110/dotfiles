@@ -82,7 +82,7 @@ def test_retained_copy_stays_in_normal_service_after_source_is_republished(tmp_p
     """配布元を再公開しても、旧内容の保持コピーで動く会話は通常領域にとどまる。  pyfltr: allow-comment
 
     2026-12-02と12-04に、checkout内の固定パスの配布元の再公開で旧内容の記録が上書きされ、
-    保持コピーから転送する統括が隔離領域と判定されて「異なる管理領域への転送はできません」で拒否された。
+    保持コピーから転送するオーケストレーターが隔離領域と判定されて「異なる管理領域への転送はできません」で拒否された。
     """
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path / "state")
     caller = runtime_environment.CallerContext({}, tmp_path)
