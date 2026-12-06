@@ -36,8 +36,8 @@ def _setting_timeout(operation: str, payload: dict[str, typing.Any] | None) -> i
             and key in config_settings.SHARED_SETTING_KEYS
         )
         if action == "set" and key == config_settings.PROCESS_LOOP_SERVICE_SETTING:
-            # 保存の前にサービスを起動し、監督の稼働を確かめるため、その待ち上限より長く待つ。  # pyfltr: allow-comment
-            return int(loop_service.START_SECONDS) + 60
+            # 保存の前にサービスをそろえ、失敗時は戻し終えるため、その上限に応答の余裕を足して待つ。  # pyfltr: allow-comment
+            return int(loop_service.SAVE_SECONDS) + 60
         if action in ("engine-order", "repo", "reset-reissue") or writes_shared:
             return int(git_sync.LOCK_WAIT_TIMEOUT_SECONDS + git_sync.LOCK_HOLD_TIMEOUT_SECONDS) + 20
     if operation.endswith(" --observe-model-catalog"):

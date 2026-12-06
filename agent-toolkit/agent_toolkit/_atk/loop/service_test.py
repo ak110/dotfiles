@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import pathlib
 import subprocess
+import time
 from collections.abc import Sequence
 
 import pytest
@@ -36,9 +37,11 @@ class FakeHost:
         self.terminal_supervisor = False
         self.disable_fails = False
         self.service_supervisor = False
+        self.user_manager = True
+        self.start_state = "inactive"
 
-    def run(self, argv: Sequence[str], timeout: float = 0) -> subprocess.CompletedProcess[str]:
-        del timeout
+    def run(self, argv: Sequence[str], *, restoring: bool = False) -> subprocess.CompletedProcess[str]:
+        del restoring
         argv = list(argv)
         self.calls.append(argv)
         if argv[:2] == ["systemctl", "--user"]:
@@ -58,18 +61,22 @@ class FakeHost:
 
     def _systemctl(self, arguments: list[str]) -> subprocess.CompletedProcess[str]:
         command = arguments[0]
+        if command == "show-environment":
+            return subprocess.CompletedProcess(arguments, 0 if self.user_manager else 1, "", "Failed to connect to bus")
         if command == "is-enabled":
             return subprocess.CompletedProcess(arguments, 0 if self.enabled else 1, "", "")
         if command == "is-active":
             return subprocess.CompletedProcess(arguments, 0 if self.active == "active" else 3, self.active + "\n", "")
         if command == "enable":
             self.enabled = True
+            if "--now" not in arguments:
+                return subprocess.CompletedProcess(arguments, 0, "", "")
             if self.service_starts_supervisor and not self.terminal_supervisor:
                 self.active = "active"
                 self.service_supervisor = True
             else:
                 # 監督がロックを取れずに終了コード0で終わった、または起動に失敗した。  # pyfltr: allow-comment
-                self.active = "inactive"
+                self.active = self.start_state
             return subprocess.CompletedProcess(arguments, 0, "", "")
         if command == "disable":
             if self.disable_fails:
@@ -103,9 +110,15 @@ def _host(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> FakeHost:
     monkeypatch.setattr(service, "supported", lambda: True)
     monkeypatch.setattr(service, "_supervisor_pid", fake.supervisor_pid)
     monkeypatch.setattr(service, "in_service", lambda pid: pid == SERVICE_PID)
-    monkeypatch.setattr(service, "START_SECONDS", 0.5)
+    monkeypatch.setattr(service, "_state_directory", lambda: tmp_path / "state" / "process-loop" / "supervisor")
+    monkeypatch.setattr(service, "_START_SECONDS", 0.5)
     monkeypatch.setattr(service, "_POLL_SECONDS", 0.01)
     return fake
+
+
+def _apply(value: str) -> service.Restore:
+    with service.saving(value) as restore:
+        return restore
 
 
 def _saved(tmp_path: pathlib.Path) -> str | None:
@@ -129,12 +142,76 @@ def test_enabling_starts_the_service_and_saves_only_after_the_supervisor_runs_in
 
 
 def test_saving_true_again_while_the_service_runs_changes_nothing(tmp_path: pathlib.Path, host: FakeHost) -> None:
+    del tmp_path
     service.enable()
-    before = list(host.calls)
-    restore = service.apply("true")
+    before = len(host.systemctl_commands())
+    restore = _apply("true")
     restore()
-    assert host.calls == before
+    assert host.systemctl_commands()[before:] == ["show-environment", f"is-enabled {service.UNIT}"]
     assert host.service_supervisor
+
+
+@pytest.mark.parametrize(("linger", "enabled"), [("no", True), ("yes", False), ("no", False)])
+def test_saving_true_again_restores_what_a_reboot_needs_without_restarting(
+    tmp_path: pathlib.Path, host: FakeHost, linger: str, enabled: bool
+) -> None:
+    """稼働中にlingerかunitの有効化だけが外れていたら、再保存で戻し、稼働中の監督は止めない。  pyfltr: allow-comment"""
+    del tmp_path
+    service.enable()
+    host.linger, host.enabled = linger, enabled
+    before = len(host.systemctl_commands())
+    _apply("true")
+    assert host.linger == "yes" and host.enabled
+    commands = host.systemctl_commands()[before:]
+    assert not any(command.startswith(("stop", "start", "restart", "disable")) or "--now" in command for command in commands)
+    assert host.service_supervisor and host.active == "active"
+
+
+def test_an_unreachable_user_manager_is_rejected_before_any_change(
+    tmp_path: pathlib.Path, host: FakeHost, capsys: pytest.CaptureFixture[str]
+) -> None:
+    host.user_manager = False
+    assert _main(tmp_path, "config", "set", service.SETTING, "true") == 2
+    assert "ユーザーのsystemdに接続できない" in capsys.readouterr().err
+    assert host.calls == [["systemctl", "--user", "show-environment"]]
+    assert not service.unit_path().exists()
+    assert _saved(tmp_path) != "true"
+
+
+def test_a_save_while_another_save_operates_the_service_is_rejected(tmp_path: pathlib.Path, host: FakeHost) -> None:
+    """画面・CLI・SSH先の保存が重なると後の保存は待たずに拒否され、先の保存の値とサービスがそろう。  pyfltr: allow-comment"""
+    with service.saving("true"):
+        with pytest.raises(ActionableError, match="別の保存"):
+            config.save_mutable_settings({service.SETTING: "false"})
+        assert host.service_supervisor and service.unit_path().exists()
+        config._save_mutable_settings({service.SETTING: "true"})  # noqa: SLF001  # pylint: disable=protected-access
+    assert _saved(tmp_path) == "true"
+    config.save_mutable_settings({service.SETTING: "false"})
+    assert _saved(tmp_path) == "false" and not service.unit_path().exists() and not host.service_supervisor
+
+
+def test_a_slow_start_is_rolled_back_within_the_save_limit(
+    tmp_path: pathlib.Path, host: FakeHost, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """監督の待ちは復元の時間を残して打ち切り、保存全体が上限内で終わる。  pyfltr: allow-comment"""
+    del tmp_path
+    host.service_starts_supervisor = False
+    host.start_state = "activating"
+    monkeypatch.setattr(service, "_START_SECONDS", 60.0)
+    monkeypatch.setattr(service, "SAVE_SECONDS", 1.0)
+    monkeypatch.setattr(service, "_RESTORE_SECONDS", 0.5)
+    started = time.monotonic()
+    with pytest.raises(ActionableError, match="監督が稼働しなかった"):
+        _apply("true")
+    assert time.monotonic() - started < 1.0
+    assert not host.enabled and not service.unit_path().exists()
+
+
+def test_commands_past_the_save_limit_are_not_started(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(service, "_deadline", time.monotonic() + service._RESTORE_SECONDS - 1)  # noqa: SLF001  # pylint: disable=protected-access
+    result = service._run(["false"])  # noqa: SLF001  # pylint: disable=protected-access
+    assert result.returncode == 124
+    assert service._run(["true"], restoring=True).returncode == 0  # noqa: SLF001  # pylint: disable=protected-access
 
 
 def test_a_supervisor_started_from_a_terminal_rejects_enabling_without_changes(
@@ -145,7 +222,7 @@ def test_a_supervisor_started_from_a_terminal_rejects_enabling_without_changes(
     error = capsys.readouterr().err
     assert f"PID {TERMINAL_PID}" in error and "atk wi process-loop stop" in error
     assert not service.unit_path().exists()
-    assert host.systemctl_commands() == []
+    assert host.systemctl_commands() == ["show-environment"]
     assert _saved(tmp_path) != "true"
 
 
@@ -156,7 +233,7 @@ def test_missing_linger_is_reported_with_sudo_and_nothing_is_started(
     assert _main(tmp_path, "config", "set", service.SETTING, "true") == 2
     assert "sudo loginctl enable-linger" in capsys.readouterr().err
     assert not service.unit_path().exists()
-    assert host.systemctl_commands() == []
+    assert host.systemctl_commands() == ["show-environment"]
     assert _saved(tmp_path) != "true"
 
 
@@ -244,7 +321,7 @@ def test_disabling_stops_the_service_and_removes_the_unit(
 def test_disabling_without_a_unit_leaves_a_terminal_supervisor_alone(tmp_path: pathlib.Path, host: FakeHost) -> None:
     del tmp_path
     host.terminal_supervisor = True
-    service.apply("false")()
+    _apply("false")()
     assert host.systemctl_commands() == []
 
 
@@ -254,8 +331,8 @@ def test_unsupported_hosts_reject_enabling_and_accept_disabling(
     del tmp_path
     monkeypatch.setattr(service, "supported", lambda: False)
     with pytest.raises(ActionableError, match="Linux"):
-        service.apply("true")
-    service.apply("false")()
+        _apply("true")
+    _apply("false")()
     assert host.calls == []
 
 
@@ -264,6 +341,17 @@ def test_status_line_tells_whether_the_service_is_set_up(tmp_path: pathlib.Path,
     assert "未設定" in (service.status_line() or "")
     service.enable()
     assert service.status_line() == f"サービス: {service.UNIT}（有効、active）"
+
+
+def test_an_environment_override_does_not_change_the_saved_service_setting(
+    tmp_path: pathlib.Path, host: FakeHost, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """サービスと連動しない上書きを許さず、保存した値とサービスの状態をそろえる。  pyfltr: allow-comment"""
+    del tmp_path
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_PROCESS_LOOP_SERVICE", "false")
+    config.save_mutable_settings({service.SETTING: "true"})
+    assert config.resolve_mutable_setting(service.SETTING) == "true"
+    assert host.service_supervisor
 
 
 def test_in_service_reads_the_cgroup_of_the_process(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:

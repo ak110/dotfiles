@@ -160,6 +160,8 @@ WEEKLY_FLAG_KEYS = frozenset({*(work.setting for work in weekly_work.DEFINITIONS
 AUTO_RESET_KEYS = ("claude_auto_reset",)
 
 PROCESS_LOOP_SERVICE_SETTING = "process_loop_service"
+# 保存に副作用（リセット権の行使、サービスの起動）が伴うため、環境変数で上書きせず保存値だけを使う。 pyfltr: allow-comment
+SAVED_ONLY_KEYS = (*AUTO_RESET_KEYS, PROCESS_LOOP_SERVICE_SETTING)
 # 廃止したキーを実装しているSSH先ホストはリセット権を自動で使うため、汎用の設定画面から書かせない。 pyfltr: allow-comment
 RETIRED_RESET_KEYS = ("codex_auto_reset", "usage_reset_permissions")
 
@@ -679,7 +681,7 @@ def raw_mutable_setting(
     """変更可能な設定の検証前の値を、環境変数、保存値、初期値の順に解決して返す。未知のキーは`KeyError`を送出する。"""
     default = mutable_setting_default(key)
     explicit = runtime_environment.environment().get(config_env_name(key), "")
-    if explicit and key not in AUTO_RESET_KEYS:
+    if explicit and key not in SAVED_ONLY_KEYS:
         return explicit
     if local is None:
         local = local_setting_strings(load_config_strict())

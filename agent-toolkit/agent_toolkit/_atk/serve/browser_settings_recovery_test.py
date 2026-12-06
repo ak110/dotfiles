@@ -134,9 +134,11 @@ async def test_settings_periodic_read_preserves_draft_and_reports_a_newer_saved_
 
 
 @pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.parametrize("next_value", ["draft-host", "other-host"])
 async def test_saving_over_an_unseen_change_is_rejected_with_the_latest_value(
-    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, next_value: str
 ) -> None:
+    """拒否の後に同じ入力で保存し直すと上書きし、保存済みの値へ戻して保存すると古い失敗だけを消す。  pyfltr: allow-comment"""
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "config"))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
@@ -153,9 +155,15 @@ async def test_saving_over_an_unseen_change_is_rejected_with_the_latest_value(
     await expect(editor.get_by_role("alert")).to_contain_text("保存値が他で変更されました。最新の保存値: other-host")
     await expect(field).to_have_value("draft-host")
     assert config_settings.load_config()["serve_host"] == "other-host"
+    await field.fill(next_value)
     await editor.get_by_role("button", name="保存", exact=True).click()
-    await expect(editor.locator("[data-row-result]")).to_contain_text("保存しました: draft-host")
-    assert config_settings.load_config()["serve_host"] == "draft-host"
+    if next_value == "draft-host":
+        await expect(editor.locator("[data-row-result]")).to_contain_text("保存しました: draft-host")
+    else:
+        await expect(editor.locator(".settings-item-result")).to_have_text("変更はありません。")
+        await expect(editor.get_by_role("alert")).to_have_count(0)
+        await expect(editor.locator("[data-row-result]")).to_have_text("")
+    assert config_settings.load_config()["serve_host"] == next_value
 
 
 @pytest.mark.asyncio(loop_scope="session")

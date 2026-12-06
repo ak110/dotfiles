@@ -204,7 +204,7 @@ def test_remote_process_loop_service_save_waits_for_the_service_and_returns_its_
         settings_routes._remote_update("host", payload)  # noqa: SLF001  # pylint: disable=protected-access
     assert caught.value.reason == "process-loopが既に端末から稼働している（PID 7）"
     assert caught.value.next_action == "atk wi process-loop stopで止める"
-    assert calls[1] > loop_service.START_SECONDS
+    assert calls[1] > loop_service.SAVE_SECONDS
 
 
 @pytest.mark.parametrize("supported", [True, False])

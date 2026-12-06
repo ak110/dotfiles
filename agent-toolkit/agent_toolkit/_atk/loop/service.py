@@ -1,6 +1,6 @@
 """process-loopの監督をsystemdのユーザーサービスとして常駐させる。  pyfltr: allow-comment
 
-設定`process_loop_service`の保存の前に`config.save_mutable_settings`が呼び、サービスの状態を設定値へそろえる。
+設定`process_loop_service`の保存で`config.save_mutable_settings`が`saving`を呼び、設定を書き込む前にサービスの状態を設定値へそろえる。
 有効にするとunitを配置して起動し、監督がサービスの中で稼働したことを確かめてから戻る。
 unitは`WantedBy=default.target`とlingerにより、PCの再起動後にログインを待たずに起動する。
 異常終了（強制終了を含む）は`Restart=on-failure`で起動し直す。監督の状態はファイルにあるので、起動し直した監督が続きから動く。
@@ -20,16 +20,22 @@ import shutil
 import subprocess
 import sys
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Generator, Sequence
+from contextlib import contextmanager
 
 from agent_toolkit._atk.config_settings import PROCESS_LOOP_SERVICE_SETTING as SETTING
+from agent_toolkit._common import file_lock
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.next_action import ActionableError
 
 UNIT = "atk-process-loop.service"
 _COMMAND_SECONDS = 30.0
-START_SECONDS = 120.0
+_START_SECONDS = 120.0
 """有効にしてから監督がサービスの中で稼働するまでの待ち上限。初回の依存環境の準備を含む。  pyfltr: allow-comment"""
+_RESTORE_SECONDS = 4 * _COMMAND_SECONDS
+"""失敗後の復元に残す時間。復元は外部コマンドを最大4回呼ぶ。  pyfltr: allow-comment"""
+SAVE_SECONDS = 300.0
+"""1回の保存でサービスをそろえ、失敗時に戻し終えるまでの上限。SSH先の保存の待ち時間もこれで決める。  pyfltr: allow-comment"""
 _POLL_SECONDS = 1.0
 _LOGIN_SHELL = "/bin/bash"
 
@@ -52,13 +58,26 @@ WantedBy=default.target
 
 Restore = Callable[[], None]
 
+_deadline: float | None = None
+"""実行中の保存の期限（`time.monotonic`）。`apply`が設定し、外部コマンドと待機の上限に使う。  pyfltr: allow-comment"""
+
 
 def unit_path() -> pathlib.Path:
     base = os.environ.get("XDG_CONFIG_HOME") or str(pathlib.Path.home() / ".config")
     return pathlib.Path(base) / "systemd" / "user" / UNIT
 
 
-def _run(argv: Sequence[str], timeout: float = _COMMAND_SECONDS) -> subprocess.CompletedProcess[str]:
+def _remaining(*, reserve: float = 0.0) -> float:
+    if _deadline is None:
+        return _COMMAND_SECONDS
+    return _deadline - reserve - time.monotonic()
+
+
+def _run(argv: Sequence[str], *, restoring: bool = False) -> subprocess.CompletedProcess[str]:
+    # 操作は復元の時間を残して打ち切り、復元は保存の期限まで使う。  # pyfltr: allow-comment
+    left = _remaining(reserve=0.0 if restoring else _RESTORE_SECONDS)
+    if left <= 0:
+        return subprocess.CompletedProcess(list(argv), 124, "", "保存の待ち上限を超えた")
     try:
         return subprocess.run(
             list(argv),
@@ -67,15 +86,15 @@ def _run(argv: Sequence[str], timeout: float = _COMMAND_SECONDS) -> subprocess.C
             text=True,
             encoding="utf-8",
             errors="replace",
-            timeout=timeout,
+            timeout=min(_COMMAND_SECONDS, left),
             check=False,
         )
     except (OSError, subprocess.TimeoutExpired) as error:
         return subprocess.CompletedProcess(list(argv), 127, "", str(error))
 
 
-def _systemctl(*arguments: str) -> subprocess.CompletedProcess[str]:
-    return _run(["systemctl", "--user", *arguments])
+def _systemctl(*arguments: str, restoring: bool = False) -> subprocess.CompletedProcess[str]:
+    return _run(["systemctl", "--user", *arguments], restoring=restoring)
 
 
 def _detail(result: subprocess.CompletedProcess[str]) -> str:
@@ -107,19 +126,52 @@ def in_service(pid: int) -> bool:
     return any(line.rstrip().endswith(f"/{UNIT}") for line in text.splitlines())
 
 
-def _supervisor_pid() -> int | None:
+def _state_directory() -> pathlib.Path:
     # 監督の部品は設定のモジュールを読むので、設定の保存から呼ばれる時の循環を避けて使う時だけ読む。  # pyfltr: allow-comment
     from agent_toolkit._atk.loop import runner  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
 
-    directory = runner.root()
+    return runner.root()
+
+
+def _supervisor_pid() -> int | None:
+    from agent_toolkit._atk.loop import runner  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+
+    directory = _state_directory()
     if not runner.is_running(directory):
         return None
     pid = (runner.read_heartbeat(directory) or {}).get("pid")
     return pid if isinstance(pid, int) and not isinstance(pid, bool) else None
 
 
-def _enabled() -> bool:
-    return _systemctl("is-enabled", UNIT).returncode == 0
+@contextmanager
+def saving(value: str) -> Generator[Restore]:
+    """設定値`true`・`false`へサービスをそろえ、設定を書き込む間だけ他の保存を締め出す。
+
+    サービスの操作と設定の書き込みを同じ排他の中で行い、画面・CLI・SSH先の保存が重なっても、
+    最後に成功した保存の値とサービスの状態をそろえる。別の保存が進行中なら待たずに`ActionableError`を送出する。
+    返す操作は、設定の書き込みに失敗した時に呼出元がサービスを戻すために使う。  pyfltr: allow-comment
+    """
+    global _deadline  # noqa: PLW0603  # pylint: disable=global-statement
+    lock_path = _state_directory().parent / "service.lock"
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with lock_path.open("a+b") as handle:
+        try:
+            file_lock.acquire_lock(handle, blocking=False)
+        except OSError as error:
+            raise ActionableError(
+                f"別の保存がprocess-loopのサービスを操作しているため、設定{SETTING}を保存できない",
+                next_action="少し待ってから、設定画面を読み込み直して保存し直す",
+            ) from error
+        _deadline = time.monotonic() + SAVE_SECONDS
+        try:
+            yield enable() if value == "true" else disable()
+        finally:
+            _deadline = None
+            file_lock.release_lock(handle)
+
+
+def _enabled(*, restoring: bool = False) -> bool:
+    return _systemctl("is-enabled", UNIT, restoring=restoring).returncode == 0
 
 
 def _active_state() -> str:
@@ -136,22 +188,13 @@ def status_line() -> str | None:
     return f"サービス: {UNIT}（{enabled}、{_active_state() or '状態不明'}）"
 
 
-def apply(value: str) -> Restore:
-    """設定値`true`・`false`へサービスの状態をそろえ、設定の保存に失敗した時に元へ戻す操作を返す。
-
-    サービスを操作できない時は`ActionableError`を送出する。呼出元は設定を保存しない。  pyfltr: allow-comment
-    """
-    if value == "true":
-        return enable()
-    return disable()
-
-
 def enable() -> Restore:
     if not supported():
         raise ActionableError(
             "process-loopのサービス化はsystemdのあるLinuxだけに対応する",
             next_action="この端末では`atk wi process-loop run`を端末で起動する",
         )
+    _require_user_manager()
     pid = _supervisor_pid()
     if pid is not None and not in_service(pid):
         raise ActionableError(
@@ -160,20 +203,26 @@ def enable() -> Restore:
                 "`atk wi process-loop stop`で止め、`atk wi process-loop status`で停止を確かめてから、もう一度有効にする"
             ),
         )
-    if pid is not None:
-        # 既にこのサービスで稼働している。同じ値の再保存は何もしない。  # pyfltr: allow-comment
-        return lambda: None
-    _require_login_atk()
+    if pid is None:
+        _require_login_atk()
     _require_linger()
-    restore = _snapshot()
     path = unit_path()
+    current = path.read_text(encoding="utf-8") if path.exists() else None
+    if pid is not None and current == UNIT_CONTENT and _enabled():
+        # 既にこのサービスで稼働し、再起動後の自動起動の前提もそろっている。  # pyfltr: allow-comment
+        return lambda: None
+    restore = _snapshot()
     try:
-        if not path.exists() or path.read_text(encoding="utf-8") != UNIT_CONTENT:
+        if current != UNIT_CONTENT:
             path.parent.mkdir(parents=True, exist_ok=True)
             atomic_write(path, UNIT_CONTENT)
         _check(_systemctl("daemon-reload"), "読み込み直")
-        _check(_systemctl("enable", "--now", UNIT), "有効に")
-        _wait_until_running()
+        if pid is None:
+            _check(_systemctl("enable", "--now", UNIT), "有効に")
+            _wait_until_running()
+        else:
+            # 稼働中の監督は止めず、PCの再起動後に起動する設定だけを戻す。  # pyfltr: allow-comment
+            _check(_systemctl("enable", UNIT), "有効に")
     except BaseException as error:
         undo(restore, error)
         raise
@@ -207,16 +256,16 @@ def _snapshot() -> Restore:
         try:
             if previous is None:
                 if path.exists():
-                    failures += _failed(_systemctl("disable", "--now", UNIT))
+                    failures += _failed(_systemctl("disable", "--now", UNIT, restoring=True))
                 path.unlink(missing_ok=True)
             else:
                 atomic_write(path, previous)
         except OSError as error:
             failures.append(str(error))
-        failures += _failed(_systemctl("daemon-reload"))
+        failures += _failed(_systemctl("daemon-reload", restoring=True))
         if previous is not None:
-            failures += _failed(_systemctl("enable" if was_enabled else "disable", UNIT))
-            failures += _failed(_systemctl("start" if was_active else "stop", UNIT))
+            failures += _failed(_systemctl("enable" if was_enabled else "disable", UNIT, restoring=True))
+            failures += _failed(_systemctl("start" if was_active else "stop", UNIT, restoring=True))
         if failures:
             raise ActionableError(
                 f"process-loopのサービスを操作前の状態へ戻せなかった（{' / '.join(failures)}）",
@@ -239,6 +288,17 @@ def undo(restore: Restore, error: BaseException) -> None:
     except ActionableError as failure:
         reason = error.reason if isinstance(error, ActionableError) else str(error)
         raise ActionableError(f"{reason}。{failure.reason}", next_action=failure.next_action) from error
+
+
+def _require_user_manager() -> None:
+    """unitやlingerを変える前に、ユーザーのsystemdへ接続できることを確かめる。  pyfltr: allow-comment"""
+    result = _systemctl("show-environment")
+    if result.returncode == 0:
+        return
+    raise ActionableError(
+        f"この端末のユーザーのsystemdに接続できないため、process-loopをサービスにできない（{_detail(result)}）",
+        next_action="ログインしたセッション（SSHを含む）から保存し直す。直らなければ`systemctl --user status`で状態を確かめる",
+    )
 
 
 def _require_login_atk() -> None:
@@ -265,7 +325,7 @@ def _require_linger() -> None:
 
 
 def _wait_until_running() -> None:
-    deadline = time.monotonic() + START_SECONDS
+    deadline = time.monotonic() + min(_START_SECONDS, _remaining(reserve=_RESTORE_SECONDS))
     while time.monotonic() < deadline:
         pid = _supervisor_pid()
         if pid is not None and in_service(pid):
