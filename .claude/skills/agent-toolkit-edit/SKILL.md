@@ -23,10 +23,10 @@ description: >
 | 配布物を編集して生成物を同期し、導入したプラグインのバージョンを確かめる | `.claude/skills/agent-toolkit-edit/references/distribution.md` |
 | 作業ツリーで改訂した配布物の挙動を確かめる、hookが新たに操作を止めた | `.claude/skills/agent-toolkit-edit/references/distribution.md`「worktreeでの編集時の注意」 |
 | 新しいCLI、コマンド、ラッパースクリプトを公開する計画を起草する | `.claude/skills/agent-toolkit-edit/references/distribution.md`「新規CLI公開時の疎通確認」 |
-| hookの実装、登録、判定、通知、出力と、`atk`のサブコマンドと出力を新設・変更する | `.claude/skills/agent-toolkit-edit/references/hooks.md`、`.claude/skills/agent-toolkit-edit/references/operational-invariants.md` |
+| hookの実装、登録、判定、通知、出力と、`atk`のサブコマンドと出力を新設・変更する | `.claude/skills/agent-toolkit-edit/references/hooks.md`、本書「運用上の不変条件」 |
 | 既存のhookの実装、登録、判定を変える計画の採否を決める（実装だけの改修を含む） | 変更するhookの名前と働きを表す語で`git log -i -E --grep=<語>`を検索して同じ原因条件の障害を記したcommit本文を読み、`docs/development/design.md`の索引から選ぶhookの設計記録の該当節を読む。読んだ障害から守る条件を採否と検証へ対応付ける |
-| hook、自動チェック、永続状態、配送経路など新しい仕組みを足す計画を起草する、その変更を実行レビューする | `.claude/skills/edit-dotfiles-norms/SKILL.md`、`.claude/skills/agent-toolkit-edit/references/operational-invariants.md` |
-| toolkitのコード、起動・依存、MCPの名前、権限、計画の構造、`atk serve`の共有資産を設計・編集する | `.claude/skills/agent-toolkit-edit/references/implementation.md`の対象の節、`.claude/skills/agent-toolkit-edit/references/operational-invariants.md` |
+| hook、自動チェック、永続状態、配送経路など新しい仕組みを足す計画を起草する、その変更を実行レビューする | `.claude/skills/edit-dotfiles-norms/SKILL.md`、本書「運用上の不変条件」 |
+| toolkitのコード、起動・依存、MCPの名前、権限、計画の構造、`atk serve`の共有資産を設計・編集する | `.claude/skills/agent-toolkit-edit/references/implementation.md`の対象の節、本書「運用上の不変条件」 |
 | 設定キーやWIのfrontmatter項目を加える変更を計画・実行レビューする | `.claude/skills/agent-toolkit-edit/references/implementation.md`「設定キーとWIのfrontmatterを増やす判断」 |
 | サブエージェント定義と役割文書（`<役割名>.parent.md`、`<役割名>.subagent.md`）か、それらが関わる手順を作る・改める | `.claude/skills/agent-toolkit-edit/references/roles.md`。コンテキスト境界の判断は`agent-toolkit:atk-mode/references/agent-documents.md` |
 | 配布するプラグインの文書、スキル、役割の契約を編集する、機構や外部インターフェースの変更に伴う文書と生成物の追随先を確定する、観測に基づく技術的条文と監査記録を扱う | `.claude/skills/agent-toolkit-edit/references/agent-documents.md` |
@@ -36,7 +36,7 @@ description: >
 | スキル（`SKILL.md`、`references/`）を新設・編集する | `agent-basics:agent-document-standards/references/agent-skills.md` |
 | `.ps1`、`.ps1.tmpl`、`.psm1`、`.psd1`を編集する | `agent-basics:coding-standards/references/powershell.md` |
 | レビュー担当への指示かモデルの割り当てを変える、レビュー評価の事例・合成素材を足す・直す | `.claude/skills/agent-toolkit-edit/references/review-eval-set.md` |
-| 確認要否を定める条文を変える | `.claude/skills/agent-toolkit-edit/references/confirmation-eval-set.md` |
+| 確認要否を定める条文を変える | 本書「確認判断の比較」、 `.claude/skills/agent-toolkit-edit/references/confirmation-eval-set.md`（対象条文と課題の対応） |
 
 ## 内部仕様の索引
 
@@ -88,5 +88,40 @@ description: >
 
 | 時点または条件 | 全文読む資料 |
 | --- | --- |
-| `agent-toolkit/agent_toolkit/_agents_server/`・`_hooks/`・`_atk/`・起動/配布処理を編集する前 | `.claude/skills/agent-toolkit-edit/references/operational-invariants.md` |
 | 工程別モデルの初期値とエンジン順（`agent-toolkit/agent_toolkit/_atk/config_settings.py`）を編集する前 | `agent-toolkit:delegate/references/model-settings.md` |
+
+## 運用上の不変条件
+
+`_agents_server`、 `_hooks`、 `_atk`、起動・配布処理を変える時は、機構や検査を足す前に不要な処理・重複・負荷を削る案を比べる。
+次の条件を設計と実装で守り、検査・実装の所在は `.claude/skills/agent-toolkit-edit/references/operational-invariants.md` で確かめる。
+
+- キャッシュ・一時物・可変状態は配布root外にし、例外では配布物の照合と複製の両方から除いて生成・更新・欠落による再接続と照合の退行を検査する。
+  `initialize` とツール発見はサービスの準備待ちから分け、実行用Managerや余分なリースを作らず即答する。
+  再接続では旧世代を起こさず、新世代の受付を保つ。
+  stdoutのパイプが閉塞してもSIGTERMで終了コードを保って終了し、発見用の子を回収する。
+  担当の交代後も前任の子を交代記録から引き継ぎ、再試行による上書きや破損記録は無視して続ける。
+  外部同期の失敗は隔離し、ローカル移行・MCP起動・通常操作を続ける。
+- 遮断は実害のある安全・認可・整合性・公開契約の境界に限り、ホストや経路の違いで観測が欠ければ警告か許可で続ける。
+  遮断を変える時は統合hookの一覧と不変条件のテストをそろえ、妥当性と解消手段を検収する。
+  短い静的検査は重い共有待機枠の外で行う。
+- 高頻度hookの通常パスは重い依存（設定移行・WI・ネットワークを含む）を遅延importし、読込予算と非読込制約を守る。
+  常駐状態・通知は全件走査や再計算を避け、差分と変更時・周期確認を分ける。
+  ランチャーは使い捨てキャッシュでなく専用キャッシュを再利用し、常駐はアイドル終了を備え、常駐の必要がない操作はCLIにする。
+- 一時領域・worktree・キャッシュ・複製・状態を変えるなら、保存先・保持上限・回収主体を同時に決め、所有終了や更新後の自動回収へ接続する。
+  調査用ログとプローブは通常パスから撤去する。
+- hookは通常時の案内を初回か状態変化時だけにし、通知本文は出力上限と共通 `output_budget` を通す。
+  異常のない発火は最小限にし、機械向けの `atk` 出力は次の判断に使う行だけを出す。
+
+## 確認判断の比較
+
+対象の条文を変えた時だけ手動で固定課題を変更前後に実行し、過去の是正が反転しないか検収する。
+対象条文と課題は `.claude/skills/agent-toolkit-edit/references/confirmation-eval-set.md` の表で選ぶ。
+
+1. 対象worktreeの `atk info` でplugin rootを確かめ、 `atk run-script multi-turn-trials -- --list` で課題を取得する。
+   公開素材、初期状態、モデル・effort、開示・終了条件、採点基準を変更前後でそろえ、新しい文脈で試す。
+   公開素材と対象文書の複製だけを渡し、非公開要件と以前の返却・採点は仲介担当が保つ。
+2. 機能要件と対話の判断を別々に採点し、質問の要否・時機は対話全体と引用で判定する。
+   全試行の条件、文書版、実モデルと設定、結果・根拠・指標を課題ごとの `private/comparisons.jsonl` に残し、合成例を区別する。
+3. 反転・悪化があれば原因と必要な本文の修正を確かめて比べ直し、採否を決める。
+   全対話、提出物、採点出力はmanaged-tempへ保存し、要約から参照できるようにする。
+   課題外や未変更資料の未読まで検出したとは扱わず、課題ごとに判断と採点・反転や悪化の理由・採否・記録先を返す。
