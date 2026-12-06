@@ -296,7 +296,8 @@ class TestUserFacingTextChecks:
         assert "質問1" in reason
         assert ("質問2" in reason) is (count == 2)
         assert "送り直す" in reason
-        assert "自分で決める" in reason
+        assert "回答前に進めない" in reason
+        assert "調査などで決まる問いだけ" in reason
 
     def test_mixed_confirmation_subjects_only_identify_question_to_fix(self) -> None:
         payload = _user_facing_payload("question", "確認区分: 認可: 本番環境の更新")

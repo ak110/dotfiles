@@ -421,7 +421,7 @@ ASSEMBLY: dict[str, str] = {
     "CONFIRMATION_WITHOUT_SUBJECT_QUESTIONS": "質問{index}",
     "CONFIRMATION_WITHOUT_SUBJECT_FIX": "ユーザーだけが決められるなら、該当する問いに「確認区分: 区分: 決めてもらう対象」と、"
     "手元の証拠で決められない理由を書いて送り直す。区分は目的・要件・選好・認可・ユーザー固有の値。"
-    "推奨案を覆すユーザー固有の事情を挙げられないなら、その問いは取り下げて自分で決める。",
+    "認可など確認が必要な事項は、回答前に進めない。調査などで決まる問いだけ取り下げて調査・判断へ戻る。",
     "USER_FACING_LANGUAGE_BODY": "対象の入力欄: `{field_name}`。この入力本文を日本語の説明として判定できない。",
     # タスク起動と発話  # pyfltr: allow-comment
     "PLAN_FILE_CHECK_BODY": "処理対象WI一覧 {file_path} への書き込み後は、一覧の構造を確かめてください: 起動部分へ`run-script"

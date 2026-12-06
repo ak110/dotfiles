@@ -411,7 +411,7 @@ HELP["atk wi show"]["description"] += (
     "   同期の成功と更新内容の到達は分けて扱う。\n"
     "   通常の軽い参照、投入前の回答済みUWIとの整合確認、同期済みの候補の定期的な参照は、強制同期の対象から外す。\n"
     "   private-notesへの直接のGit操作は`agent-toolkit:manage-wi/references/states-and-dependencies.md`「対象リポジトリとprivate-notesの区別」に従う。\n"
-    "2. 投入済みのWIへ着手する前にも、`agent-toolkit:draft-wi/references/wi-saving.md`「保存前の確認」の手順2で回答済みUWIとの整合を確かめる。\n"
+    "2. 投入済みのWIへ着手する前にも、`agent-toolkit:draft-wi`「保存前の確認」の手順2で回答済みUWIとの整合を確かめる。\n"
     "3. 投入済みの項目は、目的、変更内容、原因分析、固有の補足条件から完成状態を導き、旧形式の節も読んで対象を確定する。\n"
     "   任意の節や引用位置の記録を省いた本文も、書かれた内容から着手できる。\n"
     "4. キューの原文の変化への追加の対策（原文のスナップショット、ハッシュや差分の比較、変化時の処理の遮断やUWI化）は設けず、既存の取得機能を使う。\n"
