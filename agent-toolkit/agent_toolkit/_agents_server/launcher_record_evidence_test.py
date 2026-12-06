@@ -16,7 +16,7 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._agents_server import launch_requests, manager, mcp_tools, record_paths, state, status_file
-from agent_toolkit._common import state_paths, task_documents
+from agent_toolkit._common import task_documents
 from agent_toolkit._testing import agents_server_support
 from agent_toolkit._testing.helpers import delivery_payload
 
@@ -105,7 +105,6 @@ async def test_task_record_reaches_public_evidence(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], engine: str, source: str
 ) -> None:
     monkeypatch.setenv("CLAUDECODE", "1")
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path / "state")
     records = {name: _write_record(tmp_path, engine, name) for name in ("direct-parent", "ancestor", "other", "self")}
     writer = status_file.StatusFileWriter(
         {},

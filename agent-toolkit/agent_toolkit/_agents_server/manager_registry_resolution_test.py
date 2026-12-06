@@ -12,7 +12,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from agent_toolkit._agents_server import state
-from agent_toolkit._common import session_registry, state_paths
+from agent_toolkit._common import session_registry
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX
 from agent_toolkit._testing.agents_server_support import (
     _actionable_message,
@@ -31,7 +31,6 @@ async def test_show_reports_another_writer_for_running_registry_record(
 ) -> None:
     async with _manager_with_fake("codex") as (manager, _):
         session_id = "0ba2f3f4-3e6c-4a1a-9a35-9f5e30b9f9b1"
-        monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
         session_registry.publish(
             session_id, state=session_registry.PublicationState.PENDING_RUNNING, engine="codex", cwd=str(tmp_path)
         )
@@ -57,7 +56,6 @@ async def test_show_keeps_lost_session_diagnosis_without_registry_record(
 ) -> None:
     async with _manager_with_fake("codex") as (manager, _):
         session_id = "5c9c2ec4-08f0-4a1e-9a02-9e8f0a4a4f21"
-        monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
 
         with pytest.raises(ValueError, match=f"unknown session: {session_id}"):
             (await manager.show_session(session_id))
@@ -112,7 +110,6 @@ async def test_other_manager_shows_saved_activity_and_lists_unknown_legacy_time(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     async with _manager_with_fake("codex") as (owner, _):
         session = state.SessionState("saved-activity", str(tmp_path), engine="codex", publish_registry=True)
         session.started_at = "2026-09-27T14:38:32+00:00"
@@ -179,7 +176,6 @@ async def test_unknown_session_is_distinct_from_expired_session(
 
     登録簿のレコードは再起動では削除されないため、再起動を原因として案内しない。
     """
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     async with _manager_with_fake("codex") as (manager, _):
         session_id = "3468feae-b2bf-4d67-ac55-3c40207e8b5b"
         with pytest.raises(ValueError) as exc_info:
@@ -206,7 +202,6 @@ async def test_session_released_by_another_server_is_reported_as_released(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     session_id = "7f0c2b8e-5d1a-4e3b-9c6f-2a8d4e1b7c90"
     async with _manager_with_fake("codex") as (owner, _):
         session = state.SessionState(session_id, str(tmp_path), engine="codex", publish_registry=True)

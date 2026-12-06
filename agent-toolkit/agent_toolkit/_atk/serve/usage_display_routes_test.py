@@ -13,12 +13,14 @@ import quart
 from agent_toolkit._atk import config, usage_refresh
 from agent_toolkit._atk.serve import settings_routes, shell_routes, usage_exchange, usage_routes
 from agent_toolkit._common import payg_budget, process_tree, state_paths, usage_observation, usage_settings
+from agent_toolkit._testing import isolation
 
 
 @pytest.fixture(name="usage_client")
 def _usage_client_fixture(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     monkeypatch.setattr(usage_observation, "state_dir", lambda: tmp_path)
+    isolation.allow_usage_refresh(monkeypatch)
     monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
     app = quart.Quart(__name__)

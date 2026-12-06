@@ -29,7 +29,7 @@ from agent_toolkit._agents_server import plugin_root as plugin_roots
 from agent_toolkit._agents_server.codex_manager_contract import CodexManager
 from agent_toolkit._agents_server.service_resources import ResourceBroker
 from agent_toolkit._atk import usage_refresh
-from agent_toolkit._common import session_registry, state_paths, usage_observation, usage_settings
+from agent_toolkit._common import session_registry, usage_observation, usage_settings
 from agent_toolkit._testing.agents_server_support import FakeCodexClient, ServerRequestClient, install_backend
 from agent_toolkit._testing.codex_backend_support import _completed_turn, _InspectableAppServerManager, _item_started
 
@@ -162,8 +162,6 @@ async def test_quota_read_and_notification_share_origin_order(adopted: bool, swi
 
 @pytest.mark.asyncio
 async def test_quota_reconfirmation_is_coalesced_and_preserves_failed_inventory(tmp_path, monkeypatch) -> None:
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
-    monkeypatch.setattr(usage_observation, "state_dir", lambda: tmp_path)
     monkeypatch.setattr(usage_refresh, "enabled", lambda: True)
     monkeypatch.setattr(codex_notifications, "QUOTA_RETRY_INTERVAL", 0.02)
     usage_settings.record_metadata(
@@ -268,7 +266,6 @@ async def test_send_message_child_reactivation_holds_parent_until_child_terminat
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, turn_status: str, release: bool
 ) -> None:
     """再開した子が残る親の完了・失敗・中断をshowで保留し、子の終了後の再開結果をwaitへ公開する。"""
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     async with (
         server_manager.AgentsServerManager(None) as manager,
         subject.AppServerManager(manager.sessions, manager._condition) as backend,
@@ -361,7 +358,6 @@ async def test_send_message_child_reactivation_holds_parent_until_child_terminat
 async def test_async_start_results_hold_parent_until_both_children_finish(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, finish_first: str
 ) -> None:
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     monkeypatch.setattr(service_start_requests, "process_alive", lambda _identity: True)
     async with (
         server_manager.AgentsServerManager(None) as manager,
@@ -822,7 +818,6 @@ async def test_turn_end_after_steer_records_stop_reason_matching_evidence(
     時間の前後しか分からない終了は理由を不明とし、根拠を残す。
     """
     events, turn_status, turn_error, requested, expected_status, expected_reason = _STOP_CASES[case]
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     async with (
         server_manager.AgentsServerManager(None) as manager,
         subject.AppServerManager(manager.sessions, manager._condition) as backend,

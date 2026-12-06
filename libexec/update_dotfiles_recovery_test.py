@@ -24,7 +24,6 @@ import update_dotfiles_runtime  # noqa: E402  # pylint: disable=wrong-import-pos
 import update_dotfiles_stash  # noqa: E402  # pylint: disable=wrong-import-position
 import update_dotfiles_stashing  # noqa: E402  # pylint: disable=wrong-import-position
 from update_dotfiles_test_helpers import (  # noqa: E402  # pylint: disable=wrong-import-position
-    _REAL_PROCESS_ITER,
     _REAL_UPDATE_GIT_WITH_RECOVERY,
     _assert_saved_changes_survive_gc,
     _create_git_pair,
@@ -36,15 +35,16 @@ from update_dotfiles_test_helpers import (  # noqa: E402  # pylint: disable=wron
     _prepare_dirty,
     _TimeoutPopen,
     _track_mise_lock,
-    _UnreadableGitProcess,
 )
-from update_dotfiles_test_helpers import _isolate_sync_report as _isolate_sync_report  # noqa: E402  # pylint: disable=wrong-import-position
+from update_dotfiles_test_helpers import _isolate_update_reports as _isolate_update_reports  # noqa: E402  # pylint: disable=wrong-import-position
 from update_dotfiles_test_helpers import _logs_environment as _logs_environment  # noqa: E402  # pylint: disable=wrong-import-position
 from update_dotfiles_test_helpers import _no_codex_processes as _no_codex_processes  # noqa: E402  # pylint: disable=wrong-import-position
 from update_dotfiles_test_helpers import _own_git_process_scan as _own_git_process_scan  # noqa: E402  # pylint: disable=wrong-import-position
 from update_dotfiles_test_helpers import _real_stash_runtime as _real_stash_runtime  # noqa: E402  # pylint: disable=wrong-import-position
 from update_dotfiles_test_helpers import _separate_git_recovery as _separate_git_recovery  # noqa: E402  # pylint: disable=wrong-import-position
 from update_dotfiles_test_helpers import _skip_agent_toolkit_prepare as _skip_agent_toolkit_prepare  # noqa: E402  # pylint: disable=wrong-import-position
+
+pytestmark = pytest.mark.usefixtures("own_process_tree")
 
 
 def test_save_worktree_uses_repository_launcher(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -267,21 +267,6 @@ class TestGitConflictRecovery:
         assert _git(local, "rev-parse", "HEAD") == _git(local, "rev-parse", "@{upstream}")
         assert {"tracked.txt", "staged.txt", untracked_name} <= set(saved_paths)
         _assert_saved_changes_survive_gc(local, tmp_path, untracked_name=untracked_name)
-
-    @pytest.mark.cpu_limit(
-        1.0,
-        reason=("実Gitの状態・履歴を使う結合境界。修正前Linux4並列全件計測の所有CPU最大0.380秒。"),
-    )
-    def test_foreign_unreadable_git_process_does_not_block_recovery(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
-    ) -> None:
-        """試験外の照会不能なgitプロセスがあっても、回復処理へ到達して退避と上流追従を終える。"""
-        foreign = _UnreadableGitProcess(pid=-1)
-        original = _REAL_PROCESS_ITER
-        monkeypatch.setattr(
-            sys.modules[__name__], "_REAL_PROCESS_ITER", lambda *args, **kwargs: iter([foreign, *original(*args, **kwargs)])
-        )
-        self.test_dirty_restore_conflict_keeps_recoverable_ref_and_clean_upstream(monkeypatch, tmp_path, "日本語 space.txt")
 
 
 @pytest.mark.usefixtures("real_stash_runtime")

@@ -21,7 +21,7 @@ from agent_toolkit._testing.codex_plugin_support import _lease_plugin_source, _m
 # backendの内部境界を直接検証する。
 # pylint: disable=protected-access
 
-pytestmark = pytest.mark.usefixtures("codex_stable_plugin_roots")
+pytestmark = [pytest.mark.usefixtures("codex_stable_plugin_roots"), pytest.mark.usefixtures("own_process_tree")]
 
 
 @pytest.mark.skipif(os.name != "posix", reason="8.3別名の同一実体をPOSIXの祖先aliasで代用し、包含分岐だけ検証する")

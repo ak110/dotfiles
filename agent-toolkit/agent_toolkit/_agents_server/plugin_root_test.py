@@ -13,6 +13,8 @@ from agent_toolkit._agents_server import plugin_root, service_forward
 from agent_toolkit._atk import managed_temp
 from agent_toolkit._common import plugin_environment, plugin_root_leases, state_paths
 
+pytestmark = pytest.mark.usefixtures("own_process_tree")
+
 
 def _source(tmp_path: pathlib.Path) -> pathlib.Path:
     root = tmp_path / "checkout" / "agent-toolkit"

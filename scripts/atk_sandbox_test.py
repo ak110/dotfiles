@@ -10,6 +10,8 @@ import psutil
 import pytest
 from agent_toolkit._common import isolated_environment, storage_locations
 
+pytestmark = pytest.mark.usefixtures("own_process_tree")
+
 _STATE = {
     "evidence": "",
     "repository": "",

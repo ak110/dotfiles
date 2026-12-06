@@ -23,6 +23,8 @@ from agent_toolkit._common import session_registry, state_paths
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.atk_support import _setup_notes, _write_awi_file
 
+pytestmark = pytest.mark.usefixtures("own_process_tree")
+
 
 def test_priority_publication_matches_current_unit_branch_and_receipt(tmp_path, monkeypatch, capsys):
     repo_id = "github.com/example/dotfiles"

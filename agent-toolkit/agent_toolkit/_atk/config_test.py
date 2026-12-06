@@ -82,7 +82,6 @@ def test_config_show_auto_fast_without_app_server(tmp_path, monkeypatch, capsys,
     monkeypatch.setattr(config_module, "is_human_terminal", lambda _stream=None: True)
     monkeypatch.setattr(config_module.codex_models, "with_app_server", unexpected)
     monkeypatch.setattr(socket.socket, "connect", unexpected)
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     if source is not None:
         decision = codex_fast_mode.FastTier("priority", "planType=business", source, automatic=automatic)
         metadata = codex_fast_mode.outgoing_metadata(None, decision, record_start=True)

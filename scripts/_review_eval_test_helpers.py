@@ -11,6 +11,7 @@ import pytest
 from agent_toolkit import atk
 from agent_toolkit._atk import lane_activity
 from agent_toolkit._common.json_lines import split_lines
+from agent_toolkit._testing import isolation
 
 _OWNED_PIDS = "REVIEW_EVAL_TEST_OWNED_PIDS"
 
@@ -25,7 +26,7 @@ class _OwnedProcesses:
 
     def process_iter(self, *args, **kwargs):
         owned = _owned_pids(os.getpid())
-        return (process for process in psutil.process_iter(*args, **kwargs) if process.pid in owned)
+        return (process for process in isolation.unrestricted_process_iter(*args, **kwargs) if process.pid in owned)
 
 
 # 共用ホストの別作業に合否を左右されないよう、観測だけを試験が起動したプロセスに限る。  # pyfltr: allow-comment

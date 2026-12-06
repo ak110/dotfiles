@@ -8,6 +8,8 @@ from pathlib import Path
 import pytest
 from agent_toolkit._common import plugin_environment, plugin_environment_cleanup
 
+pytestmark = pytest.mark.usefixtures("own_process_tree")
+
 ROOT = Path(__file__).resolve().parent
 
 

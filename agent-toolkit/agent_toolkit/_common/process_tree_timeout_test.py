@@ -12,7 +12,7 @@ import pytest
 
 from agent_toolkit._common import process_scan, process_tree
 
-pytestmark = pytest.mark.windows
+pytestmark = [pytest.mark.windows, pytest.mark.usefixtures("own_process_tree")]
 
 
 @pytest.mark.cpu_limit(3.0, reason="取消で実プロセスとその子を回収する代表例。")
@@ -123,6 +123,7 @@ def test_cancel_after_root_exits_stops_the_output_holder(tmp_path):
                 holder.kill()
 
 
+@pytest.mark.real_host
 @pytest.mark.skipif(sys.platform == "win32", reason="プロセスグループへの終了要求を差し替える。WindowsはJobの終了で止める")
 @pytest.mark.cpu_limit(3.0, reason="起点が先に終わり孫が止まらない実プロセス2つで、取消の完了と回収不能を区別する。")
 def test_cancel_that_cannot_stop_the_holder_is_not_a_plain_cancel(tmp_path, monkeypatch):

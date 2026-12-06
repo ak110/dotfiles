@@ -4,7 +4,6 @@ from pathlib import Path
 
 import pytest
 import session_review_prepare as prepare
-from agent_toolkit._common import state_paths
 from agent_toolkit._testing import session_evidence_support as support
 
 
@@ -79,7 +78,6 @@ def test_prepare_resolves_processed_wi_from_the_same_input(
         encoding="utf-8",
     )
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(root))
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path / "state")
     entry = support.claude_call("2026-10-31T00:00:02Z", "adopt", tool, {"command": command})
     if tool == "functions.exec":
         entry = support.codex_item(

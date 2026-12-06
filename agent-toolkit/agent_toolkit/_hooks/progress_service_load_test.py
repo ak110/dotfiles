@@ -156,8 +156,6 @@ def test_process_counter_units(monkeypatch, platform, expected):
 
 @pytest.mark.parametrize("size", [1, 9])
 def test_readonly_details_report_the_requested_windows(tmp_path, monkeypatch, capsys, size):
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     directory = tmp_path / "agent-toolkit" / "services" / "agents-server"
     monkeypatch.setattr(progress_service_load.service_distribution, "normal_namespace", lambda _caller: directory)
     monkeypatch.setattr(time, "time", lambda: _EPOCH)

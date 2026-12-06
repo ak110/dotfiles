@@ -483,10 +483,8 @@ def test_collection_order_preserves_isolation_and_overrides(tmp_path: pathlib.Pa
 
             def mutations(tmp_path):
                 common()
-                assert "AI_AGENT" not in os.environ
-                assert pathlib.Path(tempfile.gettempdir()) == tmp_path / "temp"
-                assert pathlib.Path(os.environ["XDG_STATE_HOME"]) == tmp_path / "state"
-                assert registry._state_root_path is original_state
+                unchanged_subdirectories()
+                assert pathlib.Path(tempfile.gettempdir()) != tmp_path / "temp"
         """),
         encoding="utf-8",
     )

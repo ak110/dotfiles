@@ -15,7 +15,7 @@ import pytest
 from agent_toolkit._agents_server import launch_requests, mcp_tools, result_contract, resume_waits, tool_descriptions
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._atk import managed_temp as _managed_temp
-from agent_toolkit._common import session_registry, state_paths, task_documents
+from agent_toolkit._common import session_registry, task_documents
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX
 from agent_toolkit._testing.agents_server_support import _actionable_message, _manager_with_fake, _observed_input_lines
 from agent_toolkit._testing.helpers import delivery_payload
@@ -42,7 +42,6 @@ def test_usability_start_requires_existing_screen_comparison(tmp_path: pathlib.P
 
 @pytest.mark.asyncio
 async def test_start_prepares_handoff_path_when_omitted(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
     setattr_in_managed_temp_modules(monkeypatch, "_state_root_path", lambda: tmp_path / "managed-state")
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "caller-session")
     monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
@@ -136,7 +135,6 @@ async def test_every_delivery_path_wraps_body_with_sender_label(
     monkeypatch.setattr(
         _atk_config, "parse_unresolved_model_candidates", lambda _model_type, **_kwargs: [(engine, "model", "high")]
     )
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     async with _manager_with_fake(engine) as (manager, backend):
         started = await manager.start("plan", "起動本文", str(tmp_path))
         await manager.start_explore("探索本文", str(tmp_path))

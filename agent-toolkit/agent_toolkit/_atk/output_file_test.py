@@ -285,7 +285,6 @@ def test_evidence_saves_only_output_passed_as_file(
     query: list[str],
     passes_file: bool,
 ) -> None:
-    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
     if agent:
         monkeypatch.setenv("CLAUDECODE", "1")
     trace = tmp_path / "trace.jsonl"
@@ -310,7 +309,6 @@ def test_large_user_events_keep_full_file_and_bound_delivery(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setenv("CLAUDECODE", "1")
-    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
     trace = tmp_path / "trace.jsonl"
     texts = [f"{i}: " + "発" * 70 for i in range(500)]
     entries = [
@@ -336,7 +334,6 @@ def test_evidence_saved_matches_list_positions_and_heads(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], mode: str
 ) -> None:
     monkeypatch.setenv("AI_AGENT", "1")
-    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
     trace = tmp_path / "trace.jsonl"
     # 既存のClaude Code記録fixtureと同じmessage/tool_use形式で入力境界を通す。
     command = "echo 検索語" + ("\n" if mode == "--tool-calls" else "") + "長" * 1000
@@ -378,7 +375,6 @@ def test_evidence_saved_many_matches_show_bounded_summary(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], mode: str
 ) -> None:
     monkeypatch.setenv("AI_AGENT", "1")
-    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
     trace = tmp_path / "trace.jsonl"
     entries = [
         {
@@ -436,7 +432,6 @@ def test_evidence_saved_empty_and_summary_modes(
     expected: list[str],
 ) -> None:
     monkeypatch.setenv("AI_AGENT", "1")
-    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
     monkeypatch.setattr(output_file, "AUTO_SAVE_THRESHOLD_BYTES", 1)
     trace = tmp_path / "trace.jsonl"
     trace.write_text(json.dumps({"type": "user", "message": {"role": "user", "content": "検索語"}}), encoding="utf-8")
@@ -452,7 +447,6 @@ def test_evidence_failure_preserves_output_and_exit_when_saved(
 ) -> None:
     """失敗した照会の両ストリームと終了コードは保存前後で同じにする。"""
     monkeypatch.setenv("AI_AGENT", "1")
-    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
     argv = ["run-script", "session-review-evidence", "--", str(tmp_path / "missing.jsonl"), "--grep", "検索語"]
     code, output, error = run_atk(argv, capsys)
     assert code != 0
@@ -502,7 +496,6 @@ def test_help_and_early_returns_use_same_capture(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], argv: list[str]
 ) -> None:
     monkeypatch.setenv("CLAUDECODE", "1")
-    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
     monkeypatch.setattr(output_file, "AUTO_SAVE_THRESHOLD_BYTES", 32)
     code, output, error = run_atk(argv, capsys)
     assert code == 0, error
@@ -518,7 +511,6 @@ def test_failed_user_events_query_shows_error_instead_of_zero_count(
     成功して発話が無い照会は、従来どおり「発話: 0件」を表示する。
     """
     monkeypatch.setenv("CLAUDECODE", "1")
-    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
     missing = "00000000-0000-4000-8000-000000000000"
     argv = ["run-script", "session-review-evidence", "--", "--claude-session-id", missing, "--user-events"]
     code, output, _error = run_atk(argv, capsys)

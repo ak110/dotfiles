@@ -14,7 +14,6 @@ from agent_toolkit._agents_server import launch_prompts, mcp_tools, opencode, se
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server.state import SessionState
 from agent_toolkit._atk import config
-from agent_toolkit._common import state_paths
 from agent_toolkit._testing import agents_server_support
 
 _CREATE_PROCESS = asyncio.create_subprocess_exec
@@ -175,8 +174,6 @@ async def test_public_start_uses_configured_candidate_and_fallback(
 ) -> None:
     """公開startで候補の有無と順序を保ち、認証失敗なら次engineへ進む。"""
     capture = _install_cli(tmp_path, monkeypatch)
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "config"))
     script = capture.parent / "bin" / "opencode"
 
     async def launch_fake(*args: str, **kwargs: Any) -> asyncio.subprocess.Process:
@@ -187,7 +184,6 @@ async def test_public_start_uses_configured_candidate_and_fallback(
         return await _CREATE_PROCESS(sys.executable, str(script), *args[1:], **kwargs)
 
     monkeypatch.setattr(asyncio, "create_subprocess_exec", launch_fake)
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path / "state")
     candidates = "claude:test/medium" if case == "empty" else "opencode:local/qwen/high,claude:test/medium"
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CHORES_FAST_MODEL", candidates)
 

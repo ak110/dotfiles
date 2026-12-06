@@ -7,7 +7,7 @@ import pathlib
 import pytest
 
 from agent_toolkit._agents_server import delegation_ownership
-from agent_toolkit._common import completion_exit, session_registry, session_state, state_paths
+from agent_toolkit._common import completion_exit, session_registry, session_state
 from agent_toolkit._common.send_to_user import COMPLETION_ENDING
 from agent_toolkit._hooks import agents_server_session_advisor, clock_claims, notice, stop
 from agent_toolkit._hooks import background_tasks as _background_tasks
@@ -167,7 +167,6 @@ def test_stop_bell_waits_for_session_crons() -> None:
 def test_stop_bell_follows_running_owned_delegations(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, child: str, launcher: str, transfer_to: str | None, rings: bool
 ) -> None:
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path / "state")
     _publish_delegation(child, launcher, session_registry.PublicationState.PENDING_RUNNING)
     if transfer_to is not None:
         assert delegation_ownership.move(child, previous=launcher, successor=transfer_to, source=(launcher, f"{launcher}.json"))
@@ -183,7 +182,6 @@ def test_stop_bell_follows_running_owned_delegations(
 def test_stop_bell_stays_silent_when_delegations_are_unreadable(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, failure: str
 ) -> None:
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path / "state")
     if failure == "directory":
 
         def fail(**_kwargs: object) -> dict[str, list[str]]:

@@ -56,6 +56,11 @@ _LOG = logging.getLogger("agent-toolkit.usage")
 DISPLAY_REFRESH_INTERVAL_SEC = 300
 _CLAUDE_MAX_SHARED_AGE_SECONDS = 30
 _CLAUDE_USAGE_TIMEOUT_SECONDS = 30
+DISABLE_USAGE_REFRESH_ENV = "AGENT_TOOLKIT_DISABLE_USAGE_REFRESH"
+
+
+def refresh_disabled() -> bool:
+    return os.environ.get(DISABLE_USAGE_REFRESH_ENV) == "1"
 
 
 def enabled(*, force: bool = False) -> bool:
@@ -476,6 +481,8 @@ def refresh_claude(
     *,
     force: bool = False,
 ) -> list[usage_observation.QuotaWindow]:
+    if refresh_disabled():
+        return []
     requested_at = time.time()
     identity, contract, settings, environment, account_key = _claude_identity(selected, environment)
     usage_settings.record_metadata("claude", {"account": identity, "contract": contract, "account_key": account_key})
@@ -606,6 +613,8 @@ def _request_claude_usage(
 
 def refresh(*, quiet: bool = False, environment: Mapping[str, str] | None = None, force: bool = False) -> list[str]:
     """turnを起動しない読取だけを行い、片側の失敗でも取得できた側を保持する。"""
+    if refresh_disabled():
+        return []
     errors = []
     try:
         asyncio.run(codex_models.with_app_server(read_codex_usage))
@@ -638,6 +647,8 @@ def refresh_for_display(*, force: bool = False) -> dict[str, Any]:
 
 
 def read_antigravity_usage() -> list[dict[str, Any]]:
+    if refresh_disabled():
+        return []
     executable = shutil.which("agy")
     if executable is None:
         return []
@@ -694,6 +705,8 @@ def read_antigravity_usage() -> list[dict[str, Any]]:
 def _refresh_locked(
     *, force: bool, environment: Mapping[str, str] | None = None, requested_at: float | None = None
 ) -> dict[str, Any]:
+    if refresh_disabled():
+        return usage_settings.read_settings()
     path = usage_settings.settings_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.with_suffix(".refresh.lock").open("a+", encoding="utf-8") as lock:

@@ -17,6 +17,8 @@ from agent_toolkit._atk import lane_activity, review_material_history, review_ta
 from agent_toolkit._atk.managed_temp import paths as trial_paths
 from agent_toolkit._atk.managed_temp import trial_registry
 
+pytestmark = pytest.mark.usefixtures("own_process_tree")
+
 _SMALL_CASES = (
     "small-verification-table-scope",
     "small-known-consumer-tests",

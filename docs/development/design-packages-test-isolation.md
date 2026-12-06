@@ -43,7 +43,7 @@ pytestは祖先ディレクトリのconftestだけを読むため、起動範囲
 リポジトリ直下、`agent-toolkit/`全体、`agent_toolkit/`と`skills/`の4起動範囲で同じ隔離を確認する。
 リポジトリ直下の`conftest.py`（`pytools/`・`scripts/`）と`agent-toolkit/conftest.py`（`agent_toolkit/`・`skills/`）が同じ定義をautouseで適用する。
 リポジトリ直下から`agent-toolkit/`配下を指定して起動すると2つのconftestが読まれるが、fixture名が同じため近い側の定義だけが適用され、二重に適用されない。
-環境変数・警告状態・Codexモデル一覧・終了待機・端末幅・agents_serverの診断ログhandlerの回収の6件は`agent_toolkit/`配下、外部真正性状態の隔離は`_atk/managed_temp/`配下、編集環境の隔離は`_atk/wi/mutations/`配下に限る。
+環境変数・警告状態・Codexモデル一覧・終了待機・端末幅・agents_serverの診断ログhandlerの回収の6件は`agent_toolkit/`配下、外部真正性状態の隔離は`_atk/managed_temp/`配下に限る。
 診断ログhandlerの回収は、`configure_logging`の標準エラー向けhandlerが構築時の`sys.stderr`（試験中の取り込み用stream）を保持し、試験ごとに回収を書く方式では回収を持たない呼び出し元のテストが残ったため、全てのテストで行う。
 conftest.pyを置けるのはリポジトリ直下と`agent-toolkit/`直下だけとし、後者の登録名は前者にもそろえる。
 `pytest_fixture_registration_invariant_test.py`が配置と登録の不変条件を確かめる。
@@ -64,6 +64,20 @@ PATHの隔離は、エージェントCLIを含むディレクトリを、CLI以�
 隔離の設定漏れを、実データへ書き込む前に試験の失敗として表すためである。
 `host_environ`と`restore_host_environment`だけが許可の変数（`AGENT_TOOLKIT_ALLOW_USER_STORAGE`）を設定して拒否を外す。
 手動検証の隔離コマンド（`scripts/atk_sandbox.py`）は、保存先の変数を同じ`isolated_environment.py`の定義から作る。
+保存先は共通の隔離で一時ディレクトリへ向くため、試験ごとに保存先の解決関数を差し替えたり環境変数を設定し直したりする補助は持たない。
+2026年12月に、同じ目的の写し（セッション入力、利用枠、失敗記録の保存先など）と、保存先を一時ディレクトリへ向け直すだけの差し替えを消した。
+
+設定やキューの読み取りで予約される裏の処理（private-notesの同期、掃引、利用枠の取り直し）は、製品の挙動として残し、共通の隔離が環境変数で止める。
+共有設定が古い時に読み取りで裏の取得を予約するのは、`atk wi`を使わないホストへも他ホストの変更を届ける設計であり、試験の隔離の不備を製品の挙動の削除で解く必要はない。
+試験ごとに止める方式では、止めていない試験で裏の処理が動き、隔離の追加を繰り返していた。
+裏の処理を観測する試験だけが`allow_owned_background_sync`・`allow_automatic_sweep`・`allow_usage_refresh`で起動を許す。
+
+markerの無い試験は、実OSのプロセス走査（`psutil.process_iter`・`psutil.pids`）、実インストーラーとSSHの子プロセス、ループバック以外への接続を拒否される。
+拒否した操作は記録し、製品が例外を捕まえて続けても試験の終了時に失敗させる。
+試験が起動したプロセスの検出・回収を確かめる試験は、`own_process_tree`で走査をpytest自身とその子孫に限り、無関係なプロセスの属性を読まない。
+共用ホストの無関係なプロセス（長い引数のプロセスや照会を拒否するgit）で合否が変わる事象を、試験ごとの差し替えで直してきたためである。
+切り離したデーモンを探すなどホスト全体の走査や実インストーラーが契約の試験は`real_host`のmarkerを付け、通常の実行に残す。
+拒否は試験のプロセス内の呼び出しへの差し替えで行い、試験が起動した子プロセスの中の操作は止めない。
 
 pytestの外の単発スクリプト（hook入力を再生する受入probeなど）は、`isolated_development_state(root)`の区間で同じ隔離を適用する。
 2026年11月18日、managed-tempの状態だけを差し替えた受入probeが`rules_context.main`へSessionStartを渡し、合成会話を実運用の振り返り待ちへ登録した。

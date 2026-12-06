@@ -14,7 +14,7 @@ import pytest
 
 from agent_toolkit._agents_server import agents_wait, shared_layout, shared_roots, state, status_file, wait_targets
 from agent_toolkit._agents_server import manager as server_manager
-from agent_toolkit._common import session_registry, state_paths
+from agent_toolkit._common import session_registry
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX
 from agent_toolkit._testing.agents_server_support import (
     BlockingResumeBackend,
@@ -412,7 +412,6 @@ async def test_unrecoverable_registry_record_reports_next_action(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     session_id = "0ba2f3f4-3e6c-4a1a-9a35-9f5e30b9f9b1"
     session_registry.publish(
         session_id, state=session_registry.PublicationState.PENDING_RUNNING, engine="codex", cwd=str(tmp_path)

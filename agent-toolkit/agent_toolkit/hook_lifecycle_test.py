@@ -9,7 +9,7 @@ from typing import Any, cast
 import pytest
 
 from agent_toolkit import hook as _hook
-from agent_toolkit._common import session_activity, session_registry, state_paths
+from agent_toolkit._common import session_activity, session_registry
 from agent_toolkit._testing.hook_support import _call_hook_in_process
 
 
@@ -56,7 +56,6 @@ def test_activity_lifecycle(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.P
     host = session_activity.HostProcess("codex", identity)
     monkeypatch.setattr(session_activity, "host_process", lambda: host)
     monkeypatch.setattr(session_activity, "host_processes", lambda: ())
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path / "state")
     monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
     transcript = tmp_path / "activity.jsonl"
     transcript.write_text(

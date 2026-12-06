@@ -36,7 +36,6 @@ from agent_toolkit._common import (
     display_time,
     runtime_environment,
     session_registry,
-    state_paths,
     unavailable_candidates,
 )
 from agent_toolkit._testing import agents_server_support
@@ -295,7 +294,6 @@ async def test_public_start_classifies_dependency_import_failure(
 async def test_start_advances_only_for_confirmed_prelaunch_candidate_failure(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     async with manager.AgentsServerManager(None) as first:
         probe = UnavailableProbeBackend(first.sessions, "codex")
         selected = ObservedBackend(first.sessions, "claude")
@@ -329,7 +327,6 @@ async def test_start_advances_only_for_confirmed_prelaunch_candidate_failure(
 
 @pytest.mark.asyncio
 async def test_engine_dependency_exhaustion_is_request_local(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     async with manager.AgentsServerManager(None) as current:
 
         class DependencyUnavailable(ObservedBackend):
@@ -453,7 +450,6 @@ async def test_codex_usage_limit_without_connection_advances_to_next_engine(
 async def test_started_session_survives_projection_failure(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """表示保存の継続失敗後も、公開応答のIDを同じsend_messageへ使える。"""
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CHORES_MODEL", "claude:test/medium")
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     writer = status_file.StatusFileWriter(
         {},
         status_file.StatusFileIdentity("root-session", "root.json", "parent-thread"),
@@ -502,7 +498,6 @@ async def test_registration_failure_keeps_started_session_and_recovers_on_flush(
 ) -> None:
     """開始後の登録保存だけが失敗してもIDを返し、既存flushで同じ登録を復旧する。"""
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CHORES_MODEL", f"{engine}:test/medium")
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     writer = status_file.StatusFileWriter(
         {},
         status_file.StatusFileIdentity("root-session", "root.json", "parent-thread"),
@@ -603,7 +598,6 @@ async def test_nested_and_early_terminal_start_preserves_registration(
     公開応答のID・cwd・委譲元と、CLI待機の登録と終了時の結果を表示ファイルから独立して扱えることを確かめる。
     """
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CHORES_MODEL", "claude:test/medium")
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     monkeypatch.delenv("CODEX_THREAD_ID", raising=False)
     writer = status_file.StatusFileWriter(
         {},
@@ -662,7 +656,6 @@ async def test_close_during_projection_failure_still_releases_writer(
 ) -> None:
     """終了時の表示保存が失敗しても、終了時の結果を残したうえで書込主体の後始末まで進む。"""
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CHORES_MODEL", "claude:test/medium")
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     writer = status_file.StatusFileWriter(
         {},
         status_file.StatusFileIdentity("root-session", "root.json", "parent-thread"),

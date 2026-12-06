@@ -127,7 +127,6 @@ def test_session_start_persists_claude_environment_without_site_packages(tmp_pat
 @pytest.mark.skipif(os.name != "nt", reason="Windowsの既知フォルダーと環境変数の差を検証する")
 def test_launch_cache_uses_local_appdata_known_folder(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("WIN_PD_OVERRIDE_LOCAL_APPDATA", raising=False)
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "not-the-known-folder"))
     expected = platformdirs.user_cache_path("agent-toolkit", appauthor=False) / "launch-uv-cache"
     assert not expected.is_relative_to(tmp_path)
     assert plugin_environment.launch_uv_cache() == expected

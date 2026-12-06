@@ -13,6 +13,8 @@ from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.lane_integration_support import _finalize_lane_for_cleanup, _legacy
 from agent_toolkit._testing.lane_support import _create_in, _invoke
 
+pytestmark = pytest.mark.usefixtures("own_process_tree")
+
 
 @pytest.mark.skipif(os.name != "posix", reason="旧起動入口と外部リンクをPOSIXの実worktreeで試す")
 @pytest.mark.parametrize(

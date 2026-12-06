@@ -1,6 +1,5 @@
 import datetime
 import json
-import pathlib
 import threading
 import time
 
@@ -14,19 +13,15 @@ from agent_toolkit._atk.serve.browser_support_test import (  # noqa: F401  # pyl
     _screen_harness_fixture,
     _ScreenHarness,
 )
-from agent_toolkit._common import state_paths, usage_observation, usage_settings
+from agent_toolkit._common import usage_observation, usage_settings
+from agent_toolkit._testing import isolation
 
 pytestmark = [pytest.mark.browser, pytest.mark.asyncio(loop_scope="session")]
 
 
 @pytest.fixture(autouse=True)
-def isolate_usage(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
-    monkeypatch.setattr(usage_observation, "state_dir", lambda: tmp_path)
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "config"))
-    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
-    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
+def _real_usage_refresh(monkeypatch: pytest.MonkeyPatch) -> None:
+    isolation.allow_usage_refresh(monkeypatch)
 
 
 @pytest.mark.parametrize("crossed_reset", [False, True])

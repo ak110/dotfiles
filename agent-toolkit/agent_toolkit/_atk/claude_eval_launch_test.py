@@ -11,7 +11,10 @@ import pytest
 from agent_toolkit._atk import claude_eval_launch, run_skill_batch
 from agent_toolkit._common import session_review
 
-pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="評価起動の保存先の照合はLinux専用")
+pytestmark = [
+    pytest.mark.skipif(sys.platform != "linux", reason="評価起動の保存先の照合はLinux専用"),
+    pytest.mark.usefixtures("own_process_tree"),
+]
 
 _SYNTHETIC_SECRET = "sk-ant-synthetic-" + uuid.uuid4().hex
 _AGENT_TOOLKIT_ROOT = pathlib.Path(__file__).resolve().parents[2]

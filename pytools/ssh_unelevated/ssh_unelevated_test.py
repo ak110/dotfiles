@@ -19,6 +19,8 @@ import pytest
 
 from pytools.ssh_unelevated import _cli
 
+pytestmark = pytest.mark.usefixtures("own_process_tree")
+
 _RUN_ID = "0123456789abcdef"
 _requires_pwsh = pytest.mark.skipif(shutil.which("pwsh") is None, reason="pwsh未導入")
 

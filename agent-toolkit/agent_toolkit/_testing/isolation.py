@@ -35,20 +35,26 @@ fixtureの名前が同じであるため、テストに近い側の定義だけ�
 
 import contextlib
 import functools
+import ipaddress
 import ntpath
 import os
 import pathlib
 import posixpath
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
-from collections.abc import Callable, Generator, Mapping
+import traceback
+import typing
+from collections.abc import Callable, Generator, Iterable, Mapping
 
 import platformdirs
+import psutil
 import pytest
 
 from agent_toolkit._common import isolated_environment, storage_locations
+lazy from agent_toolkit._atk import usage_refresh
 lazy from agent_toolkit._atk.managed_temp import auto_sweep
 lazy from agent_toolkit._atk.wi import background_sync
 
@@ -100,6 +106,7 @@ def _isolation_set_names() -> frozenset[str]:
             storage_locations.TEST_ISOLATION_ENV,
             auto_sweep.DISABLE_AUTOMATIC_SWEEP_ENV,
             background_sync.DISABLE_BACKGROUND_SYNC_ENV,
+            usage_refresh.DISABLE_USAGE_REFRESH_ENV,
         }
     )
 
@@ -249,6 +256,7 @@ def apply_development_state_isolation(tmp_path: pathlib.Path, monkeypatch: pytes
     # 明示操作を残し、試験から起動する別のCLIにも自動処理を止める環境を渡す。  # pyfltr: allow-comment
     monkeypatch.setenv(auto_sweep.DISABLE_AUTOMATIC_SWEEP_ENV, "1")
     monkeypatch.setenv(background_sync.DISABLE_BACKGROUND_SYNC_ENV, "1")
+    monkeypatch.setenv(usage_refresh.DISABLE_USAGE_REFRESH_ENV, "1")
 
 
 def allow_owned_background_sync(monkeypatch: pytest.MonkeyPatch, owned_root: pathlib.Path) -> None:
@@ -266,6 +274,171 @@ def allow_owned_background_sync(monkeypatch: pytest.MonkeyPatch, owned_root: pat
 
 def allow_automatic_sweep(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv(auto_sweep.DISABLE_AUTOMATIC_SWEEP_ENV)
+
+
+def allow_usage_refresh(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv(usage_refresh.DISABLE_USAGE_REFRESH_ENV)
+
+
+REAL_HOST_MARKER = "real_host"
+REFUSED_OPERATIONS = pytest.StashKey[list[str]]()
+# 拒否の差し替えより前の実装。試験が自分の起動したプロセスだけを選ぶ補助と、`own_process_tree`が使う。  # pyfltr: allow-comment
+unrestricted_process_iter = psutil.process_iter
+unrestricted_pids = psutil.pids
+_PSUTIL_DIRECTORY = os.path.dirname(psutil.__file__)
+_SSH_COMMANDS = frozenset({"ssh", "scp", "sftp"})
+_INSTALLER_COMMANDS = frozenset({"npx", "winget", "scoop", "choco", "brew", "apt", "apt-get", "dnf"})
+_INSTALLER_SUBCOMMANDS = {
+    "chezmoi": frozenset({"apply", "init", "update", "upgrade"}),
+    "mise": frozenset({"install", "i", "use", "u", "upgrade", "up", "self-update", "plugins", "sync"}),
+    "uv": frozenset({"sync", "add", "pip"}),
+    "pnpm": frozenset({"install", "i", "add", "update", "up", "dlx"}),
+    "npm": frozenset({"install", "i", "ci", "add", "update", "exec"}),
+    "corepack": frozenset({"enable", "install", "prepare", "up", "use"}),
+    "pip": frozenset({"install"}),
+    "pip3": frozenset({"install"}),
+}
+
+
+def real_host_operation(args: object) -> str | None:
+    if isinstance(args, (str, bytes)):
+        parts = os.fsdecode(args).split()
+    elif isinstance(args, (list, tuple)):
+        parts = [os.fsdecode(item) if isinstance(item, (str, bytes, os.PathLike)) else str(item) for item in args]
+    else:
+        return None
+    if not parts:
+        return None
+    name = ntpath.basename(posixpath.basename(parts[0])).lower()
+    for suffix in (".exe", ".cmd", ".bat", ".ps1"):
+        name = name.removesuffix(suffix)
+    if name in _SSH_COMMANDS and not (name == "ssh" and "-G" in parts):
+        return "SSH"
+    if name in _INSTALLER_COMMANDS:
+        return "実インストーラー"
+    if name in _INSTALLER_SUBCOMMANDS and len(parts) > 1 and parts[1] in _INSTALLER_SUBCOMMANDS[name]:
+        return "実インストーラー"
+    if name == "uv" and parts[1:3] in (["tool", "install"], ["tool", "upgrade"], ["python", "install"]):
+        return "実インストーラー"
+    if name.startswith("python") and parts[1:3] == ["-m", "pip"] and "install" in parts[3:]:
+        return "実インストーラー"
+    return None
+
+
+def _is_loopback(host: object) -> bool:
+    text = os.fsdecode(host) if isinstance(host, (str, bytes)) else ""
+    if text == "localhost" or text.endswith(".localhost"):
+        return True
+    try:
+        address = ipaddress.ip_address(text.split("%", 1)[0])
+    except ValueError:
+        return False
+    mapped = getattr(address, "ipv4_mapped", None)
+    return address.is_loopback or (mapped is not None and mapped.is_loopback)
+
+
+@pytest.fixture(name="_forbid_real_host", autouse=True)
+def forbid_real_host(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> Generator[None]:
+    """markerの無い試験から、実OSのプロセス走査・実インストーラー・SSH・外部への接続を拒否する。  pyfltr: allow-comment
+
+    拒否した操作は記録し、製品の処理が例外を捕まえて続けた場合も試験の終了時に失敗させる。
+    実プロセスやOSの状態そのものが契約の試験は`real_host`のmarkerを付けて通常の実行に残し、
+    走査の結果や接続先を入力として渡せる試験はその入力を差し替える。
+    """
+    if request.node.get_closest_marker(REAL_HOST_MARKER) is not None:
+        yield
+        return
+    refused: list[str] = []
+    request.node.stash[REFUSED_OPERATIONS] = refused
+
+    def refuse(kind: str, detail: object) -> AssertionError:
+        caller = next(
+            (
+                f"{frame.filename}:{frame.lineno} {frame.name}"
+                for frame in reversed(traceback.extract_stack()[:-2])
+                if frame.filename != __file__
+                and f"{os.sep}psutil{os.sep}" not in frame.filename
+                and f"{os.sep}subprocess.py" not in frame.filename
+                and f"{os.sep}asyncio{os.sep}" not in frame.filename
+            ),
+            "",
+        )
+        message = (
+            f"markerの無い試験が{kind}を使おうとした: {detail!r} 呼出元={caller}"
+            + f"（実OSが契約の試験は@pytest.mark.{REAL_HOST_MARKER}を付ける）"
+        )
+        refused.append(message)
+        return AssertionError(message)
+
+    def process_iter(*args: object, **kwargs: object) -> object:
+        # psutil自身の`Process.children()`などが内部で使う走査は、自分の子孫を求めるため通す。  # pyfltr: allow-comment
+        if sys._getframe(1).f_code.co_filename.startswith(_PSUTIL_DIRECTORY):  # pylint: disable=protected-access
+            return unrestricted_process_iter(*args, **kwargs)  # type: ignore[arg-type]
+        raise refuse("実OSのプロセス走査", "psutil.process_iter")
+
+    def pids() -> list[int]:
+        if sys._getframe(1).f_code.co_filename.startswith(_PSUTIL_DIRECTORY):  # pylint: disable=protected-access
+            return unrestricted_pids()
+        raise refuse("実OSのプロセス走査", "psutil.pids")
+
+    popen_init = typing.cast(Callable[..., None], subprocess.Popen.__init__)
+
+    def guarded_popen_init(self: object, args: object, *rest: object, **kwargs: object) -> None:
+        if kind := real_host_operation(args):
+            raise refuse(kind, args)
+        popen_init(self, args, *rest, **kwargs)
+
+    def guard_connect(original: Callable[..., object]) -> Callable[..., object]:
+        def connect(self: socket.socket, address: object, *rest: object) -> object:
+            if self.family in (socket.AF_INET, socket.AF_INET6) and isinstance(address, tuple) and not _is_loopback(address[0]):
+                raise refuse("実ネットワーク", address)
+            return original(self, address, *rest)
+
+        return connect
+
+    monkeypatch.setattr(psutil, "process_iter", process_iter)
+    monkeypatch.setattr(psutil, "pids", pids)
+    monkeypatch.setattr(subprocess.Popen, "__init__", guarded_popen_init)
+    monkeypatch.setattr(socket.socket, "connect", guard_connect(socket.socket.connect))
+    monkeypatch.setattr(socket.socket, "connect_ex", guard_connect(socket.socket.connect_ex))
+    yield
+    if refused:
+        pytest.fail("\n".join(refused), pytrace=False)
+
+
+def _own_pids() -> list[int]:
+    current = psutil.Process()
+    try:
+        children = current.children(recursive=True)
+    except psutil.Error:
+        children = []
+    return sorted({current.pid, *(child.pid for child in children)})
+
+
+def _own_process_iter(attrs: Iterable[str] | None = None, ad_value: object = None) -> Generator[psutil.Process]:
+    for pid in _own_pids():
+        try:
+            process = psutil.Process(pid)
+            if attrs is not None:
+                process.info = process.as_dict(attrs=list(attrs) or None, ad_value=ad_value)  # ty: ignore[missing-attribute]
+        except psutil.NoSuchProcess:
+            continue
+        yield process
+
+
+@pytest.fixture(name="own_process_tree")
+def own_process_tree(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    """プロセスの走査を、pytest自身とその子孫だけに限った入力へ差し替える。  pyfltr: allow-comment
+
+    試験が起動したプロセスの検出・回収を確かめる試験は、共用ホストの無関係なプロセスを読まずに
+    同じ契約を確かめられる。無関係なプロセスの属性も読まないため、長い引数のプロセスなどで合否が変わらない。
+    独立したセッションへ切り離した子孫などホスト全体の走査が契約の試験は、代わりに`real_host`のmarkerを付ける。
+    markerを付けた試験では、ファイル単位でこのfixtureを指定していても差し替えない。
+    """
+    if request.node.get_closest_marker(REAL_HOST_MARKER) is not None:
+        return
+    monkeypatch.setattr(psutil, "process_iter", _own_process_iter)
+    monkeypatch.setattr(psutil, "pids", _own_pids)
 
 
 @contextlib.contextmanager
@@ -390,15 +563,12 @@ def import_time_home(home: pathlib.Path) -> Generator[None]:
 
 
 def restore_host_environment(monkeypatch: pytest.MonkeyPatch) -> None:
-    for name in _VENV_ENVIRONMENT_NAMES:
-        monkeypatch.delenv(name, raising=False)
-    for name in _HOST_RESTORED_ENVIRONMENT_NAMES:
-        if name in _HOST_ENVIRON:
-            monkeypatch.setenv(name, _HOST_ENVIRON[name])
+    environ = build_host_environ()
+    for name in (*_VENV_ENVIRONMENT_NAMES, *_HOST_RESTORED_ENVIRONMENT_NAMES, storage_locations.ALLOW_USER_STORAGE_ENV):
+        if name in environ:
+            monkeypatch.setenv(name, environ[name])
         else:
             monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("PATH", without_parent_venv_path(os.environ.get("PATH", "")))
-    monkeypatch.setenv(storage_locations.ALLOW_USER_STORAGE_ENV, "1")
 
 
 def restore_live_agents_environment(monkeypatch: pytest.MonkeyPatch, state_base: pathlib.Path) -> None:
