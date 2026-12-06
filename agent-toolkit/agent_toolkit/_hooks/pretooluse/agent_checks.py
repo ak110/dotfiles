@@ -52,6 +52,9 @@ AGENTS_SERVER_HOOK_TOOL_NAMES = _AGENTS_SERVER_TOOL_NAMES
 _GENERIC_AGENT_TYPES = frozenset({"general-purpose", "Explore", "Plan", "claude"})
 _GENERIC_AGENT_RETRY_KEY = "generic_agent_retry_by_actor"
 _GENERIC_AGENT_RETRY_LIMIT = 32
+_GENERIC_AGENT_RETRY_PER_INPUT = 4
+_RETRY_INTERVAL_BASE_SECONDS = 1.2
+_RETRY_INTERVAL_SECONDS_PER_CHAR = 0.0023
 _AGENT_ID_PATTERN = re.compile(r"[A-Za-z0-9_-]+")
 
 
@@ -60,13 +63,14 @@ def check_generic_agent_launch(payload: dict, tool_name: str, tool_input: dict) 
 
     戻り値は（拒否の通知, 非拒否の警告）で、どちらも無ければ対象外である。
     警告は起動を止めないため、1回の操作で並べた起動にも、警告を処置せずに続けた起動にも作用しない。
-    拒否した入力の指紋と呼び出しの`tool_use_id`を主体ごとに直近32件保ち、並べた起動の全件を再発行できるようにする。
-    同じ入力の呼び出しは、拒否した呼び出しがセッション記録に書かれ、かつ現在の呼び出しが同じassistantメッセージに無い時だけ
-    再発行として通す。拒否を読んだ後の発行だけが後続のメッセージになり、同じ操作に並べた同一入力は同じメッセージに属するからである。
+    拒否した呼び出しの指紋と`tool_use_id`を、同じ入力ごとに直近4件、主体ごとに32件まで保つ。
+    セッション記録を読める時は、拒否した呼び出しのいずれかが記録にあり、現在の呼び出しと別のassistantメッセージに属する場合だけ
+    再発行として通す。同じ操作に並べた呼び出しは、操作が終わるまで記録に書かれないからである。
+    記録か`tool_use_id`を得られない時は、主体の直前の拒否から入力の長さに応じた間隔を空けた同じ入力だけを再発行とする。
+    並べた呼び出しの間隔は入力を生成する時間で、再発行はそれに応答の開始と理由の本文の時間が加わる。
     再発行を通した主体の以後の起動は警告だけにする。
-    セッション記録か`tool_use_id`を得られない場合は区別できないため、指紋の一致だけで再発行とする。
     記録を保存できない場合は、案内した再発行も通せず拒否が続くため、警告だけを返して起動を通す。
-    設計の経緯は`docs/development/design-hooks-pretooluse.md`「主体ごとの最初の起動の拒否（2026年12月6日）」にある。
+    設計の経緯と間隔の根拠は`docs/development/design-hooks-pretooluse.md`「主体ごとの最初の起動の拒否（2026年12月6日）」にある。
     """
     if payload.get("runtime") == "agy" or delegated_session.is_lightweight_delegated(os.environ):
         return None, None
@@ -94,11 +98,15 @@ def _generic_agent_retry(
     if not isinstance(session_id, str) or not session_id:
         return None
     actor = _agent_id.resolve_hook_agent_id(payload)
-    fingerprint = hashlib.sha256(json.dumps([tool_name, tool_input], sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+    serialized = json.dumps([tool_name, tool_input], sort_keys=True, ensure_ascii=False)
+    fingerprint = hashlib.sha256(serialized.encode()).hexdigest()
     tool_use_id = payload.get("tool_use_id")
     tool_use_id = tool_use_id if isinstance(tool_use_id, str) and tool_use_id else None
-    prior = _blocked_calls(read_state(session_id).get(_GENERIC_AGENT_RETRY_KEY), actor).get(fingerprint)
-    later = prior is not None and _is_later_message(payload, prior, tool_use_id)
+    prior = _blocked_calls(read_state(session_id).get(_GENERIC_AGENT_RETRY_KEY), actor)
+    candidates = [entry["tool_use_id"] for entry in prior if entry["fingerprint"] == fingerprint and entry["tool_use_id"]]
+    entries = _actor_transcript_entries(payload) if candidates and tool_use_id is not None else None
+    answered = _answered_denials(entries, candidates, tool_use_id) if entries is not None else None
+    now = time.time()
     outcome: typing.Literal["block", "retry", "released"] | None = None
 
     def update(state: dict) -> dict | None:
@@ -106,18 +114,25 @@ def _generic_agent_retry(
         records = state.get(_GENERIC_AGENT_RETRY_KEY)
         records = dict(records) if isinstance(records, dict) else {}
         record = records.get(actor)
-        if isinstance(record, dict) and record.get("released") is True:
+        record = record if isinstance(record, dict) else {}
+        if record.get("released") is True:
             outcome = "released"
             return None
         blocked = _blocked_calls(records, actor)
-        if fingerprint in blocked and blocked[fingerprint] == prior and later:
+        same = [entry for entry in blocked if entry["fingerprint"] == fingerprint]
+        if answered is not None:
+            retry = any(entry["tool_use_id"] in answered for entry in same)
+        else:
+            denied_at = record.get("last_denied_at")
+            retry = bool(same) and isinstance(denied_at, float) and now - denied_at >= _retry_interval(serialized)
+        if retry:
             outcome = "retry"
             records[actor] = {"released": True}
         else:
             outcome = "block"
-            blocked.setdefault(fingerprint, tool_use_id or "")
-            entries = [{"fingerprint": key, "tool_use_id": value} for key, value in blocked.items()]
-            records[actor] = {"blocked": entries[-_GENERIC_AGENT_RETRY_LIMIT:]}
+            others = [entry for entry in blocked if entry["fingerprint"] != fingerprint]
+            same = [*same, {"fingerprint": fingerprint, "tool_use_id": tool_use_id or ""}][-_GENERIC_AGENT_RETRY_PER_INPUT:]
+            records[actor] = {"blocked": [*others, *same][-_GENERIC_AGENT_RETRY_LIMIT:], "last_denied_at": now}
         state[_GENERIC_AGENT_RETRY_KEY] = records
         return state
 
@@ -125,20 +140,21 @@ def _generic_agent_retry(
     return outcome if saved or outcome == "released" else None
 
 
-def _blocked_calls(records: object, actor: str) -> dict[str, str]:
+def _retry_interval(serialized: str) -> float:
+    return _RETRY_INTERVAL_BASE_SECONDS + len(serialized) * _RETRY_INTERVAL_SECONDS_PER_CHAR
+
+
+def _blocked_calls(records: object, actor: str) -> list[dict[str, str]]:
     record = records.get(actor) if isinstance(records, dict) else None
     entries = record.get("blocked") if isinstance(record, dict) else None
-    calls: dict[str, str] = {}
-    for entry in entries if isinstance(entries, list) else []:
-        if isinstance(entry, dict) and isinstance(entry.get("fingerprint"), str) and isinstance(entry.get("tool_use_id"), str):
-            calls.setdefault(entry["fingerprint"], entry["tool_use_id"])
-    return calls
+    return [
+        {"fingerprint": entry["fingerprint"], "tool_use_id": entry["tool_use_id"]}
+        for entry in (entries if isinstance(entries, list) else [])
+        if isinstance(entry, dict) and isinstance(entry.get("fingerprint"), str) and isinstance(entry.get("tool_use_id"), str)
+    ]
 
 
-def _is_later_message(payload: dict, blocked_tool_use_id: str, tool_use_id: str | None) -> bool:
-    entries = _actor_transcript_entries(payload)
-    if entries is None or not blocked_tool_use_id or tool_use_id is None:
-        return True
+def _answered_denials(entries: list[dict], blocked_tool_use_ids: list[str], tool_use_id: str | None) -> set[str]:
     message_ids: dict[str, object] = {}
     for entry in entries:
         message = entry.get("message")
@@ -148,8 +164,10 @@ def _is_later_message(payload: dict, blocked_tool_use_id: str, tool_use_id: str 
         for block in content if isinstance(content, list) else []:
             if isinstance(block, dict) and block.get("type") == "tool_use" and isinstance(block.get("id"), str):
                 message_ids[block["id"]] = message.get("id")
-    blocked_message = message_ids.get(blocked_tool_use_id)
-    return blocked_message is not None and message_ids.get(tool_use_id) != blocked_message
+    current = message_ids.get(tool_use_id) if tool_use_id is not None else None
+    return {
+        blocked for blocked in blocked_tool_use_ids if (message := message_ids.get(blocked)) is not None and message != current
+    }
 
 
 def _actor_transcript_entries(payload: dict) -> list[dict] | None:
