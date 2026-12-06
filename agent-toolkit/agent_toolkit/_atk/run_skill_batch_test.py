@@ -17,8 +17,9 @@ import pytest
 
 from agent_toolkit._atk import run_script, run_skill_batch, run_skill_batch_hook, weekly_schedule
 from agent_toolkit._atk.wi import add, add_reports, layout, sync, uwi
-from agent_toolkit._common import display_time, session_activity, session_review
+from agent_toolkit._common import atomic_file, display_time, session_activity, session_review
 from agent_toolkit._testing import git_repository
+from agent_toolkit._testing.failure_records import failure_entries
 from agent_toolkit._testing.run_skill_support import prepare_and_record_batch_analysis
 from agent_toolkit._testing.wi_bodies import UWI_DECISION_FIELDS
 
@@ -280,13 +281,32 @@ def test_early_launch_exit_records_code_and_notifies_once(monkeypatch):
 
 @_REAL_REPORT_CPU
 @pytest.mark.parametrize("followup", [False, True])
-def test_batch_prepares_all_and_commits_scope_after_one_report(tmp_path, monkeypatch, followup) -> None:
+@pytest.mark.parametrize("ledger_write_failures", [0, 1, 3])
+def test_batch_prepares_all_and_commits_scope_after_one_report(tmp_path, monkeypatch, followup, ledger_write_failures) -> None:
     notes = _notes()
     plugin = tmp_path / "cached-plugin"
     plugin.mkdir()
     monkeypatch.setattr(run_skill_batch, "PLUGIN_ROOT", plugin)
     _target(tmp_path, "one")
     _target(tmp_path, "two")
+    for name in ("one", "two"):
+        with (tmp_path / f"{name}.jsonl").open("a", encoding="utf-8") as stream:
+            for entry in failure_entries("tool-failure", "診断", "failed"):
+                stream.write(json.dumps(entry, ensure_ascii=False) + "\n")
+
+    ledger_path = session_review.directory() / "failure-signatures.jsonl"
+    atomic_write = atomic_file.atomic_write
+    ledger_writes = []
+    ledger_unwritable = ledger_write_failures == 3
+
+    def write(path, *args, **kwargs):
+        if path == ledger_path:
+            ledger_writes.append(path)
+            if len(ledger_writes) <= ledger_write_failures:
+                raise OSError("isolated ledger write failure")
+        return atomic_write(path, *args, **kwargs)
+
+    monkeypatch.setattr(atomic_file, "atomic_write", write)
     calls = []
 
     def execute(args):
@@ -301,6 +321,18 @@ def test_batch_prepares_all_and_commits_scope_after_one_report(tmp_path, monkeyp
         calls.append(manifest)
         assert len(manifest["prepared"]) == 2
         assert len(session_review.pending()) == 2
+        assert not any(item.get("failure_key") or item.get("failure_unreported") for item in session_review.pending())
+        first, second = manifest["prepared"]
+        assert first["failure_ledger_skipped"] == second["failure_ledger_skipped"] == int(ledger_unwritable)
+        assert first["candidate_counts"] == {}
+        assert second["candidate_counts"] == ({} if ledger_unwritable else {"tool-failure": 1})
+        if ledger_unwritable:
+            for item in (first, second):
+                records = pathlib.Path(item["work_dir"]) / "bundle" / "review-index.jsonl"
+                rows = [json.loads(line) for line in records.read_text(encoding="utf-8").splitlines()]
+                [failure] = [row for row in rows if row["candidate_kind"] == "tool-failure"]
+                assert failure["state"] == "single-failure"
+                assert not failure.get("failure_session_count")
         if followup:
             transcript = tmp_path / "one.jsonl"
             with transcript.open("a", encoding="utf-8") as stream:
@@ -329,6 +361,8 @@ def test_batch_prepares_all_and_commits_scope_after_one_report(tmp_path, monkeyp
         return 0
 
     assert run_skill_batch.dispatch(_args(), execute) == 0
+    assert len(ledger_writes) == (3 if ledger_write_failures else 1)
+    assert ledger_path.is_file() != ledger_unwritable
     assert len(calls) == 1
     if followup:
         [pending] = session_review.pending()

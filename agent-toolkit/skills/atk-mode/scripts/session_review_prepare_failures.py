@@ -109,10 +109,11 @@ def _locked_ledger() -> Generator[_FailureLedger]:
                 yield ledger
             finally:
                 _active_ledger.reset(token)
-                payload = "".join(
-                    json.dumps(ledger.records[key][1], ensure_ascii=False) + "\n" for key in sorted(ledger.records)
-                )
+            payload = "".join(json.dumps(ledger.records[key][1], ensure_ascii=False) + "\n" for key in sorted(ledger.records))
+            try:
                 atomic_file.atomic_write(path, payload)
+            except OSError as error:
+                raise session_review_preparation.LedgerSaveError(str(error)) from error
         finally:
             file_lock.release_lock(lock)
 

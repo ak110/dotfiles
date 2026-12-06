@@ -9,6 +9,10 @@ resources: contextvars.ContextVar[contextlib.ExitStack | None] = contextvars.Con
 )
 
 
+class LedgerSaveError(OSError):
+    """集約していた台帳を確定できなかった。"""
+
+
 @contextlib.contextmanager
 def batch() -> Generator[None]:
     with contextlib.ExitStack() as stack:
