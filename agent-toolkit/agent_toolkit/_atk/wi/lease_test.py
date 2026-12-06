@@ -283,20 +283,46 @@ def test_holder_loses_when_the_item_is_reclaimed_between_check_and_push(
     assert git_repository.git_output(host_a, "status", "--porcelain") == ""
 
 
+@pytest.mark.parametrize("bulk", [False, True], ids=["named", "all"])
 def test_rejected_claim_leaves_no_lease_and_can_be_retried(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], bulk: bool
 ) -> None:
-    """着手のpushをremoteが拒否したら、着手のcommitも保持リースも残さず、再実行で着手できる。  pyfltr: allow-comment"""
+    """着手のpushをremoteが拒否したら、着手のcommitも保持リースも残さず、未commitの編集を保ち、再実行で着手できる。
+
+    pyfltr: allow-comment
+    """
     remote, host_a, _ = _clones(tmp_path, None, state="inbox")
+    other = host_a / "notes.txt"
+    other.write_text("基点\n", encoding="utf-8")
+    git_repository.commit_all(host_a, "chore: add notes")
+    git_repository.run_git(host_a, "push", "--quiet")
     before = git_repository.git_output(host_a, "rev-parse", "HEAD")
+    target = host_a / "2026" / "12" / _NAME
+    edited_target = target.read_text(encoding="utf-8") + "\n着手前の書きかけ\n"
+    target.write_text(edited_target, encoding="utf-8")
+    other.write_text("対象外の書きかけ\n", encoding="utf-8")
     reject_pushes(remote, "cannot lock ref 'refs/heads/main'")
-    assert _atk(host_a, "session-a", monkeypatch, tmp_path, "start-processing") != 0
+    argv = ("start-processing", "--all", "--yes") if bulk else ("start-processing",)
+
+    def claim() -> int:
+        monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(host_a))
+        monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "session-a")
+        monkeypatch.setenv("CLAUDECODE", "1")
+        names = () if bulk else (_NAME,)
+        with pytest.raises(SystemExit) as finished:
+            atk.main(["wi", *argv, *names, "--target-repo", "github.com/example/foo"], home=tmp_path, now=_NOW)
+        return int(finished.value.code or 0)
+
+    assert claim() != 0
     assert "今回の着手を取り消した" in capsys.readouterr().err
     assert git_repository.git_output(host_a, "rev-parse", "HEAD") == before
-    assert git_repository.git_output(host_a, "status", "--porcelain") == ""
+    assert target.read_text(encoding="utf-8") == edited_target
+    assert other.read_text(encoding="utf-8") == "対象外の書きかけ\n"
     assert lease.held("session-a", host_a) == {}
     assert _remote_state(remote)[0]["state"] == "inbox"
-    assert _atk(host_a, "session-a", monkeypatch, tmp_path, "start-processing") == 0
-    data, _ = _remote_state(remote)
-    assert data["state"] == "processing"
+    git_repository.run_git(host_a, "push", "--quiet")
+    assert git_repository.git_output(remote, "rev-parse", "main") == before, "拒否された着手は後のpushでも公開されない"
+    assert claim() == 0
+    data, body = _remote_state(remote)
+    assert data["state"] == "processing" and "着手前の書きかけ" in body
     assert lease.held("session-a", host_a) == {_NAME: data[lease.KEY]["id"]}

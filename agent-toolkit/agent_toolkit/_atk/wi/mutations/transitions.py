@@ -211,6 +211,7 @@ def transition_entries(
                 _inbox_names_with_commit({path: _wi_entries.entry_state_of(path) for path in paths}, commit_values)
             )
         attachment_paths = _attachments.paths_for_removal(private_notes, paths) if action == "remove" else []
+        originals = {path: path.read_bytes() for path in paths} if action == "start-processing" else None
         _apply_transition(
             paths,
             action=action,
@@ -228,7 +229,7 @@ def transition_entries(
         message = _transition_commit_message(action, len(paths), note)
         changed = [str(path.relative_to(private_notes)) for path in (*paths, *attachment_paths)]
         if action == "start-processing":
-            mutation.commit(message, changed, exclusive_claim=True)
+            mutation.commit(message, changed, exclusive_claim=True, claim_originals=originals)
         elif (expected_revision is not None or lease_check is not None) and not mutation.skip_push:
 
             def verify_upstream() -> None:
@@ -277,6 +278,7 @@ def apply_bulk_transition(
     )
     inbox_with_commit.extend(_inbox_names_with_commit({entry[0]: entry[3] for entry in candidates}, commit_values))
     lease_check = _lease.guard(notes, paths) if actor_is_agent and action != "start-processing" else None
+    originals = {path: path.read_bytes() for path in paths} if action == "start-processing" else None
     _apply_transition(
         paths,
         action=action,
@@ -294,5 +296,12 @@ def apply_bulk_transition(
     if lease_check is not None and not skip_push:
         _wi_sync.commit_guarded(notes, message, changed, lease_check)
     else:
-        _wi_sync.commit_and_push(notes, message, changed, skip_push=skip_push, exclusive_claim=action == "start-processing")
+        _wi_sync.commit_and_push(
+            notes,
+            message,
+            changed,
+            skip_push=skip_push,
+            exclusive_claim=action == "start-processing",
+            claim_originals=originals,
+        )
     return [path.name for path in paths]

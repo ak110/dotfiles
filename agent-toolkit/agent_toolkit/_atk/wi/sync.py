@@ -9,7 +9,7 @@ import re
 import subprocess
 import sys
 import time
-from collections.abc import Callable, Generator, Iterable
+from collections.abc import Callable, Generator, Iterable, Mapping
 
 import filelock
 
@@ -70,10 +70,24 @@ class Mutation:
     def commit_guarded(self, message: str, rel_paths: Iterable[str], verify_upstream: Callable[[], None]) -> None:
         commit_guarded(self.private_notes, message, rel_paths, verify_upstream)
 
-    def commit(self, message: str, rel_paths: Iterable[str], *, exclusive_claim: bool = False) -> int | None:
+    def commit(
+        self,
+        message: str,
+        rel_paths: Iterable[str],
+        *,
+        exclusive_claim: bool = False,
+        claim_originals: Mapping[pathlib.Path, bytes] | None = None,
+    ) -> int | None:
         """操作で確定した変更を、取得済み方針に従ってcommitする。"""
         if exclusive_claim:
-            return commit_and_push(self.private_notes, message, rel_paths, skip_push=self.skip_push, exclusive_claim=True)
+            return commit_and_push(
+                self.private_notes,
+                message,
+                rel_paths,
+                skip_push=self.skip_push,
+                exclusive_claim=True,
+                claim_originals=claim_originals,
+            )
         return commit_and_push(self.private_notes, message, rel_paths, skip_push=self.skip_push)
 
 
@@ -419,6 +433,7 @@ def commit_and_push(
     *,
     skip_push: bool = False,
     exclusive_claim: bool = False,
+    claim_originals: Mapping[pathlib.Path, bytes] | None = None,
 ) -> int | None:
     """指定パスをaddしcommit・pushする。  pyfltr: allow-comment
 
@@ -431,6 +446,7 @@ def commit_and_push(
     送り直しで回復しない場合と、その他の失敗では、最初のpushの例外を送出する。
     `exclusive_claim=True`の場合は拒否の後に送り直さない。remoteが拒否した時は今回のcommitを取り消し、
     HEADをcommit前へ戻してから例外を送出する（拒否された着手を後の別の操作のpushで公開しないため）。
+    `claim_originals`は着手で書き換える前の対象ファイルの内容で、取り消しの後に書き戻して未commitの編集を保つ。
     remote未設定（`init_local_private_notes_repo`が生成したローカル管理リポジトリ等）の場合は
     commitのみ実行しpushをスキップする。
     `skip_push=True`の場合はcommitだけを実行し、remote設定時は未pushのcommitが残る警告と、
@@ -439,7 +455,7 @@ def commit_and_push(
     push_pending_fn = push_pending_commits
     if exclusive_claim:
         before = _git_command.output(["rev-parse", "HEAD"], private_notes)
-        push_pending_fn = functools.partial(_push_claim, before=before)
+        push_pending_fn = functools.partial(_push_claim, before=before, originals=claim_originals or {})
     return _atk_git_sync.commit_and_push(
         private_notes,
         message,
@@ -488,12 +504,13 @@ def commit_guarded(
     )
 
 
-def _push_claim(private_notes: pathlib.Path, *, before: str) -> int | None:
+def _push_claim(private_notes: pathlib.Path, *, before: str, originals: Mapping[pathlib.Path, bytes]) -> int | None:
     """着手のcommitをpushする。remoteが拒否したら、着手のcommitだけを取り消して失敗を返す。
 
     拒否の後にrebaseして送り直すと、取得時にinboxだった根拠を再検証できないので送り直さない。
     拒否された着手のcommitを残すと、後の別の操作のpushで公開され、失敗を受け取った担当の知らない処理中の項目になる。
     `before`は着手のcommitを作る直前（同期の後）のHEADで、同期で取り込んだ更新・先行するcommit・未commitの編集は戻さない。
+    着手のcommitは対象ファイルの未commitの編集も含むので、取り消しの後に`originals`（着手で書き換える前の内容）を書き戻す。
     上流が受け取ったかを確かめられない失敗（応答の途切れなど）は取り消さない。
     pyfltr: allow-comment
     """
@@ -505,6 +522,8 @@ def _push_claim(private_notes: pathlib.Path, *, before: str) -> int | None:
         if not _atk_git_sync.push_refused(error):
             raise
         run_git(["reset", "--keep", before], private_notes)
+        for path, content in originals.items():
+            path.write_bytes(content)
         _outcome.report_failure(
             "着手のpushをremoteが拒否したため、今回の着手を取り消した",
             next_action="同じ操作を再実行する。別の担当が先に着手していれば、その項目は選び直す",
