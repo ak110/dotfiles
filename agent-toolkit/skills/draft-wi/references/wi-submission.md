@@ -41,7 +41,7 @@ CLIは全件の入力を検証してから同じロックの中で保存する�
 受付の成功は起草の開始ではない。
 投入元は受付の直後に`atk wi submit --watch <request_id>`をバックグラウンドで実行し、終了の通知で`watch_result`を受け取る。
 `usage_limit`は利用上限の解除待ちであり、ユーザーへは起草中と伝えず、`run.wait`の解除予定、再開予定（`resume_at`）、ログの所在を伝え、`--seen <run.wait.id>`を足して再実行する。
-`timeout`は同じ引数で再実行し、`finished`は本書の各節に従う。
+`timeout`は同じ引数で再実行し、`finished`は本書の各節に従う（監督が消えた受付も失敗の`finished`で返る）。
 
 ## 投入セッション契約
 

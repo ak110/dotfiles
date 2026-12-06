@@ -196,3 +196,49 @@ def test_watch_returns_timeout_before_start():
     value = submit.submit_progress.watch("request-1", timeout=0)
     assert value["watch_result"] == "timeout"
     assert value["run"] is None
+
+
+@pytest.mark.parametrize("owner_lost", [True, False], ids=["lost", "live"])
+@pytest.mark.cpu_limit(1.5, reason="消えた監督の待機を再観測して実Git保存群へ失敗を確定する。")
+def test_watch_reobserves_lost_supervisor_instead_of_reporting_wait(notes, monkeypatch, owner_lost):
+    del notes
+    _defer(monkeypatch)
+    with pytest.raises(OSError):
+        submit.accept(submit.Request.model_validate(_REQUEST))
+    path = submit._run_path(submit.show("request-1")["run"]["run_id"])  # pylint: disable=protected-access
+    run = submit._read(path)  # pylint: disable=protected-access
+    live = session_registry.ProcessIdentity.of(os.getpid())
+    assert live is not None
+    owner = {"pid": 99999999, "create_time": 1.0} if owner_lost else dataclasses.asdict(live)
+    run.update(status="running", owner=owner, launched_at=1)
+    submit._write(path, run)  # pylint: disable=protected-access
+    submit.submit_progress.observe_start(
+        path,
+        "usage_limit_wait",
+        {
+            "candidate": "claude:test/high",
+            "limit_type": "five_hour",
+            "log_path": str(path.parent / "skill.log"),
+            "wait_seconds": 60,
+        },
+    )
+    recoveries: list[str] = []
+
+    def recover(target, **_kwargs):
+        recoveries.append(target)
+        submit.worker(target)
+
+    monkeypatch.setattr(submit, "_launch_worker", recover)
+    first = submit.submit_progress.watch("request-1", timeout=0)
+    if owner_lost:
+        assert first["watch_result"] == "finished"
+        assert first["run"]["status"] == "failed"
+        assert "監督消失" in first["run"]["failure"]
+        assert recoveries
+    else:
+        assert first["watch_result"] == "usage_limit"
+        assert first["run"]["wait"]["resume_at"]
+        assert not recoveries
+        again = submit.submit_progress.watch("request-1", seen=first["run"]["wait"]["id"], timeout=0)
+        assert again["watch_result"] == "timeout"
+        assert again["run"]["status"] == "waiting"
