@@ -3,8 +3,9 @@
 コードとテストはファイルごとの行数で測る。スキルの文書は、起動のたびに読むSKILL.md本体のバイト数と、
 SKILL.mdとreferences配下のMarkdownの合計バイト数を分けて測る（`scripts/skill_budgets.json`）。
 本体は`body_default`を上限とし、超えている既存の本体だけを`body_allowances`で一時的に許容する。
-合計は`targets`（無ければ`default`）を目標とし、超えた分は止めずに警告し、目標の2倍を超えた時だけ止める。
+合計は`targets`（無ければ`default`）を目標とし、目標以上の増減は止めずに警告し、目標の2倍を超えた時だけ止める。
 2倍を超えている既存のスキルだけを`allowances`で一時的に許容する。許容値は減らすか外す変更だけを受け付ける。
+比較元に許容一覧が無い初回は、許容値を比較元での実測以下に限る（新しい超過を許容値で取り込ませない）。
 """
 
 import argparse
@@ -112,8 +113,9 @@ def _skill_of(path: str, skills: Iterable[str]) -> str | None:
     return None
 
 
-def _skill_totals_at(root: pathlib.Path, revision: str, skills: Iterable[str]) -> dict[str, int]:
+def _skill_sizes_at(root: pathlib.Path, revision: str, skills: Iterable[str]) -> tuple[dict[str, int], dict[str, int]]:
     totals: dict[str, int] = {}
+    bodies: dict[str, int] = {}
     for entry in _git(root, "ls-tree", "-r", "-l", "-z", f"{revision}^{{tree}}").split(b"\0"):
         if not entry:
             continue
@@ -124,24 +126,37 @@ def _skill_totals_at(root: pathlib.Path, revision: str, skills: Iterable[str]) -
         if skill is None or mode == b"120000":
             continue
         totals[skill] = totals.get(skill, 0) + int(size)
-    return totals
+        if relative == f"{skill}/SKILL.md":
+            bodies[skill] = int(size)
+    return totals, bodies
 
 
-def _allowance_diagnostics(previous: Budgets, current: Budgets) -> list[str]:
-    return [
-        f"{BUDGETS_PATH}:1: error: {label}の{skill}を{before.get(skill, 'なし')}から{value}バイトへ増やしている。"
-        "次の操作: 許容値は減らすか外す変更だけにし、超過分は文書から削除する。"
-        for label, before, after in (
-            ("許容一覧", previous.allowances, current.allowances),
-            *(
-                (("本体の許容一覧", previous.body_allowances, current.body_allowances),)
-                if previous.declares_body_allowances
-                else ()
-            ),
-        )
-        for skill, value in sorted(after.items())
-        if value > before.get(skill, -1)
-    ]
+def _allowance_diagnostics(
+    previous: Budgets | None, current: Budgets, revision: str, measured: tuple[dict[str, int], dict[str, int]]
+) -> list[str]:
+    diagnostics = []
+    for label, before, after, sizes in (
+        ("許容一覧", previous.allowances if previous else None, current.allowances, measured[0]),
+        (
+            "本体の許容一覧",
+            previous.body_allowances if previous and previous.declares_body_allowances else None,
+            current.body_allowances,
+            measured[1],
+        ),
+    ):
+        for skill, value in sorted(after.items()):
+            if before is not None and value > before.get(skill, -1):
+                diagnostics.append(
+                    f"{BUDGETS_PATH}:1: error: {label}の{skill}を{before.get(skill, 'なし')}から{value}バイトへ増やしている。"
+                    "次の操作: 許容値は減らすか外す変更だけにし、超過分は文書から削除する。"
+                )
+            elif before is None and value > sizes.get(skill, 0):
+                diagnostics.append(
+                    f"{BUDGETS_PATH}:1: error: {label}の{skill}を初回に{value}バイトとしているが、"
+                    f"比較元{revision}での実測は{sizes.get(skill, 0)}バイト。"
+                    "次の操作: 初回の許容値は比較元の実測以下にし、新しい超過分は文書から削除する。"
+                )
+    return diagnostics
 
 
 def _unchanged(changed: set[str] | None, skill: str, *, body: bool) -> bool:
@@ -199,14 +214,14 @@ def _skill_diagnostics(
                 f"{BUDGETS_PATH}:1: error: {skill}は目標の{HARD_LIMIT_FACTOR}倍{ceiling}バイト以下（{total}バイト）に収まった。"
                 "次の操作: 許容一覧からこのスキルを外す。"
             )
-        elif total > target:
+        elif total >= target:
             delta = total - previous.get(skill, 0)
             if delta == 0:
-                print(f"{skill}: 目標{target}バイトを{total - target}バイト超過（比較元から増減なし）")
+                print(f"{skill}: 目標{target}バイト以上で{total}バイト（比較元から増減なし）")
                 continue
             print(
-                f"{skill}/SKILL.md:1: warning: スキルの文書量{total}バイトが目標{target}バイトを"
-                f"{total - target}バイト超えている（比較元から{delta:+}バイト、{limit}バイトを超えると止まる）。"
+                f"{skill}/SKILL.md:1: warning: スキルの文書量{total}バイトが目標{target}バイト以上"
+                f"（超過{total - target}バイト、比較元から{delta:+}バイト、{limit}バイトを超えると止まる）。"
                 "次の操作: 他の資料と同じ規則の再掲と、上位の原則から導ける細則を削る。"
             )
     return diagnostics
@@ -253,11 +268,11 @@ def check_repository(
         base = integration_base or budget_base
         if base is not None:
             _git(root, "rev-parse", "--verify", "--quiet", f"{base}^{{commit}}")
-        previous = _budgets_at(root, base or "HEAD")
-        if previous is None and base is not None:
-            print(f"{base}に{BUDGETS_PATH}が無いため、許容値の増額の検査を省いた（予算の初回導入）")
-        elif previous is not None and budget_text is not None:
-            diagnostics += _allowance_diagnostics(_budgets(previous), budgets)
+        compared = base or ("HEAD" if _has_commit(root, "HEAD") else None)
+        measured = _skill_sizes_at(root, compared, skills) if compared else ({}, {})
+        if compared is not None and budget_text is not None:
+            previous = _budgets_at(root, compared)
+            diagnostics += _allowance_diagnostics(previous and _budgets(previous), budgets, compared, measured)
         wanted = set(selected) if selected else None
         wanted_skills = None if wanted is None else {skill for path in wanted if (skill := _skill_of(path, skills))}
         totals: dict[str, int] = {}
@@ -291,9 +306,7 @@ def check_repository(
         if wanted_skills is None:
             diagnostics += _stale_allowances(budgets, set(skills))
         diagnostics += _body_diagnostics(bodies, budgets, changed)
-        compared = base or ("HEAD" if _has_commit(root, "HEAD") else None)
-        previous_totals = _skill_totals_at(root, compared, skills) if totals and compared else {}
-        diagnostics += _skill_diagnostics(totals, previous_totals, budgets, changed)
+        diagnostics += _skill_diagnostics(totals, measured[0], budgets, changed)
     except (OSError, ValueError, subprocess.TimeoutExpired) as error:
         print(
             f"文書量と行数の検査に失敗: {error}。次の操作: Gitの実行環境と作業ツリーの読取権限、"

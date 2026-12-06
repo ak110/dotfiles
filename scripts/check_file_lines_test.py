@@ -57,7 +57,8 @@ def test_code_lines_and_markdown_outside_skills(
 
 
 @pytest.mark.parametrize(
-    ("size", "expected", "severity"), [(100, 0, None), (101, 0, "warning"), (200, 0, "warning"), (201, 1, "error")]
+    ("size", "expected", "severity"),
+    [(99, 0, None), (100, 0, "warning"), (101, 0, "warning"), (200, 0, "warning"), (201, 1, "error")],
 )
 def test_skill_total_warns_above_target_and_fails_above_double(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], size: int, expected: int, severity: str | None
@@ -105,8 +106,8 @@ def test_skill_body_has_its_own_limit(
 @pytest.mark.parametrize(
     ("committed", "staged", "size", "expected", "message"),
     [
-        (250, 250, 250, 0, "目標100バイトを150バイト超えている（比較元から+200バイト"),
-        (250, 240, 240, 0, "目標100バイトを140バイト超えている"),
+        (250, 250, 250, 0, "目標100バイト以上（超過150バイト、比較元から+200バイト"),
+        (250, 240, 240, 0, "目標100バイト以上（超過140バイト"),
         (250, 260, 250, 1, "許容一覧の"),
         (None, 250, 250, 1, "なしから250バイトへ増やしている"),
         (250, 250, 251, 1, "スキルの文書量251バイト"),
@@ -255,8 +256,9 @@ def _commit_budget_change(repository: pathlib.Path, allowance: int | None, size:
     ("base_allowance", "base_has_budgets", "expected", "message"),
     [
         (250, True, 1, "許容一覧のplugin/skills/sampleを250から260バイトへ増やしている"),
-        (270, True, 0, "目標100バイトを160バイト超えている（比較元から+210バイト"),
-        (None, False, 0, "予算の初回導入"),
+        (270, True, 0, "目標100バイト以上（超過160バイト、比較元から+210バイト"),
+        (None, False, 1, "初回に260バイトとしているが、比較元"),
+        (260, False, 0, "比較元から増減なし"),
     ],
 )
 def test_committed_allowance_increase_is_checked_against_ci_base(
@@ -272,6 +274,8 @@ def test_committed_allowance_increase_is_checked_against_ci_base(
     if base_has_budgets:
         _commit_budget_change(repository, base_allowance, 50)
     else:
+        if base_allowance is not None:
+            _skill(repository, base_allowance)
         run_git(repository, "add", ".")
         run_git(repository, "commit", "-m", "予算の導入前")
     base = git_output(repository, "rev-parse", "HEAD")
@@ -311,23 +315,26 @@ def test_allowance_for_removed_skill_is_reported(
 
 
 @pytest.mark.parametrize(
-    ("base_declares", "base_value", "expected"),
-    [(False, None, 0), (True, 1200, 0), (True, 1100, 1), (True, None, 1)],
+    ("base_declares", "base_value", "base_body", "expected"),
+    [(False, None, 1200, 0), (False, None, 8, 1), (True, 1200, 1200, 0), (True, 1100, 1200, 1), (True, None, 1200, 1)],
 )
 def test_body_allowance_increase_is_checked_once_declared(
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
     base_declares: bool,
     base_value: int | None,
+    base_body: int,
     expected: int,
 ) -> None:
+    """初回（比較元に本体の許容一覧が無い）は比較元の実測まで、宣言後は増額を止める。"""
     repository = init_repository(tmp_path)
     _budgets(repository, default=5000, body_allowances=({_SKILL: base_value} if base_value else {}) if base_declares else None)
     (repository / _SKILL).mkdir(parents=True)
-    (repository / _SKILL / "SKILL.md").write_bytes(b"x" * 1200)
+    (repository / _SKILL / "SKILL.md").write_bytes(b"x" * base_body)
     run_git(repository, "add", ".")
     run_git(repository, "commit", "-m", "基点")
     _budgets(repository, default=5000, body_allowances={_SKILL: 1200})
+    (repository / _SKILL / "SKILL.md").write_bytes(b"x" * 1200)
     run_git(repository, "add", ".")
 
     assert check_file_lines.check_repository(repository) == expected

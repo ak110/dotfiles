@@ -32,8 +32,8 @@ run-skillが起動した担当は再起動せず、個別セッションの範�
    GitとCIを使う時は配布元のリポジトリで同じ日時境界を使う。
    対策の量産・偏りがあれば振り返り自体も見直し、ユーザー方針を変える時は先に事前承認型UWIで確かめる。
    初回（実施日の記録なし）、実施日から90日、モデル・ホストの世代交代か制約による手戻り・遅延を契機に、検証記録の有無を問わず、根拠が古いか影響を受けた規範・回避策だけを棚卸しする。
-7. 配布元（dotfiles）の期間末のdevelopで`uv run --frozen python scripts/check_file_lines.py --budget-base <前期間末のOID>`を実行し、目標を超えたスキルと増減を報告に挙げる。
-   超えたスキルごとに、他の資料と同じ規則の繰り返しを削除の候補とし、`edit-dotfiles-norms`「規範を削除・縮小するときの消失確認」を通すAWIにまとめる。
+7. 配布元（dotfiles）の期間末のdevelopで`uv run --frozen python scripts/check_file_lines.py --budget-base <前期間末のOID>`を実行し、目標以上のスキルと増減を報告に挙げる。
+   該当するスキルごとに、他の資料と同じ規則の繰り返しを削除の候補とし、`edit-dotfiles-norms`「規範を削除・縮小するときの消失確認」を通すAWIにまとめる。
    読まれていないことは、他の環境での利用を観測できないため候補の根拠にしない。
 8. 起動入力の報告先を使い、report-to-userの手順で報告用UWIを1件保存する。
    `source: run-skill`と起動入力の`accepted_scopes`の先頭を付ける。
