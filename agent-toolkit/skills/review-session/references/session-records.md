@@ -146,16 +146,10 @@ APIリクエストの`display`パラメーターが`"updates"`の応答のうち
 | 人間の入力を探す | `--user-events --user-match-fixed <文字列>`か`--user-match-regex <正規表現>`（直前のアシスタント発話は`--with-preceding-assistant`） |
 | 条文がその時点のコンテキストにあったかを調べる | `--context-at <record>:<line> --phrase=<文字列>` |
 
-- 固定文字列を含む記録ファイルを記録をまたいで探す時は、`rg -l -F -- '<文字列>' <記録のディレクトリ>`で列挙し、見つかった各パスを`--transcript <記録の絶対パス>`へ渡して照会する。
-  ファイル名と件数だけを返すBashの検索は、原記録の本文参照の警告の対象外である。
+- 記録をまたぐ固定文字列の列挙で、ファイル名と件数だけを返すBashの検索は、原記録の本文参照の警告の対象外である。
   `rg -L`はシンボリックリンクの先の本文を返す指定で、ファイル名だけを返す`grep -L`とは別物である。
-- `--fixed-string`は単一の`--transcript`だけで使え、`--grep`とは排他である。
-  ハイフンで始まる文字列は`--fixed-string=--help`のように等号で渡す。
-- 失敗文言の横断照会は、複数のClaude projectを収めるディレクトリなら`--scan-claude-projects <絶対パス>`、Codexの履歴なら`--scan-codex-history <絶対パス>`のどちらか1つを指定する。
-  走査の窓は`--since`と`--observation-boundary`で付ける。
-  失敗として数えるのは失敗したツール結果だけで、成功した結果や会話内の引用だけの一致は除く。
-- 件数、判定、保存先だけが必要な時は`--summary-only`を足し、詳細が必要な時は同じ条件から外して再実行する。
-  要約でも、出所、未解決の記録と委譲、エラー、終了コードは残る。
+- `--scan-claude-projects`は複数のClaude projectを収めるディレクトリ、`--scan-codex-history`はCodexの履歴を走査する。
+- `--summary-only`の要約でも、出所、未解決の記録と委譲、エラー、終了コードは残る。
   `--reported-improvements`は`--summary-only`、カタログ、`--bundle`と排他である。
 - 単一のtranscriptへの照会では、出力の`kind`が衝突しない照会をまとめて指定できる。
   `--grep`、`--hook-notices`、`--user-events`は共通の`summary`を使うため、別々のコマンドに分ける。
