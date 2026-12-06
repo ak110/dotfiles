@@ -107,5 +107,7 @@ def _add_opening_output_arg(parser: argparse.ArgumentParser) -> None:
         help=(
             "--dry-runの冒頭抜粋を指定先に保存する。複数原稿では--body-fileと同じ件数・順序で反復指定する。"
             "標準出力と警告の保存先（「出力保存先:」）は変えない。"
+            "省略時は「出力保存先:」と同じディレクトリに、単一原稿ではdraft-opening.md、"
+            "複数原稿では--body-fileの入力順に1から数えたdraft-opening-<番号>.mdとして保存する。"
         ),
     )

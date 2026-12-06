@@ -2,6 +2,7 @@
 
 import contextlib
 import dataclasses
+import functools
 import io
 import pathlib
 import re
@@ -9,7 +10,7 @@ import stat
 import subprocess
 import sys
 from collections import Counter
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk import output_file as _output_file
@@ -322,9 +323,11 @@ def print_draft_openings(
     sources: list[str],
     *,
     output_paths: list[str] | None = None,
+    output_directory: Callable[[], pathlib.Path] | None = None,
     is_uwi: bool = False,
 ) -> None:
     saved: list[tuple[str, pathlib.Path, str]] = []
+    directory = output_directory or _output_directory()
     try:
         openings = draft_openings(messages, sources, is_uwi=is_uwi)
         targets = [pathlib.Path(path).expanduser().resolve() for path in output_paths or ()]
@@ -345,7 +348,8 @@ def print_draft_openings(
                 path = targets[index]
                 atomic_write(path, opening)
             else:
-                path = _output_file.save_text(opening, lambda: create_output_temp("wi-draft"), filename="draft-opening.md")
+                filename = "draft-opening.md" if len(openings) == 1 else f"draft-opening-{index + 1}.md"
+                path = _output_file.save_text(opening, directory, filename=filename)
             saved.append((source, path, opening))
     except (OSError, ManagedTempError) as error:
         raise WebInputError(
@@ -359,9 +363,15 @@ def print_draft_openings(
         print("\n冒頭本文終了")
 
 
+def _output_directory() -> Callable[[], pathlib.Path]:
+    return functools.cache(lambda: create_output_temp("wi-draft"))
+
+
 @contextlib.contextmanager
-def saving_dry_run_output() -> Generator[None]:
+def saving_dry_run_output() -> Generator[Callable[[], pathlib.Path]]:
     """dry-runの標準出力と標準エラーの警告を発生順に保存し、標準出力の最後に保存先を示す。
+
+    保存先のディレクトリを作る関数を渡し、冒頭の抽出を同じディレクトリへ置けるようにする。
 
     レビュー担当へ先送りの候補を含む出力をファイルで渡せるよう、呼び出し元にリダイレクトさせずに保存する。
     保存を終えてから標準出力へ書くため、保存に失敗した実行は表示を有効な結果として残さずに非0で終了する。
@@ -370,13 +380,14 @@ def saving_dry_run_output() -> Generator[None]:
     """
     buffer = io.StringIO(newline="")
     warnings: list[tuple[int, str]] = []
+    directory = _output_directory()
 
     def record_warning(text: str) -> None:
         warnings.append((buffer.tell(), text))
 
     try:
         with contextlib.redirect_stdout(buffer), _outcome.recording_stderr_warnings(record_warning):
-            yield
+            yield directory
     except BaseException:
         sys.stdout.write(buffer.getvalue())
         raise
@@ -388,7 +399,7 @@ def saving_dry_run_output() -> Generator[None]:
         start = position
     document.append(text[start:])
     try:
-        path = _output_file.save_text("".join(document), lambda: create_output_temp("wi-draft"), filename="dry-run-output.txt")
+        path = _output_file.save_text("".join(document), directory, filename="dry-run-output.txt")
     except (OSError, ManagedTempError) as error:
         _outcome.report_failure(
             f"dry-runの出力の一時保存に失敗したため、検証結果を表示しない: {error}",

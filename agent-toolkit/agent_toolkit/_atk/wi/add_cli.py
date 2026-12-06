@@ -90,7 +90,7 @@ def cmd_add(
     matches_submit_bindings: Callable[[object, str], bool],
     prepare_storage: Callable[[], pathlib.Path] | None = None,
 ) -> None:
-    with saving_dry_run_output() if args.dry_run else contextlib.nullcontext():
+    with saving_dry_run_output() if args.dry_run else contextlib.nullcontext() as output_directory:
         _cmd_add(
             args,
             private_notes,
@@ -98,6 +98,7 @@ def cmd_add(
             home,
             matches_submit_bindings=matches_submit_bindings,
             prepare_storage=prepare_storage,
+            output_directory=output_directory,
         )
 
 
@@ -118,6 +119,7 @@ def _cmd_add(
     *,
     matches_submit_bindings: Callable[[object, str], bool],
     prepare_storage: Callable[[], pathlib.Path] | None,
+    output_directory: Callable[[], pathlib.Path] | None = None,
 ) -> None:
     body_files = getattr(args, "body_file", None)
     hold = bool(getattr(args, "hold", False))
@@ -308,6 +310,7 @@ def _cmd_add(
                 messages,
                 sources,
                 output_paths=args.opening_output,
+                output_directory=output_directory,
                 is_uwi=args.type == WI_TYPE_UWI,
             )
             for key, name in key_names.items():
