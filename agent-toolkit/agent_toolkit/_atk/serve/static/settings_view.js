@@ -379,6 +379,10 @@ export function createSettingsView({content, navigation, actions}) {
     form.addEventListener("submit", event => {
       event.preventDefault();
       const rows = record.collect();
+      // 保存済みの値へ戻した行の古い失敗は、新しい操作の結果と取り違えるため消す。他の行の未解消の失敗は残す。  pyfltr: allow-comment
+      for (const row of rows) {
+        if (!rowDirty(row) && row.result.getAttribute("role") === "alert") row.result.textContent = "";
+      }
       outcome.textContent = rows.some(rowDirty) ? "" : "変更はありません。";
       const savable = rows.filter(rowSavable);
       if (savable.length) actions.save(savable);

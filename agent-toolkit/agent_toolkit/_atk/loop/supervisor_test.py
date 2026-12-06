@@ -350,6 +350,20 @@ def test_a_stopped_orchestrator_is_replaced_and_repeated_failures_stop(tmp_path:
     assert ops.notified and (tmp_path / "supervisor" / "stopped.json").exists()
 
 
+@pytest.mark.parametrize("after_reboot", ["interrupted", None])
+def test_an_orchestrator_lost_to_a_reboot_is_replaced_by_the_restarted_supervisor(
+    tmp_path: pathlib.Path, ops: FakeOps, after_reboot: str | None
+) -> None:
+    """再起動で統括の会話が中断扱い（または不明）になっても、起動し直した監督が後任を起動する。  pyfltr: allow-comment"""
+    _, orchestrator = _started(tmp_path, ops)
+    ops.status[orchestrator] = after_reboot
+    restarted = sv.Supervisor(tmp_path / "supervisor", ops)
+    assert restarted.step(NOW + 60, "gen-1") == "continue"
+    successor = restarted.state.orchestrator
+    assert successor is not None and successor != orchestrator
+    assert ops.stopped == [orchestrator]
+
+
 def test_user_message_and_quiet_period_wake_the_orchestrator(tmp_path: pathlib.Path, ops: FakeOps) -> None:
     supervisor, orchestrator = _started(tmp_path, ops)
     ops.status[orchestrator] = "completed"

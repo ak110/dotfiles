@@ -207,10 +207,10 @@ def resolve_mutable_setting(
     if key not in config_settings.MUTABLE_KEY_DEFAULTS:
         raise KeyError(key)
     env_name = config_settings.config_env_name(key)
-    env_value = runtime_environment.environment().get(env_name, "")
+    env_value = "" if key in config_settings.SAVED_ONLY_KEYS else runtime_environment.environment().get(env_name, "")
     value = (
         None
-        if key in config_settings.AUTO_RESET_KEYS
+        if key in config_settings.SAVED_ONLY_KEYS
         else (env_value or (temporary_settings() if temporary is None else temporary).get(key))
     )
     if value is None:

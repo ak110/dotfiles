@@ -159,6 +159,10 @@ WEEKLY_FLAG_KEYS = frozenset({*(work.setting for work in weekly_work.DEFINITIONS
 
 
 AUTO_RESET_KEYS = ("claude_auto_reset",)
+
+PROCESS_LOOP_SERVICE_SETTING = "process_loop_service"
+# 保存に副作用（リセット権の行使、サービスの起動）が伴うため、環境変数で上書きせず保存値だけを使う。 pyfltr: allow-comment
+SAVED_ONLY_KEYS = (*AUTO_RESET_KEYS, PROCESS_LOOP_SERVICE_SETTING)
 # 廃止したキーを実装しているSSH先ホストはリセット権を自動で使うため、汎用の設定画面から書かせない。 pyfltr: allow-comment
 RETIRED_RESET_KEYS = ("codex_auto_reset", "usage_reset_permissions")
 
@@ -186,6 +190,7 @@ MUTABLE_KEY_DEFAULTS = {
     "progress_report_minutes": "0",
     "progress_report_argv": "[]",
     "dotfiles_mode": "full",
+    PROCESS_LOOP_SERVICE_SETTING: "false",
     **SERVE_KEY_DEFAULTS,
 }
 
@@ -195,6 +200,7 @@ HOST_SETTING_REASONS = {
     "progress_report_minutes": "送信を担う端末ごとに間隔を設定するため",
     "progress_report_argv": "送信操作とその認可が端末に依存するため",
     "dotfiles_mode": "端末の役割に応じた導入範囲のため",
+    PROCESS_LOOP_SERVICE_SETTING: "process-loopを常駐させる端末を1台に選ぶため",
     "serve_host": "各端末の待受アドレスと到達を許す範囲のため",
     "serve_installed": "サービスの導入有無が端末ごとに異なるため",
     "serve_port": "端末ごとの使用状況とポート転送時の衝突を避けるため",
@@ -412,6 +418,7 @@ def parse_agents_concurrency(value: str) -> tuple[str, float] | None:
 SETTING_CHOICES = {
     "serve_installed": ("true", "false"),
     "dotfiles_mode": ("full", "minimal"),
+    PROCESS_LOOP_SERVICE_SETTING: ("true", "false"),
     "claude_usage_limit_wait": ("never", "five-hour", "always"),
     "claude_worker_quota_guard": ("true", "false"),
     "claude_code_mode": ("true", "false"),
@@ -459,6 +466,10 @@ _SETTING_DESCRIPTIONS = {
     "progress_report_minutes": "WI処理中の進捗報告の間隔（分。0で無効）",
     "progress_report_argv": "WI処理中の進捗報告に使う端末の送信操作（本文を最後の引数で渡す）",
     "dotfiles_mode": "dotfilesの配布範囲",
+    PROCESS_LOOP_SERVICE_SETTING: (
+        "process-loopをsystemdのユーザーサービスとして常駐させるか（Linuxのみ）。"
+        "有効にすると保存時に起動し、PCの再起動後も自動で起動する。端末から既に動いている時は保存できない"
+    ),
     "serve_host": "ブラウザーから接続するサーバーの待受アドレス",
     "serve_installed": "この端末のatk serveを稼働バージョンの照合に含めるか",
     "serve_port": "ブラウザーから接続するサーバーの待受ポート",
@@ -688,7 +699,7 @@ def raw_mutable_setting(
     """変更可能な設定の検証前の値を、環境変数、保存値、初期値の順に解決して返す。未知のキーは`KeyError`を送出する。"""
     default = mutable_setting_default(key)
     explicit = runtime_environment.environment().get(config_env_name(key), "")
-    if explicit and key not in AUTO_RESET_KEYS:
+    if explicit and key not in SAVED_ONLY_KEYS:
         return explicit
     if local is None:
         local = local_setting_strings(load_config_strict())

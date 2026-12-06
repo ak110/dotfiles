@@ -186,3 +186,22 @@ atk config repos set github.com/OWNER/REPO --github-issues
 
 `atk wi process-loop stop`は統括を区切りで止め、監督も終える。
 担当とリースは残り、次の`run`の統括が読み直して続ける。
+
+### Linuxでサービスとして常駐させる
+
+Linuxでは、process-loopの監督をsystemdのユーザーサービス`atk-process-loop.service`として常駐させられる。
+`atk serve`の設定画面で`process_loop_service`を`true`にして保存するか、`atk config set process_loop_service true`を実行すると、その場でサービスが起動する。
+SSH先のホストも、設定画面でホストを選べば同じ操作で切り替えられる。
+サービスは異常終了した時とPCを再起動した時に自動で起動し直す。
+再起動の前に動いていた統括は止まったものとして扱われ、監督が後任を起動して処理を続ける。
+
+有効にする前に、次の2点を確かめる。
+
+- 端末から`atk wi process-loop run`を起動していれば、`atk wi process-loop stop`で止めておく。
+  動いたまま有効にするとエラーになり、設定は変わらない。
+- ログインしていない間もサービスを起動できるよう、lingerを有効にする。
+  atkが自動で有効にできない端末では、エラーが示す`sudo loginctl enable-linger <ユーザー名>`を実行してから、もう一度保存する。
+
+サービスの状態も`atk wi process-loop status`で確認できる。
+常駐をやめるには`process_loop_service`を`false`にする。
+`atk wi process-loop stop`で止めた場合はサービスが有効のまま残るため、PCを再起動すると再び起動する。

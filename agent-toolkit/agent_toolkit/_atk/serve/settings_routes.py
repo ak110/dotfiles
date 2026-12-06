@@ -20,6 +20,7 @@ from agent_toolkit._atk.serve.shell_routes import json_no_store, no_store, rende
 from agent_toolkit._atk.wi.web_input import WebInputError, web_input_error_from
 from agent_toolkit._common import network_failures, network_retry
 from agent_toolkit._common.process_tree import run_with_timeout
+lazy from agent_toolkit._atk.loop import service as loop_service
 
 
 def _remote_hosts() -> tuple[str, ...]:
@@ -34,6 +35,9 @@ def _setting_timeout(operation: str, payload: dict[str, typing.Any] | None) -> i
             and isinstance(key, str)
             and key in config_settings.SHARED_SETTING_KEYS
         )
+        if action == "set" and key == config_settings.PROCESS_LOOP_SERVICE_SETTING:
+            # 保存の前にサービスをそろえ、失敗時は戻し終えるため、その上限に応答の余裕を足して待つ。  # pyfltr: allow-comment
+            return int(loop_service.SAVE_SECONDS) + 60
         if action in ("engine-order", "repo", "reset-reissue") or writes_shared:
             return int(git_sync.LOCK_WAIT_TIMEOUT_SECONDS + git_sync.LOCK_HOLD_TIMEOUT_SECONDS) + 20
     if operation.endswith(" --observe-model-catalog"):
@@ -280,7 +284,19 @@ def _remote_update(host: str, payload: dict[str, typing.Any], expected: typing.A
     if result.returncode == 255 or (runner is _ssh_unelevated and result.returncode in {124, 125}):
         raise _unconfirmed_remote_save()
     if result.returncode != 0:
+        if (failure := _remote_failure(result.stderr)) is not None:
+            raise WebInputError(failure[0], next_action=failure[1])
         raise ValueError("SSH先のatkが設定を保存できませんでした。SSH先で設定と値の書式を確認してください")
+
+
+def _remote_failure(stderr: bytes | None) -> tuple[str, str] | None:
+    """SSH先のatkが標準エラーへ書いた`失敗:`と`次の操作:`の行を、画面へ出す理由と次の操作として返す。  pyfltr: allow-comment"""
+    lines = (stderr or b"").decode("utf-8", errors="replace").splitlines()
+    reason = next((line.removeprefix("失敗: ") for line in lines if line.startswith("失敗: ")), None)
+    action = next((line.removeprefix("次の操作: ") for line in lines if line.startswith("次の操作: ")), None)
+    if not reason or not action:
+        return None
+    return reason, action
 
 
 def _unsent_remote_save() -> WebInputError:

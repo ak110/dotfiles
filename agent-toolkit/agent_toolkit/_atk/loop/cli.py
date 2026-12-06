@@ -10,7 +10,7 @@ import subprocess
 import time
 
 from agent_toolkit._atk import outcome
-from agent_toolkit._atk.loop import children, judgment, runner
+from agent_toolkit._atk.loop import children, judgment, runner, service
 from agent_toolkit._common import delegated_session
 from agent_toolkit._common.atomic_file import atomic_write
 
@@ -36,6 +36,8 @@ def print_status() -> None:
         print(f"監督: 稼働中（PID {pid}）")
     else:
         print("監督: 停止（atk wi process-loop runで起動する）")
+    if (line := service.status_line()) is not None:
+        print(line)
     state = _state(directory)
     if state.get("orchestrator"):
         print(f"統括: {state['orchestrator']}（第{state.get('generation', '?')}世代）")
@@ -144,7 +146,11 @@ def cmd_stop() -> int:
         outcome.report_success("監督は止まっている")
         return 0
     atomic_write(directory / "stop.json", json.dumps({"at": time.time()}))
-    outcome.report_success("停止を求めた。監督は統括のturnの区切りで止まる。担当とWIのリースはそのまま残る")
+    message = "停止を求めた。監督は統括のturnの区切りで止まる。担当とWIのリースはそのまま残る"
+    if service.supported() and service.unit_path().exists():
+        message += "。サービスは有効のままなので、PCの再起動後に再び起動する"
+        message += f"（止めたままにするなら設定{service.SETTING}をfalseにする）"
+    outcome.report_success(message)
     return 0
 
 

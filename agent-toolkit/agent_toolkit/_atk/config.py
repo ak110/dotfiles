@@ -89,7 +89,21 @@ def save_mutable_settings(updates: dict[str, str]) -> bool:
     他のキーと他用途の設定は保持する。値が既存の保存値と同じキーだけなら書き込まない。
     統一設定の破損と値の不正は`ValueError`（`ActionableError`を含む）、書込失敗は`OSError`で送出する。
     """
-    changed = _save_mutable_settings(updates)
+    key = _config_settings.PROCESS_LOOP_SERVICE_SETTING
+    if key in updates:
+        # サービスを先にそろえ、失敗したら設定を保存しない。保存に失敗したらサービスを戻す。  # pyfltr: allow-comment
+        # loop.serviceは監督の部品を読み、監督の部品はこのモジュールを読むため、使う時だけ読み込む。  # pyfltr: allow-comment
+        from agent_toolkit._atk.loop import service as _loop_service  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+
+        _config_settings.validate_mutable_setting(key, updates[key])
+        with _loop_service.saving(_config_settings.normalize_setting(key, updates[key])) as restore:
+            try:
+                changed = _save_mutable_settings(updates)
+            except BaseException as error:
+                _loop_service.undo(restore, error)
+                raise
+    else:
+        changed = _save_mutable_settings(updates)
     if claude_code_mode.SETTING in updates:
         claude_code_mode.sync_user_settings()
     return changed
@@ -607,7 +621,7 @@ def _verify_saved_setting(key: str, value: str) -> None:
 
 
 def _mutable_source(key: str, local: dict[str, Any], shared: dict[str, str], temporary: dict[str, str]) -> str:
-    if key in _config_settings.AUTO_RESET_KEYS:
+    if key in _config_settings.SAVED_ONLY_KEYS:
         return mutable_setting_source(key, environment_source="", temporary={}, local=local, shared=shared)
     env = _config_settings.config_env_name(key)
     source = env if runtime_environment.environment().get(env) else ""

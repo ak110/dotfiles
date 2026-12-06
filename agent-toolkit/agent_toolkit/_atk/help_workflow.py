@@ -199,12 +199,12 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     },
     "atk wi process-loop run": {
         "summary": "process-loopの監督を前景で起動する",
-        "description": "process-loopの監督を前景で起動する。\n\n目的: 統括セッションを起動し、担当のturn終了などの契機で起こし、交代と停止を行う。\n利用場面: WI処理を常駐して進めるとき。\n対象と出力: 状態ディレクトリの`process-loop/supervisor/`に`run.lock`、稼働の記録`runner.json`、配送の読み位置と統括の会話IDの記録`state.json`（歴代の統括の一覧を含む）を書く。統括をagents_serverの委譲先として起動し、担当と統括のturn終了・`tell`の伝言・リリースの便の締切・30分の無変化を、統括のturnの区切りで1通にまとめて送る。統括が止まった時、`handoff`で交代を求めた時、配布物が更新された時、コンテキスト使用量が上限を超えた時は後任を起動する。配布物の世代が変わったら自分を起動し直す。`stop`か、統括が1時間に3回止まった時に終了コード0で終わる。\n前提: 同じOSアカウントで1つだけ動く。2つ目の起動は稼働中のPIDを示して終了コード0で戻る。\n復元・後始末: 終了時に`run.lock`を放す。",
+        "description": "process-loopの監督を前景で起動する。\n\n目的: 統括セッションを起動し、担当のturn終了などの契機で起こし、交代と停止を行う。\n利用場面: WI処理を常駐して進めるとき。\n対象と出力: 状態ディレクトリの`process-loop/supervisor/`に`run.lock`、稼働の記録`runner.json`、配送の読み位置と統括の会話IDの記録`state.json`（歴代の統括の一覧を含む）を書く。統括をagents_serverの委譲先として起動し、担当と統括のturn終了・`tell`の伝言・リリースの便の締切・30分の無変化を、統括のturnの区切りで1通にまとめて送る。統括が止まった時、`handoff`で交代を求めた時、配布物が更新された時、コンテキスト使用量が上限を超えた時は後任を起動する。配布物の世代が変わったら自分を起動し直す。`stop`か、統括が1時間に3回止まった時に終了コード0で終わる。\nLinuxでは設定`process_loop_service`を`true`にすると（`atk config set process_loop_service true`か`atk serve`の設定画面）、systemdのユーザーサービス`atk-process-loop.service`として常駐し、異常終了とPCの再起動の後も自動で起動する。\n前提: 同じOSアカウントで1つだけ動く。2つ目の起動は稼働中のPIDを示して終了コード0で戻る。\n復元・後始末: 終了時に`run.lock`を放す。",
         "epilog": "実行例:\n\n  atk wi process-loop run",
     },
     "atk wi process-loop status": {
         "summary": "process-loopの監督の稼働を表示する",
-        "description": "process-loopの監督の稼働を表示する。\n\n目的: 監督（`atk wi process-loop run`）が動いているかと、今の統括を確かめる。\n利用場面: 稼働を確認するとき。\n対象と出力: `run.lock`の保持者（`runner.json`のプロセス）が生きていれば稼働中とPIDを、いなければ停止を書く。今の統括の会話IDと世代、監督の会話ID（担当・レーン・WIのリースの所有者）、監督が止まった理由（あれば）、記録の場所も書く。ファイルは変更しない。\n前提: 監督と同じ状態ディレクトリを使う。\n復元・後始末: 変更が無いため不要。",
+        "description": "process-loopの監督の稼働を表示する。\n\n目的: 監督（`atk wi process-loop run`）が動いているかと、今の統括を確かめる。\n利用場面: 稼働を確認するとき。\n対象と出力: `run.lock`の保持者（`runner.json`のプロセス）が生きていれば稼働中とPIDを、いなければ停止を書く。Linuxではサービス`atk-process-loop.service`の有効・稼働の状態（未設定ならその旨）、今の統括の会話IDと世代、監督の会話ID（担当・レーン・WIのリースの所有者）、監督が止まった理由（あれば）、記録の場所も書く。ファイルは変更しない。\n前提: 監督と同じ状態ディレクトリを使う。\n復元・後始末: 変更が無いため不要。",
         "epilog": "実行例:\n\n  atk wi process-loop status",
     },
     "atk wi process-loop tell": {
@@ -230,7 +230,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     },
     "atk wi process-loop stop": {
         "summary": "process-loopの監督と統括を止める",
-        "description": "process-loopの監督と統括を止める。\n\n目的: 統括を区切りで止め、監督も終える。担当とリースは残り、次のrunで続く。\n利用場面: WI処理の常駐を止めるとき。\n対象と出力: 停止の求めを書く。監督は統括のturnの区切りで止まる。監督が止まっていれば何もせず終了コード0で終わる。\n前提: 監督と同じ状態ディレクトリを使う。\n復元・後始末: 次の`atk wi process-loop run`で再開する。",
+        "description": "process-loopの監督と統括を止める。\n\n目的: 統括を区切りで止め、監督も終える。担当とリースは残り、次のrunで続く。\n利用場面: WI処理の常駐を止めるとき。\n対象と出力: 停止の求めを書く。監督は統括のturnの区切りで止まる。監督が止まっていれば何もせず終了コード0で終わる。サービスとして常駐させている場合、サービスは有効のまま残り、PCの再起動後に再び起動する。\n前提: 監督と同じ状態ディレクトリを使う。\n復元・後始末: 次の`atk wi process-loop run`で再開する。サービスは`systemctl --user start atk-process-loop.service`か、設定`process_loop_service`の`true`の再保存で再開する。",
         "epilog": "実行例:\n\n  atk wi process-loop stop",
     },
     "atk wi-processing-lists": {
