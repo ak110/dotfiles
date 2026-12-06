@@ -36,6 +36,7 @@ async def test_weekly_payg_budget_display_and_local_save(
     config.update_settings({"action": "set", "key": claude, "value": "20"})
     config.update_settings({"action": "set", "key": codex, "value": "unlimited"})
     monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", lambda engine, **_: {"claude": 7.5, "codex": 3.25}[engine])
+    monkeypatch.setattr(payg_budget, "_spend_cache", {})
     monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_: {"refresh_context": usage_settings.context_id()})
     rate = {"jpy_per_usd": 150, "reference_date": "2026-12-02"} if has_rate else None
     monkeypatch.setattr(usage_exchange, "fetch_daily_rate", lambda: rate)
@@ -257,6 +258,7 @@ async def test_weekly_payg_uses_passive_snapshot_without_waiting_to_switch(
     page = screen_harness.page
     expect = playwright.async_api.expect
     monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", lambda _engine, **_: 7.5)
+    monkeypatch.setattr(payg_budget, "_spend_cache", {})
     monkeypatch.setattr(usage_exchange, "fetch_daily_rate", lambda: {"jpy_per_usd": 150, "reference_date": "2026-12-02"})
     root = screen_harness.base_url
     assert (await page.request.get(root + "/api/usage/payg-budget")).ok
@@ -321,6 +323,7 @@ async def test_weekly_payg_rate_expires_without_fetching_on_navigation(
     page = screen_harness.page
     expect = playwright.async_api.expect
     monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", lambda _engine, **_: 7.5)
+    monkeypatch.setattr(payg_budget, "_spend_cache", {})
     rate = {"jpy_per_usd": 150, "reference_date": "2026-12-02"}
     monkeypatch.setattr(usage_exchange, "fetch_daily_rate", lambda: rate)
     root = screen_harness.base_url

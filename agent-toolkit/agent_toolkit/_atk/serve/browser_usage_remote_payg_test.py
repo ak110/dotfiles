@@ -32,6 +32,7 @@ async def test_weekly_payg_remote_observation_states(
     config.update_settings({"action": "set", "key": "claude_payg_weekly_budget_usd", "value": "12"})
     monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_: {})
     monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", lambda _engine, **_: 1)
+    monkeypatch.setattr(payg_budget, "_spend_cache", {})
     monkeypatch.setattr(usage_exchange, "fetch_daily_rate", lambda: None)
 
     def unavailable(_host: str, **_options: bool) -> None:

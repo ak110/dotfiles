@@ -295,6 +295,7 @@ def test_usage_output_includes_payg_weekly_budget_in_text_and_json(
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "25")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_WEEKLY_BUDGET_USD", "0")
     monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", lambda engine, **_kwargs: {"claude": 7.5, "codex": 3.0}[engine])
+    monkeypatch.setattr(payg_budget, "_spend_cache", {})
     assert _main(tmp_path, "config", "usage") == 0
     lines = capsys.readouterr().out.splitlines()
     claude_line = next(line for line in lines if line.startswith("Claude 従量課金 週次予算"))
