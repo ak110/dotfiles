@@ -1,10 +1,8 @@
 # セッション記録の形式と照会
 
 この資料はセッション記録の所在、形式、照会の方法と、集計値の数え方を示す。
-セッション記録を調べる担当は、下の表でホストと実際の記録を特定する。
 発話・ツール・警告は「本文の検索」、費用と所要時間は「集計値の典拠」、期間をまたぐ結論は「複数セッションの比較結果」を使う。
 復元と点検には「会話の少量取得」から進む。
-件数・不在・全件・所要時間は、照会した範囲と未確認を分けて書く（原則3）。
 
 | ホスト | 記録の所在 | 照会での指定 |
 | --- | --- | --- |
@@ -235,4 +233,3 @@ atk run-script session-review-evidence -- --catalog-claude-project <projectの�
 ## 会話の少量取得
 
 復元、進捗点検、状況照会、引き継ぎ、操作の調査で会話を少量だけ取得する時は、`agent-toolkit:work-contract/references/continuing-work.md`「会話の少量取得」に従う。
-抽出には`atk run-script session-review-prepare -- --conversation-only`を使う。

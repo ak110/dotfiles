@@ -136,7 +136,7 @@
 判断の基準:
 
 - 反映後の観測だけが残る項目、公開後の採用指示やバージョン更新を完成条件に持つ項目は延期adoptとし、観測で満たせば実装commitを関連付けて`atk wi adopt`、満たさなければ`pick-wi-check`の再開で元レーンへ戻す。
-  不具合単位を持つAWIの採用は`agent-toolkit:verify-changes/SKILL.md`「不具合単位の記録」の手順3・4に従う。
+  不具合単位を持つAWIの採用は`agent-toolkit:verify-changes/references/defect-units.md`の手順3・4に従う。
 - 観測できる時刻が先なら`atk wi record-observation`で再開記録を保存し、`inbox`へ戻して冷却期限を付ける。
   時刻を見込めない自然発生待ちは代替の観測を試す。
 - ユーザーの操作か追加の認可が要る項目だけ、完成条件を変えずにUWIで求める（draft-wi）。
