@@ -65,7 +65,7 @@ Pythonの同じ実体を指すパス表記は正規化し、子にも渡らな�
 製品のwriter・公開CIの完了と、別寿命の投入監督の処理完了を分ける。
 専用の常駐daemon、振り返り周期への依存、全工程を写す台帳は追加しない。
 受付・投入・報告を同じ成功値にまとめる案は、親が終了できる条件と未完了の責任を区別できないため採らない。
-運用契約は[draft-wi/SKILL.md](../../agent-toolkit/skills/draft-wi/SKILL.md)「入力と受付票」が所有する（JSONの入力例は`wi-submission.md`）。
+運用契約は[draft-wi/SKILL.md](../../agent-toolkit/skills/draft-wi/SKILL.md)「入力と受付票」が所有する（JSONの入力例は`agent-toolkit:draft-wi/references/wi-submission.md`）。
 
 ## 効率化の仕組みの棚卸し（2026年11月）
 
