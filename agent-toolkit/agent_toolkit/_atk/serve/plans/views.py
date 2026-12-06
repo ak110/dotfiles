@@ -337,7 +337,7 @@ def _review_location_labels(values: typing.Iterable[str]) -> dict[str, tuple[str
     paths = {path: path.replace("\\", "/")[::-1] for path, _ in locations.values()}
     reversed_paths = sorted(set(paths.values()))
     shared_lengths = dict.fromkeys(reversed_paths, 0)
-    # 逆順に並べると、最も長く語尾が一致する候補は前後だけで足りる。  pyfltr: allow-comment
+    # 逆順に並べると、最も長く語尾が一致する候補は前後だけで十分である。  pyfltr: allow-comment
     for left, right in zip(reversed_paths, reversed_paths[1:], strict=False):
         shared = next((i for i, (a, b) in enumerate(zip(left, right, strict=False)) if a != b), min(len(left), len(right)))
         shared_lengths[left] = max(shared_lengths[left], shared)

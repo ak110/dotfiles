@@ -57,7 +57,7 @@ for (const [surface, delegated, owner, registered, shouldDeliver] of [
       [runSkillGoal, "unclassified"],
     ] as const) {
       const previous = text === "続き" ? ["既存の案内"] : undefined;
-      // 同じ文脈では最初に届く発話にだけ案内を添える（同じ文面の繰り返しは読み飛ばされる）。 pyfltr: allow-comment
+      // 同じ文脈では最初に届く発話にだけ案内を添える（同じ文面の繰り返しは読まれずに見過ごされる）。 pyfltr: allow-comment
       const first = !delivered;
       await $.prompt.submit({ text, context: previous, wait: false, origin: { kind: origin } });
       const submitted = received.shift();

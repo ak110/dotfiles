@@ -196,6 +196,27 @@ textlint-exclude = [
 colloquial-check-exclude = [
     # textlint-excludeと同じ外部由来の規範。
     ".chezmoi-source/dot_gemini/antigravity-cli/skills/japanese-tech-writing/SKILL.md",
+    # 以下は書き直すと記録や期待値の意味が変わるデータで、説明文は含まない。
+    # 既存のコメントの記録。コメント自体は元のファイルで検査する。
+    ".pyfltr-comment-baseline.json",
+    # 実モデル試行の入力資料（過去の規範の写しを含む）と試行結果の記録。
+    "agent-toolkit/skills/atk-mode/fixtures",
+    # 日付付きの監査記録。
+    "docs/development/audit-sol-2026-11-14.json",
+    # 口語の言い訳の文を検出する正規表現と、その検出試験の入力。
+    "agent-toolkit/agent_toolkit/_hooks/norm_excuse_gate.py",
+    "agent-toolkit/agent_toolkit/_hooks/norm_excuse_gate_test.py",
+    "agent-toolkit/agent_toolkit/_hooks/output_contract_test.py",
+    "agent-toolkit/agent_toolkit/_hooks/stop_intermission_test.py",
+    "agent-toolkit/agent_toolkit/_hooks/pretooluse/dispatch_test.py",
+    "agent-toolkit/agent_toolkit/_hooks/pretooluse/dispatch_warnings_test.py",
+    # 文体の検査の禁止語の辞書と、その検出試験の入力。
+    "scripts/check_agent_doc_tone.py",
+    "scripts/check_agent_doc_tone_config_test.py",
+    "scripts/check_agent_doc_tone_terms_test.py",
+    # レビュー評価の事例と、ユーザーの発話を含む評価素材。
+    "scripts/review_eval_draft_cases.json",
+    "scripts/review_eval_materials",
 ]
 # textlintのキャッシュはルール実装の更新を識別しないため、毎回現在のルールで検査する。
 textlint-args = []

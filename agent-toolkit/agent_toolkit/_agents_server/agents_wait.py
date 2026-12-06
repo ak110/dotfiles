@@ -1,4 +1,4 @@
-"""`atk agents wait`: 保持する委譲先の終了と通知を、未案内の新着が来るまで待って案内する。  pyfltr: allow-comment
+"""`atk agents wait`: 保持する委譲先の終了と通知を、未案内の新着が届くまで待って案内する。  pyfltr: allow-comment
 
 未案内の終了と通知は委譲元の経路の結果ファイルと通知ファイル（待ち行列）にあり、案内済みの鍵は待ち行列のrootごとの記録（`wait_journal`）にある。
 待機は待ち行列にあって記録に鍵の無いものを新着とし、記録のロックの下で所有を確かめて出力してから鍵を追記し、原本を待ち行列から消す。
@@ -106,7 +106,7 @@ def wait_for_result(
     root_session_id: str | None = None,
     deadline: float | None = None,
 ) -> int:
-    """保持する委譲先の未案内の終了と通知を、新着が来るまで待って全件案内する。  pyfltr: allow-comment
+    """保持する委譲先の未案内の終了と通知を、新着が届くまで待って全件案内する。  pyfltr: allow-comment
 
     回収できたものは1件1行で出力する。出力した行の鍵は記録へ追記し、記録済みの終了と通知は再び案内しない。
     対象は、自身の書込主体の状態ファイルへ載るsession、終了時の結果ファイルが残るsession、待機対象の登録簿にあるsession、

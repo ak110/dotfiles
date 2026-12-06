@@ -5,7 +5,7 @@
 ## メインの会話圧縮予約
 
 `compact_conversation`はClaude Codeのメインへ引数なしの会話圧縮予約を提供する。
-既存agents_server MCPが予約を受け、設定PreToolUseとMCPの双方でメイン限定を確認する。
+既存agents_server MCPが予約を受け付け、設定PreToolUseとMCPの双方でメイン限定を確認する。
 会話内modの確認応答を受けて受付を返し、同じmodがターン間で圧縮を実行する。
 Codexにはこのmodを配らない。
 turn実行中の予約はturn完了へ持ち越す。

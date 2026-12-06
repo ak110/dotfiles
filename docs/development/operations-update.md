@@ -142,7 +142,7 @@ fullモードの`pytools/post_apply.py`は、Claude CodeとCodexのプラグイ�
 ランチャーはuvを起動し、配布rootの`scripts/launch.py`へ引数を渡す。
 Pythonの共有依存環境とホストごとのhook判定は、従来どおりPython側が扱う。
 `update-dotfiles`はプラグインのローカル配布物を生成する前に、更新先の`rust/atk-launcher`のGitツリーに対応するCI成果物を導入する。
-developを追う場合は、同じツリーのリリース済み配布物がなければdevelop用のプレリリースを取得する。
+developに追従する場合は、同じツリーのリリース済み配布物がなければdevelop用のプレリリースを取得する。
 このプレリリースはmasterの正式配布やリポジトリ全体の最新リリースを置き換えない。
 未公開、通信失敗、クレートの未確定な変更などで導入できない場合、通常更新はCargoを起動せず、導入済みの実行ファイルか従来のuv経路で後続工程を続ける。
 開発中のビルドはクレートのディレクトリから明示的に`cargo build --locked`を使う。

@@ -37,7 +37,7 @@ startup_documents:
    - 期間内のセッションログ: `atk run-script session-review-evidence -- --catalog-claude-project <project絶対パス>`（Codexは`--catalog-codex-history <履歴絶対パス>`）で取得先ごとに照会する。
      照会には`--since`、`--observation-boundary`、`--grep`を付ける。
      親が0件なら、取得先、JSONLの配置、読み込みの失敗を確かめ、正当な0件と分けて`調査の限界`へ書く。
-2. 複数の`-e`はORなので、件数を絞る条件は前段の候補との共通部分を取る。
+2. 複数の`-e`はORなので、件数を減らす条件は前段の候補との共通部分を取る。
    各段の式、範囲、件数と単位（一致行、ファイル、WI項目、entry）を保存出力の全量から機械的に数えて記録し、方言の違う手段は式の意味をそろえて差を記す。
 3. 候補を判定規則ごとに該当・保留・非該当へ分け、詳細は返却の本文へ書く。
 

@@ -88,7 +88,7 @@ async def test_recovery_only_falls_back_for_disconnected_ended_owner(tmp_path, m
         observed.append("request")
         if boundary == "after-delivery":
             observed.append("delivered")
-            raise EOFError("応答を落とす対照")
+            raise EOFError("応答を破棄する対照")
         raise service_rpc.RequestNotSentError("接続前に失敗する対照")
 
     monkeypatch.setattr(service_rpc, "request", send)

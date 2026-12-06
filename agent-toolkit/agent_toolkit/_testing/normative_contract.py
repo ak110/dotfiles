@@ -50,7 +50,7 @@ def resolve_reference(reference: str, source: pathlib.Path, plugin_root: pathlib
 
 
 def read_contract(source: pathlib.Path, plugin_root: pathlib.Path, *materials: tuple[str, str]) -> str:
-    """入口の読込表の行か読む時機の箇条が指定の条件で資料を指すことを確かめ、入口と資料の全文を返す。  pyfltr: allow-comment
+    """入口の読込表の行または読む時機の箇条が指定の条件で資料を指すことを確かめ、入口と資料の全文を返す。  pyfltr: allow-comment
 
     資料は`agent-toolkit:<スキル>/<相対パス>`の形で指定し、スキルの移動を参照の一括置換だけで追従できるようにする。
     呼出側が検証する判断単位を列挙する。参照先の再帰探索や全規範の連結は行わない。

@@ -409,7 +409,7 @@ def test_delegated_launch_parent_must_be_in_read_table(tmp_path: pathlib.Path) -
     assert error not in _contract_errors(tmp_path)
 
 
-_STARTUP_INPUT_PHRASE = re.compile(r"(?:起動時|初回の起動時|初回)に(?:渡|受け取[るりっ])|起動時の値|起動の入力で渡")
+_STARTUP_INPUT_PHRASE = re.compile(r"(?:起動時|初回の起動時|初回)に(?:渡|受け取る|受け取り|受け取っ)|起動時の値|起動の入力で渡")
 """役割が起動の入力として受け取る値を述べる言い回し。"""
 _ROLE_REFERENCE = re.compile(r"roles/([a-z0-9-]+)\.subagent\.md")
 _BACKTICKED = re.compile(r"`([^`]+)`")

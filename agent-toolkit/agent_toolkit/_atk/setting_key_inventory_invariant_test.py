@@ -20,7 +20,7 @@ _SETTING_USES = {
     "codex_payg_weekly_budget_usd": (_CONNECTION_CONSUMER, "Codexの従量課金APIの週次上限予算を決める"),
     "claude_worker_quota_guard": (
         "manager_start・config_usage・usage_routesのClaude週次ペース保護",
-        "Claudeのリセット権を使う週にペース保護を一時的に切にして上限まで使い切る",
+        "Claudeのリセット権を使う週にペース保護を一時的に切にして上限まで使う",
     ),
     "claude_code_mode": (
         "update_claude_settings・agent_launcher・orchestratorのCode Mode制御",

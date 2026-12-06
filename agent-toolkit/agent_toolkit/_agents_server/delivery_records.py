@@ -2,7 +2,7 @@
 
 同じ配送IDは一度しか配送しない。確定済みは`reply_duplicate`、予約のまま（受理と確定の間でサーバーが落ちた）か
 結果不明（`reply_ambiguous`）のIDは配送せず`reply_ambiguous`を返す。呼出元は照合できるまで保留する。
-記録は委譲のルートの状態ディレクトリに会話ごとの1ファイルで置き、ルートの掃除と共に消える。
+記録は委譲のルートの状態ディレクトリに会話ごとの1ファイルで置き、ルートの削除と共に消える。
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ _ACCEPTED = frozenset({"reply_started", "steered"})
 
 
 class DeliveryRecords:
-    """会話ごとの配送IDの記録。読みと書きの間にawaitを挟まず、同じループの送信は競合しない。  pyfltr: allow-comment"""
+    """会話ごとの配送IDの記録。読みと書きの間に間にawaitを置かず、同じループの送信は競合しない。  pyfltr: allow-comment"""
 
     def __init__(self, directory: pathlib.Path | None) -> None:
         self.directory = directory

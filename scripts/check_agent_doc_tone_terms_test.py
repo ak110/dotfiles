@@ -331,7 +331,7 @@ def test_cli_checks_good_examples_and_test_comments(tmp_path: pathlib.Path) -> N
 
 @pytest.mark.parametrize(
     "term",
-    ["拾う", "引く", "響く", "受け口"],
+    ["拾う", "引く", "響く", "受け口", "ゲート"],
 )
 def test_cli_warns_machine_processing_metaphors(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], term: str) -> None:
     examples = {
@@ -339,6 +339,7 @@ def test_cli_warns_machine_processing_metaphors(tmp_path: pathlib.Path, capsys: 
         "引く": "本番データを引く。\n",
         "響く": "全クライアントに響く。\n",
         "受け口": "要求の受け口を説明する。\n",
+        "ゲート": "公開前にレビューのゲートを置く。\n",
     }
     assert check_agent_doc_tone.main([str(_write(tmp_path, examples[term]))]) == 0
     assert f"警告: 「{term}」" in capsys.readouterr().err
@@ -382,6 +383,7 @@ def test_cli_warns_original_machine_metaphor_examples(
         "操作は説明した通りである。",
         "設定は有効かを確認する。",
         "機能の影響から原因を調べる。",
+        "単独サロゲートを含む文字列を符号化する。",
     ],
 )
 def test_cli_preserves_other_words_containing_verb_characters(
