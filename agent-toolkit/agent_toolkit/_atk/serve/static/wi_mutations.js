@@ -7,7 +7,8 @@ import {
 } from "./wi_feedback.js";
 import {
   DELETE_CONFLICT_MESSAGE, DETAIL_CONFLICT_RECOVERY, closeDetailDialog, entryButtonForKey, invalidateDeleteConfirmation,
-  refreshUserCommentMode, reloadOpenDetailFromExternalChange, setDetailMode, syncDetailMutationAvailability
+  refreshUserCommentMode, reloadOpenDetailFromExternalChange, setDetailMode, syncDetailMutationAvailability,
+  waitingAnswerSavable
 } from "./wi_detail.js";
 import {
   loadEntries
@@ -218,8 +219,7 @@ export async function toggleImportant() {
 export async function saveAnswer({next = false} = {}) {
   if (!wiState.currentEntry || wiState.detailRefreshRequired || wiState.waitingAdvancePending || wiState.detailMutationPending) return;
   const advance = next && wiState.displayMode === 'waiting';
-  if (advance && (wiState.waitingSavedFilename === wiState.currentEntry.filename || wiState.currentEntry.answered !== false ||
-      !MUTABLE_STATES.has(wiState.currentEntry.state))) return;
+  if (advance && !waitingAnswerSavable()) return;
   const answer = byId('answer-input').value;
   setFieldError(byId('answer-input'), byId('answer-input-error'), answer.trim() || wiState.currentEntry.answered ? '' : '回答を入力してください。');
   if (firstInvalid([byId('answer-input')])) return;
