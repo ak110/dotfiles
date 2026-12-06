@@ -19,7 +19,7 @@ from agent_toolkit._testing.wi_bodies import AGENT_AWI_BODY
 
 _FIXED_DT = datetime.datetime(2024, 1, 15, 10, 30, 0)
 _FIXED_TIMESTAMP = _FIXED_DT.strftime("%Y%m%d-%H%M%S")
-_EXISTING_TEXT = "---\nstate: inbox\ntarget_repo: github.com/example/foo\ntype: awi\n---\n\n既存\n"
+_EXISTING_TEXT = "---\nstate: inbox\ntarget_repo: github.com/example/other\ntype: awi\n---\n\n既存\n"
 
 
 def _setup_notes(tmp_path: pathlib.Path, name: str = "private-notes") -> pathlib.Path:
@@ -379,8 +379,8 @@ def test_import_skips_entry_matching_existing_name_and_body(
     assert sorted(path.name for path in notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md")) == ["same.md"]
 
 
-@pytest.mark.parametrize("state", ["processing", "hold", "adopted", "rejected"])
-def test_reimport_of_item_that_left_inbox_is_skipped_even_after_edits(
+@pytest.mark.parametrize("state", ["inbox", "processing", "hold", "adopted", "rejected"])
+def test_reimport_of_edited_item_requires_resolution_and_never_duplicates(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
     state: str,
@@ -396,7 +396,13 @@ def test_reimport_of_item_that_left_inbox_is_skipped_even_after_edits(
     )
     stored.write_text(processed, encoding="utf-8")
 
-    mapping, skipped, warnings = batch.add_batch_entries(notes, texts=[draft], now=_FIXED_DT)
+    with pytest.raises(WebInputError) as error_info:
+        batch.add_batch_entries(notes, texts=[draft], now=_FIXED_DT)
+    assert f"same.md（既存: {state}）" in error_info.value.reason
+
+    mapping, skipped, warnings = batch.add_batch_entries(
+        notes, texts=[draft], now=_FIXED_DT, resolutions={"same.md": batch.RESOLUTION_SAME}
+    )
 
     assert not mapping
     assert skipped == ["same.md"]
@@ -404,6 +410,26 @@ def test_reimport_of_item_that_left_inbox_is_skipped_even_after_edits(
     assert len(commits) == 1
     assert sorted(path.name for path in notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md")) == ["same.md"]
     assert stored.read_text(encoding="utf-8") == processed
+
+
+@pytest.mark.parametrize("state", ["processing", "adopted"])
+def test_reimport_of_item_matching_stored_text_after_state_change_is_skipped(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+    state: str,
+) -> None:
+    notes = _setup_notes(tmp_path)
+    commits = _patch_repo_operations(monkeypatch)
+    stored_text = f"---\ntarget_repo: github.com/example/foo\ntype: awi\nstate: {state}\n---\n\n本文\n"
+    (notes / "2024" / "01" / "same.md").write_text(stored_text, encoding="utf-8")
+
+    mapping, skipped, _warnings = batch.add_batch_entries(
+        notes, texts=[f"### same.md [{state}]\n{stored_text}\n"], now=_FIXED_DT
+    )
+
+    assert not mapping
+    assert skipped == ["same.md"]
+    assert not commits
 
 
 @pytest.mark.parametrize(
@@ -441,7 +467,7 @@ def test_import_renumbers_processed_name_collision_with_different_item_and_rewri
     assert (notes / "2024" / "01" / "clash.md").read_text(encoding="utf-8") == existing
 
 
-def test_import_renumbers_entry_matching_existing_name_with_different_body(
+def test_import_renumbers_entry_matching_existing_name_with_different_body_when_resolved_as_distinct(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
@@ -453,6 +479,7 @@ def test_import_renumbers_entry_matching_existing_name_with_different_body(
         notes,
         texts=[_entry_text("same.md", body="別の本文")],
         now=_FIXED_DT,
+        resolutions={"same.md": batch.RESOLUTION_DISTINCT},
     )
 
     assert mapping == [("same.md", f"{_FIXED_TIMESTAMP}-001.md")]
@@ -818,3 +845,120 @@ def test_show_all_output_round_trips_into_another_repository(
     assert not warnings
     for original, saved in mapping:
         assert (target_notes / "2024" / "01" / saved).read_text(encoding="utf-8") == originals[original]
+
+
+_PROCESSED_CLASH = (
+    "---\ntarget_repo: github.com/example/foo\ntype: awi\nsource: human\nstate: adopted\n---\n\n移行先で処理した別の項目\n"
+)
+_CLASH_INPUT = (
+    "### clash.md [inbox]\n---\ntarget_repo: github.com/example/foo\ntype: awi\nsource: human\nstate: inbox\n---\n\n"
+    "移行元で作った別の項目\n\n"
+    "### plan.md [inbox]\n---\ntarget_repo: github.com/example/foo\ntype: awi\ndepends_on:\n- clash.md\n---\n\n本文\n\n"
+)
+
+
+def test_import_rejects_same_origin_collision_with_different_text_until_resolved(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+) -> None:
+    notes = _setup_notes(tmp_path)
+    commits = _patch_repo_operations(monkeypatch)
+    stored = notes / "2024" / "01" / "clash.md"
+    stored.write_text(_PROCESSED_CLASH, encoding="utf-8")
+
+    with pytest.raises(WebInputError) as error_info:
+        batch.add_batch_entries(notes, texts=[_CLASH_INPUT], now=_FIXED_DT)
+
+    assert "clash.md" in error_info.value.reason
+    assert "--batch-distinct" in error_info.value.next_action
+    assert "--batch-same" in error_info.value.next_action
+    assert not commits
+    assert sorted(path.name for path in notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md")) == ["clash.md"]
+    assert stored.read_text(encoding="utf-8") == _PROCESSED_CLASH
+
+
+def test_import_keeps_both_items_when_collision_is_resolved_as_distinct(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+) -> None:
+    notes = _setup_notes(tmp_path)
+    _patch_repo_operations(monkeypatch)
+    stored = notes / "2024" / "01" / "clash.md"
+    stored.write_text(_PROCESSED_CLASH, encoding="utf-8")
+
+    mapping, skipped, warnings = batch.add_batch_entries(
+        notes, texts=[_CLASH_INPUT], now=_FIXED_DT, resolutions={"clash.md": batch.RESOLUTION_DISTINCT}
+    )
+
+    renamed = f"{_FIXED_TIMESTAMP}-001.md"
+    assert mapping == [("clash.md", renamed), ("plan.md", "plan.md")]
+    assert not skipped
+    assert not warnings
+    assert stored.read_text(encoding="utf-8") == _PROCESSED_CLASH
+    assert "移行元で作った別の項目" in (notes / "2024" / "01" / renamed).read_text(encoding="utf-8")
+    plan = frontmatter.parse_frontmatter((notes / "2024" / "01" / "plan.md").read_text(encoding="utf-8"))
+    assert plan is not None
+    assert plan[0]["depends_on"] == [renamed]
+
+
+def test_import_skips_collision_resolved_as_same_and_keeps_dependents_on_existing(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+) -> None:
+    notes = _setup_notes(tmp_path)
+    _patch_repo_operations(monkeypatch)
+    stored = notes / "2024" / "01" / "clash.md"
+    stored.write_text(_PROCESSED_CLASH, encoding="utf-8")
+
+    mapping, skipped, warnings = batch.add_batch_entries(
+        notes, texts=[_CLASH_INPUT], now=_FIXED_DT, resolutions={"clash.md": batch.RESOLUTION_SAME}
+    )
+
+    assert mapping == [("plan.md", "plan.md")]
+    assert skipped == ["clash.md"]
+    assert not warnings
+    assert stored.read_text(encoding="utf-8") == _PROCESSED_CLASH
+    assert "- clash.md\n" in (notes / "2024" / "01" / "plan.md").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("name", ["missing.md", "plan.md"])
+def test_import_rejects_resolution_for_name_without_collision(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+    name: str,
+) -> None:
+    notes = _setup_notes(tmp_path)
+    commits = _patch_repo_operations(monkeypatch)
+    (notes / "2024" / "01" / "clash.md").write_text(_PROCESSED_CLASH, encoding="utf-8")
+
+    with pytest.raises(WebInputError) as error_info:
+        batch.add_batch_entries(
+            notes,
+            texts=[_CLASH_INPUT],
+            now=_FIXED_DT,
+            resolutions={"clash.md": batch.RESOLUTION_DISTINCT, name: batch.RESOLUTION_SAME},
+        )
+
+    assert name in error_info.value.reason
+    assert not commits
+
+
+def test_cmd_add_batch_passes_resolutions_and_reports_conflicts(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    notes = _setup_notes(tmp_path)
+    _patch_repo_operations(monkeypatch)
+    (notes / "2024" / "01" / "clash.md").write_text(_PROCESSED_CLASH, encoding="utf-8")
+    args = _batch_args(tmp_path, _CLASH_INPUT)
+
+    with pytest.raises(SystemExit):
+        batch.cmd_add_batch(args, notes, _FIXED_DT, tmp_path)
+    assert "clash.md" in capsys.readouterr().err
+
+    args.batch_distinct = ["clash.md"]
+    batch.cmd_add_batch(args, notes, _FIXED_DT, tmp_path)
+
+    out = capsys.readouterr().out
+    assert f"clash.md -> {_FIXED_TIMESTAMP}-001.md" in out

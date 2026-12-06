@@ -222,16 +222,28 @@ def _same_origin(imported: dict[str, typing.Any], stored: tuple[dict[str, typing
     )
 
 
-def _duplicate_original_names(
+RESOLUTION_SAME = "same"
+RESOLUTION_DISTINCT = "distinct"
+
+_RESOLVE_NEXT_ACTION = (
+    "既存項目と入力を見比べ、同じ項目なら`--batch-same <名前>`、別の項目なら`--batch-distinct <名前>`を"
+    "`atk wi add --batch`へ付けて再投入する（別の項目は再採番し、同じ入力内のdepends_onも書き換える）"
+)
+
+
+def _skipped_original_names(
     private_notes: pathlib.Path,
     entries: list[BatchEntry],
     *,
     existing: set[str],
     case_sensitive: bool,
+    resolutions: typing.Mapping[str, str],
 ) -> set[str]:
     key = functools.partial(_wi_filenames.comparison_key, case_sensitive=case_sensitive)
     existing_by_key = {key(name): name for name in existing}
-    duplicated: set[str] = set()
+    colliding: set[str] = set()
+    skipped: set[str] = set()
+    unresolved: list[str] = []
     for entry in entries:
         stored_name = existing_by_key.get(key(entry.original_name))
         if stored_name is None:
@@ -239,15 +251,30 @@ def _duplicate_original_names(
         stored_path = _existing_entry_path(private_notes, stored_name)
         if stored_path is None:
             continue
-        stored_text = _frontmatter.decode_entry_text(stored_path.read_bytes())
-        if entry_state_of(stored_path, stored_text) != WI_STATE_INBOX:
-            if _same_origin(entry.frontmatter, _frontmatter.parse_frontmatter(stored_text)):
-                duplicated.add(entry.original_name)
+        colliding.add(entry.original_name)
+        resolution = resolutions.get(entry.original_name)
+        if resolution is not None:
+            if resolution == RESOLUTION_SAME:
+                skipped.add(entry.original_name)
             continue
+        stored_text = _frontmatter.decode_entry_text(stored_path.read_bytes())
         normalized = _frontmatter.normalize_newlines(entry.raw_text)
         if stored_text in (normalized, _inbox_content(normalized)):
-            duplicated.add(entry.original_name)
-    return duplicated
+            skipped.add(entry.original_name)
+        elif _same_origin(entry.frontmatter, _frontmatter.parse_frontmatter(stored_text)):
+            unresolved.append(f"{entry.original_name}（既存: {entry_state_of(stored_path, stored_text)}）")
+    if stray := sorted(set(resolutions) - colliding):
+        raise WebInputError(
+            f"同名の既存項目と衝突しない名前へ解消を指定しています: {'、'.join(stray)}",
+            next_action="`--batch-same`・`--batch-distinct`には、入力のうち同名の既存項目がある見出しのファイル名だけを指定する",
+        )
+    if unresolved:
+        raise WebInputError(
+            "同名の既存項目と対象・種類・作成元が一致し内容が違うため、同じ項目か別の項目かを決められません: "
+            + "、".join(unresolved),
+            next_action=_RESOLVE_NEXT_ACTION,
+        )
+    return skipped
 
 
 def _assign_filenames(
@@ -434,13 +461,19 @@ def add_batch_entries(
     texts: list[str],
     now: datetime.datetime,
     storage: _wi_sync.Storage = _wi_sync.DEFAULT_STORAGE,
+    resolutions: typing.Mapping[str, str] | None = None,
 ) -> tuple[list[tuple[str, str]], list[str], list[str]]:
     entries = _parse_batch_entries(private_notes, texts)
-    return _save_batch_entries(private_notes, entries, now, storage)
+    return _save_batch_entries(private_notes, entries, now, storage, resolutions=resolutions or {})
 
 
 def _save_batch_entries(
-    private_notes: pathlib.Path, entries: list[BatchEntry], now: datetime.datetime, storage: _wi_sync.Storage
+    private_notes: pathlib.Path,
+    entries: list[BatchEntry],
+    now: datetime.datetime,
+    storage: _wi_sync.Storage,
+    *,
+    resolutions: typing.Mapping[str, str],
 ) -> tuple[list[tuple[str, str]], list[str], list[str]]:
     inbox_dir = private_notes
     for entry in entries:
@@ -463,7 +496,9 @@ def _save_batch_entries(
                 next_action="重複した見出しのファイル名を別名にして再投入する",
             )
         existing = _wi_filenames.existing_entry_filenames(private_notes)
-        skipped = _duplicate_original_names(private_notes, entries, existing=existing, case_sensitive=case_sensitive)
+        skipped = _skipped_original_names(
+            private_notes, entries, existing=existing, case_sensitive=case_sensitive, resolutions=resolutions
+        )
         imported = [entry for entry in entries if entry.original_name not in skipped]
         assignments = _assign_filenames(
             private_notes,
@@ -512,6 +547,12 @@ def _collect_batch_texts(args: argparse.Namespace) -> list[str]:
     return [text]
 
 
+def _cli_resolutions(args: argparse.Namespace) -> dict[str, str]:
+    resolutions: dict[str, str] = {name: RESOLUTION_SAME for name in getattr(args, "batch_same", None) or ()}
+    resolutions.update({name: RESOLUTION_DISTINCT for name in getattr(args, "batch_distinct", None) or ()})
+    return resolutions
+
+
 def cmd_add_batch(
     args: argparse.Namespace,
     private_notes: pathlib.Path,
@@ -538,7 +579,9 @@ def cmd_add_batch(
         entries = _parse_batch_entries(private_notes, texts, home=home, source_texts=source_texts)
         if prepare_storage is not None:
             private_notes = prepare_storage()
-        mapping, skipped, warnings = _save_batch_entries(private_notes, entries, now, _wi_sync.DEFAULT_STORAGE)
+        mapping, skipped, warnings = _save_batch_entries(
+            private_notes, entries, now, _wi_sync.DEFAULT_STORAGE, resolutions=_cli_resolutions(args)
+        )
     except WebInputError as error:
         _outcome.report_failure(f"投入を拒否した: {error.reason}", next_action=error.next_action)
         sys.exit(1)
@@ -556,9 +599,9 @@ def cmd_add_batch(
         renamed = f"（{original} -> {saved}）" if original != saved else ""
         print(f"  {shorten_home(_wi_entries.entry_path(private_notes, saved), home)}{renamed}")
     if skipped:
-        print(f"{len(skipped)}件スキップ（同名の既存項目と本文が一致するか、処理を始めた同名項目と対象・種類・作成元が一致）:")
+        print(f"{len(skipped)}件スキップ（同名の既存項目と保存内容が一致するか、同じ項目と指定）:")
         for original in skipped:
             print(f"  {original}")
-        print(f"  別の項目として取り込むなら、見出しのファイル名を変えて再投入する。{_REDO_HINT}")
+        print(f"  別の項目として取り込むなら、--batch-distinct <名前>を付けて再投入する。{_REDO_HINT}")
     for warning in warnings:
         _outcome.report_warning(warning, next_action=MISSING_DEPENDENCY_NEXT_ACTION)

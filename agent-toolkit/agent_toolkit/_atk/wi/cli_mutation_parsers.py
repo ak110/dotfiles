@@ -68,6 +68,24 @@ def _add_wi_add_parser(sub: Any) -> None:
         help="--batch専用。独立に保存した完全なshow形式の元原稿を指定し、対象名と本文を保存前に照合する。複数指定可。",
     )
     add.add_argument(
+        "--batch-same",
+        metavar="NAME",
+        action="append",
+        help=(
+            "--batch専用。入力の見出しのファイル名NAMEを、同名の既存項目と同じ項目として取り込まない。複数指定可。"
+            "同名の既存項目と対象・種類・作成元が一致し内容が違う時は、これか--batch-distinctで解消するまで取り込みを拒む。"
+        ),
+    )
+    add.add_argument(
+        "--batch-distinct",
+        metavar="NAME",
+        action="append",
+        help=(
+            "--batch専用。入力の見出しのファイル名NAMEを、同名の既存項目と別の項目として再採番して取り込み、"
+            "同じ入力内のdepends_onを新しい名前へ書き換える。複数指定可。"
+        ),
+    )
+    add.add_argument(
         "--force",
         action="store_true",
         help="宛先と同じ系統の--draft-baseの照合（祖先でない、参照パスとの重なり、参照パスの欠落）だけを警告にして基点のまま保存する。",
