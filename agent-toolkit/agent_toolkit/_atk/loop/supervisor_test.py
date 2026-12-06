@@ -58,6 +58,7 @@ class FakeOps:
     def stop(self, session_id: str) -> None:
         self.stopped.append(session_id)
         self.status[session_id] = None
+        self._crash("stop")
 
     def info(self, session_id: str) -> sv.SessionInfo:
         return sv.SessionInfo(self.status.get(session_id), self.tokens.get(session_id), 1_000_000)
@@ -415,3 +416,16 @@ def test_lines_compacted_before_ingestion_are_reported(tmp_path: pathlib.Path, o
     supervisor.step(NOW + 10, "gen-1")
     text = ops.sent[-1][1]
     assert "1件を読めなかった" in text and "worker-c" in text
+
+
+def test_a_crash_right_after_adoption_keeps_the_generation_index(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    supervisor, orchestrator = _started(tmp_path, ops)
+    ops.status[orchestrator] = "completed"
+    ops.crash_after = "stop"
+    with pytest.raises(Crash):
+        supervisor.step(NOW + 10, "gen-2")
+
+    again = sv.Supervisor(tmp_path / "supervisor", ops)
+    state = json.loads((tmp_path / "supervisor" / "state.json").read_text(encoding="utf-8"))
+    assert [record["session_id"] for record in state["orchestrators"]] == [orchestrator, again.state.orchestrator]
+    assert state["orchestrators"][-1]["predecessor"] == orchestrator, "採用と世代の一覧は同じ1回の保存に入る"
