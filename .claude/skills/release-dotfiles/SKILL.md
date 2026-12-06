@@ -60,7 +60,7 @@ process-loopの統括は、監督が締切を過ぎたと知らせた後、未�
    `statusline_changed`が真なら、工程7でstatuslineのReleaseも検収する。
    - 完了条件: 挙がった全プラグインに種別と根拠（差分の要約）がある。
 3. release branchを作る。
-   `.claude/skills/develop-dotfiles/references/worktree.md`の回収予定の検証用複製として候補のOIDで作業ツリーを作り、`make sync`する。
+   `atk trial-worktree create <managed-temp内の絶対パス> --base <候補のOID>`（run-commandsの「試行用worktree」）で作業ツリーを作り、develop-dotfilesの「作業ツリーの準備」に従ってmiseの信頼登録と`make sync`をする。
    ツールのcheckoutのルートで`uv run --frozen python scripts/release_dotfiles.py prepare --worktree <作業ツリーの絶対パス> --candidate <OID> --branch release/<YYYY-MM-DD>-<HH> --bump <プラグイン>=<種別> ...`を実行する。
    候補が本スクリプトを持たない世代でも、採番と生成物の同期は候補自身の`scripts/`で行われる。
    緊急便のbranchは`release/<YYYY-MM-DD>-urgent-<HHMM>`とする。
