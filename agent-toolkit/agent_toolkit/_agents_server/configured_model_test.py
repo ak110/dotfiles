@@ -52,15 +52,15 @@ def _record_codex_reserve(percent: float) -> None:
     )
 
 
-def _record_claude_five_hour(percent: float) -> None:
+def _record_claude_weekly(percent: float) -> None:
     now = int(time.time())
     usage_settings.record_metadata("claude", {"account": "guard-test", "contract": "max"})
     usage_refresh.record_claude_report(
         {
             "rate_limits": {
                 "limits": [
-                    {"kind": "session", "percent": percent, "resets_at": now + 3600},
-                    {"kind": "weekly_all", "percent": 20.0, "resets_at": now + 2 * 86400},
+                    {"kind": "session", "percent": 10.0, "resets_at": now + 3600},
+                    {"kind": "weekly_all", "percent": percent, "resets_at": now + 86400},
                 ]
             }
         },
@@ -69,18 +69,20 @@ def _record_claude_five_hour(percent: float) -> None:
 
 
 @pytest.mark.parametrize(
-    ("stage", "codex_percent", "claude_five_hour", "engine", "model", "changed"),
+    ("stage", "codex_percent", "claude_weekly", "engine", "model", "changed"),
     [
         ("codex:gpt-test/medium,claude:opus/medium", 100.0, 10.0, "claude", "opus", False),
         ("claude:opus/medium,codex:gpt-test/medium", 10.0, 100.0, "claude", "opus", False),
         ("codex:gpt-test/medium,claude:opus/medium", 100.0, 10.0, "codex", "gpt-test", False),
         ("codex:gpt-test/medium,claude:opus/medium", 10.0, 10.0, "claude", "opus", True),
         ("claude:after/medium,codex:gpt-test/medium", 10.0, 100.0, "claude", "before", True),
+        ("claude:opus/medium,codex:gpt-test/medium", 10.0, 100.0, "codex", "gpt-test", False),
+        ("claude:opus/medium,codex:gpt-test/medium", 10.0, 10.0, "codex", "gpt-test", True),
     ],
 )
 @pytest.mark.asyncio
 async def test_limit_hands_off_only_to_a_candidate_that_can_start_first(
-    monkeypatch, tmp_path, stage, codex_percent, claude_five_hour, engine, model, changed
+    monkeypatch, tmp_path, stage, codex_percent, claude_weekly, engine, model, changed
 ):
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REVIEW_MODEL", stage)
     monkeypatch.setattr(
@@ -89,7 +91,7 @@ async def test_limit_hands_off_only_to_a_candidate_that_can_start_first(
         lambda *_args, **_kwargs: claude_connection.Candidates((claude_connection.Connection("subscription"),)),
     )
     _record_codex_reserve(codex_percent)
-    _record_claude_five_hour(claude_five_hour)
+    _record_claude_weekly(claude_weekly)
     session = state.SessionState("limited", str(tmp_path), engine=engine, model=model, model_type="review")
 
     error = await configured_model.changed_model_error(session)
