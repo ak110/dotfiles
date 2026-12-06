@@ -120,8 +120,13 @@ class AgentsOperations:
             value = children.json_output(result)
         except ValueError:
             return sv.SessionInfo(sv.UNREACHABLE)
+        limited, resets_at = sv.usage_limit(value)
         return sv.SessionInfo(
-            str(value.get("status") or ""), _number(value.get("context_tokens")), _number(value.get("context_window"))
+            str(value.get("status") or ""),
+            _number(value.get("context_tokens")),
+            _number(value.get("context_window")),
+            limited,
+            resets_at,
         )
 
     def send(self, session_id: str, text: str) -> str | None:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime
 import json
 import pathlib
 import re
@@ -26,6 +27,7 @@ class FakeOps:
         self.tmp_path = tmp_path
         self.status: dict[str, str | None] = {}
         self.tokens: dict[str, float] = {}
+        self.limits: dict[str, float | None] = {}
         self.entries: list[dict[str, Any]] = []
         self.seq = 0
         self.sent: list[tuple[str, str]] = []
@@ -61,7 +63,10 @@ class FakeOps:
         self._crash("stop")
 
     def info(self, session_id: str) -> sv.SessionInfo:
-        return sv.SessionInfo(self.status.get(session_id), self.tokens.get(session_id), 1_000_000)
+        limited = session_id in self.limits
+        return sv.SessionInfo(
+            self.status.get(session_id), self.tokens.get(session_id), 1_000_000, limited, self.limits.get(session_id)
+        )
 
     def send(self, session_id: str, text: str) -> str | None:
         reply = self.replies.pop(0) if self.replies else "reply_started"
@@ -301,6 +306,87 @@ def test_a_stopped_orchestrator_is_replaced_and_repeated_failures_stop(tmp_path:
     assert outcomes[-1] == "stop"
     assert ops.stopped[0] == orchestrator
     assert ops.notified and (tmp_path / "supervisor" / "stopped.json").exists()
+
+
+def test_usage_limit_failure_waits_for_the_reset_instead_of_rotating(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    supervisor, orchestrator = _started(tmp_path, ops)
+    resets = NOW + 3 * 3600
+    ops.status[orchestrator] = "failed"
+    ops.limits[orchestrator] = resets
+    ops.end("worker-a")
+    for offset in (10, 600, 3 * 3600 - 1):
+        assert supervisor.step(NOW + offset, "gen-1") == "continue"
+    assert ops.started == ["orchestrator:0"] and not ops.stopped, "解除まで後任を起動しない"
+    assert not supervisor.state.failures, "利用上限の失敗は停止の回数に数えない"
+
+    assert supervisor.step(resets, "gen-1") == "continue"
+    successor = supervisor.state.orchestrator
+    assert ops.stopped == [orchestrator] and successor not in (None, orchestrator)
+    assert supervisor.state.orchestrators[-1]["reason"] == "利用上限の解除を待った後の再開"
+    ops.status[successor] = "completed"
+    supervisor.step(resets + 10, "gen-1")
+    assert ops.sent[-1][0] == successor and "worker-a" in ops.sent[-1][1], "待つ間の項目は後任へ届く"
+
+
+def test_usage_limit_without_a_reset_time_waits_the_default_interval_and_never_stops(
+    tmp_path: pathlib.Path, ops: FakeOps
+) -> None:
+    supervisor, _ = _started(tmp_path, ops)
+    now = NOW
+    for _ in range(sv.FAILURE_LIMIT + 1):
+        current = supervisor.state.orchestrator
+        assert current is not None
+        ops.status[current] = "failed"
+        ops.limits[current] = None
+        now += 10
+        assert supervisor.step(now, "gen-1") == "continue"
+        assert supervisor.state.orchestrator == current
+        now += sv.USAGE_LIMIT_WAIT_SECONDS
+        assert supervisor.step(now, "gen-1") == "continue"
+        assert supervisor.state.orchestrator != current
+    assert not ops.notified and not (tmp_path / "supervisor" / "stopped.json").exists()
+
+
+def test_stop_request_is_honored_while_waiting_for_the_usage_limit(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    supervisor, orchestrator = _started(tmp_path, ops)
+    ops.status[orchestrator] = "failed"
+    ops.limits[orchestrator] = None
+    supervisor.step(NOW + 10, "gen-1")
+    (tmp_path / "supervisor" / "stop.json").write_text("{}", encoding="utf-8")
+    assert supervisor.step(NOW + 20, "gen-1") == "stop"
+    assert ops.started == ["orchestrator:0"]
+
+
+_RESET = datetime.datetime(2027, 1, 15, 8, tzinfo=datetime.UTC).timestamp()
+
+
+@pytest.mark.parametrize(
+    ("shown", "expected"),
+    [
+        pytest.param(
+            {
+                "status": "failed",
+                "error": {
+                    "message": "Claude usage limit reached",
+                    "apiErrorStatus": 429,
+                    "usageLimit": {"type": "seven_day", "resetsAt": "2027-01-15T08:00:00+00:00"},
+                },
+            },
+            (True, _RESET),
+            id="claude-weekly",
+        ),
+        pytest.param({"status": "failed", "error": {"codexErrorInfo": "usageLimitExceeded"}}, (True, None), id="codex"),
+        pytest.param(
+            {"status": "failed", "api_error": {"type": "usage_limit", "resets_at": "2027-01-15T08:00:00+00:00"}},
+            (True, _RESET),
+            id="api-error",
+        ),
+        pytest.param({"status": "failed", "error": {"message": "process exited 1"}}, (False, None), id="other"),
+        pytest.param({"status": "failed"}, (False, None), id="no-error"),
+    ],
+)
+def test_usage_limit_is_read_from_the_shown_session(shown: dict[str, Any], expected: tuple[bool, float | None]) -> None:
+    assert sv.usage_limit(shown) == expected
 
 
 def test_user_message_and_quiet_period_wake_the_orchestrator(tmp_path: pathlib.Path, ops: FakeOps) -> None:
