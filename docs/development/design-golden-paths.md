@@ -113,4 +113,48 @@
 
 ## 経路を壊す変更での確認とCIの所要
 
-（CIでの確認の後に追記する）
+確認は2026年12月6日、作業ブランチの`13d43b0e4`を基点に行った。
+壊す変更は、持ち主のファイルの関数の先頭へ例外の送出を入れるか、文字列を1か所置き換える形にした。
+
+### 経路ごとの確認（手元で同じ選定を当てた）
+
+手元で全件を`--testscope-record`付きで実行して記録を作り、経路ごとに壊す変更を入れて`scripts/ci_pytest_select.py`を全試験ファイルへ当てた。
+選ばれた経路の試験だけを実行した結果は次のとおりで、10経路とも選定の終了コードは0、経路の試験が選ばれて失敗した。
+
+| 経路 | 壊した持ち主のファイル | 選ばれた経路の試験 | 結果 |
+| --- | --- | --- | --- |
+| process-loop-supervisor | `_atk/loop/runner.py`（`run`） | 2件 | 2件失敗 |
+| process-loop-orchestration | `_atk/loop/supervisor.py`（`_item_line`） | 5件 | 3件失敗 |
+| process-loop-orchestrator-instructions | `skills/process-loop/SKILL.md`（`--include-terminated`を実在しないオプションへ） | 1件 | 1件失敗 |
+| process-loop-lanes | `_atk/lane_report.py`（`save`） | 9件 | 1件失敗 |
+| process-loop-selection | `_atk/wi/lease.py`（期限の計算） | 4件 | 1件失敗 |
+| process-loop-screen | `_atk/serve/process_loop_transcript.py`（`read_page`） | 1件 | 1件失敗 |
+| update-dotfiles | `libexec/update_dotfiles.py`（`main`） | 10件 | 1件失敗 |
+| wi-submit-sync | `_atk/git_sync.py`（`pull`） | 6件 | 6件失敗 |
+| agents-delegation | `_agents_server/agents_wait.py`（`wait_for_result`） | 8件 | 1件失敗 |
+| hook-delivery | `hooks/hooks.json`（PreToolUseのサブコマンド名） | 24件 | 1件失敗 |
+
+`SKILL.md`と`hooks.json`の変更も、持ち主のglobで経路の試験が選ばれた。
+どの経路にも触れない変更（本書の1行）では重要経路0件、台帳の変更では10経路の69件が選ばれた。
+
+### CIでの配線の確認
+
+- 代表の経路（process-loop-supervisor）の壊す変更: run 47668303308はfailureで終わった。
+  失敗したjobはpytest-toolkitの3分割とその集約だけで、失敗した試験は全て`process_loop_paths_test.py`の経路の試験だった。
+  経路の試験がある分割3/3は記録のキャッシュが見つからず全件で実行したため、このrunでは選定ではなく全件の実行で失敗した。
+- 台帳の変更: run 47668303909は全て成功し、各分割で重要経路の試験を選んだ（直下10件、toolkitの3分割で28件・19件・12件）。
+- どの経路にも触れない変更: run 47668303512は全て成功し、各分割の重要経路は0件だった。
+- 作業ブランチ（`13d43b0e4`、記録の無い初回の全件実行）: run 47664010806は全て成功し、全件の実行でも経路の試験の実行確認を通った。
+
+### 所要
+
+同じ基点からの触れない変更と台帳の変更で、pytestのstepの所要（秒）を比べた。
+
+| 条件 | 直下 | toolkit 1/3 | toolkit 2/3 | toolkit 3/3 | pytest本体の合計 |
+| --- | --- | --- | --- | --- | --- |
+| 触れない変更（run 47668303512） | 318 | 361 | 367 | 238 | 1053 |
+| 全経路（run 47668303909） | 202 | 294 | 249 | 268 | 797 |
+
+全経路の方が短く、触れない変更の所要が短いことは示せなかった。
+経路の試験が加える69件は選定の全体（約4500件）に比べて小さく、共有ランナーでの実行ごとの所要の差がそれを上回った。
+どちらの条件でも、選定の大半は記録の届かない子プロセスを起動する試験（約240ファイル）である。
