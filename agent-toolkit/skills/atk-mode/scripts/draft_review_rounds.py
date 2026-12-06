@@ -355,18 +355,16 @@ def _extract(path: Path) -> _Record | None:
             value = "".join([*chunks, chunk])
         if value is None:
             continue
-        if operation == "start_submit":
-            if isinstance(value, dict) and isinstance(request_id := args.get("request_id"), str):
+        if operation in {"start_submit", "start_status"} and isinstance(value, dict):
+            request_id = value.get("request_id", args.get("request_id"))
+            if operation == "start_submit":
                 arguments = args.get("arguments", args)
-                if isinstance(arguments, dict):
+                if isinstance(request_id, str) and isinstance(arguments, dict):
                     submissions.setdefault(request_id, arguments)
-            continue
-        if operation == "start_status":
-            request_id = args.get("request_id")
+                continue
             if (
                 not isinstance(request_id, str)
                 or request_id not in submissions
-                or not isinstance(value, dict)
                 or value.get("request_status") != "started"
                 or not isinstance(session := value.get("session_id"), str)
                 or (request_id, session) in joined
