@@ -8,7 +8,7 @@ from typing import Any
 from agent_toolkit._common.codex_execution_inputs import command_input_observations
 from agent_toolkit._common.json_lines import split_lines
 from agent_toolkit._common.shell_segments import ExecutionSegment, extract_execution_pipelines
-from agent_toolkit._common.shell_tokens import is_atk_command
+from agent_toolkit._common.shell_tokens import is_atk_command, redirection_kind, strip_redirections
 from session_evidence_candidates_wi import _ADHOC_SHELL_TOOLS
 from session_evidence_extract import _CollectedRecord, _parse_timestamp, _record_timestamp
 from session_evidence_tool_calls_definitions import _cell_object_fields, _cell_tokens
@@ -192,15 +192,63 @@ _CI_WAIT_TOOLS = _ADHOC_SHELL_TOOLS | {"commandexecution", "powershell"}
 
 
 _CI_SILENT_COMMANDS = frozenset({"cd"})
-_CI_OUTPUT_FILTERS = frozenset({"tail", "head", "grep", "tee"})
+_CI_COUNT_OPTION = re.compile(r"-(?:[nc][+-]?\d+|\d+|-(?:lines|bytes)=[+-]?\d+)")
+_CI_GREP_FLAGS = frozenset("EFGPchHiInoqsvwxyz")
+_CI_GREP_COUNTS = frozenset({"-m", "-A", "-B", "-C"})
 
 
 def _ci_wait_segment(segment: ExecutionSegment) -> bool:
     return segment.resolved and is_atk_command(segment.tokens) and segment.tokens[1:3] == ("run-script", "wait-ci")
 
 
-def _ci_commands_in(segments: list[ExecutionSegment], names: frozenset[str]) -> bool:
-    return all(segment.resolved and segment.tokens[:1] and segment.tokens[0] in names for segment in segments)
+def _ci_stdin_filter(segment: ExecutionSegment) -> bool:
+    if (
+        not segment.resolved
+        or not segment.tokens
+        or any(redirection_kind(token) is not None and "<" in token for token in segment.tokens)
+    ):
+        return False
+    name, *arguments = strip_redirections(segment.tokens)
+    if name == "tee":
+        return True
+    if name in {"head", "tail"}:
+        index = 0
+        while index < len(arguments):
+            if (
+                arguments[index] in {"-n", "-c"}
+                and index + 1 < len(arguments)
+                and re.fullmatch(r"[+-]?\d+", arguments[index + 1])
+            ):
+                index += 2
+            elif _CI_COUNT_OPTION.fullmatch(arguments[index]):
+                index += 1
+            else:
+                return False
+        return True
+    if name != "grep":
+        return False
+    patterns = 0
+    index = 0
+    while index < len(arguments):
+        argument = arguments[index]
+        if argument in _CI_GREP_COUNTS and index + 1 < len(arguments) and arguments[index + 1].isdigit():
+            index += 1
+        elif argument == "-e" and index + 1 < len(arguments):
+            patterns += 1
+            index += 1
+        elif argument == "-":
+            return False
+        elif argument.startswith("-") and not argument.startswith("--"):
+            if not set(argument[1:]) <= _CI_GREP_FLAGS:
+                return False
+        else:
+            patterns += 1
+        index += 1
+    return patterns == 1
+
+
+def _ci_silent(segment: ExecutionSegment) -> bool:
+    return segment.resolved and segment.tokens[:1] != () and segment.tokens[0] in _CI_SILENT_COMMANDS
 
 
 def _ci_wait_call(tool: str, text: str) -> bool:
@@ -208,6 +256,7 @@ def _ci_wait_call(tool: str, text: str) -> bool:
 
     待機と表示を連結した呼び出しは結果の行の出所を区別できないため、帰属不明の欠測として残す。
     Codexのセルは内側の実行ごとの記録を別に持つため、実行が1つのセルに限る。
+    待機の後段は、引数から標準入力だけを読むと確定する形（`cd`以外の区間はtee、数値指定だけのhead・tail、パターン1つのgrep）に限る。
     実引数を補間した実行は、テンプレートの固定部分で待機かを確かめる。
     """
     leaf = tool.casefold().rsplit("__", 1)[-1].rsplit(".", 1)[-1]
@@ -223,9 +272,9 @@ def _ci_wait_call(tool: str, text: str) -> bool:
     for pipeline in extract_execution_pipelines(command):
         if _ci_wait_segment(pipeline[0]):
             waits += 1
-            if not _ci_commands_in(pipeline[1:], _CI_OUTPUT_FILTERS):
+            if not all(_ci_stdin_filter(segment) for segment in pipeline[1:]):
                 return False
-        elif not _ci_commands_in(pipeline, _CI_SILENT_COMMANDS):
+        elif not all(_ci_silent(segment) for segment in pipeline):
             return False
     return waits == 1
 

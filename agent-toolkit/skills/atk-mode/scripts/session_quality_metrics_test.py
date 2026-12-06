@@ -827,13 +827,26 @@ def _ci_rows(family: list[_CollectedRecord]) -> list[tuple[Any, ...]]:
         (f"{_WAIT}; cat ci-examples.txt", []),
         (f"{_WAIT} && sed -n '1,40p' agent-toolkit/agent_toolkit/wait_ci_test.py", []),
         (f"{_WAIT} | cat - ci-examples.txt", []),
+        (f"{_WAIT} 2>&1 | head -n 5 ci-examples.txt", []),
+        (f"{_WAIT} 2>&1 | tail -n 5 ci-examples.txt", []),
+        (f"{_WAIT} 2>&1 | grep -h CI: - ci-examples.txt", []),
+        (f"{_WAIT} 2>&1 | grep -f patterns.txt", []),
+        (f"{_WAIT} 2>&1 | grep -r CI: .", []),
+        (f"{_WAIT} 2>&1 | tail -n 5 < ci-examples.txt", []),
+        (f"{_WAIT} 2>&1 | tail -n 20", [("https://github.com/example/project/actions/runs/8", "success")]),
+        (
+            f"{_WAIT} 2>&1 | grep -E 'CI:' | head -5 | tee /tmp/ci.log",
+            [("https://github.com/example/project/actions/runs/8", "success")],
+        ),
     ],
 )
 def test_claude_wait_output_is_taken_only_when_the_whole_result_comes_from_the_wait(
     command: str, expected: list[tuple[str, str]]
 ) -> None:
     family = _family([(command, _FORMAL_OUTPUT + ("" if expected else _SHOWN_OUTPUT))])
-    assert [(identity, observed) for identity, observed, *_ in _ci_rows(family)] == expected
+    assert [(identity, observed, source) for identity, observed, _, source in _ci_rows(family)] == [
+        (*row, "claude:lane:2") for row in expected
+    ]
     if not expected:
         since = datetime.datetime(2026, 10, 1, tzinfo=datetime.UTC)
         until = datetime.datetime(2026, 12, 1, tzinfo=datetime.UTC)
