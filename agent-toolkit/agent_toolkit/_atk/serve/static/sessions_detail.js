@@ -640,7 +640,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     }
     detailScroller().addEventListener("scroll", renderEventsNearEnd, {passive: true});
   }
-  function clear(message) {
+  function clear() {
     setUpdateError("sessions", "detail");
     setUpdateError("sessions", "cost");
     selected = currentDetail = null;
@@ -649,7 +649,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     detailTitleEl.textContent = "セッションを選ぶ";
     detailUsageEl.textContent = "";
     document.getElementById("session-context").textContent = "";
-    detailEl.textContent = message;
+    detailEl.replaceChildren();
     setReadingControlsVisible(false);
   }
   return {init, clear, openSession, refreshSelectedDetail, followPath, isChild: () => parentTrail.length > 0};

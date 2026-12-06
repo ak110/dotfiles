@@ -88,6 +88,7 @@
 #session-record-meta p:empty,
 #sessions-selection-status:empty { display: none; }
 #sessions-selection-status { padding-inline: var(--space-3); }
+#session-detail-selection-status:empty { margin: 0; }
 @media (width > 48rem) {
   #sessions-selection-status { display: none; }
 }

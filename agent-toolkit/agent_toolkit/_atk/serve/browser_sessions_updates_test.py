@@ -370,8 +370,7 @@ async def test_session_failures_preserve_host_engine_and_record(screen_harness: 
     await item.click()
     if failure == "disappeared":
         await page.locator("#detail .event").first.wait_for(state="visible")
-        if narrow:
-            await playwright.async_api.expect(page.locator("#detail-title")).to_be_focused()
+        await page.locator("#detail-title").focus()
         await page.route(
             "**/api/sessions/list", lambda route: route.fulfill(json={"sessions": [], "warnings": [], "roots": []})
         )
@@ -380,7 +379,7 @@ async def test_session_failures_preserve_host_engine_and_record(screen_harness: 
     if failure == "detail":
         await playwright.async_api.expect(page.locator("#update-status")).to_contain_text("セッションの詳細を取得できません。")
         return
-    alert = page.locator("#detail")
+    alert = page.get_by_role("status").filter(has_text="選択したセッション記録は見つかりません。")
     await playwright.async_api.expect(alert).to_contain_text("セッション / browser-test / Claude")
     await playwright.async_api.expect(alert).to_contain_text(path)
     await playwright.async_api.expect(alert).to_contain_text("見つかりません" if failure == "disappeared" else "取得できません")
@@ -389,14 +388,14 @@ async def test_session_failures_preserve_host_engine_and_record(screen_harness: 
         await playwright.async_api.expect(alert).to_contain_text("削除されたか、移動先を特定できません。")
         await playwright.async_api.expect(alert).to_contain_text("一覧から記録を選び直してください。")
         status = page.locator("#sessions-selection-status")
-        await playwright.async_api.expect(status).to_have_text(re.compile(r"^選択したセッション記録は見つかりません。"))
+        await playwright.async_api.expect(alert).to_have_text(re.compile(r"^選択したセッション記録は見つかりません。"))
+        await playwright.async_api.expect(alert).to_be_visible()
+        await playwright.async_api.expect(alert).to_be_focused()
         if narrow:
             await playwright.async_api.expect(status).to_be_visible()
-            await playwright.async_api.expect(status).to_be_focused()
             await playwright.async_api.expect(page.locator("#sessions-filter-scope")).to_be_hidden()
         else:
             await playwright.async_api.expect(status).to_be_hidden()
-            await playwright.async_api.expect(alert).to_be_visible()
         await playwright.async_api.expect(page.locator('#sessions [aria-current="true"]')).to_have_count(0)
 
 
