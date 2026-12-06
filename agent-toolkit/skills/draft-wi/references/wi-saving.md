@@ -25,7 +25,7 @@
      宛先ブランチは`refs/heads/<ブランチ>`か、宛先に実在し、`/`を含まないブランチ名で指定する。
      宛先を調べ直す更新では、原稿のfrontmatterに`target_commit`を書かない。
      宛先リポジトリを変える時は、原稿の`target_repo`を新しい宛先の識別子（例: `github.com/org/new-repo`）にする。
-   - 原稿の冒頭を本文の残りより先に読み、`agent-toolkit:draft-wi/references/draft-semantic-review.md`「最初の判定」の手順3を当てる。
+   - 原稿の冒頭を本文の残りより先に読み、`agent-toolkit:draft-wi/references/draft-semantic-review.md`「ユーザーが読む部分」の手順3を当てる。
      既存項目への追記は冒頭の代わりに追記原稿と挿入対象の節を読み、保存後に反映箇所を確かめる。
    - 複雑な引用の取り込みには`atk run-script wi-quote-check`を使ってよい。
 4. 本書「投入前の読み直し」で各原稿を読み直し、不備を直して影響する箇所を確かめ直す。

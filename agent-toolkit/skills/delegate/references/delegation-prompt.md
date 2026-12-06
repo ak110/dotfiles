@@ -56,7 +56,7 @@
 `agents_server`の継続は`send_message`に差分だけを渡す。
 `supplement`で必須入力や認可を代用しない。
 終了済み担当の`send_message`には`previous_result_body: "path"`を指定する。
-`previous_result.agent_message_path`があれば受領前に全文を読む。
+`previous_result.agent_message_path`があれば、結果として扱う前に全文を読む。
 
 ## 引き継ぎ記録先
 

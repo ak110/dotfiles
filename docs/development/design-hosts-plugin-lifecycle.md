@@ -129,8 +129,8 @@ agent-toolkitの更新では旧versionを自動復旧し、Codexの稼働状態�
 | Codexの不要pluginの除去（`install_codex_plugins.py`の`_remove_unused_plugins`） | `codex_processes.py`の役割分類。`session`だけを数え、管理daemonとその補助実行体・更新ループは数えない | 対象を利用するCodexが終了した後に`update-dotfiles`を再実行する |
 
 延期した処理専用の自動再試行は行わない。
-Herdrの自己更新がセッション内で拒否された場合は、離脱後にHerdr外の端末で手動で`herdr update`を実行する。
-サーバーの再起動が必要で更新されなかった場合は、作業中のセッションを安全に終了してから手動で再試行する。
+Herdr（端末の多重化ツール。post-applyの`pytools/_internal/setup_herdr_cli.py`が導入・更新する）の自己更新がHerdrのセッション内で拒否された場合は、そのセッションから離脱し、Herdr外の端末で`herdr update`を実行する。
+稼働中のHerdrサーバー（全セッションを保持する常駐プロセス）の再起動を要するため更新されなかった場合は、全セッションを安全に終了してから同じ`herdr update`を実行する。
 
 Claude Code 2.1.303の`claude plugin uninstall`とmarketplaceの削除は、plugin cacheの実体を孤立の標識（`.orphaned_at`）付きで残す。
 他のscopeが残らないpluginでは永続データ領域（`plugins/data/<id>/`）を削除する（いずれも隔離した設定ディレクトリでの観測）。
