@@ -26,12 +26,22 @@ _counts: list[dict[str, float]] = []
 _inside = threading.local()
 
 
-def _is_proc(value: object) -> bool:
+def _proc_kind(value: object) -> str | None:
+    """`/proc`の読み取りを、自プロセスの情報（`self`）とホスト全体の走査（`host`）に分ける。
+
+    自プロセスの`/proc/self/task`の読み取りはスレッドプールのスレッド数で揺れるため記録だけにし、
+    `/proc`直下や他のプロセスを見る走査は判定に残す。
+    """
     try:
         text = os.fsdecode(value) if isinstance(value, (str, bytes, os.PathLike)) else ""
     except TypeError, ValueError:
-        return False
-    return text == "/proc" or text.startswith("/proc/")
+        return None
+    if text != "/proc" and not text.startswith("/proc/"):
+        return None
+    own = (f"/proc/{os.getpid()}", "/proc/self", "/proc/thread-self")
+    if any(text == prefix or text.startswith(prefix + "/") for prefix in own):
+        return "self"
+    return "host"
 
 
 def _entries(value: object) -> int:
@@ -52,14 +62,16 @@ def _hook(event: str, args: tuple[object, ...]) -> None:
         return
     counts = _counts[-1]
     if event == "open":
-        if args and _is_proc(args[0]):
-            counts["open_proc"] += 1
-        else:
-            counts["open"] += 1
+        kind = _proc_kind(args[0]) if args else None
+        counts[{"host": "open_proc", "self": "open_proc_self"}.get(kind or "", "open")] += 1
     elif event in ("os.listdir", "os.scandir"):
         target = args[0] if args else None
+        kind = _proc_kind(target)
+        if kind == "self":
+            counts["list_proc_self"] += 1
+            return
         counts["list"] += 1
-        if _is_proc(target):
+        if kind == "host":
             counts["list_proc"] += 1
         else:
             counts["list_entries"] += _entries(target) if target is not None else _entries(".")
@@ -87,7 +99,7 @@ def _io() -> dict[str, float]:
 
 @contextlib.contextmanager
 def _counting():
-    counts: dict[str, float] = dict.fromkeys(COUNT_KEYS, 0)
+    counts: dict[str, float] = dict.fromkeys((*COUNT_KEYS, "open_proc_self", "list_proc_self"), 0)
     # I/Oの読取自体を数えないよう、監査フックの集計の外で前後を読む。
     before = _io()
     _counts.append(counts)

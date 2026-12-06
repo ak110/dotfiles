@@ -1,7 +1,8 @@
 """フック・CLI・管理サービスの仕事量を、時間に左右されない回数で数える性能回帰検査の計測部。
 
 数えるのは、ファイルを開いた回数（`/proc`以外）、ディレクトリの列挙の回数と列挙した項目数、子プロセスの生成の回数と、
-Linuxの`/proc`（プロセスの走査）を開いた回数・列挙した回数である。Pythonの監査フック（`sys.addaudithook`）で数えるので、
+Linuxの`/proc`のうち自プロセス以外（ホスト全体の走査）を開いた回数・列挙した回数である。
+自プロセスの`/proc/self`の読み取りはスレッド数で揺れるため、別プロセスの入口では数えず、同じプロセス内の操作では記録だけする。Pythonの監査フック（`sys.addaudithook`）で数えるので、
 ホストの負荷や速さに左右されず、同じ入力なら同じ値になる。時間は参考として別に記録する。
 
 別プロセスの入口は、`sitecustomize`を置いたディレクトリを`PYTHONPATH`の先頭へ足して起動し、
@@ -41,12 +42,17 @@ if _os.environ.get("{env}"):
     _directory = _os.environ["{env}"]
     _started = _time.perf_counter()
 
-    def _is_proc(value):
+    def _proc_kind(value):
         try:
             text = _os.fsdecode(value) if isinstance(value, (str, bytes)) else ""
         except Exception:
-            return False
-        return text == "/proc" or text.startswith("/proc/")
+            return None
+        if text != "/proc" and not text.startswith("/proc/"):
+            return None
+        for prefix in ("/proc/%d" % _os.getpid(), "/proc/self", "/proc/thread-self"):
+            if text == prefix or text.startswith(prefix + "/"):
+                return "self"
+        return "host"
 
     def _flush():
         path = _os.path.join(_directory, "%d-%d.json" % (_os.getpid(), _time.monotonic_ns()))
@@ -57,16 +63,20 @@ if _os.environ.get("{env}"):
         if _inside:
             return
         if event == "open":
-            if args and _is_proc(args[0]):
+            kind = _proc_kind(args[0]) if args else None
+            if kind == "host":
                 _counts["open_proc"] += 1
-            else:
+            elif kind is None:
                 _counts["open"] += 1
         elif event in ("os.listdir", "os.scandir"):
             if _inside:
                 return
             target = args[0] if args else "."
+            kind = _proc_kind(target)
+            if kind == "self":
+                return
             _counts["list"] += 1
-            if _is_proc(target):
+            if kind == "host":
                 _counts["list_proc"] += 1
             elif isinstance(target, (str, bytes, _os.PathLike)):
                 _inside.append(True)
@@ -175,6 +185,8 @@ Series = Mapping[int, Mapping[str, float]]
 """規模（件数）ごとの仕事量。"""
 
 _BYTE_SLACK = 4096
+_STRICT = ("spawn", "processes", "list_proc")
+"""基点より1つでも増えたら止める項目。子孫の生成とホスト全体のプロセスの走査（`/proc`直下などの列挙）。"""
 
 
 def _slack(key: str, slack: int) -> float:
@@ -203,11 +215,10 @@ def judge_constant(series: Series, *, slack: int = 2, allow: Sequence[str] = ())
     return Verdict(not grown, f"件数{sizes}の仕事量 {[dict(series[size]) for size in sizes]}、増えた項目 {grown}")
 
 
-def judge_linear(series: Series, *, ratio: float = 1.5, slack: int = 4, allow: Sequence[str] = ()) -> Verdict:
+def judge_linear(series: Series, *, ratio: float = 1.5, slack: int = 4) -> Verdict:
     """必要な全件の処理（件数に比例する仕事）は許し、1件あたりの増分が規模とともに伸びる（二次以上）ことを検出する。
 
     小→中の1件あたりの増分に対し、中→大の1件あたりの増分が`ratio`倍を超えた項目を不合格にする。
-    `allow`は、件数と無関係に揺れるため判定しない項目である。
     """
     sizes = sorted(series)
     if len(sizes) < 3:
@@ -217,8 +228,6 @@ def judge_linear(series: Series, *, ratio: float = 1.5, slack: int = 4, allow: S
     second = sizes[-1] - sizes[-2]
     worse = {}
     for key in _judged(small):
-        if key in allow:
-            continue
         before = max(0.0, middle[key] - small[key]) / first
         after = max(0.0, large[key] - middle[key]) / second
         if after > before * ratio + _slack(key, slack) / second:
@@ -226,38 +235,36 @@ def judge_linear(series: Series, *, ratio: float = 1.5, slack: int = 4, allow: S
     return Verdict(not worse, f"件数{sizes}の仕事量 {[dict(series[size]) for size in sizes]}、1件あたりの増分の伸び {worse}")
 
 
-def judge_against_base(
-    base: Series, candidate: Series, *, ratio: float = 1.25, slack: int = 4, allow: Sequence[str] = ()
-) -> Verdict:
+def judge_against_base(base: Series, candidate: Series, *, ratio: float = 1.25, slack: int = 4) -> Verdict:
     """同じ件数での単価の悪化（基点の版より仕事量が意味のある幅で多い）を検出する。
 
     基点と候補を同じ合成環境で数えた結果を、規模ごとに比べる。子孫の生成（`spawn`・`processes`）は1つでも増えれば
-    不合格にする。基点に無い項目は比べない（旧版の起動不能や計測項目の追加を退行に数えない）。
-    `allow`は、候補が理由を記録して増やした項目で、比べない。
+    不合格にする。ホスト全体の`/proc`の列挙（`list_proc`）も同じく1回の増加で止める。基点に無い項目は比べない（旧版の起動不能や計測項目の追加を退行に数えない）。
     """
     worse = {}
     for size in sorted(set(base) & set(candidate)):
         for key in _judged(candidate[size]):
-            if key not in base[size] or key in allow:
+            if key not in base[size]:
                 continue
             before, after = base[size][key], candidate[size][key]
-            allowed = before if key in ("spawn", "processes") else before * ratio + _slack(key, slack)
+            allowed = before if key in _STRICT else before * ratio + _slack(key, slack)
             if after > allowed:
                 worse[f"{key}@{size}"] = (before, after)
     return Verdict(not worse, f"基点 {dict(base)}、候補 {dict(candidate)}、悪化した項目 {worse}")
 
 
-def judge_time(base: Sequence[float], candidate: Sequence[float], *, ratio: float = 1.5) -> Verdict:
+def judge_time(base: Sequence[float], candidate: Sequence[float], *, ratio: float = 1.5, slack: float = 0.0) -> Verdict:
     """交互に測った基点と候補の時間から、同じ負荷の下での単価の悪化を判定する。
 
     基点の反復の揺れ（最大/最小）を見積もり、候補の中央値が基点の中央値の`ratio`倍と揺れの大きい方を超えた時だけ
     不合格にする。別の負荷で両方が遅くなった場合は比が変わらないため合格する。
+    `slack`は、1回が短い入口でスケジューリングの遅れを許す絶対の差（秒）である。
     """
     if len(base) < 2 or len(candidate) < 2:
         raise ValueError("時間の判定には揺れを見積もる2回以上の反復が要る")
     base_median, candidate_median = statistics.median(base), statistics.median(candidate)
     noise = max(base) / max(min(base), 1e-9)
-    limit = base_median * max(ratio, noise)
+    limit = base_median * max(ratio, noise) + slack
     return Verdict(
         candidate_median <= limit,
         f"基点 {[round(value, 3) for value in base]}（揺れ{noise:.2f}倍）、候補 {[round(value, 3) for value in candidate]}、"

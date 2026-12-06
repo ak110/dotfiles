@@ -5,7 +5,9 @@
 設計は`docs/development/design-performance-regression.md`にある。
 """
 
+import os
 import pathlib
+import runpy
 import sys
 
 import pytest
@@ -107,6 +109,25 @@ def test_cpu_only_regression_is_rejected_although_counts_match() -> None:
     counts = {100: {"open": 9, "list": 1, "spawn": 0}}
     assert work_probe.judge_against_base(counts, counts).ok
     assert not work_probe.judge_time([0.0030, 0.0034, 0.0032], [0.0098, 0.0101, 0.0105]).ok
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="/procはLinuxだけが持つ")
+def test_host_process_scan_is_judged_but_own_thread_reads_are_only_recorded() -> None:
+    """周期処理が/proc直下の列挙（全プロセスの走査）へ戻れば止め、自プロセスの/proc/self/taskの揺れでは止めない。"""
+    scenarios = runpy.run_path(str(work_entries.SCENARIOS))
+    sys.addaudithook(scenarios["_hook"])
+    with scenarios["_counting"]() as host:
+        os.listdir("/proc")
+        pathlib.Path("/proc/self/stat").read_bytes()
+    with scenarios["_counting"]() as own:
+        os.listdir("/proc/self/task")
+        pathlib.Path("/proc/self/stat").read_bytes()
+    assert (host["list_proc"], own["list_proc"], own["list_proc_self"], own["open_proc_self"]) == (1, 0, 1, 1)
+    base = {100: {key: own[key] for key in scenarios["COUNT_KEYS"]}}
+    jittered = {100: {**base[100], "list_proc_self": 7, "open_proc_self": 9}}
+    assert work_probe.judge_against_base(base, jittered).ok
+    rescanned = {100: {**base[100], "list_proc": base[100]["list_proc"] + 1}}
+    assert not work_probe.judge_against_base(base, rescanned).ok
 
 
 def test_rate_judge_rejects_frequent_host_scan() -> None:

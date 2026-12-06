@@ -238,8 +238,6 @@ def launcher_hook(tree: pathlib.Path, workdir: pathlib.Path) -> work_probe.Work:
     return work_probe.run(argv, workdir=workdir, env=environment, cwd=project, stdin=body)
 
 
-_PROC_SELF = ("open_proc", "list_proc")
-
 STARTUP_JUDGE = functools.partial(work_probe.judge_constant, allow=("list_entries", "read_bytes"))
 """atkの共通起動の判定。期限の候補を探す一時rootの1回の列挙（項目数と、その読取バイト）は、
 期限を迎えた対象の処置に要るため件数に比例してよい。"""
@@ -269,8 +267,7 @@ ENTRIES = (
     ),
     Entry("server_start", _in_process("status_writer"), work_probe.judge_constant),
     Entry("server_event", _in_process("status_event"), work_probe.judge_linear),
-    # 区間を閉じる巡回は/proc/self/taskをスレッドごとに読み、その回数はスレッドプールのスレッド数で揺れる。
-    Entry("server_tick", _in_process("server_tick"), functools.partial(work_probe.judge_linear, allow=_PROC_SELF)),
+    Entry("server_tick", _in_process("server_tick"), work_probe.judge_linear),
     Entry("sessionend_body", _in_process("session_end"), work_probe.judge_constant),
     Entry("atk_startup", _in_process("managed_temp_startup"), STARTUP_JUDGE),
     Entry("atk_agents_list", _atk("agents", "list", sessions=True), work_probe.judge_linear),
