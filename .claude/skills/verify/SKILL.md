@@ -29,7 +29,7 @@ CLIを確かめる時は「起動」から「後始末」までと、対象の�
    `<S>`に、隔離したホームとXDGの各ディレクトリ、private-notesとその送り先の裸のリポジトリ、git設定、検証対象の`agent-toolkit/scripts/atk`を指す`atk`を作る。
    隔離に使う環境変数は`<S>/sandbox.env`に書き、`<E>`へ写す。
    uvとmiseは、取得し直しとmiseの信頼登録の不足を避けるため、実環境の取得物と状態を使う。
-   最後に`atk info`で依存環境を`<S>/runtime-data`へ準備し、導入の出力は`<E>`へだけ残す。
+   最後に`atk info`で依存環境を`<S>/runtime-data`へ準備し（uvのキャッシュからのリンクで数秒）、導入の出力は`<E>`へだけ残す。
 3. 次の「状態確認」が成功したら使える状態とする。
    CLIはコマンドごとに終わり、常駐するプロセスを起動しない。
 
@@ -69,7 +69,8 @@ Claude Codeを別途起動する時は、この隔離環境で`agent-basics:writ
 ## 機能一覧
 
 CLIは「起動」と「状態確認」の後に対象の操作を実行する。
-重要経路の台帳`scripts/golden_paths.json`の流れ（`process-loop-*`、`wi-submit-sync`、`hook-delivery`、`process-loop-screen`）は経路の試験も実行する。
+重要経路の台帳（`scripts/golden_paths.json`）に載る流れは、台帳の経路の試験も実行する。
+対応する経路は`atk wi process-loop`が`process-loop-*`、WIの投入と同期が`wi-submit-sync`、hookが`hook-delivery`、`atk serve`の統括画面が`process-loop-screen`である。
 CLI以外を確かめる場合は、次の表のうち該当する入口で、使った条件と回収の結果を別に記録する。
 既存のテストが応答を判定する場合は、応答本文を取り直さず、テスト名・合否と確かめた範囲を保存する。
 `<名前>`は前の段の出力から取る値である。
@@ -96,41 +97,7 @@ hook入力には`hook_event_name: SessionStart`、`source: startup`、合成の`
 
 ### 委譲先の起動本文とhookの案内の参照の確認
 
-スキル・参照資料・役割文書の移動、改名、節名の変更の後に行う。
-役割の起動入力に求める内容を変えた時も、その役割のClaude CodeとCodex両構成で起動本文を採取し、参照を確かめる。
-起動本文と案内は実装が組み立てるため、組み立て後に残る古い参照は原本の検索では見つからない。
-採取は`scripts/capture_startup_bodies.py`が行い、子のCLIだけを偽物に置き換えて本文の組み立ては実装のまま通す。
-対象は次の3つである。
-
-- hook: SessionStartのClaude Codeの`startup`・`compact`とCodexの`startup`、UserPromptSubmitの代表発話
-- `atk run-skill`: 目的文と、その起動入力で始めたSessionStart（claude・codex）
-- agents_serverの公開`start`: 全役割のtask起動と`delegate`・`explore`・`write`（claude・codex）
-
-隔離はagent-toolkitのpytestのfixtureが行うため、`<sandbox>`の準備は要らない。
-
-1. 結果の置き場所`<B>`を、セッションのmanaged-tempの中に`mktemp -d`で作る。
-2. 検証対象のworktreeのルートで`VERIFY_OUT=<B> uv run --frozen pytest -p no:cacheprovider .claude/skills/verify/scripts/capture_startup_bodies.py`を実行する。
-   名前が`*_test.py`でないため、通常のpytestの収集とCIの対象にならず、ファイルを明示した時だけ実行される。
-3. 全件が成功し、不成立の参照が0件であることを確かめる。
-   失敗した試験は、不成立の参照を`NOFILE`（ファイルが無い）、`NOSECTION`（見出しが無い）、`NOITEM`（「節」の「項目」の項目が節の見出しにも箇条にも無い）、`NOPATH`（絶対パスが無い）の一覧で示す。
-   本文ごとの採取結果は`<B>/<名前>.txt`、検査結果は`<B>/<名前>.refcheck.txt`にある。
-4. 不成立の参照は原本か組み立ての実装を直し、同じコマンドで0件になるまで繰り返す。
-
-参照の実在は、検証対象のworktreeの`agent-toolkit/`・`agent-basics/`の原本で判定する。
-絶対パスは、worktree、pytestの一時領域、ホームの配下だけを調べる。
-次は不成立に数えず、`.refcheck.txt`に`EXCLUDED`の行で示す。
-
-- 未作成の引き継ぎ記録先（`（新規）`を伴うパス）。
-  委譲先が初めて書く時に作られる。
-- `atk run-skill`の起動入力の行。
-  受理する作業名の一覧（旧い名前を含む）で、参照でない。
-- Codexの起動本文に埋め込まれる`~/.claude/rules`の本文。
-  実行ホストの配布状態に依存し、検証対象の原本でない。
-  pytestの隔離ではホームが空のため通常は現れない。
-
-試験の一時パスは試験の終了で消えるため、参照の判定は各試験の中で行う。
-確認を終えたら`rm -r -- <B>`で`<B>`を消す。
-pytestの一時領域は、プラグインが作成プロセスの終了後に回収する。
+スキル・参照資料・役割文書の移動、改名、節名の変更の後と、役割の起動入力に求める内容を変えた時は、`.claude/skills/verify/references/startup-body-references.md`を全文読んで従う。
 
 ### WIの投入から採用まで
 
@@ -202,49 +169,4 @@ AWIをinboxへ投入し、一覧と本文で確かめ、処理中を経て採用
 
 ### 実認証で発話分類を確かめる
 
-Linuxで `claude -p` を直接起動すると、非対話でも通常の振り返り待ちに登録される。
-評価では `agent-basics:writing-standards/references/investigation.md`「エージェントCLIを検証で起動する時の隔離」に従い、検証記録は残して状態だけを分ける。
-
-1. 各評価入力は`atk run-script claude-eval-launch`から起動し、`env -i`やシェルスクリプトから`claude`を直接起動しない。
-   評価領域はログインホームを含まない絶対パスのディレクトリとし、作業ディレクトリと検証するプラグインの複製をその中に置く。
-   `--area <評価領域> --cwd <評価領域>/work -- claude -p ...`の形で渡すと、起動口は起動ごとに評価領域へ新しい専用ホーム`home-*`を作り、Claude設定・XDGの各保存先をその配下へ置いて照合する。
-   起動元のホームや既存のホームは使わない。
-   Claude Codeの設定の`env`で保存先の環境変数（`HOME`、`CLAUDE_CONFIG_DIR`、XDGの各変数）を上書きする起動は、照会先がずれるため拒否される。
-   評価領域の外を指すか確かめられない保存先があれば起動せず終了コード3で終わり、照合の結果は`<評価領域>/launch-evidence.jsonl`に残る。
-   空の作業ディレクトリやplan権限だけでは隔離にならない。
-   合成のSessionStartを再生する場合も同じ状態ルートの境界で確認する。
-2. 同じ配布版のClaude Code・プラグイン・規範・hookと、資格情報を複製せずに使える同じ認証経路をそろえる。
-   隔離したホームには通常の資格情報が無いため、起動元の環境から渡せる認証経路がある場合だけ評価入力を送る。
-   起動口が拒否した時と認証できない時は、通常環境に切り替えない。
-   欠けた実認証の観測と合成で確認した範囲を分けて残す。
-3. 入力、応答、起動ログを評価の証拠として保存する。
-   通常側の対照は、評価ではない非対話の起動を別の評価領域から同じ起動口で起動し、通常の実ホームと実状態を使わない。
-   子が終了したら、評価側と通常側に見立てた各領域の`launch-evidence.jsonl`の`decision: launched`の行から照会の環境を再構成する。
-   その行の`checks`から、次の`name`の`resolved`を各環境変数へ渡す。
-
-   | 環境変数 | `checks[].name` | 渡す値 |
-   | --- | --- | --- |
-   | `HOME` | `HOME` | `resolved` |
-   | `CLAUDE_CONFIG_DIR` | `CLAUDE_CONFIG_DIR` | `resolved` |
-   | `XDG_CONFIG_HOME`・`XDG_DATA_HOME`・`XDG_CACHE_HOME` | 環境変数と同名 | `resolved` |
-   | `XDG_STATE_HOME` | `agent-toolkit state` | `resolved`の親ディレクトリ |
-
-   再構成したそれぞれの環境から `atk run-script session-review-state -- show` を実行する。
-   次回候補を取得する前に、その待ちの出力を各試行領域へ保存する。
-   次回候補を選ぶ処理は、対応する記録ファイルがない対象を待ちから削除することがある。
-   評価側と通常側の一時状態の外へ書き込まないことを確かめてから、それぞれの環境で選定を実行する。
-   依存の準備は各試行領域の環境で行う。
-   `UV_PROJECT_ENVIRONMENT` に試行内の仮想環境の絶対パスを指定して `uv sync --frozen --project "<対象worktree>"` を実行し、対象worktreeのロックから依存を用意する。
-   選定ではその環境のPythonを直接使う。
-   実際の仮想環境（Pythonの `sys.prefix`）が試行内にあると確認できなければ選定を実行しない。
-
-   ```bash
-   PYTHONPATH="<対象worktree>/agent-toolkit" "<試行内の仮想環境>/bin/python" -B -c \
-     'import json; from agent_toolkit._atk.run_skill_batch import _targets; print(json.dumps(_targets(manual=True, attempted=set())))'
-   ```
-
-   選定時の同期は行わず、`-B` で対象worktreeへのバイトコードの書き込みを止める。
-   候補の出力と診断も試行領域内に保存し、選定前の待ちの `targets[].session_id` と候補の `[].session_id` を起動ログのIDと比べる。
-   待ちにあって候補から外れたIDは、診断と選定後の待ちを照会して、未登録と区別する。
-   評価IDは評価側の両方にあり、通常側にはないことを確かめる。
-   評価ではない非対話の対照のIDは、その対照側の待ちと候補に残ることを確かめる。
+発話分類など規範の効果を、実認証のClaude Codeを直接起動（`claude -p`）して観測する時は、起動の前に`.claude/skills/verify/references/claude-eval.md`を全文読んで従う。

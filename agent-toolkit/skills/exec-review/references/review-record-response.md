@@ -9,7 +9,7 @@
 | 採用した対応結果を書く | `atk review-table respond <表の絶対パス> --row-id <ROW_ID> --response-file <対応内容の絶対パス>` |
 | 対応しない判断を書く | `atk review-table respond <表の絶対パス> --row-id <ROW_ID> --no-response-reason-file <理由の絶対パス>` |
 
-互換の指定（`--round`、`--track`、`--location-file`、`--issue-file`）には、JSON文字列のセルを`show --format=jsonl`でデコードした値を渡す。
+互換の指定（`--round`、`--track`、`--location-file`、`--issue-file`）にはJSON文字列のセルを`show --format=jsonl`でデコードした値を渡す。
 
 修正前の比較と採否は本書「修正前の採否」に従って同じ指摘行に記録する。
 修正後の応答は記録した採否と一致させる。
@@ -46,11 +46,11 @@
 - `比較の根拠:` 影響と処置量を比べて採否を選んだ理由
 - `同一論点の前回行:` 直前のラウンドで同じ機構・前提が同じ害を生んだ指摘の`行<ROW_ID>`（該当しなければ`なし`）
 
-出所は`source`でなく、`agent-toolkit:draft-wi/references/origin-and-approval.md`「由来と承認」で条件ごとに判別する。
+出所は`source`でなく`agent-toolkit:draft-wi/references/origin-and-approval.md`「由来と承認」で条件ごとに判別する。
 
 - ユーザーが明示した要件・制約、硬い制約、出所を判別できない条件の未達は`採用`とし、`不採用`や`移管`にしない。
-- エージェントが補ったと原発話・合意で確かめた条件は、指摘の事象がその条件の守る目的に影響する時だけ未達として`採用`する。
-  影響しなければ`不採用`とし、判断は`agent-toolkit:exec-review/references/review-launcher-receipt.md`「技術判断で外せる完成条件」に従い、WIへは`atk wi edit --append`で条件番号と表の所在だけを書く。
+- エージェントが補ったと原発話・合意で確かめた条件は、指摘の事象が条件の守る目的に影響する時だけ`採用`する。
+  影響しなければ`agent-toolkit:exec-review/references/review-launcher-receipt.md`「技術判断で外せる完成条件」に従って`不採用`とし、WIへは`atk wi edit --append`で条件番号と表の所在だけを書く。
 
 直前の同一論点を採用する時は、`維持:`、`縮小:`、`置換:`、`保つ要求:`、`方式の結論:` も書く。
 前回から残存の指摘が直前のラウンドの指摘を指す時は、その行を指定する。

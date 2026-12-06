@@ -582,7 +582,11 @@ async def test_session_retry_reports_terminal_failure(screen_harness: _ScreenHar
         await page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
     else:
         await item.click()
-    expected = "見つかりません" if terminal == 404 else "アクセスが拒否されました"
-    await playwright.async_api.expect(page.locator("#detail")).to_contain_text(expected, timeout=15000)
+    if terminal == 404:
+        # 消失は詳細本文でなく、選択の状態表示で案内する。  pyfltr: allow-comment
+        notice = page.get_by_role("status").filter(has_text="選択したセッション記録は見つかりません。")
+        await playwright.async_api.expect(notice).to_be_visible(timeout=15000)
+    else:
+        await playwright.async_api.expect(page.locator("#detail")).to_contain_text("アクセスが拒否されました", timeout=15000)
     await playwright.async_api.expect(page.locator("#update-status")).to_be_hidden()
     assert calls == 3
