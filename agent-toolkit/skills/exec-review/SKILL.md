@@ -103,7 +103,6 @@ description: >
    `レビュー修正担当`を起動する時は、`再開位置`に`~/.claude/plans`の計画の絶対パスを指定し、手順2の形で管理表と参考意見を渡す。
 4. 修正の返却（`対応完了`、`対応完了（再レビュー不要）`）の`検証結果`・`画面差分`・`同種の既存画面`は、`agent-toolkit:delegate/roles/exec.parent.md`「条件と行動」で検収し、不足・不一致は出し直させる。
    全指摘について`agent-toolkit:exec-review/references/review-launcher-receipt.md`「応答済みの判定」で未応答0件と、修正後のHEADで採用した修正に必要な検証を確かめる。
-   返却の種類、指摘数、修正commitの有無で再レビューの要否を決めない。
 5. レビュー担当が「要」とした範囲だけ、同じthreadへ`send_message`の`instruction: 再レビューせよ`を送る。
    - `extra_params`はexec-reviewの委譲元向け入力契約に従い、本書「ラウンド番号の保持先」の`round`と、送信直前に固定した`対象HEAD`など変わった任意入力だけを渡す。
    - 計画・CI記録の既存の表は、配送時にも直前の対象行に未応答がないことを確認する。
