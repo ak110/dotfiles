@@ -3,6 +3,7 @@
 import contextlib
 import datetime
 import hashlib
+import itertools
 import json
 import pathlib
 import threading
@@ -502,6 +503,40 @@ def test_claude_account_key_ignores_the_config_directory(tmp_path: pathlib.Path,
         profiles.append(usage_settings.read_metadata("claude"))
     assert profiles[0]["account"] != profiles[1]["account"]
     assert profiles[0]["account_key"] == profiles[1]["account_key"]
+
+
+def test_claude_report_fetches_keep_each_accounts_latest_in_every_save_order(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    saves = {
+        "a-100": (
+            "account-a",
+            100.0,
+            [{"kind": "weekly_all", "percent": 2}, {"kind": "seven_day_overage_included", "percent": 5}],
+        ),
+        "a-200": ("account-a", 200.0, [{"kind": "weekly_all", "percent": 3}]),
+        "a-failed": ("account-a", 250.0, []),
+        "b-150": ("account-b", 150.0, [{"kind": "weekly_all", "percent": 4}]),
+    }
+    for index, order in enumerate(itertools.permutations(saves)):
+        root = tmp_path / str(index)
+        monkeypatch.setattr(state_paths, "state_dir", lambda root=root: root)
+        monkeypatch.setattr(usage_observation, "state_dir", lambda root=root: root)
+        usage_settings.record_metadata("claude", {"account": "account-a", "contract": "max"})
+        usage_observation.observe(
+            [usage_observation.QuotaWindow("claude", "account-a", "seven_day_overage_included", 30, 9e12, 90)],
+            setting_signature="old",
+            active_seconds=0,
+        )
+        for name in order:
+            account, at, rows = saves[name]
+            monkeypatch.setattr(usage_refresh.time, "time", lambda at=at: at)
+            usage_refresh.record_claude_report({"rate_limits": {"limits": rows}}, account=account)
+        assert config_usage.report_fetch("account-a") == {"at": 200.0, "windows": [["weekly_all", "all"]]}, order
+        assert (config_usage.report_fetch("account-b") or {}).get("at") == 150.0, order
+        observed = usage_observation.snapshot(include_history=True)
+        shown = config_usage.display_windows(config_usage.profile_windows(observed), observed["history"])
+        assert "seven_day_overage_included" not in {row["window_id"] for row in shown}, order
 
 
 @pytest.mark.parametrize("second_complete", [True, False])

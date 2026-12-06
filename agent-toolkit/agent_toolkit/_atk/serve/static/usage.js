@@ -216,6 +216,7 @@ function renderResetSetting(parent, engine, setting) {
 
 const remoteUsage = new Map();
 const rightWrites = new Map();
+const EMPTY_RIGHT = Object.freeze({count: "1", until: ""});
 // pyfltr: allow-comment 登録欄は、入力を始めた時のホストとアカウントの組に結び付け、組が変われば入力を捨てる。
 const rightForms = new Map();
 let remoteHostList = [];
@@ -289,10 +290,12 @@ function renderRights(recovery, key, members, windows, now) {
   const opened = rightForms.get(key);
   if (opened && (opened.host !== owner.host || opened.accountKey !== owner.accountKey) && rightWrites.get(key)?.pending !== true) {
     rightForms.delete(key);
-    rightWrites.set(key, {message: `${hostName(opened.host)}のClaudeのアカウントが変わったため、入力を取り消しました。`});
+    const edited = opened.draft.count !== EMPTY_RIGHT.count || opened.draft.until !== EMPTY_RIGHT.until;
+    if (edited) rightWrites.set(key, {message: `${hostName(opened.host)}のClaudeのアカウントが変わったため、入力を取り消しました。`});
+    else rightWrites.delete(key);
   }
   const formState = rightForms.get(key);
-  const draft = formState?.draft ?? {count: "1", until: ""};
+  const draft = formState?.draft ?? EMPTY_RIGHT;
   const write = rightWrites.get(key);
   const status = element("p", write?.message ?? "", "secondary-text");
   status.id = `${prefix}-status`;
@@ -310,7 +313,7 @@ function renderRights(recovery, key, members, windows, now) {
     open.id = `${prefix}-open`;
     open.disabled = write?.pending === true;
     open.addEventListener("click", () => {
-      rightForms.set(key, {...owner, draft: {count: "1", until: ""}});
+      rightForms.set(key, {...owner, draft: EMPTY_RIGHT});
       rightWrites.delete(key);
       if (data) render(data);
       document.getElementById(`${prefix}-count`)?.focus();
@@ -444,7 +447,7 @@ function render(payload, reportFailure = lastReportFailure) {
           "リセットを待つか、リセット権を使うか、設定のclaude_worker_quota_guardで解除してください。" :
           "リセットを待つか、設定のclaude_worker_quota_guardで解除してください。";
         section.append(element("p", `週次のペース保護で、${SERVE_HOST}からのClaudeのサブスクリプション委譲の新規起動を止めています` +
-          `（見込み ${payload.claude_quota_guard.forecast}）。${choices}`, "metric-warning"));
+          `。${payload.claude_quota_guard.forecast}。${choices}`, "metric-warning"));
       }
       const boundary = engine === "claude" ? latestReportFetch(members) : null;
       const reported = new Set((boundary?.windows ?? []).map(key => JSON.stringify(key)));

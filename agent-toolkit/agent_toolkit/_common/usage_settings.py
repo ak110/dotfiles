@@ -122,7 +122,11 @@ def record_claude_report_fetch(account: str, at: float, windows: list[list[str]]
         try:
             state = read_settings()
             fetches = state.get("claude_report_fetches")
-            fetches = {**(fetches if isinstance(fetches, dict) else {}), account: {"at": at, "windows": windows}}
+            fetches = dict(fetches) if isinstance(fetches, dict) else {}
+            current = fetches.get(account)
+            if isinstance(current, dict) and isinstance(current.get("at"), (int, float)) and current["at"] >= at:
+                return
+            fetches[account] = {"at": at, "windows": windows}
             latest = sorted(fetches.items(), key=lambda item: item[1].get("at", 0) if isinstance(item[1], dict) else 0)
             state["claude_report_fetches"] = dict(latest[-16:])
             atomic_write(path, json.dumps(state, ensure_ascii=False, allow_nan=False) + "\n")

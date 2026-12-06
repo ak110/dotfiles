@@ -319,8 +319,9 @@ async def test_claude_reset_right_can_be_registered_and_removed_from_the_usage_s
     assert usage_settings.read_settings()["claude_reset_inventory"] == []
 
 
+@pytest.mark.parametrize("edited", [True, False])
 async def test_reset_right_input_is_discarded_when_the_hosts_account_changes(
-    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
+    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch, edited: bool
 ) -> None:
     _observe_local(time.time())
     _serve_local_only(monkeypatch)
@@ -329,19 +330,22 @@ async def test_reset_right_input_is_discarded_when_the_hosts_account_changes(
     )
     page = screen_harness.page
     expect = playwright.async_api.expect
+    await page.set_viewport_size({"width": 1280, "height": 900})
     await page.goto(screen_harness.base_url + "/usage")
     section = page.locator("#usage-content .metric-section").filter(has_text="Claude（browser-test）")
     await section.get_by_role("button", name="リセット権を登録").click()
     form = section.get_by_role("form", name="リセット権の登録")
-    await form.get_by_label("回数").fill("2")
-    await form.get_by_label("期限").fill("2099-12-16T13:59")
+    if edited:
+        await form.get_by_label("回数").fill("2")
+        await form.get_by_label("期限").fill("2099-12-16T13:59")
     usage_settings.record_metadata("claude", {"account": "other-b", "contract": "max", "account_key": "mail-b"})
     async with page.expect_response("**/api/usage/refresh"):
         await page.locator("#usage-refresh").click()
     await expect(form).to_have_count(0)
     await expect(section.locator("#usage-claude-right-self-status")).to_have_text(
-        "browser-testのClaudeのアカウントが変わったため、入力を取り消しました。"
+        "browser-testのClaudeのアカウントが変わったため、入力を取り消しました。" if edited else ""
     )
+    await _shot(page, f"usage-right-switched-{'edited' if edited else 'unedited'}")
     await section.get_by_role("button", name="リセット権を登録").click()
     await expect(form.get_by_label("回数")).to_have_value("1")
     await expect(form.get_by_label("期限")).to_have_value("")
@@ -363,7 +367,12 @@ async def test_weekly_pace_guard_is_shown_only_while_it_stops_new_claude_work(
     monkeypatch.setattr(
         usage_routes,
         "_claude_quota_guard",
-        lambda _now: {"enabled": True, "threshold": 90, "forecast": "上限に達する見込み", "blocked": blocked},
+        lambda _now: {
+            "enabled": True,
+            "threshold": 90,
+            "forecast": "上限に達する見込み（12月9日(水) 10:00）",
+            "blocked": blocked,
+        },
     )
     page = screen_harness.page
     expect = playwright.async_api.expect
@@ -378,6 +387,7 @@ async def test_weekly_pace_guard_is_shown_only_while_it_stops_new_claude_work(
     await expect(warning).to_contain_text(
         "週次のペース保護で、browser-testからのClaudeのサブスクリプション委譲の新規起動を止めています"
     )
+    await expect(warning).to_contain_text("を止めています。上限に達する見込み（12月9日(水) 10:00）。リセットを待つか、")
     await expect(warning).to_contain_text("設定のclaude_worker_quota_guardで解除してください。")
     if registered:
         await expect(warning).to_contain_text("リセット権を使う")
