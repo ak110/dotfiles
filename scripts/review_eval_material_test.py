@@ -5,6 +5,7 @@ import json
 import os
 import pathlib
 import re
+import signal
 import subprocess
 import sys
 
@@ -182,12 +183,12 @@ def test_cleanup_retains_trial_while_owned_concurrent_shell_is_undetermined(tmp_
     (prepared,) = _results(capsys)
     worktree = pathlib.Path(prepared["start"]["cwd"])
     body = f'fixture={tmp_path / ("x" * 5410)}\nsleep 600\ncat "$TARGET"'
-    with subprocess.Popen(["bash", "-ec", body]) as concurrent:
+    with subprocess.Popen(["bash", "-ec", body], start_new_session=True) as concurrent:
         try:
             monkeypatch.setenv(_OWNED_PIDS, str(concurrent.pid))
             held = subprocess.run(_cleanup_argv(prepared), check=False, capture_output=True, text=True, encoding="utf-8")
         finally:
-            concurrent.kill()
+            os.killpg(concurrent.pid, signal.SIGKILL)
     assert held.returncode != 0
     assert f"pid={concurrent.pid}、{lane_activity.Uncertainty.SHELL.value}" in held.stdout + held.stderr
     common = pathlib.Path(_git(worktree, "rev-parse", "--path-format=absolute", "--git-common-dir"))
