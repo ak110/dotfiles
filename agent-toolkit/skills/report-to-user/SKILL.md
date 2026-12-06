@@ -22,8 +22,7 @@ description: >
   見出しの構成と各欄の適用条件、報告用UWIの保存手順がそこにあるため。
 - 中止・置換・待機・技術的不成立でターンを終える時は、`agent-toolkit:report-to-user/references/termination-evidence.md`に従って判断を記録する。
   記録コマンドが受理する証拠の条件がそこにあるため。
-- 利用上限の予告・猶予通知を受けた時と、上限による停止から再開する時は、`agent-toolkit:report-to-user/references/usage-limit.md`に従う。
-  通知の後も工程を続ける条件と、自動再開の対象がそこにあるため。
+- 利用上限の予告・猶予通知を受けた時、上限による停止から再開する時、上限を前に担当の継続・交代・待機を決める時は、`agent-toolkit:report-to-user/references/usage-limit.md`に従う。
 - 振り返り結果報告とAWI投入結果報告はreview-sessionの書式で書く。
   独立したWI投入を受け付けて投入元の終了を判定する時は、draft-wiの受付票の手順に従う。
 
