@@ -32,6 +32,7 @@
 | CLIの入力・結果・公開境界 | atkはagent-toolkitのコマンド。CLIはコマンドラインからの呼び出し口。引数の拒否、結果行と出力の内容、次の操作、長い出力の保存、`atk run-skill`を扱う | [公開出力とworktreeの選択](design-cli-launch.md)、[有限終了コマンドとWI投入の監督](design-cli-execution.md)、[サブコマンド登録と引数拒否](design-cli-arguments.md)、[結果行と出力に含める情報](design-cli-output.md)、[失敗と警告の次の操作](design-cli-next-action.md)、[長い出力の自動保存](design-cli-auto-save.md)、[setup-projectと計画検証の公開境界](design-cli-public-boundaries.md)、[定期実行からのスキル起動](design-cli-run-skill.md) |
 | 画面統合とセッション・計画一覧 | atk serveは作業状況や計画をブラウザーで確認する画面を提供するコマンド。画面統合、計画ファイル画面、SSEと接続維持、サーバーの停止、WI画面、セッション画面を扱う | [画面統合](design-serve-shell.md)、[計画ファイル画面](design-serve-plans.md)、[SSEとサーバー停止](design-serve-connections.md)、[WI画面](design-serve-wi.md)、[WI画面の応答性と回答](design-serve-wi-response.md)、[セッション一覧と識別](design-serve-session-list.md)、[セッションの親子判定と見出し](design-serve-session-identity.md)、[セッションの推定費用](design-serve-session-cost.md)、[セッションの自動更新と表示分類](design-serve-session-updates.md) |
 | パッケージと検証環境の配置 | agent-toolkitのPythonパッケージとテスト環境の配置。pyfltrは整形・静的解析・テストをまとめて実行するツール | [パッケージ構成と起動層](design-packages-layout.md)、[pyfltrのチェック設定](design-packages-check-settings.md)、[テストの実行環境の隔離](design-packages-test-isolation.md)、[確かめる対象の近くへのテスト配置](design-packages-test-placement.md)、[効率化の仕組みの棚卸し（2026年11月）](design-packages-inventory-202611.md)、[重要経路の台帳とCIでの固定](design-golden-paths.md) |
+| 公開前の性能回帰検査 | フック・管理サービス・atkコマンドの仕事量を規模を変えて数え、件数に見合わない増加・子孫の生成・単価の悪化を公開前のCIで止める。旧版5対照を含む | [design-performance-regression.md](design-performance-regression.md) |
 
 ## 効率化の仕組みの棚卸し
 

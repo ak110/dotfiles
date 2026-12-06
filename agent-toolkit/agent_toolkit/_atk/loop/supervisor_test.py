@@ -13,7 +13,7 @@ import pytest
 
 from agent_toolkit._atk.loop import periodic
 from agent_toolkit._atk.loop import supervisor as sv
-from agent_toolkit._common import context_policy
+from agent_toolkit._common import context_policy, service_load
 
 NOW = 1_800_000_000.0
 
@@ -42,6 +42,8 @@ class FakeOps:
         self.crash_after: str | None = None
         self.counter = 0
         self.urgent_names: list[str] | None = []
+        self.load: service_load.Snapshot | None = None
+        self.load_reads = 0
 
     def _crash(self, point: str) -> None:
         if self.crash_after == point:
@@ -90,6 +92,10 @@ class FakeOps:
 
     def _supervisor_id(self) -> str:
         return json.loads((self.tmp_path / "supervisor" / "state.json").read_text(encoding="utf-8"))["supervisor_id"]
+
+    def read_service_load(self) -> service_load.Snapshot | None:
+        self.load_reads += 1
+        return self.load
 
     def end(self, session: str, status: str = "completed", recipient: str | None = None) -> None:
         """`session`のturn終了を`recipient`（省略時は監督）の待機が案内した行。  pyfltr: allow-comment"""
@@ -824,3 +830,91 @@ def test_a_crash_right_after_adoption_keeps_the_generation_index(tmp_path: pathl
     state = json.loads((tmp_path / "supervisor" / "state.json").read_text(encoding="utf-8"))
     assert [record["session_id"] for record in state["orchestrators"]] == [orchestrator, again.state.orchestrator]
     assert state["orchestrators"][-1]["predecessor"] == orchestrator, "採用と世代の一覧は同じ1回の保存に入る"
+
+
+def _window(sequence: int, *, events: int, cpu: float | None) -> service_load.Window:
+    """5分の区間。稼働担当2で、CPUだけを変える（注意線はCPU 30+0.01×イベント数秒程度）。  pyfltr: allow-comment"""
+    started = NOW - 3000 + 300 * sequence
+    return service_load.Window(
+        sequence=sequence,
+        started_at=started,
+        ended_at=started + 300,
+        elapsed_seconds=300.0,
+        cpu_seconds=cpu,
+        io_source="linux_syscalls" if cpu is not None else None,
+        read_count=None if cpu is None else 100,
+        write_count=None if cpu is None else 10,
+        read_bytes=None if cpu is None else 1024,
+        write_bytes=None if cpu is None else 1024,
+        active_agents_peak=2,
+        events=events,
+    )
+
+
+def _snapshot(*windows: service_load.Window, process: str = "100:1") -> service_load.Snapshot:
+    return service_load.Snapshot(schema_version=1, generation="gen-a", process=process, windows=list(windows))
+
+
+def _load_lines(text: str) -> list[str]:
+    return [line for line in text.splitlines() if "agents_serverの負荷" in line]
+
+
+def test_excessive_service_load_rides_the_next_wake_once(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    supervisor, orchestrator = _started(tmp_path, ops)
+    ops.load = _snapshot(
+        _window(1, events=10, cpu=1.0),  # 正常  # pyfltr: allow-comment
+        _window(2, events=0, cpu=0.5),  # 0イベントで正常  # pyfltr: allow-comment
+        _window(3, events=0, cpu=200.0),  # 0イベントで過大  # pyfltr: allow-comment
+        _window(4, events=10, cpu=None),  # 未計測  # pyfltr: allow-comment
+        _window(5, events=100, cpu=300.0),  # 過大  # pyfltr: allow-comment
+    )
+    ops.status[orchestrator] = "completed"
+    supervisor.step(NOW + 10, "gen-1")
+    assert not ops.sent, "負荷の告知だけでは統括を起こさない"
+    assert ops.load_reads == 0, "起こさない点検では負荷を読まない"
+
+    ops.end("worker-a")
+    supervisor.step(NOW + 20, "gen-1")
+    assert len(ops.sent) == 1
+    lines = _load_lines(ops.sent[0][1])
+    assert len(lines) == 1
+    assert "区間が2件" in lines[0]
+    assert "0イベントで過大" not in lines[0] and "区間5" in lines[0], "最新の過大区間を示す"
+    assert "--first 3 --last 5" in lines[0]
+
+    ops.status[orchestrator] = "completed"
+    ops.end("worker-b")
+    supervisor.step(NOW + 30, "gen-1")
+    assert not _load_lines(ops.sent[1][1]), "同じ区間を二度知らせない"
+
+    ops.load = _snapshot(_window(6, events=10, cpu=1.0), _window(7, events=10, cpu=None))
+    ops.status[orchestrator] = "completed"
+    ops.end("worker-c")
+    supervisor.step(NOW + 40, "gen-1")
+    assert not _load_lines(ops.sent[2][1]), "正常と未計測の区間は知らせない"
+
+
+def test_service_load_notice_survives_failed_delivery_and_restart(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    supervisor, orchestrator = _started(tmp_path, ops)
+    ops.load = _snapshot(_window(1, events=0, cpu=200.0))
+    ops.status[orchestrator] = "completed"
+    ops.end("worker-a")
+    ops.replies = ["timeout"]
+    supervisor.step(NOW + 10, "gen-1")
+    assert not ops.sent
+
+    again = sv.Supervisor(tmp_path / "supervisor", ops)
+    again.step(NOW + 20, "gen-1")
+    assert len(_load_lines(ops.sent[0][1])) == 1, "配送が確定しなかった告知は送り直す"
+
+    ops.load = _snapshot(_window(1, events=0, cpu=200.0), process="200:2")
+    ops.status[orchestrator] = "completed"
+    ops.end("worker-b")
+    again.step(NOW + 30, "gen-1")
+    assert len(_load_lines(ops.sent[1][1])) == 1, "サービスが起動し直した後の過大な区間は別の告知になる"
+
+    ops.load = None
+    ops.status[orchestrator] = "completed"
+    ops.end("worker-c")
+    again.step(NOW + 40, "gen-1")
+    assert not _load_lines(ops.sent[2][1]), "負荷を読めない時は知らせない"

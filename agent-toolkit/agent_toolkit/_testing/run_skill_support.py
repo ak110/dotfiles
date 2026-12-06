@@ -79,7 +79,12 @@ record = {{
         "AGENT_TOOLKIT_SESSION_START_INPUT",
         "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS",
         "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS",
+        "CLAUDE_CODE_PROMPT_CACHE_TTL",
     )}},
+    "settings_env": (
+        json.loads(pathlib.Path(args[args.index("--settings") + 1]).read_text(encoding="utf-8")).get("env", {{}})
+        if "--settings" in args else None
+    ),
 }}
 if kind == "session" and os.environ.get("FAKE_CAPTURE_RUN_RECORD"):
     active = pathlib.Path(os.environ["FAKE_CAPTURE_RUN_RECORD"])

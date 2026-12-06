@@ -144,13 +144,71 @@ def _cached_observation(_root: pathlib.Path) -> _Observation:
     return _Observation()
 
 
-def _current_digest(root: pathlib.Path) -> str:
+def _current_digest(root: pathlib.Path, store: pathlib.Path) -> str:
     cache = _cached_observation(root)
     observed = cache.distribution
     if observed is None or not observed.reusable():
-        observed = _read_distribution(root)
+        observed = _stored_distribution(store, root)
+        if observed is None:
+            observed = _read_distribution(root)
+            _store_distribution(store, root, observed)
         cache.distribution = observed if time.time_ns() > observed.reusable_after_ns else None
     return observed.digest
+
+
+_STORED_LIMIT = 32
+
+
+def _store_path(store: pathlib.Path, root: pathlib.Path) -> pathlib.Path:
+    """中継とCLIの起動ごとの全ファイルのハッシュ計算を省くため、観測した配布物の内容と時刻を保存する。
+
+    保存先はサービスの名前空間の隣に置く（中継はsite-packagesなしで動くため、`state_paths`の解決に頼らない）。
+    配布物の中は書かない（内容の指紋が変わり、Codexの照合にも掛かる）。
+    読む側は同じ時刻と構成の確認（`_Distribution.reusable`）を通った時だけ使う。  pyfltr: allow-comment
+    """
+    name = hashlib.sha256(os.fsencode(os.path.normcase(str(root)))).hexdigest()
+    return store / f"{name}.json"
+
+
+def _stored_distribution(store: pathlib.Path, root: pathlib.Path) -> _Distribution | None:
+    try:
+        data = json.loads(_store_path(store, root).read_bytes())
+        if data.get("schema") != 1 or data.get("root") != str(root):
+            return None
+        observed = _Distribution(
+            data["digest"],
+            {root / name: _Directory(tuple(stamp), tuple(entries)) for name, stamp, entries in data["directories"]},
+            {root / name: tuple(stamp) for name, stamp in data["files"]},
+            data["reusable_after_ns"],
+        )
+    except OSError, ValueError, TypeError, KeyError:
+        return None
+    return observed if observed.reusable() else None
+
+
+def _store_distribution(store: pathlib.Path, root: pathlib.Path, observed: _Distribution) -> None:
+    if time.time_ns() <= observed.reusable_after_ns:
+        return
+    data = {
+        "schema": 1,
+        "root": str(root),
+        "digest": observed.digest,
+        "reusable_after_ns": observed.reusable_after_ns,
+        "directories": [
+            [path.relative_to(root).as_posix(), list(item.stamp), list(item.entries)]
+            for path, item in observed.directories.items()
+        ],
+        "files": [[path.relative_to(root).as_posix(), list(stamp)] for path, stamp in observed.files.items()],
+    }
+    path = _store_path(store, root)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        atomic_write(path, json.dumps(data, separators=(",", ":")))
+        stored = sorted(path.parent.glob("*.json"), key=lambda item: item.stat().st_mtime_ns)
+        for old in stored[:-_STORED_LIMIT]:
+            old.unlink(missing_ok=True)
+    except OSError:
+        return
 
 
 def _read_distribution(root: pathlib.Path) -> _Distribution:
@@ -222,7 +280,7 @@ def isolated_scope(directory: pathlib.Path, root: pathlib.Path) -> str | None:
         source = os.path.normcase(str(source_root(root)))
         # pyfltr: allow-comment 公開の記録は配布元のパスごとだが、同じ内容を別の場所に置いた配布物
         # pyfltr: allow-comment （開発用のmarketplaceなど）も同じ配布物として扱う。
-        if _current_digest(root.resolve()) in _published(directory).values():
+        if _current_digest(root.resolve(), directory.parent / "distribution-digests") in _published(directory).values():
             return None
     except OSError, ValueError, TypeError, KeyError:
         pass

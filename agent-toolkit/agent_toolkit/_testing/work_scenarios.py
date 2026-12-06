@@ -1,0 +1,373 @@
+"""性能回帰検査の同一プロセスのシナリオ。旧版と現行版のどちらのソースでも動くよう、単独のスクリプトとして起動する。
+
+使い方: `python work_scenarios.py <agent-toolkitのディレクトリ> <シナリオ> <作業ディレクトリ> <件数>`
+指定したソースの`agent_toolkit`を読み込み、準備は数えずに行い、測る操作の仕事量だけを監査フックで数える。
+結果は1行のJSON（`counts`と、必要な処理を保ったことの確認`checks`）で標準出力へ書く。
+旧版に無い入口は終了コード3（起動不能）で返し、検出の失敗と区別する。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import json
+import os
+import pathlib
+import sys
+import threading
+import time
+
+UNAVAILABLE = 3
+
+COUNT_KEYS = ("open", "open_proc", "list", "list_proc", "list_entries", "spawn")
+"""監査フックで数える、時間とホストの負荷に左右されない仕事量の項目。"""
+
+_counts: list[dict[str, float]] = []
+_inside = threading.local()
+
+
+def _proc_kind(value: object) -> str | None:
+    """`/proc`の読み取りを、自プロセスの情報（`self`）とホスト全体の走査（`host`）に分ける。
+
+    自プロセスの`/proc/self/task`の読み取りはスレッドプールのスレッド数で揺れるため記録だけにし、
+    `/proc`直下や他のプロセスを見る走査は判定に残す。
+    """
+    try:
+        text = os.fsdecode(value) if isinstance(value, (str, bytes, os.PathLike)) else ""
+    except TypeError, ValueError:
+        return None
+    if text != "/proc" and not text.startswith("/proc/"):
+        return None
+    own = (f"/proc/{os.getpid()}", "/proc/self", "/proc/thread-self")
+    if any(text == prefix or text.startswith(prefix + "/") for prefix in own):
+        return "self"
+    return "host"
+
+
+def _entries(value: object) -> int:
+    """列挙されたディレクトリの項目数。全件の走査を、列挙の回数ではなく見た件数で数える。"""
+    if getattr(_inside, "active", False) or not isinstance(value, (str, bytes, os.PathLike)):
+        return 0
+    _inside.active = True
+    try:
+        return len(os.listdir(value))
+    except OSError:
+        return 0
+    finally:
+        _inside.active = False
+
+
+def _hook(event: str, args: tuple[object, ...]) -> None:
+    if not _counts or getattr(_inside, "active", False):
+        return
+    counts = _counts[-1]
+    if event == "open":
+        kind = _proc_kind(args[0]) if args else None
+        counts[{"host": "open_proc", "self": "open_proc_self"}.get(kind or "", "open")] += 1
+    elif event in ("os.listdir", "os.scandir"):
+        target = args[0] if args else None
+        kind = _proc_kind(target)
+        if kind == "self":
+            counts["list_proc_self"] += 1
+            return
+        counts["list"] += 1
+        if kind == "host":
+            counts["list_proc"] += 1
+        else:
+            counts["list_entries"] += _entries(target) if target is not None else _entries(".")
+    elif event in ("subprocess.Popen", "os.posix_spawn", "os.fork", "os.exec", "os.system", "os.spawn"):
+        counts["spawn"] += 1
+
+
+def _io() -> dict[str, float]:
+    """プロセスのCPU時間とファイルI/O（回数・バイト）。時間に左右されるCPUは参考値として返す。"""
+    values: dict[str, float] = {"cpu_seconds": time.process_time()}
+    try:
+        import psutil  # noqa: PLC0415
+
+        io = psutil.Process().io_counters()
+    except ImportError, OSError, AttributeError:
+        return values
+    values.update(
+        read_ops=io.read_count,
+        write_ops=io.write_count,
+        read_bytes=getattr(io, "read_chars", io.read_bytes),
+        write_bytes=getattr(io, "write_chars", io.write_bytes),
+    )
+    return values
+
+
+@contextlib.contextmanager
+def _counting():
+    counts: dict[str, float] = dict.fromkeys((*COUNT_KEYS, "open_proc_self", "list_proc_self"), 0)
+    # I/Oの読取自体を数えないよう、監査フックの集計の外で前後を読む。
+    before = _io()
+    _counts.append(counts)
+    try:
+        yield counts
+    finally:
+        _counts.pop()
+        after = _io()
+        counts.update({key: round(after[key] - before[key], 6) for key in after if key in before})
+
+
+def _write(path: pathlib.Path, text: str = "{}\n", *, mtime: float | None = None) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    if mtime is not None:
+        os.utime(path, (mtime, mtime))
+
+
+def _shared_state(state: pathlib.Path, size: int) -> None:
+    """無関係な会話のroot、登録簿、hook状態を`size`件ずつ置く（期限前なので回収されない）。"""
+    for index in range(size):
+        _write(state / "agents-server" / f"00000000-0000-4000-9000-{index:012d}" / "root.json")
+        _write(state / "agents-server" / "sessions" / f"00000000-0000-4000-9000-{index:012d}.json")
+        _write(state / "hook-sessions" / f"session-00000000-0000-4000-8000-{index:012d}.json")
+
+
+def status_writer(workdir: pathlib.Path, size: int) -> dict[str, object]:
+    """管理サービスの起動（状態ファイルの書込の有効化）。2回目の起動が共有状態の全件を見ないこと。"""
+    from agent_toolkit._agents_server import shared_roots, status_file  # noqa: PLC0415
+
+    state = workdir / "state"
+    _shared_state(state, size)
+    stale = state / "agents-server" / "stale-root" / "root.json"
+    _write(stale, mtime=time.time() - 30 * 24 * 3600)
+
+    def writer(root: str):
+        return status_file.StatusFileWriter({}, shared_roots.StatusFileIdentity(root, "root.json", None), state_root=state)
+
+    async def scenario() -> tuple[dict[str, int], bool]:
+        first = writer("current-a")
+        await first.activate_async()
+        swept = not stale.exists()
+        second = writer("current-b")
+        with _counting() as counts:
+            await second.activate_async()
+        for item in (first, second):
+            await item.deactivate_async()
+        return counts, swept
+
+    counts, swept = asyncio.run(scenario())
+    return {"counts": counts, "checks": {"初回の起動が期限切れのrootを回収した": swept}}
+
+
+def status_event(workdir: pathlib.Path, size: int) -> dict[str, object]:
+    """管理サービスのイベント1件（稼働担当1件の状態変化の反映）。担当数に比例する投影の書込だけを許す。"""
+    from agent_toolkit._agents_server import shared_roots, state, status_file  # noqa: PLC0415
+
+    root = workdir / "state"
+    sessions = {
+        f"s-{index:04d}": state.SessionState(f"s-{index:04d}", str(workdir), announced=True) for index in range(max(size, 1))
+    }
+    for session in sessions.values():
+        session.record_turn_started(f"turn-{session.session_id}")
+    writer = status_file.StatusFileWriter(
+        sessions, shared_roots.StatusFileIdentity("current", "root.json", None), state_root=root
+    )
+
+    async def scenario() -> tuple[dict[str, float], bool]:
+        await writer.activate_async()
+        target = sessions["s-0000"]
+        before = writer.path.read_text(encoding="utf-8")
+        with _counting() as counts:
+            target.record_turn_completed()
+            await writer.flush_async()
+        changed = writer.path.read_text(encoding="utf-8") != before
+        await writer.deactivate_async()
+        return counts, changed
+
+    counts, changed = asyncio.run(scenario())
+    return {"counts": counts, "checks": {"状態の変化を投影へ書いた": changed}}
+
+
+def server_tick(workdir: pathlib.Path, size: int) -> dict[str, object]:
+    """管理サービスの周期処理1巡（状態の投影の定期書込と負荷の区間計測）。担当数に比例する投影の書込だけを許す。"""
+    from agent_toolkit._agents_server import shared_roots, state, status_file  # noqa: PLC0415
+
+    try:
+        from agent_toolkit._agents_server import service_load  # noqa: PLC0415
+
+        recorder_class = vars(service_load)["Recorder"]
+    except ImportError, KeyError:
+        sys.exit(UNAVAILABLE)
+    root = workdir / "state"
+    sessions = {
+        f"s-{index:04d}": state.SessionState(f"s-{index:04d}", str(workdir), announced=True) for index in range(max(size, 1))
+    }
+    for session in sessions.values():
+        session.record_turn_started(f"turn-{session.session_id}")
+    writer = status_file.StatusFileWriter(
+        sessions, shared_roots.StatusFileIdentity("current", "root.json", None), state_root=root
+    )
+    recorder = recorder_class(workdir / "load", "generation", "100:123")
+    (workdir / "load").mkdir()
+
+    async def scenario() -> tuple[dict[str, float], bool]:
+        await writer.activate_async()
+        # 区間を閉じる巡回（最も仕事の多い巡回）を数えるため、それまでの巡回は数えずに進める。
+        for tick in range(0, 300, 10):
+            await recorder.sample(at=float(tick), wall_time=float(tick), active=size, events=0)
+        with _counting() as counts:
+            await writer.flush_heartbeat()
+            await recorder.sample(at=300.0, wall_time=300.0, active=size, events=1)
+        recorded = any((workdir / "load").iterdir())
+        await writer.deactivate_async()
+        return counts, recorded
+
+    counts, recorded = asyncio.run(scenario())
+    return {"counts": counts, "checks": {"負荷の区間を記録した": recorded}}
+
+
+def session_end(workdir: pathlib.Path, size: int) -> dict[str, object]:
+    """SessionEndのhook本体。間隔内の2回目が全件を見ないことと、clearで自会話の状態を消すこと。"""
+    from agent_toolkit._common import session_state  # noqa: PLC0415
+    from agent_toolkit._hooks import session_end_cleanup  # noqa: PLC0415
+
+    own = "00000000-0000-4000-8000-ffffffffffff"
+    own_path = session_state.state_path(own)
+    # 版ごとの状態rootの決め方に従い、その版が掃引する場所へ置く。
+    _shared_state(own_path.parent.parent, size)
+    session_state.update_state(own, lambda current: {**current, "probe": 1})
+
+    def payload(reason: str) -> str:
+        return json.dumps({"session_id": own, "reason": reason, "hook_event_name": "SessionEnd", "cwd": str(workdir)})
+
+    session_end_cleanup.main(payload("other"))
+    with _counting() as counts:
+        session_end_cleanup.main(payload("other"))
+    kept = own_path.exists()
+    session_end_cleanup.main(payload("clear"))
+    return {
+        "counts": counts,
+        "checks": {"通常の終了は自会話の状態を残す": kept, "clearは自会話の状態を消す": not own_path.exists()},
+    }
+
+
+def lifetime(workdir: pathlib.Path, size: int) -> dict[str, object]:
+    """stdio起動単位の寿命監視（撤去済みの旧入口）。同じ監視時間での子孫の列挙の回数を数える。"""
+    del workdir, size
+    try:
+        from agent_toolkit._agents_server import lifetime as module  # noqa: PLC0415
+
+        members = vars(module)
+        guard = members["ServerLifetime"]()
+    except ImportError, KeyError:
+        sys.exit(UNAVAILABLE)
+    os.close(guard._stdin_fd)  # pylint: disable=protected-access
+    guard._stdin_poll = None  # pylint: disable=protected-access
+    guard._pipe_closed = None  # pylint: disable=protected-access
+    checks = []
+    original = guard._parent_gone  # pylint: disable=protected-access
+
+    def parent_gone() -> bool:
+        checks.append(1)
+        return original()
+
+    guard._parent_gone = parent_gone  # pylint: disable=protected-access
+    seconds = 2.0
+    with _counting() as counts:
+        guard._thread.start()  # pylint: disable=protected-access
+        time.sleep(seconds)
+        guard._finished.set()  # pylint: disable=protected-access
+        guard._thread.join(5)  # pylint: disable=protected-access
+    with contextlib.suppress(Exception):
+        guard._process_pins.close()  # pylint: disable=protected-access
+    return {
+        "counts": counts,
+        "checks": {"親の確認を0.1秒ごとに続けた": len(checks) >= seconds / members["POLL_INTERVAL"] * 0.7},
+        "seconds": seconds,
+    }
+
+
+def managed_temp_startup(workdir: pathlib.Path, size: int) -> dict[str, object]:
+    """atkの共通起動。期限前の管理対象を、2回目以降の起動で検証し直さないこと。"""
+    import datetime  # noqa: PLC0415
+
+    from agent_toolkit import atk  # noqa: PLC0415
+    from agent_toolkit._atk import managed_temp  # noqa: PLC0415
+
+    # 試験の隔離が止めた自動掃引を、この入口の対象として有効に戻す。
+    os.environ.pop("AGENT_TOOLKIT_DISABLE_AUTOMATIC_SWEEP", None)
+
+    now = datetime.datetime.now(datetime.UTC)
+    pending_ns = int((now - datetime.timedelta(days=6)).timestamp() * 1_000_000_000)
+    expired_ns = int((now - datetime.timedelta(days=30)).timestamp() * 1_000_000_000)
+    targets = [pathlib.Path(managed_temp.create_managed_temp(f"probe-{index:04d}")) for index in range(size)]
+    expired = pathlib.Path(managed_temp.create_managed_temp("probe-expired"))
+    for target, stamp in [*((target, pending_ns) for target in targets), (expired, expired_ns)]:
+        for path in (target, *target.rglob("*")):
+            os.utime(path, ns=(stamp, stamp), follow_symlinks=False)
+    home = workdir / "home"
+    home.mkdir(exist_ok=True)
+
+    def invoke() -> None:
+        with contextlib.suppress(SystemExit), contextlib.redirect_stdout(sys.stderr):
+            atk.main(["config", "set", "codex_fast_mode", "false"], home=home, now=now)
+
+    invoke()
+    with _counting() as counts:
+        invoke()
+    # 現行版は期限の到来した掃引を切り離した子で行うため、回収の完了を待つ。
+    deadline = time.monotonic() + 30
+    while expired.exists() and time.monotonic() < deadline:
+        time.sleep(0.2)
+    return {
+        "counts": counts,
+        "checks": {
+            "期限前の管理対象を残した": all(target.exists() for target in targets),
+            "期限を過ぎた管理対象を回収した": not expired.exists(),
+        },
+    }
+
+
+SCENARIOS = {
+    "status_writer": status_writer,
+    "status_event": status_event,
+    "server_tick": server_tick,
+    "session_end": session_end,
+    "lifetime": lifetime,
+    "managed_temp_startup": managed_temp_startup,
+}
+
+
+def prepare_fake_environment(runtime: pathlib.Path, python: pathlib.Path) -> None:
+    """ランチャーが探す準備済みの共有依存環境を、試験を動かしている仮想環境へのリンクで作る。
+
+    依存の同期（ネットワークと時間を要する）を省き、旧版と現行版のランチャーを同じPythonで比べるための準備である。
+    指定したソースの`plugin_environment`が選ぶ場所に、`pyvenv.cfg`の写しと実行ファイル・site-packagesへのリンクを置く。
+    """
+    from agent_toolkit._common import plugin_environment  # noqa: PLC0415
+
+    root = pathlib.Path(sys.path[0]).resolve()
+    environment = {**os.environ, plugin_environment.RUNTIME_DATA_ENV: str(runtime)}
+    selected = plugin_environment.project_environment(root, environment)
+    source = python.parent.parent
+    selected.mkdir(parents=True, exist_ok=True)
+    (selected / "pyvenv.cfg").write_text((source / "pyvenv.cfg").read_text(encoding="utf-8"), encoding="utf-8")
+    for relative in ("bin", "lib"):
+        target = selected / relative
+        if not target.exists():
+            target.symlink_to(source / relative, target_is_directory=True)
+    ready = getattr(plugin_environment, "_READY_FILE", None)
+    if ready is not None:
+        (selected / ready).write_text("ready\n", encoding="utf-8")
+    elif hasattr(plugin_environment, "publish_prepared_environment"):
+        plugin_environment.publish_prepared_environment(root, environment)
+
+
+def main() -> int:
+    tree, name, workdir, size = sys.argv[1], sys.argv[2], pathlib.Path(sys.argv[3]), int(sys.argv[4])
+    sys.path.insert(0, tree)
+    if name == "prepare_fake_environment":
+        prepare_fake_environment(workdir, pathlib.Path(sys.executable))
+        return 0
+    sys.addaudithook(_hook)
+    result = SCENARIOS[name](workdir, size)
+    print(json.dumps(result, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

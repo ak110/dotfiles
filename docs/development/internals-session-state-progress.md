@@ -60,9 +60,9 @@
   集合を取得できないときは未確認を示し、確認済みの0件とは区別する。
   通知が採用されなかったときも集合を更新しない。
   この集合は表示だけに使い、公開可否の判定には使わない。
-- `progress_service_load`: 統括の点検が負荷通知の出力対象として確保した最大の区間番号を、世代・起動識別子ごとに保持する。
-  `_common/progress_service_load.py` の `claim_service_load_notice(session_id)` へ確定済みの統括会話のIDを渡す。
-  どちらの点検でも同じ読取と排他更新を使う。
-  確保は通知の出力より先に行うため、通知が表示された証拠にはならない。
-  空文字は通知の候補を返さなかったことを示し、正常と未計測を区別しない。
-  点検の時刻や既存の報告判定は更新しない。
+- agents_serverの負荷の告知: セッション状態には持たない。
+  process-loopの監督（`_atk/loop/supervisor.py`の`_load_notice`）は、統括を他の契機で起こす時だけ現役世代の負荷区間を読む（`_common/service_load.py`の`read_current`）。
+  `Window.exceeded_metrics`が超過を示す区間（過大と0イベントで過大）があれば、伝言に1行添える。
+  過大でない区間（正常、過大でない0イベント）、未計測の区間、世代交代は知らせず、負荷の告知だけでは統括を起こさない。
+  読み位置は監督の`state.json`の`load_seen`（世代と起動識別子ごとの最大の区間番号）で、配送が確定した時だけ進める。
+  統括は伝言の照会コマンド（`atk run-script progress-check-detail -- --category service_load ...`）で区間の内訳を読む。

@@ -1,0 +1,141 @@
+"""公開前の性能回帰検査（現行版）。代表入口の仕事量を小・中・大の規模で数え、件数に見合わない増加を止める。
+
+仕事量は監査フックで数えるファイルを開いた回数・列挙・子プロセスの生成で、ホストの負荷に左右されない。
+旧版5対照と基点の版との単価の比較は、全履歴が要るため`perf_regression_controls_test.py`が担う。
+設計は`docs/development/design-performance-regression.md`にある。
+"""
+
+import os
+import pathlib
+import runpy
+import sys
+
+import pytest
+
+from agent_toolkit._testing import work_entries, work_probe
+
+_TREE = pathlib.Path(__file__).resolve().parents[1]
+
+_SPAWN_BUDGETS = {
+    "hook_pretooluse": (0, 1),
+    "hook_posttooluse": (0, 1),
+    "hook_sessionend": (0, 1),
+    "atk_agents_list": (0, 1),
+    "atk_wi_list": (5, 1),
+    "atk_wi_show": (5, 1),
+    # 2026-12-07の実測（Linux）。gitの起動とcommitのhook（atkのhookを含む）の合計。
+    "atk_wi_hold": (35, 19),
+}
+"""入口名 → (子の生成の回数, 起動されたPythonのプロセス数)の上限。
+
+フック本体とCLIの読み取りは子を起動しない。`wi hold`はキューのcommitでgitとcommitのhookを起動する。
+予算を増やす変更は、増えた起動と必要な理由をここへ記録する。
+"""
+
+_LINUX_ONLY_BUDGETS = frozenset({"atk_wi_hold"})
+"""Linuxの実測で決めた予算。Windowsはcommitのhookの起動形が異なるため、規模の判定と記録だけを行う。"""
+
+
+@pytest.mark.windows
+@pytest.mark.timeout(240)
+@pytest.mark.cpu_limit(30.0, reason="代表入口1つを3段階の規模の合成環境で、それぞれ別プロセスとして起動する")
+@pytest.mark.parametrize("entry", work_entries.ENTRIES, ids=lambda entry: entry.name)
+def test_entry_work_matches_its_scale(entry: work_entries.Entry, tmp_path: pathlib.Path) -> None:
+    """無関係な件数で仕事量が増えず、必要な全件処理は線形に留まり、子孫の生成が予算内にある。"""
+    series = work_entries.measure_series(entry, _TREE, tmp_path)
+    work_entries.record(entry.name, "candidate", series)
+    verdict = entry.judge(work_entries.counts_only(series))
+    assert verdict.ok, f"{entry.name}: {verdict.detail}"
+    if entry.name in _SPAWN_BUDGETS and (sys.platform != "win32" or entry.name not in _LINUX_ONLY_BUDGETS):
+        spawn, processes = _SPAWN_BUDGETS[entry.name]
+        largest = series[max(series)]
+        assert largest["spawn"] <= spawn and largest["processes"] <= processes, (
+            f"{entry.name}: 子孫の生成が予算（spawn {spawn}、Python {processes}）を超えた: {largest}"
+        )
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="ランチャーの共有依存環境のリンクはPOSIXの配置を前提にする")
+@pytest.mark.timeout(120)
+@pytest.mark.cpu_limit(10.0, reason="ランチャーとフック本体を別プロセスで起動する")
+def test_launcher_starts_hook_without_a_second_launcher(tmp_path: pathlib.Path) -> None:
+    """ランチャー経由のフックは、ランチャーとフック本体の2つのPythonだけを起動する（c089770ddの二重起動を戻さない）。"""
+    work = work_entries.launcher_hook(_TREE, tmp_path)
+    assert work.processes <= 2 and work.spawn <= 1, work
+
+
+def test_linear_judge_accepts_required_full_processing() -> None:
+    assert work_probe.judge_linear({10: {"open": 30}, 100: {"open": 300}, 300: {"open": 900}}).ok
+
+
+def test_linear_judge_rejects_quadratic_growth() -> None:
+    verdict = work_probe.judge_linear({10: {"open": 100}, 100: {"open": 10_000}, 300: {"open": 90_000}})
+    assert not verdict.ok and "open" in verdict.detail
+
+
+def test_constant_judge_rejects_unrelated_full_scan() -> None:
+    verdict = work_probe.judge_constant({10: {"open": 5, "list_entries": 12}, 300: {"open": 5, "list_entries": 302}})
+    assert not verdict.ok and "list_entries" in verdict.detail
+
+
+def test_constant_judge_allows_declared_required_listing() -> None:
+    series = {10: {"open": 5, "list_entries": 12}, 300: {"open": 5, "list_entries": 302}}
+    assert work_probe.judge_constant(series, allow=("list_entries",)).ok
+
+
+def test_base_judge_rejects_added_child_process() -> None:
+    verdict = work_probe.judge_against_base({10: {"spawn": 0, "processes": 1}}, {10: {"spawn": 1, "processes": 2}})
+    assert not verdict.ok and "spawn@10" in verdict.detail
+
+
+def test_base_judge_rejects_worse_unit_cost_at_same_size() -> None:
+    base = {100: {"open": 300, "write_bytes": 50_000}}
+    assert not work_probe.judge_against_base(base, {100: {"open": 600, "write_bytes": 50_000}}).ok
+    assert work_probe.judge_against_base(base, {100: {"open": 303, "write_bytes": 51_000}}).ok
+
+
+def test_base_judge_ignores_metrics_the_old_version_lacks() -> None:
+    assert work_probe.judge_against_base({10: {"open": 3}}, {10: {"open": 3, "list_entries": 40}}).ok
+
+
+def test_time_judge_separates_load_from_slower_code() -> None:
+    """別の負荷で基点も候補も遅い時は通し、同じ負荷の下で候補だけが遅い時は止める。"""
+    assert work_probe.judge_time([0.9, 1.1, 1.0], [1.05, 1.2, 0.95]).ok
+    assert work_probe.judge_time([2.7, 3.3, 3.0], [3.1, 3.5, 2.9]).ok
+    assert not work_probe.judge_time([0.9, 1.1, 1.0], [2.4, 2.6, 2.5]).ok
+
+
+def test_cpu_only_regression_is_rejected_although_counts_match() -> None:
+    """回数（開く・列挙・子の生成）が基点と同じでも、CPUの単価だけが悪化した候補は止める。"""
+    counts = {100: {"open": 9, "list": 1, "spawn": 0}}
+    assert work_probe.judge_against_base(counts, counts).ok
+    assert not work_probe.judge_time([0.0030, 0.0034, 0.0032], [0.0098, 0.0101, 0.0105]).ok
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="/procはLinuxだけが持つ")
+def test_host_process_scan_is_judged_but_own_thread_reads_are_only_recorded() -> None:
+    """周期処理が/proc直下の列挙（全プロセスの走査）へ戻れば止め、自プロセスの/proc/self/taskの揺れでは止めない。"""
+    scenarios = runpy.run_path(str(work_entries.SCENARIOS))
+    sys.addaudithook(scenarios["_hook"])
+    with scenarios["_counting"]() as host:
+        os.listdir("/proc")
+        pathlib.Path("/proc/self/stat").read_bytes()
+    with scenarios["_counting"]() as own:
+        os.listdir("/proc/self/task")
+        pathlib.Path("/proc/self/stat").read_bytes()
+    assert (host["list_proc"], own["list_proc"], own["list_proc_self"], own["open_proc_self"]) == (1, 0, 1, 1)
+    base = {100: {key: own[key] for key in scenarios["COUNT_KEYS"]}}
+    jittered = {100: {**base[100], "list_proc_self": 7, "open_proc_self": 9}}
+    assert work_probe.judge_against_base(base, jittered).ok
+    rescanned = {100: {**base[100], "list_proc": base[100]["list_proc"] + 1}}
+    assert not work_probe.judge_against_base(base, rescanned).ok
+
+
+def test_rate_judge_rejects_frequent_host_scan() -> None:
+    assert not work_probe.judge_rate({"list_proc": 16}, 2.0, {"list_proc": 1.5}).ok
+    assert work_probe.judge_rate({"list_proc": 2}, 2.0, {"list_proc": 1.5}).ok
+
+
+def test_missing_measurement_fails(tmp_path: pathlib.Path) -> None:
+    """入口が計測の結果を残さない（監査フックが入らない起動）場合は、合格にせず失敗させる。"""
+    with pytest.raises(work_probe.MissingMeasurement):
+        work_probe.run([sys.executable, "-S", "-I", "-c", "pass"], workdir=tmp_path, env={}, cwd=tmp_path)

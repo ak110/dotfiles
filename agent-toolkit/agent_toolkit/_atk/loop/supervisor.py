@@ -21,7 +21,7 @@ from typing import Any, Literal, Protocol
 
 from agent_toolkit._atk.loop import periodic
 from agent_toolkit._atk.wi import process_loop_release
-from agent_toolkit._common import context_policy, display_time, session_registry_state
+from agent_toolkit._common import context_policy, display_time, progress_service_load, service_load, session_registry_state
 from agent_toolkit._common.atomic_file import atomic_write
 
 WORK_DIRECTORY = "work"
@@ -132,6 +132,7 @@ class Operations(Protocol):
         """着手前（inbox・processing）で`priority: urgent`のWIのファイル名。読めなければNone。  pyfltr: allow-comment"""
 
     def notify(self, title: str) -> None: ...
+    def read_service_load(self) -> service_load.Snapshot | None: ...
 
 
 Outcome = Literal["continue", "stop"]
@@ -177,6 +178,7 @@ class State:
     """統括が利用上限で失敗した時、後任を起動せずに待つ期限。  pyfltr: allow-comment"""
     periodic_sent: dict[str, float] = dataclasses.field(default_factory=dict)
     """定期の仕事ごとに、期日の行を最後に届けた時刻。単独で起こし直す間隔の判定に使う。  pyfltr: allow-comment"""
+    load_seen: dict[str, int] = dataclasses.field(default_factory=dict)
 
 
 def _load(path: pathlib.Path) -> State:
@@ -508,6 +510,7 @@ class Supervisor:
         if lines or any(standalone for _, _, standalone in due):
             lines += [_periodic_line(job, done) for job, done, _ in due]
         tokens_over = context_policy.boundary_due(info.tokens)
+        load_seen = self._load_notice(lines) if lines else None
         if lines and tokens_over and not st.token_notice:
             lines.append(
                 f"- コンテキスト使用量が{int(info.tokens or 0)}で目安{context_policy.BOUNDARY_TOKENS}を超えた。"
@@ -526,6 +529,8 @@ class Supervisor:
         st.periodic_sent.update({job.key: now for job, _, _ in due})
         if rotation is not None:
             st.rotation_notice = None
+        if load_seen is not None:
+            st.load_seen = load_seen
         st.token_notice = st.token_notice or tokens_over
         self._save()
         return "continue"
@@ -552,6 +557,31 @@ class Supervisor:
             standalone = sent is None or (last is not None and sent <= last) or now - sent >= job.interval
             due.append((job, last, standalone))
         return due
+
+    def _load_notice(self, lines: list[str]) -> dict[str, int] | None:
+        """agents_serverが過大と判定した負荷区間を、他の契機で起こす伝言に1回だけ添える。
+
+        判定は`service_load.Window`が持ち、監督は判定しない。負荷の告知だけでは起こさず、
+        過大でない区間（正常、過大でない0イベント）、未計測の区間、世代交代は伝言に載せない。0イベントでも過大なら載せる。
+        読むのは起こす時だけで、定期の読み取りを増やさない。
+        配送が確定した時に返した読み位置を保存し、知らせなかった区間も含めて同じ区間を二度読まない。  pyfltr: allow-comment
+        """
+        sample = self.ops.read_service_load()
+        if sample is None or not sample.windows:
+            return None
+        key = f"{sample.generation}:{sample.process}"
+        fresh = [row for row in sample.windows if row.sequence > self.state.load_seen.get(key, 0)]
+        if not fresh:
+            return None
+        excessive = [row for row in fresh if row.exceeded_metrics()]
+        if excessive:
+            lines.append(
+                f"- agents_serverの負荷が担当数・イベント数に見合わない区間が{len(excessive)}件あった。"
+                f"最新: {progress_service_load.format_window(excessive[-1])}。作業と公開は止めない。原因を調べるならAWIにする。"
+                f"詳細: atk run-script progress-check-detail -- --category service_load --generation {sample.generation}"
+                f" --process {sample.process} --first {excessive[0].sequence} --last {excessive[-1].sequence}"
+            )
+        return {key: fresh[-1].sequence}
 
 
 def _periodic_line(job: periodic.Job, done: float | None) -> str:
