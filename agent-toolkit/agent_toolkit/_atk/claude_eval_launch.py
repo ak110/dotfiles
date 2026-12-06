@@ -26,7 +26,8 @@ _XDG_DEFAULTS = {"XDG_CONFIG_HOME": ".config", "XDG_DATA_HOME": ".local/share", 
 _LOCATION_KEYS = ("HOME", host_homes.CLAUDE_CONFIG_DIR_ENV, "XDG_STATE_HOME", *_XDG_DEFAULTS)
 _INLINE_SETTINGS = "<--settingsのインラインJSON。値は記録しない>"
 _NEXT_STEP = (
-    "次の操作: 外を指す保存先を評価領域内へ直すか`--isolate`を付け、同じ起動口で再照合する。"
+    "次の操作: 外を指す作業ディレクトリ・プラグインの複製を評価領域内へ移し、設定のenvによる保存先の上書きを外して、"
+    "同じ起動口で再照合する。"
     "隔離したまま認証できない時は、通常の環境で直接起動せず、実応答を未確認として残す。"
 )
 
@@ -106,19 +107,6 @@ def _locations(environ: Mapping[str, str], cwd: pathlib.Path) -> dict[str, pathl
     }
 
 
-_TREE_DEFAULTS = {**_XDG_DEFAULTS, "XDG_STATE_HOME": ".local/state"}
-
-
-def _outside_links(tree: pathlib.Path, root: pathlib.Path) -> list[pathlib.Path]:
-    found: list[pathlib.Path] = []
-    for current, dirnames, filenames in os.walk(tree):
-        for name in [*dirnames, *filenames]:
-            path = pathlib.Path(current) / name
-            if path.is_symlink() and not path.resolve().is_relative_to(root):
-                found.append(path)
-    return found
-
-
 def check(
     environ: Mapping[str, str], cwd: pathlib.Path, area: pathlib.Path, command: Sequence[str]
 ) -> tuple[list[dict[str, object]], list[str]]:
@@ -143,19 +131,6 @@ def check(
             rows.append({"source": label, "name": name, "path": str(path), "resolved": str(resolved), "inside": inside})
             if not inside:
                 problems.append(f"{label}: {name} が評価領域の外を指す（{resolved}）")
-        trees = [
-            locations["CLAUDE_CONFIG_DIR"],
-            locations["agent-toolkit state"],
-            *(
-                pathlib.Path(environment.get(key) or locations["HOME"] / default) / "claude"
-                for key, default in _TREE_DEFAULTS.items()
-            ),
-        ]
-        for tree in trees:
-            if tree.is_dir() and tree.resolve().is_relative_to(root):
-                problems.extend(
-                    f"{label}: {link} のリンク先が評価領域の外を指す（{link.resolve()}）" for link in _outside_links(tree, root)
-                )
 
     judge("環境", environ)
     try:
@@ -172,9 +147,11 @@ def check(
         overrides = settings.get("env") if isinstance(settings, dict) else None
         if not isinstance(overrides, dict):
             continue
-        changed = {key: str(value) for key, value in overrides.items() if key in _LOCATION_KEYS}
-        if changed:
-            judge(f"{name}のenv", {**environ, **changed})
+        problems.extend(
+            f"{name}: envが保存先の環境変数 {key} を上書きする。照会先が照合した保存先とずれるため受け付けない"
+            for key in overrides
+            if key in _LOCATION_KEYS
+        )
     return rows, problems
 
 
@@ -211,7 +188,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="atk run-script claude-eval-launch",
         description=(
-            "評価用のClaude Codeを、設定・履歴・作業・振り返り待ちの保存先が全て評価領域内と照合できた環境でだけ起動する。"
+            "評価用のClaude Codeを、起動ごとに評価領域へ作る新しい専用ホーム（`home-*`）で起動する。"
+            "ホーム・Claude設定・XDGの各保存先をその配下に置き、設定・履歴・作業・振り返り待ちの保存先が全て評価領域内と照合できた時だけ起動する。"
+            "Claude Codeの設定のenvで保存先の環境変数を上書きする起動は受け付けない。"
             "外を指す保存先か確かめられない保存先があれば起動せず終了コード3で終わる。"
             f"照合の結果と子の終了コードは評価領域の{EVIDENCE_NAME}へ追記する。Linux専用。"
         ),
@@ -219,11 +198,6 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--area", type=pathlib.Path, required=True, metavar="DIR", help="評価領域の既存ディレクトリ。")
     parser.add_argument(
         "--cwd", type=pathlib.Path, required=True, metavar="DIR", help="子の作業ディレクトリ。評価領域内の既存ディレクトリ。"
-    )
-    parser.add_argument(
-        "--isolate",
-        action="store_true",
-        help="起動ごとに評価領域へ新しい専用ホーム（`home-*`）を作り、Claude設定・XDGの各保存先をその配下へ組み直して再照合してから起動する。",
     )
     parser.add_argument("command", nargs=argparse.REMAINDER, help="`--`の後に起動するコマンドと引数（例: `claude -p ...`）。")
     return parser
@@ -244,7 +218,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     cwd = args.cwd.resolve()
     evidence = area.resolve() / EVIDENCE_NAME
     argv = recorded_argv(command)
-    record: dict[str, object] = {"area": str(area.resolve()), "cwd": str(cwd), "argv": argv, "isolate": args.isolate}
+    record: dict[str, object] = {"area": str(area.resolve()), "cwd": str(cwd), "argv": argv}
     if sys.platform != "linux":
         _append(evidence, {**record, "decision": "refused", "problems": ["Linux以外の保存先の照合は未対応"]})
         print("拒否: Linux以外の保存先の照合は未対応のため起動しない", file=sys.stderr)
@@ -254,11 +228,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             file=sys.stderr,
         )
         return EXIT_REFUSED
-    environ = child_environment(os.environ)
-    if args.isolate:
-        rows, problems = check(environ, cwd, area, command)
-        record["before_isolation"] = {"checks": rows, "problems": problems}
-        environ = isolated_environment(environ, area)
+    environ = isolated_environment(child_environment(os.environ), area)
     rows, problems = check(environ, cwd, area, command)
     if not cwd.is_dir():
         problems.append(f"作業ディレクトリが存在しない: {cwd}")
