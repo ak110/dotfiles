@@ -5,6 +5,7 @@
 
 # pylint: disable=protected-access
 
+import json
 import pathlib
 import stat
 import subprocess
@@ -239,22 +240,28 @@ class TestRunLauncherDeployment:
 
 
 class TestRunServeSettings:
-    """役割linux_serverのホスト固有の`atk serve`設定を統一設定へ保存する。"""
+    _USER_KEYS = ("serve_host", "remote_hosts")
 
     @pytest.fixture(name="prepared")
     def _prepared(self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> pathlib.Path:
         _run_linux_euryale(monkeypatch, tmp_path)
-        for key in setup_atk_serve._SERVE_SETTINGS:
+        for key in (*setup_atk_serve._SERVE_SETTINGS, *self._USER_KEYS):
             monkeypatch.delenv(f"AGENT_TOOLKIT_CONFIG_{key.upper()}", raising=False)
         return tmp_path
 
-    def test_saves_host_settings_keeping_other_values_and_restarts_only_on_change(
+    def test_keeps_saved_values_and_restarts_only_on_change(
         self,
         prepared: pathlib.Path,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         del prepared
-        toolkit_config.save_mutable_settings({"serve_port": "28767", "codex_fast_mode": "true"})
+        saved = {
+            "serve_host": "0.0.0.0",
+            "remote_hosts": '["remote-a", "remote-b"]',
+            "serve_port": "28767",
+            "codex_fast_mode": "true",
+        }
+        toolkit_config.save_mutable_settings(saved)
         restarts: list[bool] = []
 
         def setup(**kwargs: typing.Any) -> bool:
@@ -264,12 +271,26 @@ class TestRunServeSettings:
         monkeypatch.setattr(systemd_user_unit, "setup", setup)
         assert setup_atk_serve.run().changed
         assert setup_atk_serve.run().changed
-        toolkit_config.save_mutable_settings({"serve_host": "127.0.0.1"})
+
+        assert restarts == [True, False]
+        for key, value in {**saved, "serve_installed": "true"}.items():
+            assert toolkit_config.resolve_mutable_setting(key) == value
+
+    def test_unsaved_host_keeps_defaults_without_writing_user_keys(
+        self,
+        prepared: pathlib.Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        del prepared
+        monkeypatch.setattr(systemd_user_unit, "setup", lambda **kwargs: True)
+
         assert setup_atk_serve.run().changed
 
-        assert restarts == [True, False, True]
-        for key, value in {**setup_atk_serve._SERVE_SETTINGS, "serve_port": "28767", "codex_fast_mode": "true"}.items():
-            assert toolkit_config.resolve_mutable_setting(key) == value
+        stored = json.loads(toolkit_config.process_loop_configuration_path().read_text(encoding="utf-8"))
+        assert stored["serve_installed"] == "true"
+        assert not set(self._USER_KEYS) & set(stored)
+        assert toolkit_config.resolve_mutable_setting("remote_hosts") == "[]"
+        assert toolkit_config.resolve_mutable_setting("serve_host") == "127.0.0.1"
 
     def test_broken_unified_settings_fail_without_overwriting(
         self,
@@ -478,7 +499,10 @@ class TestRunCodeRevision:
         assert result.changed and result.failure is None
         assert calls[0]["restart_needed"] is True
         assert calls[0]["restart_reason"] == "コード更新"
-        assert queried[0] == ("localhost", int(toolkit_config.resolve_mutable_setting("serve_port")))
+        assert queried[0] == (
+            toolkit_config.resolve_mutable_setting("serve_host"),
+            int(toolkit_config.resolve_mutable_setting("serve_port")),
+        )
 
     def test_running_checkout_code_is_not_restarted(self, prepared: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
         del prepared

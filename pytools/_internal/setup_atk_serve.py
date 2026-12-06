@@ -45,14 +45,9 @@ exec "{uv}" run --no-cache --no-config --no-project --python 3.15 python \\
   "{dotfiles}/agent-toolkit/scripts/launch.py" agent_toolkit/atk.py serve "$@"
 """
 
-# 役割linux_serverのホスト固有の`atk serve`設定。unitへ書かず`atk config`の統一設定へ保存する。
-# 以前はchezmoiが`~/.config/agent-toolkit/serve.toml`として配布しており、同じく適用ごとにこの値へ戻す。
-# 配布済みの旧ファイルは`atk serve`の起動時の自動移行が改名する（値はここで保存済みのため上書きしない）。
-_SERVE_SETTINGS = {
-    "serve_installed": "true",
-    "serve_host": "localhost",
-    "remote_hosts": '["stheno"]',
-}
+# 適用ごとに保存するのはホストの役割から決まる導入状態だけとする。  # pyfltr: allow-comment
+# `serve_host`・`remote_hosts`はユーザーが`atk config`か設定画面で保存した値を正とし、書き換えない。  # pyfltr: allow-comment
+_SERVE_SETTINGS = {"serve_installed": "true"}
 
 
 _UNIT_CONTENT = f"""[Unit]

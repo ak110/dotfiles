@@ -10,9 +10,9 @@
     サブパス公開時は`X-Forwarded-Prefix`ヘッダー付与かつプレフィクスを保持したまま転送する構成を前提とする
   - ホスト固有の待受設定と、計画ファイル・セッションの参照元はunitへ書かず
     `atk config`の`serve_*`キーで与える
-    - 同じ後処理が`pytools/_internal/setup_atk_serve.py`の`_SERVE_SETTINGS`（`serve_host`と両画面の`remote_hosts`）を統一設定へ保存し、
-      値を変えた場合はサービスを再起動する。
-      この3キーは`update-dotfiles`ごとに宣言値へ戻り、他のキーと他用途の設定は保持する
+    - 同じ後処理は導入状態の`serve_installed`だけを統一設定へ保存し、値を変えた場合はサービスを再起動する。
+      `serve_host`と`remote_hosts`はユーザーが`atk config`か設定画面で保存した値を正とし、`update-dotfiles`は書き換えない。
+      未保存のホストでは`atk config`の既定値（待受`127.0.0.1`、接続先なし）を使う
     - 以前chezmoiが配布した`~/.config/agent-toolkit/serve.toml`は配布を止めた後も残るが、`atk`はもう読まない。
       ユーザーが独自に書き足した値を失わないよう、`pytools/_internal/removed_paths.py`の`_REMOVED_PATHS`による一括削除の対象にしない
 - unitは`Environment=PATH`で`~/.local/bin`を先頭に置き、miseのshimより実体を持つコマンドを優先する。
