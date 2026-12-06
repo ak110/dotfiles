@@ -50,6 +50,11 @@ description: >
   統括は報告とGitの事実を読み、計画を受け入れたら`instruction: 実装開始`、統合準備を受け入れたら`instruction: 統合許可`と承認HEADの`supplement`を`agents send-message`で送る。
 - 公開は対象ごとに公開担当を起動して任せ、他のレーンの実装と統合を止めない（`agent-toolkit:delegate/roles/publication.parent.md`）。
   公開の時機はリリースの便の締切の伝言と`release-dotfiles`など各リポジトリの公開の規範で決める。
+- dotfilesの公開担当の `実行した公開工程` で、公開単位ごとに候補一覧の全ホストに区分があることを検収する。
+  未達は返却の候補一覧・接続元・公開OIDを使い、`agent-toolkit:publish-changes`「公開工程の続行不能からの再開」に従って未完了の操作だけを公開担当へ渡す。
+  統括自身の設定で候補を取り直さず、成功済みの更新を繰り返さない。
+  区分が欠けていたら、元の接続元（または同じ実体に届くと確認した接続元）からdotfilesのHEADと `atk serve versions` を照会し、未実行と確認できた時だけ更新を再開する。
+  同じSSH別名でも接続元で実体が変わりうるため、同じ実体だと確認できなければ書き込まない。
 - 統合と公開を終えたレーンは`atk lane delete`で片付ける。
 - 担当の終了は待たずにturnを終える。
   担当の終了は監督が次の伝言に含めて送る。
