@@ -297,7 +297,12 @@ class Supervisor:
         return {str(record["session_id"]) for record in self.state.orchestrators}
 
     def _ingest(self) -> None:
-        """待機記録の新しい行とユーザーの伝言を項目として状態へ写す。写した後に受付のファイルを移す。  pyfltr: allow-comment"""
+        """待機記録の新しい行とユーザーの伝言を項目として状態へ写す。写した後に受付のファイルを移す。
+
+        待機記録はrootの木の全ての待機が案内した行を持つ。項目にするのは監督宛てのturn終了だけで、
+        他の担当宛ての行はその担当が受け取り済みであり、進捗の通知だけの行は起こす契機に含めない。
+        読み位置は全行で進める。  pyfltr: allow-comment
+        """
         st = self.state
         known = {item["id"] for item in st.pending}
         own = self.orchestrator_sessions()
@@ -311,7 +316,7 @@ class Supervisor:
             raw = entry.get("row")
             row: Mapping[str, Any] = raw if isinstance(raw, Mapping) else {}
             session = row.get("session_id")
-            if session not in own:
+            if session not in own and entry.get("recipient") == st.supervisor_id and not _notice_only(entry):
                 st.pending.append(
                     {
                         "id": f"end-{entry['seq']}",
@@ -390,11 +395,19 @@ class Supervisor:
         return "continue"
 
 
+def _notice_only(entry: Mapping[str, Any]) -> bool:
+    """担当の進捗の通知だけの行か。turn終了の行は`end:`か旧版の鍵を持つ。  pyfltr: allow-comment"""
+    keys = entry.get("keys")
+    if not isinstance(keys, list) or not keys:
+        return False
+    return all(isinstance(key, str) and key.startswith("notice:") for key in keys)
+
+
 def _item_line(item: Mapping[str, Any]) -> str:
     head = f"- [{item['id']}]"
     if "lost" in item:
         return (
-            f"{head} 待機記録が古い行を畳んだため、担当のturn終了{item['lost']}件を読めなかった。"
+            f"{head} 待機記録が古い行を畳んだため、監督宛ての担当のturn終了を含みうる行{item['lost']}件を読めなかった。"
             "atk wi process-loop exec -- agents list --include-terminatedで担当の状態を確かめる。"
         )
     if "text" in item:
