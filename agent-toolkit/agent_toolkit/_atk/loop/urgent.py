@@ -3,7 +3,8 @@
 選定の判断は統括が持ち、ここは着手前（inbox・processing）で`priority: urgent`のWIの名前を返すだけである。
 監督は30秒ごとに呼ぶので、更新時刻が変わらないファイルは前回の判定を使い、本文の読み直しを省く。
 他のホストが送った急ぎを無変化の期限（30分）より前に届けるため、`SYNC_INTERVAL_SECONDS`ごとに
-既存の定期同期（`pull_if_stale`）でremoteを取り込んでから走査する。同期できない回はローカルだけを読む。
+受信だけの同期（`pull_remote`。旧形式の移行と送信を行わない）でremoteを取り込んでから走査する。
+直近に他の同期があれば省き、同期できない回はローカルだけを読む。
 """
 
 from __future__ import annotations
@@ -57,7 +58,8 @@ class UrgentScan:
             return
         try:
             with _sync.repo_lock(private_notes, timeout=_SYNC_LOCK_TIMEOUT_SECONDS):
-                _sync.pull_if_stale(private_notes)
+                if not _sync.pulled_recently(private_notes):
+                    _sync.pull_remote(private_notes)
         except (OSError, RuntimeError, subprocess.SubprocessError, filelock.Timeout, ActionableError) as error:
             print(f"急ぎのWIの取り込みでremoteと同期できない。ローカルだけを読む: {error}", flush=True)
 

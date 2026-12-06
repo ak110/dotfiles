@@ -42,9 +42,15 @@ def test_urgent_pushed_from_another_clone_is_found_before_the_idle_deadline(tmp_
     assert scan(watcher, now=0.0) == []
 
     _write(sender, "20261201-000000-001.md", "inbox", "urgent")
+    legacy = sender / "inbox" / "20261130-000000-001.md"
+    legacy.parent.mkdir()
+    legacy.write_text("---\ntype: awi\n---\n\n# 旧配置の項目\n", encoding="utf-8")
     git_repository.commit_all(sender, "urgent")
     git_repository.run_git(sender, "push", "--quiet")
+    pushed = git_repository.git_output(remote, "rev-parse", "HEAD")
     assert scan(watcher, now=10.0) == [], "同期の間隔の内側では取り込まない"
     os.utime(watcher / ".git" / "FETCH_HEAD", (0, 0))
     assert scan(watcher, now=urgent.SYNC_INTERVAL_SECONDS) == ["20261201-000000-001.md"]
+    assert git_repository.git_output(remote, "rev-parse", "HEAD") == pushed, "監督の走査は旧配置の移行や送信をしない"
+    assert (watcher / "inbox" / "20261130-000000-001.md").exists()
     assert urgent.SYNC_INTERVAL_SECONDS < 30 * 60, "統括を起こす無変化の期限より前に届く"
