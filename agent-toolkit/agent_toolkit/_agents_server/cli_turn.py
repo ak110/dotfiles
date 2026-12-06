@@ -134,11 +134,6 @@ class CliTurnManager:
             return None
         return str(error.get("stderr") or error.get("message") or f"{session.engine} CLI failed")
 
-    @staticmethod
-    def excludes_with_recorded_reason(reason: str) -> bool:
-        del reason
-        return True
-
     def __init__(
         self,
         sessions: dict[str, SessionState] | None = None,

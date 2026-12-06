@@ -30,9 +30,12 @@ PROGRESS_SELF_CHECK_RECORDS = (
     "繰り返し読む作業記録の重複を確かめてください。"
 )
 TRUNCATED_OUTPUT_GUIDANCE = (
-    "この出力は省略された。判断に必要な未取得部分を補ってください。"
-    "対象や条件を限定するか、収まる範囲に分けて再実行するか、"
-    "内側の`exec_command`と外側の`functions.exec`の`max_output_tokens`をともに省略前の量以上へ上げて1回だけ再実行してください。"
+    "この出力は省略された。状態を変えるコマンドは再実行せず、保存された出力か照会のコマンドで結果を確かめてください。"
+    "読み取りは、元の量が20,000トークン以下で全体が要るなら、そのコマンドだけを1つのセルで"
+    "内側の`exec_command`と外側の`functions.exec`の`max_output_tokens`をともに20,000にして1回だけ取り直してください。"
+    "それを超えるか一部だけが要るなら、資料の行数を別に確かめ、欠けた範囲だけを行番号で取ってください。"
+    "複数のコマンドをまとめたセルなら、欠けた読み取りのコマンドだけを、コマンドごとに別のセルで取り直してください。"
+    "詳細は`agent-toolkit:host-codex/SKILL.md`「出力の上限と省略時の取り直し」にある。"
     "省略は担当内で回収できる不足であり、続行できない理由にしない。"
 )
 
@@ -51,6 +54,20 @@ SUBAGENT_EMPTY_RESULT = NoticeText(
 VERIFICATION_FAILURE_OBSERVED = NoticeText(
     "検証・CIの失敗を観測した。",
     "失敗の診断を確かめ、`agent-basics:bugfix`の適用条件に従って対処してください。",
+)
+ROOT_CAUSE_BUGFIX_NOT_STARTED = NoticeText(
+    "`## 原因分析`を書く前に、この文脈で`agent-basics:bugfix`の起動を確認できない。",
+    "`agent-basics:bugfix`を起動し、その手順で原因と類似見直しの範囲を確かめてから原因分析を書いてください。",
+)
+CORRECTION_BUGFIX_NOT_STARTED = NoticeText(
+    "`分類:`に是正を含む応答の後、直近のユーザー発話以降に`agent-basics:bugfix`の起動を確認できない。",
+    "処置を進める前に`agent-basics:bugfix`を起動し、その手順で是正の原因を診断してください。",
+)
+INTAKE_REQUEST_NOT_STARTED = NoticeText(
+    "作業`add-awi-by-user`の起動入力にURLがあるが、`agent-toolkit:intake-request`の起動を確認できないまま"
+    "`atk wi add`を実行しようとしている。",
+    "`agent-toolkit:intake-request`を起動し、外部資料の主張を既存の仕組みと品質・費用・時間で比べて方針を組んでから"
+    "保存してください。",
 )
 
 # タスク起動と発話  # pyfltr: allow-comment
@@ -218,10 +235,6 @@ GIT_WORKTREE_UNCONFIRMED = NoticeText(
     COMMIT_REPOSITORY_UNRESOLVED.body,
     "対象が実在するGit作業ツリーであることを確認して再実行してください。",
 )
-LOOP_JUDGMENT_WRITE_DENIAL = NoticeText(
-    "`process-loop`の判断担当は、登録リポジトリとその作業ツリー、`atk`が管理する状態を変更せず、担当やユーザーへ送信しない。",
-    "変更は行わず、必要な処置を判断の結果に書いて`atk wi process-loop decision-submit`で返してください。照会の操作は使えます。",
-)
 
 # セッションの開始、圧縮と一時領域  # pyfltr: allow-comment
 FINAL_REPLY_WITHOUT_SCREEN = NoticeText(
@@ -234,8 +247,9 @@ ENTRY_COMPACT_NOTICE = (
     "進めていた作業のスキルは、次に行う操作・判断の条件に該当した時に起動し直してください。"
 )
 CODEX_ENTRY_READ_NOTICE = (
-    "最初に規範を読む時から、資料の大きさを確かめ、内側のコマンドと外側のセルの両方の出力上限に収まる範囲で取得してください。"
-    "複数の資料を1回の取得に連結せず、省略されたら未取得の範囲だけを読み直してください。"
+    "`max_output_tokens`は内側のコマンドにも外側のセルにも指定せず既定に任せ、"
+    "10,000トークンを超える見込みの時だけ両方に20,000を指定してください。"
+    "出力が省略されたら、状態を変えるコマンドは再実行せず、届いていない部分だけを取ってください。"
 )
 BACKGROUND_TASKS_DISABLED_NOTICE = (
     "この`Claude Code`では`Bash`のバックグラウンド実行が無効で、`run_in_background`は使えない。"
@@ -340,7 +354,7 @@ ASSEMBLY: dict[str, str] = {
     "IMPLEMENT_RELEASE_COMPLETE_BODY": "完了で終える場合は、`agent-toolkit:report-to-user/SKILL.md`「工程」に従い、未保存のWI"
     '原稿を先に保存し（工程3）、作業契約の要求ごとの結果を確かめ（工程5）、完了報告を`send_to_user`の`kind: "completion"`で送'
     "って送達の成功を確かめてから、最後のツール呼び出しとして`atk agents-exit-session --after-completion`を実行してください（"
-    "工程7）。保留を解いた`source: implement`のAWI: {released}",
+    "工程7）。保留を解いたマージ用AWI: {released}",
     # 実装の結果と巡回  # pyfltr: allow-comment
     "WI_QUEUE_CHANGES_BODY": "WIキューに変化があった: ",
     "WI_QUEUE_CHANGES_BODY_2": "。`agent-toolkit:process-wi/references/orchestration.md`に従って選"
@@ -387,13 +401,23 @@ ASSEMBLY: dict[str, str] = {
     "NORM_EXCUSE_FIX": "次の操作: `agent-basics:bugfix`を起動し、同スキルの「7つの問い」に従って、既存対策が防げなかった理由"
     "を区分し、文言・出し方の修正と仕組みの変更を比べてください。引用漏れなど実際の見送りでなければ、本文を変える必要はありま"
     "せん。",
+    "CORRECTION_PREVENTION_BODY": "是正を受けたこのターンの報告に、対策の種類の語と要旨で始まる`再発防止:`の行がありません。"
+    "{kinds_guidance}",
+    "CORRECTION_PREVENTION_FIX": "是正への再発防止は報告の前に同じ作業で決め（`agent-basics:handle-rule-failure`の手順4）、結果"
+    "を`再発防止: <種類の語>: <要旨>`の1行で報告に含めてください。",
     # コマンド・ファイル・起動入力  # pyfltr: allow-comment
     "CLOCK_NOTATION_BODY": "ユーザーへ届く本文の時刻「{display_time}」が`UTC`・`T`区切り・タイムゾーン表記を含む。",
     "CLOCK_NOTATION_FIX": "時刻はローカル時刻で`2026-12-01 13:50`の形（タイムゾーン表記なし・空白区切り）に直してください。",
     "GENERIC_AGENT_LAUNCH_MODE": "`delegate`または役割文書を指定する`task`",
     "GENERIC_AGENT_LAUNCH_BODY": "組み込みの汎用定義`{agent_type}`による起動です。",
     "GENERIC_AGENT_LAUNCH_FIX": "次回は対応する`mode`（{mode}）で`agents_server`の`start`を使ってください。組み込みのツールが"
-    "必要な場合は、`agent-toolkit:delegate`「起動手段」の手順3を読み、理由を報告してください。",
+    "必要な場合は、`agent-toolkit:delegate/references/delegation-launch.md`「実行手段」の条件を確かめ、理由を報告してください。",
+    "GENERIC_AGENT_BLOCK_BODY": "組み込みの汎用定義`{agent_type}`による`{tool_name}`の起動を拒否した。"
+    "委譲は`agents_server`の`start`が標準で、汎用定義の作業は対応する`mode`で行える。",
+    "GENERIC_AGENT_BLOCK_FIX": "同じ依頼を、`mode`が{mode}の`agents_server`の`start`へ発行してください。"
+    "`{tool_name}`が要る場合は、`agent-toolkit:delegate/references/delegation-launch.md`「実行手段」の条件"
+    "（`agents_server`の`MCP`ツールを呼べない、ユーザーの明示がある、など）に当たることを確かめ、理由を報告してから、"
+    "ツール名と入力全体を変えずに再発行してください。再発行が通った後は、この主体の汎用定義の起動を拒否しません。",
     "TRAILING_TOOL_BOUNDARY_BODY": "warn: `{name}`の末尾にツール境界タグ`</content>`と`</invoke>`が混入している。",
     "TRAILING_TOOL_BOUNDARY_FIX": "末尾のツール境界タグを削除してください。",
     "POWERSHELL_LINE_ENDINGS_BODY": "`{tool_name}.{field}`に`LF`だけの内容を検出した。この書き込みでは`UTF-8`の`BOM`が失われ"
@@ -491,9 +515,6 @@ ASSEMBLY: dict[str, str] = {
     "してください。`Claude Code`の`Bash`では`timeout=600000`を指定し、未終了なら同じコマンドを再発行してください。",
     "ATK_OUTPUT_LOSS_BODY": "`{label}`の結果と終了状態を直接受領できない入力（{causes}）を検出した。",
     # 出力の欠落とリポジトリの編集制約  # pyfltr: allow-comment
-    "JUDGMENT_RESULT_MISSING_BODY": "判断{judgment_id}の結果をこの実行で保存していない。\n{detail}",
-    "JUDGMENT_RESULT_MISSING_FIX": "`atk wi process-loop decision-submit --judgment {judgment_id} --file <結果のJSON>`"
-    "で結果を返してから終えてください。",
     "REPOSITORY_EDIT_RESTRICTION_FIX": "直接編集せず、`agent-toolkit:draft-wi/SKILL.md`を全文読んでください。同書の手順に従い"
     "、対象リポジトリに`{repo_id}`を指定してAWIを投入してください（`clone`は不要）。",
     "REPOSITORY_EDIT_RESTRICTION_FIX_2": "編集せず、必要な変更をユーザーへ報告してください。",

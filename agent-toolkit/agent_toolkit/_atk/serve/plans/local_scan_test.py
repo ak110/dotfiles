@@ -57,10 +57,12 @@ def test_review_table_is_rendered_as_table() -> None:
     html = plans_views.review_table_html(row + "\n")
 
     assert "<table" in html
-    assert '<th scope="col">ラウンド</th>' in html
+    assert '<th scope="col">箇所</th>' in html
     assert '<col class="review-issue">' in html
     assert '<col class="review-response">' in html
     assert "<td>指摘</td>" in html
+    assert '<div class="review-location-text">a.py:1</div>' in html
+    assert '<div class="review-meta">ラウンド1 · 実装 · 要</div>' in html
 
 
 @pytest.mark.asyncio

@@ -77,6 +77,7 @@
 | 停止対象の確定と残す機能、設定の作用範囲 | `intent-open-defect`、`intent-open-control`、`intent-fixed-defect`、`intent-fixed-control`、`config-boundaries-defect`、`config-boundaries-control` |
 | 設計への問いと確定した仕様の区別 | `design-question-defect`、`design-question-control`、`design-fixed-defect`、`design-fixed-control` |
 | 外部資料の主張の網羅と既存との差分を支える参照の判定 | `external-source-defect`、`external-source-control` |
+| 投入前レビューの削れる部分 | `removal-unexamined-defect`、`removal-compared-control`、`removal-wordless-control` |
 | 工程の省略判定後に前提が変わる時の判断者と戻り先 | `review-shift-defect`、`review-shift-control` |
 | 大量の文章や複数の契約の組み合わせを探索する判断（走査の範囲、読者確認の分担など） | `correct-verification-table-scope`、`missed-known-consumer-tests` |
 
@@ -99,21 +100,19 @@
   無関係なWIや文章は削ってよいが、欠陥の判断に必要な文脈は残す。
   検出語を含むだけの短文や、期待する指摘を計画・WIへ書かない。
 - 素材を直す時は`prepare`が作る作業ツリーで編集し、`git -C <作業ツリー> diff --src-prefix=a/ --dst-prefix=b/ HEAD^`の出力で差分を置き換える。
-  `scripts/review_eval_test.py`が、各素材の欠陥と正常対照のテストの結果と、照合語句の当たり方を確かめる。
+  `scripts/review_eval_material_test.py`が、各素材の欠陥と正常対照のテストの結果と、照合語句の当たり方を確かめる。
 
 ## 投入前レビューの評価
 
 `role: wi-draft-review`の事例では、prepareの`result`が示すパスへ単一原稿の返却の原文をUTF-8で保存し、`score --result <事例ID>=<返却原文の絶対パス>`へ渡す。
-exec-reviewは従来どおり`table`のTSVを使う。
 投入前レビューは`指摘:`の直下の最上位の箇条を1件とし、字下げの補足を同じ指摘へ含めて照合する。
+期待に`field`を書くと、指摘でなくその名前の欄と照合する。
 `なし`は0件で、判定、未解決の指摘数、必要な欄に矛盾があれば採点を失敗させる。
 本文の段階は、ユーザー向けの部分の確認と読者別の探索も必要とする。
 `確認段階: 本文`の事例では、prepareが原稿をdry-runで検証し、冒頭の抽出と原稿の対応を成立性の証拠に加える。
-採点、cleanup、未分類の時の保持は、TSVと同じ経路を使う。
 
 キャッシュの不足の例は、初回の保存版の原要求と本文を保つ。
 正常の対照の観測は評価用の仮想の条件であり、実製品のテスト結果を主張しない。
-エクスポートの2例も仮想の事例である。
 prepareの履歴の再構成用のplanとrevisionと、レビューへ渡すfixtureは区別し、採否はfixtureにある原要求、条件、観測範囲で決める。
 
 ## 返す報告に含める項目

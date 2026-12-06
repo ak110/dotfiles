@@ -28,20 +28,15 @@ def _add_mq_process_loop_parser(sub: Any) -> None:
     loop = _atk_help.add_command(sub, "process-loop", **_atk_help.HELP["atk wi process-loop"])
     loop.set_defaults(_target_repo_multiple=False, _target_repo_allow_all=False, _target_repo_resolved_by_consumer=True)
     loop_sub = _atk_help.add_subcommands(loop, dest="process_loop_subcommand", required=True)
-    _loop_cli.build_run_parser(_atk_help.add_command(loop_sub, "run", **_atk_help.HELP["atk wi process-loop run"]))
+    _atk_help.add_command(loop_sub, "run", **_atk_help.HELP["atk wi process-loop run"])
     _atk_help.add_command(loop_sub, "status", **_atk_help.HELP["atk wi process-loop status"])
-    _atk_help.add_command(loop_sub, "abort", **_atk_help.HELP["atk wi process-loop abort"])
-    _atk_help.add_command(loop_sub, "abort-cancel", **_atk_help.HELP["atk wi process-loop abort-cancel"])
-    for name, build in (
-        ("lane", _loop_cli.build_lane_parser),
-        ("selection", _loop_cli.build_selection_parser),
-        ("capacity-cap", _loop_cli.build_capacity_cap_parser),
-        ("set-priority", _loop_cli.build_set_priority_parser),
-    ):
-        build(_atk_help.add_command(loop_sub, name, **_atk_help.HELP[f"atk wi process-loop {name}"]))
-    _loop_cli.build_decision_submit_parser(
-        _atk_help.add_command(loop_sub, "decision-submit", **_atk_help.HELP["atk wi process-loop decision-submit"])
+    _loop_cli.build_tell_parser(_atk_help.add_command(loop_sub, "tell", **_atk_help.HELP["atk wi process-loop tell"]))
+    _loop_cli.build_handoff_parser(_atk_help.add_command(loop_sub, "handoff", **_atk_help.HELP["atk wi process-loop handoff"]))
+    _loop_cli.build_exec_parser(_atk_help.add_command(loop_sub, "exec", **_atk_help.HELP["atk wi process-loop exec"]))
+    _loop_cli.build_judgment_parser(
+        _atk_help.add_command(loop_sub, "judgment", **_atk_help.HELP["atk wi process-loop judgment"])
     )
+    _atk_help.add_command(loop_sub, "stop", **_atk_help.HELP["atk wi process-loop stop"])
 
 
 def _add_mq_submit_parser(sub: Any) -> None:
@@ -51,3 +46,9 @@ def _add_mq_submit_parser(sub: Any) -> None:
     operation.add_argument("--show", metavar="REQUEST_ID", help="受付と同じ実行の処置・未報告を照会する")
     operation.add_argument("--finish", type=pathlib.Path, help="投入専用セッションの要求ごとの結果JSON")
     operation.add_argument("--resume", metavar="REQUEST_ID", help="同じ受付とrun_idの未完了工程を独立監督へ再移管する")
+    operation.add_argument(
+        "--watch",
+        metavar="REQUEST_ID",
+        help="受付の実行が利用上限の解除待ちに入るか、終わるまで待って照会結果を返す",
+    )
+    submit.add_argument("--seen", metavar="WAIT_ID", help="--watchで報告済みの解除待ちの`run.wait.id`。同じ待機では返らない")

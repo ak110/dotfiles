@@ -7,9 +7,11 @@
 {{- if has $hostname .host_roles.ssh_peers -}}
 {{- $peer := "stheno" -}}
 {{- $peerOs := "Windows" -}}
+{{- $peerUser := "ms" -}}
 {{- if eq $hostname "stheno" -}}
 {{- $peer = "euryale" -}}
 {{- $peerOs = "Linux" -}}
+{{- $peerUser = "aki" -}}
 {{- end -}}
 # ssh-peer-hosts.local.md: 私用2ホストの相互接続
 
@@ -19,14 +21,15 @@
 
 ## 接続
 
-接続先は{{ $peer }}（{{ $peerOs }}）で、`ssh {{ $peer }}` は対話なしの鍵認証を使う。
+接続先は{{ $peer }}（{{ $peerOs }}）で、`ssh {{ $peerUser }}@{{ $peer }}` で接続し、対話なしの鍵認証を使う。
+接続先のユーザー名は手元と異なるため、`ssh`、`scp`、`ssh-unelevated` の接続先には常にユーザー名を付ける。
 {{ if eq $peer "stheno" }}
-- 読み取りは `ssh stheno` で行う。
+- 読み取りは `ssh ms@stheno` で行う。
   既定シェルはcmd.exeで、UACにより昇格している。
-  PowerShellで読み取る時は、命令をUTF-16LEのバイト列からBase64へ変換し、`powershell -NoProfile -NonInteractive -EncodedCommand <Base64>` で渡すか、`ssh-unelevated stheno <PowerShellスクリプトのファイル>` を使う。
+  PowerShellで読み取る時は、命令をUTF-16LEのバイト列からBase64へ変換し、`powershell -NoProfile -NonInteractive -EncodedCommand <Base64>` で渡すか、`ssh-unelevated ms@stheno <PowerShellスクリプトのファイル>` を使う。
   `-Command "…"` では、PowerShellに届く前にcmd.exeが引用符を解釈し、`%…%` を環境変数として展開する。
   `-EncodedCommand` の命令の先頭で `$ProgressPreference='SilentlyContinue'` を設定すると、進捗表示が標準エラーにCLIXMLで出るのを防げる。
-- `update-dotfiles`、`codex`、`claude`、`uv`、ファイルの作成など状態を書く操作は、`ssh-unelevated stheno <PowerShellスクリプトのファイル>` で非昇格の権限で行う。
+- `update-dotfiles`、`codex`、`claude`、`uv`、ファイルの作成など状態を書く操作は、`ssh-unelevated ms@stheno <PowerShellスクリプトのファイル>` で非昇格の権限で行う。
   ユーザーがsthenoにログオンしていることが前提で、スクリプトのファイル名を省くと標準入力を使う。
   昇格したセッションで作ったファイルは、普段の非昇格のプロセスから読めなくなる。
 

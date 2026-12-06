@@ -30,10 +30,9 @@ _DOTFILES_PYTEST = frozenset(
     }
 )
 _RETRY = (
-    "対象ブランチと完全OIDのCIを確認し、必要なジョブが成功した後で同じ操作を再実行する。"
-    "取り込み先の既知の失敗なら、処理中は `atk wi hold --state=processing <ファイル名>` で保留し、holdへの移行を確認する。"
-    "修正後のベースブランチを作業ブランチへmergeしてpushし、新しいOIDでverify-mergeが成功してから"
-    "保留を解いて`atk wi unhold`し、取り込み直す"
+    "対象ブランチと完全OIDのCIを確認する。"
+    "保留されていないマージ用WIでは、CIの失敗・未確認を取り込みを止める理由にせず、"
+    "implementスキルの「マージ用AWIの処理」に従って取り込む"
 )
 
 type MergeInput = tuple[object, object, object, object]

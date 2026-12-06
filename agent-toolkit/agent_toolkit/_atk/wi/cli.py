@@ -163,8 +163,15 @@ def _validate_add_args(args: argparse.Namespace) -> None:
     """
     if args.batch and args.dry_run:
         args.subparser.error("--dry-runは--batchと併用できません。")
-    if getattr(args, "batch_source_file", None) and not args.batch:
-        args.subparser.error("--batch-source-fileは--batchと共に指定してください。")
+    for option, names in (
+        ("--batch-source-file", getattr(args, "batch_source_file", None)),
+        ("--batch-same", getattr(args, "batch_same", None)),
+        ("--batch-distinct", getattr(args, "batch_distinct", None)),
+    ):
+        if names and not args.batch:
+            args.subparser.error(f"{option}は--batchと共に指定してください。")
+    if both := sorted(set(getattr(args, "batch_same", None) or ()) & set(getattr(args, "batch_distinct", None) or ())):
+        args.subparser.error(f"--batch-sameと--batch-distinctに同じ名前を指定できません: {'、'.join(both)}")
     if args.batch and args.hold:
         args.subparser.error(
             "--holdは--batchと併用できません。--batchは保存状態をinboxへ揃えて取り込むため、--holdを外すとinboxに入ります。"
@@ -281,15 +288,13 @@ def dispatch(
     if sub == "process-loop":
         # これらの操作はprivate-notesを必要としないため、環境の用意より前で処理する。
         process_loop_dispatch = {
-            "run": lambda: _loop_cli.cmd_run(args),
+            "run": _loop_cli.cmd_run,
             "status": _process_loop_status,
-            "abort": _loop_cli.cmd_abort,
-            "abort-cancel": _loop_cli.cmd_abort_cancel,
-            "decision-submit": lambda: _loop_cli.cmd_decision_submit(args),
-            "lane": lambda: _loop_cli.cmd_request(args),
-            "selection": lambda: _loop_cli.cmd_request(args),
-            "capacity-cap": lambda: _loop_cli.cmd_request(args),
-            "set-priority": lambda: _loop_cli.cmd_request(args),
+            "tell": lambda: _loop_cli.cmd_tell(args),
+            "judgment": lambda: _loop_cli.cmd_judgment(args),
+            "handoff": lambda: _loop_cli.cmd_handoff(args),
+            "exec": lambda: _loop_cli.cmd_exec(args),
+            "stop": _loop_cli.cmd_stop,
         }
         try:
             return process_loop_dispatch[args.process_loop_subcommand]()

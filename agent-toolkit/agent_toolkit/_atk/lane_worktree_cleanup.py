@@ -9,7 +9,7 @@ import os
 import pathlib
 import re
 import typing
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Iterable, Mapping
 
 from agent_toolkit._atk import lane_activity as _lane_activity
 from agent_toolkit._atk import lane_launch_cache, lane_prepare_outputs, lane_retirement
@@ -105,67 +105,29 @@ def _cache_file(root: pathlib.Path, relative: pathlib.Path) -> bool:
 
 
 _TEST_IMPACT_RECORDS = pathlib.Path(".testscope")
-_HEX64 = re.compile(r"[0-9a-f]{64}")
-
-
-def _keys(*keys: str) -> Callable[[object], bool]:
-    return lambda content: isinstance(content, dict) and content.keys() == set(keys)
-
-
-def _strings(content: object) -> typing.TypeIs[list[str]]:
-    return isinstance(content, list) and all(isinstance(item, str) for item in content)
-
-
-_IMPACT_RECORD_FILES: tuple[tuple[str, Callable[[object], bool]], ...] = (
-    ("map.json", _keys("version", "created", "commit", "python", "snap", "deps", "tests", "pkgs", "dur")),
-    ("lastfailed.json", _strings),
-    ("last-selection.json", _keys("changed", "unobserved", "full", "selected")),
-    ("ai-cache.json", _keys("key", "result")),
-    (r"shard-[A-Za-z0-9_]+\.json", _keys("deps", "tests", "dur")),
-    (r"tmp/[A-Za-z0-9_]+/\d+/\d+-\d+\.json", _keys("funcs", "files", "dirs", "pkgs")),
-    ("pyfltr.json", lambda content: _strings(content) and len(content) == 2 and all(map(_HEX64.fullmatch, content))),
-    (
-        "boundary.json",
-        lambda content: isinstance(content, dict) and _keys("version", "nodes")(content) and _strings(content["nodes"]),
-    ),
-    (r"boundary-[A-Za-z0-9_]+\.json", _strings),
-    ("modes.json", lambda content: isinstance(content, dict) and all(isinstance(v, str) for v in content.values())),
+_IMPACT_RECORD_NAMES = re.compile(
+    r"map\.json|lastfailed\.json|last-selection\.json|ai-cache\.json|shard-[A-Za-z0-9_]+\.json"
+    r"|tmp/[A-Za-z0-9_]+/\d+/\d+-\d+\.json|pyfltr\.json|pyfltr\.lock|boundary(?:-[A-Za-z0-9_]+)?\.json|modes\.json"
 )
-"""`.testscope/`へ書かれる記録の名前とJSONの形。  pyfltr: allow-comment
-
-testscope 0.4.2（plugin.py・_boot/sitecustomize.py）、pyfltr 3.34.3（command/pytest_impact.py）、
-本リポジトリの試験補助（_testing/impact_boundary.py）の実装から写した。pyfltr.lockは空のロックファイルである。
-"""
+"""`.testscope/`へtestscope・pyfltr・試験補助（_testing/impact_boundary.py）が書く名前。  pyfltr: allow-comment"""
 
 
 def _raise(error: OSError) -> typing.Never:
     raise error
 
 
-def _impact_record(path: pathlib.Path, relative: str) -> bool:
-    if relative == "pyfltr.lock":
-        return path.stat().st_size == 0
-    for pattern, valid in _IMPACT_RECORD_FILES:
-        if re.fullmatch(pattern, relative):
-            try:
-                return valid(json.loads(path.read_text(encoding="utf-8")))
-            except UnicodeError, ValueError:
-                return False
-    return False
-
-
 def _test_impact_records(path: pathlib.Path) -> bool:
-    """試験の影響範囲の記録か。testscope・pyfltr・試験補助が書く名前と形のファイルだけから成る時に限る。  pyfltr: allow-comment
+    """試験の影響範囲の記録か。道具が書く名前の通常ファイルだけから成る時に限る。  pyfltr: allow-comment
 
-    testscopeは置き場をCACHEDIR.TAGで印さないため、書くファイルの名前とJSONの形で同定する。
-    手書きのJSONや他の道具のファイルが1つでもあれば保持する。
+    testscopeは置き場をCACHEDIR.TAGで印さないため、書くファイルの名前で同定する。他の名前が1つでもあれば保持する。
     """
     for directory, folders, files in path.walk(on_error=_raise):
         if any((directory / name).is_junction() for name in folders):
             return False
         for name in files:
             file = directory / name
-            if file.is_symlink() or not file.is_file() or not _impact_record(file, file.relative_to(path).as_posix()):
+            relative = file.relative_to(path).as_posix()
+            if file.is_symlink() or not file.is_file() or not _IMPACT_RECORD_NAMES.fullmatch(relative):
                 return False
     return True
 
@@ -306,15 +268,27 @@ def _registered_generated_directory(worktree: pathlib.Path, raw: str) -> bool:
     return True
 
 
+CHECKED_OUT_REASON = "レーンのbranchが登録外のworktreeでcheckoutされている"
+
+
 @dataclasses.dataclass
 class WorktreeData:
+    """回収の可否。reasonsは資源の構造や利用による保持、contentsは作業ツリーの中身による保持を持つ。  pyfltr: allow-comment"""
+
     reasons: list[str] = dataclasses.field(default_factory=list)
+    contents: list[str] = dataclasses.field(default_factory=list)
     generated_untracked: bool = False
     prepare_inventory: lane_prepare_outputs.Inventory = dataclasses.field(default_factory=dict)
+    force: bool = False
 
     @property
     def reason(self) -> str | None:
-        return "; ".join(self.reasons) or None
+        return "; ".join((*self.reasons, *self.contents)) or None
+
+    def discard_contents(self) -> None:
+        """成果の取込みか不要の明示が確定した資源の中身を、保持の理由から外して強制除去にする。  pyfltr: allow-comment"""
+        self.contents.clear()
+        self.force = True
 
 
 def _status_paths(status: Iterable[str]) -> Iterable[tuple[str, str]]:
@@ -363,7 +337,7 @@ def inspect_worktree(
         _lane_activity.prepare_unignored(worktree)
     operations = sorted(name for name in _GIT_OPERATIONS if os.path.lexists(gitdir / name))
     if operations:
-        result.reasons.append(f"worktreeでGit操作が中断中: {', '.join(operations)}")
+        result.contents.append(f"worktreeでGit操作が中断中: {', '.join(operations)}")
     if status is None:
         inspect_args = ("--ignored=matching",) if inspect_ignored else ()
         try:
@@ -421,13 +395,13 @@ def inspect_worktree(
                 elif not _registered_generated_directory(worktree, raw):
                     ignored.add(raw)
             except _lane_records.record_errors() as error:
-                result.reasons.append(f"無視対象を確認できない: {raw}: {error}")
+                result.contents.append(f"無視対象を確認できない: {raw}: {error}")
     if dirty:
-        result.reasons.append(f"未commitまたは未追跡の変更がある: {', '.join(sorted(dirty))}")
+        result.contents.append(f"未commitまたは未追跡の変更がある: {', '.join(sorted(dirty))}")
     if ignored:
-        result.reasons.append(f"Gitの無視対象または新たな変更がある: {', '.join(sorted(ignored))}")
+        result.contents.append(f"Gitの無視対象または新たな変更がある: {', '.join(sorted(ignored))}")
     if blocked:
-        result.reasons.append(f"準備出力として確認できない: {', '.join(sorted(path.as_posix() for path in blocked))}")
+        result.contents.append(f"準備出力として確認できない: {', '.join(sorted(path.as_posix() for path in blocked))}")
     return result
 
 
@@ -447,6 +421,10 @@ def inspect_registered_worktree(
 
 def remove_registered_worktree(repo: pathlib.Path, worktree: pathlib.Path, data: WorktreeData) -> None:
     temp_permissions.prepare_tree(worktree)
+    if data.force:
+        # 中身を捨てると確定した作業ツリーは、退避を作らずにGitの強制除去で片付ける。  # pyfltr: allow-comment
+        _lane_records.git(repo, "worktree", "remove", "--force", str(worktree))
+        return
     if data.generated_untracked:
         # 未追跡の準備出力だけを取り除き、通常のgit worktree removeによるGit側の再判定を残す。  # pyfltr: allow-comment
         index = _lane_records.git(worktree, "ls-files", "--stage", "-z")
@@ -474,16 +452,23 @@ def eligibility(
     *,
     wait_release: bool,
     retire_integrated: bool,
+    discard: bool = False,
 ) -> WorktreeData:
+    """登録済みレーンの回収の可否を返す。  pyfltr: allow-comment
+
+    稼働中の利用、主・統合先のworktree、upstreamのbranch、ロックは常に保持する。
+    作業ツリーの中身（未commit・未追跡・生成物・中断したGit操作）は、成果の取込みを確かめた時と、
+    不要の明示（discard）がある時は保持の理由にしない。未統合の成果はdiscardの時だけ捨てる。
+    """
     data = WorktreeData()
     origin = pathlib.Path(record["repo"])
     worktree = pathlib.Path(record["worktree"])
     if state.absent:
         return data
-    if not record.get("ready"):
+    if not record.get("ready") and not discard:
         return WorktreeData(["作成または環境準備が未完了"])
     selected = _lane_records.selection_state(record)["integrated"]
-    if not selected and (not retire_integrated or not state.branch):
+    if not selected and not discard and (not retire_integrated or not state.branch):
         return WorktreeData(["選定の統合状態が未統合"])
     if repo != origin and record["base_branch"] not in _lane_records.branches(repo):
         return WorktreeData(["登録の統合先branchを確認できない"])
@@ -499,6 +484,8 @@ def eligibility(
         or record["branch"] in lane_retirement.upstream_branches(repo)
     ):
         return WorktreeData(["統合先またはupstreamを設定したbranchを回収しない"])
+    if state.branch and any(branch == record["branch"] and path != str(worktree) for path, branch in trees.items()):
+        return WorktreeData([CHECKED_OUT_REASON])
     if state.worktree_registered:
         if trees.get(str(worktree)) != record["branch"]:
             return WorktreeData(["worktreeの登録が所有記録と異なる"])
@@ -519,7 +506,9 @@ def eligibility(
             )
     elif state.worktree_path:
         return WorktreeData(["登録の無いworktreeが残っている"])
-    if state.branch:
+    if discard:
+        data.discard_contents()
+    elif state.branch:
         try:
             if selected:
                 _lane_records.branch_is_integrated(record, repo)
@@ -529,4 +518,8 @@ def eligibility(
             if not data.reason:
                 raise
             data.reasons.insert(0, str(error))
+        else:
+            data.discard_contents()
+    elif selected:
+        data.discard_contents()
     return data

@@ -1,18 +1,44 @@
-"""書込先と検証操作を解析し、成果作業と実際の失敗の観測に使う。  pyfltr: allow-comment"""
+"""書込先と検証操作の解析と、操作の直前に起動を求めるスキルの案内。  pyfltr: allow-comment
+
+書込先と検証操作の解析は、成果作業と実際の失敗の観測にも使う。
+案内の表（`OPERATION_SKILLS`）は`agent-basics:bugfix`の原因分析の記述だけを持つ。
+案内は主体と文脈（会話圧縮・clearで初期化）ごとに1回の非遮断の警告とし、起動を観測したスキルについては操作を判定しない。
+"""
 
 from __future__ import annotations
 
+import dataclasses
 import os
 import pathlib
 import re
-lazy from collections.abc import Sequence
+lazy from collections.abc import Callable, Sequence
 
+lazy from agent_toolkit._common import delegated_session as _delegated_session
 lazy from agent_toolkit._common import shell_cwd
 lazy from agent_toolkit._common.bash_invocations import STATIC_UNKNOWN, extract_bash_invocations
 lazy from agent_toolkit._common.heredocs import heredoc_bodies
+lazy from agent_toolkit._common.session_state import read_state, update_state
 lazy from agent_toolkit._common.shell_file_reads import python_file_paths
 lazy from agent_toolkit._common.uv_arguments import is_python_token
+lazy from agent_toolkit._hooks import agent_id as _agent_id
+lazy from agent_toolkit._hooks import notice as _notice
 lazy from agent_toolkit._hooks import tool_input as _tool_input
+lazy from agent_toolkit._hooks.notice_text import ROOT_CAUSE_BUGFIX_NOT_STARTED
+
+BUGFIX_SKILL = "agent-basics:bugfix"
+INTAKE_REQUEST_SKILL = "agent-toolkit:intake-request"
+_OBSERVED_SKILLS = (BUGFIX_SKILL, INTAKE_REQUEST_SKILL)
+
+_ROOT_CAUSE_HEADING = re.compile(r"^## 原因分析[ \t]*$", re.MULTILINE)
+
+
+def _is_root_cause_writing(tool_name: str, tool_input: dict) -> bool:
+    """編集ツールは変更後の断片、Bashはコマンド文字列に`## 原因分析`だけの行がある場合を対象とする。  pyfltr: allow-comment"""
+    if tool_name == "Bash":
+        command = tool_input.get("command")
+        return isinstance(command, str) and _ROOT_CAUSE_HEADING.search(command) is not None
+    fields = _tool_input.new_content_fields(tool_name, tool_input)
+    return fields is not None and any(_ROOT_CAUSE_HEADING.search(value) for _, value in fields)
 
 
 def _python_write_paths(code: str) -> list[str]:
@@ -333,3 +359,88 @@ def is_verification_operation(tool_name: str, tool_input: dict) -> bool:
     if not isinstance(command, str):
         return False
     return any(_is_verification_tokens(invocation.segment.tokens) for invocation in extract_bash_invocations(command))
+
+
+@dataclasses.dataclass(frozen=True)
+class OperationSkill:
+    skill_name: str
+    source: str
+    """案内の発行元。`atk run-script warning-count -- --source <名前>`で数える。  pyfltr: allow-comment"""
+    matches: Callable[[str, dict, str], bool]
+
+
+OPERATION_SKILLS: tuple[OperationSkill, ...] = (
+    OperationSkill(BUGFIX_SKILL, "bugfix-root-cause", lambda name, data, _cwd: _is_root_cause_writing(name, data)),
+)
+
+_OBSERVED_KEY = "operation_skills_observed"
+
+
+def canonical_skill_name(skill_name: object) -> str | None:
+    return next(
+        (name for name in _OBSERVED_SKILLS if skill_name in {name, name.split(":", 1)[1]}),
+        None,
+    )
+
+
+def notices(payload: dict, tool_name: str, tool_input: dict, session_id: str) -> list[str]:
+    if not session_id or _delegated_session.is_lightweight_delegated(os.environ):
+        return []
+    subject = _agent_id.resolve_hook_agent_id(payload)
+    cwd = str(payload.get("cwd", ""))
+    texts = []
+    for entry in OPERATION_SKILLS:
+        if observation(session_id, subject, entry.skill_name) is not None or not entry.matches(tool_name, tool_input, cwd):
+            continue
+        # pyfltr: allow-comment -- 同じ主体と文脈への再送は通知の指紋が止め、会話圧縮・clearで指紋ごと初期化される。
+        text = _notice.warning_formatter(entry.source)(
+            ROOT_CAUSE_BUGFIX_NOT_STARTED,
+            cause=entry.source,
+            session_id=session_id,
+            removable_cause=True,
+        )
+        if text:
+            texts.append(text)
+    return texts
+
+
+def observation(session_id: str, subject: str, skill_name: str) -> dict | None:
+    if not session_id:
+        return None
+    records = read_state(session_id).get(_OBSERVED_KEY)
+    values = records.get(subject) if isinstance(records, dict) else None
+    value = values.get(skill_name) if isinstance(values, dict) else None
+    return value if isinstance(value, dict) else None
+
+
+def observe_skill(
+    session_id: str, subject: str, skill_name: object, *, human_id: str | None = None, position: int | None = None
+) -> None:
+    """`human_id`と`position`（セッション記録の長さ）は、発話や作業の開始より後の起動かの判定に使う。  pyfltr: allow-comment"""
+    name = canonical_skill_name(skill_name)
+    if name is None or not session_id:
+        return
+
+    def record(state: dict) -> dict:
+        records = state.get(_OBSERVED_KEY)
+        records = dict(records) if isinstance(records, dict) else {}
+        values = records.get(subject)
+        values = dict(values) if isinstance(values, dict) else {}
+        values[name] = {"human": human_id, "position": position}
+        records[subject] = values
+        state[_OBSERVED_KEY] = records
+        return state
+
+    update_state(session_id, record)
+
+
+def forget_subject(session_id: str, subject: str) -> None:
+
+    def forget(state: dict) -> dict | None:
+        records = state.get(_OBSERVED_KEY)
+        if not isinstance(records, dict) or subject not in records:
+            return None
+        state[_OBSERVED_KEY] = {name: value for name, value in records.items() if name != subject}
+        return state
+
+    update_state(session_id, forget)

@@ -11,7 +11,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from agent_toolkit._agents_server import codex, codex_providers, codex_quota, codex_start, codex_weekly_reserve
-from agent_toolkit._atk import codex_connection, config
+from agent_toolkit._atk import candidate_exclusions, codex_connection, config
 from agent_toolkit._common import connection_limit, display_time, usage_observation
 from agent_toolkit._testing.agents_server_support import _complete, _manager_with_fake
 from agent_toolkit._testing.codex_provider_support import (
@@ -380,8 +380,8 @@ async def test_usage_limit_without_other_connection_is_candidate_unavailable(mon
     assert error.next_action is not None
     assert "解除予定" in error.next_action and "同じ工程名で再試行" in error.next_action and "認証" not in error.next_action
     assert not any(method == "thread/start" for method, _ in client.requests)
-    # 記録済みの理由は保持期間の間、Codexの確認を省いて次の候補から始める根拠になる。
-    assert codex.AppServerManager.excludes_with_recorded_reason(error.reason)
+    # 利用上限の診断は記録されていても除外の根拠にせず、起動のたびに確かめ直す。
+    assert not candidate_exclusions.excludes_recorded("codex", error.reason)
 
 
 @pytest.mark.asyncio

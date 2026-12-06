@@ -34,8 +34,8 @@ export function entryStateText(entry) {
 
 const DISPLAY_REASONS = {'dependency-unmet-internal': 'blocked', 'dependency-unmet-external': 'blocked'};
 
+// UWIの回答待ちも依存の未充足と同じく、ユーザーが一覧で区別する必要はないため`blocked`にまとめる。 pyfltr: allow-comment
 function blockedLabel(entry) {
-  if (entry.waiting_for_answer === true) return 'waiting_for_answer';
   if (!entry.blocked_reason || entry.blocked_reason === 'cooldown-until') return '';
   return DISPLAY_REASONS[entry.blocked_reason] || entry.blocked_reason;
 }
@@ -169,6 +169,17 @@ function renderEntry(entry, collisions) {
     important.dataset.state = 'warning';
     status.append(important);
   }
+  if (entry.merge_pending === true) {
+    const pending = appendTextCell(status, 'status-chip merge-pending-badge', '取り込み待ち');
+    pending.dataset.state = 'warning';
+  }
+  if (entry.merge_branch) {
+    const mergeBranch = document.createElement('span');
+    mergeBranch.className = 'status-chip merge-branch-badge';
+    mergeBranch.textContent = entry.merge_branch;
+    mergeBranch.title = `一時ブランチ: ${entry.merge_branch}`;
+    status.append(mergeBranch);
+  }
 
   const waiting = blockedLabel(entry);
   if (waiting) {
@@ -257,7 +268,8 @@ const PERIOD_LABELS = {'2w': '直近2週間', '4w': '直近4週間', '8w': '直�
 function hasNonStateFilters() {
   const query = buildQuery();
   return query.has('q') || query.get('type') !== 'all' || query.get('answered') !== 'all' ||
-    query.has('important') || query.has('target_repo') || query.has('target_branch') || query.has('source_kind');
+    query.has('important') || query.has('target_repo') || query.has('target_branch') || query.has('source_kind') ||
+    query.has('merge_pending');
 }
 
 function renderEmptyState() {
@@ -350,6 +362,7 @@ export function buildQuery(page = wiState.currentPage) {
   parameters.set('answered', byId('answer-filter').value);
   parameters.set('period', byId('period-filter').value);
   if (byId('important-filter').value !== 'all') parameters.set('important', byId('important-filter').value);
+  if (byId('merge-pending-filter').value !== 'all') parameters.set('merge_pending', byId('merge-pending-filter').value);
   const values = {
     target_repo: byId('target-filter').value,
     target_branch: byId('target-branch-filter').value,
@@ -434,11 +447,13 @@ function renderEffectiveConditions(collisions = repositoryCollisionNames()) {
     if (period) labels.push(period);
   }
   for (const [key, label] of [['q', '検索'], ['type', '種別'], ['answered', '回答'],
-    ['important', '重要'], ['target_repo', '対象リポジトリ'], ['target_branch', '系統'], ['source_kind', '出所']]) {
+    ['important', '重要'], ['target_repo', '対象リポジトリ'], ['target_branch', '系統'], ['source_kind', '出所'],
+    ['merge_pending', '取り込み']]) {
     const value = query.get(key);
     if (value && !(value === 'all' && ['type', 'answered'].includes(key))) {
       const option = {type: KIND_LABELS, answered: {yes: '回答済み', no: '未回答'},
-        important: {yes: '重要', no: '非重要'}, source_kind: {set: '設定あり', unset: '未設定'}}[key]?.[value];
+        important: {yes: '重要', no: '非重要'}, source_kind: {set: '設定あり', unset: '未設定'},
+        merge_pending: {yes: '取り込み待ち', no: '取り込み待ち以外'}}[key]?.[value];
       labels.push(`${label}: ${key === 'target_repo' ? selectedRepository(value) : option ?? value}`);
     }
   }

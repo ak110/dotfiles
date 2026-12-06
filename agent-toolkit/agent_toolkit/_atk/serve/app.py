@@ -5,7 +5,15 @@ import pytilpack.quart
 import pytilpack.sse
 import quart
 
-from agent_toolkit._atk.serve import agent_routes, process_loop_routes, settings_routes, usage_routes, versions, web_push
+from agent_toolkit._atk.serve import (
+    agent_routes,
+    process_loop_status,
+    process_loop_transcript,
+    settings_routes,
+    usage_routes,
+    versions,
+    web_push,
+)
 from agent_toolkit._atk.serve import config as serve_config
 from agent_toolkit._atk.serve import entry_index as _entry_index
 from agent_toolkit._atk.serve import plans as serve_plans
@@ -87,9 +95,10 @@ def create_app(
     _shell_routes.register_plan_routes(app, plans)
     _shell_routes.register_session_routes(app, sessions, plans)
     agent_routes.register_agent_routes(app, sessions, agent_listing)
+    process_loop_transcript.register(app, sessions)
+    process_loop_status.register(app, runtime.operations)
     settings_routes.register_settings_routes(app, config)
     usage_routes.register_usage_routes(app)
-    process_loop_routes.register_process_loop_routes(app)
     web_push.register(
         app,
         lambda: runtime.operations.entries_with_warnings({"type": "all", "status": "active", "answered": "all"})[0],

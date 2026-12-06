@@ -22,12 +22,6 @@ ENGINE_UNAVAILABLE_ERROR_INFO = frozenset({"usageLimitExceeded", "rateLimitExcee
 ENGINE_UNAVAILABLE_API_ERROR_STATUS = frozenset({401, 403, 429, 529})
 
 
-# Claudeの429を利用枠別に記録する前の汎用の除外理由。Weekly limitと5時間の利用上限による拒否も含むため、
-# 候補を除外する根拠にせず、その候補で起動して利用枠の報告から判定し直す。
-# 解除待ちの対象は記録せず、それ以外のClaudeの429は`429:<利用枠の種類>`で記録して区別する。
-LEGACY_CLAUDE_RATE_LIMIT_REASON = "429"
-
-
 # 接続先がCodex候補のモデルIDを受け付けなかった失敗へ付ける除外理由。
 # Codex CLI 0.159.1の`codex app-server generate-json-schema`が出力する`CodexErrorInfo`の列挙にはモデルの不受理を表す値が無く、
 # 接続先がモデルIDを拒否した失敗は`codexErrorInfo: other`で届く。その`message`はJSON文字列で、`error`オブジェクトが
@@ -55,13 +49,6 @@ def waits_for_usage_limit(error: Mapping[str, Any]) -> bool:
     Weekly limitと5時間の利用上限を区別せず、どちらも待機の対象にする。
     """
     return isinstance(error.get("usageLimit"), dict)
-
-
-def codex_quota_exclusion(reason: str) -> bool:
-    # 診断文そのものが候補除外として保存された記録にも対応する。pyfltr: allow-comment
-    return reason == "usageLimitExceeded" or (
-        reason.startswith("Codexの接続を開始していない（provider=") and "ordinaryUsageAllowed=false" in reason
-    )
 
 
 def usage_limit_reason(session: SessionState) -> str:

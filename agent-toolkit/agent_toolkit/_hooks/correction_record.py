@@ -61,7 +61,7 @@ class RecordStatus(Enum):
     UNOBSERVABLE = "unobservable"
 
 
-def _turn(path: str) -> tuple[str, list[dict], str | None] | None:
+def latest_turn(path: str) -> tuple[str, list[dict], str | None] | None:
     try:
         offset = max(0, os.stat(path).st_size - _TAIL_BYTES)
         raw = transcript.read_transcript_bytes(path, offset=offset)
@@ -80,7 +80,7 @@ def _turn(path: str) -> tuple[str, list[dict], str | None] | None:
         return None
 
 
-def _unquoted_lines(text: str) -> Iterator[str]:
+def unquoted_lines(text: str) -> Iterator[str]:
     fence: str | None = None
     for line in text.splitlines():
         stripped = line.lstrip()
@@ -100,7 +100,7 @@ def _blocks(entries: list[dict]) -> Iterator[tuple[int, dict, dict]]:
                 yield index, entry, block
 
 
-def _classified(entries: list[dict]) -> bool:
+def classified(entries: list[dict]) -> bool:
     responses = [(index, text) for _, index, text in delivered_repost_gate.delivered_messages(entries)]
     responses.extend(
         (index, block["text"])
@@ -108,7 +108,7 @@ def _classified(entries: list[dict]) -> bool:
         if entry.get("type") == "assistant" and block.get("type") == "text" and isinstance(block.get("text"), str)
     )
     for _, response in sorted(responses, reverse=True):
-        for line in _unquoted_lines(response):
+        for line in unquoted_lines(response):
             if categories := interpretation_categories(line):
                 return CORRECTION_CATEGORY in categories
     return False
@@ -144,7 +144,7 @@ def _new_text(operation: edits.EditOperation) -> str:
 
 
 def _record_fields(text: str) -> set[str]:
-    return {match[1] for line in _unquoted_lines(text) if (match := _RECORD_LABEL.match(line))}
+    return {match[1] for line in unquoted_lines(text) if (match := _RECORD_LABEL.match(line))}
 
 
 def _named_path(value: str, utterance: str) -> bool:
@@ -224,7 +224,7 @@ class _EvidenceScope:
 
     def anchor(self, text: str) -> bool | None:
         # pyfltr: allow-comment -- 原因などの根拠を是正自体の出所と取り違えない。
-        subject = "\n".join(itertools.takewhile(lambda line: not _RECORD_LABEL.match(line), _unquoted_lines(text)))
+        subject = "\n".join(itertools.takewhile(lambda line: not _RECORD_LABEL.match(line), unquoted_lines(text)))
         origins = "\n".join(line for line in subject.splitlines() if _ORIGIN_LINE.match(line))
         if references := _CLAUDE_ORIGIN.findall(origins or subject):
             if any(session != self.session_id for session, _ in references):
@@ -256,7 +256,7 @@ class _EvidenceScope:
 
 def _sections(text: str) -> Iterator[str]:
     # pyfltr: allow-comment -- 章の異なる出所と項目をつなぐと、古い記録を今回の保存と誤認する。
-    for is_heading, lines in itertools.groupby(_unquoted_lines(text), key=lambda line: line.startswith("#")):
+    for is_heading, lines in itertools.groupby(unquoted_lines(text), key=lambda line: line.startswith("#")):
         if not is_heading:
             yield "\n".join(lines)
 
@@ -308,7 +308,7 @@ def _record_on_disk(path: pathlib.Path, writes: list[str], scope: _EvidenceScope
         return RecordStatus.MISSING
     except OSError, ValueError:
         return RecordStatus.UNOBSERVABLE
-    observed = set(_unquoted_lines(source))
+    observed = set(unquoted_lines(source))
     unknown = False
     for section in sections:
         own_text = "\n".join(line for line in section.splitlines() if line in observed)
@@ -380,12 +380,12 @@ def correction_notice(payload: dict, name: str, args: dict, session_id: str) -> 
     path = payload.get("transcript_path")
     if not isinstance(path, str) or not path:
         return ""
-    current = _turn(path)
+    current = latest_turn(path)
     if current is None or not current[2]:
         return ""
     utterance, entries, human_id = current
     assert human_id is not None
-    if read_state(session_id).get(_STATE_KEY) == human_id or not _classified(entries):
+    if read_state(session_id).get(_STATE_KEY) == human_id or not classified(entries):
         return ""
     cwd = str(payload.get("cwd", ""))
     if not _target(name, args, cwd=cwd, session_id=session_id, utterance=utterance, human_id=human_id):

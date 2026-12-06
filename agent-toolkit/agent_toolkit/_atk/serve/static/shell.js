@@ -11,8 +11,8 @@ function screenNameFromUrl(url) {
   const path = new URL(url, location.href).pathname.replace(/\/$/, "");
   if (path.endsWith("/wi-processing-lists") || path.endsWith("/plans")) return "plans";
   if (path.endsWith("/sessions")) return "sessions";
-  if (path.endsWith("/agents")) return "agents";
   if (path.endsWith("/process-loop")) return "process-loop";
+  if (path.endsWith("/agents")) return "agents";
   if (path.endsWith("/usage")) return "usage";
   if (path.endsWith("/settings")) return "settings";
   return "wi";
@@ -89,6 +89,32 @@ function navigateTo(href) {
 
 function canSwitchScreen(name) {
   return document.dispatchEvent(new CustomEvent("atk-screen-will-change", {detail: name, cancelable: true}));
+}
+
+// 各画面は閲覧だけのダイアログを閉じる。入力や操作の途中のダイアログが残れば通知の対象を開かずに断り、サービスワーカーが新しいウィンドウで開く。 pyfltr: allow-comment
+navigator.serviceWorker?.addEventListener("message", event => {
+  if (event.data?.type !== "atk-open-notification-target") return;
+  event.ports[0]?.postMessage({opened: openNotificationTarget(event.data.url)});
+});
+
+function openNotificationTarget(href) {
+  let url;
+  try {
+    url = new URL(href, location.href);
+  } catch {
+    return false;
+  }
+  if (url.origin !== location.origin) return false;
+  const name = screenNameFromUrl(url);
+  document.dispatchEvent(new CustomEvent("atk-notification-target-will-open", {detail: name}));
+  if (document.querySelector("dialog[open]")) return false;
+  // 画面を切り替えても各画面の入力は文書に残るため、離脱の確認は出さずに切り替える。 pyfltr: allow-comment
+  if (name !== document.body.dataset.screen) lastScreenUrls.set(document.body.dataset.screen, location.href);
+  history.pushState({atkShell: true}, "", url.href);
+  showScreen(name, true);
+  // 各画面はURLから表示対象を復元する処理を戻る・進むの操作に登録しているため、同じ処理で対象を開く。 pyfltr: allow-comment
+  window.dispatchEvent(new PopStateEvent("popstate", {state: history.state}));
+  return true;
 }
 
 window.addEventListener("popstate", () => {

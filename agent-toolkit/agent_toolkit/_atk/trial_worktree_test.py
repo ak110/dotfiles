@@ -724,6 +724,27 @@ def test_discard_declared_at_creation_lets_retry_remove_changes_after_owner_exit
     assert (undeclared.path / "note.txt").is_file()
 
 
+def test_held_group_trial_keeps_unintegrated_work_after_owner_exit_until_consumed(repo):
+    """レーン内の群は消費完了まで保持し、作成者の終了後も後任が統合してから退避なしで回収できる。  pyfltr: allow-comment"""
+    with subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE) as owner:
+        identity = process_identity.ProcessIdentity.of(owner.pid)
+        assert identity is not None
+        group = trial_worktree.create(repo, _target("group"), branch=True, owner=identity, hold=True)
+        assert group.ref is not None
+        (group.path / "tracked.txt").write_text("群の成果\n", encoding="utf-8")
+        produced = git_repository.commit_all(group.path, "群の成果")
+        owner.communicate(timeout=10)
+    _wait_gone(identity)
+    assert not _one_retry().removed
+    assert git_repository.git_output(repo, "rev-parse", group.ref) == produced
+    assert not trial_worktree.finish(group.id, discard=True, expected_path=group.path).removed
+    git_repository.run_git(repo, "merge", "--ff-only", group.ref)
+    assert trial_worktree.finish(group.id, discard=True, consumed=True, expected_path=group.path).removed
+    _assert_removed(repo, group)
+    assert git_repository.git_output(repo, "rev-parse", "main") == produced
+    assert git_repository.git_output(repo, "stash", "list") == ""
+
+
 def test_sweep_retries_finished_trials_and_keeps_held_and_unrelated_worktrees(repo, monkeypatch):
     now = datetime.datetime.now(datetime.UTC)
     monkeypatch.setattr(resources, "process_references", lambda: [])

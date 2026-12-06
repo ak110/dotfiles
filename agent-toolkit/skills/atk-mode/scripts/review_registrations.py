@@ -15,7 +15,6 @@ from pathlib import PurePosixPath, PureWindowsPath
 from typing import Any, NamedTuple
 from urllib.parse import unquote, urlsplit
 
-from agent_toolkit._atk import review_table_format
 from agent_toolkit._common import heredocs
 from agent_toolkit._common.bash_invocations import (
     STATIC_UNKNOWN,
@@ -27,6 +26,7 @@ from agent_toolkit._common.bash_invocations import (
 from agent_toolkit._common.json_lines import split_lines
 from agent_toolkit._common.shell_segments import shell_c_argument
 from agent_toolkit._common.shell_tokens import is_atk_command
+from agent_toolkit._review import review_table_format
 
 CODEX_TOOL_TYPES = frozenset({"function_call", "custom_tool_call", "local_shell_call", "web_search_call"})
 # 照合値の欄は、照合値を出す前のCLIが残した記録も読めるよう省略を許す。  # pyfltr: allow-comment

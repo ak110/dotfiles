@@ -87,6 +87,17 @@ def _exception_result(tool: str, error: BaseException) -> tool_call_metrics.Resu
     return "unexpected_error"
 
 
+def _input_error(tool: str, error: BaseException) -> tool_call_metrics.InputError:
+    if tool == "未登録":
+        return "unknown_tool"
+    while isinstance(error, ToolError) and error.__cause__ is not None:
+        error = error.__cause__
+    if isinstance(error, ValidationError):
+        kinds = {detail["type"] for detail in error.errors()}
+        return "missing_required" if "missing" in kinds else "type_mismatch"
+    return "other"
+
+
 def _response_result(tool: str, response: CallToolResult | InputRequiredResult) -> tool_call_metrics.Result:
     if isinstance(response, InputRequiredResult):
         return "waiting"
@@ -291,7 +302,10 @@ class AgentsServerMCP(MCPServer[None]):
         instance = logging_config.current_server_instance()
         if instance is None:
             return None
-        tool = params.name if self._tool_input_schema(params.name) is not None else "未登録"
+        schema = self._tool_input_schema(params.name)
+        tool = params.name if schema is not None else "未登録"
+        declared = (schema or {}).get("properties", {})
+        ignored = sum(1 for key in params.arguments or {} if key not in declared) if schema is not None else 0
         mode = None
         if tool == "start":
             arguments = params.arguments or {}
@@ -300,7 +314,7 @@ class AgentsServerMCP(MCPServer[None]):
             else:
                 value = arguments["mode"]
                 mode = value if isinstance(value, str) and value in _START_MODES else "その他"
-        return tool_call_metrics.Call.start(instance, tool, mode)
+        return tool_call_metrics.Call.start(instance, tool, mode, ignored)
 
     async def _call_registered_tool(
         self, _context: ServerRequestContext[None] | None, params: CallToolRequestParams
@@ -309,6 +323,7 @@ class AgentsServerMCP(MCPServer[None]):
         with contextlib.suppress(Exception):
             call = self._start_metrics(params)
         result: tool_call_metrics.Result = "unexpected_error"
+        input_error: tool_call_metrics.InputError | None = None
         try:
             try:
                 async with self._request_scope(params) if self._request_scope is not None else contextlib.nullcontext():
@@ -322,6 +337,8 @@ class AgentsServerMCP(MCPServer[None]):
                 if call is not None:
                     with contextlib.suppress(Exception):
                         result = _exception_result(call.tool, error)
+                        if result == "invalid_input":
+                            input_error = _input_error(call.tool, error)
                 raise
         except ActionableError as error:
             return CallToolResult(content=[TextContent(type="text", text=error.message)], is_error=True)
@@ -333,4 +350,4 @@ class AgentsServerMCP(MCPServer[None]):
         finally:
             if call is not None:
                 with contextlib.suppress(Exception):
-                    call.finish(result)
+                    call.finish(result, input_error)

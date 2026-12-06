@@ -1,0 +1,240 @@
+from __future__ import annotations
+
+import json
+import pathlib
+import re
+import sys
+import uuid
+
+import pytest
+
+from agent_toolkit._atk import claude_eval_launch, run_skill_batch
+from agent_toolkit._common import session_review
+
+pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="評価起動の保存先の照合はLinux専用")
+
+_SYNTHETIC_SECRET = "sk-ant-synthetic-" + uuid.uuid4().hex
+_AGENT_TOOLKIT_ROOT = pathlib.Path(__file__).resolve().parents[2]
+_FAKE_CLAUDE = """
+import json, os, pathlib, re, sys
+from agent_toolkit._common import host_homes, session_review
+session_id = sys.argv[1]
+project = re.sub(r"[^A-Za-z0-9]", "-", os.getcwd())
+transcript = host_homes.claude_config_dir() / "projects" / project / f"{session_id}.jsonl"
+transcript.parent.mkdir(parents=True, exist_ok=True)
+lines = [
+    {"type": "user", "sessionId": session_id, "message": {"role": "user", "content": sys.argv[2]}},
+    {"type": "assistant", "sessionId": session_id, "message": {"role": "assistant", "content": "合成応答: " + sys.argv[2]}},
+]
+transcript.write_text("".join(json.dumps(line, ensure_ascii=False) + "\\n" for line in lines), encoding="utf-8")
+session_review.record(
+    {"session_id": session_id, "hook_event_name": "SessionStart", "transcript_path": str(transcript), "cwd": os.getcwd()},
+    host="claude",
+)
+observed = {key: os.environ.get(key) for key in ("HOME", "CLAUDE_CONFIG_DIR")}
+observed["delegated"] = "AGENT_TOOLKIT_DELEGATED_SESSION" in os.environ
+pathlib.Path("child-env.json").write_text(json.dumps(observed), encoding="utf-8")
+"""
+
+
+@pytest.fixture(name="normal")
+def _normal(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
+    home = tmp_path / "normal-home"
+    home.mkdir()
+    for key in ("CLAUDE_CONFIG_DIR", "XDG_STATE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("PYTHONPATH", str(_AGENT_TOOLKIT_ROOT))
+    monkeypatch.setenv("AGENT_TOOLKIT_DELEGATED_SESSION", "1")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", _SYNTHETIC_SECRET)
+    return home
+
+
+@pytest.fixture(name="area")
+def _area(tmp_path: pathlib.Path) -> pathlib.Path:
+    area = tmp_path / "eval"
+    (area / "work").mkdir(parents=True)
+    return area
+
+
+def _launch(area: pathlib.Path, *options: str, session_id: str, extra: tuple[str, ...] = ()) -> int:
+    fake = area.parent / "fake_claude.py"
+    fake.write_text(_FAKE_CLAUDE, encoding="utf-8")
+    return claude_eval_launch.main(
+        [
+            "--area",
+            str(area),
+            "--cwd",
+            str(area / "work"),
+            *options,
+            "--",
+            sys.executable,
+            str(fake),
+            session_id,
+            "評価入力",
+            *extra,
+        ]
+    )
+
+
+def _evidence(area: pathlib.Path) -> list[dict]:
+    return [json.loads(line) for line in (area / claude_eval_launch.EVIDENCE_NAME).read_text(encoding="utf-8").splitlines()]
+
+
+def _pending_ids(monkeypatch: pytest.MonkeyPatch, home: pathlib.Path, state: pathlib.Path | None = None) -> set[str]:
+    monkeypatch.setenv("HOME", str(home))
+    if state is None:
+        monkeypatch.delenv("XDG_STATE_HOME", raising=False)
+    else:
+        monkeypatch.setenv("XDG_STATE_HOME", str(state))
+    return {target["session_id"] for target in session_review.pending()}
+
+
+def _launched_home(area: pathlib.Path) -> pathlib.Path:
+    launched = [record for record in _evidence(area) if record["decision"] == "launched"][-1]
+    return pathlib.Path(next(row["resolved"] for row in launched["checks"] if row["name"] == "HOME"))
+
+
+def _child(area: pathlib.Path) -> dict:
+    return json.loads((area / "work" / "child-env.json").read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("state_only", [False, True])
+def test_normal_or_state_only_input_runs_in_a_new_home(
+    normal: pathlib.Path, area: pathlib.Path, monkeypatch, state_only: bool
+) -> None:
+    if state_only:
+        monkeypatch.setenv("XDG_STATE_HOME", str(area / "state"))
+    session_id = uuid.uuid4().hex
+
+    assert _launch(area, session_id=session_id) == 0
+
+    home = _launched_home(area)
+    assert home.parent == area.resolve() and home.name.startswith("home-")
+    assert _child(area)["HOME"] == str(home)
+    assert not (normal / ".claude").exists()
+    assert session_id not in _pending_ids(monkeypatch, normal) | _pending_ids(monkeypatch, normal, area / "state")
+    assert _pending_ids(monkeypatch, home, home / ".local" / "state") == {session_id}
+
+
+def test_evaluation_is_kept_out_of_normal_queue(normal: pathlib.Path, area: pathlib.Path, monkeypatch) -> None:
+    session_id = uuid.uuid4().hex
+    control_id = uuid.uuid4().hex
+
+    assert _launch(area, session_id=session_id) == 0
+
+    launched, finished = _evidence(area)
+    assert launched["decision"] == "launched" and launched["problems"] == []
+    assert all(row["inside"] for row in launched["checks"])
+    assert finished == {**finished, "decision": "finished", "returncode": 0}
+    home = _launched_home(area)
+    assert _child(area) == {"HOME": str(home), "CLAUDE_CONFIG_DIR": str(home / ".claude"), "delegated": False}
+    [transcript] = (home / ".claude" / "projects").rglob(f"{session_id}.jsonl")
+    entries = [json.loads(line) for line in transcript.read_text(encoding="utf-8").splitlines()]
+    assert [(entry["type"], entry["sessionId"], entry["message"]["content"]) for entry in entries] == [
+        ("user", session_id, "評価入力"),
+        ("assistant", session_id, "合成応答: 評価入力"),
+    ]
+    assert not any(_SYNTHETIC_SECRET in path.read_text(encoding="utf-8") for path in area.rglob("*") if path.is_file())
+
+    monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION")
+    session_review.record(
+        {
+            "session_id": control_id,
+            "hook_event_name": "SessionStart",
+            "transcript_path": str(_control_transcript(normal, control_id)),
+            "cwd": str(normal),
+        },
+        host="claude",
+    )
+    assert _pending_ids(monkeypatch, normal) == {control_id}
+    candidates = {target["session_id"] for target in run_skill_batch._targets(manual=True, attempted=set())}  # pylint: disable=protected-access
+    assert control_id in candidates and session_id not in candidates
+
+    assert _pending_ids(monkeypatch, home, home / ".local" / "state") == {session_id}
+    assert session_id in {target["session_id"] for target in run_skill_batch._targets(manual=True, attempted=set())}  # pylint: disable=protected-access
+
+
+def _control_transcript(home: pathlib.Path, session_id: str) -> pathlib.Path:
+    path = home / ".claude" / "projects" / "control" / f"{session_id}.jsonl"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("{}\n", encoding="utf-8")
+    return path
+
+
+def test_prepared_home_with_history_linked_outside_is_not_used(normal: pathlib.Path, area: pathlib.Path, monkeypatch) -> None:
+    session_id = uuid.uuid4().hex
+    prepared = area / "home"
+    outside = normal / "outside-history"
+    outside.mkdir()
+    sibling = area / "sibling"
+    sibling.mkdir()
+    (sibling / f"{session_id}.jsonl").symlink_to(outside / f"{session_id}.jsonl")
+    projects = prepared / ".claude" / "projects"
+    projects.mkdir(parents=True)
+    (projects / re.sub(r"[^A-Za-z0-9]", "-", str((area / "work").resolve()))).symlink_to(sibling, target_is_directory=True)
+    monkeypatch.setenv("HOME", str(prepared))
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(prepared / ".claude"))
+
+    assert _launch(area, session_id=session_id) == 0
+
+    assert _launched_home(area) != prepared.resolve()
+    assert list(outside.iterdir()) == []
+    assert not (sibling / f"{session_id}.jsonl").exists()
+
+
+def test_settings_env_overriding_a_location_is_refused(normal: pathlib.Path, area: pathlib.Path, capsys) -> None:
+    settings = json.dumps({"env": {"XDG_STATE_HOME": str(area / "other-state")}})
+
+    assert _launch(area, session_id="x", extra=("--settings", settings)) == claude_eval_launch.EXIT_REFUSED
+
+    [record] = _evidence(area)
+    assert any("XDG_STATE_HOME" in problem and "上書き" in problem for problem in record["problems"])
+    assert not (area / "work" / "child-env.json").exists()
+    assert not (area / "other-state").exists() and not (normal / ".local").exists()
+    assert "同じ起動口で再照合する" in capsys.readouterr().err
+
+
+def test_plugin_dir_outside_is_refused(normal: pathlib.Path, area: pathlib.Path) -> None:
+    code = _launch(area, session_id="x", extra=("--plugin-dir", str(normal / "plugin")))
+
+    assert code == claude_eval_launch.EXIT_REFUSED
+    outside = {row["name"] for row in _evidence(area)[0]["checks"] if not row["inside"]}
+    assert outside == {f"--plugin-dir {normal / 'plugin'}"}
+
+
+def test_unreadable_settings_is_refused(normal: pathlib.Path, area: pathlib.Path) -> None:
+    del normal
+    (area / "work" / ".claude").mkdir()
+    (area / "work" / ".claude" / "settings.json").write_text("{", encoding="utf-8")
+
+    assert _launch(area, session_id="x") == claude_eval_launch.EXIT_REFUSED
+    assert any("JSONとして読めず" in problem for problem in _evidence(area)[0]["problems"])
+
+
+def test_each_launch_uses_a_new_home(normal: pathlib.Path, area: pathlib.Path) -> None:
+    del normal
+    assert _launch(area, session_id="a") == 0
+    assert _launch(area, session_id="b") == 0
+
+    homes = [row["resolved"] for record in _evidence(area) for row in record.get("checks", []) if row["name"] == "HOME"]
+    assert len(homes) == 2 and homes[0] != homes[1]
+
+
+def test_inline_settings_value_is_not_recorded(normal: pathlib.Path, area: pathlib.Path, capsys) -> None:
+    del normal
+    secret = "sk-ant-inline-" + uuid.uuid4().hex
+    settings = json.dumps({"env": {"ANTHROPIC_API_KEY": secret}})
+    refused_area = area / "refused"
+    (refused_area / "work").mkdir(parents=True)
+    redirect = json.dumps({"env": {"ANTHROPIC_API_KEY": secret, "XDG_STATE_HOME": "/"}})
+
+    assert _launch(area, session_id="ok", extra=("--settings", settings)) == 0
+    assert _launch(refused_area, session_id="ng", extra=(f"--settings={redirect}",)) == claude_eval_launch.EXIT_REFUSED
+
+    records = [*_evidence(area), *_evidence(refused_area)]
+    assert [record["decision"] for record in records] == ["launched", "finished", "refused"]
+    assert all(secret not in json.dumps(record, ensure_ascii=False) for record in records)
+    assert records[0]["argv"][-1] == records[1]["argv"][-1] == "<--settingsのインラインJSON。値は記録しない>"
+    assert records[1]["returncode"] == 0
+    assert secret not in capsys.readouterr().err

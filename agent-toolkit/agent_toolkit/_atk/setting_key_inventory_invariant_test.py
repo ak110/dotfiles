@@ -18,6 +18,14 @@ _SETTING_USES = {
     "claude_auto_reset": ("config_usageの手動リセット推奨", "登録在庫と対象枠を確認して手動操作の案内を出す"),
     "claude_payg_weekly_budget_usd": (_CONNECTION_CONSUMER, "Claudeの従量課金APIの週次上限予算を決める"),
     "codex_payg_weekly_budget_usd": (_CONNECTION_CONSUMER, "Codexの従量課金APIの週次上限予算を決める"),
+    "claude_payg_account": (
+        "config_resolution.payg_budget_statusとpayg_peersの合算",
+        "複数端末で同じClaudeの従量課金アカウントを使う時に週次上限を共有する",
+    ),
+    "codex_payg_account": (
+        "config_resolution.payg_budget_statusとpayg_peersの合算",
+        "複数端末で同じCodexの従量課金アカウントを使う時に週次上限を共有する",
+    ),
     "claude_worker_quota_guard": (
         "manager_start・config_usage・usage_routesのClaude週次ペース保護",
         "Claudeのリセット権を使う週にペース保護を一時的に切にして上限まで使い切る",
@@ -34,7 +42,7 @@ _SETTING_USES = {
     "claude_usage_limit_wait": ("config_usageのClaude使用量上限待機", "Claudeの上限待ちの時間枠を選ぶ"),
     "codex_usage_limit_wait": ("config_usageのCodex使用量上限待機", "Codexの上限待ちの時間枠を選ぶ"),
     "repositories": ("config_settings.resolve_configured_repositories", "巡回と選定の対象を構成する"),
-    "progress_report_minutes": ("loop.effects.report_interval", "常駐スケジューラーが進捗報告を組む間隔を決める"),
+    "progress_report_minutes": ("progress_report._settings", "進捗報告を送る間隔を決める"),
     "progress_report_argv": ("progress_report.send_report", "この端末の報告先へ送るコマンドと引数を選ぶ"),
     "session_review_auto_start": ("run_skill_batchのセッションレビュー起動", "個別の振り返りを自動起動するか決める"),
     "weekly_meta_auto_start": ("weekly_scheduleのmeta起動判定", "週次のメタレビューに資源を使うか決める"),
@@ -44,6 +52,10 @@ _SETTING_USES = {
     "weekly_research_x_api": ("research_sourcesのX取得判定", "料金の掛かるX APIの利用を明示する"),
     "agents_concurrency": ("_agents_server.admission.configured_limit", "ホストの利用可能な資源に同時稼働数を合わせる"),
     "dotfiles_mode": ("_common.dotfiles_modeとpost_apply", "端末の用途に応じて導入範囲を変える"),
+    "process_loop_service": (
+        "loop.serviceのsystemdユーザーサービス",
+        "この端末でprocess-loopを常駐させ、再起動後も自動で起動する",
+    ),
     "serve_host": ("serve.configとserve.commandの待受設定", "アクセスを許す待受アドレスを決める"),
     "serve_installed": ("serve.cliのversions", "未導入のホストではatk serveの版の照合を省く"),
     "serve_port": ("serve.configとserve.commandの待受設定", "同じホストの起動済みサービスとポートを分ける"),

@@ -107,20 +107,6 @@ class AppServerManager(
 
         return engine_availability.unavailable_reason(session, other_reason=model_rejected)
 
-    @staticmethod
-    def excludes_with_recorded_reason(reason: str) -> bool:
-        if reason.partition(":")[0] in {
-            "exploreSandboxNamespaceDenied",
-            "exploreSandboxRpcError",
-            "exploreSandboxTimeout",
-            "exploreSandboxInitializationFailed",
-            "exploreSandboxProbeFailed",
-            "exploreSandboxInvalidResponse",
-            "exploreSandboxCommandFailed",
-        }:
-            return False
-        return reason != "usageLimitExceeded" or not codex_providers.has_provider_configuration()
-
     def __init__(
         self,
         sessions: dict[str, SessionState] | None = None,

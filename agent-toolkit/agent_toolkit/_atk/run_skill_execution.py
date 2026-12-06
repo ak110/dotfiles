@@ -5,7 +5,6 @@ import contextlib
 import dataclasses
 import functools
 import json
-import os
 import pathlib
 import subprocess
 import typing
@@ -21,6 +20,7 @@ from agent_toolkit._common import automated_prompt as _automated_prompt
 from agent_toolkit._common import claude_connection as _claude_settings
 from agent_toolkit._common import claude_usage_limit as _claude_usage_limit
 from agent_toolkit._common import codex_usage_limit as _codex_usage_limit
+from agent_toolkit._common import display_time as _display_time
 from agent_toolkit._common import host_homes as _host_homes
 from agent_toolkit._common import mcp_environment, recorded_process, session_review, skill_modes, weekly_work
 from agent_toolkit._common import process_tree as _process_tree
@@ -48,6 +48,10 @@ _PATH_ACTION = (
 )
 
 
+StartObserver = typing.Callable[[str, dict[str, typing.Any]], None]
+"""`args.observe_start`の型。事象は`usage_limit_wait`、`launched`、`resumed`。  pyfltr: allow-comment"""
+
+
 def _resume_prompt(*, batch: bool, batch_run_id: str | None) -> str:
     task = _RESUME_TASK
     if batch:
@@ -64,11 +68,6 @@ def _resume_prompt(*, batch: bool, batch_run_id: str | None) -> str:
     )
 
 
-_JUDGMENT_PLAYBOOK = pathlib.Path(__file__).resolve().parents[2] / "skills" / "process-loop" / "SKILL.md"
-JUDGMENT_LAUNCHER = pathlib.Path(__file__).resolve().parents[2] / "scripts" / ("atk.cmd" if os.name == "nt" else "atk")
-"""判断の結果を提出するatk。PATH上のatkは別版のことがあるので、同じ配布物のものを使う。  pyfltr: allow-comment"""
-
-
 def build_goal(skill: str, skill_args: str | None, *, launch: str | None = None) -> str:
     """起動したセッション自身が担当するスキルとモードの工程の完遂と、その始め方を目的にする。
 
@@ -83,14 +82,6 @@ def build_goal(skill: str, skill_args: str | None, *, launch: str | None = None)
     起動単位の名前（ロック、ログ、報告用UWIの`scope`）は`skill`のまま保ち、スキルの実在に依存させない。
     """
     scope = skill_modes.invocation_scope(skill, skill_args)
-    if (judgment := skill_modes.process_loop_judgment(skill, skill_args)) is not None:
-        kind, judgment_id = judgment
-        return (
-            f"このセッションは常駐スケジューラーの判断`{judgment_id}`（{kind}）を担当する。"
-            f"`{_JUDGMENT_PLAYBOOK}`を全文読んで従い、結果を"
-            f"`{JUDGMENT_LAUNCHER} wi process-loop decision-submit --judgment {judgment_id}`で返して終える"
-            "（報告用UWIは保存しない。PATH上の`atk`は別版のことがあるので、提出とその--help・--schemaにはこのコマンドを使う）。"
-        )
     if launch is not None:
         return f"このセッションが担当する作業`{scope}`の工程を完遂する（起動元が終了後に行う検収と確定は含まない）。{launch}"
     if (name := skill_modes.entry_work(skill)) is not None:
@@ -153,18 +144,28 @@ def run_locked(
         env[session_review.TARGET_ENV] = args.target_repo
     if manifest := getattr(args, "batch_manifest", None):
         env[session_review.BATCH_ENV] = manifest
-    env.pop(skill_modes.PROCESS_LOOP_JUDGMENT_ENV, None)
-    env.pop(skill_modes.PROCESS_LOOP_LAUNCH_ENV, None)
-    if judgment_id := getattr(args, "judgment_id", None):
-        env[skill_modes.PROCESS_LOOP_JUDGMENT_ENV] = judgment_id
     env.pop(session_review.WEEKLY_SLOT_ENV, None)
     slot = getattr(args, "weekly_slot", None)
     if slot:
         env[session_review.WEEKLY_SLOT_ENV] = slot
     log_line(log, f"実行識別子: {run_id}")
 
+    observe_start: StartObserver | None = getattr(args, "observe_start", None)
+
     def record_wait(candidate: str, usage_limit: _orchestrator.UsageLimitState, delay: float) -> None:
         log_line(log, f"利用上限の解除待ち: {candidate} {usage_limit.describe()}（{int(delay)}秒）")
+        if observe_start is not None:
+            observe_start(
+                "usage_limit_wait",
+                {
+                    "candidate": candidate,
+                    "limit_type": usage_limit.limit_type,
+                    "resets_at": _display_time.format_display_time(usage_limit.resets_at),
+                    "wait_seconds": int(delay),
+                    "detail": usage_limit.describe(),
+                    "log_path": str(log_path.resolve()),
+                },
+            )
 
     def notify(message: str, next_action: str | None) -> None:
         # 標準出力は成功行1行だけとし、cronが標準出力を捨てても失敗時だけ通知が届くよう、判定の経過はログへ書く。
@@ -199,6 +200,8 @@ def run_locked(
             return error.returncode or 1
     candidate = f"{orchestrator}:{model}/{effort}"
     log_line(log, f"採用した候補: {candidate}")
+    if observe_start is not None:
+        observe_start("launched", {"candidate": candidate, "log_path": str(log_path.resolve())})
     batch_run_id = run_id if manifest else None
     goal = _automated_prompt.wrap(
         build_goal(args.skill, args.args, launch=getattr(args, "launch", None)),
@@ -415,7 +418,6 @@ def run_locked(
                 executor=executor,
                 allow_connection_switch=allow_connection_switch,
                 **({"isolated_private_notes": notes} if notes is not None else {}),
-                **({"judgment_id": judgment_id} if judgment_id else {}),
             )
             if observation is not None:
                 with contextlib.suppress(OSError, ValueError, RuntimeError, subprocess.SubprocessError):
@@ -486,6 +488,8 @@ def run_locked(
             delay = usage_limit.delay_seconds(clock.time())
             record_wait(candidate, usage_limit, delay)
             clock.sleep(delay)
+        if observe_start is not None:
+            observe_start("resumed", {"candidate": candidate, "log_path": str(log_path.resolve())})
         if orchestrator == "claude":
             assert session_id is not None
             argv = [

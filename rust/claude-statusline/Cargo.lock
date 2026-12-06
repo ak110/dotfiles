@@ -52,7 +52,7 @@ dependencies = [
 
 [[package]]
 name = "claude-statusline"
-version = "0.12.6"
+version = "0.12.7"
 dependencies = [
  "chrono",
  "serde_json",

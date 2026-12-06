@@ -16,6 +16,7 @@ from agent_toolkit._atk.wi import cli_input as _wi_cli_input
 from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import user_comment as _user_comment
+from agent_toolkit._atk.wi import uwi_body as _uwi_body
 from agent_toolkit._atk.wi.add_reports import (
     print_deferral_candidates,
     print_draft_openings,
@@ -251,8 +252,10 @@ def _cmd_add(
                 agent_cli=is_agent_environment(),
             )
             item_branches, resolved_branch = add.resolve_item_branches(parsed_messages, normalized_target_repo, target_branch)
-            if args.type == WI_TYPE_UWI and args.question_type == QUESTION_TYPE_REPORT:
+            if args.type == WI_TYPE_UWI:
                 for frontmatter, body in parsed_messages:
+                    if not _uwi_body.is_report_entry(body, question_type=args.question_type, metadata=frontmatter):
+                        continue
                     raw_repo = frontmatter.get("target_repo")
                     item_repo = resolve_repo_id_or_raise(raw_repo) if isinstance(raw_repo, str) else normalized_target_repo
                     validate_retrospective_report(

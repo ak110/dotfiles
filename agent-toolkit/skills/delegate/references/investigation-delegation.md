@@ -32,7 +32,7 @@
 
 <!-- input-contract:defect-investigation:end -->
 
-見つけた既存の不具合をAWIにせず元のコンテキストで直す時に、調査だけを分けて使う（AWIにする不具合は`agent-toolkit:delegate/roles/add-wi.parent.md`）。
+見つけた既存の不具合を元のコンテキストで直す時に、調査だけを分けて使う（先送り条件に当たりAWIにする不具合は`agent-toolkit:delegate/roles/add-wi.parent.md`）。
 
 ### 起動方法
 

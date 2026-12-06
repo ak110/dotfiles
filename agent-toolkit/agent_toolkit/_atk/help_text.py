@@ -94,8 +94,8 @@ HELP: dict[str, dict[str, str]] = {
     **ATTACHMENT_HELP,
     "atk serve": {
         "summary": "WI・処理対象WI一覧・セッションのWebサーバーを起動しログを表示する",
-        "description": "WI・処理対象WI一覧・セッションのWebサーバーを起動しログを表示する。\n\n目的: ワークアイテム、処理対象WI一覧、セッションをブラウザーから扱うWebサーバーを起動し、運用ログを参照する。\n利用場面: ユーザーがAWIの投入、編集、採否、処理対象WI一覧とセッションの閲覧をブラウザーで行うとき、または障害を調査するとき。\n対象と出力: 通常は指定したホストとポートで待機し、private-notesを読み書きする。`logs`はuser serviceのjournal直近100行を表示し、`--follow`では追従する。\n前提: 待受のホストとポートは、オプション、環境変数`AGENT_TOOLKIT_SERVE_HOST`と`AGENT_TOOLKIT_SERVE_PORT`、`atk config`の`serve_host`・`serve_port`の順に解決する。参照元も`atk config`の`serve_*`キーで指定する。ログ表示にはjournalctlが必要である。\n復元・後始末: 停止はそのプロセスの終了で行う。ブラウザーから行った変更はprivate-notesへcommitする。",
-        "epilog": "実行例:\n\n  atk serve --port=28766\n  atk serve logs --follow",
+        "description": "WI・処理対象WI一覧・セッションのWebサーバーを起動しログを表示する。\n\n目的: ワークアイテム、処理対象WI一覧、セッションをブラウザーから扱うWebサーバーを起動し、運用ログを参照する。\n利用場面: ユーザーがAWIの投入、編集、採否、処理対象WI一覧とセッションの閲覧をブラウザーで行うとき、または障害を調査するとき。\n対象と出力: 通常は指定したホストとポートで待機し、private-notesを読み書きする。`logs`はuser serviceのjournal直近100行を表示し、`--follow`では追従する。`notify`は`--title`の題名と`--url`の画面のパス（`/process-loop`など`/`で始まる）をWeb Pushで購読済みの全端末へ送り、送れた端末の数を表示する。題名はロック画面に出るため詳細を入れない。\n前提: 待受のホストとポートは、オプション、環境変数`AGENT_TOOLKIT_SERVE_HOST`と`AGENT_TOOLKIT_SERVE_PORT`、`atk config`の`serve_host`・`serve_port`の順に解決する。参照元も`atk config`の`serve_*`キーで指定する。ログ表示にはjournalctlが必要である。\n復元・後始末: 停止はそのプロセスの終了で行う。ブラウザーから行った変更はprivate-notesへcommitする。",
+        "epilog": "実行例:\n\n  atk serve --port=28766\n  atk serve logs --follow\n  atk serve notify --title 統括から確認がある --url /process-loop",
     },
     "atk config": {
         "summary": "XDG関連パスとモデル設定を確認・変更する",
@@ -124,7 +124,7 @@ HELP: dict[str, dict[str, str]] = {
     },
     "atk config set": {
         "summary": "変更可能な設定値を更新する",
-        "description": "変更可能な設定値を更新する。\n\n目的: 変更できる設定値を更新して設定ファイルへ保存する。\n利用場面: 8工程のモデル候補・推論の深さ、agents_serverのCodexの速度、Claude・Codexの接続認証・従量課金週次予算・Code Mode・Claude週次ペース保護、`atk serve`の待受と接続先を切り替えるとき。\n対象と出力: 工程別モデル・Code Mode・Codexの速度などの共有キーはprivate-notesの`atk-config.json`へ保存する。private-notesが無い場合とホスト固有キー（接続先・資格情報・従量課金の週次予算、`claude_worker_quota_guard`、`serve_port`など）は`config.json`へ保存する。指定値が実効値にならない場合は優先元を示して終了2で返す。ホストだけ一時的に変えるには`atk config temporary`を使う。\n前提: KEYは変更できるキー。接続順は役割別の固定規約とする。全工程（委譲先と`orchestrate_model`）は1巡目に全候補のサブスクリプション（Claude委譲先は`credits,subscription`、agyは自身の認証）を試し、どの候補も起動できない時だけ2巡目で予算内の`payg`を使う。Codexはクレジットの接続を使わない。従量課金の許可と週次上限はClaude用の`claude_payg_weekly_budget_usd`とCodex用の`codex_payg_weekly_budget_usd`（どちらも初期値`0`、数値USD、または`unlimited`。それぞれの製品の今週の使用額だけと比べる）で制御する。`claude_worker_quota_guard`（初期値`true`、端末ごとの設定）はClaudeの週次枠の見込み使用率が90%を超えた時にClaudeのサブスクリプション委譲の新規起動を止めるかを制御する。`claude_code_mode`（初期値`true`）は対話Claude CodeのCode Modeを制御する。`codex_payg_provider`はCodexの`config.toml`に定義したprovider ID 1つ（`openai`も可）を受理し、初期値は空。切替の規則と条件ごとの設定例はガイドに示す（URLは末尾を参照）。`claude_usage_limit_wait`と`codex_usage_limit_wait`は各engineの利用上限で解除を待つ方針であり、never（待たない）、five-hour（5時間上限だけ待つ）、always（全ての利用上限で待つ）を受理する。両方の初期値はfive-hour。`codex_fast_mode`は`auto`・`true`・`false`を受理する。各工程の`*_model`は`<claude|codex|agy>:<model>[/<effort>]`または`opencode:<provider>/<model>[@<effort>]`をASCIIカンマで区切る。effort省略時はmedium。`orchestrate_model`はopencodeを受理しない。Codexの`astra`・`sol`・`terra`・`luna`は起動時に同系列の最新バージョンへ解決し、バージョン付き完全IDは固定する。`serve_host`は待受ホスト、`serve_port`は1〜65535の待受ポート（初期値はLinux等28766、Windows28876）、`remote_hosts`はSSH接続先名のJSON文字列配列を受理し、`atk serve`の次回起動から反映する。\n復元・後始末: 元の値へ戻す場合は同じコマンドで以前の値を設定する。Codexのprovider IDは空文字列を設定して解除する。",
+        "description": "変更可能な設定値を更新する。\n\n目的: 変更できる設定値を更新して設定ファイルへ保存する。\n利用場面: 8工程のモデル候補・推論の深さ、agents_serverのCodexの速度、Claude・Codexの接続認証・従量課金週次予算・Code Mode・Claude週次ペース保護、`atk serve`の待受と接続先を切り替えるとき。\n対象と出力: 工程別モデル・Code Mode・Codexの速度などの共有キーはprivate-notesの`atk-config.json`へ保存する。private-notesが無い場合とホスト固有キー（接続先・資格情報・従量課金の週次予算、`claude_worker_quota_guard`、`serve_port`など）は`config.json`へ保存する。指定値が実効値にならない場合は優先元を示して終了2で返す。ホストだけ一時的に変えるには`atk config temporary`を使う。\n前提: KEYは変更できるキー。接続順は役割別の固定規約とする。全工程（委譲先と`orchestrate_model`）は1巡目に全候補のサブスクリプション（Claude委譲先は`credits,subscription`、agyは自身の認証）を試し、どの候補も起動できない時だけ2巡目で予算内の`payg`を使う。Codexはクレジットの接続を使わない。従量課金の許可と週次上限はClaude用の`claude_payg_weekly_budget_usd`とCodex用の`codex_payg_weekly_budget_usd`（どちらも初期値`0`、数値USD、または`unlimited`。それぞれの製品の今週の使用額だけと比べる）で制御する。`claude_worker_quota_guard`（初期値`true`、端末ごとの設定）はClaudeの週次枠か5時間枠の見込み使用率が90%を超えた時にClaudeのサブスクリプション接続による新規起動を止めるかを制御する（工程別設定の他の候補と予算内の従量課金による起動は止めない）。`claude_code_mode`（初期値`true`）は対話Claude CodeのCode Modeを制御する。`codex_payg_provider`はCodexの`config.toml`に定義したprovider ID 1つ（`openai`も可）を受理し、初期値は空。切替の規則と条件ごとの設定例はガイドに示す（URLは末尾を参照）。`claude_usage_limit_wait`と`codex_usage_limit_wait`は各engineの利用上限で解除を待つ方針であり、never（待たない）、five-hour（5時間上限だけ待つ）、always（全ての利用上限で待つ）を受理する。両方の初期値はfive-hour。`codex_fast_mode`は`auto`・`true`・`false`を受理する。各工程の`*_model`は`<claude|codex|agy>:<model>[/<effort>]`または`opencode:<provider>/<model>[@<effort>]`をASCIIカンマで区切る。effort省略時はmedium。`orchestrate_model`はopencodeを受理しない。Codexの`astra`・`sol`・`terra`・`luna`は起動時に同系列の最新バージョンへ解決し、バージョン付き完全IDは固定する。`serve_host`は待受ホスト、`serve_port`は1〜65535の待受ポート（初期値はLinux等28766、Windows28876）、`remote_hosts`はSSH接続先名のJSON文字列配列を受理し、`atk serve`の次回起動から反映する。\n復元・後始末: 元の値へ戻す場合は同じコマンドで以前の値を設定する。Codexのprovider IDは空文字列を設定して解除する。",
         "epilog": "実行例:\n\n  atk config set execute_model codex:sol/high,claude:opus[1m]/medium\n  atk config set codex_payg_weekly_budget_usd 30\n  atk config set claude_code_mode false\n\n"
         + CONNECTION_GUIDE_NOTICE,
     },
@@ -182,7 +182,7 @@ HELP: dict[str, dict[str, str]] = {
     "atk agents": {
         "summary": "委譲sessionの待機・通知・一覧・詳細・記録表示を行う",
         "description": "委譲sessionの待機・通知・一覧・詳細・記録表示を行う。\n\n目的: `agents_server`が保持する委譲sessionをCLIから待機、通知または診断する。\n利用場面: バックグラウンドタスクでの終了待機、委譲元への即時通知、保持中sessionの調査を行うとき。\n対象と出力: `wait`は結果を受領する正式な手段、`notify`は実行中通知、`list`と`show`は共有状態ファイルの診断の手段として動作する。\n前提: `wait`と`notify`は対象sessionと同じルートセッションで実行する。直接端末の`list`は有効な全ルートを統合し、`show`はsession IDが一意な場合に所有ルートを解決する。\n復元・後始末: `wait`が回収した結果ファイルと通知ファイルは削除される。追加の結果受領操作は不要である。",
-        "epilog": "実行例:\n\n  atk agents wait\n  atk agents list\n  atk agents show <session_id>\n  atk agents logs <session_id> --follow",
+        "epilog": "実行例:\n\n  atk agents wait\n  atk agents list\n  atk agents show <session_id>\n  atk agents logs <session_id> --follow\n  atk run-script cost-metrics -- --only mcp --since YYYY-MM-DD  # MCPの件数・結果（invalid_inputなど）・所要（p95_msなど）",
     },
     "atk agents wait": {
         "summary": "委譲先sessionの終了時の結果と実行中通知を待って回収できた全件を出力する",
@@ -201,7 +201,7 @@ HELP: dict[str, dict[str, str]] = {
     },
     "atk agents start-submit": {
         "summary": "MCPツールstart_submitと同じ操作で、要求IDを付けた起動を1回だけ受け付けさせる",
-        "description": "MCPツールstart_submitと同じ操作で、要求IDを付けた起動を1回だけ受け付けさせる。\n\n目的: 起動の応答を失っても同じ担当を二重に起動せず、同じ要求の記録から起動した担当を特定できるようにする。\n利用場面: 常駐スケジューラーなど、再起動や再試行をまたいで同じ起動を照会する呼出元が担当を起動するとき。\n対象と出力: 引数のJSONオブジェクト（request_idとstartと同じarguments）をMCPツール`start_submit`へそのまま渡し、受付の記録（request_status）を標準出力へ書く。起動の完了は待たない。結果がエラーなら終了コード1を返す。\n前提: 引数の定義は`--schema`で確かめる。request_idは呼出元が起動前に決めて保持するUUID v4で、記録は呼出元の会話ごとに持つ。\n復元・後始末: 応答を失った時は別のIDで起動し直さず、`atk agents start-status`で同じIDを照会する。",
+        "description": "MCPツールstart_submitと同じ操作で、要求IDを付けた起動を1回だけ受け付けさせる。\n\n目的: 起動の応答を失っても同じ担当を二重に起動せず、同じ要求の記録から起動した担当を特定できるようにする。\n利用場面: process-loopの監督など、再起動や再試行をまたいで同じ起動を照会する呼出元が担当を起動するとき。\n対象と出力: 引数のJSONオブジェクト（request_idとstartと同じarguments）をMCPツール`start_submit`へそのまま渡し、受付の記録（request_status）を標準出力へ書く。起動の完了は待たない。結果がエラーなら終了コード1を返す。\n前提: 引数の定義は`--schema`で確かめる。request_idは呼出元が起動前に決めて保持するUUID v4で、記録は呼出元の会話ごとに持つ。\n復元・後始末: 応答を失った時は別のIDで起動し直さず、`atk agents start-status`で同じIDを照会する。",
         "epilog": "実行例:\n\n  atk agents start-submit --schema\n  atk agents start-submit --arguments-file /abs/submit.json",
     },
     "atk agents start-status": {
@@ -275,7 +275,7 @@ HELP: dict[str, dict[str, str]] = {
     },
     "atk trial-worktree": {
         "summary": "試行用worktreeを所有者と処分条件の登録付きで作成・回収する",
-        "description": "試行用worktreeを所有者と処分条件の登録付きで作成・回収する。\n\n目的: レビュー・検証・測定・評価のために一時的に作るworktreeと専用ブランチを、作成時に所有者と処分条件へ対応付け、使い終えたら回収する。\n利用場面: 対象worktreeを変えずに別のHEADで検証・測定するとき。レーン本体（atk lane create）、隔離実装、ユーザーが任意に作るworktreeには使わない。\n対象と出力: createはmanaged-temp内に作成し、id・path・refをJSONで返す。finishは処分の可否を照合してGitで除去し、path・removed・reasonをJSONで返す。登録は状態rootの.sweep/trial-worktrees/へ置く。\n前提: 所有者は祖先の対話CLI本体（取得できなければ--owner-pid）。無視対象のファイルは試行の生成物として捨て、追跡ファイルの変更・未追跡ファイル・合成コミットは--discardを指定した時だけ捨てる。\n復元・後始末: 所有者の終了や中断で残った試行は、managed-tempの日次掃引とatk lane deleteが同じ判定で再試行する。--holdの試行は所有者の終了後もfinish --consumedまで保持する。Gitのロック、稼働中の利用、記録後の変更、別のworktreeやrefからの参照がある試行は保持する。",
+        "description": "試行用worktreeを所有者と処分条件の登録付きで作成・回収する。\n\n目的: レビュー・検証・測定・評価のために一時的に作るworktreeと専用ブランチを、作成時に所有者と処分条件へ対応付け、使い終えたら回収する。\n利用場面: 対象worktreeを変えずに別のHEADで検証・測定するとき、レーン内の群に分けて実装するとき。レーン本体（atk lane create）、レーン外の隔離実装、ユーザーが任意に作るworktreeには使わない。\n対象と出力: createはmanaged-temp内に作成し、id・path・refをJSONで返す。finishは処分の可否を照合してGitで除去し、path・removed・reasonをJSONで返す。登録は状態rootの.sweep/trial-worktrees/へ置く。\n前提: 所有者は祖先の対話CLI本体（取得できなければ--owner-pid）。無視対象のファイルは試行の生成物として捨て、追跡ファイルの変更・未追跡ファイル・合成コミットは--discardを指定した時だけ捨てる。\n復元・後始末: 所有者の終了や中断で残った試行は、managed-tempの日次掃引とatk lane deleteが同じ判定で再試行する。--holdの試行は所有者の終了後もfinish --consumedまで保持する。Gitのロック、稼働中の利用、記録後の変更、別のworktreeやrefからの参照がある試行は保持する。",
         "epilog": "実行例:\n\n  atk trial-worktree create <managed-temp内の絶対パス> --repo <元のworktree> --base <完全OID>\n  atk trial-worktree finish <id> --expected-path <作成先の絶対パス>\n  atk trial-worktree finish <id> --discard --expected-path <作成先の絶対パス>",
     },
     "atk trial-worktree create": {
@@ -355,7 +355,9 @@ HELP["atk wi add"]["description"] += (
     "\nfrontmatter: UWIのtype・scope・question_type・choicesは引数と同値なら受理し、不一致は保存前に拒否する。"
     "cooldown_untilなどの予約キーは本文で指定できない。廃止済みのキー（confirmationなど）は通常投入時に保存しない。"
     "--batchによる移行・復元では原文を保持する。"
-    "run-skillの実行中（AGENT_TOOLKIT_RUN_SKILL_IDがある）に`source: run-skill`の`--question-type report`を新しく保存する時、"
+    "作業完了報告は`--question-type post-approval`で表題（H1）を`# 報告:`で始め、inboxへ回答待ちとして保存する。"
+    "報告には質問の根拠（判断材料の2行）を求めない。`--question-type report`は回答を求めない通知で、adoptedで保存する。"
+    "run-skillの実行中（AGENT_TOOLKIT_RUN_SKILL_IDがある）に`source: run-skill`の作業完了報告を新しく保存する時、"
     "本文にrun_skill_reportが無ければ`run_skill_report: true`を補い、成功出力に示す。本文の明示値は優先する。"
     "scopeは補わないので、起動時と同じ範囲を指定する。"
     "\n保留での保存: --holdはAWIをholdへ保存し、inboxを経ずに自動処理の対象から外す。"

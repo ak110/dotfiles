@@ -28,8 +28,7 @@ dependencies = [
     "platformdirs>=4.0",
     "psutil>=6",
     "pydantic>=2",
-    # 新しく公開したpyfltrのバージョンの検証記録を両入口で検収するまで、launch.pyと同じ互換バージョンを使う。
-    "pyfltr==3.34.3",
+    "pyfltr>=3.34.3",
     "pygments",
     "pytilpack[quart]>=1.54.1",
     "pywebpush>=2.5.0",
@@ -101,7 +100,7 @@ dev = [
     "hypothesis>=6.168.3",
     "jsonschema>=4.26",
     "playwright>=1.61.0",
-    "pyfltr[python]==3.34.3",
+    "pyfltr[python]>=3.34.3",
     "pytest-asyncio>=1.0",
     "pytest-timeout>=2",
     "pytest-xdist>=3.8.0",
@@ -289,7 +288,7 @@ path = "uv"
 args = ["run", "--frozen", "python", "scripts/check_file_lines.py", "--"]
 targets = ["*"]
 # 診断として解析し、CIの注釈（scripts/ci_annotations.py）へファイルと行を渡す。
-error-pattern = '^(?P<file>.+?):(?P<line>\d+): (?P<severity>error): (?P<message>.+)$'
+error-pattern = '^(?P<file>.+?):(?P<line>\d+): (?P<severity>error|warning): (?P<message>.+)$'
 # 設定の変更によって全追跡ファイルを調べるため、統合前の検証で実行する。
 fast = false
 

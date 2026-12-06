@@ -6,7 +6,8 @@ import pathlib
 
 import pytest
 
-from agent_toolkit._common import completion_exit, session_state
+from agent_toolkit._agents_server import delegation_ownership
+from agent_toolkit._common import completion_exit, session_registry, session_state, state_paths
 from agent_toolkit._common.send_to_user import COMPLETION_ENDING
 from agent_toolkit._hooks import agents_server_session_advisor, clock_claims, notice, stop
 from agent_toolkit._hooks import background_tasks as _background_tasks
@@ -137,6 +138,68 @@ def test_stop_bell_waits_for_transcript_async_work(tmp_path: pathlib.Path) -> No
         ],
     )
     assert not stop.evaluate(json.dumps({"session_id": "bell-async", "transcript_path": str(transcript)}))
+
+
+def _publish_delegation(session_id: str, launcher: str, state: session_registry.PublicationState) -> None:
+    session_registry.publish(session_id, state=state, engine="claude", launcher_session_id=launcher)
+
+
+@pytest.mark.usefixtures("bell_ready")
+def test_stop_bell_waits_for_session_crons() -> None:
+    payload = {"session_id": "bell-cron", "session_crons": [{"id": "cron-1"}]}
+    assert not stop.evaluate(json.dumps(payload))
+
+    payload["session_crons"] = []
+    assert stop.evaluate(json.dumps(payload)) == {"terminalSequence": "\a"}
+
+
+@pytest.mark.usefixtures("bell_ready")
+@pytest.mark.parametrize(
+    ("child", "launcher", "transfer_to", "rings"),
+    [
+        ("own-child", "bell-owner", None, False),
+        ("incoming-child", "previous-owner", "bell-owner", False),
+        ("outgoing-child", "bell-owner", "other-owner", True),
+        ("unrelated-child", "other-owner", None, True),
+    ],
+    ids=["own", "incoming", "outgoing", "unrelated"],
+)
+def test_stop_bell_follows_running_owned_delegations(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, child: str, launcher: str, transfer_to: str | None, rings: bool
+) -> None:
+    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path / "state")
+    _publish_delegation(child, launcher, session_registry.PublicationState.PENDING_RUNNING)
+    if transfer_to is not None:
+        assert delegation_ownership.move(child, previous=launcher, successor=transfer_to, source=(launcher, f"{launcher}.json"))
+    payload = json.dumps({"session_id": "bell-owner"})
+    assert stop.evaluate(payload) == ({"terminalSequence": "\a"} if rings else {})
+
+    _publish_delegation(child, launcher, session_registry.PublicationState.RESULT_COMPLETED)
+    assert stop.evaluate(payload) == {"terminalSequence": "\a"}
+
+
+@pytest.mark.usefixtures("bell_ready")
+@pytest.mark.parametrize("failure", ["directory", "record"])
+def test_stop_bell_stays_silent_when_delegations_are_unreadable(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, failure: str
+) -> None:
+    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path / "state")
+    if failure == "directory":
+
+        def fail(**_kwargs: object) -> dict[str, list[str]]:
+            raise OSError("登録簿を読めない")
+
+        monkeypatch.setattr(session_registry, "delegation_children", fail)
+        expected = "登録簿を読めない"
+    else:
+        _publish_delegation("broken-child", "bell-unreadable", session_registry.PublicationState.PENDING_RUNNING)
+        record = session_registry.registry_directory() / "broken-child.json"
+        record.write_text(json.dumps({**json.loads(record.read_text(encoding="utf-8")), "version": 0}), encoding="utf-8")
+        expected = "委譲先broken-childの登録を読めない"
+    assert not stop.evaluate(json.dumps({"session_id": "bell-unreadable"}))
+    log = (tmp_path / "claude-agent-toolkit-stop-bell-unreadable.log").read_text(encoding="utf-8")
+    assert "stop_bell_error" in log
+    assert expected in log
 
 
 def test_suppressed_notifications_do_not_emit_empty_context(monkeypatch: pytest.MonkeyPatch) -> None:

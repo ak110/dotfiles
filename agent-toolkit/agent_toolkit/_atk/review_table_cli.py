@@ -13,12 +13,14 @@ from agent_toolkit._atk.review_table import (
     init,
     recheck,
     record_decision,
-    require_repair_decisions,
     respond,
     show,
     validate,
 )
-from agent_toolkit._atk.review_table_format import (
+from agent_toolkit._common import next_action as _next_action
+from agent_toolkit._plan import bundle_kinds as _bundle_kinds
+from agent_toolkit._plan import locations as _plan_locations
+from agent_toolkit._review.review_table_format import (
     _COLUMN_COUNT,
     _TRACK_INPUT_VALUES,
     _TRACK_READ_VALUES,
@@ -31,9 +33,7 @@ from agent_toolkit._atk.review_table_format import (
     _row_position,
     mark_issue,
 )
-from agent_toolkit._common import next_action as _next_action
-from agent_toolkit._plan import bundle_kinds as _bundle_kinds
-from agent_toolkit._plan import locations as _plan_locations
+from agent_toolkit._review.table_inputs import require_repair_decisions
 
 _ActionableError = _next_action.ActionableError
 

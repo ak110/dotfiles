@@ -74,7 +74,6 @@ record = {{
         "AGENT_TOOLKIT_DELEGATED_SESSION",
         "AGENT_TOOLKIT_RESTART_SPEC",
         "AGENT_TOOLKIT_RUN_SKILL_ID",
-        "AGENT_TOOLKIT_LOOP_JUDGMENT",
         "AGENT_TOOLKIT_SESSION_REVIEW_BATCH",
         "AGENT_TOOLKIT_SESSION_START_INPUT",
         "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS",
@@ -113,18 +112,6 @@ if probe:
         sys.exit(1)
     print(json.dumps({{"type": "result", "is_error": False}}))
     sys.exit(0)
-if os.environ.get("FAKE_JUDGMENT_RESULT") and os.environ.get("AGENT_TOOLKIT_LOOP_JUDGMENT"):
-    # 判断担当と同じ公開CLIで、形を確かめてから結果を返す。  # pyfltr: allow-comment
-    submit = [sys.executable, "-m", "agent_toolkit.atk", "wi", "process-loop", "decision-submit",
-              "--judgment", os.environ["AGENT_TOOLKIT_LOOP_JUDGMENT"]]
-    for extra, stdin in ((["--schema"], None), (["--file", "-"], os.environ["FAKE_JUDGMENT_RESULT"])):
-        done = subprocess.run([*submit, *extra], input=stdin, capture_output=True, text=True, encoding="utf-8")
-        submits = record_dir.parent / "judgment-submits"
-        submits.mkdir(exist_ok=True)
-        (submits / f"{{time.time_ns()}}.json").write_text(
-            json.dumps({{"argv": extra, "returncode": done.returncode, "stdout": done.stdout, "stderr": done.stderr}}),
-            encoding="utf-8",
-        )
 if os.environ.get("FAKE_RECORD_THREAD") and name == "codex":
     print(json.dumps({{"type": "thread.started", "thread_id": "01234567-89ab-cdef-0123-456789abcdef"}}), flush=True)
 def stop_for_connection_limit():

@@ -44,7 +44,10 @@ namespace = service_transport.namespace(runtime_environment.CallerContext(os.env
 assert namespace.is_relative_to(pathlib.Path(os.environ["XDG_STATE_HOME"]))
 assert "-isolated-" in namespace.name
 body = record.work_dir / "report.md"
-body.write_text("---\nrun_skill_report: true\n---\n# 報告: 合成の完了報告\n", encoding="utf-8")
+body.write_text(
+    "---\nrun_skill_report: true\n---\n# 報告: 合成の完了報告\n\n合成の作業結果について、この対応で問題ありませんか？\n",
+    encoding="utf-8",
+)
 fault = os.environ.get("OBSERVATION_FAULT")
 if fault == "no-env":
     del os.environ["AGENT_TOOLKIT_PRIVATE_NOTES"]
@@ -64,7 +67,7 @@ elif fault in {{"missing-record", "corrupt-record"}}:
         path.write_text("{{", encoding="utf-8")
 try:
     atk.main([
-        "wi", "add", "--type=uwi", "--question-type=report", "--source=run-skill",
+        "wi", "add", "--type=uwi", "--question-type=post-approval", "--source=run-skill",
         "--target-repo=example.test/owner/repo" if fault else "--target-repo=example.invalid/owner/repo",
         "--scope=sample", "--body-file", str(body),
     ])

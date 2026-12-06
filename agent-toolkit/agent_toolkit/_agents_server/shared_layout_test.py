@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime
 import pathlib
 
 import pytest
@@ -9,6 +10,7 @@ import pytest
 from agent_toolkit._agents_server import (
     shared_layout,
 )
+from agent_toolkit._common import unavailable_candidates
 
 
 def test_root_session_listing_excludes_management_directories(tmp_path: pathlib.Path) -> None:
@@ -57,3 +59,13 @@ def test_list_status_files_returns_direct_json_files_in_stable_order(
         path.write_text("{}", encoding="utf-8")
 
     assert shared_layout.list_status_files("root", tmp_path) == [directory / file_name for file_name in expected]
+
+
+def test_unavailable_candidates_record_is_a_file_and_not_a_root_session(tmp_path: pathlib.Path) -> None:
+    now = datetime.datetime(2026, 9, 16, 0, 0, tzinfo=datetime.UTC)
+    unavailable_candidates.record_unavailable_candidate(
+        "plan", "delegate", ("claude", "opus", "high"), "401", now=now, state_root=tmp_path
+    )
+
+    assert unavailable_candidates.unavailable_candidates_path(tmp_path).is_file()
+    assert shared_layout.list_root_session_ids(tmp_path) == []

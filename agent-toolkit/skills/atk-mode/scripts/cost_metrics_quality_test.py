@@ -275,12 +275,17 @@ def test_first_ci_failure_evidence_is_opt_in_and_uses_the_recorded_run(
         ),
         (
             "baseline",
-            "wait-ci --write-baseline /before --repo example/project --ref refs/heads/main --source-ref HEAD --sha " + "b" * 40,
+            "atk run-script wait-ci -- --write-baseline /before --repo example/project --ref refs/heads/main "
+            "--source-ref HEAD --sha " + "b" * 40,
             "[wait_ci] baseline保存: /before (0件)",
         ),
-        ("first", "wait-ci --baseline /before", f"CI: completed/failure {url}"),
-        ("retry", "wait-ci --baseline /before", f"CI: completed/success {url}"),
-        ("unlinked", "wait-ci --wait-sha " + "a" * 40, "CI: completed/success https://github.com/other/project/actions/runs/9"),
+        ("first", "atk run-script wait-ci -- --baseline /before", f"CI: completed/failure {url}"),
+        ("retry", "atk run-script wait-ci -- --baseline /before", f"CI: completed/success {url}"),
+        (
+            "unlinked",
+            "atk run-script wait-ci -- --wait-sha " + "a" * 40,
+            "CI: completed/success https://github.com/other/project/actions/runs/9",
+        ),
     )
     for second, (call_id, command, result) in enumerate(calls_and_results, 1):
         stamp = f"2026-10-06T12:00:0{second}+00:00"
@@ -522,7 +527,9 @@ def test_unattributed_ci_in_continued_session_is_visible_in_each_period(
                     "type": "assistant",
                     "message": {
                         "role": "assistant",
-                        "content": [{"type": "tool_use", "id": call, "name": "Bash", "input": {"command": "wait-ci"}}],
+                        "content": [
+                            {"type": "tool_use", "id": call, "name": "Bash", "input": {"command": "atk run-script wait-ci"}}
+                        ],
                     },
                 },
                 {

@@ -15,7 +15,7 @@ from typing import Any
 
 import yaml
 from agent_toolkit._agents_server import record_paths, tool_call_metrics
-from agent_toolkit._atk import review_table, review_table_format, session_record_format
+from agent_toolkit._atk import review_table, session_record_format
 from agent_toolkit._atk.wi import layout as wi_layout
 from agent_toolkit._atk.wi.constants import WI_STATES
 from agent_toolkit._common import (
@@ -32,6 +32,7 @@ from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.session_family import _scan_record_metadata
 from agent_toolkit._git import command as git_command
 from agent_toolkit._plan import locations
+from agent_toolkit._review import review_table_format
 from session_ci_failure_evidence import collect as collect_ci_failure
 from session_evidence_catalog import _workflow_evidence
 from session_evidence_extract import _CollectedRecord, _load_records, _parse_timestamp, _Record, _Runtime
@@ -632,7 +633,17 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="初回CI失敗の分類材料をGitHub Actionsから取得する。通常の集計は記録だけを読む。",
     )
-    parser.add_argument("--only", choices=("mcp", "ci"), help="MCPの計測か、初回CIと失敗の証拠だけを集計する。")
+    parser.add_argument(
+        "--only",
+        choices=("mcp", "ci"),
+        help=(
+            "MCPの計測か、初回CIと失敗の証拠だけを集計する。"
+            "MCPの行は週・ツール・版ごとに、結果別件数、入力不正の種類別件数（input_errors: unknown_tool・"
+            "missing_required・type_mismatch・other。otherは他の種類に分類されない入力不正で、ツール固有の入力検査の拒否はその一例）、"
+            "宣言外の引数を捨てた呼び出し数（calls_with_ignored_fields）、所要の中央値とp95を示す。"
+            "期間の先頭まで記録が残っていない時は、cost-metrics-coverageのperiod_start_not_retainedが真になる。"
+        ),
+    )
     parser.add_argument(
         "--claude-projects-dir", type=Path, metavar="DIR", help="Claude記録ディレクトリのパス。省略時は~/.claude/projects。"
     )

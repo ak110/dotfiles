@@ -200,11 +200,14 @@ def _entry(
     )
     # 画面用の期限は着手可否判定と同じ適用条件で返す。保存値は詳細の`frontmatter_entries`が別に返す。
     cooldown = wi_readiness.applicable_cooldown_until(kind, metadata.get("cooldown_until"))
+    merge_branch = wi_filters.merge_branch(kind, metadata)
     return {
         "kind": kind,
         "state": state,
         "filename": path.name,
         "important": metadata.get("important") is True,
+        "merge_branch": merge_branch,
+        "merge_pending": wi_filters.is_merge_pending(state, merge_branch),
         "answered": answered,
         "awaiting_observation": _awaiting_observation(kind, state, body),
         "cooldown_until": cooldown.isoformat() if cooldown is not None else None,
@@ -441,6 +444,11 @@ class Operations:
                 continue
             if not wi_filters.important_value_matches(metadata.get("important") is True, filters.get("important", "all")):
                 continue
+            merge_pending_filter = filters.get("merge_pending", "all")
+            if merge_pending_filter != "all" and wi_filters.is_merge_pending(
+                indexed.state, wi_filters.merge_branch(indexed.kind, metadata)
+            ) != (merge_pending_filter == "yes"):
+                continue
             source = _json_compatible(metadata.get("source"))
             if filters.get("source_empty") == "true" and not (source is None or isinstance(source, str) and not source.strip()):
                 continue
@@ -515,6 +523,32 @@ class Operations:
         if waiting:
             return sorted(result, key=lambda item: (item["important"] is not True, str(item["filename"]))), warnings
         return sorted(result, key=lambda item: str(item["filename"]), reverse=True), warnings
+
+    def process_loop_queue(self) -> tuple[list[dict[str, object]], list[dict[str, str]]]:
+        entries, warnings = self._entry_index.scan(wi_constants.WI_STATES)
+        resolver_cache: dict[str, str | None] = {}
+        readiness = wi_readiness.calculate_readiness(
+            self.private_notes,
+            None,
+            snapshot=wi_readiness.snapshot_from_index(entries, resolver_cache=resolver_cache),
+            branch_settings=wi_branches.registry(),
+            resolver_cache=resolver_cache,
+        )
+        ready = set(readiness.ready)
+        return [
+            {
+                "filename": row.path.name,
+                "kind": row.kind or "unknown",
+                "state": row.state,
+                "ready": row.path.name in ready,
+                "merge_branch": bool(row.metadata.get("merge_branch")),
+                "answered": wi_uwi_scan.is_uwi_answered(row.text)
+                if row.kind == wi_constants.WI_TYPE_UWI and not wi_uwi_scan.is_report(row.text)
+                else None,
+            }
+            for row in entries
+            if row.state in wi_constants.WI_ACTIVE_STATES
+        ], warnings
 
     def entries_with_warnings(
         self,

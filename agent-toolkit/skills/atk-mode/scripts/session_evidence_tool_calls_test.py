@@ -194,3 +194,35 @@ def test_tool_calls_reject_invalid_arguments(
 
     (event,) = read_jsonl(capsys)
     assert event["kind"] == "error"
+
+
+def test_native_completion_retains_order_and_does_not_duplicate_existing_calls(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def native(identity: str, **item: str) -> dict:
+        return {"type": "event_msg", "payload": {"type": "item_completed", "item": {"id": identity, **item}}}
+
+    transcript = _write_transcript(
+        tmp_path,
+        [
+            {
+                "type": "response_item",
+                "payload": {"type": "function_call", "name": "exec_command", "call_id": "existing", "arguments": "{}"},
+            },
+            native("existing", type="CommandExecution", command="echo alias"),
+            native("native", type="McpToolCall", server="fixture", tool="observe"),
+            {
+                "type": "response_item",
+                "payload": {"type": "function_call_output", "call_id": "existing", "output": "done"},
+            },
+            native("native", type="McpToolCall", server="fixture", tool="duplicate"),
+            native("other", type="CommandExecution", command="echo separate"),
+        ],
+    )
+    assert evidence.main([str(transcript), "--tool-calls"]) == 0
+    calls = [event for event in read_jsonl(capsys, raw=True) if event["kind"] == "tool-call"]
+    assert [(call["call_id"], call["tool"], call["result_line"]) for call in calls] == [
+        ("existing", "exec_command", 4),
+        ("native", "mcp__fixture__observe", 3),
+        ("other", "CommandExecution", 6),
+    ]

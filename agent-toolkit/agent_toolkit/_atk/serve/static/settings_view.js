@@ -54,7 +54,7 @@ function groupId(key) {
   return key.startsWith("weekly_") || key === "session_review_auto_start" ? "automation" :
     key.endsWith("_model") || key === "codex_fast_mode" || key === "agents_concurrency" ? "models" :
     (key.startsWith("serve_") || key === "remote_hosts") ? "serve" :
-    /usage|reset|quota_guard/.test(key) ? "usage" :
+    /usage|reset|quota_guard|_payg_account$/.test(key) ? "usage" :
     /provider|_env(?:_file)?$/.test(key) ? "connections" : "other";
 }
 
@@ -146,7 +146,7 @@ function changesRepositoryField(row, index) {
 export function createSettingsView({content, navigation, actions}) {
   const categoryPicker = document.getElementById("settings-group-picker");
   const categoryLinks = document.getElementById("settings-group-links");
-  const compactCategories = matchMedia("(max-width: 48rem)");
+  const compactCategories = matchMedia("(width <= 48rem)");
   const sections = new Map();
   const items = new Map();
   const repositories = new Map();
@@ -379,6 +379,10 @@ export function createSettingsView({content, navigation, actions}) {
     form.addEventListener("submit", event => {
       event.preventDefault();
       const rows = record.collect();
+      // 保存済みの値へ戻した行の古い失敗は、新しい操作の結果と取り違えるため消す。他の行の未解消の失敗は残す。  pyfltr: allow-comment
+      for (const row of rows) {
+        if (!rowDirty(row) && row.result.getAttribute("role") === "alert") row.result.textContent = "";
+      }
       outcome.textContent = rows.some(rowDirty) ? "" : "変更はありません。";
       const savable = rows.filter(rowSavable);
       if (savable.length) actions.save(savable);
@@ -766,7 +770,6 @@ export function createSettingsView({content, navigation, actions}) {
       Object.keys(values).every(key => local.settings[key] && !local.settings[key].read_only && !local.settings[key].error));
     if (!engineOrderBlock) {
       engineOrderBlock = element("div", "", "settings-engine-orders");
-      sections.get("models").append(engineOrderBlock);
       const item = element("details", "", "settings-row settings-engine-order");
       item.dataset.engineOrder = "";
       const summary = element("summary");
@@ -791,6 +794,13 @@ export function createSettingsView({content, navigation, actions}) {
       rowBody.append(field, engineOrderChanges, output);
       item.append(summary, rowBody);
       engineOrderBlock.append(item);
+    }
+    // engine-orderは*_modelの並びを切り替える設定のため、最後の*_modelの直後に置き、別系統の設定と分ける。 pyfltr: allow-comment
+    const models = sections.get("models");
+    const lastModel = [...models.querySelectorAll(":scope > [data-setting$='_model']")].at(-1);
+    if (lastModel ? lastModel.nextElementSibling !== engineOrderBlock : engineOrderBlock.parentElement !== models) {
+      if (lastModel) lastModel.after(engineOrderBlock);
+      else models.append(engineOrderBlock);
     }
     const options = ["", ...orders.map(([name]) => name)];
     const active = engineOrderSelect.value;

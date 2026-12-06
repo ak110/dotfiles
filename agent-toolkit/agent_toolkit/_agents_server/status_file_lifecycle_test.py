@@ -9,18 +9,8 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._agents_server import (
-    codex,
-    commands,
-    manager,
-    shared_layout,
-    shared_roots,
-    state,
-    status_file,
-    turn_state,
-    unavailable_candidates,
-)
-from agent_toolkit._common import atomic_file, session_registry, state_paths
+from agent_toolkit._agents_server import codex, commands, manager, shared_layout, shared_roots, state, status_file, turn_state
+from agent_toolkit._common import atomic_file, session_registry, state_paths, unavailable_candidates
 from agent_toolkit._testing.agents_server_support import FakeBackend, FakeCodexClient, _complete, install_backend
 from agent_toolkit._testing.status_file_checkpoints import (
     StartedBackend,

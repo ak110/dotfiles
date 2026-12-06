@@ -14,7 +14,7 @@ import traceback
 import uuid
 from typing import Any
 
-from agent_toolkit._agents_server import logging_config, service_forward_delivery, service_transport
+from agent_toolkit._agents_server import logging_config, service_forward_delivery, service_transport, service_wire
 from agent_toolkit._common import plugin_environment, runtime_environment
 from agent_toolkit._common.next_action import with_next_action
 
@@ -469,15 +469,14 @@ class Forwarder:
         try:
             service_transport.send(
                 peer,
-                {
-                    "environment": dict(self.caller.environment),
-                    "cwd": str(self.caller.cwd),
-                    "connection_id": self.caller.connection_id,
-                    "parent_settings": self.caller.parent_settings,
-                    "forwarder_protocol": 1,
-                },
+                service_wire.hello(
+                    dict(self.caller.environment),
+                    str(self.caller.cwd),
+                    self.caller.connection_id,
+                    self.caller.parent_settings,
+                ),
             )
-            ready = peer.poll(30) and service_transport.receive(peer) == {"ready": True, "protocol": 1}
+            ready = peer.poll(30) and service_transport.receive(peer) == service_wire.READY
         except (EOFError, ConnectionError) as error:
             raise HandshakeInterrupted("管理サービスの接続準備中に切断されました") from error
         if not ready:
@@ -520,11 +519,11 @@ class Forwarder:
     def receive(self, peer: Any) -> None:
         while True:
             message = service_transport.receive(peer)
-            if message.get("kind") == "redirect":
+            if service_wire.kind(message) == service_wire.REDIRECT:
                 with self.condition:
                     self.peer = None
                 with self._send_lock:
-                    service_transport.send(peer, {"kind": "redirect_ack"})
+                    service_transport.send(peer, service_wire.REDIRECT_ACK)
                 continue
             if "method" not in message and "id" in message:
                 with self.condition:

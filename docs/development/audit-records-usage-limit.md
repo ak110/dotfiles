@@ -31,3 +31,27 @@ atk run-script session-review-evidence -- --claude-session-id '<対象session ID
 
 元のtranscriptの絶対パスが分かる場合は、`--claude-session-id`の指定を`--transcript '<transcriptの絶対パス>'`へ置き換えられる。
 引数の定義と記録が見つからない場合の診断は`atk run-script session-review-evidence -- --help`で確認する。
+
+## agent-toolkit/skills/report-to-user/references/usage-limit.md：継続・交代・待機の判定：2026年12月6日
+
+- 観測日: 2026年12月6日。
+- 観測したバージョン: agents_server（agent-toolkit 2.347.0.11892と2.347.0.11896）、codex-cli 0.174.0、委譲先は`chores_fast`で起動された`codex`の`gpt-6-luna`（effort `low`）。
+- 端点の定義: 停止は委譲元が前任の終了（`kill`の応答の`interrupted`か`atk agents wait`の終了行）を確かめた時点とする。
+  受領は、後任が進捗ファイルを読んで次の操作を決めた直後に自分で`date +%s.%N > receipt.txt`を実行した時刻とする。
+  委譲元の時刻は各操作の前後に`date +%s.%N`で記録した。
+- 計測1（kill）: Linuxホスト（circe）1台の上で、`mode=delegate`の前任に進捗ファイルへの1行と`sleep 600`を渡し、`sleep`の実行中に`kill`を送った。
+  `kill`の要求から`interrupted`の確認まで約5.3秒だった。
+  続く`start(handoff_from=前任ID)`から後任の完了の回収までの約21.9秒は受領の時点を分けて観測しておらず、判定表の値には使わない。
+- 計測2（受領）: 同じホストで同じ依頼の前任を起動したところ、前任は進捗ファイルを書かずに記録したと返して終了した（軽量モデルの誤った申告）。
+  そこで委譲元が進捗ファイルに`step1 done`を書き、終了の確認の時刻を記録してから直ちに`start(handoff_from=前任ID)`を発行した。
+  後任の受領は終了の確認から約15.3秒、`start`の応答は約17.1秒、完了の回収は約19.9秒だった。
+  受領までには、委譲元による`start`の発行、後任の起動、1行の進捗ファイルからの復元が含まれ、残工程の実施と完了の回収は含まない。
+- 判定表への反映: 交代の所要は、終了の確認から受領までの約15秒に、実行中の前任を`kill`で止める約5秒と、大きな原本の追加の読込分を足して見積もる。
+  受領までの値は小さな原本からの復元を含むため、復元の時間を重ねて足さない。
+- 再検証手段: 上の端点で同じ手順を行い、後任への依頼に「次の操作を決めた直後に`date +%s.%N > receipt.txt`を実行する」を含め、委譲元の時刻と比べる。
+  前任への依頼文と時刻の記録は`/home/eco/.cache/agent-toolkit/managed-temp/session-c58e4db0ca66586e/handoff-measure2-47138/`に置いた（一時領域のため後日は残らない）。
+  Claudeの委譲先と、引き継ぎ記録や会話の全文が大きい場合は計測していない。
+- 監督の判定: `agent-toolkit/agent_toolkit/_atk/loop/supervisor.py`の`step`は、統括の状態が`running`・`pending`・`starting`・照会不能なら後任を起動しない。
+  `completed`以外は停止とみなして交代し、`FAILURE_WINDOW_SECONDS`（3600秒）内に`FAILURE_LIMIT`（3回）止まると監督を止める。
+  Claudeの5時間上限の解除待ちの間もsessionの状態は`running`のままである。
+  根拠は`agent-toolkit/agent_toolkit/_agents_server/claude_retry_flow_test.py`の`session.status == "running" and session.usage_limit_resume_at is not None`の確認である。

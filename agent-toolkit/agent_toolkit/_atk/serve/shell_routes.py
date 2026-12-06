@@ -126,6 +126,9 @@ def register_error_handlers(app: quart.Quart) -> None:
         return quart.jsonify(error="Git同期に失敗しました", next_action=next_action), status
 
 
+SCREENS = ("wi", "plans", "process-loop", "agents", "sessions", "usage", "settings")
+
+
 def render_index(
     plans_context: serve_plans.PlansContext,
     base_path: str,
@@ -149,21 +152,13 @@ def render_index(
         "local_host_name": plans_context.hostname,
         "root_dirs": root_dirs,
     }
-    hidden = {
-        "wi": "" if initial_screen == "wi" else "hidden",
-        "plans": "" if initial_screen == "plans" else "hidden",
-        "sessions": "" if initial_screen == "sessions" else "hidden",
-    }
+    body = assets.HTML
+    for screen in SCREENS:
+        placeholder = f"__{screen.upper().replace('-', '_')}_HIDDEN__"
+        body = body.replace(placeholder, "" if initial_screen == screen else "hidden")
     return (
-        assets.HTML.replace("__BASE_PATH_HTML__", html.escape(base_path, quote=True))
+        body.replace("__BASE_PATH_HTML__", html.escape(base_path, quote=True))
         .replace("__INITIAL_SCREEN__", initial_screen)
-        .replace("__WI_HIDDEN__", hidden["wi"])
-        .replace("__PLANS_HIDDEN__", hidden["plans"])
-        .replace("__SESSIONS_HIDDEN__", hidden["sessions"])
-        .replace("__AGENTS_HIDDEN__", "" if initial_screen == "agents" else "hidden")
-        .replace("__SETTINGS_HIDDEN__", "" if initial_screen == "settings" else "hidden")
-        .replace("__USAGE_HIDDEN__", "" if initial_screen == "usage" else "hidden")
-        .replace("__PROCESS_LOOP_HIDDEN__", "" if initial_screen == "process-loop" else "hidden")
         .replace("__SERVE_BOOTSTRAP_JSON__", json.dumps(serve_bootstrap, ensure_ascii=False).replace("</", "<\\/"))
         .replace("__PLANS_BOOTSTRAP_JSON__", json.dumps(plans_bootstrap, ensure_ascii=False).replace("</", "<\\/"))
     )
@@ -250,7 +245,7 @@ def no_store(body: str, content_type: str, *, status: int = 200) -> quart.Respon
     return quart.Response(body, status=status, content_type=content_type, headers={"Cache-Control": "no-store"})
 
 
-def _with_assistant_html(detail: dict[str, typing.Any]) -> dict[str, typing.Any]:
+def with_assistant_html(detail: dict[str, typing.Any]) -> dict[str, typing.Any]:
     """セッションの詳細のうち、本文を持つアシスタントの発言へ整形したHTMLを`html`として加える。
 
     整形はWI本文と同じ生HTML無効の設定で行い、記録の本文に含まれるタグとスクリプトを実行させない。
@@ -507,7 +502,7 @@ def register_session_routes(
             raise FileNotFoundError(str(error)) from error
         except Exception as error:  # noqa: BLE001
             return read_error_response(error)
-        return json_no_store(_with_assistant_html(detail))
+        return json_no_store(with_assistant_html(detail))
 
     @app.get("/api/sessions/cost")
     async def sessions_cost() -> quart.Response:

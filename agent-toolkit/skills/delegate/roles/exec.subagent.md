@@ -86,14 +86,15 @@ startup_documents:
 - 変更範囲の検証が失敗した時は、`agent-toolkit:process-wi/references/integration.md`「回復で成り立たせること」を読む。
 - 統合入力を確定する時と統合指示を受けた時は、`agent-toolkit:delegate/roles/lane-integration.subagent.md`を全文読む。
 
-## 常駐スケジューラーが起動したレーン
+## process-loopの統括が起動したレーン
 
-作業契約が常駐スケジューラー（`atk wi process-loop run`）の管理を示すレーン担当は、相の区切りを会話の返却でなく`atk lane report --record <所有登録> --file <報告のJSON>`のファイルで報告する。
-スケジューラーは報告とGitの事実だけで相を進め、委譲元のメインとの対話は無い。
+作業契約がprocess-loop（`atk wi process-loop run`）の統括の管理を示すレーン担当は、相の区切りを会話の返却でなく`atk lane report --record <所有登録> --file <報告のJSON>`のファイルで報告する。
 
 - 報告の形は`atk lane report --record <所有登録> --schema`で確かめ、誤りを返されたら直して出し直す。
 - `計画作成完了`・`計画なし準備完了`・`計画検査完了`は`plan_ready`（`plan_files`に計画の絶対パス）、`統合準備完了`は`integration_ready`（`head`、実行レビューの`review`、変更範囲の検証の`verification`）で報告する。
 - `plan_ready`の後は`実装開始`を、`integration_ready`の後は`統合許可`を受けるまで次の工程へ進まない（レーンの数に依らない）。
+- マージ用AWI（`merge_branch`を持つAWI）は計画の報告を省き、implementの「マージ用AWIの処理」の確認とレーンのブランチ上の統合候補の作成を終えてから`integration_ready`で報告する。
+  候補の作成に使うmergeはレーンのブランチだけを変え、統合先へは下の`atk lane integrate`だけで適用する。
 - 統合は`atk lane integrate`で、統合許可に添えた承認HEADを`--reviewed-head`に渡して行い、手作業のmergeとpushをしない。
   完了したら`integrated`（`integrated_head`は統合後の統合先branchの先端）で報告する。
 - 続行できない時とユーザーの判断が要る時は、ユーザーへ質問せず`blocked`（`blocker`に種類と内容）で報告する。

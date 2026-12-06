@@ -1,4 +1,5 @@
 import re
+from collections.abc import Mapping
 
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.wi.web_input import WebInputError
@@ -131,9 +132,36 @@ def strip_unanswered_uwi_wrapper(body: str) -> str:
     return body
 
 
-def require_question_grounds(message: str, *, source: object, question_type: object) -> None:
+_WORK_REPORT_TITLE = re.compile(r"報告[:：]")
+
+
+def is_work_report(body: str, *, question_type: object, metadata: Mapping[str, object]) -> bool:
+    """作業完了の報告（事後承認型で、表題が`# 報告:`か、生成コードが`run_skill_report: true`を明示したもの）かを返す。
+
+    報告は回答の形式と分けて保存前に判定し、質問の根拠・保存先・振り返りの引き継ぎの検査に使う。  pyfltr: allow-comment
+    """
+    if question_type != "post-approval":
+        return False
+    if metadata.get("run_skill_report") == "true":
+        return True
+    titles = _markdown_headings.top_level_atx_headings(_markdown_headings.without_literal_blocks(body), 1)
+    return bool(titles) and _WORK_REPORT_TITLE.match(titles[0][1].strip()) is not None
+
+
+def is_report_entry(body: str, *, question_type: object, metadata: Mapping[str, object]) -> bool:
+    """回答なしの報告（`report`）か作業完了の報告かを返す。  pyfltr: allow-comment"""
+    return question_type == "report" or is_work_report(body, question_type=question_type, metadata=metadata)
+
+
+def require_question_grounds(
+    message: str, *, source: object, question_type: object, metadata: Mapping[str, object] | None = None
+) -> None:
     """由来のある質問に、ユーザー固有の点と代われない理由があることを確かめる。  pyfltr: allow-comment"""
-    if not isinstance(source, str) or not source.strip() or question_type == "report":
+    if (
+        not isinstance(source, str)
+        or not source.strip()
+        or is_report_entry(message, question_type=question_type, metadata=metadata or {})
+    ):
         return
     prose = _markdown_headings.without_literal_blocks(message)
     material = _markdown_headings.last_h2_section_lines(prose, "判断材料") or []

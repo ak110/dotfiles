@@ -14,6 +14,12 @@ ClaudeとCodexそれぞれの接続順は[接続の使い分け](claude-code-con
 
 従量課金APIは、製品ごとの週次上限（Claudeは`claude_payg_weekly_budget_usd`、Codexは`codex_payg_weekly_budget_usd`）が`0`（既定）の間は使わない。
 それぞれの上限は、その製品の今週の使用額だけと比べる。
+複数の端末で同じ従量課金のアカウントを使う場合は、各端末で`claude_payg_account`・`codex_payg_account`に同じ名前を設定する。
+`remote_hosts`に登録した同じ名前の端末の使用額を合計し、各端末の週次上限のうち最小の値と比べる。
+利用枠の画面でも1行にまとめて示す。
+週次上限の設定が端末で異なる場合は、画面とCLIに「設定不一致」と各端末の値を示す。
+相手の端末に接続できない間は、その相手の端末から最後に取得できた使用額で合計し、画面とCLIに「確認不能」と最終取得時刻を示す。
+今週一度も取得できていない相手の端末は合計から除き、その旨を示す。
 仕事環境などでClaude CodeのCode Modeを無効にしたい場合は`claude_code_mode`を`false`にする。
 反映される起動は[Code Mode](claude-code-settings.md#code-mode)を参照。
 

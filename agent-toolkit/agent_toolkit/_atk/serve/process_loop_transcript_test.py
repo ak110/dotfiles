@@ -1,0 +1,200 @@
+import json
+import pathlib
+import typing
+
+import pytest
+import quart
+
+from agent_toolkit._atk.serve import process_loop_transcript, shell_routes
+from agent_toolkit._atk.serve.process_loop_transcript import Cursor, read_page
+from agent_toolkit._atk.serve.sessions_models import SessionsContext
+
+_CLAUDE = ("11111111-0000-4000-8000-000000000001", "11111111-0000-4000-8000-000000000003")
+_CODEX = "22222222-0000-4000-8000-000000000002"
+
+
+def _claude_lines(prefix: str, count: int) -> list[dict[str, typing.Any]]:
+    lines: list[dict[str, typing.Any]] = []
+    for index in range(count):
+        lines.append({"type": "user", "timestamp": "2026-12-06T00:00:00Z", "message": {"content": f"{prefix}-起こし{index}"}})
+        lines.append(
+            {
+                "type": "assistant",
+                "timestamp": "2026-12-06T00:00:01Z",
+                "message": {
+                    "content": [
+                        {"type": "thinking", "thinking": "考え"},
+                        {"type": "tool_use", "id": f"t{index}", "name": "Bash", "input": {"command": "ls"}},
+                    ]
+                },
+            }
+        )
+        lines.append(
+            {
+                "type": "user",
+                "message": {"content": [{"type": "tool_result", "tool_use_id": f"t{index}", "content": "x" * 300}]},
+            }
+        )
+        lines.append(
+            {
+                "type": "assistant",
+                "timestamp": "2026-12-06T00:00:02Z",
+                "message": {"content": [{"type": "text", "text": f"{prefix}-応答{index}"}]},
+            }
+        )
+    return lines
+
+
+def _codex_lines(prefix: str, count: int) -> list[dict[str, typing.Any]]:
+    lines: list[dict[str, typing.Any]] = [{"type": "session_meta", "payload": {"id": _CODEX}}]
+    for index in range(count):
+        lines.append(
+            {
+                "type": "response_item",
+                "timestamp": "2026-12-06T01:00:00Z",
+                "payload": {
+                    "type": "message",
+                    "role": "user",
+                    "content": [{"type": "input_text", "text": f"{prefix}-起こし{index}"}],
+                },
+            }
+        )
+        lines.append(
+            {
+                "type": "response_item",
+                "payload": {"type": "function_call", "name": "exec", "arguments": "{}", "call_id": f"c{index}"},
+            }
+        )
+        lines.append(
+            {
+                "type": "response_item",
+                "timestamp": "2026-12-06T01:00:01Z",
+                "payload": {
+                    "type": "message",
+                    "role": "assistant",
+                    "content": [{"type": "output_text", "text": f"{prefix}-応答{index}"}],
+                },
+            }
+        )
+    return lines
+
+
+def _write(path: pathlib.Path, lines: list[dict[str, typing.Any]], tail: str = "") -> pathlib.Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(json.dumps(line, ensure_ascii=False) + "\n" for line in lines) + tail, encoding="utf-8")
+    return path
+
+
+def _setup(tmp_path: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]:
+    """3世代（Claude、Codex、Claude）の統括の記録を作り、監督の記録の場所と最新の記録を返す。  pyfltr: allow-comment"""
+    supervisor = tmp_path / "supervisor"
+    supervisor.mkdir()
+    history = [(1, _CLAUDE[0]), (2, _CODEX), (3, _CLAUDE[1])]
+    orchestrators = [
+        {"generation": number, "session_id": session, "started_at": 0, "reason": "起動", "predecessor": None}
+        for number, session in history
+    ]
+    (supervisor / "state.json").write_text(
+        json.dumps({"supervisor_id": "supervisor", "orchestrators": orchestrators}), encoding="utf-8"
+    )
+    _write(tmp_path / "claude" / "projects" / "-orch" / f"{_CLAUDE[0]}.jsonl", _claude_lines("g1", 5))
+    _write(
+        tmp_path / "codex" / "sessions" / "2026" / "12" / "06" / f"rollout-2026-12-06T01-00-00-{_CODEX}.jsonl",
+        _codex_lines("g2", 4),
+    )
+    latest = _write(tmp_path / "claude" / "projects" / "-orch" / f"{_CLAUDE[1]}.jsonl", _claude_lines("g3", 6))
+    return supervisor, latest
+
+
+def _expected() -> list[str]:
+    return [
+        f"g{generation}-{kind}{index}"
+        for generation, count in ((1, 5), (2, 4), (3, 6))
+        for index in range(count)
+        for kind in ("起こし", "応答")
+    ]
+
+
+def _read_all(supervisor: pathlib.Path, tmp_path: pathlib.Path, limit: int) -> tuple[list[str], list[Cursor | None]]:
+    texts: list[str] = []
+    cursors: list[Cursor | None] = []
+    before: Cursor | None = None
+    while True:
+        page = read_page(supervisor, before=before, limit=limit, claude_home=tmp_path / "claude", codex_home=tmp_path / "codex")
+        texts = [event["text"] for event in page.events] + texts
+        cursors.append(page.before)
+        if page.before is None:
+            return texts, cursors
+        before = Cursor.parse(str(page.before))
+
+
+@pytest.mark.parametrize("chunk", [64, 1 << 20])
+@pytest.mark.parametrize("limit", [1, 3, 7, 200])
+def test_pages_join_generations_in_time_order(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, limit: int, chunk: int
+) -> None:
+    monkeypatch.setattr(process_loop_transcript, "CHUNK_BYTES", chunk)
+    supervisor, _ = _setup(tmp_path)
+
+    texts, cursors = _read_all(supervisor, tmp_path, limit)
+
+    assert texts == _expected()
+    assert cursors[-1] is None
+    assert all(cursor is not None for cursor in cursors[:-1])
+
+
+def test_first_page_is_newest_and_skips_partial_line(tmp_path: pathlib.Path) -> None:
+    supervisor, latest = _setup(tmp_path)
+    with latest.open("a", encoding="utf-8") as stream:
+        stream.write('{"type":"assistant","message":{"content":[{"type":"text","text":"書きかけ')
+
+    page = read_page(supervisor, before=None, limit=3, claude_home=tmp_path / "claude", codex_home=tmp_path / "codex")
+
+    assert [event["text"] for event in page.events] == ["g3-応答4", "g3-起こし5", "g3-応答5"]
+    assert page.events[0]["kind"] == "assistant"
+    assert page.before is not None and page.before.generation == 3
+
+
+def test_cursor_keeps_pointing_at_same_utterances_after_append(tmp_path: pathlib.Path) -> None:
+    supervisor, latest = _setup(tmp_path)
+    homes = {"claude_home": tmp_path / "claude", "codex_home": tmp_path / "codex"}
+    first = read_page(supervisor, before=None, limit=4, **homes)
+    with latest.open("a", encoding="utf-8") as stream:
+        stream.write("".join(json.dumps(line, ensure_ascii=False) + "\n" for line in _claude_lines("追記", 3)))
+
+    older = read_page(supervisor, before=first.before, limit=4, **homes)
+    newest = read_page(supervisor, before=None, limit=2, **homes)
+
+    assert [event["text"] for event in older.events] == ["g3-起こし2", "g3-応答2", "g3-起こし3", "g3-応答3"]
+    assert [event["text"] for event in newest.events] == ["追記-起こし2", "追記-応答2"]
+
+
+def test_generation_without_record_is_skipped(tmp_path: pathlib.Path) -> None:
+    supervisor, _ = _setup(tmp_path)
+    next(iter((tmp_path / "codex" / "sessions").rglob("*.jsonl"))).unlink()
+
+    texts, _ = _read_all(supervisor, tmp_path, 5)
+
+    assert texts == [text for text in _expected() if not text.startswith("g2-")]
+
+
+@pytest.mark.asyncio
+async def test_api_returns_pages_and_supervisor_state(tmp_path: pathlib.Path) -> None:
+    supervisor, _ = _setup(tmp_path)
+    app = quart.Quart(__name__)
+    context = typing.cast(
+        "SessionsContext", type("Context", (), {"claude_home": tmp_path / "claude", "codex_home": tmp_path / "codex"})
+    )
+    shell_routes.register_error_handlers(app)
+    process_loop_transcript.register(app, context, directory=lambda: supervisor)
+    client = app.test_client()
+
+    first = await (await client.get("/api/process-loop/transcript?limit=2")).get_json()
+    second = await (await client.get(f"/api/process-loop/transcript?limit=2&before={first['before']}")).get_json()
+    rejected = await client.get("/api/process-loop/transcript?before=9:0")
+
+    assert [event["text"] for event in first["events"]] == ["g3-起こし5", "g3-応答5"]
+    assert first["events"][1]["html"] == "<p>g3-応答5</p>\n"
+    assert first["running"] is False
+    assert [event["text"] for event in second["events"]] == ["g3-起こし4", "g3-応答4"]
+    assert rejected.status_code == 400

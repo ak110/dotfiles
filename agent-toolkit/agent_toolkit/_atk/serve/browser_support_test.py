@@ -10,7 +10,7 @@ import subprocess
 import sys
 import tempfile
 import threading
-from collections.abc import AsyncGenerator, Callable, Generator, Iterable
+from collections.abc import AsyncGenerator, Callable, Generator
 from pathlib import Path
 from typing import Any, cast
 
@@ -109,8 +109,7 @@ async def _wait_screen_requests_consumed(page: playwright.async_api.Page, stream
 
 
 class _BrowserMutation(wi_sync.Mutation):
-    def commit(self, message: str, rel_paths: Iterable[str], *, exclusive_claim: bool = False) -> int | None:
-        del message, rel_paths, exclusive_claim
+    def commit(self, *_args: object, **_kwargs: object) -> int | None:
         return 0
 
 

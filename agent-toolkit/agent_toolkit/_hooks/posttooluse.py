@@ -29,8 +29,11 @@ Codexから届く正規化済みの入力も同じ操作記録を使う。
     `updatedToolOutput` (Bash / PowerShell。`persisted_output`が判定する)
 12. 一定間隔ごとの進捗のセルフチェック通知（全ツール共通。`progress_self_check`が判定する）
 13. Codexが省略した出力へ、省略を回収する操作の通知 (Bash。`codex_truncation`が判定する)
-14. 作業`implement`で`source: implement`のAWIの保留を解いた直後に、完了報告の残りの工程の案内
+14. 作業`implement`でマージ用AWI（`merge_branch`を持つ）の保留を解いた直後に、完了報告の残りの工程の案内
     (Bash・PowerShell。`implement_completion`が判定する)
+15. `agent-basics:bugfix`・`agent-toolkit:intake-request`の起動の記録（以後その主体へ起動の案内を出さない）。
+    スキルの入口（`SKILL.md`）の現在の全文を返した読取も起動として記録する
+    (Skill / Read / Bash。`skill_launch_advisor`が判定する)
 """
 
 import json
@@ -66,6 +69,7 @@ lazy from agent_toolkit._hooks import (
     process_wi_notifications,
     review_receipt,
     session_title,
+    skill_launch_advisor,
     termination_evidence,
 )
 lazy from agent_toolkit._hooks import persisted_output as _persisted_output
@@ -547,6 +551,8 @@ def main(payload_text: str) -> int:
             review_receipt.observe(payload, session_id, tool_name, tool_input, cwd)
         if event_name == "PostToolUse" and (tool_name == "Read" or tool_name in ATK_SHELL_TOOLS):
             _persisted_output.observe(payload, session_id, tool_name, tool_input, cwd)
+        if event_name == "PostToolUse" and not is_background_bash_response(payload):
+            skill_launch_advisor.observe(payload, session_id, tool_name, tool_input, cwd)
         if language_notice := deferred_language_notice(payload):
             notices.append(language_notice)
         if (self_check_notice := _progress_self_check.claim_notice(payload)) is not None:

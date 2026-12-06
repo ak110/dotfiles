@@ -2,11 +2,12 @@
 
 [設計記録の索引](design.md)
 
-## process-loopの中断要求
+## process-loopの停止
 
-`atk wi process-loop abort`と`abort-cancel`は、常駐スケジューラー（`atk wi process-loop run`）への中断と解除の要求である。
-中断を受けたスケジューラーは新しい選定と統合許可を止め、統合中のレーンと公開の結果を待ってから止まる。
-遷移は[状態機械と画面](design-process-loop-headless-machine.md)にある。
+`atk wi process-loop stop`は、監督（`atk wi process-loop run`）に統括のturnの区切りで止まるよう求める。
+担当とWIのリースは残り、次の`run`の統括が読み直して続ける。
+レーンの打ち切りなど処理の途中の変更は、`/intervene`から`atk wi process-loop tell`で統括に頼む。
+設計は[LLM統括への作り直し](design-process-loop-llm-orchestrator.md)にある。
 
 ## 起動形の比較
 

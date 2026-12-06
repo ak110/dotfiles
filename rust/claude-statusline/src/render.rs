@@ -168,7 +168,7 @@ pub(crate) fn format_tokens(
     Some(text)
 }
 
-fn context_usage_pct(
+pub(crate) fn context_usage_pct(
     token_count: Option<&Value>,
     context_window_size: Option<&Value>,
 ) -> Option<f64> {

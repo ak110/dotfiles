@@ -55,9 +55,8 @@
 詳細化しないWIでは、検査が読む`形式検証の判定:`など本文にない入力だけを引き継ぎ記録へ書く。
 
 実装着手後は、計画に載せたAWIの基準本文を変えない。
-エージェント環境の `atk wi edit` は、保留中の詳細化済みAWIとimplementが保留で保存したAWIの本文置換を拒否する。
+エージェント環境の `atk wi edit` は、保留中の詳細化済みAWIとimplementが保留で保存したAWIの本文置換を、`merge_branch`を加えるマージ用への更新（implementで実行レビューの収束後に行う）を除き拒否する。
 この検査は計画の有無を使わない。
-implementのAWIは、`merge_branch`を加えるマージ用への更新（implementの手順で、実行レビューの収束後に行う）だけを受け付ける。
 実装中に確定した要件の変更と、記述の不整合に採った解釈は、実行レビュー指摘管理表へ記録する（基準を直すと実行レビューの指摘になり、不要な往復が生じるため）。
 凍結の後は、既存のレビュー指摘管理表と`review_contract`（`agent-toolkit:exec-review/references/review-contract.md`「`review_contract`の生成」で起動元が作る実行レビューの契約）の原本を保持する。
 

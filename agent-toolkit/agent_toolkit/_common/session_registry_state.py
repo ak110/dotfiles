@@ -3,6 +3,9 @@ from __future__ import annotations
 import enum
 from typing import Literal
 
+TERMINAL_STATUSES = frozenset({"completed", "failed", "interrupted"})
+"""turnの終了状態。agents_serverと、その外から待機記録の行を読む側（process-loopの監督）が共有する。  pyfltr: allow-comment"""
+
 
 class PublicationState(enum.Enum):
     PENDING_STARTING = (False, "starting")

@@ -368,15 +368,18 @@ function renderRights(recovery, key, members, windows, now) {
   recovery.append(form);
 }
 
+function refreshFailure(usage, engine) {
+  return usage.refresh_failures?.find(message => message.startsWith(providerNames[engine] + ":"));
+}
+
 function hostEntries(payload, reportFailure) {
   const localFailed = engine => reportFailure &&
-    (payload.refresh_failures?.some(message => message.startsWith(providerNames[engine] + ":")) || !payload.refresh_failures?.length);
+    (Boolean(refreshFailure(payload, engine)) || !payload.refresh_failures?.length);
   const entries = [{host: "", usage: payload, failed: localFailed}];
   for (const host of remoteHostList) {
     const state = remoteUsage.get(host) ?? {pending: true};
-    const failed = engine => Boolean(state.error) ||
-      Boolean(state.usage?.refresh_failures?.some(message => message.startsWith(providerNames[engine] + ":")));
-    entries.push({host, usage: state.usage, error: state.error, pending: state.pending, failed});
+    const failure = engine => state.usage && !state.usage.legacy ? refreshFailure(state.usage, engine) : "";
+    entries.push({host, usage: state.usage, error: state.error, pending: state.pending, failure});
   }
   return entries;
 }
@@ -446,8 +449,13 @@ function render(payload, reportFailure = lastReportFailure) {
   renderDiscardNotices();
   const notices = element("div", "", "usage-host-notices");
   for (const entry of entries) {
-    if (entry.usage) continue;
     if (entry.error) notices.append(element("p", `${hostName(entry.host)}の利用枠を取得できません。${entry.error}`, "secondary-text"));
+    if (entry.usage?.legacy) {
+      const latest = (entry.usage.windows ?? []).reduce((stamp, window) =>
+        Number.isFinite(window.observed_at) ? Math.max(stamp, window.observed_at) : stamp, -Infinity);
+      const observed = Number.isFinite(latest) ? `最後の観測: ${displayTimeFromSeconds(latest)}` : "";
+      notices.append(element("p", `${hostName(entry.host)}: SSH先のatkを更新してください。${observed}`, "secondary-text"));
+    }
   }
   if (notices.childElementCount) body.append(notices);
   const shownEngines = providers.filter(engine => entries.some(entry => entry.usage));
@@ -480,10 +488,12 @@ function render(payload, reportFailure = lastReportFailure) {
       provider.append(heading);
       section.append(provider);
       for (const member of members) {
-        if (member.failed(engine)) {
-          section.append(element("p", `${hostName(member.host)}の利用枠を取得できません。${member.error ?? ""}`, "secondary-text"));
+        const failure = member.failure?.(engine);
+        if (failure || member.failed?.(engine)) {
+          section.append(element("p", `${hostName(member.host)}の利用枠を取得できません。${failure ?? ""}`, "secondary-text"));
         }
       }
+
       if (engine === "claude" && own && payload.claude_quota_guard?.blocked) {
         const choices = validRights(members, now).length ?
           "リセットを待つか、リセット権を使うか、設定のclaude_worker_quota_guardで解除してください。" :
@@ -548,6 +558,12 @@ function render(payload, reportFailure = lastReportFailure) {
         }
       }
       if (recovery.childElementCount > 1) section.append(recovery);
+      // pyfltr: allow-comment アカウントを確認できない端末は同じアカウントの端末とまとめられないため、別に示す理由を添える。
+      if (section.childElementCount > 1 && !members[0].usage.accounts?.[engine]?.key &&
+          entries.filter(entry => entry.usage).length > 1) {
+        section.append(element("p", `${hosts.join("・")}の${name}のアカウントを確認できないため、他の端末とまとめていません。` +
+          "アカウントの確認に失敗している場合は、その端末で利用枠を再取得してください。", "secondary-text"));
+      }
       if (section.childElementCount > 1) body.append(section);
     }
   }

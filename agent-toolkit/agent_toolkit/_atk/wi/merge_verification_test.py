@@ -62,8 +62,7 @@ def test_ci_success_requires_exact_oid_and_execution(monkeypatch, runs, jobs, al
         with pytest.raises(ActionableError) as failure:
             merge_verification.check(_body(), head=_COMMIT)
         if runs and runs[0][2:] == ("completed", "failure"):
-            assert "atk wi hold --state=processing" in failure.value.next_action
-            assert "取り込み直す" in failure.value.next_action
+            assert "atk wi hold" not in failure.value.next_action
 
 
 @pytest.mark.parametrize("configured", [False, True])

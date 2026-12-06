@@ -6,7 +6,7 @@ import math
 import time
 from collections.abc import Generator, Mapping
 
-from agent_toolkit._atk import config_settings
+from agent_toolkit._atk import config_settings, payg_peers
 from agent_toolkit._common import (
     env_values,
     payg_budget,
@@ -46,15 +46,29 @@ def payg_has_sufficient_remaining(budget: payg_budget.PaygBudgetStatus) -> bool:
     )
 
 
-def payg_budget_status(engine: str, *, include_usage_when_disabled: bool = False) -> payg_budget.PaygBudgetStatus:
+def payg_budget_status(
+    engine: str, *, include_usage_when_disabled: bool = False, include_peers: bool = True
+) -> payg_budget.PaygBudgetStatus:
+    """従量課金の週次予算の判定を返す。
+
+    `include_peers`は、同じアカウント名を設定したremote_hostsの端末の使用額を合算するかを選ぶ。
+    他端末へ自端末分の使用額を返す`atk config snapshot`は合算しない値を使う。
+    pyfltr: allow-comment
+    """
     raw_budget = resolve_mutable_setting(payg_budget.budget_setting_key(engine))
     codex_payg = resolve_mutable_setting("codex_payg_provider")
-    return payg_budget.check_payg_budget(
+    account = payg_budget.parse_account(resolve_mutable_setting(payg_budget.account_setting_key(engine)))
+    status = payg_budget.check_payg_budget(
         engine,
         raw_budget,
         codex_payg_provider=codex_payg,
         include_usage_when_disabled=include_usage_when_disabled,
+        account=account,
     )
+    if not include_peers or not account:
+        return status
+    hosts = config_settings.parse_remote_hosts(resolve_mutable_setting("remote_hosts"))
+    return payg_peers.shared_status(status, hosts)
 
 
 def _orchestrator_weekly_high_utilization(engine: str) -> bool:
@@ -193,10 +207,10 @@ def resolve_mutable_setting(
     if key not in config_settings.MUTABLE_KEY_DEFAULTS:
         raise KeyError(key)
     env_name = config_settings.config_env_name(key)
-    env_value = runtime_environment.environment().get(env_name, "")
+    env_value = "" if key in config_settings.SAVED_ONLY_KEYS else runtime_environment.environment().get(env_name, "")
     value = (
         None
-        if key in config_settings.AUTO_RESET_KEYS
+        if key in config_settings.SAVED_ONLY_KEYS
         else (env_value or (temporary_settings() if temporary is None else temporary).get(key))
     )
     if value is None:

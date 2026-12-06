@@ -99,6 +99,32 @@ class TestListJson:
         assert record["ready"] is False
         assert record["blocked_reason"] == "missing-dependency"
 
+    def test_json_marks_merge_awi_regardless_of_source(
+        self, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        notes = _setup_notes(tmp_path)
+        for name, source, merge_branch in [
+            ("merge-other.md", "add-awi-by-user", "feature/done"),
+            ("merge-implement.md", "implement", "feature/done-2"),
+            ("regular-implement.md", "implement", None),
+            ("regular-other.md", "session-review", None),
+            ("blank-branch.md", "agent", '""'),
+        ]:
+            path = _write_awi_file(notes, name, source=source)
+            if merge_branch is not None:
+                text = path.read_text(encoding="utf-8")
+                path.write_text(text.replace("type: awi\n", f"type: awi\nmerge_branch: {merge_branch}\n"), encoding="utf-8")
+
+        out = _run_wi(capsys, tmp_path, 0, ["wi", "list", "--jsonl"]).out
+        marks = {record["filename"]: record["has_merge_branch"] for record in map(json.loads, out.splitlines())}
+        assert marks == {
+            "merge-other.md": True,
+            "merge-implement.md": True,
+            "regular-implement.md": False,
+            "regular-other.md": False,
+            "blank-branch.md": False,
+        }
+
     @pytest.mark.parametrize("initial", [False, True])
     @pytest.mark.usefixtures("real_git")
     def test_json_splits_dependency_unmet_by_candidate_set(

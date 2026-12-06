@@ -252,13 +252,22 @@ def integrate(args: argparse.Namespace, session_id: str) -> dict[str, typing.Any
                             else ""
                         )
                     )
+            target_head = _lane_records.git(target, "rev-parse", "HEAD")
+            if not args.no_merge and (adoptions := _lane_integration_input.implementation_adoptions(manifest)):
+                missing = sorted(adoptions - _wi_trailers(worktree, reviewed, target_head))
+                if missing:
+                    raise ValueError(
+                        f"統合前の承認HEADにWI: trailerが無い: {', '.join(missing)}。"
+                        "追加commitかrebaseで該当するWI: <ファイル名>を付け、再レビューし、"
+                        "新しいHEADの統合許可を取り直して--reviewed-headにそのOIDを渡す"
+                    )
             state = {
                 "input_digest": digest,
                 "input": identity,
                 "phase": "prepared",
                 "completed": [],
                 "old_head": reviewed,
-                "target_head": _lane_records.git(target, "rev-parse", "HEAD"),
+                "target_head": target_head,
             }
             if integrated_elsewhere:
                 state["reviewed_in_target"] = True
@@ -288,10 +297,7 @@ def integrate(args: argparse.Namespace, session_id: str) -> dict[str, typing.Any
                 state.update(phase="merging", new_base=base)
                 _lane_records.save(path, record)
                 _lane_records.git(worktree, "-c", "submodule.recurse=false", "merge", "--no-edit", base)
-                merged = _lane_records.git(worktree, "rev-parse", "HEAD")
-                # 衝突なく自分で作ったmergeだけを記録する。スケジューラーは承認HEADからこの記録をたどる。  pyfltr: allow-comment
-                record.setdefault("follow_merges", []).append({"head": current, "base": base, "merge": merged})
-                current = merged
+                current = _lane_records.git(worktree, "rev-parse", "HEAD")
             state.update(phase="verified", new_head=current, verified_base=base, new_base=base)
             _lane_records.save(path, record)
         if state["phase"] == "verified" or (state["phase"] == "prepared" and args.no_merge):

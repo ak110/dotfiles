@@ -11,7 +11,7 @@ import sys
 
 from mcp.types import CallToolRequestParams
 
-from agent_toolkit._agents_server import mcp_tools, service, service_io, service_transport, state, turn_state
+from agent_toolkit._agents_server import mcp_tools, service, service_io, service_transport, service_wire, state, turn_state
 from agent_toolkit._agents_server.service_claude_io import SdkResource
 from agent_toolkit._common import runtime_environment, session_registry
 
@@ -130,7 +130,7 @@ async def main():
 
                 runtime = coordinator._runtime
                 identifier = runtime.broker.register({"close": close})
-                await runtime.broker.emit(identifier, {"end": True})
+                await runtime.broker.emit(identifier, service_wire.CLAUDE_END)
                 client = SdkResource(service_io.Resource(runtime, identifier, runtime.target))
                 manager._backend("claude")._sdk_clients[session_id] = client
             if mode == "stop_recovery":

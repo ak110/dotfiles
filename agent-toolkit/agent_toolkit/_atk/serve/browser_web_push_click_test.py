@@ -1,0 +1,148 @@
+import contextlib
+import pathlib
+from collections.abc import AsyncGenerator
+
+import playwright.async_api
+import pytest
+
+from agent_toolkit._atk.serve.browser_support_test import (  # noqa: F401  # pylint: disable=unused-import
+    _browser_app,
+    _isolate_creation_time_index,
+    _serve,
+    _write_entries,
+)
+from agent_toolkit._atk.serve.browser_web_push_test import (  # noqa: F401  # pylint: disable=unused-import
+    _notification_browser,
+)
+
+pytestmark = [pytest.mark.browser]
+
+expect = playwright.async_api.expect
+
+# 通知のクリックはCDPでも起こせないため、実際の通知を持つクリックのイベントを登録済みの処理へ渡す。 pyfltr: allow-comment
+# ユーザー操作を要する`focus`と`openWindow`だけを記録に差し替える。 pyfltr: allow-comment
+_CLICK = """async url => {
+  const opened = [];
+  const focused = [];
+  self.clients.openWindow = async href => { opened.push(href); return null; };
+  WindowClient.prototype.focus = async function () { focused.push(this.url); return this; };
+  for (const notice of await self.registration.getNotifications()) notice.close();
+  await self.registration.showNotification('atk serveに新しい確認がある', {data: {url}});
+  const [notification] = await self.registration.getNotifications();
+  const event = new NotificationEvent('notificationclick', {notification});
+  let handled;
+  event.waitUntil = promise => { handled = promise; };
+  self.dispatchEvent(event);
+  await handled;
+  return {opened, focused};
+}"""
+
+
+@contextlib.asynccontextmanager
+async def _worker_app(
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> AsyncGenerator[tuple[playwright.async_api.BrowserContext, playwright.async_api.Page, str]]:
+    _isolate_creation_time_index(tmp_path, monkeypatch)
+    plans = tmp_path / "plans"
+    plans.mkdir()
+    _write_entries(tmp_path)
+    app = _browser_app(tmp_path, plans)
+    async with _serve(app, browser) as (context, page, port):
+        base = f"http://127.0.0.1:{port}"
+        await context.grant_permissions(["notifications"], origin=base)
+        yield context, page, base
+
+
+async def _open_with_worker(page: playwright.async_api.Page, url: str) -> playwright.async_api.Worker:
+    await page.goto(url)
+    await page.evaluate("navigator.serviceWorker.ready.then(() => true)")
+    return page.context.service_workers[0]
+
+
+@pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.cpu_limit(0.8, reason="実ブラウザーでサービスワーカーを登録し、開いている画面へ通知の対象を渡す。")
+async def test_click_opens_target_in_existing_window_keeping_input(
+    notification_browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with _worker_app(notification_browser, tmp_path, monkeypatch) as (context, page, base):
+        worker = await _open_with_worker(page, base + "/")
+        await page.locator("#search-input").fill("入力中の検索語")
+        await page.get_by_role("link", name="エージェント").first.click()
+        await expect(page.locator("#screen-agents")).to_be_visible()
+
+        result = await worker.evaluate(_CLICK, "./?filename=question.md")
+
+        # Client.urlは履歴APIでの変更を反映しないため、前面に出した数で確かめる。 pyfltr: allow-comment
+        assert result["opened"] == []
+        assert len(result["focused"]) == 1
+        assert len(context.pages) == 1
+        await expect(page.locator("#detail-dialog")).to_be_visible()
+        await expect(page.locator("#detail-filename")).to_have_text("question.md")
+        assert page.url == base + "/?filename=question.md"
+        await expect(page.locator("#search-input")).to_have_value("入力中の検索語")
+
+        # 閲覧だけの詳細を開いていても、同じウィンドウで別のWIと統括画面へ切り替える。 pyfltr: allow-comment
+        result = await worker.evaluate(_CLICK, "./?filename=awi.md")
+        assert (result["opened"], len(result["focused"])) == ([], 1)
+        await expect(page.locator("#detail-filename")).to_have_text("awi.md")
+        assert page.url == base + "/?filename=awi.md"
+
+        result = await worker.evaluate(_CLICK, "./process-loop")
+        assert (result["opened"], len(result["focused"])) == ([], 1)
+        await expect(page.locator("#screen-process-loop")).to_be_visible()
+        await expect(page.locator("#detail-dialog")).to_be_hidden()
+        assert page.url == base + "/process-loop"
+
+
+@pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.cpu_limit(
+    0.8, reason="実ブラウザーでサービスワーカーを登録し、入力中のダイアログを保ったまま新しいウィンドウで開く。"
+)
+async def test_click_keeps_open_dialog_and_opens_new_window(
+    notification_browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with _worker_app(notification_browser, tmp_path, monkeypatch) as (context, page, base):
+        worker = await _open_with_worker(page, base + "/")
+        await page.locator("#create-button").click()
+        await page.locator("#create-content").fill("書きかけの本文")
+
+        result = await worker.evaluate(_CLICK, "./?filename=question.md")
+
+        target = base + "/?filename=question.md"
+        assert result == {"opened": [target], "focused": []}
+        await expect(page.locator("#create-dialog")).to_be_visible()
+        await expect(page.locator("#create-content")).to_have_value("書きかけの本文")
+        assert page.url == base + "/"
+
+        await page.goto(base + "/?filename=question.md")
+        await page.locator("#answer-input").fill("書きかけの回答")
+
+        result = await worker.evaluate(_CLICK, "./?filename=awi.md")
+
+        assert result == {"opened": [base + "/?filename=awi.md"], "focused": []}
+        await expect(page.locator("#detail-filename")).to_have_text("question.md")
+        await expect(page.locator("#answer-input")).to_have_value("書きかけの回答")
+        assert page.url == base + "/?filename=question.md"
+
+
+@pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.cpu_limit(0.8, reason="実ブラウザーでサービスワーカーを登録し、ウィンドウが無い時とスコープ外のURLを確かめる。")
+async def test_click_without_window_opens_new_window_within_scope(
+    notification_browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with _worker_app(notification_browser, tmp_path, monkeypatch) as (context, page, base):
+        worker = await _open_with_worker(page, base + "/")
+        await page.close()
+
+        result = await worker.evaluate(_CLICK, "./?filename=question.md")
+        assert result == {"opened": [base + "/?filename=question.md"], "focused": []}
+
+        result = await worker.evaluate(_CLICK, "https://example.com/?filename=question.md")
+        assert result == {"opened": [base + "/"], "focused": []}
+        assert context.pages == []
+
+        # 新しいウィンドウは他のウィンドウが無い状態で開くため、同じ状態で記録したURLを開く。 pyfltr: allow-comment
+        opened = await context.new_page()
+        await opened.goto(base + "/?filename=question.md")
+        await expect(opened.locator("#detail-dialog")).to_be_visible()
+        await expect(opened.locator("#detail-filename")).to_have_text("question.md")

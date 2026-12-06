@@ -39,16 +39,37 @@ def _cleanup_state(record: dict[str, typing.Any], repo: pathlib.Path) -> _lane_r
     return _lane_records.resource_state(record, lookup=repo)
 
 
+def _record_discarded_head(path: pathlib.Path, record: dict[str, typing.Any], repo: pathlib.Path) -> None:
+    """不要と確定した時のbranchの先端を登録へ保存し、再試行では同じ先端の時だけ処置を続ける。  pyfltr: allow-comment"""
+    head = _lane_records.git(repo, "rev-parse", "--verify", f"refs/heads/{record['branch']}^{{commit}}")
+    saved = record.get("discarded_head")
+    if saved is None:
+        record["discarded_head"] = head
+        _lane_records.save(path, record)
+    elif saved != head:
+        raise ValueError(
+            f"不要と確定した後にbranchの先端が変わった（{saved}→{head}）。"
+            "別の用途の成果か確かめ、不要ならそのbranchを消してから同じlane deleteを再実行する"
+        )
+
+
 def cleanup_session(
-    session_id: str | None, *, only: pathlib.Path | None = None, wait_release: bool = True, retire_integrated: bool = False
+    session_id: str | None,
+    *,
+    only: pathlib.Path | None = None,
+    wait_release: bool = True,
+    retire_integrated: bool = False,
+    discard: bool = False,
 ) -> dict[str, typing.Any]:
-    """全登録を先に判定し、安全な対象だけを回収する。結果は削除対象の外へ保持する。
+    """全登録を先に判定し、安全な対象だけを回収する。結果は削除対象の外へ保持する。  pyfltr: allow-comment
 
     onlyを指定すると、その登録だけを同じ条件で判定・回収する。
     自動終了ではwait_release=Falseを渡し、終了資源の解放が未確認なら理由付きで保持する。
+    discardは不要の明示で、未統合の成果と作業ツリーの中身を退避せずに捨てる。利用中と共有の資源は保持する。
     """
     result: dict[str, typing.Any] = {"session_id": session_id, "removed": [], "retained": [], "recovered": [], "missing": []}
     result["retire_integrated"] = retire_integrated
+    result["discard"] = discard
     if session_id is None or not _lane_records.session_directory(session_id).exists():
         return result
     with _lane_records.locked(session_id) as directory, contextlib.ExitStack() as lane_locks:
@@ -70,7 +91,7 @@ def cleanup_session(
                     continue
                 held = record.get("selection")
                 data = lane_worktree_cleanup.eligibility(
-                    record, repo, state, wait_release=wait_release, retire_integrated=retire_integrated
+                    record, repo, state, wait_release=wait_release, retire_integrated=retire_integrated, discard=discard
                 )
                 if record.get("selection") != held:
                     _lane_records.save(path, record)
@@ -96,7 +117,12 @@ def cleanup_session(
                                 "skipped_procedure": "delete" if record["commands"].get("delete") else None,
                             }
                         )
-                    if retire_integrated and state.branch and not _lane_records.selection_state(record)["integrated"]:
+                    if (
+                        retire_integrated
+                        and not discard
+                        and state.branch
+                        and not _lane_records.selection_state(record)["integrated"]
+                    ):
                         proof = lane_retirement.prove(record, repo)
                         result.setdefault("retirement_inputs", []).append(
                             {
@@ -128,12 +154,14 @@ def cleanup_session(
                 ):
                     raise ValueError("回収直前にレーンの実体が見つかった。同じ回収操作を再実行する")
                 data = lane_worktree_cleanup.eligibility(
-                    record, repo, state, wait_release=wait_release, retire_integrated=retire_integrated
+                    record, repo, state, wait_release=wait_release, retire_integrated=retire_integrated, discard=discard
                 )
                 if reason := data.reason:
                     raise ValueError(reason)
                 if _cleanup_state(record, repo) != state:
                     raise ValueError("回収直前にレーン資源が変わった。同じ回収操作を再実行する")
+                if discard and state.branch:
+                    _record_discarded_head(path, record, repo)
                 if not record["teardown_done"] and state.worktree_path:
                     _lane_records.procedure(record, "delete")
                     record["teardown_done"] = True
@@ -141,7 +169,7 @@ def cleanup_session(
                     if record["commands"].get("delete"):
                         state = _cleanup_state(record, repo)
                         data = lane_worktree_cleanup.eligibility(
-                            record, repo, state, wait_release=wait_release, retire_integrated=retire_integrated
+                            record, repo, state, wait_release=wait_release, retire_integrated=retire_integrated, discard=discard
                         )
                         if reason := data.reason:
                             raise ValueError(reason)
@@ -171,11 +199,19 @@ def cleanup_session(
                 if _cleanup_state(record, repo).branch:
                     if repo != pathlib.Path(record["repo"]) and record["base_branch"] not in _lane_records.branches(repo):
                         raise ValueError("登録の統合先branchを確認できない")
-                    if retire_integrated and not _lane_records.selection_state(record)["integrated"]:
-                        lane_retirement.prove(record, repo)
+                    if discard:
+                        # 不要と確定した時の先端のままの時だけ消し、別用途へ進んだbranchは保持する。  # pyfltr: allow-comment
+                        _record_discarded_head(path, record, repo)
+                        head = record["discarded_head"]
                     else:
-                        _lane_records.branch_is_integrated(record, repo)
-                    _lane_records.git(repo, "branch", "-D", record["branch"])
+                        if retire_integrated and not _lane_records.selection_state(record)["integrated"]:
+                            lane_retirement.prove(record, repo)
+                        else:
+                            _lane_records.branch_is_integrated(record, repo)
+                        head = _lane_records.git(repo, "rev-parse", "--verify", f"refs/heads/{record['branch']}")
+                    if record["branch"] in _lane_records.worktrees(repo).values():
+                        raise ValueError(lane_worktree_cleanup.CHECKED_OUT_REASON)
+                    _lane_records.git(repo, "update-ref", "-d", f"refs/heads/{record['branch']}", head)
                 if record["managed_temp"]:
                     managed_temp.cleanup_managed_temp(pathlib.Path(record["managed_temp"]))
                 integration_directory = _lane_records.integration_directory(record)

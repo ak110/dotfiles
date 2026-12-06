@@ -13,24 +13,49 @@ from agent_toolkit._testing.atk_support import _assert_review_table_recovery_err
 __all__ = ["_isolate_agent_and_managed_temp_environment"]
 
 
-def test_process_loop_abort_commands_report_and_leave_requests_in_the_inbox(
-    tmp_path: pathlib.Path,
-    capsys: pytest.CaptureFixture[str],
+def test_process_loop_commands_only_accept_the_current_orchestrator(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    for command, expected in (
-        ("status", "常駐スケジューラー: 記録なし（atk wi process-loop runで起動する）\n"),
-        ("abort", "成功: 常駐スケジューラーへ中断を要求した（cli-"),
-        ("abort-cancel", "成功: 常駐スケジューラーへ中断の取消を要求した（cli-"),
+    """統括の会話でない呼出元からのhandoffとexecは拒み、停止中の監督へのstopは何もしない。  pyfltr: allow-comment"""
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "not-the-orchestrator")
+    note = tmp_path / "handoff.md"
+    note.write_text("引き継ぎ", encoding="utf-8")
+    for argv, code, expected in (
+        (["status"], 0, "監督: 停止"),
+        (["handoff", "--file", str(note)], 2, "今の統括の会話だけ"),
+        (["exec", "--", "lane", "list"], 2, "今の統括の会話だけ"),
+        (["stop"], 0, "監督は止まっている"),
     ):
         with pytest.raises(SystemExit) as exc_info:
-            atk.main(["wi", "process-loop", command], home=tmp_path)
-        assert exc_info.value.code == 0
-        assert capsys.readouterr().out.startswith(expected)
+            atk.main(["wi", "process-loop", *argv], home=tmp_path)
+        assert exc_info.value.code == code
+        captured = capsys.readouterr()
+        assert expected in captured.out + captured.err
 
-    inbox = tmp_path / "state" / "agent-toolkit" / "process-loop" / "inbox"
-    kinds = sorted(json.loads(path.read_text(encoding="utf-8"))["kind"] for path in inbox.glob("*.json"))
-    assert kinds == ["abort", "abort_cancel"]
+    supervisor = tmp_path / "state" / "agent-toolkit" / "process-loop" / "supervisor"
+    assert not (supervisor / "handoff.json").exists()
     assert not (tmp_path / "private-notes").exists()
+
+
+def test_tell_reaches_the_supervisor_inbox_only_from_a_user_conversation(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ユーザーの会話からのtellは受付箱へ届き、委譲先（統括・担当）からのtellは拒む。  pyfltr: allow-comment"""
+    inbox = tmp_path / "state" / "agent-toolkit" / "process-loop" / "supervisor" / "inbox"
+    monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
+    monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
+    with pytest.raises(SystemExit) as exc_info:
+        atk.main(["wi", "process-loop", "tell", "lane-01を打ち切る"], home=tmp_path)
+    assert exc_info.value.code == 0
+    assert "次のatk wi process-loop runの後に届く" in capsys.readouterr().out
+    assert [json.loads(path.read_text(encoding="utf-8"))["text"] for path in inbox.glob("*.json")] == ["lane-01を打ち切る"]
+
+    monkeypatch.setenv("AGENT_TOOLKIT_OWNER_SESSION", "supervisor")
+    with pytest.raises(SystemExit) as exc_info:
+        atk.main(["wi", "process-loop", "tell", "委譲先からの伝言"], home=tmp_path)
+    assert exc_info.value.code == 2
+    assert "ユーザーが起動した会話だけ" in capsys.readouterr().err
+    assert len(list(inbox.glob("*.json"))) == 1
 
 
 def test_review_table_subcommands_are_public() -> None:

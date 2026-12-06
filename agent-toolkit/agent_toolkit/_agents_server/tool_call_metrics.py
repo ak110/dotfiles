@@ -17,6 +17,8 @@ FILE_NAME = "agents-server-tool-calls.jsonl"
 _MAX_BYTES = 32 * 1024 * 1024
 
 type Result = typing.Literal["success", "invalid_input", "authorization_denied", "cancelled", "waiting", "unexpected_error"]
+# 入力の不備を直す先（ツール名、引数名、必須項目、型）を選べるよう、エラー文に頼らず分類する。 pyfltr: allow-comment
+type InputError = typing.Literal["unknown_tool", "missing_required", "type_mismatch", "other"]
 
 
 class _Log:
@@ -67,9 +69,10 @@ class Call:
     version: str
     call_id: str
     started_ns: int
+    ignored_fields: int = 0
 
     @classmethod
-    def start(cls, instance: logging_config.ServerInstance, tool: str, mode: str | None) -> Call:
+    def start(cls, instance: logging_config.ServerInstance, tool: str, mode: str | None, ignored_fields: int = 0) -> Call:
         # 呼出元の環境で解決し直さず、管理サービスの起動時に確定した状態領域を使う。 pyfltr: allow-comment
         call = cls(
             instance.path.parent.parent / FILE_NAME,
@@ -78,6 +81,7 @@ class Call:
             plugin_root.SERVER_RUNTIME_CODE.version or "unknown",
             uuid.uuid4().hex,
             time.monotonic_ns(),
+            ignored_fields,
         )
         row = call._row("start")
         if mode is not None:
@@ -96,6 +100,12 @@ class Call:
             "call_id": self.call_id,
         }
 
-    def finish(self, result: Result) -> None:
+    def finish(self, result: Result, input_error: InputError | None = None) -> None:
         elapsed_ms = (time.monotonic_ns() - self.started_ns) / 1_000_000
-        _LOG.append(self.path, {**self._row("end"), "elapsed_ms": elapsed_ms, "result": result})
+        row: dict[str, str | int | float] = {**self._row("end"), "elapsed_ms": elapsed_ms, "result": result}
+        if input_error is not None:
+            row["input_error"] = input_error
+        if self.ignored_fields:
+            # SDKは宣言外の引数を黙って捨てるため、名前と値は残さず件数だけを残す。 pyfltr: allow-comment
+            row["ignored_fields"] = self.ignored_fields
+        _LOG.append(self.path, row)

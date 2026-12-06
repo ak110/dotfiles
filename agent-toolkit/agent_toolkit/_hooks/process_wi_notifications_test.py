@@ -211,7 +211,10 @@ def test_other_clone_is_notified_after_detached_fetch(tmp_path: pathlib.Path, mo
     assert len(worker) == 1
 
 
-def test_circuit_distinguishes_merge_awi_in_immediate_notice(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("source", ["implement", "session-review", "process-wi"])
+def test_circuit_distinguishes_merge_awi_in_immediate_notice(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, source: str
+) -> None:
     notes = _direct_notes(tmp_path, monkeypatch, _SESSION)
     _save(notes, 1)
     _record_start(notes)
@@ -219,7 +222,7 @@ def test_circuit_distinguishes_merge_awi_in_immediate_notice(tmp_path: pathlib.P
     merge_path = notes / "2026" / "11" / merge_name
     merge_path.write_text(
         merge_path.read_text(encoding="utf-8").replace(
-            "state: inbox\n", "state: inbox\nsource: implement\nmerge_branch: feat/x\n"
+            "state: inbox\n", f"state: inbox\nsource: {source}\nmerge_branch: feat/x\n"
         ),
         encoding="utf-8",
     )

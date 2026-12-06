@@ -18,9 +18,7 @@ description: >
 各担当が読む資料は次のとおりである。
 
 - レビュー担当として起動されたら、`agent-toolkit:exec-review/references/exec-review.md`の手順で要求と実物を照合して返す。
-  期待の決め方、判定行と指摘の記録、返却前の処理がそこにあるため。
 - 指摘かCI失敗を直す担当は、着手前に`agent-toolkit:exec-review/references/review-fix.md`を読む。
-  採否の記録、履歴の統合、返却の形式がそこにあるため。
 
 ## 起動
 
@@ -35,7 +33,6 @@ description: >
    対象WIの`担当モデル.実行レビュー担当`がユーザー由来なら、その値を`model_type`と比較用の入力`担当モデル`へ渡し、WIごとに違えばレビューを分ける。
    指定がある場合は`model_override=user_instruction`を渡す。
 3. 単一計画の初回でない起動は、起動方法ごとの次の資料を読んでから入力を決める。
-   起動方法ごとに渡す入力と表の引き継ぎ方が違うため。
    - 内部の群は`agent-toolkit:exec-review/references/exec-review-launch-groups.md`を読む。
    - 複数の計画は`agent-toolkit:exec-review/references/exec-review-launch-plans.md`を読む。
    - `CI記録`だけの基準は`agent-toolkit:exec-review/references/exec-review-launch-ci.md`を読む。
@@ -68,6 +65,7 @@ description: >
    手順2の指定がある場合は`model_type`と`model_override`を`extra_params`の外に置く。
    通知を変えた差分では、検証記録の最終の配送本文の保存先と入力・ホスト・生成元とそのリビジョンを渡し、レビュー担当が全文を開けることを確かめる（ソースのリテラルや合格の総数で代用しない）。
 7. 画面表示の変更があれば、実装の返却の`同種の既存画面`を渡し、役割`usability-review`でユーザビリティレビュー担当も並行して起動する。
+   画面以外の公開インターフェース（CLI、MCPツール、スキルの起動入力、ライブラリの公開API）の新設・変更では、役割`usage-trial`の委譲元向け役割文書で要否を決めて起動・受領する。
    文章成果物の読者別探索は、役割`reader-fit-review`の委譲元向け役割文書にある直接確認の条件、起動単位、入力に従う。
 8. 起動の後もレーンは同じ作業ツリーで別の修正を続けてよい（検証の場所はレビュー担当が決める）。
    渡すWIと、計画の`related_wis`を合わせて対象WI集合と呼び、これが空でないかユーザーの発話に由来する要求がある時は返却に条件別判定行が出る。
@@ -85,35 +83,30 @@ description: >
 修正と、その採否、方針、検収は対象worktreeの書き込み所有者が持つ（手順は`agent-toolkit:exec-review/references/review-fix.md`）。
 
 1. 修正依頼・着手の前に、書き込み所有者が`agent-toolkit:exec-review/references/review-record-response.md`の修正前の採否を記録する。
-   指摘全体と修正範囲全体を照合し、正しい指摘を同じ修正で扱う。
+   採否から再レビューの要否までは`agent-basics:review-standards/references/reviewee.md`冒頭の順で判断し、正しい指摘を同じ修正で扱う。
    再レビューでは本書「反復原因の判定」も行う。
-   同じWI・変更範囲の統合入力で2回目以降のレビューが不合格になったら、本書「エスカレーションの事由別の扱い」の該当行に従って一度統括へ返す。
-   回答を受けてからその指摘の修正へ進む。
+   同じWI・変更範囲の統合入力で2回目以降が不合格なら「エスカレーションの事由別の扱い」に従い、統括の回答後に直す。
    起動側が書き込み所有者（レーン担当、single-laneのメイン）なら、`atk review-table validate <表の絶対パス> --for-repair`で確かめてから自分で直す。
 2. 書き込み所有者が別のthreadなら、必要に応じて比較と暫定の採否を`レビュー参考意見`で渡す。
-   所有者は元の要求、計画、契約と比べて管理表に採否を記録する。
-   未記録なら、先に採否を記録するよう伝え、修正は依頼しない。
+   採否が未記録なら、定型を使わず自由文の`send_message`で結果・指摘原本と管理表を渡し、書き込み所有者に採否の記録を促す。
    起動側は比較に影響しない探索や再現を追加しない。
-   合成した構成だけの結果は通常運用の結果と区別する。
-   採否を記録した表を渡して、そのthreadへ`send_message`の`instruction: レビュー指摘の対応をせよ`を送り、roundは表から解決させる。
-   記録が足りずに配送されなかったら、示された表の該当行を補って再発行する。
-   `extra_params`には全ての計画の`レビュー指摘管理表`と、指摘があれば`レビュー参考意見`を、役割`exec`の委譲元向け役割文書の「入力」の形で渡す。
+   同じthreadへ採否を記録した表と`instruction: レビュー指摘の対応をせよ`を送り、roundは表から解決させる。
+   未配送なら所有者が示された行を補ってから再発行する。
+   全計画の表と必要な参考意見は`agent-toolkit:delegate/roles/exec.parent.md`「入力」の形で渡す。
 3. 同じthreadを続けられなければ、delegateの継続と新規起動の判断に従って前担当の終了を確かめる。
-   採否が未記録なら起動側が手順2に従って管理表に記録する。
-   `レビュー修正担当`を起動する時は、`再開位置`に`~/.claude/plans`の計画の絶対パスを指定し、手順2の形で管理表と参考意見を渡す。
+   起動側が所有者なら、未記録の採否を補ってから起動する。
+   `レビュー修正担当`には`再開位置`として`~/.claude/plans`の計画の絶対パスと、手順2の表・参考意見を渡す。
 4. 修正の返却（`対応完了`、`対応完了（再レビュー不要）`）の`検証結果`・`画面差分`・`同種の既存画面`は、`agent-toolkit:delegate/roles/exec.parent.md`「条件と行動」で検収し、不足・不一致は出し直させる。
-   全指摘について`agent-toolkit:exec-review/references/review-launcher-receipt.md`「応答済みの判定」で未応答0件と、修正後のHEADで採用した修正に必要な検証を確かめる。
-   返却の種類、指摘数、修正commitの有無で再レビューの要否を決めない。
+   再レビューの前に`agent-toolkit:exec-review/references/review-launcher-receipt.md`「応答済みの判定」を確かめる。
 5. レビュー担当が「要」とした範囲だけ、同じthreadへ`send_message`の`instruction: 再レビューせよ`を送る。
    - `extra_params`はexec-reviewの委譲元向け入力契約に従い、本書「ラウンド番号の保持先」の`round`と、送信直前に固定した`対象HEAD`など変わった任意入力だけを渡す。
    - 計画・CI記録の既存の表は、配送時にも直前の対象行に未応答がないことを確認する。
    - 方式の見直しで守る挙動と許容する挙動を決めた時は、起動側が管理表の応答を要求と認可に照らして確かめ、`review_contract`へ反映する。
    - 開始時からの累積差分に別の計画の認可commitがあれば、判定対象外commitを最新のOIDへ更新する。
-   - 契約を更新する時は`agent-toolkit:exec-review/references/review-contract.md`「`review_contract`の生成」に従い、初回の条項を保つ。
-     初回が計画だけの時も契約を作り、更新を反映した契約ファイルを`review_contract: <絶対パス>`で渡す。
-   - 手順「起動」の1で返却を原本とした場合は、今回の`対象HEAD`に対応する`検証結果の返却原本`を`extra_params`に渡す。
-     引き継ぎ記録から読める場合は省く。
-   - 前回の後に履歴を書き換えたら、`atk run-script history-compare`が保存した対応表のJSONの絶対パスを`extra_params`の`rewrite_map`に渡す。
+   - 初回が計画だけでも契約を作る。
+   - 更新時は`agent-toolkit:exec-review/references/review-contract.md`の生成手順で初回の条項を保ち、`review_contract`に更新版を渡す。
+   - 「起動」で返却を原本とした場合は今回の`対象HEAD`の`検証結果の返却原本`を渡す（引き継ぎ記録で読めれば省く）。
+   - 履歴を書き換えたら`atk run-script history-compare`のJSONの絶対パスを`rewrite_map`に渡す。
    - `画面差分: あり`で未起動のレビューには、修正返却の`同種の既存画面`を渡して初回を依頼する。
      既に判定を受けた範囲は、その担当が必要と明示した時だけ再レビューする。
 6. レビュー担当が「不要」とした範囲は、review-standardsのレビューイーの手順「方式見直しと再レビュー」に従い、評価の前提を修正後も保つか確かめる。

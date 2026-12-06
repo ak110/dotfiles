@@ -10,8 +10,8 @@ from pathlib import Path
 from typing import Any
 
 import draft_review_rounds
-from agent_toolkit._atk import review_table_format as format_table
 from agent_toolkit._common import host_homes, private_notes, session_record_paths
+from agent_toolkit._review import review_table_format as format_table
 from cost_metrics import _history, saved_review_tables
 from session_evidence_stats import _parse_cli_timestamp
 

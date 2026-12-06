@@ -15,7 +15,7 @@ from collections.abc import Callable
 from dataclasses import asdict
 from typing import Any
 
-from agent_toolkit._atk import config_settings, help_text
+from agent_toolkit._atk import config_settings, help_text, payg_peers
 from agent_toolkit._atk.environment import is_human_terminal
 from agent_toolkit._common import (
     claude_quota_guard,
@@ -38,6 +38,7 @@ MODEL_ORDER_POLICY = (
     "候補は工程別モデル設定の順に試す。"
     "利用枠の観測は残量・見込み表示、Claude委譲保護、reset判断に使い、候補の順序は変更しない。"
 )
+_OTHER_CANDIDATES = "工程別設定の他の候補と予算内の従量課金による起動は止めない"
 
 
 def allowed_temporary_key(key: str) -> bool:
@@ -342,6 +343,23 @@ USAGE_METADATA_FIELDS = {
 }
 
 
+def payg_share_lines(budget: payg_budget.PaygBudgetStatus) -> list[str]:
+    """同じアカウント名の端末との合算の状態を、CLIの補足行として返す。 pyfltr: allow-comment"""
+    prefix = f"アカウント{budget.account}"
+    lines = []
+    if budget.shared_hosts:
+        lines.append(f"{prefix}: {'・'.join(budget.shared_hosts)}の使用額を合算")
+    if budget.budget_settings:
+        values = "、".join(f"{host or 'この端末'}={setting}" for host, setting in budget.budget_settings)
+        lines.append(f"{prefix}: 設定不一致（{values}）。最小の上限で判定")
+    for host, fetched_at in budget.stale_hosts:
+        at = display_time.format_display_time(fetched_at)
+        lines.append(f"{prefix}: {host}は確認不能（最終取得 {at}）。最後に取得した使用額で合算")
+    if budget.missing_hosts:
+        lines.append(f"{prefix}: {'・'.join(budget.missing_hosts)}の使用額を一度も取得できていないため、合計から除いて判定")
+    return lines
+
+
 def _account_key(engine: str, value: object) -> str | None:
     if not isinstance(value, str) or not value or value.startswith("unknown"):
         return None
@@ -500,12 +518,26 @@ def _window_display_name(window: dict[str, Any]) -> str:
     elif kind in ("session", "weekly_all"):
         target = "全体"
     elif kind == "weekly_scoped":
-        target = _scope_label(scope)
+        target = f"{_scope_label(scope)}（全体の週次枠の内数）"
     return " · ".join(filter(None, (period, target)))
 
 
 def _display_weekday_time(value: float | None) -> str:
     return display_time.format_display_time(value, weekday=True)
+
+
+def _claude_credit_status() -> str:
+    try:
+        observed_at = usage_observation.read_credit_shortage("claude")
+    except OSError, ValueError:
+        return "残高不足の観測を読み取れません"
+    if observed_at is None:
+        return "残高不足の観測なし"
+    if time.time() - observed_at < usage_observation.CREDIT_SHORTAGE_TTL_SECONDS:
+        status = "残高不足を期限内に観測。観測を保持する会話では使用順の後ろへ回します"
+    else:
+        status = "観測の期限切れのため次の委譲で再び試します"
+    return f"{status}。最後の観測: {_display_weekday_time(observed_at)}"
 
 
 def _quota_report(observed: dict[str, Any], raw_windows: list[dict[str, Any]], failures: list[str]) -> None:
@@ -600,12 +632,17 @@ def dispatch(
     reset_advice = claude_manual_reset_advice(
         claude_rights, display_windows(visible_windows), enabled=resolve("claude_auto_reset") == "true", now=time.time()
     )
+    remote_hosts = config_settings.parse_remote_hosts(resolve("remote_hosts"))
     budgets = [
-        payg_budget.check_payg_budget(
-            engine,
-            resolve(payg_budget.budget_setting_key(engine)),
-            codex_payg_provider=resolve("codex_payg_provider"),
-            include_usage_when_disabled=True,
+        payg_peers.shared_status(
+            payg_budget.check_payg_budget(
+                engine,
+                resolve(payg_budget.budget_setting_key(engine)),
+                codex_payg_provider=resolve("codex_payg_provider"),
+                include_usage_when_disabled=True,
+                account=payg_budget.parse_account(resolve(payg_budget.account_setting_key(engine))),
+            ),
+            remote_hosts,
         )
         for engine in payg_budget.ENGINES
     ]
@@ -620,6 +657,8 @@ def dispatch(
             settings.get("refresh_failures", []) if settings.get("refresh_context") == usage_settings.context_id() else []
         )
         _quota_report(observed, visible_windows, failures)
+        if resolve("claude_credits_env"):
+            print(f"Claude APIクレジット: {_claude_credit_status()}")
         for budget in budgets:
             label = f"{budget.engine.capitalize()} 従量課金 週次予算"
             if budget.unlimited:
@@ -632,6 +671,8 @@ def dispatch(
                 )
             else:
                 print(f"{label}: 禁止（0）")
+            for line in payg_share_lines(budget):
+                print(f"  {line}")
         count = metadata["codex"].get("reset_available_count")
         count_text = f"{count:g}回" if count is not None else "未取得"
         print(f"Codex リセット権 在庫: {count_text}")
@@ -639,14 +680,15 @@ def dispatch(
         print(
             f"Codex 週次の取り置き: プラン={reserve['plan'] or '不明'}、閾値={reserve['threshold']:g}%、"
             f"使用率={'未取得' if used is None else f'{used:g}%'}"
-            f"（閾値以上ではCodexの委譲を止める{'。現在停止中' if reserve['reached'] else ''}）"
+            "（閾値以上ではCodexのサブスク接続による新規起動と新しいturnを止める"
+            f"{'。現在停止中' if reserve['reached'] else ''}。{_OTHER_CANDIDATES}）"
         )
         for label, guard in (("週次", claude_guard), ("5時間枠", claude_short_guard)):
             print(
                 f"Claude {label}のペース保護: 設定={'有効' if guard['enabled'] else '無効'}、"
                 f"閾値={guard['threshold']}%、見込み={guard['forecast']}"
-                f"（見込み{guard['threshold']}%超ではClaudeのサブスク委譲を止める"
-                f"{'。現在停止中' if guard['blocked'] else ''}）"
+                f"（見込み{guard['threshold']}%超ではClaudeのサブスク接続による新規起動を止める"
+                f"{'。現在停止中' if guard['blocked'] else ''}。{_OTHER_CANDIDATES}）"
             )
         registered = sum(right["count"] for right in claude_rights)
         print(f"Claude リセット権 登録在庫: {registered}回（対象・期限はconfig usage --json）")

@@ -10,8 +10,8 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk import review_table as table
-from agent_toolkit._atk.review_table_format import response_content
 from agent_toolkit._common import next_action
+from agent_toolkit._review.review_table_format import response_content
 from agent_toolkit._testing import review_bodies
 from agent_toolkit._testing.review_table_support import _TRACK, _isolated_home, repair_decision
 

@@ -4,6 +4,7 @@ import asyncio
 import types
 from typing import Any
 
+from agent_toolkit._agents_server import service_wire
 from agent_toolkit._agents_server.claude_channels import ChildWriteResult
 from agent_toolkit._agents_server.claude_runtime import query_child_completion
 from agent_toolkit._agents_server.service_io import Resource, Runtime
@@ -60,15 +61,14 @@ class SdkResource:
             async def read() -> None:
                 try:
                     async for message in raw.receive_messages():
-                        await broker.emit(identifier, {"message": codec.encode(message)})
-                    await broker.emit(identifier, {"end": True})
+                        await broker.emit(identifier, service_wire.claude_message(codec.encode(message)))
+                    await broker.emit(identifier, service_wire.CLAUDE_END)
                 except Exception as error:
                     await broker.emit(
                         identifier,
-                        {
-                            "error": str(error),
-                            "backend_error": type(error).__module__.startswith("claude_agent_sdk"),
-                        },
+                        service_wire.claude_error(
+                            str(error), backend_error=type(error).__module__.startswith("claude_agent_sdk")
+                        ),
                     )
 
             try:
@@ -199,7 +199,7 @@ class SdkResource:
                 try:
                     if self._detached:
                         return
-                    payload = event["payload"]
+                    payload: service_wire.ClaudeEvent = event["payload"]
                     if "error" in payload or "end" in payload:
                         await self.resource.runtime.save()
                         await self.resource.operation("acknowledge", sequence=event["sequence"])

@@ -106,6 +106,12 @@ async def test_payg_week_boundary_corrects_accounting_and_permission(
         "remaining_usd",
         "week_start",
         "allowed",
+        "account",
+        "own_used_usd",
+        "shared_hosts",
+        "stale_hosts",
+        "missing_hosts",
+        "budget_settings",
     }
     app = quart.Quart(__name__)
     usage_routes.register_usage_routes(app)

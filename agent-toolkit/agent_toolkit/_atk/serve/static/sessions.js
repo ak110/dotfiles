@@ -1,11 +1,11 @@
 import {bindSearchScopeTooltip, formatDisplayTime, readFailure} from "./common.js";
 // セッション画面。左ペインで保存済み記録を選び、右ペインへ発話を時系列に表示する。
 import {
-  BASE_PATH, SERVE_HOST, diagnostic, connectEvents, handleSseMessage, isSelected, navigateRelative, renderList, renderWarnings,
-  resyncWhenVisible, updateNavButtons, timedFetch, beginOperation, recordUpdateSuccess, setUpdateError, createReadRecovery, setDisplayedReadError
+  BASE_PATH, SERVE_HOST, diagnostic, connectEvents, handleSseMessage, isSelected, renderList, renderWarnings,
+  resyncWhenVisible, timedFetch, beginOperation, recordUpdateSuccess, setUpdateError, createReadRecovery, setDisplayedReadError
 } from "./common.js";
 import {decorateWiReferences} from "./wi_reference.js";
-import {createSessionDetail} from "./sessions_detail.js";
+import {MISSING_REASON, createSessionDetail} from "./sessions_detail.js";
 import {registerScreen} from "./shell.js";
 
 const ENGINE_LABELS = { claude: "Claude Code", codex: "Codex" };
@@ -24,7 +24,6 @@ let fullTextRequest = null;
 let fullTextStatus = "";
 let searchInterrupted = false;
 const expandedKeys = new Set();
-let visibleSessions = [];
 // 画面DOMの参照は初回の`init`で確定する。
 let listEl = null;
 let warningsEl = null;
@@ -95,7 +94,6 @@ function showSessionList({focus = false} = {}) {
 
 function renderSessions() {
   const rows = treeRows();
-  visibleSessions = rows.map(row => row.entry);
   renderList(listEl, rows.slice(0, visibleLimit), ({entry}) => sessionKey(entry), ({entry, level, childCount}, existing) => {
     const key = sessionKey(entry);
     let row = existing;
@@ -213,14 +211,6 @@ function renderSessions() {
     : "一致するセッションはありません。";
   empty.querySelector("button").hidden = !queryText;
   document.getElementById("sessions-sentinel").hidden = rows.length <= visibleLimit;
-  updateNavButtons(
-    document.getElementById("sessions-prev-btn"), document.getElementById("sessions-next-btn"),
-    visibleSessions, isSelectedSession
-  );
-}
-
-function openRelativeSession(delta) {
-  navigateRelative(visibleSessions, isSelectedSession, delta, (target) => openSession(target.host, target.engine, target.path));
 }
 
 // 取得中に再び呼ばれた処理は新しいリクエストを並行して発行せず、進行中の取得の完了後に1回だけ取り直す。  // pyfltr: allow-comment
@@ -268,6 +258,8 @@ function payloadNotifyDelay(payload) {
 }
 
 const loadList = coalesced(fetchList);
+// 一覧の取得が選択中の記録の読み直しを始めた場合の、その完了。同じ回の再同期は詳細を重ねて取得せず、これを待つ。  // pyfltr: allow-comment
+let selectionCheck = null;
 let remoteRetry;
 const remoteFailures = new Map();
 
@@ -300,6 +292,7 @@ async function fetchList(timing = {}) {
     const response = await (timedFetch("sessions", BASE_PATH + "/api/sessions/list", {}, timing));
     if (!response.ok) throw new Error(`一覧を取得できません (${response.status})`);
     const payload = await (response.json());
+    const previousSessions = sessions;
     const previousKeys = new Set(sessions.map(sessionKey));
     const hadMetadataMatch = queryText && sessions.some(matchesMetadata);
     const warnings = payload.warnings || [];
@@ -312,12 +305,13 @@ async function fetchList(timing = {}) {
     const listChanged = currentKeys.size !== previousKeys.size || [...currentKeys].some(key => !previousKeys.has(key));
     for (const key of expandedKeys) if (!currentKeys.has(key)) expandedKeys.delete(key);
     if (selected && previousKeys.has(sessionKey(selected)) && !currentKeys.has(sessionKey(selected))) {
-      const message = sessionDiagnostic(selected, "選択したセッション記録は見つかりません。");
-      selected = null;
-      detail.clear(message);
-      document.getElementById("sessions-selection-status").textContent = message;
-      showSessionList({focus: window.matchMedia("(max-width: 768px)").matches && document.querySelector("#sessions-app main").contains(document.activeElement)});
-      if (location.pathname.endsWith("/sessions") && location.search) history.replaceState({atkSession: true}, "", location.pathname);
+      // 一覧から外れても記録が消えたとは限らない。Codexのアーカイブと解除は記録のパスを変え、一覧は件数の上限で古い記録を外す。  // pyfltr: allow-comment
+      // 同じ記録の移動先が一覧にあれば選択を移し、無ければ記録を読み直して、見つからない時だけ選択を外す。  // pyfltr: allow-comment
+      const previous = previousSessions.find(entry => isSelectedSession(entry));
+      const moved = previous?.session_id ? sessions.filter(entry => entry.host === previous.host
+        && entry.engine === previous.engine && entry.session_id === previous.session_id) : [];
+      if (moved.length === 1) detail.followPath(moved[0].path);
+      selectionCheck = refreshSelectedDetail(timing);
     }
     listLoaded = true;
     recordUpdateSuccess("sessions", "list");
@@ -333,6 +327,22 @@ async function fetchList(timing = {}) {
   } finally {
     document.getElementById("sessions-list-loading").hidden = true;
   }
+}
+
+function clearMissingSelection(target) {
+  const message = `選択したセッション記録は見つかりません。${MISSING_REASON} ${sessionDiagnostic(target, "")}`;
+  const listStatus = document.getElementById("sessions-selection-status");
+  const detailStatus = document.getElementById("session-detail-selection-status");
+  const focusWasInDetail = document.querySelector("#sessions-app main").contains(document.activeElement);
+  selected = null;
+  detail.clear();
+  listStatus.textContent = detailStatus.textContent = message;
+  renderSessions();
+  showSessionList();
+  if (focusWasInDetail) {
+    (window.matchMedia("(width <= 48rem)").matches ? listStatus : detailStatus).focus();
+  }
+  if (location.pathname.endsWith("/sessions") && location.search) history.replaceState({atkSession: true}, "", location.pathname);
 }
 
 // 通知は2種類ある。`refresh`は一覧の再取得を促し、選択中の記録も取り直す。
@@ -356,8 +366,12 @@ const detail = createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTime
   selected = value;
   document.getElementById("sessions-app").dataset.view = "detail";
   document.getElementById("sessions-selection-status").textContent = "";
+  document.getElementById("session-detail-selection-status").textContent = "";
   renderSessions();
-}});
+}, onMove: (value) => {
+  selected = value;
+  renderSessions();
+}, onMissing: clearMissingSelection});
 const openSession = (...args) => detail.openSession(...args);
 const refreshSelectedDetail = (...args) => detail.refreshSelectedDetail(...args);
 
@@ -392,8 +406,11 @@ function subscribeEvents() {
 }
 
 const resyncFromServer = coalesced(async (timing) => {
+  selectionCheck = null;
   await loadList({timing});
-  await refreshSelectedDetail(timing);
+  const check = selectionCheck;
+  selectionCheck = null;
+  await (check ?? refreshSelectedDetail(timing));
 }, "external-reload");
 
 function cancelFullTextSearch() {
@@ -522,11 +539,9 @@ async function init() {
     const entry = selectedRecordFromUrl();
     if (entry && !isSelected(entry, selected ?? {})) void openSession(entry.host, entry.engine, entry.path, [], false);
     else if (!entry && location.pathname === `${BASE_PATH}/sessions`) {
-      showSessionList({focus: matchMedia("(max-width: 768px)").matches});
+      showSessionList({focus: matchMedia("(width <= 48rem)").matches});
     }
   });
-  document.getElementById("sessions-prev-btn").addEventListener("click", () => openRelativeSession(-1));
-  document.getElementById("sessions-next-btn").addEventListener("click", () => openRelativeSession(1));
   const fromUrl = selectedRecordFromUrl();
   subscribeEvents();
   await Promise.race([firstSubscription, new Promise(resolve => setTimeout(resolve, INITIAL_SUBSCRIBE_WAIT_MS))]);
@@ -535,7 +550,7 @@ async function init() {
   const explicitDetail = fromUrl && !selected
     ? openSession(fromUrl.host, fromUrl.engine, fromUrl.path, [], false, false, initialList) : null;
   await initialList;
-  const mobile = window.matchMedia("(max-width: 768px)").matches;
+  const mobile = window.matchMedia("(width <= 48rem)").matches;
   if (explicitDetail) await explicitDetail;
   else if (!selected && sessions.length > 0 && !mobile) {
     await openSession(sessions[0].host, sessions[0].engine, sessions[0].path, [], false, false);

@@ -1,0 +1,371 @@
+"""スキルの未起動の案内（原因分析の記述・是正の分類・外部資料からのAWI起草）をhookの入出力で確かめる。  pyfltr: allow-comment
+
+案内は発行元（`source`）の属性の数で数え、文面は期待値に使わない。
+起動の観測はPostToolUse、案内はPreToolUseとStopの実際の入口を通す。
+"""
+
+from __future__ import annotations
+
+import json
+import pathlib
+import shlex
+
+import pytest
+
+from agent_toolkit._hooks import termination_evidence
+from agent_toolkit._testing.pretooluse_support import _run, _run_hook_in_process, _run_posttooluse
+
+_SESSION = "7d0e6f3a-55c1-4a8e-9f4e-2b8c1d0a9e11"
+_ROOT_CAUSE = "bugfix-root-cause"
+_CORRECTION = "bugfix-correction"
+_INTAKE = "intake-request-launch"
+_RECORD = "correction-record"
+_START = "mcp__plugin_agent-toolkit_agents_server__start"
+_REPORT = "mcp__plugin_agent-toolkit_agents_server__send_to_user"
+_UTTERANCE = "src/example.py の戻り値が違います。条件を確かめて直してください。"
+_SKILL_BODY = "---\nname: {name}\n---\n\n# {name}\n\n手順の本文。\n"
+
+
+def _assistant(*blocks: dict) -> dict:
+    return {"type": "assistant", "message": {"content": list(blocks)}}
+
+
+def _call(name: str, args: dict, identifier: str) -> dict:
+    return _assistant({"type": "tool_use", "name": name, "id": identifier, "input": args})
+
+
+def _result(identifier: str, *, failed: bool = False) -> dict:
+    return {
+        "type": "user",
+        "message": {"content": [{"type": "tool_result", "tool_use_id": identifier, "is_error": failed}]},
+    }
+
+
+def _count(text: str, source: str) -> int:
+    return text.count(f'source="{source}"')
+
+
+class Case:
+    def __init__(self, directory: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.directory = directory
+        self.path = directory / "transcript.jsonl"
+        self.path.touch()
+        monkeypatch.setenv("XDG_STATE_HOME", str(directory / "state"))
+        monkeypatch.setenv("XDG_CACHE_HOME", str(directory / "cache"))
+        monkeypatch.setenv("LOCALAPPDATA", str(directory / "state"))
+        monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
+
+    def base(self, **extra: object) -> dict:
+        return {"session_id": _SESSION, "transcript_path": str(self.path), "cwd": str(self.directory), **extra}
+
+    def append(self, *entries: dict) -> None:
+        with self.path.open("a", encoding="utf-8") as stream:
+            for entry in entries:
+                stream.write(json.dumps(entry, ensure_ascii=False) + "\n")
+
+    def turn(self, identifier: str, response: str | None = None) -> None:
+        human = {"type": "user", "origin": {"kind": "human"}, "message": {"content": _UTTERANCE}, "uuid": identifier}
+        self.append(human, *([_assistant({"type": "text", "text": response})] if response is not None else []))
+
+    def skill_file(self, plugin: str, skill: str) -> pathlib.Path:
+        root = self.directory / "plugins" / plugin
+        manifest = root / ".claude-plugin" / "plugin.json"
+        manifest.parent.mkdir(parents=True, exist_ok=True)
+        manifest.write_text(json.dumps({"name": plugin}), encoding="utf-8")
+        path = root / "skills" / skill / "SKILL.md"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(_SKILL_BODY.format(name=skill), encoding="utf-8")
+        return path
+
+    def pre(self, tool_name: str, tool_input: dict, **extra: object) -> str:
+        response = _run({**self.base(**extra), "tool_name": tool_name, "tool_input": tool_input}, {})
+        assert response.returncode == 0 and not response.stderr
+        output = json.loads(response.stdout) if response.stdout else {}
+        hook_output = output.get("hookSpecificOutput", {})
+        assert hook_output.get("permissionDecision") != "deny"
+        return hook_output.get("additionalContext", "")
+
+    def post(self, tool_name: str, tool_input: dict, tool_response: object, **extra: object) -> None:
+        payload = {
+            **self.base(**extra),
+            "hook_event_name": "PostToolUse",
+            "tool_name": tool_name,
+            "tool_input": tool_input,
+            "tool_response": tool_response,
+        }
+        payload.setdefault("tool_use_id", f"post-{tool_name}")
+        assert _run_posttooluse(payload, {}).returncode == 0
+
+    def stop(self, last_message: str) -> dict:
+        payload = {**self.base(), "hook_event_name": "Stop", "last_assistant_message": last_message}
+        response = _run_hook_in_process("stop", payload, {})
+        assert response.returncode == 0
+        return json.loads(response.stdout) if response.stdout.strip() else {}
+
+    def compact(self) -> None:
+        payload = {**self.base(), "hook_event_name": "SessionStart", "source": "compact"}
+        assert _run_hook_in_process("rules_context", payload, {}).returncode == 0
+
+    def launch(self, prompt: str, work: str | None) -> None:
+        self.append({"type": "user", "origin": {"kind": "human"}, "message": {"content": prompt}, "uuid": prompt[:8]})
+        termination_evidence.observe_user(json.dumps({**self.base(), "prompt": prompt}), named_work=work)
+
+    def start_skill(self, skill: str, *, tool_use_id: str = "skill-call") -> None:
+        """REPLの内側の呼び出しはセッション記録に残さず、PostToolUseだけで再現する。  pyfltr: allow-comment"""
+        if not tool_use_id.startswith("repl_"):
+            self.append(_call("Skill", {"skill": skill}, tool_use_id), _result(tool_use_id))
+        response = {"success": True, "commandName": skill}
+        self.post("Skill", {"skill": skill}, response, tool_use_id=tool_use_id)
+
+
+_ROOT_CAUSE_WRITES = {
+    "write": ("Write", lambda path: {"file_path": str(path), "content": "# 件名\n\n## 原因分析\n\n- 期待: 値\n"}),
+    "edit": ("Edit", lambda path: {"file_path": str(path), "old_string": "本文", "new_string": "## 原因分析\n本文"}),
+    "bash": ("Bash", lambda path: {"command": f"cat > {shlex.quote(str(path))} <<'EOF'\n## 原因分析\nEOF"}),
+}
+
+
+@pytest.mark.parametrize("caller", ["toolu_", "repl_"])
+@pytest.mark.parametrize("form", sorted(_ROOT_CAUSE_WRITES))
+def test_root_cause_without_bugfix_warns_once_per_context(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, form: str, caller: str
+) -> None:
+    case = Case(tmp_path, monkeypatch)
+    target = tmp_path / "awi.md"
+    target.write_text("本文\n", encoding="utf-8")
+    tool, build = _ROOT_CAUSE_WRITES[form]
+    assert _count(case.pre(tool, build(target), tool_use_id=f"{caller}1"), _ROOT_CAUSE) == 1
+    assert _count(case.pre(tool, build(target), tool_use_id=f"{caller}2"), _ROOT_CAUSE) == 0
+    case.compact()
+    assert _count(case.pre(tool, build(target), tool_use_id=f"{caller}3"), _ROOT_CAUSE) == 1
+
+
+@pytest.mark.parametrize(
+    ("content", "warned"),
+    [
+        ("## 原因分析 \n", True),
+        ("### 原因分析\n", False),
+        ("## 原因分析の例\n", False),
+        ("本文の中の ## 原因分析\n", False),
+        ("## 調査結果\n", False),
+    ],
+)
+def test_only_root_cause_heading_line_counts(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, content: str, warned: bool
+) -> None:
+    case = Case(tmp_path, monkeypatch)
+    written = case.pre("Write", {"file_path": str(tmp_path / "awi.md"), "content": content})
+    assert _count(written, _ROOT_CAUSE) == int(warned)
+
+
+@pytest.mark.parametrize("route", ["skill", "repl_skill", "short_name", "read", "codex_read"])
+def test_started_bugfix_suppresses_root_cause_notice(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, route: str
+) -> None:
+    case = Case(tmp_path, monkeypatch)
+    skill = case.skill_file("agent-basics", "bugfix")
+    if route == "skill":
+        case.start_skill("agent-basics:bugfix")
+    elif route == "repl_skill":
+        case.start_skill("agent-basics:bugfix", tool_use_id="repl_1")
+    elif route == "short_name":
+        case.start_skill("bugfix")
+    elif route == "read":
+        case.post("Read", {"file_path": str(skill)}, {"file": {"content": skill.read_text(encoding="utf-8")}})
+    else:
+        case.post("Bash", {"command": f"cat -- {shlex.quote(str(skill))}"}, skill.read_text(encoding="utf-8"), turn_id="t1")
+    written = case.pre("Write", {"file_path": str(tmp_path / "awi.md"), "content": "## 原因分析\n"})
+    assert _count(written, _ROOT_CAUSE) == 0
+
+
+def test_bugfix_started_before_compaction_no_longer_counts(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    case = Case(tmp_path, monkeypatch)
+    case.start_skill("agent-basics:bugfix")
+    write = {"file_path": str(tmp_path / "awi.md"), "content": "## 原因分析\n"}
+    assert _count(case.pre("Write", write), _ROOT_CAUSE) == 0
+    case.compact()
+    assert _count(case.pre("Write", write), _ROOT_CAUSE) == 1
+
+
+@pytest.mark.parametrize("route", ["partial_read", "other_skill", "other_subject"])
+def test_reads_and_starts_that_are_not_bugfix_starts_keep_the_notice(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, route: str
+) -> None:
+    case = Case(tmp_path, monkeypatch)
+    skill = case.skill_file("agent-basics", "bugfix")
+    if route == "partial_read":
+        text = skill.read_text(encoding="utf-8")
+        case.post("Bash", {"command": f"sed -n 1,2p {shlex.quote(str(skill))}"}, "\n".join(text.splitlines()[:2]))
+    elif route == "other_skill":
+        case.start_skill("agent-basics:writing-standards")
+    else:
+        case.post("Skill", {"skill": "agent-basics:bugfix"}, {"success": True}, agent_id="child")
+    written = case.pre("Write", {"file_path": str(tmp_path / "awi.md"), "content": "## 原因分析\n"})
+    assert _count(written, _ROOT_CAUSE) == 1
+
+
+def test_correction_without_bugfix_warns_once_per_utterance(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    case = Case(tmp_path, monkeypatch)
+    case.turn("h1", "発話の理解: 戻り値の指摘\n分類: 是正・要望")
+    assert _count(case.pre("Bash", {"command": "ls"}), _CORRECTION) == 1
+    assert _count(case.pre("Bash", {"command": "ls"}), _CORRECTION) == 0
+    assert _CORRECTION not in json.dumps(case.stop("修正しました。"), ensure_ascii=False)
+    case.turn("h2", "分類: 是正")
+    assert _count(case.pre("Bash", {"command": "ls"}), _CORRECTION) == 1
+
+
+@pytest.mark.parametrize("route", ["skill", "repl_skill"])
+def test_bugfix_after_latest_utterance_suppresses_correction_notice(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, route: str
+) -> None:
+    case = Case(tmp_path, monkeypatch)
+    case.turn("h1", "分類: 是正")
+    case.start_skill("agent-basics:bugfix", tool_use_id="repl_1" if route == "repl_skill" else "skill-call")
+    assert _count(case.pre("Bash", {"command": "ls"}), _CORRECTION) == 0
+    assert _CORRECTION not in json.dumps(case.stop("分類: 是正"), ensure_ascii=False)
+
+
+@pytest.mark.parametrize("route", ["skill", "repl_skill"])
+def test_bugfix_for_an_earlier_correction_does_not_cover_a_new_one(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, route: str
+) -> None:
+    case = Case(tmp_path, monkeypatch)
+    case.turn("h1", "分類: 是正")
+    case.start_skill("agent-basics:bugfix", tool_use_id="repl_1" if route == "repl_skill" else "skill-call")
+    case.turn("h2", "分類: 是正")
+    assert _count(case.pre("Bash", {"command": "ls"}), _CORRECTION) == 1
+
+
+def test_launching_bugfix_itself_is_not_warned(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    case = Case(tmp_path, monkeypatch)
+    case.turn("h1", "分類: 是正")
+    assert _count(case.pre("Skill", {"skill": "agent-basics:bugfix"}), _CORRECTION) == 0
+    assert _count(case.pre("REPL", {"code": "await tools.Skill({skill: 'agent-basics:bugfix'})"}), _CORRECTION) == 0
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        "分類: 要望",
+        "作業を続けています。次はテストを実行します。",
+        "> 分類: 是正",
+        "~~~text\n分類: 是正\n~~~",
+        "返信は是正と書く",
+        None,
+    ],
+)
+def test_responses_without_a_correction_classification_are_not_warned(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, response: str | None
+) -> None:
+    case = Case(tmp_path, monkeypatch)
+    case.turn("h1", response)
+    assert _count(case.pre("Bash", {"command": "ls"}), _CORRECTION) == 0
+    assert _CORRECTION not in json.dumps(case.stop(response or "作業を続けます。"), ensure_ascii=False)
+
+
+def test_latest_classification_line_decides(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    case = Case(tmp_path, monkeypatch)
+    case.turn("h1", "分類: 是正")
+    case.append(_assistant({"type": "text", "text": "分類: 要望"}))
+    assert _count(case.pre("Bash", {"command": "ls"}), _CORRECTION) == 0
+
+
+def test_send_to_user_classification_is_warned(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    case = Case(tmp_path, monkeypatch)
+    case.turn("h1")
+    receipt = _result("report")
+    receipt["message"]["content"][0]["content"] = [{"type": "text", "text": '{"ok":true}'}]
+    case.append(_call(_REPORT, {"message": "発話の理解: 戻り値の指摘\n分類: 是正"}, "report"), receipt)
+    assert _count(case.pre("Bash", {"command": "ls"}), _CORRECTION) == 1
+
+
+def test_stop_warns_without_blocking_and_only_once(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    case = Case(tmp_path, monkeypatch)
+    case.turn("h1")
+    result = case.stop("発話の理解: 戻り値の指摘\n分類: 是正\n直しました。")
+    assert result.get("decision") != "block"
+    assert _count(result.get("hookSpecificOutput", {}).get("additionalContext", ""), _CORRECTION) == 1
+    case.append(_assistant({"type": "text", "text": "分類: 是正"}))
+    assert _count(case.pre("Bash", {"command": "ls"}), _CORRECTION) == 0
+
+
+def test_codex_and_subagents_are_not_warned_for_corrections(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    case = Case(tmp_path, monkeypatch)
+    case.turn("h1", "分類: 是正")
+    assert _count(case.pre("Bash", {"command": "ls"}, agent_id="child"), _CORRECTION) == 0
+    assert _count(case.pre("Bash", {"command": "ls"}, turn_id="t1"), _CORRECTION) == 0
+
+
+def test_correction_record_and_bugfix_notices_do_not_share_one_operation(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    case = Case(tmp_path, monkeypatch)
+    case.turn("h1", "分類: 是正")
+    delegated = case.pre(_START, {"mode": "delegate", "prompt": f"是正「{_UTTERANCE}」を実施してください。"})
+    assert (_count(delegated, _RECORD), _count(delegated, _CORRECTION)) == (1, 0)
+    assert _count(case.pre("Bash", {"command": "ls"}), _CORRECTION) == 1
+
+
+def test_root_cause_and_correction_notices_do_not_share_one_operation(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    case = Case(tmp_path, monkeypatch)
+    case.turn("h1", "分類: 是正")
+    written = case.pre("Write", {"file_path": str(tmp_path / "awi.md"), "content": "## 原因分析\n"})
+    assert (_count(written, _ROOT_CAUSE), _count(written, _CORRECTION)) == (1, 0)
+
+
+_URL_PROMPT = "/add-awi-by-user https://x.com/example/status/1 の主張を取り込むAWIを作って"
+_ADD = {"command": "atk wi add --dry-run --source=add-awi-by-user draft.md"}
+
+
+def test_external_material_without_intake_request_warns_once_per_launch(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    case = Case(tmp_path, monkeypatch)
+    case.launch(_URL_PROMPT, "add-awi-by-user")
+    assert _count(case.pre("Bash", _ADD), _INTAKE) == 1
+    assert _count(case.pre("Bash", {"command": "atk wi add draft.md"}), _INTAKE) == 0
+    case.launch(_URL_PROMPT + "（2件目）", "add-awi-by-user")
+    assert _count(case.pre("Bash", _ADD), _INTAKE) == 1
+
+
+@pytest.mark.parametrize("route", ["skill", "repl_skill", "codex_read"])
+def test_intake_request_after_launch_suppresses_the_notice(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, route: str
+) -> None:
+    case = Case(tmp_path, monkeypatch)
+    skill = case.skill_file("agent-toolkit", "intake-request")
+    case.launch(_URL_PROMPT, "add-awi-by-user")
+    if route == "codex_read":
+        case.append(_assistant({"type": "text", "text": "読みます。"}))
+        case.post("Bash", {"command": f"cat -- {shlex.quote(str(skill))}"}, skill.read_text(encoding="utf-8"), turn_id="t1")
+    else:
+        case.start_skill("agent-toolkit:intake-request", tool_use_id="repl_1" if route == "repl_skill" else "skill-call")
+    assert _count(case.pre("Bash", _ADD), _INTAKE) == 0
+
+
+def test_intake_request_before_the_launch_does_not_count(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    case = Case(tmp_path, monkeypatch)
+    case.launch("/add-awi-by-user 前の要求", "add-awi-by-user")
+    case.start_skill("agent-toolkit:intake-request")
+    case.launch(_URL_PROMPT, "add-awi-by-user")
+    assert _count(case.pre("Bash", _ADD), _INTAKE) == 1
+
+
+@pytest.mark.parametrize(
+    ("prompt", "work", "command"),
+    [
+        ("/add-awi-by-user 発話だけの要求をAWIにして", "add-awi-by-user", _ADD["command"]),
+        (_URL_PROMPT.replace("add-awi-by-user", "implement"), "implement", _ADD["command"]),
+        (_URL_PROMPT, "add-awi-by-user", "atk wi list"),
+        (_URL_PROMPT, "add-awi-by-user", "atk wi add --help"),
+        (_URL_PROMPT, "add-awi-by-user", "echo atk wi add"),
+    ],
+)
+def test_intake_notice_requires_external_material_named_work_and_wi_add(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, prompt: str, work: str, command: str
+) -> None:
+    case = Case(tmp_path, monkeypatch)
+    case.launch(prompt, work)
+    assert _count(case.pre("Bash", {"command": command}), _INTAKE) == 0

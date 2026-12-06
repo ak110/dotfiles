@@ -82,7 +82,7 @@ async def test_usage_sections_merge_hosts_by_account_and_name_failed_hosts(
         lambda **_: {**usage_settings.read_settings(), "refresh_context": usage_settings.context_id()},
     )
     monkeypatch.setattr(usage_refresh, "read_antigravity_usage", lambda: [])
-    hosts = ("stheno", "eco@circe", "old-host", "down-host")
+    hosts = ("stheno", "eco@circe", "no-account", "old-host", "old-empty", "down-host")
     monkeypatch.setattr(usage_routes, "_payg_remote_hosts", lambda: hosts)
     monkeypatch.setattr(settings_routes, "_remote_hosts", lambda: hosts)
     codex = {"key": _key("codex", "codex-shared")}
@@ -93,22 +93,25 @@ async def test_usage_sections_merge_hosts_by_account_and_name_failed_hosts(
             "metadata": {"claude": {"contract": "max"}, "codex": {"contract": "pro"}},
             "accounts": {"claude": {"key": claude_key}, "codex": codex},
             "claude_inventory": [],
-            "refresh_failures": [],
+            "refresh_failures": ["Claude: 認証に失敗。claude auth statusで認証状態を確認してください。"],
         }
 
     snapshots = {
         "stheno": {"settings": {}, "usage_display": display(_key("claude", "mail-a"), 5)},
         "eco@circe": {"settings": {}, "usage_display": display(_key("claude", "mail-b"), 41)},
+        "no-account": {"settings": {}, "usage_display": display("", 30)},
         "old-host": {
             "settings": {},
             "reset_editor": {
-                "windows": [{**_window("claude", "weekly_all", 12, now), "account": "old"}],
+                "windows": [{**_window("claude", "weekly_all", 12, 1_600_000_000), "account": "old"}],
                 "accounts": {"claude": {"plan": "pro"}},
                 "claude_inventory": [],
                 "failed_engines": [],
             },
         },
     }
+
+    snapshots["old-empty"] = {"settings": {}, "reset_editor": {"windows": []}}
 
     def remote_snapshot(host: str, **_kwargs):
         if host == "down-host":
@@ -141,8 +144,8 @@ async def test_usage_sections_merge_hosts_by_account_and_name_failed_hosts(
             [
                 "Claude（browser-test・stheno）",
                 "Claude（eco@circe）",
-                "Claude（old-host）",
-                "Codex（browser-test・stheno・eco@circe）",
+                "Claude（no-account）",
+                "Codex（browser-test・stheno・eco@circe・no-account）",
                 "Antigravity",
             ]
         )
@@ -152,9 +155,19 @@ async def test_usage_sections_merge_hosts_by_account_and_name_failed_hosts(
         await expect(merged.get_by_role("progressbar", name="週 · 全体の使用率")).to_have_attribute("value", "5")
         circe = page.locator("#usage-content .metric-section").filter(has_text="Claude（eco@circe）")
         await expect(circe.get_by_role("progressbar", name="週 · 全体の使用率")).to_have_attribute("value", "41")
-        await expect(page.locator("#usage-content")).to_contain_text("down-hostの利用枠を取得できません。")
+        no_account = page.locator("#usage-content .metric-section").filter(has_text="Claude（no-account）")
+        await expect(no_account).to_contain_text(
+            "no-accountのClaudeのアカウントを確認できないため、他の端末とまとめていません。"
+        )
+        await expect(circe).not_to_contain_text("アカウントを確認できない")
         content = page.locator("#usage-content")
-        for hidden in ("追加利用分", "観測", "前の観測", "未取得", "ローカル", "起動元", "プラン", "ペース保護", "もつ見込み"):
+        notices = content.locator(".usage-host-notices")
+        await expect(notices).to_contain_text("down-hostの利用枠を取得できません。SSH先が時間内に応答しませんでした。")
+        await expect(notices).to_contain_text("old-host: SSH先のatkを更新してください。最後の観測: 2020-09-13")
+        await expect(notices.get_by_text("old-empty: SSH先のatkを更新してください。", exact=True)).to_be_visible()
+        await expect(circe).to_contain_text("Claude: 認証に失敗。claude auth statusで認証状態を確認してください。")
+        await expect(content.locator('section[aria-labelledby="usage-claude-old-host"] progress')).to_have_count(0)
+        for hidden in ("追加利用分", "前の観測", "未取得", "ローカル", "起動元", "プラン", "ペース保護", "もつ見込み"):
             await expect(content).not_to_contain_text(hidden)
         await expect(merged.get_by_text("週次リセット権 1回（12月16日 13:59まで）", exact=True)).to_be_visible()
         await expect(circe.get_by_text("週次リセット権", exact=False)).to_have_count(0)
@@ -573,7 +586,6 @@ async def test_discard_notices_are_status_and_close_only_by_their_own_host(
 
     await page.goto(screen_harness.base_url + "/usage")
     await expect(notices).to_have_attribute("role", "status")
-    await expect(notices).to_have_attribute("aria-live", "polite")
     await expect(section_of("eco@circe")).to_have_count(1)
     await edit_and_switch("eco@circe", "mail-d")
     await edit_and_switch("stheno", "mail-e")

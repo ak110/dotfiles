@@ -408,7 +408,7 @@ h1, h2, h3, p { overflow-wrap: anywhere; }
   margin-inline-start: var(--space-2);
 }
 .app-nav-picker { display: none; }
-@media (max-width: 48rem) {
+@media (width <= 48rem) {
   .app-nav {
     flex-wrap: nowrap;
     overflow-x: auto;
@@ -426,7 +426,7 @@ h1, h2, h3, p { overflow-wrap: anywhere; }
   background: var(--color-primary-quiet);
 }
 
-@media (max-width: 60rem) {
+@media (width <= 60rem) {
   .app-header {
     grid-template-columns: minmax(0, 1fr);
     gap: var(--space-1);
@@ -442,6 +442,7 @@ h1, h2, h3, p { overflow-wrap: anywhere; }
 .page-toolbar {
   display: flex;
   flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
   gap: var(--space-2);
 }
@@ -580,10 +581,8 @@ h1, h2, h3, p { overflow-wrap: anywhere; }
   gap: var(--space-2);
   background: var(--color-surface);
 }
-.detail-toolbar > button, .detail-navigation { flex: 0 0 auto; }
+.detail-toolbar > button { flex: 0 0 auto; }
 .detail-toolbar > button { white-space: nowrap; }
-.detail-navigation { display: inline-flex; gap: var(--space-2); }
-.detail-toolbar .nav-btn { min-inline-size: var(--control-height); }
 .pane-sidebar > .toolbar {
   position: sticky;
   z-index: 1;
@@ -593,7 +592,7 @@ h1, h2, h3, p { overflow-wrap: anywhere; }
   background: var(--color-background);
 }
 /* 高さの低いウィンドウでは検索欄の下に一覧を隠したまま固定しない。 pyfltr: allow-comment */
-@media (max-height: 24rem) {
+@media (height <= 24rem) {
   .pane-sidebar > .toolbar { position: static; }
 }
 .secondary-text { color: var(--color-secondary-text); font-size: var(--font-size-secondary); }

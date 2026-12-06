@@ -6,6 +6,7 @@ import pyfltr_precommit
 import pytest
 from _pyfltr_precommit_test_support import _repository
 from agent_toolkit._testing.git_repository import commit_all, run_git
+from pyfltr.config.config import load_config
 
 
 @pytest.mark.parametrize(
@@ -126,6 +127,83 @@ def test_integration_runs_lint_and_tests_that_directly_import_changed_modules(
         (repo / name).write_text("z = 2\n", encoding="utf-8")
     commit_all(repo, "change")
     monkeypatch.chdir(repo)
+    launched = _record_pyfltr(monkeypatch)
+
+    assert pyfltr_precommit.main(["--verification-manages-slot", "--integration", base]) == 0
+
+    [argv] = launched
+    excluded = set(argv[3].split(","))
+    assert "ruff-format" in excluded and "pytest" not in excluded
+    targets = {str(pathlib.Path(path).relative_to(repo)) for path in argv if path.startswith(str(repo))}
+    assert targets == {"pkg/core.py", "tools/helper.py", "pkg/core_test.py", "pkg/relative_test.py", "tools/helper_test.py"}
+
+
+@pytest.mark.parametrize("collection", ["ok", "error"])
+def test_integration_keeps_marker_deselected_tests_out_of_pytest_only(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, collection: str
+) -> None:
+    repo = _repository(tmp_path)
+    (repo / "pytest.ini").write_text(
+        '[pytest]\naddopts = -m "not browser"\nmarkers =\n    browser: 実ブラウザー\n', encoding="utf-8"
+    )
+    commit_all(repo, "設定")
+    base = run_git(repo, "rev-parse", "HEAD").stdout.strip()
+    browser = "import pytest\n\n\n@pytest.mark.browser\ndef test_browser():\n    pass\n"
+    files = {
+        "browser_only_test.py": browser,
+        "mixed_test.py": browser + "\n\ndef test_plain():\n    pass\n",
+        "empty_test.py": "x = 1\n",
+    }
+    if collection == "error":
+        files["broken_test.py"] = "def test(:\n"
+    for name, text in files.items():
+        (repo / name).write_text(text, encoding="utf-8")
+    commit_all(repo, "試験")
+    monkeypatch.chdir(repo)
+    launched = _record_pyfltr(monkeypatch)
+
+    assert pyfltr_precommit.main(["--integration", base]) == 0
+
+    def targets(argv: list[str]) -> set[str]:
+        return {str(pathlib.Path(path).relative_to(repo)) for path in argv if path.startswith(str(repo))}
+
+    if collection == "error":
+        # 収集できない時は判定をpyfltrのpytestへ任せ、全ファイルを1回で渡す。  pyfltr: allow-comment
+        [argv] = launched
+        assert "pytest" not in argv[3].split(",")
+        assert targets(argv) == set(files)
+        return
+    lint, tests = launched
+    assert "pytest" in lint[3].split(",")
+    assert targets(lint) == set(files)
+    assert set(tests[3].split(",")) == {name for name in load_config(config_dir=repo).commands if name != "pytest"}
+    assert targets(tests) == {"mixed_test.py", "empty_test.py"}
+
+
+def test_integration_runs_always_target_tests_even_when_unchanged(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = _repository(tmp_path)
+    (repo / "pyproject.toml").write_text('[tool.pyfltr]\npytest-always-targets = ["*_invariant_test.py"]\n', encoding="utf-8")
+    (repo / "checks").mkdir()
+    (repo / "checks" / "scan_invariant_test.py").write_text("def test_scan():\n    pass\n", encoding="utf-8")
+    commit_all(repo, "init")
+    base = run_git(repo, "rev-parse", "HEAD").stdout.strip()
+    (repo / "src" / "a.py").write_text("x = 2\n", encoding="utf-8")
+    commit_all(repo, "change")
+    monkeypatch.chdir(repo)
+    launched = _record_pyfltr(monkeypatch)
+
+    assert pyfltr_precommit.main(["--integration", base]) == 0
+
+    lint, tests = launched
+    assert "pytest" in lint[3].split(",")
+    assert [path for path in lint if path.startswith(str(repo))] == [str(repo / "src" / "a.py")]
+    assert set(tests[3].split(",")) == {name for name in load_config(config_dir=repo).commands if name != "pytest"}
+    assert [path for path in tests if path.startswith(str(repo))] == [str(repo / "checks" / "scan_invariant_test.py")]
+
+
+def _record_pyfltr(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
     launched: list[list[str]] = []
     actual_run = subprocess.run
     actual_which = pyfltr_precommit.shutil.which
@@ -140,11 +218,4 @@ def test_integration_runs_lint_and_tests_that_directly_import_changed_modules(
         pyfltr_precommit.shutil, "which", lambda name, **kw: "test-pyfltr" if name == "pyfltr" else actual_which(name, **kw)
     )
     monkeypatch.setattr(pyfltr_precommit.subprocess, "run", run)
-
-    assert pyfltr_precommit.main(["--verification-manages-slot", "--integration", base]) == 0
-
-    [argv] = launched
-    excluded = set(argv[3].split(","))
-    assert "ruff-format" in excluded and "pytest" not in excluded
-    targets = {str(pathlib.Path(path).relative_to(repo)) for path in argv if path.startswith(str(repo))}
-    assert targets == {"pkg/core.py", "tools/helper.py", "pkg/core_test.py", "pkg/relative_test.py", "tools/helper_test.py"}
+    return launched

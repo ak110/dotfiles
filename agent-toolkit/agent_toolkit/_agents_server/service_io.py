@@ -13,7 +13,7 @@ from typing import Any
 
 import psutil
 
-from agent_toolkit._agents_server import codex_quota, service_rpc, service_transport
+from agent_toolkit._agents_server import codex_quota, service_rpc, service_transport, service_wire
 from agent_toolkit._agents_server.codex_protocol import AppServerError, JsonRpcResponseError
 from agent_toolkit._agents_server.service_resources import ResourceBroker
 from agent_toolkit._common import codex_fast_mode, process_tree
@@ -157,20 +157,22 @@ class CodexResource:
         broker = runtime.broker
         controller: CodexResource | None = None
 
-        async def emit(kind: str, value: Any) -> None:
-            await broker.emit(identifier, {"kind": kind, "value": value})
+        async def emit(kind: service_wire.CodexKind, value: Any) -> None:
+            await broker.emit(identifier, service_wire.codex_event(kind, value))
 
         async def notify(message: dict) -> None:
             if (position := getattr(raw, "quota_notification_position", None)) is not None:
-                await broker.emit(identifier, {"kind": "notification", "value": message, "quota_position": position.wire()})
+                await broker.emit(
+                    identifier, service_wire.codex_event(service_wire.CODEX_NOTIFICATION, message, position.wire())
+                )
             else:
-                await emit("notification", message)
+                await emit(service_wire.CODEX_NOTIFICATION, message)
 
         async def requested(message: dict) -> None:
-            await emit("server_request", message)
+            await emit(service_wire.CODEX_SERVER_REQUEST, message)
 
         async def failed(error: BaseException) -> None:
-            await emit("failure", str(error))
+            await emit(service_wire.CODEX_FAILURE, str(error))
 
         raw = factory(notify, requested, failed)
 
@@ -432,9 +434,9 @@ class CodexResource:
                 for event in events:
                     if self._detached:
                         break
-                    payload = event["payload"]
+                    payload: service_wire.CodexEvent = event["payload"]
                     kind, value = payload["kind"], payload["value"]
-                    if kind == "notification":
+                    if kind == service_wire.CODEX_NOTIFICATION:
                         self.quota_notification_position = codex_quota.Position.from_wire(payload.get("quota_position"))
                         if self.quota_notification_position is not None:
                             self.quota_generation = max(self.quota_generation, self.quota_notification_position.generation)
@@ -446,16 +448,16 @@ class CodexResource:
                                 save_required = True
                         finally:
                             self.quota_notification_position = None
-                    elif kind == "server_request":
+                    elif kind == service_wire.CODEX_SERVER_REQUEST:
                         await self._server_request(value)
-                    elif kind == "failure":
+                    elif kind == service_wire.CODEX_FAILURE:
                         self._reader_failure = AppServerError(value)
                         await self._failure(self._reader_failure)
-                    elif kind == "sent":
+                    elif kind == service_wire.CODEX_SENT:
                         self.record_sent(value)
                     else:
                         raise ValueError("未対応のApp Server生イベント")
-                    save_required |= kind != "notification"
+                    save_required |= kind != service_wire.CODEX_NOTIFICATION
                     sequence = event["sequence"]
 
                 runtime = self.resource.runtime

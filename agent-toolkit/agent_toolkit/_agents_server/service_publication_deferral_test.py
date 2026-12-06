@@ -17,7 +17,7 @@ from mcp import ClientSession
 from mcp.client.stdio import StdioServerParameters, stdio_client
 
 from agent_toolkit._agents_server import delegation_ownership as ownership
-from agent_toolkit._agents_server import service_rpc, service_transport
+from agent_toolkit._agents_server import service_rpc, service_transport, wait_journal
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._agents_server.service_publication_test import (
     _OWNED,
@@ -180,7 +180,7 @@ async def test_publication_keeps_delivered_turn_and_steering_with_previous_owner
 async def test_displaced_previous_owner_finishes_and_releases_delivered_turn(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, registration: str
 ) -> None:
-    await _check_delivered_turn(tmp_path, monkeypatch, legacy=False, registration=registration)
+    await _check_delivered_turn(tmp_path, monkeypatch, legacy=False, registration=registration, diagnose_timeout=True)
 
 
 @pytest.mark.usefixtures("agents_server_isolation", "_owner_session_environment")
@@ -335,12 +335,20 @@ async def _check_delivered_turn(
             "credit_shortages": {},
         }
 
+        wait_setup = ""
+        if registration == "missing":
+            # pyfltr: allow-comment 先々代も起動する移譲試験では、案内記録の可視性を確かめ、物理媒体への同期速度は測らない。
+            wait_setup = (
+                "from unittest.mock import Mock; "
+                "from agent_toolkit._agents_server import wait_journal; "
+                "wait_journal.os = Mock(wraps=wait_journal.os); wait_journal.os.fsync.return_value = None; "
+            )
         # pyfltr: allow-comment CLIの読み込みを世代交代と並行させ、所有移行が済むまでは待ち操作を呼び出さない。
         wait_cli = subprocess.Popen(
             [
                 sys.executable,
                 "-c",
-                "from agent_toolkit import atk; input(); atk.main(['agents', 'wait'])",
+                f"{wait_setup}from agent_toolkit import atk; input(); atk.main(['agents', 'wait'])",
             ],
             env={**os.environ, **environment},
             cwd=tmp_path,
@@ -398,10 +406,13 @@ async def _check_delivered_turn(
             assert await service_rpc.request(old, "owns", _OWNED)
             phase("公開直後の新側への所有照会")
             assert not await service_rpc.request(new, "owns", _OWNED)
-            await show_running(new)
-            # pyfltr: allow-comment 公開直後の宛先解決と旧世代への配送は、直接RPCではなく実CLIで確かめる。
-            phase("新側受付時の追送CLI")
-            await steer_cli()
+            # pyfltr: allow-comment missingでは実CLIの宛先解決を索引消失後に、他の事例では公開直後に確かめる。
+            if registration == "missing":
+                await shared_operations(new)
+            else:
+                await show_running(new)
+                phase("新側受付時の追送CLI")
+                await steer_cli()
             expected = 3 if legacy else 2
             assert (tmp_path / "delivered-steer").read_text(encoding="utf-8").splitlines() == ["steered"] * expected
 
@@ -417,6 +428,7 @@ async def _check_delivered_turn(
                 assert await service_rpc.request(old, "owns", _OWNED)
                 assert not await service_rpc.request(new, "owns", _OWNED)
                 if registration == "missing":
+                    phase("旧世代の索引消失後の追送CLI")
                     await steer_cli()
                     assert (tmp_path / "delivered-steer").read_text(encoding="utf-8").splitlines() == ["steered"] * (
                         expected + 1
@@ -440,6 +452,13 @@ async def _check_delivered_turn(
             phase("終了結果の回収CLI")
             stdout, stderr = await asyncio.to_thread(wait_cli.communicate, "\n", timeout=12)
             assert wait_cli.returncode == 0 and "旧世代の作業結果" in stdout, (stdout, stderr)
+            if registration == "missing":
+                journal = wait_journal.journal_path(_PARENT, directory.parent.parent)
+                assert [
+                    entry["row"]["turn_seq"]
+                    for entry in wait_journal.read(journal).entries
+                    if entry["row"].get("session_id") == _SESSION and entry["row"].get("status") == "completed"
+                ] == [1]
     finally:
         phase("新サービスと残存子の片付け")
         if wait_cli is not None:

@@ -18,13 +18,14 @@ _RESULTS = (
     "unexpected_error",
     "unknown",
 )
+_INPUT_ERRORS = ("unknown_tool", "missing_required", "type_mismatch", "other")
 
 
 def measure(
     path: Path, since: datetime.datetime, until: datetime.datetime, week: Callable[[datetime.datetime], str]
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     starts: dict[tuple[str, str], tuple[datetime.datetime, str, str]] = {}
-    ends: dict[tuple[str, str], tuple[datetime.datetime, str, str, str, float]] = {}
+    ends: dict[tuple[str, str], tuple[datetime.datetime, str, str, str, float, str | None, int]] = {}
     oldest: datetime.datetime | None = None
     malformed = unreadable = dropped = 0
     for file in (path.with_suffix(path.suffix + ".1"), path):
@@ -62,7 +63,13 @@ def measure(
                                 or elapsed < 0
                             ):
                                 raise ValueError
-                            ends[(instance, str(call))] = (moment, tool, version, result, elapsed)
+                            kind = row.get("input_error")
+                            ignored = row.get("ignored_fields", 0)
+                            if (kind is not None and (result != "invalid_input" or kind not in _INPUT_ERRORS)) or (
+                                isinstance(ignored, bool) or not isinstance(ignored, int) or ignored < 0
+                            ):
+                                raise ValueError
+                            ends[(instance, str(call))] = (moment, tool, version, result, elapsed, kind, ignored)
                         else:
                             raise ValueError
                     except KeyError, UnicodeError, ValueError, TypeError, OverflowError, RecursionError:
@@ -72,18 +79,17 @@ def measure(
         except OSError:
             unreadable += 1
 
-    values: dict[tuple[str, str, str], list[tuple[str, float | None]]] = collections.defaultdict(list)
+    values: dict[tuple[str, str, str], list[tuple[str, float | None, str | None, int]]] = collections.defaultdict(list)
     for key, (started, tool, version) in starts.items():
         end = ends.get(key)
-        result, elapsed = (
-            (end[3], end[4]) if end is not None and end[0] >= started and end[1:3] == (tool, version) else ("unknown", None)
-        )
-        values[(week(started), tool, version)].append((result, elapsed))
+        matched = end is not None and end[0] >= started and end[1:3] == (tool, version)
+        values[(week(started), tool, version)].append(end[3:] if matched else ("unknown", None, None, 0))
 
     rows = []
     for (period, tool, version), calls in sorted(values.items()):
-        latency = sorted(elapsed for _, elapsed in calls if elapsed is not None)
-        counts = collections.Counter(result for result, _ in calls)
+        latency = sorted(elapsed for _, elapsed, _, _ in calls if elapsed is not None)
+        counts = collections.Counter(result for result, _, _, _ in calls)
+        kinds = collections.Counter(kind for _, _, kind, _ in calls if kind is not None)
         rows.append(
             {
                 "kind": "cost-metrics-mcp-tool-call",
@@ -92,6 +98,8 @@ def measure(
                 "version": version,
                 "count": len(calls),
                 "results": {result: counts[result] for result in _RESULTS},
+                "input_errors": {kind: kinds[kind] for kind in _INPUT_ERRORS},
+                "calls_with_ignored_fields": sum(1 for _, _, _, ignored in calls if ignored),
                 "median_ms": statistics.median(latency) if latency else None,
                 "p95_ms": latency[math.ceil(len(latency) * 0.95) - 1] if latency else None,
             }

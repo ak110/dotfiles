@@ -14,10 +14,31 @@ from agent_toolkit._common import session_cost, session_cost_records, session_re
 
 JST = datetime.timezone(datetime.timedelta(hours=9))
 UNLIMITED = "unlimited"
+ACCOUNT_NAME_MAX_LENGTH = 64
 SPEND_CACHE_SECONDS = 60.0
 ENGINES = ("claude", "codex")
 _spend_cache: dict[tuple[str, str, float], tuple[float, float]] = {}
 _spend_cache_lock = threading.Lock()
+
+
+@dataclasses.dataclass(frozen=True)
+class PeerUsage:
+    """同じアカウント名の他端末の、自端末分の使用額と週次上限。
+
+    `stale`は今回の取得に失敗し、`fetched_at`（UNIX時刻）に最後に取得できた値を使っていることを表す。
+    pyfltr: allow-comment
+    """
+
+    host: str
+    used_usd: float
+    budget_usd: float | None
+    unlimited: bool
+    fetched_at: float
+    stale: bool = False
+
+    @property
+    def setting(self) -> str:
+        return UNLIMITED if self.unlimited or self.budget_usd is None else normalize_budget(str(self.budget_usd))
 
 
 @dataclasses.dataclass(frozen=True)
@@ -29,6 +50,12 @@ class PaygBudgetStatus:
     used_usd: float
     week_start: datetime.datetime
     allowed: bool
+    account: str = ""
+    own_used_usd: float | None = None
+    shared_hosts: tuple[str, ...] = ()
+    stale_hosts: tuple[tuple[str, float], ...] = ()
+    missing_hosts: tuple[str, ...] = ()
+    budget_settings: tuple[tuple[str, str], ...] = ()
 
     @property
     def remaining_usd(self) -> float | None:
@@ -46,6 +73,12 @@ class PaygBudgetStatus:
             "remaining_usd": None if self.remaining_usd is None else round(self.remaining_usd, 4),
             "week_start": self.week_start.isoformat(),
             "allowed": self.allowed,
+            "account": self.account,
+            "own_used_usd": round(self.used_usd if self.own_used_usd is None else self.own_used_usd, 4),
+            "shared_hosts": list(self.shared_hosts),
+            "stale_hosts": [{"host": host, "fetched_at": fetched_at} for host, fetched_at in self.stale_hosts],
+            "missing_hosts": list(self.missing_hosts),
+            "budget_settings": [{"host": host, "setting": setting} for host, setting in self.budget_settings],
         }
 
 
@@ -85,6 +118,20 @@ def budget_setting_key(engine: str) -> str:
     if engine not in ENGINES:
         raise KeyError(engine)
     return f"{engine}_payg_weekly_budget_usd"
+
+
+def account_setting_key(engine: str) -> str:
+    if engine not in ENGINES:
+        raise KeyError(engine)
+    return f"{engine}_payg_account"
+
+
+def parse_account(raw: str) -> str:
+    """従量課金のアカウント名を前後の空白を除いて返す。空文字列はこの端末だけの枠を表す。 pyfltr: allow-comment"""
+    name = raw.strip()
+    if len(name) > ACCOUNT_NAME_MAX_LENGTH or any(not char.isprintable() for char in name):
+        raise ValueError(f"{ACCOUNT_NAME_MAX_LENGTH}文字以内の表示できる文字で指定する（空文字列でこの端末だけの枠）")
+    return name
 
 
 def _is_payg_record(info: session_registry.ResumeInfo, *, engine: str, codex_payg_provider: str) -> bool:
@@ -299,6 +346,40 @@ def _cached_weekly_spend(engine: str, codex_payg_provider: str, start: datetime.
     return used
 
 
+def _limit(budget_usd: float | None, unlimited: bool) -> float:
+    return math.inf if unlimited or budget_usd is None else budget_usd
+
+
+def with_peers(status: PaygBudgetStatus, peers: list[PeerUsage], missing: tuple[str, ...]) -> PaygBudgetStatus:
+    """同じアカウント名の他端末の使用額を合算し、アカウントで1つの上限と比べた判定を返す。
+
+    上限は全端末の設定値の最小値とし、どの端末も同じ合計と同じ上限で判定する。
+    今回取得できなかった端末は最後に取得できた値（`stale`）で合算し、取得できない間に禁止が許可へ変わらないようにする。
+    一度も取得できていない端末（`missing`）は合算できないため除き、その端末の停止だけで全端末を止めない。
+    pyfltr: allow-comment
+    """
+    if not peers:
+        return dataclasses.replace(status, missing_hosts=missing)
+    used = math.fsum([status.used_usd, *(peer.used_usd for peer in peers)])
+    limits = [_limit(status.budget_usd, status.unlimited), *(_limit(peer.budget_usd, peer.unlimited) for peer in peers)]
+    limit = min(limits)
+    unlimited = math.isinf(limit)
+    budget = None if unlimited else limit
+    settings = (("", status.raw), *((peer.host, peer.setting) for peer in peers)) if len(set(limits)) > 1 else ()
+    return dataclasses.replace(
+        status,
+        budget_usd=budget,
+        unlimited=unlimited,
+        used_usd=used,
+        own_used_usd=status.used_usd,
+        shared_hosts=tuple(peer.host for peer in peers),
+        stale_hosts=tuple((peer.host, peer.fetched_at) for peer in peers if peer.stale),
+        missing_hosts=missing,
+        budget_settings=settings,
+        allowed=unlimited or (budget is not None and budget > 0.0 and used < budget),
+    )
+
+
 def check_payg_budget(
     engine: str,
     raw_budget: str,
@@ -306,6 +387,7 @@ def check_payg_budget(
     codex_payg_provider: str = "",
     now: datetime.datetime | None = None,
     include_usage_when_disabled: bool = False,
+    account: str = "",
 ) -> PaygBudgetStatus:
     budget = parse_budget(raw_budget)
     start = week_start_jst(now)
@@ -318,6 +400,7 @@ def check_payg_budget(
             used_usd=0.0,
             week_start=start,
             allowed=False,
+            account=account,
         )
     used = (
         _cached_weekly_spend(engine, codex_payg_provider, start)
@@ -334,4 +417,5 @@ def check_payg_budget(
         used_usd=used,
         week_start=start,
         allowed=allowed,
+        account=account,
     )

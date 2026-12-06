@@ -55,7 +55,7 @@ if not concurrent and mode in {"normal", "concurrent-once"}:
     if not add.has_synced_run_report(notes, run_id=run_id, scope=submit.SKILL):
         add.add_entries(notes, messages=["---\\nrun_skill_report: true\\n---\\n\\n# 報告: 処置を完了した。"],
             target_repo=run["target_repo"], source="run-skill", now=datetime.datetime.now(datetime.UTC),
-            entry_type="uwi", question_type="report", scope=submit.SKILL)
+            entry_type="uwi", question_type="post-approval", scope=submit.SKILL)
 (path.parent / "exit.json").write_text(json.dumps({"code": code, "concurrent": concurrent}))
 sys.exit(code)
 """
@@ -184,33 +184,40 @@ def _pending(identifier: str) -> None:
     )
 
 
-@pytest.fixture(name="executor")
-def _executor(tmp_path, monkeypatch):
+def _install_executor(tmp_path, monkeypatch, script, mode, wait_for_start):
     driver = tmp_path / "executor.py"
-    driver.write_text(_EXECUTOR, encoding="utf-8")
+    driver.write_text(script, encoding="utf-8")
     original = submit.process_tree.process_scope
     monkeypatch.setattr(submit.plugin_environment, "prepared_python", lambda *_args, **_kwargs: pathlib.Path(sys.executable))
 
-    def install(mode):
-        @contextlib.contextmanager
-        def launch(argv, **kwargs):
-            if len(argv) > 3 and argv[1] == "-c" and "relay_diagnostics" in argv[2]:
-                argv = argv[3:]
-            if argv[1:3] != ["-m", "agent_toolkit._atk.wi.submit"] or argv[-2] != "execute":
-                with original(argv, **kwargs) as process:
-                    yield process
-                return
-            with original(diagnostic_process.command([sys.executable, str(driver), mode, argv[-1]]), **kwargs) as process:
-                if mode == "timeout":
-                    ready = state_paths.state_dir() / "wi-submit/runs" / argv[-1] / "ready"
-                    deadline = time.monotonic() + 15
-                    while not ready.exists():
-                        assert process.poll() is None
-                        assert time.monotonic() < deadline
-                        time.sleep(0.01)
+    @contextlib.contextmanager
+    def launch(argv, **kwargs):
+        if len(argv) > 3 and argv[1] == "-c" and "relay_diagnostics" in argv[2]:
+            argv = argv[3:]
+        if argv[1:3] != ["-m", "agent_toolkit._atk.wi.submit"] or argv[-2] != "execute":
+            with original(argv, **kwargs) as process:
                 yield process
+            return
+        with original(diagnostic_process.command([sys.executable, str(driver), mode, argv[-1]]), **kwargs) as process:
+            wait_for_start(argv[-1], process)
+            yield process
 
-        monkeypatch.setattr(submit.process_tree, "process_scope", launch)
+    monkeypatch.setattr(submit.process_tree, "process_scope", launch)
+
+
+@pytest.fixture(name="executor")
+def _executor(tmp_path, monkeypatch):
+    def install(mode):
+        def wait_for_start(run_id, process):
+            if mode == "timeout":
+                ready = state_paths.state_dir() / "wi-submit/runs" / run_id / "ready"
+                deadline = time.monotonic() + 15
+                while not ready.exists():
+                    assert process.poll() is None
+                    assert time.monotonic() < deadline
+                    time.sleep(0.01)
+
+        _install_executor(tmp_path, monkeypatch, _EXECUTOR, mode, wait_for_start)
 
     return install
 
@@ -294,7 +301,8 @@ def test_disappeared_supervisor_is_reobserved_without_resubmission(notes, monkey
     assert observed["run"]["status"] == "failed"
     assert "監督消失" in observed["run"]["failure"]
     assert observed["run"]["report_synced"]
-    assert sorted(layout.entry_state_of(entry) for entry in layout.iter_entry_paths(notes)) == ["adopted", "inbox"]
+    # pyfltr: allow-comment 監督の失敗の報告は事後承認型で、回答を待つためinboxに残る。
+    assert sorted(layout.entry_state_of(entry) for entry in layout.iter_entry_paths(notes)) == ["inbox", "inbox"]
 
 
 @pytest.mark.usefixtures("notes")

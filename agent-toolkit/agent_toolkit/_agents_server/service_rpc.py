@@ -5,9 +5,9 @@ from __future__ import annotations
 import contextlib
 import json
 import pathlib
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
-from agent_toolkit._agents_server import service_transport
+from agent_toolkit._agents_server import service_transport, service_wire
 from agent_toolkit._common.next_action import ActionableError
 lazy from agent_toolkit._agents_server.session_errors import DelegateBackendError
 
@@ -52,7 +52,7 @@ def unsent_call(tool: str, error: RequestNotSentError) -> ActionableError:
     )
 
 
-def _result(response: dict[str, Any]) -> Any:
+def _result(response: service_wire.RpcReply) -> Any:
     if "error" in response:
         if response.get("category") == "not_sent":
             raise RequestNotSentError(response["error"], next_action=response.get("next_action"))
@@ -66,10 +66,10 @@ def _result(response: dict[str, Any]) -> Any:
 def request_sync(target: dict[str, Any], operation: str, arguments: dict[str, Any], *, timeout: float = 270) -> Any:
     """同期の登録処理を現行writerへ渡し、応答喪失後の変更を再送しない。"""
     with service_transport.connect(target["endpoint"], target["process"]) as peer:
-        service_transport.send(peer, {"kind": "rpc", "operation": operation, "arguments": arguments})
+        service_transport.send(peer, service_wire.rpc_request(operation, arguments))
         if not peer.poll(timeout):
             raise TimeoutError(f"管理サービスの内部操作が未確定: {operation}")
-        response = service_transport.receive(peer)
+        response = cast("service_wire.RpcReply", service_transport.receive(peer))
     return _result(response)
 
 
@@ -84,12 +84,12 @@ async def request(
                 raise
             raise RequestNotSentError(f"{type(error).__name__}: {error}") from error
         async with service_transport.AsyncPeer(peer) as owned:
-            await owned.call(service_transport.send, {"kind": "rpc", "operation": operation, "arguments": arguments})
+            await owned.call(service_transport.send, service_wire.rpc_request(operation, arguments))
 
-            def receive(connection) -> dict[str, Any]:
+            def receive(connection) -> service_wire.RpcReply:
                 if not connection.poll(timeout):
                     raise TimeoutError(f"管理サービスの内部操作が未確定: {operation}")
-                return service_transport.receive(connection)
+                return cast("service_wire.RpcReply", service_transport.receive(connection))
 
             response = await owned.call(receive)
     return _result(response)

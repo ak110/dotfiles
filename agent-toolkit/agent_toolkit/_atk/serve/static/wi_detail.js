@@ -228,7 +228,7 @@ export function setDetailMode(mode) {
   byId('confirm-reject-button').hidden = decisionAction !== 'reject';
   const more = byId('detail-more');
   if (more.dataset.answering !== String(answering)) {
-    more.open = !answering && !matchMedia('(max-width: 700px)').matches;
+    more.open = !answering && !matchMedia('(width <= 700px)').matches;
   }
   more.dataset.answering = String(answering);
   const extra = more.querySelector('.detail-more-actions');
@@ -256,11 +256,16 @@ export function syncDetailMutationAvailability() {
     const button = byId(id);
     const userCommentUnavailable = id === 'save-user-comment-button' && wiState.currentEntry?.user_comment_editable !== true;
     button.disabled = !button.hidden && (wiState.waitingAdvancePending || wiState.detailRefreshRequired || userCommentUnavailable ||
-      id === 'save-next-answer-button' && (wiState.waitingSavedFilename === wiState.currentEntry?.filename ||
-        wiState.currentEntry?.answered !== false || !MUTABLE_STATES.has(wiState.currentEntry?.state)));
+      id === 'save-next-answer-button' && !waitingAnswerSavable());
   }
   // 見送りは競合した入力を明示的に破棄して次へ進むため、保存を止めた後にも使える。
   byId('skip-answer-button').disabled = wiState.waitingAdvancePending;
+}
+
+export function waitingAnswerSavable() {
+  const entry = wiState.currentEntry;
+  if (!entry || wiState.waitingSavedFilename === entry.filename || !MUTABLE_STATES.has(entry.state)) return false;
+  return entry.answered === false || entry.answered === true && answerInputChanged();
 }
 
 function renderAnswerChoices(entry) {
@@ -274,6 +279,7 @@ function renderAnswerChoices(entry) {
     button.textContent = value;
     button.addEventListener('click', () => {
       byId('answer-input').value = value;
+      syncDetailMutationAvailability();
       byId('answer-input').focus();
     });
     return button;
@@ -313,6 +319,7 @@ export async function selectEntry(entry, origin = null, {ignoreNotFound = false,
   if (!recovering) setUpdateError('wi', 'detail');
   const requestGeneration = ++wiState.detailRequestGeneration;
   const sessionGeneration = ++wiState.detailSessionGeneration;
+  wiState.waitingSavedFilename = '';
   const requestIsCurrent = () => requestGeneration === wiState.detailRequestGeneration &&
     sessionGeneration === wiState.detailSessionGeneration;
   wiState.detailOrigin = origin || document.activeElement;
@@ -381,19 +388,27 @@ function reportExternalDetailFailure(error, deleteConfirmationInvalidated) {
   setTextMessage('detail-alert', `${error.message}${recovery}`);
 }
 
+function detailInputChanged() {
+  const mode = currentDetailMode();
+  return mode === 'edit' && byId('edit-content').value !== wiState.currentEntry?.content ||
+    answerInputChanged() ||
+    mode === 'user-comment' && byId('user-comment-input').value !== (wiState.currentEntry?.user_comment || '') ||
+    mode.startsWith('decide-') && byId('decision-note').value !== '';
+}
+
+// 通知の対象を開く前に、入力も送信中の操作も無い閲覧だけの詳細を閉じる。閉じない詳細は残り、画面は新しいウィンドウでの表示へ回す。 pyfltr: allow-comment
+export function closeIdleDetailForNotification() {
+  if (!byId('detail-dialog').open || document.querySelectorAll('dialog[open]').length !== 1) return;
+  if (wiState.detailMutationPending || wiState.waitingAdvancePending || detailInputChanged()) return;
+  closeDetailDialog({updateUrl: false, force: true});
+}
+
 export function closeDetailDialog({updateUrl = true, force = false} = {}) {
   const detailDialog = byId('detail-dialog');
   const deleteDialog = byId('delete-dialog');
   const hadOpenDialog = detailDialog.open || deleteDialog.open;
   if (!hadOpenDialog && !wiState.currentEntry) return;
-  if (!force) {
-    const mode = currentDetailMode();
-    const changed = mode === 'edit' && byId('edit-content').value !== wiState.currentEntry?.content ||
-      answerInputChanged() ||
-      mode === 'user-comment' && byId('user-comment-input').value !== (wiState.currentEntry?.user_comment || '') ||
-      mode.startsWith('decide-') && byId('decision-note').value !== '';
-    if (changed && !window.confirm('変更した入力を破棄しますか？')) return;
-  }
+  if (!force && detailInputChanged() && !window.confirm('変更した入力を破棄しますか？')) return;
   setUpdateError('wi', 'detail');
   closeWiReferences();
   const returnTarget = detailReturnTarget();
@@ -405,6 +420,7 @@ export function closeDetailDialog({updateUrl = true, force = false} = {}) {
   closeDialog(detailDialog, {restoreFocus: false});
   wiState.currentEntry = null;
   wiState.unconfirmedDetailSave = null;
+  wiState.waitingSavedFilename = '';
   wiState.detailOriginKey = '';
   wiState.detailRefreshRequired = false;
   setTextMessage('detail-alert', '');

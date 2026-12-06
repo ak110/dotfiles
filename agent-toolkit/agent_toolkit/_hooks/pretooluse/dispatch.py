@@ -24,6 +24,8 @@ mcp__plugin_agent-toolkit_agents_server__start / send_message / kill / list:
 Agent / Task:
 
 - 役割起動で不足する入力や宣言外の説明の案内 (warn)
+- 組み込みの汎用定義の起動を、同じ主体が同一入力で再発行するまで遮断 (block)
+- 汎用定義の再発行を通した後、セッション記録か`tool_use_id`が無い場合、再発行の記録を保存できない場合は案内だけ (warn)
 
 Bash:
 
@@ -48,6 +50,10 @@ Write / Edit / MultiEdit / apply_patch:
 全ツール共通:
 
 - 委譲先の全体作業契約が起動後に更新された場合の、更新後の内容ごとに1回の案内 (warn)
+- `## 原因分析`を書く操作で、主体と文脈ごとに`agent-basics:bugfix`の起動を観測していない場合の1回の案内
+  （`operation_skills.OPERATION_SKILLS`）(warn)
+- 是正の分類の後のbugfixの未起動と、外部資料のある`add-awi-by-user`のintake-requestの未起動の1回の案内
+  （`skill_launch_advisor`）(warn)
 
 各チェックの詳細仕様（対象パターン・エラー文言・例外条件）は対応する実装関数のdocstringを参照する。
 
@@ -89,6 +95,7 @@ lazy from agent_toolkit._hooks import (
     delivered_repost_gate,
     permission_denial_notice,
     repository_protection,
+    skill_launch_advisor,
     work_contract,
 )
 lazy from agent_toolkit._hooks import (
@@ -123,13 +130,14 @@ lazy from agent_toolkit._hooks.notice_text import (
 )
 lazy from agent_toolkit._hooks.posttooluse import record_delivered_bash_completion
 lazy from agent_toolkit._hooks.pretooluse import intake_edit, user_facing_checks
+lazy from agent_toolkit._hooks.pretooluse import operation_skills as _operation_skills
 lazy from agent_toolkit._hooks.pretooluse.agent_checks import (
     _AGENTS_SERVER_KILL_TOOLS,
     _AGENTS_SERVER_SEND_TOOLS,
     _AGENTS_SERVER_TOOL_NAMES,
     _check_agents_server_continuation_target,
     _check_task_stop,
-    generic_agent_notice,
+    check_generic_agent_launch,
 )
 lazy from agent_toolkit._hooks.pretooluse.content_checks import (
     _check_lockfiles,
@@ -163,7 +171,14 @@ lazy from agent_toolkit._hooks.pretooluse.warning_context import (
 lazy from agent_toolkit._hooks.response_language_advisor import deferred_language_notice
 
 _PROTECTED_POLICY_KEYS = frozenset(
-    {"claude_payg_weekly_budget_usd", "codex_payg_weekly_budget_usd", "claude_code_mode", "claude_worker_quota_guard"}
+    {
+        "claude_payg_weekly_budget_usd",
+        "codex_payg_weekly_budget_usd",
+        "claude_payg_account",
+        "codex_payg_account",
+        "claude_code_mode",
+        "claude_worker_quota_guard",
+    }
 )
 _SEARCH_TOOL_NAMES: frozenset[str] = frozenset({"Grep", "Glob"})
 _MAIN_ONLY_MCP_TOOLS = frozenset(
@@ -243,13 +258,25 @@ def main(payload_text: str, *, initial_notices: tuple[str, ...] = ()) -> int:
             )
         if warning := bugfix_gate.verification_notice(payload, tool_name, tool_input, session_id):
             pending_notices.append(warning)
-        if (
-            decision.block is None
-            and not is_codex
-            and not is_antigravity_payload(payload)
-            and (warning := correction_record.correction_notice(payload, tool_name, tool_input, session_id))
-        ):
-            pending_notices.append(warning)
+        correction_warning = (
+            correction_record.correction_notice(payload, tool_name, tool_input, session_id)
+            if decision.block is None and not is_codex and not is_antigravity_payload(payload)
+            else ""
+        )
+        if correction_warning:
+            pending_notices.append(correction_warning)
+        if decision.block is None:
+            skill_warnings = _operation_skills.notices(payload, tool_name, tool_input, session_id)
+            pending_notices.extend(skill_warnings)
+            # pyfltr: allow-comment -- 同じ操作へ是正の記録やbugfixの案内を既に出した時は、是正のbugfixの案内を重ねない。
+            if (
+                not correction_warning
+                and not skill_warnings
+                and (warning := skill_launch_advisor.correction_notice(payload, tool_name, tool_input, session_id))
+            ):
+                pending_notices.append(warning)
+            if warning := skill_launch_advisor.intake_notice(payload, tool_name, tool_input, session_id):
+                pending_notices.append(warning)
         if (
             decision.block is None
             and not is_antigravity_payload(payload)
@@ -354,7 +381,12 @@ def _decide(payload: dict, tool_name: str, tool_input: dict, session_id: str, *,
         return _decide_agents_server_tool(payload, tool_name, tool_input, session_id)
     if tool_name in AGENT_TOOL_NAMES:
         decision = check_task_document_launch(tool_name, tool_input)
-        if warning := generic_agent_notice(payload, tool_input):
+        if decision.block is not None:
+            return decision
+        generic_block, warning = check_generic_agent_launch(payload, tool_name, tool_input)
+        if generic_block:
+            return dataclasses.replace(decision, block=generic_block)
+        if warning:
             return dataclasses.replace(decision, notices=(*decision.notices, warning))
         return decision
     if tool_name in ATK_SHELL_TOOLS:

@@ -33,6 +33,7 @@ from agent_toolkit._agents_server import (
     service_prune,
     service_rpc,
     service_transport,
+    service_wire,
     tool_commands,
     windows_service_transport,
 )
@@ -72,9 +73,9 @@ async def test_forwarding_checks_management_scope(tmp_path: pathlib.Path, isolat
     cleanup = SimpleNamespace(call=None, transfer=None, events=None, acknowledge=None, release=None, discard=None)
     await service._rpc(
         cast(Any, peer),
-        {
-            "operation": operation,
-            "arguments": {
+        service_wire.rpc_request(
+            operation,
+            {
                 "parent": "owner",
                 "caller": {"environment": dict(caller.environment), "cwd": str(caller.cwd), "connection_id": "nested"},
                 "params": (
@@ -83,7 +84,7 @@ async def test_forwarding_checks_management_scope(tmp_path: pathlib.Path, isolat
                     else {"name": "stop", "arguments": {"session_id": "child"}}
                 ),
             },
-        },
+        ),
         cast(Any, cleanup),
         cast(Any, None),
         cast(Any, None),

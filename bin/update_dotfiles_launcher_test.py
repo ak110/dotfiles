@@ -669,10 +669,31 @@ def test_prune_invokes_post_apply_after_successful_update(tmp_path: pathlib.Path
         assert (tmp_path / "prune-calls").read_text(encoding="utf-8") == "--prune-only-if-minimal --prune --prune\n"
 
 
+_PUBLISHED_ARGS = ["--published-head", "a" * 40]
+
+
+def _published_post_apply_probe(lock: pathlib.Path, marker: pathlib.Path) -> str:
+    return (
+        "import contextlib, pathlib, sys, types\n"
+        f"sys.path[:0] = {[str(_ROOT), str(_ROOT / 'agent-toolkit')]!r}\n"
+        "from pytools import post_apply\n"
+        "post_apply.dotfiles_mode.select = lambda value: None\n"
+        "post_apply._configure_logging = contextlib.nullcontext\n"
+        f"post_apply.prune_installation.update_lock_path = lambda: pathlib.Path({str(lock)!r})\n"
+        "def prune(**kwargs):\n"
+        f"    with pathlib.Path({str(marker)!r}).open('a', encoding='utf-8') as output:\n"
+        "        output.write('post-apply\\n')\n"
+        "    return types.SimpleNamespace(notices=(), failure=None)\n"
+        "post_apply.prune_installation.run = prune\n"
+        "post_apply.main(sys.argv[1:], runner=lambda: ([], []))\n"
+    )
+
+
 @pytest.mark.parametrize(
     "run_exit,prune_exit,arguments",
     [
         (0, 0, ["--prune", "--prune"]),
+        (0, 0, ["--prune", *_PUBLISHED_ARGS]),
         (23, 0, ["--prune"]),
         (0, 9, ["--prune"]),
         (0, 0, []),
@@ -710,6 +731,7 @@ def test_public_launcher_prune_boundary_with_real_uv(
         "parser = argparse.ArgumentParser()\n"
         "parser.add_argument('--prune', action='store_true')\n"
         "parser.add_argument('--mode', choices=['minimal', 'full'])\n"
+        "parser.add_argument('--published-head')\n"
         "parser.parse_args()\n"
         "subprocess.run([sys.executable, '-c', "
         "\"import sys; print('Installed 29 packages in 123ms',file=sys.stderr)\"], check=True)\n"
@@ -734,6 +756,13 @@ def test_public_launcher_prune_boundary_with_real_uv(
         f"raise SystemExit({prune_exit})\n",
         encoding="utf-8",
     )
+    if "--published-head" in arguments:
+        probe.write_text(
+            _published_post_apply_probe(tmp_path / "prune.lock", calls)
+            + f"with pathlib.Path({str(calls)!r}).open('a', encoding='utf-8') as output:\n"
+            + "    output.write('prune\\n')\n",
+            encoding="utf-8",
+        )
     launcher = tmp_path / "bin" / ("update-dotfiles.cmd" if os.name == "nt" else "update-dotfiles")
     launcher.parent.mkdir()
     if os.name == "nt":
@@ -815,17 +844,12 @@ def test_public_codex_launcher_uses_native_worker_and_saved_job(
     ):
         shutil.copy2(_ROOT / "libexec" / name, libexec / name)
     prune_calls = tmp_path / "prune-calls"
-    (libexec / "prune.py").write_text(
-        "import pathlib, sys\n"
-        "assert sys.argv[1:] == ['--prune-only-if-minimal']\n"
-        f"with pathlib.Path({str(prune_calls)!r}).open('a', encoding='utf-8') as output:\n"
-        "    output.write('post-apply\\n')\n",
-        encoding="utf-8",
-    )
+    (libexec / "prune.py").write_text(_published_post_apply_probe(tmp_path / "prune.lock", prune_calls), encoding="utf-8")
     counter = tmp_path / "updates"
     (libexec / "update_dotfiles.py").write_text(
         "from update_script_run import restore_stderr\nrestore_stderr()\n"
-        "import os, pathlib\n"
+        "import os, pathlib, sys\n"
+        f"assert sys.argv[1:] == {_PUBLISHED_ARGS!r}\n"
         f"{_LOCK_WAIT_ASSERTION}\n"
         f"with pathlib.Path({str(counter)!r}).open('a', encoding='utf-8') as output:\n"
         "    output.write('update\\n')\n"
@@ -858,7 +882,9 @@ def test_public_codex_launcher_uses_native_worker_and_saved_job(
         environment[name] = str(tmp_path / name)
     environment["WIN_PD_OVERRIDE_LOCAL_APPDATA"] = environment["LOCALAPPDATA"]
     command = ["cmd.exe", "/d", "/c", str(launcher)] if os.name == "nt" else [str(launcher)]
-    result = subprocess.run(command, env=environment, capture_output=True, encoding="utf-8", check=False, timeout=90)
+    result = subprocess.run(
+        [*command, *_PUBLISHED_ARGS], env=environment, capture_output=True, encoding="utf-8", check=False, timeout=90
+    )
     assert result.returncode == run_exit, result.stdout + result.stderr
     assert "worker update" in result.stdout
     job_id = next(line.partition(": ")[2] for line in result.stdout.splitlines() if line.startswith("更新job: "))

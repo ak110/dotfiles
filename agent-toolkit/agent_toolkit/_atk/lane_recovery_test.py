@@ -123,7 +123,8 @@ def test_retired_lane_only_removes_covered_changes(
     saved = json.loads(pathlib.Path(result["result_path"]).read_text(encoding="utf-8"))
     assert saved["retire_integrated"] is True
 
-    if kind in {"merged", "same-tree", "cache"}:
+    if kind in {"merged", "same-tree", "cache", "dirty", "ignored", "cache-note", "cached-repo"}:
+        # 取込みを確かめた登録は、作業ツリーに残る中身を保持の理由にしない。  # pyfltr: allow-comment
         assert code == 0 and result["removed"] == ["lane-01"], stderr
         assert not record_path.exists() and not worktree.exists()
         proof = result["retirement_inputs"][0]
@@ -133,11 +134,6 @@ def test_retired_lane_only_removes_covered_changes(
     else:
         assert code == 1 and result["retained"], stderr
         assert record_path.exists() and worktree.is_dir()
-        if kind == "ignored":
-            assert "無視対象" in result["retained"][0]["reason"]
-            assert (worktree / "keep.txt").is_file()
-        if kind == "cached-repo":
-            assert (worktree / ".ruff_cache" / ".git").is_file()
         if kind == "cache-note":
             assert (worktree / ".ruff_cache" / "notes.txt").is_file()
         if kind == "nested":
@@ -541,7 +537,7 @@ def test_reuse_switches_held_selection_to_current_selection(
 
 @pytest.mark.parametrize("state", ["unchanged", "edited", "unrecorded", "legacy"])
 @pytest.mark.cpu_limit(3.0, reason="統合済みの原本と生成物を実Gitと公開の回収操作で比較する。")
-def test_retired_lane_compares_plugin_content(tmp_path, monkeypatch, capsys, state):
+def test_retired_lane_removes_plugin_content_in_any_state(tmp_path, monkeypatch, capsys, state):
     from agent_toolkit._atk.lane_worktree_cleanup import PROJECTION_MANIFEST, projection_manifest  # pylint: disable=import-outside-toplevel
 
     repo, selection, record = _create(tmp_path, monkeypatch, capsys)
@@ -570,18 +566,15 @@ def test_retired_lane_compares_plugin_content(tmp_path, monkeypatch, capsys, sta
 
     status, result, stderr = _invoke(capsys, "delete", "--session-id", record["session_id"], "--retire-integrated")
 
-    if state != "unchanged":
-        assert status == 1 and result["retained"], stderr
-        assert output.is_file()
-    else:
-        assert status == 0 and result["removed"] == ["lane-01"], stderr
-        assert not worktree.exists()
+    # 取込みを確かめた登録は、生成物の照合の結果によらず退避を作らずに回収する。  # pyfltr: allow-comment
+    assert status == 0 and result["removed"] == ["lane-01"], stderr
+    assert not worktree.exists()
 
 
 @pytest.mark.parametrize("root", [".hypothesis", "rust/claude-statusline/target", "agent-toolkit/.claude-plugin/types"])
 @pytest.mark.parametrize("state", ["unchanged", "edited", "unrecorded", "legacy"])
 @pytest.mark.cpu_limit(3.0, reason="固定生成先のハッシュ照合と保持理由を実Gitと公開の回収操作で確かめる。")
-def test_retired_lane_compares_fixed_generated_output(tmp_path, monkeypatch, capsys, root, state):
+def test_retired_lane_removes_fixed_generated_output_in_any_state(tmp_path, monkeypatch, capsys, root, state):
     repo, selection, record = _create(tmp_path, monkeypatch, capsys)
     _selection(selection, integrated=False)
     worktree = pathlib.Path(record["worktree"])
@@ -608,16 +601,8 @@ def test_retired_lane_compares_fixed_generated_output(tmp_path, monkeypatch, cap
 
     status, result, stderr = _invoke(capsys, "delete", "--session-id", record["session_id"], "--retire-integrated")
 
-    if state == "unchanged":
-        assert status == 0 and result["removed"] == ["lane-01"], stderr
-        assert not worktree.exists()
-    else:
-        assert status == 1 and result["retained"], stderr
-        blocker = {"edited": "/nested/output", "unrecorded": "/nested/__pycache__", "legacy": ""}[state]
-        assert result["retained"][0]["reason"].endswith(f": {root}{blocker}")
-        assert output.read_bytes() == (b"generated\nmanual\n" if state == "edited" else b"generated\n")
-        if state == "unrecorded":
-            assert unknown.read_bytes() == b"manual\n"
+    assert status == 0 and result["removed"] == ["lane-01"], stderr
+    assert not worktree.exists()
 
 
 @pytest.mark.cpu_limit(2.0, reason="旧所有記録が主作業ツリーを指すと回復前に保護する。")

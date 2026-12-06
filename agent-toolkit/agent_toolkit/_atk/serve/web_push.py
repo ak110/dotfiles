@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import contextlib
+import dataclasses
 import hashlib
 import json
 import logging
@@ -196,18 +197,21 @@ class WebPush:
             return False
         return True
 
-    def notify(self, title: str, url: str) -> int:
+    def notify(self, title: str, url: str) -> Delivery:
         # 題名はロック画面にも出るため、呼び出し元は報告の中身を入れない。 pyfltr: allow-comment
         payload = json.dumps({"title": title, "body": "", "url": url}, ensure_ascii=False)
         with self.lock:
             subscriptions = self._subscriptions()
-        delivered = 0
+        subscribed = delivered = 0
         for endpoint, subscription in subscriptions.items():
             try:
-                delivered += bool(self._deliver(endpoint, subscription, payload))
+                outcome = self._deliver(endpoint, subscription, payload)
             except Exception:  # noqa: BLE001
                 _LOGGER.warning("Web Pushの送信に失敗しました")
-        return delivered
+                outcome = False
+            subscribed += outcome is not None
+            delivered += bool(outcome)
+        return Delivery(subscribed, delivered)
 
     def scan(self, entries: list[dict]) -> None:
         with self.scan_lock:
@@ -260,13 +264,41 @@ class WebPush:
             atomic_write(self.known_path, json.dumps(state), fsync=True)
 
 
+def default_directory() -> Path:
+    return state_dir() / "serve" / "web-push"
+
+
+def screen_url(path: str) -> str:
+    """`/process-loop`のような画面のパスを、購読の範囲（atk serveの公開パス）からの相対URLにする。  pyfltr: allow-comment"""
+    if not path.startswith("/") or path.startswith("//") or "\\" in path or "#" in path:
+        raise ValueError(f"画面のパスは/で始めてください: {path}")
+    return "." + path
+
+
+@dataclasses.dataclass(frozen=True)
+class Delivery:
+    subscribed: int
+    """送信を試みた購読の数。0なら購読した端末が無い。  pyfltr: allow-comment"""
+    delivered: int
+
+    @property
+    def failed(self) -> bool:
+        """購読した端末があり、どれにも届かなかった。  pyfltr: allow-comment"""
+        return self.subscribed > 0 and self.delivered == 0
+
+
+def send(title: str, path: str) -> Delivery:
+    """購読済みの全端末へ題名と画面のパスを送り、購読の数と届いた端末の数を返す。  pyfltr: allow-comment"""
+    return WebPush(default_directory()).notify(title, screen_url(path))
+
+
 def register(
     app: quart.Quart,
     load_entries: Callable[[], list[dict]],
     *,
     directory: Path | None = None,
 ) -> None:
-    push = WebPush(directory if directory is not None else state_dir() / "serve" / "web-push")
+    push = WebPush(directory if directory is not None else default_directory())
 
     @app.route("/api/web-push", methods=["GET", "POST", "DELETE"])
     async def push_settings():

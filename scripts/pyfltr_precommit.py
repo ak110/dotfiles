@@ -19,6 +19,7 @@ from agent_toolkit._git import command as git_command
 lazy from pyfltr.config.config import load_config
 
 _QUERY_TIMEOUT_SECONDS = 60
+_COLLECT_TIMEOUT_SECONDS = 600
 _STATIC_RECORD_ENV = "DOTFILES_PRECOMMIT_STATIC_RECORD"
 
 
@@ -340,6 +341,33 @@ def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, 
         return 0
     config = load_config(config_dir=root)
     excluded = [name for name, tool in config.commands.items() if tool.type != "linter" and not (tests and name == "pytest")]
+    if not tests:
+        return _run_pyfltr(root, executable, excluded, paths)
+    always = [path for path in _always_tests(root, config.values.get("pytest-always-targets", [])) if path not in paths]
+    candidates = [*(path for path in paths if path.endswith("_test.py")), *always]
+    deselected = _marker_deselected_tests(root, candidates)
+    if not deselected and not always:
+        return _run_pyfltr(root, executable, excluded, paths)
+    if deselected:
+        print(f"{label}: マーカー除外で試験が全件外れるためpytestへ渡さないファイル: {', '.join(sorted(deselected))}")
+    lint = _run_pyfltr(root, executable, [*excluded, "pytest"], paths)
+    remaining = [path for path in candidates if path not in deselected]
+    if not remaining:
+        return lint
+    pytest = _run_pyfltr(root, executable, [name for name in config.commands if name != "pytest"], remaining)
+    return lint or pytest
+
+
+def _always_tests(root: pathlib.Path, patterns: list[str]) -> list[str]:
+    if not patterns:
+        return []
+    listed = git_command.run(
+        ["ls-files", "-z", "--", *patterns], root, capture_output=True, check=True, timeout=_QUERY_TIMEOUT_SECONDS
+    ).stdout
+    return [str(path) for name in listed.split(b"\0") if name and (path := root / os.fsdecode(name)).is_file()]
+
+
+def _run_pyfltr(root: pathlib.Path, executable: str, excluded: list[str], paths: list[str]) -> int:
     return subprocess.run(
         [
             executable,
@@ -354,6 +382,33 @@ def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, 
         cwd=root,
         check=False,
     ).returncode
+
+
+def _marker_deselected_tests(root: pathlib.Path, paths: list[str]) -> set[str]:
+    tests = [path for path in paths if path.endswith("_test.py")]
+    if not tests:
+        return set()
+    selected = _collected_files(root, tests, [])
+    unfiltered = _collected_files(root, tests, ["-m="])
+    if selected is None or unfiltered is None:
+        return set()
+    return {path for path in tests if path in unfiltered and path not in selected}
+
+
+def _collected_files(root: pathlib.Path, tests: list[str], extra: list[str]) -> set[str] | None:
+    try:
+        result = process_tree.run_with_timeout(
+            [sys.executable, "-m", "pytest", "--collect-only", "-q", f"--rootdir={root}", *extra, "--", *tests],
+            cwd=root,
+            capture_output=True,
+            timeout=_COLLECT_TIMEOUT_SECONDS,
+        )
+    except subprocess.TimeoutExpired:
+        return None
+    if result.returncode not in {0, 5}:
+        return None
+    nodes = {line.partition("::")[0] for line in result.stdout.decode(errors="replace").splitlines() if "::" in line}
+    return {str(root / node) for node in nodes}
 
 
 if __name__ == "__main__":

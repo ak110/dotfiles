@@ -46,6 +46,7 @@ RETURN_TARGETS = (
     ("bulk-replace-review", "skills/delegate/roles/bulk-replace-review.parent.md", "一括置換後レビューの返却契約", 2),
     ("usability-review", "skills/delegate/roles/usability-review.parent.md", "ユーザビリティレビューの返却契約", 2),
     ("publication", "skills/delegate/roles/publication.parent.md", "公開担当の返却契約", 2),
+    ("usage-trial", "skills/delegate/roles/usage-trial.parent.md", "使い手の試行の返却契約", 2),
 )
 
 

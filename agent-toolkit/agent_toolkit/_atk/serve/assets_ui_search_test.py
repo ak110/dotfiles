@@ -219,7 +219,7 @@ fetchHandler = async url => ({ok: true, status: 200, json: async () => url.inclu
 elements['search-input'].value = 'keyword';
 for (const [id, value] of Object.entries({
   'kind-filter': 'uwi', 'state-filter': 'adopted', 'period-filter': '8w', 'answer-filter': 'yes',
-  'important-filter': 'yes', 'target-filter': 'missing/repo', 'source-filter': 'unset'
+  'important-filter': 'yes', 'target-filter': 'missing/repo', 'source-filter': 'unset', 'merge-pending-filter': 'yes'
 })) elements[id].value = value;
 await loadEntries();
 await copyAllEntries();
@@ -236,14 +236,15 @@ await handleFilterChange({mode: 'normal'});
 const retained = [elements['search-input'].value, elements['state-filter'].value, elements['period-filter'].value];
 await clearFilters();
 process.stdout.write(JSON.stringify({normalUrls, searchUrls, retainedTarget, candidates, retained,
-  mode: displayMode, reset: [elements['state-filter'].value, elements['period-filter'].value, elements['target-filter'].value],
+  mode: displayMode, reset: [elements['state-filter'].value, elements['period-filter'].value, elements['target-filter'].value,
+    elements['merge-pending-filter'].value],
   copied}));
 """
     )
     normal = "/atk/api/entries?view=normal&type=all&status=active&answered=all"
     search = (
         "/atk/api/entries?type=uwi&status=adopted&answered=yes&period=8w&important=yes"
-        "&target_repo=missing%2Frepo&source_kind=unset&q=keyword"
+        "&merge_pending=yes&target_repo=missing%2Frepo&source_kind=unset&q=keyword"
     )
     assert result == {
         "normalUrls": [normal + "&page=1", normal],
@@ -252,7 +253,7 @@ process.stdout.write(JSON.stringify({normalUrls, searchUrls, retainedTarget, can
         "candidates": ["", "other/repo", "missing/repo"],
         "retained": ["keyword", "adopted", "8w"],
         "mode": "normal",
-        "reset": ["all", "all", ""],
+        "reset": ["all", "all", "", "all"],
         "copied": ["found.md 検索結果", "found.md 検索結果"],
     }
 
@@ -262,7 +263,8 @@ def test_assets_each_filter_enters_search_without_changing_other_manual_values()
         """
 bindEvents();
 const values = {'kind-filter': 'awi', 'state-filter': 'adopted', 'period-filter': '4w',
-  'answer-filter': 'yes', 'important-filter': 'no', 'target-filter': 'chosen/repo', 'source-filter': 'unset'};
+  'answer-filter': 'yes', 'important-filter': 'no', 'target-filter': 'chosen/repo', 'source-filter': 'unset',
+  'merge-pending-filter': 'yes'};
 const results = [];
 for (const id of Object.keys(values)) {
   for (const [field, value] of Object.entries(values)) elements[field].value = value;
@@ -288,6 +290,7 @@ process.stdout.write(JSON.stringify({results}));
         "important-filter": "no",
         "target-filter": "chosen/repo",
         "source-filter": "unset",
+        "merge-pending-filter": "yes",
     }
     assert [item["id"] for item in result["results"]] == list(values)
     for item in result["results"]:
@@ -296,9 +299,10 @@ process.stdout.write(JSON.stringify({results}));
         assert item["values"] == values
         assert item["answeredDisabled"] is False
         assert "検索: all" in item["conditions"]
+        assert "取り込み: 取り込み待ち" in item["conditions"]
         assert item["query"] == (
             "/atk/api/entries?type=awi&status=adopted&answered=yes&period=4w&important=no"
-            "&target_repo=chosen%2Frepo&source_kind=unset&q=all&page=1"
+            "&merge_pending=yes&target_repo=chosen%2Frepo&source_kind=unset&q=all&page=1"
         )
 
 

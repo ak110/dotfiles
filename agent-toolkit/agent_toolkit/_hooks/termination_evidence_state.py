@@ -86,7 +86,7 @@ def _data(state: dict[str, Any], session_id: str) -> dict[str, Any]:
 
 
 def _compact(data: dict[str, Any]) -> None:
-    referenced: set[str] = {data.get("last_input", ""), data.get("last_human_input", "")}
+    referenced: set[str] = {data.get("last_input", ""), data.get("last_human_input", ""), data.get(NAMED_WORK_INPUT_KEY, "")}
     for work in data["works"].values():
         if work.get("publish_scope"):
             work.pop("edits", None)
@@ -256,6 +256,19 @@ def named_work_origin(state: dict[str, Any], session_id: str) -> tuple[str, int]
     if not isinstance(path, str) or not isinstance(offset, int) or isinstance(offset, bool) or offset < 0:
         return None
     return path, offset
+
+
+NAMED_WORK_INPUT_KEY = "named_work_input"
+
+
+def named_work_input(state: dict[str, Any], session_id: str) -> str | None:
+    data = state.get(STATE_KEY)
+    if not isinstance(data, dict) or data.get("session_id") != session_id or data.get("version") != 1:
+        return None
+    inputs = data.get("inputs")
+    record = inputs.get(data.get(NAMED_WORK_INPUT_KEY)) if isinstance(inputs, dict) else None
+    text = record.get("text") if isinstance(record, dict) else None
+    return text if isinstance(text, str) else None
 
 
 def _session_works(state: dict[str, Any], session_id: str) -> dict[str, Any]:

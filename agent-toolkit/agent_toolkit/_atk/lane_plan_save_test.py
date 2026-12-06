@@ -62,7 +62,7 @@ def test_lane_integrate_finalizes_after_one_temporary_wi_push_rejection(
     monkeypatch.setenv("PYTHONPATH", os.pathsep.join(filter(None, [str(injection), python_path])))
     worktree = pathlib.Path(record["worktree"])
     (worktree / "change").touch()
-    head = git_repository.commit_all(worktree, "レーンの成果")
+    head = git_repository.commit_all(worktree, f"レーンの成果\n\nWI: {_WI}")
     prefix = [sys.executable, "-m", "agent_toolkit.atk"]
     manifest = tmp_path / "integration.json"
     manifest.write_text(

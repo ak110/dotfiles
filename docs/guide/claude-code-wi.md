@@ -77,9 +77,11 @@ atk wi answer <UWIファイル名> '<回答本文>'
 それ以外の回答は、次の処理でエージェントが元の作業へ反映する。
 処理中の会話へ「UWI回答した」と伝えると、同じ実行で反映される。
 
-作業結果の報告や使い方の案内（`question_type: report`）は回答を求めない。
+無人実行の作業結果の報告（表題が`報告:`で始まる事後承認型のUWI）は、`この対応で問題ありませんか？`に答える。
+「その対応で問題無い」で完了し、「問題がある」なら回答欄に是正内容を書くと、次の処理でエージェントが反映する。
+報告元の実行は回答を待たずに終わっている。
+使い方の案内や資格情報の所在の通知（`question_type: report`）は回答を求めない。
 保存した時点で完了し、未回答のUWIの一覧には出ず、`atk wi show <UWIファイル名>`や`atk serve`の詳細で読める。
-報告に異論があれば、新しいAWIで伝える。
 回答が必要なのは、未回答の一覧に出るUWIだけである。
 
 項目の確認には次の指定を使う。
@@ -88,6 +90,8 @@ atk wi answer <UWIファイル名> '<回答本文>'
 - `atk wi list --status=active`: 現在の項目
 - `atk wi list --status=processable`: 自動処理へ渡せる項目
 - `atk wi list --type=uwi --answered=no`: 未回答のUWI
+- `atk wi list --merge-branch yes`: implementで実装を終えた取り込み待ちのマージ用AWI。
+  implementは`source`を書き換えないので、`--source=implement`ではなくこの指定で探す
 - `atk wi grep --summary-only --state=all <語>`: 一致した項目の表題・一致行数・状態を1件1行で表示。
   本文を比べるには`atk wi show`を使う
 
@@ -141,23 +145,18 @@ process-loopは系統ごとに処理し、登録パスの作業ツリーのブ�
 
 ## process-loop
 
-`atk wi process-loop run` で、登録リポジトリのWIを処理する常駐スケジューラーを前景で起動する。
-会話を持たないこのプロセスが、新着WIの選定、レーンの担当の起動と統合許可、公開、リリース、利用環境へ反映する担当の起動、進捗報告を担う。
-選定や検収などの判断だけは`atk run-skill`で起動する短い会話が下す。
-公開・CIの確認中も通常は次の処理が続く。
-dotfilesは統合済みの未公開変更をdevelopへ公開・反映し、developからmasterへのリリースは3〜6時間の周期で判定する。
-進捗報告は`progress_report_minutes`（0は60分）ごとに保存・送信し、escalationと停止はWebPushで通知する。
+`atk wi process-loop run` で、登録リポジトリのWIを処理する監督を前景で起動する。
+監督はLLMの統括セッションを起動し、担当のturn終了などの契機で統括を起こし、統括を交代させ、止める。
+新着WIの選定、レーンの担当の起動と検収、統合と公開の時機、ユーザーへの知らせは統括が判断する。
 同じOSアカウントで動くのは1つだけで、2つ目の起動は終了コード0で戻る。
-配布物のバージョンが変わると、スケジューラーは自分を起動し直す。
 記録の場所、停止と再起動の扱いは`atk wi process-loop run --help`を参照。
-1回だけ回す場合は`atk wi process-loop run --once`を使う（詳細は`--help`）。
 
 今の処理状況を横断で見るには `atk status` を使う。
 対象は、ローカルのcloneやworktreeを関連付けて巡回を有効にした登録先に限り、系統の登録があれば系統別に表示する。
 要対応、対象別のWI件数、レーンとセッション、取得できなかった情報を分けて表示する。
 `atk status --target-repo ~/project` でその対象の中から絞れる。
 既定ではローカルの情報だけを読み、private-notesの最新の内容が必要な時だけ `--pull` を指定する。
-`atk wi process-loop status` はスケジューラー自身の稼働と状態を表示する別のコマンドである。
+`atk wi process-loop status` は監督自身の稼働を表示する別のコマンドである。
 
 公開GitHubリポジトリの開いているIssueとPRの取り込みは、登録ごとに有効にできる（初期値は無効）。
 
@@ -178,13 +177,31 @@ atk config repos set github.com/OWNER/REPO --github-issues
 空文字列は誰も信頼せず、`@default`は既定に戻す。
 `--no-github-issues`で取り込みを無効にする。
 
-### process-loopへの介入と中断
+### process-loopへの介入と停止
 
 様子がおかしい時は、会話で`/agent-toolkit:atk-mode intervene <気になった事象>`を起動する。
-その会話が記録と担当の会話を読んで事実を示し、合意した操作（レーンの一時停止・再開・打ち切り・伝言、選定の停止・再開、並行数の上限、優先区分）を`atk wi process-loop`のサブコマンドで依頼する。
-処置はサブコマンドの出力と、`atk serve`のprocess-loopの画面の「要求と処置」に表示される。
-画面は報告・状態・要求と処置の閲覧とWeb Pushの通知だけで、画面から指示は送れない。
-新しい依頼はAWIとして登録すれば次の観測で選定に入り、`priority: urgent`の新着は選定をすぐに起こす。
+その会話が記録と担当の会話を読んで事実を示し、合意した内容を`atk wi process-loop tell`で統括へ伝える。
+優先区分の変更は`atk wi set-priority`を直接使える。
+新しい依頼はAWIとして登録すれば統括の選定に入る。
 
-`atk wi process-loop abort`は即時には止めず、新しい選定と統合許可を止め、統合中のレーンと公開の結果を待ってから終了する。
-`atk wi process-loop abort-cancel`は中断要求を解除し、待っていたレーンに統合許可を出す。
+`atk wi process-loop stop`は統括を区切りで止め、監督も終える。
+担当とリースは残り、次の`run`の統括が読み直して続ける。
+
+### Linuxでサービスとして常駐させる
+
+Linuxでは、process-loopの監督をsystemdのユーザーサービス`atk-process-loop.service`として常駐させられる。
+`atk serve`の設定画面で`process_loop_service`を`true`にして保存するか、`atk config set process_loop_service true`を実行すると、その場でサービスが起動する。
+SSH先のホストも、設定画面でホストを選べば同じ操作で切り替えられる。
+サービスは異常終了した時とPCを再起動した時に自動で起動し直す。
+再起動の前に動いていた統括は止まったものとして扱われ、監督が後任を起動して処理を続ける。
+
+有効にする前に、次の2点を確かめる。
+
+- 端末から`atk wi process-loop run`を起動していれば、`atk wi process-loop stop`で止めておく。
+  動いたまま有効にするとエラーになり、設定は変わらない。
+- ログインしていない間もサービスを起動できるよう、lingerを有効にする。
+  atkが自動で有効にできない端末では、エラーが示す`sudo loginctl enable-linger <ユーザー名>`を実行してから、もう一度保存する。
+
+サービスの状態も`atk wi process-loop status`で確認できる。
+常駐をやめるには`process_loop_service`を`false`にする。
+`atk wi process-loop stop`で止めた場合はサービスが有効のまま残るため、PCを再起動すると再び起動する。

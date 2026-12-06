@@ -1,5 +1,6 @@
 # pylint: disable=protected-access
 
+import argparse
 import base64
 import json
 import logging
@@ -8,7 +9,7 @@ import pytest
 import quart
 import requests
 
-from agent_toolkit._atk.serve import web_push
+from agent_toolkit._atk.serve import command, web_push
 
 ENDPOINT = "https://fcm.googleapis.com/fcm/send/test"
 UWI = {"state": "inbox", "kind": "uwi", "answered": False}
@@ -204,3 +205,30 @@ def test_encrypts_with_pywebpush_without_following_redirect(tmp_path, monkeypatc
     assert prepared[0].url == ENDPOINT
     assert prepared[0].headers["Content-Encoding"] == "aes128gcm"
     assert "秘密の通知".encode() not in prepared[0].body
+
+
+@pytest.mark.parametrize(
+    ("statuses", "exit_code", "message"),
+    [
+        ([], 0, "購読した端末が無いため送らなかった"),
+        ([500, None], 1, "2台の端末のどれにも送れなかった"),
+        ([500, 201], 0, "1/2台の端末へ送った"),
+    ],
+)
+def test_notify_tells_no_subscription_apart_from_all_failures(tmp_path, monkeypatch, capsys, statuses, exit_code, message):
+    _fast_retry(monkeypatch)
+    monkeypatch.setattr(web_push, "default_directory", lambda: tmp_path)
+    push = web_push.WebPush(tmp_path)
+    endpoints = [f"{ENDPOINT}/{index}" for index in range(len(statuses))]
+    for endpoint in endpoints:
+        push.update_subscription(endpoint, {"endpoint": endpoint})
+
+    def send(subscription, _payload, _key_path, _timeout):
+        status = statuses[endpoints.index(subscription["endpoint"])]
+        if status is None:
+            raise OSError("届かない")
+        return status
+
+    monkeypatch.setattr(web_push, "_send", send)
+    assert command._notify(argparse.Namespace(title="統括から確認がある", url="/process-loop")) == exit_code
+    assert message in capsys.readouterr()[exit_code]

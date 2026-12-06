@@ -7,10 +7,10 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._agents_server import manager, retained_results, status_file, unavailable_candidates
+from agent_toolkit._agents_server import manager, retained_results, status_file
 from agent_toolkit._agents_server.shared_roots import StatusFileIdentity
 from agent_toolkit._atk import config
-from agent_toolkit._common import session_registry
+from agent_toolkit._common import session_registry, unavailable_candidates
 from agent_toolkit._common.next_action import ActionableError
 
 

@@ -10,6 +10,7 @@ from agent_toolkit import atk
 from agent_toolkit._atk.wi import lease
 from agent_toolkit._atk.wi.frontmatter import parse_frontmatter, serialize_frontmatter
 from agent_toolkit._testing import git_repository
+from agent_toolkit._testing.git_sync_support import reject_pushes
 from agent_toolkit.atk_test import _setup_notes, _write_awi_file
 
 _NOW = datetime.datetime(2026, 12, 5, 12, 0, tzinfo=datetime.UTC)
@@ -280,3 +281,63 @@ def test_holder_loses_when_the_item_is_reclaimed_between_check_and_push(
     assert data["state"] == "processing" and data[lease.KEY]["id"] == reclaimed.id
     assert git_repository.git_output(host_a, "rev-parse", "HEAD") == before
     assert git_repository.git_output(host_a, "status", "--porcelain") == ""
+
+
+@pytest.mark.parametrize("staged", ["edit", "removal"])
+@pytest.mark.parametrize("bulk", [False, True], ids=["named", "all"])
+def test_rejected_claim_leaves_no_lease_and_can_be_retried(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], bulk: bool, staged: str
+) -> None:
+    """着手のpushをremoteが拒否したら、着手のcommitも保持リースも残さず、indexと作業ツリーの未commitの編集を保ち、再実行で着手できる。
+
+    pyfltr: allow-comment
+    """
+    remote, host_a, _ = _clones(tmp_path, None, state="inbox")
+    other = host_a / "notes.txt"
+    other.write_text("基点\n", encoding="utf-8")
+    git_repository.commit_all(host_a, "chore: add notes")
+    git_repository.run_git(host_a, "push", "--quiet")
+    before = git_repository.git_output(host_a, "rev-parse", "HEAD")
+    target = host_a / "2026" / "12" / _NAME
+    relative = target.relative_to(host_a).as_posix()
+    staged_target = target.read_text(encoding="utf-8") + "\nステージ済みの書きかけ\n"
+    if staged == "edit":
+        target.write_text(staged_target, encoding="utf-8")
+        git_repository.run_git(host_a, "add", relative)
+    else:
+        git_repository.run_git(host_a, "rm", "--cached", "--quiet", relative)
+    edited_target = staged_target + "\n着手前の書きかけ\n"
+    target.write_text(edited_target, encoding="utf-8")
+    other.write_text("対象外のステージ済み\n", encoding="utf-8")
+    git_repository.run_git(host_a, "add", "notes.txt")
+    other.write_text("対象外の書きかけ\n", encoding="utf-8")
+    reject_pushes(remote, "cannot lock ref 'refs/heads/main'")
+    argv = ("start-processing", "--all", "--yes") if bulk else ("start-processing",)
+
+    def claim() -> int:
+        monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(host_a))
+        monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "session-a")
+        monkeypatch.setenv("CLAUDECODE", "1")
+        names = () if bulk else (_NAME,)
+        with pytest.raises(SystemExit) as finished:
+            atk.main(["wi", *argv, *names, "--target-repo", "github.com/example/foo"], home=tmp_path, now=_NOW)
+        return int(finished.value.code or 0)
+
+    assert claim() != 0
+    assert "今回の着手を取り消した" in capsys.readouterr().err
+    assert git_repository.git_output(host_a, "rev-parse", "HEAD") == before
+    assert target.read_text(encoding="utf-8") == edited_target
+    if staged == "edit":
+        assert git_repository.git_output(host_a, "show", f":{relative}") + "\n" == staged_target, "indexの内容も着手前へ戻す"
+    else:
+        assert git_repository.git_output(host_a, "ls-files", "--", relative) == "", "indexに無い状態も着手前へ戻す"
+    assert git_repository.git_output(host_a, "show", ":notes.txt") == "対象外のステージ済み", "対象外のindexに触れない"
+    assert other.read_text(encoding="utf-8") == "対象外の書きかけ\n"
+    assert lease.held("session-a", host_a) == {}
+    assert _remote_state(remote)[0]["state"] == "inbox"
+    git_repository.run_git(host_a, "push", "--quiet")
+    assert git_repository.git_output(remote, "rev-parse", "main") == before, "拒否された着手は後のpushでも公開されない"
+    assert claim() == 0
+    data, body = _remote_state(remote)
+    assert data["state"] == "processing" and "着手前の書きかけ" in body
+    assert lease.held("session-a", host_a) == {_NAME: data[lease.KEY]["id"]}

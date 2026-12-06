@@ -18,7 +18,6 @@ from agent_toolkit._agents_server import (
     shared_layout,
     shared_roots,
     status_file,
-    unavailable_candidates,
 )
 from agent_toolkit._agents_server.file_operations import finish_task, run_file_operation
 from agent_toolkit._agents_server.state import (
@@ -28,7 +27,7 @@ from agent_toolkit._agents_server.state import (
     selected_candidate,
 )
 from agent_toolkit._agents_server.state_publication import add_lifecycle_listener, add_terminal_listener, add_touch_listener
-from agent_toolkit._common import runtime_environment, runtime_identity, session_registry
+from agent_toolkit._common import runtime_environment, runtime_identity, session_registry, unavailable_candidates
 
 
 @dataclasses.dataclass

@@ -45,9 +45,6 @@ class Backend(typing.Protocol):
         """終了したsessionがengineの可用性を理由に失敗した場合、その除外理由を返す。"""
         ...
 
-    @staticmethod
-    def excludes_with_recorded_reason(reason: str) -> bool: ...
-
     async def start(
         self,
         prompt: str,
@@ -178,11 +175,6 @@ def create_backend(
             validate_session_id=validate_session_id,
         )
     raise ActionableError(f"unsupported engine: {engine}", next_action=MODEL_TYPE_NEXT_ACTION)
-
-
-def excludes_with_recorded_reason(engine: str, reason: str) -> bool:
-    backend_type = backend_class(engine)
-    return backend_type is None or backend_type.excludes_with_recorded_reason(reason)
 
 
 def start_dependency_failure(engine: str, error: ImportError) -> str | None:

@@ -134,6 +134,15 @@ def observed_pacing(*, now: float | None = None) -> tuple[Reading, Reading]:
     return weekly, _five_hour_reading(window, current=current)
 
 
+def blocking_reading(
+    readings: tuple[Reading, Reading], *, fresh_at: float | None = None
+) -> tuple[str, Mapping[str, Any], usage_forecast.Forecast] | None:
+    for label, (window, prediction) in zip(("週次枠", "5時間枠"), readings, strict=True):
+        if window is not None and (fresh_at is None or not stale(window, now=fresh_at)) and exceeds_threshold(prediction):
+            return label, window, prediction
+    return None
+
+
 def stale(window: Mapping[str, Any] | None, *, now: float | None = None) -> bool:
     if window is None:
         return True

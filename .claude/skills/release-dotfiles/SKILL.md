@@ -16,7 +16,7 @@ CIが成功した`develop`のcommitを起点に`release/<名前>`を作り、採
 公開範囲はユーザーの明示の指示に従う。
 対象は`agent-toolkit:atk-mode`の作業`process-wi`と、`operate-ak110-projects`「リリース運用」の恒常的な認可か明示の指定で公開まで担当する協調モードである。
 統括はprocess-wiを進めるメインを指し、公開を委譲する時は公開担当に本書の工程1から8を割り当てる。
-常駐スケジューラー（`atk wi process-loop run`）では、スケジューラーが公開担当を起動し、利用環境への反映（工程7）は公開担当でなくスケジューラーが起動する反映の担当が行う。
+process-loop（`atk wi process-loop run`）では、統括が公開担当を起動する。
 branchの設計と便の時刻の根拠は`docs/development/design-release-branches.md`にある。
 
 ## 便
@@ -29,11 +29,11 @@ branchの設計と便の時刻の根拠は`docs/development/design-release-branc
 | 緊急便 | 判定した時刻 | 進行に支障が出る不具合の修正を含み、push CIが成功した`develop`の最新のcommit |
 
 時刻はホストのローカル時刻とし、深夜の便は置かない。
-常駐スケジューラーは、締切を過ぎて未反映の変更がある時に便の公開を始める。
+process-loopの統括は、監督が締切を過ぎたと知らせた後、未反映の変更がある時に便の公開を始める。
 優先区分がurgentのWIが`master`へ未反映の時は、便を待たず緊急便を始める。
 緊急便は、そのWI本文で進行に支障が出る不具合の修正だと確かめた時だけ進める。
 進行中の緊急便があれば重ねない。
-項目が届かない協調モードでは、公開担当が締切の時刻か緊急便の要否を確かめた時に工程1から始める。
+統括の居ない協調モードでは、公開担当が締切の時刻か緊急便の要否を確かめた時に工程1から始める。
 
 ## 前提: statuslineのバージョン
 
@@ -50,7 +50,7 @@ branchの設計と便の時刻の根拠は`docs/development/design-release-branc
    本書と同じ世代のcheckout（以下、ツールのcheckout。統合先など）を使う。
    そのルートで`uv run --frozen python scripts/release_dotfiles.py candidate --cutoff <締切の時差付きISO 8601>`を実行する（引数は`--help`で確かめる）。
    緊急便では判定した時刻を締切に渡し、項目が示すWIごとに`--require-wi <WI名>`を付けて、その修正を含む候補だけを選ぶ。
-   修正のCIが未完了なら`candidate`は`null`になり、未反映の間に届け直される項目で判定し直す。
+   修正のCIが未完了なら`candidate`は`null`になり、CIの完了後に判定し直す。
    - 完了条件: 出力の`candidate`が完全OIDで、`ci_run`がそのOIDの成功したpush CIを指す。
    - `candidate`が`null`（終了1）なら、理由を記録してこの便を終える。
      未反映の変更が締切の後に入っただけなら次の便で扱う。
@@ -65,11 +65,17 @@ branchの設計と便の時刻の根拠は`docs/development/design-release-branc
    候補が本スクリプトを持たない世代でも、採番と生成物の同期は候補自身の`scripts/`で行われる。
    緊急便のbranchは`release/<YYYY-MM-DD>-urgent-<HHMM>`とする。
    このコマンドは公開済み`master`の取り込み、採番、生成物の同期、commit、`plugin-version`の検査、release branchへのpushを行う。
+   pushは、作ったcommitの完全OIDを送信元、`refs/heads/release/<名前>`を宛先とし、originに同名のbranchが無い時だけ新しく作る。
+   同名のbranchがあれば、`prepare`はpushせずに失敗する。
+   このpushには`agent-toolkit:publish-changes/SKILL.md`「push前」の手順4・5を適用しない。
+   送信元と宛先はコードが固定するためdry-runで確かめる不確かさが無く、新しいbranchにはpush前のCIのrunが無いため、baselineで除くrunが無い。
    - 完了条件: 出力の`head`が`origin/release/<名前>`の先端と一致する。
    - 一致を確かめた後、`atk trial-worktree finish <ID> --expected-path <作業ツリーの絶対パス> --discard`で回収する（`prepare`がHEADを進めるため、`--discard`が無いと保持される）。
      一致しない時と`prepare`が失敗した時は回収せず、工程8に従う。
 4. release branchのCIを待つ。
    `head`のpush CIを`agent-toolkit:publish-changes/references/ci.md`「CIの待機」で待つ。
+   工程3のpushにはbaselineが無いため、同書「待機の起動と回収」のpush前のbaselineが無い場合として、`head`を`--wait-sha`へ渡す。
+   `--ref`には`refs/heads/release/<名前>`を、`--source-ref`には工程3の出力の`head`（完全OID）を渡す。
    release branchのpushは全ジョブを実行し、その成功がマージ後の`master`のCIで再利用される。
    手元で広域の検証を重ねない（候補のOIDで成功したCIと、このrunが根拠である）。
    - 完了条件: `head`のpush CIが成功している。
@@ -85,11 +91,11 @@ branchの設計と便の時刻の根拠は`docs/development/design-release-branc
    作成の直前に`agent-toolkit:review-external-writes/SKILL.md`を読み（タイトルも文面ファイルへ含める）、headを`release/<名前>`、baseを`master`としてPRを作る。
    - 完了条件: PRのURLがあり、PRの`headRefOid`が工程3の`head`と一致する。
 6. PRの完全なURLを指定して`merge-pr`を起動する。
-   `merge-pr`がマージ、統合先へのリリースの取り込み、release branchの削除、`master`のCIとstatuslineのReleaseの検収まで行う。
-   - 完了条件: `merge-pr`がマージコミットの完全OIDと、統合先への取り込み（`atk lane merge-release`の結果）を返している。
+   `merge-pr`がマージ、統合先へのリリースの取り込みとその `origin/develop` への公開、release branchの削除、`master`のCIとstatuslineのReleaseの検収まで行う。
+   - 完了条件: `merge-pr`がマージコミットの完全OIDと、統合先への取り込み（`atk lane merge-release`の結果）、`develop`の公開OIDとCI結果、または未完了の工程と担当・再開条件を返している。
 7. 利用環境へ反映する。
    `master`を追跡するホストでは`update-dotfiles`から稼働中のバージョンの確認まで行う。
-   `develop`を追跡するホストでは、リリースの取り込みを含む`develop`を次の公開で届け、稼働中のバージョンを確かめる。
+   `develop`を追跡するホストでは、工程6で公開した取り込み込みの`develop`のCIが成功した後、稼働中のバージョンを確かめる。
    手順は`docs/development/operations-services.md`「公開単位ごとの反映と稼働中のバージョンの確認」に従い、ホストごとの追跡系統に対応する公開OID・配布物のバージョンを渡す。
    反映に失敗したら`agent-toolkit:publish-changes/SKILL.md`「公開工程の続行不能からの再開」に従う。
    - 完了条件: 対象ホスト全てで、公開OIDと導入済みの両サービスのバージョンの一致を確かめている。

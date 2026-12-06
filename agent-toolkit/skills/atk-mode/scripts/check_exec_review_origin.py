@@ -6,8 +6,9 @@ import re
 import sys
 from collections import Counter, defaultdict
 
-from agent_toolkit._atk import review_table, review_table_format
+from agent_toolkit._atk import review_table
 from agent_toolkit._plan import review_contract
+from agent_toolkit._review import review_table_format
 
 _OID = r"[0-9a-f]{40}"
 _LOCAL_FIX = re.compile(rf"受理した完成条件: (\S+) 完成条件([^\s:]+) @ ({_OID}) — (.+)")

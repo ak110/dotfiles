@@ -16,8 +16,8 @@ import {
   copyAllEntries, refreshCooldownDisplays, setDisplayMode
 } from "./wi_list_render.js";
 import {
-  closeDeleteDialog, closeDetailDialog, enterDecision, enterEdit, enterUserComment,
-  reloadOpenDetailFromExternalChange, restoreEntryFromUrl
+  closeDeleteDialog, closeDetailDialog, closeIdleDetailForNotification, enterDecision, enterEdit, enterUserComment,
+  reloadOpenDetailFromExternalChange, restoreEntryFromUrl, syncDetailMutationAvailability
 } from "./wi_detail.js";
 import {
   clearCreateTargetError, createEntry, openCreateDialog, updateCreateBranchChoices, updateCreateChoices, updateCreateFields
@@ -179,6 +179,7 @@ function bindEvents() {
     void initialization.then(() => Promise.all([loadBranchRegistry(), reloadFromExternalChange()]));
   });
   globalThis.addEventListener?.('popstate', () => { void restoreEntryFromUrl(); });
+  document.addEventListener('atk-notification-target-will-open', closeIdleDetailForNotification);
   byId('operation-notice-close-button').addEventListener('click', closeOperationNotice);
   byId('previous-page-button').addEventListener('click', () => { void movePage(-1); });
   byId('copy-all-button').addEventListener('click', () => { void copyAllEntries(); });
@@ -219,6 +220,7 @@ function bindEvents() {
   byId('target-filter').addEventListener('change', () => { void handleFilterChange(); });
   byId('target-branch-filter').addEventListener('change', () => { void handleFilterChange(); });
   byId('source-filter').addEventListener('change', () => { void handleFilterChange(); });
+  byId('merge-pending-filter').addEventListener('change', () => { void handleFilterChange(); });
   byId('search-input').addEventListener('compositionstart', () => {
     wiState.searchComposing = true;
     cancelSearchTimer();
@@ -235,6 +237,7 @@ function bindEvents() {
   byId('save-entry-button').addEventListener('click', saveEntry);
   byId('save-answer-button').addEventListener('click', saveAnswer);
   byId('save-next-answer-button').addEventListener('click', () => { void saveAnswer({next: true}); });
+  byId('answer-input').addEventListener('input', syncDetailMutationAvailability);
   byId('skip-answer-button').addEventListener('click', () => { void skipWaitingAnswer(); });
   byId('save-user-comment-button').addEventListener('click', saveUserComment);
   byId('adopt-button').addEventListener('click', () => enterDecision('adopt'));
@@ -325,7 +328,7 @@ async function init() {
     refreshCooldownDisplays();
     return initialization.then(() => reloadFromExternalChange());
   });
-  const compact = window.matchMedia('(max-width: 700px)');
+  const compact = window.matchMedia('(width <= 700px)');
   const resetDetailActions = () => {
     const more = byId('detail-more');
     more.open = more.dataset.answering !== 'true' && !compact.matches;

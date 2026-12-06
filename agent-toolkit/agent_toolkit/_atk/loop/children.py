@@ -1,9 +1,9 @@
-"""常駐スケジューラーが起動する子プロセス（atkの操作・待機・判断）の環境。  pyfltr: allow-comment
+"""監督が起動する子プロセス（atkの操作と待機）の環境。  pyfltr: allow-comment
 
 atkを子で呼ぶ部品はここだけに置く。
 
-atkの操作はスケジューラーと同じ配布物のコードで動かす。担当の起動・送信・待機・WIの着手はスケジューラーの会話ID
-（`scheduler_id`）を呼出元の会話として渡し、agents_serverのルートとWIのリースの所有者を1つにそろえる。
+atkの操作は監督と同じ配布物のコードで動かす。統括と担当の起動・送信・待機・WIの着手は監督の会話ID
+（`supervisor_id`）を呼出元の会話として渡し、agents_serverのルートとWIのリースの所有者を1つにそろえる。
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ KILL_SECONDS = 300
 
 
 def environment(session_id: str | None) -> dict[str, str]:
-    # 起動した端末の会話・委譲の印を子へ漏らさず、呼出元の会話はスケジューラーの会話IDにする。  # pyfltr: allow-comment
+    # 起動した端末の会話・委譲の印を子へ漏らさず、呼出元の会話は監督の会話IDにする。  # pyfltr: allow-comment
     env = plugin_environment.direct_environment(PLUGIN_ROOT, orchestrator.child_env())
     if session_id:
         env[SESSION_ENV] = session_id
@@ -44,16 +44,11 @@ def atk(
     *,
     session_id: str | None,
     timeout: float,
-    cwd: pathlib.Path | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    """atkを子で呼ぶ。上限（timeout）は必須で、周期のスレッドからは呼ばず`jobs.Jobs`の仕事の中で呼ぶ。  pyfltr: allow-comment
-
-    停止で仕事が中止されたら（`jobs.Jobs.close`）、子を止めて回収し`ProcessCancelled`で戻る。
-    """
+    """atkを子で呼ぶ。上限（timeout）は必須にする。  pyfltr: allow-comment"""
     return process_tree.run_with_timeout(
         argv(args),
         env=environment(session_id),
-        cwd=cwd,
         stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,

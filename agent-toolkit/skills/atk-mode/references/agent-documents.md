@@ -35,7 +35,7 @@ Claude Codeの`Agent`ツールの委譲先でスキルが使えるかは確か�
 - ホストの組み込み委譲機能の委譲先（`Agent`ツール、Codexの`spawn_agent`）: agent-toolkitの本文は自動では届かない。
   委譲元が依頼文で、委譲先の入口（delegateスキルの`agent-toolkit:delegate/references/subagent.md`）と役割文書の絶対パスを示す。
   Claude Codeでは`SubagentStart`のhookも委譲先の入口の所在を届ける。
-- `atk run-skill`（常駐スケジューラーが起動する判断を含む）: 起動入力の本文に、起動する作業と引数を書く。
+- `atk run-skill`: 起動入力の本文に、起動する作業と引数を書く。
 
 ### 配送範囲表
 

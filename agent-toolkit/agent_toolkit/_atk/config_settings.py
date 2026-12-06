@@ -145,6 +145,7 @@ ARRAY_KEYS = SERVE_HOSTS_KEYS
 PROVIDER_KEYS = frozenset({"codex_payg_provider", "codex_explicit_credits_provider"})
 
 PAYG_BUDGET_KEYS = frozenset(payg_budget.budget_setting_key(engine) for engine in payg_budget.ENGINES)
+PAYG_ACCOUNT_KEYS = frozenset(payg_budget.account_setting_key(engine) for engine in payg_budget.ENGINES)
 
 SHARED_SETTINGS_FILENAME = "atk-config.json"
 SHARED_SETTINGS_MIGRATION_MESSAGE = "chore: migrate shared agent settings"
@@ -158,6 +159,10 @@ WEEKLY_FLAG_KEYS = frozenset({*(work.setting for work in weekly_work.DEFINITIONS
 
 
 AUTO_RESET_KEYS = ("claude_auto_reset",)
+
+PROCESS_LOOP_SERVICE_SETTING = "process_loop_service"
+# 保存に副作用（リセット権の行使、サービスの起動）が伴うため、環境変数で上書きせず保存値だけを使う。 pyfltr: allow-comment
+SAVED_ONLY_KEYS = (*AUTO_RESET_KEYS, PROCESS_LOOP_SERVICE_SETTING)
 # 廃止したキーを実装しているSSH先ホストはリセット権を自動で使うため、汎用の設定画面から書かせない。 pyfltr: allow-comment
 RETIRED_RESET_KEYS = ("codex_auto_reset", "usage_reset_permissions")
 
@@ -170,6 +175,8 @@ MUTABLE_KEY_DEFAULTS = {
     "claude_credits_env": "",
     "claude_payg_env": "",
     "claude_payg_weekly_budget_usd": "0",
+    "claude_payg_account": "",
+    "codex_payg_account": "",
     "claude_worker_quota_guard": "true",
     "claude_code_mode": "true",
     "weekly_research_x_env": "",
@@ -183,6 +190,7 @@ MUTABLE_KEY_DEFAULTS = {
     "progress_report_minutes": "0",
     "progress_report_argv": "[]",
     "dotfiles_mode": "full",
+    PROCESS_LOOP_SERVICE_SETTING: "false",
     **SERVE_KEY_DEFAULTS,
 }
 
@@ -192,6 +200,7 @@ HOST_SETTING_REASONS = {
     "progress_report_minutes": "送信を担う端末ごとに間隔を設定するため",
     "progress_report_argv": "送信操作とその認可が端末に依存するため",
     "dotfiles_mode": "端末の役割に応じた導入範囲のため",
+    PROCESS_LOOP_SERVICE_SETTING: "process-loopを常駐させる端末を1台に選ぶため",
     "serve_host": "各端末の待受アドレスと到達を許す範囲のため",
     "serve_installed": "サービスの導入有無が端末ごとに異なるため",
     "serve_port": "端末ごとの使用状況とポート転送時の衝突を避けるため",
@@ -208,6 +217,8 @@ HOST_SETTING_REASONS = {
     "codex_explicit_credits_provider": "端末ごとの専用providerとAPIクレジット契約に結び付くため",
     "claude_payg_weekly_budget_usd": "従量課金の契約と支出の上限が端末のアカウントに結び付くため",
     "codex_payg_weekly_budget_usd": "従量課金の契約と支出の上限が端末のアカウントに結び付くため",
+    "claude_payg_account": "端末ごとに従量課金で使うアカウントが異なるため",
+    "codex_payg_account": "端末ごとに従量課金で使うアカウントが異なるため",
     "claude_worker_quota_guard": "端末のアカウントごとにClaudeのリセット権を使う週だけ保護を切にできるようにするため",
 }
 
@@ -407,6 +418,7 @@ def parse_agents_concurrency(value: str) -> tuple[str, float] | None:
 SETTING_CHOICES = {
     "serve_installed": ("true", "false"),
     "dotfiles_mode": ("full", "minimal"),
+    PROCESS_LOOP_SERVICE_SETTING: ("true", "false"),
     "claude_usage_limit_wait": ("never", "five-hour", "always"),
     "claude_worker_quota_guard": ("true", "false"),
     "claude_code_mode": ("true", "false"),
@@ -430,7 +442,16 @@ _SETTING_DESCRIPTIONS = {
     "codex_explicit_credits_provider": "Codexの--creditsでのみ使用する専用API provider ID",
     "claude_payg_weekly_budget_usd": "Claudeの従量課金APIの週次上限（USD。0で禁止、unlimitedで無制限）",
     "codex_payg_weekly_budget_usd": "Codexの従量課金APIの週次上限（USD。0で禁止、unlimitedで無制限）",
-    "claude_worker_quota_guard": "Claudeの週次枠が見込み90%超のペースの時に新規Claudeサブスク委譲を止めるか",
+    "claude_payg_account": (
+        "Claudeの従量課金のアカウント名。remote_hostsの端末と同じ名前にすると、その端末との使用額の合計を各端末の週次上限の最小値で判定する"
+    ),
+    "codex_payg_account": (
+        "Codexの従量課金のアカウント名。remote_hostsの端末と同じ名前にすると、その端末との使用額の合計を各端末の週次上限の最小値で判定する"
+    ),
+    "claude_worker_quota_guard": (
+        "Claudeの週次枠か5時間枠が見込み90%超のペースの時に、Claudeのサブスク接続による新規起動を止めるか"
+        "（工程別設定の他の候補と予算内の従量課金による起動は止めない）"
+    ),
     "claude_code_mode": "対話Claude CodeでCode Modeを有効にするか",
     "claude_usage_limit_wait": "Claudeの利用上限に達した場合に回復を待つ範囲",
     "codex_usage_limit_wait": "Codexの利用上限に達した場合に回復を待つ範囲",
@@ -445,6 +466,10 @@ _SETTING_DESCRIPTIONS = {
     "progress_report_minutes": "WI処理中の進捗報告の間隔（分。0で無効）",
     "progress_report_argv": "WI処理中の進捗報告に使う端末の送信操作（本文を最後の引数で渡す）",
     "dotfiles_mode": "dotfilesの配布範囲",
+    PROCESS_LOOP_SERVICE_SETTING: (
+        "process-loopをsystemdのユーザーサービスとして常駐させるか（Linuxのみ）。"
+        "有効にすると保存時に起動し、PCの再起動後も自動で起動する。端末から既に動いている時は保存できない"
+    ),
     "serve_host": "ブラウザーから接続するサーバーの待受アドレス",
     "serve_installed": "この端末のatk serveを稼働バージョンの照合に含めるか",
     "serve_port": "ブラウザーから接続するサーバーの待受ポート",
@@ -463,6 +488,8 @@ def setting_format(key: str) -> str:
         return f"{standard}{opencode}。候補はASCIIカンマ区切り。effortを省略するとmedium"
     if key in PAYG_BUDGET_KEYS:
         return "0以上の数値（USD。0で従量課金禁止）、またはunlimited"
+    if key in PAYG_ACCOUNT_KEYS:
+        return f"{payg_budget.ACCOUNT_NAME_MAX_LENGTH}文字以内の名前（空文字列でこの端末だけの枠）"
     if key in PROVIDER_KEYS:
         return "config.tomlのprovider ID 1つ、または空文字列"
     if key in ARRAY_KEYS:
@@ -502,6 +529,8 @@ def validate_mutable_setting(key: str, value: str) -> None:
             raise ValueError(f"受理可能値: {setting_format(key)}")
     elif key in PAYG_BUDGET_KEYS:
         payg_budget.parse_budget(value)
+    elif key in PAYG_ACCOUNT_KEYS:
+        payg_budget.parse_account(value)
     elif key in PROVIDER_KEYS:
         if any(char.isspace() or char == "," for char in value):
             raise ValueError("config.tomlのprovider ID 1つ（空白とカンマを含まない）、または空文字列で指定する")
@@ -670,7 +699,7 @@ def raw_mutable_setting(
     """変更可能な設定の検証前の値を、環境変数、保存値、初期値の順に解決して返す。未知のキーは`KeyError`を送出する。"""
     default = mutable_setting_default(key)
     explicit = runtime_environment.environment().get(config_env_name(key), "")
-    if explicit and key not in AUTO_RESET_KEYS:
+    if explicit and key not in SAVED_ONLY_KEYS:
         return explicit
     if local is None:
         local = local_setting_strings(load_config_strict())
@@ -692,4 +721,6 @@ def normalize_setting(key: str, value: str) -> str:
         return json.dumps(config_repositories.parse_local(value), ensure_ascii=False)
     if key in PAYG_BUDGET_KEYS:
         return payg_budget.normalize_budget(value)
+    if key in PAYG_ACCOUNT_KEYS:
+        return payg_budget.parse_account(value)
     return value

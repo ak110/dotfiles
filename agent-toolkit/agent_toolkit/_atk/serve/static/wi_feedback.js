@@ -116,7 +116,6 @@ export function showToast(message, isError = false, filenames = []) {
   setOperationReferenceText(output, message, filenames);
   notice.dataset.error = String(isError);
   notice.setAttribute('role', isError ? 'alert' : 'status');
-  notice.setAttribute('aria-live', isError ? 'assertive' : 'polite');
   notice.hidden = false;
   if (!isError && !output.querySelector('a')) wiState.noticeTimer = setTimeout(() => { notice.hidden = true; }, 6000);
 }

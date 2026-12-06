@@ -102,7 +102,7 @@ def test_delete_runs_project_teardown_before_preparing_foreign_ignored_output(
         "実Gitの履歴・所有作業先・公開CLIでしか判定できない状態を最小構成" + "で確認する。同群Linux CI所有CPU最大0.426秒。"
     ),
 )
-def test_delete_protects_git_content_before_project_teardown(
+def test_delete_discards_git_content_of_integrated_lane_after_project_teardown(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -129,13 +129,12 @@ def test_delete_protects_git_content_before_project_teardown(
     folder.chmod(0)
     try:
         code, result, stderr = _invoke(capsys, "delete")
-        assert code == 1, stderr
-        assert "未commitまたは未追跡" in result["retained"][0]["reason"]
-        assert not marker.exists()
-        assert payload.read_text(encoding="utf-8") == "未保存の成果"
-        assert pathlib.Path(record["record_path"]).exists()
+        assert code == 0 and result["removed"] == ["lane-01"], stderr
+        assert marker.exists()
+        assert not worktree.exists() and not pathlib.Path(record["record_path"]).exists()
     finally:
-        folder.chmod(0o700)
+        if folder.exists():
+            folder.chmod(0o700)
 
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIXの所有者保護を検証する")
@@ -376,7 +375,7 @@ def test_cleanup_rechecks_git_registration_after_project_teardown(
 
 @pytest.mark.parametrize("kind", ["plain", "generated", "mixed", "nested-note", "recorded-share", "edited-share"])
 @pytest.mark.cpu_limit(2.0, reason="登録済みレーンを実Gitの無視設定と公開CLIで削除か保持する。")
-def test_selected_lane_retains_unknown_ignored_directory(tmp_path, monkeypatch, capsys, kind):
+def test_selected_lane_removes_ignored_directory_without_identifying_it(tmp_path, monkeypatch, capsys, kind):
     repo, _selected, record = _create(tmp_path, monkeypatch, capsys)
     root = pathlib.Path(record["worktree"])
     with (repo / ".git" / "info" / "exclude").open("a", encoding="utf-8") as exclude:
@@ -397,16 +396,12 @@ def test_selected_lane_retains_unknown_ignored_directory(tmp_path, monkeypatch, 
     item.write_text("edit" if kind == "edited-share" else "data", encoding="utf-8")
 
     status, result, stderr = _invoke(capsys, "delete")
-    if kind in {"generated", "recorded-share"}:
-        assert status == 0 and result["removed"] == ["lane-01"], stderr
-        assert not root.exists()
-    else:
-        assert status == 1 and "無視対象" in result["retained"][0]["reason"], stderr
-        assert item.is_file()
+    assert status == 0 and result["removed"] == ["lane-01"], stderr
+    assert not root.exists()
 
 
 def _testscope_records(root: pathlib.Path) -> pathlib.Path:
-    """testscope・pyfltr・試験補助が記録の実行で`.testscope/`へ書くファイルを、同じ名前と形で置く。  pyfltr: allow-comment"""
+    """testscope・pyfltr・試験補助が記録の実行で`.testscope/`へ書くファイルを、同じ名前で置く。  pyfltr: allow-comment"""
     records = root / ".testscope"
     (records / "tmp" / "gw0" / "1").mkdir(parents=True)
     contents: dict[str, object] = {
@@ -442,15 +437,13 @@ def _testscope_records(root: pathlib.Path) -> pathlib.Path:
     [
         "testscope",
         "testscope-note",
-        "testscope-edited",
-        "pyfltr-edited",
         "compiled-catalog",
         "same-stem-config",
         "named-config",
     ],
 )
 @pytest.mark.cpu_limit(2.0, reason="統合済みレーンを実Gitの無視規則と公開CLIで削除か保持する。")
-def test_integrated_lane_removes_test_records_and_keeps_unidentified_data(tmp_path, monkeypatch, capsys, idle_lane, kind):
+def test_integrated_lane_removes_test_records_and_unidentified_data(tmp_path, monkeypatch, capsys, idle_lane, kind):
     repo, _selected, record = _create(tmp_path, monkeypatch, capsys)
     root = pathlib.Path(record["worktree"])
     locales = root / "tests" / "fixtures" / "locales" / "ja" / "LC_MESSAGES"
@@ -461,27 +454,20 @@ def test_integrated_lane_removes_test_records_and_keeps_unidentified_data(tmp_pa
     git_repository.commit_all(root, "翻訳と無視規則")
     git_repository.run_git(repo, "merge", "--ff-only", record["branch"])
     records = _testscope_records(root)
-    kept, reported = {
-        "testscope": (None, ""),
-        "testscope-note": (records / "notes.json", ".testscope/"),
-        "testscope-edited": (records / "lastfailed.json", ".testscope/"),
-        "pyfltr-edited": (records / "pyfltr.json", ".testscope/"),
-        "compiled-catalog": (locales / "messages.mo", "tests/fixtures/locales/ja/LC_MESSAGES/messages.mo"),
-        "same-stem-config": (root / "settings.json", "settings.json"),
-        "named-config": (root / "settings.yaml", "settings.yaml"),
+    extra = {
+        "testscope": None,
+        "testscope-note": records / "notes.json",
+        "compiled-catalog": locales / "messages.mo",
+        "same-stem-config": root / "settings.json",
+        "named-config": root / "settings.yaml",
     }[kind]
-    if kept is not None:
-        kept.write_text('{"note": "手書きのデータ"}', encoding="utf-8")
+    if extra is not None:
+        extra.write_text('{"note": "手書きのデータ"}', encoding="utf-8")
 
     status, result, stderr = _invoke(capsys, "delete")
 
-    if kept is None:
-        assert status == 0 and result["removed"] == ["lane-01"], stderr
-        assert not root.exists()
-    else:
-        assert status == 1, stderr
-        assert result["retained"][0]["reason"] == f"Gitの無視対象または新たな変更がある: {reported}"
-        assert kept.is_file()
+    assert status == 0 and result["removed"] == ["lane-01"], stderr
+    assert not root.exists()
 
 
 def test_packaged_cleanup_preserves_projection_without_manifest(tmp_path):

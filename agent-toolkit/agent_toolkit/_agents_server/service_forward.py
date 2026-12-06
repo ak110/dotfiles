@@ -15,7 +15,13 @@ import uuid
 from collections.abc import Iterator, Mapping
 from typing import Any
 
-from agent_toolkit._agents_server import codex_spawn_diagnostics, service_forward_link, service_rpc, service_transport
+from agent_toolkit._agents_server import (
+    codex_spawn_diagnostics,
+    service_forward_link,
+    service_rpc,
+    service_transport,
+    service_wire,
+)
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._common import (
     delegated_session,
@@ -306,7 +312,7 @@ def ensure_service(
                                 # Windowsのvenv launcherのPIDと実行本体のPIDは別になる。
                                 # readyは自己申告だけで受理せず、OSのpeer identityで確かめる。
                                 with service_transport.connect(record["endpoint"], record["process"]) as peer:
-                                    service_transport.send(peer, {"kind": "rpc", "operation": "ping", "arguments": {}})
+                                    service_transport.send(peer, service_wire.rpc_request("ping", {}))
                                     if not peer.poll(1):
                                         raise TimeoutError("管理サービスのpingが未完了")
                                     response = service_transport.receive(peer)

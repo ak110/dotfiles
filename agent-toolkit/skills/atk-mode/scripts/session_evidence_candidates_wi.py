@@ -10,6 +10,7 @@ import session_evidence_static
 from agent_toolkit._atk.wi import constants as _wi_constants
 from agent_toolkit._atk.wi import layout as _wi_layout
 from agent_toolkit._atk.wi import sections as _wi_sections
+from agent_toolkit._atk.wi import uwi_body as _uwi_body
 from agent_toolkit._atk.wi import uwi_scan as _uwi_scan
 from agent_toolkit._atk.wi.frontmatter import parse_frontmatter as _parse_wi_frontmatter
 from agent_toolkit._common.shell_segments import resolve_execution_segment as _resolve_execution_segment
@@ -21,8 +22,11 @@ _ADHOC_SHELL_TOOLS = frozenset({"bash", "exec", "exec_command", "shell", "local_
 """シェルのコマンドを実行するツール名の末尾部分。Codexの`exec`はJavaScript本文から`exec_command`を呼ぶ形でコマンドを渡す。"""
 
 
-_REPORT_UWI_QUESTION = re.compile(r"の作業結果と振り返りについて、この対応で問題ありませんか？$")
-"""`agent-toolkit:report-to-user/SKILL.md`の手順が投入する報告用UWIの冒頭の問い。報告用UWIは確認ではないため候補から除く。"""
+_REPORT_UWI_QUESTION = re.compile(r"の作業結果(?:と振り返り)?について、この対応で問題ありませんか？$")
+"""`agent-toolkit:report-to-user/SKILL.md`の手順が投入する作業完了報告の冒頭の問い。
+
+作業完了報告は個別の確認ではないため確認の候補から除き、回答欄の是正は候補に残す。  pyfltr: allow-comment
+"""
 
 
 _WI_PROCESSING_OPERATIONS = frozenset({"start-processing", "adopt", "reject", "unhold"})
@@ -75,6 +79,8 @@ def _wi_entry(text: str, section: str) -> str:
 def _wi_choices(metadata: dict[str, Any]) -> tuple[str, ...]:
     if metadata.get("question_type") == _wi_constants.QUESTION_TYPE_YES_NO:
         return _YES_NO_CHOICES
+    if metadata.get("question_type") == _wi_constants.QUESTION_TYPE_POST_APPROVAL:
+        return _wi_constants.POST_APPROVAL_CHOICES
     choices = metadata.get("choices")
     if isinstance(choices, str):
         return tuple(choice.strip() for choice in choices.split(",") if choice.strip())
@@ -109,12 +115,16 @@ def _wi_candidate_events(collected: list[_CollectedRecord], session_id: str) -> 
         is_uwi = _wi_constants.normalized_wi_type(metadata.get("type")) == _wi_constants.WI_TYPE_UWI
         submitted = is_uwi and metadata.get("submitter_session") == session_id
         question = _wi_sections.title(text) if is_uwi else ""
-        if submitted and (
-            metadata.get("question_type") == _wi_constants.QUESTION_TYPE_REPORT or _REPORT_UWI_QUESTION.search(question)
-        ):
+        if submitted and metadata.get("question_type") == _wi_constants.QUESTION_TYPE_REPORT:
             continue
+        work_report = is_uwi and (
+            _REPORT_UWI_QUESTION.search(question) is not None
+            or _uwi_body.is_work_report(
+                parsed[1] if parsed is not None else "", question_type=metadata.get("question_type"), metadata=metadata
+            )
+        )
         location = {"record": f"wi:{path.name}", "line": 0, "wi_file": path.name, "wi_state": state}
-        if submitted:
+        if submitted and not work_report:
             events.append({"kind": "submitted-uwi", **location, "tag": "submitted-uwi", "text": question})
         if not submitted and path.name not in processed:
             continue

@@ -23,8 +23,8 @@
     <nav class="app-nav" aria-label="画面">
       <a href="__BASE_PATH_HTML__/" data-nav-group="作業"><svg class="app-icon" aria-hidden="true"><use href="#icon-clipboard-list"></use></svg>ワークアイテム</a>
       <a href="__BASE_PATH_HTML__/wi-processing-lists" data-nav-group="記録"><svg class="app-icon" aria-hidden="true"><use href="#icon-folder-open"></use></svg>処理対象WI一覧</a>
+      <a href="__BASE_PATH_HTML__/process-loop" data-nav-group="稼働状況"><svg class="app-icon" aria-hidden="true"><use href="#icon-bot"></use></svg>統括</a>
       <a href="__BASE_PATH_HTML__/agents" data-nav-group="稼働状況"><svg class="app-icon" aria-hidden="true"><use href="#icon-activity"></use></svg>エージェント</a>
-      <a href="__BASE_PATH_HTML__/process-loop" data-nav-group="稼働状況"><svg class="app-icon" aria-hidden="true"><use href="#icon-refresh-cw"></use></svg>統括</a>
       <a href="__BASE_PATH_HTML__/sessions" data-nav-group="記録"><svg class="app-icon" aria-hidden="true"><use href="#icon-messages-square"></use></svg>セッション</a>
       <a href="__BASE_PATH_HTML__/usage" data-nav-group="稼働状況"><svg class="app-icon" aria-hidden="true"><use href="#icon-gauge"></use></svg>利用枠</a>
       <a href="__BASE_PATH_HTML__/settings" data-nav-group="管理"><svg class="app-icon" aria-hidden="true"><use href="#icon-settings"></use></svg>設定</a>
@@ -122,6 +122,14 @@
               </select>
             </div>
             <div class="filter-field">
+              <label for="merge-pending-filter">取り込み</label>
+              <select id="merge-pending-filter" title="implementで実装を終え、取り込みを待つマージ用AWI（merge_branchあり）だけに限定する">
+                <option value="all">すべて</option>
+                <option value="yes">取り込み待ち</option>
+                <option value="no">取り込み待ち以外</option>
+              </select>
+            </div>
+            <div class="filter-field">
               <label id="target-branch-filter-label" for="target-branch-filter" hidden>系統</label>
               <select id="target-branch-filter" hidden><option value="">すべて</option></select>
             </div>
@@ -157,7 +165,7 @@
       </div>
       <nav id="pagination" class="pagination" aria-label="一覧ページ">
         <button id="previous-page-button" class="button-secondary" type="button" disabled><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-left"></use></svg><span>前のページ</span></button>
-        <span id="pagination-status" class="pagination-status" role="status" aria-live="polite">1 / 1ページ</span>
+        <span id="pagination-status" class="pagination-status" role="status">1 / 1ページ</span>
         <button id="next-page-button" class="button-secondary" type="button" disabled><span>次のページ</span><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-right"></use></svg></button>
       </nav>
       <div id="empty-state" class="empty-state" hidden>
@@ -215,7 +223,7 @@
       <footer id="detail-footer" class="dialog-footer detail-footer form-actions">
         <section id="answer-panel" class="answer-panel detail-footer-answer" aria-label="質問への回答" hidden>
           <p id="waiting-progress" class="secondary-text" role="status" hidden></p>
-          <div id="answer-choices" class="answer-choices" aria-label="回答候補" hidden></div>
+          <div id="answer-choices" class="answer-choices" role="group" aria-label="回答候補" hidden></div>
           <div class="answer-row">
             <label id="answer-input-label" for="answer-input" class="visually-hidden">質問への回答（必須）</label>
             <textarea id="answer-input" rows="1" placeholder="回答を入力" aria-describedby="answer-clear-hint answer-input-error" required></textarea>
@@ -335,7 +343,7 @@
     </form>
   </dialog>
 
-  <div id="operation-notice" class="operation-notice" role="status" aria-live="polite" tabindex="-1" hidden>
+  <div id="operation-notice" class="operation-notice" role="status" tabindex="-1" hidden>
     <span id="operation-notice-message" class="operation-notice-message"></span>
     <button id="operation-notice-close-button" class="operation-notice-close" type="button" aria-label="操作通知を閉じる">×</button>
   </div>
@@ -349,8 +357,8 @@
       <nav class="app-nav" aria-label="画面">
       <a href="__BASE_PATH_HTML__/" data-nav-group="作業"><svg class="app-icon" aria-hidden="true"><use href="#icon-clipboard-list"></use></svg>ワークアイテム</a>
       <a href="__BASE_PATH_HTML__/wi-processing-lists" data-nav-group="記録"><svg class="app-icon" aria-hidden="true"><use href="#icon-folder-open"></use></svg>処理対象WI一覧</a>
+      <a href="__BASE_PATH_HTML__/process-loop" data-nav-group="稼働状況"><svg class="app-icon" aria-hidden="true"><use href="#icon-bot"></use></svg>統括</a>
       <a href="__BASE_PATH_HTML__/agents" data-nav-group="稼働状況"><svg class="app-icon" aria-hidden="true"><use href="#icon-activity"></use></svg>エージェント</a>
-      <a href="__BASE_PATH_HTML__/process-loop" data-nav-group="稼働状況"><svg class="app-icon" aria-hidden="true"><use href="#icon-refresh-cw"></use></svg>統括</a>
       <a href="__BASE_PATH_HTML__/sessions" data-nav-group="記録"><svg class="app-icon" aria-hidden="true"><use href="#icon-messages-square"></use></svg>セッション</a>
       <a href="__BASE_PATH_HTML__/usage" data-nav-group="稼働状況"><svg class="app-icon" aria-hidden="true"><use href="#icon-gauge"></use></svg>利用枠</a>
       <a href="__BASE_PATH_HTML__/settings" data-nav-group="管理"><svg class="app-icon" aria-hidden="true"><use href="#icon-settings"></use></svg>設定</a>
@@ -383,10 +391,6 @@
           </div>
           <div class="detail-toolbar" role="group" aria-label="記録の操作">
             <button id="plans-menu-btn" class="button-secondary browse-list-return" type="button" aria-controls="plans-sidebar">一覧へ</button>
-            <span class="detail-navigation" role="group" aria-label="前後の処理対象WI一覧">
-              <button id="prev-btn" class="button-secondary browse-icon-action nav-btn" type="button" aria-label="前のファイル" data-tooltip="前のファイル" disabled><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-left"></use></svg></button>
-              <button id="next-btn" class="button-secondary browse-icon-action nav-btn" type="button" aria-label="次のファイル" data-tooltip="次のファイル" disabled><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-right"></use></svg></button>
-            </span>
             <button id="copy-btn" class="button-secondary browse-icon-action" type="button" aria-label="本文をコピー" data-tooltip="本文をコピー" disabled><svg class="app-icon" aria-hidden="true"><use href="#icon-copy"></use></svg></button>
             <button id="copy-path-btn" class="button-secondary browse-icon-action" type="button" aria-label="ファイルのパスをコピー" data-tooltip="ファイルのパスをコピー" disabled><svg class="app-icon" aria-hidden="true"><use href="#icon-link"></use></svg></button>
             <span id="plan-copy-status" class="secondary-text" role="status"></span>
@@ -398,6 +402,31 @@
     </div>
   </section>
 
+  <section id="screen-process-loop" class="screen" __PROCESS_LOOP_HIDDEN__>
+    <header class="app-header">
+    <a id="process-loop-skip-content" class="skip-content" href="#process-loop-app">本文へ移動</a>
+      <div class="header-title"><h1 class="visually-hidden">統括</h1></div>
+      <nav class="app-nav" aria-label="画面">
+      <a href="__BASE_PATH_HTML__/" data-nav-group="作業"><svg class="app-icon" aria-hidden="true"><use href="#icon-clipboard-list"></use></svg>ワークアイテム</a>
+      <a href="__BASE_PATH_HTML__/wi-processing-lists" data-nav-group="記録"><svg class="app-icon" aria-hidden="true"><use href="#icon-folder-open"></use></svg>処理対象WI一覧</a>
+      <a href="__BASE_PATH_HTML__/process-loop" data-nav-group="稼働状況"><svg class="app-icon" aria-hidden="true"><use href="#icon-bot"></use></svg>統括</a>
+      <a href="__BASE_PATH_HTML__/agents" data-nav-group="稼働状況"><svg class="app-icon" aria-hidden="true"><use href="#icon-activity"></use></svg>エージェント</a>
+      <a href="__BASE_PATH_HTML__/sessions" data-nav-group="記録"><svg class="app-icon" aria-hidden="true"><use href="#icon-messages-square"></use></svg>セッション</a>
+      <a href="__BASE_PATH_HTML__/usage" data-nav-group="稼働状況"><svg class="app-icon" aria-hidden="true"><use href="#icon-gauge"></use></svg>利用枠</a>
+      <a href="__BASE_PATH_HTML__/settings" data-nav-group="管理"><svg class="app-icon" aria-hidden="true"><use href="#icon-settings"></use></svg>設定</a>
+    </nav>
+    </header>
+    <section id="process-loop-status" class="reading-column" aria-labelledby="process-loop-status-heading" tabindex="0">
+      <h2 id="process-loop-status-heading">最新の状況</h2>
+      <dl id="process-loop-status-values"><dt>集計</dt><dd>取得中…</dd></dl>
+    </section>
+    <main id="process-loop-app" tabindex="-1" aria-labelledby="process-loop-heading">
+      <h2 id="process-loop-heading" class="visually-hidden">統括</h2>
+      <article id="process-loop-transcript" class="reading-column markdown-body" aria-busy="true"></article>
+      <p id="process-loop-stopped" class="reading-column notice notice-warning" hidden>監督が止まっています。起動するには<code>atk wi process-loop run</code>を実行します。</p>
+    </main>
+  </section>
+
   <section id="screen-agents" class="screen" __AGENTS_HIDDEN__>
     <header class="app-header">
     <a id="agents-skip-content" class="skip-content" href="#agents-app">本文へ移動</a>
@@ -405,8 +434,8 @@
       <nav class="app-nav" aria-label="画面">
       <a href="__BASE_PATH_HTML__/" data-nav-group="作業"><svg class="app-icon" aria-hidden="true"><use href="#icon-clipboard-list"></use></svg>ワークアイテム</a>
       <a href="__BASE_PATH_HTML__/wi-processing-lists" data-nav-group="記録"><svg class="app-icon" aria-hidden="true"><use href="#icon-folder-open"></use></svg>処理対象WI一覧</a>
+      <a href="__BASE_PATH_HTML__/process-loop" data-nav-group="稼働状況"><svg class="app-icon" aria-hidden="true"><use href="#icon-bot"></use></svg>統括</a>
       <a href="__BASE_PATH_HTML__/agents" data-nav-group="稼働状況"><svg class="app-icon" aria-hidden="true"><use href="#icon-activity"></use></svg>エージェント</a>
-      <a href="__BASE_PATH_HTML__/process-loop" data-nav-group="稼働状況"><svg class="app-icon" aria-hidden="true"><use href="#icon-refresh-cw"></use></svg>統括</a>
       <a href="__BASE_PATH_HTML__/sessions" data-nav-group="記録"><svg class="app-icon" aria-hidden="true"><use href="#icon-messages-square"></use></svg>セッション</a>
       <a href="__BASE_PATH_HTML__/usage" data-nav-group="稼働状況"><svg class="app-icon" aria-hidden="true"><use href="#icon-gauge"></use></svg>利用枠</a>
       <a href="__BASE_PATH_HTML__/settings" data-nav-group="管理"><svg class="app-icon" aria-hidden="true"><use href="#icon-settings"></use></svg>設定</a>
@@ -428,8 +457,8 @@
       <nav class="app-nav" aria-label="画面">
       <a href="__BASE_PATH_HTML__/" data-nav-group="作業"><svg class="app-icon" aria-hidden="true"><use href="#icon-clipboard-list"></use></svg>ワークアイテム</a>
       <a href="__BASE_PATH_HTML__/wi-processing-lists" data-nav-group="記録"><svg class="app-icon" aria-hidden="true"><use href="#icon-folder-open"></use></svg>処理対象WI一覧</a>
+      <a href="__BASE_PATH_HTML__/process-loop" data-nav-group="稼働状況"><svg class="app-icon" aria-hidden="true"><use href="#icon-bot"></use></svg>統括</a>
       <a href="__BASE_PATH_HTML__/agents" data-nav-group="稼働状況"><svg class="app-icon" aria-hidden="true"><use href="#icon-activity"></use></svg>エージェント</a>
-      <a href="__BASE_PATH_HTML__/process-loop" data-nav-group="稼働状況"><svg class="app-icon" aria-hidden="true"><use href="#icon-refresh-cw"></use></svg>統括</a>
       <a href="__BASE_PATH_HTML__/sessions" data-nav-group="記録"><svg class="app-icon" aria-hidden="true"><use href="#icon-messages-square"></use></svg>セッション</a>
       <a href="__BASE_PATH_HTML__/usage" data-nav-group="稼働状況"><svg class="app-icon" aria-hidden="true"><use href="#icon-gauge"></use></svg>利用枠</a>
       <a href="__BASE_PATH_HTML__/settings" data-nav-group="管理"><svg class="app-icon" aria-hidden="true"><use href="#icon-settings"></use></svg>設定</a>
@@ -444,7 +473,7 @@
             <span id="sessions-filter-scope" role="tooltip">発話・作業ディレクトリ・ホスト・識別子・パス・ラベル</span>
           </div>
         </div>
-        <p id="sessions-selection-status" class="secondary-text" role="status"></p>
+        <p id="sessions-selection-status" class="secondary-text" role="status" tabindex="-1"></p>
         <div id="warnings" class="notice notice-warning" role="alert" hidden></div>
         <div id="sessions-list-error" class="notice notice-error" role="alert" hidden></div>
         <div id="sessions-list-loading" class="loading-state" role="progressbar" aria-label="セッション一覧を読み込み中"></div>
@@ -456,46 +485,36 @@
       </aside>
       <main class="browse-detail" aria-labelledby="detail-title">
         <div class="reading-column browse-masthead">
-          <h2 id="detail-title" tabindex="-1">セッションを選ぶ</h2>
+          <div class="session-heading">
+            <h2 id="detail-title" tabindex="-1">セッションを選ぶ</h2>
+            <p id="session-record-meta" class="session-detail-meta secondary-text" hidden><span id="session-origin"></span><span id="session-context"></span><span id="session-record-facts"></span><span id="detail-usage"></span></p>
+          </div>
           <div class="detail-toolbar" role="group" aria-label="記録の操作">
             <button id="sessions-menu-btn" class="button-secondary browse-list-return" type="button" aria-controls="sessions-sidebar">セッション一覧へ</button>
-            <span class="detail-navigation" role="group" aria-label="前後のセッション">
-              <button id="sessions-prev-btn" class="button-secondary browse-icon-action nav-btn" type="button" aria-label="前のセッション" data-tooltip="前のセッション" disabled><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-left"></use></svg></button>
-              <button id="sessions-next-btn" class="button-secondary browse-icon-action nav-btn" type="button" aria-label="次のセッション" data-tooltip="次のセッション" disabled><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-right"></use></svg></button>
-            </span>
           </div>
         </div>
         <div id="session-reading" class="reading-column reading-toolbar" hidden>
-          <div class="reading-options">
-            <label class="reading-filter"><input id="session-conversation" type="checkbox"> 会話だけ表示</label>
-          </div>
-          <details id="session-reading-tools">
-            <summary>記録内検索と発話移動</summary>
-            <div class="reading-tools">
-              <div class="reading-search" role="group" aria-label="検索と一致箇所">
-                <label for="session-search" class="visually-hidden">記録内検索</label>
-                <input id="session-search" type="search" name="session-record-search" placeholder="記録内検索">
-                <span class="reading-matches">
-                  <output id="session-search-count" aria-live="polite"></output>
-                  <button id="session-search-prev" class="button-secondary browse-icon-action" type="button" aria-label="前の一致" data-tooltip="前の一致"><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-left"></use></svg></button>
-                  <button id="session-search-next" class="button-secondary browse-icon-action" type="button" aria-label="次の一致" data-tooltip="次の一致"><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-right"></use></svg></button>
-                </span>
-              </div>
-              <div class="reading-navigation" role="group" aria-labelledby="session-user-navigation-label">
-                <span id="session-user-navigation-label" class="visually-hidden">ユーザー発話</span>
-                <button id="session-user-prev" class="button-secondary browse-icon-action" type="button" aria-label="前のユーザー発話" data-tooltip="前のユーザー発話"><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-left"></use></svg></button>
-                <button id="session-user-next" class="button-secondary browse-icon-action" type="button" aria-label="次のユーザー発話" data-tooltip="次のユーザー発話"><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-right"></use></svg></button>
-              </div>
+          <div class="reading-tools">
+            <div class="reading-search" role="group" aria-label="検索と一致箇所">
+              <label for="session-search" class="visually-hidden">記録内検索</label>
+              <input id="session-search" type="search" name="session-record-search" placeholder="記録内検索">
+              <span class="reading-matches">
+                <output id="session-search-count" aria-live="polite"></output>
+                <button id="session-search-prev" class="button-secondary browse-icon-action" type="button" aria-label="前の一致" data-tooltip="前の一致"><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-left"></use></svg></button>
+                <button id="session-search-next" class="button-secondary browse-icon-action" type="button" aria-label="次の一致" data-tooltip="次の一致"><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-right"></use></svg></button>
+              </span>
             </div>
-          </details>
+            <div class="reading-navigation" role="group" aria-labelledby="session-user-navigation-label">
+              <span id="session-user-navigation-label" class="visually-hidden">ユーザー発話</span>
+              <button id="session-user-prev" class="button-secondary browse-icon-action" type="button" aria-label="前のユーザー発話" data-tooltip="前のユーザー発話"><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-left"></use></svg></button>
+              <button id="session-user-next" class="button-secondary browse-icon-action" type="button" aria-label="次のユーザー発話" data-tooltip="次のユーザー発話"><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-right"></use></svg></button>
+            </div>
+            <div class="reading-options">
+              <label class="reading-filter"><input id="session-conversation" type="checkbox"> 会話だけ表示</label>
+            </div>
+          </div>
         </div>
-        <details id="session-record-meta" class="reading-column record-context" hidden>
-          <summary>記録の詳細</summary>
-          <p id="session-context" class="secondary-text"></p>
-          <p id="detail-usage" class="secondary-text"></p>
-          <div id="session-record-facts" class="session-detail-meta secondary-text"></div>
-          <div class="detail-pricing secondary-text"></div>
-        </details>
+        <p id="session-detail-selection-status" class="reading-column" role="status" tabindex="-1"></p>
         <article id="detail" class="reading-column markdown-body"></article>
       </main>
     </div>
@@ -508,8 +527,8 @@
       <nav class="app-nav" aria-label="画面">
       <a href="__BASE_PATH_HTML__/" data-nav-group="作業"><svg class="app-icon" aria-hidden="true"><use href="#icon-clipboard-list"></use></svg>ワークアイテム</a>
       <a href="__BASE_PATH_HTML__/wi-processing-lists" data-nav-group="記録"><svg class="app-icon" aria-hidden="true"><use href="#icon-folder-open"></use></svg>処理対象WI一覧</a>
+      <a href="__BASE_PATH_HTML__/process-loop" data-nav-group="稼働状況"><svg class="app-icon" aria-hidden="true"><use href="#icon-bot"></use></svg>統括</a>
       <a href="__BASE_PATH_HTML__/agents" data-nav-group="稼働状況"><svg class="app-icon" aria-hidden="true"><use href="#icon-activity"></use></svg>エージェント</a>
-      <a href="__BASE_PATH_HTML__/process-loop" data-nav-group="稼働状況"><svg class="app-icon" aria-hidden="true"><use href="#icon-refresh-cw"></use></svg>統括</a>
       <a href="__BASE_PATH_HTML__/sessions" data-nav-group="記録"><svg class="app-icon" aria-hidden="true"><use href="#icon-messages-square"></use></svg>セッション</a>
       <a href="__BASE_PATH_HTML__/usage" data-nav-group="稼働状況"><svg class="app-icon" aria-hidden="true"><use href="#icon-gauge"></use></svg>利用枠</a>
       <a href="__BASE_PATH_HTML__/settings" data-nav-group="管理"><svg class="app-icon" aria-hidden="true"><use href="#icon-settings"></use></svg>設定</a>
@@ -550,8 +569,8 @@
       <nav class="app-nav" aria-label="画面">
       <a href="__BASE_PATH_HTML__/" data-nav-group="作業"><svg class="app-icon" aria-hidden="true"><use href="#icon-clipboard-list"></use></svg>ワークアイテム</a>
       <a href="__BASE_PATH_HTML__/wi-processing-lists" data-nav-group="記録"><svg class="app-icon" aria-hidden="true"><use href="#icon-folder-open"></use></svg>処理対象WI一覧</a>
+      <a href="__BASE_PATH_HTML__/process-loop" data-nav-group="稼働状況"><svg class="app-icon" aria-hidden="true"><use href="#icon-bot"></use></svg>統括</a>
       <a href="__BASE_PATH_HTML__/agents" data-nav-group="稼働状況"><svg class="app-icon" aria-hidden="true"><use href="#icon-activity"></use></svg>エージェント</a>
-      <a href="__BASE_PATH_HTML__/process-loop" data-nav-group="稼働状況"><svg class="app-icon" aria-hidden="true"><use href="#icon-refresh-cw"></use></svg>統括</a>
       <a href="__BASE_PATH_HTML__/sessions" data-nav-group="記録"><svg class="app-icon" aria-hidden="true"><use href="#icon-messages-square"></use></svg>セッション</a>
       <a href="__BASE_PATH_HTML__/usage" data-nav-group="稼働状況"><svg class="app-icon" aria-hidden="true"><use href="#icon-gauge"></use></svg>利用枠</a>
       <a href="__BASE_PATH_HTML__/settings" data-nav-group="管理"><svg class="app-icon" aria-hidden="true"><use href="#icon-settings"></use></svg>設定</a>
@@ -568,7 +587,7 @@
           </div>
           <progress id="usage-loading" class="monitor-progress" aria-label="利用枠を取得中" hidden></progress>
         </section>
-        <div id="usage-account-notices" class="usage-account-notices" role="status" aria-live="polite"></div>
+        <div id="usage-account-notices" class="usage-account-notices" role="status"></div>
         <div id="usage-content" class="metric-columns">
           <section id="usage-antigravity" class="metric-section" aria-labelledby="usage-antigravity-heading" hidden>
             <header class="metric-provider">
@@ -581,7 +600,6 @@
         <section id="usage-payg" aria-labelledby="usage-payg-heading">
           <h3 id="usage-payg-heading" class="section-heading">従量課金</h3>
           <p id="usage-payg-week" class="secondary-text"></p>
-          <h4 id="usage-payg-local-host" class="section-heading"></h4>
           <p id="usage-payg-budget-status" class="secondary-text" role="status"></p>
           <div class="metric-columns">
             <section class="metric-section" data-payg-engine="claude" aria-labelledby="usage-payg-claude">
@@ -590,7 +608,7 @@
                 <button class="button-secondary" type="button" data-payg-edit="claude" aria-haspopup="dialog" aria-label="Claudeの週予算を変更">週予算を変更</button>
               </header>
               <p class="secondary-text payg-save-status" role="status"></p>
-              <dl class="metric-details"></dl>
+              <div class="payg-host-rows"></div>
             </section>
             <section class="metric-section" data-payg-engine="codex" aria-labelledby="usage-payg-codex">
               <header class="metric-provider">
@@ -598,14 +616,14 @@
                 <button class="button-secondary" type="button" data-payg-edit="codex" aria-haspopup="dialog" aria-label="Codexの週予算を変更">週予算を変更</button>
               </header>
               <p class="secondary-text payg-save-status" role="status"></p>
-              <dl class="metric-details"></dl>
+              <div class="payg-host-rows"></div>
             </section>
           </div>
           <p id="usage-payg-remote-host-status" class="secondary-text" role="status"></p>
           <div id="usage-payg-remote-hosts"></div>
         </section>
         <dialog id="usage-payg-dialog" class="dialog-shell" aria-labelledby="usage-payg-dialog-heading">
-          <form id="usage-payg-form" class="dialog-frame" aria-labelledby="usage-payg-dialog-heading">
+          <form id="usage-payg-form" class="dialog-frame">
             <header class="dialog-header">
               <h3 id="usage-payg-dialog-heading" class="page-heading" tabindex="-1" autofocus></h3>
             </header>
@@ -623,63 +641,15 @@
     </main>
   </section>
 
-  <section id="screen-process-loop" class="screen" __PROCESS_LOOP_HIDDEN__>
-    <header class="app-header">
-    <a id="process-loop-skip-content" class="skip-content" href="#process-loop-app">本文へ移動</a>
-      <div class="header-title"><h1 class="visually-hidden">統括</h1></div>
-      <nav class="app-nav" aria-label="画面">
-      <a href="__BASE_PATH_HTML__/" data-nav-group="作業"><svg class="app-icon" aria-hidden="true"><use href="#icon-clipboard-list"></use></svg>ワークアイテム</a>
-      <a href="__BASE_PATH_HTML__/wi-processing-lists" data-nav-group="記録"><svg class="app-icon" aria-hidden="true"><use href="#icon-folder-open"></use></svg>処理対象WI一覧</a>
-      <a href="__BASE_PATH_HTML__/agents" data-nav-group="稼働状況"><svg class="app-icon" aria-hidden="true"><use href="#icon-activity"></use></svg>エージェント</a>
-      <a href="__BASE_PATH_HTML__/process-loop" data-nav-group="稼働状況"><svg class="app-icon" aria-hidden="true"><use href="#icon-refresh-cw"></use></svg>統括</a>
-      <a href="__BASE_PATH_HTML__/sessions" data-nav-group="記録"><svg class="app-icon" aria-hidden="true"><use href="#icon-messages-square"></use></svg>セッション</a>
-      <a href="__BASE_PATH_HTML__/usage" data-nav-group="稼働状況"><svg class="app-icon" aria-hidden="true"><use href="#icon-gauge"></use></svg>利用枠</a>
-      <a href="__BASE_PATH_HTML__/settings" data-nav-group="管理"><svg class="app-icon" aria-hidden="true"><use href="#icon-settings"></use></svg>設定</a>
-    </nav>
-    </header>
-    <main id="process-loop-app" tabindex="-1" aria-labelledby="process-loop-heading">
-      <div class="workspace">
-        <h2 id="process-loop-heading" class="visually-hidden">統括</h2>
-        <section class="monitor-overview" aria-label="統括の稼働状態">
-          <div class="monitor-list-heading" data-update-status-anchor>
-            <p id="process-loop-status" class="process-loop-status" role="status"></p>
-          </div>
-          <p id="process-loop-error" class="inline-error" role="alert" hidden></p>
-        </section>
-        <section id="process-loop-attention" class="process-loop-report process-loop-attention" aria-labelledby="process-loop-attention-heading" hidden>
-          <h3 id="process-loop-attention-heading" class="section-heading">判断が必要</h3>
-          <ul id="process-loop-escalations" class="process-loop-list process-loop-questions"></ul>
-          <p class="field-hint">対処は<code>/intervene</code>の会話で依頼する。</p>
-        </section>
-        <section class="process-loop-report" aria-labelledby="process-loop-lanes-heading">
-          <h3 id="process-loop-lanes-heading" class="section-heading">進行中の作業</h3>
-          <ul id="process-loop-lanes" class="process-loop-requests" hidden></ul>
-          <p id="process-loop-lanes-empty" class="secondary-text">進行中の作業は無い。</p>
-        </section>
-        <section id="process-loop-history" class="process-loop-report" aria-labelledby="process-loop-history-heading" hidden>
-          <h3 id="process-loop-history-heading" class="section-heading">依頼と結果</h3>
-          <ul id="process-loop-requests" class="process-loop-requests"></ul>
-        </section>
-        <section class="process-loop-report" aria-labelledby="process-loop-reports-heading">
-          <h3 id="process-loop-reports-heading" class="section-heading">これまでの報告</h3>
-          <div id="process-loop-reports" class="process-loop-reports">
-            <progress class="monitor-progress" aria-label="報告を取得中"></progress>
-          </div>
-          <button id="process-loop-more" class="button-secondary" type="button" hidden>前の報告を表示</button>
-        </section>
-      </div>
-    </main>
-  </section>
-
   <script id="serve-bootstrap" type="application/json">__SERVE_BOOTSTRAP_JSON__</script>
   <script id="plans-bootstrap" type="application/json">__PLANS_BOOTSTRAP_JSON__</script>
   <script type="module" src="__BASE_PATH_HTML__/static/shell.js"></script>
   <script type="module" src="__BASE_PATH_HTML__/static/wi.js"></script>
   <script type="module" src="__BASE_PATH_HTML__/static/plans.js"></script>
   <script type="module" src="__BASE_PATH_HTML__/static/sessions.js"></script>
+  <script type="module" src="__BASE_PATH_HTML__/static/process_loop.js"></script>
   <script type="module" src="__BASE_PATH_HTML__/static/agents.js"></script>
   <script type="module" src="__BASE_PATH_HTML__/static/settings.js"></script>
   <script type="module" src="__BASE_PATH_HTML__/static/usage.js"></script>
-  <script type="module" src="__BASE_PATH_HTML__/static/process_loop.js"></script>
 </body>
 </html>

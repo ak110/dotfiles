@@ -34,8 +34,10 @@ async def test_display_payg_budget_keeps_disabled_spend_and_jst_rollover(usage_c
     raw = {"claude": "20", "codex": "unlimited"}
     usage = {"claude": 7.5, "codex": 3.25}
 
-    def snapshot(engine: str, *, include_usage_when_disabled: bool = False) -> payg_budget.PaygBudgetStatus:
-        assert include_usage_when_disabled
+    def snapshot(
+        engine: str, *, include_usage_when_disabled: bool = False, include_peers: bool = True
+    ) -> payg_budget.PaygBudgetStatus:
+        assert include_usage_when_disabled and not include_peers
         week = payg_budget.week_start_jst(current)
         budget = payg_budget.parse_budget(raw[engine])
         amount = usage[engine] if week.day == 23 else 0.0
@@ -53,6 +55,8 @@ async def test_display_payg_budget_keeps_disabled_spend_and_jst_rollover(usage_c
         "remaining_usd": 12.5,
         "resets_at": "2026-11-30T00:00:00+09:00",
         "unlimited": False,
+        "account": "",
+        "peers": [],
     }
     assert displays["codex"]["used_usd"] == 3.25
     assert displays["codex"]["unlimited"] and displays["codex"]["remaining_usd"] is None

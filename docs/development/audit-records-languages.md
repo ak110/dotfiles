@@ -89,3 +89,26 @@ SDK 0.2.168の起動環境はos.environへoptions.envを重ねるため、agents
 再検証はAPI環境ファイルを設定し、user・project・local設定のenvへ同じキーを持つ場合と持たない場合で、新規・再開した子の変数名と空値の件数だけを比較する。
 SDK・process-loop・可用性確認の起動環境と合成settingsを合わせた結果は、claude_connection_test.pyとruntime_isolation_test.pyの回帰検証で確認する。
 本記録の過去の実機観測はリポジトリ外の作業記録に記された結果であり、今回の原稿作成担当による認証を伴う実機再測定は未実施である。
+
+## agent-basics/skills/formal-verification/references/build-check.md：操作列と独立モデルの例：2026年12月6日
+
+- 観測日: 2026年12月6日。
+  例の元は`agent-toolkit/agent_toolkit/_atk/git_sync_property_test.py`の`test_generated_operations_preserve_history_and_uncommitted_content`である。
+  Linux（負荷平均約11）で`--hypothesis-seed=0`を指定して実行した。
+  変更なしの実行は成功し、試験本体の所要は1.70〜2.04秒、pytest全体は4.07〜9.63秒だった。
+  負の対照Aは、`agent-toolkit/agent_toolkit/_atk/git_sync.py`の`_pull_impl`の末尾の`try`にある`_rebase_onto_upstream(private_notes, run_git=run_git)`（基点の276行）を置き換えた。
+  置換後は`run_git(["reset", "--keep", "@{u}"], private_notes)`で、同じファイルの`_recover_push_divergence`側の同名の呼び出しは変えない。
+  `assert observed == local_changes`が`local-0.txt`の欠落で失敗し、縮小を含む所要は164.66秒だった（CPUの上限超過も報告）。
+  負の対照Bは、`_pull_impl`の`if is_worktree_dirty(private_notes, result_runner=result_runner):`（基点の270行、2つの回復関数の後で分岐とdirtyが重なる時だけ通る分岐）の内側の先頭へ1行を足した。
+  足した行は`run_git(["checkout", "--", "."], private_notes)`で、直後の`_forward_error_output(merge_error)`以降は変えない。
+  dirty判定より前に置くと別の経路と失敗になるため、この位置に限る。
+  `base.txt`の内容の比較が`'base\n' == 'uncommitted\n'`で失敗し、所要は84.10秒だった。
+  どちらも縮小後の反例は`choices=[0, 0, 0, 0, 0, 0, 0, 0]`で、固定の前置きの列だけで失敗した。
+  対照の後に`git checkout -- agent-toolkit/agent_toolkit/_atk/git_sync.py`で戻し、差分が無いことを確かめてから同じコマンドで成功した（1 passed）。
+- 観測したバージョン: Hypothesis 6.170.24、pytest 9.2.0、Git 2.34.1、基点commit `25566573beef57c1924f59c27830ac4a021fd8e3`。
+- 再検証手段: 既存の差分を壊さないよう、`.claude/skills/develop-dotfiles/references/worktree.md`「作業ツリーの準備」の手順で回収予定の作業ツリーを作り、`make sync`で環境をそろえる。
+  その作業ツリーで、変更なし、負の対照A、負の対照Bの各状態について次のコマンドを実行する。
+  `UV_NO_SYNC=true uv run --frozen pytest -p no:cacheprovider -q "<上記ファイル>::<上記試験>" --hypothesis-seed=0 --durations=1`
+  Aは`local-0.txt`の欠落、Bは`base.txt`の内容の差で失敗することを確かめる。
+  各対照の後は`git checkout -- agent-toolkit/agent_toolkit/_atk/git_sync.py`で戻し、`git diff --quiet`の成功と試験の成功を確かめる。
+  最後に`atk trial-worktree finish <id> --expected-path <作成先> --discard`で作業ツリーを回収する。

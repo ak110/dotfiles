@@ -49,5 +49,3 @@ UWIで尋ねた時は`wait`の`uwi_file`で記録する。
 | ユーザーが中止・置換を指示した | `cancel`か`replace`を記録する | 元の人間入力の`input_id`がある |
 | 確認の回答や委譲先の結果を待つ | `wait`を記録する | 確認待ちは未回答UWIの`uwi_file`、委譲先の待機は`target_session_id`を指定する |
 | 技術的に続けられない | `blocked`を記録する | 失敗した呼び出しの`call_id`を指定する。判定は本書「技術的不成立の判定」に従う |
-
-記録は、元の証拠と対象の`work_id`を判断JSONに入れ、`atk run-script termination-evidence -- --decision-file <判断JSONの絶対パス>`へ渡して行う。

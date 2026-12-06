@@ -5,7 +5,11 @@ import re
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
+from agent_toolkit._common.codex_execution_inputs import command_input_observations
 from agent_toolkit._common.json_lines import split_lines
+from agent_toolkit._common.shell_segments import ExecutionSegment, extract_execution_pipelines
+from agent_toolkit._common.shell_tokens import is_atk_command, redirection_kind, strip_redirections
+from session_evidence_candidates_wi import _ADHOC_SHELL_TOOLS
 from session_evidence_extract import _CollectedRecord, _parse_timestamp, _record_timestamp
 from session_evidence_tool_calls_definitions import _cell_object_fields, _cell_tokens
 from session_evidence_tool_calls_records import _record_tool_calls, _recorded_input, _recorded_result
@@ -184,6 +188,96 @@ def _ci_checkout(entries: dict[int, dict[str, Any]]) -> tuple[str, str, str] | N
 
 
 _CI_START_OPERATIONS = frozenset({"start", "start_submit", "start_status"})
+_CI_WAIT_TOOLS = _ADHOC_SHELL_TOOLS | {"commandexecution", "powershell"}
+
+
+_CI_SILENT_COMMANDS = frozenset({"cd"})
+_CI_COUNT_OPTION = re.compile(r"-(?:[nc][+-]?\d+|\d+|-(?:lines|bytes)=[+-]?\d+)")
+_CI_GREP_FLAGS = frozenset("EFGPchHiInoqsvwxyz")
+_CI_GREP_COUNTS = frozenset({"-m", "-A", "-B", "-C"})
+
+
+def _ci_wait_segment(segment: ExecutionSegment) -> bool:
+    return segment.resolved and is_atk_command(segment.tokens) and segment.tokens[1:3] == ("run-script", "wait-ci")
+
+
+def _ci_stdin_filter(segment: ExecutionSegment) -> bool:
+    if (
+        not segment.resolved
+        or not segment.tokens
+        or any(redirection_kind(token) is not None and "<" in token for token in segment.tokens)
+    ):
+        return False
+    name, *arguments = strip_redirections(segment.tokens)
+    if name == "tee":
+        return True
+    if name in {"head", "tail"}:
+        index = 0
+        while index < len(arguments):
+            if (
+                arguments[index] in {"-n", "-c"}
+                and index + 1 < len(arguments)
+                and re.fullmatch(r"[+-]?\d+", arguments[index + 1])
+            ):
+                index += 2
+            elif _CI_COUNT_OPTION.fullmatch(arguments[index]):
+                index += 1
+            else:
+                return arguments[index:] == ["--"]
+        return True
+    if name != "grep":
+        return False
+    positionals = 0
+    patterns = 0
+    ended = False
+    index = 0
+    while index < len(arguments):
+        argument = arguments[index]
+        if ended or argument == "-" or not argument.startswith("-"):
+            positionals += 1
+        elif argument == "--":
+            ended = True
+        elif argument in _CI_GREP_COUNTS and index + 1 < len(arguments) and arguments[index + 1].isdigit():
+            index += 1
+        elif argument == "-e" and index + 1 < len(arguments):
+            patterns += 1
+            index += 1
+        elif argument.startswith("--") or not set(argument[1:]) <= _CI_GREP_FLAGS:
+            return False
+        index += 1
+    return positionals == (0 if patterns else 1)
+
+
+def _ci_silent(segment: ExecutionSegment) -> bool:
+    return segment.resolved and segment.tokens[:1] != () and segment.tokens[0] in _CI_SILENT_COMMANDS
+
+
+def _ci_wait_call(tool: str, text: str) -> bool:
+    """結果全体が待機の出力だと確かめられる呼び出しだけを真とする。 pyfltr: allow-comment
+
+    待機と表示を連結した呼び出しは結果の行の出所を区別できないため、帰属不明の欠測として残す。
+    Codexのセルは内側の実行ごとの記録を別に持つため、実行が1つのセルに限る。
+    待機の後段は、引数から標準入力だけを読むと確定する形（`cd`以外の区間はtee、数値指定だけのhead・tail、パターン1つのgrep）に限る。
+    実引数を補間した実行は、テンプレートの固定部分で待機かを確かめる。
+    """
+    leaf = tool.casefold().rsplit("__", 1)[-1].rsplit(".", 1)[-1]
+    if leaf not in _CI_WAIT_TOOLS:
+        return False
+    observations = command_input_observations(tool, text)
+    if len(observations) != 1:
+        return False
+    command = observations[0]["command"] or observations[0].get("command_template")
+    if command is None:
+        return False
+    waits = 0
+    for pipeline in extract_execution_pipelines(command):
+        if _ci_wait_segment(pipeline[0]):
+            waits += 1
+            if not all(_ci_stdin_filter(segment) for segment in pipeline[1:]):
+                return False
+        elif not all(_ci_silent(segment) for segment in pipeline):
+            return False
+    return waits == 1
 
 
 def _ci_literal(value: str) -> str | None:
@@ -305,7 +399,7 @@ def collect_quality_events(collected: list[_CollectedRecord], workflow: str) -> 
     legacy_ci_sources: set[str] = set()
     ci_child_checkouts = _ci_child_checkouts(collected)
     for item in collected:
-        pending: dict[str, tuple[str, list[str]]] = {}
+        pending: dict[str, tuple[str, list[str], bool]] = {}
         entries = {record.line: record.entry for record in item.records}
         calls = _record_tool_calls(item.records)
         active_tables: list[str] = []
@@ -339,7 +433,9 @@ def collect_quality_events(collected: list[_CollectedRecord], workflow: str) -> 
             handle = inputs.get("session_id", inputs.get("cell_id"))
             if handle is None and (match := re.search(r"(?:session_id|cell_id)\s*:\s*[\"']?(\d+)", call.text)):
                 handle = match[1]
-            command, command_tables = pending.get(str(handle), (call.text, active_tables))
+            command, command_tables, ci_wait = pending.get(
+                str(handle), (call.text, active_tables, _ci_wait_call(call.tool, call.text))
+            )
             raw = _recorded_result(entries[call.result_line], call.call_id) or ""
             result_sessions = re.findall(r'"session_id"\s*:\s*"([0-9a-f-]{36})"', raw)
             if len(active_tables) == 1 and "start" in command and "agents_server" in command:
@@ -362,9 +458,9 @@ def collect_quality_events(collected: list[_CollectedRecord], workflow: str) -> 
                 if table is not None and len(sessions) == 1:
                     ci_review_sessions[next(iter(sessions))] = table
             for handle in re.findall(r'"session_id"\s*:\s*(\d+)', raw):
-                pending[handle] = command, command_tables
+                pending[handle] = command, command_tables, ci_wait
             if match := re.search(r"Script running with cell ID (\S+)", raw):
-                pending[match[1]] = command, command_tables
+                pending[match[1]] = command, command_tables, ci_wait
             body = _result_text(raw)
             common: dict[str, Any] = {
                 "work": f"table:{active_tables[0]}" if len(active_tables) == 1 else item.record_id,
@@ -482,7 +578,7 @@ def collect_quality_events(collected: list[_CollectedRecord], workflow: str) -> 
                                 "scope": re.findall(r"(?m)^((?:\S+ )?(?:完成条件\d+|原文要求\d+「.+」)): ", tail),
                             }
                         )
-            if "wait_ci" in command or "wait-ci" in command:
+            if ci_wait:
                 if _CI_RESULT_LINE.search(body):
                     legacy_ci_sources.add(item.record_id)
                 ci_body = _ci_result_text(raw)

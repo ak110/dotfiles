@@ -296,6 +296,13 @@ def norm_excuse(*, phrase: str) -> NoticeText:
     )
 
 
+def correction_prevention(*, kinds_guidance: str) -> NoticeText:
+    return NoticeText(
+        templates.ASSEMBLY["CORRECTION_PREVENTION_BODY"].format(kinds_guidance=kinds_guidance),
+        templates.ASSEMBLY["CORRECTION_PREVENTION_FIX"],
+    )
+
+
 def clock_notation(*, display_time: str) -> NoticeText:
     return NoticeText(
         templates.ASSEMBLY["CLOCK_NOTATION_BODY"].format(display_time=display_time),
@@ -303,11 +310,21 @@ def clock_notation(*, display_time: str) -> NoticeText:
     )
 
 
+def _generic_agent_mode(agent_type: str) -> str:
+    return "`explore`" if agent_type == "Explore" else templates.ASSEMBLY["GENERIC_AGENT_LAUNCH_MODE"]
+
+
 def generic_agent_launch(*, agent_type: str) -> NoticeText:
-    mode = "`explore`" if agent_type == "Explore" else templates.ASSEMBLY["GENERIC_AGENT_LAUNCH_MODE"]
     return NoticeText(
         templates.ASSEMBLY["GENERIC_AGENT_LAUNCH_BODY"].format(agent_type=agent_type),
-        templates.ASSEMBLY["GENERIC_AGENT_LAUNCH_FIX"].format(mode=mode),
+        templates.ASSEMBLY["GENERIC_AGENT_LAUNCH_FIX"].format(mode=_generic_agent_mode(agent_type)),
+    )
+
+
+def generic_agent_block(*, agent_type: str, tool_name: str) -> NoticeText:
+    return NoticeText(
+        templates.ASSEMBLY["GENERIC_AGENT_BLOCK_BODY"].format(agent_type=agent_type, tool_name=tool_name),
+        templates.ASSEMBLY["GENERIC_AGENT_BLOCK_FIX"].format(mode=_generic_agent_mode(agent_type), tool_name=tool_name),
     )
 
 
@@ -567,13 +584,6 @@ def atk_output_loss(
     return NoticeText(
         templates.ASSEMBLY["ATK_OUTPUT_LOSS_BODY"].format(label=label, causes="、".join(causes)),
         action,
-    )
-
-
-def judgment_result_missing(*, judgment_id: str, detail: str) -> NoticeText:
-    return NoticeText(
-        templates.ASSEMBLY["JUDGMENT_RESULT_MISSING_BODY"].format(judgment_id=judgment_id, detail=detail),
-        templates.ASSEMBLY["JUDGMENT_RESULT_MISSING_FIX"].format(judgment_id=judgment_id),
     )
 
 

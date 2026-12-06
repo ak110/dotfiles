@@ -51,6 +51,7 @@ from agent_toolkit._atk.wi.formatters import (
     truncate_target_repo,
     uwi_body_summary,
 )
+from agent_toolkit._atk.wi.frontmatter import has_merge_branch
 from agent_toolkit._atk.wi.readiness import ReadinessResult
 from agent_toolkit._atk.wi.repo import resolve_local_worktree, resolve_repo_id
 from agent_toolkit._common import private_notes as _private_notes
@@ -330,7 +331,9 @@ def _print_json_entries(
             "ready": state in WI_PROCESSABLE_STATES and path.name in readiness.ready,
             "blocked_reason": reason,
             "source": parse_source(text),
+            "has_merge_branch": entry_type == WI_TYPE_AWI and has_merge_branch(metadata),
             "important": _wi_filters.is_important(text),
+            "merge_branch": _wi_filters.merge_branch(entry_type, metadata),
             "priority": _priority.priority_of(metadata),
             "priority_reason": _priority.reason_of(metadata, body),
             "effect_check": (parse_frontmatter(text) or ({}, ""))[0].get("effect_check"),
@@ -414,6 +417,7 @@ def _validate_named_staleness_options(args: argparse.Namespace) -> None:
         or args.answered != ["all"]
         or args.important != "all"
         or getattr(args, "user_comment", "all") != "all"
+        or getattr(args, "merge_branch", "all") != "all"
     ):
         args.subparser.error("--staleness-forでは--state・--target-repo・同期以外の一覧条件と出力は省略値にしてください。")
 
@@ -471,6 +475,7 @@ def cmd_list(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
         or set(args.answered) != {"all"}
         or getattr(args, "important", "all") != "all"
         or getattr(args, "user_comment", "all") != "all"
+        or getattr(args, "merge_branch", "all") != "all"
         or getattr(args, "effect_check", None) is not None
     ):
         args.subparser.error(
@@ -550,6 +555,10 @@ def cmd_list(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
                 and _wi_filters.important_matches(entry[2], getattr(args, "important", "all"))
                 and _wi_filters.user_comment_matches(entry[2], getattr(args, "user_comment", "all"))
                 and (
+                    getattr(args, "merge_branch", "all") == "all"
+                    or _wi_filters.merge_branch_matches(_wi_filters.merge_branch_of_text(entry[4], entry[2]), args.merge_branch)
+                )
+                and (
                     getattr(args, "effect_check", None) is None
                     or (parse_frontmatter(entry[2]) or ({}, ""))[0].get("effect_check") == args.effect_check
                 )
@@ -601,6 +610,7 @@ def cmd_list(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
         target_branch=target_branch,
         branch_settings=branch_settings,
         user_comment=getattr(args, "user_comment", "all"),
+        merge_branch=getattr(args, "merge_branch", "all"),
     )
     if getattr(args, "effect_check", None) is not None:
         selected = [
@@ -757,14 +767,14 @@ def _progress_rows(
             source = parse_source(body) or "未指定"
             if source != "未指定" and not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", source):
                 source = "その他"
-            has_branch = bool((parse_frontmatter(body) or ({}, ""))[0].get("merge_branch"))
-            merge = track_merges and kind == WI_TYPE_AWI and source == "implement" and has_branch and path.name in ready
+            has_branch = kind == WI_TYPE_AWI and has_merge_branch((parse_frontmatter(body) or ({}, ""))[0])
+            merge = track_merges and has_branch and path.name in ready
             if state == WI_STATE_PROCESSING:
                 if path not in new:
                     continue
                 lease_id = started.get(path.name)
                 if not lease_id or _lease.lease_id(body) != lease_id:
-                    category = "pending_merge" if source == "implement" and has_branch else "new_wi"
+                    category = "pending_merge" if has_branch else "new_wi"
                     why = f"{scope.repository.key} / {path.name}: 着手記録を照合できない（コミット済みWIとの比較）"
                     uncertain[category].append(why)
                     if merge:
