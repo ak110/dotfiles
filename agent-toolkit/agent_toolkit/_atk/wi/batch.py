@@ -124,6 +124,13 @@ _SHOW_FORMAT_NEXT_ACTION = (
     "本文の各行）"
 )
 _REDO_HINT = "処理済みの項目をやり直すなら`atk wi return-to-inbox`で既存項目を戻す"
+_SKIPPED_AS_DISTINCT_HINT = (
+    "別の項目として残すなら、入力全体は再投入しない（取り込み済みの他の見出しが重複する）。"
+    "その見出し1件だけを未使用の新しいファイル名へ変え、そのdepends_onも前回の取り込み結果の保存名へ直したファイルを"
+    "`atk wi add --batch --body-file <ファイル>`で投入する。"
+    "前回保存された項目のdepends_onは書き換わらないため、新しい名前へ依存させる項目は"
+    "`atk wi set-dependencies <その項目> --depends-on <依存先>`で、残す依存と新しい名前を全て指定して直す。"
+)
 _DEPENDS_ON_BLOCK_NEXT_ACTION = "depends_onを`- <ファイル名>`を1行ずつ並べたブロック形式で書き直して再投入する"
 
 
@@ -618,18 +625,11 @@ def cmd_add_batch(
         print(f"{len(matched)}件スキップ（同名の既存項目と保存内容が一致）:")
         for original in matched:
             print(f"  {original}")
-        print(
-            "  別の項目として取り込むなら、見出しのファイル名を変え、同じ入力内のdepends_onも新しい名前へ直して再投入する。"
-            + _REDO_HINT
-        )
+        print(f"  {_SKIPPED_AS_DISTINCT_HINT}{_REDO_HINT}")
     if designated:
         print(f"{len(designated)}件スキップ（--batch-sameで同じ項目と指定）:")
         for original in designated:
             print(f"  {original}")
-        print(
-            "  別の項目として取り込むなら、--batch-sameの代わりに--batch-distinct <名前>を付けて再投入する。"
-            "前回保存された同じ入力内の項目のdepends_onは書き換わらないため、再投入後に"
-            "`atk wi set-dependencies <その項目> --depends-on <依存先>`で、残す依存と新しい名前を全て指定して直す"
-        )
+        print(f"  {_SKIPPED_AS_DISTINCT_HINT}")
     for warning in warnings:
         _outcome.report_warning(warning, next_action=MISSING_DEPENDENCY_NEXT_ACTION)

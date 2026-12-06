@@ -288,33 +288,46 @@ def test_cmd_add_batch_passes_resolutions_and_reports_conflicts(
     assert f"clash.md -> {_FIXED_TIMESTAMP}-001.md" in out
 
 
-def test_cmd_add_batch_skip_of_matching_input_suggests_rename_instead_of_resolution_option(
+def _saved_names(notes: pathlib.Path) -> list[str]:
+    return sorted(path.name for path in (notes / "2024" / "01").glob("*.md"))
+
+
+def _assert_single_submission_hint(out: str) -> None:
+    (hint,) = [line for line in out.splitlines() if line.startswith("  別の項目として残すなら")]
+    assert "入力全体は再投入しない" in hint
+    assert "その見出し1件だけを未使用の新しいファイル名へ変え" in hint
+    assert "`atk wi add --batch --body-file <ファイル>`" in hint
+    assert "`atk wi set-dependencies <その項目> --depends-on <依存先>`" in hint
+    assert "--batch-distinct" not in hint
+    assert "--batch-same" not in hint
+
+
+def test_cmd_add_batch_skip_of_matching_input_guides_single_submission_without_duplicating_siblings(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     notes = _setup_notes(tmp_path)
     _patch_repo_operations(monkeypatch)
-    args = _batch_args(tmp_path, _entry_text("same.md"))
+    batch.add_batch_entries(notes, texts=[_entry_text("other.md", target_repo="github.com/example/other")], now=_FIXED_DT)
+    args = _batch_args(tmp_path, _entry_text("same.md") + _entry_text("other.md"))
     batch.cmd_add_batch(args, notes, _FIXED_DT, tmp_path)
     capsys.readouterr()
 
     batch.cmd_add_batch(args, notes, _FIXED_DT, tmp_path)
-
     out = capsys.readouterr().out
     assert "1件スキップ（同名の既存項目と保存内容が一致）:\n  same.md\n" in out
-    assert "ファイル名を変え" in out
-    assert "depends_on" in out
-    assert "--batch-distinct" not in out
-    assert "--batch-same" not in out
+    _assert_single_submission_hint(out)
+    assert "atk wi return-to-inbox" in out
 
-    renamed = _batch_args(tmp_path, _entry_text("other.md"))
-    batch.cmd_add_batch(renamed, notes, _FIXED_DT, tmp_path)
+    saved_before = _saved_names(notes)
+    single = _batch_args(tmp_path, _entry_text("same-copy.md"))
+    batch.cmd_add_batch(single, notes, _FIXED_DT, tmp_path)
     assert "1件をinboxへ取り込んだ" in capsys.readouterr().out
-    assert (notes / "2024" / "01" / "other.md").exists()
+    assert _saved_names(notes) == sorted([*saved_before, "same-copy.md"])
 
 
-def test_cmd_add_batch_skip_resolved_as_same_suggests_distinct_and_succeeds_on_retry(
+def test_cmd_add_batch_skip_resolved_as_same_guides_single_submission_without_duplicating_distinct_item(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
@@ -322,25 +335,28 @@ def test_cmd_add_batch_skip_resolved_as_same_suggests_distinct_and_succeeds_on_r
     notes = _setup_notes(tmp_path)
     _patch_repo_operations(monkeypatch)
     (notes / "2024" / "01" / "clash.md").write_text(_PROCESSED_CLASH, encoding="utf-8")
-    args = _batch_args(tmp_path, _CLASH_INPUT)
+    (notes / "2024" / "01" / "other.md").write_text(_PROCESSED_CLASH, encoding="utf-8")
+    other_input = _CLASH_INPUT.split("### plan.md", 1)[0].replace("### clash.md", "### other.md")
+    args = _batch_args(tmp_path, _CLASH_INPUT + other_input)
     args.batch_same = ["clash.md"]
+    args.batch_distinct = ["other.md"]
 
     batch.cmd_add_batch(args, notes, _FIXED_DT, tmp_path)
 
     out = capsys.readouterr().out
+    assert f"other.md -> {_FIXED_TIMESTAMP}-001.md" in out
     assert "1件スキップ（--batch-sameで同じ項目と指定）:\n  clash.md\n" in out
-    assert "--batch-sameの代わりに--batch-distinct <名前>" in out
-    assert "前回保存された同じ入力内の項目のdepends_onは書き換わらない" in out
-    assert "`atk wi set-dependencies <その項目> --depends-on <依存先>`" in out
+    _assert_single_submission_hint(out)
     assert "保存内容が一致" not in out
+    saved_before = _saved_names(notes)
 
-    args.batch_same = None
-    args.batch_distinct = ["clash.md"]
-    batch.cmd_add_batch(args, notes, _FIXED_DT, tmp_path)
+    clash_alone = _CLASH_INPUT.split("### plan.md", 1)[0].replace("### clash.md", "### clash-distinct.md")
+    batch.cmd_add_batch(_batch_args(tmp_path, clash_alone), notes, _FIXED_DT, tmp_path)
+
     out = capsys.readouterr().out
-    assert f"clash.md -> {_FIXED_TIMESTAMP}-001.md" in out
-    assert "1件スキップ（同名の既存項目と保存内容が一致）:\n  plan.md\n" in out
-    assert "--batch-sameで同じ項目と指定" not in out
+    assert "1件をinboxへ取り込んだ" in out
+    assert "スキップ" not in out
+    assert _saved_names(notes) == sorted([*saved_before, "clash-distinct.md"])
 
 
 def test_cmd_add_batch_reports_matching_and_designated_skips_separately(
@@ -359,9 +375,11 @@ def test_cmd_add_batch_reports_matching_and_designated_skips_separately(
 
     matched_part, designated_part = capsys.readouterr().out.split("1件スキップ（--batch-sameで同じ項目と指定）:")
     assert "1件スキップ（同名の既存項目と保存内容が一致）:\n  same.md\n" in matched_part
-    assert "--batch-distinct" not in matched_part
+    _assert_single_submission_hint(matched_part)
+    assert "atk wi return-to-inbox" in matched_part
     assert designated_part.startswith("\n  clash.md\n")
-    assert "--batch-distinct <名前>" in designated_part
+    _assert_single_submission_hint(designated_part)
+    assert "atk wi return-to-inbox" not in designated_part
 
 
 def test_cmd_add_batch_ambiguous_collision_keeps_cli_resolution_hint(
