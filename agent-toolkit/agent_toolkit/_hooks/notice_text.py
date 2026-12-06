@@ -490,8 +490,8 @@ ASSEMBLY: dict[str, str] = {
     "REPOSITORY_EDIT_REGISTRATION_DEFAULT": "未登録（既定の`deny`）",
     "REPOSITORY_EDIT_RESTRICTION_BODY": "リポジトリ {repo_id}は{value}のため直接編集できない。",
     # セッションの開始、圧縮と一時領域  # pyfltr: allow-comment
-    "SUBAGENT_ENTRY_BODY": "委譲を受けた担当である。作業の前に、委譲先の入口`{playbook}`を全文読んでください。",
-    "DELEGATED_COMPACTION_TARGETS": "委譲先の入口`{playbook}`",
+    "SUBAGENT_ENTRY_BODY": "委譲を受けた担当は、作業の前に共通の手順書`{playbook}`を全文読んでください。",
+    "DELEGATED_COMPACTION_TARGETS": "委譲先に共通の手順書`{playbook}`",
     "DELEGATED_COMPACTION_TARGETS_2": "起動の入力が示した役割文書",
     "DELEGATED_COMPACTION_PART": "目的を見返すための自身の作業契約`{contract}`（現在の依頼）",
     "DELEGATED_COMPACTION_PART_2": "上位の目的と現行の制約を見失わないための全体作業契約`{whole_contract}`",

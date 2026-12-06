@@ -75,7 +75,7 @@ _llm_notice = _notice_formatter(_HOOK_ID)
 
 PLUGIN_ROOT = plugin_resources.plugin_root()
 SUBAGENT_PLAYBOOK_PATH = PLUGIN_ROOT / "skills/delegate/references/subagent.md"
-"""委譲先の入口。`agents_server`が起動の本文を切り出す原本と同じファイルである。"""
+"""委譲先に共通の手順書。`agents_server`が起動時に届ける本文の原本でもある。  pyfltr: allow-comment"""
 
 
 def delegated_compact_notice(
