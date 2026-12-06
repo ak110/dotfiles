@@ -8,16 +8,17 @@
 
 import importlib
 import os
+import sqlite3
 import sys
 from typing import Any
 
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._hooks import timing
 lazy from agent_toolkit._atk.agents_exit_session import function_hook_paths
-lazy from agent_toolkit._common import completion_exit
+lazy from agent_toolkit._common import completion_exit, session_registry
 lazy from agent_toolkit._common.function_hook_requests import cleanup, enqueue
 lazy from agent_toolkit._common.session_state import read_state  # noqa: E402  # pylint: disable=wrong-import-position
-lazy from agent_toolkit._hooks import delivered_repost_gate
+lazy from agent_toolkit._hooks import delivered_repost_gate, work_contract
 lazy from agent_toolkit._hooks.agent_id import is_main_agent_context, resolve_hook_agent_id
 lazy from agent_toolkit._hooks.background_tasks import pending_async_status
 lazy from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload
@@ -230,20 +231,29 @@ def _evaluate(payload_text: str, session_id: str, payload: dict, stages: timing.
 
 
 def _waits_for_input(session_id: str, payload: dict) -> bool:
+    if _has_session_crons(payload):
+        return False
     try:
         source = payload.get("transcript_path")
-        return (
-            pending_async_status(
-                source if isinstance(source, str) else "",
-                session_id,
-                background_tasks=payload.get("background_tasks"),
-                session_state=read_state(session_id),
-            )
-            == "complete"
-        )
-    except (OSError, ValueError) as error:
+        return pending_async_status(
+            source if isinstance(source, str) else "",
+            session_id,
+            background_tasks=payload.get("background_tasks"),
+            session_state=read_state(session_id),
+        ) == "complete" and not _has_running_delegations(session_id)
+    except (OSError, ValueError, sqlite3.Error) as error:
         append_stop_log(session_id, "stop_bell_error", {"error": str(error)})
         return False
+
+
+def _has_running_delegations(session_id: str) -> bool:
+    for child in sorted(work_contract.owned_delegations(session_id)):
+        state = session_registry.resolve(child).state
+        if state is session_registry.Resolution.RUNNING:
+            return True
+        if state is session_registry.Resolution.UNREADABLE:
+            raise ValueError(f"委譲先{child}の登録を読めない")
+    return False
 
 
 def main(payload_text: str) -> int:

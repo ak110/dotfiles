@@ -228,14 +228,18 @@ def length_notice(path: pathlib.Path, body: str) -> str:
     )
 
 
-def owned_contract_paths(session_id: str) -> set[pathlib.Path]:
+def owned_delegations(session_id: str) -> set[str]:
     state_root = state_paths.state_dir()
     physical = set(session_registry.delegation_children(state_root=state_root).get(session_id, []))
     outgoing = {grant.session_id for grant in delegation_ownership.physical_children(session_id) if grant.owner != session_id}
     incoming = {grant.session_id for grant in delegation_ownership.children(session_id)}
+    return (physical - outgoing) | incoming
+
+
+def owned_contract_paths(session_id: str) -> set[pathlib.Path]:
     return {
         launch.whole_contract
-        for child in (physical - outgoing) | incoming
+        for child in owned_delegations(session_id)
         if (launch := delegated_launch(child)) is not None and launch.whole_contract is not None
     }
 
