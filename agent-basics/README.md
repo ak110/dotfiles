@@ -6,6 +6,7 @@
 変更を複数のモデルに壊させる敵対的レビューは`agent-basics:adversarial-review`、仕組みと経緯の説明は`agent-basics:explain`が扱う。
 アプリを操作して確かめる手順のスキルの生成は`agent-basics:verify-skill`、形式検証のスキルの生成は`agent-basics:formal-verification`が扱う。
 履歴から繰り返す誤りを洗い出して構造や検査で無くす作業は`agent-basics:harden-from-history`が扱う。
+重要な利用経路を台帳にまとめ、経路を壊す変更がCIで失敗するよう固定する作業は`agent-basics:lock-golden-paths`が扱う。
 
 ## Claude Codeへの導入
 
