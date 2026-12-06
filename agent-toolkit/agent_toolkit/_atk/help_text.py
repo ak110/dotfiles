@@ -94,8 +94,8 @@ HELP: dict[str, dict[str, str]] = {
     **ATTACHMENT_HELP,
     "atk serve": {
         "summary": "WI・処理対象WI一覧・セッションのWebサーバーを起動しログを表示する",
-        "description": "WI・処理対象WI一覧・セッションのWebサーバーを起動しログを表示する。\n\n目的: ワークアイテム、処理対象WI一覧、セッションをブラウザーから扱うWebサーバーを起動し、運用ログを参照する。\n利用場面: ユーザーがAWIの投入、編集、採否、処理対象WI一覧とセッションの閲覧をブラウザーで行うとき、または障害を調査するとき。\n対象と出力: 通常は指定したホストとポートで待機し、private-notesを読み書きする。`logs`はuser serviceのjournal直近100行を表示し、`--follow`では追従する。\n前提: 待受のホストとポートは、オプション、環境変数`AGENT_TOOLKIT_SERVE_HOST`と`AGENT_TOOLKIT_SERVE_PORT`、`atk config`の`serve_host`・`serve_port`の順に解決する。参照元も`atk config`の`serve_*`キーで指定する。ログ表示にはjournalctlが必要である。\n復元・後始末: 停止はそのプロセスの終了で行う。ブラウザーから行った変更はprivate-notesへcommitする。",
-        "epilog": "実行例:\n\n  atk serve --port=28766\n  atk serve logs --follow",
+        "description": "WI・処理対象WI一覧・セッションのWebサーバーを起動しログを表示する。\n\n目的: ワークアイテム、処理対象WI一覧、セッションをブラウザーから扱うWebサーバーを起動し、運用ログを参照する。\n利用場面: ユーザーがAWIの投入、編集、採否、処理対象WI一覧とセッションの閲覧をブラウザーで行うとき、または障害を調査するとき。\n対象と出力: 通常は指定したホストとポートで待機し、private-notesを読み書きする。`logs`はuser serviceのjournal直近100行を表示し、`--follow`では追従する。`notify`は`--title`の題名と`--url`の画面のパス（`/process-loop`など`/`で始まる）をWeb Pushで購読済みの全端末へ送り、送れた端末の数を表示する。題名はロック画面に出るため詳細を入れない。\n前提: 待受のホストとポートは、オプション、環境変数`AGENT_TOOLKIT_SERVE_HOST`と`AGENT_TOOLKIT_SERVE_PORT`、`atk config`の`serve_host`・`serve_port`の順に解決する。参照元も`atk config`の`serve_*`キーで指定する。ログ表示にはjournalctlが必要である。\n復元・後始末: 停止はそのプロセスの終了で行う。ブラウザーから行った変更はprivate-notesへcommitする。",
+        "epilog": "実行例:\n\n  atk serve --port=28766\n  atk serve logs --follow\n  atk serve notify --title 統括から確認がある --url /process-loop",
     },
     "atk config": {
         "summary": "XDG関連パスとモデル設定を確認・変更する",

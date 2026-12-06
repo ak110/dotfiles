@@ -260,13 +260,29 @@ class WebPush:
             atomic_write(self.known_path, json.dumps(state), fsync=True)
 
 
+def default_directory() -> Path:
+    return state_dir() / "serve" / "web-push"
+
+
+def screen_url(path: str) -> str:
+    """`/process-loop`のような画面のパスを、購読の範囲（atk serveの公開パス）からの相対URLにする。  pyfltr: allow-comment"""
+    if not path.startswith("/") or path.startswith("//") or "\\" in path or "#" in path:
+        raise ValueError(f"画面のパスは/で始めてください: {path}")
+    return "." + path
+
+
+def send(title: str, path: str) -> int:
+    """購読済みの全端末へ題名と画面のパスを送り、届いた端末の数を返す。  pyfltr: allow-comment"""
+    return WebPush(default_directory()).notify(title, screen_url(path))
+
+
 def register(
     app: quart.Quart,
     load_entries: Callable[[], list[dict]],
     *,
     directory: Path | None = None,
 ) -> None:
-    push = WebPush(directory if directory is not None else state_dir() / "serve" / "web-push")
+    push = WebPush(directory if directory is not None else default_directory())
 
     @app.route("/api/web-push", methods=["GET", "POST", "DELETE"])
     async def push_settings():

@@ -32,8 +32,13 @@ def _port_type(value: str) -> int:
 
 def build_parser(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
-        "serve_action", nargs="?", choices=("logs", "versions"), help="ログの表示、または公開バージョンとの照合"
+        "serve_action",
+        nargs="?",
+        choices=("logs", "versions", "notify"),
+        help="ログの表示、公開バージョンとの照合、またはWeb Pushの送信",
     )
+    parser.add_argument("--title", help="notifyで送る題名（ロック画面に出るため詳細を入れない）")
+    parser.add_argument("--url", help="notifyの通知から開く画面のパス（例: /process-loop）")
     parser.add_argument("-f", "--follow", action="store_true", help="直近100行を表示して追従")
     parser.add_argument("--published", help="検収する公開コミットの完全OID（省略時はdotfilesのupstreamの公開先を照会）")
     parser.add_argument("--published-branch", choices=("develop", "master"), help="--publishedの配布経路")
@@ -55,6 +60,17 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
     )
 
 
+def _notify(args: argparse.Namespace) -> int:
+    web_push = importlib.import_module("agent_toolkit._atk.serve.web_push")
+    try:
+        delivered = web_push.send(args.title, args.url)
+    except ValueError as error:
+        _cli_support.report_rejected(args, error)
+        return 1
+    print(f"Web Pushを{delivered}台の端末へ送った" if delivered else "Web Pushを購読した端末が無いため送らなかった")
+    return 0
+
+
 def dispatch(
     args: argparse.Namespace,
     *,
@@ -63,6 +79,10 @@ def dispatch(
     agents_version: AgentsVersion | None = None,
     isolated_agents_version: IsolatedAgentsVersion | None = None,
 ) -> int:
+    if (args.title is None) != (args.url is None) or (args.title is not None) != (args.serve_action == "notify"):
+        args.serve_parser.error("`atk serve notify`には--titleと--urlを両方指定し、他の操作には指定しないでください。")
+    if args.serve_action == "notify":
+        return _notify(args)
     if args.serve_action == "versions":
         if args.follow:
             args.serve_parser.error("--followは`atk serve logs`で指定してください。")

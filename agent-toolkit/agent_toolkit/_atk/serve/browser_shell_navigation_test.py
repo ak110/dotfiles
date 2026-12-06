@@ -33,6 +33,7 @@ async def test_navigation_switches_screens_in_declared_order(screen_harness: _Sc
     assert await navigation.locator("a").all_inner_texts() == [
         "ワークアイテム",
         "処理対象WI一覧",
+        "統括",
         "エージェント",
         "セッション",
         "利用枠",
@@ -343,7 +344,7 @@ async def test_narrow_navigation_select_changes_screen_without_reload(screen_har
     await page.goto(screen_harness.base_url + "/")
     await page.evaluate("window.testPageIdentity = 'same-document'")
     picker = page.get_by_role("combobox", name="画面を切り替える")
-    screens = ["wi", "plans", "agents", "sessions", "usage", "settings"]
+    screens = ["wi", "plans", "process-loop", "agents", "sessions", "usage", "settings"]
     for name in [*screens[1:], screens[0]]:
         assert await picker.locator("option").evaluate_all("options => options.map(option => option.value)") == screens
         await picker.select_option(name)
@@ -357,6 +358,7 @@ async def test_narrow_navigation_select_changes_screen_without_reload(screen_har
     [
         ("/", "wi", "ワークアイテム"),
         ("/plans", "plans", "処理対象WI一覧"),
+        ("/process-loop", "process-loop", "統括"),
         ("/sessions", "sessions", "セッション"),
         ("/agents", "agents", "エージェント"),
         ("/usage", "usage", "利用枠"),

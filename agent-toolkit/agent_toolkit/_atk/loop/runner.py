@@ -141,9 +141,9 @@ class AgentsOperations:
 
     def notify(self, title: str) -> None:
         try:
-            from agent_toolkit._atk.serve.web_push import WebPush  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+            from agent_toolkit._atk.serve import web_push  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
 
-            WebPush(state_paths.state_dir() / "serve" / "web-push").notify(title, "./process-loop")
+            web_push.send(title, "/process-loop")
         except Exception as error:  # noqa: BLE001  # pylint: disable=broad-exception-caught
             print(f"通知を送れない: {error}", flush=True)
 

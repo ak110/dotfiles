@@ -81,6 +81,8 @@ SCRIPTS = {
         "plans_preview.js",
         "sessions.js",
         "sessions_detail.js",
+        "session_event.js",
+        "process_loop.js",
         "agents.js",
         "settings.js",
         "settings_view.js",

@@ -16,13 +16,11 @@ self.addEventListener('push', event => {
 self.addEventListener('notificationclick', event => {
   event.notification.close();
   const scope = new URL(self.registration.scope);
-  const target = new URL(scope);
+  let target = new URL(scope);
   try {
+    // 通知が指す画面（WIの詳細や統括画面）を、購読したatk serveの公開パスの中に限って開く。  // pyfltr: allow-comment
     const candidate = new URL(event.notification.data?.url, scope);
-    if (candidate.origin === scope.origin && candidate.pathname === scope.pathname) {
-      const filename = candidate.searchParams.get('filename');
-      if (filename) target.searchParams.set('filename', filename);
-    }
+    if (candidate.origin === scope.origin && candidate.pathname.startsWith(scope.pathname)) target = candidate;
   } catch {
   }
   event.waitUntil(self.clients.openWindow(target.href));

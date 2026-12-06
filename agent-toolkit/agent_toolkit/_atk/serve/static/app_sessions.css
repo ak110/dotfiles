@@ -156,12 +156,12 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-#screen-sessions .event {
+:is(#screen-sessions, #screen-process-loop) .event {
   margin-block-start: var(--space-2);
   border-block-end: 1px solid var(--color-border);
   overflow: hidden;
 }
-#screen-sessions .event > summary {
+:is(#screen-sessions, #screen-process-loop) .event > summary {
   cursor: pointer;
   padding: var(--space-2) var(--space-3);
   background: var(--color-surface);
@@ -171,85 +171,85 @@
   flex-wrap: wrap;
   overflow-wrap: anywhere;
 }
-#screen-sessions .event > summary:focus-visible { outline-offset: -2px; }
-#screen-sessions .event > summary::before {
+:is(#screen-sessions, #screen-process-loop) .event > summary:focus-visible { outline-offset: -2px; }
+:is(#screen-sessions, #screen-process-loop) .event > summary::before {
   content: "▸";
   color: var(--color-secondary-text);
 }
-#screen-sessions .event[open] > summary::before { content: "▾"; }
-#screen-sessions .event .event-kind { flex: 0 1 auto; max-inline-size: 100%; white-space: normal; }
-#screen-sessions .event .event-time {
+:is(#screen-sessions, #screen-process-loop) .event[open] > summary::before { content: "▾"; }
+:is(#screen-sessions, #screen-process-loop) .event .event-kind { flex: 0 1 auto; max-inline-size: 100%; white-space: normal; }
+:is(#screen-sessions, #screen-process-loop) .event .event-time {
   flex: 0 0 auto;
   color: var(--color-secondary-text);
   font-size: var(--font-size-secondary);
   white-space: nowrap;
 }
-#screen-sessions .event .event-input-summary {
+:is(#screen-sessions, #screen-process-loop) .event .event-input-summary {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-#screen-sessions .event .event-input-summary:has(a) {
+:is(#screen-sessions, #screen-process-loop) .event .event-input-summary:has(a) {
   white-space: normal;
   overflow-wrap: anywhere;
 }
-#screen-sessions .event:not([open]) > summary {
+:is(#screen-sessions, #screen-process-loop) .event:not([open]) > summary {
   box-sizing: border-box;
   block-size: calc(var(--control-height) + var(--space-4));
   flex-wrap: nowrap;
   white-space: nowrap;
 }
-#screen-sessions .event:is(.kind-tool_call, .kind-tool_result):not([open]) +
+:is(#screen-sessions, #screen-process-loop) .event:is(.kind-tool_call, .kind-tool_result):not([open]) +
     .event:is(.kind-tool_call, .kind-tool_result):not([open]) { margin-block-start: 0; }
 @media (min-width: 481px) {
-  #screen-sessions .event:is(.kind-tool_call, .kind-tool_result):not([open]) > summary {
+  :is(#screen-sessions, #screen-process-loop) .event:is(.kind-tool_call, .kind-tool_result):not([open]) > summary {
     block-size: var(--control-height);
     padding-block: 0;
   }
 }
-#screen-sessions .event:not([open]) > summary .event-kind {
+:is(#screen-sessions, #screen-process-loop) .event:not([open]) > summary .event-kind {
   flex: none;
   white-space: nowrap;
 }
-#screen-sessions .event:not([open]) > summary :is(.event-name, .event-input-summary) {
+:is(#screen-sessions, #screen-process-loop) .event:not([open]) > summary :is(.event-name, .event-input-summary) {
   min-inline-size: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-#screen-sessions .kind-tool_call:not([open]) > summary .event-name {
+:is(#screen-sessions, #screen-process-loop) .kind-tool_call:not([open]) > summary .event-name {
   flex: 0 0 auto;
   max-inline-size: 45%;
   direction: rtl;
   text-align: left;
 }
-#screen-sessions .event:not([open]) > summary :is(.event-name, .event-input-summary):has(a) {
+:is(#screen-sessions, #screen-process-loop) .event:not([open]) > summary :is(.event-name, .event-input-summary):has(a) {
   flex-shrink: 0;
   max-inline-size: 45%;
   overflow-x: auto;
   scrollbar-width: none;
 }
-#screen-sessions .event-time-short { display: none; }
+:is(#screen-sessions, #screen-process-loop) .event-time-short { display: none; }
 @media (max-width: 480px) {
-  #screen-sessions .event:not([open]) > summary .event-time:has(.event-time-short) > :first-child { display: none; }
-  #screen-sessions .event:not([open]) > summary .event-time-short { display: inline; }
-  #screen-sessions .kind-tool_call:not([open]) > summary:has(.event-input-summary a) > .event-name:not(:has(a)) {
+  :is(#screen-sessions, #screen-process-loop) .event:not([open]) > summary .event-time:has(.event-time-short) > :first-child { display: none; }
+  :is(#screen-sessions, #screen-process-loop) .event:not([open]) > summary .event-time-short { display: inline; }
+  :is(#screen-sessions, #screen-process-loop) .kind-tool_call:not([open]) > summary:has(.event-input-summary a) > .event-name:not(:has(a)) {
     flex-shrink: 1;
   }
-  #screen-sessions .event:not([open]) > summary :is(.event-name, .event-input-summary):has(a) {
+  :is(#screen-sessions, #screen-process-loop) .event:not([open]) > summary :is(.event-name, .event-input-summary):has(a) {
     flex: 1 1 auto;
     min-inline-size: 2rem;
   }
-  #screen-sessions .event:not([open]) > summary .event-reference-text {
+  :is(#screen-sessions, #screen-process-loop) .event:not([open]) > summary .event-reference-text {
     display: none;
   }
-  #screen-sessions .event:not([open]) > summary a[data-wi-reference-name] {
+  :is(#screen-sessions, #screen-process-loop) .event:not([open]) > summary a[data-wi-reference-name] {
     display: inline-flex;
     align-items: center;
     min-block-size: var(--control-height);
   }
-  #screen-sessions .event:not([open]) > summary a[data-wi-reference-name]::after {
+  :is(#screen-sessions, #screen-process-loop) .event:not([open]) > summary a[data-wi-reference-name]::after {
     content: "WI" / "";
     display: inline-block;
     font-size: var(--font-size-secondary);
@@ -257,20 +257,20 @@
   }
 }
 @media (max-width: 360px) {
-  #screen-sessions .kind-tool_call:not([open]) > summary:has(.event-input-summary a) {
+  :is(#screen-sessions, #screen-process-loop) .kind-tool_call:not([open]) > summary:has(.event-input-summary a) {
     column-gap: var(--space-1);
   }
-  #screen-sessions .kind-user_report:not([open]) > summary .event-kind {
+  :is(#screen-sessions, #screen-process-loop) .kind-user_report:not([open]) > summary .event-kind {
     flex: 0 1 auto;
     min-inline-size: 0;
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  #screen-sessions .event:not([open]) > summary .report-recipient { display: none; }
-  #screen-sessions .event:not([open]) > summary .event-link-caption { display: none; }
+  :is(#screen-sessions, #screen-process-loop) .event:not([open]) > summary .report-recipient { display: none; }
+  :is(#screen-sessions, #screen-process-loop) .event:not([open]) > summary .event-link-caption { display: none; }
 }
 /* 整形しない本文の`<pre>`に限る。整形したアシスタントの発言の中のコードブロックへ及ぼさない。 */
-#screen-sessions .event > pre {
+:is(#screen-sessions, #screen-process-loop) .event > pre {
   margin: 0;
   padding: var(--space-3);
   overflow: auto;
@@ -296,6 +296,12 @@
   color: var(--color-secondary-text);
   font-style: normal;
 }
+#screen-process-loop main {
+  overflow-anchor: none;
+  background: var(--color-surface);
+}
+#process-loop-transcript { padding-block: 0 var(--space-4); }
+#process-loop-stopped { margin-block: 0 var(--space-4); }
 body[data-screen="agents"] {
   min-block-size: 100%;
   block-size: auto;
@@ -539,52 +545,52 @@ body[data-screen="agents"] {
 .reading-navigation > span { font-size: var(--font-size-secondary); }
 .reading-navigation .app-icon { transform: rotate(90deg); }
 .session-detail-meta { margin-block: var(--space-2); overflow-wrap: anywhere; }
-#screen-sessions .event > :is(pre, .event-markdown) {
+:is(#screen-sessions, #screen-process-loop) .event > :is(pre, .event-markdown) {
   border: 0;
   border-radius: 0;
   font-family: var(--font-family-base);
 }
-#screen-sessions .event:is(.kind-user, .kind-assistant) > :is(pre, .event-markdown) {
+:is(#screen-sessions, #screen-process-loop) .event:is(.kind-user, .kind-assistant) > :is(pre, .event-markdown) {
   font-size: var(--font-size-body);
   line-height: var(--line-height-body);
 }
-#screen-sessions .event:is(.kind-tool_result, .kind-tool_call, .kind-injected) > pre { font-family: var(--font-family-code); }
-#screen-sessions .event-link { text-decoration: none; color: var(--color-secondary-text); }
-#screen-sessions .event-payload {
+:is(#screen-sessions, #screen-process-loop) .event:is(.kind-tool_result, .kind-tool_call, .kind-injected) > pre { font-family: var(--font-family-code); }
+:is(#screen-sessions, #screen-process-loop) .event-link { text-decoration: none; color: var(--color-secondary-text); }
+:is(#screen-sessions, #screen-process-loop) .event-payload {
   margin: 0 var(--space-3) var(--space-2);
   color: var(--color-secondary-text);
   font-size: var(--font-size-secondary);
 }
-#screen-sessions .event-payload summary { cursor: pointer; }
-#screen-sessions .event-link:is(:hover, :focus-visible) {
+:is(#screen-sessions, #screen-process-loop) .event-payload summary { cursor: pointer; }
+:is(#screen-sessions, #screen-process-loop) .event-link:is(:hover, :focus-visible) {
   color: var(--color-primary);
   background: var(--color-primary-quiet);
   border-radius: var(--radius-small);
   outline-offset: -2px;
 }
-#screen-sessions .event:has(.event-link:is(:hover, :focus-visible)) { overflow: visible; }
-#screen-sessions .event > summary:hover { background: var(--color-normal-hover); }
+:is(#screen-sessions, #screen-process-loop) .event:has(.event-link:is(:hover, :focus-visible)) { overflow: visible; }
+:is(#screen-sessions, #screen-process-loop) .event > summary:hover { background: var(--color-normal-hover); }
 #screen-sessions .detail-pricing:empty { display: none; }
-#screen-sessions .kind-tool_result .event-kind {
+:is(#screen-sessions, #screen-process-loop) .kind-tool_result .event-kind {
   color: var(--color-primary);
   background: var(--color-primary-quiet);
 }
-#screen-sessions .event-link { font-size: var(--font-size-secondary); }
+:is(#screen-sessions, #screen-process-loop) .event-link { font-size: var(--font-size-secondary); }
 #screen-sessions .reading-toolbar input[type="search"] { min-inline-size: 0; }
 #screen-sessions .reading-search:has(output:not(:empty)) input[type="search"] { min-inline-size: min(100%, 11ch); }
-#screen-sessions .event { scroll-margin-block-start: calc(var(--reading-height, 0px) + var(--space-2)); }
-#screen-sessions .event-linked, #screen-sessions .event-search-match { outline: 2px solid var(--color-primary); }
-#screen-sessions .event-link { margin-inline-start: auto; flex: none; white-space: nowrap; }
-#screen-sessions .event-link-caption { display: none; }
+:is(#screen-sessions, #screen-process-loop) .event { scroll-margin-block-start: calc(var(--reading-height, 0px) + var(--space-2)); }
+:is(#screen-sessions, #screen-process-loop) .event-linked, :is(#screen-sessions, #screen-process-loop) .event-search-match { outline: 2px solid var(--color-primary); }
+:is(#screen-sessions, #screen-process-loop) .event-link { margin-inline-start: auto; flex: none; white-space: nowrap; }
+:is(#screen-sessions, #screen-process-loop) .event-link-caption { display: none; }
 @media (hover: none), (pointer: coarse) {
-  #screen-sessions .event-link.browse-icon-action {
+  :is(#screen-sessions, #screen-process-loop) .event-link.browse-icon-action {
     display: inline-flex;
     align-items: center;
     gap: var(--space-1);
     inline-size: auto;
     padding-inline: var(--space-1);
   }
-  #screen-sessions .event-link-caption { display: inline; }
+  :is(#screen-sessions, #screen-process-loop) .event-link-caption { display: inline; }
 }
 #session-search-count { font-variant-numeric: tabular-nums; }
 ::highlight(session-search) { background-color: Mark; color: MarkText; }
