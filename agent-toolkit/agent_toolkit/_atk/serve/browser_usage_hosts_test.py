@@ -82,7 +82,7 @@ async def test_usage_sections_merge_hosts_by_account_and_name_failed_hosts(
         lambda **_: {**usage_settings.read_settings(), "refresh_context": usage_settings.context_id()},
     )
     monkeypatch.setattr(usage_refresh, "read_antigravity_usage", lambda: [])
-    hosts = ("stheno", "eco@circe", "old-host", "old-empty", "down-host")
+    hosts = ("stheno", "eco@circe", "no-account", "old-host", "old-empty", "down-host")
     monkeypatch.setattr(usage_routes, "_payg_remote_hosts", lambda: hosts)
     monkeypatch.setattr(settings_routes, "_remote_hosts", lambda: hosts)
     codex = {"key": _key("codex", "codex-shared")}
@@ -99,6 +99,7 @@ async def test_usage_sections_merge_hosts_by_account_and_name_failed_hosts(
     snapshots = {
         "stheno": {"settings": {}, "usage_display": display(_key("claude", "mail-a"), 5)},
         "eco@circe": {"settings": {}, "usage_display": display(_key("claude", "mail-b"), 41)},
+        "no-account": {"settings": {}, "usage_display": display("", 30)},
         "old-host": {
             "settings": {},
             "reset_editor": {
@@ -143,7 +144,8 @@ async def test_usage_sections_merge_hosts_by_account_and_name_failed_hosts(
             [
                 "Claude（browser-test・stheno）",
                 "Claude（eco@circe）",
-                "Codex（browser-test・stheno・eco@circe）",
+                "Claude（no-account）",
+                "Codex（browser-test・stheno・eco@circe・no-account）",
                 "Antigravity",
             ]
         )
@@ -153,6 +155,11 @@ async def test_usage_sections_merge_hosts_by_account_and_name_failed_hosts(
         await expect(merged.get_by_role("progressbar", name="週 · 全体の使用率")).to_have_attribute("value", "5")
         circe = page.locator("#usage-content .metric-section").filter(has_text="Claude（eco@circe）")
         await expect(circe.get_by_role("progressbar", name="週 · 全体の使用率")).to_have_attribute("value", "41")
+        no_account = page.locator("#usage-content .metric-section").filter(has_text="Claude（no-account）")
+        await expect(no_account).to_contain_text(
+            "no-accountのClaudeのアカウントを確認できないため、他の端末とまとめていません。"
+        )
+        await expect(circe).not_to_contain_text("アカウントを確認できない")
         content = page.locator("#usage-content")
         notices = content.locator(".usage-host-notices")
         await expect(notices).to_contain_text("down-hostの利用枠を取得できません。SSH先が時間内に応答しませんでした。")

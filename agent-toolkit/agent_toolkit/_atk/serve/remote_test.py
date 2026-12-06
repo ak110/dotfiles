@@ -693,7 +693,7 @@ def _package_index(wheels: pathlib.Path) -> Generator[str]:
                         "hashes": {"sha256": hashlib.sha256(wheel.read_bytes()).hexdigest()},
                         "upload-time": "2024-01-01T00:00:00Z",
                     }
-                    for wheel in wheels.glob(f"{name.strip('/')}-*.whl")
+                    for wheel in wheels.glob(f"{name.strip('/').replace('-', '_')}-*.whl")
                 ]
                 body = json.dumps({"meta": {"api-version": "1.1"}, "name": name.strip("/"), "files": files}).encode()
                 content_type = "application/vnd.pypi.simple.v1+json"
@@ -763,10 +763,19 @@ def _remote_host_environment(home: pathlib.Path, cache: pathlib.Path, signals: p
 
 def _write_dependency_wheels(directory: pathlib.Path) -> None:
     directory.mkdir()
-    for name, version in (("watchdog", "6.0.0"), ("platformdirs", "4.0.0"), ("psutil", "7.2.2")):
+    dependencies = (
+        ("watchdog", "6.0.0", ""),
+        ("platformdirs", "4.0.0", ""),
+        ("psutil", "7.2.2", ""),
+        ("filelock", "3.30.0", ""),
+        ("markdown_it_py", "4.0.0", "Provides-Extra: linkify\n"),
+        ("pydantic", "2.0.0", ""),
+        ("pyyaml", "6.0.0", ""),
+    )
+    for name, version, extra in dependencies:
         info = f"{name}-{version}.dist-info"
         files = {
-            f"{info}/METADATA": f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n",
+            f"{info}/METADATA": f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n{extra}",
             f"{info}/WHEEL": "Wheel-Version: 1.0\nGenerator: remote_test\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
         }
         record = "".join(f"{path},sha256={_record_digest(text)},{len(text.encode())}\n" for path, text in files.items())

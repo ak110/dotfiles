@@ -189,20 +189,6 @@ async def test_session_list_omits_message_preview(screen_harness: _ScreenHarness
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_session_previous_and_next_buttons_navigate_list(screen_harness: _ScreenHarness) -> None:
-    page = screen_harness.page
-    await page.goto(screen_harness.base_url + "/sessions")
-    items = page.locator("#sessions .session-item")
-    await playwright.async_api.expect(items).to_have_count(2)
-    names = await items.all_inner_texts()
-    await items.first.click()
-    await page.locator("#sessions-next-btn").click()
-    assert await page.locator('#sessions .session-item[aria-current="true"]').inner_text() == names[1]
-    await page.locator("#sessions-prev-btn").click()
-    assert await page.locator('#sessions .session-item[aria-current="true"]').inner_text() == names[0]
-
-
-@pytest.mark.asyncio(loop_scope="session")
 async def test_session_details_open_the_initial_work_but_not_empty_developer_or_followup(
     screen_harness: _ScreenHarness,
 ) -> None:
@@ -321,7 +307,8 @@ async def test_session_screen_lists_and_renders_both_engines(screen_harness: _Sc
     assert not await developer.evaluate("element => element.open")
     assert not await compacted.evaluate("element => element.open")
     assert await harness.page.locator("#detail-title").inner_text() == "Codex"
-    await playwright.async_api.expect(harness.page.locator("#session-context")).to_contain_text("browser-test")
+    # ホストと開始時刻は左ペインの一覧が示すため、記録の詳細では繰り返さない。 pyfltr: allow-comment
+    await playwright.async_api.expect(harness.page.locator("#session-context")).to_have_text("/home/aki/other")
     shell_summary = harness.page.locator("#detail .kind-tool_call", has_text="shell").locator("summary")
     assert "pwd" in await shell_summary.inner_text()
     broken_summary = harness.page.locator("#detail .kind-tool_call", has_text="broken").locator("summary")
@@ -391,7 +378,6 @@ async def test_session_screen_lists_and_renders_both_engines(screen_harness: _Sc
     assert any("Bash" in summary and "ls" in summary and "pwd" not in summary for summary in tool_summaries)
     assert any("Read" in summary and "/tmp/input.md" in summary for summary in tool_summaries)
     assert any("Search" in summary and "needle" in summary for summary in tool_summaries)
-    await harness.page.get_by_text("記録の詳細", exact=True).click()
     await playwright.async_api.expect(harness.page.locator("#session-record-facts")).to_contain_text("入力 12")
 
     assert "解析できない行が1件あります" in detail_text
@@ -484,7 +470,7 @@ async def test_session_details_open_utterances_before_secondary_events(screen_ha
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_session_search_scope_follows_focus_and_metadata_can_be_opened(screen_harness: _ScreenHarness) -> None:
+async def test_session_search_scope_follows_focus_and_metadata_is_shown(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
     await page.goto(screen_harness.base_url + "/sessions")
     expect = playwright.async_api.expect
@@ -502,11 +488,33 @@ async def test_session_search_scope_follows_focus_and_metadata_can_be_opened(scr
 
     await page.locator('#sessions .session-item[data-engine="claude"]').click()
     await expect(page.locator("#detail > .event").first).to_be_visible()
-    await expect(page.locator("#session-context")).to_be_hidden()
-    metadata = page.locator("#session-record-meta > summary")
-    await metadata.focus()
-    await page.keyboard.press("Enter")
     await expect(page.locator("#session-context")).to_be_visible()
+    await expect(page.locator("#session-reading").get_by_label("記録内検索")).to_be_visible()
+    # pyfltr: allow-comment 一覧と並べる幅では一覧の行と重ねないため、ホストと開始時刻を詳細に出さない。
+    await expect(page.locator("#session-origin")).to_be_hidden()
+    before = await page.locator("#session-context").evaluate("element => getComputedStyle(element, '::before').content")
+    assert before == "none"
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_narrow_detail_shows_host_and_start_without_disclosure(screen_harness: _ScreenHarness) -> None:
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    await page.set_viewport_size({"width": 390, "height": 800})
+    try:
+        await page.goto(screen_harness.base_url + "/sessions")
+        item = page.locator('#sessions .session-item[data-engine="claude"]').first
+        host = await item.get_attribute("data-host")
+        await item.click()
+        await expect(page.locator("#sessions-sidebar")).to_be_hidden()
+        origin = page.locator("#session-origin")
+        await expect(origin).to_be_visible()
+        await expect(origin).to_contain_text("開始 ")
+        if host:
+            await expect(origin).to_contain_text(host)
+        await expect(page.locator("#session-record-meta details")).to_have_count(0)
+    finally:
+        await page.set_viewport_size({"width": 1280, "height": 800})
 
 
 @pytest.mark.asyncio(loop_scope="session")

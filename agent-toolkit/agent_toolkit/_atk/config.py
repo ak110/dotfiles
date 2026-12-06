@@ -439,7 +439,8 @@ def settings_snapshot(home: pathlib.Path) -> dict[str, Any]:
         "temporary": {"values": temporary, "until": state.get("until")},
         "repositories": json.loads(repositories) if isinstance(repositories, str) else {},
         "payg_budget": {
-            engine: payg_budget_status(engine, include_usage_when_disabled=True).to_json() for engine in ("claude", "codex")
+            engine: payg_budget_status(engine, include_usage_when_disabled=True, include_peers=False).to_json()
+            for engine in ("claude", "codex")
         },
         "provider_warnings": codex_provider_check.provider_warnings(
             {

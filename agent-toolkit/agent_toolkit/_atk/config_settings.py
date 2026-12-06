@@ -145,6 +145,7 @@ ARRAY_KEYS = SERVE_HOSTS_KEYS
 PROVIDER_KEYS = frozenset({"codex_payg_provider", "codex_explicit_credits_provider"})
 
 PAYG_BUDGET_KEYS = frozenset(payg_budget.budget_setting_key(engine) for engine in payg_budget.ENGINES)
+PAYG_ACCOUNT_KEYS = frozenset(payg_budget.account_setting_key(engine) for engine in payg_budget.ENGINES)
 
 SHARED_SETTINGS_FILENAME = "atk-config.json"
 SHARED_SETTINGS_MIGRATION_MESSAGE = "chore: migrate shared agent settings"
@@ -170,6 +171,8 @@ MUTABLE_KEY_DEFAULTS = {
     "claude_credits_env": "",
     "claude_payg_env": "",
     "claude_payg_weekly_budget_usd": "0",
+    "claude_payg_account": "",
+    "codex_payg_account": "",
     "claude_worker_quota_guard": "true",
     "claude_code_mode": "true",
     "weekly_research_x_env": "",
@@ -208,6 +211,8 @@ HOST_SETTING_REASONS = {
     "codex_explicit_credits_provider": "端末ごとの専用providerとAPIクレジット契約に結び付くため",
     "claude_payg_weekly_budget_usd": "従量課金の契約と支出の上限が端末のアカウントに結び付くため",
     "codex_payg_weekly_budget_usd": "従量課金の契約と支出の上限が端末のアカウントに結び付くため",
+    "claude_payg_account": "端末ごとに従量課金で使うアカウントが異なるため",
+    "codex_payg_account": "端末ごとに従量課金で使うアカウントが異なるため",
     "claude_worker_quota_guard": "端末のアカウントごとにClaudeのリセット権を使う週だけ保護を切にできるようにするため",
 }
 
@@ -430,6 +435,12 @@ _SETTING_DESCRIPTIONS = {
     "codex_explicit_credits_provider": "Codexの--creditsでのみ使用する専用API provider ID",
     "claude_payg_weekly_budget_usd": "Claudeの従量課金APIの週次上限（USD。0で禁止、unlimitedで無制限）",
     "codex_payg_weekly_budget_usd": "Codexの従量課金APIの週次上限（USD。0で禁止、unlimitedで無制限）",
+    "claude_payg_account": (
+        "Claudeの従量課金のアカウント名。remote_hostsの端末と同じ名前にすると、その端末との使用額の合計を各端末の週次上限の最小値で判定する"
+    ),
+    "codex_payg_account": (
+        "Codexの従量課金のアカウント名。remote_hostsの端末と同じ名前にすると、その端末との使用額の合計を各端末の週次上限の最小値で判定する"
+    ),
     "claude_worker_quota_guard": "Claudeの週次枠が見込み90%超のペースの時に新規Claudeサブスク委譲を止めるか",
     "claude_code_mode": "対話Claude CodeでCode Modeを有効にするか",
     "claude_usage_limit_wait": "Claudeの利用上限に達した場合に回復を待つ範囲",
@@ -463,6 +474,8 @@ def setting_format(key: str) -> str:
         return f"{standard}{opencode}。候補はASCIIカンマ区切り。effortを省略するとmedium"
     if key in PAYG_BUDGET_KEYS:
         return "0以上の数値（USD。0で従量課金禁止）、またはunlimited"
+    if key in PAYG_ACCOUNT_KEYS:
+        return f"{payg_budget.ACCOUNT_NAME_MAX_LENGTH}文字以内の名前（空文字列でこの端末だけの枠）"
     if key in PROVIDER_KEYS:
         return "config.tomlのprovider ID 1つ、または空文字列"
     if key in ARRAY_KEYS:
@@ -502,6 +515,8 @@ def validate_mutable_setting(key: str, value: str) -> None:
             raise ValueError(f"受理可能値: {setting_format(key)}")
     elif key in PAYG_BUDGET_KEYS:
         payg_budget.parse_budget(value)
+    elif key in PAYG_ACCOUNT_KEYS:
+        payg_budget.parse_account(value)
     elif key in PROVIDER_KEYS:
         if any(char.isspace() or char == "," for char in value):
             raise ValueError("config.tomlのprovider ID 1つ（空白とカンマを含まない）、または空文字列で指定する")
@@ -692,4 +707,6 @@ def normalize_setting(key: str, value: str) -> str:
         return json.dumps(config_repositories.parse_local(value), ensure_ascii=False)
     if key in PAYG_BUDGET_KEYS:
         return payg_budget.normalize_budget(value)
+    if key in PAYG_ACCOUNT_KEYS:
+        return payg_budget.parse_account(value)
     return value

@@ -309,6 +309,9 @@ def _uv_run_python(python: str, *, offline: bool) -> list[str]:
     `_attempts`の次の試行でバージョンを選び直させる。
     `watchdog`は常駐モードの変更監視に、`platformdirs`は状態ディレクトリの解決
     （計画ファイル画面の作成日時の索引と、セッション画面が読むagents_serverの登録簿）に使う。
+    `psutil`・`filelock`・`markdown-it-py`・`pydantic`・`pyyaml`は、エージェント画面の一覧（`agents-list`）が
+    読み込むagents_serverの登録簿と状態の解釈に使う。
+    pyfltr: allow-comment
     """
     return [
         "uv",
@@ -326,6 +329,14 @@ def _uv_run_python(python: str, *, offline: bool) -> list[str]:
         '"platformdirs>=4.0"',
         "--with",
         '"psutil>=7.2"',
+        "--with",
+        '"filelock>=3.30"',
+        "--with",
+        '"markdown-it-py[linkify]>=4.0.0"',
+        "--with",
+        '"pydantic>=2"',
+        "--with",
+        '"pyyaml"',
         "python",
         "-B",
     ]

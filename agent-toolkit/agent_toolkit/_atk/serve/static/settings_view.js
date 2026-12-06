@@ -54,7 +54,7 @@ function groupId(key) {
   return key.startsWith("weekly_") || key === "session_review_auto_start" ? "automation" :
     key.endsWith("_model") || key === "codex_fast_mode" || key === "agents_concurrency" ? "models" :
     (key.startsWith("serve_") || key === "remote_hosts") ? "serve" :
-    /usage|reset|quota_guard/.test(key) ? "usage" :
+    /usage|reset|quota_guard|_payg_account$/.test(key) ? "usage" :
     /provider|_env(?:_file)?$/.test(key) ? "connections" : "other";
 }
 
@@ -766,7 +766,6 @@ export function createSettingsView({content, navigation, actions}) {
       Object.keys(values).every(key => local.settings[key] && !local.settings[key].read_only && !local.settings[key].error));
     if (!engineOrderBlock) {
       engineOrderBlock = element("div", "", "settings-engine-orders");
-      sections.get("models").append(engineOrderBlock);
       const item = element("details", "", "settings-row settings-engine-order");
       item.dataset.engineOrder = "";
       const summary = element("summary");
@@ -791,6 +790,13 @@ export function createSettingsView({content, navigation, actions}) {
       rowBody.append(field, engineOrderChanges, output);
       item.append(summary, rowBody);
       engineOrderBlock.append(item);
+    }
+    // engine-orderは*_modelの並びを切り替える設定のため、最後の*_modelの直後に置き、別系統の設定と分ける。 pyfltr: allow-comment
+    const models = sections.get("models");
+    const lastModel = [...models.querySelectorAll(":scope > [data-setting$='_model']")].at(-1);
+    if (lastModel ? lastModel.nextElementSibling !== engineOrderBlock : engineOrderBlock.parentElement !== models) {
+      if (lastModel) lastModel.after(engineOrderBlock);
+      else models.append(engineOrderBlock);
     }
     const options = ["", ...orders.map(([name]) => name)];
     const active = engineOrderSelect.value;

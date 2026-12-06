@@ -383,10 +383,6 @@
           </div>
           <div class="detail-toolbar" role="group" aria-label="記録の操作">
             <button id="plans-menu-btn" class="button-secondary browse-list-return" type="button" aria-controls="plans-sidebar">一覧へ</button>
-            <span class="detail-navigation" role="group" aria-label="前後の処理対象WI一覧">
-              <button id="prev-btn" class="button-secondary browse-icon-action nav-btn" type="button" aria-label="前のファイル" data-tooltip="前のファイル" disabled><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-left"></use></svg></button>
-              <button id="next-btn" class="button-secondary browse-icon-action nav-btn" type="button" aria-label="次のファイル" data-tooltip="次のファイル" disabled><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-right"></use></svg></button>
-            </span>
             <button id="copy-btn" class="button-secondary browse-icon-action" type="button" aria-label="本文をコピー" data-tooltip="本文をコピー" disabled><svg class="app-icon" aria-hidden="true"><use href="#icon-copy"></use></svg></button>
             <button id="copy-path-btn" class="button-secondary browse-icon-action" type="button" aria-label="ファイルのパスをコピー" data-tooltip="ファイルのパスをコピー" disabled><svg class="app-icon" aria-hidden="true"><use href="#icon-link"></use></svg></button>
             <span id="plan-copy-status" class="secondary-text" role="status"></span>
@@ -477,46 +473,35 @@
       </aside>
       <main class="browse-detail" aria-labelledby="detail-title">
         <div class="reading-column browse-masthead">
-          <h2 id="detail-title" tabindex="-1">セッションを選ぶ</h2>
+          <div class="session-heading">
+            <h2 id="detail-title" tabindex="-1">セッションを選ぶ</h2>
+            <p id="session-record-meta" class="session-detail-meta secondary-text" hidden><span id="session-origin"></span><span id="session-context"></span><span id="session-record-facts"></span><span id="detail-usage"></span></p>
+          </div>
           <div class="detail-toolbar" role="group" aria-label="記録の操作">
             <button id="sessions-menu-btn" class="button-secondary browse-list-return" type="button" aria-controls="sessions-sidebar">セッション一覧へ</button>
-            <span class="detail-navigation" role="group" aria-label="前後のセッション">
-              <button id="sessions-prev-btn" class="button-secondary browse-icon-action nav-btn" type="button" aria-label="前のセッション" data-tooltip="前のセッション" disabled><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-left"></use></svg></button>
-              <button id="sessions-next-btn" class="button-secondary browse-icon-action nav-btn" type="button" aria-label="次のセッション" data-tooltip="次のセッション" disabled><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-right"></use></svg></button>
-            </span>
           </div>
         </div>
         <div id="session-reading" class="reading-column reading-toolbar" hidden>
-          <div class="reading-options">
-            <label class="reading-filter"><input id="session-conversation" type="checkbox"> 会話だけ表示</label>
-          </div>
-          <details id="session-reading-tools">
-            <summary>記録内検索と発話移動</summary>
-            <div class="reading-tools">
-              <div class="reading-search" role="group" aria-label="検索と一致箇所">
-                <label for="session-search" class="visually-hidden">記録内検索</label>
-                <input id="session-search" type="search" name="session-record-search" placeholder="記録内検索">
-                <span class="reading-matches">
-                  <output id="session-search-count" aria-live="polite"></output>
-                  <button id="session-search-prev" class="button-secondary browse-icon-action" type="button" aria-label="前の一致" data-tooltip="前の一致"><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-left"></use></svg></button>
-                  <button id="session-search-next" class="button-secondary browse-icon-action" type="button" aria-label="次の一致" data-tooltip="次の一致"><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-right"></use></svg></button>
-                </span>
-              </div>
-              <div class="reading-navigation" role="group" aria-labelledby="session-user-navigation-label">
-                <span id="session-user-navigation-label" class="visually-hidden">ユーザー発話</span>
-                <button id="session-user-prev" class="button-secondary browse-icon-action" type="button" aria-label="前のユーザー発話" data-tooltip="前のユーザー発話"><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-left"></use></svg></button>
-                <button id="session-user-next" class="button-secondary browse-icon-action" type="button" aria-label="次のユーザー発話" data-tooltip="次のユーザー発話"><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-right"></use></svg></button>
-              </div>
+          <div class="reading-tools">
+            <div class="reading-search" role="group" aria-label="検索と一致箇所">
+              <label for="session-search" class="visually-hidden">記録内検索</label>
+              <input id="session-search" type="search" name="session-record-search" placeholder="記録内検索">
+              <span class="reading-matches">
+                <output id="session-search-count" aria-live="polite"></output>
+                <button id="session-search-prev" class="button-secondary browse-icon-action" type="button" aria-label="前の一致" data-tooltip="前の一致"><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-left"></use></svg></button>
+                <button id="session-search-next" class="button-secondary browse-icon-action" type="button" aria-label="次の一致" data-tooltip="次の一致"><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-right"></use></svg></button>
+              </span>
             </div>
-          </details>
+            <div class="reading-navigation" role="group" aria-labelledby="session-user-navigation-label">
+              <span id="session-user-navigation-label" class="visually-hidden">ユーザー発話</span>
+              <button id="session-user-prev" class="button-secondary browse-icon-action" type="button" aria-label="前のユーザー発話" data-tooltip="前のユーザー発話"><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-left"></use></svg></button>
+              <button id="session-user-next" class="button-secondary browse-icon-action" type="button" aria-label="次のユーザー発話" data-tooltip="次のユーザー発話"><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-right"></use></svg></button>
+            </div>
+            <div class="reading-options">
+              <label class="reading-filter"><input id="session-conversation" type="checkbox"> 会話だけ表示</label>
+            </div>
+          </div>
         </div>
-        <details id="session-record-meta" class="reading-column record-context" hidden>
-          <summary>記録の詳細</summary>
-          <p id="session-context" class="secondary-text"></p>
-          <p id="detail-usage" class="secondary-text"></p>
-          <div id="session-record-facts" class="session-detail-meta secondary-text"></div>
-          <div class="detail-pricing secondary-text"></div>
-        </details>
         <p id="session-detail-selection-status" class="reading-column" role="status" tabindex="-1"></p>
         <article id="detail" class="reading-column markdown-body"></article>
       </main>
@@ -603,7 +588,6 @@
         <section id="usage-payg" aria-labelledby="usage-payg-heading">
           <h3 id="usage-payg-heading" class="section-heading">従量課金</h3>
           <p id="usage-payg-week" class="secondary-text"></p>
-          <h4 id="usage-payg-local-host" class="section-heading"></h4>
           <p id="usage-payg-budget-status" class="secondary-text" role="status"></p>
           <div class="metric-columns">
             <section class="metric-section" data-payg-engine="claude" aria-labelledby="usage-payg-claude">
@@ -612,7 +596,7 @@
                 <button class="button-secondary" type="button" data-payg-edit="claude" aria-haspopup="dialog" aria-label="Claudeの週予算を変更">週予算を変更</button>
               </header>
               <p class="secondary-text payg-save-status" role="status"></p>
-              <dl class="metric-details"></dl>
+              <div class="payg-host-rows"></div>
             </section>
             <section class="metric-section" data-payg-engine="codex" aria-labelledby="usage-payg-codex">
               <header class="metric-provider">
@@ -620,7 +604,7 @@
                 <button class="button-secondary" type="button" data-payg-edit="codex" aria-haspopup="dialog" aria-label="Codexの週予算を変更">週予算を変更</button>
               </header>
               <p class="secondary-text payg-save-status" role="status"></p>
-              <dl class="metric-details"></dl>
+              <div class="payg-host-rows"></div>
             </section>
           </div>
           <p id="usage-payg-remote-host-status" class="secondary-text" role="status"></p>

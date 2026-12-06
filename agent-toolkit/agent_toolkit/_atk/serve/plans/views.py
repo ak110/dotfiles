@@ -6,12 +6,10 @@ URLと処理の対応付けは`_atk/serve/app.py`が行い、本モジュール�
 from __future__ import annotations
 
 import asyncio
-import collections
 import dataclasses
 import hashlib
 import html as html_lib
 import pathlib
-import re
 import socket
 import threading
 import typing
@@ -301,64 +299,37 @@ async def resolve_source_id(context: PlansContext, host: str, source_id: str, re
     return ""
 
 
-_REVIEW_PATH_HINT_CHARS = 12
+def _review_row_html(values: dict[str, str]) -> str:
+    """レビュー指摘管理表の1行を、箇所・指摘内容・対応の3列で返す。
 
-
-def _review_location(value: str) -> tuple[str, str] | None:
-    _, separator, name = value.replace("\\", "/").rpartition("/")
-    if not separator or not name:
-        return None
-    match = re.fullmatch(r"(.+?)(:\d+(?::\d+)?(?:[-–]\d+)?)", name)
-    return (value.removesuffix(match[2]), match[2]) if match else (value, "")
-
-
-def _compact_review_path(path: str, shared: int) -> str:
-    name = path.rsplit("/", 1)[-1]
-    if shared < len(name) <= _REVIEW_PATH_HINT_CHARS:
-        return "…/" + name
-    split = len(path) - shared
-    if not split:
-        return path
-    if path[split - 1].isalnum():
-        token_tail = re.split(r"[\W_]", path[split:], maxsplit=1)[0]
-        split += min(len(token_tail), _REVIEW_PATH_HINT_CHARS // 2)
-    fragment = path[:split].rstrip("/").rsplit("/", 1)[-1][-_REVIEW_PATH_HINT_CHARS:]
-    if split <= len(path) - len(name):
-        return f"…/{fragment}/…/{name[-_REVIEW_PATH_HINT_CHARS:]}"
-    extension = pathlib.PurePosixPath(name).suffix
-    if split == len(path):
-        return "…/" + fragment
-    marker = "" if path[split:] == extension else "…"
-    return f"…/{fragment}{marker}{extension}"
-
-
-def _review_location_labels(values: typing.Iterable[str]) -> dict[str, tuple[str, str]]:
-    locations = {value: parts for value in values if (parts := _review_location(value)) is not None}
-    paths = {path: path.replace("\\", "/")[::-1] for path, _ in locations.values()}
-    reversed_paths = sorted(set(paths.values()))
-    shared_lengths = dict.fromkeys(reversed_paths, 0)
-    # 逆順に並べると、最も長く語尾が一致する候補は前後に限られる。  pyfltr: allow-comment
-    for left, right in zip(reversed_paths, reversed_paths[1:], strict=False):
-        shared = next((i for i, (a, b) in enumerate(zip(left, right, strict=False)) if a != b), min(len(left), len(right)))
-        shared_lengths[left] = max(shared_lengths[left], shared)
-        shared_lengths[right] = max(shared_lengths[right], shared)
-
-    hints = {path: _compact_review_path(reverse[::-1], shared_lengths[reverse]) for path, reverse in paths.items()}
-    counts = collections.Counter(hints.values())
-    # 元パスと衝突する候補も除く。省略を解除した行との間に新しい重複を作らないため。  pyfltr: allow-comment
-    labels = {path: hint if counts[hint] == 1 and (hint == path or hint not in paths) else path for path, hint in hints.items()}
-    return {value: (labels[path], line) for value, (path, line) in locations.items()}
-
-
-def _review_cell(value: str, location: tuple[str, str] | None) -> str:
-    escaped = html_lib.escape(value)
-    if location is None:
-        return f"<td>{escaped}</td>"
-    hint, line = map(html_lib.escape, location)
+    ラウンド・系統・指摘レベルは短い値のため、箇所の下へ1行にまとめる。
+    対応内容と対応不要理由は同時に持てないため、同じ列に置き、対応不要理由には見出しを付ける。
+    pyfltr: allow-comment
+    """
+    escape = html_lib.escape
+    meta = " · ".join(
+        part
+        for part in (
+            f"ラウンド{values['round']}" if values["round"] else "",
+            values["track"],
+            values["level"],
+        )
+        if part
+    )
+    responses = [f'<div class="review-response-text">{escape(values["response"])}</div>'] if values["response"] else []
+    if values["no-response-reason"]:
+        responses.append(
+            '<div class="review-response-text"><span class="review-no-response">対応不要</span> '
+            f"{escape(values['no-response-reason'])}</div>"
+        )
+    response = "".join(responses) or '<span class="review-unanswered">未対応</span>'
     return (
-        '<td><details class="review-path"><summary>'
-        f'<span class="review-path-name">{hint}</span>{line}</summary>'
-        f"<div>{escaped}</div></details></td>"
+        "<tr>"
+        f'<td><div class="review-location-text">{escape(values["location"])}</div>'
+        f'<div class="review-meta">{escape(meta)}</div></td>'
+        f"<td>{escape(values['issue'])}</td>"
+        f"<td>{response}</td>"
+        "</tr>"
     )
 
 
@@ -368,18 +339,9 @@ def review_table_html(text: str) -> str:
     except ValueError:
         return f"<pre>{html_lib.escape(text)}</pre>\n"
 
-    order = ("issue", "response", "location", "level", "round", "track", "no-response-reason")
-    indices = [_review_table_format.COLUMNS.index(name) for name in order]
-    columns = "".join(f'<col class="review-{name}">' for name in order)
-    head = "".join(f'<th scope="col">{html_lib.escape(_review_table_format.COLUMN_LABELS[i])}</th>' for i in indices)
-    location_index = _review_table_format.COLUMNS.index("location")
-    labels = _review_location_labels(row[location_index] for row in rows)
-    body = "".join(
-        "<tr>"
-        + "".join(_review_cell(row[index], labels.get(row[index]) if index == location_index else None) for index in indices)
-        + "</tr>"
-        for row in rows
-    )
+    columns = "".join(f'<col class="review-{name}">' for name in ("location", "issue", "response"))
+    head = "".join(f'<th scope="col">{label}</th>' for label in ("箇所", "指摘内容", "対応"))
+    body = "".join(_review_row_html(dict(zip(_review_table_format.COLUMNS, row, strict=True))) for row in rows)
     return (
         f'<table class="review-table">\n<colgroup>{columns}</colgroup>\n'
         f"<thead><tr>{head}</tr></thead>\n<tbody>{body}</tbody>\n</table>\n"

@@ -493,6 +493,7 @@ function render(payload, reportFailure = lastReportFailure) {
           section.append(element("p", `${hostName(member.host)}の利用枠を取得できません。${failure ?? ""}`, "secondary-text"));
         }
       }
+
       if (engine === "claude" && own && payload.claude_quota_guard?.blocked) {
         const choices = validRights(members, now).length ?
           "リセットを待つか、リセット権を使うか、設定のclaude_worker_quota_guardで解除してください。" :
@@ -557,6 +558,12 @@ function render(payload, reportFailure = lastReportFailure) {
         }
       }
       if (recovery.childElementCount > 1) section.append(recovery);
+      // pyfltr: allow-comment アカウントを確認できない端末は同じアカウントの端末とまとめられないため、別に示す理由を添える。
+      if (section.childElementCount > 1 && !members[0].usage.accounts?.[engine]?.key &&
+          entries.filter(entry => entry.usage).length > 1) {
+        section.append(element("p", `${hosts.join("・")}の${name}のアカウントを確認できないため、他の端末とまとめていません。` +
+          "アカウントの確認に失敗している場合は、その端末で利用枠を再取得してください。", "secondary-text"));
+      }
       if (section.childElementCount > 1) body.append(section);
     }
   }

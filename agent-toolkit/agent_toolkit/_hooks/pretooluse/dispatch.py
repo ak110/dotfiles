@@ -171,7 +171,14 @@ lazy from agent_toolkit._hooks.pretooluse.warning_context import (
 lazy from agent_toolkit._hooks.response_language_advisor import deferred_language_notice
 
 _PROTECTED_POLICY_KEYS = frozenset(
-    {"claude_payg_weekly_budget_usd", "codex_payg_weekly_budget_usd", "claude_code_mode", "claude_worker_quota_guard"}
+    {
+        "claude_payg_weekly_budget_usd",
+        "codex_payg_weekly_budget_usd",
+        "claude_payg_account",
+        "codex_payg_account",
+        "claude_code_mode",
+        "claude_worker_quota_guard",
+    }
 )
 _SEARCH_TOOL_NAMES: frozenset[str] = frozenset({"Grep", "Glob"})
 _MAIN_ONLY_MCP_TOOLS = frozenset(
