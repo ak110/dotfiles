@@ -28,7 +28,7 @@ process-loopの統括はユーザーと会話せず、ユーザーの指示は�
 ## 判断基準
 
 1. `atk wi process-loop status`で監督の稼働、今の統括の会話ID、記録の所在を読む。
-2. ユーザーが挙げた事象を、統括の発話（`atk agents logs <統括の会話ID>`、歴代の統括は記録の`orchestrators.jsonl`）、担当の会話の記録、WI（`atk wi show`）、Gitで突き合わせる。
+2. ユーザーが挙げた事象を、統括の発話（`atk agents logs <統括の会話ID>`、歴代の統括は記録の`state.json`の`orchestrators`）、担当の会話の記録、WI（`atk wi show`）、Gitで突き合わせる。
    事実と推測を分け、事実には記録の所在を添えて示す。
 3. 原因に合う最小の依頼（止まったレーンの再開、優先区分の変更、選定の一時停止など）を提案し、合意を得たら`tell`で統括へ伝えて応答を確かめる。
 4. 原因が監督・統括の指示や配布物の不具合なら、再現の条件と記録の所在を添えてAWIを起草する（`agent-toolkit:draft-wi`）。
