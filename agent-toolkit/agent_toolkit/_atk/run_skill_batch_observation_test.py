@@ -268,7 +268,6 @@ def test_stop_report_evidence_distinguishes_same_second_attempts(tmp_path, monke
 
 @pytest.mark.parametrize(("is_error", "expected"), [(False, "実施を確認"), (True, "明確な未達")])
 def test_claude_skill_invocation_is_body_delivery_evidence(tmp_path, is_error, expected):
-    """Claude CodeのSkillの起動は、スキル本文を読んだ証拠として扱う。"""
     log = tmp_path / _LOG
     _append(
         log,

@@ -223,10 +223,12 @@ def _evidence(
                     found[item] = "unknown"
             continue
         delegated |= tool in {"Agent", "Task", "外部ツール", "functions.exec"} or "agents_server" in tool
-        # Claude Codeはスキル本文をSkillの起動で届けるため、起動の成否を本文の配送の証拠にする。
-        if tool == "Skill" and isinstance(skill := arguments.get("skill"), str):
-            if (item := f"{skill.rpartition(':')[2]}/SKILL.md") in names.values():
-                remember(item, status)
+        if (
+            tool == "Skill"
+            and isinstance(skill := arguments.get("skill"), str)
+            and (item := f"{skill.rpartition(':')[2]}/SKILL.md") in names.values()
+        ):
+            remember(item, status)
         matched = full_reads.full_reads(tool, arguments, result, cwd, names.__contains__)
         for path in matched:
             remember(names[path], "success")

@@ -240,7 +240,11 @@ async def test_send_message_terminal_session_returns_previous_result_without_int
 @pytest.mark.parametrize("engine", ["codex", "claude"])
 @pytest.mark.parametrize(
     ("label", "expected"),
-    [("pr-body-review", "レビューイーの採否と修正"), ("lane-01-reader-fit-review", "reader-fit-review.parent.md"), ("explore-pyfltr", None)],
+    [
+        ("pr-body-review", "レビューイーの採否と修正"),
+        ("lane-01-reader-fit-review", "reader-fit-review.parent.md"),
+        ("explore-pyfltr", None),
+    ],
 )
 async def test_send_message_previous_result_guides_review_findings(
     engine: str, label: str, expected: str | None, tmp_path: pathlib.Path

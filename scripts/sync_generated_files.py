@@ -25,7 +25,6 @@ QUALITY_TARGETS = (
     ("agent-toolkit/skills/delegate/roles/similar-review.subagent.md", "similar-scope", "同じ仕組みの他の箇所", 2),
 )
 QUALITY_SKILL = "agent-basics/skills/quality-principles/SKILL.md"
-# 委譲先は起動元のスキル本文を受け取らないため、役割が適用する節だけを生成で届ける。
 QUALITY_SOURCES = {
     "result": QUALITY_SKILL,
     "principles": QUALITY_SKILL,
@@ -175,7 +174,6 @@ def quality_source_path(key: str) -> str:
 
 
 def quality_marker(key: str) -> str:
-    """生成境界の名前に生成元のスキル名を使う。"""
     return Path(quality_source_path(key)).parent.name
 
 

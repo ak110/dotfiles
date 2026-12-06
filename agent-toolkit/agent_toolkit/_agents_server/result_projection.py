@@ -35,7 +35,6 @@ READER_FIT_REVIEW_RESULT_NEXT_ACTION = (
 )
 
 _REVIEW_STANDARDS_DOCUMENT = "agent-basics:review-standards/SKILL.md"
-# 移設前の結果に保存された読込要件を受領案内として扱うため、旧資料も集合に残す。
 _REVIEWEE_DOCUMENT = "agent-basics:review-standards/references/reviewee.md"
 _READER_FIT_RECEIPT_DOCUMENT = "agent-toolkit:delegate/roles/reader-fit-review.parent.md#「受領」"
 _REVIEW_RECEIPT_DOCUMENTS = frozenset((_REVIEW_STANDARDS_DOCUMENT, _REVIEWEE_DOCUMENT, _READER_FIT_RECEIPT_DOCUMENT))

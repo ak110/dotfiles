@@ -589,7 +589,11 @@ def test_wait_groups_only_current_ready_lanes_for_one_destination(
 
 @pytest.mark.parametrize(
     ("label", "expected"),
-    [("exec-review", "レビューイーの採否と修正"), ("lane-reader-fit-review", "reader-fit-review.parent.md"), ("lane-exec", None)],
+    [
+        ("exec-review", "レビューイーの採否と修正"),
+        ("lane-reader-fit-review", "reader-fit-review.parent.md"),
+        ("lane-exec", None),
+    ],
 )
 def test_agents_wait_adds_review_receipt_to_review_session_notice(
     wait_environment: pathlib.Path,

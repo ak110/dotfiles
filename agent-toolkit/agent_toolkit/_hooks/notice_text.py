@@ -26,8 +26,7 @@ PROGRESS_SELF_CHECK_DELEGATED = (
     "取得済みの完成条件の根拠と残工程を照合してください。委譲元の判断が必要な差は直上へ通知してください。"
 )
 PROGRESS_SELF_CHECK_RECORDS = (
-    "`agent-toolkit:report-to-user/SKILL.md`「進捗点検」で、"
-    "繰り返し読む作業記録の重複を確かめてください。"
+    "`agent-toolkit:report-to-user/SKILL.md`「進捗点検」で、繰り返し読む作業記録の重複を確かめてください。"
 )
 TRUNCATED_OUTPUT_GUIDANCE = (
     "この出力は省略された。状態を変えるコマンドは再実行せず、保存された出力か照会のコマンドで結果を確かめてください。"
@@ -62,8 +61,7 @@ VERIFICATION_NOTICE_BODY = (
     "「割り込み・訂正・中止」に従い、現物との比較の要否を判定してください。"
 )
 _UNDERSTAND_UTTERANCE_BODY = (
-    "調査より先に「発話の理解」を伝えてください。"
-    "送達は`agent-toolkit:confirm-with-user`「手段の選択」に従ってください。"
+    "調査より先に「発話の理解」を伝えてください。送達は`agent-toolkit:confirm-with-user`「手段の選択」に従ってください。"
 )
 UNDERSTAND_UTTERANCE = NoticeText(_UNDERSTAND_UTTERANCE_BODY)
 # 自由記述の検証の要否は発話の文面から選別せず、受領側が現物と比べて決める。  pyfltr: allow-comment
@@ -139,9 +137,7 @@ _HOOK_OUTPUT_REFERENCE_BODY = (
     HOOK_OUTPUT_OVER_LIMIT_BODY + "退避した本文: `{path}`。必要な通知を読むにはこのファイルを開いてください。"
 )
 _UWI_ANSWERED_REPOSITORY_BODY = "リポジトリ{target_repo}に新たに回答されたUWIがある: {filenames}。"
-_UWI_ANSWERED_NOTICE = (
-    "{found}`agent-toolkit:manage-wi/SKILL.md`「回答後の状態遷移」に従って反映してください。"
-)
+_UWI_ANSWERED_NOTICE = "{found}`agent-toolkit:manage-wi/SKILL.md`「回答後の状態遷移」に従って反映してください。"
 USER_OUTPUT_MAIN_ONLY = NoticeText(
     "メイン専用ツールのため実行していない。表示・圧縮・反映の成功として扱わない。",
     "結果本文を委譲元へ最終応答で返してください。",
@@ -476,8 +472,7 @@ ASSEMBLY: dict[str, str] = {
     "GIT_AUTOSQUASH_AMBIGUOUS_ACTION": "`amend/reword`の`fixup`を作らず`autosquash`を中止してください。",
     "GIT_AUTOSQUASH_AMBIGUOUS_ACTION_2": "`{flag}`を外し、`git commit -m '{value}! {oid}'` で作り直してください。",
     "GIT_AUTOSQUASH_AMBIGUOUS_BODY": "未公開の履歴に同じ件名のコミットがあり、`autosquash`の統合先を一意に決められない。",
-    "GIT_AUTOSQUASH_AMBIGUOUS_FIX": " `agent-toolkit:commit-changes/SKILL.md`「fixupの実行上の制約」を参"
-    "照してください。",
+    "GIT_AUTOSQUASH_AMBIGUOUS_FIX": " `agent-toolkit:commit-changes/SKILL.md`「fixupの実行上の制約」を参照してください。",
     "GIT_MULTIPLE_REVISIONS_BODY": "`git rev-parse`の単一リビジョン検証へ{revisions_count}つのリビジョン（{revisions}）を渡し"
     "ている。`--short`または`--verify`は1回に1つのリビジョンだけを受理し、複数指定は失敗する。`--quiet`によって診断と終了コー"
     "ドが変わるため、終了コード128とは限らない。",

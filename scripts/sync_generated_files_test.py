@@ -230,7 +230,8 @@ def test_quality_source_updates_every_delivery_target(tmp_path: Path) -> None:
     for path, keys in targets.items():
         path.parent.mkdir(parents=True, exist_ok=True)
         blocks = "\n".join(
-            f"<!-- {subject.quality_marker(key)}:{key}:start -->\n旧本文。\n<!-- {subject.quality_marker(key)}:{key}:end -->" for key in keys
+            f"<!-- {subject.quality_marker(key)}:{key}:start -->\n旧本文。\n<!-- {subject.quality_marker(key)}:{key}:end -->"
+            for key in keys
         )
         path.write_text(f"# 固有規範\n\n認可本文。\n{blocks}\n末尾の規約。\n", encoding="utf-8")
 
