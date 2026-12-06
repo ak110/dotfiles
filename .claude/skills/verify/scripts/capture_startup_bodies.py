@@ -1,6 +1,6 @@
 """委譲先の起動本文とhookの案内を偽のCLIで採取し、本文中の参照の実在を検証対象のworktreeで確かめる。  pyfltr: allow-comment
 
-verifyスキルの「委譲先の起動本文とhookの案内の参照の確認」からだけ、pytestへ本ファイルを明示して起動する。
+verifyスキルの`references/startup-body-references.md`からだけ、pytestへ本ファイルを明示して起動する。
 名前を`*_test.py`にしないことで、通常のpytestの収集とCIから外す。
 agent-toolkitのpytestのfixture（`agents_server_isolation`、`engine_env`など）と隔離を使うため、pytestで動かす。
 

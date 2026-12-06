@@ -184,7 +184,7 @@ class ClaudeTurns(ClaudeRuntime):
                 return iterator
             try:
                 await client.interrupt()
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001  # 失敗を要求のfutureへ伝える
                 session.interrupt_requested = False
                 session.touch()
                 if not future.done():
@@ -207,7 +207,7 @@ class ClaudeTurns(ClaudeRuntime):
                 await client._query._send_control_request(  # pylint: disable=protected-access
                     {"subtype": "apply_flag_settings", "settings": {"effortLevel": prompt}}
                 )
-            except Exception as error:  # pylint: disable=broad-exception-caught
+            except Exception as error:  # noqa: BLE001  # 失敗を要求のfutureへ伝える
                 if not future.done():
                     future.set_exception(error)
             else:
@@ -265,7 +265,7 @@ class ClaudeTurns(ClaudeRuntime):
             if not future.done():
                 future.set_exception(error)
             return iterator
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  # 配送結果の分類へ変換して返す
             if child_delivery is not None and child_delivery.outcome == "unconfirmed":
                 child_delivery.cause = child_delivery.cause or child_delivery_error(exc)
                 child_delivery.fail(session)

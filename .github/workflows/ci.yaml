@@ -572,6 +572,7 @@ jobs:
             exec bash scripts/ci_pytest_impact.sh "$junit" "$TEST_SHARD" "${targets[@]}"
           fi
           uv run --frozen pytest -v --junitxml="$junit" --maxfail=0 --test-shard="$TEST_SHARD" "${targets[@]}"
+          uv run --frozen python scripts/golden_paths.py check-junit "$junit"
       - name: 失敗した試験を注釈に出す
         # 全ての経路が書くJUnit XMLから注釈を作る。
         if: ${{ failure() && steps.pytest.outcome == 'failure' && steps.pytest.outputs.junit != '' }}
@@ -679,6 +680,7 @@ jobs:
             exec bash scripts/ci_pytest_impact.sh "$junit" "$TEST_SHARD" agent-toolkit
           fi
           uv run --frozen pytest -v --junitxml="$junit" --maxfail=0 --test-shard="$TEST_SHARD" agent-toolkit
+          uv run --frozen python scripts/golden_paths.py check-junit "$junit"
       - name: 失敗した試験を注釈に出す
         # 全ての経路が書くJUnit XMLから注釈を作る。
         if: ${{ failure() && steps.pytest.outcome == 'failure' && steps.pytest.outputs.junit != '' }}

@@ -302,7 +302,7 @@ def _handle_request(
         if op == "read":
             return {"type": "response", "id": req_id, "ok": True, **_read_payload(str(req.get("path", "")))}
         return {"type": "response", "id": req_id, "ok": False, "error": f"unknown op: {op}"}
-    except Exception as error:  # noqa: BLE001  pylint: disable=broad-exception-caught
+    except Exception as error:  # noqa: BLE001  # RPC境界。失敗を応答の失敗情報へ変換する
         return {
             "type": "response",
             "id": req_id,
@@ -417,7 +417,7 @@ def main() -> int:
         return 2
     try:
         payload = _single_read(op)
-    except Exception as error:  # noqa: BLE001  # pylint: disable=broad-exception-caught
+    except Exception as error:  # noqa: BLE001  # CLI境界。失敗を失敗情報へ変換する
         payload = _read_failure(error)
     if payload is None:
         sys.stderr.write(f"unknown operation: {op}\n")

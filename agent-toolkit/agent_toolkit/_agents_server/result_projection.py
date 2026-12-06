@@ -12,6 +12,14 @@ from agent_toolkit._agents_server import logging_config, turn_state
 from agent_toolkit._common import runtime_inserted, session_registry
 from agent_toolkit._common.output_policy import has_read_review_guidance, rules, was_review_guidance_presented
 
+_CLASSIFICATION_PREFIX = "続行できない区分:"
+CONTEXT_HANDOFF_CLASSIFICATION = "context_handoff"
+"""委譲先が会話の容量の区切りで、再開情報を残して未完の単位を返した時の続行できない区分。  pyfltr: allow-comment"""
+_CONTEXT_HANDOFF_ACTION = (
+    "委譲先が会話の容量の区切りで未完の単位を返した（`context_handoff`）。"
+    "同じsessionへ`send_message`で続けさせず、前任の終了を確かめてから`start`の`handoff_from`で後任へ"
+    "返却の再開情報と残る工程を渡す。完了した単位はそのまま受領する"
+)
 RESEND_AFTER_WAIT_NEXT_ACTION = "`atk agents wait`で終了を観測してから`send_message`を再送する"
 CLAUDE_CHILD_COMPLETION_DELIVERY_ERROR = "claude_child_completion_delivery"
 """turnが中断中または未終了のため継続要求を受け付けない場合の次の操作。MCP層と各backendが共有する。"""
@@ -157,6 +165,31 @@ def has_unobserved_children(result: Mapping[str, Any]) -> bool:
     )
 
 
+def visible_result_lines(message: str) -> list[str]:
+    """返却本文の行を、コードブロックの中の行だけ空にして返す。  pyfltr: allow-comment"""
+    lines: list[str] = []
+    fence = ""
+    for line in message.splitlines():
+        match = re.match(r"^ {0,3}(`{3,}|~{3,})(.*)$", line)
+        if fence:
+            if match and match[1].startswith(fence) and not match[2].strip():
+                fence = ""
+            lines.append("")
+        elif match:
+            fence = match[1]
+            lines.append("")
+        else:
+            lines.append(line)
+    return lines
+
+
+def has_context_handoff(message: object) -> bool:
+    if not isinstance(message, str) or CONTEXT_HANDOFF_CLASSIFICATION not in message:
+        return False
+    pattern = re.compile(r"\s*(?:- )?" + re.escape(_CLASSIFICATION_PREFIX) + r"\s*" + CONTEXT_HANDOFF_CLASSIFICATION + r"\s*")
+    return any(pattern.fullmatch(line) for line in visible_result_lines(message))
+
+
 def result_guidance(result: Mapping[str, Any], label: str | None) -> list[tuple[str, tuple[str, ...]]]:
     guidance: list[tuple[str, tuple[str, ...]]] = []
     if is_finalized_wait_statement(result):
@@ -175,6 +208,8 @@ def result_guidance(result: Mapping[str, Any], label: str | None) -> list[tuple[
     elif result.get("status") == "completed" and isinstance(label, str) and re.fullmatch(r"lane-[0-9]+-exec", label):
         guidance.append((_LANE_RECEIPT_ACTION, (_LANE_RECEIPT_DOCUMENT,)))
     message = result.get("agent_message")
+    if result.get("status") == "completed" and has_context_handoff(message):
+        guidance.append((_CONTEXT_HANDOFF_ACTION, ()))
     if has_unobserved_children(result):
         guidance.append(
             (

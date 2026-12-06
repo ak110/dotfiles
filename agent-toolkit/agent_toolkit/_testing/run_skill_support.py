@@ -320,7 +320,7 @@ def _engine_env(
                 for stream in (process.stdin, process.stdout, process.stderr):
                     if stream is not None:
                         stream.close()
-            except BaseException as error:
+            except BaseException as error:  # noqa: BLE001  # 回収の失敗を集めてまとめて再送出する
                 failures.append(error)
 
         for record_path in records.glob("*.json"):
@@ -347,7 +347,7 @@ def _engine_env(
                 assert not result.residual and not result.unresolved, result.descriptions()
             except psutil.NoSuchProcess:
                 continue
-            except BaseException as error:
+            except BaseException as error:  # noqa: BLE001  # 回収の失敗を集めてまとめて再送出する
                 failures.append(error)
         owned.clear()
         if failures:

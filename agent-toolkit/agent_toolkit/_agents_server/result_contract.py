@@ -6,6 +6,8 @@ import re
 from typing import Any
 
 from agent_toolkit._agents_server.launch_requests_continuation import named_followup_body
+from agent_toolkit._agents_server.result_projection import CONTEXT_HANDOFF_CLASSIFICATION
+from agent_toolkit._agents_server.result_projection import visible_result_lines as _visible_result_lines
 from agent_toolkit._agents_server.runtime_result_evidence import has_runtime_evidence
 from agent_toolkit._agents_server.state import SessionState
 from agent_toolkit._agents_server.tool_descriptions import FREEFORM_RESULT_CONTRACT_KINDS
@@ -96,25 +98,9 @@ _VALID_CLASSIFICATIONS = frozenset(
         "permission_denied",
         "external_wait",
         "runtime_unavailable",
+        CONTEXT_HANDOFF_CLASSIFICATION,
     }
 )
-
-
-def _visible_result_lines(message: str) -> list[str]:
-    lines: list[str] = []
-    fence = ""
-    for line in message.splitlines():
-        match = re.match(r"^ {0,3}(`{3,}|~{3,})(.*)$", line)
-        if fence:
-            if match and match[1].startswith(fence) and not match[2].strip():
-                fence = ""
-            lines.append("")
-        elif match:
-            fence = match[1]
-            lines.append("")
-        else:
-            lines.append(line)
-    return lines
 
 
 def invalid_result_reason(session: SessionState, result: dict[str, Any]) -> str | None:

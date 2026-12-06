@@ -49,7 +49,7 @@ async def query_child_completion(client: Any, prompt: str) -> ChildWriteResult:
         stdin.transport_stream = observed
     try:
         await client.query(prompt)
-    except Exception as error:  # pylint: disable=broad-exception-caught
+    except Exception as error:  # noqa: BLE001  # 配送結果の分類へ変換し、原因を保持する
         cause = child_delivery_error(error)
         if observed is not None and not observed.started:
             return "not_sent", cause

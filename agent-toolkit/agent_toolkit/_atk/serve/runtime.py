@@ -115,7 +115,7 @@ class BoundedWorkers:
                         task.cancel()
                 try:
                     await finish_task(task)
-                except Exception as error:  # pylint: disable=broad-exception-caught
+                except Exception as error:  # noqa: BLE001  # 停止時の失敗は記録し、元の中断を伝える
                     _log_worker_failure("停止時の定期Git同期", error)
                 raise
 
@@ -256,7 +256,7 @@ class ServeRuntime:
         started = time.perf_counter()
         try:
             await self.read_workers.run(self.operations.warm_index, self.state.stop_requested)
-        except Exception as error:  # pylint: disable=broad-exception-caught
+        except Exception as error:
             logger.warning(
                 "WI一覧の索引の先行読込に失敗しました。最初の一覧表示で走査をやり直します: %s。"
                 "一覧も失敗する場合は、この警告に続くトレースバックで失敗した処理を特定し、"
@@ -271,7 +271,7 @@ class ServeRuntime:
         started = time.perf_counter()
         try:
             await asyncio.to_thread(self.operations.preload_entry_texts, self.state.stop_requested)
-        except Exception as error:  # pylint: disable=broad-exception-caught
+        except Exception as error:
             logger.warning(
                 "WIの本文の先読みに失敗しました。最初の検索で本文を読み込みます: %s。"
                 "検索も失敗する場合は、この警告に続くトレースバックで失敗した処理を特定し、"
@@ -333,7 +333,7 @@ class ServeRuntime:
                     self.state.publish("sync-ok")
                 interval = _BACKGROUND_SYNC_INTERVAL_SECONDS
                 retry_interval = _SYNC_RETRY_INTERVAL_SECONDS
-            except Exception as error:  # pylint: disable=broad-exception-caught
+            except Exception as error:  # noqa: BLE001  # 定期同期の境界。失敗を記録して再試行する
                 _timings.record_event(
                     self.timing_log,
                     "background-sync",

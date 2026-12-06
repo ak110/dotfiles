@@ -1,0 +1,200 @@
+{
+  "description": "重要経路の台帳。手順はagent-basics:lock-golden-paths、選定と実行の確認はscripts/golden_paths.py、記録はdocs/development/design-golden-paths.md。",
+  "shared": [
+    "agent-toolkit/agent_toolkit/atk.py",
+    "agent-toolkit/agent_toolkit/_atk/outcome.py",
+    "agent-toolkit/agent_toolkit/_common/atomic_file.py",
+    "agent-toolkit/agent_toolkit/_common/state_paths.py",
+    "scripts/golden_paths.py",
+    "scripts/ci_pytest_select.py",
+    "scripts/ci_pytest_impact.sh"
+  ],
+  "paths": {
+    "process-loop-supervisor": {
+      "summary": "監督の常駐を起動し、稼働中の2つ目の起動を無害に終え、停止の求めでturnの区切りに止まり、配布物の世代が変われば起動し直す",
+      "entry": "atk wi process-loop run / status / stop",
+      "state": "状態領域のprocess-loop/supervisor/（run.lock、runner.json、state.json、stop.json、stopped.json）",
+      "owners": [
+        "agent-toolkit/agent_toolkit/_atk/loop/runner.py",
+        "agent-toolkit/agent_toolkit/_atk/loop/children.py",
+        "agent-toolkit/agent_toolkit/_atk/loop/sessions.py",
+        "agent-toolkit/agent_toolkit/_atk/loop/launches.py",
+        "agent-toolkit/agent_toolkit/_atk/wi/cli_process_parsers.py"
+      ],
+      "tests": [
+        "agent-toolkit/agent_toolkit/_atk/loop/process_loop_paths_test.py::test_run_starts_the_orchestrator_delivers_once_and_stops_at_the_turn_boundary",
+        "agent-toolkit/agent_toolkit/_atk/loop/process_loop_paths_test.py::test_a_new_distribution_restarts_the_supervisor_through_the_launcher"
+      ],
+      "formal_verification": []
+    },
+    "process-loop-orchestration": {
+      "summary": "ユーザーの伝言（tell）・担当のturn終了・リリース便の締切を統括のturnの区切りで1回だけ届け、統括のhandoffで後任へ引き継ぎ、execを監督の会話IDで実行する",
+      "entry": "atk wi process-loop tell / handoff / exec、agents_serverの待機記録",
+      "state": "process-loop/supervisor/のinbox/、state.json（pending・読み位置・統括の世代）、handoff.json、handoffs/",
+      "owners": [
+        "agent-toolkit/agent_toolkit/_atk/loop/supervisor.py",
+        "agent-toolkit/agent_toolkit/_atk/loop/cli.py",
+        "agent-toolkit/agent_toolkit/_atk/wi/process_loop_release.py"
+      ],
+      "tests": [
+        "agent-toolkit/agent_toolkit/_atk/loop/process_loop_paths_test.py::test_run_starts_the_orchestrator_delivers_once_and_stops_at_the_turn_boundary",
+        "agent-toolkit/agent_toolkit/_atk/loop/process_loop_paths_test.py::test_handoff_from_the_orchestrator_starts_a_successor_with_the_note",
+        "agent-toolkit/agent_toolkit/_atk/loop/process_loop_paths_test.py::test_a_passed_release_cutoff_wakes_the_orchestrator",
+        "agent-toolkit/agent_toolkit/_atk/loop/supervisor_test.py::test_a_crash_after_delivery_repeats_items_with_the_same_ids",
+        "agent-toolkit/agent_toolkit/atk_commands_test.py::test_tell_reaches_the_supervisor_inbox_only_from_a_user_conversation"
+      ],
+      "formal_verification": []
+    },
+    "process-loop-orchestrator-instructions": {
+      "summary": "統括への委譲プロンプトとprocess-loopのスキルが指示するatkの操作が実在し、統括が手順どおりに操作できる",
+      "entry": "agents_server上の統括が読むagent-toolkit:process-loopスキルと監督の委譲プロンプト",
+      "state": "なし（統括の操作の入口の契約）",
+      "owners": [
+        "agent-toolkit/skills/process-loop/**"
+      ],
+      "tests": [
+        "agent-toolkit/agent_toolkit/_atk/loop/process_loop_instructions_invariant_test.py::test_commands_the_orchestrator_is_told_to_use_exist"
+      ],
+      "formal_verification": []
+    },
+    "process-loop-lanes": {
+      "summary": "統括がレーンを作り、報告を受け取り、統合先へ統合し、リリースへmergeし、片付ける",
+      "entry": "atk lane create / report / integrate / merge-release / delete（統括はatk wi process-loop exec経由）",
+      "state": "レーンの記録、worktreeとbranch、選定ファイルの統合状態、統合先branch、WIの状態",
+      "owners": [
+        "agent-toolkit/agent_toolkit/_atk/lane*.py",
+        "agent-toolkit/agent_toolkit/_testing/lane_*.py"
+      ],
+      "tests": [
+        "agent-toolkit/agent_toolkit/_atk/lane_test.py::test_create_reuses_integrated_resources_then_delete_removes_only_owned_lane",
+        "agent-toolkit/agent_toolkit/_atk/lane_integration_test.py::test_integrate_public_lifecycle",
+        "agent-toolkit/agent_toolkit/_atk/lane_report_test.py::test_saves_a_report_whose_head_is_the_lane_tip",
+        "agent-toolkit/agent_toolkit/_atk/lane_release_test.py::test_merge_release_keeps_integrations_and_adds_release"
+      ],
+      "formal_verification": []
+    },
+    "process-loop-selection": {
+      "summary": "統括がWIを選び、処理のリースを書いて更新・回収し、統合したWIを採用して次の選定へ進む",
+      "entry": "atk wi list / start-processing / adopt / edit、atk run-script pick-wi-check",
+      "state": "WIのfrontmatterのleaseとstate、private-notesのcommitとpush",
+      "owners": [
+        "agent-toolkit/agent_toolkit/_atk/wi/lease.py",
+        "agent-toolkit/agent_toolkit/_atk/wi/listing.py",
+        "agent-toolkit/agent_toolkit/_atk/wi/merge_verification.py",
+        "agent-toolkit/agent_toolkit/_atk/wi/mutations/transition*.py",
+        "agent-toolkit/skills/atk-mode/scripts/check_selection.py",
+        "agent-toolkit/skills/atk-mode/scripts/check_selection_common.py",
+        "agent-toolkit/skills/atk-mode/scripts/check_selection_lanes.py",
+        "agent-toolkit/skills/atk-mode/scripts/check_selection_loading.py",
+        "agent-toolkit/skills/atk-mode/scripts/check_selection_state.py",
+        "agent-toolkit/skills/atk-mode/scripts/check_selection_unassigned.py",
+        "agent-toolkit/skills/atk-mode/scripts/check_selection_verify.py",
+        "agent-toolkit/skills/atk-mode/scripts/selection_candidate_inputs.py",
+        "agent-toolkit/skills/atk-mode/scripts/selection_check_inputs.py",
+        "agent-toolkit/skills/atk-mode/scripts/selection_compact.py",
+        "agent-toolkit/skills/atk-mode/scripts/selection_contract.py",
+        "agent-toolkit/skills/atk-mode/scripts/selection_merge.py",
+        "agent-toolkit/skills/atk-mode/scripts/selection_publication_inputs.py",
+        "agent-toolkit/skills/atk-mode/scripts/selection_readings.py"
+      ],
+      "tests": [
+        "agent-toolkit/agent_toolkit/_atk/process_flow_e2e_test.py::test_selection_lane_integration_and_next_selection",
+        "agent-toolkit/agent_toolkit/_atk/wi/lease_test.py::test_start_processing_writes_lease_that_its_session_renews",
+        "agent-toolkit/agent_toolkit/_atk/wi/lease_test.py::test_holder_loses_when_the_item_is_reclaimed_between_check_and_push",
+        "agent-toolkit/agent_toolkit/_atk/wi/merge_verification_test.py::test_cmd_edit_checks_merge_metadata_before_persisting_it"
+      ],
+      "formal_verification": [
+        "git-sync-interleavings"
+      ]
+    },
+    "process-loop-screen": {
+      "summary": "atk serveの統括画面が統括の会話の記録と監督の状態を返す",
+      "entry": "atk serveのGET /process-loop と GET /api/process-loop/transcript",
+      "state": "なし（監督の記録と統括のセッション記録の読み取り）",
+      "owners": [
+        "agent-toolkit/agent_toolkit/_atk/serve/process_loop_transcript.py",
+        "agent-toolkit/agent_toolkit/_atk/serve/static/process_loop.js"
+      ],
+      "tests": [
+        "agent-toolkit/agent_toolkit/_atk/serve/process_loop_transcript_test.py::test_api_returns_pages_and_supervisor_state"
+      ],
+      "formal_verification": []
+    },
+    "update-dotfiles": {
+      "summary": "update-dotfilesが更新の各段を順に実行し、成功後に事後処理（post-apply）を起動する",
+      "entry": "update-dotfiles（bin/update-dotfiles）、chezmoiのrun_after、dotfiles-post-apply",
+      "state": "dotfilesのcheckout、chezmoiの適用先、pytoolsの導入、更新ログとjob領域",
+      "owners": [
+        "bin/update-dotfiles",
+        "bin/update-dotfiles.cmd",
+        "libexec/update_*",
+        ".chezmoi-source/run_after_post-apply*",
+        "pytools/post_apply.py",
+        "pytools/_internal/post_apply_*.py"
+      ],
+      "tests": [
+        "bin/update_dotfiles_launcher_test.py::test_prune_invokes_post_apply_after_successful_update",
+        "libexec/update_dotfiles_test.py::TestFiveStepsInOrder::test_all_steps_succeed",
+        "pytools/post_apply_integration_test.py::test_normal_main_reports_failure_and_runs_successor"
+      ],
+      "formal_verification": []
+    },
+    "wi-submit-sync": {
+      "summary": "WIを投入・編集し、private-notesへcommitしてremoteへ届ける",
+      "entry": "atk wi add / edit / commit / submit",
+      "state": "private-notesのWIファイル、commit、remoteへのpush、同期ロック、submitの受付",
+      "owners": [
+        "agent-toolkit/agent_toolkit/_atk/wi/add*.py",
+        "agent-toolkit/agent_toolkit/_atk/wi/submit*.py",
+        "agent-toolkit/agent_toolkit/_atk/wi/sync*.py",
+        "agent-toolkit/agent_toolkit/_atk/wi/background_sync*.py",
+        "agent-toolkit/agent_toolkit/_atk/wi/bulk_sync*.py",
+        "agent-toolkit/agent_toolkit/_atk/git_sync*.py"
+      ],
+      "tests": [
+        "agent-toolkit/agent_toolkit/_atk/git_sync_test.py::test_notes_cli_with_upstream_states",
+        "agent-toolkit/agent_toolkit/_atk/wi/submit_test.py::test_parent_exit_resend_ticket_and_synced_finish"
+      ],
+      "formal_verification": [
+        "git-sync-interleavings",
+        "operation-approval-interleavings"
+      ]
+    },
+    "agents-delegation": {
+      "summary": "agents_serverで委譲先を起動し、継続・交代させ、終了をatk agents waitで受け取る",
+      "entry": "MCPのstart / send_message、atk agents start / wait",
+      "state": "管理サービスの世代とセッションの登録簿、状態ファイル、待機の記録、保持した結果",
+      "owners": [
+        "agent-toolkit/agent_toolkit/_agents_server/**",
+        "agent-toolkit/agent_toolkit/agents_server_mcp.py",
+        "agent-toolkit/mcp.json"
+      ],
+      "tests": [
+        "agent-toolkit/agent_toolkit/_agents_server/delegation_flow_e2e_test.py::test_start_followup_handoff_and_wait",
+        "agent-toolkit/agent_toolkit/_agents_server/mcp_stdio_test.py::test_stdio_lists_tools_and_returns_tool_results",
+        "agent-toolkit/agent_toolkit/_agents_server/tool_commands_test.py::test_cli_passes_mcp_arguments_and_prints_mcp_result"
+      ],
+      "formal_verification": [
+        "rotation-receipt-interleavings",
+        "forward-reconnect-interleavings",
+        "service-update-interleavings"
+      ]
+    },
+    "hook-delivery": {
+      "summary": "ホストが登録したhookのコマンドが入力を受け取り、イベントの出力契約どおりに応答する",
+      "entry": "hooks.json・hooks.codex.jsonに登録したhook（hook.py <サブコマンド>）",
+      "state": "会話ごとのsession_state、managed-temp、警告と通知の記録",
+      "owners": [
+        "agent-toolkit/agent_toolkit/hook.py",
+        "agent-toolkit/agent_toolkit/_hooks/**",
+        "agent-toolkit/hooks/hooks*.json",
+        "agent-toolkit/scripts/launch.py"
+      ],
+      "tests": [
+        "agent-toolkit/agent_toolkit/_hooks/output_contract_test.py::test_registered_hook_output_matches_event_contract",
+        "agent-toolkit/agent_toolkit/hook_test.py::test_registered_pretooluse_command_preserves_denial"
+      ],
+      "formal_verification": []
+    }
+  }
+}

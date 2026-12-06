@@ -146,7 +146,7 @@ class ServiceSessionMove:
                                 "transfer_id": packet["transfer_id"],
                             },
                         )
-                    except Exception:
+                    except Exception:  # noqa: BLE001  # 状態を確認できない場合は不確定として記録し、ActionableErrorへ変換する
                         self._uncertain[identifier] = str(error)
                         raise ActionableError(
                             f"会話の移譲結果を確定できません: {error}",

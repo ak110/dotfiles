@@ -474,7 +474,7 @@ class ClaudeStream(ClaudeTurns):
             raise
         except service_turns.MoveRequired:
             raise
-        except BaseException as exc:
+        except BaseException as exc:  # noqa: BLE001  # 受信ループの境界。失敗をsessionへ記録する
             await self._receive_failed(session, exc, diagnostic, initialized)
         finally:
             _preserve_unaccepted_client(adopted_client, initialized)

@@ -210,7 +210,7 @@ def main(args: argparse.Namespace | None = None) -> None:
             # 別のバックアップ先でも、ごみ箱で同じ名前を割り当てると原本が上書きされる。  # pyfltr: allow-comment
             try:
                 _trash_backup(backup_root / target.name, entry_failures)
-            except Exception as error:  # noqa: BLE001
+            except Exception as error:  # noqa: BLE001  # 対象ごとの失敗を記録し、失敗一覧へ数える
                 _log_target_failure(target)
                 failed_targets.append((target, str(error)))
                 continue
@@ -424,7 +424,7 @@ def _run_target(
             backup_dir_override=backup_dir_override,
             dry_run=dry_run,
         )
-    except Exception as error:  # noqa: BLE001
+    except Exception as error:  # noqa: BLE001  # 対象ごとの失敗を記録して結果へ返す
         _log_target_failure(target)
         return str(error), []
 
@@ -670,7 +670,7 @@ def _load_libarchive() -> typing.Any:
         raise RuntimeError(message)
     try:
         import libarchive  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:  # noqa: BLE001  # 取り込み失敗を案内付きのRuntimeErrorへ変換する
         raise RuntimeError(message) from e
     return libarchive
 

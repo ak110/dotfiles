@@ -208,7 +208,14 @@ async def test_accessible_workflows_filters_warnings_and_sse_status(browser_harn
     await page.locator("#state-filter").select_option("active")
     await playwright.async_api.expect(page.locator("#answer-filter")).to_be_enabled()
     assert await page.locator("#answer-filter").input_value() == "all"
-    assert await page.locator("#source-filter option").all_text_contents() == ["すべて", "未設定", "設定あり"]
+    await playwright.async_api.expect(page.get_by_label("source", exact=True)).to_have_id("source-filter")
+    assert await page.locator("#source-filter option").all_text_contents() == [
+        "すべて",
+        "未設定",
+        "設定あり",
+        "implement",
+        "add-awi-by-user",
+    ]
     async with page.expect_response(
         lambda response: response.url.endswith(
             "/api/entries?type=awi&status=active&answered=all&period=all&source_kind=set&page=1"
@@ -225,6 +232,14 @@ async def test_accessible_workflows_filters_warnings_and_sse_status(browser_harn
     ):
         await page.locator("#source-filter").select_option("unset")
     await playwright.async_api.expect(page.locator("#entry-list .entry-select")).to_have_count(0)
+    async with page.expect_response(
+        lambda response: response.url.endswith(
+            "/api/entries?type=awi&status=active&answered=all&period=all&source=implement&page=1"
+        )
+    ):
+        await page.locator("#source-filter").select_option("implement")
+    await playwright.async_api.expect(page.locator("#entry-list .entry-select")).to_have_count(0)
+    await playwright.async_api.expect(page.locator("#wi-effective-conditions")).to_contain_text("source: implement")
     await page.locator("#clear-filters-button").click()
     await _open_filters(page)
 

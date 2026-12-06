@@ -3,7 +3,7 @@
 <atk-auto source="dotfiles" kind="rules" path=".chezmoi-source/dot_claude/rules/myprojects-common.md">
 # myprojects-common.md: ホスト共通の個人プロジェクト規範
 
-同一作者の個人プロジェクトで、横断の同期・依存更新・リリースの判断を落とさず、ユーザーが各環境で同じ使い方を続けられるようにする。
+同一作者の個人プロジェクトで、横断の同期・依存更新・リリースの判断を漏らさず、ユーザーが各環境で同じ使い方を続けられるようにする。
 ホストを問わず、同一作者の個人プロジェクトの選定・起草・公開で下の該当する節を使う。
 対象プロジェクトの一覧とホスト別の同期方針はClaude Codeの `myprojects.md` にある。
 

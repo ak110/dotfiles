@@ -178,7 +178,7 @@ class _ContextUsageObserver:
             turn_seq = session.turn_seq
             try:
                 usage = await self._client.get_context_usage()
-            except Exception as exc:  # pylint: disable=broad-exception-caught
+            except Exception as exc:  # noqa: BLE001  # 補助情報の照会失敗は空で縮退し、debugに記録する
                 # 旧CLIの未対応や照会失敗で、起動とモデル出力の処理を失敗させない。
                 _LOG.debug("context_usage_unavailable session_id=%s error=%s", session.session_id, exc)
                 usage = {}

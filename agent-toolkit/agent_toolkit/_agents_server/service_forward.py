@@ -551,7 +551,7 @@ def forward(
                 previous_progress = bridge.progress
                 # pyfltr: allow-comment 公開先へ直接つなぐ。配布ルートから再計算すると退役済みの旧コードを再予約する。
                 target = current
-        except Exception as error:  # pylint: disable=broad-exception-caught
+        except Exception as error:  # noqa: BLE001  # 転送プロセスの境界。診断へ記録して終了する
             # pyfltr: allow-comment どの型の失敗でも、ホストへ未送信の応答を返し、転送側の終了診断に残してから終える。
             with contextlib.suppress(OSError):
                 bridge.fail_startup()

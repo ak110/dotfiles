@@ -124,7 +124,7 @@ def _send_with_retry(subscription: dict, payload: str, key_path: Path) -> int:
             if isinstance(error, requests.exceptions.SSLError):
                 raise
             # 宛先の認証付きURLと応答本文を再試行のログに渡さない。 pyfltr: allow-comment
-            raise _DeliveryPending("Web Pushの接続が切れたか時間切れになった") from None
+            raise _DeliveryPending("Web Pushの接続が切断されたか時間切れになった") from None
         if status in network_failures.TRANSIENT_HTTP_STATUS_CODES:
             raise _DeliveryPending(f"Web Pushの一時失敗（HTTP {status}）")
         return status
@@ -206,7 +206,7 @@ class WebPush:
         for endpoint, subscription in subscriptions.items():
             try:
                 outcome = self._deliver(endpoint, subscription, payload)
-            except Exception:  # noqa: BLE001
+            except Exception:  # noqa: BLE001  # 1宛先の失敗で他の送信を止めず、警告に残す
                 _LOGGER.warning("Web Pushの送信に失敗しました")
                 outcome = False
             subscribed += outcome is not None
@@ -248,7 +248,7 @@ class WebPush:
                         sent.add(recipient)
                 except _DeliveryPending:
                     remaining = True
-                except Exception:
+                except Exception:  # noqa: BLE001  # 1宛先の失敗で他の送信を止めない。詳細は秘匿のため記録しない
                     # ライブラリの例外文字列には宛先や応答本文が含まれ得る。 pyfltr: allow-comment
                     _LOGGER.warning("Web Pushの送信に失敗しました")
             name = entry["filename"]
@@ -326,7 +326,7 @@ def register(
             return {"subscribed": saved}
         except ValueError:
             return {"error": "購読情報が不正です", "next_action": "WI画面を開き直して購読状態を確認する"}, 400
-        except Exception:
+        except Exception:  # noqa: BLE001  # HTTP境界。失敗を500の応答へ変換する
             _LOGGER.warning("Web Pushの購読情報を処理できませんでした")
             return {
                 "error": "Web Pushの購読情報を処理できませんでした",
@@ -348,7 +348,7 @@ def register(
         def scan():
             try:
                 push.scan(load_entries())
-            except Exception:
+            except Exception:  # noqa: BLE001  # 定期走査の境界。失敗を警告に残して継続する
                 _LOGGER.warning("Web Pushの通知対象を取得できませんでした")
 
         async def run():
@@ -359,7 +359,7 @@ def register(
 
         try:
             await asyncio.to_thread(push.public_key)
-        except Exception:
+        except Exception:  # noqa: BLE001  # 鍵を用意できない時はWeb Pushを使えないまま継続する
             _LOGGER.warning("Web Pushの鍵を準備できませんでした")
         task = asyncio.create_task(run())
         yield

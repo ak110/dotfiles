@@ -95,7 +95,7 @@ async def read_with_retry(request: _RPC, method: str, params: dict[str, Any]) ->
     try:
         async with asyncio.timeout(_RETRY_ATTEMPT_SECONDS):
             return await request(method, params)
-    except Exception:  # pylint: disable=broad-exception-caught
+    except Exception:  # noqa: BLE001  # 1回だけ再試行する
         async with asyncio.timeout(_RETRY_ATTEMPT_SECONDS):
             return await request(method, params)
 
@@ -110,7 +110,7 @@ async def read_workspace_quota(request: _RPC) -> dict[str, Any]:
     try:
         async with asyncio.timeout(_RETRY_ATTEMPT_SECONDS):
             return await request("account/rateLimits/read", {})
-    except Exception:  # pylint: disable=broad-exception-caught
+    except Exception:  # noqa: BLE001  # 利用枠は補助情報。取得できなければ空として扱う
         return {}
 
 
@@ -361,7 +361,7 @@ async def auto_service_tier(
     if subscription is None:
         try:
             response = await read_with_retry(request, "config/read", {"cwd": cwd, "includeLayers": False})
-        except Exception:  # pylint: disable=broad-exception-caught
+        except Exception:  # noqa: BLE001  # 接続情報を取得できない状態を値として返す
             return FastTier("default", "接続情報を取得できない", "unavailable")
         config = response.get("config")
         if not isinstance(config, dict) or not isinstance(config.get("model_provider"), str):
@@ -382,7 +382,7 @@ async def auto_service_tier(
                 async with asyncio.timeout(_RETRY_ATTEMPT_SECONDS):
                     auth = await request("account/read", {"refreshToken": False})
                 auth_observed_at = now or datetime.datetime.now(datetime.UTC)
-            except Exception:  # pylint: disable=broad-exception-caught
+            except Exception:  # noqa: BLE001, S112  # 再試行。次の試行へ進む
                 continue
         instant = now if now is not None else datetime.datetime.now(datetime.UTC)
         observed_at = auth_observed_at or instant

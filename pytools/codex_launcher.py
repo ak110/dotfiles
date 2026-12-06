@@ -249,7 +249,7 @@ def run_interactive(binary: pathlib.Path, arguments: list[str], *, full: bool = 
         return asyncio.run(_run(binary, arguments, timeout=timeout, full=full))
     except KeyboardInterrupt:
         return 130
-    except Exception as error:  # pylint: disable=broad-exception-caught
+    except Exception as error:  # noqa: BLE001  # CLIの境界。診断を出力して終了コードへ変換する
         diagnostic = _safe_error(error)
         print(f"Codexの自動復旧に失敗: {diagnostic}。codex doctorで確認し、元の会話をcodex resumeで再開する", file=sys.stderr)
         return 1

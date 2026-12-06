@@ -161,11 +161,54 @@ def related_wi_bodies(text: str, private_notes: pathlib.Path | str | None) -> li
     return bodies
 
 
+RUNTIME_IMPACT_LABEL = "基盤の影響範囲"
+RUNTIME_IMPACT_ITEMS = ("変わる事実", "保持先", "書き手", "利用入口", "失敗後の再開")
+_RUNTIME_IMPACT_ITEM = re.compile(r"^\s*[-*]\s*(?P<label>[^:：]+?)\s*[:：]\s*(?P<value>.*)$")
+
+
+def runtime_impact_problems(text: str) -> list[str]:
+    """`基盤の影響範囲:`の欄が全項目を持つか確かめ、足りない項目を返す。  pyfltr: allow-comment
+
+    欄は行頭の`基盤の影響範囲:`と、続く箇条書きの`- <項目>: <内容>`で書く。複数あれば1つが揃えばよい。
+    記載の正しさと利用入口の網羅は形式では保証せず、実行レビューが候補HEADの入口と照らす。
+    """
+    lines = text.splitlines()
+    missing_sets: list[list[str]] = []
+    for index, line in enumerate(lines):
+        if line.strip().lstrip("-* ").rstrip() not in (f"{RUNTIME_IMPACT_LABEL}:", f"{RUNTIME_IMPACT_LABEL}："):
+            continue
+        filled: set[str] = set()
+        for item in lines[index + 1 :]:
+            match = _RUNTIME_IMPACT_ITEM.match(item)
+            if match is None:
+                break
+            if match.group("value").strip():
+                filled.add(match.group("label").strip())
+        missing = [label for label in RUNTIME_IMPACT_ITEMS if label not in filled]
+        if not missing:
+            return []
+        missing_sets.append(missing)
+    items = "、".join(RUNTIME_IMPACT_ITEMS)
+    if not missing_sets:
+        return [
+            f"基盤コードを変える計画の`{RUNTIME_IMPACT_LABEL}:`の欄が対象WIの本文にも引き継ぎ記録にもない。"
+            f"詳細化するWIの本文（詳細化しないWIは--handoff-fileの引き継ぎ記録）へ、行頭の`{RUNTIME_IMPACT_LABEL}:`と"
+            f"続く箇条書きで{items}を書き、同じ引数でもう一度確かめる"
+        ]
+    fewest = min(missing_sets, key=len)
+    return [
+        f"`{RUNTIME_IMPACT_LABEL}:`の欄に内容のある項目が足りない: {'、'.join(fewest)}。"
+        f"各項目を`- <項目>: <内容>`で欄の直後の箇条書きへ書き、同じ引数でもう一度確かめる"
+    ]
+
+
 def wi_list_target_checks(
     text: str,
     private_notes: pathlib.Path | str | None,
     agent_rule_paths: tuple[str, ...],
     handoff_texts: tuple[str, ...],
+    *,
+    runtime_change: bool = False,
 ) -> tuple[list[str], list[str]]:
     """WIリスト形式の計画が列挙したWIの本文を読み、実装の着手前に要る検査を当てる。  pyfltr: allow-comment
 
@@ -208,6 +251,8 @@ def wi_list_target_checks(
         for relative in agent_rule_paths
         if relative not in joined
     )
+    if runtime_change:
+        errors.extend(runtime_impact_problems(joined))
     return errors, []
 
 

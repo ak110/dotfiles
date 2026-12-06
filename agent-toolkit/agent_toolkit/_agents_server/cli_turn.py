@@ -295,7 +295,7 @@ class CliTurnManager:
             try:
                 if session.engine == self.ENGINE:
                     await session.drain_registration()
-            except Exception as error:
+            except Exception as error:  # noqa: BLE001  # 失敗を集めて停止後にまとめて再送出する
                 errors.append(error)
         if errors:
             for error in errors[1:]:
@@ -496,7 +496,7 @@ class CliTurnManager:
                 await self._notify_waiters()
         except asyncio.CancelledError:
             raise
-        except BaseException as exc:  # pylint: disable=broad-exception-caught
+        except BaseException as exc:  # noqa: BLE001  # turn境界。失敗を起動結果かsessionへ記録する
             if not initialized.done() and (session is None or session is continued):
                 # 新しい会話のinitより前と、既存sessionの次のturnを開始する前（CLIの起動失敗など）の失敗は、
                 # turnが始まっていないため開始の失敗として返す。既存sessionは前のturnの結果を保つ。

@@ -19,7 +19,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit._atk import lane_integration_input
-from agent_toolkit._testing import git_repository, wi_entry_files
+from agent_toolkit._testing import git_repository, plan_fixture, wi_entry_files
 from agent_toolkit._testing.process_flow_support import _add_awi as _add_awi
 from agent_toolkit._testing.process_flow_support import _adopt as _adopt
 from agent_toolkit._testing.process_flow_support import _advance_target as _advance_target
@@ -74,6 +74,73 @@ def test_selection_lane_integration_and_next_selection(flow: _Flow) -> None:
     assert code == 0, out + err
     assert _rows(selection)[third]["レーン"] == "lane-01"
     assert set(others) <= set(_rows(selection))
+
+
+def _plan_check(flow: _Flow, plan: pathlib.Path, selection: pathlib.Path, lane: str) -> tuple[int, str]:
+    code, out, err = flow.atk(
+        "run-script",
+        "wi-processing-list-check",
+        "--",
+        str(plan),
+        "--work-dir",
+        str(flow.repo),
+        "--selection-file",
+        str(selection),
+        "--lane",
+        lane,
+    )
+    return code, out + err
+
+
+def _wi_list(flow: _Flow, name: str, wis: list[str]) -> pathlib.Path:
+    """計画の対象WIを詳細化してから、そのWIを列挙した処理対象WI一覧を保存する。  pyfltr: allow-comment"""
+    for wi in wis:
+        body = flow.tmp / f"{_stem(flow, wi)}.md"
+        flow.ok("wi", "edit", wi, "--detail", "--body-file", str(body), "--target-repo", str(flow.repo))
+    flow.ok("wi", "commit")
+    plan = flow.tmp / name
+    plan.write_text(plan_fixture.wi_list_plan(repo=flow.repo, related_wi=tuple((wi, wi) for wi in wis)), encoding="utf-8")
+    return plan
+
+
+@pytest.mark.cpu_limit(2.0, reason="選定・レーン作成・計画検査・統合・追加の選定・次の計画検査を公開CLIで通す。")
+@pytest.mark.parametrize("mixed", [False, True])
+def test_plan_check_follows_generated_selection_through_integration(flow: _Flow, mixed: bool) -> None:
+    """選定の生成物とレーンの所有登録が示すWI集合で計画を検査し、その計画を統合へ渡し、統合後の選定で次の計画を検査する。
+
+    `mixed`では、別レーンのWIや統合済みのWIを計画へ取り違えると、計画検査がその段で止めることを確かめる。
+    pyfltr: allow-comment
+    """
+    first, others, selection = _initial_two_lanes(flow)
+    record = _create_lane(flow, selection, "lane-01")
+    lane, lane_wis = record["lane"], record["selection"]["lane_wis"]
+    plan = _wi_list(flow, "plan.md", [others[0]] if mixed else lane_wis)
+    code, output = _plan_check(flow, plan, selection, lane)
+    if mixed:
+        # 別レーンのWIで書いた計画は、このレーンの選定WIを欠き、他レーンのWIが余る。  pyfltr: allow-comment
+        assert code != 0 and first in output and others[0] in output, output
+        return
+    assert code == 0, output
+
+    head = _implement(flow, record, first)
+    _review(flow, record, first)
+    manifest = _manifest(flow, [{"name": first, "commands": [_adopt(flow, first, head)]}])
+    document = json.loads(manifest.read_text(encoding="utf-8"))
+    document["plans"] = [{"name": plan.name, "commands": [], "saved": str(plan)}]
+    manifest.write_text(json.dumps(document), encoding="utf-8")
+    code, result, err = _integrate(flow, record, head, manifest)
+    assert code == 0 and result["phase"] == "finalized", err
+    assert _rows(selection)[first]["統合状態"] == "統合済み"
+
+    # 統合で更新された選定原本へ次のWIを足し、同じレーンの次の計画を検査する。  pyfltr: allow-comment
+    third = _add_awi(flow, "third")
+    code, out, err = _merge(flow, selection, {third: lane}, "addition")
+    assert code == 0, out + err
+    code, output = _plan_check(flow, _wi_list(flow, "next.md", [third]), selection, lane)
+    assert code == 0, output
+    # 統合済みの前回の計画をそのまま次の計画に使うと、追加したWIの欠落で止まる。  pyfltr: allow-comment
+    code, output = _plan_check(flow, plan, selection, lane)
+    assert code != 0 and third in output, output
 
 
 @pytest.mark.cpu_limit(1.0, reason="選定の公開入口とUWI・元AWIの終了を通す。Linuxの所有CPUの観測は0.59秒。")

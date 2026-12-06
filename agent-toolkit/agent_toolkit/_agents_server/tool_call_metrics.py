@@ -36,7 +36,7 @@ class _Log:
                     self._write(path, row)
                 finally:
                     file_lock.release_lock(lock_file)
-        except Exception:
+        except Exception:  # noqa: BLE001  # 計測の書込失敗は欠落数に数え、本処理を止めない
             with self._counter_lock:
                 self._dropped += 1
 
@@ -106,6 +106,6 @@ class Call:
         if input_error is not None:
             row["input_error"] = input_error
         if self.ignored_fields:
-            # SDKは宣言外の引数を黙って捨てるため、名前と値は残さず件数だけを残す。 pyfltr: allow-comment
+            # SDKは宣言外の引数を通知せずに捨てるため、名前と値は残さず件数だけを残す。 pyfltr: allow-comment
             row["ignored_fields"] = self.ignored_fields
         _LOG.append(self.path, row)

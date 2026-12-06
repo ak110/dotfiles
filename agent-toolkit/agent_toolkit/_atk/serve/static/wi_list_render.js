@@ -269,7 +269,7 @@ function hasNonStateFilters() {
   const query = buildQuery();
   return query.has('q') || query.get('type') !== 'all' || query.get('answered') !== 'all' ||
     query.has('important') || query.has('target_repo') || query.has('target_branch') || query.has('source_kind') ||
-    query.has('merge_pending');
+    query.has('merge_pending') || query.has('source');
 }
 
 function renderEmptyState() {
@@ -363,10 +363,11 @@ export function buildQuery(page = wiState.currentPage) {
   parameters.set('period', byId('period-filter').value);
   if (byId('important-filter').value !== 'all') parameters.set('important', byId('important-filter').value);
   if (byId('merge-pending-filter').value !== 'all') parameters.set('merge_pending', byId('merge-pending-filter').value);
+  const source = byId('source-filter').value;
   const values = {
     target_repo: byId('target-filter').value,
     target_branch: byId('target-branch-filter').value,
-    source_kind: byId('source-filter').value,
+    [['set', 'unset'].includes(source) ? 'source_kind' : 'source']: source,
     q: byId('search-input').value.trim()
   };
   Object.entries(values).forEach(([name, value]) => { if (value) parameters.set(name, value); });
@@ -447,7 +448,7 @@ function renderEffectiveConditions(collisions = repositoryCollisionNames()) {
     if (period) labels.push(period);
   }
   for (const [key, label] of [['q', '検索'], ['type', '種別'], ['answered', '回答'],
-    ['important', '重要'], ['target_repo', '対象リポジトリ'], ['target_branch', '系統'], ['source_kind', '出所'],
+    ['important', '重要'], ['target_repo', '対象リポジトリ'], ['target_branch', '系統'], ['source_kind', 'source'], ['source', 'source'],
     ['merge_pending', '取り込み']]) {
     const value = query.get(key);
     if (value && !(value === 'all' && ['type', 'answered'].includes(key))) {

@@ -28,5 +28,7 @@
   Claude Code、Codex、Antigravityの配布設定は、`agent_toolkit._common.context_policy`にある同じ安全網の値から生成する。
   ユーザーが保存したモデル別の設定は製品では書き換えない。
   Antigravityには現段階で区切りでの処置を追加しない。
+- 2026年12月7日に、同じ境界をagents_serverのClaude・Codexの委譲先とprocess-loopの統括へ広げた。
+  委譲先は圧縮できないので区切りで後任へ渡し、統括の強制交代の上限は安全網より下に置く。
 - 設定値はCodexへの宣言であり、モデルが実際に受理できる上限とは別である。
   100万トークンの実受理やモデル能力の変更は保証しない。

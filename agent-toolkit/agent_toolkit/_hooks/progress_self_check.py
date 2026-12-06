@@ -95,7 +95,7 @@ def answered_wi_notice(session_id: str) -> str:
         return ""
     try:
         rows = progress_new_wis(session_id)
-    except (Exception, SystemExit) as error:  # pylint: disable=broad-exception-caught
+    except (Exception, SystemExit) as error:  # noqa: BLE001  # 確認できない旨を本文に示して返す
         return (
             f"\n回答済みで未着手のUWIは未確認（{type(error).__name__}）。"
             "`atk wi list --configured-repos --type=uwi --state=inbox --answered=yes`で確認する。\n"

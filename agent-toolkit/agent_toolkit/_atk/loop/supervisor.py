@@ -20,13 +20,11 @@ from collections.abc import Iterable, Mapping
 from typing import Any, Literal, Protocol
 
 from agent_toolkit._atk.wi import process_loop_release
-from agent_toolkit._common import display_time, session_registry_state
+from agent_toolkit._common import context_policy, display_time, session_registry_state
 from agent_toolkit._common.atomic_file import atomic_write
 
-HANDOFF_TOKENS = 400_000
-"""コンテキスト使用量の交代の目安。超えたら統括へ知らせ、統括が区切りで交代を求める。  pyfltr: allow-comment"""
-CEILING_TOKENS = 600_000
-"""統括の求めが無くても交代させる安全側の上限。エンジンの上限の9割の方が小さければそちらを使う。  pyfltr: allow-comment"""
+WORK_DIRECTORY = "work"
+"""統括の作業ディレクトリの、監督の記録の中の名前。hookは統括の判別に使う。  pyfltr: allow-comment"""
 IDLE_WAKE_SECONDS = 1800
 """契機が無くても統括を起こす間隔。  pyfltr: allow-comment"""
 FAILURE_WINDOW_SECONDS = 3600
@@ -196,7 +194,7 @@ class Supervisor:
         self.directory = directory
         self.ops = ops
         directory.mkdir(parents=True, exist_ok=True)
-        (directory / "work").mkdir(exist_ok=True)
+        (directory / WORK_DIRECTORY).mkdir(exist_ok=True)
         self.state = _load(directory / "state.json")
         self._save()
 
@@ -243,7 +241,7 @@ class Supervisor:
             (self.directory / "handoff.json").unlink(missing_ok=True)
         if self._distribution_settled(now):
             return self._begin_handoff(now, distribution, "配布物の更新")
-        if info.tokens is not None and info.tokens >= _ceiling(info.window):
+        if info.tokens is not None and info.tokens >= context_policy.rotation_ceiling(info.window):
             return self._begin_handoff(now, distribution, f"コンテキスト使用量{int(info.tokens)}が上限を超えた")
         return self._wake(now, distribution, info)
 
@@ -287,7 +285,7 @@ class Supervisor:
         if not contract.exists():
             atomic_write(contract, CONTRACT)
         return {
-            "cwd": str(self.directory / "work"),
+            "cwd": str(self.directory / WORK_DIRECTORY),
             "mode": "delegate",
             "model_type": "orchestrate",
             "prompt": BOOT_PROMPT,
@@ -507,10 +505,10 @@ class Supervisor:
             lines.append(f"- リリースの便（{_clock(slot)}）の締切（{_clock(cutoff)}）を過ぎた。")
         if not lines and now - st.last_wake_at >= IDLE_WAKE_SECONDS:
             lines.append(f"- 定期: 前回の起こしから{int((now - st.last_wake_at) // 60)}分。状況を点検する。")
-        tokens_over = info.tokens is not None and info.tokens >= HANDOFF_TOKENS
+        tokens_over = context_policy.boundary_due(info.tokens)
         if lines and tokens_over and not st.token_notice:
             lines.append(
-                f"- コンテキスト使用量が{int(info.tokens or 0)}で目安{HANDOFF_TOKENS}を超えた。"
+                f"- コンテキスト使用量が{int(info.tokens or 0)}で目安{context_policy.BOUNDARY_TOKENS}を超えた。"
                 "作業の区切りで引き継ぎを書き、atk wi process-loop handoff --file <ファイル>で交代を求める。"
             )
         if not lines:
@@ -558,10 +556,6 @@ def _item_line(item: Mapping[str, Any]) -> str:
         return f"{head} ユーザーの指示（/intervene経由）: {item['text']}"
     body = item.get("body") or "（本文なし）"
     return f"{head} 担当 {item.get('session')} のturnが終わった。状態 {item.get('status')}。本文 {body}"
-
-
-def _ceiling(window: float | None) -> float:
-    return min(CEILING_TOKENS, window * 0.9) if window else CEILING_TOKENS
 
 
 def _clock(at: float) -> str:

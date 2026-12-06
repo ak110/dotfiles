@@ -47,7 +47,7 @@ description: >
 | 入力 | 扱い |
 | --- | --- |
 | `source`が`add-awi-by-user`・`process-user-comments`・`implement`のAWI、詳細化済みの印を持つAWI | 詳細化しない。本文をそのまま基準にする |
-| 印の無い `source: user` のAWI | 本文が十分なら、そのまま計画に載せる。本文を具体化する場合だけ `atk wi edit --detail` で保存する。印だけの保存は求めない |
+| 印の無い`source: user`のAWI | 本文が十分なら、そのまま計画に載せる。本文を具体化する場合だけ`atk wi edit --detail`で保存する。印だけの保存は求めない |
 | それ以外のAWI | `atk wi edit <ファイル名> --body-file <原稿> --detail`で本文を置き換え、詳細化済みの印を付ける |
 | 回答済みUWI | UWIは置き換えず一覧に残す。作業を伴う回答の扱いは表の後の「回答済みUWIの扱い」に従う |
 | WIの無い協調モードの依頼 | add-awi-by-userと同じ粒度のAWIを`atk wi add --detailed --hold`で保存し、一覧に載せる。完了時に`atk wi adopt`で終える |
@@ -73,7 +73,7 @@ description: >
   ユーザー起点の原文・対象・目的・完成条件を変える場合は、保存前に投入前レビューで原要求の検収に合格させる。
   詳細化した本文は実行レビューが基準として確かめる。
 - 本文の`## 調査結果と判断根拠`に`登録時に照合しなかった変更:`の項目があれば、詳細化の調査の前に、挙がったパスの変更が本文の前提に影響しないかを確かめ、影響を詳細化した本文へ反映する。
-- `atk wi edit --detail`は、印を持たず、`source` が `add-awi-by-user`・`process-user-comments`・`implement` でないAWIへ受け付ける。
+- `atk wi edit --detail`は、印を持たず、`source`が`add-awi-by-user`・`process-user-comments`・`implement`でないAWIへ受け付ける。
 - 新しく保存するAWIの原稿にはfrontmatterの`proposal_id`を付ける（回答から作るAWIは`answer/<UWIのファイル名>`、協調モードの依頼は`implement/<会話の識別子>/<連番>`）。
   保存の後に中断しても、同じ原稿を再投入すると`atk wi add`が保存済みの1件を示すため、それを使う。
 - 変更が`agent-basics:formal-verification`「当てるかの判定」の対象に触れる時は、同節で判定し、`形式検証の判定:`の行を、詳細化するWIでは`## 調査結果と判断根拠`へ、詳細化しないWIでは引き継ぎ記録へ行頭から書く。
@@ -97,15 +97,14 @@ description: >
      採否を左右する前提が未確認なら、詳細化を確定する前に`agent-basics:design-standards/references/design-heuristics.md`の隔離試作で確かめ、観測前の資料には採否を変える問いと合否だけを書く。
      方式が明らかな変更に複数案や試作を課さず、公開契約・認可・永続データに触れる変更は事前の設計とレビューを保つ。
 3. 変更対象と方針を左右する未確定の判断を整理し（WIで確定済みの事項を除く）、確認するかどうかをconfirm-with-userで決める。
-   実装中に生じた同様の判断も同じに扱う。
+   実装中に生じた同様の判断も同じである。
    方針を確定する前に、原則9に従って同種の既存例と比べ、比較先と結論を詳細化するWIの`## 調査結果と判断根拠`（詳細化しないWIは引き継ぎ記録）へ書く。
    方針や完成条件を良くする見込みがある時は、intake-requestの一流の専門家の問いも適用し、見込みが無ければ省く。
 4. `agent-toolkit:write-plan/references/plan-format.md`の「初回起草の雛形」へ対象WIを記入し、原稿をmanaged-tempへ保存する。
-   `atk run-script wi-processing-list-create -- --main-source <原稿の絶対パス> --name <名称> --work-dir <対象リポジトリ>`で処理対象WI一覧を作る。
-   レーン担当は`--name`の代わりに`--lane <レーン識別子>`を渡す。
+   `atk run-script wi-processing-list-create -- --main-source <原稿の絶対パス> --name <名称> --work-dir <対象リポジトリ>`で処理対象WI一覧を作る（レーン担当は`--name`の代わりに`--lane <レーン識別子>`）。
 5. 実装に着手する前に`wi-processing-list-check`を単独で実行し（本書「計画構造の自動チェック」）、終了コード0と警告が無いことを確かめる。
-   メインは`--agent-rule-path`と`--handoff-file`を、レーン担当はそれに加えて選定結果とレーン識別子を付ける。
-6. `起動経路`に応じて、次のどちらか1つを行う。
+   メインは`--agent-rule-path`と`--handoff-file`を、レーン担当はそれに加えて選定結果とレーン識別子を付ける（`--runtime-change`はplan-format）。
+6. `起動経路`に応じて次のどちらか1つを行う。
 
 | `起動経路` | 手順5の後に行うこと |
 | --- | --- |
@@ -119,7 +118,7 @@ description: >
 
 処理対象WI一覧の初版は、ホストのPlan modeの有無によらず、関連する調査を終えて未確定の事項を解消した段階で起草する。
 ユーザーの判断が必要な事項はconfirm-with-userの手順で確認かUWIへの記録を済ませ、暫定の判断を終えた事項だけを計画に含める。
-Codexの`update_plan`を使う場合は「調査」と「処理対象WI一覧の起草」を別のステップにし、調査を`completed`にする時に`explanation`へ確認対象、確認手段、確定事項、未確定事項の有無を書く（努力目標。起草を始めた時点の確認を後から追跡できるようにするため）。
+Codexの`update_plan`では「調査」と「処理対象WI一覧の起草」を別のステップにし、調査を`completed`にする時に`explanation`へ確認対象、確認手段、確定事項、未確定事項の有無を書く（努力目標。起草を始めた時点の確認を後から追跡できるようにするため）。
 起草の途中で事実の不足が分かったら、調査へ戻る。
 レビュー指摘への対応と引き継ぎ記録の追記は、この条件の対象外とする。
 
@@ -137,7 +136,7 @@ Plan modeの状態はターン開始の時点のホストの状態で判定し�
 「進め方」の手順5が求める`--agent-rule-path`と`--handoff-file`、下のレーンの検査のオプションは、この形の位置引数の前に加える。
 `--reject-migration-warnings`は新規作成と改訂で付け、保存済みの計画を読むだけの検査では省く（旧形式は移行の警告を出して受け付ける）。
 診断が示す直し方で本文を直し、同じ引数で再実行する。
-WIリスト形式の計画では、一覧のうち印が必要なAWIの印と、`--agent-rule-path` のパスも検査する（選定結果の有無によらない）。
+WIリスト形式の計画では、一覧のうち印が必要なAWIの印と、`--agent-rule-path`のパスも検査する（選定結果の有無によらない）。
 検査が確かめるのは形式であり、根拠の妥当性と検討の中身はレビューで確かめる。
 
 レーンの検査では次を守る（各オプションの意味は`atk run-script wi-processing-list-check -- --help`が示す）。
@@ -191,7 +190,7 @@ WIリスト形式の計画では、一覧のうち印が必要なAWIの印と、
    report-to-userで成果、検証、公開の結果をまとめた作業完了報告を届け、同スキルの終了処理まで行う。
    計画の保存か公開の成功を要約しただけで終えず、同期の振り返りは起動しない。
 
-process-wiでは、新規計画に入れる通常AWIを `agent-toolkit:process-wi/references/lane-execution.md`で決める。
+process-wiでは、新規計画に入れる通常AWIを`agent-toolkit:process-wi/references/lane-execution.md`で決める。
 選定原本にあるだけの後続WIを先に詳細化・開始しない。
 
 ## 返す報告に含める項目

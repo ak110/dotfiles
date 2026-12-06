@@ -116,7 +116,7 @@ def retry_call[T](
         remaining = schedule.remaining()
         try:
             return operation(remaining)
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001  # 元の例外を保持して再試行の機構へ渡す
             raise _RetryFailure(error) from None
 
     try:
@@ -141,7 +141,7 @@ async def retry_call_async[T](
         remaining = schedule.remaining()
         try:
             return await operation(remaining)
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001  # 元の例外を保持して再試行の機構へ渡す
             raise _RetryFailure(error) from None
 
     try:

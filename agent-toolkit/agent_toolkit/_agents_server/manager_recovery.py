@@ -97,7 +97,7 @@ class ManagerRecovery(manager_resume.ManagerResume):
             gate = service_turns.current()
             async with gate.admit(new_turn=True, session_id=identifier) if gate else contextlib.nullcontext():
                 await self._recover_delegation(identifier)
-        except Exception as error:  # pylint: disable=broad-exception-caught
+        except Exception as error:  # noqa: BLE001  # 子ごとの復旧失敗を記録し、waitへ返す
             # 一つの子の復旧失敗で、独立した他の子の復旧を中断しない。waitへ原因を返す。
             self._recovery_errors[identifier] = error
             self._finish_recovery(identifier)

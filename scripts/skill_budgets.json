@@ -28,7 +28,6 @@
   "body_allowances": {
     ".claude/skills/edit-dotfiles-norms": 17172,
     ".claude/skills/git-sync-interleavings": 28196,
-    ".claude/skills/verify": 16230,
     "agent-toolkit/skills/atk-mode": 21412,
     "agent-toolkit/skills/confirm-with-user": 16485,
     "agent-toolkit/skills/draft-wi": 18045,

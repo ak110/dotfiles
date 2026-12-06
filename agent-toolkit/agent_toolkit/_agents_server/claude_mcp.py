@@ -29,7 +29,7 @@ async def recover_connections(
                     if isinstance(item, dict) and isinstance(item.get("name"), str)
                 }
             )
-        except Exception as error:  # pylint: disable=broad-exception-caught
+        except Exception as error:  # noqa: BLE001  # 補助機能の失敗は警告とエラー文へ変換して返す
             initial_error = f"MCP接続状態を取得できない: {error}。委譲元が接続設定とサーバーの診断ログを確認する"
             _LOG.warning("claude_mcp_status_failed session_id=%s: %s", session_id, initial_error)
     failed = {name: item for name, item in servers.items() if item.get("status") == "failed"}
@@ -45,7 +45,7 @@ async def recover_connections(
     async def reconnect(name: str) -> tuple[str, str | None]:
         try:
             await client.reconnect_mcp_server(name)
-        except Exception as error:  # pylint: disable=broad-exception-caught
+        except Exception as error:  # noqa: BLE001  # 再接続の失敗は結果の値へ変換して返す
             return name, str(error)
         return name, None
 
@@ -60,7 +60,7 @@ async def recover_connections(
                 for item in status.get("mcpServers", [])
                 if isinstance(item, dict) and isinstance(item.get("name"), str)
             }
-        except Exception as error:  # pylint: disable=broad-exception-caught
+        except Exception as error:  # noqa: BLE001  # 状態取得の失敗は警告の値へ変換して返す
             status_error = str(error)
     warnings: list[str] = []
     for name in sorted(failed):

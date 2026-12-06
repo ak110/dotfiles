@@ -114,7 +114,7 @@ class ProjectionHub:
                 await writer.drain(cancel_scheduled=True)
                 if current is None or current["generation"] == self.generation:
                     await writer.deactivate_async()
-            except Exception as error:
+            except Exception as error:  # noqa: BLE001  # 失敗を集めて回収後にまとめて再送出する
                 failures.append(error)
         if failures:
             raise ExceptionGroup("射影の保存を回収できませんでした", failures)

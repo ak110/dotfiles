@@ -108,7 +108,7 @@ DEVELOPMENT_SESSION_ENVIRONMENT_NAMES = (
     # 非対話起動の値へ変わる。値ごとの分岐を検証するテストは自身で設定する。
     "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS",
     "AGENT_TOOLKIT_PROCESS_LOOP_SESSION",
-    # 旧統括の会話の印。新版のrunは他のプロセスの環境から読み、実行元に残ると試験の子が旧統括に見える。  # pyfltr: allow-comment
+    # 旧統括の会話の印。新版のrunは他プロセスの環境から読み、実行元に残ると試験の子を旧統括とみなす。  # pyfltr: allow-comment
     "AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID",
     "AGENT_TOOLKIT_PROCESS_LOOP_SESSION_CLAIM",
     # Claude Codeの設定ディレクトリとCodexのホームの指定。継承されると、隔離したホーム配下を前提にするテストの

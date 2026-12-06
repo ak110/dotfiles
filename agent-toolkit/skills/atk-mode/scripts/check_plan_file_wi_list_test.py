@@ -177,3 +177,95 @@ def test_cli_compares_added_wi_with_lane_selection(
     assert check_plan_file.main([str(plan), "--work-dir", str(work_dir), "--added-wi", _EXEMPT, *flags]) == status
     if diagnostic:
         assert diagnostic in capsys.readouterr().err
+
+
+_COMPLETE_IMPACT = (
+    "基盤の影響範囲:\n"
+    "- 変わる事実: 委譲結果の受領の印\n"
+    "- 保持先: agents_serverの結果の原本\n"
+    "- 書き手: wait\n"
+    "- 利用入口: MCPのwait、hookの通知、atk serveの表示\n"
+    "- 失敗後の再開: 結果の原本から受領をやり直す\n"
+)
+
+
+def _runtime_notes(tmp_path: pathlib.Path, body: str) -> pathlib.Path:
+    notes = tmp_path / "runtime-notes"
+    (notes / "processing").mkdir(parents=True)
+    (notes / "processing" / _MARKED).write_text(
+        f"---\ntype: awi\nsource: process-wi\ndetailed: true\n---\n# 要求\n\n## 反映内容と反映先\n\n{body}", encoding="utf-8"
+    )
+    return notes
+
+
+def _runtime_check(
+    repo: tuple[pathlib.Path, str], tmp_path: pathlib.Path, body: str, **kwargs: typing.Any
+) -> tuple[list[str], list[str]]:
+    work_dir, _base = repo
+    plan_path = work_dir / "plan.md"
+    plan_path.write_text(_plan_fixture.wi_list_plan(repo=work_dir.resolve(), related_wi=((_MARKED, ""),)), encoding="utf-8")
+    return check_plan_file.check(plan_path, work_dir, private_notes=_runtime_notes(tmp_path, body), **kwargs)
+
+
+def test_runtime_change_without_impact_field_is_rejected(repo: tuple[pathlib.Path, str], tmp_path: pathlib.Path) -> None:
+    errors, _warnings = _runtime_check(repo, tmp_path, "変更内容だけを書く。\n", runtime_change=True)
+    assert any("`基盤の影響範囲:`の欄が対象WIの本文にも引き継ぎ記録にもない" in error for error in errors), errors
+
+
+def test_runtime_change_reports_missing_and_empty_items(repo: tuple[pathlib.Path, str], tmp_path: pathlib.Path) -> None:
+    body = _COMPLETE_IMPACT.replace("- 保持先: agents_serverの結果の原本\n", "").replace(
+        "- 利用入口: MCPのwait、hookの通知、atk serveの表示", "- 利用入口:"
+    )
+    errors, _warnings = _runtime_check(repo, tmp_path, body, runtime_change=True)
+    assert any("内容のある項目が足りない: 保持先、利用入口" in error for error in errors), errors
+
+
+@pytest.mark.parametrize("in_handoff", [False, True], ids=["wi-body", "handoff"])
+def test_runtime_change_with_complete_impact_field_passes(
+    repo: tuple[pathlib.Path, str], tmp_path: pathlib.Path, in_handoff: bool
+) -> None:
+    body = "変更内容\n" if in_handoff else _COMPLETE_IMPACT
+    handoff = (_COMPLETE_IMPACT,) if in_handoff else ()
+    errors, _warnings = _runtime_check(repo, tmp_path, body, runtime_change=True, handoff_texts=handoff)
+    assert not errors, errors
+
+
+def test_plan_without_runtime_change_does_not_require_impact_field(
+    repo: tuple[pathlib.Path, str], tmp_path: pathlib.Path
+) -> None:
+    errors, _warnings = _runtime_check(repo, tmp_path, "文書だけを変える。\n")
+    assert not errors, errors
+
+
+@pytest.mark.parametrize(("body", "status"), [("変更内容\n", 1), (_COMPLETE_IMPACT, 0)], ids=["missing", "complete"])
+def test_cli_runtime_change_checks_impact_field(
+    repo: tuple[pathlib.Path, str],
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    body: str,
+    status: int,
+) -> None:
+    work_dir, _base = repo
+    plan = work_dir / "plan.md"
+    plan.write_text(_plan_fixture.wi_list_plan(repo=work_dir.resolve(), related_wi=((_MARKED, ""),)), encoding="utf-8")
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(_runtime_notes(tmp_path, body)))
+
+    assert check_plan_file.main([str(plan), "--work-dir", str(work_dir), "--runtime-change"]) == status
+    assert ("基盤の影響範囲" in capsys.readouterr().err) == bool(status)
+
+
+@pytest.mark.parametrize(("body", "ok"), [("変更内容\n", False), (_COMPLETE_IMPACT, True)], ids=["missing", "complete"])
+def test_runtime_change_checks_split_plans_together(
+    repo: tuple[pathlib.Path, str], tmp_path: pathlib.Path, body: str, ok: bool
+) -> None:
+    work_dir, _base = repo
+    notes = _runtime_notes(tmp_path, body)
+    (notes / "processing" / _EXEMPT).write_text("---\ntype: awi\nsource: add-awi-by-user\n---\n# 文書\n", encoding="utf-8")
+    plans = []
+    for name in (_MARKED, _EXEMPT):
+        plan = work_dir / f"plan-{name}"
+        plan.write_text(_plan_fixture.wi_list_plan(repo=work_dir.resolve(), related_wi=((name, ""),)), encoding="utf-8")
+        plans.append(plan)
+    errors, _warnings = check_plan_file.check_plan_set(tuple(plans), work_dir, private_notes=notes, runtime_change=True)
+    assert (not any("基盤の影響範囲" in error for error in errors)) == ok, errors

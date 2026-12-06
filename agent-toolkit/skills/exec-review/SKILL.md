@@ -52,14 +52,14 @@ description: >
    | `引き継ぎ記録先` | delegate の委譲文の作り方で決める |
    | `検証結果の返却原本` | 初回・引き継ぎ再レビューとも、手順1で確かめた実在する絶対パス1件か複数件のJSON配列。引き継ぎ記録から検証結果を読める場合は省く |
    | `review_contract` | 複数の計画、計画外の条項、新形式AWIのどれかがあれば`agent-toolkit:exec-review/references/review-contract.md`「`review_contract`の生成」で作り、初回から渡す |
-   | `レーン識別子` | 特定のレーンの作業なら渡す。session識別名はagents_serverが`lane-NN-exec-review`と付けるため指定しない（`agent-toolkit:delegate/roles/exec-review.parent.md`「条件と行動」） |
+   | `レーン識別子` | 特定のレーンの作業なら渡す。session識別名はagents_serverが`lane-NN-exec-review`と付けるため指定しない |
    | `受理済みの完成条件証拠` | 引き継ぎ記録にある受理済みの返却ファイルのうち後続の担当が読めるものの絶対パス。無ければ`なし` |
    | `レビュー種別`、`round` | 種別は初回レビューなら省ける。既存の表を引き継ぐ初回を含め、本書「ラウンド番号の保持先」で決めた値を`round: <ラウンド番号>`で渡す |
    | `Git管理外の変更` | 引き継ぎ記録にある変更前後の複製の全ての対。無ければ省く |
 
    リポジトリ、対象HEADからの変更ファイル、検証結果、指摘管理表はレビュー担当が解決する。
 5. 基準、開始時点、指摘管理表、`review_contract`が同じリポジトリに属し、渡すパスが実在することを確かめる。
-   不足時は起動せず引き継ぎ記録と原本で補い、不具合なら診断を保持して `agent-basics:bugfix` で認可内の是正後に再検証する。
+   不足時は起動せず引き継ぎ記録と原本で補い、不具合なら診断を保持して`agent-basics:bugfix`で認可内の是正後に再検証する。
    補えない入力・影響・試行だけを委譲元へ返す。
 6. `agents_server`の`start`を、`cwd`に対象worktreeの絶対パス、`subagent_md_path`に`exec-review`、`extra_params`に手順4の入力を渡して呼ぶ。
    手順2の指定がある場合は`model_type`と`model_override`を`extra_params`の外に置く。
@@ -120,9 +120,9 @@ description: >
 
 ## ラウンド番号の保持先
 
-起動側は、レビュー基準やレビュー種別によらず、既存の指摘管理表に対して `atk review-table show <表の絶対パス> --format=summary` を実行し、同じtrackの `next_round` を渡す。
-`next_round` は指摘の行と有効な判定を含む `current_round` の次の番号で、表が無いか空なら1とする。
-返却を受理する前に終わった同じラウンドを続ける場合だけ、元の起動か追送に記録した `round` をそのまま渡す。
+起動側は、レビュー基準やレビュー種別によらず、既存の指摘管理表に対して`atk review-table show <表の絶対パス> --format=summary`を実行し、同じtrackの`next_round`を渡す。
+`next_round`は指摘の行と有効な判定を含む`current_round`の次の番号で、表が無いか空なら1とする。
+返却を受理する前に終わった同じラウンドを続ける場合だけ、元の起動か追送に記録した`round`をそのまま渡す。
 番号は起動か追送の時点で一度だけ決め、指摘や判定を登録した後も決め直さずに記録した値を使う。
 各ラウンドの契約ファイルも保ち、現在の契約へ更新した後も、前回の契約を前回の開始時点とHEADとともに保つ。
 

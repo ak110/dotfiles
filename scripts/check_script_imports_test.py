@@ -8,6 +8,8 @@ import check_script_imports
 import pytest
 
 _TOOLKIT_PREFIX = "agent-" + "toolkit"
+_REAL_REPO_ROOT = check_script_imports._REPO_ROOT  # noqa: SLF001
+_REAL_IMPORT_BOUNDARIES = check_script_imports._IMPORT_BOUNDARIES  # noqa: SLF001
 
 
 def _write_pep723_script(path: pathlib.Path, *, dependencies: list[str] | None = None, body: str = "") -> None:
@@ -28,6 +30,7 @@ def _isolate_repo_root(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) 
     (tmp_path / "pyproject.toml").write_text("[project.scripts]\n", encoding="utf-8")
     monkeypatch.setattr(check_script_imports, "_REPO_ROOT", tmp_path)
     monkeypatch.setattr(check_script_imports, "_PYPROJECT_PATH", tmp_path / "pyproject.toml")
+    monkeypatch.setattr(check_script_imports, "_IMPORT_BOUNDARIES", ())
     return tmp_path
 
 
@@ -528,3 +531,72 @@ def test_agent_toolkit_dev_dependency_import_is_accepted_in_testing_and_tests(_i
     _write_toolkit_module(_isolate_repo_root, "_common/tools.py", '"""対象。"""\n\nimport pyfltr\nimport yaml\n')
 
     assert check_script_imports.main() == 0
+
+
+_BOUNDARY = check_script_imports._ImportBoundary(  # noqa: SLF001
+    name="表CLIの内部",
+    importers=("agent_toolkit._agents_server",),
+    internals=("agent_toolkit._atk.table",),
+    public_entry="`agent_toolkit._review.inputs`",
+    allowed_edges=(("agent-toolkit/agent_toolkit/_agents_server/old.py", "agent_toolkit._atk.table"),),
+)
+
+
+def _use_boundary(monkeypatch: pytest.MonkeyPatch, root: pathlib.Path) -> None:
+    monkeypatch.setattr(check_script_imports, "_IMPORT_BOUNDARIES", (_BOUNDARY,))
+    _write_toolkit_module(root, "_atk/table.py", "")
+    _write_toolkit_module(root, "_review/inputs.py", "")
+    _write_toolkit_module(root, "_agents_server/old.py", "lazy from agent_toolkit._atk import table\n")
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "from agent_toolkit._atk import table\n",
+        "lazy from agent_toolkit._atk import table\n",
+        "import agent_toolkit._atk.table\n",
+        "def run():\n    from agent_toolkit._atk.table import parse\n    return parse\n",
+        "try:\n    from agent_toolkit._atk import table\nexcept ImportError:\n    table = None\n",
+    ],
+)
+def test_import_boundary_rejects_new_private_import(
+    _isolate_repo_root: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], body: str
+) -> None:
+    _use_boundary(monkeypatch, _isolate_repo_root)
+    _write_toolkit_module(_isolate_repo_root, "_agents_server/new.py", body)
+
+    assert check_script_imports.main() == 1
+    err = capsys.readouterr().err
+    assert "agent-toolkit/agent_toolkit/_agents_server/new.py: 境界「表CLIの内部」の内部`agent_toolkit._atk.table`" in err
+    assert "`agent_toolkit._review.inputs`" in err
+    assert "old.py" not in err
+
+
+def test_import_boundary_accepts_public_entry_and_unlisted_layers(
+    _isolate_repo_root: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _use_boundary(monkeypatch, _isolate_repo_root)
+    _write_toolkit_module(_isolate_repo_root, "_agents_server/new.py", "from agent_toolkit._review import inputs\n")
+    _write_toolkit_module(_isolate_repo_root, "_hooks/view.py", "from agent_toolkit._atk import table\n")
+    _write_toolkit_module(_isolate_repo_root, "_agents_server/new_test.py", "from agent_toolkit._atk import table\n")
+
+    assert check_script_imports.main() == 0
+
+
+def test_import_boundary_reports_resolved_allowed_edge(
+    _isolate_repo_root: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _use_boundary(monkeypatch, _isolate_repo_root)
+    _write_toolkit_module(_isolate_repo_root, "_agents_server/old.py", "from agent_toolkit._review import inputs\n")
+
+    assert check_script_imports.main() == 1
+    assert (
+        "許容辺`agent-toolkit/agent_toolkit/_agents_server/old.py` -> `agent_toolkit._atk.table`が現物に無い"
+        in capsys.readouterr().err
+    )
+
+
+def test_import_boundaries_match_repository(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(check_script_imports, "_REPO_ROOT", _REAL_REPO_ROOT)
+    assert _REAL_IMPORT_BOUNDARIES
+    assert check_script_imports._check_import_boundaries(_REAL_IMPORT_BOUNDARIES) == []  # noqa: SLF001

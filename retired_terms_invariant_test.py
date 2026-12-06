@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import dataclasses
 import pathlib
+import re
 import subprocess
 
 import pytest
@@ -703,8 +704,8 @@ _UTTERANCE_CATEGORIES = ("是正", "要望", "質問", "提案", "承認", "回�
 def _opening_utterance_categories(text: str) -> tuple[str, ...]:
     _, _, after = text.partition("### 発話を受けた最初の応答\n")
     section, _, _ = after.partition("\n## ")
-    declaration = next(line for line in section.splitlines() if "`分類:` と、" in line)
-    return tuple(declaration.split("`分類:` と、", 1)[1].split("のうち", 1)[0].split("・"))
+    declaration = next(line for line in section.splitlines() if re.search(r"`分類:` ?と、", line))
+    return tuple(re.split(r"`分類:` ?と、", declaration, maxsplit=1)[1].split("のうち", 1)[0].split("・"))
 
 
 def _interpretation_utterance_categories(text: str) -> tuple[str, ...]:

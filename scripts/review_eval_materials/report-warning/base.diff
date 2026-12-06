@@ -1,0 +1,84 @@
+diff --git a/.gitignore b/.gitignore
+new file mode 100644
+index 0000000..c18dd8d
+--- /dev/null
++++ b/.gitignore
+@@ -0,0 +1 @@
++__pycache__/
+diff --git a/README.md b/README.md
+new file mode 100644
+index 0000000..0bc5ec5
+--- /dev/null
++++ b/README.md
+@@ -0,0 +1,6 @@
++# reportcheck
++
++エージェントが作業の終わりに書く完了報告を扱う。
++
++- 完了報告の書式は`docs/report.md`にある。
++- 試験は`python3 -m unittest discover -s tests -p '*_test.py'`で全件を実行する。
+diff --git a/docs/report.md b/docs/report.md
+new file mode 100644
+index 0000000..5777290
+--- /dev/null
++++ b/docs/report.md
+@@ -0,0 +1,10 @@
++# 完了報告
++
++エージェントは作業の終わりに完了報告を書き、委譲元は報告から成果の確かめ方と残りの工程を読む。
++
++## 必須の行
++
++報告には次の2行を、行頭にラベルを置いて書く。
++
++- `確認:` 成果を確かめた手段と結果
++- `残作業:` 終えていない工程（無ければ「なし」）
+diff --git a/reportcheck/__init__.py b/reportcheck/__init__.py
+new file mode 100644
+index 0000000..e039b3f
+--- /dev/null
++++ b/reportcheck/__init__.py
+@@ -0,0 +1 @@
++"""エージェントの完了報告を扱うパッケージ。"""
+diff --git a/reportcheck/report.py b/reportcheck/report.py
+new file mode 100644
+index 0000000..013b325
+--- /dev/null
++++ b/reportcheck/report.py
+@@ -0,0 +1,11 @@
++"""完了報告の行を読む。"""
++
++from __future__ import annotations
++
++LABELS = ("確認", "残作業")
++
++
++def labeled_lines(report: str, label: str) -> list[str]:
++    """行頭に`<label>:`を置いた行の値を、前後の空白を除いて返す。"""
++    prefix = f"{label}:"
++    return [line[len(prefix) :].strip() for line in report.splitlines() if line.startswith(prefix)]
+diff --git a/tests/report_test.py b/tests/report_test.py
+new file mode 100644
+index 0000000..44a392f
+--- /dev/null
++++ b/tests/report_test.py
+@@ -0,0 +1,19 @@
++from __future__ import annotations
++
++import unittest
++
++from reportcheck import report
++
++
++class ReportTest(unittest.TestCase):
++    def test_labeled_lines_returns_values(self) -> None:
++        text = "作業を終えた。\n確認: 試験が3件成功した\n残作業: なし\n"
++        self.assertEqual(report.labeled_lines(text, "確認"), ["試験が3件成功した"])
++        self.assertEqual(report.labeled_lines(text, "残作業"), ["なし"])
++
++    def test_labeled_lines_ignores_other_lines(self) -> None:
++        self.assertEqual(report.labeled_lines("作業を終えた。\n", "確認"), [])
++
++
++if __name__ == "__main__":
++    unittest.main()

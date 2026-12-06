@@ -178,7 +178,7 @@ async def process_requests(
                 try:
                     async with asyncio.timeout(remaining):
                         await stop(session_id, retain_result=True)
-                except Exception as error:  # pylint: disable=broad-exception-caught
+                except Exception as error:  # noqa: BLE001  # 失敗を応答のerrorへ記録する
                     response["error"] = str(error) or type(error).__name__
             registry_requests.respond(request, response_path, response)
         except OSError, ValueError, KeyError, TypeError:

@@ -275,7 +275,7 @@ class CodexRepliesMixin:
             begin_reply(session, preserve_waits=held is not None)
             await self._mark_failed(session, exc)
             return "reply_failed", {**session.public_status(), "error": session.error}, exc
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  # 送信失敗を結果へ変換する
             if held is not None:
                 held.restore(session)
             elif session.status != previous_status:
@@ -293,7 +293,7 @@ class CodexRepliesMixin:
                 session.record_turn_ambiguous()
                 session.touch()
             raise
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  # 送信失敗を結果へ変換する
             if self._turn_start_response_is_ambiguous(client, exc):
                 await self._mark_turn_start_ambiguous(session, exc)
                 return "reply_ambiguous", session.public_status(), None

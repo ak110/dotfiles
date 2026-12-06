@@ -160,7 +160,7 @@ def peer_usage(
         for host, future in futures.items():
             try:
                 peer = future.result()
-            except Exception:  # noqa: BLE001  # pylint: disable=broad-exception-caught
+            except Exception:  # noqa: BLE001  # 失敗したホストを集めて報告する
                 failures.append(host)
             else:
                 if isinstance(peer, payg_budget.PeerUsage):

@@ -57,7 +57,7 @@
           <search class="wi-query-search">
             <label for="search-input" class="visually-hidden">ワークアイテムを検索</label>
             <svg class="app-icon" aria-hidden="true"><use href="#icon-search"></use></svg>
-            <input id="search-input" type="search" placeholder="ワークアイテムを検索" title="本文・ファイル名・リポジトリ・出所を検索">
+            <input id="search-input" type="search" placeholder="ワークアイテムを検索" title="本文・ファイル名・リポジトリ・sourceを検索">
             <span id="wi-search-inactive" class="secondary-text" hidden>検索語はこの一覧には適用していません。</span>
           </search>
         </div>
@@ -114,11 +114,13 @@
               </select>
             </div>
             <div class="filter-field">
-              <label for="source-filter">出所</label>
+              <label for="source-filter">source</label>
               <select id="source-filter">
                 <option value="">すべて</option>
                 <option value="unset">未設定</option>
                 <option value="set">設定あり</option>
+                <option value="implement">implement</option>
+                <option value="add-awi-by-user">add-awi-by-user</option>
               </select>
             </div>
             <div class="filter-field">
@@ -152,7 +154,7 @@
           </div>
           <span id="loading-indicator" class="inline-loading" role="status" hidden><span class="visually-hidden">読み込み中</span></span>
         </div>
-        <button id="copy-all-button" class="button-text" type="button" title="絞り込み結果の全ページをコピー" aria-label="絞り込み結果の全ページをコピー"><svg class="app-icon" aria-hidden="true"><use href="#icon-copy"></use></svg>全ページをコピー</button>
+        <button id="copy-all-button" class="button-text" type="button" title="フィルターに一致する全ページをコピー" aria-label="フィルターに一致する全ページをコピー"><svg class="app-icon" aria-hidden="true"><use href="#icon-copy"></use></svg>全ページをコピー</button>
       </div>
       <div class="wi-table-scroll" tabindex="0" role="region" aria-label="ワークアイテム一覧のスクロール">
         <div class="wi-entry-table" role="table" aria-label="ワークアイテム一覧">

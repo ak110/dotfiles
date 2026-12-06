@@ -46,6 +46,10 @@ def root() -> pathlib.Path:
     return state_paths.state_dir() / "process-loop" / "supervisor"
 
 
+def orchestrator_cwd() -> pathlib.Path:
+    return root() / sv.WORK_DIRECTORY
+
+
 def read_heartbeat(directory: pathlib.Path) -> dict[str, Any] | None:
     try:
         value = json.loads((directory / "runner.json").read_text(encoding="utf-8"))
@@ -164,7 +168,7 @@ class AgentsOperations:
 
             if web_push.send(title, "/process-loop").failed:
                 print("通知を購読したどの端末にも送れない", flush=True)
-        except Exception as error:  # noqa: BLE001  # pylint: disable=broad-exception-caught
+        except Exception as error:  # noqa: BLE001  # 通知は補助機能。失敗は表示して進行を止めない
             print(f"通知を送れない: {error}", flush=True)
 
 

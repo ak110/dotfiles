@@ -238,7 +238,7 @@ class ManagerRegistryDisplay(manager_registry_restore.ManagerRegistryRestore):
             for child_session_id in sorted(session.live_child_session_ids):
                 try:
                     resume_info = (await run_file_operation(session_registry.resolve, child_session_id)).resume_info
-                except Exception:
+                except Exception:  # noqa: BLE001  # 解決できない子はunresolvedとして表示へ出す
                     unresolved.append(child_session_id)
                     continue
                 child_cwd = resume_info.cwd if resume_info is not None else ""

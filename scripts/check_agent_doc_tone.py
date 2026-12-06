@@ -85,7 +85,7 @@ _CAUTION_PATTERNS = {
     "崩す": (r"崩(?:す|さ|し|せ|そ)", _METAPHORICAL),
     "線引き": (r"線引き", _METAPHORICAL),
     "破綻": (r"破綻", _ABSTRACT),
-    "ゲート": (r"ゲート", _METAPHORICAL),
+    "ゲート": (r"(?<!サロ)ゲート", _METAPHORICAL),
     "単なる": (r"単なる", _CONTRAST),
     "というより": (r"というより", _CONTRAST),
     _VERSION_TERM: (

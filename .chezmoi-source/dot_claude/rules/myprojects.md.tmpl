@@ -13,7 +13,7 @@
 ## dotfilesの公開後の利用環境への反映
 
 作者の私用ホストでは、dotfilesの公開後の反映に限り、そのホスト自身と `atk` の設定 `remote_hosts` に並ぶ全ホストでの `update-dotfiles` の実行を認可する。
-公開した系統を追うホストだけで実行し、候補の検収と再開は `docs/development/operations-services.md`「公開単位ごとの反映と稼働中のバージョンの確認」に従う。
+公開した系統を追跡するホストだけで実行し、候補の検収と再開は `docs/development/operations-services.md`「公開単位ごとの反映と稼働中のバージョンの確認」に従う。
 Windowsへの遠隔書き込みには `ssh-unelevated` を使う。
 {{- end }}
 {{- if has $hostname .host_roles.windows_apps }}

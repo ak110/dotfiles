@@ -68,6 +68,7 @@ async def test_shared_short_name_ignores_reader_block_but_registration_does_not(
     await page.goto(screen_harness.base_url + "/settings")
     categories = page.get_by_role("navigation", name="設定の分類")
     picker = categories.get_by_label("分類", exact=True)
+    await playwright.async_api.expect(categories).to_be_visible()
     if await picker.is_visible():
         await picker.select_option("repos")
     else:

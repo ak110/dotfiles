@@ -293,9 +293,11 @@ def _process_create_time() -> float | None:
     """psutilを使える環境では自身の起動時刻を返す。ランチャーと同じ標準ライブラリだけの環境では`None`を返す。"""
     try:
         import psutil  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
-
+    except ImportError:
+        return None
+    try:
         return psutil.Process(os.getpid()).create_time()
-    except Exception:  # pylint: disable=broad-exception-caught
+    except psutil.Error:
         return None
 
 

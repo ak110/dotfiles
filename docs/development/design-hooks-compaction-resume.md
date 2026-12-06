@@ -5,7 +5,7 @@
 ## メインの会話圧縮予約
 
 `compact_conversation`はClaude Codeのメインへ引数なしの会話圧縮予約を提供する。
-既存agents_server MCPが予約を受け、設定PreToolUseとMCPの双方でメイン限定を確認する。
+既存agents_server MCPが予約を受け付け、設定PreToolUseとMCPの双方でメイン限定を確認する。
 会話内modの確認応答を受けて受付を返し、同じmodがターン間で圧縮を実行する。
 Codexにはこのmodを配らない。
 turn実行中の予約はturn完了へ持ち越す。
@@ -66,6 +66,41 @@ Remote Controlを無効にする案はユーザーの遠隔操作を失わせる
 要求の消費と予約は`agent-toolkit/hooks/usage_limit_resume.test.ts`で偽の使用率・時計・turnを与え、猶予後のturn完了、予定時刻不明、既再開、委譲先除外と表示回収を分けて確かめる。
 実上限時の`percentUsed`と、猶予後の打切り時のStopFailure発火は観測しておらず、予約の永続化は検証の範囲に含めない。
 Remote Control接続での猶予通知と解除後のturnの対応付けは[audit-records-usage-limit.md](audit-records-usage-limit.md)「agent-toolkit/skills/report-to-user/references/usage-limit.md：利用上限の予告・猶予通知への対応：2026年10月14日」にある。
+
+## 会話の容量の区切り（委譲先と統括）
+
+WI `20261203-111301-001.md`の第2段で、対話メインと同じ境界（`agent_toolkit._common.context_policy`の`BOUNDARY_TOKENS`）と同じ使用量の読み方（`context_usage_record.py`）を委譲先と統括へ広げた。
+委譲先は自分の会話を圧縮できないので、処置は停止と交代である。
+委譲先はPostToolUseの通知か`atk run-script context-boundary`で境界を超えたと知り、残る作業を終えられなければ再開情報を残して`続行できない区分: context_handoff`で返す。
+委譲元は返却の区分を見て`handoff_from`で後任へ渡し、完了した返却では交代しない。
+前任の終了と中間の子の終了は`handoff_from`の起動側が確かめるので、書き込みの主体は重ならない。
+サーバーが結果の受領時に使用量を読み直して交代を決める案は、結果を返す4つの経路が非同期の処理から呼ばれ、記録ファイルの読み取りを持ち込むため採らない。
+委譲先は自分の記録を同じ定義で読めるので、判定は委譲先に置き、サーバーは返却の区分から次の操作を案内するだけにした（`result_projection.py`）。
+ホストの強制圧縮の直前に一律に止める方式と、使用量だけを見て常に動く別の処理は作らない。
+
+統括も委譲先の印を持つが、`context_handoff`で返しても監督は交代させない。
+hookは監督が統括を起動する作業ディレクトリ（`<状態領域>/process-loop/supervisor/work`）を`cwd`で見分け、統括には`atk wi process-loop handoff`で交代を求める通知だけを出す。
+起動時の工程名（`orchestrate`）を環境変数で委譲先へ渡す案は、Claude・Codexの起動と再開の全経路へ値を通す必要があり、判別の用途に比べて変更が大きいため採らない。
+統括が作業ディレクトリの外へ移った後の発火では委譲先向けの通知になるが、監督の伝言が同じ境界で交代を促す。
+
+統括の交代の目安は同じ境界を使い、区切りを待たずに交代させる上限`ROTATION_CEILING_TOKENS`はホストの安全網`HOST_FALLBACK_TOKENS`の9割（450k）に置く。
+旧値の目安400k・上限600kでは、配布するホストの安全網500kが上限より先に発動し、統括の会話の途中で強制圧縮が起きえた。
+上限を安全網より下に置けば、turnの区切りで判定する監督が先に交代させる。
+turnの途中で上限を越えて安全網まで伸びた時は、ホストの強制圧縮が安全網として残る。
+目安と上限の初期値は、公開後に統括の交代の頻度と処置点の観測で決め直す。
+
+会話類型ごとの使用量の取得元と処置は次のとおりである（2026年12月7日、Claude Code 2.1.337、codex-cli 0.174.0の手元のコードと記録で確かめた）。
+
+| 会話類型 | 使用量の取得元 | 判定の時機と処置 | ホストの安全網 |
+| --- | --- | --- | --- |
+| Claude Code・Codexの対話メイン | 当該会話の記録（第1段） | PostToolUseの通知と待機前の照会。明示圧縮 | 配布設定の500k |
+| agents_serverのClaude委譲先 | 当該会話の記録。SDKのhookは`agent_id`を持たずメインの文脈として通知が届く | 同上の時機。`context_handoff`で返して交代 | `setting_sources`に`user`があり、配布した`autoCompactWindow`を読む（発動は未観測） |
+| agents_serverのCodex委譲先 | 当該threadのロールアウト記録。`codex_instructions.py`が`hooks.codex.json`と`features.hooks`を渡す | 同上 | `config.toml`の`model_auto_compact_token_limit`（App Serverでの発動は未観測） |
+| process-loopの統括 | agents_serverの`context_tokens`（ClaudeはSDKの`get_context_usage`、Codexは当該turnの`thread/tokenUsage/updated`） | 監督がturnの区切りで、境界超過で1回知らせ、上限で交代 | 委譲先と同じ |
+| Antigravity・OpenCodeの委譲先 | agents_serverの`context_tokens`だけ（hookは通知しない） | 未対応 | Antigravityは`AGY_CLI_AUTO_COMPACT_OVERRIDE`。OpenCodeは未確認 |
+| Claude Codeの`Agent`の子、Codexの組み込みの子 | `Agent`の子は`subagents/agent-<id>.jsonl`の`usage`にあるが、`context_usage_record.py`は`isSidechain`の行を除く | 未対応（第3段）。hookは`agent_id`付きの発火に通知しない | 未確認 |
+
+未対応の行は合格扱いにしない。
 
 ## ユーザーの要求と見直しの基準
 

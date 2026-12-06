@@ -23,7 +23,6 @@ description: >
 Pythonを初めて編集する時は、例外の有無にかかわらず `agent-basics:coding-standards/references/python.md` の「import・型・docstring」も使う。
 
 既存ファイルを編集・上書きする時（Claude CodeでEditを使う時、Writeで既存ファイルを上書きする前を含む）と、スクリプトで複数ファイルを機械変換する時は、`agent-basics:coding-standards/references/file-editing.md` に従う。
-読取状態の前提と、本番のファイルを元のまま保つ変換の順序がそこにあるため。
 
 ## 条件付きで読む資料
 
@@ -42,7 +41,6 @@ Pythonを初めて編集する時は、例外の有無にかかわらず `agent-
   出力の文面はwriting-standardsの「プログラムの出力メッセージ」にも従う。
 - `import pytilpack`を含むコードを読み書きする時と、pytilpackのモジュール構成・API・extras・CLIの使い方を参照する時は、`agent-basics:coding-standards/references/pytilpack.md` を読む。
   pytilpackへ依存するプロジェクトでPythonの汎用的な処理を新しく実装する前も、同じ資料を読む。
-  自作する前に既存の機能を確かめる手順がそこにあるため。
 
 対象のファイルや依存が次に当たる時は、その言語・ライブラリに固有の決まりを読む。
 一般知識で導ける作法は書いておらず、各資料は誤りやすい固有の点だけを持つ。
