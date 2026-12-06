@@ -171,6 +171,7 @@ async def test_freeform_explore_publishes_common_contract(tmp_path: pathlib.Path
         "状態: completed  \n結果: 完了\n根拠: 観測済み",
         "続行できない区分: owner_input\n続行できない理由: 委譲元の入力が必要",
         "  続行できない区分: permission_denied\n  続行できない理由: 権限が必要",
+        "続行できない区分: context_handoff\n続行できない理由: 再開情報は/tmp/handoff.md。残りは検証",
         "待機中: session-1",
     ],
 )

@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit._atk.loop import supervisor as sv
+from agent_toolkit._common import context_policy
 
 NOW = 1_800_000_000.0
 
@@ -320,18 +321,25 @@ def test_handoff_request_from_another_session_is_ignored(tmp_path: pathlib.Path,
 
 def test_context_usage_is_announced_once_then_the_ceiling_forces_rotation(tmp_path: pathlib.Path, ops: FakeOps) -> None:
     supervisor, orchestrator = _started(tmp_path, ops)
-    ops.tokens[orchestrator] = sv.HANDOFF_TOKENS + 1
+    ops.tokens[orchestrator] = context_policy.BOUNDARY_TOKENS
+    ops.end("worker-at-boundary")
+    ops.status[orchestrator] = "completed"
+    supervisor.step(NOW + 5, "gen-1")
+    assert "handoff --file" not in ops.sent[-1][1], "境界ちょうどでは知らせない"
+
+    ops.tokens[orchestrator] = context_policy.BOUNDARY_TOKENS + 1
     for index in range(2):
         ops.end(f"worker-{index}")
         ops.status[orchestrator] = "completed"
         supervisor.step(NOW + 10 + index, "gen-1")
-    assert ["handoff --file" in text for _, text in ops.sent] == [True, False]
+    assert ["handoff --file" in text for _, text in ops.sent] == [False, True, False]
     assert not ops.stopped, "目安を超えただけでは交代させない"
 
-    ops.tokens[orchestrator] = sv.CEILING_TOKENS + 1
+    ops.tokens[orchestrator] = context_policy.ROTATION_CEILING_TOKENS
     ops.status[orchestrator] = "completed"
     supervisor.step(NOW + 30, "gen-1")
     assert ops.stopped == [orchestrator]
+    assert context_policy.ROTATION_CEILING_TOKENS < context_policy.HOST_FALLBACK_TOKENS, "ホストの強制圧縮より先に交代させる"
 
 
 def _boundary(supervisor: sv.Supervisor, ops: FakeOps, now: float, distribution: str) -> None:
@@ -403,7 +411,7 @@ def test_other_rotations_do_not_wait_and_adopt_the_current_distribution(
             json.dumps({"session_id": orchestrator, "note": "x"}), encoding="utf-8"
         )
     if cause == "ceiling":
-        ops.tokens[orchestrator] = sv.CEILING_TOKENS + 1
+        ops.tokens[orchestrator] = context_policy.ROTATION_CEILING_TOKENS + 1
     ops.status[orchestrator] = "failed" if cause == "failed" else "completed"
     supervisor.step(NOW + 20, "gen-2")
     assert ops.stopped == [orchestrator]
