@@ -4,6 +4,7 @@ import asyncio
 import datetime
 import json
 import logging
+import pathlib
 from collections.abc import Mapping
 from typing import Any
 from uuid import UUID
@@ -27,7 +28,8 @@ from agent_toolkit._agents_server.state import (
     SessionResumeState,
     SessionState,
 )
-from agent_toolkit._common import session_registry
+from agent_toolkit._atk import managed_temp as _managed_temp
+from agent_toolkit._common import private_directory, session_registry
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.runtime_identity import distinct_identities
 
@@ -188,6 +190,48 @@ def public_send_message_response(response: Mapping[str, Any], *, recipient: str 
     if next_action is not None:
         public["next_action"] = next_action
     return public
+
+
+PREVIOUS_RESULT_INLINE_LIMIT = 1000
+
+
+PREVIOUS_RESULT_DIRECTORY = "previous-results"
+
+
+def _write_previous_body(recipient: str | None, session_id: str, body: str) -> pathlib.Path:
+    if recipient:
+        directory = _managed_temp.resolve_session_temp(recipient) / PREVIOUS_RESULT_DIRECTORY
+        directory.mkdir(mode=private_directory.MODE, exist_ok=True)
+    else:
+        directory = _managed_temp.create_managed_temp(PREVIOUS_RESULT_DIRECTORY)
+    for index in range(1, 10_000):
+        path = directory / (f"{session_id}.md" if index == 1 else f"{session_id}-{index}.md")
+        try:
+            with path.open("x", encoding="utf-8", newline="") as stream:
+                stream.write(body)
+        except FileExistsError:
+            continue
+        return path
+    raise OSError(f"previous_resultの本文のファイル名を確保できない: {directory / session_id}")
+
+
+def save_previous_result_body(public: dict[str, Any], session_id: str, recipient: str | None) -> dict[str, Any]:
+    """長い`previous_result.agent_message`を受け取る会話のmanaged-tempへ保存し、応答にはパスだけを残す。
+
+    消費した結果は`atk agents wait`で再取得できないため、保存に失敗した場合は本文を応答に残す。  pyfltr: allow-comment
+    """
+    previous = public.get("previous_result")
+    body = previous.get("agent_message") if isinstance(previous, dict) else None
+    if not isinstance(previous, dict) or not isinstance(body, str) or len(body) <= PREVIOUS_RESULT_INLINE_LIMIT:
+        return public
+    try:
+        path = _write_previous_body(recipient, session_id, body)
+    except (_managed_temp.ManagedTempError, OSError) as error:
+        _LOG.warning("previous_resultの本文を保存できないため応答に残す: session_id=%s: %s", session_id, error)
+        return public
+    saved = {key: value for key, value in previous.items() if key != "agent_message"}
+    saved["agent_message_path"] = str(path)
+    return {**public, "previous_result": saved}
 
 
 def excluded_candidate_payload(

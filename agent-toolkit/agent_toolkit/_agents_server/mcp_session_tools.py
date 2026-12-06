@@ -318,7 +318,10 @@ def register_session_tools(
             str | None, Field(min_length=1, max_length=200, description=SEND_MESSAGE_DELIVERY_ID_DESCRIPTION)
         ] = None,
     ) -> dict[str, Any]:
-        from agent_toolkit._agents_server.responses import public_send_message_response  # pylint: disable=import-outside-toplevel
+        from agent_toolkit._agents_server.responses import (  # pylint: disable=import-outside-toplevel
+            public_send_message_response,
+            save_previous_result_body,
+        )
 
         if message is not None:
             if prompt is not None:
@@ -354,7 +357,10 @@ def register_session_tools(
                 **options,
             )
         recipient = _manager().launcher_session_id() if response.get("previous_result") else None
-        return public_send_message_response(response, recipient=recipient)
+        public = public_send_message_response(response, recipient=recipient)
+        if "previous_result" not in public:
+            return public
+        return await run_file_operation(save_previous_result_body, public, session_id, recipient)
 
     @mcp.tool(
         name="collect_handoff",
