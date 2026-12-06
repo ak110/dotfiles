@@ -1,313 +1,148 @@
+"""`atk wi process-loop`の監督の操作（`run`・`status`・`tell`・`handoff`・`exec`・`stop`）。  pyfltr: allow-comment"""
+
 from __future__ import annotations
 
 import argparse
 import json
 import os
 import pathlib
-import sys
+import subprocess
 import time
-import typing
-import uuid
-
-import pydantic
 
 from agent_toolkit._atk import outcome
-from agent_toolkit._atk.loop import judgments, runner
-from agent_toolkit._atk.loop import model as m
-from agent_toolkit._atk.loop import store as loop_store
-from agent_toolkit._atk.run_skill_state import RUN_ID_ENV
-from agent_toolkit._common import display_time, skill_modes
+from agent_toolkit._atk.loop import children, runner
+from agent_toolkit._common import delegated_session
+from agent_toolkit._common.atomic_file import atomic_write
 
-WAIT_SECONDS = 60.0
-_POLL_SECONDS = 0.5
-_LANE_OPERATIONS = ("pause", "resume", "abandon", "message")
-_RESUBMIT = (
-    "誤りを直した結果を同じコマンドで出し直す。形は`atk wi process-loop decision-submit --judgment <ID> --schema`で確かめる"
-)
+USAGE_ERROR = 2
 
 
-def build_decision_submit_parser(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--judgment", required=True, metavar="ID", help="担当する判断の識別子。")
-    operation = parser.add_mutually_exclusive_group(required=True)
-    operation.add_argument("--file", metavar="PATH", help="結果のJSONを書いたUTF-8のファイル。`-`は標準入力から読む。")
-    operation.add_argument("--schema", action="store_true", help="入力の所在と結果のJSON Schemaを表示する。")
+def cmd_run() -> int:
+    return runner.run()
 
 
-def cmd_decision_submit(args: argparse.Namespace) -> int:
-    assigned = os.environ.get(skill_modes.PROCESS_LOOP_JUDGMENT_ENV)
-    if assigned and assigned != args.judgment:
-        outcome.report_failure(
-            f"この会話が担当する判断は{assigned}で、{args.judgment}の結果は出せない",
-            next_action=f"--judgment {assigned}を指定する",
-        )
-        return 2
+def _state(directory: pathlib.Path) -> dict:
     try:
-        if args.schema:
-            source = judgments.read_input(args.judgment)
-            print(
-                json.dumps(
-                    {
-                        "judgment_id": args.judgment,
-                        "kind": source.kind,
-                        "input": str(judgments.input_path(args.judgment)),
-                        "result_schema": judgments.result_schema(source.kind),
-                    },
-                    ensure_ascii=False,
-                )
-            )
-            return 0
-        text = sys.stdin.read() if args.file == "-" else pathlib.Path(args.file).read_text(encoding="utf-8")
-    except judgments.DecisionError as error:
-        outcome.report_failure(str(error), next_action=_RESUBMIT)
-        return 1
-    except OSError as error:
-        outcome.report_failure(f"結果のファイルを読めない: {error}", next_action="--fileへ実在するファイルを指定する")
-        return 1
-    try:
-        path = judgments.submit(args.judgment, text, run_id=os.environ.get(RUN_ID_ENV) or None)
-    except judgments.DecisionError as error:
-        outcome.report_failure(str(error), next_action=_RESUBMIT)
-        return 1
-    except OSError as error:
-        outcome.report_failure(
-            f"判断{args.judgment}の結果を保存できない（{judgments.result_path(args.judgment)}）: {error}",
-            next_action="保存先の権限と空き容量を確かめ、同じコマンドを再実行する",
-        )
-        return 1
-    print(json.dumps({"judgment_id": args.judgment, "result": str(path)}, ensure_ascii=False))
-    return 0
-
-
-def build_run_parser(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument(
-        "--once",
-        action="store_true",
-        help="起動の時に選定し、選定できるWIが無く、レーン・判断・要求・公開が全て終わったら停止する。",
-    )
-
-
-def cmd_run(args: argparse.Namespace) -> int:
-    return runner.run(once=args.once)
-
-
-def submit(
-    kind: typing.Literal["action", "abort", "abort_cancel"],
-    *,
-    action: m.Action | None = None,
-    lane: m.LaneRef | None = None,
-) -> str:
-    """要求を受付箱`inbox/`へ1件置き、要求IDを返す。  pyfltr: allow-comment
-
-    取り込みはスケジューラーの次の周期で行う。
-    """
-    now = time.time()
-    request = m.InboxRequest(request_id=f"cli-{int(now)}-{uuid.uuid4().hex[:8]}", at=now, kind=kind, action=action, lane=lane)
-    loop_store.submit_request(loop_store.root(), request)
-    return request.request_id
-
-
-class _Refused(Exception):
-    def __init__(self, message: str, next_action: str) -> None:
-        super().__init__(message)
-        self.next_action = next_action
-
-
-def _add_wait(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument(
-        "--wait",
-        type=float,
-        default=WAIT_SECONDS,
-        metavar="SECONDS",
-        help=f"処置を待つ秒数（既定{int(WAIT_SECONDS)}）。0は待たずに要求IDを返す。",
-    )
-
-
-def build_lane_parser(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("operation", choices=_LANE_OPERATIONS, help="pause・resume・abandon・message")
-    parser.add_argument("lane_id", metavar="LANE", help="対象のレーン（lane-01など。statusで確かめる）")
-    parser.add_argument("--uid", required=True, help="合意の前にstatusで確かめたレーンのuid。実体が変わっていたら適用しない")
-    parser.add_argument(
-        "--generation",
-        type=int,
-        help="合意の前にstatusで確かめたレーンの世代（resumeとmessageでは必須）。相が進んでいたら適用しない",
-    )
-    parser.add_argument("--reason", help="abandonの理由（abandonでは必須）")
-    parser.add_argument("--text", help="messageで作業中の担当へ送る本文（messageでは必須）")
-    _add_wait(parser)
-
-
-def build_selection_parser(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("operation", choices=("pause", "resume"), help="pauseで新しい選定を止め、resumeで再開する")
-    _add_wait(parser)
-
-
-def build_capacity_cap_parser(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("max", metavar="MAX", help="並行レーン数の上限（1以上の整数）。noneで上限を外す")
-    _add_wait(parser)
-
-
-def build_set_priority_parser(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("file", metavar="FILENAME", help="キューのWIのファイル名")
-    parser.add_argument("level", choices=("urgent", "normal"), help="urgentかnormal")
-    parser.add_argument("--reason", required=True, help="優先区分を変える理由")
-    _add_wait(parser)
-
-
-def cmd_request(args: argparse.Namespace) -> int:
-    """ユーザーと合意した操作を要求として受付箱へ書き、処置を待って結果を返す。  pyfltr: allow-comment"""
-    try:
-        action, lane = _action(args)
-    except _Refused as error:
-        outcome.report_failure(str(error), next_action=error.next_action)
-        return 2
-    except pydantic.ValidationError as error:
-        outcome.report_failure(f"操作の形が誤っている: {error}", next_action="--helpで引数を確かめて再実行する")
-        return 2
-    return _await_response(submit("action", action=action, lane=lane), args.wait)
-
-
-def _action(args: argparse.Namespace) -> tuple[typing.Any, m.LaneRef | None]:
-    command = args.process_loop_subcommand
-    if command == "selection":
-        kind = f"{args.operation}_selection"
-        return m.ACTION.validate_python({"kind": kind}), None
-    if command == "capacity-cap":
-        limit = None if args.max == "none" else _positive(args.max)
-        return m.SetCapacityCap(kind="set_capacity_cap", max=limit), None
-    if command == "set-priority":
-        return m.SetPriority(kind="set_priority", file=args.file, level=args.level, reason=args.reason), None
-    fields: dict[str, typing.Any] = {"kind": f"{args.operation}_lane", "lane_id": args.lane_id}
-    for name, operation in (("reason", "abandon"), ("text", "message")):
-        value = getattr(args, name)
-        if (args.operation == operation) != (value is not None):
-            raise _Refused(
-                f"--{name}は{operation}の時だけ指定する（{operation}では必須）", next_action="引数を直して再実行する"
-            )
-        if value is not None:
-            fields[name] = value
-    if args.operation in ("resume", "message") and args.generation is None:
-        raise _Refused(f"{args.operation}では--generationが必須", next_action="statusでレーンの世代を確かめて再実行する")
-    return m.ACTION.validate_python(fields), _lane_ref(args.lane_id, args.uid, args.generation)
-
-
-def _positive(text: str) -> int:
-    try:
-        value = int(text)
-    except ValueError:
-        value = 0
-    if value < 1:
-        raise _Refused(f"MAXは1以上の整数かnoneで指定する（{text}）", next_action="値を直して再実行する")
-    return value
-
-
-def _lane_ref(lane_id: str, uid: str, generation: int | None) -> m.LaneRef:
-    """合意した時点のレーンの実体と相。スケジューラーは受付時に今のレーンと照合し、別の実体へ適用しない。  pyfltr: allow-comment
-
-    世代を省いた操作（pauseとabandon）は世代を照合しないので、今の世代を添える。
-    """
-    try:
-        state = m.LoopState.model_validate_json((loop_store.root() / "state.json").read_bytes())
-    except (OSError, ValueError) as error:
-        raise _Refused(
-            f"常駐スケジューラーの状態を読めない: {error}", next_action="atk wi process-loop statusで記録を確かめる"
-        ) from None
-    lane = state.lanes.get(lane_id)
-    if lane is None:
-        running = "、".join(state.lanes) or "なし"
-        raise _Refused(
-            f"{lane_id}は稼働中のレーンに無い（稼働中: {running}）", next_action="atk wi process-loop statusでレーンを確かめる"
-        )
-    seen = m.LaneRef(uid=uid, generation=lane.generation if generation is None else generation)
-    if lane.ref() != seen:
-        raise _Refused(
-            f"{lane_id}は合意した時点（uid {seen.uid}{'' if generation is None else f'、世代 {generation}'}）と変わった"
-            f"（今はuid {lane.uid}、世代 {lane.generation}、{lane.phase}）",
-            next_action="atk wi process-loop statusで今のレーンを確かめ、ユーザーと合意し直す",
-        )
-    return seen
-
-
-def _await_response(request_id: str, wait: float) -> int:
-    directory = loop_store.root()
-    path = directory / "responses" / f"{request_id}.json"
-    running = runner.is_running(directory)
-    deadline = time.monotonic() + max(wait, 0.0)
-    while running and not path.exists() and time.monotonic() < deadline:
-        time.sleep(_POLL_SECONDS)
-    try:
-        response = m.Response.model_validate_json(path.read_bytes())
+        value = json.loads((directory / "state.json").read_text(encoding="utf-8"))
     except OSError, ValueError:
-        detail = "待つ時間内に処置が無い" if running else "常駐スケジューラーが停止中で、次の起動で取り込む"
-        print(
-            json.dumps(
-                {"request_id": request_id, "status": "pending", "detail": detail, "response": str(path)}, ensure_ascii=False
-            )
-        )
-        return 0
-    result = {"request_id": request_id, **response.model_dump(mode="json", include={"status", "text", "actions"})}
-    print(json.dumps(result, ensure_ascii=False))
-    return 0 if response.status == "handled" else 1
-
-
-def cmd_abort() -> int:
-    request_id = submit("abort")
-    outcome.report_success(f"常駐スケジューラーへ中断を要求した（{request_id}）。統合中のレーンと公開の終了を待って止まる")
-    return 0
-
-
-def cmd_abort_cancel() -> int:
-    request_id = submit("abort_cancel")
-    outcome.report_success(
-        f"常駐スケジューラーへ中断の取消を要求した（{request_id}）。処置は`atk wi process-loop status`で確かめる"
-    )
-    return 0
+        return {}
+    return value if isinstance(value, dict) else {}
 
 
 def print_status() -> None:
-    directory = loop_store.root()
-    if not (directory / "events.jsonl").exists() and not (directory / "base.json").exists():
-        print("常駐スケジューラー: 記録なし（atk wi process-loop runで起動する）")
-        return
-    heartbeat = loop_store.read_heartbeat(directory) or {}
+    directory = runner.root()
     if runner.is_running(directory):
-        cycle = heartbeat.get("cycle_at")
-        last = _clock(cycle) if isinstance(cycle, (int, float)) else "不明"
-        pid, version = heartbeat.get("pid", "不明"), heartbeat.get("version")
-        print(f"常駐スケジューラー: 稼働中（PID {pid}、最後の周期 {last}、バージョン {version}）")
+        pid = (runner.read_heartbeat(directory) or {}).get("pid", "不明")
+        print(f"監督: 稼働中（PID {pid}）")
     else:
-        print("常駐スケジューラー: 停止")
+        print("監督: 停止（atk wi process-loop runで起動する）")
+    state = _state(directory)
+    if state.get("orchestrator"):
+        print(f"統括: {state['orchestrator']}（第{state.get('generation', '?')}世代）")
+    if state.get("supervisor_id"):
+        print(f"監督の会話ID: {state['supervisor_id']}（担当・レーン・WIのリースの所有者）")
     try:
-        store = loop_store.Store(directory, writer=False)
-    except loop_store.UnreadableRecord as error:
-        print(f"常駐スケジューラーの記録を読めない: {error}。{error.next_action}")
-        return
-    except (OSError, ValueError) as error:
-        print(f"常駐スケジューラーの記録を読めない: {error}")
-        return
-    state = store.state
-    print(
-        f"状態: {state.mode}、選定{'停止中' if state.selection_paused else '稼働'}、レーン{len(state.lanes)}本、"
-        f"判断中{len(state.judgments)}件、処置待ちの要求{len(state.waiting_responses)}件、記録{state.last_seq}件"
-    )
-    for lane in state.lanes.values():
-        print(
-            f"  {lane.lane_id} {lane.repo} {lane.phase} {_clock(lane.phase_since)}〜 {', '.join(lane.wis)}"
-            f"（uid {lane.uid}、世代 {lane.generation}）"
+        stopped = json.loads((directory / "stopped.json").read_text(encoding="utf-8"))
+        print(f"止まった理由: {stopped.get('detail')}")
+    except OSError, ValueError, AttributeError:
+        pass
+    print(f"記録: {directory}")
+
+
+def build_tell_parser(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("text", metavar="TEXT", help="統括へ伝える本文（ユーザーと合意した内容）")
+
+
+def cmd_tell(args: argparse.Namespace) -> int:
+    """ユーザーと合意した内容を監督の受付箱へ置く。監督は統括のturnの区切りで次の伝言に含めて送る。  pyfltr: allow-comment"""
+    if delegated_session.is_delegated(os.environ):
+        outcome.report_failure(
+            "統括へ伝えられるのはユーザーが起動した会話だけ",
+            next_action="ユーザーに/interveneの会話から伝えてもらう",
         )
-    try:
-        copy = m.LoopState.model_validate_json(store.state_path.read_bytes())
-        replayed, _ = store.replay()
-    except (OSError, ValueError) as error:
-        print(f"写しの照合: できない（{error}）")
+        return USAGE_ERROR
+    text = args.text.strip()
+    if not text:
+        outcome.report_failure("伝える本文が空", next_action="ユーザーと合意した内容を本文に渡す")
+        return USAGE_ERROR
+    directory = runner.root()
+    target = directory / "inbox" / f"{time.time_ns()}-{os.getpid()}.json"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    atomic_write(target, json.dumps({"at": time.time(), "text": text}, ensure_ascii=False))
+    if runner.is_running(directory):
+        outcome.report_success(f"統括へ伝える内容を受け付けた。統括のturnの区切りで届く（{target}）")
     else:
-        if copy.last_seq != replayed.last_seq:
-            print(f"写しの照合: 写しは記録{copy.last_seq}件まで（記録は{replayed.last_seq}件。次の周期で写しへ反映する）")
-        else:
-            print("写しの照合: " + ("一致" if copy == replayed else "不一致（state.jsonを消すと次の起動で記録から作り直す）"))
-    reports = store.read_reports(limit=1)
-    if reports:
-        print(f"最新の報告: {reports[0].report_id} {reports[0].headline}")
+        outcome.report_success(f"監督が止まっているので、次のatk wi process-loop runの後に届く（{target}）")
+    return 0
 
 
-def _clock(stamp: float) -> str:
-    return display_time.format_display_time(stamp)
+def build_handoff_parser(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--file", required=True, metavar="PATH", help="後任への引き継ぎを書いたUTF-8のファイル")
+
+
+def _own_session() -> str | None:
+    for name in delegated_session.CURRENT_CONVERSATION_ENVS:
+        if value := os.environ.get(name):
+            return value
+    return None
+
+
+def cmd_handoff(args: argparse.Namespace) -> int:
+    """統括が自分の交代を求める。引き継ぎを監督の記録へ写し、統括のturnの終了で監督が後任を起動する。  pyfltr: allow-comment"""
+    directory = runner.root()
+    current = _state(directory).get("orchestrator")
+    session = _own_session()
+    if not current or session != current:
+        outcome.report_failure(
+            "交代を求められるのは今の統括の会話だけ",
+            next_action="統括の会話から実行する。今の統括はatk wi process-loop statusで確かめる",
+        )
+        return USAGE_ERROR
+    source = pathlib.Path(args.file).expanduser().absolute()
+    try:
+        note = source.read_text(encoding="utf-8")
+    except OSError as error:
+        outcome.report_failure(f"引き継ぎを読めない: {error}", next_action="引き継ぎを書いたファイルの絶対パスを渡す")
+        return USAGE_ERROR
+    target = directory / "handoffs" / f"{current}.md"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    atomic_write(target, note)
+    atomic_write(
+        directory / "handoff.json",
+        json.dumps({"session_id": current, "note": str(target), "at": time.time()}, ensure_ascii=False),
+    )
+    outcome.report_success(f"交代を求めた。turnを終えると監督が後任を起動する（引き継ぎ: {target}）")
+    return 0
+
+
+def build_exec_parser(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("argv", nargs=argparse.REMAINDER, metavar="ATK_ARGS", help="監督の会話IDで実行するatkの引数（--の後）")
+
+
+def cmd_exec(args: argparse.Namespace) -> int:
+    """統括のatkの操作を監督の会話IDで実行する。担当・レーン・WIのリースの所有を交代で失わないため。  pyfltr: allow-comment"""
+    directory = runner.root()
+    state = _state(directory)
+    current = state.get("orchestrator")
+    if not current or _own_session() != current:
+        outcome.report_failure(
+            "監督の会話IDで実行できるのは今の統括の会話だけ",
+            next_action="統括の会話から実行する。今の統括はatk wi process-loop statusで確かめる",
+        )
+        return USAGE_ERROR
+    argv = args.argv[1:] if args.argv[:1] == ["--"] else list(args.argv)
+    if not argv:
+        outcome.report_failure("実行するatkの引数が無い", next_action="exec -- <サブコマンド> ...の形で渡す")
+        return USAGE_ERROR
+    completed = subprocess.run(children.argv(argv), env=children.environment(state["supervisor_id"]), check=False)
+    return completed.returncode
+
+
+def cmd_stop() -> int:
+    directory = runner.root()
+    if not runner.is_running(directory):
+        outcome.report_success("監督は止まっている")
+        return 0
+    atomic_write(directory / "stop.json", json.dumps({"at": time.time()}))
+    outcome.report_success("停止を求めた。監督は統括のturnの区切りで止まる。担当とWIのリースはそのまま残る")
+    return 0

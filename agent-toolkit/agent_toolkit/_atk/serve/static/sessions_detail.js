@@ -1,23 +1,6 @@
 import {decorateWiReferences} from "./wi_reference.js";
 import {BASE_PATH, attachScrollEdges, beginOperation, isSelected, timedFetch, readFailure, recordUpdateSuccess, setUpdateError, setDisplayedReadError} from "./common.js";
-
-const KIND_LABELS = {
-  user: "ユーザー",
-  developer: "開発者",
-  injected: "自動挿入",
-  assistant: "アシスタント",
-  thinking: "思考・要約",
-  tool_call: "ツール呼び出し",
-  tool_result: "ツール結果",
-  compact_boundary: "コンテキスト圧縮",
-};
-
-function wrapEventReferenceText(value) {
-  const text = document.createElement("span");
-  text.className = "event-reference-text";
-  text.textContent = value;
-  return text;
-}
+import {renderSessionEvent} from "./session_event.js";
 
 export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTime, getSessions, onSelect}) {
   // サブエージェントの記録は左ペインの一覧に現れないため、委譲元の記録を古い順に保持して戻れるようにする。  // pyfltr: allow-comment
@@ -77,154 +60,14 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     parent.append(span);
   }
 
-  function toolInputSummary(event) {
-    let input = event.detail?.input;
-    if (typeof input === "string") {
-      try {
-        input = JSON.parse(input);
-      } catch (_) {
-        return "";
-      }
-    }
-    if (!input || typeof input !== "object" || Array.isArray(input)) return "";
-    if (typeof input.command === "string") return input.command.split(/\r?\n/, 1)[0];
-    if (typeof input.file_path === "string") return input.file_path;
-    return Object.values(input).find((value) => typeof value === "string") || "";
-  }
-
   function renderEvent(event, index, linkTarget, nested = false) {
-    const block = document.createElement("details");
-    block.className = `event kind-${event.kind}`;
-    if (matchesLinkTarget(event, linkTarget)) block.classList.add("event-linked");
-    block.dataset.eventIndex = String(index);
-    if (event.line != null) {
-      block.dataset.recordLine = String(event.line);
-      block.dataset.recordOrdinal = String(event.ordinal);
-    }
-    block.open = event.kind === "user_report" || event.initial_work === true || event.kind === "user" || event.kind === "assistant";
-    if (!block.open) {
-      block.dataset.exclusiveEvent = "true";
-    }
-
-    const summary = document.createElement("summary");
-    const kind = document.createElement("span");
-    kind.className = "event-kind status-chip";
-    kind.dataset.state = ({user: "inbox", assistant: "success"})[event.kind] || "";
-    const delivery = {delivered: "成功", unavailable: "非対応", rejected: "拒否", unknown: "不明"};
-    if (event.kind === "user_report") {
-      const recipient = document.createElement("span");
-      recipient.className = "report-recipient";
-      recipient.textContent = "ユーザーへの";
-      kind.append(recipient, `報告（${delivery[event.delivery_status]}）`);
-      kind.title = kind.textContent;
-    } else kind.textContent = event.conversationLabel || KIND_LABELS[event.kind] || event.kind;
-    const time = document.createElement("time");
-    time.className = "event-time";
-    if (event.timestamp) {
-      const full = formatTime(event.timestamp);
-      const clock = full.match(/\b\d{2}:\d{2}/)?.[0];
-      const label = document.createElement("span");
-      label.textContent = full;
-      time.append(label);
-      if (clock) {
-        const short = document.createElement("span");
-        short.className = "event-time-short";
-        short.textContent = clock;
-        time.append(short);
-        time.title = full;
-        time.setAttribute("aria-label", full);
-      }
-    }
-    summary.append(kind, time);
-    if (block.dataset.exclusiveEvent) {
-      summary.addEventListener("click", event => {
-        if (block.open || event.target.closest("a")) return;
-        for (const other of detailEl.querySelectorAll('details[data-exclusive-event="true"]')) {
-          if (other !== block) other.open = false;
-        }
-      });
-    }
-    if (event.name && event.kind !== "user_report") {
-      const name = document.createElement("span");
-      name.className = "event-name";
-      if (event.kind === "tool_call") {
-        const label = document.createElement("bdi");
-        label.dir = "ltr";
-        label.textContent = event.name;
-        name.append(label);
-      } else {
-        name.textContent = event.name;
-      }
-      name.title = event.name;
-      summary.append(name);
-      decorateWiReferences(name, {wrapText: wrapEventReferenceText});
-    }
-    const preview = event.kind === "tool_call" ? toolInputSummary(event) :
-      !block.open && !nested && (event.kind === "tool_result" || event.kind === "injected") ?
-        (event.text?.trimStart().startsWith("<atk-auto") ? "自動で追加された情報" :
-          event.text?.trim().split(/\r?\n/, 1)[0] || (event.detail || event.html ? "本文あり" : "本文なし")) : "";
-    if (preview) {
-      const excerpt = document.createElement("span");
-      excerpt.className = "event-input-summary text-clip";
-      excerpt.textContent = preview;
-      excerpt.title = preview;
-      summary.append(excerpt);
-      decorateWiReferences(excerpt, {wrapText: wrapEventReferenceText});
-    }
-    if (event.line != null && selected) {
-      const link = document.createElement("a");
-      link.className = "event-link";
-      const allEvents = event.kind === "tool_call" && conversationOnly;
-      link.href = eventUrl(event, conversationOnly && !allEvents);
-      if (allEvents) {
-        link.textContent = "全イベントで開く";
-      } else {
-        link.classList.add("browse-icon-action");
-        link.dataset.tooltip = "この発話を開く";
-        link.setAttribute("aria-label", "この発話を開く");
-        link.innerHTML = '<svg class="app-icon" aria-hidden="true"><use href="#icon-link"></use></svg><span class="event-link-caption">開く</span>';
-      }
-      summary.append(link);
-    }
-    block.append(summary);
-
-    // アシスタントの発言はサーバーが生HTMLを無効にして整形したHTMLを持ち、本文の装飾で表示する。  // pyfltr: allow-comment
-    // 他の種別はツールの入出力や挿入本文の記号をそのまま読めるよう、等幅の`<pre>`で表示する。  // pyfltr: allow-comment
-    if (typeof event.html === "string") {
-      const formatted = document.createElement("div");
-      formatted.className = "markdown-body event-markdown";
-      formatted.innerHTML = event.html;
-      block.append(formatted);
-      decorateWiReferences(formatted);
-      if (!conversationOnly && !nested && Number.isInteger(event.result_index)) {
-        block.append(renderEvent(currentDetail.events[event.result_index], event.result_index, linkTarget, true));
-      }
-      return block;
-    }
-    const body = document.createElement("pre");
-    if (typeof event.text === "string" && event.text !== "") {
-      const message = event.initial_work && event.kind === "injected" ?
-        event.text.trim().match(/^<atk-auto\b[^>]*>([\s\S]*)<\/atk-auto>$/u) : null;
-      body.textContent = message && !message[1].includes("<atk-auto") ? message[1].trim() : event.text;
-      if (body.textContent !== event.text) {
-        const payload = document.createElement("details");
-        payload.className = "event-payload";
-        const label = document.createElement("summary");
-        label.textContent = "配送時の原文";
-        const source = document.createElement("pre");
-        source.textContent = event.text;
-        payload.append(label, source);
-        block.append(body, payload);
-        decorateWiReferences(body);
-        decorateWiReferences(source);
-        return block;
-      }
-    } else if (event.detail !== null && event.detail !== undefined) {
-      body.textContent = JSON.stringify(event.detail, null, 2);
-    }
-    block.append(body);
-    decorateWiReferences(body);
-    return block;
+    const allEvents = event.kind === "tool_call" && conversationOnly;
+    return renderSessionEvent(event, index, {
+      formatTime, scope: detailEl, nested, linked: matchesLinkTarget(event, linkTarget),
+      link: event.line != null && selected ? {href: eventUrl(event, conversationOnly && !allEvents), allEvents} : null,
+      renderResult: () => !conversationOnly && !nested && Number.isInteger(event.result_index) ?
+        renderEvent(currentDetail.events[event.result_index], event.result_index, linkTarget, true) : null,
+    });
   }
 
   function renderSubagents(detail, expanded) {

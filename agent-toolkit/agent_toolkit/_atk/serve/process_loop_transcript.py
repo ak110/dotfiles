@@ -1,0 +1,207 @@
+"""統括画面の発話を、process-loopの歴代の統括の記録から新しい側のページ単位で読む。  pyfltr: allow-comment
+
+歴代の統括は監督の`state.json`の`orchestrators`（採用と同じ1回の保存で書く）にあり、各世代の記録はセッションの記録の探索で引く。
+ページの位置は（世代の番号, 記録内のバイト位置）の組で、記録は追記だけなので後から読んでも同じ発話を指す。
+1ページは指定の位置より前を末尾から逆向きに読み、必要な世代の必要な範囲だけを読む。
+発話の形はセッション画面の詳細のイベントと同じにし、画面は同じ部品で描画する。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import dataclasses
+import json
+import os
+import pathlib
+import re
+import typing
+from collections.abc import Callable, Iterator
+
+import quart
+
+from agent_toolkit._atk import session_record_format
+from agent_toolkit._atk.loop import runner
+from agent_toolkit._atk.serve.sessions_models import SessionsContext
+from agent_toolkit._atk.serve.shell_routes import json_no_store, no_store, render_index, safe_base_path, with_assistant_html
+from agent_toolkit._atk.serve.wi_operations import WebApiInputError
+from agent_toolkit._common.session_record_paths import find_session_record
+
+PAGE_LIMIT = 200
+MAX_PAGE_LIMIT = 500
+CHUNK_BYTES = 1 << 20
+_CURSOR = re.compile(r"(\d{1,9}):(\d{1,15})")
+
+
+@dataclasses.dataclass(frozen=True)
+class Cursor:
+    """この位置より前（古い側）を次のページとして読む。  pyfltr: allow-comment"""
+
+    generation: int
+    offset: int
+
+    @classmethod
+    def parse(cls, raw: str) -> Cursor:
+        match = _CURSOR.fullmatch(raw)
+        if match is None:
+            raise ValueError(raw)
+        return cls(int(match[1]), int(match[2]))
+
+    def __str__(self) -> str:
+        return f"{self.generation}:{self.offset}"
+
+
+@dataclasses.dataclass(frozen=True)
+class Page:
+    events: list[dict[str, typing.Any]]
+    """古い順の発話。各発話の`position`（世代, 行頭のバイト位置, 行内の順）で新しい発話を見分ける。  pyfltr: allow-comment"""
+    before: Cursor | None
+    """さらに古い発話を読む位置。無ければ`None`。  pyfltr: allow-comment"""
+
+
+def generations(directory: pathlib.Path) -> list[tuple[int, str]]:
+    """歴代の統括の（世代の番号, 会話ID）を古い順に返す。  pyfltr: allow-comment"""
+    try:
+        state = json.loads((directory / "state.json").read_text(encoding="utf-8"))
+    except OSError, ValueError:
+        return []
+    records = state.get("orchestrators") if isinstance(state, dict) else None
+    found: dict[int, str] = {}
+    for value in records if isinstance(records, list) else []:
+        if not isinstance(value, dict):
+            continue
+        number, session_id = value.get("generation"), value.get("session_id")
+        if isinstance(number, int) and isinstance(session_id, str):
+            found[number] = session_id
+    return sorted(found.items())
+
+
+def read_page(
+    directory: pathlib.Path,
+    *,
+    before: Cursor | None,
+    limit: int,
+    claude_home: pathlib.Path,
+    codex_home: pathlib.Path,
+) -> Page:
+    """`before`より前の発話を新しい側から`limit`件以上（1行の発話は分けない）読み、古い順で返す。  pyfltr: allow-comment"""
+    history = generations(directory)
+    numbers = [number for number, _ in history]
+    if before is not None and before.generation not in numbers:
+        raise ValueError(f"世代{before.generation}は歴代の統括に無い")
+    last = numbers.index(before.generation) if before is not None else len(history) - 1
+    pages: list[list[dict[str, typing.Any]]] = []
+    count = 0
+    for position in range(last, -1, -1):
+        number, session_id = history[position]
+        record = find_session_record(session_id, claude_home=claude_home, codex_home=codex_home)
+        if record is None or record.engine not in {"claude", "codex"}:
+            continue
+        end = before.offset if before is not None and number == before.generation else None
+        for start, line in _lines_before(record.paths[0], end):
+            events = _utterances(record.engine, line)
+            if not events:
+                continue
+            for ordinal, event in enumerate(events):
+                event["position"] = [number, start, ordinal]
+            pages.append(events)
+            count += len(events)
+            if count >= limit:
+                more = start > 0 or position > 0
+                return Page(_oldest_first(pages), Cursor(number, start) if more else None)
+    return Page(_oldest_first(pages), None)
+
+
+def _oldest_first(pages: list[list[dict[str, typing.Any]]]) -> list[dict[str, typing.Any]]:
+    return [event for events in reversed(pages) for event in events]
+
+
+def _lines_before(path: pathlib.Path, end: int | None) -> Iterator[tuple[int, bytes]]:
+    """`end`より前の完全な行を行頭の位置と新しい順に返す。`None`は書きかけの最終行を除く末尾。  pyfltr: allow-comment"""
+    try:
+        stream = path.open("rb")
+    except FileNotFoundError:
+        return
+    with stream:
+        size = os.fstat(stream.fileno()).st_size
+        position = size if end is None else min(end, size)
+        carry = b""
+        trim = end is None
+        while position > 0:
+            start = max(0, position - CHUNK_BYTES)
+            stream.seek(start)
+            block = stream.read(position - start) + carry
+            position = start
+            if trim:
+                # 書き込み中の最終行（LFで終わらない）はまだ発話として読まない。  pyfltr: allow-comment
+                cut = block.rfind(b"\n")
+                if cut < 0:
+                    carry = b""
+                    continue
+                block = block[: cut + 1]
+                trim = False
+            parts = block.split(b"\n")
+            carry = parts[0] if start > 0 else b""
+            offset = start + len(carry) + 1 if start > 0 else 0
+            located: list[tuple[int, bytes]] = []
+            for line in parts[1:] if start > 0 else parts:
+                located.append((offset, line))
+                offset += len(line) + 1
+            for offset, line in reversed(located):
+                if line.strip():
+                    yield offset, line
+
+
+def _utterances(engine: str, line: bytes) -> list[dict[str, typing.Any]]:
+    try:
+        record = json.loads(line)
+    except ValueError:
+        return []
+    if not isinstance(record, dict):
+        return []
+    events = session_record_format.record_events(engine, [record])
+    return [
+        event.to_json()
+        for event in events
+        if event.text and (event.kind in {"user", "assistant"} or (event.kind == "injected" and event.initial_work))
+    ]
+
+
+def register(
+    app: quart.Quart,
+    context: SessionsContext,
+    directory: Callable[[], pathlib.Path] = runner.root,
+) -> None:
+
+    @app.get("/process-loop")
+    async def process_loop_index() -> quart.Response:
+        return no_store(
+            render_index(app.config["PLANS_CONTEXT"], safe_base_path(quart.request.root_path), "process-loop"),
+            "text/html; charset=utf-8",
+        )
+
+    @app.get("/api/process-loop/transcript")
+    async def process_loop_transcript() -> quart.Response:
+        arguments = quart.request.args
+        if set(arguments) - {"before", "limit"}:
+            raise WebApiInputError("指定できるqueryはbeforeとlimitだけです")
+        try:
+            before = Cursor.parse(arguments["before"]) if "before" in arguments else None
+            limit = int(arguments.get("limit", PAGE_LIMIT))
+        except ValueError as error:
+            raise WebApiInputError("beforeは前の応答のbefore、limitは整数で指定してください") from error
+        if not 1 <= limit <= MAX_PAGE_LIMIT:
+            raise WebApiInputError(f"limitは1から{MAX_PAGE_LIMIT}までで指定してください")
+        root = directory()
+        try:
+            page = await asyncio.to_thread(
+                read_page, root, before=before, limit=limit, claude_home=context.claude_home, codex_home=context.codex_home
+            )
+        except ValueError as error:
+            raise WebApiInputError("beforeは前の応答のbeforeをそのまま指定してください") from error
+        return json_no_store(
+            {
+                "events": with_assistant_html({"events": page.events})["events"],
+                "before": None if page.before is None else str(page.before),
+                "running": runner.is_running(root),
+            }
+        )

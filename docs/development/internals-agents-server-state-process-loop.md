@@ -19,19 +19,19 @@ MCPサーバーの`SessionState`やセッション登録簿自体の更新は、
 回収された結果データは専用worktree外のmanaged-tempへ保存され、既存の保持期限ポリシーに従って破棄される。
 なお、未解決のリソース登録は破棄せず保持し、回収処理が削除するのは解決済みのレーン登録のみとする。
 
-## 常駐スケジューラー
+## process-loopの監督
 
-`atk wi process-loop run`の状態は、state_dirの`process-loop/`にまとめる。
-書き手はスケジューラーの1プロセスだけで、`run.lock`をプロセスの寿命の間保持する。
-形と遷移は[常駐スケジューラーの設計記録](design-process-loop-headless.md)、保持と差分は[移行と検証](design-process-loop-headless-migration.md#s2で決めたこと)にある。
+`atk wi process-loop run`の監督の記録は、state_dirの`process-loop/supervisor/`に置く。
+書き手は監督の1プロセスだけで、`run.lock`をプロセスの寿命の間保持する。
+設計は[LLM統括へのprocess-loopの作り直しの設計記録](design-process-loop-llm-orchestrator.md)にある。
+旧スケジューラーの記録（`process-loop/`直下の`events.jsonl`など）は読まない。
 
 | 状態 | 保存先 | 読む主体と更新する主体・寿命 |
 | --- | --- | --- |
-| 記録と写し | `events.jsonl`、`state.json`、`base.json`、退避した`events-<seq>.jsonl` | `_atk/loop/store.py`が追記・畳み込み・退避をする。`status`は写しと記録を読んで照合する。退避は8MBごと、退避した記録は30日で消す。冪等キーは退避をまたいで30日引き継ぐ |
-| 受付箱と処置 | `inbox/<request_id>.json`、`requests/<request_id>.json`、`responses/<request_id>.json` | `atk wi process-loop`の操作のサブコマンドと`abort`・`abort-cancel`が受付箱へ排他作成し、スケジューラーが読み終えたら`requests/`へ移す。サブコマンドは`responses/`の処置を待って出力し、serveは3つを突き合わせて画面に出す（serveは書かない）。取り込んだ要求と処置はスケジューラーが書き、30日で消す。形の誤った要求は`.invalid`と`.error`へ移す |
-| 進捗報告 | `reports/<report_id>.json` | スケジューラーが状態から組んで書き、serve（S3）と`status`が読む。30日で消す |
-| 判断の入出力 | `judgments/<judgment_id>/` | スケジューラーが`input.json`と起動の記録`launch.json`（PID・起動時刻・起動の識別）を書き、判断担当が`decision-submit`で`result.json`を書く。`atk run-skill`は自分の実行の結果を検証した時だけ、起動の識別と結果を組にした`confirmed.json`を書き、スケジューラーはそれだけを回収する。`run.log`は`atk run-skill`の出力である。判断中でないものは7日で消す |
-| レーンの入力 | `lanes/<lane_id>/`（`selection.yaml`、`work-contract.md`、`start-<作用ID>.json`） | レーンの作成でスケジューラーが作り直し、`atk lane create`・`lane delete`と担当が読む。番号ごとに1つで、同じ番号のレーンの作成で置き換わる |
-| 担当の終了の読み位置と待機の子 | `cursor.json`、`wait.log` | スケジューラーが待機記録（`agents-server/<scheduler_id>/wait-results/root.json/journal.jsonl`）を読んだ位置を書く。`wait.log`は直近の`atk agents wait`の出力で、起動のたびに置き換える |
-| レーンの報告 | state_dirの`lanes/<scheduler_id>/reports/` | 担当が`atk lane report`で書き、スケジューラーが読む。スケジューラーが30日で消す |
-| 稼働の記録 | `runner.json`、`run.lock` | スケジューラーが起動時と周期ごとにPID・プロセス識別・時刻・バージョンを書く。`status`とserveはプロセス識別の生存で稼働を判定し、`run.lock`は取らない |
+| 稼働の記録 | `runner.json`、`run.lock` | 監督が起動時にPIDとプロセス識別を書く。`status`はプロセス識別の生存で稼働を判定し、`run.lock`は取らない |
+| 監督の会話ID・今の統括・未配送の伝言 | `state.json` | 監督だけが書く。待機記録から取り込んだ位置（`ingested`）、安定したIDを持つ未配送の項目（`pending`。担当の終了とユーザーの伝言）、交代の求め、起動の試行番号と失敗とみなした試行（`abandoned`）、歴代の統括の一覧（`orchestrators`。世代、会話ID、開始の時刻、理由、前任）を持つ。歴代の一覧は採用と同じ1回の保存で書き、統括画面が読む。項目は統括の受理が確定した時だけ消し、重複して届くことはある。`status`・`handoff`・`exec`が今の統括を読む |
+| 担当の終了の本文の写し | `events/<連番>.md` | 監督が待機記録の行を取り込む時に写す。待機記録が畳まれた後も統括が本文を読める |
+| ユーザーの伝言 | `inbox/*.json`、送った後は`inbox/sent/` | `tell`が1件1ファイルで書き、監督が統括へ送った後に移す |
+| 交代の求めと引き継ぎ | `handoff.json`、`handoffs/<統括の会話ID>.md` | 統括の`handoff`が書き、監督が後任を起動した後に消す。引き継ぎのファイルは残し、後任への伝言に所在を添える |
+| 停止の求め・止まった理由 | `stop.json`、`stopped.json` | `stop`が求めを書き、監督が止まる時に消す。統括が1時間に3回止まった時は監督が理由を書き、`status`が示す |
+| 統括の起動の要求 | `launch/`、統括の作業契約`work/contract.md` | 監督が要求IDで1回だけ起動する記録（`launches.py`）。統括の作業ディレクトリは`work/` |

@@ -24,7 +24,7 @@ class TestAtkContractBeforeQuestion:
     hookの遮断では強制しない。
     """
 
-    _SUBCOMMAND = "atk wi process-loop abort"
+    _SUBCOMMAND = "atk wi process-loop stop"
 
     def _payload(self, field: str, session_id: str) -> dict:
         payload = _user_facing_payload(field, f"`{self._SUBCOMMAND}`の扱いを選んでください。")

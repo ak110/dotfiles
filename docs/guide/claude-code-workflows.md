@@ -58,15 +58,14 @@ cloneの無い対象も`atk config repos add github.com/example/project --edit a
 
 未回答の確認があっても、回答に依存しない作業は続く。
 
-常駐中の状態の確認と中断は、別の端末で次のコマンドを使う。
+常駐中の稼働の確認と停止は、別の端末で次のコマンドを使う。
 
 ```bash
 atk wi process-loop status
-atk wi process-loop abort
-atk wi process-loop abort-cancel
+atk wi process-loop stop
 ```
 
-指示は`/agent-toolkit:atk-mode intervene`の会話から依頼し、処置は`atk serve`のprocess-loopの画面でも確かめられる（[process-loopへの介入と中断](claude-code-wi.md#process-loopへの介入と中断)）。
+指示は`/agent-toolkit:atk-mode intervene`の会話から依頼する（[process-loopへの介入と停止](claude-code-wi.md#process-loopへの介入と停止)）。
 新しい依頼はAWIとして登録すれば次の観測で選定に入る。
 各リポジトリの結果は進捗報告で確かめる。
 

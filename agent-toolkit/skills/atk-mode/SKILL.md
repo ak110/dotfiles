@@ -194,15 +194,15 @@ agent-toolkitの文書は次の語をこの意味で使う。
 次の場面に来たら、そのスキルを起動して手順に従う。
 各スキルのdescriptionにも同じ起動条件がある。
 
-名指しの作業は、ユーザーと`atk run-skill`（常駐スケジューラーが起動する判断を含む）から名指しされた時だけ行う。
+名指しの作業は、ユーザーと`atk run-skill`、process-loopの監督から名指しされた時だけ行う。
 `/atk-mode <作業> [入力]` で名指しされたら、同名のスキル `agent-toolkit:<作業>` を起動し、後ろの本文を入力にする。
 
 - add-awi-by-user: 要求をAWIとして起草・保存する。
 - implement: 保留したAWIを基準に、隔離worktreeで実装してマージ用AWIにする。
 - process-user-comments: AWIのユーザーコメントを本文へ反映する。
 - process-wi: 対象リポジトリの作業項目を選定から公開まで自律で進め、複数の担当に分ける時は同じ専用ブランチで扱う作業ごとに割り当てる。
-- process-loop: 常駐スケジューラー（`atk wi process-loop run`）が求めた1件の判断（選定、検収、停滞）を下して返す。
-- intervene: 常駐スケジューラーの様子を記録で確かめ、ユーザーと合意した操作を依頼する。
+- process-loop: `atk wi process-loop run`の統括として、選定、検収、続行できない時の処置を判断する。
+- intervene: process-loopの様子を記録で確かめ、ユーザーと合意した内容を統括へ伝える。
 - review-session: セッションを振り返り、原因と対策を決める。
 - export-session: 会話をMarkdownとして保存する。
 

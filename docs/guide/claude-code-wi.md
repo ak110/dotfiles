@@ -141,23 +141,18 @@ process-loopは系統ごとに処理し、登録パスの作業ツリーのブ�
 
 ## process-loop
 
-`atk wi process-loop run` で、登録リポジトリのWIを処理する常駐スケジューラーを前景で起動する。
-会話を持たないこのプロセスが、新着WIの選定、レーンの担当の起動と統合許可、公開、リリース、利用環境へ反映する担当の起動、進捗報告を担う。
-選定や検収などの判断だけは`atk run-skill`で起動する短い会話が下す。
-公開・CIの確認中も通常は次の処理が続く。
-dotfilesは統合済みの未公開変更をdevelopへ公開・反映し、developからmasterへのリリースは3〜6時間の周期で判定する。
-進捗報告は`progress_report_minutes`（0は60分）ごとに保存・送信し、escalationと停止はWebPushで通知する。
+`atk wi process-loop run` で、登録リポジトリのWIを処理する監督を前景で起動する。
+監督はLLMの統括セッションを起動し、担当のturn終了などの契機で統括を起こし、統括を交代させ、止める。
+新着WIの選定、レーンの担当の起動と検収、統合と公開の時機、ユーザーへの知らせは統括が判断する。
 同じOSアカウントで動くのは1つだけで、2つ目の起動は終了コード0で戻る。
-配布物のバージョンが変わると、スケジューラーは自分を起動し直す。
 記録の場所、停止と再起動の扱いは`atk wi process-loop run --help`を参照。
-1回だけ回す場合は`atk wi process-loop run --once`を使う（詳細は`--help`）。
 
 今の処理状況を横断で見るには `atk status` を使う。
 対象は、ローカルのcloneやworktreeを関連付けて巡回を有効にした登録先に限り、系統の登録があれば系統別に表示する。
 要対応、対象別のWI件数、レーンとセッション、取得できなかった情報を分けて表示する。
 `atk status --target-repo ~/project` でその対象の中から絞れる。
 既定ではローカルの情報だけを読み、private-notesの最新の内容が必要な時だけ `--pull` を指定する。
-`atk wi process-loop status` はスケジューラー自身の稼働と状態を表示する別のコマンドである。
+`atk wi process-loop status` は監督自身の稼働を表示する別のコマンドである。
 
 公開GitHubリポジトリの開いているIssueとPRの取り込みは、登録ごとに有効にできる（初期値は無効）。
 
@@ -178,13 +173,12 @@ atk config repos set github.com/OWNER/REPO --github-issues
 空文字列は誰も信頼せず、`@default`は既定に戻す。
 `--no-github-issues`で取り込みを無効にする。
 
-### process-loopへの介入と中断
+### process-loopへの介入と停止
 
 様子がおかしい時は、会話で`/agent-toolkit:atk-mode intervene <気になった事象>`を起動する。
-その会話が記録と担当の会話を読んで事実を示し、合意した操作（レーンの一時停止・再開・打ち切り・伝言、選定の停止・再開、並行数の上限、優先区分）を`atk wi process-loop`のサブコマンドで依頼する。
-処置はサブコマンドの出力と、`atk serve`のprocess-loopの画面の「要求と処置」に表示される。
-画面は報告・状態・要求と処置の閲覧とWeb Pushの通知だけで、画面から指示は送れない。
-新しい依頼はAWIとして登録すれば次の観測で選定に入り、`priority: urgent`の新着は選定をすぐに起こす。
+その会話が記録と担当の会話を読んで事実を示し、合意した内容を`atk wi process-loop tell`で統括へ伝える。
+優先区分の変更は`atk wi set-priority`を直接使える。
+新しい依頼はAWIとして登録すれば統括の選定に入る。
 
-`atk wi process-loop abort`は即時には止めず、新しい選定と統合許可を止め、統合中のレーンと公開の結果を待ってから終了する。
-`atk wi process-loop abort-cancel`は中断要求を解除し、待っていたレーンに統合許可を出す。
+`atk wi process-loop stop`は統括を区切りで止め、監督も終える。
+担当とリースは残り、次の`run`の統括が読み直して続ける。

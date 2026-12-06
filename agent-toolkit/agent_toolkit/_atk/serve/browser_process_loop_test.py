@@ -1,185 +1,174 @@
+import json
 import os
-import re
-import time
-from pathlib import Path
+import pathlib
 
 import playwright.async_api
-import psutil
 import pytest
 
-from agent_toolkit._atk.loop import model as m
-from agent_toolkit._atk.loop import reports
-from agent_toolkit._atk.loop import store as loop_store
-from agent_toolkit._atk.serve import assets
 from agent_toolkit._atk.serve.browser_support_test import (  # noqa: F401  # pylint: disable=unused-import
+    _browser_app,
     _browser_fixture,
-    _screen_harness_fixture,
-    _ScreenHarness,
+    _serve,
 )
+from agent_toolkit._common import state_paths
 from agent_toolkit._common.process_identity import ProcessIdentity
 
 pytestmark = [pytest.mark.browser]
 
-_QUESTION = "統合先のdevelopが先へ進んだ。取り込み直して続けるか、このレーンを打ち切るかを決めてほしい。"
-
-
-def seed_process_loop(directory: Path, now: float, *, answered: bool = False) -> None:
-    lanes = {
-        "lane-01": ("github.com/example/alpha", m.LanePhase.ESCALATED, ("20261010-135045-001.md",)),
-        "lane-03": ("github.com/example/dotfiles", m.LanePhase.IMPLEMENTING, ("20261201-153131-001.md",)),
-        "lane-04": ("github.com/example/lc", m.LanePhase.INTEGRATION_REVIEW, ("20261201-113807-001.md",)),
-        "lane-05": ("github.com/example/dotfiles", m.LanePhase.PLANNING, ("20261130-182214-001.md", "20261130-182214-002.md")),
-    }
-    state = m.LoopState(
-        scheduler_id="s",
-        selection_paused=False,
-        lanes={
-            lane_id: m.Lane(
-                lane_id=lane_id,
-                uid=f"uid-{lane_id}",
-                repo=repo,
-                wis=wis,
-                phase=phase,
-                phase_since=now - 900,
-                created_at=now - 3600,
-            )
-            for lane_id, (repo, phase, wis) in lanes.items()
-        },
-        capacity=m.Capacity(lanes=4, reason="直近の窓で失敗が無い"),
-        escalations={
-            "esc-lane-01-1": m.EscalationLine(
-                escalation_id="esc-lane-01-1", lane_id="lane-01", question=_QUESTION, at=now - 600
-            ),
-            "esc-loop-2": m.EscalationLine(
-                escalation_id="esc-loop-2",
-                lane_id=None,
-                question="公開のCIが3回続けて失敗した。再試行するかを決めてほしい。",
-                at=now - 300,
-            ),
-        },
-        recent_decisions=tuple(
-            m.DecisionLine(
-                judgment_id=f"accept-lane-04-{index}",
-                kind="accept",
-                outcome="revise" if index % 2 else "accept",
-                summary=f"検収の要約{index}。計画ファイルと対象のWIが一致し、作業ツリーはクリーンである。",
-                at=now - 1200 + index,
-            )
-            for index in range(3)
-        ),
-    )
-    store = loop_store.Store(directory)
-    for index in range(25):
-        at = now - 60 * (25 - index)
-        kind = "escalation" if index % 5 == 4 else "periodic"
-        store.write_report(reports.build_report(state, report_id=f"r-{index:04d}", kind=kind, since=at - 600, now=at))
-    if answered:
-        state = state.model_copy(update={"escalations": {}})
-    store.state_path.write_text(state.model_dump_json(), encoding="utf-8")
-    pause = m.InboxRequest(request_id="q1", at=now - 500, kind="action", action=m.PauseSelection(kind="pause_selection"))
-    loop_store.submit_request(directory, pause)
-    (directory / "requests").mkdir(exist_ok=True)
-    (directory / "inbox" / "q1.json").replace(directory / "requests" / "q1.json")
-    applied = m.AppliedAction(kind="pause_selection", ok=True, detail="新しい選定を止めた")
-    store.write_response(m.Response(request_id="q1", at=now - 495, status="handled", text="選定を止めた。", actions=(applied,)))
-    loop_store.submit_request(directory, m.InboxRequest(request_id="q2", at=now - 30, kind="abort"))
-    process = ProcessIdentity.capture(psutil.Process()).payload()
-    loop_store.write_heartbeat(
-        directory, pid=os.getpid(), process=process, started_at=now - 3600, cycle_at=now, version="x", scheduler_id="s"
-    )
-
-
-@pytest.mark.cpu_limit(1.75, reason="実ブラウザーでホイール操作を送り、画面の最下部への到達を観測する。")
-@pytest.mark.parametrize(
-    ("path", "ready"),
-    [("/process-loop", "#process-loop-more"), ("/settings", "#settings-app h2"), ("/usage", "#usage-workspace h2")],
+_SESSIONS = (
+    "33333333-0000-4000-8000-000000000001",
+    "33333333-0000-4000-8000-000000000002",
+    "33333333-0000-4000-8000-000000000003",
 )
-@pytest.mark.asyncio(loop_scope="session")
-async def test_long_screen_scrolls_to_the_bottom_with_the_wheel(screen_harness: _ScreenHarness, path: str, ready: str) -> None:
-    seed_process_loop(loop_store.root(), time.time())
-    page = screen_harness.page
-    await page.set_viewport_size({"width": 900, "height": 320})
-    await page.goto(screen_harness.base_url + path)
-    await page.locator(ready).first.wait_for(state="visible")
-    content_bottom = "document.querySelector('.screen:not([hidden]) > main').lastElementChild.getBoundingClientRect().bottom"
-    assert await page.evaluate(content_bottom) > 320
-
-    await page.mouse.move(450, 250)
-    for _ in range(40):
-        await page.mouse.wheel(0, 2000)
-    await page.wait_for_function(f"() => {content_bottom} <= innerHeight + 1", timeout=5000)
-    if path == "/process-loop":
-        button = await page.locator("#process-loop-more").bounding_box()
-        assert button is not None and button["y"] + button["height"] <= 320
+_PER_GENERATION = 130
 
 
-@pytest.mark.asyncio(loop_scope="session")
-async def test_overview_shows_work_and_questions_in_user_terms(screen_harness: _ScreenHarness) -> None:
-    seed_process_loop(loop_store.root(), time.time())
-    page = screen_harness.page
-    expect = playwright.async_api.expect
-    await page.goto(screen_harness.base_url + "/process-loop")
-
-    await expect(page.locator("#process-loop-status")).to_have_text("稼働中")
-    attention = page.get_by_role("region", name="判断が必要")
-    await expect(attention.get_by_role("listitem")).to_have_text(
-        [f"alpha 20261010-135045-001.md: {_QUESTION}", re.compile("^公開のCI")]
+def _write_orchestrators(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, *, running: bool) -> list[str]:
+    """3世代の統括の記録（各世代130往復）を作り、全発話を古い順に返す。  pyfltr: allow-comment"""
+    state_root = tmp_path / "state" / "agent-toolkit"
+    monkeypatch.setattr(state_paths, "state_dir", lambda: state_root)
+    supervisor = state_root / "process-loop" / "supervisor"
+    supervisor.mkdir(parents=True)
+    texts: list[str] = []
+    history = []
+    for generation, session_id in enumerate(_SESSIONS, 1):
+        history.append({"generation": generation, "session_id": session_id, "started_at": 0, "reason": "起動"})
+        lines = []
+        for index in range(_PER_GENERATION):
+            wake, answer = f"世代{generation}の伝言{index}", f"世代{generation}の応答{index}"
+            texts += [wake, answer]
+            lines.append({"type": "user", "timestamp": "2026-12-06T00:00:00Z", "message": {"content": wake}})
+            lines.append(
+                {
+                    "type": "assistant",
+                    "timestamp": "2026-12-06T00:00:01Z",
+                    "message": {"content": [{"type": "tool_use", "id": f"t{index}", "name": "Bash", "input": {}}]},
+                }
+            )
+            lines.append(
+                {
+                    "type": "assistant",
+                    "timestamp": "2026-12-06T00:00:02Z",
+                    "message": {"content": [{"type": "text", "text": answer}]},
+                }
+            )
+        record = tmp_path / "claude" / "projects" / "-orchestrator" / f"{session_id}.jsonl"
+        record.parent.mkdir(parents=True, exist_ok=True)
+        record.write_text("".join(json.dumps(line, ensure_ascii=False) + "\n" for line in lines), encoding="utf-8")
+    (supervisor / "state.json").write_text(
+        json.dumps({"supervisor_id": "supervisor", "orchestrators": history}, ensure_ascii=False), encoding="utf-8"
     )
-    await expect(attention).to_contain_text("/intervene")
-    lanes = page.get_by_role("region", name="進行中の作業").get_by_role("listitem")
-    await expect(lanes).to_have_count(4)
-    await expect(lanes.nth(1)).to_contain_text("dotfiles 20261201-153131-001.md")
-    await expect(lanes.nth(1)).to_contain_text("実装中")
-    await expect(page.get_by_role("region", name="依頼と結果").get_by_role("listitem").nth(1)).to_contain_text("完了")
-    text = await page.locator("#process-loop-app").inner_text()
-    for internal in ("lane-0", "uid", "並行レーン", "受付箱", "処理可能", "周期", "implementing"):
-        assert internal not in text, internal
+    if running:
+        identity = ProcessIdentity.of(os.getpid())
+        assert identity is not None
+        (supervisor / "runner.json").write_text(json.dumps({"pid": os.getpid(), "process": identity.payload()}))
+    return texts
 
 
+def _app(tmp_path: pathlib.Path) -> object:
+    plans = tmp_path / "plans"
+    plans.mkdir()
+    return _browser_app(tmp_path, plans)
+
+
+@pytest.mark.cpu_limit(1.0, reason="数百件の発話を実ブラウザーで描画し、上へのスクロールで3世代を読み足す")
 @pytest.mark.asyncio(loop_scope="session")
-async def test_unstarted_loop_hides_empty_sections(screen_harness: _ScreenHarness) -> None:
-    page = screen_harness.page
-    expect = playwright.async_api.expect
-    await page.goto(screen_harness.base_url + "/process-loop")
-
-    await expect(page.locator("#process-loop-status")).to_contain_text("未起動")
-    await expect(page.locator("#process-loop-lanes-empty")).to_be_visible()
-    await expect(page.locator("#process-loop-attention")).to_be_hidden()
-    await expect(page.locator("#process-loop-history")).to_be_hidden()
-
-
-@pytest.mark.asyncio(loop_scope="session")
-async def test_answered_questions_stay_readable_in_the_report_they_were_asked_in(screen_harness: _ScreenHarness) -> None:
-    seed_process_loop(loop_store.root(), time.time(), answered=True)
-    page = screen_harness.page
-    expect = playwright.async_api.expect
-    await page.goto(screen_harness.base_url + "/process-loop")
-    report = page.locator("#report-r-0024")
-    await expect(report.get_by_role("heading")).to_contain_text("判断の依頼")
-
-    await expect(page.locator("#process-loop-attention")).to_be_hidden()
-    question = report.get_by_text(f"alpha 20261010-135045-001.md: {_QUESTION}")
-    await expect(question).to_be_hidden()
-    await report.locator("summary").click()
-    await expect(question).to_be_visible()
-
-
-@pytest.mark.asyncio(loop_scope="session")
-async def test_open_screen_reloads_for_new_assets_once_nothing_typed_is_on_screen(
-    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
+async def test_transcript_opens_at_newest_and_loads_older_pages_upward(
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    page = screen_harness.page
-    await page.goto(screen_harness.base_url + "/")
-    await page.locator("#entry-list").wait_for(state="visible")
-    await page.evaluate("window.openedBeforeUpdate = true")
-    await page.locator("#search-input").fill("入力中")
+    texts = _write_orchestrators(tmp_path, monkeypatch, running=True)
+    expect = playwright.async_api.expect
+    async with _serve(_app(tmp_path), browser) as (_context, page, port):
+        await page.goto(f"http://127.0.0.1:{port}/process-loop")
+        events = page.locator("#process-loop-transcript > .event")
+        newest = events.filter(has_text=texts[-1])
+        await expect(newest).to_be_in_viewport()
+        assert await events.count() < len(texts)
+        await expect(page.locator("#process-loop-stopped")).to_be_hidden()
+        await expect(page.locator(".screen:not([hidden]) nav.app-nav a[aria-current='page']")).to_have_text("統括")
 
-    monkeypatch.setattr(assets, "ASSET_VERSION", "next")
-    await page.evaluate("fetch(location.origin + '/process-loop').then(response => response.text())")
-    await page.wait_for_timeout(500)
-    assert await page.evaluate("window.openedBeforeUpdate === true")
+        anchor = events.first
+        anchor_text = await anchor.locator(".markdown-body, pre").first.inner_text()
+        top_before = await anchor.evaluate("element => element.getBoundingClientRect().top")
+        loaded = await events.count()
+        await page.locator("#process-loop-app").evaluate("element => { element.scrollTop = 0; }")
+        await expect(events).not_to_have_count(loaded)
+        same = events.filter(has_text=anchor_text).first
+        top_after = await same.evaluate("element => element.getBoundingClientRect().top")
+        assert abs(top_after - top_before) > 0
+        assert await page.locator("#process-loop-app").evaluate("element => element.scrollTop") > 0
 
-    async with page.expect_event("load"):
+        for _ in range(10):
+            if await events.count() == len(texts):
+                break
+            await page.locator("#process-loop-app").evaluate("element => { element.scrollTop = 0; }")
+            await page.wait_for_timeout(100)
+        assert await events.locator(".markdown-body, pre").all_inner_texts() == texts
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_new_utterances_appear_while_screen_is_open(
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write_orchestrators(tmp_path, monkeypatch, running=True)
+    record = tmp_path / "claude" / "projects" / "-orchestrator" / f"{_SESSIONS[-1]}.jsonl"
+    expect = playwright.async_api.expect
+    async with _serve(_app(tmp_path), browser) as (_context, page, port):
+        await page.clock.install()
+        await page.goto(f"http://127.0.0.1:{port}/process-loop")
+        events = page.locator("#process-loop-transcript > .event")
+        await expect(events.last).to_contain_text(f"世代3の応答{_PER_GENERATION - 1}")
+        with record.open("a", encoding="utf-8") as stream:
+            stream.write(
+                json.dumps(
+                    {"type": "assistant", "message": {"content": [{"type": "text", "text": "後から足した応答"}]}},
+                    ensure_ascii=False,
+                )
+                + "\n"
+            )
+        await page.clock.fast_forward(11_000)
+        await expect(events.last).to_contain_text("後から足した応答")
+        await expect(events.last).to_be_in_viewport()
+
+
+@pytest.mark.cpu_limit(1.0, reason="空の表示から数百件の発話を読み、上へのスクロールで先頭まで読み足す")
+@pytest.mark.asyncio(loop_scope="session")
+async def test_utterances_arriving_after_an_empty_screen_can_be_read_to_the_first(
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    texts = _write_orchestrators(tmp_path, monkeypatch, running=True)
+    state = tmp_path / "state" / "agent-toolkit" / "process-loop" / "supervisor" / "state.json"
+    saved = state.read_text(encoding="utf-8")
+    state.unlink()
+    expect = playwright.async_api.expect
+    async with _serve(_app(tmp_path), browser) as (_context, page, port):
+        await page.clock.install()
+        await page.goto(f"http://127.0.0.1:{port}/process-loop")
+        await expect(page.locator("#process-loop-transcript")).to_contain_text("統括の発話はまだありません。")
+        state.write_text(saved, encoding="utf-8")
+        await page.clock.fast_forward(11_000)
+        events = page.locator("#process-loop-transcript > .event")
+        await expect(events.last).to_contain_text(texts[-1])
+        for _ in range(20):
+            if await events.count() == len(texts):
+                break
+            await page.locator("#process-loop-app").evaluate("element => { element.scrollTop = 0; }")
+            await page.wait_for_timeout(100)
+        assert await events.locator(".markdown-body, pre").all_inner_texts() == texts
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_stopped_supervisor_shows_start_command(
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    texts = _write_orchestrators(tmp_path, monkeypatch, running=False)
+    expect = playwright.async_api.expect
+    async with _serve(_app(tmp_path), browser) as (_context, page, port):
+        await page.goto(f"http://127.0.0.1:{port}/")
         await page.locator("nav.app-nav").get_by_role("link", name="統括").click()
-    await page.locator("#process-loop-status").get_by_text("未起動").wait_for()
-    assert await page.evaluate("window.openedBeforeUpdate === undefined")
+        assert page.url == f"http://127.0.0.1:{port}/process-loop"
+        await expect(page.locator("#process-loop-transcript > .event").filter(has_text=texts[-1])).to_be_in_viewport()
+        stopped = page.locator("#process-loop-stopped")
+        await expect(stopped).to_be_visible()
+        await expect(stopped.locator("code")).to_have_text("atk wi process-loop run")
+        assert await page.title() == "統括 - atk serve"

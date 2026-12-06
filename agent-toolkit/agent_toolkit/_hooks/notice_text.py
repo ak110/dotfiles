@@ -218,10 +218,6 @@ GIT_WORKTREE_UNCONFIRMED = NoticeText(
     COMMIT_REPOSITORY_UNRESOLVED.body,
     "対象が実在するGit作業ツリーであることを確認して再実行してください。",
 )
-LOOP_JUDGMENT_WRITE_DENIAL = NoticeText(
-    "`process-loop`の判断担当は、登録リポジトリとその作業ツリー、`atk`が管理する状態を変更せず、担当やユーザーへ送信しない。",
-    "変更は行わず、必要な処置を判断の結果に書いて`atk wi process-loop decision-submit`で返してください。照会の操作は使えます。",
-)
 
 # セッションの開始、圧縮と一時領域  # pyfltr: allow-comment
 FINAL_REPLY_WITHOUT_SCREEN = NoticeText(
@@ -491,9 +487,6 @@ ASSEMBLY: dict[str, str] = {
     "してください。`Claude Code`の`Bash`では`timeout=600000`を指定し、未終了なら同じコマンドを再発行してください。",
     "ATK_OUTPUT_LOSS_BODY": "`{label}`の結果と終了状態を直接受領できない入力（{causes}）を検出した。",
     # 出力の欠落とリポジトリの編集制約  # pyfltr: allow-comment
-    "JUDGMENT_RESULT_MISSING_BODY": "判断{judgment_id}の結果をこの実行で保存していない。\n{detail}",
-    "JUDGMENT_RESULT_MISSING_FIX": "`atk wi process-loop decision-submit --judgment {judgment_id} --file <結果のJSON>`"
-    "で結果を返してから終えてください。",
     "REPOSITORY_EDIT_RESTRICTION_FIX": "直接編集せず、`agent-toolkit:draft-wi/SKILL.md`を全文読んでください。同書の手順に従い"
     "、対象リポジトリに`{repo_id}`を指定してAWIを投入してください（`clone`は不要）。",
     "REPOSITORY_EDIT_RESTRICTION_FIX_2": "編集せず、必要な変更をユーザーへ報告してください。",

@@ -23,8 +23,8 @@
     <nav class="app-nav" aria-label="画面">
       <a href="__BASE_PATH_HTML__/" data-nav-group="作業"><svg class="app-icon" aria-hidden="true"><use href="#icon-clipboard-list"></use></svg>ワークアイテム</a>
       <a href="__BASE_PATH_HTML__/wi-processing-lists" data-nav-group="記録"><svg class="app-icon" aria-hidden="true"><use href="#icon-folder-open"></use></svg>処理対象WI一覧</a>
+      <a href="__BASE_PATH_HTML__/process-loop" data-nav-group="稼働状況"><svg class="app-icon" aria-hidden="true"><use href="#icon-bot"></use></svg>統括</a>
       <a href="__BASE_PATH_HTML__/agents" data-nav-group="稼働状況"><svg class="app-icon" aria-hidden="true"><use href="#icon-activity"></use></svg>エージェント</a>
-      <a href="__BASE_PATH_HTML__/process-loop" data-nav-group="稼働状況"><svg class="app-icon" aria-hidden="true"><use href="#icon-refresh-cw"></use></svg>統括</a>
       <a href="__BASE_PATH_HTML__/sessions" data-nav-group="記録"><svg class="app-icon" aria-hidden="true"><use href="#icon-messages-square"></use></svg>セッション</a>
       <a href="__BASE_PATH_HTML__/usage" data-nav-group="稼働状況"><svg class="app-icon" aria-hidden="true"><use href="#icon-gauge"></use></svg>利用枠</a>
       <a href="__BASE_PATH_HTML__/settings" data-nav-group="管理"><svg class="app-icon" aria-hidden="true"><use href="#icon-settings"></use></svg>設定</a>
@@ -349,8 +349,8 @@
       <nav class="app-nav" aria-label="画面">
       <a href="__BASE_PATH_HTML__/" data-nav-group="作業"><svg class="app-icon" aria-hidden="true"><use href="#icon-clipboard-list"></use></svg>ワークアイテム</a>
       <a href="__BASE_PATH_HTML__/wi-processing-lists" data-nav-group="記録"><svg class="app-icon" aria-hidden="true"><use href="#icon-folder-open"></use></svg>処理対象WI一覧</a>
+      <a href="__BASE_PATH_HTML__/process-loop" data-nav-group="稼働状況"><svg class="app-icon" aria-hidden="true"><use href="#icon-bot"></use></svg>統括</a>
       <a href="__BASE_PATH_HTML__/agents" data-nav-group="稼働状況"><svg class="app-icon" aria-hidden="true"><use href="#icon-activity"></use></svg>エージェント</a>
-      <a href="__BASE_PATH_HTML__/process-loop" data-nav-group="稼働状況"><svg class="app-icon" aria-hidden="true"><use href="#icon-refresh-cw"></use></svg>統括</a>
       <a href="__BASE_PATH_HTML__/sessions" data-nav-group="記録"><svg class="app-icon" aria-hidden="true"><use href="#icon-messages-square"></use></svg>セッション</a>
       <a href="__BASE_PATH_HTML__/usage" data-nav-group="稼働状況"><svg class="app-icon" aria-hidden="true"><use href="#icon-gauge"></use></svg>利用枠</a>
       <a href="__BASE_PATH_HTML__/settings" data-nav-group="管理"><svg class="app-icon" aria-hidden="true"><use href="#icon-settings"></use></svg>設定</a>
@@ -398,6 +398,27 @@
     </div>
   </section>
 
+  <section id="screen-process-loop" class="screen" __PROCESS_LOOP_HIDDEN__>
+    <header class="app-header">
+    <a id="process-loop-skip-content" class="skip-content" href="#process-loop-app">本文へ移動</a>
+      <div class="header-title"><h1 class="visually-hidden">統括</h1></div>
+      <nav class="app-nav" aria-label="画面">
+      <a href="__BASE_PATH_HTML__/" data-nav-group="作業"><svg class="app-icon" aria-hidden="true"><use href="#icon-clipboard-list"></use></svg>ワークアイテム</a>
+      <a href="__BASE_PATH_HTML__/wi-processing-lists" data-nav-group="記録"><svg class="app-icon" aria-hidden="true"><use href="#icon-folder-open"></use></svg>処理対象WI一覧</a>
+      <a href="__BASE_PATH_HTML__/process-loop" data-nav-group="稼働状況"><svg class="app-icon" aria-hidden="true"><use href="#icon-bot"></use></svg>統括</a>
+      <a href="__BASE_PATH_HTML__/agents" data-nav-group="稼働状況"><svg class="app-icon" aria-hidden="true"><use href="#icon-activity"></use></svg>エージェント</a>
+      <a href="__BASE_PATH_HTML__/sessions" data-nav-group="記録"><svg class="app-icon" aria-hidden="true"><use href="#icon-messages-square"></use></svg>セッション</a>
+      <a href="__BASE_PATH_HTML__/usage" data-nav-group="稼働状況"><svg class="app-icon" aria-hidden="true"><use href="#icon-gauge"></use></svg>利用枠</a>
+      <a href="__BASE_PATH_HTML__/settings" data-nav-group="管理"><svg class="app-icon" aria-hidden="true"><use href="#icon-settings"></use></svg>設定</a>
+    </nav>
+    </header>
+    <main id="process-loop-app" tabindex="-1" aria-labelledby="process-loop-heading">
+      <h2 id="process-loop-heading" class="visually-hidden">統括</h2>
+      <article id="process-loop-transcript" class="reading-column markdown-body" aria-busy="true"></article>
+      <p id="process-loop-stopped" class="reading-column notice notice-warning" hidden>監督が止まっています。起動するには<code>atk wi process-loop run</code>を実行します。</p>
+    </main>
+  </section>
+
   <section id="screen-agents" class="screen" __AGENTS_HIDDEN__>
     <header class="app-header">
     <a id="agents-skip-content" class="skip-content" href="#agents-app">本文へ移動</a>
@@ -405,8 +426,8 @@
       <nav class="app-nav" aria-label="画面">
       <a href="__BASE_PATH_HTML__/" data-nav-group="作業"><svg class="app-icon" aria-hidden="true"><use href="#icon-clipboard-list"></use></svg>ワークアイテム</a>
       <a href="__BASE_PATH_HTML__/wi-processing-lists" data-nav-group="記録"><svg class="app-icon" aria-hidden="true"><use href="#icon-folder-open"></use></svg>処理対象WI一覧</a>
+      <a href="__BASE_PATH_HTML__/process-loop" data-nav-group="稼働状況"><svg class="app-icon" aria-hidden="true"><use href="#icon-bot"></use></svg>統括</a>
       <a href="__BASE_PATH_HTML__/agents" data-nav-group="稼働状況"><svg class="app-icon" aria-hidden="true"><use href="#icon-activity"></use></svg>エージェント</a>
-      <a href="__BASE_PATH_HTML__/process-loop" data-nav-group="稼働状況"><svg class="app-icon" aria-hidden="true"><use href="#icon-refresh-cw"></use></svg>統括</a>
       <a href="__BASE_PATH_HTML__/sessions" data-nav-group="記録"><svg class="app-icon" aria-hidden="true"><use href="#icon-messages-square"></use></svg>セッション</a>
       <a href="__BASE_PATH_HTML__/usage" data-nav-group="稼働状況"><svg class="app-icon" aria-hidden="true"><use href="#icon-gauge"></use></svg>利用枠</a>
       <a href="__BASE_PATH_HTML__/settings" data-nav-group="管理"><svg class="app-icon" aria-hidden="true"><use href="#icon-settings"></use></svg>設定</a>
@@ -428,8 +449,8 @@
       <nav class="app-nav" aria-label="画面">
       <a href="__BASE_PATH_HTML__/" data-nav-group="作業"><svg class="app-icon" aria-hidden="true"><use href="#icon-clipboard-list"></use></svg>ワークアイテム</a>
       <a href="__BASE_PATH_HTML__/wi-processing-lists" data-nav-group="記録"><svg class="app-icon" aria-hidden="true"><use href="#icon-folder-open"></use></svg>処理対象WI一覧</a>
+      <a href="__BASE_PATH_HTML__/process-loop" data-nav-group="稼働状況"><svg class="app-icon" aria-hidden="true"><use href="#icon-bot"></use></svg>統括</a>
       <a href="__BASE_PATH_HTML__/agents" data-nav-group="稼働状況"><svg class="app-icon" aria-hidden="true"><use href="#icon-activity"></use></svg>エージェント</a>
-      <a href="__BASE_PATH_HTML__/process-loop" data-nav-group="稼働状況"><svg class="app-icon" aria-hidden="true"><use href="#icon-refresh-cw"></use></svg>統括</a>
       <a href="__BASE_PATH_HTML__/sessions" data-nav-group="記録"><svg class="app-icon" aria-hidden="true"><use href="#icon-messages-square"></use></svg>セッション</a>
       <a href="__BASE_PATH_HTML__/usage" data-nav-group="稼働状況"><svg class="app-icon" aria-hidden="true"><use href="#icon-gauge"></use></svg>利用枠</a>
       <a href="__BASE_PATH_HTML__/settings" data-nav-group="管理"><svg class="app-icon" aria-hidden="true"><use href="#icon-settings"></use></svg>設定</a>
@@ -508,8 +529,8 @@
       <nav class="app-nav" aria-label="画面">
       <a href="__BASE_PATH_HTML__/" data-nav-group="作業"><svg class="app-icon" aria-hidden="true"><use href="#icon-clipboard-list"></use></svg>ワークアイテム</a>
       <a href="__BASE_PATH_HTML__/wi-processing-lists" data-nav-group="記録"><svg class="app-icon" aria-hidden="true"><use href="#icon-folder-open"></use></svg>処理対象WI一覧</a>
+      <a href="__BASE_PATH_HTML__/process-loop" data-nav-group="稼働状況"><svg class="app-icon" aria-hidden="true"><use href="#icon-bot"></use></svg>統括</a>
       <a href="__BASE_PATH_HTML__/agents" data-nav-group="稼働状況"><svg class="app-icon" aria-hidden="true"><use href="#icon-activity"></use></svg>エージェント</a>
-      <a href="__BASE_PATH_HTML__/process-loop" data-nav-group="稼働状況"><svg class="app-icon" aria-hidden="true"><use href="#icon-refresh-cw"></use></svg>統括</a>
       <a href="__BASE_PATH_HTML__/sessions" data-nav-group="記録"><svg class="app-icon" aria-hidden="true"><use href="#icon-messages-square"></use></svg>セッション</a>
       <a href="__BASE_PATH_HTML__/usage" data-nav-group="稼働状況"><svg class="app-icon" aria-hidden="true"><use href="#icon-gauge"></use></svg>利用枠</a>
       <a href="__BASE_PATH_HTML__/settings" data-nav-group="管理"><svg class="app-icon" aria-hidden="true"><use href="#icon-settings"></use></svg>設定</a>
@@ -550,8 +571,8 @@
       <nav class="app-nav" aria-label="画面">
       <a href="__BASE_PATH_HTML__/" data-nav-group="作業"><svg class="app-icon" aria-hidden="true"><use href="#icon-clipboard-list"></use></svg>ワークアイテム</a>
       <a href="__BASE_PATH_HTML__/wi-processing-lists" data-nav-group="記録"><svg class="app-icon" aria-hidden="true"><use href="#icon-folder-open"></use></svg>処理対象WI一覧</a>
+      <a href="__BASE_PATH_HTML__/process-loop" data-nav-group="稼働状況"><svg class="app-icon" aria-hidden="true"><use href="#icon-bot"></use></svg>統括</a>
       <a href="__BASE_PATH_HTML__/agents" data-nav-group="稼働状況"><svg class="app-icon" aria-hidden="true"><use href="#icon-activity"></use></svg>エージェント</a>
-      <a href="__BASE_PATH_HTML__/process-loop" data-nav-group="稼働状況"><svg class="app-icon" aria-hidden="true"><use href="#icon-refresh-cw"></use></svg>統括</a>
       <a href="__BASE_PATH_HTML__/sessions" data-nav-group="記録"><svg class="app-icon" aria-hidden="true"><use href="#icon-messages-square"></use></svg>セッション</a>
       <a href="__BASE_PATH_HTML__/usage" data-nav-group="稼働状況"><svg class="app-icon" aria-hidden="true"><use href="#icon-gauge"></use></svg>利用枠</a>
       <a href="__BASE_PATH_HTML__/settings" data-nav-group="管理"><svg class="app-icon" aria-hidden="true"><use href="#icon-settings"></use></svg>設定</a>
@@ -623,63 +644,15 @@
     </main>
   </section>
 
-  <section id="screen-process-loop" class="screen" __PROCESS_LOOP_HIDDEN__>
-    <header class="app-header">
-    <a id="process-loop-skip-content" class="skip-content" href="#process-loop-app">本文へ移動</a>
-      <div class="header-title"><h1 class="visually-hidden">統括</h1></div>
-      <nav class="app-nav" aria-label="画面">
-      <a href="__BASE_PATH_HTML__/" data-nav-group="作業"><svg class="app-icon" aria-hidden="true"><use href="#icon-clipboard-list"></use></svg>ワークアイテム</a>
-      <a href="__BASE_PATH_HTML__/wi-processing-lists" data-nav-group="記録"><svg class="app-icon" aria-hidden="true"><use href="#icon-folder-open"></use></svg>処理対象WI一覧</a>
-      <a href="__BASE_PATH_HTML__/agents" data-nav-group="稼働状況"><svg class="app-icon" aria-hidden="true"><use href="#icon-activity"></use></svg>エージェント</a>
-      <a href="__BASE_PATH_HTML__/process-loop" data-nav-group="稼働状況"><svg class="app-icon" aria-hidden="true"><use href="#icon-refresh-cw"></use></svg>統括</a>
-      <a href="__BASE_PATH_HTML__/sessions" data-nav-group="記録"><svg class="app-icon" aria-hidden="true"><use href="#icon-messages-square"></use></svg>セッション</a>
-      <a href="__BASE_PATH_HTML__/usage" data-nav-group="稼働状況"><svg class="app-icon" aria-hidden="true"><use href="#icon-gauge"></use></svg>利用枠</a>
-      <a href="__BASE_PATH_HTML__/settings" data-nav-group="管理"><svg class="app-icon" aria-hidden="true"><use href="#icon-settings"></use></svg>設定</a>
-    </nav>
-    </header>
-    <main id="process-loop-app" tabindex="-1" aria-labelledby="process-loop-heading">
-      <div class="workspace">
-        <h2 id="process-loop-heading" class="visually-hidden">統括</h2>
-        <section class="monitor-overview" aria-label="統括の稼働状態">
-          <div class="monitor-list-heading" data-update-status-anchor>
-            <p id="process-loop-status" class="process-loop-status" role="status"></p>
-          </div>
-          <p id="process-loop-error" class="inline-error" role="alert" hidden></p>
-        </section>
-        <section id="process-loop-attention" class="process-loop-report process-loop-attention" aria-labelledby="process-loop-attention-heading" hidden>
-          <h3 id="process-loop-attention-heading" class="section-heading">判断が必要</h3>
-          <ul id="process-loop-escalations" class="process-loop-list process-loop-questions"></ul>
-          <p class="field-hint">対処は<code>/intervene</code>の会話で依頼する。</p>
-        </section>
-        <section class="process-loop-report" aria-labelledby="process-loop-lanes-heading">
-          <h3 id="process-loop-lanes-heading" class="section-heading">進行中の作業</h3>
-          <ul id="process-loop-lanes" class="process-loop-requests" hidden></ul>
-          <p id="process-loop-lanes-empty" class="secondary-text">進行中の作業は無い。</p>
-        </section>
-        <section id="process-loop-history" class="process-loop-report" aria-labelledby="process-loop-history-heading" hidden>
-          <h3 id="process-loop-history-heading" class="section-heading">依頼と結果</h3>
-          <ul id="process-loop-requests" class="process-loop-requests"></ul>
-        </section>
-        <section class="process-loop-report" aria-labelledby="process-loop-reports-heading">
-          <h3 id="process-loop-reports-heading" class="section-heading">これまでの報告</h3>
-          <div id="process-loop-reports" class="process-loop-reports">
-            <progress class="monitor-progress" aria-label="報告を取得中"></progress>
-          </div>
-          <button id="process-loop-more" class="button-secondary" type="button" hidden>前の報告を表示</button>
-        </section>
-      </div>
-    </main>
-  </section>
-
   <script id="serve-bootstrap" type="application/json">__SERVE_BOOTSTRAP_JSON__</script>
   <script id="plans-bootstrap" type="application/json">__PLANS_BOOTSTRAP_JSON__</script>
   <script type="module" src="__BASE_PATH_HTML__/static/shell.js"></script>
   <script type="module" src="__BASE_PATH_HTML__/static/wi.js"></script>
   <script type="module" src="__BASE_PATH_HTML__/static/plans.js"></script>
   <script type="module" src="__BASE_PATH_HTML__/static/sessions.js"></script>
+  <script type="module" src="__BASE_PATH_HTML__/static/process_loop.js"></script>
   <script type="module" src="__BASE_PATH_HTML__/static/agents.js"></script>
   <script type="module" src="__BASE_PATH_HTML__/static/settings.js"></script>
   <script type="module" src="__BASE_PATH_HTML__/static/usage.js"></script>
-  <script type="module" src="__BASE_PATH_HTML__/static/process_loop.js"></script>
 </body>
 </html>

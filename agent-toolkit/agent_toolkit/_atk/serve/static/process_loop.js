@@ -1,277 +1,150 @@
 import {BASE_PATH, formatDisplayTime, recordUpdateSuccess, recoverRead, setDisplayedReadError} from "./common.js";
+import {renderSessionEvent} from "./session_event.js";
 import {registerScreen} from "./shell.js";
 
-const screen = "process-loop";
-const statusLine = document.getElementById("process-loop-status");
-const attention = document.getElementById("process-loop-attention");
-const escalationList = document.getElementById("process-loop-escalations");
-const laneList = document.getElementById("process-loop-lanes");
-const laneEmpty = document.getElementById("process-loop-lanes-empty");
-const errorLine = document.getElementById("process-loop-error");
-const history = document.getElementById("process-loop-history");
-const historyList = document.getElementById("process-loop-requests");
-const reportList = document.getElementById("process-loop-reports");
-const moreButton = document.getElementById("process-loop-more");
-const PAGE = 20;
-const kindLabels = {periodic: "定期報告", escalation: "判断の依頼", stopped: "停止"};
-const actionLabels = {
-  set_priority: "優先度の変更",
-  pause_selection: "新しい着手の停止",
-  resume_selection: "新しい着手の再開",
-  set_capacity_cap: "同時に進める数の上限",
-  pause_lane: "作業の一時停止",
-  resume_lane: "作業の再開",
-  abandon_lane: "作業の打ち切り",
-  message_lane: "担当への伝言",
-};
-const requestLabels = {abort: "中断", abort_cancel: "中断の取り消し"};
-const statusLabels = {handled: ["完了", "success"], rejected: ["却下", "rejected"], failed: ["失敗", "rejected"]};
-const decisionKinds = {select: "着手するWIの選定", accept: "検収", escalate: "問題への対処"};
-const decisionOutcomes = {
-  accept: "合格", revise: "差し戻し", abandon: "打ち切り", escalate: "判断を依頼",
-  retry: "再試行", abandon_lane: "打ち切り", ask_user: "判断を依頼", failed: "失敗",
-};
-const articles = new Map();
-const reports = new Map();
-let olderCursor = null;
-let olderLoaded = false;
-let timer;
-let pending = false;
-let focusedOnce = false;
+// 統括画面。歴代の統括の発話を古い順に並べ、初回は最新のページを最下部から見せ、上へ読み進めた時に古いページを足す。  // pyfltr: allow-comment
+const SCREEN = "process-loop";
+const PAGE_SIZE = 200;
+// 統括は画面の外で発話を足すため、画面を開いている間は最新の発話をこの間隔で読み足す。  // pyfltr: allow-comment
+const REFRESH_MS = 10_000;
+const REFRESH_SIZE = 50;
+const FOLLOW_TAIL_PX = 48;
+// 先頭からこの距離以内まで読み進めたら、古いページを読み足す。  // pyfltr: allow-comment
+const LOAD_AHEAD_PX = 400;
+const scroller = document.getElementById("process-loop-app");
+const transcript = document.getElementById("process-loop-transcript");
+const stopped = document.getElementById("process-loop-stopped");
+let before = null;
+let loading = false;
+let generation = 0;
+let rendered = 0;
+let newest = null;
+let refreshing = false;
 
-function element(tag, className, text) {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text !== undefined) node.textContent = text;
-  return node;
-}
-
-function chip(text, state) {
-  const node = element("span", "status-chip", text);
-  if (state) node.dataset.state = state;
-  return node;
-}
-
-function clock(seconds) {
-  return formatDisplayTime(seconds * 1000);
-}
-
-function elapsed(seconds) {
-  const minutes = Math.max(0, Math.floor((Date.now() / 1000 - seconds) / 60));
-  return minutes < 1 ? "1分未満" : minutes < 60 ? `${minutes}分` : `${Math.floor(minutes / 60)}時間${minutes % 60}分`;
-}
-
-function repoName(repo) {
-  return repo.split("/").at(-1);
-}
-
-function laneSubject(lane) {
-  return `${repoName(lane.repo)} ${lane.wis.join("、")}`;
-}
-
-async function getJson(url) {
-  const response = await recoverRead(screen, BASE_PATH + url);
-  if (!response.ok) throw new Error(`取得に失敗しました（HTTP ${response.status}）。`);
+async function fetchPage(cursor, limit = PAGE_SIZE) {
+  const query = new URLSearchParams({limit: String(limit)});
+  if (cursor) query.set("before", cursor);
+  const response = await recoverRead(SCREEN, `${BASE_PATH}/api/process-loop/transcript?${query}`);
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    throw new Error(body?.error ?? `統括の発話を取得できません（HTTP ${response.status}）。`);
+  }
   return response.json();
 }
 
-function questionItems(escalations, lanes) {
-  const byId = new Map(lanes.map(lane => [lane.lane_id, lane]));
-  return escalations.map(line => {
-    const lane = byId.get(line.lane_id);
-    return element("li", "", lane ? `${laneSubject(lane)}: ${line.question}` : line.question);
-  });
-}
-
-function renderState(data) {
-  const state = data.state;
-  if (!data.recorded) {
-    statusLine.replaceChildren(chip("未起動"), " atk wi process-loop runで起動する");
-  } else if (!data.running) {
-    const last = typeof data.cycle_at === "number" ? ` ${clock(data.cycle_at)}から動きが無い` : "";
-    statusLine.replaceChildren(chip("停止", "rejected"), last);
-  } else {
-    const note = state?.mode === "draining" ? " 中断の依頼により、進行中の作業の終了を待っている"
-      : state?.selection_paused ? " 新しいWIの着手を止めている" : "";
-    statusLine.replaceChildren(chip("稼働中", "running"), note);
+function renderEvents(events) {
+  const fragment = document.createDocumentFragment();
+  for (const event of events) {
+    fragment.append(renderSessionEvent(event, rendered++, {formatTime: formatDisplayTime, scope: transcript}));
   }
-  const lanes = state?.lanes ?? [];
-  const escalations = state?.escalations ?? [];
-  escalationList.replaceChildren(...questionItems(escalations, lanes));
-  attention.hidden = !escalations.length;
-  laneList.replaceChildren(...lanes.map(lane => {
-    const row = element("li", "process-loop-lane");
-    row.title = lane.repo;
-    row.append(element("p", "process-loop-lane-subject", laneSubject(lane)));
-    const meta = element("p", "secondary-text");
-    meta.append(chip(lane.phase_label, lane.phase === "escalated" ? "warning" : undefined), ` ${elapsed(lane.phase_since)}前から`);
-    row.append(meta);
-    return row;
-  }));
-  laneList.hidden = !lanes.length;
-  laneEmpty.hidden = Boolean(lanes.length);
+  return fragment;
 }
 
-function requestLabel(request) {
-  if (request.kind !== "action") return requestLabels[request.kind] ?? request.kind;
-  return actionLabels[request.action.kind] ?? request.action.kind;
+function showPage(page) {
+  before = page.before;
+  stopped.hidden = page.running;
 }
 
-function renderRequest(item) {
-  const {request, response, accepted} = item;
-  const row = element("li", "process-loop-request");
-  row.dataset.requestId = request.request_id;
-  const meta = element("p", "process-loop-request-meta secondary-text");
-  meta.append(`${requestLabel(request)} ${clock(request.at)}`);
-  if (response) {
-    const [label, state] = statusLabels[response.status] ?? [response.status];
-    meta.append(" ", chip(label, state));
-  } else {
-    meta.append(" ", chip(accepted ? `対応中（${elapsed(request.at)}）` : "受付待ち", "processing"));
-  }
-  row.append(meta);
-  if (response) {
-    const answer = element("div", "process-loop-response");
-    answer.append(element("p", "", response.text));
-    for (const action of response.actions.filter(action => !action.ok)) {
-      answer.append(element("p", "process-loop-action-failed", `${actionLabels[action.kind] ?? action.kind}ができなかった（${action.detail}）`));
+async function loadLatest() {
+  const current = ++generation;
+  loading = true;
+  transcript.setAttribute("aria-busy", "true");
+  try {
+    const page = await fetchPage(null);
+    if (current !== generation) return;
+    rendered = 0;
+    transcript.replaceChildren(renderEvents(page.events));
+    if (!page.events.length) {
+      const empty = document.createElement("p");
+      empty.className = "empty-state";
+      empty.textContent = "統括の発話はまだありません。";
+      transcript.append(empty);
     }
-    row.append(answer);
+    showPage(page);
+    newest = page.events.at(-1)?.position ?? null;
+    recordUpdateSuccess(SCREEN, "transcript");
+    scroller.scrollTop = scroller.scrollHeight;
+  } catch (error) {
+    if (current === generation) setDisplayedReadError(SCREEN, "transcript", error.message, loadLatest);
+    return;
+  } finally {
+    if (current === generation) {
+      loading = false;
+      transcript.removeAttribute("aria-busy");
+    }
   }
-  return row;
+  loadOlderNearTop();
 }
 
-function renderRequests(items) {
-  const snapshot = JSON.stringify(items);
-  if (historyList.dataset.snapshot === snapshot) return;
-  historyList.dataset.snapshot = snapshot;
-  historyList.replaceChildren(...items.map(renderRequest));
-  history.hidden = !items.length;
+async function loadOlder() {
+  const current = generation;
+  loading = true;
+  try {
+    const page = await fetchPage(before);
+    if (current !== generation) return;
+    // 足した分だけ下へずらし、読んでいる発話を画面の同じ位置に保つ。  // pyfltr: allow-comment
+    const height = scroller.scrollHeight;
+    transcript.prepend(renderEvents(page.events));
+    scroller.scrollTop += scroller.scrollHeight - height;
+    showPage(page);
+    recordUpdateSuccess(SCREEN, "older");
+  } catch (error) {
+    if (current === generation) setDisplayedReadError(SCREEN, "older", error.message, loadOlder);
+    return;
+  } finally {
+    if (current === generation) loading = false;
+  }
+  loadOlderNearTop();
 }
 
-function renderReportBody(body, report) {
-  const lines = [];
-  const counts = report.counts;
-  const done = [["統合", counts.integrated], ["公開", counts.published], ["閉じたWI", counts.closed_wis]]
-    .filter(([, value]) => value).map(([label, value]) => `${label}${value}件`);
-  if (done.length) lines.push(element("p", "process-loop-headline", done.join("、")));
-  if (report.queue_problems.length) {
-    const list = element("ul", "process-loop-list");
-    for (const text of report.queue_problems) list.append(element("li", "", text));
-    lines.push(element("h4", "process-loop-subheading", "WIファイルの問題"), list);
+function isNewer(position) {
+  if (!newest) return true;
+  for (const [index, value] of position.entries()) {
+    if (value !== newest[index]) return value > newest[index];
   }
-  const decisions = report.decisions.filter(line => line.outcome !== "stale");
-  if (decisions.length || report.escalations.length) {
-    const details = element("details", "process-loop-decisions");
-    const counts = [["当時の問い", report.escalations.length], ["判断の記録", decisions.length]].filter(([, count]) => count);
-    details.append(element("summary", "", counts.map(([label, count]) => `${label}${count}件`).join("、")));
-    if (report.escalations.length) {
-      const questions = element("ul", "process-loop-list process-loop-questions");
-      questions.append(...questionItems(report.escalations, report.lanes));
-      details.append(questions);
-    }
-    const list = element("ul", "process-loop-list");
-    for (const line of decisions) {
-      const label = [decisionKinds[line.kind] ?? line.kind, decisionOutcomes[line.outcome]].filter(Boolean).join("・");
-      list.append(element("li", "", `${label}: ${line.summary}`));
-    }
-    if (decisions.length) details.append(list);
-    lines.push(details);
-  }
-  body.replaceChildren(...lines);
-}
-
-function reportArticle(report) {
-  const article = element("article", "process-loop-entry");
-  article.id = `report-${report.report_id}`;
-  const heading = element("h4", "section-heading", `${clock(report.at)} ${kindLabels[report.kind] ?? report.kind}`);
-  heading.tabIndex = -1;
-  const body = element("div", "process-loop-report-body");
-  article.append(heading, body);
-  return {article, body, snapshot: null};
-}
-
-function renderReports() {
-  if (!articles.size) reportList.replaceChildren();
-  const ordered = [];
-  const sorted = [...reports.values()].sort((a, b) => (a.report_id < b.report_id ? 1 : a.report_id > b.report_id ? -1 : 0));
-  for (const report of sorted) {
-    let entry = articles.get(report.report_id);
-    if (!entry) {
-      entry = reportArticle(report);
-      articles.set(report.report_id, entry);
-    }
-    const snapshot = JSON.stringify(report);
-    if (entry.snapshot !== snapshot) {
-      renderReportBody(entry.body, report);
-      entry.snapshot = snapshot;
-    }
-    ordered.push(entry.article);
-  }
-  ordered.forEach((article, index) => {
-    if (reportList.children[index] !== article) reportList.insertBefore(article, reportList.children[index] ?? null);
-  });
-  if (!reports.size) reportList.replaceChildren(element("p", "empty-state", "報告はまだ無い。"));
-  moreButton.hidden = !olderCursor;
-  const target = new URL(location.href).searchParams.get("report");
-  if (target && !focusedOnce && articles.has(target)) {
-    focusedOnce = true;
-    const heading = articles.get(target).article.querySelector("h4");
-    heading.scrollIntoView({block: "start"});
-    heading.focus({preventScroll: true});
-  }
+  return false;
 }
 
 async function refresh() {
-  clearTimeout(timer);
-  if (pending) return;
-  pending = true;
+  if (loading || refreshing || document.hidden || document.body.dataset.screen !== SCREEN) return;
+  const current = generation;
+  refreshing = true;
   try {
-    const [state, first, latest] = await Promise.all([
-      getJson("/api/process-loop/state"),
-      getJson(`/api/process-loop/reports?limit=${PAGE}`),
-      getJson("/api/process-loop/requests"),
-    ]);
-    for (const report of first.reports) reports.set(report.report_id, report);
-    if (!olderLoaded) olderCursor = first.next_before;
-    renderState(state);
-    renderReports();
-    renderRequests(latest.requests);
-    errorLine.hidden = true;
-    recordUpdateSuccess(screen, "state");
-  } catch (cause) {
-    setDisplayedReadError(screen, "state", cause.message, refresh);
+    const page = await fetchPage(null, REFRESH_SIZE);
+    if (current !== generation || loading) return;
+    stopped.hidden = page.running;
+    const fresh = page.events.filter(event => isNewer(event.position));
+    if (!fresh.length) return;
+    // 空の表示から初めて発話が届いた時と、前回から読み足しの件数を超えて増えた時は、  // pyfltr: allow-comment
+    // 初回と同じく最新のページから読み直し、古い側を読む位置を保存する。  // pyfltr: allow-comment
+    if (!newest || (fresh.length === page.events.length && page.before)) {
+      void loadLatest();
+      return;
+    }
+    const following = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= FOLLOW_TAIL_PX;
+    transcript.querySelector(":scope > .empty-state")?.remove();
+    transcript.append(renderEvents(fresh));
+    newest = fresh.at(-1).position;
+    if (following) scroller.scrollTop = scroller.scrollHeight;
+    recordUpdateSuccess(SCREEN, "refresh");
+  } catch (error) {
+    if (current === generation) setDisplayedReadError(SCREEN, "refresh", error.message, refresh);
   } finally {
-    pending = false;
-    const foreground = document.body.dataset.screen === screen && !document.hidden;
-    timer = setTimeout(refresh, foreground ? 2000 : 30_000);
+    refreshing = false;
   }
 }
 
-moreButton.addEventListener("click", async () => {
-  if (!olderCursor || moreButton.disabled) return;
-  moreButton.disabled = true;
-  try {
-    const page = await getJson(`/api/process-loop/reports?before=${encodeURIComponent(olderCursor)}&limit=${PAGE}`);
-    for (const report of page.reports) reports.set(report.report_id, report);
-    olderCursor = page.next_before;
-    olderLoaded = true;
-    renderReports();
-  } catch (cause) {
-    errorLine.textContent = cause.message;
-    errorLine.hidden = false;
-  } finally {
-    moreButton.disabled = false;
-  }
-});
-
-document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && document.body.dataset.screen === screen) void refresh();
-});
-
-function init() {
-  if (history.dataset.initialized) return;
-  history.dataset.initialized = "true";
-  void refresh();
+function loadOlderNearTop() {
+  if (loading || !before || document.body.dataset.screen !== SCREEN) return;
+  if (scroller.scrollTop <= LOAD_AHEAD_PX) void loadOlder();
 }
-registerScreen(screen, {init});
+
+scroller.addEventListener("scroll", loadOlderNearTop, {passive: true});
+// 画面を開くたびに（最初に開いた時も含む）最新のページから読み直す。  // pyfltr: allow-comment
+document.addEventListener("atk-screen-change", event => {
+  if (event.detail === SCREEN) void loadLatest();
+});
+
+setInterval(() => void refresh(), REFRESH_MS);
+
+registerScreen(SCREEN, {init() {}});

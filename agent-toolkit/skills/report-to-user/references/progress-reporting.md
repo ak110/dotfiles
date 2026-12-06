@@ -58,11 +58,9 @@ Claude Codeのメインで背景の待機の完了通知から始まるターン
 
 ### 端末別の定期報告
 
-常駐スケジューラー（`atk wi process-loop run`）は状態から進捗報告を組み、`progress_report_minutes`（0は60分）ごとに保存する。
-`atk config set progress_report_argv <JSON配列>`を設定した端末では、報告のMarkdownを最後の引数として渡して送る。
-送信操作の配列は実行ファイルと固定引数を絶対パスで並べ、送信先で受理された時だけ終了0を返す操作を選ぶ。
-escalationと停止はWebPushで通知する。
-エージェントはこの定期報告を組まず、送信操作も実行しない。
+`atk wi process-loop run`の統括は、知らせが要ると判断した時にWeb Pushで知らせる。
+`atk config set progress_report_argv <JSON配列>`を設定した端末では、送信操作の配列は実行ファイルと固定引数を絶対パスで並べ、送信先で受理された時だけ終了0を返す操作を選ぶ。
+エージェントは端末別の定期報告を組まず、送信操作も実行しない。
 
 ### 点検の手順
 

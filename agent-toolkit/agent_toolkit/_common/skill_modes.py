@@ -2,15 +2,8 @@ import re
 
 from agent_toolkit._common import weekly_work
 
-PROCESS_LOOP_JUDGMENTS = ("select", "accept", "escalate")
-
-PROCESS_LOOP_JUDGMENT_ENV = "AGENT_TOOLKIT_LOOP_JUDGMENT"
-PROCESS_LOOP_LAUNCH_ENV = "AGENT_TOOLKIT_LOOP_LAUNCH"
-"""判断担当の起動環境の印。値は担当する判断の識別子。hookはこの印のある会話の書き込みを拒否する。  pyfltr: allow-comment"""
-
 _MODES = {
     "process-wi": {"single-lane", "all-repos"},
-    "process-loop": set(PROCESS_LOOP_JUDGMENTS),
     "review-session": {"batch", *weekly_work.DEFINITIONS},
 }
 
@@ -32,13 +25,6 @@ PROCESS_WI = "agent-toolkit:process-wi"
 
 入口の起動の読み替え先、`atk run-skill`の位置引数、起動入力の`skill`、WIの`scope`に保存する値であり、同名のスキル名でもある。
 """
-
-
-def process_loop_judgment(skill: str, arguments: str | None) -> tuple[str, str] | None:
-    if qualified(skill) != "agent-toolkit:process-loop":
-        return None
-    mode, free_text = split_mode(skill, arguments)
-    return (mode, (free_text or "").strip()) if mode in PROCESS_LOOP_JUDGMENTS else None
 
 
 PROCESS_WI_LAUNCH_MARKER = f"スキル`agent-toolkit:{ENTRY_SKILL}`を作業`process-wi"
