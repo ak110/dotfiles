@@ -330,6 +330,8 @@ def test_cmd_add_batch_skip_resolved_as_same_suggests_distinct_and_succeeds_on_r
     out = capsys.readouterr().out
     assert "1件スキップ（--batch-sameで同じ項目と指定）:\n  clash.md\n" in out
     assert "--batch-sameの代わりに--batch-distinct <名前>" in out
+    assert "前回保存された同じ入力内の項目のdepends_onは書き換わらない" in out
+    assert "`atk wi set-dependencies <その項目> --depends-on <依存先>`" in out
     assert "保存内容が一致" not in out
 
     args.batch_same = None

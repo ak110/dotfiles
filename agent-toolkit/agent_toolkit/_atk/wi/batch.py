@@ -626,6 +626,10 @@ def cmd_add_batch(
         print(f"{len(designated)}件スキップ（--batch-sameで同じ項目と指定）:")
         for original in designated:
             print(f"  {original}")
-        print("  別の項目として取り込むなら、--batch-sameの代わりに--batch-distinct <名前>を付けて再投入する")
+        print(
+            "  別の項目として取り込むなら、--batch-sameの代わりに--batch-distinct <名前>を付けて再投入する。"
+            "前回保存された同じ入力内の項目のdepends_onは書き換わらないため、再投入後に"
+            "`atk wi set-dependencies <その項目> --depends-on <依存先>`で、残す依存と新しい名前を全て指定して直す"
+        )
     for warning in warnings:
         _outcome.report_warning(warning, next_action=MISSING_DEPENDENCY_NEXT_ACTION)
