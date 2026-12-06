@@ -95,7 +95,7 @@ async def test_weekly_budget_retry_keeps_draft_without_resending_saved_hosts(
     opener = page.get_by_role("button", name=f"{engine}の週予算を変更", exact=True)
     await opener.click()
     dialog = page.get_by_role("dialog", name=f"{engine}の週予算", exact=True)
-    local = dialog.get_by_label("ローカル", exact=True)
+    local = dialog.get_by_label("browser-test", exact=True)
     peer = dialog.get_by_label(host, exact=True)
     save = dialog.get_by_role("button", name="保存", exact=True)
     await expect(local).to_have_value("20")
@@ -108,7 +108,7 @@ async def test_weekly_budget_retry_keeps_draft_without_resending_saved_hosts(
         await last.fill("70")
     await save.press("Enter")
     error = dialog.get_by_role("alert")
-    failed_host = "ローカル" if failure == "local" else host
+    failed_host = "browser-test" if failure == "local" else host
     message = "別の操作で設定が変わりました。" if failure == "conflict" else "保存を許可されていません。"
     await expect(error).to_have_text(f"{failed_host}: {message}")
     await expect(error).to_be_focused()

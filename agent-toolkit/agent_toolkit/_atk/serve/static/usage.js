@@ -1,15 +1,12 @@
-import {recordUpdateSuccess, runUpdateRetry, setDisplayedReadError, BASE_PATH} from "./common.js";
+import {formatDisplayTime, recordUpdateSuccess, runUpdateRetry, setDisplayedReadError, BASE_PATH, SERVE_HOST} from "./common.js";
 import {registerScreen} from "./shell.js";
 import {DAY, claudeResetScopeName, displayTimeFromSeconds, forecast, quotaName, quotaRowTitle, quotaScope} from "./usage_display.js";
 import {initializePayg, renderPayg, usePaygSnapshot, updatePayg, updateRemotePaygHosts} from "./usage_payg.js";
 
 const view = document.getElementById("usage-content");
 const refreshButton = document.getElementById("usage-refresh");
-const overview = document.getElementById("usage-overview");
 const antigravity = document.getElementById("usage-antigravity");
-const antigravityStatus = document.getElementById("usage-antigravity-status");
 const antigravityLoading = document.getElementById("usage-antigravity-loading");
-const antigravityRefreshScope = document.getElementById("usage-antigravity-refresh-scope");
 const antigravityWindows = document.getElementById("usage-antigravity-windows");
 const percent = new Intl.NumberFormat("ja-JP", {style: "percent", maximumFractionDigits: 1});
 let antigravityPending = false;
@@ -20,7 +17,6 @@ let pending = false;
 let manualPaygPending = false;
 let timer;
 let data;
-let refreshed = false;
 
 function element(tag, text, className) {
   const node = document.createElement(tag);
@@ -47,7 +43,7 @@ function values(parent, pairs) {
 }
 
 function namedStatus(value, names) {
-  return value == null ? "未取得" : Object.hasOwn(names, value) ? names[value] : "不明";
+  return value != null && Object.hasOwn(names, value) ? names[value] : "";
 }
 
 function remaining(seconds) {
@@ -66,11 +62,9 @@ function forecastText(result) {
   switch (result.kind) {
     case "reached": return "上限に到達";
     case "exhausted": return `上限に達する見込み: ${displayTimeFromSeconds(result.at)}`;
-    case "sufficient": return `リセットまでもつ見込み（リセット時点で約${result.percent}%）。`;
     case "expired":
     case "zero": return "";
-    case "early": return "観測時点の経過が短いか期間外のため見込みは出せません。";
-    default: return "使用率・期間・リセット日時のいずれかが不明のため見込みは出せません。";
+    default: return "";
   }
 }
 
@@ -78,57 +72,21 @@ function predictionFor(window, now) {
   return Number.isFinite(window.resets_at) && window.resets_at <= now ? {kind: "expired"} : forecast(window, now);
 }
 
-function usageProgress(title, fraction, stale, warned) {
+function usageProgress(title, fraction, warned) {
   const progress = element("progress");
   progress.max = 100;
   progress.value = fraction;
-  progress.setAttribute("aria-label", `${title}の${stale ? "前回の" : ""}使用率`);
+  progress.setAttribute("aria-label", `${title}の使用率`);
   if (warned) progress.dataset.warning = "";
   return progress;
 }
 
-function observationMark(id, description, warning = true) {
-  const hint = element("details", "", "metric-observation-mark");
-  const toggle = element("summary", "", "metric-observation-toggle");
-  toggle.id = `${id}-observation`;
-  if (warning) toggle.dataset.warning = "";
-  toggle.title = description;
-  const namespace = "http://www.w3.org/2000/svg";
-  const icon = document.createElementNS(namespace, "svg");
-  icon.classList.add("app-icon");
-  icon.setAttribute("aria-hidden", "true");
-  const use = document.createElementNS(namespace, "use");
-  use.setAttribute("href", warning ? "#icon-alert-triangle" : "#icon-chevron-down");
-  icon.append(use);
-  toggle.append(icon, element("span", warning ? "観測の注意" : "観測の詳細", "visually-hidden"));
-  hint.append(toggle, element("p", description, "metric-observation-detail"));
-  return hint;
-}
-
-function observationTime(seconds) {
-  return `観測時刻: ${Number.isFinite(seconds) ? displayTimeFromSeconds(seconds) : "不明"}`;
-}
-
-function addUnavailableUsage(reading, id, observed, resetAt, expired) {
-  const message = expired ? "現在の使用率は未取得" : "使用率の値を取得できません。";
-  reading.append(element("span", message, "metric-unavailable"));
-  const previousSchedule = expired ? `前の観測でのリセット予定: ${displayTimeFromSeconds(resetAt)}。 ` : "";
-  reading.append(observationMark(id, previousSchedule + observationTime(observed), false));
-}
-
-function keepOpenObservations(previous, next) {
-  const open = new Set([...previous.querySelectorAll(".metric-observation-mark[open] summary")].map(node => node.id));
-  for (const summary of next.querySelectorAll(".metric-observation-toggle")) {
-    if (open.has(summary.id)) summary.parentElement.open = true;
-  }
-}
-
-function windowTrack(row, title, fraction, duration, resetAt, now, stale, reached = false) {
+function windowTrack(row, title, fraction, duration, resetAt, now, reached = false) {
   const elapsed = (now - resetAt + duration) / duration;
   const hasElapsed = Number.isFinite(resetAt) && elapsed >= 0 && elapsed < 1;
   if (!Number.isFinite(fraction) && !hasElapsed) return;
   const bar = element("div", "", "metric-track");
-  if (Number.isFinite(fraction)) bar.append(usageProgress(title, fraction, stale, reached));
+  if (Number.isFinite(fraction)) bar.append(usageProgress(title, fraction, reached));
   const segments = duration === 7 * DAY ? 7 : duration === 5 * 3600 ? 5 : 0;
   for (let index = 1; index < segments; index += 1) {
     const tick = element("span", "", "metric-tick");
@@ -146,7 +104,12 @@ function windowTrack(row, title, fraction, duration, resetAt, now, stale, reache
   row.append(bar);
 }
 
-function quota(window, now, id, prediction, refreshFailed, sharedPeriod) {
+// pyfltr: allow-comment リセット予定を過ぎた枠は今の値を持たないため、行を出さない。
+function settleWindow(window, now) {
+  return Number.isFinite(window.resets_at) && window.resets_at <= now ? null : window;
+}
+
+function quota(window, now, id, prediction, sharedPeriod) {
   const row = element("article", "", "list-row metric-row");
   const title = quotaName(window);
   const rowTitle = quotaRowTitle(window, sharedPeriod);
@@ -156,37 +119,19 @@ function quota(window, now, id, prediction, refreshFailed, sharedPeriod) {
   heading.tabIndex = -1;
   row.append(heading);
   const fraction = window.used_percent;
-  const expired = prediction.kind === "expired";
-  const measured = Number.isFinite(fraction) && !expired;
-  const observed = window.usage_observed_at ?? window.observed_at;
-  const older = Number.isFinite(observed) && now - observed >= 3600;
-  const stale = measured && (older || refreshFailed || observed !== window.observed_at || !Number.isFinite(observed));
-  const reading = element("div", "", "metric-reading");
+  const measured = Number.isFinite(fraction);
   if (measured) {
-    reading.append(element("span", `使用率 ${fraction}%`, stale ? "metric-snapshot-value" : "metric-value"));
-    if (stale) {
-      row.dataset.stale = "";
-      const reason = refreshFailed ? "最新の使用率を取得できません。" :
-        older ? "使用率の観測は1時間以上前です。" :
-          observed !== window.observed_at ? "使用率は前回の観測の値です。" : "使用率がいつの値かを確認できません。";
-      reading.append(observationMark(id, `${reason}${observationTime(observed)}`));
-    } else reading.append(observationMark(id, observationTime(observed), false));
-  } else {
-    addUnavailableUsage(reading, id, observed, window.resets_at, expired);
+    const reading = element("div", "", "metric-reading");
+    reading.append(element("span", `使用率 ${fraction}%`, "metric-value"));
+    row.append(reading);
   }
-  row.append(reading);
-  windowTrack(row, sharedPeriod ? rowTitle : title, measured ? fraction : null, window.duration_seconds, window.resets_at, now, stale,
+  windowTrack(row, sharedPeriod ? rowTitle : title, measured ? fraction : null, window.duration_seconds, window.resets_at, now,
     ["reached", "exhausted"].includes(prediction.kind));
-  if (!expired) values(row, [["次回リセット", resetTime(window.resets_at, now)]]);
-  if (window.severity === "warning") row.append(element("p", "提供元がこの枠に警告を返しました。", "secondary-text"));
+  values(row, [["次回リセット", resetTime(window.resets_at, now)]]);
   const forecastLabel = measured || prediction.kind === "reached" ? forecastText(prediction) : "";
   if (forecastLabel) {
-    const estimated = ["exhausted", "sufficient"].includes(prediction.kind);
     const warning = ["reached", "exhausted"].includes(prediction.kind);
-    const oldRejection = window.rejected && (refreshFailed || now - window.observed_at >= 3600);
-    const oldLimit = prediction.kind === "reached" && (window.rejected ? oldRejection : stale);
-    const basis = (estimated && stale) || oldLimit ? "前回の観測: " : "";
-    const forecastNote = element("p", basis + forecastLabel, warning ? "metric-warning" : "");
+    const forecastNote = element("p", forecastLabel, warning ? "metric-warning" : "");
     if (warning) {
       forecastNote.id = `${id}-forecast`;
       forecastNote.tabIndex = -1;
@@ -269,81 +214,342 @@ function renderResetSetting(parent, engine, setting) {
   parent.append(form);
 }
 
-function render(payload, reportFailure = false) {
+const remoteUsage = new Map();
+const rightWrites = new Map();
+const EMPTY_RIGHT = Object.freeze({count: "1", until: ""});
+// pyfltr: allow-comment 登録欄は、入力を始めた時のホストとアカウントの組に結び付け、組が変われば入力を捨てる。
+const rightForms = new Map();
+let remoteHostList = [];
+
+function hostName(host) {
+  return host || SERVE_HOST;
+}
+
+function rightLabel(right, windows) {
+  const weekly = ["all", "weekly_all", "seven_day"].includes(right.scope);
+  return weekly ? "週次リセット権" : `リセット権（${claudeResetScopeName(right.scope, windows)}）`;
+}
+
+function rightDeadline(until) {
+  return `${formatDisplayTime(until, {monthDay: true, unknown: "期限不明"})}まで`;
+}
+
+function localInputValue(date) {
+  const pad = value => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+async function saveRight(key, host, accountKey, payload, status) {
+  const owner = {host, accountKey};
+  rightWrites.set(key, {...owner, pending: true});
+  if (data) render(data);
+  try {
+    await request("/api/usage/claude-reset-right", {host, account_key: accountKey, ...payload});
+    rightWrites.set(key, {...owner, message: payload.operation === "add" ? "登録しました。" : "削除しました。"});
+    if (payload.operation === "add") rightForms.delete(key);
+    if (host) await updateRemoteUsage(host, true);
+    else {
+      const updated = await request("/api/usage");
+      data = {...updated, refresh_failures: data?.refresh_failures, last_refresh_at: data?.last_refresh_at};
+    }
+  } catch (error) {
+    rightWrites.set(key, {...owner, message: `保存できませんでした。${error.message}`, failed: true});
+  }
+  if (data) render(data);
+  document.getElementById(status)?.focus({preventScroll: true});
+}
+
+function validRights(members, now) {
+  return members.flatMap(({host, usage}) => (usage.claude_inventory ?? [])
+    .filter(right => right.count > 0 && Date.parse(right.until) > now * 1000)
+    .map(right => ({host, usage, right})));
+}
+
+function renderRights(recovery, key, members, windows, now) {
+  const prefix = `usage-claude-right-${key}`;
+  const list = element("ul", "", "usage-reset-rights");
+  for (const {host, usage, right} of validRights(members, now)) {
+    const item = element("li");
+    item.append(element("span", `${rightLabel(right, windows)} ${right.count}回（${rightDeadline(right.until)}）`));
+    if (right.id) {
+      const remove = element("button", "削除", "button-secondary");
+      remove.type = "button";
+      remove.id = `${prefix}-remove-${encodeURIComponent(right.id)}`;
+      remove.setAttribute("aria-label", `${rightLabel(right, windows)}（${rightDeadline(right.until)}）を削除`);
+      remove.disabled = rightWrites.get(key)?.pending === true;
+      remove.addEventListener("click", () => {
+        void saveRight(key, host, usage.accounts?.claude?.key ?? null, {operation: "remove", id: right.id}, `${prefix}-status`);
+      });
+      item.append(remove);
+    }
+    list.append(item);
+  }
+  if (list.childElementCount) recovery.append(list);
+  const target = members.find(member => !member.host) ?? members[0];
+  if (!target || target.usage.legacy) return;
+  const owner = {host: target.host, accountKey: target.usage.accounts?.claude?.key ?? null};
+  const sameOwner = state => state && state.host === owner.host && state.accountKey === owner.accountKey;
+  const formState = sameOwner(rightForms.get(key)) ? rightForms.get(key) : null;
+  const draft = formState?.draft ?? EMPTY_RIGHT;
+  const stored = rightWrites.get(key);
+  const write = stored && members.some(member => member.host === stored.host) ? stored : undefined;
+  const status = element("p", write?.message ?? "", "secondary-text");
+  status.id = `${prefix}-status`;
+  status.tabIndex = -1;
+  status.setAttribute("role", write?.failed ? "alert" : "status");
+  if (write?.pending) {
+    const progress = element("span", "", "inline-loading");
+    progress.setAttribute("role", "progressbar");
+    progress.setAttribute("aria-label", "保存中");
+    status.append(progress);
+  }
+  if (!formState) {
+    const open = element("button", "リセット権を登録", "button-secondary");
+    open.type = "button";
+    open.id = `${prefix}-open`;
+    open.disabled = write?.pending === true;
+    open.addEventListener("click", () => {
+      rightForms.set(key, {...owner, draft: EMPTY_RIGHT});
+      rightWrites.delete(key);
+      if (discardNotices.delete(owner.host)) renderDiscardNotices();
+      if (data) render(data);
+      document.getElementById(`${prefix}-count`)?.focus();
+    });
+    recovery.append(open, status);
+    return;
+  }
+  const form = element("form", "", "usage-reset-right-form");
+  const fields = [["count", "回数", "number"], ["until", "期限", "datetime-local"]].map(([name, label, type]) => {
+    const field = element("div", "", "settings-field");
+    const input = element("input");
+    input.type = type;
+    input.id = `${prefix}-${name}`;
+    input.name = name;
+    input.required = true;
+    input.value = draft[name];
+    if (name === "count") {
+      input.min = "1";
+      input.step = "1";
+      input.inputMode = "numeric";
+    } else input.min = localInputValue(new Date());
+    input.disabled = write?.pending === true;
+    input.addEventListener("input", () => {
+      formState.draft = {...formState.draft, [name]: input.value};
+    });
+    const caption = element("label", label);
+    caption.htmlFor = input.id;
+    field.append(caption, input);
+    return field;
+  });
+  const save = element("button", "登録", "button-secondary");
+  save.type = "submit";
+  save.id = `${prefix}-save`;
+  save.disabled = write?.pending === true;
+  const cancel = element("button", "キャンセル", "button-secondary");
+  cancel.type = "button";
+  cancel.id = `${prefix}-cancel`;
+  cancel.disabled = write?.pending === true;
+  cancel.addEventListener("click", () => {
+    rightForms.delete(key);
+    rightWrites.delete(key);
+    if (data) render(data);
+    document.getElementById(`${prefix}-open`)?.focus();
+  });
+  form.setAttribute("aria-label", "リセット権の登録");
+  form.addEventListener("submit", event => {
+    event.preventDefault();
+    const count = Number(form.elements.count.value);
+    const until = new Date(form.elements.until.value);
+    if (!Number.isInteger(count) || count < 1 || Number.isNaN(until.getTime())) return;
+    void saveRight(key, formState.host, formState.accountKey,
+      {operation: "add", count, until: until.toISOString(), scope: "weekly_all"}, status.id);
+  });
+  form.append(...fields, save, cancel, status);
+  recovery.append(form);
+}
+
+function hostEntries(payload, reportFailure) {
+  const localFailed = engine => reportFailure &&
+    (payload.refresh_failures?.some(message => message.startsWith(providerNames[engine] + ":")) || !payload.refresh_failures?.length);
+  const entries = [{host: "", usage: payload, failed: localFailed}];
+  for (const host of remoteHostList) {
+    const state = remoteUsage.get(host) ?? {pending: true};
+    const failed = engine => Boolean(state.error) ||
+      Boolean(state.usage?.refresh_failures?.some(message => message.startsWith(providerNames[engine] + ":")));
+    entries.push({host, usage: state.usage, error: state.error, pending: state.pending, failed});
+  }
+  return entries;
+}
+
+let lastReportFailure = false;
+const seenAccounts = new Map();
+const discardNotices = new Set();
+const accountNotices = document.getElementById("usage-account-notices");
+
+// pyfltr: allow-comment 状態領域は常設し、通知の増減だけを反映する。同じ文の再挿入で読み上げを繰り返さない。
+function renderDiscardNotices() {
+  const shown = new Map([...accountNotices.children].map(node => [node.dataset.host, node]));
+  for (const [host, node] of shown) {
+    if (!discardNotices.has(host)) node.remove();
+  }
+  for (const host of discardNotices) {
+    if (shown.has(host)) continue;
+    const notice = element("div", "", "usage-account-notice");
+    notice.dataset.host = host;
+    const close = element("button", "×", "usage-account-notice-close");
+    close.type = "button";
+    close.setAttribute("aria-label", `${hostName(host)}の取消の通知を閉じる`);
+    close.addEventListener("click", () => {
+      discardNotices.delete(host);
+      renderDiscardNotices();
+      refreshButton.focus();
+    });
+    notice.append(element("span", `${hostName(host)}のClaudeのアカウントが変わったため、リセット権の入力を取り消しました。`), close);
+    accountNotices.append(notice);
+  }
+}
+
+// pyfltr: allow-comment 区画の描画によらず、アカウントが変わったホストの入力と結果の表示を捨てる。区画は統合・分離で描画されないことがある。
+function reconcileAccounts(entries) {
+  for (const entry of entries) {
+    if (entry.usage) seenAccounts.set(entry.host, entry.usage.accounts?.claude?.key ?? null);
+  }
+  const changed = state => state && state.pending !== true && seenAccounts.has(state.host) &&
+    seenAccounts.get(state.host) !== state.accountKey;
+  for (const [key, form] of rightForms) {
+    if (!changed(form) || rightWrites.get(key)?.pending === true) continue;
+    rightForms.delete(key);
+    if (form.draft.count !== EMPTY_RIGHT.count || form.draft.until !== EMPTY_RIGHT.until) discardNotices.add(form.host);
+  }
+  for (const [key, write] of rightWrites) {
+    if (changed(write)) rightWrites.delete(key);
+  }
+}
+
+// pyfltr: allow-comment 同じアカウントの全ホストのうち最新の完全取得を境界にし、それより前の観測でその取得に無い枠を除く。
+function latestReportFetch(members) {
+  return members.map(member => member.usage.report_fetch)
+    .filter(fetch => Number.isFinite(fetch?.at) && Array.isArray(fetch.windows))
+    .reduce((latest, fetch) => !latest || fetch.at > latest.at ? fetch : latest, null);
+}
+
+function render(payload, reportFailure = lastReportFailure) {
+  lastReportFailure = reportFailure;
   const now = Date.now() / 1000;
   const url = {
     claude: "https://claude.ai/settings/usage?from=cc_cli_limit_message",
     codex: "https://chatgpt.com/settings/usage?tab=overview",
   };
   const body = document.createDocumentFragment();
+  const entries = hostEntries(payload, reportFailure);
+  reconcileAccounts(entries);
+  renderDiscardNotices();
+  const notices = element("div", "", "usage-host-notices");
+  for (const entry of entries) {
+    if (entry.usage) continue;
+    if (entry.error) notices.append(element("p", `${hostName(entry.host)}の利用枠を取得できません。${entry.error}`, "secondary-text"));
+  }
+  if (notices.childElementCount) body.append(notices);
+  const shownEngines = providers.filter(engine => entries.some(entry => entry.usage));
+  if (shownEngines.length) {
+    const links = element("nav", "", "usage-official-links");
+    links.setAttribute("aria-label", "公式の利用状況");
+    for (const engine of shownEngines) links.append(link(`${providerNames[engine]}の公式の利用状況を開く`, url[engine]));
+    body.append(links);
+  }
   for (const engine of providers) {
     const name = providerNames[engine];
-    const section = element("section", "", "metric-section");
-    const metadata = payload.metadata[engine] ?? {};
-    const provider = element("header", "", "metric-provider");
-    const heading = element("h3", name, "section-heading");
-    heading.id = `usage-${engine}`;
-    heading.tabIndex = -1;
-    provider.append(heading, link("公式の利用状況を開く", url[engine]));
-    section.append(provider);
-    const rows = payload.windows.filter(window => window.engine === engine);
-    const failed = payload.refresh_failures?.some(message => message.startsWith(name + ":"));
-    const refreshUnavailable = reportFailure && (failed || !payload.refresh_failures?.length);
-    const settled = (refreshed || payload.last_refresh_at) && !failed && !refreshUnavailable;
-    if (failed && reportFailure) section.append(element("p", "最新の利用枠を取得できません。", "secondary-text"));
-    values(section, [["プラン", metadata.contract || (settled ? "未取得" : null)]]);
-    if (engine === "claude" && payload.claude_quota_guard) {
-      const guard = payload.claude_quota_guard;
-      const summary = `設定=${guard.enabled ? "有効" : "無効"}、閾値=${guard.threshold}%、見込み=${guard.forecast}` +
-        (guard.blocked ? "（現在停止中）" : "");
-      values(section, [["週次のペース保護", summary]]);
+    const sections = new Map();
+    for (const entry of entries) {
+      if (!entry.usage) continue;
+      const account = entry.usage.accounts?.[engine]?.key;
+      const key = account ? `account:${account}` : `host:${entry.host}`;
+      if (!sections.has(key)) sections.set(key, []);
+      sections.get(key).push(entry);
     }
-    if (rows.length === 0 && settled) section.append(element("p", "利用枠の観測はありません。"));
-    if (rows.length === 0 && refreshUnavailable) section.append(element("p", "利用枠は未取得です。", "secondary-text"));
-    const groups = new Map();
-    const periods = new Map();
-    const periodKey = window => JSON.stringify([quotaScope(window), window.duration_seconds]);
-    for (const window of rows) {
-      if (window.window_id === "seven_day_overage_included") continue;
-      const key = periodKey(window);
-      periods.set(key, (periods.get(key) ?? 0) + 1);
-    }
-    for (const window of rows) {
-      const scope = quotaScope(window);
-      if (!groups.has(scope)) {
-        const group = element("section", "", "metric-quota-group");
-        group.append(element("h4", scope));
-        groups.set(scope, group);
-        section.append(group);
+    for (const members of sections.values()) {
+      const hosts = members.map(member => hostName(member.host));
+      const own = members.some(member => !member.host);
+      const suffix = own ? "" : `-${encodeURIComponent(members[0].host)}`;
+      const section = element("section", "", "metric-section");
+      const provider = element("header", "", "metric-provider");
+      const heading = element("h3", `${name}（${hosts.join("・")}）`, "section-heading");
+      heading.id = `usage-${engine}${suffix}`;
+      heading.tabIndex = -1;
+      section.setAttribute("aria-labelledby", heading.id);
+      provider.append(heading);
+      section.append(provider);
+      for (const member of members) {
+        if (member.failed(engine)) {
+          section.append(element("p", `${hostName(member.host)}の利用枠を取得できません。${member.error ?? ""}`, "secondary-text"));
+        }
       }
-      const id = `usage-${engine}-quota-${encodeURIComponent(JSON.stringify([window.window_id, window.scope]))}`;
-      const prediction = predictionFor(window, now);
-      groups.get(scope).append(quota(window, now, id, prediction, refreshUnavailable, periods.get(periodKey(window)) > 1));
-    }
-    const recovery = element("div", "", "metric-recovery");
-    const recoveryHeading = element("h4", "リセット権", "section-heading");
-    recoveryHeading.id = `usage-${engine}-recovery`;
-    recoveryHeading.tabIndex = -1;
-    recovery.append(recoveryHeading);
-    if (engine === "claude") {
-      for (const right of payload.claude_inventory) {
-        const name = claudeResetScopeName(right.scope, payload.windows);
-        recovery.append(element("p", `${name} · ${right.count}回 · ${displayTimeFromSeconds(Date.parse(right.until) / 1000)}まで`));
+      if (engine === "claude" && own && payload.claude_quota_guard?.blocked) {
+        const choices = validRights(members, now).length ?
+          "リセットを待つか、リセット権を使うか、設定のclaude_worker_quota_guardで解除してください。" :
+          "リセットを待つか、設定のclaude_worker_quota_guardで解除してください。";
+        section.append(element("p", `週次のペース保護で、${SERVE_HOST}からのClaudeのサブスクリプション委譲の新規起動を止めています` +
+          `。${payload.claude_quota_guard.forecast}。${choices}`, "metric-warning"));
       }
-    } else if (settled || Object.keys(metadata).length) {
-      const available = metadata.reset_available_count;
-      values(recovery, [["在庫", available == null ? "未取得" : `${available}回`]]);
-      for (const right of metadata.reset_credit_details ?? []) {
-        const kind = namedStatus(right.resetType, {codexRateLimits: "Codexの利用枠"});
-        const state = namedStatus(right.status, {used: "使用済み", available: "利用可能"});
-        recovery.append(element("p", `${kind} · ${state}`));
+      const boundary = engine === "claude" ? latestReportFetch(members) : null;
+      const reported = new Set((boundary?.windows ?? []).map(key => JSON.stringify(key)));
+      const merged = new Map();
+      for (const member of members) {
+        for (const window of member.usage.windows ?? []) {
+          if (window.engine !== engine) continue;
+          if (boundary && (window.observed_at ?? -Infinity) < boundary.at && !reported.has(JSON.stringify([window.window_id, window.scope]))) {
+            continue;
+          }
+          const settled = settleWindow(window, now);
+          if (!settled) continue;
+          const windowKey = JSON.stringify([settled.window_id, settled.scope]);
+          const previous = merged.get(windowKey);
+          if (!previous || (settled.observed_at ?? -Infinity) > (previous.observed_at ?? -Infinity)) merged.set(windowKey, settled);
+        }
       }
-    } else if (refreshUnavailable) recovery.append(element("p", "在庫は未取得です。", "secondary-text"));
-    if (engine === "claude") {
-      renderResetSetting(recovery, engine, payload.reset_settings?.[engine]);
+      const rows = [...merged.values()];
+      const groups = new Map();
+      const periods = new Map();
+      const periodKey = window => JSON.stringify([quotaScope(window), window.duration_seconds]);
+      for (const window of rows) {
+        if (window.window_id === "seven_day_overage_included") continue;
+        const key = periodKey(window);
+        periods.set(key, (periods.get(key) ?? 0) + 1);
+      }
+      for (const window of rows) {
+        const scope = quotaScope(window);
+        if (!groups.has(scope)) {
+          const group = element("section", "", "metric-quota-group");
+          group.append(element("h4", scope));
+          groups.set(scope, group);
+          section.append(group);
+        }
+        const id = `usage-${engine}${suffix}-quota-${encodeURIComponent(JSON.stringify([window.window_id, window.scope]))}`;
+        const prediction = predictionFor(window, now);
+        groups.get(scope).append(quota(window, now, id, prediction, periods.get(periodKey(window)) > 1));
+      }
+      const recovery = element("div", "", "metric-recovery");
+      const recoveryHeading = element("h4", "リセット権", "section-heading");
+      recoveryHeading.id = `usage-${engine}${suffix}-recovery`;
+      recoveryHeading.tabIndex = -1;
+      recovery.append(recoveryHeading);
+      if (engine === "claude") {
+        renderRights(recovery, encodeURIComponent(members[0].host || "self"), members, rows, now);
+        if (own) renderResetSetting(recovery, engine, payload.reset_settings?.[engine]);
+      } else {
+        const metadata = members.map(member => member.usage.metadata?.[engine] ?? {})
+          .find(value => value.reset_available_count != null || value.reset_credit_details) ?? {};
+        const available = metadata.reset_available_count;
+        if (available != null) values(recovery, [["在庫", `${available}回`]]);
+        for (const right of metadata.reset_credit_details ?? []) {
+          const kind = namedStatus(right.resetType, {codexRateLimits: "Codexの利用枠"});
+          const state = namedStatus(right.status, {used: "使用済み", available: "利用可能"});
+          if (kind && state) recovery.append(element("p", `${kind} · ${state}`));
+        }
+      }
+      if (recovery.childElementCount > 1) section.append(recovery);
+      if (section.childElementCount > 1) body.append(section);
     }
-    section.append(recovery);
-    body.append(section);
   }
   const active = document.activeElement;
   const activeSubmit = view.contains(active) && active.matches('button[type="submit"]') ? active.getBoundingClientRect() : null;
@@ -351,14 +557,10 @@ function render(payload, reportFailure = false) {
   let focusTarget;
   if (view.contains(active) && active.id) {
     focusTarget = [...body.querySelectorAll("[id]")].find(node => node.id === active.id);
-    if (!focusTarget && active.classList.contains("metric-observation-toggle")) {
-      focusTarget = body.querySelector(`[id="${active.id.replace(/-observation$/, "")}"]`);
-    }
   }
   if (!focusTarget && view.contains(active) && active.tagName === "A") {
     focusTarget = [...body.querySelectorAll("a")].find(link => link.href === active.href);
   }
-  keepOpenObservations(view, body);
   for (const child of [...view.children]) {
     if (child !== antigravity) child.remove();
   }
@@ -367,7 +569,29 @@ function render(payload, reportFailure = false) {
     focusTarget.focus({preventScroll: true});
     if (wasVisibleSubmit) focusTarget.scrollIntoView({block: "nearest"});
   }
-  overview.hidden = true;
+}
+
+async function updateRemoteUsage(host, force) {
+  const state = remoteUsage.get(host) ?? {};
+  remoteUsage.set(host, {...state, pending: true});
+  try {
+    const result = await request("/api/usage/remote", {host, force});
+    remoteUsage.set(host, {usage: result.usage ?? state.usage, error: result.error, pending: false});
+  } catch (error) {
+    remoteUsage.set(host, {usage: state.usage, error: error.message || "取得できません。", pending: false});
+  }
+  if (data && remoteHostList.includes(host)) render(data);
+}
+
+function useRemoteHosts(payload) {
+  remoteHostList = Array.isArray(payload.payg_remote_hosts) ? [...new Set(payload.payg_remote_hosts)] : [];
+  for (const [host, cached] of Object.entries(payload.remote_usage ?? {})) {
+    if (!remoteUsage.has(host)) remoteUsage.set(host, {usage: cached.usage, error: cached.error, pending: false});
+  }
+}
+
+function updateRemotes(force) {
+  return Promise.all(remoteHostList.map(host => updateRemoteUsage(host, force)));
 }
 
 async function request(path, body) {
@@ -386,8 +610,14 @@ async function update(force) {
   renderRefreshButton();
   const loading = document.getElementById("usage-loading");
   loading.hidden = Boolean(data);
-  if (overview && !data) overview.hidden = true;
   let displayedFailure = false;
+  let remotesStarted = false;
+  const startRemotes = () => {
+    if (remotesStarted) return;
+    remotesStarted = true;
+    void updateRemotes(force);
+  };
+  if (data) startRemotes();
   try {
     for (const delay of [0, 1500]) {
       if (delay) await new Promise(resolve => setTimeout(resolve, delay));
@@ -397,7 +627,9 @@ async function update(force) {
           data = await request("/api/usage");
           usePaygSnapshot(data.payg_snapshot, requestedAt);
           updateRemotePaygHosts(data.payg_remote_hosts);
-          render(data);
+          useRemoteHosts(data);
+          startRemotes();
+          render(data, false);
           loading.hidden = data.windows.length > 0 || Boolean(data.last_refresh_at);
           if (!force && data.refresh_due === false) {
             refreshButton.hidden = false;
@@ -406,7 +638,6 @@ async function update(force) {
           }
         }
         data = await request("/api/usage/refresh", {force: force && !delay});
-        refreshed = true;
         const failed = Boolean(data.refresh_failures?.length);
         displayedFailure = Boolean(delay) && failed;
         render(data, displayedFailure);
@@ -421,9 +652,6 @@ async function update(force) {
     }
     if (data) {
       if (!displayedFailure) render(data, true);
-    } else if (overview) {
-      overview.textContent = "利用枠は未取得です。";
-      overview.hidden = false;
     }
     refreshButton.hidden = true;
     setDisplayedReadError("usage", "refresh", "利用枠を取得できません。", () => update(false), retryFromNotice);
@@ -439,25 +667,20 @@ async function updateAntigravity(force) {
   antigravityPending = true;
   if (!antigravity.hidden) {
     antigravityLoading.hidden = false;
-    antigravityRefreshScope.textContent = "再取得の対象: Claude、Codex";
-    antigravityRefreshScope.hidden = false;
-    antigravityStatus.textContent = `前回の観測: ${displayTimeFromSeconds(antigravityData?.observed_at)}`;
   }
   try {
     const result = await request("/api/usage/antigravity", {force});
-    renderAntigravity(result, result.stale);
+    renderAntigravity(result);
     antigravityData = result;
   } catch {
-    if (antigravityData) renderAntigravity(antigravityData, true);
+    if (antigravityData) renderAntigravity(antigravityData);
   } finally {
     antigravityPending = false;
     antigravityLoading.hidden = true;
-    antigravityRefreshScope.hidden = true;
-    antigravityRefreshScope.textContent = "";
   }
 }
 
-function renderAntigravity(result, stale) {
+function renderAntigravity(result) {
   const now = Date.now() / 1000;
   const groups = new Map();
   for (const window of result.windows) {
@@ -486,22 +709,12 @@ function renderAntigravity(result, stale) {
       const expired = Number.isFinite(window.resets_at) && window.resets_at <= now;
       const showRemaining = Number.isFinite(window.remaining_fraction) && !expired;
       if (showRemaining) {
-        if (stale) row.dataset.stale = "";
         const reading = element("div", "", "metric-reading");
-        reading.append(element("span", `${stale ? "前回の" : ""}使用率 ${percent.format(1 - window.remaining_fraction)}`,
-          stale ? "metric-snapshot-value" : "metric-value"));
-        const reason = stale ? "最新の利用枠を取得できません。" : "";
-        if (stale || Number.isFinite(result.observed_at)) {
-          reading.append(observationMark(id, reason + observationTime(result.observed_at), stale));
-        }
-        row.append(reading);
-      } else {
-        const reading = element("div", "", "metric-reading");
-        addUnavailableUsage(reading, id, result.observed_at, window.resets_at, expired);
+        reading.append(element("span", `使用率 ${percent.format(1 - window.remaining_fraction)}`, "metric-value"));
         row.append(reading);
       }
       windowTrack(row, `${name}・${title}`, showRemaining ? 100 * (1 - window.remaining_fraction) : null,
-        duration, window.resets_at, now, stale);
+        duration, window.resets_at, now);
       if (!expired) values(row, [["次回リセット", resetTime(window.resets_at, now)]]);
       group.append(row);
     }
@@ -509,16 +722,12 @@ function renderAntigravity(result, stale) {
   }
   const active = document.activeElement;
   const activeId = antigravityWindows.contains(active) ? active.id : "";
-  keepOpenObservations(antigravityWindows, content);
   antigravityWindows.replaceChildren(content);
   if (activeId) {
-    const target = document.getElementById(activeId) ??
-      document.getElementById(activeId.replace(/-observation$/, ""));
+    const target = document.getElementById(activeId);
     target?.focus({preventScroll: true});
   }
   antigravity.hidden = !groups.size;
-  const reason = stale ? "最新の利用枠を取得できません。" : "";
-  antigravityStatus.textContent = reason ? `前回の観測。${reason}${observationTime(result.observed_at)}` : "";
 }
 
 function updateProviders(force) {

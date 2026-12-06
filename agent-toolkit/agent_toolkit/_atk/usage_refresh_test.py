@@ -1,7 +1,9 @@
 """公式応答の単位・欠損・対象の違いを観測値へ保つ。"""
 
+import contextlib
 import datetime
 import hashlib
+import itertools
 import json
 import pathlib
 import threading
@@ -484,3 +486,111 @@ def test_weekly_restarts_from_the_observed_reset_when_claude_does_not_report_pla
     data.update(email="synthetic@example.test", subscriptionType="new-plan")
     usage_settings.record_metadata("claude", {"contract": "old-plan"})
     assert not usage_refresh.claude_account_matches(selected, None)
+
+
+def test_claude_account_key_ignores_the_config_directory(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def run(argv, **_kwargs):
+        if "auth" in argv:
+            return SimpleNamespace(
+                returncode=0, stdout='{"email":"same@example.test","organization":"test","subscriptionType":"pro"}'
+            )
+        return SimpleNamespace(returncode=0, stdout=json.dumps({"usage_report": {"rate_limits": {"limits": []}}}))
+
+    monkeypatch.setattr(usage_refresh.process_tree, "run_with_timeout", run)
+    profiles = []
+    for name in ("first", "second"):
+        usage_refresh.refresh_claude(Connection("subscription"), {"CLAUDE_CONFIG_DIR": str(tmp_path / name)})
+        profiles.append(usage_settings.read_metadata("claude"))
+    assert profiles[0]["account"] != profiles[1]["account"]
+    assert profiles[0]["account_key"] == profiles[1]["account_key"]
+
+
+def test_claude_report_fetches_keep_each_accounts_latest_in_every_save_order(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    saves = {
+        "a-100": (
+            "account-a",
+            100.0,
+            [{"kind": "weekly_all", "percent": 2}, {"kind": "seven_day_overage_included", "percent": 5}],
+        ),
+        "a-200": ("account-a", 200.0, [{"kind": "weekly_all", "percent": 3}]),
+        "a-failed": ("account-a", 250.0, []),
+        "b-150": ("account-b", 150.0, [{"kind": "weekly_all", "percent": 4}]),
+    }
+    for index, order in enumerate(itertools.permutations(saves)):
+        root = tmp_path / str(index)
+        monkeypatch.setattr(state_paths, "state_dir", lambda root=root: root)
+        monkeypatch.setattr(usage_observation, "state_dir", lambda root=root: root)
+        usage_settings.record_metadata("claude", {"account": "account-a", "contract": "max"})
+        usage_observation.observe(
+            [usage_observation.QuotaWindow("claude", "account-a", "seven_day_overage_included", 30, 9e12, 90)],
+            setting_signature="old",
+            active_seconds=0,
+        )
+        for name in order:
+            account, at, rows = saves[name]
+            monkeypatch.setattr(usage_refresh.time, "time", lambda at=at: at)
+            usage_refresh.record_claude_report({"rate_limits": {"limits": rows}}, account=account)
+        assert config_usage.report_fetch("account-a") == {"at": 200.0, "windows": [["weekly_all", "all"]]}, order
+        assert (config_usage.report_fetch("account-b") or {}).get("at") == 150.0, order
+        observed = usage_observation.snapshot(include_history=True)
+        shown = config_usage.display_windows(config_usage.profile_windows(observed), observed["history"])
+        assert "seven_day_overage_included" not in {row["window_id"] for row in shown}, order
+
+
+@pytest.mark.parametrize("second_complete", [True, False])
+def test_concurrent_claude_report_fetches_keep_each_accounts_boundary(
+    monkeypatch: pytest.MonkeyPatch, second_complete: bool
+) -> None:
+    usage_settings.record_metadata("claude", {"account": "account-a", "contract": "max"})
+    usage_observation.observe(
+        [usage_observation.QuotaWindow("claude", "account-a", "seven_day_overage_included", 30, 9e12, 1)],
+        setting_signature="old",
+        active_seconds=0,
+    )
+    # pyfltr: allow-comment 2つの取得の読み取りを、毎回もう一方と同じ時点にそろえる。ロック内で待つ側は時間切れで進む。
+    barrier = threading.Barrier(2, timeout=0.3)
+    read = usage_settings.read_settings
+
+    def paired_read() -> dict:
+        with contextlib.suppress(threading.BrokenBarrierError):
+            barrier.wait()
+        return read()
+
+    monkeypatch.setattr(usage_settings, "read_settings", paired_read)
+    complete = [{"kind": "session", "percent": 1}, {"kind": "weekly_all", "percent": 2}]
+    reports = {"account-a": complete, "account-b": complete if second_complete else [{"percent": 3}]}
+    with ThreadPoolExecutor(2) as pool:
+        list(
+            pool.map(
+                lambda item: usage_refresh.record_claude_report({"rate_limits": {"limits": item[1]}}, account=item[0]),
+                reports.items(),
+            )
+        )
+    monkeypatch.setattr(usage_settings, "read_settings", read)
+    assert config_usage.report_fetch("account-a") is not None
+    assert (config_usage.report_fetch("account-b") is not None) is second_complete
+    observed = usage_observation.snapshot(include_history=True)
+    shown = config_usage.display_windows(config_usage.profile_windows(observed), observed["history"])
+    assert "seven_day_overage_included" not in {row["window_id"] for row in shown}
+
+
+@pytest.mark.parametrize(
+    ("rows", "updated"),
+    [
+        ([{"kind": "session", "percent": 1}, {"kind": "weekly_all", "percent": 2}], True),
+        ([], False),
+        ([{"kind": "weekly_all", "percent": 2}, "broken"], False),
+        ([{"kind": "weekly_all", "percent": 2}, {"percent": 3}], False),
+    ],
+)
+def test_claude_report_fetch_is_recorded_only_for_complete_reports(rows, updated) -> None:
+    usage_settings.record_metadata("claude", {"account": "example-claude", "contract": "max"})
+    usage_refresh.record_claude_report({"rate_limits": {"limits": rows}})
+    fetch = config_usage.report_fetch("example-claude")
+    if updated:
+        assert isinstance(fetch, dict)
+        assert fetch["windows"] == [["session", "all"], ["weekly_all", "all"]]
+    else:
+        assert fetch is None

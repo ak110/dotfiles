@@ -87,9 +87,9 @@ async def test_manual_sync_git_failure_shows_check_and_retry_actions(
     monkeypatch.setattr(harness.operations, "sync", fail_sync)
     await page.get_by_role("button", name="今すぐ同期", exact=True).click()
 
-    message = page.get_by_role("alert").filter(has_text="ローカル内容を表示中です")
+    message = page.get_by_role("alert").filter(has_text="Git同期に失敗しました")
     await playwright.async_api.expect(message).to_be_visible()
-    await playwright.async_api.expect(message).to_contain_text("Git同期に失敗しました。ローカル内容を表示中です。")
+    await playwright.async_api.expect(message).to_contain_text("Git同期に失敗しました。")
     await playwright.async_api.expect(message).to_contain_text("次の操作: ")
     await playwright.async_api.expect(message).to_contain_text(str(harness.root.resolve()))
     await playwright.async_api.expect(message).to_contain_text("status`を実行して保存リポジトリの状態を確認し")

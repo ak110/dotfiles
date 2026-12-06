@@ -186,7 +186,7 @@ function saveRows(rows) {
         row.inputs.forEach((input, index) => {
           if (input.value === submitted[index]) input.dataset.initialValue = submitted[index];
         });
-        message = `保存しました。最新の値を取得できませんでした: ${refreshed?.reason ?? ""}`;
+        message = "保存しました。";
       } else if (!failed) {
         row.inputs.forEach((input, index) => {
           if (input.value === submitted[index]) input.value = input.dataset.initialValue;
