@@ -160,3 +160,23 @@ def test_prepare_refuses_release_branch_already_on_origin(repo, tmp_path):
 
     assert _git(origin, "rev-parse", "refs/heads/release/2026-12-05-08") == existing
     assert _git(repo, "rev-parse", "HEAD") == candidate
+
+
+@pytest.mark.parametrize("same_oid", [True, False])
+def test_prepare_fails_when_release_branch_appears_before_push(repo, tmp_path, monkeypatch, same_oid):
+    origin, candidate = _prepare_origin(repo, tmp_path)
+    ref = "refs/heads/release/2026-12-05-08"
+    original = release_dotfiles._git
+
+    def racing_git(cwd: pathlib.Path, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
+        if args[0] == "push":
+            source = args[-1].split(":", 1)[0] if same_oid else _git(repo, "rev-parse", "origin/develop")
+            _git(repo, "push", "--quiet", "origin", f"{source}:{ref}")
+        return original(cwd, *args, check=check)
+
+    monkeypatch.setattr(release_dotfiles, "_git", racing_git)
+    with pytest.raises(ValueError, match="新しく作れなかった"):
+        release_dotfiles.prepare(repo, candidate, "release/2026-12-05-08", ["demo=patch"])
+
+    expected = _git(repo, "rev-parse", "HEAD") if same_oid else _git(repo, "rev-parse", "origin/develop")
+    assert _git(origin, "rev-parse", ref) == expected

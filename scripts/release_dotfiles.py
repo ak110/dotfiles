@@ -137,7 +137,10 @@ def prepare(repo: pathlib.Path, candidate: str, branch: str, bumps: list[str]) -
         raise ValueError("採番が足りない: " + " ".join(failures))
     head = _oid(repo, "HEAD")
     # 確認からpushまでの間に作られたbranchへも積まないよう、宛先が無いことをpushの条件にする。  pyfltr: allow-comment
-    _git(repo, "push", "--quiet", f"--force-with-lease={ref}:", "origin", f"{head}:{ref}")
+    pushed = _git(repo, "push", "--porcelain", f"--force-with-lease={ref}:", "origin", f"{head}:{ref}", check=False)
+    # 同じOIDのbranchが先に作られるとpushは「up to date」で成功するため、新規作成だけを成功とする。  pyfltr: allow-comment
+    if not any(line.split("\t")[:2] == ["*", f"{head}:{ref}"] for line in pushed.stdout.splitlines()):
+        raise ValueError(f"{branch}を新しく作れなかった: {(pushed.stdout + pushed.stderr).strip()}")
     return {"branch": branch, "head": head, "candidate": candidate, "master": master}
 
 
@@ -149,8 +152,13 @@ def main(argv: list[str] | None = None) -> int:
     select.add_argument(
         "--require-wi", action="append", default=[], help="緊急便で候補に含める修正のWI名（commitのWI:行）。複数指定可能。"
     )
+    prepare_help = "候補をcheckoutした作業ツリーで採番し、originに無いrelease branchを作ってpushする。"
     build = commands.add_parser(
-        "prepare", help="候補をcheckoutした作業ツリーで採番し、originに無いrelease branchを作ってpushする。"
+        "prepare",
+        help=prepare_help,
+        description=prepare_help
+        + "同名のbranchがoriginに既にあれば、pushせずに失敗する。"
+        + "pushは作ったcommitの完全OIDからrefs/heads/<--branch>への新規作成に限る。",
     )
     build.add_argument("--worktree", type=pathlib.Path, required=True, help="候補のOIDをcheckoutしたworktreeの絶対パス。")
     build.add_argument("--candidate", required=True, help="candidateが選んだ完全OID。")

@@ -75,6 +75,7 @@ process-loopの統括は、監督が締切を過ぎたと知らせた後、未�
 4. release branchのCIを待つ。
    `head`のpush CIを`agent-toolkit:publish-changes/references/ci.md`「CIの待機」で待つ。
    工程3のpushにはbaselineが無いため、同書「待機の起動と回収」のpush前のbaselineが無い場合として、`head`を`--wait-sha`へ渡す。
+   `--ref`には`refs/heads/release/<名前>`を、`--source-ref`には工程3の出力の`head`（完全OID）を渡す。
    release branchのpushは全ジョブを実行し、その成功がマージ後の`master`のCIで再利用される。
    手元で広域の検証を重ねない（候補のOIDで成功したCIと、このrunが根拠である）。
    - 完了条件: `head`のpush CIが成功している。
