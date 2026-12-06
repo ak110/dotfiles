@@ -11,7 +11,6 @@ import json
 import pathlib
 import subprocess
 import time
-from collections.abc import Callable
 
 from agent_toolkit._atk.loop import children
 from agent_toolkit._common import process_tree
@@ -25,18 +24,12 @@ ENDED: frozenset[str | None] = frozenset({"completed", "interrupted", "failed", 
 class Waiter:
     """担当がいる間だけ`atk agents wait`を動かす。終了したら待機記録に新しい行がありうる。  pyfltr: allow-comment"""
 
-    def __init__(self, log: pathlib.Path, environment: Callable[[str], dict[str, str]] = children.environment) -> None:
+    def __init__(self, log: pathlib.Path) -> None:
         self.log = log
-        self.environment = environment
         self.process: subprocess.Popen[bytes] | None = None
         self.not_before = 0.0
-        self.caller: str | None = None
 
     def poll(self, session_id: str, wanted: bool) -> bool:
-        if self.process is not None and self.process.poll() is None and self.caller != session_id:
-            # 呼出元（統括）が交代したら、前任を呼出元にした待機を止めて後任で待ち直す。  # pyfltr: allow-comment
-            self.close()
-            self.not_before = 0.0
         if self.process is not None and self.process.poll() is None:
             return False
         finished = self.process is not None
@@ -45,11 +38,10 @@ class Waiter:
         self.process = None
         if wanted and time.time() >= self.not_before:
             self.log.parent.mkdir(parents=True, exist_ok=True)
-            self.caller = session_id
             with self.log.open("wb") as stream:
                 self.process = subprocess.Popen(
                     children.argv(["agents", "wait"]),
-                    env=self.environment(session_id),
+                    env=children.environment(session_id),
                     stdin=subprocess.DEVNULL,
                     stdout=stream,
                     stderr=subprocess.STDOUT,
