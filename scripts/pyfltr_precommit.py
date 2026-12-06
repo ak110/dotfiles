@@ -383,11 +383,10 @@ def _marker_deselected_tests(root: pathlib.Path, paths: list[str]) -> set[str]:
 
 def _collected_files(root: pathlib.Path, tests: list[str], extra: list[str]) -> set[str] | None:
     try:
-        result = subprocess.run(
+        result = process_tree.run_with_timeout(
             [sys.executable, "-m", "pytest", "--collect-only", "-q", f"--rootdir={root}", *extra, "--", *tests],
             cwd=root,
             capture_output=True,
-            check=False,
             timeout=_COLLECT_TIMEOUT_SECONDS,
         )
     except subprocess.TimeoutExpired:
