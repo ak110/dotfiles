@@ -29,7 +29,7 @@ Codexの`apply_patch`はmatcherでは`Edit`・`Write`の別名として一致す
 
 | フィールド | 表示先 | 用途 |
 | --- | --- | --- |
-| `hookSpecificOutput.additionalContext` | エージェント | 行動を促す主な通知。`PreToolUse`・`PostToolUse`・`UserPromptSubmit`では継続を強制せず、`Stop`・`SubagentStop`では強制する |
+| `hookSpecificOutput.additionalContext` | エージェント | `PreToolUse`・`PostToolUse`・`UserPromptSubmit`では継続を強制せず、`Stop`・`SubagentStop`では強制する |
 | `hookSpecificOutput.updatedToolOutput` | エージェント | `PostToolUse`でモデルへ渡すツール結果の置き換え。同じイベントの複数のhookは元の出力に対して並行に動き、最後に返った置き換えが採られる |
 | `reason` | エージェント（`decision: "block"`の時だけ） | 遮断の理由 |
 | `permissionDecisionReason` | denyではエージェント、allow・askではユーザーだけ | `PreToolUse`の決定の理由 |
@@ -47,7 +47,6 @@ JSONでは欄の値ごと、通常の標準出力では全体で数え、同じ�
 
 エージェントがそのターンの応答を作る前に、`hookSpecificOutput.additionalContext`でユーザー発話の前にコンテキストを差し込む。
 Claude Codeでは`decision`と独立に差し込め、標準出力へ書いたテキストもコンテキストに加わる。
-Codexでは`hookSpecificOutput.hookEventName`に`UserPromptSubmit`を指定して`additionalContext`を返す。
 
 ## Stop/SubagentStopの入力
 
