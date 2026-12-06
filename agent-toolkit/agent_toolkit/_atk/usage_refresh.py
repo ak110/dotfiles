@@ -15,7 +15,7 @@ from collections.abc import Awaitable, Callable, Generator, Mapping
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
-from agent_toolkit._atk import claude_connection, config
+from agent_toolkit._atk import claude_connection, config, config_usage
 from agent_toolkit._common import claude_connection as claude_settings
 from agent_toolkit._common import (
     claude_usage_limit,
@@ -331,6 +331,11 @@ def record_claude_report(
         if isinstance(row, dict)
     ]
     _store(windows)
+    if rows and all(isinstance(row, dict) and "kind" in row for row in rows):
+        usage_settings.record_metadata(
+            "claude",
+            {"report_fetch": {"account": account, "at": now, "windows": config_usage.report_window_keys(windows)}},
+        )
     assert isinstance(limits, dict)
     extra = limits.get("extra_usage")
     if isinstance(extra, dict):
@@ -417,7 +422,7 @@ async def read_codex_usage(request: Callable[..., Awaitable[dict[str, Any]]]) ->
 def _claude_identity(
     selected: claude_connection.Connection,
     environment: Mapping[str, str] | None,
-) -> tuple[str, str, str, Mapping[str, str]]:
+) -> tuple[str, str, str, Mapping[str, str], str]:
     environment = claude_connection.connection_environment(os.environ if environment is None else environment, selected)
     settings = claude_settings.merge_settings(
         None, {}, None, isolate_auth=selected.kind != "inherit", isolation_keys=claude_connection.isolation_keys(selected)
@@ -447,11 +452,18 @@ def _claude_identity(
         json.dumps([profile.get("email"), profile.get("organization"), environment.get("CLAUDE_CONFIG_DIR")]).encode()
     ).hexdigest()
     contract = str(profile.get("subscriptionType") or f"unknown:{time.time()}")
-    return identity, contract, settings, environment
+    return identity, contract, settings, environment, claude_account_key(profile)
+
+
+def claude_account_key(profile: Mapping[str, Any]) -> str:
+    # pyfltr: allow-comment 設定ディレクトリを含めず、別のホストの同じアカウントと同じ鍵にする。
+    return hashlib.sha256(
+        json.dumps(["claude-account", profile.get("email"), profile.get("organization")]).encode()
+    ).hexdigest()
 
 
 def claude_account_matches(selected: claude_connection.Connection, environment: Mapping[str, str] | None) -> bool:
-    identity, contract, _settings, _environment = _claude_identity(selected, environment)
+    identity, contract, _settings, _environment, _key = _claude_identity(selected, environment)
     profile = usage_settings.read_metadata("claude")
     previous_contract = str(profile.get("contract") or "")
     same_contract = previous_contract == contract or (
@@ -467,8 +479,8 @@ def refresh_claude(
     force: bool = False,
 ) -> list[usage_observation.QuotaWindow]:
     requested_at = time.time()
-    identity, contract, settings, environment = _claude_identity(selected, environment)
-    usage_settings.record_metadata("claude", {"account": identity, "contract": contract})
+    identity, contract, settings, environment, account_key = _claude_identity(selected, environment)
+    usage_settings.record_metadata("claude", {"account": identity, "contract": contract, "account_key": account_key})
     proxy = [environment.get(name, "") for name in _CLAUDE_PROXY_ENV]
     if (
         selected.kind not in {"inherit", "subscription"}

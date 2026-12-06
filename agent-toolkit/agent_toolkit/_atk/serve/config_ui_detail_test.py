@@ -105,7 +105,6 @@ const visibility = {};
 for (const state of ['hold', 'rejected']) {
   displayEntry({...base, state});
   visibility[state] = {
-    readonly: !elements['readonly-notice'].hidden,
     edit: !elements['edit-button'].hidden,
     adopt: !elements['adopt-button'].hidden,
     reject: !elements['reject-button'].hidden,
@@ -134,7 +133,6 @@ process.stdout.write(JSON.stringify({visibility, sent}));
     assert result == {
         "visibility": {
             "hold": {
-                "readonly": False,
                 "edit": True,
                 "adopt": True,
                 "reject": True,
@@ -143,7 +141,6 @@ process.stdout.write(JSON.stringify({visibility, sent}));
                 "returnToInbox": False,
             },
             "rejected": {
-                "readonly": False,
                 "edit": True,
                 "adopt": False,
                 "reject": False,
@@ -285,7 +282,7 @@ process.stdout.write(JSON.stringify({
         "deleted": {
             "detailOpen": False,
             "currentEntryIsNull": True,
-            "error": "same.mdは削除されたため表示できません。一覧を更新しました。",
+            "error": "same.mdは削除されたため表示できません。",
             "requests": ["/atk/api/entries/same.md"],
         },
     }

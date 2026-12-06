@@ -53,10 +53,10 @@ async def test_weekly_payg_budget_display_and_local_save(
     await expect(codex_card.get_by_text("残額", exact=True)).to_have_count(0)
     if has_rate:
         await expect(claude_card).to_contain_text("1,125")
-        await expect(section.get_by_role("link", name="欧州中央銀行")).to_be_visible()
-        await expect(section).to_contain_text("2026-12-02基準")
     else:
-        await expect(section).to_contain_text("円換算の参考値を取得できません。")
+        await expect(claude_card).not_to_contain_text("約")
+    await expect(section).not_to_contain_text("円換算")
+    await expect(section).not_to_contain_text("欧州中央銀行")
     await expect(section.get_by_text("起動元端末の週次計上。", exact=False)).to_have_count(0)
     await expect(section.get_by_text("円換算の参考値は未取得です。", exact=True)).to_have_count(0)
     change = claude_card.get_by_role("button", name="Claudeの週予算を変更", exact=True)
@@ -67,7 +67,7 @@ async def test_weekly_payg_budget_display_and_local_save(
     ).to_have_count(0)
     await change.click()
     editor = page.get_by_role("dialog", name="Claudeの週予算", exact=True)
-    value = editor.get_by_label("ローカル", exact=True)
+    value = editor.get_by_label("browser-test", exact=True)
     await expect(value).to_have_value("20")
     await value.fill("-1")
     await editor.get_by_role("button", name="保存", exact=True).click()
@@ -87,7 +87,7 @@ async def test_weekly_payg_budget_display_and_local_save(
     assert config.saved_setting_value(codex) == "unlimited"
     await codex_change.click()
     codex_editor = page.get_by_role("dialog", name="Codexの週予算", exact=True)
-    await expect(codex_editor.get_by_label("ローカル", exact=True)).to_have_value("unlimited")
+    await expect(codex_editor.get_by_label("browser-test", exact=True)).to_have_value("unlimited")
     await codex_editor.get_by_role("button", name="キャンセル").click()
     await expect(codex_change).to_be_focused()
     await page.reload()
@@ -154,7 +154,7 @@ async def test_weekly_payg_editor_keeps_effective_overrides_and_remote_scope(
     await page.route("**/api/settings?*", settings_request)
     await change.click()
     dialog = page.get_by_role("dialog", name="Claudeの週予算", exact=True)
-    local_value = dialog.get_by_label("ローカル", exact=True)
+    local_value = dialog.get_by_label("browser-test", exact=True)
     peer_value = dialog.get_by_label(host, exact=True)
     await expect(local_value).to_have_value("20")
     await expect(dialog.get_by_text("無制限（一時指定）", exact=False)).to_be_visible()
@@ -176,7 +176,7 @@ async def test_weekly_payg_editor_keeps_effective_overrides_and_remote_scope(
     await expect(remote).to_contain_text("無制限")
     await expect(remote).not_to_contain_text(re.compile(r"USD\s+8\.50"))
     await expect(change).to_be_focused()
-    await expect(card.get_by_role("status")).to_contain_text(f"ローカル、{host}")
+    await expect(card.get_by_role("status")).to_contain_text(f"browser-test、{host}")
     assert remote_value == "60"
     assert config.saved_setting_value(key) == "0"
     await page.locator(".app-nav:visible").get_by_role("link", name="設定", exact=True).click()
@@ -221,17 +221,17 @@ async def test_weekly_payg_keeps_small_values_and_retries_only_on_the_usage_scre
 
     await page.locator(".app-nav:visible").get_by_role("link", name="利用枠", exact=True).click()
     section = page.get_by_role("region", name="従量課金", exact=True)
-    await expect(section).to_contain_text("未取得")
+    await expect(section).to_contain_text("—")
     assert calls == []
     assert not any(url.endswith("/api/usage/exchange-rate") for url in screen_harness.requests)
     await page.go_back()
     await page.go_forward()
-    await expect(section).to_contain_text("未取得")
+    await expect(section).to_contain_text("—")
     assert calls == []
     assert not any(url.endswith("/api/usage/exchange-rate") for url in screen_harness.requests)
     async with page.expect_response("**/api/usage/exchange-rate"):
         await page.clock.fast_forward(300_000)
-    await expect(section).to_contain_text("従量課金の計上額を取得できません。")
+    await expect(section).to_contain_text("browser-testの従量課金の額を取得できません")
     refresh = page.locator("#usage-refresh")
     healthy = True
     async with page.expect_response("**/api/usage/exchange-rate"):
@@ -242,7 +242,8 @@ async def test_weekly_payg_keeps_small_values_and_retries_only_on_the_usage_scre
     healthy = False
     async with page.expect_response("**/api/usage/exchange-rate"):
         await refresh.click()
-    await expect(section).to_contain_text("前回（")
+    await expect(section).to_contain_text("browser-testの従量課金の額を取得できません")
+    await expect(section).not_to_contain_text("前回")
     await expect(section).to_contain_text(re.compile(r"USD\s+0\.0012"))
     assert calls == [False, True, False]
     assert sum(url.endswith("/api/usage/exchange-rate") for url in screen_harness.requests) == 3
@@ -275,7 +276,7 @@ async def test_weekly_payg_uses_passive_snapshot_without_waiting_to_switch(
         else:
             await page.locator(".app-nav:visible").get_by_role("link", name="利用枠", exact=True).click()
         section = page.get_by_role("region", name="従量課金", exact=True)
-        await expect(section).to_contain_text("未取得")
+        await expect(section).to_contain_text("—")
         change = page.get_by_role("region", name="Claude", exact=True).get_by_role("button", name="Claudeの週予算を変更")
         await expect(change).to_be_enabled()
         await expect(section.get_by_text("円換算の参考値は未取得です。", exact=True)).to_have_count(0)
@@ -284,8 +285,8 @@ async def test_weekly_payg_uses_passive_snapshot_without_waiting_to_switch(
         await expect(editor).to_be_visible()
         release.set()
         await expect(section).to_contain_text(re.compile(r"USD\s+7\.50"))
-        await expect(section).to_contain_text("の値を表示しています。")
-        await expect(section).to_contain_text("欧州中央銀行")
+        await expect(section).not_to_contain_text("の値を表示しています。")
+        await expect(section).to_contain_text("約")
         await expect(editor.get_by_role("heading", name="Claudeの週予算")).to_be_focused()
         await editor.get_by_role("button", name="キャンセル").click()
         await expect(change).to_be_focused()
@@ -302,7 +303,7 @@ async def test_weekly_payg_editor_keeps_focused_input_visible_in_a_short_viewpor
     await page.goto(screen_harness.base_url + "/usage")
     await page.get_by_role("button", name="Claudeの週予算を変更", exact=True).click()
     dialog = page.get_by_role("dialog", name="Claudeの週予算", exact=True)
-    value = dialog.get_by_label("ローカル", exact=True)
+    value = dialog.get_by_label("browser-test", exact=True)
     await expect(value).to_be_enabled()
     await expect(dialog.get_by_role("heading", name="Claudeの週予算")).to_be_focused()
     await page.keyboard.press("Tab")
@@ -350,12 +351,12 @@ async def test_weekly_payg_rate_expires_without_fetching_on_navigation(
         await page.locator(".app-nav:visible").get_by_role("link", name="利用枠", exact=True).click()
     section = page.get_by_role("region", name="従量課金", exact=True)
     try:
-        await expect(section.get_by_role("link", name="欧州中央銀行")).to_be_visible()
+        await expect(section).to_contain_text("約")
         before = exchange_requests
         change = page.get_by_role("button", name="Claudeの週予算を変更", exact=True)
         await change.click()
         editor = page.get_by_role("dialog", name="Claudeの週予算", exact=True)
-        value = editor.get_by_label("ローカル", exact=True)
+        value = editor.get_by_label("browser-test", exact=True)
         await expect(value).to_be_enabled()
         await value.fill("21")
         await expect(editor.get_by_text("保存値", exact=True)).to_have_count(0)
@@ -367,17 +368,17 @@ async def test_weekly_payg_rate_expires_without_fetching_on_navigation(
         await editor.get_by_role("button", name="キャンセル").click()
         await page.locator(".app-nav:visible").get_by_role("link", name="ワークアイテム", exact=True).click()
         await page.go_back()
-        await expect(section).to_contain_text("有効期限が過ぎたため、USDで表示しています。")
+        await expect(section).not_to_contain_text("約")
         assert exchange_requests == before
         await change.click()
-        await expect(editor.get_by_label("ローカル", exact=True)).to_be_enabled()
+        await expect(editor.get_by_label("browser-test", exact=True)).to_be_enabled()
         await editor.get_by_role("button", name="キャンセル").click()
         refresh = page.locator("#usage-refresh")
         await refresh.click()
         await expect(refresh).to_have_text("再取得中")
         await expect(refresh).to_be_disabled()
         release.set()
-        await expect(section.get_by_role("link", name="欧州中央銀行")).to_be_visible()
+        await expect(section).to_contain_text("約")
         await expect(refresh).to_be_enabled()
         assert exchange_requests == before + 1
     finally:
@@ -412,7 +413,7 @@ async def test_weekly_payg_keeps_the_failed_engines_last_value(screen_harness: _
     await refresh.click()
     await expect(codex).to_contain_text(re.compile(r"USD\s+4\.25"))
     await expect(claude).to_contain_text(re.compile(r"USD\s+7\.50"))
-    await expect(status).to_have_text(re.compile(r"^Claude: .*前回"))
+    await expect(status).to_have_text("browser-testの従量課金の額を取得できません（Claude）。再取得を試してください。")
     stage = 2
     await refresh.click()
     await expect(claude).to_contain_text(re.compile(r"USD\s+8\.50"))
@@ -472,9 +473,7 @@ async def test_usage_displays_observations_and_refresh_failure_without_losing_va
     await expect(screen).to_contain_text("0回")
     await expect(screen).not_to_contain_text("fixture-account")
     await expect(screen.locator("#usage-attention")).to_have_count(0)
-    observation = screen.locator(".metric-row .metric-observation-toggle")
-    await observation.press("Enter")
-    await expect(screen.locator(".metric-row .metric-observation-detail")).to_contain_text("観測時刻:")
+    await expect(screen.locator(".metric-row")).not_to_contain_text("観測")
     try:
         await screen.get_by_role("button", name="再取得").click()
         button = screen.locator("#usage-refresh")
@@ -572,7 +571,8 @@ async def test_cli_and_web_quota_rows_show_the_same_observations(
     await playwright.async_api.expect(rows).to_have_count(3)
     browser_rows = await rows.evaluate_all(
         """rows => rows.map(row => {
-            const provider = row.closest(".metric-section").querySelector(".metric-provider h3").textContent;
+            const heading = row.closest(".metric-section").querySelector(".metric-provider h3");
+            const provider = heading.textContent.replace(/（.*）$/u, "");
             const name = row.querySelector("h5").getAttribute("aria-label");
             const used = row.querySelector("progress").value;
             const recovery = row.querySelector("dd").textContent.split("（")[0];
@@ -586,7 +586,7 @@ async def test_cli_and_web_quota_rows_show_the_same_observations(
     codex_recovery = page.locator("#usage-codex-recovery").locator("..")
     inventory = codex_recovery.locator("dt").filter(has_text=re.compile(r"^在庫$")).locator("..").locator("dd")
     if count is None:
-        await playwright.async_api.expect(inventory).to_have_text("未取得")
+        await playwright.async_api.expect(inventory).to_have_count(0)
         assert "Codex リセット権 在庫: 未取得" in report
     else:
         await playwright.async_api.expect(inventory).to_have_text(f"{count}回")
@@ -596,18 +596,12 @@ async def test_cli_and_web_quota_rows_show_the_same_observations(
     assert ("前回の使用率の観測" in codex_report) is (failure_context == "current")
     assert ("枠の観測=" in codex_report) is (failure_context != "current")
     codex = rows.filter(has=page.get_by_role("heading", name="5時間 · 第1枠", exact=True))
-    name = "5時間 · 第1枠の前回の使用率" if failure_context == "current" else "5時間 · 第1枠の使用率"
-    await playwright.async_api.expect(codex.get_by_role("progressbar", name=name, exact=True)).to_have_attribute("value", "10")
-    previous = re.search(r"前回の使用率の観測=([^\n]+)", report)
-    assert previous is not None
-    await playwright.async_api.expect(rows.first.locator("summary[data-warning]")).to_have_attribute(
-        "title", re.compile(re.escape(f"観測時刻: {previous[1]}"))
-    )
-    if failure_context == "current":
-        await playwright.async_api.expect(codex.locator("summary[data-warning]")).to_have_attribute(
-            "title", re.compile(r"最新の使用率を取得できません。観測時刻: ")
-        )
-    await playwright.async_api.expect(rows.first.get_by_role("progressbar", name="週 · 全体の前回の使用率")).to_have_attribute(
+    await playwright.async_api.expect(
+        codex.get_by_role("progressbar", name="5時間 · 第1枠の使用率", exact=True)
+    ).to_have_attribute("value", "10")
+    await playwright.async_api.expect(page.locator("#usage-content")).not_to_contain_text("観測")
+    await playwright.async_api.expect(page.locator("#usage-content summary")).to_have_count(0)
+    await playwright.async_api.expect(rows.first.get_by_role("progressbar", name="週 · 全体の使用率")).to_have_attribute(
         "value", "32"
     )
 
@@ -749,7 +743,8 @@ async def test_usage_distinguishes_observation_age_elapsed_and_forecast(screen_h
     stale = rows.filter(has=page.get_by_role("heading", name="週 · 全体", exact=True))
     expired = rows.filter(has=page.get_by_role("heading", name="5時間 · 第2枠", exact=True))
     unknown = rows.filter(has=page.get_by_role("heading", name="週 · 観測値なし", exact=True))
-    await expect(rows).to_have_count(4)
+    await expect(rows).to_have_count(3)
+    await expect(expired).to_have_count(0)
     cases: tuple[tuple[Literal["light", "dark"], int], ...] = (("light", 1280), ("dark", 1280), ("light", 360))
     for color_scheme, width in cases:
         await page.emulate_media(color_scheme=color_scheme)
@@ -769,30 +764,10 @@ async def test_usage_distinguishes_observation_age_elapsed_and_forecast(screen_h
             return Math.abs(needle.left - scale.left - scale.width / 2) < 1 &&
                 label.left >= scale.left && label.right <= scale.right;
         }""")
-        mark = stale.locator("summary[data-warning]")
-        explanation = stale.locator(".metric-observation-detail")
-        await expect(explanation).to_be_hidden()
-        if width < 400:
-            await mark.click()
-        else:
-            await mark.press("Enter")
-        await expect(explanation).to_be_visible()
-        await expect(explanation).to_have_text("使用率の観測は1時間以上前です。観測時刻: 2026-11-27(金) 07:00")
-        await mark.press("Space")
-        await expect(explanation).to_be_hidden()
-        await expect(stale.get_by_role("progressbar", name="週 · 全体の前回の使用率")).to_have_attribute("value", "32")
-        await expect(expired.locator(".metric-unavailable")).to_have_text("現在の使用率は未取得")
-        await expect(expired.get_by_text("次回リセット", exact=True)).to_have_count(0)
-        expired_detail = expired.locator(".metric-observation-detail")
-        await expect(expired_detail).to_be_hidden()
-        await expired.locator("summary").press("Enter")
-        await expect(expired_detail).to_be_visible()
-        await expect(expired_detail).to_contain_text("前の観測でのリセット予定:")
-        await expect(expired_detail).to_contain_text("観測時刻:")
-        await expired.locator("summary").press("Space")
-        await expect(unknown.locator(".metric-unavailable")).to_contain_text("使用率の値を取得できません")
-        for unavailable in (expired, unknown):
-            await expect(unavailable.get_by_role("progressbar")).to_have_count(0)
+        await expect(stale.locator("summary")).to_have_count(0)
+        await expect(stale.get_by_role("progressbar", name="週 · 全体の使用率")).to_have_attribute("value", "32")
+        await expect(unknown).not_to_contain_text("使用率")
+        await expect(unknown.get_by_role("progressbar")).to_have_count(0)
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -939,16 +914,16 @@ async def test_antigravity_display_failure_does_not_block_existing_usage(
     main = page.locator("#usage-workspace")
     card = main.get_by_role("region", name="Antigravity")
     refresh = main.get_by_role("button", name="再取得")
-    scope = main.locator("#usage-antigravity-refresh-scope")
     subscriptions = main.locator("#usage-content")
     headings = subscriptions.locator("h3")
-    await expect(subscriptions.get_by_role("heading", name="Codex", exact=True)).to_be_visible()
+    provider_heading = subscriptions.get_by_role("heading", name="Claude（browser-test）", exact=True)
+    await expect(provider_heading).to_be_visible()
     await expect(card).to_have_count(0)
 
     mode = "available"
     await refresh.click()
     await expect(card).to_be_visible()
-    await expect(headings).to_have_text(["Claude", "Codex", "Antigravity"])
+    await expect(headings).to_have_text(["Claude（browser-test）", "Antigravity"])
     await expect(card.locator(".metric-row h5")).to_have_text("週")
     await expect(card.locator(".metric-value")).to_have_text("使用率 60%")
     await expect(card.get_by_text("観測残量 40%")).to_have_count(0)
@@ -961,36 +936,20 @@ async def test_antigravity_display_failure_does_not_block_existing_usage(
         await refresh.click()
         assert await asyncio.to_thread(blocked.wait, 5)
         await expect(refresh).to_be_enabled()
-        status = card.get_by_role("status")
         await expect(page.get_by_role("progressbar", name="Antigravityを再取得中")).to_be_visible()
-        await expect(status).not_to_contain_text("再取得中")
-        await expect(status).to_contain_text("前回の観測")
-        await expect(status).not_to_contain_text("再取得の対象")
-        await expect(scope).to_be_visible()
-        await expect(scope).to_be_in_viewport()
-        await expect(refresh).to_have_accessible_description("再取得の対象: Claude、Codex")
-        await expect(subscriptions.get_by_role("heading", name="Codex", exact=True)).to_be_visible()
+        await expect(card).not_to_contain_text("前回")
+        await expect(provider_heading).to_be_visible()
         await expect(card.get_by_text("使用率 60%", exact=True)).to_be_visible()
     finally:
         release.set()
-    await expect(scope).to_be_hidden()
-    await expect(refresh).to_have_accessible_description("")
-    await expect(card.get_by_role("status")).to_contain_text("最新の利用枠を取得できません")
-    await expect(card.get_by_role("status")).to_contain_text("前回の観測")
-    warning = card.locator("summary[data-warning]")
-    await warning.press("Enter")
-    explanation = card.locator(".metric-observation-detail")
-    await expect(explanation).to_be_visible()
-    await expect(explanation).to_have_text(re.compile(r"最新の利用枠を取得できません。観測時刻: \d{4}-"))
-    await expect(card.get_by_text("前回の使用率 60%", exact=True)).to_be_visible()
-    await expect(card.get_by_role("progressbar", name="Gemini Models・週の前回の使用率")).to_be_visible()
+    await expect(page.get_by_role("progressbar", name="Antigravityを再取得中")).to_be_hidden()
+    await expect(card.locator("summary")).to_have_count(0)
+    await expect(card).not_to_contain_text("前回")
+    await expect(card).not_to_contain_text("観測")
+    await expect(card.get_by_text("使用率 60%", exact=True)).to_be_visible()
+    await expect(card.get_by_role("progressbar", name="Gemini Models・週の使用率")).to_be_visible()
     await expect(page.locator("#update-status")).to_be_hidden()
 
     mode = "available"
     await refresh.click()
-    await expect(card.get_by_role("status")).to_be_empty()
-    await expect(warning).to_have_count(0)
-    await expect(explanation).to_be_visible()
-    await expect(explanation).to_have_text(re.compile(r"^観測時刻: \d{4}-"))
     await expect(card.get_by_role("progressbar", name="Gemini Models・週の使用率")).to_be_visible()
-    await expect(card.get_by_role("status")).not_to_contain_text("再取得中")

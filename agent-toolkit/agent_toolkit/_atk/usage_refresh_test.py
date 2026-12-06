@@ -484,3 +484,41 @@ def test_weekly_restarts_from_the_observed_reset_when_claude_does_not_report_pla
     data.update(email="synthetic@example.test", subscriptionType="new-plan")
     usage_settings.record_metadata("claude", {"contract": "old-plan"})
     assert not usage_refresh.claude_account_matches(selected, None)
+
+
+def test_claude_account_key_ignores_the_config_directory(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def run(argv, **_kwargs):
+        if "auth" in argv:
+            return SimpleNamespace(
+                returncode=0, stdout='{"email":"same@example.test","organization":"test","subscriptionType":"pro"}'
+            )
+        return SimpleNamespace(returncode=0, stdout=json.dumps({"usage_report": {"rate_limits": {"limits": []}}}))
+
+    monkeypatch.setattr(usage_refresh.process_tree, "run_with_timeout", run)
+    profiles = []
+    for name in ("first", "second"):
+        usage_refresh.refresh_claude(Connection("subscription"), {"CLAUDE_CONFIG_DIR": str(tmp_path / name)})
+        profiles.append(usage_settings.read_metadata("claude"))
+    assert profiles[0]["account"] != profiles[1]["account"]
+    assert profiles[0]["account_key"] == profiles[1]["account_key"]
+
+
+@pytest.mark.parametrize(
+    ("rows", "updated"),
+    [
+        ([{"kind": "session", "percent": 1}, {"kind": "weekly_all", "percent": 2}], True),
+        ([], False),
+        ([{"kind": "weekly_all", "percent": 2}, "broken"], False),
+        ([{"kind": "weekly_all", "percent": 2}, {"percent": 3}], False),
+    ],
+)
+def test_claude_report_fetch_is_recorded_only_for_complete_reports(rows, updated) -> None:
+    usage_settings.record_metadata("claude", {"account": "example-claude", "contract": "max"})
+    usage_refresh.record_claude_report({"rate_limits": {"limits": rows}})
+    fetch = usage_settings.read_metadata("claude").get("report_fetch")
+    if updated:
+        assert isinstance(fetch, dict)
+        assert fetch["account"] == "example-claude"
+        assert fetch["windows"] == [["session", "all"], ["weekly_all", "all"]]
+    else:
+        assert fetch is None

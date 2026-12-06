@@ -88,7 +88,7 @@ async def test_periodic_settings_reads_neither_refresh_usage_nor_replace_a_draft
 
     state = "unavailable"
     await page.clock.fast_forward(30_000)
-    await expect(editor.locator('[data-host="demo-host"]')).to_contain_text("最新の値を取得できません（前回取得の値）")
+    await expect(editor.locator('[data-host="demo-host"]')).not_to_contain_text("前回取得")
     await expect(draft).to_have_value("28777")
     await expect(host_setting).to_contain_text("demo-host: after")
 
@@ -128,16 +128,19 @@ async def test_codex_auto_start_observations_belong_to_each_host(
     await _open_setting(block)
     expect = playwright.async_api.expect
     for host, expected in (
-        ("", "最後の起動時判定: 高速（今回確認） — 2026-12-03 00:01"),
-        ("previous-host", "最後の起動時判定: 通常（直前の成功判定） — 2026-12-03 00:02"),
-        ("explicit-host", "最後の起動時判定: 明示指定 — 2026-12-03 00:03"),
-        ("unavailable-host", "最後の起動時判定: 確認不能 — 2026-12-03 00:04"),
-        ("legacy-host", "起動時判定を確認できません"),
-        ("empty-host", "起動時判定の記録なし"),
+        ("", "最後の起動時判定: 高速（今回確認）"),
+        ("previous-host", "最後の起動時判定: 通常（直前の成功判定）"),
+        ("explicit-host", "最後の起動時判定: 明示指定"),
+        ("unavailable-host", "最後の起動時判定: 確認不能"),
+        ("legacy-host", ""),
+        ("empty-host", ""),
     ):
+        if shared and not expected:
+            await expect(block.locator(".settings-setting-details")).not_to_contain_text(f"{host}:")
+            continue
         if shared:
             await expect(
-                block.locator(".settings-setting-details").get_by_text(f"{host or 'ローカル'}: {expected}", exact=True)
+                block.locator(".settings-setting-details").get_by_text(f"{host or 'browser-test'}: {expected}", exact=True)
             ).to_be_visible()
             continue
         row = block.locator(f'[data-host="{host}"]')

@@ -7,6 +7,7 @@ import logging
 import os
 import pathlib
 import time
+from collections.abc import Callable
 from typing import Any
 
 from agent_toolkit._common import state_paths, usage_observation
@@ -134,6 +135,22 @@ def validate_permissions(value: str) -> None:
             raise ValueError("reset許可にはfromとuntilの日時を指定する")
         if deadline(entry["from"]) >= deadline(entry["until"]):
             raise ValueError("reset許可の期間はfromよりuntilを後にする")
+
+
+def update_claude_reset_inventory(update: Callable[[list[dict[str, Any]]], list[dict[str, Any]]]) -> None:
+    path = settings_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.with_suffix(".lock").open("a+", encoding="utf-8") as lock:
+        acquire_lock(lock)
+        try:
+            state = read_settings()
+            inventory = update(list(state.get("claude_reset_inventory", [])))
+            value = json.dumps(inventory, ensure_ascii=False, allow_nan=False)
+            validate_permissions(value)
+            state["claude_reset_inventory"] = inventory
+            atomic_write(path, json.dumps(state, ensure_ascii=False, allow_nan=False) + "\n")
+        finally:
+            release_lock(lock)
 
 
 def save_claude_reset_inventory(value: str, *, migrate: bool = False) -> None:

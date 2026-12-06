@@ -30,6 +30,6 @@ async def test_large_session_shows_latest_events_and_omission(
     await page.goto(screen_harness.base_url + "/sessions?" + query)
     expect = playwright.async_api.expect
     await expect(page.locator("#detail .event")).to_contain_text("末尾の最新発話")
-    await expect(page.locator("#detail .session-warning")).to_contain_text("先頭の")
+    await expect(page.locator("#detail .session-warning")).to_contain_text("先頭を省略")
     await expect(page.locator("#detail .session-warning")).to_contain_text("最新の記録を表示")
     await expect(page.locator("#detail")).not_to_contain_text("記録が見つかりません")

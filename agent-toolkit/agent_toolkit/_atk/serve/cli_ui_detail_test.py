@@ -65,7 +65,6 @@ enterDecision('adopt');
 process.stdout.write(JSON.stringify({
   heading: elements['detail-state'].textContent,
   metadata: elements['detail-metadata'].children.map(child => child.children.map(item => item.textContent).join(':')),
-  readonly: !elements['readonly-notice'].hidden,
   editHidden: elements['edit-button'].hidden,
   answerHidden: elements['answer-panel'].hidden,
   deleteHidden: elements['delete-button'].hidden,
@@ -80,7 +79,6 @@ process.stdout.write(JSON.stringify({
             "target_repo:example/repo",
             "updated_at:2026-09-04 10:11",
         ],
-        "readonly": False,
         "editHidden": False,
         "answerHidden": True,
         "deleteHidden": False,

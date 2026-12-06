@@ -386,3 +386,66 @@ def test_claude_team_and_max_reports_in_config_usage(
     labels = [line.split(": ")[0] for line in report.splitlines() if "観測残量=" in line]
     assert labels == expected_labels
     assert ("Claude · 5時間 · 全体" in labels) is (contract == "team")
+
+
+def _observe_euryale_ghost_windows(*, fetched: bool = True) -> None:
+    usage_settings.record_metadata("claude", {"account": "example-claude", "contract": "max", "account_key": "mail-org"})
+    if fetched:
+        usage_settings.record_metadata(
+            "claude",
+            {"report_fetch": {"account": "example-claude", "at": 90, "windows": [["session", "all"], ["weekly_all", "all"]]}},
+        )
+    window = usage_observation.QuotaWindow
+    for windows in (
+        [window("claude", "example-claude", "seven_day_overage_included", None, 30, 10, contract="max")],
+        [window("claude", "example-claude", "seven_day", None, 50, 20, contract="max")],
+        [
+            window("claude", "example-claude", "session", 28, 160, 90, contract="max"),
+            window("claude", "example-claude", "weekly_all", 4, 1000, 90, contract="max"),
+        ],
+        [window("claude", "example-claude", "seven_day_opus", 70, 900, 95, contract="max")],
+    ):
+        usage_observation.observe(windows, setting_signature="ghost", active_seconds=0)
+
+
+@pytest.mark.parametrize("fetched", [True, False])
+def test_windows_missing_from_the_latest_claude_report_are_not_displayed(tmp_path, capsys, fetched) -> None:
+    _observe_euryale_ghost_windows(fetched=fetched)
+    observed = usage_observation.snapshot(include_history=True)
+    shown = config_usage.display_windows(config_usage.profile_windows(observed), observed["history"])
+    expected = {"session", "weekly_all", "weekly_scoped"} | (set() if fetched else {"seven_day_overage_included"})
+    assert {row["window_id"] for row in shown} == expected
+
+    assert _main(tmp_path, "config", "usage") == 0
+    report = capsys.readouterr().out
+    assert ("追加利用分" in report) is not fetched
+
+
+def test_usage_display_snapshot_merges_accounts_without_exposing_identifiers() -> None:
+    _observe_euryale_ghost_windows()
+    usage_settings.record_metadata("codex", {"account": "chatgpt-account", "contract": "pro"})
+    display = config_usage.usage_display_snapshot(usage_observation.snapshot(include_history=True), {})
+    keys = display["accounts"]
+    assert keys["claude"]["key"] and keys["codex"]["key"]
+    assert "mail-org" not in json.dumps(display) and "chatgpt-account" not in json.dumps(display)
+    assert "example-claude" not in json.dumps(display)
+    assert {row["window_id"] for row in display["windows"] if row["engine"] == "claude"} == {
+        "weekly_all",
+        "session",
+        "weekly_scoped",
+    }
+
+
+def test_claude_reset_right_is_added_for_this_account_and_removed_by_id() -> None:
+    usage_settings.record_metadata("claude", {"account": "example-claude", "contract": "max"})
+    config.update_settings(
+        {"action": "claude-reset-right", "operation": "add", "count": 1, "until": "2030-12-16T13:59:00+09:00"}
+    )
+    (entry,) = usage_settings.read_settings()["claude_reset_inventory"]
+    assert entry["account"] == "example-claude" and entry["scope"] == "weekly_all" and entry["count"] == 1
+    with pytest.raises(ValueError, match="今より後"):
+        config.update_settings(
+            {"action": "claude-reset-right", "operation": "add", "count": 1, "until": "1970-01-01T00:00:00Z"}
+        )
+    config.update_settings({"action": "claude-reset-right", "operation": "remove", "id": entry["id"]})
+    assert usage_settings.read_settings()["claude_reset_inventory"] == []

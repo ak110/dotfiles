@@ -66,30 +66,29 @@
 #agents-app .agent-row[data-attention] { background: var(--color-warning-quiet); }
 
 .metric-reading { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
-.metric-observation-mark { max-inline-size: min(100%, 25rem); }
-.metric-observation-toggle {
-  display: inline-grid;
-  min-inline-size: var(--control-height);
-  min-block-size: var(--control-height);
-  place-items: center;
-  cursor: pointer;
+.usage-host-notices { grid-column: 1 / -1; }
+.usage-host-notices > p { margin-block: 0 var(--space-2); }
+.usage-reset-rights { margin: 0 0 var(--space-2); padding: 0; list-style: none; }
+.usage-reset-rights > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding-block: var(--space-1);
 }
-.metric-observation-toggle::-webkit-details-marker { display: none; }
-.metric-observation-toggle[data-warning] { color: var(--color-warning); }
-.metric-observation-detail { color: var(--color-secondary-text); }
-
-.metric-snapshot-value {
-  color: var(--color-secondary-text);
-  font-weight: var(--weight-heading);
-  font-variant-numeric: tabular-nums;
-  line-height: var(--line-height-compact);
+.usage-reset-right-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-2) var(--space-3);
+  margin-block-end: var(--space-3);
 }
-
-.metric-row[data-stale] .metric-track progress { --metric-fill: var(--color-secondary-text); }
+.usage-reset-right-form .settings-field { margin-block: 0; }
+.usage-reset-right-form input[type="number"] { inline-size: 8ch; }
+.usage-reset-right-form > p { flex-basis: 100%; margin: 0; }
 .metric-quota-group > h4 { margin-block: var(--space-3) var(--space-1); }
 .metric-quota-group > .metric-row { padding-block: var(--space-2); }
 .metric-quota-group > .metric-row > h5 { margin-block: 0 var(--space-1); }
-.metric-row .metric-unavailable { font-weight: var(--weight-label); }
 .metric-row .metric-track { margin-block-start: var(--space-2); }
 .metric-row .metric-track:has(.metric-marker) {
   margin-block-start: var(--space-5);

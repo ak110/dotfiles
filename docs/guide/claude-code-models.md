@@ -49,7 +49,8 @@ CLIでは `atk config get`、`atk config set` にキー `claude_auto_reset` を�
 リセット権を自動では使わない。
 Codexは週次の使用率が契約プランの閾値に届くと委譲を止める（[週次枠の取り置き](codex-guide.md#週次枠の取り置き)）。
 Claudeでは、登録した在庫・期限・対象と利用枠の状態が合うときだけ、手動操作を推奨する。
-在庫は `atk config usage --set-claude-reset-inventory <JSON配列>` で記録する。
+在庫は利用枠画面のClaudeのセクションで回数と期限を入力して登録し、使ったら同じ欄から削除する（[atk serveの画面](claude-code-serve.md)）。
+CLIでは `atk config usage --set-claude-reset-inventory <JSON配列>` で一覧全体を置き換えて記録する。
 [Claudeの利用状況画面](https://claude.ai/settings/usage) で手動で使用し、在庫を更新してから `atk config usage --refresh` で残量を取り直す。
 Fable限定などの対象を、他モデルや別の枠の回復へ読み替えない。
 

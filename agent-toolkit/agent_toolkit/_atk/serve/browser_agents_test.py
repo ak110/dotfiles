@@ -407,7 +407,7 @@ async def test_agent_progress_and_last_success_survive_a_read_failure(screen_har
 
     roots = None
     await page.clock.fast_forward(2100)
-    await expect(failure).to_contain_text("前回取得")
+    await expect(failure).to_contain_text("一覧を更新できません。")
     await expect(row).to_contain_text("running")
     await expect(failure.get_by_text("一覧を取得できません。", exact=True)).to_have_count(0)
 

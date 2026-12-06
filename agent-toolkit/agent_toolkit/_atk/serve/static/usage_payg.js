@@ -1,9 +1,8 @@
-import {BASE_PATH, formatDisplayTime, SERVE_HOST} from "./common.js";
+import {BASE_PATH, SERVE_HOST} from "./common.js";
 import {LegacySettingsError, readBudgetSettings, saveBudgetSetting} from "./settings.js";
-import {createSettingsHostRow} from "./settings_view.js";
+import {createSettingsHostRow, hostLabel} from "./settings_view.js";
 
 const engines = {claude: "Claude", codex: "Codex"};
-const sourceUrl = "https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html";
 const currencies = {
   usd: new Intl.NumberFormat("ja-JP", {style: "currency", currency: "USD", currencyDisplay: "code"}),
   usdSmall: new Intl.NumberFormat("ja-JP", {
@@ -30,7 +29,6 @@ let rateRequest;
 let rate;
 let rateExpiry;
 const budgets = {};
-const observations = {};
 let budgetFailures = new Set();
 let budgetLoading = false;
 let editor;
@@ -57,7 +55,7 @@ function setRate(value) {
 }
 
 function amount(value, includeReference = true) {
-  if (!Number.isFinite(value)) return "不明";
+  if (!Number.isFinite(value)) return "—";
   const usd = value > 0 && value < 0.0001 ? "USD 0.0001未満" :
     (value > 0 && value < 0.01 ? currencies.usdSmall : currencies.usd).format(value);
   const yen = includeReference ? value * currentRate()?.jpy_per_usd : NaN;
@@ -66,7 +64,7 @@ function amount(value, includeReference = true) {
 
 function budgetText(value) {
   if (value === "unlimited") return "無制限";
-  if (typeof value !== "string" || !value.trim() || !Number.isFinite(Number(value))) return "不明";
+  if (typeof value !== "string" || !value.trim() || !Number.isFinite(Number(value))) return "—";
   return Number(value) === 0 ? "無効（USD 0）" : amount(Number(value), false);
 }
 
@@ -80,13 +78,14 @@ function row(list, label, value) {
   list.append(group);
 }
 
-function renderNumbers(list, budget, unknown, expired) {
+function renderNumbers(list, value, unknown, expired) {
+  const budget = expired ? undefined : value;
   list.replaceChildren();
-  row(list, expired ? "前週の推定使用額" : "今週の推定使用額", budget ? amount(budget.used_usd) : unknown);
+  row(list, "今週の推定使用額", budget ? amount(budget.used_usd) : unknown);
   const limit = budget?.budget_usd;
-  row(list, expired ? "前回の実効予算" : "実効予算", !budget ? unknown : budget.unlimited === true ? "無制限" :
+  row(list, "実効予算", !budget ? unknown : budget.unlimited === true ? "無制限" :
     limit === 0 ? `無効（${amount(0)}）` : amount(limit));
-  if (!expired && Number.isFinite(budget?.remaining_usd)) row(list, "残額", amount(budget.remaining_usd));
+  if (Number.isFinite(budget?.remaining_usd)) row(list, "残額", amount(budget.remaining_usd));
 }
 
 function makeRemoteEntry(host) {
@@ -117,7 +116,7 @@ function makeRemoteEntry(host) {
     panels[engine] = list;
   }
   card.append(heading, status, columns);
-  return {card, status, panels, values: {}, pending: false, generation: 0, failed: new Set(), legacy: false};
+  return {host, card, status, panels, values: {}, pending: false, generation: 0, failed: new Set(), legacy: false};
 }
 
 function renderRemote(entry, now = Date.now()) {
@@ -125,16 +124,14 @@ function renderRemote(entry, now = Date.now()) {
   for (const [engine, list] of Object.entries(entry.panels)) {
     const value = entry.values[engine];
     const failed = entry.failed.has(engine);
-    const unknown = entry.pending ? "—" : failed ? "不明" : "未取得";
-    renderNumbers(list, value?.budget, unknown, value && value.end <= now);
-    if (value) row(list, failed || entry.pending ? "前回の取得時刻" : "取得時刻", formatDisplayTime(value.at));
+    renderNumbers(list, value?.budget, "—", value && value.end <= now);
     if (failed) failures.push(engines[engine]);
   }
   if (entry.pending) {
-    entry.status.textContent = Object.keys(entry.values).length ? "再取得中。前回の値を表示しています。" : "取得中";
+    entry.status.textContent = Object.keys(entry.values).length ? "" : "取得中";
   } else {
     const action = entry.legacy ? "SSH先のatkを更新してください。" : "再取得を試してください。";
-    entry.status.textContent = failures.length ? `${failures.join("・")}の従量課金を取得できません。${action}` : "";
+    entry.status.textContent = failures.length ? `${entry.host}の従量課金の額を取得できません（${failures.join("・")}）。${action}` : "";
   }
 }
 
@@ -223,32 +220,11 @@ export function renderPayg() {
     const budget = budgets[engine];
     const expired = budget?.resets_at && Date.parse(budget.resets_at) <= now;
     if (budget?.resets_at && !expired) reset = budget.resets_at;
-    const failed = budgetFailures.has(engine);
-    const observed = observations[engine];
-    if (failed || observed?.cached) {
-      const previous = budget && observed ? `前回（${formatDisplayTime(observed.at)}）の値を表示しています。` : "";
-      const failure = failed ? (previous ? "従量課金の最新額を取得できません。" : "従量課金の計上額を取得できません。") : "";
-      notices.push(`${engines[engine]}: ${failure}${previous}`);
-    }
-    const unknown = budgetLoading ? "取得中" : failed ? "不明" : "未取得";
-    renderNumbers(values, budget, unknown, expired);
-    if (budget && observed) row(values, "取得時刻", formatDisplayTime(observed.at));
+    if (budgetFailures.has(engine)) notices.push(engines[engine]);
+    renderNumbers(values, budget, budgetLoading ? "取得中" : "—", expired);
   }
-  budgetStatus.textContent = notices.join(" ");
+  budgetStatus.textContent = notices.length ? `${SERVE_HOST}の従量課金の額を取得できません（${notices.join("・")}）。再取得を試してください。` : "";
   week.textContent = reset ? `次の区切り: ${reset.slice(0, 10)} 0:00（日本時間）` : "";
-  const reference = document.getElementById("usage-payg-reference");
-  reference.replaceChildren();
-  const validRate = currentRate();
-  if (validRate) {
-    const source = document.createElement("a");
-    source.textContent = "欧州中央銀行";
-    source.href = sourceUrl;
-    reference.append("円額は参考値（", source, `、${validRate.reference_date}基準）。`);
-  } else {
-    reference.textContent = rateRequest ? "円換算の参考値を取得中。" :
-      rate ? "円換算の参考値の有効期限が過ぎたため、USDで表示しています。" :
-        rate === undefined ? "" : "円換算の参考値を取得できません。";
-  }
 }
 
 export function usePaygSnapshot(snapshot, requestedAt) {
@@ -256,7 +232,6 @@ export function usePaygSnapshot(snapshot, requestedAt) {
   for (const engine of Object.keys(engines)) {
     if (!budgets[engine] && snapshot.budgets?.[engine] && Number.isFinite(snapshot.budget_observed_at?.[engine])) {
       budgets[engine] = snapshot.budgets[engine];
-      observations[engine] = {at: snapshot.budget_observed_at[engine] * 1000, cached: true};
     }
   }
   if (!budgetGeneration) budgetFailures = new Set(snapshot.budget_failures ?? []);
@@ -275,7 +250,6 @@ async function updateBudget() {
     for (const engine of Object.keys(engines)) {
       if (result[engine] && Object.keys(result[engine]).length) {
         budgets[engine] = result[engine];
-        observations[engine] = {at: Date.now(), cached: false};
       } else {
         budgetFailures.add(engine);
       }
@@ -309,7 +283,7 @@ export function updatePayg() {
 
 function editorStatus(row, message, failed = false) {
   row.result.setAttribute("role", failed ? "alert" : "status");
-  row.result.textContent = failed ? `${row.host || "ローカル"}: ${message}` : message;
+  row.result.textContent = failed ? `${hostLabel(row.host)}: ${message}` : message;
 }
 
 function hasDraft(row) {
@@ -325,7 +299,7 @@ function updateSave(state) {
 
 function addHost(state, host) {
   if (state.rows.has(host)) return;
-  const {wrapper, value, label} = createSettingsHostRow(host, host || "ローカル");
+  const {wrapper, value, label} = createSettingsHostRow(host, hostLabel(host));
   const input = document.createElement("input");
   const note = document.createElement("p");
   const result = document.createElement("p");
@@ -462,9 +436,8 @@ async function submit(event) {
       return;
     }
     dialog.close();
-    const hosts = rows.map(row => row.host || "ローカル").join("、");
-    state.status.textContent = `${engines[state.engine]}の週予算を保存しました（${hosts}）。${outcomes.every(outcome => outcome.readBack)
-      ? "" : " 最新の値を取得できませんでした。"}`;
+    const hosts = rows.map(row => hostLabel(row.host)).join("、");
+    state.status.textContent = `${engines[state.engine]}の週予算を保存しました（${hosts}）。`;
     state.status.scrollIntoView({block: "nearest", inline: "nearest"});
   } finally {
     for (const row of rows) savingHosts.delete(row.host);
@@ -477,7 +450,7 @@ async function submit(event) {
 }
 
 export function initializePayg() {
-  document.getElementById("usage-payg-local-host").textContent = `起動元（${SERVE_HOST}）`;
+  document.getElementById("usage-payg-local-host").textContent = SERVE_HOST;
   for (const engine of Object.keys(engines)) {
     view.querySelector(`[data-payg-edit="${engine}"]`).addEventListener("click", () => openEditor(engine));
   }

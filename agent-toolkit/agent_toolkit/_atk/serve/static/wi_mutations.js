@@ -254,7 +254,7 @@ export async function saveAnswer({next = false} = {}) {
     await (runDetailMutation('answer', {
       container: byId('detail-shell'), button: byId(advance ? 'save-next-answer-button' : 'save-answer-button')
     }, timing => api('/api/entries/answer', {method: 'POST', body: JSON.stringify(payload), timing}), result =>
-      result.state === 'adopted' ? `${key}の回答を保存し、採用済み（adopted）へ移しました。` :
+      result.state === 'adopted' ? `${key}の回答を保存し、採用済みへ移しました。` :
         answer.trim() ? `${key}へ回答しました。` : `${key}の回答を削除しました。`,
     showNext, matchesSaved));
   } catch (error) {

@@ -10,7 +10,7 @@ import pytest
 import quart
 
 from agent_toolkit._atk import config, usage_refresh
-from agent_toolkit._atk.serve import shell_routes, usage_exchange, usage_routes
+from agent_toolkit._atk.serve import settings_routes, shell_routes, usage_exchange, usage_routes
 from agent_toolkit._common import payg_budget, process_tree, state_paths, usage_observation, usage_settings
 
 
@@ -509,3 +509,78 @@ async def test_antigravity_reclaims_the_same_child_before_retrying(usage_client,
     assert (await usage_client.get("/api/usage")).status_code == 200
     assert (await request())["stale"] is False
     assert reads == 3 and attempts == [pending, pending]
+
+
+@pytest.mark.asyncio
+async def test_remote_usage_reads_each_host_and_keeps_failures_per_host(usage_client, monkeypatch: pytest.MonkeyPatch) -> None:
+    current = {"windows": [], "metadata": {}, "accounts": {"claude": {"key": "a"}, "codex": {"key": "c"}}}
+    legacy_window = {
+        "engine": "claude",
+        "account": "legacy",
+        "window_id": "weekly_all",
+        "scope": "all",
+        "used_percent": 41,
+        "resets_at": 4_000_000_000,
+        "observed_at": 1_000,
+        "duration_seconds": 604800,
+    }
+    expired_window = {**legacy_window, "window_id": "seven_day_overage_included", "resets_at": 500, "observed_at": 10}
+    snapshots = {
+        "new-host": {"settings": {}, "usage_display": current},
+        "old-host": {
+            "settings": {},
+            "reset_editor": {
+                "windows": [legacy_window, expired_window],
+                "accounts": {"claude": {"account": "legacy", "plan": "max"}},
+                "claude_inventory": [],
+                "failed_engines": ["codex"],
+            },
+        },
+    }
+
+    def remote_snapshot(host: str, **kwargs):
+        assert kwargs == {"read_only": True, "observe_usage": True}
+        if host == "down-host":
+            raise subprocess.TimeoutExpired("ssh", 1)
+        return snapshots[host], None
+
+    monkeypatch.setattr(usage_routes, "_payg_remote_hosts", lambda: ("new-host", "old-host", "down-host"))
+    monkeypatch.setattr(settings_routes, "_remote_snapshot", remote_snapshot)
+
+    async def read(host: str) -> dict:
+        response = await usage_client.post("/api/usage/remote", json={"host": host, "force": True})
+        assert response.status_code == 200
+        return await response.get_json()
+
+    assert (await read("new-host"))["usage"] == current
+    legacy = (await read("old-host"))["usage"]
+    assert legacy["legacy"] and legacy["accounts"] == {"claude": {"key": None}, "codex": {"key": None}}
+    assert [row["window_id"] for row in legacy["windows"]] == ["weekly_all", "seven_day_overage_included"]
+    assert legacy["refresh_failures"] == ["Codex: 取得失敗"]
+    down = await read("down-host")
+    assert "usage" not in down and down["error"]
+    view = await (await usage_client.get("/api/usage")).get_json()
+    assert set(view["remote_usage"]) == {"new-host", "old-host", "down-host"}
+    rejected = await usage_client.post("/api/usage/remote", json={"host": "unknown", "force": True})
+    assert rejected.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_claude_reset_right_is_saved_on_the_chosen_host(usage_client, monkeypatch: pytest.MonkeyPatch) -> None:
+    usage_settings.record_metadata("claude", {"account": "local-account", "contract": "max", "account_key": "mail-org"})
+    remote_updates = []
+    monkeypatch.setattr(usage_routes, "_payg_remote_hosts", lambda: ("remote-host",))
+    monkeypatch.setattr(settings_routes, "_remote_update", lambda host, payload: remote_updates.append((host, payload)))
+    payload = {"operation": "add", "count": 1, "until": "2099-12-16T13:59:00+09:00"}
+    assert (await usage_client.post("/api/usage/claude-reset-right", json={"host": "", **payload})).status_code == 200
+    (right,) = (await (await usage_client.get("/api/usage")).get_json())["claude_inventory"]
+    assert right["count"] == 1 and right["until"] == payload["until"]
+    assert (
+        await usage_client.post("/api/usage/claude-reset-right", json={"host": "remote-host", **payload})
+    ).status_code == 200
+    assert remote_updates == [("remote-host", {**payload, "action": "claude-reset-right"})]
+    removed = await usage_client.post(
+        "/api/usage/claude-reset-right", json={"host": "", "operation": "remove", "id": right["id"]}
+    )
+    assert removed.status_code == 200
+    assert (await (await usage_client.get("/api/usage")).get_json())["claude_inventory"] == []

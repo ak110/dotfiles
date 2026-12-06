@@ -83,8 +83,8 @@ process.stdout.write(JSON.stringify({shown, cleared, redisplayed, readNotices, f
         "redisplayed": {"message": "［WI / node-test / /notes / 操作］後続のエラー", "hidden": False},
         "readNotices": ["WI一覧を取得できません。", "一部の情報を更新できません。", "一部の情報を更新できません。"],
         "failures": [
-            "entry.mdは削除されたため表示できません。一覧を更新しました。",
-            "entry.mdは削除されたため表示できません。一覧を更新しました。",
+            "entry.mdは削除されたため表示できません。",
+            "entry.mdは削除されたため表示できません。",
             "［WI / node-test / /notes / 操作］ダイアログ外失敗",
             "［WI / node-test / /notes / 操作］初期化失敗",
         ],
