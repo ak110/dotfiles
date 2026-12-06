@@ -1,0 +1,296 @@
+from __future__ import annotations
+
+import json
+import pathlib
+from typing import Any
+
+import pytest
+from agent_toolkit._testing.session_evidence_support import write_jsonl
+from wi_stage_costs import main, review_reruns, role_of
+
+LANE = "10000000-0000-4000-8000-000000000001"
+SUCCESSOR = "10000000-0000-4000-8000-000000000002"
+REVIEW = "10000000-0000-4000-8000-000000000003"
+READER = "10000000-0000-4000-8000-000000000004"
+PUBLISH = "10000000-0000-4000-8000-000000000005"
+CLAUDE_REVIEW = "10000000-0000-4000-8000-000000000006"
+ORCHESTRATOR = "10000000-0000-4000-8000-000000000007"
+OTHER_LANE = "10000000-0000-4000-8000-000000000008"
+SUPERVISOR = "20000000-0000-4000-8000-000000000001"
+HEAD_A = "a" * 40
+HEAD_B = "b" * 40
+
+
+def _register(state: pathlib.Path, session_id: str, released: bool = False, **fields: Any) -> None:
+    info = {"session_id": session_id, "engine": "codex", "label": "", "created_at": "2026-12-06T01:00:00+00:00", **fields}
+    launcher = info.pop("launcher_session_id", None)
+    successor = info.pop("handoff_successor", None)
+    raw: dict[str, Any] = {"session_id": session_id, "launcher_session_id": launcher}
+    raw |= {"released_reason": "retention_expired", "handoff_info": info} if released else info
+    if successor:
+        raw["handoff_successor"] = successor
+    path = state / "agents-server" / "sessions" / f"{session_id}.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(raw, ensure_ascii=False), encoding="utf-8")
+
+
+def _usage(at: str, value: int, total: int) -> dict[str, Any]:
+    last = {"input_tokens": value, "cached_input_tokens": 0, "output_tokens": 1, "total_tokens": value + 1}
+    return {
+        "timestamp": at,
+        "type": "event_msg",
+        "payload": {"type": "token_count", "info": {"last_token_usage": last, "total_token_usage": {"total_tokens": total}}},
+    }
+
+
+def _started(at: str) -> dict[str, Any]:
+    return {"timestamp": at, "type": "event_msg", "payload": {"type": "task_started"}}
+
+
+def _rollout(codex: pathlib.Path, session_id: str, entries: list[dict[str, Any]]) -> None:
+    write_jsonl(codex / "sessions" / "2026" / "12" / "06" / f"rollout-2026-12-06T01-00-00-{session_id}.jsonl", entries)
+
+
+def _finalized(at: str, lane: str, wis: list[str]) -> dict[str, Any]:
+    state = {
+        "phase": "finalized",
+        "record_path": f"/state/lanes/x/{lane}.json",
+        "new_head": HEAD_B,
+        "input": {"manifest": {"processed_wis": wis}},
+    }
+    return {
+        "timestamp": at,
+        "type": "response_item",
+        "payload": {"type": "function_call_output", "call_id": "c1", "output": "結果:\n" + json.dumps(state)},
+    }
+
+
+def _review_prompt(head: str, round_value: int, premise: str = "/v1.md") -> str:
+    return (
+        f"役割: 実行レビュー\n入力:\nレビュー基準: 計画,WI\n対象HEAD: {head}\n検証結果の返却原本: {premise}\n"
+        f"round: {round_value}\n## 手順・参照資料\n対象HEAD: ffffffff\n"
+    )
+
+
+@pytest.fixture(name="homes")
+def _homes(tmp_path: pathlib.Path) -> dict[str, pathlib.Path]:
+    state, codex, claude = tmp_path / "state", tmp_path / "codex", tmp_path / "claude"
+    _register(
+        state,
+        LANE,
+        task_role="exec.subagent.md",
+        label="lane-01-exec",
+        launcher_session_id=SUPERVISOR,
+        handoff_successor=SUCCESSOR,
+        released=True,
+    )
+    _register(
+        state,
+        SUCCESSOR,
+        task_role="exec.subagent.md",
+        label="lane-01-exec",
+        launcher_session_id=SUPERVISOR,
+        created_at="2026-12-06T03:00:00+00:00",
+    )
+    _register(
+        state,
+        REVIEW,
+        task_role="exec-review.subagent.md",
+        launcher_session_id=LANE,
+        prompt=_review_prompt(HEAD_A, 1),
+        followup_prompts=[f"再レビューせよ\nround: 2\n対象HEAD: {HEAD_B}"],
+    )
+    _register(
+        state, READER, label="lane-01-reader-fit-review", launcher_session_id=REVIEW, created_at="2026-12-06T02:30:00+00:00"
+    )
+    _register(state, PUBLISH, task_role="publication.subagent.md", launcher_session_id=SUCCESSOR)
+    _register(
+        state,
+        CLAUDE_REVIEW,
+        engine="claude",
+        task_role="usability-review.subagent.md",
+        launcher_session_id=SUCCESSOR,
+        prompt="入力:\nround: 1\n",
+        followup_prompts=["再レビューせよ\nround: 2"],
+    )
+    _register(state, OTHER_LANE, task_role="exec.subagent.md", label="lane-02-exec", launcher_session_id="old-scheduler")
+    _rollout(codex, LANE, [_started("2026-12-06T01:00:00Z"), _usage("2026-12-06T01:00:10Z", 100, 101)])
+    _rollout(
+        codex,
+        SUCCESSOR,
+        [
+            _started("2026-12-06T03:00:00Z"),
+            _usage("2026-12-06T03:00:10Z", 50, 51),
+            _finalized("2026-12-06T04:00:00Z", "lane-01", ["w1.md", "w2.md"]),
+        ],
+    )
+    _rollout(
+        codex,
+        REVIEW,
+        [
+            _started("2026-12-06T02:00:00Z"),
+            _usage("2026-12-06T02:00:10Z", 10, 11),
+            _usage("2026-12-06T02:00:11Z", 10, 11),
+            _started("2026-12-06T02:20:00Z"),
+            _usage("2026-12-06T02:20:10Z", 20, 32),
+        ],
+    )
+    _rollout(codex, READER, [_started("2026-12-06T02:30:00Z"), _usage("2026-12-06T02:30:10Z", 7, 8)])
+    _rollout(codex, PUBLISH, [_started("2026-12-06T05:00:00Z"), _usage("2026-12-06T05:00:10Z", 5, 6)])
+    _rollout(codex, OTHER_LANE, [_finalized("2026-11-01T00:00:00Z", "lane-02", ["old.md"])])
+    _rollout(
+        codex,
+        ORCHESTRATOR,
+        [_started("2026-12-06T00:00:00Z"), _usage("2026-12-06T00:10:00Z", 30, 31), _usage("2026-12-08T00:10:00Z", 300, 332)],
+    )
+    write_jsonl(
+        claude / "projects" / "p" / f"{CLAUDE_REVIEW}.jsonl",
+        [
+            {"type": "user", "promptId": "p0", "timestamp": "2026-12-06T04:59:00Z", "message": {"content": "起動"}},
+            {"type": "user", "promptId": "p1", "timestamp": "2026-12-06T05:00:00Z", "message": {"content": "1回目"}},
+            {
+                "type": "assistant",
+                "timestamp": "2026-12-06T05:00:05Z",
+                "message": {"id": "m1", "usage": {"input_tokens": 3, "output_tokens": 1}},
+            },
+            {
+                "type": "user",
+                "promptId": "p1",
+                "timestamp": "2026-12-06T05:00:06Z",
+                "message": {"content": [{"type": "tool_result", "content": "ok"}]},
+            },
+            {"type": "user", "promptId": "p2", "timestamp": "2026-12-06T05:10:00Z", "message": {"content": "2回目"}},
+            {
+                "type": "assistant",
+                "timestamp": "2026-12-06T05:10:05Z",
+                "message": {"id": "m2", "usage": {"input_tokens": 4, "output_tokens": 2}},
+            },
+        ],
+    )
+    supervisor = state / "process-loop" / "supervisor"
+    supervisor.mkdir(parents=True)
+    (supervisor / "state.json").write_text(
+        json.dumps(
+            {"supervisor_id": SUPERVISOR, "orchestrators": [{"generation": 1, "session_id": ORCHESTRATOR, "reason": "起動"}]}
+        ),
+        encoding="utf-8",
+    )
+    return {"state": state, "codex": codex, "claude": claude}
+
+
+def _run(homes: dict[str, pathlib.Path], capsys: pytest.CaptureFixture[str], *args: str) -> dict[str, Any]:
+    paths = ["--state-dir", str(homes["state"]), "--codex-home", str(homes["codex"]), "--claude-home", str(homes["claude"])]
+    assert main([args[0], *paths, *args[1:]]) == 0
+    return json.loads(capsys.readouterr().out)
+
+
+def test_lane_splits_stages_roles_and_rounds(homes: dict[str, pathlib.Path], capsys: pytest.CaptureFixture[str]) -> None:
+    lane = _run(homes, capsys, "lane", "--agents-session-id", SUCCESSOR)["lanes"][0]
+    assert lane["lane_sessions"] == [LANE, SUCCESSOR]
+    assert lane["wis"] == ["w1.md", "w2.md"]
+    assert lane["delegated_sessions"] == 4
+    stages = {name: value["total_tokens"] for name, value in lane["stages"].items()}
+    assert stages == {"レーン担当": 101 + 51, "実行レビュー": 11 + 21 + 8, "公開とCI修正": 6, "ユーザビリティレビュー": 4 + 6}
+    rounds = {name: {key: value["total_tokens"] for key, value in items.items()} for name, items in lane["rounds"].items()}
+    assert rounds == {"実行レビュー": {"1": 11, "2": 21 + 8}, "ユーザビリティレビュー": {"1": 4, "2": 6}}
+    assert lane["roles"]["reader-fit-review"]["total_tokens"] == 8
+    assert lane["unmeasured_sessions"] == []
+    reruns = lane["review_reruns"]
+    assert reruns["starts"] == 4
+    assert reruns["unmatched"]["count"] == 2
+
+
+def test_review_reruns_separate_repeats_rotations_and_required_starts() -> None:
+    def start(session: str, turn: int, head: str, premise: str = "/v1.md", **extra: str) -> dict[str, Any]:
+        inputs = {"対象HEAD": head, "検証結果の返却原本": premise, **extra}
+        tokens = {"input_tokens": 10, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}
+        return {
+            "lane": "L",
+            "role": "exec-review",
+            "session_id": session,
+            "turn": turn,
+            "inputs": inputs,
+            "tokens": tokens,
+            "measured": True,
+        }
+
+    result = review_reruns(
+        [
+            start("s1", 1, HEAD_A),
+            start("s1", 2, HEAD_A),
+            start("s2", 1, HEAD_A),
+            start("s2", 2, HEAD_A, "/v2.md"),
+            start("s2", 3, HEAD_B, 対象HEAD引継ぎ="1"),
+            start("s3", 1, "unknown"),
+        ]
+    )
+    assert result["starts"] == 6
+    assert (result["repeated_same_owner"]["count"], result["repeated_same_owner"]["total_tokens"]) == (1, 10)
+    assert result["repeated_after_rotation"]["samples"] == ["s2#1"]
+    assert result["required_same_head"]["count"] == 1
+    assert result["unmatched"]["count"] == 2
+
+
+def test_period_selects_finalized_lanes_and_divides_orchestrator(
+    homes: dict[str, pathlib.Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    result = _run(homes, capsys, "period", "--since", "2026-12-05T00:00:00+00:00", "--until", "2026-12-07T00:00:00+00:00")
+    assert [lane["lane_sessions"] for lane in result["lanes"]] == [[LANE, SUCCESSOR]]
+    assert result["lanes_without_integration_in_period"] == 1
+    llm = result["modes"]["llm-orchestrator"]
+    assert (llm["lanes"], llm["wis"]) == (1, 2)
+    assert result["orchestrators"]["total_tokens"] == 31
+    assert llm["per_wi_total_tokens"]["統括"] == 16
+    assert llm["per_wi_total_tokens"]["レーン担当"] == 76
+
+
+def test_period_splits_lanes_at_reported_integration_and_attributes_wis(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    state, codex, notes = tmp_path / "state", tmp_path / "codex", tmp_path / "notes"
+    first, integrated, later = (f"30000000-0000-4000-8000-00000000000{number}" for number in (1, 2, 3))
+    prompt = "入力:\n所有登録: /lanes/s/lane-05.json\nWI: 20261206-000000-001.md\n"
+    for session_id, hour in ((first, "10"), (integrated, "11"), (later, "13")):
+        _register(state, session_id, task_role="exec.subagent.md", prompt=prompt, created_at=f"2026-12-06T{hour}:00:00+00:00")
+        _rollout(codex, session_id, [_started(f"2026-12-06T{hour}:00:00Z"), _usage(f"2026-12-06T{hour}:00:10Z", 10, 11)])
+    report = {"lane_id": "lane-05", "phase": "integrated", "report": "/r/lane-05-1-integrated.json"}
+    wrapped = json.dumps({"chunk_id": "c", "exit_code": 0, "output": json.dumps(report) + "\n"})
+    output = {"type": "function_call_output", "call_id": "c2", "output": [{"type": "input_text", "text": wrapped}]}
+    _rollout(
+        codex,
+        integrated,
+        [
+            _started("2026-12-06T11:00:00Z"),
+            _usage("2026-12-06T11:00:10Z", 10, 11),
+            {"timestamp": "2026-12-06T12:00:00Z", "type": "response_item", "payload": output},
+        ],
+    )
+    for name in ("20261206-000000-001.md", "20261206-000000-002.md"):
+        path = notes / "2026" / "12" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            "---\ntarget_repo: r\nstate: adopted\n---\n\n## 処理結果\n\n- 処理日時: 2026-12-06T20:58:00+09:00\n",
+            encoding="utf-8",
+        )
+    homes = {"state": state, "codex": codex, "claude": tmp_path / "claude"}
+    result = _run(
+        homes, capsys, "period", "--wi-dir", str(notes), "--since", "2026-12-06T00:00:00Z", "--until", "2026-12-07T00:00:00Z"
+    )
+    assert [lane["lane_sessions"] for lane in result["lanes"]] == [[first, integrated]]
+    assert result["lanes"][0]["wis"] == ["20261206-000000-001.md"]
+    assert result["lanes_without_integration_in_period"] == 1
+    assert [wi["name"] for wi in result["processed_wis_unattributed"]] == ["20261206-000000-002.md"]
+    assert result["modes"]["other"]["per_wi_total_tokens"]["レーン担当"] == 22
+
+
+@pytest.mark.parametrize(
+    ("role", "label", "expected"),
+    [
+        ("exec-review.subagent.md", "", "exec-review"),
+        (None, "lane-20261206-201418-001-reader-fit-review", "reader-fit-review"),
+        (None, "lane-02-exec-review", "exec-review"),
+        (None, "dotfiles-定時公開", None),
+    ],
+)
+def test_role_of_reads_task_role_or_lane_label(role: str | None, label: str, expected: str | None) -> None:
+    assert role_of(role, label) == expected
