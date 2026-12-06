@@ -10,6 +10,7 @@ import psutil
 import pytest
 from agent_toolkit import atk
 from agent_toolkit._atk import lane_activity
+from agent_toolkit._common.json_lines import split_lines
 
 _OWNED_PIDS = "REVIEW_EVAL_TEST_OWNED_PIDS"
 
@@ -71,7 +72,7 @@ def _cleanup_argv(prepared: dict) -> list[str]:
 
 
 def _results(capsys: pytest.CaptureFixture[str]) -> list[dict]:
-    return [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    return [json.loads(line) for line in split_lines(capsys.readouterr().out)]
 
 
 def _git(repo: pathlib.Path, *args: str) -> str:
