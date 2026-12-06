@@ -178,10 +178,7 @@ def claim_notice(payload: dict, *, now: float | None = None, wait_return: bool =
             return state
         previous = _number(entry.get("last_notified_at"))
         previous = started_at if previous is None else previous
-        checked = _number(entry.get("last_checked_at"))
-        if current_time - max(previous, checked if checked is not None else previous) < (
-            SELF_CHECK_INTERVAL_SECONDS - (_WAIT_RETURN_TOLERANCE_SECONDS if wait_return else 0)
-        ):
+        if current_time - previous < (SELF_CHECK_INTERVAL_SECONDS - (_WAIT_RETURN_TOLERANCE_SECONDS if wait_return else 0)):
             return None
         held_at = _number(entry.get("reserved_at"))
         if held_at is not None and held_at <= current_time < held_at + _RESERVATION_SECONDS:

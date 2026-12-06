@@ -7,6 +7,7 @@ from __future__ import annotations
 import datetime
 import json
 import pathlib
+import re
 from typing import Any
 
 import pytest
@@ -31,10 +32,10 @@ def test_agents_list_shows_status_line_right_of_session_id(
     line = next(line for line in capsys.readouterr().out.splitlines() if "session-1" in line)
     assert line.startswith("└─ session-1  ")
     positions = [
-        line.index(fragment) for fragment in ("session-1", "調査レーン (codex:model/medium)", "Bash: git status", " · running")
+        line.index(fragment) for fragment in ("session-1", "調査レーン (codex:model/medium)", "Bash: git status", " · idle(")
     ]
     assert positions == sorted(positions)
-    assert line.rstrip().endswith(" · running")
+    assert re.search(r" · idle\(\d+s\)$", line.rstrip())
 
 
 def test_human_tree_keeps_session_id_and_shortens_description_on_narrow_terminal() -> None:

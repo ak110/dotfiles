@@ -26,7 +26,7 @@ def publish(
     log_path: pathlib.Path,
 ) -> None:
     target = path(run_id)
-    data = {
+    record = {
         "candidate": candidate,
         "limit_type": usage_limit.limit_type,
         "resumes_at": datetime.datetime.fromtimestamp(resumes_at, datetime.UTC).isoformat(),
@@ -35,7 +35,7 @@ def publish(
     }
     try:
         target.parent.mkdir(parents=True, exist_ok=True, mode=private_directory.MODE)
-        atomic_write(target, json.dumps(data, ensure_ascii=False) + "\n")
+        atomic_write(target, json.dumps(record, ensure_ascii=False) + "\n")
     except OSError as error:
         _LOG.warning("利用上限の解除待ちを記録できない: %s", error)
 
