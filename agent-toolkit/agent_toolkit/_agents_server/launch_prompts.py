@@ -74,7 +74,7 @@ EXPLORE_CAPABILITIES = (
     "cat・sed・jqはPOSIXシェル向け。シェルを指定しないコマンドがPowerShellで動くなら全文は"
     "Get-Content -LiteralPath '<絶対パス>' -Encoding utf8 -ErrorAction Stopで読み、"
     "行範囲には | Select-Object -Skip <開始行-1> -First <行数>を続ける。"
-    "Codexでは内側コマンドと外側セルの両方へ収め、合計量が不明な全文取得は別セルに分ける。"
+    "Codexの出力の上限と取り直しはagent-toolkit:host-codex/SKILL.md「出力の上限と省略時の取り直し」に従う。"
     "対象成果物・委譲入力・ユーザーデータの作成・変更・削除は禁止。"
     "実行環境が管理するキャッシュ・状態・保存出力はこの変更禁止対象と区別する。"
 )
