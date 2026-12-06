@@ -1,8 +1,7 @@
 # WI処理の運用概要
 
 このファイルは、作業項目を処理する利用形態ごとに誰が起動し誰が結果を受け取るか、要求から公開・振り返りまでの担当、作業用の文書の定義元を示す。
-運用の説明・分析・設計で読み、工程別の入力と出口は同じディレクトリの`agent-toolkit:atk-mode/references/workflow-phases.md`を、実行は各作業のスキル（implement、process-wiなど）を使う。
-運用上の説明と、実際の設定・状態を観測か変更した結果は分けて伝える。
+工程別の入出力は `agent-toolkit:atk-mode/references/workflow-phases.md` にある。
 
 ## 利用形態と起動主体
 
@@ -15,28 +14,19 @@
 | まとめ処理型 | ユーザーが作業`process-wi single-lane`を手動で起動する | 蓄積された作業項目を1回の実行でまとめて処理する |
 | 定期実行型 | ユーザーがcronなどに`atk run-skill`を登録する | 作業項目のキューを経由せずにスキル1件を自律モードで実行する。回答不要の結果は報告用UWIで、ユーザーの判断を要する対応は事前承認型UWIで届ける |
 
-作業の依頼、ユーザーに答えを求める質問、回答不要の報告を起草する時は`agent-toolkit:draft-wi/SKILL.md`を使う。
+主な `atk wi process-loop` の操作は、監督を前景で起動する `run`（2つ目の起動は終了0）、稼働を照会する `status`、統括へ伝える `tell`、停止する `stop` である。
+新規AWIは次の観測で選定に入り、`priority: urgent` の新着は選定を即時に起こす。
+`atk wi list --configured-repos` は `process_loop` が有効な対象の照会手段である。
 
-process-loopの起動・制御を扱う前に`atk wi process-loop --help`で条件を確かめる。
-主な操作は、監督を前景で起動する`run`（2つ目の起動は終了コード0で戻る）、稼働を確かめる`status`、`/intervene`の会話から統括へ伝える`tell`、止める`stop`である。
-投入したAWIは次の観測で選定に入り、`priority: urgent`の新着は選定を即時に起こす。
-process-loopはホームディレクトリなどから実行し、`process_loop`が有効な対象は`atk wi list --configured-repos`で確かめる。
-
-リポジトリごとの編集可否・ローカルパス・process-loopの対象・検証OSは`atk config repos`で登録・変更・削除・一覧表示する。
-未登録は編集不可で、`allow`への登録は編集の認可を確かめてから行う。
-`awi`は直接編集せずAWIを投入し、`deny`は必要な変更を報告する。
-
-保守ブランチと次期開発ブランチのように継続して作業が入るブランチが複数あるリポジトリは、そのブランチを系統として登録する。
-登録のコマンドは`atk config repos set <リポジトリ> --branches <名前,名前> --default-branch <名前> --merge-from <取り込む側>=<取り込み元>`である。
-系統を登録したリポジトリでは、WIが宛先の系統を`target_branch`に持ち、process-loopはリポジトリと系統の組を1つの処理対象として系統ごとの作業ツリーで処理する。
-系統を省いたWIは`--default-branch`の系統へ入る。
-両方の系統に必要な修正は取り込み元の系統へ入れ、取り込む側はリリースの前に取り込み元をマージする。
-WIでの指定は`agent-toolkit:draft-wi/references/wi-saving.md`「投入と取得」、処理はprocess-wiの系統を登録したリポジトリの扱い、リリース前の確認はpublish-changesのプロジェクト固有の公開後の操作とリリースに従う。
+`atk config repos` の登録項目は編集可否、ローカルパス、process-loopの対象、検証OSである。
+未登録の編集可否は不可で、`allow` は直接編集、`awi` は直接編集せずAWIを投入、`deny` は必要な変更の報告に対応する。
+系統登録の例は `atk config repos set <リポジトリ> --branches <名前,名前> --default-branch <名前> --merge-from <取り込む側>=<取り込み元>` である。
+登録済みのリポジトリでは `target_branch` が宛先の系統を指定し、省略時は既定の系統になる。
+process-loopの処理対象はリポジトリと系統の組で、系統ごとに作業ツリーがある。
 
 ## 入口ごとの役割
 
-対話するメインは常に現場に入る技術者（FDE）として、ユーザーの利用場面と目的から要件を引き出す。
-ユーザーに確認するのは目的・要件・選好・認可であり、実装方法と担当の割当はエージェントが決める。
+対話するメインが兼ねる役割と、その責任の対応表である。
 
 | 入口 | 兼ねる役割と責任 |
 | --- | --- |
@@ -50,78 +40,40 @@ WIでの指定は`agent-toolkit:draft-wi/references/wi-saving.md`「投入と取
 
 ## 要求から公開までの担当
 
-メインが主作業ツリーで直接処理する場合は、複数のAWIをまとめる時も`agent-toolkit:process-wi/references/lane-execution.md`に従う。
-次の手順は専用ブランチの担当に作業を割り当てる場合に使う。
+| 工程 | 主な担当 | 運用の定義元 |
+| --- | --- | --- |
+| 要求の具体化と選定 | メインまたは統括 | confirm-with-user、process-wi、process-loop |
+| 計画・実装・変更範囲の検証 | メインまたはレーン担当 | write-plan、process-wi |
+| 実行レビュー | 実装者から独立したレビュー担当 | exec-review |
+| 専用ブランチの統合 | レーン担当（複数レーンの許可はメイン） | process-wi |
+| 公開・CI・反映の検収 | メインまたは公開担当 | publish-changes、process-loop |
+| 報告・終了 | 報告を所有するメイン | report-to-user |
 
-1. 要求の具体化: メインが元の要求・回答・既存の認可を確かめ、対象を選定して配分する。
-   ユーザーへ確認するかどうかはconfirm-with-userで決める。
-2. 計画と実装: 作業を割り当てられた開発担当が計画・実装・検証を進め、実行レビューの入力を確定する。
-   作業を分ける数によらず、継続と受け渡しの条件はprocess-wiのレーン工程の手順に従う。
-3. 独立コンテキストレビュー: 実装を担当していないレビュー担当が成果を検収する。
-   再レビューでは前回の指摘、修正差分、修正によって結果が変わりうる利用経路を確かめる。
-4. 統合: 専用ブランチで作業を受け持った担当が検収済みの成果を統合する。
-   複数レーンではメインが依存条件を満たしたレーンへ統合を許可し、`atk lane integrate`は統合先HEADを1レーンずつ更新する。
-5. 公開と後始末: メインがprocess-wiの公開工程に沿って公開・CI・保存状態を検収し、報告と終了へ進む。
-   process-loopでは、統括が公開担当を起動し、選定と統合を止めずに続ける。
-   準備・統合・回収の公開操作は`atk lane create`、`atk lane integrate`、`atk lane delete`で、実行前にprocess-wiの該当の手順を確かめる。
-   保持資源の回復はprocess-wiと`atk lane delete --help`、`atk lane recover --help`の条件と診断に従う。
-
-必要なユーザー確認は特定の工程の末まで延ばさず、回答の後は次節の担当と契機で再開する。
-
-`run-skill`に由来するUWIの`source`と`scope`はdraft-wiの由来と承認で定め、報告用UWIだけに付ける属性はreport-to-userの完了報告で定める。
-回答済みの確認UWIは、由来によらず、既存の着手条件でprocess-wiの選定対象に含める。
-報告用UWIの状態と選定対象はdraft-wiのUWIの形式に従う。
+`atk lane create`、`atk lane integrate`、`atk lane delete` はレーンの準備・統合・回収のCLIである。
+`atk lane integrate` は統合先HEADを1レーンずつ更新する。
+回収・復旧のCLIは `atk lane delete` と `atk lane recover` である。
 
 ## 要求の登録と判断待ちからの再開
 
-目標から必要な作業を構成する依頼は、通常の対話と、単一リポジトリのprocess-wiへの追加指示で受け付ける。
-通常の対話は既存の作業契約と計画へ、process-wiは選定工程の明示された目標からの実行へつなぐ。
-メインが全体の作業構成・結果の採否・方針転換・完了を所有し、局所の担当が設計・実装、独立した担当が実行レビューを担う。
-通常のキュー処理は初回の対象と配分を保ち、開始後の新着はprocess-loopでは統括の次の選定に入り、手動の単回実行では明示の追加と目標に必要な作業だけを加える。
-
-要求の登録は、ユーザーが`atk wi add`、`/atk-mode add-awi-by-user`、`/atk-mode implement`、`atk serve`のWI管理画面から行うほか、処理中のエージェントと振り返り（`/atk-mode review-session`）からも投入できる。
-本文の形式と由来はdraft-wi、状態と依存関係はmanage-wiが定める。
-
-未完了事項の扱いはconfirm-with-userの「個別UWI」に従う。
-会話中に回答を得た事項はUWIとして重ねて登録せず、回答を得ないまま終わった確認事項はUWIへ引き継ぐ。
-保存の条件、自律モードでの確認の手段、UWIへの切り替えはconfirm-with-userの手段の選択に従う。
-ユーザーは`atk wi answer`か`atk serve`から回答する。
-回答済みの確認UWIは、process-loopでは統括の選定で、手動の単回実行では後のprocess-wiの選定でメインが取り込む（回答後の状態遷移はmanage-wiが定める）。
-先に同じ対象リポジトリ・同じ起動単位の`atk run-skill`が起動した時も、処理中・終了済みの項目には着手しない。
-`source`が`run-skill`の場合は`scope`のスキルを解決して承認後の手順を使い、解決できなければ入力と診断を保持し、登録・配置を確かめる。
-不具合は`agent-basics:bugfix`で認可内の是正後に再照会し、未解決の影響・試行・再開条件を返す。
-処理中のprocess-wiセッションへユーザーから回答が伝えられた場合は、同じセッションの処理対象へ加える（process-wiの処理対象WIの追加）。
+要求の登録経路には `atk wi add`、`/atk-mode add-awi-by-user`、`/atk-mode implement`、`atk serve` のWI管理画面、処理中のエージェントと振り返りがある。
+回答の入力経路は `atk wi answer` と `atk serve` である。
+回答済みUWIを選定する契機は、process-loopでは統括の選定、手動の単回実行では後のprocess-wiの選定である。
+手順の定義元は、確認がconfirm-with-user、本文・由来がdraft-wi、状態・依存がmanage-wi、同じ実行への追加がprocess-wiである。
 
 ## 完了後の振り返り
 
-統括（Claude Code・Codex）が最終返却を検収し、`stop`したレーンは振り返りの独立した単位とする。
-再開待ちと中間の返却では登録しない。
-統括の素材から移した記録は、そのレーンの分析で未処理の範囲だけを扱う。
+振り返り単位は、Claude Code・Codexの最上位セッションと、統括が最終返却を検収した `stop` 済みレーンである。
+再開待ちと中間返却は登録対象外である。
+`/atk-mode review-session batch` の入力は非活動の振り返り待ちの記録、`review-session meta` の入力はキューと既存報告である。
+手動振り返りの既定範囲は確定済みの範囲より後である。
+週次作業の週枠はClaudeの週間上限のリセットから12時間後に始まる。
+自動起動の対象は最新の到来済み枠で結果UWIが未保存の時で、`add-awi-by-user` の相談中は対象外となる。
 
-作業の完了後は、報告を所有するメインがreport-to-userで結果を報告する。
-Claude CodeとCodexの最上位セッションは振り返り待ちとして記録され、非活動になった対象を`/atk-mode review-session batch`が非同期でまとめて分析する。
-batchが投入したAWIは、ユーザーの内容確認を待たずに採否の検討と処理の対象になり、要求・完成条件の項目ごとの出所と採否はdraft-wiの由来と承認で判断する。
-全量を指定せずに手動で起動した`/atk-mode review-session`は、確定済みの範囲より後を対象とする。
-全量指定と引数はreview-sessionが定める。
-`review-session meta`はreview-sessionの週次のメタ分析として、キューと既存報告から反復と対策の効果を比較する。
-自動起動が有効な週次の作業は、Claudeの週間上限のリセットから12時間後に始まる週枠のうち最新の到来済み枠で、結果のUWIが未保存なら`atk weekly run`かセッションの開始・終了で1回起動し、`add-awi-by-user`の相談中は見送る（`atk weekly --help`）。
-`session_review_auto_start`を無効にするとbatchとメタ分析が自動起動しない。
-batchの待ち記録は保持し、手動で処理できる。
-メタ分析だけを無効にするには`weekly_meta_auto_start`を使う。
-外部情報の調査・設計の点検・画面の巡回は、それぞれの`weekly_*_auto_start`で切り替える。
-
-## 運用変更を検討する観点
-
-process-loopとprocess-wiは、品質を保って単位時間あたりに処理するWI数で評価する。
-選定、着手、公開、稼働中のバージョンの切り替えは別の観測で判定する。
-新着の着手を早める案と、読込・検証・CI・反映・再起動をまとめる案を比べる。
-WIの完了と反映は、セッションの終了ではなく各工程の結果で確かめる。
-
-自動化の新設と運用の変更では、起動の契機、読み書きする状態とその所有者、実行環境、起動と制御、結果の観測を一続きに検討する。
-成功・失敗・ユーザー判断待ちでどう終わり、何を契機にどの処理を再開するかを、判断結果を保持する既存の仕組みへ対応付ける。
-同じ対象への重複起動と同じ事象からの重複起票、自動チェック・独立コンテキストレビュー・ユーザー判断と認可の分担を確かめる。
-別のprocess-loopが並行して稼働する前提で、共有資源と状態遷移の競合・取りこぼしを確かめ、process-loop、子セッションのメイン、レーン担当、まとめ処理型のどこへ影響するかと、各利用形態からの到達性とユーザーの操作負荷を比べる。
-これらは自動化を設計・改訂する時の観点で、通常のWI処理へ記入表や確認・審査の工程を足さない。
+| 設定 | 自動起動の対象 |
+| --- | --- |
+| `session_review_auto_start` | batchとメタ分析。無効でも待ち記録は保持され、手動処理が可能 |
+| `weekly_meta_auto_start` | メタ分析 |
+| 他の `weekly_*_auto_start` | 外部情報の調査・設計の点検・画面の巡回（対象ごとの設定） |
 
 ## 作業用の文書と形式の定義元
 
@@ -132,4 +84,4 @@ agent-toolkitが使う作業用の文書の形式は、次のスキルが定め�
 - 処理対象WI一覧はwrite-planが定める。
 - レビュー指摘管理表（実装担当とレビュー担当が是正の状況を共有する）は、agent-basics:review-standardsとexec-reviewが定める。
 - コミットメッセージはcommit-changesが定める。
-- PR・MRの説明とRelease本文はwriting-standardsの判断と行動を求める記述に従い、投稿の前はreview-external-writesでレビューを受ける。
+- PR・MRの説明とRelease本文の文面はwriting-standards、投稿前のレビューはreview-external-writesが定める。
