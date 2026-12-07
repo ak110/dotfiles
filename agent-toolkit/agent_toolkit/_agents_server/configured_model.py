@@ -40,6 +40,7 @@ async def changed_model_error(session: SessionState) -> dict[str, Any] | None:
         return None
     try:
         candidates = await run_file_operation(config.parse_unresolved_model_candidates, model_type)
+        excluded: dict[tuple[str, str, str], str] = {}
         if codex_models.needs_catalog(candidates):
             catalog: list[dict[str, Any]] = []
             catalog_error = None
@@ -52,7 +53,8 @@ async def changed_model_error(session: SessionState) -> dict[str, Any] | None:
             resolved, excluded = codex_models.resolve_available(candidates, catalog, catalog_error=catalog_error)
             for candidate, reason in excluded.items():
                 _LOG.info("利用上限時のモデル設定の判定から候補を外した: %s（理由: %s）", candidate, reason)
-            candidates = [candidate for _original, candidate in resolved]
+            resolved_by_original = dict(resolved)
+            candidates = [resolved_by_original.get(candidate, candidate) for candidate in candidates]
         recorded = await run_file_operation(
             unavailable_candidates.load_unavailable_candidates,
             model_type,
@@ -70,6 +72,11 @@ async def changed_model_error(session: SessionState) -> dict[str, Any] | None:
         return None
     for candidate in candidates:
         engine = candidate[0]
+        if candidate in excluded:
+            if engine == session.engine:
+                # pyfltr: allow-comment 解決できない同じengineの候補は自身の可能性があり、後ろの候補への交代を判定しない。
+                return None
+            continue
         if candidate[:2] == (session.engine, session.model):
             return None
         if candidate in recorded and not (
