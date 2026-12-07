@@ -255,9 +255,8 @@ def test_append_dry_run_matches_save_without_sync(
     assert saved.count(inserted) == 1
     assert saved.replace(inserted, "", 1) == original
     assert dry_candidates == [line for line in saved_output if line.startswith("情報: 先送りの候補 ")]
-    assert dry_candidates == [
-        f"情報: 先送りの候補 {saved.splitlines().index('- 手順は計画で決める。') + 1}行目: - 手順は計画で決める。"
-    ]
+    number = saved.splitlines().index("- 手順は計画で決める。") + 1
+    assert dry_candidates == [f"情報: 先送りの候補 {number}行目（一致: 計画で）: - 手順は計画で決める。"]
     assert saved.endswith("## ユーザーコメント\n\n保持する\n")
     assert "- 既存の結果" in saved
     if agent_environment:
