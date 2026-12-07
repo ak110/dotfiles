@@ -349,7 +349,7 @@ function latestReportFetch(members) {
 
 function render(payload, reportFailure = lastReportFailure) {
   lastReportFailure = reportFailure;
-  // pyfltr: allow-comment 開閉の直後に届くtoggleより先に描き直しても利用者が開いた状態を失わないよう、作り直す前の画面の開閉を写す。
+  // pyfltr: allow-comment 開閉の直後に届くtoggleより先に描き直してもユーザーが開いた状態を失わないよう、作り直す前の画面の開閉を写す。
   for (const block of view.querySelectorAll("details[data-open-key]")) {
     accountOpen.set(block.dataset.openKey, block.open);
   }
