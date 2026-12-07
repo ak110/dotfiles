@@ -43,13 +43,14 @@ _CODEX_PLUGIN_RESTART_NOTICE = post_apply_outcome.PostApplyNotice(
         "Codex pluginを変更した。app-server daemonは自動再起動しない。"
         "更新を担当するエージェント: "
         "対象daemonの全クライアントを管理できる保守時間に、新規接続を止め、すべての進行中の作業が終わるまで待つ。"
-        "安全に切断できない場合や無接続を確定できない場合は延期する。接続中のセッションがないことを確認する。"
-        "実行直前に対象daemonが稼働中であることを確認して次のコマンドを実行する。停止中または稼働が不明なら実行しない。"
-        "Windows PowerShell 5.1ではコマンドを直接呼ばず、docs/guide/codex-guide.mdの"
-        "「プラグイン更新の反映」にあるPowerShell手順を使う。"
-        "終了コードが0で、JSON応答のstatusがrestartedであることを確認する。ユーザーに再起動を依頼しない。"
+        "その後に次のコマンドを実行する。daemonへの接続を判定し、接続が無ければ再起動して"
+        "終了コード0を返す（daemonが停止中なら再起動せず0）。"
+        "接続があるか無接続を確定できなければ、接続元か理由と次の操作を示して再起動せず終了コード2を返すため、延期して示された時機に再実行する。"
+        "Codexの会話から実行した場合は実行元の接続を分けて示し、実行元だけなら再起動しない。"
+        "判定だけを行うには`--check`を付ける。手段と制約はdocs/guide/codex-guide.mdの「プラグイン更新の反映」にある。"
+        "ユーザーに再起動を依頼しない。"
     ),
-    command="codex app-server daemon restart",
+    command="codex-daemon-restart",
     warning=False,
 )
 _CODEX_EXECUTABLE: contextvars.ContextVar[Path] = contextvars.ContextVar("codex_executable", default=Path("codex"))

@@ -22,7 +22,7 @@ from agent_toolkit._atk.managed_temp import trial_registry as registry
 from agent_toolkit._atk.managed_temp.errors import ManagedTempError
 from agent_toolkit._common import atomic_file, process_identity, session_activity
 from agent_toolkit._git import command, worktrees
-lazy from agent_toolkit._atk import help_text, lane_activity, lane_records, lane_retirement
+lazy from agent_toolkit._atk import help_text, lane_activity, lane_records
 
 _PROOF = "atk-trial-owner"
 _GIT_OPERATIONS = (
@@ -213,12 +213,14 @@ def _ensure_unused(record: registry.Record) -> None:
     resources = lane_records.list_resources()
     if resources["errors"]:
         raise ValueError("レーンの所有登録を確認できない")
-    protected = lane_retirement.integration_worktrees(str(record.common))
+    listed = worktrees.list_worktrees(path)
+    # 統合先は各リポジトリのメインworktreeであり、レーンの登録と合わせて回収しない。  # pyfltr: allow-comment
+    protected = {str(listed[0].path)} if listed and not listed[0].bare else set()
     protected.update(item["record"]["worktree"] for item in resources["records"])
     if any(pathlib.Path(other).resolve().is_relative_to(path.resolve()) for other in protected):
         raise ValueError("レーン・統合先のworktreeは回収しない")
     unresolved: list[tuple[int, lane_activity.Uncertainty]] = []
-    inspection = lane_activity.observe_read_only_activity(worktrees.list_worktrees(path), unresolved=unresolved)
+    inspection = lane_activity.observe_read_only_activity(listed, unresolved=unresolved)
     target = worktrees.owning_resolved_worktree(path, inspection.owners)
     reference = inspection.processes.get(target) if target is not None else None
     own = _InvocationReferences()

@@ -63,6 +63,9 @@ class _Agents:
     def read_service_load(self) -> service_load.Snapshot | None:
         return None
 
+    def registered_lanes(self) -> set[str] | None:
+        return set()
+
     def notify(self, title: str) -> None:
         raise AssertionError(f"スーパーバイザーが止まった通知: {title}")
 
@@ -158,6 +161,37 @@ def test_run_starts_the_orchestrator_delivers_once_and_stops_at_the_turn_boundar
     assert state["orchestrator"] == "orch-1" and state["pending"] == [] and state["ingested"] == 1
     assert not list((runner.root() / "inbox").glob("*.json"))
     assert agents.stopped == []
+
+
+def test_run_removes_the_legacy_records_and_keeps_the_current_ones(agents: _Agents, capsys: pytest.CaptureFixture[str]) -> None:
+    """runの起動で旧方式のprocess-loopの記録が消え、現行の記録と旧スケジューラーのIDは残る。  pyfltr: allow-comment"""
+    state_dir = runner.root().parent.parent
+    loop = state_dir / "process-loop"
+    for name in ("judgments", "reports", "requests", "responses", "inbox"):
+        (loop / name).mkdir(parents=True)
+        (loop / name / "old.json").write_text("{}", encoding="utf-8")
+    for name in ("events.jsonl", "cursor.json", "wait.log", "run.lock", "runner.json"):
+        (loop / name).write_text("", encoding="utf-8")
+    (loop / "state.json").write_text(json.dumps({"scheduler_id": "scheduler-1"}), encoding="utf-8")
+    (state_dir / "process-loop-ownership" / "rounds").mkdir(parents=True)
+    for name in ("process-loop.s7-trial1", "process-loop-predecessors"):
+        (state_dir / name).mkdir()
+    for name in ("alerts.log", "inspection.log", "review.log", "schedule-baseline.json", "schedule.json", "schedule.lock"):
+        (state_dir / f"process-loop-{name}").write_text("", encoding="utf-8")
+    current = [loop / "service.lock", loop / "lanes" / "lane-01" / "selection.yaml", loop / "publications" / "p" / "a.md"]
+    for path in current:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("", encoding="utf-8")
+
+    agents.turns.append(lambda session_id: _atk(["wi", "process-loop", "stop"], capsys))
+    code, out = _atk(["wi", "process-loop", "run"], capsys)
+
+    assert code == 0 and "スーパーバイザーを止める" in out
+    assert sorted(path.name for path in loop.iterdir()) == ["lanes", "publications", "service.lock", "supervisor"]
+    assert not [path.name for path in state_dir.iterdir() if path.name.startswith("process-loop") and path != loop]
+    assert all(path.exists() for path in current)
+    state = json.loads((runner.root() / "state.json").read_text(encoding="utf-8"))
+    assert state["legacy_scheduler_id"] == "scheduler-1"
 
 
 def test_handoff_from_the_orchestrator_starts_a_successor_with_the_note(

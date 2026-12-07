@@ -526,7 +526,7 @@ def recover_record(record: dict[str, typing.Any], path: pathlib.Path, *, suspend
     use_remove_hook = False
     data = lane_worktree_cleanup.WorktreeData()
     if registered:
-        if lane_worktree_cleanup.protected_worktree(repo, worktree, record["common_dir"]):
+        if lane_worktree_cleanup.protected_worktree(repo, worktree):
             raise ValueError("主・呼出元・統合先のworktreeを回復で撤去しない")
         if trees[str(worktree)] != record["branch"]:
             raise ValueError("worktreeの登録が所有記録と異なる")

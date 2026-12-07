@@ -114,3 +114,23 @@ def test_macos_capture_rejects_generation_lost_during_observation(monkeypatch):
     monkeypatch.setattr(process_identity, "sys", types.SimpleNamespace(platform="darwin"))
     with pytest.raises(psutil.NoSuchProcess):
         process_identity.ProcessIdentity.capture(typing.cast(psutil.Process, process))
+
+
+@pytest.mark.parametrize("platform", ["linux", "win32"])
+@pytest.mark.parametrize("state", [psutil.STATUS_RUNNING, psutil.STATUS_ZOMBIE, psutil.STATUS_DEAD])
+def test_terminated_queries_status_only_on_posix(monkeypatch: pytest.MonkeyPatch, platform: str, state: str) -> None:
+    calls: list[str] = []
+
+    class Process:
+        def status(self) -> str:
+            calls.append("status")
+            return state
+
+    monkeypatch.setattr(sys, "platform", platform)
+    result = process_identity.terminated(typing.cast(psutil.Process, Process()))
+    if platform == "win32":
+        assert result is False
+        assert not calls
+    else:
+        assert result is (state != psutil.STATUS_RUNNING)
+        assert calls == ["status"]

@@ -1,10 +1,8 @@
-import json
 import pathlib
 import typing
 
 from agent_toolkit._atk import lane_records as _lane_records
 from agent_toolkit._atk.managed_temp import paths as temp_paths
-from agent_toolkit._common import state_paths
 from agent_toolkit._git import command as git_command
 from agent_toolkit._git import worktrees as git_worktrees
 lazy from agent_toolkit._atk.managed_temp import trial_registry
@@ -47,29 +45,6 @@ def prove_heads(repo: pathlib.Path, head: str, base_head: str) -> dict[str, str]
     if lane_tree != base_tree:
         raise ValueError("統合先へ含まれない変更があるか、完全な内容一致を確認できないため回収しない")
     return {"head": head, "base_head": base_head, "basis": "identical-tree"}
-
-
-def integration_worktrees(common: str) -> set[str]:
-    root = state_paths.state_dir() / "process-loop-ownership"
-    paths: set[str] = set()
-    for path in root.glob("*.json"):
-        if path.name.endswith(".result.json"):
-            continue
-        record = json.loads(path.read_text(encoding="utf-8"))
-        if record.get("common_dir") != common:
-            continue
-        manifest = record.get("manifest")
-        manifest_path = pathlib.Path(manifest) if manifest else None
-        for key in ("worktree", "prepared_worktree", "registered_worktree"):
-            if record.get(key):
-                paths.add(str(pathlib.Path(record[key]).resolve()))
-        if manifest_path is not None and manifest_path.is_file():
-            for entry in json.loads(manifest_path.read_text(encoding="utf-8"))["repositories"]:
-                if entry.get("common_dir") == common:
-                    for key in ("worktree", "registered_worktree"):
-                        if entry.get(key):
-                            paths.add(str(pathlib.Path(entry[key]).resolve()))
-    return paths
 
 
 def upstream_branches(repo: pathlib.Path) -> set[str]:
@@ -133,7 +108,7 @@ def orphan_candidates(
                 owned_branches.add(trial.trial.ref.removeprefix("refs/heads/"))
     locked = {str(entry.path.resolve()) for entry in entries if entry.locked}
     main = entries[0].path.resolve()
-    protected = integration_worktrees(common) | {str(main), str(repo.resolve())}
+    protected = {str(main), str(repo.resolve())}
     if caller is not None:
         protected.update(path for path in trees if caller.resolve().is_relative_to(path))
     upstream = upstream_branches(repo)

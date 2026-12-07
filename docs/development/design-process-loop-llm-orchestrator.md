@@ -194,7 +194,7 @@ agents_serverの負荷が担当数・イベント数に見合わない区間が�
   初回は`before`を付けない。
   発話の形はセッション画面の詳細のイベントと同じで、各発話は`position`（世代、行頭のバイト位置、行内の順）を持つ。
 - サーバーは歴代のオーケストレーターの記録を毎回全部は読まない。
-  歴代の一覧（スーパーバイザーの`state.json`の`orchestrators`。採用と同じ1回の保存で書く）を新しい順にたどり、記録は`find_session_record`で引き、ファイルの末尾から1MiBずつ逆向きに必要な行だけを読む。
+  歴代の一覧（スーパーバイザーの`state.json`の`orchestrators`。採用と同じ1回の保存で書き、次の世代へ替わってから7日で刈り込む）を新しい順にたどり、記録は`find_session_record`で引き、ファイルの末尾から1MiBずつ逆向きに必要な行だけを読む。
   位置は追記で変わらないので、ページを読む間にオーケストレーターが発話を足しても、`before`は同じ発話を指す。
   書き込み中の最終行（LFで終わらない行）は読まない。
 - 画面は初期表示で末尾のページだけを読んで最下部を見せ、先頭から400px以内まで上へ読み進めた時に古いページを先頭へ足す。
@@ -290,6 +290,32 @@ CLIとスーパーバイザー（`AgentsOperations.notify`）は同じ`web_push.
 | #343 保持配布物の回収 | process-loopと無関係で、そのまま残す |
 | #344 process-loop画面 | `process_loop.js`とルートは置き換えで消える。`assets.py`・`shell_routes.py`の資産の読み直しと`common.js`の汎用部分は残す |
 
+## 記録の保持
+
+process-loopは状態ディレクトリへ記録を書き続けるため、スーパーバイザー（`_atk/loop/retention.py`と`supervisor.py`の`_housekeep`）が片付ける。
+状態ディレクトリの位置を知り、process-loopを動かしたホストで常駐するのはスーパーバイザーだけなので、update-dotfilesなど配布側では消さない。
+消せないファイルは表示して進行を止めず、次の機会に消し直す。
+
+- 起動後の最初の点検で、旧スケジューラーと巡回の所有の記録を消す。
+  `process-loop/`直下の対象は`events.jsonl`・`state.json`・`cursor.json`・`wait.log`・`run.lock`・`runner.json`・`judgments/`・`reports/`・`requests/`・`responses/`・`inbox/`である。
+  状態ディレクトリ直下の対象は`process-loop.s7-trial1/`・`process-loop-predecessors/`・`process-loop-ownership/`・`process-loop-*.log`・`process-loop-schedule*`である。
+  `process-loop/`直下で現行なのは`service.lock`・`lanes/`・`publications/`・`supervisor/`だけである。
+  旧`state.json`を消す前に`scheduler_id`をスーパーバイザーの`state.json`の`legacy_scheduler_id`へ移し、消費の集計（`wi-stage-costs`）が旧スケジューラーの起動したレーンを判別できるようにする。
+- 起こしの周期（起動後の最初の点検と、その後1時間ごと）で、最終更新から7日を過ぎた記録を消す。
+  対象はスーパーバイザーの`events/`・`inbox/sent/`・`launch/`・`handoffs/`・`work/`の各ファイルと、`process-loop/publications/*/`の各ファイルである。
+  `process-loop/lanes/`は、レーンの登録に割当識別子が無く、中の最新の更新も7日を過ぎたディレクトリを消す。
+  表示番号（`lane-05`など）は他のレーンが使い回すため照合に使わない。
+  未配達の項目（`state.json`の`pending`）が指す本文、交代の途中と今の世代が受けた引き継ぎ、今のオーケストレーターの引き継ぎは期限を過ぎても残す。
+  公開の担当の稼働は照会せず、担当が実行中に書き直すファイルの最終更新で守る。
+  レーンの登録を読めない時は`lanes/`に触れない。
+- 7日は、配達後にユーザーや振り返り（review-session）が直近の経緯を確かめる余裕である。
+  `events/<連番>.md`は起こしの伝言がパスを渡し、オーケストレーターがそのturnで読む写しで、配達後に読む処理は無い。
+  process-loop画面はこれらのファイルを読まない（会話の記録と`state.json`を読む）。
+- `state.json`の`orchestrators`は、次の世代へ替わってから7日を過ぎた世代を刈り込み、今の世代は残す。
+  刈り込んだ境界（残る最古の世代の起動時刻）を`orchestrators_pruned_until`に残し、`wi-stage-costs`は集計期間がそれより前から始まると警告する。
+  定期の仕事の期日を数える起点は、刈り込みで変わらないよう`periodic_origin`（最初のオーケストレーターの起動時刻）に持つ。
+  process-loop画面が遡れる世代は7日分になる。
+
 ## 旧スケジューラーからの移行
 
 - 旧方式は凍結し、互換層を置かない。
@@ -300,8 +326,7 @@ CLIとスーパーバイザー（`AgentsOperations.notify`）は同じ`web_push.
   新しいオーケストレーターは他のレーンと同じく登録から読み、続けるか片付けるかを判断する。
 - 旧スケジューラーが起動した担当の会話は旧版の呼出元が所有するため、新しいオーケストレーターから移譲できない場合がある（未確認）。
   その時は担当を起動し直さず、レーンの作業ツリーとブランチから新しい担当を起動する。
-- 旧版の状態ディレクトリは手で消す。
-  消し忘れても新版の動作に影響しない。
+- 旧版の状態ディレクトリはスーパーバイザーが起動時に消す（「記録の保持」）。
 
 ## 実装の単位と順序
 
