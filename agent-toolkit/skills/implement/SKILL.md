@@ -230,7 +230,7 @@ AWIの保存と隔離worktreeでの実装は、案が確定して変更を求め
   合格の出力の`project_verification`にあるリポジトリの統合時の検証を、そのHEADの作業ツリーで実行して成功を確かめる。
   両方の結果を`verification`に含める。
 - 統合先への適用は、オーケストレーターの`統合許可`に添えた承認HEADを`atk lane integrate`の`--reviewed-head`に渡して行うだけで、報告の前に検査したmanifestを使う。
-  許可の後に統合先を取り込んだ時は、通常のレーンと同じく、差が取り込みだけなら取り込み後のHEADを渡す。
+  許可の後に統合先を取り込んだ時は、承認HEADからの差が取り込みだけなら（`agent-toolkit:delegate/roles/exec.subagent.md`「レーンの相の報告」の判定）、同じmanifestのまま取り込み後のHEADを渡す。
   統合先では手作業のmergeとpushをしない（`agent-toolkit:delegate/roles/exec.subagent.md`「レーンの相の報告」）。
 - push、CIの検収、リモート作業ブランチの削除は、手順5のとおり公開担当が行う。
 
