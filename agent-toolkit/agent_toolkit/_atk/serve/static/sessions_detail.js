@@ -308,6 +308,16 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     const linkTarget = linkTargetFromUrl();
     if (!linkTarget) return;
     const matches = currentDetail.events.flatMap((event, index) => matchesLinkTarget(event, linkTarget) ? [index] : []);
+    // pyfltr: allow-comment `view`の無い古いリンクは全件表示で作られたため、指す項目が会話だけの表示に無ければ全件表示で開く。
+    const url = new URL(location.href);
+    if (conversationOnly && !url.searchParams.has("view") && matches.length &&
+        !visibleEvents.some(({index}) => matches.includes(index))) {
+      conversationOnly = false;
+      document.getElementById("session-conversation").checked = false;
+      url.searchParams.set("view", "all");
+      history.replaceState(history.state, "", url);
+      renderDetail(currentDetail);
+    }
     const target = matches.map(moveToEvent).filter(Boolean);
     target[0]?.scrollIntoView({block: "start"});
   }
