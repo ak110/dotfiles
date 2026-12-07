@@ -159,7 +159,7 @@ Wの起動1回の内側にある再試行は、製品コードの上限を使う
 ## pushの送り直しの有界検査
 
 `agent-toolkit/agent_toolkit/_atk/git_sync_push_retry_bounded_test.py`は、remoteが直前のpushの処理中に返す一時的な拒否からの送り直しを列挙する。
-製品の`git_sync.push_pending_commits`（通常の経路）と`wi/sync.py`の`commit_guarded`（更新版付きの経路）へ、remoteを模したGitの応答と時計を与える。
+製品の`git_sync.push_pending_commits`（通常の経路）と`wi/sync.py`の`commit_guarded`（上流の照合付きの経路。現行の利用者はエージェントの採否のリースの照合とGitHubからの取り込み）へ、remoteを模したGitの応答と時計を与える。
 通常のテストに含まれ、2経路で1秒未満に終わる。
 
 ```bash
@@ -169,24 +169,24 @@ uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_atk/git_sync_push_retry
 - 範囲: remoteの応答は、一時拒否を0〜5回続けて受理か認証の失敗で終わる12通りと、一時拒否が続く1通りとする。
   上流が進んだ後の拒否は、標準のGitが返す`fetch first`と`failed to update ref`を試行ごとに入れ替える。
   他の主体のpushは1回だけで、自分のfetch・pushの0〜9番目の直前か、起きないかの11通りとする。
-  更新版付きの経路では、その更新が対象のWIを変えるか、別のファイルだけを変えるかの2通りも組み合わせる。
+  照合付きの経路では、その更新が対象のWIを変える（リースの取り直しなど）か、別のファイルだけを変えるかの2通りも組み合わせる。
   排他ロックの残り時間は120・16・9・6秒で、Gitの1回の起動を0.5秒とする。
-  通常の経路は572通り、更新版付きの経路は1,144通りになる。
+  通常の経路は572通り、照合付きの経路は1,144通りになる。
 
 性質と覆う害は次のとおり。
 
 | 性質 | 覆う害 |
 | --- | --- |
-| 更新版を確かめずに他の主体のWIの更新を上書きしない | 他の主体の更新が黙って消える |
+| 上流を照合せずに他の主体のWIの更新を上書きしない | 他の主体の更新が黙って消える |
 | 追加のpushは3回まで、排他ロックの保持期限を超えない | 期限切れの排他の下で他の主体と並行して書き込むか、再試行が続いて操作が止まる |
 | 成功の報告とremoteの受理が一致し、失敗時は最初のpushの例外を送出してその診断を1回だけ出す | 同期の成否を誤って報告するか、原因と違う診断が出てユーザーが対処を誤る |
-| 失敗した更新版付きの操作は手元の更新を戻す | 失敗した操作の書きかけが後の操作のcommitへ混ざる |
+| 失敗した照合付きの操作は手元の更新を戻す | 失敗した操作の書きかけが後の操作のcommitへ混ざる |
 | 残り時間が120秒で認証の失敗でもなければ、再送の機会を残して失敗しない | 一時的な拒否だけで操作が失敗し、やり直しになる |
 
 - 範囲外: 他の主体の2回以上のpush、Gitの起動途中の割り込み、rebaseの競合、手元の未保存の変更。
   実際のGitの拒否行（色の装飾を含む）と公開の入口での回復は、別の試験が確かめる。
-  その試験は`git_sync_push_retry_test.py`、`process_flow_revision_e2e_test.py`、`lane_plan_save_test.py`で、proc-receive hookで拒否を返すbareのremoteを使う。
-- 負の対照（2026年12月5日、Linux）: `commit_guarded`の取り込み前の`verify_upstream()`を削ると、更新版付きの経路で上書きの反例（他の主体が最初のpushの直前にWIを変更）が出た。
+  その試験は`git_sync_push_retry_test.py`、`process_flow_wi_update_e2e_test.py`、`lane_plan_save_test.py`で、proc-receive hookで拒否を返すbareのremoteを使う。
+- 負の対照（2026年12月5日、Linux）: `commit_guarded`の取り込み前の`verify_upstream()`を削ると、照合付きの経路で上書きの反例（他の主体が最初のpushの直前にWIを変更）が出た。
   拒否の文言で上流の前進を判定していた版では、`failed to update ref`の後に両経路で「再送の機会を残して失敗」の反例が出た。
   回数の上限`_REMOTE_PUSH_RETRY_DELAYS`の走査を`itertools.repeat(2.0)`へ替えると、両経路で上限超過の反例（一時拒否が続き残り120秒）が出た。
   変異を戻すと両経路とも成功した。

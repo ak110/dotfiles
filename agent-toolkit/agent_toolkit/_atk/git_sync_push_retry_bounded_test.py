@@ -1,4 +1,4 @@
-"""private-notesのpushの送り直しを、更新版の変更位置・一時拒否の継続・残り時間の全組合せで確かめる有界の列挙。
+"""private-notesのpushの送り直しを、他の主体の更新の位置・一時拒否の継続・残り時間の全組合せで確かめる有界の列挙。
 
 製品の`git_sync.push_pending_commits`と`wi.sync.commit_guarded`へ、remoteを模したGitの応答と時計を与える。
 列挙の範囲:
@@ -7,7 +7,7 @@
   一時拒否の理由と色の装飾は試行ごとに入れ替える。
   上流が進んだ後の拒否は、標準のGitが返す`fetch first`と`failed to update ref`を試行ごとに入れ替える。
 - 他の主体のpushは1回だけで、自分のremote操作（fetch・push）の0〜9番目の直前か、起きないかの11通り。
-  更新版付きの経路では、その更新が対象のWIを変えるか、別のファイルだけを変えるかの2通り。
+  上流の照合付きの経路（リースの照合など）では、その更新が対象のWIを取り直すか、別のファイルだけを変えるかの2通り。
 - 排他ロックの残り時間は120・16・9・6秒の4通り。Gitの1回の起動は0.5秒とする。
 
 範囲外: 他の主体の2回以上のpush、Gitの起動途中の割り込み、rebaseの競合、手元の未保存の変更。
@@ -138,7 +138,7 @@ class _Model:
 
     def verify_upstream(self) -> None:
         if self.fetched_edit:
-            raise WebInputError("着手後に更新された", next_action="更新版を取り直す")
+            raise WebInputError("確認の後に他の更新で着手し直された", next_action="現在の状態を照会する")
 
 
 @pytest.fixture(name="model_environment")
@@ -170,7 +170,7 @@ def _run(model: _Model, budget: float, *, guarded: bool, monkeypatch: pytest.Mon
             else:
                 git_sync.push_pending_commits(_PATH, run_git=model.run_git, result_runner=model.result)
         except WebInputError:
-            return "revision-changed", stderr.getvalue()
+            return "guard-rejected", stderr.getvalue()
         except subprocess.CalledProcessError as error:
             assert error is model.failures[0], "最初のpushとは別の失敗を送出した"
             return "failed", stderr.getvalue()
@@ -180,7 +180,7 @@ def _run(model: _Model, budget: float, *, guarded: bool, monkeypatch: pytest.Mon
 def _violations(model: _Model, budget: float, outcome: str, stderr: str, *, guarded: bool) -> list[str]:
     found = []
     if model.accepted and model.wi_edited:
-        found.append("更新版を確かめずに他の主体のWIの更新を上書きした")
+        found.append("上流を照合せずに他の主体のWIの更新を上書きした")
     if model.pushes > 1 + _RETRY_LIMIT:
         found.append(f"追加のpushが上限{_RETRY_LIMIT}回を超えた")
     if model.clock > budget:
@@ -190,9 +190,9 @@ def _violations(model: _Model, budget: float, outcome: str, stderr: str, *, guar
     if outcome == "failed" and stderr.count(model.failures[0].stderr) != 1:
         found.append("最初のpushの診断を1回だけ出していない")
     if outcome != "succeeded" and guarded and not model.rolled_back:
-        found.append("失敗した更新版付きの操作が手元の更新を戻していない")
-    if outcome == "revision-changed" and not model.wi_edited:
-        found.append("WIが変わっていないのに更新版の不一致で失敗した")
+        found.append("失敗した照合付きの操作が手元の更新を戻していない")
+    if outcome == "guard-rejected" and not model.wi_edited:
+        found.append("WIが変わっていないのに照合の不一致で失敗した")
     gave_up = outcome == "failed" and model.failures[-1].stderr != _AUTH and model.pushes < 1 + _RETRY_LIMIT
     if gave_up and budget == _BUDGETS[0]:
         found.append("期限に余裕があるのに再送の機会を残して失敗した")
@@ -221,4 +221,4 @@ def test_push_retry_keeps_revision_cap_and_deadline_in_all_bounded_schedules(
     assert not counterexamples, counterexamples
     assert total == (1144 if guarded else 572)
     assert all(outcomes.get(name) for name in ("succeeded", "failed")), outcomes
-    assert not guarded or outcomes.get("revision-changed"), outcomes
+    assert not guarded or outcomes.get("guard-rejected"), outcomes

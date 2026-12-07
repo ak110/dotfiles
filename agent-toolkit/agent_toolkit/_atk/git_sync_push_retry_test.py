@@ -176,7 +176,7 @@ def test_push_waits_and_resends_while_another_push_holds_the_ref_lock(
 
 def _verify_wi_unchanged(local: pathlib.Path) -> None:
     if git_repository.git_output(local, "show", "@{u}:wi.md") != "state: processing":
-        raise WebInputError("着手後に更新された", next_action="更新版を取り直す")
+        raise WebInputError("確認の後に他の更新で着手し直された", next_action="現在の状態を照会する")
 
 
 @pytest.mark.parametrize("guarded", [False, True])
