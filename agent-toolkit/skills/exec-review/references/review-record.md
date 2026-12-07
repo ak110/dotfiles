@@ -94,7 +94,7 @@ cleanなcommitどうしは`git diff <取得時のHEAD> <レビューHEAD> -- <�
 
 ## レビュー指摘管理表への登録
 
-- 指摘本文には、同じ原因を持つ修正漏れを減らすため`類似見直し完了件数:`の行（`agent-toolkit:exec-review/references/review-record-response.md`「レビュー指摘管理表への応答」の同じラベル）を置く。
+- 指摘本文には`類似見直し完了件数:`の行（応答と同じラベル）を置く。
   実行レビューでは、修正前に決めた条件で直ったことを確かめられるよう、`検収:` に全発生条件を覆う確認の入力・操作と合格基準を書く。
   差戻しの `--issue-file` にも置く。
   `担当の記録:` は対象外。
@@ -106,6 +106,7 @@ cleanなcommitどうしは`git diff <取得時のHEAD> <レビューHEAD> -- <�
 - 再レビューでは前の指摘ラウンドの各行を`atk review-table recheck <表の絶対パス> --row-id <ROW_ID> --round <round> --verdict <完了|対応不十分|未対応>`で判定する。
   新しい指摘が無くても、summaryの`recheck_pending_count`が0になるまで判定する。
   判定はその行の応答とラウンドに対応するため、手で書き換えたり別の応答へ転記したりしない。
+  `show`が示す類似見直しの記録に無い同じ原因の箇所と部品の利用側も確かめる。
 - 返却の`未解決の指摘数`には`atk review-table show <表の絶対パス> --format=summary --round <round>`の`unanswered_count`を使う。
 - 判定行への指摘は表に登録せず、実行レビュー担当が判定をやり直す。
 

@@ -31,9 +31,9 @@ def archive_lane_review(initial_head: str, wis: list[str]) -> None:
     if len(tables) != 1:
         raise ValueError(f"保存対象のレビュー表が一意ではありません: {tables}")
     directory, table = tables[0]
-    sources = (table,)
     if table.is_symlink() or not table.is_file():
         raise ValueError(f"レビュー表は通常ファイルにしてください: {table}")
+    sources = plans_bundle.with_similar_review(table)
     year, month, _day = plans_storage.birth_date(table).split("/")
     relative = pathlib.Path(year, month, table.name)
     notes = default_private_notes()
@@ -73,7 +73,7 @@ def checkout_wi_review(
         root.mkdir(parents=True, exist_ok=True)
         copied: list[pathlib.Path] = []
         try:
-            for source in (saved,):
+            for source in plans_bundle.with_similar_review(saved):
                 content = source.read_bytes()
                 destination = root / source.name
                 descriptor = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)

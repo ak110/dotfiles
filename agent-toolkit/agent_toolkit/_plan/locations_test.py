@@ -215,6 +215,26 @@ def test_reject_saved_plans_root_write_guides_checkout_and_commit(tmp_path: path
 
 
 @pytest.mark.parametrize(
+    ("record", "checkout"),
+    [
+        ("2026/08/30-計画保存先移行-d4f9.similar-review.md", "2026/08/30-計画保存先移行-d4f9.md"),
+        ("ci/ci-0123456.similar-review.md", "ci/ci-0123456.exec-review.tsv"),
+    ],
+)
+def test_reject_saved_similar_review_write_guides_checkout_of_its_bundle(
+    tmp_path: pathlib.Path, record: str, checkout: str
+) -> None:
+    private_notes = tmp_path / "private-notes"
+    root = private_notes / "plans"
+
+    with pytest.raises(ActionableError, match="直接更新できない") as error_info:
+        _plan_file.reject_saved_plans_root_write(root / record, private_notes=private_notes)
+
+    assert f"で {root / checkout} を取得する" in error_info.value.next_action
+    assert record.rsplit("/", 1)[1] not in error_info.value.next_action
+
+
+@pytest.mark.parametrize(
     ("validator", "value"),
     [
         (_plan_file.validate_plan_relative_path, "2026/08/計画.md"),

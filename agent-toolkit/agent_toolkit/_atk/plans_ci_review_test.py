@@ -66,6 +66,7 @@ def test_ci_review_table_round_trip_commits_pushes_and_cleans(
 
     assert _atk_plans.checkout_plan(notes, str(saved), home=home) == (working,)
     assert _review_table.validate(working, require_responses=False) == 0
+    record = review_bodies.similar_review_record(working, 1, 2)
     _review_table.record_decision(working, 1, repair_decision())
     _review_table.respond(
         working,
@@ -73,7 +74,7 @@ def test_ci_review_table_round_trip_commits_pushes_and_cleans(
         "exec-review",
         "sample.py:1",
         "初回指摘",
-        review_bodies.response_body("修正済み"),
+        review_bodies.response_body("修正済み", similar=1),
         "",
     )
     _review_table.add(
@@ -91,7 +92,7 @@ def test_ci_review_table_round_trip_commits_pushes_and_cleans(
         "exec-review",
         "sample.py:2",
         f"再帰失敗の指摘（原因commit: {second_cause_oid}）",
-        review_bodies.response_body("2回目の修正済み"),
+        review_bodies.response_body("2回目の修正済み", similar=2),
         "",
     )
     assert _review_table.validate(working) == 0
@@ -108,6 +109,16 @@ def test_ci_review_table_round_trip_commits_pushes_and_cleans(
     assert not (notes / other_directory / saved_relative).exists()
     assert saved.read_text().count("exec-review") == 2
     assert saved.name == f"ci-{first_cause_oid}.exec-review.tsv"
+    saved_record = saved.with_name(record.name)
+    assert not record.exists()
+    assert (clone / directory / saved_relative.with_name(record.name)).read_bytes() == saved_record.read_bytes()
+    committed = git_repository.run_git(notes, "show", "--name-only", "--format=", "HEAD").stdout.split()
+    assert committed == sorted(
+        f"{directory}/{path.as_posix()}" for path in (saved_relative, saved_relative.with_name(record.name))
+    )
+    record_text = saved_record.read_text(encoding="utf-8")
+    assert _atk_plans.checkout_plan(notes, str(saved), home=home) == (working, record)
+    assert record.read_text(encoding="utf-8") == record_text
 
 
 @pytest.mark.parametrize(
