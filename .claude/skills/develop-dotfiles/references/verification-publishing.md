@@ -6,7 +6,7 @@
 ## 統合準備での行数検査
 
 マージするレーンの担当は、候補を確定して準備完了を返す前に、候補の作業ツリーで次の検査の成功記録を用意する。
-候補HEAD・比較先・引数が一致する成功記録が既にあればそれを渡し、入力が変わった時だけ実行し直す。
+候補HEAD・比較先・引数が一致する成功記録が既にあれば、その`record_path`を準備完了の返却で受理する担当へ渡し、入力が変わった時だけ実行し直す。
 `uv run --frozen python -m agent_toolkit._atk.run_command -- uv run --frozen python scripts/check_file_lines.py --integration-base <統合先の完全OID>`。
 受理する担当は `record_path` の原本で `git_head` が統合入力HEAD、`git_status` が空配列、`wrapper_exit_code` と `child_exit_code` が0であることを確かめる。
 比較先は、現在の統合先の完全OIDを入れた `--` の後の引数列を `argv_digest` と照合して確かめる。

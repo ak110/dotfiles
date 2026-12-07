@@ -18,8 +18,9 @@ from agent_toolkit._agents_server.shared_layout import (
     status_directory,
     valid_session_id,
 )
-from agent_toolkit._common import registry_index, session_registry
+from agent_toolkit._common import registry_index, session_registry, unused_locks
 from agent_toolkit._common import state_paths as _state_paths
+lazy from agent_toolkit._atk import lane_records_expiry
 
 STALE_SHARED_STATE_SECONDS = 7 * 24 * 60 * 60
 
@@ -43,7 +44,7 @@ def sweep_stale_shared_state(
     try:
         entries = tuple(base.iterdir())
     except OSError:
-        return
+        entries = ()
     for directory in entries:
         if (
             not directory.is_dir()
@@ -94,6 +95,8 @@ def sweep_stale_shared_state(
                 path,
                 exc,
             )
+    _sweep_unused_registry_locks(root, cutoff)
+    _sweep_unused_result_locks(base, root, cutoff)
     _sweep_dangling_aliases(root)
     _sweep_stale_files(
         session_registry.registry_directory(root),
@@ -104,6 +107,84 @@ def sweep_stale_shared_state(
     referenced = registry_index.recorded_server_instances(root) | _result_server_instances(base)
     logging_config.sweep_instance_diagnostics(
         state_root=root, cutoff=cutoff, referenced=referenced, max_total_bytes=instance_max_bytes
+    )
+    lane_records_expiry.sweep_retired_lane_records(root, cutoff)
+
+
+def _older_than(path: pathlib.Path, cutoff: float) -> bool:
+    return path.stat().st_mtime < cutoff
+
+
+def _sweep_unused_registry_locks(state_root: pathlib.Path, cutoff: float) -> None:
+    registry = session_registry.registry_directory(state_root)
+    try:
+        locks = tuple((registry / ".locks").iterdir())
+    except OSError:
+        return
+    for lock in locks:
+        session_id = lock.name.removesuffix(".lock")
+        if lock.name == session_id or not valid_session_id(session_id):
+            continue
+        record = registry / f"{session_id}.json"
+        try:
+            if _older_than(lock, cutoff) and not record.exists():
+                unused_locks.remove_if_unused(lock, unused=lambda record=record: not record.exists())
+        except OSError as exc:
+            _log_unremovable_lock(lock, exc)
+
+
+def _sweep_unused_result_locks(base: pathlib.Path, state_root: pathlib.Path, cutoff: float) -> None:
+    """結果のロックは会話のディレクトリが動いていてもファイルごとに消す。  pyfltr: allow-comment
+
+    結果の取り出しと公開は登録簿のロックで直列化しないため、結果も登録簿も無いことを両方が起きない根拠とする。
+    """
+    registry = session_registry.registry_directory(state_root)
+    try:
+        roots = tuple(base.iterdir())
+    except OSError:
+        return
+    for root in roots:
+        if root.name in RESERVED_DIRECTORY_NAMES or not valid_session_id(root.name):
+            continue
+        results = root / "results"
+        try:
+            locks = tuple(results.iterdir()) if results.is_dir() else ()
+        except OSError:
+            continue
+        for lock in locks:
+            session_id = _result_lock_session_id(lock.name)
+            if session_id is None:
+                continue
+            result = results / f"{session_id}.json"
+            record = registry / f"{session_id}.json"
+
+            def unused(result: pathlib.Path = result, record: pathlib.Path = record) -> bool:
+                return not result.exists() and not record.exists()
+
+            try:
+                if lock.is_file() and _older_than(lock, cutoff) and unused():
+                    unused_locks.remove_if_unused(lock, unused=unused)
+            except OSError as exc:
+                _log_unremovable_lock(lock, exc)
+
+
+def _result_lock_session_id(name: str) -> str | None:
+    if name.startswith(".") and name.endswith(".claim.lock"):
+        identifier = name[1:].removesuffix(".claim.lock")
+    elif name.endswith(".publish.lock") and not name.startswith("."):
+        identifier = name.removesuffix(".publish.lock")
+    else:
+        return None
+    return identifier if valid_session_id(identifier) else None
+
+
+def _log_unremovable_lock(lock: pathlib.Path, exc: OSError) -> None:
+    _LOG.warning(
+        "使い終えたロックを回収できませんでした: path=%s error=%s。"
+        "次の操作: ロックの使用状況と書込権限を確認し、使用中なら保持する。"
+        "解消できない場合はこのログを添えて管理者へ報告する。",
+        lock,
+        exc,
     )
 
 

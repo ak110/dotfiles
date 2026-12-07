@@ -25,6 +25,7 @@ Codexから届く正規化済みの入力も同じ操作記録を使う。
 9. このセッションで作成または編集した計画ファイル（メイン）の絶対パス蓄積
     （編集ツールの操作記録と処理対象WI一覧の作成コマンド（旧入口を含む）の標準出力）
 10. `AskUserQuestion`の自由記述の回答へ、UserPromptSubmitと同じ現物確認・内容別の注記を返す (AskUserQuestion)
+    回答した問いの`確認区分`の対象が回答待ちとして登録済みなら、その回答を記録する（`_common/decision_signals.py`）
 11. ホストの上限を超えて退避した出力の抜粋を、未読と保存先、次の操作を示す本文へ置き換える
     `updatedToolOutput` (Bash / PowerShell。`persisted_output`が判定する)
 12. 一定間隔ごとの進捗のセルフチェック通知（全ツール共通。`progress_self_check`が判定する）
@@ -53,7 +54,7 @@ from agent_toolkit._hooks.notice import (
 )
 from agent_toolkit._hooks.notice import formatter as _notice_formatter
 lazy from agent_toolkit._atk.wi import operation_permissions
-lazy from agent_toolkit._common import function_hook_requests, sent_warnings
+lazy from agent_toolkit._common import decision_signals, function_hook_requests, sent_warnings
 lazy from agent_toolkit._common.json_lines import split_lines
 lazy from agent_toolkit._common.session_state import read_state, update_state
 lazy from agent_toolkit._common.shell_segments import ExecutionSegment, extract_execution_segments
@@ -222,6 +223,9 @@ def _parse_hook_payload(payload: dict) -> tuple[dict, str, str, dict, str, str] 
     elif event_name in {"PostToolUse", "PostToolUseFailure"}:
         if event_name == "PostToolUse" and tool_name == _ASK_USER_QUESTION_TOOL:
             operation_permissions.observe_answer(payload)
+            decision_signals.record_question_answers(
+                session_id, tool_input, payload.get("tool_response"), payload.get("tool_use_id")
+            )
         operation_permissions.observe_result(payload)
         if not is_background_bash_response(payload):
             observe_verification(payload)

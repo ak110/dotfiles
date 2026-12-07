@@ -12,6 +12,7 @@ from agent_toolkit._common.next_action import recover_from_failure
 PLUGIN_ROOT = pathlib.Path(__file__).resolve().parents[2]
 SCRIPT_PATHS = {
     "wait-ci": pathlib.Path("agent_toolkit/wait_ci.py"),
+    "decision-signal": pathlib.Path("agent_toolkit/_atk/decision_signal.py"),
     "cost-metrics": pathlib.Path("skills/atk-mode/scripts/cost_metrics.py"),
     "work-dir": pathlib.Path("agent_toolkit/_atk/managed_temp/work_dir.py"),
     "effect-candidates": pathlib.Path("skills/atk-mode/scripts/effect_candidates.py"),
@@ -19,6 +20,7 @@ SCRIPT_PATHS = {
     "check-exec-review-origin": pathlib.Path("skills/atk-mode/scripts/check_exec_review_origin.py"),
     "review-adoption": pathlib.Path("skills/atk-mode/scripts/review_adoption.py"),
     "review-second-round": pathlib.Path("skills/atk-mode/scripts/review_second_round.py"),
+    "wi-stage-costs": pathlib.Path("skills/atk-mode/scripts/wi_stage_costs.py"),
     "delegation-prompt": pathlib.Path("skills/atk-mode/scripts/delegation_prompt.py"),
     "history-compare": pathlib.Path("skills/atk-mode/scripts/compare_history.py"),
     "commit-with-timeout": pathlib.Path("skills/atk-mode/scripts/run_commit.py"),

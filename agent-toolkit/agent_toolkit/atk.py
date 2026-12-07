@@ -49,6 +49,7 @@ lazy from agent_toolkit._atk.wi import cli as _wi_cli
 lazy from agent_toolkit._atk.wi import cli_input as _wi_cli_input
 lazy from agent_toolkit._atk.wi import show as _wi_show
 lazy from agent_toolkit._common import inherited_venv as _inherited_venv
+lazy from agent_toolkit._common import plugin_root_leases as _plugin_root_leases
 lazy from agent_toolkit._common import private_notes as _private_notes  # noqa: E402
 lazy from agent_toolkit._git import command as _git_command
 
@@ -487,7 +488,17 @@ def _skips_managed_temp_sweep(args: argparse.Namespace) -> bool:
             return False
 
 
+def mark_plugin_copy_use(package_root: pathlib.Path) -> None:
+    marker = package_root.parent / _plugin_root_leases.SHARED_PLUGIN_ROOT_MARKER
+    try:
+        if marker.is_file() and not marker.is_symlink():
+            os.utime(marker)
+    except OSError:
+        pass
+
+
 def _run_cli() -> None:
+    mark_plugin_copy_use(pathlib.Path(__file__).resolve().parents[1])
     try:
         try:
             main()

@@ -18,8 +18,8 @@ from typing import Any
 
 from mcp.types import CallToolRequestParams
 
-from agent_toolkit._agents_server import delegation_ownership as ownership
 from agent_toolkit._agents_server import (
+    api_credits,
     effort_control,
     service_io,
     service_rpc,
@@ -29,6 +29,7 @@ from agent_toolkit._agents_server import (
     state,
     status_file,
 )
+from agent_toolkit._agents_server import delegation_ownership as ownership
 from agent_toolkit._agents_server.file_operations import finish_task, run_file_operation
 from agent_toolkit._agents_server.manager import AgentsServerManager
 from agent_toolkit._agents_server.mcp_tools import _manager_lifespan
@@ -118,6 +119,7 @@ class ServiceManagers:
         self._locks: weakref.WeakValueDictionary[str, asyncio.Lock] = weakref.WeakValueDictionary()
         self._state_root = state_root
         self._handoff_children: dict[str, _HandoffGrant] = {}
+        self._retained_credit_shortages: dict[str, dict[str, float]] = {}
         self._monitor_task: asyncio.Task[None] | None = None
         self._projections = projections
         self.before_controls: Callable[[], Awaitable[bool]] | None = None
@@ -234,12 +236,28 @@ class ServiceManagers:
                 _LOG.info("接続と実行中のturnがない会話を回収します: parent=%s", key)
             with self._bound(item):
                 await item.stack.aclose()
+            self._retain_credit_shortages(key, item.caller.credit_shortages)
             self.conversations.pop(key, None)
             self._handoff_children = {
                 successor: grant
                 for successor, grant in self._handoff_children.items()
                 if successor != key and grant.owner is not item
             }
+
+    def _retain_credit_shortages(self, key: str, observations: dict[str, float]) -> None:
+        """回収する会話の残高不足の観測を、期限まで同じ会話IDの次の会話へ引き継げるよう残す。  pyfltr: allow-comment
+
+        CLIの委譲元は接続を保たず、子が全て終わるたびに会話が回収されて次の`start`で作り直される。
+        2026-12-07に、この回収で観測を失った同じ委譲元が22分後に再び`credits`で残高不足になった。
+        """
+        now = time.monotonic()
+        self._retained_credit_shortages[key] = dict(observations)
+        for retained_key, retained in tuple(self._retained_credit_shortages.items()):
+            for engine, observed_at in tuple(retained.items()):
+                if now - observed_at >= api_credits.CREDIT_SHORTAGE_TTL_SECONDS:
+                    del retained[engine]
+            if not retained:
+                del self._retained_credit_shortages[retained_key]
 
     async def _holds_transferred_work(self, owner: str) -> bool:
         """`transfer_ownership`で引き取った子が終わるまで、引き取った会話を回収しない。  pyfltr: allow-comment
@@ -768,6 +786,7 @@ class ServiceManagers:
         bound = runtime_environment.CallerContext(
             env,
             caller.cwd,
+            self._retained_credit_shortages.pop(identifier, {}),
             connection_id=caller.connection_id,
             parent_settings=caller.parent_settings,
             host_process=caller.host_process,

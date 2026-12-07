@@ -25,6 +25,13 @@ ALLOWED_PRETOOLUSE_BLOCK_FUNCTIONS = {
     ("agent_checks", "check_generic_agent_launch"): (
         "汎用定義の起動を主体の初回に遮断する。同じ依頼をagents_serverのstartへ出すか、同一入力の再発行で解消する"
     ),
+    ("decision_signal_checks", "question_fact_block"): (
+        "担当が確定した事実として登録した対象を、認可以外の区分でユーザーへ尋ねる問いを表示の前に遮断する。"
+        "問いを外すか、事実の登録を直すか外して解消する"
+    ),
+    ("decision_signal_checks", "pending_edit_block"): (
+        "回答待ちとして登録した適用先の編集を回答の前に遮断する。他の箇所は編集でき、回答の記録か登録の取り下げで解消する"
+    ),
     ("dispatch", "_decide"): "メイン専用MCPツールの委譲先呼出とsend_to_userの入力契約違反を遮断する",
     ("shell_checks_process", "_check_bash_process_kill_by_pattern"): "所有確認不能なpkill・killallによる一括終了を遮断する",
 }

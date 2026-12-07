@@ -419,6 +419,7 @@ def test_parent_update_and_config_override_environment_removed(tmp_path: pathlib
             def test_probe(tmp_path):
                 isolation.assert_development_state_isolated(tmp_path)
                 for name in ("UPDATE_DOTFILES_RUN_ID", "DOTFILES_PRUNE", "DOTFILES_CODEX_DAEMON_AUTO_RESTART",
+                             "DOTFILES_PRUNE_READY_FILE", "DOTFILES_PRUNE_OUTSIDE_UV", "DOTFILES_PYTOOLS_INSTALL_STATE",
                              "AGENT_TOOLKIT_CONFIG_DOTFILES_MODE", "AGENT_TOOLKIT_CONFIG_EXAMPLE",
                              "UV_PROJECT_ENVIRONMENT", "VIRTUAL_ENV", "AGENT_TOOLKIT_RUNTIME_ENVIRONMENT",
                              "AGENT_TOOLKIT_CALLER_UV_PROJECT_ENVIRONMENT", "AGENT_TOOLKIT_LAUNCH_RESTORE"):
@@ -440,6 +441,9 @@ def test_parent_update_and_config_override_environment_removed(tmp_path: pathlib
         "UPDATE_DOTFILES_RUN_ID": "parent-run",
         "DOTFILES_PRUNE": "1",
         "DOTFILES_CODEX_DAEMON_AUTO_RESTART": "1",
+        "DOTFILES_PRUNE_READY_FILE": str(tmp_path / "parent-prune-ready"),
+        "DOTFILES_PRUNE_OUTSIDE_UV": "1",
+        "DOTFILES_PYTOOLS_INSTALL_STATE": "failed",
         "AGENT_TOOLKIT_CONFIG_DOTFILES_MODE": "minimal",
         "AGENT_TOOLKIT_CONFIG_EXAMPLE": "parent",
         "UV_PROJECT_ENVIRONMENT": str(tmp_path / "parent-venv"),
