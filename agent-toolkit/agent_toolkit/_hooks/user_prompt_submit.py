@@ -207,9 +207,10 @@ def main(payload_text: str) -> int:
             remember_completion_prompt(payload, prompt)
         if not is_codex_payload(payload):
             harness_notices.append(informational(_llm_notice(TASK_COMPLETION_RESUMED, tag="notice")))
+        harness_notices = new_notices(session_id, resolve_hook_agent_id(payload), "user_prompt_submit", harness_notices)
         if self_check_notice is not None:
             harness_notices.append(self_check_notice)
-        if harness_notices := new_notices(session_id, resolve_hook_agent_id(payload), "user_prompt_submit", harness_notices):
+        if harness_notices:
             _emit_hook_output(additional_context="\n".join(harness_notices))
         return 0
 

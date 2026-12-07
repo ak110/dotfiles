@@ -8,7 +8,14 @@ import urllib.parse
 from collections.abc import Mapping
 
 from agent_toolkit._atk import run_skill_state
-from agent_toolkit._common import host_homes, mcp_environment, private_notes, service_distribution, state_paths
+from agent_toolkit._common import (
+    host_homes,
+    mcp_environment,
+    private_notes,
+    service_distribution,
+    state_paths,
+    storage_locations,
+)
 from agent_toolkit._git import command, remote
 
 _SERVICE_SCOPE = "run-skill-observation"
@@ -82,7 +89,7 @@ def _inside(value: pathlib.Path, root: pathlib.Path) -> bool:
 
 def _check_layout(notes: pathlib.Path) -> None:
     root = notes.parent
-    home = pathlib.Path.home()
+    home = storage_locations.process_home()
     state = state_paths.state_dir()
     if (
         not all(
@@ -97,10 +104,13 @@ def _check_layout(notes: pathlib.Path) -> None:
                 state / "services",
                 state / "session-review",
                 state / "wi-submit",
-                *(pathlib.Path(os.environ.get(key) or home / default) for key, default in _XDG_DEFAULTS.items()),
+                *(
+                    pathlib.Path(storage_locations.environment_directory(key) or home / default)
+                    for key, default in _XDG_DEFAULTS.items()
+                ),
             )
         )
-        or not pathlib.Path(os.environ.get("XDG_STATE_HOME", "")).is_absolute()
+        or not pathlib.Path(storage_locations.environment_directory("XDG_STATE_HOME") or "").is_absolute()
     ):
         raise ValueError("HOME・ホスト設定・XDGの状態と設定を観測用キューと同じ試行領域に置く")
 

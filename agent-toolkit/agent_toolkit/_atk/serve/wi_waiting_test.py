@@ -87,7 +87,6 @@ elements['search-input'].value = '検索入力';
 elements['state-filter'].value = 'hold';
 elements['target-filter'].value = 'example/search';
 setDisplayMode('waiting');
-elements['waiting-target-filter'].value = 'example/waiting';
 const query = buildQuery().toString();
 const first = {kind: 'uwi', state: 'hold', filename: 'a.md', important: true, answered: false,
   content: '原文a', frontmatter_entries: [], question_type: 'yes-no', answer: ''};
@@ -128,7 +127,7 @@ process.stdout.write(JSON.stringify({query, selected, failed, advanced,
   closed: !elements['detail-dialog'].open, search: buildQuery().toString(),
   bodies: fetchCalls.filter(call => call.options.method === 'POST').map(call => JSON.parse(call.options.body))}));
 """)
-    assert result["query"] == "view=waiting&page=1&target_repo=example%2Fwaiting"
+    assert result["query"] == "view=waiting&page=1"
     assert result["selected"] == {"value": "はい", "calls": 0}
     assert result["failed"] == {"filename": "a.md", "input": "はい", "posts": 1}
     assert result["advanced"] == {"filename": "z.md", "input": "", "progress": "判断待ち一覧 1 / 1件（次へは未回答のみ）"}
@@ -186,9 +185,9 @@ const first = entry('a.md');
 displayEntry(first); openDetailDialog(null);
 let oldList;
 fetchHandler = async () => new Promise(resolve => { oldList = resolve; });
-elements['waiting-target-filter'].value = 'old/repo';
+currentPage = 2;
 const stale = loadEntries();
-elements['waiting-target-filter'].value = '';
+currentPage = 1;
 fetchHandler = async url => {
   if (url.endsWith('/b.md')) return {ok: true, json: async () => ({entry: {...entry('b.md'), answered: true}})};
   if (url.endsWith('/c.md')) return {ok: false, status: 404, json: async () => ({error: '消失'})};

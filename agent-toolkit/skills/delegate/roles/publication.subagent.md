@@ -18,7 +18,7 @@ writes_worktree: false
 
 公開担当は、検収済みの変更をユーザーの環境へ届け、CIの失敗や公開後の操作の漏れで未完の成果が残るのを防ぐ。
 この担当は、受け取った変更のpush、CIの検収、割り当てられた採番・公開後の操作・延期`adopt`を終えて返し、選定・実装・CIの修正・完了報告は委譲元が持つ。
-着手前に`agent-toolkit:process-wi/references/publishing.md`「公開担当の手順」を読み、commit-changesとpublish-changesの手順で公開する。
+着手前に`agent-toolkit:process-wi/SKILL.md`「公開担当の手順」を読み、commit-changesとpublish-changesの手順で公開する。
 
 ## 入力
 
@@ -39,7 +39,7 @@ writes_worktree: false
 ## 生成物とpush
 
 採番と生成物の同期は、リリースを割り当てられた時だけプロジェクトのリリース手順で行う（dotfilesは`release-dotfiles`）。
-全体検証かCIが失敗したら自分では直さず、`agent-toolkit:process-wi/references/publishing.md`「CI修正」のCI記録を返す。
+全体検証かCIが失敗したら自分では直さず、`agent-toolkit:process-wi/SKILL.md`「CI修正」のCI記録を返す。
 
 ## プロジェクト固有の公開後の操作
 
@@ -48,7 +48,7 @@ writes_worktree: false
 ## 延期adoptの終了
 
 1. 残る完成条件は、届く環境を探して自分で観測する（人が観測主体と書かれていても、判定するのは自分である）。
-2. 観測を終えられない項目と、観測が完成条件を満たさなかった項目は`adopt`せず、`agent-toolkit:process-wi/references/orchestration.md`「反映後の観測と効果記録」に従い、満たさなかった条件と観測結果を`実行した公開工程`に記す。
+2. 観測を終えられない項目と、観測が完成条件を満たさなかった項目は`adopt`せず、`agent-toolkit:process-wi/SKILL.md`「反映後の観測と効果記録」に従い、満たさなかった条件と観測結果を`実行した公開工程`に記す。
    観測先への反映を操作結果で確かめた項目は、`atk wi record-observation <AWI> needs-verify`の詳細へ次の欄を加え、同じ反映結果を`実行した公開工程`へ示す（`観測待機: なし`は有効な外部の待機条件が無い時に限る）。
    「実装commit」と「観測できる最も早い時刻」は`引き継ぎ記録先`へ記す。
 
@@ -80,7 +80,7 @@ CIで検証したcommit: <CI対象commitの7文字以上の一意な短縮OID。
 CIの結果: <CI成功|CI定義なし|CI実行対象外。後二者は共通判定の不在・非生成の証拠とローカル検証の成功を確認した場合だけ返す>
 ベースbranchの状態: <公開状態の4項目が成立した場合は「公開済み」。それ以外は項目名>
 版数: <更新後のバージョンまたは「bump不要」>
-実行した公開工程: <実行した工程と対象。`全体検証`が「ローカル成功」なら実行した検証のコマンドと選んだ範囲の根拠、終了コードおよび警告の有無、「CI判定」ならpush前に実行したCIが実行しないチェックと全体走査のチェックのコマンド、終了コードおよび警告の有無と、その集合を求めた根拠（プロジェクト規範の定めまたはpublish-changesの「検証とCI」手順2が定める4つの比較（CIの実行設定、有効なチェック、参照設定、実行環境）の結果）を必ず挙げる。`CIの結果`が`CI定義なし`なら、`agent-toolkit:publish-changes/references/ci.md`「公開先に対応するCI定義の判定」で使ったforge・repository・commitと不在の取得・コマンド・終了状態・結果も挙げる。同じtreeで実行済みのため省いたチェックは、省いた理由と実行済みの結果の所在を挙げる。無い場合は「なし」>
+実行した公開工程: <実行した工程と対象。`全体検証`が「ローカル成功」なら実行した検証のコマンドと選んだ範囲の根拠、終了コードおよび警告の有無、「CI判定」ならpush前に実行したCIが実行しないチェックと全体走査のチェックのコマンド、終了コードおよび警告の有無と、その集合を求めた根拠（プロジェクト規範の定めまたはpublish-changesの「検証とCI」手順2が定める4つの比較（CIの実行設定、有効なチェック、参照設定、実行環境）の結果）を必ず挙げる。`CIの結果`が`CI定義なし`なら、`agent-toolkit:publish-changes/SKILL.md`「公開先に対応するCI定義の判定」で使ったforge・repository・commitと不在の取得・コマンド・終了状態・結果も挙げる。同じtreeで実行済みのため省いたチェックは、省いた理由と実行済みの結果の所在を挙げる。無い場合は「なし」>
 延期後にadoptしたAWI: <実際にadoptしたAWIファイル名のJSON文字列配列。反映後の新プロセスでしか観測できない条件が残る項目と、観測が完成条件を満たさなかった項目を含めない。無い場合は[]>
 ```
 
@@ -96,7 +96,7 @@ CIで検証したcommit: <失敗したCIの対象commitの完全OID>
 診断: <失敗の内容と分かっている原因>
 CI記録: <既存のCI記録の所在>
 残る工程: <残る監視と延期adoptの対象>
-再開位置: agent-toolkit:process-wi/references/publishing.md「CI修正」
+再開位置: agent-toolkit:process-wi/SKILL.md「CI修正」
 ```
 
 `agent-toolkit:delegate/references/subagent.md`「返却形式の受け渡し」に従う。

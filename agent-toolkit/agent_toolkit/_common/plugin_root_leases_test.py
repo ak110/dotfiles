@@ -11,6 +11,7 @@ import pytest
 
 from agent_toolkit._common import plugin_root_leases as subject
 from agent_toolkit._common import state_paths
+from agent_toolkit._testing import isolation
 
 pytestmark = pytest.mark.windows
 
@@ -173,7 +174,7 @@ def test_legacy_area_judgement_reads_current_generation_despite_cached_previous_
     monkeypatch.setattr(stale, "_create_time", created_at - 10000)
     monkeypatch.setattr(stale, "_ident", (process.pid, created_at - 10000))
     monkeypatch.setitem(vars(subject.psutil)["_pmap"], process.pid, stale)
-    real_process_iter = subject.psutil.process_iter
+    real_process_iter = isolation.unrestricted_process_iter
 
     def own_process(*args: Any, **kwargs: Any) -> list[Any]:
         return [item for item in real_process_iter(*args, **kwargs) if item.pid == process.pid]

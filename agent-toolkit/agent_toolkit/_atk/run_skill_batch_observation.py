@@ -11,7 +11,6 @@ from agent_toolkit._common import (
     full_reads,
     session_record_paths,
     session_review,
-    session_review_analysis,
     shell_cwd,
     skill_modes,
 )
@@ -39,13 +38,11 @@ def start(batch: pathlib.Path, log_path: pathlib.Path) -> Attempt:
     initial = {
         rules.ANSWER_TRANSITIONS: True,
         rules.BATCH_PLAYBOOK: True,
-        rules.ANALYSIS_PLAYBOOK: None,
         rules.REPORT_PLAYBOOK: None,
         rules.REPORT: None,
         **dict.fromkeys(rules.AGGREGATES),
     }
     try:
-        initial[rules.ANALYSIS_PLAYBOOK] = bool(session_review_analysis.unfinished(manifest=batch, batch=manifest))
         analysis = session_review.batch_analysis_path(batch).read_text(encoding="utf-8")
         body = ("\n" + analysis).partition("\n## 横断の集計\n")[2].split("\n## ", 1)[0]
         for command, label in rules.AGGREGATES.items():
@@ -226,6 +223,12 @@ def _evidence(
                     found[item] = "unknown"
             continue
         delegated |= tool in {"Agent", "Task", "外部ツール", "functions.exec"} or "agents_server" in tool
+        if (
+            tool == "Skill"
+            and isinstance(skill := arguments.get("skill"), str)
+            and (item := f"{skill.rpartition(':')[2]}/SKILL.md") in names.values()
+        ):
+            remember(item, status)
         matched = full_reads.full_reads(tool, arguments, result, cwd, names.__contains__)
         for path in matched:
             remember(names[path], "success")

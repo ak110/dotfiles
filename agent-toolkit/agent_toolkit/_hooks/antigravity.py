@@ -351,7 +351,7 @@ def _dispatch(payload: dict[str, Any], event: str) -> dict[str, Any]:
                 or (reason if isinstance(reason, str) and reason.strip() else "")
                 or (
                     "内部のpretooluse hookが理由を返さずに操作を拒否した。"
-                    "拒否された操作とこの事実を、委譲先は委譲元へ、それ以外はユーザーへ報告してください。"
+                    "`agent-basics:bugfix`の初動で原因を調べ、認可の範囲内で自ら是正し、担当外の是正だけを委譲元へ渡してください。"
                 ),
             }
         overwrite = _native_subagent_context(payload)

@@ -218,7 +218,9 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
         async with _confirm_prelaunch_failure():
             validate_prompt(prompt)
             validate_cwd(cwd)
-            ticket = await admission.acquire(await run_file_operation(self.launcher_session_id), state_root=self._state_root())
+            ticket = await admission.acquire(
+                await run_file_operation(self.launcher_session_id), state_root=self._state_root(), model_type=model_type
+            )
         try:
             response = await self._start_admitted(
                 model_type,

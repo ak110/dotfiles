@@ -15,6 +15,8 @@ from agent_toolkit._atk import review_table
 from agent_toolkit._atk.managed_temp import paths as trial_paths
 from agent_toolkit._common.next_action import ActionableError
 
+pytestmark = pytest.mark.usefixtures("own_process_tree")
+
 
 def _write_cases(path: pathlib.Path) -> pathlib.Path:
     path.write_text(

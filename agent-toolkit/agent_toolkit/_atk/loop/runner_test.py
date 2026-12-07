@@ -1,18 +1,26 @@
-"""スーパーバイザーの起動し直しが、スーパーバイザーの上に残るプロセスの段数を増やさない振る舞い。  pyfltr: allow-comment
+"""スーパーバイザーの起動し直し、管理サービスの起動待ちの表示、利用上限の待機の記録の振る舞い。  pyfltr: allow-comment
 
+起動し直しはスーパーバイザーの上に残るプロセスの段数を増やさず、公開中の配布物が変わった時だけ起こる。
 `os.execv`は偽物で置き換え、渡す引数を確かめる。
 """
 
 from __future__ import annotations
 
+import contextlib
+import json
 import os
 import pathlib
+import signal
+import subprocess
 import sys
+import threading
+import types
+from typing import Any, cast
 
 import pytest
 
 from agent_toolkit._atk.loop import runner
-from agent_toolkit._common import plugin_environment
+from agent_toolkit._common import display_time, plugin_environment
 
 
 class _Restarted(Exception):
@@ -41,11 +49,12 @@ def test_run_restarts_in_place(tmp_path: pathlib.Path, monkeypatch: pytest.Monke
     calls: list[tuple[str, list[str]]] = []
 
     class FakeLoop:
-        def __init__(self, directory: pathlib.Path) -> None:
+        def __init__(self, directory: pathlib.Path, *, launched_code: bool) -> None:
+            del launched_code
             self.directory = directory
 
-        def run(self) -> tuple[int, bool]:
-            return 0, True
+        def run(self) -> tuple[int, pathlib.Path | None]:
+            return 0, runner._ROOT  # pylint: disable=protected-access
 
     def fake_execv(path: str, argv: list[str]) -> None:
         calls.append((path, list(argv)))
@@ -53,6 +62,7 @@ def test_run_restarts_in_place(tmp_path: pathlib.Path, monkeypatch: pytest.Monke
 
     monkeypatch.setattr(runner, "root", lambda: tmp_path)
     monkeypatch.setattr(runner, "_Loop", FakeLoop)
+    monkeypatch.setattr(runner, "published_root", lambda running: None)
     monkeypatch.setattr(runner.os, "execv", fake_execv)
     monkeypatch.setattr(sys, "argv", ["atk.py", "wi", "process-loop", "run"])
     monkeypatch.delenv(runner.RESTARTED_ENV, raising=False)
@@ -76,3 +86,330 @@ def test_release_inherited_locks(tmp_path: pathlib.Path) -> None:
 
         assert not os.get_inheritable(lock.fileno())
         assert os.get_inheritable(other.fileno())
+
+
+def _loop(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> runner._Loop:
+    loop = object.__new__(runner._Loop)
+    loop.directory = tmp_path
+    loop.supervisor = cast(Any, types.SimpleNamespace(supervisor_id="sup"))
+    loop.waiter = cast(Any, types.SimpleNamespace(close=lambda: None))
+    loop.stopping = False
+    loop.stop_signal = None
+    loop.launched_code = False
+    monkeypatch.setattr(runner.signal, "signal", lambda *_args: None)
+    return loop
+
+
+def test_long_service_wait_is_announced_until_it_ends(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    loop = _loop(tmp_path, monkeypatch)
+    monkeypatch.setattr(runner, "_WAIT_NOTICE_SECONDS", 0.01)
+    reminded = threading.Event()
+    original_print = print
+
+    def ensure_service(_supervisor_id: str) -> None:
+        assert reminded.wait(5)
+
+    def recording_print(*args: object, **kwargs: Any) -> None:
+        if args and str(args[0]).startswith("管理サービスの起動を待っている（"):
+            reminded.set()
+        original_print(*args, **kwargs)
+
+    monkeypatch.setattr(runner.children, "ensure_service", ensure_service)
+    monkeypatch.setattr("builtins.print", recording_print)
+    monkeypatch.setattr(runner, "generation", lambda _root: loop._signal(signal.SIGTERM, None) or "g1")
+
+    assert loop.run() == (0, None)
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0] == "管理サービスの起動を確かめている"
+    assert any(line.startswith("管理サービスの起動を待っている（") for line in lines[1:])
+    assert lines[-2].startswith("スーパーバイザーを起動した（g1、")
+    assert lines[-1] == "SIGTERMを受けたためスーパーバイザーを止める"
+
+
+def test_ctrl_c_during_service_wait_reports_the_wait_and_returns_130(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    loop = _loop(tmp_path, monkeypatch)
+
+    def ensure_service(_supervisor_id: str) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(runner.children, "ensure_service", ensure_service)
+
+    assert loop.run() == (130, None)
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[-1].startswith("管理サービスの起動待ちを中断した（") and lines[-1].endswith("秒経過）")
+
+
+def test_supervisor_projects_usage_limit_wait_from_show(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    resets_at = "2026-12-07T03:00:00+00:00"
+    waiting = {"type": "usage_limit", "limit_type": "five_hour", "resets_at": resets_at}
+    replies = iter(
+        [
+            {"status": "running", "api_error": waiting},
+            {"status": "running", "api_error": {**waiting, "elapsed_seconds": 30}},
+            {"status": "running", "api_error": {"type": "overload"}},
+            {"status": "running", "api_error": {"type": "usage_limit", "limit_type": "seven_day"}},
+        ]
+    )
+
+    def show(args: list[str], *, session_id: str, timeout: float) -> subprocess.CompletedProcess[str]:
+        assert args == ["agents", "show", "orchestrator"]
+        assert session_id == "supervisor"
+        return subprocess.CompletedProcess(args, 0, json.dumps(next(replies)), "")
+
+    monkeypatch.setattr(runner.children, "atk", show)
+    operations = runner.AgentsOperations(tmp_path)
+    operations.supervisor_id = "supervisor"
+    assert operations.info("orchestrator").status == "running"
+    announcement = capsys.readouterr().out
+    assert waiting["limit_type"] in announcement and display_time.format_display_iso(resets_at) in announcement
+    path = tmp_path / "usage-limit-wait.json"
+    recorded = json.loads(path.read_text(encoding="utf-8"))
+    assert (recorded["session_id"], recorded["limit_type"], recorded["resets_at"]) == ("orchestrator", "five_hour", resets_at)
+    operations.info("orchestrator")
+    operations.info("orchestrator")
+    assert not capsys.readouterr().out
+    assert json.loads(path.read_text(encoding="utf-8")) == recorded
+    operations.info("orchestrator")
+    assert "不明" in capsys.readouterr().out
+    assert json.loads(path.read_text(encoding="utf-8"))["resets_at"] is None
+
+
+def _distribution(directory: pathlib.Path, version: str) -> pathlib.Path:
+    """起動し直しに使うファイルを持つagent-toolkitの配布物を作る。  pyfltr: allow-comment"""
+    (directory / ".claude-plugin").mkdir(parents=True)
+    (directory / ".claude-plugin" / "plugin.json").write_text(json.dumps({"version": version}), encoding="utf-8")
+    for name in ("scripts/launch.py", "scripts/atk.cmd", "agent_toolkit/atk.py", "agent_toolkit/module.py"):
+        (directory / name).parent.mkdir(parents=True, exist_ok=True)
+        (directory / name).write_text(f"# {version}\n", encoding="utf-8")
+    return directory.resolve()
+
+
+def _publish(dotfiles: pathlib.Path, release: str) -> None:
+    """update-dotfilesと同じ形で、ローカル導入用marketplaceのsourceを配布物へ向ける。  pyfltr: allow-comment"""
+    catalog = dotfiles / runner.LOCAL_MARKETPLACE / ".claude-plugin" / "marketplace.json"
+    catalog.parent.mkdir(parents=True, exist_ok=True)
+    plugins = [
+        {"name": "agent-basics", "source": f"./releases/{release}/agent-basics"},
+        {"name": "agent-toolkit", "source": f"./releases/{release}/agent-toolkit"},
+    ]
+    catalog.write_text(json.dumps({"name": "ak110-dotfiles", "plugins": plugins}), encoding="utf-8")
+
+
+@pytest.fixture(name="dotfiles")
+def _dotfiles(tmp_path: pathlib.Path) -> pathlib.Path:
+    """作業ツリーと、そこから公開した配布物2つ（aとb）を持つdotfiles。公開中はa。  pyfltr: allow-comment"""
+    dotfiles = tmp_path / "dotfiles"
+    _distribution(dotfiles / "agent-toolkit", "1.0.0")
+    for release in ("a", "b"):
+        _distribution(dotfiles / runner.LOCAL_MARKETPLACE / "releases" / release / "agent-toolkit", f"1.0.0.{release}")
+    _publish(dotfiles, "a")
+    return dotfiles
+
+
+def _release(dotfiles: pathlib.Path, release: str) -> pathlib.Path:
+    return (dotfiles / runner.LOCAL_MARKETPLACE / "releases" / release / "agent-toolkit").resolve()
+
+
+def test_published_root_is_read_from_the_same_marketplace(dotfiles: pathlib.Path) -> None:
+    """作業ツリーと配布物のどちらで動いていても、同じmarketplace.jsonのsourceを返す。  pyfltr: allow-comment"""
+    assert runner.published_root((dotfiles / "agent-toolkit").resolve()) == _release(dotfiles, "a")
+    assert runner.published_root(_release(dotfiles, "a")) == _release(dotfiles, "a")
+    assert runner.published_root(_release(dotfiles, "b")) == _release(dotfiles, "a")
+
+
+@pytest.mark.parametrize(
+    "catalog",
+    [
+        None,
+        "{",
+        json.dumps({"plugins": [{"name": "agent-basics", "source": "./releases/a/agent-basics"}]}),
+        json.dumps({"plugins": [{"name": "agent-toolkit", "source": "./releases/missing/agent-toolkit"}]}),
+    ],
+    ids=["no-marketplace", "unreadable", "no-agent-toolkit", "missing-target"],
+)
+def test_published_root_is_none_when_it_cannot_be_resolved(dotfiles: pathlib.Path, catalog: str | None) -> None:
+    path = dotfiles / runner.LOCAL_MARKETPLACE / ".claude-plugin" / "marketplace.json"
+    if catalog is None:
+        path.unlink()
+    else:
+        path.write_text(catalog, encoding="utf-8")
+
+    assert runner.published_root((dotfiles / "agent-toolkit").resolve()) is None
+
+
+class _FakeSupervisor:
+    """`step`へ渡された配布物の値を記録し、点検の回数に応じて手元のファイルを変える。  pyfltr: allow-comment"""
+
+    def __init__(self, actions: list[Any]) -> None:
+        self.supervisor_id = "supervisor-1"
+        self.state = type("State", (), {"pending_handoff": None, "orchestrator": None})()
+        self.distributions: list[str] = []
+        self._actions = actions
+
+    def step(self, now: float, distribution: str) -> str:
+        del now
+        self.distributions.append(distribution)
+        action = self._actions.pop(0) if self._actions else None
+        if action is not None:
+            action()
+        return "continue"
+
+
+def _run_loop(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, running: pathlib.Path, actions: list[Any], *, launched_code: bool
+) -> tuple[pathlib.Path | None, list[str]]:
+    """実行中のrootをrunningにして`_Loop.run`を回し、起動し直し先と`step`へ渡した値を返す。  pyfltr: allow-comment"""
+    supervisor = _FakeSupervisor(actions)
+
+    class Waiter:
+        def __init__(self, path: pathlib.Path) -> None:
+            del path
+
+        def close(self) -> None:
+            pass
+
+    monkeypatch.setattr(runner, "_ROOT", running)
+    monkeypatch.setattr(runner.sv, "Supervisor", lambda directory, ops, state_dir: supervisor)
+    monkeypatch.setattr(runner, "AgentsOperations", lambda directory: type("Ops", (), {"supervisor_id": ""})())
+    monkeypatch.setattr(runner.sessions, "Waiter", Waiter)
+    monkeypatch.setattr(runner.children, "ensure_service", lambda session_id: None)
+    monkeypatch.setattr(runner.leases, "renew", lambda session_id, now: None)
+    monkeypatch.setattr(runner, "_TICK_SECONDS", 0.0)
+    monkeypatch.setattr(runner, "_CHECK_SECONDS", 0.0)
+    monkeypatch.setattr(runner, "_GENERATION_SECONDS", 0.0)
+    monkeypatch.setattr(runner.signal, "signal", lambda number, handler: None)
+    directory = tmp_path / "supervisor"
+    directory.mkdir()
+    code, target = runner._Loop(directory, launched_code=launched_code).run()  # pylint: disable=protected-access
+    assert code == 0
+    return target, supervisor.distributions
+
+
+def test_worktree_changes_neither_restart_nor_change_the_distribution(
+    dotfiles: pathlib.Path, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """公開中の配布物で動くと、作業ツリーへの統合では起動し直さず、`step`へ渡す値も変えない。  pyfltr: allow-comment
+
+    sourceが別の配布物へ変わった時に、その配布物で起動し直す。
+    """
+    worktree_module = dotfiles / "agent-toolkit" / "agent_toolkit" / "module.py"
+    actions = [
+        lambda: worktree_module.write_text("# 統合1\n", encoding="utf-8"),
+        lambda: (dotfiles / "agent-toolkit" / "scripts" / "launch.py").write_text("# 統合2\n", encoding="utf-8"),
+        lambda: _publish(dotfiles, "b"),
+    ]
+
+    target, distributions = _run_loop(monkeypatch, tmp_path, _release(dotfiles, "a"), actions, launched_code=False)
+
+    # 起動時の行に実行中のコードの所在を出し、どの配布物で動いているかを確かめられるようにする。  # pyfltr: allow-comment
+    assert f"コード {_release(dotfiles, 'a')}、" in capsys.readouterr().out
+    assert target == _release(dotfiles, "b")
+    assert distributions == [runner.generation(_release(dotfiles, "a"))] * 3
+    assert runner.generation(_release(dotfiles, "b")) != distributions[0]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIXの起動し直しの経路")
+def test_a_new_published_distribution_restarts_through_its_launcher(dotfiles: pathlib.Path) -> None:
+    target = runner.restart_target(_release(dotfiles, "a"), "unused", launched_code=False)
+    assert target is None
+    _publish(dotfiles, "b")
+
+    target = runner.restart_target(_release(dotfiles, "a"), "unused", launched_code=False)
+
+    assert target == _release(dotfiles, "b")
+    argv = runner.restart_argv(target, ["wi", "process-loop", "run"])
+    assert argv[1:4] == [
+        str(_release(dotfiles, "b") / "scripts" / "launch.py"),
+        "--prepare-if-missing",
+        str(_release(dotfiles, "b") / "agent_toolkit" / "atk.py"),
+    ]
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windowsの起動し直しの経路")
+def test_a_new_published_distribution_restarts_through_its_cmd_launcher(dotfiles: pathlib.Path) -> None:
+    _publish(dotfiles, "b")
+
+    target = runner.restart_target(_release(dotfiles, "a"), "unused", launched_code=False)
+
+    assert target == _release(dotfiles, "b")
+    argv = runner.restart_argv(target, ["wi", "process-loop", "run"])
+    assert argv[1:] == ["/d", "/c", str(_release(dotfiles, "b") / "scripts" / "atk.cmd"), "wi", "process-loop", "run"]
+
+
+def test_launched_code_restarts_only_when_its_own_generation_changes(
+    dotfiles: pathlib.Path, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`--launched-code`では公開中の配布物へ移らず、起動したコードの世代の変化で同じrootへ起動し直す。  pyfltr: allow-comment"""
+    worktree = (dotfiles / "agent-toolkit").resolve()
+    actions = [
+        lambda: _publish(dotfiles, "b"),
+        lambda: (worktree / "agent_toolkit" / "module.py").write_text("# 統合\n", encoding="utf-8"),
+    ]
+
+    target, distributions = _run_loop(monkeypatch, tmp_path, worktree, actions, launched_code=True)
+
+    assert target == worktree
+    assert len(distributions) == 2
+
+
+def _start(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, running: pathlib.Path, *, launched_code: bool) -> list[str]:
+    """`run`を起動し、起動直後のexecvの引数（移らなければ空）を返す。ループには入らない。  pyfltr: allow-comment"""
+    calls: list[str] = []
+
+    class FakeLoop:
+        def __init__(self, directory: pathlib.Path, *, launched_code: bool) -> None:
+            del directory, launched_code
+
+        def run(self) -> tuple[int, pathlib.Path | None]:
+            return 0, None
+
+    def fake_execv(path: str, argv: list[str]) -> None:
+        del path
+        calls.extend(argv)
+        raise _Restarted
+
+    monkeypatch.setattr(runner, "_ROOT", running)
+    monkeypatch.setattr(runner, "root", lambda: tmp_path / "supervisor")
+    monkeypatch.setattr(runner, "_Loop", FakeLoop)
+    monkeypatch.setattr(runner.os, "execv", fake_execv)
+    argv = ["wi", "process-loop", "run", *(["--launched-code"] if launched_code else [])]
+    monkeypatch.setattr(sys, "argv", ["atk.py", *argv])
+    monkeypatch.delenv(runner.RESTARTED_ENV, raising=False)
+    with contextlib.suppress(_Restarted):
+        assert runner.run(launched_code=launched_code) == 0
+    assert runner.RESTARTED_ENV not in os.environ
+    return calls
+
+
+def test_starting_from_the_worktree_moves_to_the_published_distribution(
+    dotfiles: pathlib.Path, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _start(monkeypatch, tmp_path, (dotfiles / "agent-toolkit").resolve(), launched_code=False)
+
+    assert calls == runner.restart_argv(_release(dotfiles, "a"), ["wi", "process-loop", "run"])
+
+
+def test_starting_from_the_published_distribution_stays(
+    dotfiles: pathlib.Path, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert _start(monkeypatch, tmp_path, _release(dotfiles, "a"), launched_code=False) == []
+
+
+def test_starting_without_a_marketplace_stays_on_the_launched_code(
+    dotfiles: pathlib.Path, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (dotfiles / runner.LOCAL_MARKETPLACE / ".claude-plugin" / "marketplace.json").unlink()
+
+    assert _start(monkeypatch, tmp_path, (dotfiles / "agent-toolkit").resolve(), launched_code=False) == []
+
+
+def test_starting_with_launched_code_stays_on_the_worktree(
+    dotfiles: pathlib.Path, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert _start(monkeypatch, tmp_path, (dotfiles / "agent-toolkit").resolve(), launched_code=True) == []

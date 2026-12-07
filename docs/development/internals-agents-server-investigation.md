@@ -10,6 +10,7 @@
 診断ログが保存されるディレクトリは、`agent-toolkit/agent_toolkit/_common/state_paths.py`の`state_dir`によって解決され、`atk config get state_dir`の出力と一致する。
 Linux環境では`platformdirs`の`user_state_dir("agent-toolkit", appauthor=False)`を使用し、相対パスの`XDG_STATE_HOME`は`HOME/.local/state`へ退避する。
 Windows環境では`LOCALAPPDATA`配下の`agent-toolkit`を使用する。
+`AGENT_TOOLKIT_STORAGE_ROOT`を指定した環境では、その配下の`state/agent-toolkit`を使用する。
 Claude Codeにおける作業ディレクトリのスラッグは、絶対パスの区切り文字や記号をハイフンへ置換した文字列である。
 
 `agents_server`の診断ログを出力する各モジュールは以下のとおり。
@@ -47,7 +48,7 @@ Claude Codeにおける作業ディレクトリのスラッグは、絶対パス
 
 ## 切り分けの順序
 
-1. 原因分析の基準を揃えるため、`agent-basics:bugfix`を起動し、`agent-basics:bugfix/references/causes.md`「観測と推測の区別」「場面ごとの確かめ方」を適用する。
+1. 原因分析の基準を揃えるため、`agent-basics:bugfix`を起動し、`agent-basics:bugfix/SKILL.md`「観測と推測の区別」「場面ごとの確かめ方」を適用する。
 2. 発生箇所を特定するため、「観測できる記録の所在」から診断を取得する。
    通常の応答では`seconds_since_activity`で最後の活動からの経過時間を確認し、絶対時刻や実行パラメーターの比較には`show(verbose=True)`を使う。
    API失敗の公開診断にはエラー種別、HTTPステータスコード、経過時間、初期化診断には受信メッセージの種別と失敗箇所の詳細がある。
@@ -106,5 +107,5 @@ Claude Codeにおける作業ディレクトリのスラッグは、絶対パス
   詳細な診断情報を採取するには、必ず`--debug-file`オプションを使用してファイルに出力させる。
 - プロセス起動が「委譲先の作業ディレクトリでプラグインの起動コマンドが失敗した」というエラーで拒否された場合、主な原因は委譲先の作業ディレクトリ上で`uv`や`uvx`が実行できないことにある。
   例外情報に記録された`cwd`や標準エラー出力を確認する。
-  miseの設定が未信頼（untrusted）になっている場合は、委譲元の手順（`agent-toolkit/skills/process-wi/references/orchestration.md`など）に従って`mise trust`を実行するなどの準備をする。
+  miseの設定が未信頼（untrusted）になっている場合は、隔離worktreeの環境を準備する手順（`agent-toolkit/skills/implement/SKILL.md`の手順3と対象リポジトリの開発スキル）に従って`mise trust`を実行するなどの準備をする。
   それより前に起動された委譲先で発生した接続エラーについては、前述の接続失敗記録の一覧から該当ログを確認する。

@@ -13,6 +13,7 @@ from pathlib import Path
 
 import psutil
 import pytest
+from agent_toolkit._testing import isolation
 
 from pytools._internal import claude_common as _claude_common
 from pytools._internal import claude_marketplace as _claude_marketplace
@@ -20,6 +21,7 @@ from pytools._internal import claude_plugin_references as _claude_plugin_referen
 from pytools._internal import common as _common
 from pytools._internal import install_claude_plugins as _install_claude_plugins
 from pytools._internal import setup_cli_common as _setup_cli_common
+from pytools._internal import sync_report as _sync_report
 from pytools._internal.update_claude_settings import update_claude_settings
 
 FakeRunFunc = Callable[..., subprocess.CompletedProcess[str] | None]
@@ -351,7 +353,7 @@ class ResidentProcesses:
         self._bin = tmp_path / "resident-bin"
         self._processes: list[subprocess.Popen[bytes]] = []
         self._resources = contextlib.ExitStack()
-        real_process_iter = psutil.process_iter
+        real_process_iter = isolation.unrestricted_process_iter
 
         def own_processes(*args: typing.Any, **kwargs: typing.Any) -> list[typing.Any]:
             pids = {process.pid for process in self._processes if process.poll() is None}
@@ -430,3 +432,13 @@ def _isolate_plugin_cleanup(monkeypatch: pytest.MonkeyPatch) -> None:
 def _disable_auto_managed_plugins(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(_install_claude_plugins, "_auto_disable_plugins", lambda _raw, _enabled: (0, 0))
     monkeypatch.setattr(_install_claude_plugins, "compute_recommended_commands", lambda _raw, _enabled: [])
+
+
+def redirect_sync_report(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    """同期結果の記録先を試験の一時領域へ向けて返す。  pyfltr: allow-comment
+
+    記録先は収集時に定数へ確定するため、共通の隔離では試験ごとに分かれない。
+    """
+    report_path = tmp_path / "state" / "sync-report.json"
+    monkeypatch.setattr(_sync_report, "REPORT_PATH", report_path)
+    return report_path

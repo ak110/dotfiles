@@ -14,6 +14,8 @@ from pytools._internal._test_helpers import make_branching_fake as _make_branchi
 from pytools._internal._test_helpers import make_static_fake as _make_static_fake
 from pytools._internal._test_helpers import ok_result as _ok
 
+pytestmark = pytest.mark.usefixtures("own_process_tree")
+
 
 def _expected_vbs(exe: pathlib.Path) -> str:
     return f'CreateObject("WScript.Shell").Run """{exe}"" serve", 0, False\n'
@@ -344,6 +346,7 @@ def test_interactive_restart_failure_is_not_reported_as_restored(monkeypatch: py
         assert "task failed" in outcome.failure
 
 
+@pytest.mark.real_host
 @pytest.mark.skipif(
     os.name == "nt", reason="仮想環境のpython.exeは本体を子として起動するため、起動したPIDだけに走査を限定できない"
 )

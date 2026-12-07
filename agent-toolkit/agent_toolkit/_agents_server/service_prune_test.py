@@ -11,6 +11,8 @@ from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._common import agents_generation_index
 from agent_toolkit._testing import service_lifetime
 
+pytestmark = pytest.mark.real_host
+
 _DEAD = "999999999:1"
 
 

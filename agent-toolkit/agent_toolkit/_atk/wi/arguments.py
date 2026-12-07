@@ -6,6 +6,7 @@ lazy from agent_toolkit._atk import cli_support as _cli_support
 lazy from agent_toolkit._atk import help_text as _atk_help
 lazy from agent_toolkit._atk.wi import constants as _wi_constants
 lazy from agent_toolkit._atk.wi import filenames as _wi_filenames
+lazy from agent_toolkit._atk.wi import filters as _wi_filters
 lazy from agent_toolkit._atk.wi import repo as _wi_repo
 
 
@@ -14,6 +15,11 @@ def _source_filter_type(value: str) -> str:
     if not remainder:
         raise _cli_support.argument_type_error(
             "空文字列は指定できません", "空でない投入元識別子を指定する（例: --source=session-review）"
+        )
+    if value.startswith("!") and remainder in _wi_filters.SOURCE_CATEGORIES:
+        raise _cli_support.argument_type_error(
+            f"`{value}`は指定できません（{remainder}は分類の予約語で否定できない）",
+            "人が書いた項目は--source=human、エージェントが起票した項目は--source=agentで指定する",
         )
     return value
 
@@ -26,12 +32,15 @@ def add_source_arg(parser: argparse.ArgumentParser, *, multiple: bool = False) -
         action="append" if multiple else "store",
         default=None,
         help=(
-            "投入元識別子（frontmatterのsource）で限定する。完全一致の値、"
-            "または先頭に`!`を付けた否定指定（無指定エントリも対象に含む）を指定する。"
-            "空文字列（`--source=`・`--source=!`）は拒否する。"
-            "例: --source=session-review、--source=!session-review"
+            "投入元識別子（frontmatterのsource）で限定する。"
+            "human（sourceが無いか空の項目。画面から作った項目など）、agent（sourceがある項目）、"
+            "all（限定しない。指定なしと同じ）は分類として扱う。"
+            "それ以外は完全一致の値、または先頭に`!`を付けた否定指定（無指定エントリも対象に含む）を指定する。"
+            "空文字列（`--source=`・`--source=!`）と`!all`・`!human`・`!agent`は拒否する。"
+            "例: --source=human、--source=agent、--source=session-review、--source=!session-review"
         ),
     )
+    parser.set_defaults(_source_filter=True)
 
 
 def add_target_repo_arg(
@@ -138,6 +147,20 @@ def add_bulk_transition_args(parser: Any, *, action_label: str) -> None:
             f"（{action_label}の直前は毎回同期する）。--all指定時のみ有効。"
         ),
     )
+
+
+EXPECT_REVISION_PROBLEM = "--expect-revisionは同期を省略せずにファイル名1件を指定してください"
+
+
+def expect_revision_problem(*, all_entries: bool, skip_push: bool, filename_count: int) -> str | None:
+    """`atk wi adopt`・`atk wi reject`で`--expect-revision`と併用できない指定なら拒否の理由を返す。  pyfltr: allow-comment
+
+    版の照合は同期した本文で行うため、同期の省略と一括指定と併用できない。
+    採否のコマンドと`atk lane integrate`のmanifestの検査が同じ判定を使う。
+    """
+    if all_entries or skip_push or filename_count != 1:
+        return EXPECT_REVISION_PROBLEM
+    return None
 
 
 def add_adopt_parser(sub: Any) -> None:

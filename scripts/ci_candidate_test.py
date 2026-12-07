@@ -85,3 +85,58 @@ def test_candidate_must_contain_the_integration_target(tmp_path: pathlib.Path, m
     calls = _fake_ci(monkeypatch, origin, [])
     assert ci_candidate.main([unrelated]) == ci_candidate.wait_ci.EXIT_USAGE
     assert calls == []
+
+
+@pytest.mark.parametrize(
+    ("paths", "expected"),
+    [
+        ([f"src/m{index}.py" for index in range(200)], "200件以上"),
+        (".github/workflows/ci.yaml", "CIの設定"),
+        ("scripts/ci_owner.py", "CIの設定"),
+        ("agent-toolkit/agent_toolkit/_testing/work_scenarios.py", "性能検査"),
+        ("agent-toolkit/agent_toolkit/perf_regression_test.py", "性能検査"),
+        ("bin/atk.cmd", "Windows"),
+        ("share/setup.ps1", "Windows"),
+        (".chezmoi-source/run_setup-windows.ps1.tmpl", "Windows"),
+        ("share/claude_settings_json_managed.win32.json", "Windows"),
+        (".github/actions/ci-test-windows/action.yml", "Windows"),
+    ],
+)
+def test_required_reasons_match_each_condition(paths: list[str] | str, expected: str) -> None:
+    reasons = ci_candidate.required_reasons([paths] if isinstance(paths, str) else paths)
+    assert any(expected in reason for reason in reasons), reasons
+
+
+@pytest.mark.parametrize(
+    "paths",
+    [
+        [f"src/m{index}.py" for index in range(199)],
+        ["scripts/ci_notes.md", "scripts/pyfltr_precommit.py", "docs/github.md"],
+        ["agent-toolkit/agent_toolkit/_testing/scenarios.py", "share/settings.posix.json", "bin/atk"],
+    ],
+)
+def test_required_reasons_are_empty_outside_the_conditions(paths: list[str]) -> None:
+    assert ci_candidate.required_reasons(paths) == []
+
+
+def test_required_only_skips_push_when_no_condition_matches(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    repository, origin, base = _candidate(tmp_path, monkeypatch)
+    (repository / "file").write_text("変更\n", encoding="utf-8")
+    commit_all(repository, "小さな変更")
+    calls = _fake_ci(monkeypatch, origin, [0])
+    assert ci_candidate.main([base, "--required-only"]) == 0
+    assert calls == [] and _branches(origin) == ""
+
+
+def test_required_only_waits_for_ci_when_a_condition_matches(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    repository, origin, base = _candidate(tmp_path, monkeypatch)
+    (repository / "setup.ps1").write_text("Write-Output 1\n", encoding="utf-8")
+    commit_all(repository, "Windowsの経路")
+    calls = _fake_ci(monkeypatch, origin, [0])
+    assert ci_candidate.main([base, "--required-only"]) == 0
+    assert [call[0] for call in calls] == ["--write-baseline", "--baseline"]
+
+
+def test_required_only_needs_the_integration_target(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _candidate(tmp_path, monkeypatch)
+    assert ci_candidate.main(["--required-only"]) == ci_candidate.wait_ci.EXIT_USAGE

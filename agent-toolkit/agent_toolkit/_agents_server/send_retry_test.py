@@ -13,8 +13,6 @@ from agent_toolkit._common.next_action import ActionableError
 @pytest.mark.parametrize("check", sorted(send_misdetection.RETRY))
 @pytest.mark.parametrize(("first_claimed", "second_claimed"), [(True, False), (False, True), (True, True), (False, False)])
 async def test_one_ui_success_per_rejection(tmp_path, monkeypatch, check, first_claimed, second_claimed):
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     sid, body = "retry-case", "同じ本文"
     request = AsyncMock(return_value={"ok": True})
     assert send_misdetection.remember_rejection(sid, check, body, "original-call")
@@ -55,8 +53,6 @@ async def test_initial_delivery_does_not_need_state_write(tmp_path, monkeypatch)
 
 @pytest.mark.asyncio
 async def test_independent_delivery_after_timeout(tmp_path, monkeypatch):
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     body = "確認した。"
     request = AsyncMock(side_effect=[TimeoutError("表示結果不明"), {"ok": True}])
     with pytest.raises(TimeoutError):
@@ -68,8 +64,6 @@ async def test_independent_delivery_after_timeout(tmp_path, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_rejected_delivery_with_unknown_result_is_not_replayed(tmp_path, monkeypatch):
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     sid, body = "known-case", "同じ本文"
     assert send_misdetection.remember_rejection(sid, "response-language", body, "call")
     unknown = ActionableError("表示結果不明", next_action="表示の有無を先に確かめる")
@@ -84,8 +78,6 @@ async def test_rejected_delivery_with_unknown_result_is_not_replayed(tmp_path, m
 
 @pytest.mark.asyncio
 async def test_known_rejection_cannot_be_retried_without_state_write(tmp_path, monkeypatch):
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     sid, body = "write-failure-case", "同じ本文"
     assert send_misdetection.remember_rejection(sid, "response-language", body, "call")
     monkeypatch.setattr(session_state, "update_state", lambda *_args: False)

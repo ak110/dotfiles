@@ -23,6 +23,7 @@ from agent_toolkit._common import (
 from agent_toolkit._common.wait_schedule import get_wait_timeout
 from agent_toolkit._git import command as git_command
 from agent_toolkit._git import worktrees as git_worktrees
+lazy from agent_toolkit._atk import claude_bash_wrapper
 lazy from agent_toolkit._common import bash_invocations, session_registry, shell_segments, task_documents
 
 # 所有側の解放応答は短い制御操作であり、LLMの結果待機TTLまで引き延ばさない。
@@ -262,8 +263,13 @@ def _process_argument_paths(argument: str, *, strict: bool, shell_body: bool) ->
 
 def _overlong_shell_paths(body: str) -> Iterator[pathlib.Path]:
     # シェル本文全体で失敗した要素から、後続の文や別のファイル名の参照までは否定できない。  # pyfltr: allow-comment
+    # Bashツールの前置きは展開を含むため、作る側と同じ形の時だけ外して静的な値と残りを走査する。  # pyfltr: allow-comment
+    parts = claude_bash_wrapper.split(body)
+    bodies, prefix_words = (body,), ()
+    if parts is not None:
+        bodies, prefix_words = parts.bodies, parts.paths
     try:
-        words = bash_invocations.bash_reference_words(body)
+        words = (*(word for text in bodies for word in bash_invocations.bash_reference_words(text)), *prefix_words)
     except ValueError as error:
         raise _ShellUndetermined from error
     if not words:

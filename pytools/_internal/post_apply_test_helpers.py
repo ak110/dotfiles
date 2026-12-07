@@ -9,6 +9,7 @@ import pytest
 
 from pytools import post_apply
 from pytools._internal import post_apply_outcome, removed_paths
+from pytools._internal._test_helpers import redirect_sync_report
 
 _IMPORT_HOME = Path.home()
 
@@ -45,10 +46,7 @@ def _gated_steps(count: int, monkeypatch: pytest.MonkeyPatch) -> list[post_apply
 
 @pytest.fixture(autouse=True, name="sync_report_path")
 def _isolate_sync_report(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
-    """同期結果の記録先を一時領域へ向け、実行環境の状態ディレクトリを書き換えないようにする。"""
-    report_path = tmp_path / "state" / "sync-report.json"
-    monkeypatch.setattr(post_apply.sync_report, "REPORT_PATH", report_path)
-    return report_path
+    return redirect_sync_report(monkeypatch, tmp_path)
 
 
 def _registered_paths(base: Path) -> list[Path]:

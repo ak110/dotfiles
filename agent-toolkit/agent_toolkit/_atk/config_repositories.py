@@ -10,7 +10,7 @@ from typing import Annotated, Any, Literal
 
 import pydantic
 
-from agent_toolkit._common import runtime_environment
+from agent_toolkit._common import runtime_environment, storage_locations
 from agent_toolkit._git import command as git
 from agent_toolkit._git import remote
 
@@ -88,7 +88,7 @@ def normalize_path(value: str) -> str:
     if caller is None:
         return str(pathlib.Path(value).expanduser().resolve())
     parts = pathlib.Path(value).parts
-    path = runtime_environment.home().joinpath(*parts[1:]) if parts[0] == "~" else pathlib.Path(value).expanduser()
+    path = storage_locations.home().joinpath(*parts[1:]) if parts[0] == "~" else pathlib.Path(value).expanduser()
     return str((path if path.is_absolute() else caller.cwd / path).resolve())
 
 

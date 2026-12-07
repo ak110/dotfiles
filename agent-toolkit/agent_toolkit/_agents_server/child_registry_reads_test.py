@@ -11,7 +11,7 @@ import pytest
 
 from agent_toolkit._agents_server import child_registry_reads, resume_waits, state, wait_file
 from agent_toolkit._agents_server.manager import AgentsServerManager
-from agent_toolkit._common import session_registry, state_paths
+from agent_toolkit._common import session_registry
 from agent_toolkit._common.process_identity import ProcessIdentity
 
 
@@ -46,7 +46,6 @@ def _write_record(path: pathlib.Path, *, turn: int = 1, owner: ProcessIdentity |
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("past_stamp")
 async def test_wait_reads_only_changed_child_records(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     for child in ("first", "second"):
         _write_record(session_registry.registry_directory() / f"{child}.json")
     source_reads: list[str] = []

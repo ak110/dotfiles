@@ -9,7 +9,7 @@ Claudeのidleとストリーム終了で確定する対象は、背景完了待�
 形式の受理は実際の全文・比較資料・判定範囲の確認を保証しないため、その意味上の検収はレビュー担当が保持する。
 独自の読了台帳と継続管理を加える案は、既存の1回の形式回復と親の対象別検収で必要結果を維持できるため採らない。
 
-文章起草の現行の起動条件は[工程別モデル設定](../../agent-toolkit/skills/delegate/references/model-settings.md#工程別モデル設定)を参照する。
+文章起草の現行の起動条件は[工程別モデル設定](../../agent-toolkit/skills/delegate/SKILL.md#工程別モデル設定)を参照する。
 ユーザーは2026年12月2日、PR・MR・イシュー・Releaseの日本語本文と、エンドユーザー向け文書の日本語の節の追加・改稿では、その都度の指示がなくても下書きを執筆モデルで書き直すと回答した（`20261202-160805-001.md`「ユーザー指摘の逐語引用」の最後の回答）。
 それ以外の文章はユーザーが指定したときだけ執筆モデルを使う。
 事実確認と採否は起草した担当に残し、利用できる候補がなければ下書きで進む。
@@ -27,7 +27,7 @@ Claudeのidleとストリーム終了で確定する対象は、背景完了待�
 
 ## 委譲手段の選択
 
-Claude Codeからの委譲手段は`agent-toolkit/skills/delegate/SKILL.md`「要否判定」と`agent-toolkit/skills/delegate/references/delegation-launch.md`「実行手段」が定める。
+Claude Codeからの委譲手段は`agent-toolkit/skills/delegate/SKILL.md`「要否判定」と`agent-toolkit/skills/delegate/SKILL.md`「実行手段」が定める。
 通常は`agents_server`を使う。
 専用agent定義、ユーザーまたは上位主体の明示指示、fork、およびMCPツールを呼び出せない場合にAgentツールへ切り替える。
 Agentツールは工程別モデル設定のeffortを渡せず、engineとモデルも異なり得るため、切り替えた工程、本来の設定値と理由を報告に残す。

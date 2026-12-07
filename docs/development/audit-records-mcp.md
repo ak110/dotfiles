@@ -2,7 +2,7 @@
 
 [監査記録の索引](audit-records.md)に収録対象と記録の書式を示す。
 
-## agent-basics/skills/design-standards/references/mcp-server-design.md：典拠：2026年10月2日
+## agent-basics/skills/design-standards/references/mcp-server-design.md：MCPサーバーの設計指針の仕様資料：2026年10月2日
 
 2026年10月2日、同書の典拠表の各資料を取得した。
 Claude Code公式資料（Claude Code 2.1.286の時点）の「For MCP server authors」は、ツール説明とserver instructionsを各2,048文字に切り詰めると記す。
@@ -58,7 +58,7 @@ pyfltrの公開ツールは`build_server`が登録する11件である。
   未確定として、workerプロセスからの結果JSONの読み取りに例外処理が無く、外部ツールがファイル記述子1へ直接書いた場合は汎用のエラー本文になる可能性がある（プロトコル違反ではない）。
   子プロセスの標準出力が常に取り込まれるかは確認していない
 
-## agent-basics/skills/design-standards/references/mcp-server-design.md：ホスト固有の条件：2026年10月13日
+## agent-basics/skills/design-standards/SKILL.md：ホスト固有の条件：2026年10月13日
 
 2026年10月13日、Claude Codeの公式リリースノートを`gh release view <タグ> -R anthropics/claude-code`で取得した。
 2つのバージョンの変更項目は次のとおりである。
@@ -77,7 +77,9 @@ v2.1.296: Changed the default limit on MCP tool descriptions sent up front and o
 agents_serverは全説明とinstructionsを初期送信の4,096文字以内に保つ。
 検索後の16,384文字も同時に満たすため、検索の有無で説明を変えない。
 説明長とinstructions長は`_agents_server/tool_descriptions_test.py::test_tool_descriptions_fit_claude_code_truncation_and_describe_every_argument`が確かめる。
-説明の先頭4,096文字に`EXPLORE_CAPABILITIES`が届くことは、`tool_descriptions.py`が`start`の説明へこの定数を連結する構成と、同じ説明長のテストで保つ。
+委譲元が読む軽量modeの選択の目安は、`tool_descriptions.py`の`MODE_DESCRIPTION`（`start`の`mode`の引数説明）が示す。
+委譲先へ届く能力説明は、`launch_prompts.py`が`explore`の起動本文へ加える`EXPLORE_CAPABILITIES`である。
+`start`の説明へこの定数を連結する構成は`1a80b6b65`で除いた。
 登録済み`start`の説明と`mode`引数への到達、軽量modeの選択基準、起動プロンプトへの能力説明の有無を確かめていた3件のテストは、定数の写しを含むテストの整理として2026年11月12日の`7d138ed8d`で除いた。
 現行のテストが確かめるのは長さだけである。
 配送内容の再検証は、公開schemaの`start`の説明と`mode`引数を取得し、組立箇所（`tool_descriptions.py`と起動プロンプトの組立）と照合して行う。
@@ -85,7 +87,7 @@ agents_serverは全説明とinstructionsを初期送信の4,096文字以内に�
 再検証は同じコマンドで後続のバージョンのリリースノートからMCPの説明とinstructionsの上限の変更項目を探し、公式MCPガイドの「For MCP server authors」と比べる。
 値が変わった場合は同書の「ホスト固有の条件」、`tool_descriptions.py`の`START_DESCRIPTION`直前のコメントと前記のテストを改める。
 
-## agent-basics/skills/design-standards/references/mcp-server-design.md：典拠：2026年10月29日
+## agent-basics/skills/design-standards/references/mcp-server-design.md：MCPサーバーの設計指針の仕様資料：2026年10月29日
 
 2026年10月29日、公式マーケットプレイス`anthropics/claude-plugins-official`の複製`~/.claude/plugins/marketplaces/claude-plugins-official/`から`mcp-server-dev`の資料を読んだ。
 複製のコミットは、同ディレクトリの`.gcs-sha`が`f8c5e7a1dcb71b10cb74586224b5401f3de5db28`、`~/.claude/plugins/known_marketplaces.json`の`lastUpdated`が`2026-10-29T07:27:00.345Z`である。
@@ -97,7 +99,7 @@ agents_serverは全説明とinstructionsを初期送信の4,096文字以内に�
 再検証は同じ複製かGitHubの同じパスから各資料を取得し、注釈の推奨とDirectoryの条件を同書の「ツール注釈」と典拠表の注記と比べる。
 推奨が変わった場合は同書を改める。
 
-## agent-basics/skills/design-standards/references/mcp-server-design.md：ホスト固有の条件：2026年10月29日
+## agent-basics/skills/design-standards/SKILL.md：ホスト固有の条件：2026年10月29日
 
 2026年10月29日、Claude Code 2.1.312の本体（`~/.local/share/claude/versions/2.1.312`）を`rg -a -o`で検索した。
 MCPツールの呼び出しで`mayHaveRun`を持つ接続断の例外が起きた場合、本体は実行前の失敗か、ツールの`readOnlyHint===!0`のときに再試行する分岐を持つ。

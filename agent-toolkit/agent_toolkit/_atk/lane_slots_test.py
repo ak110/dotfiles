@@ -12,6 +12,8 @@ from agent_toolkit._atk import lane_create, lane_records
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.lane_support import _create_in, _fixed, _invoke
 
+pytestmark = pytest.mark.usefixtures("own_process_tree")
+
 _NEW = "lane-20261201-100000-001"
 _LATER = "lane-20261201-110000-001"
 

@@ -13,7 +13,7 @@
 対象0件の継続上限は、初期化の失敗が確定し得る最大の経過を上回る値とする。
 知識境界として、上限値と導出関係は`agent-toolkit/agent_toolkit/_agents_server/state.py`の定数定義が持ち、上限どうしの関係は定数を置換せずに判定するテストで固定する。
 待機側の分岐は`agent-toolkit/agent_toolkit/_agents_server/agents_wait.py`が持つ。
-委譲元が対象0件の継続上限による終了をどう扱うかは`agent-toolkit/skills/delegate/references/delegation-waiting.md`「終了コードと呼び出しの失敗」と`atk agents wait`の公開説明が持つ。
+委譲元が対象0件の継続上限による終了をどう扱うかは`agent-toolkit/skills/delegate/SKILL.md`「終了コードと呼び出しの失敗」と`atk agents wait`の公開説明が持つ。
 対象が空であることを即時の終了条件にする案は、待機開始後に登録される委譲先を取りこぼすため採用しない。
 待機側が`agents_server`の起動処理の進行状況を直接照会する案は、待機CLIと`agents_server`のMCPサーバープロセスの間へ新しい照会の仕組みを要し、既存の状態投影と待機対象登録簿に第3の観測面が加わるため採用しない。
 起動失敗後の空待ちの防止と短い初期化上限はユーザーの要求で、最終の50秒・150秒は実測に基づくエージェントの補正である。
@@ -24,9 +24,9 @@
 委譲先のClaude Code・Codexは`agents_server`のプロセス環境を継承し、プラグインの起動コマンド（`uv`・`uvx`）を同じPATHと委譲先の作業ディレクトリから解決する。
 PATHの先頭にmiseのshimがあると、作業ディレクトリの未trustの設定でshimが失敗する。
 `agents_server`は`start()`（全`mode`が経由する）と終了済みsessionの再開の直前に、委譲先の作業ディレクトリで`uv --version`と`uvx --version`を実行し、失敗時は子を起動せずに`cwd`と標準エラーを含む例外を返す。
-process-wiはメインの選定開始前に対象リポジトリのmise trustを準備する。
+委譲先の作業ディレクトリのmise trustは、そのworktreeの環境を準備する担当が委譲先の起動前に済ませる。
 知識境界として、事前確認のコマンド集合は`agent-toolkit/agent_toolkit/_agents_server/launch_requests.py`の`PREFLIGHT_COMMANDS`が持ち、プラグインの起動コマンドを全て含むことを同モジュールのテストで確かめる。
-trustの判断は委譲元の手順（`agent-toolkit/skills/process-wi/references/orchestration.md`、`agent-toolkit/skills/process-wi/SKILL.md`）が持つ。
+trustの判断は隔離worktreeの環境を準備する手順（`agent-toolkit/skills/implement/SKILL.md`の手順3と、対象リポジトリの開発スキル）が持つ。
 MCP設定の`command`を絶対パスにする案は、`uv`の配置がホストとOSで異なり全エンドユーザーで共通の設定に固定できないため採用しない。
 委譲先のPATHからshimを外す案は、委譲先の作業ディレクトリのツール解決を失わせるため採用しない。
 `agents_server`が`cwd`を自動でtrustする案は、任意の`cwd`を受け取る`agents_server`がtrustの判断を担うことになるため採用しない。

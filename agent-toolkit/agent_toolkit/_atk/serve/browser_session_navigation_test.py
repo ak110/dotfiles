@@ -520,6 +520,12 @@ async def test_session_report_markdown_and_result_follow_the_view_mode(screen_ha
         {"type": "user", "cwd": "/home/aki/proj", "message": {"content": "依頼"}},
         {
             "type": "assistant",
+            "message": {"content": [{"type": "tool_use", "id": "bash", "name": "Bash", "input": {"command": "ls"}}]},
+        },
+        {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "bash", "content": "一覧"}]}},
+        {"type": "assistant", "message": {"content": [{"type": "text", "text": "確認した"}]}},
+        {
+            "type": "assistant",
             "message": {
                 "content": [
                     {
@@ -561,6 +567,27 @@ async def test_session_report_markdown_and_result_follow_the_view_mode(screen_ha
         await expect(pricing).to_be_in_viewport(ratio=1)
         await page.mouse.move(0, 0)
         await page.screenshot(path=Path(directory) / "002-user-report.png")
+    await expect(page.locator("#detail .kind-tool_call")).to_have_count(1)
+    # pyfltr: allow-comment チェックボックスのフォーカス枠（3px・離れ2px）が後ろのラベルの文字に重ならない。
+    toggle = page.get_by_label("会話だけ")
+    await toggle.focus()
+    gap = await toggle.evaluate(
+        """box => {
+          const range = document.createRange();
+          range.selectNodeContents(box.parentElement.lastChild);
+          return range.getBoundingClientRect().left - box.getBoundingClientRect().right;
+        }"""
+    )
+    assert gap >= 6
+    if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
+        await page.keyboard.press("Shift+Tab")
+        await page.keyboard.press("Tab")
+        await page.locator("#session-reading").screenshot(path=Path(directory) / "session-conversation-focus.png")
     await page.get_by_label("会話だけ").check()
     await expect(report.locator("strong")).to_have_text("報告の本文")
     await expect(result).to_have_count(0)
+    # pyfltr: allow-comment 会話だけの表示はツール実行を出さず、ユーザーとアシスタントの発話と報告を残す。
+    await expect(page.locator("#detail .kind-tool_call")).to_have_count(0)
+    await expect(page.locator("#detail > .event")).to_have_count(3)
+    await expect(page.locator("#detail .kind-user")).to_contain_text("依頼")
+    await expect(page.locator("#detail .kind-assistant")).to_contain_text("確認した")

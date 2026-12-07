@@ -13,7 +13,15 @@ from typing import Any
 import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
-from agent_toolkit._agents_server import launch_requests, mcp_tools, plugin_root, session_handoff, state
+from agent_toolkit._agents_server import (
+    launch_requests,
+    mcp_tools,
+    plugin_root,
+    progress_history,
+    session_handoff,
+    state,
+    wait_output,
+)
 from agent_toolkit._atk import managed_temp, review_table
 from agent_toolkit._common import delegated_session, plugin_root_leases
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX
@@ -26,6 +34,7 @@ from agent_toolkit._testing.agents_server_support import (
     _recording_candidates,
     _without_root,
 )
+from agent_toolkit._testing.git_repository import commit_all, init_repository
 from agent_toolkit._testing.helpers import delivery_payload
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
@@ -80,11 +89,14 @@ async def test_new_request_and_handoff_preserve_required_context(
 
 
 @pytest.mark.asyncio
-async def test_send_message_tool_returns_previous_result(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+@pytest.mark.parametrize("body", ["計画作成完了", "結果の行\n" * 400])
+async def test_send_message_tool_returns_previous_result(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, body: str
+) -> None:
     async with _manager_with_fake("codex") as (manager, _):
         monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
         session = state.SessionState("thread-1", str(tmp_path), engine="codex")
-        _complete(session, message="計画作成完了")
+        _complete(session, message=body)
         manager.sessions[session.session_id] = session
 
         response = await mcp_tools.send_message(session.session_id, "実装開始")
@@ -92,8 +104,54 @@ async def test_send_message_tool_returns_previous_result(monkeypatch: pytest.Mon
         assert _without_root(response) == {
             "delivery": "reply_started",
             "label": "",
-            "previous_result": {"status": "completed", "agent_message": "計画作成完了"},
+            "previous_result": {"status": "completed", "agent_message": body},
         }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("body", "referred"), [("計画作成完了", False), ("結果の行\n" * 400, True)])
+async def test_send_message_path_option_refers_only_long_previous_result_body(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, body: str, referred: bool
+) -> None:
+    async with _manager_with_fake("codex") as (manager, _):
+        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        monkeypatch.setattr(manager, "launcher_session_id", lambda: "launcher-conversation")
+        session = state.SessionState("thread-path", str(tmp_path), engine="codex")
+        _complete(session, message=body)
+        manager.sessions[session.session_id] = session
+
+        response = await mcp_tools.send_message(session.session_id, "実装開始", previous_result_body="path")
+
+    previous = response["previous_result"]
+    assert previous["status"] == "completed"
+    if not referred:
+        assert previous == {"status": "completed", "agent_message": body}
+        return
+    assert "agent_message" not in previous
+    path = pathlib.Path(previous["agent_message_path"])
+    assert path.parent == managed_temp.resolve_session_temp("launcher-conversation") / "agents-wait"
+    assert path.read_text(encoding="utf-8") == body
+
+
+@pytest.mark.asyncio
+async def test_send_message_path_option_keeps_body_when_saving_fails(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    body = "結果の行\n" * 400
+
+    def fail(*_args: object) -> pathlib.Path:
+        raise OSError("書込不可")
+
+    async with _manager_with_fake("codex") as (manager, _):
+        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        monkeypatch.setattr(wait_output.BodyFileWriter, "write", fail)
+        session = state.SessionState("thread-unsaved", str(tmp_path), engine="codex")
+        _complete(session, message=body)
+        manager.sessions[session.session_id] = session
+
+        response = await mcp_tools.send_message(session.session_id, "実装開始", previous_result_body="path")
+
+    assert response["previous_result"] == {"status": "completed", "agent_message": body}
 
 
 @pytest.mark.asyncio
@@ -282,6 +340,43 @@ async def test_exec_review_start_delivers_verification_return_without_handoff_re
         assert f"検証結果の返却原本: {return_path}" in prompt
         assert return_path.read_text(encoding="utf-8").strip() not in prompt
         assert not (tmp_path / "handoff.md").exists()
+
+
+@pytest.mark.asyncio
+async def test_exec_review_short_target_head_is_replaced_on_start_and_rereview(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    _write_review_plan(tmp_path)
+    init_repository(tmp_path)
+    first = commit_all(tmp_path, "初回")
+    second = commit_all(tmp_path, "修正")
+    _recording_candidates(monkeypatch)
+    params = _observed_input_params("exec-review.subagent.md", tmp_path)
+    async with _manager_with_fake("codex") as (manager, backend):
+        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        before = len(backend.start_calls)
+        with pytest.raises(ToolError, match="git rev-parse 0000000"):
+            await mcp_tools.mcp.call_tool(
+                "start",
+                {"cwd": str(tmp_path), "subagent_md_path": "exec-review", "extra_params": {**params, "対象HEAD": "0000000"}},
+            )
+        assert len(backend.start_calls) == before
+        started = await mcp_tools.start(
+            str(tmp_path), subagent_md_path="exec-review", extra_params={**params, "対象HEAD": first[:9]}
+        )
+        session = manager.sessions[started["session_id"]]
+        assert f"対象HEAD: {first}" in session.prompt
+        assert any(first[:9] in item["message"] and first in item["message"] for item in started["warnings"])
+        await mcp_tools.send_message(
+            started["session_id"], instruction="再レビューせよ", extra_params={"round": "2", "対象HEAD": second[:9]}
+        )
+        assert delivery_payload(backend.prompts[-1]) == f"再レビューせよ\nround: 2\n対象HEAD: {second}"
+        await mcp_tools.send_message(started["session_id"], f"再レビューせよ\nround: 3\n対象HEAD: {second[:9]}")
+        assert delivery_payload(backend.prompts[-1]) == f"再レビューせよ\nround: 3\n対象HEAD: {second}"
+        rounds, _, _ = progress_history.review_requests(
+            first, "1", [delivery_payload(prompt) for prompt in backend.prompts[-2:]]
+        )
+        assert rounds == {first: {"1"}, second: {"2", "3"}}
 
 
 @pytest.mark.asyncio

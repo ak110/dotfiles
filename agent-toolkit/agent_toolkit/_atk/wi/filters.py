@@ -1,4 +1,4 @@
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 
 from agent_toolkit._atk.wi import user_comment as _wi_user_comment
 from agent_toolkit._atk.wi import uwi_scan as _wi_uwi_scan
@@ -47,7 +47,24 @@ def normalized_source(value: object) -> str | None:
     return value if isinstance(value, str) and value else None
 
 
+SOURCE_ALL = "all"
+SOURCE_HUMAN = "human"
+SOURCE_AGENT = "agent"
+SOURCE_CATEGORIES = (SOURCE_ALL, SOURCE_HUMAN, SOURCE_AGENT)
+"""`--source`と画面のsourceの条件で、完全一致ではなく分類として解釈する予約語。  pyfltr: allow-comment
+
+humanは`source`が無いか空の項目（画面から作った項目など、人が書いた項目）、agentは`source`がある項目。
+allは限定しない。
+"""
+
+
 def source_matches(entry_source: str | None, filter_value: str) -> bool:
+    if filter_value == SOURCE_ALL:
+        return True
+    if filter_value == SOURCE_HUMAN:
+        return entry_source is None
+    if filter_value == SOURCE_AGENT:
+        return entry_source is not None
     if filter_value.startswith("!"):
         return entry_source != filter_value[1:]
     return entry_source == filter_value
@@ -82,6 +99,15 @@ def merge_branch(kind: str | None, metadata: Mapping[str, object]) -> str | None
 def merge_branch_of_text(kind: str | None, text: str) -> str | None:
     parsed = parse_frontmatter(text)
     return None if parsed is None else merge_branch(kind, parsed[0])
+
+
+def is_integration_lane(names: Collection[str], merge_names: Collection[str]) -> bool:
+    """WIがマージ用AWIだけのレーン（統合レーン）か。
+
+    統合レーンは取り込み先ごとに全件を1レーンへまとめる別の規定で動くため、1レーンの件数の集計から除く。
+    pyfltr: allow-comment
+    """
+    return bool(names) and set(names) <= set(merge_names)
 
 
 def merge_branch_matches(branch: str | None, filter_value: str) -> bool:

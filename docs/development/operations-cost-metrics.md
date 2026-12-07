@@ -18,7 +18,7 @@
 
 `first_pass` の `stage: ci` で初回失敗だった単位には、記録が示した `run_url` が付く。
 初回と数えるには、実行レビューの記録から作業の計画、対象リポジトリ、宛先ref、レビュー済みコミットを特定できる必要がある。
-[公開時のbaseline](../../agent-toolkit/skills/publish-changes/references/ci.md#baselineの作成)は、push前に同じリポジトリ・宛先ref・コミットで見つかったrunのID一覧である。
+[公開時のbaseline](../../agent-toolkit/skills/publish-changes/SKILL.md#baselineの作成)は、push前に同じリポジトリ・宛先ref・コミットで見つかったrunのID一覧である。
 その一覧が空であり、同じbaselineを指定したCI待機で正式結果を得た場合だけ初回に数える。
 同じSHAでもリポジトリや宛先refが異なるrunは初回に数えない。
 初回か不明な正式runは `ci_observations` に、観測した週のURL・合否・出典を示す。

@@ -178,8 +178,11 @@ async def test_list_sessions_projects_all_retention_states_in_start_order(tmp_pa
         assert all({"session_id", "status"} <= set(session) <= LISTED_SESSION_KEYS for session in response["sessions"])
         assert all("launch_preference" not in session for session in response["sessions"])
         assert response["sessions"][0]["status"] == "expired"
+        assert "display_status" not in response["sessions"][0]
         assert response["sessions"][1]["status"] == "running"
         assert response["sessions"][2]["status"] == "running"
+        pending_row = response["sessions"][2]
+        assert pending_row["display_status"] == f"idle({pending_row['seconds_since_activity']}s)"
         assert "omitted" not in response
 
 

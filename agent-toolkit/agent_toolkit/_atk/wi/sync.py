@@ -493,6 +493,7 @@ def commit_guarded(
                 lambda: run_git(["push"], notes, forward_error_output=False),
                 lambda: _atk_git_sync.upstream_advanced(notes, run_git=run_git),
                 integrate,
+                lambda: _atk_git_sync.remote_contains_head(notes, run_git=run_git),
             )
         except Exception, KeyboardInterrupt:
             if _atk_git_sync.is_rebase_in_progress(notes):

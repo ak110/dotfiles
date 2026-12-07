@@ -10,7 +10,7 @@
 
 ## WI投入の独立実行
 
-製品の変更・公開とは独立した改善要求は、エージェントが`atk wi submit`で別の投入実行へ引き継げる（入力の形式は[WIの投入](../../agent-toolkit/skills/draft-wi/references/wi-submission.md#入力と受付票)を参照）。
+製品の変更・公開とは独立した改善要求は、エージェントが`atk wi submit`で別の投入実行へ引き継げる（入力の形式は[WIの投入](../../agent-toolkit/skills/draft-wi/SKILL.md#入力と受付票)を参照）。
 元の作業報告にある受付票は、要求を保存して担当へ渡したことを示す。
 投入実行の結果は、投入したエージェントが`--show`で受け取る。
 登録したWIはキューに出て、ユーザーの判断が要る時だけ確認のUWIが届く。
@@ -91,6 +91,9 @@ atk wi answer <UWIファイル名> '<回答本文>'
 - `atk wi list --status=active`: 現在の項目
 - `atk wi list --status=processable`: 自動処理へ渡せる項目
 - `atk wi list --type=uwi --answered=no`: 未回答のUWI
+- `atk wi list --source=human`: sourceが無い項目（`atk serve`の画面から作った項目など、人が書いた項目）。
+  `--source=agent`はsourceがある項目（エージェントが起票した項目）、`--source=all`は指定なしと同じ。
+  それ以外の値は完全一致（例: `--source=session-review`）、`!`付きは否定（例: `--source=!session-review`）で、`show`・`grep`と一括操作の`--all`でも同じ
 - `atk wi list --merge-branch yes`: implementで実装を終えた取り込み待ちのマージ用AWI。
   implementは`source`を書き換えないので、`--source=implement`ではなくこの指定で探す
 - `atk wi grep --summary-only --state=all <語>`: 一致した項目の表題・一致行数・状態を1件1行で表示。

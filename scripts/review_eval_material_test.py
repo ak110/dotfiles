@@ -17,6 +17,8 @@ from agent_toolkit._atk import lane_activity, review_material_history, review_ta
 from agent_toolkit._atk.managed_temp import paths as trial_paths
 from agent_toolkit._atk.managed_temp import trial_registry
 
+pytestmark = pytest.mark.usefixtures("own_process_tree")
+
 _SMALL_CASES = (
     "small-verification-table-scope",
     "small-known-consumer-tests",
@@ -491,8 +493,8 @@ def test_every_case_has_selection_rule() -> None:
         pathlib.Path(review_eval.__file__).resolve().parent.parent
         / ".claude/skills/agent-toolkit-edit/references/review-eval-set.md"
     )
-    text = document.read_text(encoding="utf-8")
-    section = text.split("## 比べる事例の選び方", 1)[1].split("\n## ", 1)[0]
+    text = "\n" + document.read_text(encoding="utf-8")
+    section = text.split("\n# レビュー評価の事例対応\n", 1)[1].split("\n## ", 1)[0]
     rows = [line for line in section.splitlines() if line.startswith("| ") and "`" in line]
     listed = {name for row in rows for name in re.findall(r"`([a-z0-9-]+)`", row)}
     assert {case.id for case in review_eval.load_cases()} <= listed

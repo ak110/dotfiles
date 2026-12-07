@@ -10,7 +10,7 @@
 返却された管理表の採点と、消費済み評価worktreeの回収を担う。
 事例の入力は、private-notesに保存した過去の計画と対象リポジトリのcommitから再構成するか、
 `review_eval_materials/`の合成素材（差分・計画・WI原本）から小さいリポジトリを作って用意する。
-手順は`.claude/skills/agent-toolkit-edit/references/review-eval-set.md`にある。
+手順は`.claude/skills/agent-toolkit-edit/SKILL.md`「評価の手順」にある。
 """
 
 from __future__ import annotations
@@ -27,6 +27,7 @@ import subprocess
 import sys
 from typing import Any
 
+from agent_toolkit._agents_server import launch_requests_materials
 from agent_toolkit._atk import review_material_history, review_table, trial_worktree
 from agent_toolkit._atk.managed_temp import paths as trial_paths
 from agent_toolkit._atk.managed_temp import resources
@@ -153,7 +154,7 @@ def load_cases(path: pathlib.Path | None = None) -> list[_Case]:
     except (OSError, ValueError, KeyError, TypeError, re.error) as error:
         raise ActionableError(
             f"評価セットを読み込めない: {path}: {error!r}",
-            next_action=f"{path}を`.claude/skills/agent-toolkit-edit/references/review-eval-set.md`のレビュー評価セットの事例の形式へ直す",
+            next_action=f"{path}を`.claude/skills/agent-toolkit-edit/SKILL.md`「事例の追加」に沿ってレビュー評価セットの事例の形式へ直す",
         ) from error
     ids = [case.id for case in cases]
     duplicated = sorted({value for value in ids if ids.count(value) > 1})
@@ -650,7 +651,7 @@ def _draft_findings(path: pathlib.Path) -> tuple[list[str], dict[str, str]]:
         required |= {"ユーザー向け部分の確認", "読者別探索"}
     if not required <= fields.keys() or any(not fields[key] for key in required - {"指摘"}):
         raise ValueError(f"投入前レビューの必要欄が不足: {path}")
-    if fields["確認段階"] not in {"方針", "本文"}:
+    if fields["確認段階"] not in launch_requests_materials.WI_DRAFT_REVIEW_STAGE_MATERIALS:
         raise ValueError(f"投入前レビューの確認段階が不正: {path}")
     if not findings or any(not item.strip() for item in findings):
         raise ValueError(f"投入前レビューの指摘欄が空: {path}")

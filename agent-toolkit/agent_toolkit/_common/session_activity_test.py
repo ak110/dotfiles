@@ -15,7 +15,7 @@ import psutil
 import pytest
 
 from agent_toolkit._common import process_tree, session_activity, session_registry
-from agent_toolkit._testing import late_descendant
+from agent_toolkit._testing import isolation, late_descendant
 
 
 def _host(engine: str) -> session_activity.HostProcess:
@@ -466,7 +466,7 @@ def test_host_processes_reads_current_generation_despite_cached_previous_generat
     monkeypatch.setattr(stale, "_ident", (pid, current.create_time - 10000))
     monkeypatch.setattr(stale, "_exe", "/previous-generation/codex")
     monkeypatch.setitem(vars(psutil)["_pmap"], pid, stale)
-    real_process_iter = psutil.process_iter
+    real_process_iter = isolation.unrestricted_process_iter
 
     def own_process(*args: Any, **kwargs: Any) -> list[psutil.Process]:
         return [item for item in real_process_iter(*args, **kwargs) if item.pid == pid]

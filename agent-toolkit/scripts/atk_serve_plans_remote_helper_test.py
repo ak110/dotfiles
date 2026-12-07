@@ -48,7 +48,7 @@ def _isolate(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> tuple[p
     monkeypatch.setenv("USERPROFILE", str(home))
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
     monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
-    monkeypatch.setattr(helper.creation_times, "_CREATION_TIME_INDEX_PATH", tmp_path / "cache" / "index.json")
+    monkeypatch.setattr(helper.creation_times, "index_path", lambda: tmp_path / "cache" / "index.json")
     monkeypatch.setattr(helper, "ROOTS", None)
     new_root = notes / "plans"
     legacy_root = home / ".claude" / "plans"

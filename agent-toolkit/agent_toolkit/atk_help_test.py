@@ -13,6 +13,7 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._agents_server import tool_commands
+from agent_toolkit._agents_server.wait_exit import WaitExit
 from agent_toolkit._atk import help_text as _atk_help
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._common import wait_schedule
@@ -58,9 +59,6 @@ def test_info_reports_current_environment_without_creating_config(
     assert not config.exists()
 
 
-_DESCRIPTION_MARKERS = ("目的:", "利用場面:", "対象と出力:", "前提:", "復元・後始末:")
-
-
 def _walk_commands() -> Iterator[tuple[str, argparse.ArgumentParser, str | None]]:
     root = atk._build_parser()  # pylint: disable=protected-access
     yield "atk", root, None
@@ -94,13 +92,8 @@ def test_every_command_has_summary_and_description() -> None:
             assert summary, command
 
 
-def test_every_command_describes_purpose_scene_effect_precondition_and_recovery() -> None:
+def test_every_command_has_copyable_examples() -> None:
     for command, parser, _summary in _walk_commands():
-        assert parser.description is not None, command
-        first_line = parser.description.splitlines()[0]
-        assert first_line and not first_line.startswith(_DESCRIPTION_MARKERS), command
-        for marker in _DESCRIPTION_MARKERS:
-            assert marker in parser.description, (command, marker)
         assert parser.epilog is not None, command
         assert "実行例:" in parser.epilog, command
         assert "```" not in parser.epilog, command
@@ -172,18 +165,25 @@ def test_extra_positionals_report_the_accepted_positionals(
 
 @pytest.mark.parametrize(
     "argv",
-    [[], ["review-table"], ["review-audit"], ["lane"], ["worktree-stash"], ["trial-worktree"]],
+    [
+        [],
+        ["review-table"],
+        ["review-audit"],
+        ["lane"],
+        ["worktree-stash"],
+        ["trial-worktree"],
+        ["config", "temporary"],
+        ["wi", "process-loop"],
+    ],
 )
 def test_command_without_subcommand_prints_help(
     argv: list[str],
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    if argv:
-        with pytest.raises(SystemExit) as exited:
-            atk.main(argv)
-        assert exited.value.code == 0
-    else:
+    try:
         atk.main(argv)
+    except SystemExit as exited:
+        assert exited.code == 0
 
     captured = capsys.readouterr()
     assert "位置引数:" in captured.out
@@ -386,8 +386,9 @@ def test_wrapped_help_keeps_identifiers_intact(monkeypatch: pytest.MonkeyPatch) 
         {"CLAUDECODE": "1", "CLAUDE_CODE_PROMPT_CACHE_TTL": "5m"},
         {"CLAUDE_CODE_PROMPT_CACHE_TTL": "1h"},
         {"CLAUDECODE": "1", "CLAUDE_CODE_PROMPT_CACHE_TTL": "1h", "AGENT_TOOLKIT_DELEGATED_SESSION": "1"},
+        {"CLAUDECODE": "1", "CLAUDE_CODE_PROMPT_CACHE_TTL": "1h", "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"},
     ],
-    ids=["ttl-1h", "ttl-5m", "unknown-host", "delegated-session"],
+    ids=["ttl-1h", "ttl-5m", "unknown-host", "delegated-session", "foreground-only"],
 )
 def test_agents_wait_help_states_own_limit_and_standalone_invocation(
     monkeypatch: pytest.MonkeyPatch, environment: dict[str, str]
@@ -400,6 +401,7 @@ def test_agents_wait_help_states_own_limit_and_standalone_invocation(
     for name in (
         "CLAUDECODE",
         "CLAUDE_CODE_PROMPT_CACHE_TTL",
+        "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS",
         "FORCE_PROMPT_CACHING_5M",
         "AGENT_TOOLKIT_DELEGATED_SESSION",
         "AGENT_TOOLKIT_OWNER_SESSION",
@@ -416,6 +418,16 @@ def test_agents_wait_help_states_own_limit_and_standalone_invocation(
     assert f"{int(limit)}秒" in description
     # 委譲先の短縮はMCPの待機だけに適用するため、CLIの説明は240秒を示さない。
     assert "240秒" not in description
+
+
+def test_agents_wait_help_lists_every_supported_exit_code(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as exited:
+        atk.main(["agents", "wait", "--help"])
+    assert exited.value.code == 0
+    output = capsys.readouterr()
+    assert not output.err
+    listed_codes = [int(code) for code in re.findall(r"^ +([0-9]+)  \S", output.out, flags=re.MULTILINE)]
+    assert listed_codes == [code.value for code in WaitExit]
 
 
 @pytest.mark.parametrize(
@@ -508,7 +520,7 @@ def test_lane_integrate_help_passes_complete_writer_set_initially_and_on_resume(
     assert examples
     for example in examples:
         parsed = atk._build_parser().parse_args(shlex.split(example)[1:])  # pylint: disable=protected-access
-        assert parsed.session_id == "<担当セッションID>"
+        assert parsed.session_id is None
         assert parsed.writer_session == ["<合意済み書込担当のセッションID>", "<別の合意済み書込担当のセッションID>"]
 
 

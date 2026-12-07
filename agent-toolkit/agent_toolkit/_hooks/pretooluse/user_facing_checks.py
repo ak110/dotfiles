@@ -3,7 +3,7 @@ from __future__ import annotations
 from agent_toolkit._common import response_language_check as _response_language_check
 from agent_toolkit._hooks.pretooluse.content_checks import _warn_mojibake
 from agent_toolkit._hooks.pretooluse.decision import Decision
-from agent_toolkit._hooks.pretooluse.notices import _llm_notice
+from agent_toolkit._hooks.pretooluse.notices import _block_notice, _llm_notice
 from agent_toolkit._hooks.pretooluse.warning_context import format_warning_context
 lazy from agent_toolkit._hooks.norm_excuse_gate import warning_for_texts
 lazy from agent_toolkit._hooks.notice_render import confirmation_without_subject, user_facing_language
@@ -50,7 +50,7 @@ def _has_confirmation_subject(text: str) -> bool:
     return False
 
 
-def _confirmation_warning(questions: object) -> str | None:
+def _confirmation_block(questions: object) -> str | None:
     if not isinstance(questions, list):
         return None
     missing = [
@@ -61,11 +61,7 @@ def _confirmation_warning(questions: object) -> str | None:
     ]
     if not missing:
         return None
-    return _llm_notice(
-        confirmation_without_subject(indexes=missing),
-        tag="warn",
-        removable_cause=False,
-    )
+    return _block_notice(confirmation_without_subject(indexes=missing))
 
 
 def decide_user_facing_text_tool(payload: dict, tool_name: str, tool_input: dict) -> Decision:
@@ -76,6 +72,8 @@ def decide_user_facing_text_tool(payload: dict, tool_name: str, tool_input: dict
         # 本文・説明の英語判定と文字化け判定には、この除外を適用しない。  # pyfltr: allow-comment
         if tool_name == "AskUserQuestion" and name.endswith(".label"):
             text = text.removesuffix("(Recommended)").rstrip()
+        if tool_name == "AskUserQuestion" and name.endswith(".question"):
+            text = "\n".join(line for line in text.splitlines() if not _has_confirmation_subject(line))
         outcome, _ = _response_language_check.check_text(text)
         if outcome is _response_language_check.CheckOutcome.WARN:
             warnings.append(
@@ -94,7 +92,5 @@ def decide_user_facing_text_tool(payload: dict, tool_name: str, tool_input: dict
             event_id=payload.get("tool_use_id"),
         ):
             warnings.append(warning)
-    confirmation = _confirmation_warning(tool_input.get("questions")) if tool_name == "AskUserQuestion" else None
-    return Decision(
-        context=format_warning_context(warnings) if warnings else None, notices=(confirmation,) if confirmation else ()
-    )
+    confirmation = _confirmation_block(tool_input.get("questions")) if tool_name == "AskUserQuestion" else None
+    return Decision(block=confirmation, context=format_warning_context(warnings) if warnings else None)
