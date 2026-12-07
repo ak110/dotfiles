@@ -134,8 +134,8 @@ TASK_STOP_OWNER_MISMATCH = NoticeText(
     "起動時の主体から操作してください。",
 )
 SUBAGENT_MONITOR_LAUNCHED = NoticeText(
-    "委譲先がMonitorを起動した。結果を返した後もMonitorの通知が委譲先を再開させ、委譲元へ同じ結果が重ねて届く。",
-    "待つ対象を止めた時と結果を返す前に、このMonitorを`TaskStop`で止めるか完了を回収してください。",
+    "委譲先が`Monitor`を起動した。結果を返した後も`Monitor`の通知が委譲先を再開させ、委譲元へ同じ結果が重ねて届く。",
+    "待つ対象を止めた時と結果を返す前に、この`Monitor`を`TaskStop`で止めるか完了を回収してください。",
 )
 _TASK_STOP_TARGETS_BODY = "停止対象: {targets}"
 SHELL_BLOCK_NOT_EXECUTED_NOTICE = (
