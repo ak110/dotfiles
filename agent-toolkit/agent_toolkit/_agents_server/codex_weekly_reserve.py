@@ -61,11 +61,18 @@ async def _refresh_once() -> None:
                 await finish_task(asyncio.gather(pending.task, return_exceptions=True))
 
 
+def _observed() -> tuple[bool, codex_reserve.Reserve | None]:
+    margin = config_resolution.codex_reserve_margin()
+    if margin is None:
+        return False, None
+    return True, codex_reserve.observed(margin_percent=margin)
+
+
 async def current() -> codex_reserve.Reserve | None:
-    reserve = await run_file_operation(codex_reserve.observed)
-    if codex_reserve.stale(reserve):
+    enabled, reserve = await run_file_operation(_observed)
+    if enabled and codex_reserve.stale(reserve):
         await _refresh_once()
-        reserve = await run_file_operation(codex_reserve.observed)
+        _, reserve = await run_file_operation(_observed)
     return reserve
 
 

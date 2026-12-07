@@ -132,7 +132,10 @@ class AgentsOperations:
     def stop(self, session_id: str) -> None:
         # 前任の会話を破棄する（turn中なら先に中断する）。失敗しても後任は動けるので記録だけ残す。  # pyfltr: allow-comment
         for command in ("kill", "stop"):
-            arguments = json.dumps({"session_id": session_id})
+            request: dict[str, object] = {"session_id": session_id}
+            if command == "kill":
+                request["timeout"] = children.KILL_WAIT_SECONDS
+            arguments = json.dumps(request)
             result = children.atk(
                 ["agents", command, "--arguments", arguments], session_id=self.supervisor_id, timeout=children.KILL_SECONDS
             )
@@ -169,13 +172,20 @@ class AgentsOperations:
         path = self.directory / "launch" / "send.json"
         path.parent.mkdir(parents=True, exist_ok=True)
         atomic_write(path, arguments)
-        result = children.atk(
-            ["agents", "send-message", "--arguments-file", str(path)], session_id=self.supervisor_id, timeout=180
-        )
+        try:
+            result = children.atk(
+                ["agents", "send-message", "--arguments-file", str(path)], session_id=self.supervisor_id, timeout=180
+            )
+        except (OSError, subprocess.SubprocessError) as error:
+            print(f"オーケストレーターへ送れない: {error}", flush=True)
+            return sv.SEND_FAILED
         ok, detail = children.outcome(result)
         if not ok:
             print(f"オーケストレーターへ送れない: {detail}", flush=True)
-            return None
+            # 記録の無い会話はどの送信でも再開できない。  # pyfltr: allow-comment
+            # 他の失敗は、起動枠の待ち・成否の未確定・再開の競合など一時的なものも含む。  # pyfltr: allow-comment
+            # 文言では区別しきれないので、続いた時間でスーパーバイザーが判定する。  # pyfltr: allow-comment
+            return sv.UNRESUMABLE if sessions.UNKNOWN in result.stdout + result.stderr else sv.SEND_FAILED
         try:
             delivery = children.json_output(result).get("delivery")
         except ValueError:

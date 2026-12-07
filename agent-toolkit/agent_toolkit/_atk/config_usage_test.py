@@ -384,6 +384,42 @@ def test_usage_output_includes_claude_quota_guard(
     assert _main(tmp_path, "config", "usage") == 0
     guard_line = next(line for line in capsys.readouterr().out.splitlines() if line.startswith("Claude 週次のペース保護"))
     assert "無効" in guard_line and "現在停止中" not in guard_line
+    assert "（無効のため、閾値を超えても止めない）" in guard_line and "新規起動を止める" not in guard_line
+
+
+def test_usage_output_follows_codex_reserve_settings(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    now = time.time()
+    usage_refresh.record_codex(
+        {
+            "rateLimits": {
+                "limitId": "codex",
+                "planType": "pro",
+                "secondary": {"usedPercent": 85.0, "windowDurationMins": 10080, "resetsAt": int(now) + 86400},
+            }
+        },
+        account="codex-a",
+        contract="pro",
+        observed_at=now,
+    )
+
+    def reserve_line() -> str:
+        assert _main(tmp_path, "config", "usage") == 0
+        return next(line for line in capsys.readouterr().out.splitlines() if line.startswith("Codex 週次の取り置き"))
+
+    line = reserve_line()
+    assert "設定=有効" in line and "閾値=87.5%" in line and "現在停止中" not in line
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_WORKER_QUOTA_MARGIN_PERCENT", "20")
+    line = reserve_line()
+    assert "閾値=80%" in line and "現在停止中" in line
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_WORKER_QUOTA_GUARD", "false")
+    line = reserve_line()
+    assert "設定=無効" in line and "現在停止中" not in line
+    assert "（無効のため、閾値以上でも止めない）" in line and "turnを止める" not in line
+    assert _main(tmp_path, "config", "usage", "--json") == 0
+    reserve = json.loads(capsys.readouterr().out)["codex_weekly_reserve"]
+    assert (reserve["enabled"], reserve["threshold"], reserve["reached"]) == (False, 80, False)
 
 
 @pytest.mark.parametrize(

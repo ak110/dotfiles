@@ -5,8 +5,10 @@
 
 from __future__ import annotations
 
+import json
 import os
 import pathlib
+import subprocess
 import sys
 
 import pytest
@@ -76,3 +78,54 @@ def test_release_inherited_locks(tmp_path: pathlib.Path) -> None:
 
         assert not os.get_inheritable(lock.fileno())
         assert os.get_inheritable(other.fileno())
+
+
+@pytest.mark.parametrize(
+    ("returncode", "stdout", "stderr", "expected"),
+    [
+        (1, "unknown session: x", "", "unresumable"),
+        (1, "error.recovery=no_resume_info: x", "", "send_failed"),
+        (1, "", "失敗: 管理サービスが起動していないため、send_messageを実行していません。", "send_failed"),
+        (1, "", "失敗: send_messageの成否を確定できません: TimeoutError", "send_failed"),
+        (1, "追送は未配送です: 接続先が閉じた", "", "send_failed"),
+        (4, "", "失敗: 世代を確かめられない", "send_failed"),
+        (1, "send_message timed out: x; message was not delivered (waiting for a slot)", "", "send_failed"),
+        (1, "send_message timed out: x; delivery is undetermined", "", "send_failed"),
+        (1, "同じsessionの再開が別の処理で進行しています: x", "", "send_failed"),
+        (0, '{"delivery": "reply_failed"}', "", "reply_failed"),
+    ],
+)
+def test_send_replaces_only_a_missing_conversation_at_once(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, returncode: int, stdout: str, stderr: str, expected: str | None
+) -> None:
+    """記録の無い会話だけを即時の交代とし、他の失敗は一時的なものを含むので送信の失敗として返す。  pyfltr: allow-comment
+
+    起動枠の待ち・成否の未確定・再開の競合（agents_serverの応答）も含め、交代は続いた時間でスーパーバイザーが決める。
+    """
+    result = subprocess.CompletedProcess([], returncode, stdout, stderr)
+    monkeypatch.setattr(runner.children, "atk", lambda *_args, **_kwargs: result)
+    assert runner.AgentsOperations(tmp_path).send("orchestrator", "起こす") == expected
+
+
+def test_send_reports_a_failed_child_as_a_failed_send(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def atk(*_args: object, **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        raise subprocess.TimeoutExpired(["atk"], 180)
+
+    monkeypatch.setattr(runner.children, "atk", atk)
+    assert runner.AgentsOperations(tmp_path).send("orchestrator", "起こす") == "send_failed"
+
+
+def test_stop_waits_for_the_kill_longer_than_the_service_does(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """killの子の上限は、管理サービスに待たせる時間より長く、応答を受け取る前に打ち切らない。  pyfltr: allow-comment"""
+    calls: list[tuple[list[str], float]] = []
+
+    def atk(args: list[str], *, session_id: str | None, timeout: float) -> subprocess.CompletedProcess[str]:
+        del session_id
+        calls.append((list(args), timeout))
+        return subprocess.CompletedProcess(args, 0, "{}", "")
+
+    monkeypatch.setattr(runner.children, "atk", atk)
+    runner.AgentsOperations(tmp_path).stop("orchestrator")
+    kill = next((args, timeout) for args, timeout in calls if args[1] == "kill")
+    waited = json.loads(kill[0][kill[0].index("--arguments") + 1])["timeout"]
+    assert waited > 0 and kill[1] > waited

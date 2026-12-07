@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._atk import lane_records
+from agent_toolkit._atk import config_resolution, lane_records
 from agent_toolkit._atk.loop import children, judgment
 from agent_toolkit._atk.serve import process_loop_status as status
 from agent_toolkit._atk.wi.constants import OBSERVATION_ONLY_RESUME_LINE, OBSERVATION_RESUME_HEADING
@@ -160,3 +160,24 @@ def test_judgment_distinguishes_missing_cleared_and_unreadable(tmp_path: pathlib
     path.unlink()
     path.mkdir()
     assert judgment.read_judgment(path) is None
+
+
+def test_codex_stop_reason_follows_reserve_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    now = 2_000_000_000.0
+    reserve = status.codex_reserve.Reserve("pro", 85.0, 87.5, now + 86400, now)
+    margins: list[str] = []
+
+    def observed(*, now: float, margin_percent: str):
+        margins.append(margin_percent)
+        threshold = status.codex_reserve.threshold("pro", margin_percent)
+        return status.codex_reserve.Reserve("pro", reserve.used_percent, threshold, reserve.resets_at, now)
+
+    monkeypatch.setattr(status.codex_reserve, "observed", observed)
+    settings = {"codex_worker_quota_guard": "true", "codex_worker_quota_margin_percent": ""}
+    monkeypatch.setattr(config_resolution, "resolve_for_current_account", lambda key: settings.get(key, "true"))
+    assert status._usage(now)["Codex"] is False
+    settings["codex_worker_quota_margin_percent"] = "20"
+    assert "閾値=80%" in str(status._usage(now)["Codex"])
+    settings["codex_worker_quota_guard"] = "false"
+    assert status._usage(now)["Codex"] is False
+    assert margins == ["", "20"]

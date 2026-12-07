@@ -14,7 +14,7 @@ from mcp.types import CallToolRequestParams, CallToolResult, TextContent
 from agent_toolkit import atk
 from agent_toolkit._agents_server import service_rpc, service_session_control, service_transport, shared_layout, tool_commands
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
-from agent_toolkit._common import delegated_session
+from agent_toolkit._common import delegated_session, runtime_environment, service_distribution
 
 _TARGET = {"endpoint": "endpoint", "process": "1:1", "generation": "g1"}
 
@@ -129,6 +129,31 @@ def test_cli_reports_missing_service(monkeypatch: pytest.MonkeyPatch, capsys: py
     assert "管理サービスが起動していない" in error
     assert "agent-basics:bugfix" in error
     assert "MCPサーバーagents_serverへ接続" not in error
+
+
+@pytest.mark.parametrize("shared", [True, False])
+def test_cli_names_why_it_chose_an_isolated_service_and_where_to_send(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: pathlib.Path, shared: bool
+) -> None:
+    source = tmp_path / "unpublished" / "agent-toolkit"
+    runtime = tmp_path / "runtime" / "agent-toolkit"
+    environment = {**os.environ, service_distribution.SCOPE_ENV: f"{service_distribution.DISTRIBUTION_SCOPE_PREFIX}{source}"}
+    caller = runtime_environment.CallerContext(environment, tmp_path)
+    monkeypatch.setattr(tool_commands, "_caller", lambda _environment: caller)
+    base = service_distribution.normal_namespace(caller)
+
+    def current(registry: GenerationRegistry) -> dict[str, Any] | None:
+        return {"root": str(runtime)} if shared and registry.directory == base else None
+
+    monkeypatch.setattr(GenerationRegistry, "current", current)
+
+    with pytest.raises(SystemExit, match="1"):
+        atk.main(["agents", "send-message", "--arguments", '{"session_id": "x", "message": "m"}'])
+
+    error = capsys.readouterr().err
+    assert error.startswith("管理サービスが起動していない")
+    assert f"この起動部分の配布物（{source}）が公開済みの配布物と一致しない" in error
+    assert (str(runtime / "scripts" / "atk") in error) is shared
 
 
 @pytest.mark.parametrize("value", ['["x"]', "{", None])

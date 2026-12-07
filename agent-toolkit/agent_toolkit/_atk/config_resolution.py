@@ -210,6 +210,13 @@ def resolve_for_current_account(key: str) -> str:
     return resolve_mutable_setting(key, account=current_account(engine))
 
 
+def codex_reserve_margin() -> str | None:
+    """Codexの週次枠の取り置きが有効なら余裕幅の設定値を、無効なら`None`を返す。  pyfltr: allow-comment"""
+    if resolve_for_current_account("codex_worker_quota_guard") != "true":
+        return None
+    return resolve_for_current_account("codex_worker_quota_margin_percent")
+
+
 def resolve_mutable_setting(
     key: str,
     *,

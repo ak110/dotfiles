@@ -20,7 +20,7 @@ from collections.abc import Callable, Iterator
 import quart
 
 from agent_toolkit._atk import session_record_format
-from agent_toolkit._atk.loop import runner
+from agent_toolkit._atk.loop import runner, state_file
 from agent_toolkit._atk.serve.sessions_models import SessionsContext
 from agent_toolkit._atk.serve.shell_routes import json_no_store, no_store, render_index, safe_base_path, with_assistant_html
 from agent_toolkit._atk.serve.wi_operations import WebApiInputError
@@ -60,11 +60,7 @@ class Page:
 
 def generations(directory: pathlib.Path) -> list[tuple[int, str]]:
     """歴代のオーケストレーターの（世代の番号, 会話ID）を古い順に返す。  pyfltr: allow-comment"""
-    try:
-        state = json.loads((directory / "state.json").read_text(encoding="utf-8"))
-    except OSError, ValueError:
-        return []
-    records = state.get("orchestrators") if isinstance(state, dict) else None
+    records = (state_file.read(directory) or {}).get("orchestrators")
     found: dict[int, str] = {}
     for value in records if isinstance(records, list) else []:
         if not isinstance(value, dict):

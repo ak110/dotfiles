@@ -532,17 +532,24 @@ def _quota_report(observed: dict[str, Any], raw_windows: list[dict[str, Any]], f
         )
 
 
-def _codex_reserve(metadata: dict[str, Any]) -> dict[str, Any]:
-    observed = codex_reserve.observed()
+def _codex_reserve(metadata: dict[str, Any], *, enabled: bool, margin_percent: str) -> dict[str, Any]:
+    observed = codex_reserve.observed(margin_percent=margin_percent)
     if observed is None:
         contract = str(metadata.get("contract") or "")
         plan = "" if contract.startswith("unknown") else contract
-        return {"plan": plan, "threshold": codex_reserve.threshold(plan), "used_percent": None, "reached": False}
+        return {
+            "enabled": enabled,
+            "plan": plan,
+            "threshold": codex_reserve.threshold(plan, margin_percent),
+            "used_percent": None,
+            "reached": False,
+        }
     return {
+        "enabled": enabled,
         "plan": observed.plan,
         "threshold": observed.threshold,
         "used_percent": observed.used_percent,
-        "reached": observed.reached,
+        "reached": enabled and observed.reached,
     }
 
 
@@ -599,7 +606,12 @@ def dispatch(
         )
         for engine in payg_budget.ENGINES
     ]
-    reserve = _codex_reserve(metadata["codex"])
+    codex_account = config_resolution.current_account("codex")
+    reserve = _codex_reserve(
+        metadata["codex"],
+        enabled=resolve("codex_worker_quota_guard", account=codex_account) == "true",
+        margin_percent=resolve("codex_worker_quota_margin_percent", account=codex_account),
+    )
     claude_account = config_resolution.current_account("claude")
     claude_guard = claude_quota_guard.status(
         enabled=resolve("claude_worker_quota_guard", account=claude_account) == "true",
@@ -635,16 +647,25 @@ def dispatch(
         print(f"Codex リセット権 在庫: {count_text}")
         used = reserve["used_percent"]
         print(
-            f"Codex 週次の取り置き: プラン={reserve['plan'] or '不明'}、閾値={reserve['threshold']:g}%、"
+            f"Codex 週次の取り置き: 設定={'有効' if reserve['enabled'] else '無効'}、"
+            f"プラン={reserve['plan'] or '不明'}、閾値={reserve['threshold']:g}%、"
             f"使用率={'未取得' if used is None else f'{used:g}%'}"
-            "（閾値以上ではCodexのサブスク接続による新規起動と新しいturnを止める"
-            f"{'。現在停止中' if reserve['reached'] else ''}。{_OTHER_CANDIDATES}）"
+            + (
+                "（閾値以上ではCodexのサブスク接続による新規起動と新しいturnを止める"
+                f"{'。現在停止中' if reserve['reached'] else ''}。{_OTHER_CANDIDATES}）"
+                if reserve["enabled"]
+                else "（無効のため、閾値以上でも止めない）"
+            )
         )
         print(
             f"Claude 週次のペース保護: 設定={'有効' if claude_guard['enabled'] else '無効'}、"
             f"閾値={claude_guard['threshold']:g}%、見込み={claude_guard['forecast']}"
-            f"（見込み{claude_guard['threshold']:g}%超ではClaudeのサブスク接続による新規起動を止める"
-            f"{'。現在停止中' if claude_guard['blocked'] else ''}。{_OTHER_CANDIDATES}）"
+            + (
+                f"（見込み{claude_guard['threshold']:g}%超ではClaudeのサブスク接続による新規起動を止める"
+                f"{'。現在停止中' if claude_guard['blocked'] else ''}。{_OTHER_CANDIDATES}）"
+                if claude_guard["enabled"]
+                else "（無効のため、閾値を超えても止めない）"
+            )
         )
         for failure in failures:
             print(f"取得失敗: {failure}")

@@ -248,8 +248,9 @@ def register_session_tools(
                     launcher_session_id=launcher,
                 )
                 delegate_prompt = await subagent_contract.prepare_launch(delegate_prompt, prompt, warnings)
-                lane_label = await run_file_operation(lane_naming.write_label, cwd)
-                response = await _manager().start(model_type, delegate_prompt, cwd, label=lane_naming.choose(lane_label, label))
+                response = await _manager().start(
+                    model_type, delegate_prompt, cwd, label=await run_file_operation(lane_naming.write_label, cwd, label)
+                )
                 if warnings:
                     response.setdefault("warnings", []).extend(warnings)
                 public = public_start_response(response)
@@ -262,9 +263,8 @@ def register_session_tools(
             elif mode == "write":
                 assert prompt is not None
                 delivered = await subagent_contract.prepare_launch(prompt, prompt, warnings)
-                lane_label = await run_file_operation(lane_naming.write_label, cwd)
                 response = await _manager().start_write(
-                    delivered, cwd, label=lane_naming.choose(lane_label, label), model_type=model_type
+                    delivered, cwd, label=await run_file_operation(lane_naming.write_label, cwd, label), model_type=model_type
                 )
             else:
                 assert command is not None and summary_policy is not None

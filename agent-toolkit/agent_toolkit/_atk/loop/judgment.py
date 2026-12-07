@@ -8,15 +8,8 @@ import time
 from typing import Any
 
 from agent_toolkit._atk import lane_records
+from agent_toolkit._atk.loop import state_file
 from agent_toolkit._common.atomic_file import atomic_write
-
-
-def read_object(path: pathlib.Path) -> dict[str, Any] | None:
-    try:
-        value = json.loads(path.read_text(encoding="utf-8"))
-    except OSError, ValueError:
-        return None
-    return value if isinstance(value, dict) else None
 
 
 def read_judgment(path: pathlib.Path) -> dict[str, Any] | None:
@@ -59,8 +52,8 @@ def lanes() -> frozenset[str] | None:
 
 
 def update(directory: pathlib.Path, session_id: str | None, field: str, text: str) -> None:
-    state = read_object(directory / "state.json") or {}
-    if not session_id or state.get("orchestrator") != session_id:
+    state = state_file.current(directory, session_id)
+    if state is None:
         raise ValueError("判断の記録は現在のオーケストレーターの会話から行う")
     path = directory / "judgment.json"
     record = read_judgment(path)

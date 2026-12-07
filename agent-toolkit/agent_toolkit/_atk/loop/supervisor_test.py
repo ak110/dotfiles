@@ -48,6 +48,13 @@ class FakeOps:
         self.load: service_load.Snapshot | None = None
         self.load_reads = 0
         self.lanes: set[str] | None = set()
+        self.unresumable: set[str] = set()
+        """照会では終了と示されたが、送信では再開できない会話。  pyfltr: allow-comment"""
+        self.released: set[str] = set()
+        """照会では不明だが、管理サービスの手元の記録から送信で再開できる会話。  pyfltr: allow-comment"""
+        self.contracts: list[str] = []
+        """起動のたびに、起動する会話へ渡した作業契約の本文。  pyfltr: allow-comment"""
+        """保持期限で手放したが、送信で再開できる会話。  pyfltr: allow-comment"""
 
     def _crash(self, point: str) -> None:
         if self.crash_after == point:
@@ -56,6 +63,7 @@ class FakeOps:
 
     def start(self, key: str, arguments: Mapping[str, Any]) -> sv.Launch:
         self.launches.append(key)
+        self.contracts.append(pathlib.Path(arguments["whole_contract_path"]).read_text(encoding="utf-8"))
         if self.launch_results.get(key) in ("failed", "unknown"):
             return sv.Launch(self.launch_results[key], detail="起動の結果")
         if key not in self.started and key not in self.launch_results:
@@ -78,6 +86,8 @@ class FakeOps:
         )
 
     def send(self, session_id: str, text: str) -> str | None:
+        if session_id in self.unresumable or (self.status.get(session_id) is None and session_id not in self.released):
+            return sv.UNRESUMABLE
         reply = self.replies.pop(0) if self.replies else "reply_started"
         if reply in sv.DELIVERED:
             self.sent.append((session_id, text))

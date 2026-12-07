@@ -19,7 +19,7 @@ import quart
 
 from agent_toolkit._atk import candidate_exclusions, claude_connection, codex_connection, config, status_resources
 from agent_toolkit._atk.loop import judgment as loop_judgment
-from agent_toolkit._atk.loop import runner
+from agent_toolkit._atk.loop import runner, state_file
 from agent_toolkit._atk.serve import wi_operations
 from agent_toolkit._atk.serve.shell_routes import json_no_store
 from agent_toolkit._atk.wi import observation_record
@@ -164,10 +164,16 @@ def _usage(now: float) -> dict[str, str | bool | None]:
             return f"週次枠の保護（閾値 {threshold:g}%）"
         return False if prediction.kind in {"zero", "sufficient"} else None
 
-    reserve = codex_reserve.observed(now=now)
-    codex = None
-    if reserve is not None and not codex_reserve.stale(reserve, now=now):
-        codex = reserve.describe() if reserve.reached else False
+    def codex_reserve_state() -> str | bool | None:
+        margin = config.codex_reserve_margin()
+        if margin is None:
+            return False
+        reserve = codex_reserve.observed(now=now, margin_percent=margin)
+        if reserve is None or codex_reserve.stale(reserve, now=now):
+            return None
+        return reserve.describe() if reserve.reached else False
+
+    codex = codex_reserve_state()
     return {"Claude": guard(), "Codex": codex}
 
 
@@ -246,7 +252,7 @@ def _queue(operations: wi_operations.Operations) -> list[dict[str, object]] | No
 
 
 def collect(operations: wi_operations.Operations, directory: pathlib.Path, now: float, previous: int | None) -> dict[str, Any]:
-    state = loop_judgment.read_object(directory / "state.json")
+    state = state_file.read(directory)
     lane_ids = loop_judgment.lanes()
     judgment = loop_judgment.read_judgment(directory / "judgment.json")
     queue = _queue(operations)

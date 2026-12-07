@@ -55,7 +55,8 @@
   `実装範囲`には確定済みの要求・書込範囲・検証・完了の条件を渡す。
 - `選定結果の出力先ファイル`: 選定結果のファイルの絶対パス（担当表を複製しない）。
   選定YAMLの無いレーン（`atk lane create --wi`で作ったレーン）では渡さず、担当は所有登録の`wis`を割当のWIとする。
-- `レーン識別子`: メインが割り当てた`lane-NN`か`lane-<先頭WIのID>`（担当名はagents_serverが付ける）。
+- `レーン識別子`: メインが割り当てた`lane-NN`か`lane-<先頭WIのID>`（担当名はagents_serverが`lane-NN-exec`と付ける）。
+  レーンの作業ツリーで自由本文の委譲に名前を付けると`lane-NN-<名前>`になり、省くと`lane-NN-exec`になる。
   CI修正担当にも修正に使う登録済みレーンの番号を使い、既存レーンの修正は元の担当が書き込みを終えてから交代する。
 - `所有登録`: `atk lane create`の`record_path`。
   `統合先worktree`、`統合先branch`には同じ結果の`integration_worktree`、`base_branch`を使い、3つとも`レーン担当`と作業`process-wi`のレーンの`レビュー修正担当`に渡す。

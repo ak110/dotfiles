@@ -22,6 +22,10 @@ lazy from agent_toolkit._common.windows_elevation import current_process_elevate
 SCOPE_ENV = "AGENT_TOOLKIT_AGENTS_SERVICE_SCOPE"
 UPDATE_ENV = "AGENT_TOOLKIT_AGENTS_SERVICE_UPDATE"
 DISTRIBUTION_SCOPE_PREFIX = "distribution:"
+# pyfltr: allow-comment 管理サービスが委譲先のために作る配布物の写しは、hookとMCPの設定を写しの場所へ書き換えるため
+# pyfltr: allow-comment 公開済みの内容と一致しない。写しのMCPは作成元の実行基盤に固定されるので、写しから呼んだ`atk agents`も
+# pyfltr: allow-comment 同じ実行基盤で管理領域を決めるよう、写しの直下に実行基盤の場所を残す。
+SERVICE_ROOT_MARKER = ".agents-server-root.json"
 _MARKER = ".agent-toolkit-plugin-root.json"
 # pyfltr: allow-comment `.orphaned_at`（Claude Code）と`.dotfiles-retired-holders.json`（dotfilesのcache回収）は
 # pyfltr: allow-comment 保持済みの配布物へ後から置く標識。コード世代の指紋へ含めると既存会話が隔離される。
@@ -69,6 +73,16 @@ def source_root(root: pathlib.Path) -> pathlib.Path:
             raise ValueError("保持配布物の複製元が不正")
         root = source.resolve()
     raise ValueError("保持配布物の複製元が循環")
+
+
+def service_root(root: pathlib.Path) -> pathlib.Path:
+    """配布物の写しが記録した実行基盤の場所を返す。記録が無いか不正なら`root`をそのまま返す。  pyfltr: allow-comment"""
+    try:
+        record = json.loads((root / SERVICE_ROOT_MARKER).read_bytes())
+    except OSError, ValueError:
+        return root
+    value = record.get("root") if isinstance(record, dict) else None
+    return pathlib.Path(value) if isinstance(value, str) and pathlib.Path(value).is_absolute() else root
 
 
 def identity(root: pathlib.Path) -> tuple[str, str]:

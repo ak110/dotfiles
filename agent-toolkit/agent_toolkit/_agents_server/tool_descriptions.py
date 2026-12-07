@@ -246,6 +246,8 @@ LABEL_DESCRIPTION = parameter_description(
     "レビューを目的とするdelegateとexploreは`<レビュー対象を表す語>-review`（例: `pr-body-review`）とする。"
     "explore・write・shellの省略時はそれぞれ`explore`、`write`、`shell-<コマンドの最初の語のbasename>`を使う。"
     "shellの生成値が形式外なら`shell`とする。"
+    "レーンの作業ツリーでのdelegate・writeは、指定した名前に今のレーンの表示番号を付けて`lane-NN-<名前>`とし、"
+    "省略時は`lane-NN-exec`とする（WIのファイル名の形の名前はそのまま保つ）。"
     "labelが`-review`で終わるsessionの完了結果には、指摘の採否を確定する手順を示す`next_action`が付く。"
     "`start`と`send_message`の応答は、そのsessionが保持する担当名（省略時は生成した値）を`label`で返す。"
 )

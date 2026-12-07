@@ -1,4 +1,4 @@
-import {formatDisplayTime, valueLabel, recordUpdateSuccess, runUpdateRetry, setDisplayedReadError, BASE_PATH, SERVE_HOST} from "./common.js";
+import {formatDisplayTime, valueLabel, recordUpdateSuccess, EMPTY_LABELS, runUpdateRetry, setDisplayedReadError, BASE_PATH, SERVE_HOST} from "./common.js";
 import {registerScreen} from "./shell.js";
 import {DAY, displayTimeFromSeconds, forecast, quotaName, quotaRowTitle, quotaScope} from "./usage_display.js";
 import {initializePayg, renderPayg, usePaygSnapshot, updatePayg, updateRemotePaygHosts} from "./usage_payg.js";
@@ -147,7 +147,7 @@ const accountWrites = new Map();
 const accountDrafts = new Map();
 const accountOpen = new Map();
 const settingOrigins = {account: "このアカウントの設定", saved: "この端末の保存値", shared: "共有設定の値", default: "既定値"};
-const MARGIN_KEY = "claude_worker_quota_margin_percent";
+const MARGIN_KEYS = new Set(["claude_worker_quota_margin_percent", "codex_worker_quota_margin_percent"]);
 
 function accountStatusId(prefix, key) {
   return `${prefix}-${key}-status`;
@@ -182,7 +182,7 @@ function accountSettingsTarget(engine, members) {
 function accountSettingSummary(engine, items) {
   const parts = items.map(item => {
     const value = valueLabel(item.key, item, item.value);
-    return `${item.title} ${item.key === MARGIN_KEY ? `${value}%` : value}`;
+    return `${item.title} ${MARGIN_KEYS.has(item.key) && item.value !== "" ? `${value}%` : value}`;
   });
   const own = items.some(item => item.origin === "account");
   return `${parts.join(" / ")}${own ? "（このアカウントの設定あり）" : ""}`;
@@ -231,6 +231,7 @@ function renderAccountSettings(section, engine, suffix, members, stopped) {
       input.min = "0";
       input.max = "99.99";
       input.step = "any";
+      if (Object.hasOwn(EMPTY_LABELS, item.key)) input.placeholder = EMPTY_LABELS[item.key];
     }
     input.id = id;
     input.name = item.key;
@@ -259,8 +260,13 @@ function renderAccountSettings(section, engine, suffix, members, stopped) {
     form.addEventListener("submit", event => {
       event.preventDefault();
       if (!item.choices.length) {
+        // 数値でない入力も空欄と同じ値になるので、空欄の受け付けはbadInputで区別する。  // pyfltr: allow-comment
+        const blank = input.value.trim() === "" && !input.validity.badInput;
         const number = Number(input.value);
-        if (input.value.trim() === "" || !Number.isFinite(number) || number < 0 || number >= 100) {
+        const valid = blank
+          ? Object.hasOwn(EMPTY_LABELS, item.key)
+          : input.value.trim() !== "" && Number.isFinite(number) && number >= 0 && number < 100;
+        if (!valid) {
           accountWrites.set(statusId, {message: `保存していません。${item.format}で入力してください。`, failed: true});
           status.textContent = accountWrites.get(statusId).message;
           status.setAttribute("role", "alert");
