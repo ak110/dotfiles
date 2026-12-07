@@ -99,19 +99,28 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
     delete_parser.add_argument(
         "--lane", help="回収する1つの割当識別子（lane-NNかlane-<先頭WIのID>）。省略すると全ての割当の登録を判定して回収する。"
     )
+    delete_parser.add_argument(
+        "--record",
+        type=pathlib.Path,
+        help="回収する1つの登録の絶対パス（`--list`のrecord_path）。同じ統合先に同じ割当識別子の登録が複数ある時に使う。",
+    )
     delete_parser.add_argument("--list", action="store_true", help="全ての割当の登録を読み、削除しない。")
     delete_parser.add_argument(
         "--repo",
         type=pathlib.Path,
-        help="登録外資源の照会先（統合先worktreeの絶対パス）。登録済みレーンだけを回収する時は省く。",
+        help=(
+            "統合先worktreeの絶対パス。--laneと併せると、その統合先の割当に絞る（同じ割当識別子が複数のリポジトリにある時に要る）。"
+            "--laneを省くと登録外資源の照会先にする。"
+        ),
     )
     delete_parser.add_argument(
         "--discard",
         action="store_true",
         help=(
-            "--laneで指定した割当を不要と確定した時に、未統合のcommit、未commit・未追跡の変更、"
+            "--laneか--recordで指定した割当を不要と確定した時に、未統合のcommit、未commit・未追跡の変更、"
             "生成物を退避せずに捨てて回収する。割当のWIを別の会話がリース中の時、稼働中の担当、主・統合先のworktree、"
             "upstreamを設定したbranch、ロックは保持する。"
+            "同じworktreeかbranchを別の登録が指す時は、指定した登録だけを外してworktreeと共有のbranchを残す。"
             "成果を引き継ぐ場合は使わず、同じ割当識別子でatk lane createを実行する。"
         ),
     )
@@ -121,6 +130,11 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
     )
     recover_parser.add_argument(
         "--lane", required=True, help="中断する割当識別子（lane-NNかlane-<先頭WIのID>）。部分統合済みの1割当を指定する。"
+    )
+    recover_parser.add_argument(
+        "--repo",
+        type=pathlib.Path,
+        help="統合先worktreeの絶対パス。同じ割当識別子が複数のリポジトリにある時に、その統合先の割当に絞る。",
     )
     _lane_report.build_parser(help_text.add_command(children, "report", **help_text.HELP["atk lane report"]))
     release_parser = help_text.add_command(children, "merge-release", **help_text.HELP["atk lane merge-release"])
@@ -232,17 +246,20 @@ def dispatch(args: argparse.Namespace) -> int:
         elif args.lane_subcommand == "integrate":
             result = _lane_integration.integrate(args, callers)
         elif args.lane_subcommand == "recover":
-            result = _lane_cleanup.recover(callers, args.lane)
+            result = _lane_cleanup.recover(callers, args.lane, args.repo.resolve() if args.repo else None)
         else:
-            if args.discard and not args.lane:
-                raise ValueError("--discardには不要と確定した割当の--laneが必要")
-            if args.lane is not None and not _lane_records.LANE.fullmatch(args.lane):
-                raise ValueError("レーンは選定の割当識別子（lane-NNかlane-<先頭WIのID>）で指定する")
-            if args.lane is not None and not _lane_records.find_records(args.lane):
-                raise ValueError(f"指定したレーンの登録が無い: {args.lane}")
+            if args.lane is not None and args.record is not None:
+                raise ValueError("--laneと--recordはどちらか一方を指定する")
+            if args.discard and args.lane is None and args.record is None:
+                raise ValueError("--discardには不要と確定した割当の--laneか--recordが必要")
+            target = None
+            if args.lane is not None:
+                target = _lane_records.find_lane(args.lane, args.repo.resolve() if args.repo else None)
+            elif args.record is not None:
+                target = _lane_records.registered_path(args.record)
             caller = pathlib.Path.cwd()
-            result = _lane_cleanup.cleanup(callers, lane=args.lane, discard=args.discard)
-            if args.lane is None:
+            result = _lane_cleanup.cleanup(callers, record=target, discard=args.discard)
+            if target is None:
                 # レーンの下位担当が残した試行も、同じ機会に試行の判定で回収する。  # pyfltr: allow-comment
                 result["trials"] = _trial_worktree.retry()
                 if args.repo is not None:

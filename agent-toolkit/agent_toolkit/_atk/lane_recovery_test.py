@@ -44,6 +44,9 @@ def test_delete_uses_held_allocation_after_selection_file_expires(
     _selection_with(selected, [_HELD_WI], integrated=False)
     code, _held, stderr = _invoke(capsys, *_create_args(repo, selected))
     assert code == 0, stderr
+    worktree = pathlib.Path(record["worktree"])
+    (worktree / "result.txt").write_text("統合した成果\n", encoding="utf-8")
+    git_repository.run_git(repo, "merge", "--ff-only", git_repository.commit_all(worktree, "統合した成果"))
     selected.unlink()
     hold_leases(monkeypatch, {_HELD_WI: "another-session"} if leased else {})
     code, result, stderr = _invoke(capsys, "delete")
@@ -136,7 +139,7 @@ def test_retired_lane_only_removes_covered_changes(
     mode = ("--lane", "lane-01") if kind == "nested" else ("--repo", str(repo))
     code, result, stderr = _invoke(capsys, "delete", *mode)
 
-    if kind in {"merged", "same-tree", "cache", "dirty", "ignored", "cache-note", "cached-repo", "initial"}:
+    if kind in {"merged", "same-tree", "cache", "dirty", "ignored", "cache-note", "cached-repo"}:
         # 取込みを確かめた登録は、選定の統合状態と作業ツリーに残る中身を保持の理由にしない。  # pyfltr: allow-comment
         assert code == 0 and result["removed"] == ["lane-01"], stderr
         assert not record_path.exists() and not worktree.exists()
@@ -151,6 +154,8 @@ def test_retired_lane_only_removes_covered_changes(
         if kind == "nested":
             assert "内包" in result["retained"][0]["reason"]
             assert (worktree / "nested" / ".git").is_file()
+        if kind == "initial":
+            assert "開始HEADから進んでいない" in result["retained"][0]["reason"]
     assert git_repository.git_output(repo, "branch", "--list", "user-owned").strip() == "user-owned"
 
 

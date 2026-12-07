@@ -61,7 +61,7 @@ def _last_head(record: dict[str, typing.Any]) -> str | None:
 
 
 def _delete_switched_branch(repo: pathlib.Path, record: dict[str, typing.Any], switched: dict[str, str | None]) -> dict | None:
-    """切り替えた先のbranchは、統合先から辿れ、upstreamが無く、他で使われていない時だけ消す。
+    """切り替えた先のbranchは、統合先から辿れ、upstreamが無く、他のworktreeと登録が使っていない時だけ消す。
 
     残したら名前と先端を返す。  pyfltr: allow-comment
     """
@@ -73,6 +73,7 @@ def _delete_switched_branch(repo: pathlib.Path, record: dict[str, typing.Any], s
         branch == record["base_branch"]
         or branch in lane_retirement.upstream_branches(repo)
         or branch in _lane_records.worktrees(repo).values()
+        or any(item["record"].get("branch") == branch for item in _lane_records.list_resources()["records"])
         or _lane_records.git(repo, "rev-parse", "--verify", f"refs/heads/{branch}") != head
     ):
         return kept
@@ -83,21 +84,21 @@ def _delete_switched_branch(repo: pathlib.Path, record: dict[str, typing.Any], s
 def cleanup(
     callers: frozenset[str],
     *,
-    lane: str | None = None,
+    record: pathlib.Path | None = None,
     wait_release: bool = True,
     discard: bool = False,
 ) -> dict[str, typing.Any]:
     """全ての割当の登録を先に判定し、安全な対象だけを回収する。結果は削除対象の外へ保持する。  pyfltr: allow-comment
 
     持ち主の会話に依らず、割当のWIの処理状態とGitの事実で判定するため、終了した会話の割当も回収できる。
-    laneを指定すると、その割当識別子の登録だけを同じ条件で判定・回収する。
+    recordを指定すると、その1つの登録だけを同じ条件で判定・回収する。
     自動終了ではwait_release=Falseを渡し、終了資源の解放が未確認なら理由付きで保持する。
     discardは不要の明示で、未統合の成果と作業ツリーの中身を退避せずに捨てる。利用中と共有の資源は保持する。
     """
     result: dict[str, typing.Any] = {"removed": [], "retained": [], "recovered": [], "missing": [], "discard": discard}
     paths = (
-        _lane_records.find_records(lane)
-        if lane is not None
+        [record]
+        if record is not None
         else [pathlib.Path(entry["record_path"]) for entry in _lane_records.list_resources()["records"]]
     )
     with contextlib.ExitStack() as lane_locks:
@@ -115,7 +116,7 @@ def cleanup(
                     result["recovered"].append({"record_path": str(path), **record["recovery"]})
                     continue
                 data = lane_worktree_cleanup.eligibility(
-                    record, repo, state, wait_release=wait_release, callers=callers, discard=discard
+                    record, repo, state, record_path=path, wait_release=wait_release, callers=callers, discard=discard
                 )
                 if reason := data.reason:
                     result["retained"].append({"record_path": str(path), "lane": record["lane"], "reason": reason})
@@ -174,7 +175,7 @@ def _remove(
 
     def judged() -> lane_worktree_cleanup.WorktreeData:
         data = lane_worktree_cleanup.eligibility(
-            record, repo, state, wait_release=wait_release, callers=callers, discard=discard
+            record, repo, state, record_path=path, wait_release=wait_release, callers=callers, discard=discard
         )
         if reason := data.reason:
             raise ValueError(reason)
@@ -183,6 +184,9 @@ def _remove(
     data = judged()
     if _cleanup_state(record, repo) != state:
         raise ValueError("回収直前にレーン資源が変わった。同じ回収操作を再実行する")
+    if data.detached:
+        _detach(path, record, lock, result, repo)
+        return
     if discard and state.branch:
         _record_discarded_head(path, record, repo)
     if not record["teardown_done"] and state.worktree_path:
@@ -256,6 +260,31 @@ def _remove(
         for report in reports:
             shutil.move(report, moved_reports / report.name)
         result.setdefault("reports", {})[record["lane"]] = str(moved_reports)
+    _lane_records.retire_record(path, lock)
+    result["removed"].append(record["lane"])
+
+
+def _detach(
+    path: pathlib.Path, record: dict[str, typing.Any], lock: _lane_records.LaneLock, result: dict[str, typing.Any], repo: pathlib.Path
+) -> None:
+    """別の登録と資源を共有する不要な登録を、worktreeとbranchに触れずに外す。  pyfltr: allow-comment
+
+    branchは、どのworktreeもcheckoutせず他の登録も指さない時だけ、不要の明示どおり捨てる。
+    """
+    shared = set(lane_worktree_cleanup.sharing_records(record, path))
+    branch_shared = any(
+        json.loads(pathlib.Path(other).read_text(encoding="utf-8")).get("branch") == record["branch"] for other in shared
+    )
+    if (
+        record["branch"] in _lane_records.branches(repo)
+        and not branch_shared
+        and record["branch"] not in _lane_records.worktrees(repo).values()
+    ):
+        _record_discarded_head(path, record, repo)
+        _lane_records.git(repo, "update-ref", "-d", f"refs/heads/{record['branch']}", record["discarded_head"])
+    if record["managed_temp"]:
+        managed_temp.cleanup_managed_temp(pathlib.Path(record["managed_temp"]))
+    result.setdefault("detached", []).append({"lane": record["lane"], "shared_with": sorted(shared)})
     _lane_records.retire_record(path, lock)
     result["removed"].append(record["lane"])
 
@@ -480,21 +509,12 @@ def suspend_record(record: dict[str, typing.Any], path: pathlib.Path) -> None:
     _lane_records.save(path, record)
 
 
-def recover(callers: frozenset[str], lane: str) -> dict[str, typing.Any]:
+def recover(callers: frozenset[str], lane: str, repo: pathlib.Path | None = None) -> dict[str, typing.Any]:
     """部分統合済みの1割当を中断して番号を空ける。
 
     再開は`atk lane create --integration-worktree`で行う。  pyfltr: allow-comment
     """
-    if not _lane_records.LANE.fullmatch(lane):
-        raise ValueError("レーンは割当識別子（lane-NNかlane-<先頭WIのID>）で指定する")
-    paths = _lane_records.find_records(lane)
-    if len(paths) != 1:
-        raise ValueError(
-            f"割当{lane}の登録が{len(paths)}件ある。`atk lane delete --list`で登録を確かめ、使い終えた方を回収する"
-            if paths
-            else f"割当{lane}の登録が無い。`atk lane delete --list`で割当識別子を確認する"
-        )
-    [path] = paths
+    path = _lane_records.find_lane(lane, repo)
     result: dict[str, typing.Any] = {"recovered": [], "retained": []}
     try:
         with _lane_records.lane_locked(path, blocking=False):

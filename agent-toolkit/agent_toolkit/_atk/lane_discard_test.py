@@ -245,7 +245,10 @@ def test_successor_lists_previous_owner_and_takes_over_or_discards(tmp_path, mon
     repo, selected, finished = _create(tmp_path, monkeypatch, capsys)
     code, unfinished, stderr = _create_in(capsys, monkeypatch, "lane-test-session", repo, selected, lane_id="lane-02")
     assert code == 0, stderr
-    _leave_content(repo, pathlib.Path(finished["worktree"]), "dirty")
+    finished_worktree = pathlib.Path(finished["worktree"])
+    (finished_worktree / "done.txt").write_text("統合した成果\n", encoding="utf-8")
+    git_repository.run_git(repo, "merge", "--ff-only", git_repository.commit_all(finished_worktree, "統合した成果"))
+    _leave_content(repo, finished_worktree, "dirty")
     _leave_content(repo, pathlib.Path(unfinished["worktree"]), "unmerged")
     _assign(selected, "lane-01", "lane-02")
     leases = hold_leases(monkeypatch, {_wi("lane-02"): "lane-test-session"})

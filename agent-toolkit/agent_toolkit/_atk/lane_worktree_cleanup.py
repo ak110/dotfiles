@@ -279,6 +279,7 @@ class WorktreeData:
     prepare_inventory: lane_prepare_outputs.Inventory = dataclasses.field(default_factory=dict)
     force: bool = False
     switched: dict[str, str | None] | None = None
+    detached: bool = False
 
     @property
     def reason(self) -> str | None:
@@ -438,11 +439,8 @@ def protected_worktree(repo: pathlib.Path, worktree: pathlib.Path) -> bool:
     ].path.resolve() or pathlib.Path.cwd().is_relative_to(path)
 
 
-def _structure_reasons(worktree: pathlib.Path, trees: dict[str, str]) -> list[str]:
+def _structure_reasons(worktree: pathlib.Path, trees: dict[str, str], listed: dict[str, typing.Any]) -> list[str]:
     """作業ツリーの中身を見ずに、別のworktreeの内包とGitのロックだけを確かめる。  pyfltr: allow-comment"""
-    listed = _lane_records.list_resources()
-    if listed["errors"]:
-        return ["所有登録を確認できないため回収しない"]
     path = worktree.resolve()
     protected = {pathlib.Path(item["record"]["worktree"]).resolve() for item in listed["records"]} | {
         pathlib.Path(raw) for raw in trees
@@ -457,11 +455,36 @@ def _structure_reasons(worktree: pathlib.Path, trees: dict[str, str]) -> list[st
     return reasons
 
 
+def sharing_records(
+    record: dict[str, typing.Any], record_path: pathlib.Path, listed: dict[str, typing.Any] | None = None
+) -> list[str]:
+    """同じworktreeかbranchを指す他の登録のパスを返す。中断した登録はworktreeを持たないため、branchだけを比べる。  pyfltr: allow-comment"""
+    if listed is None:
+        listed = _lane_records.list_resources()
+    if listed["errors"]:
+        raise ValueError("所有登録を確認できないため回収しない")
+    worktree = pathlib.Path(record["worktree"]).resolve()
+    return [
+        item["record_path"]
+        for item in listed["records"]
+        if pathlib.Path(item["record_path"]) != record_path
+        and item["record"].get("common_dir") == record["common_dir"]
+        and (
+            (
+                not _lane_records.recovered(item["record"])
+                and pathlib.Path(item["record"].get("worktree", "")).resolve() == worktree
+            )
+            or item["record"].get("branch") == record["branch"]
+        )
+    ]
+
+
 def eligibility(
     record: dict[str, typing.Any],
     repo: pathlib.Path,
     state: _lane_records.ResourceState,
     *,
+    record_path: pathlib.Path,
     wait_release: bool,
     callers: frozenset[str],
     discard: bool = False,
@@ -470,9 +493,11 @@ def eligibility(
 
     割当のWIが処理中（リースを持つprocessing）の間は保持し、不要の明示（discard）はリースを持つ会話だけが行える。
     稼働中の利用、主・統合先のworktree、upstreamのbranch、ロック、別のworktreeの内包は常に保持する。
+    同じworktreeかbranchを別の登録が指す時は保持し、不要の明示では登録だけを外して資源には触れない。
     成果がGitで統合先から辿れれば（祖先か内容の完全一致）、作業ツリーの中身は保持の理由にせず強制除去にする。
-    作成・環境準備の未完了、統合の最終化の未完了、作業ツリーのbranchの切替は、同じ条件で回収する。
-    中身（生成物か手書きか）の判別はこの経路では行わない。統合済みと確かめた後は回収の可否を変えないためである。
+    開始HEADのままで割当のWIの処置も確かめられない割当は、準備を終えていれば保持し、
+    準備未完了なら作業ツリーに未commit・未追跡の変更が無い時だけ回収する。
+    統合の最終化の未完了と作業ツリーのbranchの切替は、成果が辿れる時だけ回収する。
     """
     data = WorktreeData()
     origin = pathlib.Path(record["repo"])
@@ -484,6 +509,16 @@ def eligibility(
             return WorktreeData([f"割当のWIを別の会話がリース中: {', '.join(foreign)}"])
     elif busy := _lane_records.processing_wis(record):
         return WorktreeData([f"割当のWIが処理中: {', '.join(busy)}。採否の確定かリースの解放の後に回収する"])
+    listed = _lane_records.list_resources()
+    if sharing := sharing_records(record, record_path, listed):
+        if not discard:
+            return WorktreeData(
+                [
+                    f"同じworktreeかbranchを別の登録が指す: {', '.join(sharing)}。"
+                    "使い終えた方を`atk lane delete --lane <割当識別子> --repo <統合先worktree> --discard`で外す"
+                ]
+            )
+        return WorktreeData(force=True, detached=True)
     if repo != origin and record["base_branch"] not in _lane_records.branches(repo):
         return WorktreeData(["登録の統合先branchを確認できない"])
     if state.worktree_path:
@@ -508,7 +543,7 @@ def eligibility(
             if repo != origin and (record.get("project_hook") or use_delete_procedure):
                 procedure = "WorktreeRemove hookの確認" if record.get("project_hook") else "delete手順"
                 return WorktreeData([f"{procedure}に必要な統合先worktreeがない: {origin}"])
-            data.reasons.extend(_structure_reasons(worktree, trees))
+            data.reasons.extend(_structure_reasons(worktree, trees, listed))
             checked_out = trees.get(str(worktree))
             if checked_out != record["branch"] and not discard:
                 try:
@@ -525,11 +560,14 @@ def eligibility(
         data.discard_contents()
     elif state.branch:
         try:
-            lane_retirement.prove(record, repo)
+            proof = lane_retirement.prove(record, repo)
         except _lane_records.record_errors() as error:
             data.reasons.insert(0, str(error))
         else:
-            data.discard_contents()
+            if proof["basis"] == "unstarted" and state.worktree_path:
+                data.contents.extend(inspect_worktree(worktree, trees, inspect_ignored=False, read_only=True).contents)
+            if not data.contents:
+                data.discard_contents()
     else:
         data.discard_contents()
     return data

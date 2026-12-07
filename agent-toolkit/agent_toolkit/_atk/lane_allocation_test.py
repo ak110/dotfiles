@@ -14,7 +14,7 @@ from collections.abc import Iterable
 import pytest
 import yaml
 
-from agent_toolkit._atk import lane, lane_records
+from agent_toolkit._atk import agents_exit_session, lane, lane_records
 from agent_toolkit._atk.wi import lease, listing
 from agent_toolkit._atk.wi.frontmatter import serialize_frontmatter
 from agent_toolkit._common import delegated_session, file_lock
@@ -216,6 +216,9 @@ def test_expired_selection_keeps_the_allocation_from_the_record(
     _held(monkeypatch, {_WI: "first"})
     code, kept, _stderr = _invoke(capsys, "delete")
     assert code == 1 and "割当のWIが処理中" in kept["retained"][0]["reason"]
+    worktree = pathlib.Path(created["worktree"])
+    (worktree / "result.txt").write_text("統合した成果\n", encoding="utf-8")
+    git_repository.run_git(repo, "merge", "--ff-only", git_repository.commit_all(worktree, "統合した成果"))
     _held(monkeypatch, {})
     code, deleted, stderr = _invoke(capsys, "delete")
     assert code == 0 and deleted["removed"] == ["lane-01"], stderr
@@ -443,6 +446,130 @@ def test_delete_ignores_worktree_contents_once_the_outcome_is_settled(
 
     assert code == 0 and not worktree.exists(), stderr
     assert result["removed"] == ["lane-01"]
+
+
+@pytest.mark.usefixtures("leaf_git_commands")
+@pytest.mark.parametrize("entry", ["delete", "exit"])
+@pytest.mark.parametrize(
+    ("case", "removed"),
+    [("ready-initial", False), ("unready-dirty", False), ("unready-clean", True), ("integrated-dirty", True)],
+)
+def test_lane_without_settled_outcome_keeps_uncommitted_work(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    entry: str,
+    case: str,
+    removed: bool,
+) -> None:
+    """成果の取込みを確かめられない割当は、別の会話の回収と終了時の回収で作業ツリーと未commitの変更を失わない。
+
+    開始HEADのままで準備を終えた割当は保持し、準備未完了の割当は変更が無い時だけ回収する。
+    統合済みの成果を持つ割当は、作業ツリーに残る変更を保持の理由にしない。 pyfltr: allow-comment
+    """
+    repo = _repo(tmp_path)
+    _converse(monkeypatch, {"CLAUDE_CODE_SESSION_ID": "creator"})
+    code, created, stderr = _invoke(capsys, "create", "--repo", str(repo), "--base-branch", "main", "--lane", _LANE, "--wi", _WI)
+    assert code == 0, stderr
+    worktree = pathlib.Path(created["worktree"])
+    if case == "integrated-dirty":
+        (worktree / "result.txt").write_text("統合した成果\n", encoding="utf-8")
+        git_repository.run_git(repo, "merge", "--ff-only", git_repository.commit_all(worktree, "統合した成果"))
+    if case.startswith("unready"):
+        _edit_record(created, ready=False)
+    if case != "unready-clean":
+        (worktree / "work.py").write_text("実装中\n", encoding="utf-8")
+
+    _converse(monkeypatch, {"CLAUDE_CODE_SESSION_ID": "another"})
+    if entry == "delete":
+        _code, result, _stderr = _invoke(capsys, "delete")
+    else:
+        result = agents_exit_session._cleanup_for_exit(None, None)
+
+    assert worktree.exists() is not removed
+    assert result["removed"] == ([_LANE] if removed else [])
+    if case == "ready-initial":
+        assert "開始HEADから進んでいない" in result["retained"][0]["reason"]
+    elif case == "unready-dirty":
+        assert "未commitまたは未追跡の変更がある: work.py" in result["retained"][0]["reason"]
+        assert (worktree / "work.py").read_text(encoding="utf-8") == "実装中\n"
+
+
+_OTHER_WI = "20261207-100000-002.md"
+_OTHER_LANE = "lane-20261207-100000-002"
+
+
+@pytest.mark.usefixtures("leaf_git_commands")
+def test_record_sharing_a_worktree_is_detached_without_touching_the_current_allocation(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """同じworktreeを2つの登録が指す時、使い終えた登録の回収は現行の割当の作業ツリー・変更・branchを変えない。  pyfltr: allow-comment"""
+    repo = _repo(tmp_path)
+    _held(monkeypatch, {_OTHER_WI: "current-owner"})
+    monkeypatch.setenv(lane.SESSION_ENV, "old-owner")
+    code, old, stderr = _invoke(capsys, "create", "--repo", str(repo), "--base-branch", "main", "--lane", _LANE, "--wi", _WI)
+    assert code == 0, stderr
+    worktree = pathlib.Path(old["worktree"])
+    git_repository.run_git(worktree, "switch", "-c", "current-branch")
+    current_path = pathlib.Path(old["record_path"]).with_name(f"{_OTHER_LANE}.json")
+    current = json.loads(pathlib.Path(old["record_path"]).read_text(encoding="utf-8"))
+    current.update(lane=_OTHER_LANE, wis=[_OTHER_WI], branch="current-branch")
+    lane_records.save(current_path, current)
+    (worktree / "work.py").write_text("現行の担当の未commit\n", encoding="utf-8")
+
+    def assert_current_kept() -> None:
+        assert (worktree / "work.py").read_text(encoding="utf-8") == "現行の担当の未commit\n"
+        assert git_repository.git_output(worktree, "branch", "--show-current").strip() == "current-branch"
+        assert current_path.is_file()
+
+    code, result, _stderr = _invoke(capsys, "delete")
+    assert code == 1 and not result["removed"]
+    assert "同じworktreeかbranchを別の登録が指す" in json.dumps(result["retained"], ensure_ascii=False)
+    assert_current_kept()
+    code, result, _stderr = _invoke(capsys, "delete", "--lane", _LANE)
+    assert code == 1 and not result["removed"]
+    assert_current_kept()
+
+    code, result, stderr = _invoke(capsys, "delete", "--lane", _LANE, "--discard")
+    assert code == 0 and result["removed"] == [_LANE], stderr
+    assert result["detached"] == [{"lane": _LANE, "shared_with": [str(current_path)]}]
+    assert_current_kept()
+    assert not pathlib.Path(old["record_path"]).exists()
+    assert old["branch"] not in git_repository.git_output(repo, "branch", "--format=%(refname:short)").split()
+
+
+@pytest.mark.usefixtures("leaf_git_commands")
+@pytest.mark.parametrize("command", ["delete", "recover"])
+def test_lane_name_shared_by_two_repositories_needs_the_target_worktree(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], command: str
+) -> None:
+    """同じ割当識別子が2つのリポジトリにある時、`--lane`だけでは何も変えず、`--repo`で指した1件だけに作用する。  pyfltr: allow-comment"""
+    monkeypatch.setenv(lane.SESSION_ENV, "owner")
+    made = {}
+    for name, wi in (("first", _WI), ("second", _OTHER_WI)):
+        repo = git_repository.init_repository(tmp_path / name, initial_branch="main", commit_message="初期状態")
+        code, created, stderr = _invoke(capsys, "create", "--repo", str(repo), "--base-branch", "main", "--lane", "lane-01", "--wi", wi)
+        assert code == 0, stderr
+        (pathlib.Path(created["worktree"]) / "f").write_text("未統合\n", encoding="utf-8")
+        git_repository.commit_all(pathlib.Path(created["worktree"]), "未統合")
+        made[name] = (repo, created)
+    extra = ("--discard",) if command == "delete" else ()
+
+    code, _result, stderr = _invoke(capsys, command, "--lane", "lane-01", *extra)
+    assert code == 2 and "登録が2件あり" in stderr and "--repo" in stderr
+    assert all(pathlib.Path(created["worktree"]).is_dir() for _repo_path, created in made.values())
+    assert all(pathlib.Path(created["record_path"]).is_file() for _repo_path, created in made.values())
+    if command == "recover":
+        return
+
+    first_repo, first = made["first"]
+    code, result, stderr = _invoke(capsys, "delete", "--lane", "lane-01", "--repo", str(first_repo), "--discard")
+    assert code == 0 and result["removed"] == ["lane-01"], stderr
+    assert not pathlib.Path(first["worktree"]).exists()
+    _second_repo, second = made["second"]
+    assert pathlib.Path(second["worktree"]).is_dir() and pathlib.Path(second["record_path"]).is_file()
+    code, result, stderr = _invoke(capsys, "delete", "--record", second["record_path"], "--discard")
+    assert code == 0 and result["removed"] == ["lane-01"] and not pathlib.Path(second["worktree"]).exists(), stderr
 
 
 def test_a_wi_is_not_assigned_to_two_allocations(

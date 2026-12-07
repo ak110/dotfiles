@@ -101,6 +101,44 @@ def find_records(lane: str, common_dir: str | None = None, base_branch: str | No
     return found
 
 
+def find_lane(lane: str, repo: pathlib.Path | None) -> pathlib.Path:
+    """利用者が指した1つの割当の登録を返す。一意に決まらなければ何も選ばずに候補を示す。
+
+    repoは統合先worktreeで、そのGit共通ディレクトリとcheckout中のbranchで絞る。 pyfltr: allow-comment
+    """
+    if not LANE.fullmatch(lane):
+        raise ValueError("レーンは割当識別子（lane-NNかlane-<先頭WIのID>）で指定する")
+    if repo is None:
+        found = find_records(lane)
+    else:
+        found = find_records(lane, common(repo), git(repo, "symbolic-ref", "--short", "HEAD"))
+    if len(found) == 1:
+        return found[0]
+    if not found:
+        raise ValueError(f"割当{lane}の登録が無い。`atk lane delete --list`で割当識別子と統合先を確認する")
+    candidates = []
+    for path in found:
+        try:
+            value = json.loads(path.read_text(encoding="utf-8"))
+            candidates.append(f"{path}（repo {value.get('repo')}、統合先 {value.get('base_branch')}）")
+        except OSError, UnicodeError, ValueError, AttributeError:
+            candidates.append(f"{path}（読めない）")
+    raise ValueError(
+        f"割当{lane}の登録が{len(found)}件あり、対象を1つに決められないため何もしない: {'、'.join(candidates)}。"
+        "統合先worktreeの絶対パスを`--repo`に加えて1件に絞る（同じ統合先に複数ある時は`--record <登録の絶対パス>`で指す）"
+    )
+
+
+def registered_path(path: pathlib.Path) -> pathlib.Path:
+    """利用者が絶対パスで指した登録を、登録の置き場所にある割当の登録に限って返す。  pyfltr: allow-comment"""
+    resolved = path.resolve()
+    if not (resolved.parent.parent == lanes_root().resolve() and LANE.fullmatch(resolved.stem) and resolved.suffix == ".json"):
+        raise ValueError(f"--recordには`atk lane delete --list`のrecord_pathを指定する: {path}")
+    if not resolved.is_file():
+        raise ValueError(f"指定した登録が無い: {path}")
+    return resolved
+
+
 def record_path(common_dir: str, base_branch: str, lane: str) -> pathlib.Path:
     found = find_records(lane, common_dir, base_branch)
     if len(found) > 1:
