@@ -89,6 +89,7 @@ Codex CLI 0.157.1の`spawn_agent`公開スキーマは`fork_turns`省略また�
 
 WI `20261207-162015-001.md`で、`orchestrate`・`execute`を使う役割と起動元のうち、下位の工程のモデルへ下げられるものを点検した。
 変えたのは無く、各対象の判定と根拠は次のとおり。
+`execute`の6役割のうち`exec`・`defect-investigation`・`lane-integration`・`add-wi`は、実装・原因分析・競合解消・成立性の判断を担うため試さずに維持した。
 費用は`atk run-script wi-stage-costs`の集計で、総トークンとcacheを除くトークンで比べた。
 
 - `copilot-review-audit`（`execute`のまま）: 過去に判定済みのPR 76〜80のCopilot指摘8件とDependabotアラート5件から、返信と判定の記録を除いた同じ入力を、GitHubへ書き込まない分類だけの依頼で3つの候補に渡した。
