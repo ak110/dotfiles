@@ -333,7 +333,7 @@ def _runners(context: _Context) -> dict[str, update_dotfiles_stages.Runner]:
                 if returncode != 0:
                     update_dotfiles_runtime.continue_after_failure(
                         update_dotfiles_runtime.current_stage_title or f"dotfilesプラグイン {plugin.name}: git pull",
-                        f"{plugin}で git status と git pull --rebase を実行して原因を確かめてください。",
+                        f"{plugin}で git status --short を実行し、未commitの変更があれば持ち主がcommit・pushした後（自分の変更ならcommitした後）に update-dotfiles を再実行してください。",
                         update_dotfiles_runtime.last_stderr_tail,
                     )
         return 0

@@ -439,7 +439,7 @@ def _fake_plugin_pulls(
     real_popen = subprocess.Popen
 
     def popen(argv: list[str], **kwargs: Any) -> object:
-        if "pull" not in argv:
+        if "fetch" not in argv:
             return real_popen(argv, **kwargs)
         process = _FakePopen(
             argv,
