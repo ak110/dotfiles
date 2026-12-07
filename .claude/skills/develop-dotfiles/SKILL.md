@@ -205,6 +205,7 @@ WIの選定はprocess-wiが担う。
 - コミットフックはステージ済みファイルに対し、整形し、軽量なlint、構文チェック、秘密鍵検出を実行する。
   pytestとリポジトリ全体を調べる検査は変更範囲の`pyfltr run`とCIで実行する。
   Rustの`cargo fmt --check`と`cargo clippy`は対象クレートで手動実行するか、CIの`rust-lint`で確認する。
+- 重要経路の台帳（`scripts/golden_paths.json`）の`tests`はリポジトリのルートからの相対のnode IDのため、ルートをcwdにして実行する（`agent-toolkit/`をcwdにすると`bin/`配下などが見つからず失敗する）。
 - 手順を通す試験: 手順書か、それが呼ぶ実装を変えたら、手順を通す試験を含める。
   試験は`agent-toolkit/agent_toolkit/_atk/process_flow_*e2e_test.py`と`agent-toolkit/agent_toolkit/_agents_server/delegation_flow_e2e_test.py`である。
   手順書は`agent-toolkit/skills/`の`process-wi`・`process-loop`・`exec-review`・`delegate`である。
