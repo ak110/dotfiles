@@ -558,6 +558,7 @@ def _claude_bash_body(base: pathlib.Path, command: str, *, stdin: bool = True) -
     return f"{head}{_CLAUDE_BASH_MIDDLE} && eval {shlex.quote(command)}{redirect} && pwd -P >| {base / 'cwd-record'}"
 
 
+@pytest.mark.skipif(os.name != "posix", reason="固定文字列はPOSIXで観測した前置きで、引用符の要らないパスを前提にする")
 def test_claude_bash_fixture_matches_prefix_writers(tmp_path):
     """観測した前置きの固定文字列が、前置きを作る側の現在の出力と一致する。  pyfltr: allow-comment"""
     paths = {name: tmp_path / name for name in ("snapshot", "scripts", "data", "hooks", "root", "uv", "cache", "native")}
