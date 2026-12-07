@@ -212,8 +212,17 @@ class _StepSpec:
 def _sync_codex_plugin_manifests() -> post_apply_outcome.PostApplyOutcome:
     root = codex_plugin_manifests.repo_root()
     setup = setup_atk_launcher.setup_atk_launcher(root)
-    projected = codex_plugin_manifests.sync(root, for_install=True)
-    return replace(setup, changed=setup.changed or projected)
+    projected = codex_plugin_manifests.sync_install(root)
+    notices = setup.notices
+    if projected.held_commits:
+        notices += (
+            post_apply_outcome.PostApplyNotice(
+                f"dotfilesのHEADに追跡先へ未pushのcommitが{projected.held_commits}件あるため、"
+                "ローカル導入用の配布物の更新を見送り、公開中の配布物を残した。"
+                "pushするか上流へ合わせてから`update-dotfiles`を再実行すると更新する。"
+            ),
+        )
+    return replace(setup, changed=setup.changed or projected.changed, notices=notices)
 
 
 def _install_antigravity_web_guidance() -> post_apply_outcome.PostApplyOutcome:
