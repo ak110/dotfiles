@@ -24,12 +24,14 @@ CONCURRENCY = 1
 MAX_CPUS = CONCURRENCY
 """専用の枠で同時に動く実行が使う最大CPU。各実行はxdistのworkerを使わず1プロセスで動く。  pyfltr: allow-comment"""
 LOCK_DIRNAME = "short-pytest"
+LAUNCH_ENV = "AGENT_TOOLKIT_SHORT_PYTEST_LAUNCH"
+"""`atk run-command`が専用の枠を取って起動した子のpytestへ渡す印。子はworkerを使わずに動く。  pyfltr: allow-comment"""
 
 _DURATIONS = pathlib.Path(__file__).parents[1] / "_testing" / "test_durations.json"
 # 引数だけで判定する時に、対象から外すpytestの選択肢。  pyfltr: allow-comment
 # マーカー選択、分割、設定やプラグインの差し替えは長い実行と同じに扱う。  pyfltr: allow-comment
 _EXCLUDED_OPTIONS = ("-m", "--test-shard", "-p", "-c", "--config-file", "-o", "--override-ini", "--rootdir", "--pyargs")
-# 引数だけで判定する時に、次の引数を値として読み飛ばす選択肢。  pyfltr: allow-comment
+# 引数だけで判定する時に、次の引数を選択肢の値として扱い、対象に数えない選択肢。  pyfltr: allow-comment
 # `uv run --with pytest ...`のように、起動側の選択肢の値としての`pytest`はpytestの起動と数えない。  pyfltr: allow-comment
 _LAUNCHER_VALUE_OPTIONS = frozenset({"--with", "--with-editable", "--from", "--package"})
 _VALUE_OPTIONS = frozenset(
@@ -83,7 +85,7 @@ def pytest_arguments(argv: collections.abc.Sequence[str]) -> list[str] | None:
     """
     for index, token in enumerate(argv):
         previous = argv[index - 1] if index else ""
-        if pathlib.PurePath(token).stem == "pytest" and previous not in _LAUNCHER_VALUE_OPTIONS:
+        if pathlib.PureWindowsPath(token).name in {"pytest", "pytest.exe"} and previous not in _LAUNCHER_VALUE_OPTIONS:
             return list(argv[index + 1 :])
         if token == "-m" and argv[index + 1 : index + 2] == ["pytest"]:
             return list(argv[index + 2 :])
@@ -109,7 +111,7 @@ def arguments_are_short(arguments: collections.abc.Sequence[str], cwd: pathlib.P
     """pytestの引数だけから、少数の試験の実行かを保守的に判定する。  pyfltr: allow-comment
 
     最終の判定は対象のpytestプラグインが設定を読んで行う。この判定が外れても、子のpytestが共有実行枠を待つだけで上限は守られる。
-    値を取る選択肢は`_VALUE_OPTIONS`に挙げたものだけを読み飛ばし、他の選択肢の値はファイルでないため対象から外れる。
+    値を取る選択肢は`_VALUE_OPTIONS`に挙げたものだけ次の引数を値として扱い、他の選択肢の値はファイルでないため対象から外れる。
     """
     if requests_workers(arguments):
         return False
@@ -150,6 +152,14 @@ def ancestor_slot_directory() -> pathlib.Path | None:
         if _ancestor_holds(directory):
             return directory
     return None
+
+
+def take_launch_mark() -> bool:
+    """`atk run-command`が専用の枠で起動したpytestかを返し、印を環境から消す。  pyfltr: allow-comment
+
+    印は子のpytestだけが読み、試験が起動する入れ子のpytestへは引き継がない（明示した並列を保つ）。
+    """
+    return os.environ.pop(LAUNCH_ENV, None) == "1"
 
 
 def uses_short_slot(short: bool) -> bool:

@@ -500,7 +500,9 @@ def pytest_cmdline_main(config: pytest.Config) -> Generator[None, object, object
 
     判定の結果は`pytest_configure`が取る枠の種類に使う。
     """
-    short = _is_short_run(config)
+    # `atk run-command`が専用の枠で起動したpytestは枠を継承するため、判定によらずworkerを使わせない。  pyfltr: allow-comment
+    launched = not hasattr(config, "workerinput") and short_pytest.take_launch_mark()
+    short = launched or _is_short_run(config)
     config.stash[_SHORT_RUN] = short
     if short:
         config.option.numprocesses = 0

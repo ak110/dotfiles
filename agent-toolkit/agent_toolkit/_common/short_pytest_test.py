@@ -57,6 +57,8 @@ def test_targets_are_resolved_against_the_root_of_the_recorded_node_ids(project:
         (["python", "-m", "pytest", "a_test.py"], ["a_test.py"]),
         (["uv", "run", "--with", "pytest", "python", "script.py"], None),
         (["pyfltr", "run", "a_test.py"], None),
+        (["tool", "--config", "pytest.ini", "a_test.py"], None),
+        (["C:\\venv\\Scripts\\pytest.exe", "a_test.py"], ["a_test.py"]),
     ],
 )
 def test_pytest_arguments_find_the_pytest_launch(argv: list[str], expected: list[str] | None) -> None:
@@ -121,3 +123,10 @@ def test_hold_uses_one_dedicated_slot_and_restores_the_slot_count(monkeypatch: p
         "on_wait_interval": None,
         "slots": "1",
     }
+
+
+def test_launch_mark_is_read_once_and_not_inherited(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(short_pytest.LAUNCH_ENV, "1")
+    assert short_pytest.take_launch_mark()
+    assert short_pytest.LAUNCH_ENV not in short_pytest.os.environ
+    assert not short_pytest.take_launch_mark()

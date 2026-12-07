@@ -283,8 +283,12 @@ def execute(
             # 少数の試験だけを指定したpytestは専用の枠を取る。最終の判定は子のpytestプラグインが行う。  pyfltr: allow-comment
             pytest_arguments = short_pytest.pytest_arguments(argv)
             short_pytest_run = pytest_arguments is not None and short_pytest.arguments_are_short(pytest_arguments, cwd)
-            hold = short_pytest.hold if short_pytest.uses_short_slot(short_pytest_run) else execution_slot.hold
-            ownership = hold(label="atk run-command", on_wait_interval=record_wait)
+            if short_pytest.uses_short_slot(short_pytest_run):
+                ownership = short_pytest.hold(label="atk run-command", on_wait_interval=record_wait)
+                if pytest_arguments is not None:
+                    extra_env = {**(extra_env or {}), short_pytest.LAUNCH_ENV: "1"}
+            else:
+                ownership = execution_slot.hold(label="atk run-command", on_wait_interval=record_wait)
     observed: dict[str, Any] | None = None
     try:
         atomic_write(journal, json.dumps(timing, ensure_ascii=False) + "\n")

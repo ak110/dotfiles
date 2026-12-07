@@ -134,7 +134,7 @@ def test_process_closes_both_streams_after_close_failure(
 
 
 def _environment(root: pathlib.Path) -> dict[str, str]:
-    return {**os.environ, "PYFLTR_CACHE_DIR": str(root / "pyfltr-cache"), "PYFLTR_RESERVE_SHORT_SLOT": "0"}
+    return {**os.environ, "PYFLTR_CACHE_DIR": str(root / "pyfltr-cache")}
 
 
 _FEW_TESTS_PYPROJECT = (
@@ -202,17 +202,18 @@ def test_few_selected_tests_run_while_long_verifications_hold_both_slots(tmp_pat
         for label, process in long_runs.items():
             _wait(tmp_path / f"{label}.waiting", process)
         # node ID 1件と試験ファイル2つの指定は、保持者の解放の前に試験の結果どおりの終了状態で終わる。  pyfltr: allow-comment
-        for label, arguments, code, summary in (
-            ("node", ["sample_test.py::test_sample"], 0, "1 passed"),
-            ("files", ["other_test.py", "third_test.py"], 0, "2 passed"),
-            ("failing", ["sample_test.py::test_failing"], 1, "1 failed"),
+        # `atk run-command`経由でも子のpytestはworkerを使わない（`test_sample`が確かめる）。  pyfltr: allow-comment
+        run_command = ["-m", "agent_toolkit._atk.run_command", "--", sys.executable, "-m", "pytest", "-q"]
+        for label, argv, code, summary in (
+            ("node", [*pytest_command, "sample_test.py::test_sample"], 0, "1 passed"),
+            ("files", [*pytest_command, "other_test.py", "third_test.py"], 0, "2 passed"),
+            ("failing", [*pytest_command, "sample_test.py::test_failing"], 1, "1 failed"),
+            ("run-command", [*run_command, "sample_test.py::test_sample"], 0, None),
         ):
-            few = stack.enter_context(
-                _process(_driver("entry", tmp_path, label, *pytest_command, *arguments), environment, project)
-            )
+            few = stack.enter_context(_process(_driver("entry", tmp_path, label, *argv), environment, project))
             stdout, stderr = few.communicate(timeout=40)
             assert few.returncode == code, f"{label}\n標準出力:\n{stdout}\n標準エラー:\n{stderr}"
-            assert summary in stdout and not (tmp_path / f"{label}.waiting").exists()
+            assert (summary is None or summary in stdout) and not (tmp_path / f"{label}.waiting").exists()
         # 上限（1）を超えた少数の試験の実行は、先の少数の試験の実行の終わりだけを待つ。  pyfltr: allow-comment
         blocking = stack.enter_context(
             _process(
