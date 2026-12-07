@@ -308,7 +308,7 @@ def managed_temp_startup(workdir: pathlib.Path, size: int) -> dict[str, object]:
 
     def invoke() -> None:
         with contextlib.suppress(SystemExit), contextlib.redirect_stdout(sys.stderr):
-            atk.main(["config", "set", "codex_fast_mode", "false"], home=home, now=now)
+            atk.main(["config", "set", "session_review_auto_start", "false"], home=home, now=now)
 
     invoke()
     with _counting() as counts:

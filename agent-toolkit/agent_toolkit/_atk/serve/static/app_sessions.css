@@ -311,22 +311,53 @@
 }
 #process-loop-status {
   flex-shrink: 0;
-  max-block-size: 35vh;
-  overflow: auto;
+  display: grid;
+  gap: var(--space-1);
+  padding-block-end: var(--space-2);
   border-block-end: 1px solid var(--color-border);
 }
-#process-loop-status h2 { margin-block: 0 var(--space-1); }
-#process-loop-status dl {
+#process-loop-status .process-loop-status-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+}
+#process-loop-status h2 { margin: 0; }
+#process-loop-status dl { margin: 0; }
+#process-loop-status dd { margin: 0; overflow-wrap: anywhere; }
+#process-loop-status-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+}
+#process-loop-status-summary > div {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+#process-loop-status-summary dt { flex-shrink: 0; color: var(--color-secondary-text); }
+#process-loop-status-summary dd { font-variant-numeric: tabular-nums; }
+#process-loop-status-summary .process-loop-status-attention dd {
+  color: var(--color-warning);
+  font-weight: var(--weight-label);
+}
+#process-loop-status-details > summary {
+  inline-size: fit-content;
+  color: var(--color-secondary-text);
+  cursor: pointer;
+}
+#process-loop-status-values {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   gap: var(--space-1) var(--space-3);
-  margin-block: 0 var(--space-2);
+  margin-block-start: var(--space-1);
 }
-#process-loop-status dd { margin: 0; overflow-wrap: anywhere; }
+#process-loop-status-values > div { display: contents; }
 @media (width <= 30rem) {
-  #process-loop-status dl { grid-template-columns: minmax(0, 1fr); row-gap: 0; }
-  #process-loop-status dt { margin-block-start: var(--space-1); color: var(--color-secondary-text); }
-  #process-loop-status dd + dt { margin-block-start: var(--space-2); }
+  #process-loop-status-values { grid-template-columns: minmax(0, 1fr); row-gap: 0; }
+  #process-loop-status-values dt { margin-block-start: var(--space-1); color: var(--color-secondary-text); }
+  #process-loop-status-values > div + div dt { margin-block-start: var(--space-2); }
 }
 #process-loop-transcript { padding-block: 0 var(--space-4); }
 #process-loop-transcript .event-audit { border-inline-start: var(--space-1) solid var(--color-primary); }

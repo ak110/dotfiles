@@ -110,9 +110,18 @@ async def test_transcript_opens_at_newest_and_loads_older_pages_upward(
             await page.locator("#process-loop-app").evaluate("element => { element.scrollTop = 0; }")
             await page.wait_for_timeout(100)
         assert await events.locator(".markdown-body, pre").all_inner_texts() == texts
-        assert await page.locator("#process-loop-status").evaluate(
-            "element => element.getBoundingClientRect().height >= Math.min(element.scrollHeight, innerHeight * 0.35) - 1"
+        # pyfltr: allow-comment 状況欄は要点の行と畳んだ内訳だけで低く保ち、欄の中にスクロールバーを出さない。
+        status = await page.locator("#process-loop-status").evaluate(
+            "element => ({height: element.getBoundingClientRect().height / innerHeight,"
+            " scroll: element.scrollHeight - element.clientHeight,"
+            " label: Math.max(...[...element.querySelectorAll('#process-loop-status-summary dt')].map(term => {"
+            " const range = document.createRange(); range.selectNodeContents(term); return range.getClientRects().length; }))})"
         )
+        if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
+            await page.screenshot(path=pathlib.Path(directory) / "process-loop-status.png")
+        assert status["scroll"] <= 1
+        assert status["height"] <= 0.25
+        assert status["label"] == 1
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -337,12 +346,13 @@ async def test_status_updates_at_boundary_without_new_utterances(
         await page.reload()
         await expect(status).to_contain_text("ユーザー判断が必要")
         assert run_times == [at]
-        value_before = await status.locator("dd").first.inner_text()
+        stamp = page.locator("#process-loop-status-at")
+        value_before = await stamp.inner_text()
         judgment.update(supervisor, _SESSIONS[-1], "action", "")
         lanes.add("lane-2")
         now = at + 1800
         await page.clock.fast_forward(11_000)
-        await expect(status.locator("dd").first).not_to_have_text(value_before)
+        await expect(stamp).not_to_have_text(value_before)
         await expect(status).to_contain_text("採用 0件、統合済み（観測待ち） 0件、新規 1件、交代 0件")
         await expect(status).to_contain_text("古い記録")
         await expect(status).not_to_contain_text("Claude・予算内の従量課金")
@@ -377,7 +387,7 @@ async def test_status_distinguishes_absence_from_unavailable_input(
         await page.clock.install()
         await page.goto(f"http://127.0.0.1:{port}/process-loop")
         status = page.locator("#process-loop-status")
-        actions = status.locator("dd").last
+        actions = status.locator("#process-loop-status-summary dd").last
         await expect(status).to_contain_text("処理可能 0件")
         await expect(status).to_contain_text("記録なし")
         await expect(status).to_contain_text("0本")
@@ -435,12 +445,18 @@ async def test_lane_counts_separate_integration_lanes_and_stack_on_narrow_screen
         await expect(status).to_contain_text("4本（通常のレーンのWI 10・4・1件、統合レーン 1本）")
 
         await page.set_viewport_size({"width": 360, "height": 800})
-        label = status.locator("dt", has_text="稼働中のレーン")
+        label = status.locator("#process-loop-status-summary dt", has_text="稼働中のレーン")
         value = label.locator("xpath=following-sibling::dd[1]")
         label_box, value_box = await label.bounding_box(), await value.bounding_box()
-        assert label_box is not None and value_box is not None
-        assert value_box["y"] >= label_box["y"] + label_box["height"]
-        assert value_box["width"] >= label_box["width"]
+        section_box = await status.bounding_box()
+        assert label_box is not None and value_box is not None and section_box is not None
+        assert value_box["x"] + value_box["width"] <= section_box["x"] + section_box["width"] + 0.5
+        await status.locator("#process-loop-status-details > summary").click()
+        detail_label = status.locator("#process-loop-status-values dt", has_text="検証枠の待ち")
+        detail_value = detail_label.locator("xpath=following-sibling::dd[1]")
+        detail_label_box, detail_value_box = await detail_label.bounding_box(), await detail_value.bounding_box()
+        assert detail_label_box is not None and detail_value_box is not None
+        assert detail_value_box["y"] >= detail_label_box["y"] + detail_label_box["height"]
 
         merge_names = None
         now = start + 1800

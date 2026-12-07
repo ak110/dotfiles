@@ -58,7 +58,7 @@ async def test_generic_settings_api_never_writes_reset_settings(screen_harness: 
             {action: "set", key: "claude_auto_reset", value: "true"},
             {action: "set", key: "usage_reset_permissions", value: "[]"},
             {action: "reset-reissue", id: "old"},
-            {action: "set", key: "codex_fast_mode", value: "false"},
+            {action: "set", key: "session_review_auto_start", value: "false"},
           ];
           const statuses = [];
           for (const payload of calls) {
@@ -71,4 +71,6 @@ async def test_generic_settings_api_never_writes_reset_settings(screen_harness: 
         url,
     )
     assert statuses == [400, 400, 400, 400, 200]
-    assert calls == [("old-host" if remote else "local", {"action": "set", "key": "codex_fast_mode", "value": "false"})]
+    assert calls == [
+        ("old-host" if remote else "local", {"action": "set", "key": "session_review_auto_start", "value": "false"})
+    ]

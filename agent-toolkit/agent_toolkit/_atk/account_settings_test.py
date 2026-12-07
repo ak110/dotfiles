@@ -8,6 +8,7 @@ import pytest
 
 from agent_toolkit._atk import config, config_resolution, config_settings, usage_limit_policy
 from agent_toolkit._common import usage_settings
+from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.config_support import _main
 
 
@@ -52,15 +53,51 @@ def test_account_settings_accepts_rows_for_each_engine() -> None:
     }
 
 
-def test_row_overrides_saved_value_but_not_environment_or_other_accounts(monkeypatch: pytest.MonkeyPatch) -> None:
+def _write_host_values(values: Mapping[str, str]) -> None:
+    """廃止前の版が端末の保存値へ書いた値を、設定ファイルへ直接置く。  pyfltr: allow-comment"""
+    path = config_settings.config_file_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(config_settings.load_config_strict() | dict(values)), encoding="utf-8")
+
+
+def test_row_is_the_only_saved_source_and_environment_still_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
     key = "claude_worker_quota_guard"
-    config.save_mutable_settings({key: "false", "account_settings": _table(**{"claude:a": {key: "true"}})})
-    assert config.resolve_mutable_setting(key) == "false"
-    assert config.resolve_mutable_setting(key, account="claude:a") == "true"
-    assert config.resolve_mutable_setting(key, account="claude:b") == "false"
-    assert config.resolve_mutable_setting(key, account=None) == "false"
-    monkeypatch.setenv(config_settings.config_env_name(key), "false")
+    config.save_mutable_settings({"account_settings": _table(**{"claude:a": {key: "false"}})})
+    _write_host_values({key: "false", "claude_worker_quota_margin_percent": "30"})
     assert config.resolve_mutable_setting(key, account="claude:a") == "false"
+    assert config.resolve_mutable_setting(key, account="claude:b") == "true"
+    assert config.resolve_mutable_setting(key, account=None) == "true"
+    assert config.resolve_mutable_setting("claude_worker_quota_margin_percent", account="claude:a") == "10"
+    monkeypatch.setenv(config_settings.config_env_name(key), "true")
+    assert config.resolve_mutable_setting(key, account="claude:a") == "true"
+
+
+@pytest.mark.parametrize("key", sorted(config_settings.ACCOUNT_SETTING_ENGINE))
+def test_account_keys_cannot_be_saved_as_host_values(key: str, tmp_path: pathlib.Path, capsys) -> None:
+    value = config_settings.mutable_setting_default(key)
+    with pytest.raises(ValueError, match="アカウントごとの設定"):
+        config.save_mutable_settings({key: value})
+    assert _main(tmp_path, "config", "set", key, value) == 2
+    assert "--account current" in capsys.readouterr().err
+    assert key not in config_settings.load_config()
+
+
+def test_host_values_move_to_the_observed_account_row_once() -> None:
+    _write_host_values({"claude_worker_quota_guard": "false", "claude_worker_quota_margin_percent": "25"})
+    _write_host_values({"codex_fast_mode": "true"})
+    config.save_mutable_settings({"account_settings": _table(**{"claude:key-a": {"claude_worker_quota_margin_percent": "5"}})})
+    assert config.migrate_host_account_settings() == []
+    usage_settings.record_metadata("claude", {"account": "host-a", "contract": "max", "account_key": "key-a"})
+    assert config.migrate_host_account_settings() == ["claude_worker_quota_guard=false → claude:key-a"]
+    assert config_settings.parse_account_settings(config.resolve_mutable_setting("account_settings")) == {
+        "claude:key-a": {"claude_worker_quota_guard": "false", "claude_worker_quota_margin_percent": "5"}
+    }
+    assert config_resolution.legacy_account_settings() == {"codex_fast_mode": "true"}
+    assert config.resolve_for_current_account("claude_worker_quota_guard") == "false"
+    assert config.migrate_host_account_settings() == []
+    config.update_account_setting("claude:key-a", "claude_worker_quota_guard", None)
+    assert config.migrate_host_account_settings() == []
+    assert config.resolve_for_current_account("claude_worker_quota_guard") == "true"
 
 
 def test_temporary_setting_overrides_row(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -106,7 +143,7 @@ def test_cli_reads_and_writes_account_rows_and_clears_them(tmp_path: pathlib.Pat
     assert _main(tmp_path, "config", "get", "--account", "current", key) == 0
     assert capsys.readouterr().out == "false\n"
     assert _main(tmp_path, "config", "get", key) == 0
-    assert capsys.readouterr().out == "true\n"
+    assert capsys.readouterr().out == "false\n"
     assert _main(tmp_path, "config", "get", "account_settings") == 0
     assert json.loads(capsys.readouterr().out) == {"claude:key-a": {key: "false"}}
     assert _main(tmp_path, "config", "set", "--account", "current", key, "--clear") == 0
@@ -135,3 +172,38 @@ def test_cli_rejects_invalid_account_requests(tmp_path: pathlib.Path, capsys: py
     assert _main(tmp_path, "config", *argv) == 2
     capsys.readouterr()
     assert config.resolve_mutable_setting("account_settings") == "{}"
+
+
+def test_shared_values_move_to_every_known_row_and_leave_the_shared_file(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    remote = git_repository.init_bare_repository(tmp_path / "remote.git")
+    table = _table(**{"codex:other": {"codex_usage_limit_wait": "never"}})
+    notes = git_repository.init_repository(
+        tmp_path / "notes",
+        initial_branch="main",
+        origin=str(remote),
+        files={
+            "atk-config.json": json.dumps(
+                {"codex_fast_mode": "false", "codex_usage_limit_wait": "always", "account_settings": table}
+            )
+            + "\n"
+        },
+        commit_message="initialize",
+    )
+    git_repository.run_git(notes, "push", "-u", "origin", "main")
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    usage_settings.record_metadata("codex", {"account": "codex-a", "contract": "pro"})
+    moved = config.migrate_host_account_settings()
+    assert sorted(moved) == [
+        "codex_fast_mode=false → codex:codex-a",
+        "codex_fast_mode=false → codex:other",
+        "codex_usage_limit_wait=always → codex:codex-a",
+    ]
+    shared = json.loads(git_repository.git_output(remote, "show", "main:atk-config.json"))
+    assert set(shared) == {"account_settings"}
+    assert json.loads(shared["account_settings"]) == {
+        "codex:codex-a": {"codex_fast_mode": "false", "codex_usage_limit_wait": "always"},
+        "codex:other": {"codex_fast_mode": "false", "codex_usage_limit_wait": "never"},
+    }
+    assert config.resolve_for_current_account("codex_fast_mode") == "false"

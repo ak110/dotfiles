@@ -100,7 +100,13 @@
 :is(#settings-content, #usage-content) .settings-host-value :is(input:not([type="datetime-local"]), textarea) {
   inline-size: min(100%, 38rem);
 }
+:is(#settings-content, #usage-content) .settings-host-value input:is([inputmode="numeric"], [inputmode="decimal"]) {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
 :is(#settings-content, #usage-content) .settings-host-value input[inputmode="numeric"] { inline-size: min(100%, 12ch); }
+#usage-content .settings-host-value input[inputmode="decimal"] { inline-size: min(100%, 9ch); }
+:is(#settings-content, #usage-content) .settings-input-unit { color: var(--color-secondary-text); }
 #settings-content .settings-host-error { color: var(--color-warning); }
 :is(#settings-content, #usage-content) :is(.settings-row-result, .settings-row-note, .settings-item-result):empty,
 #settings-content .settings-row-note[hidden] { display: none; }

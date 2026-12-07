@@ -160,10 +160,13 @@ def _exhausted_weekly_for_account(monkeypatch: pytest.MonkeyPatch, account_key: 
 
 
 def _guard_table(row: dict[str, str] | None, *, account: str = "claude:key-a", saved: str | None = None) -> None:
-    updates = {"account_settings": json.dumps({account: row} if row else {})}
+    """`saved`は廃止前の版が端末の保存値へ書いた値で、値の解決に使われないことを確かめるために置く。  pyfltr: allow-comment"""
+    atk_config.save_mutable_settings({"account_settings": json.dumps({account: row} if row else {})})
     if saved is not None:
-        updates["claude_worker_quota_guard"] = saved
-    atk_config.save_mutable_settings(updates)
+        path = atk_config_settings.config_file_path()
+        path.write_text(
+            json.dumps(atk_config_settings.load_config_strict() | {"claude_worker_quota_guard": saved}), encoding="utf-8"
+        )
 
 
 @pytest.mark.parametrize(
@@ -171,7 +174,7 @@ def _guard_table(row: dict[str, str] | None, *, account: str = "claude:key-a", s
     [
         ({"claude_worker_quota_guard": "false"}, None, None, False),
         (None, None, None, True),
-        (None, "false", None, False),
+        (None, "false", None, True),
         ({"claude_worker_quota_guard": "true"}, "false", None, True),
         ({"claude_worker_quota_guard": "false"}, "true", None, False),
         ({"claude_worker_quota_guard": "false"}, None, "true", True),
@@ -330,7 +333,8 @@ async def test_two_pass_payg_fallback_order(tmp_path, monkeypatch: pytest.Monkey
         with pytest.raises(session_errors.ActionableRuntimeError, match="no available model candidates"):
             await manager.start("execute", "作業", str(tmp_path))
 
-    atk_config.save_mutable_settings({"claude_payg_weekly_budget_usd": "50", "claude_usage_limit_wait": "five-hour"})
+    atk_config.save_mutable_settings({"claude_payg_weekly_budget_usd": "50"})
+    monkeypatch.setenv(atk_config_settings.config_env_name("claude_usage_limit_wait"), "five-hour")
     monkeypatch.setattr(
         atk_config,
         "parse_unresolved_model_candidates",
@@ -396,7 +400,7 @@ async def test_two_pass_payg_fallback_order(tmp_path, monkeypatch: pytest.Monkey
         ({"claude_worker_quota_guard": "false"}, "true", False),
         (None, "true", True),
         ({"claude_worker_quota_guard": "true"}, "false", True),
-        (None, "false", False),
+        (None, "false", True),
     ],
 )
 def test_process_loop_status_follows_the_account_row_for_the_guard(

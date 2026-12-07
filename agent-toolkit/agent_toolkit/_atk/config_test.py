@@ -14,9 +14,9 @@ import platformdirs
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk import claude_connection, codex_connection, config_settings, git_sync
+from agent_toolkit._atk import claude_connection, codex_connection, config_settings, config_usage, git_sync
 from agent_toolkit._atk import config as config_module
-from agent_toolkit._common import codex_fast_mode, state_paths
+from agent_toolkit._common import codex_fast_mode, state_paths, usage_settings
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.config_support import (
     _config_file,
@@ -93,7 +93,7 @@ def test_config_show_auto_fast_without_app_server(tmp_path, monkeypatch, capsys,
     shown = capsys.readouterr()
     assert "codex_fast_mode auto\n" in shown.out
     expected = "起動時判定の記録なし"
-    start = config_module.settings_snapshot(tmp_path)["codex_fast_start"]
+    start = config_usage.fast_start_snapshot()
     if result is not None:
         expected = f"最後の起動時判定 {result} — "
         assert isinstance(start, dict)
@@ -147,6 +147,10 @@ def test_shared_settings_and_engine_order_without_local_copy(tmp_path, monkeypat
 
 
 class TestCodexFastMode:
+    @pytest.fixture(autouse=True)
+    def _observed_codex_account(self) -> None:
+        usage_settings.record_metadata("codex", {"account": "codex-a", "contract": "pro"})
+
     @pytest.mark.parametrize("value", ["auto", "true", "false"])
     def test_public_round_trip_and_engine_order_preservation(
         self, value: str, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
@@ -155,10 +159,12 @@ class TestCodexFastMode:
             atk.main(["config", "get", "codex_fast_mode"], home=tmp_path)
         assert capsys.readouterr().out == "auto\n"
         with pytest.raises(SystemExit, match="0"):
-            atk.main(["config", "set", "codex_fast_mode", value], home=tmp_path)
+            atk.main(["config", "set", "--account", "current", "codex_fast_mode", value], home=tmp_path)
         assert not capsys.readouterr().err
         path = tmp_path / "config" / "config.json"
-        assert json.loads(path.read_text(encoding="utf-8"))["codex_fast_mode"] == value
+        saved = json.loads(path.read_text(encoding="utf-8"))
+        assert "codex_fast_mode" not in saved
+        assert json.loads(saved["account_settings"]) == {"codex:codex-a": {"codex_fast_mode": value}}
         with pytest.raises(SystemExit, match="0"):
             atk.main(["config", "engine-order", "codex-primary"], home=tmp_path)
         capsys.readouterr()
@@ -177,10 +183,11 @@ class TestCodexFastMode:
     ) -> None:
         path = tmp_path / "config" / "config.json"
         path.parent.mkdir(parents=True)
-        path.write_text('{"codex_fast_mode": "true"}\n', encoding="utf-8")
+        table = json.dumps({"codex:codex-a": {"codex_fast_mode": "true"}})
+        path.write_text(json.dumps({"account_settings": table}) + "\n", encoding="utf-8")
         original = path.read_bytes()
         with pytest.raises(SystemExit, match="2"):
-            atk.main(["config", "set", "codex_fast_mode", value], home=tmp_path)
+            atk.main(["config", "set", "--account", "current", "codex_fast_mode", value], home=tmp_path)
         assert "true, false" in capsys.readouterr().err
         assert path.read_bytes() == original
 
@@ -189,7 +196,7 @@ class TestCodexFastMode:
     ) -> None:
         monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_FAST_MODE", "true")
         with pytest.raises(SystemExit, match="2"):
-            atk.main(["config", "set", "codex_fast_mode", "false"], home=tmp_path)
+            atk.main(["config", "set", "--account", "current", "codex_fast_mode", "false"], home=tmp_path)
         output = capsys.readouterr()
         assert "AGENT_TOOLKIT_CONFIG_CODEX_FAST_MODE" in output.err
         assert "保存済み" in output.err

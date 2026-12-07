@@ -218,24 +218,13 @@ HOST_SETTING_REASONS = {
     "codex_payg_weekly_budget_usd": "従量課金の契約と支出の上限が端末のアカウントに結び付くため",
     "claude_payg_account": "端末ごとに従量課金で使うアカウントが異なるため",
     "codex_payg_account": "端末ごとに従量課金で使うアカウントが異なるため",
-    "claude_worker_quota_guard": "端末のアカウントごとにClaudeのリセット権を使う週だけ保護を切にできるようにするため",
-    "claude_worker_quota_margin_percent": "端末のアカウントごとの週次枠の使い方に合わせて余裕幅を変えられるようにするため",
 }
 
-# アカウントごとに値を持てる設定キー。値は共有設定の`account_settings`の行へ置く。  pyfltr: allow-comment
+# アカウントごとに値を持つ設定キー。値は共有設定の`account_settings`の行だけに置き、端末の値を持たない。  pyfltr: allow-comment
 ACCOUNT_SETTING_KEYS = {
     "claude": ("claude_worker_quota_guard", "claude_worker_quota_margin_percent", "claude_usage_limit_wait"),
     "codex": ("codex_usage_limit_wait", "codex_fast_mode"),
 }
-ACCOUNT_SETTING_TITLES = {
-    "claude_worker_quota_guard": "週次枠の保護",
-    "claude_worker_quota_margin_percent": "余裕幅",
-    "claude_usage_limit_wait": "利用上限での待機",
-    "codex_usage_limit_wait": "利用上限での待機",
-    "codex_fast_mode": "高速モード",
-}
-"""アカウントごとの設定を画面で示す短い名前。  pyfltr: allow-comment"""
-
 ACCOUNT_SETTING_ENGINE = {key: engine for engine, keys in ACCOUNT_SETTING_KEYS.items() for key in keys}
 
 SPLIT_SETTING_KEYS = frozenset({"repositories"})
@@ -731,15 +720,15 @@ def raw_mutable_setting(
     未知のキーは`KeyError`を送出する。
 
     `account`は`account_identifier`の形の行のキーで、アカウントごとに値を持てるキーだけが表を引く。
+    アカウントごとに値を持てるキーはホストの保存値を読まず、行に値が無ければ初期値を返す。
     """
     default = mutable_setting_default(key)
     explicit = runtime_environment.environment().get(config_env_name(key), "")
     if explicit and key not in SAVED_ONLY_KEYS:
         return explicit
-    if account is not None and key in ACCOUNT_SETTING_ENGINE:
-        row = account_row(account, local=local, shared=shared)
-        if key in row:
-            return row[key]
+    if key in ACCOUNT_SETTING_ENGINE:
+        row = account_row(account, local=local, shared=shared) if account is not None else {}
+        return row.get(key, default if fallback is None else fallback)
     if local is None:
         local = local_setting_strings(load_config_strict())
     if key in SPLIT_SETTING_KEYS:

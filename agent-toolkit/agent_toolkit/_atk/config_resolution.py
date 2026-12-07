@@ -188,6 +188,8 @@ def mutable_setting_source(
         return environment_source
     if key in temporary:
         return "一時指定"
+    if key in config_settings.ACCOUNT_SETTING_ENGINE:
+        return "アカウントの設定"
     if key in local:
         return "保存値"
     if key in shared:
@@ -202,6 +204,12 @@ def current_account(engine: str) -> str | None:
     except OSError, ValueError:
         return None
     return config_settings.account_identifier(engine, profile.get("account_key" if engine == "claude" else "account"))
+
+
+def legacy_account_settings() -> dict[str, str]:
+    """端末の保存値に残る、アカウントごとの設定キーの値を返す。値の解決には使わず、移行と表示に使う。  pyfltr: allow-comment"""
+    local = config_settings.local_setting_strings(config_settings.load_config_strict())
+    return {key: local[key] for key in config_settings.ACCOUNT_SETTING_ENGINE if key in local}
 
 
 def resolve_for_current_account(key: str) -> str:
