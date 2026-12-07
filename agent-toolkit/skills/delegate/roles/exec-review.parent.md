@@ -34,7 +34,7 @@
 
 値の決め方はexec-reviewの「起動」にあり、`subagent_md_path`には`exec-review`を渡す。
 計画・WI・CI記録の無い作業（定期の取り込み、統合だけの作業など）は、`レビュー基準: WI`、`WI記録: 記録なし`、`開始時のHEAD`、`review_contract`を渡す。
-`review_contract`には作業の指示と従う手順書から作った条項を、`agent-toolkit:exec-review/references/review-contract.md`「review_contractの書式」で書く。
+条項は作業の指示と従う手順書から作り、書式は`agent-toolkit:exec-review/references/review-contract.md`「review_contractの書式」に従う。
 `評価用WI原本`は、レビュー評価で過去の要求を固定する時だけ、WI名から保存本文の絶対パスへのJSON辞書の絶対パスで渡す。
 評価では全工程で同じ原本を使い、一覧の不足・読み取り不能は最新キューで補わずに失敗させる。
 
