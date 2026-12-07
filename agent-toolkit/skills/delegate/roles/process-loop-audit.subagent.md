@@ -35,18 +35,20 @@ process-loopのスーパーバイザーは1時間ごとに独立した会話で�
 
 | 記録 | 読み方 |
 | --- | --- |
-| 処理量と進み | `atk wi process-loop status`の採用件数（マージ用AWIを除く値）と着手できる通常のAWI、`atk status`の「見込み超過」と「未確認」の全件 |
+| 処理量と進み | `atk wi process-loop snapshot`（処理量、キューの状態別の件数、レーンの経過と直近の報告）、`atk wi process-loop status`の採用件数（マージ用AWIを除く値）と着手できる通常のAWI、`atk status`の「見込み超過」と「未確認」の全件 |
 | オーケストレーターの会話 | `state.json`の`orchestrator`（現在）と`orchestrators`（世代、起動時刻、交代の理由、前任）を読み、各会話を`atk agents logs <会話ID>`で読む。前回の監査より後の発話は全文読む |
 | 起こしの配送 | `atk wi process-loop snapshot`の`oldest_pending_age_seconds`（届けるべき項目の最古の経過秒。伝言の無い監査結果を除く）と、`state.json`の`last_wake_at`（最後に起こしが届いた時刻か、後任を起動した時刻）と`pending` |
 | スーパーバイザーの出力 | `journalctl --user -u atk-process-loop.service --since "<前回の監査の時刻>"`。オーケストレーターへ送れなかった行も読む（サービスで動かしていない端末では読めないので、その旨を返却に書く） |
 | 改善点の受付 | `atk run-script improvement-intake -- list`（担当の「気付いた改善点」の処置と根拠） |
 | 伝言と担当の返却 | `inbox/sent/`（ユーザーの伝言）、`events/`（担当のturn終了の本文）、`handoffs/`（交代の引き継ぎ） |
 | 定期の仕事の実施 | `periodic.json`（仕事ごとの前回の実施時刻） |
-| レーン | `atk wi process-loop snapshot`（スーパーバイザーが持つレーンと直近3時間に統合したレーンごとのWI件数、段階の時刻と所要、統合準備から統合までの待ち、統合許可・統合時検証の失敗・実行レビューの回数）、`atk lane delete --list`（全sessionの登録と前回の回収結果を読むだけで、削除しない）と、各登録の`reports/` |
-| WI | `atk wi list`、`atk wi list --jsonl`（`has_merge_branch`、`priority`）、`atk wi grep --state all` |
+| レーン | `atk wi process-loop snapshot`（スーパーバイザーが持つレーンと直近3時間に統合したレーンごとのWI件数、段階の時刻と所要、統合準備から統合までの待ち、統合許可・統合時検証の失敗・実行レビューの回数）、`atk lane delete --list`（全sessionの登録と前回の回収結果を読むだけで、削除しない）と、各登録の`reports/`。`lane delete --list`は全文を読まず、表の後の式で登録ごとに抜き出す |
+| WI | 件数は`atk wi list --count`に`--state`・`--type`・`--merge-branch`を付けて数え、個々の項目は条件を付けた`atk wi list --summary-only`で読む。`has_merge_branch`・`priority`が要る時だけ条件を付けた`atk wi list --jsonl`を読む。`atk wi grep --state all` |
 | ユーザーの環境への反映 | `atk serve versions`、`update-dotfiles logs`、状態ディレクトリの`sync-report.json`・`update-failures.json`、dotfilesの`git log origin/develop`とCIの結果（`gh run list --branch develop`） |
 | 担当の会話 | `atk agents list --include-terminated`で一覧し、必要な会話だけ`atk agents logs`で読む |
 
+`atk lane delete --list`の出力は、大きければ保存先のファイルが示される。
+その出力は`jq -c '.records[].record | {lane, display_lane, lane_started_at, phase: .integration.phase, teardown_done}'`で抜き出す。
 読めない記録は推測で補わず、読めなかった記録と理由を返却の`点検できなかった範囲`へ書く。
 
 ## 判定の基準
@@ -107,12 +109,17 @@ process-loopのスーパーバイザーは1時間ごとに独立した会話で�
    公開済みの最新が、`update-dotfiles`の成否と稼働版（`atk serve versions`）に届いているか、developのCI失敗で公開が止まったままになっていないか、`periodic.json`の`dotfiles-update`と`alerts`が期日どおりに記録されているかを確かめる。
    他のホストの状態は、オーケストレーターや公開担当の報告に書かれた範囲で判定し、読めないものは`点検できなかった範囲`へ書く。
 5. 古いファイル・worktree・複製の蓄積と、交代。
-   片付いていないレーン（`atk lane delete --list`）、`git worktree list`の残り、状態ディレクトリの古い記録（`events/`、`inbox/sent/`、plugin-rootの複製など）の件数と最古の時刻を数え、前回の数と比べる。
+   片付いていないレーン（レーンの抜き出しの登録数と、そのうち`phase`が`finalized`の数）、`git worktree list`の残り、状態ディレクトリの古い記録（`events/`、`inbox/sent/`、plugin-rootの複製など）の件数と最古の時刻を数え、前回の数と比べる。
    `state.json`の`orchestrators`から前回より後の交代の回数と理由を数え、異常終了による交代が続いていないか、配布物の更新ごとに`uv`の入れ子が増えていないか（`ps -o pid,ppid,args`でスーパーバイザーの祖先をたどる）を確かめる。
 6. 無駄。
    見直す主体と契機が書かれていない待ち、同じ記録の読み直し、起こしても何もしないturnの繰り返しを探す。
    取り込み先ごとのレーン数、各レーンのWI件数（`atk wi process-loop snapshot`）、待っている着手可能な件数は、`agent-toolkit:process-wi/SKILL.md`「レーン分けと配分」に照らす。
    基本より少ない件数のレーンは、件数を減らす理由がオーケストレーターの会話か`judgment.json`の`lane_reason`にあるかを確かめる。
+   前回の監査より後に、同じ取り込み先（リポジトリと統合先の系統）で統合を待つレーン（`integration_ready`を報告し、まだ`integrated`でない）が同時に2本以上あった区間を数える。
+   区間は`atk wi process-loop snapshot`の段階の時刻と各登録の`reports/`から読む。
+   その区間でオーケストレーターが代表レーンへまとめず1本ずつ統合させた（番を待たせた、統合時の検証を別々にやり直させた）かを、オーケストレーターの会話と`統合許可`の送り先から確かめる。
+   そうなら`agent-toolkit:process-wi/SKILL.md`「統合の許可（オーケストレーター）」の条文を引用して「処置」の手順で扱う。
+   2本以上がそろわなかった区間と、合成候補の検証の失敗を集約の手順で切り分けている区間は対象にしない。
 
 ## 判断の誤りと逸脱の扱い
 
