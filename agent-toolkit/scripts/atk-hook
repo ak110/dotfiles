@@ -5,9 +5,11 @@ case "$0" in
     *) script=$PWD/$0 ;;
 esac
 cd / || exit 1
-exec uv run --cache-dir "${XDG_CACHE_HOME:-$HOME/.cache}/agent-toolkit/atk-hook-uv-cache" --no-config --no-project --python 3.15 python "$script" "$@"
+uv run --cache-dir "${XDG_CACHE_HOME:-$HOME/.cache}/agent-toolkit/atk-hook-uv-cache" --no-config --no-project --python 3.15 python "$script" "$@" || exit 1
+exit 0
 ":"""
 # uvのshimが呼出元や配布元のプロジェクト設定を読む前にcwdを外す。相対起動のパスも保持する。
+# ホストは終了コード2を遮断として扱うため、uvの起動失敗などの非0は非遮断のhookエラー（終了コード1）へ変える。
 
 import contextlib
 import json

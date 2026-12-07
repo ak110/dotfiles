@@ -75,7 +75,8 @@ atk wi process-loop stop
 手動の`process-wi`の対象へAWIを加えるかは`atk wi add`の`--process-wi-timing`で選ぶ（詳細は`atk wi add --help`）。
 常駐実行には対象の区切りが無いため、この指定を無視してAWIをキューに残し、常駐実行の選定で扱う。
 
-CIの失敗だけを1回確認してAWIとして登録する場合は、`atk wi check-alerts --target-repo <リポジトリの絶対パス>`を実行する（省略時は現在の作業ツリー）。
+CIの失敗を1回確認してAWIとして登録する場合は、`atk wi check-alerts --target-repo <リポジトリの絶対パス>`を実行する（省略時は現在の作業ツリー）。
+Issue・PRの取り込みを有効にしたGitHubの登録では、同じ実行でIssue・PRも取り込む。
 AWIの処理は始めず、取得に失敗した場合は理由を示して終了コード1で終わる。
 
 ### まとめ処理型

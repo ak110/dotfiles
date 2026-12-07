@@ -204,7 +204,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     },
     "atk wi check-alerts": {
         "summary": "CI失敗を1回確認して新規AWIを投入する",
-        "description": "CI失敗を1回確認して新規AWIを投入する。\n\n目的: 常駐監視と共有するCI収集・重複除外・本文生成・保存を1回実行する。CIの失敗を見落とさず、重複なくAWIとして処理へ回す。\n利用場面: エージェントがprocess-wiの実行途中などにCI失敗を確認するとき。\n対象と出力: --target-repoのローカル作業ツリー、未指定時は現在の作業ツリーを対象とする。GitHubのワークフローとイベント別の直近完了run、GitLabの最新pipelineと有効なPipeline Scheduleを確認し、未投入の失敗をsource=alert-monitor・alert_keys付きのAWIへ保存する。成功行へ投入件数を書き、0件を含め終了コード0で終わる。全体・一部の取得失敗は理由と投入件数を分けて示し、終了コード1で終わる。対象・引数の不正は終了コード2、保存失敗は非0で終わる。\n前提: private-notes、対象のorigin、追跡先またはorigin/HEADとforgeの認証が有効であること。\n復元・後始末: 実行後に終了する。保存したAWIは通常のキュー操作で扱う。process-loop・process-wi・Dependabot監査は起動せず、呼び出す時機は各環境が選ぶ。",
+        "description": "CI失敗を1回確認して新規AWIを投入する。\n\n目的: 常駐監視と共有するCI収集・重複除外・本文生成・保存を1回実行する。CIの失敗を見落とさず、重複なくAWIとして処理へ回す。\n利用場面: process-loopの定期の仕事や、エージェントがprocess-wiの実行途中などにCI失敗を確認するとき。\n対象と出力: --target-repoのローカル作業ツリー、未指定時は現在の作業ツリーを対象とする。GitHubのワークフローとイベント別の直近完了run、GitLabの最新pipelineと有効なPipeline Scheduleを確認し、未投入の失敗をsource=alert-monitor・alert_keys付きのAWIへ保存する。GitHubでは、Issue・PRの取り込みを有効にした登録（`atk config repos`の`github_issues`）に限り、続けてIssue・PRも取り込む。CIの確認と、取り込みを有効にした登録の取り込みは、呼び出しごとに毎回行う。成功行へ投入件数を書き、0件を含め終了コード0で終わる。CIの全体・一部の取得失敗は理由と投入件数を分けて示し、Issue・PRの取り込みの失敗は取り込みの成功行を出さずに理由を示し、どちらも終了コード1で終わる。対象・引数の不正は終了コード2、保存失敗は非0で終わる。\n前提: private-notes、対象のorigin、追跡先またはorigin/HEADとforgeの認証が有効であること。\n復元・後始末: 実行後に終了する。保存したAWIは通常のキュー操作で扱う。process-loop・process-wi・Dependabot監査は起動せず、呼び出す時機は各環境が選ぶ。",
         "epilog": "実行例:\n\n  atk wi check-alerts\n  atk wi check-alerts --target-repo <リポジトリの絶対パス> --forge github",
     },
     "atk wi submit": {

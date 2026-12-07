@@ -1,41 +1,25 @@
 import datetime
 import pathlib
-from types import SimpleNamespace
+from collections.abc import Callable
 
 import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk import config_settings
-from agent_toolkit._atk.wi import alerts, entries, frontmatter, process_loop_alerts
+from agent_toolkit._atk.wi import alerts, entries, frontmatter
 from agent_toolkit._atk.wi.alerts_test import _forge_responses, _prepare_alert_cli, _saved_awis_by_heading
-from agent_toolkit._common import state_paths
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.wi_mutations_support import _init_notes_with_origin
 
 
-def _invoke_alert_cli(repo: pathlib.Path, *, periodic: bool = False) -> int:
-    argv = ["wi", "check-alerts", "--target-repo", str(repo)]
-    if periodic:
-        argv.append("--periodic")
+def _invoke_alert_cli(repo: pathlib.Path, *extra: str) -> int:
     with pytest.raises(SystemExit) as result:
-        atk.main(argv, now=datetime.datetime(2026, 1, 1))
+        atk.main(["wi", "check-alerts", "--target-repo", str(repo), *extra], now=datetime.datetime(2026, 1, 1))
     assert isinstance(result.value.code, int)
     return result.value.code
 
 
-@pytest.mark.usefixtures("leaf_git_commands")
-def test_periodic_alert_cli_respects_settings_and_interval(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    repo, notes = _prepare_alert_cli(monkeypatch, tmp_path, mock_notes=False)
-    remote = tmp_path / "notes.git"
-    _init_notes_with_origin(notes, remote)
-    repo_id = "github.com/owner/repo"
-    state = tmp_path / "state"
-    monkeypatch.setattr(state_paths, "state_dir", lambda: state)
-    clock = SimpleNamespace(value=10000)
-    monkeypatch.setattr(process_loop_alerts, "time", SimpleNamespace(time=lambda: clock.value))
-    settings: dict[str, dict] = {}
-    monkeypatch.setattr(config_settings, "repository_settings", lambda **_kwargs: settings)
-
+def _github_response(repo_id: str, *, issues: object) -> Callable[[list[str]], object]:
     def response(command: list[str]) -> object:
         if command[:3] == ["gh", "run", "list"]:
             return []
@@ -48,56 +32,67 @@ def test_periodic_alert_cli_respects_settings_and_interval(monkeypatch: pytest.M
                     "owner": {"type": "User", "login": "owner"},
                 }
             case "repos/owner/repo/issues?state=open&per_page=100":
-                return [
-                    [
-                        {
-                            "state": "open",
-                            "number": 7,
-                            "html_url": f"https://{repo_id}/issues/7",
-                            "user": {"login": "owner"},
-                            "body": "改善を提案する。",
-                        }
-                    ]
-                ]
+                return issues
             case "repos/owner/repo/pulls?state=open&per_page=100":
                 return [[]]
             case _:
                 pytest.fail(f"想定外の照会: {command}")
 
+    return response
+
+
+@pytest.mark.usefixtures("leaf_git_commands")
+def test_alert_cli_checks_ci_every_time_and_imports_only_enabled_github(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, notes = _prepare_alert_cli(monkeypatch, tmp_path, mock_notes=False)
+    remote = tmp_path / "notes.git"
+    _init_notes_with_origin(notes, remote)
+    repo_id = "github.com/owner/repo"
+    settings: dict[str, dict] = {}
+    monkeypatch.setattr(config_settings, "repository_settings", lambda **_kwargs: settings)
+    issue = {"state": "open", "number": 7, "html_url": f"https://{repo_id}/issues/7", "user": {"login": "owner"}}
     calls: list[list[str]] = []
-    _forge_responses(monkeypatch, response, calls)
-    assert _invoke_alert_cli(repo, periodic=True) == 0
-    assert not calls
-    assert not state.exists()
+    _forge_responses(monkeypatch, _github_response(repo_id, issues=[[issue]]), calls)
+
     assert _invoke_alert_cli(repo) == 0
     assert [command[:3] for command in calls] == [["gh", "run", "list"]]
+    assert "CI失敗監視:" in capsys.readouterr().out
     calls.clear()
 
     settings[repo_id] = {"github_issues": True}
-    assert _invoke_alert_cli(repo, periodic=True) == 0
-    assert len(calls) == 4
+    for _ in range(2):
+        assert _invoke_alert_cli(repo) == 0
+        assert ["gh", "run", "list"] in [command[:3] for command in calls]
+        assert any("issues?state=open" in " ".join(command) for command in calls)
+        calls.clear()
     assert alerts.existing_github_sources(notes, repo_id, entry_type="awi") == {f"https://{repo_id}/issues/7"}
-    clock.value += 1799
-    assert _invoke_alert_cli(repo, periodic=True) == 0
-    assert len(calls) == 4
-    clock.value += 1
-    assert _invoke_alert_cli(repo, periodic=True) == 0
-    assert len(calls) == 8
-    clock.value += 1800
-    assert _invoke_alert_cli(repo, periodic=True) == 0
-    assert len(calls) == 12
-    (record,) = state.glob("wi-periodic-alerts-*.time")
-    record.write_bytes(b"\xff")
-    assert _invoke_alert_cli(repo, periodic=True) == 0
-    assert len(calls) == 16
     assert len(_saved_awis_by_heading(notes)) == 1
     assert git_repository.git_output(notes, "rev-parse", "HEAD") == git_repository.git_output(remote, "rev-parse", "main")
 
 
-def test_periodic_gitlab_schedule_is_submitted_once(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+@pytest.mark.usefixtures("leaf_git_commands")
+def test_alert_cli_reports_import_failure_with_exit_one(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, notes = _prepare_alert_cli(monkeypatch, tmp_path, mock_notes=False)
+    _init_notes_with_origin(notes, tmp_path / "notes.git")
+    repo_id = "github.com/owner/repo"
+    monkeypatch.setattr(config_settings, "repository_settings", lambda **_kwargs: {repo_id: {"github_issues": True}})
+    _forge_responses(monkeypatch, _github_response(repo_id, issues=[[{"number": 2}]]), [])
+
+    assert _invoke_alert_cli(repo) == 1
+    captured = capsys.readouterr()
+    assert "GitHubのIssueとPRの取込" not in captured.out
+    assert f"失敗: GitHubのIssueとPRを取り込めません（{repo_id}）" in captured.err
+
+
+def test_alert_cli_rejects_removed_periodic_option(tmp_path: pathlib.Path) -> None:
+    assert _invoke_alert_cli(tmp_path, "--periodic") == 2
+
+
+def test_gitlab_schedule_failure_is_submitted_once(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
     repo, notes = _prepare_alert_cli(monkeypatch, tmp_path, forge="gitlab")
-    clock = SimpleNamespace(value=10000)
-    monkeypatch.setattr(process_loop_alerts, "time", SimpleNamespace(time=lambda: clock.value))
     schedule_list = "projects/owner%2Frepo/pipeline_schedules?per_page=100"
 
     def response(command: list[str]) -> object:
@@ -110,16 +105,14 @@ def test_periodic_gitlab_schedule_is_submitted_once(monkeypatch: pytest.MonkeyPa
 
     calls: list[list[str]] = []
     _forge_responses(monkeypatch, response, calls)
-    due = process_loop_alerts.PERIODIC_INTERVAL_SECONDS
-    for elapsed, expected_checks in [(0, 1), (due - 1, 1), (1, 2)]:
-        clock.value += elapsed
-        assert _invoke_alert_cli(repo, periodic=True) == 0
+    for expected_checks in (1, 2):
+        assert _invoke_alert_cli(repo) == 0
         assert sum(schedule_list in command for command in calls) == expected_checks
     assert list(_saved_awis_by_heading(notes)) == ["# パイプライン23失敗"]
 
 
 @pytest.mark.usefixtures("leaf_git_commands")
-def test_periodic_import_refreshes_and_publishes_shared_queue(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+def test_import_refreshes_and_publishes_shared_queue(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
     repo, notes = _prepare_alert_cli(monkeypatch, tmp_path, mock_notes=False)
     remote = tmp_path / "notes.git"
     _init_notes_with_origin(notes, remote)
@@ -167,7 +160,7 @@ def test_periodic_import_refreshes_and_publishes_shared_queue(monkeypatch: pytes
                 pytest.fail(f"想定外の照会: {command}")
 
     _forge_responses(monkeypatch, response, [])
-    assert _invoke_alert_cli(repo, periodic=True) == 0
+    assert _invoke_alert_cli(repo) == 0
     git_repository.run_git(other, "pull", "--ff-only")
     assert alerts.existing_github_sources(other, repo_id, entry_type="awi") == {existing_url}
     assert alerts.existing_github_sources(other, repo_id, entry_type="uwi") == {proposal_url}

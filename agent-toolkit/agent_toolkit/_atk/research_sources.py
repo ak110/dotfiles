@@ -15,6 +15,7 @@ from __future__ import annotations
 import dataclasses
 import datetime
 import functools
+import http.client
 import itertools
 import json
 import pathlib
@@ -30,7 +31,7 @@ from typing import Any
 from agent_toolkit._atk import config, config_settings, research_subscriptions, research_x_budget, weekly_schedule
 from agent_toolkit._atk.wi import layout, sync
 from agent_toolkit._atk.wi.entry_text import parse_frontmatter
-from agent_toolkit._common import env_values, network_retry, session_review
+from agent_toolkit._common import env_values, network_failures, network_retry, session_review
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._git import command as git
 
@@ -219,6 +220,10 @@ def commit_positions(slot: str) -> bool:
     return True
 
 
+def _retryable_public_read(error: Exception) -> bool:
+    return network_failures.is_incomplete_response(error) or network_retry.is_transient_error(error)
+
+
 def default_fetch(url: str, headers: dict[str, str]) -> tuple[int, bytes]:
     request = urllib.request.Request(url, headers={"User-Agent": _USER_AGENT, **headers})
 
@@ -227,7 +232,7 @@ def default_fetch(url: str, headers: dict[str, str]) -> tuple[int, bytes]:
             return response.status, response.read()
 
     try:
-        return network_retry.retry_call(read, deadline=time.monotonic() + TIMEOUT_SECONDS)
+        return network_retry.retry_call(read, deadline=time.monotonic() + TIMEOUT_SECONDS, retry_if=_retryable_public_read)
     except urllib.error.HTTPError as error:
         with error:
             return error.code, error.read()
@@ -269,7 +274,7 @@ def _approved_x_fetch(fetch: Fetch, approval: research_x_budget.Approval) -> Fet
 def _get_json(fetch: Fetch, url: str, headers: dict[str, str] | None = None) -> Any:
     try:
         status, body = fetch(url, headers or {})
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, http.client.HTTPException) as error:
         raise SourceError(f"接続できない: {type(error).__name__}") from error
     if status != 200:
         raise SourceError(f"HTTP {status}{_error_title(body)}")
