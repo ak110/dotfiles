@@ -166,7 +166,7 @@ READMEや利用ガイドなどで日本語の節を追加するか、節単位�
 | `claude_worker_quota_margin_percent` | 初期値は`10`（端末ごとの設定）。週次枠のペース保護の余裕幅（%）。0以上100未満の数値で、`20`なら見込み使用率が80%を超えた時に止める |
 | `claude_usage_limit_wait`・`codex_usage_limit_wait` | 利用上限に達した時に解除を待つ範囲。`five-hour`（初期値）は5時間枠だけ、`always`は週次枠なども待ち、`never`は待たずに次の候補へ進む |
 | `claude_payg_weekly_budget_usd`・`codex_payg_weekly_budget_usd` | 製品ごとの従量課金API（`payg`）の週次上限（USD）。初期値は`0`（従量課金を使わない）。正の数値または`unlimited`を指定し、その製品の使用額だけと比べる |
-| `account_settings` | 利用枠の設定をアカウントごとに持つ表（共有設定）。直接は書かず、`atk config set --account`か利用枠画面の「このアカウントの設定」で変える |
+| `account_settings` | 利用枠の設定をアカウントごとに持つ表（共有設定）。直接は書かず、`atk config set --account`か利用枠画面の「アカウントの設定」で変える |
 | `claude_code_mode` | 初期値は`true`。対話Claude CodeでCode Modeを有効にするか。仕事環境で無効にする場合は`false`を設定する |
 
 次の設定は、アカウントごとに値を持てる。
@@ -175,7 +175,8 @@ Codexのアカウントは`codex_usage_limit_wait`・`codex_fast_mode`である�
 `atk config set --account current <キー> <値>`で、このホストで直近に観測したアカウントの値を共有設定へ書く。
 `--account <claude|codex>:<識別子>`でも指定でき、`--clear`でそのアカウントの値を消して従来の値へ戻す。
 `atk config get --account current <キー>`で、そのアカウントの実効値を確かめる。
-`atk serve`の利用枠画面では、アカウントごとの節の「このアカウントの設定」で値と出所（アカウントの設定・この端末の保存値・共有設定・既定値）を見て変えられる。
+`atk serve`の利用枠画面では、アカウントごとの節の「アカウントの設定」で、設定画面と同じく設定ごとに名前と現在の値を1行で表示する。
+行を開くと値の出所（アカウント別の値・この端末の保存値・共有設定の値・既定値）と入力欄が出て、保存と、アカウント別の値の消去ができる。
 アカウントの値が無い時は、従来のキーの値を使う。
 環境変数と一時指定は、アカウントの値より優先する。
 

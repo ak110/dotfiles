@@ -10,11 +10,15 @@ from typing import Any
 import pytest
 
 from agent_toolkit import atk
+from agent_toolkit._atk import lane_report
 from agent_toolkit._testing import git_repository
 
 
 def _git(repo: pathlib.Path, *argv: str) -> str:
     return subprocess.run(["git", "-C", str(repo), *argv], capture_output=True, text=True, check=True).stdout.strip()
+
+
+_OUTCOME = {"plans": [], "adopted": [], "rejected": [], "deferred": [], "agent_docs": [], "agent_docs_total": []}
 
 
 @pytest.fixture
@@ -33,7 +37,15 @@ def lane(tmp_path: pathlib.Path) -> dict[str, Any]:
 
 
 def _report(lane: dict[str, Any], capsys: pytest.CaptureFixture[str], **fields: Any) -> tuple[int, str, list[pathlib.Path]]:
-    body = {"lane_id": "lane-01", "phase": "plan_ready", "head": lane["head"], "summary": "計画を作った", **fields}
+    body = {
+        "lane_id": "lane-01",
+        "phase": "plan_ready",
+        "head": lane["head"],
+        "summary": "計画を作った",
+        "merge": True,
+        "wis": ["20261207-090000-001.md"],
+        **fields,
+    }
     source = lane["tmp"] / "report.json"
     source.write_text(json.dumps(body), encoding="utf-8")
     with pytest.raises(SystemExit) as ended:
@@ -58,6 +70,13 @@ def test_saves_a_report_whose_head_is_the_lane_tip(lane: dict[str, Any], capsys:
         ({"lane_id": "lane-02"}, "所有登録のレーン"),
         ({"phase": "integration_ready"}, "reviewが無い"),
         ({"phase": "integrated"}, "integrated_headが無い"),
+        ({"phase": "integrated"}, "outcomeが無い"),
+        ({"phase": "integration_ready", "merge": None}, "mergeが無い"),
+        ({"wis": []}, "wisが空"),
+        (
+            {"phase": "plan_ready", "outcome": {**_OUTCOME, "agent_docs": ["AGENTS.md"]}},
+            "agent_docs_totalがoutcome.agent_docsを含まない",
+        ),
         ({"phase": "plan_ready", "extra": 1}, "報告の形が誤り"),
     ],
 )
@@ -82,9 +101,10 @@ def test_integrated_requires_the_base_branch_to_contain_the_head_and_a_finalized
     assert "atk lane integrate" in output
     record = json.loads(lane["record"].read_text())
     lane["record"].write_text(json.dumps({**record, "integration": {"phase": "finalized"}}))
-    code, _, saved = _report(lane, capsys, phase="integrated", integrated_head=lane["head"])
+    code, _, saved = _report(lane, capsys, phase="integrated", integrated_head=lane["head"], outcome=_OUTCOME)
     assert code == 0
     assert len(saved) == 1
+    assert lane_report.read_report(saved[0]).outcome == lane_report.IntegrationOutcome.model_validate_json(json.dumps(_OUTCOME))
 
 
 def test_schema_says_head_is_the_lane_tip_not_the_reviewed_head(

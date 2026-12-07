@@ -517,7 +517,23 @@ def test_wait_groups_only_current_ready_lanes_for_one_destination(
     roles = pathlib.Path(agents_wait.__file__).resolve().parents[2] / "skills" / "delegate" / "roles"
     role = roles / "exec.subagent.md"
     worktree = tmp_path / "target"
-    ready = "統合準備完了\n統合区分: マージあり"
+    report = tmp_path / "lanes" / "reports" / "lane-ready.json"
+    report.parent.mkdir(parents=True)
+    report.write_text(
+        json.dumps(
+            {
+                "lane_id": "lane-01",
+                "phase": "integration_ready",
+                "head": "0" * 40,
+                "summary": "統合準備を終えた",
+                "review": {"verdict": "pass", "record": "/review.md", "head": "0" * 40},
+                "verification": {"commands": [["pytest"]], "passed": True, "record": "/verify.log"},
+                "merge": True,
+            }
+        ),
+        encoding="utf-8",
+    )
+    ready = f"統合準備完了\n報告: {report}"
     existing = {
         "owner_agent_id": "different-owner" if mode == "foreign" else "main",
         "pending_observation": False,

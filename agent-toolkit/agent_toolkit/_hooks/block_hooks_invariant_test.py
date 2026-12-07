@@ -37,6 +37,9 @@ ALLOWED_PRETOOLUSE_BLOCK_FUNCTIONS = {
     ("user_facing_checks", "_confirmation_block"): (
         "確認区分か確認の対象を欠く質問を表示前に遮断する。区分と対象を書き足すか、調査で決まる問いを取り下げて解消する"
     ),
+    ("shell_checks_git", "duplicate_autosquash_subject"): (
+        "統合先を一意に決められないfixupを止め、未公開の履歴の誤った統合を防ぐ。`fixup! <完全OID>`の件名で作り直して解消する"
+    ),
 }
 
 

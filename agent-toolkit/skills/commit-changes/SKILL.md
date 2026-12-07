@@ -49,6 +49,7 @@ amend・rebaseなどの履歴の書き換えと、コミットメッセージ・
 慣例として、commitする担当が末尾に `Co-Authored-By: <モデル名> / <推論量> <noreply@...>` を自分で書く。
 
 PreToolUseで止められた場合は連結した前段も未実行とし、Git hookで止められた場合は前段を繰り返さず原因を除いてcommitだけやり直す。
+書式の誤りを含む未公開の`Co-Authored-By:`付きのcommitのpushは`pre-push`で拒否されるため、拒否文の操作で本文を直してから同じpushを再実行する。
 所定の条件で既存hookを外す場合は、確定本文を`-m`か`-F`で渡す。
 Codexでは導入後に設定を読んだプロセスで開始・再開し、旧設定のdaemonは安全な保守時間に切り替える。
 検査で除かれる行は`agent-toolkit:commit-changes/references/commit-message.md`で確認できる。

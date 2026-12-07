@@ -236,6 +236,15 @@ def register_session_tools(
                 )
                 if warnings:
                     response.setdefault("warnings", []).extend(warnings)
+                if (requested_head := (extra_params or {}).get("対象HEAD", "").strip()) and requested_head != params.get(
+                    "対象HEAD"
+                ):
+                    response.setdefault("warnings", []).append(
+                        {
+                            "scope": "startup-input",
+                            "message": f"`対象HEAD`を完全OIDへ置き換えた: {requested_head} → {params['対象HEAD']}",
+                        }
+                    )
                 if handoff_path is not None:
                     public = public_start_response(response)
                     public["handoff_record_path"] = str(handoff_path)

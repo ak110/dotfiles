@@ -148,3 +148,76 @@ def test_judgment_distinguishes_missing_cleared_and_unreadable(tmp_path: pathlib
     path.unlink()
     path.mkdir()
     assert judgment.read_judgment(path) is None
+
+
+def _write_wi(notes: pathlib.Path, name: str, *, state: str, merge: bool) -> None:
+    dated = notes / "2026" / "12"
+    dated.mkdir(parents=True, exist_ok=True)
+    branch = "merge_branch: fix/test\n" if merge else ""
+    (dated / name).write_text(
+        f"---\ntype: awi\nstate: {state}\ntarget_repo: github.com/example/repo\n{branch}---\n# 件名\n", encoding="utf-8"
+    )
+
+
+@pytest.mark.parametrize("merge_states", [("processing", "processing"), ("adopted", "processing"), ("rejected", "adopted")])
+def test_lane_wis_counts_only_regular_lanes_and_reports_integration_lanes_apart(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, merge_states: tuple[str, str]
+) -> None:
+    def record(name: str, wis: list[str], *, ready: bool = True, phase: str | None = None) -> dict[str, Any]:
+        return {
+            "record_path": f"/lanes/{name}.json",
+            "record": {"ready": ready, "created_at": "t", "selection": {"lane_wis": wis}, "integration": {"phase": phase}},
+        }
+
+    def names(prefix: str, count: int) -> list[str]:
+        return [f"20261207-{prefix}0000-00{i}.md" for i in range(count)]
+
+    merge_names = names("12", 2)
+    for name, state in zip(merge_names, merge_states, strict=True):
+        _write_wi(tmp_path, name, state=state, merge=True)
+    _write_wi(tmp_path, names("02", 1)[0], state="processing", merge=False)
+    owners: list[object] = []
+
+    def resources(owner: object) -> dict[str, Any]:
+        owners.append(owner)
+        rows = [
+            record("a", names("01", 10)),
+            record("b", names("02", 4)),
+            record("c", names("03", 1)),
+            record("merge", merge_names),
+            record("done", names("04", 5), phase="finalized"),
+            record("starting", names("05", 4), ready=False),
+        ]
+        return {"errors": [], "records": rows}
+
+    monkeypatch.setattr(judgment.lane_records, "list_resources", resources)
+    monkeypatch.setattr(status, "_history", lambda *_a, **_kw: ({}, {}))
+    monkeypatch.setattr(status, "_usage", lambda _now: {"Claude": False, "Codex": False})
+    monkeypatch.setattr(status, "_alternatives", lambda _usage, _now: {})
+    (tmp_path / "state.json").write_text(json.dumps({"supervisor_id": "sup-1"}), encoding="utf-8")
+    observations = status.collect(status.wi_operations.Operations(tmp_path), tmp_path, 18000, None)
+    assert observations["lanes"] == 4
+    assert observations["lane_wis"] == [10, 4, 1]
+    assert observations["integration_lanes"] == 1
+    assert set(owners) == {"sup-1"}
+
+
+def test_lane_wis_are_unknown_when_wi_cannot_be_read(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    lanes = {"lane-1": frozenset({"20261207-010000-001.md"}), "lane-2": frozenset({"20261207-020000-001.md"})}
+    monkeypatch.setattr(judgment, "lanes", lambda _owner: frozenset(lanes))
+    monkeypatch.setattr(judgment, "lane_wis", lambda _owner: lanes)
+    monkeypatch.setattr(status, "_history", lambda *_a, **_kw: ({}, {}))
+    monkeypatch.setattr(status, "_usage", lambda _now: {"Claude": False, "Codex": False})
+    monkeypatch.setattr(status, "_alternatives", lambda _usage, _now: {})
+    operations = status.wi_operations.Operations(tmp_path)
+    monkeypatch.setattr(operations, "merge_awi_names", lambda: (frozenset(), [{"path": "x.md", "reason": "読めない"}]))
+    unknown = status.collect(operations, tmp_path, 18000, None)
+    assert unknown["lanes"] == 2
+    assert unknown["lane_wis"] is None
+    assert unknown["integration_lanes"] is None
+
+    monkeypatch.setattr(judgment, "lanes", lambda _owner: None)
+    monkeypatch.setattr(judgment, "lane_wis", lambda _owner: None)
+    unreadable = status.collect(operations, tmp_path, 18000, None)
+    assert unreadable["lanes"] is None
+    assert unreadable["lane_wis"] is None

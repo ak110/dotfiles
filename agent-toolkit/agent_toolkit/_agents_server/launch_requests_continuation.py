@@ -8,7 +8,7 @@ import subprocess
 from collections.abc import Mapping
 
 from agent_toolkit._agents_server.launch_requests_inputs import _PLUGIN_ROOT_VARIABLE, input_file_list, named_input_lines
-from agent_toolkit._agents_server.launch_requests_materials import prepare_reader_materials
+from agent_toolkit._agents_server.launch_requests_materials import full_review_head, prepare_reader_materials
 from agent_toolkit._common import storage_locations, task_documents
 from agent_toolkit._common.next_action import ActionableError
 lazy from agent_toolkit._git import command as git_command
@@ -160,6 +160,10 @@ def continuation_prompt(
             )
     if contract.instruction == "再レビューせよ" and documents[0].name == "exec-review.subagent.md":
         _check_review_responses(launch_prompt, documents[0], params["round"], cwd)
+        if params.get("対象HEAD", "").strip():
+            params["対象HEAD"] = full_review_head(
+                params["対象HEAD"], cwd if isinstance(cwd, str) else None, undelivered="再レビューは未配送。"
+            )
     inputs = (
         prepare_reader_materials(params, continuation=True)
         if documents[0].name == "reader-fit-review.subagent.md" and "成果物" in params

@@ -112,7 +112,7 @@ def test_add_dry_run_warns_about_unsupported_coverage_without_rejecting(tmp_path
     body = f"# 表題\n\n説明\n\n## 反映内容と反映先\n対象\n\n## 原因分析\n\n{section}\n"
     _run_public_add(_cmd_add_args(tmp_path, body, source="test", dry_run=True), notes, _FIXED_DT, tmp_path)
     captured = capsys.readouterr()
-    assert "成功:" in captured.out
+    assert ("成功:" in captured.out) is not warned
     assert ('<atk-auto source="prevention_coverage" kind="warn">' in captured.err) is warned
     assert not list(notes.rglob("*.md"))
 
@@ -128,7 +128,7 @@ def test_add_dry_run_warns_for_coverage_in_accepted_cause_record_notation(tmp_pa
     body = f"# 表題\n\n説明\n\n## 反映内容と反映先\n対象\n\n## 原因分析\n\n{section}\n"
     _run_public_add(_cmd_add_args(tmp_path, body, source="test", dry_run=True), notes, _FIXED_DT, tmp_path)
     captured = capsys.readouterr()
-    assert "成功:" in captured.out
+    assert "成功:" not in captured.out
     assert '<atk-auto source="prevention_coverage" kind="warn">' in captured.err
 
 
@@ -167,7 +167,7 @@ def test_public_add_cause_analysis_format(
 
     run()
     capture = capsys.readouterr()
-    assert "成功:" in capture.out
+    assert ("成功:" in capture.out) is ("警告: " not in capture.err)
     if agent and diagnostic is not None:
         assert "原因分析の書式" in capture.err
         assert diagnostic in capture.err

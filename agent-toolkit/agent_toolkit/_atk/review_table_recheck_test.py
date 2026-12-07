@@ -83,7 +83,7 @@ def test_cli_add_requires_count_and_classification_from_round_two(
 @pytest.mark.parametrize(
     ("response", "reason"),
     [
-        (review_bodies.response_body("直した").replace("類似見直し完了件数: 3", "類似見直し完了件数: 1.5"), ""),
+        (review_bodies.response_body("直した").replace("類似見直し完了件数: 0", "類似見直し完了件数: 1.5"), ""),
         (review_bodies.response_body("直した") + "\n再確認:", ""),
         ("", review_bodies.reason_body("README.md:10の既存契約") + "\n再確認: ラウンド2 完了"),
     ],

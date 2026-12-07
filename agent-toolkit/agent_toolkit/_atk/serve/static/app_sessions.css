@@ -310,6 +310,7 @@
   background: var(--color-surface);
 }
 #process-loop-status {
+  flex-shrink: 0;
   max-block-size: 35vh;
   overflow: auto;
   border-block-end: 1px solid var(--color-border);
@@ -322,6 +323,11 @@
   margin-block: 0 var(--space-2);
 }
 #process-loop-status dd { margin: 0; overflow-wrap: anywhere; }
+@media (width <= 30rem) {
+  #process-loop-status dl { grid-template-columns: minmax(0, 1fr); row-gap: 0; }
+  #process-loop-status dt { margin-block-start: var(--space-1); color: var(--color-secondary-text); }
+  #process-loop-status dd + dt { margin-block-start: var(--space-2); }
+}
 #process-loop-transcript { padding-block: 0 var(--space-4); }
 #process-loop-transcript .event-audit { border-inline-start: var(--space-1) solid var(--color-primary); }
 #process-loop-transcript .event-audit > summary { background: var(--color-primary-quiet); }
@@ -576,6 +582,7 @@ body[data-screen="agents"] {
 .reading-filter {
   display: inline-flex;
   align-items: center;
+  gap: var(--space-2);
   min-block-size: var(--control-height);
 }
 .reading-navigation { flex-wrap: nowrap; gap: var(--space-1); }

@@ -12,6 +12,8 @@ import draft_review_rounds
 import pytest
 from agent_toolkit._agents_server import wait_summary
 
+_NO_CLASSIFICATIONS = dict.fromkeys(draft_review_rounds.CLASSIFICATIONS, 0)
+
 
 def _time(day: int) -> datetime:
     return datetime(2026, 11, day, tzinfo=UTC)
@@ -274,7 +276,29 @@ def test_rounds_with_handoff_and_receipt_time(tmp_path: Path) -> None:
         "missing_path": 1,
         "unassigned": 0,
         "pass_rate": 0.5,
+        "second_classifications": _NO_CLASSIFICATIONS,
     }
+
+
+def test_second_judgment_counts_findings_by_classification(tmp_path: Path) -> None:
+    log = _Log(tmp_path / "parent.jsonl")
+    log.start("reviewer", subagent_md_path=_ROLE)
+    log.wait("reviewer", "レビュー結果:\n" + _judgment("/a.md", "修正要", "a") + _judgment("/b.md", "修正要", "b"))
+    log.wait(
+        "reviewer",
+        "レビュー結果:\n"
+        + _judgment("/a.md", "修正要", "a")
+        + "  未解決指摘: 3\n  指摘:\n"
+        + "  - 手順2が欠落\n    区分: 修正に起因\n"
+        + "  - 新しい要求\n    区分: `要求追加`\n"
+        + "  - 前回の不足\n    検収: 手順3\n"
+        + _judgment("/b.md", "修正要", "b")
+        + "  未解決指摘: 2\n  指摘:\n  - 前回の不足\n  - 別の不足\n",
+        day=27,
+    )
+    result = draft_review_rounds.period(log.collect(), _time(26), _time(27))
+    assert result["failed"] == 2
+    assert result["second_classifications"] == {**_NO_CLASSIFICATIONS, "修正に起因": 1, "要求追加": 1, "区分なし": 3}
 
 
 def test_missing_identity_requires_unique_attribution(tmp_path: Path) -> None:
@@ -291,6 +315,7 @@ def test_missing_identity_requires_unique_attribution(tmp_path: Path) -> None:
         "missing_path": 0,
         "unassigned": 1,
         "pass_rate": "判定不能",
+        "second_classifications": _NO_CLASSIFICATIONS,
     }
     log.call(
         "mcp__agents_server__send_message",

@@ -176,7 +176,6 @@
   gap: var(--space-1);
 }
 #screen-wi .filter-field:has(select[hidden]) { display: none; }
-#screen-wi #waiting-target-filter { inline-size: 100%; }
 #screen-wi .entry-columns {
   position: sticky;
   inset-block-start: 0;

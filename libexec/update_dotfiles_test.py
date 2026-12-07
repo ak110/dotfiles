@@ -80,12 +80,13 @@ def test_plugin_pulls_precede_chezmoi(monkeypatch: pytest.MonkeyPatch, tmp_path:
     monkeypatch.setenv("UPDATE_DOTFILES_GIT_TIMEOUT_SEC", "17")
     monkeypatch.setattr(subprocess, "Popen", _fake_popen({}, calls, communicate_timeouts=timeouts))
     monkeypatch.setattr(subprocess, "run", _fake_run({}, calls))
+    monkeypatch.setattr(update_dotfiles_process, "_rebase_plugin", lambda *_args: 0)
 
     assert update_dotfiles.main() == 0
     calls = [call for call in calls if "rev-parse" not in call]
     assert calls[0][:2] == ["chezmoi", "git"]
     assert calls[1:3] == [
-        ["git", "-C", str(tmp_path / "plugins" / name), "-c", "submodule.recurse=false", "pull", "--rebase"]
+        ["git", "-C", str(tmp_path / "plugins" / name), "-c", "submodule.recurse=false", "fetch"]
         for name in ("10-first", "20-last")
     ]
     assert calls[3][:2] == ["chezmoi", "init"]
@@ -185,13 +186,14 @@ def test_agent_toolkit_environment_is_prepared_right_after_git_update(
     calls: list[list[str]] = []
     monkeypatch.setattr(subprocess, "Popen", _fake_popen({}, calls))
     monkeypatch.setattr(subprocess, "run", _fake_run({"uv": prepare_code}, calls, stderr_by_command={"uv": "準備失敗の診断"}))
+    monkeypatch.setattr(update_dotfiles_process, "_rebase_plugin", lambda *_args: 0)
     assert update_dotfiles.main([]) == prepare_code
     launcher = str(tmp_path / "agent-toolkit" / "scripts" / "launch.py")
     prepare = [index for index, call in enumerate(calls) if launcher in call]
     assert len(prepare) == 1
     assert calls[prepare[0]][-2:] == ["--prepare", "agent_toolkit/atk.py"]
     stage_index = {tuple(call[:2]): index for index, call in enumerate(calls) if call[0] == "chezmoi"}
-    plugin_pull = [index for index, call in enumerate(calls) if call[:3] == ["git", "-C", str(plugin)] and "pull" in call[3:]]
+    plugin_pull = [index for index, call in enumerate(calls) if call[:3] == ["git", "-C", str(plugin)] and "fetch" in call[3:]]
     assert len(plugin_pull) == 1
     assert stage_index["chezmoi", "git"] < prepare[0] < plugin_pull[0] < stage_index["chezmoi", "init"]
     assert stage_index["chezmoi", "init"] < stage_index["chezmoi", "apply"]
@@ -521,6 +523,8 @@ def test_update_git_network_retries(
     pull_count = 0
 
     def git_value(*argv: str, **_kwargs: object) -> str:
+        if argv[0] == "rev-list":
+            return "0"
         if argv[-1] == "HEAD":
             return "advanced" if failure == "changed-head" and pull_count else "fixture-head"
         return str(tmp_path / argv[-1])
@@ -528,7 +532,7 @@ def test_update_git_network_retries(
     def popen(argv: list[str], **kwargs: Any) -> _FakePopen:
         nonlocal pull_count
         pull_scope = "main" if argv[0] == "chezmoi" else "plugin"
-        if "pull" not in argv or pull_scope != scope:
+        if not {"pull", "fetch"} & set(argv) or pull_scope != scope:
             return _FakePopen(argv, calls, **kwargs)
         pull_count += 1
         diagnostic = "Connection reset by peer"

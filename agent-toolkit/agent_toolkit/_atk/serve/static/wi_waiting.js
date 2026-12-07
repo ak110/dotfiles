@@ -68,7 +68,7 @@ export async function advanceWaiting(after, sessionGeneration, savedMessage = ''
         closeDetailDialog({force: true});
         renderEntries(payload.warnings || []);
         if (document.activeElement === document.body) {
-          (document.querySelector('.entry-select') ?? byId('waiting-target-filter')).focus();
+          (document.querySelector('.entry-select') ?? byId('wi-mode-waiting')).focus();
         }
         deliverOperationMessage(`${savedMessage}この順番での連続回答は終了しました。判断待ちは${wiState.pagination.total_count}件です。`);
         return;

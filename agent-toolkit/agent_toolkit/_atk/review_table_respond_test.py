@@ -304,3 +304,19 @@ def test_response_without_acceptance_is_allowed_only_for_old_issue(
 
     with pytest.raises(next_action.ActionableError, match="重複"):
         table.add(path, "1", _TRACK, "新行", issue)
+
+
+def test_similar_review_record_must_have_the_section_of_the_responded_row(tmp_path: pathlib.Path) -> None:
+    path = tmp_path / "review.tsv"
+    table.add(path, "1", _TRACK, "位置1", "指摘1")
+    table.add(path, "1", _TRACK, "位置2", "指摘2")
+    for row_id in (1, 2):
+        table.record_decision(path, row_id, repair_decision())
+    review_bodies.similar_review_record(path, 2)
+    before = path.read_text(encoding="utf-8")
+
+    with pytest.raises(next_action.ActionableError, match="`## 行1`の節が無い"):
+        table.respond(path, "", "", "", "", review_bodies.response_body("修正した", similar=1), "", row_id=1)
+    assert path.read_text(encoding="utf-8") == before
+
+    assert table.respond(path, "", "", "", "", review_bodies.response_body("修正した", similar=1), "", row_id=2) == 0

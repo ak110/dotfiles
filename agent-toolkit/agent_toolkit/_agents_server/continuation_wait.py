@@ -4,6 +4,7 @@ import pathlib
 from typing import Any
 
 from agent_toolkit._agents_server import delegation_ownership, result_projection, shared_layout
+from agent_toolkit._atk import lane_report
 from agent_toolkit._common import session_registry, session_state, task_documents
 from agent_toolkit._common.next_action import ActionableError
 
@@ -110,7 +111,10 @@ def _integration_lane(
     current: tuple[session_registry.ResumeInfo, pathlib.Path, list[str]],
 ) -> tuple[pathlib.Path, str, str] | None:
     info, task, lines = current
-    if task.name != "exec.subagent.md" or lines[0] != "統合準備完了" or "統合区分: マージあり" not in lines:
+    if task.name != "exec.subagent.md" or lines[0] != "統合準備完了":
+        return None
+    report = lane_report.returned_report(lines, "integration_ready")
+    if report is None or report.merge is not True:
         return None
     try:
         inputs = task_documents.task_prompt_inputs(info.launch_info.prompt)

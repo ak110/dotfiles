@@ -157,7 +157,7 @@ def test_repeatable_wi_filters_preserve_all_values() -> None:
             "--answered=yes",
             "--answered=no",
             "--source=human",
-            "--source=!agent",
+            "--source=!session-review",
         ]
     )
 
@@ -165,7 +165,7 @@ def test_repeatable_wi_filters_preserve_all_values() -> None:
     assert args.type == ["awi", "uwi"]
     assert args.status == ["inbox", "hold"]
     assert args.answered == ["yes", "no"]
-    assert args.source == ["human", "!agent"]
+    assert args.source == ["human", "!session-review"]
 
 
 @pytest.mark.parametrize("subcommand", ("adopt", "reject", "rm"))
