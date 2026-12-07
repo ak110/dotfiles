@@ -26,7 +26,6 @@ from agent_toolkit._atk.wi.mutations.targets import (
     atomic_write_text,
     commit_values_by_path,
 )
-lazy from agent_toolkit._atk.wi import revision as _revision
 
 
 def _update_transition_metadata(
@@ -147,7 +146,6 @@ def transition_entries(
     force: bool = False,
     state: str | None = None,
     expected_content: str | None = None,
-    expected_revision: str | None = None,
     cooldown_days: int | None = None,
     local_worktree: pathlib.Path | None = None,
     skip_push: bool = False,
@@ -165,10 +163,6 @@ def transition_entries(
         expected_content=expected_content,
         cooldown_days=cooldown_days,
     )
-    if expected_revision is not None and (
-        action not in {"adopt", "reject"} or storage.local_only or skip_push or len(filenames) != 1
-    ):
-        raise ValueError("更新版の照合は同期を省略しない1件の採否で使用してください")
     inbox_dir = private_notes / WI_STATE_INBOX
     _wi_filenames.validate_filenames_only(filenames, inbox_dir)
     # ローカル保存は上流の着手し直しを確かめずに保存するため、リースのある項目は同期して変える。  # pyfltr: allow-comment
@@ -194,9 +188,6 @@ def transition_entries(
             cooldown_days=cooldown_days,
             force=force,
         )
-        if expected_revision is not None:
-            _wi_sync.ensure_guarded_update_clean(private_notes)
-            _revision.verify(private_notes, paths[0], expected_revision)
         lease_check = _lease.guard(private_notes, paths) if actor_is_agent and action != "start-processing" else None
         answer_notes = _preflight.answer_disposition_notes(
             paths, action=action, actor_is_agent=actor_is_agent, raw=answer_dispositions
@@ -230,15 +221,8 @@ def transition_entries(
         changed = [str(path.relative_to(private_notes)) for path in (*paths, *attachment_paths)]
         if action == "start-processing":
             mutation.commit(message, changed, exclusive_claim=True, claim_originals=originals)
-        elif (expected_revision is not None or lease_check is not None) and not mutation.skip_push:
-
-            def verify_upstream() -> None:
-                if expected_revision is not None:
-                    _revision.verify(private_notes, paths[0], expected_revision, upstream=True)
-                if lease_check is not None:
-                    lease_check()
-
-            mutation.commit_guarded(message, changed, verify_upstream)
+        elif lease_check is not None and not mutation.skip_push:
+            mutation.commit_guarded(message, changed, lease_check)
         else:
             mutation.commit(message, changed)
     return [path.name for path in paths]

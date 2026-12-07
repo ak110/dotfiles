@@ -442,6 +442,16 @@ def test_cannot_amend_processed_wis_after_git_integration(completed: list[str], 
         lane_integration_input.amend_finalization(state, new, "new-digest")
 
 
+def test_amend_finalization_ignores_removed_revisions_and_timeout() -> None:
+    rows = [{"name": "done.md", "commands": []}]
+    base = {"reviewed_head": "a" * 40, "target": "repo", "branch": "main", "no_merge": False}
+    old = {**base, "manifest": {"plans": [], "wis": rows, "wi_revisions": {"done.md": "b" * 40}, "verification_timeout": 60}}
+    new = {**base, "manifest": {"plans": [], "wis": [{"name": "done.md", "commands": [["atk", "wi", "adopt", "done.md"]]}]}}
+    state = {"phase": "git-integrated", "completed": [], "input": old}
+    lane_integration_input.amend_finalization(state, new, "new-digest")
+    assert state["input"] == new and state["input_digest"] == "new-digest"
+
+
 @pytest.mark.usefixtures("leaf_git_commands")
 @pytest.mark.parametrize("new_run", [False, True])
 def test_integration_and_reuse_protect_dirty_submodules(
@@ -619,7 +629,6 @@ def test_integration_distinguishes_own_gitlink_update_from_child_edit(
 def test_integrate_resume_and_preservation(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """最終化の途中失敗はGit統合と成功済み保存を繰り返さず、未完了のWI終了から再開する。"""
     repo, selected, record = _create(tmp_path, monkeypatch, capsys)
     _integration_selection(selected, monkeypatch, repo)
     worktree = pathlib.Path(record["worktree"])
@@ -812,7 +821,6 @@ def test_integrate_refreshes_publication_before_rewriting(
 def test_integrate_restarts_after_reviewed_correction(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Git統合前の検証失敗は記録を残し、是正後の独立コンテキストレビュー入力で公開操作から再開する。"""
     repo, record, manifest, value, _original = _merged_integration(tmp_path, monkeypatch, capsys, failed=True)
     worktree = pathlib.Path(record["worktree"])
     (worktree / "feature").write_text("是正済み", encoding="utf-8")
