@@ -38,7 +38,7 @@ _LEASED_WI = "20261023-000000-001.md"
 
 
 def _lease_lane_wi(selected: pathlib.Path, monkeypatch: pytest.MonkeyPatch, holder: str) -> dict[str, str | None]:
-    """lane-01の割当にWIを1件置き、そのWIを`holder`の会話がリース中（processing）にする。"""
+    """lane-01の割当にWIを1件置き、そのWIを`holder`の会話がリース中（processing）にする。  pyfltr: allow-comment"""
     selected.write_text(
         yaml.safe_dump({"選定": [{"WI": _LEASED_WI, "レーン": "lane-01"}]}, allow_unicode=True), encoding="utf-8"
     )

@@ -329,7 +329,7 @@ def _read_yaml(selection_file: pathlib.Path) -> object:
 def repair_compact_lane_bound(
     selection_file: pathlib.Path, work_dir: pathlib.Path
 ) -> tuple[dict[str, object], int, dict[str, int]]:
-    """候補数を現在の候補から補った選定と、候補数と、読み捨てた廃止欄の名前ごとの件数を返す。"""
+    """候補数を現在の候補から補った選定と、候補数と、読み捨てた廃止欄の名前ごとの件数を返す。  pyfltr: allow-comment"""
     document = _read_yaml(selection_file)
     if not isinstance(document, dict) or not isinstance(document.get(_selection.LANE_ORDER_KEY), list):
         raise InputError("候補数の修復は現形式の選定原本を指定する", next_action=_FIX_CONTENT)

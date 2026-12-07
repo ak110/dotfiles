@@ -54,7 +54,7 @@ def test_lane_creation_and_mark_use_same_saved_selection_contract(env, tmp_path,
     code, _, error = _invoke(capsys, *stem, str(bad))
     assert code == 2 and _dispatch(str(bad), *mark) == 2
     selection_error = capsys.readouterr().err
-    # 簡易形の選定原本は「レーン上限の候補数」を必須にしない（上限はprivate-notesの候補から算出する）。
+    # 簡易形の選定原本は「レーン上限の候補数」を必須にしない（上限はprivate-notesの候補から算出する）。  # pyfltr: allow-comment
     words = ("未知の欄: 未定義",) if compact else ("未知の欄: 未定義", "初回配分がない")
     assert all(word in error and word in selection_error for word in words)
     assert not marked.exists()
@@ -205,7 +205,7 @@ def test_handoff_survives_unavailable_selection(
     _plan_operation(capsys, "pick-wi-check", str(selection_file), *handoff, "--output", str(other))
     assert lane_records.allocation(json.loads(record_path.read_text(encoding="utf-8")))["lane_wis"] == [wi, observation]
     if owner_mode == "automatic":
-        # 登録は割当で引くため、作った会話と別の会話（オーケストレーター）からも同じ登録を更新できる。
+        # 登録は割当で引くため、作った会話と別の会話（オーケストレーター）からも同じ登録を更新できる。  # pyfltr: allow-comment
         monkeypatch.delenv(lane_records.SESSION_ENV)
         monkeypatch.setenv("CODEX_THREAD_ID", "orchestrator-conversation-id")
     _plan_operation(capsys, "pick-wi-check", str(selection_file), *handoff, "--output", str(selection_file))

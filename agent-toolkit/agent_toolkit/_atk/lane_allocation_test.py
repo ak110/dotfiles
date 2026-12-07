@@ -8,6 +8,7 @@ import os
 import pathlib
 import threading
 import types
+from collections.abc import Iterable
 
 import pytest
 import yaml
@@ -35,10 +36,10 @@ def _held(monkeypatch: pytest.MonkeyPatch, holders: dict[str, str]) -> None:
     """WIごとに、processingのリースを持つ会話を差し替える。  pyfltr: allow-comment"""
     now = datetime.datetime.now(datetime.UTC)
 
-    def current(_notes: pathlib.Path, names: object) -> dict[str, lease.Lease]:
+    def current(_notes: pathlib.Path, names: Iterable[str]) -> dict[str, lease.Lease]:
         return {
             name: lease.Lease("id", lease.host_name(), holders[name], False, False, now, now + lease.TTL)
-            for name in names  # type: ignore[attr-defined]
+            for name in names
             if name in holders
         }
 

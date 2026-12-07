@@ -40,7 +40,7 @@ _LEASED_WI = "20261023-000000-001.md"
 
 
 def _lease_lane_wi(selected: pathlib.Path, monkeypatch: pytest.MonkeyPatch, holder: str) -> dict[str, str | None]:
-    """lane-01の割当にWIを1件置き、そのWIを`holder`の会話がリース中（processing）にする。"""
+    """lane-01の割当にWIを1件置き、そのWIを`holder`の会話がリース中（processing）にする。  pyfltr: allow-comment"""
     selected.write_text(
         yaml.safe_dump({"選定": [{"WI": _LEASED_WI, "レーン": "lane-01"}]}, allow_unicode=True), encoding="utf-8"
     )
@@ -144,7 +144,7 @@ def test_reopen_after_no_merge_preserves_unmerged_work(
 def test_fixed_creation_reclaims_missing_previous_resource(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """作業ツリーが消えた割当は回収の後に、別の会話からも同じ固定作成先へ作り直せる。"""
+    """作業ツリーが消えた割当は回収の後に、別の会話からも同じ固定作成先へ作り直せる。  pyfltr: allow-comment"""
     repo, selected, record = _create(tmp_path, monkeypatch, capsys)
     shutil.rmtree(record["worktree"])
     code, deleted, stderr = _invoke(capsys, "delete", "--lane", "lane-01")
@@ -284,7 +284,10 @@ def test_fixed_placement_is_shared_across_sessions_callers_and_recreation(
 def test_fixed_placement_keeps_previous_unfinished_resource_and_returns_recovery(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """割当のWIを別の会話がリース中なら、その割当の資源を上書き・別パスへ回避せず理由を返し、解放後に再開できる。"""
+    """割当のWIを別の会話がリース中の作成を拒否し、解放後に再開できる。
+
+    その割当の資源を上書きせず、別パスへも回避せずに理由を返す。  pyfltr: allow-comment
+    """
     repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="初期状態")
     create = ("create", "--repo", str(repo), "--base-branch", "main", "--lane", "lane-01", "--wi", _LEASED_WI)
     monkeypatch.setenv(lane.SESSION_ENV, "lane-test-session")

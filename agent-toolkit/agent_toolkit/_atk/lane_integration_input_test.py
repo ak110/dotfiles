@@ -48,15 +48,15 @@ def test_wi_set_mismatch_names_missing_and_extra_wis_with_selection_source(tmp_p
     assert "余分なWI: other.md" in message
 
 
-def test_wi_set_mismatch_reports_fallback_to_owner_record_selection(tmp_path: pathlib.Path) -> None:
+def test_wi_set_mismatch_reports_fallback_to_recorded_allocation(tmp_path: pathlib.Path) -> None:
     record = _record(tmp_path)
-    record["selection"] = {"lane_wis": _LANE_WIS[:2], "processed_wis": [], "integrated": False}
+    record["wis"] = _LANE_WIS[:2]
     pathlib.Path(record["selection_file"]).unlink()
     manifest = {"plans": [], "wis": [{"name": _LANE_WIS[0], "commands": []}]}
 
     message = _check(tmp_path, manifest, record)
 
-    assert "読めないため所有登録の割当の記録" in message
+    assert "読めないため登録の割当のWI（wis）" in message
     assert f"足りないWI: {_LANE_WIS[1]}。" in message and "余分なWI" not in message
 
 

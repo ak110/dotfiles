@@ -76,7 +76,7 @@ def _delete_switched_branch(repo: pathlib.Path, record: dict[str, typing.Any], s
         or _lane_records.git(repo, "rev-parse", "--verify", f"refs/heads/{branch}") != head
     ):
         return kept
-    _lane_records.git(repo, "update-ref", "-d", f"refs/heads/{branch}", typing.cast(str, head))
+    _lane_records.git(repo, "update-ref", "-d", f"refs/heads/{branch}", head)
     return None
 
 

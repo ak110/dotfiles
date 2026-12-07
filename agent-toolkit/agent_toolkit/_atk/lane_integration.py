@@ -80,7 +80,7 @@ def _reviewed_in_target(worktree: pathlib.Path, target: pathlib.Path, reviewed: 
 
 
 def _selection_mark_skipped(current: dict[str, typing.Any], manifest: dict[str, typing.Any], no_merge: bool) -> str | None:
-    """最終化で選定原本への記録を省く理由を返す。記録するなら`None`。"""
+    """最終化で選定原本への記録を省く理由を返す。記録するなら`None`。  pyfltr: allow-comment"""
     if current["source"] is None:
         return "選定原本が無い"
     if current.get("unlisted") and not manifest["plans"] and not manifest["wis"] and not no_merge:
@@ -91,7 +91,7 @@ def _selection_mark_skipped(current: dict[str, typing.Any], manifest: dict[str, 
 def _check_selection_before_merge(
     record: dict[str, typing.Any], manifest: dict[str, typing.Any], target: pathlib.Path, *, no_merge: bool
 ) -> None:
-    """最終化の選定原本への記録と同じ構造の検査を、Git統合の前にかける。"""
+    """最終化の選定原本への記録と同じ構造の検査を、Git統合の前にかける。  pyfltr: allow-comment"""
     if _selection_mark_skipped(_lane_records.allocation(record), manifest, no_merge) is not None:
         return
     selection_file = pathlib.Path(record["selection_file"])

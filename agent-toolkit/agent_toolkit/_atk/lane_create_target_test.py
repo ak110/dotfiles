@@ -12,7 +12,7 @@ from agent_toolkit._testing.lane_support import _invoke, _selection, allow_lanes
 
 
 def _candidate_limit(monkeypatch, limit):
-    """private-notesの着手可能候補から算出するレーン上限を与え、選定原本による狭めは実装に任せる。"""
+    """private-notesの着手可能候補から算出するレーン上限を与え、選定原本による狭めは実装に任せる。  pyfltr: allow-comment"""
     monkeypatch.setattr(listing, "configured_repo_snapshot", lambda *_args, **_kwargs: [SimpleNamespace(lane_limit=limit)])
 
 

@@ -449,7 +449,7 @@ def test_recover_keeps_registrations_that_cannot_be_suspended(
 def test_recover_protects_unfinished_work_and_resumes_after_failure(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], condition: str
 ) -> None:
-    """dirty・稼働中・別の会話のリース中の割当を保持し、途中失敗は同じ中断操作で残りから再開する。"""
+    """dirty・稼働中・別の会話のリース中の割当を保持し、途中失敗は同じ中断操作で残りから再開する。  pyfltr: allow-comment"""
     repo, _selected, record = _create(tmp_path, monkeypatch, capsys)
     worktree = pathlib.Path(record["worktree"])
     _legacy(record)

@@ -173,7 +173,10 @@ def test_list_orphans_retains_locked_worktree(
 def test_exit_uses_only_the_explicit_or_recorded_integration_target(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], case: str
 ) -> None:
-    """終了時の登録外回収は、明示の統合先か、呼出元が登録のある統合先branchを持つ時だけ、その統合先で判定する。"""
+    """終了時の登録外回収の判定先を確かめる。
+
+    明示の統合先か、呼出元が登録のある統合先branchを持つ時だけ、その統合先で判定する。  pyfltr: allow-comment
+    """
     repo, selected, _registered = _create(tmp_path, monkeypatch, capsys)
     _published_main(repo)
     feature = repo.parent / "feature"
@@ -237,7 +240,7 @@ def test_exit_uses_only_the_explicit_or_recorded_integration_target(
 def test_recover_retains_resources_and_explains_retry_after_ignore_check_failure(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """中断の中身の判定でignore判定が失敗した時は、原診断と再開条件を返して成果を保持する。"""
+    """中断の中身の判定でignore判定が失敗した時は、原診断と再開条件を返して成果を保持する。  pyfltr: allow-comment"""
     _repo, _selected, record = _create(tmp_path, monkeypatch, capsys)
     partially_integrated(record)
     worktree = pathlib.Path(record["worktree"])

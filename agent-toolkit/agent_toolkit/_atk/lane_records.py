@@ -174,7 +174,7 @@ def retire_record(path: pathlib.Path, lock: LaneLock) -> None:
 def sweep(state_root: pathlib.Path | None = None) -> None:
     """登録の無いロック・旧形式の回収結果の索引・空の置き場所を消す。使用中のロックは残す。
 
-    回収の後とagents_serverの定期の掃除が呼ぶ。期限を待たないのは、
+    回収の後とagents_serverの定期の片付けが呼ぶ。期限を待たないのは、
     登録の無いロックと索引が判定に使われないためである。 pyfltr: allow-comment
     """
     root = lanes_root(state_root)

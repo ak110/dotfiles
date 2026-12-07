@@ -189,7 +189,7 @@ def caller_chain() -> frozenset[str]:
 
     起点は呼出元のホストsessionとし、レーンを操作する会話（`SESSION_ENV`）は別の寿命を持つ識別子のため使わない。
     Codexの委譲先は起動元のClaude Codeの`CLAUDE_CODE_SESSION_ID`を継承し得るため、値を持つ両方の変数を起点にする。
-    委譲元は統合中に作業ツリー全体へ作用する操作をしない契約のため、書込主体から外す。
+    委譲元は統合中に作業ツリー全体へ作用する操作をしない契約のため、書込主体から外す。  pyfltr: allow-comment
     """
     directory = session_registry.registry_directory()
     chain: set[str] = set()

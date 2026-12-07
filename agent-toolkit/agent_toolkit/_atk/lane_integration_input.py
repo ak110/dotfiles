@@ -211,10 +211,13 @@ def integration_input(
 
 
 def _wi_set_mismatch(record: dict[str, typing.Any], names: set[str], expected: set[str]) -> str:
-    if pathlib.Path(record["selection_file"]).is_file():
-        source = f"選定原本{record['selection_file']}のレーン{record['lane']}"
+    selection_file = record.get("selection_file")
+    if selection_file is not None and pathlib.Path(selection_file).is_file():
+        source = f"選定原本{selection_file}のレーン{record['lane']}"
+    elif selection_file is not None:
+        source = f"選定原本{selection_file}が読めないため登録の割当のWI（wis）"
     else:
-        source = f"選定原本{record['selection_file']}が読めないため所有登録の割当の記録"
+        source = "登録の割当のWI（wis）"
     parts = [f"manifestのWI集合が選定の今回のレーン集合と一致しない（照らした集合: {source}）"]
     if missing := sorted(expected - names):
         parts.append(

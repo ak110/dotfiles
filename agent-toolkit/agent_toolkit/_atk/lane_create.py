@@ -218,7 +218,7 @@ def _integration_input(args: argparse.Namespace) -> tuple[pathlib.Path, str] | N
 
 
 def create(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, typing.Any]:
-    """準備の前に割当を登録し、準備済み資源を返す。失敗時も登録を保持する。"""
+    """準備の前に割当を登録し、準備済み資源を返す。失敗時も登録を保持する。  pyfltr: allow-comment"""
     if target := _integration_input(args):
         worktree, branch = target
         resolved = argparse.Namespace(**(vars(args) | {"repo": worktree, "base_branch": branch}))
