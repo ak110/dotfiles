@@ -141,7 +141,8 @@ _REFERENCE_REPLACEMENTS: contextvars.ContextVar[dict[int, str | None] | None] = 
     "reference_replacements", default=None
 )
 _DECLARATION_COMMANDS = frozenset({"export", "declare", "local", "typeset", "readonly"})
-_EXPANDED_NAME = re.compile(r"\$\{?[#!]?([A-Za-z_]\w*)")
+# 自己追記として確定する展開の形。名前だけの展開と、代替値が空白と同じ名前の展開だけの`${X:+$X }`に限る。  pyfltr: allow-comment
+_SELF_EXPANSION = r"\$(?:{name}\b|\{{{name}\}})"
 
 
 def extract_bash_effects(command: str) -> list[BashInvocation]:
@@ -742,12 +743,15 @@ def _replace_self_appending_assignment(token: _BashToken) -> None:
     """代入先の変数自身だけを展開する代入（`PATH=/bin:$PATH`など）は、文字どおりの部分だけを参照の候補にする。
 
     展開する値は代入前の同じ変数の値で、本文の前の代入として観測済みか、プロセスが受け取った環境の値である。
-    他の変数・コマンドの展開を含む代入は、値を子へ環境として渡しうるため未確定のまま残す。
+    他の変数・コマンドの展開を含む代入と、`${X:-/a}`・`${!X}`のように同じ名前の値以外を生みうる展開は、
+    値を子へ環境として渡しうるため未確定のまま残す。
     pyfltr: allow-comment
     """
     name = token.value.partition("=")[0]
     source = token.unknown_word_source
-    if "`" in source or "$(" in source or {match[1] for match in _EXPANDED_NAME.finditer(source)} != {name}:
+    self_expansion = _SELF_EXPANSION.format(name=re.escape(name))
+    allowed = re.compile(rf"{self_expansion}|\$\{{{re.escape(name)}:?[-+](?:\s|{self_expansion})*\}}")
+    if "`" in source or "$" not in source or "$" in allowed.sub("", source):
         return
     _replace_reference(token, token.static_value.replace(STATIC_UNKNOWN, ""))
 
