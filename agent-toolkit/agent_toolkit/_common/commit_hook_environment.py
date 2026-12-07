@@ -107,12 +107,7 @@ def original_environment(directory: pathlib.Path, environment: Mapping[str, str]
 
 def atk_environment(arguments: Sequence[str], environment: dict[str, str]) -> dict[str, str]:
     directory = environment.get(HOOKS_ENV)
-    retains_hooks = tuple(arguments[:2]) in {
-        ("run-script", "commit-with-timeout"),
-        ("run-script", "verification"),
-        ("run-script", "materialize-review-history"),
-    }
-    if directory and not retains_hooks:
+    if directory and tuple(arguments[:2]) != ("run-script", "commit-with-timeout"):
         return original_environment(pathlib.Path(directory), environment)
     return environment
 
@@ -186,8 +181,41 @@ def _uv_path() -> pathlib.Path:
     raise FileNotFoundError("Git hookの起動に必要なuvが見つからない")
 
 
-def _hook_source(name: str, runner: str, *, session_directory: pathlib.Path | None = None, direct_python: bool = True) -> str:
+# commit本文と公開前の検査にPythonが要るフック名。  # pyfltr: allow-comment
+_CHECKED_HOOKS = frozenset({"commit-msg", "pre-push"})
+
+
+def _forward_only_exit(name: str, directory: pathlib.Path) -> str:
+    """転送先の既存hookが無いと確かめられた時だけ、Pythonを起動せずに終えるシェル文を返す。
+
+    Gitが試験の一時リポジトリの操作ごとに全フック名を起動するため、起動費用の大半を占める転送だけの起動を除く。
+    `core.hooksPath`が自分以外から設定されている時と、判定に失敗した時はPythonへ任せて転送の解決を同じにする。
+    pyfltr: allow-comment
+    """
+    if name in _CHECKED_HOOKS:
+        return ""
+    own = shlex.quote(f"command\t{directory.as_posix()}")
+    return (
+        f"if {{ values=$(git config --show-scope --get-all core.hooksPath 2>/dev/null) || [ $? -eq 1 ]; }}; then\n"
+        f"    if [ -z \"$(printf '%s\\n' \"$values\" | grep -v -x -F -e {own} -e '')\" ] &&\n"
+        "        common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) &&\n"
+        f'        [ ! -e "$common/hooks/{name}" ]; then\n'
+        "        exit 0\n"
+        "    fi\n"
+        "fi\n"
+    )
+
+
+def _hook_source(
+    name: str,
+    runner: str,
+    *,
+    session_directory: pathlib.Path | None = None,
+    direct_python: bool = True,
+    hooks_directory: pathlib.Path | None = None,
+) -> str:
     arguments = f'{name} "$original_cwd" "$@"'
+    fast = "" if hooks_directory is None else _forward_only_exit(name, hooks_directory)
     native = ""
     if session_directory is not None:
         launcher = f"${{{_CLAUDE_NATIVE_ENV}:-}}"
@@ -206,19 +234,22 @@ def _hook_source(name: str, runner: str, *, session_directory: pathlib.Path | No
                 f'    exec "{python}" -S "{root}/{_LAUNCHER}" "{root}/{_TARGET}" '
                 f"{shlex.quote(session_directory.as_posix())} {arguments}\nfi\n"
             )
-    return f"#!/bin/sh\noriginal_cwd=$PWD\ncd / || exit 1\n{native}exec {runner} {arguments}\n"
+    return f"#!/bin/sh\noriginal_cwd=$PWD\n{fast}cd / || exit 1\n{native}exec {runner} {arguments}\n"
 
 
 def is_forwarder(name: str, directory: pathlib.Path, source: str) -> bool:
     claude = _claude_runner(directory)
-    if any(source == _hook_source(name, claude, session_directory=directory, direct_python=direct) for direct in (True, False)):
+    if any(
+        source == _hook_source(name, claude, session_directory=directory, direct_python=direct, hooks_directory=directory)
+        for direct in (True, False)
+    ):
         return True
     if any(
         source == _hook_source(name, claude.replace(_CLAUDE_CACHE_REFERENCE, old_cache, 1))
         for old_cache in (f"${{{_CLAUDE_CACHE_ENV}:?}}", f"${{{_CLAUDE_ROOT_ENV}:?}}/{_LEGACY_CACHE}")
     ):
         return True
-    runner = source.removeprefix(_hook_source(name, "").partition("exec ")[0] + "exec ")
+    runner = source.removeprefix(_hook_source(name, "", hooks_directory=directory).partition("exec ")[0] + "exec ")
     runner = runner.removesuffix(f' {name} "$original_cwd" "$@"\n')
     try:
         argv = shlex.split(runner)
@@ -232,7 +263,7 @@ def is_forwarder(name: str, directory: pathlib.Path, source: str) -> bool:
             and pathlib.Path(root_arg).is_absolute()
             and target == _TARGET
             and pathlib.Path(hooks) == directory
-            and source == _hook_source(name, shlex.join(argv))
+            and source == _hook_source(name, shlex.join(argv), hooks_directory=directory)
         )
     if len(argv) < 7:
         return False
@@ -250,7 +281,10 @@ def is_forwarder(name: str, directory: pathlib.Path, source: str) -> bool:
         and pathlib.Path(launcher) == root / _LAUNCHER
         and pathlib.Path(target) == root / _TARGET
         and pathlib.Path(hooks) == directory
-        and source == _hook_source(name, shlex.join([uv, run, cache_option, cache, *arguments, launcher, target, hooks]))
+        and source
+        == _hook_source(
+            name, shlex.join([uv, run, cache_option, cache, *arguments, launcher, target, hooks]), hooks_directory=directory
+        )
     )
 
 
@@ -268,7 +302,7 @@ def _install(directory: pathlib.Path, runner: str, *, claude: bool = False) -> b
     changed = False
     for name in _HOOKS:
         path = directory / name
-        source = _hook_source(name, runner, session_directory=directory if claude else None)
+        source = _hook_source(name, runner, session_directory=directory if claude else None, hooks_directory=directory)
         if not path.is_file() or path.read_text(encoding="utf-8") != source:
             atomic_file.atomic_write(path, source)
             changed = True

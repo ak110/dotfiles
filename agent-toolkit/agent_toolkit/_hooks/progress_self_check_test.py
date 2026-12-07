@@ -324,6 +324,42 @@ def test_progress_notice_checks_records_and_warns_only_about_owned_long_contract
         assert own.read_bytes() == content
 
 
+@pytest.mark.parametrize(
+    ("states", "own_long", "warns_whole"),
+    [
+        (["terminal", "terminal"], False, False),
+        (["terminal", "running"], False, True),
+        (["terminal", "terminal"], True, False),
+    ],
+    ids=["all-finished", "one-running", "own-long"],
+)
+def test_contract_length_warning_skips_contracts_used_only_by_finished_children(
+    tmp_path, monkeypatch, states, own_long, warns_whole
+):
+    contract = progress_self_check.work_contract
+    own = tmp_path / "own.md"
+    own.write_text("長" * 4100 if own_long else "short", encoding="utf-8")
+    whole = tmp_path / "whole.md"
+    whole.write_text("親" * 4100, encoding="utf-8")
+    prompt = f'<atk-auto source="agents-server" kind="work-contract-reference">\n全体作業契約: {whole}\n</atk-auto>'
+    info = SimpleNamespace(launch_info=SimpleNamespace(prompt=prompt))
+    children = {f"child-{index}": state for index, state in enumerate(states)}
+    monkeypatch.setattr(contract, "record_path", lambda _sid: own)
+    monkeypatch.setattr(contract, "owned_delegations", lambda _sid: set(children))
+    monkeypatch.setattr(
+        contract.session_registry,
+        "resolve",
+        lambda sid: SimpleNamespace(
+            state=contract.session_registry.Resolution(children[sid]), resume_info=info, handoff_info=None
+        ),
+    )
+
+    notice = progress_self_check._contract_notice("owner")  # noqa: SLF001
+
+    assert (str(whole) in notice) is warns_whole
+    assert (str(own) in notice) is own_long
+
+
 def test_parallel_claim_of_the_same_subject_is_suppressed() -> None:
     sid = _session_id()
     _seed(sid, "main", started_at=0.0, last_notified_at=0.0)
