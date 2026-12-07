@@ -88,9 +88,32 @@ def test_detail_aliases_and_new_subcommands_parse() -> None:
     assert edit_args.detail is True
     lane_args = parser.parse_args(["lane", "list"])
     assert lane_args.lane_subcommand == "list"
+    suspend_args = parser.parse_args(["lane", "suspend", "--lane", "lane-01"])
+    assert suspend_args.lane_subcommand == "suspend"
+    assert suspend_args.lane == "lane-01"
     exit_args = parser.parse_args(["agents", "exit-session", "--after-completion"])
     assert exit_args.agents_subcommand == "exit-session"
     assert exit_args.after_completion is True
+
+
+def test_state_and_status_unification_edge_cases(tmp_path: pathlib.Path) -> None:
+    from agent_toolkit._atk.wi import cli as wi_cli
+
+    notes = git_repository.init_repository(tmp_path / "notes", commit_message="init")
+    parser = atk._build_parser()  # pylint: disable=protected-access
+    bulk_args = parser.parse_args(["wi", "hold", "--all", "--status=active", "--state=adopted", "--target-repo=github.com/a/b"])
+    wi_cli.prepare_args(bulk_args, parser)
+    assert bulk_args.status == ["active", "adopted"]
+    single_args = parser.parse_args(["wi", "hold", "20261201-000000-001.md", "--status=processing"])
+    wi_cli.prepare_args(single_args, parser)
+    wi_cli.validate_args(single_args)
+    assert single_args.state == "processing"
+    bad_single = parser.parse_args(["wi", "hold", "20261201-000000-001.md", "--status=active"])
+    wi_cli.prepare_args(bad_single, parser)
+    with pytest.raises(SystemExit) as bad_exit:
+        wi_cli.validate_args(bad_single)
+    assert bad_exit.value.code == 2
+    assert notes.is_dir()
 
 
 def test_lane_list_returns_json(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:

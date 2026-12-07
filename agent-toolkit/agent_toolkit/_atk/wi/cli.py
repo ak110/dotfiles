@@ -98,12 +98,6 @@ def _validate_bulk_transition_args(args: argparse.Namespace) -> None:
                 "--allの対象リポジトリを確定できません。"
                 "カレントディレクトリを対象リポジトリの作業ツリーへ移すか、--target-repoを指定してください。"
             )
-        if getattr(args, "state", None) is not None:
-            if args.status == ["active"]:
-                args.status = [args.state]
-            else:
-                args.status = [*args.status, args.state]
-            args.state = None
         if getattr(args, "if_inbox", False):
             args.subparser.error("--if-inboxは--allと併用できません。")
         return
@@ -113,19 +107,18 @@ def _validate_bulk_transition_args(args: argparse.Namespace) -> None:
         args.subparser.error("--yesは--allとともに指定してください。")
     if args.skip_pull:
         args.subparser.error("--skip-pullは--allとともに指定してください。")
+    status_explicit = getattr(args, "_status_explicit", args.status != ["active"])
     allowed_single = _SINGLE_ITEM_STATES.get(args.wi_subcommand)
-    if (
-        allowed_single is not None
-        and getattr(args, "state", None) is None
-        and args.status != ["active"]
-        and len(args.status) == 1
-        and args.status[0] in allowed_single
-    ):
-        args.state = args.status[0]
-        args.status = ["active"]
-    if allowed_single is not None and getattr(args, "state", None) is not None and args.state not in allowed_single:
-        args.subparser.error(f"個別指定の--stateは {', '.join(allowed_single)} のいずれかで指定してください: {args.state}")
-    non_all_filters = args.type != ["all"] or args.status != ["active"] or args.answered != ["all"] or args.source is not None
+    if allowed_single is not None and status_explicit:
+        if len(args.status) == 1 and args.status[0] in allowed_single:
+            args.state = args.status[0]
+            args.status = ["active"]
+            status_explicit = False
+        else:
+            args.subparser.error(
+                f"個別指定の--stateは {', '.join(allowed_single)} のいずれかで指定してください: {', '.join(args.status)}"
+            )
+    non_all_filters = args.type != ["all"] or status_explicit or args.answered != ["all"] or args.source is not None
     if non_all_filters:
         args.subparser.error("--type・--status・--answered・--sourceは--allとともに指定してください。")
 
@@ -159,6 +152,7 @@ def _resolve_wi_target_repo(args: argparse.Namespace, parser: argparse.ArgumentP
 def _normalize_repeatable_wi_filters(args: argparse.Namespace) -> None:
     if args.command != "wi" or args.wi_subcommand not in {"list", "show", *_BULK_TRANSITION_SUBCOMMANDS}:
         return
+    args._status_explicit = args.status is not None  # pylint: disable=protected-access
     args.type = args.type or ["all"]
     args.status = args.status or ["active"]
     args.answered = args.answered or ["all"]

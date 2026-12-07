@@ -126,18 +126,19 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
             "成果を引き継ぐ場合は使わず、同じ割当識別子でatk lane createを実行する。"
         ),
     )
-    recover_parser = help_text.add_command(children, "recover", **help_text.HELP["atk lane recover"])
-    recover_parser.add_argument(
-        "--session-id", help="操作する会話。割当のWIのリースと照合する。省略すると実行環境から解決する。"
-    )
-    recover_parser.add_argument(
-        "--lane", required=True, help="中断する割当識別子（lane-NNかlane-<先頭WIのID>）。部分統合済みの1割当を指定する。"
-    )
-    recover_parser.add_argument(
-        "--repo",
-        type=pathlib.Path,
-        help="統合先worktreeの絶対パス。同じ割当識別子が複数のリポジトリにある時に、その統合先の割当に限定する。",
-    )
+    for subname in ("recover", "suspend"):
+        recover_parser = help_text.add_command(children, subname, **help_text.HELP[f"atk lane {subname}"])
+        recover_parser.add_argument(
+            "--session-id", help="操作する会話。割当のWIのリースと照合する。省略すると実行環境から解決する。"
+        )
+        recover_parser.add_argument(
+            "--lane", required=True, help="中断する割当識別子（lane-NNかlane-<先頭WIのID>）。部分統合済みの1割当を指定する。"
+        )
+        recover_parser.add_argument(
+            "--repo",
+            type=pathlib.Path,
+            help="統合先worktreeの絶対パス。同じ割当識別子が複数のリポジトリにある時に、その統合先の割当に限定する。",
+        )
     _lane_report.build_parser(help_text.add_command(children, "report", **help_text.HELP["atk lane report"]))
     release_parser = help_text.add_command(children, "merge-release", **help_text.HELP["atk lane merge-release"])
     release_parser.add_argument("--target-worktree", type=pathlib.Path, required=True, help="統合先worktreeの絶対パス。")
@@ -256,7 +257,7 @@ def dispatch(args: argparse.Namespace) -> int:
             result = _lane_create.create(args, callers)
         elif args.lane_subcommand == "integrate":
             result = _lane_integration.integrate(args, callers)
-        elif args.lane_subcommand == "recover":
+        elif args.lane_subcommand in {"recover", "suspend"}:
             result = _lane_cleanup.recover(callers, args.lane, args.repo.resolve() if args.repo else None)
         else:
             if args.lane is not None and args.record is not None:

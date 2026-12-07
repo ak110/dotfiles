@@ -342,6 +342,11 @@ HELP: dict[str, dict[str, str]] = {
         "description": "全sessionのレーン登録と前回の回収結果を一覧表示する（`atk lane delete --list`と同じ読み取り専用操作）。\n\n目的: 稼働中・残存中のレーン登録を安全に確認する。\n利用場面: レーンの割り当て状況や残存資源を確認するとき。\n対象と出力: 登録一覧をJSONで標準出力へ返す。削除は行わない。\n前提: `--repo`を指定すると登録外候補も分類して返す。\n復元・後始末: 読み取り専用のため不要。",
         "epilog": "実行例:\n\n  atk lane list\n  atk lane list --repo /path/to/repo",
     },
+    "atk lane suspend": {
+        "summary": "部分統合済みのレーンを中断して番号を空ける",
+        "description": "部分統合済みのレーンを中断して番号を空ける（`atk lane recover`と同じ操作）。\n\n目的: 成果と割当を保持したまま作業ツリーを解放し、レーン番号を空ける。\n利用場面: 部分統合済みの1レーンを一時中断するとき。\n対象と出力: 中断結果をJSONで返す。\n前提: `--lane`に対象の割当識別子を指定する。\n復元・後始末: 再開は`atk lane create`で行う。",
+        "epilog": "実行例:\n\n  atk lane suspend --lane lane-01",
+    },
     "atk lane": {
         "summary": "レーン資源の作成と回収を管理する",
         "description": "レーン資源の作成と回収を管理する。\n\n目的: 専用worktree・branchを、リポジトリ・統合先ごとの固定の枠（lane-01〜上限）と、その枠を使うWIの割当で登録し、使い終えた資源を持ち主の会話に依らず回収する。\n利用場面: process-wiとprocess-loopのレーンを準備・統合・回収するとき、残存資源を再回収するとき。\n対象と出力: createは準備済み資源とrecord_path、表示番号display_lane、deleteはremoved・retainedとresult_pathをJSONで返す。登録は状態ディレクトリのlanes/<リポジトリと統合先の識別子>/へ置き、回収結果は専用資源の外のmanaged-tempへ保存する。delete --listは全ての登録を読み、削除しない。delete --lane <割当識別子>は指定した割当だけを同じ条件で回収する。\n前提: 書き込む操作（create・integrate・recover・delete --discard）は、割当のWIを別の会話がリース中なら拒否する。操作する会話は環境から解決し、--session-idで指定もできる。\n復元・後始末: 利用が終わった割当をdeleteで回収する。通常終了時はagents-exit-sessionが同じ条件で回収する。保持した対象は結果の理由を解消してdeleteを再実行する。",

@@ -15,7 +15,6 @@ from agent_toolkit._atk.wi.cli_parser_support import (
 lazy from agent_toolkit._atk import help_text as _atk_help
 lazy from agent_toolkit._atk.wi import arguments as _arguments
 lazy from agent_toolkit._atk.wi import constants as _wi_constants
-lazy from agent_toolkit._atk.wi import filters as _wi_filters
 
 
 def _add_wi_add_parser(sub: Any) -> None:
@@ -247,17 +246,8 @@ def _add_mq_transition_parsers(sub: Any) -> None:
         nargs="*",
         help="保留するファイル名。--allと併用せず、個別指定では1個以上を指定する。",
     ).completer = _holdable_filename_completer
-    hold.add_argument(
-        "--state",
-        type=_wi_filters.parse_state_filter,
-        metavar="STATE",
-        default=None,
-        help=(
-            "対象の状態を指定する。個別指定時はprocessing・adopted・rejectedから保留する場合に指定し、"
-            "--all指定時は対象状態の絞り込み（--statusと同じ）として使う。"
-        ),
-    )
     _arguments.add_bulk_transition_args(hold, action_label="保留")
+    hold.set_defaults(state=None)
     _arguments.add_target_repo_arg(
         hold,
         help_extra="個別指定時はfrontmatterと一致するか検証し、--all指定時は対象を限定する。",
@@ -294,14 +284,8 @@ def _add_mq_transition_parsers(sub: Any) -> None:
         metavar="DAYS",
         help="時間経過だけで解除される待機のため、指定日数（3以上）だけ再処理対象から除外する。",
     )
-    return_to_inbox.add_argument(
-        "--state",
-        type=_wi_filters.parse_state_filter,
-        metavar="STATE",
-        default=None,
-        help="対象の状態を指定する。個別指定時はadopted・rejectedから差し戻す場合に指定し、--all指定時は対象状態の絞り込みとして使う。",
-    )
     _arguments.add_bulk_transition_args(return_to_inbox, action_label="差し戻し")
+    return_to_inbox.set_defaults(state=None)
     _arguments.add_target_repo_arg(
         return_to_inbox,
         help_extra="個別指定時はfrontmatterと一致するか検証し、--all指定時は対象を限定する。",
@@ -365,13 +349,7 @@ def _add_mq_transition_parsers(sub: Any) -> None:
         help="削除するファイル名。--allと併用せず、個別削除では1個以上を指定する。",
     ).completer = _removable_filename_completer  # type: ignore[attr-defined]
     _arguments.add_bulk_transition_args(rm, action_label="削除")
-    rm.add_argument(
-        "--state",
-        type=_wi_filters.parse_state_filter,
-        metavar="STATE",
-        default=None,
-        help="対象の状態を指定する。個別削除では探索する状態を明示し、--all指定時は対象状態の絞り込みとして使う。",
-    )
+    rm.set_defaults(state=None)
     rm.add_argument(
         "--force",
         action="store_true",

@@ -167,8 +167,8 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     },
     "atk wi set-dependencies": {
         "summary": "AWIの明示依存だけを更新する",
-        "description": "AWIの明示依存だけを更新する。\n\n目的: 既存AWIの明示依存だけを更新する。\n利用場面: 先に終了すべき項目が判明したとき。依存を解除するとき。\n対象と出力: private-notesの対象ファイルのfrontmatterへ依存先のファイル名を記録し、commitとpushを行う。\n前提: 対象がinbox、processingまたはholdにあること。依存の更新は保存状態を変えない。`--depends-on`を省略すると依存を全て解除する。\n復元・後始末: 変更前の依存はprivate-notesのGit履歴に残る。",
-        "epilog": "実行例:\n\n  atk wi set-dependencies <WIのファイル名> --depends-on=<WIのファイル名>\n\n実値の取得:\n\n  atk wi list --state=all --summary-only",
+        "description": "AWIの明示依存だけを更新する。\n\n目的: 既存AWIの明示依存だけを更新する。\n利用場面: 先に終了すべき項目が判明したとき。依存を追加・削除・解除するとき。\n対象と出力: private-notesの対象ファイルのfrontmatterへ依存先のファイル名を記録し、commitとpushを行う。\n前提: 対象がinbox、processingまたはholdにあること。依存の更新は保存状態を変えない。既存依存を保ったまま更新する場合は`--add`・`--remove`を使う（`--depends-on`は一覧全体を置換し、無指定で省略すると依存を全て解除する）。\n復元・後始末: 変更前の依存はprivate-notesのGit履歴に残る。",
+        "epilog": "実行例:\n\n  atk wi set-dependencies <WIのファイル名> --add=<WIのファイル名>\n  atk wi set-dependencies <WIのファイル名> --remove=<WIのファイル名>\n  atk wi set-dependencies <WIのファイル名> --depends-on=<WIのファイル名>\n\n実値の取得:\n\n  atk wi list --state=all --summary-only",
     },
     "atk wi record-observation": {
         "summary": "未終了AWIの反映後の観測の再開記録を更新する",
