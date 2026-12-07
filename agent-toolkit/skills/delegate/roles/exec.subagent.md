@@ -99,6 +99,8 @@ startup_documents:
 - マージ用AWIは`agent-toolkit:implement/SKILL.md`「process-loopのレーン」に従い、計画の報告を省いて`integration_ready`から報告する。
   報告の前に、同書「process-loopのレーン」の`atk lane integrate --check-only`とリポジトリの統合時の検証も済ませる。
 - 統合は`atk lane integrate`で、統合許可に添えた承認HEADを`--reviewed-head`に渡して行い、手作業のmergeとpushをしない。
+  統合許可の後に統合先を取り込んでHEADが変わっても、承認HEADからの差が統合先の取り込み（自動のmergeか、競合の解消が統合先の変更への追随だけのもの）なら、実行レビューと統合許可を取り直さず、取り込み後のHEADを`--reviewed-head`に渡して統合する。
+  取り込みでレーン自身の変更の意味を変えた時だけ、変えた箇所を再レビューして`integration_ready`を報告し直す。
 - 続行できない時とユーザーの判断が要る時は、ユーザーへ質問せず`blocked`（`blocker`に種類と内容）で報告する。
 - 報告を保存したら、相の見出し（`計画作成完了`・`計画なし準備完了`・`計画検査完了`・`統合準備完了`・`統合完了`）と`報告: <atk lane reportが返した報告ファイルの絶対パス>`の2行だけを最終応答として返し、turnを終える。
   `blocked`は`続行できない区分`と`続行できない理由`の2行を返し、理由に報告ファイルの絶対パスを含める。
