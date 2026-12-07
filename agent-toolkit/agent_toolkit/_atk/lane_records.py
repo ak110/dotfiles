@@ -538,6 +538,34 @@ def processing_wis(record: dict[str, typing.Any]) -> list[str]:
     return sorted(_lease.current_leases(private_notes.default_private_notes(), allocation(record)["lane_wis"]))
 
 
+OBSERVATION_HANDOFF_KEY = "observation_handoff"
+
+
+def handoff_observations(record_path: pathlib.Path, names: set[str]) -> list[str]:
+    """選定原本を持たない最終化済みの割当から、公開後の観測を待つWIを外し、外したWIを登録へ残す。
+
+    選定原本を持つ割当は`pick-wi-check --handoff-observation`で選定原本へ観測担当を記録する。
+    外したWIは割当のWI（`allocation`の`lane_wis`）に入らないため、`atk lane delete`の保持の理由から外れる。
+    WIの状態・リース・観測の記録はprivate-notesにあり、この操作と回収で変わらない。 pyfltr: allow-comment
+    """
+    with lane_locked(record_path, blocking=False):
+        record = json.loads(record_path.read_text(encoding="utf-8"))
+        lane = record.get("lane")
+        if record.get("selection_file") is not None:
+            raise ValueError(
+                f"{lane}は選定原本を持つ。`pick-wi-check --handoff-observation <WI> --output <選定原本>`で観測担当を記録する"
+            )
+        if (record.get("integration") or {}).get("phase") != "finalized":
+            raise ValueError(f"{lane}は統合を終えていない。公開後の観測は統合と最終化の後に引き取る")
+        wis = set(record.get("wis", []))
+        if missing := sorted(names - wis):
+            raise ValueError(f"{lane}の割当に無いWI: {', '.join(missing)}")
+        record["wis"] = sorted(wis - names)
+        record[OBSERVATION_HANDOFF_KEY] = sorted({*record.get(OBSERVATION_HANDOFF_KEY, []), *names})
+        save(record_path, record)
+    return sorted(names)
+
+
 def require_writable(record: dict[str, typing.Any], callers: frozenset[str]) -> None:
     if foreign := foreign_leases(record, callers):
         raise ValueError(

@@ -481,12 +481,16 @@ _SETTING_DESCRIPTIONS = {
         "Claudeの週次枠が見込み使用率の閾値を超えるペースの時に、Claudeのサブスク接続による新規起動を止めるか"
         "（工程別設定の他の候補と予算内の従量課金による起動は止めない）"
     ),
-    "claude_worker_quota_margin_percent": "Claudeの週次枠の保護で、見込み使用率を100%から差し引く余裕幅（%）",
+    "claude_worker_quota_margin_percent": (
+        "Claudeの週次枠の保護で、見込み使用率を100%から差し引く余裕幅（%。週の90%経過で0へ直線で減らす）"
+    ),
     "codex_worker_quota_guard": (
         "Codexの週次枠の使用率が取り置きの閾値に達した時に、Codexのサブスク接続による新規起動と新しいturnを止めるか"
         "（工程別設定の他の候補と予算内の従量課金による起動は止めない）"
     ),
-    "codex_worker_quota_margin_percent": "Codexの週次枠の取り置きで、使用率の閾値を100%から差し引く幅（%）",
+    "codex_worker_quota_margin_percent": (
+        "Codexの週次枠の取り置きで、使用率の閾値を100%から差し引く幅（%。週の90%経過で0へ直線で減らす）"
+    ),
     "account_settings": "アカウントごとの設定の表（Claudeの保護・待機、Codexの取り置き・待機・高速モード）",
     "claude_code_mode": "対話Claude CodeでCode Modeを有効にするか",
     "claude_usage_limit_wait": "Claudeの利用上限に達した場合に回復を待つ範囲",

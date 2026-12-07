@@ -52,6 +52,7 @@ from agent_toolkit._agents_server.wait_output_tracking import consume_agents_wai
 from agent_toolkit._atk import codex_connection
 from agent_toolkit._common import connection_limit, session_registry, startup_features, task_documents
 from agent_toolkit._common.delegated_session import FINAL_RESPONSE_NOTICE
+from agent_toolkit._common.delivery_class import RESENDABLE
 from agent_toolkit._common.next_action import ActionableError
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.mcp")
@@ -71,6 +72,8 @@ def note_admission_wait(session: SessionState, ticket: admission.Admission) -> N
 
 class ResumeDeferred(ActionableError):
     """別の操作との競合でbackendの再開には着手していない。"""
+
+    delivery_class = RESENDABLE
 
 
 class ManagerResume(manager_registry.ManagerRegistry):

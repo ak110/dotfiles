@@ -80,27 +80,34 @@ def _slot_holder(driver: pathlib.Path, tmp_path: pathlib.Path) -> collections.ab
             process_tree.stop_process_tree(holder)
 
 
+# 保持者は`release`の作成まで枠を持ち、競合側は記録先を一時領域へ向けて`else`の後を実行する。  pyfltr: allow-comment
+_RELEASED_HOLDER_DRIVER = (
+    "import json,pathlib,sys,time\n"
+    "from pyfltr.command import execution_slot\n"
+    "from agent_toolkit._atk import run_command\n"
+    "root=pathlib.Path(sys.argv[2])\n"
+    "if sys.argv[1]=='holder':\n"
+    "    with execution_slot.hold(label='holder'):\n"
+    "        (root/'ready').touch()\n"
+    "        deadline=time.monotonic()+20\n"
+    "        while not (root/'release').exists():\n"
+    "            if time.monotonic()>deadline: raise TimeoutError('release')\n"
+    "            time.sleep(0.01)\n"
+    "else:\n"
+    "    run_command.managed_temp.create_output_temp=lambda prefix: root\n"
+)
+
+
 @pytest.mark.parametrize("interrupt", [False, True])
 def test_slot_wait_journal_survives_completion_and_interruption(tmp_path: pathlib.Path, interrupt: bool) -> None:
     driver = tmp_path / "driver.py"
     driver.write_text(
-        "import functools,json,pathlib,sys,time\n"
-        "from pyfltr.command import execution_slot\n"
-        "from agent_toolkit._atk import run_command\n"
-        "root=pathlib.Path(sys.argv[2])\n"
-        "if sys.argv[1]=='holder':\n"
-        "    with execution_slot.hold(label='holder'):\n"
-        "        (root/'ready').touch()\n"
-        "        deadline=time.monotonic()+20\n"
-        "        while not (root/'release').exists():\n"
-        "            if time.monotonic()>deadline: raise TimeoutError('release')\n"
-        "            time.sleep(0.01)\n"
-        "else:\n"
-        "    run_command.managed_temp.create_output_temp=lambda prefix: root\n"
+        _RELEASED_HOLDER_DRIVER + "    notify=run_command._notify_slot_wait\n"
         "    def competing(owner):\n"
+        "        notify(owner)\n"
         "        (root/'competing').touch()\n"
         "        if sys.argv[1]=='interrupt': raise KeyboardInterrupt\n"
-        "    execution_slot.hold=functools.partial(execution_slot.hold,on_wait=competing)\n"
+        "    run_command._notify_slot_wait=competing\n"
         "    try:\n"
         "        result=run_command.execute([sys.executable,'-c','print(42)'],root,10,verification=True)\n"
         "    except KeyboardInterrupt:\n"
@@ -132,6 +139,7 @@ def test_slot_wait_journal_survives_completion_and_interruption(tmp_path: pathli
             (tmp_path / "release").touch()
             stdout, stderr = contender.communicate(timeout=20)
             assert contender.returncode == (130 if interrupt else 0), stderr
+            assert stderr.count("その解放を待ってから検証を実行する") == 1 and "label=holder" in stderr, stderr
             timing = json.loads(journal.read_text(encoding="utf-8"))
             assert len(timing["slot_waits"]) == 1
             wait = timing["slot_waits"][0]
@@ -183,6 +191,8 @@ def test_descendant_slot_wait_is_excluded_from_timeout(tmp_path: pathlib.Path) -
             check=False,
         )
     assert completed.returncode == 0, completed.stderr
+    assert completed.stderr.count("その解放を待ってから検証を実行する") == 1, completed.stderr
+    assert "label=holder" in completed.stderr
     result = json.loads(completed.stdout)
     assert result["timed_out"] is False and result["child_exit_code"] == 0
     waits = result["timing"]["slot_waits"]
@@ -190,3 +200,76 @@ def test_descendant_slot_wait_is_excluded_from_timeout(tmp_path: pathlib.Path) -
     assert [wait["kind"] for wait in waits] == ["descendant"] and waits[0]["outcome"] in {"released", "ended"}
     assert waits[0]["elapsed"] >= 2
     assert result["timing"]["command_elapsed"] > 2
+
+
+_LIMIT_DRIVER = _RELEASED_HOLDER_DRIVER + (
+    "    child=[sys.executable,'-c','import pathlib,sys; pathlib.Path(sys.argv[1]).touch()',str(root/'started')]\n"
+    "    sys.argv=['verify-command',*sys.argv[3:],'--',*child]\n"
+    "    raise SystemExit(run_command.main())\n"
+)
+
+
+@pytest.mark.timeout(60)
+def test_slot_wait_timeout_skips_child_and_records_reason(tmp_path: pathlib.Path) -> None:
+    """待ちの上限を指定した検証は子を起動せずに終え、理由を出力・記録・終了コードで示す。  pyfltr: allow-comment"""
+    driver = tmp_path / "driver.py"
+    driver.write_text(_LIMIT_DRIVER, encoding="utf-8")
+    with _slot_holder(driver, tmp_path) as environment:
+        completed = subprocess.run(
+            [sys.executable, str(driver), "run", str(tmp_path), "--slot-wait-timeout", "1"],
+            cwd=tmp_path,
+            env=environment,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=40,
+            check=False,
+        )
+    assert completed.returncode == run_command._EXIT_SLOT_WAIT_TIMEOUT, completed.stderr
+    assert completed.stderr.count("その解放を待ってから検証を実行する") == 1, completed.stderr
+    assert "同じ対象をそのまま起動し直してよい" in completed.stderr
+    assert not (tmp_path / "started").exists()
+    result = json.loads(completed.stdout)
+    assert result["slot_wait_timed_out"] is True
+    assert result["wrapper_exit_code"] == run_command._EXIT_SLOT_WAIT_TIMEOUT
+    record = json.loads((tmp_path / "record.json").read_text(encoding="utf-8"))
+    assert record["slot_wait_timed_out"] is True and record["child_exit_code"] is None and record["timed_out"] is False
+    timing = json.loads((tmp_path / "timing.json").read_text(encoding="utf-8"))
+    assert timing["slot_wait_timed_out"] is True and timing["command_started_at"] is None
+    assert [wait["outcome"] for wait in timing["slot_waits"]] == ["aborted"]
+
+
+@pytest.mark.timeout(60)
+def test_slot_wait_without_limit_runs_after_release(tmp_path: pathlib.Path) -> None:
+    """待ちの上限を指定しない検証は、保持者の解放後に子を起動し、従来どおりの結果を返す。  pyfltr: allow-comment"""
+    driver = tmp_path / "driver.py"
+    driver.write_text(_LIMIT_DRIVER, encoding="utf-8")
+    with (
+        _slot_holder(driver, tmp_path) as environment,
+        subprocess.Popen(
+            [sys.executable, str(driver), "run", str(tmp_path)],
+            cwd=tmp_path,
+            env=environment,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+        ) as contender,
+    ):
+        try:
+            journal = tmp_path / "timing.json"
+            deadline = time.monotonic() + 15
+            while not journal.exists() and time.monotonic() < deadline:
+                assert contender.poll() is None
+                time.sleep(0.01)
+            time.sleep(1.5)
+            assert contender.poll() is None and not (tmp_path / "started").exists()
+            (tmp_path / "release").touch()
+            stdout, stderr = contender.communicate(timeout=20)
+        finally:
+            process_tree.stop_process_tree(contender)
+    assert contender.returncode == 0, stderr
+    assert stderr.count("その解放を待ってから検証を実行する") == 1, stderr
+    assert (tmp_path / "started").exists()
+    result = json.loads(stdout)
+    assert result["slot_wait_timed_out"] is False and result["wrapper_exit_code"] == 0 and result["failure"] is None

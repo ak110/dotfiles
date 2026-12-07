@@ -36,6 +36,7 @@ from agent_toolkit._atk.loop import children, launches, leases, sessions, superv
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.run_skill_batch_evidence import plugin_version
 from agent_toolkit._common import (
+    delivery_class,
     display_time,
     plugin_environment,
     progress_service_load,
@@ -285,10 +286,10 @@ class AgentsOperations:
         ok, detail = children.outcome(result)
         if not ok:
             print(f"オーケストレーターへ送れない: {detail}", flush=True)
-            # 記録の無い会話はどの送信でも再開できない。  # pyfltr: allow-comment
-            # 他の失敗は、起動枠の待ち・成否の未確定・再開の競合など一時的なものも含む。  # pyfltr: allow-comment
-            # 文言では区別しきれないので、続いた時間でスーパーバイザーが判定する。  # pyfltr: allow-comment
-            return sv.UNRESUMABLE if sessions.UNKNOWN in result.stdout + result.stderr else sv.SEND_FAILED
+            # 管理サービスが同じ内容では送れないと示した会話だけを再開不能とする。  pyfltr: allow-comment
+            # 他は一時的な失敗として、続いた時間でスーパーバイザーが判定する。  pyfltr: allow-comment
+            rejected = delivery_class.parse(result.stdout + "\n" + result.stderr) == delivery_class.REJECTED
+            return sv.UNRESUMABLE if rejected else sv.SEND_FAILED
         try:
             delivery = children.json_output(result).get("delivery")
         except ValueError:

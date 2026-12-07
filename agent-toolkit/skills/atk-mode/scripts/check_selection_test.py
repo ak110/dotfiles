@@ -808,7 +808,8 @@ def test_unresolved_target_branch_keeps_its_next_action(
     report = capsys.readouterr()
     assert code == 2, report
     assert "登録した系統ではない" in report.err
-    assert "次の操作: 登録した系統のブランチを追跡する作業ツリー" in report.err and "--target-branch" in report.err
+    assert "次の操作: 登録した系統のブランチを追跡する作業ツリー" in report.err and "`--work-dir`" in report.err
+    assert "--target-branch" not in report.err
     assert replaced not in report.err
     assert saved.read_bytes() == before
     assert output.read_text(encoding="utf-8") == "元の保存先\n"

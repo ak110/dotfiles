@@ -1,5 +1,5 @@
 ---
-verified-digest: a3600583d698d31d495696fe305a07f0744983d838cedd5479cc7cc03d0164a3
+verified-digest: 7b86221aad37d9c8412a8a0dd71cab3341d29efc6a40bf61b3abd6caecd47e59
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
@@ -35,6 +35,9 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
 
 - 変数が無い時は全シナリオが`skip`になる。
   全7シナリオは計39通りで約12秒（2026年12月7日、Linux、1つのプロセス）かかり、シナリオごとに実Gitの作業ツリーを作り直すため、通常の試験のCPU警告ライン（1試験0.5秒）を超える。
+- 環境変数で実行される重いシナリオは、試験ファイルの指定（`agent-toolkit/agent_toolkit/_testing/exhaustive_marks.py`）で試験全体の打ち切りを外し、CPU上限を列挙の量に見合う値へ上げる。
+  ホストの負荷で所要が延びても、上のコマンドとプロジェクトの既定の起動（`uv run --frozen pytest -n0 <試験ファイル>`に環境変数を付ける形）のどちらでも打ち切りで落ちない。
+  ハングは手順ごとの上限（`step_timeout`、60秒）で検出する。
 - 出力はシナリオごとに、順序の数、所要、主体ごとの結果（作成・再利用・拒否・回収・保持・統合の相、未統合のcommitの有無）の分布、違反した性質、性質ごとの最初の反例（主体と手順の列）である。
 - 既知の誤りの版は`AGENT_TOOLKIT_LANE_INTERLEAVINGS_MUTANT=conversation-owner`を足して実行する（下の「検査が働く証拠」）。
 
@@ -81,6 +84,8 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
 2026年12月8日、中断した登録も回収の判定（`lane_worktree_cleanup.eligibility`）に掛ける`lane_cleanup.cleanup`の変更の後に、全シナリオ（39通り）を再実行して違反が無かった。
 同日、`atk lane delete`で残ったCLIを止める`lane_worktree_cleanup.py`の変更（WI 20261208-051836-003）の後にも、全7シナリオ（39通り）を再実行して違反が無かった。
 中断した登録（`atk lane recover`の後）を回収と並行させるシナリオは無く、その順序はこの検査の範囲外である。
+同日、延期adoptのWIへ観測担当を記録して割当から外す変更（`lane_records.handoff_observations`）と統合した後にも全シナリオ（39通り）を再実行し、違反は無かった。
+観測担当の記録と回収を並行させるシナリオは無い。
 
 | シナリオ | 主体 | 順序 | 結果の分布 |
 | --- | --- | --- | --- |

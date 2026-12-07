@@ -1,5 +1,5 @@
 ---
-verified-digest: ea7cd51c378eeb1389722aafe8772f8cde00a328a87b436ffcaf9e1c0140d721
+verified-digest: cfee357f49bbef748eb131de7ce5ae1faaf4357fd51dd2d4f79af38a064b8797
 name: git-sync-interleavings
 user-invocable: false
 description: >
@@ -48,7 +48,7 @@ workerの最初の受信・送信を一時停止し、通信中に別の主体�
 別の停止位置、継続的な書き込み、プロセス停止、認証失敗、Windowsでの子プロセス起動順は列挙しない。
 
 ```bash
-cd <dotfilesのworktree> && AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=all uv run --frozen pytest -v -s -o addopts='' -p no:cacheprovider -p no:timeout agent-toolkit/agent_toolkit/_atk/git_sync_interleaving_test.py
+cd <dotfilesのworktree> && AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=all uv run --frozen pytest -v -s -o addopts='' -p no:cacheprovider agent-toolkit/agent_toolkit/_atk/git_sync_interleaving_test.py
 ```
 
 - 値を`first`にすると、シナリオごとに、既知として登録していない性質の違反を初めて見つけた時点で止まる。
@@ -58,6 +58,9 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=all uv run --fr
   改善判断値は、超えたら改善を検討する所要時間で、`.claude/skills/develop-dotfiles/SKILL.md`「テストとCIの所要基準」が定める。
   シナリオを2つのプロセスへ分けて同時に起動すると、実時間は約8分になる。
   共有の実行枠を長く占有しないよう`pytest_plugin`を読み込まず、テストの隔離は`agent-toolkit/conftest.py`が与える。
+- 環境変数で実行される重いシナリオは、試験ファイルの指定（`agent-toolkit/agent_toolkit/_testing/exhaustive_marks.py`）で試験全体の打ち切りを外し、CPU上限を列挙の量に見合う値へ上げる。
+  ホストの負荷で所要が延びても、上のコマンドとプロジェクトの既定の起動（`uv run --frozen pytest -n0 <試験ファイル>`に環境変数を付ける形）のどちらでも打ち切りで落ちない。
+  ハングは手順ごとの上限（`step_timeout`、60秒）で検出する。
 - 出力はシナリオごとに、順序の数、所要時間、内容が衝突した順序の数、違反した性質、終了状態の分布、性質ごとの最初の反例（主体ごとの手順の列）である。
   競合のシナリオで内容が衝突した順序が1つも無ければ、性質2を確かめていないためテストは失敗する。
 

@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 import quart
 
 from agent_toolkit._common import private_directory
-from agent_toolkit._common.process_tree import run_with_timeout, stop_process_tree
+from agent_toolkit._common.process_tree import ProcessCancelled, cancellation_requested, run_with_timeout, stop_process_tree
 
 _APP_KEY = "atk_remote_ssh_transport"
 _CONNECT_TIMEOUT = 5.0
@@ -281,6 +281,8 @@ def _can_own_control(host: str, config: pathlib.Path, timeout: float) -> bool:
 
 def _wait_for_socket(path: pathlib.Path, process: subprocess.Popen[bytes], command: list[str], deadline: float) -> None:
     while not path.is_socket():
+        if cancellation_requested():
+            raise ProcessCancelled
         returncode = process.poll()
         if returncode is not None:
             raise subprocess.CalledProcessError(returncode or 255, command)

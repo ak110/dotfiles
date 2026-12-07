@@ -11,9 +11,15 @@ from agent_toolkit._atk import claude_connection, usage_refresh
 from agent_toolkit._atk import config as atk_config
 from agent_toolkit._atk import config_settings as atk_config_settings
 from agent_toolkit._atk.serve import process_loop_status
-from agent_toolkit._common import runtime_environment, usage_settings
+from agent_toolkit._common import claude_quota_guard, runtime_environment, usage_settings
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
+
+
+# 週の45%経過の観測。余裕幅は設定の半分になり、余裕幅10%なら閾値95%、20%なら90%になる。  # pyfltr: allow-comment
+_HALF_MARGIN_REMAINING = 7 * 86400 * 55 // 100
+# 週の始めより前の観測。経過0に切り詰め、閾値は設定どおりになる。  # pyfltr: allow-comment
+_WEEK_START_REMAINING = 7 * 86400 + 3600
 
 
 def _record_claude_weekly(
@@ -60,11 +66,11 @@ def test_claude_weekly_quota_guard_blocks_exhausted_and_reached_unless_overridde
         manager_start.CLAUDE_QUOTA_OVERRIDE.reset(token)
 
 
-def test_claude_weekly_quota_guard_respects_90_percent_margin_and_toggle_and_expiry(monkeypatch: pytest.MonkeyPatch) -> None:
-    _record_claude_weekly(monkeypatch, percent=45.0, remaining_seconds=int(3.5 * 86400), now=2_000_000_000)
+def test_claude_weekly_quota_guard_respects_decayed_margin_and_toggle_and_expiry(monkeypatch: pytest.MonkeyPatch) -> None:
+    _record_claude_weekly(monkeypatch, percent=42.5, remaining_seconds=_HALF_MARGIN_REMAINING, now=2_000_000_000)
     manager_start._check_claude_quota("execute")  # pylint: disable=protected-access
 
-    _record_claude_weekly(monkeypatch, percent=46.0, remaining_seconds=int(3.5 * 86400), now=2_000_000_010)
+    _record_claude_weekly(monkeypatch, percent=43.0, remaining_seconds=_HALF_MARGIN_REMAINING, now=2_000_000_010)
     with pytest.raises(backends.StartCandidateUnavailable, match="Claude週次枠の保護により"):
         manager_start._check_claude_quota("execute")  # pylint: disable=protected-access
 
@@ -134,10 +140,10 @@ def test_claude_five_hour_forecast_over_limit_does_not_block_with_weekly_headroo
 def test_claude_weekly_quota_margin_changes_the_blocking_boundary(
     monkeypatch: pytest.MonkeyPatch, margin: str, blocked: bool
 ) -> None:
-    _record_claude_weekly(monkeypatch, percent=42.5, remaining_seconds=int(3.5 * 86400))
+    _record_claude_weekly(monkeypatch, percent=42.5, remaining_seconds=_HALF_MARGIN_REMAINING)
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_WORKER_QUOTA_MARGIN_PERCENT", margin)
     if blocked:
-        with pytest.raises(backends.StartCandidateUnavailable, match="閾値=80%"):
+        with pytest.raises(backends.StartCandidateUnavailable, match="閾値=90%"):
             manager_start._check_claude_quota("execute")  # pylint: disable=protected-access
     else:
         manager_start._check_claude_quota("execute")  # pylint: disable=protected-access
@@ -203,11 +209,11 @@ def test_account_row_of_another_account_does_not_change_the_guard(monkeypatch: p
 
 
 def test_account_row_margin_changes_the_threshold_for_that_account(monkeypatch: pytest.MonkeyPatch) -> None:
-    _record_claude_weekly(monkeypatch, percent=42.5, remaining_seconds=int(3.5 * 86400))
+    _record_claude_weekly(monkeypatch, percent=42.5, remaining_seconds=_HALF_MARGIN_REMAINING)
     usage_settings.record_metadata("claude", {"account": "guard-test", "contract": "max", "account_key": "key-a"})
     manager_start._check_claude_quota("execute")  # pylint: disable=protected-access
     _guard_table({"claude_worker_quota_margin_percent": "20"})
-    with pytest.raises(backends.StartCandidateUnavailable, match="閾値=80%"):
+    with pytest.raises(backends.StartCandidateUnavailable, match="閾値=90%"):
         manager_start._check_claude_quota("execute")  # pylint: disable=protected-access
 
 
@@ -294,7 +300,7 @@ async def test_two_pass_payg_fallback_order(tmp_path, monkeypatch: pytest.Monkey
             "rateLimits": {
                 "limitId": "codex",
                 "planType": "promax",
-                "secondary": {"usedPercent": 96.0, "windowDurationMins": 10080, "resetsAt": now + 86400},
+                "secondary": {"usedPercent": 96.0, "windowDurationMins": 10080, "resetsAt": now + _WEEK_START_REMAINING},
             }
         },
         account="reserve-test",
@@ -372,7 +378,7 @@ async def test_two_pass_payg_fallback_order(tmp_path, monkeypatch: pytest.Monkey
             "rateLimits": {
                 "limitId": "codex",
                 "planType": "promax",
-                "secondary": {"usedPercent": 96.0, "windowDurationMins": 10080, "resetsAt": now + 86400},
+                "secondary": {"usedPercent": 96.0, "windowDurationMins": 10080, "resetsAt": now + _WEEK_START_REMAINING},
             }
         },
         account="reserve-test",
@@ -415,9 +421,24 @@ def test_process_loop_status_follows_the_account_row_for_the_guard(
 
 
 def test_process_loop_status_uses_the_account_rows_margin(monkeypatch: pytest.MonkeyPatch) -> None:
-    _record_claude_weekly(monkeypatch, percent=42.5, remaining_seconds=int(3.5 * 86400))
+    _record_claude_weekly(monkeypatch, percent=42.5, remaining_seconds=_HALF_MARGIN_REMAINING)
     usage_settings.record_metadata("claude", {"account": "guard-test", "contract": "max", "account_key": "key-a"})
     assert process_loop_status._usage(2_000_000_010)["Claude"] is False  # pylint: disable=protected-access
     _guard_table({"claude_worker_quota_margin_percent": "20"})
     shown = process_loop_status._usage(2_000_000_010)["Claude"]  # pylint: disable=protected-access
-    assert isinstance(shown, str) and "閾値 80%" in shown
+    assert isinstance(shown, str) and "閾値 90%" in shown
+
+
+@pytest.mark.parametrize(
+    ("window", "expected"),
+    [
+        ({"resets_at": 1_000 + 7 * 86400}, 90.0),
+        ({"resets_at": 1_000 + 7 * 86400 * 55 // 100}, 95.0),
+        ({"resets_at": 1_000 + 86400 // 2}, 100.0),
+        ({"resets_at": 1_000 + 1_000, "duration_seconds": 18_000}, 100.0),
+        ({"used_percent": 50}, 90.0),
+        (None, 90.0),
+    ],
+)
+def test_effective_threshold_decays_the_margin_until_ninety_percent_of_the_week(window, expected) -> None:
+    assert claude_quota_guard.effective_threshold(90.0, window, now=1_000) == expected

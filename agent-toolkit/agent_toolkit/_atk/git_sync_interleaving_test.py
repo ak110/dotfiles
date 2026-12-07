@@ -33,6 +33,7 @@ from agent_toolkit._atk.wi import background_sync
 from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._git import command as git_command
 from agent_toolkit._testing import git_repository
+from agent_toolkit._testing.exhaustive_marks import HEAVY_SCENARIO_MARKS
 
 _REMOTE = ("remote", "")
 _REMOTE_READS = frozenset({"fetch", "ls-remote"})
@@ -662,10 +663,13 @@ _KNOWN_FINDINGS: dict[str, set[str]] = {}
 _MODE = os.environ.get("AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS", "")
 _EXPLORATIONS: dict[str, _Exploration] = {}
 
-pytestmark = pytest.mark.skipif(
-    _MODE not in ("all", "first"),
-    reason="全ての順序を実Gitで実行する重い検査のため通常の試験から外す。実行方法は.claude/skills/git-sync-interleavings/SKILL.md",
-)
+pytestmark = [
+    pytest.mark.skipif(
+        _MODE not in ("all", "first"),
+        reason="全ての順序を実Gitで実行する重い検査のため通常の試験から外す。実行方法は.claude/skills/git-sync-interleavings/SKILL.md",
+    ),
+    *HEAVY_SCENARIO_MARKS,
+]
 
 
 def _explored(tmp_path: pathlib.Path, scenario: _Scenario) -> _Exploration:

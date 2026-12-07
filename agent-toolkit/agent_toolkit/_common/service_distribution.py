@@ -60,8 +60,13 @@ def normal_namespace(caller: runtime_environment.CallerContext) -> pathlib.Path:
     return base
 
 
+def targets_normal_namespace(scope: str | None) -> bool:
+    """`SCOPE_ENV`の値が通常の管理領域を指すか（値が無いか`NORMAL_SCOPE`）を返す。  pyfltr: allow-comment"""
+    return not scope or scope == NORMAL_SCOPE
+
+
 def scoped_namespace(base: pathlib.Path, scope: str | None) -> pathlib.Path:
-    if not scope or scope == NORMAL_SCOPE:
+    if scope is None or targets_normal_namespace(scope):
         return base
     digest = hashlib.sha256(scope.encode()).hexdigest()
     return base.with_name(f"{base.name}-isolated-{digest}")

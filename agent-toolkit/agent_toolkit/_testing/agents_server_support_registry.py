@@ -4,6 +4,7 @@ from __future__ import annotations
 # pylint: disable=protected-access
 import asyncio
 import contextlib
+import json
 import pathlib
 import subprocess
 import sys
@@ -14,7 +15,7 @@ import pytest
 
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server import mcp_tools, shared_roots, state, status_file
-from agent_toolkit._common import session_registry, state_paths
+from agent_toolkit._common import session_registry, session_registry_state, state_paths
 from agent_toolkit._testing.agents_server_support_common import FakeBackend, _install_backend, install_backend
 
 
@@ -110,3 +111,11 @@ def exited_process_identity() -> session_registry.ProcessIdentity:
         process.wait()
     assert identity is not None
     return identity
+
+
+def strip_released_resume_info(session_id: str, state_root: pathlib.Path | None = None) -> None:
+    path = session_registry.registry_directory(state_root) / f"{session_id}.json"
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    for key in (*session_registry_state.RELEASED_RESUME_KEYS.values(), "resume_info"):
+        payload.pop(key, None)
+    path.write_text(json.dumps(payload, ensure_ascii=False) + "\n", encoding="utf-8")

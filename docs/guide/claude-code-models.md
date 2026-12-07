@@ -163,9 +163,9 @@ READMEや利用ガイドなどで日本語の節を追加するか、節単位�
 | --- | --- |
 | `codex_fast_mode` | 初期値は`auto`（アカウントごとの設定）。対象契約のサブスクリプション接続で、追加料金なしの提供期間中だけfast modeを使う。`true`は常に有効、`false`は常に無効 |
 | `claude_worker_quota_guard` | 初期値は`true`（アカウントごとの設定）。Claudeの週次枠の見込み使用率が閾値（100から`claude_worker_quota_margin_percent`を引いた値。初期値では90%）を超えた時、または上限に達した時に、Claudeのサブスクリプション委譲の新規起動を止めるか。5時間枠では止めない。`false`にするとペース保護を無効化する |
-| `claude_worker_quota_margin_percent` | 初期値は`10`（アカウントごとの設定）。週次枠のペース保護の余裕幅（%）。0以上100未満の数値で、`20`なら見込み使用率が80%を超えた時に止める |
+| `claude_worker_quota_margin_percent` | 初期値は`10`（アカウントごとの設定）。週次枠のペース保護の余裕幅（%）。0以上100未満の数値で、`20`なら週の始めは見込み使用率が80%を超えた時に止める。リセットまでに枠を使い切れるよう、余裕幅は週の経過に合わせて直線で減らし、週の90%が過ぎると0（閾値100%）にする。週の半ばでは約44%を残す |
 | `codex_worker_quota_guard` | 初期値は`true`（アカウントごとの設定）。Codexの週次枠の使用率が取り置きの閾値に達した時に、Codexのサブスクリプション委譲の新規起動と既存の会話の新しいturnを止めるか。`false`にすると取り置きを無効化する |
-| `codex_worker_quota_margin_percent` | 初期値は空欄（アカウントごとの設定）。取り置きの閾値を100から差し引く幅（%）。空欄ならプランごとの値（promaxで95%、Pro 200で87.5%、Pro 100で75%、それ以外は50%）を使い、`10`なら使用率が90%に達した時に止める |
+| `codex_worker_quota_margin_percent` | 初期値は空欄（アカウントごとの設定）。取り置きの閾値を100から差し引く幅（%）。空欄ならプランごとの値（promaxで95%、Pro 200で87.5%、Pro 100で75%、それ以外は50%）を使い、`10`なら週の始めは使用率が90%に達した時に止める。どちらの幅も`claude_worker_quota_margin_percent`と同じく週の経過に合わせて減らす |
 | `claude_usage_limit_wait`・`codex_usage_limit_wait` | 利用上限に達した時に解除を待つ範囲（アカウントごとの設定）。`five-hour`（初期値）は5時間枠だけ、`always`は週次枠なども待ち、`never`は待たずに次の候補へ進む |
 | `claude_payg_weekly_budget_usd`・`codex_payg_weekly_budget_usd` | 製品ごとの従量課金API（`payg`）の週次上限（USD）。初期値は`0`（従量課金を使わない）。正の数値または`unlimited`を指定し、その製品の使用額だけと比べる |
 | `account_settings` | 利用枠の設定をアカウントごとに持つ表（共有設定）。直接は書かず、`atk config set --account`か利用枠画面の「アカウントの設定」で変える |

@@ -24,6 +24,7 @@ from agent_toolkit._common import (
 )
 from agent_toolkit._git import remote as git_remote
 from agent_toolkit._testing import git_repository
+from agent_toolkit._testing.exhaustive_marks import HEAVY_SCENARIO_MARKS
 
 _SESSION = "approval-interleavings"
 _ORIGIN = "https://github.com/example/repo.git"
@@ -353,9 +354,12 @@ _EXHAUSTIVE = os.environ.get("AGENT_TOOLKIT_OPERATION_APPROVAL_INTERLEAVINGS", "
         pytest.param(
             scenario,
             id=scenario.key,
-            marks=pytest.mark.skipif(
-                scenario.revoke and not _EXHAUSTIVE,
-                reason="取消を含む順序の列挙は重いため通常の試験から外す。実行方法は.claude/skills/operation-approval-interleavings/SKILL.md",
+            marks=(
+                pytest.mark.skipif(
+                    scenario.revoke and not _EXHAUSTIVE,
+                    reason="取消を含む順序の列挙は重いため通常の試験から外す。実行方法は.claude/skills/operation-approval-interleavings/SKILL.md",
+                ),
+                *(HEAVY_SCENARIO_MARKS if scenario.revoke else ()),
             ),
         )
         for scenario in _SCENARIOS

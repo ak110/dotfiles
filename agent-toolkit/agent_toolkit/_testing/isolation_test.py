@@ -95,6 +95,20 @@ def test_cli_child_schedules_sweep_only_on_explicit_opt_in(
 
 
 @pytest.mark.parametrize(
+    ("name", "excluded"),
+    (
+        ("AGENT_TOOLKIT_LANE_INTERLEAVINGS", False),
+        ("AGENT_TOOLKIT_LANE_INTERLEAVINGS_MUTANT", False),
+        ("AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS", False),
+        ("AGENT_TOOLKIT_INTERLEAVINGS", True),
+        ("AGENT_TOOLKIT_LANE_INTERLEAVINGS_EXTRA", True),
+    ),
+)
+def test_interleaving_switches_reach_the_checks(name: str, excluded: bool) -> None:
+    assert isolation.is_development_session_name(name) is excluded
+
+
+@pytest.mark.parametrize(
     "name", ("AGENT_TOOLKIT_DELEGATED_PLUGIN_ROOT", "AGENT_TOOLKIT_COMMIT_HOOKS", "AGENT_TOOLKIT_RUN_SKILL_ID")
 )
 def test_import_time_home_omits_parent_session_environment_and_restores_it(tmp_path, monkeypatch, name):

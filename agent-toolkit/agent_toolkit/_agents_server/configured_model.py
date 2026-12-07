@@ -116,7 +116,8 @@ def _engine_pass1_available(engine: str, model_type: str) -> bool:
             threshold = claude_quota_guard.threshold_percent(
                 config.resolve_for_current_account("claude_worker_quota_margin_percent")
             )
-            _, prediction = claude_quota_guard.observed()
+            window, prediction = claude_quota_guard.observed()
+            threshold = claude_quota_guard.effective_threshold(threshold, window)
             if claude_quota_guard.exceeds_threshold(prediction, threshold=threshold):
                 return False
         return True

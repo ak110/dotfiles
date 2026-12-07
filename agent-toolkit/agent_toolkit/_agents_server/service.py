@@ -331,7 +331,7 @@ async def _rpc(
                     result = await coordinator.owned_call(arguments["parent"], caller, params)
                 elif operation == "recover_owner":
                     result = await coordinator.recover_owner(arguments["parent"], caller, params)
-                elif params.name == "start":
+                elif params.name in {"start", "send_message"}:
                     watcher = _watch_caller(peer)
                     result = (await coordinator.call_tool(None, params)).model_dump(by_alias=True, exclude_none=True)
                 else:
@@ -365,9 +365,9 @@ async def _rpc(
 
 
 def _watch_caller(peer: service_transport.AsyncPeer) -> asyncio.Task[None]:
-    """起動の応答を待つ依頼元が接続を閉じたら、許可を待つ起動を取り消す事象を設定する。
+    """起動か追送の応答を待つ依頼元が接続を閉じたら、起動枠の許可を待つ処理を取り消す事象を設定する。
 
-    依頼元（`atk agents start`）は応答まで何も送らないため、受信は接続の終了で戻る。
+    依頼元（`atk agents start`・`send-message`）は応答まで何も送らないため、受信は接続の終了で戻る。
     想定外の受信は依頼元が去った証拠にならないので、事象を設定せずに見張りをやめる。
     事象は起動の許可を待つ間だけ見られ、許可の後に始めた起動は依頼元が去っても続ける。  pyfltr: allow-comment
     """

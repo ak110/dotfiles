@@ -1,13 +1,12 @@
 from __future__ import annotations
 
-import json
 import pathlib
 import re
 from collections.abc import Callable
 from typing import Any
 
 from agent_toolkit._agents_server.launch_requests_continuation import named_followup_body
-from agent_toolkit._agents_server.launch_requests_materials import changed_screens
+from agent_toolkit._agents_server.launch_requests_materials import READER_FIT_TARGETS_FORM, changed_screens, reader_fit_targets
 from agent_toolkit._agents_server.result_contract_exec_review import exec_review_reason
 from agent_toolkit._agents_server.result_projection import CONTEXT_HANDOFF_CLASSIFICATION
 from agent_toolkit._agents_server.result_projection import visible_result_lines as _visible_result_lines
@@ -401,15 +400,16 @@ def _reader_fit_fields(item_lines: list[str]) -> list[tuple[str, str, str]]:
 
 
 def _reader_fit_reason(session: SessionState, document: pathlib.Path, message: str) -> str | None:
+    # pyfltr: allow-comment 入力の不整合は担当には直せないため、委譲元が入力を直して起動し直す操作を示す。
+    relaunch = (
+        f"担当の返却ではなく起動入力の不整合です。委譲元が`成果物`を直して`start`で起動し直す（{READER_FIT_TARGETS_FORM}）"
+    )
     try:
-        value = _current_named_input(session, document, "成果物").strip()
-        targets = json.loads(value) if value.startswith("[") else [value]
-    except (ActionableError, KeyError, json.JSONDecodeError) as error:
-        return f"reader-fitの入力成果物を復元できません: {error}"
-    if not isinstance(targets, list) or not targets or any(not isinstance(path, str) or not path for path in targets):
-        return "reader-fitの入力成果物が空でないパス配列ではありません"
-    if len(set(targets)) != len(targets):
-        return "reader-fitの入力成果物に重複があります"
+        targets = reader_fit_targets(_current_named_input(session, document, "成果物"))
+    except (ActionableError, KeyError) as error:
+        return f"reader-fitの入力成果物を復元できません: {error}。{relaunch}"
+    except ValueError as error:
+        return f"{error}。{relaunch}"
 
     message = "\n".join(line.rstrip() for line in message.splitlines())
     blocks = list(re.finditer(r"(?m)^- 成果物: (.+)$", message))

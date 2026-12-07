@@ -25,11 +25,14 @@ from agent_toolkit._agents_server.service_context import ServiceManagers
 from agent_toolkit._agents_server.service_coordinator import ServiceCoordinator
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._common import agents_generation_index
+from agent_toolkit._testing.exhaustive_marks import HEAVY_SCENARIO_MARKS
 
 _OLD = {"generation": "G1", "epoch": 1, "process": "1:old"}
 _NEW = {"generation": "G2", "epoch": 2, "process": "2:new"}
 _TOKEN = "update"
 _SETTLE_ROUNDS = 60
+_ORDER_TIMEOUT_SECONDS = 60.0
+"""1つの順序の実行の上限。試験全体の打ち切りを外した重いシナリオのハングを検出する。  pyfltr: allow-comment"""
 _EXHAUSTIVE = os.environ.get("AGENT_TOOLKIT_SERVICE_UPDATE_INTERLEAVINGS", "") == "all"
 
 
@@ -265,7 +268,9 @@ async def explore(scenario: Scenario, monkeypatch: pytest.MonkeyPatch, tmp_path:
     total = 0
     for order in _orders(_steps(scenario)):
         total += 1
-        violations, outcome = await _explore_one(order, monkeypatch, tmp_path, scenario)
+        violations, outcome = await asyncio.wait_for(
+            _explore_one(order, monkeypatch, tmp_path, scenario), timeout=_ORDER_TIMEOUT_SECONDS
+        )
         counts[outcome] += 1
         for violation in violations:
             examples.setdefault(violation, order)
@@ -296,9 +301,12 @@ _QUICK = {scenario.name for scenario in SCENARIOS} - {
         pytest.param(
             scenario,
             id=scenario.name,
-            marks=pytest.mark.skipif(
-                not _EXHAUSTIVE and scenario.name not in _QUICK,
-                reason="全シナリオはAGENT_TOOLKIT_SERVICE_UPDATE_INTERLEAVINGS=allで実行する",
+            marks=(
+                pytest.mark.skipif(
+                    not _EXHAUSTIVE and scenario.name not in _QUICK,
+                    reason="全シナリオはAGENT_TOOLKIT_SERVICE_UPDATE_INTERLEAVINGS=allで実行する",
+                ),
+                *(() if scenario.name in _QUICK else HEAVY_SCENARIO_MARKS),
             ),
         )
         for scenario in SCENARIOS

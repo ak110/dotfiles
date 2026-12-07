@@ -10,6 +10,7 @@ https://vallettasoftware.com/blog/post/chatgpt-pro-max の値を使う。
 観測は起動・継続の前に古ければ取り直す。turn中の通知で更新されるため、使用中は通常新しい。 pyfltr: allow-comment
 余裕幅（`codex_worker_quota_margin_percent`）を数値で指定すると、閾値を「100 − 余裕幅」で上書きする。
 空文字列はプランごとの値を使う。
+どちらの閾値も、週の経過に合わせて余裕幅を減らす（`claude_quota_guard.effective_threshold`）。
 """
 
 from __future__ import annotations
@@ -98,7 +99,8 @@ def observed(*, now: float | None = None, margin_percent: str = "") -> Reserve |
         return None
     plan = str(window.get("contract") or profile.get("contract") or "")
     plan = "" if plan.startswith("unknown") else plan
-    return Reserve(plan, used, threshold(plan, margin_percent), resets_at, observed_at)
+    effective = claude_quota_guard.effective_threshold(threshold(plan, margin_percent), window, now=current)
+    return Reserve(plan, used, effective, resets_at, observed_at)
 
 
 def stale(reserve: Reserve | None, *, now: float | None = None) -> bool:

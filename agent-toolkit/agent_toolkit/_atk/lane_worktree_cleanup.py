@@ -513,7 +513,14 @@ def eligibility(
         if foreign := _lane_records.foreign_leases(record, callers):
             return WorktreeData([f"割当のWIを別の会話がリース中: {', '.join(foreign)}"])
     elif busy := _lane_records.processing_wis(record):
-        return WorktreeData([f"割当のWIが処理中: {', '.join(busy)}。採否の確定かリースの解放の後に回収する"])
+        reason = f"割当のWIが処理中: {', '.join(busy)}。採否の確定かリースの解放の後に回収する"
+        if (record.get("integration") or {}).get("phase") == "finalized":
+            reason += (
+                "。統合を終えて公開後の観測（延期adopt）だけを待つWIなら、観測担当を記録して割当から外してから回収する"
+                "（選定原本が無ければ`atk lane delete --lane <割当識別子> --handoff-observation <WI>`、"
+                "あれば`pick-wi-check --handoff-observation <WI> --output <選定原本>`）"
+            )
+        return WorktreeData([reason])
     listed = _lane_records.list_resources()
     if sharing := sharing_records(record, record_path, listed):
         if not discard:

@@ -1,0 +1,144 @@
+from __future__ import annotations
+
+import datetime
+import json
+import os
+import pathlib
+
+import pytest
+
+from agent_toolkit._atk import lane_records
+from agent_toolkit._atk.loop import lane_timeline, snapshot
+from agent_toolkit._common import state_paths
+
+NOW = 1_796_640_000
+LANE = "lane-20261207-100000-001"
+HEAD = "a" * 40
+
+
+def _report(reports: pathlib.Path, offset: int, phase: str, review: str | None = None) -> None:
+    payload: dict[str, object] = {"lane_id": LANE, "phase": phase, "head": HEAD, "summary": "要約"}
+    if review is not None:
+        payload["review"] = {"verdict": "pass", "record": review, "head": HEAD}
+    (reports / f"{LANE}-{(NOW - offset) * 1_000_000_000}-{phase}.json").write_text(json.dumps(payload), encoding="utf-8")
+
+
+def _verification(record: dict[str, object], key: str, run: str, offset: int, exit_code: int) -> None:
+    path = lane_records.integration_directory(record) / key / run / "record.json"
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({"child_exit_code": exit_code, "timed_out": False}), encoding="utf-8")
+    os.utime(path, (NOW - offset, NOW - offset))
+
+
+def _session(state_root: pathlib.Path, name: str, lane: str, followups: list[str], *, nested: bool) -> None:
+    directory = state_root / "agents-server" / "sessions"
+    directory.mkdir(parents=True, exist_ok=True)
+    info = {
+        "task_role": "exec.subagent.md",
+        "prompt": f"次の文書の手順を実行せよ。\n入力:\n担当種別: レーン担当\nレーン識別子: {lane}\n",
+        "followup_prompts": followups,
+    }
+    payload = {"version": 2, "handoff_info": info} if nested else {"version": 2, **info}
+    (directory / f"{name}.json").write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+
+
+def _setup(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> tuple[dict[str, object], pathlib.Path]:
+    state_root = tmp_path / "state"
+    monkeypatch.setattr(state_paths, "state_dir", lambda: state_root)
+    directory = lane_records.record_directory("/tmp/dotfiles/.git", "develop")
+    reports = directory / "reports"
+    reports.mkdir(parents=True)
+    record_path = directory / f"{LANE}.json"
+    record: dict[str, object] = {
+        "lane": LANE,
+        "record_path": str(record_path),
+        "lane_started_at": datetime.datetime.fromtimestamp(NOW - 10_800, tz=datetime.UTC).isoformat(),
+    }
+    # 起動 -3h、plan_ready -2h50m、integration_ready -2h15m と -1h、integrated -20m。  # pyfltr: allow-comment
+    _report(reports, 10_200, "plan_ready")
+    _report(reports, 8_100, "integration_ready", review="/reviews/r1.md")
+    _report(reports, 3_600, "integration_ready", review="/reviews/r2.md")
+    _report(reports, 1_200, "integrated")
+    # 別のレーンの報告は混ぜない。  # pyfltr: allow-comment
+    (reports / f"{LANE}-extra-{(NOW - 60) * 1_000_000_000}-plan_ready.json").write_text("{}", encoding="utf-8")
+    _verification(record, "verification-0-aaaa", "atk-command-1", 7_000, 1)
+    _verification(record, "verification-0-aaaa", "atk-command-2", 2_400, 0)
+    _verification(record, "verification-project-0-bbbb", "atk-command-3", 2_000, 0)
+    _verification(record, "wis_x-cccc", "atk-command-4", 1_500, 1)
+    _session(state_root, "s1", LANE, ["実装開始", "統合許可", "統合許可への補足: 確認事項"], nested=True)
+    _session(
+        state_root, "s2", LANE, ["オーケストレーターから: 統合許可。承認HEAD aaaa", "統合許可\n\n## 補足\n本文"], nested=False
+    )
+    _session(state_root, "s3", "lane-other", ["統合許可"], nested=True)
+    return record, record_path
+
+
+def test_timeline_reports_stage_times_waits_and_counts(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    record, record_path = _setup(tmp_path, monkeypatch)
+    permits = lane_timeline.permit_counts(state_paths.state_dir(), {LANE, "lane-none"})
+    assert permits == {LANE: 3}, "補足の追送と他レーンの許可を数えず、会話の形式の違いを問わず合算する"
+
+    timeline = lane_timeline.collect(record, record_path, NOW, permits)
+
+    assert [(stage["phase"], stage["at"]) for stage in timeline["stages"]] == [
+        ("started", NOW - 10_800),
+        ("plan_ready", NOW - 10_200),
+        ("integration_ready", NOW - 8_100),
+        ("integration_ready", NOW - 3_600),
+        ("integrated", NOW - 1_200),
+    ]
+    assert [stage["since_previous_seconds"] for stage in timeline["stages"]] == [None, 600, 2_100, 4_500, 2_400]
+    assert timeline["ready_to_integrated_seconds"] == 6_900
+    assert timeline["ready_to_integrated_running"] is False
+    assert timeline["integration_ready_count"] == 2
+    assert timeline["integration_permits"] == 3
+    assert timeline["verification_runs"] == 3
+    assert timeline["verification_failures"] == [NOW - 7_000]
+    assert timeline["review_count"] == 2
+
+
+def test_timeline_marks_missing_records_as_unrecorded(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    record, record_path = _setup(tmp_path, monkeypatch)
+    for path in lane_records.integration_directory(record).rglob("record.json"):
+        path.write_text("{", encoding="utf-8")
+    missing = {**record, "lane": "lane-none", "lane_started_at": None}
+
+    timeline = lane_timeline.collect(missing, record_path, NOW, {})
+    broken = lane_timeline.collect(record, record_path, NOW, None)
+
+    assert timeline["stages"] == [{"phase": "started", "at": None, "since_previous_seconds": None}]
+    assert timeline["ready_to_integrated_seconds"] is None
+    assert timeline["integration_permits"] is None, "会話の記録が無いレーンは0回でなく未記録とする"
+    assert broken["verification_runs"] is None
+    assert broken["integration_permits"] is None
+    lines = snapshot._timeline_lines(timeline)  # pylint: disable=protected-access  # noqa: SLF001
+    assert lines[0] == "  段階: 起動 未記録 → 報告 未記録"
+    assert "統合準備から統合まで 未記録" in lines[1]
+    assert "統合許可 未記録" in lines[1]
+
+
+def test_timeline_running_lane_counts_wait_until_now(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    record, record_path = _setup(tmp_path, monkeypatch)
+    next(lane_timeline.lane_report.reports_directory(record_path).glob("*-integrated.json")).unlink()
+
+    timeline = lane_timeline.collect(record, record_path, NOW, {LANE: 3})
+
+    assert timeline["ready_to_integrated_seconds"] == 8_100
+    assert timeline["ready_to_integrated_running"] is True
+    text = "\n".join(snapshot._timeline_lines(timeline))  # pylint: disable=protected-access  # noqa: SLF001
+    assert "統合準備から現在まで 2時間15分（未統合）" in text
+    assert "統合許可 3回（各回の時刻は未記録）" in text
+    assert "統合時検証 3回・失敗 1回" in text
+    assert "実行レビュー 2回" in text
+
+
+def test_reused_lane_reports_wait_of_the_latest_cycle(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    record, record_path = _setup(tmp_path, monkeypatch)
+    _report(lane_timeline.lane_report.reports_directory(record_path), 600, "integration_ready", review="/reviews/r3.md")
+
+    timeline = lane_timeline.collect(record, record_path, NOW, {})
+
+    assert timeline["ready_to_integrated_seconds"] == 600, "統合の後の再度の統合準備から現在までを数える"
+    assert timeline["ready_to_integrated_running"] is True
+    assert timeline["integration_ready_count"] == 3
+    assert timeline["review_count"] == 3

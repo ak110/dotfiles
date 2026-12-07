@@ -96,8 +96,8 @@ def test_review_static_uses_only_existing_committed_changes(
         argv = launched[0]
         assert argv[1:3] == ["ci", "--disable"]
         excluded = set(argv[3].split(","))
-        assert {"pytest", "ruff-format"} <= excluded
-        assert {"ty", "ruff-check"}.isdisjoint(excluded)
+        assert {"pytest", "ruff-format", "ty"} <= excluded
+        assert "ruff-check" not in excluded
         assert argv[-1:] == [str(renamed)]
     else:
         failed = change not in {"delete", "unchanged"}
@@ -105,6 +105,71 @@ def test_review_static_uses_only_existing_committed_changes(
         assert not launched
         if failed:
             assert "次の操作:" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("configured", [None, "10"])
+def test_review_static_types_whole_repository_and_runs_always_target_tests(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, slot_events: list[str], configured: str | None
+) -> None:
+    repo = _repository(tmp_path)
+    (repo / "pyproject.toml").write_text('[tool.pyfltr]\npytest-always-targets = ["*_invariant_test.py"]\n', encoding="utf-8")
+    (repo / "scan_invariant_test.py").write_text("def test_scan():\n    pass\n", encoding="utf-8")
+    commit_all(repo, "init")
+    base = run_git(repo, "rev-parse", "HEAD").stdout.strip()
+    (repo / "src" / "a.py").write_text("x = 2\n", encoding="utf-8")
+    commit_all(repo, "change")
+    monkeypatch.chdir(repo)
+    if configured is None:
+        monkeypatch.delenv("PYTEST_TIMEOUT", raising=False)
+    else:
+        monkeypatch.setenv("PYTEST_TIMEOUT", configured)
+    launched = _record_pyfltr_with_env(monkeypatch, slot_events)
+
+    assert pyfltr_precommit.main(["--review-static", base]) == 0
+
+    assert slot_events == ["acquire", "launch", "launch", "launch", "release"]
+    (lint, lint_env), (typed, typed_env), (tests, tests_env) = launched
+    commands = set(load_config(config_dir=repo).commands)
+    assert {"ty", "pytest"} <= set(lint[3].split(","))
+    assert [path for path in lint if path.startswith(str(repo))] == [str(repo / "src" / "a.py")]
+    assert set(typed[3].split(",")) == commands - {"ty"}
+    assert not [path for path in typed if path.startswith(str(repo))]
+    assert set(tests[3].split(",")) == commands - {"pytest"}
+    assert [path for path in tests if path.startswith(str(repo))] == [str(repo / "scan_invariant_test.py")]
+    assert lint_env is None and typed_env is None
+    assert tests_env is not None and tests_env["PYTEST_TIMEOUT"] == (configured or "60")
+
+
+@pytest.mark.parametrize("failing", ["lint", "ty"])
+def test_review_static_stops_at_the_first_failing_stage(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, failing: str
+) -> None:
+    repo = _repository(tmp_path)
+    (repo / "pyproject.toml").write_text('[tool.pyfltr]\npytest-always-targets = ["*_invariant_test.py"]\n', encoding="utf-8")
+    (repo / "scan_invariant_test.py").write_text("def test_scan():\n    pass\n", encoding="utf-8")
+    commit_all(repo, "init")
+    base = run_git(repo, "rev-parse", "HEAD").stdout.strip()
+    (repo / "src" / "a.py").write_text("x = 2\n", encoding="utf-8")
+    commit_all(repo, "change")
+    monkeypatch.chdir(repo)
+    launched: list[list[str]] = []
+    actual_run = subprocess.run
+    actual_which = pyfltr_precommit.shutil.which
+
+    def run(args: list[str], **kwargs: Any) -> subprocess.CompletedProcess[Any]:
+        if args[0] == "test-pyfltr":
+            launched.append(args)
+            stage = "ty" if "ty" not in args[3].split(",") else "lint"
+            return subprocess.CompletedProcess(args, 3 if stage == failing and "pytest" in args[3].split(",") else 0)
+        return actual_run(args, check=kwargs.pop("check", False), **kwargs)
+
+    monkeypatch.setattr(
+        pyfltr_precommit.shutil, "which", lambda name, **kw: "test-pyfltr" if name == "pyfltr" else actual_which(name, **kw)
+    )
+    monkeypatch.setattr(pyfltr_precommit.subprocess, "run", run)
+
+    assert pyfltr_precommit.main(["--review-static", base]) == 3
+    assert len(launched) == (1 if failing == "lint" else 2)
 
 
 def test_integration_runs_lint_and_tests_that_directly_import_changed_modules(
@@ -238,20 +303,7 @@ def test_integration_gives_pytest_the_integration_timeout_unless_configured(
         monkeypatch.delenv("PYTEST_TIMEOUT", raising=False)
     else:
         monkeypatch.setenv("PYTEST_TIMEOUT", configured)
-    launched: list[tuple[list[str], dict[str, str] | None]] = []
-    actual_run = subprocess.run
-    actual_which = pyfltr_precommit.shutil.which
-
-    def run(args: list[str], **kwargs: Any) -> subprocess.CompletedProcess[Any]:
-        if args[0] == "test-pyfltr":
-            launched.append((args, kwargs.get("env")))
-            return subprocess.CompletedProcess(args, 0)
-        return actual_run(args, check=kwargs.pop("check", False), **kwargs)
-
-    monkeypatch.setattr(
-        pyfltr_precommit.shutil, "which", lambda name, **kw: "test-pyfltr" if name == "pyfltr" else actual_which(name, **kw)
-    )
-    monkeypatch.setattr(pyfltr_precommit.subprocess, "run", run)
+    launched = _record_pyfltr_with_env(monkeypatch)
 
     assert pyfltr_precommit.main(["--integration", base]) == 0
 
@@ -357,6 +409,28 @@ def _record_pyfltr(monkeypatch: pytest.MonkeyPatch, *, lint_code: int = 0, event
             if events is not None:
                 events.append("launch")
             return subprocess.CompletedProcess(args, lint_code if "pytest" in args[3].split(",") else 0)
+        return actual_run(args, check=kwargs.pop("check", False), **kwargs)
+
+    monkeypatch.setattr(
+        pyfltr_precommit.shutil, "which", lambda name, **kw: "test-pyfltr" if name == "pyfltr" else actual_which(name, **kw)
+    )
+    monkeypatch.setattr(pyfltr_precommit.subprocess, "run", run)
+    return launched
+
+
+def _record_pyfltr_with_env(
+    monkeypatch: pytest.MonkeyPatch, events: list[str] | None = None
+) -> list[tuple[list[str], dict[str, str] | None]]:
+    launched: list[tuple[list[str], dict[str, str] | None]] = []
+    actual_run = subprocess.run
+    actual_which = pyfltr_precommit.shutil.which
+
+    def run(args: list[str], **kwargs: Any) -> subprocess.CompletedProcess[Any]:
+        if args[0] == "test-pyfltr":
+            launched.append((args, kwargs.get("env")))
+            if events is not None:
+                events.append("launch")
+            return subprocess.CompletedProcess(args, 0)
         return actual_run(args, check=kwargs.pop("check", False), **kwargs)
 
     monkeypatch.setattr(
