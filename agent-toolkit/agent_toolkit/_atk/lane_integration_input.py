@@ -17,7 +17,6 @@ from agent_toolkit._atk import lane_records as _lane_records
 from agent_toolkit._common import atomic_file, wi_layout
 from agent_toolkit._plan import structure as _plan_structure
 
-
 def manifest_snapshot(manifest: dict[str, typing.Any]) -> dict[str, typing.Any]:
     if "verification" not in manifest:
         return manifest
@@ -192,10 +191,26 @@ def integration_input(
         if names != expected:
             resuming = (record.get("integration") or {}).get("phase") in _SAVED_INPUT_PHASES
             if not resuming or (not issues and not _continues_frozen_wis(args, record, manifest, names, expected)):
-                issues.append("manifestのWI集合が選定の今回のレーン集合と一致しない")
+                issues.append(_wi_set_mismatch(record, names, expected))
     if issues:
         raise ValueError("manifestの入力が不正:\n- " + "\n- ".join(issues) + "\n全て直して同じatk lane integrateを再実行する")
     return manifest
+
+
+def _wi_set_mismatch(record: dict[str, typing.Any], names: set[str], expected: set[str]) -> str:
+    if pathlib.Path(record["selection_file"]).is_file():
+        source = f"選定原本{record['selection_file']}のレーン{record['lane']}"
+    else:
+        source = f"選定原本{record['selection_file']}が読めないため所有登録の割当の記録"
+    parts = [f"manifestのWI集合が選定の今回のレーン集合と一致しない（照らした集合: {source}）"]
+    if missing := sorted(expected - names):
+        parts.append(
+            f"足りないWI: {', '.join(missing)}。今回処理しないWIもcommands: []でwisへ並べ、"
+            "今回処置したWIだけをprocessed_wisに入れる"
+        )
+    if extra := sorted(names - expected):
+        parts.append(f"余分なWI: {', '.join(extra)}。選定のレーンに無いWIはwisから外す")
+    return "。".join(parts)
 
 
 def _restore_finalization_wis(
