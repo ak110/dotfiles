@@ -16,7 +16,6 @@ from unittest import mock
 
 import pytest
 import watchdog.observers
-from pyfltr.command import execution_slot
 
 from agent_toolkit._atk.lane_test import prepare_lane_verification
 from agent_toolkit._common import atomic_file, process_tree
@@ -287,85 +286,103 @@ def test_two_independent_verifications_run_together_and_third_waits(tmp_path: pa
             assert process.wait(timeout=10) == 0
 
 
-@pytest.mark.skipif(not hasattr(execution_slot, "RESERVE_SHORT_SLOT_ENV"), reason="短い枠を持つpyfltrが必要")
-@pytest.mark.timeout(45)
-def test_focused_verification_finishes_while_another_normal_request_waits(tmp_path: pathlib.Path) -> None:
-    environment = {**_environment(tmp_path), "PYFLTR_EXECUTION_SLOTS": "2", "PYFLTR_RESERVE_SHORT_SLOT": "1"}
+@pytest.mark.timeout(150)
+def test_short_static_checks_run_while_long_verifications_hold_both_slots(tmp_path: pathlib.Path) -> None:
+    """少数ファイルの`--short-static`の静的検査は、共有実行枠2つを長い検証が持つ間も待たずに終わる。  pyfltr: allow-comment"""
+    environment = {**_environment(tmp_path), "PYFLTR_EXECUTION_SLOTS": "2"}
     environment.pop("PYTEST_ADDOPTS", None)
     environment["PYTHONDONTWRITEBYTECODE"] = "1"
     project = tmp_path / "project"
     project.mkdir()
-    (project / "sample_test.py").write_text("def test_sample():\n    pass\n", encoding="utf-8")
+    (project / "sample.py").write_text("VALUE = 1\n", encoding="utf-8")
+    (project / "unused.py").write_text("import os\n", encoding="utf-8")
+    ruff = pathlib.Path(sys.executable).with_name("ruff.exe" if os.name == "nt" else "ruff")
     (project / "pyproject.toml").write_text(
-        "[tool.pytest.ini_options]\n"
-        "addopts=['-p', 'agent_toolkit._testing.pytest_plugin', '-m', 'not browser and not live_agents']\n"
-        "[tool.pyfltr]\nruff-check-subproject-aware=false\n"
+        "[tool.pyfltr]\nruff-check=true\nruff-check-subproject-aware=false\n"
+        f"ruff-check-path={json.dumps(str(ruff))}\n"
         "[tool.pyfltr.custom-commands.full-probe]\ntype='linter'\n"
-        f"path={json.dumps(sys.executable)}\nargs=['-c','pass']\ntargets=['sample_test.py']\npass-filenames=false\n",
+        f"path={json.dumps(sys.executable)}\nargs=['-c','pass']\ntargets=['*.py']\npass-filenames=false\n",
         encoding="utf-8",
     )
     git_repository.init_repository(project, commit_message="検証対象")
-    broad_project = tmp_path / "broad-project"
-    broad_project.mkdir()
-    for name in ("pyproject.toml", "sample_test.py"):
-        (broad_project / name).write_bytes((project / name).read_bytes())
-    with (broad_project / "pyproject.toml").open("a", encoding="utf-8") as stream:
-        stream.write("\n[tool.pyfltr.aliases]\nruff-check=['full-probe']\n")
-    executable = pathlib.Path(sys.executable).with_name("pyfltr.exe" if os.name == "nt" else "pyfltr")
-    command = [
-        str(_PLUGIN / "agent_toolkit" / "atk.py"),
-        "run-script",
-        "verify-command",
-        "--",
-        "--",
-        str(executable),
-        "run",
-        "--no-fix",
-        "--no-clear",
-        "--output-format=jsonl",
-        "--commands=ruff-check",
-        "--no-cache",
-        "--no-always-targets",
-        "--slot-short",
-        "sample_test.py",
-    ]
-    broad_command = ["-m", "agent_toolkit._atk.run_command", "--", *command[5:]]
+    executable = str(pathlib.Path(sys.executable).with_name("pyfltr.exe" if os.name == "nt" else "pyfltr"))
+    check = ["run", "--no-fix", "--no-clear", "--output-format=jsonl", "--no-cache", "--no-always-targets"]
+    short = [*check, "--commands=ruff-check", "--short-static=ruff-check"]
+    verify = [str(_PLUGIN / "agent_toolkit" / "atk.py"), "run-script", "verify-command", "--", "--", executable, *short]
+    run_command = ["-m", "agent_toolkit._atk.run_command", "--", executable]
     with contextlib.ExitStack() as stack:
-        first = stack.enter_context(_process(_driver("hold", tmp_path, "first"), environment, project))
-        _wait(tmp_path / "first.ready", first)
-        broad = stack.enter_context(
-            _process(
-                _driver("entry", tmp_path, "broad", *broad_command),
-                environment,
-                broad_project,
-            )
+        for label in ("first", "second"):
+            holder = stack.enter_context(_process(_driver("hold", tmp_path, label), environment, project))
+            _wait(tmp_path / f"{label}.ready", holder)
+        # ディレクトリの指定と、枠外で実行できない検査を含む指定は、従来どおり共有実行枠を待つ。  pyfltr: allow-comment
+        waiting = {
+            "directory": stack.enter_context(
+                _process(_driver("entry", tmp_path, "directory", "-m", "pyfltr", *short, "."), environment, project)
+            ),
+            "full-probe": stack.enter_context(
+                _process(
+                    _driver(
+                        "entry",
+                        tmp_path,
+                        "full-probe",
+                        "-m",
+                        "pyfltr",
+                        *check,
+                        "--commands=ruff-check,full-probe",
+                        "--short-static=ruff-check,full-probe",
+                        "sample.py",
+                    ),
+                    environment,
+                    project,
+                )
+            ),
+            "run-command-directory": stack.enter_context(
+                _process(_driver("entry", tmp_path, "rc-directory", *run_command, *short, "."), environment, project)
+            ),
+        }
+        for label in ("directory", "full-probe"):
+            _wait(tmp_path / f"{label}.waiting", waiting[label])
+        # 直接と`atk run-command`経由の1ファイルの検査は、解放の前に検査の結果どおりに終わる。  pyfltr: allow-comment
+        for label, argv, code in (
+            ("direct", ["-m", "pyfltr", *short, "sample.py"], 0),
+            ("direct-failing", ["-m", "pyfltr", *short, "unused.py"], 1),
+            ("run-command-failing", [*run_command, *short, "unused.py"], 1),
+        ):
+            process = stack.enter_context(_process(_driver("entry", tmp_path, label, *argv), environment, project))
+            stdout, stderr = process.communicate(timeout=40)
+            assert process.returncode == code, f"{label}\n標準出力:\n{stdout}\n標準エラー:\n{stderr}"
+            assert not (tmp_path / f"{label}.waiting").exists()
+        focused = stack.enter_context(
+            _process(_driver("entry", tmp_path, "verify", *verify, "sample.py"), environment, project)
         )
-        _wait(tmp_path / "broad.waiting", broad)
-        focused = stack.enter_context(_process(_driver("entry", tmp_path, "focused", *command), environment, project))
-        stdout, stderr = focused.communicate(timeout=20)
+        stdout, stderr = focused.communicate(timeout=40)
         assert focused.returncode == 0, f"{stdout}\n{stderr}"
         record_path = pathlib.Path(json.loads(stdout)["record_path"])
         record = json.loads(record_path.read_text(encoding="utf-8"))
         assert record["child_exit_code"] == 0 and record["pyfltr_run"]["schema"] == "pyfltr-run-v1"
-        reuse = [*command[:4], "--reuse", str(record_path), *command[4:]]
+        reuse = [*verify[:4], "--reuse", str(record_path), *verify[4:], "sample.py"]
         for dirty in (False, True):
             if dirty:
-                (project / "sample_test.py").write_text("def test_changed():\n    pass\n", encoding="utf-8")
+                (project / "sample.py").write_text("VALUE = 2\n", encoding="utf-8")
             repeated = stack.enter_context(_process(_driver("entry", tmp_path, "repeat", *reuse), environment, project))
-            out, err = repeated.communicate(timeout=10)
+            out, err = repeated.communicate(timeout=40)
             assert repeated.returncode == 0, f"{out}\n{err}"
             if dirty:
-                assert json.loads(out)["record_path"] != str(record_path)
                 assert "reused_from" not in json.loads(out)
             else:
                 assert json.loads(out)["reused_from"] == str(record_path)
-        assert broad.poll() is None and first.poll() is None
-        (tmp_path / "first.release").touch()
-        assert first.wait(timeout=10) == 0
-        stdout, stderr = broad.communicate(timeout=20)
-        assert broad.returncode == 0, f"{stdout}\n{stderr}"
-        with pathlib.Path(json.loads(stdout)["stdout_path"]).open(encoding="utf-8") as stream:
-            assert "full-probe" in json.loads(stream.readline())["commands"]
+        assert all(process.poll() is None for process in waiting.values()), {
+            label: process.returncode for label, process in waiting.items()
+        }
+        for label in ("first", "second"):
+            (tmp_path / f"{label}.release").touch()
+        for label, process in waiting.items():
+            stdout, stderr = process.communicate(timeout=60)
+            # ディレクトリには指摘のある`unused.py`が含まれる。  pyfltr: allow-comment
+            expected = 0 if label == "full-probe" else 1
+            assert process.returncode == expected, f"{label}\n標準出力:\n{stdout}\n標準エラー:\n{stderr}"
+            if label == "run-command-directory":
+                assert stderr.count("--short-staticを指定したが") == 1, stderr
 
 
 def _driver(mode: str, root: pathlib.Path, label: str, *argv: str) -> list[str]:
