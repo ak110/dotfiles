@@ -35,7 +35,7 @@ process-loopは、ユーザーが望んだ要件を実装し、数時間後に�
 - レーン数を決めた時に、機械的に分からない増やさない理由を`atk wi process-loop judgment lane-reason --text '<理由>'`でprocess-loop画面に記録する。
   レーン数や理由が変われば更新し、理由が当てはまらなくなれば`judgment lane-reason --clear`で取り消す。
 - ユーザーの打ち手で判断が要るものは`atk wi process-loop judgment action --text '<打ち手>'`で記録し、解消したら`judgment action --clear`で取り消す。
-  件数・利用枠など機械的な値は画面が集計するので、定期報告のために集め直したり転記したりしない（処理量を目標と比べる時は下の節に従って読む）。
+  件数・利用枠など機械的な値は画面が集計するので、定期報告のために集め直したり転記したりしない。
 - 所有を変える操作（`atk lane`、`atk agents`の起動・送信・停止、WIの状態の変更）は`atk wi process-loop exec -- <atkの引数>`で行う。
   MCPツールでは担当を起動しない（所有がオーケストレーターの会話に付く）。
   `agents start`・`send-message`の引数は、シェルの展開を避けてクォートしたヒアドキュメントでファイルへ書き`--arguments-file`で渡す。
@@ -77,7 +77,7 @@ process-loopは、ユーザーが望んだ要件を実装し、数時間後に�
 - dotfilesの公開担当の返却を受けたら、`agent-toolkit:process-loop/references/dotfiles-publication.md`で公開単位ごとの全ホストの区分を検収する。
 - 統合と公開を終えたレーンは`atk lane delete`で片付ける。
 - 担当の中断・異常終了とオーケストレーターの交代で一次回収から漏れた資源は、`agent-toolkit:process-loop/references/resource-recovery.md`に従って回収する。
-- 担当の終了は`atk agents wait`で待たずにturnを終える（スーパーバイザーが次の伝言で送る）。
+- 担当の終了は`atk agents wait`で待たず、コマンドもバックグラウンドで実行せずにturnを終える（残る間は実行中と見なされ、伝言が届かない）。
 - 担当が待ち条件を書いた`blocked`を報告したら、受け取った時点で、その条件を観測して担当へ伝える主体（オーケストレーター）と契機を決める。
   待っても解消しない判断事項は待ちにせず、その場で決めるか事前承認型UWIにする。
 
