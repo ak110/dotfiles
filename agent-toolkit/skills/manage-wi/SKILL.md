@@ -27,7 +27,7 @@ WIを操作する担当は、実行前に状態と所有を確かめ、対象の
 | `processing`→`adopted` | `atk wi adopt` | メインエージェントが回答済みUWIを終了する時と、作業レーンがマージの完了後かコード変更を伴わない要求充足の確定後にAWIを終了する時。実装commitは`--commit`で渡し、コード差分の無い充足では`--commit`を省き、充足の根拠を処理結果に書く |
 | `processing`→`rejected` | `atk wi reject` | 計画工程で確定した全要求の不採用を、メインエージェントが確かめた後にレーンが実行する |
 | `hold`→`adopted`か`rejected` | `atk wi adopt`、`atk wi reject` | 保留中の項目の採否が確定して残作業が無い時に、採否を確定した主体が`unhold`を実行せずに直接終了する（`unhold`すると、終了の前に`atk wi process-loop`が取得し得る） |
-| `processing`→`inbox` | `atk wi return-to-inbox` | 上流リポジトリへ投入したAWIの終了を待つ項目をキューへ戻す時（draft-wiの「上流リポジトリへの投入と元項目」）、依存の保存の後、`--cooldown-days`で待たせる時 |
+| `processing`→`inbox` | `atk wi return-to-inbox` | 上流リポジトリへ投入したAWIの終了を待つ項目をキューへ戻す時（draft-wiの「上流リポジトリへの投入と元項目」）、依存の保存の後、`--cooldown-days`と`--cooldown-reason`で時刻か外部の出来事を待たせる時 |
 | `adopted`か`rejected`→`inbox` | `atk wi return-to-inbox --state=<adoptedかrejected>` | 誤って採否を確定した項目から過去の処理結果を除き、再処理のためにキューへ戻す時 |
 | `adopted`か`rejected`→`hold` | `atk wi hold --state=<adoptedかrejected>` | 誤って採否を確定した項目から過去の処理結果を除き、同じ手順で直して解除する時 |
 
