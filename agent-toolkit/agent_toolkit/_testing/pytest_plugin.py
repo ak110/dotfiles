@@ -38,7 +38,7 @@ from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._atk import managed_temp
 from agent_toolkit._atk import orchestrator as _orchestrator
 from agent_toolkit._atk.managed_temp import sweep
-from agent_toolkit._common import codex_models, payg_budget, plugin_environment, process_scan, process_tree
+from agent_toolkit._common import codex_models, payg_budget, plugin_environment, process_scan, process_tree, storage_locations
 from agent_toolkit._common import wait_schedule as _wait_schedule
 from agent_toolkit._git import command as _git_command
 from agent_toolkit._hooks import notice
@@ -46,6 +46,7 @@ from agent_toolkit._hooks import transcript_scan as _transcript_scan
 from agent_toolkit._plan import creation_times as plan_creation_times
 from agent_toolkit._testing import (
     agents_server_fixtures,
+    browser_fonts,
     cpu_accounting,
     isolation,
     pytest_cpu_budget,
@@ -208,8 +209,16 @@ def _browser_evidence_root() -> pathlib.Path:
 
 @pytest_asyncio.fixture(scope="session", loop_scope="session", name="shared_serve_browser")
 async def _shared_serve_browser() -> Any:
+    launch: dict[str, Any] = {}
+    if sys.platform.startswith("linux"):
+        # pyfltr: allow-comment 文字幅に依存する判定を手元とCIで同じにするため、固定したフォントだけで描く。
+        fonts = browser_fonts.cache_root(
+            storage_locations.user_directory("XDG_CACHE_HOME", ".cache", isolation.build_host_environ())
+        )
+        browser_fonts.ensure(fonts)
+        launch["env"] = browser_fonts.chromium_environment(fonts)
     async with playwright.async_api.async_playwright() as instance:
-        browser = await instance.chromium.launch()
+        browser = await instance.chromium.launch(**launch)
         try:
             yield browser
         finally:
