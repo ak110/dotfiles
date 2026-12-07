@@ -97,3 +97,7 @@ def test_integration_groups_join_placements_and_keep_only_included_lanes(tmp_pat
         ("/repo", "develop", ["lane-a", "lane-b"])
     ]
     assert not lane_report.integration_groups(*directories, include=lambda record: record["lane"] == "lane-a")
+    _lane(tmp_path / "legacy", "lane-a", "/repo", "develop", "integration_ready")
+    assert lane_report.integration_groups(*directories) == [("/repo", "develop", ["lane-a", "lane-b", "lane-z"])], (
+        "両方の置き場所に登録が残るレーンは1回だけ数える"
+    )

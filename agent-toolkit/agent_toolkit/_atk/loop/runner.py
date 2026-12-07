@@ -326,13 +326,17 @@ class AgentsOperations:
             root = lane_records.lanes_root()
             directories = [path for path in sorted(root.iterdir()) if path.is_dir()] if root.is_dir() else []
             callers = frozenset({self.supervisor_id})
-            # 持ち主は割当のWIのリースで決まる。スーパーバイザーがリースを持つレーンだけを数える。  # pyfltr: allow-comment
-            return lane_report.integration_groups(
-                *directories,
-                include=lambda record: (
-                    bool(lane_records.processing_wis(record)) and not lane_records.foreign_leases(record, callers)
-                ),
-            )
+
+            def owned(record: dict[str, Any]) -> bool:
+                # 持ち主は割当のWIのリースで決まる。スーパーバイザーがリースを持つレーンだけを数える。  # pyfltr: allow-comment
+                # 割当を読めない登録は、旧来の読めない登録と同じく数えない。  # pyfltr: allow-comment
+                try:
+                    return bool(lane_records.processing_wis(record)) and not lane_records.foreign_leases(record, callers)
+                except Exception as error:  # noqa: BLE001  # 割当の読み取りの失敗で伝言を止めない
+                    print(f"レーン{record.get('lane')}の割当を読めないため、集約の候補から外す: {error}", flush=True)
+                    return False
+
+            return lane_report.integration_groups(*directories, include=owned)
         except (OSError, ValueError) as error:
             print(f"統合を待つレーンを読めないため、集約の候補を伝言に添えない: {error}", flush=True)
             return []

@@ -137,6 +137,7 @@ def integration_groups(
     読めない登録と報告は除いて残りで判定する。  pyfltr: allow-comment
     """
     groups: dict[tuple[str, str], list[tuple[int, str]]] = {}
+    seen: set[str] = set()
     for directory in directories:
         latest: dict[str, tuple[int, str]] = {}
         for path in (directory / REPORTS).glob("*.json"):
@@ -155,7 +156,9 @@ def integration_groups(
             integration = record.get("integration")
             finalized = isinstance(integration, dict) and integration.get("phase") == "finalized"
             waiting = lane in latest and latest[lane][1] == "integration_ready" and not finalized
-            if waiting and (include is None or include(record)):
+            # 旧い置き場所に残った登録で同じレーンが2回現れても、最初の1回だけ数える。  # pyfltr: allow-comment
+            if waiting and lane not in seen and (include is None or include(record)):
+                seen.add(lane)
                 groups.setdefault((record["repo"], record["base_branch"]), []).append((latest[lane][0], lane))
     return [
         (repo, branch, [lane for _, lane in sorted(members)])
