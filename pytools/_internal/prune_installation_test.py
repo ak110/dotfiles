@@ -25,7 +25,8 @@ def test_active_old_environment_survives_prune(tmp_path, monkeypatch):
     result = prune_installation.run()
     assert result.failure is not None
     assert result.next_action is not None
-    assert "update-dotfiles --prune" in result.next_action
+    assert "update-dotfilesを再実行" in result.next_action
+    assert "--prune" not in result.next_action
     assert (environment / "python").read_text() == "in use"
     assert not calls
 
