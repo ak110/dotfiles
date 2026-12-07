@@ -1,0 +1,160 @@
+from __future__ import annotations
+
+import datetime
+import json
+import pathlib
+import re
+from typing import Any
+
+from agent_toolkit._atk import lane_records, lane_report
+from agent_toolkit._common import session_launchers, task_documents
+
+LANE_INPUT = "レーン識別子"
+EXEC_ROLE = "exec.subagent.md"
+_PERMIT_LINE = re.compile(r"(?:^|: ?)統合許可(?:$|[。、\s])")
+
+
+def stamp_of(value: object) -> float | None:
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return float(value) if float(value) > 0 else None
+    if isinstance(value, str) and value:
+        try:
+            parsed = datetime.datetime.fromisoformat(value)
+        except ValueError:
+            return None
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=datetime.UTC)
+        return parsed.timestamp()
+    return None
+
+
+def report_entries(record_path: pathlib.Path, lane: str) -> list[tuple[float, str, pathlib.Path]]:
+    directory = lane_report.reports_directory(record_path)
+    if not directory.is_dir():
+        return []
+    entries = []
+    for path in directory.glob(f"{lane}-*.json"):
+        parsed = lane_report.parse_report_name(path)
+        if parsed is not None and parsed[0] == lane:
+            entries.append((parsed[1] / 1_000_000_000, parsed[2], path))
+    return sorted(entries, key=lambda item: item[0])
+
+
+def _verification_runs(record: dict[str, Any]) -> list[dict[str, Any]] | None:
+    # 時刻は実行ごとに写した`record.json`の更新時刻（実行の終了後に書かれる）とする。  # pyfltr: allow-comment
+    try:
+        directory = lane_records.integration_directory(record)
+    except KeyError, TypeError:
+        return None
+    if not directory.is_dir():
+        return []
+    runs = []
+    for path in directory.glob("verification-*/*/record.json"):
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            stamp = path.stat().st_mtime
+        except OSError, UnicodeError, json.JSONDecodeError:
+            return None
+        if not isinstance(payload, dict):
+            return None
+        failed = payload.get("child_exit_code") != 0 or payload.get("timed_out") is True
+        runs.append({"at": stamp, "failed": failed})
+    return sorted(runs, key=lambda item: item["at"])
+
+
+def _review_count(entries: list[tuple[float, str, pathlib.Path]]) -> int | None:
+    records: set[str] = set()
+    for _stamp, phase, path in entries:
+        if phase != "integration_ready":
+            continue
+        try:
+            report = lane_report.read_report(path)
+        except OSError, ValueError:
+            return None
+        if report.review is not None:
+            records.add(report.review.record)
+    return len(records)
+
+
+def permit_counts(state_root: pathlib.Path, lanes: set[str]) -> dict[str, int]:
+    """agents_serverの会話の記録から、レーンごとに継続指示`統合許可`を送った回数を数える。  pyfltr: allow-comment
+
+    レーン担当（`exec.subagent.md`）の会話は、起動の入力の`レーン識別子`でレーンに結び付ける。
+    1行目が`統合許可`の継続指示と、文中で`統合許可。`と許可を伝えた追送を数える。担当の交代で会話が複数あれば合算する。
+    記録は回ごとの時刻を持たないため、回数だけを返す。会話の記録が無いレーンは結果に含めない。  pyfltr: allow-comment
+    """
+    found: dict[str, int] = {}
+    directory = session_launchers.registry_directory(state_root)
+    if not lanes or not directory.is_dir():
+        return found
+    markers = {lane: f"{LANE_INPUT}: {lane}" for lane in lanes}
+    for path in directory.glob("*.json"):
+        try:
+            text = path.read_text(encoding="utf-8")
+        except OSError, UnicodeError:
+            continue
+        candidates = [lane for lane, marker in markers.items() if marker in text]
+        if not candidates:
+            continue
+        try:
+            payload = json.loads(text)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(payload, dict):
+            continue
+        # 終了した会話は形式ごとに起動の情報を別の項目へ持つ（session_registryと同じ読み方）。  # pyfltr: allow-comment
+        info = payload.get("handoff_info", payload.get("codex_resume_info", payload.get("claude_resume_info", payload)))
+        if not isinstance(info, dict) or info.get("task_role") != EXEC_ROLE or not isinstance(info.get("prompt"), str):
+            continue
+        lane = task_documents.task_prompt_inputs(info["prompt"]).get(LANE_INPUT)
+        if lane not in candidates:
+            continue
+        followups = info.get("followup_prompts")
+        count = sum(
+            1
+            for item in (followups if isinstance(followups, list) else ())
+            if isinstance(item, str) and item.strip() and _PERMIT_LINE.search(item.strip().splitlines()[0])
+        )
+        found[lane] = found.get(lane, 0) + count
+    return found
+
+
+def collect(record: dict[str, Any], record_path: pathlib.Path, now: float, permits: dict[str, int] | None) -> dict[str, Any]:
+    lane = str(record.get("lane") or "")
+    entries = report_entries(record_path, lane)
+    stages: list[dict[str, Any]] = [{"phase": "started", "at": stamp_of(record.get("lane_started_at"))}]
+    stages.extend({"phase": phase, "at": stamp} for stamp, phase, _path in entries)
+    previous: float | None = None
+    for stage in stages:
+        at = stage["at"]
+        stage["since_previous_seconds"] = None if at is None or previous is None else max(0, int(at - previous))
+        previous = at
+    ready_times = [stamp for stamp, phase, _path in entries if phase == "integration_ready"]
+    integrated_times = [stamp for stamp, phase, _path in entries if phase == "integrated"]
+    # 統合の後に同じレーンを再利用した時は、直近の周回（最後の統合準備を含む周回）の待ちを出す。  # pyfltr: allow-comment
+    pending = [stamp for stamp in ready_times if not integrated_times or stamp > integrated_times[-1]]
+    if pending:
+        cycle_ready, cycle_end = pending[0], None
+    elif integrated_times:
+        earlier = [stamp for stamp in integrated_times[:-1] if stamp < integrated_times[-1]]
+        floor = earlier[-1] if earlier else float("-inf")
+        cycle = [stamp for stamp in ready_times if floor < stamp <= integrated_times[-1]]
+        cycle_ready, cycle_end = (cycle[0] if cycle else None), integrated_times[-1]
+    else:
+        cycle_ready, cycle_end = None, None
+    if cycle_ready is None:
+        ready_to_integrated = None
+    else:
+        ready_to_integrated = max(0, int((cycle_end if cycle_end is not None else now) - cycle_ready))
+    runs = _verification_runs(record)
+    return {
+        "stages": stages,
+        "integration_ready_count": len(ready_times),
+        "integrated_at": integrated_times[-1] if integrated_times else None,
+        "ready_to_integrated_seconds": ready_to_integrated,
+        "ready_to_integrated_running": cycle_ready is not None and cycle_end is None,
+        "integration_permits": None if permits is None else permits.get(lane),
+        "verification_runs": None if runs is None else len(runs),
+        "verification_failures": None if runs is None else [run["at"] for run in runs if run["failed"]],
+        "review_count": _review_count(entries),
+    }

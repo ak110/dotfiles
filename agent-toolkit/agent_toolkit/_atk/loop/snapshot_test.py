@@ -298,6 +298,30 @@ def test_snapshot_and_status_count_adoptions_with_one_definition(
     assert long["adopted_total"] != long["adopted_non_merge"], "マージ用AWIの除外が働く履歴で比べる"
 
 
+def test_recently_integrated_lanes_are_listed_with_timeline(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    now = 1_796_640_000
+    sup_dir = _setup_supervisor_and_lanes(tmp_path, now, monkeypatch)
+    monkeypatch.setattr(status_resources, "queue_pressure", lambda _now: None)
+    monkeypatch.setattr(status_resources, "load_pressure", lambda: None)
+    lanes_dir = lane_records.record_directory("/tmp/dotfiles/.git", "develop")
+    (lanes_dir / "reports" / f"lane-02-{(now - 600) * 1_000_000_000}-integrated.json").write_text("{}", encoding="utf-8")
+    old = json.loads((lanes_dir / "lane-02.json").read_text(encoding="utf-8"))
+    old["lane"] = "lane-05"
+    old["integration"] = {"phase": "finalized", "finalization_values": {"completed_at": "2026-12-07T00:00:00+00:00"}}
+    (lanes_dir / "lane-05.json").write_text(json.dumps(old), encoding="utf-8")
+
+    data = snapshot.collect(sup_dir, tmp_path / "missing-notes", now=now)
+
+    assert [lane["lane"] for lane in data["lanes"]] == ["lane-01"]
+    assert [lane["lane"] for lane in data["recent_integrated_lanes"]] == ["lane-02"], "3時間より前の統合は出さない"
+    recent = data["recent_integrated_lanes"][0]
+    assert recent["timeline"]["integrated_at"] == now - 600
+    text = snapshot.format_text(data)
+    assert "直近3時間に統合したレーン(1本):" in text
+    assert "起動から統合まで 1時間20分" in text
+    assert "  段階: 起動 " in text
+
+
 def test_last_wake_zero_treated_as_unknown(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     sup_dir = tmp_path / "sup"
     sup_dir.mkdir()

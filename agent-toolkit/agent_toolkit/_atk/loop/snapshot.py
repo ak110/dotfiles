@@ -8,13 +8,14 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from agent_toolkit._atk import lane_records, lane_report, status_resources
-from agent_toolkit._atk.loop import runner, state_file, supervisor_records
+from agent_toolkit._atk import lane_records, status_resources
+from agent_toolkit._atk.loop import lane_timeline, runner, state_file, supervisor_records
 from agent_toolkit._atk.serve import entry_index, process_loop_status, wi_operations
 from agent_toolkit._atk.wi import branches as wi_branches
 from agent_toolkit._atk.wi import constants as wi_constants
 from agent_toolkit._atk.wi import readiness as wi_readiness
 from agent_toolkit._atk.wi import uwi_scan as wi_uwi_scan
+from agent_toolkit._common import display_time, state_paths
 from agent_toolkit._common import private_notes as wi_private_notes
 
 
@@ -136,30 +137,12 @@ def _scan_queue(notes: pathlib.Path, now: float) -> dict[str, Any] | None:
 
 
 def _lane_reports_summary(record_path: pathlib.Path, lane_name: str, now: float) -> tuple[str | None, int | None, int]:
-    reports_dir = lane_report.reports_directory(record_path)
-    if not reports_dir.is_dir():
+    entries = lane_timeline.report_entries(record_path, lane_name)
+    if not entries:
         return None, None, 0
-    prefix = f"{lane_name}-"
-    matched: list[tuple[float, str]] = []
-    integration_ready_count = 0
-    for item in reports_dir.iterdir():
-        if not item.is_file() or not item.name.startswith(prefix) or item.suffix != ".json":
-            continue
-        stem = item.stem
-        parts = stem.removeprefix(prefix).rsplit("-", 1)
-        if len(parts) != 2:
-            continue
-        stamp_part, phase = parts
-        if not stamp_part.isdigit():
-            continue
-        stamp = int(stamp_part) / 1_000_000_000
-        matched.append((stamp, phase))
-        if phase == "integration_ready":
-            integration_ready_count += 1
-    if not matched:
-        return None, None, 0
-    latest_stamp, latest_phase = max(matched, key=lambda pair: pair[0])
-    return latest_phase, max(0, int(now - latest_stamp)), integration_ready_count
+    latest_stamp, latest_phase, _path = entries[-1]
+    ready_count = sum(phase == "integration_ready" for _stamp, phase, _path in entries)
+    return latest_phase, max(0, int(now - latest_stamp)), ready_count
 
 
 def _owned_wis(record: dict[str, Any], callers: frozenset[str]) -> list[str] | None:
@@ -175,18 +158,68 @@ def _owned_wis(record: dict[str, Any], callers: frozenset[str]) -> list[str] | N
         return None
 
 
-def _collect_lanes(supervisor_id: object, now: float) -> list[dict[str, Any]] | None:
+def _allocated_wis(record: dict[str, Any]) -> list[str] | None:
+    try:
+        return list(lane_records.allocation(dict(record))["lane_wis"])
+    except Exception:  # noqa: BLE001  # 割当を読めない登録は件数を未確認とする
+        return None
+
+
+def _integrated_at(record: dict[str, Any], record_path: pathlib.Path) -> float | None:
+    reported = [
+        stamp
+        for stamp, phase, _path in lane_timeline.report_entries(record_path, str(record.get("lane") or ""))
+        if phase == "integrated"
+    ]
+    if reported:
+        return reported[-1]
+    integration = record.get("integration")
+    values = integration.get("finalization_values") if isinstance(integration, dict) else None
+    return lane_timeline.stamp_of(values.get("completed_at")) if isinstance(values, dict) else None
+
+
+def _lane_row(
+    record: dict[str, Any], record_path: pathlib.Path, lane_wis: list[str] | None, now: float, permits: dict[str, int] | None
+) -> dict[str, Any]:
+    lane_name = str(record.get("lane") or "")
+    repo_raw = str(record.get("repo") or "")
+    latest_phase, latest_age, ready_count = _lane_reports_summary(record_path, lane_name, now)
+    return {
+        "lane": lane_name,
+        "display_lane": record.get("display_lane"),
+        "repo": pathlib.Path(repo_raw).name if repo_raw else "",
+        "base_branch": record.get("base_branch"),
+        "wi_count": len(lane_wis) if isinstance(lane_wis, list) else None,
+        "age_seconds": _age_seconds(record.get("lane_started_at"), now),
+        "latest_report_phase": latest_phase,
+        "latest_report_age_seconds": latest_age,
+        "integration_ready": latest_phase == "integration_ready",
+        "integration_ready_count": ready_count,
+        "timeline": lane_timeline.collect(record, record_path, now, permits),
+    }
+
+
+def _permit_counts(lanes: set[str]) -> dict[str, int] | None:
+    try:
+        return lane_timeline.permit_counts(state_paths.state_dir(), lanes)
+    except OSError:
+        return None
+
+
+def _collect_lanes(supervisor_id: object, now: float) -> tuple[list[dict[str, Any]] | None, list[dict[str, Any]] | None]:
+    # 統合を終えたレーンは割当のWIのリースを返していて持ち主を判定できないため、登録を全て数える。  # pyfltr: allow-comment
     if not isinstance(supervisor_id, str) or not supervisor_id:
-        return []
+        return [], []
     try:
         registrations = lane_records.list_resources()
     except OSError, ValueError:
-        return None
+        return None, None
     if registrations.get("errors"):
         # 読めない登録は持ち主を判定できず、本数を確定できないので取得不能とする。  # pyfltr: allow-comment
-        return None
+        return None, None
     callers = frozenset({supervisor_id})
-    lanes: list[dict[str, Any]] = []
+    active: list[tuple[dict[str, Any], pathlib.Path, list[str]]] = []
+    integrated: list[tuple[dict[str, Any], pathlib.Path, list[str] | None]] = []
     for row in registrations.get("records", ()):
         record = row.get("record")
         record_path_raw = row.get("record_path")
@@ -194,31 +227,22 @@ def _collect_lanes(supervisor_id: object, now: float) -> list[dict[str, Any]] | 
             continue
         if record.get("ready") is not True or lane_records.recovered(record):
             continue
-        if (lane_wis := _owned_wis(record, callers)) is None:
-            continue
+        record_path = pathlib.Path(record_path_raw)
         integration = record.get("integration")
         if isinstance(integration, dict) and integration.get("phase") == "finalized":
+            finished = _integrated_at(record, record_path)
+            if finished is not None and now - process_loop_status.WINDOW < finished <= now:
+                integrated.append((record, record_path, _allocated_wis(record)))
             continue
-        lane_name = str(record.get("lane") or "")
-        repo_raw = str(record.get("repo") or "")
-        repo_name = pathlib.Path(repo_raw).name if repo_raw else ""
-        wi_count = len(lane_wis) if isinstance(lane_wis, list) else None
-        latest_phase, latest_age, ready_count = _lane_reports_summary(pathlib.Path(record_path_raw), lane_name, now)
-        lanes.append(
-            {
-                "lane": lane_name,
-                "repo": repo_name,
-                "base_branch": record.get("base_branch"),
-                "wi_count": wi_count,
-                "age_seconds": _age_seconds(record.get("lane_started_at"), now),
-                "latest_report_phase": latest_phase,
-                "latest_report_age_seconds": latest_age,
-                "integration_ready": latest_phase == "integration_ready",
-                "integration_ready_count": ready_count,
-            }
-        )
+        if (lane_wis := _owned_wis(record, callers)) is None:
+            continue
+        active.append((record, record_path, lane_wis))
+    permits = _permit_counts({str(record.get("lane") or "") for record, _path, _wis in (*active, *integrated)})
+    lanes = [_lane_row(record, path, wis, now, permits) for record, path, wis in active]
     lanes.sort(key=lambda item: (item["age_seconds"] is None, -(item["age_seconds"] or 0), item["lane"]))
-    return lanes
+    recent = [_lane_row(record, path, wis, now, permits) for record, path, wis in integrated]
+    recent.sort(key=lambda item: (-(item["timeline"]["integrated_at"] or 0), item["lane"]))
+    return lanes, recent
 
 
 def _pending_item_timestamp(item: Mapping[str, Any]) -> float | None:
@@ -296,6 +320,7 @@ def collect(
         for label, duration in (("30m", process_loop_status.INTERVAL), ("3h", process_loop_status.WINDOW))
     }
 
+    lanes, recent_integrated = _collect_lanes(supervisor["supervisor_id"], resolved_now)
     pressure = status_resources.queue_pressure(resolved_now)
     load = status_resources.load_pressure()
     return {
@@ -304,7 +329,8 @@ def collect(
         "supervisor": supervisor,
         "windows": windows,
         "queue": queue,
-        "lanes": _collect_lanes(supervisor["supervisor_id"], resolved_now),
+        "lanes": lanes,
+        "recent_integrated_lanes": recent_integrated,
         "resources": {
             "verification_queue": (
                 None
@@ -334,6 +360,50 @@ def _fmt_age(seconds: int | None) -> str:
 
 def _fmt_count(value: int | None, unit: str) -> str:
     return "不明" if value is None else f"{value}{unit}"
+
+
+UNRECORDED = "未記録"
+_PHASE_LABELS = {"started": "起動"}
+
+
+def _fmt_clock(stamp: float | None) -> str:
+    return display_time.format_display_time(stamp, unknown=UNRECORDED)
+
+
+def _fmt_or_unrecorded(seconds: int | None) -> str:
+    return UNRECORDED if seconds is None else _fmt_duration(seconds)
+
+
+def _timeline_lines(timeline: Mapping[str, Any]) -> list[str]:
+    steps = []
+    for index, stage in enumerate(timeline["stages"]):
+        label = _PHASE_LABELS.get(stage["phase"], stage["phase"])
+        text = f"{label} {_fmt_clock(stage['at'])}"
+        if index:
+            text += f"(+{_fmt_or_unrecorded(stage['since_previous_seconds'])})"
+        steps.append(text)
+    if len(steps) == 1:
+        steps.append(f"報告 {UNRECORDED}")
+    wait = timeline["ready_to_integrated_seconds"]
+    if wait is None:
+        wait_text = f"統合準備から統合まで {UNRECORDED}（統合準備の報告なし）"
+    elif timeline["ready_to_integrated_running"]:
+        wait_text = f"統合準備から現在まで {_fmt_duration(wait)}（未統合）"
+    else:
+        wait_text = f"統合準備から統合まで {_fmt_duration(wait)}"
+    permits = timeline["integration_permits"]
+    permit_text = f"統合許可 {UNRECORDED}" if permits is None else f"統合許可 {permits}回（各回の時刻は{UNRECORDED}）"
+    runs = timeline["verification_runs"]
+    failures = timeline["verification_failures"]
+    if runs is None or failures is None:
+        verify_text = f"統合時検証 {UNRECORDED}"
+    else:
+        failure_times = "・".join(_fmt_clock(stamp) for stamp in failures)
+        verify_text = f"統合時検証 {runs}回・失敗 {len(failures)}回" + (f"（{failure_times}）" if failures else "")
+    reviews = timeline["review_count"]
+    review_text = f"実行レビュー {UNRECORDED}" if reviews is None else f"実行レビュー {reviews}回"
+    counts = f"統合準備 {timeline['integration_ready_count']}回 / {permit_text} / {verify_text} / {review_text}"
+    return [f"  段階: {' → '.join(steps)}", f"  {wait_text} / {counts}"]
 
 
 def format_text(data: Mapping[str, Any]) -> str:
@@ -402,6 +472,22 @@ def format_text(data: Mapping[str, Any]) -> str:
             age_text = _fmt_duration(lane["age_seconds"])
             head = f"- {lane['lane']} [{lane['repo']}:{lane['base_branch']}]"
             lines.append(f"{head} WI {wi_text} / 経過 {age_text} / {report_text}{waiting_tag}{retry_text}")
+            lines.extend(_timeline_lines(lane["timeline"]))
+    recent = data["recent_integrated_lanes"]
+    if recent is None:
+        lines.append("直近3時間に統合したレーン: 取得不能")
+    elif not recent:
+        lines.append("直近3時間に統合したレーン: 0本")
+    else:
+        lines.append(f"直近3時間に統合したレーン({len(recent)}本):")
+        for lane in recent:
+            wi_text = f"{lane['wi_count']}件" if lane["wi_count"] is not None else "?件"
+            timeline = lane["timeline"]
+            started, finished = timeline["stages"][0]["at"], timeline["integrated_at"]
+            total = None if started is None or finished is None else max(0, int(finished - started))
+            head = f"- {lane['lane']} [{lane['repo']}:{lane['base_branch']}]"
+            lines.append(f"{head} WI {wi_text} / 統合 {_fmt_clock(finished)} / 起動から統合まで {_fmt_or_unrecorded(total)}")
+            lines.extend(_timeline_lines(lane["timeline"]))
     return "\n".join(lines)
 
 
