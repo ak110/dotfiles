@@ -166,9 +166,9 @@ atk config repos set github.com/OWNER/REPO --github-issues
 ```
 
 process-loopのオーケストレーターは、スーパーバイザーが30分ごとに渡す期日で、`process_loop`が有効でローカルの作業ツリーがある各リポジトリのCI失敗を`atk wi check-alerts`で確かめる。
-取り込みを有効にしたGitHubのリポジトリでは`--periodic`を付けてIssue・PRも同じ照会で取り込み、それ以外は`--periodic`を付けずにCI失敗だけを確かめる。
-`--periodic`の照会はリポジトリごとに1,800秒の間隔で省略される。
-手動で`--periodic`を付けずに`atk wi check-alerts`を実行すると、CI失敗だけを確認する。
+取り込みを有効にしたGitHubのリポジトリでは、同じ実行でIssue・PRも取り込む。
+手動で`atk wi check-alerts`を実行した場合も同じで、CI失敗を確かめ、取り込みを有効にした登録ではIssue・PRも取り込む。
+CIかIssue・PRの取得に失敗すると、理由を示して終了コード1で終わる。
 `gh`はGitHubでの認証が必要で、`gh auth status --hostname github.com`で確認できる。
 非公開のリポジトリや公開を確認できないリポジトリからは取り込まない。
 

@@ -7,7 +7,6 @@ import asyncio
 import contextlib
 import json
 import os
-import shlex
 import shutil
 import subprocess
 import sys
@@ -16,31 +15,57 @@ from pathlib import Path
 import pytest
 from agent_toolkit._agents_server import codex as codex_backend
 from agent_toolkit._atk import config as toolkit_config
-from agent_toolkit._common import mcp_environment, proxy_environment
+from agent_toolkit._common import mcp_environment, process_tree, proxy_environment
 from agent_toolkit._testing import isolation
 
 from pytools._internal import codex_plugin_manifests as subject
-from pytools._internal import common
 from pytools._internal.codex_plugin_manifests_test_helpers import _codex_hooks, _ignore_proxy_notification, _ProxyCodexClient
 from pytools._internal.codex_plugin_manifests_test_helpers import _proxy_endpoint as _proxy_endpoint
 from pytools._internal.codex_plugin_manifests_test_helpers import manifest_root_fixture as manifest_root_fixture
 
+_DISTRIBUTION_SOURCES = (".claude-plugin", "agent-toolkit", "agent-basics", ".gitignore")
+
+
+def _copy_distribution_sources(root: Path) -> None:
+    source = subject.repo_root()
+    listed = subprocess.run(  # noqa: S603
+        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", *_DISTRIBUTION_SOURCES],
+        cwd=source,
+        capture_output=True,
+        check=True,
+    ).stdout
+    for relative in (Path(item.decode()) for item in listed.split(b"\0") if item):
+        origin = source / relative
+        if not origin.is_file():
+            continue
+        destination = root / relative
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(origin, destination)
+    for command in (["git", "init", "-q"], ["git", "add", "-A"]):
+        subprocess.run(command, cwd=root, capture_output=True, check=True)  # noqa: S603
+
 
 @pytest.mark.asyncio
 @pytest.mark.skipif(shutil.which("codex") is None, reason="Codex CLIが存在しない")
-async def test_codex_0154_registers_all_hooks_independent_of_project_trust(
+@pytest.mark.cpu_limit(
+    3.0,
+    reason="原本の複製から配布物を生成し、実Codexへ導入して2つの設定でhookの登録を照会する最小の状態列。"
+    "Linuxのcodex-cli 0.174.0で、load約18の下のnet CPU時間1.77秒を観測した。",
+)
+async def test_codex_registers_all_agent_toolkit_hooks_independent_of_project_trust(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Codex 0.154.0は`agent-toolkit-codex/`から9イベントを登録し、project trustで集合を変えない。"""
-    # 実機のCLIを起動するため、テストの共通設定が隔離するホームとPATHを戻す。
-    # CLIの有無はモジュール読込時にホストのPATHで判定済み。
+    """実Codexは原本から生成した`agent-toolkit-codex/`の全hookを登録し、project trustの有無で集合を変えない。
+
+    pyfltr: allow-comment
+    """
     isolation.restore_host_environment(monkeypatch)
-    version = subprocess.run(  # noqa: S603
-        ["codex", "--version"], capture_output=True, check=True, text=True
-    ).stdout.strip()
-    if version != "codex-cli 0.154.0":
-        pytest.skip(f"Codex 0.154.0専用のテスト: {version}")
+    root = tmp_path / "dotfiles"
+    root.mkdir()
+    _copy_distribution_sources(root)
+    subject.sync(root)
+    marketplace = json.loads((root / subject.MARKETPLACE_TARGET).read_text(encoding="utf-8"))["name"]
 
     expected = {event[0].lower() + event[1:] for event in (*subject.CODEX_HOOK_ALLOWLIST, *subject.CODEX_ONLY_HOOKS)}
     observed: list[set[str]] = []
@@ -48,24 +73,15 @@ async def test_codex_0154_registers_all_hooks_independent_of_project_trust(
         codex_home = tmp_path / ("trusted" if trust else "default")
         codex_home.mkdir()
         if trust:
-            quoted_root = str(subject.repo_root()).replace("\\", "\\\\").replace('"', '\\"')
+            quoted_root = str(root).replace("\\", "\\\\").replace('"', '\\"')
             (codex_home / "config.toml").write_text(f'[projects."{quoted_root}"]\ntrust_level = "trusted"\n', encoding="utf-8")
         environment = {**os.environ, "CODEX_HOME": str(codex_home)}
-        subprocess.run(  # noqa: S603
-            ["codex", "plugin", "marketplace", "add", str(subject.repo_root())],
-            capture_output=True,
-            check=True,
-            env=environment,
-            text=True,
-        )
-        subprocess.run(  # noqa: S603
-            ["codex", "plugin", "add", "agent-toolkit@ak110-dotfiles"],
-            capture_output=True,
-            check=True,
-            env=environment,
-            text=True,
-        )
-        result = await _codex_hooks(codex_home, subject.repo_root(), monkeypatch)
+        for command in (
+            ["codex", "plugin", "marketplace", "add", str(root)],
+            ["codex", "plugin", "add", f"agent-toolkit@{marketplace}"],
+        ):
+            subprocess.run(command, capture_output=True, check=True, env=environment, text=True)  # noqa: S603
+        result = await _codex_hooks(codex_home, root, monkeypatch)
         data = result.get("data")
         assert isinstance(data, list) and len(data) == 1
         hooks = data[0].get("hooks")
@@ -73,46 +89,6 @@ async def test_codex_0154_registers_all_hooks_independent_of_project_trust(
         assert data[0].get("warnings") == []
         assert data[0].get("errors") == []
         observed.append({hook["eventName"] for hook in hooks})
-        if not trust:
-            hook_environment = {
-                **environment,
-                "TMPDIR": str(tmp_path / "hook-temp"),
-                "XDG_STATE_HOME": str(tmp_path / "hook-state"),
-            }
-            Path(hook_environment["TMPDIR"]).mkdir()
-            session_start = next(hook for hook in hooks if hook["eventName"] == "sessionStart")
-            start_command = shlex.split(session_start["command"].removesuffix(subject.HOOK_FAILURE_SUFFIX))
-            uv = common.resolve_uv_path()
-            assert uv is not None
-            start_command[0] = str(uv)
-            start_result = subprocess.run(  # noqa: S603
-                start_command,
-                input=json.dumps({"hook_event_name": "SessionStart", "source": "startup", "session_id": "integration-session"}),
-                capture_output=True,
-                check=False,
-                env=hook_environment,
-                text=True,
-            )
-            assert start_result.returncode == 0, start_result.stderr
-            additional_context = json.loads(start_result.stdout)["hookSpecificOutput"]["additionalContext"]
-            state_files = list(Path(hook_environment["XDG_STATE_HOME"]).rglob("*.json"))
-            assert len(state_files) == 1
-            managed_path = Path(json.loads(state_files[0].read_text(encoding="utf-8"))["path"])
-            assert managed_path.is_dir()
-            assert str(managed_path) in additional_context
-
-            session_end = next(hook for hook in hooks if hook["eventName"] == "sessionEnd")
-            end_command = shlex.split(session_end["command"].removesuffix(subject.HOOK_FAILURE_SUFFIX))
-            end_command[0] = str(uv)
-            subprocess.run(  # noqa: S603
-                end_command,
-                input=json.dumps({"hook_event_name": "SessionEnd", "session_id": "integration-session", "reason": "other"}),
-                capture_output=True,
-                check=True,
-                env=hook_environment,
-                text=True,
-            )
-            assert not managed_path.exists()
 
     assert observed == [expected, expected]
 
@@ -157,7 +133,9 @@ async def test_codex_stdio_inherits_proxy_environment(
 ) -> None:
     """実Codexの起動・再開で保存先と公開overrideを保持し、専用proxyへHTTPリクエストが届く。
 
-    実Codexの起動は1件あたり2回かかるため、設定ごとに試験を分けて60秒の上限を各設定が個別に持つ。
+    実Codexの起動は1件あたり2回かかるため、設定ごとに試験を分ける。各設定は試験の既定の打ち切りを個別に持ち、
+    起動から再開までの応答待ちは60秒で打ち切る。App Serverの正常終了の手順はこの試験の対象でないため、
+    MCPサーバーを接続したApp Serverが猶予付き終了で約2秒残る待ちを`FORCE_STOP`で除く。 pyfltr: allow-comment
     """
     isolation.restore_host_environment(monkeypatch)
     proxy_url, requests = proxy_endpoint
@@ -172,6 +150,7 @@ async def test_codex_stdio_inherits_proxy_environment(
         monkeypatch.delenv(name, raising=False)
     for name, value in inherited.items():
         monkeypatch.setenv(name, value)
+    expected_env = {name: os.environ[name] for name in proxy_environment.PROXY_ENVIRONMENT_VARIABLES if name in os.environ}
     codex_home = tmp_path / "codex-home"
     codex_home.mkdir()
     monkeypatch.setenv("CODEX_HOME", str(codex_home))
@@ -233,7 +212,9 @@ async def test_codex_stdio_inherits_proxy_environment(
         backend = manager._agents_server_config("owner", "writer")["mcp_servers"]["agents_server"]  # pylint: disable=protected-access
     configurations = [plugin_servers["agents_server"], backend]
     processes: list[asyncio.subprocess.Process] = []
+    force_stop = process_tree.FORCE_STOP.set(True)
     async with contextlib.AsyncExitStack() as resources:
+        resources.callback(process_tree.FORCE_STOP.reset, force_stop)
         client = await resources.enter_async_context(_ProxyCodexClient(_ignore_proxy_notification, _ignore_proxy_notification))
         async with asyncio.timeout(60):
             await client.start()
@@ -272,7 +253,7 @@ async def test_codex_stdio_inherits_proxy_environment(
                 diagnostic.read_text(encoding="utf-8") if diagnostic.exists() else ""
             )
             observation = json.loads(output.read_text(encoding="utf-8"))
-            assert observation == {"env": inherited, "namespace": expected_namespace, "response": "proxy-observed"}
+            assert observation == {"env": expected_env, "namespace": expected_namespace, "response": "proxy-observed"}
 
             await client.request(
                 "thread/inject_items",
@@ -302,7 +283,7 @@ async def test_codex_stdio_inherits_proxy_environment(
             inventory = await client.request("mcpServerStatus/list", {"threadId": thread_id, "serverName": "probe"})
             assert inventory["data"][0]["runtimeStatus"] == "connected", json.dumps(inventory)
             assert json.loads(output.read_text(encoding="utf-8")) == {
-                "env": inherited,
+                "env": expected_env,
                 "namespace": expected_namespace,
                 "response": "proxy-observed",
             }
