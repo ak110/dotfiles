@@ -39,7 +39,7 @@ CI失敗のAWIは原因に合う担当（CI修正）へ、取り込んだIssue�
 急ぎ（`priority: urgent`）の新着はスーパーバイザーが期日を待たずに`urgent-`の行で渡すので、この期日では拾い残しだけを確かめる。
 
 着手する候補が無かった時に限り、CIと同じ対象のうちGitHubのリポジトリで`atk review-audit pending --repo <owner>/<repo>`を実行し、出力をファイルへ保存する。
-1件以上か取得に失敗したリポジトリは選定へ回し、`agent-toolkit:process-wi/references/review-audit.md`「オーケストレーターの手順」の`pending取得結果`へこの保存先（取得失敗なら`なし`）を渡して監査担当を起動する。
+1件以上か取得に失敗したリポジトリは選定へ回し、`agent-toolkit:process-wi/SKILL.md`「オーケストレーターの手順」の`pending取得結果`へこの保存先（取得失敗なら`なし`）を渡して監査担当を起動する。
 同じturnの選定では同じリポジトリの`pending`を取り直さない。
 
 ## 公開待ちと放置されたレーン（`publication`）

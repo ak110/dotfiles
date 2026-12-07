@@ -32,7 +32,7 @@ atk run-script session-review-evidence -- --claude-session-id '<対象session ID
 元のtranscriptの絶対パスが分かる場合は、`--claude-session-id`の指定を`--transcript '<transcriptの絶対パス>'`へ置き換えられる。
 引数の定義と記録が見つからない場合の診断は`atk run-script session-review-evidence -- --help`で確認する。
 
-## agent-toolkit/skills/report-to-user/references/usage-limit.md：継続・交代・待機の判定：2026年12月6日
+## agent-toolkit/skills/report-to-user/SKILL.md：継続・交代・待機の判定：2026年12月6日
 
 - 観測日: 2026年12月6日。
 - 観測したバージョン: agents_server（agent-toolkit 2.347.0.11892と2.347.0.11896）、codex-cli 0.174.0、委譲先は`chores_fast`で起動された`codex`の`gpt-6-luna`（effort `low`）。

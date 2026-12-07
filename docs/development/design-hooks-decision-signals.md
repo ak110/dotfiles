@@ -28,7 +28,7 @@ NFKC正規化・空白の除去・`casefold`の後の一致を同じ対象とし
 
 ## 遮断を選んだ理由と費用
 
-`PreToolUse`の警告はツールの結果と一緒に届き、質問の表示や編集の後になるため、害の前に働く遮断を選んだ（`agent-basics:agent-document-standards/references/claude-hooks-block-warn.md`「遮断と警告の選択」）。
+`PreToolUse`の警告はツールの結果と一緒に届き、質問の表示や編集の後になるため、害の前に働く遮断を選んだ（`agent-basics:agent-document-standards/SKILL.md`「遮断と警告の選択」）。
 どちらも担当自身が登録した信号との矛盾であり、ユーザーが読んで指摘できる文面の誤りではない（[concepts-hooks.md](concepts-hooks.md)）。
 誤って止める費用は、質問1回の組み直しか編集1回の待ちで、拒否文が当たった登録、他の箇所は進められること、解消の操作（回答の記録、事実の更新、登録の取り下げ）を示す。
 登録を誤った時の取り下げも同じCLIで行えるため、拒否から回復できない状態は作らない。

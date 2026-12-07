@@ -365,7 +365,7 @@ ASSEMBLY: dict[str, str] = {
     "TRUNCATED_OUTPUT_BODY": "観測した元の出力量は{tokens}トークン。{truncated_output_guidance}",
     "COMPLETION_GUIDANCE_BODY": "完了で終える場合は、`agent-toolkit:report-to-user/SKILL.md`「工程」に従い、未保存のWI原稿を先"
     "に保存し（工程3）、作業契約の要求ごとの結果を確かめ、完遂事項に`- 未処理の是正:`の行が残っていれば先に終えてください（工程"
-    "5）。完了報告は`agent-toolkit:report-to-user/references/report-formats.md`「作業完了報告のフォーマット」で書き、送る前に"
+    "5）。完了報告は`agent-toolkit:report-to-user/SKILL.md`「作業完了報告のフォーマット」で書き、送る前に"
     '`send_to_user_preflight`で前提を確かめ、`send_to_user`の`kind: "completion"`で送って送達の成功を確かめてから、最後のツー'
     "ル呼び出しとして`atk agents-exit-session --after-completion`を実行してください（工程7）。{subject}",
     "COMPLETION_GUIDANCE_SHORT_BODY": "完了で終える場合は、先の案内どおり未処理の是正を終えてから「作業完了報告のフォーマッ"
