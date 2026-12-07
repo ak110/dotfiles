@@ -262,7 +262,7 @@ async def test_weekly_pace_guard_is_shown_only_while_it_stops_new_claude_work(
 
 
 async def _wait_usage_loaded(page: playwright.async_api.Page) -> None:
-    """表示後の取り直しによる描き直しが終わるまで待つ。描き直しは開いた折りたたみを閉じる。  pyfltr: allow-comment"""
+    """表示後の取り直しによる描き直しが終わるまで待つ。  pyfltr: allow-comment"""
     await playwright.async_api.expect(page.locator("#usage-refresh")).to_have_attribute("aria-busy", "false", timeout=15_000)
 
 
@@ -282,6 +282,35 @@ async def _open_account_settings(section: playwright.async_api.Locator) -> playw
     for key in await group.locator("details.settings-row").evaluate_all("rows => rows.map(row => row.dataset.setting)"):
         await _open_account_setting(section, key)
     return group
+
+
+async def test_account_setting_opened_before_toggle_stays_open_through_redraw(
+    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """開いた直後で`toggle`がまだ届かない間に描き直しても、利用者が開いた設定の折りたたみは閉じない。  pyfltr: allow-comment
+
+    `toggle`は開閉より後にタスクとして届くため、表示直後の取り直しと重なると記録前に作り直されて閉じていた。
+    時間の前後に頼らないよう、`toggle`をwindowの捕捉段階で止めて「まだ届いていない」状態を作る。
+    """
+    _observe_local(time.time())
+    _serve_local_only(monkeypatch)
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    await page.goto(screen_harness.base_url + "/usage")
+    await _wait_usage_loaded(page)
+    section = page.locator("#usage-content .metric-section").filter(has_text="Claude（browser-test）")
+    wait = _account_row(section, "claude_usage_limit_wait")
+    await expect(wait).not_to_have_attribute("open", "")
+    await page.evaluate("window.addEventListener('toggle', event => event.stopImmediatePropagation(), true)")
+    await wait.locator("summary").click()
+    await expect(wait).to_have_attribute("open", "")
+    await wait.evaluate("node => { node.dataset.beforeRedraw = '1'; }")
+    await page.locator("#usage-refresh").click()
+    redrawn = section.locator(
+        '.account-settings details.settings-row[data-setting="claude_usage_limit_wait"]:not([data-before-redraw])'
+    )
+    await expect(redrawn).to_have_count(1, timeout=15_000)
+    await expect(redrawn).to_have_attribute("open", "")
 
 
 async def test_account_settings_are_edited_in_the_account_section_and_saved_to_the_shared_table(

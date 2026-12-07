@@ -229,6 +229,7 @@ function renderAccountSettings(section, engine, suffix, members, stopped) {
     const busy = write?.pending === true;
     const block = element("details", "", "settings-row");
     block.dataset.setting = item.key;
+    block.dataset.openKey = id;
     block.open = accountOpen.get(id) ?? (stopped && GUARD_KEYS.has(item.key));
     block.addEventListener("toggle", () => accountOpen.set(id, block.open));
     const summary = element("summary");
@@ -348,6 +349,10 @@ function latestReportFetch(members) {
 
 function render(payload, reportFailure = lastReportFailure) {
   lastReportFailure = reportFailure;
+  // pyfltr: allow-comment 開閉の直後に届くtoggleより先に描き直しても利用者が開いた状態を失わないよう、作り直す前の画面の開閉を写す。
+  for (const block of view.querySelectorAll("details[data-open-key]")) {
+    accountOpen.set(block.dataset.openKey, block.open);
+  }
   const now = Date.now() / 1000;
   const url = {
     claude: "https://claude.ai/settings/usage?from=cc_cli_limit_message",
