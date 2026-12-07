@@ -14,7 +14,7 @@ import pytest
 from agent_toolkit._atk import config as toolkit_config
 from agent_toolkit._common import mcp_environment, plugin_environment
 
-from pytools._internal import claude_plugin_references
+from pytools._internal import claude_plugin_references, local_plugin_release
 from pytools._internal import codex_plugin_manifests as subject
 from pytools._internal.codex_plugin_manifests_test_helpers import _CODEX_HOOK_PREFIX, _basics_plugin_data, _plugin_data
 from pytools._internal.codex_plugin_manifests_test_helpers import _proxy_endpoint as _proxy_endpoint
@@ -244,8 +244,8 @@ def test_rolled_back_release_is_kept_after_interrupted_switches(manifest_root: P
         else:
             marker.write_text(content, encoding="utf-8")
         with monkeypatch.context() as patch:
-            patch.setattr(subject.time, "time", lambda: rolled_back)
-            patch.setattr(subject, "_record_retirement", _interrupt)
+            patch.setattr(local_plugin_release.time, "time", lambda: rolled_back)
+            patch.setattr(local_plugin_release, "_record_retirement", _interrupt)
             with pytest.raises(OSError, match="中断"):
                 subject.sync(manifest_root, for_install=True)
         assert (_release(manifest_root) == first) == (content is None)
@@ -276,7 +276,7 @@ def _scan_only(monkeypatch: pytest.MonkeyPatch, pids: set[int]) -> None:
 
 
 def _publish_at(root: Path, monkeypatch: pytest.MonkeyPatch, moment: float) -> Path:
-    monkeypatch.setattr(subject.time, "time", lambda: moment)
+    monkeypatch.setattr(local_plugin_release.time, "time", lambda: moment)
     subject.sync(root, for_install=True)
     return _release(root)
 

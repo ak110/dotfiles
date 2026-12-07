@@ -55,7 +55,7 @@
    この指定は取得済みの追跡先が同じOIDの場合だけ、cleanな作業ツリーを固定OIDへfast-forwardして反映する。
    作業ツリーのHEADが公開OIDより先行している時（process-loopのホストのpush前の統合）はHEADを戻さず、pluginの配布物だけを公開OIDのGitオブジェクトから作って反映する。
    設定とrulesは作業ツリーから写す。
-   この時の`atk serve versions`は、`atk serve`を「公開OIDを含む」として一致と同じに扱う。
+   この時の`atk serve versions`は`atk serve`を「公開OIDを含む」として一致と同じに扱う。
    pullはしない。
    コマンドがこの指定をまだ持たないホストでは、追跡先と公開OIDの一致、clean、fast-forward可能、他の更新が稼働していないことを確認してから、`git merge --ff-only <検収済み公開OID>` で更新コマンド自体を先に導入する。
    その後に同じOIDを指定して実行する。

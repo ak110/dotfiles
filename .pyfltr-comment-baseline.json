@@ -9765,25 +9765,27 @@
     "委譲復元中の新入力や中断を、復旧前の実行状態で上書きしない。 時機の網羅はIPCを代用して行う。公開起動からの実プロセス境界はcodex_launcher_test.pyが担う。": 1,
     "復旧RPC待機中のユーザー操作と、続行判定の照合を検証する。": 1
   },
-  "pytools/_internal/codex_plugin_manifests.py": {
+  "pytools/_internal/codex_hook_projection.py": {
     "Codex 0.147.0が発火するhookイベント。handlerを持たないイベントは生成しない。": 1,
-    "Codex plugin rootをcwdとして解決できるMCP設定へ投影する。": 1,
     "CodexのSessionEndは同期実行のため上限が短い。投影時に明示して超過を避ける。": 1,
     "Codexへ射影するhandlerと、ホスト差に合わせた上書き値。 `matcher`が`None`の場合は`agent-toolkit/hooks/hooks.json`のmatcherをそのまま引き継ぐ。 Claude向けの空matcher（全ツール対象）をそのまま配布すると、 入力契約を確認していないCodexのツールでもhandlerが起動するため、 ツール名を限定する場合は明示する。 Codexは上限を指定しない場合、およそ2,500トークンを超える`additionalContext`を退避する。 条文全文を渡す射影は`additional_context_limit=0`で無効化する。この指定は、 handlerの出力量が条文ファイルで固定され、`rules_context_test.py`の上限検査で 拘束される場合に限る。": 1,
     "InterruptはCodexだけが生成するイベントで、Claude向け原本へ登録しない。": 1,
+    "`hooks.json`のmatcher groupへ上書き値を適用した射影結果を返す。": 1,
+    "hookの起動自体の失敗（uvやPythonの起動失敗、スクリプト不在）は終了コード2で終わることがあり、": 1,
+    "local用はWindowsのCodexが使うシェルを確かめられないため、末尾の変換を付けない。": 1,
+    "ホストはPreToolUse・UserPromptSubmit・Stopの終了コード2を遮断として扱う。起動の失敗で全操作が": 1,
+    "止まらないよう、非0を非遮断のhookエラー（終了コード1）へ変換する。hook.pyは判定をJSONで返し、": 1,
+    "終了コード2を使わないため判定結果は変わらない。": 1
+  },
+  "pytools/_internal/codex_plugin_manifests.py": {
+    "Codex plugin rootをcwdとして解決できるMCP設定へ投影する。": 1,
     "`.mcp.json`全体のschemaを先に検証する。Codex向けへ射影しないClaude専用serverも": 1,
     "`agent-toolkit-codex/`で同期を要するパスを返す。": 1,
     "`agent-toolkit-codex/`について、相対パスと不一致の種類を返す。": 1,
     "`agent-toolkit-codex/`へ通常ファイルとして投影する内容とmodeを返す。": 1,
     "`agent-toolkit-codex/`を期待集合へ同期する。": 1,
-    "`hooks.json`のmatcher groupへ上書き値を適用した射影結果を返す。": 1,
-    "hookの起動自体の失敗（uvやPythonの起動失敗、スクリプト不在）は終了コード2で終わることがあり、": 1,
-    "local用はWindowsのCodexが使うシェルを確かめられないため、末尾の変換を付けない。": 1,
-    "ホストはPreToolUse・UserPromptSubmit・Stopの終了コード2を遮断として扱う。起動の失敗で全操作が": 1,
     "不正な定義を残したままにしないため、allowlist適用前に検査する。": 1,
-    "止まらないよう、非0を非遮断のhookエラー（終了コード1）へ変換する。hook.pyは判定をJSONで返し、": 1,
     "派生JSONを同期し、差分があった場合は`True`を返す。": 1,
-    "終了コード2を使わないため判定結果は変わらない。": 1,
     "通常の派生JSONで同期を要するパスを返す。": 1
   },
   "pytools/_internal/codex_plugin_manifests_projection_test.py": {

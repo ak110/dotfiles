@@ -101,7 +101,7 @@ atk wi process-loop run（スーパーバイザー、前景の常駐プロセス
    公開中の配布物へそろえると、未検証のコードへ切り替わる機会はupdate-dotfilesの実行時だけになる。
    スーパーバイザーが`ensure_service`で起動するagents_serverの導入元も、スーパーバイザーのrootなので同じ配布物になる。
    ローカル導入用marketplaceが無いか`source`を読めない時と、`atk wi process-loop run --launched-code`で起動した時は、起動したコードのまま動き、そのコードの世代（`generation`）が変わったら同じrootで起動し直す。
-   置き換えた配布物は、起動引数で旧版を指すプロセスが残る間はupdate-dotfilesが回収しない（`pytools/_internal/codex_plugin_manifests.py`）。
+   置き換えた配布物は、起動引数で旧版を指すプロセスが残る間はupdate-dotfilesが回収しない（`pytools/_internal/local_plugin_release.py`）。
    POSIXでは起動し直し先をuvを経由しない起動器（Python本体で直接起動する`scripts/launch.py`）にし、同じPIDのまま新しい世代の依存環境のPythonへ置き換わる。
    通常のランチャー（`scripts/atk`）は`uv run`を親として残すため、これを使うと起動し直しのたびにuvが入れ子で増える。
    systemdのサービスでもMain PID（最初の起動のuv）とその子のスーパーバイザーのPIDは変わらない。
