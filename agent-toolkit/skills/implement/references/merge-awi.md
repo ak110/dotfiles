@@ -43,13 +43,18 @@
      中止時の削除（`agent-toolkit:implement/SKILL.md`「中止と後始末」）と同じ条件である。
      同名のローカルブランチがあれば`git branch -D`で削除する。
 
-process-loopのレーン:
+## process-loopのレーン
 
+- オーケストレーターは、処理可能なマージ用AWI（`source`によらず`merge_branch`を持つAWI）を、同じ取り込み先（リポジトリと統合先の系統）ごとに選定の時点の全件で1つの統合レーンへまとめ、系統の違う項目は系統ごとに別の統合レーンにする。
+  進行中のレーン（前の統合レーンを含む）と変更範囲が重なる項目と、統合レーンの起動の後に届いた項目は今の統合候補に入れず、見送りとして記録せずに、そのレーンの統合が終わった時か次の選定の時に次の統合レーンへまとめる。
+- 取り込みの競合・検証の失敗・タイムアウトは統合レーンの担当が直して統合まで進め、直せない時だけオーケストレーターが担当の交代か修正の担当で扱う。
+  ユーザーの判断かprocess-loopの権限外の修正が要る項目だけを外して残りを進め、統合後に`adopt`が拒否された項目（リースの不一致など）も取り込み直さずに、見直す主体と契機をWIへ残して見届ける。
 - レーン担当は、割り当てられた全ての`merge_branch`を順にレーンのブランチ上の1つの統合候補へmergeし（祖先なら`git merge --ff-only`、分岐していれば`git merge --no-edit`と手順3の画面差分の照合）、競合はその場で解消する。
   手順2の入力確認はブランチごとに行い、正式な検証（手順4）は統合候補のHEADに対して行う。
   このmergeはレーンのブランチだけを変え、統合先は変えない。
 - 計画の報告を省き、候補の先端を`head`として`atk lane report`の`integration_ready`で報告する。
   `review`にはAWIに記録された実行レビューの結果（分岐からのmergeで競合を解消した時は、その差分の実行レビューも）、`verification`には各ブランチの`verify-merge`の結果と手順4の検証を書く。
-- 統合先への適用は、オーケストレーターの`統合許可`に添えた承認HEADを`atk lane integrate`の`--reviewed-head`に渡して行うだけで、統合候補に含めた全てのWIをmanifestの`wis`へ載せ、それぞれの終了コマンドに`atk wi adopt`を置く。
-  統合先では手作業のmergeとpushをしない（`agent-toolkit:delegate/roles/exec.subagent.md`「process-loopのオーケストレーターが起動したレーン」）。
+- 統合先への適用は、オーケストレーターの`統合許可`に添えた承認HEADを`atk lane integrate`の`--reviewed-head`に渡して行うだけとする。
+  統合候補に含めた全てのWIをmanifestの`wis`へ載せ、終了コマンドの`atk wi adopt`は手順5で採用を延期するAWI（延期adoptへ渡す）を除いて置く。
+  統合先では手作業のmergeとpushをしない（`agent-toolkit:delegate/roles/exec.subagent.md`「レーンの相の報告」）。
 - push、CIの検収、リモート作業ブランチの削除は、手順5のとおり公開担当が行う。

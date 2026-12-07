@@ -38,11 +38,14 @@ CI失敗のAWIは原因に合う担当（CI修正）へ、取り込んだIssue�
 `atk wi list`で、前回の再判定より後に増えた着手可能なAWI、回答が付いたUWI、期限を過ぎた冷却・延期の候補を確かめ、本スキル「選定」の基準で着手するか見送るかを決める。
 急ぎ（`priority: urgent`）の新着はスーパーバイザーが期日を待たずに`urgent-`の行で渡すので、この期日では拾い残しだけを確かめる。
 
-着手する候補が無かった時に限り、CIと同じ対象のうちGitHubのリポジトリで`atk review-audit pending --repo <owner>/<repo>`を実行し、出力をファイルへ保存する。
-1件以上か取得に失敗したリポジトリは選定へ回し、`agent-toolkit:process-wi/references/review-audit.md`「オーケストレーターの手順」の`pending取得結果`へこの保存先（取得失敗なら`なし`）を渡して監査担当を起動する。
-同じturnの選定では同じリポジトリの`pending`を取り直さない。
+続けて`atk wi process-loop exec -- status`で、取り込み先ごとのレーン数・通常のレーンのWI件数・未割当の件数と指摘を読む。
+指摘`lane_underfilled`か`lane_capacity_idle`が出ていれば、待っている関連するWIを既存レーンへ合流させるか、まとめたレーンを起動するかを決める。
+件数の基本と合流の条件は`agent-toolkit:process-wi/references/orchestration.md`「レーン分けと配分」に従う。
+
+着手する候補が無かった時に限り、CIと同じ対象のうちGitHubのリポジトリで`agent-toolkit:process-wi/references/review-audit.md`「オーケストレーターの手順」を行う。
 
 ## 公開待ちと放置されたレーン（`publication`）
 
 全所有分のレーン（`atk wi process-loop exec -- lane delete --list`）と各リポジトリのGitの事実から、統合済みで未公開の変更と、担当が終わったまま片付いていないレーンを確かめる。
-公開待ちは本スキル「レーンの進め方」の公開の時機に照らして公開担当を起動するか待つかを決め、放置されたレーンは`agent-toolkit:process-loop/references/resource-recovery.md`で片付ける。
+公開待ちは`agent-toolkit:process-wi/references/publishing.md`「公開の時機と単位（オーケストレーターの判断基準）」に照らして公開担当を起動するか待つかを決める。
+放置されたレーンは`agent-toolkit:process-loop/references/resource-recovery.md`で片付ける。
