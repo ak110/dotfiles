@@ -796,6 +796,22 @@ def resolve_catalog(
     return candidates
 
 
+def resolve_available_catalog(
+    candidates: list[tuple[str, str, str]],
+) -> tuple[list[tuple[str, str, str]], dict[tuple[str, str, str], str]]:
+    """候補中のCodex系列名を解決し、解決できない候補だけを外して残りと外した理由を返す。  pyfltr: allow-comment"""
+    if not codex_models.needs_catalog(candidates):
+        return candidates, {}
+    catalog: list[dict[str, Any]] = []
+    catalog_error = None
+    try:
+        catalog = codex_models.list_models()
+    except ValueError as error:
+        catalog_error = str(error)
+    resolved, excluded = codex_models.resolve_available(candidates, catalog, catalog_error=catalog_error)
+    return [candidate for _original, candidate in resolved], excluded
+
+
 def resolve_model_candidates(model_type: str, *, catalog: list[dict[str, Any]] | None = None) -> list[tuple[str, str, str]]:
     """Codex系列名を実行時の完全IDへ解決して工程別の候補を返す。"""
     return resolve_catalog(parse_unresolved_model_candidates(model_type), catalog=catalog)

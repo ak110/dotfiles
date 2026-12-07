@@ -30,17 +30,20 @@ _MARKER = ".agent-toolkit-plugin-root.json"
 # pyfltr: allow-comment `.orphaned_at`（Claude Code）と`.dotfiles-retired-holders.json`（dotfilesのcache回収）は
 # pyfltr: allow-comment 保持済みの配布物へ後から置く標識。コード世代の指紋へ含めると既存会話が隔離される。
 # pyfltr: allow-comment post_apply_cache.pyの`_IGNORED`はpytools側で、agent_toolkitを読み込まず対象も違うため共有しない。
-_EXCLUDED = {
-    ".orphaned_at",
-    ".dotfiles-retired-holders.json",
-    ".venv",
-    "__pycache__",
-    ".git",
-    ".pytest_cache",
-    ".ruff_cache",
-    "node_modules",
-    plugin_environment.LAUNCH_UV_CACHE,
-}
+CONTENT_EXCLUDED = frozenset(
+    {
+        ".orphaned_at",
+        ".dotfiles-retired-holders.json",
+        ".venv",
+        "__pycache__",
+        ".git",
+        ".pytest_cache",
+        ".ruff_cache",
+        "node_modules",
+        plugin_environment.LAUNCH_UV_CACHE,
+    }
+)
+"""内容の指紋に数えない名前。保持配布物の複製も同じ名前を写さず、複製の内容を指紋と一致させる。  pyfltr: allow-comment"""
 
 
 def normal_namespace(caller: runtime_environment.CallerContext) -> pathlib.Path:
@@ -140,7 +143,7 @@ class _Distribution:
 def _entries(folder: pathlib.Path) -> tuple[str, ...]:
     with os.scandir(folder) as entries:
         return tuple(
-            sorted(f"{'d' if entry.is_dir() else 'f'}:{entry.name}" for entry in entries if entry.name not in _EXCLUDED)
+            sorted(f"{'d' if entry.is_dir() else 'f'}:{entry.name}" for entry in entries if entry.name not in CONTENT_EXCLUDED)
         )
 
 
@@ -242,10 +245,10 @@ def _read_distribution(root: pathlib.Path) -> _Distribution:
             for entry in entries:
                 path = folder / entry.name
                 if entry.is_dir():
-                    if entry.name not in _EXCLUDED:
+                    if entry.name not in CONTENT_EXCLUDED:
                         folders.append(path)
                         names.append(f"d:{entry.name}")
-                elif entry.name not in _EXCLUDED:
+                elif entry.name not in CONTENT_EXCLUDED:
                     files.append(path)
                     names.append(f"f:{entry.name}")
         directories[folder] = _Directory(_stamp(info), tuple(sorted(names)))

@@ -275,19 +275,12 @@ class ManagerStartLifecycle(manager_mode_start.ManagerModeStart):  # pylint: dis
             except (AppServerError, SessionInitializationTimeoutError, codex_models.CatalogResponseError) as error:
                 catalog_error = str(error)
                 catalog = []
-            resolved = []
-            for candidate in candidates:
-                if catalog_error is not None and codex_models.requires_catalog(candidate):
-                    unsupported[candidate] = catalog_error
-                    continue
-                try:
-                    resolved_candidate = codex_models.resolve_candidate(candidate, catalog)
-                    if candidate == preferred:
-                        preferred = resolved_candidate
-                    resolved.append(resolved_candidate)
-                except codex_models.CatalogResolutionError as error:
-                    unsupported[candidate] = str(error)
-            candidates = [candidate for candidate in resolved if candidate not in unsupported]
+            resolved, excluded = codex_models.resolve_available(candidates, catalog, catalog_error=catalog_error)
+            unsupported.update(excluded)
+            for original, resolved_candidate in resolved:
+                if original == preferred:
+                    preferred = resolved_candidate
+            candidates = [candidate for _original, candidate in resolved if candidate not in unsupported]
         if not candidates:
             raise NoResolvedCandidates(unsupported)
         assert preferred is not None
