@@ -312,6 +312,11 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
                 launch_kind=launch_kind,
                 excluded_candidates=excluded_candidates,
             )
+        recorded = {
+            candidate: excluded[candidate]
+            for candidate in candidates
+            if candidate in excluded and candidate_exclusions.quota_exclusion(candidate[0], excluded[candidate])
+        }
         unavailable_response: dict[str, Any] | None = None
         unavailable_session: SessionState | None = None
         excluded_session_ids: dict[ModelCandidate, str] = {}
@@ -328,13 +333,15 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
             passes = [("all", candidates)]
         else:
             payg_candidates = await run_file_operation(_payg_pass_candidates, candidates, model_type)
-            passes = [("exclude", [candidate for candidate in candidates if candidate not in excluded])]
+            passes = [("exclude", [candidate for candidate in candidates if candidate not in recorded])]
+            passes.append(("recorded", [candidate for candidate in candidates if candidate in recorded]))
             if payg_candidates:
                 passes.append(("only", payg_candidates))
         if last_candidate in candidates:
             others = [(mode, [candidate for candidate in batch if candidate != last_candidate]) for mode, batch in passes]
             fallback = [(mode, [candidate for candidate in batch if candidate == last_candidate]) for mode, batch in passes]
-            passes = [(mode, batch) for mode, batch in others + fallback if batch]
+            passes = others + fallback
+        passes = [(mode, batch) for mode, batch in passes if batch]
         permanent_excluded: set[ModelCandidate] = set()
         unavailable_candidate: ModelCandidate | None = None
 
@@ -355,8 +362,14 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
             unavailable_response, unavailable_session, unavailable_candidate = None, None, None
 
         for pass_index, (payg_mode, pass_candidates) in enumerate(passes):
-            pass_excluded = set(permanent_excluded) if payg_mode == "only" else set(excluded)
-            with _config_resolution.payg_mode_scope(payg_mode):
+            if payg_mode == "only":
+                pass_excluded = set(permanent_excluded)
+            elif payg_mode == "recorded":
+                # 記録だけを理由に外した候補を戻す。この要求の中で別の理由で外した候補は試さない。 pyfltr: allow-comment
+                pass_excluded = {item for item in excluded if recorded.get(item) != excluded[item]} | permanent_excluded
+            else:
+                pass_excluded = set(excluded)
+            with _config_resolution.payg_mode_scope("exclude" if payg_mode == "recorded" else payg_mode):
                 for candidate_index, candidate in enumerate(pass_candidates):
                     if candidate == last_candidate and uncertain_start:
                         continue
