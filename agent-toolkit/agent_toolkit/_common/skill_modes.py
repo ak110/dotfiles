@@ -27,6 +27,20 @@ PROCESS_WI = "agent-toolkit:process-wi"
 """
 
 
+WI_SUBMIT = "agent-toolkit:wi-submit"
+"""独立WI投入（`atk wi submit`）の起動単位の名前。  pyfltr: allow-comment
+
+`atk run-skill`の位置引数、起動入力の`skill`、確認UWIの`scope`、ロックとログの名前に入る。同名のスキルは無い。
+"""
+
+_WI_SUBMIT_SCOPES = frozenset({WI_SUBMIT, "agent-toolkit:wi-standards"})
+"""独立WI投入の起動単位の新旧の名前。旧名は改名前に保存した実行記録を`--resume`した実行が使う。  pyfltr: allow-comment"""
+
+
+def is_wi_submit(scope: str) -> bool:
+    return scope in _WI_SUBMIT_SCOPES
+
+
 PROCESS_WI_LAUNCH_MARKER = f"スキル`agent-toolkit:{ENTRY_SKILL}`を作業`process-wi"
 """子セッションの目的文のうち、作業`process-wi`の起動を表す部分。セッション記録から起動を判別する側も使う。"""
 
