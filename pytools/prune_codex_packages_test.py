@@ -12,7 +12,7 @@ import pytest
 from pytools import prune_codex_packages as cli
 from pytools._internal import codex_processes, prune_codex_packages
 
-pytestmark = pytest.mark.windows
+pytestmark = [pytest.mark.windows, pytest.mark.usefixtures("own_process_tree")]
 
 _TARGET = "x86_64-unknown-linux-musl"
 

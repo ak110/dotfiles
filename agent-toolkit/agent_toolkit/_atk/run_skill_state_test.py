@@ -15,6 +15,8 @@ from agent_toolkit._common import session_activity, session_review
 from agent_toolkit._testing import git_repository, session_evidence_support
 from agent_toolkit._testing.run_skill_support import _engine_env, _Env, _records, _run
 
+pytestmark = pytest.mark.usefixtures("own_process_tree")
+
 __all__ = ["_engine_env"]
 
 _OLD = time.time() - run_skill.LOG_RETENTION_SECONDS - 3600

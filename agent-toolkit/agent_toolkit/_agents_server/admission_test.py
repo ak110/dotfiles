@@ -24,6 +24,7 @@ def _write_status(
     host: str | None,
     sessions: dict[str, str],
     actions: dict[str, str] | None = None,
+    model_types: dict[str, str] | None = None,
 ) -> pathlib.Path:
     directory = state_root / "agents-server" / root
     directory.mkdir(parents=True, exist_ok=True)
@@ -41,6 +42,7 @@ def _write_status(
                         "status": status,
                         "updated_at": now,
                         "last_action": (actions or {}).get(session_id, ""),
+                        "model_type": (model_types or {}).get(session_id),
                     }
                     for session_id, status in sessions.items()
                 ],
@@ -341,3 +343,32 @@ def test_requester_is_not_counted_while_waiting_and_counts_again_after_admission
     assert admission.observe(tmp_path).working == 2
     _record_wait(tmp_path, "root", "w1")
     assert admission.observe(tmp_path).working == 1  # 親が待機へ入ると上限内へ戻る
+
+
+def test_orchestrator_is_neither_counted_nor_queued_at_full_limit(tmp_path: pathlib.Path) -> None:
+    """上限が埋まり先行の待ちがあっても、オーケストレーターは待たずに許可され、作業中にも数えない。pyfltr: allow-comment"""
+    limit = admission.Limit(1, "test")
+    _write_status(
+        tmp_path,
+        "root",
+        "w",
+        None,
+        {"worker": "running", "orchestrator": "running"},
+        model_types={"orchestrator": "orchestrate"},
+    )
+    observed = admission.observe(tmp_path)
+    assert observed.working == 1 and observed.working_sessions == ("worker",)
+
+    async def scenario() -> None:
+        sleep = lambda _s: asyncio.sleep(0.01)  # noqa: E731
+        queued = asyncio.create_task(admission.acquire(None, limit=limit, state_root=tmp_path, sleep=sleep))
+        await _until(lambda: admission.observe(tmp_path).waiting == 1)
+        ticket = await asyncio.wait_for(
+            admission.acquire(None, limit=limit, state_root=tmp_path, sleep=sleep, model_type="orchestrate"), timeout=1
+        )
+        assert ticket.path is None and ticket.response_fields() == {}
+        assert admission.observe(tmp_path).waiting == 1 and not queued.done()
+        _write_status(tmp_path, "root", "w", None, {"worker": "completed"})
+        (await asyncio.wait_for(queued, timeout=10)).release()
+
+    asyncio.run(scenario())

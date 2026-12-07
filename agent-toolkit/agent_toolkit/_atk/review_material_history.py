@@ -9,7 +9,7 @@ import subprocess
 
 from agent_toolkit._atk.managed_temp.creation import create_output_temp
 from agent_toolkit._atk.managed_temp.errors import ManagedTempError
-from agent_toolkit._common import fixture_commit_scope, next_action
+from agent_toolkit._common import next_action
 from agent_toolkit._git import command as git_command
 
 _REPOSITORY_ENV = (
@@ -21,6 +21,7 @@ _REPOSITORY_ENV = (
     "GIT_ALTERNATE_OBJECT_DIRECTORIES",
     "GIT_NAMESPACE",
 )
+_REPOSITORY_NAME = "review-history"
 _GIT_IDENTITY = ("-c", "user.name=review-eval", "-c", "user.email=review-eval@example.invalid", "-c", "commit.gpgsign=false")
 
 
@@ -41,15 +42,14 @@ def materialize(base_diff: pathlib.Path, change_diff: pathlib.Path) -> MaterialH
     base_patch = _patch_path(base_diff)
     change_patch = _patch_path(change_diff)
     environment = dict(os.environ)
-    environment.pop(fixture_commit_scope.SCOPE_ENV, None)
     if overrides := [name for name in _REPOSITORY_ENV if name in environment]:
         raise ValueError(f"Gitの実体を指定する環境変数が設定されている: {', '.join(overrides)}")
 
     try:
-        root = create_output_temp(fixture_commit_scope.REVIEW_HISTORY).resolve(strict=True)
+        root = create_output_temp(_REPOSITORY_NAME).resolve(strict=True)
     except ManagedTempError as error:
         raise RuntimeError(str(error)) from error
-    repo = root / fixture_commit_scope.REVIEW_HISTORY
+    repo = root / _REPOSITORY_NAME
     repo.mkdir()
 
     def git(*args: str) -> str:
@@ -68,31 +68,23 @@ def materialize(base_diff: pathlib.Path, change_diff: pathlib.Path) -> MaterialH
         git("commit", "-q", "-m", message)
         return git("rev-parse", "HEAD")
 
-    session_id = fixture_commit_scope.session(environment)
-    if session_id:
-        fixture_commit_scope.start(root, session_id, workspace=fixture_commit_scope.REVIEW_HISTORY)
-        environment[fixture_commit_scope.SCOPE_ENV] = str(root)
-    try:
-        git("init", "-q")
-        git_dir = repo / ".git"
-        locations = git(
-            "rev-parse",
-            "--path-format=absolute",
-            "--show-toplevel",
-            "--absolute-git-dir",
-            "--git-common-dir",
-            "--git-path",
-            "objects",
-        ).splitlines()
-        expected = [repo, git_dir, git_dir, git_dir / "objects"]
-        if list(map(pathlib.Path, locations)) != expected or any(path.resolve(strict=True) != path for path in expected):
-            raise ValueError(f"Gitの実体がレビュー素材の専用リポジトリではない: {repo}")
+    git("init", "-q")
+    git_dir = repo / ".git"
+    locations = git(
+        "rev-parse",
+        "--path-format=absolute",
+        "--show-toplevel",
+        "--absolute-git-dir",
+        "--git-common-dir",
+        "--git-path",
+        "objects",
+    ).splitlines()
+    expected = [repo, git_dir, git_dir, git_dir / "objects"]
+    if list(map(pathlib.Path, locations)) != expected or any(path.resolve(strict=True) != path for path in expected):
+        raise ValueError(f"Gitの実体がレビュー素材の専用リポジトリではない: {repo}")
 
-        base = commit_patch(base_patch, "変更前")
-        head = commit_patch(change_patch, "変更後")
-    finally:
-        if session_id:
-            fixture_commit_scope.end(root)
+    base = commit_patch(base_patch, "変更前")
+    head = commit_patch(change_patch, "変更後")
     return MaterialHistory(repo=repo, base=base, head=head)
 
 
@@ -104,7 +96,7 @@ def main() -> int:
     try:
         result = materialize(args.base_diff, args.change_diff)
     except (OSError, RuntimeError, ValueError) as error:
-        next_action.report(
+        next_action.report_failure(
             str(error),
             next_action=(
                 "差分ファイルの絶対パスと診断を確認してください。原因を直したら "

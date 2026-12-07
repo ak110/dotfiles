@@ -8,7 +8,7 @@
 メインが`atk run-script session-review-evidence`の`--detail`で照会する。
 
 本スクリプトはデータ取得を目的とし、合否を判定しないため、
-`agent-basics:coding-standards/references/check-script-design.md`が定める「成功時無出力」規定は適用せず、
+`agent-basics:coding-standards/SKILL.md`「機械チェックスクリプト」が定める「成功時無出力」規定は適用せず、
 引数誤用と準備項目を取得できない実行前エラーを終了コード2とする区分だけを踏襲する。
 """
 
@@ -211,12 +211,13 @@ _MISSING_NEXT_ACTIONS = {
 
 
 def _missing(item: str, detail: str | None = None) -> int:
-    print(f"不足: {item}", file=sys.stderr)
-    if detail:
-        print(detail, file=sys.stderr)
-
-    if detail is None or _next_action.NEXT_ACTION_PREFIX not in detail:
-        print(_next_action.next_action_line(_MISSING_NEXT_ACTIONS[item]), file=sys.stderr)
+    summary = f"不足: {item}"
+    reason = f"{summary}\n{detail}" if detail else summary
+    if detail and _next_action.NEXT_ACTION_PREFIX in detail:
+        print(reason, file=sys.stderr)
+        _next_action.record_failure(summary, next_action="保存先の詳細にある次の操作を確認する")
+    else:
+        _next_action.report_failure(reason, preview_reason=summary, next_action=_MISSING_NEXT_ACTIONS[item])
     return 2
 
 

@@ -798,7 +798,6 @@ def _host_state(home: pathlib.Path, cache: pathlib.Path) -> set[str]:
 def _isolate_environment(home: pathlib.Path, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("USERPROFILE", str(home))
-    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
     monkeypatch.delenv("CODEX_HOME", raising=False)
 
     monkeypatch.setenv("PATH", "")

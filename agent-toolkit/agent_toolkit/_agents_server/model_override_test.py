@@ -31,7 +31,7 @@ async def test_configured_review_candidate_can_be_selected_without_override(monk
     async with _manager_with_fake("claude") as (manager, backend):
         monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
         if route == "task":
-            role = "reader-fit-review"
+            role = "external-write-review"
             inputs.update(subagent_md_path=role, extra_params=_observed_input_params(f"{role}.subagent.md", tmp_path))
         else:
             inputs.update(mode="delegate", prompt="レビューする")
@@ -52,6 +52,28 @@ async def test_configured_review_candidate_can_be_selected_without_override(monk
         assert isinstance(accepted, CallToolResult) and accepted.structured_content is not None
         assert manager.sessions[accepted.structured_content["session_id"]].model_override_record is None
         assert backend.start_calls[-1][:2] == ("haiku", "medium")
+
+
+@pytest.mark.asyncio
+async def test_reader_fit_review_accepts_review_candidate_without_override(monkeypatch, tmp_path):
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REVIEW_MODEL", "claude:opus/high,claude:sonnet[1m]/medium")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REVIEW_FAST_MODEL", "claude:haiku/medium")
+    role = "reader-fit-review"
+    inputs: dict[str, object] = {
+        "cwd": str(tmp_path),
+        "subagent_md_path": role,
+        "extra_params": _observed_input_params(f"{role}.subagent.md", tmp_path),
+    }
+    async with _manager_with_fake("claude") as (manager, backend):
+        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        with pytest.raises(ToolError, match="候補外の起動"):
+            await mcp_tools.mcp.call_tool("start", {**inputs, "model_type": "claude:haiku/medium"})
+        await mcp_tools.mcp.call_tool("start", inputs)
+        assert backend.start_calls[-1][:2] == ("opus", "high")
+        accepted = await mcp_tools.mcp.call_tool("start", {**inputs, "model_type": "claude:sonnet[1m]/medium"})
+        assert isinstance(accepted, CallToolResult) and accepted.structured_content is not None
+        assert manager.sessions[accepted.structured_content["session_id"]].model_override_record is None
+        assert backend.start_calls[-1][:2] == ("sonnet[1m]", "medium")
 
 
 @pytest.mark.asyncio

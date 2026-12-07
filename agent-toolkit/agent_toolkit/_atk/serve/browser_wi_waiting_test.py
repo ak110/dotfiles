@@ -1,7 +1,6 @@
 import asyncio
 import json
 import pathlib
-from urllib.parse import parse_qs, urlsplit
 
 import playwright.async_api
 import pytest
@@ -32,43 +31,29 @@ def _question(root: pathlib.Path, filename: str, *, important: bool = False, rep
     return path
 
 
-@pytest.mark.parametrize("clear", [True, False])
+@pytest.mark.parametrize("named", [True, False])
 @pytest.mark.asyncio(loop_scope="session")
-async def test_waiting_candidates_use_latest_short_names(
-    browser_harness: _BrowserHarness, monkeypatch: pytest.MonkeyPatch, clear: bool
+async def test_waiting_view_has_no_repository_select_and_shows_short_names(
+    browser_harness: _BrowserHarness, monkeypatch: pytest.MonkeyPatch, named: bool
 ) -> None:
     page = browser_harness.page
     filename = "20200101-010000-001.md"
     tail = "unique-long-repo"
     repo = f"github.com/example/{tail}"
     _question(browser_harness.root, filename, repo=tail)
+    wi_entry_files.entry_path(browser_harness.root, "question.md").unlink()
     key = config_settings.config_env_name("repositories")
-    named = json.dumps({repo: {"edit": "awi", "short_name": "明示名"}})
-    unnamed = json.dumps({repo: {"edit": "awi"}})
-    monkeypatch.setenv(key, named if clear else unnamed)
+    settings = {"edit": "awi", "short_name": "明示名"} if named else {"edit": "awi"}
+    monkeypatch.setenv(key, json.dumps({repo: settings}))
     await page.goto(browser_harness.base_url + "/")
     expect = playwright.async_api.expect
-    await expect(page.locator(f'#target-filter option[value="{repo}"]')).to_have_text("明示名" if clear else tail)
-    snapshots = []
-
-    async def change_during_read(route: playwright.async_api.Route) -> None:
-        status = parse_qs(urlsplit(route.request.url).query)["status"][0]
-        response = await route.fetch()
-        snapshots.append((status, (await response.json()).get("repo_names", {}).get(repo)))
-        if status == "all":
-            monkeypatch.setenv(key, unnamed if clear else named)
-        await route.fulfill(response=response)
-
-    await page.route("**/api/repos?status=*", change_during_read)
+    await _open_filters(page)
+    await page.locator("#target-filter").select_option(repo)
     await page.get_by_role("radio", name="判断待ち", exact=True).check()
-    text = tail if clear else "明示名"
-    target = page.locator("#waiting-target-filter")
-    await expect(target.locator(f'option[value="{repo}"]')).to_have_text(text)
-    assert snapshots[:2] == [("all", "明示名" if clear else None), ("active", None if clear else "明示名")]
-    await target.select_option(repo)
+    text = "明示名" if named else tail
     await expect(page.locator(f'.entry-row:has([data-key="{filename}"]) .target-repo-cell')).to_have_text(text)
-    await expect(page.locator("#wi-effective-conditions")).to_contain_text(f"対象リポジトリ: {text}")
-    await expect(target).to_have_value(repo)
+    await expect(page.locator("#screen-wi select:visible")).to_have_count(0)
+    await expect(page.locator("#wi-effective-conditions")).not_to_contain_text("対象リポジトリ")
     await expect(page.locator("#wi-state-counts")).to_be_hidden()
     copy = page.get_by_role("button", name="フィルターに一致する全ページをコピー")
     await expect(copy).to_have_text("全ページをコピー")
@@ -88,6 +73,7 @@ async def test_waiting_candidates_use_latest_short_names(
 @pytest.mark.asyncio(loop_scope="session")
 async def test_waiting_keyboard_save_skip_page_boundary_and_last_item(browser_harness: _BrowserHarness) -> None:
     harness = browser_harness
+    wi_entry_files.entry_path(harness.root, "question.md").unlink()
     names = [f"20200101-000000-{index:03d}.md" for index in range(301)]
     for index, name in enumerate(names):
         _question(harness.root, name, repo="a" if index % 2 == 0 else "b")
@@ -117,12 +103,8 @@ async def test_waiting_keyboard_save_skip_page_boundary_and_last_item(browser_ha
     await playwright.async_api.expect(page.locator("#detail-filename")).to_have_text(names[299])
     await page.get_by_role("button", name="保存せず次へ", exact=True).click()
     await playwright.async_api.expect(page.locator("#detail-filename")).to_have_text(names[300])
-    await playwright.async_api.expect(page.locator("#waiting-progress")).to_contain_text("302 / 303")
+    await playwright.async_api.expect(page.locator("#waiting-progress")).to_contain_text("302 / 302")
 
-    await page.keyboard.press("Escape")
-    await page.get_by_label("判断待ちの対象リポジトリ", exact=True).select_option("github.com/example/b")
-    await playwright.async_api.expect(page.locator(".entry-select")).to_have_count(151)
-    await page.locator(".entry-select").last.click()
     await page.get_by_role("button", name="保存せず次へ", exact=True).focus()
     await page.keyboard.press("Enter")
     await playwright.async_api.expect(page.locator("#detail-dialog")).not_to_be_visible()
@@ -179,12 +161,12 @@ async def test_waiting_edit_answered_question_saves_and_advances(browser_harness
 @pytest.mark.asyncio(loop_scope="session")
 async def test_waiting_reopened_after_save_accepts_new_edit(browser_harness: _BrowserHarness, advance_fails: bool) -> None:
     harness = browser_harness
+    wi_entry_files.entry_path(harness.root, "question.md").unlink()
     uwi = _question(harness.root, "20200101-000000-001.md")
     page = harness.page
     expect = playwright.async_api.expect
     await page.goto(harness.base_url + "/")
     await page.get_by_role("radio", name="判断待ち", exact=True).check()
-    await page.get_by_label("判断待ちの対象リポジトリ", exact=True).select_option("github.com/example/a")
     row = page.locator(f'.entry-select[data-key="{uwi.name}"]')
     await row.click()
     answer = page.locator("#answer-input")
@@ -434,6 +416,7 @@ async def test_waiting_lost_response_preserves_external_conflict(
 )
 async def test_waiting_save_response_lost_then_watch_advances(browser_harness: _BrowserHarness, observation: str) -> None:
     harness = browser_harness
+    wi_entry_files.entry_path(harness.root, "question.md").unlink()
     repo = "reference-focus-test"
     first = _question(harness.root, "20200101-010000-001.md", important=True, repo=repo)
     second = (
@@ -448,7 +431,6 @@ async def test_waiting_save_response_lost_then_watch_advances(browser_harness: _
     page = harness.page
     await page.goto(harness.base_url + "/")
     await page.get_by_role("radio", name="判断待ち", exact=True).check()
-    await page.locator("#waiting-target-filter").select_option(f"github.com/example/{repo}")
     await page.locator(f'.entry-select[data-key="{first.name}"]').click()
     await playwright.async_api.expect(page.locator("#connection-status")).to_have_attribute("data-connected", "true")
     await page.get_by_role("button", name="はい", exact=True).click()

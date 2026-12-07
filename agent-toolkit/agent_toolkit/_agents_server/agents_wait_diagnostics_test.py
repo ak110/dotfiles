@@ -9,7 +9,7 @@ import pytest
 from agent_toolkit import atk
 from agent_toolkit._agents_server import agents_wait, logging_config, shared_roots, state, status_file, wait_targets
 from agent_toolkit._agents_server import manager as server_manager
-from agent_toolkit._common import session_registry, state_paths
+from agent_toolkit._common import session_registry
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX
 from agent_toolkit._testing.agents_server_support import FakeBackend, _install_backend, exited_process_identity
 from agent_toolkit._testing.agents_wait_support import _STOPPED_SERVER
@@ -52,7 +52,6 @@ def test_wait_absent_reports_interrupted_diagnostics(
 async def test_wait_returns_stopped_interruption_diagnostics(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     monkeypatch.setattr(logging_config, "_CURRENT_INSTANCE", None)
     instance = logging_config.start_server_instance(environment={}, state_root=tmp_path)
     monkeypatch.setattr(session_registry, "_OWNER_SERVER_INSTANCE", instance.instance_id)

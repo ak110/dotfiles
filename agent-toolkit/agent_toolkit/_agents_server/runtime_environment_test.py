@@ -7,7 +7,7 @@ import pathlib
 import pytest
 
 from agent_toolkit._agents_server import child_environment
-from agent_toolkit._common import runtime_environment
+from agent_toolkit._common import runtime_environment, storage_locations
 
 
 @pytest.mark.asyncio
@@ -22,7 +22,7 @@ async def test_parallel_callers_keep_environment_in_tasks_and_workers(
         await gate.wait()
         env = await asyncio.to_thread(child_environment.inherited)
         assert "LEGACY_AUTH_MARKER" not in env
-        return env["CALLER_MARKER"], env["HTTP_PROXY"], runtime_environment.home()
+        return env["CALLER_MARKER"], env["HTTP_PROXY"], storage_locations.home()
 
     tasks = []
     for name in ("first", "second"):

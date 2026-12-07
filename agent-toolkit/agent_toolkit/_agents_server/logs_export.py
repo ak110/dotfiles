@@ -11,7 +11,7 @@ import typing
 from agent_toolkit._agents_server import logs_markdown, record_paths
 from agent_toolkit._atk import session_record_format
 from agent_toolkit._common import host_homes
-from agent_toolkit._common.next_action import recover_from_failure, report
+from agent_toolkit._common.next_action import recover_from_failure, report, report_failure
 
 MISSING_RECORD_NEXT_ACTION = "`atk agents list --include-terminated`でsession_idを確かめてから再実行してください"
 UNREADABLE_RECORD_NEXT_ACTION = "記録ファイルの権限を確かめてから再実行してください"
@@ -47,7 +47,7 @@ def export_logs(
     if session_id is not None:
         selected = record_paths.find_session_record(session_id)
         if selected is None:
-            report(f"sessionの記録が見つかりません: {session_id}", next_action=MISSING_RECORD_NEXT_ACTION)
+            report_failure(f"sessionの記録が見つかりません: {session_id}", next_action=MISSING_RECORD_NEXT_ACTION)
             return 2
         targets = [_target(selected.engine, selected.paths[0], session_id)]
     else:
@@ -55,7 +55,7 @@ def export_logs(
         if latest is not None:
             targets = targets[:latest]
     if not targets:
-        report(
+        report_failure(
             "対象のsession記録が見つかりません",
             next_action="`--project-dir`の作業ディレクトリを確かめるか、`--all`で全プロジェクトの記録を対象にする",
         )
@@ -67,14 +67,16 @@ def export_logs(
             output_dir.mkdir(parents=True, exist_ok=True)
             destinations = _destinations(output_dir, targets)
         except (OSError, FileExistsError) as error:
-            report(f"出力先を準備できません: {error}", next_action=_OUTPUT_DIR_NEXT_ACTION)
+            report_failure(f"出力先を準備できません: {error}", next_action=_OUTPUT_DIR_NEXT_ACTION)
             return 2
 
     for index, target in enumerate(targets):
         try:
             records, broken = session_record_format.parse_records(target.path.read_text(encoding="utf-8", errors="replace"))
         except OSError as error:
-            report(f"sessionの記録を読めません: {target.session_id}: {error}", next_action=UNREADABLE_RECORD_NEXT_ACTION)
+            report_failure(
+                f"sessionの記録を読めません: {target.session_id}: {error}", next_action=UNREADABLE_RECORD_NEXT_ACTION
+            )
             return 2
         if broken:
             report(f"解析できない行: {broken}: {target.path}", next_action=BROKEN_LINES_NEXT_ACTION)
@@ -100,7 +102,7 @@ def export_logs(
                 with destination.open("x", encoding="utf-8") as stream:
                     stream.write(rendered)
             except OSError as error:
-                report(f"出力ファイルを書けません: {destination}: {error}", next_action=_OUTPUT_DIR_NEXT_ACTION)
+                report_failure(f"出力ファイルを書けません: {destination}: {error}", next_action=_OUTPUT_DIR_NEXT_ACTION)
                 return 2
             print(f"出力: {destination}")
     return 0

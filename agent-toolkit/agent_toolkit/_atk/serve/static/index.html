@@ -50,15 +50,10 @@
           <label><input id="wi-mode-waiting" type="radio" name="wi-display-mode" value="waiting">判断待ち</label>
         </fieldset>
         <div class="wi-query-input">
-          <div id="waiting-filters" hidden>
-            <label class="visually-hidden" for="waiting-target-filter">判断待ちの対象リポジトリ</label>
-            <select id="waiting-target-filter"><option value="">全リポジトリ</option></select>
-          </div>
           <search class="wi-query-search">
             <label for="search-input" class="visually-hidden">ワークアイテムを検索</label>
             <svg class="app-icon" aria-hidden="true"><use href="#icon-search"></use></svg>
             <input id="search-input" type="search" placeholder="ワークアイテムを検索" title="本文・ファイル名・リポジトリ・sourceを検索">
-            <span id="wi-search-inactive" class="secondary-text" hidden>検索語はこの一覧には適用していません。</span>
           </search>
         </div>
         <div id="wi-filter-options" hidden>
@@ -115,10 +110,10 @@
             </div>
             <div class="filter-field">
               <label for="source-filter">source</label>
-              <select id="source-filter">
-                <option value="">すべて</option>
-                <option value="unset">未設定</option>
-                <option value="set">設定あり</option>
+              <select id="source-filter" title="human: sourceが無い項目（画面から作った項目など）、agent: sourceがある項目（エージェントが起票した項目）、implement・add-awi-by-user: その投入元の項目">
+                <option value="all">all</option>
+                <option value="human">human</option>
+                <option value="agent">agent</option>
                 <option value="implement">implement</option>
                 <option value="add-awi-by-user">add-awi-by-user</option>
               </select>
@@ -584,6 +579,7 @@
         <section class="monitor-overview" aria-label="利用枠の操作">
           <div class="monitor-list-heading" data-update-status-anchor>
             <div class="monitor-toolbar">
+              <nav id="usage-official-links" class="usage-official-links" aria-label="公式の利用状況" hidden></nav>
               <button id="usage-refresh" class="button-secondary" type="button">再取得</button>
             </div>
           </div>
@@ -602,6 +598,7 @@
           <h3 id="usage-payg-heading" class="section-heading">従量課金</h3>
           <p id="usage-payg-week" class="secondary-text"></p>
           <p id="usage-payg-budget-status" class="secondary-text" role="status"></p>
+          <p id="usage-payg-remote-host-status" class="secondary-text" role="status"></p>
           <div class="metric-columns">
             <section class="metric-section" data-payg-engine="claude" aria-labelledby="usage-payg-claude">
               <header class="metric-provider">
@@ -610,6 +607,7 @@
               </header>
               <p class="secondary-text payg-save-status" role="status"></p>
               <div class="payg-host-rows"></div>
+              <div class="payg-remote-statuses"></div>
             </section>
             <section class="metric-section" data-payg-engine="codex" aria-labelledby="usage-payg-codex">
               <header class="metric-provider">
@@ -618,10 +616,9 @@
               </header>
               <p class="secondary-text payg-save-status" role="status"></p>
               <div class="payg-host-rows"></div>
+              <div class="payg-remote-statuses"></div>
             </section>
           </div>
-          <p id="usage-payg-remote-host-status" class="secondary-text" role="status"></p>
-          <div id="usage-payg-remote-hosts"></div>
         </section>
         <dialog id="usage-payg-dialog" class="dialog-shell" aria-labelledby="usage-payg-dialog-heading">
           <form id="usage-payg-form" class="dialog-frame">

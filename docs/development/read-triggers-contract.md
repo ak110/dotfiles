@@ -2,7 +2,7 @@
 
 エージェント向け文書の読込表と、委譲先の起動の本文へ資料の全文を入れる配送の契約をまとめる。
 読込表を書く人と、配送を実装する人が使う資料であり、エージェントが作業中に読む規範からは外している。
-読込表の書き方の基準は`agent-basics/skills/agent-document-standards/references/agent-documents-basics.md`「読込表」にある。
+読込表の書き方の基準は`agent-basics/skills/agent-document-standards/SKILL.md`「読込表」にある。
 読込表を解析して資料を案内し、資料の受信を追跡したhookは2026年11月20日に撤去した（理由と再導入の条件は削除前の撤去台帳`docs/development/removed-mechanisms-hooks.md`にある）。
 
 ## 読込表
@@ -33,7 +33,7 @@ hookと`agents_server`は読込表を解析せず、条件の判定と資料の�
   参照は`<plugin名>:<スキル名>/<相対パス>.md`の形とする。
   `when`は宣言済みの入力名と文字列の値の組であり、起動の入力が全ての組と一致する時だけ資料を入れる。
   解析は`agent-toolkit/agent_toolkit/_common/task_documents.py`の`parse_startup_documents`が行い、形式の誤りは起動前に拒否する。
-- 読込表の読み方は列名から分かるため、`agent-basics:writing-standards/references/read-method.md`は一律に入れない。
+- 読込表の読み方は列名から分かるため、`agent-basics:writing-standards/SKILL.md`は一律に入れない。
 - 全体作業契約は作業中に変わる記録なので、`kind="work-contract-reference"`に絶対パスと本文のSHA-256だけを載せ、着手前に原本を読む操作を案内する（`launch_requests.whole_contract_reference`）。
 - 委譲先の入口・役割文書・役割の起動時資料は、スキルの起動と同様に担当が最初に従う指示として本文を渡す。
   ユーザーの規範は、常時読込を行わないホストでも同じように使えるよう、引き続き本文を渡す。

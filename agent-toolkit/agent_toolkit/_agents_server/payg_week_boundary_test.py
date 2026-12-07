@@ -8,7 +8,7 @@ import quart
 from agent_toolkit._agents_server import manager_start
 from agent_toolkit._atk import claude_connection, codex_connection, config, config_resolution, config_usage, usage_refresh
 from agent_toolkit._atk.serve import usage_routes
-from agent_toolkit._common import payg_budget, session_cost, session_registry, state_paths, usage_observation
+from agent_toolkit._common import payg_budget, session_cost, session_registry, state_paths
 from agent_toolkit._testing.config_support import _isolate_platformdirs, _isolate_serve_environment_fixture, _main
 
 __all__ = ["_isolate_platformdirs", "_isolate_serve_environment_fixture"]
@@ -57,8 +57,6 @@ def _weekly_payg_entries(engine, monday):
 async def test_payg_week_boundary_corrects_accounting_and_permission(
     tmp_path, monkeypatch, capsys, engine, already_running, budget, remaining, allowed, first
 ) -> None:
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path / "usage")
-    monkeypatch.setattr(usage_observation, "state_dir", lambda: tmp_path / "usage")
     monkeypatch.setattr(config_usage.time, "time", lambda: 100.0)
     monkeypatch.setattr(usage_refresh, "ensure_fresh", lambda **_kwargs: None)
     monday = datetime.datetime(2026, 11, 30, 0, 0, tzinfo=payg_budget.JST)

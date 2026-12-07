@@ -17,6 +17,7 @@ from agent_toolkit._atk.serve import wi_operations as _wi_operations
 from agent_toolkit._atk.wi import attachments
 from agent_toolkit._atk.wi import batch as awi_batch
 from agent_toolkit._atk.wi import constants as wi_constants
+from agent_toolkit._atk.wi import filters as wi_filters
 
 logger = logging.getLogger(__name__)
 
@@ -28,9 +29,6 @@ _ANSWERED_FILTERS = {"all", "yes", "no"}
 
 _PLAN_FILTERS = {"all", "normal", "plan"}
 """`plan`は、廃止した計画ファイル付きの型で保存された項目を見分ける読取互換の表示区分である。"""
-
-
-_SOURCE_KIND_FILTERS = {"set", "unset", "human", "agent"}
 
 
 _PERIOD_FILTERS = {"all", *_wi_operations.PERIOD_WEEKS}
@@ -143,17 +141,11 @@ def _validate_entry_filters(filters: dict[str, str]) -> None:
     if filters.get("period", "all") not in _PERIOD_FILTERS:
         raise _wi_operations.WebApiInputError("periodが不正です")
     _entry_page(filters)
-    if "source_empty" in filters and filters["source_empty"] != "true":
-        raise _wi_operations.WebApiInputError("source_emptyはtrueで指定してください")
-    if "source" in filters and "source_empty" in filters:
-        raise _wi_operations.WebApiInputError("sourceとsource_emptyは同時に指定できません")
-    if "source_kind" in filters and filters["source_kind"] not in _SOURCE_KIND_FILTERS:
-        raise _wi_operations.WebApiInputError("source_kindが不正です")
-    if "source_kind" in filters and ("source" in filters or "source_empty" in filters):
-        raise _wi_operations.WebApiInputError("source_kindとsource/source_emptyは同時に指定できません")
     for name in ("target_repo", "target_branch", "source", "q"):
         if name in filters and not filters[name].strip():
             raise _wi_operations.WebApiInputError(f"{name}は空でない文字列で指定してください")
+    if filters.get("source", "").startswith("!") and filters["source"][1:] in wi_filters.SOURCE_CATEGORIES:
+        raise _wi_operations.WebApiInputError("sourceのall・human・agentは否定できません")
 
 
 def _register_query_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) -> None:
@@ -203,8 +195,6 @@ def _register_query_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) -> 
             "target_repo",
             "target_branch",
             "source",
-            "source_empty",
-            "source_kind",
             "q",
         }
         unknown = set(quart.request.args) - allowed
@@ -212,8 +202,6 @@ def _register_query_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) -> 
             raise _wi_operations.WebApiInputError(f"未知のqueryです: {', '.join(sorted(unknown))}")
         filters = dict(quart.request.args.items())
         _validate_entry_filters(filters)
-        if filters.get("source_kind") in {"human", "agent"}:
-            filters["source_kind"] = "unset" if filters["source_kind"] == "human" else "set"
         result, warnings = await workers.run(ops.entries_with_warnings, filters)
         requested_page = _entry_page(filters)
         if requested_page is not None:

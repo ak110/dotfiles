@@ -9,9 +9,9 @@ agent-basicsへ取り込んだ第三者素材の原典、改変内容と許諾�
 - 原典: [pbakaus/impeccable](https://github.com/pbakaus/impeccable/tree/5e745ace7e151feb2a93d360d0281fe39448b857)（確認commit `5e745ace7e151feb2a93d360d0281fe39448b857`）。
 - 取り込んだ資料: `skill/reference/critique.md`、`skill/reference/craft-floor.md`、`skill/reference/operate.md`。
 - 取り込み先:
-  - `skills/review-standards/references/reviewer-usability.md`。
-  - `skills/ui-ux-standards/references/ui-ux.md`、`skills/ui-ux-standards/references/ui-ux-topics.md`。
-  - `skills/ui-ux-standards/references/ui-ux-web-rules.md`。
+  - `skills/review-standards/references/reviewer-usability.md`と同じスキルの`SKILL.md`。
+  - `skills/ui-ux-standards/references/ui-ux.md`と同じスキルの`SKILL.md`、`skills/ui-ux-standards/references/ui-ux-topics.md`と同じスキルの`SKILL.md`。
+  - `skills/ui-ux-standards/references/ui-ux-web-rules.md`と同じスキルの`SKILL.md`。
 - 改変: 日本語へ翻訳し、判断基準として要約・再構成して条件や説明を加えた。
 - 許諾: [Apache License 2.0](https://github.com/pbakaus/impeccable/blob/5e745ace7e151feb2a93d360d0281fe39448b857/LICENSE)。
 
@@ -220,31 +220,31 @@ agent-basicsへ取り込んだ第三者素材の原典、改変内容と許諾�
 - 原典: [cursor/plugins](https://github.com/cursor/plugins/tree/bf0c7cd80abdbf7fe47b634978a7d1b4071f71a7/pstack)の`pstack/`（確認commit `bf0c7cd80abdbf7fe47b634978a7d1b4071f71a7`）。
 - 取り込んだ資料と取り込み先:
   - `skills/technical-writing/SKILL.md`「Pick the mode first」「One document, one mode.」。
-    取り込み先は`skills/writing-standards/references/writing-genres.md`。
+    取り込み先は`skills/writing-standards/references/writing-genres.md`と同じスキルの`SKILL.md`。
   - `skills/principle-build-the-lever/SKILL.md`「Do the first unit by hand…」。
-    取り込み先は`skills/coding-standards/references/file-editing.md`。
+    取り込み先は`skills/coding-standards/references/file-editing.md`と同じスキルの`SKILL.md`。
   - `skills/principle-type-system-discipline/SKILL.md`「Brand semantic primitives.」。
-    取り込み先は`skills/coding-standards/references/implementation-time.md`。
+    取り込み先は`skills/coding-standards/references/implementation-time.md`と同じスキルの`SKILL.md`。
   - `skills/typescript-best-practices/SKILL.md`「Simplest total type」。
-    取り込み先は`skills/coding-standards/references/implementation-time.md`。
+    取り込み先は`skills/coding-standards/references/implementation-time.md`と同じスキルの`SKILL.md`。
   - `skills/no-comments/SKILL.md`「Offer the cheapest in-scope…」。
-    取り込み先は`skills/coding-standards/references/implementation-time.md`と`skills/review-standards/references/review-only-criteria.md`。
+    取り込み先は`skills/coding-standards/references/implementation-time.md`、`skills/review-standards/references/review-only-criteria.md`と、各スキルの`SKILL.md`。
   - `agents/comment-sicko.md`「Surprises in our own code…」。
-    取り込み先は`skills/coding-standards/references/implementation-time.md`と`skills/review-standards/references/review-only-criteria.md`。
+    取り込み先は`skills/coding-standards/references/implementation-time.md`、`skills/review-standards/references/review-only-criteria.md`と、各スキルの`SKILL.md`。
   - `skills/principle-boundary-discipline/SKILL.md`「Do not re-export transport…」。
-    取り込み先は`skills/design-standards/references/design-heuristics.md`。
+    取り込み先は`skills/design-standards/references/design-heuristics.md`と同じスキルの`SKILL.md`。
   - `skills/principle-foundational-thinking/SKILL.md`「DRY the structure, not every line」。
-    取り込み先は`skills/design-standards/references/design-heuristics.md`。
+    取り込み先は`skills/design-standards/references/design-heuristics.md`と同じスキルの`SKILL.md`。
   - `skills/principle-model-the-domain/SKILL.md`「Execution order is not ownership」。
-    取り込み先は`skills/design-standards/references/design-heuristics.md`。
+    取り込み先は`skills/design-standards/references/design-heuristics.md`と同じスキルの`SKILL.md`。
   - `skills/principle-minimize-reader-load/SKILL.md`「Track two axes…」。
-    取り込み先は`skills/design-standards/references/design-heuristics.md`。
+    取り込み先は`skills/design-standards/references/design-heuristics.md`と同じスキルの`SKILL.md`。
   - `skills/principle-exhaust-the-design-space/SKILL.md`。
-    取り込み先は`skills/design-standards/references/design-heuristics.md`。
+    取り込み先は`skills/design-standards/references/design-heuristics.md`と同じスキルの`SKILL.md`。
   - `skills/principle-make-operations-idempotent/SKILL.md`「crashed at every possible point」。
-    取り込み先は`skills/testing-standards/references/testing.md`。
+    取り込み先は`skills/testing-standards/references/testing.md`と同じスキルの`SKILL.md`。
   - `skills/tdd/SKILL.md`。
-    取り込み先は`skills/testing-standards/references/testing.md`と`skills/testing-standards/references/testing-design.md`。
+    取り込み先は`skills/testing-standards/references/testing.md`、`skills/testing-standards/references/testing-design.md`と、同じスキルの`SKILL.md`。
 - 改変: 各語句を日本語へ翻訳し、取り込み先の節の判断基準へ組み込んだ。
 - 許諾: [MIT License](https://github.com/cursor/plugins/blob/bf0c7cd80abdbf7fe47b634978a7d1b4071f71a7/pstack/LICENSE)。
 
@@ -276,7 +276,7 @@ SOFTWARE.
   pstackをClaude Code向けに移植したものである。
 - 取り込んだ資料と取り込み先:
   - `skills/interrogate/SKILL.md`。
-    取り込み先は`skills/adversarial-review/SKILL.md`と`skills/review-standards/references/reviewer.md`「指摘内容」。
+    取り込み先は`skills/adversarial-review/SKILL.md`と`skills/review-standards/SKILL.md`「指摘内容」。
   - `skills/how/SKILL.md`、`skills/why/SKILL.md`、`skills/teach/SKILL.md`、`skills/poteto-mode/playbooks/investigation.md`。
     取り込み先は`skills/explain/SKILL.md`。
   - `skills/create-verification-skill/SKILL.md`（`references/feature-map-example/README.md`を含む）、`skills/maintain-verification-skill/SKILL.md`。
@@ -284,7 +284,7 @@ SOFTWARE.
   - `skills/create-formal-verification-skill/SKILL.md`、`skills/maintain-formal-verification-skill/SKILL.md`。
     取り込み先は`skills/formal-verification/SKILL.md`。
   - `skills/principle-explain-the-number/SKILL.md`、`skills/benchmark-checklist/SKILL.md`。
-    取り込み先は`skills/check-execution/references/performance.md`。
+    取り込み先は`skills/check-execution/references/performance.md`と同じスキルの`SKILL.md`。
 - 改変: 日本語へ翻訳し、手順と判断基準として要約・再構成した。
   多担当の構成やホストごとの対応表などは取り込んでいない。
 - 許諾: [MIT License](https://github.com/michael-denyer/pstack-claude/blob/f1209c06a3fdebd7856dda467f8871dfb2ddc1ed/LICENSE)。
@@ -318,7 +318,7 @@ SOFTWARE.
 
 - 原典: [szilu/ux-designer-skill](https://github.com/szilu/ux-designer-skill/tree/c869d32fd8df7bd7fcd1db68e93bd3e89eed5161)（確認commit `c869d32fd8df7bd7fcd1db68e93bd3e89eed5161`）。
 - 取り込んだ資料: `SKILL.md`。
-- 取り込み先: `skills/ui-ux-standards/references/ui-ux.md`、`skills/ui-ux-standards/references/ui-ux-topics.md`。
+- 取り込み先: `skills/ui-ux-standards/references/ui-ux.md`と同じスキルの`SKILL.md`、`skills/ui-ux-standards/references/ui-ux-topics.md`と同じスキルの`SKILL.md`。
 - 改変: 日本語へ翻訳し、判断基準として要約・再構成して条件や説明を加えた。
 - 許諾: [MIT License](https://github.com/szilu/ux-designer-skill/blob/c869d32fd8df7bd7fcd1db68e93bd3e89eed5161/LICENSE)。
 
@@ -350,7 +350,7 @@ SOFTWARE.
 
 - 原典: [overseek944/frontend-ui-ux-skill](https://github.com/overseek944/frontend-ui-ux-skill/tree/fa25478d1f50f5dbd4f8119a03524fb14bb4277e)（確認commit `fa25478d1f50f5dbd4f8119a03524fb14bb4277e`）。
 - 取り込んだ資料: `SKILL.md`。
-- 取り込み先: `skills/ui-ux-standards/references/ui-ux.md`、`skills/ui-ux-standards/references/ui-ux-topics.md`。
+- 取り込み先: `skills/ui-ux-standards/references/ui-ux.md`と同じスキルの`SKILL.md`、`skills/ui-ux-standards/references/ui-ux-topics.md`と同じスキルの`SKILL.md`。
 - 改変: 日本語へ翻訳し、判断基準として要約・再構成して条件や説明を加えた。
 - 許諾: [MIT License](https://github.com/overseek944/frontend-ui-ux-skill/blob/fa25478d1f50f5dbd4f8119a03524fb14bb4277e/LICENSE)。
 
@@ -381,7 +381,7 @@ SOFTWARE.
 ## GoogleChrome Modern Web Guidance
 
 - 参考資料: [GoogleChrome/modern-web-guidance](https://github.com/GoogleChrome/modern-web-guidance)。
-- 参照先: `skills/ui-ux-standards/references/ui-ux-web-rules.md`の技術選択基準。
+- 参照先: `skills/ui-ux-standards/references/ui-ux-web-rules.md`と同じスキルの`SKILL.md`の技術選択基準。
 - 詳細ガイド、コード、文章の転載・翻訳は含めず、必要時に外部skillから取得する。
   外部skill自体の利用には、配布元のライセンスと第三者表示を適用する。
 
@@ -389,7 +389,7 @@ SOFTWARE.
 
 - 原典: [google-gemini/demolab](https://github.com/google-gemini/demolab/tree/6a5e364114af46a31afd64f833a41e3d83271da6/skills/gemini-frontend-design)の`skills/gemini-frontend-design/`（確認commit `6a5e364114af46a31afd64f833a41e3d83271da6`、著作者はSKILL.mdのmetadataでGoogle Gemini）。
 - 取り込んだ資料: `SKILL.md`。
-- 取り込み先: `skills/ui-ux-standards/references/ui-ux.md`、`skills/ui-ux-standards/references/ui-ux-topics.md`。
+- 取り込み先: `skills/ui-ux-standards/references/ui-ux.md`と同じスキルの`SKILL.md`、`skills/ui-ux-standards/references/ui-ux-topics.md`と同じスキルの`SKILL.md`。
 - 改変: 生成モデルが既定で選びがちな配色、飾りのラベル・チップ・連番・LIVE表示、見出し領域の下の数値帯、宣伝文の水増しを避ける観点を日本語へ再構成し、既存の一覧と箇条へ加えた。
   本文とコードは転載していない。
 - 許諾: [Apache License 2.0](https://github.com/google-gemini/demolab/blob/6a5e364114af46a31afd64f833a41e3d83271da6/LICENSE)。
@@ -399,8 +399,8 @@ SOFTWARE.
 
 - 原典: [vercel-labs/web-interface-guidelines](https://github.com/vercel-labs/web-interface-guidelines/tree/e3d624baaf29dc1fc645aff3e38f03e564d2d6b1)（確認commit `e3d624baaf29dc1fc645aff3e38f03e564d2d6b1`）。
 - 取り込んだ資料: `command.md`。
-- 取り込み先: `skills/ui-ux-standards/references/ui-ux.md`、`skills/ui-ux-standards/references/ui-ux-topics.md`。
-- Web実装の取り込み先: `skills/ui-ux-standards/references/ui-ux-web-rules.md`。
+- 取り込み先: `skills/ui-ux-standards/references/ui-ux.md`と同じスキルの`SKILL.md`、`skills/ui-ux-standards/references/ui-ux-topics.md`と同じスキルの`SKILL.md`。
+- Web実装の取り込み先: `skills/ui-ux-standards/references/ui-ux-web-rules.md`と同じスキルの`SKILL.md`。
 - 改変: 日本語へ翻訳し、判断基準として要約・再構成して条件や説明を加えた。
 - 許諾: [MIT License](https://github.com/vercel-labs/web-interface-guidelines/blob/e3d624baaf29dc1fc645aff3e38f03e564d2d6b1/LICENSE)。
 
@@ -432,7 +432,7 @@ SOFTWARE.
 
 - 原典: [DannyMac180/skills](https://github.com/DannyMac180/skills/tree/6e6ffc686d7e9d5a181fba61ef7c13af294627ca/move-37)（確認commit `6e6ffc686d7e9d5a181fba61ef7c13af294627ca`）。
 - 取り込んだ資料: `move-37/SKILL.md`。
-- 取り込み先: `skills/design-standards/references/design-heuristics.md`。
+- 取り込み先: `skills/design-standards/references/design-heuristics.md`と同じスキルの`SKILL.md`。
 - 改変: 日本語へ翻訳し、既存の設計判断の基準へ要約・再構成した。
   選択を求めて毎回停止する手順と独立したスキルの形式は取り込んでいない。
 - 許諾: [MIT License](https://github.com/DannyMac180/skills/blob/6e6ffc686d7e9d5a181fba61ef7c13af294627ca/LICENSE)。
@@ -465,7 +465,7 @@ SOFTWARE.
 
 - 原典: [jakubkrehel/make-interfaces-feel-better](https://github.com/jakubkrehel/make-interfaces-feel-better/tree/7e2fab591128e6d41fa03e04f4a4926136c0b3cf)（確認commit `7e2fab591128e6d41fa03e04f4a4926136c0b3cf`）。
 - 取り込んだ資料: 原典の `skills/make-interfaces-feel-better/` 配下の `SKILL.md`、`typography.md`、`surfaces.md`、`animations.md`、`icons.md`、`performance.md`。
-- 取り込み先: `skills/ui-ux-standards/references/ui-ux.md`、`skills/ui-ux-standards/references/ui-ux-web-rules.md`。
+- 取り込み先: `skills/ui-ux-standards/references/ui-ux.md`と同じスキルの`SKILL.md`、`skills/ui-ux-standards/references/ui-ux-web-rules.md`と同じスキルの`SKILL.md`。
 - 改変: コード例と固定値を除き、判断基準を選んで日本語へ再構成した。
 - 許諾: [MIT License](https://github.com/jakubkrehel/make-interfaces-feel-better/blob/7e2fab591128e6d41fa03e04f4a4926136c0b3cf/LICENSE)。
 

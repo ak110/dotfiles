@@ -21,7 +21,7 @@ from typing import BinaryIO
 lazy import logging
 lazy import sysconfig
 
-from agent_toolkit._common import inherited_venv
+from agent_toolkit._common import inherited_venv, storage_locations
 from agent_toolkit._common.native_launch import launch_tool_command as launch_tool_command
 from agent_toolkit._common.native_launch import launch_uv_arguments as launch_uv_arguments
 from agent_toolkit._common.native_launch import launch_uv_cache as launch_uv_cache
@@ -48,13 +48,13 @@ def runtime_data(environment: Mapping[str, str]) -> Path:
     """
     if value := environment.get(RUNTIME_DATA_ENV):
         return Path(value).expanduser().resolve()
-    home = Path(environment.get("USERPROFILE" if sys.platform == "win32" else "HOME") or Path.home())
+    home = storage_locations.home_in(environment)
     if sys.platform == "win32":
-        base = Path(environment.get("LOCALAPPDATA", str(home / "AppData/Local")))
+        base = Path(storage_locations.environment_directory("LOCALAPPDATA", environment) or home / "AppData/Local")
     elif sys.platform == "darwin":
         base = home / "Library/Application Support"
     else:
-        base = Path(environment.get("XDG_DATA_HOME", str(home / ".local/share")))
+        base = Path(storage_locations.environment_directory("XDG_DATA_HOME", environment) or home / ".local/share")
     candidates = [base / "agent-toolkit"]
     candidates.extend(Path(value) for name in ("CLAUDE_PLUGIN_DATA", "PLUGIN_DATA") if (value := environment.get(name)))
     for candidate in candidates:
@@ -380,6 +380,11 @@ def cli_environment(root: Path, environment: Mapping[str, str]) -> dict[str, str
     return result
 
 
+def claude_exports(scripts: str, data: str) -> str:
+    """Bashツールの前置きの`export`行。引数はシェルの語の表記で、試行の回収もこの形で照合する。  pyfltr: allow-comment"""
+    return f'\nexport PATH={scripts}:"$PATH"\nexport {RUNTIME_DATA_ENV}={data}\n'
+
+
 def persist_claude_environment(root: Path, environment: Mapping[str, str]) -> None:
     if not (value := environment.get("CLAUDE_ENV_FILE")):
         return
@@ -388,12 +393,11 @@ def persist_claude_environment(root: Path, environment: Mapping[str, str]) -> No
     if os.name == "nt":
         # BashのPATHではドライブのコロンも区切りになるため、Git Bashの表記へ変換する。
         scripts = f'"$(cygpath -u {scripts})"'
-    data = shlex.quote(str(runtime_data(environment)))
-    exports = f'\nexport PATH={scripts}:"$PATH"\nexport {RUNTIME_DATA_ENV}={data}\n'
+    exports = claude_exports(scripts, shlex.quote(str(runtime_data(environment))))
     if (root / "agent_toolkit/_hooks/git_commit_msg.py").is_file():
         from agent_toolkit._common import commit_hook_environment  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
 
-        hooks = commit_hook_environment.claude_directory(Path.home())
+        hooks = commit_hook_environment.claude_directory(storage_locations.process_home())
         with prepare_lock(hooks):
             exports += commit_hook_environment.install_claude(
                 hooks,

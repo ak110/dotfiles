@@ -283,15 +283,10 @@ def assignment_wis(body: str) -> frozenset[str]:
     line = next(fields, "")
     names: set[str] = set()
     if line == "計画検査完了":
-        for plan in fields:
-            if not plan:
-                continue
-            if not plan.startswith("計画ファイル: ") or not next(fields, "").startswith("統合区分: "):
-                break
-            record = next(fields, "")
-            if not record.startswith("AWI: "):
-                break
-            names.update(name.strip().strip("`") for name in record.removeprefix("AWI: ").strip("`").split(","))
+        from agent_toolkit._atk import lane_report  # pylint: disable=import-outside-toplevel
+
+        report = lane_report.returned_report(list(fields), "plan_ready")
+        names.update(report.wis if report is not None else ())
     else:
         prefix = "受領WI: "
         while line.startswith(prefix):

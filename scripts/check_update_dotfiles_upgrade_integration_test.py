@@ -20,6 +20,8 @@ from check_update_dotfiles_upgrade_test import (
     mock_hosted_runner,
 )
 
+pytestmark = pytest.mark.usefixtures("own_process_tree")
+
 __all__ = ["_chezmoi_bin", "fake_preflight_probes", "mock_hosted_runner"]
 
 

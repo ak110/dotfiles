@@ -200,7 +200,6 @@ def test_media_doctor_explains_missing_process_even_when_listener_exists(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     monkeypatch.setattr(media_cli.sys, "platform", "win32")
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     pid = media_cli.default_pid_path()
     if pid_present:
         pid.parent.mkdir(parents=True)

@@ -179,7 +179,7 @@ def resolve_specs(
         message = f"{model_type}のモデル設定を読めません。{error}"
         if raise_error:
             raise _next_action.ActionableError(message, next_action=error.next_action) from error
-        _next_action.report(message, next_action=error.next_action)
+        _next_action.report_failure(message, next_action=error.next_action)
         sys.exit(2)
     try:
         return _config.resolve_catalog(candidates)
@@ -188,7 +188,7 @@ def resolve_specs(
         next_action = f"`codex`へのログインを確認するか、`atk config set {key} <候補列>`で候補を変えてから{rerun_action}"
         if raise_error:
             raise _next_action.ActionableError(message, next_action=next_action) from error
-        _next_action.report(message, next_action=next_action)
+        _next_action.report_failure(message, next_action=next_action)
         sys.exit(2)
 
 

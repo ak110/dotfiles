@@ -9,7 +9,7 @@ import subprocess
 import pytest
 
 from agent_toolkit._agents_server import manager, record_paths, session_handoff, state
-from agent_toolkit._common import session_registry, state_paths
+from agent_toolkit._common import session_registry
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing.agents_server_support import install_backend
 from agent_toolkit._testing.codex_provider_support import (
@@ -31,7 +31,6 @@ pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 @pytest.mark.asyncio
 async def test_provider_registry_lifecycle_and_public_projection(monkeypatch, tmp_path, provider_environment):
     del provider_environment
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     publish_api_session(tmp_path)
     for release in (None, "retention_expired", "stopped"):
         if release:
@@ -48,7 +47,6 @@ async def test_provider_registry_lifecycle_and_public_projection(monkeypatch, tm
 @pytest.mark.asyncio
 async def test_restored_api_provider_ignores_changed_configuration(monkeypatch, tmp_path, provider_environment):
     del provider_environment
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     publish_api_session(tmp_path)
     session_registry.release("provider-thread", reason="stopped")
     clear_connections(monkeypatch)
@@ -71,7 +69,6 @@ async def test_restored_api_provider_ignores_changed_configuration(monkeypatch, 
 
 @pytest.mark.asyncio
 async def test_cancel_before_api_resume_keeps_provider(monkeypatch, tmp_path):
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     publish_api_session(tmp_path)
     async with manager.AgentsServerManager() as root:
         restored = await root._restore_registry_session("provider-thread")
@@ -89,7 +86,6 @@ async def test_cancel_before_api_resume_keeps_provider(monkeypatch, tmp_path):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("reason", ["stopped", "retention_expired"])
 async def test_api_primary_registry_restores_after_release(monkeypatch, tmp_path, reason):
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     session_registry.publish(
         "provider-thread",
         state=session_registry.PublicationState.RESULT_COMPLETED,
@@ -189,7 +185,6 @@ async def test_opaque_state_switch_collects_result_and_hands_off(monkeypatch, tm
 @pytest.mark.asyncio
 async def test_opaque_state_resume_uses_origin_in_every_lifecycle(monkeypatch, tmp_path, provider_environment, lifecycle):
     del provider_environment
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     client = ProviderClient()
     record = tmp_path / "rollout.jsonl"
     client.rollout_path = record
@@ -291,7 +286,6 @@ async def test_legacy_resume_requires_observed_state_compatibility(monkeypatch, 
 
 @pytest.mark.asyncio
 async def test_verified_state_provider_survives_registry_release_and_restart(monkeypatch, tmp_path):
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     session_registry.publish(
         "verified-thread",
         state=session_registry.PublicationState.RESULT_COMPLETED,

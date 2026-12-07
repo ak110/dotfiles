@@ -21,6 +21,7 @@ from agent_toolkit._atk.wi import waits as _waits
 from agent_toolkit._atk.wi.add_reports import (
     print_deferral_candidates,
     print_draft_openings,
+    report_dry_run_result,
     saving_dry_run_output,
 )
 from agent_toolkit._atk.wi.add_validation import (
@@ -327,14 +328,7 @@ def _cmd_add(
                         print(f"    {line}" if line else "")
             for message in messages:
                 warn_prevention_coverage(message, entry_type=args.type)
-            if basis_mismatch is None:
-                _outcome.report_success("投入前の検証が成立した（--dry-runのため保存していない）")
-            else:
-                _outcome.report_warning(
-                    "起草の基点の照合を除く投入前の検証が成立した（--dry-runのため保存していない）。"
-                    f"保存は基点の照合で拒否される: {basis_mismatch.reason}",
-                    next_action=basis_mismatch.next_action,
-                )
+            report_dry_run_result("投入前の検証")
             if default_timing:
                 _outcome.report_info(_DEFAULT_TIMING_INFO)
             if args.type == WI_TYPE_AWI:
@@ -395,7 +389,7 @@ def _cmd_add(
         print_deferral_candidates(messages, sources)
     if "this-run" in timings:
         print(
-            "次の操作: `agent-toolkit:process-wi/references/orchestration.md`に従い、pick-wi-check --mergeで選定へ加え、"
+            "次の操作: `agent-toolkit:process-wi/SKILL.md`「処理中の取り込みと追加」に従い、pick-wi-check --mergeで選定へ加え、"
             "atk wi start-processingの後に同じ担当へ追送する。",
             file=sys.stderr,
         )

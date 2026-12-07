@@ -18,8 +18,14 @@ import pytest
 
 from agent_toolkit import atk, hook
 from agent_toolkit._atk import run_skill
-from agent_toolkit._common import process_identity, process_tree, session_review, session_review_analysis
+from agent_toolkit._common import process_identity, process_tree, session_activity, session_review, session_review_analysis
 from agent_toolkit._testing import git_repository
+
+
+@pytest.fixture(name="_no_host_sessions", autouse=True)
+def no_host_sessions(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(session_activity, "host_processes", lambda: ())
+
 
 PROJECT_SKILLS = (
     "busy-skill",
@@ -404,9 +410,9 @@ def _startup_input(record, monkeypatch, capsys, *, source="startup"):
     assert match is not None
     data = json.loads(html.unescape(match[1]))
     assert data == json.loads(raw)
-    assert "manage-wi/references/answer-transitions.md" in context and "report-to-user/SKILL.md" in context
+    assert "manage-wi/SKILL.md" in context and "report-to-user/SKILL.md" in context
     if data["batch_manifest"]:
-        assert "review-session/references/review-session-batch.md" in context
+        assert "review-session/SKILL.md" in context
     return data
 
 

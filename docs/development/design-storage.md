@@ -117,7 +117,7 @@ venv・node_modules・targetは再生成入力と形式を、専用キャッシ�
 
 ## MQ管理リポジトリの分岐回復
 
-private-notesのGit操作と分岐回復に実行時に適用する規範は、[`agent-toolkit:manage-wi/references/states-and-dependencies.md`「対象リポジトリとprivate-notesの区別」](../../agent-toolkit/skills/manage-wi/references/states-and-dependencies.md)が定める。
+private-notesのGit操作と分岐回復に実行時に適用する規範は、[`agent-toolkit:manage-wi/SKILL.md`「対象リポジトリとprivate-notesの区別」](../../agent-toolkit/skills/manage-wi/SKILL.md#対象リポジトリとprivate-notesの区別)が定める。
 
 通常のWI保存はローカルcommitまでで結果を返し、裏の同期が受信し、統合して送信する。
 受信中は追跡refではなく同期専用refへ取り込み、実際に作業ツリーや履歴を変える区間でprivate-notesのロックを保持する。

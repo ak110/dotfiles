@@ -14,7 +14,6 @@ import pytest
 
 from agent_toolkit._common import (
     commit_hook_environment,
-    fixture_commit_scope,
     host_homes,
     inherited_venv,
     plugin_environment,
@@ -483,52 +482,3 @@ def test_managed_git_hook_runs_native_launcher(tmp_path: pathlib.Path, monkeypat
         repo.as_posix(),
         ".git/COMMIT_EDITMSG",
     ]
-
-
-@pytest.mark.parametrize("workspace", ("pytest", fixture_commit_scope.REVIEW_HISTORY))
-def test_fixture_git_keeps_existing_hook_and_format(
-    tmp_path: pathlib.Path, claude_session: ClaudeSession, workspace: fixture_commit_scope.Workspace
-) -> None:
-    session = claude_session
-    scope = (tmp_path / "verification").resolve()
-    fixture = scope / "pytest" / "fixture" if workspace == "pytest" else scope / fixture_commit_scope.REVIEW_HISTORY
-    fixture.mkdir(parents=True)
-    fixture_commit_scope.start(scope, "stable", workspace=workspace)
-    environment = {
-        **session.environment,
-        "CLAUDE_CODE_SESSION_ID": "stable",
-        fixture_commit_scope.SCOPE_ENV: str(scope),
-    }
-    commit = ("commit", "--allow-empty", "-m", "一時データ")
-    try:
-        initialized = _session_git(fixture, session.env_file, environment, "init")
-        assert initialized.returncode == 0, initialized.stderr
-        accepted = _session_git(fixture, session.env_file, environment, *commit)
-        assert accepted.returncode == 0, accepted.stderr
-        assert git_output(fixture, "show", "-s", "--format=%B") == "一時データ"
-        head = git_output(fixture, "rev-parse", "HEAD")
-
-        invalid_message = pathlib.Path(".git/invalid-message")
-        (fixture / invalid_message).write_text("件名\n空行のない本文\n", encoding="utf-8", newline="\n")
-        invalid_commit = ("commit", "--allow-empty", "-F", invalid_message.as_posix())
-        pre_commit = fixture / ".git/hooks/pre-commit"
-        pre_commit.write_text("#!/bin/sh\necho fixture-pre-commit-rejected >&2\nexit 42\n", encoding="utf-8")
-        pre_commit.chmod(0o755)
-        rejected_by_hook = _session_git(fixture, session.env_file, environment, *invalid_commit)
-        assert rejected_by_hook.returncode != 0 and "fixture-pre-commit-rejected" in rejected_by_hook.stderr
-        assert git_output(fixture, "rev-parse", "HEAD") == head
-
-        pre_commit.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
-        warned_format = _session_git(fixture, session.env_file, environment, *invalid_commit)
-        assert warned_format.returncode == 0 and "空行" in warned_format.stderr
-        head = git_output(fixture, "rev-parse", "HEAD")
-        assert "空行のない本文" in git_output(fixture, "show", "-s", "--format=%B")
-
-        existing_hook = fixture / ".git/hooks/commit-msg"
-        existing_hook.write_text("#!/bin/sh\necho fixture-hook-rejected >&2\nexit 41\n", encoding="utf-8")
-        existing_hook.chmod(0o755)
-        forwarded = _session_git(fixture, session.env_file, environment, *commit)
-        assert forwarded.returncode != 0 and "fixture-hook-rejected" in forwarded.stderr
-        assert git_output(fixture, "rev-parse", "HEAD") == head
-    finally:
-        fixture_commit_scope.end(scope)

@@ -11,19 +11,19 @@
 
 - 所要時間はWIごとに選定（取り込み）から、そのWIを含む公開の反映検収までを数える。
   公開・CI・ユーザー再開の待ちも含め、対象WIの取り込み前と反映検収後の待機や振り返りは含めない。
-  内訳の分析は`agent-toolkit:review-session/references/review-session-cost.md`「所要時間の分析と改善」に従う。
+  内訳の分析は`agent-toolkit:review-session/SKILL.md`「所要時間の分析と改善」に従う。
 - 処理したAWIの件数によらず、WIの取り込みから反映検収まで3時間以内を目標とする。
 
 起動方法と目標超過の有無によらず、WIごとの内訳から品質を保った高速化を検討する。
 
 - 目標内なら記録の照会結果で提案の要否を判断する。
 - 超過時は律速区間へ作用する再発防止策の採否と必要な処置を確定する。
-  所要時間の超過はC・Dの問題であり、`agent-basics:bugfix/references/prevention.md`「害と費用の比べ方」で扱う。
+  所要時間の超過はC・Dの問題であり、`agent-basics:bugfix/SKILL.md`「害と費用の比べ方」で扱う。
   超過の区間に品質を下げた手戻りなどQに影響する問題が含まれる場合も、その問題を同節で扱う。
 - 適切に並列化されていれば全体の処理件数が所要時間へ与える影響は小さいという前提で、並列化の成立条件と律速区間を調べ、件数の増加自体を超過の原因や許容の理由にしない。
-  過去の対策との比較は`agent-toolkit:review-session/references/review-session-analysis-judgment.md`「原因と対策」に従う。
+  過去の対策との比較は`agent-toolkit:review-session/SKILL.md`「原因と対策」に従う。
 
-選定の完了条件は、`.claude/skills/develop-dotfiles/references/process-wi-duration.md`「所要時間と完了条件」に従う。
+選定の完了条件は、`.claude/skills/develop-dotfiles/SKILL.md`「所要時間と完了条件」に従う。
 
 ## 再発の集計
 
@@ -38,7 +38,7 @@ batchでは、対象にdotfilesの作業が含まれる場合に、再発の記�
 2回以上再発した事例を分析候補にする。
 単発の再発は偶然と区別しにくく、通常は原因を掘る費用に見合わない。
 一度の損害が大きいか同条件で続く見込みが高ければ候補に含める。
-`agent-basics:bugfix/references/recurrence.md`「対策を選び直す」で維持・修正・撤去を比べる。
+`agent-basics:bugfix/SKILL.md`「対策を選び直す」で維持・修正・撤去を比べる。
 効果確認が`insufficient`の採用済みAWIは件数に加えず、各`再発`行が指す是正AWIと元のAWIの対応を確かめる材料にだけ使う（同じ再発を二重に数えないため）。
 今回の分析で新たに再発と判定した不具合は、`.claude/skills/edit-dotfiles-norms/references/recurrence-record.md`に従って記録する。
 

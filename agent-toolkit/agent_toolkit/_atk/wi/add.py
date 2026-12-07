@@ -21,6 +21,7 @@ from agent_toolkit._atk.wi.add_reports import (
     has_synced_run_report,
     print_deferral_candidates,
     print_draft_openings,
+    report_dry_run_result,
     saving_dry_run_output,
 )
 from agent_toolkit._atk.wi.add_validation import (
@@ -683,6 +684,7 @@ __all__ = [
     "parse_entry_message",
     "print_draft_openings",
     "saving_dry_run_output",
+    "report_dry_run_result",
     "print_deferral_candidates",
     "_parse_leading_frontmatter",
     "body_is_effectively_empty",

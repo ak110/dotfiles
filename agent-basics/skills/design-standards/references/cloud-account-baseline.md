@@ -2,8 +2,8 @@
 
 クラウドのアカウントとそのIaCで、長期の鍵や公開設定の見落としを防ぐ観点を示す。
 各項目は観点と確かめ方に留め、設定値と手順は作業時点の提供元の公式基準（AWSならCIS AWS Foundations BenchmarkとAWS Foundational Security Best Practices）を取り直して照合する。
-一般原則は`agent-basics:design-standards/references/design-data-interfaces.md`「認証・認可設計」に従う。
-秘匿値はcoding-standardsの「セキュリティ・ロギング・エラー処理」、workflowの権限は`agent-basics:coding-standards/references/github-actions.md`「権限と秘密情報」に従う。
+一般原則は`agent-basics:design-standards/SKILL.md`「認証・認可設計」に従う。
+秘匿値はcoding-standardsの「セキュリティ・ロギング・エラー処理」、workflowの権限は`agent-basics:coding-standards/SKILL.md`「権限と秘密情報」に従う。
 
 - 資格情報: 長期のアクセスキーより一時的な認証を使い、CIはOIDC連携で受け取る。
   権限は用途ごとに最小にする。

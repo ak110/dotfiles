@@ -11,6 +11,7 @@ from collections.abc import Callable
 from typing import Any
 
 from agent_toolkit._atk.environment import is_agent_environment  # noqa: E402
+from agent_toolkit._common import storage_locations
 
 # pylint: disable=wrong-import-position,protected-access
 # 使うサブコマンドだけを読み込む。
@@ -362,6 +363,21 @@ def main(
     _output_capture_active: bool = False,
     _saved_show_fields: list[str] | None = None,
 ) -> None:
+    try:
+        _main(argv, home=home, now=now, _output_capture_active=_output_capture_active, _saved_show_fields=_saved_show_fields)
+    except storage_locations.UserStorageRefused as error:
+        _outcome.report_failure(error.reason, next_action=error.next_action)
+        sys.exit(1)
+
+
+def _main(
+    argv: list[str] | None,
+    *,
+    home: pathlib.Path | None,
+    now: datetime.datetime | None,
+    _output_capture_active: bool,
+    _saved_show_fields: list[str] | None,
+) -> None:
     _inherited_venv.strip_inherited_venv(os.environ)
     # Windowsのcp932環境で日本語出力が文字化けする事象を根本回避するためUTF-8を強制する。
     _outcome.force_utf8_stdio()
@@ -448,7 +464,7 @@ def main(
     command = _COMMANDS.get(args.command)
     if command is None:
         parser.error(f"未知のトップレベルコマンド: {args.command}")
-    invocation = _Invocation(args=args, home=home if home is not None else pathlib.Path.home(), now=now)
+    invocation = _Invocation(args=args, home=home if home is not None else storage_locations.process_home(), now=now)
     try:
         exit_code = command(invocation)
     except _git_sync.RepoLockTimeoutError as error:

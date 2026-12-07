@@ -285,7 +285,6 @@ def test_consumed_run_keeps_the_rows_it_withheld_for_the_successor(wait_environm
 
 
 def test_progress_receipt_saved_before_the_update_stays_valid(tmp_path, monkeypatch):
-    monkeypatch.setattr(wait_legacy.state_paths, "state_dir", lambda: tmp_path)
     body = f'<atk-auto source="agents-notify" kind="delivery" from="delegate:worker">\n受領WI: {_WI}\n</atk-auto>'
     receipt = {"recipient": "root-session", "sha256": "0" * 64}
     directory = _legacy_run(
@@ -325,7 +324,6 @@ def test_progress_receipt_saved_before_the_update_stays_valid(tmp_path, monkeypa
 
 def test_progress_receipt_of_a_run_not_copied_yet_is_copied_on_reference(tmp_path, monkeypatch):
     """待機が辿らない経路のrunも、受領の証拠が参照した時に写して読み替える。  pyfltr: allow-comment"""
-    monkeypatch.setattr(wait_legacy.state_paths, "state_dir", lambda: tmp_path)
     directory = _legacy_run(
         "elsewhere-root",
         "run-p",

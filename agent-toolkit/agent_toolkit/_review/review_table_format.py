@@ -65,7 +65,7 @@ RESPONSE_LABELS = (*LEGACY_RESPONSE_LABELS, ACCEPTANCE_RESULT_LABEL)
 NO_RESPONSE_REASON_LABELS = ("根拠の所在:", "判断主体:")
 DECISION_MAKER_VALUES = ("メイン", "レーン担当", "統括", "ユーザー", "レビュー担当")
 _TRANSFER_TARGET_RE = re.compile(r"[0-9]{8}-[0-9]{6}-[0-9]{3}\.md")
-_LABEL_DEFINITION = "`agent-toolkit:exec-review/references/review-record-response.md`「レビュー指摘管理表への応答」"
+_LABEL_DEFINITION = "`agent-toolkit:exec-review/references/review-record-response.md`「指摘への応答と採否の書式」"
 
 
 ACCEPTANCE_LABEL = "検収:"
@@ -73,8 +73,8 @@ ISSUE_LABELS = (SIMILAR_REVIEW_LABEL, ACCEPTANCE_LABEL)
 _COUNT_RE = re.compile(r"[0-9]+")
 CLASSIFICATION_LABEL = "区分:"
 CLASSIFICATION_VALUES = ("前回から残存", "修正に起因", "前回の見落とし", "新しい変更", "要求追加")
-_ISSUE_LABEL_DEFINITION = "`agent-toolkit:exec-review/references/review-record.md`「レビュー指摘管理表への登録」"
-# レビュー担当の指摘ではない担当の記録の書き出し（`agent-toolkit:exec-review/references/review-record-table.md`）。
+_ISSUE_LABEL_DEFINITION = "`agent-toolkit:exec-review/SKILL.md`「レビュー指摘管理表への登録」"
+# レビュー担当の指摘ではない担当の記録の書き出し（`agent-toolkit:exec-review/SKILL.md`「指摘管理表」）。
 # この行は指摘本文の必須ラベルと再確認の対象外とする。
 _OWN_RECORD_PREFIX = "担当の記録:"
 # 再レビューでレビュー担当が前回の指摘行の応答を確かめた判定。応答のある列の末尾へ1行ずつ追記する。
@@ -425,8 +425,20 @@ def require_decision(rows: list[list[str]], row_id: int, body: str, *, response_
     if scope == "元の要件・完成条件の未達" and disposition != "採用":
         raise _ActionableError(f"{_row_position(row_id)}の元の未達は不採用・移管にできない", next_action=next_action)
     added = classification(issue) == "要求追加" or scope == "追加要求"
-    if disposition == "採用" and (added or scope == "追加改善"):
-        raise _ActionableError(f"{_row_position(row_id)}の追加分は元の修正に採用できない", next_action=next_action)
+    if disposition == "採用" and added:
+        raise _ActionableError(
+            f"{_row_position(row_id)}の要求追加は元の修正に採用できない",
+            next_action=f"採否を`移管`か`不採用`にし、{next_action}",
+        )
+    if disposition == "採用" and scope == "追加改善":
+        raise _ActionableError(
+            f"{_row_position(row_id)}の追加改善は元の修正に採用できない",
+            next_action=(
+                "指摘が今回の変更の持ち込んだ誤りなら、レビュー担当の分類を写さず、判定対象を要求の目的と実害から決め直す"
+                "（要求の範囲の成果物なら`元の要件・完成条件の未達`、範囲外でも読者やユーザーに実害があれば`通常利用での実害`）。"
+                f"そうでなければ採否を`不採用`か`移管`にする。{next_action}"
+            ),
+        )
     related = values["同一論点の前回行:"]
     round_value = int(_normalized(row[0]))
     origin = carried_origin(issue) if classification(issue) == REREGISTERED_CLASSIFICATION else None

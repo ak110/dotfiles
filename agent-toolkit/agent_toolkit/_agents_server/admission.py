@@ -1,4 +1,4 @@
-"""マシン全体で作業中の委譲先の数を数え、上限に達した起動を空きが出るまで待たせる。
+"""マシン全体で作業中の委譲先の数を数え、上限に達した起動を空きが出るまで待たせる。  pyfltr: allow-comment
 
 同時数を役割や担当ごとに分けて定めると合計を止める主体がなく、CPUが飽和して全操作の応答が遅れた
 （2026年11月15日の巡回で作業中のCodexセッションが39まで増え、hookの所要が6倍を超えた）。
@@ -12,6 +12,10 @@
 上限の判定は起動の許可時点で行う。許可を待つ間は依頼元を数えないため、許可後に依頼元が待機へ入らず作業を続けると、
 依頼元1件につき最大1件だけ一時的に上限を超える（2026年11月17日のオーケストレーターの技術判断。起動を待たせたまま即時に返す方式は
 識別子をバックエンドが起動時に払い出すため採らない）。
+
+process-loopのオーケストレーター（`model_type`が`orchestrate`の会話）は数えず、待ちにも並べない。
+担当の終了を取り込み統合を許して枠を空ける制御役が、担当で埋まった枠の空きを待つと、起こしが届かず全体が止まる
+（2026年12月7日に約80分）。1つのprocess-loopに1つのため、上限を超えるのは最大でその数に限る。
 """
 
 from __future__ import annotations
@@ -43,6 +47,11 @@ ADMITTED_GRACE_SECONDS = 60.0
 # 待機が失われたものとして削除し、依頼順の先頭を塞がないようにする。
 WAITING_STALE_SECONDS = 30.0
 _WORKING_STATUSES = frozenset({"starting", "running"})
+EXEMPT_MODEL_TYPE = "orchestrate"
+
+
+def exempt(model_type: object) -> bool:
+    return model_type == EXEMPT_MODEL_TYPE
 
 
 def _waiting_on_children(root_session_id: str, owner_status_file: str, state_root: pathlib.Path | None) -> bool:
@@ -164,7 +173,11 @@ def observe(state_root: pathlib.Path | None = None, *, now: float | None = None)
             if isinstance(value.get("owner_status_file"), str) and isinstance(value.get("host_session_id"), str)
         }
         waiting_parents.update(host for owner, host in owners if _waiting_on_children(root_session_id, owner, state_root))
-    active = {key: value for key, value in sessions.items() if value.get("status") in _WORKING_STATUSES}
+    active = {
+        key: value
+        for key, value in sessions.items()
+        if value.get("status") in _WORKING_STATUSES and not exempt(value.get("model_type"))
+    }
     working_sessions = tuple(
         sorted(key for key, value in active.items() if key not in waiting_hosts and key not in waiting_parents)
     )
@@ -214,9 +227,10 @@ async def acquire(
     limit: Limit | None = None,
     state_root: pathlib.Path | None = None,
     sleep: Callable[[float], object] | None = None,
+    model_type: str | None = None,
 ) -> Admission:
     limit = await asyncio.to_thread(configured_limit) if limit is None else limit
-    if limit.value is None:
+    if limit.value is None or exempt(model_type):
         return Admission(None, 0.0, limit)
     directory = admission_directory(state_root)
     started = time.monotonic()

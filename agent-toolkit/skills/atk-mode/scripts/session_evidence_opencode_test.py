@@ -12,8 +12,6 @@ def test_opencode_log_and_parent_evidence(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """親の起動結果からOpenCode記録を発見し、失敗・返却・使用量を同じ位置で取得する。"""
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "state"))
     session_id = "ses_example"
     log = shared_layout.session_log_path("root-example", session_id, engine="opencode")
     write_jsonl(

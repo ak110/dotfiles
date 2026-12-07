@@ -30,7 +30,6 @@ _SAME_LABEL_LIVE = "01a22303-b096-7d73-9c8c-35d9bafbfc4b"
 
 @pytest.fixture(name="state_root")
 def _state_root(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     return _state_paths.state_dir()
 
 

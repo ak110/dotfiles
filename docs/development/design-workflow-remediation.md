@@ -2,16 +2,16 @@
 
 [設計記録の索引](design.md)から参照する主題別の記録である。
 
-処理中に見つけた不良は、`agent-toolkit:process-wi/references/orchestration.md`の共通基準で、本作業による導入と残工程への作用を先に判定する。
+処理中に見つけた不良は、`agent-toolkit:process-wi/SKILL.md`「処理中の取り込みと追加」の「処理中に見つけた不良の振り分け」で、処理中WIの変更が混入した不良か独立した既存不良かと、残工程への作用を先に判定する。
 2026年11月29日のユーザー指摘（常駐のprocess-loopに「今回」「次回」の区切りは無い）を受け取り、独立手順だった即時対応（`process-wi-immediate-fix.md`）を解体した。
-変更範囲・所有・認可の判定はレーンの手順へ、新着の取り込みは`agent-toolkit:process-wi/references/orchestration.md`へ移した。
+変更範囲・所有・認可の判定はレーンの手順へ、新着の取り込みは`agent-toolkit:process-wi/SKILL.md`「処理中の取り込みと追加」へ移した。
 時機を今回・次回で分ける区分を置くと、常駐では「次回」が来ずに着手されない項目が生じるためである。
 停止・遮断の有無だけでは判定せず、担当が欠陥のある判断入力を使い要求・判断・成果物を誤る場合も同じセッションで是正する。
 振り返りの類似範囲を狭める規範欠陥もこの判定に含める。
 現在発生中の不良は、残工程への作用によらず先送りせず正式対応へ進める。
 潜在不良・効率改善では、次のセッションの停止・遮断・やり直しへの影響を判定する。
-その場で直す項目は、常駐なら`agent-toolkit:process-wi/references/orchestration.md`へ渡す。
-単回実行なら`agent-toolkit:process-wi/references/orchestration.md`へ渡す。
+その場で直す項目は、常駐なら`agent-toolkit:process-wi/SKILL.md`「処理中の取り込みと追加」へ渡す。
+単回実行なら`agent-toolkit:process-wi/SKILL.md`「処理中の取り込みと追加」へ渡す。
 独立した改善も、先送り条件に当たらなければ認可済みの担当へ追加指示として渡して同じ実行で検収し、先送り条件に当たる残件だけをAWIとして保存して選定の優先度・依存・認可・上限で着手を決める。
 `d360899d1`で導入した、正式対応を一律にAWIへ保存させる条文は、その場で直せる不良まで新規WIにした。
 そのため、2026年12月4日のユーザー指摘を受けて先送り条件の判定の後に保存する形へ改めた。
@@ -19,11 +19,11 @@
 調査を委譲するのは、原因分析と類似見直しの過程で得る無関係な情報を、メインと修正を担うレーンのコンテキストへ入れないためである。
 投入されたAWIは原因と対策を確定済みであるため、修正を既存レーンのコンテキストで行ってもこの目的を損なわない。
 レーン担当が自レーンの検証を妨げる既存不良を報告し、修正の対象と方向が報告と現物から技術的に定まる場合は、メインは正式対応の担当の決定を待たずに同じレーンへ修正を認可する。
-正式対応の担当と先送りの要否は別に決める（`agent-toolkit:process-wi/references/orchestration.md`「処理中の取り込みと追加」）。
+正式対応の担当と先送りの要否は別に決める（`agent-toolkit:process-wi/SKILL.md`「処理中の取り込みと追加」）。
 原因と対象が定まった不良では調査を分ける目的が成立せず、AWIの処理を待ってから直すと投入担当とレーン担当が同じ検証を二重に実行するためである。
 修正は計画の実装と別のcommitにし、両方を終えてから変更範囲の検証を1回実行する。
-認可と修正内容は会話とGitを参照し、確定済みの計画は書き換えない（`agent-toolkit/skills/process-wi/references/integration.md`）。
-実行レビュー担当へは同じ認可を`review_contract`で渡す（`agent-toolkit:exec-review/references/review-contract.md`「`review_contract`の生成」の計画外の即時修正）。
+認可と修正内容は会話とGitを参照し、確定済みの計画は書き換えない（凍結した計画の扱いは`agent-toolkit/skills/write-plan/SKILL.md`「進め方」）。
+実行レビュー担当へは同じ認可を`review_contract`で渡す（`agent-toolkit:exec-review/SKILL.md`「`review_contract`の生成」の計画外の即時修正）。
 commitメッセージには計画外の既存不良の修正であることと修正理由だけを書く。
 公開commit本文の読み手は内部の認可記録へ到達できないためである。
 公開工程の開始後も、現在発生中の不良は共通の先送り条件に当たらなければ正式対応へ進め、追加統合後の再公開へ接続する。
@@ -31,8 +31,8 @@ commitメッセージには計画外の既存不良の修正であることと�
 本作業で扱った問題と根本原因を同じくする不良は、独立した既存不良として切り離さず、その問題の類似見直しの母集団として扱う（2026年10月10日のユーザーの発話による`agent-basics:bugfix`への集約）。
 範囲・時機・完了は同スキルの次の資料に従う。
 
-- `agent-basics:bugfix/references/prevention.md`「害と費用の比べ方」
-- `agent-basics:bugfix/references/prevention.md`「案を比べる」
+- `agent-basics:bugfix/SKILL.md`「害と費用の比べ方」
+- `agent-basics:bugfix/SKILL.md`「案を比べる」
 
 担当をまたぐ反復は、修正を持つ側だけでは過去の結果がそろわない。
 局所修正の承認と再検証に、既存のCI結果・担当の報告・WIをまとめて読める承認側の検収を置く。

@@ -100,7 +100,7 @@ def test_repair_adopts_unrelated_finding_and_transfers_added_requirement(tmp_pat
     review_table.record_decision(path, 2, adoption)
     review_table.add(path, "4", "exec-review", "追加仕様", "追加の新画面\n区分: 要求追加", "要件")
     before = path.read_bytes()
-    with pytest.raises(ValueError, match="追加分は元の修正に採用できない"):
+    with pytest.raises(ValueError, match="要求追加は元の修正に採用できない"):
         review_table.record_decision(path, 3, adoption)
     assert path.read_bytes() == before
     transfer = adoption.replace("採否: 採用", "採否: 移管").replace("元の要件・完成条件の未達", "追加要求")
@@ -109,6 +109,23 @@ def test_repair_adopts_unrelated_finding_and_transfers_added_requirement(tmp_pat
     review_table.respond(path, "", "", "", "", "", "根拠の所在: 別の要求\n判断主体: メイン\n移管先: 20261104-183257-001.md", 3)
     assert review_table_format.response_state(review_table.read_rows(path)[2]) == "transferred"
     assert path.read_bytes().startswith(old)
+
+
+def test_error_introduced_by_change_is_adopted_by_its_harm_not_reviewer_label(tmp_path: Path) -> None:
+    path = tmp_path / "current.exec-review.tsv"
+    review_table.add(path, "1", "exec-review", "docs/guide.md", "手順の数値が実装と一致しない（追加改善）", "仕様")
+    adoption = (
+        "採否: 採用\n判定対象: 追加改善\n"
+        "発生条件と頻度: 手順を読むたび\n最大の影響: 読者が誤った値を設定する\n処置量: 1行\n"
+        "比較の根拠: 変更が持ち込んだ誤り\n同一論点の前回行: なし"
+    )
+    before = path.read_bytes()
+    with pytest.raises(ValueError, match="追加改善は元の修正に採用できない") as rejected:
+        review_table.record_decision(path, 1, adoption)
+    assert "判定対象を要求の目的と実害から決め直す" in str(getattr(rejected.value, "next_action", rejected.value))
+    assert path.read_bytes() == before
+    review_table.record_decision(path, 1, adoption.replace("判定対象: 追加改善", "判定対象: 通常利用での実害"))
+    table_inputs.require_repair_decisions(path)
 
 
 @pytest.mark.parametrize("maker", ("メイン", "レーン担当", "統括", "ユーザー", "レビュー担当"))

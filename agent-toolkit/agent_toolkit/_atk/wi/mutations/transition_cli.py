@@ -8,6 +8,7 @@ import typing
 
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.environment import is_agent_environment
+from agent_toolkit._atk.wi import arguments as _wi_arguments
 from agent_toolkit._atk.wi import bulk as _bulk
 from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import filenames as _wi_filenames
@@ -117,8 +118,12 @@ def _report_user_fields(private_notes: pathlib.Path, filenames: list[str]) -> No
 
 def cmd_adopt(args: argparse.Namespace, private_notes: pathlib.Path, now: datetime.datetime) -> None:
     expected_revision = getattr(args, "expect_revision", None)
-    if expected_revision is not None and (args.all or args.skip_push or len(args.filenames) != 1):
-        raise ValueError("--expect-revisionは同期を省略せずにファイル名1件を指定してください")
+    if expected_revision is not None and (
+        problem := _wi_arguments.expect_revision_problem(
+            all_entries=args.all, skip_push=args.skip_push, filename_count=len(args.filenames)
+        )
+    ):
+        raise ValueError(problem)
     if args.all:
         filenames = _bulk_transition(args, private_notes, now, action="adopt")
         if filenames:
@@ -156,8 +161,12 @@ def cmd_adopt(args: argparse.Namespace, private_notes: pathlib.Path, now: dateti
 
 def cmd_reject(args: argparse.Namespace, private_notes: pathlib.Path, now: datetime.datetime) -> None:
     expected_revision = getattr(args, "expect_revision", None)
-    if expected_revision is not None and (args.all or args.skip_push or len(args.filenames) != 1):
-        raise ValueError("--expect-revisionは同期を省略せずにファイル名1件を指定してください")
+    if expected_revision is not None and (
+        problem := _wi_arguments.expect_revision_problem(
+            all_entries=args.all, skip_push=args.skip_push, filename_count=len(args.filenames)
+        )
+    ):
+        raise ValueError(problem)
     if args.all:
         filenames = _bulk_transition(args, private_notes, now, action="reject")
         if filenames:
@@ -258,7 +267,7 @@ def cmd_return_to_inbox(args: argparse.Namespace, private_notes: pathlib.Path, n
     """return-to-inboxサブコマンド: processingからinbox/へ戻しcommit・push。  pyfltr: allow-comment
 
     保留判定でprocessing化済みの対象を未処理状態へ戻す用途で使う
-    （`agent-toolkit:process-wi/references/orchestration.md`参照）。
+    （`agent-toolkit:process-wi/SKILL.md`「処理中の取り込みと追加」参照）。
     位置引数の重複は`_wi_filenames.dedup_positional_filenames`で除去し、除去件数が0より大きい場合は警告する。
     """
     if args.all:

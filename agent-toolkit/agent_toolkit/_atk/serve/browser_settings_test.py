@@ -166,8 +166,9 @@ async def test_related_settings_share_a_purpose_page(screen_harness: _ScreenHarn
                 "session_review_auto_start",
             ],
         ),
-        ("工程別モデル", "models", ["execute_model", "codex_fast_mode", "agents_concurrency"]),
-        ("接続・資格情報", "connections", ["claude_credits_env", "codex_payg_provider"]),
+        ("工程別モデル", "models", ["execute_model"]),
+        ("接続・資格情報", "connections", ["claude_credits_env", "codex_payg_provider", "codex_fast_mode"]),
+        ("環境", "other", ["agents_concurrency"]),
     ):
         if mobile:
             await page.locator("#settings-group-picker").select_option(label=title)
@@ -201,8 +202,6 @@ async def test_stage_models_are_listed_top_down_before_model_options(screen_harn
         "chores_model",
         "chores_fast_model",
         "write_model",
-        "codex_fast_mode",
-        "agents_concurrency",
     ]
 
 
@@ -211,9 +210,6 @@ async def test_stage_models_are_listed_top_down_before_model_options(screen_harn
 async def test_settings_shows_supported_keys_and_saves_with_cli_validation(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "config"))
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_SERVE_PORT", "54001")
     page = screen_harness.page
     await page.goto(screen_harness.base_url + "/settings")
@@ -279,8 +275,6 @@ async def test_settings_shows_supported_keys_and_saves_with_cli_validation(
 async def test_settings_save_notice_is_visible_at_bottom_of_narrow_screen(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "config"))
     page = screen_harness.page
     await page.set_viewport_size({"width": 320, "height": 360})
     await page.goto(screen_harness.base_url + "/settings")
@@ -303,14 +297,12 @@ async def test_settings_save_notice_is_visible_at_bottom_of_narrow_screen(
     await playwright.async_api.expect(summary).to_contain_text("次回起動: 54002")
 
 
+@pytest.mark.real_host
 @pytest.mark.cpu_limit(1.5, reason="設定の複数操作を隔離した実サーバーとブラウザーで確かめる（途中までのCPU実測0.719秒）。")
 @pytest.mark.asyncio(loop_scope="session")
 async def test_settings_temporary_repository_and_array_operations(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "config"))
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     page = screen_harness.page
     await page.goto(screen_harness.base_url + "/settings")
 
@@ -370,9 +362,6 @@ async def test_settings_temporary_repository_and_array_operations(
 async def test_settings_engine_order_shows_reordered_candidates_and_applies(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "config"))
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     page = screen_harness.page
     await page.goto(screen_harness.base_url + "/settings")
     nav = page.get_by_role("navigation", name="設定の分類")
@@ -448,8 +437,6 @@ async def test_settings_lists_only_the_host_model_catalogs(
 async def test_settings_host_scope_and_native_deadline(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "config"))
     page = screen_harness.page
     await page.goto(screen_harness.base_url + "/settings")
     expect = playwright.async_api.expect
@@ -536,9 +523,6 @@ class _FakeRemotes:
 
 
 def _remotes(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, names: tuple[str, ...]) -> _FakeRemotes:
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "config"))
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     config_settings.save_config({"remote_hosts": json.dumps(list(names)), "serve_host": "local-host"})
     remotes = _FakeRemotes(config.settings_snapshot(tmp_path), {name: {"serve_host": f"{name}-host"} for name in names})
     remotes.install(monkeypatch)
@@ -742,10 +726,28 @@ async def test_repository_separates_shared_and_per_host_attributes(
     await hosts.get_by_label("alphaのワークツリー").fill("/srv/alpha-new")
     await hosts.get_by_label("alphaのprocess-loopの対象").select_option("true")
     await _screenshot(page, "settings-repository")
+    # pyfltr: allow-comment ホストごとの最右の入力欄は、共通欄の入力欄と同じ右端にそろう。
+    shared_right = await shared.get_by_label("編集可否").evaluate("node => node.getBoundingClientRect().right")
+    loop_right = await hosts.get_by_label("alphaのprocess-loopの対象").evaluate("node => node.getBoundingClientRect().right")
+    assert abs(shared_right - loop_right) <= 2
+    await expect(hosts.locator("thead th")).to_have_count(3)
+    await expect(hosts.locator(".settings-repository-field-label").first).to_be_hidden()
     await item.get_by_role("button", name="保存", exact=True).click()
     await expect(item.locator(".settings-item-form > [data-row-result]")).to_have_text("保存しました。")
     await expect(hosts.locator('[data-host="alpha"] [data-row-result]')).to_have_text("保存しました。")
     assert json.loads(config_settings.load_config()["repositories"])[repo]["edit"] == "awi"
+    await page.set_viewport_size({"width": 390, "height": 900})
+    # pyfltr: allow-comment 狭い幅は列見出しを隠すため、各欄に項目名が見え、表は画面からはみ出さない。
+    alpha = hosts.locator('[data-host="alpha"]')
+    await expect(alpha.locator(".settings-repository-field-label")).to_have_text(["ワークツリー", "process-loopの対象"])
+    await expect(alpha.locator(".settings-repository-field-label").first).to_be_visible()
+    lefts = await alpha.locator(".settings-repository-field-label, input, select").evaluate_all(
+        "nodes => nodes.map(node => node.getBoundingClientRect().left)"
+    )
+    assert len(lefts) == 4 and max(lefts) - min(lefts) <= 1
+    assert await hosts.evaluate("node => node.getBoundingClientRect().right <= document.documentElement.clientWidth")
+    assert await page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth")
+    await _screenshot(page, "settings-repository-390")
     assert remotes.updates == [
         ("alpha", {"action": "repo", "operation": "set", "repo": repo, "path": "/srv/alpha-new", "process_loop": True})
     ]
@@ -794,7 +796,7 @@ async def test_closed_items_are_one_line_and_descriptions_are_hidden(
     expect = playwright.async_api.expect
     await expect(page.locator('[data-setting="serve_host"] [data-host="alpha"] input')).to_have_count(1)
     heights: list[float] = []
-    groups = ("工程別モデル", "接続・資格情報", "利用枠", "週次・自動実行", "atk serve", "その他の設定とパス")
+    groups = ("工程別モデル", "接続・資格情報", "利用枠", "週次・自動実行", "atk serve", "環境")
     for index, title in enumerate(groups):
         if width < 600:
             await page.locator("#settings-group-picker").select_option(label=title)
@@ -825,6 +827,35 @@ async def test_closed_items_are_one_line_and_descriptions_are_hidden(
     await expect(item.locator("summary .settings-current-values")).to_be_hidden()
     await expect(item.locator("summary .settings-row-label")).to_be_visible()
     await _screenshot(page, f"settings-item-open-{width}")
+
+
+@pytest.mark.parametrize("width", [1280, 390, 320])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_usage_setting_selects_show_every_option_without_clipping(screen_harness: _ScreenHarness, width: int) -> None:
+    page = screen_harness.page
+    await page.set_viewport_size({"width": width, "height": 900})
+    await page.goto(screen_harness.base_url + "/settings")
+    if width < 600:
+        await page.locator("#settings-group-picker").select_option(label="利用枠")
+    else:
+        await page.get_by_role("navigation", name="設定の分類").get_by_role("button", name="利用枠", exact=True).click()
+    rows = page.locator("#settings-content details.settings-row[data-setting]:visible:has(select)")
+    assert await rows.count() > 0
+    for index in range(await rows.count()):
+        await _open_setting(rows.nth(index))
+    clipped = await rows.evaluate_all(
+        """rows => rows.flatMap(row => [...row.querySelectorAll("select")]).filter(select => {
+          // pyfltr: allow-comment 選択肢の最長の文と矢印が収まる幅（max-content）より狭く描かれた選択欄を探す。
+          const shown = select.getBoundingClientRect().width;
+          const previous = select.style.cssText;
+          select.style.cssText += ";inline-size: max-content; max-inline-size: none; flex: none";
+          const needed = select.getBoundingClientRect().width;
+          select.style.cssText = previous;
+          return shown + 0.5 < needed;
+        }).map(select => select.closest("[data-setting]").dataset.setting)"""
+    )
+    assert clipped == []
+    await _screenshot(page, f"settings-usage-selects-{width}")
 
 
 @pytest.mark.parametrize("width", [1280, 320])
