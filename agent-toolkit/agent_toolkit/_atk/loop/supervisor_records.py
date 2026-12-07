@@ -31,6 +31,8 @@ class SessionInfo:
     window: float | None = None
     usage_limited: bool = False
     resets_at: float | None = None
+    started_at: str | None = None
+    """今のturnを始めた時刻（`atk agents show`の`started_at`）。新しいturnが始まったかの判定に使う。  pyfltr: allow-comment"""
 
 
 _USAGE_LIMIT_MARKERS = ("usagelimit", "usage_limit", "usage limit", "hit your limit")
@@ -158,6 +160,14 @@ class State:
     pending_handoff: dict[str, str] | None = None
     rotation_notice: dict[str, str] | None = None
     failures: list[float] = dataclasses.field(default_factory=list)
+    failure_pause_until: float | None = None
+    """停止の上限に達した時、オーケストレーターの起動を休む期限。  pyfltr: allow-comment"""
+    service_scope: str | None = None
+    """会話の状態を持つagents_serverの管理領域（`AGENT_TOOLKIT_AGENTS_SERVICE_SCOPE`の値）。Noneは未記録。pyfltr: allow-comment
+
+    スーパーバイザーの会話ID（`supervisor_id`）の配下の状態はこの領域の管理サービスが持つ。
+    コードの位置（作業ツリー、公開中の配布物）が変わっても領域を変えないよう、最初に記録した値を使い続ける（`runner.py`）。
+    """
     urgent_seen: list[str] = dataclasses.field(default_factory=list)
     urgent_seq: int = 0
     distribution_seen: str | None = None
@@ -199,6 +209,11 @@ class State:
     """結果が確定しないまま見限った監査役の起動の鍵と、見限った時刻。後から現れた会話を破棄する。  pyfltr: allow-comment"""
     audit_discarded: list[str] = dataclasses.field(default_factory=list)
     """見限った起動から後で現れて破棄した監査役の会話。そのturn終了を担当の終了として転送しない。  pyfltr: allow-comment"""
+    wake_unconfirmed: dict[str, Any] | None = None
+    """配送を確定できなかった起こし。送った会話、送る前のturnの開始時刻、結果、同じ会話で続いた回数。  pyfltr: allow-comment
+
+    次の点検で新しいturnが始まっていなければ、再開が失敗したと判定する。
+    """
 
 
 def load(directory: pathlib.Path) -> State:

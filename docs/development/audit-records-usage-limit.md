@@ -52,6 +52,6 @@ atk run-script session-review-evidence -- --claude-session-id '<対象session ID
   前任への依頼文と時刻の記録は`/home/eco/.cache/agent-toolkit/managed-temp/session-c58e4db0ca66586e/handoff-measure2-47138/`に置いた（一時領域のため後日は残らない）。
   Claudeの委譲先と、引き継ぎ記録や会話の全文が大きい場合は計測していない。
 - 監督の判定: `agent-toolkit/agent_toolkit/_atk/loop/supervisor.py`の`step`は、統括の状態が`running`・`pending`・`starting`・照会不能なら後任を起動しない。
-  `completed`以外は停止とみなして交代し、`FAILURE_WINDOW_SECONDS`（3600秒）内に`FAILURE_LIMIT`（3回）止まると監督を止める。
+  `completed`以外は停止とみなして交代し、`FAILURE_WINDOW_SECONDS`（3600秒）内に`FAILURE_LIMIT`（3回）止まると、`FAILURE_PAUSE_SECONDS`（1800秒）起動を休んでから再び試す（2026-12-07までは監督を止めていた）。
   Claudeの5時間上限の解除待ちの間もsessionの状態は`running`のままである。
   根拠は`agent-toolkit/agent_toolkit/_agents_server/claude_retry_flow_test.py`の`session.status == "running" and session.usage_limit_resume_at is not None`の確認である。

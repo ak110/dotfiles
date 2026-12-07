@@ -237,6 +237,7 @@ class AgentsOperations:
             _number(value.get("context_window")),
             limited,
             resets_at,
+            str(value["started_at"]) if value.get("started_at") else None,
         )
 
     def _report_usage_wait(self, session_id: str, value: Mapping[str, Any]) -> None:
@@ -307,7 +308,8 @@ class AgentsOperations:
 
     def read_service_load(self) -> service_load.Snapshot | None:
         try:
-            return service_load.read_current(progress_service_load.current_directory(os.environ), now=time.time())[1]
+            directory = progress_service_load.current_directory(children.environment(self.supervisor_id))
+            return service_load.read_current(directory, now=time.time())[1]
         except (OSError, ValueError) as error:
             print(f"agents_serverの負荷を読めない: {error}", flush=True)
             return None
@@ -393,6 +395,12 @@ class _Loop:
         self.ops = AgentsOperations(directory)
         self.supervisor = sv.Supervisor(directory, self.ops, state_dir=state_paths.state_dir())
         self.ops.supervisor_id = self.supervisor.supervisor_id
+        # 会話の状態を持つ管理領域を初回に記録し、コードの位置が変わった後もその領域を使う。  # pyfltr: allow-comment
+        scope = self.supervisor.state.service_scope
+        if scope is None:
+            scope = children.current_scope(self.supervisor.supervisor_id)
+            self.supervisor.record_service_scope(scope)
+        children.pin_service_scope(scope)
         # オーケストレーターと担当はスーパーバイザーの会話IDを呼出元に起動する。  # pyfltr: allow-comment
         # そのため1つの待機で両方のturn終了を受け取る。  # pyfltr: allow-comment
         self.waiter = sessions.Waiter(directory / "wait.log")
@@ -472,6 +480,8 @@ class _Loop:
 
     def _requested(self) -> bool:
         st = self.supervisor.state
+        if st.failure_pause_until is not None and time.time() < st.failure_pause_until:
+            return (self.directory / "stop.json").exists()
         if st.pending_handoff is not None or st.orchestrator is None:
             return True
         inbox = self.directory / "inbox"

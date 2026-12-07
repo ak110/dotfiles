@@ -44,7 +44,13 @@ hookはオーケストレーターの判別に使う。
 """
 FAILURE_WINDOW_SECONDS = 3600
 FAILURE_LIMIT = 3
-"""この時間内にこの回数だけオーケストレーターが止まったら、起こし直さずにスーパーバイザーを止める。  pyfltr: allow-comment"""
+"""この時間内にこの回数だけオーケストレーターが止まったら、起こし直しを`FAILURE_PAUSE_SECONDS`休む。  pyfltr: allow-comment"""
+FAILURE_PAUSE_SECONDS = 1800
+"""停止の上限に達した後、オーケストレーターの起動を休む時間。休んだ後は失敗を数え直して起動を試す。  pyfltr: allow-comment
+
+起動し直しを続けて費用がかさむのを防ぎつつ、原因が解けたら手作業の再起動なしに復旧させる。
+スーパーバイザーを終えてsystemdに起動し直させると、残った失敗の記録で直後に再び止まり、10秒ごとの試行を繰り返すため、自身で休む。
+"""
 DISTRIBUTION_QUIET_SECONDS = 600
 DISTRIBUTION_LIMIT_SECONDS = 1800
 """配布物の更新による交代は、最後の変化からQUIETたつか、最初の不一致からLIMITたった後のturnの区切りで行う。
@@ -103,6 +109,8 @@ class Supervisor(Inbox):
         self._reap_abandoned()
         self._observe_distribution(now, distribution)
         self._audit(now)
+        if st.failure_pause_until is not None and (paused := self._await_failure_pause(now)) is not None:
+            return paused
         if st.pending_handoff is not None:
             return self._continue_handoff(now, distribution)
         if st.orchestrator is None:
@@ -146,7 +154,29 @@ class Supervisor(Inbox):
             return self._begin_handoff(now, distribution, "配布物の更新")
         if info.tokens is not None and info.tokens >= context_policy.rotation_ceiling(info.window):
             return self._begin_handoff(now, distribution, f"コンテキスト使用量{int(info.tokens)}が上限を超えた")
+        if (missed := self._missed_wake(info)) is not None:
+            print(f"起こしの伝言でオーケストレーターの新しいturnが始まらなかった（{missed}）。後任を起動する", flush=True)
+            return self._begin_handoff(now, distribution, f"起こしの伝言で新しいturnが始まらなかった（{missed}）", failure=True)
         return self._wake(now, distribution, info)
+
+    def _missed_wake(self, info: SessionInfo) -> str | None:
+        """前回の起こしで新しいturnが始まらず、同じ会話へ送り直さない時、その理由を返す。  pyfltr: allow-comment
+
+        再開が初期化で失敗すると、会話は前のturnの状態（`completed`と同じ開始時刻）に戻る。
+        未確定が同じ会話で2回続いた時は後任へ渡し、1回目の未確定だけ送り直す。
+        配送の失敗が確定した結果（`reply_failed`など）は送った時点で`UNDELIVERABLE`として後任へ渡すため、ここへは来ない。
+        """
+        st = self.state
+        record = st.wake_unconfirmed
+        if record is None:
+            return None
+        if record.get("session_id") != st.orchestrator or record.get("started_at") != info.started_at:
+            st.wake_unconfirmed = None
+            self._save()
+            return None
+        if int(record.get("count") or 0) >= 2:
+            return str(record.get("delivery") or "配送の結果が未確定")
+        return None
 
     def _await_usage_limit(self, now: float, distribution: str) -> Outcome:
         """利用上限の解除を待つ。待つ間も停止要求には従い、期限の後は後任を起動する。  pyfltr: allow-comment"""
@@ -159,6 +189,25 @@ class Supervisor(Inbox):
             return "continue"
         st.usage_limit_until = None
         return self._begin_handoff(now, distribution, "利用上限の解除を待った後の再開")
+
+    def _await_failure_pause(self, now: float) -> Outcome | None:
+        """停止の上限による休止の間は起動しない。停止要求には従い、期限を過ぎたらNoneを返して続ける。  pyfltr: allow-comment"""
+        st = self.state
+        assert st.failure_pause_until is not None
+        if (self.directory / "stop.json").exists():
+            (self.directory / "stop.json").unlink(missing_ok=True)
+            return "stop"
+        if now < st.failure_pause_until:
+            return "continue"
+        st.failure_pause_until = None
+        self._save()
+        (self.directory / "stopped.json").unlink(missing_ok=True)
+        print("停止の上限による休止を終え、オーケストレーターの起動を再び試す", flush=True)
+        return None
+
+    def record_service_scope(self, scope: str) -> None:
+        self.state.service_scope = scope
+        self._save()
 
     def _observe_distribution(self, now: float, distribution: str) -> None:
         """採用済みの配布物との不一致と、値が変わった時刻を記録する。  pyfltr: allow-comment
@@ -296,6 +345,7 @@ class Supervisor(Inbox):
         st.token_notice = False
         st.send_failed_since = None
         st.last_wake_at = now
+        st.wake_unconfirmed = None
         if st.periodic_origin is None:
             st.periodic_origin = now
         st.orchestrators.append(
@@ -316,9 +366,19 @@ class Supervisor(Inbox):
         return len(st.failures) >= FAILURE_LIMIT
 
     def _failed(self, now: float, detail: str) -> Outcome:
-        atomic_write(self.directory / "stopped.json", json.dumps({"at": now, "detail": detail}, ensure_ascii=False))
-        self.ops.notify("process-loopのスーパーバイザーが止まった")
-        return "stop"
+        """停止の上限に達した。失敗を数え直し、`FAILURE_PAUSE_SECONDS`だけ起動を休んでから再び試す。  pyfltr: allow-comment"""
+        st = self.state
+        st.failures = []
+        st.failure_pause_until = now + FAILURE_PAUSE_SECONDS
+        self._save()
+        atomic_write(
+            self.directory / "stopped.json",
+            json.dumps({"at": now, "detail": detail, "resume_at": st.failure_pause_until}, ensure_ascii=False),
+        )
+        resume = clock(st.failure_pause_until)
+        print(f"{detail}。{resume}までオーケストレーターの起動を休み、その後に再び試す", flush=True)
+        self.ops.notify(f"process-loopのオーケストレーターを起動できないため、{resume}まで休んでから再び試す")
+        return "continue"
 
     def orchestrator_sessions(self) -> set[str]:
         return {str(record["session_id"]) for record in self.state.orchestrators}
@@ -432,8 +492,18 @@ class Supervisor(Inbox):
                 now, distribution, f"オーケストレーターへの送信が{minutes}分失敗し続けた（再開できない）", failure=True
             )
         if delivery not in DELIVERED:
+            previous = st.wake_unconfirmed or {}
+            same = previous.get("session_id") == st.orchestrator and previous.get("started_at") == info.started_at
+            st.wake_unconfirmed = {
+                "session_id": st.orchestrator,
+                "started_at": info.started_at,
+                "delivery": delivery,
+                "count": (int(previous.get("count") or 0) if same else 0) + 1,
+            }
+            self._save()
             return "continue"
         st.send_failed_since = None
+        st.wake_unconfirmed = None
         delivered = {item["id"] for item in items}
         st.pending = [item for item in st.pending if item["id"] not in delivered]
         self._apply_kept(items, now)

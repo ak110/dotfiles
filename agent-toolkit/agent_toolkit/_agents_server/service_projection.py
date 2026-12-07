@@ -371,8 +371,12 @@ class ProjectionHub:
                     writer.path,
                 ):
                     raise ActionableError(
-                        "同じ会話の状態は旧MCP接続が所有しています。旧側の仕事と結果を保持しました",
-                        next_action="初回移行では起動中の会話を旧接続のまま使う。会話終了後の通常起動で新しいバージョンへ移る",
+                        "同じ会話の状態は別の生きた書込主体（旧MCP接続か、別の管理領域の管理サービス）が所有しています。"
+                        "所有する側の仕事と結果を保持しました",
+                        next_action=(
+                            "起動中の会話は所有する側（旧接続、または同じAGENT_TOOLKIT_AGENTS_SERVICE_SCOPEの管理領域）から操作する。"
+                            "会話の終了後の通常起動で新しい接続・領域へ移る"
+                        ),
                     )
 
                 writer._active = True
