@@ -175,6 +175,10 @@ _ALLOWED_UNRESOLVED_REFERENCE_COUNTS = {
         pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
     ): 1,
     (
+        f"{_PLUGIN_PREFIX}/skills/draft-wi/references/wi-saving.md",
+        pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
+    ): 1,
+    (
         f"{_PLUGIN_PREFIX}/skills/delegate/references/delegation-waiting.md",
         pathlib.Path("docs/development/audit-sol-2026-11-29-proposals.json"),
     ): 1,
