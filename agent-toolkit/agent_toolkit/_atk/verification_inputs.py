@@ -11,7 +11,7 @@ import time
 from agent_toolkit._common.inherited_venv import strip_inherited_venv
 from agent_toolkit._git import command as _git_command
 
-VERSION = 3
+VERSION = 4
 
 _SCAN_SECONDS = 10
 _SCAN_ENTRIES = 250_000
@@ -20,6 +20,8 @@ _SCAN_ENTRIES = 250_000
 _CACHE_NAMES = frozenset(
     {"__pycache__", ".ruff_cache", ".hypothesis", ".pytest_cache", ".mypy_cache", ".textlintcache", ".launch-uv-cache"}
 )
+# POSIXとWindowsの仮想環境の配置。  pyfltr: allow-comment
+_RECORD_PATTERNS = ("lib/python*/site-packages/*.dist-info/RECORD", "Lib/site-packages/*.dist-info/RECORD")
 _LEGACY_CACHE_ROOTS = frozenset({".venv", "node_modules", "agent-toolkit-agy", "agent-toolkit-codex", "agent-basics-agy"})
 
 type _Attributes = tuple[int, int, int, int, int, int]
@@ -69,6 +71,27 @@ def _file_attributes(
     if not stat.S_ISREG(target.st_mode):
         raise OSError("参照先の検証入力を同定できない")
     return (_stable_attributes(entry, second), _stable_attributes(target, second))
+
+
+# 仮想環境は導入済みの配布物の一覧と各RECORDで同定する。  pyfltr: allow-comment
+# `uv run`は`pyproject.toml`の時刻が変わるとeditableの配布物を導入し直し、起動スクリプトを書き換える。  pyfltr: allow-comment
+# ファイルの属性で同定すると検証の途中の再導入で前後の同定値がずれ、成功を再利用できない。  pyfltr: allow-comment
+# RECORDは導入したファイルの内容のハッシュを持ち、`uv_cache.json`の行を除けば導入内容の変化だけを表す。  pyfltr: allow-comment
+def _virtual_environment(root: pathlib.Path, budget: _ScanBudget) -> str:
+    fingerprint = hashlib.blake2b(digest_size=16)
+    fingerprint.update((root / "pyvenv.cfg").read_bytes() + b"\0")
+    records = sorted({path.resolve(strict=True) for pattern in _RECORD_PATTERNS for path in root.glob(pattern)})
+    for record in records:
+        budget.take_entry()
+        distribution = record.parent.name
+        lines = [
+            line
+            for line in record.read_bytes().splitlines()
+            if not line.startswith(os.fsencode(f"{distribution}/uv_cache.json,"))
+        ]
+        fingerprint.update(os.fsencode(record.relative_to(root.resolve(strict=True))) + b"\0")
+        fingerprint.update(b"\n".join(lines) + b"\0")
+    return "venv:" + fingerprint.hexdigest()
 
 
 def _tree(root: pathlib.Path, second: int, budget: _ScanBudget) -> str:
@@ -144,7 +167,9 @@ def identify(
             if path.name in _CACHE_NAMES:
                 continue
             entry = path.lstat()
-            if stat.S_ISDIR(entry.st_mode) and not _is_reference(entry):
+            if stat.S_ISDIR(entry.st_mode) and not _is_reference(entry) and (path / "pyvenv.cfg").is_file():
+                result[str(path)] = _virtual_environment(path, budget)
+            elif stat.S_ISDIR(entry.st_mode) and not _is_reference(entry):
                 result[str(path)] = _tree(path, second, budget)
             else:
                 result[str(path)] = [list(value) for value in _file_attributes(path, entry, second)]

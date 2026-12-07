@@ -9,7 +9,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from agent_toolkit._atk import lane_records, lane_report, status_resources
-from agent_toolkit._atk.loop import runner, state_file
+from agent_toolkit._atk.loop import runner, state_file, supervisor_records
 from agent_toolkit._atk.serve import entry_index, process_loop_status
 from agent_toolkit._atk.wi import branches as wi_branches
 from agent_toolkit._atk.wi import constants as wi_constants
@@ -222,6 +222,9 @@ def _collect_lanes(supervisor_id: object, now: float) -> list[dict[str, Any]] | 
 
 
 def _pending_item_timestamp(item: Mapping[str, Any]) -> float | None:
+    queued = item.get("queued_at")
+    if isinstance(queued, (int, float)) and not isinstance(queued, bool) and float(queued) > 0:
+        return float(queued)
     raw_at = item.get("at")
     if isinstance(raw_at, (int, float)) and not isinstance(raw_at, bool) and float(raw_at) > 0:
         return float(raw_at)
@@ -245,7 +248,9 @@ def _supervisor_summary(directory: pathlib.Path, state: Mapping[str, Any] | None
     pending_times = [
         stamp
         for item in (pending if isinstance(pending, list) else ())
-        if isinstance(item, Mapping) and (stamp := _pending_item_timestamp(item)) is not None
+        if isinstance(item, Mapping)
+        and supervisor_records.deliverable(item)
+        and (stamp := _pending_item_timestamp(item)) is not None
     ]
     oldest_pending = max(0, int(now - min(pending_times))) if pending_times else None
     raw_wake = (state or {}).get("last_wake_at")

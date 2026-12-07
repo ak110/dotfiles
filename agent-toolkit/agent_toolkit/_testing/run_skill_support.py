@@ -91,6 +91,10 @@ record = {{
         json.loads(pathlib.Path(args[args.index("--settings") + 1]).read_text(encoding="utf-8")).get("env", {{}})
         if "--settings" in args else None
     ),
+    "settings_plugins": (
+        json.loads(pathlib.Path(args[args.index("--settings") + 1]).read_text(encoding="utf-8")).get("enabledPlugins")
+        if "--settings" in args else None
+    ),
 }}
 if kind == "session" and os.environ.get("FAKE_CAPTURE_RUN_RECORD"):
     active = pathlib.Path(os.environ["FAKE_CAPTURE_RUN_RECORD"])

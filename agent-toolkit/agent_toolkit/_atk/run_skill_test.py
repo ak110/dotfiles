@@ -14,7 +14,7 @@ from agent_toolkit import atk
 from agent_toolkit._atk import run_skill, run_skill_batch, weekly_schedule
 from agent_toolkit._atk.wi import add as wi_add
 from agent_toolkit._atk.wi import frontmatter, submit, submit_startup
-from agent_toolkit._common import session_review
+from agent_toolkit._common import session_review, startup_features
 from agent_toolkit._testing import git_repository, wi_entry_files
 from agent_toolkit._testing.run_skill_support import (
     _engine_env,
@@ -52,6 +52,8 @@ def test_claude_session_runs_skill_with_goal_and_reports_log(
     assert sessions[0]["env"]["CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS"] == "0"
     assert sessions[0]["env"]["CLAUDE_CODE_PROMPT_CACHE_TTL"] == "5m"
     assert sessions[0]["settings_env"]["CLAUDE_CODE_PROMPT_CACHE_TTL"] == "5m"
+    # 画面を扱わない担当へPlaywright MCPを起動させない。  pyfltr: allow-comment
+    assert sessions[0]["settings_plugins"] == {startup_features.PLAYWRIGHT_PLUGIN: False}
     assert argv[:2] == ["claude", "-p"]
     for option, value in (
         ("--permission-mode", "auto"),

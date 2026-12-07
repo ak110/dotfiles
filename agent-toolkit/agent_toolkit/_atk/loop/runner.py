@@ -238,6 +238,7 @@ class AgentsOperations:
             limited,
             resets_at,
             str(value["started_at"]) if value.get("started_at") else None,
+            value.get("result_held") is True,
         )
 
     def _report_usage_wait(self, session_id: str, value: Mapping[str, Any]) -> None:
