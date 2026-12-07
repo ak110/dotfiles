@@ -23,13 +23,11 @@ _PACKAGES = (
     (
         "fonts-wqy-zenhei_0.9.45-8_all.deb",
         "cfed2c29164ff2f133e40ed2046610b172b8618d174840936ac4ec9b6fd668e7",
-        "eaf1d2323f8bc668f4077eb5765041ecb3b3a6cb",
         "https://deb.debian.org/debian/pool/main/f/fonts-wqy-zenhei/fonts-wqy-zenhei_0.9.45-8_all.deb",
     ),
     (
         "fonts-liberation_2.1.5-3_all.deb",
         "3d5c47480067b9615f6bf9b0eda6eefcab9d837af609827015445e8e759b5b8c",
-        "e084722a90e16ede89809ae1e6f164e8c52c2978",
         "https://deb.debian.org/debian/pool/main/f/fonts-liberation/fonts-liberation_2.1.5-3_all.deb",
     ),
 )
@@ -45,7 +43,7 @@ class FontFetchError(RuntimeError):
 
 def cache_root(cache_home: pathlib.Path) -> pathlib.Path:
     """`cache_home`（ホストのキャッシュの置き場）の下で、固定した版の組ごとの展開先を返す。  pyfltr: allow-comment"""
-    key = hashlib.sha256("\n".join(digest for _, digest, _, _ in _PACKAGES).encode()).hexdigest()[:16]
+    key = hashlib.sha256("\n".join(digest for _, digest, _ in _PACKAGES).encode()).hexdigest()[:16]
     return cache_home / FONT_DIRECTORY_NAME / key
 
 
@@ -80,19 +78,16 @@ def chromium_environment(root: pathlib.Path) -> dict[str, str]:
     }
 
 
-def _download(name: str, digest: str, sha1: str, url: str) -> bytes:
-    failures = []
-    for candidate in (url, f"https://snapshot.debian.org/file/{sha1}"):
-        try:
-            with urllib.request.urlopen(candidate, timeout=60) as response:  # noqa: S310
-                content = response.read()
-        except OSError as error:
-            failures.append(f"{candidate}: {error}")
-            continue
-        if hashlib.sha256(content).hexdigest() == digest:
-            return content
-        failures.append(f"{candidate}: SHA-256が一致しない")
-    raise FontFetchError(f"{name}を取得できない（{'; '.join(failures)}）")
+def _download(name: str, digest: str, url: str) -> bytes:
+    try:
+        with urllib.request.urlopen(url, timeout=60) as response:  # noqa: S310
+            content = response.read()
+    except OSError as error:
+        # trixieの更新で版が消えた時はCIの版も変わるため、_PACKAGESをCIの版へ更新する。  pyfltr: allow-comment
+        raise FontFetchError(f"{name}を取得できない（{url}: {error}）") from error
+    if hashlib.sha256(content).hexdigest() != digest:
+        raise FontFetchError(f"{name}のSHA-256が一致しない（{url}）")
+    return content
 
 
 def _ar_member(archive: bytes, prefix: str) -> bytes:
@@ -127,8 +122,8 @@ def fetch(root: pathlib.Path) -> None:
         fonts = staging / "data" / FONT_DIRECTORY_NAME
         fonts.mkdir(parents=True)
         (staging / "cache").mkdir()
-        for name, digest, sha1, url in _PACKAGES:
-            _extract(_download(name, digest, sha1, url), fonts)
+        for name, digest, url in _PACKAGES:
+            _extract(_download(name, digest, url), fonts)
         (staging / _COMPLETE).touch()
         if root.exists() and not (root / _COMPLETE).is_file():
             shutil.rmtree(root)
