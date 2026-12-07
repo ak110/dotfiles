@@ -2,6 +2,7 @@
 
 旧世代が残ると、実行中の委譲先が旧接続の所有で失敗し、CPUとI/Oを使い続ける。
 判定と終了は管理サービス自身が行い（保持する作業があれば終了しない）、本工程は要求と結果の表示だけを持つ。
+process-loopの管理サービスは隔離領域で動くため、通常の管理領域と全ての隔離領域を対象にする。
 """
 
 import logging
@@ -9,6 +10,7 @@ import os
 from pathlib import Path
 
 from agent_toolkit._agents_server import service_prune
+from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._common import dotfiles_mode, runtime_environment, service_distribution, windows_security
 
 from pytools._internal import log_format, post_apply_outcome
@@ -21,15 +23,41 @@ _TAG = "agents_server"
 def run() -> post_apply_outcome.PostApplyOutcome:
     if dotfiles_mode.is_minimal() or windows_security.is_elevated_above_user_processes():
         return post_apply_outcome.PostApplyOutcome()
-    directory = service_distribution.normal_namespace(runtime_environment.CallerContext(os.environ, Path.cwd()))
-    try:
-        report = service_prune.prune(directory)
-    except (OSError, ValueError) as error:
+    base = service_distribution.normal_namespace(runtime_environment.CallerContext(os.environ, Path.cwd()))
+    failures = []
+    changed = False
+    for directory, result in service_prune.prune_all(base):
+        area = _area(base, directory)
+        if not isinstance(result, service_prune.PruneReport):
+            failures.append(f"{area} ({directory}): {result}")
+            continue
+        changed |= bool(result.stopped or result.forgotten)
+        summary = result.summary()
+        if summary is not None:
+            logger.info(log_format.format_status(_TAG, f"{area}: {summary}"), extra=log_format.SHOW)
+    if failures:
         return post_apply_outcome.PostApplyOutcome(
-            failure=f"受付先でない管理サービスの世代を片付けられない ({directory}): {error}",
+            changed=changed,
+            failure="受付先でない管理サービスの世代を片付けられない: " + "; ".join(failures),
             next_action=post_apply_outcome.CHECK_UPDATE_LOG,
         )
-    summary = report.summary()
-    if summary is not None:
-        logger.info(log_format.format_status(_TAG, summary), extra=log_format.SHOW)
-    return post_apply_outcome.PostApplyOutcome(changed=bool(report.stopped or report.forgotten))
+    return post_apply_outcome.PostApplyOutcome(changed=changed)
+
+
+def _area(base: Path, directory: Path) -> str:
+    """出力で管理領域を見分ける名前を返す。隔離領域は、世代の記録から名前の元になった配布元を探す。  pyfltr: allow-comment"""
+    if directory == base:
+        return "通常の管理領域"
+    try:
+        roots = {entry["root"] for entry in GenerationRegistry(directory).generations().values() if entry.get("root")}
+    except OSError, ValueError, KeyError, TypeError:
+        roots = set()
+    for root in sorted(roots):
+        try:
+            source = service_distribution.source_root(Path(root))
+        except OSError, ValueError, KeyError, TypeError:
+            continue
+        scope = f"{service_distribution.DISTRIBUTION_SCOPE_PREFIX}{os.path.normcase(str(source))}"
+        if service_distribution.scoped_namespace(base, scope) == directory:
+            return f"隔離領域（配布元 {log_format.home_short(source)}）"
+    return f"隔離領域（{directory.name.removeprefix(f'{base.name}-isolated-')[:12]}）"

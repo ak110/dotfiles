@@ -12,7 +12,7 @@ from claude_agent_sdk import ClaudeAgentOptions, ClaudeSDKClient, SystemMessage
 from claude_agent_sdk._internal.query import Query
 from claude_agent_sdk._internal.transport.subprocess_cli import SubprocessCLITransport
 
-from agent_toolkit._agents_server import service_rpc
+from agent_toolkit._agents_server import claude_runtime, service_rpc
 from agent_toolkit._agents_server.service_claude_io import SdkResource
 from agent_toolkit._agents_server.service_io import Runtime
 from agent_toolkit._agents_server.service_resources import ResourceBroker, sdk_event_codec
@@ -326,3 +326,48 @@ async def test_disconnect_discards_unread_events():
     await client.disconnect()
 
     assert identifier not in broker._resources
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("remote", [True, False])
+async def test_disconnect_wait_timeout_still_removes_resource_from_origin(monkeypatch: pytest.MonkeyPatch, remote: bool):
+    """切断の待ちを打ち切っても、元世代のbrokerから資源が消え、元世代が終了を妨げられない。  pyfltr: allow-comment
+
+    2026-12-07のeuryaleで、Claude CLIの停止が切断の待ち時間を超え、元世代に解放済みの資源が
+    未確認のイベントとともに残り、受付先でない旧世代が1日以上終わらなかった。
+    """
+    origin = ResourceBroker("G1")
+    stopping = asyncio.Event()
+    stopped = asyncio.Event()
+
+    async def close():
+        stopping.set()
+        await stopped.wait()
+
+    identifier = origin.register({"close": close})
+    await origin.emit(identifier, {"message": sdk_event_codec().encode(SystemMessage(subtype="init", data={}))})
+    if remote:
+        assert await origin.transfer(identifier, "G1", "G2")
+        runtime = Runtime("G2", {"generation": "G2"}, ResourceBroker("G2"))
+
+        async def request(_origin, name, params):
+            # pyfltr: allow-comment 元世代は要求側が接続を閉じても、受け付けた操作を最後まで進める。
+            return await asyncio.shield(asyncio.create_task(getattr(origin, name)(**params)))
+
+        monkeypatch.setattr(service_rpc, "request", request)
+        client = SdkResource.attach(runtime, {"identifier": identifier, "origin": {"generation": "G1"}, "sequence": 0})
+    else:
+        runtime = Runtime("G1", {"generation": "G1"}, origin)
+        client = SdkResource.attach(runtime, {"identifier": identifier, "origin": runtime.target, "sequence": 0})
+    monkeypatch.setattr(claude_runtime, "_DISCONNECT_TIMEOUT", 0.05)
+    backend = object.__new__(claude_runtime.ClaudeRuntime)
+    backend._disconnects = set()
+
+    await backend._disconnect_client(client)
+    assert stopping.is_set()
+    assert identifier in origin._resources
+
+    stopped.set()
+    async with asyncio.timeout(5):
+        while identifier in origin._resources:
+            await asyncio.sleep(0.01)
