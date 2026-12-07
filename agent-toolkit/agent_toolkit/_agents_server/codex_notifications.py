@@ -369,8 +369,10 @@ class CodexNotificationsMixin:
                 session.record_current_item_start(None)
                 if not (session.interrupt_requested and session.result_available and item.get("type") == "agentMessage"):
                     await self._consume_item(session, item)
-                if item.get("type") == "contextCompaction" and (evidence := _compaction_evidence(session)) is not None:
-                    evidence["compacted"] = ""
+                if item.get("type") == "contextCompaction":
+                    session.context_deliveries.forget()
+                    if (evidence := _compaction_evidence(session)) is not None:
+                        evidence["compacted"] = ""
                 await compaction_metrics.observe_compaction_item(session, method, params)
         elif method == "item/agentMessage/delta":
             delta = params.get("delta")
