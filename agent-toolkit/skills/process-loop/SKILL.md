@@ -83,7 +83,7 @@ description: >
   手順は`agent-toolkit:implement/SKILL.md`「process-loopのレーン」に従う。
 - 通常のWIは、急ぎ（`priority: urgent`）、依存の解消、古さの順に優先する。
   急ぎの新着と急ぎへ上げた未着手のWIは`agent-toolkit:process-wi/SKILL.md`「処理中の取り込みと追加」に従う。
-- 対象・系統の範囲と所有の分け方は「対象と系統」、レーン数の上限、1レーンの件数の基本と減らす条件、急ぎのWIのまとめ方は「レーン分けと配分」に従う（どちらも`agent-toolkit:process-wi/references/orchestration.md`）。
+- 対象・系統の範囲と所有の分け方は`agent-toolkit:process-wi/SKILL.md`「対象と系統」、レーン数の上限、1レーンの件数の基本と減らす条件、急ぎのWIのまとめ方は`agent-toolkit:process-wi/SKILL.md`「レーン分けと配分」に従う。
   上限の機械的な値は`atk wi process-loop exec -- status`のレーン上限と同じである。
 - 並行するレーンの数は、この上限の内側で利用枠の残りと目的関数の制約で決める。
   エンジンの利用枠の保護（Claudeの週次枠、Codexの週次の取り置き）が止めるのはそのエンジンのサブスクリプション接続の新規起動だけで、工程別設定の残りの候補と予算内の従量課金では起動できる。
