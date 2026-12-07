@@ -433,6 +433,9 @@ pytestの分割間で所要に偏りがあれば本書「pytest分割の所要�
    統合許可を求める前に`atk lane integrate --check-only`を実行し、出力の`project_verification`にある統合時の検証を候補の作業ツリーで先に実行するかは、比較で選ぶ。
    先に実行すると統合時の検証の所要（同資料の観測で約36〜1626秒）とCPUを2回払い、省くと統合時の検証だけが行う検査（`verification-sync`など）の失敗を統合許可の後に直すため再レビューと再許可が要る。
    生成物、設定、統合時の検証だけが行う検査の対象を変えた候補では先に実行し、レーンの変更範囲の検証が統合時の検証の対象を覆った候補では省き、選んだ理由を引き継ぎ記録へ残す。
+   統合先との差分のファイルが`.claude/skills/*/SKILL.md`のfrontmatterの`verifies`に当たる時は、この比較に依らず`integration_ready`の報告の前に、そのスキルの網羅検査を再実行して性質を確かめ、`uv run --frozen pyfltr verification-sync --update <スキルのパス>`で`verified-digest`を更新してcommitする。
+   その候補で`uv run --frozen python scripts/pyfltr_precommit.py --review-static <統合先の完全OID>`を実行し、統合時の検証と同じ`verification-sync`の照合（`pyfltr ci`が全スキルの記録を照らす）が通ることを確かめる。
+   不一致なら記録値とスキルのパスを示して終了1になる。
 2. 統合準備完了の前に、レーンの作業ツリーで`uv run --frozen python scripts/ci_candidate.py --required-only <統合先の完全OID>`を実行する。
    統合先からの変更が、200件以上、`.github/`か`scripts/ci_*.py`、性能検査の基盤、Windowsだけで動く経路のいずれかに当たれば候補のCI全体（約11分）を待ち、失敗したら同じレーンで直してから報告する。
    当たらなければpushせずに終了0で返るので、候補のCIを待たない。
