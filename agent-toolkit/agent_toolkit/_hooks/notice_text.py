@@ -193,10 +193,10 @@ GIT_COMMIT_SEPARATOR_MISSING = NoticeText(
     "件名の次に空行を1行入れてください。",
 )
 GIT_COMMIT_WI_NOT_TRAILER = NoticeText(
-    "`WI:`行がGitのtrailerとして読まれない（末尾の段落の外にあるか、trailerでない行と同じ段落にある）。"
-    "統合の事前検査はtrailerでWIとcommitの対応を読むため、統合の時点で止まる。",
-    "`WI:`行を末尾の`Co-Authored-By:`行と同じ段落へ、空行を挟まずに置いてください。"
-    "commit済みなら`git commit --amend`で本文を直してください。",
+    "`WI:`行がGitの`trailer`として読まれない（末尾の段落の外にあるか、`trailer`でない行と同じ段落にある）。"
+    "統合の事前検査は`trailer`でWIと`commit`の対応を読むため、統合の時点で止まる。",
+    "`WI:`行を末尾の`Co-Authored-By:`行と同じ段落へ、空行を入れずに置いてください。"
+    "`commit`済みなら`git commit --amend`で本文を直してください。",
 )
 GIT_COMMIT_RECHECK_FIX = "`git commit`の件名と本文の書式を確認してください。"
 

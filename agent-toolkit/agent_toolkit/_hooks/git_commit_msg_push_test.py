@@ -179,5 +179,5 @@ def test_rejects_agent_commit_with_wi_line_outside_trailers(repo: pathlib.Path) 
     rejected = _git(repo, "push", "origin", "main")
 
     assert rejected.returncode != 0
-    assert "trailerとして読まれない" in rejected.stderr
+    assert "`trailer`として読まれない" in rejected.stderr
     assert _remote_head(repo) == published

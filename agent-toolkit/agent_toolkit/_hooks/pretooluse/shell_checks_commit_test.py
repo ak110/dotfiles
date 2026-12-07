@@ -179,4 +179,4 @@ def test_wi_line_outside_git_trailers_warns_before_commit(tmp_path: pathlib.Path
 
     command = f"git commit -m {shlex.quote(message)}"
     result = _run({"tool_name": "Bash", "cwd": str(tmp_path), "tool_input": {"command": command}})
-    assert ("trailerとして読まれない" in _hook_text(result)) is warned
+    assert ("`trailer`として読まれない" in _hook_text(result)) is warned
