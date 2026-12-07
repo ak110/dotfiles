@@ -150,3 +150,4 @@ def test_an_audit_without_messages_rides_on_the_next_wake(tmp_path: pathlib.Path
     assert len(ops.sent) == sent + 1
     assert "worker-a" in ops.sent[-1][1]
     assert "数えた値: レーン0" in ops.sent[-1][1], "次の起こしに添えて会話の記録に残す"
+    assert ops.sent[-1][1].index("worker-a") < ops.sent[-1][1].index("[audit-"), "監査の項目は伝言の末尾に置く"

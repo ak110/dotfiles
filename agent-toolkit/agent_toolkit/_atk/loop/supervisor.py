@@ -717,8 +717,12 @@ class Supervisor:
         st = self.state
         assert st.orchestrator is not None
         items = list(st.pending)
-        lines = [_item_line(item) for item in items if not item.get("quiet")]
-        quiet = [_item_line(item) for item in items if item.get("quiet")]
+        # 監査役の結果は返却の本文を含むので末尾に置く。  # pyfltr: allow-comment
+        # 画面は最初の監査の行より前の行を他の項目として数える。  # pyfltr: allow-comment
+        # 伝言の無い結果だけでは起こさない。  # pyfltr: allow-comment
+        lines = [_item_line(item) for item in items if "audit" not in item]
+        audits = [_item_line(item) for item in items if "audit" in item]
+        loud = any("audit" in item and not item.get("quiet") for item in items)
         rotation = st.rotation_notice
         if rotation is not None:
             note = rotation.get("note") or "（無し）"
@@ -729,18 +733,18 @@ class Supervisor:
         if st.last_wake_at < cutoff <= now:
             lines.append(f"- リリースの便（{_clock(slot)}）の締切（{_clock(cutoff)}）を過ぎた。")
         due = self._due_jobs(now)
-        if lines or any(standalone for _, _, standalone in due):
+        if lines or loud or any(standalone for _, _, standalone in due):
             lines += [_periodic_line(job, done) for job, done, _ in due]
         tokens_over = context_policy.boundary_due(info.tokens)
-        load_seen = self._load_notice(lines) if lines else None
-        if lines and tokens_over and not st.token_notice:
+        load_seen = self._load_notice(lines) if lines or loud else None
+        if (lines or loud) and tokens_over and not st.token_notice:
             lines.append(
                 f"- コンテキスト使用量が{int(info.tokens or 0)}で目安{context_policy.BOUNDARY_TOKENS}を超えた。"
                 "作業の区切りで引き継ぎを書き、atk wi process-loop handoff --file <ファイル>で交代を求める。"
             )
-        if not lines:
+        if not lines and not loud:
             return "continue"
-        lines += quiet
+        lines += audits
         delivery = self.ops.send(st.orchestrator, f"[スーパーバイザーから {_clock(now)}]\n" + "\n".join(lines))
         if delivery in UNDELIVERABLE:
             return self._begin_handoff(now, distribution, f"オーケストレーターへ伝言を届けられない（{delivery}）", failure=True)

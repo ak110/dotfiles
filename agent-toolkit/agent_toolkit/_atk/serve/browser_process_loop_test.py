@@ -212,8 +212,8 @@ async def test_automated_rows_are_closed_on_load_and_refresh(
         await expect(wake).not_to_have_class(re.compile(r"\bevent-audit\b"))
         append(
             auto_message(
-                "[スーパーバイザーから 01:05]\n- [end-9] 担当 worker-a のturnが終わった。\n"
-                f"- [audit-7] {sv.AUDIT_LINE_QUIET}\n状態: completed",
+                "[スーパーバイザーから 01:05]\n- [end-9] 担当 worker-a のturnが終わった。\n- 定期: キューの再判定の期日。\n"
+                f"- [audit-7] {sv.AUDIT_LINE_QUIET}\n状態: completed\n- 監査の返却の箇条書き",
                 source="agents-server",
                 kind="delivery",
             )
@@ -229,10 +229,14 @@ async def test_automated_rows_are_closed_on_load_and_refresh(
         audits = transcript.locator(".event-audit")
         await expect(audits).to_have_count(2)
         await expect(audits.first).not_to_have_class(re.compile(r"\bevent-audit-findings\b"))
-        await expect(audits.first.locator("summary .event-input-summary")).to_have_text("監査: 伝言なし、他1件")
+        await expect(audits.first.locator("summary .event-input-summary")).to_have_text("監査: 伝言なし・他2件")
         await expect(audits.first.locator("summary .event-kind")).to_have_text("自動挿入")
         await expect(audits.last).to_have_class(re.compile(r"\bevent-audit-findings\b"))
         await expect(audits.last.locator("summary .event-input-summary")).to_have_text("監査: 伝言あり")
+        await page.set_viewport_size({"width": 320, "height": 640})
+        await expect(audits.first.locator("summary .event-kind")).to_be_hidden()
+        preview = audits.first.locator("summary .event-input-summary")
+        assert await preview.evaluate("node => node.scrollWidth <= node.clientWidth"), "320pxでも省略されない"
 
 
 @pytest.mark.asyncio(loop_scope="session")

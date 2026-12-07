@@ -327,6 +327,9 @@
 #process-loop-transcript .event-audit > summary { background: var(--color-primary-quiet); }
 #process-loop-transcript .event-audit-findings { border-inline-start-color: var(--color-warning); }
 #process-loop-transcript .event-audit-findings > summary { background: var(--color-warning-quiet); }
+@media (max-width: 30rem) {
+  #process-loop-transcript .event-audit > summary .event-kind { display: none; }
+}
 #process-loop-stopped { margin-block: 0 var(--space-4); }
 body[data-screen="agents"] {
   min-block-size: 100%;
