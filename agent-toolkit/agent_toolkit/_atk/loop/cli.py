@@ -1,6 +1,6 @@
 """`atk wi process-loop`のスーパーバイザーの操作。  pyfltr: allow-comment
 
-`run`・`status`・`tell`・`handoff`・`exec`・`judgment`・`periodic-done`・`stop`を扱う。
+`run`・`status`・`snapshot`・`tell`・`handoff`・`exec`・`judgment`・`periodic-done`・`stop`を扱う。
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ import subprocess
 import time
 
 from agent_toolkit._atk import outcome
-from agent_toolkit._atk.loop import children, judgment, periodic, runner, service
+from agent_toolkit._atk.loop import children, judgment, periodic, runner, service, snapshot
 from agent_toolkit._common import delegated_session, display_time
 from agent_toolkit._common.atomic_file import atomic_write
 
@@ -234,4 +234,15 @@ def cmd_periodic_done(args: argparse.Namespace) -> int:
     """
     periodic.record(runner.root(), _own_session(), list(args.jobs))
     outcome.report_success(f"定期の仕事の実施を記録した（{'・'.join(args.jobs)}）。次の期日は今から30分後")
+    return 0
+
+
+def build_snapshot_parser(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--json", action="store_true", help="機械可読なJSONで出力する")
+
+
+def cmd_snapshot(args: argparse.Namespace) -> int:
+    """process-loopの処理量・滞留・レーン・負荷のスナップショットを出力する。  pyfltr: allow-comment"""
+    data = snapshot.collect()
+    print(snapshot.dumps_json(data) if args.json else snapshot.format_text(data))
     return 0
