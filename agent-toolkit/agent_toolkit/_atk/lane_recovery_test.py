@@ -41,12 +41,16 @@ def test_delete_uses_held_allocation_after_selection_file_expires(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], leased: bool
 ) -> None:
     repo, selected, record = _create(tmp_path, monkeypatch, capsys)
-    _selection_with(selected, [_HELD_WI], integrated=False)
+    _selection_with(selected, [_HELD_WI])
     code, _held, stderr = _invoke(capsys, *_create_args(repo, selected))
     assert code == 0, stderr
     worktree = pathlib.Path(record["worktree"])
     (worktree / "result.txt").write_text("統合した成果\n", encoding="utf-8")
-    git_repository.run_git(repo, "merge", "--ff-only", git_repository.commit_all(worktree, "統合した成果"))
+    head = git_repository.commit_all(worktree, "統合した成果")
+    git_repository.run_git(repo, "merge", "--ff-only", head)
+    saved = json.loads(pathlib.Path(record["record_path"]).read_text(encoding="utf-8"))
+    saved.update(processed_wis=[_HELD_WI], integration={"phase": "finalized", "new_head": head})
+    _lane_records.save(pathlib.Path(record["record_path"]), saved)
     selected.unlink()
     hold_leases(monkeypatch, {_HELD_WI: "another-session"} if leased else {})
     code, result, stderr = _invoke(capsys, "delete")
@@ -83,7 +87,7 @@ def test_retired_lane_only_removes_covered_changes(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], kind: str
 ) -> None:
     repo, selected, record = _create(tmp_path, monkeypatch, capsys)
-    _selection(selected, integrated=False)
+    _selection(selected)
     worktree = pathlib.Path(record["worktree"])
     record_path = pathlib.Path(record["record_path"])
     if kind != "initial":
@@ -139,8 +143,8 @@ def test_retired_lane_only_removes_covered_changes(
     mode = ("--lane", "lane-01") if kind == "nested" else ("--repo", str(repo))
     code, result, stderr = _invoke(capsys, "delete", *mode)
 
-    if kind in {"merged", "same-tree", "cache", "dirty", "ignored", "cache-note", "cached-repo"}:
-        # 取込みを確かめた登録は、選定の統合状態と作業ツリーに残る中身を保持の理由にしない。  # pyfltr: allow-comment
+    if kind in {"merged", "same-tree", "cache", "dirty", "ignored", "cache-note", "cached-repo", "initial"}:
+        # 全WIを処置済みで成果が辿れる登録は、作業ツリーに残る中身を保持の理由にしない。  # pyfltr: allow-comment
         assert code == 0 and result["removed"] == ["lane-01"], stderr
         assert not record_path.exists() and not worktree.exists()
         proof = result["proofs"]["lane-01"]
@@ -154,8 +158,6 @@ def test_retired_lane_only_removes_covered_changes(
         if kind == "nested":
             assert "内包" in result["retained"][0]["reason"]
             assert (worktree / "nested" / ".git").is_file()
-        if kind == "initial":
-            assert "開始HEADから進んでいない" in result["retained"][0]["reason"]
     assert git_repository.git_output(repo, "branch", "--list", "user-owned").strip() == "user-owned"
 
 
@@ -220,7 +222,7 @@ def test_delete_sweeps_orphans(
     # 別の会話がリース中のWIを割り当てたレーンは、回収せずに保持する。  # pyfltr: allow-comment
     hold_leases(monkeypatch, {_HELD_WI: other_session})
     monkeypatch.setenv(lane.SESSION_ENV, "lane-test-session")
-    _selection(selected, integrated=False)
+    _selection(selected)
     original = pathlib.Path(record["worktree"])
     (original / "covered.txt").write_text("取込み済み", encoding="utf-8")
     covered = git_repository.commit_all(original, "旧レーンの成果")
@@ -541,7 +543,7 @@ def test_retired_lane_removes_plugin_content_in_any_state(tmp_path, monkeypatch,
     from agent_toolkit._atk.lane_worktree_cleanup import PROJECTION_MANIFEST, projection_manifest  # pylint: disable=import-outside-toplevel
 
     repo, selection, record = _create(tmp_path, monkeypatch, capsys)
-    _selection(selection, integrated=False)
+    _selection(selection)
     worktree = pathlib.Path(record["worktree"])
     source = worktree / "agent-toolkit"
     generated = worktree / "agent-toolkit-codex"
@@ -576,7 +578,7 @@ def test_retired_lane_removes_plugin_content_in_any_state(tmp_path, monkeypatch,
 @pytest.mark.cpu_limit(3.0, reason="固定生成先のハッシュ照合と保持理由を実Gitと公開の回収操作で確かめる。")
 def test_retired_lane_removes_fixed_generated_output_in_any_state(tmp_path, monkeypatch, capsys, root, state):
     repo, selection, record = _create(tmp_path, monkeypatch, capsys)
-    _selection(selection, integrated=False)
+    _selection(selection)
     worktree = pathlib.Path(record["worktree"])
     (worktree / ".gitignore").write_text(f"/{root}/\n", encoding="ascii")
     committed = git_repository.commit_all(worktree, "生成先の設定")

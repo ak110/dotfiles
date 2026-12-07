@@ -46,14 +46,16 @@ class _Scenario:
     limit: int
     prepared: tuple[str, ...]
     leased: bool = False
+    wis: tuple[str, ...] = (_X,)
 
 
 _SCENARIOS = (
     _Scenario("limit", 1, ()),
     _Scenario("same-wi", 2, ()),
     _Scenario("reuse-vs-delete", 2, ("lane",)),
-    _Scenario("handover", 2, ("lane", "commit", "integrated")),
-    _Scenario("handover-leased", 2, ("lane", "commit", "integrated"), leased=True),
+    _Scenario("partial-reuse-vs-delete", 2, ("lane", "commit", "integrated", "partial"), wis=(_X, _Y)),
+    _Scenario("handover", 2, ("lane", "commit", "integrated", "settled")),
+    _Scenario("handover-leased", 2, ("lane", "commit", "integrated", "settled"), leased=True),
     _Scenario("integrate-vs-delete", 2, ("lane", "commit")),
 )
 _CONVERSATIONS = {"A": "conversation-a", "B": "conversation-b", "C": "conversation-c"}
@@ -178,7 +180,7 @@ def _prepare(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, scenario: 
     assert state.is_relative_to(tmp_path.parent), "状態の置き場所が試験の一時領域に隔離されていない"
     world = _World(repo, state, tmp_path / "snapshot")
     if "lane" in scenario.prepared:
-        created = lane_create.create(_create_args(repo, _LANE_X, _X), frozenset({_CONVERSATIONS["A"]}))
+        created = lane_create.create(_create_args(repo, _LANE_X, *scenario.wis), frozenset({_CONVERSATIONS["A"]}))
         world.creators[_LANE_X] = _CONVERSATIONS["A"]
         if "commit" in scenario.prepared:
             worktree = pathlib.Path(created["worktree"])
@@ -186,6 +188,17 @@ def _prepare(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, scenario: 
             world.head = git_repository.commit_all(worktree, "統合する成果")
             if "integrated" in scenario.prepared:
                 git_repository.run_git(repo, "merge", "--ff-only", world.head)
+            if (
+                processed := [_X]
+                if "partial" in scenario.prepared
+                else list(scenario.wis)
+                if "settled" in scenario.prepared
+                else []
+            ):
+                path = pathlib.Path(created["record_path"])
+                record = json.loads(path.read_text(encoding="utf-8"))
+                record.update(processed_wis=processed, integration={"phase": "finalized", "new_head": world.head})
+                lane_records.save(path, record)
     shutil.copytree(work, world.snapshot / "work", symlinks=True)
     if state.exists():
         shutil.copytree(state, world.snapshot / "state", symlinks=True)
@@ -239,7 +252,7 @@ def _actors(world: _World, scenario: _Scenario) -> dict[str, Callable[[], Any]]:
 
         作業ツリーか変更が消えていれば、それ以上書かずに終える。 pyfltr: allow-comment
         """
-        result = create("A", _LANE_X, _X)()
+        result = create("A", _LANE_X, *scenario.wis)()
         if not isinstance(result, dict):
             return result
         worktree = pathlib.Path(result["worktree"])
@@ -283,7 +296,7 @@ def _actors(world: _World, scenario: _Scenario) -> dict[str, Callable[[], Any]]:
             return {"A": create("A", _LANE_X, _X), "B": create("B", _LANE_Y, _Y)}
         case "same-wi":
             return {"A": create("A", _LANE_X, _X), "B": create("B", _LANE_Y, _Y, _X)}
-        case "reuse-vs-delete":
+        case "reuse-vs-delete" | "partial-reuse-vs-delete":
             return {"A": reuse_and_commit, "B": delete("B")}
         case "handover" | "handover-leased":
             return {"B": delete("B"), "C": delete("C")}

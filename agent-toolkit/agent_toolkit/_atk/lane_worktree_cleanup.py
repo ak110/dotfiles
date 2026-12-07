@@ -497,10 +497,11 @@ def eligibility(
     割当のWIが処理中（リースを持つprocessing）の間は保持し、不要の明示（discard）はリースを持つ会話だけが行える。
     稼働中の利用、主・統合先のworktree、upstreamのbranch、ロック、別のworktreeの内包は常に保持する。
     同じworktreeかbranchを別の登録が指す時は保持し、不要の明示では登録だけを外して資源には触れない。
-    成果がGitで統合先から辿れれば（祖先か内容の完全一致）、作業ツリーの中身は保持の理由にせず強制除去にする。
-    開始HEADのままで割当のWIの処置も確かめられない割当は、準備を終えていれば保持し、
-    準備未完了なら作業ツリーに未commit・未追跡の変更が無い時だけ回収する。
-    統合の最終化の未完了と作業ツリーのbranchの切替は、成果が辿れる時だけ回収する。
+    branchのcommitは、統合先から辿れる時だけ回収する（`lane_retirement.prove`）。
+    割当の全WIの処置（選定の統合状態か統合の記録）を確かめた登録だけを、作業ツリーの中身に依らず強制除去にする。
+    処置を確かめられない割当は、Gitの状態（部分統合、最終化の未完了、branchの切替、開始HEADのまま）に依らず、
+    準備を終えていれば保持する。担当がリースを取る前の再開と回収の競合で作業を失わないためである。
+    準備未完了の割当は、未commit・未追跡の変更が無い時だけ回収し、除去は強制せずGitの検査に任せる。
     """
     data = WorktreeData()
     origin = pathlib.Path(record["repo"])
@@ -561,16 +562,24 @@ def eligibility(
         return WorktreeData(["登録の無いworktreeが残っている"])
     if discard:
         data.discard_contents()
-    elif state.branch:
+        return data
+    if state.branch:
         try:
-            proof = lane_retirement.prove(record, repo)
+            lane_retirement.prove(record, repo)
         except _lane_records.record_errors() as error:
             data.reasons.insert(0, str(error))
-        else:
-            if proof["basis"] == "unstarted" and state.worktree_path:
-                data.contents.extend(inspect_worktree(worktree, trees, inspect_ignored=False, read_only=True).contents)
-            if not data.contents:
-                data.discard_contents()
-    else:
+            return data
+    current = _lane_records.allocation(dict(record))
+    if current["integrated"]:
         data.discard_contents()
+        return data
+    if record.get("ready"):
+        pending = sorted(set(current["lane_wis"]) - set(current["processed_wis"]))
+        data.reasons.append(
+            f"割当のWIに未処置が残る（{', '.join(pending) or '処置の記録なし'}）。"
+            "再開は同じ割当識別子で`atk lane create`、不要と確定したら"
+            f"`atk lane delete --lane {record['lane']} --discard`で回収する"
+        )
+    elif state.worktree_path:
+        data.contents.extend(inspect_worktree(worktree, trees, inspect_ignored=False, read_only=True).contents)
     return data

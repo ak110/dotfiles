@@ -1,5 +1,5 @@
 ---
-verified-digest: 315345f13b2b368e3277647cf01703c80fde66b62c359b7ac93eb544131c0e7e
+verified-digest: 10baa3297bf4602a53dfe52d889ed7465996241649ba9fc245638d7541c4f03c
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
@@ -34,7 +34,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
 ```
 
 - 変数が無い時は全シナリオが`skip`になる。
-  全6シナリオは計32通りで約13秒（2026年12月7日、Linux、1つのプロセス）かかり、シナリオごとに実Gitの作業ツリーを作り直すため、通常の試験のCPU警告ライン（1試験0.5秒）を超える。
+  全7シナリオは計39通りで約12秒（2026年12月7日、Linux、1つのプロセス）かかり、シナリオごとに実Gitの作業ツリーを作り直すため、通常の試験のCPU警告ライン（1試験0.5秒）を超える。
 - 出力はシナリオごとに、順序の数、所要、主体ごとの結果（作成・再利用・拒否・回収・保持・統合の相、未統合のcommitの有無）の分布、違反した性質、性質ごとの最初の反例（主体と手順の列）である。
 - 既知の誤りの版は`AGENT_TOOLKIT_LANE_INTERLEAVINGS_MUTANT=conversation-owner`を足して実行する（下の「検査が働く証拠」）。
 
@@ -65,7 +65,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
 | --- | --- | --- |
 | 性質1: 同じ統合先で未処置のWIを2つの割当が持たない | 2つの担当が同じWIを実装し、統合で衝突するか片方の成果が無駄になる | `same-wi` |
 | 性質2: 新しい配置の番号は上限以内で、空きがあればどれかの作成は成功する | 上限外の番号のレーンが増え、資源とレビューの枠を超える。空きがあるのに全て拒否すれば処理が止まる | `limit`、`same-wi` |
-| 性質3: 成果の取込みを確かめていない枠を回収しない。作成・再利用が成功した主体の作業ツリーと未commitの変更が、成果の統合前に消えず、未統合のcommitがどのbranchからも辿れなくならない | 引き継いだ担当の作業場と成果が失われる | `reuse-vs-delete` |
+| 性質3: 割当の全WIの処置を確かめていない枠を回収しない。作成・再利用が成功した主体の作業ツリーと未commitの変更が、成果の統合前に消えず、未統合のcommitがどのbranchからも辿れなくならない | 引き継いだ担当の作業場と成果が失われる | `reuse-vs-delete`、`partial-reuse-vs-delete` |
 | 性質4: 統合と回収のどの順序でも、レーンの成果のcommitが統合先かレーンのbranchから辿れ、統合が成功したら統合先が成果を含む | 統合途中の回収で成果が失われる | `integrate-vs-delete` |
 | 性質5: 作った会話が終わっても、使い終えた枠は他の会話の回収で解放される。割当のWIを別の会話が処理中（リースを持つprocessing）なら回収しない | 枠が誰にも回収されずに番号を占め続ける。処理中の作業場が消える | `handover`、`handover-leased` |
 | 停止: どの順序でも、全ての主体が例外も待ち続けもせずに終わる（CLIが終了2で報告する失敗は結果として扱う） | 作成・統合・回収がロック待ちで止まる | 全て |
@@ -76,7 +76,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
 
 ## シナリオと結果
 
-2026年12月7日の結果（性質3の追加と、成果の取込みを確かめられない枠を保持する修正の後）。
+2026年12月7日の結果（round 2の修正の後。割当の全WIの処置を確かめられない準備済みの枠を、Gitの状態に依らず保持する）。
 全シナリオで違反は無い。
 
 | シナリオ | 主体 | 順序 | 結果の分布 |
@@ -84,7 +84,8 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
 | `limit`（上限1） | A: `lane-<X>`を`--wi X`で作成、B: `lane-<Y>`を`--wi Y`で作成 | 4通り | どちらか一方だけが作成 |
 | `same-wi`（上限2） | A: `lane-<X>`を`--wi X`、B: `lane-<Y>`を`--wi Y --wi X`で作成 | 6通り | どちらか一方だけが作成 |
 | `reuse-vs-delete` | 開始HEADのままの`lane-<X>`（Aが作成、WIは未処置）を、Aが同じ割当識別子で再利用して未commitの変更を書いてcommitし、Bが回収 | 7通り | 再利用・commit・保持 7通り |
-| `handover` | Aが作り成果を統合先へ取り込んだ`lane-<X>`を、BとCが並行して回収 | 6通り | どちらか一方だけが回収 |
+| `partial-reuse-vs-delete` | `--wi X --wi Y`の`lane-<X>`で、Xだけを統合・最終化した枠を、Aが再利用して未commitの変更を書いてcommitし、Bが回収 | 7通り | 再利用・commit・保持 7通り |
+| `handover` | Aが作り全WIを統合・最終化した`lane-<X>`を、BとCが並行して回収 | 6通り | どちらか一方だけが回収 |
 | `handover-leased` | 同上で、XのリースをAが持つ | 6通り | 両方とも保持 |
 | `integrate-vs-delete` | commitを持つ`lane-<X>`を、Aが統合し、Bが回収 | 3通り | 統合の後の回収 2通り、回収の判定が先で保持 1通り |
 
@@ -98,6 +99,8 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
 - `lane_create._free_slot`の探索を上限+1まで広げる: `limit`が性質2に反した（`lane-02`へ配置）。
 - `lane_retirement.prove_heads`が統合先に含まれない先端も統合済みとする: `reuse-vs-delete`が性質3、`integrate-vs-delete`が性質4に反した。
 - `lane_retirement.prove`を、開始HEADのままの枠も統合先の祖先として回収できる2026年12月7日の修正前の版へ戻す: `reuse-vs-delete`が性質3に反した（29通り中16通りで、Aが再利用した作業ツリーと未commitの変更をBの回収が消した）。
+- round 1の修正の版（一部のWIの統合・最終化を、最終化の記録が先端と一致することで回収してよいとした版、88e44488f）: `partial-reuse-vs-delete`が性質3に反した（29通り中16通りで、Aの作業ツリーと未commitの変更をBの回収が消した）。
+  中身の有無だけを見て強制除去する中間の版でも、Bの判定の後にAが書く順序で性質3に反したため、準備済みの枠は中身に依らず保持する形にした。
 
 ## 欠陥と検証の誤りの区別
 

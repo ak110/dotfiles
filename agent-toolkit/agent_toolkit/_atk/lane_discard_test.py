@@ -25,11 +25,11 @@ def _wi(lane: str) -> str:
     return f"20261201-000000-{int(lane[5:]):03d}.md"
 
 
-def _assign(selected: pathlib.Path, *lanes: str) -> None:
+def _assign(selected: pathlib.Path, *lanes: str, integrated: tuple[str, ...] = ()) -> None:
     """選定原本に各レーンの割当のWIを1件ずつ置く。リースの差し替えで処理中を表す。  pyfltr: allow-comment"""
     document = {
         "選定": [{"WI": _wi(lane), "レーン": lane} for lane in lanes],
-        "レーン順序": [{"レーン": lane, "統合状態": "未統合"} for lane in lanes],
+        "レーン順序": [{"レーン": lane, "統合状態": "統合済み" if lane in integrated else "未統合"} for lane in lanes],
     }
     selected.write_text(yaml.safe_dump(document, allow_unicode=True), encoding="utf-8")
 
@@ -250,7 +250,7 @@ def test_successor_lists_previous_owner_and_takes_over_or_discards(tmp_path, mon
     git_repository.run_git(repo, "merge", "--ff-only", git_repository.commit_all(finished_worktree, "統合した成果"))
     _leave_content(repo, finished_worktree, "dirty")
     _leave_content(repo, pathlib.Path(unfinished["worktree"]), "unmerged")
-    _assign(selected, "lane-01", "lane-02")
+    _assign(selected, "lane-01", "lane-02", integrated=("lane-01",))
     leases = hold_leases(monkeypatch, {_wi("lane-02"): "lane-test-session"})
     monkeypatch.setenv(lane_records.SESSION_ENV, "successor-session")
 
@@ -450,7 +450,7 @@ def test_finalizing_only_the_representative_keeps_the_waiting_lane(tmp_path, mon
     git_repository.run_git(pathlib.Path(representative["worktree"]), "merge", "--ff-only", waiting["branch"])
     git_repository.run_git(repo, "merge", "--ff-only", representative["branch"])
     # 待ちのレーンの成果は統合先から辿れるが、割当のWIはまだ処理中である。  # pyfltr: allow-comment
-    _assign(selected, "lane-01", "lane-02")
+    _assign(selected, "lane-01", "lane-02", integrated=("lane-01",))
     hold_leases(monkeypatch, {_wi("lane-02"): "lane-test-session"})
 
     code, result, stderr = _invoke(capsys, "delete")

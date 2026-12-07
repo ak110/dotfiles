@@ -148,6 +148,7 @@ def test_allocation_belongs_to_the_wi_lease_not_the_creating_conversation(
 
     # 成果を統合し、リースが解けた後は、どの会話からでも回収でき、ロックと置き場所も残らない。  # pyfltr: allow-comment
     git_repository.run_git(repo, "merge", "--ff-only", head)
+    _edit_record(created, processed_wis=[_WI], integration={"phase": "finalized", "new_head": head})
     _held(monkeypatch, {})
     monkeypatch.setenv(lane.SESSION_ENV, "third")
     code, deleted, stderr = _invoke(capsys, "delete")
@@ -220,7 +221,9 @@ def test_expired_selection_keeps_the_allocation_from_the_record(
     assert code == 1 and "割当のWIが処理中" in kept["retained"][0]["reason"]
     worktree = pathlib.Path(created["worktree"])
     (worktree / "result.txt").write_text("統合した成果\n", encoding="utf-8")
-    git_repository.run_git(repo, "merge", "--ff-only", git_repository.commit_all(worktree, "統合した成果"))
+    head = git_repository.commit_all(worktree, "統合した成果")
+    git_repository.run_git(repo, "merge", "--ff-only", head)
+    _edit_record(created, processed_wis=[_WI], integration={"phase": "finalized", "new_head": head})
     _held(monkeypatch, {})
     code, deleted, stderr = _invoke(capsys, "delete")
     assert code == 0 and deleted["removed"] == ["lane-01"], stderr
@@ -476,7 +479,14 @@ def test_delete_ignores_worktree_contents_once_the_outcome_is_settled(
 @pytest.mark.parametrize("entry", ["delete", "exit"])
 @pytest.mark.parametrize(
     ("case", "removed"),
-    [("ready-initial", False), ("unready-dirty", False), ("unready-clean", True), ("integrated-dirty", True)],
+    [
+        ("ready-initial", False),
+        ("unready-dirty", False),
+        ("unready-clean", True),
+        ("partial-dirty", False),
+        ("switched-dirty", False),
+        ("integrated-dirty", True),
+    ],
 )
 def test_lane_without_settled_outcome_keeps_uncommitted_work(
     tmp_path: pathlib.Path,
@@ -486,21 +496,27 @@ def test_lane_without_settled_outcome_keeps_uncommitted_work(
     case: str,
     removed: bool,
 ) -> None:
-    """成果の取込みを確かめられない割当は、別の会話の回収と終了時の回収で作業ツリーと未commitの変更を失わない。
+    """割当の全WIの処置を確かめられない割当は、別の会話の回収と終了時の回収で作業ツリーと未commitの変更を失わない。
 
-    開始HEADのままで準備を終えた割当は保持し、準備未完了の割当は変更が無い時だけ回収する。
-    統合済みの成果を持つ割当は、作業ツリーに残る変更を保持の理由にしない。 pyfltr: allow-comment
+    準備を終えた割当は、Gitの状態（開始HEADのまま、一部のWIの統合と最終化、branchの切替）に依らず保持する。
+    準備未完了の割当は、変更が無い時だけ回収する。
+    全WIを統合して最終化した割当は、作業ツリーに残る変更を保持の理由にしない。 pyfltr: allow-comment
     """
     repo = _repo(tmp_path)
     _converse(monkeypatch, {"CLAUDE_CODE_SESSION_ID": "creator"})
     code, created, stderr = _invoke(
-        capsys, "create", "--repo", str(repo), "--base-branch", "main", "--lane", _LANE, "--wi", _WI
+        capsys, "create", "--repo", str(repo), "--base-branch", "main", "--lane", _LANE, "--wi", _WI, "--wi", _OTHER_WI
     )
     assert code == 0, stderr
     worktree = pathlib.Path(created["worktree"])
-    if case == "integrated-dirty":
+    if case in {"partial-dirty", "switched-dirty", "integrated-dirty"}:
         (worktree / "result.txt").write_text("統合した成果\n", encoding="utf-8")
-        git_repository.run_git(repo, "merge", "--ff-only", git_repository.commit_all(worktree, "統合した成果"))
+        head = git_repository.commit_all(worktree, "統合した成果")
+        git_repository.run_git(repo, "merge", "--ff-only", head)
+        processed = [_WI, _OTHER_WI] if case == "integrated-dirty" else [_WI]
+        _edit_record(created, processed_wis=processed, integration={"phase": "finalized", "new_head": head})
+    if case == "switched-dirty":
+        git_repository.run_git(worktree, "switch", "-c", "switched")
     if case.startswith("unready"):
         _edit_record(created, ready=False)
     if case != "unready-clean":
@@ -514,10 +530,11 @@ def test_lane_without_settled_outcome_keeps_uncommitted_work(
 
     assert worktree.exists() is not removed
     assert result["removed"] == ([_LANE] if removed else [])
-    if case == "ready-initial":
-        assert "開始HEADから進んでいない" in result["retained"][0]["reason"]
-    elif case == "unready-dirty":
+    if case == "unready-dirty":
         assert "未commitまたは未追跡の変更がある: work.py" in result["retained"][0]["reason"]
+    elif not removed:
+        assert "割当のWIに未処置が残る" in result["retained"][0]["reason"]
+    if case != "unready-clean" and not removed:
         assert (worktree / "work.py").read_text(encoding="utf-8") == "実装中\n"
 
 

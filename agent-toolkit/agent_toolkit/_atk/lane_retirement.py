@@ -10,10 +10,7 @@ lazy from agent_toolkit._atk.managed_temp import trial_registry
 def prove(record: dict[str, typing.Any], repo: pathlib.Path) -> dict[str, str]:
     """レーンbranchの成果が統合先から辿れることを確かめる。
 
-    最終化で記録した先端、祖先、内容の完全一致のどれかで認める。
-    開始HEADのままのbranchは、割当の全WIの処置（選定の統合状態か統合の記録）を確かめた時だけ認める。
-    処置が無ければ、準備を終えた割当（ready）では認めず、準備未完了の割当は`unstarted`として返して
-    作業ツリーの変更の確認を呼び出し側に任せる。  pyfltr: allow-comment
+    最終化で記録した先端、祖先、内容の完全一致のどれかで認める。  pyfltr: allow-comment
     """
     if _lane_records.common(repo) != record["common_dir"]:
         raise ValueError("repoのGit共通ディレクトリが所有記録と異なる")
@@ -26,13 +23,6 @@ def prove(record: dict[str, typing.Any], repo: pathlib.Path) -> dict[str, str]:
     integration = record.get("integration")
     if isinstance(integration, dict) and integration.get("phase") == "finalized" and integration.get("new_head") == head:
         return {"head": head, "base_head": base_head, "basis": "finalized"}
-    if head == record.get("initial_head") and not _lane_records.allocation(dict(record))["integrated"]:
-        if record.get("ready"):
-            raise ValueError(
-                "開始HEADから進んでいない（成果のcommitが無い）ため、着手前か作業中の割当を回収しない。"
-                f"不要と確定したら`atk lane delete --lane {record['lane']} --discard`で捨てる"
-            )
-        return {"head": head, "base_head": base_head, "basis": "unstarted"}
     return prove_heads(repo, head, base_head)
 
 
