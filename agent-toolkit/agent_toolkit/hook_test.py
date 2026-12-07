@@ -61,6 +61,25 @@ def test_every_hook_command_converts_launch_failure_to_non_blocking() -> None:
     assert not missing
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIXシェルのatk-hookを検証する")
+@pytest.mark.parametrize(("uv_exit", "expected"), [(0, 0), (1, 1), (2, 1), (127, 1)])
+def test_atk_hook_converts_launch_failure_to_non_blocking(tmp_path: pathlib.Path, uv_exit: int, expected: int) -> None:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    uv = bin_dir / "uv"
+    uv.write_text(f"#!/bin/sh\nexit {uv_exit}\n", encoding="utf-8")
+    uv.chmod(0o700)
+    result = subprocess.run(  # noqa: S603
+        [str(_SCRIPT.parents[1] / "scripts" / "atk-hook"), "pretooluse"],
+        input="{}",
+        capture_output=True,
+        check=False,
+        env={**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"},
+        text=True,
+    )
+    assert result.returncode == expected, result.stderr
+
+
 @pytest.mark.skipif(os.name == "nt", reason="登録コマンドをPOSIXシェルで検証する")
 @pytest.mark.parametrize("definition", _HOOK_DEFINITIONS, ids=lambda path: path.name)
 def test_registered_pretooluse_command_preserves_denial(definition, tmp_path) -> None:
