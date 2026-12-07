@@ -419,9 +419,6 @@ class _Orchestrator:
     def journal(self) -> Iterable[Mapping[str, Any]]:
         return list(self.entries)
 
-    def urgent(self) -> Iterable[str] | None:
-        return []
-
     def notify(self, title: str) -> None:
         raise AssertionError(f"通知しない: {title}")
 

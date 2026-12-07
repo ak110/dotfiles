@@ -542,27 +542,3 @@ def _add_mq_edit_parsers(sub: Any) -> None:
     observation.add_argument("resume", choices=("needs-verify", "reimplement"), help="観測だけを再開するか、再実装へ戻すか。")
     observation.add_argument("--body-file", required=True, metavar="PATH", help="見出しと再開区分を含まない記録の詳細。")
     _arguments.add_target_repo_arg(observation, help_extra="省略時は現在の作業リポジトリと一致するか確かめる。")
-
-    set_priority = _atk_help.add_command(sub, "set-priority", **_atk_help.HELP["atk wi set-priority"])
-    set_priority.add_argument(
-        "filename",
-        metavar="FILENAME",
-        help="更新する`inbox`・`processing`・`hold`のいずれかにあるAWIファイル名。",
-    ).completer = _active_filename_completer  # type: ignore[attr-defined]
-    set_priority.add_argument(
-        "priority",
-        choices=("urgent", "normal"),
-        help="`urgent`は現にある支障やデータ損失の危険、通常の着手前に見込まれる無視できない害の再発を根拠で示せる項目、`normal`は優先の解除。",
-    )
-    set_priority.add_argument("--reason", metavar="TEXT", help="urgentで必須。影響・証拠・解除条件をまとめた本文。")
-    set_priority.add_argument(
-        "--expect",
-        choices=("urgent", "normal"),
-        help="更新前に想定する優先区分。今の区分と異なれば更新せずに失敗する（他の更新を上書きしない）。",
-    )
-    set_priority.add_argument(
-        "--operation-id",
-        metavar="ID",
-        help="操作の識別子。同じ識別子で適用済みなら何も変えずに成功する（途中で止まった操作の再実行用）。",
-    )
-    _arguments.add_target_repo_arg(set_priority, help_extra="省略時は現在の作業リポジトリと一致するか確かめる。")

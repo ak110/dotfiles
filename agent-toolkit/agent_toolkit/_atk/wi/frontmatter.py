@@ -20,7 +20,7 @@ __all__ = [
     "write_entry_text",
 ]
 
-_TYPED_KEYS = frozenset({"queue_schedule", "important"})
+_TYPED_KEYS = frozenset({"queue_schedule"})
 
 
 def parse_frontmatter(text: str) -> tuple[dict[str, typing.Any], str] | None:

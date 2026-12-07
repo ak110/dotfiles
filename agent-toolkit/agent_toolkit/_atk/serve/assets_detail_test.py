@@ -49,7 +49,6 @@ def test_operations_reads_local_entries_and_detail_without_pull(
         "waiting_for_answer": False,
         "cooldown_until": None,
         "plan": False,
-        "important": False,
         "merge_branch": None,
         "merge_pending": False,
         "target_repo": "example/repo",

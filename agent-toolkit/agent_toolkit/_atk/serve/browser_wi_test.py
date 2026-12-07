@@ -374,39 +374,6 @@ async def test_changed_detail_inputs_confirm_discard_and_unchanged_input_closes(
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_work_item_important_conflict_preserves_latest_content(
-    browser_harness: _BrowserHarness, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _disable_wi_git(monkeypatch)
-    harness = browser_harness
-    page = harness.page
-    await page.goto(harness.base_url + "/?filename=awi.md")
-    detail = page.locator("#detail-dialog")
-    await playwright.async_api.expect(detail).to_be_visible()
-    await playwright.async_api.expect(page.locator("#connection-status")).to_have_attribute("data-connected", "true")
-
-    async def update_before_important(route: playwright.async_api.Route) -> None:
-        paths = list(harness.root.rglob("awi.md"))
-        assert len(paths) == 1
-        paths[0].write_text(paths[0].read_text(encoding="utf-8") + "\n外部から追記\n", encoding="utf-8")
-        await route.continue_()
-
-    await page.route("**/api/entries/important", update_before_important)
-    await page.get_by_role("button", name="重要設定", exact=True).click()
-    await playwright.async_api.expect(detail.get_by_role("alert")).to_contain_text("重要設定できませんでした")
-    await playwright.async_api.expect(detail.get_by_role("alert")).to_contain_text(
-        "未保存の入力があれば、閉じる前にコピーして退避してください。"
-    )
-    await playwright.async_api.expect(detail.get_by_role("alert")).to_contain_text(
-        "詳細を開き直し、最新の内容へ必要な変更だけを反映して保存してください。"
-    )
-    await playwright.async_api.expect(page.get_by_role("button", name="重要設定", exact=True)).to_be_disabled()
-    saved = next(harness.root.rglob("awi.md")).read_text(encoding="utf-8")
-    assert saved.endswith("外部から追記\n")
-    assert "important:" not in saved
-
-
-@pytest.mark.asyncio(loop_scope="session")
 async def test_work_item_url_and_selection_survive_state_change(
     browser_harness: _BrowserHarness, monkeypatch: pytest.MonkeyPatch
 ) -> None:

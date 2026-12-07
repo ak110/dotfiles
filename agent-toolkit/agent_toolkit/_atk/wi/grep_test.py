@@ -487,25 +487,20 @@ class TestGrepMultiplePatterns:
 
 
 @pytest.mark.parametrize("command", ["list", "show", "grep"])
-@pytest.mark.parametrize(
-    ("important", "expected"),
-    [("all", {"important.md", "ordinary.md"}), ("yes", {"important.md"}), ("no", {"ordinary.md"})],
-)
-def test_public_read_commands_filter_important_metadata(
+def test_public_read_commands_tolerate_legacy_important_and_priority_metadata(
     command: str,
-    important: str,
-    expected: set[str],
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """重要フラグの指定は一覧・全文表示・検索の公開出力へ同じ選択条件で作用する。"""
+    """廃止したimportant/priorityが残る保存済みWIも一覧・全文表示・検索でエラーなく読める。"""
     notes = _setup_notes(tmp_path)
-    marked = _write_awi_file(notes, "important.md", body="needle important")
+    marked = _write_awi_file(notes, "legacy.md", body="needle legacy")
     marked.write_text(
-        marked.read_text(encoding="utf-8").replace("type: awi\n", "type: awi\nimportant: true\n"), encoding="utf-8"
+        marked.read_text(encoding="utf-8").replace("type: awi\n", "type: awi\nimportant: true\npriority: urgent\n"),
+        encoding="utf-8",
     )
     _write_awi_file(notes, "ordinary.md", body="needle ordinary")
-    argv = [command, "--important", important, "--target-repo=all"]
+    argv = [command, "--target-repo=all"]
     if command == "show":
         argv.append("--all")
     elif command == "grep":
@@ -515,4 +510,4 @@ def test_public_read_commands_filter_important_metadata(
 
     assert code == 0
     assert not error
-    assert {name for name in ("important.md", "ordinary.md") if name in output} == expected
+    assert {name for name in ("legacy.md", "ordinary.md") if name in output} == {"legacy.md", "ordinary.md"}

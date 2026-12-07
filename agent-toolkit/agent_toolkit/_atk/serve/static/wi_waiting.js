@@ -37,8 +37,7 @@ export async function advanceWaiting(after, sessionGeneration, savedMessage = ''
       const candidates = payload.entries;
       for (let index = 0; index < candidates.length; index += 1) {
         const candidate = candidates[index];
-        const follows = candidate.important === true && after.important !== true ? false :
-          candidate.important !== true && after.important === true || candidate.filename > after.filename;
+        const follows = candidate.filename > after.filename;
         if (candidate.filename === after.filename || candidate.answered === true || !follows) continue;
         let detail;
         try {

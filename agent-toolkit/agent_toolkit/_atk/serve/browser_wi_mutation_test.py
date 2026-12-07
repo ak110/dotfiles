@@ -59,9 +59,7 @@ async def test_cancel_reject_keeps_the_work_item_and_restores_focus(browser_harn
     ),
 )
 @pytest.mark.parametrize("timing", ["natural", "during"])
-@pytest.mark.parametrize(
-    "operation", ["save", "answer", "user-comment", "important", "adopt", "hold", "delete", "create", "batch"]
-)
+@pytest.mark.parametrize("operation", ["save", "answer", "user-comment", "adopt", "hold", "delete", "create", "batch"])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_saved_mutation_commit_failure_with_watcher(
     browser_harness: _BrowserHarness,
@@ -80,7 +78,7 @@ async def test_saved_mutation_commit_failure_with_watcher(
         "ウザーの観測とtrace回収が必要（CPU最大実測0.717秒）。"
     ),
 )
-@pytest.mark.parametrize("operation", ["save", "important", "adopt", "hold"])
+@pytest.mark.parametrize("operation", ["save", "adopt", "hold"])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_low_height_saved_notice_and_controls_are_reachable(
     browser_harness: _BrowserHarness,

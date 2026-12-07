@@ -34,8 +34,6 @@ def item_line(item: Mapping[str, Any]) -> str:
             f"スーパーバイザー宛ての担当のturn終了を含みうる行{item['lost']}件を読めなかった。"
             "atk wi process-loop exec -- agents list --include-terminatedで担当の状態を確かめる。"
         )
-    if "urgent" in item:
-        return f"{head} 急ぎ（urgent）のWI {item['urgent']} が着手前に加わった。選定と稼働中の担当への割り込みを判断する。"
     if "release" in item:
         return f"{head} ユーザーが伝言[{item['release']}]を取り消した。その伝言に基づいて担当へ伝えた指示も取り消す。"
     if "text" in item:
