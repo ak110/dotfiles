@@ -78,6 +78,21 @@ def test_new_copy_reads_destination_only_when_source_changed_during_copy(tmp_pat
     assert (reused == copy) is not changed_during_copy
 
 
+def test_copy_leaves_out_what_the_content_digest_ignores(tmp_path):
+    source = _source(tmp_path)
+    for name in (".pytest_cache", ".ruff_cache", "node_modules", "__pycache__"):
+        (source / name).mkdir()
+        (source / name / "cached").write_text("generated\n", encoding="utf-8")
+    (source / "agent_toolkit" / ".ruff_cache").mkdir(parents=True)
+
+    copy = plugin_root.resolve_stable_plugin_root(source, independent=True)
+
+    assert sorted(path.name for path in copy.iterdir()) == [".claude-plugin", "agent_toolkit", "content.py"]
+    assert not (copy / "agent_toolkit" / ".ruff_cache").exists()
+    marker = json.loads((copy.parent / plugin_root_leases.SHARED_PLUGIN_ROOT_MARKER).read_text(encoding="utf-8"))
+    assert marker["digest"] == plugin_root.service_distribution.content_digest(copy)
+
+
 def test_independent_copy_failure_never_falls_back_to_source(tmp_path, monkeypatch):
     source = _source(tmp_path)
 

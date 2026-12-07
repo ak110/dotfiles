@@ -136,7 +136,7 @@ def _resolve_shared_root(root: Path) -> Path:
                 shutil.copytree(
                     root,
                     destination,
-                    ignore=shutil.ignore_patterns(*STABLE_PLUGIN_ROOT_EXCLUDED),
+                    ignore=shutil.ignore_patterns(*sorted(service_distribution.CONTENT_EXCLUDED)),
                     symlinks=True,
                 )
                 # pyfltr: allow-comment Windowsでは書いた直後のファイルの初回の読み取りが遅く、
