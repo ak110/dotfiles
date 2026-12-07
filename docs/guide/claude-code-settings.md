@@ -18,6 +18,7 @@ agent-toolkitの実効設定は`atk config list`で一覧表示し、`atk config
 ### `~/.claude/settings.json`
 
 - `autoMemoryEnabled`: `false`（自動メモリー機能を無効化）
+- `feedbackDrafts`: `"off"`（`SendFeedback`ツールを除去し、Claudeによるフィードバック下書きの自動作成を無効化）
 - `showClearContextOnPlanAccept`: `true`（plan mode承認時にコンテキストクリアの選択肢を表示）
 - `env.CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR`: `"1"`（Bash呼び出しごとに作業ディレクトリをプロジェクトへ戻す）
 - `env.CLAUDE_CODE_NO_FLICKER`: `"1"`（画面のちらつきを抑制）
@@ -32,6 +33,9 @@ agent-toolkitの実効設定は`atk config list`で一覧表示し、`atk config
 配布した値へ戻すには、`~/.claude/settings.json`の`modelSettings.<モデル>.autoCompactWindow`を削除する。
 トップレベルの`autoCompactWindow`は`update-dotfiles`が設定を更新するたびに配布した値で上書きするため、全モデル共通の値を手で変えても次の更新で戻る。
 値を変えて残すには`/autocompact`を使う（[設定の仕様](https://code.claude.com/docs/en/settings-reference#modelsettings)）。
+
+`feedbackDrafts`はトップレベルの配布値であり、`/config`で変えても次の`update-dotfiles`で`"off"`へ戻る。
+恒久的に変える場合は配布原本`share/claude_settings_json_managed.json`を編集し、`update-dotfiles`で反映する。
 
 ### Code Mode
 

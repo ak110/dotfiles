@@ -109,6 +109,15 @@ Antigravityの`explore`と`delegate`はどちらも作業ディレクトリの`A
 これらを規範の書き方の努力目標へ採ることは技術判断であり、dotfilesの規範での効果を実証した記録ではない。
 再検証は同じURLの上記2節を取得し、承認の規則の対象の特定、例外を規則の文へ書くこと、承認の要らない操作の名指しの3点の記述を確認する。
 
+## agent-basics/skills/agent-document-standards/references/claude-hooks-block-warn.md：遮断と警告の選択：2026年12月7日
+
+2026年12月7日、[Prompting Claude Sonnet 5.5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-sonnet-5-5)の公式ガイドをHTTP 200で取得し、全文を読んだ（[Prompting Claude Haiku 5.5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-haiku-5-5)も同日取得したが、毎ステップ通知と頻度引き下げの記述はSonnet 5.5のみである）。
+対象モデルはClaude Sonnet 5.5であり、実モデルでの比較実験は行っていない。
+同ガイドの「User-facing progress updates」と「Mid-turn user messages」は、ツール結果直後の毎ステップ通知や残量表示による誤認を記す。
+同ガイドでは、Sonnet 5.5が正規の通知やターン中のユーザー発話を注入された指示とみなして無視するか、ユーザーへ確認を求めることがあると説明し、そのような反応が見えたら通知の頻度を下げるよう案内している。
+これをhook作成者が選べる行動（毎回のツール呼び出しごとの高頻度通知の回避と、注入された指示としての無視や確認の要求が見えた時の頻度引き下げ）として共通規範へ採ることは技術判断であり、dotfilesのhookでの誤認を実測した記録ではない。
+再検証はSonnet 5.5公式ガイドの「User-facing progress updates」と「Mid-turn user messages」を取得し、ツール結果直後の高頻度通知による注入誤認と頻度引き下げの記述を確認する。
+
 ## agent-toolkit/skills/atk-mode/SKILL.md：場面とスキル：2026年11月27日
 
 照合時の入口の節名は「作業と手順書」で、作業名から`playbooks/`へ進む構成だった。

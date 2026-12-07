@@ -16,7 +16,7 @@ hookの実装・調査では、呼出元のホスト、ホストのバージョ�
 
 モデルの更新などで指示文を点検する時は、対象のモデル・ホスト・バージョンに合う提供元の公式ガイドを選び、モデル固有の推奨と対象環境で観測した効果を分ける。
 
-- Claude: [Prompting best practices](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices)と、同サイトのモデル別ガイド（[Opus 5.5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-5)、[Fable 5.2](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5-2)など。effort、完遂の指示、承認規則、委譲を扱う）を読む。
+- Claude: [Prompting best practices](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices)と、同サイトのモデル別ガイド（[Opus 5.5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-5)、[Sonnet 5.5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-sonnet-5-5)、[Haiku 5.5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-haiku-5-5)、[Fable 5.2](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5-2)など。effort、完遂の指示、承認規則、委譲を扱う）を読む。
 - OpenAI: [Prompt engineering](https://platform.openai.com/docs/guides/prompt-engineering)から使うモデルのガイドと推論設定の資料へ進む。
   [GPT-6.2 Sol](https://developers.openai.com/api/docs/models/gpt-6.2-sol)はモデルのAPI仕様、[Using GPT-6.2](https://developers.openai.com/api/docs/guides/latest-model#prompting-best-practices)はGPT-6.2ファミリーの共通の出発点として参照する。
   Astra固有の観測はSolの結果と区別し、実際に使うSolとホストで効果を確かめる。
