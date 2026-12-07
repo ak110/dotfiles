@@ -7,6 +7,7 @@ from collections.abc import Callable, Coroutine
 from typing import TYPE_CHECKING, Any, Literal
 
 from agent_toolkit._agents_server import turn_state
+from agent_toolkit._agents_server.context_deliveries import ContextDeliveries, ContextPrefix
 from agent_toolkit._agents_server.input_validation import validate_prompt
 from agent_toolkit._agents_server.logging_config import redact_diagnostic_values
 from agent_toolkit._agents_server.result_projection import nonempty_error, with_result_next_action
@@ -34,7 +35,8 @@ class ResumePrompt:
         self._changed = asyncio.Event()
         self._closed = False
         self._delivery: ResumeDelivery | None = None
-        self.context = ""
+        self.context: ContextPrefix | None = None
+        self.deliveries = ContextDeliveries()
 
     @property
     def delivery(self) -> ResumeDelivery:
@@ -88,7 +90,7 @@ class ResumePrompt:
                 await changed.wait()
                 continue
             ticket, prompt, cancelled = current
-            delivery_task = asyncio.create_task(sender(self.context + "\n\n" + prompt if self.context else prompt))
+            delivery_task = asyncio.create_task(sender(self.context.apply(prompt) if self.context is not None else prompt))
             cancellation_task = asyncio.create_task(cancelled.wait())
             try:
                 done, _ = await asyncio.wait(
@@ -104,6 +106,8 @@ class ResumePrompt:
                 cancellation_task.cancel()
                 await asyncio.gather(cancellation_task, return_exceptions=True)
                 await delivery_task
+                if self.context is not None:
+                    self.deliveries.record(self.context)
                 self.record_delivery("reply_started")
                 if self._current is not None and self._current[0] == ticket:
                     self._current = None
@@ -178,6 +182,7 @@ class SessionResumeState:
     result_delivered: bool = False
     retention_deadline: float | None = None
     result_contract_recovery_consumed: bool = False
+    context_deliveries: tuple[tuple[str, str], ...] = ()
 
     @classmethod
     def from_session(cls, session: SessionState) -> SessionResumeState:
@@ -214,6 +219,7 @@ class SessionResumeState:
             result_delivered=session.result_delivered,
             retention_deadline=session.retention_deadline,
             result_contract_recovery_consumed=session.result_contract_recovery_consumed,
+            context_deliveries=session.context_deliveries.snapshot(),
         )
 
 

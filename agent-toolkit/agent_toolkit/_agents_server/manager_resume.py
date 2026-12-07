@@ -26,6 +26,7 @@ from agent_toolkit._agents_server import (
 )
 from agent_toolkit._agents_server.claude_channels import ChildCompletionDelivery, child_delivery_error
 from agent_toolkit._agents_server.cli_turn import CliTurnManager
+from agent_toolkit._agents_server.context_deliveries import ContextDeliveries
 from agent_toolkit._agents_server.file_operations import finish_task, run_file_operation
 from agent_toolkit._agents_server.launch_requests import (
     wrap_delivery_body,
@@ -110,10 +111,6 @@ class ManagerResume(manager_registry.ManagerRegistry):
         else:
             cli_recovery = False
             send = backend.send_message
-        resources = await run_file_operation(
-            launch_prompts.plugin_resource_instructions, SERVER_PLUGIN_ROOT, session.engine, session.cwd
-        )
-
         ticket = None
         if cli_recovery or session.status != "running":
             launcher_id = await run_file_operation(self.launcher_session_id)
@@ -123,12 +120,22 @@ class ManagerResume(manager_registry.ManagerRegistry):
                 raise AdmissionWaitCancelled(*exc.args) from exc
         try:
             async with service_io.next_input(session):
-                body = resources + "\n\n" + prompt
+                # 同じ入力の順序の中で判定し、送信が例外なく終わってから記録する。  pyfltr: allow-comment
+                prefix = await run_file_operation(
+                    launch_prompts.resource_prefix,
+                    session.context_deliveries,
+                    "server",
+                    SERVER_PLUGIN_ROOT,
+                    session.engine,
+                    session.cwd,
+                )
+                body = prefix.apply(prompt)
                 if child_delivery is None:
                     result = await send(session, body)
                 else:
                     assert isinstance(backend, claude.ClaudeServerManager)
                     result = await backend.send_message(session, body, child_delivery=child_delivery)
+                session.context_deliveries.record(prefix)
         finally:
             if ticket is not None:
                 ticket.release()
@@ -460,9 +467,10 @@ class ManagerResume(manager_registry.ManagerRegistry):
                 return
             pending = session.pending_result
             prompt = ResumePrompt(body)
+            prompt.deliveries = session.context_deliveries
             try:
                 prompt.context = await run_file_operation(
-                    launch_prompts.plugin_resource_instructions, SERVER_PLUGIN_ROOT, session.engine, session.cwd
+                    launch_prompts.resource_prefix, prompt.deliveries, "server", SERVER_PLUGIN_ROOT, session.engine, session.cwd
                 )
                 await cast(claude.ClaudeServerManager, self._backend(session.engine)).resume(
                     session.session_id,
@@ -579,8 +587,15 @@ class ManagerResume(manager_registry.ManagerRegistry):
                     next_action="同じ`session_id`を`show`で確認し、`atk agents wait`で終了を観測する",
                 )
             backend = self._backend(resume_state.engine)
+            # 同じプロセスで止めた会話は送達記録を引き継ぎ、保存状態から復元した会話は最初の入力で送る。  pyfltr: allow-comment
+            prompt.deliveries = ContextDeliveries(resume_state.context_deliveries)
             prompt.context = await run_file_operation(
-                launch_prompts.plugin_resource_instructions, SERVER_PLUGIN_ROOT, resume_state.engine, resume_state.cwd
+                launch_prompts.resource_prefix,
+                prompt.deliveries,
+                "server",
+                SERVER_PLUGIN_ROOT,
+                resume_state.engine,
+                resume_state.cwd,
             )
             await launch_requests.check_plugin_commands(resume_state.cwd)
             provider_args: dict[str, Any] = {}
@@ -635,6 +650,7 @@ class ManagerResume(manager_registry.ManagerRegistry):
             session_registry.LaunchInfo.of(resume_state).apply_to(session)
             session.startup_profile = resume_state.startup_profile
             session.result_contract_recovery_consumed = resume_state.result_contract_recovery_consumed
+            session.context_deliveries = prompt.deliveries
             if session.status == "starting":
                 session.status = "running"
             session.announced = True

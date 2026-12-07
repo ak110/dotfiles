@@ -20,6 +20,7 @@ _NON_WIRE_FIELDS = {
     "_usage_limit_retry",
     "start_request",
     "unstarted_switch_excluded",
+    "context_deliveries",
 }
 # 撤去した欄。旧世代からの移譲で届くため、受信側で読み捨てる（2026-12-01）。 pyfltr: allow-comment
 _RETIRED_FIELDS = frozenset({"codex_auto_reset_pending"})
@@ -67,7 +68,7 @@ class _StateCodec(DataclassCodec):
     def _field_names(self, cls: type) -> tuple[str, ...]:
         names = super()._field_names(cls)
         if issubclass(cls, state.SessionResumeState):
-            return tuple(name for name in names if name != "last_action")
+            return tuple(name for name in names if name not in ("last_action", "context_deliveries"))
         return names
 
     def encode(self, value: Any) -> Any:
