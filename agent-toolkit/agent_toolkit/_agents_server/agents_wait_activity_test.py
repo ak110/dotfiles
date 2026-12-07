@@ -29,7 +29,11 @@ def test_agents_wait_reports_seconds_since_output_on_timeout(
     updated_at = "2099-01-01T00:00:00+00:00"
     _write_own_status(
         wait_environment,
-        [{"session_id": "session-1", "output_updated_at": output_updated_at, "updated_at": updated_at}],
+        [
+            {"session_id": "session-1", "status": "running", "output_updated_at": output_updated_at, "updated_at": updated_at},
+            {"session_id": "session-2", "status": "running", "updated_at": output_updated_at},
+            {"session_id": "session-3", "status": "completed"},
+        ],
     )
 
     with pytest.raises(SystemExit, match="3"):
@@ -38,6 +42,7 @@ def test_agents_wait_reports_seconds_since_output_on_timeout(
     response = json.loads(capsys.readouterr().out)
     assert {"output_updated_at", "updated_at", "seconds_since_output"}.isdisjoint(response)
     assert response["seconds_since_activity"] == 0
+    assert response["summary"] == {"running": 1, "idle": 1}
     assert "atk agents wait" in response["next_action"]
 
 
@@ -94,7 +99,9 @@ def test_agents_wait_omits_unreadable_output_activity_on_timeout(
     with pytest.raises(SystemExit, match="3"):
         atk.main(["agents", "wait"])
 
-    assert _running_body(json.loads(capsys.readouterr().out)) == expected
+    response = json.loads(capsys.readouterr().out)
+    assert "summary" not in response
+    assert _running_body(response) == expected
 
 
 def test_agents_wait_returns_stall_notice_after_threshold(
@@ -130,7 +137,9 @@ def test_agents_wait_keeps_waiting_after_stall_threshold(
     monkeypatch.setattr(agents_wait.time, "sleep", _publish_result_on_sleep(wait_environment))
 
     assert _wait_for_session_1_result(wait_environment) == 0
-    assert json.loads(capsys.readouterr().out) == {"status": "completed", "session_id": "session-1"}
+    response = json.loads(capsys.readouterr().out)
+    assert "summary" not in response
+    assert response == {"status": "completed", "session_id": "session-1"}
 
 
 def test_agents_wait_notices_response_reports_seconds_since_output(
@@ -205,7 +214,9 @@ def test_agents_wait_adds_notices_to_terminal_result(
 
     payload.pop("turn_seq")
     payload["notices"] = [{"body": notice["body"]}]
-    assert json.loads(capsys.readouterr().out) == payload
+    response = json.loads(capsys.readouterr().out)
+    assert "summary" not in response
+    assert response == payload
     assert not (wait_environment / "session-1.json").exists()
     assert not any(notices.iterdir())
 
@@ -249,7 +260,8 @@ def test_agents_wait_collects_dynamic_target_under_owner_lock(
     monkeypatch.setattr(agents_wait.time, "sleep", change_targets)
     assert _wait_for_session_1_result(wait_environment) == 0
 
-    assert json.loads(capsys.readouterr().out) == {"status": "completed", "session_id": "session-2"}
+    response = json.loads(capsys.readouterr().out)
+    assert (response["status"], response["session_id"]) == ("completed", "session-2")
     log_text = (wait_environment.parents[2] / "agents-server.log").read_text(encoding="utf-8")
     assert "wait_target_added session_id=session-2" in log_text
 

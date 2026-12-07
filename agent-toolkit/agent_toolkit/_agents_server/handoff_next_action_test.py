@@ -127,7 +127,6 @@ def test_retained_and_restored_results_point_to_registered_successor(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """退避結果と管理サービスの復元結果も、前任の登録から同じ判定を得る。  pyfltr: allow-comment"""
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     state_root = state_paths.state_dir()
     path = shared_layout.results_directory("root", state_root) / "predecessor.json"
     finalized_at = "2026-11-29T03:00:00Z"

@@ -206,3 +206,43 @@ def test_respond_records_body_with_required_labels(
     row = [json.loads(cell) for cell in path.read_text(encoding="utf-8").splitlines()[0].split("\t")]
     assert response_content(row[column]) == body
     assert row[11 - column] == ""
+
+
+@pytest.mark.parametrize("recorded", [False, True])
+def test_respond_with_similar_count_requires_record_section(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], recorded: bool
+) -> None:
+    path = tmp_path / "ci-0123456.exec-review.tsv"
+    table.add(path, "1", _TRACK, "位置", "指摘")
+    table.record_decision(path, 1, repair_decision())
+    record = tmp_path / "ci-0123456.similar-review.md"
+    if recorded:
+        review_bodies.similar_review_record(path, 1)
+    before = path.read_text(encoding="utf-8")
+    body = review_bodies.response_body("修正した", similar=2)
+    body_file = tmp_path / "body.md"
+    body_file.write_text(body, encoding="utf-8")
+    capsys.readouterr()
+
+    with pytest.raises(SystemExit) as exc_info:
+        atk.main(["review-table", "respond", str(path), "--row-id=1", f"--response-file={body_file}"], home=tmp_path)
+
+    captured = capsys.readouterr()
+    if recorded:
+        assert exc_info.value.code == 0
+        row = [json.loads(cell) for cell in path.read_text(encoding="utf-8").splitlines()[0].split("\t")]
+        assert response_content(row[5]) == body
+    else:
+        assert exc_info.value.code != 0
+        assert str(record) in captured.err
+        assert "`## 行1`" in captured.err
+        assert path.read_text(encoding="utf-8") == before
+
+
+def test_respond_with_zero_similar_count_does_not_require_record(tmp_path: pathlib.Path) -> None:
+    path = tmp_path / "review.tsv"
+    table.add(path, "1", _TRACK, "位置", "指摘")
+    table.record_decision(path, 1, repair_decision())
+
+    assert table.respond(path, "", "", "", "", review_bodies.response_body("修正した", similar=0), "", row_id=1) == 0
+    assert not (tmp_path / "review.similar-review.md").exists()

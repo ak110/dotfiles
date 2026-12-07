@@ -46,9 +46,9 @@ def _section(path: pathlib.Path, heading: str) -> str:
 @pytest.fixture(name="definitions", scope="module")
 def _definitions() -> tuple[str, str, str]:
     sender = (_ROOT / "hooks/send_to_user.tsx").read_text(encoding="utf-8")
-    rules = _section(_ROOT / "skills/report-to-user/references/progress-reporting.md", "進捗報告")
-    prevention = (_ROOT.parent / "agent-basics/skills/bugfix/references/prevention.md").read_text(encoding="utf-8")
-    prevention = prevention.split("理由を次の区分名で始める。", 1)[1].split("\n## ", 1)[0]
+    rules = _section(_ROOT / "skills/report-to-user/SKILL.md", "進捗報告")
+    prevention = (_ROOT.parent / "agent-basics/skills/bugfix/SKILL.md").read_text(encoding="utf-8")
+    prevention = prevention.split("理由を次の区分名で始める。", 1)[1].split("\n### ", 1)[0]
     return sender, rules, prevention
 
 

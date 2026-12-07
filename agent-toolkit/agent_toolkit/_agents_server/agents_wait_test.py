@@ -247,6 +247,7 @@ def test_agents_wait_redelivers_result_after_body_file_failure(
         atk.main(["agents", "wait"])
     delivered = json.loads(capsys.readouterr().out)
     assert pathlib.Path(delivered.pop("agent_message_path")).read_text(encoding="utf-8") == "結果本文"
+    assert "summary" not in delivered
     assert delivered == {"session_id": "session-1", "status": "completed", "agent_message": terminal["agent_message"]}
 
 
@@ -296,7 +297,7 @@ def test_agents_wait_guides_review_result_before_deciding_findings(
         assert next_action == result_projection.READER_FIT_REVIEW_RESULT_NEXT_ACTION
         assert "`agent-basics:review-standards`" in next_action
         assert "`reader-fit-review.parent.md`「受領」" in next_action
-        assert "reviewee.md" not in next_action
+        assert "レビューイーの採否と修正" not in next_action
     else:
         assert next_action is not None
         assert next_action != result_projection.REVIEW_RESULT_NEXT_ACTION
@@ -342,7 +343,7 @@ def test_agents_wait_relays_improvements_with_existing_guidance(
     if status == "completed" and label.endswith("-review"):
         if label.endswith("reader-fit-review"):
             assert result_projection.READER_FIT_REVIEW_RESULT_NEXT_ACTION in action
-            assert "reviewee.md" not in action
+            assert "レビューイーの採否と修正" not in action
         else:
             assert result_projection.REVIEW_RESULT_NEXT_ACTION in action
     elif status == "failed":
@@ -365,7 +366,8 @@ def test_agents_wait_uses_explicit_root_without_environment(
 
     assert agents_wait.wait_for_result(environment={}, state_root=tmp_path, root_session_id="mcp-root") == 0
 
-    assert json.loads(capsys.readouterr().out) == {"session_id": "session-1", "status": "completed"}
+    response = json.loads(capsys.readouterr().out)
+    assert (response["status"], response["session_id"]) == ("completed", "session-1")
 
 
 def test_agents_wait_delivers_collected_results_before_reporting_read_failure(
@@ -382,7 +384,9 @@ def test_agents_wait_delivers_collected_results_before_reporting_read_failure(
         atk.main(["agents", "wait"])
 
     captured = capsys.readouterr()
-    assert [json.loads(line) for line in captured.out.splitlines()] == [payload]
+    (row,) = [json.loads(line) for line in captured.out.splitlines()]
+    assert "summary" not in row
+    assert row == payload
     assert not captured.err
     assert not (wait_environment / "session-1.json").exists()
     assert unreadable.exists()
@@ -419,6 +423,7 @@ def test_agents_wait_outputs_terminal_result_with_notice_only_session(
 
     captured = capsys.readouterr()
     collected_terminal, running = [json.loads(line) for line in captured.out.splitlines()]
+    assert "summary" not in collected_terminal
     assert collected_terminal == terminal
     assert "atk agents wait" in running.pop("next_action")
     assert running == {
@@ -469,7 +474,8 @@ def test_wait_displays_recovered_continuation_without_redelivering_result(
     rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert bool(ticks) is (mode != "reply_only")
     if mode == "completes":
-        assert rows.pop(0) == {"session_id": "session-3", "status": "completed"}
+        first = rows.pop(0)
+        assert (first["session_id"], first["status"]) == ("session-3", "completed")
     (row,) = rows
     assert row["session_id"] == "session-2" and row["status"] == "awaiting_reply"
     assert "応答待ち（返却から 42 秒）" in row["next_action"]
@@ -511,7 +517,23 @@ def test_wait_groups_only_current_ready_lanes_for_one_destination(
     roles = pathlib.Path(agents_wait.__file__).resolve().parents[2] / "skills" / "delegate" / "roles"
     role = roles / "exec.subagent.md"
     worktree = tmp_path / "target"
-    ready = "統合準備完了\n統合区分: マージあり"
+    report = tmp_path / "lanes" / "reports" / "lane-ready.json"
+    report.parent.mkdir(parents=True)
+    report.write_text(
+        json.dumps(
+            {
+                "lane_id": "lane-01",
+                "phase": "integration_ready",
+                "head": "0" * 40,
+                "summary": "統合準備を終えた",
+                "review": {"verdict": "pass", "record": "/review.md", "head": "0" * 40},
+                "verification": {"commands": [["pytest"]], "passed": True, "record": "/verify.log"},
+                "merge": True,
+            }
+        ),
+        encoding="utf-8",
+    )
+    ready = f"統合準備完了\n報告: {report}"
     existing = {
         "owner_agent_id": "different-owner" if mode == "foreign" else "main",
         "pending_observation": False,
@@ -589,7 +611,11 @@ def test_wait_groups_only_current_ready_lanes_for_one_destination(
 
 @pytest.mark.parametrize(
     ("label", "expected"),
-    [("exec-review", "references/reviewee.md"), ("lane-reader-fit-review", "reader-fit-review.parent.md"), ("lane-exec", None)],
+    [
+        ("exec-review", "レビューイーの採否と修正"),
+        ("lane-reader-fit-review", "reader-fit-review.parent.md"),
+        ("lane-exec", None),
+    ],
 )
 def test_agents_wait_adds_review_receipt_to_review_session_notice(
     wait_environment: pathlib.Path,

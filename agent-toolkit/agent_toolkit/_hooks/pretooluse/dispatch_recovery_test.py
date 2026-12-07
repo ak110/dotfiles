@@ -23,7 +23,7 @@ def _input(tool: str, text: str) -> dict:
     if tool == "ExitPlanMode":
         return {"plan": text}
     if tool == "AskUserQuestion":
-        return {"questions": [{"question": text, "header": "確認", "options": []}]}
+        return {"questions": [{"question": f"確認区分: 選好: 対象範囲\n{text}", "header": "確認", "options": []}]}
     raise AssertionError(f"言語判定対象の入力と回復試験を追加せよ: {tool}")
 
 

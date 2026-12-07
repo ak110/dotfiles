@@ -5,7 +5,11 @@
 `run.lock`をプロセスの寿命の間保持し、2つ目の起動は稼働中のPIDを示して終了0で戻る。
 稼働の照会（`is_running`）は`run.lock`を取らず、`runner.json`のプロセス識別が生きているかで答える。
 照会が一瞬でもロックを取ると、その間の起動が稼働中と誤認して何もせずに終わるためである。
-配布物の世代が変わったら`os.execv`で自分を起動し直す。スーパーバイザーの状態はファイルだけにあるので、どの時点でも起動し直せる。
+スーパーバイザーは公開中の配布物（update-dotfilesが作るローカル導入用marketplaceのagent-toolkitの`source`が指す`releases/<ID>/agent-toolkit`）で動く。
+作業ツリーにはpush・CIの前のレーンの統合が入るため、作業ツリーから起動したら公開中の配布物へ移り、
+`source`が別の配布物へ変わった時だけ`os.execv`で自分を起動し直す。作業ツリーの変化では起動し直さない。
+公開中の配布物を求められない時と、`--launched-code`で起動した時（隔離した試走）は、起動したコードのまま動き、その世代が変わったら起動し直す。
+スーパーバイザーの状態はファイルだけにあるので、どの時点でも起動し直せる。
 POSIXでは起動し直し先をuvを経由しない起動器（`scripts/launch.py`）にし、同じPIDのまま新しい世代の依存環境のPythonへ置き換わる。
 通常のランチャー（`scripts/atk`）は`uv run`を親として残すため、起動し直しのたびにuvが入れ子で増えるからである。
 """
@@ -20,6 +24,7 @@ import pathlib
 import signal
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Iterable, Mapping
 from typing import Any
@@ -30,18 +35,29 @@ from agent_toolkit._atk import lane_records, lane_report, outcome
 from agent_toolkit._atk.loop import children, launches, leases, sessions, urgent
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.run_skill_batch_evidence import plugin_version
-from agent_toolkit._common import plugin_environment, private_notes, progress_service_load, service_load, state_paths
+from agent_toolkit._common import (
+    display_time,
+    plugin_environment,
+    private_notes,
+    progress_service_load,
+    service_load,
+    state_paths,
+)
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.process_identity import ProcessIdentity
 from agent_toolkit._common.service_code_identity import code_digest
 
 RESTARTED_ENV = "AGENT_TOOLKIT_PROCESS_LOOP_RESTARTED"
+LOCAL_MARKETPLACE = ".local-plugin-marketplace"
+_MARKETPLACE_CATALOG = pathlib.Path(".claude-plugin") / "marketplace.json"
+_RELEASES = "releases"
 _ROOT = children.PLUGIN_ROOT
 _RESTART_LOCK_SECONDS = 30.0
 _TICK_SECONDS = 2.0
 _CHECK_SECONDS = 30.0
 """契機が無い時にオーケストレーターの状態を照会する間隔。照会は`atk`の子を起動するので毎回は行わない。  pyfltr: allow-comment"""
 _GENERATION_SECONDS = 120.0
+_WAIT_NOTICE_SECONDS = 20.0
 
 
 def root() -> pathlib.Path:
@@ -69,7 +85,10 @@ def is_running(directory: pathlib.Path) -> bool:
 
 
 def generation(plugin_root: pathlib.Path) -> str:
-    """配布物の世代。コードの内容と依存の固定内容（launch.py.lock）から決める。  pyfltr: allow-comment"""
+    """配布物の世代。コードの内容と依存の固定内容（launch.py.lock）から決める。  pyfltr: allow-comment
+
+    公開中の配布物で動く時は、配布物のディレクトリが不変なので値も変わらない。`step`へ渡し、後任が読み込む配布物の変化を表す。
+    """
     files = sorted(
         path
         for pattern in ("agent_toolkit/**/*.py", "scripts/*", "skills/**/*.md")
@@ -80,6 +99,51 @@ def generation(plugin_root: pathlib.Path) -> str:
     lock = plugin_root / "scripts" / "launch.py.lock"
     dependencies = hashlib.sha256(lock.read_bytes()).hexdigest()[:12] if lock.is_file() else "nolock"
     return f"code-{code[:12]}+deps-{dependencies}"
+
+
+def published_root(running: pathlib.Path) -> pathlib.Path | None:
+    """公開中の配布物のagent-toolkitのroot。求められなければNone。  pyfltr: allow-comment
+
+    作業ツリー（`<dotfiles>/agent-toolkit`）と配布物（`<dotfiles>/.local-plugin-marketplace/releases/<ID>/agent-toolkit`）の
+    どちらで動いていても、同じ`marketplace.json`の`source`から求める。
+    `pytools/_internal/codex_plugin_manifests.py`の`marketplace_plugin_root`と同じ読み方で、別パッケージなので小さく持つ。
+    """
+    parents = running.parents
+    if len(parents) > 2 and parents[1].name == _RELEASES and parents[2].name == LOCAL_MARKETPLACE:
+        marketplace = parents[2]
+    else:
+        marketplace = running.parent / LOCAL_MARKETPLACE
+    try:
+        catalog = json.loads((marketplace / _MARKETPLACE_CATALOG).read_text(encoding="utf-8"))
+        source = next(item["source"] for item in catalog["plugins"] if item["name"] == "agent-toolkit")
+        candidate = (marketplace / source).resolve()
+    except OSError, ValueError, KeyError, TypeError, StopIteration:
+        return None
+    return candidate if all(path.is_file() for path in _launch_files(candidate)) else None
+
+
+def _launch_files(plugin_root: pathlib.Path) -> list[pathlib.Path]:
+    if os.name == "nt":
+        return [plugin_root / "scripts" / "atk.cmd"]
+    return [plugin_root / "scripts" / "launch.py", plugin_root / "agent_toolkit" / "atk.py"]
+
+
+def restart_target(running: pathlib.Path, current: str, *, launched_code: bool) -> pathlib.Path | None:
+    """起動し直し先のroot。起動し直さないならNone。  pyfltr: allow-comment
+
+    公開中の配布物が求まれば、実行中のrootと異なる時だけその配布物へ移る（作業ツリーの変化を見ない）。
+    求まらない時と`launched_code`の時は、実行中のrootの世代が`current`から変わったら同じrootで起動し直す。
+    """
+    if not launched_code and (published := published_root(running)) is not None:
+        if published == running:
+            return None
+        print(f"公開中の配布物が{published}に変わったため起動し直す（実行中は{running}）", flush=True)
+        return published
+    latest = generation(running)
+    if latest == current:
+        return None
+    print(f"配布物の世代が{current}から{latest}へ変わったため起動し直す", flush=True)
+    return running
 
 
 def restart_argv(plugin_root: pathlib.Path, arguments: list[str]) -> list[str]:
@@ -124,6 +188,7 @@ class AgentsOperations:
         self.directory = directory
         self.supervisor_id = ""
         self._urgent = urgent.UrgentScan(sync_remote=True)
+        self._reported_usage_wait: tuple[str, str, str] | None = None
 
     def start(self, key: str, arguments: Mapping[str, Any]) -> sv.Launch:
         launch = launches.ensure(self.supervisor_id, key, lambda: dict(arguments), self.directory / "launch")
@@ -138,7 +203,7 @@ class AgentsOperations:
             )
             ok, detail = children.outcome(result)
             if not ok:
-                print(f"前任のオーケストレーターを{command}できない: {detail}", flush=True)
+                print(f"会話{session_id}を{command}できない（後任・次の監査は続ける）: {detail}", flush=True)
 
     def info(self, session_id: str) -> sv.SessionInfo:
         try:
@@ -156,6 +221,7 @@ class AgentsOperations:
         except ValueError:
             return sv.SessionInfo(sv.UNREACHABLE)
         limited, resets_at = sv.usage_limit(value)
+        self._report_usage_wait(session_id, value)
         return sv.SessionInfo(
             str(value.get("status") or ""),
             _number(value.get("context_tokens")),
@@ -163,6 +229,37 @@ class AgentsOperations:
             limited,
             resets_at,
         )
+
+    def _report_usage_wait(self, session_id: str, value: Mapping[str, Any]) -> None:
+        error = value.get("api_error")
+        if value.get("status") != "running" or not isinstance(error, dict) or error.get("type") != "usage_limit":
+            self._reported_usage_wait = None
+            return
+        limit_type = str(error.get("limit_type") or "不明")
+        resets_at = str(error.get("resets_at") or "")
+        key = (session_id, limit_type, resets_at)
+        if key == self._reported_usage_wait:
+            return
+        self._reported_usage_wait = key
+        resets = display_time.format_display_iso(resets_at)
+        print(f"オーケストレーターの利用上限の解除待ち（{limit_type}）。解除予定: {resets}", flush=True)
+        try:
+            atomic_write(
+                self.directory / "usage-limit-wait.json",
+                json.dumps(
+                    {
+                        "event": "usage_limit_wait",
+                        "at": time.time(),
+                        "session_id": session_id,
+                        "limit_type": limit_type,
+                        "resets_at": resets_at or None,
+                    },
+                    ensure_ascii=False,
+                )
+                + "\n",
+            )
+        except OSError as error:
+            print(f"オーケストレーターの利用上限の解除待ちを記録できない: {error}", flush=True)
 
     def send(self, session_id: str, text: str) -> str | None:
         arguments = json.dumps({"session_id": session_id, "prompt": text, "timeout": 120}, ensure_ascii=False)
@@ -229,7 +326,11 @@ def _number(value: object) -> float | None:
     return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
 
 
-def run() -> int:
+def run(*, launched_code: bool = False) -> int:
+    if not launched_code and (published := published_root(_ROOT)) is not None and published != _ROOT:
+        # 作業ツリーなど公開中の配布物の外から起動したら、ロックを取る前に公開中の配布物へ移る。  # pyfltr: allow-comment
+        print(f"公開中の配布物{published}で起動し直す（起動したコードは{_ROOT}）", flush=True)
+        _execv(restart_argv(published, sys.argv[1:]))
     directory = root()
     directory.mkdir(parents=True, exist_ok=True)
     lock = FileLock(directory / "run.lock")
@@ -242,20 +343,24 @@ def run() -> int:
         outcome.report_success(f"スーパーバイザーは稼働中（PID {pid}）のため、この起動は何もしない")
         return 0
     try:
-        code, restart = _Loop(directory).run()
+        code, target = _Loop(directory, launched_code=launched_code).run()
     finally:
         lock.release()
-    if restart:
+    if target is not None:
         os.environ[RESTARTED_ENV] = "1"
-        argv = restart_argv(_ROOT, sys.argv[1:])
-        release_inherited_locks()
-        os.execv(argv[0], argv)
+        _execv(restart_argv(target, sys.argv[1:]))
     return code
 
 
+def _execv(argv: list[str]) -> None:
+    release_inherited_locks()
+    os.execv(argv[0], argv)
+
+
 class _Loop:
-    def __init__(self, directory: pathlib.Path) -> None:
+    def __init__(self, directory: pathlib.Path, *, launched_code: bool) -> None:
         self.directory = directory
+        self.launched_code = launched_code
         self.ops = AgentsOperations(directory)
         self.supervisor = sv.Supervisor(directory, self.ops, state_dir=state_paths.state_dir())
         self.ops.supervisor_id = self.supervisor.supervisor_id
@@ -263,20 +368,27 @@ class _Loop:
         # そのため1つの待機で両方のturn終了を受け取る。  # pyfltr: allow-comment
         self.waiter = sessions.Waiter(directory / "wait.log")
         self.stopping = False
+        self.stop_signal: str | None = None
 
-    def run(self) -> tuple[int, bool]:
+    def run(self) -> tuple[int, pathlib.Path | None]:
+        """終了コードと起動し直し先のroot（起動し直さないならNone）を返す。  pyfltr: allow-comment"""
         identity = ProcessIdentity.of(os.getpid())
         atomic_write(
             self.directory / "runner.json",
             json.dumps({"pid": os.getpid(), "process": identity.payload() if identity else None}),
         )
         (self.directory / "stopped.json").unlink(missing_ok=True)
+        started = time.monotonic()
+        try:
+            self._ensure_service(started)
+        except KeyboardInterrupt:
+            print(f"管理サービスの起動待ちを中断した（{time.monotonic() - started:.0f}秒経過）", flush=True)
+            return 130, None
         for name in ("SIGTERM", "SIGINT"):
             if hasattr(signal, name):
                 signal.signal(getattr(signal, name), self._signal)
-        children.ensure_service(self.supervisor.supervisor_id)
         current = generation(_ROOT)
-        print(f"スーパーバイザーを起動した（{current}、記録 {self.directory}）", flush=True)
+        print(f"スーパーバイザーを起動した（{current}、コード {_ROOT}、記録 {self.directory}）", flush=True)
         last_check = 0.0
         last_generation = time.monotonic()
         last_leases: float | None = None
@@ -291,15 +403,14 @@ class _Loop:
                     last_check = now
                     if self.supervisor.step(time.time(), current) == "stop":
                         print("スーパーバイザーを止める", flush=True)
-                        return 0, False
+                        return 0, None
                 if now - last_generation >= _GENERATION_SECONDS:
                     last_generation = now
-                    latest = generation(_ROOT)
-                    if latest != current:
-                        print(f"配布物の世代が{current}から{latest}へ変わったため起動し直す", flush=True)
-                        return 0, True
+                    if (target := restart_target(_ROOT, current, launched_code=self.launched_code)) is not None:
+                        return 0, target
                 time.sleep(_TICK_SECONDS)
-            return 0, False
+            print(f"{self.stop_signal or 'シグナル'}を受けたためスーパーバイザーを止める", flush=True)
+            return 0, None
         finally:
             self.waiter.close()
 
@@ -310,7 +421,24 @@ class _Loop:
         if result is not None and result.renewed:
             print(f"WIのリースを延長した: {', '.join(result.renewed)}", flush=True)
 
-    def _signal(self, _number: int, _frame: object) -> None:
+    def _ensure_service(self, started: float) -> None:
+        print("管理サービスの起動を確かめている", flush=True)
+        done = threading.Event()
+
+        def remind() -> None:
+            while not done.wait(_WAIT_NOTICE_SECONDS):
+                print(f"管理サービスの起動を待っている（{time.monotonic() - started:.0f}秒経過）", flush=True)
+
+        reminder = threading.Thread(target=remind, daemon=True)
+        reminder.start()
+        try:
+            children.ensure_service(self.supervisor.supervisor_id)
+        finally:
+            done.set()
+            reminder.join()
+
+    def _signal(self, number: int, _frame: object) -> None:
+        self.stop_signal = signal.Signals(number).name
         self.stopping = True
 
     def _requested(self) -> bool:

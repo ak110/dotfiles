@@ -24,7 +24,7 @@ from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
 
 from agent_toolkit._atk.config_settings import PROCESS_LOOP_SERVICE_SETTING as SETTING
-from agent_toolkit._common import file_lock, process_tree
+from agent_toolkit._common import file_lock, process_tree, storage_locations
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.next_action import ActionableError
 
@@ -63,8 +63,7 @@ _deadline: float | None = None
 
 
 def unit_path() -> pathlib.Path:
-    base = os.environ.get("XDG_CONFIG_HOME") or str(pathlib.Path.home() / ".config")
-    return pathlib.Path(base) / "systemd" / "user" / UNIT
+    return storage_locations.user_directory("XDG_CONFIG_HOME", ".config", os.environ) / "systemd" / "user" / UNIT
 
 
 def _remaining(*, reserve: float = 0.0) -> float:

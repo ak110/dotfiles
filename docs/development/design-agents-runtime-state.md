@@ -66,7 +66,8 @@ statuslineの実装とプラグインの実装は別々の仕組みで更新さ�
 第1の案は収容主体が保持するagents_serverのsession識別子と、状態ファイル名が用いるhost session識別子が別体系であり、対応表を新設しないと対象を特定できない。
 第2の案は進捗の更新が届かない長時間のturnと書き込み主体の消失を区別できない。
 第3の案は読取側のstatuslineへOS別のプロセス照会を持ち込み、識別子の再利用を排除するために追加の情報を要する。
-Python側の解決は`agent-toolkit/agent_toolkit/_common/state_paths.py`の`state_dir`だけが持ち、書き手と読み手が別のディレクトリを指さないよう、状態ファイルを扱う全ての処理がこの関数を使う。
+Python側の解決規則は`agent-toolkit/agent_toolkit/_common/storage_locations.py`の`state_dir`だけが持つ。
+書き手と読み手が別のディレクトリを指さないよう、状態ファイルを扱う全ての処理が`_common/state_paths.py`の`state_dir`を経てこの関数を使う。
 レビュー指摘管理表と監査のロックもここへ置き、`~/.claude`配下へは置かない。
 
 `atk agents wait`が読む状態ファイルは表示と外部待機のための投影である。

@@ -149,7 +149,6 @@ def test_agents_server_logging_reclaimed_before_next_test(tmp_path: pathlib.Path
             BEFORE = (tuple(SERVER.handlers), SERVER.level, SERVER.propagate)
 
             def test_a_configures_logging(capsys, monkeypatch, tmp_path):
-                monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
                 logging_config.configure_logging()
                 assert SERVER.handlers
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import pathlib
 
+import platformdirs
 import pytest
 
 from agent_toolkit._atk import (
@@ -41,7 +42,6 @@ class _Hosts:
     def use(self, name: str, *, pull: bool = True, compatible_acceptor: bool = True) -> pathlib.Path:
         """以降の操作を端末nameの設定ディレクトリとprivate-notesで行う。  pyfltr: allow-comment"""
         root = self.tmp_path / f"host-{name}"
-        platformdirs = config_module.platformdirs
         self.monkeypatch.setattr(platformdirs, "user_config_dir", lambda _name, **_kwargs: str(root / "config"))
         self.monkeypatch.setattr(platformdirs, "user_state_dir", lambda _name, **_kwargs: str(root / "state"))
         self.monkeypatch.setattr(state_paths, "state_dir", lambda **_kwargs: root / "state")

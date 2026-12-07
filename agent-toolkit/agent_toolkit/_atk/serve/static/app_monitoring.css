@@ -68,7 +68,7 @@
 .metric-reading { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .usage-host-notices { grid-column: 1 / -1; }
 .usage-host-notices > p { margin-block: 0 var(--space-2); }
-.usage-official-links { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); margin-block-end: var(--space-2); }
+.usage-official-links { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); margin-inline-end: auto; }
 .metric-quota-group > h4 { margin-block: var(--space-3) var(--space-1); }
 .metric-quota-group > .metric-row { padding-block: var(--space-2); }
 .metric-quota-group > .metric-row > h5 { margin-block: 0 var(--space-1); }
@@ -98,8 +98,15 @@
   padding-block: 0 var(--space-2);
 }
 #usage-workspace .monitor-list-heading { justify-content: flex-end; margin-block-end: 0; }
+#usage-workspace .monitor-toolbar { flex: 1 1 auto; }
+#usage-refresh { margin-inline-start: auto; }
+#usage-content .settings-item-form .settings-host-rows { grid-template-columns: minmax(0, 1fr); }
+#usage-content .settings-host-rows > .settings-host-row > :is(label, :not(label)) { grid-column: 1; }
+#usage-content .settings-item-form .settings-host-row > .settings-row-note { text-align: end; }
+#usage-content details[open] > summary > .settings-account-badge { display: none; }
 #usage-payg { margin-block-start: var(--space-5); }
-#usage-payg-remote-hosts > p:empty { display: none; }
+#usage-payg .payg-remote-status { margin-block: var(--space-2) 0; overflow-wrap: anywhere; }
+#usage-payg .payg-remote-status:empty { display: none; }
 #usage-payg .payg-host-row { padding-block: var(--space-2); }
 #usage-payg .payg-host-row > h6 {
   margin-block: 0 var(--space-1);
@@ -140,50 +147,8 @@
   border-block-start: 1px solid var(--color-border);
   padding-block-start: var(--space-3);
 }
-.account-settings-summary {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--space-1) var(--space-2);
-  min-block-size: var(--space-4);
-  cursor: pointer;
-}
-.account-settings-summary > * { overflow-wrap: anywhere; }
-.account-settings-summary::before {
-  content: "▸";
-  margin-inline-end: var(--space-1);
-}
-.account-settings[open] > .account-settings-summary::before { content: "▾"; }
-.account-settings[open] .account-settings-values { display: none; }
-.account-settings-title { font-weight: var(--weight-label); }
-.account-setting {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-1);
-  margin-block-start: var(--space-3);
-}
-.account-setting label { font-weight: var(--weight-label); overflow-wrap: anywhere; }
-.account-setting :is(input, select) {
-  box-sizing: border-box;
-  font: inherit;
-  inline-size: 100%;
-}
-.account-setting-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.account-setting :is(.account-setting-hint, .account-setting-origin, .account-setting-status) {
-  margin-block: 0;
-  overflow-wrap: anywhere;
-}
-.account-setting-status:empty { display: none; }
-@media (width >= 40rem) {
-  .account-setting {
-    grid-template-columns: minmax(10rem, 1fr) 17rem auto;
-    align-items: center;
-    column-gap: var(--space-2);
-  }
-  .account-setting :is(.account-setting-hint, .account-setting-origin, .account-setting-status) {
-    grid-column: 1 / -1;
-  }
-}
+.account-settings-title { margin-block: 0 var(--space-2); }
+#usage-content .settings-item-result[role="alert"] { color: var(--color-warning); }
 .metric-recovery h4:not(:first-child) { margin-block-start: var(--space-2); }
 .metric-evidence summary,
 .agent-action-detail summary { min-block-size: var(--space-4); }

@@ -44,7 +44,6 @@ class TestRunPlatformGuard:
         platform: str,
         hostname: str,
     ) -> None:
-        monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
         monkeypatch.setattr(common.sys, "platform", platform)
         monkeypatch.setattr(host_roles.socket, "gethostname", lambda: hostname)
         monkeypatch.setattr(systemd_user_unit, "setup", lambda **kwargs: pytest.fail(str(kwargs)))

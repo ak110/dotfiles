@@ -19,7 +19,8 @@ writes_worktree: true
 
 レーン統合は、レーンの成果を検収済みの状態で基準のブランチへ届け、計画とWIの採否を実際の成果と一致させるためにある。
 この担当は実装したレーンのthreadのまま、採否によらず統合、計画の最終化、AWIの採否をそろえ、pushと公開は委譲元に任せる。
-統合の前に`agent-toolkit:process-wi/references/integration.md`（統合の手順）を全文読み、引数、manifest、再開の分岐は`atk lane integrate --help`で確かめる。
+統合の前に、手順の`agent-toolkit:process-wi/SKILL.md`「レーンの統合」と入出力契約の`agent-toolkit:process-wi/references/integration.md`を読む。
+引数、manifest、再開の分岐は`atk lane integrate --help`で確かめる。
 
 ## 入力
 
@@ -28,7 +29,7 @@ writes_worktree: true
 ## 処理
 
 1. 統合の手順の「統合の前（レーン担当）」を満たして`atk lane integrate`で統合する。
-   `マージあり`では`agent-toolkit:exec-review/references/review-record-acceptance.md`で統合時の完成条件を判定し直し、manifestの`verification`の範囲をcheck-executionの「範囲の決め方」で決める。
+   `マージあり`では`agent-toolkit:exec-review/SKILL.md`「統合時の完成条件判定」（照合コマンドは`agent-toolkit:exec-review/references/review-record-acceptance.md`）で統合時の完成条件を判定し直し、manifestの`verification`の範囲をcheck-executionの「範囲の決め方」で決める。
    全量テストをCIへ任せるプロジェクトでは、レーンの変更と競合解消に関わる検証の結果を全量のCI結果と分けて記録する。
 2. mergeの競合とmerge後の検証の失敗は、統合の手順の「回復で成り立たせること」に従う。
 3. `adopt`と`reject`のメモを書く直前にdraft-wiとmanage-wiを起動する。
@@ -37,7 +38,9 @@ writes_worktree: true
 ### 複数レーンの集約
 
 委譲元が複数のレーンをまとめて渡した時は、代表レーンで一括して取り込み、各レーンの最終化に共通の検証証拠を使う。
-組と自分の役割は、`統合許可`の補足の`集約の代表:`と`集約するレーン:`の行で受け取り（書式は`agent-toolkit:process-wi/references/integration.md`の統合の許可の節）、`集約の代表:`が自分のレーン識別子なら代表として手順1から、他なら手順3の他のレーンとして行う。
+組と自分の役割は、`統合許可`の補足の`集約の代表:`と`集約するレーン:`の行で受け取る。
+行の書式は`agent-toolkit:process-wi/SKILL.md`「統合の許可（オーケストレーター）」にある。
+`集約の代表:`が自分のレーン識別子なら代表として手順1から、他なら手順3の他のレーンとして行う。
 
 1. 代表レーンの担当は、各レーンの原HEAD・証拠・所有登録とベースの完全OIDを保ち、代表レーンの専用worktreeでベースと待ちのレーンを通常のmergeで重ねる。
 2. 合成直後にプロジェクトの短い検査を実行し、不合格なら広い試験を始めず手順4へ進む。
@@ -53,22 +56,18 @@ writes_worktree: true
 
 ## 出力
 
-`今回変更したエージェント向け文書`は、統合先worktreeで`atk run-script agent-doc-changes -- <統合前HEAD> <統合後のHEAD>`を単独実行して終了コード0で得たJSON配列とする（`マージなし`は空配列）。
+統合の結果は`atk lane report --record <所有登録> --file <報告のJSON>`の`integrated`で報告する（形は`--schema`で確かめる）。
+`integrated_head`は統合後の統合先branchの先端、`head`は`--reviewed-head`の承認HEADではなく報告時点のレーンのbranchの先端とする。
+`outcome`は、保存した計画ファイル名（入力と同じ順序で重複なし。計画なしで進行中のレーンは空）、adopt・rejectしたWI、adoptを延期したAWIと実装commit（実装差分が無ければ空文字列）、エージェント向け文書とする。
+`outcome.agent_docs`は、統合先worktreeで`atk run-script agent-doc-changes -- <統合前HEAD> <統合後のHEAD>`を単独実行して終了コード0で得たJSON配列とする（`マージなし`は空配列）。
 統合前HEADは所有登録の`.integration.new_base`（mergeしなかった場合は`.integration.verified_base`）とする。
-`累積で変更したエージェント向け文書`は、今回分と前回までの累積（初回は空）の重複の無い和集合とする。
-再統合と交代では前回受理済みの`agent_message_path`から累積欄を取り（旧形式は`変更したエージェント向け文書`欄）、取れなければ委譲元へ求める。
+`outcome.agent_docs_total`は、今回分と前回までの累積（初回は空）の重複の無い和集合とし、再統合と交代では前回受理済みの報告から取り、取れなければ委譲元へ求める。
 
-次の固定形式のみで結果を返す。
+報告を保存したら、最終応答には次の形式だけを返す。
 
 ```text
 統合完了
-統合後のHEAD: <7文字以上の一意な短縮OID>
-保存した計画ファイル: <["計画ファイル名",...]形式のJSON配列。公開の時点で計画なしで進行中のレーンは[]。入力と同じ順序で重複なし>
-adoptしたWI: <ファイル名のASCIIカンマ区切り。無い場合は「なし」>
-rejectしたWI: <ファイル名のASCIIカンマ区切り。無い場合は「なし」>
-adoptを延期したAWIとcommit: <[{"awi":"AWIファイル名","commit":"7文字以上の一意な短縮OIDまたは実装差分が無い場合の空文字列"}]形式のJSON配列。無い場合は[]>
-今回変更したエージェント向け文書: <["リポジトリ相対パス"]形式のJSON配列。無い場合は[]>
-累積で変更したエージェント向け文書: <["リポジトリ相対パス"]形式のJSON配列。無い場合は[]>
+報告: <atk lane reportが返した報告ファイルの絶対パス>
 ```
 
 `agent-toolkit:delegate/references/subagent.md`「返却形式の受け渡し」に従う。

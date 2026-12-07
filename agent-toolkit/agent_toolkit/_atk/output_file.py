@@ -140,7 +140,7 @@ def _discard_unused(saved: pathlib.Path, discard_directory: Callable[[pathlib.Pa
 
 
 def _show_saved_failure(reason: str, action: str, remaining: int) -> None:
-    first_line = reason.split("\n", 1)[0].strip()
+    first_line = reason.removeprefix(outcome.FAILURE_PREFIX).split("\n", 1)[0].strip()
     if len(first_line) > _PREVIEW_REASON_CHARS:
         first_line = first_line[:_PREVIEW_REASON_CHARS] + "…"
     preview = next_action.with_next_action(outcome.FAILURE_PREFIX + first_line, action) + "\n"
@@ -191,7 +191,7 @@ def auto_save(
         with (
             contextlib.redirect_stdout(stdout_stream),
             contextlib.redirect_stderr(stderr_buffer),
-            outcome.recording_stderr_failures(record_failure),
+            next_action.recording_stderr_failures(record_failure),
         ):
             yield
     except SystemExit as error:

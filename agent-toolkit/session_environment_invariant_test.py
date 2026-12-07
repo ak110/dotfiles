@@ -42,5 +42,5 @@ def test_session_environment_inputs_are_isolated() -> None:
             if pattern.fullmatch(node.value):
                 names.setdefault(node.value, []).append(f"{path.relative_to(root)}:{node.lineno}")
     assert names, "会話・委譲の環境変数入力が収集されなかった"
-    missing = {name: paths for name, paths in names.items() if name not in isolation.DEVELOPMENT_SESSION_ENVIRONMENT_NAMES}
+    missing = {name: paths for name, paths in names.items() if not isolation.is_development_session_name(name)}
     assert not missing, f"製品の会話・委譲入力を共通隔離へ登録する: {missing}"

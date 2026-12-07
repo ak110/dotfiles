@@ -40,16 +40,6 @@ def environment() -> Mapping[str, str]:
     return os.environ if caller is None else caller.environment
 
 
-def home() -> pathlib.Path:
-    caller = current()
-    if caller is None:
-        return pathlib.Path.home()
-    value = caller.environment.get("USERPROFILE" if os.name == "nt" else "HOME")
-    if not value or not pathlib.Path(value).is_absolute():
-        raise ValueError("呼出元環境のホームが不明。MCP接続から環境を再提供する")
-    return pathlib.Path(value)
-
-
 @contextlib.contextmanager
 def bind(caller: CallerContext) -> Generator[None]:
     token = _CALLER.set(caller)

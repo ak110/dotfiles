@@ -390,20 +390,29 @@ def push_pending_commits(
 
 _REMOTE_PUSH_RETRY_DELAYS = (2.0, 4.0, 8.0)
 _ROLLBACK_RESERVE_SECONDS = 5.0
-_TEMPORARY_REMOTE_REASONS = (
-    "(incorrect old value provided)",
-    "(unable to migrate objects to permanent storage)",
-    "(failed to update ref)",
+_TEMPORARY_REMOTE_REASON = re.compile(
+    r"incorrect old value provided"
+    r"|unable to migrate objects to permanent storage"
+    r"|failed to update ref"
+    r"|cannot (?:lock|update) ref '[^']+': "
+    r"(?:is at \S+ but expected \S+|reference already exists|reference is missing but expected \S+)"
 )
+_REMOTE_REJECTION = re.compile(r"! \[remote rejected\] \S+ -> \S+ \((?P<reason>.+)\)")
 _GIT_COLOR = re.compile(r"\x1b\[[0-9;]*m")
 
 
-def _push_status_matches(error: subprocess.CalledProcessError, marker: str, reasons: tuple[str, ...]) -> bool:
+def _temporary_remote_rejection(error: subprocess.CalledProcessError) -> bool:
+    """全ての拒否行が`! [remote rejected]`で、括弧内の理由が一時的な拒否の理由に当たるかを返す。
+
+    `remote:`行の説明文は拒否行ではないため、同じ語があっても判定に使わない。  pyfltr: allow-comment
+    """
     if not isinstance(error.stderr, str):
         return False
     lines = (_GIT_COLOR.sub("", raw).strip() for raw in error.stderr.splitlines())
-    refusals = [line for line in lines if line.startswith("! ")]
-    return bool(refusals) and all(line.startswith(marker) and line.endswith(reasons) for line in refusals)
+    refusals = [_REMOTE_REJECTION.fullmatch(line) for line in lines if line.startswith("! ")]
+    return bool(refusals) and all(
+        match is not None and _TEMPORARY_REMOTE_REASON.fullmatch(match["reason"]) is not None for match in refusals
+    )
 
 
 def push_refused(error: subprocess.CalledProcessError) -> bool:
@@ -429,12 +438,23 @@ def push_with_retry(
     push: Callable[[], None],
     advanced: Callable[[], bool],
     integrate: Callable[[subprocess.CalledProcessError], bool],
+    delivered: Callable[[], bool],
 ) -> None:
-    """pushの拒否の後、上流が進んでいれば取り込んで送り直し、進んでいなければ一時的な拒否だけを待って送り直す。
+    """pushの拒否の後、remoteを取り直した上流の状態で、成功・取り込み・待っての送り直し・失敗を分ける。
+
+    - 上流が進んでいれば取り込んで送り直す。
+    - remoteが参照の更新を拒否し、上流が進んでおらず手元のHEADを含めば、送る内容は既にremoteにあるので、
+      追加のpushをせずに成功を返す。拒否の文言によらない判定で、remoteが直前のpushの反映前の値で照合した拒否
+      （GitHubの`cannot lock ref`など）が当たる。拒否行の無い失敗（通信の途切れなど）は、remoteが受け取っていても
+      今までどおり失敗とし、次の同期で揃える。
+    - どちらでもなければ、拒否行の括弧内の理由が参照更新の競合による一時的な拒否に当たる時だけ待って送り直す。
+      `remote:`行の説明文と、認証・ネットワーク・権限・保護ブランチ・remote不在の失敗は待たずに失敗とする。
 
     拒否の文言では上流の前進を判定しない。標準のGitは並行するpushとの競合を`failed to update ref`などでも返すためである。
     `advanced`はremoteを取り直して上流の前進を返し、`integrate`は上流を取り込んで送り直しが要るかを返す。
-    回数と期限は両方の経路で共有し、回復しなければ最初のpushの例外を送出する。  pyfltr: allow-comment
+    `delivered`は取り直した上流が手元のHEADを含むかを返し、送り直しを使い切った後の拒否でも確かめる。
+    一時的な拒否の理由の採否と見直した文面の母集団は`docs/development/design-wi-queue.md`に記す。
+    回数と期限は全ての経路で共有し、回復しなければ最初のpushの例外を送出する。  pyfltr: allow-comment
     """
     try:
         push()
@@ -447,7 +467,7 @@ def push_with_retry(
             contextlib.nullcontext() if remaining is None else _git_command.timeout_scope(remaining - _ROLLBACK_RESERVE_SECONDS)
         )
         with scope:
-            if _retry_push(original, push, advanced, integrate):
+            if _retry_push(original, push, advanced, integrate, delivered):
                 return
     _forward_error_output(original)
     raise original from None
@@ -458,18 +478,21 @@ def _retry_push(
     push: Callable[[], None],
     advanced: Callable[[], bool],
     integrate: Callable[[subprocess.CalledProcessError], bool],
+    delivered: Callable[[], bool],
 ) -> bool:
     error = original
     integrated = False
-    for delay in _REMOTE_PUSH_RETRY_DELAYS:
+    for delay in (*_REMOTE_PUSH_RETRY_DELAYS, None):
         try:
             if advanced():
-                if integrated:
+                if integrated or delay is None:
                     return False
                 integrated = True
                 if not integrate(original):
                     return True
-            elif _push_status_matches(error, "! [remote rejected] ", _TEMPORARY_REMOTE_REASONS):
+            elif push_refused(error) and delivered():
+                return True
+            elif delay is not None and _temporary_remote_rejection(error):
                 remaining = _git_command.remaining_timeout()
                 if remaining is not None and remaining <= delay:
                     return False
@@ -524,6 +547,7 @@ def _push_pending_commits_impl(
         lambda: run_git(["push"], private_notes, forward_error_output=False),
         lambda: upstream_advanced(private_notes, run_git=run_git),
         integrate,
+        lambda: remote_contains_head(private_notes, run_git=run_git),
     )
     return count
 

@@ -18,6 +18,8 @@ from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.lane_integration_support import _integration_args, _integration_selection, _legacy, _selection_with
 from agent_toolkit._testing.lane_support import _create, _create_args, _create_in, _invoke, _selection
 
+pytestmark = pytest.mark.usefixtures("own_process_tree")
+
 
 @pytest.mark.parametrize("integrated", [True, False])
 @pytest.mark.cpu_limit(

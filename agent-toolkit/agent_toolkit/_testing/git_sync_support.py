@@ -68,9 +68,10 @@ for old, new, ref in commands:
     shown = subprocess.run(["git", "show", f"{new}:{state['path']}"], capture_output=True, text=True, env=env)
     if state["remaining"] > 0 and state["text"] in shown.stdout:
         state["remaining"] -= 1
-        if state["advance_to"]:
-            subprocess.run(["git", "update-ref", ref, state["advance_to"], old], check=True, env=env)
-        write_packet(f"ng {ref} {state['reason']}".encode())
+        target = new if state["deliver"] else state["advance_to"]
+        if target:
+            subprocess.run(["git", "update-ref", ref, target, old], check=True, env=env)
+        write_packet(f"ng {ref} {state['reason'].format(old=old, new=new)}".encode())
         outcome = "rejected"
     else:
         updated = subprocess.run(["git", "update-ref", ref, new, old], env=env)
@@ -90,12 +91,15 @@ def reject_pushes(
     *,
     times: int = 1,
     advance_to: str | None = None,
+    deliver: bool = False,
     only_if: tuple[str, str] = (".", ""),
 ) -> pathlib.Path:
     """bareのremoteのmainへのpushを`times`回だけ拒否し、送信側のGitに`! [remote rejected] main -> main (<reason>)`を表示させる。
 
     proc-receive hookが拒否の理由を返すため、送信側のGitの状態行（色の装飾を含む）は実物になる。
     `advance_to`を渡すと、拒否する時にmainをそのcommitへ移し、他の主体のpushとの競合を模す。
+    `deliver`を真にすると、拒否する時にmainを送られたcommitへ移し、remoteが手元のHEADを既に持つ状態を模す。
+    `reason`の`{old}`と`{new}`は、送信側が期待した値と送ったcommitのOIDに置き換える。
     `only_if`の(パス, 文字列)は、送られたcommitのそのパスに文字列を含むpushだけを拒否の対象にする。
     返す記録ファイルには、受け取ったpushごとに`rejected`か`accepted`を1行ずつ書く。  pyfltr: allow-comment
     """
@@ -106,7 +110,15 @@ def reject_pushes(
     path, text = only_if
     state.write_text(
         json.dumps(
-            {"reason": reason, "remaining": times, "advance_to": advance_to, "path": path, "text": text, "log": str(log)}
+            {
+                "reason": reason,
+                "remaining": times,
+                "advance_to": advance_to,
+                "deliver": deliver,
+                "path": path,
+                "text": text,
+                "log": str(log),
+            }
         ),
         encoding="utf-8",
     )

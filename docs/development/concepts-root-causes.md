@@ -32,7 +32,7 @@
 - 過去のbugfixへのユーザーの言及は作り替えを縛る条件から外し、過去の問題の再発を防ぐ結果は保つ。
 - 規範や計画に書いてあることで充足とせず、実際に有効に機能しているかを確かめる。
   修正のたびに、文言・出し方と検査・構造の効果・弊害・費用を比べる（2026年11月17日のユーザーの発話）。
-  再発防止は`agent-basics:bugfix/references/prevention.md`「案を比べる」に従い、差分を契機にする確認項目も、文言・出し方や仕組みと同じ軸で比べる。
+  再発防止は`agent-basics:bugfix/SKILL.md`「案を比べる」に従い、差分を契機にする確認項目も、文言・出し方や仕組みと同じ軸で比べる。
 - 逸脱を報告する前に、今回の事象へbugfixを適用する。
   以前に本文を読んだことは、今回の適用の代わりにならない（2026年11月16日のユーザーの発話「問題が起きたなら必ずbugfixスキルで対策・再発防止して」）。
 
@@ -63,7 +63,7 @@
   必要な記録は既存の作業記録やWIへ残し、送達・終了時に同じ記録欄を検査しない。
   保存済みの記録と計画の検査は、種類の語の欠落を許容する。
 
-bugfixの`SKILL.md`と確認観点を変える時は、`.claude/skills/agent-toolkit-edit/references/agent-documents.md`「agent-basicsとの責務境界」の確認（確認観点の末尾の失敗例を変更後の本文へ当てる）を行う。
+bugfixの`SKILL.md`と確認観点を変える時は、`.claude/skills/agent-toolkit-edit/SKILL.md`「agent-basicsとの責務境界」の確認（確認観点の末尾の失敗例を変更後の本文へ当てる）を行う。
 
 - `SKILL.md`は7つの問い（期待、原因、対策、回帰防止、類似見直し、再発防止、確認）だけで実施できる短い手順とする。
   確認観点は、条件が成立した時だけ読む6本の資料へ外に出す。
@@ -177,8 +177,8 @@ bugfixの`SKILL.md`と確認観点を変える時は、`.claude/skills/agent-too
 ```
 
 規範（基準、規約、手順）を足す変更では、同じ変更で既存の成果物から新しい規範への違反を探して直す。
-実行時の規定は`agent-basics:quality-principles/references/subtraction.md`（原則9）にある。
+実行時の規定は`agent-basics:quality-principles/SKILL.md`「9つの原則」の原則9にある。
 努力目標の規定を新しく書く記述にだけ適用するとしていた例外は、同じ日に撤去した。
-この例外は`agent-basics:quality-principles/references/constraints.md`「規定の区分と標示」にあった。
-`agent-basics:agent-document-standards/references/agent-documents-additions.md`「既存対象への波及」にも同じ例外があった。
+この例外は`agent-basics:quality-principles/SKILL.md`「安全境界の適用」にあった。
+`agent-basics:agent-document-standards/SKILL.md`「既存対象への波及」にも同じ例外があった。
 履歴から繰り返す誤りを洗い出す手順は`agent-basics:harden-from-history`にあり、各段の対策で既存の同じ型の誤りも直す。

@@ -442,10 +442,10 @@ def main(argv: list[str] | None = None) -> int:
             creation_date=creation_date,
         )
     except _next_action.ActionableError as error:
-        _next_action.report(f"処理対象WI一覧を作成できません: {error.reason}", next_action=error.next_action)
+        _next_action.report_failure(f"処理対象WI一覧を作成できません: {error.reason}", next_action=error.next_action)
         return 1
     except (OSError, UnicodeError, TypeError, ValueError) as error:
-        _next_action.report(
+        _next_action.report_failure(
             f"処理対象WI一覧を作成できません: {error}",
             next_action="`--name`・`--lane`の値と入力ファイル（UTF-8で読めること）を直し、同じ引数で再実行する",
         )

@@ -4,14 +4,11 @@ import contextlib
 import dataclasses
 import json
 import math
-import os
 import pathlib
 import re
 import sys
 from collections.abc import Generator, Mapping
 from typing import Any
-
-lazy import platformdirs
 
 from agent_toolkit._common import (
     claude_quota_guard,
@@ -20,6 +17,7 @@ from agent_toolkit._common import (
     payg_budget,
     private_notes,
     runtime_environment,
+    storage_locations,
     weekly_work,
 )
 from agent_toolkit._common import next_action as _next_action
@@ -186,6 +184,7 @@ MUTABLE_KEY_DEFAULTS = {
     "session_review_auto_start": "true",
     **WEEKLY_KEY_DEFAULTS,
     # agents_serverが同時に作業させる委譲先の上限。論理CPU数への係数（例: 2.5x）、絶対値、offを受け付ける。
+    # 既定値の根拠と測り直し方はdocs/development/design-agents-server-start.mdにある。  pyfltr: allow-comment
     "agents_concurrency": "2.5x",
     "progress_report_minutes": "0",
     "progress_report_argv": "[]",
@@ -259,25 +258,7 @@ CONFIG_ENV_PREFIX = "AGENT_TOOLKIT_CONFIG_"
 
 
 def config_dir() -> pathlib.Path:
-    """platformdirsの設定ディレクトリ解決規約に従い、設定ファイル配置ディレクトリを返す。
-
-    `appauthor=False`はWindowsでappnameが二重階層になる挙動を防ぐ。
-    """
-    caller = runtime_environment.current()
-    if caller is not None:
-        env = caller.environment
-        if os.name == "nt":
-            base = (
-                pathlib.Path(env["LOCALAPPDATA"])
-                if env.get("LOCALAPPDATA")
-                else runtime_environment.home() / "AppData" / "Local"
-            )
-        else:
-            base = (
-                pathlib.Path(env["XDG_CONFIG_HOME"]) if env.get("XDG_CONFIG_HOME") else runtime_environment.home() / ".config"
-            )
-        return (base if base.is_absolute() else caller.cwd / base) / "agent-toolkit"
-    return pathlib.Path(platformdirs.user_config_dir("agent-toolkit", appauthor=False))
+    return storage_locations.config_dir()
 
 
 def config_file_path() -> pathlib.Path:
@@ -330,7 +311,7 @@ def shared_settings_path(*, fetch_if_stale: bool = False) -> pathlib.Path | None
     `fetch_if_stale`は値を読むだけの入口が指定し、`atk wi`を使わないホストでも他ホストの変更が届くよう、
     最終取得が古ければ裏の取得を予約する。同期で送信する書込の入口は、予約したworkerの送信と衝突するため指定しない。
     """
-    root = private_notes.default_private_notes(runtime_environment.home())
+    root = private_notes.default_private_notes(storage_locations.home())
     if not root.is_dir():
         return None
     if fetch_if_stale:

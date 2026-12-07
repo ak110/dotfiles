@@ -1,6 +1,6 @@
 """遮断するhookの一覧を固定し、遮断の追加をレビューで確認できる変更にする。  pyfltr: allow-comment
 
-遮断は`agent-basics:agent-document-standards/references/claude-hooks-block-warn.md`「遮断と警告の選択」の条件
+遮断は`agent-basics:agent-document-standards/SKILL.md`「遮断と警告の選択」の条件
 （認可・破壊・データの整合性・公開契約）と、特定の手段の可否に依存しない解消の操作を満たす時に限る。
 資料の取得やスキルの起動だけで解消する遮断は、観測できないホストや起動できない状況で回復できなくなった（2026-11-24、Antigravity）。
 各項目の値は、スキルや資料の可否に依存しない解消の操作を書く。
@@ -34,6 +34,12 @@ ALLOWED_PRETOOLUSE_BLOCK_FUNCTIONS = {
     ),
     ("dispatch", "_decide"): "メイン専用MCPツールの委譲先呼出とsend_to_userの入力契約違反を遮断する",
     ("shell_checks_process", "_check_bash_process_kill_by_pattern"): "所有確認不能なpkill・killallによる一括終了を遮断する",
+    ("user_facing_checks", "_confirmation_block"): (
+        "確認区分か確認の対象を欠く質問を表示前に遮断する。区分と対象を書き足すか、調査で決まる問いを取り下げて解消する"
+    ),
+    ("shell_checks_git", "duplicate_autosquash_subject"): (
+        "統合先を一意に決められないfixupを止め、未公開の履歴の誤った統合を防ぐ。`fixup! <完全OID>`の件名で作り直して解消する"
+    ),
 }
 
 

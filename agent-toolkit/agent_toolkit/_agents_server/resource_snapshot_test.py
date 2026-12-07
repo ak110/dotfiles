@@ -22,7 +22,7 @@ from agent_toolkit._agents_server import (
 )
 from agent_toolkit._agents_server.manager import AgentsServerManager
 from agent_toolkit._atk import config
-from agent_toolkit._common import session_registry, state_paths
+from agent_toolkit._common import session_registry
 from agent_toolkit._testing.agents_server_support import FakeBackend, _complete, install_backend
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
@@ -40,7 +40,6 @@ async def _manager(
     async with AgentsServerManager(writer) as manager:
         install_backend(manager, engine, FakeBackend(manager.sessions, engine))
         monkeypatch.setattr(config, "parse_unresolved_model_candidates", lambda _name, **_kwargs: [(engine, "model", "high")])
-        monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
         yield manager
 
 

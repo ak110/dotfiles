@@ -15,7 +15,7 @@ _FULL_POINTS = (
     "工程3",
     "工程5",
     "- 未処理の是正:",
-    "agent-toolkit:report-to-user/references/report-formats.md",
+    "agent-toolkit:report-to-user/SKILL.md",
     "作業完了報告のフォーマット",
     "send_to_user_preflight",
     'kind: "completion"',

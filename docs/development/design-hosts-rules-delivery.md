@@ -50,7 +50,7 @@ hookの通知へ規範の本文を差し込まない方針（`agent-toolkit/skil
 ツールで読んだ本文は会話履歴の一部であり、圧縮でコンテキストから失われるためである。
 起動・再開指示に同じファイルの本文が境界付きで含まれる場合は、読込指示の側で読み直さない。
 
-容量超過時の整理は`agent-basics/skills/agent-document-standards/references/agent-documents-additions.md`「記述量の水準」に従う。
+容量超過時の整理は`agent-basics/skills/agent-document-standards/SKILL.md`「記述量の水準」に従う。
 SessionStartの整理後の水準は、長いパス・最大の追加指示・作業契約の有無を組み合わせた最終出力で8,000文字以下とする。
 超過時は固定の案内と可変の契約・パス・起動入力を分けて確認し、大入力の退避と予算内配送を維持する。
 この水準はエージェントが選んだ整理時の目安であり、10,000文字の合否上限は変えない。

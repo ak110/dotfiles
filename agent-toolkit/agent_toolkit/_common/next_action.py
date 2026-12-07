@@ -8,7 +8,10 @@
 全ての呼び出し元が同じ標識を使い、次の操作を必須とする。文面は各発生源が持つ。
 """
 
+import contextlib
+import contextvars
 import sys
+from collections.abc import Callable, Generator
 from typing import TextIO
 
 NEXT_ACTION_PREFIX = "次の操作: "
@@ -51,3 +54,28 @@ class ActionableError(ValueError):
 
 def report(reason: str, *, next_action: str, stream: TextIO | None = None) -> None:
     print(with_next_action(reason, next_action), file=stream if stream is not None else sys.stderr)
+
+
+_stderr_failure_record: contextvars.ContextVar[Callable[[str, str], None] | None] = contextvars.ContextVar(
+    "_stderr_failure_record", default=None
+)
+
+
+@contextlib.contextmanager
+def recording_stderr_failures(record: Callable[[str, str], None]) -> Generator[None]:
+    token = _stderr_failure_record.set(record)
+    try:
+        yield
+    finally:
+        _stderr_failure_record.reset(token)
+
+
+def record_failure(reason: str, *, next_action: str) -> None:
+    record = _stderr_failure_record.get()
+    if record is not None:
+        record(reason, next_action)
+
+
+def report_failure(reason: str, *, next_action: str, preview_reason: str | None = None) -> None:
+    report(reason, next_action=next_action)
+    record_failure(reason if preview_reason is None else preview_reason, next_action=next_action)

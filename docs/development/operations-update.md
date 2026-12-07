@@ -59,7 +59,9 @@ dotfiles本体の`plugins/<プラグイン名>/`へ拡張を置く。
 プラグインのapplyに失敗した場合は、そのプラグインの`post_apply.py`を省略する。
 他のプラグインの適用は続け、applyと後処理の失敗を集約して更新結果へ返す。
 失敗したプラグインの配布物・スクリプトとコマンド出力を確認し、原因を解消して`update-dotfiles`を再実行する。
-`update-dotfiles`は本体のpull後、chezmoiの初期化・適用前に、Git管理されたプラグインを名前順でpullする。
+`update-dotfiles`は本体のpull後、chezmoiの初期化・適用前に、Git管理されたプラグインを名前順で取得（fetch）し、上流のcommitを自動退避なしのrebaseで取り込む。
+取り込むcommitが無ければ作業ツリーに触れない。
+未commitの変更があれば取り込まずにその段を失敗とし、他の編集者の変更を退避・復元しない（全体設定の`rebase.autoStash=true`の退避は、復元の競合で他の編集者の変更を退避に残しうるため）。
 Git管理されていないプラグインはそのまま適用する。
 pullの失敗と時間切れでは、プラグイン名と出力を更新ログへ残す。
 取得済みの内容のまま他の更新と適用を続け、最後に終了コード1を返す。
@@ -68,7 +70,8 @@ pullの失敗と時間切れでは、プラグイン名と出力を更新ログ�
 
 ## 導入モードと不要ツール・キャッシュの整理
 
-`agent_toolkit._common.dotfiles_mode`が初回導入前から使える標準ライブラリだけの設定取得機能を提供する。
+`agent_toolkit._common.dotfiles_mode`が、初回導入前の素のPythonからも使える設定取得機能を提供する。
+保存先は`storage_locations`で解決し、platformdirsを読めない時は同モジュールが同じ規則を標準ライブラリだけで適用する。
 `install.sh --mode`・`install.ps1 -Mode`・`update-dotfiles --mode`・`dotfiles-post-apply --mode`は指定値を保存し、`AGENT_TOOLKIT_CONFIG_DOTFILES_MODE`で後続のテンプレートと後処理へ渡す。
 引数を省略した実行は環境変数、保存値、既定値の順に解決する。
 `atk config get dotfiles_mode`と`atk config set dotfiles_mode <mode>`は共有依存環境の準備前にも使える。

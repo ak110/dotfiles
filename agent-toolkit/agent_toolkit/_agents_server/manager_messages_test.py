@@ -15,7 +15,7 @@ from agent_toolkit._agents_server import launch_requests, plugin_root, result_pr
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._atk import review_table
-from agent_toolkit._common import codex_models, session_registry, state_paths, task_documents
+from agent_toolkit._common import codex_models, session_registry, task_documents
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import git_repository, review_bodies
 from agent_toolkit._testing.agents_server_support import (
@@ -94,7 +94,6 @@ async def test_role_reply_after_role_model_change(monkeypatch: pytest.MonkeyPatc
             session.model_type = "execute"
             session.explicit_role_model = False
         if phase.startswith("registry"):
-            monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
             session_registry.publish(
                 session.session_id,
                 state=session_registry.PublicationState.RESULT_COMPLETED,
@@ -240,7 +239,11 @@ async def test_send_message_terminal_session_returns_previous_result_without_int
 @pytest.mark.parametrize("engine", ["codex", "claude"])
 @pytest.mark.parametrize(
     ("label", "expected"),
-    [("pr-body-review", "reviewee.md"), ("lane-01-reader-fit-review", "reader-fit-review.parent.md"), ("explore-pyfltr", None)],
+    [
+        ("pr-body-review", "レビューイーの採否と修正"),
+        ("lane-01-reader-fit-review", "reader-fit-review.parent.md"),
+        ("explore-pyfltr", None),
+    ],
 )
 async def test_send_message_previous_result_guides_review_findings(
     engine: str, label: str, expected: str | None, tmp_path: pathlib.Path
@@ -258,7 +261,7 @@ async def test_send_message_previous_result_guides_review_findings(
         else:
             assert expected in previous["next_action"]
             if expected == "reader-fit-review.parent.md":
-                assert "reviewee.md" not in previous["next_action"]
+                assert "レビューイーの採否と修正" not in previous["next_action"]
             else:
                 assert previous["next_action"] == result_projection.REVIEW_RESULT_NEXT_ACTION
 
@@ -266,7 +269,7 @@ async def test_send_message_previous_result_guides_review_findings(
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("label", "expected"),
-    [("lane-01-exec-review", "reviewee.md"), ("lane-01-reader-fit-review", "reader-fit-review.parent.md")],
+    [("lane-01-exec-review", "レビューイーの採否と修正"), ("lane-01-reader-fit-review", "reader-fit-review.parent.md")],
 )
 async def test_stopped_review_session_previous_result_guides_review_findings(
     label: str, expected: str, tmp_path: pathlib.Path
@@ -288,7 +291,7 @@ async def test_stopped_review_session_previous_result_guides_review_findings(
     assert response is not None
     assert expected in response["next_action"]
     if expected == "reader-fit-review.parent.md":
-        assert "reviewee.md" not in response["next_action"]
+        assert "レビューイーの採否と修正" not in response["next_action"]
     else:
         assert response["next_action"] == result_projection.REVIEW_RESULT_NEXT_ACTION
 

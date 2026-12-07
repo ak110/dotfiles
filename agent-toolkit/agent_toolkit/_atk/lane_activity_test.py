@@ -24,6 +24,8 @@ from agent_toolkit._testing.lane_integration_support import _integration_args, _
 from agent_toolkit._testing.lane_support import _create, _create_args, _create_in, _invoke, _selection
 from agent_toolkit._testing.session_release_support import held_registry_lock, retained_executor
 
+pytestmark = pytest.mark.usefixtures("own_process_tree")
+
 
 def test_agent_lane_create_returns_handoff_without_copying_large_history(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]

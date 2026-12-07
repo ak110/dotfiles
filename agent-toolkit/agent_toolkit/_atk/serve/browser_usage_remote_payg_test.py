@@ -28,8 +28,9 @@ def _rows(page: playwright.async_api.Page, host: str) -> playwright.async_api.Lo
     return page.locator(f'.payg-host-row[data-payg-host="{host}"]')
 
 
-def _status(page: playwright.async_api.Page, host: str) -> playwright.async_api.Locator:
-    return page.locator(f'#usage-payg-remote-hosts > [data-payg-host="{host}"]')
+def _status(page: playwright.async_api.Page, host: str, engine: str = "claude") -> playwright.async_api.Locator:
+    """製品の従量課金の枠の中にある、その端末の状態文。  pyfltr: allow-comment"""
+    return page.locator(f'[data-payg-engine="{engine}"] .payg-remote-status[data-payg-host="{host}"]')
 
 
 @pytest.mark.parametrize("width", [1440, 320])
@@ -135,15 +136,17 @@ async def test_weekly_payg_remote_observation_states(
         await expect(_row(page, "claude", ready_host)).not_to_contain_text("前回")
         await expect(_row(page, "claude", ready_host)).to_contain_text(re.compile(r"USD\s+0\.00"))
         await expect(_row(page, "claude", delayed_host)).to_contain_text(re.compile(r"USD\s+2\.25"))
-        await expect(_status(page, delayed_host)).to_have_text(
-            f"{delayed_host}の従量課金の額を取得できません（Codex）。再取得を試してください。"
+        await expect(_status(page, delayed_host, "codex")).to_have_text(
+            f"{delayed_host}の従量課金の額を取得できません。再取得を試してください。"
         )
+        await expect(_status(page, delayed_host)).to_be_empty()
         await expect(_row(page, "codex", delayed_host)).to_contain_text(re.compile(r"USD\s+3\.50"))
     finally:
         release.set()
         release_ready.set()
 
 
+@pytest.mark.real_host
 @pytest.mark.asyncio(loop_scope="session")
 async def test_remote_payg_explains_expired_week_while_idle_and_loading(
     screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
@@ -176,6 +179,7 @@ async def test_remote_payg_explains_expired_week_while_idle_and_loading(
         await page.goto(screen_harness.base_url + "/usage")
         status = _status(page, host)
         await expect(status).to_have_text(f"{host}の今週の値がありません。")
+        await expect(_status(page, host, "codex")).to_have_text(f"{host}の今週の値がありません。")
         assert fetches == 1
         await page.locator("#usage-refresh").click()
         await expect(status).to_have_text(f"{host}の従量課金を取得中")
@@ -275,7 +279,7 @@ async def test_weekly_payg_remote_save_readback_failure_keeps_previous_value(
     await dialog.get_by_role("button", name="保存", exact=True).click()
     await expect(dialog).to_be_hidden()
     assert saved
-    await expect(page.locator('[data-payg-engine="claude"]').get_by_role("status")).to_have_text(
+    await expect(page.locator('[data-payg-engine="claude"] .payg-save-status')).to_have_text(
         f"Claudeの週予算を保存しました（{host}）。"
     )
     await expect(_status(page, host)).to_contain_text("再取得を試してください。")

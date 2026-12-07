@@ -32,7 +32,11 @@ from agent_toolkit._agents_server.launch_requests_inputs import (
     with_startup_documents,
     wrap_delivery_body,
 )
-from agent_toolkit._agents_server.launch_requests_materials import prepare_lane_owner_inputs, prepare_reader_materials
+from agent_toolkit._agents_server.launch_requests_materials import (
+    prepare_exec_review_head,
+    prepare_lane_owner_inputs,
+    prepare_reader_materials,
+)
 from agent_toolkit._agents_server.launch_requests_preflight import (
     PREFLIGHT_COMMANDS,
     _check_plugin_commands_sync,
@@ -233,10 +237,19 @@ def validate_handoff_inputs(handoff_from: str, **inputs: Any) -> None:
         )
 
 
-def validate_model_type_for_mode(mode: str, model_type: Any) -> None:
+SUPERVISOR_LABEL = "オーケストレーター"
+"""スーパーバイザーがオーケストレーターの起動に付ける担当名（`_atk/loop/supervisor.py`の`LABEL`）。pyfltr: allow-comment
+
+`orchestrate`の会話は同時稼働数の上限の数と待ちから外れるため、自由本文の委譲ではこの担当名の起動だけに許す。
+"""
+
+
+def validate_model_type_for_mode(mode: str, model_type: Any, *, label: str | None = None) -> None:
     if mode == "task" or not isinstance(model_type, str):
         return
-    reserved = {"cli"} if mode == "delegate" else {"execute", "orchestrate", "cli"}
+    if mode == "delegate" and model_type.strip() == "orchestrate" and label == SUPERVISOR_LABEL:
+        return
+    reserved = {"orchestrate", "cli"} if mode == "delegate" else {"execute", "orchestrate", "cli"}
     if model_type.strip() not in reserved:
         return
     raise StartInputError(
@@ -256,11 +269,11 @@ def validate_start_inputs(mode: str, **inputs: Any) -> None:
             next_action="`mode`を省略してtaskで起動するか、受理する値のいずれかを指定する",
         )
     required, accepted = START_MODE_INPUTS[mode]
-    given = {name for name, value in inputs.items() if value is not None and name != "model_type"}
+    given = {name for name, value in inputs.items() if value is not None and name not in {"model_type", "label"}}
     missing = [name for name in required if inputs.get(name) is None]
     unexpected = sorted(given - accepted)
     if not missing and not unexpected:
-        validate_model_type_for_mode(mode, inputs.get("model_type"))
+        validate_model_type_for_mode(mode, inputs.get("model_type"), label=inputs.get("label"))
         return
     details = []
     if missing:
@@ -568,7 +581,7 @@ def task_document_inputs(subagent_md_path: str) -> dict[str, Any]:
 
 def task_start_inputs(subagent_md_path: str, params: Mapping[str, str], cwd: str) -> dict[str, str]:
     document = resolve_task_document_path(subagent_md_path).resolve()
-    return dict(prepare_lane_owner_inputs(document, params, launch_cwd=cwd))
+    return dict(prepare_exec_review_head(document, prepare_lane_owner_inputs(document, params, launch_cwd=cwd), cwd))
 
 
 def builtin_task_prompt(subagent_md_path: str, extra_params: Mapping[str, str], *, cwd: str | None = None) -> str:
@@ -762,7 +775,7 @@ def handoff_notice(path: pathlib.Path | None, root: pathlib.Path) -> str:
     record_line = f"引き継ぎ記録先: {path}（新規）\n" if path is not None else ""
     return auto_message(
         record_line + "継続なら既存の引き継ぎ記録を読む。原本から戻せない再開情報がなければファイルを作らない。"
-        f"{root / 'skills/work-contract/references/continuing-work.md'}「引き継ぎ記録」に従う。",
+        f"{root / 'skills/work-contract/SKILL.md'}「引き継ぎ記録」に従う。",
         source="agents-server",
         kind="work-contract",
     )

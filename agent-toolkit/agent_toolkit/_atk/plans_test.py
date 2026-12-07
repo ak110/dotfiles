@@ -273,6 +273,35 @@ def test_commit_plan_moves_working_bundle_and_removes_source_after_commit(tmp_pa
     assert not review.exists()
 
 
+def test_similar_review_record_is_saved_and_restored_with_plan_bundle(tmp_path: pathlib.Path) -> None:
+    home = tmp_path / "home"
+    notes = tmp_path / "private-notes"
+    _init_local_notes(notes)
+    relative = pathlib.Path("2026/08/30-類似見直し-d4f9.md")
+    main = _plan_file.working_plans_root(home) / relative
+    review = main.with_name(main.stem + ".exec-review.tsv")
+    record = main.with_name(main.stem + ".similar-review.md")
+    main.parent.mkdir(parents=True)
+    main.write_text("# main\n", encoding="utf-8")
+    review.write_text('1\t"exec-review"\n', encoding="utf-8")
+    record.write_text("## 行1\n\n- module.py:20: 該当なし\n", encoding="utf-8")
+
+    result = _atk_plans.commit_plan(notes, relative.as_posix(), home=home)
+
+    saved_main = notes / "plans" / relative
+    expected = tuple(f"plans/{relative.with_name(path.name).as_posix()}" for path in sorted((main, review, record)))
+    assert result["paths"] == expected
+    committed = git_repository.run_git(notes, "show", "--format=", "--name-only", "HEAD").stdout.splitlines()
+    assert committed == sorted(expected)
+    assert not record.exists()
+
+    restored = _atk_plans.checkout_plan(notes, str(saved_main), home=home)
+
+    working_record = _plan_file.working_plans_root(home) / record.name
+    assert working_record in restored
+    assert working_record.read_text(encoding="utf-8") == "## 行1\n\n- module.py:20: 該当なし\n"
+
+
 def test_commit_preserves_source_creation_and_modification_time(tmp_path: pathlib.Path) -> None:
     home = tmp_path / "home"
     notes = tmp_path / "private-notes"

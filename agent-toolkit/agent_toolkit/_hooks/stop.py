@@ -65,7 +65,8 @@ def _sync_background_snapshot(session_id: str, payload: dict, stages: timing.Sta
 
 SESSION_CRONS_NOTICE = (
     "セッション限りの予約タスク（`CronCreate`・`/loop`）が残り、`/exit`が確認画面で止まるため自動の終了を保留した。"
-    '`CronList`で確かめ、旧版の定期再確認のタスク（本文の1行目が`<atk-auto source="periodic-recheck"`）は`CronDelete`で消す。'
+    "`CronList`で確かめ、旧バージョンの定期再確認のタスク"
+    '（本文の1行目が`<atk-auto source="periodic-recheck"`）は`CronDelete`で消す。'
     "それ以外のタスクは残す理由を確かめ、不要なら消してから終了をやり直す。"
 )
 

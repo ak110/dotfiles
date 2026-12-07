@@ -36,6 +36,7 @@ _ALLOWED_BARE_IDENTIFIERS = frozenset(
         "Git",
         "GitHub",
         "Markdown",
+        "Dockerfile",
         "JSON",
         "U+FFFD",
         "BOM",

@@ -91,7 +91,7 @@ def _shared_runtime(tmp_path_factory: pytest.TempPathFactory) -> pathlib.Path:
 
 def test_child_playbook_exists_with_session_contract() -> None:
     playbook = pathlib.Path(submit.__file__).resolve().parents[3] / submit._PLAYBOOK  # pylint: disable=protected-access
-    assert "\n## 投入セッション契約\n" in playbook.read_text(encoding="utf-8")
+    assert "\n### 投入セッション契約\n" in playbook.read_text(encoding="utf-8")
 
 
 @pytest.fixture(name="notes")
@@ -99,8 +99,6 @@ def _notes(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.P
     notes = tmp_path / "notes"
     git_repository.init_repository(notes)
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "state"))
     return notes
 
 

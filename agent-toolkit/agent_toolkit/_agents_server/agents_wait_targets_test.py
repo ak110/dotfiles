@@ -312,7 +312,8 @@ def test_agents_wait_reissues_for_registered_session_after_notice(
     monkeypatch.setattr(agents_wait.time, "sleep", _publish_result_on_sleep(wait_environment))
 
     assert _wait_for_session_1_result(wait_environment) == 0
-    assert json.loads(capsys.readouterr().out) == {"status": "completed", "session_id": "session-1"}
+    response = json.loads(capsys.readouterr().out)
+    assert (response["status"], response["session_id"]) == ("completed", "session-1")
 
 
 @pytest.mark.parametrize("released", [False, True], ids=["missing", "released"])
@@ -435,7 +436,8 @@ def test_agents_wait_collects_registered_terminal_result_and_releases_target(
     with pytest.raises(SystemExit, match="0"):
         atk.main(["agents", "wait"])
 
-    assert json.loads(capsys.readouterr().out) == {"status": "completed", "session_id": "session-1"}
+    response = json.loads(capsys.readouterr().out)
+    assert (response["status"], response["session_id"]) == ("completed", "session-1")
     retained, error = wait_targets.read_wait_targets("root-session", "root.json", state_root)
     assert retained == set()
     assert error is None

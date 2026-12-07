@@ -1,6 +1,6 @@
 """Markdownの地の文・見出しに禁止されたダッシュ文字があるか確かめる独立スクリプト。
 
-`agent-basics:writing-standards/references/notation-rules.md`が定める、日本語の地の文や見出しで
+`agent-basics:writing-standards/SKILL.md`が定める、日本語の地の文や見出しで
 ダッシュ記号（emダッシュ・horizontal bar・2倍ダッシュ）を避ける規定を機械化する。
 検出対象はU+2014（EM DASH）・U+2015（HORIZONTAL BAR）・U+2500の2連続（2倍ダッシュ）。
 コードブロック内（フェンス形式・インデント形式）・インラインコード内・URL内は除外する。
@@ -78,21 +78,20 @@ def main() -> int:
         for path in targets:
             all_violations.extend(_check_file(path))
     except OSError as exc:
-        print(f"error: 対象ファイルを読み取れない: {exc}", file=sys.stderr)
-        print(
-            _next_action.next_action_line("対象パスの存在、読取権限とUTF-8の文字コードを確認して再実行する"),
-            file=sys.stderr,
+        _next_action.report_failure(
+            f"error: 対象ファイルを読み取れない: {exc}",
+            next_action="対象パスの存在、読取権限とUTF-8の文字コードを確認して再実行する",
         )
         return 2
 
-    for line in all_violations:
-        print(line, file=sys.stderr)
     if all_violations:
-        print(
-            _next_action.next_action_line(
-                "各位置のダッシュを文の構造に合わせて読点（、）、括弧（（）、コロン（：）のいずれかへ置き換え、同じコマンドでもう一度確かめる"
+        _next_action.report_failure(
+            "\n".join(all_violations),
+            preview_reason=f"ダッシュの規定違反が{len(all_violations)}件ある",
+            next_action=(
+                "各位置のダッシュを文の構造に合わせて読点（、）、括弧（（）、コロン（：）のいずれかへ置き換え、"
+                "同じコマンドでもう一度確かめる"
             ),
-            file=sys.stderr,
         )
         return 1
     return 0

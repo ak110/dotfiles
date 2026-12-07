@@ -58,6 +58,13 @@
 - `AGENT_TOOLKIT_RUN_SKILL_ID`: run-skillが子へ渡す実行識別子。
   明示隔離した実行の識別子は`isolated-`で始まる。
   子はこの値に対応する起動入力と実行記録を使う。
+- `AGENT_TOOLKIT_STORAGE_ROOT`: agent-toolkit自身の保存先（状態、設定、データ、キャッシュ、private-notes）を全てこの絶対パスの配下へ付け替える。
+  `AGENT_TOOLKIT_PRIVATE_NOTES`の指定はこれより優先し、HOME・XDG・`LOCALAPPDATA`はこれに従う。
+  解決は`_common/storage_locations.py`が持ち、試験の隔離はこの変数を除く。
+- `AGENT_TOOLKIT_TEST_ISOLATION`: 試験の隔離が設定し、子プロセスへ継承する標識。
+  ある時は、agent-toolkit自身の保存先が実ユーザーの位置（環境変数に依らず求めたOSアカウントのホームの既定の配置）へ解決されると拒否する。
+- `AGENT_TOOLKIT_ALLOW_USER_STORAGE`: 実ホストを意図して使う試験の補助（`host_environ`・`restore_host_environment`）だけが設定し、実ユーザーの保存先への解決の拒否を外す。
+  ユーザーの通常の操作では設定しない。
 - `AGENT_TOOLKIT_RUNTIME_DATA`: 配布ルートの外側に配置する共有依存環境の保存先。
   起動処理がパスを確定し、委譲先へも明示的に引き継ぐ。
 - `AGENT_TOOLKIT_RUNTIME_ENVIRONMENT`・`AGENT_TOOLKIT_CALLER_UV_PROJECT_ENVIRONMENT`: 起動処理が選定した依存環境、および呼び出し元の`UV_PROJECT_ENVIRONMENT`を保持する内部値。
