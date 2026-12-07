@@ -3,6 +3,7 @@ import errno
 import json
 import os
 import pathlib
+import shlex
 import subprocess
 import sys
 import time
@@ -14,7 +15,7 @@ import pytest
 from agent_toolkit import atk
 from agent_toolkit._atk import lane_activity, managed_temp, trial_worktree
 from agent_toolkit._atk.managed_temp import paths, resources, sweep, sweep_lock, trial_registry
-from agent_toolkit._common import process_identity
+from agent_toolkit._common import commit_hook_environment, plugin_environment, process_identity
 from agent_toolkit._git import worktrees
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.git_repository import leaf_git_commands  # noqa: F401  # pylint: disable=unused-import
@@ -530,6 +531,93 @@ def test_trial_recovery_distinguishes_overlong_shell_text_and_trial_directory(
         assert trial.path.is_dir()
         assert trial.ref is not None
         assert git_repository.git_output(repo, "rev-parse", trial.ref)
+
+
+# Claude Code 2.1.337のBashツールの本文の前置き（2026-12-07、euryale）。パスは試験用。  # pyfltr: allow-comment
+_CLAUDE_BASH_HEAD = """source {snapshot} 2>/dev/null || true && export PATH={scripts}:"$PATH"
+export AGENT_TOOLKIT_RUNTIME_DATA={data}
+export AGENT_TOOLKIT_COMMIT_HOOKS={hooks}
+export AGENT_TOOLKIT_COMMIT_CLAUDE_ROOT={root}
+export AGENT_TOOLKIT_COMMIT_CLAUDE_UV={uv}
+export AGENT_TOOLKIT_COMMIT_CLAUDE_LAUNCH_CACHE={cache}
+export AGENT_TOOLKIT_COMMIT_CLAUDE_NATIVE={native}
+export AGENT_TOOLKIT_COMMIT_CLAUDE_PREPARED_PYTHON=''
+export AGENT_TOOLKIT_COMMIT_CLAUDE_PYTHON=''
+case " ${{GIT_CONFIG_PARAMETERS-}}" in
+  *" "''"'"'core.hooksPath'"'"'='"'"'{hooks}'"'"'') ;;
+  *) export GIT_CONFIG_PARAMETERS="${{GIT_CONFIG_PARAMETERS:+$GIT_CONFIG_PARAMETERS }}"''"'"'core.hooksPath'"'"'='"'"'{hooks}'"'"'' ;;
+esac
+"""  # noqa: E501
+_CLAUDE_BASH_MIDDLE = r""": && \builtin shopt -u extglob 2>/dev/null || true && { \builtin unalias -- 'which'; \builtin unset -f -- 'which'; } >/dev/null 2>&1 || true && { \builtin unalias -- 'unsetenv'; \builtin unset -f -- 'unsetenv'; } >/dev/null 2>&1 || true && { 'eval' 'case ":${LD_LIBRARY_PATH:-/}:" in *[:\;][!/]*) __cc_lib_rest="${LD_LIBRARY_PATH}:"; __cc_lib_kept=; __cc_lib_drop=; while :; do case "$__cc_lib_rest" in '"'"''"'"') break;; esac; __cc_lib_size=${#__cc_lib_rest}; __cc_lib_entry="${__cc_lib_rest%%[:;]*}"; __cc_lib_rest="${__cc_lib_rest#"$__cc_lib_entry"?}"; case $((${#__cc_lib_rest} < __cc_lib_size)) in 0*) __cc_lib_drop=1; break;; esac; case "$__cc_lib_entry" in /*|'"'"'$ORIGIN'"'"'|'"'"'$ORIGIN/'"'"'*|'"'"'${ORIGIN}'"'"'|'"'"'${ORIGIN}/'"'"'*) __cc_lib_kept="${__cc_lib_kept:+${__cc_lib_kept}:}$__cc_lib_entry";; *) __cc_lib_drop=1;; esac; done; case "$__cc_lib_drop" in '"'"''"'"') ;; *) ( LD_LIBRARY_PATH= ) 2>/dev/null && LD_LIBRARY_PATH="${__cc_lib_kept:-/dev/null/none}";; esac; unset -v __cc_lib_rest __cc_lib_kept __cc_lib_entry __cc_lib_size __cc_lib_drop;; esac' 2>/dev/null || :; }"""  # noqa: E501
+
+
+def _claude_bash_body(base: pathlib.Path, command: str, *, stdin: bool = True) -> str:
+    paths = {name: base / name for name in ("snapshot", "scripts", "data", "hooks", "root", "uv", "cache", "native")}
+    head = _CLAUDE_BASH_HEAD.format(**paths)
+    redirect = " < /dev/null" if stdin else ""
+    return f"{head}{_CLAUDE_BASH_MIDDLE} && eval {shlex.quote(command)}{redirect} && pwd -P >| {base / 'cwd-record'}"
+
+
+def test_claude_bash_fixture_matches_prefix_writers(tmp_path):
+    """観測した前置きの固定文字列が、前置きを作る側の現在の出力と一致する。  pyfltr: allow-comment"""
+    paths = {name: tmp_path / name for name in ("snapshot", "scripts", "data", "hooks", "root", "uv", "cache", "native")}
+    values = dict.fromkeys(commit_hook_environment.CLAUDE_EXPORTS, "")
+    values.update(
+        zip(
+            commit_hook_environment.CLAUDE_EXPORTS[:5],
+            (str(paths[name]) for name in ("hooks", "root", "uv", "cache", "native")),
+            strict=True,
+        )
+    )
+    written = plugin_environment.claude_exports(str(paths["scripts"]), str(paths["data"]))
+    written += commit_hook_environment.claude_exports(values)
+    assert f"source {paths['snapshot']} 2>/dev/null || true && {written.lstrip()}" == _CLAUDE_BASH_HEAD.format(**paths)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIXの長すぎるパス要素を実際に解決する")
+@pytest.mark.parametrize(
+    ("command", "expected"),
+    [
+        ("unrelated", None),
+        ("unrelated-heredoc", None),
+        ("direct", "資源を参照中: pid=-42"),
+        ("unknown", "shell"),
+        ("prefix-path", "資源を参照中: pid=-42"),
+    ],
+)
+def test_trial_recovery_ignores_only_claude_bash_tool_prefix(repo, scan_processes, monkeypatch, command, expected):
+    """Bashツールの前置きは参照先の判定に数えず、後ろのコマンドの参照と判定不能は保つ。  pyfltr: allow-comment"""
+    trial = trial_worktree.create(repo, _target(), branch=True)
+    overlong = f"printf '%s\\n' {'x' * 1200}"
+    user_command = {
+        "unrelated": f"{overlong} > '{repo / 'out.txt'}'",
+        "unrelated-heredoc": f"cat > '{repo / 'out.txt'}' <<'EOF'\n{'x' * 1200}\nEOF",
+        "direct": f"cat '{trial.path / 'tracked.txt'}' && {overlong}",
+        "unknown": f'cat "$TARGET" && {overlong}',
+        "prefix-path": overlong,
+    }[command]
+    base = trial.path if command == "prefix-path" else repo.parent.resolve()
+    body = _claude_bash_body(base, user_command, stdin=command != "unrelated-heredoc")
+    observed = SimpleNamespace(
+        pid=-42,
+        info={"username": psutil.Process().username()},
+        cwd=lambda: str(repo),
+        cmdline=lambda: ["/bin/bash", "-c", body],
+    )
+    monkeypatch.setattr(lane_activity, "_external_process_paths", scan_processes)
+    monkeypatch.setattr(psutil, "process_iter", lambda _attrs: iter((observed,)))
+
+    result = trial_worktree.finish(trial.id)
+
+    if expected is None:
+        assert result == trial_worktree.Result(trial.path, True)
+        _assert_removed(repo, trial)
+    else:
+        if expected == "shell":
+            expected = f"確認できないため、回収を保留した（pid=-42、{lane_activity.Uncertainty.SHELL.value}）"
+        assert not result.removed
+        assert expected in result.reason
+        assert trial.path.is_dir()
 
 
 @pytest.mark.parametrize("source", ["cwd", "argv"])

@@ -17,6 +17,16 @@ _CLAUDE_NATIVE_ENV = "AGENT_TOOLKIT_COMMIT_CLAUDE_NATIVE"
 _CLAUDE_PYTHON_ENV = "AGENT_TOOLKIT_COMMIT_CLAUDE_PYTHON"
 _CLAUDE_PREPARED_ENV = "AGENT_TOOLKIT_COMMIT_CLAUDE_PREPARED_PYTHON"
 
+CLAUDE_EXPORTS = (
+    HOOKS_ENV,
+    _CLAUDE_ROOT_ENV,
+    _CLAUDE_UV_ENV,
+    _CLAUDE_CACHE_ENV,
+    _CLAUDE_NATIVE_ENV,
+    _CLAUDE_PREPARED_ENV,
+    _CLAUDE_PYTHON_ENV,
+)
+
 _LAUNCHER = "scripts/launch.py"
 _TARGET = "agent_toolkit/_hooks/git_commit_msg.py"
 _LEGACY_CACHE = ".launch-uv-cache"
@@ -71,7 +81,7 @@ def commit_hook_installed(*, is_codex: bool) -> bool:
     )
 
 
-def config_parameter(directory: pathlib.Path) -> str:
+def config_parameter(directory: pathlib.PurePath) -> str:
     value = directory.as_posix().replace("'", "'\\''").replace("!", "'\\!'")
     return "'core.hooksPath'='" + value + "'"
 
@@ -129,19 +139,28 @@ def install_claude(
     uv = _uv_path()
     python = base_python.as_posix() if base_python is not None else ""
     _install(directory, _claude_runner(directory), claude=True)
-    setting = shlex.quote(config_parameter(directory))
+    return claude_exports(
+        {
+            HOOKS_ENV: directory.as_posix(),
+            _CLAUDE_ROOT_ENV: root.as_posix(),
+            _CLAUDE_UV_ENV: uv.as_posix(),
+            _CLAUDE_CACHE_ENV: native_launch.launch_uv_cache().as_posix(),
+            _CLAUDE_NATIVE_ENV: launcher.as_posix() if launcher else "",
+            _CLAUDE_PREPARED_ENV: prepared.as_posix() if prepared else "",
+            _CLAUDE_PYTHON_ENV: python,
+        }
+    )
+
+
+def claude_exports(values: Mapping[str, str]) -> str:
+    """Bashツールの前置きへ入る変数とhookの配置の設定。試行worktreeの回収もこの形で照合する。  pyfltr: allow-comment"""
+    setting = shlex.quote(config_parameter(pathlib.PurePosixPath(values[HOOKS_ENV])))
     return (
-        f"export {HOOKS_ENV}={shlex.quote(directory.as_posix())}\n"
-        f"export {_CLAUDE_ROOT_ENV}={shlex.quote(root.as_posix())}\n"
-        f"export {_CLAUDE_UV_ENV}={shlex.quote(uv.as_posix())}\n"
-        f"export {_CLAUDE_CACHE_ENV}={shlex.quote(native_launch.launch_uv_cache().as_posix())}\n"
-        f"export {_CLAUDE_NATIVE_ENV}={shlex.quote(launcher.as_posix() if launcher else '')}\n"
-        f"export {_CLAUDE_PREPARED_ENV}={shlex.quote(prepared.as_posix() if prepared else '')}\n"
-        f"export {_CLAUDE_PYTHON_ENV}={shlex.quote(python)}\n"
-        f'case " ${{GIT_CONFIG_PARAMETERS-}}" in\n'
-        f'  *" "{setting}) ;;\n'
-        f'  *) export GIT_CONFIG_PARAMETERS="${{GIT_CONFIG_PARAMETERS:+$GIT_CONFIG_PARAMETERS }}"{setting} ;;\n'
-        "esac\n"
+        "".join(f"export {name}={shlex.quote(values[name])}\n" for name in CLAUDE_EXPORTS)
+        + 'case " ${GIT_CONFIG_PARAMETERS-}" in\n'
+        + f'  *" "{setting}) ;;\n'
+        + f'  *) export GIT_CONFIG_PARAMETERS="${{GIT_CONFIG_PARAMETERS:+$GIT_CONFIG_PARAMETERS }}"{setting} ;;\n'
+        + "esac\n"
     )
 
 
