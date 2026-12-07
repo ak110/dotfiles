@@ -215,7 +215,7 @@ frontmatterに`merge_branch`を持つマージ用AWIは、implementの「マー�
 判断の基準:
 
 - 反映後の観測だけが残る項目、公開後の採用指示やバージョン更新を完成条件に持つ項目は延期adoptとし、観測で満たせば実装commitを関連付けて`atk wi adopt`、満たさなければ`pick-wi-check`の再開で元レーンへ戻す。
-  不具合単位を持つAWIの採用は`agent-toolkit:verify-changes/references/defect-units.md`の手順3・4に従う。
+  不具合単位を持つAWIの採用は`agent-toolkit:verify-changes/SKILL.md`「不具合単位の記録」の手順3・4に従う。
 - 観測できる時刻が先なら`atk wi record-observation`で再開記録を保存し、`inbox`へ戻して冷却期限を付ける。
   時刻を見込めない自然発生待ちは代替の観測を試す。
 - ユーザーの操作か追加の認可が要る項目だけ、完成条件を変えずにUWIで求める（draft-wi）。
@@ -284,7 +284,7 @@ frontmatterに`merge_branch`を持つマージ用AWIは、implementの「マー�
 2. `## 処理結果`より後ろの追記も読み、要件・完成条件を加えた追記は要求に含める。
    報告された不具合は、報告された操作で実際に動かしてから充足済みと判定する。
 3. ユーザーが直接記述・登録したAWIは、`source`によらず実装の前に原文をinterpret-user-input「分類ごとの応じ方」で論点ごとに分類して応じる。
-4. 不具合単位（`agent-toolkit:verify-changes/references/defect-units.md`）を特定し、処置の前にbugfixの7つの問いを適用して、同書の手順1の比較元を計画へ書く（確定済みの分析は再利用する）。
+4. 不具合単位（`agent-toolkit:verify-changes/SKILL.md`「不具合単位の記録」）を特定し、処置の前にbugfixの7つの問いを適用して、同節の手順1の比較元を計画へ書く（確定済みの分析は再利用する）。
 5. 詳細化の要否はwrite-planの詳細化で決める。
    詳細化するWIは調査後に`atk wi edit --detail`で本文を保存し、取り直した本文を前提にする。
    詳細化しないWIは本文を基準とし、`登録時に照合しなかった変更:`や現物の変化で前提が崩れたら、採った解釈を引き継ぎ記録へ残す。
@@ -330,7 +330,7 @@ frontmatterに`merge_branch`を持つマージ用AWIは、implementの「マー�
    エージェントが具体化した完成条件はexec-reviewの技術判断の範囲で外せ、ユーザーが確定した条件の変更はメインへ送る。
 8. ユーザーが処理側へ直接書いた質問は、回答の下書きを保存してメインへ通知する。
    セッション終了後に要る後続の工程（反映後の観測、再開の操作）は、作った時にAWI本文へ追記する。
-9. 不具合単位の結果は`agent-toolkit:verify-changes/references/defect-units.md`の手順2で`検証結果`へ残す。
+9. 不具合単位の結果は`agent-toolkit:verify-changes/SKILL.md`「不具合単位の記録」の手順2で`検証結果`へ残す。
 10. 外から観測できる文言や挙動を変えたら、変えた値を作る箇所・使う箇所を固定文字列で検索し、見つかった利用側のテストを検証へ加える。
 11. 最後のcommitの前に、design-standardsの設計品質の劣化確認、`## 反映内容と反映先`の全項目とcommitの対応、要求に対応しない分岐・フォールバックの除去を済ませる。
     commitはcommit-changesに従う。
@@ -447,7 +447,7 @@ frontmatterに`merge_branch`を持つマージ用AWIは、implementの「マー�
   画面以外の公開インターフェースの新設・変更があれば、usage-trialの要否の判定と、試行した場合は指摘ごとの採否と再試行の記録がある。
 - 採否と延期が確定し、`adopt`するWIの対応commitが統合先に残る（充足済みは、件名やメモでなく、以後の履歴に撤回が無いか完成条件の試験の成功で確かめる）。
   中断時の一時commitが含まれない。
-- 不具合単位を持つAWIは、`agent-toolkit:verify-changes/references/defect-units.md`の手順3で照合した結果を採用メモで`## 処理結果`に残し、満たさなければ`adopt`しない（実行レビューを起動しない経路を含む）。
+- 不具合単位を持つAWIは、`agent-toolkit:verify-changes/SKILL.md`「不具合単位の記録」の手順3で照合した結果を採用メモで`## 処理結果`に残し、満たさなければ`adopt`しない（実行レビューを起動しない経路を含む）。
 - 回答済みUWIを元AWIへ反映した場合、そのUWIが終了済みである（終わるまで統合も`adopt`もしない）。
 - 今回処置するWI本文の更新版を`wi_revisions`へ渡した（取得不能や不一致なら、差のWIだけ取り直して再計画・再レビューの要否を決める）。
 - 検証のargvが、変更箇所と直接の利用側、プロジェクト固有の必須検証と受理を含む。
