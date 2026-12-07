@@ -224,6 +224,20 @@ def matches_active_bindings(bindings: object, target_repo: str) -> bool:
     return True
 
 
+def add_binding(metadata: dict[str, Any], request_id: str) -> dict[str, Any]:
+    run_id = os.environ.get("AGENT_TOOLKIT_RUN_SKILL_ID", "")
+    target_repo = metadata.get("target_repo")
+    if not isinstance(target_repo, str) or not matches_active_bindings({run_id: [request_id]}, target_repo):
+        raise ValueError(
+            f"実行中の受付にrequest_id {request_id}が無いか、WIのtarget_repoが受付と一致しない（run_id: {run_id or '未設定'}）"
+        )
+    bindings = metadata.get("wi_submit_bindings")
+    merged = {key: list(value) for key, value in bindings.items()} if isinstance(bindings, dict) else {}
+    if request_id not in merged.setdefault(run_id, []):
+        merged[run_id].append(request_id)
+    return {**metadata, "wi_submit_bindings": merged}
+
+
 def _target(request: dict[str, Any]) -> str:
     return hashlib.sha256(request["target_repo"].encode()).hexdigest()
 

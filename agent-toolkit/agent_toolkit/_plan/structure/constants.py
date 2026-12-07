@@ -64,6 +64,9 @@ REQUEST_H2_LEGACY: tuple[str, ...] = ("適用範囲", "実現性")
 REQUEST_H2_USER_COMMENT: str = "ユーザーコメント"
 """WIの末尾に置くユーザー専用の記入欄。空のまま保存できる。"""
 
+REQUEST_H2_RESULT: str = "処理結果"
+"""`atk`が追記と採否の境界に置く見出し。起草者が書く要求の節ではないため、空のまま保存できる。  pyfltr: allow-comment"""
+
 PLAN_H2_ORDER_HEAD: tuple[str, ...] = (PLAN_H2_ACTION,)
 PLAN_H2_ORDER_TAIL: tuple[str, ...] = (PLAN_H2_CURRENT_VERIFICATION, PLAN_H2_CURRENT_PROGRESS)
 """現行の計画ファイルが、要求を書く節の前と後ろに固定順で持つH2。"""

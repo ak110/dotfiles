@@ -64,6 +64,7 @@ from agent_toolkit._atk.wi.mutations.entry_edit import (
     edit_entry_content as edit_entry_content,
 )
 from agent_toolkit._atk.wi.mutations.targets import (
+    _resolve_state_targets,
     candidate_local_worktree,
     invalidate_repo_bound_metadata,
     resolve_editable_targets,
@@ -221,6 +222,22 @@ def _cmd_edit(
         if args.filename is None or args.body_file is None:
             args.subparser.error("--dry-runではFILENAMEと--body-fileを指定してください。")
     message = _resolve_edit_message(args)
+    if (request_id := getattr(args, "submit_binding", None)) is not None:
+        if args.filename is None:
+            args.subparser.error("--submit-bindingではFILENAMEを指定してください。")
+        if (
+            args.dry_run
+            or args.cooldown_until is not None
+            or getattr(args, "detail", False)
+            or args.move_user_comment is not None
+            or args.draft_base is not None
+        ):
+            args.subparser.error("--submit-bindingは単独か--appendとだけ併用できます。")
+        if not args.append:
+            if message is not None:
+                args.subparser.error("--body-fileによる本文置換では、frontmatterのwi_submit_bindingsへ対応を書いてください。")
+            _bind_submit_request(args, private_notes, request_id)
+            return
     if args.cooldown_until is not None:
         if args.filename is None:
             args.subparser.error("--cooldown-untilではFILENAMEを指定してください。")
@@ -465,6 +482,61 @@ def _cmd_edit(
         _print_cooldown_result(finalized_content["content"])
 
 
+def _with_submit_binding(content: str, request_id: str, filename: str) -> str:
+    from agent_toolkit._atk.wi import submit as _submit  # pylint: disable=import-outside-toplevel
+
+    parsed = _frontmatter.parse_frontmatter(content)
+    if parsed is None:
+        raise WebInputError(
+            f"frontmatterが破損しているため受付との対応を付けられない: {filename}",
+            next_action=f"atk wi show {filename}で本文を確かめる",
+        )
+    try:
+        metadata = _submit.add_binding(parsed[0], request_id)
+    except ValueError as error:
+        raise WebInputError(
+            f"受付との対応を付けられない: {error}",
+            next_action="独立WI受付の投入セッションの中で、その受付のrequest_idと、受付と同じtarget_repoのWIを指定する",
+        ) from error
+    return content if metadata == parsed[0] else _frontmatter.serialize_frontmatter(metadata, parsed[1])
+
+
+def _bind_submit_request(args: argparse.Namespace, private_notes: pathlib.Path, request_id: str) -> None:
+    states = (*_constants.WI_EDITABLE_STATES, _constants.WI_STATE_ADOPTED, _constants.WI_STATE_REJECTED)
+    with _wi_sync.repo_lock(private_notes):
+        _wi_filenames.validate_filenames_only([args.filename], private_notes / WI_STATE_INBOX)
+        _wi_sync.pull(private_notes)
+        path = _resolve_state_targets([args.filename], private_notes, states, missing_is_conflict=False)[0]
+        original = _frontmatter.decode_entry_text(path.read_bytes())
+        normalized_target_repo = resolve_repo_id(args.target_repo) if args.target_repo is not None else None
+        verify_target_repo_content(path, original, normalized_target_repo)
+    try:
+        updated = _with_submit_binding(original, request_id, path.name)
+        if updated == original:
+            _outcome.report_success(f"差分なし（対応は保存済み）: {path.name}")
+            return
+        edit_entry_content(
+            private_notes,
+            state=_wi_entries.entry_state_of(path),
+            filename=path.name,
+            content=updated,
+            target_repo=args.target_repo,
+            expected_content=original,
+            allow_terminal=True,
+            check_request_body=False,
+        )
+    except WebInputError as error:
+        _outcome.report_failure(f"対応の付与を拒否した: {error.reason}", next_action=error.next_action)
+        sys.exit(1)
+    except RuntimeError:
+        _outcome.report_failure(
+            f"対応の付与中に他プロセスが対象を変更した: {path.name}",
+            next_action="同じコマンドで再実行する",
+        )
+        sys.exit(1)
+    _outcome.report_success(f"受付との対応を付けた（本文と状態は変えていない）: {path.name}")
+
+
 def cmd_record_observation(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
     details = _add.read_body_files([args.body_file])[0].strip()
     if (
@@ -570,6 +642,12 @@ def cmd_append(
         else:
             insertion = draft + b"\n\n"
             content = snapshot[:result_offset] + insertion + snapshot[result_offset:]
+    if (request_id := getattr(args, "submit_binding", None)) is not None:
+        try:
+            content = _with_submit_binding(content.decode("utf-8"), request_id, path.name).encode("utf-8")
+        except WebInputError as error:
+            _outcome.report_failure(f"追記を拒否した: {error.reason}", next_action=error.next_action)
+            sys.exit(1)
     finalized_content: dict[str, str] = {}
     try:
         append_entry_content(
