@@ -7,6 +7,7 @@ import tomllib
 import pytest
 
 from agent_toolkit._common import commit_hook_environment
+from agent_toolkit._testing.git_repository import init_repository
 
 
 def test_merge_codex_config_preserves_other_settings_and_is_idempotent(tmp_path: pathlib.Path) -> None:
@@ -104,7 +105,7 @@ def test_forward_only_hooks_skip_launch_without_existing_hooks(tmp_path: pathlib
 def test_existing_hooks_are_still_launched_for_forwarding(tmp_path: pathlib.Path, configured: str) -> None:
     _directory, log, environment = _logged_hooks(tmp_path)
     repository = tmp_path / "repository"
-    subprocess.run(["git", "init", "--quiet", str(repository)], env=environment, check=True)  # noqa: S603, S607
+    init_repository(repository)
     hooks = repository / ".git" / "hooks" if configured == "hooks" else repository / "own-hooks"
     hooks.mkdir(exist_ok=True)
     if configured == "hooks-path":

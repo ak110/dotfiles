@@ -10,7 +10,7 @@ import pytest
 
 from agent_toolkit._common import commit_hook_environment
 from agent_toolkit._hooks import git_commit_msg
-from agent_toolkit._testing.git_repository import init_repository
+from agent_toolkit._testing.git_repository import init_bare_repository, init_repository
 
 pytestmark = pytest.mark.windows
 
@@ -23,7 +23,7 @@ _GOOD = f"件名\n\n本文\n\n{_TRAILER}"
 def _repo_fixture(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
     checkout = init_repository(tmp_path / "repo", initial_branch="main", commit_message="基点")
     remote = tmp_path / "remote.git"
-    subprocess.run(["git", "init", "--quiet", "--bare", str(remote)], check=True)  # noqa: S603, S607
+    init_bare_repository(remote)
     hooks = tmp_path / "hooks"
     hooks.mkdir()
     package = pathlib.Path(git_commit_msg.__file__).resolve().parents[2]
