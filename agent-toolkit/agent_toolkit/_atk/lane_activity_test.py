@@ -24,6 +24,8 @@ from agent_toolkit._testing.lane_integration_support import _integration_args, _
 from agent_toolkit._testing.lane_support import _create, _create_args, _create_in, _invoke, _selection
 from agent_toolkit._testing.session_release_support import held_registry_lock, retained_executor
 
+pytestmark = pytest.mark.usefixtures("own_process_tree")
+
 
 def test_agent_lane_create_returns_handoff_without_copying_large_history(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
@@ -490,6 +492,37 @@ def test_overlong_shell_text_only_recovers_when_body_position_is_known(tmp_path,
         expected.append((prefix, "外部プロセスが資源を参照中: pid=12345"))
     assert observations == expected
     assert unresolved == ([] if classified else [(12345, _lane_activity.Uncertainty.PATH)])
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIXシェルのコマンド本文の走査を検証する")
+@pytest.mark.parametrize(
+    ("command", "undetermined"),
+    [
+        ('case "$mode" in fast) echo /x;; *) :;; esac', False),
+        ("export G=\"${G:+$G }\"'core.hooksPath=/hooks'", False),
+        ('rm -rf "$TARGET"/work', True),
+        ("dd of=$TARGET/out", True),
+        ('export TMPDIR="$TARGET/tmp"; pytest', True),
+        ('X="$TARGET" pytest', True),
+        ('export Q="${Q:-$TARGET/bin}"', True),
+        ('export Q="${Q:+/a}"', True),
+        ("X=${!X} pytest", True),
+        ('export LIST=$(ls "$TARGET")', True),
+    ],
+)
+def test_shell_body_settles_only_self_appending_assignments_and_case_words(tmp_path, monkeypatch, command, undetermined):
+    prefix = tmp_path.resolve()
+    body = f'export PATH={prefix / ("x" * 5410)}:"$PATH" && {command}'
+    process = SimpleNamespace(
+        pid=12345,
+        info={"username": lane.psutil.Process().username()},
+        cwd=lambda: str(prefix),
+        cmdline=lambda: ["/bin/bash", "-c", body],
+    )
+    monkeypatch.setattr(lane.psutil, "process_iter", lambda _attrs: iter((process,)))
+    unresolved: list[tuple[int, _lane_activity.Uncertainty]] = []
+    list(_lane_activity._external_process_paths(unresolved=unresolved))  # pylint: disable=protected-access
+    assert unresolved == ([(12345, _lane_activity.Uncertainty.SHELL)] if undetermined else [])
 
 
 def test_process_activity_resolves_registered_roots_once_per_scan(

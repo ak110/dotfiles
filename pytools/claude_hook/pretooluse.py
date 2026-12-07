@@ -10,7 +10,7 @@
 2. agent-toolkit配布物へのdotfiles固有名混入検出（warn）
 
 本フックが扱う検査は、いずれも書き込んだファイルの再編集で結果を復元できるため遮断を用いない。
-判定基準は`agent-basics:agent-document-standards/references/claude-hooks-block-warn.md`「遮断と警告の選択」が定める。
+判定基準は`agent-basics:agent-document-standards/SKILL.md`「遮断と警告の選択」が定める。
 各チェックの詳細仕様は対応する実装関数のdocstringを参照する。
 検査対象は「新規に書き込まれる側」（`content`/`new_string`）のみとする。
 本フックはPreToolUse登録matcherが`Write|Edit|MultiEdit`のみのため、`Bash`ツール呼び出し時は起動しない。

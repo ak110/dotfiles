@@ -16,6 +16,7 @@ from agent_toolkit._atk.serve.plans import rendering as plans_rendering
 from agent_toolkit._atk.serve.plans import roots as plans_roots
 from agent_toolkit._atk.serve.plans import views
 from agent_toolkit._atk.serve.plans.remote import RemoteWatcher
+from agent_toolkit._plan import bundle_kinds as plan_bundle_kinds
 from agent_toolkit._plan import creation_times as plan_creation_times
 from agent_toolkit._plan import viewer_files as plan_viewer_files
 from agent_toolkit._testing.serve_plans_support import _context, _plan, _read_payload, _runner_returning
@@ -159,6 +160,7 @@ async def test_plan_links_checks_independent_attachments_concurrently(
     context = _context(root)
     started: list[str] = []
     all_started = asyncio.Event()
+    candidates = len(plan_bundle_kinds.LINKED_ATTACHMENTS)
 
     async def wait_for_other_candidates(
         _context_value: plans.PlansContext,
@@ -167,7 +169,7 @@ async def test_plan_links_checks_independent_attachments_concurrently(
         plan_rel: str,
     ) -> bool:
         started.append(plan_rel)
-        if len(started) == 4:
+        if len(started) == candidates:
             all_started.set()
         await all_started.wait()
         return True
@@ -176,8 +178,8 @@ async def test_plan_links_checks_independent_attachments_concurrently(
 
     html = await asyncio.wait_for(views.plan_links_html(context, "local-host", plans.NEW_SOURCE_ID, "a.md"), 1)
 
-    assert len(started) == 4
-    assert html.count("data-plan-path") == 4
+    assert len(started) == candidates
+    assert html.count("data-plan-path") == candidates
 
 
 @pytest.mark.parametrize("rel", ["../outside.md", "a/../../outside.md", "/etc/passwd.md"])

@@ -1,32 +1,5 @@
-# pytilpackの使い方
+# pytilpackの仕様と例
 
-pytilpackを使うコードを読む・書く時と、依存しているプロジェクトで汎用処理を新しく作る前に使う。
-共通処理を重ねて実装せず、既存の機能と必要なextrasを選ぶ。
-
-ライブラリ向けの拡張と汎用モジュールは `import pytilpack.<対象ライブラリ名または汎用モジュール名>`（`pytilpack.httpx`、`pytilpack.cache`など）で使う。
-
-## 読込表
-
-| 時点または条件 | 全文読む資料 |
-| --- | --- |
-| モジュール、CLI、extras、APIを調べる時 | <https://ak110.github.io/pytilpack/llms.txt> と公開ガイドのモジュール一覧で対象とextrasを確認し、APIの詳細は利用するバージョンのソースコードで確かめる |
-
-資料を取得できない時は、バージョンと必要なAPIを書いて未確認として残す。
-資料だけを読める環境では資料に基づく使い方を説明する。
-導入とテストは、対象のPython環境を操作できるCLIがある場合に行う。
-
-## 汎用処理を自作する前の確認
-
-作業対象のプロジェクトが依存定義（`pyproject.toml`など）でpytilpackへ依存している場合は、Pythonで汎用的な処理を新しく実装する前に、pytilpackに同じ機能が無いかを確かめる。
-汎用的な処理は、特定の業務や画面に依存せず他のプロジェクトでもそのまま使える処理を指す（リトライ、キャッシュ、日時・パス・JSONの補助、外部ライブラリ向けの定型処理など）。
-編集するファイルが`import pytilpack`を含むかと、新規のファイルかは問わない。
-依存していないプロジェクトへ、この確認のためにpytilpackを導入しない。
-
-1. 本書「読込表」の索引（`llms.txt`）を取得し、一覧で候補を選び、対応するソースコードを読む。
-2. 該当する機能があれば使い、extrasが要る場合は依存定義へ足す。
-3. 無ければプロジェクトの中へ実装して作業を続け、作業完了報告で「pytilpackに無かった汎用処理」として処理の内容と実装した場所をユーザーへ伝える。
-
-## 導入とextras
-
-新規のプロジェクトへは`uv add pytilpack`で追加する。
-外部ライブラリ向けの機能（BabelやSQLAlchemyなど）はextrasが要るため、`uv add "pytilpack[babel,sqlalchemy]"`のようにextras名を含める。
+公開モジュールの索引は[llms.txt](https://ak110.github.io/pytilpack/llms.txt)。
+汎用モジュールとライブラリ向け拡張は`pytilpack.cache`、`pytilpack.httpx`のようにimportする。
+extras指定の例は`uv add "pytilpack[babel,sqlalchemy]"`。

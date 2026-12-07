@@ -24,6 +24,8 @@ from agent_toolkit._common import process_tree, reclaim_records, session_review
 from agent_toolkit._testing import git_repository, late_descendant
 from agent_toolkit._testing.run_skill_support import _engine_env, _Env, _log_files, _records, _run, set_orchestrate_environment
 
+pytestmark = pytest.mark.usefixtures("own_process_tree")
+
 __all__ = ["_engine_env"]
 
 
@@ -200,6 +202,7 @@ def test_batch_defers_before_spawn_and_retries_same_run(
     assert not session_review.pending()
 
 
+@pytest.mark.real_host
 @pytest.mark.skipif(os.name == "nt", reason="親の強制終了後も同じ子が残るPOSIXの順序を検証する")
 @pytest.mark.parametrize("stop_at", ["before-attach", "between-attachments", "after-attach"])
 @pytest.mark.parametrize("previous_child", [False, True], ids=["fresh", "stale-batch-owner"])

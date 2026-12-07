@@ -16,7 +16,7 @@ from typing import Any
 from agent_toolkit._atk import session_record_format
 from agent_toolkit._atk.wi.constants import PROCESS_LOOP_GOAL_BODY, PROCESS_WI_GOAL_BODY
 from agent_toolkit._atk.wi.repo import resolve_repo_id
-from agent_toolkit._common import display_time, host_homes, session_state, skill_modes
+from agent_toolkit._common import display_time, host_homes, session_state, skill_modes, storage_locations
 from agent_toolkit._common.agy_records import normalize_entries
 from agent_toolkit._common.json_lines import split_lines
 from agent_toolkit._common.shell_segments import extract_execution_segments
@@ -50,7 +50,7 @@ def candidate_paths() -> Iterator[tuple[pathlib.Path, str, str]]:
         yield path, "claude", path.stem
     for path in session_record_format.codex_session_records(host_homes.codex_home()):
         yield path, "codex", session_record_format.codex_session_id(path)
-    for path in session_record_format.agy_session_records(pathlib.Path.home() / ".gemini"):
+    for path in session_record_format.agy_session_records(storage_locations.process_home() / ".gemini"):
         yield path, "agy", session_record_format.agy_session_id(path)
 
 

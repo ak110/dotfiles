@@ -20,7 +20,7 @@ import time
 
 from agent_toolkit._atk import outcome, weekly_account
 from agent_toolkit._atk.managed_temp import paths as managed_temp_paths
-from agent_toolkit._common import file_lock, session_review, usage_settings, weekly_work
+from agent_toolkit._common import file_lock, session_review, storage_locations, usage_settings, weekly_work
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._common.process_tree import run_with_timeout
@@ -131,8 +131,7 @@ def _stable_atk(explicit: str | None) -> pathlib.Path:
 
 
 def _systemd_directory() -> pathlib.Path:
-    base = os.environ.get("XDG_CONFIG_HOME") or str(pathlib.Path.home() / ".config")
-    return pathlib.Path(base) / "systemd" / "user"
+    return storage_locations.user_directory("XDG_CONFIG_HOME", ".config", os.environ) / "systemd" / "user"
 
 
 def _systemd_escape(value: str) -> str:

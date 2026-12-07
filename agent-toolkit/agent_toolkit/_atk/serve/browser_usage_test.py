@@ -181,7 +181,7 @@ async def test_weekly_payg_editor_keeps_effective_overrides_and_remote_scope(
     await expect(codex_remote).to_contain_text("無制限")
     await expect(codex_remote).not_to_contain_text(re.compile(r"USD\s+8\.50"))
     await expect(change).to_be_focused()
-    await expect(card.get_by_role("status")).to_contain_text(f"browser-test、{host}")
+    await expect(card.locator(".payg-save-status")).to_contain_text(f"browser-test、{host}")
     assert remote_value == "60"
     assert config.saved_setting_value(key) == "0"
     await page.locator(".app-nav:visible").get_by_role("link", name="設定", exact=True).click()
@@ -608,7 +608,7 @@ async def test_cli_and_web_quota_rows_show_the_same_observations(
         codex.get_by_role("progressbar", name="5時間 · 第1枠の使用率", exact=True)
     ).to_have_attribute("value", "10")
     await playwright.async_api.expect(page.locator("#usage-content")).not_to_contain_text("観測")
-    await playwright.async_api.expect(page.locator("#usage-content summary:not(.account-settings-summary)")).to_have_count(0)
+    await playwright.async_api.expect(page.locator("#usage-content summary:not(.account-settings summary)")).to_have_count(0)
     await playwright.async_api.expect(rows.first.get_by_role("progressbar", name="週 · 全体の使用率")).to_have_attribute(
         "value", "32"
     )

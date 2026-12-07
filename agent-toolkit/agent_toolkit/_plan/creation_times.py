@@ -15,13 +15,12 @@ import pathlib
 import re
 import typing
 
-import platformdirs
-
 from agent_toolkit._common import file_lock as _file_lock
+from agent_toolkit._common import storage_locations
 
-_CREATION_TIME_INDEX_PATH = (
-    pathlib.Path(platformdirs.user_cache_dir("claude-plans-viewer", appauthor=False)) / "creation-times" / "index.json"
-)
+
+def index_path() -> pathlib.Path:
+    return storage_locations.cache_dir() / "creation-times" / "index.json"
 
 
 _LEGACY_CACHE_NAME_RE = re.compile(r"^[0-9a-f]{64}\.json$")
@@ -44,7 +43,7 @@ def _exclusive_file_lock(path: pathlib.Path) -> typing.Generator[None]:
 
 def _index_lock_path() -> pathlib.Path:
     """作成日時インデックスの排他ロックファイルのパス。"""
-    return _CREATION_TIME_INDEX_PATH.with_name(_CREATION_TIME_INDEX_PATH.name + ".lock")
+    return index_path().with_name(index_path().name + ".lock")
 
 
 def _enter_index_lock(stack: contextlib.ExitStack) -> bool:
@@ -76,7 +75,7 @@ def _entry_ctime(entry: typing.Any) -> float | None:
 def _load_index() -> dict[str, typing.Any]:
     """インデックスを読み込む。不在・読み取り失敗・形式不正はいずれも空として扱う。"""
     try:
-        payload = json.loads(_CREATION_TIME_INDEX_PATH.read_text(encoding="utf-8"))
+        payload = json.loads(index_path().read_text(encoding="utf-8"))
     except OSError, json.JSONDecodeError:
         return {}
     if not isinstance(payload, dict):
@@ -87,7 +86,7 @@ def _load_index() -> dict[str, typing.Any]:
 def _load_legacy_entries() -> dict[tuple[str, str], tuple[float, pathlib.Path]]:
     entries: dict[tuple[str, str], tuple[float, pathlib.Path]] = {}
     try:
-        candidates = [path for path in _CREATION_TIME_INDEX_PATH.parent.iterdir() if _LEGACY_CACHE_NAME_RE.match(path.name)]
+        candidates = [path for path in index_path().parent.iterdir() if _LEGACY_CACHE_NAME_RE.match(path.name)]
     except OSError:
         return entries
     for candidate in candidates:
@@ -113,10 +112,10 @@ def _write_index(index: dict[str, typing.Any]) -> bool:
     content = json.dumps(index, ensure_ascii=False, indent=2) + "\n"
     temporary: pathlib.Path | None = None
     try:
-        _CREATION_TIME_INDEX_PATH.parent.mkdir(parents=True, exist_ok=True)
-        temporary = _CREATION_TIME_INDEX_PATH.with_name(f"{_CREATION_TIME_INDEX_PATH.name}.{os.getpid()}.tmp")
+        index_path().parent.mkdir(parents=True, exist_ok=True)
+        temporary = index_path().with_name(f"{index_path().name}.{os.getpid()}.tmp")
         temporary.write_text(content, encoding="utf-8")
-        temporary.replace(_CREATION_TIME_INDEX_PATH)
+        temporary.replace(index_path())
     except OSError:
         if temporary is not None:
             with contextlib.suppress(OSError):
@@ -199,10 +198,10 @@ def cleanup_creation_time_temporaries() -> None:
     書き込み途中のファイルを削除しないよう、除去はインデックスと同じロックの保持中に行う。
     ロックを取得できない場合は何もせずに返る。
     """
-    directory = _CREATION_TIME_INDEX_PATH.parent
+    directory = index_path().parent
     if not directory.is_dir():
         return
-    temporary_pattern = f"{_CREATION_TIME_INDEX_PATH.name}.*.tmp"
+    temporary_pattern = f"{index_path().name}.*.tmp"
     with contextlib.ExitStack() as stack:
         if not _enter_index_lock(stack):
             return

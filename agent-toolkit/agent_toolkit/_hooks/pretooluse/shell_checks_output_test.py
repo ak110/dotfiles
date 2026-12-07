@@ -6,6 +6,9 @@ import os
 
 import pytest
 
+from agent_toolkit._common.output_policy import GUIDANCE_STATE
+from agent_toolkit._common.session_state import read_state
+from agent_toolkit._hooks.notice import defer_delivery
 from agent_toolkit._testing.helpers import auto_message_opening_attributes
 from agent_toolkit._testing.pretooluse_support import _additional_context, _run
 from agent_toolkit._testing.shell_checks_support import _existing_work_contract as _existing_work_contract
@@ -93,6 +96,29 @@ class TestBashOptionAfterTerminator:
         result = _run({"tool_name": "Bash", "tool_input": {"command": command}})
         assert result.returncode == 0
         assert "オプション終端" not in _additional_context(result)
+
+
+def test_search_guidance_shortens_after_delivery_and_keeps_changed_diagnosis() -> None:
+    session_id = "search-guidance"
+    payload = {"session_id": session_id, "tool_name": "Bash", "tool_input": {"command": "rg -- word --glob '*.md'"}}
+    with defer_delivery():
+        unsent = _run(payload)
+    assert "検索パターンとパスだけ" in _additional_context(unsent)
+    assert not read_state(session_id).get(GUIDANCE_STATE)
+    first = _run(payload)
+    assert "検索パターンとパスだけ" in _additional_context(first)
+    repeated = _run(payload)
+    repeat_context = _additional_context(repeated)
+    assert "--glob" in repeat_context and "1件" in repeat_context
+    assert len(repeat_context) < len(_additional_context(first))
+    assert "--glob" not in _additional_context(_run(payload))
+
+    changed = _run({**payload, "tool_input": {"command": "rg -- word --ignore-case --hidden"}})
+    changed_context = _additional_context(changed)
+    assert all(value in changed_context for value in ("--ignore-case", "--hidden", "2件"))
+    assert "検索パターンとパスだけ" not in changed_context
+    other = _run({**payload, "agent_id": "search-delegate"})
+    assert "検索パターンとパスだけ" in _additional_context(other)
 
 
 class TestBashAtkOutputLoss:

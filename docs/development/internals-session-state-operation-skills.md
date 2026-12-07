@@ -42,7 +42,7 @@
     待機が解消したら`pending_work`は残る作業へ戻す。
   - 判断: 中止・置換・開始・再開は人間の原入力、技術的不成立は同じ作業の実失敗、待機は所有する委譲先か未回答UWIを根拠にする。
     `publish_scope`は元の指示入力または適用済み認可から確定した公開範囲を保持する。
-    記録手順は`agent-toolkit:report-to-user/references/termination-evidence.md`と`agent-toolkit:confirm-with-user/SKILL.md`に従う。
+    記録手順は`agent-toolkit:report-to-user/SKILL.md`「終了方法の分岐」と`agent-toolkit:confirm-with-user/SKILL.md`に従う。
   - 元の入力: `last_human_input`は機械通知後も人間の原入力を保持する。
     同じターンIDを持つ別の通知で本文と由来を上書きしない。
     ターン途中の`queued_command`は`transcript_path`の`queued_offset`から取り込み、`origin.kind=human`だけを人間入力にする。

@@ -159,6 +159,7 @@ class _UsageErrorParser(argparse.ArgumentParser):
     def error(self, message: str) -> NoReturn:
         self.print_usage(sys.stderr)
         print(f"{self.prog}: error: {message}", file=sys.stderr)
+        _next_action.record_failure(f"CI待機の引数を受理できない: {message}", next_action=_NEXT_ACTION_USAGE)
         sys.exit(_finish(EXIT_USAGE, _NEXT_ACTION_USAGE))
 
 

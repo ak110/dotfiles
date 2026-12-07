@@ -6,11 +6,11 @@ import time
 
 import pytest
 
-from agent_toolkit._atk import config, config_usage, usage_refresh
+from agent_toolkit._atk import config, config_resolution, config_usage, usage_refresh
 from agent_toolkit._common import (
     display_time,
     payg_budget,
-    state_paths,
+    usage_forecast,
     usage_observation,
     usage_settings,
 )
@@ -25,8 +25,6 @@ __all__ = ["_isolate_platformdirs", "_isolate_serve_environment_fixture"]
 
 @pytest.fixture(autouse=True)
 def isolated_usage(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path / "usage")
-    monkeypatch.setattr(usage_observation, "state_dir", lambda: tmp_path / "usage")
     monkeypatch.setattr(config_usage.time, "time", lambda: 100.0)
     monkeypatch.setattr(usage_refresh, "ensure_fresh", lambda **_kwargs: None)
 
@@ -165,14 +163,14 @@ def test_human_usage_report_matches_normalized_display_without_changing_json(tmp
     usage_observation.observe(
         [
             window("codex", "example-codex", "codex:secondary", 80.5, 3000, 100, contract="plan", duration_seconds=604800),
-            window("claude", "example-claude", "weekly_all", 32, 2000, 50, contract="plan"),
+            window("claude", "example-claude", "weekly_all", 32, 1980, 50, contract="plan"),
             window("codex", "example-codex", "codex:primary", 10, 1000, 100, contract="plan", duration_seconds=18000),
         ],
         setting_signature="contrast",
         active_seconds=0,
     )
     usage_observation.observe(
-        [window("claude", "example-claude", "weekly_all", None, 2000, 100, contract="plan")],
+        [window("claude", "example-claude", "weekly_all", None, 1980, 100, contract="plan")],
         setting_signature="contrast",
         active_seconds=0,
     )
@@ -184,7 +182,7 @@ def test_human_usage_report_matches_normalized_display_without_changing_json(tmp
             if hasattr(time, "tzset"):
                 time.tzset()
             assert _main(tmp_path, "config", "usage") == 0
-            shown_at = {seconds: display_time.format_display_time(seconds, weekday=True) for seconds in (1000, 2000, 3000, 0)}
+            shown_at = {seconds: display_time.format_display_time(seconds, weekday=True) for seconds in (1000, 1980, 3000, 0)}
     finally:
         if hasattr(time, "tzset"):
             time.tzset()
@@ -196,8 +194,8 @@ def test_human_usage_report_matches_normalized_display_without_changing_json(tmp
         "Codex · 5時間 · 第1枠",
     ]
     if hasattr(time, "tzset"):
-        assert shown_at[2000] == {"UTC": "1970-01-01(木) 00:33", "Asia/Tokyo": "1970-01-01(木) 09:33"}[tz]
-    assert f"観測残量=68%、次回リセット={shown_at[2000]}、" in observations[0]
+        assert shown_at[1980] == {"UTC": "1970-01-01(木) 00:33", "Asia/Tokyo": "1970-01-01(木) 09:33"}[tz]
+    assert f"観測残量=68%、次回リセット={shown_at[1980]}、" in observations[0]
     assert f"前回の使用率の観測={shown_at[0]}" in observations[0]
     assert f"観測残量=90%、次回リセット={shown_at[1000]}、" in observations[2]
     assert f"観測残量=19.5%、次回リセット={shown_at[3000]}、" in observations[1]
@@ -209,7 +207,7 @@ def test_human_usage_report_matches_normalized_display_without_changing_json(tmp
     assert payload["refresh_failures"] == ["Claude: 接続できない"]
     stored = payload["usage"]["windows"]
     assert {(item["window_id"], item["used_percent"], item["resets_at"]) for item in stored} == {
-        ("weekly_all", None, 2000),
+        ("weekly_all", None, 1980),
         ("codex:primary", 10, 1000),
         ("codex:secondary", 80.5, 3000),
     }
@@ -481,3 +479,49 @@ def test_usage_display_snapshot_merges_accounts_without_exposing_identifiers() -
         "session",
         "weekly_scoped",
     }
+
+
+def _observe_report_then_value_less_event(
+    monkeypatch: pytest.MonkeyPatch, *, percent: float, event_offset: float, rounded: bool
+) -> tuple[float, float]:
+    # pyfltr: allow-comment /usageのリセット時刻は小数秒、通知は整数秒で届く。
+    # pyfltr: allow-comment roundedがFalseなら、分の境界へそろえる前に保存した履歴を作る。
+    reset = 1_796_615_400.0
+    report_at, event_at = reset - 3600, reset - 3420
+    usage_settings.record_metadata("claude", {"account": "example-claude", "contract": "max"})
+    with monkeypatch.context() as patch:
+        if not rounded:
+            patch.setattr(usage_observation, "claude_reset_at", lambda value: value, raising=False)
+        patch.setattr(usage_refresh.time, "time", lambda: report_at)
+        usage_refresh.record_claude_report(
+            {"rate_limits": {"limits": [{"kind": "session", "percent": percent, "resets_at": reset + 0.228}]}}
+        )
+        patch.setattr(usage_refresh.time, "time", lambda: event_at)
+        usage_refresh.record_claude_event({"rateLimitType": "five_hour", "utilization": None, "resetsAt": reset + event_offset})
+    return report_at, event_at
+
+
+@pytest.mark.parametrize("rounded", [True, False])
+@pytest.mark.parametrize(("event_offset", "carried"), [(0.0, True), (18000.0, False)])
+def test_value_less_five_hour_event_keeps_the_usage_reading_of_the_same_window(
+    monkeypatch: pytest.MonkeyPatch, event_offset: float, carried: bool, rounded: bool
+) -> None:
+    report_at, event_at = _observe_report_then_value_less_event(
+        monkeypatch, percent=46, event_offset=event_offset, rounded=rounded
+    )
+    expected = (46, report_at) if carried else (None, event_at)
+    snapshot = usage_observation.snapshot(include_history=True)
+    shown = config_usage.display_windows(config_usage.profile_windows(snapshot), snapshot["history"])
+    session = next(row for row in shown if row["window_id"] == "session")
+    assert (session["used_percent"], session["usage_observed_at"]) == expected
+    assert session["observed_at"] == event_at
+    window = usage_forecast.claude_five_hour_window(snapshot, usage_settings.read_metadata("claude"))
+    assert window is not None
+    assert (window["window_id"], window["used_percent"], window.get("usage_observed_at", event_at)) == ("five_hour", *expected)
+
+
+def test_value_less_five_hour_event_keeps_a_reached_window_reached(monkeypatch: pytest.MonkeyPatch) -> None:
+    _report_at, event_at = _observe_report_then_value_less_event(monkeypatch, percent=100, event_offset=0.0, rounded=True)
+    observed = usage_observation.snapshot(include_history=False)
+    profile = usage_settings.read_metadata("claude")
+    assert config_resolution.claude_cli_subscription_pressure(observed, profile, event_at) == "reached"

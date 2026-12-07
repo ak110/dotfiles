@@ -620,7 +620,7 @@ def test_generic_agent_first_launch_is_blocked_until_retry_after_denial(
     reason = _denial_reason(_run(first[0], env_overrides=env))
     assert "組み込みの汎用定義" in reason
     assert "`agents_server`の`start`" in reason
-    assert "delegation-launch.md`「実行手段」" in reason
+    assert "delegate/SKILL.md`「実行手段」" in reason
     assert "ツール名と入力全体を変えずに再発行" in reason
     conversation.finish(first)
     retry = conversation.message(tool_name, agent_type, ["担当の作業を進める。"])

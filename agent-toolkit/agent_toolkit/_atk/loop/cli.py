@@ -14,14 +14,22 @@ import time
 
 from agent_toolkit._atk import outcome
 from agent_toolkit._atk.loop import children, judgment, periodic, runner, service
-from agent_toolkit._common import delegated_session
+from agent_toolkit._common import delegated_session, display_time
 from agent_toolkit._common.atomic_file import atomic_write
 
 USAGE_ERROR = 2
 
 
-def cmd_run() -> int:
-    return runner.run()
+def build_run_parser(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--launched-code",
+        action="store_true",
+        help="公開中の配布物へ移らず、起動したコードのまま動く（作業ツリーのコードでの試走用）",
+    )
+
+
+def cmd_run(args: argparse.Namespace) -> int:
+    return runner.run(launched_code=args.launched_code)
 
 
 def _state(directory: pathlib.Path) -> dict:
@@ -44,6 +52,10 @@ def print_status() -> None:
     state = _state(directory)
     if state.get("orchestrator"):
         print(f"オーケストレーター: {state['orchestrator']}（第{state.get('generation', '?')}世代）")
+    if isinstance(started := state.get("audit_started_at"), (int, float)):
+        running = f"実行中 {state['audit_session']}" if state.get("audit_session") else "待機中"
+        last = directory / "audit" / "last.md"
+        print(f"監査役: {running}（最後の起動 {display_time.format_display_time(started)}、結果 {last}）")
     if state.get("supervisor_id"):
         print(f"スーパーバイザーの会話ID: {state['supervisor_id']}（担当・レーン・WIのリースの所有者）")
     try:

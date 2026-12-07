@@ -63,7 +63,7 @@ def test_free_text_content_notices_match_prompt(tmp_path: pathlib.Path, field: s
     assert "事実の主張か是正を求める対象を含む場合がある" not in context
     assert "この注記は`AskUserQuestion`" not in context
     assert "resolve-user-input/SKILL.md" in context
-    assert "confirm-with-user/references/delivery.md" in context
+    assert "`agent-toolkit:confirm-with-user`「手段の選択」" in context
     has_example = not text.startswith("`") and "例えば" in text
     assert ("「原文の保持と取り込み」" in context) == has_example
     assert ("`explore`へ分担する案" in context) == (has_example and "調査" in text)

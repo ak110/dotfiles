@@ -9,10 +9,12 @@ from agent_toolkit._common import process_tree
 from agent_toolkit._common.state_paths import state_dir
 
 _PREFIX = "ci-candidate/"
+_REQUIRED_FILE_COUNT = 200
+_WINDOWS_SUFFIXES = (".cmd", ".ps1", ".ps1.tmpl", ".win32.json")
 _COMMAND_TIMEOUT = 60
 _DESCRIPTION = (
     "HEADのcommitをoriginの一時ブランチへpushし、GitHub ActionsのCI全体の結果を返す。"
-    "危険な変更を統合前にCI全体で確かめる任意の道具。"
+    "--required-onlyでは、統合先からの差分がCIだけの検査に当たる時だけ候補のCIを待ち、当たらなければpushせずに終了0を返す。"
     "時間内に終わらなければ一時ブランチを残して終了2を返し、同じ引数の再実行で同じrunの待機を再開する。"
     "終了したrunは成否にかかわらず一時ブランチを消す。成功済みの同じcommitは再実行せず成功を返す。"
 )
@@ -53,6 +55,29 @@ def _succeeded(repository: str, branch: str, sha: str) -> str | None:
     return next((run["url"] for run in runs if run["status"] == "completed" and run["conclusion"] == "success"), None)
 
 
+def required_reasons(paths: list[str]) -> list[str]:
+    """統合前に候補のCI全体を待つ条件のうち、変更ファイルが当たったものを返す。空なら待たない。  pyfltr: allow-comment"""
+    reasons = []
+    if len(paths) >= _REQUIRED_FILE_COUNT:
+        reasons.append(f"変更ファイルが{len(paths)}件（{_REQUIRED_FILE_COUNT}件以上）")
+    rules = (
+        (
+            "CIの設定と判定スクリプト",
+            lambda path, name: path.startswith(".github/") or (path.startswith("scripts/ci_") and path.endswith(".py")),
+        ),
+        (
+            "性能検査の基盤",
+            lambda path, name: path == "agent-toolkit/agent_toolkit/_testing/work_scenarios.py" or "perf_regression" in path,
+        ),
+        ("Windowsだけで動く経路", lambda path, name: name.endswith(_WINDOWS_SUFFIXES) or "-windows" in path),
+    )
+    for label, matches in rules:
+        hits = [path for path in paths if matches(path, path.rsplit("/", 1)[-1])]
+        if hits:
+            reasons.append(f"{label}（{', '.join(hits[:3])}{' ほか' if len(hits) > 3 else ''}）")
+    return reasons
+
+
 def _remote_head(branch: str) -> str:
     return _run("git", "ls-remote", "origin", f"refs/heads/{branch}").partition("\t")[0]
 
@@ -63,7 +88,7 @@ def _delete(branch: str, baseline: pathlib.Path) -> None:
         _run("git", "push", "origin", "--delete", f"refs/heads/{branch}")
 
 
-def verify(base: str | None, *, prefix: str, timeout: float) -> int:
+def verify(base: str | None, *, prefix: str, timeout: float, required_only: bool = False) -> int:
     candidate = _run("git", "rev-parse", "HEAD")
     if (
         base is not None
@@ -73,6 +98,18 @@ def verify(base: str | None, *, prefix: str, timeout: float) -> int:
     ):
         print(f"ci-candidate: 統合先 {base} が候補 {candidate} の祖先でない。統合先を候補へmergeしてから再実行する。")
         return wait_ci.EXIT_USAGE
+    if required_only:
+        if base is None:
+            print("ci-candidate: --required-onlyには統合先のcommitを指定する。")
+            return wait_ci.EXIT_USAGE
+        changed = _run("git", "diff", "--name-only", "--no-renames", base, candidate).splitlines()
+        reasons = required_reasons(changed)
+        if not reasons:
+            print(
+                f"ci-candidate: 統合先 {base} からの変更{len(changed)}件はCIだけの検査の条件に当たらない。候補のCIを待たない。"
+            )
+            return 0
+        print(f"ci-candidate: 候補のCI全体を待つ条件に当たる: {'、'.join(reasons)}", flush=True)
     branch = f"{prefix}{candidate[:12]}"
     repository = _repository()
     baseline = state_dir() / "ci-candidate" / f"{candidate}.json"
@@ -111,9 +148,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("base", nargs="?", help="統合先のcommit。指定するとHEADがこれを含むことを確かめる。")
     parser.add_argument("--branch-prefix", default=_PREFIX, help=f"一時ブランチ名の接頭辞。既定は{_PREFIX}。")
     parser.add_argument("--timeout", type=float, default=1800.0, help="1回の起動でCIを待つ秒数。既定は1800秒。")
+    parser.add_argument(
+        "--required-only",
+        action="store_true",
+        help=(
+            f"統合先からHEADまでの変更が、{_REQUIRED_FILE_COUNT}件以上、.github/かscripts/ci_*、性能検査の基盤、"
+            "Windowsだけで動く経路のいずれかに当たる時だけCI全体を待つ。統合先の指定が必要。"
+        ),
+    )
     args = parser.parse_args(argv)
     try:
-        return verify(args.base, prefix=args.branch_prefix, timeout=args.timeout)
+        return verify(args.base, prefix=args.branch_prefix, timeout=args.timeout, required_only=args.required_only)
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
         detail = error.stderr if isinstance(error, subprocess.CalledProcessError) and error.stderr else error
         print(f"ci-candidate: 候補のCIを確かめられない: {detail}", file=sys.stderr)

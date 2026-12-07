@@ -26,6 +26,8 @@ from agent_toolkit._testing.lane_integration_support import (
 )
 from agent_toolkit._testing.lane_support import _create, _create_args, _create_in, _invoke, _selection
 
+pytestmark = pytest.mark.usefixtures("own_process_tree")
+
 
 def test_project_verification_can_check_saved_success_without_claiming_slot(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
@@ -440,6 +442,16 @@ def test_cannot_amend_processed_wis_after_git_integration(completed: list[str], 
         lane_integration_input.amend_finalization(state, new, "new-digest")
 
 
+def test_amend_finalization_ignores_removed_revisions_and_timeout() -> None:
+    rows = [{"name": "done.md", "commands": []}]
+    base = {"reviewed_head": "a" * 40, "target": "repo", "branch": "main", "no_merge": False}
+    old = {**base, "manifest": {"plans": [], "wis": rows, "wi_revisions": {"done.md": "b" * 40}, "verification_timeout": 60}}
+    new = {**base, "manifest": {"plans": [], "wis": [{"name": "done.md", "commands": [["atk", "wi", "adopt", "done.md"]]}]}}
+    state = {"phase": "git-integrated", "completed": [], "input": old}
+    lane_integration_input.amend_finalization(state, new, "new-digest")
+    assert state["input"] == new and state["input_digest"] == "new-digest"
+
+
 @pytest.mark.usefixtures("leaf_git_commands")
 @pytest.mark.parametrize("new_run", [False, True])
 def test_integration_and_reuse_protect_dirty_submodules(
@@ -726,12 +738,13 @@ def test_integrate_rejects_unreviewed_or_unowned_work(
         (worktree / "unfinished").touch()
     elif condition == "review-head":
         head = old_head
-    elif condition == "foreign-owner":
-        monkeypatch.setenv(lane.SESSION_ENV, "foreign")
-    else:
+    elif condition != "foreign-owner":
         session_registry.publish("child", state=session_registry.PublicationState.PENDING_RUNNING, cwd=str(worktree))
-    code, _result, _stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head))
+    owner_args = ("--session-id", "foreign") if condition == "foreign-owner" else ()
+    code, _result, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head), *owner_args)
     assert code == 2
+    if condition == "foreign-owner":
+        assert f"所有登録のsession_idは{record['session_id']}" in stderr
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == old_head
     assert worktree.exists() and pathlib.Path(record["record_path"]).exists()
 

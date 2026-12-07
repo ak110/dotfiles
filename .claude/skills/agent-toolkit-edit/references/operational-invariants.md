@@ -1,48 +1,9 @@
-# agent-toolkitの運用・設計不変条件
+# 運用上の不変条件を観測する箇所
 
-`agent-toolkit`の`_agents_server`・`_hooks`・`_atk`・起動・配布処理を変更する担当は、自分自身を動かしながら更新する環境で作業を止めないため、設計と実装の前に以下の5観点を確かめる。
-新しい仕組みや検査を足す前に、不要な処理・重複・過大な負荷を削る案を先に比べる。
-
-## 1. 進行不能バグ（セルフホスティングと常駐境界）
-
-- キャッシュ・一時ファイル・可変状態は配布rootの外へ置く。
-  やむを得ず配布root配下に置く場合は、配布物の内容照合（`service_distribution`）と配布物複製（`agents_server`の複製処理など）の両方から除外し、キャッシュの生成・更新・欠落で再接続や照合が壊れないことをテストで確かめる。
-- `agents_server`とMCPの起動・再接続・世代切替・終了では次を保つ。
-  - 初期化（`initialize`・ツール発見）は管理サービスの準備待ちと分離して即座に応答し、発見処理は実行用Managerや余分なリースを作らずに完結させる。
-  - 退役した旧世代は再接続で再起動させず、新世代の受付先を保つ。
-  - 標準出力のパイプが閉塞した状態でも、SIGTERMで終了コードを保って確実に終了し、発見用の子プロセスを回収する。
-  - 親の担当が交代した後も、交代記録を辿って前任の子の引き継ぎを受け付け、再試行による上書きや破損記録は安全に無視して継続する。
-- 外部同期（`private-notes`のpush・リモート取得など）の失敗は局所で隔離し、ローカルの設定移行・MCP起動・通常コマンドの実行は継続させる。
-
-## 2. 厳しすぎるチェック（フェイルオープン原則）
-
-- 遮断（`block`・`deny`）の成立条件は`agent-basics:agent-document-standards/references/claude-hooks-block-warn.md`「遮断と警告の選択」に従い、実害のある安全・認可・データ整合性・公開契約の境界に限る。
-- 実行経路やホストの差（`codex exec`・Antigravity・hook無効経路など）で補助の観測記録（読取記録など）が欠損・取得不能なときは、安全側へ倒して止めず（fail-closed禁止）、警告またはそのまま許可するフェイルオープンとする。
-- 権限の判定は操作を受理する主体（実行基盤、サービス、ホスト）が持ち続ける。
-  取り消しの難しい外部操作に必要な認可を確かめられない時は、その操作だけを見送り、安全な代替の作業は続ける（観測記録の欠損とは別の扱いである）。
-- 遮断条件を増減する時は、`agent-toolkit/agent_toolkit/_hooks/block_hooks_invariant_test.py`のモジュール一覧だけでなく、統合hook `pretooluse` 内の個別遮断一覧も更新し、レビューで妥当性と解消手段を確かめる。
-- 少数ファイルの静的検査など短い処理は、重い検証の共有待機枠の外で実行する。
-
-## 3. CPU負荷と高頻度パス
-
-- 毎ツール呼び出し（`PreToolUse`・`PostToolUse`）、毎発話（`UserPromptSubmit`）、毎ターン終了（`Stop`）の通常パスは、起動時間とモジュール読込数を最小に保つ。
-  - 重い依存（`pydantic`・`psutil`・`filelock`・設定移行・WI操作・ネットワーク処理など）は通常パスでトップレベルimportせず、条件が成立した分岐でだけ遅延読込する。
-  - `agent-toolkit/agent_toolkit/hook_budget_test.py`の読込予算と非読込制約を満たす。
-- 常駐サービス（`agents_server`など）の状態更新と通知処理は全件走査や毎回の式再計算を避け、差分更新と変更時・周期確認の分離を採用する。
-- 外側ランチャー（hook・MCP・`atk`）は起動ごとの使い捨てキャッシュ（`uv --no-cache`）を使わず、専用キャッシュを再利用する。
-- 常駐プロセスは未使用時のアイドル自動終了を持ち、常駐の必然性が無い道具は常駐MCPサーバーにせずCLIで呼ぶ。
-
-## 4. ディスク使用と資源寿命
-
-- 一時ファイル・一時worktree・検証領域・キャッシュ・複製・状態ファイルを新設・変更するときは、設計時に次の3点を同時に定める。
-  1. **保存先**: 配布root外（`managed-temp`やOS標準のユーザーキャッシュ・状態領域）へ置く。
-  2. **上限または保持方針**: 最大世代数・TTL・サイズ上限・重複排除のいずれかで無制限な増加を防ぐ。
-  3. **回収主体**: 所有プロセス終了後や更新時に自動で回収する経路（`managed_temp/sweep.py`・`update`のpruneなど）へ接続する。
-- 調査・デバッグ用の一時ログや暫定プローブは調査完了後に通常パスから撤去する。
-
-## 5. 過剰出力とトークン消費
-
-- hookの通常パスでは、初回または状態が変化した時に限って案内を返す。
-- エージェント宛てのhook出力は`.claude/skills/agent-toolkit-edit/references/hooks.md`「通知本文の整形」の出力上限と共通の`output_budget`を通す。
-  異常や遮断の無い通常発火の出力文字数は最小限に抑え、`agent-toolkit/agent_toolkit/_hooks/output_budget_test.py`で監視する。
-- `atk`の機械向け出力は、受け取るエージェントが次の判断に使う行だけを出す。
+| 関心 | 実装・検査の所在 |
+| --- | --- |
+| 配布rootの照合と複製 | `service_distribution`、`agents_server`の配布物複製 |
+| 遮断条件 | 統合hook `pretooluse` の一覧、`agent-toolkit/agent_toolkit/_hooks/block_hooks_invariant_test.py` |
+| 通常パスの読込予算 | `agent-toolkit/agent_toolkit/hook_budget_test.py` |
+| 所有終了・更新後の回収 | `managed_temp/sweep.py`、`update`のprune |
+| 出力上限の監視 | `output_budget`、`agent-toolkit/agent_toolkit/_hooks/output_budget_test.py` |

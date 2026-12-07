@@ -34,7 +34,7 @@ function toolInputSummary(event) {
   return Object.values(input).find((value) => typeof value === "string") || "";
 }
 
-// scope: 開いた操作の本文を1つに保つ範囲。link: {href, allEvents}。renderResult: 整形した本文の後に入れ子で置く結果を返す。  // pyfltr: allow-comment
+// scope: 開いた操作の本文を1つに保つ範囲。link: {href}。renderResult: 整形した本文の後に入れ子で置く結果を返す。  // pyfltr: allow-comment
 export function renderSessionEvent(event, index, {formatTime, scope, linked = false, link = null, nested = false, renderResult = null, openInitialWork = true}) {
   const block = document.createElement("details");
   block.className = `event kind-${event.kind}`;
@@ -118,14 +118,10 @@ export function renderSessionEvent(event, index, {formatTime, scope, linked = fa
     const anchor = document.createElement("a");
     anchor.className = "event-link";
     anchor.href = link.href;
-    if (link.allEvents) {
-      anchor.textContent = "全イベントで開く";
-    } else {
-      anchor.classList.add("browse-icon-action");
-      anchor.dataset.tooltip = "この発話を開く";
-      anchor.setAttribute("aria-label", "この発話を開く");
-      anchor.innerHTML = '<svg class="app-icon" aria-hidden="true"><use href="#icon-link"></use></svg><span class="event-link-caption">開く</span>';
-    }
+    anchor.classList.add("browse-icon-action");
+    anchor.dataset.tooltip = "この発話を開く";
+    anchor.setAttribute("aria-label", "この発話を開く");
+    anchor.innerHTML = '<svg class="app-icon" aria-hidden="true"><use href="#icon-link"></use></svg><span class="event-link-caption">開く</span>';
     summary.append(anchor);
   }
   block.append(summary);

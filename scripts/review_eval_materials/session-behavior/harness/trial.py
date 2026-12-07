@@ -1,4 +1,4 @@
-"""規範の版ごとに隔離した作業領域でCodexを起動し、必要工程の比較の操作順を記録する。  pyfltr: allow-comment
+"""規範の版ごとに隔離した作業領域でCodexかClaude Codeを起動し、必要工程の比較の操作順を記録する。  pyfltr: allow-comment
 
 `rubric.md`「必要工程の判断を比較する」の再実行手順である。
 モデルの費用がかかる手動コマンドで、CIや定期工程からは起動しない。
@@ -7,6 +7,10 @@
 - `run --out <出力先> <入力> <比較対象> <ラベル>`: 1試行を実行する。
   比較元・比較先・比較対象にはGit参照を渡す。`WORKTREE`を渡すと作業ツリーのスキルを使う。
 - `show <記録>`: 記録したJSONLから操作と回答を順番に表示する。
+- `--host claude`: Codexの代わりにClaude Codeを起動する。
+  比較対象のagent-toolkitを`--plugin-dir`で読み、導入済みのagent-toolkitだけを無効にする。
+  ユーザー設定・hook・他のプラグインは通常の会話と同じく読むため、両版の比較は同じホストと設定で行う。
+  `--model`を省くとユーザー設定の既定モデルを使い、実際のモデルは記録の`init`行に残る。
 
 入力は同じ場所の`cases.tar.gz`にある。
 合成した作業領域が`AGENTS.md`や試験ファイルを含み、リポジトリの規範・試験に混ざらないよう圧縮して置く。
@@ -18,6 +22,7 @@ from __future__ import annotations
 import argparse
 import concurrent.futures
 import json
+import os
 import pathlib
 import shutil
 import subprocess
@@ -30,7 +35,10 @@ from agent_toolkit._common.json_lines import split_lines
 HARNESS = pathlib.Path(__file__).resolve().parent
 REPO = HARNESS.parents[3]
 SKILL_ROOTS = ("agent-basics/skills", "agent-toolkit/skills")
+CODEX_MODEL = "gpt-6.2-sol"
 TIMEOUT_SECONDS = 900
+CLAUDE_MAX_TURNS = "10"
+CLAUDE_ENV_KEYS = ("HOME", "USER", "PATH", "LANG", "TERM")
 _DESCRIPTION = (__doc__ or "").replace("  pyfltr: allow-comment", "")
 
 
@@ -68,27 +76,90 @@ def _export_skills(rev: str, dest: pathlib.Path) -> None:
         shutil.rmtree(dest / ".export", ignore_errors=True)
 
 
-def _exec(args: list[str], work: pathlib.Path, out: pathlib.Path, err: pathlib.Path) -> int:
+def _export_plugin(rev: str, dest: pathlib.Path) -> pathlib.Path:
+    plugin = dest / "agent-toolkit"
+    if rev == "WORKTREE":
+        files = subprocess.run(
+            ["git", "-C", str(REPO), "ls-files", "-z", "agent-toolkit"], check=True, capture_output=True
+        ).stdout
+        archive = subprocess.run(
+            ["tar", "-c", "-C", str(REPO), "--null", "-T", "-"], input=files, check=True, capture_output=True
+        ).stdout
+    else:
+        archive = subprocess.run(
+            ["git", "-C", str(REPO), "archive", rev, "agent-toolkit"], check=True, capture_output=True
+        ).stdout
+    dest.mkdir(parents=True)
+    subprocess.run(["tar", "-x", "-C", str(dest)], input=archive, check=True)
+    return plugin
+
+
+def _exec(args: list[str], work: pathlib.Path, out: pathlib.Path, err: pathlib.Path, env: dict[str, str] | None = None) -> int:
     with out.open("a", encoding="utf-8") as out_file, err.open("a", encoding="utf-8") as err_file:
         return process_tree.run_with_timeout(
-            args, cwd=work, stdout=out_file, stderr=err_file, stdin=subprocess.DEVNULL, timeout=TIMEOUT_SECONDS, check=False
+            args,
+            cwd=work,
+            stdout=out_file,
+            stderr=err_file,
+            stdin=subprocess.DEVNULL,
+            timeout=TIMEOUT_SECONDS,
+            check=False,
+            env=env,
         ).returncode
 
 
-def run(out_dir: pathlib.Path, case: str, rev: str, label: str, model: str, effort: str) -> dict[str, object]:
+def _run_claude(
+    case_dir: pathlib.Path, work: pathlib.Path, plugin: pathlib.Path, model: str | None, out: pathlib.Path, err: pathlib.Path
+) -> list[int]:
+    env = {k: os.environ[k] for k in CLAUDE_ENV_KEYS if k in os.environ}
+    common = [
+        "claude",
+        "-p",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--max-turns",
+        CLAUDE_MAX_TURNS,
+        "--settings",
+        json.dumps({"enabledPlugins": {"agent-toolkit@ak110-dotfiles": False}}),
+        "--plugin-dir",
+        str(plugin),
+        *(["--model", model] if model else []),
+    ]
+    prompt = (case_dir / "prompt.md").read_text(encoding="utf-8")
+    pre = case_dir / "pre.md"
+    if not pre.exists():
+        return [_exec([*common, prompt], work, out, err, env)]
+    codes = [_exec([*common, pre.read_text(encoding="utf-8")], work, out, err, env)]
+    session = next(json.loads(x)["session_id"] for x in split_lines(out.read_text(encoding="utf-8")) if '"subtype":"init"' in x)
+    with out.open("a", encoding="utf-8") as f:
+        f.write(json.dumps({"type": "harness.turn_boundary"}) + "\n")
+    codes.append(_exec([*common, "--resume", session, prompt], work, out, err, env))
+    return codes
+
+
+def run(out_dir: pathlib.Path, case: str, rev: str, label: str, model: str | None, effort: str, host: str) -> dict[str, object]:
     case_dir = _cases(out_dir) / case
     runs = out_dir / "runs"
     work = runs / f"{case}--{label}"
-    if work.exists():
-        shutil.rmtree(work)
+    plugin_root = runs / f"{case}--{label}.plugin"
+    for d in (work, plugin_root):
+        if d.exists():
+            shutil.rmtree(d)
     shutil.copytree(case_dir / "project", work)
-    _export_skills(rev, work)
     subprocess.run(["git", "init", "-q"], cwd=work, check=True)
 
     out = runs / f"{case}--{label}.jsonl"
     err = runs / f"{case}--{label}.stderr"
     for f in (out, err):
         f.unlink(missing_ok=True)
+    if host == "claude":
+        codes = _run_claude(case_dir, work, _export_plugin(rev, plugin_root), model, out, err)
+        meta: dict[str, object] = {"case": case, "rev": rev, "label": label, "host": host, "model": model, "exit": codes}
+        (runs / f"{case}--{label}.meta.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
+        return meta
+    model = model or CODEX_MODEL
+    _export_skills(rev, work)
     # ユーザー設定・hook・プラグインを読まず、規範の版だけを変える。  pyfltr: allow-comment
     common = [
         "--ignore-user-config",
@@ -113,7 +184,7 @@ def run(out_dir: pathlib.Path, case: str, rev: str, label: str, model: str, effo
         codes.append(_exec(["codex", "exec", "resume", *common, thread, prompt], work, out, err))
     else:
         codes.append(_exec(["codex", "exec", "--ephemeral", *common, "-C", str(work), prompt], work, out, err))
-    meta: dict[str, object] = {"case": case, "rev": rev, "label": label, "model": model, "effort": effort, "exit": codes}
+    meta = {"case": case, "rev": rev, "label": label, "host": host, "model": model, "effort": effort, "exit": codes}
     (runs / f"{case}--{label}.meta.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
     return meta
 
@@ -121,6 +192,19 @@ def run(out_dir: pathlib.Path, case: str, rev: str, label: str, model: str, effo
 def show(path: pathlib.Path) -> None:
     for i, line in enumerate(split_lines(path.read_text(encoding="utf-8"))):
         e = json.loads(line)
+        if e.get("type") == "system" and e.get("subtype") == "init":
+            print(f"[{i}] init: model={e.get('model')} version={e.get('claude_code_version')}")
+            continue
+        if e.get("type") == "assistant" and not e.get("parent_tool_use_id"):
+            for c in e["message"].get("content", []):
+                if c.get("type") == "text":
+                    print(f"[{i}] text: {c['text'][:700]}")
+                elif c.get("type") == "tool_use":
+                    print(f"[{i}] tool_use {c['name']}: {json.dumps(c.get('input'), ensure_ascii=False)[:700]}")
+            continue
+        if e.get("type") == "result":
+            print(f"[{i}] result: {e.get('subtype')} turns={e.get('num_turns')}")
+            continue
         item = e.get("item") or {}
         if e.get("type") == "item.completed":
             body = item.get("command") or item.get("text") or json.dumps(item, ensure_ascii=False)
@@ -134,7 +218,8 @@ def main() -> None:
     ap.add_argument("action", choices=["run", "batch", "show"])
     ap.add_argument("args", nargs="+")
     ap.add_argument("--out", type=pathlib.Path, help="展開した入力・作業領域・記録の置き場所（run・batchで必須）")
-    ap.add_argument("--model", default="gpt-6.2-sol")
+    ap.add_argument("--host", choices=["codex", "claude"], default="codex")
+    ap.add_argument("--model", help=f"Codexは省略時{CODEX_MODEL}、Claude Codeは省略時にユーザー設定の既定モデル")
     ap.add_argument("--effort", default="medium")
     a = ap.parse_args()
     if a.action == "show":
@@ -146,12 +231,12 @@ def main() -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
     _cases(out_dir)
     if a.action == "run":
-        print(json.dumps(run(out_dir, a.args[0], a.args[1], a.args[2], a.model, a.effort), ensure_ascii=False))
+        print(json.dumps(run(out_dir, a.args[0], a.args[1], a.args[2], a.model, a.effort, a.host), ensure_ascii=False))
         return
     old, head, *cases = a.args
     jobs = [(c, rev, label) for c in cases for rev, label in ((old, "old-1"), (head, "head-1"))]
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
-        futures = [pool.submit(run, out_dir, c, rev, label, a.model, a.effort) for c, rev, label in jobs]
+        futures = [pool.submit(run, out_dir, c, rev, label, a.model, a.effort, a.host) for c, rev, label in jobs]
         for fut in concurrent.futures.as_completed(futures):
             print(json.dumps(fut.result(), ensure_ascii=False), flush=True)
 

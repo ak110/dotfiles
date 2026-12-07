@@ -18,6 +18,8 @@ from agent_toolkit._testing import git_repository, session_evidence_support
 from agent_toolkit._testing.run_skill_support import prepare_and_record_batch_analysis
 from agent_toolkit._testing.wi_bodies import UWI_DECISION_FIELDS
 
+pytestmark = pytest.mark.usefixtures("own_process_tree")
+
 
 def _register(path: pathlib.Path) -> dict:
     target = {

@@ -269,4 +269,4 @@ def test_rejected_host_stop_guides_to_continue_or_confirmation(tmp_path: pathlib
     document.update({"call_id": "commit"} if action == "blocked" else {"target_session_id": "child"})
     code, reason = public_decision(tmp_path, document)
     assert code == 2
-    assert "termination-evidence.md" in reason and "「技術的不成立の判定」" in reason
+    assert "report-to-user/SKILL.md" in reason and "「終了方法の分岐」" in reason

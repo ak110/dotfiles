@@ -212,10 +212,12 @@ def main(argv: list[str] | None = None) -> int:
         since = _parse_time(args.since)
         until = _parse_time(args.until)
     except ValueError as error:
-        _next_action.report(f"失敗: 日時を解釈できない: {error}", next_action="--sinceと--untilをISO 8601で指定して再実行する")
+        _next_action.report_failure(
+            f"失敗: 日時を解釈できない: {error}", next_action="--sinceと--untilをISO 8601で指定して再実行する"
+        )
         return 2
     if until <= since:
-        _next_action.report("失敗: --untilが--since以前である", next_action="期間の終了を開始より後にして再実行する")
+        _next_action.report_failure("失敗: --untilが--since以前である", next_action="期間の終了を開始より後にして再実行する")
         return 2
     try:
         result = collect(
@@ -228,7 +230,7 @@ def main(argv: list[str] | None = None) -> int:
             now=datetime.datetime.now().astimezone(),
         )
     except RuntimeError as error:
-        _next_action.report(f"失敗: {error}", next_action="--repoが対象リポジトリを指していることを確かめて再実行する")
+        _next_action.report_failure(f"失敗: {error}", next_action="--repoが対象リポジトリを指していることを確かめて再実行する")
         return 1
     json.dump(result, sys.stdout, ensure_ascii=False, indent=2)
     sys.stdout.write("\n")

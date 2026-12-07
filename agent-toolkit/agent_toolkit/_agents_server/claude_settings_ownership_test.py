@@ -46,7 +46,6 @@ def test_settings_from_cmdline(cmdline: bytes, expected: str | None) -> None:
 
 
 def test_settings_files_have_independent_ownership(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    monkeypatch.setattr(claude_settings, "state_dir", lambda: tmp_path / "state")
     parent = tmp_path / "parent.json"
     parent.write_text('{"env":{"OTHER":"parent"}}', encoding="utf-8")
     first = claude_settings.merge_settings(str(parent), {"KEY": "first"}, "root")
@@ -69,7 +68,6 @@ def test_sdk_launch_uses_owned_settings_path(monkeypatch: pytest.MonkeyPatch, tm
         parent.write_text(parent_content, encoding="utf-8")
     settings = {"absent": None, "inline": parent_content, "file": str(parent)}[parent_mode]
     monkeypatch.setattr(claude_options, "_parent_settings", lambda: settings)
-    monkeypatch.setattr(claude_settings, "state_dir", lambda: tmp_path / "state")
     options = claude_options._build_options(str(tmp_path), None, None)
     assert isinstance(options.settings, claude_settings.SettingsFile)
     with options.settings as owned:
@@ -99,7 +97,6 @@ async def test_settings_file_lives_until_backend_disconnect(
     parent = tmp_path / "parent.json"
     parent.write_text('{"env":{"OTHER":"parent"}}', encoding="utf-8")
     monkeypatch.setattr(claude_options, "_parent_settings", lambda: str(parent))
-    monkeypatch.setattr(claude_settings, "state_dir", lambda: tmp_path / "state")
     paths: list[pathlib.Path] = []
 
     class Client(FakeClaudeClient):
@@ -137,7 +134,6 @@ def test_dependency_check_reclaims_its_settings_file(monkeypatch: pytest.MonkeyP
     parent = tmp_path / "parent.json"
     parent.write_text("{}", encoding="utf-8")
     monkeypatch.setattr(claude_options, "_parent_settings", lambda: str(parent))
-    monkeypatch.setattr(claude_settings, "state_dir", lambda: tmp_path / "state")
     claude.check_dependencies()
     assert not list((tmp_path / "state").rglob("settings-*.json"))
     assert parent.exists()

@@ -28,6 +28,7 @@ from agent_toolkit._atk.wi import (
     submit_progress,
     submit_recovery,
     submit_startup,
+    submit_wait,
     sync,
     uwi_scan,
 )
@@ -55,7 +56,7 @@ SKILL = skill_modes.WI_SUBMIT
 
 確認UWIの`scope`、ロック、実行記録へ保存する値であり、同名のスキルは無い。
 """
-_PLAYBOOK = pathlib.Path("skills/draft-wi/references/wi-submission.md")
+_PLAYBOOK = pathlib.Path("skills/draft-wi/SKILL.md")
 """子セッションが従う手順書の、plugin rootからの相対パス。"""
 _LAUNCH = (
     f"`{SKILL}`は独立WI投入（`atk wi submit`）の起動単位の名前であり、同名のスキルは起動しない。"
@@ -315,6 +316,7 @@ def accept_many(requests: list[Request]) -> list[dict[str, Any]]:
                     raise RuntimeError("保存済み受付の所有移管は成立していない。同じrequest_idの--showで失敗記録を確認する")
             else:
                 receipt = {"request": request.model_dump(), "accepted_at": None, "owner": None, "run_id": None}
+                submit_wait.tag_submitter(receipt)
                 new_receipts.append((path, receipt))
             receipts.append(receipt)
         # スーパーバイザーが途中の集合を取得しないよう、全件を確認した後に同じロック内で保存する。
@@ -558,6 +560,7 @@ def _save_recovery(run: dict[str, Any], path: pathlib.Path) -> None:
 
 
 def _finalize(path: pathlib.Path, *, failure: str | None) -> None:
+    submit_wait.clear(path.parent.name)
     run = _read(path)
     run.pop("wait", None)
     run["failure"] = failure
@@ -595,7 +598,7 @@ def _execute(run_id: str) -> int:
     root = pathlib.Path(__file__).resolve().parents[3]
     args = argparse.Namespace(
         skill=SKILL,
-        args=f"独立WI受付: {path}。手順書: {root / _PLAYBOOK}。投入セッション契約を適用する。",
+        args=f"独立WI受付: {path}。手順書: {root / _PLAYBOOK}。「投入セッション契約」を適用する。",
         launch=_LAUNCH,
         target_repo=run["target_repo"],
         work_dir=None,
@@ -652,6 +655,7 @@ def _supervise(path: pathlib.Path) -> None:
         env["PYTHONPATH"] = str(root)
         exit_path = path.parent / "exit.json"
         exit_path.unlink(missing_ok=True)
+        submit_wait.clear(path.parent.name)
         try:
             executable = plugin_environment.prepared_python(root, env)
             if executable is None:
@@ -866,6 +870,7 @@ def reobserve() -> None:
                     path.unlink()
 
                     if not any(_read(p).get("run_id") == run["run_id"] for p in (root / "requests").glob("*.json")):
+                        submit_wait.clear(run["run_id"])
                         shutil.rmtree(run_path.parent)
                     target = _target(receipt["request"])
                     work = root / "work" / target

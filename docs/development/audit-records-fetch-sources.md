@@ -2,7 +2,7 @@
 
 [監査記録の索引](audit-records.md)に収録対象と記録の書式を示す。
 
-## agent-basics/skills/fetch-sources/references/x-posts.md：投稿の同定と本文の取得：2026年11月30日
+## agent-basics/skills/fetch-sources/SKILL.md：X投稿の取得：2026年11月30日
 
 [FxEmbedのOpenAPI 2.0.0](https://github.com/FxEmbed/FxEmbed/blob/main/docs/specs/fxtwitter-openapi.json)と、Linuxで認証情報を付けないHTTPS通信を照合した。
 `/2/status/2111056183385833515` と `/2/status/2116278013398557171` は最終HTTP 200、JSONの数値 `code` 200だった。
@@ -20,7 +20,7 @@
 HTTP 429やブロックの応答を受けたら、同じ会話では再試行せず、他経路にも切り替えない。
 以下のv1の節は当時の観測であり、現在の実行手順には使わない。
 
-## agent-basics/skills/fetch-sources/references/x-posts.md：投稿の同定と本文の取得：2026年10月10日
+## agent-basics/skills/fetch-sources/SKILL.md：X投稿の取得：2026年10月10日
 
 2026年10月10日、FxEmbedの公開原本を読解した。
 APIのバージョンとURLは[API introduction](https://github.com/FxEmbed/FxEmbed/blob/main/docs/src/content/docs/api/introduction.mdx)を参照。
@@ -52,7 +52,7 @@ HTTPだけの成功、codeの不一致・欠落・型の違い、通信とJSON�
 再検証は同じ2投稿の応答とHTTPヘッダーを保存し、数値`code`を確認した後、`jq`で表題・日時・本文を抽出する。
 記事本文には`.tweet.article.content.blocks | map(.text) | join("\n")`、通常投稿には`.tweet.text`を使い、画像・埋込の取得状況を本文の取得状況と区別する。
 
-## agent-basics/skills/fetch-sources/references/x-posts.md：添付写真の保存と確認：2026年11月10日
+## agent-basics/skills/fetch-sources/SKILL.md：X投稿の取得：2026年11月10日
 
 2026年11月10日、Bash 5.2.37、jq 1.8.2、curl 8.14.1で、保存済みJSONから写真URLを変数へ取得し、引用付きの変数展開で渡す例を確認した。
 curlの公開ヘルプで`--url`、`--output`、`--proto`、`--max-time`の受理形式を確認した。

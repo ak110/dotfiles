@@ -17,6 +17,7 @@ from agent_toolkit._common import (
     private_directory,
     runtime_environment,
     state_paths,
+    storage_locations,
 )
 from agent_toolkit._common.inherited_venv import strip_inherited_venv
 
@@ -65,7 +66,7 @@ def _settings_sources(command: Sequence[str], environ: Mapping[str, str], cwd: p
         else:
             path = (cwd / inline).resolve()
             sources.append((f"--settings {path}", path.read_text(encoding="utf-8")))
-    home = pathlib.Path(environ.get("HOME", ""))
+    home = pathlib.Path(storage_locations.environment_directory("HOME", environ) or "")
     config = host_homes.claude_config_dir(environ, home=home)
     managed = pathlib.Path("/etc/claude-code/managed-settings.json")
     for path in (managed, config / "settings.json", cwd / ".claude" / "settings.json", cwd / ".claude" / "settings.local.json"):
@@ -85,7 +86,7 @@ def _plugin_dirs(command: Sequence[str], cwd: pathlib.Path) -> list[pathlib.Path
 
 
 def _locations(environ: Mapping[str, str], cwd: pathlib.Path) -> dict[str, pathlib.Path]:
-    home = environ.get("HOME", "")
+    home = storage_locations.environment_directory("HOME", environ) or ""
     if not home or not pathlib.Path(home).is_absolute():
         raise ValueError("HOMEが絶対パスでない")
     home_path = pathlib.Path(home)

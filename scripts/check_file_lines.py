@@ -1,8 +1,7 @@
 """追跡ファイルの量を検査し、上限超過時だけ削減を求める。  pyfltr: allow-comment
 
-コードとテストはファイルごとの行数で測る。スキルの文書は、起動のたびに読むSKILL.md本体のバイト数と、
-SKILL.mdとreferences配下のMarkdownの合計バイト数を分けて測る（`scripts/skill_budgets.json`）。
-本体は`body_default`を上限とし、超えている既存の本体だけを`body_allowances`で一時的に許容する。
+コードとテストはファイルごとの行数で測る。スキルの文書は、SKILL.mdとreferences配下のMarkdownの合計バイト数で測る
+（`scripts/skill_budgets.json`）。
 合計は`targets`（無ければ`default`）を目標とし、目標以上の増減は止めずに警告し、目標の2倍を超えた時だけ止める。
 2倍を超えている既存のスキルだけを`allowances`で一時的に許容する。許容値は減らすか外す変更だけを受け付ける。
 比較元に許容一覧が無い初回は、許容値を比較元での実測以下に限る（新しい超過を許容値で取り込ませない）。
@@ -28,7 +27,6 @@ OTHER_LIMIT = 1000
 OTHER_AFTER_CLEANUP = 600
 BUDGETS_PATH = "scripts/skill_budgets.json"
 DEFAULT_SKILL_BUDGET = 40_000
-DEFAULT_BODY_BUDGET = 16_000
 HARD_LIMIT_FACTOR = 2
 MARKDOWN_SUFFIXES = (".md", ".md.tmpl")
 
@@ -68,9 +66,6 @@ class Budgets(NamedTuple):
     default: int = DEFAULT_SKILL_BUDGET
     targets: dict[str, int] = {}
     allowances: dict[str, int] = {}
-    body_default: int = DEFAULT_BODY_BUDGET
-    body_allowances: dict[str, int] = {}
-    declares_body_allowances: bool = False
 
 
 def _budgets(text: str | None) -> Budgets:
@@ -81,9 +76,6 @@ def _budgets(text: str | None) -> Budgets:
         int(data.get("default", DEFAULT_SKILL_BUDGET)),
         dict(data.get("targets", {})),
         dict(data.get("allowances", {})),
-        int(data.get("body_default", DEFAULT_BODY_BUDGET)),
-        dict(data.get("body_allowances", {})),
-        "body_allowances" in data,
     )
 
 
@@ -113,9 +105,8 @@ def _skill_of(path: str, skills: Iterable[str]) -> str | None:
     return None
 
 
-def _skill_sizes_at(root: pathlib.Path, revision: str, skills: Iterable[str]) -> tuple[dict[str, int], dict[str, int]]:
+def _skill_sizes_at(root: pathlib.Path, revision: str, skills: Iterable[str]) -> dict[str, int]:
     totals: dict[str, int] = {}
-    bodies: dict[str, int] = {}
     for entry in _git(root, "ls-tree", "-r", "-l", "-z", f"{revision}^{{tree}}").split(b"\0"):
         if not entry:
             continue
@@ -126,65 +117,31 @@ def _skill_sizes_at(root: pathlib.Path, revision: str, skills: Iterable[str]) ->
         if skill is None or mode == b"120000":
             continue
         totals[skill] = totals.get(skill, 0) + int(size)
-        if relative == f"{skill}/SKILL.md":
-            bodies[skill] = int(size)
-    return totals, bodies
+    return totals
 
 
-def _allowance_diagnostics(
-    previous: Budgets | None, current: Budgets, revision: str, measured: tuple[dict[str, int], dict[str, int]]
-) -> list[str]:
+def _allowance_diagnostics(previous: Budgets | None, current: Budgets, revision: str, measured: dict[str, int]) -> list[str]:
     diagnostics = []
-    for label, before, after, sizes in (
-        ("許容一覧", previous.allowances if previous else None, current.allowances, measured[0]),
-        (
-            "本体の許容一覧",
-            previous.body_allowances if previous and previous.declares_body_allowances else None,
-            current.body_allowances,
-            measured[1],
-        ),
-    ):
-        for skill, value in sorted(after.items()):
-            if before is not None and value > before.get(skill, -1):
-                diagnostics.append(
-                    f"{BUDGETS_PATH}:1: error: {label}の{skill}を{before.get(skill, 'なし')}から{value}バイトへ増やしている。"
-                    "次の操作: 許容値は減らすか外す変更だけにし、超過分は文書から削除する。"
-                )
-            elif before is None and value > sizes.get(skill, 0):
-                diagnostics.append(
-                    f"{BUDGETS_PATH}:1: error: {label}の{skill}を初回に{value}バイトとしているが、"
-                    f"比較元{revision}での実測は{sizes.get(skill, 0)}バイト。"
-                    "次の操作: 初回の許容値は比較元の実測以下にし、新しい超過分は文書から削除する。"
-                )
+    before = previous.allowances if previous else None
+    for skill, value in sorted(current.allowances.items()):
+        if before is not None and value > before.get(skill, -1):
+            diagnostics.append(
+                f"{BUDGETS_PATH}:1: error: 許容一覧の{skill}を{before.get(skill, 'なし')}から{value}バイトへ増やしている。"
+                "次の操作: 許容値は減らすか外す変更だけにし、超過分は文書から削除する。"
+            )
+        elif before is None and value > measured.get(skill, 0):
+            diagnostics.append(
+                f"{BUDGETS_PATH}:1: error: 許容一覧の{skill}を初回に{value}バイトとしているが、"
+                f"比較元{revision}での実測は{measured.get(skill, 0)}バイト。"
+                "次の操作: 初回の許容値は比較元の実測以下にし、新しい超過分は文書から削除する。"
+            )
     return diagnostics
 
 
-def _unchanged(changed: set[str] | None, skill: str, *, body: bool) -> bool:
+def _unchanged(changed: set[str] | None, skill: str) -> bool:
     if changed is None:
         return False
-    return f"{skill}/SKILL.md" not in changed if body else not any(_skill_of(path, (skill,)) for path in changed)
-
-
-def _body_diagnostics(bodies: dict[str, int], budgets: Budgets, changed: set[str] | None) -> list[str]:
-    diagnostics = []
-    for skill, size in sorted(bodies.items()):
-        allowance = budgets.body_allowances.get(skill)
-        limit = max(budgets.body_default, allowance or 0)
-        if size > limit:
-            if _unchanged(changed, skill, body=True):
-                print(f"{skill}/SKILL.md: 統合前から変わらない本体の上限超過（{size}バイト、上限{limit}バイト）")
-                continue
-            diagnostics.append(
-                f"{skill}/SKILL.md:1: error: SKILL.md本体{size}バイトが上限{limit}バイト"
-                f"（目標{budgets.body_default}バイト）を超えている。"
-                "次の操作: 起動のたびに読む必要の無い記述を、条件付きで読む参照資料へ移すか削除する。"
-            )
-        elif allowance is not None and size <= budgets.body_default:
-            diagnostics.append(
-                f"{BUDGETS_PATH}:1: error: {skill}/SKILL.mdは目標{budgets.body_default}バイト以下（{size}バイト）に収まった。"
-                "次の操作: 本体の許容一覧からこのスキルを外す。"
-            )
-    return diagnostics
+    return not any(_skill_of(path, (skill,)) for path in changed)
 
 
 def _skill_diagnostics(
@@ -200,7 +157,7 @@ def _skill_diagnostics(
         ceiling = target * HARD_LIMIT_FACTOR
         limit = max(ceiling, allowance or 0)
         if total > limit:
-            if _unchanged(changed, skill, body=False):
+            if _unchanged(changed, skill):
                 print(f"{skill}: 統合前から変わらない文書量の上限超過（{total}バイト、上限{limit}バイト）")
                 continue
             diagnostics.append(
@@ -229,10 +186,9 @@ def _skill_diagnostics(
 
 def _stale_allowances(budgets: Budgets, skills: set[str]) -> list[str]:
     return [
-        f"{BUDGETS_PATH}:1: error: {label}の{skill}に対応するスキル（{skill}/SKILL.md）が無い。"
-        f"次の操作: {label}からこのスキルを外す。"
-        for label, allowances in (("許容一覧", budgets.allowances), ("本体の許容一覧", budgets.body_allowances))
-        for skill in sorted(allowances.keys() - skills)
+        f"{BUDGETS_PATH}:1: error: 許容一覧の{skill}に対応するスキル（{skill}/SKILL.md）が無い。"
+        "次の操作: 許容一覧からこのスキルを外す。"
+        for skill in sorted(budgets.allowances.keys() - skills)
     ]
 
 
@@ -269,7 +225,7 @@ def check_repository(
         if base is not None:
             _git(root, "rev-parse", "--verify", "--quiet", f"{base}^{{commit}}")
         compared = base or ("HEAD" if _has_commit(root, "HEAD") else None)
-        measured = _skill_sizes_at(root, compared, skills) if compared else ({}, {})
+        measured = _skill_sizes_at(root, compared, skills) if compared else {}
         if compared is not None and budget_text is not None:
             previous = _budgets_at(root, compared)
             previous_budgets = _budgets(previous) if previous is not None else None
@@ -277,7 +233,6 @@ def check_repository(
         wanted = set(selected) if selected else None
         wanted_skills = None if wanted is None else {skill for path in wanted if (skill := _skill_of(path, skills))}
         totals: dict[str, int] = {}
-        bodies: dict[str, int] = {}
         for relative in names:
             path = root / relative
             if path.is_symlink() or not path.is_file():
@@ -285,10 +240,7 @@ def check_repository(
             skill = _skill_of(relative, skills)
             if skill is not None:
                 if wanted_skills is None or skill in wanted_skills:
-                    size = path.stat().st_size
-                    totals[skill] = totals.get(skill, 0) + size
-                    if relative == f"{skill}/SKILL.md":
-                        bodies[skill] = size
+                    totals[skill] = totals.get(skill, 0) + path.stat().st_size
                 continue
             if relative.endswith(MARKDOWN_SUFFIXES) or (wanted is not None and relative not in wanted):
                 continue
@@ -306,8 +258,7 @@ def check_repository(
                 )
         if wanted_skills is None:
             diagnostics += _stale_allowances(budgets, set(skills))
-        diagnostics += _body_diagnostics(bodies, budgets, changed)
-        diagnostics += _skill_diagnostics(totals, measured[0], budgets, changed)
+        diagnostics += _skill_diagnostics(totals, measured, budgets, changed)
     except (OSError, ValueError, subprocess.TimeoutExpired) as error:
         print(
             f"文書量と行数の検査に失敗: {error}。次の操作: Gitの実行環境と作業ツリーの読取権限、"

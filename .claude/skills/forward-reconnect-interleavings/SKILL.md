@@ -1,5 +1,5 @@
 ---
-verified-digest: 744dc2bcde8b5436d9a4a234343c747723b7dd8cca3ce6fe3e8a9d0995c3cf14
+verified-digest: 834c9b020e20f7d5cdac4e7730161e250f9a9e7c4b947b8627f8b0ca5807bbb1
 name: forward-reconnect-interleavings
 user-invocable: false
 description: >
@@ -127,7 +127,7 @@ cd <dotfilesのworktree>/agent-toolkit && uv run --frozen pytest -v -s -o addopt
 
 ## 追従
 
-- 対象のリビジョンの記録と対象変更後の追従は、`agent-basics:formal-verification/references/maintain-check.md`「生成するスキル」「追従の手順」に従う。
+- 対象のリビジョンの記録と対象変更後の追従は、`agent-basics:formal-verification/SKILL.md`「生成するスキル」「追従の手順」に従う。
   確かめた後にだけ、`uv run --frozen pyfltr verification-sync --update .claude/skills/forward-reconnect-interleavings/SKILL.md`で記録を進める。
 - `forward`か`ensure_service`へ新しい待ち・接続・ロックを足した時は、代用の関数を区切りとして手順へ加える。
   区切りにしない処理の中の順序は列挙されない。

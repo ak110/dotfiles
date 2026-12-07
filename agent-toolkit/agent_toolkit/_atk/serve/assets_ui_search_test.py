@@ -219,7 +219,7 @@ fetchHandler = async url => ({ok: true, status: 200, json: async () => url.inclu
 elements['search-input'].value = 'keyword';
 for (const [id, value] of Object.entries({
   'kind-filter': 'uwi', 'state-filter': 'adopted', 'period-filter': '8w', 'answer-filter': 'yes',
-  'important-filter': 'yes', 'target-filter': 'missing/repo', 'source-filter': 'unset', 'merge-pending-filter': 'yes'
+  'important-filter': 'yes', 'target-filter': 'missing/repo', 'source-filter': 'human', 'merge-pending-filter': 'yes'
 })) elements[id].value = value;
 await loadEntries();
 await copyAllEntries();
@@ -244,7 +244,7 @@ process.stdout.write(JSON.stringify({normalUrls, searchUrls, retainedTarget, can
     normal = "/atk/api/entries?view=normal&type=all&status=active&answered=all"
     search = (
         "/atk/api/entries?type=uwi&status=adopted&answered=yes&period=8w&important=yes"
-        "&merge_pending=yes&target_repo=missing%2Frepo&source_kind=unset&q=keyword"
+        "&merge_pending=yes&target_repo=missing%2Frepo&source=human&q=keyword"
     )
     assert result == {
         "normalUrls": [normal + "&page=1", normal],
@@ -263,7 +263,7 @@ def test_assets_each_filter_enters_search_without_changing_other_manual_values()
         """
 bindEvents();
 const values = {'kind-filter': 'awi', 'state-filter': 'adopted', 'period-filter': '4w',
-  'answer-filter': 'yes', 'important-filter': 'no', 'target-filter': 'chosen/repo', 'source-filter': 'unset',
+  'answer-filter': 'yes', 'important-filter': 'no', 'target-filter': 'chosen/repo', 'source-filter': 'human',
   'merge-pending-filter': 'yes'};
 const results = [];
 for (const id of Object.keys(values)) {
@@ -289,7 +289,7 @@ process.stdout.write(JSON.stringify({results}));
         "answer-filter": "yes",
         "important-filter": "no",
         "target-filter": "chosen/repo",
-        "source-filter": "unset",
+        "source-filter": "human",
         "merge-pending-filter": "yes",
     }
     assert [item["id"] for item in result["results"]] == list(values)
@@ -302,15 +302,15 @@ process.stdout.write(JSON.stringify({results}));
         assert "取り込み: 取り込み待ち" in item["conditions"]
         assert item["query"] == (
             "/atk/api/entries?type=awi&status=adopted&answered=yes&period=4w&important=no"
-            "&merge_pending=yes&target_repo=chosen%2Frepo&source_kind=unset&q=all&page=1"
+            "&merge_pending=yes&target_repo=chosen%2Frepo&source=human&q=all&page=1"
         )
 
 
-def test_assets_source_filter_maps_presence_and_exact_values_to_separate_queries() -> None:
+def test_assets_source_filter_sends_categories_and_exact_sources_and_omits_all() -> None:
     result = _run_node_ui(
         """
 const results = [];
-for (const value of ['set', 'unset', 'implement', 'add-awi-by-user']) {
+for (const value of ['human', 'agent', 'implement', 'add-awi-by-user', 'all']) {
   setDisplayMode('search');
   elements['source-filter'].value = value;
   await loadEntries();
@@ -322,14 +322,45 @@ process.stdout.write(JSON.stringify({results}));
     )
     base = "/atk/api/entries?type=all&status=all&answered=all&period=all"
     assert result["results"] == [
-        {"value": "set", "query": base + "&source_kind=set&page=1", "conditions": "source: 設定あり"},
-        {"value": "unset", "query": base + "&source_kind=unset&page=1", "conditions": "source: 未設定"},
+        {"value": "human", "query": base + "&source=human&page=1", "conditions": "source: human"},
+        {"value": "agent", "query": base + "&source=agent&page=1", "conditions": "source: agent"},
         {"value": "implement", "query": base + "&source=implement&page=1", "conditions": "source: implement"},
         {
             "value": "add-awi-by-user",
             "query": base + "&source=add-awi-by-user&page=1",
             "conditions": "source: add-awi-by-user",
         },
+        {"value": "all", "query": base + "&page=1", "conditions": ""},
+    ]
+
+
+def test_assets_normal_and_waiting_buttons_clear_only_the_search_words() -> None:
+    result = _run_node_ui(
+        """
+bindEvents();
+const results = [];
+for (const mode of ['normal', 'waiting']) {
+  setDisplayMode('search');
+  elements['search-input'].value = 'keyword';
+  elements['state-filter'].value = 'adopted';
+  elements['source-filter'].value = 'agent';
+  elements[`wi-mode-${mode}`].listeners.change();
+  await new Promise(resolve => setImmediate(resolve));
+  results.push({mode: displayMode, search: elements['search-input'].value,
+    kept: [elements['state-filter'].value, elements['source-filter'].value],
+    query: fetchCalls.filter(call => call.url.includes('/api/entries?')).at(-1).url});
+}
+process.stdout.write(JSON.stringify({results}));
+"""
+    )
+    assert result["results"] == [
+        {
+            "mode": "normal",
+            "search": "",
+            "kept": ["adopted", "agent"],
+            "query": "/atk/api/entries?view=normal&type=all&status=active&answered=all&page=1",
+        },
+        {"mode": "waiting", "search": "", "kept": ["adopted", "agent"], "query": "/atk/api/entries?view=waiting&page=1"},
     ]
 
 

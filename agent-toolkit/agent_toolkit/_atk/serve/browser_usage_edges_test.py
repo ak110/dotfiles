@@ -1,4 +1,3 @@
-import pathlib
 import threading
 import time
 
@@ -12,26 +11,22 @@ from agent_toolkit._atk.serve.browser_support_test import (  # noqa: F401  # pyl
     _screen_harness_fixture,
     _ScreenHarness,
 )
-from agent_toolkit._common import state_paths, usage_observation, usage_settings
+from agent_toolkit._common import usage_observation, usage_settings
+from agent_toolkit._testing import isolation
 
 pytestmark = [pytest.mark.browser, pytest.mark.asyncio(loop_scope="session")]
 
 
 @pytest.fixture(autouse=True)
-def isolate_usage(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
-    monkeypatch.setattr(usage_observation, "state_dir", lambda: tmp_path)
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "config"))
-    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
-    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
+def _real_usage_refresh(monkeypatch: pytest.MonkeyPatch) -> None:
+    isolation.allow_usage_refresh(monkeypatch)
 
 
 @pytest.mark.parametrize("crossed_reset", [False, True])
 async def test_claude_report_and_sdk_windows_render_once(
     screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch, crossed_reset: bool
 ) -> None:
-    now = int(time.time())
+    now = int(time.time()) // 60 * 60
     day = 86400
     monkeypatch.setattr(usage_refresh, "refresh", lambda **_kwargs: [])
     usage_settings.record_metadata("claude", {"account": "local-claude", "contract": "max"})
@@ -68,7 +63,7 @@ async def test_claude_report_and_sdk_windows_render_once(
     weekly = rows.filter(has=page.locator(".metric-tick"))
     await expect(weekly).to_have_count(1)
     if crossed_reset:
-        await expect(weekly).not_to_contain_text("使用率")
+        await expect(weekly.locator(".metric-value")).to_have_text("使用率 不明")
         await expect(weekly).not_to_contain_text("見込みは出せません")
         await expect(weekly.get_by_role("progressbar")).to_have_count(0)
     else:
@@ -153,7 +148,8 @@ async def test_missing_usage_still_reports_only_a_current_rejection(screen_harne
     await expect(rows.filter(has=page.locator('h5[id*="%22expired%22"]'))).to_have_count(0)
     for scope, reached in (("rejected", True), ("missing", False)):
         row = rows.filter(has=page.locator(f'h5[id*="%22{scope}%22"]'))
-        await expect(row).not_to_contain_text("使用率")
+        await expect(row.locator(".metric-value")).to_have_text("使用率 不明")
+        await expect(row.get_by_role("progressbar")).to_have_count(0)
         await expect(row.locator("summary")).to_have_count(0)
         await expect(row.get_by_text("次回リセット", exact=True)).to_be_visible()
         await expect(row.get_by_text("上限に到達", exact=True)).to_have_count(int(reached))
