@@ -169,7 +169,17 @@ def selection_target(worktree: pathlib.Path) -> _config.ConfiguredRepository:
     location = config_repositories.locate(worktree)
     if location is None:
         raise ValueError(f"候補の対象worktreeを解決できない: {worktree}")
-    branch = _wi_branches.resolve_filter(_wi_branches.AUTO, location.repo_id, worktree, _wi_branches.registry())
+    try:
+        branch = _wi_branches.resolve_filter(_wi_branches.AUTO, location.repo_id, worktree, _wi_branches.registry())
+    except _wi_branches.WebInputError as error:
+        # pyfltr: allow-comment 選定の検査には系統を指定する引数が無いため、対象の作業ツリーで系統を選ばせる。
+        raise _wi_branches.WebInputError(
+            error.reason,
+            next_action=(
+                "登録した系統のブランチを追跡する作業ツリー（`git worktree add <パス> -b <名前> --track origin/<系統>`など）を"
+                "対象worktree（pick-wi-checkの`--work-dir`）に指定して再実行する"
+            ),
+        ) from error
     return _config.ConfiguredRepository(location.repo_id, location.worktree, location.common_dir, branch)
 
 

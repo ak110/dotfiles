@@ -531,7 +531,7 @@ async def test_codex_reserve_margin_saves_a_blank_as_the_plan_value_and_rejects_
     row = _account_row(codex, "codex_worker_quota_margin_percent")
     hint = row.locator(".setting-description")
     await expect(hint).to_have_text(
-        "Codexの週次枠の取り置きで、使用率の閾値を100%から差し引く幅（%）。"
+        "Codexの週次枠の取り置きで、使用率の閾値を100%から差し引く幅（%。週の90%経過で0へ直線で減らす）。"
         "空欄（プランごとの値）、または0以上100未満の数値（%）で入力する。"
     )
     await field.fill("20")
