@@ -31,7 +31,7 @@ from typing import Any
 
 from filelock import FileLock, Timeout
 
-from agent_toolkit._atk import lane_records, outcome
+from agent_toolkit._atk import lane_records, lane_report, outcome
 from agent_toolkit._atk.loop import children, launches, leases, sessions, supervisor_records, urgent
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.run_skill_batch_evidence import plugin_version
@@ -320,6 +320,22 @@ class AgentsOperations:
         # process-loop/lanes/のディレクトリは割当識別子で名付ける。  # pyfltr: allow-comment
         # 表示番号は他のレーンが使い回すため照合に使わない。  # pyfltr: allow-comment
         return {str(item["record"]["lane"]) for item in listed["records"] if item["record"].get("lane")}
+
+    def integration_queue(self) -> list[tuple[str, str, list[str]]]:
+        try:
+            root = lane_records.lanes_root()
+            directories = [path for path in sorted(root.iterdir()) if path.is_dir()] if root.is_dir() else []
+            callers = frozenset({self.supervisor_id})
+            # 持ち主は割当のWIのリースで決まる。スーパーバイザーがリースを持つレーンだけを数える。  # pyfltr: allow-comment
+            return lane_report.integration_groups(
+                *directories,
+                include=lambda record: (
+                    bool(lane_records.processing_wis(record)) and not lane_records.foreign_leases(record, callers)
+                ),
+            )
+        except (OSError, ValueError) as error:
+            print(f"統合を待つレーンを読めないため、集約の候補を伝言に添えない: {error}", flush=True)
+            return []
 
     def notify(self, title: str) -> None:
         try:

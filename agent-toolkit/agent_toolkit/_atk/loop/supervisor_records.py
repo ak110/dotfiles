@@ -89,6 +89,13 @@ class Operations(Protocol):
     def registered_lanes(self) -> set[str] | None:
         """レーンの登録にある割当識別子。登録を読めなければNone。  pyfltr: allow-comment"""
 
+    def integration_queue(self) -> list[tuple[str, str, list[str]]]:
+        """スーパーバイザーが所有するレーンのうち、同じ取り込み先で統合を待つレーンが2本以上ある組。
+
+        各組は（リポジトリ、統合先branch、統合準備を報告した順のレーン識別子）。  pyfltr: allow-comment
+        """
+        ...
+
 
 Outcome = Literal["continue", "stop"]
 

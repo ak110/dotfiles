@@ -19,7 +19,7 @@ from typing import Any
 
 from agent_toolkit._atk.loop import periodic, retention, state_file
 from agent_toolkit._atk.loop.supervisor_inbox import Inbox
-from agent_toolkit._atk.loop.supervisor_lines import clock, item_line, kept_line, periodic_line
+from agent_toolkit._atk.loop.supervisor_lines import clock, integration_line, item_line, kept_line, periodic_line
 from agent_toolkit._atk.loop.supervisor_records import (
     DELIVERED,
     KEPT_HEADING,
@@ -404,6 +404,8 @@ class Supervisor(Inbox):
             lines += [periodic_line(job, done) for job, done, _ in due]
         tokens_over = context_policy.boundary_due(info.tokens)
         load_seen = self._load_notice(lines) if lines or loud else None
+        if lines or loud:
+            lines += [integration_line(*group) for group in self.ops.integration_queue()]
         if (lines or loud) and tokens_over and not st.token_notice:
             lines.append(
                 f"- コンテキスト使用量が{int(info.tokens or 0)}で目安{context_policy.BOUNDARY_TOKENS}を超えた。"

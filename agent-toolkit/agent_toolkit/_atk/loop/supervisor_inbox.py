@@ -59,14 +59,15 @@ class Inbox(Audits):
                 and entry.get("recipient") == st.supervisor_id
                 and _turn_end(entry)
             ):
-                st.pending.append(
-                    {
-                        "id": f"end-{entry['seq']}",
-                        "session": session,
-                        "status": row.get("status"),
-                        "body": self._keep_body(entry["seq"], row.get("agent_message_path")),
-                    }
-                )
+                item = {
+                    "id": f"end-{entry['seq']}",
+                    "session": session,
+                    "status": row.get("status"),
+                    "body": self._keep_body(entry["seq"], row.get("agent_message_path")),
+                }
+                if isinstance(row.get("next_action"), str) and row["next_action"]:
+                    item["next_action"] = row["next_action"]
+                st.pending.append(item)
             st.ingested = entry["seq"]
         inbox = sorted((self.directory / "inbox").glob("*.json")) if (self.directory / "inbox").is_dir() else []
         for path in inbox:

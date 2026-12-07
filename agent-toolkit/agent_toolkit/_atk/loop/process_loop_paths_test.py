@@ -66,6 +66,9 @@ class _Agents:
     def registered_lanes(self) -> set[str] | None:
         return set()
 
+    def integration_queue(self) -> list[tuple[str, str, list[str]]]:
+        return []
+
     def notify(self, title: str) -> None:
         raise AssertionError(f"スーパーバイザーが止まった通知: {title}")
 
