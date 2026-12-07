@@ -492,7 +492,6 @@ def test_public_read_commands_tolerate_legacy_important_and_priority_metadata(
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """廃止したimportant/priorityが残る保存済みWIも一覧・全文表示・検索でエラーなく読める。"""
     notes = _setup_notes(tmp_path)
     marked = _write_awi_file(notes, "legacy.md", body="needle legacy")
     marked.write_text(
