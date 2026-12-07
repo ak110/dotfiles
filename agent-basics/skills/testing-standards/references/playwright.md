@@ -11,9 +11,13 @@ Playwright Test v1系とPythonのバインディングで、他のテストと�
 ## アサーション
 
 - 画面の状態の変化は、ある時点のDOMを取って同期的に判定する代わりに、自動で再試行するWeb-first assertionsで確かめる。
-- 変化はロケーターの自動待機（Actionability checks）か`expect().toPass()`で待ち、固定時間の待機（`page.waitForTimeout`、Pythonの`page.wait_for_timeout`）と自前の再試行ループはこれらへ置き換える。
+- 変化はロケーターの自動待機（Actionability checks）か`expect().toPass()`で待つ。
+  固定時間の待機（`page.waitForTimeout`、Pythonの`page.wait_for_timeout`）、公式非推奨の`networkidle`待機、自前の再試行ループはこれらや必要な通信の完了待ちへ置き換える。
 - 初期表示の後に非同期の処理（自動選択、データ取得、自動リロード、遅れて当たるCSS、再描画など）がある画面では、その結果が画面に反映されるのを待ってから、外部の状態の変更、要素の寸法の測定、通信の検証へ進む。
   最初の要素の表示だけで準備完了とみなすと、資源の逼迫したCIでは処理の反映が操作より遅れて失敗する。
+- スクリーンショット比較（VRT）では、`screenshot`や`toHaveScreenshot`の`animations: 'disabled'`（Pythonは`animations="disabled"`）で動きを止める。
+  `reducedMotion: 'reduce'`は画面側が`prefers-reduced-motion`へ対応している場合の補助とする。
+  比較対象の描画や撮影に失敗した場合は「差分なし」にせず、失敗として報告する。
 
 ## テスト分離
 
