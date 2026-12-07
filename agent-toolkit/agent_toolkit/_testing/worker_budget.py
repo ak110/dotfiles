@@ -2,7 +2,7 @@
 
 共有の実行枠の数だけpytestが同時に動き、それぞれが`-n`の固定値のworkerを起動すると、
 論理CPU数の少ないホストでは検証だけでCPUが飽和する（2026年12月7日のeuryale、6CPUで枠2×worker 4）。
-担当（Claude CodeのCLI）と常駐処理（agents_server、`atk serve`）の常時の消費を残し、残りを枠の数で分ける。
+担当（Claude CodeのCLI）とagents_server・`atk serve`の常時の消費を残し、残りを枠の数で分ける。
 """
 
 from __future__ import annotations
