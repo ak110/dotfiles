@@ -1,6 +1,6 @@
 """`atk wi process-loop`のスーパーバイザーの操作。  pyfltr: allow-comment
 
-`run`・`status`・`tell`・`handoff`・`exec`・`judgment`・`periodic-done`・`stop`を扱う。
+`run`・`status`・`snapshot`・`tell`・`handoff`・`exec`・`judgment`・`periodic-done`・`stop`を扱う。
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ import subprocess
 import time
 
 from agent_toolkit._atk import outcome
-from agent_toolkit._atk.loop import children, judgment, periodic, runner, service, state_file
+from agent_toolkit._atk.loop import children, judgment, periodic, runner, service, snapshot, state_file
 from agent_toolkit._common import delegated_session, display_time
 from agent_toolkit._common.atomic_file import atomic_write
 
@@ -33,7 +33,28 @@ def cmd_run(args: argparse.Namespace) -> int:
     return runner.run(launched_code=args.launched_code)
 
 
-def print_status() -> None:
+def _count_text(value: int | None) -> str:
+    return "未確認" if value is None else f"{value}件"
+
+
+def print_throughput(private_notes: pathlib.Path, now: float) -> None:
+    """process-loop画面と同じ定義の採用件数を書く。
+
+    オーケストレーターと監査役が`exec`なしで読めるようにする。  pyfltr: allow-comment
+    """
+    from agent_toolkit._atk.serve import process_loop_status, wi_operations  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+
+    counts = process_loop_status.throughput(wi_operations.Operations(private_notes), now)
+    short, long = counts["windows"]
+    print(
+        f"採用（マージ用AWIを除く）: 直近3時間 {_count_text(long['adopted_regular'])}、"
+        f"直近30分 {_count_text(short['adopted_regular'])}"
+        f"（マージ用AWIを含めると直近3時間 {_count_text(long['adopted'])}）"
+    )
+    print(f"着手できる通常のAWI: {_count_text(counts['ready_regular'])}")
+
+
+def print_status(private_notes: pathlib.Path | None = None) -> None:
     directory = runner.root()
     if runner.is_running(directory):
         pid = (runner.read_heartbeat(directory) or {}).get("pid", "不明")
@@ -60,6 +81,8 @@ def print_status() -> None:
             print(f"止まった理由: {stopped.get('detail')}")
     except OSError, ValueError, AttributeError:
         pass
+    if private_notes is not None:
+        print_throughput(private_notes, time.time())
     print(f"記録: {directory}")
 
 
@@ -289,4 +312,15 @@ def cmd_periodic_done(args: argparse.Namespace) -> int:
     outcome.report_success(
         f"定期の仕事の実施を記録した（{'・'.join(args.jobs)}）。次の期日は今から{periodic.interval_text(list(args.jobs))}"
     )
+    return 0
+
+
+def build_snapshot_parser(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--json", action="store_true", help="機械可読なJSONで出力する")
+
+
+def cmd_snapshot(args: argparse.Namespace) -> int:
+    """process-loopの処理量・滞留・レーン・負荷のスナップショットを出力する。  pyfltr: allow-comment"""
+    data = snapshot.collect()
+    print(snapshot.dumps_json(data) if args.json else snapshot.format_text(data))
     return 0

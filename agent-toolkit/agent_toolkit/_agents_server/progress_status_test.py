@@ -489,3 +489,22 @@ def test_cpu_saturation_names_the_action_to_take(monkeypatch: pytest.MonkeyPatch
     assert "長い試行・計測・分析スクリプトの開始" in issue["description"]
     report.freshness["checked_at"] = "2026-12-07T13:18:00+09:00"
     assert "長い試行・計測・分析スクリプトの開始" in progress_status.format_text(report)
+
+
+def test_overrun_without_a_live_lane_shows_the_registered_lane(monkeypatch: pytest.MonkeyPatch) -> None:
+    def record(lane: str, wis: list[str], **extra: object) -> dict[str, object]:
+        selection = {"lane_wis": wis, "processed_wis": [], "integrated": False}
+        return {"record": {"lane": lane, "display_lane": lane, "session_id": "sup-1", "selection": selection, **extra}}
+
+    records = [
+        record("lane-10", ["20261207-111900-001.md", "20261207-111900-002.md"]),
+        record("lane-03", ["20261207-111900-002.md"], recovery={"phase": "done"}),
+    ]
+    monkeypatch.setattr(progress_status.lane_records, "list_resources", lambda: {"records": records})
+    report = progress_status.Report(freshness={"checked_at": "2026-12-07T10:21:00+00:00"})
+    for wi in ("20261207-111900-001.md", "20261207-120000-001.md"):
+        report.issue("time_overrun", "github.com/example/repo", wi=wi, elapsed_seconds=28912, median_seconds=11037, lanes=[])
+    progress_status._registered_overrun_lanes(report)  # noqa: SLF001  # pylint: disable=protected-access
+    text = progress_status.format_text(report)
+    assert "20261207-111900-001.md（経過28912秒、中央値11037秒、lane-10）" in text
+    assert "20261207-120000-001.md（経過28912秒、中央値11037秒、レーン未確認）" in text

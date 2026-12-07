@@ -10,6 +10,7 @@ import pytest
 
 from agent_toolkit._atk import config_resolution, lane_records
 from agent_toolkit._atk.loop import children, judgment
+from agent_toolkit._atk.loop import cli as loop_cli
 from agent_toolkit._atk.serve import process_loop_status as status
 from agent_toolkit._atk.wi.constants import OBSERVATION_ONLY_RESUME_LINE, OBSERVATION_RESUME_HEADING
 
@@ -145,7 +146,13 @@ def test_queue_counts_uncommitted_merge_items_and_never_starts_a_conversation(
     monkeypatch.setattr(status, "_alternatives", lambda _usage, _now: {})
     observations = status.collect(status.wi_operations.Operations(tmp_path), tmp_path, 18000, None)
     assert observations["merge"] == {"ready": 1, "processing": 1, "hold": 1}
-    assert observations["windows"][0] == {"added": None, "adopted": None, "observation": None, "rotations": None}
+    assert observations["windows"][0] == {
+        "added": None,
+        "adopted": None,
+        "adopted_regular": None,
+        "observation": None,
+        "rotations": None,
+    }
     assert observations["actions"]["Claudeのサブスクリプション委譲の停止"] is False
     assert observations["actions"]["Codexのサブスクリプション委譲の停止"] is None
 
@@ -250,3 +257,56 @@ def test_lane_wis_are_unknown_when_wi_cannot_be_read(tmp_path: pathlib.Path, mon
     unreadable = status.collect(operations, tmp_path, 18000, None)
     assert unreadable["lanes"] is None
     assert unreadable["lane_wis"] is None
+
+
+def test_throughput_counts_regular_adoptions_in_the_window_and_status_prints_them(
+    tmp_path: pathlib.Path, tmp_path_factory: pytest.TempPathFactory, capsys: pytest.CaptureFixture[str]
+) -> None:
+    now = 1796562000
+    dated = tmp_path / "2026" / "12"
+    dated.mkdir(parents=True)
+
+    def git(*args: str, at: int = now) -> None:
+        subprocess.run(
+            ["git", "-C", str(tmp_path), *args],
+            capture_output=True,
+            check=True,
+            timeout=5,
+            env={**os.environ, "GIT_COMMITTER_DATE": f"@{at} +0000", "GIT_AUTHOR_DATE": f"@{at} +0000"},
+        )
+
+    git("init")
+    git("config", "user.name", "Fixture")
+    git("config", "user.email", "fixture@example.test")
+
+    def adopt(name: str, at: int, *, merge: bool = False) -> None:
+        extra = "merge_branch: feat/x\n" if merge else ""
+        (dated / name).write_text(
+            f"---\ntype: awi\nstate: adopted\ntarget_repo: github.com/example/repo\n{extra}---\n# 件名\n", encoding="utf-8"
+        )
+        git("add", ".", at=at)
+        git("commit", "-m", f"chore: process {name} (adopted)", at=at)
+
+    adopt("20261207-000000-001.md", now - 4 * 3600)
+    for index in range(1, 4):
+        adopt(f"20261207-010000-00{index}.md", now - 3600 * index + 60)
+    adopt("20261207-020000-001.md", now - 600, merge=True)
+    adopt("20261207-020000-002.md", now - 7200, merge=True)
+    (dated / "20261207-030000-001.md").write_text(
+        "---\ntype: awi\nstate: inbox\ntarget_repo: github.com/example/repo\n---\n# 件名\n", encoding="utf-8"
+    )
+
+    counts = status.throughput(status.wi_operations.Operations(tmp_path), now)
+    assert counts["windows"][1] == {"adopted": 5, "adopted_regular": 3}
+    assert counts["windows"][0] == {"adopted": 1, "adopted_regular": 0}
+    assert counts["ready_regular"] == 1
+
+    loop_cli.print_throughput(tmp_path, now)
+    assert (
+        "採用（マージ用AWIを除く）: 直近3時間 3件、直近30分 0件（マージ用AWIを含めると直近3時間 5件）"
+        in capsys.readouterr().out
+    )
+
+    unreadable = tmp_path_factory.mktemp("unreadable-notes")
+    loop_cli.print_throughput(unreadable, now)
+    assert "直近3時間 未確認、直近30分 未確認" in capsys.readouterr().out

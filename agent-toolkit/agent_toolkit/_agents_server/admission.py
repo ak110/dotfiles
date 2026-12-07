@@ -42,7 +42,7 @@ from agent_toolkit._common import file_lock, status_reader
 from agent_toolkit._common import state_paths as _state_paths
 
 CONFIG_KEY = "agents_concurrency"
-DEFAULT_SETTING = "2.5x"
+DEFAULT_SETTING = "1.5x"
 POLL_SECONDS = 1.0
 
 ADMITTED_GRACE_SECONDS = 60.0

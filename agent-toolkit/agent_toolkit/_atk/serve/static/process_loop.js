@@ -39,12 +39,12 @@ function displayStatus(data) {
   const rows = [["集計時刻", formatDisplayTime(data.at * 1000)]];
   for (const [index, label] of ["直近30分", "直近3時間"].entries()) {
     const values = data.windows[index];
-    rows.push([label, `採用 ${amount(values.adopted)}、統合済み（観測待ち） ${amount(values.observation)}、` +
+    rows.push([label, `採用 ${amount(values.adopted_regular)}（マージ用AWIを含めると ${amount(values.adopted)}）、統合済み（観測待ち） ${amount(values.observation)}、` +
       `新規 ${amount(values.added)}、交代 ${amount(values.rotations)}`]);
   }
   const reason = data.reason;
   rows.push(
-    ["WI", `処理可能 ${amount(data.ready)}、回答待ちのUWI ${amount(data.unanswered)}`],
+    ["WI", `処理可能 ${amount(data.ready)}（うち通常のAWI ${amount(data.ready_regular)}）、回答待ちのUWI ${amount(data.unanswered)}`],
     ["マージ用AWI", data.merge ? `ready ${amount(data.merge.ready)}、保留 ${amount(data.merge.hold)}、処理中 ${amount(data.merge.processing)}` : UNKNOWN],
     ["稼働中のレーン", data.lanes == null ? UNKNOWN : `${data.lanes}本` + laneDetail(data)],
     ["レーンを増やさない理由", reason ?

@@ -214,8 +214,8 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     },
     "atk wi process-loop": {
         "summary": "process-loopのスーパーバイザーを起動し、稼働を照会し、オーケストレーターへ伝える",
-        "description": "process-loopのスーパーバイザーを起動し、稼働を照会し、オーケストレーターへ伝える。\n\n目的: LLMのオーケストレーターのセッションをスーパーバイザーが起動・起こし・交代・停止し、WI処理を常駐して進める。\n利用場面: スーパーバイザーを起動するとき（run）、稼働を確かめるとき（status）、/interveneからオーケストレーターへ伝えるとき（tell）、オーケストレーターが交代を求めるとき（handoff）、オーケストレーターがatkの操作をスーパーバイザーの会話IDで行うとき（exec）、オーケストレーターが判断を記録するとき（judgment）、オーケストレーターが定期の仕事の実施を記録するとき（periodic-done）、止めるとき（stop）。\n対象と出力: 各サブコマンドを参照する。\n前提: 同じOSアカウントの状態ディレクトリ`process-loop/supervisor/`を使う。\n復元・後始末: 各サブコマンドを参照する。",
-        "epilog": "実行例:\n\n  atk wi process-loop run\n  atk wi process-loop status",
+        "description": "process-loopのスーパーバイザーを起動し、稼働を照会し、オーケストレーターへ伝える。\n\n目的: LLMのオーケストレーターのセッションをスーパーバイザーが起動・起こし・交代・停止し、WI処理を常駐して進める。\n利用場面: スーパーバイザーを起動するとき（run）、稼働を確かめるとき（status）、処理量・滞留・レーン・負荷の機械集計を読むとき（snapshot）、/interveneからオーケストレーターへ伝えるとき（tell）、オーケストレーターが交代を求めるとき（handoff）、オーケストレーターがatkの操作をスーパーバイザーの会話IDで行うとき（exec）、オーケストレーターが判断を記録するとき（judgment）、オーケストレーターが定期の仕事の実施を記録するとき（periodic-done）、止めるとき（stop）。\n対象と出力: 各サブコマンドを参照する。\n前提: 同じOSアカウントの状態ディレクトリ`process-loop/supervisor/`を使う。\n復元・後始末: 各サブコマンドを参照する。",
+        "epilog": "実行例:\n\n  atk wi process-loop run\n  atk wi process-loop status\n  atk wi process-loop snapshot",
     },
     "atk wi process-loop run": {
         "summary": "process-loopのスーパーバイザーを前景で起動する",
@@ -223,9 +223,14 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
         "epilog": "実行例:\n\n  atk wi process-loop run\n  agent-toolkit/scripts/atk wi process-loop run --launched-code  # 作業ツリーのコードのまま試走する",
     },
     "atk wi process-loop status": {
-        "summary": "process-loopのスーパーバイザーの稼働を表示する",
-        "description": "process-loopのスーパーバイザーの稼働を表示する。\n\n目的: スーパーバイザー（`atk wi process-loop run`）が動いているかと、今のオーケストレーターを確かめる。\n利用場面: 稼働を確認するとき。\n対象と出力: `run.lock`の保持者（`runner.json`のプロセス）が生きていれば稼働中とPIDを、いなければ停止を書く。Linuxではサービス`atk-process-loop.service`の有効・稼働の状態（未設定ならその旨）、今のオーケストレーターの会話IDと世代、スーパーバイザーの会話ID（担当・レーン・WIのリースの所有者）、スーパーバイザーが止まった理由（あれば）、記録の場所も書く。ファイルは変更しない。\n前提: スーパーバイザーと同じ状態ディレクトリを使う。\n復元・後始末: 変更が無いため不要。",
+        "summary": "process-loopのスーパーバイザーの稼働と採用件数を表示する",
+        "description": "process-loopのスーパーバイザーの稼働と採用件数を表示する。\n\n目的: スーパーバイザー（`atk wi process-loop run`）が動いているかと、今のオーケストレーター、処理量の目標と比べる採用件数を確かめる。\n利用場面: 稼働を確認するとき。オーケストレーターと監査役が処理量を目標と比べるとき。\n対象と出力: `run.lock`の保持者（`runner.json`のプロセス）が生きていれば稼働中とPIDを、いなければ停止を書く。Linuxではサービス`atk-process-loop.service`の有効・稼働の状態（未設定ならその旨）、今のオーケストレーターの会話IDと世代、スーパーバイザーの会話ID（担当・レーン・WIのリースの所有者）、スーパーバイザーが止まった理由（あれば）、記録の場所も書く。process-loop画面と同じ定義で、手元のprivate-notesの履歴から数えた直近3時間と30分の採用件数（マージ用AWIを除く値と含めた値）と、着手できる通常のAWIの件数も書く（読めない値は「未確認」）。ファイルは変更しない。\n前提: スーパーバイザーと同じ状態ディレクトリを使う。採用件数は同期（pull）せずに手元の履歴から数える。\n復元・後始末: 変更が無いため不要。",
         "epilog": "実行例:\n\n  atk wi process-loop status",
+    },
+    "atk wi process-loop snapshot": {
+        "summary": "process-loopの処理量・滞留・レーン・負荷を1回で集計する",
+        "description": "process-loopの処理量・滞留・レーン・負荷を1回で集計する。\n\n目的: 監査役・/intervene・オーケストレーターが、オーケストレーターの会話を読む前に客観的な成果と停滞の事実を把握する。\n利用場面: 監査・継続監視の開始時、または定期の仕事で処理量と滞留を確かめるとき。\n対象と出力: スーパーバイザーの稼働・最終起こし経過時間・未達積残、直近30分と3時間の採用件数（全件およびマージ用AWIを除く件数）・新規件数・交代回数、キューのready・マージ用・hold・cooldown・未回答UWI件数、稼働中レーンごとの経過時間・直近報告・統合準備回数、検証枠の混雑とCPU負荷を出力する。`--json`で機械可読なJSONを返す。ファイルは変更しない。\n前提: スーパーバイザーと同じ状態ディレクトリとprivate-notesを読む。\n復元・後始末: 読み取り専用のため不要。",
+        "epilog": "実行例:\n\n  atk wi process-loop snapshot\n  atk wi process-loop snapshot --json",
     },
     "atk wi process-loop tell": {
         "summary": "オーケストレーターへユーザーと合意した内容を伝える",

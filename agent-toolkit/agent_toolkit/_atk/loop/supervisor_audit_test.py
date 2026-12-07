@@ -67,6 +67,25 @@ def test_audit_starts_hourly_only_after_orchestrator_turns(tmp_path: pathlib.Pat
     assert arguments["extra_params"]["前回の監査結果"].endswith("audit/last.md")
 
 
+def test_audit_starts_while_wakes_keep_failing_to_reach_the_orchestrator(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    supervisor, orchestrator = _started(tmp_path, ops)
+    supervisor.step(NOW + supervisor_records.AUDIT_INTERVAL_SECONDS, "gen-1")
+    auditor = supervisor.state.audit_session
+    assert auditor is not None
+    _audit_end(ops, auditor, "状態: completed\n" + supervisor_records.AUDIT_NOTHING + "\n")
+    supervisor.step(NOW + supervisor_records.AUDIT_INTERVAL_SECONDS + 60, "gen-1")
+    assert supervisor.state.audit_session is None
+
+    ops.status[orchestrator] = "completed"
+    ops.end("worker-a")
+    ops.replies = ["timed_out"] * 100
+    supervisor.step(NOW + supervisor_records.AUDIT_INTERVAL_SECONDS + 120, "gen-1")
+    assert not ops.sent[1:], "起こしは届いていない"
+    assert any(not item.get("quiet") for item in supervisor.state.pending), "届けるべき項目が残る"
+    supervisor.step(NOW + 2 * supervisor_records.AUDIT_INTERVAL_SECONDS + 1, "gen-1")
+    assert _audits(ops) == ["audit:0", "audit:1"], "起こしが届かないまま項目が残れば、起こしが無くても起動する"
+
+
 def test_only_one_audit_runs_and_a_stuck_one_is_discarded(tmp_path: pathlib.Path, ops: FakeOps) -> None:
     supervisor, orchestrator = _started(tmp_path, ops)
     start = NOW + supervisor_records.AUDIT_INTERVAL_SECONDS
