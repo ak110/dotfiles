@@ -42,5 +42,5 @@ CI失敗のAWIは原因に合う担当（CI修正）へ、取り込んだIssue�
 ## 公開待ちと放置されたレーン（`publication`）
 
 全所有分のレーン（`atk wi process-loop exec -- lane delete --list`）と各リポジトリのGitの事実から、統合済みで未公開の変更と、担当が終わったまま片付いていないレーンを確かめる。
-公開待ちは`agent-toolkit:process-wi/references/publishing.md`「公開の時機と単位（オーケストレーターの判断基準）」に照らして公開担当を起動するか待つかを決める。
+公開待ちは`agent-toolkit:process-wi/SKILL.md`「公開の時機と単位（オーケストレーターの判断基準）」に照らして公開担当を起動するか待つかを決める。
 放置されたレーンは`agent-toolkit:process-loop/references/resource-recovery.md`で片付ける。

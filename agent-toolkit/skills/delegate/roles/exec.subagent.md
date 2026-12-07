@@ -92,7 +92,7 @@ startup_documents:
 `所有登録`を持つレーン担当（process-loopと単回のprocess-wiの複数レーン）は、相の区切りを`atk lane report --record <所有登録> --file <報告のJSON>`で報告する。
 
 - 報告の形は`atk lane report --record <所有登録> --schema`で確かめ、誤りを返されたら直して出し直す。
-- 計画は`plan_ready`で報告する（`agent-toolkit:process-wi/references/lane-execution.md`「2. 詳細化と計画」の手順11）。
+- 計画は`plan_ready`で報告する（`agent-toolkit:process-wi/SKILL.md`「2. 詳細化と計画」の手順11）。
   統合準備は`integration_ready`（`head`、実行レビューの`review`、変更範囲の検証の`verification`、統合区分の`merge`、UWI保存状況の`uwi_drafts`）で報告する。
   統合の報告は`agent-toolkit:delegate/roles/lane-integration.subagent.md`「出力」に従う。
 - `plan_ready`の後は`実装開始`か`実装なし`を、`integration_ready`の後は`統合許可`を受けるまで次の工程へ進まない（レーンの数に依らない）。
@@ -106,7 +106,7 @@ startup_documents:
 ## 出力
 
 `実装担当`と`CI修正担当`は、全てのcommitと変更範囲の検証を終えたら次の形式だけを返す。
-`レビュー修正担当`は、`所有登録`の有無によらず`agent-toolkit:exec-review/references/review-fix.md`「完了報告」の形式だけを返す。
+`レビュー修正担当`は、`所有登録`の有無によらず`agent-toolkit:exec-review/SKILL.md`「修正の完了報告」の形式だけを返す。
 `レーン担当`は、相の区切りを`agent-toolkit:delegate/roles/exec.subagent.md`「レーンの相の報告」で報告し、次の形式は自分の実行レビューの入力に使う。
 共通の返却契約は`agent-toolkit:delegate/references/subagent.md`「返却形式の受け渡し」に従う。
 
