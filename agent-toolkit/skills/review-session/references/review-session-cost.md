@@ -56,7 +56,7 @@ CIを扱った時は`agent-toolkit:review-session/references/review-session-ci.m
 
 振り返り自体の所要時間の目標は、通常300秒、batchは1,800秒（準備、横断の集計4種、報告用UWIの保存と`finish`）＋対象1件あたり120秒（通読、原因分析、起草と投入前レビュー、保存）とする。
 計測区間は振り返りの起動から最終報告までで、対象セッション全体の`elapsed_seconds`と区別する。
-終点は最終報告の直前に取得した現在時刻（`date -u +%FT%TZ`など）とし、起点は次の表の値を使う。
+終点は予告の後の最終報告の直前に取得した現在時刻（`date -u +%FT%TZ`など）とし、起点は次の表の値を使う。
 自身のセッションIDは、Claude CodeではSessionStartの通知値か`CLAUDE_CODE_SESSION_ID`、CodexではthreadのIDを使う。
 
 | 場面 | 起点 |
