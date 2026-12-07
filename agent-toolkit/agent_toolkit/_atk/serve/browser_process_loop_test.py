@@ -110,9 +110,11 @@ async def test_transcript_opens_at_newest_and_loads_older_pages_upward(
             await page.locator("#process-loop-app").evaluate("element => { element.scrollTop = 0; }")
             await page.wait_for_timeout(100)
         assert await events.locator(".markdown-body, pre").all_inner_texts() == texts
-        assert await page.locator("#process-loop-status").evaluate(
-            "element => element.getBoundingClientRect().height >= Math.min(element.scrollHeight, innerHeight * 0.35) - 1"
-        )
+        for width, height in ((1280, 900), (390, 844)):
+            await page.set_viewport_size({"width": width, "height": height})
+            assert await page.locator("#process-loop-status").evaluate(
+                "element => element.getBoundingClientRect().height >= Math.min(element.scrollHeight, innerHeight * 0.35) - 1"
+            ), f"{width}pxで状態欄が内容の高さ（上限35vh）より縮んだ"
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -242,6 +244,17 @@ async def test_automated_rows_are_closed_on_load_and_refresh(
         assert await preview.evaluate("node => node.scrollWidth <= node.clientWidth"), "320pxでも省略されない"
 
 
+async def _within_status_without_scrolling(status: playwright.async_api.Locator, label: str) -> bool:
+    """見出しと値が、先頭までスクロールした状態欄の表示範囲に収まるか。  pyfltr: allow-comment"""
+    term = status.locator("dt", has_text=label)
+    value = term.locator("xpath=following-sibling::dd[1]")
+    await status.evaluate("element => { element.scrollTop = 0; }")
+    box, term_box, value_box = await status.bounding_box(), await term.bounding_box(), await value.bounding_box()
+    assert box is not None and term_box is not None and value_box is not None
+    bottom = box["y"] + await status.evaluate("element => element.clientHeight")
+    return term_box["y"] >= box["y"] and value_box["y"] + value_box["height"] <= bottom + 1
+
+
 @pytest.mark.asyncio(loop_scope="session")
 async def test_status_updates_at_boundary_without_new_utterances(
     browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
@@ -337,12 +350,13 @@ async def test_status_updates_at_boundary_without_new_utterances(
         await page.reload()
         await expect(status).to_contain_text("ユーザー判断が必要")
         assert run_times == [at]
-        value_before = await status.locator("dd").first.inner_text()
+        checked_at = status.locator("dt", has_text="集計時刻").locator("xpath=following-sibling::dd[1]")
+        value_before = await checked_at.inner_text()
         judgment.update(supervisor, _SESSIONS[-1], "action", "")
         lanes.add("lane-2")
         now = at + 1800
         await page.clock.fast_forward(11_000)
-        await expect(status.locator("dd").first).not_to_have_text(value_before)
+        await expect(checked_at).not_to_have_text(value_before)
         await expect(status).to_contain_text("採用 0件、統合済み（観測待ち） 0件、新規 1件、交代 0件")
         await expect(status).to_contain_text("古い記録")
         await expect(status).not_to_contain_text("Claude・予算内の従量課金")
@@ -377,7 +391,7 @@ async def test_status_distinguishes_absence_from_unavailable_input(
         await page.clock.install()
         await page.goto(f"http://127.0.0.1:{port}/process-loop")
         status = page.locator("#process-loop-status")
-        actions = status.locator("dd").last
+        actions = status.locator("dt", has_text="要打ち手").locator("xpath=following-sibling::dd[1]")
         await expect(status).to_contain_text("処理可能 0件")
         await expect(status).to_contain_text("記録なし")
         await expect(status).to_contain_text("0本")
@@ -433,6 +447,11 @@ async def test_lane_counts_separate_integration_lanes_and_stack_on_narrow_screen
         await page.goto(f"http://127.0.0.1:{port}/process-loop")
         status = page.locator("#process-loop-status")
         await expect(status).to_contain_text("4本（通常のレーンのWI 10・4・1件、統合レーン 1本）")
+        for width in (320, 1280):
+            await page.set_viewport_size({"width": width, "height": 640})
+            for label in ("要打ち手", "稼働中のレーン"):
+                inside = await _within_status_without_scrolling(status, label)
+                assert inside, f"{width}pxで「{label}」が状態欄の表示範囲の外にある"
 
         await page.set_viewport_size({"width": 360, "height": 800})
         label = status.locator("dt", has_text="稼働中のレーン")
@@ -441,6 +460,19 @@ async def test_lane_counts_separate_integration_lanes_and_stack_on_narrow_screen
         assert label_box is not None and value_box is not None
         assert value_box["y"] >= label_box["y"] + label_box["height"]
         assert value_box["width"] >= label_box["width"]
+        checked_term = status.locator("dt", has_text="集計時刻")
+        checked_value = checked_term.locator("xpath=following-sibling::dd[1]")
+        for width in (320, 360):
+            await page.set_viewport_size({"width": width, "height": 800})
+            line_height = await checked_value.evaluate("element => parseFloat(getComputedStyle(element).lineHeight)")
+            value_box = await checked_value.bounding_box()
+            assert value_box is not None
+            assert value_box["height"] < 2 * line_height, f"{width}pxで集計時刻の値が折り返した"
+        await page.set_viewport_size({"width": 1280, "height": 800})
+        term_box, value_box = await checked_term.bounding_box(), await checked_value.bounding_box()
+        assert term_box is not None and value_box is not None
+        beside = value_box["x"] > term_box["x"] + term_box["width"]
+        assert beside and abs(value_box["y"] - term_box["y"]) < 1, "1280pxで見出しと値が2列に並ばない"
 
         merge_names = None
         now = start + 1800
