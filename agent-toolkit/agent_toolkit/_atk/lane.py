@@ -297,9 +297,10 @@ def dispatch(args: argparse.Namespace) -> int:
             )
             return 1
         if result.get("retained"):
-            if args.lane_subcommand == "recover":
+            if args.lane_subcommand in {"recover", "suspend"}:
                 outcome.report_warning(
-                    "中断できない登録を保持した", next_action="retainedの理由を解消し同じlane recoverを再実行してください"
+                    "中断できない登録を保持した",
+                    next_action=f"retainedの理由を解消し同じlane {args.lane_subcommand}を再実行してください",
                 )
             else:
                 outcome.report_warning(
