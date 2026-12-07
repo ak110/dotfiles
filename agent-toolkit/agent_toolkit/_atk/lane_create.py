@@ -175,6 +175,8 @@ def _free_slot(repo: pathlib.Path, scope: str | None, occupied: dict[str, str], 
         "`atk lane delete --list`で各割当の保持理由を確かめ、"
         "使い終えた割当を`atk lane delete --lane <割当識別子>`で回収してから再実行する。"
         "延期adoptだけが残る最終化済みの割当は、先に延期のWIへ観測担当を記録する"
+        "（選定原本が無ければ`atk lane delete --lane <割当識別子> --handoff-observation <WI>`で記録と回収を1回で行い、"
+        "あれば`pick-wi-check --handoff-observation <WI> --output <選定原本>`の後に回収する）"
     )
 
 

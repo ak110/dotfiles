@@ -97,6 +97,7 @@ def test_every_placement_stays_within_the_computed_limit(
     code, _full, stderr = _create(capsys, monkeypatch, "a", repo, "--lane", _LANE, "--wi", _WI)
     assert code == 2
     assert "上限4の内側に空き番号が無い" in stderr and "atk lane delete --lane" in stderr
+    assert "--handoff-observation <WI>" in stderr and "pick-wi-check --handoff-observation" in stderr
     code, _path, stderr = _create(
         capsys,
         monkeypatch,
