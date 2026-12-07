@@ -25,6 +25,7 @@ lazy from agent_toolkit._agents_server.session_listing import serve_agent_listin
 lazy from agent_toolkit._atk import agents_exit_session as _agents_exit_session  # noqa: E402
 lazy from agent_toolkit._atk import cli_support as _cli_support
 lazy from agent_toolkit._atk import config as _config_cmd  # noqa: E402
+lazy from agent_toolkit._atk import config_local_migration as _config_local_migration
 lazy from agent_toolkit._atk import git_sync as _git_sync
 lazy from agent_toolkit._atk import help_text as _atk_help  # noqa: E402
 lazy from agent_toolkit._atk import info as _info
@@ -355,6 +356,10 @@ _COMMANDS: dict[str, Callable[[_Invocation], int]] = {
 """共通の前処理の後に実行するサブコマンドと実行関数の対応。"""
 
 
+# 設定を読む入口。端末側に残る共通の値を、実行の前に共有設定へ移す。  pyfltr: allow-comment
+_SETTINGS_READERS = frozenset({"config", "wi", "serve"})
+
+
 def main(
     argv: list[str] | None = None,
     *,
@@ -464,6 +469,9 @@ def _main(
     command = _COMMANDS.get(args.command)
     if command is None:
         parser.error(f"未知のトップレベルコマンド: {args.command}")
+    if args.command in _SETTINGS_READERS:
+        resident = args.command == "serve" or getattr(args, "wi_subcommand", None) == "process-loop"
+        _config_local_migration.migrate(suppress_repeats=resident)
     invocation = _Invocation(args=args, home=home if home is not None else storage_locations.process_home(), now=now)
     try:
         exit_code = command(invocation)

@@ -69,6 +69,9 @@ nayuengin氏の紹介が分かりやすい。
 | darryl__yeo | 2026-12-03 | 2語（フロントエンド向けの抜粋） | optimistic UI、progressive disclosure | <https://x.com/darryl__yeo/status/2128337364728901750> |
 | m1keryan | 2026-12-03 | 6項目（既存の設計指針の紹介） | recognition over recall、操作の一貫性、目印の維持 | <https://x.com/m1keryan/status/2128552344182989246> |
 | JaceSpidoodle | 2026-12-06 | 約70語 | ジェスチャーの識別、スクロールアンカー、ファセットナビゲーション、信頼の調整 | <https://x.com/JaceSpidoodle/status/2129396769113112592> |
+| chris_bgp | 2026-12-06 | 約170語（12分類） | elevation scale、z-index scale、neutral ramp、action-led button labels | <https://x.com/chris_bgp/status/2129467125962027048> |
+
+- chris_bgp氏の投稿は、起点の投稿を引用して、画面設計の用語を12分類で並べている。
 
 ### バックエンドと大規模システム
 
@@ -116,6 +119,7 @@ swyx氏の投稿を引用して、エージェントの仕組みを作る時に�
   見つかった投稿の要約記事から、元の投稿をたどった。
 - 見つかった投稿が引用・紹介している用語リストもたどった。
 - 追加で紹介されたJaceSpidoodle氏の投稿は、本文と起点への引用を単一投稿の取得で確認した。
+- chris_bgp氏の投稿は、収集の後（2026-12-07）に画面の規範を見直す改善要求の資料として加えた。
 
 取得できなかった範囲:
 

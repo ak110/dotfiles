@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import json
 import pathlib
 import re
@@ -9,11 +10,33 @@ from agent_toolkit._common import runtime_environment
 
 REFERENCE_PREFIX = "atk-env:"
 MASK = "[REDACTED]"
+OBFUSCATED_PREFIX = "atk-obfuscated-v1:"
+_OBFUSCATION_KEY = b"agent-toolkit-config"
 SETTING_FILES = {
     "claude_credits_env": "claude-credits.env",
     "claude_payg_env": "claude-payg.env",
     "weekly_research_x_env": "x-api.env",
 }
+
+
+def _mix(data: bytes) -> bytes:
+    return bytes(byte ^ _OBFUSCATION_KEY[index % len(_OBFUSCATION_KEY)] for index, byte in enumerate(data))
+
+
+def obfuscate(value: str) -> str:
+    """設定ファイルに書く資格情報の値を、目視で読めない可逆な形にする。暗号としての保護は持たない。  pyfltr: allow-comment"""
+    if not value or value.startswith(OBFUSCATED_PREFIX):
+        return value
+    return OBFUSCATED_PREFIX + base64.urlsafe_b64encode(_mix(value.encode("utf-8"))).decode("ascii")
+
+
+def reveal(value: str) -> str:
+    if not value.startswith(OBFUSCATED_PREFIX):
+        return value
+    try:
+        return _mix(base64.urlsafe_b64decode(value.removeprefix(OBFUSCATED_PREFIX).encode("ascii"))).decode("utf-8")
+    except (ValueError, UnicodeError) as error:
+        raise ValueError("難読化した設定値を復元できない") from error
 
 
 def parse(text: str) -> dict[str, str]:
@@ -76,5 +99,5 @@ def read(source: str) -> dict[str, str]:
         path, key = json.loads(source.removeprefix(REFERENCE_PREFIX))
         if value := runtime_environment.environment().get("AGENT_TOOLKIT_CONFIG_" + key.upper()):
             return parse(value)
-        return parse(json.loads(pathlib.Path(path).read_text(encoding="utf-8")).get(key, ""))
+        return parse(reveal(json.loads(pathlib.Path(path).read_text(encoding="utf-8")).get(key, "")))
     return parse(pathlib.Path(source).read_text(encoding="utf-8"))

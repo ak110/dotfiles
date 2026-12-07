@@ -10,12 +10,16 @@ import pytest
 
 from agent_toolkit._atk import (
     codex_provider_check,
+    config_local_migration,
     config_repositories,
+    config_repositories_cli,
+    config_repository_readers,
     config_settings,
+    config_shared_migration,
 )
 from agent_toolkit._atk import config as config_module
 from agent_toolkit._atk.wi import background_sync, sync
-from agent_toolkit._common import agents_generation_index, state_paths
+from agent_toolkit._common import agents_generation_index, next_action, state_paths
 from agent_toolkit._testing import git_repository as git
 from agent_toolkit._testing.config_support import _isolate_platformdirs, _main
 
@@ -197,13 +201,15 @@ def test_remote_repository_short_name_has_its_own_shared_storage(hosts) -> None:
         {"edit": "deny", "platforms": ["windows"], "process_loop": False},
     ],
 )
-def test_repository_path_recovers_without_a_compatible_acceptor(hosts, values):
+def test_repository_path_recovers_while_a_legacy_reader_is_in_use(hosts, monkeypatch, values):
+    """旧版の読み手が使用中の間も、旧形式の端末登録のパスだけは直せ、共有と登録の形式は変えない。  pyfltr: allow-comment"""
     repo = "example.test/team/proj"
     clone = _clone(hosts.tmp_path, "correct-checkout", "https://example.test/team/proj.git")
     wrong = _clone(hosts.tmp_path, "wrong-checkout", "https://example.test/team/other.git")
     hosts.use("a")
     assert _main(hosts.tmp_path, "config", "repos", "add", repo, "--edit", "allow") == 0
     root = hosts.use("b", compatible_acceptor=False)
+    monkeypatch.setattr(config_repository_readers, "_prepare", lambda: config_repository_readers._ReaderReadiness.LEGACY_IN_USE)
     shared = hosts.notes["b"] / config_settings.SHARED_SETTINGS_FILENAME
     shared_before = shared.read_bytes()
     registered = {**values, "path": str(hosts.tmp_path / "deleted-checkout")}
@@ -278,3 +284,155 @@ def test_shared_values_show_last_fetch_and_sync_failure(hosts, capsys, state):
     assert "共有設定の最終取得: " in capsys.readouterr().err
     assert _main(hosts.tmp_path, "config", "get", "private_notes") == 0
     assert "共有設定の最終取得" not in capsys.readouterr().err
+
+
+def _repos(hosts: _Hosts, capsys: pytest.CaptureFixture[str]) -> tuple[dict, str]:
+    capsys.readouterr()
+    assert _main(hosts.tmp_path, "config", "repos", "list", "--json") == 0
+    captured = capsys.readouterr()
+    return json.loads(captured.out), captured.err
+
+
+def _common(repositories: dict) -> dict:
+    return {
+        repo: {key: value for key, value in item.items() if key not in config_repositories.HOST_ATTRIBUTES}
+        for repo, item in repositories.items()
+    }
+
+
+def test_local_common_values_move_to_shared_on_next_run(hosts, capsys):
+    """端末側だけの共通値は次の実行で共有へ移り、2端末の一覧の共通の値が一致する。  pyfltr: allow-comment"""
+    hosts.use("a")
+    assert _main(hosts.tmp_path, "config", "repos", "add", "example.test/team/kept", "--edit", "allow") == 0
+    hosts.use("b")
+    no_origin = git.init_repository(hosts.tmp_path / "no-origin")
+    kept_clone = str(hosts.tmp_path / "kept-clone")
+    hosts.write_local(
+        "b",
+        {
+            "repositories": json.dumps(
+                {
+                    "example.test/team/kept": {
+                        "edit": "deny",
+                        "platforms": ["windows"],
+                        "path": kept_clone,
+                        "process_loop": True,
+                    },
+                    "example.test/team/added": {"edit": "awi", "process_loop": False},
+                    "example.test/team/removed": {"path": str(hosts.tmp_path / "removed-clone"), "process_loop": False},
+                    str(no_origin): {"edit": "allow", "process_loop": False},
+                }
+            ),
+            "review_model": "claude:sonnet/medium",
+        },
+    )
+    shown_b, err = _repos(hosts, capsys)
+    assert "example.test/team/kept" in err and "共有の値" in err
+    assert "example.test/team/removed" in err and "共有設定で削除済み" in err
+    assert "review_model" not in err
+    local = json.loads(hosts.local("b")["repositories"])
+    assert local["example.test/team/kept"] == {"path": kept_clone, "process_loop": True}
+    assert set(local["example.test/team/added"]) <= set(config_repositories.HOST_ATTRIBUTES)
+    assert "example.test/team/removed" not in local
+    assert local[str(no_origin)]["edit"] == "allow"
+    assert "review_model" not in hosts.local("b")
+    assert config_settings.repository_scopes() == {
+        "example.test/team/kept": "shared",
+        "example.test/team/added": "shared",
+        config_repositories.identifier(str(no_origin))[0]: "no-origin",
+    }
+    assert config_module.settings_snapshot(hosts.tmp_path)["migration_notices"]
+    config_repositories_cli._print_repositories(shown_b, {}, config_local_migration.notices())
+    printed = capsys.readouterr().out
+    assert "\n  共有設定への移行: " in printed and "共有の値" in printed
+    # 移した結果は1回だけ示し、次の実行では繰り返さない。  # pyfltr: allow-comment
+    assert _repos(hosts, capsys)[1] == ""
+
+    hosts.use("a")
+    shown_a, _ = _repos(hosts, capsys)
+    assert _common(shown_a) == {repo: _common(shown_b)[repo] for repo in shown_a}
+    assert set(shown_a) == {"example.test/team/kept", "example.test/team/added"}
+    assert shown_a["example.test/team/kept"]["edit"] == "allow"
+    assert shown_a["example.test/team/added"]["edit"] == "awi"
+    assert config_module.resolve_mutable_setting("review_model") == "claude:sonnet/medium"
+
+
+def test_failed_migration_keeps_local_values_and_runs_with_shared_values(hosts, capsys, monkeypatch):
+    hosts.use("a")
+    assert _main(hosts.tmp_path, "config", "repos", "add", "example.test/team/kept", "--edit", "allow") == 0
+    hosts.use("b")
+    stored = {
+        "repositories": json.dumps(
+            {
+                "example.test/team/kept": {"edit": "deny", "process_loop": False},
+                "example.test/team/pending": {"edit": "awi", "process_loop": False},
+            }
+        )
+    }
+    hosts.write_local("b", stored)
+
+    def unreachable(*_args, **_kwargs):
+        raise next_action.ActionableError("同期先へ届かない", next_action="接続を確かめる")
+
+    update_shared_settings = config_shared_migration.update_shared_settings
+    monkeypatch.setattr(config_shared_migration, "update_shared_settings", unreachable)
+    shown, err = _repos(hosts, capsys)
+    assert "共有設定へ移せなかった: 同期先へ届かない" in err and "10分後以降のatkの実行で再び移す" in err
+    assert hosts.local("b") == stored
+    # 持ち越しの間も、共有に登録がある対象は共有の値で動き、共有に無い対象だけ端末の値で動く。  # pyfltr: allow-comment
+    assert shown["example.test/team/kept"]["edit"] == "allow"
+    assert shown["example.test/team/pending"]["edit"] == "awi"
+    assert config_settings.repository_settings(check_paths=False)["example.test/team/kept"]["edit"] == "allow"
+    assert config_settings.repository_scopes()["example.test/team/pending"] == "pending"
+
+    # 案内のとおり、間隔の内は再び試さず、間隔を過ぎた実行で移す。  # pyfltr: allow-comment
+    monkeypatch.setattr(config_shared_migration, "update_shared_settings", update_shared_settings)
+    _repos(hosts, capsys)
+    assert hosts.local("b") == stored
+    state_file = config_local_migration._state_path()
+    state = json.loads(state_file.read_text(encoding="utf-8"))
+    state_file.write_text(
+        json.dumps({**state, "failed_at": state["failed_at"] - config_local_migration._RETRY_SECONDS}), encoding="utf-8"
+    )
+    _repos(hosts, capsys)
+    assert json.loads(hosts.local("b")["repositories"])["example.test/team/pending"] == {"process_loop": False}
+
+
+def test_hosts_migrating_the_same_repository_keep_one_value(hosts, capsys):
+    """同期前の2端末が同じ登録を移しても、先に共有へ届いた値に決まる。  pyfltr: allow-comment"""
+    repo = "example.test/team/both"
+    for name, edit in (("a", "allow"), ("b", "deny")):
+        hosts.write_local(name, {"repositories": json.dumps({repo: {"edit": edit, "process_loop": False}})})
+    hosts.use("a")
+    assert _repos(hosts, capsys)[0][repo]["edit"] == "allow"
+    hosts.use("b", pull=False)
+    shown, err = _repos(hosts, capsys)
+    assert shown[repo]["edit"] == "allow"
+    assert repo in err and "共有の値" in err
+    assert json.loads(hosts.local("b")["repositories"]) == {repo: {"process_loop": False}}
+
+
+def test_repository_without_notes_remote_is_committed_to_notes(tmp_path, monkeypatch):
+    notes = git.init_repository(tmp_path / "notes", files={".gitkeep": ""})
+    git.commit_all(notes, "initialize")
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    monkeypatch.setattr(config_repository_readers, "_prepare", lambda: config_repository_readers._ReaderReadiness.READY)
+    repo = "example.test/team/offline"
+    assert _main(tmp_path, "config", "repos", "add", repo, "--edit", "allow") == 0
+    shared = config_settings.load_shared_settings(notes / config_settings.SHARED_SETTINGS_FILENAME)
+    assert json.loads(shared["repositories"])[repo]["edit"] == "allow"
+    assert not git.run_git(notes, "status", "--porcelain").stdout.strip()
+    assert set(json.loads(config_settings.load_config().get("repositories", "{}")).get(repo, {})) <= set(
+        config_repositories.HOST_ATTRIBUTES
+    )
+    assert config_settings.repository_scopes() == {repo: "shared"}
+
+
+def test_repository_without_private_notes_stays_on_host(tmp_path, monkeypatch):
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(tmp_path / "missing-notes"))
+    repo = "example.test/team/alone"
+    assert _main(tmp_path, "config", "repos", "add", repo, "--edit", "awi") == 0
+    assert json.loads(config_settings.load_config()["repositories"])[repo]["edit"] == "awi"
+    assert config_settings.repository_scopes() == {repo: "no-shared"}
+    snapshot = config_module.settings_snapshot(tmp_path)
+    assert snapshot["repository_scopes"] == {repo: config_settings.REPOSITORY_SCOPE_LABELS["no-shared"]}
