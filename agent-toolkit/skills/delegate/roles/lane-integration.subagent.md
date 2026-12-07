@@ -52,22 +52,18 @@ writes_worktree: true
 
 ## 出力
 
-`今回変更したエージェント向け文書`は、統合先worktreeで`atk run-script agent-doc-changes -- <統合前HEAD> <統合後のHEAD>`を単独実行して終了コード0で得たJSON配列とする（`マージなし`は空配列）。
+統合の結果は`atk lane report --record <所有登録> --file <報告のJSON>`の`integrated`で報告する（形は`--schema`で確かめる）。
+`integrated_head`は統合後の統合先branchの先端とする。
+`outcome`は、保存した計画ファイル名（入力と同じ順序で重複なし。計画なしで進行中のレーンは空）、adopt・rejectしたWI、adoptを延期したAWIと実装commit（実装差分が無ければ空文字列）、エージェント向け文書とする。
+`outcome.agent_docs`は、統合先worktreeで`atk run-script agent-doc-changes -- <統合前HEAD> <統合後のHEAD>`を単独実行して終了コード0で得たJSON配列とする（`マージなし`は空配列）。
 統合前HEADは所有登録の`.integration.new_base`（mergeしなかった場合は`.integration.verified_base`）とする。
-`累積で変更したエージェント向け文書`は、今回分と前回までの累積（初回は空）の重複の無い和集合とする。
-再統合と交代では前回受理済みの`agent_message_path`から累積欄を取り（旧形式は`変更したエージェント向け文書`欄）、取れなければ委譲元へ求める。
+`outcome.agent_docs_total`は、今回分と前回までの累積（初回は空）の重複の無い和集合とし、再統合と交代では前回受理済みの報告から取り、取れなければ委譲元へ求める。
 
-次の固定形式のみで結果を返す。
+報告を保存したら、最終応答には次の形式だけを返す。
 
 ```text
 統合完了
-統合後のHEAD: <7文字以上の一意な短縮OID>
-保存した計画ファイル: <["計画ファイル名",...]形式のJSON配列。公開の時点で計画なしで進行中のレーンは[]。入力と同じ順序で重複なし>
-adoptしたWI: <ファイル名のASCIIカンマ区切り。無い場合は「なし」>
-rejectしたWI: <ファイル名のASCIIカンマ区切り。無い場合は「なし」>
-adoptを延期したAWIとcommit: <[{"awi":"AWIファイル名","commit":"7文字以上の一意な短縮OIDまたは実装差分が無い場合の空文字列"}]形式のJSON配列。無い場合は[]>
-今回変更したエージェント向け文書: <["リポジトリ相対パス"]形式のJSON配列。無い場合は[]>
-累積で変更したエージェント向け文書: <["リポジトリ相対パス"]形式のJSON配列。無い場合は[]>
+報告: <atk lane reportが返した報告ファイルの絶対パス>
 ```
 
 `agent-toolkit:delegate/references/subagent.md`「返却形式の受け渡し」に従う。

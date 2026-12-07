@@ -10,18 +10,20 @@
   `agent-toolkit:delegate/references/delegation-recovery.md`の交代でレーンの所有と作業場を引き継いだ後任に、同じレビュー済みの入力から`atk lane integrate`で統合させる。
 - 同じ統合先で直列にするのは、統合先HEADの照合とfast-forwardだけとする。
   独立なレーンは他の最終化を待たずに許可する。
-- `統合完了`を返したレーンへは、メインの新しい指示なく変更を足さない。
+- レーン担当の相の区切り（`plan_ready`・`integration_ready`・`integrated`・`blocked`）は`atk lane report`の報告で受け取る。
+  最終応答の`報告:`の行が指す報告の欄で判定する（`agent-toolkit:delegate/roles/exec.subagent.md`「レーンの相の報告」）。
+- `integrated`を報告したレーンへは、メインの新しい指示なく変更を足さない。
 
 ## 統合の許可（オーケストレーター）
 
-`統合準備完了`を受けたら、次が全て成り立つ時に同じthreadへ`統合許可`を送る。
+`integration_ready`の報告を受けたら、次が全て成り立つ時に同じthreadへ`統合許可`を送る。
 欠ければ不足を担当へ返し、条件に依らない配分と統合は続ける。
 
-- 選定の`段階`と`先行レーン`の依存を満たす（先行レーンの`統合完了`を受領済み）。
+- 選定の`段階`と`先行レーン`の依存を満たす（先行レーンの`integrated`を受領済み）。
 - 返却の結論が原要求と証拠の原本に合う（短い試行や比率だけで受理しない）。
 - プロジェクトが準備時の検証を定める場合、その記録が統合入力HEADと現在の統合先の組で成功している。
 - 追随と競合の解消で要求を保てる。
-- `UWI保存状況`が示すUWIを保存し、ファイル名をレーン担当へ返した。
+- 報告の`uwi_drafts`のうち未保存の原稿をUWIとして保存し、ファイル名をレーン担当へ返した。
 
 統合待ちは処理の妨げを解消するWIを先にし、他は古い順に5件までまとめ、そろうのを待たない。
 検証の失敗で原因と特定されたレーンだけを修正へ戻す。
@@ -45,20 +47,19 @@
 
 ## 統合の後（オーケストレーターの検収）
 
-`統合完了`を受けたら、次を原本で確かめてから受理する。
+`integrated`の報告を受けたら、次を原本で確かめてから受理する（所有登録の`finalized`と統合先branchが`integrated_head`を含むことは`atk lane report`が検査済み）。
 成り立たなければ観測値を同じthreadへ返す。
 
-- 返却が「統合の返却契約」の形式どおりで、指示した入力と矛盾しない。
-- 所有登録の`phase`が`finalized`である（`git-integrated`は最終化の途中）。
-- `統合後のHEAD`が所有登録の統合HEADと一致し、統合先branchの祖先である。
-- 保存した計画が`計画ファイル名一覧`と順序まで一致し、作業先から消え、private-notesに保存された。
-- adopt・rejectしたWIがその状態にあり、`終了しない`と延期の項目は元の状態のままである。
-- 延期したAWIのcommitが統合先branchに含まれる。
-- `今回変更したエージェント向け文書`が`atk run-script agent-doc-changes`の結果と一致し、累積が前回受理分との和集合である（報告が空というだけで省略しない）。
+- 報告が指示した入力と矛盾しない。
+- `integrated_head`が所有登録の統合HEADと一致する。
+- `outcome.plans`が`計画ファイル名一覧`と順序まで一致し、作業先から消え、private-notesに保存された。
+- `outcome.adopted`・`outcome.rejected`のWIがその状態にあり、`終了しない`と延期の項目は元の状態のままである。
+- `outcome.deferred`のcommitが統合先branchに含まれる。
+- `outcome.agent_docs`が`atk run-script agent-doc-changes`の結果と一致し、`outcome.agent_docs_total`が前回受理分との和集合である（空というだけで省略しない）。
 
 受理したら、次を行ってから確定する。
 
-- 今回の`agent_message_path`を受領記録に保ち、次の再統合で使う。
+- 今回の報告ファイルの絶対パスを受領記録に保ち、次の再統合で使う。
 - 変更された文書のうち、残る工程で読むものを統合先から読み直す。
 - 担当を再開しないなら、`atk agents wait`で結果を回収してからagents_serverの`stop`で破棄する（`stop`は未回収の結果も捨てる）。
 - レーンの回収は、公開単位の検収と共有資源の条件を満たした区切りで行う。
@@ -103,22 +104,18 @@
 <!-- 生成元: skills/delegate/roles/lane-integration.subagent.md「出力」。手動編集しない。 -->
 ### 統合の返却契約
 
-`今回変更したエージェント向け文書`は、統合先worktreeで`atk run-script agent-doc-changes -- <統合前HEAD> <統合後のHEAD>`を単独実行して終了コード0で得たJSON配列とする（`マージなし`は空配列）。
+統合の結果は`atk lane report --record <所有登録> --file <報告のJSON>`の`integrated`で報告する（形は`--schema`で確かめる）。
+`integrated_head`は統合後の統合先branchの先端とする。
+`outcome`は、保存した計画ファイル名（入力と同じ順序で重複なし。計画なしで進行中のレーンは空）、adopt・rejectしたWI、adoptを延期したAWIと実装commit（実装差分が無ければ空文字列）、エージェント向け文書とする。
+`outcome.agent_docs`は、統合先worktreeで`atk run-script agent-doc-changes -- <統合前HEAD> <統合後のHEAD>`を単独実行して終了コード0で得たJSON配列とする（`マージなし`は空配列）。
 統合前HEADは所有登録の`.integration.new_base`（mergeしなかった場合は`.integration.verified_base`）とする。
-`累積で変更したエージェント向け文書`は、今回分と前回までの累積（初回は空）の重複の無い和集合とする。
-再統合と交代では前回受理済みの`agent_message_path`から累積欄を取り（旧形式は`変更したエージェント向け文書`欄）、取れなければ委譲元へ求める。
+`outcome.agent_docs_total`は、今回分と前回までの累積（初回は空）の重複の無い和集合とし、再統合と交代では前回受理済みの報告から取り、取れなければ委譲元へ求める。
 
-次の固定形式のみで結果を返す。
+報告を保存したら、最終応答には次の形式だけを返す。
 
 ```text
 統合完了
-統合後のHEAD: <7文字以上の一意な短縮OID>
-保存した計画ファイル: <["計画ファイル名",...]形式のJSON配列。公開の時点で計画なしで進行中のレーンは[]。入力と同じ順序で重複なし>
-adoptしたWI: <ファイル名のASCIIカンマ区切り。無い場合は「なし」>
-rejectしたWI: <ファイル名のASCIIカンマ区切り。無い場合は「なし」>
-adoptを延期したAWIとcommit: <[{"awi":"AWIファイル名","commit":"7文字以上の一意な短縮OIDまたは実装差分が無い場合の空文字列"}]形式のJSON配列。無い場合は[]>
-今回変更したエージェント向け文書: <["リポジトリ相対パス"]形式のJSON配列。無い場合は[]>
-累積で変更したエージェント向け文書: <["リポジトリ相対パス"]形式のJSON配列。無い場合は[]>
+報告: <atk lane reportが返した報告ファイルの絶対パス>
 ```
 
 `agent-toolkit:delegate/references/subagent.md`「返却形式の受け渡し」に従う。

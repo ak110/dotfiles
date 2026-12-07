@@ -322,6 +322,11 @@
   margin-block: 0 var(--space-2);
 }
 #process-loop-status dd { margin: 0; overflow-wrap: anywhere; }
+@media (width <= 30rem) {
+  #process-loop-status dl { grid-template-columns: minmax(0, 1fr); row-gap: 0; }
+  #process-loop-status dt { margin-block-start: var(--space-1); color: var(--color-secondary-text); }
+  #process-loop-status dd + dt { margin-block-start: var(--space-2); }
+}
 #process-loop-transcript { padding-block: 0 var(--space-4); }
 #process-loop-stopped { margin-block: 0 var(--space-4); }
 body[data-screen="agents"] {

@@ -28,7 +28,7 @@ description: >
 - 保持・不変性・完全復元を契約や選択肢へ書く時と、過去の契約へ戻すか撤去する時は、同書の「保持・不変性・完全復元の契約」か「復元・巻き戻し型の変更」を読む。
 - 一覧を保存する時と、一覧と付属記録の所在を決める時は、`agent-toolkit:write-plan/references/plan-storage.md`の「名前と保存の契機」を読む。
 - 保存済みの旧形式の計画を読む時と、読み取り互換の実装か検査を変える時は、`agent-toolkit:write-plan/references/plan-legacy-formats.md`を読む。
-- 公開の使い方が変わるかは、process-wiの公開工程の「使い方が変わる変更」で判定する。
+- 公開の使い方が変わるかは、process-wiの公開工程の「公開担当の手順」の手順3で判定する。
 
 ## 処理対象WI一覧を作る条件
 

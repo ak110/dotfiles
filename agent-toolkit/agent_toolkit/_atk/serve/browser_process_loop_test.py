@@ -369,3 +369,47 @@ async def test_status_distinguishes_absence_from_unavailable_input(
         await page.clock.fast_forward(11_000)
         await expect(status).to_contain_text("採用 未確認、統合済み（観測待ち） 未確認、新規 未確認")
         await expect(actions).to_contain_text("残りが減らない：未確認")
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_lane_counts_separate_integration_lanes_and_stack_on_narrow_screens(
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write_orchestrators(tmp_path, monkeypatch, running=True)
+    merges = [f"20261207-120000-00{index}.md" for index in range(2)]
+    lanes = {
+        "lane-1": frozenset(f"20261207-010000-{index:03}.md" for index in range(10)),
+        "lane-2": frozenset(f"20261207-020000-{index:03}.md" for index in range(4)),
+        "lane-3": frozenset({"20261207-030000-000.md"}),
+        "merge": frozenset(merges),
+    }
+    merge_names: frozenset[str] | None = frozenset(merges)
+    start = 1_796_562_000
+    now = start
+    monkeypatch.setattr(process_loop_status, "clock", lambda: now)
+    monkeypatch.setattr(process_loop_status, "_history", lambda *_args, **_kwargs: ({}, {}))
+    monkeypatch.setattr(process_loop_status, "_queue", lambda _ops: [])
+    monkeypatch.setattr(process_loop_status, "_merge_names", lambda _ops: merge_names)
+    monkeypatch.setattr(process_loop_status, "_usage", lambda _now: {"Claude": False, "Codex": False})
+    monkeypatch.setattr(process_loop_status, "_alternatives", lambda _usage, _now: {})
+    monkeypatch.setattr(judgment, "lanes", lambda _owner: frozenset(lanes))
+    monkeypatch.setattr(judgment, "lane_wis", lambda _owner: lanes)
+    expect = playwright.async_api.expect
+    async with _serve(_app(tmp_path), browser) as (_context, page, port):
+        await page.goto(f"http://127.0.0.1:{port}/process-loop")
+        status = page.locator("#process-loop-status")
+        await expect(status).to_contain_text("4本（通常のレーンのWI 10・4・1件、統合レーン 1本）")
+
+        await page.set_viewport_size({"width": 360, "height": 800})
+        label = status.locator("dt", has_text="稼働中のレーン")
+        value = label.locator("xpath=following-sibling::dd[1]")
+        label_box, value_box = await label.bounding_box(), await value.bounding_box()
+        assert label_box is not None and value_box is not None
+        assert value_box["y"] >= label_box["y"] + label_box["height"]
+        assert value_box["width"] >= label_box["width"]
+
+        merge_names = None
+        now = start + 1800
+        await page.set_viewport_size({"width": 1280, "height": 800})
+        await page.reload()
+        await expect(status).to_contain_text("4本（WIの件数は未確認）")

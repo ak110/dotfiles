@@ -1,4 +1,4 @@
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 
 from agent_toolkit._atk.wi import user_comment as _wi_user_comment
 from agent_toolkit._atk.wi import uwi_scan as _wi_uwi_scan
@@ -82,6 +82,15 @@ def merge_branch(kind: str | None, metadata: Mapping[str, object]) -> str | None
 def merge_branch_of_text(kind: str | None, text: str) -> str | None:
     parsed = parse_frontmatter(text)
     return None if parsed is None else merge_branch(kind, parsed[0])
+
+
+def is_integration_lane(names: Collection[str], merge_names: Collection[str]) -> bool:
+    """WIがマージ用AWIだけのレーン（統合レーン）か。
+
+    統合レーンは取り込み先ごとに全件を1レーンへまとめる別の規定で動くため、1レーンの件数の集計から除く。
+    pyfltr: allow-comment
+    """
+    return bool(names) and set(names) <= set(merge_names)
 
 
 def merge_branch_matches(branch: str | None, filter_value: str) -> bool:
