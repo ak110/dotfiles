@@ -1,0 +1,375 @@
+"""レーンの割当・統合・回収の有界の網羅検査。
+
+実際の`atk lane`の作成・統合・回収のコードを2つの主体で並行させ、排他の取得と登録の読み書きを1手順として
+全ての順序を列挙し、`.claude/skills/lane-allocation-interleavings/SKILL.md`の性質を確かめる。 pyfltr: allow-comment
+"""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import dataclasses
+import datetime
+import json
+import os
+import pathlib
+import shutil
+import subprocess
+import threading
+import time
+from collections.abc import Callable, Generator
+from typing import Any
+
+import pytest
+from pytilpack import modelcheck
+
+from agent_toolkit._atk import lane, lane_cleanup, lane_create, lane_integration, lane_records, lane_worktree_cleanup
+from agent_toolkit._atk.wi import lease
+from agent_toolkit._common import state_paths
+from agent_toolkit._testing import git_repository
+
+_X = "20261207-110000-001.md"
+_Y = "20261207-110000-002.md"
+_LANE_X = "lane-20261207-110000-001"
+_LANE_Y = "lane-20261207-110000-002"
+_MUTANT = os.environ.get("AGENT_TOOLKIT_LANE_INTERLEAVINGS_MUTANT", "")
+_EXHAUSTIVE = os.environ.get("AGENT_TOOLKIT_LANE_INTERLEAVINGS", "") == "all"
+
+
+def _actor() -> str:
+    return threading.current_thread().name.removeprefix("modelcheck-")
+
+
+@dataclasses.dataclass(frozen=True)
+class _Scenario:
+    key: str
+    limit: int
+    prepared: tuple[str, ...]
+    leased: bool = False
+
+
+_SCENARIOS = (
+    _Scenario("limit", 1, ()),
+    _Scenario("same-wi", 2, ()),
+    _Scenario("reuse-vs-delete", 2, ("lane",)),
+    _Scenario("handover", 2, ("lane",)),
+    _Scenario("handover-leased", 2, ("lane",), leased=True),
+    _Scenario("integrate-vs-delete", 2, ("lane", "commit")),
+)
+_CONVERSATIONS = {"A": "conversation-a", "B": "conversation-b", "C": "conversation-c"}
+
+
+def _args(*argv: str) -> argparse.Namespace:
+    parser = argparse.ArgumentParser()
+    lane.build_parser(parser)
+    return parser.parse_args(list(argv))
+
+
+def _create_args(repo: pathlib.Path, assignment: str, *wis: str) -> argparse.Namespace:
+    return _args(
+        "create", "--repo", str(repo), "--base-branch", "main", "--lane", assignment, *(f"--wi={name}" for name in wis)
+    )
+
+
+@dataclasses.dataclass
+class _World:
+    repo: pathlib.Path
+    state: pathlib.Path
+    snapshot: pathlib.Path
+    head: str | None = None
+    held: dict[tuple[str, str], str] = dataclasses.field(default_factory=dict)
+    creators: dict[str, str] = dataclasses.field(default_factory=dict)
+    commits: dict[str, str] = dataclasses.field(default_factory=dict)
+
+
+def _instrument(monkeypatch: pytest.MonkeyPatch, world: _World) -> None:
+    """排他の取得、登録の読み書き、作業ツリーとbranchの変更を、検査の1手順として止める。  pyfltr: allow-comment"""
+    real_lane_locked, real_keyed = lane_records.lane_locked, lane_records._keyed_locked
+    real_save, real_list = lane_records.save, lane_records.list_resources
+    real_prove, real_remove = lane_cleanup.lane_retirement.prove, lane_worktree_cleanup.remove_registered_worktree
+
+    @contextlib.contextmanager
+    def hold(key: tuple[str, str], label: str) -> Generator[None]:
+        modelcheck.acquire(key, label=label)
+        world.held[key] = _actor()
+        try:
+            yield
+        finally:
+            world.held.pop(key, None)
+            modelcheck.release(key)
+
+    @contextlib.contextmanager
+    def lane_locked(path: pathlib.Path, *, blocking: bool = True) -> Generator[lane_records.LaneLock]:
+        key = ("lane-lock", path.stem)
+        if not blocking:
+            modelcheck.step(key, write=True, label=f"try-lock:{path.stem}")
+            if key in world.held:
+                raise ValueError(f"{path.stem}の統合が実行中。統合の終了後に同じ操作を再実行する")
+        with hold(key, f"lock:{path.stem}"), real_lane_locked(path, blocking=blocking) as handle:
+            yield handle
+
+    @contextlib.contextmanager
+    def keyed_locked(name: str) -> Generator[None]:
+        kind = "placement" if "placement:" in name else "target"
+        with hold(("keyed", name), f"lock:{kind}"), real_keyed(name):
+            yield
+
+    def save(path: pathlib.Path, record: dict[str, Any]) -> None:
+        if path.parent.parent == lane_records.lanes_root():
+            modelcheck.step(("records",), write=True, label=f"save:{path.stem}")
+        real_save(path, record)
+
+    def list_resources() -> dict[str, Any]:
+        modelcheck.step(("records",), write=False, label="list")
+        return real_list()
+
+    def prove(record: dict[str, Any], repo: pathlib.Path) -> dict[str, str]:
+        modelcheck.step(("lane-branch",), write=False, label="prove")
+        return real_prove(record, repo)
+
+    def remove(repo: pathlib.Path, worktree: pathlib.Path, data: Any) -> None:
+        modelcheck.step(("lane-branch",), write=True, label="remove-worktree")
+        real_remove(repo, worktree, data)
+
+    monkeypatch.setattr(lane_records, "lane_locked", lane_locked)
+    monkeypatch.setattr(lane_records, "_keyed_locked", keyed_locked)
+    monkeypatch.setattr(lane_records, "save", save)
+    monkeypatch.setattr(lane_records, "list_resources", list_resources)
+    monkeypatch.setattr(lane_cleanup.lane_retirement, "prove", prove)
+    monkeypatch.setattr(lane_worktree_cleanup, "remove_registered_worktree", remove)
+
+
+def _leases(monkeypatch: pytest.MonkeyPatch, holders: dict[str, str]) -> None:
+    now = datetime.datetime.now(datetime.UTC)
+
+    def current(_notes: pathlib.Path, names: Any) -> dict[str, lease.Lease]:
+        return {
+            name: lease.Lease("id", lease.host_name(), holders[name], False, False, now, now + lease.TTL)
+            for name in names
+            if name in holders
+        }
+
+    monkeypatch.setattr(lease, "current_leases", current)
+
+
+def _mutate(monkeypatch: pytest.MonkeyPatch, world: _World) -> None:
+    """既知の誤り（持ち主を作った会話のIDで判定する版）を再現する。  pyfltr: allow-comment"""
+    if _MUTANT != "conversation-owner":
+        return
+    real = lane_records.processing_wis
+
+    def processing_wis(record: dict[str, Any]) -> list[str]:
+        creator = world.creators.get(record["lane"])
+        if creator is not None and creator != _CONVERSATIONS.get(_actor(), creator):
+            return [f"所有する会話{creator}の割当"]
+        return real(record)
+
+    monkeypatch.setattr(lane_records, "processing_wis", processing_wis)
+
+
+def _prepare(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, scenario: _Scenario) -> _World:
+    monkeypatch.setattr(lane_records, "lane_limit", lambda *_a, **_k: scenario.limit)
+    _leases(monkeypatch, {_X: _CONVERSATIONS["A"]} if scenario.leased else {})
+    work = tmp_path / "work"
+    repo = git_repository.init_repository(work / "repo", initial_branch="main", commit_message="初期状態")
+    state = state_paths.state_dir()
+    assert state.is_relative_to(tmp_path.parent), "状態の置き場所が試験の一時領域に隔離されていない"
+    world = _World(repo, state, tmp_path / "snapshot")
+    if "lane" in scenario.prepared:
+        created = lane_create.create(_create_args(repo, _LANE_X, _X), frozenset({_CONVERSATIONS["A"]}))
+        world.creators[_LANE_X] = _CONVERSATIONS["A"]
+        if "commit" in scenario.prepared:
+            worktree = pathlib.Path(created["worktree"])
+            (worktree / "feature").write_text("成果\n", encoding="utf-8")
+            world.head = git_repository.commit_all(worktree, "統合する成果")
+    shutil.copytree(work, world.snapshot / "work", symlinks=True)
+    if state.exists():
+        shutil.copytree(state, world.snapshot / "state", symlinks=True)
+    return world
+
+
+def _restore(world: _World) -> None:
+    for live, saved in ((world.repo.parent, world.snapshot / "work"), (world.state, world.snapshot / "state")):
+        shutil.rmtree(live, ignore_errors=True)
+        if saved.exists():
+            shutil.copytree(saved, live, symlinks=True)
+    world.held.clear()
+    world.commits.clear()
+
+
+def _attempt(operation: Callable[[], Any]) -> Any:
+    """CLIが終了2で報告する失敗を、主体の結果として返す。  pyfltr: allow-comment"""
+    try:
+        return operation()
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+        return error
+
+
+def _actors(world: _World, scenario: _Scenario) -> dict[str, Callable[[], Any]]:
+    repo = world.repo
+
+    def create(name: str, assignment: str, *wis: str) -> Callable[[], Any]:
+        def run() -> Any:
+            result = _attempt(
+                lambda: lane_create.create(_create_args(repo, assignment, *wis), frozenset({_CONVERSATIONS[name]}))
+            )
+            if isinstance(result, dict) and not result.get("reused"):
+                world.creators.setdefault(assignment, _CONVERSATIONS[name])
+            return result
+
+        return run
+
+    def delete(name: str) -> Callable[[], Any]:
+        return lambda: _attempt(lambda: lane_cleanup.cleanup(frozenset({_CONVERSATIONS[name]}), lane=_LANE_X))
+
+    def reuse_and_commit() -> Any:
+        result = create("A", _LANE_X, _X)()
+        if not isinstance(result, dict):
+            return result
+        modelcheck.step(("lane-branch",), write=True, label="commit")
+        worktree = pathlib.Path(result["worktree"])
+        if worktree.is_dir():
+            (worktree / "next").write_text("引き継いだ作業\n", encoding="utf-8")
+            world.commits["A"] = git_repository.commit_all(worktree, "引き継いだ作業")
+        return result
+
+    def integrate() -> Any:
+        manifest = world.repo.parent / "integration.json"
+        manifest.write_text(
+            json.dumps({"plans": [], "wis": [{"name": _X, "commands": []}], "verification": []}), encoding="utf-8"
+        )
+        record = lane_records.record_path(lane_records.common(repo), "main", _LANE_X)
+        args = _args(
+            "integrate",
+            "--record",
+            str(record),
+            "--reviewed-head",
+            str(world.head),
+            "--target-worktree",
+            str(repo),
+            "--target-branch",
+            "main",
+            "--manifest",
+            str(manifest),
+        )
+        return _attempt(lambda: lane_integration.integrate(args, frozenset({_CONVERSATIONS["A"]})))
+
+    match scenario.key:
+        case "limit":
+            return {"A": create("A", _LANE_X, _X), "B": create("B", _LANE_Y, _Y)}
+        case "same-wi":
+            return {"A": create("A", _LANE_X, _X), "B": create("B", _LANE_Y, _Y, _X)}
+        case "reuse-vs-delete":
+            return {"A": reuse_and_commit, "B": delete("B")}
+        case "handover" | "handover-leased":
+            return {"B": delete("B"), "C": delete("C")}
+        case "integrate-vs-delete":
+            return {"A": integrate, "B": delete("B")}
+    raise AssertionError(scenario.key)
+
+
+def _label(value: Any) -> str:
+    if not isinstance(value, dict):
+        return "拒否"
+    if "removed" in value:
+        return "回収" if value["removed"] else "保持"
+    if "phase" in value:
+        return f"統合{value['phase']}"
+    return "再利用" if value.get("reused") else "作成"
+
+
+def _records() -> list[dict[str, Any]]:
+    return [entry["record"] for entry in lane_records.list_resources()["records"]]
+
+
+def _reachable(repo: pathlib.Path, oid: str) -> bool:
+    return bool(git_repository.git_output(repo, "for-each-ref", "--contains", oid, "refs/heads"))
+
+
+def _violations(world: _World, scenario: _Scenario, returns: dict[str, Any]) -> list[str]:
+    found = []
+    records = _records()
+    pending = [record["lane"] for record in records if _X in set(record.get("wis", [])) - set(record.get("processed_wis", []))]
+    if len(pending) > 1:
+        found.append(f"性質1: 同じWIを2つの割当が持つ（{pending}）")
+    outside = [record["display_lane"] for record in records if int(record["display_lane"][5:7]) > scenario.limit]
+    if outside:
+        found.append(f"性質2: 上限{scenario.limit}の外の番号へ配置した（{outside}）")
+    if scenario.key in {"limit", "same-wi"} and not any(isinstance(value, dict) for value in returns.values()):
+        found.append("性質2: 空きがあるのにどの作成も成功しない")
+    for name, oid in world.commits.items():
+        if not _reachable(world.repo, oid):
+            found.append(f"性質3: {name}の未統合のcommit {oid[:12]}がどのbranchからも辿れない")
+    if world.head is not None and not _reachable(world.repo, world.head):
+        found.append("性質4: レーンの成果のcommitがどのbranchからも辿れない")
+    integrated = returns.get("A")
+    if (
+        scenario.key == "integrate-vs-delete"
+        and isinstance(integrated, dict)
+        and (integrated.get("phase") != "finalized" or not lane_records.is_ancestor(world.repo, str(world.head), "main"))
+    ):
+        found.append("性質4: 統合が成功したのに統合先が成果を含まない")
+    if scenario.key.startswith("handover"):
+        removed = [name for name, value in returns.items() if isinstance(value, dict) and _LANE_X in value["removed"]]
+        present = any(record["lane"] == _LANE_X for record in records)
+        if scenario.leased and (removed or not present):
+            found.append("性質5: 割当のWIを別の会話が処理中なのに回収した")
+        if not scenario.leased and (len(removed) != 1 or present):
+            found.append(f"性質5: 作った会話の外から使い終えた割当を回収できない（回収した主体{removed}）")
+    return found
+
+
+def _check(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, scenario: _Scenario) -> dict[str, Any]:
+    world = _prepare(tmp_path, monkeypatch, scenario)
+    _mutate(monkeypatch, world)
+    _instrument(monkeypatch, world)
+    explorer = modelcheck.ThreadExplorer(
+        _actors(world, scenario), lambda: _restore(world), step_timeout=60.0, count_equivalent=False
+    )
+    started = time.perf_counter()
+    runs = 0
+    outcomes: dict[str, int] = {}
+    violations: dict[str, str] = {}
+    for result in explorer:
+        if result.equivalent:
+            continue
+        runs += 1
+        assert not result.exceptions, f"{scenario.key}: 主体が例外で終わった: {result.exceptions!r}、順序: {result.schedule}"
+        assert not result.deadlock, f"{scenario.key}: 主体が止まったまま終わった: {result.blocked}"
+        outcome = "、".join(f"{name}={_label(value)}" for name, value in sorted(result.returns.items()))
+        if world.commits:
+            outcome += "、commitあり"
+        outcomes[outcome] = outcomes.get(outcome, 0) + 1
+        for violation in _violations(world, scenario, result.returns):
+            violations.setdefault(violation, " → ".join(f"{step.actor}:{step.label}" for step in result.steps))
+    assert explorer.outcome is modelcheck.Outcome.EXHAUSTIVE
+    return {"runs": runs, "seconds": time.perf_counter() - started, "outcomes": outcomes, "violations": violations}
+
+
+@pytest.mark.usefixtures("leaf_git_commands")
+@pytest.mark.parametrize(
+    "scenario",
+    [
+        pytest.param(
+            scenario,
+            id=scenario.key,
+            marks=pytest.mark.skipif(
+                not _EXHAUSTIVE,
+                reason="実Gitの順序の列挙は重いため通常の試験から外す。実行方法は.claude/skills/lane-allocation-interleavings/SKILL.md",
+            ),
+        )
+        for scenario in _SCENARIOS
+    ],
+)
+def test_every_interleaving_keeps_lane_allocation_contract(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, scenario: _Scenario
+) -> None:
+    report = _check(tmp_path, monkeypatch, scenario)
+    summary = (
+        f"{scenario.key}: 順序{report['runs']}通り、{report['seconds']:.1f}秒、"
+        f"結果{dict(sorted(report['outcomes'].items()))}、違反: {sorted(report['violations']) or 'なし'}"
+    )
+    print(summary)
+    for violation, schedule in sorted(report["violations"].items()):
+        print(f"  {violation}: {schedule}")
+    assert not report["violations"], summary
