@@ -1,5 +1,5 @@
 ---
-verified-digest: be4b4efa9a6da973d956d4644ab17ab24ebfc933db9861795e3585bffbe0d3b4
+verified-digest: 9f23b61f0cc2a3a167e1f05aecc57e21b11cdf603e140c0a0256d864a04a0264
 name: git-sync-interleavings
 user-invocable: false
 description: >
@@ -231,3 +231,7 @@ Wの起動1回の内側にある再試行は、製品コードの上限を使う
   順序の数は403・17・395・199・38・587通りで、前回と同じだった。
   補助試験と関連試験274件も成功した。
   有界検査の範囲に、拒否の時点でremoteが手元のHEADを既に持つ状態を加えた（`.claude/skills/git-sync-interleavings/references/push-retry-bounded.md`）。
+- 2026年12月7日に、`background_sync.schedule`の待つ指定（`wait_for_worker`）で、稼働中のworkerがあっても終了をロックで待ってから同期のworkerを実行する形へ改めた（WI 20261207-173625-001）。
+  検査のWは`background_sync.run`を既定の引数で呼ぶため、検査が実行するコードは変わらないが、全6シナリオを再検証した（Linux、Git 2.47.3、405ab357c2）。
+  6件成功・既知の反例1件（98通り）の想定どおりの失敗で、順序の数は403・17・395・199・38・587通りと前回と同じだった（2024秒）。
+  待つ指定が稼働中のworkerの後に同期することは、`background_sync_test.py`の単体試験で確かめる。
