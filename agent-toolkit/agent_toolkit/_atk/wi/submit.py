@@ -27,6 +27,7 @@ from agent_toolkit._atk.wi import (
     layout,
     submit_progress,
     submit_recovery,
+    submit_request_files,
     submit_startup,
     submit_wait,
     sync,
@@ -639,9 +640,17 @@ def _execute(run_id: str) -> int:
     located = worktree or (
         f"未解決（`atk config repos set {run['target_repo']} --path <PATH>`で登録するか、対象の作業ツリーから投入し直す）"
     )
+    conversation = run.get("resume_mode") == "conversation"
+    startup = ""
+    if not conversation:
+        requests, contract = submit_request_files.write(path.parent, run, worktree or run["target_repo"])
+        startup = f"add-wi担当の要求ファイル: {requests}。全体作業契約: {contract}。"
     args = argparse.Namespace(
         skill=SKILL,
-        args=f"独立WI受付: {path}。対象の作業ツリー: {located}。手順書: {root / _PLAYBOOK}。「投入セッション契約」を適用する。",
+        args=(
+            f"独立WI受付: {path}。対象の作業ツリー: {located}。{startup}"
+            f"手順書: {root / _PLAYBOOK}。「投入セッション契約」を適用する。"
+        ),
         launch=_LAUNCH,
         target_repo=run["target_repo"],
         work_dir=None,
@@ -651,7 +660,7 @@ def _execute(run_id: str) -> int:
         lock_timeout=WAIT_SECONDS,
         log_path=None,
     )
-    if run.get("resume_mode") == "conversation":
+    if conversation:
         args = argparse.Namespace(
             skill=None,
             args=None,

@@ -63,6 +63,14 @@ def _launch_text(run_id: str, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib
     return captured["args"]
 
 
+def _destination(launch: str) -> str:
+    requests = re.search(r"add-wi担当の要求ファイル: (.*?)。", launch)
+    assert requests is not None and re.search(r"全体作業契約: (.*?)。", launch) is not None
+    destination = re.search(r"^投入先: (.*)$", pathlib.Path(requests.group(1)).read_text(encoding="utf-8"), re.MULTILINE)
+    assert destination is not None
+    return destination.group(1)
+
+
 def test_cwd_main_worktree_reaches_receipt_run_and_launch_input(
     state: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -83,6 +91,7 @@ def test_cwd_main_worktree_reaches_receipt_run_and_launch_input(
     received = re.search(r"独立WI受付: (.*?)。", launch)
     assert received is not None and received.group(1).endswith("run.json")
     assert f"対象の作業ツリー: {main}。" in launch
+    assert _destination(launch) == str(main)
 
 
 def test_registered_path_wins_over_cwd(state: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -112,7 +121,9 @@ def test_unresolved_target_is_accepted_with_warning_and_launch_says_unresolved(
     err = capsys.readouterr().err
     assert "github.com/example/productのローカル作業ツリーを解決できない" in err
     assert "atk config repos set github.com/example/product --path <PATH>" in err
-    assert "対象の作業ツリー: 未解決（" in _launch_text(observed["run"]["run_id"], monkeypatch, state)
+    launch = _launch_text(observed["run"]["run_id"], monkeypatch, state)
+    assert "対象の作業ツリー: 未解決（" in launch
+    assert _destination(launch) == "github.com/example/product"
 
 
 def test_merged_run_uses_resolved_value_and_resend_keeps_saved_value(
