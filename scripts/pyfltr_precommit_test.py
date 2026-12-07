@@ -181,40 +181,60 @@ def test_integration_keeps_marker_deselected_tests_out_of_pytest_only(
     assert targets(tests) == {"mixed_test.py", "empty_test.py"}
 
 
+@pytest.mark.parametrize("invariant", ["selected", "deselected"])
 def test_integration_runs_always_target_tests_even_when_unchanged(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, invariant: str
 ) -> None:
     repo = _repository(tmp_path)
-    (repo / "pyproject.toml").write_text('[tool.pyfltr]\npytest-always-targets = ["*_invariant_test.py"]\n', encoding="utf-8")
+    (repo / "pyproject.toml").write_text(
+        '[tool.pyfltr]\npytest-always-targets = ["*_invariant_test.py"]\n\n'
+        '[tool.pytest.ini_options]\naddopts = ["-m", "not browser"]\nmarkers = ["browser: 実ブラウザー"]\n',
+        encoding="utf-8",
+    )
     (repo / "checks").mkdir()
-    (repo / "checks" / "scan_invariant_test.py").write_text("def test_scan():\n    pass\n", encoding="utf-8")
+    mark = "import pytest\n\n\n@pytest.mark.browser\n" if invariant == "deselected" else ""
+    (repo / "checks" / "scan_invariant_test.py").write_text(f"{mark}def test_scan():\n    pass\n", encoding="utf-8")
     commit_all(repo, "init")
     base = run_git(repo, "rev-parse", "HEAD").stdout.strip()
     (repo / "src" / "a.py").write_text("x = 2\n", encoding="utf-8")
+    (repo / "src" / "a_test.py").write_text("from src import a\n\n\ndef test_a():\n    pass\n", encoding="utf-8")
     commit_all(repo, "change")
     monkeypatch.chdir(repo)
     launched = _record_pyfltr(monkeypatch)
 
     assert pyfltr_precommit.main(["--integration", base]) == 0
 
+    changed = [str(repo / "src" / "a.py"), str(repo / "src" / "a_test.py")]
+    if invariant == "selected":
+        # 常時対象の試験が選ばれれば、常時対象の追加をpyfltrに任せてlintとpytestを1回で起動する。  pyfltr: allow-comment
+        [argv] = launched
+        assert "pytest" not in argv[3].split(",")
+        assert "--no-always-targets" not in argv
+        assert [path for path in argv if path.startswith(str(repo))] == changed
+        return
     lint, tests = launched
+    assert "--no-always-targets" in lint and "--no-always-targets" in tests
     assert "pytest" in lint[3].split(",")
-    assert [path for path in lint if path.startswith(str(repo))] == [str(repo / "src" / "a.py")]
+    assert [path for path in lint if path.startswith(str(repo))] == changed
     assert set(tests[3].split(",")) == {name for name in load_config(config_dir=repo).commands if name != "pytest"}
-    assert [path for path in tests if path.startswith(str(repo))] == [str(repo / "checks" / "scan_invariant_test.py")]
+    assert [path for path in tests if path.startswith(str(repo))] == [str(repo / "src" / "a_test.py")]
 
 
 @pytest.mark.parametrize("configured", [None, "10"])
-@pytest.mark.parametrize("layout", ["together", "separate"])
+@pytest.mark.parametrize("layout", ["together", "always", "separate"])
 def test_integration_gives_pytest_the_integration_timeout_unless_configured(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, configured: str | None, layout: str
 ) -> None:
     repo = _repository(tmp_path)
-    if layout == "separate":
+    if layout != "together":
+        # separateは常時対象の試験がマーカー除外で外れ、lintとpytestを分けて起動する。  pyfltr: allow-comment
         (repo / "pyproject.toml").write_text(
-            '[tool.pyfltr]\npytest-always-targets = ["*_invariant_test.py"]\n', encoding="utf-8"
+            '[tool.pyfltr]\npytest-always-targets = ["*_invariant_test.py"]\n\n'
+            '[tool.pytest.ini_options]\naddopts = ["-m", "not browser"]\nmarkers = ["browser: 実ブラウザー"]\n',
+            encoding="utf-8",
         )
-        (repo / "scan_invariant_test.py").write_text("def test_scan():\n    pass\n", encoding="utf-8")
+        mark = "import pytest\n\n\n@pytest.mark.browser\n" if layout == "separate" else ""
+        (repo / "scan_invariant_test.py").write_text(f"{mark}def test_scan():\n    pass\n", encoding="utf-8")
         commit_all(repo, "init")
     base = run_git(repo, "rev-parse", "HEAD").stdout.strip()
     (repo / "src" / "a.py").write_text("x = 2\n", encoding="utf-8")
