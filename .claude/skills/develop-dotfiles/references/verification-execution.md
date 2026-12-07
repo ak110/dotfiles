@@ -101,7 +101,8 @@ exit "$rc"
    失敗を確定したら直して同じ形で実行し直す。
    `develop`・`master`・`main`以外のブランチ（レーンと内部群の作業ブランチ）では`--no-always-targets`を付け、変更ファイルと、変更が壊しうると分かっている試験（`.claude/skills/develop-dotfiles/references/verification.md`「変更範囲の検証の値」）を実行する（pyfltr 3.31.0以降）。
    網羅は統合時と`develop`のCIが持つ。
-   危険な変更を統合前にCI全体で確かめたい時は、レーンの作業ツリーで`uv run --frozen python scripts/ci_candidate.py`を実行してよい（同じcommitを`develop`へpushした時は、その成功runが再利用される）。
+   統合前に候補のCI全体を待つかは、`scripts/ci_candidate.py --required-only`で判定する（`.claude/skills/develop-dotfiles/references/verification-publishing.md`「統合の最終検証」の手順2）。
+   条件に当たらない変更でもCI全体を確かめたい時は、`--required-only`を付けずに`uv run --frozen python scripts/ci_candidate.py`を実行してよい（同じcommitを`develop`へpushした時は、その成功runが再利用される）。
    検証がプロジェクトのmiseツールを使う場合は、`uv run --frozen python scripts/prepare_verification_tools.py --tool <miseの設定名> <実行名> -- <検証コマンド>`で不足したツールだけを導入してから起動する。
 5. 失敗の確かめ直しには次の形を使う。
    - 失敗したテストだけは`--only-failed --from-run <初回のrun_id>`で実行する。

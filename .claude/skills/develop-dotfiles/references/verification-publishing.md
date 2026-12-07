@@ -23,8 +23,13 @@
 
 1. 統合する担当は、統合先の最新内容へ追随した候補をcommitし、`agent-toolkit:process-wi/references/integration.md`に従って`atk lane integrate`を実行する。
    manifestの`verification`にはレーンの変更範囲の検証を渡す。
-2. 危険な変更を統合前にCI全体で確かめたい時に限り、レーンの作業ツリーで`uv run --frozen python scripts/ci_candidate.py`を実行してよい。
-   任意の道具であり、統合の既定の判定にはしない（使い方は`--help`）。
+   統合許可を求める前に、同じmanifestと候補のHEADで`atk lane integrate --check-only`を実行し、出力の`project_verification`にある上の統合時の検証を候補の作業ツリーで実行して、成功を報告へ含める。
+   `verification-sync`のように統合時の検証だけが行う検査の失敗を、統合許可の後に直すと再レビューと再許可が要るためである。
+2. 統合準備完了の前に、レーンの作業ツリーで`uv run --frozen python scripts/ci_candidate.py --required-only <統合先の完全OID>`を実行する。
+   統合先からの変更が、200件以上、`.github/`か`scripts/ci_*.py`、性能検査の基盤、Windowsだけで動く経路のいずれかに当たれば候補のCI全体（約11分）を待ち、失敗したら同じレーンで直してから報告する。
+   当たらなければpushせずに終了0で返るので、候補のCIを待たない。
+   待つ間に統合先が進んで候補へmergeし直したら、新しいHEADで同じコマンドを再実行する（CIの成功を再利用できるのは同じcommitだけである）。
+   条件は統合時の検証が実行しない検査（Windowsの試験、ワークフローの形の試験、性能の基点比較）に当たりやすい変更で、根拠は`docs/development/design-release-verification.md`にある。
 
 ## 公開前の検証
 
