@@ -84,7 +84,9 @@
 <!-- 生成元: skills/delegate/roles/exec.subagent.md「出力」。手動編集しない。 -->
 ## レーン担当の返却契約
 
-`所有登録`を持たない担当（`実装担当`、`レビュー修正担当`、`CI修正担当`）は、全てのcommitと変更範囲の検証を終えたら次の形式で返し、レーン担当は自分の実行レビューの入力に使う。
+`実装担当`と`CI修正担当`は、全てのcommitと変更範囲の検証を終えたら次の形式だけを返す。
+`レビュー修正担当`は、`所有登録`の有無によらず`agent-toolkit:exec-review/references/review-fix.md`「完了報告」の形式だけを返す。
+`レーン担当`は、相の区切りを`agent-toolkit:delegate/roles/exec.subagent.md`「レーンの相の報告」で報告し、次の形式は自分の実行レビューの入力に使う。
 共通の返却契約は`agent-toolkit:delegate/references/subagent.md`「返却形式の受け渡し」に従う。
 
 ```text
@@ -96,8 +98,6 @@
 
 `同種の既存画面:`は、画面差分があるか画面の仕様を変えた時に必須で、既存機能の仕様変更では全画面・共通部品の全呼び出し元への適用の有無と未適用の理由を含める。
 それ以外は省略でき、行が無ければ非該当とする。
-レーンの相の返却は`agent-toolkit:delegate/roles/exec.subagent.md`「レーンの相の報告」に従う。
-
 終了の結果では、担当モデル、起動候補、物理記録から観測した`engine`、`model`、`effort`を分け、観測できなかった値は未確認とする。
 <!-- return-contract:exec:end -->
 

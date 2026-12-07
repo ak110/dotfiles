@@ -59,7 +59,7 @@ writes_worktree: true
 統合前HEADは所有登録の`.integration.new_base`（mergeしなかった場合は`.integration.verified_base`）とする。
 `outcome.agent_docs_total`は、今回分と前回までの累積（初回は空）の重複の無い和集合とし、再統合と交代では前回受理済みの報告から取り、取れなければ委譲元へ求める。
 
-報告を保存したら、次の2行だけを最終応答として返す。
+報告を保存したら、最終応答には次の形式だけを返す。
 
 ```text
 統合完了
