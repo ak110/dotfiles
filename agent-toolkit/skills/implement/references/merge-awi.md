@@ -32,6 +32,9 @@
    - 分岐からのmergeとなった場合は、変更箇所と関連する利用側を検証する。
    - 競合または全体検証の失敗が起きた場合は、取り込む側（手動ではメイン、process-loopではレーン担当）が解消・再検証・実行レビューを進める（手動で解消の規模が大きい場合は通常レーンへ切り替えてよい）。
      直して候補を更新したら、修正前の結果を流用せず修正後のHEADを検証し直す。
+   - 競合を解消したmerge commitと是正commitの実行レビューは、`exec-review`の役割へ`レビュー基準: WI`、`WI記録: 記録なし`、`開始時のHEAD`（統合先の先端）、`対象HEAD`（統合候補のHEAD）と`review_contract`を渡して起動する。
+     `review_contract`には、競合の解消・是正commit・候補から外した項目の混入なしの条項（出典は取り込むAWIのファイル名）と、取り込むブランチのcommitを判定対象外とする宣言を書く。
+     各AWIの完成条件は実装時の実行レビューで判定済みのため、条件表は求めない。
 5. 終了と公開後の後始末をする。
    - `atk wi adopt <WIファイル名> --commit <統合後の対象OID> --target-repo=<主作業ツリー>`でAWIを終了し、取り込んだcommitを他の処理対象WIと同じ通常の公開工程（push、CIの検収、必要なリリース）へ合流させる。
      不具合単位を持つAWIは、本文に記録済みの結果を`agent-toolkit:verify-changes/references/defect-units.md`の手順3で確かめ、手順4のとおり`--note-file`の採用メモで渡す。
@@ -49,7 +52,12 @@ process-loopのレーン:
   手順2の入力確認はブランチごとに行い、正式な検証（手順4）は統合候補のHEADに対して行う。
   このmergeはレーンのブランチだけを変え、統合先は変えない。
 - 計画の報告を省き、候補の先端を`head`として`atk lane report`の`integration_ready`で報告する。
-  `review`にはAWIに記録された実行レビューの結果（分岐からのmergeで競合を解消した時は、その差分の実行レビューも）、`verification`には各ブランチの`verify-merge`の結果と手順4の検証を書く。
-- 統合先への適用は、オーケストレーターの`統合許可`に添えた承認HEADを`atk lane integrate`の`--reviewed-head`に渡して行うだけで、統合候補に含めた全てのWIをmanifestの`wis`へ載せ、それぞれの終了コマンドに`atk wi adopt`を置く。
+  `review`にはAWIに記録された実行レビューの結果（分岐からのmergeで競合を解消した時は、手順4の`WI記録: 記録なし`の実行レビューの`verdict`、返却の原本の所在、対象HEAD）、`verification`には各ブランチの`verify-merge`の結果と手順4の検証を書く。
+- 報告の前に、統合時に`atk lane integrate`が行う確認を同じ判定で済ませる。
+  統合候補に含めた全てのWIを`wis`へ載せ、それぞれの終了コマンドに`atk wi adopt`を置いたmanifestを用意し、承認を求めるHEADを`--reviewed-head`に渡して`atk lane integrate --check-only`を実行する。
+  不合格なら直してから再実行する（採用するWIの`WI:` trailerの欠けは追加のcommitで補う）。
+  合格の出力の`project_verification`にあるリポジトリの統合時の検証を、そのHEADの作業ツリーで実行して成功を確かめる。
+  両方の結果を`verification`に含める。
+- 統合先への適用は、オーケストレーターの`統合許可`に添えた承認HEADを`atk lane integrate`の`--reviewed-head`に渡して行うだけで、報告の前に検査したmanifestを使う。
   統合先では手作業のmergeとpushをしない（`agent-toolkit:delegate/roles/exec.subagent.md`「process-loopのオーケストレーターが起動したレーン」）。
 - push、CIの検収、リモート作業ブランチの削除は、手順5のとおり公開担当が行う。

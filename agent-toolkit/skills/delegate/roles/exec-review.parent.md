@@ -33,6 +33,8 @@
 <!-- input-contract:exec-review:end -->
 
 値の決め方はexec-reviewの「起動」にあり、`subagent_md_path`には`exec-review`を渡す。
+マージ用AWIの統合で競合の解消と是正commitだけを判定する時は、`レビュー基準: WI`、`WI記録: 記録なし`、`review_contract`の条項を渡す。
+`開始時のHEAD`は統合先の先端、`対象HEAD`は候補とし、取り込む各AWIの条件表は求めない（`agent-toolkit:implement/references/merge-awi.md`の手順4）。
 `評価用WI原本`は、レビュー評価で過去の要求を固定する時だけ、WI名から保存本文の絶対パスへのJSON辞書の絶対パスで渡す。
 評価では全工程で同じ原本を使い、一覧の不足・読み取り不能は最新キューで補わずに失敗させる。
 
