@@ -55,6 +55,34 @@ def _unchanged(repo: pathlib.Path, record: dict[str, Any], before: tuple[str, st
         pytest.param(
             [{"name": _WI, "commands": [["atk", "wi", "adopt", _WI]]}], False, "WI: trailerが無い", id="missing-trailer"
         ),
+        *(
+            pytest.param(
+                [{"name": _WI, "commands": [argv]}],
+                True,
+                f"{_WI}の`atk wi {argv[argv.index('wi') + 1]}`が引数の誤りで拒否される: {reason}",
+                id=case,
+            )
+            for case, argv, reason in [
+                ("no-target", ["atk", "wi", "adopt"], "対象のFILENAME、または--allを指定してください。"),
+                ("yes-without-all", ["atk", "wi", "reject", _WI, "--yes"], "--yesは--allとともに指定してください。"),
+                (
+                    "skip-pull-without-all",
+                    ["python", "-m", "agent_toolkit.atk", "wi", "adopt", _WI, "--skip-pull"],
+                    "--skip-pullは--allとともに指定してください。",
+                ),
+                (
+                    "filter-without-all",
+                    ["atk", "wi", "reject", _WI, "--type", "awi"],
+                    "--type・--status・--answered・--sourceは--allとともに指定してください。",
+                ),
+                ("unknown-option", ["atk", "wi", "adopt", _WI, "--bogus"], "解釈できない引数: --bogus"),
+                (
+                    "invalid-choice",
+                    ["atk", "wi", "adopt", _WI, "--effect-check", "zzz"],
+                    "argument --effect-check: invalid choice: 'zzz'",
+                ),
+            ]
+        ),
     ],
 )
 def test_check_only_rejects_like_integrate_without_changing_state(
@@ -109,6 +137,35 @@ def test_check_only_passes_and_integrate_accepts_same_input(
     monkeypatch.setattr(lane_integration_input, "project_verification", lambda *_: [])
     rc, result, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head))
     assert rc == 0 and result["phase"] == "finalized", stderr
+
+
+def test_check_only_and_integrate_accept_transition_with_finalization_references(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, record, worktree, manifest = _prepare(tmp_path, monkeypatch, capsys)
+    note = tmp_path / "note.md"
+    note.write_text("統合 {{integrated_head_short}}、{{completed_at}}、{{lane_seconds}}秒\n", encoding="utf-8")
+    adopt = ["atk", "wi", "adopt", _WI, "--commit", "{{integrated_head_short}}", f"--note-file={{{{expand-file:{note}}}}}"]
+    _write_wis(manifest, [{"name": _WI, "commands": [adopt]}])
+    head = _commit(worktree, f"実装\n\nWI: {_WI}")
+
+    rc, result, stderr = _check(capsys, record, repo, manifest, head)
+
+    assert rc == 0 and result["passed"], stderr
+    run = lane_integration_input.integration_command
+    finalized: list[list[str]] = []
+
+    def finalization(*args: Any, **kwargs: Any) -> None:
+        if args[2].startswith("wis:"):
+            finalized.append(args[3])
+            return
+        run(*args, **kwargs)
+
+    monkeypatch.setattr(lane_integration_input, "integration_command", finalization)
+    monkeypatch.setattr(lane_integration_input, "project_verification", lambda *_: [])
+    rc, result, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head))
+    assert rc == 0 and result["phase"] == "finalized", stderr
+    assert finalized and not any("{{" in value for value in finalized[0])
 
 
 def test_check_only_reports_target_not_contained(

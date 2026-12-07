@@ -1,5 +1,7 @@
 import argparse
+import contextlib
 import datetime
+import io
 import pathlib
 import subprocess
 import sys
@@ -105,6 +107,26 @@ def _validate_bulk_transition_args(args: argparse.Namespace) -> None:
     non_all_filters = args.type != ["all"] or args.status != ["active"] or args.answered != ["all"] or args.source is not None
     if non_all_filters:
         args.subparser.error("--type・--status・--answered・--sourceは--allとともに指定してください。")
+
+
+def transition_argument_problem(subcommand: str, arguments: list[str]) -> str | None:
+    """対象リポジトリの解決と--note-fileの読み込みは実行時に決まるため判定に含めない。  pyfltr: allow-comment"""
+    parser = argparse.ArgumentParser(prog="atk wi", add_help=False)
+    build_parser(parser)
+    errors = io.StringIO()
+    try:
+        with contextlib.redirect_stderr(errors):
+            args = parser.parse_args([subcommand, *arguments])
+            args.command = "wi"
+            _normalize_repeatable_wi_filters(args)
+            _normalize_source_filter(args)
+            if args.all and args.target_repo is None:
+                args.target_repo = "（実行時に作業ディレクトリから解決する）"
+            _validate_bulk_transition_args(args)
+    except SystemExit:
+        reason = errors.getvalue().strip()
+        return reason.split(": error: ", 1)[1] if ": error: " in reason else reason
+    return None
 
 
 def _resolve_wi_target_repo(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
