@@ -35,6 +35,7 @@ from agent_toolkit._review.review_table_format import (
     _TRACK_READ_VALUES,
     _TRANSFER_TARGET_RE,
     ACCEPTANCE_RESULT_LABEL,
+    CAUSE_AXES_LABEL,
     COLUMNS,
     DECISION_MAKER_VALUES,
     LEGACY_RESPONSE_LABELS,
@@ -59,6 +60,7 @@ from agent_toolkit._review.review_table_format import (
     _validate_rows,
     bind_recheck,
     carried_issue,
+    classification,
     decision_content,
     display_row,
     issue_content,
@@ -385,6 +387,8 @@ def respond(
         row = rows[matches[0]]
         if replacement and requires_acceptance_result(row):
             _require_labels(replacement, RESPONSE_LABELS, "--response-file")
+            if classification(issue_content(row)) == REREGISTERED_CLASSIFICATION:
+                _require_labels(replacement, (CAUSE_AXES_LABEL,), "--response-file")
         position = matches[0] + 1
         decision = decision_content(row)
         column = 5 if replacement else 6

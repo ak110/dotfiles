@@ -44,7 +44,8 @@ def _copy_distribution_sources(root: Path) -> None:
         destination = root / relative
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(origin, destination)
-    for command in (["git", "init", "-q"], ["git", "add", "-A"]):
+    # 複製先はWindowsでtmp_pathの深さとfixtureの相対パスを合わせて260文字を超えるため、長いパスを許す。  pyfltr: allow-comment
+    for command in (["git", "init", "-q"], ["git", "config", "core.longpaths", "true"], ["git", "add", "-A"]):
         subprocess.run(command, cwd=root, capture_output=True, check=True)  # noqa: S603
 
 

@@ -8,3 +8,4 @@
 | commitの変更ファイル | `git show --name-only --format= <commit>` |
 | 判定対象commitの対応（`=` は同一） | `git range-diff <開始時のHEAD>..<R> <基点>..<H>` |
 | レビューHEAD以降の変更ファイル | `git diff --name-only <R> <H>` |
+| 統合先を取り込んだmerge commitの解消内容（空なら自動のmerge） | `git show --remerge-diff --format= <merge commit>` |

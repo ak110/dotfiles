@@ -3,10 +3,8 @@ import errno
 import json
 import os
 import pathlib
-import shlex
 import subprocess
 import sys
-import time
 from types import SimpleNamespace
 
 import psutil
@@ -14,66 +12,26 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk import lane_activity, managed_temp, trial_worktree
-from agent_toolkit._atk.managed_temp import paths, resources, sweep, sweep_lock, trial_registry
+from agent_toolkit._atk.managed_temp import paths, resources, sweep, trial_registry
 from agent_toolkit._common import commit_hook_environment, plugin_environment, process_identity
 from agent_toolkit._git import worktrees
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.git_repository import leaf_git_commands  # noqa: F401  # pylint: disable=unused-import
+from agent_toolkit._testing.trial_worktree_support import CLAUDE_BASH_HEAD as _CLAUDE_BASH_HEAD
+from agent_toolkit._testing.trial_worktree_support import assert_removed as _assert_removed
+from agent_toolkit._testing.trial_worktree_support import claude_bash_body as _claude_bash_body
+from agent_toolkit._testing.trial_worktree_support import one_retry as _one_retry
+from agent_toolkit._testing.trial_worktree_support import repo_fixture as repo_fixture
+from agent_toolkit._testing.trial_worktree_support import retry as _retry
+from agent_toolkit._testing.trial_worktree_support import scan_processes_fixture as scan_processes_fixture
+from agent_toolkit._testing.trial_worktree_support import target as _target
+from agent_toolkit._testing.trial_worktree_support import wait_gone as _wait_gone
 
 pytestmark = [pytest.mark.windows, pytest.mark.usefixtures("leaf_git_commands")]
 
 
 class _Interrupted(Exception):
     pass
-
-
-@pytest.fixture(autouse=True, name="scan_processes")
-def _scan_processes(monkeypatch: pytest.MonkeyPatch):
-    original = lane_activity._external_process_paths  # pylint: disable=protected-access
-    monkeypatch.setattr(lane_activity, "_external_process_paths", lambda **_kwargs: iter(()))
-    return original
-
-
-@pytest.fixture(name="repo")
-def _repo(tmp_path: pathlib.Path) -> pathlib.Path:
-    return git_repository.init_repository(
-        tmp_path / "repo",
-        initial_branch="main",
-        files={"tracked.txt": "initial\n", ".gitignore": "*.ignored\n"},
-        commit_message="initial",
-    )
-
-
-def _target(name: str = "trial") -> pathlib.Path:
-    return paths.temp_root() / name
-
-
-def _retry() -> list[trial_worktree.Result]:
-    root, state = paths.temp_root(), paths.state_root()
-    with sweep_lock.sweep_access(root, state) as acquired:
-        assert acquired
-        return trial_worktree.retry_locked(state)
-
-
-def _one_retry() -> trial_worktree.Result:
-    results = _retry()
-    assert len(results) == 1
-    return results[0]
-
-
-def _assert_removed(repo: pathlib.Path, trial: trial_registry.Trial) -> None:
-    assert not os.path.lexists(trial.path)
-    assert all(entry.path != trial.path for entry in worktrees.list_worktrees(repo))
-    if trial.ref:
-        assert git_repository.run_git(repo, "show-ref", "--verify", "--quiet", trial.ref, check=False).returncode == 1
-
-
-def _wait_gone(owner: process_identity.ProcessIdentity) -> None:
-    # Windowsでは待機の完了後も、終了処理中のプロセスを短時間生存と判定することがある。  # pyfltr: allow-comment
-    deadline = time.monotonic() + 30
-    while owner.exists():
-        assert time.monotonic() < deadline, f"所有プロセスが終了しない: {owner}"
-        time.sleep(0.05)
 
 
 def _interrupt_after(monkeypatch: pytest.MonkeyPatch, verb: str) -> None:
@@ -531,31 +489,6 @@ def test_trial_recovery_distinguishes_overlong_shell_text_and_trial_directory(
         assert trial.path.is_dir()
         assert trial.ref is not None
         assert git_repository.git_output(repo, "rev-parse", trial.ref)
-
-
-# Claude Code 2.1.337のBashツールの本文の前置き（2026-12-07、euryale）。パスは試験用。  # pyfltr: allow-comment
-_CLAUDE_BASH_HEAD = """source {snapshot} 2>/dev/null || true && export PATH={scripts}:"$PATH"
-export AGENT_TOOLKIT_RUNTIME_DATA={data}
-export AGENT_TOOLKIT_COMMIT_HOOKS={hooks}
-export AGENT_TOOLKIT_COMMIT_CLAUDE_ROOT={root}
-export AGENT_TOOLKIT_COMMIT_CLAUDE_UV={uv}
-export AGENT_TOOLKIT_COMMIT_CLAUDE_LAUNCH_CACHE={cache}
-export AGENT_TOOLKIT_COMMIT_CLAUDE_NATIVE={native}
-export AGENT_TOOLKIT_COMMIT_CLAUDE_PREPARED_PYTHON=''
-export AGENT_TOOLKIT_COMMIT_CLAUDE_PYTHON=''
-case " ${{GIT_CONFIG_PARAMETERS-}}" in
-  *" "''"'"'core.hooksPath'"'"'='"'"'{hooks}'"'"'') ;;
-  *) export GIT_CONFIG_PARAMETERS="${{GIT_CONFIG_PARAMETERS:+$GIT_CONFIG_PARAMETERS }}"''"'"'core.hooksPath'"'"'='"'"'{hooks}'"'"'' ;;
-esac
-"""  # noqa: E501
-_CLAUDE_BASH_MIDDLE = r""": && \builtin shopt -u extglob 2>/dev/null || true && { \builtin unalias -- 'which'; \builtin unset -f -- 'which'; } >/dev/null 2>&1 || true && { \builtin unalias -- 'unsetenv'; \builtin unset -f -- 'unsetenv'; } >/dev/null 2>&1 || true && { 'eval' 'case ":${LD_LIBRARY_PATH:-/}:" in *[:\;][!/]*) __cc_lib_rest="${LD_LIBRARY_PATH}:"; __cc_lib_kept=; __cc_lib_drop=; while :; do case "$__cc_lib_rest" in '"'"''"'"') break;; esac; __cc_lib_size=${#__cc_lib_rest}; __cc_lib_entry="${__cc_lib_rest%%[:;]*}"; __cc_lib_rest="${__cc_lib_rest#"$__cc_lib_entry"?}"; case $((${#__cc_lib_rest} < __cc_lib_size)) in 0*) __cc_lib_drop=1; break;; esac; case "$__cc_lib_entry" in /*|'"'"'$ORIGIN'"'"'|'"'"'$ORIGIN/'"'"'*|'"'"'${ORIGIN}'"'"'|'"'"'${ORIGIN}/'"'"'*) __cc_lib_kept="${__cc_lib_kept:+${__cc_lib_kept}:}$__cc_lib_entry";; *) __cc_lib_drop=1;; esac; done; case "$__cc_lib_drop" in '"'"''"'"') ;; *) ( LD_LIBRARY_PATH= ) 2>/dev/null && LD_LIBRARY_PATH="${__cc_lib_kept:-/dev/null/none}";; esac; unset -v __cc_lib_rest __cc_lib_kept __cc_lib_entry __cc_lib_size __cc_lib_drop;; esac' 2>/dev/null || :; }"""  # noqa: E501
-
-
-def _claude_bash_body(base: pathlib.Path, command: str, *, stdin: bool = True) -> str:
-    paths = {name: base / name for name in ("snapshot", "scripts", "data", "hooks", "root", "uv", "cache", "native")}
-    head = _CLAUDE_BASH_HEAD.format(**paths)
-    redirect = " < /dev/null" if stdin else ""
-    return f"{head}{_CLAUDE_BASH_MIDDLE} && eval {shlex.quote(command)}{redirect} && pwd -P >| {base / 'cwd-record'}"
 
 
 @pytest.mark.skipif(os.name != "posix", reason="固定文字列はPOSIXで観測した前置きで、引用符の要らないパスを前提にする")
