@@ -645,7 +645,9 @@ def test_candidate_bound_repair_preserves_existing_rows(
             document["選定"][1]["計画要否"] = "計画なし"
             old = yaml.safe_dump(document, allow_unicode=True).encode()
             saved.write_bytes(old)
+            capsys.readouterr()
             assert _dispatch(str(saved), "--repair-lane-bound", "--output", str(repaired), *work_dir) == 0
+            assert "除いた廃止欄: 計画要否 1件、詳細化要否 1件" in capsys.readouterr().out
             assert repaired.read_bytes() == expected
             assert saved.read_bytes() == old
 

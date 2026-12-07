@@ -268,3 +268,54 @@ def test_partial_lane_can_lend_one_slot_to_ci_then_resume(tmp_path, monkeypatch,
     assert code == 0 and retried["record_path"] == resumed["record_path"] and retried["worktree"] == str(area), stderr
     assert git_repository.git_output(area, "rev-parse", "HEAD") == pending
     assert selected.read_bytes() == before_selection
+
+
+_REPO_WI = "20261205-081038-001.md"
+
+
+def test_repo_below_the_worktree_top_is_rejected_without_resources(tmp_path, monkeypatch, capsys):
+    """作業ツリーの配下を`--repo`に渡すと、登録も作業ツリーも作らずに最上位を示して止まる。  pyfltr: allow-comment"""
+    monkeypatch.setenv(lane.SESSION_ENV, "lane-target-worktree")
+    repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="初期状態")
+    (repo / "sub").mkdir()
+    before = git_repository.git_output(repo, "worktree", "list", "--porcelain")
+
+    code, _result, stderr = _invoke(
+        capsys, "create", "--repo", str(repo / "sub"), "--base-branch", "main", "--lane", "lane-01", "--wi", _REPO_WI
+    )
+
+    assert code == 2 and f"--repoに作業ツリーの最上位を指定する: {repo.resolve()}" in stderr
+    assert git_repository.git_output(repo, "worktree", "list", "--porcelain") == before
+    code, listed, stderr = _invoke(capsys, "delete", "--list")
+    assert code == 0 and listed["records"] == [], stderr
+
+    code, created, stderr = _invoke(
+        capsys, "create", "--repo", str(repo), "--base-branch", "main", "--lane", "lane-01", "--wi", _REPO_WI
+    )
+    assert code == 0 and pathlib.Path(created["worktree"]).is_dir(), stderr
+
+
+def test_bare_repository_with_explicit_worktree_is_accepted(tmp_path, monkeypatch, capsys):
+    """bare repoは作業ツリーを持たないため、`--worktree`の作成先と組めば`--repo`に渡せる。  pyfltr: allow-comment"""
+    monkeypatch.setenv(lane.SESSION_ENV, "lane-target-worktree")
+    source = git_repository.init_repository(tmp_path / "source", initial_branch="main", commit_message="初期状態")
+    bare = tmp_path / "bare.git"
+    git_repository.run_git(tmp_path, "clone", "--bare", "--quiet", str(source), str(bare))
+    destination = tmp_path / "lane-worktree"
+
+    code, created, stderr = _invoke(
+        capsys,
+        "create",
+        "--repo",
+        str(bare),
+        "--base-branch",
+        "main",
+        "--lane",
+        "lane-01",
+        "--wi",
+        _REPO_WI,
+        "--worktree",
+        str(destination),
+    )
+
+    assert code == 0 and created["worktree"] == str(destination.resolve()) and destination.is_dir(), stderr

@@ -344,6 +344,25 @@ def test_integrate_checks_selection_structure_before_git_integration(
     assert saved["integration"]["phase"] == "prepared"
 
 
+@pytest.mark.usefixtures("leaf_git_commands")
+def test_integrate_finalizes_selection_without_lane_limit_candidates(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """上限はCLIが算出するため、`レーン上限の候補数`の無い選定原本の統合もGit統合の後に止まらず最終化まで終わる。  pyfltr: allow-comment"""
+    repo, selected, record = lane_support._create(tmp_path, monkeypatch, capsys)
+    lane_integration_support._integration_selection(selected, monkeypatch, repo)
+    assert "レーン上限の候補数" not in yaml.safe_load(selected.read_text(encoding="utf-8"))
+    worktree = pathlib.Path(record["worktree"])
+    (worktree / "feature").write_text("成果\n", encoding="utf-8")
+    head = git_repository.commit_all(worktree, "統合する成果")
+    manifest = lane_integration_support._cleanup_integration_manifest(tmp_path, handoff_text="検収済み")
+
+    code, result, stderr = _invoke(capsys, *lane_integration_support._integration_args(record, repo, manifest, head))
+
+    assert code == 0 and result["phase"] == "finalized", stderr
+    assert lane_records.is_ancestor(repo, head, "main")
+
+
 def _edit_record(record: dict, **values: object) -> None:
     path = pathlib.Path(record["record_path"])
     saved = yaml.safe_load(path.read_text(encoding="utf-8"))
