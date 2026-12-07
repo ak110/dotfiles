@@ -166,7 +166,7 @@ def is_pending_async_work_from_payload(payload: dict, session_id: str, *, sessio
     """Stop入力のtranscriptパスを正規化し、入力と保存状態から非同期待機を判定する。
 
     Codexの入力では常に偽を返す。Codexの最上位には背景の完了通知で同じ会話を再開する待機が無く、
-    待機を理由に終了を許すと対話の統括が入力待ちで止まるためである（結果は同じターンの中で回収する）。
+    待機を理由に終了を許すと対話のオーケストレーターが入力待ちで止まるためである（結果は同じターンの中で回収する）。
     """
     if is_codex_payload(payload):
         return False

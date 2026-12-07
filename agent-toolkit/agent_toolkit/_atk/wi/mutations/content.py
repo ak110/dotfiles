@@ -603,11 +603,16 @@ def _apply_edit_draft_basis(content: str, args: argparse.Namespace) -> str:
 
 
 def cmd_edit(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
-    with _add.saving_dry_run_output() if args.dry_run else contextlib.nullcontext():
-        _cmd_edit(args, private_notes)
+    with _add.saving_dry_run_output() if args.dry_run else contextlib.nullcontext() as output_directory:
+        _cmd_edit(args, private_notes, output_directory=output_directory)
 
 
-def _cmd_edit(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
+def _cmd_edit(
+    args: argparse.Namespace,
+    private_notes: pathlib.Path,
+    *,
+    output_directory: Callable[[], pathlib.Path] | None = None,
+) -> None:
     if args.draft_base is not None and getattr(args, "target_repo_defaulted", False):
         args.target_repo = None
     if args.dry_run:
@@ -797,6 +802,7 @@ def _cmd_edit(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
                 [str(pathlib.Path(args.body_file).expanduser().resolve())],
                 is_uwi=is_uwi,
                 output_paths=args.opening_output,
+                output_directory=output_directory,
             )
         except WebInputError as error:
             _outcome.report_failure(f"編集を拒否した: {error.reason}", next_action=error.next_action)

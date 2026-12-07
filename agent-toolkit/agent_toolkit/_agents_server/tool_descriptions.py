@@ -233,7 +233,7 @@ SUMMARY_POLICY_DESCRIPTION = parameter_description(
 LABEL_DESCRIPTION = parameter_description(
     "そのsessionを人が識別する短い名前。`show`・`atk agents list`・statuslineへ現れる。"
     "32文字以内のASCII小文字・数字・ひらがな・カタカナ・漢字・長音符・繰返し記号を使い、語はASCIIハイフンで区切る。"
-    "空白・改行・不可視文字・空の語・句読点は受理しない。"
+    "ASCIIの大文字は小文字へ、語の間の空白はハイフンへ変えて受理し、不可視文字・空の語・句読点は受理しない。"
     "`<…1〜2語>`は英小文字・数字・日本語の語をハイフンで連結した1〜2語とし、依頼本文や文章をそのまま使わない。"
     "modeごとの形式と省略時の値は次のとおり。"
     "taskは省略してよく、`extra_params`に`レーン識別子`があれば`<レーン識別子>-<役割名>`、"
@@ -326,28 +326,12 @@ START_DESCRIPTION = "\n".join(
         '担当交代は`{"handoff_from": "<終了した前任session_id>"}`を渡す。'
         "前任の役割・作業場・起動時の依頼を引き継ぎ、会話と記録から進捗を復元する。"
         "前任の終了と書き込みの解放を確かめ、`cwd`・`mode`・`label`など通常起動の入力は省く。" + HANDOFF_MODEL_INPUTS,
-        "新規起動は`mode`で入力と起動条件を選ぶ。",
-        "返した`session_id`の終了と結果本文は、引数なしの単独コマンド`atk agents wait`で受け取る。"
-        "waitは`session_id`を引数に取らず、登録済みの全sessionの終了を待つ。結果が不要なら`kill`で破棄する。",
-        "",
-        "| mode | 用途 | 標準の入力 | 起動条件と`model_type`省略時の設定 |",
-        "| --- | --- | --- | --- |",
-        "| `task` | `<役割名>.subagent.md`を持つ定型作業 | "
-        "`subagent_md_path`・`extra_params`・`whole_contract_path` | `<役割名>.subagent.md`の`mode:`、対応する工程別設定 |",
-        "| `delegate` | 自由本文の単発作業 | `prompt`・`model_type`・`whole_contract_path` | 通常起動、省略不可 |",
-        "| `explore` | 読み取り専用の調査とレビュー | `prompt` | 軽量起動、`chores_fast` |",
-        "| `write` | 確定した文章の起草と小規模な定型書込 | `prompt` | 軽量起動、冒頭の使用条件で `write` |",
-        "| `shell` | コマンド実行と結果の要約 | `command`・`summary_policy` | 軽量起動、`chores_fast` |",
-        "",
-        "軽量起動に`whole_contract_path`が含まれていた場合は、参照せず、その旨を`warnings`へ返す。",
-        "modeを省き、役割文書なしでpromptとwhole_contract_pathを渡すと`delegate`、それ以外は`task`。",
-        "",
-        "通常起動の委譲先へは委譲先向けの共通の手順が届く。"
-        "OpenCodeへは他のbackendと同じ起動の本文と`~/.claude/rules/`のユーザー規範が全modeで届き、"
-        "スキルは自動登録せず配送したplugin rootの`skills/`から明示読取する。"
-        "Antigravityは登録済みプラグインからスキル・役割とMCPを受け取る。"
-        "軽量起動の委譲先へ届く内容とmodeごとの制約は`mode`と各引数の説明にある。"
-        "必須入力の欠落、mode外の入力とtaskの宣言外の入力名は起動せず拒否し、該当・受理する入力と呼び出し方を返す。",
+        "新規起動は、Agentツールと同様に自由文を`prompt`へ渡す。役割を選ぶ場合は"
+        "`subagent_type`ではなく`subagent_md_path`に役割名か役割文書のパスを渡す。",
+        "通常の自由文委譲は`delegate`、役割文書による定型作業は`task`。"
+        "軽量起動は`explore`（調査）、`write`（起草）、`shell`（コマンド）。入力と制約は`mode`を参照。",
+        "入力が不足・混在していれば起動せず、修正方法を返す。",
+        "返った`session_id`の終了と結果本文は`atk agents wait`で受け取る。waitはsession_idを引数に取らない。",
         "",
         "例（`cwd`は全modeで必須）:",
         f"- 通常task: {START_NORMAL_TASK_EXAMPLE}",

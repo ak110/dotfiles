@@ -110,7 +110,7 @@ def _check_claude_quota(model_type: str) -> None:
     if override and override.strip():
         _LOG.info("claude_quota_override reason=%s model_type=%s", override.strip(), model_type)
         return
-    if _atk_config.resolve_mutable_setting("claude_worker_quota_guard") != "true":
+    if _atk_config.resolve_for_current_account("claude_worker_quota_guard") != "true":
         return
     role = "cli" if model_type == "cli" else "orchestrate" if model_type == "orchestrate" else "delegate"
     limit = connection_limit.current()
@@ -124,21 +124,22 @@ def _check_claude_quota(model_type: str) -> None:
             )
         if not available or available[0].kind != "subscription":
             return
-    readings = claude_quota_guard.observed_pacing()
-    if any(claude_quota_guard.stale(window) for window, _ in readings):
+    threshold = claude_quota_guard.threshold_percent(
+        _atk_config.resolve_for_current_account("claude_worker_quota_margin_percent")
+    )
+    window, prediction = claude_quota_guard.observed()
+    if claude_quota_guard.stale(window):
         _refresh_claude_quota(role)
-        readings = claude_quota_guard.observed_pacing()
-    blocked = claude_quota_guard.blocking_reading(readings)
-    if blocked is None:
+        window, prediction = claude_quota_guard.observed()
+    if window is None or not claude_quota_guard.exceeds_threshold(prediction, threshold=threshold):
         return
-    label, window, prediction = blocked
     used = window.get("used_percent")
     used_text = f"{used:g}%" if isinstance(used, (int, float)) else "不明"
     reset_text = display_time.format_display_time(window.get("resets_at"), weekday=True)
     forecast_text = usage_forecast.format_forecast_ja(prediction)
     raise backends.StartCandidateUnavailable(
-        f"Claude{label}の保護により新規Claudeサブスク委譲を抑制した"
-        f"（使用率={used_text}、閾値={claude_quota_guard.THRESHOLD_PERCENT}%、見込み={forecast_text}、次回リセット={reset_text}）",
+        f"Claude週次枠の保護により新規Claudeサブスク委譲を抑制した"
+        f"（使用率={used_text}、閾値={threshold:g}%、見込み={forecast_text}、次回リセット={reset_text}）",
         next_action=(
             "急ぎでない作業は別エンジン候補またはリセット後へ回す。"
             "緊急のバグ修正など今すぐClaudeで続行する必要があると判断した場合は、"

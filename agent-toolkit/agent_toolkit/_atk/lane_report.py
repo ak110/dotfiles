@@ -1,4 +1,4 @@
-"""レーン担当が相の区切りの報告を保存する`atk lane report`と、統括が報告を読み直す関数。  pyfltr: allow-comment
+"""レーン担当が相の区切りの報告を保存する`atk lane report`と、オーケストレーターが報告を読み直す関数。  pyfltr: allow-comment
 
 報告は所有登録（`atk lane create`の`record_path`）と同じディレクトリの`reports/`へ1件1ファイルで置く。
 CLIは形とGitの事実（`head`がレーンのbranchの先端であること、`integrated_head`を統合先branchが含むこと）を確かめてから保存する。

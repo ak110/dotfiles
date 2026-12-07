@@ -12,7 +12,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from agent_toolkit._atk import config, config_usage, usage_refresh, weekly_schedule
+from agent_toolkit._atk import config_usage, usage_refresh, weekly_schedule
 from agent_toolkit._atk.usage_refresh import _ActivityClock
 from agent_toolkit._common import state_paths, usage_observation, usage_settings
 from agent_toolkit._common.claude_connection import Connection
@@ -26,7 +26,6 @@ def isolated_observations(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr(usage_refresh, "_CLOCK", _ActivityClock())
     monkeypatch.setattr(usage_refresh, "_ACTIVE", {})
     monkeypatch.setattr(usage_refresh, "_SECONDS", {})
-    config.update_settings({"action": "set", "key": "claude_auto_reset", "value": "true"})
 
 
 def test_usage_report_percent_and_extra_spend_are_distinct() -> None:
@@ -124,7 +123,7 @@ def test_interleaved_windows_use_their_own_activity_interval(monkeypatch: pytest
     clock = [0.0]
     monkeypatch.setattr(usage_refresh.time, "monotonic", lambda: clock[0])
     monkeypatch.setattr(usage_refresh.time, "time", lambda: clock[0] + 100)
-    monkeypatch.setattr(usage_refresh, "_CLOCK", _ActivityClock(tick=0, checked_at=0, enabled=True))
+    monkeypatch.setattr(usage_refresh, "_CLOCK", _ActivityClock(tick=0))
     session = SimpleNamespace(
         session_id="active",
         engine="codex",
@@ -162,7 +161,7 @@ def test_cli_activity_excludes_post_exit_refresh_and_idle(monkeypatch: pytest.Mo
     clock = [0.0]
     monkeypatch.setattr(usage_refresh.time, "monotonic", lambda: clock[0])
     monkeypatch.setattr(usage_refresh.time, "time", lambda: clock[0] + 100)
-    monkeypatch.setattr(usage_refresh, "_CLOCK", _ActivityClock(tick=0, checked_at=0, enabled=True))
+    monkeypatch.setattr(usage_refresh, "_CLOCK", _ActivityClock(tick=0))
 
     def report(used: int) -> None:
         usage_refresh.record_codex(

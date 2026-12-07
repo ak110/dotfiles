@@ -1,6 +1,7 @@
 # pylint: disable=useless-import-alias  # pytestのfixtureを試験モジュールの名前空間へ登録するため。
 
 import pathlib
+import re
 import subprocess
 from types import ModuleType
 from typing import Any
@@ -81,6 +82,40 @@ def test_add_without_candidates_still_saves(
     body, saved = _split_saved(out)
     assert "先送りの候補" not in body
     assert saved.read_bytes() == body.encode("utf-8")
+
+
+@pytest.mark.parametrize(
+    ("operation", "count", "names"),
+    [
+        ("add", 1, ["draft-opening.md"]),
+        ("add", 2, ["draft-opening-1.md", "draft-opening-2.md"]),
+        ("edit", 1, ["draft-opening.md"]),
+    ],
+)
+def test_dry_run_saves_openings_beside_output(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    operation: str,
+    count: int,
+    names: list[str],
+) -> None:
+    notes = _setup_notes(tmp_path)
+    _patch_cmd_add_operations(monkeypatch)
+    argv = _add_argv(tmp_path, [_draft(f"{index + 1}件目", None) for index in range(count)])
+    if operation == "edit":
+        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
+        path = _write_awi_file(notes, "draft.md", body=AGENT_AWI_BODY)
+        argv = ["wi", "edit", path.name, "--dry-run", "--body-file", str(tmp_path / "draft-0.md")]
+
+    code, out, err = _run(argv, tmp_path, capsys)
+
+    assert code == 0, err
+    _, saved = _split_saved(out)
+    openings = [pathlib.Path(line) for line in re.findall(r"^冒頭保存先: (.+)$", out, re.MULTILINE)]
+    assert openings == [saved.parent / name for name in names]
+    for index, opening in enumerate(openings):
+        assert opening.read_text(encoding="utf-8").startswith(f"# {index + 1}件目\n")
 
 
 def test_edit_single_draft_saves_whole_stdout(

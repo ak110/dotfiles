@@ -67,7 +67,7 @@ CIを扱った時は`agent-toolkit:review-session/references/review-session-ci.m
 | 通常（Claude Code） | `atk run-script session-review-evidence -- --claude-session-id <自身のセッションID> --tool-calls --tool Skill --input-regex 'review-session'`が返す`tool-call`の`timestamp`。該当が無ければ`--user-events --user-match-fixed review-session`の保存先のJSONLで確認した発話の時刻、それも無ければ`--elapsed-until`の`start`を使い、そのことを報告に注記する |
 | 通常（Codex） | `atk run-script session-review-evidence -- --codex-thread-id <自身のthread ID> --user-events --user-match-fixed review-session`の保存先のJSONLで確認した発話の時刻。該当が無ければ`--elapsed-until`の`start`を使い、そのことを報告に注記する |
 
-目標の用途は、超えた時に所要時間の改善案を必須とする判断に限り、必要な調査の範囲、順序、省略、先送り、停止は目標と切り離して決める。
+目標の用途は、超えた時に律速の原因と改善案の検討を必須とする判断に限り、必要な調査の範囲、順序、省略、先送り、停止は目標と切り離して決める。
 この基準は、メインの実行区間、レーンの内部、公開と検証の区間、振り返り自体のいずれにも当てはめる。
 
 振り返り自体が通常・batchの所要目標を超えたら、起動から最終報告までを1件として、原因、全処置、報告内容の確定をもって処置済みとする。
@@ -99,7 +99,7 @@ CIを扱った時は`agent-toolkit:review-session/references/review-session-ci.m
   WI 1件あたりの内訳には本書「レーンの保存済み統計」を使う。
 - 同時に作業中だった数と、完了件数・時間上限の失敗から、agents_serverの同時稼働数の上限の係数を上げるか下げるかを判定し、判定と根拠を報告に載せる。
   係数の初期値を変えるのが妥当なら、配布物の初期値を変えるAWIを通常の手順で登録し、実行中のマシンの設定は変えない。
-- 区間の境界は、統括のセッション記録とレーンの所有登録・公開の記録から識別できる場合に限って取り、候補とレーンの上限は選定YAMLから取り、得られない時は「未取得」と理由を記して対象の区間を分析する。
+- 区間の境界は、オーケストレーターのセッション記録とレーンの所有登録・公開の記録から識別できる場合に限って取り、候補とレーンの上限は選定YAMLから取り、得られない時は「未取得」と理由を記して対象の区間を分析する。
   過去の振り返り報告は`atk wi grep`で`agent-toolkit:review-session batch`を検索して取得し、対象ごとの所要秒数を使う。
 
 対象の区間の所要時間が目標を超え、かつ直前の同じ種類の区間より長い場合を「悪化している」と判定する。

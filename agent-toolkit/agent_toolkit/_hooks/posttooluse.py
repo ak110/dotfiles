@@ -25,12 +25,14 @@ Codexから届く正規化済みの入力も同じ操作記録を使う。
 9. このセッションで作成または編集した計画ファイル（メイン）の絶対パス蓄積
     （編集ツールの操作記録と処理対象WI一覧の作成コマンド（旧入口を含む）の標準出力）
 10. `AskUserQuestion`の自由記述の回答へ、UserPromptSubmitと同じ現物確認・内容別の注記を返す (AskUserQuestion)
+    回答した問いの`確認区分`の対象が回答待ちとして登録済みなら、その回答を記録する（`_common/decision_signals.py`）
 11. ホストの上限を超えて退避した出力の抜粋を、未読と保存先、次の操作を示す本文へ置き換える
     `updatedToolOutput` (Bash / PowerShell。`persisted_output`が判定する)
 12. 一定間隔ごとの進捗のセルフチェック通知（全ツール共通。`progress_self_check`が判定する）
 13. Codexが省略した出力へ、省略を回収する操作の通知 (Bash。`codex_truncation`が判定する)
-14. 作業`implement`でマージ用AWI（`merge_branch`を持つ）の保留を解いた直後に、完了報告の残りの工程の案内
-    (Bash・PowerShell。`implement_completion`が判定する)
+14. 作業`implement`でマージ用AWI（`merge_branch`を持つ）の保留を解いた直後と、作業`add-awi-by-user`・
+    `process-user-comments`でWIを保存・更新した直後に、完了報告の残りの工程の案内
+    (Bash・PowerShell。`completion_guidance`が判定する)
 15. `agent-basics:bugfix`・`agent-toolkit:intake-request`の起動の記録（以後その主体へ起動の案内を出さない）。
     スキルの入口（`SKILL.md`）の現在の全文を返した読取も起動として記録する
     (Skill / Read / Bash。`skill_launch_advisor`が判定する)
@@ -52,7 +54,7 @@ from agent_toolkit._hooks.notice import (
 )
 from agent_toolkit._hooks.notice import formatter as _notice_formatter
 lazy from agent_toolkit._atk.wi import operation_permissions
-lazy from agent_toolkit._common import function_hook_requests, sent_warnings
+lazy from agent_toolkit._common import decision_signals, function_hook_requests, sent_warnings
 lazy from agent_toolkit._common.json_lines import split_lines
 lazy from agent_toolkit._common.session_state import read_state, update_state
 lazy from agent_toolkit._common.shell_segments import ExecutionSegment, extract_execution_segments
@@ -64,7 +66,7 @@ lazy from agent_toolkit._hooks import background_tasks as _background_tasks
 lazy from agent_toolkit._hooks import (
     clock_claims,
     codex_truncation,
-    implement_completion,
+    completion_guidance,
     permission_denial_notice,
     process_wi_notifications,
     review_receipt,
@@ -221,6 +223,9 @@ def _parse_hook_payload(payload: dict) -> tuple[dict, str, str, dict, str, str] 
     elif event_name in {"PostToolUse", "PostToolUseFailure"}:
         if event_name == "PostToolUse" and tool_name == _ASK_USER_QUESTION_TOOL:
             operation_permissions.observe_answer(payload)
+            decision_signals.record_question_answers(
+                session_id, tool_input, payload.get("tool_response"), payload.get("tool_use_id")
+            )
         operation_permissions.observe_result(payload)
         if not is_background_bash_response(payload):
             observe_verification(payload)
@@ -442,9 +447,10 @@ def _observe_tool(payload: dict, session_id: str, tool_name: str, tool_input: di
     ):
         # pyfltr: allow-comment -- 送達した報告への警告は、送信結果の外の添付として届ける（`_common/sent_warnings.py`）。
         notices.extend(sent_warnings.take(session_id, tool_use_id))
+    # pyfltr: allow-comment -- 容量の区切りはメイン、委譲先、組み込みの子のそれぞれに処置があるため、主体の判別は通知側が持つ。
+    if notice := boundary_notice(session_id, payload):
+        notices.append(_llm_notice(notice, tag="notice"))
     if is_main_agent_context(payload):
-        if notice := boundary_notice(session_id, payload):
-            notices.append(_llm_notice(notice, tag="notice"))
         uwi_notice = _uwi_completion.build_notice(session_id)
         if uwi_notice is not None:
             notices.append(_llm_notice(uwi_notice, tag="notice"))
@@ -535,8 +541,8 @@ def main(payload_text: str) -> int:
         ):
             notices.append(_llm_notice(truncated))
         notices.extend(_observe_tool(payload, session_id, tool_name, tool_input, cwd, event_name))
-        if implement_body := implement_completion.notice_body(payload, session_id, tool_name, tool_input, event_name):
-            notices.append(_llm_notice(implement_body, tag="notice"))
+        if guidance := completion_guidance.notice_body(payload, session_id, tool_name, tool_input, event_name):
+            notices.append(_llm_notice(guidance, tag="notice"))
         if event_name == "PostToolUse" and (upstream := _upstream_notice.observe(payload, session_id)):
             notices.append(upstream)
         if event_name == "PostToolUse" and (tool_name in ATK_SHELL_TOOLS or tool_name in {"Read", "Skill"}):

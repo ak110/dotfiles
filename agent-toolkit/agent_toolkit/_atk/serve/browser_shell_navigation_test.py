@@ -33,7 +33,7 @@ async def test_navigation_switches_screens_in_declared_order(screen_harness: _Sc
     assert await navigation.locator("a").all_inner_texts() == [
         "ワークアイテム",
         "処理対象WI一覧",
-        "統括",
+        "process-loop",
         "エージェント",
         "セッション",
         "利用枠",
@@ -358,7 +358,7 @@ async def test_narrow_navigation_select_changes_screen_without_reload(screen_har
     [
         ("/", "wi", "ワークアイテム"),
         ("/plans", "plans", "処理対象WI一覧"),
-        ("/process-loop", "process-loop", "統括"),
+        ("/process-loop", "process-loop", "process-loop"),
         ("/sessions", "sessions", "セッション"),
         ("/agents", "agents", "エージェント"),
         ("/usage", "usage", "利用枠"),

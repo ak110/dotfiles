@@ -5,7 +5,8 @@
 
 ## 統合準備での行数検査
 
-マージするレーンの担当は、候補を確定して準備完了を返す前に、候補の作業ツリーで次の検査を実行する。
+マージするレーンの担当は、候補を確定して準備完了を返す前に、候補の作業ツリーで次の検査の成功記録を用意する。
+候補HEAD・比較先・引数が一致する成功記録が既にあれば、その`record_path`を準備完了の返却で受理する担当へ渡し、入力が変わった時だけ実行し直す。
 `uv run --frozen python -m agent_toolkit._atk.run_command -- uv run --frozen python scripts/check_file_lines.py --integration-base <統合先の完全OID>`。
 受理する担当は `record_path` の原本で `git_head` が統合入力HEAD、`git_status` が空配列、`wrapper_exit_code` と `child_exit_code` が0であることを確かめる。
 比較先は、現在の統合先の完全OIDを入れた `--` の後の引数列を `argv_digest` と照合して確かめる。
@@ -46,7 +47,8 @@ push前の検証は`agent-toolkit:publish-changes/SKILL.md`「検証とCI」に�
 
 1. `make sync`で仮想環境を`uv.lock`と`.python-version`へ合わせる。
 2. 生成型を前提とする`function-hooks-types`を単独で先に実行する（`uv run --frozen pyfltr run --commands=function-hooks-types`）。
-   型が未展開で終了2になったら、本書「変更範囲の検証の値」のFunction hooksモジュールの項のとおり型を用意して`FUNCTION_HOOKS_TYPES`で渡し、同じコマンドを再実行する。
+   型が未展開で終了2になったら、`.claude/skills/develop-dotfiles/references/verification.md`「変更範囲の検証の値」のFunction hooksモジュールの項のとおり型を用意する。
+   型を`FUNCTION_HOOKS_TYPES`で渡し、同じコマンドを再実行する。
 3. CIのpyfltrで無効にしている残りのチェックのうち、CIのジョブが実行しないものを実行する。
 
    ```bash

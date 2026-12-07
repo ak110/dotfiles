@@ -190,7 +190,7 @@ export function register(on: On): void {
   on("turn.step", { turnId: /.+/ }, async function* ($, e, next) {
     if (e.agentId === undefined && e.index > 0 && abortingTurn !== e.turnId) {
       const held = (await $.state.get(key)).value;
-      // ターンを終えない会話（巡回の統括など）では turn.complete が来ないため、次のモデル呼出しの境界で区切って反映する。 pyfltr: allow-comment
+      // ターンを終えない会話（巡回のオーケストレーターなど）では turn.complete が来ないため、次のモデル呼出しの境界で区切って反映する。 pyfltr: allow-comment
       // 受付期限を過ぎても同じターンの予約は残るため、期限で区切りを止めない。 pyfltr: allow-comment
       if (held?.phase === "pending" && held.turnId === e.turnId && await collected($, held)) {
         abortingTurn = e.turnId;

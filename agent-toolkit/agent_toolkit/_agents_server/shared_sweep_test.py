@@ -138,3 +138,111 @@ def test_sweep_keeps_a_root_until_legacy_undelivered_results_are_announced(tmp_p
     assert not (shared_layout.results_directory("old-root", tmp_path) / "session-a.json").exists()
     if record != "announced":
         assert stashed.is_file() and (directory / "run-1.json").is_file()
+
+
+def _old_file(path: pathlib.Path, *, now: float, days: float = 8, text: str = "") -> pathlib.Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    _age(path, days=days, now=now)
+    return path
+
+
+def test_unused_registry_locks_are_removed_and_used_ones_kept(tmp_path: pathlib.Path) -> None:
+    now = time.time()
+    registry = session_registry.registry_directory(tmp_path)
+    locks = registry / ".locks"
+    orphan = _old_file(locks / "orphan.lock", now=now)
+    recent = _old_file(locks / "recent.lock", now=now, days=1)
+    session_registry.publish(
+        "active", state=session_registry.PublicationState.PENDING_RUNNING, cwd=str(tmp_path), state_root=tmp_path
+    )
+    registered = locks / "active.lock"
+    _age(registered, days=8, now=now)
+    shared_sweep.sweep_stale_shared_state(keep_root_session_id=None, state_root=tmp_path, now=now)
+    assert not orphan.exists()
+    assert recent.exists()
+    assert registered.exists()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIXのflockで他の保持者を作る")
+def test_held_registry_lock_is_kept(tmp_path: pathlib.Path) -> None:
+    now = time.time()
+    lock = _old_file(session_registry.registry_directory(tmp_path) / ".locks" / "held.lock", now=now)
+    with session_registry.registry_lock("held", state_root=tmp_path):
+        _age(lock, days=8, now=now)
+        shared_sweep.sweep_stale_shared_state(keep_root_session_id=None, state_root=tmp_path, now=now)
+        assert lock.exists()
+
+
+def test_unused_result_locks_are_removed_inside_live_root(tmp_path: pathlib.Path) -> None:
+    now = time.time()
+    results = tmp_path / "agents-server" / "live-root" / "results"
+    _old_file(tmp_path / "agents-server" / "live-root" / "root.json", now=now, days=0)
+    removable = [
+        _old_file(results / ".gone.claim.lock", now=now),
+        _old_file(results / "gone.publish.lock", now=now),
+    ]
+    kept = [
+        _old_file(results / ".pending.claim.lock", now=now),
+        _old_file(results / "pending.publish.lock", now=now),
+        _old_file(results / "pending.json", now=now, days=1, text="{}"),
+        _old_file(results / ".registered.claim.lock", now=now),
+        _old_file(results / "registered.publish.lock", now=now),
+        _old_file(results / ".fresh.claim.lock", now=now, days=1),
+        _old_file(results / "fresh.publish.lock", now=now, days=1),
+    ]
+    session_registry.publish(
+        "registered", state=session_registry.PublicationState.PENDING_RUNNING, cwd=str(tmp_path), state_root=tmp_path
+    )
+    shared_sweep.sweep_stale_shared_state(keep_root_session_id=None, state_root=tmp_path, now=now)
+    assert [path for path in removable if path.exists()] == []
+    assert [path for path in kept if not path.exists()] == []
+
+
+def test_root_with_unclaimed_result_is_kept_after_expiry(tmp_path: pathlib.Path) -> None:
+    now = time.time()
+    root = tmp_path / "agents-server" / "old-root"
+    result = _old_file(root / "results" / "child.json", now=now, text="{}")
+    claim = _old_file(root / "results" / ".child.claim.lock", now=now)
+    shared_sweep.sweep_stale_shared_state(keep_root_session_id=None, state_root=tmp_path, now=now)
+    assert result.exists()
+    assert claim.exists()
+
+
+def test_wait_locks_and_hosts_are_not_swept_by_lock_expiry(tmp_path: pathlib.Path) -> None:
+    now = time.time()
+    root = tmp_path / "agents-server" / "live-root"
+    _old_file(root / "root.json", now=now, days=0)
+    wait_lock = _old_file(root / "wait-locks" / "writer.lock", now=now)
+    host = _old_file(root / "hosts" / "writer.json", now=now, text="{}")
+    shared_sweep.sweep_stale_shared_state(keep_root_session_id=None, state_root=tmp_path, now=now)
+    assert wait_lock.exists()
+    assert host.exists()
+
+
+def test_pending_session_registry_and_lock_are_kept(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+    now = time.time()
+    session_registry.publish(
+        "pending", state=session_registry.PublicationState.PENDING_RUNNING, cwd=str(tmp_path), state_root=tmp_path
+    )
+    registry = session_registry.registry_directory(tmp_path)
+    record = registry / "pending.json"
+    lock = registry / ".locks" / "pending.lock"
+    for path in (record, lock):
+        _age(path, days=8, now=now)
+    monkeypatch.setattr(shared_sweep.registry_index, "pending_session_ids", lambda _root=None: {"pending"})
+    shared_sweep.sweep_stale_shared_state(keep_root_session_id=None, state_root=tmp_path, now=now)
+    assert record.exists()
+    assert lock.exists()
+
+
+def test_retired_lane_records_follow_shared_sweep(tmp_path: pathlib.Path) -> None:
+    now = time.time()
+    lanes = tmp_path / "lanes"
+    retired = lanes / "retired-session"
+    for name in ("cleanup-result.json", "operation.lock", "lane-x.lock", "lane-x-integration/out.txt"):
+        _old_file(retired / name, now=now, text="{}")
+    _age(retired / "lane-x-integration", days=8, now=now)
+    _age(retired, days=8, now=now)
+    shared_sweep.sweep_stale_shared_state(keep_root_session_id=None, state_root=tmp_path, now=now)
+    assert not retired.exists()

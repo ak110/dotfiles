@@ -2,12 +2,12 @@
 
 `atk wi start-processing`はfrontmatterの`lease`へ着手したホスト・会話・期限を書く。
 所有者の活動が期限を延ばし、所有者が消えたか期限が過ぎた項目は`reconcile`が経緯を本文へ残してinboxへ戻す。
-リース欄の無い項目（リース導入前の着手）は戻さず`Result.unleased`で示し、統括かユーザーが判断して戻す。
+リース欄の無い項目（リース導入前の着手）は戻さず`Result.unleased`で示し、オーケストレーターかユーザーが判断して戻す。
 `atk wi list`と`atk status --pull`は同じ`reconcile`を呼び、解放と延長の判定は`judge`だけが行う。
 
 期限は取得から`TTL`で、前回の取得・延長から`RENEW_AFTER`を過ぎた時だけ延長して延長のcommitを抑える。
 延長は所有者が生きている証拠がある時だけ行う。証拠は、着手した会話（`session`）自身の照会と、
-agents_serverの登録簿で稼働中（running）の委譲先である。process-loopの監督は自分の会話IDを照会者として定期的に照会する（`loop/leases.py`）。
+agents_serverの登録簿で稼働中（running）の委譲先である。process-loopのスーパーバイザーは自分の会話IDを照会者として定期的に照会する（`loop/leases.py`）。
 `delegated`はagents_serverの委譲先が着手したことを表し、同じホストの登録簿から消えたら期限を待たずに解放する。
 エージェントがprocessingの項目を変える操作は、着手した会話か委譲元が`remember`で控えたリースのidを持つ場合だけ`guard`が通す。
 pyfltr: allow-comment
@@ -175,13 +175,20 @@ def leased(private_notes: pathlib.Path, filenames: Iterable[str]) -> bool:
     return False
 
 
-def _not_held(reason: str) -> WebInputError:
+def _not_held(reason: str, *, expires: datetime.datetime | None = None) -> WebInputError:
+    # 解放は照会時に起きるため、時刻ではなく照会の結果でやり直しを決めさせる。  # pyfltr: allow-comment
+    # ユーザーの操作は自分で引き取る時の選択肢として最後に置き、依頼の文にしない。  # pyfltr: allow-comment
+    deadline = "期限の時刻は目安で、過ぎても照会で解放されていなければやり直さない。" if expires is not None else ""
     return WebInputError(
         reason,
         next_action=(
-            "この項目の操作を止める。結果を残す場合は`atk wi edit --append`で本文へ追記する。"
-            "期限切れで解放された後に別の担当が着手し直した可能性があり、"
-            "引き取りが必要ならユーザーが端末か`atk serve`から操作する"
+            "(1) この項目の操作を止める。結果を残す場合は`atk wi edit --append`で本文へ追記する。"
+            "(2) `atk wi list`で現在の状態を照会する。期限切れか所有者の消失で解放されてinboxへ戻っていれば、"
+            "担当が正規の着手（`atk wi start-processing`）からやり直す。"
+            "processingのままなら所有者に、別の担当が着手し直していればその担当に任せる。"
+            f"{deadline}"
+            "(3) ユーザーが自分で引き取ると決めた時は、ユーザーが端末か`atk serve`から操作できる"
+            "（担当からユーザーへこの操作を依頼しない）"
         ),
     )
 
@@ -204,7 +211,9 @@ def guard(
         if not any(record.get(path.name) == current.id for record in owned):
             raise _not_held(
                 f"{path.name}は別の着手（{format_display_time(current.acquired)}、ホスト{current.host}、"
-                f"会話{current.session or '不明'}）が処理中で、この会話はそのリースを持たない"
+                f"会話{current.session or '不明'}）が処理中で、この会話はそのリースを持たない。"
+                f"リースの期限は{format_display_time(current.expires)}の見込み（所有者の活動で延びることがある）",
+                expires=current.expires,
             )
         expected[path.relative_to(private_notes).as_posix()] = current.id
     if not expected:

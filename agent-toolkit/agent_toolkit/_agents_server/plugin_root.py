@@ -88,7 +88,7 @@ def resolve_stable_plugin_root(plugin_root: Path | None = None, *, independent: 
 def _resolve_shared_root(root: Path) -> Path:
     """配布元別の排他の下で、同じ内容の完成済み実体を見つけるか作り、使用登録を済ませて返す。
 
-    実体は使い終えたプロセスが消さず、最終使用から期限を過ぎた後に掃引が回収する（`managed_temp.MAX_AGE_DAYS`）。
+    実体は使い終えたプロセスが消さず、最終使用から期限を過ぎた後に掃引が回収する（`managed_temp.PLUGIN_ROOT_MAX_AGE_SECONDS`）。
     担当は起動したサーバーの世代より長く生き、起動本文が指す実体を使い続けるためである。
     同じ内容の起動は同じ実体を共有し、期限内の実体の数を内容の版の数に抑える。 pyfltr: allow-comment
     """

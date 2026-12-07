@@ -35,7 +35,7 @@ modからの`/restart`制限を回避する経路は作らない。
 
 `apply_runtime_changes` はメインから対象を予約する。
 受付を回収した予約は、メインの次のモデル呼出しの境界でそのターンを区切って反映する。
-巡回の統括のようにREPLやStop hookの追加文脈でターンを終えない会話では、ターンの完了を待つと反映されないためである。
+巡回のオーケストレーターのようにREPLやStop hookの追加文脈でターンを終えない会話では、ターンの完了を待つと反映されないためである。
 受付期限を過ぎた予約も、同じターンが続く限り区切って反映する。
 ユーザーがターンを中断したときは取り消す。
 ホストがアイドルになった後、公開のMCP再接続コマンドを先に実行し、プラグインを再読み込みする。
@@ -67,9 +67,13 @@ Remote Controlを無効にする案はユーザーの遠隔操作を失わせる
 実上限時の`percentUsed`と、猶予後の打切り時のStopFailure発火は観測しておらず、予約の永続化は検証の範囲に含めない。
 Remote Control接続での猶予通知と解除後のturnの対応付けは[audit-records-usage-limit.md](audit-records-usage-limit.md)「agent-toolkit/skills/report-to-user/references/usage-limit.md：利用上限の予告・猶予通知への対応：2026年10月14日」にある。
 
-## 会話の容量の区切り（委譲先と統括）
+## 会話の容量の区切り（委譲先とオーケストレーター）
 
-WI `20261203-111301-001.md`の第2段で、対話メインと同じ境界（`agent_toolkit._common.context_policy`の`BOUNDARY_TOKENS`）と同じ使用量の読み方（`context_usage_record.py`）を委譲先と統括へ広げた。
+区切りは3段で広げた。
+第1段は対話メイン、第2段はagents_serverの委譲先とオーケストレーター、第3段はホストの組み込みの子（Claude Codeの`Agent`とCodexの`spawn_agent`で起動した子）を対象とする。
+境界は`agent_toolkit._common.context_policy`の`BOUNDARY_TOKENS`で、2026年12月7日の値は385kである。
+
+WI `20261203-111301-001.md`の第2段で、対話メインと同じ境界（`agent_toolkit._common.context_policy`の`BOUNDARY_TOKENS`）と同じ使用量の読み方（`context_usage_record.py`）を委譲先とオーケストレーターへ広げた。
 委譲先は自分の会話を圧縮できないので、処置は停止と交代である。
 委譲先はPostToolUseの通知か`atk run-script context-boundary`で境界を超えたと知り、残る作業を終えられなければ再開情報を残して`続行できない区分: context_handoff`で返す。
 委譲元は返却の区分を見て`handoff_from`で後任へ渡し、完了した返却では交代しない。
@@ -78,29 +82,62 @@ WI `20261203-111301-001.md`の第2段で、対話メインと同じ境界（`age
 委譲先は自分の記録を同じ定義で読めるので、判定は委譲先に置き、サーバーは返却の区分から次の操作を案内するだけにした（`result_projection.py`）。
 ホストの強制圧縮の直前に一律に止める方式と、使用量だけを見て常に動く別の処理は作らない。
 
-統括も委譲先の印を持つが、`context_handoff`で返しても監督は交代させない。
-hookは監督が統括を起動する作業ディレクトリ（`<状態領域>/process-loop/supervisor/work`）を`cwd`で見分け、統括には`atk wi process-loop handoff`で交代を求める通知だけを出す。
+オーケストレーターも委譲先の印を持つが、`context_handoff`で返してもスーパーバイザーは交代させない。
+hookはスーパーバイザーがオーケストレーターを起動する作業ディレクトリ（`<状態領域>/process-loop/supervisor/work`）を`cwd`で見分け、オーケストレーターには`atk wi process-loop handoff`で交代を求める通知だけを出す。
 起動時の工程名（`orchestrate`）を環境変数で委譲先へ渡す案は、Claude・Codexの起動と再開の全経路へ値を通す必要があり、判別の用途に比べて変更が大きいため採らない。
-統括が作業ディレクトリの外へ移った後の発火では委譲先向けの通知になるが、監督の伝言が同じ境界で交代を促す。
+オーケストレーターが作業ディレクトリの外へ移った後の発火では委譲先向けの通知になるが、スーパーバイザーの伝言が同じ境界で交代を促す。
 
-統括の交代の目安は同じ境界を使い、区切りを待たずに交代させる上限`ROTATION_CEILING_TOKENS`はホストの安全網`HOST_FALLBACK_TOKENS`の9割（450k）に置く。
-旧値の目安400k・上限600kでは、配布するホストの安全網500kが上限より先に発動し、統括の会話の途中で強制圧縮が起きえた。
-上限を安全網より下に置けば、turnの区切りで判定する監督が先に交代させる。
+オーケストレーターの交代の目安は同じ境界を使い、区切りを待たずに交代させる上限`ROTATION_CEILING_TOKENS`はホストの安全網`HOST_FALLBACK_TOKENS`の9割（450k）に置く。
+旧値の目安400k・上限600kでは、配布するホストの安全網500kが上限より先に発動し、オーケストレーターの会話の途中で強制圧縮が起きえた。
+上限を安全網より下に置けば、turnの区切りで判定するスーパーバイザーが先に交代させる。
 turnの途中で上限を越えて安全網まで伸びた時は、ホストの強制圧縮が安全網として残る。
-目安と上限の初期値は、公開後に統括の交代の頻度と処置点の観測で決め直す。
+目安と上限の初期値は、公開後にオーケストレーターの交代の頻度と処置点の観測で決め直す。
 
 会話類型ごとの使用量の取得元と処置は次のとおりである（2026年12月7日、Claude Code 2.1.337、codex-cli 0.174.0の手元のコードと記録で確かめた）。
 
 | 会話類型 | 使用量の取得元 | 判定の時機と処置 | ホストの安全網 |
 | --- | --- | --- | --- |
-| Claude Code・Codexの対話メイン | 当該会話の記録（第1段） | PostToolUseの通知と待機前の照会。明示圧縮 | 配布設定の500k |
+| Claude Code・Codexの対話メイン | 当該会話の記録（第1段） | PostToolUseの通知と待機前の照会。明示圧縮 | 配布設定の500k（Claude Code 2.1.337の手元の記録では約467kで自動圧縮） |
 | agents_serverのClaude委譲先 | 当該会話の記録。SDKのhookは`agent_id`を持たずメインの文脈として通知が届く | 同上の時機。`context_handoff`で返して交代 | `setting_sources`に`user`があり、配布した`autoCompactWindow`を読む（発動は未観測） |
 | agents_serverのCodex委譲先 | 当該threadのロールアウト記録。`codex_instructions.py`が`hooks.codex.json`と`features.hooks`を渡す | 同上 | `config.toml`の`model_auto_compact_token_limit`（App Serverでの発動は未観測） |
-| process-loopの統括 | agents_serverの`context_tokens`（ClaudeはSDKの`get_context_usage`、Codexは当該turnの`thread/tokenUsage/updated`） | 監督がturnの区切りで、境界超過で1回知らせ、上限で交代 | 委譲先と同じ |
+| process-loopのオーケストレーター | agents_serverの`context_tokens`（ClaudeはSDKの`get_context_usage`、Codexは当該turnの`thread/tokenUsage/updated`） | スーパーバイザーがturnの区切りで、境界超過で1回知らせ、上限で交代 | 委譲先と同じ |
 | Antigravity・OpenCodeの委譲先 | agents_serverの`context_tokens`だけ（hookは通知しない） | 未対応 | Antigravityは`AGY_CLI_AUTO_COMPACT_OVERRIDE`。OpenCodeは未確認 |
-| Claude Codeの`Agent`の子、Codexの組み込みの子 | `Agent`の子は`subagents/agent-<id>.jsonl`の`usage`にあるが、`context_usage_record.py`は`isSidechain`の行を除く | 未対応（第3段）。hookは`agent_id`付きの発火に通知しない | 未確認 |
+| Claude Codeの`Agent`の子 | 親の記録の横の`<会話ID>/subagents/agent-<agent_id>.jsonl`で、`isSidechain`かつ同じ`agentId`の行の`usage`（hookの`transcript_path`は親の記録を指す） | 子の中のPostToolUseの通知だけ（`context-boundary`は子を読まない）。`context_handoff`で返し、親が後任を起動 | 親の自動圧縮の窓を継ぐ。ユーザーやプロジェクトのエージェント定義（`.claude/agents/`）の`autoCompactWindow`は窓を下げるだけで、プラグインのエージェントの定義では無視される |
+| Codexの組み込みの子（`spawn_agent`） | hookの`transcript_path`が指す子自身のロールアウト記録。`token_usage_record`は`thread_id`が子の行だけを使う。`token_count`はthreadの欄を持たず、子自身の記録にある行をそのまま使う。`token_usage_record`の行の`session_id`とhookの`session_id`は、どちらも親の会話IDである | 同上。`turn_id`は子のturn | 親の`model_auto_compact_token_limit`（配布設定の500k）を継ぐ。機能`subagent_default_context_limits`を有効にした時だけモデルの既定へ戻る（既定は無効） |
 
 未対応の行は合格扱いにしない。
+
+### 組み込みの子（第3段）
+
+WI `20261207-011045-001.md`で、第1段・第2段と同じ境界と使用量の読み方を組み込みの子へ広げた。
+子は自分の会話を圧縮できないので、委譲先と同じく再開情報を返却に書き、未完の単位を`context_handoff`で返す。
+親は委譲元として、`agent-toolkit:delegate/references/delegation-receiving.md`のとおり後任を起動する。
+完了した子は交代しない。
+hookは`agent_id`を持つ発火を子として扱い、委譲先やオーケストレーターの判定より先に子の通知を出す。
+通知済みの印は子ごとに分けて親の会話の状態に置くので、親や別の子の印と混ざらない。
+
+使用量の取得元は2026年12月7日に手元の記録とホスト本体で確かめた。
+Claude Codeの子の記録296件では、自動圧縮36件がClaude Code 2.1.336で約360k〜375kで起きていた。
+配布設定の`autoCompactWindow`が400kだった時期にあたり、子が親の窓を継ぐことと合う。
+2.1.337の本体では、子の窓は親の窓と、ユーザーやプロジェクトのエージェント定義の`autoCompactWindow`の小さい方になる。
+プラグインのエージェントの定義の`autoCompactWindow`は無視され、親の窓がそのまま使われる。
+配布設定を500kへ上げた後は、境界（385k）から窓の名目値（500k）まで115kある。
+実際の自動圧縮はメインの記録で約467kで起きており、境界からその発動点までは約82kである。
+Codexの子では、PostToolUseのhookが`session_id`に親の会話ID、`agent_id`に子のthread IDを持って発火していた。
+2026年12月5日のcodex-cli 0.173.0の子について、agent-toolkitのhook状態に子のthread IDの通知記録が残っていたことで確かめた。
+hookの入力の組み立てはcodex-cli 0.174.0のソース（タグ`rust-v0.174.0`の`codex-rs/core/src/hook_runtime.rs`の`run_post_tool_use_hooks`）で確かめた。
+`session_id`はagentの系列の識別子（親の会話ID）、`turn_id`は子のturn、`transcript_path`は子自身のロールアウト記録、`agent_id`は子のthread IDである。
+`transcript_path`が無い時は`agent_id`からロールアウト記録を探す。
+子の設定は親の設定の複製で（`codex-rs/core/src/agent/child_config.rs`の`build_agent_shared_config`）、自動圧縮の上限も親の値を継ぐ。
+機能`subagent_default_context_limits`（開発中、既定は無効）を有効にした時だけ、上限を外してモデルの既定（窓の9割）に戻す。
+通常の自動圧縮は子にも働き、子を対象から外す設定は無い。
+開発中の機能`async_compaction_root_only`は、ターンと並行して先に要約を作る圧縮（機能`async_compaction`、既定は無効）だけを親に限るもので、通常の自動圧縮は変えない。
+子で境界を超えた事例と、子の自動圧縮の実機の発動はまだ観測していない。
+
+第2段の公開時点では、PostToolUseの呼び出し口がメインに限る判定（`is_main_agent_context`）の内側にあった。
+そのため、agents_serverの委譲先とオーケストレーターには通知が届いていなかった。
+第3段で呼び出しをその判定の外へ出し、主体の判別を通知の側に置いた。
+第2段の効果（委譲先での`context_handoff`の返却と`handoff_from`での後任の起動）は、この修正の公開後に観測する。
 
 ## ユーザーの要求と見直しの基準
 

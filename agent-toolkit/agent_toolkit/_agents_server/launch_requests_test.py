@@ -16,6 +16,7 @@ import pytest
 from agent_toolkit._agents_server import launch_requests, mcp_tools
 from agent_toolkit._agents_server import plugin_root as plugin_roots
 from agent_toolkit._agents_server.role_runtime import RuntimeCode
+from agent_toolkit._agents_server.session_errors import StartInputError
 from agent_toolkit._common import startup_documents, task_documents
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX, ActionableError
 from agent_toolkit._testing.agents_server_support import (
@@ -505,3 +506,32 @@ async def test_add_wi_start_requires_unfenced_compact_input(tmp_path: pathlib.Pa
         params["投入する要求"] = compact + "\n発話: 依頼の原文"
         await mcp_tools.start(str(tmp_path), subagent_md_path="add-wi", extra_params=params)
         assert len(backend.start_calls) == 1
+
+
+@pytest.mark.parametrize(
+    ("label", "normalized"),
+    [
+        ("AWI投入前レビュー", "awi投入前レビュー"),
+        ("impl-G1", "impl-g1"),
+        (" wi-draft  review\n設計 ", "wi-draft-review-設計"),
+        ("Ｂad", "Ｂad"),
+        (None, None),
+    ],
+)
+def test_normalize_start_label_lowers_ascii_and_joins_words(label: str | None, normalized: str | None) -> None:
+    assert launch_requests.normalize_start_label(label) == normalized
+
+
+def test_start_input_checks_carry_recorded_kind() -> None:
+    def kind(check: Any, *args: Any, **kwargs: Any) -> str:
+        with pytest.raises(StartInputError) as caught:
+            check(*args, **kwargs)
+        return caught.value.kind
+
+    assert kind(launch_requests.validate_start_inputs, "delegate", prompt="直す", whole_contract_path="/c") == (
+        "missing_required"
+    )
+    assert kind(launch_requests.validate_start_inputs, "explore", prompt="調べる", command="ls") == "other"
+    assert kind(launch_requests.require_start_cwd) == "missing_required"
+    assert kind(launch_requests.validate_start_label, "a--b") == "type_mismatch"
+    assert kind(launch_requests.validate_model_type_for_mode, "explore", "execute") == "other"

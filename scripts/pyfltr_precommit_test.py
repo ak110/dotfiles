@@ -1,3 +1,4 @@
+import os
 import pathlib
 import subprocess
 from typing import Any
@@ -201,6 +202,56 @@ def test_integration_runs_always_target_tests_even_when_unchanged(
     assert [path for path in lint if path.startswith(str(repo))] == [str(repo / "src" / "a.py")]
     assert set(tests[3].split(",")) == {name for name in load_config(config_dir=repo).commands if name != "pytest"}
     assert [path for path in tests if path.startswith(str(repo))] == [str(repo / "checks" / "scan_invariant_test.py")]
+
+
+@pytest.mark.parametrize("configured", [None, "10"])
+@pytest.mark.parametrize("layout", ["together", "separate"])
+def test_integration_gives_pytest_the_integration_timeout_unless_configured(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, configured: str | None, layout: str
+) -> None:
+    repo = _repository(tmp_path)
+    if layout == "separate":
+        (repo / "pyproject.toml").write_text(
+            '[tool.pyfltr]\npytest-always-targets = ["*_invariant_test.py"]\n', encoding="utf-8"
+        )
+        (repo / "scan_invariant_test.py").write_text("def test_scan():\n    pass\n", encoding="utf-8")
+        commit_all(repo, "init")
+    base = run_git(repo, "rev-parse", "HEAD").stdout.strip()
+    (repo / "src" / "a.py").write_text("x = 2\n", encoding="utf-8")
+    (repo / "src" / "a_test.py").write_text("from src import a\n", encoding="utf-8")
+    commit_all(repo, "change")
+    monkeypatch.chdir(repo)
+    if configured is None:
+        monkeypatch.delenv("PYTEST_TIMEOUT", raising=False)
+    else:
+        monkeypatch.setenv("PYTEST_TIMEOUT", configured)
+    launched: list[tuple[list[str], dict[str, str] | None]] = []
+    actual_run = subprocess.run
+    actual_which = pyfltr_precommit.shutil.which
+
+    def run(args: list[str], **kwargs: Any) -> subprocess.CompletedProcess[Any]:
+        if args[0] == "test-pyfltr":
+            launched.append((args, kwargs.get("env")))
+            return subprocess.CompletedProcess(args, 0)
+        return actual_run(args, check=kwargs.pop("check", False), **kwargs)
+
+    monkeypatch.setattr(
+        pyfltr_precommit.shutil, "which", lambda name, **kw: "test-pyfltr" if name == "pyfltr" else actual_which(name, **kw)
+    )
+    monkeypatch.setattr(pyfltr_precommit.subprocess, "run", run)
+
+    assert pyfltr_precommit.main(["--integration", base]) == 0
+
+    def effective(env: dict[str, str] | None) -> str | None:
+        return (os.environ if env is None else env).get("PYTEST_TIMEOUT")
+
+    expected = configured or "60"
+    with_pytest = [env for argv, env in launched if "pytest" not in argv[3].split(",")]
+    assert [effective(env) for env in with_pytest] == [expected]
+    without_pytest = [env for argv, env in launched if "pytest" in argv[3].split(",")]
+    assert len(without_pytest) == (1 if layout == "separate" else 0)
+    assert all(env is None for env in without_pytest)
+    assert os.environ.get("PYTEST_TIMEOUT") == configured
 
 
 def _record_pyfltr(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:

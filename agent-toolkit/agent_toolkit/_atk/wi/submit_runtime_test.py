@@ -278,7 +278,9 @@ def test_same_target_batches_requests_and_retries_only_unstarted_lock_conflict(n
 
 @pytest.mark.cpu_limit(
     1.5,
-    reason=("監督消失を再観測し、同じ実保存報告へ回復して再投入しない。同じ実Git保存群の所有CPU最大0.672秒を基準にする。"),
+    reason=(
+        "スーパーバイザーの消失を再観測し、同じ実保存報告へ回復して再投入しない。同じ実Git保存群の所有CPU最大0.672秒を基準にする。"
+    ),
 )
 def test_disappeared_supervisor_is_reobserved_without_resubmission(notes, monkeypatch, capsys):
     _defer(monkeypatch)
@@ -299,9 +301,9 @@ def test_disappeared_supervisor_is_reobserved_without_resubmission(notes, monkey
     observed = json.loads(output)
     assert observed["run"]["run_id"] == run["run_id"]
     assert observed["run"]["status"] == "failed"
-    assert "監督消失" in observed["run"]["failure"]
+    assert "スーパーバイザーの消失" in observed["run"]["failure"]
     assert observed["run"]["report_synced"]
-    # pyfltr: allow-comment 監督の失敗の報告は事後承認型で、回答を待つためinboxに残る。
+    # pyfltr: allow-comment スーパーバイザーの失敗の報告は事後承認型で、回答を待つためinboxに残る。
     assert sorted(layout.entry_state_of(entry) for entry in layout.iter_entry_paths(notes)) == ["inbox", "inbox"]
 
 

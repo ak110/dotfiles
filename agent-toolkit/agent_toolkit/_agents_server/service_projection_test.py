@@ -8,6 +8,7 @@ import itertools
 import json
 import os
 import pathlib
+import time
 from typing import Any, Literal, cast
 
 import pytest
@@ -776,3 +777,24 @@ async def test_registry_end_converges_in_every_update_order(
             {"identity": identity, "source": hub.generation, "operation": "snapshot", "arguments": {**old, "sessions": []}}
         )
         assert ("child" in _rows(hub)) == (saved and not ended), order
+
+
+@pytest.mark.asyncio
+async def test_activation_runs_expiry_sweep_without_removing_hub_status_file(tmp_path: pathlib.Path) -> None:
+    now = time.time()
+    status = tmp_path / "agents-server" / "root" / "root.json"
+    status.parent.mkdir(parents=True)
+    status.write_text("{}", encoding="utf-8")
+    orphan = session_registry.registry_directory(tmp_path) / ".locks" / "orphan.lock"
+    orphan.parent.mkdir(parents=True)
+    orphan.touch()
+    os.utime(orphan, (now - 8 * 24 * 60 * 60, now - 8 * 24 * 60 * 60))
+    writer = service_projection.ServiceStatusWriter(
+        {},
+        shared_roots.StatusFileIdentity("root", "root.json", None),
+        cast(service_projection.ProjectionHub, _Hub(tmp_path)),
+    )
+    await writer.activate_async()
+    assert (tmp_path / "sweeps" / "agents-server-activation").is_file()
+    assert not orphan.exists()
+    assert status.read_text(encoding="utf-8") == "{}"

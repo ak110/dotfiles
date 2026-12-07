@@ -305,6 +305,9 @@ ASSEMBLY: dict[str, str] = {
     "。確認できない項目は足りない認可・入力・環境と再開条件を示し、確認した見送りと分けてください。",
     "COMPLETION_OUTSTANDING_BODY": "委譲先の未回収の結果または応答待ちがある。\n{pending}",
     "COMPLETION_OUTSTANDING_FIX": "未回収の結果を`atk agents wait`で受け取り、応答待ちの担当へ指示を返してください。",
+    "COMPLETION_UNRESOLVED_CORRECTION_BODY": "作業契約の完遂事項に未処理の是正が{count}件残っている（例: {first}）。",
+    "COMPLETION_UNRESOLVED_CORRECTION_FIX": "是正の工程を終え、実施結果・見送る根拠・正式な引き継ぎを原本で確かめてから"
+    "該当行を作業契約から消し、その後に完了報告を送ってください。",
     # 進捗、委譲の待機と観測  # pyfltr: allow-comment
     "PROGRESS_SELF_CHECK_ELAPSED_TEXT": "この主体の初回観測から{elapsed}たった。",
     "PROGRESS_SELF_CHECK_ELAPSED_TEXT_2": "初回観測の保存時刻が通知生成時刻より後にあるため、経過時間は不明。",
@@ -354,10 +357,16 @@ ASSEMBLY: dict[str, str] = {
     "AGENTS_SERVER_WAIT_REGISTRATION_FAILED_FIX": "`atk agents wait`はこのセッションを待機対象として扱わないため、終了は`agen"
     "ts_server`の`show`で確認してください。",
     "TRUNCATED_OUTPUT_BODY": "観測した元の出力量は{tokens}トークン。{truncated_output_guidance}",
-    "IMPLEMENT_RELEASE_COMPLETE_BODY": "完了で終える場合は、`agent-toolkit:report-to-user/SKILL.md`「工程」に従い、未保存のWI"
-    '原稿を先に保存し（工程3）、作業契約の要求ごとの結果を確かめ（工程5）、完了報告を`send_to_user`の`kind: "completion"`で送'
-    "って送達の成功を確かめてから、最後のツール呼び出しとして`atk agents-exit-session --after-completion`を実行してください（"
-    "工程7）。保留を解いたマージ用AWI: {released}",
+    "COMPLETION_GUIDANCE_BODY": "完了で終える場合は、`agent-toolkit:report-to-user/SKILL.md`「工程」に従い、未保存のWI原稿を先"
+    "に保存し（工程3）、作業契約の要求ごとの結果を確かめ、完遂事項に`- 未処理の是正:`の行が残っていれば先に終えてください（工程"
+    "5）。完了報告は`agent-toolkit:report-to-user/references/report-formats.md`「作業完了報告のフォーマット」で書き、送る前に"
+    '`send_to_user_preflight`で前提を確かめ、`send_to_user`の`kind: "completion"`で送って送達の成功を確かめてから、最後のツー'
+    "ル呼び出しとして`atk agents-exit-session --after-completion`を実行してください（工程7）。{subject}",
+    "COMPLETION_GUIDANCE_SHORT_BODY": "完了で終える場合は、先の案内どおり未処理の是正を終えてから「作業完了報告のフォーマッ"
+    'ト」で書き、`send_to_user_preflight`の後に`kind: "completion"`で送り、最後に`atk agents-exit-session --after-completion'
+    "`を実行してください。{subject}",
+    "COMPLETION_GUIDANCE_RELEASED": "保留を解いたマージ用AWI: {names}",
+    "COMPLETION_GUIDANCE_SAVED": "保存・更新したWI: {names}",
     # 実装の結果と巡回  # pyfltr: allow-comment
     "WI_QUEUE_CHANGES_BODY": "WIキューに変化があった: ",
     "WI_QUEUE_CHANGES_BODY_2": "。`agent-toolkit:process-wi/references/orchestration.md`に従って選"
@@ -444,6 +453,23 @@ ASSEMBLY: dict[str, str] = {
     "由に案を退けた場合は、ツールや手続きを直して実行する案とも比べてください。ユーザーにしか決められない点があるときは、区分"
     "名だけでなく、何を決めてもらうかと手元の証拠では決められない理由を質問本文に書いてください。書式: 確認区分: 区分: 決めて"
     "もらう対象（区分は目的・要件・選好・認可・ユーザー固有の値）。",
+    "DECISION_FACT_QUESTION_BODY": "質問{index}の確認対象「{subject}」は、この会話で調査により確定し"
+    "た事実として登録済みである: {value}（出所: {source}）。認可以外の区分では、確定した事実をユ"
+    "ーザーへ尋ね直さない。",
+    "DECISION_FACT_QUESTION_FIX": "登録済みの事実で判断を進め、この質問を外して残りを送るか、質問をやめてください。"
+    "事実が誤っているか古い場合は、調べ直した値を`atk run-script decision-signal -"
+    "- fact`で登録し直すか、`atk run-script decision-signal -- remov"
+    "e --kind fact --subject <対象>`で外してから送ってください。ユーザーの認可が要る問"
+    "いは、区分を`認可`とし、認可する操作を対象に書いてください。",
+    "DECISION_PENDING_EDIT_BODY": "`{path}`への編集は、回答待ちの確認「{subject}」の適用先に当たる（{state}）。",
+    "DECISION_PENDING_NO_ANSWER": "登録後の回答なし",
+    "DECISION_PENDING_UNVERIFIED_QUOTE": "記録した逐語を、登録後のユーザーの発話に確認できない",
+    "DECISION_PENDING_EDIT_FIX": "回答に依存しない他の箇所の編集は続けられます。回答を得るまで、この適用先の該当箇"
+    "所は変えないでください。登録後に`AskUserQuestion`で同じ確認区分の対象を尋ねた回答と、登録時に"
+    "結び付けたUWIの回答は自動で数えます。会話の発話で受けた回答は`atk run-script decisio"
+    "n-signal -- answer --subject <対象> --quote <発話の逐語>`で記録して"
+    "ください。確認が不要になった場合は理由を報告に書き、`atk run-script decision-sign"
+    "al -- remove --kind pending --subject <対象>`で外してください。",
     "USER_FACING_LANGUAGE_BODY": "対象の入力欄: `{field_name}`。この入力本文を日本語の説明として判定できない。",
     # タスク起動と発話  # pyfltr: allow-comment
     "PLAN_FILE_CHECK_BODY": "処理対象WI一覧 {file_path} への書き込み後は、一覧の構造を確かめてください: 起動部分へ`run-script"

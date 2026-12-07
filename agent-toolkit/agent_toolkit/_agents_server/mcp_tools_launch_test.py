@@ -197,7 +197,7 @@ async def test_start_label_defaults(monkeypatch: pytest.MonkeyPatch, tmp_path: p
     ("mode", "label"),
     [
         *((mode, "あ" * 33) for mode in ("task", "delegate", "explore", "write", "shell")),
-        *(("explore", label) for label in ("依頼" * 48 + "する", "", "   ", "設計\nレビュー", "a--b", "a\u200bb")),
+        *(("explore", label) for label in ("依頼" * 48 + "する", "", "   ", "設計、レビュー", "a--b", "a\u200bb", "Ｂad")),
     ],
 )
 @pytest.mark.asyncio

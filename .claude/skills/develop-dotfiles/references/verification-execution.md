@@ -183,6 +183,8 @@ pytestは試験が所有するCPUと、待機も含む実時間を別に判定�
 - 控除前のgross CPUが`max(10秒, secondsの10倍)`以上なら失敗する。
   `seconds`の既定は0.5秒で、`call_limit`はgrossの判定に使わない。
 - ハングはpytest-timeoutで10秒を既定に打ち切る（CIは共有ランナーの遅さを見込み、環境変数`PYTEST_TIMEOUT`で90秒にする）。
+  統合時検証（`scripts/pyfltr_precommit.py --integration`）は並行レーンの負荷を見込み、`PYTEST_TIMEOUT`が未設定ならpytestへ[統合時検証の入口](../../../../scripts/pyfltr_precommit.py)の`_INTEGRATION_PYTEST_TIMEOUT`（60秒）を渡し、明示した値はそのまま使う。
+  レーン担当が直接起動する変更範囲の検証では、同じ値を`PYTEST_TIMEOUT`に指定する。
   正常時にも既定を超える試験は、先に短縮を検討し、実境界の検証に時間が必要なら`pytest.mark.timeout`で個別に指定する。
   個別の値は手元の所要から決める。
   `PYTEST_TIMEOUT`か`--timeout`の指定がある環境では、試験の共通プラグインがそれより短い個別の値をその値まで引き上げるため、CIの遅さに合わせて個別の値を足したり上げたりしない。

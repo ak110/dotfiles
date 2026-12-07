@@ -224,7 +224,7 @@ def _origin(tmp_path: pathlib.Path, repo: pathlib.Path) -> pathlib.Path:
 
 @pytest.mark.usefixtures("idle_lane")
 def test_successor_lists_previous_owner_and_takes_over_or_discards(tmp_path, monkeypatch, capsys):
-    """統括の交代後、後任は全所有分の一覧から前任の登録を見つけて処置する。  pyfltr: allow-comment"""
+    """オーケストレーターの交代後、後任は全所有分の一覧から前任の登録を見つけて処置する。  pyfltr: allow-comment"""
     repo, selected, finished = _create(tmp_path, monkeypatch, capsys)
     code, unfinished, stderr = _create_in(capsys, monkeypatch, "lane-test-session", repo, selected, lane_id="lane-02")
     assert code == 0, stderr

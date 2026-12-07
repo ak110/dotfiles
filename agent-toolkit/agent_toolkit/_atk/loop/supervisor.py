@@ -1,8 +1,10 @@
-"""常駐の統括（agents_server上のLLMのセッション）を起こし、交代させ、生かしておく監督の本体。  pyfltr: allow-comment
+"""スーパーバイザーの本体。  pyfltr: allow-comment
 
-監督は判断をしない。担当のturn終了・ユーザーの伝言・急ぎのWIの新着・時刻の契機を統括のturnの区切りで1通にまとめて送り、
-統括が止まったか交代を求めた時に後任を起動するだけである（設計は`docs/development/design-process-loop-llm-orchestrator.md`）。
-監督の記録（`state.json`）は配送の読み位置（知らせ済みの急ぎのWIの名前を含む）と統括の会話IDだけで、
+常駐のオーケストレーター（agents_server上のLLMのセッション）を起こし、交代させ、生かしておく。
+
+スーパーバイザーは判断をしない。担当のturn終了・ユーザーの伝言・急ぎのWIの新着・時刻の契機・定期の仕事の期日をオーケストレーターのturnの区切りで1通にまとめて送り、
+オーケストレーターが止まったか交代を求めた時に後任を起動するだけである（設計は`docs/development/design-process-loop-llm-orchestrator.md`）。
+スーパーバイザーの記録（`state.json`）は配送の読み位置（知らせ済みの急ぎのWIの名前を含む）とオーケストレーターの会話IDだけで、
 レーンとWIの状態は持たない（正はレーンの登録・WIのリース・Git）。
 読み位置は送信の成功の後に進めるので、途中で落ちた時は同じ伝言を送り直す（少なくとも1回）。
 """
@@ -19,17 +21,19 @@ import uuid
 from collections.abc import Iterable, Mapping
 from typing import Any, Literal, Protocol
 
+from agent_toolkit._atk.loop import periodic, retention
 from agent_toolkit._atk.wi import process_loop_release
-from agent_toolkit._common import context_policy, display_time, session_registry_state
+from agent_toolkit._common import context_policy, display_time, progress_service_load, service_load, session_registry_state
 from agent_toolkit._common.atomic_file import atomic_write
 
 WORK_DIRECTORY = "work"
-"""統括の作業ディレクトリの、監督の記録の中の名前。hookは統括の判別に使う。  pyfltr: allow-comment"""
-IDLE_WAKE_SECONDS = 1800
-"""契機が無くても統括を起こす間隔。  pyfltr: allow-comment"""
+"""オーケストレーターの作業ディレクトリの、スーパーバイザーの記録の中の名前。  pyfltr: allow-comment
+
+hookはオーケストレーターの判別に使う。
+"""
 FAILURE_WINDOW_SECONDS = 3600
 FAILURE_LIMIT = 3
-"""この時間内にこの回数だけ統括が止まったら、起こし直さずに監督を止める。  pyfltr: allow-comment"""
+"""この時間内にこの回数だけオーケストレーターが止まったら、起こし直さずにスーパーバイザーを止める。  pyfltr: allow-comment"""
 DISTRIBUTION_QUIET_SECONDS = 600
 DISTRIBUTION_LIMIT_SECONDS = 1800
 """配布物の更新による交代は、最後の変化からQUIETたつか、最初の不一致からLIMITたった後のturnの区切りで行う。
@@ -38,27 +42,27 @@ DISTRIBUTION_LIMIT_SECONDS = 1800
 pyfltr: allow-comment
 """
 USAGE_LIMIT_WAIT_SECONDS = 1800
-"""統括が利用上限で失敗し、解除予定時刻が取れない時に待つ間隔。  pyfltr: allow-comment"""
-LABEL = "統括"
+"""オーケストレーターが利用上限で失敗し、解除予定時刻が取れない時に待つ間隔。  pyfltr: allow-comment"""
+LABEL = "オーケストレーター"
 UNREACHABLE = "unreachable"
-"""agents_serverへ照会できなかった。統括が止まったとは見なさず、次の点検で確かめ直す。  pyfltr: allow-comment"""
+"""agents_serverへ照会できなかった。オーケストレーターが止まったとは見なさず、次の点検で確かめ直す。  pyfltr: allow-comment"""
 
-BOOT_PROMPT = """process-loopの統括として動く。
+BOOT_PROMPT = """process-loopのオーケストレーターとして動く。
 `agent-toolkit:process-loop`スキルを読み、目的・制約・判断基準に従う。
 状態は会話に持たず、レーンの登録、WI（`atk wi list`）、Gitから毎回読み直して続ける。
-交代で起動された時は、監督の最初の伝言にある前任の引き継ぎを読む。
+交代で起動された時は、スーパーバイザーの最初の伝言にある前任の引き継ぎを読む。
 担当の起動・送信・停止、レーンとWIの状態を変える`atk`の操作は`atk wi process-loop exec -- <atkの引数>`で行う。
-この操作は監督の会話IDを所有者にするので、統括が交代しても担当・レーン・WIのリースの所有は変わらない。
-agents_serverのMCPツールで担当を起動しない（所有が統括の会話に付き、交代で失われる）。
+この操作はスーパーバイザーの会話IDを所有者にするので、オーケストレーターが交代しても担当・レーン・WIのリースの所有は変わらない。
+agents_serverのMCPツールで担当を起動しない（所有がオーケストレーターの会話に付き、交代で失われる）。
 担当の終了は`atk agents wait`で待たずにturnを終える。
-監督が担当のturn終了・ユーザーの伝言・急ぎのWIの新着・時刻の契機で次のturnを起こす。
+スーパーバイザーが担当のturn終了・ユーザーの伝言・急ぎのWIの新着・時刻の契機・定期の仕事の期日で次のturnを起こす。
 各turnの最後の応答は先頭行を`状態: completed`にし、そのturnで行ったことと次に待つ契機を短く書く。
-統括として続けられない時だけ、続行できない区分と理由で返す（監督は後任を起動する）。
+オーケストレーターとして続けられない時だけ、続行できない区分と理由で返す（スーパーバイザーは後任を起動する）。
 コンテキストの使用量が目安を超えたと知らされたら、作業の区切りで引き継ぎ（進行中の意図と約束だけ）をファイルに書き、
 `atk wi process-loop handoff --file <ファイル>`で交代を求めてturnを終える。
 """
 
-CONTRACT = """# process-loopの統括の作業契約
+CONTRACT = """# process-loopのオーケストレーターの作業契約
 
 目的: WIの処理を選定から公開まで進め、ユーザーへ届く有益な完了と新しい知見を増やし、コストと無益な残存情報を減らす。
 制約: ユーザーの時間・費用・計算資源。状態はレーンの登録・WIのリース・Gitに置き、会話に持たない。
@@ -122,7 +126,7 @@ def usage_limit(value: Mapping[str, Any]) -> tuple[bool, float | None]:
 
 
 class Operations(Protocol):
-    """監督が外部（agents_server）へ行う操作。試験では偽物に差し替える。  pyfltr: allow-comment"""
+    """スーパーバイザーが外部（agents_server）へ行う操作。試験では偽物に差し替える。  pyfltr: allow-comment"""
 
     def start(self, key: str, arguments: Mapping[str, Any]) -> Launch: ...
     def stop(self, session_id: str) -> None: ...
@@ -133,24 +137,30 @@ class Operations(Protocol):
         """着手前（inbox・processing）で`priority: urgent`のWIのファイル名。読めなければNone。  pyfltr: allow-comment"""
 
     def notify(self, title: str) -> None: ...
+    def read_service_load(self) -> service_load.Snapshot | None: ...
+    def registered_lanes(self) -> set[str] | None:
+        """レーンの登録にある割当識別子。登録を読めなければNone。  pyfltr: allow-comment"""
 
 
 Outcome = Literal["continue", "stop"]
 
 DELIVERED = frozenset({"reply_started", "steered", "reply_duplicate"})
-"""agents_serverが本文を統括へ渡したと確定した配送の結果。  pyfltr: allow-comment"""
+"""agents_serverが本文をオーケストレーターへ渡したと確定した配送の結果。  pyfltr: allow-comment"""
 UNDELIVERABLE = frozenset({"reply_handoff_required", "reply_ambiguous"})
-"""この統括へは届けられない（成否を照合できない）配送の結果。後任へ同じ項目を送る。  pyfltr: allow-comment"""
+"""このオーケストレーターへは届けられない（成否を照合できない）配送の結果。後任へ同じ項目を送る。  pyfltr: allow-comment"""
 LAUNCH_TIMEOUT_SECONDS = 600
-"""起動の結果がこの時間確定しなければ失敗とみなし、次の試行へ進む。後で現れた統括は止める。  pyfltr: allow-comment"""
+"""起動の結果がこの時間確定しなければ失敗とみなし、次の試行へ進む。  pyfltr: allow-comment
+
+後で現れたオーケストレーターは止める。
+"""
 
 
 @dataclasses.dataclass
 class State:
-    """監督の永続状態。受付のファイルは内容をここへ書いてから移し、項目は配送が確定してから消す。
+    """スーパーバイザーの永続状態。受付のファイルは内容をここへ書いてから移し、項目は配送が確定してから消す。
 
     配送は少なくとも1回で、重複はありうる。項目は安定したID（待機記録の連番、受付ファイル名）を持ち、
-    統括は処理済みのIDを無視する。  pyfltr: allow-comment
+    オーケストレーターは処理済みのIDを無視する。  pyfltr: allow-comment
     """
 
     supervisor_id: str
@@ -175,7 +185,22 @@ class State:
     distribution_first_at: float | None = None
     distribution_changed_at: float | None = None
     usage_limit_until: float | None = None
-    """統括が利用上限で失敗した時、後任を起動せずに待つ期限。  pyfltr: allow-comment"""
+    """オーケストレーターが利用上限で失敗した時、後任を起動せずに待つ期限。  pyfltr: allow-comment"""
+    periodic_sent: dict[str, float] = dataclasses.field(default_factory=dict)
+    """定期の仕事ごとに、期日の行を最後に届けた時刻。単独で起こし直す間隔の判定に使う。  pyfltr: allow-comment"""
+    load_seen: dict[str, int] = dataclasses.field(default_factory=dict)
+    periodic_origin: float | None = None
+    """定期の仕事の期日を、記録も配送も無い時に数える起点（最初のオーケストレーターの起動）。  pyfltr: allow-comment
+
+    `orchestrators`を刈り込んでも変わらないよう、専用の値に持つ。
+    """
+    orchestrators_pruned_until: float | None = None
+    """`orchestrators`を刈り込んだ境界。残る最古の世代の起動時刻で、これより前の世代は記録に無い。  pyfltr: allow-comment"""
+    legacy_scheduler_id: str | None = None
+    """旧スケジューラーの記録（`process-loop/state.json`）を消す前に移した`scheduler_id`。  pyfltr: allow-comment
+
+    消費の集計（`wi-stage-costs`）が旧スケジューラーの起動したレーンを判別するために残す。
+    """
 
 
 def _load(path: pathlib.Path) -> State:
@@ -190,13 +215,22 @@ def _load(path: pathlib.Path) -> State:
 
 
 class Supervisor:
-    def __init__(self, directory: pathlib.Path, ops: Operations) -> None:
+    def __init__(self, directory: pathlib.Path, ops: Operations, *, state_dir: pathlib.Path | None = None) -> None:
+        """`state_dir`を渡すと、最初の点検でその配下の旧方式の記録を消す。  pyfltr: allow-comment
+
+        `directory`は`<state_dir>/process-loop/supervisor`である。
+        """
         self.directory = directory
         self.ops = ops
+        self.state_dir = state_dir
         directory.mkdir(parents=True, exist_ok=True)
         (directory / WORK_DIRECTORY).mkdir(exist_ok=True)
         self.state = _load(directory / "state.json")
+        if self.state.periodic_origin is None and self.state.orchestrators:
+            self.state.periodic_origin = float(self.state.orchestrators[0].get("started_at") or 0) or None
         self._save()
+        self._legacy_done = False
+        self._swept_at: float | None = None
 
     @property
     def supervisor_id(self) -> str:
@@ -206,9 +240,13 @@ class Supervisor:
         atomic_write(self.directory / "state.json", json.dumps(dataclasses.asdict(self.state), ensure_ascii=False))
 
     def step(self, now: float, distribution: str) -> Outcome:
-        """1回の点検。担当の終了は毎回取り込み、送信と交代は統括のturnの区切りでだけ行う。  pyfltr: allow-comment"""
+        """1回の点検。  pyfltr: allow-comment
+
+        担当の終了は毎回取り込み、送信と交代はオーケストレーターのturnの区切りでだけ行う。
+        """
         st = self.state
         self._ingest()
+        self._housekeep(now)
         self._reap_abandoned()
         self._observe_distribution(now, distribution)
         if st.pending_handoff is not None:
@@ -227,15 +265,20 @@ class Supervisor:
                     info.resets_at if info.resets_at is not None and info.resets_at > now else now + USAGE_LIMIT_WAIT_SECONDS
                 )
                 self._save()
-                print(f"統括が利用上限で止まった。{_clock(st.usage_limit_until)}まで待ってから後任を起動する", flush=True)
+                print(
+                    f"オーケストレーターが利用上限で止まった。{_clock(st.usage_limit_until)}まで待ってから後任を起動する",
+                    flush=True,
+                )
                 return "continue"
-            return self._begin_handoff(now, distribution, f"統括が止まった（状態: {info.status or '不明'}）", failure=True)
+            return self._begin_handoff(
+                now, distribution, f"オーケストレーターが止まった（状態: {info.status or '不明'}）", failure=True
+            )
         if (self.directory / "stop.json").exists():
             (self.directory / "stop.json").unlink(missing_ok=True)
             return "stop"
         if (request := self._read_request("handoff.json")) is not None:
             if request.get("session_id") == st.orchestrator:
-                outcome = self._begin_handoff(now, distribution, "統括の求め", note=str(request.get("note", "")))
+                outcome = self._begin_handoff(now, distribution, "オーケストレーターの求め", note=str(request.get("note", "")))
                 (self.directory / "handoff.json").unlink(missing_ok=True)
                 return outcome
             (self.directory / "handoff.json").unlink(missing_ok=True)
@@ -258,7 +301,10 @@ class Supervisor:
         return self._begin_handoff(now, distribution, "利用上限の解除を待った後の再開")
 
     def _observe_distribution(self, now: float, distribution: str) -> None:
-        """採用済みの配布物との不一致と、値が変わった時刻を記録する。統括のturnの実行中も記録する。  pyfltr: allow-comment"""
+        """採用済みの配布物との不一致と、値が変わった時刻を記録する。  pyfltr: allow-comment
+
+        オーケストレーターのturnの実行中も記録する。
+        """
         st = self.state
         if distribution == st.distribution:
             if st.distribution_seen is None:
@@ -294,7 +340,10 @@ class Supervisor:
         }
 
     def _launch(self, now: float) -> tuple[str | None, Outcome | None]:
-        """統括を起動する。要求は試行番号ごとに1回で、失敗が確定した時だけ次の番号で起動し直す。  pyfltr: allow-comment"""
+        """オーケストレーターを起動する。  pyfltr: allow-comment
+
+        要求は試行番号ごとに1回で、失敗が確定した時だけ次の番号で起動し直す。
+        """
         st = self.state
         key = f"orchestrator:{st.launch_attempt}"
         launch = self.ops.start(key, self._arguments())
@@ -312,11 +361,14 @@ class Supervisor:
         st.launch_attempt += 1
         st.launch_since = None
         if self._record_failure(now):
-            return None, self._failed(now, f"統括を起動できない（{launch.state}）: {launch.detail}")
+            return None, self._failed(now, f"オーケストレーターを起動できない（{launch.state}）: {launch.detail}")
         return None, None
 
     def _reap_abandoned(self) -> None:
-        """失敗とみなした起動の統括が後から現れたら止める。統括は常に1つにする。  pyfltr: allow-comment"""
+        """失敗とみなした起動のオーケストレーターが後から現れたら止める。  pyfltr: allow-comment
+
+        オーケストレーターは常に1つにする。
+        """
         st = self.state
         kept = []
         for key in st.abandoned:
@@ -343,7 +395,7 @@ class Supervisor:
         assert st.orchestrator is not None
         if failure and self._record_failure(now):
             self.ops.stop(st.orchestrator)
-            return self._failed(now, f"統括が{FAILURE_LIMIT}回止まった。最後: {reason}")
+            return self._failed(now, f"オーケストレーターが{FAILURE_LIMIT}回止まった。最後: {reason}")
         st.pending_handoff = {"predecessor": st.orchestrator, "reason": reason, "note": note or ""}
         self._save()
         return self._continue_handoff(now, distribution)
@@ -353,7 +405,7 @@ class Supervisor:
         pending = st.pending_handoff
         assert pending is not None
         # 後任は会話を引き継がずに新しく起動する。  # pyfltr: allow-comment
-        # 状態はレーンの登録・WI・Gitにあり、所有は監督の会話IDにあるため。  # pyfltr: allow-comment
+        # 状態はレーンの登録・WI・Gitにあり、所有はスーパーバイザーの会話IDにあるため。  # pyfltr: allow-comment
         session, stopped = self._launch(now)
         if session is None:
             self._save()
@@ -372,6 +424,8 @@ class Supervisor:
         st.distribution_seen = st.distribution_first_at = st.distribution_changed_at = None
         st.token_notice = False
         st.last_wake_at = now
+        if st.periodic_origin is None:
+            st.periodic_origin = now
         st.orchestrators.append(
             {
                 "generation": st.generation,
@@ -391,7 +445,7 @@ class Supervisor:
 
     def _failed(self, now: float, detail: str) -> Outcome:
         atomic_write(self.directory / "stopped.json", json.dumps({"at": now, "detail": detail}, ensure_ascii=False))
-        self.ops.notify("process-loopの監督が止まった")
+        self.ops.notify("process-loopのスーパーバイザーが止まった")
         return "stop"
 
     def _read_request(self, name: str) -> dict[str, Any] | None:
@@ -410,7 +464,7 @@ class Supervisor:
     def _ingest(self) -> None:
         """待機記録の新しい行とユーザーの伝言を項目として状態へ写す。写した後に受付のファイルを移す。
 
-        待機記録はrootの木の全ての待機が案内した行を持つ。項目にするのは監督宛てのturn終了だけで、
+        待機記録はrootの木の全ての待機が案内した行を持つ。項目にするのはスーパーバイザー宛てのturn終了だけで、
         他の担当宛ての行はその担当が受け取り済みであり、進捗やAPI再試行の通知など終了でない行は起こす契機に含めない。
         読み位置は全行で進める。  pyfltr: allow-comment
         """
@@ -476,6 +530,63 @@ class Supervisor:
         st.urgent_seen = current
         return True
 
+    def _housekeep(self, now: float) -> None:
+        """起動後の最初の点検で旧方式の記録を消し、周期ごとに期限を過ぎた記録と世代を消す。  pyfltr: allow-comment
+
+        配達前の項目が指す本文、交代の途中と今の世代の引き継ぎは期限を過ぎても残す。
+        """
+        loop = self.directory.parent
+        if not self._legacy_done and self.state_dir is not None:
+            self._legacy_done = True
+            self._adopt_legacy_scheduler(self.state_dir / "process-loop" / "state.json")
+            for path in retention.remove_legacy(self.state_dir, _report):
+                print(f"旧方式のprocess-loopの記録を消した: {path}", flush=True)
+        if self._swept_at is not None and now - self._swept_at < retention.SWEEP_INTERVAL_SECONDS:
+            return
+        self._swept_at = now
+        removed = retention.sweep(loop, now, self._kept_files(), self.ops.registered_lanes(), _report)
+        if removed:
+            print(f"保持期間を過ぎたprocess-loopの記録を{len(removed)}件消した", flush=True)
+        self._prune_orchestrators(now)
+
+    def _adopt_legacy_scheduler(self, path: pathlib.Path) -> None:
+        st = self.state
+        if st.legacy_scheduler_id is not None:
+            return
+        try:
+            value = json.loads(path.read_text(encoding="utf-8")).get("scheduler_id")
+        except OSError, ValueError, AttributeError:
+            return
+        if isinstance(value, str) and value:
+            st.legacy_scheduler_id = value
+            self._save()
+
+    def _kept_files(self) -> list[pathlib.Path]:
+        st = self.state
+        kept = [pathlib.Path(str(item["body"])) for item in st.pending if item.get("body")]
+        for notice in (st.rotation_notice, st.pending_handoff):
+            if notice and notice.get("note"):
+                kept.append(pathlib.Path(notice["note"]))
+        handoffs = self.directory / "handoffs"
+        if st.orchestrator:
+            kept.append(handoffs / f"{st.orchestrator}.md")
+        if st.orchestrators and st.orchestrators[-1].get("predecessor"):
+            kept.append(handoffs / f"{st.orchestrators[-1]['predecessor']}.md")
+        return kept
+
+    def _prune_orchestrators(self, now: float) -> None:
+        """次の世代へ替わってから保持期間を過ぎた世代を`orchestrators`から除く。今の世代は残す。  pyfltr: allow-comment"""
+        st = self.state
+        rows = st.orchestrators
+        drop = 0
+        while drop < len(rows) - 1 and now - float(rows[drop + 1].get("started_at") or now) >= retention.RETENTION_SECONDS:
+            drop += 1
+        if not drop:
+            return
+        st.orchestrators = rows[drop:]
+        st.orchestrators_pruned_until = float(st.orchestrators[0].get("started_at") or now)
+        self._save()
+
     def _keep_body(self, seq: int, source: object) -> str | None:
         if not isinstance(source, str):
             return None
@@ -503,9 +614,11 @@ class Supervisor:
         cutoff, slot = process_loop_release.release_cutoff(now)
         if st.last_wake_at < cutoff <= now:
             lines.append(f"- リリースの便（{_clock(slot)}）の締切（{_clock(cutoff)}）を過ぎた。")
-        if not lines and now - st.last_wake_at >= IDLE_WAKE_SECONDS:
-            lines.append(f"- 定期: 前回の起こしから{int((now - st.last_wake_at) // 60)}分。状況を点検する。")
+        due = self._due_jobs(now)
+        if lines or any(standalone for _, _, standalone in due):
+            lines += [_periodic_line(job, done) for job, done, _ in due]
         tokens_over = context_policy.boundary_due(info.tokens)
+        load_seen = self._load_notice(lines) if lines else None
         if lines and tokens_over and not st.token_notice:
             lines.append(
                 f"- コンテキスト使用量が{int(info.tokens or 0)}で目安{context_policy.BOUNDARY_TOKENS}を超えた。"
@@ -513,19 +626,78 @@ class Supervisor:
             )
         if not lines:
             return "continue"
-        delivery = self.ops.send(st.orchestrator, f"[監督から {_clock(now)}]\n" + "\n".join(lines))
+        delivery = self.ops.send(st.orchestrator, f"[スーパーバイザーから {_clock(now)}]\n" + "\n".join(lines))
         if delivery in UNDELIVERABLE:
-            return self._begin_handoff(now, distribution, f"統括へ伝言を届けられない（{delivery}）", failure=True)
+            return self._begin_handoff(now, distribution, f"オーケストレーターへ伝言を届けられない（{delivery}）", failure=True)
         if delivery not in DELIVERED:
             return "continue"
         delivered = {item["id"] for item in items}
         st.pending = [item for item in st.pending if item["id"] not in delivered]
         st.last_wake_at = now
+        st.periodic_sent.update({job.key: now for job, _, _ in due})
         if rotation is not None:
             st.rotation_notice = None
+        if load_seen is not None:
+            st.load_seen = load_seen
         st.token_notice = st.token_notice or tokens_over
         self._save()
         return "continue"
+
+    def _due_jobs(self, now: float) -> list[tuple[periodic.Job, float | None, bool]]:
+        """期日を過ぎた定期の仕事と、前回の実施時刻、単独でも起こすか。
+
+        期日はオーケストレーターが記録した前回の実施から数え、一度も記録も配送もしていない仕事は最初のオーケストレーターの起動から数える。
+        他の契機の伝言には期日の仕事を毎回含める。
+        記録が無いまま届け済みの仕事は、単独では間隔ごとに1回だけ起こし直す（オーケストレーターが記録しないまま起こし続けないため）。
+        pyfltr: allow-comment
+        """
+        st = self.state
+        done = periodic.read(self.directory)
+        first = st.periodic_origin if st.periodic_origin is not None else now
+        due = []
+        for job in periodic.JOBS:
+            last = done.get(job.key)
+            sent = st.periodic_sent.get(job.key)
+            # 記録が無く届け済みの仕事は、期日を過ぎたまま未実施なので毎回含める。  # pyfltr: allow-comment
+            since = last if last is not None else (first if sent is None else None)
+            if since is not None and now - since < job.interval:
+                continue
+            standalone = sent is None or (last is not None and sent <= last) or now - sent >= job.interval
+            due.append((job, last, standalone))
+        return due
+
+    def _load_notice(self, lines: list[str]) -> dict[str, int] | None:
+        """agents_serverが過大と判定した負荷区間を、他の契機で起こす伝言に1回だけ添える。
+
+        判定は`service_load.Window`が持ち、スーパーバイザーは判定しない。負荷の告知だけでは起こさず、
+        過大でない区間（正常、過大でない0イベント）、未計測の区間、世代交代は伝言に載せない。0イベントでも過大なら載せる。
+        読むのは起こす時だけで、定期の読み取りを増やさない。
+        配送が確定した時に返した読み位置を保存し、知らせなかった区間も含めて同じ区間を二度読まない。  pyfltr: allow-comment
+        """
+        sample = self.ops.read_service_load()
+        if sample is None or not sample.windows:
+            return None
+        key = f"{sample.generation}:{sample.process}"
+        fresh = [row for row in sample.windows if row.sequence > self.state.load_seen.get(key, 0)]
+        if not fresh:
+            return None
+        excessive = [row for row in fresh if row.exceeded_metrics()]
+        if excessive:
+            lines.append(
+                f"- agents_serverの負荷が担当数・イベント数に見合わない区間が{len(excessive)}件あった。"
+                f"最新: {progress_service_load.format_window(excessive[-1])}。作業と公開は止めない。原因を調べるならAWIにする。"
+                f"詳細: atk run-script progress-check-detail -- --category service_load --generation {sample.generation}"
+                f" --process {sample.process} --first {excessive[0].sequence} --last {excessive[-1].sequence}"
+            )
+        return {key: fresh[-1].sequence}
+
+
+def _periodic_line(job: periodic.Job, done: float | None) -> str:
+    previous = _clock(done) if done is not None else "記録なし"
+    return (
+        f"- 定期: {job.title}の期日（前回 {previous}）。{job.action}。"
+        f"済んだらatk wi process-loop periodic-done {job.key}で記録する。"
+    )
 
 
 def _turn_end(entry: Mapping[str, Any]) -> bool:
@@ -547,7 +719,8 @@ def _item_line(item: Mapping[str, Any]) -> str:
     head = f"- [{item['id']}]"
     if "lost" in item:
         return (
-            f"{head} 待機記録が古い行を畳んだため、監督宛ての担当のturn終了を含みうる行{item['lost']}件を読めなかった。"
+            f"{head} 待機記録が古い行を畳んだため、"
+            f"スーパーバイザー宛ての担当のturn終了を含みうる行{item['lost']}件を読めなかった。"
             "atk wi process-loop exec -- agents list --include-terminatedで担当の状態を確かめる。"
         )
     if "urgent" in item:
@@ -556,6 +729,10 @@ def _item_line(item: Mapping[str, Any]) -> str:
         return f"{head} ユーザーの指示（/intervene経由）: {item['text']}"
     body = item.get("body") or "（本文なし）"
     return f"{head} 担当 {item.get('session')} のturnが終わった。状態 {item.get('status')}。本文 {body}"
+
+
+def _report(message: str) -> None:
+    print(message, flush=True)
 
 
 def _clock(at: float) -> str:

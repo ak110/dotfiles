@@ -1,16 +1,14 @@
-import asyncio
-import datetime
 import hashlib
+import json
 import os
 import pathlib
-import re
 import subprocess
 import time
 
 import playwright.async_api
 import pytest
 
-from agent_toolkit._atk import usage_refresh
+from agent_toolkit._atk import config, usage_refresh
 from agent_toolkit._atk.serve import settings_routes, usage_routes
 from agent_toolkit._atk.serve.browser_support_test import (  # noqa: F401  # pylint: disable=unused-import
     _browser_fixture,
@@ -92,7 +90,6 @@ async def test_usage_sections_merge_hosts_by_account_and_name_failed_hosts(
             "windows": [_window("claude", "weekly_all", percent, now), _window("codex", "codex:primary", 81, now)],
             "metadata": {"claude": {"contract": "max"}, "codex": {"contract": "pro"}},
             "accounts": {"claude": {"key": claude_key}, "codex": codex},
-            "claude_inventory": [],
             "refresh_failures": ["Claude: 認証に失敗。claude auth statusで認証状態を確認してください。"],
         }
 
@@ -105,7 +102,6 @@ async def test_usage_sections_merge_hosts_by_account_and_name_failed_hosts(
             "reset_editor": {
                 "windows": [{**_window("claude", "weekly_all", 12, 1_600_000_000), "account": "old"}],
                 "accounts": {"claude": {"plan": "pro"}},
-                "claude_inventory": [],
                 "failed_engines": [],
             },
         },
@@ -119,20 +115,6 @@ async def test_usage_sections_merge_hosts_by_account_and_name_failed_hosts(
         return snapshots[host], None
 
     monkeypatch.setattr(settings_routes, "_remote_snapshot", remote_snapshot)
-    until = datetime.datetime(2099, 12, 16, 13, 59, tzinfo=datetime.timezone(datetime.timedelta(hours=9)))
-    usage_settings.update_claude_reset_inventory(
-        lambda _entries: [
-            {
-                "id": "fixture-right",
-                "engine": "claude",
-                "account": "euryale-claude",
-                "scope": "weekly_all",
-                "count": 1,
-                "from": "2026-01-01T00:00:00+00:00",
-                "until": until.isoformat(),
-            }
-        ]
-    )
     page = screen_harness.page
     expect = playwright.async_api.expect
     destination = os.environ.get("ATK_USAGE_SCREENSHOTS")
@@ -169,14 +151,10 @@ async def test_usage_sections_merge_hosts_by_account_and_name_failed_hosts(
         await expect(content.locator('section[aria-labelledby="usage-claude-old-host"] progress')).to_have_count(0)
         for hidden in ("追加利用分", "前の観測", "未取得", "ローカル", "起動元", "プラン", "ペース保護", "もつ見込み"):
             await expect(content).not_to_contain_text(hidden)
-        await expect(merged.get_by_text("週次リセット権 1回（12月16日 13:59まで）", exact=True)).to_be_visible()
-        await expect(circe.get_by_text("週次リセット権", exact=False)).to_have_count(0)
+        await expect(content).not_to_contain_text("週次リセット権")
         assert await page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth")
         if destination:
             await page.screenshot(path=pathlib.Path(destination) / f"usage-hosts-{width}.png")
-            await merged.get_by_role("button", name="リセット権を登録").click()
-            await merged.get_by_role("form", name="リセット権の登録").scroll_into_view_if_needed()
-            await page.screenshot(path=pathlib.Path(destination) / f"usage-hosts-{width}-form.png")
             await page.get_by_role("region", name="従量課金", exact=True).screenshot(
                 path=pathlib.Path(destination) / f"usage-hosts-{width}-payg.png"
             )
@@ -224,7 +202,6 @@ async def test_usage_merge_drops_windows_missing_from_the_accounts_latest_comple
         "metadata": {"claude": {}, "codex": {}},
         "accounts": {"claude": {"key": _key("claude", "mail-a")}, "codex": {"key": None}},
         "report_fetch": remote_fetch,
-        "claude_inventory": [],
         "refresh_failures": ["Claude: 取得失敗"] if latest == "remote-failed" else [],
     }
     monkeypatch.setattr(
@@ -249,138 +226,16 @@ def _serve_local_only(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(usage_routes, "_payg_remote_hosts", lambda: ())
 
 
-def _right(account: str, identifier: str = "fixture-right") -> dict[str, object]:
-    return {
-        "id": identifier,
-        "engine": "claude",
-        "account": account,
-        "scope": "weekly_all",
-        "count": 1,
-        "from": "2026-01-01T00:00:00+00:00",
-        "until": "2099-12-16T13:59:00+09:00",
-    }
-
-
 async def _shot(page: playwright.async_api.Page, name: str) -> None:
     if destination := os.environ.get("ATK_USAGE_SCREENSHOTS"):
         await page.screenshot(path=pathlib.Path(destination) / f"{name}.png")
 
 
-async def test_claude_reset_right_can_be_registered_and_removed_from_the_usage_screen(
+async def test_weekly_pace_guard_is_shown_only_while_it_stops_new_claude_work(
     screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _observe_local(time.time())
     _serve_local_only(monkeypatch)
-    page = screen_harness.page
-    expect = playwright.async_api.expect
-    await page.set_viewport_size({"width": 1280, "height": 900})
-    await page.goto(screen_harness.base_url + "/usage")
-    section = page.locator("#usage-content .metric-section").filter(has_text="Claude（browser-test）")
-    open_button = section.get_by_role("button", name="リセット権を登録")
-    await expect(open_button).to_be_visible()
-    await expect(section).not_to_contain_text("ありません")
-    form = section.get_by_role("form", name="リセット権の登録")
-    await expect(form).to_have_count(0)
-    await open_button.click()
-    await expect(form.get_by_label("回数")).to_be_focused()
-    await form.get_by_label("回数").fill("3")
-    await form.get_by_label("期限").fill("2099-12-16T13:59")
-    await _shot(page, "usage-right-form-filled")
-    await form.get_by_role("button", name="キャンセル").click()
-    await expect(form).to_have_count(0)
-    await expect(open_button).to_be_focused()
-    await open_button.click()
-    await expect(form.get_by_label("回数")).to_have_value("1")
-    await expect(form.get_by_label("期限")).to_have_value("")
-    await _shot(page, "usage-right-form-reopened")
-    await form.get_by_label("回数").fill("2")
-    await form.get_by_label("期限").fill("2099-12-16T13:59")
-    async with page.expect_response("**/api/usage/refresh"):
-        await page.locator("#usage-refresh").click()
-    await expect(form.get_by_label("回数")).to_have_value("2")
-    release = asyncio.Event()
-    attempts = []
-
-    async def hold(route: playwright.async_api.Route) -> None:
-        attempts.append(route.request.post_data_json)
-        await release.wait()
-        if len(attempts) == 1:
-            await route.fulfill(status=503, json={"error": "一時的に保存できません", "next_action": "保存し直す"})
-        else:
-            await route.continue_()
-
-    await page.route("**/api/usage/claude-reset-right", hold)
-    await form.get_by_role("button", name="登録").click()
-    await expect(form.get_by_role("progressbar", name="保存中")).to_be_visible()
-    await expect(form.get_by_role("button", name="登録")).to_be_disabled()
-    release.set()
-    await expect(form.get_by_role("alert")).to_contain_text("保存できませんでした。一時的に保存できません")
-    await expect(form.get_by_label("回数")).to_have_value("2")
-    await expect(form.get_by_label("期限")).to_have_value("2099-12-16T13:59")
-    await form.get_by_role("button", name="登録").click()
-    status = section.locator("#usage-claude-right-self-status")
-    await expect(status).to_have_text("登録しました。")
-    await expect(form).to_have_count(0)
-    assert attempts[1]["account_key"] == _key("claude", "mail-a") and attempts[1]["count"] == 2
-    await expect(section.get_by_text("週次リセット権 2回（12月16日 13:59まで）", exact=True)).to_be_visible()
-    (entry,) = usage_settings.read_settings()["claude_reset_inventory"]
-    assert entry["account"] == "euryale-claude" and entry["scope"] == "weekly_all"
-    await page.unroute("**/api/usage/claude-reset-right")
-    await section.get_by_role("button", name="週次リセット権（12月16日 13:59まで）を削除").click()
-    await expect(status).to_have_text("削除しました。")
-    await expect(section.get_by_text("週次リセット権", exact=False)).to_have_count(0)
-    await expect(section).not_to_contain_text("ありません")
-    assert usage_settings.read_settings()["claude_reset_inventory"] == []
-
-
-@pytest.mark.parametrize("edited", [True, False])
-async def test_reset_right_input_is_discarded_when_the_hosts_account_changes(
-    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch, edited: bool
-) -> None:
-    _observe_local(time.time())
-    _serve_local_only(monkeypatch)
-    usage_settings.update_claude_reset_inventory(
-        lambda _entries: [_right("euryale-claude", "a-right"), _right("other-b", "b-right")]
-    )
-    page = screen_harness.page
-    expect = playwright.async_api.expect
-    await page.set_viewport_size({"width": 1280, "height": 900})
-    await page.goto(screen_harness.base_url + "/usage")
-    section = page.locator("#usage-content .metric-section").filter(has_text="Claude（browser-test）")
-    await section.get_by_role("button", name="リセット権を登録").click()
-    form = section.get_by_role("form", name="リセット権の登録")
-    if edited:
-        await form.get_by_label("回数").fill("2")
-        await form.get_by_label("期限").fill("2099-12-16T13:59")
-    usage_settings.record_metadata("claude", {"account": "other-b", "contract": "max", "account_key": "mail-b"})
-    async with page.expect_response("**/api/usage/refresh"):
-        await page.locator("#usage-refresh").click()
-    await expect(form).to_have_count(0)
-    notice = page.locator("#usage-account-notices")
-    if edited:
-        await expect(notice.locator(".usage-account-notice > span")).to_have_text(
-            "browser-testのClaudeのアカウントが変わったため、リセット権の入力を取り消しました。"
-        )
-    else:
-        await expect(notice).to_have_text("")
-    await _shot(page, f"usage-right-switched-{'edited' if edited else 'unedited'}")
-    await section.get_by_role("button", name="リセット権を登録").click()
-    await expect(form.get_by_label("回数")).to_have_value("1")
-    await expect(form.get_by_label("期限")).to_have_value("")
-    assert [entry["id"] for entry in usage_settings.read_settings()["claude_reset_inventory"]] == ["a-right", "b-right"]
-    await section.get_by_role("button", name="週次リセット権（12月16日 13:59まで）を削除").click()
-    await expect(section.locator("#usage-claude-right-self-status")).to_have_text("削除しました。")
-    assert [entry["id"] for entry in usage_settings.read_settings()["claude_reset_inventory"]] == ["a-right"]
-
-
-@pytest.mark.parametrize("registered", [False, True])
-async def test_weekly_pace_guard_is_shown_only_while_it_stops_new_claude_work(
-    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch, registered: bool
-) -> None:
-    _observe_local(time.time())
-    _serve_local_only(monkeypatch)
-    if registered:
-        usage_settings.update_claude_reset_inventory(lambda _entries: [_right("euryale-claude")])
     blocked = False
     monkeypatch.setattr(
         usage_routes,
@@ -403,206 +258,183 @@ async def test_weekly_pace_guard_is_shown_only_while_it_stops_new_claude_work(
     await page.goto(screen_harness.base_url + "/usage")
     warning = section.locator("p.metric-warning")
     await expect(warning).to_contain_text(
-        "週次のペース保護で、browser-testからのClaudeのサブスクリプション委譲の新規起動を止めています"
+        "週次枠の保護で、browser-testからのClaudeのサブスクリプション委譲の新規起動を止めています"
     )
     await expect(warning).to_contain_text("を止めています。上限に達する見込み（12月9日(水) 10:00）。リセットを待つか、")
-    await expect(warning).to_contain_text("設定のclaude_worker_quota_guardで解除してください。")
-    if registered:
-        await expect(warning).to_contain_text("リセット権を使う")
-    else:
-        await expect(warning).not_to_contain_text("リセット権")
-    await _shot(page, f"usage-guard-{'with' if registered else 'without'}-right")
+    await expect(warning).to_contain_text("下の「このアカウントの設定」で週次枠の保護を無効にするか余裕幅を調整してください。")
+    await expect(warning).not_to_contain_text("リセット権")
+    await expect(warning).not_to_contain_text("ペース保護")
+    claude_details = section.locator("details.account-settings")
+    await expect(claude_details).to_have_attribute("open", "")
+    await expect(claude_details.locator(".account-settings-values")).not_to_be_visible()
+    await _shot(page, "usage-guard")
 
 
-@pytest.mark.parametrize("edited", [True, False])
-@pytest.mark.parametrize("target", ["local", "remote"])
-async def test_reset_right_drafts_follow_account_changes_even_when_sections_merge(
-    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch, target: str, edited: bool
+async def _open_account_settings(section: playwright.async_api.Locator) -> playwright.async_api.Locator:
+    details = section.locator("details.account-settings")
+    await details.locator("summary").click()
+    return details
+
+
+async def test_account_settings_are_edited_in_the_account_section_and_saved_to_the_shared_table(
+    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    now = time.time()
-    _observe_local(now)
+    _observe_local(time.time())
     _serve_local_only(monkeypatch)
-    hosts = ("stheno", "eco@circe")
-    monkeypatch.setattr(usage_routes, "_payg_remote_hosts", lambda: hosts)
-    monkeypatch.setattr(settings_routes, "_remote_hosts", lambda: hosts)
-    accounts = {"": "mail-a", "stheno": "mail-a", "eco@circe": "mail-b"}
-    saved: list[tuple[str, dict]] = []
-
-    def display(host: str) -> dict[str, object]:
-        return {
-            "windows": [_window("claude", "weekly_all", 5, now)],
-            "metadata": {"claude": {}, "codex": {}},
-            "accounts": {"claude": {"key": _key("claude", accounts[host])}, "codex": {"key": None}},
-            "claude_inventory": [],
-            "refresh_failures": [],
-        }
-
-    monkeypatch.setattr(
-        settings_routes, "_remote_snapshot", lambda host, **_: ({"settings": {}, "usage_display": display(host)}, None)
-    )
-    monkeypatch.setattr(settings_routes, "_remote_update", lambda host, payload: saved.append((host, payload)))
-    owner = "" if target == "local" else "eco@circe"
-    original = accounts[owner]
     page = screen_harness.page
     expect = playwright.async_api.expect
-    await page.set_viewport_size({"width": 1280, "height": 1400})
-    content = page.locator("#usage-content")
-    forms = content.get_by_role("form", name="リセット権の登録")
-    notice = page.locator("#usage-account-notices")
-    message = f"{owner or 'browser-test'}のClaudeのアカウントが変わったため、リセット権の入力を取り消しました。"
-
-    def section_of(name: str) -> playwright.async_api.Locator:
-        return content.locator(".metric-section").filter(has=page.locator("h3", has_text=re.compile(name)))
-
-    async def switch(account: str) -> None:
-        accounts[owner] = account
-        if not owner:
-            usage_settings.record_metadata("claude", {"account": f"local-{account}", "contract": "max", "account_key": account})
-        async with (
-            page.expect_response("**/api/usage/refresh"),
-            page.expect_response(
-                lambda response: (
-                    response.url.endswith("/api/usage/remote") and "eco@circe" in (response.request.post_data or "")
-                )
-            ),
-        ):
-            await page.locator("#usage-refresh").click()
-
-    async def open_form(name: str) -> None:
-        await section_of(name).get_by_role("button", name="リセット権を登録").click()
-        if edited:
-            await forms.get_by_label("回数").fill("2")
-            await forms.get_by_label("期限").fill("2099-12-16T13:59")
-
-    async def discarded() -> None:
-        await expect(forms).to_have_count(0)
-        if edited:
-            await expect(notice).to_contain_text(message)
-        else:
-            await expect(content).not_to_contain_text("入力を取り消しました")
-
-    own_section = r"^Claude（browser-test" if target == "local" else r"^Claude（eco@circe）$"
     await page.goto(screen_harness.base_url + "/usage")
-    await expect(section_of(r"^Claude（eco@circe）$")).to_have_count(1)
-    # pyfltr: allow-comment 別アカウントへの切替。
-    await open_form(own_section)
-    await switch("mail-c")
-    await discarded()
-    # pyfltr: allow-comment 元のアカウントへの復帰で、下書きは戻らない。
-    await switch(original)
-    await expect(forms).to_have_count(0)
-    # pyfltr: allow-comment 共有アカウントへの統合。
-    await open_form(own_section)
-    await switch("mail-b" if target == "local" else "mail-a")
-    await discarded()
-    if target == "remote" and edited:
-        destination = os.environ.get("ATK_USAGE_SCREENSHOTS")
-        for width in (1280, 375):
-            await page.set_viewport_size({"width": width, "height": 1400})
-            if destination:
-                await page.screenshot(path=pathlib.Path(destination) / f"usage-right-merged-remote-{width}.png")
-        await page.set_viewport_size({"width": 1280, "height": 1400})
-    # pyfltr: allow-comment 共有からの分離。自ホストの入力は自ホストのアカウントが変わった時だけ捨てる。
-    merged = r"^Claude（browser-test・stheno・eco@circe）$" if target == "remote" else r"^Claude（browser-test・eco@circe）$"
-    await open_form(merged)
-    await switch(original)
-    if target == "local":
-        await discarded()
-    else:
-        await expect(forms).to_have_count(1)
-        await forms.get_by_role("button", name="キャンセル").click()
-    # pyfltr: allow-comment 同じアカウントのままの再取得と、保存失敗からの再送。
-    await open_form(own_section)
-    await switch(original)
-    await expect(forms).to_have_count(1)
-    expected = "2" if edited else "1"
-    await expect(forms.get_by_label("回数")).to_have_value(expected)
-    await forms.get_by_label("期限").fill("2099-12-16T13:59")
-    failures = [True]
-
-    async def fail_once(route: playwright.async_api.Route) -> None:
-        if failures:
-            failures.pop()
-            await route.fulfill(status=503, json={"error": "一時的に保存できません"})
-        else:
-            await route.continue_()
-
-    await page.route("**/api/usage/claude-reset-right", fail_once)
-    await forms.get_by_role("button", name="登録").click()
-    await expect(forms.get_by_role("alert")).to_contain_text("保存できませんでした。")
-    await expect(forms.get_by_label("回数")).to_have_value(expected)
-    await forms.get_by_role("button", name="登録").click()
-    await expect(forms).to_have_count(0)
-    if target == "remote":
-        assert [(host, payload["account_key"], payload["count"]) for host, payload in saved] == [
-            ("eco@circe", _key("claude", "mail-b"), int(expected))
-        ]
-    else:
-        (entry,) = usage_settings.read_settings()["claude_reset_inventory"]
-        assert entry["count"] == int(expected) and entry["account"] == "local-mail-a"
+    section = page.locator("#usage-content .metric-section").filter(has_text="Claude（browser-test）")
+    details = section.locator("details.account-settings")
+    await expect(details).not_to_have_attribute("open", "")
+    await expect(details.locator("summary")).to_contain_text("週次枠の保護 有効 / 余裕幅 10%")
+    assert await details.locator("summary").evaluate("node => getComputedStyle(node, '::before').content") == '"▸"'
+    await _open_account_settings(section)
+    assert await details.locator("summary").evaluate("node => getComputedStyle(node, '::before').content") == '"▾"'
+    await expect(details.locator(".account-settings-values")).not_to_be_visible()
+    waits = details.get_by_label("利用上限での待機", exact=True).locator("option")
+    await expect(waits).to_have_text(["待たずに次の候補へ進む", "5時間枠の上限だけ待つ", "週次枠も含めて常に待つ"])
+    guard = details.locator("form").filter(has=page.get_by_label("週次枠の保護", exact=True))
+    await expect(guard).to_contain_text("既定値")
+    await expect(guard).to_contain_text("新規起動を止めるか")
+    await expect(details).not_to_contain_text("claude_worker_quota_guard")
+    await guard.get_by_label("週次枠の保護", exact=True).select_option("false")
+    await guard.get_by_role("button", name="保存").click()
+    await expect(guard.locator('[id$="-status"]')).to_have_text("保存しました。")
+    await expect(guard).to_contain_text("このアカウントの設定")
+    await expect(details.locator("summary")).to_contain_text("週次枠の保護 無効")
+    assert json.loads(config.resolve_mutable_setting("account_settings")) == {
+        "claude:mail-a": {"claude_worker_quota_guard": "false"}
+    }
+    assert config.resolve_mutable_setting("claude_worker_quota_guard") == "true"
+    await page.reload()
+    await _open_account_settings(section)
+    guard = details.locator("form").filter(has=page.get_by_label("週次枠の保護", exact=True))
+    await expect(guard.get_by_label("週次枠の保護", exact=True)).to_have_value("false")
+    await guard.locator('[id$="-clear"]').click()
+    await expect(guard).to_contain_text("既定値")
+    assert config.resolve_mutable_setting("account_settings") == "{}"
+    codex = page.locator("#usage-content .metric-section").filter(has_text="Codex（browser-test")
+    await _open_account_settings(codex)
+    wait = codex.locator("details.account-settings form").filter(has=page.get_by_label("利用上限での待機", exact=True))
+    await wait.get_by_label("利用上限での待機", exact=True).select_option("always")
+    await wait.get_by_role("button", name="保存").click()
+    await expect(wait.locator('[id$="-status"]')).to_have_text("保存しました。")
+    assert json.loads(config.resolve_mutable_setting("account_settings")) == {
+        "codex:codex-shared": {"codex_usage_limit_wait": "always"}
+    }
+    fast = codex.locator("details.account-settings form").filter(has=page.get_by_label("高速モード", exact=True))
+    await expect(fast.get_by_label("高速モード", exact=True).locator("option")).to_have_text(["自動判定", "高速", "通常"])
 
 
-async def test_discard_notices_are_status_and_close_only_by_their_own_host(
+async def test_account_setting_status_belongs_to_its_own_setting_and_invalid_input_is_not_saved(
+    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _observe_local(time.time())
+    _serve_local_only(monkeypatch)
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    await page.goto(screen_harness.base_url + "/usage")
+    section = page.locator("#usage-content .metric-section").filter(has_text="Claude（browser-test）")
+    details = await _open_account_settings(section)
+    margin = details.locator("form").filter(has=page.get_by_label("余裕幅", exact=True))
+    wait = details.locator("form").filter(has=page.get_by_label("利用上限での待機", exact=True))
+    await expect(margin).to_contain_text("0以上100未満の数値（%）")
+    await margin.get_by_label("余裕幅", exact=True).fill("25")
+    await margin.get_by_role("button", name="保存").click()
+    await expect(margin.locator('[id$="-status"]')).to_have_text("保存しました。")
+    await wait.get_by_label("利用上限での待機", exact=True).select_option("always")
+    await expect(wait.locator('[id$="-status"]')).to_have_text("")
+    await margin.get_by_label("余裕幅", exact=True).fill("100")
+    await expect(margin.locator('[id$="-status"]')).to_have_text("")
+    await margin.get_by_role("button", name="保存").click()
+    await expect(margin.locator('[id$="-status"]')).to_contain_text("保存していません。0以上100未満の数値（%）")
+    await expect(margin.get_by_label("余裕幅", exact=True)).to_have_attribute("aria-invalid", "true")
+    assert json.loads(config.resolve_mutable_setting("account_settings")) == {
+        "claude:mail-a": {"claude_worker_quota_margin_percent": "25"}
+    }
+
+
+@pytest.mark.parametrize("width", [390, 320])
+async def test_account_settings_fit_narrow_screens(
+    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch, width: int
+) -> None:
+    _observe_local(time.time())
+    _serve_local_only(monkeypatch)
+    page = screen_harness.page
+    await page.set_viewport_size({"width": width, "height": 900})
+    await page.goto(screen_harness.base_url + "/usage")
+    section = page.locator("#usage-content .metric-section").filter(has_text="Claude（browser-test）")
+    details = await _open_account_settings(section)
+    await _shot(page, f"usage-account-settings-{width}")
+    boxes = await details.evaluate(
+        """node => {
+          const edge = node.getBoundingClientRect().right;
+          return {
+            overflow: [...node.querySelectorAll("label, input, select, button, span, p")]
+              .filter(item => item.getBoundingClientRect().right > edge + 0.5).map(item => item.textContent),
+            widths: [...node.querySelectorAll("input, select")].map(item => Math.round(item.getBoundingClientRect().width)),
+          };
+        }"""
+    )
+    assert boxes["overflow"] == []
+    assert len(set(boxes["widths"])) == 1
+
+
+async def test_account_settings_explain_why_they_are_missing_without_an_account_identifier(
     screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     now = time.time()
     _observe_local(now)
+    usage_settings.record_metadata("claude", {"account": "euryale-claude", "contract": "max", "account_key": ""})
     _serve_local_only(monkeypatch)
-    hosts = ("stheno", "eco@circe")
-    monkeypatch.setattr(usage_routes, "_payg_remote_hosts", lambda: hosts)
-    monkeypatch.setattr(settings_routes, "_remote_hosts", lambda: hosts)
-    accounts = {"stheno": "mail-c", "eco@circe": "mail-b"}
-
-    def display(host: str) -> dict[str, object]:
-        return {
-            "windows": [_window("claude", "weekly_all", 5, now)],
-            "metadata": {"claude": {}, "codex": {}},
-            "accounts": {"claude": {"key": _key("claude", accounts[host])}, "codex": {"key": None}},
-            "claude_inventory": [],
-            "refresh_failures": [],
-        }
-
-    monkeypatch.setattr(
-        settings_routes, "_remote_snapshot", lambda host, **_: ({"settings": {}, "usage_display": display(host)}, None)
-    )
     page = screen_harness.page
     expect = playwright.async_api.expect
-    await page.set_viewport_size({"width": 1280, "height": 1400})
-    content = page.locator("#usage-content")
-    notices = page.locator("#usage-account-notices")
-
-    def section_of(host: str) -> playwright.async_api.Locator:
-        return content.locator(".metric-section").filter(has=page.locator("h3", has_text=f"Claude（{host}）"))
-
-    async def edit_and_switch(host: str, account: str) -> None:
-        await section_of(host).get_by_role("button", name="リセット権を登録").click()
-        await content.get_by_role("form", name="リセット権の登録").get_by_label("回数").fill("2")
-        accounts[host] = account
-        async with page.expect_response(
-            lambda response: response.url.endswith("/api/usage/remote") and host in (response.request.post_data or "")
-        ):
-            await page.locator("#usage-refresh").click()
-        await expect(content.get_by_role("form", name="リセット権の登録")).to_have_count(0)
-
     await page.goto(screen_harness.base_url + "/usage")
-    await expect(notices).to_have_attribute("role", "status")
-    await expect(section_of("eco@circe")).to_have_count(1)
-    await edit_and_switch("eco@circe", "mail-d")
-    await edit_and_switch("stheno", "mail-e")
-    circe = "eco@circeのClaudeのアカウントが変わったため、リセット権の入力を取り消しました。"
-    stheno = "sthenoのClaudeのアカウントが変わったため、リセット権の入力を取り消しました。"
-    await expect(notices.locator(".usage-account-notice > span")).to_have_text([circe, stheno])
-    destination = os.environ.get("ATK_USAGE_SCREENSHOTS")
-    for width in (1280, 375):
-        await page.set_viewport_size({"width": width, "height": 1400})
-        if destination:
-            await page.screenshot(path=pathlib.Path(destination) / f"usage-discard-notices-{width}.png")
-    await page.set_viewport_size({"width": 1280, "height": 1400})
-    await section_of("browser-test").get_by_role("button", name="リセット権を登録").click()
-    await expect(notices.locator(".usage-account-notice > span")).to_have_text([circe, stheno])
-    await content.get_by_role("form", name="リセット権の登録").get_by_role("button", name="キャンセル").click()
-    await section_of("eco@circe").get_by_role("button", name="リセット権を登録").click()
-    await expect(notices.locator(".usage-account-notice > span")).to_have_text([stheno])
-    await notices.get_by_role("button", name="sthenoの取消の通知を閉じる").click()
-    await expect(notices.locator(".usage-account-notice")).to_have_count(0)
-    await expect(page.locator("#usage-refresh")).to_be_focused()
+    section = page.locator("#usage-content .metric-section").filter(has_text="Claude（browser-test）")
+    await expect(section.locator("details.account-settings")).to_have_count(0)
+    await expect(section).to_contain_text("このアカウントを識別できないため、アカウントごとの設定はできません。")
+
+
+async def test_usage_sections_explain_that_nothing_is_observed_yet(
+    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _serve_local_only(monkeypatch)
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    await page.goto(screen_harness.base_url + "/usage")
+    section = page.locator("#usage-content .metric-section").filter(has_text="Claude")
+    await expect(section).to_contain_text("利用枠をまだ観測していません。")
+    await expect(section.locator("details.account-settings")).to_have_count(0)
+    await expect(page.locator("#usage-content .metric-section").filter(has_text="Codex")).to_have_count(0)
+
+
+@pytest.mark.parametrize("width", [1280, 390, 320])
+async def test_account_setting_selects_show_every_option_without_clipping(
+    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch, width: int
+) -> None:
+    _observe_local(time.time())
+    _serve_local_only(monkeypatch)
+    page = screen_harness.page
+    await page.set_viewport_size({"width": width, "height": 900})
+    await page.goto(screen_harness.base_url + "/usage")
+    for name in ("Claude（browser-test）", "Codex（browser-test"):
+        section = page.locator("#usage-content .metric-section").filter(has_text=name)
+        await _open_account_settings(section)
+        clipped = await section.locator("details.account-settings").evaluate(
+            """node => {
+              const canvas = document.createElement("canvas").getContext("2d");
+              const clipped = [];
+              for (const select of node.querySelectorAll("select")) {
+                const style = getComputedStyle(select);
+                canvas.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+                const room = select.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - 24;
+                for (const option of select.options) {
+                  if (canvas.measureText(option.text).width > room) clipped.push(option.text);
+                }
+              }
+              return clipped;
+            }"""
+        )
+        assert clipped == []
+        await _shot(page, f"usage-account-selects-{width}-{name[:5]}")

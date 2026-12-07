@@ -7,7 +7,6 @@ import logging
 import os
 import pathlib
 import time
-from collections.abc import Callable
 from typing import Any
 
 from agent_toolkit._common import state_paths, usage_observation
@@ -129,65 +128,6 @@ def record_claude_report_fetch(account: str, at: float, windows: list[list[str]]
             fetches[account] = {"at": at, "windows": windows}
             latest = sorted(fetches.items(), key=lambda item: item[1].get("at", 0) if isinstance(item[1], dict) else 0)
             state["claude_report_fetches"] = dict(latest[-16:])
-            atomic_write(path, json.dumps(state, ensure_ascii=False, allow_nan=False) + "\n")
-        finally:
-            release_lock(lock)
-
-
-def validate_permissions(value: str) -> None:
-    entries = json.loads(value)
-    if not isinstance(entries, list):
-        raise ValueError("reset許可は期間・対象・回数を持つJSON配列で指定する")
-    identifiers = set()
-    for entry in entries:
-        if not isinstance(entry, dict) or entry.get("engine") not in {"claude", "codex"}:
-            raise ValueError("reset許可にはengineを指定する")
-        for field in ("id", "account", "scope"):
-            if not isinstance(entry.get(field), str) or not entry[field]:
-                raise ValueError(f"reset許可には{field}を指定する")
-        if entry["id"] in identifiers:
-            raise ValueError("reset許可のidは重複させない")
-        identifiers.add(entry["id"])
-        count = entry.get("count")
-        if not isinstance(count, int) or isinstance(count, bool) or count < 0:
-            raise ValueError("reset許可のcountは0以上の整数で指定する")
-        if not isinstance(entry.get("from"), str) or not isinstance(entry.get("until"), str):
-            raise ValueError("reset許可にはfromとuntilの日時を指定する")
-        if deadline(entry["from"]) >= deadline(entry["until"]):
-            raise ValueError("reset許可の期間はfromよりuntilを後にする")
-
-
-def update_claude_reset_inventory(update: Callable[[list[dict[str, Any]]], list[dict[str, Any]]]) -> None:
-    path = settings_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.with_suffix(".lock").open("a+", encoding="utf-8") as lock:
-        acquire_lock(lock)
-        try:
-            state = read_settings()
-            inventory = update(list(state.get("claude_reset_inventory", [])))
-            value = json.dumps(inventory, ensure_ascii=False, allow_nan=False)
-            validate_permissions(value)
-            state["claude_reset_inventory"] = inventory
-            atomic_write(path, json.dumps(state, ensure_ascii=False, allow_nan=False) + "\n")
-        finally:
-            release_lock(lock)
-
-
-def save_claude_reset_inventory(value: str, *, migrate: bool = False) -> None:
-    path = settings_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.with_suffix(".lock").open("a+", encoding="utf-8") as lock:
-        acquire_lock(lock)
-        try:
-            state = read_settings()
-            key = "claude_reset_inventory"
-            if migrate and key in state:
-                return
-            validate_permissions(value)
-            inventory = json.loads(value)
-            if any(entry["engine"] != "claude" for entry in inventory):
-                raise ValueError("Claudeのreset在庫にはengine: claudeだけを指定する")
-            state[key] = inventory
             atomic_write(path, json.dumps(state, ensure_ascii=False, allow_nan=False) + "\n")
         finally:
             release_lock(lock)

@@ -45,7 +45,7 @@ def test_judgment_changes_only_its_own_file(tmp_path: pathlib.Path, monkeypatch:
     original = '{"orchestrator": "current", "supervisor_id": "owner"}'
     (tmp_path / "state.json").write_text(original, encoding="utf-8")
     monkeypatch.setattr(judgment, "lanes", lambda _owner: frozenset({"lane-1"}))
-    with pytest.raises(ValueError, match="現在の統括"):
+    with pytest.raises(ValueError, match="現在のオーケストレーター"):
         judgment.update(tmp_path, "old", "action", "対応")
     judgment.update(tmp_path, "current", "lane_reason", "対象が重なる")
     judgment.update(tmp_path, "current", "action", "対応")

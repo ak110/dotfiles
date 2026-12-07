@@ -34,6 +34,24 @@ globalThis.fetch = async (...args) => {
 document.addEventListener("visibilitychange", reloadForNewAssets);
 
 // 全画面の人向けの時刻表示はこの関数を通し、ブラウザーのローカル時刻で示す。 pyfltr: allow-comment
+const FAST_MODE_LABELS = {auto: "自動判定", true: "高速", false: "通常"};
+export const BOOLEAN_LABELS = {true: "有効", false: "無効"};
+
+const USAGE_LIMIT_WAIT_LABELS = {never: "待たずに次の候補へ進む", "five-hour": "5時間枠の上限だけ待つ", always: "週次枠も含めて常に待つ"};
+
+export function choiceLabels(key, item) {
+  if (key === "codex_fast_mode") return FAST_MODE_LABELS;
+  if (key.endsWith("_usage_limit_wait")) return USAGE_LIMIT_WAIT_LABELS;
+  return item?.choices?.length === 2 && item.choices.includes("true") && item.choices.includes("false") ? BOOLEAN_LABELS : {};
+}
+
+export function valueLabel(key, item, value) {
+  if (value == null || value === "") return "未指定";
+  if (item?.array) return JSON.parse(value).join("、") || "なし";
+  const labels = choiceLabels(key, item);
+  return Object.hasOwn(labels, value) ? labels[value] : String(value);
+}
+
 export function formatDisplayTime(value, {weekday = false, seconds = false, monthDay = false, unknown = "不明"} = {}) {
   if (value === null || value === undefined || value === "") return unknown;
   const date = value instanceof Date ? value : new Date(value);

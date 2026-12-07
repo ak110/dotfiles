@@ -128,11 +128,11 @@ APIリクエストの`display`パラメーターが`"updates"`の応答のうち
 
 ### 証拠抽出の集計値
 
-セッション記録から集計したトークン量、リクエスト数、所要時間を成果物やユーザー向けの文面に書く時は、`atk run-script session-review-evidence -- <引数>`の出力を典拠とする（独自の集計は根拠から除く）。
+セッション記録から集計したトークン量、リクエスト数、所要時間を成果物やユーザー向けの文面に書く時は、`atk run-script session-review-evidence -- <引数>`の出力を典拠とする。
+拾えない範囲は原記録・計算式・欠測を示して集計し、定義の違いは分ける。
 トークン量とリクエスト数は`--stats`、所要時間は`--elapsed-until <ISO 8601形式の時刻>`で取得する。
 別セッションを含む担当別の費用の要約は`--stats --summary-only`で取得する（トークンの定義と合算は全量の表示と同じ）。
 振り返りの対象候補は`--bundle`が生成する`candidates.jsonl`から取り、`atk run-script session-review-prepare`が`candidates.md`へ整形する。
-準備の文書は初回の確認に必要な索引、総量、上位、詳細の照会先だけを載せ、全量は`bundle/`に残る。
 全候補ID、必須性、詳細の対応は`bundle/review-index.jsonl`、担当別・対象別の全量は`bundle/stats.jsonl`と`bundle/resource-usage.jsonl`から、候補の選別、原因の特定、費用の確認に必要な範囲だけを取得する。
 
 時間とトークンを二重に数えないよう、次の違いを守る。
@@ -164,7 +164,6 @@ APIリクエストの`display`パラメーターが`"updates"`の応答のうち
 
 - 時刻を確定できない一致は`undated_match_count`（一致エントリ数とは別の一致行数）へ返り、期間の内外は未確認として扱う。
 - カタログの`--grep`の診断の`scope=scan-root`は全走査root、`scope=selected-family`は選んだ親の家族の未確認範囲を示す。
-  `unresolved_record_count`は`scan_root_unresolved_record_count`と`query_unresolved_record_count`の合併である。
 - `reason=not-found-in-root`（指定root内に無い）と`reason=record-location-unresolved`（家族収集でも所在を取れない）は削除済みや恒久の欠損の証拠ではなく、参照元が期間外でも未取得の参照先が期間外とは判定できない。
   読み込みの失敗は`reason`と`failure_line`（読めなかった行）で、参照元は`source_record`と`source_line`で区別する。
 - 補助の広域走査で取れなかった範囲は限界として報告でき、要求、認可、採否、原因の判断に欠かせない原記録の不足とは分ける。
@@ -208,10 +207,7 @@ JSON Linesの記録への無制限の汎用検索と、記録や`candidates.md`�
   失敗として数えるのは失敗したツール結果だけで、成功した結果や会話内の引用だけの一致は除く。
 - 件数、判定、保存先だけが必要な時は`--summary-only`を足し、詳細が必要な時は同じ条件から外して再実行する。
   要約でも、出所、未解決の記録と委譲、エラー、終了コードは残る。
-  `--reported-improvements`は`--summary-only`、カタログ、`--bundle`と排他である。
 - 単一のtranscriptへの照会では、出力の`kind`が衝突しない照会をまとめて指定できる。
-  `--grep`、`--hook-notices`、`--user-events`は共通の`summary`を使うため、別々のコマンドに分ける。
-  位置の指定に不正な値があると、他の照会の結果を出したうえで終了コード2で終わる。
 - 破損した記録の正常な部分だけを照会する時は、evidenceかprepareに`--allow-partial-records`を明示し、全ての欠測を`record-gap`の`record`、`line`、`reason`で確かめる。
   `partial: true`を持つ結果と、欠測をまたぐ文脈、対応、集計は、部分の取得として扱う。
 - 出所は各イベントの`record`、`role`、`source_record`、`source_line`、`mode`、`role_document`で確かめる。
@@ -224,7 +220,6 @@ JSON Linesの記録への無制限の汎用検索と、記録や`candidates.md`�
 保存先のJSONLから`kind == "user"`の行を必要な範囲で読む。
 標準出力の発話一覧は多い場合に先頭だけを表示するため、全件の選別・集計には使わない。
 検証用の入力か実際の利用かは、抽出後に原文と操作の目的から区別する。
-Codexではカタログの指定を`--catalog-codex-history <履歴の絶対パス>`に、単一の記録では`--transcript <記録の絶対パス>`に置き換える。
 
 ```sh
 atk run-script session-review-evidence -- --catalog-claude-project <projectの絶対パス> --since 2026-10-01 --observation-boundary 2026-10-08 --user-events --user-match-fixed <文字列> --with-preceding-assistant

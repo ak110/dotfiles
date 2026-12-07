@@ -20,7 +20,7 @@ lazy from agent_toolkit._common import process_identity
 SHARED_PLUGIN_ROOT_PREFIX = "agents-server-plugin-root-shared"
 SHARED_PLUGIN_ROOT_MARKER = ".agent-toolkit-plugin-root.json"
 START_RESERVATION_SECONDS = 600
-_process_snapshot: contextvars.ContextVar[dict[str, dict[int, psutil.Process]] | None] = contextvars.ContextVar(
+_process_snapshot: contextvars.ContextVar[dict[str, typing.Any] | None] = contextvars.ContextVar(
     "plugin_root_processes", default=None
 )
 _usage_details: contextvars.ContextVar[str] = contextvars.ContextVar("plugin_root_usage", default="")
@@ -83,10 +83,7 @@ def usage_basis_is_current(basis: dict[str, typing.Any]) -> bool:
         process = psutil.Process(basis["pid"])
         return process_identity.matches(
             process, basis["created_at"], basis.get("start_id"), conservative=True
-        ) and process.status() not in (
-            psutil.STATUS_ZOMBIE,
-            psutil.STATUS_DEAD,
-        )
+        ) and not process_identity.terminated(process)
     except KeyError, TypeError, OSError, ValueError, psutil.Error:
         return False
 
@@ -223,10 +220,7 @@ def _record_is_live(record: typing.Any) -> bool:
             process = psutil.Process(record["pid"])
         return process_identity.matches(
             process, record["created_at"], record.get("start_id"), conservative=True
-        ) and process.status() not in (
-            psutil.STATUS_ZOMBIE,
-            psutil.STATUS_DEAD,
-        )
+        ) and not process_identity.terminated(process)
     except psutil.NoSuchProcess:
         return False
 
@@ -322,10 +316,7 @@ def plugin_root_in_use(area: Path) -> bool:
                 process = psutil.Process(record["pid"])
                 if process_identity.matches(
                     process, record["created_at"], record.get("start_id"), conservative=True
-                ) and process.status() not in (
-                    psutil.STATUS_ZOMBIE,
-                    psutil.STATUS_DEAD,
-                ):
+                ) and not process_identity.terminated(process):
                     legacy_created = record["created_at"] if record.get("start_id") is None else None
                     return _record_process_use(process, "領域別lease", record=path, legacy_created=legacy_created)
             except psutil.NoSuchProcess:
@@ -366,6 +357,43 @@ def _observed_processes() -> dict[int, psutil.Process]:
 
 
 def _server_may_use_root(area: Path) -> bool:
+    for process, arguments, error in _agents_server_processes():
+        if error is not None:
+            _usage_details.set(error)
+            return True
+        assert process is not None
+        if any(Path(argument).is_absolute() and Path(argument).is_relative_to(area) for argument in arguments):
+            try:
+                return _record_process_use(process, "領域の直接参照")
+            except psutil.NoSuchProcess:
+                continue
+            except psutil.Error as error:
+                _usage_details.set(f"MCPの使用状態を取得できない: {error}")
+                return True
+    return False
+
+
+type _ServerEntry = tuple[psutil.Process | None, list[str], str | None]
+
+
+def _agents_server_processes() -> list[_ServerEntry]:
+    """agents_serverを起動し得る自ユーザーのプロセスと起動引数を、走査順に返す。 pyfltr: allow-comment
+
+    判定の素材を取得できないプロセスは、その位置に理由を置いて返し、利用側は使用中とみなす。
+    観測の共有（`reuse_process_observation`）の間は1回だけ走査し、領域ごとの判定で使い回す。
+    領域ごとに全プロセスの所有者・状態・起動引数を取り直すと、領域数とプロセス数の積に比例して時間がかかる。
+    """
+    snapshot = _process_snapshot.get()
+    if snapshot is not None and "servers" in snapshot:
+        return snapshot["servers"]
+    entries = _scan_agents_server_processes()
+    if snapshot is not None:
+        snapshot["servers"] = entries
+    return entries
+
+
+def _scan_agents_server_processes() -> list[_ServerEntry]:
+    entries: list[_ServerEntry] = []
     try:
         username = psutil.Process().username()
         for process in _observed_processes().values():
@@ -374,30 +402,26 @@ def _server_may_use_root(area: Path) -> bool:
                     owner = process.username()
                 except psutil.AccessDenied:
                     continue
-                if owner != username or process.status() in (psutil.STATUS_ZOMBIE, psutil.STATUS_DEAD):
+                if owner != username or process_identity.terminated(process):
                     continue
                 try:
                     arguments = process.cmdline()
                 except psutil.NoSuchProcess:
                     continue
                 except (OSError, ValueError, psutil.Error) as error:
-                    _usage_details.set(f"起動引数を取得できない: pid={process.pid}: {error}")
-                    return True
-                if not any(
+                    entries.append((None, [], f"起動引数を取得できない: pid={process.pid}: {error}"))
+                    continue
+                if any(
                     Path(argument).parts[-2:] == ("agent_toolkit", "agents_server_mcp.py")
                     or Path(argument).parts[-3:] == ("agent_toolkit", "_agents_server", "service.py")
                     or (Path(argument).parts[-2:] == ("scripts", "launch.py") and "--agents-service" in arguments)
                     for argument in arguments
                 ):
-                    continue
-                if any(Path(argument).is_absolute() and Path(argument).is_relative_to(area) for argument in arguments):
-                    return _record_process_use(process, "領域の直接参照")
+                    entries.append((process, arguments, None))
             except psutil.NoSuchProcess:
                 continue
             except psutil.Error as error:
-                _usage_details.set(f"MCPの使用状態を取得できない: {error}")
-                return True
+                entries.append((None, [], f"MCPの使用状態を取得できない: {error}"))
     except (OSError, ValueError, psutil.Error) as error:
-        _usage_details.set(f"MCPの列挙または使用記録を取得できない: {error}")
-        return True
-    return False
+        entries.append((None, [], f"MCPの列挙または使用記録を取得できない: {error}"))
+    return entries

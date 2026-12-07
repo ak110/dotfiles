@@ -36,6 +36,9 @@ def _add_mq_process_loop_parser(sub: Any) -> None:
     _loop_cli.build_judgment_parser(
         _atk_help.add_command(loop_sub, "judgment", **_atk_help.HELP["atk wi process-loop judgment"])
     )
+    _loop_cli.build_periodic_done_parser(
+        _atk_help.add_command(loop_sub, "periodic-done", **_atk_help.HELP["atk wi process-loop periodic-done"])
+    )
     _atk_help.add_command(loop_sub, "stop", **_atk_help.HELP["atk wi process-loop stop"])
 
 
@@ -45,7 +48,9 @@ def _add_mq_submit_parser(sub: Any) -> None:
     operation.add_argument("--request-file", type=pathlib.Path, help="自己完結した受付JSONのUTF-8ファイル")
     operation.add_argument("--show", metavar="REQUEST_ID", help="受付と同じ実行の処置・未報告を照会する")
     operation.add_argument("--finish", type=pathlib.Path, help="投入専用セッションの要求ごとの結果JSON")
-    operation.add_argument("--resume", metavar="REQUEST_ID", help="同じ受付とrun_idの未完了工程を独立監督へ再移管する")
+    operation.add_argument(
+        "--resume", metavar="REQUEST_ID", help="同じ受付とrun_idの未完了工程を独立したスーパーバイザーへ再移管する"
+    )
     operation.add_argument(
         "--watch",
         metavar="REQUEST_ID",

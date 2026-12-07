@@ -187,9 +187,9 @@ def test_version_wording_binds_os_assignment_to_the_current_subject(
     assert check_agent_doc_tone.term_cautions(pathlib.Path("guide.md"), body) == ([(1, "版の定型")] if warns else [])
 
 
-@pytest.mark.parametrize(("flag", "expected_rc"), [("--version-only-root", 0), ("--version-warning-root", 1)])
+@pytest.mark.parametrize(("flag", "checks_density"), [("--version-only-root", False), ("--version-warning-root", True)])
 def test_cli_expands_only_version_warnings(
-    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], flag: str, expected_rc: int
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], flag: str, checks_density: bool
 ) -> None:
     docs = tmp_path / "docs"
     docs.mkdir()
@@ -200,12 +200,13 @@ def test_cli_expands_only_version_warnings(
     result = check_agent_doc_tone.main(
         ["--term-root", str(tmp_path / "existing"), flag, str(docs), str(doc), str(fixture), str(preferred)]
     )
-    assert result == expected_rc
+    assert result == 0
     diagnostics = capsys.readouterr().err.splitlines()
     versions = [line for line in diagnostics if "「版の定型」" in line]
     assert len(versions) == 1 and versions[0].startswith(f"{doc}:1: warning: ")
     assert not any("「正本」" in line for line in diagnostics)
-    assert any(": error: " in line for line in diagnostics) is bool(expected_rc)
+    assert not any(": error: " in line for line in diagnostics)
+    assert any("否定形終端率" in line for line in diagnostics) is checks_density
 
 
 @pytest.mark.parametrize(
@@ -451,3 +452,42 @@ def test_path_inputs_are_preserved_but_explanations_are_checked(
     assert path.read_text(encoding="utf-8") == body
     path.write_text(explanation if name.endswith(".json") else body + explanation, encoding="utf-8")
     assert check_agent_doc_tone.main([str(path)]) == 1
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "開始時点のOIDでpushする（ユーザーの決定）。\n",
+        "別のモデルへ切り替えない（ユーザーの決定。切替は明示の指示だけで行う）。\n",
+        "出力を保存する（ユーザーの指定）。\n",
+        "| 規則 |\n| --- |\n| 待機は背景で行う(ユーザーの方針) |\n",
+    ],
+)
+def test_cli_rejects_attribution_notes_with_reason_and_fix(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], body: str
+) -> None:
+    path = _write(tmp_path, body)
+
+    assert check_agent_doc_tone.main([str(path)]) == 1
+
+    output = capsys.readouterr().err
+    assert f"{path}:" in output
+    assert "見直せない固定の制約" in output
+    assert "守る害と理由" in output
+    assert "concepts.md" in output
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "ユーザーの決定が要る時は個別のUWIで問う。\n",
+        "条文に`（ユーザーの決定）`のような注記を書かない。\n",
+        "費用の上限はユーザーが決めた要件である（docs/development/concepts.md「所要時間とコスト」）。\n",
+        "> 開始時点のOIDでpushする（ユーザーの決定）。\n",
+    ],
+)
+def test_cli_accepts_domain_wording_without_attribution_note(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], body: str
+) -> None:
+    assert check_agent_doc_tone.main([str(_write(tmp_path, body))]) == 0
+    assert capsys.readouterr().err == ""

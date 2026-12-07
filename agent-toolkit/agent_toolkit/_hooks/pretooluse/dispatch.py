@@ -10,6 +10,7 @@ warn種別のcheckはstdoutの`hookSpecificOutput.additionalContext`へ警告を
 
 AskUserQuestion / ExitPlanMode:
 
+- 確定した事実として登録済みの判断対象を、認可以外の確認区分で尋ねる`AskUserQuestion`の問いを表示の前に遮断 (block)
 - ユーザーが直接読む質問本文・計画本文の文字化けの警告 (warn)
 - ユーザーが直接読む英語主体の質問本文・計画本文の案内 (warn)
 
@@ -41,6 +42,7 @@ TaskStop:
 
 Write / Edit / MultiEdit / apply_patch:
 
+- Claude Codeの編集が、未回答の回答待ちとして登録した適用先（と項目）に当たる場合の遮断 (block)
 - 文字化け（U+FFFD）検出 (warn)
 - `.ps1` / `.ps1.tmpl`へのLF-only書き込み検出 (warn)
 - lockfile / 生成物ディレクトリの直接編集 (warn)
@@ -129,7 +131,7 @@ lazy from agent_toolkit._hooks.notice_text import (
     USER_OUTPUT_MAIN_ONLY,
 )
 lazy from agent_toolkit._hooks.posttooluse import record_delivered_bash_completion
-lazy from agent_toolkit._hooks.pretooluse import intake_edit, user_facing_checks
+lazy from agent_toolkit._hooks.pretooluse import decision_signal_checks, intake_edit, user_facing_checks
 lazy from agent_toolkit._hooks.pretooluse import operation_skills as _operation_skills
 lazy from agent_toolkit._hooks.pretooluse.agent_checks import (
     _AGENTS_SERVER_KILL_TOOLS,
@@ -178,6 +180,8 @@ _PROTECTED_POLICY_KEYS = frozenset(
         "codex_payg_account",
         "claude_code_mode",
         "claude_worker_quota_guard",
+        "claude_worker_quota_margin_percent",
+        "account_settings",
     }
 )
 _SEARCH_TOOL_NAMES: frozenset[str] = frozenset({"Grep", "Glob"})
@@ -356,6 +360,12 @@ def _decide(payload: dict, tool_name: str, tool_input: dict, session_id: str, *,
             return Decision(block=_block_notice(user_output_invalid_reference(diagnostic=str(error))))
         hydrated = {key: value for key, value in tool_input.items() if key != "body_ref"} | {"message": text}
         tool_input = hydrated
+    if (
+        tool_name == "AskUserQuestion"
+        and not is_codex
+        and (fact_block := decision_signal_checks.question_fact_block(session_id, tool_input))
+    ):
+        return Decision(block=fact_block)
     if tool_name in user_facing_checks.USER_FACING_TEXT_TOOL_NAMES:
         return user_facing_checks.decide_user_facing_text_tool(payload, tool_name, tool_input)
     if tool_name in _MAIN_ONLY_MCP_TOOLS:
@@ -413,6 +423,12 @@ def _decide(payload: dict, tool_name: str, tool_input: dict, session_id: str, *,
     cwd = cwd_raw if isinstance(cwd_raw, str) else ""
     if tool_name in _SEARCH_TOOL_NAMES:
         return Decision()
+    if (
+        not is_codex
+        and not is_antigravity_payload(payload)
+        and (pending_block := decision_signal_checks.pending_edit_block(payload, tool_name, tool_input, cwd, session_id))
+    ):
+        return Decision(block=pending_block)
     return _decide_edit_tool(tool_name, tool_input, cwd, payload)
 
 
@@ -474,6 +490,19 @@ def _decide_agents_server_tool(payload: dict, tool_name: str, tool_input: dict, 
     return dataclasses.replace(launch, allow=True)
 
 
+def _config_set_key(arguments: tuple[str, ...]) -> str | None:
+    """`atk config set`の引数から、オプションの位置によらずキー（最初の位置引数）を返す。  pyfltr: allow-comment"""
+    skip_next = False
+    for argument in arguments[1:]:
+        if skip_next:
+            skip_next = False
+        elif argument == "--account":
+            skip_next = True
+        elif not argument.startswith("-"):
+            return argument
+    return None
+
+
 def _writes_model_settings(command: str, *, bash: bool = False) -> bool:
     segments = (
         [invocation.segment for invocation in extract_bash_invocations(command)]
@@ -496,11 +525,7 @@ def _writes_model_settings(command: str, *, bash: bool = False) -> bool:
             and not arguments[1].startswith("-")
         ):
             return True
-        if (
-            arguments[:1] == ("set",)
-            and len(arguments) > 1
-            and (arguments[1] in MODEL_DEFAULTS or arguments[1] in _PROTECTED_POLICY_KEYS)
-        ):
+        if arguments[:1] == ("set",) and _config_set_key(arguments) in {*MODEL_DEFAULTS, *_PROTECTED_POLICY_KEYS}:
             return True
         if arguments[:1] == ("update",) and (len(segments) != 1 or _protect_config_update(command)):
             return True

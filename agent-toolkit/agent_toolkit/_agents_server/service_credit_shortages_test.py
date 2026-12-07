@@ -26,7 +26,7 @@ from agent_toolkit._testing.agents_server_support import (
 
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("agents_server_isolation")
-@pytest.mark.parametrize("movement", ["none", "new-context", "existing-context", "one-session"])
+@pytest.mark.parametrize("movement", ["none", "reclaimed", "new-context", "existing-context", "one-session"])
 async def test_credit_shortage_reorders_public_starts_of_the_same_parent(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, movement: str
 ) -> None:
@@ -83,7 +83,10 @@ async def test_credit_shortage_reorders_public_starts_of_the_same_parent(
             assert api_credits.shortage_active("claude")
         assert observations == [(True, None), (False, initial.structured_content["session_id"])]
         active = old
-        if movement != "none":
+        if movement == "reclaimed":
+            await old.managers.close_conversation(parent)
+            assert parent not in old.managers.conversations
+        elif movement != "none":
             if movement in {"existing-context", "one-session"}:
                 await call(new, parent, "list")
             migrated = {"parent": parent, "caller": _caller_payload(origin.caller)}

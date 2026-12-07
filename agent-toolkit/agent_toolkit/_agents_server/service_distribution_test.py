@@ -82,7 +82,7 @@ def test_retained_copy_stays_in_normal_service_after_source_is_republished(tmp_p
     """配布元を再公開しても、旧内容の保持コピーで動く会話は通常領域にとどまる。  pyfltr: allow-comment
 
     2026-12-02と12-04に、checkout内の固定パスの配布元の再公開で旧内容の記録が上書きされ、
-    保持コピーから転送する統括が隔離領域と判定されて「異なる管理領域への転送はできません」で拒否された。
+    保持コピーから転送するオーケストレーターが隔離領域と判定されて「異なる管理領域への転送はできません」で拒否された。
     """
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path / "state")
     caller = runtime_environment.CallerContext({}, tmp_path)
@@ -224,3 +224,54 @@ def test_change_during_read_names_the_changed_paths(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="読取中に配布物が変化した") as error:
         service_distribution._read_distribution(root)  # pylint: disable=protected-access
     assert str(changed[0]) in str(error.value)
+
+
+def _after_coarse_timestamps_settle(monkeypatch) -> None:
+    """時刻が1秒単位のファイルシステム（ext3など）でも、書いた直後の配布物を保存の対象にする。  pyfltr: allow-comment
+
+    秒の境界ちょうどの時刻は次の1秒まで変化を見分けられないため、実装はその間の観測を保存しない。
+    書いた直後に照会する試験では、時計を2秒進めてその待ちが済んだ状態にする。
+    """
+    real = service_distribution.time.time_ns
+    monkeypatch.setattr(service_distribution.time, "time_ns", lambda: real() + 2_000_000_000)
+
+
+def test_stored_observation_skips_hashing_in_the_next_process_until_the_distribution_changes(tmp_path, monkeypatch):
+    """中継とCLIの起動ごとに配布物の全ファイルをハッシュせず、内容が変われば計算し直す。  pyfltr: allow-comment"""
+    store = tmp_path / "state" / "services" / "distribution-digests"
+    root = _distribution(tmp_path / "published")
+    _after_coarse_timestamps_settle(monkeypatch)
+
+    def current(target: pathlib.Path) -> str:
+        return service_distribution._current_digest(target, store)  # pylint: disable=protected-access
+
+    first = current(root)
+    assert first == service_distribution.content_digest(root)
+
+    def no_hashing(*_args, **_kwargs):
+        raise AssertionError("保存した観測を使わずにハッシュを計算した")
+
+    service_distribution._cached_observation.cache_clear()  # pylint: disable=protected-access
+    with monkeypatch.context() as patch:
+        patch.setattr(service_distribution.hashlib, "file_digest", no_hashing)
+        assert current(root) == first
+
+    service_distribution._cached_observation.cache_clear()  # pylint: disable=protected-access
+    (root / "scripts" / "launch.py").write_text("changed", encoding="utf-8")
+    changed = current(root)
+    assert changed != first
+    assert changed == service_distribution.content_digest(root)
+
+    service_distribution._cached_observation.cache_clear()  # pylint: disable=protected-access
+    stored = service_distribution._store_path(store, root)  # pylint: disable=protected-access
+    stored.write_text("{", encoding="utf-8")
+    assert current(root) == changed, "読めない保存は使わずに計算し直す"
+
+
+def test_stored_observations_are_bounded(tmp_path, monkeypatch):
+    monkeypatch.setattr(service_distribution, "_STORED_LIMIT", 2)
+    _after_coarse_timestamps_settle(monkeypatch)
+    store = tmp_path / "distribution-digests"
+    for index in range(3):
+        service_distribution._current_digest(_distribution(tmp_path / f"published-{index}"), store)  # pylint: disable=protected-access
+    assert len(list(store.glob("*.json"))) == 2

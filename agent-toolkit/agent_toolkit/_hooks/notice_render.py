@@ -37,6 +37,13 @@ def completion_outstanding(*, pending: str) -> NoticeText:
     )
 
 
+def completion_unresolved_correction(*, lines: Sequence[str]) -> NoticeText:
+    return NoticeText(
+        templates.ASSEMBLY["COMPLETION_UNRESOLVED_CORRECTION_BODY"].format(count=len(lines), first=lines[0][:160]),
+        templates.ASSEMBLY["COMPLETION_UNRESOLVED_CORRECTION_FIX"],
+    )
+
+
 def progress_self_check(*, elapsed: str | None, previous: str | None, substance: str, answered: str) -> NoticeText:
     # 未回収・回答済み項目の案内は共通の出力制限で全文を保存できるようにする。  pyfltr: allow-comment
     elapsed_text = (
@@ -173,9 +180,15 @@ def truncated_output(*, tokens: str) -> NoticeText:
     )
 
 
-def implement_release_complete(*, released: Sequence[str]) -> NoticeText:
+def completion_guidance(*, released: Sequence[str] = (), saved: Sequence[str] = (), short: bool = False) -> NoticeText:
     # WI名は全件を示し、長い通知は共通の出力制限で全文を保存する。  pyfltr: allow-comment
-    return NoticeText(templates.ASSEMBLY["IMPLEMENT_RELEASE_COMPLETE_BODY"].format(released="、".join(released)))
+    subjects = []
+    if released:
+        subjects.append(templates.ASSEMBLY["COMPLETION_GUIDANCE_RELEASED"].format(names="、".join(released)))
+    if saved:
+        subjects.append(templates.ASSEMBLY["COMPLETION_GUIDANCE_SAVED"].format(names="、".join(saved)))
+    template = "COMPLETION_GUIDANCE_SHORT_BODY" if short else "COMPLETION_GUIDANCE_BODY"
+    return NoticeText(templates.ASSEMBLY[template].format(subject="。".join(subjects)))
 
 
 def wi_queue_changes(*, changes: Sequence[str]) -> NoticeText:
@@ -362,6 +375,25 @@ def confirmation_without_subject(*, indexes: Sequence[int]) -> NoticeText:
     return NoticeText(
         templates.ASSEMBLY["CONFIRMATION_WITHOUT_SUBJECT_BODY"].format(display=questions),
         templates.ASSEMBLY["CONFIRMATION_WITHOUT_SUBJECT_FIX"],
+    )
+
+
+def decision_fact_question(*, index: int, subject: str, value: str, source: str) -> NoticeText:
+    return NoticeText(
+        templates.ASSEMBLY["DECISION_FACT_QUESTION_BODY"].format(
+            index=index, subject=_excerpt(subject, 120), value=_excerpt(value, 300), source=_excerpt(source, 200)
+        ),
+        templates.ASSEMBLY["DECISION_FACT_QUESTION_FIX"],
+    )
+
+
+def decision_pending_edit(*, path: str, subject: str, unverified_quote: bool) -> NoticeText:
+    state = "DECISION_PENDING_UNVERIFIED_QUOTE" if unverified_quote else "DECISION_PENDING_NO_ANSWER"
+    return NoticeText(
+        templates.ASSEMBLY["DECISION_PENDING_EDIT_BODY"].format(
+            path=path, subject=_excerpt(subject, 120), state=templates.ASSEMBLY[state]
+        ),
+        templates.ASSEMBLY["DECISION_PENDING_EDIT_FIX"],
     )
 
 

@@ -118,7 +118,7 @@ def test_usage_limit_wait_is_shown_to_watch_and_show(
 def _gated_executor(tmp_path, monkeypatch):
     def wait_for_start(run_id, process):
         folder = state_paths.state_dir() / "wi-submit/runs" / run_id
-        # pyfltr: allow-comment 子の待機の通知を、監督が実行者を保存するより先に固定する。
+        # pyfltr: allow-comment 子の待機の通知を、スーパーバイザーが実行者を保存するより先に固定する。
         deadline = time.monotonic() + 15
         while not (folder / "noticed").exists() and process.poll() is None:
             assert time.monotonic() < deadline
@@ -183,7 +183,7 @@ def test_watch_returns_timeout_before_start():
 
 
 @pytest.mark.parametrize("owner_lost", [True, False], ids=["lost", "live"])
-@pytest.mark.cpu_limit(1.5, reason="消えた監督の待機を再観測して実Git保存群へ失敗を確定する。")
+@pytest.mark.cpu_limit(1.5, reason="消えたスーパーバイザーの待機を再観測して実Git保存群へ失敗を確定する。")
 def test_watch_reobserves_lost_supervisor_instead_of_reporting_wait(notes, monkeypatch, owner_lost):
     del notes
     _defer(monkeypatch)
@@ -217,7 +217,7 @@ def test_watch_reobserves_lost_supervisor_instead_of_reporting_wait(notes, monke
     if owner_lost:
         assert first["watch_result"] == "finished"
         assert first["run"]["status"] == "failed"
-        assert "監督消失" in first["run"]["failure"]
+        assert "スーパーバイザーの消失" in first["run"]["failure"]
         assert recoveries
     else:
         assert first["watch_result"] == "usage_limit"

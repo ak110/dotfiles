@@ -1,13 +1,13 @@
-"""process-loopの監督をsystemdのユーザーサービスとして常駐させる。  pyfltr: allow-comment
+"""process-loopのスーパーバイザーをsystemdのユーザーサービスとして常駐させる。  pyfltr: allow-comment
 
 設定`process_loop_service`の保存で`config.save_mutable_settings`が`saving`を呼び、設定を書き込む前にサービスの状態を設定値へそろえる。
-有効にするとunitを配置して起動し、監督がサービスの中で稼働したことを確かめてから戻る。
+有効にするとunitを配置して起動し、スーパーバイザーがサービスの中で稼働したことを確かめてから戻る。
 unitは`WantedBy=default.target`とlingerにより、PCの再起動後にログインを待たずに起動する。
-異常終了（強制終了を含む）は`Restart=on-failure`で起動し直す。監督の状態はファイルにあるので、起動し直した監督が続きから動く。
-`atk wi process-loop stop`や統括が続けて止まった時の終了は終了コード0なので、systemdは起動し直さない。
+異常終了（強制終了を含む）は`Restart=on-failure`で起動し直す。スーパーバイザーの状態はファイルにあるので、起動し直したスーパーバイザーが続きから動く。
+`atk wi process-loop stop`やオーケストレーターが続けて止まった時の終了は終了コード0なので、systemdは起動し直さない。
 
 unitの`ExecStart`はログインシェルの`atk`を使う。配布物のパス（`releases/<ハッシュ>/`）は更新で退役するため書かない。
-`KillMode=process`にするのは、監督が起動したagents_server（ホストの全会話が共有する）と担当のCLIを、
+`KillMode=process`にするのは、スーパーバイザーが起動したagents_server（ホストの全会話が共有する）と担当のCLIを、
 サービスの停止で巻き込んで止めないためである。
 """
 
@@ -31,7 +31,7 @@ from agent_toolkit._common.next_action import ActionableError
 UNIT = "atk-process-loop.service"
 _COMMAND_SECONDS = 30.0
 _START_SECONDS = 120.0
-"""有効にしてから監督がサービスの中で稼働するまでの待ち上限。初回の依存環境の準備を含む。  pyfltr: allow-comment"""
+"""有効にしてからスーパーバイザーがサービスの中で稼働するまでの待ち上限。初回の依存環境の準備を含む。  pyfltr: allow-comment"""
 _RESTORE_SECONDS = 4 * _COMMAND_SECONDS
 """失敗後の復元に残す時間。復元は外部コマンドを最大4回呼ぶ。  pyfltr: allow-comment"""
 SAVE_SECONDS = 300.0
@@ -127,7 +127,8 @@ def in_service(pid: int) -> bool:
 
 
 def _state_directory() -> pathlib.Path:
-    # 監督の部品は設定のモジュールを読むので、設定の保存から呼ばれる時の循環を避けて使う時だけ読む。  # pyfltr: allow-comment
+    # スーパーバイザーの部品は設定のモジュールを読む。  # pyfltr: allow-comment
+    # 設定の保存から呼ばれる時の循環を避けて、使う時だけ読む。  # pyfltr: allow-comment
     from agent_toolkit._atk.loop import runner  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
 
     return runner.root()
@@ -239,7 +240,7 @@ def enable() -> Restore:
             _check(_systemctl("enable", "--now", UNIT), "有効に")
             _wait_until_running()
         else:
-            # 稼働中の監督は止めず、PCの再起動後に起動する設定だけを戻す。  # pyfltr: allow-comment
+            # 稼働中のスーパーバイザーは止めず、PCの再起動後に起動する設定だけを戻す。  # pyfltr: allow-comment
             _check(_systemctl("enable", UNIT), "有効に")
     except BaseException as error:
         undo(restore, error)
@@ -351,6 +352,6 @@ def _wait_until_running() -> None:
             break
         time.sleep(_POLL_SECONDS)
     raise ActionableError(
-        f"process-loopのサービスを起動したが、監督が稼働しなかった（状態: {_active_state() or '不明'}）",
+        f"process-loopのサービスを起動したが、スーパーバイザーが稼働しなかった（状態: {_active_state() or '不明'}）",
         next_action=f"`journalctl --user -u {UNIT}`で起動の失敗を確かめて直し、設定をもう一度保存する",
     )

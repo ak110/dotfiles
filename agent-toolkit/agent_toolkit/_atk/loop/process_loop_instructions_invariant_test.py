@@ -1,4 +1,7 @@
-"""統括への委譲プロンプトとprocess-loopのスキルが指示する`atk`の操作の実在（重要経路の試験）。  pyfltr: allow-comment"""
+"""オーケストレーターへの委譲プロンプトとprocess-loopのスキルが指示する`atk`の操作の実在。  pyfltr: allow-comment
+
+重要経路の試験である。
+"""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""統括画面の最新の機械集計。会話の起動・配送は行わない。  pyfltr: allow-comment"""
+"""process-loop画面の最新の機械集計。会話の起動・配送は行わない。  pyfltr: allow-comment"""
 
 from __future__ import annotations
 
@@ -152,19 +152,17 @@ def _rotation_times(state: dict[str, Any]) -> list[float] | None:
 
 def _usage(now: float) -> dict[str, str | bool | None]:
     def guard() -> str | bool | None:
-        if config.resolve_mutable_setting("claude_worker_quota_guard") != "true":
+        if config.resolve_for_current_account("claude_worker_quota_guard") != "true":
             return False
-        readings = claude_quota_guard.observed_pacing(now=now)
-        if blocked := claude_quota_guard.blocking_reading(readings, fresh_at=now):
-            return f"{blocked[0]}のペース保護（閾値 {claude_quota_guard.THRESHOLD_PERCENT}%）"
-        return (
-            False
-            if all(
-                not claude_quota_guard.stale(window, now=now) and prediction.kind in {"zero", "sufficient"}
-                for window, prediction in readings
-            )
-            else None
+        threshold = claude_quota_guard.threshold_percent(
+            config.resolve_for_current_account("claude_worker_quota_margin_percent")
         )
+        window, prediction = claude_quota_guard.observed(now=now)
+        if window is None or claude_quota_guard.stale(window, now=now):
+            return None
+        if claude_quota_guard.exceeds_threshold(prediction, threshold=threshold):
+            return f"週次枠の保護（閾値 {threshold:g}%）"
+        return False if prediction.kind in {"zero", "sufficient"} else None
 
     reserve = codex_reserve.observed(now=now)
     codex = None
@@ -309,7 +307,7 @@ def collect(operations: wi_operations.Operations, directory: pathlib.Path, now: 
                 f"{engine}のサブスクリプション委譲の停止": None if value is None else bool(value)
                 for engine, value in usage.items()
             },
-            "監督の停止": None if running is None else not running,
+            "スーパーバイザーの停止": None if running is None else not running,
             "オーケストレーターの停止": _orchestrator_stopped(state, running),
             "回答待ちのUWI": None if unanswered is None else unanswered > 0,
             "検証枠の飽和": None if pressure is None else pressure[1] >= 3 * pressure[0] or pressure[2] >= 900,

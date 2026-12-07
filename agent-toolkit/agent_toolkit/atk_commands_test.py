@@ -16,15 +16,18 @@ __all__ = ["_isolate_agent_and_managed_temp_environment"]
 def test_process_loop_commands_only_accept_the_current_orchestrator(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """統括の会話でない呼出元からのhandoffとexecは拒み、停止中の監督へのstopは何もしない。  pyfltr: allow-comment"""
+    """オーケストレーターの会話でない呼出元からのhandoffとexecは拒む。  pyfltr: allow-comment
+
+    停止中のスーパーバイザーへのstopは何もしない。
+    """
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "not-the-orchestrator")
     note = tmp_path / "handoff.md"
     note.write_text("引き継ぎ", encoding="utf-8")
     for argv, code, expected in (
-        (["status"], 0, "監督: 停止"),
-        (["handoff", "--file", str(note)], 2, "今の統括の会話だけ"),
-        (["exec", "--", "lane", "list"], 2, "今の統括の会話だけ"),
-        (["stop"], 0, "監督は止まっている"),
+        (["status"], 0, "スーパーバイザー: 停止"),
+        (["handoff", "--file", str(note)], 2, "今のオーケストレーターの会話だけ"),
+        (["exec", "--", "lane", "list"], 2, "今のオーケストレーターの会話だけ"),
+        (["stop"], 0, "スーパーバイザーは止まっている"),
     ):
         with pytest.raises(SystemExit) as exc_info:
             atk.main(["wi", "process-loop", *argv], home=tmp_path)
@@ -40,7 +43,7 @@ def test_process_loop_commands_only_accept_the_current_orchestrator(
 def test_tell_reaches_the_supervisor_inbox_only_from_a_user_conversation(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """ユーザーの会話からのtellは受付箱へ届き、委譲先（統括・担当）からのtellは拒む。  pyfltr: allow-comment"""
+    """ユーザーの会話からのtellは受付箱へ届き、委譲先（オーケストレーター・担当）からのtellは拒む。  pyfltr: allow-comment"""
     inbox = tmp_path / "state" / "agent-toolkit" / "process-loop" / "supervisor" / "inbox"
     monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
     monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)

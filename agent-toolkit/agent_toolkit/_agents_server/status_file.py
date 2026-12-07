@@ -235,13 +235,16 @@ class StatusFileWriter:
         self._schedule_retention(visible, now)
 
     async def activate_async(self) -> None:
+        await self._sweep_expired_shared_state()
+        self._active = True
+        await run_file_operation(self._remove_owned_and_expired_files)
+        await self.flush_async()
+
+    async def _sweep_expired_shared_state(self) -> None:
         try:
             await run_file_operation(_sweep_shared_state, self.root_session_id, self._state_root)
         except OSError as exc:
             _LOG.warning("共有状態の期限掃引を開始できませんでした: error=%s", exc)
-        self._active = True
-        await run_file_operation(self._remove_owned_and_expired_files)
-        await self.flush_async()
 
     async def flush_sessions(self, _identifiers: set[str], /) -> None:
         await self.flush_async()

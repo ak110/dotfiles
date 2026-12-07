@@ -36,23 +36,17 @@ atk run-script cost-metrics -- --since 2026-10-05 --until 2026-10-19
 利用枠は画面の裏で取り直す。
 前回取得できた値は表示に残り、取得できない状態が続いたら「再取得」で取り直せる。
 
-`atk config usage`はClaudeとCodexの残量・回復時刻・最終観測、resetの在庫と案内を表示する。
+`atk config usage`はClaudeとCodexの残量・回復時刻・最終観測、Codexのresetの在庫、Claudeの委譲の保護の状態を表示する。
 `--refresh`で利用枠を取り直し、`--json`で詳細を表示する。
 取得できない枠は不明とし、取得済みの観測は時刻とともに表示する。
 追加課金の使用額、サブスクリプションの使用率、トークンから推定したAPI料金は別の値である。
 
-「利用枠」に、Claudeの「手動リセットを推奨する」がある。
-既定は無効で、無効でも利用枠は読める。
-設定を変えるには項目を選び「保存」を押す。
-CLIでは `atk config get`、`atk config set` にキー `claude_auto_reset` を指定する。
-
-リセット権を自動では使わない。
+利用枠の稼働時間の観測は常に行う。
+リセット権は自動では使わない。
 Codexは週次の使用率が契約プランの閾値に届くと、サブスクリプションを使うCodexの委譲を新規に起動しない（[週次枠の取り置き](codex-guide.md#週次枠の取り置き)）。
 工程別設定の他の候補と予算内の従量課金による起動は止めない。
-Claudeでは、登録した在庫・期限・対象と利用枠の状態が合うときだけ、手動操作を推奨する。
-在庫は利用枠画面のClaudeのセクションの「リセット権を登録」で回数と期限を入力して登録し、使ったら同じ欄から削除する（[atk serveの画面](claude-code-serve.md)）。
-CLIでは `atk config usage --set-claude-reset-inventory <JSON配列>` で一覧全体を置き換えて記録する。
-[Claudeの利用状況画面](https://claude.ai/settings/usage) で手動で使用し、在庫を更新してから `atk config usage --refresh` で残量を取り直す。
+Claudeのリセット権は、[Claudeの利用状況画面](https://claude.ai/settings/usage) で確かめて手動で使う。
+使った後は `atk config usage --refresh` で残量を取り直す。
 Fable限定などの対象を、他モデルや別の枠の回復へ読み替えない。
 
 ### モデル候補の保存
@@ -143,7 +137,6 @@ READMEや利用ガイドなどで日本語の節を追加するか、節単位�
 タイトルだけの作成・編集、誤字や数語の訂正、表やコード例だけの変更は対象にしない。
 執筆モデルが使えないときは、下書きのまま、既存の文章チェックと文面に応じたレビューへ進む。
 コメントなど対象外の文面では、これまでどおりユーザーが執筆モデルを指定した場合だけ使う。
-後任も含め、設定済みの執筆モデルを使うために専用の指定行や原文の所在を渡す必要はない。
 設定した候補を使う場合と、[ユーザーが候補を直接指定する場合](../../agent-toolkit/skills/delegate/references/model-settings.md#ユーザー指定による上書き)は別の手順である。
 
 `atk config engine-order <名前>`は`write_model`を除く6工程について、各工程でagy・Codex・Claudeをどの順に使うか（エンジン順）を一括で切り替える。
@@ -152,9 +145,8 @@ READMEや利用ガイドなどで日本語の節を追加するか、節単位�
 `atk serve`の設定画面の「工程別モデル」でも、各エンジン順を開くと、工程ごとに今と適用後の候補の並びを見比べて適用できる（変更が入る工程に印が付く）。
 
 普段は`codex-balanced`（初期値と同じ）を使い、Claudeやagyの利用枠の偏りに合わせて他のエンジン順を選ぶ。
-`codex-balanced`は統括の判断（`orchestrate`）と実装（`execute`）ではClaudeを先頭に、レビュー（`review`・`review_fast`）と雑務（`chores`・`chores_fast`）ではCodexを先頭に置く。
-最近のCodexは手を抜く癖と作り込みすぎる癖があり、統括の判断と実装を任せられないためである。
-レビューと雑務は1回で終わり目的がはっきりしているため、Codexに向く。
+`codex-balanced`はオーケストレーターの判断（`orchestrate`）と実装（`execute`）ではClaudeを先頭に、レビュー（`review`・`review_fast`）と雑務（`chores`・`chores_fast`）ではCodexを先頭に置く。
+この配置の理由は[接続とモデルの方針](../development/concepts-connections.md#工程別モデル設定とエンジン順の考え方)にある。
 `execute`は次のレーンから、`orchestrate`は担当が起動し直した時から有効である。
 
 | エンジン順 | execute | orchestrate | chores・chores_fast | review・review_fast |
@@ -170,15 +162,27 @@ READMEや利用ガイドなどで日本語の節を追加するか、節単位�
 | キー | 内容 |
 | --- | --- |
 | `codex_fast_mode` | 初期値は`auto`。対象契約のサブスクリプション接続で、追加料金なしの提供期間中だけfast modeを使う。`true`は常に有効、`false`は常に無効 |
-| `claude_worker_quota_guard` | 初期値は`true`（端末ごとの設定）。Claudeの週次枠か5時間枠の見込み使用率が90%を超えた時、または上限に達した時に、Claudeのサブスクリプション委譲の新規起動を止めるか。`false`にするとペース保護を無効化する |
+| `claude_worker_quota_guard` | 初期値は`true`（端末ごとの設定）。Claudeの週次枠の見込み使用率が閾値（100から`claude_worker_quota_margin_percent`を引いた値。初期値では90%）を超えた時、または上限に達した時に、Claudeのサブスクリプション委譲の新規起動を止めるか。5時間枠では止めない。`false`にするとペース保護を無効化する |
+| `claude_worker_quota_margin_percent` | 初期値は`10`（端末ごとの設定）。週次枠のペース保護の余裕幅（%）。0以上100未満の数値で、`20`なら見込み使用率が80%を超えた時に止める |
 | `claude_usage_limit_wait`・`codex_usage_limit_wait` | 利用上限に達した時に解除を待つ範囲。`five-hour`（初期値）は5時間枠だけ、`always`は週次枠なども待ち、`never`は待たずに次の候補へ進む |
 | `claude_payg_weekly_budget_usd`・`codex_payg_weekly_budget_usd` | 製品ごとの従量課金API（`payg`）の週次上限（USD）。初期値は`0`（従量課金を使わない）。正の数値または`unlimited`を指定し、その製品の使用額だけと比べる |
+| `account_settings` | 利用枠の設定をアカウントごとに持つ表（共有設定）。直接は書かず、`atk config set --account`か利用枠画面の「このアカウントの設定」で変える |
 | `claude_code_mode` | 初期値は`true`。対話Claude CodeでCode Modeを有効にするか。仕事環境で無効にする場合は`false`を設定する |
 
-5時間枠の保護は直近の消費の速さで判定する。
-`atk config usage` の「Claude 5時間枠のペース保護」で、見込みと抑止の状態を確認できる。
+次の設定は、アカウントごとに値を持てる。
+Claudeのアカウントは`claude_worker_quota_guard`・`claude_worker_quota_margin_percent`・`claude_usage_limit_wait`である。
+Codexのアカウントは`codex_usage_limit_wait`・`codex_fast_mode`である。
+`atk config set --account current <キー> <値>`で、このホストで直近に観測したアカウントの値を共有設定へ書く。
+`--account <claude|codex>:<識別子>`でも指定でき、`--clear`でそのアカウントの値を消して従来の値へ戻す。
+`atk config get --account current <キー>`で、そのアカウントの実効値を確かめる。
+`atk serve`の利用枠画面では、アカウントごとの節の「このアカウントの設定」で値と出所（アカウントの設定・この端末の保存値・共有設定・既定値）を見て変えられる。
+アカウントの値が無い時は、従来のキーの値を使う。
+環境変数と一時指定は、アカウントの値より優先する。
+
+週次枠の保護は、窓の開始からの平均の消費の速さで判定する。
+`atk config usage` の「週次のペース保護」で、閾値・見込み・抑止の状態を確認できる。
 抑止した時は次の候補を試す。
-急ぐ場合は、委譲を起動するエージェントが `agents_server` のMCPツール `start` の引数 `claude_quota_override` に理由を文字列で渡すと、1回だけペース保護を通さずに起動を試せる。
+急ぐ場合は、理由を添えてエージェントに依頼すると、1回だけペース保護を通さずに起動を試せる。
 プロバイダーの利用上限は変わらない。
 
 未設定の環境では、次の順で候補を試す。

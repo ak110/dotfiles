@@ -444,6 +444,8 @@ class ServiceStatusWriter(status_file.StatusFileWriter):
         self._full_flush_pending = False
 
     async def activate_async(self) -> None:
+        # 状態ファイルはハブの書き手が書くため、親の`_remove_owned_and_expired_files`は呼ばない。  pyfltr: allow-comment
+        await self._sweep_expired_shared_state()
         self._active = True
         await self.flush_async()
 

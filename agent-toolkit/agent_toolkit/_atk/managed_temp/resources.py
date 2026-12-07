@@ -18,6 +18,7 @@ from typing import Any
 import psutil
 
 from agent_toolkit._atk.managed_temp import paths
+from agent_toolkit._common import process_identity
 from agent_toolkit._git import command as git_command
 
 _CACHE_SIGNATURE = "Signature: 8a477f597d28d172789f06886806bc55"
@@ -78,7 +79,7 @@ def process_references() -> list[pathlib.Path] | None:
         return None
     for process in psutil.process_iter():
         try:
-            if process.username() != username or process.status() in (psutil.STATUS_ZOMBIE, psutil.STATUS_DEAD):
+            if process.username() != username or process_identity.terminated(process):
                 continue
             command = process.cmdline()
             executable = ""

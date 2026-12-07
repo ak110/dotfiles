@@ -266,6 +266,13 @@ def latest_human_turn_context(lines: list[str]) -> tuple[str, list[dict], str | 
     return None if prompt is None else (prompt, entries, human_id)
 
 
+def human_prompt_text(entry: dict) -> str | None:
+    if not isinstance(entry, dict) or entry.get("isSidechain"):
+        return None
+    raw_text = _input_text(entry)
+    return _human_prompt(entry, raw_text) if raw_text is not None else None
+
+
 def _input_text(entry: dict) -> str | None:
     if entry.get("type") == "user":
         message = entry.get("message")

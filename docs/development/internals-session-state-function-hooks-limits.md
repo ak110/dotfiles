@@ -11,7 +11,7 @@ Function hooks用ファイルの配置とSessionEnd・clear・期限切れの回
 - 書き込み元: StopFailureコマンドhookが、`error`として`rate_limit`を受け取った際に`requested`を書き込む
 - 消費元: 通常のClaude会話は`hooks/usage_limit_resume.ts`の`turn.complete`が`requested`を`consumed`に変え、既存の再開予約処理へ接続する。
   process-loopの同じ会話IDに対応する管理印、およびrun-skillの実行IDがある会話では起動側が再開を担当するため、modによる予約を省く。
-  process-loopの統括は、起動時に明示した会話IDかpickerで確定した会話IDが一致するものに限る。
+  process-loopのオーケストレーターは、起動時に明示した会話IDかpickerで確定した会話IDが一致するものに限る。
   起動元はプロンプトIDを含まない`rate-limit-{session_id}.txt`の`requested`を読む。
   旧CLIの終了を確認し、要求ファイルを削除して同じIDの接続を選び直す。
   run-skillはCLIのstream-jsonから上限を観測する
@@ -26,6 +26,6 @@ Function hooks用ファイルの配置とSessionEnd・clear・期限切れの回
 利用上限でもサーバーエラーでも、旧ターンの遅着は新しいターンで消費しない。
 プロンプトIDがない場合は対話向けの要求を作らず、使用率に基づく利用上限の判定だけを保つ。
 利用上限の条件も満たす場合は、両要求を消費して利用上限の再開だけを予約する。
-process-loopの統括にはこの要求を作らず、run-skillの起動側も使わない。
-統括が起動した別の会話では、統括と同じ環境印を継承していても通常の対話と同じファイルを読み書きする。
+process-loopのオーケストレーターにはこの要求を作らず、run-skillの起動側も使わない。
+オーケストレーターが起動した別の会話では、オーケストレーターと同じ環境印を継承していても通常の対話と同じファイルを読み書きする。
 ファイルの回収条件は利用上限の記録ファイルと同じである。

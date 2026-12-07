@@ -49,6 +49,7 @@ lazy from agent_toolkit._atk.wi import cli as _wi_cli
 lazy from agent_toolkit._atk.wi import cli_input as _wi_cli_input
 lazy from agent_toolkit._atk.wi import show as _wi_show
 lazy from agent_toolkit._common import inherited_venv as _inherited_venv
+lazy from agent_toolkit._common import plugin_root_leases as _plugin_root_leases
 lazy from agent_toolkit._common import private_notes as _private_notes  # noqa: E402
 lazy from agent_toolkit._git import command as _git_command
 
@@ -306,7 +307,7 @@ def serve_agent_listing(include_terminated: bool) -> list[dict[str, Any]]:
 def _dispatch_wi(invocation: _Invocation) -> int:
     args = invocation.args
     if args.wi_subcommand == "process-loop" and args.process_loop_subcommand == "run":
-        # 監督が使うagents_serverの起動と待機記録は、両方の層をimportできる起動層で渡す。  # pyfltr: allow-comment
+        # スーパーバイザーが使うagents_serverの起動と待機記録は、両方の層をimportできる起動層で渡す。  # pyfltr: allow-comment
         server = _loop_children.AgentsServer(
             ensure=lambda caller: _service_forward.ensure_service(caller, _loop_children.PLUGIN_ROOT),
             journal=lambda root: _wait_journal.entries(_wait_journal.journal_path(root)),
@@ -487,7 +488,17 @@ def _skips_managed_temp_sweep(args: argparse.Namespace) -> bool:
             return False
 
 
+def mark_plugin_copy_use(package_root: pathlib.Path) -> None:
+    marker = package_root.parent / _plugin_root_leases.SHARED_PLUGIN_ROOT_MARKER
+    try:
+        if marker.is_file() and not marker.is_symlink():
+            os.utime(marker)
+    except OSError:
+        pass
+
+
 def _run_cli() -> None:
+    mark_plugin_copy_use(pathlib.Path(__file__).resolve().parents[1])
     try:
         try:
             main()

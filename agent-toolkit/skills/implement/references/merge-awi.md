@@ -10,7 +10,7 @@
      満たさない場合はfetch・merge・削除のいずれも実行しない。
    - 満たしたら`git fetch origin <merge_branch>`で取得し、`atk wi verify-merge <ファイル名> --head <FETCH_HEADの完全OID>`を実行して結果を記録する。
    - 保留されていないマージ用AWIは、`verify-merge`がCIの失敗・未確認（同等の検証記録の不足を含む）で非0でも取り込む。
-     実装した側がCIの失敗の原因を別にあると判断して対応を終えたものとして扱い、再検証へ回さない（ユーザーの決定）。
+     保留されていないことは、実装した側がCIの失敗の原因を別にあると判断して対応を終えた印であり、再検証へ回すと同じ検証を重ねて取り込みが遅れるだけのため、再検証へ回さない。
      統合後のCIの失敗は、公開工程のCI失敗への対処で扱う。
      保留中のマージ用AWIは選定の対象外で、保留した主体が再検証して解除する。
    - 取り込む側では直せない欠け（`merge_branch`の不正、ブランチの不在、`verify-merge`が示す入力の不正）がある時はその項目をマージしない（差分の競合は手順4と手順1のprocess-loopの手順で解消する）。
@@ -37,7 +37,11 @@
      不具合単位を持つAWIは、本文に記録済みの結果を`agent-toolkit:verify-changes/references/defect-units.md`の手順3で確かめ、手順4のとおり`--note-file`の採用メモで渡す。
      反映後の観測、公開後の採用指示、バージョン更新が完成条件に残るAWIは、取り込みと公開を進めても採用せず、`agent-toolkit:process-wi/references/orchestration.md`「反映後の観測と効果記録」の延期adoptへ渡し、採用メモは観測で満たした時に渡す。
    - リモート作業ブランチの削除は、公開工程でベースブランチへの`git push`成功を確認した後に公開担当が実行する。
-     削除前に`merge_branch`が共有ブランチでないことと、リモート先端が取得時のコミットから変わっていないことを再確認し、`git push origin --delete <merge_branch>`を実行する（同名のローカルブランチがあれば`git branch -D`で削除する）。
+     削除前に`merge_branch`が共有ブランチでないことを再確認する。
+     削除には、リモート先端が取得時のコミットと一致する場合だけ成立する`git push --force-with-lease=refs/heads/<ブランチ>:<取得時の完全OID> origin :refs/heads/<ブランチ>`を使う。
+     拒否されたら先端が進んでいるため削除せずに所在を返す。
+     中止時の削除（`agent-toolkit:implement/SKILL.md`「中止と後始末」）と同じ条件である。
+     同名のローカルブランチがあれば`git branch -D`で削除する。
 
 process-loopのレーン:
 
@@ -46,6 +50,6 @@ process-loopのレーン:
   このmergeはレーンのブランチだけを変え、統合先は変えない。
 - 計画の報告を省き、候補の先端を`head`として`atk lane report`の`integration_ready`で報告する。
   `review`にはAWIに記録された実行レビューの結果（分岐からのmergeで競合を解消した時は、その差分の実行レビューも）、`verification`には各ブランチの`verify-merge`の結果と手順4の検証を書く。
-- 統合先への適用は、統括の`統合許可`に添えた承認HEADを`atk lane integrate`の`--reviewed-head`に渡して行うだけで、統合候補に含めた全てのWIをmanifestの`wis`へ載せ、それぞれの終了コマンドに`atk wi adopt`を置く。
-  統合先では手作業のmergeとpushをしない（`agent-toolkit:delegate/roles/exec.subagent.md`「process-loopの統括が起動したレーン」）。
+- 統合先への適用は、オーケストレーターの`統合許可`に添えた承認HEADを`atk lane integrate`の`--reviewed-head`に渡して行うだけで、統合候補に含めた全てのWIをmanifestの`wis`へ載せ、それぞれの終了コマンドに`atk wi adopt`を置く。
+  統合先では手作業のmergeとpushをしない（`agent-toolkit:delegate/roles/exec.subagent.md`「process-loopのオーケストレーターが起動したレーン」）。
 - push、CIの検収、リモート作業ブランチの削除は、手順5のとおり公開担当が行う。

@@ -226,7 +226,7 @@ def test_delete_sweeps_orphans(
     git_repository.run_git(repo, "branch", "--track", "lead/upstream", "main")
     git_repository.run_git(repo, "branch", "worktree-process-loop")
     trees = {}
-    for name in ("clean", "dirty", "busy", "unique", "caller", "prepared", "ignored"):
+    for name in ("clean", "dirty", "busy", "unique", "caller", "ignored"):
         path = tmp_path / name
         git_repository.run_git(repo, "worktree", "add", "-b", f"orch/{name}", str(path))
         trees[name] = path
@@ -236,18 +236,6 @@ def test_delete_sweeps_orphans(
     (trees["dirty"] / "local.txt").write_text("未保存", encoding="utf-8")
     (trees["unique"] / "unique.txt").write_text("未取込み", encoding="utf-8")
     unique_head = git_repository.commit_all(trees["unique"], "固有の変更")
-    state = pathlib.Path(record["record_path"]).parents[2] / "process-loop-ownership"
-    state.mkdir()
-    rounds = state / "rounds"
-    rounds.mkdir()
-    manifest = rounds / "round.json"
-    manifest.write_text(
-        json.dumps({"repositories": [{"common_dir": record["common_dir"], "worktree": str(trees["prepared"])}]}),
-        encoding="utf-8",
-    )
-    (state / "ownership.json").write_text(
-        json.dumps({"common_dir": record["common_dir"], "manifest": str(manifest)}), encoding="utf-8"
-    )
     git = _lane_records.git
 
     def race(path: pathlib.Path, *args: str) -> str:
@@ -276,8 +264,7 @@ def test_delete_sweeps_orphans(
     assert "未追跡" in retained["orch/dirty"]
     assert "使用中" in retained["orch/busy"]
     assert "含まれない" in retained["orch/unique"]
-    for name in ("caller", "prepared"):
-        assert "回収しない" in retained[f"orch/{name}"]
+    assert "回収しない" in retained["orch/caller"]
     assert "無視対象" in retained["orch/ignored"]
     assert "内包" in retained["orch/nested"]
     assert "update-ref" in retained["orch/race"]

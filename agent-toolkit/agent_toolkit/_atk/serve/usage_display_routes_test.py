@@ -207,42 +207,13 @@ def test_reference_rate_requires_two_prices_for_one_reference_date() -> None:
         usage_exchange.parse_daily_rate(xml.replace(b'currency="USD"', b'currency="CAD"'))
 
 
-@pytest.mark.parametrize("enabled", [False, True])
 @pytest.mark.asyncio
-async def test_reset_setting_reports_save_separately_from_observation(usage_client, tmp_path, monkeypatch, enabled):
-    engine = "claude"
-    key = "claude_auto_reset"
-    config.update_settings({"action": "set", "key": key, "value": str(not enabled).lower()})
-    initial = await usage_client.get("/api/usage")
-    assert (await initial.get_json())["reset_settings"][engine]["enabled"] is not enabled
-    (tmp_path / "usage-observations.json").write_text("[]", encoding="utf-8")
-    target = "/api/usage/reset-setting"
-    request = {"engine": engine, "enabled": enabled}
-
-    def fail_write(_payload):
-        raise OSError("共有先へ書き込めません")
-
-    with monkeypatch.context() as fault:
-        fault.setattr(config, "update_settings", fail_write)
-        denied = await usage_client.post(target, json=request)
-    assert denied.status_code == 400
-    assert "共有先へ書き込めません" in (await denied.get_json())["error"]
-    assert config.resolve_mutable_setting(key) == str(not enabled).lower()
-
-    saved = await usage_client.post(target, json=request)
-    assert saved.status_code == 200
-    payload = await saved.get_json()
-    assert payload["reset_settings"] == {engine: {"enabled": enabled}}
-    assert "再取得" in payload["observation_error"]
-    assert config.resolve_mutable_setting(key) == str(enabled).lower()
-
-
-@pytest.mark.asyncio
-async def test_codex_reset_setting_is_not_offered(usage_client) -> None:
+async def test_claude_reset_setting_and_inventory_are_not_offered(usage_client) -> None:
     payload = await (await usage_client.get("/api/usage")).get_json()
-    assert set(payload["reset_settings"]) == {"claude"}
-    rejected = await usage_client.post("/api/usage/reset-setting", json={"engine": "codex", "enabled": True})
-    assert rejected.status_code == 400
+    assert "reset_settings" not in payload
+    assert "claude_inventory" not in payload
+    for target in ("/api/usage/reset-setting", "/api/usage/claude-reset-right"):
+        assert (await usage_client.post(target, json={})).status_code in {404, 405}
 
 
 @pytest.mark.asyncio
@@ -274,7 +245,7 @@ async def test_usage_api_only_exposes_public_reset_credit_fields(usage_client) -
 
 
 @pytest.mark.asyncio
-async def test_display_refresh_at_five_minutes_with_reset_disabled(usage_client, monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_display_refresh_at_five_minutes(usage_client, monkeypatch: pytest.MonkeyPatch) -> None:
     now = 2000000000
     calls = []
     monkeypatch.setattr(usage_refresh.time, "time", lambda: now)
@@ -284,7 +255,6 @@ async def test_display_refresh_at_five_minutes_with_reset_disabled(usage_client,
         return []
 
     monkeypatch.setattr(usage_refresh, "refresh", refresh)
-    assert config.resolve_mutable_setting("claude_auto_reset") == "false"
     initial = await usage_client.post("/api/usage/refresh", json={"force": False})
     assert initial.status_code == 200
     now += 299
@@ -537,7 +507,6 @@ async def test_remote_usage_reads_each_host_and_keeps_failures_per_host(usage_cl
             "reset_editor": {
                 "windows": [legacy_window, expired_window],
                 "accounts": {"claude": {"account": "legacy", "plan": "max"}},
-                "claude_inventory": [],
                 "failed_engines": ["codex"],
             },
         },
@@ -571,66 +540,39 @@ async def test_remote_usage_reads_each_host_and_keeps_failures_per_host(usage_cl
 
 
 @pytest.mark.asyncio
-async def test_claude_reset_right_is_saved_on_the_chosen_host(usage_client, monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_account_setting_is_saved_for_the_hosts_account(usage_client, monkeypatch: pytest.MonkeyPatch) -> None:
     usage_settings.record_metadata("claude", {"account": "local-account", "contract": "max", "account_key": "mail-org"})
+    key = hashlib.sha256(b"claude:mail-org").hexdigest()
     remote_updates = []
     monkeypatch.setattr(usage_routes, "_payg_remote_hosts", lambda: ("remote-host",))
     monkeypatch.setattr(settings_routes, "_remote_update", lambda host, payload: remote_updates.append((host, payload)))
-    key = hashlib.sha256(b"claude:mail-org").hexdigest()
-    payload = {"operation": "add", "count": 1, "until": "2099-12-16T13:59:00+09:00", "account_key": key}
-    assert (await usage_client.post("/api/usage/claude-reset-right", json={"host": "", **payload})).status_code == 200
-    (right,) = (await (await usage_client.get("/api/usage")).get_json())["claude_inventory"]
-    assert right["count"] == 1 and right["until"] == payload["until"]
-    assert (
-        await usage_client.post("/api/usage/claude-reset-right", json={"host": "remote-host", **payload})
-    ).status_code == 200
-    assert remote_updates == [("remote-host", {**payload, "action": "claude-reset-right"})]
-    removed = await usage_client.post(
-        "/api/usage/claude-reset-right", json={"host": "", "operation": "remove", "id": right["id"], "account_key": key}
-    )
-    assert removed.status_code == 200
-    assert (await (await usage_client.get("/api/usage")).get_json())["claude_inventory"] == []
+    request = {"host": "", "engine": "claude", "account_key": key, "key": "claude_worker_quota_guard", "value": "false"}
 
+    async def shown() -> dict:
+        payload = await (await usage_client.get("/api/usage")).get_json()
+        return {item["key"]: item for item in payload["account_settings"]["claude"]}
 
-@pytest.mark.asyncio
-async def test_claude_reset_right_is_not_saved_after_the_hosts_account_changes(
-    usage_client, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    def login(account: str) -> None:
-        usage_settings.record_metadata("claude", {"account": account, "contract": "max", "account_key": f"mail-{account}"})
+    assert (await shown())["claude_worker_quota_guard"]["origin"] == "default"
+    assert (await usage_client.post("/api/usage/account-setting", json=request)).status_code == 200
+    item = (await shown())["claude_worker_quota_guard"]
+    assert (item["value"], item["origin"]) == ("false", "account")
+    assert config.resolve_mutable_setting("claude_worker_quota_guard") == "true"
+    assert json.loads(config.resolve_mutable_setting("account_settings")) == {
+        "claude:mail-org": {"claude_worker_quota_guard": "false"}
+    }
 
-    def right(identifier: str, account: str) -> dict:
-        return {
-            "id": identifier,
-            "engine": "claude",
-            "account": account,
-            "scope": "weekly_all",
-            "count": 1,
-            "from": "2026-01-01T00:00:00+00:00",
-            "until": "2099-12-16T13:59:00+09:00",
-        }
+    assert (await usage_client.post("/api/usage/account-setting", json={**request, "value": None})).status_code == 200
+    assert (await shown())["claude_worker_quota_guard"]["origin"] == "default"
 
-    login("a")
-    usage_settings.update_claude_reset_inventory(lambda _entries: [right("a-1", "a"), right("a-2", "a"), right("b-1", "b")])
-    shown = await (await usage_client.get("/api/usage")).get_json()
-    assert [entry["id"] for entry in shown["claude_inventory"]] == ["a-1", "a-2"]
-    # pyfltr: allow-comment SSH先の保存を、同じ処理を呼ぶ自ホストの更新で代用する。
-    monkeypatch.setattr(usage_routes, "_payg_remote_hosts", lambda: ("remote-host",))
-    monkeypatch.setattr(settings_routes, "_remote_update", lambda _host, payload: config.update_settings(payload))
-    login("b")
-    add = {"operation": "add", "count": 2, "until": "2099-12-20T13:59:00+09:00"}
-    for request in (add, {"operation": "remove", "id": "a-1"}):
-        response = await usage_client.post(
-            "/api/usage/claude-reset-right",
-            json={"host": "remote-host", "account_key": shown["accounts"]["claude"]["key"], **request},
-        )
-        assert response.status_code == 400
-        assert "再取得" in (await response.get_json())["error"]
-    assert [entry["id"] for entry in usage_settings.read_settings()["claude_reset_inventory"]] == ["a-1", "a-2", "b-1"]
-    login("a")
-    removed = await usage_client.post(
-        "/api/usage/claude-reset-right",
-        json={"host": "remote-host", "account_key": shown["accounts"]["claude"]["key"], "operation": "remove", "id": "a-1"},
-    )
-    assert removed.status_code == 200
-    assert [entry["id"] for entry in usage_settings.read_settings()["claude_reset_inventory"]] == ["a-2", "b-1"]
+    for bad in (
+        {**request, "account_key": "changed"},
+        {**request, "key": "claude_code_mode"},
+        {**request, "engine": "codex"},
+        {**request, "value": "maybe"},
+    ):
+        assert (await usage_client.post("/api/usage/account-setting", json=bad)).status_code == 400
+    assert (await usage_client.post("/api/usage/account-setting", json={**request, "host": "remote-host"})).status_code == 200
+    assert remote_updates == [
+        ("remote-host", {**{k: v for k, v in request.items() if k != "host"}, "action": "account-setting"})
+    ]
+    assert (await usage_client.post("/api/usage/account-setting", json={**request, "host": "other"})).status_code == 400

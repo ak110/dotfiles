@@ -8,6 +8,7 @@ from agent_toolkit._common import context_policy
 from agent_toolkit._hooks.context_boundary import boundary_notice
 
 _SESSION = "dcb8d198-f0ed-4558-a1a6-1e6533542bc6"
+_CHILD = "01a24427-4a89-70d1-bd7d-d4ad2b8f70b9"
 
 
 def _append(path: Path, *entries: dict) -> None:
@@ -98,3 +99,43 @@ def test_orchestrator_is_told_only_to_request_rotation(tmp_path: Path, orchestra
     assert notice is not None
     assert ("process-loop handoff" in notice) is orchestrator
     assert ("context_handoff" in notice) is not orchestrator
+
+
+@pytest.mark.parametrize("environ", [{}, {"AGENT_TOOLKIT_DELEGATED_SESSION": "1"}])
+def test_claude_child_is_told_once_to_hand_off_from_its_own_usage(tmp_path: Path, environ: dict[str, str]) -> None:
+    parent = tmp_path / f"{_SESSION}.jsonl"
+    _append(parent, _usage(context_policy.BOUNDARY_TOKENS + 50_000))
+    record = tmp_path / _SESSION / "subagents" / "agent-a1.jsonl"
+    record.parent.mkdir(parents=True)
+    payload = {"transcript_path": str(parent), "agent_id": "a1"}
+
+    def child(tokens: int) -> dict:
+        return {**_usage(tokens), "isSidechain": True, "agentId": "a1"}
+
+    _append(record, child(context_policy.BOUNDARY_TOKENS))
+    assert boundary_notice(_SESSION, payload, environ) is None
+    _append(record, child(context_policy.BOUNDARY_TOKENS + 1))
+    notice = boundary_notice(_SESSION, payload, environ)
+    assert notice is not None and "context_handoff" in notice and "process-loop" not in notice
+    assert boundary_notice(_SESSION, payload, environ) is None
+    _append(record, {**child(1), "type": "system", "subtype": "compact_boundary"}, child(context_policy.BOUNDARY_TOKENS + 2))
+    assert boundary_notice(_SESSION, payload, environ)
+    assert boundary_notice(_SESSION, {"transcript_path": str(parent)}, environ)
+
+
+def test_codex_child_is_told_to_hand_off_from_its_own_rollout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path))
+    day = tmp_path / "sessions" / "2026" / "12" / "05"
+    day.mkdir(parents=True)
+    usage = {"input_tokens": context_policy.BOUNDARY_TOKENS + 1}
+    record = day / f"rollout-1-{_CHILD}.jsonl"
+    _append(
+        record,
+        {"type": "event_msg", "payload": {"type": "task_started", "turn_id": "child-turn"}},
+        {"type": "token_usage_record", "payload": {"session_id": _SESSION, "thread_id": _CHILD, "usage": usage}},
+    )
+    payload = {"source": "codex", "hook_event_name": "PostToolUse", "agent_id": _CHILD, "transcript_path": str(record)}
+    assert boundary_notice(_SESSION, payload | {"turn_id": "root-turn"}) is None
+    notice = boundary_notice(_SESSION, payload | {"turn_id": "child-turn"})
+    assert notice is not None and "context_handoff" in notice
+    assert boundary_notice(_SESSION, payload | {"turn_id": "child-turn"}) is None

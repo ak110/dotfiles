@@ -1,0 +1,473 @@
+from __future__ import annotations
+
+import datetime
+import json
+import pathlib
+from typing import Any
+
+import pytest
+from agent_toolkit._testing.session_evidence_support import write_jsonl
+from wi_stage_costs import main
+from wi_stage_costs_lane import _lane_phase, _requested_round, review_reruns
+from wi_stage_costs_records import _is_read, _read_paths, _turn_inputs, role_of
+
+LANE = "10000000-0000-4000-8000-000000000001"
+SUCCESSOR = "10000000-0000-4000-8000-000000000002"
+REVIEW = "10000000-0000-4000-8000-000000000003"
+READER = "10000000-0000-4000-8000-000000000004"
+PUBLISH = "10000000-0000-4000-8000-000000000005"
+CLAUDE_REVIEW = "10000000-0000-4000-8000-000000000006"
+ORCHESTRATOR = "10000000-0000-4000-8000-000000000007"
+OTHER_LANE = "10000000-0000-4000-8000-000000000008"
+SUPERVISOR_PUBLISH = "10000000-0000-4000-8000-000000000009"
+SUPERVISOR = "20000000-0000-4000-8000-000000000001"
+SCHEDULER = "20000000-0000-4000-8000-000000000002"
+HEAD_A = "a" * 40
+HEAD_B = "b" * 40
+WI_1 = "20261206-000000-001.md"
+WI_2 = "20261206-000000-002.md"
+FIRST_PROMPT = f"役割: 実行レビュー\n入力:\nレビュー基準: 計画,WI\n対象HEAD: {HEAD_A}\n検証結果の返却原本: /v1.md\nround: 1\n"
+RE_REVIEW = f"再レビューせよ\nround: 2\n対象HEAD: {HEAD_B}"
+CORRECTION = "訂正: round 2の検証結果の返却原本は/v2.mdです"
+
+
+def _register(state: pathlib.Path, session_id: str, released: bool = False, **fields: Any) -> None:
+    info = {"session_id": session_id, "engine": "codex", "label": "", "created_at": "2026-12-06T01:00:00+00:00", **fields}
+    launcher = info.pop("launcher_session_id", None)
+    successor = info.pop("handoff_successor", None)
+    raw: dict[str, Any] = {"session_id": session_id, "launcher_session_id": launcher}
+    raw |= {"released_reason": "retention_expired", "handoff_info": info} if released else info
+    if successor:
+        raw["handoff_successor"] = successor
+    path = state / "agents-server" / "sessions" / f"{session_id}.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(raw, ensure_ascii=False), encoding="utf-8")
+
+
+def _usage(at: str, value: int, total: int) -> dict[str, Any]:
+    last = {"input_tokens": value, "cached_input_tokens": 0, "output_tokens": 1, "total_tokens": value + 1}
+    return {
+        "timestamp": at,
+        "type": "event_msg",
+        "payload": {"type": "token_count", "info": {"last_token_usage": last, "total_token_usage": {"total_tokens": total}}},
+    }
+
+
+def _started(at: str) -> dict[str, Any]:
+    return {"timestamp": at, "type": "event_msg", "payload": {"type": "task_started"}}
+
+
+def _said(at: str, text: str) -> dict[str, Any]:
+    content = [{"type": "input_text", "text": f"<atk-auto>前置き</atk-auto>\n{text}"}]
+    return {"timestamp": at, "type": "response_item", "payload": {"type": "message", "role": "user", "content": content}}
+
+
+def _output(at: str, value: dict[str, Any]) -> dict[str, Any]:
+    wrapped = json.dumps({"chunk_id": "c", "exit_code": 0, "output": json.dumps(value) + "\n"})
+    payload = {"type": "function_call_output", "call_id": "c", "output": [{"type": "input_text", "text": wrapped}]}
+    return {"timestamp": at, "type": "response_item", "payload": payload}
+
+
+def _report(at: str, lane: str, phase: str) -> dict[str, Any]:
+    return _output(at, {"lane_id": lane, "phase": phase, "report": f"/r/{lane}-{phase}.json"})
+
+
+def _finalized(at: str, lane: str, wis: list[str]) -> dict[str, Any]:
+    state = {
+        "phase": "finalized",
+        "record_path": f"/state/lanes/x/{lane}.json",
+        "new_head": HEAD_B,
+        "input": {"manifest": {"processed_wis": wis}},
+    }
+    return {
+        "timestamp": at,
+        "type": "response_item",
+        "payload": {"type": "function_call_output", "call_id": "c1", "output": "結果:\n" + json.dumps(state)},
+    }
+
+
+def _read(at: str, call_id: str, cell: bool = False) -> list[dict[str, Any]]:
+    if cell:
+        source = "const r = await tools.exec_command({cmd: `cat docs/a.md`}); text(r.output)"
+        call: dict[str, Any] = {"type": "custom_tool_call", "name": "exec", "input": source, "call_id": call_id}
+        output = {"type": "custom_tool_call_output", "call_id": call_id, "output": "本文"}
+        return [
+            {"timestamp": at, "type": "response_item", "payload": call},
+            {"timestamp": at, "type": "response_item", "payload": output},
+        ]
+    arguments = json.dumps({"cmd": "cat docs/a.md"})
+    call = {"type": "function_call", "name": "exec_command", "arguments": arguments, "call_id": call_id}
+    output = {"type": "function_call_output", "call_id": call_id, "output": "本文"}
+    return [
+        {"timestamp": at, "type": "response_item", "payload": call},
+        {"timestamp": at, "type": "response_item", "payload": output},
+    ]
+
+
+def _rollout(codex: pathlib.Path, session_id: str, entries: list[dict[str, Any]]) -> None:
+    write_jsonl(codex / "sessions" / "2026" / "12" / "06" / f"rollout-2026-12-06T01-00-00-{session_id}.jsonl", entries)
+
+
+def _wi(notes: pathlib.Path, name: str, state: str, at: str) -> None:
+    path = notes / "2026" / "12" / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"---\ntarget_repo: r\nstate: {state}\n---\n\n## 処理結果\n\n- 処理日時: {at}\n", encoding="utf-8")
+
+
+@pytest.fixture(name="homes")
+def _homes(tmp_path: pathlib.Path) -> dict[str, pathlib.Path]:
+    state, codex, claude = tmp_path / "state", tmp_path / "codex", tmp_path / "claude"
+    lane_role: dict[str, Any] = {"task_role": "exec.subagent.md", "label": "lane-01-exec", "launcher_session_id": SUPERVISOR}
+    _register(state, LANE, handoff_successor=SUCCESSOR, released=True, **lane_role)
+    _register(state, SUCCESSOR, created_at="2026-12-06T03:00:00+00:00", **lane_role)
+    _register(
+        state,
+        REVIEW,
+        task_role="exec-review.subagent.md",
+        launcher_session_id=LANE,
+        created_at="2026-12-06T02:00:00+00:00",
+        prompt=FIRST_PROMPT,
+        followup_prompts=[RE_REVIEW, CORRECTION],
+    )
+    _register(
+        state, READER, label="lane-01-reader-fit-review", launcher_session_id=REVIEW, created_at="2026-12-06T02:30:00+00:00"
+    )
+    _register(state, PUBLISH, task_role="publication.subagent.md", launcher_session_id=SUCCESSOR)
+    _register(
+        state,
+        CLAUDE_REVIEW,
+        engine="claude",
+        task_role="usability-review.subagent.md",
+        launcher_session_id=SUCCESSOR,
+        created_at="2026-12-06T05:00:00+00:00",
+        prompt="入力:\nround: 1\n画面を確かめる",
+        followup_prompts=["第2ラウンドの再レビューをお願いします。"],
+    )
+    _register(state, OTHER_LANE, task_role="exec.subagent.md", label="lane-02-exec", launcher_session_id=SCHEDULER)
+    _register(state, ORCHESTRATOR, label="オーケストレーター", launcher_session_id=SUPERVISOR)
+    _register(state, SUPERVISOR_PUBLISH, task_role="publication.subagent.md", launcher_session_id=SUPERVISOR)
+    _rollout(codex, LANE, [_started("2026-12-06T01:00:00Z"), _usage("2026-12-06T01:00:10Z", 100, 101)])
+    _rollout(
+        codex,
+        SUCCESSOR,
+        [
+            _started("2026-12-06T03:00:00Z"),
+            _report("2026-12-06T03:00:05Z", "lane-01", "plan_ready"),
+            _usage("2026-12-06T03:00:10Z", 50, 51),
+            _report("2026-12-06T03:30:00Z", "lane-01", "integration_ready"),
+            _usage("2026-12-06T03:40:00Z", 30, 82),
+            *_read("2026-12-06T03:41:00Z", "c7"),
+            *_read("2026-12-06T03:42:00Z", "c8", cell=True),
+            _finalized("2026-12-06T04:00:00Z", "lane-01", [WI_1, WI_2]),
+        ],
+    )
+    _rollout(
+        codex,
+        REVIEW,
+        [
+            _started("2026-12-06T02:00:00Z"),
+            _said("2026-12-06T02:00:01Z", "AGENTS.mdの内容"),
+            _said("2026-12-06T02:00:02Z", FIRST_PROMPT),
+            _usage("2026-12-06T02:00:10Z", 10, 11),
+            _usage("2026-12-06T02:00:11Z", 10, 11),
+            _started("2026-12-06T02:20:00Z"),
+            _said("2026-12-06T02:20:01Z", RE_REVIEW),
+            _usage("2026-12-06T02:20:10Z", 20, 32),
+            _said("2026-12-06T02:21:00Z", CORRECTION),
+            _started("2026-12-06T02:40:00Z"),
+            _usage("2026-12-06T02:40:10Z", 4, 37),
+        ],
+    )
+    _rollout(codex, READER, [_started("2026-12-06T02:30:00Z"), _usage("2026-12-06T02:30:10Z", 7, 8)])
+    _rollout(codex, PUBLISH, [_started("2026-12-06T05:00:00Z"), _usage("2026-12-06T05:00:10Z", 5, 6)])
+    _rollout(codex, SUPERVISOR_PUBLISH, [_started("2026-12-06T05:00:00Z"), _usage("2026-12-06T05:00:10Z", 8, 9)])
+    _rollout(codex, OTHER_LANE, [_finalized("2026-11-01T00:00:00Z", "lane-02", ["old.md"])])
+    _rollout(
+        codex,
+        ORCHESTRATOR,
+        [
+            _started("2026-12-06T00:00:00Z"),
+            _usage("2026-12-06T00:10:00Z", 30, 31),
+            _started("2026-12-06T00:20:00Z"),
+            _usage("2026-12-06T00:20:10Z", 10, 42),
+            _started("2026-12-06T00:30:00Z"),
+            _usage("2026-12-06T00:30:10Z", 6, 49),
+            _started("2026-12-08T00:00:00Z"),
+            _usage("2026-12-08T00:10:00Z", 300, 350),
+        ],
+    )
+    write_jsonl(
+        claude / "projects" / "p" / f"{CLAUDE_REVIEW}.jsonl",
+        [
+            {"type": "user", "promptId": "p0", "timestamp": "2026-12-06T04:59:00Z", "message": {"content": "起動の確認"}},
+            {
+                "type": "user",
+                "promptId": "p1",
+                "timestamp": "2026-12-06T05:00:00Z",
+                "message": {"content": "入力:\nround: 1\n画面を確かめる"},
+            },
+            {
+                "type": "assistant",
+                "timestamp": "2026-12-06T05:00:05Z",
+                "message": {"id": "m1", "usage": {"input_tokens": 3, "output_tokens": 1}},
+            },
+            {
+                "type": "user",
+                "promptId": "p1",
+                "timestamp": "2026-12-06T05:00:06Z",
+                "message": {"content": [{"type": "tool_result", "content": "ok"}]},
+            },
+            {
+                "type": "user",
+                "promptId": "p2",
+                "timestamp": "2026-12-06T05:10:00Z",
+                "message": {"content": "第2ラウンドの再レビューをお願いします。"},
+            },
+            {
+                "type": "assistant",
+                "timestamp": "2026-12-06T05:10:05Z",
+                "message": {"id": "m2", "usage": {"input_tokens": 4, "output_tokens": 2}},
+            },
+        ],
+    )
+    supervisor = state / "process-loop" / "supervisor"
+    supervisor.mkdir(parents=True)
+    orchestrators = [{"generation": 1, "session_id": ORCHESTRATOR, "reason": "起動"}]
+    (supervisor / "state.json").write_text(
+        json.dumps({"supervisor_id": SUPERVISOR, "orchestrators": orchestrators}), encoding="utf-8"
+    )
+    (state / "process-loop" / "state.json").write_text(json.dumps({"scheduler_id": SCHEDULER}), encoding="utf-8")
+    return {"state": state, "codex": codex, "claude": claude}
+
+
+def _run(homes: dict[str, pathlib.Path], capsys: pytest.CaptureFixture[str], *args: str) -> dict[str, Any]:
+    paths = ["--state-dir", str(homes["state"]), "--codex-home", str(homes["codex"]), "--claude-home", str(homes["claude"])]
+    assert main([args[0], *paths, *args[1:]]) == 0
+    return json.loads(capsys.readouterr().out)
+
+
+def test_lane_splits_phases_and_maps_turns_to_starting_prompts(
+    homes: dict[str, pathlib.Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    lane = _run(homes, capsys, "lane", "--agents-session-id", SUCCESSOR)["lanes"][0]
+    assert lane["lane_sessions"] == [LANE, SUCCESSOR]
+    assert lane["wis"] == [WI_1, WI_2]
+    assert lane["delegated_sessions"] == 4
+    stages = {name: value["total_tokens"] for name, value in lane["stages"].items()}
+    assert stages == {
+        "計画": 101,
+        "実行レビュー対応": 51,
+        "統合": 31,
+        "実行レビュー": 11 + 21 + 5 + 8,
+        "公開とCIの修正": 6,
+        "ユーザビリティレビュー": 4 + 6,
+    }
+    rounds = {name: {key: value["total_tokens"] for key, value in items.items()} for name, items in lane["rounds"].items()}
+    assert rounds == {"実行レビュー": {"1": 11, "2": 21 + 5 + 8}, "ユーザビリティレビュー": {"1": 4, "2": 6}}
+    for name, items in rounds.items():
+        assert sum(items.values()) == stages[name]
+    assert lane["review_prompts"] == {
+        "starts": 4,
+        "rounds_from_text": 1,
+        "rounds_inferred": 0,
+        "followup_turns": 0,
+        "steered": 1,
+        "unmatched": 0,
+        "turns_without_prompt": 1,
+    }
+    assert lane["roles"]["reader-fit-review"]["total_tokens"] == 8
+    assert lane["stages"]["統合"]["rereads"] == {"count": 1, "utf8_bytes": len("本文".encode())}
+    assert lane["review_reruns"]["starts"] == 4
+    assert lane["review_reruns"]["unmatched"]["count"] == 2
+
+
+def test_review_reruns_separate_repeats_rotations_and_required_starts() -> None:
+    def start(session: str, turn: int, head: str, premise: str = "/v1.md", **extra: str) -> dict[str, Any]:
+        inputs = {"対象HEAD": head, "検証結果の返却原本": premise, **extra}
+        tokens = {"input_tokens": 10, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}
+        return {"lane": "L", "role": "exec-review", "session_id": session, "turn": turn, "inputs": inputs, "tokens": tokens}
+
+    result = review_reruns(
+        [
+            start("s1", 1, HEAD_A),
+            start("s1", 2, HEAD_A),
+            start("s2", 1, HEAD_A),
+            start("s2", 2, HEAD_A, "/v2.md"),
+            start("s2", 3, HEAD_B, 対象HEAD引継ぎ="1"),
+            start("s3", 1, "unknown"),
+        ]
+    )
+    assert result["starts"] == 6
+    assert (result["repeated_same_owner"]["count"], result["repeated_same_owner"]["total_tokens"]) == (1, 10)
+    assert result["repeated_after_rotation"]["samples"] == ["s2#1"]
+    assert result["required_same_head"]["count"] == 1
+    assert result["unmatched"]["count"] == 2
+
+
+def test_period_counts_launcher_sessions_modes_and_orchestrator_wakes(
+    homes: dict[str, pathlib.Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    result = _run(homes, capsys, "period", "--since", "2026-12-05T00:00:00+00:00", "--until", "2026-12-07T00:00:00+00:00")
+    assert [lane["lane_sessions"] for lane in result["lanes"]] == [[LANE, SUCCESSOR]]
+    assert result["lanes_without_integration_in_period"] == 1
+    llm = result["modes"]["llm-orchestrator"]
+    assert (llm["lanes"], llm["wis"]) == (1, 2)
+    assert llm["stages"]["公開とCIの修正"]["total_tokens"] == 6 + 9
+    orchestrators = llm["orchestrators"]
+    assert (orchestrators["total_tokens"], orchestrators["wakes"]) == (31 + 11 + 7, 3)
+    assert (orchestrators["first_turn_non_cache_upper"], orchestrators["first_turn_non_cache_lower"]) == (31, 22)
+    assert llm["per_wi"]["オーケストレーター"]["total_tokens"] == round(49 / 2)
+    assert sum(value["total_tokens"] for value in llm["rounds"]["実行レビュー"].values()) == 45
+    assert (llm["roles"]["publication"]["total_tokens"], llm["roles"]["publication"]["turns"]) == (6 + 9, 2)
+    assert (llm["roles"]["オーケストレーター"]["total_tokens"], llm["roles"]["オーケストレーター"]["turns"]) == (49, 3)
+    assert llm["stages"]["オーケストレーター"]["seconds"] == orchestrators["seconds"]
+
+
+def test_period_assigns_each_wi_once_and_splits_lanes_at_reported_integration(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    state, codex, notes = tmp_path / "state", tmp_path / "codex", tmp_path / "notes"
+    first, integrated, later, other = (f"30000000-0000-4000-8000-00000000000{number}" for number in (1, 2, 3, 4))
+    prompt = f"入力:\n所有登録: /lanes/s/lane-05.json\nWI: {WI_1}\n"
+    for session_id, hour in ((first, "10"), (integrated, "11"), (later, "13")):
+        _register(state, session_id, task_role="exec.subagent.md", prompt=prompt, created_at=f"2026-12-06T{hour}:00:00+00:00")
+        _rollout(codex, session_id, [_started(f"2026-12-06T{hour}:00:00Z"), _usage(f"2026-12-06T{hour}:00:10Z", 10, 11)])
+    _rollout(
+        codex,
+        integrated,
+        [
+            _started("2026-12-06T11:00:00Z"),
+            _usage("2026-12-06T11:00:10Z", 10, 11),
+            _report("2026-12-06T12:00:00Z", "lane-05", "integrated"),
+        ],
+    )
+    _register(state, other, task_role="exec.subagent.md", prompt=f"入力:\n所有登録: /lanes/s/lane-06.json\nWI: {WI_1}\n")
+    _rollout(codex, other, [_started("2026-12-06T11:00:00Z"), _finalized("2026-12-06T11:50:00Z", "lane-06", [WI_1])])
+    _wi(notes, WI_1, "adopted", "2026-12-06T20:58:00+09:00")
+    _wi(notes, WI_2, "rejected", "2026-12-06T20:58:00+09:00")
+    homes = {"state": state, "codex": codex, "claude": tmp_path / "claude"}
+    result = _run(
+        homes, capsys, "period", "--wi-dir", str(notes), "--since", "2026-12-06T00:00:00Z", "--until", "2026-12-07T00:00:00Z"
+    )
+    wis = {tuple(lane["lane_sessions"]): lane["wis"] for lane in result["lanes"]}
+    assert wis == {(first, integrated): [], (other,): [WI_1]}
+    assert [wi["name"] for wi in result["processed_wis_unassigned"]] == [WI_2]
+    assert result["lanes_without_integration_in_period"] == 1
+    assert result["modes"]["previous-orchestrator"]["wis"] == 1
+    assert any("スーパーバイザーの記録" in warning for warning in result["warnings"])
+
+
+def test_period_rejects_broken_supervisor_state(homes: dict[str, pathlib.Path], capsys: pytest.CaptureFixture[str]) -> None:
+    (homes["state"] / "process-loop" / "supervisor" / "state.json").write_text("{", encoding="utf-8")
+    paths = ["--state-dir", str(homes["state"]), "--codex-home", str(homes["codex"]), "--claude-home", str(homes["claude"])]
+    assert main(["period", *paths, "--since", "2026-12-05T00:00:00Z", "--until", "2026-12-07T00:00:00Z"]) == 2
+    assert "スーパーバイザーの記録（LLMのオーケストレーター）を読めない" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("role", "label", "expected"),
+    [
+        ("exec-review.subagent.md", "", "exec-review"),
+        (None, "lane-20261206-201418-001-reader-fit-review", "reader-fit-review"),
+        (None, "lane-02-exec-review", "exec-review"),
+        (None, "dotfiles-定時公開", None),
+    ],
+)
+def test_role_of_reads_task_role_or_lane_label(role: str | None, label: str, expected: str | None) -> None:
+    assert role_of(role, label) == expected
+
+
+def _at(hour: int) -> datetime.datetime:
+    return datetime.datetime(2026, 12, 6, hour, tzinfo=datetime.UTC)
+
+
+@pytest.mark.parametrize(
+    ("hour", "with_markers", "with_reviews", "expected"),
+    [
+        (1, True, True, "計画"),
+        (3, True, True, "実装・セルフレビュー"),
+        (5, True, True, "実行レビュー対応"),
+        (8, True, True, "統合"),
+        (3, True, False, "実装・セルフレビュー"),
+        (8, True, False, "統合"),
+        (3, False, True, "計画・実装・セルフレビュー"),
+        (5, False, True, "実行レビュー対応"),
+        (7, False, True, "統合"),
+        (3, False, False, "レーン担当（区切り不明）"),
+    ],
+)
+def test_lane_phase_uses_reports_then_review_span(hour: int, with_markers: bool, with_reviews: bool, expected: str) -> None:
+    markers = [(_at(2), "plan_ready"), (_at(7), "integration_ready")] if with_markers else []
+    reviews = (_at(4), _at(6)) if with_reviews else None
+    assert _lane_phase(_at(hour), markers, reviews) == expected
+
+
+@pytest.mark.parametrize(
+    ("command", "expected"),
+    [
+        ("cat a.md", True),
+        ("p=/x; sed -n '1,9p' \"$p/SKILL.md\"", True),
+        ("git status && head -3 f", True),
+        ("git status --short", False),
+    ],
+)
+def test_is_read_finds_read_commands_in_compound_commands(command: str, expected: bool) -> None:
+    assert _is_read(command) is expected
+
+
+@pytest.mark.parametrize(
+    ("prompt", "expected"),
+    [
+        ("実行レビュー第5回を依頼します。\n- 対象HEAD: " + HEAD_B, 5),
+        ("第2ラウンドの再レビューをお願いします。固定HEAD 48e9e52", 2),
+        ("第3ラウンドの固定HEADは ad04a738 です。", 3),
+        ("再レビューせよ\n対象HEAD: " + HEAD_B, 0),
+        ("第6回の対象HEADの訂正です。統合候補は 82b6a339 に進みました。", None),
+        ("round 3の起動後、検証でtextlintの警告が出ました", None),
+        ("指摘を採用します。", None),
+        ("round 2 として再判定してください（対象HEADは同じ 2daeac0d8）。", 2),
+        ("round 3 の依頼（lane-10）です。範囲は指摘1の修正だけです。", 3),
+        ("別単位の実行レビューの依頼です（lane-10）。CI修正の commit ab7a2ac37 です。", 0),
+        ("round 5（同じ契約の追加分）: 統合済みの 25bdfe854 を確かめてください。", 5),
+    ],
+)
+def test_requested_round_reads_rereview_requests_without_round_line(prompt: str, expected: int | None) -> None:
+    inputs = _turn_inputs([FIRST_PROMPT, prompt])[1]
+    assert _requested_round(prompt, inputs, _turn_inputs([FIRST_PROMPT])[0]) == expected
+
+
+def test_read_paths_treats_ranges_of_the_same_file_as_one_document() -> None:
+    first = _read_paths(json.dumps({"file_path": "/a/SKILL.md", "offset": 1}))
+    assert first & _read_paths(json.dumps({"file_path": "/a/SKILL.md", "offset": 80}))
+    assert _read_paths("sed -n '1,9p' docs/a.md") & _read_paths("cat docs/a.md")
+
+
+def test_period_uses_scheduler_id_kept_by_supervisor_and_warns_about_pruned_generations(
+    homes: dict[str, pathlib.Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """旧スケジューラーの記録を消した後も、スーパーバイザーが移した値でレーンを判別する。  pyfltr: allow-comment
+
+    刈り込んだ世代より前から始まる期間は、欠けを警告する。
+    """
+    state = homes["state"]
+    _rollout(
+        homes["codex"],
+        OTHER_LANE,
+        [_started("2026-12-06T06:00:00Z"), _report("2026-12-06T06:30:00Z", "lane-02", "integrated")],
+    )
+    period = ("period", "--since", "2026-12-05T00:00:00+00:00", "--until", "2026-12-07T00:00:00+00:00")
+    before = _run(homes, capsys, *period)
+    assert before["modes"]["scheduler"]["lanes"] == 1
+    (state / "process-loop" / "state.json").unlink()
+    supervisor = state / "process-loop" / "supervisor" / "state.json"
+    value = json.loads(supervisor.read_text(encoding="utf-8"))
+    pruned_until = datetime.datetime(2026, 12, 6, tzinfo=datetime.UTC).timestamp()
+    supervisor.write_text(
+        json.dumps({**value, "legacy_scheduler_id": SCHEDULER, "orchestrators_pruned_until": pruned_until}), encoding="utf-8"
+    )
+    after = _run(homes, capsys, *period)
+    assert after["modes"]["scheduler"] == before["modes"]["scheduler"]
+    assert not any("常駐スケジューラーの記録" in warning for warning in after["warnings"])
+    assert any("保持期間" in warning for warning in after["warnings"])
+    later = _run(homes, capsys, "period", "--since", "2026-12-06T00:00:00+00:00", "--until", "2026-12-07T00:00:00+00:00")
+    assert not any("保持期間" in warning for warning in later["warnings"])

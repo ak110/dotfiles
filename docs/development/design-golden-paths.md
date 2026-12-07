@@ -28,9 +28,9 @@
 
 - 台帳に載せる経路の選択（ユーザーへの影響と継続費用で選ぶ）は判断であり、検査にしない。
   載せる・外す時は本書「外した流れ」を更新する。
-- process-loopの統括（LLM）の判断（選定、並行数、公開の時機、/interveneで伝える内容）は試験の対象にしない。
-  コードは統括の判断を置き換えない（[process-loopの設計コンセプト](concepts-process-loop.md)）。
-  経路の試験は、監督・CLI・レーン・リースなどコードの契約に置く。
+- process-loopのオーケストレーター（LLM）の判断（選定、並行数、公開の時機、/interveneで伝える内容）は試験の対象にしない。
+  コードはオーケストレーターの判断を置き換えない（[process-loopの設計コンセプト](concepts-process-loop.md)）。
+  経路の試験は、スーパーバイザー・CLI・レーン・リースなどコードの契約に置く。
 
 ## process-loop周りの3時点比較
 
@@ -39,20 +39,20 @@
 
 | 時点 | 完全OID | 形 |
 | --- | --- | --- |
-| 約4週間前（`--before=2026-11-08T23:59:59+09:00`） | `235f4372ecd84914700bbd0b890760ba00192033` | 機械の常駐ループ（`_atk/wi/process_loop*.py`の15モジュール）が統括会話を起動し、origin単位の処理所有、無進捗の再起動抑止、作業ツリーの隔離、完了検収、自己更新を持つ。統括のAskUserQuestionはhookで拒否 |
-| 約2週間前（`--before=2026-11-22T23:59:59+09:00`） | `f9ad25d7b4f153d79be67d6fd4c3b70a77904a71` | ランチャーは対話CLIの起動と再起動（連続3回の異常で終了）だけで、判断は全て統括（`atk-mode/playbooks/process-loop.md`） |
-| 現在（作業ブランチの基点のmerge-base） | `b7c2942534aa89c90852fac2349e26ae71dec345` | 監督（`_atk/loop/`）がagents_server上の統括を起こし、交代させる。担当・レーン・リースの所有は監督の会話ID |
+| 約4週間前（`--before=2026-11-08T23:59:59+09:00`） | `235f4372ecd84914700bbd0b890760ba00192033` | 機械の常駐ループ（`_atk/wi/process_loop*.py`の15モジュール）がオーケストレーター会話を起動し、origin単位の処理所有、無進捗の再起動抑止、作業ツリーの隔離、完了検収、自己更新を持つ。オーケストレーターのAskUserQuestionはhookで拒否 |
+| 約2週間前（`--before=2026-11-22T23:59:59+09:00`） | `f9ad25d7b4f153d79be67d6fd4c3b70a77904a71` | ランチャーは対話CLIの起動と再起動（連続3回の異常で終了）だけで、判断は全てオーケストレーター（`atk-mode/playbooks/process-loop.md`） |
+| 現在（作業ブランチの基点のmerge-base） | `b7c2942534aa89c90852fac2349e26ae71dec345` | スーパーバイザー（`_atk/loop/`）がagents_server上のオーケストレーターを起こし、交代させる。担当・レーン・リースの所有はスーパーバイザーの会話ID |
 
 ### 失われた・変わった振る舞いと保証
 
 | commit | 失われた・変わったもの |
 | --- | --- |
-| `e7e39665e`（11-11） | 統括のAskUserQuestionを拒否するhookを撤去し、統括が質問できる状態へ戻した |
+| `e7e39665e`（11-11） | オーケストレーターのAskUserQuestionを拒否するhookを撤去し、オーケストレーターが質問できる状態へ戻した |
 | `dfe757772`（11-22） | 33ファイル（試験19本）を削除。処理所有、無進捗の再起動抑止、worktreeの隔離と上流同期、完了検収、自己更新・mise更新、開始前の活動猶予、Stopの自律終了hook |
 | `1a475c2d1`・`bb846de4f`（12-05） | 公開をrelease branchの定時便へ移し、統合の判定を統合候補のCI全体にした（`lane_publication.py`、`lane verify-project`を撤去） |
-| `73ad229c0`（12-05） | 対話CLIの統括を撤去して常駐スケジューラーへ。交代と終了の保証（`process_loop_exit_gate.py`）と試験25本を削除 |
+| `73ad229c0`（12-05） | 対話CLIのオーケストレーターを撤去して常駐スケジューラーへ。交代と終了の保証（`process_loop_exit_gate.py`）と試験25本を削除 |
 | `f4603a648`・`e99add79b`（12-06） | 画面からの対話を/interveneへ移し、旧記録との互換を消した |
-| `34c4e6dc9`（12-06） | 状態機械、`lane-machine-interleavings`（レーンの相の全順序検査）、公開検収の試験（`publication_checks_test.py`）を含む48件（試験24本）を削除。選定・並行数・検収・公開の時機は統括の判断になった |
+| `34c4e6dc9`（12-06） | 状態機械、`lane-machine-interleavings`（レーンの相の全順序検査）、公開検収の試験（`publication_checks_test.py`）を含む48件（試験24本）を削除。選定・並行数・検収・公開の時機はオーケストレーターの判断になった |
 
 ### 修正commitと誤りの型
 
@@ -78,24 +78,26 @@
 | 分類外 | 26 | `e7e39665e`、`e18dc7b25` |
 
 修正の多い現存のコードは`lane_integration_input.py`（30件）、`lane.py`（28件）、`lane_integration.py`・`lane_cleanup.py`（各19件）である。
-現行の監督（`34c4e6dc9`以後）への修正は6件だった。
+現行のスーパーバイザー（`34c4e6dc9`以後）への修正は6件だった。
 
 ### 経路と守りへの反映
 
-- 現行の監督は`supervisor.py`の状態遷移だけが試験を持ち、`runner.py`・`launches.py`・`sessions.py`と、成功するhandoff・exec・リリース便の締切の伝言は試験が無かった。
-  `process_loop_paths_test.py`を置き、`atk wi process-loop`の公開コマンドから監督の実際のループを通す（外部のagents_serverと`atk agents wait`の子だけを偽物にする）。
+- 現行のスーパーバイザーは`supervisor.py`の状態遷移だけが試験を持ち、`runner.py`・`launches.py`・`sessions.py`と、成功するhandoff・exec・リリース便の締切の伝言は試験が無かった。
+  `process_loop_paths_test.py`を置き、`atk wi process-loop`の公開コマンドからスーパーバイザーの実際のループを通す（外部のagents_serverと`atk agents wait`の子だけを偽物にする）。
   経路は`process-loop-supervisor`と`process-loop-orchestration`。
-- 統括が読むスキルは作り直しのたびに書き直され（修正25件）、指示するコマンドと実装の食い違いを捕まえる守りが無かった。
+- 記録の片付け（`retention.py`、2026年12月7日）は起こしの点検ごとに動き、未配達の項目が指す本文を消すと配送が壊れる。
+  そのため`process-loop-orchestration`の持ち主へ加え、未配達の本文と今の世代の引き継ぎが残る試験と、`run`の起動で旧方式の記録だけが消える試験を結び付けた。
+- オーケストレーターが読むスキルは作り直しのたびに書き直され（修正25件）、指示するコマンドと実装の食い違いを捕まえる守りが無かった。
   `process-loop-orchestrator-instructions`として、委譲プロンプトとスキルが指す`atk`のサブコマンドとオプションの実在を確かめる。
 - レーンの統合と回収は修正が最も多く、`lane-machine-interleavings`の撤去で全順序の検査を失った。
   `process-loop-lanes`は公開入口から通す既存の試験を結び付けた。
 - 選定とリース（`process-loop-selection`）は`process_flow_e2e_test.py`の通しとリースの競合の試験を結び付けた。
-- 統括が質問で止まらないこと（予備調査の候補G）は、`e7e39665e`で質問できる状態へ戻した意図的な変更であり、台帳に載せない。
+- オーケストレーターが質問で止まらないこと（予備調査の候補G）は、`e7e39665e`で質問できる状態へ戻した意図的な変更であり、台帳に載せない。
 
 ## 形式検証の判定
 
-- process-loop-supervisor: 形式検証の判定: 当てない（`run.lock`で監督は1つで、起動し直しも状態をファイルだけに持つ。経路の試験で届く）
-- process-loop-orchestration: 形式検証の判定: 当てない（書き手は監督1つで、配送の少なくとも1回とkill時点ごとの再送は`supervisor_test.py`のクラッシュ点の試験が網羅する）
+- process-loop-supervisor: 形式検証の判定: 当てない（`run.lock`でスーパーバイザーは1つで、起動し直しも状態をファイルだけに持つ。経路の試験で届く）
+- process-loop-orchestration: 形式検証の判定: 当てない（書き手はスーパーバイザー1つで、配送の少なくとも1回とkill時点ごとの再送は`supervisor_test.py`のクラッシュ点の試験が網羅する）
 - process-loop-orchestrator-instructions・process-loop-screen・hook-delivery・update-dotfiles: 形式検証の判定: 当てない（並行する更新や状態遷移を持たないか、逐次の処理である）
 - process-loop-selection・wi-submit-sync: 形式検証の判定: 当てる（リースとWIの同期の競合）。
   既存の`git-sync-interleavings`・`operation-approval-interleavings`を台帳から指す
@@ -108,8 +110,8 @@
 
 - update-dotfilesのランチャーからchezmoi・post-applyまでを1本で通す確認は、pytestではなくCIのstep（`scripts/check_update_dotfiles_upgrade.py`）が持つ。
   台帳の経路の試験はランチャー・本体・post-applyの公開入口ごとの試験にした。
-- 統括画面の実描画の試験（`browser`の印）は通常のpytestで動かないため、経路の試験はAPIの試験にした。
-- 統括の判断（選定、並行数、公開の時機、/intervene）は上記の理由で載せない。
+- process-loop画面の実描画の試験（`browser`の印）は通常のpytestで動かないため、経路の試験はAPIの試験にした。
+- オーケストレーターの判断（選定、並行数、公開の時機、/intervene）は上記の理由で載せない。
 
 ## 経路を壊す変更での確認とCIの所要
 

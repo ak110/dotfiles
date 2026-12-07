@@ -60,7 +60,9 @@ CI成功、既存の手順の安全確認、配備後のhealthcheckと結果の�
 - 該当しない: 配布コードでも利用主体がエージェントだけで、エンドユーザーが配布物を通じて観測する挙動や内容を変えないもの（MCPツールの入力スキーマの許容値・項目説明、エージェントだけが読むメッセージなど）。
   エンドユーザー向けの結果も変わる差分は、前項の基準で判定する。
   dotfilesではこの利用主体による除外を適用せず、エージェント向けの変更もリリース影響に含める（`develop`から`master`への公開は`release-dotfiles`が扱う）。
-- 該当しない: 実行時依存のバージョン指定の更新（`pyproject.toml`の`dependencies`、`package.json`の`dependencies`など）、テスト、CIとworkflow、開発手順と開発用ツールの設定（`Makefile`・`mise.toml`・pre-commit・lint設定）。
+- 実行時依存のバージョン指定の更新（`pyproject.toml`の`dependencies`、`package.json`の`dependencies`など）は、配布物から観測される挙動・互換性が変わるか、依存先の不具合の修正をエンドユーザーが受け取れるようになるかで判定する。
+  配布済みの不具合を直すための最低版の引き上げは該当する。
+- 該当しない: テスト、CIとworkflow、開発手順と開発用ツールの設定（`Makefile`・`mise.toml`・pre-commit・lint設定）。
 - 該当しない: エージェント向け文書（`AGENTS.md`・`CLAUDE.md`・`.claude/`配下）、開発者向け文書（`docs/development/`）、開発専用のロックファイルの更新、docsサイトだけの変更（`master`へのpushで`docs.yaml`が公開するため）。
 - どれとも判別できない変更は、配布物に含まれてエンドユーザーから観測できるかで判定する。
 

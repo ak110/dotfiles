@@ -1,4 +1,4 @@
-"""統括自身の判断の記録。監督の状態とは別に保存する。  pyfltr: allow-comment"""
+"""オーケストレーター自身の判断の記録。スーパーバイザーの状態とは別に保存する。  pyfltr: allow-comment"""
 
 from __future__ import annotations
 
@@ -63,7 +63,7 @@ def lanes(owner: object) -> frozenset[str] | None:
 def update(directory: pathlib.Path, session_id: str | None, field: str, text: str) -> None:
     state = read_object(directory / "state.json") or {}
     if not session_id or state.get("orchestrator") != session_id:
-        raise ValueError("判断の記録は現在の統括の会話から行う")
+        raise ValueError("判断の記録は現在のオーケストレーターの会話から行う")
     path = directory / "judgment.json"
     record = read_judgment(path)
     if record is None:

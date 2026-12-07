@@ -93,6 +93,7 @@ _NAMING_EXTRA_ALLOWED: dict[str, tuple[_AllowedLocation, ...]] = {
         _AllowedLocation("pytools/_internal/update_claude_settings.py"),
     ),
     "振り返り担当": (_AllowedLocation("docs/development/design-session-review*.md", "振り返り担当"),),
+    "選定メイン": (_AllowedLocation("docs/development/design-terminology.md"),),
 }
 
 _REPORT_DIRECTION_TERM = "ユーザー報告"
@@ -441,6 +442,7 @@ _RETIRED_TERMS = (
             ("調整手順", "「`skills/exec-review/SKILL.md`の手順」"),
             ("読者ごとの探索担当", "読者別探索担当"),
             ("振り返り担当", "現行の主体（メイン）"),
+            ("選定メイン", "オーケストレーター"),
             ("Challenger", "前提を疑う観点"),
             ("処理回", "process-wiの1回の実行"),
             ("分岐検証", "「`references/testing.md`「分岐条件の効果の裏付け」による検証」"),
@@ -650,6 +652,64 @@ _RETIRED_TERMS = (
 )
 
 
+# process-loopとprocess-wiの役割名（2026年12月6日にユーザーが改称を指示した）。  # pyfltr: allow-comment
+# 「統括」はオーケストレーター、「監督」はスーパーバイザーへ改めた。  # pyfltr: allow-comment
+# 定義は`agent-toolkit:atk-mode/SKILL.md`「用語」を正とする。  # pyfltr: allow-comment
+# 同じ字の動詞（「統括する」など）は役割名ではないので検出しない。  # pyfltr: allow-comment
+_ROLE_NAME_PATTERN = re.compile(r"(?:統括|監督)(?!す[るれ]|し|さ[れせ])")
+_ROLE_NAME_ALLOWED = (
+    _AllowedLocation("retired_terms_invariant_test.py"),
+    # 変更前の状態を保つ評価用の素材と、過去の監査記録  # pyfltr: allow-comment
+    _AllowedLocation("scripts/review_eval_materials/*/*"),
+    _AllowedLocation("scripts/review_eval_materials/*/*/*"),
+    _AllowedLocation("docs/development/audit-*"),
+    # 機械が生成・検証する値（公開後の観測担当、判断主体、WI投入の失敗の印）  # pyfltr: allow-comment
+    _AllowedLocation("*", "公開後の観測担当"),
+    _AllowedLocation("*", "判断主体"),
+    _AllowedLocation("agent-toolkit/agent_toolkit/_plan/selection.py", "OBSERVATION_OWNER_MAIN"),
+    _AllowedLocation("agent-toolkit/agent_toolkit/_review/review_table_format.py", "DECISION_MAKER_VALUES"),
+    _AllowedLocation("agent-toolkit/agent_toolkit/_atk/review_table_decisions_test.py", '"レーン担当", "統括"'),
+    _AllowedLocation("agent-toolkit/skills/atk-mode/scripts/check_plan_file_selection.py", "統括に観測を移管"),
+    _AllowedLocation("agent-toolkit/skills/atk-mode/scripts/check_plan_file_selection.py", "観測を統括へ移した"),
+    _AllowedLocation("agent-toolkit/skills/atk-mode/scripts/check_selection.py", "観測を統括が引き取る"),
+    _AllowedLocation("agent-toolkit/agent_toolkit/_atk/wi/submit.py", "監督起動失敗: "),
+    # 旧形式の記録を読む照合とその試験素材  # pyfltr: allow-comment
+    _AllowedLocation("*", "統括会話 "),
+    _AllowedLocation("agent-toolkit/agent_toolkit/_common/runtime_inserted.py", "[監督から "),
+    _AllowedLocation("*_test.py", "統括の提案に「OK」"),
+    _AllowedLocation("agent-toolkit/agent_toolkit/_atk/wi/constants.py", "このセッションが統括として担当する"),
+    # 改称の経緯と、ユーザーの発話の逐語引用  # pyfltr: allow-comment
+    _AllowedLocation("docs/development/design-process-loop-llm-orchestrator.md", "と呼んでいた"),
+    _AllowedLocation("docs/development/design-process-loop-llm-orchestrator.md", "旧い語のまま残す"),
+    _AllowedLocation("docs/development/design-process-loop-llm-orchestrator.md", "仕組み化しちゃダメでしょ"),
+    # 用語の処置の一覧の旧い語と新しい語の対  # pyfltr: allow-comment
+    _AllowedLocation("docs/development/design-terminology.md", " → "),
+)
+
+
+def _find_role_name_violations(repo_root: pathlib.Path) -> list[str]:
+    proc = subprocess.run(
+        ["git", "-C", str(repo_root), "grep", "-n", "-I", "-z", "--no-color", "--full-name", "-E", "統括|監督", "--", "."],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+    )
+    if proc.returncode == 1:
+        return []
+    assert proc.returncode == 0, proc.stderr
+    violations: list[str] = []
+    for record in proc.stdout.splitlines():
+        path, line_number, line = record.split("\0", 2)
+        if not _ROLE_NAME_PATTERN.search(line) or any(location.allows(path, line) for location in _ROLE_NAME_ALLOWED):
+            continue
+        violations.append(
+            f"{path}:{line_number}: 改めた役割名「統括」「監督」が残っている。"
+            "「オーケストレーター」「スーパーバイザー」へ置き換える"
+        )
+    return violations
+
+
 def _find_violations(repo_root: pathlib.Path, terms: tuple[_RetiredTerm, ...] = _RETIRED_TERMS) -> list[str]:
     violations: list[str] = []
 
@@ -696,6 +756,34 @@ def _init_repo(root: pathlib.Path, files: dict[str, str]) -> None:
 def test_retired_terms_absent_outside_allowed_locations() -> None:
     violations = _find_violations(_ROOT)
     assert not violations, "\n".join(violations)
+
+
+def test_role_names_absent_outside_allowed_locations() -> None:
+    violations = _find_role_name_violations(_ROOT)
+    assert not violations, "\n".join(violations)
+
+
+@pytest.mark.parametrize(
+    ("relative", "body", "rejected"),
+    [
+        ("agent-toolkit/skills/example/SKILL.md", "統括の判断を待つ。\n", True),
+        ("agent-toolkit/skills/example/SKILL.md", "統括が担当を起動する。\n", True),
+        ("docs/guide/example.md", "監督は統括を起こす。\n", True),
+        ("example.py", 'print("監督: 停止")\n', True),
+        ("docs/guide/example.md", "複数リポジトリを統括する会話は計画名を連結しない。\n", False),
+        ("docs/guide/example.md", "作業全体を統括し、配下を起動する。\n", False),
+        ("example_test.py", 'rows[0]["公開後の観測担当"] = "統括"\n', False),
+        ("agent-toolkit/agent_toolkit/_plan/review_contract.py", 'if "の発話（統括会話 " not in original:\n', False),
+        ("scripts/review_eval_materials/session-behavior/rubric.md", "元の場面の統括へ届いた通知\n", False),
+        ("docs/development/audit-records-norm-review.md", "巡回の統括の指す範囲\n", False),
+    ],
+)
+def test_role_names_are_distinguished_from_verbs_and_machine_values(
+    tmp_path: pathlib.Path, relative: str, body: str, rejected: bool
+) -> None:
+    _init_repo(tmp_path, {relative: body})
+
+    assert bool(_find_role_name_violations(tmp_path)) == rejected
 
 
 _UTTERANCE_CATEGORIES = ("是正", "要望", "質問", "提案", "承認", "回答", "補足")

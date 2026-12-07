@@ -175,6 +175,8 @@ EXPECTED_TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
                 "whole_contract_path": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": None},
             },
             "type": "object",
+            "if": {"properties": {"mode": {"const": "delegate"}}, "required": ["mode"]},
+            "then": {"properties": {"model_type": {"type": "string", "minLength": 1}}, "required": ["model_type"]},
         },
         "output_schema": {"additionalProperties": True, "title": "startDictOutput", "type": "object"},
     },

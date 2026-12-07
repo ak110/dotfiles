@@ -55,8 +55,7 @@ agent-toolkitは単体インストーラーで導入できず、Codexへはdotfi
 どちらの方法でも明示的に無効にしたプラグインは再有効化しない。
 実行中のセッションは更新前のプラグインを使い続ける。
 更新したプラグインは新しいセッションで使う。
-通常のキャッシュ整理では、導入時刻が新しい3件、現在有効なバージョン、更新先のバージョンを候補から外す。
-使用中か使用の可能性が残るキャッシュも保持する（[通常整理の候補選定と参照判定](../development/design-hosts-plugin-lifecycle.md#codexの通常整理)を参照）。
+通常のキャッシュ整理は、使用中か使用の可能性が残るキャッシュを保持する（[通常整理の候補選定と参照判定](../development/design-hosts-plugin-lifecycle.md#codexの通常整理)を参照）。
 再開した会話の履歴が回収済みのキャッシュを参照している場合は、その中のスキルなどのファイルを読めないため、新しいセッションで続ける。
 agent-toolkitの追加・更新後も、実行中の共有daemonは自動では停止・再起動しない。
 
@@ -76,20 +75,36 @@ update-dotfiles job
 
 更新後の再起動は、対象daemonの全クライアントを管理できる保守時間に実施する。
 新規接続を止め、すべての進行中の作業が終わるまで待つ。
-既存クライアントを安全に切断できない場合は延期する。
-安全に切断し、実行元も含め接続中のセッションがないことを確認する（確認に使えない照会は[daemonの再起動の確認](../development/operations-codex.md#daemonの再起動の確認)を参照）。
-`daemon version`と`thread/loaded/list`は接続しているクライアントの一覧ではなく、無接続の確認には使えない。
-リモート接続も含めて無接続を確定できなければ延期する。
-実行直前に、対象daemonが稼働中であることを`codex app-server daemon version`の応答で確認する。
-停止中または稼働が不明なら実行しない。
-両方の条件を満たした場合だけ、実行環境に合う手順で再起動する。
-
-Bashでは次のコマンドを実行する。
+その後に次のコマンドで接続を判定し、接続が無い時だけ再起動する。
+LinuxとWindowsで同じコマンドを使い、Windows PowerShell 5.1からも直接実行できる。
 
 ```bash
-codex app-server daemon restart
+codex-daemon-restart
 ```
 
+| 判定 | 表示と動作 | 終了コード | 次の操作 |
+| --- | --- | --- | --- |
+| 接続なし | 再起動し、`codex app-server daemon restart`の終了コード0と`status`の`restarted`を確かめる | 0 | 不要 |
+| daemonが停止中 | 再起動しない | 0 | 不要（次に起動するCodexが更新後のプラグインを読む） |
+| 実行元以外の接続あり | 接続元のプロセスを示して再起動しない | 2 | 接続元の会話が終了した後に再実行する |
+| 接続は実行元だけ | 再起動しない | 2 | Codex以外の実行元（Claude Codeやssh）から再実行するか、実行元の会話の終了後に再実行する |
+| 無接続を確定できない | 理由を示して再起動しない | 2 | 理由を解消した後に再実行する |
+| 再起動の失敗 | 診断を示す | 1 | 下の失敗時の手順 |
+
+判定だけを行う場合は`codex-daemon-restart --check`を実行する（接続が無ければ終了コード0で、再起動しない）。
+判定の手段はOSで異なる。
+
+- Linuxは、daemonが待ち受けるソケットに確立した接続を`/proc/net/unix`で数え、接続相手のプロセスを`ss`で示す。
+- WindowsはAF_UNIXの接続をOSから数えられないため、稼働中のCodexのうちdaemonへ接続し得る起動形（引数なしの対話起動、`resume`、`app-server proxy`など）を接続とみなす。
+  `exec`、独自のApp Server（`app-server --stdio`など）、`--no-daemon`、`unix:`以外への`--remote`は数えない。
+  接続していないCodexを数えることがあり、その場合は延期になる。
+- Codexの会話から実行すると、実行元の会話の接続を1件として他の接続と分けて示す（どの接続が実行元かはOSから区別できない）。
+- リモート操作が有効なdaemon（起動引数`--remote-control`、`~/.codex/app-server-daemon/settings.json`の設定）では遠隔の接続を手元から数えられないため、無接続を確定できないとして延期する。
+
+`daemon version`と`thread/loaded/list`は接続しているクライアントの一覧ではなく、無接続の確認には使えない（[daemonの再起動の確認](../development/operations-codex.md#daemonの再起動の確認)を参照）。
+
+`codex-daemon-restart`を使わずに再起動する場合は、上と同じ判定で接続が無いことを確かめ、実行直前に`codex app-server daemon version`の応答で稼働中であることを確かめてから実行する。
+Bashでは`codex app-server daemon restart`を実行する。
 Windows PowerShell 5.1（`ssh-unelevated`で実行する場合を含む）では、次のように実行する（理由は[daemonの再起動の確認](../development/operations-codex.md#daemonの再起動の確認)を参照）。
 
 ```powershell
@@ -133,7 +148,7 @@ daemonへの更新を反映する手順は[プラグイン更新の反映](#プ�
 
 ## CodexのサブスクとAPI接続先
 
-`agents_server`のCodex委譲先と、Codexで動く統括担当は、サブスクリプションと従量課金APIを役割ごとの固定の使用順で使い分ける。
+`agents_server`のCodex委譲先と、Codexで動くオーケストレーターは、サブスクリプションと従量課金APIを役割ごとの固定の使用順で使い分ける。
 Codexではクレジットの接続を自動で使わない。
 使用順と設定例は、Claudeと共通の[接続の使い分け](claude-code-connections.md#接続の使い分け)を参照する。
 本節はCodex固有のprovider定義だけを扱う。

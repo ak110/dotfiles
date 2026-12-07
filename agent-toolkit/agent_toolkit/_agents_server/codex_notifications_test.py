@@ -28,7 +28,6 @@ from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server import plugin_root as plugin_roots
 from agent_toolkit._agents_server.codex_manager_contract import CodexManager
 from agent_toolkit._agents_server.service_resources import ResourceBroker
-from agent_toolkit._atk import usage_refresh
 from agent_toolkit._common import session_registry, state_paths, usage_observation, usage_settings
 from agent_toolkit._testing.agents_server_support import FakeCodexClient, ServerRequestClient, install_backend
 from agent_toolkit._testing.codex_backend_support import _completed_turn, _InspectableAppServerManager, _item_started
@@ -164,7 +163,6 @@ async def test_quota_read_and_notification_share_origin_order(adopted: bool, swi
 async def test_quota_reconfirmation_is_coalesced_and_preserves_failed_inventory(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     monkeypatch.setattr(usage_observation, "state_dir", lambda: tmp_path)
-    monkeypatch.setattr(usage_refresh, "enabled", lambda: True)
     monkeypatch.setattr(codex_notifications, "QUOTA_RETRY_INTERVAL", 0.02)
     usage_settings.record_metadata(
         "codex",

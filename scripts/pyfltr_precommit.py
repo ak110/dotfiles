@@ -21,6 +21,8 @@ lazy from pyfltr.config.config import load_config
 _QUERY_TIMEOUT_SECONDS = 60
 _COLLECT_TIMEOUT_SECONDS = 600
 _STATIC_RECORD_ENV = "DOTFILES_PRECOMMIT_STATIC_RECORD"
+# 統合時検証のpytestは並行レーンの負荷の下で動くため、未指定なら既定の10秒より長い上限を渡す。  pyfltr: allow-comment
+_INTEGRATION_PYTEST_TIMEOUT = "60"
 
 
 def _early_reader(tokens: tuple[str, ...]) -> str | None:
@@ -347,14 +349,16 @@ def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, 
     candidates = [*(path for path in paths if path.endswith("_test.py")), *always]
     deselected = _marker_deselected_tests(root, candidates)
     if not deselected and not always:
-        return _run_pyfltr(root, executable, excluded, paths)
+        return _run_pyfltr(root, executable, excluded, paths, env=_integration_test_environment())
     if deselected:
         print(f"{label}: マーカー除外で試験が全件外れるためpytestへ渡さないファイル: {', '.join(sorted(deselected))}")
     lint = _run_pyfltr(root, executable, [*excluded, "pytest"], paths)
     remaining = [path for path in candidates if path not in deselected]
     if not remaining:
         return lint
-    pytest = _run_pyfltr(root, executable, [name for name in config.commands if name != "pytest"], remaining)
+    pytest = _run_pyfltr(
+        root, executable, [name for name in config.commands if name != "pytest"], remaining, env=_integration_test_environment()
+    )
     return lint or pytest
 
 
@@ -367,7 +371,15 @@ def _always_tests(root: pathlib.Path, patterns: list[str]) -> list[str]:
     return [str(path) for name in listed.split(b"\0") if name and (path := root / os.fsdecode(name)).is_file()]
 
 
-def _run_pyfltr(root: pathlib.Path, executable: str, excluded: list[str], paths: list[str]) -> int:
+def _integration_test_environment() -> dict[str, str]:
+    env = dict(os.environ)
+    env.setdefault("PYTEST_TIMEOUT", _INTEGRATION_PYTEST_TIMEOUT)
+    return env
+
+
+def _run_pyfltr(
+    root: pathlib.Path, executable: str, excluded: list[str], paths: list[str], *, env: dict[str, str] | None = None
+) -> int:
     return subprocess.run(
         [
             executable,
@@ -380,6 +392,7 @@ def _run_pyfltr(root: pathlib.Path, executable: str, excluded: list[str], paths:
             *paths,
         ],
         cwd=root,
+        env=env,
         check=False,
     ).returncode
 

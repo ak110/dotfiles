@@ -81,7 +81,7 @@ async def test_click_opens_target_in_existing_window_keeping_input(
         assert page.url == base + "/?filename=question.md"
         await expect(page.locator("#search-input")).to_have_value("入力中の検索語")
 
-        # 閲覧だけの詳細を開いていても、同じウィンドウで別のWIと統括画面へ切り替える。 pyfltr: allow-comment
+        # 閲覧だけの詳細を開いていても、同じウィンドウで別のWIとprocess-loop画面へ切り替える。 pyfltr: allow-comment
         result = await worker.evaluate(_CLICK, "./?filename=awi.md")
         assert (result["opened"], len(result["focused"])) == ([], 1)
         await expect(page.locator("#detail-filename")).to_have_text("awi.md")

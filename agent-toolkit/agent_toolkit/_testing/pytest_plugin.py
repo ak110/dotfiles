@@ -36,7 +36,7 @@ from pyfltr.command import execution_slot
 import agent_toolkit
 from agent_toolkit._agents_server import api_credits, claude, claude_stream, launch_requests
 from agent_toolkit._agents_server import manager as server_manager
-from agent_toolkit._atk import managed_temp
+from agent_toolkit._atk import managed_temp, usage_refresh
 from agent_toolkit._atk import orchestrator as _orchestrator
 from agent_toolkit._atk.managed_temp import sweep
 from agent_toolkit._common import codex_models, payg_budget, plugin_environment, process_scan, process_tree
@@ -808,6 +808,17 @@ def _real_end_turn_wait(request: pytest.FixtureRequest, monkeypatch: pytest.Monk
     """自動fixtureの差し替えを外し、対象内で実物の待機を使わせる。"""
     if request.path.is_relative_to(_PACKAGE_ROOT):
         monkeypatch.setattr(_transcript_scan, "wait_for_end_turn", _ORIGINAL_WAIT_FOR_END_TURN)
+
+
+@pytest.fixture(autouse=True)
+def _no_real_usage_refresh(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    """CLI終了時の利用枠の取り直しが、テスト中に`codex app-server`などの実CLIを起動しないようにする。  pyfltr: allow-comment
+
+    取り直しの実装を確かめる`usage_refresh_test.py`だけは実物の`refresh`を使う。
+    """
+    if request.path.name == "usage_refresh_test.py":
+        return
+    monkeypatch.setattr(usage_refresh, "refresh", lambda **_kwargs: [])
 
 
 @pytest.fixture(autouse=True)

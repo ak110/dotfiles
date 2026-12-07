@@ -185,7 +185,7 @@ def transfers(
         return ()
     body = progress_history.checked(partial(progress_evidence_lifecycle.read_evidence, contract), None)
     if body is None:
-        return ("統括が決めた移管の根拠未確認（作業契約を読めない）",)
+        return ("オーケストレーターが決めた移管の根拠未確認（作業契約を読めない）",)
     prefix = "- 移管: "
     details: list[str] = []
     scheduled: dict[tuple[str, str, str], str] = {}
@@ -194,7 +194,7 @@ def transfers(
             continue
         row = progress_history.checked(partial(json.loads, line.removeprefix(prefix)), None)
         if not isinstance(row, dict):
-            details.append("統括が決めた移管の根拠未確認（作業契約の移管行が不正）")
+            details.append("オーケストレーターが決めた移管の根拠未確認（作業契約の移管行が不正）")
             continue
         target, wi, previous, successor = (row.get(key) for key in ("対象", "WI", "旧担当", "新担当"))
         if (
@@ -207,7 +207,7 @@ def transfers(
             or not valid_session_id(previous)
             or (successor is not None and (not isinstance(successor, str) or not valid_session_id(successor)))
         ):
-            details.append("統括が決めた移管の根拠未確認（対象・担当の対応を確かめる）")
+            details.append("オーケストレーターが決めた移管の根拠未確認（対象・担当の対応を確かめる）")
             continue
         deadline = progress_history.checked(
             partial(progress_history.read_timestamp, row.get("再確認時刻"), now, future=True), None
@@ -219,7 +219,9 @@ def transfers(
             scheduled[(previous, target, wi)] = f"{row['再確認時刻']}、{reason}"
         if status != "完了":
             suffix = f"（{scheduled[(previous, target, wi)]}）" if (previous, target, wi) in scheduled else ""
-            details.append(f"{target} {wi}: 統括が決めた移管（{status}）{suffix}。作業契約と担当の操作・受領を照合する")
+            details.append(
+                f"{target} {wi}: オーケストレーターが決めた移管（{status}）{suffix}。作業契約と担当の操作・受領を照合する"
+            )
     return tuple(details)
 
 

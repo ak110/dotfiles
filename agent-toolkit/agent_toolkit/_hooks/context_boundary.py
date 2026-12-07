@@ -12,22 +12,32 @@ _STATE_KEY = "context_boundary_notified"
 
 def boundary_notice(session_id: str, payload: dict, environ: Mapping[str, str] | None = None) -> str | None:
     path = payload.get("transcript_path")
-    if is_antigravity_payload(payload) or not isinstance(path, str) or not path:
+    path = path if isinstance(path, str) and path else None
+    if is_antigravity_payload(payload):
         return None
     engine = "codex" if is_codex_payload(payload) else "claude"
+    agent_id = payload.get("agent_id")
+    agent_id = agent_id if isinstance(agent_id, str) and agent_id else None
     turn_id = payload.get("turn_id")
-    if engine == "codex" and (not isinstance(turn_id, str) or not turn_id):
+    if agent_id is None and (path is None or (engine == "codex" and (not isinstance(turn_id, str) or not turn_id))):
         return None
-    usage = context_usage_record.context_usage(session_id, engine, path, codex_turn_id=turn_id if engine == "codex" else None)
+    usage = context_usage_record.context_usage(
+        session_id,
+        engine,
+        path,
+        codex_turn_id=turn_id if engine == "codex" and isinstance(turn_id, str) and turn_id else None,
+        agent_id=agent_id,
+    )
     tokens = usage.tokens
     if tokens is None or not context_policy.boundary_due(tokens):
         return None
 
     claimed = False
+    key = _STATE_KEY if agent_id is None else f"{_STATE_KEY}:{agent_id}"
 
     def claim(state: dict) -> dict | None:
         nonlocal claimed
-        previous = state.get(_STATE_KEY)
+        previous = state.get(key)
         marker = usage.compacted_at
         last_end = 0
         if isinstance(previous, dict) and previous.get("session_id") == session_id and type(previous.get("checked_to")) is int:
@@ -35,7 +45,9 @@ def boundary_notice(session_id: str, payload: dict, environ: Mapping[str, str] |
             if last_end > usage.checked_to:
                 return None
             if not marker and last_end < usage.tail_start:
-                found = context_usage_record.compaction_in_gap(path, session_id, engine, last_end, usage.tail_start)
+                found = context_usage_record.compaction_in_gap(
+                    usage.record, session_id, engine, last_end, usage.tail_start, agent_id=agent_id
+                )
                 if found is None:
                     return None
                 marker = found
@@ -44,10 +56,19 @@ def boundary_notice(session_id: str, payload: dict, environ: Mapping[str, str] |
             claimed = True
         if not claimed and last_end == usage.checked_to:
             return None
-        return {**state, _STATE_KEY: {"session_id": session_id, "checked_to": usage.checked_to}}
+        return {**state, key: {"session_id": session_id, "checked_to": usage.checked_to}}
 
     if not update_state(session_id, claim) or not claimed:
         return None
+    if agent_id is not None:
+        # pyfltr: allow-comment -- 組み込みの子は自分の会話を圧縮できないため、委譲先と同じく後任へ渡す。
+        return (
+            f"現在の会話は約{tokens:,}トークンです。進行中の操作を終えた区切りで、"
+            "残る作業をこの会話で終えられなければ、書き込みと自分が起動した処理を終えてから、"
+            "完了した工程、確定した判断、残る工程を返却に書き、"
+            "未完の単位を`続行できない区分: context_handoff`で返してターンを終えてください。"
+            "委譲元が後任を起動します。"
+        )
     if delegated_session.is_delegated(os.environ if environ is None else environ):
         if _is_orchestrator(payload):
             return (
@@ -68,7 +89,10 @@ def boundary_notice(session_id: str, payload: dict, environ: Mapping[str, str] |
 
 
 def _is_orchestrator(payload: dict) -> bool:
-    """process-loopの統括か。監督は統括を自分の記録の中の作業ディレクトリで起動する。  pyfltr: allow-comment"""
+    """process-loopのオーケストレーターか。  pyfltr: allow-comment
+
+    スーパーバイザーはオーケストレーターを自分の記録の中の作業ディレクトリで起動する。
+    """
     cwd = payload.get("cwd")
     if not isinstance(cwd, str) or not cwd:
         return False

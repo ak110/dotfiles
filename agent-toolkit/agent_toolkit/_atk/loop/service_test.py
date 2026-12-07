@@ -1,6 +1,6 @@
 """process-loopのサービス化の設定がsystemdとそろう振る舞い。  pyfltr: allow-comment
 
-systemctl・loginctl・監督は偽物で置き換える。
+systemctl・loginctl・スーパーバイザーは偽物で置き換える。
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ SERVICE_PID = 4200
 
 
 class FakeHost:
-    """systemdのユーザーマネージャー・loginctl・ログインシェルと、監督の稼働の偽物。  pyfltr: allow-comment"""
+    """systemdのユーザーマネージャー・loginctl・ログインシェルと、スーパーバイザーの稼働の偽物。  pyfltr: allow-comment"""
 
     def __init__(self) -> None:
         self.calls: list[list[str]] = []
@@ -80,7 +80,7 @@ class FakeHost:
                 self.active = "active"
                 self.service_supervisor = True
             else:
-                # 監督がロックを取れずに終了コード0で終わった、または起動に失敗した。  # pyfltr: allow-comment
+                # スーパーバイザーがロックを取れずに終了コード0で終わった、または起動に失敗した。  # pyfltr: allow-comment
                 self.active = self.start_state
             return subprocess.CompletedProcess(arguments, 0, "", "")
         if command == "disable":
@@ -160,7 +160,10 @@ def test_saving_true_again_while_the_service_runs_changes_nothing(tmp_path: path
 def test_saving_true_again_restores_what_a_reboot_needs_without_restarting(
     tmp_path: pathlib.Path, host: FakeHost, linger: str, enabled: bool
 ) -> None:
-    """稼働中にlingerかunitの有効化だけが外れていたら、再保存で戻し、稼働中の監督は止めない。  pyfltr: allow-comment"""
+    """稼働中にlingerかunitの有効化だけが外れていたら、再保存で戻す。  pyfltr: allow-comment
+
+    稼働中のスーパーバイザーは止めない。
+    """
     del tmp_path
     service.enable()
     host.linger, host.enabled = linger, enabled
@@ -198,7 +201,7 @@ def test_a_save_while_another_save_operates_the_service_is_rejected(tmp_path: pa
 def test_a_slow_start_is_rolled_back_within_the_save_limit(
     tmp_path: pathlib.Path, host: FakeHost, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """監督の待ちは復元の時間を残して打ち切り、保存全体が上限内で終わる。  pyfltr: allow-comment"""
+    """スーパーバイザーの待ちは復元の時間を残して打ち切り、保存全体が上限内で終わる。  pyfltr: allow-comment"""
     del tmp_path
     host.service_starts_supervisor = False
     host.start_state = "activating"
@@ -206,7 +209,7 @@ def test_a_slow_start_is_rolled_back_within_the_save_limit(
     monkeypatch.setattr(service, "SAVE_SECONDS", 1.0)
     monkeypatch.setattr(service, "_RESTORE_SECONDS", 0.5)
     started = time.monotonic()
-    with pytest.raises(ActionableError, match="監督が稼働しなかった"):
+    with pytest.raises(ActionableError, match="スーパーバイザーが稼働しなかった"):
         _apply("true")
     assert time.monotonic() - started < 1.0
     assert not host.enabled and not service.unit_path().exists()
@@ -267,7 +270,7 @@ def test_a_rollback_that_fails_reports_both_failures_and_how_to_check(tmp_path: 
     host.disable_fails = True
     with pytest.raises(ActionableError) as caught:
         service.enable()
-    assert "監督が稼働しなかった" in caught.value.reason and "戻せなかった" in caught.value.reason
+    assert "スーパーバイザーが稼働しなかった" in caught.value.reason and "戻せなかった" in caught.value.reason
     assert f"systemctl --user status {service.UNIT}" in caught.value.next_action
 
 

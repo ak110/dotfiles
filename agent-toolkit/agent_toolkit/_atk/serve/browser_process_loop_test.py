@@ -27,7 +27,7 @@ _PER_GENERATION = 130
 
 
 def _write_orchestrators(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, *, running: bool) -> list[str]:
-    """3世代の統括の記録（各世代130往復）を作り、全発話を古い順に返す。  pyfltr: allow-comment"""
+    """3世代のオーケストレーターの記録（各世代130往復）を作り、全発話を古い順に返す。  pyfltr: allow-comment"""
     state_root = tmp_path / "state" / "agent-toolkit"
     monkeypatch.setattr(state_paths, "state_dir", lambda: state_root)
     supervisor = state_root / "process-loop" / "supervisor"
@@ -88,7 +88,7 @@ async def test_transcript_opens_at_newest_and_loads_older_pages_upward(
         await expect(newest).to_be_in_viewport()
         assert await events.count() < len(texts)
         await expect(page.locator("#process-loop-stopped")).to_be_hidden()
-        await expect(page.locator(".screen:not([hidden]) nav.app-nav a[aria-current='page']")).to_have_text("統括")
+        await expect(page.locator(".screen:not([hidden]) nav.app-nav a[aria-current='page']")).to_have_text("process-loop")
 
         anchor = events.first
         anchor_text = await anchor.locator(".markdown-body, pre").first.inner_text()
@@ -147,7 +147,7 @@ async def test_utterances_arriving_after_an_empty_screen_can_be_read_to_the_firs
     async with _serve(_app(tmp_path), browser) as (_context, page, port):
         await page.clock.install()
         await page.goto(f"http://127.0.0.1:{port}/process-loop")
-        await expect(page.locator("#process-loop-transcript")).to_contain_text("統括の発話はまだありません。")
+        await expect(page.locator("#process-loop-transcript")).to_contain_text("オーケストレーターの発話はまだありません。")
         state.write_text(saved, encoding="utf-8")
         await page.clock.fast_forward(11_000)
         events = page.locator("#process-loop-transcript > .event")
@@ -168,13 +168,13 @@ async def test_stopped_supervisor_shows_start_command(
     expect = playwright.async_api.expect
     async with _serve(_app(tmp_path), browser) as (_context, page, port):
         await page.goto(f"http://127.0.0.1:{port}/")
-        await page.locator("nav.app-nav").get_by_role("link", name="統括").click()
+        await page.locator("nav.app-nav").get_by_role("link", name="process-loop").click()
         assert page.url == f"http://127.0.0.1:{port}/process-loop"
         await expect(page.locator("#process-loop-transcript > .event").filter(has_text=texts[-1])).to_be_in_viewport()
         stopped = page.locator("#process-loop-stopped")
         await expect(stopped).to_be_visible()
         await expect(stopped.locator("code")).to_have_text("atk wi process-loop run")
-        assert await page.title() == "統括 - atk serve"
+        assert await page.title() == "process-loop - atk serve"
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -199,7 +199,7 @@ async def test_automated_rows_are_closed_on_load_and_refresh(
         await expect(transcript.locator(".kind-assistant").last.locator(".event-markdown")).to_be_visible()
         await hook.locator("summary").click()
         await expect(hook.locator("pre")).to_be_visible()
-        append("[監督から 00:05]\n伝言の本文")
+        append("[スーパーバイザーから 00:05]\n伝言の本文")
         await page.clock.fast_forward(11_000)
         wake = transcript.locator(".kind-injected").filter(has_text="伝言の本文")
         await expect(wake).to_be_attached()
@@ -221,18 +221,14 @@ async def test_status_updates_at_boundary_without_new_utterances(
     monkeypatch.setattr(process_loop_status, "clock", lambda: now)
     monkeypatch.setattr(judgment, "lanes", lambda _owner: frozenset(lanes))
 
-    def readings(*, now: float):
-        window = {"observed_at": now, "resets_at": now + 60}
-        return (window, usage_forecast.Forecast("sufficient", percent=40)), (
-            window,
-            usage_forecast.Forecast("sufficient", percent=99),
-        )
+    def reading(*, now: float):
+        return {"observed_at": now, "resets_at": now + 60}, usage_forecast.Forecast("sufficient", percent=99)
 
-    monkeypatch.setattr(process_loop_status.claude_quota_guard, "observed_pacing", readings)
-    resolve = process_loop_status.config.resolve_mutable_setting
+    monkeypatch.setattr(process_loop_status.claude_quota_guard, "observed", reading)
+    resolve = process_loop_status.config.resolve_for_current_account
     monkeypatch.setattr(
         process_loop_status.config,
-        "resolve_mutable_setting",
+        "resolve_for_current_account",
         lambda key: "true" if key == "claude_worker_quota_guard" else resolve(key),
     )
     monkeypatch.setattr(
@@ -294,7 +290,7 @@ async def test_status_updates_at_boundary_without_new_utterances(
         await expect(status).to_contain_text("ready 0件、保留 1件、処理中 0件")
         await expect(status).to_contain_text("対象が重なる")
         await expect(status).to_contain_text("現在のレーン構成")
-        await expect(status).to_contain_text("停止：5時間枠のペース保護")
+        await expect(status).to_contain_text("停止：週次枠の保護")
         await expect(status).to_contain_text("Claude・予算内の従量課金")
         await expect(status).not_to_contain_text("Claude・サブスクリプション")
         await expect(status).to_contain_text("1本")
@@ -356,7 +352,7 @@ async def test_status_distinguishes_absence_from_unavailable_input(
         (supervisor / "judgment.json").write_text("{broken", encoding="utf-8")
         now = start + 1800
         await page.clock.fast_forward(11_000)
-        await expect(actions).to_have_text("統括の判断：未確認")
+        await expect(actions).to_have_text("オーケストレーターの判断：未確認")
         (supervisor / "judgment.json").write_text("{}", encoding="utf-8")
         records = [dict(kind="awi", ready=True, answered=None)]
         now = start + 3600

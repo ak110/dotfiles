@@ -405,7 +405,6 @@ async def test_managed_start_and_order_change_keep_verified_subscription(tmp_pat
     monkeypatch.setattr(connection, "subscription_provider_for", lambda value: "openai" if value == "openai" else None)
     monkeypatch.setattr(connection, "outside_order", lambda provider, *_args, **_kwargs: provider != "openai")
     monkeypatch.setattr(codex_providers, "independent_api_auth", lambda _definition: True)
-    monkeypatch.setattr(codex_providers.usage_refresh, "enabled", lambda: False)
     end = datetime.datetime.now(datetime.UTC) + datetime.timedelta(hours=1)
     monkeypatch.setattr(codex_fast_mode, "_FREE_FAST_MODE_PERIODS", ((frozenset({"business"}), end, ""),))
     client = _TierClient()

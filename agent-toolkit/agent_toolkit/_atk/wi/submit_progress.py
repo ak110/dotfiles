@@ -49,7 +49,7 @@ def concurrent_wait(log_path: str | None) -> dict[str, Any]:
     return {
         "reason": "concurrent",
         "since": display_time.format_display_time(time.time()),
-        "detail": "同じ対象リポジトリの独立WI投入が進行中のため、解放を待って同じ監督が実行する",
+        "detail": "同じ対象リポジトリの独立WI投入が進行中のため、解放を待って同じスーパーバイザーが実行する",
         "log_path": log_path,
     }
 
@@ -85,7 +85,7 @@ def watch(identifier: str, *, seen: str | None = None, timeout: float | None = N
     """利用上限の解除待ち（`seen`で報告済みの待機を除く）に入るか、終わるまで待って`show`の結果を返す。  pyfltr: allow-comment
 
     排他待ちと起動では終えない。起動後の会話で初めて利用上限に当たる場合も同じ条件で返す。
-    公開の`--show`と同じ再観測を呼び出しの始めと監督の消失を見た時に通し、消えた監督の待機は返さずに失敗の確定を待つ。
+    公開の`--show`と同じ再観測を呼び出しの始めとスーパーバイザーの消失を見た時に通し、消えたスーパーバイザーの待機は返さずに失敗の確定を待つ。
     """
     deadline = time.monotonic() + (WATCH_SECONDS if timeout is None else timeout)
     errors: list[str] = []

@@ -6,6 +6,8 @@ import pytest
 from agent_toolkit._common import context_policy, context_usage_record
 
 _SESSION = "1b143aeb-6e14-4cf0-b93e-344932d8a4a8"
+_CHILD = "01a24427-4a89-70d1-bd7d-d4ad2b8f70b9"
+_OTHER = "01a2459a-da60-78d1-a000-3d33e8f4cd48"
 
 
 def _sample(engine: str, tokens: int) -> dict:
@@ -131,3 +133,52 @@ def test_compaction_position_uses_physical_crlf_offsets(tmp_path: Path) -> None:
     usage = context_usage_record.context_usage(_SESSION, "claude", str(path))
     assert usage.tokens == 385_001
     assert usage.compacted_at == len(previous) + len(b"\r\n") + 1
+
+
+def test_claude_child_reads_only_its_own_record(tmp_path: Path) -> None:
+    parent = tmp_path / f"{_SESSION}.jsonl"
+    _append(parent, _sample("claude", 420_000))
+    children = tmp_path / _SESSION / "subagents"
+    children.mkdir(parents=True)
+
+    def child(agent_id: str, tokens: int) -> dict:
+        return {**_sample("claude", tokens), "isSidechain": True, "agentId": agent_id}
+
+    _append(children / "agent-a1.jsonl", child("a1", 99_000), {**_sample("claude", 430_000), "isSidechain": True})
+    _append(children / "agent-a2.jsonl", child("a2", 440_000))
+    assert context_usage_record.context_usage(_SESSION, "claude", str(parent), agent_id="a1").tokens == 99_000
+    assert context_usage_record.context_usage(_SESSION, "claude", str(parent), agent_id="a2").tokens == 440_000
+    assert context_usage_record.context_usage(_SESSION, "claude", str(parent)).tokens == 420_000
+    assert context_usage_record.context_usage(_SESSION, "claude", str(parent), agent_id="a3").tokens is None
+    assert context_usage_record.context_usage(_SESSION, "claude", str(parent), agent_id="../a1").tokens is None
+    assert context_usage_record.context_usage(_SESSION, "claude", None, agent_id="a1").tokens is None
+    _append(children / "agent-a1.jsonl", {"type": "system", "subtype": "compact_boundary", "sessionId": _SESSION})
+    assert context_usage_record.context_usage(_SESSION, "claude", str(parent), agent_id="a1").tokens == 99_000
+    _append(children / "agent-a1.jsonl", {**child("a1", 1), "type": "system", "subtype": "compact_boundary"})
+    usage = context_usage_record.context_usage(_SESSION, "claude", str(parent), agent_id="a1")
+    assert usage.tokens is None and usage.compacted_at > 0
+    assert usage.record == str(children / "agent-a1.jsonl")
+
+
+def test_codex_child_reads_its_thread_rollout_not_the_parents(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path))
+    day = tmp_path / "sessions" / "2026" / "12" / "05"
+    day.mkdir(parents=True)
+    parent = day / f"rollout-1-{_SESSION}.jsonl"
+    _append(parent, _turn("root"), _sample("codex", 420_000))
+
+    def usage_record(thread_id: str, tokens: int) -> dict:
+        usage = {"input_tokens": tokens - 1, "output_tokens": 1}
+        return {"type": "token_usage_record", "payload": {"session_id": _SESSION, "thread_id": thread_id, "usage": usage}}
+
+    _append(day / f"rollout-2-{_CHILD}.jsonl", _turn("child-turn"), usage_record(_CHILD, 390_000))
+    _append(day / f"rollout-3-{_OTHER}.jsonl", _turn("other-turn"), usage_record(_CHILD, 12_000))
+    child = day / f"rollout-2-{_CHILD}.jsonl"
+    for transcript in (str(child), None):
+        usage = context_usage_record.context_usage(_SESSION, "codex", transcript, agent_id=_CHILD)
+        assert (usage.tokens, usage.record) == (390_000, str(child))
+    assert context_usage_record.context_usage(_SESSION, "codex", str(parent), agent_id=_CHILD).tokens is None
+    other_turn = context_usage_record.context_usage(_SESSION, "codex", str(child), codex_turn_id="root", agent_id=_CHILD)
+    assert other_turn.tokens is None
+    assert context_usage_record.context_usage(_SESSION, "codex", None, agent_id=_OTHER).tokens is None
+    assert context_usage_record.context_usage(_SESSION, "codex", str(parent), codex_turn_id="root").tokens == 420_000

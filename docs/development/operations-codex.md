@@ -45,6 +45,15 @@ npmはパッケージ内のファイルに加え、同名の起動ファイル�
 
 ユーザー向けの再起動の手順は[Codex利用ガイド](../guide/codex-guide.md#プラグイン更新の反映)にある。
 `daemon version`は疎通を、`thread/loaded/list`はロード済みスレッドを示すだけであり、無接続の証拠にはならない。
+app-serverのRPCとCLIには接続中のクライアントを返す照会が無い（codex-cli 0.174.0の`generate-json-schema`とヘルプで確認）。
+このため`codex-daemon-restart`（`pytools/_internal/codex_daemon_clients.py`）はOSの観測で判定する。
+Linuxでは`/proc/net/unix`で、daemonの待ち受けソケット（状態01）と同じパスに確立した接続（状態03）を数える。
+2026年12月7日のeuryaleでは、接続なしで0件、通常の`codex`のTUIで1件、`dotfiles-codex`で1件（起動管理が起動する`codex app-server proxy`の接続）だった。
+WindowsのAF_UNIXの接続は`Get-NetTCPConnection`やnetstatに現れず、daemonのTCP接続はクライアントの接続後にAPIへの外向きの接続が増えるため、無接続の判定に使えない。
+Windowsでは稼働中のCodexの起動形から接続を推定し、数えすぎを延期の側に倒す。
+2026年12月7日のsthenoでは、接続なしで0件、`codex app-server proxy`で会話を1つ開くと1件、閉じると0件だった。
+Codexの会話（`thread/shellCommand`）から実行した判定は、`CODEX_THREAD_ID`と祖先の管理daemonから実行元を識別し、LinuxとWindowsのどちらでも実行元の接続を分けて再起動しなかった。
+daemonの診断ログ（`logs_2.sqlite`）には接続の初期化は出るが切断は確実には出ないため、判定に使わない。
 Windows PowerShell 5.1（`ssh-unelevated`で実行する場合を含む）では、正常な進行通知も標準エラーに出る。
 `$ErrorActionPreference = 'Stop'`のまま直接呼ぶと、停止通知を例外として扱い、起動まで待たずに終了することがあるため、ネイティブコマンドを呼ぶ範囲だけ設定を変更し、終了コードを取得してから元に戻す。
 Codexのコマンド実行から起動した`update-dotfiles`は、`CODEX_THREAD_ID`を使って更新を独立したjobへ分離する。

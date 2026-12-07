@@ -1,8 +1,8 @@
 """process-loopの重要経路を`atk wi process-loop`の公開コマンドから通す（台帳に載せた試験）。  pyfltr: allow-comment
 
-監督の常駐（`run`）を実際のループで動かし、外部のagents_serverと`atk agents wait`の子だけを偽物に置き換える。
-統括の操作（`status`・2つ目の`run`・`tell`・`handoff`・`exec`・`stop`）は、統括のturnの中にあたる偽物の送信の中から
-同じ公開コマンドで呼ぶ。統括（LLM）の判断はここで扱わず、監督とCLIの契約だけを確かめる。
+スーパーバイザーの常駐（`run`）を実際のループで動かし、外部のagents_serverと`atk agents wait`の子だけを偽物に置き換える。
+オーケストレーターの操作（`status`・2つ目の`run`・`tell`・`handoff`・`exec`・`stop`）は、オーケストレーターのturnの中にあたる偽物の送信の中から
+同じ公開コマンドで呼ぶ。オーケストレーター（LLM）の判断はここで扱わず、スーパーバイザーとCLIの契約だけを確かめる。
 """
 
 from __future__ import annotations
@@ -19,10 +19,11 @@ import pytest
 from agent_toolkit import atk
 from agent_toolkit._atk.loop import cli, runner
 from agent_toolkit._atk.loop import supervisor as sv
+from agent_toolkit._common import service_load
 
 
 class _Agents:
-    """agents_serverの偽物。統括のturnは送信の中で行い、送信の直後にturnを終える。  pyfltr: allow-comment"""
+    """agents_serverの偽物。オーケストレーターのturnは送信の中で行い、送信の直後にturnを終える。  pyfltr: allow-comment"""
 
     def __init__(self, journal: list[dict[str, Any]]) -> None:
         self.supervisor_id = ""
@@ -51,15 +52,22 @@ class _Agents:
         return "reply_started"
 
     def journal(self) -> Iterable[Mapping[str, Any]]:
-        # 待機記録の行は監督の待機が案内した宛先を持つ。監督の会話IDは起動後に決まるため、読む時に補う。  pyfltr: allow-comment
+        # 待機記録の行はスーパーバイザーの待機が案内した宛先を持つ。  pyfltr: allow-comment
+        # スーパーバイザーの会話IDは起動後に決まるため、読む時に補う。  pyfltr: allow-comment
         supervisor = json.loads((runner.root() / "state.json").read_text(encoding="utf-8"))["supervisor_id"]
         return [{"recipient": supervisor, **entry} for entry in self.entries]
 
     def urgent(self) -> Iterable[str] | None:
         return []
 
+    def read_service_load(self) -> service_load.Snapshot | None:
+        return None
+
+    def registered_lanes(self) -> set[str] | None:
+        return set()
+
     def notify(self, title: str) -> None:
-        raise AssertionError(f"監督が止まった通知: {title}")
+        raise AssertionError(f"スーパーバイザーが止まった通知: {title}")
 
 
 class _Waiter:
@@ -117,7 +125,10 @@ def _agents(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> _Agents:
 def test_run_starts_the_orchestrator_delivers_once_and_stops_at_the_turn_boundary(
     agents: _Agents, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """runが統括を起動し、伝言と担当のturn終了を1通で1回だけ届け、stopでturnの区切りに止まる。  pyfltr: allow-comment"""
+    """runがオーケストレーターを起動し、伝言と担当のturn終了を1通で1回だけ届ける。  pyfltr: allow-comment
+
+    stopでturnの区切りに止まる。
+    """
     code, out = _atk(["wi", "process-loop", "tell", "lane-01を先に統合する"], capsys)
     assert code == 0 and "次のatk wi process-loop runの後に届く" in out
     seen: dict[str, tuple[int, str]] = {}
@@ -131,7 +142,7 @@ def test_run_starts_the_orchestrator_delivers_once_and_stops_at_the_turn_boundar
     agents.turns.append(first_turn)
     code, out = _atk(["wi", "process-loop", "run"], capsys)
 
-    assert code == 0 and "監督を止める" in out
+    assert code == 0 and "スーパーバイザーを止める" in out
     assert [key for key, _ in agents.launches] == ["orchestrator:0"]
     arguments = agents.launches[0][1]
     assert arguments["prompt"] == sv.BOOT_PROMPT and "`agent-toolkit:process-loop`" in arguments["prompt"]
@@ -139,7 +150,11 @@ def test_run_starts_the_orchestrator_delivers_once_and_stops_at_the_turn_boundar
     text = agents.sent[0][1]
     assert "ユーザーの指示（/intervene経由）: lane-01を先に統合する" in text
     assert "担当 worker-1 のturnが終わった。状態 completed" in text
-    assert seen["status"][0] == 0 and "監督: 稼働中" in seen["status"][1] and "統括: orch-1（第1世代）" in seen["status"][1]
+    assert (
+        seen["status"][0] == 0
+        and "スーパーバイザー: 稼働中" in seen["status"][1]
+        and "オーケストレーター: orch-1（第1世代）" in seen["status"][1]
+    )
     assert seen["second_run"][0] == 0 and "この起動は何もしない" in seen["second_run"][1]
     assert seen["stop"][0] == 0 and "停止を求めた" in seen["stop"][1]
     state = json.loads((runner.root() / "state.json").read_text(encoding="utf-8"))
@@ -148,10 +163,41 @@ def test_run_starts_the_orchestrator_delivers_once_and_stops_at_the_turn_boundar
     assert agents.stopped == []
 
 
+def test_run_removes_the_legacy_records_and_keeps_the_current_ones(agents: _Agents, capsys: pytest.CaptureFixture[str]) -> None:
+    """runの起動で旧方式のprocess-loopの記録が消え、現行の記録と旧スケジューラーのIDは残る。  pyfltr: allow-comment"""
+    state_dir = runner.root().parent.parent
+    loop = state_dir / "process-loop"
+    for name in ("judgments", "reports", "requests", "responses", "inbox"):
+        (loop / name).mkdir(parents=True)
+        (loop / name / "old.json").write_text("{}", encoding="utf-8")
+    for name in ("events.jsonl", "cursor.json", "wait.log", "run.lock", "runner.json"):
+        (loop / name).write_text("", encoding="utf-8")
+    (loop / "state.json").write_text(json.dumps({"scheduler_id": "scheduler-1"}), encoding="utf-8")
+    (state_dir / "process-loop-ownership" / "rounds").mkdir(parents=True)
+    for name in ("process-loop.s7-trial1", "process-loop-predecessors"):
+        (state_dir / name).mkdir()
+    for name in ("alerts.log", "inspection.log", "review.log", "schedule-baseline.json", "schedule.json", "schedule.lock"):
+        (state_dir / f"process-loop-{name}").write_text("", encoding="utf-8")
+    current = [loop / "service.lock", loop / "lanes" / "lane-01" / "selection.yaml", loop / "publications" / "p" / "a.md"]
+    for path in current:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("", encoding="utf-8")
+
+    agents.turns.append(lambda session_id: _atk(["wi", "process-loop", "stop"], capsys))
+    code, out = _atk(["wi", "process-loop", "run"], capsys)
+
+    assert code == 0 and "スーパーバイザーを止める" in out
+    assert sorted(path.name for path in loop.iterdir()) == ["lanes", "publications", "service.lock", "supervisor"]
+    assert not [path.name for path in state_dir.iterdir() if path.name.startswith("process-loop") and path != loop]
+    assert all(path.exists() for path in current)
+    state = json.loads((runner.root() / "state.json").read_text(encoding="utf-8"))
+    assert state["legacy_scheduler_id"] == "scheduler-1"
+
+
 def test_handoff_from_the_orchestrator_starts_a_successor_with_the_note(
     agents: _Agents, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """handoffで後任が起動して引き継ぎを受け取り、前任が止まる。execは監督の会話IDで動く。  pyfltr: allow-comment"""
+    """handoffで後任が起動して引き継ぎを受け取り、前任が止まる。execはスーパーバイザーの会話IDで動く。  pyfltr: allow-comment"""
     note = tmp_path / "note.md"
     note.write_text("lane-02はCI待ち", encoding="utf-8")
     executed: list[tuple[list[str], dict[str, str]]] = []
@@ -177,7 +223,7 @@ def test_handoff_from_the_orchestrator_starts_a_successor_with_the_note(
     agents.turns.extend([predecessor_turn, successor_turn])
     code, out = _atk(["wi", "process-loop", "run"], capsys)
 
-    assert code == 0 and "監督を止める" in out, out
+    assert code == 0 and "スーパーバイザーを止める" in out, out
     assert results["exec"][0] == 0 and results["handoff"][0] == 0 and results["stop"][0] == 0
     supervisor_id = json.loads((runner.root() / "state.json").read_text(encoding="utf-8"))["supervisor_id"]
     assert [argv[-2:] for argv, _ in executed] == [["lane", "list"]]
@@ -185,7 +231,7 @@ def test_handoff_from_the_orchestrator_starts_a_successor_with_the_note(
     assert [key for key, _ in agents.launches] == ["orchestrator:0", "orchestrator:1"]
     assert [session for session, _ in agents.sent] == ["orch-1", "orch-2"]
     successor_text = agents.sent[1][1]
-    assert "交代: 前任 orch-1 から引き継いだ（理由: 統括の求め）" in successor_text
+    assert "交代: 前任 orch-1 から引き継いだ（理由: オーケストレーターの求め）" in successor_text
     note_path = re.search(r"引き継ぎ: (\S+)", successor_text)
     assert note_path is not None and pathlib.Path(note_path.group(1)).read_text(encoding="utf-8") == "lane-02はCI待ち"
     assert agents.stopped == ["orch-1"]
@@ -194,7 +240,7 @@ def test_handoff_from_the_orchestrator_starts_a_successor_with_the_note(
 def test_a_new_distribution_restarts_the_supervisor_through_the_launcher(
     agents: _Agents, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """配布物の世代が変わったら、監督は通常のランチャーで自分を起動し直す。  pyfltr: allow-comment"""
+    """配布物の世代が変わったら、スーパーバイザーは起動し直しの引数で自分を起動し直す。  pyfltr: allow-comment"""
     del agents
     generations = iter(["gen-1", "gen-2"])
     monkeypatch.setattr(runner, "generation", lambda root: next(generations))
@@ -213,19 +259,22 @@ def test_a_new_distribution_restarts_the_supervisor_through_the_launcher(
         atk.main(["wi", "process-loop", "run"])
 
     assert "配布物の世代がgen-1からgen-2へ変わったため起動し直す" in capsys.readouterr().out
-    assert restarted and restarted[0][0] == runner.launcher_argv(runner.children.PLUGIN_ROOT, [])[0]
+    assert restarted and restarted[0][0] == runner.restart_argv(runner.children.PLUGIN_ROOT, [])[0]
     assert os.environ.pop(runner.RESTARTED_ENV) == "1"
 
 
 def test_a_passed_release_cutoff_wakes_the_orchestrator(
     agents: _Agents, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """リリースの便の締切を過ぎたら、伝言が無くても監督が統括を起こして締切を伝える。  pyfltr: allow-comment"""
+    """リリースの便の締切を過ぎたら、伝言が無くても締切を伝える。  pyfltr: allow-comment
+
+    スーパーバイザーがオーケストレーターを起こす。
+    """
     agents.entries.clear()
     monkeypatch.setattr(sv.process_loop_release, "release_cutoff", lambda now: (now, now + 3600))
     agents.turns.append(lambda session_id: _atk(["wi", "process-loop", "stop"], capsys))
 
     code, out = _atk(["wi", "process-loop", "run"], capsys)
 
-    assert code == 0 and "監督を止める" in out
+    assert code == 0 and "スーパーバイザーを止める" in out
     assert len(agents.sent) == 1 and "リリースの便" in agents.sent[0][1] and "締切" in agents.sent[0][1]

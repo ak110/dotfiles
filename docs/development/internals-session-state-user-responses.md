@@ -20,6 +20,13 @@
   その時刻まではツール実行のたびの走査を控え、`uwi_awaiting_answer`のファイルだけを確かめる。
   引き継ぎの完了時に4つのキーと併せて削除する。
 
+## 回答待ちと確定した事実
+
+- `decision_signals`: 判断対象（`確認区分`の対象）ごとの回答待ち（`pending`: 適用先、項目、UWI、登録時刻、回答の出所）と確定した事実（`facts`: 値、出所）（`_common/decision_signals.py`）。
+  `atk run-script decision-signal`が会話の識別子の状態へ書き、PostToolUseが同じ対象の`AskUserQuestion`への回答を記録し、PreToolUseが質問と編集の判定に読む。
+  同じ対象の再登録は以前の回答を捨てる。
+  セッション終了まで保持する。
+
 ## 具体的な操作の承認
 
 `_atk/wi/operation_permissions.py`は既存の`update_state`の排他で次の状態を更新する。

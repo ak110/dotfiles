@@ -108,7 +108,8 @@ DEVELOPMENT_SESSION_ENVIRONMENT_NAMES = (
     # 非対話起動の値へ変わる。値ごとの分岐を検証するテストは自身で設定する。
     "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS",
     "AGENT_TOOLKIT_PROCESS_LOOP_SESSION",
-    # 旧統括の会話の印。新版のrunは他プロセスの環境から読み、実行元に残ると試験の子を旧統括とみなす。  # pyfltr: allow-comment
+    # 旧オーケストレーターの会話の印。新版のrunは他プロセスの環境から読む。  # pyfltr: allow-comment
+    # 実行元に残ると、試験の子を旧オーケストレーターとみなす。  # pyfltr: allow-comment
     "AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID",
     "AGENT_TOOLKIT_PROCESS_LOOP_SESSION_CLAIM",
     # Claude Codeの設定ディレクトリとCodexのホームの指定。継承されると、隔離したホーム配下を前提にするテストの
@@ -120,6 +121,15 @@ DEVELOPMENT_SESSION_ENVIRONMENT_NAMES = (
     "UPDATE_DOTFILES_RUN_ID",
     "DOTFILES_PRUNE",
     "DOTFILES_CODEX_DAEMON_AUTO_RESTART",
+    # 更新workerと更新後処理が子へ渡す状態。同じ経路で継承され、  # pyfltr: allow-comment
+    # post-applyの試験が画面の表示と整理の工程を更新処理配下の形へ変える。  # pyfltr: allow-comment
+    "DOTFILES_PRUNE_READY_FILE",
+    "DOTFILES_PRUNE_OUTSIDE_UV",
+    "DOTFILES_PYTOOLS_INSTALL_STATE",
+    "DOTFILES_PYTOOLS_INSTALL_DETAIL",
+    "UPDATE_DOTFILES_BOOTSTRAP_REPORT",
+    "UPDATE_DOTFILES_BOOTSTRAP_FAILURES",
+    "UPDATE_DOTFILES_BOOTSTRAP_ACK",
     # herdrのペイン内の標識。継承すると巡回の起動がherdr監視へ切り替わる。  # pyfltr: allow-comment
     "HERDR_ENV",
     "HERDR_PANE_ID",

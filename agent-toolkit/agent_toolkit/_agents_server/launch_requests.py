@@ -38,6 +38,7 @@ from agent_toolkit._agents_server.launch_requests_preflight import (
     _check_plugin_commands_sync,
     check_plugin_commands,
 )
+from agent_toolkit._agents_server.session_errors import StartInputError
 from agent_toolkit._agents_server.state import (
     LaunchKind,
     SessionResumeState,
@@ -89,7 +90,10 @@ _TASK_MODEL_TYPES = launch_prompts.TASK_MODEL_TYPES
 
 _TASK_DOCUMENT_SUFFIX = task_documents.TASK_DOCUMENT_SUFFIX
 LEGACY_PUBLICATION_ROLE = "session-termination"
-"""移行前の公開担当の役割名。統括や保存済みの依頼文が渡す名前とパスを`publication`へ解決する。  pyfltr: allow-comment"""
+"""移行前の公開担当の役割名。  pyfltr: allow-comment
+
+オーケストレーターや保存済みの依頼文が渡す名前とパスを`publication`へ解決する。
+"""
 PUBLICATION_ROLE = "publication"
 _LEGACY_PUBLICATION_DOCUMENT = f"{LEGACY_PUBLICATION_ROLE}{_TASK_DOCUMENT_SUFFIX}"
 _PUBLICATION_DOCUMENT = f"{PUBLICATION_ROLE}{_TASK_DOCUMENT_SUFFIX}"
@@ -210,16 +214,17 @@ def _require_task_document(task_document: pathlib.Path, *, next_action: str) -> 
 
 
 def require_start_cwd() -> None:
-    raise ActionableError(
+    raise StartInputError(
         "通常起動にはcwdが必要です。委譲先は起動していない。",
         next_action="`cwd`へ既存ディレクトリの絶対パスを渡す。引き継ぎには`handoff_from`を使う。" + HANDOFF_MODEL_INPUTS,
+        kind="missing_required",
     )
 
 
 def validate_handoff_inputs(handoff_from: str, **inputs: Any) -> None:
     mixed = sorted(name for name, value in inputs.items() if value is not None and name not in {"model_type", "cwd"})
     if not handoff_from.strip() or mixed:
-        raise ActionableError(
+        raise StartInputError(
             f"handoff_fromの引き継ぎに前任IDとモデル指定以外の入力を混ぜません。混在した入力: {', '.join(mixed) or 'なし'}。",
             next_action=(
                 "`start`の`handoff_from`へ前任session_idを渡し、modeなど通常起動の引数を省く。"
@@ -234,7 +239,7 @@ def validate_model_type_for_mode(mode: str, model_type: Any) -> None:
     reserved = {"cli"} if mode == "delegate" else {"execute", "orchestrate", "cli"}
     if model_type.strip() not in reserved:
         return
-    raise ActionableError(
+    raise StartInputError(
         f"mode={mode}では`model_type={model_type.strip()}`を指定できない。委譲先は起動していない。",
         next_action=(
             "実装・修正は`mode=delegate, model_type=execute`か、所定の`exec`の役割で起動する。"
@@ -246,7 +251,7 @@ def validate_model_type_for_mode(mode: str, model_type: Any) -> None:
 
 def validate_start_inputs(mode: str, **inputs: Any) -> None:
     if mode not in START_MODE_INPUTS:
-        raise ActionableError(
+        raise StartInputError(
             f"未知のmodeです: {mode}; 受理する値: {', '.join(START_MODE_INPUTS)}。",
             next_action="`mode`を省略してtaskで起動するか、受理する値のいずれかを指定する",
         )
@@ -266,9 +271,10 @@ def validate_start_inputs(mode: str, **inputs: Any) -> None:
     if mode == "delegate" and "model_type" in missing:
         phases = "・".join(f"`{phase}`" for phase in _atk_config.MODEL_TYPES)
         next_action += f"工程名: {phases}。自由本文の実装・修正には`execute`を使う。"
-    raise ActionableError(
+    raise StartInputError(
         f"{'; '.join(details)}; mode={mode}の必須入力: {', '.join(required)}。委譲先は起動していない。",
         next_action=next_action,
+        kind="missing_required" if missing else "other",
     )
 
 
@@ -290,12 +296,22 @@ def _valid_label(label: str) -> bool:
     )
 
 
+_ASCII_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
+
+
+def normalize_start_label(label: str | None) -> str | None:
+    if label is None:
+        return None
+    return "-".join(label.split()).translate(_ASCII_LOWER)
+
+
 def validate_start_label(label: str | None) -> None:
     if label is not None and not _valid_label(label):
-        raise ActionableError(
+        raise StartInputError(
             "labelは32文字以内の英小文字・数字・ひらがな・カタカナ・漢字で指定し、語をASCIIハイフンで区切ります。"
-            "空白・改行・不可視文字や空の語は使えません。",
+            "ASCIIの大文字と語の間の空白は受理の前に小文字とハイフンへ変えます。不可視文字や空の語は使えません。",
             next_action="例のようにlabelを直す（`lane-01-exec`、`設計レビュー`）か、省略して`start`を再実行する",
+            kind="type_mismatch",
         )
 
 

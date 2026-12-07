@@ -59,7 +59,7 @@ def _poll_seconds(elapsed: float) -> float:
     """待機の開始からの経過秒に応じた次の確認までの秒数を返す。
 
     待機の1周は全sessionの状態・通知・所有者の生存を読み直し、数十〜数百ミリ秒のCPUを使う。
-    統括と各レーンが常に1本ずつ待機するため、待機が長引くほど周期を延ばして合計の負荷を抑える。
+    オーケストレーターと各レーンが常に1本ずつ待機するため、待機が長引くほど周期を延ばして合計の負荷を抑える。
     結果の受け取りの遅れは最大でも最長の周期にとどまる。 pyfltr: allow-comment
     """
     for until, seconds in _POLL_SCHEDULE:
@@ -69,7 +69,6 @@ def _poll_seconds(elapsed: float) -> float:
 
 
 # 次の操作の文面。待機の結果を受け取った主体が、再待機・調査・巻き取りのどれへ進むかを応答だけで決められるようにする。
-_RERUN_WAIT_NEXT_ACTION = "`atk agents wait`を再実行して待機を続ける"
 _READ_FAILURE_NEXT_ACTION = recover_from_failure(
     component="待機結果の読取",
     evidence="診断と結果ファイル",
@@ -90,6 +89,19 @@ def _preceding_wait_next_action(journal: pathlib.Path) -> str:
     return (
         "先行する`atk agents wait`のバックグラウンドタスクの出力を読み、その終了後に再実行する。"
         f"出力を失った場合は、案内の記録 {journal} の末尾の行の`row`の`agent_message_path`の本文を読む"
+    )
+
+
+def _rerun_wait_next_action(elapsed: Mapping[str, int | None]) -> str:
+    """待機上限で戻った時の次の操作を返す。  pyfltr: allow-comment
+
+    再発行だけを案内すると、待つ側が見込みを超えた担当の中身を確かめないまま待ち続けるため、比べる材料として開始からの経過を添える。
+    """
+    known = [f"{session_id} {seconds}秒" for session_id, seconds in elapsed.items() if seconds is not None]
+    since_start = f"担当の開始からの経過（{'、'.join(known)}）" if known else "担当の開始からの経過"
+    return (
+        f"{since_start}を見込みと比べ、見込みを超えていれば成果物の側（commit、CIのrun、出力ファイル）を観測して"
+        "進め方を確かめてから、同じ`atk agents wait`を再発行する"
     )
 
 
@@ -369,9 +381,14 @@ class _Route:
         response = wait_status.running_response(
             selected, {} if selected is None else wait_status.session_output_activity(status_paths, selected)
         )
+        elapsed = {
+            session_id: wait_status.seconds_since_start(status_paths, session_id, self.state_root) for session_id in ordered_ids
+        }
         if selected is not None:
             wait_status.add_session_label(response, status_paths, selected)
-        response["next_action"] = _RERUN_WAIT_NEXT_ACTION
+            if elapsed.get(selected) is not None:
+                response["seconds_since_start"] = elapsed[selected]
+        response["next_action"] = _rerun_wait_next_action(elapsed)
         awaiting = continuation_wait.continuation_notices(self.recipient, set(ordered_ids), self.state_root)
         print(
             "\n".join(json.dumps(row, ensure_ascii=False, separators=(",", ":")) for row in (response, *awaiting)), flush=True

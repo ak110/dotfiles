@@ -86,7 +86,10 @@ def _write(path: pathlib.Path, lines: list[dict[str, typing.Any]], tail: str = "
 
 
 def _setup(tmp_path: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]:
-    """3世代（Claude、Codex、Claude）の統括の記録を作り、監督の記録の場所と最新の記録を返す。  pyfltr: allow-comment"""
+    """3世代（Claude、Codex、Claude）のオーケストレーターの記録を作る。  pyfltr: allow-comment
+
+    スーパーバイザーの記録の場所と最新の記録を返す。
+    """
     supervisor = tmp_path / "supervisor"
     supervisor.mkdir()
     history = [(1, _CLAUDE[0]), (2, _CODEX), (3, _CLAUDE[1])]

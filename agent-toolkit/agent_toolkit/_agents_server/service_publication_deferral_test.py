@@ -32,7 +32,7 @@ from agent_toolkit._agents_server.service_publication_test import (
 )
 from agent_toolkit._common import agents_generation_index, service_distribution, session_registry
 
-pytestmark = pytest.mark.windows
+pytestmark = [pytest.mark.windows, pytest.mark.timeout(20)]
 _LOG = logging.getLogger(__name__)
 
 

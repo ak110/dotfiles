@@ -156,7 +156,9 @@ pyfltr 3.33.2にそろえた [別runのPylint](https://github.com/ak110/dotfiles
 - 内容: 形式検証スキルのfrontmatterに `verifies` と `verified-digest` を記録し、CIとコミット時に対象ファイルの変更を検出する
 - 理由: 検証スキルが古い実装を記述したまま正常終了する状態を放置しない
 - 当てはまる条件: dotfiles・glatasksなど、追跡対象のコードに対する形式検証スキルを持つプロジェクト。
-  検証スキルを作る場合も対象
+  検証スキルを作る場合も対象。
+  既存のCIが、対象ファイルの変更ごとに実コードを直接動かして必要な性質と状態への到達を検証し、その結果をCIのrunに残す検証（網羅検査など）は、`verifies`と`verified-digest`の記録を要しないため対象外とする。
+  手動の検証やモデルによる検証など、変更ごとに再実行されない検証には適用する
 - 適用方法: 検査を含むpyfltrへ更新する。
   対象ファイルを `verifies` に指定し、スキルに従って検証を実行してから `pyfltr verification-sync --update <SKILL.md>` を実行する。
   CIは作業ツリー、コミット時はGit indexを対象とする

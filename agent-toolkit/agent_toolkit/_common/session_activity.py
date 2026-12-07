@@ -88,7 +88,7 @@ def host_processes() -> tuple[HostProcess, ...]:
         except psutil.NoSuchProcess:
             continue
         try:
-            if process.username() != username or process.status() in (psutil.STATUS_ZOMBIE, psutil.STATUS_DEAD):
+            if process.username() != username or process_identity.terminated(process):
                 continue
             if (engine := _engine(process)) is not None:
                 found.append(HostProcess(engine, process_identity.ProcessIdentity.capture(process)))
