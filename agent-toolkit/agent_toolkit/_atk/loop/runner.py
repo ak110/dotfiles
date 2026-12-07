@@ -138,7 +138,7 @@ class AgentsOperations:
             )
             ok, detail = children.outcome(result)
             if not ok:
-                print(f"前任のオーケストレーターを{command}できない: {detail}", flush=True)
+                print(f"会話{session_id}を{command}できない（後任・次の監査は続ける）: {detail}", flush=True)
 
     def info(self, session_id: str) -> sv.SessionInfo:
         try:

@@ -225,6 +225,10 @@ class State:
     """最後に監査役の起動を始めた時刻。次の監査の期日と打ち切りの起点。  pyfltr: allow-comment"""
     audit_launching: bool = False
     audit_ended: bool = False
+    audit_abandoned: dict[str, float] = dataclasses.field(default_factory=dict)
+    """結果が確定しないまま見限った監査役の起動の鍵と、見限った時刻。後から現れた会話を破棄する。  pyfltr: allow-comment"""
+    audit_discarded: list[str] = dataclasses.field(default_factory=list)
+    """見限った起動から後で現れて破棄した監査役の会話。そのturn終了を担当の終了として転送しない。  pyfltr: allow-comment"""
 
 
 def _load(path: pathlib.Path) -> State:
@@ -513,7 +517,12 @@ class Supervisor:
             if session is not None and session == st.audit_session:
                 if _turn_end(entry):
                     self._receive_audit(entry["seq"], row)
-            elif session not in own and entry.get("recipient") == st.supervisor_id and _turn_end(entry):
+            elif (
+                session not in own
+                and session not in st.audit_discarded
+                and entry.get("recipient") == st.supervisor_id
+                and _turn_end(entry)
+            ):
                 st.pending.append(
                     {
                         "id": f"end-{entry['seq']}",
@@ -628,6 +637,7 @@ class Supervisor:
         監査役の起動・停止の失敗はオーケストレーターの運転を止めないので、記録して次の点検へ回す。  pyfltr: allow-comment
         """
         st = self.state
+        self._reap_audits(now)
         if st.audit_session is not None:
             assert st.audit_started_at is not None
             if st.audit_ended or now - st.audit_started_at >= AUDIT_TIMEOUT_SECONDS:
@@ -651,16 +661,44 @@ class Supervisor:
         try:
             launch = self.ops.start(key, self._audit_arguments())
         except (OSError, ValueError, subprocess.SubprocessError) as error:
-            print(f"監査役を起動できない（{key}）: {error}", flush=True)
+            print(f"監査役の起動（{key}）を受け付けさせられない: {error}。次の点検で同じ起動を照会し直す", flush=True)
             return
         if launch.state == "started" and launch.session_id:
             st.audit_session = launch.session_id
         elif launch.state == "pending" and now - (st.audit_started_at or now) < LAUNCH_TIMEOUT_SECONDS:
             return
         else:
+            if launch.state != "failed":
+                st.audit_abandoned[key] = now
             print(f"監査役を起動できない（{launch.state}）: {launch.detail}。次の間隔で起動し直す", flush=True)
         st.audit_attempt += 1
         st.audit_launching = False
+        self._save()
+
+    def _reap_audits(self, now: float) -> None:
+        """見限った起動から後で現れた監査役を破棄する。監査役は常に1つにする。
+
+        起動の記録が確定しないまま打ち切りの時間を過ぎた鍵は照会をやめる（その頃には監査役のturnも打ち切りの対象である）。
+        pyfltr: allow-comment
+        """
+        st = self.state
+        if not st.audit_abandoned:
+            return
+        kept: dict[str, float] = {}
+        for key, since in st.audit_abandoned.items():
+            try:
+                launch = self.ops.start(key, self._audit_arguments())
+            except (OSError, ValueError, subprocess.SubprocessError) as error:
+                print(f"見限った監査役の起動（{key}）を照会できない: {error}。次の点検で照会し直す", flush=True)
+                kept[key] = since
+                continue
+            if launch.state == "started" and launch.session_id:
+                print(f"見限った起動（{key}）の監査役{launch.session_id}が現れたため破棄する", flush=True)
+                self.ops.stop(launch.session_id)
+                st.audit_discarded = [*st.audit_discarded, launch.session_id][-10:]
+            elif launch.state != "failed" and now - since < AUDIT_TIMEOUT_SECONDS:
+                kept[key] = since
+        st.audit_abandoned = kept
         self._save()
 
     def _audit_arguments(self) -> dict[str, Any]:
@@ -692,13 +730,18 @@ class Supervisor:
         except OSError:
             text = ""
         if row.get("status") != "completed" or not text:
-            print(f"監査役{st.audit_session}が結果を返さずに終わった（状態 {row.get('status')}）", flush=True)
+            print(
+                f"監査役{st.audit_session}が結果を返さずに終わった（状態 {row.get('status')}）。"
+                f"会話を破棄して次の間隔で起動し直す。原因はatk agents logs {st.audit_session}で確かめる",
+                flush=True,
+            )
             return
         atomic_write(self.directory / AUDIT_DIRECTORY / AUDIT_LAST, text)
         # 結果はオーケストレーターの会話に残し、process-loop画面の会話の表示に時系列で出す。  # pyfltr: allow-comment
         # 監査のための別の記録は溜めない。  # pyfltr: allow-comment
         # 伝言の無い結果は、それだけでは起こさずに次の起こしへ添える。  # pyfltr: allow-comment
-        st.pending.append({"id": f"audit-{seq}", "audit": text.strip(), "quiet": AUDIT_NOTHING in text})
+        quiet = any(line.strip() == AUDIT_NOTHING for line in text.splitlines())
+        st.pending.append({"id": f"audit-{seq}", "audit": text.strip(), "quiet": quiet})
 
     def _keep_body(self, seq: int, source: object) -> str | None:
         if not isinstance(source, str):

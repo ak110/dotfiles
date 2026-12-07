@@ -151,3 +151,35 @@ def test_an_audit_without_messages_rides_on_the_next_wake(tmp_path: pathlib.Path
     assert "worker-a" in ops.sent[-1][1]
     assert "数えた値: レーン0" in ops.sent[-1][1], "次の起こしに添えて会話の記録に残す"
     assert ops.sent[-1][1].index("worker-a") < ops.sent[-1][1].index("[audit-"), "監査の項目は伝言の末尾に置く"
+
+
+def test_a_late_auditor_from_an_abandoned_launch_is_discarded(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    supervisor, orchestrator = _started(tmp_path, ops)
+    ops.launch_results["audit:0"] = "unknown"
+    supervisor.step(NOW + sv.AUDIT_INTERVAL_SECONDS, "gen-1")
+    assert supervisor.state.audit_session is None
+    del ops.launch_results["audit:0"]
+    supervisor.step(NOW + sv.AUDIT_INTERVAL_SECONDS + 30, "gen-1")
+    late = ops.launch_results["audit:0"]
+    assert late in ops.stopped, "見限った起動から現れた監査役は破棄する"
+    ops.status[orchestrator] = "completed"
+    ops.end(late)
+    ops.end("worker-a")
+    supervisor.step(NOW + sv.AUDIT_INTERVAL_SECONDS + 60, "gen-1")
+    assert ops.sent and late not in ops.sent[-1][1], "破棄した監査役の終了を担当の終了として送らない"
+    assert "worker-a" in ops.sent[-1][1]
+
+
+def test_only_the_nothing_line_itself_makes_an_audit_quiet(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    supervisor, orchestrator = _started(tmp_path, ops)
+    supervisor.step(NOW + sv.AUDIT_INTERVAL_SECONDS, "gen-1")
+    auditor = supervisor.state.audit_session
+    assert auditor is not None
+    quoted = f"状態: completed\nオーケストレーターへの伝言:\n- 項目A\n前回の指摘の処置: 前回は「{sv.AUDIT_NOTHING}」\n"
+    _audit_end(ops, auditor, quoted)
+    periodic.record(tmp_path / "supervisor", orchestrator, list(periodic.KEYS), at=NOW + sv.AUDIT_INTERVAL_SECONDS)
+    ops.status[orchestrator] = "completed"
+    sent = len(ops.sent)
+    supervisor.step(NOW + sv.AUDIT_INTERVAL_SECONDS + 30, "gen-1")
+    assert len(ops.sent) == sent + 1, "伝言を引用しただけの返却は伝言ありとして起こす"
+    assert sv.AUDIT_LINE_FINDINGS in ops.sent[-1][1]
