@@ -54,7 +54,7 @@ def test_add_multiple_drafts_saves_whole_stdout_once(
 ) -> None:
     notes = _setup_notes(tmp_path)
     _patch_cmd_add_operations(monkeypatch)
-    drafts = [_draft("1件目", "対象は実装時に決める。"), _draft("2件目", "差を確認する。")]
+    drafts = [_draft("1件目", "対象は実装時に決める。"), _draft("2件目", "差があるかを確認する。")]
 
     code, out, err = _run(_add_argv(tmp_path, drafts), tmp_path, capsys)
 
@@ -64,10 +64,12 @@ def test_add_multiple_drafts_saves_whole_stdout_once(
     assert saved.read_bytes() == body.encode("utf-8")
     sources = [str((tmp_path / f"draft-{index}.md").resolve()) for index in range(2)]
     assert body.count("成功: 投入前の検証が成立した") == 1
-    for source, line in zip(sources, ["対象は実装時に決める。", "差を確認する。"], strict=True):
+    for source, line, phrase in zip(
+        sources, ["対象は実装時に決める。", "差があるかを確認する。"], ["実装時", "かを確認"], strict=True
+    ):
         assert f"原稿: {source}" in body
         assert f"（{source}）" in body
-        assert f"情報: 先送りの候補 3行目: {line}" in body
+        assert f"情報: 先送りの候補 3行目（一致: {phrase}）: {line}" in body
     assert not list(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))
 
 
@@ -134,7 +136,7 @@ def test_edit_single_draft_saves_whole_stdout(
     assert code == 0, err
     body, saved = _split_saved(out)
     assert saved.read_bytes() == body.encode("utf-8")
-    assert "情報: 先送りの候補 3行目: 対象は実装時に決める。" in body
+    assert "情報: 先送りの候補 3行目（一致: 実装時）: 対象は実装時に決める。" in body
     assert "警告:" not in err
     assert body.count("成功: 編集前の検証が成立した（--dry-runのため保存していない）: draft.md\n") == 1
     assert path.read_bytes() == original

@@ -50,7 +50,29 @@ _CAUSE = "- 対象が空か実機で確かめ、実装時に決める。"
 _OTHER_HEADING = "## 確認事項"
 _OTHER = "- 手順は未確認のため、対象が有効と判明したら既存のままにする。"
 _HTML_BODY = "- 対象は処理時に資料を確かめて決める。"
-_MATCHED = [_INTRO, *_ORIGINAL[:9], _CAUSE, _OTHER_HEADING, _OTHER, _HTML_BODY, *_ORIGINAL[9:]]
+# 確認の動詞だけで一致していた行。答えの決まっていない問いの形を持たないため候補にしない。  # pyfltr: allow-comment
+_VERB_ONLY = {*(_DEFERRED[index] for index in (0, 2, 4, 6, 10, 11)), *_ALLOWED[:3]}
+_PHRASES = {
+    _INTRO: ("着手前",),
+    _DEFERRED[1]: ("計画で",),
+    _DEFERRED[3]: ("扱いを決め",),
+    _DEFERRED[5]: ("扱いを決め",),
+    _DEFERRED[7]: ("計画で",),
+    _DEFERRED[8]: ("着手時",),
+    _CAUSE: ("実装時",),
+    _OTHER_HEADING: ("確認事項",),
+    _OTHER: ("未確認のため", "と判明したら"),
+    _HTML_BODY: ("処理時",),
+    _DEFERRED[9]: ("実装で",),
+    _DEFERRED[12]: ("計画工程",),
+    _DEFERRED[13]: ("計画工程",),
+    _ALLOWED[3]: ("計画で",),
+}
+_MATCHED = [
+    line
+    for line in [_INTRO, *_ORIGINAL[:9], _CAUSE, _OTHER_HEADING, _OTHER, _HTML_BODY, *_ORIGINAL[9:]]
+    if line not in _VERB_ONLY
+]
 
 
 def _draft() -> str:
@@ -115,7 +137,8 @@ def _info_lines(output: str) -> list[str]:
 def _assert_lists_all(output: str, text: str) -> None:
     candidates = [line for line in _info_lines(output) if line.startswith("情報: 先送りの候補 ")]
     expected = [
-        f"情報: 先送りの候補 {number}行目: {line}" for number, line in zip(_expected_numbers(text), _MATCHED, strict=True)
+        f"情報: 先送りの候補 {number}行目（一致: {'、'.join(_PHRASES[line])}）: {line}"
+        for number, line in zip(_expected_numbers(text), _MATCHED, strict=True)
     ]
     assert candidates == expected
     assert len(_info_lines(output)) == len(_MATCHED) + 1
@@ -132,9 +155,12 @@ def test_candidates_cover_prose_across_the_whole_body() -> None:
 @pytest.mark.parametrize(
     "line",
     [
-        "対象を確かめる。",
-        "対象を確かめ、進める。",
-        "対象を確認する。",
+        "対象が有効かを確かめる。",
+        "対象が有効かを確かめ、進める。",
+        "対象が有効かどうか確認する。",
+        "対象が有効かを照合する。",
+        "差があるか調べる。",
+        "どちらが速いかを比べる。",
         "実装時に方針を決める。",
         "処理の最初に方針を決める。",
         "着手前に場所を決める。",
@@ -150,6 +176,59 @@ def test_each_added_expression_matches_on_its_own(line: str) -> None:
     assert add_reports.deferral_candidates(f"# AWI\n\n{line}\n") == [(3, line)]
 
 
+# `20261207-195607-001.md`で確認の動詞だけで候補になった5行（処置が確定した記述）。  # pyfltr: allow-comment
+_SETTLED_LINES = [
+    "- 現行の「メインは、ユーザー向けの発話へ識別子と原文を行頭に保って書き写し、確かめていない主張は委譲先からの"
+    "未検証の報告と分かる形にする（書式はreport-to-userスキルの「作業中の改善点の報告」）。」を、次の趣旨に置き換える。",
+    "同ファイルの`acceptance.wait_improvement`（70字以内、「気付いた改善点」「受領後の扱い」を含み「逐語」を含まない）は"
+    "この文面で満たせるため変えない。`agent-toolkit/agent_toolkit/_agents_server/agents_wait_test.py`の"
+    '`assert_output_policy("wait_improvement", …)`がこの制約と1回だけ含まれることを確かめる。',
+    "- 同書「完了報告前の次の一手と改善点の回収」: 既に「初出の案で採らないものは報告に載せず、作業記録に`不要`と理由を残す」"
+    "「報告には結果だけを書いて「提案」として並べない」と定めており、項目1と食い違わないため直さない。"
+    "登録したAWIのファイル名を報告に書く規定は、新しく入ったWIをユーザーが本文で確かめてコメントできるようにする成果の報告で、"
+    "採否を尋ねるものではないため保つ。",
+    "- 回帰防止: 文書と案内文の変更で、検査可能な動作は案内文の文字列だけである。既存の`agents_wait_test.py`の"
+    '`assert_output_policy("wait_improvement", …)`が新しい文面の制約（字数、必須語、除外語）を確かめる。'
+    "文面に「転記」が残らないことは、`acceptance.wait_improvement`の`excludes`へ「転記」を加えて同じ試験で確かめる。"
+    "条文は試験を置かない。",
+    "- 確認: 公開・反映の後のeuryaleで、オーケストレーターのturnの出力に改善点の採否をユーザーへ求める書き方が無く、"
+    "改善点の受付に改善点ごとの処置・AWI名・見送りの根拠のどれかがあることを確かめる（完成条件3）。",
+]
+
+
+@pytest.mark.parametrize("line", [*_SETTLED_LINES, *sorted(_VERB_ONLY), "試験で確かめる。", "結果を比較して記録する。"])
+def test_confirmation_verb_alone_is_not_a_candidate(line: str) -> None:
+    assert add_reports.deferral_candidates(f"# AWI\n\n{line}\n") == []
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        # `20261129-023714-002.md`が根拠に挙げた先送り  # pyfltr: allow-comment
+        "この方針が検討されたかを処理時に確かめる",
+        "手順は未確認であり、処理時に確かめ、複製するなら同じ入口で扱う",
+        "経路の有無は未確認であり、処理の最初に確かめる",
+        "値を受け取れるかを実装時に確かめ、受け取れれば同じ処理を当てる",
+        "失敗と分かったら`send_to_user`に残す",
+        # 2026-12-07の測定の標本で見つけた先送り  # pyfltr: allow-comment
+        "同じ形が他の経路にあるかを確かめる。",
+        "両者を区別できるかを確かめる。",
+    ],
+)
+def test_deferral_examples_remain_candidates(line: str) -> None:
+    assert add_reports.deferral_candidates(f"# AWI\n\n{line}\n") == [(3, line)]
+
+
+def test_candidate_line_shows_every_matched_phrase(capsys: pytest.CaptureFixture[str]) -> None:
+    line = "手順は未確認であり、有効かを処理時に確かめ、不要と分かったら外す。"
+
+    add_reports.print_deferral_candidates([f"# AWI\n\n{line}\n"], ["draft.md"])
+
+    assert _info_lines(capsys.readouterr().out)[1:] == [
+        f"情報: 先送りの候補 3行目（一致: 未確認であり、処理時、と分かったら）: {line}"
+    ]
+
+
 @pytest.mark.parametrize("example", ["## ユーザー指摘の逐語引用", "```python"])
 def test_markdown_syntax_in_hidden_html_comment_does_not_hide_later_prose(example: str) -> None:
     prose = "本文は実装時に方針を決める。"
@@ -162,7 +241,7 @@ def test_visible_html_prose_is_a_candidate_but_literal_html_code_is_not() -> Non
         "# AWI\n\n"
         "<details>\n"
         "<summary>補足</summary>\n"
-        "<!-- 確認する。 -->\n"
+        "<!-- 有効かを確認する。 -->\n"
         "<pre><code>処理時に方針を決める。</code></pre>\n"
         "<p>本文は実装時に方針を決める。</p>\n"
         "</details>\n"
@@ -185,42 +264,45 @@ def test_excludes_details_quote_and_multiline_literal_without_dropping_prose() -
         "<details>\n"
         "<summary>補足</summary>\n"
         "> 実装時に確かめる。\n"
-        "補足の事実を確認する。\n"
+        "補足の事実が正しいかを確認する。\n"
         "<pre><code>最初の行\n\n"
         "処理時に確認する。\n"
         "</code></pre>\n"
-        "通常本文を確認する。\n"
+        "通常本文が正しいかを確認する。\n"
         "</details>\n"
     )
-    assert add_reports.deferral_candidates(text) == [(6, "補足の事実を確認する。"), (11, "通常本文を確認する。")]
+    assert add_reports.deferral_candidates(text) == [
+        (6, "補足の事実が正しいかを確認する。"),
+        (11, "通常本文が正しいかを確認する。"),
+    ]
 
 
 def test_excludes_inline_comments_before_candidate_and_section_detection() -> None:
     text = (
         "# AWI\n\n"
         "本文。<!-- 内部の判断を処理時に決める。 -->\n"
-        "差を確認する。<!-- 処理時に決める。 -->\n"
+        "差があるかを確認する。<!-- 処理時に決める。 -->\n"
         "本文。<!--\n"
         "## ユーザー指摘の逐語引用\n"
         "\n"
         "```python\n"
         "-->\n"
         "タグの例は `<code>`。\n"
-        "通常本文を確認する。\n"
+        "通常本文が正しいかを確認する。\n"
         "\n"
         "```text\n"
         "例を処理時に確認する。\n"
         "```\n"
     )
     assert add_reports.deferral_candidates(text) == [
-        (4, "差を確認する。<!-- 処理時に決める。 -->"),
-        (11, "通常本文を確認する。"),
+        (4, "差があるかを確認する。<!-- 処理時に決める。 -->"),
+        (11, "通常本文が正しいかを確認する。"),
     ]
 
 
 def test_ignores_html_tags_inside_a_nested_markdown_code_block() -> None:
-    text = "# AWI\n\n> ```html\n> <!--\n> ```\n\n通常本文を確認する。\n"
-    assert add_reports.deferral_candidates(text) == [(7, "通常本文を確認する。")]
+    text = "# AWI\n\n> ```html\n> <!--\n> ```\n\n通常本文が正しいかを確認する。\n"
+    assert add_reports.deferral_candidates(text) == [(7, "通常本文が正しいかを確認する。")]
 
 
 @pytest.mark.parametrize(
@@ -238,14 +320,14 @@ def test_ignores_html_tags_inside_a_nested_markdown_code_block() -> None:
     ],
 )
 def test_literal_tag_example_does_not_hide_later_prose(example: str) -> None:
-    prose = "通常本文を確認する。"
+    prose = "通常本文が正しいかを確認する。"
     text = f"# AWI\n\n{example}\n\n{prose}\n"
     assert add_reports.deferral_candidates(text) == [(len(text.splitlines()), prose)]
 
 
 def test_literal_html_closing_tag_ignores_markdown_inside_pre() -> None:
-    text = "# AWI\n\n<pre>\n` を例示する\n</pre>`\n通常本文を確認する。\n"
-    assert add_reports.deferral_candidates(text) == [(6, "通常本文を確認する。")]
+    text = "# AWI\n\n<pre>\n` を例示する\n</pre>`\n通常本文が正しいかを確認する。\n"
+    assert add_reports.deferral_candidates(text) == [(6, "通常本文が正しいかを確認する。")]
 
 
 def test_candidate_line_numbers_count_frontmatter() -> None:
@@ -361,4 +443,4 @@ def test_append_reports_only_new_candidates(
     assert added in saved
     assert existing not in output.out
     line = saved.splitlines().index(added) + 1
-    assert any(f"{line}行目: {added}" in info for info in _info_lines(output.out))
+    assert any(f"{line}行目（一致: 計画で）: {added}" in info for info in _info_lines(output.out))

@@ -24,7 +24,7 @@ def test_required_labels_match_reviewee_definition_and_respond_help(capsys: pyte
     section = text.split("\n## 応答のラベル\n", 1)[1].split("\n## ", 1)[0]
     defined = re.findall(r"^- `([^`]+:)`", section, flags=re.MULTILINE)
     labels = [*table.RESPONSE_LABELS, *table.NO_RESPONSE_REASON_LABELS]
-    assert defined == labels
+    assert defined == [*table.RESPONSE_LABELS, review_table_format.CAUSE_AXES_LABEL, *table.NO_RESPONSE_REASON_LABELS]
 
     with pytest.raises(SystemExit) as exc_info:
         _parser().parse_args(["review-table", "respond", "--help"])

@@ -152,7 +152,11 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         metavar="PATH",
         help="オーケストレーターが使用を承認した、同じリポジトリ・統合先にある合成候補の登録。省略時は--recordの作業ツリー。",
     )
-    integrate_parser.add_argument("--reviewed-head", required=True, help="受理済みレビュー対象HEAD。")
+    integrate_parser.add_argument(
+        "--reviewed-head",
+        required=True,
+        help=("受理済みレビュー対象HEAD（承認の後に統合先を取り込んだだけなら、取り込み後のHEAD）。"),
+    )
     integrate_parser.add_argument(
         "--target-worktree",
         type=pathlib.Path,
