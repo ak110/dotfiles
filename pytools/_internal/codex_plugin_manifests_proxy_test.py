@@ -150,6 +150,7 @@ async def test_codex_stdio_inherits_proxy_environment(
         monkeypatch.delenv(name, raising=False)
     for name, value in inherited.items():
         monkeypatch.setenv(name, value)
+    expected_env = {name: os.environ[name] for name in proxy_environment.PROXY_ENVIRONMENT_VARIABLES if name in os.environ}
     codex_home = tmp_path / "codex-home"
     codex_home.mkdir()
     monkeypatch.setenv("CODEX_HOME", str(codex_home))
@@ -252,7 +253,7 @@ async def test_codex_stdio_inherits_proxy_environment(
                 diagnostic.read_text(encoding="utf-8") if diagnostic.exists() else ""
             )
             observation = json.loads(output.read_text(encoding="utf-8"))
-            assert observation == {"env": inherited, "namespace": expected_namespace, "response": "proxy-observed"}
+            assert observation == {"env": expected_env, "namespace": expected_namespace, "response": "proxy-observed"}
 
             await client.request(
                 "thread/inject_items",
@@ -282,7 +283,7 @@ async def test_codex_stdio_inherits_proxy_environment(
             inventory = await client.request("mcpServerStatus/list", {"threadId": thread_id, "serverName": "probe"})
             assert inventory["data"][0]["runtimeStatus"] == "connected", json.dumps(inventory)
             assert json.loads(output.read_text(encoding="utf-8")) == {
-                "env": inherited,
+                "env": expected_env,
                 "namespace": expected_namespace,
                 "response": "proxy-observed",
             }
