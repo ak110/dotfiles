@@ -150,6 +150,33 @@ def test_descends_from_follows_parents_to_the_owner():
     assert trial_worktree._descends_from(-1, current) is None  # pylint: disable=protected-access
 
 
+@pytest.mark.parametrize("stop", ["access_denied", "reused_pid"])
+def test_descends_from_finds_owner_even_when_ancestors_above_it_cannot_be_followed(monkeypatch, stop):
+    """所有者より上の親を辿れない時（Windowsの権限の拒否やPIDの再利用）も、所有者に届けば子孫とする。  pyfltr: allow-comment"""
+    owner_pid = os.getpid()
+    original = process_identity.parent
+
+    def parent(process: psutil.Process) -> psutil.Process | None:
+        if process.pid != owner_pid:
+            return original(process)
+        if stop == "access_denied":
+            raise psutil.AccessDenied(process.pid)
+        return None
+
+    monkeypatch.setattr(process_identity, "parent", parent)
+    with subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"]) as child:
+        try:
+            current = process_identity.ProcessIdentity.of(owner_pid)
+            other = process_identity.ProcessIdentity.of(child.pid)
+            assert current is not None and other is not None
+            assert trial_worktree._descends_from(child.pid, current) is True  # pylint: disable=protected-access
+            assert trial_worktree._descends_from(owner_pid, current) is True  # pylint: disable=protected-access
+            # 所有者に届かず上の親を辿りきれない時は、子孫でないと言い切れない。  # pyfltr: allow-comment
+            assert trial_worktree._descends_from(owner_pid, other) is None  # pylint: disable=protected-access
+        finally:
+            child.terminate()
+
+
 @pytest.mark.parametrize(
     ("kind", "explained"), [(lane_activity.Uncertainty.SHELL, True), (lane_activity.Uncertainty.PATH, False)]
 )
