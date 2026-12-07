@@ -433,6 +433,9 @@ class _Orchestrator:
     def registered_lanes(self) -> set[str] | None:
         return set()
 
+    def integration_queue(self) -> list[tuple[str, str, list[str]]]:
+        return []
+
     def end_worker(self, directory: pathlib.Path) -> None:
         seq = len(self.entries) + 1
         body = directory / f"worker-{seq}.md"
