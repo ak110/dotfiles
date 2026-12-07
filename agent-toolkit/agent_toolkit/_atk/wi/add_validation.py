@@ -13,6 +13,7 @@ from agent_toolkit._atk.wi import frontmatter as _frontmatter
 from agent_toolkit._atk.wi import headings as _headings
 from agent_toolkit._atk.wi import priority as _priority
 from agent_toolkit._atk.wi import uwi_body as _uwi
+from agent_toolkit._atk.wi import waits as _waits
 from agent_toolkit._atk.wi.constants import REPORT_TITLE_PREFIX, WI_TYPE_AWI, WI_TYPE_UWI
 from agent_toolkit._atk.wi.repo import resolve_repo_id_or_raise
 from agent_toolkit._atk.wi.web_input import MissingTargetRepoError, WebInputError
@@ -399,6 +400,8 @@ _RESERVED_ADD_KEY_NEXT_ACTIONS = {
     "choices": "--choicesで指定する",
     "depends_on": "--depends-onで指定する",
     "cooldown_until": "--cooldown-untilで指定する",
+    "cooldown_reason": "--cooldown-untilと一緒に--cooldown-reasonで指定する",
+    "hold_record": "atkによる保留の記録に任せる（保留して保存するには--holdを指定する）",
     "target_commit": "atkによる対象HEADの自動取得に任せる",
     "proposal_fingerprint": "atkによる原稿の指紋の記録に任せる",
     "draft_retry_fingerprint": "atkによる再投入の照合値の記録に任せる",
@@ -490,6 +493,7 @@ def _validate_add_entries(
     scope: str | None = None,
     source: str | None = None,
     cooldown_until: str | None = None,
+    cooldown_reason: str | None = None,
     agent_cli: bool = False,
 ) -> tuple[list[tuple[dict[str, object], str]], str | None, str | None]:
     if not messages:
@@ -501,6 +505,9 @@ def _validate_add_entries(
                 "cooldown_untilはAWIでのみ指定できる", next_action="--cooldown-untilを外すか--type=awiで投入する"
             )
         normalized_cooldown = normalize_cooldown_until(cooldown_until)
+        _waits.require_cooldown_reason(cooldown_reason, deadline_option="--cooldown-until")
+    else:
+        _waits.reject_reason_without_deadline(cooldown_reason, deadline_option="--cooldown-until")
     if target_commit is not None and re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", target_commit) is None:
         raise WebInputError(
             "target_commitは解決済みの40桁または64桁OIDで指定してください",

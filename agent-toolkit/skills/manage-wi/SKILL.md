@@ -50,9 +50,10 @@ WIを操作する担当は、実行前に状態と所有を確かめ、対象の
 `atk wi hold`が失敗した時は、その項目を未保留として扱う。
 
 保留した項目は、保留した主体が解除するまで選定に戻らない。
-外部の条件（CIの修正、他の項目の取り込み、時刻）やユーザーの回答を待つ時は保留せず、理由を追記して`agent-toolkit:manage-wi/references/states-and-dependencies.md`「着手不能要因の分類」の期限か依存で待たせる。
-`processing`の項目は`atk wi return-to-inbox --cooldown-days`か依存の保存の後に戻し、`hold`の項目は期限か依存を付けてから`unhold`する。
+待つ時は保留せず、理由を追記して`agent-toolkit:manage-wi/references/states-and-dependencies.md`「着手不能要因の分類」の契機で待たせる（作業で解ける条件は担当か依存）。
+`processing`の項目は依存か期限を保存して戻し、`hold`の項目は期限か依存を付けてから`unhold`する。
 保留した主体が解除の前に終わる時（委譲先の終了、レーンの回収、会話の交代）は、先に解除するか解除の担当と契機を引き継ぐ。
+残った保留はprocess-loopのオーケストレーターが解除か担当を決める。
 
 失敗例: AWI2件の更新を求められ、調査を終えてから保留したため、その間2件が自動処理に取得され得た。
 

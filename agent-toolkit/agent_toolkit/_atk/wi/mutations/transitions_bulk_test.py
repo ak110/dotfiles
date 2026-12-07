@@ -204,7 +204,7 @@ def test_bulk_cooldown_rejects_non_awi_like_individual_route(
 
     with pytest.raises(SystemExit) as individual:
         atk.main(
-            ["wi", "return-to-inbox", "question.md", "--cooldown-days=3"],
+            ["wi", "return-to-inbox", "question.md", "--cooldown-days=3", "--cooldown-reason=上流の公開待ち"],
             home=tmp_path,
             now=_FIXED_DT,
         )
@@ -220,6 +220,7 @@ def test_bulk_cooldown_rejects_non_awi_like_individual_route(
                 "--status=all",
                 "--yes",
                 "--cooldown-days=3",
+                "--cooldown-reason=上流の公開待ち",
             ],
             home=tmp_path,
             now=_FIXED_DT,

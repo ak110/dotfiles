@@ -368,9 +368,11 @@ HELP["atk lane integrate"]["description"] += (
     "argvに--verification-manages-slotがあればコマンド自身が共有枠を取り、無ければCLIが取る。"
 )
 HELP["atk wi add"]["description"] += (
-    "\n冷却期限: 通常AWIは--cooldown-untilへタイムゾーン付きISO 8601日時を指定し、"
-    "初回保存から期限を持たせる。複数の--body-fileへ同じ期限を保存する。"
-    "空・不正日時・タイムゾーンなし、UWI・--batchとの併用は拒否する。"
+    "\n冷却期限: 通常AWIは--cooldown-untilへタイムゾーン付きISO 8601日時を、--cooldown-reasonへ解除の契機"
+    "（待ちが解ける出来事と日付の根拠）を指定し、初回保存から期限と契機を持たせる。複数の--body-fileへ同じ期限と契機を保存する。"
+    "空・不正日時・タイムゾーンなし、契機なし、UWI・--batchとの併用は拒否する。"
+    "冷却期限は時間の経過か外部の出来事で解ける待ちにだけ使い、競合・追随・修正のように作業で解ける条件は"
+    "担当を割り当てるか`atk wi set-dependencies`で依存を付ける。"
     "\nfrontmatter: UWIのtype・scope・question_type・choicesは引数と同値なら受理し、不一致は保存前に拒否する。"
     "cooldown_untilなどの予約キーは本文で指定できない。廃止済みのキー（confirmationなど）は通常投入時に保存しない。"
     "--batchによる移行・復元では原文を保持する。"

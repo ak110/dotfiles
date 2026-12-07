@@ -26,8 +26,10 @@ from agent_toolkit._atk.wi import user_comment as _user_comment
 from agent_toolkit._atk.wi import uwi as _uwi
 from agent_toolkit._atk.wi import uwi_body as _uwi_body
 from agent_toolkit._atk.wi import uwi_scan as _uwi_scan
+from agent_toolkit._atk.wi import waits as _waits
 from agent_toolkit._atk.wi.constants import (
     DETAILED_KEY,
+    WI_COOLDOWN_REASON_KEY,
     WI_EDITABLE_STATES,
     WI_STATE_HOLD,
     WI_STATE_INBOX,
@@ -76,6 +78,11 @@ _RESERVED_EDIT_KEY_NEXT_ACTIONS = {
     "depends_on": "frontmatterからdepends_onを除き、依存は`atk wi set-dependencies`で更新する",
     "target_commit": "frontmatterからtarget_commitを除き、調べ直した基点は--draft-base BRANCH OIDで指定する",
     "cooldown_until": "frontmatterからcooldown_untilを除き、期限は`atk wi edit <FILE> --cooldown-until`で設定する",
+    "cooldown_reason": (
+        "frontmatterからcooldown_reasonを除き、解除の契機は"
+        "`atk wi edit <FILE> --cooldown-until <日時> --cooldown-reason <文>`で設定する"
+    ),
+    "hold_record": "frontmatterからhold_recordを除いて再実行する（保留の記録はatk wi holdが記録する）",
     "effect_check": "frontmatterからeffect_checkを除き、効果は`atk wi effect-check`で記録する",
     "repair_target": "frontmatterからrepair_targetを除いて再実行する（repair_targetはatkが記録する）",
     "repair_kind": "frontmatterからrepair_kindを除いて再実行する（repair_kindはatkが記録する）",
@@ -497,11 +504,12 @@ def _resolve_edit_message(args: argparse.Namespace) -> str | None:
         sys.exit(1)
 
 
-def _apply_cooldown_edit(content: str, value: str, filename: str) -> str:
-    """再処理抑制期限をAWIのfrontmatterへ設定し、空文字列では種別によらず削除する。
+def _apply_cooldown_edit(content: str, value: str, filename: str, reason: str | None = None) -> str:
+    """再処理抑制期限と解除の契機をAWIのfrontmatterへ設定し、空文字列では種別によらず両方を削除する。  pyfltr: allow-comment
 
     期限を適用するのはAWIだけであり、他の種別へ保存すると着手可否判定が不正期限として扱う。
     空文字列による削除は、保存済みの不正期限を修復できるよう種別と保存値の妥当性を問わず受理する。
+    契機は期限の設定で必須とし、削除では保存時に期限と一緒に除かれる。
     """
     parsed = _frontmatter.parse_frontmatter(content)
     if parsed is None:
@@ -520,7 +528,11 @@ def _apply_cooldown_edit(content: str, value: str, filename: str) -> str:
                     f"`atk wi edit {filename} --cooldown-until ''`で解除する"
                 ),
             )
+        # 詳細画面の保存値で期限と契機が隣り合うよう、既存の位置から外して末尾へ並べる。 pyfltr: allow-comment
+        data.pop("cooldown_until", None)
+        data.pop(WI_COOLDOWN_REASON_KEY, None)
         data["cooldown_until"] = _add.normalize_cooldown_until(value)
+        data[WI_COOLDOWN_REASON_KEY] = _waits.require_cooldown_reason(reason, deadline_option="--cooldown-until")
     else:
         data.pop("cooldown_until", None)
     return _frontmatter.serialize_frontmatter(data, body)
@@ -576,6 +588,8 @@ def _print_cooldown_result(content: str) -> None:
     parsed = _frontmatter.parse_frontmatter(content)
     assert parsed is not None
     print(f"    cooldown_until: {parsed[0].get('cooldown_until', 'なし')}")
+    if "cooldown_until" in parsed[0]:
+        print(f"    cooldown_reason: {parsed[0].get(WI_COOLDOWN_REASON_KEY, '未記録')}")
 
 
 def _apply_edit_draft_basis(content: str, args: argparse.Namespace) -> str:
@@ -630,6 +644,14 @@ def _cmd_edit(
             args.subparser.error("--cooldown-untilではFILENAMEを指定してください。")
         if args.append:
             args.subparser.error("--cooldown-untilは--appendと併用できません。")
+    try:
+        if args.cooldown_until:
+            _waits.require_cooldown_reason(getattr(args, "cooldown_reason", None), deadline_option="--cooldown-until")
+        else:
+            _waits.reject_reason_without_deadline(getattr(args, "cooldown_reason", None), deadline_option="--cooldown-until")
+    except WebInputError as error:
+        _outcome.report_failure(f"編集を拒否した: {error}", next_action=error.next_action)
+        sys.exit(1)
     if getattr(args, "detail", False):
         if args.append or args.cooldown_until is not None:
             args.subparser.error("--detailは--appendおよび--cooldown-untilと併用できません。")
@@ -728,7 +750,7 @@ def _cmd_edit(
             sys.exit(1)
     if args.cooldown_until is not None:
         try:
-            edited = _apply_cooldown_edit(edited, args.cooldown_until, path.name)
+            edited = _apply_cooldown_edit(edited, args.cooldown_until, path.name, getattr(args, "cooldown_reason", None))
         except WebInputError as error:
             _outcome.report_failure(f"編集を拒否した: {error}", next_action=error.next_action)
             sys.exit(1)
