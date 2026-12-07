@@ -106,7 +106,8 @@
         "agent-toolkit/agent_toolkit/_atk/process_flow_e2e_test.py::test_selection_lane_integration_and_next_selection",
         "agent-toolkit/agent_toolkit/_atk/wi/lease_test.py::test_start_processing_writes_lease_that_its_session_renews",
         "agent-toolkit/agent_toolkit/_atk/wi/lease_test.py::test_holder_loses_when_the_item_is_reclaimed_between_check_and_push",
-        "agent-toolkit/agent_toolkit/_atk/wi/merge_verification_test.py::test_cmd_edit_checks_merge_metadata_before_persisting_it"
+        "agent-toolkit/agent_toolkit/_atk/wi/merge_verification_test.py::test_cmd_edit_checks_merge_metadata_before_persisting_it",
+        "agent-toolkit/agent_toolkit/_atk/wi/transfer_commands_test.py::test_transfer_commands_select_only_the_listed_repositories"
       ],
       "formal_verification": [
         "git-sync-interleavings"
@@ -200,6 +201,21 @@
         "agent-toolkit/agent_toolkit/hook_test.py::test_registered_pretooluse_command_preserves_denial"
       ],
       "formal_verification": []
+    },
+    "wi-transfer": {
+      "summary": "別環境へWIを移すbatの組で、複数の--target-repoに当たるWIだけを一覧・表示・削除し、他のリポジトリのWIを残す",
+      "entry": "atk wi list --pull / show --all --skip-pull / rm --all --skip-pull（--target-repo=<repo>を複数）",
+      "state": "private-notesのWIファイルの削除とcommit",
+      "owners": [
+        "agent-toolkit/agent_toolkit/_atk/wi/show.py",
+        "agent-toolkit/agent_toolkit/_atk/wi/bulk.py",
+        "agent-toolkit/agent_toolkit/_atk/wi/entries.py",
+        "agent-toolkit/agent_toolkit/_atk/wi/cli_read_parsers.py",
+        "agent-toolkit/agent_toolkit/_atk/wi/cli_mutation_parsers.py"
+      ],
+      "tests": [
+        "agent-toolkit/agent_toolkit/_atk/wi/transfer_commands_test.py::test_transfer_commands_select_only_the_listed_repositories"
+      ]
     }
   }
 }
