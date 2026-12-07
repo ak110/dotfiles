@@ -2290,9 +2290,6 @@
     "終了対象の識別と資源回収を分け、ホスト不明でも登録済みの安全な資源を回収する。": 1,
     "資源解放の待機は、CLIの結果待機と別の関数から委譲先の短縮を含む期限を得る。 CLIの結果待機の関数を使うと、CLIの上限の改訂で資源解放の期限が変わる。": 1
   },
-  "agent-toolkit/agent_toolkit/_atk/lane_adoption_test.py": {
-    "lane adoptionの契約を検証する。": 1
-  },
   "agent-toolkit/agent_toolkit/_atk/lane_cleanup.py": {
     "ここで待つと取得順が逆になる。": 1,
     "レーン資源の安全な回収と旧所有登録の回復。": 1,
@@ -2336,9 +2333,6 @@
     "Git統合前の検証失敗は記録を残し、是正後の独立コンテキストレビュー入力で公開操作から再開する。": 1,
     "lane integrationの契約を検証する。": 1,
     "最終化の途中失敗はGit統合と成功済み保存を繰り返さず、未完了のWI終了から再開する。": 1
-  },
-  "agent-toolkit/agent_toolkit/_atk/lane_rebase_test.py": {
-    "旧rebase状態の移行とmerge競合後の公開再開を検証する。": 1
   },
   "agent-toolkit/agent_toolkit/_atk/lane_records.py": {
     "操作ごとの診断を期限付き領域へ置き、既存所有記録へ最新の所在を残す。": 1

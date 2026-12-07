@@ -102,7 +102,7 @@ def find_records(lane: str, common_dir: str | None = None, base_branch: str | No
 
 
 def find_lane(lane: str, repo: pathlib.Path | None) -> pathlib.Path:
-    """利用者が指した1つの割当の登録を返す。一意に決まらなければ何も選ばずに候補を示す。
+    """呼び出し元が指した1つの割当の登録を返す。一意に決まらなければ何も選ばずに候補を示す。
 
     repoは統合先worktreeで、そのGit共通ディレクトリとcheckout中のbranchで限定する。 pyfltr: allow-comment
     """
@@ -130,7 +130,7 @@ def find_lane(lane: str, repo: pathlib.Path | None) -> pathlib.Path:
 
 
 def registered_path(path: pathlib.Path) -> pathlib.Path:
-    """利用者が絶対パスで指した登録を、登録の置き場所にある割当の登録に限って返す。  pyfltr: allow-comment"""
+    """呼び出し元が絶対パスで指した登録を、登録の置き場所にある割当の登録に限って返す。  pyfltr: allow-comment"""
     resolved = path.resolve()
     if not (resolved.parent.parent == lanes_root().resolve() and LANE.fullmatch(resolved.stem) and resolved.suffix == ".json"):
         raise ValueError(f"--recordには`atk lane delete --list`のrecord_pathを指定する: {path}")
