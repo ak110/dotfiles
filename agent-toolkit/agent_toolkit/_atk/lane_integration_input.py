@@ -8,6 +8,7 @@ import json
 import math
 import pathlib
 import re
+import subprocess
 import sys
 import time
 import tomllib
@@ -485,6 +486,9 @@ def integration_command(
         raise IntegrationStepError(error, state, record["record_path"], key)
     if recovered or key in state["completed"]:
         return
+    if plan_args is None and _resumes_saved_transition(state, key, argv):
+        _finish_saved_transition(record, state, key)
+        return
     is_verification = key.startswith("verification-")
     require_slot = is_verification if shared_slot is None else shared_slot
     observed, code, failure = run_command.execute(
@@ -509,6 +513,48 @@ def integration_command(
         evidence = pathlib.Path(state["plan_saves"][key]["evidence"])
         if error := lane_plan_save.finish(record, state, key, plan_args, evidence, saved_state="local"):
             raise IntegrationStepError(error, state, record["record_path"], key)
+
+
+_TRANSITION_STATES = {"adopt": "adopted", "reject": "rejected"}
+
+
+def _resumes_saved_transition(state: dict[str, typing.Any], key: str, argv: list[str]) -> bool:
+    # 前回の実行が非0で止まり、ローカルで既に目的の状態にある採否だけを、この統合が済ませた操作とみなす。  pyfltr: allow-comment
+    # 前回の記録が無い場合は他の主体の操作と区別できないため、従来どおり実行して失敗させる。  pyfltr: allow-comment
+    previous = state.get("results", {}).get(key)
+    group, _, rest = key.partition(":")
+    if group != "wis" or not isinstance(previous, dict) or previous.get("child_exit_code") == 0:
+        return False
+    name = rest.rsplit(":", 1)[0]
+    for index, value in enumerate(argv[:-1]):
+        target = _TRANSITION_STATES.get(argv[index + 1]) if value == "wi" else None
+        if target is not None and {name, pathlib.Path(name).stem} & set(argv[index + 2 :]):
+            return local_wi_state(name) == target
+    return False
+
+
+def _finish_saved_transition(record: dict[str, typing.Any], state: dict[str, typing.Any], key: str) -> None:
+    from agent_toolkit._atk import git_sync_diagnostics  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk.wi import background_sync  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk.wi import sync as wi_sync  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+
+    notes = _private_notes.default_private_notes()
+    try:
+        with background_sync.exclusive(notes), wi_sync.repo_lock(notes):
+            wi_sync.push_pending_commits(notes)
+        background_sync.explicit_sync_finished(notes)
+    except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError, git_sync_diagnostics.GitSyncError) as error:
+        message = (
+            f"統合の{key}: ローカルで済んだWIの状態変更をprivate-notesへ送れなかった: {error}。"
+            f"原因を解消し、{RESUME_WITHOUT_RESTART_REVIEW}"
+        )
+        raise IntegrationStepError(message, state, record["record_path"], key) from error
+    state["results"][key] = {
+        **state["results"][key],
+        "recovered": "前回の実行がローカルに保存した状態変更を完了として扱い、push待ちのcommitを送った",
+    }
+    state["completed"].append(key)
+    _lane_records.save(pathlib.Path(record["record_path"]), record)
 
 
 def project_verification(cwd: pathlib.Path, base: str, candidate: str) -> list[tuple[list[str], bool]]:
