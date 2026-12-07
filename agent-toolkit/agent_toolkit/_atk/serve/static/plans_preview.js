@@ -21,6 +21,8 @@ export function createPlanPreview({
   const PREVIEW_LOADING_DELAY_MS = 500;
   const MISSING_SELECTION_MESSAGE = "選択した処理対象WI一覧は見つかりません。";
   let previewGeneration = 0;
+  // pyfltr: allow-comment 進行中の本文の読み取り。取り直しは、これが結果（失敗の表示を含む）を出し終えてから始め、途中で置き換えない。
+  let previewRead = null;
   let previewLoadingTimer = null;
   let copyStatusTimer = null;
   let previewObjectUrls = new Set();
@@ -287,10 +289,22 @@ export function createPlanPreview({
     void refreshFiles();
   }
 
+  function beginPreviewRead() {
+    let finish;
+    const read = new Promise(resolve => { finish = resolve; });
+    previewRead = read;
+    return () => {
+      if (previewRead === read) previewRead = null;
+      finish();
+    };
+  }
+
   async function updatePreview(timing = {}) {
+    while (previewRead) await previewRead;
     if (!selection.path || !selection.host) return;
     const scrollTop = planPreviewScroller().scrollTop;
     const generation = ++previewGeneration;
+    const finishRead = beginPreviewRead();
     beginPreviewLoading(generation);
     try {
       const res = await timedFetch(
@@ -308,12 +322,14 @@ export function createPlanPreview({
       const html = await (res.text());
       if (generation !== previewGeneration) return;
       recordUpdateSuccess("plans", "preview");
+      finishRead();
       document.getElementById("plans-selection-status").hidden = true;
       if (html === appliedPreviewHtml) return;
       await (applyPreviewHtml(html, scrollTop, generation));
     } catch (error) {
       if (generation === previewGeneration) showPreviewError(updatePreview);
     } finally {
+      finishRead();
       endPreviewLoading(generation);
     }
   }
@@ -354,6 +370,7 @@ export function createPlanPreview({
     main.scrollTop = 0;
     if (focusDetail && isMobileViewport()) document.getElementById("plan-title").focus();
     const generation = ++previewGeneration;
+    const finishRead = beginPreviewRead();
     beginPreviewLoading(generation);
     // 所要は選択からプレビューの表示（Mermaidなどの非同期の図の描画を含む）までを1件の操作として残す。 pyfltr: allow-comment
     const operation = beginOperation("plans", "open-file", {trigger: "click"});
@@ -380,12 +397,14 @@ export function createPlanPreview({
         return;
       }
       recordUpdateSuccess("plans", "preview");
+      finishRead();
       await (applyPreviewHtml(html, 0, generation));
       if (generation !== previewGeneration) outcome = "superseded";
     } catch (error) {
       outcome = "error";
       if (generation === previewGeneration) showPreviewError(updatePreview);
     } finally {
+      finishRead();
       endPreviewLoading(generation);
       operation.end(outcome);
     }

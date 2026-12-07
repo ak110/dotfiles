@@ -510,6 +510,25 @@ async def test_plan_failures_keep_selected_source_and_browser_owner(screen_harne
         ).to_be_visible()
 
 
+@pytest.mark.asyncio(loop_scope="session")
+async def test_late_subscription_resync_does_not_delay_body_failure(screen_harness: _ScreenHarness) -> None:
+    page = screen_harness.page
+    requested = asyncio.Event()
+
+    async def fail_body(route: playwright.async_api.Route) -> None:
+        requested.set()
+        await route.fulfill(status=503, body="同じ取得失敗")
+
+    started, release = asyncio.Event(), asyncio.Event()
+    await page.route("**/api/plans/file?*", fail_body)
+    await page.route("**/api/plans/events", functools.partial(_hold_route, started=started, release=release))
+    await page.goto(screen_harness.base_url + "/plans")
+    await asyncio.wait_for(requested.wait(), timeout=10)
+    release.set()
+    notice = page.locator("#update-status")
+    await playwright.async_api.expect(notice).to_contain_text("処理対象WI一覧の本文を取得できません。")
+
+
 @pytest.mark.cpu_limit(
     1.5,
     reason=(
