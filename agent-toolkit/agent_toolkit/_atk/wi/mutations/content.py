@@ -509,6 +509,7 @@ def cmd_append(
     entry_type = _wi_entries.entry_type_of(path, normalized)
     if not observation:
         _add_validation.reject_appended_placeholders(normalized, message, entry_type=entry_type)
+        _add_validation.reject_appendix_headings(message)
     if observation:
         if entry_type != WI_TYPE_AWI:
             raise WebInputError("再開記録を更新できるのは未終了AWIだけです", next_action="未終了AWIを指定する")

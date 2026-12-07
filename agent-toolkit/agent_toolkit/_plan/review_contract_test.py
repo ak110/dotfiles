@@ -432,3 +432,121 @@ def test_condition_table_accepts_one_range_row_only_for_excluded_quotes() -> Non
         review_contract.validate(
             _TABLE + rows + f"| {_FIRST} | Q3 | 原文照合 | 背景 | 引用2 |\n", _REQUIRED, originals=originals
         )
+
+
+_APPENDIX_HEADER = "---\ntype: awi\nsource: fix\n---\n\n# 要求\n\n"
+_APPENDIX_BODY = (
+    "## 反映内容と反映先\n\n1. 入力を検査する。\n- 試験: 検査の試験を足す。\n\n"
+    "## 完成条件\n\n1. 有効な入力を受理する。\n\n## ユーザー指摘の逐語引用\n\n> 入力を検査して。\n\n"
+    "## 処理結果\n\n採否は未記録。\n\n"
+)
+_ITEMIZED_APPENDIX = (
+    "## 追記: 記録を足す\n\n### 反映内容と反映先（追加）\n\n2. 出力を記録する。\n3. 記録を表示する。\n\n"
+    "### 原因分析（追加）\n\n- 原因: 記録が無い。\n\n### 完成条件（追加）\n\n2. 記録が残る。\n\n"
+    "### ユーザー指摘の逐語引用（追加）\n\n> 記録も残して。\n"
+)
+
+
+def test_appendix_items_continue_the_body_numbers() -> None:
+    original = _APPENDIX_HEADER + _APPENDIX_BODY + _ITEMIZED_APPENDIX
+
+    assert review_contract.required_counts(original) == (2, 4)
+    assert review_contract.completion_conditions(original) == [(1, "1. 有効な入力を受理する。"), (2, "2. 記録が残る。")]
+    assert [
+        (number, label is None) for number, _item, label in review_contract.numbered_items(original, "反映内容と反映先")
+    ] == [
+        (1, True),
+        (4, True),
+        (2, False),
+        (3, False),
+    ]
+    assert review_contract.quoted_passages(original) == ["> 入力を検査して。", "> 記録も残して。"]
+    assert [len(units) for units in review_contract.origin_units(original)] == [1, 1]
+
+
+def test_body_without_appendix_keeps_the_appearance_order() -> None:
+    original = (
+        _APPENDIX_HEADER + "## 反映内容と反映先\n\n- 先に置いた箇条。\n2. 番号付きの項目。\n\n## 完成条件\n\n1. 受理する。\n"
+    )
+
+    assert [number for number, _item, _label in review_contract.numbered_items(original, "反映内容と反映先")] == [1, 2]
+
+
+@pytest.mark.parametrize(
+    ("numbers", "message"),
+    [
+        ("1.", "反映内容と反映先に同じ表示番号がある: 1"),
+        ("3.", "反映内容と反映先と追記の### 反映内容と反映先（追加）の番号に欠けがある: 2"),
+    ],
+)
+def test_appendix_number_overlap_and_gap_are_rejected(numbers: str, message: str) -> None:
+    original = (
+        _APPENDIX_HEADER
+        + "## 反映内容と反映先\n\n1. 入力を検査する。\n\n## 完成条件\n\n1. 受理する。\n\n"
+        + f"## 追記: 足す\n\n### 反映内容と反映先（追加）\n\n{numbers} 出力を記録する。\n"
+    )
+
+    with pytest.raises(ValueError, match=message):
+        review_contract.required_counts(original)
+
+
+def _appendix_table(*rows: str) -> str:
+    header = "| WI | 条件番号 | 区分 | 内容 | 出典 |\n| --- | --- | --- | --- | --- |\n"
+    return header + "\n".join(f"| {_FIRST} | {row} |" for row in rows) + "\n"
+
+
+def test_condition_table_must_cover_itemized_appendix() -> None:
+    original = _APPENDIX_HEADER + _APPENDIX_BODY + _ITEMIZED_APPENDIX
+    body_rows = (
+        "Q1 | 原文照合 | 入力を検査する。 | 引用1",
+        "R1 | 主要完成状態 | 入力を検査する。 | 反映内容1、反映内容4",
+        "1 | 補足条件 | 有効な入力を受理する。 | 完成条件1",
+    )
+    required = review_contract.condition_requirements({_FIRST: original})
+
+    with pytest.raises(ValueError) as rejected:
+        review_contract.validate(_appendix_table(*body_rows), required, originals={_FIRST: original})
+    assert "追記1「## 追記: 記録を足す」の項目に対応する行が無い: 反映内容2・3、完成条件2、引用2" in str(rejected.value)
+    assert "補足条件は条件番号Nと`完成条件N`" in str(rejected.value)
+
+    appendix_rows = (
+        "Q2 | 原文照合 | 記録も残す。 | 引用2",
+        "R2 | 主要完成状態 | 出力を記録して表示する。 | 反映内容2、反映内容3",
+        "2 | 補足条件 | 記録が残る。 | 完成条件2",
+    )
+    review_contract.validate(_appendix_table(*body_rows, *appendix_rows), required, originals={_FIRST: original})
+
+
+@pytest.mark.parametrize(
+    "appendix",
+    [
+        "- 観測: 拒否は3件。\n- 処理担当への依頼: 拒否の理由も記録する。\n",
+        "### 反映内容3への追加: 理由\n\n- 拒否の理由も記録する。\n",
+    ],
+)
+def test_unitemized_appendix_requires_a_row_per_section(appendix: str) -> None:
+    original = _APPENDIX_HEADER + _APPENDIX_BODY + f"## 追記（2026-12-05）: 観測\n\n{appendix}"
+    rows = (
+        "Q1 | 原文照合 | 入力を検査する。 | 引用1",
+        "R1 | 主要完成状態 | 入力を検査する。 | 反映内容1、反映内容2",
+        "1 | 補足条件 | 有効な入力を受理する。 | 完成条件1",
+    )
+    required = review_contract.condition_requirements({_FIRST: original})
+
+    with pytest.raises(ValueError, match="出典を`追記1`とする行"):
+        review_contract.validate(_appendix_table(*rows), required, originals={_FIRST: original})
+    review_contract.validate(
+        _appendix_table(*rows, "A1 | 主要完成状態 | 拒否の理由を記録する。 | 追記1"), required, originals={_FIRST: original}
+    )
+
+
+def test_appendix_heading_problems_name_only_nonconforming_requirement_headings() -> None:
+    text = (
+        "## 追記: 足す\n\n### 反映内容3への追加: 理由\n\n- 足す。\n\n### 完成条件\n\n1. 残る。\n\n"
+        "### 原因分析（追加）\n\n- 原因。\n\n### 完成条件（追加）\n\n2. 残る。\n\n## 経緯\n\n### 反映内容の補足\n"
+    )
+
+    assert review_contract.appendix_heading_problems(text) == [
+        "「## 追記: 足す」の下の「### 反映内容3への追加: 理由」",
+        "「## 追記: 足す」の下の「### 完成条件」",
+    ]

@@ -14,6 +14,7 @@ from agent_toolkit._atk.wi.constants import REPORT_TITLE_PREFIX, WI_TYPE_AWI, WI
 from agent_toolkit._atk.wi.repo import resolve_repo_id_or_raise
 from agent_toolkit._atk.wi.web_input import MissingTargetRepoError, WebInputError
 from agent_toolkit._common import markdown_headings, requirement_units, skill_modes
+from agent_toolkit._plan import review_contract as _review_contract
 from agent_toolkit._plan import structure as _plan_structure
 
 _RETROSPECTIVE_SCOPES = frozenset(
@@ -147,6 +148,19 @@ def reject_appended_placeholders(stored: str, message: str, *, entry_type: str |
         reject_unfilled_placeholders(message, metadata, entry_type=entry_type, source=None, target="追記する本文")
     except WebInputError as error:
         raise WebInputError(f"追記を拒否した: {error.reason}", next_action=error.next_action) from error
+
+
+def reject_appendix_headings(message: str) -> None:
+    if not (problems := _review_contract.appendix_heading_problems(message)):
+        return
+    names = "・".join(f"### {name}" for name in _review_contract.APPENDIX_SUBSECTIONS)
+    raise WebInputError(
+        f"追記を拒否した: 追記の反映内容・完成条件・逐語引用の見出しが決めた名前と一致しない: {'、'.join(problems)}",
+        next_action=(
+            f"見出しを{names}のどれかに直す。反映内容と完成条件の項目には本文と前の追記から続く番号を付ける"
+            "（`agent-toolkit:draft-wi/SKILL.md`「追記」）"
+        ),
+    )
 
 
 def check_agent_awi_sections(
