@@ -243,3 +243,40 @@ def test_normal_hook_invocations_stay_within_output_budget(
     assert len(result.stdout.strip()) <= max_chars, (
         f"{subcommand}の通常出力が{len(result.stdout.strip())}文字で予算{max_chars}文字を超えた"
     )
+
+
+@pytest.mark.parametrize("total_over", [False, True], ids=["notice-over", "total-over"])
+def test_oversized_notice_keeps_guidance_and_next_action_and_short_notice_stays(total_over: bool) -> None:
+    """長い一覧の通知が上限を超えても求める操作と次の操作は残り、同じ欄の短い通知は退避されない。  pyfltr: allow-comment"""
+    guidance = "進捗点検で完成条件の根拠と残工程を照合してください。"
+    listing = "\n".join(f"- /保持候補/{index:03d}（理由）" + "長" * 40 for index in range(80))
+    with message_format.record_generated() as generated:
+        long_notice = llm_notice(f"{guidance}\n{listing}\n次の操作: 記録を更新して報告する", "progress-self-check")
+        short_notice = llm_notice("短い通知の案内。", "rules_context")
+        extra = [llm_notice("他" * 2900, "fixture") for _ in range(2)] if total_over else []
+    field = "\n\n".join([long_notice, short_notice])
+    specific = {"hookEventName": "PostToolUse", "additionalContext": field}
+    response: dict = {"hookSpecificOutput": specific}
+    if total_over:
+        response.update(decision="continue", reason="\n\n".join(extra))
+    assert output_budget.bound_response(response, _SESSION, generated)
+    bounded = specific["additionalContext"]
+    assert guidance in bounded
+    assert "次の操作: 記録を更新して報告する" in bounded
+    assert short_notice in bounded
+    assert "/保持候補/079" not in bounded
+    assert listing in _read_reference(bounded)
+    assert len(notice.output_text(response)) <= output_budget.HOOK_CONTEXT_CHARS
+
+
+def test_guidance_after_a_long_value_on_the_first_line_is_kept() -> None:
+    """先頭の行の長い値の後に続く案内も、上限を超えた時に欄へ残る。  pyfltr: allow-comment"""
+    identifiers = ", ".join(f"session-{index:04d}" for index in range(400))
+    with message_format.record_generated() as generated:
+        text = llm_notice(f"待機の再開が必要: {identifiers}。自セッションから `atk agents wait` で回収してください。", "hook")
+    specific = {"hookEventName": "PostToolUse", "additionalContext": text}
+    assert output_budget.bound_response({"hookSpecificOutput": specific}, _SESSION, generated)
+    bounded = specific["additionalContext"]
+    assert "待機の再開が必要: session-0000" in bounded
+    assert "で回収してください。" in bounded
+    assert identifiers in _read_reference(bounded)

@@ -112,10 +112,33 @@ def _reference(full: str, session_id: str, *, source: str = "hook", kind: str = 
     return _Reference(preview, full, path, source, kind)
 
 
+def _middle_elided(line: str, limit: int) -> str:
+    return line if len(line) <= limit else f"{line[: limit // 2]}…{line[-(limit // 2) :]}"
+
+
+def _notice_excerpt(item: GeneratedMessage) -> str:
+    """先頭の行（求める操作）と`次の操作:`の行を残す。長い行は値の後の案内も残るよう中央を省く。  pyfltr: allow-comment"""
+    lines = item.body.strip().splitlines() or [""]
+    kept = [_middle_elided(lines[0], _BLOCK_INLINE_LIMIT // 3)]
+    if next_action := next((line for line in reversed(lines[1:]) if line.startswith("次の操作: ")), None):
+        kept.append(_middle_elided(next_action, _BLOCK_INLINE_LIMIT // 3))
+    return llm_notice("\n…\n".join(kept), item.source, tag=item.kind)
+
+
+def _kept_notices(text: str, generated: Sequence[GeneratedMessage]) -> str:
+    """欄全体を退避する時も、短い通知は全文、長い通知は先頭の行と次の操作を欄に残す。  pyfltr: allow-comment"""
+    kept: list[str] = []
+    for item in sorted({item for item in generated if item.text in text}, key=lambda item: text.index(item.text)):
+        part = item.text if len(item.text) <= _BLOCK_INLINE_LIMIT // 2 else _notice_excerpt(item)
+        if len("\n\n".join([*kept, part])) <= _BLOCK_INLINE_LIMIT:
+            kept.append(part)
+    return "\n\n".join(kept)
+
+
 def _collapse(
     text: str, session_id: str, generated: Sequence[GeneratedMessage], *, block: bool = False
 ) -> list[str | _Reference]:
-    inline, details = split_block(text, generated) if block else ("", text)
+    inline, details = split_block(text, generated) if block else (_kept_notices(text, generated), text)
     parts: list[str | _Reference] = [inline, "\n\n"] if inline and details else [inline] if inline else []
     if details:
         parts.append(_reference(details, session_id))
@@ -140,17 +163,18 @@ def _bound_field(text: str, session_id: str, generated: Sequence[GeneratedMessag
     parts: list[str | _Reference] = [text]
     for item in oversized:
         reference = _reference(item.text, session_id, source=item.source, kind=item.kind)
-        parts = [piece for part in parts for piece in _replace(part, item.text, reference)]
+        replacement = [_notice_excerpt(item), "\n", reference]
+        parts = [piece for part in parts for piece in _replace(part, item.text, replacement)]
     return parts
 
 
-def _replace(part: str | _Reference, text: str, reference: str | _Reference) -> list[str | _Reference]:
+def _replace(part: str | _Reference, text: str, replacement: list[str | _Reference]) -> list[str | _Reference]:
     if not isinstance(part, str) or text not in part:
         return [part]
     head, *tail = part.split(text)
     pieces: list[str | _Reference] = [head]
     for fragment in tail:
-        pieces.extend((reference, fragment))
+        pieces.extend((*replacement, fragment))
     return pieces
 
 
