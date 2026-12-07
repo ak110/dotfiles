@@ -99,3 +99,79 @@ def test_unclassified_and_deferred_errors() -> None:
     assert delivery_class.parse(delivery_class.annotate(plain).message) == delivery_class.UNDETERMINED
     assert delivery_class.annotate(plain).message.count(delivery_class.PREFIX) == 1
     assert delivery_class.parse("配送区分: 不明な値") is None
+
+
+_REGISTRY_SESSION = "7c6b5a49-3827-4165-a4f3-2e1d0c9b8a76"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("resolution", "owner_lost", "marker", "expected"),
+    [
+        (
+            session_registry.SessionResolution(session_registry.Resolution.UNREADABLE),
+            False,
+            "error.recovery=unreadable",
+            delivery_class.REJECTED,
+        ),
+        (
+            session_registry.SessionResolution(session_registry.Resolution.TERMINAL),
+            False,
+            "error.recovery=no_resume_info",
+            delivery_class.REJECTED,
+        ),
+        (
+            session_registry.SessionResolution(session_registry.Resolution.RUNNING),
+            False,
+            "error.recovery=turn_unobserved",
+            delivery_class.RESENDABLE,
+        ),
+        (
+            session_registry.SessionResolution(session_registry.Resolution.RUNNING),
+            True,
+            "所有サーバーを失った",
+            delivery_class.RESENDABLE,
+        ),
+    ],
+)
+async def test_registry_rejections_carry_the_delivery_class(
+    monkeypatch: pytest.MonkeyPatch,
+    resolution: session_registry.SessionResolution,
+    owner_lost: bool,
+    marker: str,
+    expected: str,
+) -> None:
+    async with agents_server_support._manager_with_fake("claude") as (manager, backend):
+        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        monkeypatch.setattr(session_registry, "resolve", lambda *_args, **_kwargs: resolution)
+        if owner_lost:
+
+            class _Lost:
+                @staticmethod
+                def message() -> str:
+                    return f"所有サーバーを失った: {_REGISTRY_SESSION}"
+
+            async def diagnose(_session_id: str, _resolution: Any) -> _Lost:
+                return _Lost()
+
+            monkeypatch.setattr(manager, "_diagnose_owner_lost", diagnose)
+        message = await _rejection(session_id=_REGISTRY_SESSION, prompt="続行")
+    assert marker in message
+    assert delivery_class.parse(message) == expected
+    assert backend.send_calls == 0
+
+
+@pytest.mark.asyncio
+async def test_backend_exception_is_undetermined(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+    async with agents_server_support._manager_with_fake("claude") as (manager, backend):
+        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        session = server_manager.SessionState("2f3e4d5c-6b7a-4981-8f0e-1d2c3b4a5968", str(tmp_path), engine="claude")
+        agents_server_support._complete(session)
+        manager.sessions[session.session_id] = session
+
+        async def broken(_session: Any, _prompt: str) -> dict[str, Any]:
+            raise RuntimeError("backend failure")
+
+        monkeypatch.setattr(backend, "send_message", broken)
+        message = await _rejection(session_id=session.session_id, prompt="続行")
+    assert delivery_class.parse(message) == delivery_class.UNDETERMINED
