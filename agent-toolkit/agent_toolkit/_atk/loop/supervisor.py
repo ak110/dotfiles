@@ -162,6 +162,12 @@ AUDIT_ROLE = "process-loop-audit"
 AUDIT_LABEL = "監査役"
 AUDIT_DIRECTORY = "audit"
 AUDIT_LAST = "last.md"
+AUDIT_LINE_FINDINGS = (
+    "監査役（スーパーバイザーが1時間ごとに起動する独立した会話）の伝言。"
+    "各項目を処置するか、処置しない理由をturnの出力に残す（次の監査役が確かめる）。"
+)
+AUDIT_LINE_QUIET = "監査役（スーパーバイザーが1時間ごとに起動する独立した会話）の結果。伝言は無い。"
+"""process-loop画面は`伝言は無い。`の有無で、監査の伝言の有無を見分ける（`static/process_loop.js`）。  pyfltr: allow-comment"""
 AUDIT_NOTHING = "オーケストレーターへの伝言: なし"
 """監査役の返却がこの行を持てば、それだけではオーケストレーターを起こさず、次の起こしに添える。  pyfltr: allow-comment"""
 
@@ -837,12 +843,7 @@ def _item_line(item: Mapping[str, Any]) -> str:
     if "text" in item:
         return f"{head} ユーザーの指示（/intervene経由）: {item['text']}"
     if "audit" in item:
-        if item.get("quiet"):
-            return f"{head} 監査役（スーパーバイザーが1時間ごとに起動する独立した会話）の結果。伝言は無い。\n{item['audit']}"
-        return (
-            f"{head} 監査役（スーパーバイザーが1時間ごとに起動する独立した会話）の伝言。"
-            f"各項目を処置するか、処置しない理由をturnの出力に残す（次の監査役が確かめる）。\n{item['audit']}"
-        )
+        return f"{head} {AUDIT_LINE_QUIET if item.get('quiet') else AUDIT_LINE_FINDINGS}\n{item['audit']}"
     body = item.get("body") or "（本文なし）"
     return f"{head} 担当 {item.get('session')} のturnが終わった。状態 {item.get('status')}。本文 {body}"
 

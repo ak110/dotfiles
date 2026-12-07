@@ -8,6 +8,7 @@ import playwright.async_api
 import pytest
 
 from agent_toolkit._atk.loop import judgment
+from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.serve import process_loop_status
 from agent_toolkit._atk.serve.browser_support_test import (  # noqa: F401  # pylint: disable=unused-import
     _browser_app,
@@ -15,6 +16,7 @@ from agent_toolkit._atk.serve.browser_support_test import (  # noqa: F401  # pyl
     _serve,
 )
 from agent_toolkit._common import state_paths, usage_forecast
+from agent_toolkit._common.message_format import auto_message
 from agent_toolkit._common.process_identity import ProcessIdentity
 
 pytestmark = [pytest.mark.browser]
@@ -208,11 +210,28 @@ async def test_automated_rows_are_closed_on_load_and_refresh(
         await wake.locator("summary").click()
         await expect(wake.locator("pre")).to_be_visible()
         await expect(wake).not_to_have_class(re.compile(r"\bevent-audit\b"))
-        append("[スーパーバイザーから 01:05]\n- [audit-7] 監査役の結果。伝言は無い。\n状態: completed")
+        append(
+            auto_message(
+                f"[スーパーバイザーから 01:05]\n- [audit-7] {sv.AUDIT_LINE_QUIET}\n状態: completed",
+                source="agents-server",
+                kind="delivery",
+            )
+        )
+        append(
+            auto_message(
+                f"[スーパーバイザーから 02:05]\n- [audit-8] {sv.AUDIT_LINE_FINDINGS}\n- 統合の見送り",
+                source="agents-server",
+                kind="delivery",
+            )
+        )
         await page.clock.fast_forward(11_000)
-        audit = transcript.locator(".kind-injected").filter(has_text="監査役の結果")
-        await expect(audit).to_have_class(re.compile(r"\bevent-audit\b"))
-        await expect(audit.locator(".event-kind")).to_have_text("監査役の結果を含む伝言")
+        audits = transcript.locator(".event-audit")
+        await expect(audits).to_have_count(2)
+        await expect(audits.first).not_to_have_class(re.compile(r"\bevent-audit-findings\b"))
+        await expect(audits.first.locator("summary .event-input-summary")).to_have_text("伝言なし")
+        await expect(audits.last).to_have_class(re.compile(r"\bevent-audit-findings\b"))
+        await expect(audits.last.locator("summary .event-input-summary")).to_have_text("伝言あり")
+        await expect(audits.last.locator("summary .event-kind")).to_have_text("監査役")
 
 
 @pytest.mark.asyncio(loop_scope="session")

@@ -323,10 +323,10 @@
 }
 #process-loop-status dd { margin: 0; overflow-wrap: anywhere; }
 #process-loop-transcript { padding-block: 0 var(--space-4); }
-#process-loop-transcript .event-audit {
-  border-inline-start: 4px solid var(--color-warning);
-  background: var(--color-warning-quiet);
-}
+#process-loop-transcript .event-audit { border-inline-start: 4px solid var(--color-primary); }
+#process-loop-transcript .event-audit > summary { background: var(--color-primary-quiet); }
+#process-loop-transcript .event-audit-findings { border-inline-start-color: var(--color-warning); }
+#process-loop-transcript .event-audit-findings > summary { background: var(--color-warning-quiet); }
 #process-loop-stopped { margin-block: 0 var(--space-4); }
 body[data-screen="agents"] {
   min-block-size: 100%;

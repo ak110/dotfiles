@@ -96,20 +96,34 @@ async function fetchPage(cursor, limit = PAGE_SIZE) {
 }
 
 // スーパーバイザーが監査役の結果を添えた伝言（`[audit-<連番>]`の項目を含む）。  // pyfltr: allow-comment
-const AUDIT_ITEM = /^- \[audit-\d+\] /m;
+// 伝言の無い結果の項目は「伝言は無い。」を持ち、それ以外の監査の項目は処置を求める伝言を持つ。  // pyfltr: allow-comment
+const AUDIT_ITEM = /^- \[audit-\d+\] .*$/gm;
+const AUDIT_QUIET = "伝言は無い。";
 
 function renderEvents(events) {
   const fragment = document.createDocumentFragment();
   for (const event of events) {
-    const audit = event.kind === "injected" && AUDIT_ITEM.test(event.text ?? "");
+    const audits = event.kind === "injected" ? (event.text ?? "").match(AUDIT_ITEM) ?? [] : [];
     const block = renderSessionEvent(event, rendered++, {
       formatTime: formatDisplayTime,
       scope: transcript,
       openInitialWork: false,
     });
-    if (audit) {
+    if (audits.length) {
+      const findings = audits.some(line => !line.includes(AUDIT_QUIET));
       block.classList.add("event-audit");
-      block.querySelector(".event-kind").textContent = "監査役の結果を含む伝言";
+      block.classList.toggle("event-audit-findings", findings);
+      const summary = block.querySelector(":scope > summary");
+      summary.querySelector(".event-kind").textContent = "監査役";
+      const state = findings ? "伝言あり" : "伝言なし";
+      let preview = summary.querySelector(".event-input-summary");
+      if (!preview) {
+        preview = document.createElement("span");
+        preview.className = "event-input-summary text-clip";
+        summary.append(preview);
+      }
+      preview.textContent = state;
+      preview.title = state;
     }
     fragment.append(block);
   }
