@@ -47,7 +47,24 @@ def normalized_source(value: object) -> str | None:
     return value if isinstance(value, str) and value else None
 
 
+SOURCE_ALL = "all"
+SOURCE_HUMAN = "human"
+SOURCE_AGENT = "agent"
+SOURCE_CATEGORIES = (SOURCE_ALL, SOURCE_HUMAN, SOURCE_AGENT)
+"""`--source`と画面のsourceの条件で、完全一致ではなく分類として解釈する予約語。  pyfltr: allow-comment
+
+humanは`source`が無いか空の項目（画面から作った項目など、人が書いた項目）、agentは`source`がある項目。
+allは限定しない。
+"""
+
+
 def source_matches(entry_source: str | None, filter_value: str) -> bool:
+    if filter_value == SOURCE_ALL:
+        return True
+    if filter_value == SOURCE_HUMAN:
+        return entry_source is None
+    if filter_value == SOURCE_AGENT:
+        return entry_source is not None
     if filter_value.startswith("!"):
         return entry_source != filter_value[1:]
     return entry_source == filter_value

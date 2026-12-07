@@ -188,6 +188,8 @@ agents_serverの負荷が担当数・イベント数に見合わない区間が�
   後任への最初の伝言（「交代: 前任…から引き継いだ」）が発話として境を示し、区切りの有無でユーザーの次の操作は変わらない。
 - スーパーバイザーからの伝言とhook通知などの自動挿入はセッション画面と同じ分類を使って既定で閉じ、オーケストレーターの応答は既定で開く。
   ツールの呼び出しと結果、思考は出さない。
+  ただしsend_to_userの呼び出しは、その`message`をアシスタントの発話として時系列の位置に出す（送達の成否は区別しない）。
+  send_to_userの判定はセッション画面と同じ`serve/sessions_models.py`の`report_message`（ツール名は`_common/agents_server_tools.py`の`is_send_to_user_tool`）を使う。
   描画はセッション画面と同じ部品（`static/session_event.js`の`renderSessionEvent`。セッション画面の`sessions_detail.js`も同じ部品を使う）で行う。
 - 長くなっても重くしないため、発話はページ単位で読む。
   `GET /api/process-loop/transcript?before=<世代>:<バイト位置>&limit=200`は、位置より前の発話を新しい側から`limit`件以上（1行の発話は分けない）と、さらに古い側を読む`before`（無ければ`null`）、スーパーバイザーの稼働有無`running`を返す。

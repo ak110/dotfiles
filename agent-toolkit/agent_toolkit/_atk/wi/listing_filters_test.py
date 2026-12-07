@@ -289,8 +289,39 @@ class TestListSourceFilter:
         assert expected_filename in captured.out
         assert excluded_filename not in captured.out
 
-    @pytest.mark.parametrize("value", ["--source=", "--source=!"])
-    def test_empty_source_value_rejected(
+    @pytest.mark.parametrize(
+        ("filters", "expected"),
+        [
+            (["--source=human"], {"unset.md", "empty.md"}),
+            (["--source=agent"], {"review.md", "agent.md", "human-literal.md"}),
+            (["--source=all"], {"unset.md", "empty.md", "review.md", "agent.md", "human-literal.md"}),
+            (
+                ["--source=session-review", "--source=all"],
+                {"unset.md", "empty.md", "review.md", "agent.md", "human-literal.md"},
+            ),
+            (["--source=session-review", "--source=human"], {"unset.md", "empty.md", "review.md"}),
+            (["--source=!session-review"], {"unset.md", "empty.md", "agent.md", "human-literal.md"}),
+        ],
+    )
+    def test_source_categories_split_human_and_agent_entries(
+        self,
+        tmp_path: pathlib.Path,
+        capsys: pytest.CaptureFixture[str],
+        filters: list[str],
+        expected: set[str],
+    ) -> None:
+        notes = _setup_notes(tmp_path)
+        _write_awi_file(notes, "unset.md", source=None)
+        _write_awi_file(notes, "empty.md", source="''")
+        _write_awi_file(notes, "review.md", source="session-review")
+        _write_awi_file(notes, "agent.md", source="agent")
+        _write_awi_file(notes, "human-literal.md", source="human")
+
+        captured = _run_wi(capsys, tmp_path, 0, ["wi", "list", "--skip-pull", "--jsonl", *filters])
+        assert {json.loads(line)["filename"] for line in captured.out.splitlines()} == expected
+
+    @pytest.mark.parametrize("value", ["--source=", "--source=!", "--source=!human", "--source=!agent", "--source=!all"])
+    def test_invalid_source_value_rejected(
         self,
         tmp_path: pathlib.Path,
         value: str,

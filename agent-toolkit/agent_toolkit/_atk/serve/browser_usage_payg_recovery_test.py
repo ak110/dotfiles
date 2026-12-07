@@ -134,7 +134,7 @@ async def test_weekly_budget_retry_keeps_draft_without_resending_saved_hosts(
     await expect(dialog).to_be_hidden()
     await expect(opener).to_be_focused()
     card = page.locator(f'[data-payg-engine="{engine.lower()}"]')
-    status = card.get_by_role("status")
+    status = card.locator(".payg-save-status")
     await expect(status).to_contain_text(f"週予算を保存しました（{failed_host}）")
     await expect(status).to_be_in_viewport(ratio=1)
     await expect(opener).to_be_in_viewport(ratio=1)

@@ -125,7 +125,7 @@ def test_detail_returns_body_only_and_normalized_question_metadata(
     assert "質問本文" in body_html
 
 
-def test_operations_source_empty_filter_returns_items_with_missing_or_empty_source(
+def test_operations_human_source_filter_returns_items_with_missing_or_empty_source(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -153,11 +153,11 @@ def test_operations_source_empty_filter_returns_items_with_missing_or_empty_sour
         "---\ntype: awi\ntarget_repo: example/repo\nsource: []\n---\n\nリスト形式の投入元\n",
         encoding="utf-8",
     )
-    result, warnings = wi_operations.Operations(tmp_path).entries_with_warnings({"source_empty": "true"})
+    result, warnings = wi_operations.Operations(tmp_path).entries_with_warnings({"source": "human"})
     assert not warnings
     filenames = [typing.cast(str, item["filename"]) for item in result]
     filenames.sort()
-    assert filenames == ["empty-source.md", "no-source.md", "whitespace-source.md"]
+    assert filenames == ["empty-source.md", "list-source.md", "no-source.md"]
 
 
 @pytest.mark.asyncio

@@ -450,8 +450,6 @@ class Operations:
             ) != (merge_pending_filter == "yes"):
                 continue
             source = _json_compatible(metadata.get("source"))
-            if filters.get("source_empty") == "true" and not (source is None or isinstance(source, str) and not source.strip()):
-                continue
             item_target_repo = _json_compatible(metadata.get("target_repo"))
             if not wi_filters.selection_matches(
                 kind=indexed.kind,
@@ -466,8 +464,6 @@ class Operations:
                 continue
             item_branch = _target_branch(metadata, item_target_repo, branch_registry)
             if target_branch_filter is not None and item_branch != target_branch_filter:
-                continue
-            if filters.get("source_kind") and ("unset" if source is None else "set") != filters["source_kind"]:
                 continue
             if query_terms:
                 search_values = (
