@@ -28,9 +28,9 @@
       "formal_verification": []
     },
     "process-loop-orchestration": {
-      "summary": "ユーザーの伝言（tell）・担当のturn終了・リリース便の締切をオーケストレーターのturnの区切りで1回だけ届け、オーケストレーターのhandoffで後任へ引き継ぎ、execをスーパーバイザーの会話IDで実行する",
+      "summary": "ユーザーの伝言（tell）・担当のturn終了・リリース便の締切・1時間ごとの監査役の伝言をオーケストレーターのturnの区切りで1回だけ届け、オーケストレーターのhandoffで後任へ引き継ぎ、execをスーパーバイザーの会話IDで実行する",
       "entry": "atk wi process-loop tell / handoff / exec、agents_serverの待機記録",
-      "state": "process-loop/supervisor/のinbox/、state.json（pending・読み位置・オーケストレーターの世代）、handoff.json、handoffs/",
+      "state": "process-loop/supervisor/のinbox/、state.json（pending・読み位置・オーケストレーターの世代・監査役）、handoff.json、handoffs/、audit/",
       "owners": [
         "agent-toolkit/agent_toolkit/_atk/loop/supervisor.py",
         "agent-toolkit/agent_toolkit/_atk/loop/cli.py",
@@ -44,6 +44,7 @@
         "agent-toolkit/agent_toolkit/_atk/loop/supervisor_test.py::test_a_crash_after_delivery_repeats_items_with_the_same_ids",
         "agent-toolkit/agent_toolkit/_atk/loop/retention_test.py::test_records_past_the_retention_are_removed_but_pending_and_current_handoff_stay",
         "agent-toolkit/agent_toolkit/_atk/loop/process_loop_paths_test.py::test_run_removes_the_legacy_records_and_keeps_the_current_ones",
+        "agent-toolkit/agent_toolkit/_atk/loop/supervisor_audit_test.py::test_audit_findings_reach_the_orchestrator_and_the_next_audit",
         "agent-toolkit/agent_toolkit/atk_commands_test.py::test_tell_reaches_the_supervisor_inbox_only_from_a_user_conversation"
       ],
       "formal_verification": []

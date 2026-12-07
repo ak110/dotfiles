@@ -1,12 +1,14 @@
 import json
 import os
 import pathlib
+import re
 from types import SimpleNamespace
 
 import playwright.async_api
 import pytest
 
 from agent_toolkit._atk.loop import judgment
+from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.serve import process_loop_status
 from agent_toolkit._atk.serve.browser_support_test import (  # noqa: F401  # pylint: disable=unused-import
     _browser_app,
@@ -14,6 +16,7 @@ from agent_toolkit._atk.serve.browser_support_test import (  # noqa: F401  # pyl
     _serve,
 )
 from agent_toolkit._common import state_paths, usage_forecast
+from agent_toolkit._common.message_format import auto_message
 from agent_toolkit._common.process_identity import ProcessIdentity
 
 pytestmark = [pytest.mark.browser]
@@ -206,6 +209,34 @@ async def test_automated_rows_are_closed_on_load_and_refresh(
         await expect(wake.locator("pre")).to_be_hidden()
         await wake.locator("summary").click()
         await expect(wake.locator("pre")).to_be_visible()
+        await expect(wake).not_to_have_class(re.compile(r"\bevent-audit\b"))
+        append(
+            auto_message(
+                "[スーパーバイザーから 01:05]\n- [end-9] 担当 worker-a のturnが終わった。\n- 定期: キューの再判定の期日。\n"
+                f"- [audit-7] {sv.AUDIT_LINE_QUIET}\n状態: completed\n- 監査の返却の箇条書き",
+                source="agents-server",
+                kind="delivery",
+            )
+        )
+        append(
+            auto_message(
+                f"[スーパーバイザーから 02:05]\n- [audit-8] {sv.AUDIT_LINE_FINDINGS}\n- 統合の見送り",
+                source="agents-server",
+                kind="delivery",
+            )
+        )
+        await page.clock.fast_forward(11_000)
+        audits = transcript.locator(".event-audit")
+        await expect(audits).to_have_count(2)
+        await expect(audits.first).not_to_have_class(re.compile(r"\bevent-audit-findings\b"))
+        await expect(audits.first.locator("summary .event-input-summary")).to_have_text("監査: 伝言なし・他あり")
+        await expect(audits.first.locator("summary .event-kind")).to_have_text("自動挿入")
+        await expect(audits.last).to_have_class(re.compile(r"\bevent-audit-findings\b"))
+        await expect(audits.last.locator("summary .event-input-summary")).to_have_text("監査: 伝言あり")
+        await page.set_viewport_size({"width": 320, "height": 640})
+        await expect(audits.first.locator("summary .event-kind")).to_be_hidden()
+        preview = audits.first.locator("summary .event-input-summary")
+        assert await preview.evaluate("node => node.scrollWidth <= node.clientWidth"), "320pxでも省略されない"
 
 
 @pytest.mark.asyncio(loop_scope="session")
