@@ -21,6 +21,7 @@ from agent_toolkit._atk.wi.constants import WI_STATE_HOLD, WI_STATE_INBOX, WI_ST
 from agent_toolkit._common import atomic_file, wi_layout
 from agent_toolkit._common import private_notes as _private_notes
 from agent_toolkit._plan import structure as _plan_structure
+lazy from agent_toolkit._atk.wi import cli as _wi_cli
 
 RESUME_WITHOUT_RESTART_REVIEW = (
     "--restart-reviewを付けていれば外し、同じmanifest・--reviewed-headで同じatk lane integrateを再実行する"
@@ -187,6 +188,7 @@ def integration_input(
     _check_finalization_references(
         [*plans, *wis], has_started_at="lane_started_at" in record or "lane_started_at" in manifest, issues=issues
     )
+    _check_wi_transitions(manifest.get("wis"), issues)
     if names is not None:
         expected = set(_lane_records.allocation(record)["lane_wis"])
         if not issues:
@@ -348,18 +350,71 @@ def implementation_adoptions(manifest: dict[str, typing.Any]) -> set[str]:
 
 
 def _wi_adopt(argv: list[str]) -> bool:
+    return (_wi_arguments(argv) or [None])[0] == "adopt"
+
+
+def _wi_arguments(argv: list[str]) -> list[str] | None:
     tool = pathlib.Path(argv[0]).name.lower()
     if tool in {"atk", "atk.cmd", "atk.ps1", "atk.exe"}:
-        return argv[1:3] == ["wi", "adopt"]
-    return (
-        argv[3:5] == ["wi", "adopt"]
-        and argv[:3]
-        in (
-            [argv[0], "-m", "agent_toolkit.atk"],
-            atk_script()[:3],
-        )
+        return argv[2:] if argv[1:2] == ["wi"] else None
+    if (
+        argv[3:4] == ["wi"]
+        and argv[:3] in ([argv[0], "-m", "agent_toolkit.atk"], atk_script()[:3])
         and tool.startswith("python")
-    )
+    ):
+        return argv[4:]
+    return None
+
+
+# 最終化で入る値と同じ形の値。参照を含む妥当なargvを統合前の解析で拒否しないために置き換える。  # pyfltr: allow-comment
+_REFERENCE_PLACEHOLDERS = {
+    "integrated_head_short": "0000000",
+    "completed_at": "2000-01-01T00:00:00+09:00",
+    "lane_seconds": "0",
+}
+
+
+def _check_wi_transitions(rows: object, issues: list[str]) -> None:
+    if not isinstance(rows, list):
+        return
+    for row in rows:
+        commands = row.get("commands") if isinstance(row, dict) else None
+        if not isinstance(commands, list):
+            continue
+        for argv in commands:
+            if not isinstance(argv, list) or not argv or not all(isinstance(value, str) for value in argv):
+                continue
+            arguments = _wi_arguments(argv)
+            if not arguments or arguments[0] not in {"adopt", "reject"}:
+                continue
+            if _note_expands_file(arguments[1:]):
+                issues.append(
+                    f"{row.get('name')}の`atk wi {arguments[0]}`が--noteに{{{{expand-file:…}}}}を渡している。"
+                    "展開したファイルのパスがそのままメモになるため、--note-file={{expand-file:<絶対パス>}}へ書き換える"
+                )
+            resolved = [REFERENCE.sub(_placeholder, value) for value in arguments[1:]]
+            if problem := _wi_cli.transition_argument_problem(arguments[0], resolved):
+                issues.append(f"{row.get('name')}の`atk wi {arguments[0]}`が引数の誤りで拒否される: {problem}")
+
+
+def _note_expands_file(arguments: list[str]) -> bool:
+    for index, value in enumerate(arguments):
+        if value == "--note":
+            note = arguments[index + 1] if index + 1 < len(arguments) else ""
+        elif value.startswith("--note="):
+            note = value.removeprefix("--note=")
+        else:
+            continue
+        if any(reference.startswith("expand-file:") for reference in REFERENCE.findall(note)):
+            return True
+    return False
+
+
+def _placeholder(match: re.Match[str]) -> str:
+    name, separator, file = match.group(1).partition(":")
+    if separator and name == "expand-file":
+        return file
+    return _REFERENCE_PLACEHOLDERS.get(name, match.group(0))
 
 
 def check_finalization_ownership(record: dict[str, typing.Any], manifest: dict[str, typing.Any]) -> None:

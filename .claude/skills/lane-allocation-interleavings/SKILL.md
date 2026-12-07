@@ -1,5 +1,5 @@
 ---
-verified-digest: 98b662d051d3843f36402f56a0a9279e843edf4be7e65cbc6b1c2dacde655428
+verified-digest: ad770647374d7eb52c8d10fe1f0405e8f1f68dd23d2900482ad72674e58486b7
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
@@ -78,6 +78,8 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
 
 2026年12月7日の結果（round 2の修正の後。割当の全WIの処置を確かめられない準備済みの枠を、Gitの状態に依らず保持する）。
 全シナリオで違反は無い。
+2026年12月8日、中断した登録も回収の判定（`lane_worktree_cleanup.eligibility`）に掛ける`lane_cleanup.cleanup`の変更の後に、全シナリオ（39通り）を再実行して違反が無かった。
+中断した登録（`atk lane recover`の後）を回収と並行させるシナリオは無く、その順序はこの検査の範囲外である。
 
 | シナリオ | 主体 | 順序 | 結果の分布 |
 | --- | --- | --- | --- |

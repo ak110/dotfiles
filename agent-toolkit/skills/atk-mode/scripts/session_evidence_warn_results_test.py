@@ -409,7 +409,12 @@ def test_warning_count_pairs_emitter_with_result_and_keeps_repeated_markers(
         [
             ("atk wi add --dry-run", notice, False),
             ("atk wi add --dry-run", draft, False),
-            ("atk wi edit example.md", f"{notice}\n{draft}{after_preview}\n情報: 先送りの候補 8行目: {quoted}", False),
+            (
+                "atk wi edit example.md",
+                f"{notice}\n{draft}{after_preview}\n情報: 先送りの候補 8行目: {quoted}"
+                f"\n情報: 先送りの候補 9行目（一致: 計画で）: {quoted}",
+                False,
+            ),
             ("atk wi add", f"{notice}\n{reprint}\n次の操作: 保存して再投入する\n---\n{quoted}", False),
             ("git -C repo commit --allow-empty -m check", notice, False),
             ("git --no-pager commit -m check", notice, False),

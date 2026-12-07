@@ -505,8 +505,8 @@ ASSEMBLY: dict[str, str] = {
     "UTTERANCE_WORK_CONTRACT_RECORD_FAILED_BODY": "今回のユーザー発話と現行の作業契約との対応を記録できない: {error}",
     "UTTERANCE_WORK_CONTRACT_RECORD_FAILED_COMPONENT": "作業契約の記録",
     "EXAMPLE_SCOPE_BODY": "「発話の理解」では、対象の全体と例示を分けて示してください。`agent-toolkit:resolve-user-input/SK"
-    "ILL.md`「原文の保持と取り込み」に従い、原文の対象と例示の関係を判断してください。明示された限定は保ち、例示以外の候補を"
-    "探してから範囲を確定してください。",
+    "ILL.md`「原文の保持と取り込み」に従い、原文の対象と例示の関係を判断してください。明示された限定は保ち、範囲を仮定する前に例示"
+    "以外の候補を「発話の理解」へ挙げてください。",
     "WI_FILENAME_LOOKUP_BODY": "発話にWIのファイル名がある: {names}。本文は`atk wi show {names}`で取得できる。"
     "`--target-repo`を省くと全リポジトリから探すため、ファイルシステムを検索する前にこのコマンドを使ってください。",
     "EXAMPLE_SCOPE_PART": "調査へ着手する前に、読み取り専用の`explore`へ分担する案と自分で分割取得しながら続ける案を、起動・"

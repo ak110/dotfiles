@@ -36,6 +36,8 @@ class Record:
     snapshot: tuple[str, str] | None = None
     # 作成時に宣言した処分条件。finishを経ずに残った試行も、変更を捨てて回収してよいことを示す。  # pyfltr: allow-comment
     discard: bool = False
+    # finishが消した所有者。保留後の再試行でも判定不能の保留をこの子孫に限るため残す。  # pyfltr: allow-comment
+    recovering_owner: process_identity.ProcessIdentity | None = None
 
 
 def exists(path: pathlib.Path) -> bool:
@@ -81,6 +83,7 @@ def save(file: pathlib.Path, record: Record) -> None:
         "phase": record.phase,
         "snapshot": record.snapshot,
         "discard": record.discard,
+        "recovering_owner": record.recovering_owner.payload() if record.recovering_owner else None,
     }
     atomic_file.atomic_write(file, json.dumps(value) + "\n", fsync=True)
 
@@ -112,6 +115,8 @@ def load(file: pathlib.Path) -> Record:
             raise ValueError("処分状態の記録が不正")
         snapshot = (oid(snapshot[0]), snapshot[1])
     owner = process_identity.ProcessIdentity.parse(value["owner"]) if value["owner"] is not None else None
+    recovering = value.get("recovering_owner")
+    recovering_owner = process_identity.ProcessIdentity.parse(recovering) if recovering is not None else None
     if (phase == "creating" and (owner is None or snapshot is not None)) or (
         phase == "removing" and (hold or owner is not None or snapshot is None)
     ):
@@ -126,6 +131,7 @@ def load(file: pathlib.Path) -> Record:
         phase,
         snapshot,
         discard,
+        recovering_owner,
     )
 
 

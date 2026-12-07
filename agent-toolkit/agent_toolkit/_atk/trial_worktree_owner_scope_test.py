@@ -1,0 +1,168 @@
+import json
+import os
+import pathlib
+import subprocess
+import sys
+from types import SimpleNamespace
+
+import psutil
+import pytest
+
+from agent_toolkit._atk import lane_activity, trial_worktree
+from agent_toolkit._atk.managed_temp import paths, trial_registry
+from agent_toolkit._common import process_identity
+from agent_toolkit._testing.git_repository import leaf_git_commands  # noqa: F401  # pylint: disable=unused-import
+from agent_toolkit._testing.trial_worktree_support import assert_removed as _assert_removed
+from agent_toolkit._testing.trial_worktree_support import claude_bash_body as _claude_bash_body
+from agent_toolkit._testing.trial_worktree_support import one_retry as _one_retry
+from agent_toolkit._testing.trial_worktree_support import repo_fixture as repo_fixture
+from agent_toolkit._testing.trial_worktree_support import scan_processes_fixture as scan_processes_fixture
+from agent_toolkit._testing.trial_worktree_support import target as _target
+from agent_toolkit._testing.trial_worktree_support import wait_gone as _wait_gone
+
+pytestmark = [pytest.mark.windows, pytest.mark.usefixtures("leaf_git_commands")]
+
+
+def _waiting_shell(pid: int, repo: pathlib.Path, *, cwd: pathlib.Path | None = None, argument: str | None = None):
+    """別の会話の`atk agents wait`を待つBashツールのシェル（展開を含み参照先を確定できない本文）。  pyfltr: allow-comment"""
+    command = f"ATK={repo.parent / 'atk'}; timeout 3000 $ATK agents wait > {repo.parent / 'merge3-review.txt'} 2>&1"
+    body = _claude_bash_body(repo.parent.resolve(), f"{command} && printf '%s\\n' {'x' * 1200}")
+    argv = ["/bin/bash", "-c", body, *([argument] if argument is not None else [])]
+    return SimpleNamespace(
+        pid=pid,
+        info={"username": psutil.Process().username()},
+        cwd=lambda: str(cwd if cwd is not None else repo),
+        cmdline=lambda: argv,
+    )
+
+
+def _owned_trial(repo: pathlib.Path) -> trial_registry.Trial:
+    owner = process_identity.ProcessIdentity.of(os.getpid())
+    assert owner is not None
+    return trial_worktree.create(repo, _target(), branch=True, owner=owner)
+
+
+def _saved(trial: trial_registry.Trial) -> dict:
+    return json.loads(trial_registry.record_file(paths.state_root(), trial.id).read_text(encoding="utf-8"))
+
+
+@pytest.mark.skipif(os.name != "posix", reason="観測したBashツールの本文の形をPOSIXのパスで再現する")
+def test_finish_ignores_undetermined_shell_outside_owner_descendants(repo, scan_processes, monkeypatch):
+    trial = _owned_trial(repo)
+    monkeypatch.setattr(lane_activity, "_external_process_paths", scan_processes)
+    monkeypatch.setattr(psutil, "process_iter", lambda _attrs: iter((_waiting_shell(-43, repo),)))
+    monkeypatch.setattr(trial_worktree, "_descends_from", lambda pid, _owner: pid != -43)
+
+    assert trial_worktree.finish(trial.id) == trial_worktree.Result(trial.path, True)
+    _assert_removed(repo, trial)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="観測したBashツールの本文の形をPOSIXのパスで再現する")
+def test_owner_descendant_shell_holds_even_after_removing_phase(repo, scan_processes, monkeypatch):
+    trial = _owned_trial(repo)
+    monkeypatch.setattr(lane_activity, "_external_process_paths", scan_processes)
+
+    def processes(_attrs):
+        # 2回目の未使用確認（phaseがremovingになった後）だけに子孫のシェルが現れる。  # pyfltr: allow-comment
+        return iter((_waiting_shell(-44, repo),) if _saved(trial)["phase"] == "removing" else ())
+
+    monkeypatch.setattr(psutil, "process_iter", processes)
+    monkeypatch.setattr(trial_worktree, "_descends_from", lambda pid, _owner: pid == -44)
+
+    result = trial_worktree.finish(trial.id)
+
+    assert not result.removed
+    assert f"回収を保留した（pid=-44、{lane_activity.Uncertainty.SHELL.value}）" in result.reason
+    assert f"所有者（pid={os.getpid()}）の子孫に限って" in result.reason
+    assert trial.path.is_dir()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="観測したBashツールの本文の形をPOSIXのパスで再現する")
+def test_finish_retry_keeps_owner_scope_after_held_failure(repo, scan_processes, monkeypatch):
+    trial = _owned_trial(repo)
+    monkeypatch.setattr(lane_activity, "_external_process_paths", scan_processes)
+    monkeypatch.setattr(trial_worktree, "_descends_from", lambda pid, _owner: pid == -44)
+    monkeypatch.setattr(psutil, "process_iter", lambda _attrs: iter((_waiting_shell(-44, repo),)))
+
+    assert not trial_worktree.finish(trial.id).removed
+    saved = _saved(trial)
+    assert saved["owner"] is None and saved["recovering_owner"]["pid"] == os.getpid()
+
+    monkeypatch.setattr(psutil, "process_iter", lambda _attrs: iter((_waiting_shell(-43, repo),)))
+    assert trial_worktree.finish(trial.id) == trial_worktree.Result(trial.path, True)
+    _assert_removed(repo, trial)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="観測したBashツールの本文の形をPOSIXのパスで再現する")
+def test_retry_after_owner_exit_holds_any_undetermined_shell(repo, scan_processes, monkeypatch):
+    with subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"]) as child:
+        try:
+            owner = process_identity.ProcessIdentity.of(child.pid)
+            assert owner is not None
+            trial = trial_worktree.create(repo, _target(), branch=True, owner=owner, discard=True)
+        finally:
+            child.terminate()
+    _wait_gone(owner)
+    monkeypatch.setattr(lane_activity, "_external_process_paths", scan_processes)
+    monkeypatch.setattr(psutil, "process_iter", lambda _attrs: iter((_waiting_shell(-43, repo),)))
+    monkeypatch.setattr(trial_worktree, "_descends_from", lambda _pid, _owner: False)
+
+    for result in (trial_worktree.finish(trial.id), _one_retry()):
+        assert not result.removed
+        assert f"回収を保留した（pid=-43、{lane_activity.Uncertainty.SHELL.value}）" in result.reason
+        assert "所有者が記録に無いか終了しているため、全プロセスのシェル本文の判定不能" in result.reason
+    assert trial.path.is_dir()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="観測したBashツールの本文の形をPOSIXのパスで再現する")
+@pytest.mark.parametrize(("reference", "expected"), [("cwd", "使用中: pid=-43"), ("argument", "資源を参照中: pid=-43")])
+def test_unrelated_process_with_determined_trial_reference_still_holds(repo, scan_processes, monkeypatch, reference, expected):
+    trial = _owned_trial(repo)
+    shell = (
+        _waiting_shell(-43, repo, cwd=trial.path)
+        if reference == "cwd"
+        else _waiting_shell(-43, repo, argument=str(trial.path / "tracked.txt"))
+    )
+    monkeypatch.setattr(lane_activity, "_external_process_paths", scan_processes)
+    monkeypatch.setattr(psutil, "process_iter", lambda _attrs: iter((shell,)))
+    monkeypatch.setattr(trial_worktree, "_descends_from", lambda _pid, _owner: False)
+
+    result = trial_worktree.finish(trial.id)
+
+    assert not result.removed and expected in result.reason
+    assert trial.path.is_dir()
+
+
+def test_descends_from_follows_parents_to_the_owner():
+    with subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"]) as child:
+        try:
+            current = process_identity.ProcessIdentity.of(os.getpid())
+            other = process_identity.ProcessIdentity.of(child.pid)
+            assert current is not None and other is not None
+            assert trial_worktree._descends_from(child.pid, current) is True  # pylint: disable=protected-access
+            assert trial_worktree._descends_from(os.getpid(), current) is True  # pylint: disable=protected-access
+            # 親を辿りきれない環境（Windowsで親が先に終わった場合など）では判定不能として保留側に倒す。  # pyfltr: allow-comment
+            assert trial_worktree._descends_from(os.getpid(), other) in {False, None}  # pylint: disable=protected-access
+            if os.name == "posix":
+                assert trial_worktree._descends_from(os.getpid(), other) is False  # pylint: disable=protected-access
+        finally:
+            child.terminate()
+    assert trial_worktree._descends_from(-1, current) is None  # pylint: disable=protected-access
+
+
+@pytest.mark.parametrize(
+    ("kind", "explained"), [(lane_activity.Uncertainty.SHELL, True), (lane_activity.Uncertainty.PATH, False)]
+)
+def test_hold_reason_explains_owner_scope_only_for_shell_uncertainty(monkeypatch, kind, explained):
+    owner = process_identity.ProcessIdentity.of(os.getpid())
+    assert owner is not None
+    monkeypatch.setattr(trial_worktree, "_descends_from", lambda _pid, _owner: True)
+
+    reason = trial_worktree._uncertain_reference(  # pylint: disable=protected-access
+        [(-43, kind)],
+        trial_worktree._InvocationReferences(),
+        owner,  # pylint: disable=protected-access
+    )
+
+    assert reason is not None and kind.value in reason
+    assert ("子孫に限って" in reason) is explained

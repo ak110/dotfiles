@@ -338,7 +338,11 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
             if candidate_path != path and current != reviewed:
                 raise ValueError("合成候補の現在HEADがレビュー対象HEADと一致しない")
             if state["phase"] == "merging" and current != state["old_head"]:
-                raise ValueError("merge解消後の現在HEADをレビューし、--reviewed-headと--restart-reviewで再開する")
+                raise ValueError(
+                    "mergeの競合を解消した現在HEADを--reviewed-headへ渡し、--restart-reviewで再開する。"
+                    "解消が統合先の変更への追随だけなら再レビューしない。レーン自身の変更の意味を変えた時だけ、"
+                    "変えた箇所を再レビューしてから再開する"
+                )
             if not _lane_records.is_ancestor(worktree, base, current):
                 if candidate_path != path:
                     raise ValueError("合成候補が現在の統合先を含まない。候補を準備・レビューして同じ統合を再開する")

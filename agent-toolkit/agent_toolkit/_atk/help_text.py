@@ -409,11 +409,14 @@ HELP["atk lane integrate"]["description"] += (
     "依頼やmanifestの書き方に依らないため、レビューの検証記録の照合など統合の前に必ず通す検査をここへ置く。"
     "argvに--verification-manages-slotがあればコマンド自身が共有枠を取り、無ければCLIが取る。"
     "\n事前の検査: 統合準備の報告の前に、用意したmanifestと承認を求めるHEADで--check-onlyを付けて実行する。"
-    "manifestの形とWI集合、採否のargv、承認HEADとレーンの現在HEADの一致、採用するWIのWI: trailerを統合時と同じ判定で確かめ、"
+    "manifestの形とWI集合、採否のargv（atk wi adopt・rejectの引数を実行時と同じ解析と検証にかける）、"
+    "--reviewed-headとレーンの現在HEADの一致、採用するWIのWI: trailerを統合時と同じ判定で確かめ、"
     "何も書かずに結果をJSONで返す（不合格は統合時と同じ理由で終了2）。稼働中の担当の検査は統合の時点で行う。"
     "承認HEADが統合先の現在HEADを含めば、統合時に実行するリポジトリの検証のargvをproject_verificationで返すので、"
     "承認HEADの作業ツリーで実行して成功を報告へ含める。含まなければ統合先をmergeした候補で再検査する。"
     "検査の後に入力や統合先が変わりうるため、本実行も同じ判定で拒否する。"
+    "統合許可の後にレーンが統合先を取り込み、承認HEADからの差が取り込み（自動のmergeか、統合先の変更への追随だけの競合の解消）"
+    "だけなら、レビューと許可を取り直さずに取り込み後のHEADを--reviewed-headへ渡す。"
 )
 HELP["atk wi add"]["description"] += (
     "\n冷却期限: 通常AWIは--cooldown-untilへタイムゾーン付きISO 8601日時を、--cooldown-reasonへ解除の契機"

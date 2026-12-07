@@ -525,7 +525,7 @@ class TestExampleScopeNotice:
         assert "「原文の保持と取り込み」" in bodies[0]
         assert "原文の対象と例示の関係を判断してください" in bodies[0]
         assert "「発話の理解」では、対象の全体と例示を分けて" in bodies[0]
-        assert "例示以外の候補を探してから範囲を確定してください" in bodies[0]
+        assert "範囲を仮定する前に例示以外の候補を「発話の理解」へ挙げてください" in bodies[0]
         assert "`explore`へ分担する案" not in bodies[0]
         assert "自ら調査へ着手する前に" not in bodies[0]
 
