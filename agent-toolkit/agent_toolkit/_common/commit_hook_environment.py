@@ -126,7 +126,7 @@ def without_unrunnable_session_hooks(environment: Mapping[str, str]) -> dict[str
     if result.get(_CLAUDE_ROOT_ENV) and (result.get(_CLAUDE_UV_ENV) or result.get(_CLAUDE_NATIVE_ENV)):
         return result
     parameters = result.get("GIT_CONFIG_PARAMETERS", "")
-    pattern = r"(?<!\S)" + re.escape(config_parameter(claude_directory(pathlib.Path.home()))) + r"(?!\S)"
+    pattern = r"(?<!\S)" + re.escape(config_parameter(claude_directory(storage_locations.process_home()))) + r"(?!\S)"
     restored = " ".join(re.sub(pattern, "", parameters).split())
     if restored == parameters:
         return result
