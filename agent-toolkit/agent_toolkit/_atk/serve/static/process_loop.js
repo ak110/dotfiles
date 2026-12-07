@@ -74,7 +74,6 @@ function displayStatus(data) {
       `新規 ${amount(values.added)}、交代 ${amount(values.rotations)}`]);
   }
   rows.push(
-    ["WI", `処理可能 ${amount(data.ready)}、回答待ちのUWI ${amount(data.unanswered)}`],
     ["マージ用AWI", data.merge ? `ready ${amount(data.merge.ready)}、保留 ${amount(data.merge.hold)}、処理中 ${amount(data.merge.processing)}` : UNKNOWN],
     ["レーンを増やさない理由", reason ?
       `${reason.text}（${formatDisplayTime(reason.at * 1000)}、${reason.current == null ? UNKNOWN : reason.current ? "現在のレーン構成" : "古い記録"}）` : data.judgment_known ? "記録なし" : UNKNOWN],

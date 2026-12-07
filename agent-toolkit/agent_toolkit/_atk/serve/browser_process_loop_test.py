@@ -78,6 +78,11 @@ def _app(tmp_path: pathlib.Path) -> object:
 
 
 @pytest.mark.cpu_limit(1.0, reason="数百件の発話を実ブラウザーで描画し、上へのスクロールで3世代を読み足す")
+def _summary_value(status: playwright.async_api.Locator, label: str) -> playwright.async_api.Locator:
+    term = status.locator("#process-loop-status-summary dt").get_by_text(label, exact=True)
+    return term.locator("xpath=following-sibling::dd[1]")
+
+
 @pytest.mark.asyncio(loop_scope="session")
 async def test_transcript_opens_at_newest_and_loads_older_pages_upward(
     browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
@@ -329,7 +334,8 @@ async def test_status_updates_at_boundary_without_new_utterances(
         status = page.locator("#process-loop-status")
         await expect(status).to_contain_text("採用 0件、統合済み（観測待ち） 1件、新規 1件、交代 1件")
         await expect(status).to_contain_text("採用 1件、統合済み（観測待ち） 1件、新規 1件、交代 1件")
-        await expect(status).to_contain_text("処理可能 1件、回答待ちのUWI 1件")
+        await expect(_summary_value(status, "処理可能なWI")).to_have_text("1件")
+        await expect(_summary_value(status, "回答待ちのUWI")).to_have_text("1件")
         await expect(status).to_contain_text("ready 0件、保留 1件、処理中 0件")
         await expect(status).to_contain_text("対象が重なる")
         await expect(status).to_contain_text("現在のレーン構成")
@@ -388,7 +394,7 @@ async def test_status_distinguishes_absence_from_unavailable_input(
         await page.goto(f"http://127.0.0.1:{port}/process-loop")
         status = page.locator("#process-loop-status")
         actions = status.locator("#process-loop-status-summary dd").last
-        await expect(status).to_contain_text("処理可能 0件")
+        await expect(_summary_value(status, "処理可能なWI")).to_have_text("0件")
         await expect(status).to_contain_text("記録なし")
         await expect(status).to_contain_text("0本")
         await expect(actions).to_have_text("なし")
@@ -452,6 +458,18 @@ async def test_lane_counts_separate_integration_lanes_and_stack_on_narrow_screen
         assert label_box is not None and value_box is not None and section_box is not None
         assert value_box["x"] + value_box["width"] <= section_box["x"] + section_box["width"] + 0.5
         await status.locator("#process-loop-status-details > summary").click()
+        # pyfltr: allow-comment 内訳を開いても状況欄の高さは変わらず、発話欄が画面の3割以上残る。
+        for height in (800, 640):
+            await page.set_viewport_size({"width": 360, "height": height})
+            opened = await status.evaluate(
+                """element => ({status: element.getBoundingClientRect().height,
+                  app: document.getElementById("process-loop-app").clientHeight / innerHeight})"""
+            )
+            assert opened["app"] >= 0.3, opened
+            assert opened["status"] == section_box["height"], opened
+            if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
+                await page.screenshot(path=pathlib.Path(directory) / f"process-loop-status-open-360x{height}.png")
+        await page.set_viewport_size({"width": 360, "height": 800})
         detail_label = status.locator("#process-loop-status-values dt", has_text="検証枠の待ち")
         detail_value = detail_label.locator("xpath=following-sibling::dd[1]")
         detail_label_box, detail_value_box = await detail_label.bounding_box(), await detail_value.bounding_box()
