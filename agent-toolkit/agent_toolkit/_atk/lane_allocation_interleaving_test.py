@@ -52,8 +52,8 @@ _SCENARIOS = (
     _Scenario("limit", 1, ()),
     _Scenario("same-wi", 2, ()),
     _Scenario("reuse-vs-delete", 2, ("lane",)),
-    _Scenario("handover", 2, ("lane",)),
-    _Scenario("handover-leased", 2, ("lane",), leased=True),
+    _Scenario("handover", 2, ("lane", "commit", "integrated")),
+    _Scenario("handover-leased", 2, ("lane", "commit", "integrated"), leased=True),
     _Scenario("integrate-vs-delete", 2, ("lane", "commit")),
 )
 _CONVERSATIONS = {"A": "conversation-a", "B": "conversation-b", "C": "conversation-c"}
@@ -80,6 +80,8 @@ class _World:
     held: dict[tuple[str, str], str] = dataclasses.field(default_factory=dict)
     creators: dict[str, str] = dataclasses.field(default_factory=dict)
     commits: dict[str, str] = dataclasses.field(default_factory=dict)
+    worktrees: dict[str, pathlib.Path] = dataclasses.field(default_factory=dict)
+    uncommitted: dict[str, pathlib.Path] = dataclasses.field(default_factory=dict)
 
 
 def _instrument(monkeypatch: pytest.MonkeyPatch, world: _World) -> None:
@@ -182,6 +184,8 @@ def _prepare(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, scenario: 
             worktree = pathlib.Path(created["worktree"])
             (worktree / "feature").write_text("成果\n", encoding="utf-8")
             world.head = git_repository.commit_all(worktree, "統合する成果")
+            if "integrated" in scenario.prepared:
+                git_repository.run_git(repo, "merge", "--ff-only", world.head)
     shutil.copytree(work, world.snapshot / "work", symlinks=True)
     if state.exists():
         shutil.copytree(state, world.snapshot / "state", symlinks=True)
@@ -195,6 +199,8 @@ def _restore(world: _World) -> None:
             shutil.copytree(saved, live, symlinks=True)
     world.held.clear()
     world.commits.clear()
+    world.worktrees.clear()
+    world.uncommitted.clear()
 
 
 def _attempt(operation: Callable[[], Any]) -> Any:
@@ -220,17 +226,32 @@ def _actors(world: _World, scenario: _Scenario) -> dict[str, Callable[[], Any]]:
         return run
 
     def delete(name: str) -> Callable[[], Any]:
-        return lambda: _attempt(lambda: lane_cleanup.cleanup(frozenset({_CONVERSATIONS[name]}), lane=_LANE_X))
+        def run() -> Any:
+            found = lane_records.find_records(_LANE_X)
+            if not found:
+                return {"removed": [], "retained": []}
+            return _attempt(lambda: lane_cleanup.cleanup(frozenset({_CONVERSATIONS[name]}), record=found[0]))
+
+        return run
 
     def reuse_and_commit() -> Any:
+        """再利用した作業ツリーで未commitの変更を書き、次の手順でcommitする。消えていれば書かずに終える。  pyfltr: allow-comment"""
         result = create("A", _LANE_X, _X)()
         if not isinstance(result, dict):
             return result
-        modelcheck.step(("lane-branch",), write=True, label="commit")
         worktree = pathlib.Path(result["worktree"])
-        if worktree.is_dir():
-            (worktree / "next").write_text("引き継いだ作業\n", encoding="utf-8")
-            world.commits["A"] = git_repository.commit_all(worktree, "引き継いだ作業")
+        world.worktrees["A"] = worktree
+        modelcheck.step(("lane-branch",), write=True, label="write")
+        if not worktree.is_dir():
+            return result
+        work = worktree / "next"
+        work.write_text("引き継いだ作業\n", encoding="utf-8")
+        world.uncommitted["A"] = work
+        modelcheck.step(("lane-branch",), write=True, label="commit")
+        if not work.is_file():
+            return result
+        world.commits["A"] = git_repository.commit_all(worktree, "引き継いだ作業")
+        world.uncommitted.pop("A")
         return result
 
     def integrate() -> Any:
@@ -300,6 +321,13 @@ def _violations(world: _World, scenario: _Scenario, returns: dict[str, Any]) -> 
     for name, oid in world.commits.items():
         if not _reachable(world.repo, oid):
             found.append(f"性質3: {name}の未統合のcommit {oid[:12]}がどのbranchからも辿れない")
+    for name, worktree in world.worktrees.items():
+        oid = world.commits.get(name)
+        if not worktree.is_dir() and not (oid and lane_records.is_ancestor(world.repo, oid, "main")):
+            found.append(f"性質3: 作成・再利用が成功した{name}の作業ツリーを、成果の統合前に回収した")
+    for name, work in world.uncommitted.items():
+        if not work.is_file():
+            found.append(f"性質3: {name}の未commitの変更を失った")
     if world.head is not None and not _reachable(world.repo, world.head):
         found.append("性質4: レーンの成果のcommitがどのbranchからも辿れない")
     integrated = returns.get("A")

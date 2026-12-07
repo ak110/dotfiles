@@ -1,5 +1,5 @@
 ---
-verified-digest: 7baf66d8bd6214815e9d6772c1b459a63186d0ede1e74e6bcb15665760ea18f2
+verified-digest: 315345f13b2b368e3277647cf01703c80fde66b62c359b7ac93eb544131c0e7e
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
@@ -34,7 +34,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
 ```
 
 - 変数が無い時は全シナリオが`skip`になる。
-  全6シナリオは計36通りで約20秒（2026年12月7日、Linux、1つのプロセス）かかり、シナリオごとに実Gitの作業ツリーを作り直すため、通常の試験のCPU警告ライン（1試験0.5秒）を超える。
+  全6シナリオは計32通りで約13秒（2026年12月7日、Linux、1つのプロセス）かかり、シナリオごとに実Gitの作業ツリーを作り直すため、通常の試験のCPU警告ライン（1試験0.5秒）を超える。
 - 出力はシナリオごとに、順序の数、所要、主体ごとの結果（作成・再利用・拒否・回収・保持・統合の相、未統合のcommitの有無）の分布、違反した性質、性質ごとの最初の反例（主体と手順の列）である。
 - 既知の誤りの版は`AGENT_TOOLKIT_LANE_INTERLEAVINGS_MUTANT=conversation-owner`を足して実行する（下の「検査が働く証拠」）。
 
@@ -46,7 +46,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
   - 排他の取得: 割当ごとの`lane_records.lane_locked`、統合先と配置の`lane_records._keyed_locked`（`target_locked`・`placement_locked`）。
     回収が使う非待機の取得（`blocking=False`）は、保持中なら取得せずに失敗する1手順とする。
   - 登録の1回の一覧（`lane_records.list_resources`）と1回の保存（`lane_records.save`）。
-  - 統合済みの判定（`lane_retirement.prove`）、作業ツリーの除去（`lane_worktree_cleanup.remove_registered_worktree`）、レーンの作業ツリーでの1回のcommit。
+  - 統合済みの判定（`lane_retirement.prove`）、作業ツリーの除去（`lane_worktree_cleanup.remove_registered_worktree`）、レーンの作業ツリーでの1回の書き込み（未commitの変更）と1回のcommit。
 - 前提:
   - 実際のファイルロックは検査の排他の内側で取るため、主体はファイルロックで待たない。
     非待機の取得は、検査の保持表を読んだ後に排他を取るまでの間に他の主体が先に取ると、失敗せずに待つ。
@@ -65,24 +65,26 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
 | --- | --- | --- |
 | 性質1: 同じ統合先で未処置のWIを2つの割当が持たない | 2つの担当が同じWIを実装し、統合で衝突するか片方の成果が無駄になる | `same-wi` |
 | 性質2: 新しい配置の番号は上限以内で、空きがあればどれかの作成は成功する | 上限外の番号のレーンが増え、資源とレビューの枠を超える。空きがあるのに全て拒否すれば処理が止まる | `limit`、`same-wi` |
-| 性質3: 未統合のcommitを持つ枠を回収しない（commitがどのbranchからも辿れなくならない） | 引き継いだ担当の成果が失われる | `reuse-vs-delete` |
+| 性質3: 成果の取込みを確かめていない枠を回収しない。作成・再利用が成功した主体の作業ツリーと未commitの変更が、成果の統合前に消えず、未統合のcommitがどのbranchからも辿れなくならない | 引き継いだ担当の作業場と成果が失われる | `reuse-vs-delete` |
 | 性質4: 統合と回収のどの順序でも、レーンの成果のcommitが統合先かレーンのbranchから辿れ、統合が成功したら統合先が成果を含む | 統合途中の回収で成果が失われる | `integrate-vs-delete` |
 | 性質5: 作った会話が終わっても、使い終えた枠は他の会話の回収で解放される。割当のWIを別の会話が処理中（リースを持つprocessing）なら回収しない | 枠が誰にも回収されずに番号を占め続ける。処理中の作業場が消える | `handover`、`handover-leased` |
 | 停止: どの順序でも、全ての主体が例外も待ち続けもせずに終わる（CLIが終了2で報告する失敗は結果として扱う） | 作成・統合・回収がロック待ちで止まる | 全て |
 
-性質の文面の独立した確認は、この検査を作った担当と別の実行レビュー担当が行う（2026年12月7日の作成時点では未実施。確認後にこの行を結果へ書き換える）。
+性質の文面の独立した確認は、この検査を作った担当と別の実行レビュー担当が行った（2026年12月7日、round 1）。
+結果は「不足あり」で、性質3・4がcommitの到達だけを判定し、作業ツリーと未commitの変更の喪失を見ていなかった。
+性質3へ作業ツリーと未commitの変更を加え、修正前の版で反例が出ることを確かめた（下の「検査が働く証拠」）。
 
 ## シナリオと結果
 
-2026年12月7日の結果。
+2026年12月7日の結果（性質3の追加と、成果の取込みを確かめられない枠を保持する修正の後）。
 全シナリオで違反は無い。
 
 | シナリオ | 主体 | 順序 | 結果の分布 |
 | --- | --- | --- | --- |
 | `limit`（上限1） | A: `lane-<X>`を`--wi X`で作成、B: `lane-<Y>`を`--wi Y`で作成 | 4通り | どちらか一方だけが作成 |
 | `same-wi`（上限2） | A: `lane-<X>`を`--wi X`、B: `lane-<Y>`を`--wi Y --wi X`で作成 | 6通り | どちらか一方だけが作成 |
-| `reuse-vs-delete` | 統合済みの`lane-<X>`（Aが作成）を、Aが同じ割当識別子で再利用してcommitし、Bが回収 | 11通り | 回収の後の作り直しとcommit 1通り、再利用・commit・保持 6通り、再利用・回収 4通り |
-| `handover` | Aが作った統合済みの`lane-<X>`を、BとCが並行して回収 | 6通り | どちらか一方だけが回収 |
+| `reuse-vs-delete` | 開始HEADのままの`lane-<X>`（Aが作成、WIは未処置）を、Aが同じ割当識別子で再利用して未commitの変更を書いてcommitし、Bが回収 | 7通り | 再利用・commit・保持 7通り |
+| `handover` | Aが作り成果を統合先へ取り込んだ`lane-<X>`を、BとCが並行して回収 | 6通り | どちらか一方だけが回収 |
 | `handover-leased` | 同上で、XのリースをAが持つ | 6通り | 両方とも保持 |
 | `integrate-vs-delete` | commitを持つ`lane-<X>`を、Aが統合し、Bが回収 | 3通り | 統合の後の回収 2通り、回収の判定が先で保持 1通り |
 
@@ -95,10 +97,11 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
 - `lane_create._require_unshared_wis`の呼び出しを新しい登録の経路から外す: `same-wi`が性質1に反した（両方が作成）。
 - `lane_create._free_slot`の探索を上限+1まで広げる: `limit`が性質2に反した（`lane-02`へ配置）。
 - `lane_retirement.prove_heads`が統合先に含まれない先端も統合済みとする: `reuse-vs-delete`が性質3、`integrate-vs-delete`が性質4に反した。
+- `lane_retirement.prove`を、開始HEADのままの枠も統合先の祖先として回収できる2026年12月7日の修正前の版へ戻す: `reuse-vs-delete`が性質3に反した（29通り中16通りで、Aが再利用した作業ツリーと未commitの変更をBの回収が消した）。
 
 ## 欠陥と検証の誤りの区別
 
-反例の各行は、主体と、その主体が止まった手順の名前（`lock:`、`try-lock:`、`list`、`save:`、`prove`、`remove-worktree`、`commit`）である。
+反例の各行は、主体と、その主体が止まった手順の名前（`lock:`、`try-lock:`、`list`、`save:`、`prove`、`remove-worktree`、`write`、`commit`）である。
 各行を実際のコードの分岐で起こりうるかを確かめ、起こらない行があれば検査の枠組み（`_instrument`の差し替え、`_restore`の作り直し、前提）の誤りとして直す。
 全て起こりうる場合は、`agent-basics:bugfix/SKILL.md`「バグ対応」に従う。
 性質の判定は`_violations`にあり、性質を変えるのは意図した契約の変更の根拠（試験、設計文書、commitの説明）がある場合だけにする。
