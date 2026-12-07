@@ -23,7 +23,7 @@ from agent_toolkit._common.json_lines import split_lines
 from agent_toolkit._git import remote as _git_remote
 from agent_toolkit._plan import locations as _plan_file
 from agent_toolkit._plan import selection as _selection
-from check_selection_common import _FIX_CONTENT, _FIX_PATHS, _FIX_PRIVATE_NOTES, InputError, Violation
+from check_selection_common import _FIX_CONTENT, _FIX_PATHS, _FIX_PRIVATE_NOTES, InputError, Violation, input_error_from
 from check_selection_lanes import derive_lane_order, derives_lane_order
 
 _FIX_YAML = (
@@ -351,7 +351,7 @@ def repair_compact_lane_bound(
         if outside := _selected_wis(document) - scoped:
             raise ValueError(f"選定原本の対象・系統を照合できない: {', '.join(sorted(outside))}")
     except (OSError, ValueError, subprocess.SubprocessError) as error:
-        raise InputError(str(error), next_action=_FIX_PRIVATE_NOTES) from error
+        raise input_error_from(error, next_action=_FIX_PRIVATE_NOTES) from error
     saved_waits = document.get("公開待ち", {})
     prerequisites = dict(snapshot.readiness.internal_prerequisites)
     dependencies: dict[str, tuple[object, Sequence[str]]] = {}

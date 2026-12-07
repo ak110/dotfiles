@@ -21,6 +21,7 @@ from agent_toolkit._plan import selection as _selection
 from check_selection_common import (
     _FIX_CONTENT,
     InputError,
+    input_error_from,
     load_target_seconds,
 )
 from check_selection_lanes import (
@@ -285,15 +286,13 @@ def main(argv: list[str] | None = None) -> int:
                 names=set(args.wi) if args.wi else None,
                 candidate_file=args.candidate_file,
             )
-        except (InputError, OSError, ValueError, subprocess.SubprocessError, _next_action.ActionableError) as error:
-            _next_action.report(
-                str(error),
-                next_action=(
-                    error.next_action
-                    if before_addition and isinstance(error, InputError)
-                    else "対象と系統に対応する選定原本・worktree・WIキューを復元し、同じ照合を再実行する"
-                ),
-            )
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            restore = "対象と系統に対応する選定原本・worktree・WIキューを復元し、同じ照合を再実行する"
+            if isinstance(error, InputError) and not before_addition:
+                _next_action.report(error.reason, next_action=restore)
+            else:
+                wrapped = input_error_from(error, next_action=restore)
+                _next_action.report(wrapped.reason, next_action=wrapped.next_action)
             return 2
         return 0
     if args.deferral_record:
@@ -453,7 +452,7 @@ def main(argv: list[str] | None = None) -> int:
             except InputError:
                 raise
             except (OSError, ValueError, yaml.YAMLError, subprocess.TimeoutExpired) as error:
-                raise InputError(str(error), next_action=_FIX_CONTENT) from error
+                raise input_error_from(error, next_action=_FIX_CONTENT) from error
             reorder = False
         else:
             selection = load_selection(
@@ -472,8 +471,8 @@ def main(argv: list[str] | None = None) -> int:
                     candidate_count = compact_resumption_count(work_dir, selection, reopened, args.reopen_wi)
                 selection = reopened
             except (OSError, ValueError, subprocess.TimeoutExpired) as error:
-                raise InputError(
-                    str(error), next_action="保存済み選定の元WI名と所属を確認して同じ再開操作を実行する"
+                raise input_error_from(
+                    error, next_action="保存済み選定の元WI名と所属を確認して同じ再開操作を実行する"
                 ) from error
         transfer_source = None
         if args.transfer_wi is not None:
@@ -490,8 +489,8 @@ def main(argv: list[str] | None = None) -> int:
                 if _selection.LANE_ORDER_KEY in selection and args.to_lane in _selection.integrated_lanes(previous):
                     candidate_count = compact_resumption_count(work_dir, previous, selection, [args.transfer_wi])
             except (OSError, UnicodeError, ValueError) as error:
-                raise InputError(
-                    str(error),
+                raise input_error_from(
+                    error,
                     next_action="移管対象・移管先を確かめ、同じ移管操作を再実行する。移管できない種別のWIは元レーンで扱う",
                 ) from error
         if args.mark_integrated is not None:
@@ -566,8 +565,8 @@ def main(argv: list[str] | None = None) -> int:
             except InputError:
                 raise
             except (OSError, ValueError, yaml.YAMLError, subprocess.TimeoutExpired) as error:
-                raise InputError(
-                    str(error), next_action="追加入力の判断・レーン対応・費用を確かめ、同じ統合操作を再実行してください"
+                raise input_error_from(
+                    error, next_action="追加入力の判断・レーン対応・費用を確かめ、同じ統合操作を再実行してください"
                 ) from error
         if args.mark_integrated is not None:
             _mark_integrated(selection, set(args.mark_integrated), processed_wis)
