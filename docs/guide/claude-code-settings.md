@@ -19,7 +19,7 @@ agent-toolkitの実効設定は`atk config list`で一覧表示し、`atk config
 
 - `autoMemoryEnabled`: `false`（自動メモリー機能を無効化）
 - `feedbackDrafts`: `"off"`（`SendFeedback`ツールを除去し、Claudeによるフィードバック下書きの自動作成を無効化）
-- `showClearContextOnPlanAccept`: `true`（plan mode承認時にコンテキストクリアの選択肢を表示）
+- `showClearContextOnPlanAccept`: `false`（plan mode承認時のコンテキストクリアの案内を表示しない）
 - `env.CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR`: `"1"`（Bash呼び出しごとに作業ディレクトリをプロジェクトへ戻す）
 - `env.CLAUDE_CODE_NO_FLICKER`: `"1"`（画面のちらつきを抑制）
 - `env.CLAUDE_CODE_EXPERIMENTAL_CODE_MODE`: `"1"`（対応する新規ターミナル会話でCode Modeを有効化。`claude_code_mode`が`false`なら`"0"`）
@@ -54,12 +54,6 @@ Code Modeを使うかは共有設定`claude_code_mode`（`atk config set claude_
 - 素の`claude`は`~/.claude/settings.json`の`env.CLAUDE_CODE_EXPERIMENTAL_CODE_MODE`に従う。
   同じホストで変えた場合は、変えた時点でこの値も書き換わり、次の起動から反映される。
   別のホストで変えた場合は、このホストで最初にClaude Codeを起動した時に書き換わるため、その次の起動から反映される。
-
-### `/config`コマンド
-
-- `Verbose output`: 有効
-- `Default permission mode`: `Auto mode`
-- `Language`: `Japanese`
 
 ### `/plugin`コマンド
 
