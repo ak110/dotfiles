@@ -9,7 +9,9 @@ import pytest
 
 from agent_toolkit._atk import (
     codex_provider_check,
+    config_local_migration,
     config_repositories,
+    config_repositories_cli,
     config_repository_readers,
     config_settings,
     config_shared_migration,
@@ -340,6 +342,9 @@ def test_local_common_values_move_to_shared_on_next_run(hosts, capsys):
         config_repositories.identifier(str(no_origin))[0]: "no-origin",
     }
     assert config_module.settings_snapshot(hosts.tmp_path)["migration_notices"]
+    config_repositories_cli._print_repositories(shown_b, {}, config_local_migration.notices())
+    printed = capsys.readouterr().out
+    assert "\n  共有設定への移行: " in printed and "共有の値" in printed
     # 移した結果は1回だけ示し、次の実行では繰り返さない。  # pyfltr: allow-comment
     assert _repos(hosts, capsys)[1] == ""
 
@@ -369,15 +374,28 @@ def test_failed_migration_keeps_local_values_and_runs_with_shared_values(hosts, 
     def unreachable(*_args, **_kwargs):
         raise next_action.ActionableError("同期先へ届かない", next_action="接続を確かめる")
 
+    update_shared_settings = config_shared_migration.update_shared_settings
     monkeypatch.setattr(config_shared_migration, "update_shared_settings", unreachable)
     shown, err = _repos(hosts, capsys)
-    assert "共有設定へ移せなかった: 同期先へ届かない" in err and "次の実行で再び移す" in err
+    assert "共有設定へ移せなかった: 同期先へ届かない" in err and "10分後以降のatkの実行で再び移す" in err
     assert hosts.local("b") == stored
     # 持ち越しの間も、共有に登録がある対象は共有の値で動き、共有に無い対象だけ端末の値で動く。  # pyfltr: allow-comment
     assert shown["example.test/team/kept"]["edit"] == "allow"
     assert shown["example.test/team/pending"]["edit"] == "awi"
     assert config_settings.repository_settings(check_paths=False)["example.test/team/kept"]["edit"] == "allow"
     assert config_settings.repository_scopes()["example.test/team/pending"] == "pending"
+
+    # 案内のとおり、間隔の内は再び試さず、間隔を過ぎた実行で移す。  # pyfltr: allow-comment
+    monkeypatch.setattr(config_shared_migration, "update_shared_settings", update_shared_settings)
+    _repos(hosts, capsys)
+    assert hosts.local("b") == stored
+    state_file = config_local_migration._state_path()
+    state = json.loads(state_file.read_text(encoding="utf-8"))
+    state_file.write_text(
+        json.dumps({**state, "failed_at": state["failed_at"] - config_local_migration._RETRY_SECONDS}), encoding="utf-8"
+    )
+    _repos(hosts, capsys)
+    assert json.loads(hosts.local("b")["repositories"])["example.test/team/pending"] == {"process_loop": False}
 
 
 def test_hosts_migrating_the_same_repository_keep_one_value(hosts, capsys):

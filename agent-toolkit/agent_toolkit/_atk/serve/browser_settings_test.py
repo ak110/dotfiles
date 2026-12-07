@@ -904,4 +904,8 @@ async def test_long_repository_name_keeps_edit_permission_visible(
     if width > 768:
         assert metrics["labelTruncated"] and metrics["oneLine"], metrics
         assert metrics["labelTitle"] == repo
+    # 開いた間は、キーボードとタッチでも全体を読めるよう名前を折り返す。  # pyfltr: allow-comment
+    await summary.click()
+    label = summary.locator(".settings-row-label")
+    assert await label.evaluate("label => label.scrollWidth <= label.clientWidth && label.textContent.includes('name-very')")
     await _screenshot(page, f"settings-long-repository-{width}")

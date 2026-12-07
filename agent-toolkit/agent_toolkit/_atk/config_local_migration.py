@@ -19,6 +19,7 @@ from agent_toolkit._common import state_paths
 from agent_toolkit._common.atomic_file import atomic_write
 lazy from agent_toolkit._atk import config_repository_readers, config_shared_migration
 
+# 失敗の原因は数分で解消しないことが多く、実行ごとの同期で遅くしないよう間隔を置く。  pyfltr: allow-comment
 _RETRY_SECONDS = 600
 _NOTICE_SECONDS = 14 * 24 * 3600
 
@@ -106,6 +107,7 @@ def _merge_into_shared(plan: _Plan, shared: dict[str, str], discarded: list[dict
     for key, item in plan.removed.items():
         discarded.append(
             {
+                "kind": "removed",
                 "target": key,
                 "detail": "共有設定で削除済みの登録だったため、この端末の記録"
                 + (f"（path: {item['path']}）" if item.get("path") else "")
@@ -117,7 +119,9 @@ def _merge_into_shared(plan: _Plan, shared: dict[str, str], discarded: list[dict
         if key not in values:
             values[key] = value
         elif values[key] != value:
-            discarded.append({"target": key, "detail": f"この端末の値 {value} を使わず、共有の値 {values[key]} を残した"})
+            discarded.append(
+                {"kind": "key", "target": key, "detail": f"この端末の値 {value} を使わず、共有の値 {values[key]} を残した"}
+            )
     if added:
         values["repositories"] = json.dumps(repositories, ensure_ascii=False, sort_keys=True)
     return values
@@ -130,6 +134,7 @@ def _record_discarded(discarded: list[dict[str, str]], repo_id: str, kept: dict[
         if ours and ours != theirs:
             discarded.append(
                 {
+                    "kind": "repository",
                     "target": repo_id,
                     "detail": f"{'・'.join(unit)}: この端末の値 {json.dumps(ours, ensure_ascii=False)} を使わず、"
                     f"共有の値 {json.dumps(theirs, ensure_ascii=False)} を残した",
@@ -207,7 +212,7 @@ def migrate(*, suppress_repeats: bool = False) -> None:
         if not (suppress_repeats and state.get("failure") == reason):
             outcome.report_warning(
                 f"端末の設定に残る共通の値を共有設定へ移せなかった: {reason}",
-                next_action="端末の値で動作を続け、次の実行で再び移す",
+                next_action=f"端末の値で動作を続け、{_RETRY_SECONDS // 60}分後以降のatkの実行で再び移す",
             )
         _write_state({**state, "failure": reason, "failed_at": time.time()})
         return
@@ -217,5 +222,17 @@ def migrate(*, suppress_repeats: bool = False) -> None:
     for notice in discarded:
         outcome.report_warning(
             f"端末の設定を共有設定へ移した。{notice['target']}: {notice['detail']}",
-            next_action="この端末の値を使う場合は、`atk config`か設定画面で設定し直す",
+            next_action=_notice_action(notice),
         )
+
+
+def _notice_action(notice: dict[str, str]) -> str:
+    target = notice["target"]
+    if notice["kind"] == "key":
+        return f"この端末の値を使う場合は、`atk config set {target} <値>`か設定画面で設定し直す（全端末の共有の値が変わる）"
+    if notice["kind"] == "removed":
+        return f"この登録を再び使う場合は、`atk config repos add {target} --edit <allow|awi|deny>`で登録し直す"
+    return (
+        f"この端末の値を使う場合は、`atk config repos set {target}`へ変える属性（`--edit`など）を付けるか、"
+        "設定画面で設定し直す（全端末の共有の値が変わる）。この記録は14日間`atk config repos list`でも確かめられる"
+    )

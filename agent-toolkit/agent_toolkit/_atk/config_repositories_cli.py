@@ -8,6 +8,7 @@ import sys
 from typing import Any
 
 from agent_toolkit._atk import (
+    config_local_migration,
     config_repositories,
     config_repository_readers,
     config_settings,
@@ -274,7 +275,7 @@ def dispatch(args: argparse.Namespace) -> None:
         if args.json or not is_human_terminal(sys.stdout):
             print(json.dumps(result, ensure_ascii=False, indent=2))
         elif result:
-            _print_repositories(result, config_settings.repository_scopes())
+            _print_repositories(result, config_settings.repository_scopes(), config_local_migration.notices())
         else:
             print("登録済みのリポジトリはない。")
     elif isinstance(result, _ShortNameSaved):
@@ -283,7 +284,7 @@ def dispatch(args: argparse.Namespace) -> None:
         outcome.report_success(f"repository登録を更新した: {result}")
 
 
-def _print_repositories(repositories: dict[str, Any], scopes: dict[str, str]) -> None:
+def _print_repositories(repositories: dict[str, Any], scopes: dict[str, str], notices: list[dict[str, str]]) -> None:
     edit = {"allow": "可", "awi": "AWIのみ", "deny": "不可"}
     for repo, entry in sorted(repositories.items()):
         print(repo)
@@ -305,6 +306,9 @@ def _print_repositories(repositories: dict[str, Any], scopes: dict[str, str]) ->
             print("  GitHub Issue・PRの取込: 有効")
         if (authors := entry.get("github_issue_trusted_authors")) is not None:
             print(f"  Issueの自動投入を許す投稿者: {', '.join(authors) or 'なし'}")
+        for notice in notices:
+            if notice.get("target") == repo:
+                print(f"  共有設定への移行: {notice.get('detail', '')}")
 
 
 def _apply_branch_arguments(args: argparse.Namespace, item: dict[str, Any]) -> None:
