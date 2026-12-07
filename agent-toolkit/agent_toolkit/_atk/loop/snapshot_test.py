@@ -1,0 +1,277 @@
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import pathlib
+import subprocess
+
+import pytest
+
+from agent_toolkit import atk as atk_cli
+from agent_toolkit._atk import lane_records, status_resources
+from agent_toolkit._atk.loop import cli as loop_cli
+from agent_toolkit._atk.loop import snapshot
+from agent_toolkit._common import state_paths
+
+
+def _git(repo: pathlib.Path, *args: str, env: dict[str, str] | None = None) -> None:
+    merged = {
+        **os.environ,
+        "GIT_AUTHOR_NAME": "Test",
+        "GIT_AUTHOR_EMAIL": "test@example.com",
+        "GIT_COMMITTER_NAME": "Test",
+        "GIT_COMMITTER_EMAIL": "test@example.com",
+        **(env or {}),
+    }
+    subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True, env=merged)
+
+
+def _write_wi(path: pathlib.Path, *, frontmatter: str, body: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"---\n{frontmatter.strip()}\n---\n\n{body}\n", encoding="utf-8")
+
+
+def _init_notes(tmp_path: pathlib.Path, now: int) -> pathlib.Path:
+    notes = tmp_path / "private-notes"
+    notes.mkdir()
+    _git(notes, "init", "-b", "main")
+    month = notes / "2026" / "12"
+
+    normal_adopted = month / "20261207-100000-001.md"
+    _write_wi(
+        normal_adopted,
+        frontmatter="target_repo: github.com/ak110/dotfiles\ntype: awi\nstate: inbox",
+        body="# 通常AWI",
+    )
+    _git(notes, "add", ".")
+    _git(
+        notes,
+        "commit",
+        "-m",
+        "chore: add normal",
+        env={"GIT_AUTHOR_DATE": f"@{now - 3600}", "GIT_COMMITTER_DATE": f"@{now - 3600}"},
+    )
+    _write_wi(
+        normal_adopted,
+        frontmatter="target_repo: github.com/ak110/dotfiles\ntype: awi\nstate: adopted",
+        body="# 通常AWI",
+    )
+    _git(notes, "add", ".")
+    _git(
+        notes,
+        "commit",
+        "-m",
+        "chore: process 20261207-100000-001.md (adopted)",
+        env={"GIT_AUTHOR_DATE": f"@{now - 1200}", "GIT_COMMITTER_DATE": f"@{now - 1200}"},
+    )
+
+    merge_adopted = month / "20261207-100100-001.md"
+    _write_wi(
+        merge_adopted,
+        frontmatter="target_repo: github.com/ak110/dotfiles\ntype: awi\nstate: adopted\nmerge_branch: feat/sample",
+        body="# マージ用AWI",
+    )
+    _git(notes, "add", ".")
+    _git(
+        notes,
+        "commit",
+        "-m",
+        "chore: process 20261207-100100-001.md (adopted)",
+        env={"GIT_AUTHOR_DATE": f"@{now - 7200}", "GIT_COMMITTER_DATE": f"@{now - 7200}"},
+    )
+
+    _write_wi(
+        month / "20261207-100200-001.md",
+        frontmatter="target_repo: github.com/ak110/dotfiles\ntype: awi\nstate: inbox",
+        body="# 着手可能通常AWI",
+    )
+    _write_wi(
+        month / "20261207-100300-001.md",
+        frontmatter="target_repo: github.com/ak110/dotfiles\ntype: awi\nstate: inbox\nmerge_branch: feat/pending",
+        body="# 着手可能マージ用AWI",
+    )
+    _write_wi(
+        month / "20261207-100400-001.md",
+        frontmatter="target_repo: github.com/ak110/dotfiles\ntype: awi\nstate: hold\nmerge_branch: feat/held",
+        body="# 保留マージ用AWI",
+    )
+    _write_wi(
+        month / "20261207-100500-001.md",
+        frontmatter=(
+            "target_repo: github.com/ak110/dotfiles\ntype: awi\nstate: inbox\ncooldown_until: '2026-12-10T00:00:00+00:00'"
+        ),
+        body="# 冷却期限付きAWI",
+    )
+    _write_wi(
+        month / "20261207-100600-001.md",
+        frontmatter="target_repo: github.com/ak110/dotfiles\ntype: uwi\nstate: inbox\nquestion_type: pre_approval",
+        body="# 未回答UWI\n\n## 質問\n確認\n\n## 回答\n",
+    )
+    _git(notes, "add", ".")
+    _git(
+        notes,
+        "commit",
+        "-m",
+        "chore: add active items",
+        env={"GIT_AUTHOR_DATE": f"@{now - 600}", "GIT_COMMITTER_DATE": f"@{now - 600}"},
+    )
+    return notes
+
+
+def _setup_supervisor_and_lanes(tmp_path: pathlib.Path, now: int, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
+    state_root = tmp_path / "state"
+    monkeypatch.setattr(state_paths, "state_dir", lambda: state_root)
+    sup_dir = state_root / "process-loop" / "supervisor"
+    sup_dir.mkdir(parents=True)
+    supervisor_id = "sup-session-1"
+    state = {
+        "supervisor_id": supervisor_id,
+        "orchestrator": "orch-session-2",
+        "generation": 2,
+        "last_wake_at": now - 3900,
+        "pending": [
+            {"id": "end-1", "at": now - 1800, "text": "a"},
+            {"id": "msg-2", "at": now - 600, "text": "b"},
+        ],
+        "orchestrators": [
+            {"session_id": "orch-session-1", "started_at": now - 9000, "predecessor": None},
+            {"session_id": "orch-session-2", "started_at": now - 900, "predecessor": "orch-session-1"},
+        ],
+    }
+    (sup_dir / "state.json").write_text(json.dumps(state), encoding="utf-8")
+
+    lanes_dir = lane_records.session_directory(supervisor_id)
+    lanes_dir.mkdir(parents=True)
+    reports_dir = lanes_dir / "reports"
+    reports_dir.mkdir()
+
+    active_record = {
+        "lane": "lane-01",
+        "repo": "/tmp/dotfiles",
+        "branch": "process-wi-lane-01",
+        "base_branch": "develop",
+        "work_items": ["20261207-100200-001.md", "20261207-100300-001.md"],
+        "created_at": now - 5400,
+        "ready": True,
+    }
+    (lanes_dir / "lane-01.json").write_text(json.dumps(active_record), encoding="utf-8")
+    (reports_dir / f"lane-01-{(now - 2400) * 1_000_000_000}-integration_ready.json").write_text("{}", encoding="utf-8")
+    (reports_dir / f"lane-01-{(now - 300) * 1_000_000_000}-integration_ready.json").write_text("{}", encoding="utf-8")
+
+    finalized_record = {
+        "lane": "lane-02",
+        "repo": "/tmp/dotfiles",
+        "branch": "process-wi-lane-02",
+        "base_branch": "develop",
+        "work_items": ["20261207-100000-001.md"],
+        "created_at": now - 7000,
+        "ready": True,
+        "integration": {"phase": "finalized"},
+    }
+    (lanes_dir / "lane-02.json").write_text(json.dumps(finalized_record), encoding="utf-8")
+    return sup_dir
+
+
+def test_collect_and_format_snapshot(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    now = 1_796_640_000
+    notes = _init_notes(tmp_path, now)
+    sup_dir = _setup_supervisor_and_lanes(tmp_path, now, monkeypatch)
+    monkeypatch.setattr(status_resources, "queue_pressure", lambda _now: (2, 3, 950.0))
+    monkeypatch.setattr(status_resources, "load_pressure", lambda: (12.5, 6))
+
+    data = snapshot.collect(sup_dir, notes, now=now)
+
+    assert data["supervisor"]["running"] is False
+    assert data["supervisor"]["generation"] == 2
+    assert data["supervisor"]["last_wake_age_seconds"] == 3900
+    assert data["supervisor"]["pending_count"] == 2
+    assert data["supervisor"]["oldest_pending_age_seconds"] == 1800
+
+    assert data["windows"]["30m"]["adopted_total"] == 1
+    assert data["windows"]["30m"]["adopted_non_merge"] == 1
+    assert data["windows"]["30m"]["rotations"] == 1
+    assert data["windows"]["3h"]["adopted_total"] == 2
+    assert data["windows"]["3h"]["adopted_non_merge"] == 1
+    assert data["windows"]["3h"]["rotations"] == 1
+
+    assert data["queue"]["ready"] == 2
+    assert data["queue"]["merge"] == {"ready": 1, "hold": 1, "processing": 0}
+    assert data["queue"]["hold"] == 1
+    assert data["queue"]["cooldown"] == 1
+    assert data["queue"]["unanswered_uwi"] == 1
+
+    assert len(data["lanes"]) == 1
+    lane = data["lanes"][0]
+    assert lane["lane"] == "lane-01"
+    assert lane["repo"] == "dotfiles"
+    assert lane["wi_count"] == 2
+    assert lane["age_seconds"] == 5400
+    assert lane["latest_report_phase"] == "integration_ready"
+    assert lane["latest_report_age_seconds"] == 300
+    assert lane["integration_ready_count"] == 2
+
+    assert data["resources"]["verification_queue"] == {"capacity": 2, "waiting": 3, "oldest_wait_seconds": 950}
+    assert data["resources"]["cpu_load"] == {"load1": 12.5, "cpus": 6}
+
+    text = snapshot.format_text(data)
+    assert "非マージ採用 1件 / 目標60件" in text
+    assert "未達積残 2件（最古 30分前）" in text
+    assert "統合準備2回" in text
+    assert "load1 12.50 / 6コア" in text
+
+
+def test_collect_fail_open_when_missing(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(status_resources, "queue_pressure", lambda _now: None)
+    monkeypatch.setattr(status_resources, "load_pressure", lambda: None)
+
+    data = snapshot.collect(tmp_path / "missing-sup", tmp_path / "missing-notes", now=1_796_640_000)
+
+    assert data["supervisor"]["running"] is False
+    assert data["supervisor"]["pending_count"] == 0
+    assert data["windows"]["3h"]["adopted_total"] is None
+    assert data["windows"]["3h"]["adopted_non_merge"] is None
+    assert data["queue"] is None
+    assert data["lanes"] == []
+    text = snapshot.format_text(data)
+    assert "キュー: 取得不能" in text
+
+
+def test_cli_parser_and_cmd_snapshot_json(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    parser = atk_cli._build_parser("wi")
+    parsed = parser.parse_args(["wi", "process-loop", "snapshot", "--json"])
+    assert parsed.process_loop_subcommand == "snapshot"
+    assert parsed.json is True
+
+    monkeypatch.setattr(
+        snapshot,
+        "collect",
+        lambda: {
+            "at": 1.0,
+            "target_non_merge_3h": 60,
+            "supervisor": {
+                "running": False,
+                "orchestrator": None,
+                "generation": None,
+                "supervisor_id": None,
+                "last_wake_at": None,
+                "last_wake_age_seconds": None,
+                "pending_count": 0,
+                "oldest_pending_age_seconds": None,
+            },
+            "windows": {
+                "30m": {"adopted_total": 0, "adopted_non_merge": 0, "added": 0, "rotations": 0},
+                "3h": {"adopted_total": 0, "adopted_non_merge": 0, "added": 0, "rotations": 0},
+            },
+            "queue": None,
+            "lanes": [],
+            "resources": {"verification_queue": None, "cpu_load": None},
+        },
+    )
+    assert loop_cli.cmd_snapshot(argparse.Namespace(json=True)) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["target_non_merge_3h"] == 60
