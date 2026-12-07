@@ -85,7 +85,7 @@ Codex CLI 0.157.1の`spawn_agent`公開スキーマは`fork_turns`省略また�
 2026-09-27、Claude Code 2.1.283の公式資料<https://code.claude.com/docs/en/sub-agents>とCodex CLI 0.157.1の`spawn_agent`公開スキーマで、通常起動とforkの履歴入力が異なることを確認した。
 再検証は同じ起動文で通常起動と全履歴forkを行い、委譲先に渡る会話履歴の有無を比較する。
 
-## agent-toolkit/skills/delegate/references/model-settings.md：候補列と設定の確認・変更：2026年12月7日
+## agent-toolkit/skills/delegate/SKILL.md：候補列と設定の確認・変更：2026年12月7日
 
 WI `20261207-162015-001.md`で、`orchestrate`・`execute`を使う役割と起動元のうち、下位の工程のモデルへ下げられるものを点検した。
 変えたのは無く、各対象の判定と根拠は次のとおり。
