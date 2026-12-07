@@ -12,7 +12,7 @@ import typing
 import quart
 
 from agent_toolkit._atk import config, config_settings, git_sync, usage_refresh
-from agent_toolkit._atk.serve import ssh_transport
+from agent_toolkit._atk.serve import remote_reads, ssh_transport
 from agent_toolkit._atk.serve.config import ServeConfig
 from agent_toolkit._atk.serve.remote import SSH_SESSION_OPTIONS
 from agent_toolkit._atk.serve.shell_routes import json_no_store, no_store, render_index, safe_base_path
@@ -40,8 +40,8 @@ def _setting_timeout(operation: str, payload: dict[str, typing.Any] | None) -> i
         if action in ("engine-order", "repo", "reset-reissue") or writes_shared:
             return int(git_sync.LOCK_WAIT_TIMEOUT_SECONDS + git_sync.LOCK_HOLD_TIMEOUT_SECONDS) + 20
     if operation.endswith(" --observe-model-catalog"):
-        return 60
-    return 100 if operation.endswith(" --observe-usage") else 20
+        return remote_reads.OBSERVE_MODEL_CATALOG_SECONDS
+    return remote_reads.OBSERVE_USAGE_SECONDS if operation.endswith(" --observe-usage") else remote_reads.READ_SECONDS
 
 
 class _RemoteNotSent(WebInputError):
@@ -331,7 +331,7 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
 
     async def refresh_remote_catalog(host: str, runner: _ConfigRunner) -> None:
         try:
-            result = await asyncio.to_thread(runner, host, "atk config snapshot --read-only --observe-model-catalog", None)
+            result = await remote_reads.run(app, runner, host, "atk config snapshot --read-only --observe-model-catalog", None)
             if result.returncode == 0:
                 data = json.loads(result.stdout)
                 candidates = data.get("model_candidates") if isinstance(data, dict) else None
@@ -374,9 +374,11 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
         async with locks.setdefault(host, asyncio.Lock()):
             try:
                 if observe_usage:
-                    snapshot, runner = await asyncio.to_thread(_remote_snapshot, host, read_only=True, observe_usage=True)
+                    snapshot, runner = await remote_reads.run(app, _remote_snapshot, host, read_only=True, observe_usage=True)
                 else:
-                    snapshot, runner = await asyncio.to_thread(_remote_snapshot, host, read_only=True)
+                    snapshot, runner = await remote_reads.run(app, _remote_snapshot, host, read_only=True)
+            except remote_reads.Stopped:
+                return
             except _ReadOnlyUnsupported:
                 unsupported.add(host)
                 errors.pop(host, None)
