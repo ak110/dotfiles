@@ -132,12 +132,20 @@ def delegated_launch(session_id: str) -> DelegatedLaunch | None:
 
     登録簿に無いsession（組み込みの委譲機能の子や、登録前の起動）は`None`とする。
     """
+    resolution = _resolve(session_id)
+    return None if resolution is None else _launch_of(resolution)
+
+
+def _resolve(session_id: str) -> session_registry.SessionResolution | None:
     if not re.fullmatch(r"[0-9A-Za-z_-]+", session_id):
         return None
     try:
-        resolution = session_registry.resolve(session_id)
+        return session_registry.resolve(session_id)
     except OSError, ValueError:
         return None
+
+
+def _launch_of(resolution: session_registry.SessionResolution) -> DelegatedLaunch | None:
     info = resolution.resume_info or resolution.handoff_info
     if info is None:
         return None
@@ -237,11 +245,19 @@ def owned_delegations(session_id: str) -> set[str]:
 
 
 def owned_contract_paths(session_id: str) -> set[pathlib.Path]:
-    return {
-        launch.whole_contract
-        for child in owned_delegations(session_id)
-        if (launch := delegated_launch(child)) is not None and launch.whole_contract is not None
-    }
+    """所有する担当のうち、終了していない担当の起動本文が示す全体作業契約を返す。
+
+    終了した担当だけが参照する全体作業契約は、統括がもう更新しないため長さの警告の対象から外す。
+    pyfltr: allow-comment
+    """
+    paths = set()
+    for child in owned_delegations(session_id):
+        resolution = _resolve(child)
+        if resolution is None or resolution.state is not session_registry.Resolution.RUNNING:
+            continue
+        if (launch := _launch_of(resolution)) is not None and launch.whole_contract is not None:
+            paths.add(launch.whole_contract)
+    return paths
 
 
 def notice(session_id: str) -> str | None:
