@@ -7,7 +7,7 @@ import time
 from collections.abc import Mapping
 from typing import Any
 
-from agent_toolkit._common import claude_usage_limit, display_time
+from agent_toolkit._common import claude_usage_limit, display_time, usage_observation
 
 DAY_SECONDS = 86400
 WEEK_SECONDS = 7 * DAY_SECONDS
@@ -98,15 +98,28 @@ def _matching_windows(
     return matched
 
 
+def _claude_kind(window: Mapping[str, Any]) -> dict[str, Any]:
+    kind = window.get("window_id")
+    return {**window, "window_id": claude_usage_limit.REPORT_WINDOWS.get(kind, (kind,))[0]}
+
+
+def _carried(window: dict[str, Any], matched: list[dict[str, Any]]) -> dict[str, Any]:
+    filled = usage_observation.carry_claude_usage(
+        _claude_kind(window), [_claude_kind(item) for item in matched if item is not window]
+    )
+    return {**filled, "window_id": window.get("window_id")}
+
+
 def claude_weekly_window(
     observed: Mapping[str, Any],
     profile: Mapping[str, Any],
 ) -> dict[str, Any] | None:
-    for window in _matching_windows(observed, profile, "claude"):
+    matched = _matching_windows(observed, profile, "claude")
+    for window in matched:
         kind = window.get("window_id")
         if kind in {"weekly_all", "seven_day"}:
             window.setdefault("duration_seconds", WEEK_SECONDS)
-            return window
+            return _carried(window, matched)
     return None
 
 
@@ -114,14 +127,16 @@ def claude_five_hour_window(
     observed: Mapping[str, Any],
     profile: Mapping[str, Any],
 ) -> dict[str, Any] | None:
-    return next(
+    matched = _matching_windows(observed, profile, "claude")
+    window = next(
         (
             window
-            for window in _matching_windows(observed, profile, "claude")
+            for window in matched
             if window.get("window_id") in claude_usage_limit.FIVE_HOUR_WINDOW_IDS and window.get("scope") == "all"
         ),
         None,
     )
+    return None if window is None else _carried(window, matched)
 
 
 def codex_weekly_window(

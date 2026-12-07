@@ -213,29 +213,14 @@ def display_windows(windows: list[dict[str, Any]], history: list[dict[str, Any]]
     visible = []
     for observations in grouped.values():
         ordered = sorted(observations, key=lambda window: window["observed_at"], reverse=True)
-        latest = ordered[0]
-        latest["usage_observed_at"] = latest["observed_at"]
-        if latest["engine"] == "claude" and latest["used_percent"] is None and latest["resets_at"] is not None:
+        latest = {**ordered[0], "usage_observed_at": ordered[0]["observed_at"]}
+        if latest["engine"] == "claude" and latest["used_percent"] is None:
             candidates = [
                 _normalized_window(prior)
                 for prior in history or []
-                if prior["engine"] == "claude"
-                and prior["account"] == latest["account"]
-                and prior["resets_at"] == latest["resets_at"]
-                and prior["used_percent"] is not None
-                and prior["observed_at"] < latest["observed_at"]
+                if prior["engine"] == "claude" and prior["account"] == latest["account"]
             ]
-            older = [
-                prior
-                for prior in (*ordered[1:], *candidates)
-                if prior["window_id"] == latest["window_id"]
-                and prior["scope"] == latest["scope"]
-                and prior["resets_at"] == latest["resets_at"]
-                and prior["used_percent"] is not None
-            ]
-            if older:
-                prior = max(older, key=lambda row: row["observed_at"])
-                latest.update(used_percent=prior["used_percent"], usage_observed_at=prior["observed_at"])
+            latest = usage_observation.carry_claude_usage(latest, (*ordered[1:], *candidates))
         visible.append(latest)
     claude_accounts = {window["account"] for window in visible if window["engine"] == "claude"}
     for account in claude_accounts:

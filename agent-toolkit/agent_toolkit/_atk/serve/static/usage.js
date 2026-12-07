@@ -109,6 +109,20 @@ function settleWindow(window, now) {
   return Number.isFinite(window.resets_at) && window.resets_at <= now ? null : window;
 }
 
+function measuredAt(window) {
+  return window.usage_observed_at ?? window.observed_at ?? -Infinity;
+}
+
+// pyfltr: allow-comment 端末をまたぐ統合では、行は最新の観測を採用し、Claudeの使用率は同じ枠（サーバーが分の境界にそろえたリセット時刻の一致）で最も新しく読み取った値を使う。
+function mergedWindow(windows) {
+  const latest = windows.reduce((kept, window) => (window.observed_at ?? -Infinity) > (kept.observed_at ?? -Infinity) ? window : kept);
+  if (latest.engine !== "claude" || !Number.isFinite(latest.resets_at)) return latest;
+  const readings = windows.filter(window => Number.isFinite(window.used_percent) && window.resets_at === latest.resets_at);
+  if (!readings.length) return latest;
+  const reading = readings.reduce((kept, window) => measuredAt(window) > measuredAt(kept) ? window : kept);
+  return {...latest, used_percent: reading.used_percent, usage_observed_at: measuredAt(reading)};
+}
+
 function quota(window, now, id, prediction, sharedPeriod) {
   const row = element("article", "", "list-row metric-row");
   const title = quotaName(window);
@@ -120,9 +134,9 @@ function quota(window, now, id, prediction, sharedPeriod) {
   row.append(heading);
   const fraction = window.used_percent;
   const measured = Number.isFinite(fraction);
-  if (measured) {
+  if (measured || window.engine === "claude") {
     const reading = element("div", "", "metric-reading");
-    reading.append(element("span", `使用率 ${fraction}%`, "metric-value"));
+    reading.append(element("span", measured ? `使用率 ${fraction}%` : "使用率 不明", "metric-value"));
     row.append(reading);
   }
   windowTrack(row, sharedPeriod ? rowTitle : title, measured ? fraction : null, window.duration_seconds, window.resets_at, now,
@@ -392,11 +406,10 @@ function render(payload, reportFailure = lastReportFailure) {
           const settled = settleWindow(window, now);
           if (!settled) continue;
           const windowKey = JSON.stringify([settled.window_id, settled.scope]);
-          const previous = merged.get(windowKey);
-          if (!previous || (settled.observed_at ?? -Infinity) > (previous.observed_at ?? -Infinity)) merged.set(windowKey, settled);
+          merged.set(windowKey, [...(merged.get(windowKey) ?? []), settled]);
         }
       }
-      const rows = [...merged.values()];
+      const rows = [...merged.values()].map(mergedWindow);
       const groups = new Map();
       const periods = new Map();
       const periodKey = window => JSON.stringify([quotaScope(window), window.duration_seconds]);

@@ -31,7 +31,7 @@ def isolate_usage(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> No
 async def test_claude_report_and_sdk_windows_render_once(
     screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch, crossed_reset: bool
 ) -> None:
-    now = int(time.time())
+    now = int(time.time()) // 60 * 60
     day = 86400
     monkeypatch.setattr(usage_refresh, "refresh", lambda **_kwargs: [])
     usage_settings.record_metadata("claude", {"account": "local-claude", "contract": "max"})
@@ -68,7 +68,7 @@ async def test_claude_report_and_sdk_windows_render_once(
     weekly = rows.filter(has=page.locator(".metric-tick"))
     await expect(weekly).to_have_count(1)
     if crossed_reset:
-        await expect(weekly).not_to_contain_text("使用率")
+        await expect(weekly.locator(".metric-value")).to_have_text("使用率 不明")
         await expect(weekly).not_to_contain_text("見込みは出せません")
         await expect(weekly.get_by_role("progressbar")).to_have_count(0)
     else:
@@ -153,7 +153,8 @@ async def test_missing_usage_still_reports_only_a_current_rejection(screen_harne
     await expect(rows.filter(has=page.locator('h5[id*="%22expired%22"]'))).to_have_count(0)
     for scope, reached in (("rejected", True), ("missing", False)):
         row = rows.filter(has=page.locator(f'h5[id*="%22{scope}%22"]'))
-        await expect(row).not_to_contain_text("使用率")
+        await expect(row.locator(".metric-value")).to_have_text("使用率 不明")
+        await expect(row.get_by_role("progressbar")).to_have_count(0)
         await expect(row.locator("summary")).to_have_count(0)
         await expect(row.get_by_text("次回リセット", exact=True)).to_be_visible()
         await expect(row.get_by_text("上限に到達", exact=True)).to_have_count(int(reached))

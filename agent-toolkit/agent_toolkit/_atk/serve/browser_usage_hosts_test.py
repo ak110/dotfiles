@@ -1,4 +1,5 @@
 import hashlib
+import itertools
 import json
 import os
 import pathlib
@@ -36,7 +37,7 @@ def _key(engine: str, account: str) -> str:
     return hashlib.sha256(f"{engine}:{account}".encode()).hexdigest()
 
 
-def _window(engine: str, window_id: str, percent: float, observed_at: float, **extra: object) -> dict[str, object]:
+def _window(engine: str, window_id: str, percent: float | None, observed_at: float, **extra: object) -> dict[str, object]:
     return {
         "engine": engine,
         "window_id": window_id,
@@ -438,3 +439,98 @@ async def test_account_setting_selects_show_every_option_without_clipping(
         )
         assert clipped == []
         await _shot(page, f"usage-account-selects-{width}-{name[:5]}")
+
+
+@pytest.mark.parametrize("newer", ["local", "remote", "none"])
+async def test_value_less_five_hour_event_does_not_hide_the_usage_of_the_same_window(
+    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch, newer: str
+) -> None:
+    # pyfltr: allow-comment リセット時刻は分の境界にあり、/usageは小数秒、値を持たない通知は整数秒で届く。
+    now = time.time()
+    reset = float(int(now // 60) * 60 + 3600)
+    usage_settings.record_metadata("claude", {"account": "euryale-claude", "contract": "max", "account_key": "mail-a"})
+    with monkeypatch.context() as clock:
+        if newer != "none":
+            clock.setattr(usage_refresh.time, "time", lambda: now - 600)
+            usage_refresh.record_claude_report(
+                {"rate_limits": {"limits": [{"kind": "session", "percent": 46, "resets_at": reset + 0.228}]}}
+            )
+        if newer != "remote":
+            clock.setattr(usage_refresh.time, "time", lambda: now - 300)
+            usage_refresh.record_claude_event({"rateLimitType": "five_hour", "utilization": None, "resetsAt": reset})
+    _serve_local_only(monkeypatch)
+    if newer == "remote":
+        monkeypatch.setattr(usage_routes, "_payg_remote_hosts", lambda: ("stheno",))
+        remote = {
+            "windows": [
+                {
+                    **_window("claude", "session", None, now - 300, duration_seconds=18000, resets_at=reset),
+                    "usage_observed_at": now - 300,
+                }
+            ],
+            "metadata": {"claude": {"contract": "max"}, "codex": {}},
+            "accounts": {"claude": {"key": _key("claude", "mail-a")}, "codex": {"key": None}},
+            "refresh_failures": [],
+        }
+        monkeypatch.setattr(
+            settings_routes, "_remote_snapshot", lambda _host, **_: ({"settings": {}, "usage_display": remote}, None)
+        )
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    await page.set_viewport_size({"width": 1280, "height": 900})
+    await page.goto(screen_harness.base_url + "/usage")
+    section = page.locator("#usage-content .metric-section").filter(has_text="Claude（browser-test")
+    row = section.locator("article.metric-row").filter(has=page.get_by_role("heading", name="5時間"))
+    await expect(row).to_have_count(1)
+    await _shot(page, f"usage-five-hour-{newer}")
+    if newer == "none":
+        await expect(row.locator(".metric-value")).to_have_text("使用率 不明")
+        await expect(row.get_by_role("progressbar")).to_have_count(0)
+    else:
+        await expect(row.locator(".metric-value")).to_have_text("使用率 46%")
+        await expect(row.get_by_role("progressbar")).to_have_attribute("value", "46")
+
+
+def _host_readings() -> list[tuple[str, ...]]:
+    # pyfltr: allow-comment 端末へ割り当てる5時間枠の読み取り。
+    # pyfltr: allow-comment carriedは値なしの通知へ古い値を補った行で、observed_atが最も新しい。
+    pairs = [("carried", "fresh"), ("fresh", "carried")]
+    return pairs + list(itertools.permutations(("value-less", "stale", "fresh")))
+
+
+@pytest.mark.parametrize("readings", _host_readings(), ids="-".join)
+async def test_host_merge_shows_the_most_recently_read_usage_of_the_same_window(
+    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch, readings: tuple[str, ...]
+) -> None:
+    now = time.time()
+    reset = float(int(now // 60) * 60 + 3600)
+    _observe_local(now)
+    _serve_local_only(monkeypatch)
+    rows = {
+        "carried": {"used_percent": 40, "observed_at": now - 60, "usage_observed_at": now - 600},
+        "value-less": {"used_percent": None, "observed_at": now - 60, "usage_observed_at": now - 60},
+        "stale": {"used_percent": 40, "observed_at": now - 600, "usage_observed_at": now - 600},
+        "fresh": {"used_percent": 46, "observed_at": now - 300, "usage_observed_at": now - 300},
+    }
+    hosts = tuple(f"host-{index}" for index in range(len(readings)))
+    monkeypatch.setattr(usage_routes, "_payg_remote_hosts", lambda: hosts)
+
+    def remote_snapshot(host: str, **_kwargs):
+        reading = rows[readings[hosts.index(host)]]
+        window = {**_window("claude", "session", None, now, duration_seconds=18000, resets_at=reset), **reading}
+        display = {
+            "windows": [window],
+            "metadata": {"claude": {"contract": "max"}, "codex": {}},
+            "accounts": {"claude": {"key": _key("claude", "mail-a")}, "codex": {"key": None}},
+            "refresh_failures": [],
+        }
+        return {"settings": {}, "usage_display": display}, None
+
+    monkeypatch.setattr(settings_routes, "_remote_snapshot", remote_snapshot)
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    await page.goto(screen_harness.base_url + "/usage")
+    section = page.locator("#usage-content .metric-section").filter(has_text="Claude（browser-test・host-0")
+    row = section.locator("article.metric-row").filter(has=page.get_by_role("heading", name="5時間"))
+    await expect(section).to_contain_text("・".join(hosts))
+    await expect(row.locator(".metric-value")).to_have_text("使用率 46%")
