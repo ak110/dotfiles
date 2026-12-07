@@ -13,7 +13,9 @@ import pytest
 
 from agent_toolkit._agents_server import cli_turn, launch_requests, launch_requests_materials, mcp_tools
 from agent_toolkit._atk import config as _atk_config
+from agent_toolkit._atk import lane_records
 from agent_toolkit._atk import managed_temp as _managed_temp
+from agent_toolkit._common import delegated_session
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.agents_server_support import (
@@ -532,3 +534,33 @@ def test_wi_draft_review_document_lists_declared_stages() -> None:
     assert caller_input is not None and output is not None
     assert set(re.findall(r"`([^`]+)`", caller_input[1])) == declared
     assert set(output[1].split(" | ")) == declared
+
+
+@pytest.mark.parametrize(("kind", "marked"), [("CI修正担当", True), ("レビュー修正担当", False)])
+@pytest.mark.asyncio
+async def test_ci_fix_start_marks_lane_and_delivers_slot_priority(
+    kind: str, marked: bool, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """CI修正担当の起動だけが、起動本文から優先の印を導き、作業場のレーンへ統合時検証の印を置く。  pyfltr: allow-comment"""
+    worktree = tmp_path / "lane"
+    worktree.mkdir()
+    record = lane_records.record_directory("/repo/.git", "develop") / "lane-20261208-000000-001.json"
+    record.parent.mkdir(parents=True, exist_ok=True)
+    record.write_text(json.dumps({"lane": "lane-20261208-000000-001", "worktree": str(worktree)}), encoding="utf-8")
+    task = launch_requests.resolve_task_document_path("exec")
+    params = {
+        name: value for name, value in _observed_input_params(task.name, tmp_path).items() if name not in _LANE_OWNER_INPUTS
+    }
+    params["担当種別"] = kind
+    if kind == "レビュー修正担当":
+        table = tmp_path / "review.exec-review.tsv"
+        table.write_text("", encoding="utf-8")
+        params["レビュー指摘管理表"] = str(table)
+    manager = TaskManager(start=AsyncMock(return_value={"session_id": "fix", "status": "running", "label": "exec"}))
+    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+
+    await mcp_tools.start(str(worktree), subagent_md_path=str(task), extra_params=params)
+
+    prompt = manager.start.await_args.args[1]
+    assert (delegated_session.SLOT_PRIORITY_ENV in delegated_session.launch_environment(prompt)) is marked
+    assert lane_records.ci_fix_marker(record).exists() is marked

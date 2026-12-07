@@ -1,6 +1,9 @@
 import pathlib
+import threading
+import time
 
 import pytest
+from pyfltr.command import execution_slot
 
 from agent_toolkit._common import short_pytest
 
@@ -121,6 +124,7 @@ def test_hold_uses_one_dedicated_slot_and_restores_the_slot_count(monkeypatch: p
         "should_abort": None,
         "on_wait": None,
         "on_wait_interval": None,
+        "priority": False,
         "slots": "1",
     }
 
@@ -130,3 +134,43 @@ def test_launch_mark_is_read_once_and_not_inherited(monkeypatch: pytest.MonkeyPa
     assert short_pytest.take_launch_mark()
     assert short_pytest.LAUNCH_ENV not in short_pytest.os.environ
     assert not short_pytest.take_launch_mark()
+
+
+def test_priority_request_takes_the_filled_short_slot_before_an_earlier_normal_waiter(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """専用の枠を埋めて通常の要求を待たせた後の優先の要求が先に枠を取り、保持者は中断されない。  pyfltr: allow-comment"""
+    monkeypatch.setattr(short_pytest, "lock_dir", lambda: tmp_path / "locks")
+    order: list[str] = []
+    release = threading.Event()
+    holding = threading.Event()
+
+    def holder() -> None:
+        with short_pytest.hold(label="holder"):
+            holding.set()
+            release.wait(10)
+            order.append("holder-done")
+
+    def waiter(name: str, priority: bool) -> None:
+        with short_pytest.hold(label=name, priority=priority):
+            order.append(name)
+
+    threads = [threading.Thread(target=holder)]
+    threads[0].start()
+    assert holding.wait(10)
+    for name, priority in (("normal", False), ("ci-fix", True)):
+        thread = threading.Thread(target=waiter, args=(name, priority))
+        thread.start()
+        threads.append(thread)
+        _wait_for_waiters(tmp_path / "locks", len(threads) - 1)
+    release.set()
+    for thread in threads:
+        thread.join(10)
+    assert order == ["holder-done", "ci-fix", "normal"]
+
+
+def _wait_for_waiters(directory: pathlib.Path, count: int) -> None:
+    deadline = time.monotonic() + 10
+    while execution_slot.waiter_count(directory) < count:
+        assert time.monotonic() < deadline
+        time.sleep(0.01)

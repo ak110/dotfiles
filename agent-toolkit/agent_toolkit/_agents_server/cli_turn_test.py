@@ -136,7 +136,7 @@ async def test_close_reclaims_descendants_when_kill_wait_stalls(
     )
     monkeypatch.setattr(manager_type, "system_prompt", staticmethod(lambda _kind: "停止試験"))
     monkeypatch.setattr(cli_turn, "_STOP_TIMEOUT", 0.05)
-    monkeypatch.setattr(cli_turn, "_child_env", lambda _owner: dict(os.environ))
+    monkeypatch.setattr(cli_turn, "_child_env", lambda _owner, _prompt: dict(os.environ))
     targets: list[psutil.Process] = []
     async with manager_type(condition=asyncio.Condition(), log_directory=tmp_path / "logs") as manager:
         try:
@@ -185,7 +185,7 @@ async def test_close_reclaims_descendant_started_after_first_listing(
     command = late_descendant.cli_command(tmp_path, str(runtime))
     monkeypatch.setattr(opencode.OpenCodeManager, "build_command", staticmethod(lambda *_args: command))
     monkeypatch.setattr(opencode.OpenCodeManager, "system_prompt", staticmethod(lambda _kind: "停止試験"))
-    monkeypatch.setattr(cli_turn, "_child_env", lambda _owner: dict(os.environ))
+    monkeypatch.setattr(cli_turn, "_child_env", lambda _owner, _prompt: dict(os.environ))
     async with opencode.OpenCodeManager(condition=asyncio.Condition(), log_directory=tmp_path / "logs") as manager:
         await manager.start("停止試験", str(tmp_path), "test-model", "low")
         await asyncio.to_thread(late_descendant.wait_spawner, tmp_path)

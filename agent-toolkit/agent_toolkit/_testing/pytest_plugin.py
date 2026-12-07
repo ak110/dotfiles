@@ -39,6 +39,7 @@ from agent_toolkit._atk import orchestrator as _orchestrator
 from agent_toolkit._atk.managed_temp import sweep
 from agent_toolkit._common import (
     codex_models,
+    delegated_session,
     payg_budget,
     plugin_environment,
     process_scan,
@@ -560,7 +561,12 @@ def pytest_configure(config: pytest.Config) -> None:
     if not config.option.collectonly:
         hold = short_pytest.hold if short_pytest.uses_short_slot(config.stash.get(_SHORT_RUN, False)) else execution_slot.hold
         stack.enter_context(
-            hold(label="pytest", on_wait=_notify_slot_wait, should_abort=resource_diagnostics.slot_wait_probe())
+            hold(
+                label="pytest",
+                on_wait=_notify_slot_wait,
+                should_abort=resource_diagnostics.slot_wait_probe(),
+                priority=delegated_session.slot_priority(os.environ),
+            )
         )
     previous_children = set(process_tree.collect_descendants(os.getpid()))
     resource_environment = {

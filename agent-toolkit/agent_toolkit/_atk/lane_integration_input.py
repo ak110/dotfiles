@@ -18,7 +18,7 @@ from agent_toolkit._atk import lane_plan_save, outcome, run_command
 from agent_toolkit._atk import lane_records as _lane_records
 from agent_toolkit._atk.wi import layout as _wi_entry_layout
 from agent_toolkit._atk.wi.constants import WI_STATE_HOLD, WI_STATE_INBOX, WI_STATES
-from agent_toolkit._common import atomic_file, wi_layout
+from agent_toolkit._common import atomic_file, delegated_session, wi_layout
 from agent_toolkit._common import private_notes as _private_notes
 from agent_toolkit._plan import structure as _plan_structure
 lazy from agent_toolkit._atk.wi import cli as _wi_cli
@@ -542,6 +542,8 @@ def integration_command(
         return
     is_verification = key.startswith("verification-")
     require_slot = is_verification if shared_slot is None else shared_slot
+    if is_verification and _lane_records.ci_fix_marker(pathlib.Path(record["record_path"])).exists():
+        environment = {**(environment or {}), delegated_session.SLOT_PRIORITY_ENV: "1"}
     observed, code, failure = run_command.execute(
         atk_script(*plan_args) if plan_args is not None else argv,
         cwd,

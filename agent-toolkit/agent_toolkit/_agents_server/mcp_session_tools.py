@@ -37,6 +37,7 @@ from agent_toolkit._agents_server.tool_descriptions import (
     StartMode,
     parameter_description,
 )
+from agent_toolkit._atk import lane_records
 from agent_toolkit._common import (
     agents_server_tools,
     delivery_class,
@@ -261,6 +262,8 @@ def register_session_tools(
                     explicit_role_model=model_type is not None,
                     startup_inputs={**params, **({"引き継ぎ記録先": f"{handoff_path}（新規）"} if handoff_path else {})},
                 )
+                if document.name == "exec.subagent.md" and params.get("担当種別") == "CI修正担当":
+                    await run_file_operation(lane_records.mark_ci_fix, pathlib.Path(cwd))
                 if warnings:
                     response.setdefault("warnings", []).extend(warnings)
                 if (requested_head := (extra_params or {}).get("対象HEAD", "").strip()) and requested_head != params.get(

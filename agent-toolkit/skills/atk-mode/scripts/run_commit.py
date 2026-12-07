@@ -17,7 +17,7 @@ from collections.abc import Generator
 
 import psutil
 import yaml
-from agent_toolkit._common import commit_hook_environment, git_invocation, next_action, process_tree
+from agent_toolkit._common import commit_hook_environment, delegated_session, git_invocation, next_action, process_tree
 from agent_toolkit._git import command as git_command
 from pyfltr.command import execution_slot
 
@@ -244,7 +244,11 @@ def main(argv: list[str] | None = None) -> int:
         slot = (
             contextlib.nullcontext()
             if skip_outer_slot
-            else execution_slot.hold(label="git commit", should_abort=lambda: time.monotonic() >= deadline)
+            else execution_slot.hold(
+                label="git commit",
+                should_abort=lambda: time.monotonic() >= deadline,
+                priority=delegated_session.slot_priority(os.environ),
+            )
         )
         with (
             slot,
