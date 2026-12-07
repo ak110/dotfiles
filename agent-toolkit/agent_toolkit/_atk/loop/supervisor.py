@@ -478,8 +478,10 @@ class Supervisor(Inbox):
         lines += audits
         delivery = self.ops.send(st.orchestrator, f"[スーパーバイザーから {clock(now)}]\n" + "\n".join(lines))
         if delivery == UNRESUMABLE:
+            print("オーケストレーターへ送信で再開できなかった。後任を起動する", flush=True)
             return self._begin_handoff(now, distribution, "オーケストレーターが止まった（送信で再開できない）", failure=True)
         if delivery in UNDELIVERABLE:
+            print(f"オーケストレーターへ伝言を届けられなかった（{delivery}）。後任を起動する", flush=True)
             return self._begin_handoff(now, distribution, f"オーケストレーターへ伝言を届けられない（{delivery}）", failure=True)
         if delivery == SEND_FAILED:
             if st.send_failed_since is None:

@@ -54,7 +54,6 @@ class FakeOps:
         """照会では不明だが、管理サービスの手元の記録から送信で再開できる会話。  pyfltr: allow-comment"""
         self.contracts: list[str] = []
         """起動のたびに、起動する会話へ渡した作業契約の本文。  pyfltr: allow-comment"""
-        """保持期限で手放したが、送信で再開できる会話。  pyfltr: allow-comment"""
         self.turn_started: dict[str, str] = {}
 
     def _crash(self, point: str) -> None:
