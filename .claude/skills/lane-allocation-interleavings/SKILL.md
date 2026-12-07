@@ -1,5 +1,5 @@
 ---
-verified-digest: ad770647374d7eb52c8d10fe1f0405e8f1f68dd23d2900482ad72674e58486b7
+verified-digest: 0d1b43ffbcb0306f93345ddc966d7f7114de667651eac247210d807494ab52c5
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
@@ -35,6 +35,9 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
 
 - 変数が無い時は全シナリオが`skip`になる。
   全7シナリオは計39通りで約12秒（2026年12月7日、Linux、1つのプロセス）かかり、シナリオごとに実Gitの作業ツリーを作り直すため、通常の試験のCPU警告ライン（1試験0.5秒）を超える。
+- 環境変数で実行される重いシナリオは、試験ファイルの指定（`agent-toolkit/agent_toolkit/_testing/exhaustive_marks.py`）で試験全体の打ち切りを外し、CPU上限を列挙の量に見合う値へ上げる。
+  ホストの負荷で所要が延びても、上のコマンドとプロジェクトの既定の起動（`uv run --frozen pytest -n0 <試験ファイル>`に環境変数を付ける形）のどちらでも打ち切りで落ちない。
+  ハングは手順ごとの上限（`step_timeout`、60秒）で検出する。
 - 出力はシナリオごとに、順序の数、所要、主体ごとの結果（作成・再利用・拒否・回収・保持・統合の相、未統合のcommitの有無）の分布、違反した性質、性質ごとの最初の反例（主体と手順の列）である。
 - 既知の誤りの版は`AGENT_TOOLKIT_LANE_INTERLEAVINGS_MUTANT=conversation-owner`を足して実行する（下の「検査が働く証拠」）。
 
