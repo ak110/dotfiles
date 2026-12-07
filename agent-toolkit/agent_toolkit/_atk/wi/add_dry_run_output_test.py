@@ -135,6 +135,8 @@ def test_edit_single_draft_saves_whole_stdout(
     body, saved = _split_saved(out)
     assert saved.read_bytes() == body.encode("utf-8")
     assert "情報: 先送りの候補 3行目: 対象は実装時に決める。" in body
+    assert "警告:" not in err
+    assert body.count("成功: 編集前の検証が成立した（--dry-runのため保存していない）: draft.md\n") == 1
     assert path.read_bytes() == original
 
 
