@@ -364,27 +364,23 @@ def dispatch(
         "check-alerts": lambda: _process_loop_alerts.cmd_check_alerts(args, private_notes, now),
     }
     local_save = (
-        (
-            sub
-            in {
-                "add",
-                "hold",
-                "unhold",
-                "return-to-inbox",
-                "adopt",
-                "reject",
-                "rm",
-                "record-observation",
-                "effect-check",
-                "set-dependencies",
-                "set-priority",
-            }
-            or sub in {"edit", "answer"}
-            and bool(getattr(args, "filenames", None) or getattr(args, "filename", None))
-        )
-        and not getattr(args, "dry_run", False)
-        and getattr(args, "expect_revision", None) is None
-    )
+        sub
+        in {
+            "add",
+            "hold",
+            "unhold",
+            "return-to-inbox",
+            "adopt",
+            "reject",
+            "rm",
+            "record-observation",
+            "effect-check",
+            "set-dependencies",
+            "set-priority",
+        }
+        or sub in {"edit", "answer"}
+        and bool(getattr(args, "filenames", None) or getattr(args, "filename", None))
+    ) and not getattr(args, "dry_run", False)
     _atk_git_sync.reset_sync_attempt()
     try:
         with _wi_sync.local_save(local_save):
