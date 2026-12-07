@@ -719,7 +719,7 @@ async def test_start_marks_exhaustion_by_quota_only(monkeypatch, tmp_path, codex
     def claude_unavailable(_model_type):
         raise backends.StartCandidateUnavailable(claude_reason, scope="launch_engine")
 
-    monkeypatch.setattr(server_manager_start, "_check_claude_quota", claude_unavailable)
+    monkeypatch.setattr(server_manager_start, "check_claude_quota", claude_unavailable)
     async with server_manager.AgentsServerManager() as manager:
         _install_backend(manager, "claude", FakeBackend(manager.sessions, "claude"))
         _install_backend(manager, "codex", FakeBackend(manager.sessions, "codex"))

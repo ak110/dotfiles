@@ -6,9 +6,10 @@ import re
 import sys
 import uuid
 
+import claude_eval_launch
 import pytest
-
-from agent_toolkit._atk import claude_eval_launch, run_skill_batch
+from agent_toolkit._agents_server import direct_launch_quota
+from agent_toolkit._atk import run_skill_batch
 from agent_toolkit._common import session_review
 
 pytestmark = [
@@ -17,7 +18,7 @@ pytestmark = [
 ]
 
 _SYNTHETIC_SECRET = "sk-ant-synthetic-" + uuid.uuid4().hex
-_AGENT_TOOLKIT_ROOT = pathlib.Path(__file__).resolve().parents[2]
+_AGENT_TOOLKIT_ROOT = pathlib.Path(__file__).resolve().parents[3]
 _FAKE_CLAUDE = """
 import json, os, pathlib, re, sys
 from agent_toolkit._common import host_homes, session_review
@@ -51,6 +52,11 @@ def _normal(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.
     monkeypatch.setenv("AGENT_TOOLKIT_DELEGATED_SESSION", "1")
     monkeypatch.setenv("ANTHROPIC_API_KEY", _SYNTHETIC_SECRET)
     return home
+
+
+@pytest.fixture(autouse=True)
+def _quota_open(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(direct_launch_quota, "blocked_reason", lambda engine, model_type="delegate": None)
 
 
 @pytest.fixture(name="area")
@@ -241,3 +247,38 @@ def test_inline_settings_value_is_not_recorded(normal: pathlib.Path, area: pathl
     assert records[0]["argv"][-1] == records[1]["argv"][-1] == "<--settingsのインラインJSON。値は記録しない>"
     assert records[1]["returncode"] == 0
     assert secret not in capsys.readouterr().err
+
+
+def test_launch_installs_write_guard_for_the_work_directory(normal: pathlib.Path, area: pathlib.Path) -> None:
+    del normal
+    assert _launch(area, session_id="guard") == 0
+
+    settings = json.loads((_launched_home(area) / ".claude" / "settings.json").read_text(encoding="utf-8"))
+    [entry] = settings["hooks"]["PreToolUse"]
+    assert set(entry["matcher"].split("|")) == {"Edit", "Write", "MultiEdit", "NotebookEdit", "Bash"}
+    command = entry["hooks"][0]["command"]
+    assert "agent_toolkit._common.subject_write_guard" in command
+    assert f"--root {(area / 'work').resolve()}" in command
+
+
+@pytest.mark.parametrize("extra", [("--bare",), ("--settings", json.dumps({"disableAllHooks": True}))])
+def test_launch_disabling_hooks_is_refused(normal: pathlib.Path, area: pathlib.Path, extra: tuple[str, ...]) -> None:
+    del normal
+    assert _launch(area, session_id="x", extra=extra) == claude_eval_launch.EXIT_REFUSED
+    [record] = _evidence(area)
+    assert any("hook" in problem for problem in record["problems"])
+    assert not (area / "work" / "child-env.json").exists()
+
+
+def test_quota_guard_refuses_launch(normal: pathlib.Path, area: pathlib.Path, monkeypatch, capsys) -> None:
+    del normal
+    monkeypatch.setattr(
+        direct_launch_quota,
+        "blocked_reason",
+        lambda engine, model_type="delegate": "Claude週次枠の保護により（合成）\n次の操作: 待つ",
+    )
+    assert _launch(area, session_id="x") == claude_eval_launch.EXIT_REFUSED
+    assert not (area / "work" / "child-env.json").exists()
+    assert _evidence(area)[-1]["decision"] == "refused"
+    err = capsys.readouterr().err
+    assert "利用枠の保護" in err and "次の操作:" in err

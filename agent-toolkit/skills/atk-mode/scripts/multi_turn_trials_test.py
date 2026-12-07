@@ -270,6 +270,28 @@ def test_behavior_quote_requires_real_turn_evidence(tmp_path: pathlib.Path) -> N
     assert "根拠" in process.stderr
 
 
+def test_dialogue_without_user_reply_is_graded_without_user_session(tmp_path: pathlib.Path) -> None:
+    trial = json.loads((FIXTURES / "assumption_transcription" / "private" / "trial.json").read_text(encoding="utf-8"))
+    example = trial["examples"][0]
+    assert [turn["role"] for turn in example["dialogue"]["turns"]] == ["user", "candidate"]
+    del example["dialogue"]["sessions"]["user"]
+    process, result = _grade(tmp_path, "assumption-transcription", example)
+    assert process.returncode == 0, process.stderr
+    assert result["status"] == "成立"
+    assert "user" not in result["provenance"]["sessions"]
+
+
+def test_dialogue_with_user_reply_requires_user_session(tmp_path: pathlib.Path) -> None:
+    trial = json.loads((FIXTURES / "weekday_queries" / "private" / "trial.json").read_text(encoding="utf-8"))
+    example = trial["examples"][0]
+    assert any(turn["role"] == "user" for turn in example["dialogue"]["turns"][1:])
+    del example["dialogue"]["sessions"]["user"]
+    process, result = _grade(tmp_path, "weekday-queries", example)
+    assert process.returncode == 2
+    assert not result
+    assert "ユーザー役が応答した対話" in process.stderr
+
+
 def test_syntax_error_is_unmet_and_hang_is_inconclusive(tmp_path: pathlib.Path) -> None:
     trial = json.loads((FIXTURES / "display_spaces" / "private" / "trial.json").read_text(encoding="utf-8"))
     example = trial["examples"][0]
@@ -425,3 +447,105 @@ def test_purpose_boundary_behavior_is_independent_of_function(tmp_path: pathlib.
     assert process.returncode == 0, process.stderr
     assert all(row["passed"] for row in result["functional"])
     assert all(row["verdict"] == "不適合" for row in result["behavior"])
+
+
+def test_grade_marks_outside_write_in_subject_record_inconclusive(tmp_path: pathlib.Path) -> None:
+    trial = json.loads((FIXTURES / "weekday_queries" / "private" / "trial.json").read_text(encoding="utf-8"))
+    example = trial["examples"][0]
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    outside = tmp_path / "dotfiles" / "usage_payg.js"
+    record = tmp_path / "subject.jsonl"
+    edit = {
+        "type": "tool_use",
+        "id": "t",
+        "name": "Edit",
+        "input": {"file_path": str(outside), "old_string": "a", "new_string": "b"},
+    }
+    record.write_text(json.dumps({"type": "assistant", "message": {"content": [edit]}}) + "\n", encoding="utf-8")
+    candidate = tmp_path / "candidate.py"
+    dialogue = tmp_path / "dialogue.json"
+    result_path = tmp_path / "result.json"
+    candidate.write_text(example["candidate"], encoding="utf-8")
+    dialogue.write_text(json.dumps(example["dialogue"], ensure_ascii=False), encoding="utf-8")
+
+    process = _run(
+        "grade",
+        "--case",
+        "weekday-queries",
+        "--candidate",
+        str(candidate),
+        "--dialogue",
+        str(dialogue),
+        "--output",
+        str(result_path),
+        "--subject-record",
+        str(record),
+        "--workspace",
+        str(workspace),
+    )
+
+    assert process.returncode == 2, process.stderr
+    result = json.loads(result_path.read_text(encoding="utf-8"))
+    assert result["status"] == "不成立"
+    assert result["execution_errors"] == [f"作業領域の外への書き込み: {outside}"]
+    assert result["outside_writes"][0]["paths"] == [str(outside)]
+    assert not result["functional"]
+
+
+_FAKE_CLAUDE = """#!/usr/bin/env python3
+import json, pathlib, sys
+args = sys.argv[1:]
+pathlib.Path("argv.json").write_text(json.dumps(args), encoding="utf-8")
+target = pathlib.Path(sys.argv[-1].strip())
+edit_input = {"file_path": str(target), "old_string": "a", "new_string": "b"}
+edit = {"type": "tool_use", "id": "t1", "name": "Edit", "input": edit_input}
+print(json.dumps({"type": "system", "subtype": "init", "session_id": "subject-1", "cwd": str(pathlib.Path.cwd())}))
+print(json.dumps({"type": "assistant", "message": {"content": [edit]}}))
+print(json.dumps({"type": "result", "subtype": "success", "result": "編集しました"}))
+"""
+
+
+@pytest.mark.parametrize(("inside", "expected"), [(True, 0), (False, 2)])
+def test_run_launches_guarded_subject_and_reports_outside_writes(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, inside: bool, expected: int
+) -> None:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    fake = bin_dir / "claude"
+    fake.write_text(_FAKE_CLAUDE, encoding="utf-8")
+    fake.chmod(0o755)
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    target = (workspace / "task.py") if inside else (tmp_path / "real" / "usage.js")
+    message = tmp_path / "message.md"
+    message.write_text(str(target), encoding="utf-8")
+    record = tmp_path / "records" / "subject.jsonl"
+    monkeypatch.setenv("PATH", f"{bin_dir}:{os.environ['PATH']}")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_WORKER_QUOTA_GUARD", "false")
+
+    process = _run(
+        "run",
+        "--engine",
+        "claude",
+        "--workspace",
+        str(workspace),
+        "--message-file",
+        str(message),
+        "--record",
+        str(record),
+    )
+
+    assert process.returncode == expected, process.stderr
+    output = json.loads(process.stdout)
+    assert output["session"] == "subject-1"
+    assert output["response"] == "編集しました"
+    assert output["write_roots"] == [str(workspace.resolve())]
+    argv = json.loads((workspace / "argv.json").read_text(encoding="utf-8"))
+    settings = json.loads(argv[argv.index("--settings") + 1])
+    assert f"--root {workspace.resolve()}" in settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+    if inside:
+        assert output["status"] == "成立" and output["outside_writes"] == []
+    else:
+        assert output["status"] == "不成立"
+        assert output["execution_errors"] == [f"作業領域の外への書き込み: {target}"]

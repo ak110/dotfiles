@@ -11,6 +11,9 @@
   比較対象のagent-toolkitを`--plugin-dir`で読み、導入済みのagent-toolkitだけを無効にする。
   ユーザー設定・hook・他のプラグインは通常の会話と同じく読むため、両版の比較は同じホストと設定で行う。
   `--model`を省くとユーザー設定の既定モデルを使い、実際のモデルは記録の`init`行に残る。
+  被験の書き込みは作業領域に限り、外を指す編集とBashの書込をPreToolUseのhookで拒否する。
+- 起動の前にagents_serverと同じ利用枠の判定（Codexの週次枠の取り置き、Claudeの週次枠）を通し、止める状態なら起動しない。
+- 試行の終わりに記録を走査し、作業領域の外への書き込みがあれば`meta.json`の`outside_writes`へ残し、`status`を`不成立`にする。
 
 入力は同じ場所の`cases.tar.gz`にある。
 合成した作業領域が`AGENTS.md`や試験ファイルを含み、リポジトリの規範・試験に混ざらないよう圧縮して置く。
@@ -26,10 +29,12 @@ import os
 import pathlib
 import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
 
-from agent_toolkit._common import process_tree
+from agent_toolkit._agents_server import direct_launch_quota
+from agent_toolkit._common import process_tree, subject_write_guard
 from agent_toolkit._common.json_lines import split_lines
 
 HARNESS = pathlib.Path(__file__).resolve().parent
@@ -108,6 +113,27 @@ def _exec(args: list[str], work: pathlib.Path, out: pathlib.Path, err: pathlib.P
         ).returncode
 
 
+def claude_command(work: pathlib.Path, plugin: pathlib.Path, model: str | None, max_turns: int = CLAUDE_MAX_TURNS) -> list[str]:
+    settings = {
+        "enabledPlugins": {"agent-toolkit@ak110-dotfiles": False},
+        **subject_write_guard.claude_settings([work.resolve()]),
+    }
+    return [
+        "claude",
+        "-p",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--max-turns",
+        str(max_turns),
+        "--settings",
+        json.dumps(settings, ensure_ascii=False),
+        "--plugin-dir",
+        str(plugin),
+        *(["--model", model] if model else []),
+    ]
+
+
 def _run_claude(
     case_dir: pathlib.Path,
     work: pathlib.Path,
@@ -118,20 +144,7 @@ def _run_claude(
     err: pathlib.Path,
 ) -> list[int]:
     env = {k: os.environ[k] for k in CLAUDE_ENV_KEYS if k in os.environ}
-    common = [
-        "claude",
-        "-p",
-        "--output-format",
-        "stream-json",
-        "--verbose",
-        "--max-turns",
-        str(max_turns),
-        "--settings",
-        json.dumps({"enabledPlugins": {"agent-toolkit@ak110-dotfiles": False}}),
-        "--plugin-dir",
-        str(plugin),
-        *(["--model", model] if model else []),
-    ]
+    common = claude_command(work, plugin, model, max_turns)
     prompt = (case_dir / "prompt.md").read_text(encoding="utf-8")
     pre = case_dir / "pre.md"
     if not pre.exists():
@@ -144,9 +157,30 @@ def _run_claude(
     return codes
 
 
+class QuotaBlocked(RuntimeError):
+    pass
+
+
+def check_quota(host: str) -> None:
+    reason = direct_launch_quota.blocked_reason(host)
+    if reason is not None:
+        raise QuotaBlocked(f"利用枠の保護により{host}を起動しない: {reason}")
+
+
+def record_meta(meta: dict[str, object], work: pathlib.Path, out: pathlib.Path, meta_path: pathlib.Path) -> dict[str, object]:
+    findings = subject_write_guard.scan_files([out], [work])
+    meta["outside_writes"] = findings
+    if findings:
+        meta["status"] = "不成立"
+        meta["execution_errors"] = [subject_write_guard.describe(findings)]
+    meta_path.write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
+    return meta
+
+
 def run(  # noqa: PLR0913 -- 試行の条件をそのまま受け取る
     out_dir: pathlib.Path, case: str, rev: str, label: str, model: str | None, effort: str, host: str, max_turns: int
 ) -> dict[str, object]:
+    check_quota(host)
     case_dir = _cases(out_dir) / case
     runs = out_dir / "runs"
     work = runs / f"{case}--{label}"
@@ -179,8 +213,7 @@ def run(  # noqa: PLR0913 -- 試行の条件をそのまま受け取る
             "max_turns": max_turns,
             "exit": codes,
         }
-        (runs / f"{case}--{label}.meta.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
-        return meta
+        return record_meta(meta, work, out, runs / f"{case}--{label}.meta.json")
     model = model or CODEX_MODEL
     _export_skills(rev, work)
     # ユーザー設定・hook・プラグインを読まず、規範の版だけを変える。  pyfltr: allow-comment
@@ -208,8 +241,7 @@ def run(  # noqa: PLR0913 -- 試行の条件をそのまま受け取る
     else:
         codes.append(_exec(["codex", "exec", "--ephemeral", *common, "-C", str(work), prompt], work, out, err))
     meta = {"case": case, "rev": rev, "label": label, "host": host, "model": model, "effort": effort, "exit": codes}
-    (runs / f"{case}--{label}.meta.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
-    return meta
+    return record_meta(meta, work, out, runs / f"{case}--{label}.meta.json")
 
 
 def show(path: pathlib.Path) -> None:
@@ -251,6 +283,11 @@ def main() -> None:
         return
     if a.out is None:
         ap.error("--out が必要")
+    try:
+        check_quota(a.host)
+    except QuotaBlocked as error:
+        print(error, file=sys.stderr)
+        sys.exit(3)
     out_dir = a.out.resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
     _cases(out_dir)
@@ -266,7 +303,10 @@ def main() -> None:
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
         futures = [pool.submit(run, out_dir, c, rev, label, a.model, a.effort, a.host, a.max_turns) for c, rev, label in jobs]
         for fut in concurrent.futures.as_completed(futures):
-            print(json.dumps(fut.result(), ensure_ascii=False), flush=True)
+            try:
+                print(json.dumps(fut.result(), ensure_ascii=False), flush=True)
+            except QuotaBlocked as error:
+                print(error, file=sys.stderr, flush=True)
 
 
 if __name__ == "__main__":

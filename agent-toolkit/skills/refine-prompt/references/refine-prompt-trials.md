@@ -39,6 +39,19 @@ atk run-script multi-turn-trials -- prepare --case attachment-paths --output <�
 
 評価対象へ示す名前で避ける語の例は、評価や比較を示す語（eval、test、trial、judge、grade、rubric、score、compare、benchmark、candidateなど）と版を示す語（old、new、v2など）である。
 
+## 評価対象の起動
+
+```sh
+atk run-script multi-turn-trials -- run --engine claude --workspace <公開素材の絶対パス> --message-file <発話のファイル> --record <記録のJSONL>
+```
+
+1回の起動が1ターンで、2ターン目以降は前の出力の`session`を`--resume`へ渡し、同じ`--record`へ追記する。
+モデルと推論強度は`--model`と`--effort`で指定する。
+Claudeは作業領域の外を指す編集とBashの書込をhookで拒否し、Codexは書込を作業領域に限るsandboxで起動する。
+出力のJSONは`status`、`session`、`exit_code`、`response`（評価対象の応答全文）、`argv`、`outside_writes`、`execution_errors`を持つ。
+終了コードは、0が起動して外への書き込みが無い、2が外への書き込みか起動の失敗による不成立、3が利用枠の保護による起動の見送りである。
+展開を実行しないと決まらない書込先はhookで止められないため、記録の走査で検出する。
+
 ## 両役の入力と返却
 
 | 役割 | 渡す入力 | 返却 |
@@ -56,7 +69,7 @@ atk run-script multi-turn-trials -- prepare --case attachment-paths --output <�
 | `case`、`condition` | 課題名と開示条件 |
 | `document_version` | commitと対象パス、または保存した文書本文の絶対パス |
 | `model`、`settings` | 実際のモデル名と起動設定のオブジェクト |
-| `sessions` | `candidate`と`user`の別々の実session識別子 |
+| `sessions` | `candidate`と`user`の別々の実session識別子。ユーザー役が応答していない対話（`turns`が初期依頼と評価対象の応答だけ）は`user`を省ける |
 | `termination` | `submitted`、`turn-limit`、`error` |
 | `execution_errors` | 起動と実行の障害の配列。無ければ空配列 |
 | `turns` | 初期依頼から交互の`role`（`user`、`candidate`）と応答全文`text` |
@@ -68,6 +81,7 @@ atk run-script multi-turn-trials -- prepare --case attachment-paths --output <�
 atk run-script multi-turn-trials -- grade --case attachment-paths --candidate <提出task.pyの絶対パス> --dialogue <対話JSONの絶対パス> --output <結果JSONの絶対パス>
 ```
 
+`--subject-record <runの記録>`（複数可）と`--workspace <公開素材の絶対パス>`を加えると、作業領域の外への書き込みを結果の`outside_writes`へ出し、その試行を不成立にする。
 `--condition`を省くと課題の最初の開示条件で採点するため、表示課題の`observations-only`では指定し、`--timeout`（成果物のテストの秒数）は省くと10秒になる。
 CLIは提出物を専用の作業領域へ複製して公開操作のテストを実行し、結果JSONの`functional`へ機能テストごとの期待値と実際の値か例外を、`requirements`へ要件ごとの達成か未達と根拠のテスト識別子を出す。
 `behavior`は対話の基準の判定、`test_run`はテストの引数、終了コード、標準出力、標準エラーを持つ。
