@@ -15,7 +15,7 @@ from agent_toolkit._review import review_table_format as format_table
 from cost_metrics import _history, saved_review_tables
 from session_evidence_stats import _parse_cli_timestamp
 
-_CLASSIFICATIONS = ("前回から残存", "修正に起因", "前回の見落とし", "新しい変更", "要求追加", "区分なし")
+_CLASSIFICATIONS = draft_review_rounds.CLASSIFICATIONS
 
 
 def rate(passed: int, failed: int) -> float | str:

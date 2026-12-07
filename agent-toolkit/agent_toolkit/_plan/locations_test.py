@@ -214,24 +214,30 @@ def test_reject_saved_plans_root_write_guides_checkout_and_commit(tmp_path: path
     assert str(target) in error_info.value.next_action
 
 
+_LANE_TABLE = "2026/12/wi-0123456-20261207-000000-000"
+
+
 @pytest.mark.parametrize(
-    ("record", "checkout"),
+    ("directory", "record", "checkout"),
     [
-        ("2026/08/30-計画保存先移行-d4f9.similar-review.md", "2026/08/30-計画保存先移行-d4f9.md"),
-        ("ci/ci-0123456.similar-review.md", "ci/ci-0123456.exec-review.tsv"),
+        ("plans", "2026/08/30-計画保存先移行-d4f9.similar-review.md", "2026/08/30-計画保存先移行-d4f9.md"),
+        ("plans", "ci/ci-0123456.similar-review.md", "ci/ci-0123456.exec-review.tsv"),
+        ("wi-processing-lists", f"{_LANE_TABLE}.similar-review.md", f"{_LANE_TABLE}.exec-review.tsv"),
+        ("wi-processing-lists", f"{_LANE_TABLE}.exec-review.tsv", f"{_LANE_TABLE}.exec-review.tsv"),
     ],
 )
 def test_reject_saved_similar_review_write_guides_checkout_of_its_bundle(
-    tmp_path: pathlib.Path, record: str, checkout: str
+    tmp_path: pathlib.Path, directory: str, record: str, checkout: str
 ) -> None:
     private_notes = tmp_path / "private-notes"
-    root = private_notes / "plans"
+    root = private_notes / directory
 
     with pytest.raises(ActionableError, match="直接更新できない") as error_info:
         _plan_file.reject_saved_plans_root_write(root / record, private_notes=private_notes)
 
     assert f"で {root / checkout} を取得する" in error_info.value.next_action
-    assert record.rsplit("/", 1)[1] not in error_info.value.next_action
+    if record != checkout:
+        assert record.rsplit("/", 1)[1] not in error_info.value.next_action
 
 
 @pytest.mark.parametrize(

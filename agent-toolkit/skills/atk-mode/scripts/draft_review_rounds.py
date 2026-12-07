@@ -77,6 +77,9 @@ class _SavedWait(NamedTuple):
     deliveries: dict[str, int]
 
 
+CLASSIFICATIONS = ("前回から残存", "修正に起因", "前回の見落とし", "新しい変更", "要求追加", "区分なし")
+
+
 def _wrapped_arguments(source: str) -> dict[str, object]:
     fields: dict[str, str] = {}
     for key, literal in _WRAPPED_ARGUMENT.findall(source):
@@ -666,9 +669,7 @@ def _classifications(fields: dict[str, str], names: tuple[str, ...]) -> Counter[
 
 
 def period(collected: _Collected, since: datetime, until: datetime) -> dict[str, Any]:
-    import review_second_round  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
-
-    names = review_second_round._CLASSIFICATIONS  # pylint: disable=protected-access
+    names = CLASSIFICATIONS
     counts = dict.fromkeys(("passed", "failed", "first_pass", "no_second", "missing_path", "unassigned"), 0)
     path_identities: dict[tuple[str, str], set[str]] = defaultdict(set)
     series_ids: dict[str, set[str]] = defaultdict(set)

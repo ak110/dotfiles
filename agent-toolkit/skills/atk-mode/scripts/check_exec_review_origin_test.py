@@ -141,6 +141,11 @@ def test_template_accepts_copy_with_the_referenced_file_name(
     contract = _quoted_contract(tmp_path / "contract.md", name, f"参照: {referenced}「完成条件」項目1")
     assert _run("--emit-template", "--review-contract", str(contract), str(copy)) == 0
     assert f"{name} 完成条件1: 未達 — 根拠: 未記入" in capsys.readouterr().out
+    extra = _quoted_original(copy_directory / "20261101-000000-000.md")
+    assert _run("--emit-template", "--review-contract", str(contract), str(copy), str(extra)) == 1
+    missing_rows = capsys.readouterr().err
+    assert "20261101-000000-000.md: 主要完成状態 0/0件、補足条件 0/1件" in missing_rows
+    assert "保存し直して" not in missing_rows
     renamed = copy_directory / "wi-190229-detail.md"
     copy.rename(renamed)
     assert _run("--emit-template", "--review-contract", str(contract), str(renamed)) == 1

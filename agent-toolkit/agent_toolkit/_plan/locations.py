@@ -494,12 +494,13 @@ def reject_saved_plans_root_write(
 
     kind = _bundle_kinds.kind_of_name(checkout.name)
     main_name = _bundle_kinds.main_name_of(checkout.name)
-    if kind is _bundle_kinds.SIMILAR_REVIEW and checkout.name.startswith("ci-"):
+    standalone_table = checkout.name.startswith(("ci-", "wi-"))
+    if kind is _bundle_kinds.SIMILAR_REVIEW and standalone_table:
         checkout = checkout.with_name(_bundle_kinds.sibling_name(checkout.name, _bundle_kinds.EXEC_REVIEW))
     elif (
         kind in (_bundle_kinds.EXEC_REVIEW, _bundle_kinds.BUGS, _bundle_kinds.SIMILAR_REVIEW)
         and main_name is not None
-        and not checkout.name.startswith("ci-")
+        and not standalone_table
     ):
         checkout = checkout.with_name(main_name)
     next_action = (

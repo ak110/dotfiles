@@ -10,10 +10,9 @@ from pathlib import Path
 
 import draft_review_rounds
 import pytest
-import review_second_round
 from agent_toolkit._agents_server import wait_summary
 
-_NO_CLASSIFICATIONS = dict.fromkeys(review_second_round._CLASSIFICATIONS, 0)  # pylint: disable=protected-access
+_NO_CLASSIFICATIONS = dict.fromkeys(draft_review_rounds.CLASSIFICATIONS, 0)
 
 
 def _time(day: int) -> datetime:
@@ -644,7 +643,7 @@ def test_index_version_tracks_every_import_used_for_extraction():
         if name.startswith("agent_toolkit.") or (draft_review_rounds._SCRIPT_ROOT / f"{name.split('.')[0]}.py").is_file()  # pylint: disable=protected-access
     }
     constants = {"agent_toolkit._agents_server.wait_summary", "agent_toolkit._common.agents_server_tools.MCP_NAMESPACES"}
-    unused = {"agent_toolkit._common.derived_index", "agent_toolkit._common.state_paths", "review_second_round"}
+    unused = {"agent_toolkit._common.derived_index", "agent_toolkit._common.state_paths"}
     roots = draft_review_rounds._EXTRACTION_MODULES  # pylint: disable=protected-access
     extraction = {name for name in local if any(name == root or name.startswith(root + ".") for root in roots)}
     assert local - extraction == constants | unused

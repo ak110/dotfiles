@@ -264,6 +264,7 @@ def main() -> int:
     return 0
 
 
+_WI_NAME = re.compile(r"[0-9]{8}-[0-9]{6}-[0-9]{3}\.md")
 _REFERENCE_PATH = re.compile(r"^参照[:：]\s*(.+?)(?:「完成条件」|「完成条件|#完成条件)")
 
 
@@ -276,7 +277,7 @@ def _template_paths(paths: dict[str, pathlib.Path], table: str) -> dict[str, pat
         for reference in [pathlib.Path(match[1].strip())]
     }
     contract_names = {row[0] for row in rows}
-    unknown = [path for name, path in paths.items() if name not in contract_names]
+    unknown = [path for name, path in paths.items() if name not in contract_names and not _WI_NAME.fullmatch(name)]
     if unknown:
         expected = [str(path) for name, path in references.items() if name not in paths] or ["参照なし"]
         raise ValueError(

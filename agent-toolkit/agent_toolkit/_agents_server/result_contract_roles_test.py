@@ -284,6 +284,17 @@ def test_usability_pass_accepts_reference_to_previous_round_capture() -> None:
     assert _usability_reason(session, message) is None
 
 
+def test_usability_pass_from_legacy_string_input_guides_relaunch_with_array() -> None:
+    session = _usability_session()
+    legacy = json.dumps(_SCREENS[:1], ensure_ascii=False)
+    assert f"変更画面: {legacy}" in session.prompt
+    session.prompt = session.prompt.replace(f"変更画面: {legacy}", "変更画面: (1)/settings (2)/hosts")
+    message = _usability_message("確認済み | 一覧と設定を比較した | 外見: 共通スタイルが一致した")
+    reason = _usability_reason(session, message)
+    assert reason is not None
+    assert "起動し直す" in reason and "1画面1要素のJSON配列" in reason
+
+
 @pytest.mark.parametrize("value", ['"/settings"', "/settings", "[]", '["/settings", 1]', '[""]', "{}"])
 def test_usability_launch_rejects_changed_screens_other_than_array(value: str) -> None:
     role = task_documents.require_role_document(launch_prompts.PLUGIN_ROOT, "usability-review")

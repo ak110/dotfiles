@@ -243,7 +243,11 @@ def _usability_result_reason(session: SessionState, document: pathlib.Path, mess
     try:
         screens = changed_screens(_current_named_input(session, document, "変更画面"))
     except (ActionableError, KeyError, ValueError) as error:
-        return f"ユーザビリティレビューの入力`変更画面`を復元できません: {error}"
+        return (
+            f"ユーザビリティレビューの入力`変更画面`を復元できません: {error}。"
+            "この返却は直しても受理されないため、委譲元が`変更画面`を1画面1要素のJSON配列"
+            '（例: `["/settings（設定を開く）"]`）にしてレビューを起動し直す'
+        )
     missing_screens: list[str] = []
     for number, screen in enumerate(screens, start=1):
         pattern = re.compile(rf"{re.escape(_USABILITY_RENDERING)}:[ \t]*{number}[ \t]*\|")
