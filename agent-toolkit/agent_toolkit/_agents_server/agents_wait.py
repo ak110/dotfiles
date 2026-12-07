@@ -705,7 +705,7 @@ class _Route:
         """記録へ置く最小の参照。本文と通知の内容は置かない。
 
         `next_action`は、待機記録を読んで担当の終了を伝えるprocess-loopのスーパーバイザーが、
-        `atk agents wait`の利用者と同じ次の操作をオーケストレーターへ届けるために置く。  pyfltr: allow-comment
+        `atk agents wait`の呼び出し元と同じ次の操作をオーケストレーターへ届けるために置く。  pyfltr: allow-comment
         """
         recorded = {
             key: row[key] for key in ("session_id", "status", "turn_seq", "agent_message_path", "next_action") if key in row

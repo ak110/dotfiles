@@ -105,7 +105,7 @@ def test_announced_result_does_not_end_a_later_wait(wait_environment, tmp_path, 
 
 
 def test_the_next_action_of_an_end_is_recorded_for_the_supervisor(wait_environment, tmp_path, monkeypatch, capsys):
-    """process-loopのスーパーバイザーは待機記録から担当の終了を伝えるため、利用者と同じ次の操作が記録に残る。
+    """process-loopのスーパーバイザーが担当の終了を伝えるため、`atk agents wait`の呼び出し元と同じ次の操作が待機記録に残る。
 
     pyfltr: allow-comment
     """
