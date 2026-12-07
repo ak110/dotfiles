@@ -75,8 +75,8 @@ _START_FAILED_NEXT_ACTION = "`atk agents wait`で終了時の結果の`error`を
 
 REPLY_NEXT_ACTIONS = {
     "reply_handoff_required": (
-        "前任には未配送。元の入力を保持し、handoff_fromとhandoff_record_onlyで後任を起動する。"
-        "後任のID・起動候補・待機状態を確認できた場合だけ元の入力を後任へ一度配送する。"
+        "前任には未配送。handoff_fromとhandoff_record_onlyに元の入力をpromptとして添えて後任を起動し、"
+        "後任の最初のturnへ届ける。"
         "起動応答を失ったら、前任のshowが返すhandoff_request_idでstart_statusを照会する。"
         "pending・unknownの間は再起動も配送もしない。failedを確認し再起動するときは、そのIDをhandoff_retry_failedで指定する"
     ),

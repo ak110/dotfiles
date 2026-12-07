@@ -146,6 +146,8 @@ def register_session_tools(
                 override_args["record_only"] = True
             if cwd is not None:
                 override_args["cwd"] = cwd
+            if prompt is not None:
+                override_args["instruction"] = prompt
             response = await _manager().start_handoff(handoff_from, model_type=model_type, **override_args)
             public = public_start_response(response)
             public["cwd"] = response["cwd"]
@@ -303,6 +305,7 @@ def register_session_tools(
         model_override_evidence: str
         record_only: bool
         cwd: str
+        instruction: str
 
     class _ReplyOptions(TypedDict, total=False):
         contract_changes: dict[str, str]

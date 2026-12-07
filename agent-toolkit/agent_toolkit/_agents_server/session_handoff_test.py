@@ -298,11 +298,43 @@ async def test_start_handoff_restores_route_and_excludes_predecessor_after_recor
         assert (("codex", "first", "medium") in successor.excluded_candidates) is not quota
 
 
-@pytest.mark.parametrize("extra", [{"mode": "task"}, {"prompt": "変更"}, {"label": "別名"}])
+@pytest.mark.parametrize("extra", [{"mode": "task"}, {"label": "別名"}, {"prompt": "変更", "command": "ls"}])
 @pytest.mark.asyncio
 async def test_public_start_rejects_mixed_handoff_inputs(extra: dict[str, str]) -> None:
     with pytest.raises(ToolError, match="handoff_from"):
         await mcp_tools.mcp.call_tool("start", {"handoff_from": "codex-session", **extra})
+
+
+@pytest.mark.parametrize("launch_kind", ["delegate", "shell"])
+@pytest.mark.asyncio
+async def test_handoff_instruction_reaches_successor_first_turn_after_restored_work(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+    record_extractor: pathlib.Path,
+    launch_kind: state.LaunchKind,
+) -> None:
+    del record_extractor
+    async with _manager_with_fake("codex") as (manager, backend):
+        _install_backend(manager, "claude", FakeBackend(manager.sessions, "claude"))
+        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        stage = "execute" if launch_kind == "delegate" else "chores_fast"
+        started = await manager.start(stage, "元の作業", str(tmp_path), launch_kind=launch_kind, label="担当")
+        predecessor = manager.sessions[started["session_id"]]
+        _complete(predecessor, message="残工程は無い")
+        predecessor.result_delivered = True
+        instruction = "レビュー指摘2件を直す"
+        if launch_kind == "shell":
+            with pytest.raises(ActionableError, match="追加の指示を渡せません"):
+                await mcp_tools.start(handoff_from=predecessor.session_id, prompt=instruction)
+            assert len(backend.start_calls) == 1
+            return
+        response = await mcp_tools.start(handoff_from=predecessor.session_id, prompt=instruction)
+        received = manager.sessions[response["session_id"]].prompt
+    restored, heading, tail = received.partition(launch_requests.HANDOFF_INSTRUCTION_HEADING)
+    assert heading
+    assert "元の作業" in restored and "残工程は無い" in restored
+    assert instruction in tail and instruction not in restored
+    assert "処理せずに完了を返さない" in tail
 
 
 @pytest.mark.parametrize("engine", ["claude", "codex", "agy", "opencode"])
