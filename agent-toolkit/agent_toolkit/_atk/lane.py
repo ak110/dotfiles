@@ -176,7 +176,9 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
             "入力が変化したか同定できない場合は範囲検証を再実行する。"
             "計画なしはplans:[]。保存済みplansはcommands:[]とsaved:ABS、延期wisはcommands:[]。"
             "lane_started_atは省略可。省略すると所有登録の開始時刻を使う。plans/wisのargvの"
-            "{{integrated_head_short}}・{{completed_at}}・{{lane_seconds}}と{{expand-file:ABS}}を確定値で展開する。"
+            "{{integrated_head_short}}・{{completed_at}}・{{lane_seconds}}を確定値で展開する。"
+            "{{expand-file:ABS}}はテンプレートABSへ確定値を展開したファイルの絶対パスへ置き換わるため、"
+            "--note-fileなどファイルを受け取る引数に使う（--noteには使わない）。"
             "実装なしのplans/wisにはno_merge:trueを指定する。"
         ),
     )
