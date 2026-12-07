@@ -10,6 +10,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from typing import Any, Self, cast
 
 from agent_toolkit._agents_server import (
+    admission,
     backends,
     codex_resume_state,
     delivery_records,
@@ -48,6 +49,7 @@ from agent_toolkit._agents_server.state_publication import (
     remove_touch_listener,
 )
 from agent_toolkit._common import (
+    delivery_class,
     process_tree,
     recorded_process,
     runtime_environment,
@@ -147,13 +149,14 @@ class AgentsServerManager(manager_start.ManagerStart):  # pylint: disable=too-ma
         delivery_id: str | None = None,
     ) -> dict[str, Any]:
         if not isinstance(timeout, (int, float)) or isinstance(timeout, bool) or timeout <= 0:
-            raise ActionableError(
-                "timeout must be positive", next_action="`timeout`を省略して270秒で待つか、正の秒数を指定する"
+            raise delivery_class.mark(
+                ActionableError("timeout must be positive", next_action="`timeout`を省略して270秒で待つか、正の秒数を指定する"),
+                delivery_class.REJECTED,
             )
         if session_id in self._force_stopping:
-            raise ActionableError(
-                "強制停止の処理中です。追送は未配送です",
-                next_action="停止の結果を確認してから追送する",
+            raise delivery_class.mark(
+                ActionableError("強制停止の処理中です。追送は未配送です", next_action="停止の結果を確認してから追送する"),
+                delivery_class.RESENDABLE,
             )
         task = asyncio.current_task()
         assert task is not None
@@ -182,23 +185,43 @@ class AgentsServerManager(manager_start.ManagerStart):  # pylint: disable=too-ma
             if isinstance(exc.__cause__, AdmissionWaitCancelled):
                 if delivery_id is not None:
                     self._deliveries().settle(session_id, delivery_id, None)
-                raise ActionableTimeoutError(
-                    f"send_message timed out: {session_id}; message was not delivered (waiting for a slot)",
-                    next_action="同じ内容で`send_message`を再送できる。起動枠の待ちが続く場合は`timeout`を延ばす",
+                raise delivery_class.mark(
+                    ActionableTimeoutError(
+                        f"send_message timed out: {session_id}; message was not delivered (waiting for a slot)",
+                        next_action="同じ内容で`send_message`を再送できる。起動枠の待ちが続く場合は`timeout`を延ばす",
+                    ),
+                    delivery_class.RESENDABLE,
                 ) from exc
-            raise ActionableTimeoutError(
-                f"send_message timed out: {session_id}; delivery is undetermined",
-                next_action=(
-                    "同じ本文をすぐに再送せず、`show`で対象の状態を、必要に応じて`atk agents wait`で結果を確認する。"
-                    "未配送と確かめられた場合だけ`send_message`を再送する"
+            raise delivery_class.mark(
+                ActionableTimeoutError(
+                    f"send_message timed out: {session_id}; delivery is undetermined",
+                    next_action=(
+                        "同じ本文をすぐに再送せず、`show`で対象の状態を、必要に応じて`atk agents wait`で結果を確認する。"
+                        "未配送と確かめられた場合だけ`send_message`を再送する"
+                    ),
                 ),
+                delivery_class.UNDETERMINED,
+            ) from exc
+        except admission.CallerGone as exc:
+            # 起動枠の許可の前に依頼元が去った追送は配送していないので、配送IDの予約を消して再送を許す。  pyfltr: allow-comment
+            if delivery_id is not None:
+                self._deliveries().settle(session_id, delivery_id, None)
+            raise delivery_class.mark(
+                ActionableError(
+                    f"send_message cancelled: {session_id}; message was not delivered (caller left while waiting for a slot)",
+                    next_action="同じ内容で`send_message`を再送できる",
+                ),
+                delivery_class.RESENDABLE,
             ) from exc
         except asyncio.CancelledError:
             if session_id not in self._force_stopping:
                 raise
-            raise ActionableError(
-                "強制停止により追送の処理を取り消しました",
-                next_action="停止の結果を確認してから必要な指示を追送する",
+            raise delivery_class.mark(
+                ActionableError(
+                    "強制停止により追送の処理を取り消しました",
+                    next_action="停止の結果を確認してから必要な指示を追送する",
+                ),
+                delivery_class.RESENDABLE,
             ) from None
         finally:
             _REPLY_AT_TIMEOUT.reset(reply_token)
@@ -408,9 +431,12 @@ class AgentsServerManager(manager_start.ManagerStart):  # pylint: disable=too-ma
                 session = await self._get_session(session_id)
             async with session.turn_control_lock:
                 if session.interrupt_requested and not session.terminal:
-                    raise ActionableError(
-                        f"session is being interrupted: {session_id}",
-                        next_action=result_projection.RESEND_AFTER_WAIT_NEXT_ACTION,
+                    raise delivery_class.mark(
+                        ActionableError(
+                            f"session is being interrupted: {session_id}",
+                            next_action=result_projection.RESEND_AFTER_WAIT_NEXT_ACTION,
+                        ),
+                        delivery_class.RESENDABLE,
                     )
             if self._status_writer is not None and session.result_available and not session.result_delivered:
                 # 配送の打ち切りで追送の応答が無くても、直前の結果はCLIに残す。

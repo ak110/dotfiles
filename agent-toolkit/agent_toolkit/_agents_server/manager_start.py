@@ -131,6 +131,7 @@ def _check_claude_quota(model_type: str) -> None:
     if claude_quota_guard.stale(window):
         _refresh_claude_quota(role)
         window, prediction = claude_quota_guard.observed()
+    threshold = claude_quota_guard.effective_threshold(threshold, window)
     if window is None or not claude_quota_guard.exceeds_threshold(prediction, threshold=threshold):
         return
     used = window.get("used_percent")

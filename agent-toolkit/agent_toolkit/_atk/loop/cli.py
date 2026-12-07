@@ -49,7 +49,8 @@ def print_throughput(private_notes: pathlib.Path, now: float) -> None:
     print(
         f"採用（マージ用AWIを除く）: 直近3時間 {_count_text(long['adopted_regular'])}、"
         f"直近30分 {_count_text(short['adopted_regular'])}"
-        f"（マージ用AWIを含めると直近3時間 {_count_text(long['adopted'])}）"
+        f"（マージ用AWIを含めると直近3時間 {_count_text(long['adopted'])}）、"
+        f"目標 直近3時間 {process_loop_status.TARGET_REGULAR_3H}件"
     )
     print(f"着手できる通常のAWI: {_count_text(counts['ready_regular'])}")
 
@@ -282,18 +283,35 @@ def cmd_stop() -> int:
 
 
 def build_judgment_parser(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("field", choices=("lane-reason", "action"), help="増やさない理由か、判断が要る打ち手")
+    parser.add_argument(
+        "field",
+        choices=("lane-reason", "action", "directive"),
+        help="増やさない理由、判断が要る打ち手、交代の後も有効な判断（directive）",
+    )
     value = parser.add_mutually_exclusive_group(required=True)
-    value.add_argument("--text", help="表示する短い本文")
-    value.add_argument("--clear", action="store_true", help="記録を取り消す")
+    value.add_argument("--text", help="表示する短い本文。directiveは記録を足し、取り消しに使うIDを示す")
+    value.add_argument("--clear", action="store_true", help="記録を取り消す。directiveは--idで指した1件を外す")
+    parser.add_argument("--id", dest="directive_id", help="--clearで外すdirectiveのID（dir-<番号>）")
 
 
 def cmd_judgment(args: argparse.Namespace) -> int:
     text = "" if args.clear else args.text.strip()
     if not text and not args.clear:
         raise ValueError("判断の本文を指定するか、--clearで記録を取り消す")
-    judgment.update(runner.root(), _own_session(), args.field.replace("-", "_"), text)
-    outcome.report_success("判断の記録を更新した")
+    if args.field != "directive":
+        if args.directive_id is not None:
+            raise ValueError("--idはdirectiveの取り消しだけに使う")
+        judgment.update(runner.root(), _own_session(), args.field.replace("-", "_"), text)
+        outcome.report_success("判断の記録を更新した")
+        return 0
+    if args.clear:
+        if not args.directive_id:
+            raise ValueError("外すdirectiveを--id <ID>で指定する")
+        judgment.release_directive(runner.root(), _own_session(), args.directive_id)
+        outcome.report_success(f"判断{args.directive_id}を外した。次の後任の契約から消える")
+        return 0
+    ident = judgment.add_directive(runner.root(), _own_session(), text)
+    outcome.report_success(f"判断{ident}を記録した。交代の後の後任の契約に載る")
     return 0
 
 

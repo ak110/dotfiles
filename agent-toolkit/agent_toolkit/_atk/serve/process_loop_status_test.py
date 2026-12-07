@@ -303,7 +303,7 @@ def test_throughput_counts_regular_adoptions_in_the_window_and_status_prints_the
 
     loop_cli.print_throughput(tmp_path, now)
     assert (
-        "採用（マージ用AWIを除く）: 直近3時間 3件、直近30分 0件（マージ用AWIを含めると直近3時間 5件）"
+        "採用（マージ用AWIを除く）: 直近3時間 3件、直近30分 0件（マージ用AWIを含めると直近3時間 5件）、目標 直近3時間 60件"
         in capsys.readouterr().out
     )
 

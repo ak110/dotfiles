@@ -154,7 +154,7 @@ def test_release_replaces_record_with_released_state(tmp_path: pathlib.Path, rea
     assert resolution.released_reason == reason
     assert resolution.released_at is not None
     assert datetime.datetime.fromisoformat(resolution.released_at).tzinfo is not None
-    assert resolution.resume_info is None
+    assert resolution.resume_info is not None
     assert subject.resolve("never-registered", state_root=tmp_path).state is subject.Resolution.MISSING
 
 

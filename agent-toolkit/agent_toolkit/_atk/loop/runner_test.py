@@ -91,8 +91,11 @@ def test_release_inherited_locks(tmp_path: pathlib.Path) -> None:
 @pytest.mark.parametrize(
     ("returncode", "stdout", "stderr", "expected"),
     [
-        (1, "unknown session: x", "", "unresumable"),
-        (1, "error.recovery=no_resume_info: x", "", "send_failed"),
+        (1, "unknown session: x\n配送区分: rejected\n次の操作: 新規に起動する", "", "unresumable"),
+        (1, "", "error.recovery=no_resume_info: x\n配送区分: rejected\n次の操作: 新規に起動する", "unresumable"),
+        (1, "unknown session: x", "", "send_failed"),
+        (1, "session is being interrupted: x\n配送区分: resendable", "", "send_failed"),
+        (1, "send_message timed out: x; delivery is undetermined\n配送区分: undetermined", "", "send_failed"),
         (1, "", "失敗: 管理サービスが起動していないため、send_messageを実行していません。", "send_failed"),
         (1, "", "失敗: send_messageの成否を確定できません: TimeoutError", "send_failed"),
         (1, "追送は未配送です: 接続先が閉じた", "", "send_failed"),
@@ -106,9 +109,9 @@ def test_release_inherited_locks(tmp_path: pathlib.Path) -> None:
 def test_send_replaces_only_a_missing_conversation_at_once(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, returncode: int, stdout: str, stderr: str, expected: str | None
 ) -> None:
-    """記録の無い会話だけを即時の交代とし、他の失敗は一時的なものを含むので送信の失敗として返す。  pyfltr: allow-comment
+    """管理サービスが同じ内容では送れない（配送区分rejected）と示した会話だけを即時の交代とする。  pyfltr: allow-comment
 
-    起動枠の待ち・成否の未確定・再開の競合（agents_serverの応答）も含め、交代は続いた時間でスーパーバイザーが決める。
+    送り直せる・配送不明・区分の無い旧版の応答は一時的な失敗として返し、交代は続いた時間でスーパーバイザーが決める。
     """
     result = subprocess.CompletedProcess([], returncode, stdout, stderr)
     monkeypatch.setattr(runner.children, "atk", lambda *_args, **_kwargs: result)

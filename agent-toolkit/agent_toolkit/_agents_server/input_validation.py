@@ -3,12 +3,16 @@ from __future__ import annotations
 import logging
 import pathlib
 
+from agent_toolkit._common import delivery_class
 from agent_toolkit._common.next_action import ActionableError
 
 
 def validate_prompt(prompt: str) -> None:
     if not isinstance(prompt, str) or not prompt.strip():
-        raise ActionableError("prompt must be a non-empty string", next_action="委譲先へ渡す空でない本文を`prompt`へ指定する")
+        raise delivery_class.mark(
+            ActionableError("prompt must be a non-empty string", next_action="委譲先へ渡す空でない本文を`prompt`へ指定する"),
+            delivery_class.REJECTED,
+        )
 
 
 _CWD_NEXT_ACTION = "既存ディレクトリの絶対パスを`cwd`へ指定する"

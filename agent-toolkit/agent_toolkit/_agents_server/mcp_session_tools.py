@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import pathlib
-from collections.abc import Callable, Coroutine
+from collections.abc import Awaitable, Callable, Coroutine
 from typing import TYPE_CHECKING, Annotated, Any, Literal, TypedDict
 
 from mcp.types import ToolAnnotations
@@ -37,7 +37,14 @@ from agent_toolkit._agents_server.tool_descriptions import (
     StartMode,
     parameter_description,
 )
-from agent_toolkit._common import agents_server_tools, session_launchers, session_registry, startup_features, task_documents
+from agent_toolkit._common import (
+    agents_server_tools,
+    delivery_class,
+    session_launchers,
+    session_registry,
+    startup_features,
+    task_documents,
+)
 from agent_toolkit._common.next_action import ActionableError
 
 if TYPE_CHECKING:
@@ -46,6 +53,24 @@ if TYPE_CHECKING:
     from agent_toolkit._agents_server.service_context import ServiceManagers
 
 _SessionTool = Callable[..., Coroutine[Any, Any, dict[str, Any]]]
+
+
+async def _classified_send(call: Awaitable[dict[str, Any]]) -> dict[str, Any]:
+    try:
+        return await call
+    except ActionableError as error:
+        delivery_class.annotate(error)
+        raise
+    except Exception as error:
+        raise delivery_class.annotate(
+            ActionableError(
+                str(error) or type(error).__name__,
+                next_action=(
+                    "同じ本文をすぐに再送せず、`show`で対象の状態を、必要に応じて`atk agents wait`で結果を確認する。"
+                    "未配送と確かめられた場合だけ`send_message`を再送する"
+                ),
+            )
+        ) from error
 
 
 def register_session_tools(
@@ -146,6 +171,8 @@ def register_session_tools(
                 override_args["record_only"] = True
             if cwd is not None:
                 override_args["cwd"] = cwd
+            if prompt is not None:
+                override_args["instruction"] = prompt
             response = await _manager().start_handoff(handoff_from, model_type=model_type, **override_args)
             public = public_start_response(response)
             public["cwd"] = response["cwd"]
@@ -303,6 +330,7 @@ def register_session_tools(
         model_override_evidence: str
         record_only: bool
         cwd: str
+        instruction: str
 
     class _ReplyOptions(TypedDict, total=False):
         contract_changes: dict[str, str]
@@ -347,9 +375,14 @@ def register_session_tools(
 
         if message is not None:
             if prompt is not None:
-                raise ActionableError(
-                    "promptとmessageは同じ本文の別名であり、同時には指定できません。配送していません。",
-                    next_action="本文をpromptだけに入れて同じsession_idのsend_messageを再実行する",
+                raise delivery_class.annotate(
+                    delivery_class.mark(
+                        ActionableError(
+                            "promptとmessageは同じ本文の別名であり、同時には指定できません。配送していません。",
+                            next_action="本文をpromptだけに入れて同じsession_idのsend_messageを再実行する",
+                        ),
+                        delivery_class.REJECTED,
+                    )
                 )
             prompt = message
         if (
@@ -360,7 +393,7 @@ def register_session_tools(
             and not new_assignment
             and delivery_id is None
         ):
-            response = await _manager().send_message(session_id, prompt, timeout)
+            response = await _classified_send(_manager().send_message(session_id, prompt, timeout))
         else:
             options: _ReplyOptions = {}
             if contract_changes is not None:
@@ -369,14 +402,16 @@ def register_session_tools(
                 options["new_assignment"] = True
             if delivery_id is not None:
                 options["delivery_id"] = delivery_id
-            response = await _manager().send_message(
-                session_id,
-                prompt,
-                timeout,
-                instruction=instruction,
-                extra_params=extra_params,
-                supplement=supplement,
-                **options,
+            response = await _classified_send(
+                _manager().send_message(
+                    session_id,
+                    prompt,
+                    timeout,
+                    instruction=instruction,
+                    extra_params=extra_params,
+                    supplement=supplement,
+                    **options,
+                )
             )
         recipient = _manager().launcher_session_id() if response.get("previous_result") else None
         public = public_send_message_response(response, recipient=recipient)

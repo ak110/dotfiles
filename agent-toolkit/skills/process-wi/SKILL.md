@@ -208,7 +208,9 @@ frontmatterに`merge_branch`を持つマージ用AWIは、implementの「マー�
   不具合単位を持つAWIの採用は`agent-toolkit:verify-changes/SKILL.md`「不具合単位の記録」の手順3・4に従う。
 - 観測できる時刻が先なら`atk wi record-observation`で再開記録を保存し、`inbox`へ戻し、観測の時刻を契機とする冷却期限を付ける。
   時刻を見込めない自然発生待ちは代替の観測を試す。
-- 観測をレーンから引き取る時は、統合許可より先に`pick-wi-check`で観測担当を記録する。
+- 延期adoptを受けたら、統合の前後を問わずその時点で観測担当を記録する（選定原本があれば`pick-wi-check --handoff-observation`、無ければ`atk lane delete --lane <割当識別子> --handoff-observation <WI>`）。
+  同じ時点で返却の実装commitが`git log <統合先branch> --grep "WI: <WI>"`に無ければ、OIDを再開記録へ残し、採用時に`--commit`で渡す。
+  回収済みのレーンへ戻す時は、同じ割当識別子で`atk lane create`する（選定原本があれば先に`pick-wi-check --reopen-wi`、無ければ`--wi <WI>`）。
 - 後日の利用で効果を確かめる採用は効果確認待ちとし、`atk wi effect-check`と`atk run-script effect-candidates`で扱う。
 - 報告の前に、処置を示す全WIを`atk wi list --state=all`の現在の状態と照らし、採否・延期・再開記録の保存を確かめ、公開・CI・統合の成功とWIの完了を区別する。
 
