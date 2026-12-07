@@ -101,14 +101,13 @@ run-skillが起動した担当は再起動せず、個別セッションの範�
 1. `atk config repos`の全登録先について、現在の既定ブランチとその完全なcommit OIDを確かめる。
    作業中の変更は点検対象に混ぜない。
 2. キューの全状態から `weekly_slot` が `architecture@` で始まる直近の報告用UWIを選ぶ。
-   同じリポジトリの記載されたcommitが解決でき、現在のcommitと一致する時だけ省く。
-   省いた先と比較した両方のcommitを記録する。
-   初回、報告なし・読取不能、リポジトリの記載なし、記載されたcommitの解決不能では省かない。
+   同じリポジトリの記載されたcommitが解決でき現在と一致する時だけ省き（初回・報告なし・読取不能・リポジトリの記載なし・解決不能では省かない）、省いた先と比較した両方のcommitを記録する。
    現在の対象commitを確かめられない先は対象なしに数えず、診断して解消できなければ報告を保存せず、点検済みの範囲と再開条件を返して終了する。
 3. 省かなかった先は差分に限らず、対象commitのリポジトリ全体をdesign-standardsの「設計品質の劣化確認」で点検する。
    `agent-basics:harden-from-history`「手順」の範囲と材料の決め方を使い、重複、肥大化、使われなくなった機構の根拠を整理する。
    結合は同じWIのcommitで同時に変わるファイルの組（co-change）の繰り返し、読み手の判断に影響する不一致は`docs/development/`やエージェント向け文書と現行のコード・設定の比較でも確かめられる。
    今の要件と制約で最初から設計するなら存在しない層・抽象・互換ラッパー・置き換え前の実装を洗い出す。
+   遅い・重い試験の上位（`agent-basics:testing-standards/references/testing.md`「速度」）と既存依存（`agent-basics:coding-standards/references/dependency-management.md`「既存依存の見直し」）も点検する。
    外部の呼び出し元が不明な置き換え前の機能は調査した範囲を添え、削除可否をユーザーが判断する候補として報告用UWIへ挙げる。
    型・lint・テストで設計規約を守る案も含め、是正案はQCDの改善が見込める時だけ出す。
    点検したリポジトリごとに完全なcommit OIDを報告に残す。
@@ -136,19 +135,16 @@ run-skillが起動した担当は再起動せず、個別セッションの範�
 ## 設計の点検と画面の巡回の報告
 
 書き込み成果は結果UWIの1件に限る。
-`atk wi add --type=uwi --source run-skill --scope <範囲> --target-repo <報告先> --body-file <原稿>` に次の回答形式の指定を加えて保存する。
-範囲は `agent-toolkit:` に `review-session architecture` または `review-session ui-sweep` を連結した1引数とする。
-報告先は起動入力の値を使う。
-原稿のfrontmatterには `run_skill_report: true` を指定する。
+`atk wi add --type=uwi --source run-skill --scope <範囲> --target-repo <起動入力の報告先> --body-file <原稿>` に次の回答形式を加えて保存する。
+原稿のfrontmatterへ `run_skill_report: true` を指定し、範囲は `agent-toolkit:review-session architecture` または `agent-toolkit:review-session ui-sweep` の1引数とする。
 対象なし・指摘なしでもその結果と範囲、点検または比較したコミットや製品のバージョンを記す。
 途中の失敗は対象なし・指摘なしとして報告しない。
 提案があれば識別子（例: `P1`）、観測した劣化・崩れ、是正案を記す。
 境界に原因がある設計の提案（例: 同じ判断を2つの入口が別々の規則で行う）と、互換処理と補償コードの見分け方はdesign-standardsの「責務帰属（SRP）分析の観点」にある。
 
 提案の採否を問う場合は `--question-type=choice --choices "推奨の提案を全て採用,回答欄に書いた提案IDだけ採用,全て見送る"` を指定する。
-この場合は、回答済みのUWIを処理する担当が回答を読み、選ばれた提案だけを回答後にAWIにする手順をUWI本文に書く。
-AWI原稿のfrontmatterの `proposal_id` には、報告の `weekly_slot` と提案識別子を `/` で連結した値（例: `architecture@2026-11-22/P1`）を指定する。
-同じ提案の再登録を防ぐため、再処理でも同じ値を使う。
+回答済みUWIの処理担当が選んだ提案だけを回答後にAWIにする手順をUWI本文に書く。
+AWI原稿のfrontmatterの `proposal_id` は報告の `weekly_slot` と提案識別子を `/` で連結し（例: `architecture@2026-11-22/P1`）、再登録防止のため再処理でも同じ値を使う。
 提案がなく、ユーザーにしか確かめられない結果を問う場合は `--question-type=yes-no` を指定する。
 質問の根拠は、confirm-with-userの「確認要否の判定」に従い、原稿の判断材料に記す。
 ユーザーの判断を要しない結果だけなら、report-to-userの報告用UWI（事後承認型の作業完了報告）で報告し、回答を待たずに実行を終える。

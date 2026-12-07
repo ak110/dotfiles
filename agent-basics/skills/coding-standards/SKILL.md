@@ -3,7 +3,7 @@ name: coding-standards
 user-invocable: false
 description: >
   コード・スクリプト・CI設定・Dockerfileを書く・直す・レビューする時、既存ファイルを編集・上書きする時と
-  複数ファイルを機械変換する時、文字コード・改行・BOMを扱う時、依存とバージョンの指定を選ぶ・変える時に使う。
+  複数ファイルを機械変換する時、文字コード・改行・BOMを扱う時、依存とバージョンの指定を選ぶ・変える時、既存依存を整理する時に使う。
   `.gitlab-ci.yml`を編集・確認する時とGitLab CIのキーワード仕様・lintの実行方法を参照する時、
   `import pytilpack`を含むコードを読み書きする時、pytilpackのAPI・CLIを参照する時、
   pytilpackへ依存するプロジェクトでPythonの汎用的な処理を新しく実装する時も使う。
@@ -31,8 +31,8 @@ Pythonを初めて編集する時は、例外の有無にかかわらず `agent-
 - 入力の大きさ・件数・長さ・同時実行数などの処理量の上限を決める・見直す時は、コードを書かない設計・計画・レビューでも `agent-basics:coding-standards/references/implementation-time.md` の「処理量の上限の根拠」を読む。
 - 文字コード・改行・BOMを扱う時（入出力、ZIPのファイル名、Unicodeの正規化と比較など）と、識別子やアカウントを大文字小文字を区別せずに比べる処理を実装・レビューする時は、`agent-basics:coding-standards/references/encoding.md` を読む。
   書込ツールが改行やBOMを変える場面と、比較の正規化の決まりがそこにあるため。
-- 依存パッケージ、コンテナーイメージ、言語処理系、CI・自動ビルドのツールやactionのバージョン指定を選ぶ・変える作業を起草・計画・実装・レビューする時は、`agent-basics:coding-standards/references/dependency-management.md` を読む。
-  配布物が渡す`uvx --from`、`dependencies`、`uv run --with`、PEP 723のバージョン指定、Python対応バージョンの追加、pnpmの導入と更新も含む。
+- 依存パッケージ、コンテナーイメージ、言語処理系、CI・自動ビルドのツールやactionを選ぶ・変える・整理する作業を起草・計画・実装・レビューする時は、`agent-basics:coding-standards/references/dependency-management.md` を読む。
+  バージョン指定の変更、既存依存の削除・統合・置換・自前実装への置き換え、配布物が渡す`uvx --from`、`dependencies`、`uv run --with`、PEP 723のバージョン指定、Python対応バージョンの追加、pnpmの導入と更新も含む。
 - 自分の配布物のバージョン番号を決める・上げる・レビューする時と、依存先のバージョン番号から互換性を判断する時は、`agent-basics:coding-standards/references/versioning.md` を読む。
 - CIから公開までの実行順、必須検証、結果の再利用を設計する時と、`.github/workflows/`のYAMLを編集する時は、`agent-basics:coding-standards/references/github-actions.md` を読む。
 - `.gitlab-ci.yml`を編集・確認する時と、GitLab CIのキーワード仕様・典型パターン・lintの実行方法を参照する時は、`agent-basics:coding-standards/references/gitlab-ci.md` を読む。
