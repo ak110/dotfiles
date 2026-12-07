@@ -471,7 +471,8 @@ def test_stop_request_keeps_the_distribution_record_across_restarts(tmp_path: pa
     assert ops.stopped == [orchestrator]
 
 
-def test_a_stopped_orchestrator_is_replaced_and_repeated_failures_stop(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+def test_repeated_failures_pause_and_then_retry_without_a_restart(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    """停止の上限に達しても終わらず、休止の後に後任を起動する（2026-12-07 19:40の停止）。  pyfltr: allow-comment"""
     supervisor, orchestrator = _started(tmp_path, ops)
     outcomes = []
     for index in range(sv.FAILURE_LIMIT):
@@ -479,10 +480,47 @@ def test_a_stopped_orchestrator_is_replaced_and_repeated_failures_stop(tmp_path:
         assert current is not None
         ops.status[current] = "failed"
         outcomes.append(supervisor.step(NOW + 10 + index, "gen-1"))
-    assert outcomes[:-1] == ["continue"] * (sv.FAILURE_LIMIT - 1)
-    assert outcomes[-1] == "stop"
+    assert outcomes == ["continue"] * sv.FAILURE_LIMIT, "上限に達しても止まらない"
     assert ops.stopped[0] == orchestrator
-    assert ops.notified and (tmp_path / "supervisor" / "stopped.json").exists()
+    stopped = json.loads((tmp_path / "supervisor" / "stopped.json").read_text(encoding="utf-8"))
+    paused_at = NOW + 10 + sv.FAILURE_LIMIT - 1
+    assert stopped["resume_at"] == paused_at + sv.FAILURE_PAUSE_SECONDS
+    assert ops.notified and "まで休んでから再び試す" in ops.notified[-1]
+    assert not supervisor.state.failures
+    launched = list(ops.launches)
+
+    restarted = sv.Supervisor(tmp_path / "supervisor", ops)
+    assert restarted.step(paused_at + sv.FAILURE_PAUSE_SECONDS - 1, "gen-1") == "continue"
+    assert ops.launches == launched, "休止の間は起動を試さない（スーパーバイザーを起動し直しても休止は続く）"
+
+    assert restarted.step(paused_at + sv.FAILURE_PAUSE_SECONDS, "gen-1") == "continue"
+    successor = restarted.state.orchestrator
+    assert successor is not None and ops.status[successor] == "running", "休止の後に後任を起動する"
+    assert restarted.state.failure_pause_until is None
+    assert not (tmp_path / "supervisor" / "stopped.json").exists()
+
+
+def test_launch_failures_pause_and_the_launch_succeeds_after_the_pause(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
+    for attempt in range(sv.FAILURE_LIMIT):
+        ops.launch_results[f"orchestrator:{attempt}"] = "failed"
+    for index in range(sv.FAILURE_LIMIT):
+        assert supervisor.step(NOW + index, "gen-1") == "continue"
+    assert supervisor.state.orchestrator is None and supervisor.state.failure_pause_until is not None
+    resume = supervisor.state.failure_pause_until
+    assert supervisor.step(resume, "gen-1") == "continue"
+    assert supervisor.state.orchestrator == "orch-1", "休止の後の起動が成功する"
+
+
+def test_stop_request_is_honored_during_the_failure_pause(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
+    for attempt in range(sv.FAILURE_LIMIT):
+        ops.launch_results[f"orchestrator:{attempt}"] = "failed"
+    for index in range(sv.FAILURE_LIMIT):
+        supervisor.step(NOW + index, "gen-1")
+    (tmp_path / "supervisor" / "stop.json").write_text("{}", encoding="utf-8")
+    assert supervisor.step(NOW + 60, "gen-1") == "stop"
+    assert not (tmp_path / "supervisor" / "stop.json").exists()
 
 
 @pytest.mark.parametrize("after_reboot", ["interrupted", None])
