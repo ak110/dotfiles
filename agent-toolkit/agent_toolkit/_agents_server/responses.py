@@ -28,7 +28,7 @@ from agent_toolkit._agents_server.state import (
     SessionState,
 )
 from agent_toolkit._atk import managed_temp as _managed_temp
-from agent_toolkit._common import session_registry
+from agent_toolkit._common import delivery_class, session_registry
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.runtime_identity import distinct_identities
 
@@ -309,8 +309,11 @@ class ManagerResponses(manager_base.ManagerBase):
         except ValueError:
             parsed = None
         if parsed is None or str(parsed) != session_id.lower():
-            return ActionableError(
-                f"{label} identifier scheme mismatch: {session_id}; expected UUID", next_action=SESSION_ID_NEXT_ACTION
+            return delivery_class.mark(
+                ActionableError(
+                    f"{label} identifier scheme mismatch: {session_id}; expected UUID", next_action=SESSION_ID_NEXT_ACTION
+                ),
+                delivery_class.REJECTED,
             )
         if resolution is None:
             resolution = await run_file_operation(session_registry.resolve, session_id)
@@ -323,10 +326,15 @@ class ManagerResponses(manager_base.ManagerBase):
             if resolution.interrupted_turns:
                 turns = result_projection.interrupted_turns_projection(resolution.interrupted_turns)
                 message += "; interrupted_turns=" + json.dumps(turns, ensure_ascii=False)
-            return ActionableError(message, next_action=UNKNOWN_SESSION_NEXT_ACTION)
-        return ActionableError(
-            f"unknown {label}: {session_id}; no agents_server on this host has a record of this session",
-            next_action=UNKNOWN_SESSION_NEXT_ACTION,
+            return delivery_class.mark(
+                ActionableError(message, next_action=UNKNOWN_SESSION_NEXT_ACTION), delivery_class.REJECTED
+            )
+        return delivery_class.mark(
+            ActionableError(
+                f"unknown {label}: {session_id}; no agents_server on this host has a record of this session",
+                next_action=UNKNOWN_SESSION_NEXT_ACTION,
+            ),
+            delivery_class.REJECTED,
         )
 
     async def _read_notices(self, session_id: str) -> list[notice_inbox.PendingNotice]:

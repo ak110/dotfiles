@@ -23,7 +23,7 @@ from agent_toolkit._agents_server import (
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.responses import EXPIRED_KILL_NEXT_ACTION, EXPIRED_SESSION_NEXT_ACTION, SESSION_ID_NEXT_ACTION
 from agent_toolkit._agents_server.state import TERMINAL_STATUSES, RegistryResumeState, SessionResumeState, SessionState
-from agent_toolkit._common import recorded_process, session_registry, session_registry_state, status_reader
+from agent_toolkit._common import delivery_class, recorded_process, session_registry, session_registry_state, status_reader
 from agent_toolkit._common.next_action import ActionableError
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.mcp")
@@ -108,18 +108,25 @@ class ManagerRegistryRestore(responses.ManagerResponses):
 
     async def _get_session(self, session_id: str) -> SessionState:
         if not isinstance(session_id, str) or not session_id:
-            raise ActionableError("session_id must be a non-empty string", next_action=SESSION_ID_NEXT_ACTION)
+            raise delivery_class.mark(
+                ActionableError("session_id must be a non-empty string", next_action=SESSION_ID_NEXT_ACTION),
+                delivery_class.REJECTED,
+            )
         try:
             session = self.sessions[session_id]
         except KeyError as exc:
             if session_id in self.expired_sessions:
-                raise ActionableError(
-                    f"session retention expired: {session_id}", next_action=EXPIRED_SESSION_NEXT_ACTION
+                raise delivery_class.mark(
+                    ActionableError(f"session retention expired: {session_id}", next_action=EXPIRED_SESSION_NEXT_ACTION),
+                    delivery_class.RESENDABLE,
                 ) from exc
             raise (await self._unresolved_session_error(session_id, label="session")) from exc
         if session.retention_deadline is not None and asyncio.get_running_loop().time() >= session.retention_deadline:
             self._expire_session(session_id)
-            raise ActionableError(f"session retention expired: {session_id}", next_action=EXPIRED_SESSION_NEXT_ACTION)
+            raise delivery_class.mark(
+                ActionableError(f"session retention expired: {session_id}", next_action=EXPIRED_SESSION_NEXT_ACTION),
+                delivery_class.RESENDABLE,
+            )
         return session
 
     async def _resolve_expired_session(self, session_id: str) -> SessionResumeState | None:
@@ -313,11 +320,13 @@ class ManagerRegistryRestore(responses.ManagerResponses):
     ) -> ActionableError:
         diagnosis = await self._diagnose_owner_lost(session_id, resolution)
         if diagnosis is not None:
-            return ActionableError(diagnosis.message(), next_action=owner_lost.OWNER_LOST_NEXT_ACTION)
-        return ActionableError(
-            f"error.recovery=turn_unobserved: {session_id}; {ownership_detail(resolution)}",
-            next_action=next_action + "。" + OWNER_ELSEWHERE_NEXT_ACTION,
-        )
+            error = ActionableError(diagnosis.message(), next_action=owner_lost.OWNER_LOST_NEXT_ACTION)
+        else:
+            error = ActionableError(
+                f"error.recovery=turn_unobserved: {session_id}; {ownership_detail(resolution)}",
+                next_action=next_action + "。" + OWNER_ELSEWHERE_NEXT_ACTION,
+            )
+        return delivery_class.mark(error, delivery_class.RESENDABLE)
 
     @staticmethod
     def _is_registry_resume_state(resume_state: object) -> bool:
@@ -337,7 +346,9 @@ class ManagerRegistryRestore(responses.ManagerResponses):
         notices = notice_inbox.consume_notices(await self._read_registry_notices(session_id))
         if notices:
             message += "; notices=" + json.dumps(notices, ensure_ascii=False, separators=(",", ":"))
-        raise ActionableError(message, next_action=owner_lost.OWNER_LOST_NEXT_ACTION)
+        raise delivery_class.mark(
+            ActionableError(message, next_action=owner_lost.OWNER_LOST_NEXT_ACTION), delivery_class.RESENDABLE
+        )
 
     async def _kill_owner_lost(self, session_id: str) -> dict[str, Any] | None:
         resolution = await run_file_operation(session_registry.resolve, session_id)
@@ -426,18 +437,24 @@ class ManagerRegistryRestore(responses.ManagerResponses):
         ):
             return None
         if resolution.state is session_registry.Resolution.UNREADABLE:
-            raise ActionableError(
-                f"error.recovery=unreadable: {session_id}",
-                next_action="`atk agents wait`で結果を観測し、得られなければ検証済みの状態から新規に起動する",
+            raise delivery_class.mark(
+                ActionableError(
+                    f"error.recovery=unreadable: {session_id}",
+                    next_action="`atk agents wait`で結果を観測し、得られなければ検証済みの状態から新規に起動する",
+                ),
+                delivery_class.REJECTED,
             )
         info = resolution.resume_info or (resolution.handoff_info if include_handoff else None)
         if info is None:
-            raise ActionableError(
-                f"error.recovery=no_resume_info: {session_id}",
-                next_action=(
-                    "同じsessionでは継続できない。未回収の結果は`atk agents wait`で受領し、"
-                    "継続が必要なら検証済みの状態から新規に起動する"
+            raise delivery_class.mark(
+                ActionableError(
+                    f"error.recovery=no_resume_info: {session_id}",
+                    next_action=(
+                        "同じsessionでは継続できない。未回収の結果は`atk agents wait`で受領し、"
+                        "継続が必要なら検証済みの状態から新規に起動する"
+                    ),
                 ),
+                delivery_class.REJECTED,
             )
         persisted_result = (
             (await run_file_operation(self._status_writer.read_result, session_id, expected_turn_seq=info.turn_seq))

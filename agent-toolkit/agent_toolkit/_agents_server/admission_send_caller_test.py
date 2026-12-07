@@ -10,7 +10,7 @@ import pytest
 
 from agent_toolkit._agents_server import admission
 from agent_toolkit._agents_server import manager as server_manager
-from agent_toolkit._common import state_paths
+from agent_toolkit._common import delivery_class, state_paths
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import agents_server_support
 
@@ -34,8 +34,9 @@ async def _leave_before_admission(
             assert asyncio.get_running_loop().time() < deadline, "起動枠の待ちとして登録されない"
             await asyncio.sleep(0.02)
         gone.set()
-        with pytest.raises(ActionableError, match="message was not delivered"):
+        with pytest.raises(ActionableError, match="message was not delivered") as raised:
             await asyncio.wait_for(sending, timeout=10)
+        assert delivery_class.classify(raised.value) == delivery_class.RESENDABLE
     finally:
         holder.release()
 

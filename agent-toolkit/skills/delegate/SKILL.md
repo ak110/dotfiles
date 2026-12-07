@@ -607,6 +607,7 @@ process-wiのレーンの返却ではprocess-wiスキルのレーンの受領の
   タイムアウト、`wait`の`status=completed`、文字列の一致は配送の証拠にならず、配送の不明は未配送の証拠にもならない。
   確かめられなければ再送せず、照会できない範囲と確定に要る観測を委譲元へ返す。
 - 継続不能は、継続の手段を実際に呼んだ結果で判定する。
+  `send_message`の拒否は`配送区分:`の行で処置を選ぶ（`resendable`は条件が整ってから同じ内容を送り直し、`rejected`は直すか新規に起動し、`undetermined`は確かめるまで再送しない）。
   `model_type`の変更による未配送は同じ識別子へ再送せず、未配送の指示を`prompt`に添えて`handoff_from`で後任を起動する。
   `unknown session: <session_id>`や前任を一意に復元できない時は、確認できた記録と残る工程を通常の`start`へ渡す。
   識別子の体系の違いを示すエラーと`session retention expired: <session_id>`は継続できる状態である。
