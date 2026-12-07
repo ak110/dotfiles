@@ -24,7 +24,7 @@ from agent_toolkit._common import (
 )
 from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._common.atomic_file import atomic_write
-lazy from agent_toolkit._atk import config_repositories
+lazy from agent_toolkit._atk import config_repositories, config_secret_readers
 
 CONFIG_FILENAME = "config.json"
 
@@ -298,7 +298,7 @@ def load_config() -> dict[str, str]:
         return {}
     if not isinstance(data, dict):
         return {}
-    return local_setting_strings(data)
+    return local_setting_strings(_revealed_secrets(data))
 
 
 def local_setting_strings(data: Mapping[str, Any]) -> dict[str, str]:
@@ -321,7 +321,28 @@ def load_config_strict() -> dict[str, Any]:
             f"設定ファイル{path}がJSONのobjectではない",
             next_action=f"{path}をJSONのobjectへ直して再実行する",
         )
-    return data
+    try:
+        return _revealed_secrets(data)
+    except ValueError as error:
+        raise _next_action.ActionableError(
+            f"設定ファイル{path}の資格情報を読めない: {error}",
+            next_action="atk config setで該当する資格情報の設定を入れ直す",
+        ) from error
+
+
+def _revealed_secrets(data: dict[str, Any]) -> dict[str, Any]:
+    return {
+        key: env_values.reveal(value) if key in env_values.SETTING_FILES and isinstance(value, str) else value
+        for key, value in data.items()
+    }
+
+
+def _plaintext_secret_keys(config: Mapping[str, Any]) -> list[str]:
+    return [
+        key
+        for key in env_values.SETTING_FILES
+        if isinstance(value := config.get(key), str) and value and not value.startswith(env_values.OBFUSCATED_PREFIX)
+    ]
 
 
 def shared_settings_path(*, fetch_if_stale: bool = False) -> pathlib.Path | None:
@@ -381,7 +402,24 @@ def local_config_lock(path: pathlib.Path) -> Generator[None]:
 
 
 def write_config_locked(path: pathlib.Path, config: dict[str, Any]) -> None:
+    if _plaintext_secret_keys(config) and config_secret_readers.ready():
+        config = {
+            key: env_values.obfuscate(value) if key in env_values.SETTING_FILES and isinstance(value, str) else value
+            for key, value in config.items()
+        }
     atomic_write(path, json.dumps(config, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
+
+
+def obfuscate_stored_secrets() -> bool:
+    path = config_file_path()
+    if not path.exists():
+        return False
+    with local_config_lock(path):
+        stored = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(stored, dict) or not _plaintext_secret_keys(stored) or not config_secret_readers.ready():
+            return False
+        write_config_locked(path, stored)
+    return True
 
 
 def save_config(config: dict[str, Any]) -> None:
