@@ -66,13 +66,15 @@
       "state": "レーンの記録、worktreeとbranch、選定ファイルの統合状態、統合先branch、WIの状態",
       "owners": [
         "agent-toolkit/agent_toolkit/_atk/lane*.py",
-        "agent-toolkit/agent_toolkit/_testing/lane_*.py"
+        "agent-toolkit/agent_toolkit/_testing/lane_*.py",
+        "scripts/pyfltr_precommit.py"
       ],
       "tests": [
         "agent-toolkit/agent_toolkit/_atk/lane_test.py::test_create_reuses_integrated_resources_then_delete_removes_only_owned_lane",
         "agent-toolkit/agent_toolkit/_atk/lane_integration_test.py::test_integrate_public_lifecycle",
         "agent-toolkit/agent_toolkit/_atk/lane_report_test.py::test_saves_a_report_whose_head_is_the_lane_tip",
-        "agent-toolkit/agent_toolkit/_atk/lane_release_test.py::test_merge_release_keeps_integrations_and_adds_release"
+        "agent-toolkit/agent_toolkit/_atk/lane_release_test.py::test_merge_release_keeps_integrations_and_adds_release",
+        "scripts/pyfltr_precommit_test.py::test_integration_gives_pytest_the_integration_timeout_unless_configured"
       ],
       "formal_verification": []
     },
