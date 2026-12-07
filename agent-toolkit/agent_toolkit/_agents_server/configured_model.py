@@ -41,10 +41,18 @@ async def changed_model_error(session: SessionState) -> dict[str, Any] | None:
     try:
         candidates = await run_file_operation(config.parse_unresolved_model_candidates, model_type)
         if codex_models.needs_catalog(candidates):
-            catalog = await codex_models.list_models_from_app_server(
-                on_spawn=codex_spawn_diagnostics.observe("limit_model_catalog")
-            )
-            candidates = codex_models.resolve_candidates(candidates, catalog)
+            catalog: list[dict[str, Any]] = []
+            catalog_error = None
+            try:
+                catalog = await codex_models.list_models_from_app_server(
+                    on_spawn=codex_spawn_diagnostics.observe("limit_model_catalog")
+                )
+            except (OSError, ValueError) as error:
+                catalog_error = str(error)
+            resolved, excluded = codex_models.resolve_available(candidates, catalog, catalog_error=catalog_error)
+            for candidate, reason in excluded.items():
+                _LOG.info("利用上限時のモデル設定の判定から候補を外した: %s（理由: %s）", candidate, reason)
+            candidates = [candidate for _original, candidate in resolved]
         recorded = await run_file_operation(
             unavailable_candidates.load_unavailable_candidates,
             model_type,
