@@ -27,7 +27,7 @@ TARGET_NON_MERGE_3H = 60
 def _history(notes: pathlib.Path, now: float) -> tuple[dict[str, int], dict[str, int]] | None:
     """新規・採用の時刻を、process-loop画面の状況欄と同じ`process_loop_status._history`で読む。
 
-    採用件数の定義を画面・`atk wi process-loop status`と食い違わせないため、履歴の読み方を写さない。
+    採用件数の定義を画面・`atk wi process-loop status`と一致させるため、履歴の読み方を写さない。
     private-notesがGitの作業ツリーでなければ、親のリポジトリを読まないよう未確認とする。  pyfltr: allow-comment
     """
     if not (notes / ".git").exists():
