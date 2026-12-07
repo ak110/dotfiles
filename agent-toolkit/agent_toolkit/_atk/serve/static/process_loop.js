@@ -95,10 +95,23 @@ async function fetchPage(cursor, limit = PAGE_SIZE) {
   return response.json();
 }
 
+// スーパーバイザーが監査役の結果を添えた伝言（`[audit-<連番>]`の項目を含む）。  // pyfltr: allow-comment
+const AUDIT_ITEM = /^- \[audit-\d+\] /m;
+
 function renderEvents(events) {
   const fragment = document.createDocumentFragment();
   for (const event of events) {
-    fragment.append(renderSessionEvent(event, rendered++, {formatTime: formatDisplayTime, scope: transcript, openInitialWork: false}));
+    const audit = event.kind === "injected" && AUDIT_ITEM.test(event.text ?? "");
+    const block = renderSessionEvent(event, rendered++, {
+      formatTime: formatDisplayTime,
+      scope: transcript,
+      openInitialWork: false,
+    });
+    if (audit) {
+      block.classList.add("event-audit");
+      block.querySelector(".event-kind").textContent = "監査役の結果を含む伝言";
+    }
+    fragment.append(block);
   }
   return fragment;
 }

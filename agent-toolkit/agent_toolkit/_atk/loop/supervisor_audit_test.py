@@ -1,0 +1,152 @@
+"""スーパーバイザーが1時間ごとに監査役を独立した会話で起動し、返却を受けて破棄する振る舞い。  pyfltr: allow-comment
+
+外部（agents_server）は`supervisor_test`の偽物の操作で置き換える。
+"""
+
+from __future__ import annotations
+
+import pathlib
+import re
+
+import pytest
+
+from agent_toolkit._atk.loop import periodic
+from agent_toolkit._atk.loop import supervisor as sv
+from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps
+
+
+@pytest.fixture(name="ops")
+def _ops(tmp_path: pathlib.Path) -> FakeOps:
+    return FakeOps(tmp_path)
+
+
+def _started(tmp_path: pathlib.Path, ops: FakeOps) -> tuple[sv.Supervisor, str]:
+    supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
+    supervisor.step(NOW, "gen-1")
+    orchestrator = supervisor.state.orchestrator
+    assert orchestrator is not None
+    return supervisor, orchestrator
+
+
+def _audits(ops: FakeOps) -> list[str]:
+    return [key for key in ops.launches if key.startswith("audit:")]
+
+
+def _audit_end(ops: FakeOps, session: str, body: str, status: str = "completed") -> None:
+    ops.end(session, status)
+    pathlib.Path(ops.entries[-1]["row"]["agent_message_path"]).write_text(body, encoding="utf-8")
+
+
+def test_audit_starts_hourly_only_after_orchestrator_turns(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    supervisor, orchestrator = _started(tmp_path, ops)
+    supervisor.step(NOW + sv.AUDIT_INTERVAL_SECONDS - 1, "gen-1")
+    assert not _audits(ops), "間隔の前は起動しない"
+
+    supervisor.step(NOW + sv.AUDIT_INTERVAL_SECONDS, "gen-1")
+    assert _audits(ops) == ["audit:0"], "起動の後のturnがあれば間隔で起動する"
+    auditor = supervisor.state.audit_session
+    assert auditor is not None and auditor != orchestrator
+    arguments = supervisor._audit_arguments()  # noqa: SLF001  # pylint: disable=protected-access
+    assert arguments["mode"] == "task" and arguments["subagent_md_path"] == sv.AUDIT_ROLE
+    assert arguments["extra_params"]["前回の監査結果"] == "なし"
+
+    _audit_end(ops, auditor, "状態: completed\n" + sv.AUDIT_NOTHING + "\n")
+    supervisor.step(NOW + sv.AUDIT_INTERVAL_SECONDS + 60, "gen-1")
+    assert auditor in ops.stopped, "turnが終わった監査役の会話は破棄する"
+    assert supervisor.state.audit_session is None
+
+    supervisor.step(NOW + 2 * sv.AUDIT_INTERVAL_SECONDS + 1, "gen-1")
+    assert _audits(ops) == ["audit:0"], "前回の監査からオーケストレーターを起こしていなければ省く"
+
+    ops.status[orchestrator] = "completed"
+    ops.end("worker-a")
+    supervisor.step(NOW + 2 * sv.AUDIT_INTERVAL_SECONDS + 2, "gen-1")
+    supervisor.step(NOW + 2 * sv.AUDIT_INTERVAL_SECONDS + 3, "gen-1")
+    assert _audits(ops) == ["audit:0", "audit:1"], "起こした後は次の点検で起動する"
+    arguments = supervisor._audit_arguments()  # noqa: SLF001  # pylint: disable=protected-access
+    assert arguments["extra_params"]["前回の監査結果"].endswith("audit/last.md")
+
+
+def test_only_one_audit_runs_and_a_stuck_one_is_discarded(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    supervisor, orchestrator = _started(tmp_path, ops)
+    start = NOW + sv.AUDIT_INTERVAL_SECONDS
+    ops.status[orchestrator] = "completed"
+    ops.end("worker-a")
+    supervisor.step(start, "gen-1")
+    auditor = supervisor.state.audit_session
+    assert auditor is not None
+    for offset in (1, sv.AUDIT_INTERVAL_SECONDS // 2, sv.AUDIT_TIMEOUT_SECONDS - 1):
+        ops.status[orchestrator] = "completed"
+        ops.end("worker-b")
+        supervisor.step(start + offset, "gen-1")
+    assert _audits(ops) == ["audit:0"], "実行中は2つ目を起動しない"
+    assert auditor not in ops.stopped
+
+    supervisor.step(start + sv.AUDIT_TIMEOUT_SECONDS, "gen-1")
+    assert auditor in ops.stopped, "終わらない監査役は打ち切る"
+    supervisor.step(start + sv.AUDIT_TIMEOUT_SECONDS + 1, "gen-1")
+    assert _audits(ops) == ["audit:0", "audit:1"], "打ち切りの後は次の間隔で起動し直す"
+
+
+def test_audit_findings_reach_the_orchestrator_and_the_next_audit(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    supervisor, orchestrator = _started(tmp_path, ops)
+    supervisor.step(NOW + sv.AUDIT_INTERVAL_SECONDS, "gen-1")
+    auditor = supervisor.state.audit_session
+    assert auditor is not None
+    report = "状態: completed\nオーケストレーターへの伝言:\n- 統合レーンを2件ずつに分けた\n"
+    _audit_end(ops, auditor, report)
+    ops.status[orchestrator] = "completed"
+    supervisor.step(NOW + sv.AUDIT_INTERVAL_SECONDS + 30, "gen-1")
+    assert len(ops.sent) == 1
+    assert "監査役" in ops.sent[0][1]
+    assert auditor not in ops.sent[0][1], "監査役のturn終了を担当の終了として送らない"
+    assert re.search(r"^- \[audit-\d+\] ", ops.sent[0][1], re.M), "画面が監査の項目を見分ける見出し"
+    assert "統合レーンを2件ずつに分けた" in ops.sent[0][1], "結果はオーケストレーターの会話に残す"
+    last = tmp_path / "supervisor" / sv.AUDIT_DIRECTORY / sv.AUDIT_LAST
+    assert last.read_text(encoding="utf-8") == report, "次の監査役へ直近の返却だけを残す"
+
+
+def test_a_failed_audit_launch_waits_for_the_next_interval(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    supervisor, orchestrator = _started(tmp_path, ops)
+    ops.launch_results["audit:0"] = "failed"
+    ops.status[orchestrator] = "completed"
+    ops.end("worker-a")
+    supervisor.step(NOW + sv.AUDIT_INTERVAL_SECONDS, "gen-1")
+    assert supervisor.state.audit_session is None
+    ops.status[orchestrator] = "completed"
+    ops.end("worker-b")
+    supervisor.step(NOW + sv.AUDIT_INTERVAL_SECONDS + 60, "gen-1")
+    assert _audits(ops) == ["audit:0"], "失敗の直後に起動し直さない"
+    assert supervisor.state.orchestrator == orchestrator, "監査役の失敗でオーケストレーターを交代させない"
+    ops.status[orchestrator] = "completed"
+    ops.end("worker-c")
+    supervisor.step(NOW + 2 * sv.AUDIT_INTERVAL_SECONDS, "gen-1")
+    assert _audits(ops) == ["audit:0", "audit:1"]
+
+
+def test_audit_state_survives_a_supervisor_restart(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    supervisor, _ = _started(tmp_path, ops)
+    supervisor.step(NOW + sv.AUDIT_INTERVAL_SECONDS, "gen-1")
+    auditor = supervisor.state.audit_session
+    restarted = sv.Supervisor(tmp_path / "supervisor", ops)
+    assert restarted.state.audit_session == auditor
+    restarted.step(NOW + sv.AUDIT_INTERVAL_SECONDS + 30, "gen-1")
+    assert _audits(ops) == ["audit:0"], "起動し直したスーパーバイザーも実行中の監査役を重ねない"
+
+
+def test_an_audit_without_messages_rides_on_the_next_wake(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    supervisor, orchestrator = _started(tmp_path, ops)
+    supervisor.step(NOW + sv.AUDIT_INTERVAL_SECONDS, "gen-1")
+    auditor = supervisor.state.audit_session
+    assert auditor is not None
+    _audit_end(ops, auditor, "状態: completed\n" + sv.AUDIT_NOTHING + "\n数えた値: レーン0\n")
+    periodic.record(tmp_path / "supervisor", orchestrator, list(periodic.KEYS), at=NOW + sv.AUDIT_INTERVAL_SECONDS)
+    ops.status[orchestrator] = "completed"
+    sent = len(ops.sent)
+    supervisor.step(NOW + sv.AUDIT_INTERVAL_SECONDS + 30, "gen-1")
+    assert len(ops.sent) == sent, "伝言の無い結果だけでは起こさない"
+    ops.end("worker-a")
+    supervisor.step(NOW + sv.AUDIT_INTERVAL_SECONDS + 60, "gen-1")
+    assert len(ops.sent) == sent + 1
+    assert "worker-a" in ops.sent[-1][1]
+    assert "数えた値: レーン0" in ops.sent[-1][1], "次の起こしに添えて会話の記録に残す"

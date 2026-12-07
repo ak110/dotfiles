@@ -1,6 +1,7 @@
 import json
 import os
 import pathlib
+import re
 from types import SimpleNamespace
 
 import playwright.async_api
@@ -206,6 +207,12 @@ async def test_automated_rows_are_closed_on_load_and_refresh(
         await expect(wake.locator("pre")).to_be_hidden()
         await wake.locator("summary").click()
         await expect(wake.locator("pre")).to_be_visible()
+        await expect(wake).not_to_have_class(re.compile(r"\bevent-audit\b"))
+        append("[スーパーバイザーから 01:05]\n- [audit-7] 監査役の結果。伝言は無い。\n状態: completed")
+        await page.clock.fast_forward(11_000)
+        audit = transcript.locator(".kind-injected").filter(has_text="監査役の結果")
+        await expect(audit).to_have_class(re.compile(r"\bevent-audit\b"))
+        await expect(audit.locator(".event-kind")).to_have_text("監査役の結果を含む伝言")
 
 
 @pytest.mark.asyncio(loop_scope="session")
