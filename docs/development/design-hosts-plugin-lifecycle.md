@@ -19,6 +19,14 @@ Claude Codeの会話プロセスは起動引数にも開いたファイルにも
 記録の無い旧版（公開の中断で切り替わらなかった版を含む）は回収せず、旧版を再び公開する時は切り替えの前に記録を消す。
 作成途中で失敗した配布物は公開せず、直前の配布物を公開したまま残す。
 作業ツリー版を`--plugin-dir`で明示して起動する検証は、この公開を経由しない。
+同じ考えで、作業ツリーのHEADに追跡先（`@{upstream}`）へ無いcommitがある時は、新しい配布物を公開せず公開中の配布物を残す（`codex_plugin_manifests.py`の`sync_install`）。
+process-loopのホストは統合先の作業ツリーで`update-dotfiles`も動くため、統合からpushまでの間に実行すると、push前でCIを経ていない統合が配布物とCodexのplugin cacheへ入った（2026-12-06、AWI 20261207-110253-001）。
+判定は作業ツリーを読み終えた後、公開の直前に行い、読み取りの間に統合でHEADが進んだ場合も見送る。
+未commitの変更は条件にしない（手元に変更を持つ全てのホストで配布物が更新されなくなるため）。
+追跡先が無い作業ツリー（初回導入の直後など）はpush前かを判定できず、配布物が無いと導入できないため公開する。
+見送った回は件数と解除の方法（pushする、上流へ合わせる）をpost-applyの案内に出し、update-dotfilesは失敗にしない。
+push済みでCIが未完了か失敗した先端は防がない（CIの照会をupdate-dotfilesへ持ち込むと全ホストの更新がネットワークと認証に依存するため）。
+process-loopの定期の更新は、CIが成功した先端だけを`update-dotfiles --published-head`で取り込む（`agent-toolkit:process-loop/references/periodic-jobs.md`）。
 再現と検証の手順は`pytools/_internal/codex_plugin_manifests_test.py`の`test_published_release_is_never_rewritten`にある。
 
 ## Codexのlocal plugin導入

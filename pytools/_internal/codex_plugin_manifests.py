@@ -880,8 +880,41 @@ def repo_root() -> Path:
     return root
 
 
-def sync(root: Path, *, for_install: bool = False) -> bool:
-    """派生JSONを同期し、差分があった場合は`True`を返す。"""
+class InstallSync(NamedTuple):
+    changed: bool
+    held_commits: int
+
+
+def _unpublished_commits(root: Path) -> int | None:
+    upstream = subprocess.run(  # noqa: S603
+        ["git", "rev-parse", "--verify", "--quiet", "@{upstream}"], cwd=root, check=False, capture_output=True, text=True
+    )
+    if upstream.returncode != 0:
+        return None
+    return int(
+        subprocess.run(  # noqa: S603
+            ["git", "rev-list", "--count", "@{upstream}..HEAD"], cwd=root, check=True, capture_output=True, text=True
+        ).stdout.strip()
+    )
+
+
+def sync_install(root: Path) -> InstallSync:
+    """派生JSONを同期し、ローカル導入用の配布物を公開する。
+
+    HEADに追跡先に無いcommit（push前の統合など）があれば、CIを経ていない内容を配布物にしないため、
+    公開中の配布物を残して新しい配布物の公開を見送り、その件数を`held_commits`に返す。
+    作業ツリーを読み終えた後に判定するので、読み取りの間にHEADが進んだ場合も見送る。
+    追跡先が無い作業ツリー（初回導入の直後など）は判定できず、配布物が無いと導入できないため公開する。pyfltr: allow-comment
+    """
+    expected, stale = _sync_outputs(root)
+    outputs = _local_marketplace_outputs(root, expected)
+    held = _unpublished_commits(root) or 0
+    if held:
+        return InstallSync(changed=stale, held_commits=held)
+    return InstallSync(changed=_publish_local_release(root, outputs) or stale, held_commits=0)
+
+
+def _sync_outputs(root: Path) -> tuple[dict[Path, str], bool]:
     expected = _outputs(root)
     existing = _existing_outputs(root, expected)
     stale = _differences(expected, existing)
@@ -890,11 +923,15 @@ def sync(root: Path, *, for_install: bool = False) -> bool:
             raise OSError(f"派生JSONの書き込みに失敗: {path}")
     for path in set(existing) - set(expected):
         (root / path).unlink(missing_ok=True)
+    return expected, bool(stale)
+
+
+def sync(root: Path, *, for_install: bool = False) -> bool:
+    """派生JSONを同期し、差分があった場合は`True`を返す。"""
     if for_install:
-        codex_changed = _publish_local_release(root, _local_marketplace_outputs(root, expected))
-    else:
-        codex_changed = _sync_codex_root(root, _codex_root_outputs(root, expected))
-    return bool(stale) or codex_changed
+        return sync_install(root).changed
+    expected, stale = _sync_outputs(root)
+    return _sync_codex_root(root, _codex_root_outputs(root, expected)) or stale
 
 
 def check(root: Path) -> bool:
