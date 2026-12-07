@@ -80,7 +80,8 @@ async def changed_model_error(session: SessionState) -> dict[str, Any] | None:
 
 def _engine_pass1_available(engine: str, model_type: str) -> bool:
     if engine == "codex":
-        reserve = codex_reserve.observed()
+        margin = config.codex_reserve_margin()
+        reserve = None if margin is None else codex_reserve.observed(margin_percent=margin)
         if reserve is not None and reserve.reached:
             return False
         if codex_connection.managed():

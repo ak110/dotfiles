@@ -45,8 +45,11 @@ export function choiceLabels(key, item) {
   return item?.choices?.length === 2 && item.choices.includes("true") && item.choices.includes("false") ? BOOLEAN_LABELS : {};
 }
 
+// 空欄が正規の値である設定キーと、空欄の時の表示。  // pyfltr: allow-comment
+export const EMPTY_LABELS = {codex_worker_quota_margin_percent: "プランごとの値"};
+
 export function valueLabel(key, item, value) {
-  if (value == null || value === "") return "未指定";
+  if (value == null || value === "") return EMPTY_LABELS[key] ?? "未指定";
   if (item?.array) return JSON.parse(value).join("、") || "なし";
   const labels = choiceLabels(key, item);
   return Object.hasOwn(labels, value) ? labels[value] : String(value);

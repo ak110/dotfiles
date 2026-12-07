@@ -8,6 +8,8 @@ https://vallettasoftware.com/blog/post/chatgpt-pro-max の値を使う。
 2026-10-29以降、Pro 100が10倍、Pro 200が20倍、Pro 500が50倍である。
 `planType`の値はCodex 0.172.0の`PlanType`（go・pro・prolite・promaxなど）で確かめた。
 観測は起動・継続の前に古ければ取り直す。turn中の通知で更新されるため、使用中は通常新しい。 pyfltr: allow-comment
+余裕幅（`codex_worker_quota_margin_percent`）を数値で指定すると、閾値を「100 − 余裕幅」で上書きする。
+空文字列はプランごとの値を使う。
 """
 
 from __future__ import annotations
@@ -18,7 +20,7 @@ import time
 from collections.abc import Mapping
 from typing import Any
 
-from agent_toolkit._common import display_time, usage_forecast, usage_observation, usage_settings
+from agent_toolkit._common import claude_quota_guard, display_time, usage_forecast, usage_observation, usage_settings
 
 PLAN_MULTIPLIERS: Mapping[str, float] = {"promax": 50.0, "pro": 20.0, "prolite": 10.0}
 _RESERVE_BASE_PLAN = "promax"
@@ -29,7 +31,19 @@ STALE_SECONDS = 300.0
 REASON_PREFIX = "Codexの週次枠をユーザーのチャット用に残すため、Codexの委譲を止めている"
 
 
-def threshold(plan: str | None) -> float:
+def parse_margin_percent(value: str) -> float | None:
+    if value == "":
+        return None
+    try:
+        return claude_quota_guard.parse_margin_percent(value)
+    except ValueError as error:
+        raise ValueError("空文字列（プランごとの値）か、0以上100未満の数値（%）で指定する") from error
+
+
+def threshold(plan: str | None, margin_percent: str = "") -> float:
+    margin = parse_margin_percent(margin_percent)
+    if margin is not None:
+        return 100.0 - margin
     name = (plan or "").strip().lower()
     multiplier = PLAN_MULTIPLIERS.get(name)
     if multiplier is None and "_" in name:
@@ -67,7 +81,7 @@ def _number(value: Any) -> float | None:
     return result if math.isfinite(result) else None
 
 
-def observed(*, now: float | None = None) -> Reserve | None:
+def observed(*, now: float | None = None, margin_percent: str = "") -> Reserve | None:
     current = time.time() if now is None else now
     try:
         snapshot = usage_observation.snapshot(now=current, include_history=False)
@@ -84,7 +98,7 @@ def observed(*, now: float | None = None) -> Reserve | None:
         return None
     plan = str(window.get("contract") or profile.get("contract") or "")
     plan = "" if plan.startswith("unknown") else plan
-    return Reserve(plan, used, threshold(plan), resets_at, observed_at)
+    return Reserve(plan, used, threshold(plan, margin_percent), resets_at, observed_at)
 
 
 def stale(reserve: Reserve | None, *, now: float | None = None) -> bool:

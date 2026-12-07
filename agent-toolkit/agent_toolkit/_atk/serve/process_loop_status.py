@@ -164,10 +164,16 @@ def _usage(now: float) -> dict[str, str | bool | None]:
             return f"週次枠の保護（閾値 {threshold:g}%）"
         return False if prediction.kind in {"zero", "sufficient"} else None
 
-    reserve = codex_reserve.observed(now=now)
-    codex = None
-    if reserve is not None and not codex_reserve.stale(reserve, now=now):
-        codex = reserve.describe() if reserve.reached else False
+    def codex_reserve_state() -> str | bool | None:
+        margin = config.codex_reserve_margin()
+        if margin is None:
+            return False
+        reserve = codex_reserve.observed(now=now, margin_percent=margin)
+        if reserve is None or codex_reserve.stale(reserve, now=now):
+            return None
+        return reserve.describe() if reserve.reached else False
+
+    codex = codex_reserve_state()
     return {"Claude": guard(), "Codex": codex}
 
 
