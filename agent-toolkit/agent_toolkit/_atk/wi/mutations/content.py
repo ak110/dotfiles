@@ -465,12 +465,13 @@ def _cmd_edit(
 
 
 def _duplicate_leading_h2(body: str, message: str) -> str | None:
-    """追記の最初の行が本文の既存のH2（`## 処理結果`を除く）と同じ見出しなら、その見出しを返す。 pyfltr: allow-comment
+    """追記の最初の行が本文の既存のH2と同じ見出しなら、その見出しを返す。 pyfltr: allow-comment
 
     同じ見出しの節が2つあると、最後の節だけを読む照合（完成条件、逐語引用など）が前の節を照合の対象から外す。
+    `## 処理結果`と反映後の観測の再開記録は、追記を重ねて最後の節を現在値として読む節なので除く。
     """
     first = next((line.strip() for line in message.splitlines() if line.strip()), "")
-    if not first.startswith("## ") or first == "## 処理結果":
+    if not first.startswith("## ") or first in ("## 処理結果", f"## {_constants.OBSERVATION_RESUME_HEADING}"):
         return None
     name = first.removeprefix("## ").strip()
     text = (_frontmatter.parse_frontmatter(body) or ({}, body))[1]
