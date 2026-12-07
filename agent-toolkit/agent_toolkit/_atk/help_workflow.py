@@ -224,8 +224,8 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     },
     "atk wi process-loop status": {
         "summary": "process-loopのスーパーバイザーの稼働を表示する",
-        "description": "process-loopのスーパーバイザーの稼働を表示する。\n\n目的: スーパーバイザー（`atk wi process-loop run`）が動いているかと、今のオーケストレーターを確かめる。\n利用場面: 稼働を確認するとき。\n対象と出力: `run.lock`の保持者（`runner.json`のプロセス）が生きていれば稼働中とPIDを、いなければ停止を書く。Linuxではサービス`atk-process-loop.service`の有効・稼働の状態（未設定ならその旨）、今のオーケストレーターの会話IDと世代、スーパーバイザーの会話ID（担当・レーン・WIのリースの所有者）、スーパーバイザーが止まった理由（あれば）、記録の場所も書く。ファイルは変更しない。\n前提: スーパーバイザーと同じ状態ディレクトリを使う。\n復元・後始末: 変更が無いため不要。",
-        "epilog": "実行例:\n\n  atk wi process-loop status",
+        "description": "process-loopのスーパーバイザーの稼働を表示する。\n\n目的: スーパーバイザー（`atk wi process-loop run`）が動いているかと、今のオーケストレーターを確かめる。\n利用場面: 稼働を確認するとき。\n対象と出力: `run.lock`の保持者（`runner.json`のプロセス）が生きていれば稼働中とPIDを、いなければ停止を書く。Linuxではサービス`atk-process-loop.service`の有効・稼働の状態（未設定ならその旨）、今のオーケストレーターの会話IDと世代、スーパーバイザーの会話ID（担当・レーン・WIのリースの所有者）、スーパーバイザーが止まった理由（あれば）、記録の場所も書く。`--lanes`を付けると、続けてスーパーバイザーの会話IDで`atk status`を実行し、スーパーバイザーが所有するレーンの件数と指摘も書く（`exec`を使えない監査役などの会話から読むため）。ファイルは変更しない。\n前提: スーパーバイザーと同じ状態ディレクトリを使う。\n復元・後始末: 変更が無いため不要。",
+        "epilog": "実行例:\n\n  atk wi process-loop status\n  atk wi process-loop status --lanes",
     },
     "atk wi process-loop tell": {
         "summary": "オーケストレーターへユーザーと合意した内容を伝える",

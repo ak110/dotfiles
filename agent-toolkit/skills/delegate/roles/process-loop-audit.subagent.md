@@ -34,6 +34,7 @@ process-loopのスーパーバイザーは1時間ごとに独立した会話で�
 | 伝言と担当の返却 | `inbox/sent/`（ユーザーの伝言）、`events/`（担当のturn終了の本文）、`handoffs/`（交代の引き継ぎ） |
 | 定期の仕事の実施 | `periodic.json`（仕事ごとの前回の実施時刻） |
 | レーン | `atk lane delete --list`（全sessionの登録と前回の回収結果を読むだけで、削除しない）と、各登録の`reports/` |
+| レーンの件数と指摘 | `atk wi process-loop status --lanes`（スーパーバイザーの会話IDで`atk status`を読み取りだけで実行し、取り込み先ごとのレーン数・上限・通常のレーンのWI件数・未割当の件数と指摘を出す） |
 | WI | `atk wi list`、`atk wi list --jsonl`（`has_merge_branch`、`priority`）、`atk wi grep --state all` |
 | ユーザーの環境への反映 | `atk serve versions`、`update-dotfiles logs`、状態ディレクトリの`sync-report.json`・`update-failures.json`、dotfilesの`git log origin/develop`とCIの結果（`gh run list --branch develop`） |
 | 担当の会話 | `atk agents list --include-terminated`で一覧し、必要な会話だけ`atk agents logs`で読む |
@@ -79,6 +80,9 @@ process-loopのスーパーバイザーは1時間ごとに独立した会話で�
    配布物の更新ごとに`uv`の入れ子が増えていないかを、`ps -o pid,ppid,args`でスーパーバイザーのプロセスの祖先をたどって確かめる。
 7. 停滞と無駄。
    進捗が報告されないまま長く動いているレーン、見直す主体と契機が書かれていない待ち、同じ記録の読み直しや起こしても何もしないturnの繰り返しを探す。
+   `atk wi process-loop status --lanes`のレーンの行と指摘（`lane_underfilled`、`lane_capacity_idle`）を記録する。
+   取り込み先ごとのレーン数、各レーンのWI件数、待っている着手可能な件数は、`agent-toolkit:process-wi/SKILL.md`「レーン分けと配分」に照らす。
+   基本より少ない件数のレーンは、件数を減らす理由がオーケストレーターの会話か`judgment.json`の`lane_reason`にあるかを確かめる。
 
 ## 判断の誤りと逸脱の扱い
 

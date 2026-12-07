@@ -40,6 +40,31 @@ def _state(directory: pathlib.Path) -> dict:
     return value if isinstance(value, dict) else {}
 
 
+def build_status_parser(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--lanes",
+        action="store_true",
+        help="スーパーバイザーの会話IDでatk statusを実行し、所有するレーンの件数と指摘も出す（読み取りだけ）",
+    )
+
+
+def cmd_status(args: argparse.Namespace) -> int:
+    print_status()
+    if not args.lanes:
+        return 0
+    supervisor_id = _state(runner.root()).get("supervisor_id")
+    if not supervisor_id:
+        outcome.report_failure(
+            "スーパーバイザーの会話IDが記録に無く、所有するレーンを読めない",
+            next_action="atk wi process-loop runでスーパーバイザーを起動してから実行し直す",
+        )
+        return 1
+    # 監査役など`exec`を使えない会話も、スーパーバイザーが所有するレーンを読めるようにする。  # pyfltr: allow-comment
+    # `--pull`を付けず状態を変えない。  # pyfltr: allow-comment
+    print(flush=True)
+    return subprocess.run(children.argv(["status"]), env=children.environment(supervisor_id), check=False).returncode
+
+
 def print_status() -> None:
     directory = runner.root()
     if runner.is_running(directory):
