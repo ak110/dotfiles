@@ -110,7 +110,7 @@ def test_retry_after_owner_exit_holds_any_undetermined_shell(repo, scan_processe
     for result in (trial_worktree.finish(trial.id), _one_retry()):
         assert not result.removed
         assert f"回収を保留した（pid=-43、{lane_activity.Uncertainty.SHELL.value}）" in result.reason
-        assert "所有者が記録に無いか終了しているため、全プロセスの判定不能" in result.reason
+        assert "所有者が記録に無いか終了しているため、全プロセスのシェル本文の判定不能" in result.reason
     assert trial.path.is_dir()
 
 
@@ -148,3 +148,21 @@ def test_descends_from_follows_parents_to_the_owner():
         finally:
             child.terminate()
     assert trial_worktree._descends_from(-1, current) is None  # pylint: disable=protected-access
+
+
+@pytest.mark.parametrize(
+    ("kind", "explained"), [(lane_activity.Uncertainty.SHELL, True), (lane_activity.Uncertainty.PATH, False)]
+)
+def test_hold_reason_explains_owner_scope_only_for_shell_uncertainty(monkeypatch, kind, explained):
+    owner = process_identity.ProcessIdentity.of(os.getpid())
+    assert owner is not None
+    monkeypatch.setattr(trial_worktree, "_descends_from", lambda _pid, _owner: True)
+
+    reason = trial_worktree._uncertain_reference(  # pylint: disable=protected-access
+        [(-43, kind)],
+        trial_worktree._InvocationReferences(),
+        owner,  # pylint: disable=protected-access
+    )
+
+    assert reason is not None and kind.value in reason
+    assert ("子孫に限って" in reason) is explained

@@ -212,14 +212,16 @@ def _uncertain_reference(
         # 試行のパスを受け取るのは所有者の系統だけで、他の会話が使えば確定した参照として現れる。  # pyfltr: allow-comment
         if owner is not None and kind is lane_activity.Uncertainty.SHELL and _descends_from(pid, owner) is False:
             continue
-        scope = (
-            f"シェル本文の判定不能は回収を始めた所有者（pid={owner.pid}）の子孫に限って保留の理由にした"
-            if owner is not None
-            else "回収を始めた所有者が記録に無いか終了しているため、全プロセスの判定不能を保留の理由にした"
-        )
+        scope = ""
+        if kind is lane_activity.Uncertainty.SHELL:
+            scope = (
+                f"シェル本文の判定不能は回収を始めた所有者（pid={owner.pid}）の子孫に限って保留の理由にした。"
+                if owner is not None
+                else "回収を始めた所有者が記録に無いか終了しているため、全プロセスのシェル本文の判定不能を保留の理由にした。"
+            )
         return (
             f"外部プロセスの引数が試行worktreeを参照しているか確認できないため、回収を保留した（pid={pid}、{kind.value}）。"
-            f"{scope}。対象を参照していないこと、またはそのプロセスの終了を確認してから、同じ回収操作を再実行してください。"
+            f"{scope}対象を参照していないこと、またはそのプロセスの終了を確認してから、同じ回収操作を再実行してください。"
         )
     return None
 
