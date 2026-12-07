@@ -321,8 +321,9 @@ async def test_weekly_payg_rows_of_the_same_account_are_summed(
     await expect(team.locator("h6")).to_have_text("team（browser-test・peer-a）")
     # pyfltr: allow-comment 上限は判定と同じく全端末の最小値（10 USD）で示し、設定不一致と各端末の値を添える。
     await expect(team).to_contain_text(re.compile(r"USD\s+12\.00\s*/\s*USD\s+10\.00（120%）"))
+    # pyfltr: allow-comment peer-aの取得が終わる前は、保存済みの値に確認不能の注記が並ぶ。配列で比べ、注記が1件になるまで待つ。
     await expect(team.locator(".payg-share-note")).to_have_text(
-        "設定不一致: 端末ごとの週予算が異なります（browser-test USD 10.00、peer-a USD 20.00）。最小の週予算で判定します。"
+        ["設定不一致: 端末ごとの週予算が異なります（browser-test USD 10.00、peer-a USD 20.00）。最小の週予算で判定します。"]
     )
     await expect(_row(page, "claude", "peer-b").locator("h6")).to_have_text("peer-b")
     await expect(claude.locator(".payg-host-row")).to_have_count(2)
