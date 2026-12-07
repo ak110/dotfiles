@@ -7,7 +7,6 @@ package collectorが収集順で再生成されても、fixtureの登録を失�
 import asyncio
 import contextlib
 import datetime
-import functools
 import json
 import math
 import os
@@ -21,7 +20,7 @@ import tempfile
 from collections.abc import Callable, Generator, Iterator
 from multiprocessing import resource_tracker
 from types import FrameType
-from typing import Any, cast
+from typing import Any
 
 import playwright.async_api
 import psutil
@@ -39,7 +38,7 @@ from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._atk import managed_temp, usage_refresh
 from agent_toolkit._atk import orchestrator as _orchestrator
 from agent_toolkit._atk.managed_temp import sweep
-from agent_toolkit._common import codex_models, payg_budget, plugin_environment, process_scan, process_tree
+from agent_toolkit._common import codex_models, payg_budget, plugin_environment, process_scan, process_tree, short_pytest
 from agent_toolkit._common import wait_schedule as _wait_schedule
 from agent_toolkit._git import command as _git_command
 from agent_toolkit._hooks import notice
@@ -68,6 +67,7 @@ _BROWSER_EVIDENCE = pytest.StashKey[pathlib.Path]()
 _BROWSER_CONTEXTS = pytest.StashKey[int]()
 _BROWSER_SAVE_ERRORS = pytest.StashKey[dict[str, str]]()
 _BROWSER_FAILURES = pytest.StashKey[dict[str, str]]()
+_SHORT_RUN = pytest.StashKey[bool]()
 _BROWSER_PHASES = {"setup": "準備", "call": "試験中", "teardown": "後始末"}
 
 
@@ -471,22 +471,40 @@ def _claim_verification_basetemp(config: pytest.Config) -> None:
         raise pytest.UsageError(f"pytestの専用領域を確保できない: {error}") from error
 
 
-def _short_slot_requested(config: pytest.Config) -> bool:
-    if (
-        not config.getoption("slot_short", False)
-        or "--slot-short" not in config.invocation_params.args
-        or os.environ.get("PYFLTR_RESERVE_SHORT_SLOT") != "1"
-        or not hasattr(execution_slot, "RESERVE_SHORT_SLOT_ENV")
-        or os.environ.get("PYTEST_PLUGINS")
-        or config.getoption("override_ini")
-        or config.getoption("numprocesses", None)
-        or config.getoption("markexpr") != "not browser and not live_agents"
-        or config.getoption("test_shard")
-        or len(config.args) != 1
-    ):
-        return False
-    path, separator, test = config.args[0].partition("::")
-    return bool(separator and path.endswith(".py") and test and pathlib.Path(path).is_file())
+def _configured_markexpr(config: pytest.Config) -> str:
+    addopts = config.getini("addopts")
+    for index, token in enumerate(addopts):
+        if token == "-m" and index + 1 < len(addopts):
+            return addopts[index + 1]
+    return ""
+
+
+def _is_short_run(config: pytest.Config) -> bool:
+    """少数の試験だけを指定した最外側の実行かを返す。判定の基準は`short_pytest`にある。  pyfltr: allow-comment"""
+    return (
+        not hasattr(config, "workerinput")
+        and not config.option.collectonly
+        and config.args_source is pytest.Config.ArgsSource.ARGS
+        and config.getoption("markexpr") == _configured_markexpr(config)
+        and not config.getoption("test_shard")
+        and not config.getoption("override_ini")
+        and not short_pytest.requests_workers(config.invocation_params.args)
+        and short_pytest.targets_are_short(config.args, config.invocation_params.dir, config.rootpath)
+        and short_pytest.ancestor_slot_directory() is None
+    )
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_cmdline_main(config: pytest.Config) -> Generator[None, object, object]:
+    """xdistがworker数を確定する前に、少数の試験の実行を判定し、workerを使わない設定にする。  pyfltr: allow-comment
+
+    判定の結果は`pytest_configure`が取る枠の種類に使う。
+    """
+    short = _is_short_run(config)
+    config.stash[_SHORT_RUN] = short
+    if short:
+        config.option.numprocesses = 0
+    return (yield)
 
 
 @pytest.hookimpl(tryfirst=True)
@@ -516,11 +534,9 @@ def pytest_configure(config: pytest.Config) -> None:
     # 最外側のpytestは開始から子孫の回収まで実行枠を保持し、試験の途中では待機者へ譲らない。
     # workerと入れ子の実行は、共有APIが祖先の所有を検証して継承する。
     # 収集だけの実行（`--collect-only`）は試験を実行せず、枠が守る外部ツールも起動しないため、枠を取らない。
+    # 少数の試験だけを指定した実行は、共有実行枠ではなく専用の枠を取り、長い検証の終わりを待たない。  pyfltr: allow-comment
     if not config.option.collectonly:
-        hold = execution_slot.hold
-        if _short_slot_requested(config):
-            supported_hold = cast("Callable[..., contextlib.AbstractContextManager[None]]", hold)
-            hold = functools.partial(supported_hold, short=True)
+        hold = short_pytest.hold if short_pytest.uses_short_slot(config.stash.get(_SHORT_RUN, False)) else execution_slot.hold
         stack.enter_context(
             hold(label="pytest", on_wait=_notify_slot_wait, should_abort=resource_diagnostics.slot_wait_probe())
         )
@@ -593,11 +609,6 @@ def pytest_configure(config: pytest.Config) -> None:
 
 def pytest_addoption(parser: pytest.Parser) -> None:
     pytest_cpu_budget.add_options(parser)
-    parser.addoption(
-        "--slot-short",
-        action="store_true",
-        help="短時間と実測した単一のテストを指定し、開発環境の短い検証枠を使う",
-    )
     parser.addoption(
         "--test-shard",
         metavar="INDEX/COUNT",

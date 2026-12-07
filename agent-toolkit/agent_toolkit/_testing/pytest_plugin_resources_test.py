@@ -549,7 +549,8 @@ def test_parallel_worktrees_keep_and_release_their_pytest_fixtures(tmp_path: pat
     for worktree in worktrees:
         run_git(checkout, "worktree", "add", "--detach", str(worktree))
     temp_root = managed_temp.temp_root_path()
-    argv = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-p", pytest_plugin.__name__, "probe_test.py"]
+    # 試験ファイルの指定は専用の枠（1つ）を使うため、共有実行枠2つで並行するディレクトリの指定にする。  pyfltr: allow-comment
+    argv = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-p", pytest_plugin.__name__, "."]
 
     @contextlib.contextmanager
     def active_fixture(worktree: pathlib.Path) -> Generator[pathlib.Path]:
@@ -562,7 +563,6 @@ def test_parallel_worktrees_keep_and_release_their_pytest_fixtures(tmp_path: pat
             PYTEST_DISABLE_PLUGIN_AUTOLOAD="1",
             PYTHONDONTWRITEBYTECODE="1",
             PYFLTR_CACHE_DIR=str(tmp_path / "pyfltr"),
-            PYFLTR_RESERVE_SHORT_SLOT="0",
             FIXTURE_SIGNAL=str(ready),
         )
         env[execution_slot.SLOTS_ENV] = str(execution_slot.DEFAULT_SLOTS)

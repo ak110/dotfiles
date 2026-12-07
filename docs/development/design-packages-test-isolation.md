@@ -19,6 +19,13 @@ xdist 3.8の失敗上限では、controllerの停止理由を`_testing/xdist_sto
 全寿命の排他へ戻すことで、別の検証との重なりを防ぐ目的を保ち、区切りの停止と再開だけの状態を減らす。
 pytestが最外側で実行枠を取得した場合は、controllerが開始からworker・子孫の回収まで`execution_slot.hold`を保持する。
 入れ子の実行とworkerは祖先の所有を継承する。
+ただし、試験ファイルかnode IDだけを5件以下指定し、所要の記録の合計が30秒以下で、既定のマーカー選択のまま分割しない最外側のpytestは、共有枠ではなく少数の試験専用の枠（`agent_toolkit._common.short_pytest`、ホスト全体で1つ）を取り、xdistのworkerを使わない。
+判定と枠の取得は`pytest_cmdline_main`（xdistがworker数を決める前）と`pytest_configure`で行い、`atk run-command`も引数から同じ判定をして外側で同じ枠を取る。
+1件の試験の実行が統合時検証などの長い検証の終わりを数分待っていた（2026年12月7日、lane-11の会話記録）ため、短い実行を長い検証の待ちから分ける。
+上限1とworker 0で最大CPUを1つに固定するため、共有枠がCPUの飽和を防ぐ目的は保つ。
+枠は新しいロックを作らず、pyfltrの`execution_slot.hold`へ別の保存先（既定の保存先の下の`short-pytest`）を渡して使う。
+祖先が共有枠か専用の枠を持つ実行は、同じ枠を継承して新たに取らない（祖先と別の枠を待つと、祖先の枠の解放を待つ実行と互いに待ち合うため）。
+pyfltrの短い検証用の枠の予約（`--slot-short`と`PYFLTR_RESERVE_SHORT_SLOT`）を使う案は、通常の検証の同時実行を2から1へ減らし、公開済みのpyfltrに無いため採らない。
 各worktreeへ別キャッシュを割り当てて枠を分ける案と、dotfiles側で独自のロックや待機台帳を持つ案は、ホスト共有資源の保護を失うか所有管理を二重にするため採らない。
 終了時に回収する子孫からは、同じプロセスのmultiprocessingのresource_trackerを除く。
 trackerはpytestの終了で自ら終わり、先に停止すると終了時の資源解放がtrackerを再起動し、未解放の資源を報告する警告を出力するためである。

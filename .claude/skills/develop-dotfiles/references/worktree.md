@@ -28,6 +28,7 @@
    - `make sync`は環境の実体を確かめ、リンクされた既定の環境や別の作業ツリーに属する環境を拒否する。
    - PyPIの名前解決で失敗した場合は、専用環境へ同期する権限と利用を許可されたローカルキャッシュがあれば `UV_OFFLINE=1 make sync` を実行する。
      `uv.lock` と `.python-version` に必要な依存とPythonがそろえば同期でき、同期後の `uv run` にも `UV_OFFLINE=1` を渡す。
+     GitHubのタグから取得する依存（`pyproject.toml`の`[tool.uv] sources`）も、uvのキャッシュにあることが要る。
      キャッシュが足りないか同期を許可されない時は、同期を要する検証を未実施として報告する。
    - `make format`、`make test`、`make test-browser`、`make test-agents-live`は同期後の検証と子の `uv run` に `UV_NO_SYNC=true` を渡す。
      Makeを経由しないuvや明示の `uv sync` を起動する時も専用環境を確認する。
