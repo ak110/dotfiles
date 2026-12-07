@@ -146,7 +146,6 @@ _JUDGMENT_INPUT = f"""実行例（1行目は初回の生成、2行目は既存�
   {_S.DECISIONS_KEY}:
   - {_S.WI_KEY}: '<WIファイル名>'
     {_S.LANE_KEY}: '<lane-NN。追加の新設はlane-<先頭WIのID>。上流要求だけのWIは「なし」>'
-    優先着手できない理由: '<同じレーンでurgentを通常WIより後に置く理由>'  # 省略可
     {_S.MODEL_TYPES_KEY}: {{実装担当: '<engine:model/effort>', 実行レビュー担当: '<engine:model/effort>'}}  # 明示された役割だけ
     上流投入: '<上流要求だけ|混在>'  # 省略時「なし」。なし以外では上流投入先・上流要求も書く
     上流投入先: ['<投入先>']

@@ -132,8 +132,6 @@ def _validate_entry_filters(filters: dict[str, str]) -> None:
         raise _wi_operations.WebApiInputError("statusが不正です")
     if filters.get("answered", "all") not in _ANSWERED_FILTERS:
         raise _wi_operations.WebApiInputError("answeredが不正です")
-    if filters.get("important", "all") not in _ANSWERED_FILTERS:
-        raise _wi_operations.WebApiInputError("importantが不正です")
     if filters.get("merge_pending", "all") not in _ANSWERED_FILTERS:
         raise _wi_operations.WebApiInputError("merge_pendingが不正です")
     if filters.get("plan", "all") not in _PLAN_FILTERS:
@@ -187,7 +185,6 @@ def _register_query_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) -> 
             "type",
             "status",
             "answered",
-            "important",
             "merge_pending",
             "plan",
             "period",
@@ -366,21 +363,6 @@ def _register_mutation_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) 
     async def stable_edit_entry(filename: str) -> quart.Response:
         current = await runtime.read_workers.run(ops.detail, wi_constants.WI_STATE_INBOX, filename)
         return await edit_entry(str(current["state"]), filename)
-
-    @app.post("/api/entries/important")
-    async def set_important() -> quart.Response:
-        data = _json_object(
-            await _request_json(), allowed={"filename", "important", "expected_content"}, required={"filename", "important"}
-        )
-        if not isinstance(data["filename"], str) or not data["filename"].strip():
-            raise _wi_operations.WebApiInputError("filenameは空でない文字列で指定してください")
-        if not isinstance(data["important"], bool):
-            raise _wi_operations.WebApiInputError("importantはbooleanで指定してください")
-        return quart.jsonify(
-            changed=await workers.run(
-                ops.important, data["filename"], data["important"], _specified_text(data, "expected_content")
-            )
-        )
 
     @app.post("/api/entries/user-comment")
     async def save_user_comment() -> quart.Response:

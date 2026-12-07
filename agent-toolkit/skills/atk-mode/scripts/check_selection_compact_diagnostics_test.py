@@ -53,17 +53,15 @@ _FAULTS = {
     "wi-coverage": (("候補", "割当不足"), True, f"{_UNASSIGNED}: 着手できる候補に割当がない"),
     "wi-bound": (("選定", 1, "レーン"), "lane-02", "レーン数が上限を超える"),
     "wi-prerequisites": (("候補", _SECOND, "prerequisites"), [_WI], "未完の先行WI"),
-    "wi-urgent": (("候補", _THIRD, "priority"), "urgent", "urgentをlane-01の通常WIより先に置く"),
+    "wi-urgent": (("選定", 2, "WI"), _FOURTH, "通常順のWIは古い順に置く"),
     "candidate-uniqueness": (("候補", "重複"), True, "対象系統の候補に同じWIが複数ある"),
-    "urgent-facts": (("候補", _FOURTH, "priority"), "urgent", "urgentに優先の根拠が無い"),
     "order-graph": (("レーン順序", "循環"), {"レーン": "lane-02", _START: [_LANE]}, "開始依存の統合順が循環する"),
 }
 
 _OVERLAYS = {
     "order-lane": ((("レーン順序", "重複の対照"), {"レーン": _LANE}),),
     "wi-prerequisites": ((("選定", 1, "レーン"), "lane-02"),),
-    "wi-urgent": ((("候補", _THIRD, "priority_reason"), "試験用の優先理由"),),
-    "urgent-facts": ((("候補", _FOURTH, "priority_reason"), ""),),
+    "wi-urgent": ((("選定", 3, "WI"), _THIRD),),
     "order-graph": (
         (("選定", 1, "レーン"), "lane-02"),
         (("レーン順序", 0, _START), ["lane-02"]),

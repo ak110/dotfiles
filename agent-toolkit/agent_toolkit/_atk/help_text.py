@@ -491,12 +491,6 @@ HELP["atk wi add"]["description"] += (
     "4. 測定後の`git status`が退避した測定前の状態と合わない時は、後続へ進まず、差分の内容と退避先のパスをユーザーへ報告する。\n"
 )
 
-for _command in ("atk wi list", "atk wi show", "atk wi grep"):
-    HELP[_command]["description"] += (
-        "\n重要フラグ: --important yesで重要項目、--important noで非重要項目へ限定する。"
-        "--important allと省略時は全項目を対象とする。"
-    )
-HELP["atk wi show"]["description"] += "重要フラグの限定は--all指定時に適用する。"
 HELP["atk config list"] = HELP["atk config show"]
 HELP["atk config set"]["description"] += (
     "\n`--account <claude|codex>:<識別子>|current`は、`claude_worker_quota_guard`・`claude_worker_quota_margin_percent`・"

@@ -23,7 +23,6 @@ from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import filters as _wi_filters
 from agent_toolkit._atk.wi import lease as _lease
 from agent_toolkit._atk.wi import observation_record as _wi_observation
-from agent_toolkit._atk.wi import priority as _priority
 from agent_toolkit._atk.wi import progress_source as _progress_source
 from agent_toolkit._atk.wi import readiness as _wi_readiness
 from agent_toolkit._atk.wi import snapshot as _wi_snapshot
@@ -101,8 +100,6 @@ class RepositorySnapshot:
                 "source": parse_source(text),
                 "detailed": is_detailed(metadata),
                 "depends_on": metadata.get("depends_on", []),
-                "priority": _priority.priority_of(metadata),
-                "priority_reason": _priority.reason_of(metadata, body),
                 "summary": uwi_body_summary(text, sys.maxsize) if kind == WI_TYPE_UWI else body_summary(text, sys.maxsize),
                 "body": text,
                 "staleness": _staleness(text, self.repository.worktree, now, base=base),
@@ -332,10 +329,7 @@ def _print_json_entries(
             "blocked_reason": reason,
             "source": parse_source(text),
             "has_merge_branch": entry_type == WI_TYPE_AWI and has_merge_branch(metadata),
-            "important": _wi_filters.is_important(text),
             "merge_branch": _wi_filters.merge_branch(entry_type, metadata),
-            "priority": _priority.priority_of(metadata),
-            "priority_reason": _priority.reason_of(metadata, body),
             "effect_check": (parse_frontmatter(text) or ({}, ""))[0].get("effect_check"),
             "effect_check_reason": _effect_check.pending_reason(text),
             "summary": summary,
@@ -415,7 +409,6 @@ def _validate_named_staleness_options(args: argparse.Namespace) -> None:
         )
         or args.type != ["all"]
         or args.answered != ["all"]
-        or args.important != "all"
         or getattr(args, "user_comment", "all") != "all"
         or getattr(args, "merge_branch", "all") != "all"
     ):
@@ -473,7 +466,6 @@ def cmd_list(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
         or set(args.status) != {"processable"}
         or set(args.type) != {"all"}
         or set(args.answered) != {"all"}
-        or getattr(args, "important", "all") != "all"
         or getattr(args, "user_comment", "all") != "all"
         or getattr(args, "merge_branch", "all") != "all"
         or getattr(args, "effect_check", None) is not None
@@ -552,7 +544,6 @@ def cmd_list(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
                 and ("all" in kinds or entry[4] in kinds)
                 and _wi_filters.answered_matches(entry[4], entry[2], args.answered)
                 and _wi_filters.source_matches_any(parse_source(entry[2]), args.source)
-                and _wi_filters.important_matches(entry[2], getattr(args, "important", "all"))
                 and _wi_filters.user_comment_matches(entry[2], getattr(args, "user_comment", "all"))
                 and (
                     getattr(args, "merge_branch", "all") == "all"
@@ -605,7 +596,6 @@ def cmd_list(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
         answered=args.answered,
         source=args.source,
         texts=texts,
-        important=getattr(args, "important", "all"),
         snapshot=_wi_snapshot.new_entries(all_entries, baseline) if baseline is not None else all_entries,
         target_branch=target_branch,
         branch_settings=branch_settings,

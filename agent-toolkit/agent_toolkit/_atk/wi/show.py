@@ -237,7 +237,6 @@ def cmd_show(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
         entry_type=args.type,
         answered=args.answered,
         source=args.source,
-        important=getattr(args, "important", "all"),
         target_branch=_wi_branches.requested_filter(args, resolved_repos, branch_settings),
         branch_settings=branch_settings,
         indexed=True,

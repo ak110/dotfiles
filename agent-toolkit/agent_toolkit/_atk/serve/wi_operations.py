@@ -205,7 +205,6 @@ def _entry(
         "kind": kind,
         "state": state,
         "filename": path.name,
-        "important": metadata.get("important") is True,
         "merge_branch": merge_branch,
         "merge_pending": wi_filters.is_merge_pending(state, merge_branch),
         "answered": answered,
@@ -442,8 +441,6 @@ class Operations:
             is_plan = indexed.kind == wi_constants.WI_TYPE_AWI and isinstance(metadata.get("plan_file"), str)
             if plan_filter != "all" and is_plan != (plan_filter == "plan"):
                 continue
-            if not wi_filters.important_value_matches(metadata.get("important") is True, filters.get("important", "all")):
-                continue
             merge_pending_filter = filters.get("merge_pending", "all")
             if merge_pending_filter != "all" and wi_filters.is_merge_pending(
                 indexed.state, wi_filters.merge_branch(indexed.kind, metadata)
@@ -517,7 +514,7 @@ class Operations:
                 }
             )
         if waiting:
-            return sorted(result, key=lambda item: (item["important"] is not True, str(item["filename"]))), warnings
+            return sorted(result, key=lambda item: str(item["filename"])), warnings
         return sorted(result, key=lambda item: str(item["filename"]), reverse=True), warnings
 
     def process_loop_queue(self) -> tuple[list[dict[str, object]], list[dict[str, str]]]:
@@ -732,15 +729,6 @@ class Operations:
             )
         except SystemExit as error:
             raise WebApiInputError("指定したエントリを操作できません") from error
-
-    def important(self, filename: str, important: bool, expected_content: str | None = None) -> bool:
-        return awi_mutations.set_entry_importance(
-            self.private_notes,
-            filename=filename,
-            important=important,
-            expected_content=expected_content,
-            storage=self._storage,
-        )
 
     def user_comment(self, state: str, filename: str, comment: str, expected_content: str) -> bool:
         if state not in {wi_constants.WI_STATE_INBOX, wi_constants.WI_STATE_HOLD}:

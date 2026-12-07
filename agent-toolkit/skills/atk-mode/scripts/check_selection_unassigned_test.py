@@ -58,7 +58,7 @@ def queue(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> tuple[path
         json.dumps({_REPO: {"path": str(repo), "branches": ["main", "release"], "default_branch": "main", "edit": "allow"}}),
     )
     _write(notes, _ASSIGNED, state="processing")
-    _write(notes, _URGENT, priority="urgent")
+    _write(notes, _URGENT)
     _write(notes, _NORMAL)
     _write(notes, _COOLDOWN, cooldown_until="2099-01-01T00:00:00+00:00")
     _write(notes, _DEPENDENT, depends_on=["20261023-124500-001.md"])
@@ -94,7 +94,7 @@ def test_successor_finds_unassigned_ready_before_and_after_assignment(
     assert _command(repo, selected, "--deferral-record", str(deferred)) == 0
     result = json.loads(capsys.readouterr().out)
     assert (result["target_repo"], result["target_branch"]) == (_REPO, "main")
-    assert [(row["wi"], row["priority"]) for row in result["unassigned"]] == [(_URGENT, "urgent"), (_NORMAL, "normal")]
+    assert [row["wi"] for row in result["unassigned"]] == [_URGENT, _NORMAL]
     assert result["unassigned"][0]["deferral_records"] == [f"{deferred}:3"]
     assert result["unassigned"][1]["deferral_records"] == []
     assert selected.read_bytes() == before

@@ -334,7 +334,6 @@ export async function clearFilters({timing = {}, mode = 'normal'} = {}) {
   byId('state-filter').value = 'all';
   byId('period-filter').value = 'all';
   byId('answer-filter').value = 'all';
-  byId('important-filter').value = 'all';
   byId('target-filter').value = '';
   byId('target-branch-filter').value = '';
   byId('source-filter').value = 'all';

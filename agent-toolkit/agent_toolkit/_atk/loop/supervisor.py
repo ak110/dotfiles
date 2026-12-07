@@ -4,7 +4,7 @@
 
 スーパーバイザーは判断をしない。担当のturn終了・ユーザーの伝言・急ぎのWIの新着・時刻の契機・定期の仕事の期日をオーケストレーターのturnの区切りで1通にまとめて送り、
 オーケストレーターが止まったか交代を求めた時に後任を起動するだけである（設計は`docs/development/design-process-loop-llm-orchestrator.md`）。
-スーパーバイザーの記録（`state.json`）は配送の読み位置（知らせ済みの急ぎのWIの名前を含む）とオーケストレーターの会話IDだけで、
+スーパーバイザーの記録（`state.json`）は配送の読み位置とオーケストレーターの会話IDだけで、
 レーンとWIの状態は持たない（正はレーンの登録・WIのリース・Git）。
 読み位置は送信の成功の後に進めるので、途中で落ちた時は同じ伝言を送り直す（少なくとも1回）。
 """
@@ -121,9 +121,6 @@ class Operations(Protocol):
     def info(self, session_id: str) -> SessionInfo: ...
     def send(self, session_id: str, text: str) -> str | None: ...
     def journal(self) -> Iterable[Mapping[str, Any]]: ...
-    def urgent(self) -> Iterable[str] | None:
-        """着手前（inbox・processing）で`priority: urgent`のWIのファイル名。読めなければNone。  pyfltr: allow-comment"""
-
     def notify(self, title: str) -> None: ...
     def read_service_load(self) -> service_load.Snapshot | None: ...
     def registered_lanes(self) -> set[str] | None:
@@ -182,8 +179,6 @@ class State:
     pending_handoff: dict[str, str] | None = None
     rotation_notice: dict[str, str] | None = None
     failures: list[float] = dataclasses.field(default_factory=list)
-    urgent_seen: list[str] = dataclasses.field(default_factory=list)
-    urgent_seq: int = 0
     distribution_seen: str | None = None
     """採用済みと異なる配布物の値のうち最後に見たもの。Noneは不一致が無い。  pyfltr: allow-comment"""
     distribution_first_at: float | None = None
@@ -528,35 +523,13 @@ class Supervisor:
             except OSError, ValueError, KeyError, TypeError:
                 text = f"（読めない伝言 {path.name}）"
             st.pending.append({"id": f"msg-{path.stem}", "text": text})
-        urgent_changed = self._ingest_urgent()
-        if not entries and not inbox and not urgent_changed:
+        if not entries and not inbox:
             return
         self._save()
         sent = self.directory / "inbox" / "sent"
         for path in inbox:
             sent.mkdir(parents=True, exist_ok=True)
             shutil.move(path, sent / path.name)
-
-    def _ingest_urgent(self) -> bool:
-        """新しく急ぎになったWIを項目にする。急ぎでなくなった名前は忘れ、再び急ぎになれば別のIDで知らせ直す。
-
-        IDは急ぎになった回ごとに連番を付ける。再配送は同じID、新しい急ぎの発生は別のIDになる。  pyfltr: allow-comment
-        """
-        st = self.state
-        found = self.ops.urgent()
-        if found is None:
-            return False
-        current = sorted(set(found))
-        if current == st.urgent_seen:
-            return False
-        queued = {item.get("urgent") for item in st.pending}
-        for name in current:
-            if name in st.urgent_seen or name in queued:
-                continue
-            st.urgent_seq += 1
-            st.pending.append({"id": f"urgent-{st.urgent_seq}", "urgent": name})
-        st.urgent_seen = current
-        return True
 
     def _housekeep(self, now: float) -> None:
         """起動後の最初の点検で旧方式の記録を消し、周期ごとに期限を過ぎた記録と世代を消す。  pyfltr: allow-comment
@@ -872,8 +845,6 @@ def _item_line(item: Mapping[str, Any]) -> str:
             f"スーパーバイザー宛ての担当のturn終了を含みうる行{item['lost']}件を読めなかった。"
             "atk wi process-loop exec -- agents list --include-terminatedで担当の状態を確かめる。"
         )
-    if "urgent" in item:
-        return f"{head} 急ぎ（urgent）のWI {item['urgent']} が着手前に加わった。選定と稼働中の担当への割り込みを判断する。"
     if "text" in item:
         return f"{head} ユーザーの指示（/intervene経由）: {item['text']}"
     if "audit" in item:

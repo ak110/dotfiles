@@ -20,7 +20,6 @@ from agent_toolkit._atk.serve.browser_support_test import (  # noqa: F401  # pyl
     _wait_screen_requests_consumed,
 )
 from agent_toolkit._testing.serve_browser_wi_support import _entry_path
-from agent_toolkit._testing.serve_support import _disable_wi_git
 
 pytestmark = [
     pytest.mark.browser,
@@ -439,7 +438,7 @@ async def test_work_item_search_modes_preserve_conditions_and_clear(browser_harn
     await playwright.async_api.expect(page.locator("#wi-mode-search")).to_be_checked()
     await playwright.async_api.expect(page.locator("#entry-list .entry-select").filter(has_text=old_name)).to_be_visible()
     await _open_filters(page)
-    for field in ("kind", "state", "period", "answer", "important"):
+    for field in ("kind", "state", "period", "answer"):
         await playwright.async_api.expect(page.locator(f"#{field}-filter")).to_have_value("all")
     await playwright.async_api.expect(page.locator("#target-filter")).to_have_value("")
     await playwright.async_api.expect(page.locator("#source-filter")).to_have_value("all")
@@ -772,41 +771,3 @@ async def test_work_item_filter_fit_order_and_computed_contrast(
     assert metrics["fits"] and metrics["labelAbove"] and metrics["filterBeforeList"], metrics
     assert metrics["textContrast"] >= 4.5
     assert metrics["borderContrast"] >= 3
-
-
-@pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.parametrize("filename", ["awi.md", "question.md", "adopted.md"])
-async def test_work_item_important_toggle_badge_and_filter(
-    browser_harness: _BrowserHarness, monkeypatch: pytest.MonkeyPatch, filename: str
-) -> None:
-    _disable_wi_git(monkeypatch)
-    page = browser_harness.page
-    await page.set_viewport_size({"width": 320, "height": 800})
-    await page.goto(browser_harness.base_url + "/?filename=" + filename)
-    detail = page.locator("#detail-dialog")
-    await playwright.async_api.expect(detail).to_be_visible()
-    await detail.locator("#detail-more > summary").click()
-    await page.get_by_role("button", name="重要設定", exact=True).click()
-    await playwright.async_api.expect(detail).to_be_hidden()
-    await playwright.async_api.expect(page.locator("#operation-notice")).to_contain_text("重要設定しました")
-    await _open_filters(page)
-    await page.get_by_label("状態", exact=True).select_option("all")
-    await page.get_by_label("重要", exact=True).select_option("yes")
-    row = page.locator(f'.entry-select[data-key="{filename}"]')
-    await playwright.async_api.expect(row.locator("..").locator("..").locator(".important-badge")).to_have_text("important")
-    await playwright.async_api.expect(row).to_have_attribute("aria-label", re.compile("、important、"))
-    assert await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
-    await row.focus()
-    await page.keyboard.press("Enter")
-    await detail.locator("#detail-more > summary").click()
-    await page.get_by_role("button", name="重要解除", exact=True).click()
-    await playwright.async_api.expect(detail).to_be_hidden()
-    await playwright.async_api.expect(row).to_have_count(0)
-    await page.get_by_label("重要", exact=True).select_option("no")
-    await playwright.async_api.expect(row).to_be_visible()
-    await playwright.async_api.expect(row.locator("..").locator("..").locator(".important-badge")).to_have_count(0)
-    saved_paths = list(browser_harness.root.rglob(filename))
-    assert len(saved_paths) == 1
-    assert "important:" not in saved_paths[0].read_text(encoding="utf-8")
-    await page.get_by_role("button", name="条件をクリア", exact=True).first.click()
-    await playwright.async_api.expect(page.get_by_label("重要", exact=True)).to_have_value("all")

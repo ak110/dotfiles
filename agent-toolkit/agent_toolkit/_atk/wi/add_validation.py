@@ -11,7 +11,6 @@ from agent_toolkit._atk.wi import constants as _constants
 from agent_toolkit._atk.wi import entries as _entries
 from agent_toolkit._atk.wi import frontmatter as _frontmatter
 from agent_toolkit._atk.wi import headings as _headings
-from agent_toolkit._atk.wi import priority as _priority
 from agent_toolkit._atk.wi import uwi_body as _uwi
 from agent_toolkit._atk.wi.constants import REPORT_TITLE_PREFIX, WI_TYPE_AWI, WI_TYPE_UWI
 from agent_toolkit._atk.wi.repo import resolve_repo_id_or_raise
@@ -425,7 +424,12 @@ _RETIRED_ADD_KEYS = frozenset(
         "created",
         "origin_session",
         "origin_locator",
-        *_priority.LEGACY_REASON_KEYS,
+        "important",
+        "priority",
+        "priority_operation",
+        "priority_impact",
+        "priority_evidence",
+        "priority_release",
     }
 )
 

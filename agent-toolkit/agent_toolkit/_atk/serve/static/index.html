@@ -101,14 +101,6 @@
               </select>
             </div>
             <div class="filter-field">
-              <label for="important-filter">重要</label>
-              <select id="important-filter">
-                <option value="all">すべて</option>
-                <option value="yes">重要</option>
-                <option value="no">非重要</option>
-              </select>
-            </div>
-            <div class="filter-field">
               <label for="source-filter">source</label>
               <select id="source-filter" title="human: sourceが無い項目（画面から作った項目など）、agent: sourceがある項目（エージェントが起票した項目）、implement・add-awi-by-user: その投入元の項目">
                 <option value="all">all</option>
@@ -236,7 +228,6 @@
         <details id="detail-more" class="detail-more">
           <summary>その他の操作</summary>
           <div class="detail-more-actions">
-            <button id="important-button" class="button-secondary" type="button" hidden>重要設定</button>
             <button id="user-comment-button" class="button-secondary" type="button" hidden>ユーザーコメント</button>
             <button id="hold-button" class="button-secondary" type="button" hidden>保留</button>
             <button id="unhold-button" class="button-secondary" type="button" hidden>保留を解除</button>

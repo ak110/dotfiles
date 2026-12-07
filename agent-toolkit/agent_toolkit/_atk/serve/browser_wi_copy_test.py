@@ -135,7 +135,6 @@ async def test_duplicate_titles_are_not_displayed_or_removed_from_copy(browser_h
         await expect(row.locator(".target-repo-cell")).to_have_text("item-repo")
         await expect(row.locator(".entry-kind")).to_have_text("awi")
         await expect(row.locator(".state-badge")).to_have_text("inbox")
-        await expect(row.locator(".important-badge")).to_have_text("important")
         await expect(row.locator(".branch-badge")).to_have_text("demo")
         await expect(row.locator(".plan-badge")).to_have_text("plan")
         await expect(row.locator("time")).to_have_count(0)

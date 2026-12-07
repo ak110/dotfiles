@@ -211,9 +211,6 @@ export function setDetailMode(mode) {
   byId('decision-panel').dataset.action = decisionAction;
   if (decisionAction) byId('decision-heading').textContent = decisionAction === 'adopt' ? '採用' : '却下';
   byId('edit-button').hidden = mutating || !wiState.currentEntry || !EDITABLE_STATES.has(wiState.currentEntry.state);
-  byId('important-button').hidden = mutating || !wiState.currentEntry;
-  // 確認状態は確認状態を持つ未終了のAWIだけが切り替えられ、ボタンの文言で次の操作を示す。
-  byId('important-button').textContent = wiState.currentEntry?.important === true ? '重要解除' : '重要設定';
   byId('user-comment-button').hidden = mutating || wiState.currentEntry?.user_comment_editable !== true;
   byId('adopt-button').hidden = mutating || !mutable;
   byId('reject-button').hidden = mutating || !mutable || wiState.currentEntry.kind !== 'awi';
@@ -248,7 +245,7 @@ export function setDetailMode(mode) {
 
 export function syncDetailMutationAvailability() {
   for (const id of [
-    'edit-button', 'user-comment-button', 'delete-button', 'important-button',
+    'edit-button', 'user-comment-button', 'delete-button',
     'save-entry-button', 'save-answer-button', 'save-next-answer-button', 'skip-answer-button', 'save-user-comment-button',
     'adopt-button', 'reject-button', 'hold-button', 'unhold-button', 'return-to-inbox-button',
     'confirm-adopt-button', 'confirm-reject-button'

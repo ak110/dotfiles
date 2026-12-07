@@ -76,21 +76,6 @@ def source_matches_any(entry_source: str | None, filter_values: str | Iterable[s
     return any(source_matches(entry_source, value) for value in _values(filter_values))
 
 
-def is_important(text: str) -> bool:
-    parsed = parse_frontmatter(text)
-    return parsed is not None and parsed[0].get("important") is True
-
-
-def important_matches(text: str, filter_values: str | Iterable[str]) -> bool:
-    values = set(_values(filter_values))
-    return "all" in values or important_value_matches(is_important(text), values)
-
-
-def important_value_matches(important: bool, filter_values: str | Iterable[str]) -> bool:
-    values = set(_values(filter_values))
-    return "all" in values or ("yes" if important else "no") in values
-
-
 def merge_branch(kind: str | None, metadata: Mapping[str, object]) -> str | None:
     value = metadata.get("merge_branch")
     return value if kind == WI_TYPE_AWI and isinstance(value, str) and has_merge_branch(metadata) else None
