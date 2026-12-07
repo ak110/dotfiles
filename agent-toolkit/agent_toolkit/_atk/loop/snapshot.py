@@ -25,6 +25,7 @@ from agent_toolkit._git import command as git
 WINDOW_SHORT = 1800
 WINDOW_LONG = 10800
 TARGET_NON_MERGE_3H = 60
+_HISTORY_LIMIT = 512
 
 
 def _git_read(notes: pathlib.Path, args: list[str]) -> bytes | None:
@@ -48,7 +49,7 @@ def _history(notes: pathlib.Path, now: float) -> tuple[dict[str, int], dict[str,
     args = [
         "log",
         f"--since=@{int(now - WINDOW_LONG)}",
-        "--max-count=513",
+        f"--max-count={_HISTORY_LIMIT + 1}",
         "--no-renames",
         "--diff-filter=AM",
         "--format=%x1e%ct%x00%s",
@@ -58,7 +59,7 @@ def _history(notes: pathlib.Path, now: float) -> tuple[dict[str, int], dict[str,
         "--",
     ]
     raw = _git_read(notes, args)
-    if raw is None or len(raw) > 1024 * 1024:
+    if raw is None or len(raw) > 1024 * 1024 or raw.count(b"\x1e") > _HISTORY_LIMIT:
         return None
     added: dict[str, int] = {}
     adopted: dict[str, int] = {}
@@ -105,6 +106,8 @@ def _count_window(times: Sequence[float] | None, now: float, window: int) -> int
 
 def _age_seconds(timestamp: object, now: float) -> int | None:
     if isinstance(timestamp, (int, float)) and not isinstance(timestamp, bool):
+        if float(timestamp) <= 0:
+            return None
         return max(0, int(now - float(timestamp)))
     if isinstance(timestamp, str) and timestamp:
         try:
@@ -117,33 +120,36 @@ def _age_seconds(timestamp: object, now: float) -> int | None:
     return None
 
 
-def _scan_queue(notes: pathlib.Path) -> tuple[dict[str, Any] | None, dict[str, bool]]:
+def _scan_queue(notes: pathlib.Path, now: float) -> tuple[dict[str, Any] | None, dict[str, bool] | None]:
     if not notes.is_dir():
-        return None, {}
+        return None, None
     try:
-        index = entry_index.EntryIndex(notes, cache_path=entry_index.default_cache_path())
+        index = entry_index.EntryIndex(notes, cache_path=None)
         entries, warnings = index.scan(wi_constants.WI_STATES)
     except OSError, ValueError:
-        return None, {}
-    merge_by_name: dict[str, bool] = {row.path.name: bool(row.metadata.get("merge_branch")) for row in entries}
+        return None, None
+    non_merge_awi_by_name: dict[str, bool] = {
+        row.path.name: row.kind == wi_constants.WI_TYPE_AWI and not bool(row.metadata.get("merge_branch")) for row in entries
+    }
     if warnings:
-        return None, merge_by_name
+        return None, non_merge_awi_by_name
+    now_utc = datetime.datetime.fromtimestamp(now, tz=datetime.UTC)
     try:
         resolver_cache: dict[str, str | None] = {}
         readiness = wi_readiness.calculate_readiness(
             notes,
             None,
+            now=now_utc,
             snapshot=wi_readiness.snapshot_from_index(entries, resolver_cache=resolver_cache),
             branch_settings=wi_branches.registry(),
             resolver_cache=resolver_cache,
         )
     except OSError, ValueError:
-        return None, merge_by_name
+        return None, non_merge_awi_by_name
     ready_set = set(readiness.ready)
     merge_counts: Counter[str] = Counter()
     ready_count = 0
     hold_count = 0
-    cooldown_count = 0
     unanswered_uwi = 0
     for row in entries:
         if row.state not in wi_constants.WI_ACTIVE_STATES:
@@ -154,8 +160,6 @@ def _scan_queue(notes: pathlib.Path) -> tuple[dict[str, Any] | None, dict[str, b
         if row.kind == wi_constants.WI_TYPE_AWI:
             if row.state == "hold":
                 hold_count += 1
-            if row.metadata.get("cooldown_until"):
-                cooldown_count += 1
             if row.metadata.get("merge_branch"):
                 if row.state == "inbox" and is_ready:
                     merge_counts["ready"] += 1
@@ -172,10 +176,10 @@ def _scan_queue(notes: pathlib.Path) -> tuple[dict[str, Any] | None, dict[str, b
             "ready": ready_count,
             "merge": {key: merge_counts[key] for key in ("ready", "hold", "processing")},
             "hold": hold_count,
-            "cooldown": cooldown_count,
+            "cooldown": len(readiness.cooldown_pending),
             "unanswered_uwi": unanswered_uwi,
         },
-        merge_by_name,
+        non_merge_awi_by_name,
     )
 
 
@@ -194,13 +198,9 @@ def _lane_reports_summary(record_path: pathlib.Path, lane_name: str, now: float)
         if len(parts) != 2:
             continue
         stamp_part, phase = parts
-        if stamp_part.isdigit():
-            stamp = int(stamp_part) / 1_000_000_000
-        else:
-            try:
-                stamp = item.stat().st_mtime
-            except OSError:
-                continue
+        if not stamp_part.isdigit():
+            continue
+        stamp = int(stamp_part) / 1_000_000_000
         matched.append((stamp, phase))
         if phase == "integration_ready":
             integration_ready_count += 1
@@ -225,14 +225,17 @@ def _collect_lanes(supervisor_id: object, now: float) -> list[dict[str, Any]] | 
         record_path_raw = row.get("record_path")
         if not isinstance(record, dict) or not isinstance(record_path_raw, (str, pathlib.Path)):
             continue
+        if record.get("ready") is not True or lane_records.recovered(record):
+            continue
         integration = record.get("integration")
         if isinstance(integration, dict) and integration.get("phase") == "finalized":
             continue
         lane_name = str(record.get("lane") or "")
         repo_raw = str(record.get("repo") or "")
         repo_name = pathlib.Path(repo_raw).name if repo_raw else ""
-        work_items = record.get("work_items")
-        wi_count = len(work_items) if isinstance(work_items, list) else None
+        selection = record.get("selection")
+        lane_wis = selection.get("lane_wis") if isinstance(selection, dict) else None
+        wi_count = len(lane_wis) if isinstance(lane_wis, list) else None
         latest_phase, latest_age, ready_count = _lane_reports_summary(pathlib.Path(record_path_raw), lane_name, now)
         lanes.append(
             {
@@ -240,9 +243,10 @@ def _collect_lanes(supervisor_id: object, now: float) -> list[dict[str, Any]] | 
                 "repo": repo_name,
                 "base_branch": record.get("base_branch"),
                 "wi_count": wi_count,
-                "age_seconds": _age_seconds(record.get("created_at"), now),
+                "age_seconds": _age_seconds(record.get("lane_started_at"), now),
                 "latest_report_phase": latest_phase,
                 "latest_report_age_seconds": latest_age,
+                "integration_ready": latest_phase == "integration_ready",
                 "integration_ready_count": ready_count,
             }
         )
@@ -250,22 +254,43 @@ def _collect_lanes(supervisor_id: object, now: float) -> list[dict[str, Any]] | 
     return lanes
 
 
+def _pending_item_timestamp(item: Mapping[str, Any]) -> float | None:
+    raw_at = item.get("at")
+    if isinstance(raw_at, (int, float)) and not isinstance(raw_at, bool) and float(raw_at) > 0:
+        return float(raw_at)
+    item_id = item.get("id")
+    if isinstance(item_id, str) and item_id.startswith("msg-"):
+        stamp_part = item_id.removeprefix("msg-").partition("-")[0]
+        if stamp_part.isdigit():
+            return int(stamp_part) / 1_000_000_000
+    body = item.get("body")
+    if isinstance(body, str) and body:
+        try:
+            return pathlib.Path(body).stat().st_mtime
+        except OSError:
+            return None
+    return None
+
+
 def _supervisor_summary(directory: pathlib.Path, state: Mapping[str, Any] | None, now: float) -> dict[str, Any]:
     pending = (state or {}).get("pending")
     pending_count = len(pending) if isinstance(pending, list) else 0
     pending_times = [
-        float(item["at"])
+        stamp
         for item in (pending if isinstance(pending, list) else ())
-        if isinstance(item, dict) and isinstance(item.get("at"), (int, float)) and not isinstance(item.get("at"), bool)
+        if isinstance(item, Mapping) and (stamp := _pending_item_timestamp(item)) is not None
     ]
     oldest_pending = max(0, int(now - min(pending_times))) if pending_times else None
-    last_wake = (state or {}).get("last_wake_at")
+    raw_wake = (state or {}).get("last_wake_at")
+    last_wake = (
+        float(raw_wake) if isinstance(raw_wake, (int, float)) and not isinstance(raw_wake, bool) and raw_wake > 0 else None
+    )
     return {
         "running": runner.is_running(directory),
         "orchestrator": (state or {}).get("orchestrator"),
         "generation": (state or {}).get("generation"),
         "supervisor_id": (state or {}).get("supervisor_id"),
-        "last_wake_at": last_wake if isinstance(last_wake, (int, float)) and not isinstance(last_wake, bool) else None,
+        "last_wake_at": last_wake,
         "last_wake_age_seconds": _age_seconds(last_wake, now),
         "pending_count": pending_count,
         "oldest_pending_age_seconds": oldest_pending,
@@ -283,7 +308,7 @@ def collect(
     resolved_notes = wi_private_notes.default_private_notes(pathlib.Path.home()) if private_notes is None else private_notes
     state = loop_judgment.read_object(resolved_dir / "state.json")
     supervisor = _supervisor_summary(resolved_dir, state, resolved_now)
-    queue, merge_by_name = _scan_queue(resolved_notes)
+    queue, non_merge_awi_by_name = _scan_queue(resolved_notes, resolved_now)
     history = _history(resolved_notes, resolved_now)
     rotations = _rotation_times(state)
     added_times: list[float] | None = None
@@ -293,7 +318,10 @@ def collect(
         added_map, adopted_map = history
         added_times = [float(stamp) for stamp in added_map.values()]
         adopted_all_times = [float(stamp) for stamp in adopted_map.values()]
-        adopted_non_merge_times = [float(stamp) for name, stamp in adopted_map.items() if not merge_by_name.get(name, False)]
+        if non_merge_awi_by_name is not None:
+            adopted_non_merge_times = [
+                float(stamp) for name, stamp in adopted_map.items() if non_merge_awi_by_name.get(name, False)
+            ]
 
     windows = {
         label: {
@@ -406,10 +434,11 @@ def format_text(data: Mapping[str, Any]) -> str:
                 if lane["latest_report_phase"]
                 else "報告なし"
             )
+            waiting_tag = "・統合待ち" if lane["integration_ready"] else ""
             retry_text = f"、統合準備{lane['integration_ready_count']}回" if lane["integration_ready_count"] else ""
             age_text = _fmt_duration(lane["age_seconds"])
             head = f"- {lane['lane']} [{lane['repo']}:{lane['base_branch']}]"
-            lines.append(f"{head} WI {wi_text} / 経過 {age_text} / {report_text}{retry_text}")
+            lines.append(f"{head} WI {wi_text} / 経過 {age_text} / {report_text}{waiting_tag}{retry_text}")
     return "\n".join(lines)
 
 
