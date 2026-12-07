@@ -14,7 +14,7 @@ from agent_toolkit import atk
 from agent_toolkit._agents_server import service_load
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._agents_server.service_load import Counters, Recorder
-from agent_toolkit._atk.loop import runner
+from agent_toolkit._atk.loop import runner, supervisor_records
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._common import progress_service_load
 from agent_toolkit._common import service_load as projection
@@ -399,9 +399,9 @@ class _Orchestrator:
         self.sent: list[str] = []
         self.status = "running"
 
-    def start(self, key: str, arguments: Mapping[str, Any]) -> sv.Launch:
+    def start(self, key: str, arguments: Mapping[str, Any]) -> supervisor_records.Launch:
         del key, arguments
-        return sv.Launch("started", "orchestrator")
+        return supervisor_records.Launch("started", "orchestrator")
 
     def stop(self, session_id: str) -> None:
         raise AssertionError(f"オーケストレーター{session_id}を止めない")
