@@ -29,7 +29,8 @@ batchは複数の個別セッションを分析し、metaは複数のWIから対
 変更ファイルの読み取りは効果の有無を示さず、件数が判定できる量を超えていたためである。
 撤去の記録は削除前の撤去台帳`docs/development/removed-mechanisms-records.md`にある。
 新しい台帳を作る案は、採用結果と対応commitを保持する既存WIと二重管理になるため採用しない。
-2026年12月8日に、ユーザーの承認を得て、採用済みAWIへ効果の判定を保存する`atk wi effect-check`、`atk wi adopt --effect-check`、frontmatterの`effect_check`と、確認待ちを並べる`atk run-script effect-candidates`を撤去した。
+2026年12月8日にユーザーの承認を得て、次を撤去した。
+採用済みAWIへ効果の判定を保存する`atk wi effect-check`、`atk wi adopt --effect-check`、frontmatterの`effect_check`と、確認待ちを並べる`atk run-script effect-candidates`である。
 エージェントが運用の補助として積み増した仕組みで、コマンド体系を複雑にしていたためである。
 保存済みのWIに残る`effect_check`は読み込みで拒否せず、新しく書けない。
 
