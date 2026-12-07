@@ -35,6 +35,7 @@ description: >
   件数・利用枠・律速など機械的な値は画面が集計する。
   定期報告のために集め直したり転記したりしない。
 - 所有を変える操作（`atk lane`、`atk agents`の起動・送信・停止、WIの状態の変更）は`atk wi process-loop exec -- <atkの引数>`で行う。
+  `agents start`と`agents send-message`の引数は、本文の逆引用符や`$`をシェルに展開させないよう、クォートしたヒアドキュメント（`<<'EOF'`）でファイルへ書いて`--arguments-file`で渡す。
 - オーケストレーターの会話に書いてもユーザーは答えない。
   ユーザーにしか決められない目的・要件・選好・認可が要る時は`agent-toolkit:confirm-with-user`の個別UWIで問いを1つ残し、答えを待つ間も他のレーンを進める。
 - ユーザーの次の操作が変わる時（個別UWIで問いを残した時など）だけ、`atk serve notify --title <詳細を含まない題名> --url <画面のパス>`で通知を送る。
