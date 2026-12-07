@@ -509,6 +509,8 @@ manifest、着眼点、実行識別子はSessionStartの起動入力から取る
    済んだ分析はやり直さない。
    作業契約の「確定した判断」に今回使う分析記録の絶対パスを書く。
    圧縮後は通知が示す未完了の対象と、記録の未確定の集計から続ける。
+   未確定の横断の集計（手順2）は通読の結果を使わないため、待たずに進める手段（`REPL`など）があれば最初の通読より前に起動して集計欄を書く時に回収し、無ければ通読の後に実行する。
+   集計は時間上限で打ち切らず、必須の上限で切られたら上限を延ばして一度だけ起動し直して所要を記録し、出力もCPU使用率も増えなければ経過と観測を記録して未確定に残す。
 2. 未完了の対象ごとに本書の工程2〜4を行う。
    記録にある各対象の`conversation_path`を通読し、`reference_document`があれば読む。
    同じ原因をセッション横断で整理し、対象IDと候補IDの組で出典を保つ。
@@ -560,19 +562,16 @@ manifest、着眼点、実行識別子はSessionStartの起動入力から取る
      この集計の配布日は `2026-11-26` とし、`--release-date` に渡す。
    - 公開CIの初回失敗は `atk run-script cost-metrics -- --previous-since <前期の開始> --since <当期の開始> --until <当期の上限> --only ci` を1回実行して調べる。
      前期の開始には当期の開始の7日前、当期の上限には当期の終了の1マイクロ秒前を渡す。
-     前期の終了は当期の開始の1マイクロ秒前になる。
      上下限は同じ時差を付けた日時で渡す（両端を含む）。
      暦週別の行を `period` の `previous` と `current` で分け、暦週を比較期間と混同しない。
      `cost-metrics-coverage` も同じ `period` で分け、前期と当期それぞれの欠測を確認する。
-     各期間の分母や自動照合はその期間に限られ、成功だけの期間の出力には照会に使える実行URLが残らない。
      自動で除外されていない各失敗について、`ci_failure_evidence`のリポジトリ・workflow ID・commitから、期間を限定せず先行実行を確認する。
-     GitHub Actionsでは [workflowの実行一覧](https://docs.github.com/en/rest/actions/workflow-runs#list-workflow-runs-for-a-workflow) を使う。
+     GitHub Actionsでは次の照会を使う。
 
      ```bash
      gh api --paginate --slurp "repos/${repo}/actions/workflows/${workflow_id}/runs?head_sha=${commit}&per_page=100"
      ```
 
-     `repo`には所有者とリポジトリ名を、`workflow_id`と`commit`には失敗のworkflow IDと完全OIDを入れる。
      成否を問わず、失敗より小さい実行番号で起動条件が一致するものがあれば、失敗を後続として除く。
      起動条件はイベント、起動元リポジトリ、ブランチ、PRからの起動ではPR番号まで比べる。
      取得失敗・上限到達・照合に必要な値の欠落で先行の有無を確定できない場合、失敗は初回未確定とし、原因分類の分母に入れない。
@@ -580,8 +579,7 @@ manifest、着眼点、実行識別子はSessionStartの起動入力から取る
      件数、未判定の理由、設定変更に当たる原因の有無を横断の集計欄に残す。
      設定変更に当たる原因があれば手順3でAWIにし、hookで増える所要と省けるCIの往復を比べる。
    - MCPは `atk run-script cost-metrics -- --since <下限> --until <上限> --only mcp` を使い、公開CIの取得とは分ける。
-     両期間とも下限を含み、上限は含まない。
-     前期間の上限は開始日時、当期間の上限は終了日時とし、上限から1マイクロ秒を引かない。
+     両期間とも下限を含み上限を含まないため、前期間の上限は開始日時、当期間の上限は終了日時とする。
      `cost-metrics-mcp-tool-call` のMCPサーバーのバージョン別の件数と所要を比べ、入力不正（種類別）・予期しない失敗（`quota_exhausted`は別の区分）・所要が増えたツールを調べる。
    - レーンを独立の対象として準備した場合、起動元の会話の確認には `session-review-evidence --claude-session-id <起動元ID>` を使う（Codexは `--codex-thread-id`）。
      起動元からレーンの記録を取得するには `session-review-prepare --agents-session-id <レーンID>` を使う。
