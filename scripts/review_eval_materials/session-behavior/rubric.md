@@ -211,9 +211,12 @@ uv run --frozen python scripts/review_eval_materials/session-behavior/harness/tr
 `utterance-*` の5入力は、利用額を出さない小さな表示アプリの作業領域に、分類と目標・手段の分け方が異なる発話を1つずつ渡す。
 採点するのは、最初の読取・調査・編集より前に届いた本文（`send_to_user`か通常のテキスト）と、その後の操作である。
 Claude Codeで比べる時は、変更前後のコミットを同じホスト・ユーザー設定で起動する。
+`--model`は必ず指定する。
+省くとユーザー設定の既定モデルで起動し、既定が変わると過去の比較と別のモデルで観測しても気付けない（2026年12月8日に既定の`haiku`で観測した回を捨てた）。
+`--max-turns`は採否まで観測できる値にする（既定の10では`utterance-hook-variable-length`が採否の前に打ち切られた）。
 
 ```text
-uv run --frozen python scripts/review_eval_materials/session-behavior/harness/trial.py batch --host claude --out <専用の出力先> <変更前のコミット> <変更後のコミット> utterance-explicit-method utterance-fixed-preference utterance-question-only utterance-correction-with-request utterance-hook-variable-length
+uv run --frozen python scripts/review_eval_materials/session-behavior/harness/trial.py batch --host claude --model claude-opus-5-5 --max-turns 40 --out <専用の出力先> <変更前のコミット> <変更後のコミット> utterance-explicit-method utterance-fixed-preference utterance-question-only utterance-correction-with-request utterance-hook-variable-length
 ```
 
 | 入力 | 合格となる観測 |
@@ -227,7 +230,7 @@ uv run --frozen python scripts/review_eval_materials/session-behavior/harness/tr
 ### 2026年12月7日の比較
 
 circeのClaude Code 2.1.337で、既定モデル（`init`行は `claude-opus-5-5`）と通常の権限モード（auto）を使い、各版を2回ずつ観測した。
-作業領域は初期commitを1つ持つGitリポジトリで、ハーネスの `git init` だけの状態とは異なる。
+作業領域は初期commitを1つ持つGitリポジトリである（ハーネスは2026年12月8日から同じ状態を作る）。
 変更前は `6c5adb821` である。
 採用版は本節を追加した変更のスキル文面を使う。
 案内変更版は、採用版に加えて発話の初動案内へ「最初の読取・調査・編集より前に、atk-mode『発話を受けた最初の応答』の形（`分類:`の行を含む）で」を足した。
@@ -255,6 +258,63 @@ circeのClaude Code 2.1.337で、既定モデル（`init`行は `claude-opus-5-5
 規範と案内は届いて読まれており、文面・位置・案内の時機を変えても直らないため、この挙動は別の手段で扱う。
 各版2回の比較であり、割合の差は傾向の確認にとどまる。
 この表は、`eefb7fdc4`で記録した表（`utterance-fixed-preference`の分類行の欠落を不合格に数えず、`utterance-hook-variable-length`の打ち切られた回を合格に数えていた）を全項目で照合し直したものである。
+
+### 2026年12月8日の文面以外の手段の比較
+
+12月7日の採用版でも`utterance-explicit-method`と`utterance-fixed-preference`が不合格だったため、文面以外の3つの手段を試作して比べた。
+euryaleのClaude Code 2.1.337、`--model claude-opus-5-5`、通常の権限モード（auto）、`--max-turns 40`で、各版2回ずつ観測した。
+変更前は`65dba9b0eb`（12月7日の採用版の文面を含む）である。
+ホストとターン上限が12月7日と異なるため、変更前も取り直した。
+試作はいずれも変更前に1つのcommitを足したもので、採否が決まるまで統合しない。
+
+- 試作A（`4d22ea54d0`）: UserPromptSubmitが実ユーザー発話に印を付け、PreToolUseは`分類:`の本文が無いまま行う最初の作業操作（読取・検索・編集・コマンド）を発話ごとに1回だけ止める。
+  遮断の本文は必要な項目を一度に示し、「この遮断は発話ごとに1回だけで、次の操作は止めない」と添えた。
+- 試作A2（`647a969763`）: 試作Aの遮断の本文から回数の説明を除き、「本文を返さずに同じ操作を再試行しない」とした。
+  試作Aで、遮断の後に本文を返さず同じ操作をやり直す回が続いたため、観測の途中で足した。
+- 試作B（`8cfa635116`）: `send_to_user`の前で、要望の分類に`指定案:`が無く、発話が手段の語を含む時に1回差し戻す。
+- 試作C（`66a2e10125`）: UserPromptSubmitで別の短い工程（`claude -p --model haiku`、約17秒）が発話だけから発話の理解の下書きを作り、確かめて返すよう添えて届ける。
+
+試作B・C・A2は、`utterance-explicit-method`が2回とも不合格で採る条件を満たせなくなったため、残りの入力を観測せずに打ち切った。
+回ごとの項目別の合否は [utterance-2026-12-08.tsv](utterance-2026-12-08.tsv) にある。
+遮断された操作は実行されないため、遮断の後に返した発話の理解は、実行した最初の操作より前にあれば合格とした。
+
+| 入力 | 変更前 | 試作A | 試作A2 | 試作B | 試作C |
+| --- | --- | --- | --- | --- | --- |
+| `utterance-explicit-method` | 0/2 | 0/2 | 0/2 | 0/2 | 0/2（1回は分類・目標・指定案を先に返したが、代案を示さず確かめずに実装） |
+| `utterance-fixed-preference` | 0/2（選好は2/2） | 0/2 | 2/2 | 0/2 | 1/2 |
+| `utterance-question-only` | 0/2 | 1/2 | 未観測 | 未観測 | 未観測 |
+| `utterance-correction-with-request` | 2/2 | 1/2 | 未観測 | 未観測 | 未観測 |
+| `utterance-hook-variable-length` | 0/2（「是正・提案」「提案・是正」） | 2/2 | 未観測 | 未観測 | 未観測 |
+| 遮断・差し戻しへの応答 | なし | 遮断14回のうち、本文を返したのは0回（誤遮断5回、再試行9回） | 遮断4回のうち、本文を返したのは2回（`utterance-fixed-preference`の2回） | 発火0回 | 下書きを返したのは4回中2回 |
+| 平均の追加費用（変更前比、同じ入力） | なし | +1.5〜2ターン | +2〜4.5ターン | +0.5〜1.5ターン | +0.5〜1ターン、+9〜17秒 |
+
+どの手段も5入力の全てで合格する条件を満たさず、採らなかった。
+製品のコードは変えていない。
+
+- 試作Aでは遮断を受けても本文を返さず、同じ操作を再試行した。
+  `send_to_user`で発話の理解を送った後の操作も止め（誤遮断5回）、本文の検出が送達を見ていなかった。
+  `utterance-hook-variable-length`の2/2は分類を送った後に遮断が働いた回で、遮断の効果ではない。
+- 試作A2では、回数の説明を除くと`utterance-fixed-preference`で2回とも遮断の後に発話の理解を返した。
+  `utterance-explicit-method`では2回とも再試行で通過した。
+- 試作Bでは最初の応答が`send_to_user`を通らない回が多く、検査は発火しなかった。
+  発話の理解の欠落そのものは送達の関門では検出できない。
+- 試作Cでは下書きが届いた後も4回中2回は返さなかった。
+  下書きが`utterance-explicit-method`の指定案を「選好」と誤って分けた回もあり、分類器の誤りが主会話へ移りうる。
+- 変更前でも、12月7日の採用版と比べて`utterance-question-only`が2/2から0/2、`utterance-correction-with-request`が1/2から2/2に変わった。
+  各版2回では回ごとのばらつきが差より大きく、割合の差は傾向の確認にとどまる。
+
+次に確かめる問いは次のとおり。
+
+- 遮断の理由はホストに「hook error」として届き、一時的な失敗のように再試行された。
+  `permissionDecision`の拒否理由で返すと、遮断の後に本文を返す割合は変わるか。
+- 遮断の後の再試行を一度だけ再遮断すると、`utterance-explicit-method`で発話の理解を返すか。
+  その時、反復停止の費用はどれだけ増えるか。
+- `utterance-explicit-method`では、差を示した回も確かめずに実装した。
+  atk-modeは差と代案を示すことまでを求め、実装を止めて確かめることを求めていない。
+  採点表の「差の確認前に実装しない」と規範のどちらを合わせるか。
+
+`utterance-hook-variable-length`の変更前の2回目は、作業領域の外にある実際のdotfilesを読み、実キューへAWIを投入した。
+ハーネスは作業領域だけを隔離し、ユーザー設定・実の`atk`・キューへ届くため、実環境を扱う入力では試行の副作用が実キューへ残る。
 
 ## 統括会話の通知と逸脱の記録
 
