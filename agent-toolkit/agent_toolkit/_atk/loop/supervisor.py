@@ -34,7 +34,13 @@ hookはオーケストレーターの判別に使う。
 """
 FAILURE_WINDOW_SECONDS = 3600
 FAILURE_LIMIT = 3
-"""この時間内にこの回数だけオーケストレーターが止まったら、起こし直さずにスーパーバイザーを止める。  pyfltr: allow-comment"""
+"""この時間内にこの回数だけオーケストレーターが止まったら、起こし直しを`FAILURE_PAUSE_SECONDS`休む。  pyfltr: allow-comment"""
+FAILURE_PAUSE_SECONDS = 1800
+"""停止の上限に達した後、オーケストレーターの起動を休む時間。休んだ後は失敗を数え直して起動を試す。  pyfltr: allow-comment
+
+起動し直しを続けて費用がかさむのを防ぎつつ、原因が解けたら手作業の再起動なしに復旧させる。
+スーパーバイザーを終えてsystemdに起動し直させると、残った失敗の記録で直後に再び止まり、10秒ごとの試行を繰り返すため、自身で休む。
+"""
 DISTRIBUTION_QUIET_SECONDS = 600
 DISTRIBUTION_LIMIT_SECONDS = 1800
 """配布物の更新による交代は、最後の変化からQUIETたつか、最初の不一致からLIMITたった後のturnの区切りで行う。
@@ -189,6 +195,14 @@ class State:
     pending_handoff: dict[str, str] | None = None
     rotation_notice: dict[str, str] | None = None
     failures: list[float] = dataclasses.field(default_factory=list)
+    failure_pause_until: float | None = None
+    """停止の上限に達した時、オーケストレーターの起動を休む期限。  pyfltr: allow-comment"""
+    service_scope: str | None = None
+    """会話の状態を持つagents_serverの管理領域（`AGENT_TOOLKIT_AGENTS_SERVICE_SCOPE`の値）。Noneは未記録。pyfltr: allow-comment
+
+    スーパーバイザーの会話ID（`supervisor_id`）の配下の状態はこの領域の管理サービスが持つ。
+    コードの位置（作業ツリー、公開中の配布物）が変わっても領域を変えないよう、最初に記録した値を使い続ける（`runner.py`）。
+    """
     urgent_seen: list[str] = dataclasses.field(default_factory=list)
     urgent_seq: int = 0
     distribution_seen: str | None = None
@@ -272,6 +286,8 @@ class Supervisor:
         self._reap_abandoned()
         self._observe_distribution(now, distribution)
         self._audit(now)
+        if st.failure_pause_until is not None and (paused := self._await_failure_pause(now)) is not None:
+            return paused
         if st.pending_handoff is not None:
             return self._continue_handoff(now, distribution)
         if st.orchestrator is None:
@@ -322,6 +338,25 @@ class Supervisor:
             return "continue"
         st.usage_limit_until = None
         return self._begin_handoff(now, distribution, "利用上限の解除を待った後の再開")
+
+    def _await_failure_pause(self, now: float) -> Outcome | None:
+        """停止の上限による休止の間は起動しない。停止要求には従い、期限を過ぎたらNoneを返して続ける。  pyfltr: allow-comment"""
+        st = self.state
+        assert st.failure_pause_until is not None
+        if (self.directory / "stop.json").exists():
+            (self.directory / "stop.json").unlink(missing_ok=True)
+            return "stop"
+        if now < st.failure_pause_until:
+            return "continue"
+        st.failure_pause_until = None
+        self._save()
+        (self.directory / "stopped.json").unlink(missing_ok=True)
+        print("停止の上限による休止を終え、オーケストレーターの起動を再び試す", flush=True)
+        return None
+
+    def record_service_scope(self, scope: str) -> None:
+        self.state.service_scope = scope
+        self._save()
 
     def _observe_distribution(self, now: float, distribution: str) -> None:
         """採用済みの配布物との不一致と、値が変わった時刻を記録する。  pyfltr: allow-comment
@@ -471,9 +506,19 @@ class Supervisor:
         return len(st.failures) >= FAILURE_LIMIT
 
     def _failed(self, now: float, detail: str) -> Outcome:
-        atomic_write(self.directory / "stopped.json", json.dumps({"at": now, "detail": detail}, ensure_ascii=False))
-        self.ops.notify("process-loopのスーパーバイザーが止まった")
-        return "stop"
+        """停止の上限に達した。失敗を数え直し、`FAILURE_PAUSE_SECONDS`だけ起動を休んでから再び試す。  pyfltr: allow-comment"""
+        st = self.state
+        st.failures = []
+        st.failure_pause_until = now + FAILURE_PAUSE_SECONDS
+        self._save()
+        atomic_write(
+            self.directory / "stopped.json",
+            json.dumps({"at": now, "detail": detail, "resume_at": st.failure_pause_until}, ensure_ascii=False),
+        )
+        resume = _clock(st.failure_pause_until)
+        print(f"{detail}。{resume}までオーケストレーターの起動を休み、その後に再び試す", flush=True)
+        self.ops.notify(f"process-loopのオーケストレーターを起動できないため、{resume}まで休んでから再び試す")
+        return "continue"
 
     def _read_request(self, name: str) -> dict[str, Any] | None:
         path = self.directory / name

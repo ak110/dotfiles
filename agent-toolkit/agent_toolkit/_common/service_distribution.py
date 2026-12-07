@@ -22,6 +22,11 @@ lazy from agent_toolkit._common.windows_elevation import current_process_elevate
 SCOPE_ENV = "AGENT_TOOLKIT_AGENTS_SERVICE_SCOPE"
 UPDATE_ENV = "AGENT_TOOLKIT_AGENTS_SERVICE_UPDATE"
 DISTRIBUTION_SCOPE_PREFIX = "distribution:"
+NORMAL_SCOPE = "normal"
+"""`SCOPE_ENV`で通常の管理領域を明示する値。呼出元のコードが公開前の配布物でも隔離領域へ移らない。  pyfltr: allow-comment
+
+process-loopのスーパーバイザーが、会話の状態を持つ通常領域を起動し直しの後も使い続けるために渡す。
+"""
 _MARKER = ".agent-toolkit-plugin-root.json"
 # pyfltr: allow-comment `.orphaned_at`（Claude Code）と`.dotfiles-retired-holders.json`（dotfilesのcache回収）は
 # pyfltr: allow-comment 保持済みの配布物へ後から置く標識。コード世代の指紋へ含めると既存会話が隔離される。
@@ -49,7 +54,7 @@ def normal_namespace(caller: runtime_environment.CallerContext) -> pathlib.Path:
 
 
 def scoped_namespace(base: pathlib.Path, scope: str | None) -> pathlib.Path:
-    if not scope:
+    if not scope or scope == NORMAL_SCOPE:
         return base
     digest = hashlib.sha256(scope.encode()).hexdigest()
     return base.with_name(f"{base.name}-isolated-{digest}")
