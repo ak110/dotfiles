@@ -207,3 +207,35 @@ def test_tool_caches_written_by_the_check_keep_inputs_identified(
     else:
         assert observed["verification_inputs"] is not None and "verification_inputs_failure" not in observed
         assert run_command.reusable_success(pathlib.Path(observed["record_path"]), argv, repo) is not None
+
+
+@pytest.mark.parametrize("change", ["reinstall", "upgrade"])
+def test_virtual_environment_is_identified_by_installed_distributions(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    """`uv run`によるeditableの再導入では同定値を保ち、導入内容が変わった時だけ再利用しない。  pyfltr: allow-comment"""
+    repo = git_repository.init_repository(tmp_path / "repo", files={".gitignore": ".venv/\n"}, commit_message="基準")
+    venv = repo / ".venv"
+    distribution = venv / "lib" / "python3.15" / "site-packages" / "pkg-1.0.dist-info"
+    distribution.mkdir(parents=True)
+    (venv / "pyvenv.cfg").write_text("version = 3.15\n", encoding="utf-8")
+    (venv / "bin").mkdir()
+    (venv / "bin" / "tool").write_text("script", encoding="utf-8")
+    record = "bin/tool,sha256=a,6\npkg-1.0.dist-info/uv_cache.json,sha256={},10\npkg-1.0.dist-info/RECORD,,\n"
+    (distribution / "RECORD").write_text(record.format("before"), encoding="utf-8")
+    stable_time = time.time_ns() + 2_000_000_000
+    monkeypatch.setattr(run_command.time, "time_ns", lambda: stable_time)
+    output = tmp_path / "output"
+    output.mkdir()
+    monkeypatch.setattr(run_command.managed_temp, "create_output_temp", lambda _prefix: output)
+    argv = [sys.executable, "-c", "pass"]
+    observed, code, _ = run_command.execute(argv, repo, 30)
+    assert code == 0 and observed["verification_inputs"] is not None
+    (venv / "bin" / "tool").unlink()
+    (venv / "bin" / "tool").write_text("script", encoding="utf-8")
+    if change == "reinstall":
+        (distribution / "RECORD").write_text(record.format("after"), encoding="utf-8")
+        assert run_command.reusable_success(pathlib.Path(observed["record_path"]), argv, repo) is not None
+    else:
+        (distribution / "RECORD").write_text(record.format("before").replace("sha256=a", "sha256=b"), encoding="utf-8")
+        assert run_command.reusable_success(pathlib.Path(observed["record_path"]), argv, repo) is None

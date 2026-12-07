@@ -2,11 +2,12 @@ import os
 import pathlib
 import shlex
 import subprocess
+import sys
 import tomllib
 
 import pytest
 
-from agent_toolkit._common import commit_hook_environment
+from agent_toolkit._common import commit_hook_environment, mcp_environment
 from agent_toolkit._testing.git_repository import init_repository
 
 
@@ -116,3 +117,40 @@ def test_existing_hooks_are_still_launched_for_forwarding(tmp_path: pathlib.Path
     _git_operations(repository, environment)
 
     assert "post-commit " in _launched(log)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIXのshで動くhookで確かめる")
+@pytest.mark.parametrize("filtered_by", ["atk", "shared-service"])
+def test_session_hooks_are_dropped_with_their_variables(tmp_path: pathlib.Path, filtered_by: str) -> None:
+    hooks = commit_hook_environment.claude_directory(pathlib.Path.home())
+    hooks.mkdir(parents=True, exist_ok=True)
+    hook = hooks / "reference-transaction"
+    hook.write_text('#!/bin/sh\nexec "${AGENT_TOOLKIT_COMMIT_CLAUDE_UV:?}" "$@"\n', encoding="utf-8")
+    hook.chmod(0o755)
+    repo = init_repository(tmp_path / "notes", initial_branch="main", commit_message="base")
+    inherited = {
+        **os.environ,
+        "GIT_CONFIG_PARAMETERS": "'color.ui'='never' " + commit_hook_environment.config_parameter(hooks),
+    }
+    for name in [name for name in inherited if name.startswith("AGENT_TOOLKIT_COMMIT_")]:
+        del inherited[name]
+    command = ["git", "-C", str(repo), "commit", "--allow-empty", "-m", "sync"]
+    assert subprocess.run(command, env=inherited, capture_output=True, check=False).returncode != 0
+
+    if filtered_by == "atk":
+        environment = commit_hook_environment.atk_environment(["wi", "pull"], inherited)
+    else:
+        environment = mcp_environment.shared_service_environment(inherited, retained=())
+
+    assert environment.get("GIT_CONFIG_PARAMETERS") == "'color.ui'='never'"
+    subprocess.run(command, env=environment, capture_output=True, check=True)
+
+
+def test_runnable_session_hooks_are_kept() -> None:
+    hooks = commit_hook_environment.claude_directory(pathlib.Path.home())
+    environment = {
+        "GIT_CONFIG_PARAMETERS": commit_hook_environment.config_parameter(hooks),
+        "AGENT_TOOLKIT_COMMIT_CLAUDE_ROOT": "/root",
+        "AGENT_TOOLKIT_COMMIT_CLAUDE_UV": "/uv",
+    }
+    assert commit_hook_environment.without_unrunnable_session_hooks(environment) == environment

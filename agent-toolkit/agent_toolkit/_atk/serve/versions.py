@@ -39,18 +39,23 @@ class VersionCheck:
     published_label: str | None = None
     # 公開先のOIDは特定できたが、そのcommitが手元に無く公開側を読めない。接続の失敗と分けて示す。 pyfltr: allow-comment
     unfetched: str | None = None
+    # 稼働版が公開OIDの子孫で作業ツリーのHEADと一致する（手元の統合が先行する）。 pyfltr: allow-comment
+    # 一致と同じ扱いにし、表示だけ分ける。 pyfltr: allow-comment
+    contains_published: bool = False
 
     @property
     def status(self) -> Literal["unavailable", "match", "mismatch"]:
         if self.running is None or self.published is None:
             return "unavailable"
-        return "match" if self.running == self.published else "mismatch"
+        return "match" if self.running == self.published or self.contains_published else "mismatch"
 
     def message(self, *, explain_serve_oid: bool = False, other_publication: str | None = None) -> str:
         status = {"match": "一致", "mismatch": "公開バージョンと不一致（未反映）", "unavailable": "バージョンを取得できません"}[
             self.status
         ]
-        if explain_serve_oid and self.service == "atk serve":
+        if self.contains_published and self.running != self.published:
+            status = "公開OIDを含む（手元の統合が先行）"
+        elif explain_serve_oid and self.service == "atk serve":
             if self.status == "match":
                 status = "Git OIDが一致"
             elif self.status == "mismatch":
@@ -232,6 +237,24 @@ def serve_running(host: str, port: int) -> str | None:
     return None
 
 
+def _contains_published(repo: pathlib.Path, running: str | None, published: str | None) -> bool:
+    """稼働版が公開OIDの子孫で、作業ツリーのHEADと一致するかを返す。
+
+    `atk serve`は作業ツリーのコードで動くため、統合を続けるホストでは公開OIDより先行したHEADで稼働する。
+    その公開OIDの内容を含むので、`update-dotfiles --published-head`の反映後の照合では一致と同じに扱う。
+    pyfltr: allow-comment
+    """
+    if full_oid(running) is None or full_oid(published) is None or running == published:
+        return False
+    try:
+        if _git(repo, "rev-parse", "--verify", "HEAD") != running:
+            return False
+        _git(repo, "merge-base", "--is-ancestor", f"{published}^{{commit}}", running)
+    except _GIT_ERRORS:
+        return False
+    return True
+
+
 def check_versions(
     repo: pathlib.Path,
     published: str | None,
@@ -249,6 +272,7 @@ def check_versions(
                 serve_revision,
                 published,
                 published_label=revision_version(repo, published, published_branch),
+                contains_published=_contains_published(repo, serve_revision, published),
             )
         )
     include_agents, agents_version = agents

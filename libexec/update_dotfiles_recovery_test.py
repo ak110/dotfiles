@@ -537,3 +537,28 @@ def test_published_head_refuses_unverified_successor(
     assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=10, published_head=successor) == 0
     assert _git(local, "rev-parse", "HEAD") == successor
     assert (local / "tracked.txt").read_text(encoding="utf-8") == "公開B\n"
+
+
+@pytest.mark.usefixtures("real_stash_runtime")
+def test_published_head_keeps_head_ahead_of_published(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    local, seed, _remote = _create_git_pair(tmp_path)
+    (seed / "tracked.txt").write_text("公開A\n", encoding="utf-8")
+    published = git_repository.commit_all(seed, "公開A")
+    _git(seed, "push")
+    _git(local, "fetch", "origin")
+    monkeypatch.setattr(update_dotfiles_runtime, "DOTFILES_ROOT", local)
+    assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=10, published_head=published) == 0
+    (local / "tracked.txt").write_text("push前の統合\n", encoding="utf-8")
+    ahead = git_repository.commit_all(local, "push前の統合")
+
+    assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=10, published_head=published) == 0
+    assert _git(local, "rev-parse", "HEAD") == ahead
+    assert (local / "tracked.txt").read_text(encoding="utf-8") == "push前の統合\n"
+    assert _git(local, "status", "--porcelain") == ""
+
+    (seed / "tracked.txt").write_text("公開B\n", encoding="utf-8")
+    diverged = git_repository.commit_all(seed, "公開B")
+    _git(seed, "push")
+    _git(local, "fetch", "origin")
+    assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=10, published_head=diverged) == 1
+    assert _git(local, "rev-parse", "HEAD") == ahead

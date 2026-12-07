@@ -314,7 +314,7 @@ def test_history_operations_and_human_commit_remain_allowed(repo: pathlib.Path, 
 def test_product_generated_commit_uses_original_hook_environment(repo: pathlib.Path) -> None:
     inherited = dict(os.environ)
     clean = commit_hook_environment.atk_environment(["wi", "sync"], inherited)
-    assert commit_hook_environment.atk_environment(["run-script", "commit-with-timeout"], inherited) is inherited
+    assert commit_hook_environment.atk_environment(["run-script", "commit-with-timeout"], inherited) == inherited
     result = git_command.run(["commit", "--allow-empty", "-m", "自動保存"], cwd=repo, env=clean, capture_output=True)
     assert result.returncode == 0, result.stderr
     assert _git(repo, "show", "-s", "--format=%B").stdout.strip() == "自動保存"

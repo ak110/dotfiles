@@ -112,7 +112,7 @@ def published_root(running: pathlib.Path) -> pathlib.Path | None:
 
     作業ツリー（`<dotfiles>/agent-toolkit`）と配布物（`<dotfiles>/.local-plugin-marketplace/releases/<ID>/agent-toolkit`）の
     どちらで動いていても、同じ`marketplace.json`の`source`から求める。
-    `pytools/_internal/codex_plugin_manifests.py`の`marketplace_plugin_root`と同じ読み方で、別パッケージなので小さく持つ。
+    `pytools/_internal/local_plugin_release.py`の`marketplace_plugin_root`と同じ読み方で、別パッケージなので小さく持つ。
     """
     parents = running.parents
     if len(parents) > 2 and parents[1].name == _RELEASES and parents[2].name == LOCAL_MARKETPLACE:
@@ -238,6 +238,7 @@ class AgentsOperations:
             limited,
             resets_at,
             str(value["started_at"]) if value.get("started_at") else None,
+            value.get("result_held") is True,
         )
 
     def _report_usage_wait(self, session_id: str, value: Mapping[str, Any]) -> None:

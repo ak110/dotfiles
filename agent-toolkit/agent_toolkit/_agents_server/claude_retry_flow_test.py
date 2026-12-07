@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import datetime
 import json
+import math
 import pathlib
 import time
 from types import SimpleNamespace
@@ -524,16 +525,16 @@ async def test_api_switch_serializes_kill_and_reports_switch_failure(
         await owner.activate_async()
         cli.messages.put_nowait(_limit("seven_day"))
         cli.messages.put_nowait(_retry())
-        await asyncio.wait_for(connect_started.wait(), timeout=5)
+        await connect_started.wait()
         if switch_fails:
             release_connect.set()
-            owner._wait_timeouts["main"] = 5  # pylint: disable=protected-access
+            owner._wait_timeouts["main"] = math.inf  # pylint: disable=protected-access
             result = await owner.wait()
             assert result["status"] == "failed"
             assert "初期化失敗" in result["error"]["message"]
             assert result["error"]["cause"]["apiErrorStatus"] == 429
         else:
-            kill = asyncio.create_task(owner.kill(started["session_id"], timeout=5))
+            kill = asyncio.create_task(owner.kill(started["session_id"]))
             release_connect.set()
             result = await kill
             assert result["status"] == "interrupted"

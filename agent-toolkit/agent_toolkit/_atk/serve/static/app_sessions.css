@@ -333,7 +333,7 @@
 #process-loop-transcript .event-audit > summary { background: var(--color-primary-quiet); }
 #process-loop-transcript .event-audit-findings { border-inline-start-color: var(--color-warning); }
 #process-loop-transcript .event-audit-findings > summary { background: var(--color-warning-quiet); }
-@media (max-width: 30rem) {
+@media (width <= 30rem) {
   #process-loop-transcript .event-audit > summary .event-kind { display: none; }
 }
 #process-loop-stopped { margin-block: 0 var(--space-4); }
@@ -502,7 +502,7 @@ body[data-screen="agents"] {
   gap: var(--space-1);
   margin-block: var(--space-2);
 }
-@media (min-width: 48rem) {
+@media (width > 48rem) {
   #settings-content .settings-field:not([hidden]) {
     grid-template-columns: max-content minmax(0, 1fr);
     align-items: baseline;
@@ -591,7 +591,7 @@ body[data-screen="agents"] {
 .session-detail-meta { overflow-wrap: anywhere; }
 #session-origin { display: none; }
 /* pyfltr: allow-comment 詳細だけを表示する幅では題名と一覧へ戻る操作を1行目に置き、補足を全幅の2行目に回す。 */
-@media (max-width: 48rem) {
+@media (width <= 48rem) {
   #session-origin:not(:empty) { display: inline; }
   #session-record-meta > #session-origin:not(:empty) ~ span:not(:empty)::before {
     content: "·";

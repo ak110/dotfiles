@@ -7,37 +7,10 @@ from pytools._internal import claude_common as _claude_common
 from pytools._internal import claude_marketplace as _claude_marketplace
 from pytools._internal import common as _common
 
+from ._test_helpers import _dotfiles_root as _dotfiles_root  # pylint: disable=useless-import-alias
 from ._test_helpers import _FakeResult, command_matches, write_known_entry, write_settings_entry
-
-
-@pytest.fixture(autouse=True)
-def _resolve_claude(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Claude CLIをテスト用のコマンド名へ固定する。"""
-    monkeypatch.setattr(_common, "resolve_executable", lambda name, **_kwargs: pathlib.Path(name))
-
-
-@pytest.fixture(name="dotfiles_root")
-def _dotfiles_root() -> pathlib.Path:
-    root = _common.find_dotfiles_root()
-    assert root is not None, "dotfiles ルートが検出できない環境ではテストを実行できない"
-    return root
-
-
-@pytest.fixture(name="marketplace_paths")
-def _marketplace_paths(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: pathlib.Path,
-) -> tuple[pathlib.Path, pathlib.Path]:
-    """known_marketplaces.json と settings.json のパスを tmp_path へ差し替える。
-
-    2 ファイルを同時に点検・修復するため、両方をテスト専用パスへ差し替えて
-    実環境の ``~/.claude/settings.json`` を参照しない状態を構築する。
-    """
-    known = tmp_path / "known_marketplaces.json"
-    settings = tmp_path / "settings.json"
-    monkeypatch.setattr(_claude_marketplace, "_KNOWN_MARKETPLACES_PATH", known)
-    monkeypatch.setattr(_claude_marketplace, "_SETTINGS_JSON_PATH", settings)
-    return known, settings
+from ._test_helpers import _marketplace_paths as _marketplace_paths  # pylint: disable=useless-import-alias
+from ._test_helpers import _resolve_claude as _resolve_claude  # pylint: disable=useless-import-alias
 
 
 class TestRepairMarketplace:
