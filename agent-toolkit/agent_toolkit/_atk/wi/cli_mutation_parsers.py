@@ -1,3 +1,4 @@
+import argparse
 from typing import Any
 
 from agent_toolkit._atk.wi.cli_parser_support import (
@@ -376,7 +377,8 @@ def _add_mq_transition_parsers(sub: Any) -> None:
             "--allとは併用できない。"
         ),
     )
-    reject.add_argument("--expect-revision", metavar="OID", help="同期後も単一WIの更新版が一致する場合だけ不採用にする。")
+    # 撤去したWIの版の照合の引数。旧い手順のargvを止めないよう受理して読み捨てる。  pyfltr: allow-comment
+    reject.add_argument("--expect-revision", metavar="OID", help=argparse.SUPPRESS)
     _arguments.add_bulk_transition_args(reject, action_label="不採用")
     _arguments.add_target_repo_arg(
         reject,

@@ -1,5 +1,5 @@
 ---
-verified-digest: c28f54bcfa2d9b1569afdf46d7b105cbc320897db66780a75dbf5bf4323594c3
+verified-digest: c1bc8be4972b51e9f083aaa3c8d4139a435b2756aefabdafa5a1eb88da345b9b
 name: git-sync-interleavings
 user-invocable: false
 description: >
@@ -158,7 +158,7 @@ Wの起動1回の内側にある再試行は、製品コードの上限を使う
 
 ## pushの送り直しの有界検査
 
-`agent-toolkit/agent_toolkit/_atk/git_sync_push_retry_bounded_test.py`は、通常の経路と更新版付きの経路で、pushの拒否からの回復を列挙する。
+`agent-toolkit/agent_toolkit/_atk/git_sync_push_retry_bounded_test.py`は、通常の経路と上流の照合付きの経路で、pushの拒否からの回復を列挙する。
 対象は、remoteが直前のpushの処理中に返す一時的な拒否と、remoteが手元のHEADを既に持つ時の拒否である。
 通常のテストに含まれる。
 `git_sync.push_with_retry`とその呼び出し元を変える時は、範囲・性質・負の対照・実行コマンドを`.claude/skills/git-sync-interleavings/references/push-retry-bounded.md`で読んで再実行する。
@@ -231,3 +231,8 @@ Wの起動1回の内側にある再試行は、製品コードの上限を使う
   順序の数は403・17・395・199・38・587通りで、前回と同じだった。
   補助試験と関連試験274件も成功した。
   有界検査の範囲に、拒否の時点でremoteが手元のHEADを既に持つ状態を加えた（`.claude/skills/git-sync-interleavings/references/push-retry-bounded.md`）。
+- 2026年12月7日に、WIの版の照合を撤去した（WI 20261207-184206-001）。
+  対象のうち`wi/mutations/transitions.py`から採否の版の照合（`commit_guarded`へ渡す上流の確認から版の確認）を除き、リースの照合だけを渡すようにした。
+  `git_sync_push_retry_bounded_test.py`は結果の名前と診断の文言だけを変えた。
+  この網羅検査の主体は`Storage.mutation`と`Mutation.commit`を直接呼び、`transitions.py`を通らないため、検査が実行するコードと網羅検査の枠組みは前回と同じで、全シナリオを再実行せずに記録を進めた。
+  補助試験と関連試験（`git_sync_interleaving_test.py`、`git_sync_push_retry_bounded_test.py`、`background_sync_test.py`、`bulk_sync_test.py`、`lease_test.py`、`transitions_test.py`）の105件の成功（7件は網羅検査の変数が無くskip）を確かめた。

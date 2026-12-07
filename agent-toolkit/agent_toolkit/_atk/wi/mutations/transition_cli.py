@@ -8,7 +8,6 @@ import typing
 
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.environment import is_agent_environment
-from agent_toolkit._atk.wi import arguments as _wi_arguments
 from agent_toolkit._atk.wi import bulk as _bulk
 from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import filenames as _wi_filenames
@@ -117,13 +116,6 @@ def _report_user_fields(private_notes: pathlib.Path, filenames: list[str]) -> No
 
 
 def cmd_adopt(args: argparse.Namespace, private_notes: pathlib.Path, now: datetime.datetime) -> None:
-    expected_revision = getattr(args, "expect_revision", None)
-    if expected_revision is not None and (
-        problem := _wi_arguments.expect_revision_problem(
-            all_entries=args.all, skip_push=args.skip_push, filename_count=len(args.filenames)
-        )
-    ):
-        raise ValueError(problem)
     if args.all:
         filenames = _bulk_transition(args, private_notes, now, action="adopt")
         if filenames:
@@ -146,7 +138,6 @@ def cmd_adopt(args: argparse.Namespace, private_notes: pathlib.Path, now: dateti
         commit=args.commit,
         local_worktree=local_worktree,
         skip_push=args.skip_push,
-        expected_revision=expected_revision,
         inbox_with_commit=inbox_with_commit,
         effect_check=getattr(args, "effect_check", None),
         effect_check_reason=getattr(args, "effect_check_reason", None),
@@ -160,13 +151,6 @@ def cmd_adopt(args: argparse.Namespace, private_notes: pathlib.Path, now: dateti
 
 
 def cmd_reject(args: argparse.Namespace, private_notes: pathlib.Path, now: datetime.datetime) -> None:
-    expected_revision = getattr(args, "expect_revision", None)
-    if expected_revision is not None and (
-        problem := _wi_arguments.expect_revision_problem(
-            all_entries=args.all, skip_push=args.skip_push, filename_count=len(args.filenames)
-        )
-    ):
-        raise ValueError(problem)
     if args.all:
         filenames = _bulk_transition(args, private_notes, now, action="reject")
         if filenames:
@@ -189,7 +173,6 @@ def cmd_reject(args: argparse.Namespace, private_notes: pathlib.Path, now: datet
         state=WI_STATE_INBOX if args.if_inbox else None,
         local_worktree=local_worktree,
         skip_push=args.skip_push,
-        expected_revision=expected_revision,
         answer_dispositions=getattr(args, "answer_dispositions", None),
     )
     _outcome.report_success(f"{len(filenames)}件をrejectedへ移した")
