@@ -224,7 +224,8 @@ AWIの保存と隔離worktreeでの実装は、案が確定して変更を求め
 - 計画の報告を省き、候補の先端を`head`として`atk lane report`の`integration_ready`で報告する。
   `review`にはAWIに記録された実行レビューの結果（分岐からのmergeで競合を解消した時は、手順4の`WI記録: 記録なし`の実行レビューの`verdict`、返却の原本の所在、対象HEAD）、`verification`には各ブランチの`verify-merge`の結果と手順4の検証を書く。
 - 報告の前に、統合時に`atk lane integrate`が行う確認を同じ判定で済ませる。
-  統合候補に含めた全てのWIを`wis`へ載せ、終了コマンドの`atk wi adopt`を手順5で採用を延期するAWI（延期adoptへ渡す）を除いて置いたmanifestを用意し、承認を求めるHEADを`--reviewed-head`に渡して`atk lane integrate --check-only`を実行する。
+  統合候補に含めた全てのWIを`wis`へ載せ、終了コマンドの`atk wi adopt`を手順5で採用を延期するAWI（延期adoptへ渡す）を除いて置いたmanifestを用意する。
+  承認を求めるHEADを`--reviewed-head`に渡して、そのmanifestで`atk lane integrate --check-only`を実行する。
   不合格なら直してから再実行する（採用するWIの`WI:` trailerの欠けは追加のcommitで補う）。
   合格の出力の`project_verification`にあるリポジトリの統合時の検証を、そのHEADの作業ツリーで実行して成功を確かめる。
   両方の結果を`verification`に含める。
