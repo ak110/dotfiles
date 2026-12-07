@@ -657,7 +657,7 @@ def _summary(exploration: _Exploration) -> str:
 
 
 _SCENARIOS = (_SEPARATE_CLONES, _SHARED_CLONE, _CONFLICT, _CONFLICT_WITH_SHARED_CLONE, _WORKER_EXTERNAL, _WORKER_CONFLICT)
-_KNOWN_FINDINGS = {_SEPARATE_CLONES.key: {"性質1（操作の終了時）"}}
+_KNOWN_FINDINGS: dict[str, set[str]] = {}
 """現在のコードで反例が見つかっている性質。内容は`.claude/skills/git-sync-interleavings/SKILL.md`「既知の反例」にある。"""
 
 _MODE = os.environ.get("AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS", "")
@@ -693,13 +693,6 @@ def test_every_interleaving_keeps_sync_contract(tmp_path: pathlib.Path, scenario
         )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "既知の反例: 別ホストのpushが取得とpushの間に入ると、操作は失敗を返し、更新は操作の終了時にremoteへ届かない"
-        "（.claude/skills/git-sync-interleavings/SKILL.md「既知の反例」）"
-    ),
-)
 @pytest.mark.usefixtures("scheduled_git")
 def test_separate_clones_publish_every_update_by_operation_end(tmp_path: pathlib.Path) -> None:
     exploration = _explored(tmp_path, _SEPARATE_CLONES)

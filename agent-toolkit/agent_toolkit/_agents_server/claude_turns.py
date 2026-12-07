@@ -33,13 +33,19 @@ from agent_toolkit._agents_server.claude_diagnostics import _InitializationDiagn
 from agent_toolkit._agents_server.claude_messages import is_model_less_task_notification
 from agent_toolkit._agents_server.claude_plugins import ClaudePluginReloader
 from agent_toolkit._agents_server.claude_runtime import ClaudeRuntime, query_child_completion
+from agent_toolkit._agents_server.context_deliveries import ContextDeliveries
 from agent_toolkit._agents_server.file_operations import run_file_operation
-from agent_toolkit._agents_server.launch_prompts import plugin_resource_instructions
+from agent_toolkit._agents_server.launch_prompts import resource_prefix
 from agent_toolkit._agents_server.service_claude_io import SdkResource
 from agent_toolkit._agents_server.state import SessionState, begin_reply
 from agent_toolkit._common.next_action import ActionableError
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.claude")
+_RESOURCE_BLOCK = re.compile(
+    r'\A(?:<atk-auto source="agents-server" kind="delivery">\n)?'
+    r'(?P<resources><atk-auto source="agent-toolkit" kind="plugin-resources">\n.*?\n</atk-auto>)',
+    flags=re.DOTALL,
+)
 
 
 class ClaudeTurns(ClaudeRuntime):
@@ -56,27 +62,29 @@ class ClaudeTurns(ClaudeRuntime):
         options: Any,
         reloader: ClaudePluginReloader,
         cwd: str,
+        deliveries: ContextDeliveries,
         body: str,
         child_delivery: ChildCompletionDelivery | None = None,
     ) -> None:
-        # サーバーが保持する配布物と子が再読込する役割資源は寿命が異なるため、最新の参照先を次の入力へ添える。
+        # 管理サービスの配布物と子が再読込する役割資源は寿命が異なるため、最新の参照先を入力へ添える。  pyfltr: allow-comment
+        # managerの前置は差し替え、前置の無い入力へは再読込後の本文が未送達の時だけ追記する。  pyfltr: allow-comment
+        prefix = None
         root = reloader.resource_root or pathlib.Path(options.plugins[0]["path"])
         if root != plugin_roots.SERVER_PLUGIN_ROOT or reloader.updated:
-            resources = await run_file_operation(plugin_resource_instructions, root, "claude", cwd)
-            body, replaced = re.subn(
-                r'\A(?P<delivery><atk-auto source="agents-server" kind="delivery">\n)?'
-                r'<atk-auto source="agent-toolkit" kind="plugin-resources">\n.*?\n</atk-auto>',
-                lambda match: (match["delivery"] or "") + resources,
-                body,
-                count=1,
-                flags=re.DOTALL,
+            match = _RESOURCE_BLOCK.search(body)
+            prefix = await run_file_operation(
+                resource_prefix, deliveries, "reload", root, "claude", cwd, required=match is not None
             )
-            if not replaced:
-                body += "\n\n" + resources
+            if match is not None:
+                body = body[: match.start("resources")] + prefix.text + body[match.end("resources") :]
+            elif prefix.text:
+                body += "\n\n" + prefix.text
         if child_delivery is None:
             await client.query(body)
         else:
             await ClaudeTurns._query_child_completion(client, body, child_delivery)
+        if prefix is not None:
+            deliveries.record(prefix)
 
     @staticmethod
     async def _query_child_completion(client: Any, body: str, delivery: ChildCompletionDelivery) -> None:

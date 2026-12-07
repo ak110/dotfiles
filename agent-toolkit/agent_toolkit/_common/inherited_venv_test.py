@@ -1,7 +1,9 @@
 """agent-toolkit/agent_toolkit/_common/inherited_venv.py のテスト。"""
 
+import ast
 import json
 import os
+import pathlib
 
 import pytest
 
@@ -120,3 +122,43 @@ def test_value_changed_after_recording_is_restored_for_children(caller_pythonpat
     _inherited_venv.record_launch_value(env, "PYTHONPATH", caller.get("PYTHONPATH"))
     _inherited_venv.strip_inherited_venv(env)
     assert env == caller
+
+
+def _pythonpath_assignments(function: ast.AST) -> list[ast.Assign]:
+    return [
+        node
+        for node in ast.walk(function)
+        if isinstance(node, ast.Assign)
+        and any(
+            isinstance(target, ast.Subscript) and isinstance(target.slice, ast.Constant) and target.slice.value == "PYTHONPATH"
+            for target in node.targets
+        )
+    ]
+
+
+def _records_launch_value(function: ast.AST) -> bool:
+    for node in ast.walk(function):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute | ast.Name):
+            name = node.func.attr if isinstance(node.func, ast.Attribute) else node.func.id
+            if name == "record_launch_changes" or (
+                name == "record_launch_value"
+                and any(isinstance(argument, ast.Constant) and argument.value == "PYTHONPATH" for argument in node.args)
+            ):
+                return True
+    return False
+
+
+def test_launch_pythonpath_assignments_record_caller_value() -> None:
+    package = pathlib.Path(_inherited_venv.__file__).resolve().parents[1]
+    violations: list[str] = []
+    for path in sorted(package.rglob("*.py")):
+        relative = path.relative_to(package)
+        if path.name.endswith("_test.py") or relative.parts[0] == "_testing":
+            continue
+        text = path.read_text(encoding="utf-8")
+        if '"PYTHONPATH"]' not in text:
+            continue
+        for function in ast.walk(ast.parse(text)):
+            if isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef) and not _records_launch_value(function):
+                violations.extend(f"{relative}:{node.lineno}" for node in _pythonpath_assignments(function))
+    assert not violations, f"`inherited_venv.record_launch_value`なしで`PYTHONPATH`を設定している: {violations}"

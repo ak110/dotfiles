@@ -136,6 +136,7 @@ class StatusFileWriter:
             {} if reuse_projection_rows else None
         )
         self._projected_host_session_id: str | None = None
+        self._written: tuple[dict[str, Any], float, tuple[int, int, int, int] | None] | None = None
         self._active = False
         self._write_lock = asyncio.Lock()
         self._flush_tasks: set[asyncio.Task[None]] = set()
@@ -417,10 +418,21 @@ class StatusFileWriter:
         return [row for _, row in rows.values()]
 
     def _write_projection(self, payload: dict[str, Any]) -> None:
+        body = {key: value for key, value in payload.items() if key != "heartbeat_at"}
+        now = time.monotonic()
+        if (
+            self._written is not None
+            and self._written[0] == body
+            and now - self._written[1] < HEARTBEAT_INTERVAL_SECONDS
+            and self._written[2] == _file_stamp(self._projection_path)
+        ):
+            # 内容は既にディスクにあり、heartbeat_atは周期2回分（期限より短い）以内に更新される。  pyfltr: allow-comment
+            return
         try:
             before = self._descendants.directory_stamp()
             atomic_write(self._projection_path, json.dumps(payload, ensure_ascii=False) + "\n")
             self._descendants.note_own_write(before)
+            self._written = body, now, _file_stamp(self._projection_path)
         except OSError as error:
             _LOG.exception("表示用状態の保存に失敗しました: writer=%s sessions=%s", self._path, sorted(self._sessions))
             raise ProjectionWriteError(str(error)) from error

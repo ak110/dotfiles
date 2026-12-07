@@ -19,7 +19,7 @@ import filelock
 from agent_toolkit._atk import git_sync, outcome
 from agent_toolkit._atk.config_settings import SHARED_SETTINGS_FILENAME, SHARED_SETTINGS_MIGRATION_MESSAGE
 from agent_toolkit._atk.wi import sync
-from agent_toolkit._common import display_time, network_failures, state_paths
+from agent_toolkit._common import display_time, inherited_venv, network_failures, state_paths
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt
 from agent_toolkit._common.windows_job import HIDDEN_DETACHED_CREATIONFLAGS
@@ -366,6 +366,7 @@ def schedule(notes: pathlib.Path, *, wait_for_worker: bool = False) -> None:
     root = str(pathlib.Path(__file__).resolve().parents[3])
     previous = environment.get("PYTHONPATH")
     environment["PYTHONPATH"] = root + (os.pathsep + previous if previous else "")
+    inherited_venv.record_launch_value(environment, "PYTHONPATH", previous)
     worker = subprocess.Popen(  # noqa: SIM115  # pylint: disable=consider-using-with
         [sys.executable, "-P", "-m", __name__, str(notes.resolve()), *(["--once"] if wait_for_worker else [])],
         env=environment,

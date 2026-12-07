@@ -24,7 +24,7 @@ from agent_toolkit._common.wait_schedule import get_wait_timeout
 from agent_toolkit._git import command as git_command
 from agent_toolkit._git import worktrees as git_worktrees
 lazy from agent_toolkit._atk import claude_bash_wrapper
-lazy from agent_toolkit._common import bash_invocations, session_registry, shell_segments, task_documents
+lazy from agent_toolkit._common import bash_invocations, process_tree, session_registry, shell_segments, task_documents
 
 # 所有側の解放応答は短い制御操作であり、LLMの結果待機TTLまで引き延ばさない。
 _RELEASE_WAIT_SECONDS = 30.0
@@ -225,6 +225,100 @@ def process_activity(worktree: pathlib.Path) -> str | None:
     )
 
 
+_SERVICE_SCRIPT = ("_agents_server", "service.py")
+
+
+@dataclasses.dataclass(frozen=True)
+class LeftoverDelegate:
+    process: psutil.Process
+    service_pid: int
+    session_ids: tuple[str, ...]
+    members: frozenset[int]
+
+    def describe(self) -> str:
+        sessions = f"（完了の登録: session_id={','.join(self.session_ids)}）" if self.session_ids else ""
+        return (
+            f"pid={self.process.pid}は終了済みの委譲先{sessions}だけが使った作業ツリーに残った"
+            f"管理サービス（pid={self.service_pid}）の子のCLIで、所有が別の管理サービスへ移っていればagents_serverのstopでは止まらない。"
+            "成果を確かめてから`atk lane delete`に`--discard`を付けて再実行すると、このCLIを止めて回収する"
+        )
+
+
+def _is_service(process: psutil.Process) -> bool:
+    try:
+        argv = process.cmdline()
+    except psutil.Error:
+        return False
+    return len(argv) >= 3 and pathlib.PurePath(argv[-3]).parts[-2:] == _SERVICE_SCRIPT
+
+
+def released_delegate_leftovers(worktree: pathlib.Path) -> list[LeftoverDelegate]:
+    """終了済みの委譲先だけが使った作業ツリーで、管理サービスの子として残るCLIを返す。  pyfltr: allow-comment
+
+    作業ツリーを指す登録が、解放済み（`released_reason`あり）か完了（`status: completed`）だけの時に限る。
+    実行中・保留・再開予約の登録や、完了以外の終了の登録があれば何も返さず、実行中のturnを持つ委譲先を止めない。
+    解放済みの登録は索引に作業ツリーを持たず、残るCLIも登録の`processes`に載らない場合がある
+    （取り込みに失敗した旧CLIを新しいCLIが置き換えた場合）ため、プロセスの親と作業ディレクトリで照合する。
+    """
+    state_root = state_paths.state_dir()
+    resolved = git_worktrees.resolve_worktrees(git_worktrees.list_worktrees(worktree, timeout=_lane_records.TIMEOUT))
+    target = git_worktrees.owning_resolved_worktree(worktree, resolved)
+    if target is None:
+        return []
+    ended: list[str] = []
+    for name, entry in sorted(registry_index.entries(state_root).items()):
+        if entry.released:
+            continue
+        if not entry.readable:
+            return []
+        if not entry.cwd or git_worktrees.owning_resolved_worktree(pathlib.Path(entry.cwd), resolved) != target:
+            continue
+        if entry.pending or entry.claimed:
+            return []
+        resolution = session_registry.resolve(name, state_root=state_root)
+        info = resolution.resume_info
+        if resolution.state is not session_registry.Resolution.TERMINAL or info is None or info.status != "completed":
+            return []
+        ended.append(name)
+    username = psutil.Process().username()
+    leftovers: list[LeftoverDelegate] = []
+    for process in psutil.process_iter(["username"]):
+        if process.info["username"] != username or process.pid == os.getpid():
+            continue
+        try:
+            cwd = pathlib.Path(process.cwd()).resolve()
+            parent = process.parent()
+        except psutil.Error:
+            continue
+        if git_worktrees.owning_canonical_worktree(cwd, resolved) != target or parent is None or not _is_service(parent):
+            continue
+        try:
+            members = frozenset({process.pid, *(child.pid for child in process.children(recursive=True))})
+        except psutil.Error:
+            continue
+        leftovers.append(LeftoverDelegate(process, parent.pid, tuple(ended), members))
+    return leftovers
+
+
+def _holder_pid(reason: str) -> int | None:
+    _head, separator, tail = reason.rpartition("pid=")
+    return int(tail) if separator and tail.isdigit() else None
+
+
+def _stop_leftovers(leftovers: list[LeftoverDelegate]) -> str | None:
+    unresolved: list[str] = []
+    for leftover in leftovers:
+        result = process_tree.stop_tree(leftover.process)
+        unresolved.extend(result.describe_residual(process) for process in result.residual)
+        unresolved.extend(result.unresolved)
+    if unresolved:
+        return (
+            f"終了済みの委譲先の残ったCLIを止められない: {'; '.join(unresolved)}。"
+            "プロセスの状態を確かめて同じlane deleteを再実行する"
+        )
+    return None
+
+
 def _shell_body_index(argv: list[str]) -> int | None:
     if os.name != "posix":
         return None
@@ -325,7 +419,14 @@ def worktree_activity(
     wait_release: bool = True,
     read_only: bool = False,
     inspection: ReadOnlyActivityInspection | None = None,
+    stop_released_delegates: bool = False,
 ) -> str | None:
+    """作業ツリーを使う担当とプロセスから、回収を止める理由を返す。  pyfltr: allow-comment
+
+    `stop_released_delegates`（`lane delete --discard`）では、終了済みの委譲先だけが使った作業ツリーに
+    管理サービスの子として残るCLI（`released_delegate_leftovers`）を止めてから判定し直す。
+    指定が無ければ、そのCLIが保持の理由の時に、止める操作を理由へ添える。
+    """
     state_root = state_paths.state_dir()
     directory = session_launchers.registry_directory(state_root)
     deadline: float | None = None
@@ -377,7 +478,18 @@ def worktree_activity(
             released.append(path.stem)
 
     if inspection is None:
-        activity = session_activity(worktree) or process_activity(worktree)
+        activity = session_activity(worktree)
+        if (
+            activity is None
+            and (activity := process_activity(worktree))
+            and (leftovers := released_delegate_leftovers(worktree))
+        ):
+            if stop_released_delegates:
+                activity = _stop_leftovers(leftovers) or session_activity(worktree) or process_activity(worktree)
+            elif (holder := _holder_pid(activity)) is not None and (
+                found := next((item for item in leftovers if holder in item.members), None)
+            ):
+                activity = f"{activity}。{found.describe()}"
     else:
         running = running_sessions(worktree, inspection=inspection)
         activity = (

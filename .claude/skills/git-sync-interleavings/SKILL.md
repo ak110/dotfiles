@@ -1,5 +1,5 @@
 ---
-verified-digest: cfee357f49bbef748eb131de7ce5ae1faaf4357fd51dd2d4f79af38a064b8797
+verified-digest: bedf90c4b6a0542635d6b31d7189fb0f6502960ed93be448fba0aac719367056
 name: git-sync-interleavings
 user-invocable: false
 description: >
@@ -52,7 +52,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=all uv run --fr
 ```
 
 - 値を`first`にすると、シナリオごとに、既知として登録していない性質の違反を初めて見つけた時点で止まる。
-  既知かどうかは手順の列ではなく性質名で判定し、`separate-clones`の「性質1（操作の終了時）」の違反は数えて続ける。
+  既知かどうかは手順の列ではなく性質名で判定し、`_KNOWN_FINDINGS`に登録した性質の違反は数えて続ける。
   変数が無ければ全て`skip`になり、通常のテスト（`make test`、CI）はこの検査を省いて進む。
 - 所要時間は4シナリオの合計で約13分（2026年11月19日、Linux、1つのプロセス）で、実Gitの境界を使うテストの改善判断値（2秒）を大きく超えるため通常のテストから外した。
   改善判断値は、超えたら改善を検討する所要時間で、`.claude/skills/develop-dotfiles/SKILL.md`「テストとCIの所要基準」が定める。
@@ -118,7 +118,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=all uv run --fr
 
 | シナリオ（テストのID） | 主体と項目 | 順序 | 所要時間 | 結果 |
 | --- | --- | ---: | ---: | --- |
-| `separate-clones` | A@x項目1、B@y項目2、C@z項目3 | 403 | 337秒 | 性質1（操作の終了時）だけ98通りで違反（既知の反例）。他の性質は全て成立 |
+| `separate-clones` | A@x項目1、B@y項目2、C@z項目3 | 403 | 337秒 | 2026年12月8日より前は性質1（操作の終了時）だけ98通りで違反（既知の反例）。同日以降は違反なし（本書「既知の反例」）。他の性質は全て成立 |
 | `shared-clone` | A@x項目1、B@x項目2、C@z項目3 | 17 | 8秒 | 全て成立 |
 | `conflict` | A@x項目1、B@y項目1、C@z項目3 | 395 | 351秒 | 全て成立。内容が衝突した240通りの全てで競合を保って止まり、うち180通りは操作の終了時にrebaseの途中で、性質2の拒否を確かめた |
 | `conflict-shared-clone` | A@x項目1、B@y項目1、D@x項目4 | 199 | 94秒 | 全て成立。内容が衝突した94通りの全てで競合を保って止まり、うち78通りは操作の終了時にrebaseの途中で、4通りでDが`RebaseInProgressError`で拒否された |
@@ -147,17 +147,10 @@ Wの起動1回の内側にある再試行は、製品コードの上限を使う
 
 ## 既知の反例
 
-性質1（操作の終了時）はWIの記述どおりの性質で、`test_separate_clones_publish_every_update_by_operation_end`が`xfail(strict=True)`で記録している。
-どちらの反例も、操作は`CalledProcessError`で失敗を返し、受理した更新は失わない。
-性質1（後続の同期の後）は成立する。
-
-1. 受理前の失敗（30通り）: 状態遷移の`Storage.mutation(push_pending=True)`で、Bに未pushのcommitが無いのに失敗する。
-   Bの`push_pending_commits`の`git push`がAのpushで拒否され、`git fetch`と`merge --ff-only @{u}`の後、再送の`git push`の直前にCがpushする。
-   再送が拒否されて例外が`_push_pending_commits_impl`の外へ出て、Bは項目を書き換える前に終わる。
-   送るcommitが無い操作が、別ホストのpushとの競合だけで失敗する（修正するかは未決定。例えば未pushが0件なら送信を省く）。
-2. 受理後の未push（68通り）: Bのcommitの`git push`がAのpushで拒否され、`git fetch`と`rebase @{u}`の後、再送の直前にCがpushする。
-   再送も拒否され、Bのcommitは`y`のmainに残り、次の同期で送られる。
-   `wi/sync.py`の`commit_and_push`は再試行を1回とし、再試行後の失敗を例外のまま送出する。
+現在登録している既知の反例は無い（`_KNOWN_FINDINGS`は空）。
+2026年12月8日まで、`separate-clones`の性質1（操作の終了時）を98通りの既知の反例として`xfail(strict=True)`で記録していた。
+別ホストのpushが自分の取り込みと再送の間に入ると、再送の後に上流が再び進み、取り込みを1回に限っていた`_retry_push`が失敗を返していた（受理前の失敗30通り、受理後の未push68通り）。
+上流が進むたびに回数と期限の内側で取り込む形（WI 20261208-051836-004）へ改めた後、`separate-clones`の403通りで違反は無く、xfailを外した。
 
 ## pushの送り直しの有界検査
 
@@ -247,3 +240,8 @@ Wの起動1回の内側にある再試行は、製品コードの上限を使う
   対象のうち`wi/background_sync.py`の`finish_local_save`の戻り値と、その単体試験の期待値だけを変えた。
   網羅検査のWは`background_sync.run`を呼び、`finish_local_save`を通らないため、検査が実行するコードと網羅検査の枠組みは前回と同じで、全シナリオを再実行せずに記録を進めた。
   補助試験と関連試験113件の成功（7件は網羅検査の変数が無くskip）を確かめた。
+- 2026年12月8日に、pushの拒否行の照合を、Gitが状態の列を揃えて入れる複数の空白に対応させ、上流の前進の取り込みを1回に限る制限を外した（WI 20261208-051836-004）。
+  Linux（Git 2.47.3、負荷平均約20の共有ホスト）で`separate-clones`（403通り、370秒）と`shared-clone`（17通り、12秒）を実行し、どちらも違反は無かった。
+  `separate-clones`の既知の反例（98通り）は解消したため、`_KNOWN_FINDINGS`と`xfail`を外した。
+  残る`conflict`（395通り、774秒）・`conflict-shared-clone`（199通り、407秒）・`worker-external`（38通り、18秒）・`worker-conflict`（587通り、588秒）も同じ日に同じ環境で実行し、全て違反は無かった。
+  有界検査は2回目の他の主体のpushと複数の空白の拒否行へ範囲を広げ、負の対照を`.claude/skills/git-sync-interleavings/references/push-retry-bounded.md`に記した。
