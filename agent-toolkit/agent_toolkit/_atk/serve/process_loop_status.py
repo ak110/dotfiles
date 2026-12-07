@@ -19,7 +19,7 @@ import quart
 
 from agent_toolkit._atk import candidate_exclusions, claude_connection, codex_connection, config, status_resources
 from agent_toolkit._atk.loop import judgment as loop_judgment
-from agent_toolkit._atk.loop import runner
+from agent_toolkit._atk.loop import runner, state_file
 from agent_toolkit._atk.serve import wi_operations
 from agent_toolkit._atk.serve.shell_routes import json_no_store
 from agent_toolkit._atk.wi import observation_record
@@ -246,7 +246,7 @@ def _queue(operations: wi_operations.Operations) -> list[dict[str, object]] | No
 
 
 def collect(operations: wi_operations.Operations, directory: pathlib.Path, now: float, previous: int | None) -> dict[str, Any]:
-    state = loop_judgment.read_object(directory / "state.json")
+    state = state_file.read(directory)
     lane_ids = loop_judgment.lanes((state or {}).get("supervisor_id"))
     judgment = loop_judgment.read_judgment(directory / "judgment.json")
     queue = _queue(operations)

@@ -10,6 +10,7 @@ from filelock import FileLock, Timeout
 
 from agent_toolkit._atk import config_settings
 from agent_toolkit._atk import outcome as _outcome
+from agent_toolkit._atk.loop import periodic
 from agent_toolkit._atk.wi import alerts as _alerts
 from agent_toolkit._atk.wi import branches as _wi_branches
 from agent_toolkit._atk.wi import github_submission as _github_submission
@@ -17,7 +18,7 @@ from agent_toolkit._atk.wi import repo as _wi_repo
 from agent_toolkit._common import state_paths
 from agent_toolkit._common.atomic_file import atomic_write
 
-PERIODIC_INTERVAL_SECONDS = 1800
+PERIODIC_INTERVAL_SECONDS = periodic.INTERVAL_SECONDS
 
 
 def _resolve_forge(repo_id: str, forge: str) -> str:

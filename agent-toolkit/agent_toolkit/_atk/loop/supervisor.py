@@ -21,7 +21,7 @@ import uuid
 from collections.abc import Iterable, Mapping
 from typing import Any, Literal, Protocol
 
-from agent_toolkit._atk.loop import periodic, retention
+from agent_toolkit._atk.loop import periodic, retention, state_file
 from agent_toolkit._atk.wi import process_loop_release
 from agent_toolkit._common import context_policy, display_time, progress_service_load, service_load, session_registry_state
 from agent_toolkit._common.atomic_file import atomic_write
@@ -67,6 +67,8 @@ CONTRACT = """# process-loopのオーケストレーターの作業契約
 目的: WIの処理を選定から公開まで進め、ユーザーへ届く有益な完了と新しい知見を増やし、コストと無益な残存情報を減らす。
 制約: ユーザーの時間・費用・計算資源。状態はレーンの登録・WIのリース・Gitに置き、会話に持たない。
 """
+KEPT_HEADING = "## 有効なユーザーの指示"
+"""続けて守る指示（`tell --keep`）をスーパーバイザーが書く契約の節。オーケストレーターは書き換えない。  pyfltr: allow-comment"""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -146,8 +148,17 @@ Outcome = Literal["continue", "stop"]
 
 DELIVERED = frozenset({"reply_started", "steered", "reply_duplicate"})
 """agents_serverが本文をオーケストレーターへ渡したと確定した配送の結果。  pyfltr: allow-comment"""
-UNDELIVERABLE = frozenset({"reply_handoff_required", "reply_ambiguous"})
+UNDELIVERABLE = frozenset({"reply_handoff_required", "reply_ambiguous", "reply_failed"})
 """このオーケストレーターへは届けられない（成否を照合できない）配送の結果。後任へ同じ項目を送る。  pyfltr: allow-comment"""
+UNRESUMABLE = "unresumable"
+"""送信先の会話の記録が無く、どの送信でも再開できない送信の結果。後任へ同じ項目を送る。  pyfltr: allow-comment"""
+SEND_FAILED = "send_failed"
+"""送信が失敗した結果。一時的な失敗を含むので、`SEND_FAILURE_LIMIT_SECONDS`続いた時だけ交代する。  pyfltr: allow-comment"""
+SEND_FAILURE_LIMIT_SECONDS = 900
+"""送信の失敗がこの時間続いたら、再開できないとみなして交代する。  pyfltr: allow-comment
+
+起動枠の待ち、配送の成否の未確定、再開の競合は送信の上限（120秒）の数回分で解ける。
+"""
 LAUNCH_TIMEOUT_SECONDS = 600
 """起動の結果がこの時間確定しなければ失敗とみなし、次の試行へ進む。  pyfltr: allow-comment
 
@@ -196,6 +207,13 @@ class State:
     """
     orchestrators_pruned_until: float | None = None
     """`orchestrators`を刈り込んだ境界。残る最古の世代の起動時刻で、これより前の世代は記録に無い。  pyfltr: allow-comment"""
+    kept: list[dict[str, Any]] = dataclasses.field(default_factory=list)
+    """届けた続けて守る指示（`tell --keep`）。  pyfltr: allow-comment
+
+    取り消しか置き換えが届くまで契約の節に書き、全ての後任へ渡す。
+    """
+    send_failed_since: float | None = None
+    """今のオーケストレーターへの送信が失敗し続けている最初の時刻。届くか動いていると分かれば消す。  pyfltr: allow-comment"""
     legacy_scheduler_id: str | None = None
     """旧スケジューラーの記録（`process-loop/state.json`）を消す前に移した`scheduler_id`。  pyfltr: allow-comment
 
@@ -203,12 +221,9 @@ class State:
     """
 
 
-def _load(path: pathlib.Path) -> State:
-    try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
-    except OSError, ValueError:
-        raw = None
-    if not isinstance(raw, dict) or not isinstance(raw.get("supervisor_id"), str):
+def _load(directory: pathlib.Path) -> State:
+    raw = state_file.read(directory)
+    if raw is None or not isinstance(raw.get("supervisor_id"), str):
         return State(supervisor_id=str(uuid.uuid4()))
     fields = {field.name for field in dataclasses.fields(State)}
     return State(**{key: value for key, value in raw.items() if key in fields})
@@ -225,7 +240,7 @@ class Supervisor:
         self.state_dir = state_dir
         directory.mkdir(parents=True, exist_ok=True)
         (directory / WORK_DIRECTORY).mkdir(exist_ok=True)
-        self.state = _load(directory / "state.json")
+        self.state = _load(directory)
         if self.state.periodic_origin is None and self.state.orchestrators:
             self.state.periodic_origin = float(self.state.orchestrators[0].get("started_at") or 0) or None
         self._save()
@@ -237,7 +252,7 @@ class Supervisor:
         return self.state.supervisor_id
 
     def _save(self) -> None:
-        atomic_write(self.directory / "state.json", json.dumps(dataclasses.asdict(self.state), ensure_ascii=False))
+        atomic_write(self.directory / state_file.NAME, json.dumps(dataclasses.asdict(self.state), ensure_ascii=False))
 
     def step(self, now: float, distribution: str) -> Outcome:
         """1回の点検。  pyfltr: allow-comment
@@ -257,8 +272,14 @@ class Supervisor:
             return self._await_usage_limit(now, distribution)
         info = self.ops.info(st.orchestrator)
         if info.status in ("running", "pending", "starting", UNREACHABLE):
+            if info.status == "running" and st.send_failed_since is not None:
+                st.send_failed_since = None
+                self._save()
             return "continue"
-        if info.status not in ("completed",):
+        # 照会で不明（None）な会話は、turnを終えて保持期限で解放され、  # pyfltr: allow-comment
+        # 管理サービスの手元でだけ再開できるものを含む。  # pyfltr: allow-comment
+        # 照会は登録簿しか読めないので、turnの区切りとして扱い、起こしの送信の結果で交代を決める。  # pyfltr: allow-comment
+        if info.status not in ("completed", None):
             if info.usage_limited:
                 # 同じアカウントの後任も同じ上限で失敗するので、交代せず失敗にも数えずに解除を待つ。  # pyfltr: allow-comment
                 st.usage_limit_until = (
@@ -326,10 +347,21 @@ class Supervisor:
             or now - st.distribution_first_at >= DISTRIBUTION_LIMIT_SECONDS
         )
 
-    def _arguments(self) -> dict[str, Any]:
+    def _write_contract(self) -> pathlib.Path:
+        """契約を、固定の目的・制約と、届けた続けて守る指示から書く。  pyfltr: allow-comment"""
         contract = self.directory / "contract.md"
-        if not contract.exists():
-            atomic_write(contract, CONTRACT)
+        text = CONTRACT
+        if self.state.kept:
+            rows = [_kept_line(item) for item in self.state.kept]
+            text += f"\n{KEPT_HEADING}\n\n解除の知らせが届くまで、交代の後も従うユーザーの指示。\n\n" + "\n".join(rows) + "\n"
+        with contextlib.suppress(OSError):
+            if contract.read_text(encoding="utf-8") == text:
+                return contract
+        atomic_write(contract, text)
+        return contract
+
+    def _arguments(self) -> dict[str, Any]:
+        contract = self._write_contract()
         return {
             "cwd": str(self.directory / WORK_DIRECTORY),
             "mode": "delegate",
@@ -423,6 +455,7 @@ class Supervisor:
         st.distribution = distribution
         st.distribution_seen = st.distribution_first_at = st.distribution_changed_at = None
         st.token_notice = False
+        st.send_failed_since = None
         st.last_wake_at = now
         if st.periodic_origin is None:
             st.periodic_origin = now
@@ -493,13 +526,8 @@ class Supervisor:
             st.ingested = entry["seq"]
         inbox = sorted((self.directory / "inbox").glob("*.json")) if (self.directory / "inbox").is_dir() else []
         for path in inbox:
-            if f"msg-{path.stem}" in known:
-                continue
-            try:
-                text = str(json.loads(path.read_text(encoding="utf-8"))["text"])
-            except OSError, ValueError, KeyError, TypeError:
-                text = f"（読めない伝言 {path.name}）"
-            st.pending.append({"id": f"msg-{path.stem}", "text": text})
+            if f"msg-{path.stem}" not in known and f"release-{path.stem}" not in known:
+                self._ingest_message(path)
         urgent_changed = self._ingest_urgent()
         if not entries and not inbox and not urgent_changed:
             return
@@ -508,6 +536,62 @@ class Supervisor:
         for path in inbox:
             sent.mkdir(parents=True, exist_ok=True)
             shutil.move(path, sent / path.name)
+
+    def _ingest_message(self, path: pathlib.Path) -> None:
+        """受付箱の1件を項目にする。取り消しと置き換えは、未配達の対象を配達せずに取り下げる。  pyfltr: allow-comment
+
+        配達済みの対象の取り消しは定型の知らせの項目にし、続けて守る指示の契約の節は知らせが届いた時に直す。
+        """
+        st = self.state
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+        except OSError, ValueError:
+            raw = None
+        if not isinstance(raw, dict) or not isinstance(raw.get("text") or raw.get("release"), str):
+            st.pending.append({"id": f"msg-{path.stem}", "text": f"（読めない伝言 {path.name}）"})
+            return
+        target = raw.get("release") or raw.get("replaces")
+        withdrawn = next((item for item in st.pending if isinstance(target, str) and item["id"] == target), None)
+        if withdrawn is not None:
+            st.pending.remove(withdrawn)
+        if "release" in raw:
+            # 取り下げた置き換えが指していた配達済みの指示も、ユーザーは取り消している。  # pyfltr: allow-comment
+            released = target if withdrawn is None else withdrawn.get("replaces")
+            if released is not None:
+                st.pending.append({"id": f"release-{path.stem}", "release": released})
+            return
+        item: dict[str, Any] = {"id": f"msg-{path.stem}", "text": str(raw["text"])}
+        for key in ("note", "said_at"):
+            if raw.get(key) is not None:
+                item[key] = raw[key]
+        if isinstance(target, str):
+            # 未配達の対象は配達せずに取り下げたので、  # pyfltr: allow-comment
+            # 新しい伝言はその対象が置き換えていた指示を引き継ぐ。  # pyfltr: allow-comment
+            replaced = withdrawn.get("replaces") if withdrawn is not None else target
+            if replaced is not None:
+                item["replaces"] = replaced
+            was_kept = (withdrawn or {}).get("keep") or any(row["id"] == target for row in st.kept)
+            item["keep"] = bool(raw.get("keep") or was_kept)
+        elif raw.get("keep"):
+            item["keep"] = True
+        st.pending.append(item)
+
+    def _apply_kept(self, items: list[dict[str, Any]], now: float) -> None:
+        """届いた伝言・知らせを、続けて守る指示の一覧へ反映する。  pyfltr: allow-comment"""
+        st = self.state
+        before = list(st.kept)
+        for item in items:
+            target = item.get("release") or item.get("replaces")
+            index = next((i for i, row in enumerate(st.kept) if row["id"] == target), None)
+            if index is not None:
+                st.kept.pop(index)
+            if item.get("keep") and "text" in item and all(row["id"] != item["id"] for row in st.kept):
+                row = {"id": item["id"], "text": item["text"], "at": now}
+                if item.get("said_at") is not None:
+                    row["said_at"] = item["said_at"]
+                st.kept.insert(len(st.kept) if index is None else index, row)
+        if st.kept != before:
+            self._write_contract()
 
     def _ingest_urgent(self) -> bool:
         """新しく急ぎになったWIを項目にする。急ぎでなくなった名前は忘れ、再び急ぎになれば別のIDで知らせ直す。
@@ -624,15 +708,31 @@ class Supervisor:
                 f"- コンテキスト使用量が{int(info.tokens or 0)}で目安{context_policy.BOUNDARY_TOKENS}を超えた。"
                 "作業の区切りで引き継ぎを書き、atk wi process-loop handoff --file <ファイル>で交代を求める。"
             )
+        if not lines and info.status is None:
+            lines.append("- 確認: 解放された会話が送信で再開できるかを確かめるために起こした。新しい契機は無い。")
         if not lines:
             return "continue"
         delivery = self.ops.send(st.orchestrator, f"[スーパーバイザーから {_clock(now)}]\n" + "\n".join(lines))
+        if delivery == UNRESUMABLE:
+            return self._begin_handoff(now, distribution, "オーケストレーターが止まった（送信で再開できない）", failure=True)
         if delivery in UNDELIVERABLE:
             return self._begin_handoff(now, distribution, f"オーケストレーターへ伝言を届けられない（{delivery}）", failure=True)
+        if delivery == SEND_FAILED:
+            if st.send_failed_since is None:
+                st.send_failed_since = now
+                self._save()
+            if now - st.send_failed_since < SEND_FAILURE_LIMIT_SECONDS:
+                return "continue"
+            minutes = SEND_FAILURE_LIMIT_SECONDS // 60
+            return self._begin_handoff(
+                now, distribution, f"オーケストレーターへの送信が{minutes}分失敗し続けた（再開できない）", failure=True
+            )
         if delivery not in DELIVERED:
             return "continue"
+        st.send_failed_since = None
         delivered = {item["id"] for item in items}
         st.pending = [item for item in st.pending if item["id"] not in delivered]
+        self._apply_kept(items, now)
         st.last_wake_at = now
         st.periodic_sent.update({job.key: now for job, _, _ in due})
         if rotation is not None:
@@ -725,10 +825,26 @@ def _item_line(item: Mapping[str, Any]) -> str:
         )
     if "urgent" in item:
         return f"{head} 急ぎ（urgent）のWI {item['urgent']} が着手前に加わった。選定と稼働中の担当への割り込みを判断する。"
+    if "release" in item:
+        return f"{head} ユーザーが伝言[{item['release']}]を取り消した。その伝言に基づいて担当へ伝えた指示も取り消す。"
     if "text" in item:
-        return f"{head} ユーザーの指示（/intervene経由）: {item['text']}"
+        said = f"、{_clock(float(item['said_at']))}の発話" if isinstance(item.get("said_at"), (int, float)) else ""
+        line = f"{head} ユーザーの指示（/intervene経由{said}）: {item['text']}"
+        if item.get("replaces"):
+            line += f"\n  - [{item['id']}]は[{item['replaces']}]を置き換える。前の伝言に基づいて担当へ伝えた指示も直す。"
+        if item.get("keep"):
+            line += f"\n  - 続けて守る指示。契約の「{KEPT_HEADING[3:]}」に残り、取り消しまで交代の後も有効である。"
+        if item.get("note"):
+            line += f"\n  - 送り手の注記（ユーザーの指示ではない）: {item['note']}"
+        return line
     body = item.get("body") or "（本文なし）"
     return f"{head} 担当 {item.get('session')} のturnが終わった。状態 {item.get('status')}。本文 {body}"
+
+
+def _kept_line(row: Mapping[str, Any]) -> str:
+    said = f"、{_clock(float(row['said_at']))}の発話" if isinstance(row.get("said_at"), (int, float)) else ""
+    text = str(row["text"]).replace("\n", "\n  ")
+    return f"- [{row['id']}]（{_clock(float(row['at']))}に受付{said}）{text}"
 
 
 def _report(message: str) -> None:
