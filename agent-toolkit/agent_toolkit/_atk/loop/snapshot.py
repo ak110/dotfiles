@@ -182,9 +182,11 @@ def _collect_lanes(supervisor_id: object, now: float) -> list[dict[str, Any]] | 
         registrations = lane_records.list_resources()
     except OSError, ValueError:
         return None
+    if registrations.get("errors"):
+        # 読めない登録は持ち主を判定できず、本数を確定できないので取得不能とする。  # pyfltr: allow-comment
+        return None
     callers = frozenset({supervisor_id})
     lanes: list[dict[str, Any]] = []
-    # 読めない登録は持ち主を判定できないため除き、残りで数える。  # pyfltr: allow-comment
     for row in registrations.get("records", ()):
         record = row.get("record")
         record_path_raw = row.get("record_path")
