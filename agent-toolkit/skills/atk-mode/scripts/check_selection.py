@@ -109,12 +109,11 @@ def _publication_pending(
 
 
 def _lock_transfer(locks: contextlib.ExitStack, output: pathlib.Path, name: str, source: str, destination: str) -> None:
-    for path in sorted(_observation_record_paths(output, {source, destination}, None)):
+    for path in sorted(_observation_record_paths(output, {source, destination})):
         locks.enter_context(lane_records.lane_locked(path, blocking=False))
         record = json.loads(path.read_text(encoding="utf-8"))
         if (
             record.get("record_path") != str(path)
-            or record.get("session_id") != path.parent.name
             or record.get("lane") != path.stem
             or record.get("selection_file") != str(output.resolve())
             or lane_records.recovered(record)
@@ -159,10 +158,11 @@ _JUDGMENT_INPUT = f"""実行例（1行目は初回の生成、2行目は既存�
 同じレーンのWIは実行順に並べる。鮮度・{_S.LANE_CANDIDATE_COUNT_KEY}・{_S.STAGE_KEY}・{_S.PRIOR_LANES_KEY}は検査が候補原本から確定するので書かない。
 文字列は単一引用符で囲み、値の'は''と重ねる。候補が0件なら「{_S.DECISIONS_KEY}: []」を渡す。
 レーン担当へは、検査に成功して保存した選定YAMLの絶対パスだけを渡す。
-{_S.LANE_CANDIDATE_COUNT_KEY}だけが欠落・不正な現形式の原本（atk lane createが拒否する）は、元を残して
---repair-lane-bound --work-dir <対象worktree> --output <別の保存先>で現在の候補から修復する。
+{_S.LANE_CANDIDATE_COUNT_KEY}だけが欠落・不正な現形式の原本（--mergeが拒否する）は、元を残して
+--repair-lane-bound --work-dir <統合先worktree> --output <別の保存先>で現在の候補から修復する。
+統合先worktreeは登録した系統を追跡する作業ツリーで、レーンの作業ツリーは使えない。
 割当・統合済み・再開の記録は変えない。
-修復先を同じ--work-dirで再検査し、終了0の時だけatk lane create --selection-fileへ渡す。別の欄の不良や旧形式は修復しない。
+修復先を同じ--work-dirで再検査し、終了0の時だけ元の原本と置き換える。別の欄の不良や旧形式は修復しない。
 終了コード: 0は成功（--require-integratedでは全段の統合済み）、1は未達（未統合のレーンと理由を表示）、
 2は入力の不備（次の操作を表示）。
 """
@@ -215,7 +215,6 @@ def main(argv: list[str] | None = None) -> int:
             "再実装が要るWIには使わず、--reopen-wiで元レーンへ戻す。--outputと組で反復指定可"
         ),
     )
-    parser.add_argument("--lane-session-id", metavar="ID", help="--handoff-observationの選定原本を持つ対象別のレーン所有ID")
     parser.add_argument(
         "--candidate-file",
         type=pathlib.Path,
@@ -254,7 +253,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--repair-lane-bound",
         action="store_true",
-        help="現形式の欠落・不正なレーン上限の候補数だけを現在の候補から修復して別ファイルに保存する",
+        help=(
+            "現形式の欠落・不正なレーン上限の候補数だけを現在の候補から修復して別ファイルに保存する。"
+            "--work-dirには登録した系統を追跡する統合先worktree（レーンの作業ツリーは不可）を渡す"
+        ),
     )
     args = parser.parse_args(argv)
     if args.repair_lane_bound:
@@ -345,10 +347,6 @@ def main(argv: list[str] | None = None) -> int:
         args.output is None or args.reopen_wi is not None or any(value is not None for value in other_updates)
     ):
         parser.error("--handoff-observationは--outputと組で指定し、他の更新操作・--body-wiと併用しない")
-    if args.lane_session_id is not None and args.handoff_observation is None:
-        parser.error("--lane-session-idは--handoff-observationと組で指定する")
-    if args.lane_session_id is not None and not lane_records.ID.fullmatch(args.lane_session_id):
-        parser.error("--lane-session-idは英数字・ハイフン・アンダースコアで指定する")
     if (args.publication_lane is not None or args.publication_wi is not None) and not args.require_integrated:
         parser.error("--publication-laneと--publication-wiは--require-integratedと組で指定する")
     if args.new_plan and args.reopen_wi is None:
@@ -462,7 +460,7 @@ def main(argv: list[str] | None = None) -> int:
                 args.selection_file,
                 candidate_file=args.candidate_file if args.merge is None else None,
                 reorder=reorder,
-                require_bound=args.merge is not None or args.mark_integrated is not None,
+                require_bound=args.merge is not None,
             )
         observation_lanes = (
             _handoff_observations(selection, set(args.handoff_observation)) if args.handoff_observation is not None else set()
@@ -617,7 +615,6 @@ def main(argv: list[str] | None = None) -> int:
                     original_output,
                     selection,
                     observation_lanes=observation_lanes,
-                    lane_session_id=args.lane_session_id,
                 )
         except (OSError, ValueError) as error:
             _next_action.report(str(error), next_action="保存先を確認して同じ統合操作を再実行する")

@@ -10,37 +10,51 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._atk import lane, lane_activity, lane_retirement, lane_worktree_cleanup
+from agent_toolkit._atk import lane, lane_activity, lane_integration_input, lane_retirement, lane_worktree_cleanup
 from agent_toolkit._atk import lane_records as _lane_records
 from agent_toolkit._atk.managed_temp import paths as temp_paths
 from agent_toolkit._common import session_registry
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.lane_integration_support import _integration_args, _integration_selection, _legacy, _selection_with
-from agent_toolkit._testing.lane_support import _create, _create_args, _create_in, _invoke, _selection
+from agent_toolkit._testing.lane_support import (
+    _create,
+    _create_args,
+    _create_in,
+    _invoke,
+    _selection,
+    allow_lanes,
+    hold_leases,
+    partially_integrated,
+)
+
+_HELD_WI = "20261023-000000-002.md"
 
 
-@pytest.mark.parametrize("integrated", [True, False])
+@pytest.mark.parametrize("leased", [False, True])
 @pytest.mark.cpu_limit(
     2.0,
     reason=(
         "実Gitの履歴・所有作業先・公開CLIでしか判定できない状態を最小構成" + "で確認する。同群Linux CI所有CPU最大0.480秒。"
     ),
 )
-def test_delete_uses_held_selection_after_selection_file_expires(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], integrated: bool
+def test_delete_uses_held_allocation_after_selection_file_expires(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], leased: bool
 ) -> None:
     repo, selected, record = _create(tmp_path, monkeypatch, capsys)
-    _selection(selected, integrated=integrated)
+    _selection_with(selected, [_HELD_WI], integrated=False)
     code, _held, stderr = _invoke(capsys, *_create_args(repo, selected))
     assert code == 0, stderr
     selected.unlink()
+    hold_leases(monkeypatch, {_HELD_WI: "another-session"} if leased else {})
     code, result, stderr = _invoke(capsys, "delete")
-    if integrated:
+    if leased:
+        # 選定原本の失効後も、登録が持つ割当のWIのリースで保持する。  # pyfltr: allow-comment
+        assert code == 1 and "割当のWIが処理中" in result["retained"][0]["reason"]
+        assert _HELD_WI in result["retained"][0]["reason"]
+        assert pathlib.Path(record["worktree"]).is_dir() and pathlib.Path(record["record_path"]).is_file()
+    else:
         assert code == 0 and result["removed"] == ["lane-01"], stderr
         assert not pathlib.Path(record["worktree"]).exists()
-    else:
-        assert code == 1 and result["retained"][0]["reason"] == "選定の統合状態が未統合"
-        assert pathlib.Path(record["worktree"]).is_dir() and pathlib.Path(record["record_path"]).is_file()
 
 
 @pytest.mark.cpu_limit(3.0, reason="実Gitの旧レーン、統合先の履歴と公開回収操作を比較する。")
@@ -92,6 +106,7 @@ def test_retired_lane_only_removes_covered_changes(
         if kind == "ignored":
             (worktree / "keep.txt").write_text("保持するデータ", encoding="utf-8")
         else:
+            allow_lanes(monkeypatch, 2)
             code, _nested, stderr = _create_in(
                 capsys,
                 monkeypatch,
@@ -117,19 +132,16 @@ def test_retired_lane_only_removes_covered_changes(
         monkeypatch.setattr(lane_activity, "worktree_activity", lambda *_a, **_k: "使用中")
     git_repository.run_git(repo, "branch", "user-owned")
 
-    mode = ("--retire-integrated",) if kind == "same-tree" else ("--repo", str(repo))
-    code, result, stderr = _invoke(capsys, "delete", "--session-id", record["session_id"], *mode)
+    # 入れ子のレーンは回収対象から外し、外側のレーンの判定だけを確かめる。  # pyfltr: allow-comment
+    mode = ("--lane", "lane-01") if kind == "nested" else ("--repo", str(repo))
+    code, result, stderr = _invoke(capsys, "delete", *mode)
 
-    saved = json.loads(pathlib.Path(result["result_path"]).read_text(encoding="utf-8"))
-    assert saved["retire_integrated"] is True
-
-    if kind in {"merged", "same-tree", "cache", "dirty", "ignored", "cache-note", "cached-repo"}:
-        # 取込みを確かめた登録は、作業ツリーに残る中身を保持の理由にしない。  # pyfltr: allow-comment
+    if kind in {"merged", "same-tree", "cache", "dirty", "ignored", "cache-note", "cached-repo", "initial"}:
+        # 取込みを確かめた登録は、選定の統合状態と作業ツリーに残る中身を保持の理由にしない。  # pyfltr: allow-comment
         assert code == 0 and result["removed"] == ["lane-01"], stderr
         assert not record_path.exists() and not worktree.exists()
-        proof = result["retirement_inputs"][0]
+        proof = result["proofs"]["lane-01"]
         assert proof["basis"] == ("identical-tree" if kind == "same-tree" else "ancestor")
-        assert proof["selection"]["integrated"] is False
         assert selected.exists()
     else:
         assert code == 1 and result["retained"], stderr
@@ -181,20 +193,28 @@ def test_delete_sweeps_orphans(
     nested = tmp_path / "nested"
     git_repository.run_git(repo, "worktree", "add", "-b", "orch/nested", str(nested))
     other_path = nested / ".claude" / "worktrees" / "other-session"
-    code, _other, stderr = _create_in(
+    allow_lanes(monkeypatch, 2)
+    monkeypatch.setenv(lane.SESSION_ENV, other_session)
+    code, _other, stderr = _invoke(
         capsys,
-        monkeypatch,
-        other_session,
-        repo,
-        selected,
+        "create",
+        "--repo",
+        str(repo),
+        "--base-branch",
+        "main",
+        "--lane",
+        "lane-02",
+        "--wi",
+        _HELD_WI,
         "--branch",
         "orch/other-session",
         "--worktree",
         str(other_path),
-        lane_id="lane-02",
     )
     assert code == 0, stderr
-    monkeypatch.setenv(lane.SESSION_ENV, record["session_id"])
+    # 別の会話がリース中のWIを割り当てたレーンは、回収せずに保持する。  # pyfltr: allow-comment
+    hold_leases(monkeypatch, {_HELD_WI: other_session})
+    monkeypatch.setenv(lane.SESSION_ENV, "lane-test-session")
     _selection(selected, integrated=False)
     original = pathlib.Path(record["worktree"])
     (original / "covered.txt").write_text("取込み済み", encoding="utf-8")
@@ -247,11 +267,14 @@ def test_delete_sweeps_orphans(
     monkeypatch.chdir(trees["caller"])
     with subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], cwd=trees["busy"]) as busy:
         try:
-            code, result, stderr = _invoke(capsys, "delete", "--session-id", record["session_id"], "--repo", str(repo))
+            code, result, stderr = _invoke(capsys, "delete", "--repo", str(repo))
         finally:
             busy.terminate()
 
-    assert code == 0, stderr
+    assert code == 1, stderr
+    assert result["removed"] == ["lane-01"]
+    assert [entry["lane"] for entry in result["retained"]] == ["lane-02"]
+    assert "割当のWIが処理中" in result["retained"][0]["reason"]
     orphans = result["orphans"]
     assert {(item["resource"], item["branch"]) for item in orphans["removed"]} == {
         ("worktree", "orch/clean"),
@@ -281,7 +304,7 @@ def test_delete_sweeps_orphans(
         assert "中断中" in retained[branch]
         assert git_repository.git_output(repo, "rev-parse", f"refs/heads/{branch}").strip() == covered
     assert git_repository.git_output(repo, "rev-parse", "orch/race").strip() == unique_head
-    assert result["retirement_inputs"][0]["basis"] == "ancestor"
+    assert result["proofs"]["lane-01"]["basis"] == "ancestor"
     assert "upstream" in retained["lead/upstream"]
     assert "回収しない" in retained["worktree-process-loop"]
     assert other_path.is_dir() and repo.is_dir()
@@ -322,7 +345,7 @@ def test_lane_usage_check_keeps_dirty_submodule(
     git_repository.run_git(worktree, "config", "diff.ignoreSubmodules", "all")
     (worktree / "sub" / "sub.txt").write_text("未保存の変更", encoding="utf-8")
 
-    assert lane_activity.has_unignored_changes(worktree)
+    assert lane_integration_input.has_worktree_changes(worktree)
 
 
 @pytest.mark.usefixtures("leaf_git_commands")
@@ -379,36 +402,21 @@ def test_integrate_finalizes_and_cleans_after_selection_file_expires(
         "実Gitの履歴・所有作業先・公開CLIでしか判定できない状態を最小構成" + "で確認する。同群Linux CI所有CPU最大0.480秒。"
     ),
 )
-def test_recover_releases_legacy_registration_and_keeps_branch(
+def test_delete_keeps_unmerged_branch_of_registration_without_selection(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], entity: str
 ) -> None:
-    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
+    repo, _selected, record = _create(tmp_path, monkeypatch, capsys)
     worktree = pathlib.Path(record["worktree"])
     (worktree / "unmerged.txt").write_text("未統合の成果", encoding="utf-8")
     head = git_repository.commit_all(worktree, "未統合の成果")
     _legacy(record)
     if entity == "missing":
         subprocess.run(["rm", "-rf", str(worktree)], check=True)
-    code, held, stderr = _invoke(capsys, "delete")
-    assert code == 1 and "atk lane recover --session-id lane-test-session --lane lane-01" in held["retained"][0]["reason"]
-    code, recovered, stderr = _invoke(capsys, "recover", "--session-id", "lane-test-session")
-    assert code == 0, stderr
-    assert recovered["recovered"][0]["branch"] == record["branch"]
-    assert recovered["recovered"][0]["head"] == head and recovered["recovered"][0]["phase"] == "done"
-    assert git_repository.git_output(repo, "rev-parse", f"refs/heads/{record['branch']}") == head
-    assert str(worktree.resolve()) not in git_repository.git_output(repo, "worktree", "list", "--porcelain")
-    _selection(selected)
-    code, created, stderr = _create_in(capsys, monkeypatch, "next-session", repo, selected)
-    assert code == 0 and created["worktree"] == str(worktree), stderr
-    code, listed, stderr = _invoke(capsys, "delete", "--list")
-    assert code == 0, stderr
-    old = next(entry["record"] for entry in listed["records"] if entry["record"]["session_id"] == "lane-test-session")
-    assert old["recovery"]["branch"] == record["branch"] and old["recovery"]["head"] == head
-    monkeypatch.setenv(lane.SESSION_ENV, "lane-test-session")
-    code, cleaned, stderr = _invoke(capsys, "delete")
-    assert code == 0 and cleaned["recovered"][0]["head"] == head and not cleaned["removed"], stderr
-    code, repeated, stderr = _invoke(capsys, "recover", "--session-id", "lane-test-session")
-    assert code == 0 and repeated["recovered"][0]["head"] == head, stderr
+    for _ in range(2):
+        code, held, stderr = _invoke(capsys, "delete")
+        assert code == 1 and "統合先へ含まれない変更" in held["retained"][0]["reason"], stderr
+        assert git_repository.git_output(repo, "rev-parse", f"refs/heads/{record['branch']}") == head
+        assert pathlib.Path(record["record_path"]).is_file()
 
 
 @pytest.mark.cpu_limit(
@@ -417,14 +425,14 @@ def test_recover_releases_legacy_registration_and_keeps_branch(
         "実Gitの履歴・所有作業先・公開CLIでしか判定できない状態を最小構成" + "で確認する。同群Linux CI所有CPU最大0.480秒。"
     ),
 )
-def test_recover_keeps_registrations_with_selection_information(
+def test_recover_keeps_registrations_that_cannot_be_suspended(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     _repo, selected, record = _create(tmp_path, monkeypatch, capsys)
     before = pathlib.Path(record["record_path"]).read_bytes()
     for _ in range(2):
-        code, result, _stderr = _invoke(capsys, "recover", "--session-id", "lane-test-session")
-        assert code == 1 and "回復の対象外" in result["retained"][0]["reason"]
+        code, result, _stderr = _invoke(capsys, "recover", "--lane", "lane-01")
+        assert code == 1 and "未処置WIが残るレーンだけを中断できる" in result["retained"][0]["reason"]
         assert pathlib.Path(record["record_path"]).read_bytes() == before
         assert pathlib.Path(record["worktree"]).is_dir()
 
@@ -441,11 +449,11 @@ def test_recover_keeps_registrations_with_selection_information(
 def test_recover_protects_unfinished_work_and_resumes_after_failure(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], condition: str
 ) -> None:
-    """dirty・稼働中・所有不一致の登録を保持し、途中失敗は同じ回復操作で残りから再開する。"""
+    """dirty・稼働中・別の会話のリース中の割当を保持し、途中失敗は同じ中断操作で残りから再開する。"""
     repo, _selected, record = _create(tmp_path, monkeypatch, capsys)
     worktree = pathlib.Path(record["worktree"])
     _legacy(record)
-    record_path = pathlib.Path(record["record_path"])
+    record_path = partially_integrated(record, ("20261023-000000-001.md", _HELD_WI), new_head=record["initial_head"])
     before = record_path.read_bytes()
     ignored_config = worktree / "agent-toolkit" / "tsconfig.json"
     hand_written = '{"compilerOptions":{"strict":true}}\n'
@@ -463,11 +471,9 @@ def test_recover_protects_unfinished_work_and_resumes_after_failure(
             "child", state=session_registry.PublicationState.PENDING_RUNNING, cwd=str(worktree), processes=(owner,)
         )
     elif condition == "foreign-owner":
-        stored = json.loads(record_path.read_text(encoding="utf-8"))
-        stored["session_id"] = "another-session"
-        record_path.write_text(json.dumps(stored), encoding="utf-8")
+        hold_leases(monkeypatch, {_HELD_WI: "another-session"})
     else:
-        original = lane._git  # pylint: disable=protected-access  # noqa: SLF001
+        original = _lane_records.git
 
         def _fail_once(repo_path: pathlib.Path, *argv: str, **kwargs: Any) -> str:
             del kwargs
@@ -477,18 +483,20 @@ def test_recover_protects_unfinished_work_and_resumes_after_failure(
             return original(repo_path, *argv)
 
         monkeypatch.setattr(_lane_records, "git", _fail_once)
-    code, result, _stderr = _invoke(capsys, "recover", "--session-id", "lane-test-session")
+    code, result, _stderr = _invoke(capsys, "recover", "--lane", "lane-01")
     assert code == 1 and result["retained"]
     assert worktree.is_dir()
     stored = json.loads(record_path.read_text(encoding="utf-8"))
     if condition == "partial-failure":
         assert stored["recovery"]["phase"] == "started"
-        code, result, stderr = _invoke(capsys, "recover", "--session-id", "lane-test-session")
+        code, result, stderr = _invoke(capsys, "recover", "--lane", "lane-01")
         assert code == 0 and result["recovered"][0]["phase"] == "done", stderr
         assert not worktree.exists()
         assert record["branch"] in git_repository.git_output(repo, "branch", "--format=%(refname:short)").splitlines()
     else:
         assert "recovery" not in stored
+    if condition == "foreign-owner":
+        assert "another-session" in result["retained"][0]["reason"]
     if condition == "ignored-config":
         assert record_path.read_bytes() == before
         assert "agent-toolkit/tsconfig.json" in result["retained"][0]["reason"]
@@ -501,25 +509,25 @@ def test_recover_protects_unfinished_work_and_resumes_after_failure(
         "実Gitの履歴・所有作業先・公開CLIでしか判定できない状態を最小構成" + "で確認する。同群Linux CI所有CPU最大0.480秒。"
     ),
 )
-def test_reuse_switches_held_selection_to_current_selection(
+def test_reuse_switches_held_allocation_to_current_selection(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    repo, selected, record = _create(tmp_path, monkeypatch, capsys, "--prepare-launch")
+    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
     _selection_with(selected, ["previous.md"])
     code, _reused, stderr = _invoke(capsys, *_create_args(repo, selected))
     assert code == 0, stderr
     current = tmp_path / "current-selection.yaml"
-    _selection_with(current, ["current.md"], integrated=False)
-    code, resumed, stderr = _create_in(
-        capsys, monkeypatch, "next-session", repo, current, "--reuse-record", record["record_path"], "--prepare-launch"
-    )
-    assert code == 0, stderr
+    _selection_with(current, [_HELD_WI], integrated=False)
+    # 作った会話と別の会話が、同じ割当識別子で新しい選定へ引き継ぐ。  # pyfltr: allow-comment
+    code, resumed, stderr = _create_in(capsys, monkeypatch, "next-session", repo, current)
+    assert code == 0 and resumed["reused"] and resumed["record_path"] == record["record_path"], stderr
     stored = json.loads(pathlib.Path(resumed["record_path"]).read_text(encoding="utf-8"))
     assert resumed["lane_started_at"] == stored["lane_started_at"] == record["lane_started_at"]
-    assert stored["selection"] == {"lane_wis": ["current.md"], "processed_wis": [], "integrated": False}
+    assert stored["wis"] == [_HELD_WI] and stored["selection_file"] == str(current.resolve())
     current.unlink()
+    hold_leases(monkeypatch, {_HELD_WI: "next-session"})
     code, held, _stderr = _invoke(capsys, "delete")
-    assert code == 1 and held["retained"][0]["reason"] == "選定の統合状態が未統合"
+    assert code == 1 and "割当のWIが処理中" in held["retained"][0]["reason"]
 
 
 @pytest.mark.parametrize("state", ["unchanged", "edited", "unrecorded", "legacy"])
@@ -551,7 +559,7 @@ def test_retired_lane_removes_plugin_content_in_any_state(tmp_path, monkeypatch,
     if state == "unrecorded":
         (generated / "note.md").write_text("作業者の記録", encoding="utf-8")
 
-    status, result, stderr = _invoke(capsys, "delete", "--session-id", record["session_id"], "--retire-integrated")
+    status, result, stderr = _invoke(capsys, "delete")
 
     # 取込みを確かめた登録は、生成物の照合の結果によらず退避を作らずに回収する。  # pyfltr: allow-comment
     assert status == 0 and result["removed"] == ["lane-01"], stderr
@@ -586,7 +594,7 @@ def test_retired_lane_removes_fixed_generated_output_in_any_state(tmp_path, monk
         unknown.parent.mkdir()
         unknown.write_bytes(b"manual\n")
 
-    status, result, stderr = _invoke(capsys, "delete", "--session-id", record["session_id"], "--retire-integrated")
+    status, result, stderr = _invoke(capsys, "delete")
 
     assert status == 0 and result["removed"] == ["lane-01"], stderr
     assert not worktree.exists()
@@ -596,12 +604,12 @@ def test_retired_lane_removes_fixed_generated_output_in_any_state(tmp_path, monk
 def test_recover_keeps_main_worktree_even_when_record_points_to_it(tmp_path, monkeypatch, capsys):
     repo, _selected, record = _create(tmp_path, monkeypatch, capsys)
     _legacy(record)
-    path = pathlib.Path(record["record_path"])
+    path = partially_integrated(record, ("20261023-000000-001.md", _HELD_WI), new_head=record["initial_head"])
     stored = json.loads(path.read_text(encoding="utf-8"))
     stored.update(worktree=str(repo), branch="main")
     path.write_text(json.dumps(stored), encoding="utf-8")
     before = path.read_bytes()
-    code, result, stderr = _invoke(capsys, "recover", "--session-id", "lane-test-session")
+    code, result, stderr = _invoke(capsys, "recover", "--lane", "lane-01")
     assert code == 1 and "主・呼出元・統合先" in result["retained"][0]["reason"], stderr
     assert path.read_bytes() == before
     assert git_repository.git_output(repo, "symbolic-ref", "--short", "HEAD") == "main"

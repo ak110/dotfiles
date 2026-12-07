@@ -93,8 +93,8 @@ def _check_finalization_references(commands: list[list[str]], *, has_started_at:
             )
     if references and not has_started_at:
         issues.append(
-            "最終化argvが確定値を参照する場合は所有登録にlane_started_atが必要。委譲元が所有登録と同じ"
-            "`--session-id`・`--lane`・`--selection-file`・統合先を指定して`atk lane create`を再実行し、"
+            "最終化argvが確定値を参照する場合は所有登録にlane_started_atが必要。委譲元が登録と同じ"
+            "`--lane`・`--selection-file`・統合先を指定して`atk lane create`を再実行し、"
             "値が記録されたことを確かめてからmanifestに時刻を記さずに統合を再開する"
         )
 
@@ -185,7 +185,7 @@ def integration_input(
         [*plans, *wis], has_started_at="lane_started_at" in record or "lane_started_at" in manifest, issues=issues
     )
     if names is not None:
-        expected = set(_lane_records.selection_state(record)["lane_wis"])
+        expected = set(_lane_records.allocation(record)["lane_wis"])
         if not issues:
             manifest = _restore_finalization_wis(args, record, manifest, names, expected, reviewed=reviewed, target=target)
             names = {row["name"] for row in manifest["wis"]}
@@ -250,12 +250,12 @@ def _continues_frozen_wis(
     phase = integration.get("phase")
     if phase not in _SAVED_INPUT_PHASES:
         return False
-    # Git統合前は--restart-reviewと履歴書換えの記録が新しい統合を始めるため、受理済みの入力を使わない。  pyfltr: allow-comment
-    if phase in {"prepared", "merging", "verified"} and (args.restart_review or "rewrite_map" in integration):
+    # Git統合前の--restart-reviewは新しい統合を始めるため、受理済みの入力を使わない。  pyfltr: allow-comment
+    if phase in {"prepared", "merging", "verified"} and args.restart_review:
         return False
     identity = integration["input"]
     if phase == "finalized" and (
-        integration.get("selection_integrated", True)
+        _lane_records.allocation(record)["integrated"]
         or manifest_snapshot(manifest) != manifest_snapshot(identity["manifest"])
         or not identity["reviewed_head"].startswith(args.reviewed_head.lower())
         or args.no_merge != identity["no_merge"]
@@ -298,7 +298,7 @@ def _wi_adopt(argv: list[str]) -> bool:
 
 
 def check_finalization_ownership(record: dict[str, typing.Any], manifest: dict[str, typing.Any]) -> None:
-    expected = set(_lane_records.selection_state(record)["lane_wis"])
+    expected = set(_lane_records.allocation(record)["lane_wis"])
     if missing := finalization_wis(manifest) - expected:
         raise ValueError(f"今回最終化するWIが選定のレーンに属さない: {sorted(missing)}")
 
@@ -664,16 +664,7 @@ def assert_integration_tree(
 def assert_quiescent_tree(tree: pathlib.Path, branch: str) -> None:
     if has_worktree_changes(tree):
         raise ValueError(f"統合作業ツリーに未commitまたは未追跡の変更がある: {tree}")
-    for name in (
-        "rebase-merge",
-        "rebase-apply",
-        "MERGE_HEAD",
-        "CHERRY_PICK_HEAD",
-        "REVERT_HEAD",
-        "index.lock",
-        "HEAD.lock",
-        f"refs/heads/{branch}.lock",
-    ):
+    for name in (*_lane_records.GIT_OPERATIONS, "index.lock", "HEAD.lock", f"refs/heads/{branch}.lock"):
         if pathlib.Path(_lane_records.git(tree, "rev-parse", "--path-format=absolute", "--git-path", name)).exists():
             raise ValueError(f"Gitの中断状態がある: {tree}: {name}")
 

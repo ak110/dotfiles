@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+import yaml
 
 from agent_toolkit import atk
 from agent_toolkit._atk import agents_exit_session, lane
@@ -20,9 +21,33 @@ from agent_toolkit._common import session_layout, session_registry, session_rele
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._git import worktrees as git_worktrees
 from agent_toolkit._testing import git_repository
-from agent_toolkit._testing.lane_integration_support import _integration_args, _integration_selection, _legacy
-from agent_toolkit._testing.lane_support import _create, _create_args, _create_in, _invoke, _selection
+from agent_toolkit._testing.lane_integration_support import _integration_args, _integration_selection
+from agent_toolkit._testing.lane_support import (
+    _create,
+    _create_args,
+    _create_in,
+    _invoke,
+    _selection,
+    allow_lanes,
+    hold_leases,
+    partially_integrated,
+)
 from agent_toolkit._testing.session_release_support import held_registry_lock, retained_executor
+
+_LEASED_WI = "20261023-000000-001.md"
+
+
+def _lease_lane_wi(selected: pathlib.Path, monkeypatch: pytest.MonkeyPatch, holder: str) -> dict[str, str | None]:
+    """lane-01の割当にWIを1件置き、そのWIを`holder`の会話がリース中（processing）にする。"""
+    selected.write_text(
+        yaml.safe_dump({"選定": [{"WI": _LEASED_WI, "レーン": "lane-01"}]}, allow_unicode=True), encoding="utf-8"
+    )
+    return hold_leases(monkeypatch, {_LEASED_WI: holder})
+
+
+def _commit_unmerged(worktree: pathlib.Path) -> None:
+    (worktree / "unmerged.txt").write_text("未統合の成果", encoding="utf-8")
+    git_repository.commit_all(worktree, "未統合の成果")
 
 
 def test_agent_lane_create_returns_handoff_without_copying_large_history(
@@ -48,7 +73,7 @@ def test_agent_lane_create_returns_handoff_without_copying_large_history(
     assert json.loads(record.read_text(encoding="utf-8"))["previous_integration"] == stored["previous_integration"]
 
 
-@pytest.mark.parametrize("condition", ["unintegrated", "unmerged", "active-session", "identity-less-session"])
+@pytest.mark.parametrize("condition", ["leased", "unmerged", "active-session", "identity-less-session"])
 @pytest.mark.cpu_limit(
     4.0, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有thread合計CPUのLinux観測最大2.114秒。"
 )
@@ -57,10 +82,11 @@ def test_delete_preserves_unfinished_work_and_recovers_after_condition_is_resolv
 ) -> None:
     repo, selected, record = _create(tmp_path, monkeypatch, capsys)
     worktree = pathlib.Path(record["worktree"])
-    if condition == "unintegrated":
-        _selection(selected, integrated=False)
+    leases = None
+    if condition == "leased":
+        leases = _lease_lane_wi(selected, monkeypatch, "lane-test-session")
     elif condition == "unmerged":
-        git_repository.commit_all(worktree, "未統合の成果")
+        _commit_unmerged(worktree)
     else:
         owner = session_registry.owner_process()
         assert owner is not None
@@ -76,7 +102,8 @@ def test_delete_preserves_unfinished_work_and_recovers_after_condition_is_resolv
     assert code == 0, stderr
     assert listed["records"][0]["record_path"] == record["record_path"]
     assert pathlib.Path(record["record_path"]).read_bytes() == before
-    if condition == "unintegrated":
+    if leases is not None:
+        leases.clear()
         _selection(selected)
     elif condition == "unmerged":
         git_repository.run_git(repo, "merge", "--ff-only", record["branch"])
@@ -116,7 +143,7 @@ def test_cleanup_uses_branch_refs_when_tags_have_the_same_names(
 ) -> None:
     repo, _selected, record = _create(tmp_path, monkeypatch, capsys)
     worktree = pathlib.Path(record["worktree"])
-    git_repository.commit_all(worktree, "未統合の成果")
+    _commit_unmerged(worktree)
     git_repository.run_git(repo, "tag", "main", f"refs/heads/{record['branch']}")
     git_repository.run_git(repo, "tag", record["branch"], "refs/heads/main")
     code, held, _stderr = _invoke(capsys, "delete")
@@ -262,6 +289,7 @@ def test_automatic_exit_keeps_unreleased_terminal_sessions_without_waiting(
 
     別プロセスが登録簿を書き込み中でも、そのロックを待たずに10秒の上限内で終える。
     """
+    allow_lanes(monkeypatch, 2)
     repo, selected, first = _create(tmp_path, monkeypatch, capsys)
     code, second, stderr = _create_in(capsys, monkeypatch, "lane-test-session", repo, selected, lane_id="lane-02")
     assert code == 0, stderr
@@ -544,7 +572,7 @@ def test_release_deadline_keeps_delegated_cap(
     assert lane.get_wait_timeout("main") == expected_timeout
 
 
-@pytest.mark.parametrize("entrypoint", ["delete", "cli", "reuse", "fixed", "residual"])
+@pytest.mark.parametrize("entrypoint", ["delete", "cli", "residual"])
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("agents_server_isolation")
 @pytest.mark.cpu_limit(
@@ -557,7 +585,7 @@ async def test_lane_releases_retained_executor_through_owner_monitor(
     capsys: pytest.CaptureFixture[str],
     entrypoint: str,
 ) -> None:
-    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
+    repo, _selected, record = _create(tmp_path, monkeypatch, capsys)
     monkeypatch.setattr(_lane_activity, "get_wait_timeout", lambda _bucket: 5.0)
     async with retained_executor(
         pathlib.Path(record["worktree"]),
@@ -585,10 +613,6 @@ async def test_lane_releases_retained_executor_through_owner_monitor(
                 timeout=15,
             )
             code, result, stderr = command.returncode, json.loads(command.stdout), command.stderr
-        elif entrypoint in {"reuse", "fixed"}:
-            monkeypatch.setenv(lane.SESSION_ENV, "next-session")
-            extra = ("--reuse-record", record["record_path"]) if entrypoint == "reuse" else ()
-            code, result, stderr = await asyncio.to_thread(_invoke, capsys, *_create_args(repo, selected), *extra)
         else:
             code, result, stderr = await asyncio.to_thread(_invoke, capsys, "delete")
         if entrypoint == "residual":
@@ -602,14 +626,10 @@ async def test_lane_releases_retained_executor_through_owner_monitor(
         assert retained.executor.poll() == 0
         assert retained.release_calls == [retained.session_id]
         assert session_registry.resolve(retained.session_id).state is session_registry.Resolution.RELEASED
-        if entrypoint in {"delete", "cli"}:
-            assert result["removed"] == ["lane-01"]
-            assert not pathlib.Path(record["worktree"]).exists()
-            branches = git_repository.git_output(repo, "branch", "--format=%(refname:short)").splitlines()
-            assert record["branch"] not in branches
-        else:
-            assert result["session_id"] == "next-session"
-            assert result["worktree"] == record["worktree"]
+        assert result["removed"] == ["lane-01"]
+        assert not pathlib.Path(record["worktree"]).exists()
+        branches = git_repository.git_output(repo, "branch", "--format=%(refname:short)").splitlines()
+        assert record["branch"] not in branches
         (request,) = session_registry.registry_directory(retained.state_root).glob("*.release-*")
         assert request.suffix in {".release-request", ".release-request-result"}
         packet = json.loads(request.read_text(encoding="utf-8"))
@@ -617,16 +637,15 @@ async def test_lane_releases_retained_executor_through_owner_monitor(
         assert packet["session_id"] == retained.session_id
         assert retained.wait_result() == 0
         assert json.loads(capsys.readouterr().out)["agent_message"] == "回収後も受領する結果"
-        if entrypoint in {"delete", "cli"}:
-            with pytest.raises(ActionableError, match="作業ディレクトリが存在しない") as missing:
-                await retained.resume("再開")
-            assert f"`handoff_from`に`{retained.session_id}`" in missing.value.next_action
-            pathlib.Path(record["worktree"]).mkdir(parents=True)
+        with pytest.raises(ActionableError, match="作業ディレクトリが存在しない") as missing:
+            await retained.resume("再開")
+        assert f"`handoff_from`に`{retained.session_id}`" in missing.value.next_action
+        pathlib.Path(record["worktree"]).mkdir(parents=True)
         resumed = await retained.resume("再開")
         assert resumed["delivery"] == "reply_started"
 
 
-@pytest.mark.parametrize("operation", ["fixed", "reuse", "delete", "recover"])
+@pytest.mark.parametrize("operation", ["delete", "recover"])
 @pytest.mark.parametrize("activity", ["external-process", "new-session"])
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("agents_server_isolation")
@@ -640,16 +659,11 @@ async def test_lane_returns_independent_activity_after_owner_release_without_rep
     operation: str,
     activity: str,
 ) -> None:
-    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
+    repo, _selected, record = _create(tmp_path, monkeypatch, capsys)
     worktree = pathlib.Path(record["worktree"])
     if operation == "recover":
-        _legacy(record)
-    if operation in {"fixed", "reuse"}:
-        monkeypatch.setenv(lane.SESSION_ENV, "next-session")
-        extra = ("--reuse-record", record["record_path"]) if operation == "reuse" else ()
-        argv = (*_create_args(repo, selected), *extra)
-    elif operation == "recover":
-        argv = ("recover", "--session-id", "lane-test-session", "--lane", "lane-01")
+        partially_integrated(record, (_LEASED_WI, "20261023-000000-002.md"))
+        argv: tuple[str, ...] = ("recover", "--lane", "lane-01")
     else:
         argv = ("delete",)
     original_activity = lane._session_activity  # pylint: disable=protected-access  # noqa: SLF001
@@ -676,8 +690,8 @@ async def test_lane_returns_independent_activity_after_owner_release_without_rep
             monkeypatch.setattr(_lane_activity, "session_activity", independent_usage)
             try:
                 code, result, stderr = await asyncio.to_thread(_invoke, capsys, *argv)
-                assert code == (2 if operation in {"fixed", "reuse"} else 1), stderr
-                reason = stderr if code == 2 else result["retained"][0]["reason"]
+                assert code == 1, stderr
+                reason = result["retained"][0]["reason"]
                 assert ("new-user" if activity == "new-session" else "外部プロセス") in reason
                 assert checks == 1 and retained.release_calls == [retained.session_id]
                 assert session_registry.resolve(retained.session_id).state is session_registry.Resolution.RELEASED
@@ -692,9 +706,7 @@ async def test_lane_returns_independent_activity_after_owner_release_without_rep
                     )
         code, result, stderr = await asyncio.to_thread(_invoke, capsys, *argv)
         assert code == 0, stderr
-        if operation in {"fixed", "reuse"}:
-            assert result["session_id"] == "next-session" and worktree.is_dir()
-        elif operation == "recover":
+        if operation == "recover":
             assert not worktree.exists() and result["recovered"]
             assert record["branch"] in git_repository.git_output(repo, "branch", "--format=%(refname:short)").splitlines()
         else:
@@ -722,16 +734,16 @@ def test_unreadable_registration_stops_destructive_operations_with_recovery(
     assert code == 1 and held["retained"] and pathlib.Path(record["worktree"]).is_dir()
     assert str(broken.resolve()) in held["retained"][0]["reason"]
     selected = tmp_path / "selection.yaml"
+    allow_lanes(monkeypatch, 2)
     code, created, stderr = _create_in(capsys, monkeypatch, "new-session", repo, selected, lane_id="lane-02")
     assert code == 0, stderr
     assert created["ready"] and pathlib.Path(created["worktree"]).is_dir()
-    code, _result, stderr = _create_in(
-        capsys, monkeypatch, "reuse-session", repo, selected, "--reuse-record", record["record_path"]
-    )
-    assert code == 2
-    assert str(broken.resolve()) in stderr
-    assert "atk agents show broken-writer" in stderr and "退避または削除" in stderr
-    assert pathlib.Path(record["record_path"]).is_file()
+    code, discarded, _stderr = _invoke(capsys, "delete", "--lane", "lane-01", "--discard")
+    assert code == 1 and not discarded["removed"]
+    reason = discarded["retained"][0]["reason"]
+    assert str(broken.resolve()) in reason
+    assert "atk agents show broken-writer" in reason and "退避または削除" in reason
+    assert pathlib.Path(record["record_path"]).is_file() and pathlib.Path(record["worktree"]).is_dir()
 
 
 @pytest.mark.cpu_limit(

@@ -13,7 +13,7 @@ import yaml
 from agent_toolkit._atk import lane_integration
 from agent_toolkit._testing import git_repository, wi_entry_files
 from agent_toolkit._testing.lane_integration_support import _integration_args, _integration_selection
-from agent_toolkit._testing.lane_support import _create, _create_in, _invoke
+from agent_toolkit._testing.lane_support import _create, _create_in, _invoke, allow_lanes
 
 _WI = "20261023-000000-001.md"
 _OTHER = "20261023-000000-099.md"
@@ -32,7 +32,8 @@ def test_composed_lane_verifies_once_and_both_lanes_finalize(
     wi_entry_files.entry_path(notes, _OTHER, state="processing").write_text(
         wi_entry_files.entry_path(notes, _WI, state="processing").read_text(encoding="utf-8"), encoding="utf-8"
     )
-    code, second, stderr = _create_in(capsys, monkeypatch, first["session_id"], repo, selected_second, lane_id="lane-02")
+    allow_lanes(monkeypatch, 2)
+    code, second, stderr = _create_in(capsys, monkeypatch, "lane-test-session", repo, selected_second, lane_id="lane-02")
     assert code == 0, stderr
     first_tree, second_tree = (pathlib.Path(record["worktree"]) for record in (first, second))
     _commit(first_tree, "first.txt", _WI)
@@ -201,9 +202,9 @@ def test_ancestor_check_failure_reports_git_diagnostic_and_next_step(tmp_path: p
     head = _commit(tree, "own", _WI)
     missing = "0" * 40
 
-    with pytest.raises(ValueError, match="祖先判定が終了128で失敗した") as restart:
+    with pytest.raises(ValueError, match="祖先判定.*が終了128で失敗した") as restart:
         lane_integration._accept_restart_from(tree, missing, head, {"wis": []})  # pylint: disable=protected-access
-    with pytest.raises(ValueError, match="祖先判定が終了128で失敗した") as no_merge:
+    with pytest.raises(ValueError, match="祖先判定.*が終了128で失敗した") as no_merge:
         lane_integration._reviewed_in_target(tree, tree, missing)  # pylint: disable=protected-access
 
     for error in (restart, no_merge):
@@ -259,9 +260,8 @@ def test_resume_before_git_integration_keeps_accepted_wis(
             assert "WI集合" in stderr
         return
     assert code == 0 and result["phase"] == "finalized" and target_head == head, stderr
-    assert result["selection_integrated"] is False
     rows = yaml.safe_load(selected.read_text(encoding="utf-8"))["選定"]
     assert [(row["WI"], row.get("統合状態")) for row in rows] == [(done, "統合済み"), (late, None)]
     stored = json.loads(pathlib.Path(record["record_path"]).read_text(encoding="utf-8"))
-    assert stored["selection"]["processed_wis"] == [done]
-    assert stored["selection"]["lane_wis"] == [done, late]
+    assert stored["processed_wis"] == [done]
+    assert stored["wis"] == [done, late]

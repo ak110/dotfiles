@@ -54,8 +54,9 @@ def test_lane_creation_and_mark_use_same_saved_selection_contract(env, tmp_path,
     code, _, error = _invoke(capsys, *stem, str(bad))
     assert code == 2 and _dispatch(str(bad), *mark) == 2
     selection_error = capsys.readouterr().err
-    expected = "レーン上限の候補数" if compact else "初回配分がない"
-    assert all(word in error and word in selection_error for word in ("未知の欄: 未定義", expected))
+    # 簡易形の選定原本は「レーン上限の候補数」を必須にしない（上限はprivate-notesの候補から算出する）。
+    words = ("未知の欄: 未定義",) if compact else ("未知の欄: 未定義", "初回配分がない")
+    assert all(word in error and word in selection_error for word in words)
     assert not marked.exists()
     code, record, error = _invoke(capsys, *stem, str(original))
     assert code == 0 and record["ready"], error
@@ -115,7 +116,7 @@ def test_lane_creation_and_mark_check_resume_plan_assignment(
         expected = "同じ再開計画を別レーンへ割り当てている"
         assert expected in error and expected in capsys.readouterr().err
         assert not output.exists()
-        assert not (lane_records.session_directory(session) / "lane-01.json").exists()
+        assert not lane_records.find_records("lane-01")
         assert lane_records.worktrees(repo) == worktrees
         assert git_repository.run_git(repo, "for-each-ref", "refs/heads").stdout == branches
 
@@ -181,7 +182,7 @@ def test_observation_resume_uses_recorded_saved_source(
     assert f"再開位置の記録の関連WIにない: {new_source}: {old_wi}" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("owner_mode", ["ambient", "automatic", "explicit"])
+@pytest.mark.parametrize("owner_mode", ["ambient", "automatic"])
 def test_handoff_survives_unavailable_selection(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], owner_mode: str
 ) -> None:
@@ -197,26 +198,18 @@ def test_handoff_survives_unavailable_selection(
     selection["選定"].append(dict(selection["選定"][0], WI=observation))
     selection_file.write_text(yaml.safe_dump(selection, allow_unicode=True), encoding="utf-8")
     record_path = pathlib.Path(created["record_path"])
-    record = json.loads(record_path.read_text(encoding="utf-8"))
-    lane_records.require_selection(record)
-    lane_records.save(record_path, record)
+    assert lane_records.allocation(json.loads(record_path.read_text(encoding="utf-8")))["lane_wis"] == [wi, observation]
 
     handoff = ("--handoff-observation", observation, "--work-dir", str(repo))
     other = tmp_path / "other.yaml"
     _plan_operation(capsys, "pick-wi-check", str(selection_file), *handoff, "--output", str(other))
-    assert json.loads(record_path.read_text(encoding="utf-8"))["selection"]["lane_wis"] == [wi, observation]
-    if owner_mode != "ambient":
+    assert lane_records.allocation(json.loads(record_path.read_text(encoding="utf-8")))["lane_wis"] == [wi, observation]
+    if owner_mode == "automatic":
+        # 登録は割当で引くため、作った会話と別の会話（オーケストレーター）からも同じ登録を更新できる。
         monkeypatch.delenv(lane_records.SESSION_ENV)
         monkeypatch.setenv("CODEX_THREAD_ID", "orchestrator-conversation-id")
-    if owner_mode == "explicit":
-        before = selection_file.read_bytes(), record_path.read_bytes()
-        wrong_owner = ("--lane-session-id", "orchestrator-conversation-id")
-        assert _dispatch(str(selection_file), *handoff, *wrong_owner, "--output", str(selection_file)) == 2
-        assert "所有登録を特定できない" in capsys.readouterr().err
-        assert (selection_file.read_bytes(), record_path.read_bytes()) == before
-    owner = ("--lane-session-id", record["session_id"]) if owner_mode == "explicit" else ()
-    _plan_operation(capsys, "pick-wi-check", str(selection_file), *handoff, *owner, "--output", str(selection_file))
-    assert json.loads(record_path.read_text(encoding="utf-8"))["selection"]["lane_wis"] == [wi]
+    _plan_operation(capsys, "pick-wi-check", str(selection_file), *handoff, "--output", str(selection_file))
+    assert json.loads(record_path.read_text(encoding="utf-8"))["wis"] == [wi]
     selection_file.rename(selection_file.with_suffix(".expired"))
 
     lane = pathlib.Path(created["worktree"])
@@ -229,7 +222,6 @@ def test_handoff_survives_unavailable_selection(
         json.dumps({"plans": [{"name": plan.name, "commands": [], "saved": str(plan)}], "wis": [{"name": wi, "commands": []}]}),
         encoding="utf-8",
     )
-    monkeypatch.setenv(lane_records.SESSION_ENV, record["session_id"])
     code, result, error = _invoke(capsys, *_integration_args(created, repo, manifest, head))
     assert code == 0, error
     assert result["phase"] == "finalized"

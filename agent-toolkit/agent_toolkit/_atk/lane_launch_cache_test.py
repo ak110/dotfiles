@@ -10,15 +10,24 @@ import pytest
 from agent_toolkit import atk
 from agent_toolkit._atk import agents_exit_session, lane_launch_cache
 from agent_toolkit._testing import git_repository
-from agent_toolkit._testing.lane_integration_support import _finalize_lane_for_cleanup, _legacy
-from agent_toolkit._testing.lane_support import _create_in, _invoke
+from agent_toolkit._testing.lane_integration_support import _finalize_lane_for_cleanup
+from agent_toolkit._testing.lane_support import _invoke
+
+
+def _partially_processed(record: dict) -> None:
+    """選定原本の失効後に、割当の一部だけを統合で処置した登録へ変える（中断の対象）。"""
+    path = pathlib.Path(record["record_path"])
+    stored = json.loads(path.read_text(encoding="utf-8"))
+    stored.update(wis=["20261201-100000-001.md", "20261201-100000-002.md"], processed_wis=["20261201-100000-001.md"])
+    path.write_text(json.dumps(stored), encoding="utf-8")
+    pathlib.Path(record["selection_file"]).unlink(missing_ok=True)
 
 
 @pytest.mark.skipif(os.name != "posix", reason="旧起動入口と外部リンクをPOSIXの実worktreeで試す")
 @pytest.mark.parametrize(
     ("operation", "change"),
     [("delete", name) for name in ("none", "unknown", "external-link", "nonempty-git", "altered-interpreter")]
-    + [(operation, change) for operation in ("recover", "exit", "fixed") for change in ("none", "unknown")],
+    + [(operation, change) for operation in ("recover", "exit") for change in ("none", "unknown")],
 )
 @pytest.mark.cpu_limit(3.0, reason="隔離した旧形式の起動キャッシュと登録済みレーンの回収を公開CLIで照合する。")
 def test_old_launch_cache_blocks_only_recover_when_it_contains_unrecognized_data(
@@ -70,13 +79,7 @@ def test_old_launch_cache_blocks_only_recover_when_it_contains_unrecognized_data
         record.write_bytes(record.read_bytes() + b"data")
 
     if operation == "recover":
-        _legacy(owner_record)
-    if operation == "fixed":
-        code, created, stderr = _create_in(capsys, monkeypatch, "next-session", repo, tmp_path / "selection.yaml")
-        # 統合済みの前回資源は、判別できない中身があっても退避を作らずに回収して作り直す。  # pyfltr: allow-comment
-        assert code == 0 and created["worktree"] == str(worktree), stderr
-        assert not cache.exists() and not pathlib.Path(owner_record["record_path"]).exists()
-        return
+        _partially_processed(owner_record)
     if operation == "exit":
         monkeypatch.setattr(agents_exit_session, "request_termination", lambda **_kwargs: ("unsupported", None))
         with pytest.raises(SystemExit) as ended:
@@ -86,7 +89,7 @@ def test_old_launch_cache_blocks_only_recover_when_it_contains_unrecognized_data
         assert ended.value.code == 0 and cleanup["removed"] == ["lane-01"], output.err
         assert not worktree.exists()
         return
-    code, cleanup, stderr = _invoke(capsys, operation, "--session-id", "lane-test-session")
+    code, cleanup, stderr = _invoke(capsys, operation, *(("--lane", "lane-01") if operation == "recover" else ()))
     retained = operation == "recover" and change != "none"
     if not retained:
         assert code == 0, stderr

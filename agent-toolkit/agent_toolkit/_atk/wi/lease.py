@@ -29,7 +29,7 @@ from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi.constants import WI_LEASE_KEY, WI_STATE_INBOX, WI_STATE_PROCESSING
 from agent_toolkit._atk.wi.frontmatter import parse_frontmatter, serialize_frontmatter
-from agent_toolkit._atk.wi.layout import iter_entry_paths
+from agent_toolkit._atk.wi.layout import iter_entry_paths, unique_dated_entry_path
 from agent_toolkit._common import delegated_session
 from agent_toolkit._common.display_time import format_display_time
 from agent_toolkit._git import command as _git_command
@@ -124,7 +124,7 @@ def acquire(now: datetime.datetime, environ: Mapping[str, str] | None = None) ->
     )
 
 
-def _holder_sessions(environ: Mapping[str, str]) -> tuple[str, ...]:
+def holder_sessions(environ: Mapping[str, str]) -> tuple[str, ...]:
     own = delegated_session.current_conversation_session_id(environ)
     owner = delegated_session.owner_session_id(environ)
     return tuple(dict.fromkeys(session for session in (own, owner) if session))
@@ -143,7 +143,7 @@ def remember(
         known = known if isinstance(known, dict) else {}
         return {**state, _HELD: {**roots, location: {**known, **started}}}
 
-    for session in _holder_sessions(os.environ if environ is None else environ) if started else ():
+    for session in holder_sessions(os.environ if environ is None else environ) if started else ():
         session_state.update_state(session, record)
 
 
@@ -175,6 +175,30 @@ def leased(private_notes: pathlib.Path, filenames: Iterable[str]) -> bool:
     return False
 
 
+def current_leases(private_notes: pathlib.Path, filenames: Iterable[str]) -> dict[str, Lease]:
+    """指定した項目のうち、processingでリースを持つ項目のリースを名前ごとに返す。  pyfltr: allow-comment"""
+    paths: dict[str, pathlib.Path] = {}
+    pending: set[str] = set()
+    for name in set(filenames):
+        direct = unique_dated_entry_path(private_notes, name)
+        if direct is None:
+            pending.add(name)
+        else:
+            paths[name] = direct
+    for path in iter_entry_paths(private_notes) if pending else ():
+        if path.name in pending:
+            paths[path.name] = path
+    found: dict[str, Lease] = {}
+    for name, path in paths.items():
+        try:
+            current = _current(path.read_text(encoding="utf-8"))
+        except OSError:
+            continue
+        if current is not None:
+            found[name] = current
+    return found
+
+
 def _not_held(reason: str, *, expires: datetime.datetime | None = None) -> WebInputError:
     # 解放は照会時に起きるため、時刻ではなく照会の結果でやり直しを決めさせる。  # pyfltr: allow-comment
     # ユーザーの操作は自分で引き取る時の選択肢として最後に置き、依頼の文にしない。  # pyfltr: allow-comment
@@ -202,7 +226,7 @@ def guard(
     リース欄の無い導入前の項目は照合できる着手が無いため通す。
     pyfltr: allow-comment
     """
-    owned = [held(session, private_notes) for session in _holder_sessions(os.environ if environ is None else environ)]
+    owned = [held(session, private_notes) for session in holder_sessions(os.environ if environ is None else environ)]
     expected: dict[str, str] = {}
     for path in paths:
         current = _current(path.read_text(encoding="utf-8"))

@@ -10,7 +10,7 @@ import yaml
 
 from agent_toolkit._atk import lane_create, lane_records
 from agent_toolkit._testing import git_repository
-from agent_toolkit._testing.lane_support import _create_in, _fixed, _invoke
+from agent_toolkit._testing.lane_support import _create_in, _fixed, _invoke, allow_lanes
 
 _NEW = "lane-20261201-100000-001"
 _LATER = "lane-20261201-110000-001"
@@ -28,6 +28,7 @@ def _selection(path: pathlib.Path, states: dict[str, str]) -> None:
 def test_reclaimed_number_goes_to_new_allocation_and_old_allocation_resumes_elsewhere(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    allow_lanes(monkeypatch, 3)
     repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="初期状態")
     selected = tmp_path / "selection.yaml"
     _selection(selected, {"lane-01": "統合済み", _NEW: "未統合", _LATER: "未統合"})
@@ -75,6 +76,7 @@ def test_new_allocation_rejects_explicit_worktree(
 @pytest.mark.cpu_limit(4.0, reason="実Gitで2件の同時作成を1回通す。所有thread合計CPUのLinux観測最大1.5秒。")
 def test_concurrent_new_allocations_never_share_a_number(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv(lane_records.SESSION_ENV, "owner")
+    allow_lanes(monkeypatch, 2)
     repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="初期状態")
     selected = tmp_path / "selection.yaml"
     _selection(selected, {_NEW: "未統合", _LATER: "未統合"})
@@ -83,11 +85,13 @@ def test_concurrent_new_allocations_never_share_a_number(tmp_path: pathlib.Path,
     results: dict[str, dict[str, object]] = {}
     errors: list[BaseException] = []
 
-    def racing_free_slot(repo: pathlib.Path, scope: str | None, occupied: set[str]) -> tuple[str, pathlib.Path]:
+    def racing_free_slot(
+        repo: pathlib.Path, scope: str | None, occupied: dict[str, str], limit: int
+    ) -> tuple[str, pathlib.Path]:
         # 排他が無ければ両方が同じ空き番号を見てから登録する時点まで進める。  # pyfltr: allow-comment
         with contextlib.suppress(threading.BrokenBarrierError):
             barrier.wait(timeout=2)
-        return original(repo, scope, occupied)
+        return original(repo, scope, occupied, limit)
 
     monkeypatch.setattr(lane_create, "_free_slot", racing_free_slot)
 
@@ -101,12 +105,12 @@ def test_concurrent_new_allocations_never_share_a_number(tmp_path: pathlib.Path,
             selection_file=selected,
             branch=None,
             worktree=None,
+            wi=None,
             commands_file=None,
-            reuse_record=None,
             timeout=lane_records.TIMEOUT,
         )
         try:
-            results[lane] = lane_create.create(args, session)
+            results[lane] = lane_create.create(args, frozenset({session}))
         except BaseException as error:  # noqa: BLE001  # 試験のthread。失敗を集めて主threadで検証する
             errors.append(error)
 

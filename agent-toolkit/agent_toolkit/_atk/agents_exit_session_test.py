@@ -120,24 +120,25 @@ def test_exit_cleanup_warns_with_the_retry_command_for_each_resource(
 ) -> None:
     monkeypatch.setattr(lane, "current_session_id", lambda: "session-test")
     monkeypatch.setattr(
-        lane,
-        "cleanup_session",
+        agents_exit_session.lane_cleanup,
+        "cleanup",
         lambda *_args, **_kwargs: {"retained": ["lane-01"] if registered else [], "result_path": "/saved-result"},
     )
     monkeypatch.setattr(agents_exit_session, "is_delegated", lambda _environ: False)
 
     monkeypatch.setattr(agents_exit_session.lane_cleanup, "exit_orphan_target", lambda *_args: (tmp_path, "refs/heads/main"))
-
-    def cleanup_orphans(_identifier, _target, _cwd, cleanup):
-        cleanup["orphans"] = {"retained": ["orphan"] if orphan else []}
-
-    monkeypatch.setattr(agents_exit_session.lane_cleanup, "cleanup_exit_orphans", cleanup_orphans)
+    monkeypatch.setattr(
+        agents_exit_session.lane_cleanup,
+        "cleanup_orphans",
+        lambda *_args: {"retained": ["orphan"] if orphan else []},
+    )
+    monkeypatch.setattr(agents_exit_session.lane_records, "save", lambda *_args: None)
     monkeypatch.setattr(agents_exit_session, "request_termination", lambda **_kwargs: ("unsupported", None))
 
     assert agents_exit_session.main() == 0
     captured = capsys.readouterr()
     assert json.loads(captured.out)["status"] == "unsupported"
-    assert ("--session-id session-test" in captured.err) is registered
+    assert ("/saved-resultの理由を解消し、`atk lane delete`を実行" in captured.err) is registered
     assert ("--list --repo <統合先worktree>" in captured.err) is orphan
 
 

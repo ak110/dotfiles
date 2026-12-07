@@ -8,11 +8,12 @@ import pathlib
 import re
 import typing
 
+import yaml
+
 from agent_toolkit._atk import lane_activity as _lane_activity
 from agent_toolkit._atk import lane_integration_input as _lane_integration_input
 from agent_toolkit._atk import lane_records as _lane_records
-from agent_toolkit._atk import plans_wi_review
-from agent_toolkit._git import command as git_command
+from agent_toolkit._atk import plans_wi_review, selection_validation
 
 
 def _update_target(
@@ -59,18 +60,8 @@ def _accept_restart_from(tree: pathlib.Path, previous: str, reviewed: str, manif
     検証からやり直す。止めるのは、外したcommitの`WI:`が今回最終化するWIを指し、再レビューしたHEADの側に
     同じWIのcommitが無い場合で、統合先に成果の無いWIを採用する誤りを防ぐ。
     """
-    result = git_command.run(
-        ["merge-base", "--is-ancestor", previous, reviewed], tree, check=False, capture_output=True, text=True
-    )
-    ancestor = result.returncode
-    if ancestor == 0:
+    if _lane_records.is_ancestor(tree, previous, reviewed):
         return
-    if ancestor != 1:
-        raise ValueError(
-            f"前回検証したHEAD（{previous}）と再レビューしたHEAD（{reviewed}）の祖先判定が終了{ancestor}で失敗した:"
-            f" {result.stderr.strip() or '診断なし'}。両方のOIDがレーンの作業ツリー{tree}にあるかを"
-            "`git cat-file -e <OID>`で確かめ、無ければ前回の候補を取得し直してから同じ--restart-reviewを再実行する"
-        )
     lost = sorted(
         (_wi_trailers(tree, previous, reviewed) & _lane_integration_input.finalization_wis(manifest))
         - _wi_trailers(tree, reviewed, previous)
@@ -85,48 +76,64 @@ def _accept_restart_from(tree: pathlib.Path, previous: str, reviewed: str, manif
 
 def _reviewed_in_target(worktree: pathlib.Path, target: pathlib.Path, reviewed: str) -> bool:
     """--no-mergeで、レビュー済みHEADがレーンの履歴にあり統合先にも統合済みかを返す。  pyfltr: allow-comment"""
-    for tree in (worktree, target):
-        result = git_command.run(
-            ["merge-base", "--is-ancestor", reviewed, "HEAD"], tree, check=False, capture_output=True, text=True
+    return all(_lane_records.is_ancestor(tree, reviewed, "HEAD") for tree in (worktree, target))
+
+
+def _selection_mark_skipped(current: dict[str, typing.Any], manifest: dict[str, typing.Any], no_merge: bool) -> str | None:
+    """最終化で選定原本への記録を省く理由を返す。記録するなら`None`。"""
+    if current["source"] is None:
+        return "選定原本が無い"
+    if current.get("unlisted") and not manifest["plans"] and not manifest["wis"] and not no_merge:
+        return "選定に当レーンの割当がない"
+    return None
+
+
+def _check_selection_before_merge(
+    record: dict[str, typing.Any], manifest: dict[str, typing.Any], target: pathlib.Path, *, no_merge: bool
+) -> None:
+    """最終化の選定原本への記録と同じ構造の検査を、Git統合の前にかける。"""
+    if _selection_mark_skipped(_lane_records.allocation(record), manifest, no_merge) is not None:
+        return
+    selection_file = pathlib.Path(record["selection_file"])
+    selection = yaml.safe_load(selection_file.read_text(encoding="utf-8"))
+    selection_validation.drop_deprecated_fields(selection)
+    errors, model_errors = selection_validation.saved_structure_errors(selection, require_bound=False)
+    if errors or model_errors:
+        raise ValueError(
+            f"選定原本の構造が最終化の記録の検査を通らないため、Git統合を始めない: {selection_file}: "
+            + "; ".join([*model_errors, *errors])
+            + f"。選定原本を直し、`atk run-script pick-wi-check -- {selection_file} --work-dir {target}`が"
+            "終了0になってから同じlane integrateを再実行する"
         )
-        ancestor = result.returncode
-        if ancestor not in {0, 1}:
-            raise ValueError(
-                f"レビュー済みHEAD（{reviewed}）と{tree}のHEADの祖先判定が終了{ancestor}で失敗した:"
-                f" {result.stderr.strip() or '診断なし'}。--reviewed-headに実際にレビューしたHEADの完全なOIDを渡し、"
-                "そのOIDが作業ツリーにあるかを`git cat-file -e <OID>`で確かめて同じ操作を再実行する"
-            )
-        if ancestor:
-            return False
-    return True
 
 
-def integrate(args: argparse.Namespace, session_id: str) -> dict[str, typing.Any]:
+def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, typing.Any]:
     for path in (args.record, args.manifest, args.target_worktree):
         if path is not None and not path.is_absolute():
             raise ValueError("record・manifest・target-worktreeは絶対パスで指定する")
     path = args.record.resolve()
-    if path.parent != _lane_records.session_directory(session_id) or not _lane_records.LANE.fullmatch(path.stem):
-        raise ValueError("recordは現在の所有sessionの登録済みlane recordを指定する")
+    if path.parent.parent != _lane_records.lanes_root().resolve() or not _lane_records.LANE.fullmatch(path.stem):
+        raise ValueError("recordはatk lane createが返した登録（record_path）を指定する")
     candidate_record = getattr(args, "candidate_record", None)
     candidate_path = path
     if candidate_record is not None:
         candidate_path = candidate_record.resolve()
         if (
             not candidate_record.is_absolute()
-            or candidate_path.parent != path.parent
+            or candidate_path.parent.parent != path.parent.parent
             or candidate_path.suffix != ".json"
             or not _lane_records.LANE.fullmatch(candidate_path.stem)
             or args.no_merge
         ):
-            raise ValueError("candidate-recordは同じ所有sessionの登録を絶対パスで指定し、Git統合に使う")
+            raise ValueError("candidate-recordはatk lane createが返した登録を絶対パスで指定し、Git統合に使う")
     # レーンと候補を相互参照する場合にも循環待ちを生まない順で排他を取る。  pyfltr: allow-comment
     with contextlib.ExitStack() as locks:
         for source in sorted({path, candidate_path}):
             locks.enter_context(_lane_records.lane_locked(source))
         record = json.loads(path.read_text(encoding="utf-8"))
-        if record["session_id"] != session_id or record["record_path"] != str(path):
-            raise ValueError("統合するレーンの書込所有を確認できない")
+        if record["record_path"] != str(path):
+            raise ValueError("統合するレーンの登録の所在が記録と異なる")
+        _lane_records.require_writable(record, callers)
         args.target_branch = args.target_branch or record["base_branch"]
         if args.target_branch != record["base_branch"]:
             raise ValueError("統合先branchが所有登録と異なる")
@@ -141,22 +148,22 @@ def integrate(args: argparse.Namespace, session_id: str) -> dict[str, typing.Any
         if candidate_path != path:
             candidate = json.loads(candidate_path.read_text(encoding="utf-8"))
             if (
-                candidate["session_id"] != session_id
-                or candidate["record_path"] != str(candidate_path)
+                candidate["record_path"] != str(candidate_path)
                 or candidate["common_dir"] != record["common_dir"]
                 or candidate["base_branch"] != record["base_branch"]
             ):
-                raise ValueError("合成候補の所有session・リポジトリ・統合先branchが一致しない")
+                raise ValueError("合成候補の登録の所在・リポジトリ・統合先branchが一致しない")
+            _lane_records.require_writable(candidate, callers)
             worktree = _lane_integration_input.assert_integration_tree(
                 candidate, target, args.target_branch, target_state=False
             )
             lane_head = _lane_records.git(change_tree, "rev-parse", "HEAD")
-            if git_command.run(["merge-base", "--is-ancestor", lane_head, "HEAD"], worktree, check=False).returncode:
+            if not _lane_records.is_ancestor(worktree, lane_head, "HEAD"):
                 raise ValueError(
                     f"合成候補がレーンの現在HEAD（{lane_head}）を含まない。"
                     "候補へレーンの現在HEADをmergeしてレビューし直すか、外したレーンは合成候補を使わずに統合する"
                 )
-        excluded: frozenset[str] = frozenset([session_id, *(args.writer_session or []), *_lane_activity.caller_chain()])
+        excluded: frozenset[str] = frozenset([*callers, *(args.writer_session or []), *_lane_activity.caller_chain()])
         writers = _lane_activity.unowned_writers(tuple(dict.fromkeys((change_tree, worktree))), excluded)
         if writers:
             raise ValueError(
@@ -176,9 +183,7 @@ def integrate(args: argparse.Namespace, session_id: str) -> dict[str, typing.Any
             and candidate_path == path
             and (phase not in {"git-integrated", "finalized", "verified"} or args.restart_review)
         ):
-            requires_verification = (
-                git_command.run(["merge-base", "--is-ancestor", "HEAD", reviewed], target, check=False).returncode == 1
-            )
+            requires_verification = not _lane_records.is_ancestor(target, "HEAD", reviewed)
         manifest = _lane_integration_input.integration_input(
             args, record, reviewed=reviewed, target=target, requires_verification=requires_verification
         )
@@ -199,21 +204,15 @@ def integrate(args: argparse.Namespace, session_id: str) -> dict[str, typing.Any
             saved_input["manifest"] = _lane_integration_input.manifest_snapshot(saved_input["manifest"])
             if "previous_manifest" in state:
                 state["previous_manifest"] = _lane_integration_input.manifest_snapshot(state["previous_manifest"])
+        reopened = _lane_records.allocation(record) if state is not None and state["phase"] == "finalized" else None
+        # 統合で処置したWIを選定原本が未処置へ戻していれば、同じ入力でも再オープン後の統合とする。  pyfltr: allow-comment
         if (
             state is not None
-            and state["phase"] == "finalized"
-            and not _lane_records.selection_state(record)["integrated"]
-            and (state["input_digest"] != digest or state.get("selection_integrated", True))
+            and reopened is not None
+            and not reopened["integrated"]
+            and (state["input_digest"] != digest or set(record.get("processed_wis", [])) - set(reopened["processed_wis"]))
         ):
             record["previous_integration"] = _lane_records.integration_receipt(state)
-            state = None
-        if state is not None and (
-            state["phase"] in {"rebasing", "rebased", "awaiting-validation"}
-            or (state["phase"] == "verified" and "rewrite_map" in state)
-        ):
-            if state.get("new_head"):
-                _accept_restart_from(worktree, state["new_head"], reviewed, manifest)
-            record["previous_integration"] = state
             state = None
         if state is not None and args.restart_review:
             if state["phase"] in {"git-integrated", "finalized"}:
@@ -279,6 +278,8 @@ def integrate(args: argparse.Namespace, session_id: str) -> dict[str, typing.Any
             and _lane_records.git(worktree, "rev-parse", "HEAD") != state.get("new_head", state["old_head"])
         ):
             raise ValueError("前回最終化後に現在HEADが変わっている。今回のレビュー対象HEADとmanifestを渡す")
+        if state["phase"] in {"prepared", "merging"}:
+            _check_selection_before_merge(record, manifest, target, no_merge=args.no_merge)
         if state["phase"] in {"prepared", "merging"} and not args.no_merge:
             base = _lane_records.git(target, "rev-parse", "HEAD")
             current = _lane_records.git(worktree, "rev-parse", "HEAD")
@@ -286,10 +287,7 @@ def integrate(args: argparse.Namespace, session_id: str) -> dict[str, typing.Any
                 raise ValueError("合成候補の現在HEADがレビュー対象HEADと一致しない")
             if state["phase"] == "merging" and current != state["old_head"]:
                 raise ValueError("merge解消後の現在HEADをレビューし、--reviewed-headと--restart-reviewで再開する")
-            ancestor = git_command.run(["merge-base", "--is-ancestor", base, current], worktree, check=False).returncode
-            if ancestor not in {0, 1}:
-                raise ValueError("統合先との祖先判定が失敗した")
-            if ancestor == 1:
+            if not _lane_records.is_ancestor(worktree, base, current):
                 if candidate_path != path:
                     raise ValueError("合成候補が現在の統合先を含まない。候補を準備・レビューして同じ統合を再開する")
                 if not manifest.get("verification"):
@@ -332,7 +330,8 @@ def integrate(args: argparse.Namespace, session_id: str) -> dict[str, typing.Any
                     ),
                 )
         if state["phase"] == "git-integrated":
-            _lane_records.git(target, "merge-base", "--is-ancestor", state["integrated_head"], "HEAD")
+            if not _lane_records.is_ancestor(target, state["integrated_head"], "HEAD"):
+                raise ValueError(f"統合先が統合したHEAD（{state['integrated_head']}）を含まない。統合先の履歴を確かめる")
             _lane_integration_input.check_finalization_ownership(record, manifest)
             started = _lane_integration_input.integration_started_at(record, manifest)
             if started is not None and "finalization_values" not in state:
@@ -362,23 +361,15 @@ def integrate(args: argparse.Namespace, session_id: str) -> dict[str, typing.Any
                 state["completed"].append("wi-review-archive")
                 _lane_records.save(path, record)
             processed = _lane_integration_input.processed_wis(manifest)
-            selected = pathlib.Path(record["selection_file"])
-            # 選定原本への記録が必要かは、他レーンの選定更新と同じ排他の中で判断する。  pyfltr: allow-comment
-            with _lane_records.locked(session_id):
+            # 選定原本への記録が必要かは、同じ統合先の他レーンの選定更新と同じ排他の中で判断する。  pyfltr: allow-comment
+            with _lane_records.target_locked(record, record["base_branch"]):
                 _lane_integration_input.check_finalization_ownership(record, manifest)
-                selection = _lane_records.read_selection(record)
-                owner_only = (
-                    selection is not None
-                    and selection.get("unlisted")
-                    and not manifest["plans"]
-                    and not manifest["wis"]
-                    and not args.no_merge
-                )
-                if selection is None or owner_only:
+                allocated = _lane_records.allocation(record)
+                reason = _selection_mark_skipped(allocated, manifest, args.no_merge)
+                if reason is not None:
                     if "selection-mark" not in state["completed"]:
                         state["completed"].append("selection-mark")
-                        reason = "選定原本が失効した" if selection is None else "選定に当レーンの割当がない"
-                        state.setdefault("results", {})["selection-mark"] = {"skipped": f"{reason}ため所有登録へ記録した"}
+                        state.setdefault("results", {})["selection-mark"] = {"skipped": f"{reason}ため登録へ記録した"}
                 else:
                     _lane_integration_input.integration_command(
                         record,
@@ -388,29 +379,21 @@ def integrate(args: argparse.Namespace, session_id: str) -> dict[str, typing.Any
                             "run-script",
                             "pick-wi-check",
                             "--",
-                            str(selected),
+                            record["selection_file"],
                             "--mark-integrated",
                             record["lane"],
                             "--mark-integrated-wis",
                             json.dumps(processed, ensure_ascii=False),
                             "--output",
-                            str(selected),
+                            record["selection_file"],
                             "--work-dir",
                             str(target),
                         ),
                         target,
                         timeout=record["procedure_timeout"],
                     )
-                    selection = _lane_records.read_selection(record)
-            if selection is None:
-                selection = _lane_records.selection_state(record)
-                known = set(selection.get("processed_wis", [])) | set(processed)
-                selection["processed_wis"] = sorted(known)
-                selection["integrated"] = selection["integrated"] or set(selection["lane_wis"]) <= known
-            elif owner_only:
-                selection["integrated"] = True
-            record["selection"] = selection
-            state["selection_integrated"] = selection["integrated"]
+            record["processed_wis"] = sorted({*record.get("processed_wis", []), *processed})
             state["phase"] = "finalized"
+            _lane_records.allocation(record)
             _lane_records.save(path, record)
         return dict(state, record_path=str(path))

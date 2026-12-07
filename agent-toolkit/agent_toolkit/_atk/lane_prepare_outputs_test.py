@@ -9,8 +9,7 @@ import pytest
 
 from agent_toolkit._atk import lane_activity, lane_records
 from agent_toolkit._testing import git_repository
-from agent_toolkit._testing.lane_integration_support import _legacy
-from agent_toolkit._testing.lane_support import _create_in, _invoke, _selection
+from agent_toolkit._testing.lane_support import _create_in, _invoke, _selection, partially_integrated
 
 
 @pytest.fixture(name="idle_lane")
@@ -80,7 +79,7 @@ def test_lane_prepare_outputs_inventory_reclaims_or_lists_all_blockers(tmp_path,
     if os.name == "posix":
         assert stored["prepare_outputs"]["entries"]["node_modules/demo"] == ["link", ".pnpm/demo"]
     if operation == "recover":
-        _legacy(record)
+        partially_integrated(record)
     if case == "locked":
         git_repository.run_git(repo, "worktree", "lock", str(worktree))
     if case == "mixed":
@@ -101,14 +100,15 @@ def test_lane_prepare_outputs_inventory_reclaims_or_lists_all_blockers(tmp_path,
         (gitdir / "MERGE_HEAD").write_text(record["initial_head"] + "\n", encoding="ascii")
     if operation == "reuse":
         code, replacement, stderr = _create_in(capsys, monkeypatch, "another-owner", repo, selected)
-        # 統合済みの前回資源は、判別できない中身があっても退避を作らずに回収して作り直す。  # pyfltr: allow-comment
+        # 同じ割当識別子の作成は、別の会話からでも登録と作業ツリーを中身ごと引き継ぐ。  # pyfltr: allow-comment
         assert code == 0, stderr
+        assert replacement["reused"]
         assert replacement["worktree"] == str(worktree)
-        assert not (worktree / "not-ignored").exists()
-        assert not pathlib.Path(record["record_path"]).exists()
+        assert replacement["record_path"] == record["record_path"]
+        assert (worktree / "not-ignored").read_text(encoding="ascii") == "prepare"
         assert selected.is_file()
         return
-    code, result, stderr = _invoke(capsys, operation, "--session-id", "lane-test-session")
+    code, result, stderr = _invoke(capsys, operation, "--session-id", "lane-test-session", "--lane", "lane-01")
     if case == "locked":
         assert code == 1 and "ロック" in result["retained"][0]["reason"], stderr
         assert (worktree / "not-ignored").read_text(encoding="ascii") == "prepare"
@@ -184,7 +184,7 @@ def test_lane_prepare_outputs_does_not_adopt_unproven_data(tmp_path, monkeypatch
     code, output, stderr = _create_in(capsys, monkeypatch, "lane-test-session", repo, selected, *arguments)
     if case in {"failed", "failed-retry"}:
         assert code == 2 and "prepare手順が終了3" in stderr
-        (stored,) = lane_records.session_directory("lane-test-session").glob("lane-*.json")
+        (stored,) = lane_records.find_records("lane-01")
         output = json.loads(stored.read_text(encoding="utf-8"))
         assert "prepare_outputs" not in output
         if case == "failed-retry":
@@ -198,10 +198,10 @@ def test_lane_prepare_outputs_does_not_adopt_unproven_data(tmp_path, monkeypatch
         assert stored_output["prepare_outputs"]["entries"] == {}
     worktree = pathlib.Path(output["worktree"])
     if case == "failed":
-        # 選定情報が期限切れの旧レーンとして回復しても、失敗したprepareの出力は残す。  # pyfltr: allow-comment
-        _legacy(output)
+        # 部分統合済みの割当として中断しても、失敗したprepareの出力は残す。  # pyfltr: allow-comment
+        partially_integrated(output)
     operation = "recover" if case == "failed" else "delete"
-    code, result, stderr = _invoke(capsys, operation, "--session-id", "lane-test-session")
+    code, result, stderr = _invoke(capsys, operation, "--session-id", "lane-test-session", "--lane", "lane-01")
     if operation == "recover":
         assert code == 1, stderr
         assert ".cache/output" in result["retained"][0]["reason"]

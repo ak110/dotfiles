@@ -33,19 +33,17 @@ def test_progress_reads_initial_assignments_without_backdating_additions(
     start = "2026-10-23T00:01:00+00:00"
     later = "2026-10-23T00:02:00+00:00"
     selection = tmp_path / "selection.yaml"
-    owner = tmp_path / "review-owner"
-    owner.mkdir()
+    owner = lane_records.record_directory(str(tmp_path), "develop")
+    owner.mkdir(parents=True)
     path = owner / f"{lane}.json"
     handoff = tmp_path / "handoff.md"
     handoff.write_text(f"{later} 着手待ち: {added},{transferred}\n", encoding="utf-8")
     record = {
-        "session_id": owner.name,
         "lane": lane,
         "base_branch": "develop",
         "selection_file": str(selection),
         "worktree": str(tmp_path),
         "common_dir": str(tmp_path),
-        "selection": {},
     }
     inputs = {
         "担当種別": "レーン担当",
@@ -60,7 +58,6 @@ def test_progress_reads_initial_assignments_without_backdating_additions(
     else:
         record["lane_started_at"] = start
     path.write_text(json.dumps(record), encoding="utf-8")
-    monkeypatch.setattr(lane_records, "session_directory", lambda _session_id: owner)
     document = {
         "選定": [
             {"WI": first, "レーン": lane},

@@ -326,16 +326,21 @@ def _read_yaml(selection_file: pathlib.Path) -> object:
         raise InputError(f"選定結果のYAML構文が不正: {selection_file}: {error}", next_action=_FIX_YAML) from error
 
 
-def repair_compact_lane_bound(selection_file: pathlib.Path, work_dir: pathlib.Path) -> tuple[dict[str, object], int]:
+def repair_compact_lane_bound(
+    selection_file: pathlib.Path, work_dir: pathlib.Path
+) -> tuple[dict[str, object], int, dict[str, int]]:
+    """候補数を現在の候補から補った選定と、候補数と、読み捨てた廃止欄の名前ごとの件数を返す。"""
     document = _read_yaml(selection_file)
     if not isinstance(document, dict) or not isinstance(document.get(_selection.LANE_ORDER_KEY), list):
         raise InputError("候補数の修復は現形式の選定原本を指定する", next_action=_FIX_CONTENT)
     if _selection.compact_lane_candidate_count(document) is not None:
         raise InputError("レーン上限の候補数は有効で、修復は不要", next_action="元の選定原本を使う")
+    dropped: dict[str, int] = {}
     for item in _selection.raw_decisions(document) or []:
         if isinstance(item, dict):
-            for key in _selection.DEPRECATED_DETAIL_KEYS:
-                item.pop(key, None)
+            for key in sorted(_selection.DEPRECATED_DETAIL_KEYS & item.keys()):
+                item.pop(key)
+                dropped[key] = dropped.get(key, 0) + 1
     document.pop(_selection.LANE_CANDIDATE_COUNT_KEY, None)
     errors, models = selection_validation.structure_errors(document)
     if errors or models:
@@ -366,7 +371,7 @@ def repair_compact_lane_bound(selection_file: pathlib.Path, work_dir: pathlib.Pa
     )
     count = len(placed.keys() | scope)
     document[_selection.LANE_CANDIDATE_COUNT_KEY] = count
-    return document, count
+    return document, count, dropped
 
 
 def load_selection(
