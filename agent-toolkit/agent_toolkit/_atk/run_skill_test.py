@@ -143,6 +143,49 @@ def test_run_skill_launches_codex_in_receipt_checkout_without_git_override(
     assert pathlib.Path(git_repository.git_output(root, "rev-parse", "--show-toplevel")).resolve() == root.resolve()
 
 
+def _submission_args(skill: str | None, *, target_repo: str | None, run_id: str, resume: str | None) -> argparse.Namespace:
+    return argparse.Namespace(
+        skill=skill,
+        args="隔離した独立WI受付" if resume is None else None,
+        target_repo=target_repo,
+        work_dir=None,
+        launch=submit._LAUNCH if resume is None else None,  # pylint: disable=protected-access
+        timeout=60 if resume is None else None,
+        run_id=run_id,
+        resume=resume,
+        lock_timeout=0,
+        log_path=None,
+    )
+
+
+@pytest.mark.parametrize("route", ["new-name", "legacy-resume"])
+def test_wi_submit_normal_exit_without_report_succeeds(
+    engine_env: _Env, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], route: str
+) -> None:
+    """独立WI投入は結果を投入元へ返すので、報告用UWIが無い正常終了を失敗にしない。  pyfltr: allow-comment
+
+    改名前の実行記録を`--resume`した実行は保存済みの旧名で起動し、`launch`も渡らない。
+    """
+    set_orchestrate_environment(monkeypatch, "claude:test-model/low")
+    monkeypatch.setenv("FAKE_REPORT_MODE", "missing")
+    run_id = "b" * 32
+    if route == "new-name":
+        args = _submission_args(submit.SKILL, target_repo=str(engine_env.repo), run_id=run_id, resume=None)
+    else:
+        monkeypatch.setenv("FAKE_SESSION_EXIT", "9")
+        legacy = _submission_args("agent-toolkit:wi-standards", target_repo=str(engine_env.repo), run_id=run_id, resume=None)
+        assert run_skill.dispatch(legacy) == 9
+        monkeypatch.delenv("FAKE_SESSION_EXIT")
+        capsys.readouterr()
+        args = _submission_args(None, target_repo=None, run_id=run_id, resume=run_id)
+    assert run_skill.dispatch(args) == 0
+    _out, err = capsys.readouterr()
+    assert "報告用UWI" not in err
+    sessions = _records(engine_env, "session")
+    expected = submit.SKILL if route == "new-name" else "agent-toolkit:wi-standards"
+    assert json.loads(sessions[-1]["env"]["AGENT_TOOLKIT_SESSION_START_INPUT"])["skill"] == expected
+
+
 @pytest.mark.parametrize("engine", ["claude", "codex"])
 @pytest.mark.parametrize("mode", ["missing", "question", "other", "unsynced"])
 def test_normal_exit_requires_same_run_committed_report(
