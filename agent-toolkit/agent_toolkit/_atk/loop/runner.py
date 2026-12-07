@@ -1,7 +1,7 @@
 """process-loopのスーパーバイザー（`atk wi process-loop run`）の常駐プロセス。  pyfltr: allow-comment
 
 スーパーバイザーはオーケストレーターのセッションの起動・起こし・交代・停止を担う（設計は`docs/development/design-process-loop-llm-orchestrator.md`）。
-記録は状態領域の`process-loop/supervisor/`に置き、旧スケジューラーの記録（`process-loop/`直下）は読まない。
+記録は状態領域の`process-loop/supervisor/`に置く。旧スケジューラーの記録（`process-loop/`直下）は、起動時に`scheduler_id`だけを移して消す（`retention.py`）。
 `run.lock`をプロセスの寿命の間保持し、2つ目の起動は稼働中のPIDを示して終了0で戻る。
 稼働の照会（`is_running`）は`run.lock`を取らず、`runner.json`のプロセス識別が生きているかで答える。
 照会が一瞬でもロックを取ると、その間の起動が稼働中と誤認して何もせずに終わるためである。
@@ -26,7 +26,7 @@ from typing import Any
 
 from filelock import FileLock, Timeout
 
-from agent_toolkit._atk import outcome
+from agent_toolkit._atk import lane_records, outcome
 from agent_toolkit._atk.loop import children, launches, leases, sessions, urgent
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.run_skill_batch_evidence import plugin_version
@@ -199,6 +199,15 @@ class AgentsOperations:
             print(f"agents_serverの負荷を読めない: {error}", flush=True)
             return None
 
+    def registered_lanes(self) -> set[str] | None:
+        listed = lane_records.list_resources()
+        if listed["errors"]:
+            print(f"レーンの登録を読めないため、process-loop/lanes/の片付けを見送る: {listed['errors'][0]}", flush=True)
+            return None
+        # process-loop/lanes/のディレクトリは割当識別子で名付ける。  # pyfltr: allow-comment
+        # 表示番号は他のレーンが使い回すため照合に使わない。  # pyfltr: allow-comment
+        return {str(item["record"]["lane"]) for item in listed["records"] if item["record"].get("lane")}
+
     def notify(self, title: str) -> None:
         try:
             from agent_toolkit._atk.serve import web_push  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
@@ -241,7 +250,7 @@ class _Loop:
     def __init__(self, directory: pathlib.Path) -> None:
         self.directory = directory
         self.ops = AgentsOperations(directory)
-        self.supervisor = sv.Supervisor(directory, self.ops)
+        self.supervisor = sv.Supervisor(directory, self.ops, state_dir=state_paths.state_dir())
         self.ops.supervisor_id = self.supervisor.supervisor_id
         # オーケストレーターと担当はスーパーバイザーの会話IDを呼出元に起動する。  # pyfltr: allow-comment
         # そのため1つの待機で両方のturn終了を受け取る。  # pyfltr: allow-comment

@@ -60,7 +60,9 @@ def scan() -> tuple[ReferencingProcess, ...]:
     windows = os.name == "nt"
     owner = psutil.Process().username() if windows else os.getuid()
     owner_attribute = "username" if windows else "uids"
-    attributes = ["name", "exe", "cmdline", "cwd", "environ", "status", owner_attribute]
+    # Windowsのpsutilはゾンビと消滅中を返さず、状態の取得は  # pyfltr: allow-comment
+    # 1件ごとに全プロセスの一覧を引くため取得しない。  # pyfltr: allow-comment
+    attributes = ["name", "exe", "cmdline", "cwd", "environ", owner_attribute, *(() if windows else ("status",))]
     result: list[ReferencingProcess] = []
 
     for listed in psutil.process_iter():

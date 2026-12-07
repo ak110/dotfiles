@@ -365,7 +365,21 @@ def period_costs(args: argparse.Namespace) -> dict[str, Any]:
     period = (args.since, args.until)
     warnings: list[str] = []
     supervisor = _read_state(args.supervisor_dir / "state.json", "スーパーバイザーの記録（LLMのオーケストレーター）", warnings)
-    scheduler = _read_state(args.scheduler_state, "常駐スケジューラーの記録", warnings)
+    # スーパーバイザーは旧スケジューラーの記録を消す前にscheduler_idを自分の記録へ移す。  # pyfltr: allow-comment
+    legacy_scheduler = supervisor.get("legacy_scheduler_id")
+    scheduler_warnings: list[str] = []
+    scheduler = _read_state(args.scheduler_state, "常駐スケジューラーの記録", scheduler_warnings)
+    if not scheduler and isinstance(legacy_scheduler, str) and legacy_scheduler:
+        scheduler = {"scheduler_id": legacy_scheduler}
+    else:
+        warnings += scheduler_warnings
+    pruned_until = supervisor.get("orchestrators_pruned_until")
+    if isinstance(pruned_until, (int, float)) and not isinstance(pruned_until, bool) and period[0].timestamp() < pruned_until:
+        warnings.append(
+            f"スーパーバイザーの記録は{_iso(datetime.datetime.fromtimestamp(pruned_until, datetime.UTC))}より前に替わった"
+            "オーケストレーターの世代を保持期間（7日）で消している。期間のその前の部分のオーケストレーターの消費は集計に含まれない。"
+            "次の操作: 期間を保持期間の内に狭めるか、欠けた部分を除いて読む"
+        )
     sessions = load_registry(args.state_dir)
     homes = _homes(args)
     cache: dict[str, _Usage] = {}
@@ -505,7 +519,7 @@ def build_parser() -> argparse.ArgumentParser:
         type=pathlib.Path,
         default=None,
         metavar="PATH",
-        help="常駐スケジューラーの記録。既定は`<state_dir>/process-loop/state.json`。",
+        help="常駐スケジューラーの記録。既定は`<state_dir>/process-loop/state.json`。無ければスーパーバイザーが移した`legacy_scheduler_id`を使う。",
     )
     return parser
 

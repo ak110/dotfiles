@@ -411,11 +411,7 @@ def inspect_registered_worktree(
     listed = _lane_records.list_resources()
     if listed["errors"]:
         return WorktreeData(["所有登録を確認できないため回収しない"])
-    protected_paths = (
-        {str(pathlib.Path(item["record"]["worktree"]).resolve()) for item in listed["records"]}
-        | set(trees)
-        | lane_retirement.integration_worktrees(record["common_dir"])
-    )
+    protected_paths = {str(pathlib.Path(item["record"]["worktree"]).resolve()) for item in listed["records"]} | set(trees)
     return inspect_worktree(worktree, protected_paths, record=record, inspect_ignored=inspect_ignored)
 
 
@@ -436,13 +432,11 @@ def remove_registered_worktree(repo: pathlib.Path, worktree: pathlib.Path, data:
     _lane_records.git(repo, "worktree", "remove", str(worktree))
 
 
-def protected_worktree(repo: pathlib.Path, worktree: pathlib.Path, common_dir: str) -> bool:
+def protected_worktree(repo: pathlib.Path, worktree: pathlib.Path) -> bool:
     path = worktree.resolve()
-    return (
-        path == git_worktrees.list_worktrees(repo, timeout=_lane_records.TIMEOUT)[0].path.resolve()
-        or pathlib.Path.cwd().is_relative_to(path)
-        or str(path) in lane_retirement.integration_worktrees(common_dir)
-    )
+    return path == git_worktrees.list_worktrees(repo, timeout=_lane_records.TIMEOUT)[
+        0
+    ].path.resolve() or pathlib.Path.cwd().is_relative_to(path)
 
 
 def eligibility(
@@ -477,7 +471,7 @@ def eligibility(
         if activity:
             return WorktreeData([activity])
     trees = _lane_records.worktrees(repo)
-    if state.worktree_registered and (worktree in {origin, repo} or protected_worktree(repo, worktree, record["common_dir"])):
+    if state.worktree_registered and (worktree in {origin, repo} or protected_worktree(repo, worktree)):
         return WorktreeData(["主・呼出元・統合先のworktreeを回収しない"])
     if state.branch and (
         record["branch"] in {"worktree-process-loop", record["base_branch"]}

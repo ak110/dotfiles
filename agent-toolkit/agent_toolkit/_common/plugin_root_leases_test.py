@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import pathlib
+import sys
 from typing import Any
 
 import pytest
@@ -87,7 +88,54 @@ def test_legacy_plugin_root_cleanup_checks_unregistered_consumers(tmp_path, monk
     monkeypatch.setattr(subject.process_identity, "start_id", lambda process, **kwargs: f"test:{process.create_time()}")
     monkeypatch.setattr(subject.psutil, "process_iter", lambda: [consumer])
     monkeypatch.setattr(subject.psutil, "Process", lambda pid=None: consumer if pid == consumer.pid else own)
-    assert subject.plugin_root_in_use(area) is (observation in {"direct", "denied"})
+    terminated_in_use = sys.platform == "win32" and observation in {"zombie", "dead"}
+    assert subject.plugin_root_in_use(area) is (observation in {"direct", "denied"} or terminated_in_use)
+
+
+def test_shared_observation_scans_processes_once_for_all_areas(tmp_path, monkeypatch):
+    areas = [tmp_path / f"agents-server-plugin-root-shared-{index}" for index in range(5)]
+    for area in areas:
+        area.mkdir()
+    own = subject.psutil.Process()
+    calls: list[str] = []
+
+    class Candidate:
+        def __init__(self, pid: int, arguments: list[str]) -> None:
+            self.pid = pid
+            self.arguments = arguments
+
+        def create_time(self):
+            return 1.0
+
+        def username(self):
+            calls.append("username")
+            return own.username()
+
+        def status(self):
+            calls.append("status")
+            return subject.psutil.STATUS_RUNNING
+
+        def cmdline(self):
+            calls.append("cmdline")
+            return self.arguments
+
+    processes = [
+        Candidate(201, ["python", str(areas[1] / "agent_toolkit/agents_server_mcp.py")]),
+        Candidate(202, ["python", "/unrelated/tool.py"]),
+        Candidate(203, ["python", str(areas[3] / "agent_toolkit/_agents_server/service.py")]),
+    ]
+    by_pid = {process.pid: process for process in processes}
+    monkeypatch.setattr(subject.process_identity, "start_id", lambda process, **kwargs: f"test:{process.pid}")
+    monkeypatch.setattr(subject.psutil, "process_iter", lambda: list(processes))
+    monkeypatch.setattr(subject.psutil, "Process", lambda pid=None: by_pid.get(pid, own) if pid is not None else own)
+
+    with subject.reuse_process_observation():
+        results = [subject.plugin_root_in_use(area) for area in areas]
+
+    assert results == [False, True, False, True, False]
+    assert calls.count("username") == len(processes)
+    assert calls.count("cmdline") == len(processes)
+    assert calls.count("status") == (0 if sys.platform == "win32" else len(processes))
 
 
 def test_nonblocking_lock_reports_conflict(tmp_path: pathlib.Path) -> None:
