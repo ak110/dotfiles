@@ -27,7 +27,6 @@ export async function api(path, {timing = {}, ...options} = {}) {
     '/api/entries/batch': '一括登録',
     '/api/entries/answer': '回答保存',
     '/api/entries/user-comment': 'ユーザーコメント保存',
-    '/api/entries/important': '重要設定・解除',
     '/api/entries/remove': '削除',
     '/api/entries/adopt': '採用',
     '/api/entries/reject': '却下',

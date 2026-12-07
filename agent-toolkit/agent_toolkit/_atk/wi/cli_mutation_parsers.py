@@ -179,6 +179,8 @@ def _add_wi_add_parser(sub: Any) -> None:
     )
     add.add_argument(
         "--detailed",
+        "--detail",
+        dest="detailed",
         action="store_true",
         help=(
             "AWIへ詳細化済みの印（frontmatterのdetailed: true）を付ける。"
@@ -256,16 +258,6 @@ def _add_mq_transition_parsers(sub: Any) -> None:
         help="保留するファイル名。--allと併用せず、個別指定では1個以上を指定する。",
     ).completer = _holdable_filename_completer
     hold.add_argument(
-        "--state",
-        choices=(_wi_constants.WI_STATE_PROCESSING, _wi_constants.WI_STATE_ADOPTED, _wi_constants.WI_STATE_REJECTED),
-        default=None,
-        help=(
-            "終了した項目、またはエージェント環境で処理中の項目を保留する場合に指定する。"
-            "省略時はinboxまたはprocessingから保留する。ただしエージェント環境ではprocessingの項目を保留せず失敗する。"
-            "--allとは併用できない。"
-        ),
-    )
-    hold.add_argument(
         "--reason",
         metavar="TEXT",
         default=None,
@@ -275,6 +267,7 @@ def _add_mq_transition_parsers(sub: Any) -> None:
         ),
     )
     _arguments.add_bulk_transition_args(hold, action_label="保留")
+    hold.set_defaults(state=None)
     _arguments.add_target_repo_arg(
         hold,
         help_extra="個別指定時はfrontmatterと一致するか検証し、--all指定時は対象を限定する。",
@@ -325,13 +318,8 @@ def _add_mq_transition_parsers(sub: Any) -> None:
             "競合・追随・修正のように作業で解ける条件は、担当を割り当てるか`atk wi set-dependencies`で依存を付ける。"
         ),
     )
-    return_to_inbox.add_argument(
-        "--state",
-        choices=(_wi_constants.WI_STATE_REJECTED, _wi_constants.WI_STATE_ADOPTED),
-        default=None,
-        help="adoptedまたはrejectedから差し戻す場合に指定する。省略時はprocessingから差し戻す。--allとは併用できない。",
-    )
     _arguments.add_bulk_transition_args(return_to_inbox, action_label="差し戻し")
+    return_to_inbox.set_defaults(state=None)
     _arguments.add_target_repo_arg(
         return_to_inbox,
         help_extra="個別指定時はfrontmatterと一致するか検証し、--all指定時は対象を限定する。",
@@ -395,12 +383,7 @@ def _add_mq_transition_parsers(sub: Any) -> None:
         help="削除するファイル名。--allと併用せず、個別削除では1個以上を指定する。",
     ).completer = _removable_filename_completer  # type: ignore[attr-defined]
     _arguments.add_bulk_transition_args(rm, action_label="削除")
-    rm.add_argument(
-        "--state",
-        choices=_wi_constants.WI_STATES,
-        default=None,
-        help="個別削除で探索する状態を明示する。--allとは併用できない。",
-    )
+    rm.set_defaults(state=None)
     rm.add_argument(
         "--force",
         action="store_true",
@@ -500,6 +483,8 @@ def _add_mq_edit_parsers(sub: Any) -> None:
     )
     edit.add_argument(
         "--detail",
+        "--detailed",
+        dest="detail",
         action="store_true",
         help=(
             "計画を作る時点で詳細化したAWIの本文を保存し、詳細化済みの印（frontmatterのdetailed: true）を付ける。"
@@ -533,7 +518,23 @@ def _add_mq_edit_parsers(sub: Any) -> None:
         metavar="FILENAME",
         action="append",
         default=None,
-        help="処理完了を待つキュー項目。複数回指定でき、省略時は依存を全て解除する。",
+        help="処理完了を待つキュー項目（依存一覧全体を置換する）。複数回指定でき、--add・--remove無指定で省略時は依存を全て解除する。",
+    )
+    set_dependencies.add_argument(
+        "--add",
+        dest="add_depends_on",
+        metavar="FILENAME",
+        action="append",
+        default=None,
+        help="既存の依存を保ったまま追加するキュー項目。複数回指定可。--depends-onとは併用できない。",
+    )
+    set_dependencies.add_argument(
+        "--remove",
+        dest="remove_depends_on",
+        metavar="FILENAME",
+        action="append",
+        default=None,
+        help="既存の依存から外すキュー項目。複数回指定可。--depends-onとは併用できない。",
     )
     _arguments.add_target_repo_arg(set_dependencies, help_extra="省略時は現在の作業リポジトリと一致するか確かめる。")
 
@@ -542,27 +543,3 @@ def _add_mq_edit_parsers(sub: Any) -> None:
     observation.add_argument("resume", choices=("needs-verify", "reimplement"), help="観測だけを再開するか、再実装へ戻すか。")
     observation.add_argument("--body-file", required=True, metavar="PATH", help="見出しと再開区分を含まない記録の詳細。")
     _arguments.add_target_repo_arg(observation, help_extra="省略時は現在の作業リポジトリと一致するか確かめる。")
-
-    set_priority = _atk_help.add_command(sub, "set-priority", **_atk_help.HELP["atk wi set-priority"])
-    set_priority.add_argument(
-        "filename",
-        metavar="FILENAME",
-        help="更新する`inbox`・`processing`・`hold`のいずれかにあるAWIファイル名。",
-    ).completer = _active_filename_completer  # type: ignore[attr-defined]
-    set_priority.add_argument(
-        "priority",
-        choices=("urgent", "normal"),
-        help="`urgent`は現にある支障やデータ損失の危険、通常の着手前に見込まれる無視できない害の再発を根拠で示せる項目、`normal`は優先の解除。",
-    )
-    set_priority.add_argument("--reason", metavar="TEXT", help="urgentで必須。影響・証拠・解除条件をまとめた本文。")
-    set_priority.add_argument(
-        "--expect",
-        choices=("urgent", "normal"),
-        help="更新前に想定する優先区分。今の区分と異なれば更新せずに失敗する（他の更新を上書きしない）。",
-    )
-    set_priority.add_argument(
-        "--operation-id",
-        metavar="ID",
-        help="操作の識別子。同じ識別子で適用済みなら何も変えずに成功する（途中で止まった操作の再実行用）。",
-    )
-    _arguments.add_target_repo_arg(set_priority, help_extra="省略時は現在の作業リポジトリと一致するか確かめる。")

@@ -21,7 +21,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
             '  {"plans": [], "wis": [{"name": "<WIファイル名>", "commands": []}], "verification": []}\n\n'
             "実値の取得:\n\n  atk agents list\n\n対象のHEADは受理した実行レビューのレビューHEADを使う。"
         ),
-        "description": "レビュー済みレーンを統合し最終化する。\n\n目的: レーンのGit統合と計画保存・WI終了・選定更新を再開可能に実行する。\n利用場面: レーンのレビューと検証が完了したとき。\n対象と出力: --record ABS --reviewed-head OID --manifest ABSを指定する。割当のWIを別の会話がリース中なら拒否する（--session-idは操作する会話で、省略すると実行環境から解決する）。--target-worktreeと--target-branchは所有登録のrepoとbase_branchが既定で、別の値を指定すると所有登録と一致するか検証する。manifestのplans/wisは{name, commands}の順序付き配列（commandsは最終化argvの配列）、verificationはmerge後の検証argvの配列、verification_recordsは同条件の保存済み成功記録、verification_input_filesは範囲検証が候補外から読むファイルや内側で呼ぶ実行ファイルの絶対パス配列（変化・同定不能なら再実行）、verification_timeoutは正の有限秒数で未指定はCLI側の上限なし。lane_started_atは省略すると所有登録の開始時刻を使う。確定した{{integrated_head_short}}・{{completed_at}}・{{lane_seconds}}と{{expand-file:ABS}}を最終化時に展開し、再開では保存値を使う。工程・HEAD・実行記録JSONを返す。\n前提: 登録、cleanなGit状態、レビュー対象HEADとの一致。合意済み書込担当は--writer-sessionへ反復指定する。\n復元・後始末: 分岐時はレーンで最新統合先を通常mergeし、元OIDを保つ。検証後に短い排他で統合先をffする。統合先の前進はtarget_advancedと終了1を返し、現在HEADと--restart-reviewで追加mergeする。競合は成果を保持して解消・commit・レビュー後、現在HEADと--restart-reviewで再開する。検証失敗でも統合先は更新しない。Git統合後は同じ入力で未完了の最終化だけを再開し（直前の実行に--restart-reviewを付けていても外す）、そのargvのみの補完には--amend-finalizationを使う。通常統合では履歴書換え対応表を生成しない。",
+        "description": "レビュー済みレーンを統合し最終化する。\n\n目的: レーンのGit統合と計画保存・WI終了・選定更新を再開可能に実行する。\n利用場面: レーンのレビューと検証が完了したとき。\n対象と出力: --record ABS --reviewed-head OID --manifest ABSを指定する。割当のWIを別の会話がリース中なら拒否する（--session-idは操作する会話で、省略すると実行環境から解決する）。--target-worktreeと--target-branchは所有登録のrepoとbase_branchが既定で、別の値を指定すると所有登録と一致するか検証する。manifestのplans/wisは{name, commands}の順序付き配列（commandsは最終化argvの配列）、verificationはmerge後の検証argvの配列、verification_recordsは同条件の保存済み成功記録、verification_input_filesは範囲検証が候補外から読むファイルや内側で呼ぶ実行ファイルの絶対パス配列（変化・同定不能なら再実行）、verification_timeoutは正の有限秒数で未指定はCLI側の上限なし。lane_started_atは省略すると所有登録の開始時刻を使う。確定した{{integrated_head_short}}・{{completed_at}}・{{lane_seconds}}を最終化時に展開し、{{expand-file:ABS}}はテンプレートABSへ同じ値を展開したファイルの絶対パスへ置き換える（--note-fileなどファイルを受け取る引数に使い、--noteには使わない）。再開では保存値を使う。工程・HEAD・実行記録JSONを返す。\n前提: 登録、cleanなGit状態、レビュー対象HEADとの一致。合意済み書込担当は--writer-sessionへ反復指定する。\n復元・後始末: 分岐時はレーンで最新統合先を通常mergeし、元OIDを保つ。検証後に短い排他で統合先をffする。統合先の前進はtarget_advancedと終了1を返し、現在HEADと--restart-reviewで追加mergeする。競合は成果を保持して解消・commit・レビュー後、現在HEADと--restart-reviewで再開する。検証失敗でも統合先は更新しない。Git統合後は同じ入力で未完了の最終化だけを再開し（直前の実行に--restart-reviewを付けていても外す）、そのargvのみの補完には--amend-finalizationを使う。通常統合では履歴書換え対応表を生成しない。",
     },
     "atk run-script": {
         "summary": "登録済みの補助スクリプトを実行する",
@@ -167,8 +167,8 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     },
     "atk wi set-dependencies": {
         "summary": "AWIの明示依存だけを更新する",
-        "description": "AWIの明示依存だけを更新する。\n\n目的: 既存AWIの明示依存だけを更新する。\n利用場面: 先に終了すべき項目が判明したとき。依存を解除するとき。\n対象と出力: private-notesの対象ファイルのfrontmatterへ依存先のファイル名を記録し、commitとpushを行う。\n前提: 対象がinbox、processingまたはholdにあること。依存の更新は保存状態を変えない。`--depends-on`を省略すると依存を全て解除する。\n復元・後始末: 変更前の依存はprivate-notesのGit履歴に残る。",
-        "epilog": "実行例:\n\n  atk wi set-dependencies <WIのファイル名> --depends-on=<WIのファイル名>\n\n実値の取得:\n\n  atk wi list --state=all --summary-only",
+        "description": "AWIの明示依存だけを更新する。\n\n目的: 既存AWIの明示依存だけを更新する。\n利用場面: 先に終了すべき項目が判明したとき。依存を追加・削除・解除するとき。\n対象と出力: private-notesの対象ファイルのfrontmatterへ依存先のファイル名を記録し、commitとpushを行う。\n前提: 対象がinbox、processingまたはholdにあること。依存の更新は保存状態を変えない。既存依存を保ったまま更新する場合は`--add`・`--remove`を使う（`--depends-on`は一覧全体を置換し、無指定で省略すると依存を全て解除する）。\n復元・後始末: 変更前の依存はprivate-notesのGit履歴に残る。",
+        "epilog": "実行例:\n\n  atk wi set-dependencies <WIのファイル名> --add=<WIのファイル名>\n  atk wi set-dependencies <WIのファイル名> --remove=<WIのファイル名>\n  atk wi set-dependencies <WIのファイル名> --depends-on=<WIのファイル名>\n\n実値の取得:\n\n  atk wi list --state=all --summary-only",
     },
     "atk wi record-observation": {
         "summary": "未終了AWIの反映後の観測の再開記録を更新する",
@@ -181,11 +181,6 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
             "復元・後始末: 区分を変える場合は同じコマンドで更新する。旧記録の境界が不明なら保存せず、該当パスの履歴を確認する。"
         ),
         "epilog": "実行例:\n\n  atk wi record-observation <WIのファイル名> needs-verify --body-file observation.md\n\n実値の取得:\n\n  atk wi list --state=all --summary-only",
-    },
-    "atk wi set-priority": {
-        "summary": "AWIの優先区分と根拠を設定・解除する",
-        "description": "AWIの優先区分と根拠を設定・解除する。\n\n目的: 優先が必要な項目を、古い項目から着手する通常の順より先に扱う。\n利用場面: 起票時や処理中に、処理・統合・公開・更新・委譲の進行が現に妨げられている、利用環境が使えない状態が続く、具体的なデータ損失の危険がある、または通常の着手前に無視できない害が再発する見込みが高い場合。根拠が失われたら優先を解除する。\n対象と出力: private-notesの対象ファイルのfrontmatterへ`priority: urgent`を設定し、本文の「優先の根拠」節へ根拠を書く。解除時は区分だけを取り除く。変更時はcommitとpushを行う。`atk wi list`のJSON出力の`priority`・`priority_reason`へ現れる。\n前提: 対象がinbox、processingまたはholdのAWIであること。他の更新を上書きしないよう、想定する更新前の区分を`--expect`で、途中で止まった操作の再実行を冪等にする識別子を`--operation-id`で渡せる。urgentには影響・証拠・解除条件をまとめた`--reason`が必要で、単にバグという分類や改善の期待だけでは付けない。区分の無い項目は通常扱いになる。重要フラグ`important`とは別の値である。\n復元・後始末: 変更前の値はprivate-notesのGit履歴に残る。",
-        "epilog": "実行例:\n\n  atk wi set-priority <WIのファイル名> urgent --reason '委譲先が起動できない。証拠はagents_serverの起動ログ。修正の配布後に解除する。'\n\n実値の取得:\n\n  atk wi list --state=all --summary-only",
     },
     "atk wi answer": {
         "summary": "UWIへ回答する",
@@ -341,7 +336,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     },
     "atk lane recover": {
         "summary": "部分統合済みのレーンを中断して番号を空ける",
-        "description": "部分統合済みのレーンを中断して番号を空ける。\n\n目的: 一部のWIを統合・最終化済みで未処置のWIが残る割当の成果（branch）と登録を残したまま作業ツリーだけを外し、上限内の番号を一時的に空ける。\n利用場面: レーン数が満枠でCI修正などのレーンを先に作る必要があるとき。\n対象と出力: --laneで1割当を指定し（同じ割当識別子が複数のリポジトリ・統合先にある時は--repo <統合先worktree>で限定する）、元branchとHEADを登録の`recovery`へ記録してから作業ツリーを解放し、recoveredとretainedの理由をJSONで返す。中断した登録は固定作成先の占有と`atk lane delete`の回収対象から外れる。保持した登録がある場合は終了1、入力不正は2。\n前提: 割当のWIを別の会話がリース中でないこと、Git共通ディレクトリの一致、担当と外部プロセスの終了、未commit・未追跡の変更が無いこと。中断前に、そのレーンで書き込む担当を止め、計画・再開位置とbranchのHEADを記録しておく。\n復元・後始末: 再開は`atk lane create --integration-worktree <同じ統合先> --lane <同じ割当識別子> --selection-file <同じ選定YAML>`で、上限内の空き番号へ作業ツリーを作り直す（branchのHEADが中断時から変わっていれば拒否する）。途中で失敗した登録は到達点を保持し、同じlane recoverで続ける。",
+        "description": "部分統合済みのレーンを中断して番号を空ける。\n\n目的: 一部のWIを統合・最終化済みで未処置のWIが残る割当の成果（branch）と登録を残したまま作業ツリーだけを外し、上限内の番号を一時的に空ける。\n利用場面: レーン数が満枠でCI修正などのレーンを先に作る必要があるとき。\n対象と出力: --laneで1割当を指定し（同じ割当識別子が複数のリポジトリ・統合先にある時は--repo <統合先worktree>で限定する）、元branchとHEADを登録の`recovery`へ記録してから作業ツリーを解放し、recoveredとretainedの理由をJSONで返す。中断した登録は固定作成先を占有しない。`atk lane delete`は、保持の理由（未処置のWIなど）がある間は中断した登録を残し、全WIを処置して成果が統合先から辿れれば回収する。保持した登録がある場合は終了1、入力不正は2。\n前提: 割当のWIを別の会話がリース中でないこと、Git共通ディレクトリの一致、担当と外部プロセスの終了、未commit・未追跡の変更が無いこと。中断前に、そのレーンで書き込む担当を止め、計画・再開位置とbranchのHEADを記録しておく。\n復元・後始末: 再開は`atk lane create --integration-worktree <同じ統合先> --lane <同じ割当識別子> --selection-file <同じ選定YAML>`で、上限内の空き番号へ作業ツリーを作り直す（branchのHEADが中断時から変わっていれば拒否する）。途中で失敗した登録は到達点を保持し、同じlane recoverで続ける。",
         "epilog": "実行例:\n\n  atk lane recover --lane lane-01",
     },
     "atk lane report": {

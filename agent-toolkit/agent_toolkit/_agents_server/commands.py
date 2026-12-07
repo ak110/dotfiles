@@ -88,6 +88,10 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         action="store_true",
         help="text表示でツール呼び出し・ツール結果・思考を含む全イベントを全文で表示する。省略時は会話の流れを要約する。",
     )
+    from agent_toolkit._atk import agents_exit_session as _agents_exit_session
+
+    exit_session = _help.add_command(sub, "exit-session", **_help.HELP["atk agents exit-session"])
+    _agents_exit_session.build_parser(exit_session)
 
 
 def _dump(payload: Any, environment: Mapping[str, str]) -> str:
@@ -102,6 +106,10 @@ def _dump(payload: Any, environment: Mapping[str, str]) -> str:
 
 
 def dispatch(args: argparse.Namespace, *, environment: Mapping[str, str] | None = None) -> int:
+    if args.agents_subcommand == "exit-session":
+        from agent_toolkit._atk import agents_exit_session as _agents_exit_session
+
+        return _agents_exit_session.dispatch(args)
     if args.agents_subcommand == "wait":
         return agents_wait.wait_for_result(environment=environment, root_session_id=args.root_session_id)
     if args.agents_subcommand == "notify":

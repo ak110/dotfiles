@@ -411,7 +411,7 @@ def test_unreadable_lane_registration_makes_lanes_unknown(tmp_path: pathlib.Path
         (
             [
                 {"id": "audit-1", "audit": "なし", "quiet": True, "queued_at": 0.0},
-                {"id": "urgent-3", "urgent": "x.md", "queued_at": 100.0},
+                {"id": "msg-3", "text": "x", "queued_at": 100.0},
             ],
             4700,
         ),

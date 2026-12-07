@@ -385,10 +385,6 @@ def _cmd_edit(
                     _uwi_body.require_question_grounds(
                         question, source=metadata.get("source"), question_type=metadata.get("question_type"), metadata=metadata
                     )
-                if entry_type == WI_TYPE_UWI and _uwi_body.is_report_entry(
-                    body, question_type=metadata.get("question_type"), metadata=metadata
-                ):
-                    _add_validation.validate_retrospective_report(private_notes, body, metadata)
             _add_validation.warn_cause_analysis_format(
                 edited, original=original, entry_type=entry_type if isinstance(entry_type, str) else WI_TYPE_AWI
             )
@@ -411,8 +407,6 @@ def _cmd_edit(
         except WebInputError as error:
             _outcome.report_failure(f"編集を拒否した: {error.reason}", next_action=error.next_action)
             sys.exit(1)
-        if not is_uwi:
-            _add_validation.warn_prevention_coverage(edited, original=original)
         _add.report_dry_run_result("編集前の検証", path.name)
         if not is_uwi:
             _add.print_deferral_candidates([message], [str(pathlib.Path(args.body_file).expanduser().resolve())])
@@ -448,8 +442,6 @@ def _cmd_edit(
         sys.exit(1)
     if tmp_path is not None:
         tmp_path.unlink(missing_ok=True)
-    if not is_uwi:
-        _add_validation.warn_prevention_coverage(finalized_content["content"], original=original)
     _outcome.report_success(f"編集を反映した: {path.name}")
     details = _add.read_saved_entry_details(
         path,

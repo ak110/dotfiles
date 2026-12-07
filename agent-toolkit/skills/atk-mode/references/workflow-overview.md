@@ -15,7 +15,7 @@
 | 定期実行型 | ユーザーがcronなどに`atk run-skill`を登録する | 作業項目のキューを経由せずにスキル1件を自律モードで実行する。作業結果は事後承認型の報告用UWIで、ユーザーの判断を要する対応は事前承認型UWIで届ける |
 
 主な`atk wi process-loop`の操作は、スーパーバイザーを前景で起動する`run`（2つ目の起動は終了0）、稼働を照会する`status`、オーケストレーターへ伝える`tell`、停止する`stop`である。
-新規AWIは次の観測で選定に入り、`priority: urgent`の新着は選定を即時に起こす。
+新規AWIは次の観測で選定に入る。
 `atk wi list --configured-repos`は`process_loop`が有効な対象の照会手段である。
 
 `atk config repos`の登録項目は編集可否、ローカルパス、process-loopの対象、検証OSである。

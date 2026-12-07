@@ -170,7 +170,8 @@ def test_bulk_transition_skips_entries_changed_after_confirmation(
         (["--all"], "--allの対象リポジトリを確定できません。"),
         (["--yes", "fb-001.md"], "--yesは--allとともに指定してください。"),
         (["--skip-pull", "fb-001.md"], "--skip-pullは--allとともに指定してください。"),
-        (["--status=all", "fb-001.md"], "--type・--status・--answered・--sourceは--allとともに指定してください。"),
+        (["--status=all", "fb-001.md"], "個別指定の--stateは processing, adopted, rejected のいずれかで指定してください: all"),
+        (["--type=awi", "fb-001.md"], "--type・--status・--answered・--sourceは--allとともに指定してください。"),
         ([], "対象のFILENAME、または--allを指定してください。"),
     ],
 )

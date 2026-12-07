@@ -54,12 +54,7 @@ class CandidateInputs:
             )
             for name, group in grouped.items()
         }
-        self.priority_basis = {
-            name: _read_field(group, name, ("priority", "priority_reason")) for name, group in grouped.items()
-        }
-        self.priority_order = {
-            name: _read_field(group, name, ("type", "state", "priority", "ready")) for name, group in grouped.items()
-        }
+        self.priority_order = {name: _read_field(group, name, ("type", "state", "ready")) for name, group in grouped.items()}
         self.output_rows = {name: group[0] for name, group in grouped.items() if len(group) == 1}
 
     def order_facts(self, selected: Collection[str]) -> Reading[dict[str, dict[str, typing.Any]]]:

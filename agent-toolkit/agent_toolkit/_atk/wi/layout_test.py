@@ -5,7 +5,7 @@ import subprocess
 import pytest
 
 from agent_toolkit._atk.serve.wi_operations import Operations
-from agent_toolkit._atk.wi import add, entries, frontmatter, layout, mutations, sync
+from agent_toolkit._atk.wi import add, entries, layout, mutations, sync
 from agent_toolkit._testing import git_repository
 
 
@@ -14,7 +14,7 @@ from agent_toolkit._testing import git_repository
     2.5,
     reason=("実Gitの状態・履歴を使う結合境界。修正前Linux4並列全件計測の所有CPU最大1.468秒。"),
 )
-def test_fixed_path_survives_state_and_importance_changes(tmp_path: pathlib.Path) -> None:
+def test_fixed_path_survives_state_changes(tmp_path: pathlib.Path) -> None:
     notes = git_repository.init_repository(tmp_path / "notes", commit_message="初期状態")
     now = datetime.datetime(2026, 10, 20, 12, tzinfo=datetime.UTC)
     names = add.add_entries(notes, messages=["# 実装する要求\n"], target_repo="github.com/example/repo", source=None, now=now)
@@ -22,26 +22,12 @@ def test_fixed_path_survives_state_and_importance_changes(tmp_path: pathlib.Path
     path = entries.entry_path(notes, filename)
     assert path == notes / "2026" / "10" / filename
     operations = Operations(notes)
-    assert operations.important(filename, True)
-    assert operations.detail("inbox", filename)["important"] is True
     for action, state in (("start-processing", "processing"), ("hold", "hold"), ("unhold", "inbox"), ("adopt", "adopted")):
         mutations.transition_entries(notes, action=action, filenames=names, now=now)
         assert path.is_file()
         assert entries.entry_state_of(path) == state
         assert operations.detail("inbox", filename)["state"] == state
         assert not any((notes / old_state).exists() for old_state in ("inbox", "processing", "hold", "adopted", "rejected"))
-    assert [
-        record[0]
-        for record in entries.select_entries(
-            notes, status="all", target_repo=None, entry_type="all", answered="all", source=None, important="yes"
-        )
-    ] == [path]
-    assert operations.important(filename, False)
-    parsed = frontmatter.parse_frontmatter(path.read_text(encoding="utf-8"))
-    assert parsed is not None and "important" not in parsed[0]
-    assert not entries.select_entries(
-        notes, status="all", target_repo=None, entry_type="all", answered="all", source=None, important="yes"
-    )
 
 
 @pytest.mark.usefixtures("leaf_git_commands")

@@ -2,8 +2,6 @@
 
 WIの固定パスは`private-notes/yyyy/MM/<filename>`、種別と保存状態はfrontmatterの`type`と`state`で表す。
 状態を遷移してもパス、内部キー、画面のURLは変わらない。
-重要フラグ`important: true`は省略がfalseで、フィルターは`all`、`yes`、`no`である。
-`atk wi set-priority --reason`は`priority: urgent`と本文の「優先の根拠」を設定する。
 
 ## 状態と一覧集合
 
@@ -30,7 +28,5 @@ WIの固定パスは`private-notes/yyyy/MM/<filename>`、種別と保存状態�
 
 ## 対象と一覧の仕様
 
-重要度のフィルターは一覧、検索、全件表示、Webの一覧にある。
-重要フラグは選定、着手順、状態遷移を変えない。
 `atk config get private_notes`が返すのはAWI、UWI、処理対象WI一覧を保管するリポジトリで、各WIの`target_repo`ではない。
 `atk wi commit`は年月ごとの固定ディレクトリのWIと処理対象WI一覧を含む未コミット差分を確定する。

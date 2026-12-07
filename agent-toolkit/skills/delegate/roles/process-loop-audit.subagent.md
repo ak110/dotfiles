@@ -43,7 +43,7 @@ process-loopのスーパーバイザーは1時間ごとに独立した会話で�
 | 伝言と担当の返却 | `inbox/sent/`（ユーザーの伝言）、`events/`（担当のturn終了の本文）、`handoffs/`（交代の引き継ぎ） |
 | 定期の仕事の実施 | `periodic.json`（仕事ごとの前回の実施時刻） |
 | レーン | `atk wi process-loop snapshot`（スーパーバイザーが持つレーンと直近3時間に統合したレーンごとのWI件数、段階の時刻と所要、統合準備から統合までの待ち、統合許可・統合時検証の失敗・実行レビューの回数）、`atk lane delete --list`（全sessionの登録と前回の回収結果を読むだけで、削除しない）と、各登録の`reports/`。`lane delete --list`は全文を読まず、表の後の式で登録ごとに抜き出す |
-| WI | 件数は`atk wi list --count`に`--state`・`--type`・`--merge-branch`を付けて数え、個々の項目は条件を付けた`atk wi list --summary-only`で読む。`has_merge_branch`・`priority`が要る時だけ条件を付けた`atk wi list --jsonl`を読む。`atk wi grep --state all` |
+| WI | 件数は`atk wi list --count`に`--state`・`--type`・`--merge-branch`を付けて数え、個々の項目は条件を付けた`atk wi list --summary-only`で読む。`has_merge_branch`が要る時だけ条件を付けた`atk wi list --jsonl`を読む。`atk wi grep --state all` |
 | ユーザーの環境への反映 | `atk serve versions`、`update-dotfiles logs`、状態ディレクトリの`sync-report.json`・`update-failures.json`、dotfilesの`git log origin/develop`とCIの結果（`gh run list --branch develop`） |
 | 担当の会話 | `atk agents list --include-terminated`で一覧し、必要な会話だけ`atk agents logs`で読む |
 

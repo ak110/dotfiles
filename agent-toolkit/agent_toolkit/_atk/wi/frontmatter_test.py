@@ -184,14 +184,14 @@ metadata:
         assert frontmatter.parse_frontmatter(frontmatter.serialize_frontmatter(data, body)) == (data, body)
 
 
-def test_parse_frontmatter_keeps_bool_type_only_for_important() -> None:
-    """型付きの値を使うキーはimportantで、他のbool様の値は文字列のまま保つ。 pyfltr: allow-comment"""
+def test_parse_frontmatter_keeps_bool_like_values_as_strings() -> None:
+    """bool様の値は文字列のまま保つ。 pyfltr: allow-comment"""
     assert frontmatter.parse_frontmatter("---\ntype: awi\nflag: true\n---\n\n本文\n") == (
         {"type": "awi", "flag": "true"},
         "\n本文\n",
     )
     assert frontmatter.parse_frontmatter("---\ntype: awi\nimportant: true\n---\n\n本文\n") == (
-        {"type": "awi", "important": True},
+        {"type": "awi", "important": "true"},
         "\n本文\n",
     )
 
@@ -225,7 +225,7 @@ def test_simple_frontmatter_lines_match_yaml_result(source: str) -> None:
     if isinstance(literal, dict):
         assert isinstance(typed, dict)
         expected = (
-            {key: typed[key] if key in {"queue_schedule", "important"} else value for key, value in literal.items()},
+            {key: typed[key] if key in {"queue_schedule"} else value for key, value in literal.items()},
             "本文",
         )
     assert frontmatter.parse_frontmatter(text) == expected

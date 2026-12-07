@@ -1,3 +1,4 @@
+import argparse
 from collections.abc import Collection, Iterable, Mapping
 
 from agent_toolkit._atk.wi import user_comment as _wi_user_comment
@@ -7,6 +8,18 @@ from agent_toolkit._atk.wi.entry_text import parse_frontmatter
 from agent_toolkit._atk.wi.frontmatter import has_merge_branch
 from agent_toolkit._git import remote as _git_remote
 
+STATE_FILTER_CHOICES = ("all", "active", "processable", *WI_STATES)
+
+
+def parse_state_filter(value: str) -> str:
+    parts = [part.strip() for part in value.split(",")]
+    if not parts or any(not part for part in parts):
+        raise argparse.ArgumentTypeError(f"状態の指定が空です: {value!r}（選択肢: {', '.join(STATE_FILTER_CHOICES)}）")
+    invalid = [part for part in parts if part not in STATE_FILTER_CHOICES]
+    if invalid:
+        raise argparse.ArgumentTypeError(f"不正な状態です: {', '.join(invalid)}（選択肢: {', '.join(STATE_FILTER_CHOICES)}）")
+    return ",".join(parts)
+
 
 def _values(value: str | Iterable[str]) -> tuple[str, ...]:
     """単一値の指定を複数値の指定へそろえる。"""
@@ -15,15 +28,16 @@ def _values(value: str | Iterable[str]) -> tuple[str, ...]:
 
 def resolve_states(statuses: str | Iterable[str]) -> tuple[str, ...]:
     selected: set[str] = set()
-    for status in _values(statuses):
-        if status == "active":
-            selected.update(WI_ACTIVE_STATES)
-        elif status == "processable":
-            selected.update(WI_PROCESSABLE_STATES)
-        elif status == "all":
-            selected.update(WI_STATES)
-        else:
-            selected.add(status)
+    for raw in _values(statuses):
+        for status in (part.strip() for part in raw.split(",") if part.strip()):
+            if status == "active":
+                selected.update(WI_ACTIVE_STATES)
+            elif status == "processable":
+                selected.update(WI_PROCESSABLE_STATES)
+            elif status == "all":
+                selected.update(WI_STATES)
+            else:
+                selected.add(status)
     return tuple(state for state in WI_STATES if state in selected)
 
 
@@ -74,21 +88,6 @@ def source_matches_any(entry_source: str | None, filter_values: str | Iterable[s
     if filter_values is None:
         return True
     return any(source_matches(entry_source, value) for value in _values(filter_values))
-
-
-def is_important(text: str) -> bool:
-    parsed = parse_frontmatter(text)
-    return parsed is not None and parsed[0].get("important") is True
-
-
-def important_matches(text: str, filter_values: str | Iterable[str]) -> bool:
-    values = set(_values(filter_values))
-    return "all" in values or important_value_matches(is_important(text), values)
-
-
-def important_value_matches(important: bool, filter_values: str | Iterable[str]) -> bool:
-    values = set(_values(filter_values))
-    return "all" in values or ("yes" if important else "no") in values
 
 
 def merge_branch(kind: str | None, metadata: Mapping[str, object]) -> str | None:

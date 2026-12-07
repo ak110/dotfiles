@@ -141,7 +141,6 @@ def test_public_merge_reads_judgments_and_mapping_from_stdin(inputs, tmp_path, c
     original = output.read_bytes()
     for record, diagnostic in (
         ({"filename": "a.md", "state": "inbox", "ready": True}, "処理可能な候補が選定にない: a.md"),
-        ({"filename": "a.md", "state": "processing", "priority": "urgent"}, "a.md: urgentに優先の根拠が無い"),
         ({"filename": "別のWI.md", "state": "processing"}, "処理可能な候補が選定にない: 別のWI.md"),
     ):
         candidates.write_text(

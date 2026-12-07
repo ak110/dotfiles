@@ -5,7 +5,7 @@ import pathlib
 import re
 from typing import Any, cast
 
-from agent_toolkit._atk.wi import listing, priority
+from agent_toolkit._atk.wi import listing
 from agent_toolkit._atk.wi.constants import WI_STATE_INBOX, WI_TYPE_AWI, WI_TYPE_UWI
 from agent_toolkit._atk.wi.frontmatter import has_merge_branch
 from agent_toolkit._common.frontmatter import parse_frontmatter
@@ -55,7 +55,7 @@ def show(
     else:
         candidates = _addition_gaps(judgment, worktree, document, names, candidate_file)
     references = _references(records)
-    candidates.sort(key=lambda row: (priority.priority_of(row) != priority.URGENT, row["filename"]))
+    candidates.sort(key=lambda row: row["filename"])
     result = {
         "target_repo": target.repo_id,
         "target_branch": target.branch,
@@ -71,7 +71,6 @@ def _row(candidate: dict[str, Any], references: dict[str, list[str]]) -> dict[st
     row: dict[str, object] = {
         "wi": name,
         "type": kind,
-        "priority": priority.priority_of(candidate),
         "deferral_records": references.get(name, []),
     }
     if kind == WI_TYPE_UWI:
@@ -110,5 +109,5 @@ def _inbox_candidates(document: dict[str, object], snapshot: listing.RepositoryS
         meta = parsed[0]
         if kind == WI_TYPE_AWI and has_merge_branch(meta):
             continue
-        candidates.append({"filename": name, "type": kind, "priority": priority.priority_of(meta)})
+        candidates.append({"filename": name, "type": kind})
     return candidates

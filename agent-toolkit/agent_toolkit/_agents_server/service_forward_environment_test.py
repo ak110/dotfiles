@@ -4,11 +4,12 @@ import json
 import os
 import pathlib
 import sys
+import types
 
 import pytest
 
 from agent_toolkit._agents_server import child_environment, service_forward, service_transport
-from agent_toolkit._common import plugin_environment, runtime_environment
+from agent_toolkit._common import plugin_environment, plugin_root_leases, runtime_environment, storage_locations
 from agent_toolkit._testing.service_stand_in import write_service_stand_in
 
 
@@ -89,3 +90,48 @@ def test_launcher_credentials_do_not_reach_another_conversations_delegate(
         delegate = {**service, **child_environment.inherited()}
     assert not {name.casefold() for name in delegate} & folded
     assert delegate.get("PATH") == conversation_b.get("PATH")
+
+
+def _missing_platformdirs(*_args: object, **_kwargs: object) -> str:
+    raise ModuleNotFoundError("No module named 'platformdirs'")
+
+
+def test_forwarder_without_platformdirs_starts_service_from_shared_plugin_root(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """platformdirsを持たない転送側が、共有plugin rootの目印を持つrootから管理サービスを起動できる。  pyfltr: allow-comment
+
+    起動の予約の状態ディレクトリは呼出元の文脈から求め、platformdirsへ落ちない（2026-12-07、
+    update-dotfilesのウォームアップが`No module named 'platformdirs'`で失敗した経路）。
+    platformdirsへ落ちるのは呼出元の文脈も保存先の指定も無いLinuxなどの分岐で、Windowsは`LOCALAPPDATA`を使うため対象にしない。
+    """
+    directory = tmp_path / "services" / "agents-server"
+    root = tmp_path / "area" / "agent-toolkit"
+    signals = tmp_path / "signals"
+    signals.mkdir()
+    (signals / "go").touch()
+    write_service_stand_in(root, signals)
+    (root.parent / plugin_root_leases.SHARED_PLUGIN_ROOT_MARKER).write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(service_transport, "namespace", lambda _caller: directory)
+    monkeypatch.setattr(service_forward, "code_identity", lambda _root, _directory: ("G1", "1.0.0"))
+    monkeypatch.setattr(service_forward.plugin_environment, "prepared_python", lambda *_args: None)
+    monkeypatch.setattr(
+        storage_locations,
+        "platformdirs",
+        types.SimpleNamespace(
+            **{name: _missing_platformdirs for name in ("user_state_dir", "user_config_dir", "user_data_dir", "user_cache_dir")}
+        ),
+    )
+    home = tmp_path / "caller-home"
+    environment = {
+        name: value
+        for name, value in os.environ.items()
+        if name not in {storage_locations.STORAGE_ROOT_ENV, "XDG_STATE_HOME", "LOCALAPPDATA"}
+    }
+    environment["HOME"] = str(home)
+    caller = runtime_environment.CallerContext(environment, tmp_path)
+
+    service_forward.ensure_service(caller, root, python=pathlib.Path(sys.executable))
+
+    assert (signals / "environment.json").is_file()
+    assert list((home / ".local" / "state" / storage_locations.APP_NAME / "plugin-root-leases").glob("*.start"))

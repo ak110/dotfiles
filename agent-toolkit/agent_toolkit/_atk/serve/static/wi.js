@@ -23,7 +23,7 @@ import {
   clearCreateTargetError, createEntry, openCreateDialog, updateCreateBranchChoices, updateCreateChoices, updateCreateFields
 } from "./wi_create.js";
 import {
-  deleteEntry, openDeleteDialog, saveAnswer, saveEntry, saveUserComment, toggleImportant, transitionDetail
+  deleteEntry, openDeleteDialog, saveAnswer, saveEntry, saveUserComment, transitionDetail
 } from "./wi_mutations.js";
 import {
   skipWaitingAnswer
@@ -218,7 +218,6 @@ function bindEvents() {
   byId('state-filter').addEventListener('change', () => { void handleFilterChange({reloadRepos: true}); });
   byId('period-filter').addEventListener('change', () => { void handleFilterChange(); });
   byId('answer-filter').addEventListener('change', () => { void handleFilterChange(); });
-  byId('important-filter').addEventListener('change', () => { void handleFilterChange(); });
   byId('target-filter').addEventListener('change', () => { void handleFilterChange(); });
   byId('target-branch-filter').addEventListener('change', () => { void handleFilterChange(); });
   byId('source-filter').addEventListener('change', () => { void handleFilterChange(); });
@@ -235,7 +234,6 @@ function bindEvents() {
   });
   byId('search-input').addEventListener('input', handleSearchInput);
   byId('edit-button').addEventListener('click', enterEdit);
-  byId('important-button').addEventListener('click', () => { void toggleImportant(); });
   byId('user-comment-button').addEventListener('click', enterUserComment);
   byId('save-entry-button').addEventListener('click', saveEntry);
   byId('save-answer-button').addEventListener('click', saveAnswer);

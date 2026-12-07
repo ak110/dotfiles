@@ -219,7 +219,7 @@ fetchHandler = async url => ({ok: true, status: 200, json: async () => url.inclu
 elements['search-input'].value = 'keyword';
 for (const [id, value] of Object.entries({
   'kind-filter': 'uwi', 'state-filter': 'adopted', 'period-filter': '8w', 'answer-filter': 'yes',
-  'important-filter': 'yes', 'target-filter': 'missing/repo', 'source-filter': 'human', 'merge-pending-filter': 'yes',
+  'target-filter': 'missing/repo', 'source-filter': 'human', 'merge-pending-filter': 'yes',
   'cooldown-filter': 'no'
 })) elements[id].value = value;
 await loadEntries();
@@ -244,7 +244,7 @@ process.stdout.write(JSON.stringify({normalUrls, searchUrls, retainedTarget, can
     )
     normal = "/atk/api/entries?view=normal&type=all&status=active&answered=all"
     search = (
-        "/atk/api/entries?type=uwi&status=adopted&answered=yes&period=8w&important=yes"
+        "/atk/api/entries?type=uwi&status=adopted&answered=yes&period=8w"
         "&merge_pending=yes&cooldown=no&target_repo=missing%2Frepo&source=human&q=keyword"
     )
     assert result == {
@@ -264,7 +264,7 @@ def test_assets_each_filter_enters_search_without_changing_other_manual_values()
         """
 bindEvents();
 const values = {'kind-filter': 'awi', 'state-filter': 'adopted', 'period-filter': '4w',
-  'answer-filter': 'yes', 'important-filter': 'no', 'target-filter': 'chosen/repo', 'source-filter': 'human',
+  'answer-filter': 'yes', 'target-filter': 'chosen/repo', 'source-filter': 'human',
   'merge-pending-filter': 'yes', 'cooldown-filter': 'yes'};
 const results = [];
 for (const id of Object.keys(values)) {
@@ -288,7 +288,6 @@ process.stdout.write(JSON.stringify({results}));
         "state-filter": "adopted",
         "period-filter": "4w",
         "answer-filter": "yes",
-        "important-filter": "no",
         "target-filter": "chosen/repo",
         "source-filter": "human",
         "merge-pending-filter": "yes",
@@ -304,7 +303,7 @@ process.stdout.write(JSON.stringify({results}));
         assert "取り込み: 取り込み待ち" in item["conditions"]
         assert "cooldown: cooldown中" in item["conditions"]
         assert item["query"] == (
-            "/atk/api/entries?type=awi&status=adopted&answered=yes&period=4w&important=no"
+            "/atk/api/entries?type=awi&status=adopted&answered=yes&period=4w"
             "&merge_pending=yes&cooldown=yes&target_repo=chosen%2Frepo&source=human&q=all&page=1"
         )
 

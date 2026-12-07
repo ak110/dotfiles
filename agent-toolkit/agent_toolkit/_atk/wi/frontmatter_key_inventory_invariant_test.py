@@ -3,7 +3,7 @@ import pathlib
 
 import pytest
 
-from agent_toolkit._atk.wi import add_drafts, branches, lease, priority
+from agent_toolkit._atk.wi import add_drafts, branches, lease
 from scripts.verification_scan_rules import scan_files
 
 _FIELD_USES = {
@@ -22,7 +22,6 @@ _FIELD_USES = {
         "listingとprocess-loopのキューの再判定",
         "保留した主体・時刻・理由を残し、主体が終わって誰も解かない保留を見つけて解除できるようにする。手入力しない",
     ),
-    "important": ("filtersの重要度選択", "優先的に閲覧したい項目を区別する"),
     "lease": ("leaseのjudgeとreconcile", "processingの所有者と期限を記録し、所有者が消えた項目を解放する。手入力しない"),
     "legacy_operation_approval": ("operation_permissionsの旧承認処理", "旧形式の承認の消費を記録する。手入力しない"),
     "merge_branch": ("merge_verification", "取り込むブランチを識別する"),
@@ -31,10 +30,6 @@ _FIELD_USES = {
     "operation_approval": ("operation_permissions", "対象操作への回答と承認状態を結び付ける。手入力しない"),
     "operation_approval_last_use": ("atk wi showで消費記録を読む", "承認を消費した実行を追跡する。手入力しない"),
     "permission_request": ("operation_permissions", "承認対象の操作を限定する。手入力しない"),
-    "priority": ("priorityとlisting", "通常順を変える緊急項目を示す"),
-    "priority_evidence": ("priority.reason_of", "旧形式の緊急化の観測根拠を読む。手入力しない"),
-    "priority_impact": ("priority.reason_of", "旧形式の緊急化の影響を読む。手入力しない"),
-    "priority_release": ("priority.reason_of", "旧形式の緊急化の解除条件を読む。手入力しない"),
     "draft_retry_fingerprint": ("add_drafts.registered_retries", "作業契約ごとに同じAWIの再投入を照合する。手入力しない"),
     "proposal_fingerprint": ("add_draftsの重複検査", "登録済み原稿との内容の一致を照合する。手入力しない"),
     "proposal_id": ("addの重複検査", "同じ提案の再投入を防ぐ識別子を指定する"),
@@ -114,7 +109,6 @@ def test_each_wi_frontmatter_key_has_a_consumer_and_a_reason_to_change_it() -> N
     keys = {
         branches.KEY,
         lease.KEY,
-        priority.PRIORITY_KEY,
         "alert_keys",
         add_drafts.PROPOSAL_ID_KEY,
         add_drafts.FINGERPRINT,

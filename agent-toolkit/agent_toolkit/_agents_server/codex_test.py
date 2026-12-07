@@ -28,7 +28,7 @@ from agent_toolkit._agents_server import (
 )
 from agent_toolkit._agents_server.service_resources import ResourceBroker
 from agent_toolkit._atk import config_settings
-from agent_toolkit._common import codex_fast_mode, process_identity, session_registry
+from agent_toolkit._common import codex_fast_mode, process_identity, session_registry, usage_settings
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import late_descendant
 from agent_toolkit._testing.agents_server_support import _complete
@@ -244,10 +244,12 @@ async def test_config_changes_apply_to_new_reply_and_restored_turns(
     monkeypatch.setattr(config_settings, "config_dir", lambda: tmp_path / "config")
     monkeypatch.delenv("AGENT_TOOLKIT_CONFIG_CODEX_FAST_MODE", raising=False)
 
+    usage_settings.record_metadata("codex", {"account": "codex-a", "contract": "pro"})
+
     def set_fast(enabled: bool) -> None:
         capsys.readouterr()
         with pytest.raises(SystemExit, match="0"):
-            atk.main(["config", "set", "codex_fast_mode", str(enabled).lower()], home=tmp_path)
+            atk.main(["config", "set", "--account", "current", "codex_fast_mode", str(enabled).lower()], home=tmp_path)
         assert not capsys.readouterr().err
 
     set_fast(initial)

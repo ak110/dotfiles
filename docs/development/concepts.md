@@ -43,7 +43,7 @@
 
 ## [計画と実行の運用](concepts-planning.md#計画と実行の運用)
 
-- 計画ファイルは人間の承認を要しない内部資料とし、計画の成果物契約は`plan-file-standards.md`へ一元化して、レビュー用タスク文書へ検証項目を足さない。
+- 計画ファイルは人間の承認を要しない内部資料とし、計画の成果物契約は`agent-toolkit/skills/write-plan/references/plan-format.md`へ一元化して、レビュー用タスク文書へ検証項目を足さない。
 
 ## [所要時間とコスト](concepts-duration.md#所要時間とコスト)
 

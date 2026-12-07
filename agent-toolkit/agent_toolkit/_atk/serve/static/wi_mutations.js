@@ -200,22 +200,6 @@ export async function saveEntry() {
   }
 }
 
-export async function toggleImportant() {
-  if (!wiState.currentEntry || wiState.detailRefreshRequired) return;
-  const key = entryKey(wiState.currentEntry);
-  const important = wiState.currentEntry.important !== true;
-  const label = important ? '重要設定' : '重要解除';
-  const payload = {filename: wiState.currentEntry.filename, important, expected_content: wiState.currentEntry.content};
-  clearDialogMessages('detail');
-  try {
-    await runDetailMutation('important', {
-      container: byId('detail-shell'), button: byId('important-button')
-    }, timing => api('/api/entries/important', {method: 'POST', body: JSON.stringify(payload), timing}), `${key}を${label}しました。`);
-  } catch (error) {
-    deliverOperationMessage(mutationFailureMessage(key, `${key}を${label}できませんでした。 ${error.message}`, error), true);
-  }
-}
-
 export async function saveAnswer({next = false} = {}) {
   if (!wiState.currentEntry || wiState.detailRefreshRequired || wiState.waitingAdvancePending || wiState.detailMutationPending) return;
   const advance = next && wiState.displayMode === 'waiting';

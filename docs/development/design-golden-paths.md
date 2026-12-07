@@ -10,6 +10,7 @@
 
 - 台帳は`scripts/golden_paths.json`である。
   経路ごとに`summary`・`entry`・`state`・`owners`（globの配列）・`tests`（pytestのnode ID）・`formal_verification`（`.claude/skills/`の形式検証スキル名）を持つ。
+  `tests`のnode IDはリポジトリのルートからの相対で、`agent-toolkit/`の外の試験も含むため、ルートをcwdにして実行する。
   複数の経路が使う中核のファイルは最上位の`shared`に置く。
 - 選定: CIの作業ブランチへのpushで動く既存の影響選択（`scripts/ci_pytest_select.py`、testscopeの記録）が、記録からの変更ファイルを台帳の持ち主のglobと照合し、当たった経路の試験を選定に加える（`scripts/golden_paths.py`）。
   importの依存では選ばれない`SKILL.md`・文書・設定の変更も、持ち主のglobに当たれば経路の試験を選ぶ。

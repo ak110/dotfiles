@@ -617,6 +617,17 @@ def share_package_caches(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv(name, value)
 
 
+@pytest.fixture(name="share_mise_storage")
+def share_mise_storage(monkeypatch: pytest.MonkeyPatch) -> None:
+    """miseの保存先と信頼登録だけを、隔離前のホストの位置へ向ける。  pyfltr: allow-comment
+
+    隔離した位置のままでは、作業領域から親をたどって見つかるホストのmiseの設定が未信頼になり、shimの起動が止まる。
+    ホームと設定ディレクトリは隔離したまま保ち、設定した環境変数はテストが起動する子プロセスへも継承される。
+    """
+    for name, value in storage_locations.mise_directories(build_host_environ()).items():
+        monkeypatch.setenv(name, value)
+
+
 @contextlib.contextmanager
 def import_time_home(home: pathlib.Path) -> Generator[None]:
     """区間の間だけホームと設定ディレクトリの環境変数を`home`配下へ向け、区間の終了時に戻す。

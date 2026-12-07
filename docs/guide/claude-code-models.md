@@ -71,9 +71,9 @@ atk config set chores_model opencode:local/Qwen/Qwen3.8-27B@thinking,claude:sonn
 
 `atk config show`は通信をせず、現在値を一覧する。
 設定ファイルにある知らないキー（廃止したキーを含む）は、読み込み時に無視する。
-端末で `codex_fast_mode` が `auto` の場合、`atk config show` はこのホストでの最後の委譲起動時の速度、時刻、理由、判定の出所を標準エラーに表示する。
+このホストのCodexのアカウントの `codex_fast_mode` が `auto` の場合、`atk config show` はこのホストでの最後の委譲起動時の速度、時刻、理由、判定の出所を標準エラーに表示する。
 記録がなければその旨を表示する。
-`atk serve` の設定画面は `codex_fast_mode` の設定値だけを表示する。
+`atk serve` の利用枠画面は、Codexのアカウントの設定の `codex_fast_mode` の行に、最後の委譲起動時の速度と判定の出所を表示する。
 自動判定の再試行と直前の結果の再利用は[Codex fast modeの設計](../development/design-agents-server-start.md#codexの起動速度)を参照。
 `AGENT_TOOLKIT_CONFIG_<キー名の大文字>`の環境変数を設定すると保存値より優先する。
 保存済みのモデル候補は初期値を変えても書き換えない。
@@ -161,26 +161,33 @@ READMEや利用ガイドなどで日本語の節を追加するか、節単位�
 
 | キー | 内容 |
 | --- | --- |
-| `codex_fast_mode` | 初期値は`auto`。対象契約のサブスクリプション接続で、追加料金なしの提供期間中だけfast modeを使う。`true`は常に有効、`false`は常に無効 |
-| `claude_worker_quota_guard` | 初期値は`true`（端末ごとの設定）。Claudeの週次枠の見込み使用率が閾値（100から`claude_worker_quota_margin_percent`を引いた値。初期値では90%）を超えた時、または上限に達した時に、Claudeのサブスクリプション委譲の新規起動を止めるか。5時間枠では止めない。`false`にするとペース保護を無効化する |
-| `claude_worker_quota_margin_percent` | 初期値は`10`（端末ごとの設定）。週次枠のペース保護の余裕幅（%）。0以上100未満の数値で、`20`なら週の始めは見込み使用率が80%を超えた時に止める。リセットまでに枠を使い切れるよう、余裕幅は週の経過に合わせて直線で減らし、週の90%が過ぎると0（閾値100%）にする。週の半ばでは約44%を残す |
-| `codex_worker_quota_guard` | 初期値は`true`（端末ごとの設定）。Codexの週次枠の使用率が取り置きの閾値に達した時に、Codexのサブスクリプション委譲の新規起動と既存の会話の新しいturnを止めるか。`false`にすると取り置きを無効化する |
-| `codex_worker_quota_margin_percent` | 初期値は空欄（端末ごとの設定）。取り置きの閾値を100から差し引く幅（%）。空欄ならプランごとの値（promaxで95%、Pro 200で87.5%、Pro 100で75%、それ以外は50%）を使い、`10`なら週の始めは使用率が90%に達した時に止める。どちらの幅も`claude_worker_quota_margin_percent`と同じく週の経過に合わせて減らす |
-| `claude_usage_limit_wait`・`codex_usage_limit_wait` | 利用上限に達した時に解除を待つ範囲。`five-hour`（初期値）は5時間枠だけ、`always`は週次枠なども待ち、`never`は待たずに次の候補へ進む |
+| `codex_fast_mode` | 初期値は`auto`（アカウントごとの設定）。対象契約のサブスクリプション接続で、追加料金なしの提供期間中だけfast modeを使う。`true`は常に有効、`false`は常に無効 |
+| `claude_worker_quota_guard` | 初期値は`true`（アカウントごとの設定）。Claudeの週次枠の見込み使用率が閾値（100から`claude_worker_quota_margin_percent`を引いた値。初期値では90%）を超えた時、または上限に達した時に、Claudeのサブスクリプション委譲の新規起動を止めるか。5時間枠では止めない。`false`にするとペース保護を無効化する |
+| `claude_worker_quota_margin_percent` | 初期値は`10`（アカウントごとの設定）。週次枠のペース保護の余裕幅（%）。0以上100未満の数値で、`20`なら週の始めは見込み使用率が80%を超えた時に止める。リセットまでに枠を使い切れるよう、余裕幅は週の経過に合わせて直線で減らし、週の90%が過ぎると0（閾値100%）にする。週の半ばでは約44%を残す |
+| `codex_worker_quota_guard` | 初期値は`true`（アカウントごとの設定）。Codexの週次枠の使用率が取り置きの閾値に達した時に、Codexのサブスクリプション委譲の新規起動と既存の会話の新しいturnを止めるか。`false`にすると取り置きを無効化する |
+| `codex_worker_quota_margin_percent` | 初期値は空欄（アカウントごとの設定）。取り置きの閾値を100から差し引く幅（%）。空欄ならプランごとの値（promaxで95%、Pro 200で87.5%、Pro 100で75%、それ以外は50%）を使い、`10`なら週の始めは使用率が90%に達した時に止める。どちらの幅も`claude_worker_quota_margin_percent`と同じく週の経過に合わせて減らす |
+| `claude_usage_limit_wait`・`codex_usage_limit_wait` | 利用上限に達した時に解除を待つ範囲（アカウントごとの設定）。`five-hour`（初期値）は5時間枠だけ、`always`は週次枠なども待ち、`never`は待たずに次の候補へ進む |
 | `claude_payg_weekly_budget_usd`・`codex_payg_weekly_budget_usd` | 製品ごとの従量課金API（`payg`）の週次上限（USD）。初期値は`0`（従量課金を使わない）。正の数値または`unlimited`を指定し、その製品の使用額だけと比べる |
 | `account_settings` | 利用枠の設定をアカウントごとに持つ表（共有設定）。直接は書かず、`atk config set --account`か利用枠画面の「アカウントの設定」で変える |
 | `claude_code_mode` | 初期値は`true`。対話Claude CodeでCode Modeを有効にするか。仕事環境で無効にする場合は`false`を設定する |
 
-次の設定は、アカウントごとに値を持てる。
+次の設定は、アカウントごとの値だけを持ち、端末の値として保存しない。
 Claudeのアカウントは`claude_worker_quota_guard`・`claude_worker_quota_margin_percent`・`claude_usage_limit_wait`である。
 Codexのアカウントは`codex_worker_quota_guard`・`codex_worker_quota_margin_percent`・`codex_usage_limit_wait`・`codex_fast_mode`である。
-`atk config set --account current <キー> <値>`で、このホストで直近に観測したアカウントの値を共有設定へ書く。
-`--account <claude|codex>:<識別子>`でも指定でき、`--clear`でそのアカウントの値を消して従来の値へ戻す。
-`atk config get --account current <キー>`で、そのアカウントの実効値を確かめる。
-`atk serve`の利用枠画面では、アカウントごとの節の「アカウントの設定」で、設定画面と同じく設定ごとに名前と現在の値を1行で表示する。
-行を開くと値の出所（アカウント別の値・この端末の保存値・共有設定の値・既定値）と入力欄が出て、保存と、アカウント別の値の消去ができる。
-アカウントの値が無い時は、従来のキーの値を使う。
+`atk serve`の利用枠画面では、アカウントごとの節の「アカウントの設定」で、設定画面と同じく設定ごとにキーと現在の値を1行で表示する。
+行を開くと値の出所（アカウント別の値・既定値）と入力欄が出て、保存と、アカウント別の値の消去ができる。
+設定画面にはこれらの行を出さない。
+`atk config set --account current <キー> <値>`でも、このホストで直近に観測したアカウントの値を共有設定へ書ける。
+`--account <claude|codex>:<識別子>`でも指定でき、`--clear`でそのアカウントの値を消して既定値へ戻す。
+`--account`を付けない`atk config set <キー> <値>`は、端末の値として保存できないため拒否する。
+`atk config get`と`atk config show`は、このホストで直近に観測したアカウントの実効値を示す。
+アカウントの値が無い時と、アカウントを識別できない時は既定値を使う。
 環境変数と一時指定は、アカウントの値より優先する。
+
+以前に端末の保存値（`config.json`）や共有設定（`atk-config.json`）へ保存したこれらのキーの値は、値の解決に使わない。
+利用枠を観測してアカウントを識別した時に、その値をアカウントの行へ移す（行に値があれば行の値を保つ）。
+共有設定の値は、表にある同じ製品の全てのアカウントの行と、このホストのアカウントの行へ移してから共有設定から消す。
+アカウントを識別できず移せない端末の値は、利用枠画面に移していない値として表示する。
 
 週次枠の保護は、窓の開始からの平均の消費の速さで判定する。
 `atk config usage` の「週次のペース保護」で、閾値・見込み・抑止の状態を確認できる。
@@ -199,7 +206,7 @@ Codexのアカウントは`codex_worker_quota_guard`・`codex_worker_quota_margi
 
 以前に保存した候補列はそのまま使う。
 
-同じprivate-notesを同期する環境では、工程別モデル、`codex_fast_mode`、リセット設定を共有する。
+同じprivate-notesを同期する環境では、工程別モデル、アカウントごとの設定、リセット設定を共有する。
 リセット設定は一時指定・環境変数ではなく保存した値を使う。
 ファイルの場所と共有設定から解決したキーは`atk config show`の標準エラーで確認できる。
 リセット設定以外を特定のホストだけ変える場合は、`atk config temporary`か`AGENT_TOOLKIT_CONFIG_<KEY>`を使う。

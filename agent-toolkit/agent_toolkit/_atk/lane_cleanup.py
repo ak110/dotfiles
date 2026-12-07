@@ -112,12 +112,13 @@ def cleanup(
                     raise ValueError("登録のファイル名と割当識別子が異なる")
                 repo = _lane_records.cleanup_repository(record)
                 state = _lane_records.resource_state(record, lookup=repo)
-                if _lane_records.recovered(record) and not state.absent:
-                    result["recovered"].append({"record_path": str(path), **record["recovery"]})
-                    continue
                 data = lane_worktree_cleanup.eligibility(
                     record, repo, state, record_path=path, wait_release=wait_release, callers=callers, discard=discard
                 )
+                # 中断した割当は保持の理由がある間だけ再開を待ち、無くなれば回収する。  # pyfltr: allow-comment
+                if _lane_records.recovered(record) and not state.absent and data.reason:
+                    result["recovered"].append({"record_path": str(path), **record["recovery"]})
+                    continue
                 if reason := data.reason:
                     result["retained"].append({"record_path": str(path), "lane": record["lane"], "reason": reason})
                     continue

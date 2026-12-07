@@ -43,14 +43,16 @@ def set_entry_dependencies(
     private_notes: pathlib.Path,
     *,
     filename: str,
-    depends_on: tuple[str, ...],
+    depends_on: tuple[str, ...] = (),
+    add_depends_on: tuple[str, ...] = (),
+    remove_depends_on: tuple[str, ...] = (),
     target_repo: str | None = None,
     lock_timeout: float | None = None,
 ) -> dict[str, object | None]:
     inbox_dir = private_notes / WI_STATE_INBOX
     processing_dir = private_notes / WI_STATE_PROCESSING
     hold_dir = private_notes / WI_STATE_HOLD
-    _wi_filenames.validate_filenames_only([filename, *depends_on], inbox_dir)
+    _wi_filenames.validate_filenames_only([filename, *depends_on, *add_depends_on, *remove_depends_on], inbox_dir)
     normalized_target_repo = resolve_repo_id(target_repo) if target_repo is not None else None
 
     with _wi_sync.repo_lock(private_notes, timeout=lock_timeout):
@@ -85,9 +87,16 @@ def set_entry_dependencies(
                 ),
             )
 
-        canonical_dependencies = tuple(
-            dict.fromkeys(_wi_filenames.validate_filename(value, inbox_dir).name for value in depends_on)
-        )
+        if add_depends_on or remove_depends_on:
+            existing = [_wi_filenames.validate_filename(value, inbox_dir).name for value in _entry_dependencies(path, data)]
+            to_remove = {_wi_filenames.validate_filename(value, inbox_dir).name for value in remove_depends_on}
+            merged = [value for value in existing if value not in to_remove]
+            merged.extend(_wi_filenames.validate_filename(value, inbox_dir).name for value in add_depends_on)
+            canonical_dependencies = tuple(dict.fromkeys(merged))
+        else:
+            canonical_dependencies = tuple(
+                dict.fromkeys(_wi_filenames.validate_filename(value, inbox_dir).name for value in depends_on)
+            )
         if path.name in canonical_dependencies:
             raise WebInputError(
                 f"自分自身を依存先へ指定できません: {path.name}",
@@ -186,6 +195,14 @@ def _dependency_cycle(
 
 
 def cmd_set_dependencies(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
+    add_deps = tuple(getattr(args, "add_depends_on", None) or ())
+    remove_deps = tuple(getattr(args, "remove_depends_on", None) or ())
+    if args.depends_on is not None and (add_deps or remove_deps):
+        _outcome.report_failure(
+            "依存更新を拒否した: --depends-on（全置換）と--add・--removeは併用できません",
+            next_action="全置換なら--depends-onのみ、差分更新なら--add・--removeのみを指定して再実行する",
+        )
+        sys.exit(2)
     target_repo = args.target_repo
     if target_repo is None:
         target_repo, _local_worktree = _add.resolve_add_target(None)
@@ -194,6 +211,8 @@ def cmd_set_dependencies(args: argparse.Namespace, private_notes: pathlib.Path) 
             private_notes,
             filename=args.filename,
             depends_on=tuple(args.depends_on or ()),
+            add_depends_on=add_deps,
+            remove_depends_on=remove_deps,
             target_repo=target_repo,
         )
     except WebInputError as error:

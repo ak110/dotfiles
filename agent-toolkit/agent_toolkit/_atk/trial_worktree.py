@@ -227,17 +227,25 @@ def _uncertain_reference(
 
 
 def _descends_from(pid: int, owner: process_identity.ProcessIdentity) -> bool | None:
-    """親を辿りきれない時は、子孫でないと言い切れないためNoneを返す。  pyfltr: allow-comment"""
+    """所有者に届けば子孫とする。届く前に親を辿りきれない時は、子孫でないと言い切れないためNoneを返す。  pyfltr: allow-comment
+
+    Windowsでは所有者より上の親で権限の拒否やPIDの再利用が起きるため、所有者に届いた後の親は辿らない。
+    """
+    seen: set[int] = set()
     try:
         process = psutil.Process(pid)
-        chain = [process, *process_identity.parents(process)]
-        top = chain[-1]
-        parent = top.ppid()
-        if parent > 0 and parent != top.pid and psutil.pid_exists(parent):
-            return None
+        while process.pid not in seen:
+            if owner.matches(process):
+                return True
+            seen.add(process.pid)
+            ancestor = process_identity.parent(process)
+            if ancestor is None:
+                parent = process.ppid()
+                return None if parent > 0 and parent != process.pid and psutil.pid_exists(parent) else False
+            process = ancestor
     except psutil.Error, OSError, ValueError:
         return None
-    return any(owner.matches(item) for item in chain)
+    return None
 
 
 def _recovering_owner(record: registry.Record) -> process_identity.ProcessIdentity | None:

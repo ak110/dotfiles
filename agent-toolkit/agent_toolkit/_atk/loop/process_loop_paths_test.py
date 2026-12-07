@@ -57,9 +57,6 @@ class _Agents:
         supervisor = json.loads((runner.root() / "state.json").read_text(encoding="utf-8"))["supervisor_id"]
         return [{"recipient": supervisor, **entry} for entry in self.entries]
 
-    def urgent(self) -> Iterable[str] | None:
-        return []
-
     def read_service_load(self) -> service_load.Snapshot | None:
         return None
 

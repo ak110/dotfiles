@@ -90,9 +90,6 @@ class Operations(Protocol):
     def info(self, session_id: str) -> SessionInfo: ...
     def send(self, session_id: str, text: str) -> str | None: ...
     def journal(self) -> Iterable[Mapping[str, Any]]: ...
-    def urgent(self) -> Iterable[str] | None:
-        """着手前（inbox・processing）で`priority: urgent`のWIのファイル名。読めなければNone。  pyfltr: allow-comment"""
-
     def notify(self, title: str) -> None: ...
     def read_service_load(self) -> service_load.Snapshot | None: ...
     def registered_lanes(self) -> set[str] | None:
@@ -129,7 +126,7 @@ LAUNCH_TIMEOUT_SECONDS = 600
 DELIVERY_DEADLINE_SECONDS = 600
 """届けるべき項目の最古がこの時間を超えたら、オーケストレーターのモデルのturnの途中でも送る。  pyfltr: allow-comment
 
-ユーザーの伝言と急ぎのWIを待たせる上限で、監査の間隔（1時間）より十分短くする。
+ユーザーの伝言を待たせる上限で、監査の間隔（1時間）より十分短くする。
 turnの途中への割り込み（1通にまとめる利点を捨てる）は、この上限を超えた時に限る。
 監査役は同じ値を超えた滞留を起こしの途絶と判定する（`process-loop-audit`の役割文書）。
 """
@@ -194,8 +191,6 @@ class State:
     スーパーバイザーの会話ID（`supervisor_id`）の配下の状態はこの領域の管理サービスが持つ。
     コードの位置（作業ツリー、公開中の配布物）が変わっても領域を変えないよう、最初に記録した値を使い続ける（`runner.py`）。
     """
-    urgent_seen: list[str] = dataclasses.field(default_factory=list)
-    urgent_seq: int = 0
     distribution_seen: str | None = None
     """採用済みと異なる配布物の値のうち最後に見たもの。Noneは不一致が無い。  pyfltr: allow-comment"""
     distribution_first_at: float | None = None
