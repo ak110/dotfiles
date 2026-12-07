@@ -125,7 +125,8 @@ process-loopは、ユーザーが望んだ要件を実装し、数時間後に�
 担当の返却や自分の観測で見つけた不良・改善と、処理を妨げる支障の重なり（横断分析）は、`agent-toolkit:process-wi/SKILL.md`「処理中の取り込みと追加」の不良の振り分けに従い、検収まで追跡する。
 
 改善点の採否と処置はオーケストレーターが決める（ユーザーへ問うのは本書「制約」の個別UWIに限る）。
-改善点の受付（`atk run-script improvement-intake`。使い方は`agent-toolkit:report-to-user/SKILL.md`「作業中の改善点の報告」）にまだ無い改善点（担当の返却の`気付いた改善点:`の行など）は、WI投入担当へ渡す前を含め、原文を受付へ`capture`し、`decide`で処置（渡した担当、AWIのファイル名、見送り）と根拠を残す。
+改善点の受付は`atk run-script improvement-intake`で、使い方は`agent-toolkit:report-to-user/SKILL.md`「作業中の改善点の報告」にある。
+受付にまだ無い改善点（担当の返却の`気付いた改善点:`の行など）は、WI投入担当へ渡す前を含め、原文を受付へ`capture`し、`decide`で処置（渡した担当、AWIのファイル名、見送り）と根拠を残す。
 turnの出力には改善点の一覧と処置を書かない。
 見送る時は同節の手順1の最小の調査（原因と影響）を済ませ、根拠を`decide --status discarded --reason`に残す。
 判断を後へ送るのは`agent-toolkit:atk-mode`「ユーザーの方針」の先送り条件に当たる時だけとし、再開条件付きのAWIにする。

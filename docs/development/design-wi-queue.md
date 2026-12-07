@@ -55,7 +55,7 @@ GitHubは続くpushを反映前の値で照合し、`cannot lock ref 'refs/heads
 `]`と参照名の間の空白は1つとは限らない。
 Gitは拒否行の状態の列（`! [remote rejected]`）を、省略したOIDの桁数から決まる幅まで空白で埋めるため、省略したOIDが長いリポジトリでは`]`の後に複数の空白が入る。
 例えば省略したOIDが9桁のprivate-notesでは`! [remote rejected]     master -> master (<理由>)`のように空白が5つになる。
-2026年12月8日に、private-notes（省略したOIDが9桁）への`atk wi adopt`のpushが`! [remote rejected]     master -> master (cannot lock ref ...)`で拒否された（WI `20261208-051836-004.md`）。
+2026年12月8日、private-notes（省略したOIDが9桁）への`atk wi adopt`のpushが`! [remote rejected]     master -> master (cannot lock ref ...)`で拒否された（WI `20261208-051836-004`）。
 拒否行の照合が空白1つだけを受けていたため一時的な拒否と判定されず、上流が進まず手元のHEADも含まない状態で待たずに失敗した。
 `cannot lock ref` の理由は末尾にOIDを含むため、末尾一致では判定できない。
 対象の理由は次のとおりである。
