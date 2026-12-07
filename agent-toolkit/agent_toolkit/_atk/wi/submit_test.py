@@ -154,7 +154,7 @@ def test_parent_exit_resend_ticket_and_synced_finish(
     sync_ready = tmp_path / "sync-ready"
     sync_release = tmp_path / "sync-release"
     if remote:
-        # pyfltr: allow-comment 完了の実行は監督が同期しないため、再開AWIを同期する未完了の実行で同期の子を確かめる。
+        # pyfltr: allow-comment 完了の実行はスーパーバイザーが同期しないため、未完了の実行で再開AWIを同期する子を確かめる。
         monkeypatch.setenv("SUBMIT_TEST_PRIMARY_STATUS", "incomplete")
         isolation.allow_owned_background_sync(monkeypatch, tmp_path)
         git_repository.commit_all(notes, "同期の起点")

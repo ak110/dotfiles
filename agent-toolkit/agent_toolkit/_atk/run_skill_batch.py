@@ -496,7 +496,7 @@ def _weekly_failed(definition: weekly_work.WeeklyWork, record: dict[str, Any], s
                     f"（{_plugin_repository().rsplit('/', 1)[-1]}）の結果について、"
                     "この対応で問題ありませんか？問題があれば、回答欄に是正内容を書いてください。\n\n"
                     f"これは、週次の予定で`atk run-skill`が起動した{definition.title}が続けて失敗したことを、"
-                    "起票元のagent-toolkitが知らせる報告である。\n\n"
+                    "起票元のagent-toolkitからの報告である。\n\n"
                     f"最後の失敗は段階 `{stage}`、終了{code}である。"
                     "提案はまだ届いておらず、次の判定で同じ回を再実行する。この報告は同じ回で1回だけ届く。"
                     "起票元のagent-toolkitの状態ディレクトリにあるrun-skillのログで原因を確かめる。"
