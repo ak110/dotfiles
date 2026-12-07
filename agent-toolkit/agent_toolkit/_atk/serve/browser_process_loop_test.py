@@ -433,8 +433,8 @@ async def test_lane_counts_separate_integration_lanes_and_stack_on_narrow_screen
     monkeypatch.setattr(process_loop_status, "_merge_names", lambda _ops: merge_names)
     monkeypatch.setattr(process_loop_status, "_usage", lambda _now: {"Claude": False, "Codex": False})
     monkeypatch.setattr(process_loop_status, "_alternatives", lambda _usage, _now: {})
-    monkeypatch.setattr(judgment, "lanes", lambda _owner: frozenset(lanes))
-    monkeypatch.setattr(judgment, "lane_wis", lambda _owner: lanes)
+    monkeypatch.setattr(judgment, "lanes", lambda: frozenset(lanes))
+    monkeypatch.setattr(judgment, "lane_wis", lambda: lanes)
     expect = playwright.async_api.expect
     async with _serve(_app(tmp_path), browser) as (_context, page, port):
         await page.goto(f"http://127.0.0.1:{port}/process-loop")
