@@ -38,10 +38,12 @@ function laneDetail(data) {
 function displayStatus(data) {
   // 開いてすぐ、レーンが動いているかと自分の対応が要るかを読めるよう、この2行を先頭に置く。  // pyfltr: allow-comment
   // 要打ち手は要因が並ぶと数行になるため、短いレーンの行を先にして狭い画面でも両方の見出しを欄内に収める。  // pyfltr: allow-comment
-  const actions = Object.entries(data.actions).flatMap(([name, active]) =>
-    active == null ? [`${name}：${UNKNOWN}`] : active ? [name] : []);
-  if (!data.judgment_known) actions.push(`オーケストレーターの判断：${UNKNOWN}`);
+  // 狭い画面でも対応の要る要因を先に読めるよう、該当する要因と判断を未確認の要因より前に置く。  // pyfltr: allow-comment
+  const entries = Object.entries(data.actions);
+  const actions = entries.filter(([, active]) => active).map(([name]) => name);
   if (data.judgment) actions.push(`${data.judgment.text}（${formatDisplayTime(data.judgment.at * 1000)}）`);
+  actions.push(...entries.filter(([, active]) => active == null).map(([name]) => `${name}：${UNKNOWN}`));
+  if (!data.judgment_known) actions.push(`オーケストレーターの判断：${UNKNOWN}`);
   const rows = [
     ["稼働中のレーン", data.lanes == null ? UNKNOWN : `${data.lanes}本` + laneDetail(data)],
     ["要打ち手", actions.join("、") || "なし"],

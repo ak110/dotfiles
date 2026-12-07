@@ -462,7 +462,9 @@ async def test_lane_counts_separate_integration_lanes_and_stack_on_narrow_screen
         now = start + 1800
         await page.set_viewport_size({"width": 320, "height": 640})
         await page.reload()
-        await expect(status).to_contain_text("Codexのサブスクリプション委譲の停止：未確認")
+        actions = status.locator("dt", has_text="要打ち手").locator("xpath=following-sibling::dd[1]")
+        await expect(actions).to_contain_text("Codexのサブスクリプション委譲の停止：未確認")
+        await expect(actions).to_have_text(re.compile(r"^オーケストレーターの停止、"), timeout=1000)
         assert await _within_status_without_scrolling(status, "稼働中のレーン"), "要打ち手が長い時にレーンの行が欄の外"
         await status.evaluate("element => { element.scrollTop = 0; }")
         box, term_box = await status.bounding_box(), await status.locator("dt", has_text="要打ち手").bounding_box()
