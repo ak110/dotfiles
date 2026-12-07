@@ -1,20 +1,19 @@
-"""要求と切り離して始めるSSH先の読み取りを持ち、サーバーの停止時にその終わりを待つ。
+"""要求と切り離して始めるSSH先の読み取りを持ち、サーバーの停止時にsshを打ち切って終わりを待つ。
 
 読み取りは別スレッドでsshを起動し、タスクを取り消してもスレッドは止まらない。
-停止処理が終わりを待たないと、停止の後もsshの起動が続く。  pyfltr: allow-comment
+停止処理が打ち切らずに終わりを待たないと、停止の後もsshの起動が続く。  pyfltr: allow-comment
 """
 
 import asyncio
+import threading
 import typing
 
 import quart
 
-READ_SECONDS = 20
-OBSERVE_USAGE_SECONDS = 100
-OBSERVE_MODEL_CATALOG_SECONDS = 60
+from agent_toolkit._common import process_tree
 
-STOP_SECONDS = float(READ_SECONDS + max(OBSERVE_USAGE_SECONDS, OBSERVE_MODEL_CATALOG_SECONDS) + READ_SECONDS)
-"""読み取り1回が順に実行するSSHの操作（OSの判別、設定の取得、対応の確認）の上限の和。  pyfltr: allow-comment"""
+STOP_SECONDS = 3.0
+"""打ち切ったsshの回収を待つ上限。サービスの停止の上限（systemdのTimeoutStopSec）より十分短くする。  pyfltr: allow-comment"""
 
 _APP_KEY = "atk_remote_reads"
 
@@ -27,6 +26,7 @@ class _Reads:
     def __init__(self) -> None:
         self.tasks: set[asyncio.Task[typing.Any]] = set()
         self.stopping = False
+        self.cancelled = threading.Event()
 
     def settle(self, task: asyncio.Task[typing.Any]) -> None:
         self.tasks.discard(task)
@@ -43,7 +43,15 @@ async def run[T](app: quart.Quart, func: typing.Callable[..., T], /, *args: typi
     reads = _reads(app)
     if reads.stopping:
         raise Stopped("atk serveの停止中のため、SSH先の読み取りを始めません")
-    task = asyncio.create_task(asyncio.to_thread(func, *args, **kwargs))
+
+    def call() -> T:
+        try:
+            with process_tree.cancel_scope(reads.cancelled):
+                return func(*args, **kwargs)
+        except process_tree.ProcessCancelled as error:
+            raise Stopped("atk serveの停止により、SSH先の読み取りを打ち切りました") from error
+
+    task = asyncio.create_task(asyncio.to_thread(call))
     reads.tasks.add(task)
     task.add_done_callback(reads.settle)
     return await asyncio.shield(task)
@@ -52,6 +60,7 @@ async def run[T](app: quart.Quart, func: typing.Callable[..., T], /, *args: typi
 async def stop(app: quart.Quart) -> None:
     reads = _reads(app)
     reads.stopping = True
+    reads.cancelled.set()
     if not reads.tasks:
         return
     _done, remaining = await asyncio.wait(set(reads.tasks), timeout=STOP_SECONDS)

@@ -3,6 +3,7 @@
 import asyncio
 import pathlib
 import subprocess
+import sys
 import threading
 import time
 import typing
@@ -14,16 +15,20 @@ from agent_toolkit._atk.serve import app as serve_app
 from agent_toolkit._atk.serve import config, remote_reads, settings_routes, state, usage_routes
 from agent_toolkit._atk.serve import plans as serve_plans
 from agent_toolkit._atk.serve import sessions as serve_sessions
+from agent_toolkit._common import process_tree
+
+pytestmark = pytest.mark.usefixtures("own_process_tree")
 
 _HOST = "remote-host"
 _SNAPSHOT = {"settings": {"serve_host": {}}, "model_candidates": {}, "model_candidate_engines": ["agy"]}
 
 
 class _SlowRead:
-    """解放されるまで返らない遠隔取得の偽物。実際のsshは起動しない。  pyfltr: allow-comment"""
+    """終わらない遠隔取得の偽物。sshの代わりに眠り続ける子プロセスを起動する。  pyfltr: allow-comment"""
 
-    def __init__(self, loop: asyncio.AbstractEventLoop) -> None:
+    def __init__(self, loop: asyncio.AbstractEventLoop, *, child: bool = True) -> None:
         self.loop = loop
+        self.child = child
         self.started = asyncio.Event()
         self.release = threading.Event()
         self.finished = threading.Event()
@@ -31,7 +36,10 @@ class _SlowRead:
     def block(self) -> None:
         self.loop.call_soon_threadsafe(self.started.set)
         try:
-            self.release.wait(30)
+            if self.child:
+                process_tree.run_with_timeout([sys.executable, "-c", "import time; time.sleep(20)"], timeout=20)
+            else:
+                self.release.wait(30)
         finally:
             self.finished.set()
 
@@ -106,14 +114,11 @@ async def test_shutdown_waits_for_remote_reads_started_apart_from_requests(
         await _STARTS[route](app, read, monkeypatch)
         await asyncio.wait_for(read.started.wait(), 5)
     finally:
-        shutdown = asyncio.create_task(app.shutdown())
-        try:
-            done, _pending = await asyncio.wait({shutdown}, timeout=1.0)
-        finally:
-            read.release.set()
-            await shutdown
-    assert not done, "停止処理が遠隔取得の終わりを待たずに戻った"
-    assert read.finished.is_set()
+        started = time.monotonic()
+        await app.shutdown()
+        elapsed = time.monotonic() - started
+    assert read.finished.is_set(), "停止処理が遠隔取得を打ち切らずに戻った"
+    assert elapsed < remote_reads.STOP_SECONDS
     with pytest.raises(remote_reads.Stopped):
         await remote_reads.run(app, read.block)
 
@@ -125,7 +130,7 @@ async def test_shutdown_gives_up_unfinished_remote_reads_at_the_limit(
     limit = 0.5
     monkeypatch.setattr(remote_reads, "STOP_SECONDS", limit)
     monkeypatch.setattr(settings_routes, "_remote_hosts", lambda: (_HOST,))
-    read = _SlowRead(asyncio.get_running_loop())
+    read = _SlowRead(asyncio.get_running_loop(), child=False)
     app = _app(tmp_path)
     await app.startup()
     try:
@@ -138,12 +143,3 @@ async def test_shutdown_gives_up_unfinished_remote_reads_at_the_limit(
         assert not read.finished.is_set()
     finally:
         read.release.set()
-
-
-def test_stop_limit_covers_the_longest_remote_read() -> None:
-    longest = sum(
-        settings_routes._setting_timeout(operation, None)
-        for operation in ("uname -s", "atk config snapshot --read-only --observe-usage", "atk config snapshot --help")
-    )
-    catalog = settings_routes._setting_timeout("atk config snapshot --read-only --observe-model-catalog", None)
-    assert remote_reads.STOP_SECONDS == longest >= catalog

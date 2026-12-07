@@ -3,12 +3,15 @@ import concurrent.futures
 import pathlib
 import subprocess
 import threading
+import time
+import typing
 from types import SimpleNamespace
 
 import pytest
 import quart
 
 from agent_toolkit._atk.serve import ssh_transport
+from agent_toolkit._common import process_tree
 
 
 class _Process:
@@ -132,3 +135,14 @@ async def test_transport_expires_idle_master_after_resident_process_exits(tmp_pa
         connected.set()
         await child
         transport.close()
+
+
+def test_socket_wait_stops_when_the_owner_cancels(tmp_path: pathlib.Path) -> None:
+    cancelled = threading.Event()
+    cancelled.set()
+    started = time.monotonic()
+    with process_tree.cancel_scope(cancelled), pytest.raises(process_tree.ProcessCancelled):
+        ssh_transport._wait_for_socket(
+            tmp_path / "socket", typing.cast(subprocess.Popen[bytes], _Process()), ["ssh"], started + 5
+        )
+    assert time.monotonic() - started < 1
