@@ -69,12 +69,19 @@ def is_running(directory: pathlib.Path) -> bool:
 
 
 def generation(plugin_root: pathlib.Path) -> str:
-    """配布物の世代。コードの内容と依存の固定内容（launch.py.lock）から決める。  pyfltr: allow-comment"""
+    """配布物の世代。コードの内容と依存の固定内容（launch.py.lock）から決める。
+
+    試験と試験補助（`_testing/`）は実行時に読まないため含めず、
+    それだけの変更でオーケストレーターを交代させない。  pyfltr: allow-comment
+    """
     files = sorted(
         path
         for pattern in ("agent_toolkit/**/*.py", "scripts/*", "skills/**/*.md")
         for path in plugin_root.glob(pattern)
-        if path.is_file() and not path.name.endswith("_test.py") and "__pycache__" not in path.parts
+        if path.is_file()
+        and not path.name.endswith("_test.py")
+        and "__pycache__" not in path.parts
+        and "_testing" not in path.parts
     )
     code = code_digest(plugin_version(plugin_root), ((path.relative_to(plugin_root), path.read_bytes()) for path in files))
     lock = plugin_root / "scripts" / "launch.py.lock"
