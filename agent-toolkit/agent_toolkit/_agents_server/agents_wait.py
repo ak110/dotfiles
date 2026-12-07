@@ -460,7 +460,7 @@ class _Route:
             if grant is None and owners.get(session_id, {}).get("owner_status_file") not in {None, self.writer}:
                 continue
             if grant is None and stranded_roots is None:
-                stranded_roots = status_reader.ownerless_root_session_ids(self.root_session_id, self.state_root)
+                stranded_roots = owner_lost.stranded_roots_with_pending(self.root_session_id, self.state_root)
             registry_resolved = "status" not in current_origins.get(session_id, set())
             # 移譲は待ち行列の場所を変えないため、前任が何代前でも案内済みの鍵は同じrootの記録にある。  # pyfltr: allow-comment
             seen = announced(queue_root)
