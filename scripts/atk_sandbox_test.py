@@ -10,6 +10,7 @@ import atk_sandbox
 import psutil
 import pytest
 from agent_toolkit._common import isolated_environment, storage_locations
+from agent_toolkit._testing import isolation
 
 pytestmark = pytest.mark.usefixtures("own_process_tree")
 
@@ -126,6 +127,27 @@ def test_setup_rejects_non_empty_scratch_and_evidence_inside(tmp_path: pathlib.P
         atk_sandbox.setup(empty, empty)
 
 
+def _use_host_mise_directories(monkeypatch: pytest.MonkeyPatch) -> None:
+    """miseの保存先と信頼登録を、実際の利用と同じく隔離前のホストの位置へ向ける。  pyfltr: allow-comment
+
+    隔離した位置のままでは、作業領域から親をたどって見つかるホストのmiseの設定が未信頼になり、shimの起動が止まる。
+    """
+    host = isolation.build_host_environ()
+    with pytest.MonkeyPatch.context() as patch:
+        for name in (
+            *isolated_environment.HOME_ENVIRONMENT_NAMES,
+            *isolated_environment.CONFIG_DIRECTORY_ENVIRONMENT_NAMES,
+            storage_locations.ALLOW_USER_STORAGE_ENV,
+        ):
+            if name in host:
+                patch.setenv(name, host[name])
+            else:
+                patch.delenv(name, raising=False)
+        directories = atk_sandbox._mise_directories()  # noqa: SLF001
+    for name, value in directories.items():
+        monkeypatch.setenv(name, value)
+
+
 @pytest.mark.windows
 # 切り離された裏同期のworkerは試験の子孫から外れるため、残存の検出にはホスト全体の走査が要る。  # pyfltr: allow-comment
 @pytest.mark.real_host
@@ -133,9 +155,13 @@ def test_setup_rejects_non_empty_scratch_and_evidence_inside(tmp_path: pathlib.P
     30.0, reason="作業ツリーのatkを隔離環境で準備から実行まで起動する通し試験（依存は共有キャッシュから入れる）。"
 )
 def test_sandbox_atk_writes_only_isolated_private_notes(
-    tmp_path: pathlib.Path, share_package_caches: None, capsys: pytest.CaptureFixture[str]
+    tmp_path: pathlib.Path,
+    share_package_caches: None,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     del share_package_caches
+    _use_host_mise_directories(monkeypatch)
     outside = pathlib.Path(os.environ[storage_locations.PRIVATE_NOTES_ENV])
     outside.mkdir(parents=True)
     scratch = tmp_path / "scratch"
