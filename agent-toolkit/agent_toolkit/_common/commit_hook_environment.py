@@ -190,6 +190,7 @@ def _forward_only_exit(name: str, directory: pathlib.Path) -> str:
 
     Gitが試験の一時リポジトリの操作ごとに全フック名を起動するため、起動費用の大半を占める転送だけの起動を除く。
     `core.hooksPath`が自分以外から設定されている時と、判定に失敗した時はPythonへ任せて転送の解決を同じにする。
+    `git init`の途中に起動された時は`git rev-parse`が失敗するため、Gitが渡す作成中の`GIT_DIR`を共通Gitディレクトリとする。
     pyfltr: allow-comment
     """
     if name in _CHECKED_HOOKS:
@@ -198,7 +199,8 @@ def _forward_only_exit(name: str, directory: pathlib.Path) -> str:
     return (
         f"if {{ values=$(git config --show-scope --get-all core.hooksPath 2>/dev/null) || [ $? -eq 1 ]; }}; then\n"
         f"    if [ -z \"$(printf '%s\\n' \"$values\" | grep -v -x -F -e {own} -e '')\" ] &&\n"
-        "        common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) &&\n"
+        "        common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null ||\n"
+        '            { [ -n "${GIT_DIR-}" ] && printf \'%s\\n\' "$GIT_DIR"; }) &&\n'
         f'        [ ! -e "$common/hooks/{name}" ]; then\n'
         "        exit 0\n"
         "    fi\n"
