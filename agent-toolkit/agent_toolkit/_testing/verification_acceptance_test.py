@@ -379,7 +379,7 @@ def test_short_static_checks_run_while_long_verifications_hold_both_slots(tmp_pa
             (tmp_path / f"{label}.release").touch()
         for label, process in waiting.items():
             stdout, stderr = process.communicate(timeout=60)
-            # ディレクトリには指摘のある`unused.py`が含まれる。  pyfltr: allow-comment
+            # ディレクトリには指摘のあるファイルが含まれる。  pyfltr: allow-comment
             expected = 0 if label == "full-probe" else 1
             assert process.returncode == expected, f"{label}\n標準出力:\n{stdout}\n標準エラー:\n{stderr}"
             if label == "run-command-directory":
