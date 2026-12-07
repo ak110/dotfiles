@@ -202,7 +202,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         paths = _changed_paths(args.repo, args.base, args.target)
     except (OSError, RuntimeError, ValueError) as error:
-        _next_action.report(
+        _next_action.report_failure(
             f"失敗: {error}",
             next_action="比較元・対象のrevisionと`--repo`を確認する。読者別探索用なら保存先に空のディレクトリを指定して再実行する",
         )

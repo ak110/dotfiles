@@ -15,7 +15,7 @@ import pytest
 from agent_toolkit._agents_server import service, service_io, service_transport
 from agent_toolkit._agents_server.codex_protocol import AppServerError
 from agent_toolkit._agents_server.service_resources import ResourceBroker
-from agent_toolkit._common import codex_fast_mode, process_tree, runtime_environment, state_paths
+from agent_toolkit._common import codex_fast_mode, process_tree, runtime_environment
 from agent_toolkit._common.atomic_file import atomic_write
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
@@ -334,7 +334,6 @@ async def test_full_notification_queue_does_not_wait_for_sent_callback() -> None
 @pytest.mark.parametrize("mode", ["false", "true", "auto"])
 @pytest.mark.asyncio
 async def test_retained_resource_delivers_each_request_once_across_broker_versions(tmp_path, monkeypatch, legacy, mode):
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     broker = ResourceBroker("old")
     origin = {"generation": "old", "process": "origin"}
     old_runtime = service_io.Runtime("old", origin, broker)

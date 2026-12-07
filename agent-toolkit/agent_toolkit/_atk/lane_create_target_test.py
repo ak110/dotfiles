@@ -8,6 +8,8 @@ from agent_toolkit._atk import lane
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.lane_support import _invoke, _selection
 
+pytestmark = pytest.mark.usefixtures("own_process_tree")
+
 
 def test_create_derives_branch_from_integration_worktree(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv(lane.SESSION_ENV, "lane-target-worktree")

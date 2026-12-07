@@ -14,8 +14,7 @@ import tempfile
 import uuid
 from collections.abc import Iterable, Mapping
 
-from agent_toolkit._common import claude_settings_sources, env_values, host_homes, runtime_environment
-from agent_toolkit._common.state_paths import state_dir
+from agent_toolkit._common import claude_settings_sources, env_values, host_homes, runtime_environment, state_paths
 
 AUTH_ENV = frozenset(
     {
@@ -128,7 +127,7 @@ def merge_settings(
     content = json.dumps(settings, ensure_ascii=False)
     if not from_file and not force_file:
         return content
-    directory = state_dir() / "agents-server" / (root or f"settings-{uuid.uuid4()}") / "claude-settings"
+    directory = state_paths.state_dir() / "agents-server" / (root or f"settings-{uuid.uuid4()}") / "claude-settings"
     directory.mkdir(parents=True, exist_ok=True)
     if os.name == "nt":
         from agent_toolkit._common import windows_security

@@ -592,6 +592,7 @@ markers = [
     "live_agents: 通常のpytest実行から除外する実backend統合テスト（make test-agents-liveで実行）",
     "perf_controls: 通常のpytest実行から除外する性能回帰の旧版対照と基点比較（全履歴が要り、CIのpython-lint-otherで実行）",
     "windows: Windows CIの「Windows境界テスト」が選択して実行する、Windows実機で確かめる境界の試験",
+    "real_host: 実OSのプロセス走査、実インストーラー・実配布物の起動、SSH、実ネットワークを使う試験。通常のpytest実行に含め、markerの無い試験からはこれらの起動を拒否する",
     "real_observer: OSの通知や監視資源の解放を確かめるため、試験で差し替えるポーリング監視ではなくwatchdogの実Observerを使う試験",
 ]
 # 読取を終えたpipeの未解放を、GC時の警告も含めてテスト失敗として検出する。

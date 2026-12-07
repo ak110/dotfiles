@@ -16,21 +16,11 @@ from agent_toolkit._atk.serve.browser_support_test import (  # noqa: F401  # pyl
     _screen_harness_fixture,
     _ScreenHarness,
 )
-from agent_toolkit._common import state_paths, usage_observation, usage_settings
+from agent_toolkit._common import usage_observation, usage_settings
 
 pytestmark = [pytest.mark.browser, pytest.mark.asyncio(loop_scope="session")]
 
 _DAY = 86400
-
-
-@pytest.fixture(autouse=True)
-def isolate_usage(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
-    monkeypatch.setattr(usage_observation, "state_dir", lambda: tmp_path)
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "config"))
-    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
-    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
 
 
 def _key(engine: str, account: str) -> str:
@@ -271,6 +261,11 @@ async def test_weekly_pace_guard_is_shown_only_while_it_stops_new_claude_work(
     await _shot(page, "usage-guard")
 
 
+async def _wait_usage_loaded(page: playwright.async_api.Page) -> None:
+    """表示後の取り直しによる描き直しが終わるまで待つ。描き直しは開いた折りたたみを閉じる。  pyfltr: allow-comment"""
+    await playwright.async_api.expect(page.locator("#usage-refresh")).to_have_attribute("aria-busy", "false", timeout=15_000)
+
+
 async def _open_account_settings(section: playwright.async_api.Locator) -> playwright.async_api.Locator:
     details = section.locator("details.account-settings")
     await details.locator("summary").click()
@@ -285,6 +280,7 @@ async def test_account_settings_are_edited_in_the_account_section_and_saved_to_t
     page = screen_harness.page
     expect = playwright.async_api.expect
     await page.goto(screen_harness.base_url + "/usage")
+    await _wait_usage_loaded(page)
     section = page.locator("#usage-content .metric-section").filter(has_text="Claude（browser-test）")
     details = section.locator("details.account-settings")
     await expect(details).not_to_have_attribute("open", "")
@@ -309,6 +305,7 @@ async def test_account_settings_are_edited_in_the_account_section_and_saved_to_t
     }
     assert config.resolve_mutable_setting("claude_worker_quota_guard") == "true"
     await page.reload()
+    await _wait_usage_loaded(page)
     await _open_account_settings(section)
     guard = details.locator("form").filter(has=page.get_by_label("週次枠の保護", exact=True))
     await expect(guard.get_by_label("週次枠の保護", exact=True)).to_have_value("false")

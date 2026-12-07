@@ -1,7 +1,8 @@
-"""初回導入前から使える、標準ライブラリだけのdotfilesモード設定。
+"""初回導入前の素のPythonからも使えるdotfilesモード設定。  pyfltr: allow-comment
 
-保存先とキーはatk configと共通にする。CLI指定は保存値を更新し、同じ実行の
-chezmoiテンプレートとpost-applyへ実効値を環境変数で渡す。
+保存先とキーはatk configと共通にし、保存先は`storage_locations`で解決する。
+同モジュールは標準ライブラリだけで読める。
+CLI指定は保存値を更新し、同じ実行のchezmoiテンプレートとpost-applyへ実効値を環境変数で渡す。
 """
 
 import argparse
@@ -11,19 +12,18 @@ import sys
 import tempfile
 from pathlib import Path
 
+if not __package__:
+    # `install.sh`・`install.ps1`はファイルのパスで起動するため、配布物のルートを加える。  # pyfltr: allow-comment
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from agent_toolkit._common import storage_locations  # noqa: E402
+
 MODES = ("full", "minimal")
 MODE_ENV = "AGENT_TOOLKIT_CONFIG_DOTFILES_MODE"
 
 
 def configuration_path() -> Path:
-    home = Path.home()
-    if sys.platform == "win32":
-        base = Path(os.environ.get("LOCALAPPDATA", home / "AppData/Local"))
-    elif sys.platform == "darwin":
-        base = home / "Library/Application Support"
-    else:
-        base = Path(os.environ.get("XDG_CONFIG_HOME", home / ".config"))
-    return base / "agent-toolkit/config.json"
+    return storage_locations.config_dir() / "config.json"
 
 
 def validate(value: str) -> str:

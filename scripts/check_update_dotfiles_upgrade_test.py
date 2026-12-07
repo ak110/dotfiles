@@ -23,6 +23,8 @@ from pytools._internal import (
     warmup_agents_server,
 )
 
+pytestmark = pytest.mark.usefixtures("own_process_tree")
+
 _SCRIPT = pathlib.Path(__file__).with_name("check_update_dotfiles_upgrade.py")
 _LEGACY_AGY_NOTICE = upgrade._LEGACY_ANTIGRAVITY_UPDATE_WARNING  # pylint: disable=protected-access
 _CODEX_TRUST_MESSAGE = codex_hook_trust.TRUST_NOTICE.message

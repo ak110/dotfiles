@@ -49,3 +49,6 @@ def test_full_listing_boundary_is_measured_in_utf8_bytes(tmp_path: pathlib.Path,
     assert shortened.startswith("発話: 全30件\n")
     assert shortened.count("発話: record=") == 20
     assert len(shortened.encode("utf-8")) < boundary
+    guide = shortened.splitlines()[-1]
+    assert "--user-events-file" in guide and "--user-event-at" in guide
+    assert "jq" not in guide and "sed" not in guide

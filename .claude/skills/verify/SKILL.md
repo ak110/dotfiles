@@ -13,12 +13,12 @@ description: >
 
 変更した`atk`をユーザーと同じ操作で動かして結果を確かめ、ユーザーの実環境やキューを汚さずに検証できるようにする。
 検証対象のworktreeの`atk`を、実ユーザーのホーム、設定、private-notes、依存環境から切り離した作業領域で、実プロセスとして動かす。
-本書の操作と証拠の保存はLinuxのCLIを対象とする。
+本書の操作と証拠の保存はLinuxとWindowsのCLIを対象とする。
 CLIを確かめる時は「起動」から「後始末」までと、対象の「機能一覧」を使う。
 画面・hook・MCPは「機能一覧」から該当する隔離経路を選ぶ。
 テストの選び方はdevelop-dotfiles「変更範囲の検証の値」、この手順の保守は`agent-basics:verify-skill`に従う。
 
-以下の`<sandbox>`は`<検証対象のworktree>/.claude/skills/verify/scripts/atk-sandbox.sh`の絶対パス、`<S>`は作業領域、`<E>`は証拠の置き場所の絶対パスである。
+以下の`<sandbox>`は検証対象のworktreeのルートで実行する`uv run --frozen python scripts/atk_sandbox.py`、`<S>`は作業領域、`<E>`は証拠の置き場所の絶対パスである。
 
 ## 起動
 
@@ -26,10 +26,9 @@ CLIを確かめる時は「起動」から「後始末」までと、対象の�
    `<S>`はGitのリポジトリを含むため、run-commandsの一時領域の選択に従い、一時root直下に`mktemp -d '<一時root>/verify-atk-XXXXXXXX'`で作る。
    `<E>`は後始末の後も読むため、セッションのmanaged-tempの中に`mktemp -d`で作る。
 2. `<sandbox> setup <S> <E>`を実行する。
-   `<S>`に、隔離したホームとXDGの各ディレクトリ、private-notesとその送り先の裸のリポジトリ、git設定、検証対象の`agent-toolkit/scripts/atk`を指す`atk`を作る。
-   隔離に使う環境変数は`<S>/sandbox.env`に書き、`<E>`へ写す。
+   `<S>`に、隔離したホーム（`<S>/home`）、private-notesとその送り先の裸のリポジトリ、git設定を作り、`<E>`とuv・miseの位置を`<S>/sandbox.json`へ記録する。
    uvとmiseは、取得し直しとmiseの信頼登録の不足を避けるため、実環境の取得物と状態を使う。
-   最後に`atk info`で依存環境を`<S>/runtime-data`へ準備し（uvのキャッシュからのリンクで数秒）、導入の出力は`<E>`へだけ残す。
+   最後に`atk info`で依存環境を`<S>/home/agent_toolkit_runtime_data`へ準備し（uvのキャッシュからのリンクで数秒）、導入の出力は`<E>`へだけ残す。
 3. 次の「状態確認」が成功したら使える状態とする。
    CLIはコマンドごとに終わり、常駐するプロセスを起動しない。
 
@@ -45,7 +44,7 @@ CLIを確かめる時は「起動」から「後始末」までと、対象の�
 ## 操作
 
 `<sandbox> run <S> <ラベル> <コマンド...>`で1コマンドずつ実行する。
-コマンドはGitの作業ツリーの外の`<S>/work`をcwdとし、`<S>/sandbox.env`の環境変数だけを持つ環境で動く。
+コマンドはGitの作業ツリーの外の`<S>/work`をcwdとし、試験の隔離と同じ定義の保存先の変数と記録した値だけを持つ環境で動く。
 `atk`は検証対象のworktreeの起動部分を、`git`は`<S>/gitconfig`を使う。
 Claude Codeを別途起動する時は、この隔離環境で`agent-basics:writing-standards/SKILL.md`「エージェントCLIを検証で起動する時の隔離」に従う。
 対象リポジトリは`--target-repo github.com/example/verify`のように実在しないURLで指定する。
@@ -62,7 +61,7 @@ Claude Codeを別途起動する時は、この隔離環境で`agent-basics:writ
 ## 後始末
 
 `<sandbox> cleanup <S>`を、成功した後と、失敗した反復の後に実行する。
-環境変数`HOME`が`<S>/home`のプロセスが残っていれば、一覧を出して何も消さずに失敗する。
+環境変数`HOME`か`USERPROFILE`が`<S>/home`のプロセスが残っていれば、一覧を出して何も消さずに失敗する。
 その時は残ったプロセスを起動した時の識別子で止めてから再実行する（名前で止めない）。
 残りが無ければ`<S>`だけを消して不在を確かめ、`<E>`に残った証拠の件数を示す。
 
@@ -150,8 +149,7 @@ AWIをinboxへ投入し、一覧と本文で確かめ、処理中を経て採用
    `成功:`の行が出る。
 3. `<sandbox> run <S> config-after atk config get codex_fast_mode`を実行する。
    `true`が出る。
-4. `<sandbox> run <S> config-file cat <S>/home/.config/agent-toolkit/config.json`を実行する。
-   `"codex_fast_mode": "true"`が保存されている（値は文字列で保存される）。
+4. `<sandbox> run <S> config-info atk info`の`設定ファイル:`の行のファイルに`"codex_fast_mode": "true"`が保存されている（値は文字列で保存される）。
 
 ### 誤りやすい点と対象外
 
@@ -165,7 +163,6 @@ AWIをinboxへ投入し、一覧と本文で確かめ、処理中を経て採用
   信頼設定やSessionStart・Stopの書き込みが起きない方法で子を起動・終了し、子の`atk config get private_notes`が指定先と一致することを確かめる。
   そのGitで`remote get-url --all <remote>`と`remote get-url --push --all <remote>`を読み、取得先と送信先が試行内のローカルGitだと確かめる。
   実際の子で書き込みなしに確かめられない場合は、保存を伴う試行を始めない。
-- Windowsの`atk.cmd`は対象外とする。
 
 ### 実認証で発話分類を確かめる
 

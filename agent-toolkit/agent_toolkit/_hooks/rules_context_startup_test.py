@@ -59,7 +59,6 @@ def test_session_start_provides_one_session_scoped_managed_temp(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
     setattr_in_managed_temp_modules(monkeypatch, "_state_root_path", lambda: tmp_path / "external-state")
     payload = json.dumps({"hook_event_name": "SessionStart", "source": source, "session_id": "session-1"})
 
@@ -104,7 +103,6 @@ def test_session_start_context_fits_cap_with_maximum_instruction(
 ) -> None:
     monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
     monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
-    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
     root = pathlib.Path("/" + "r" * (root_length - 1))
     assert len(str(root)) == root_length
     session_temp = root / "cache" / "agent-toolkit" / "managed-temp" / "session-0123456789abcdef"
@@ -261,7 +259,6 @@ def test_startup_input_sets_autonomous_state(data, autonomous, kind, actor, monk
     """
     session_id = f"autonomous-{actor}-{data['skill'].replace(':', '-')}-{autonomous}"
     monkeypatch.setenv("AGENT_TOOLKIT_SESSION_START_INPUT", json.dumps(data, ensure_ascii=False))
-    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
     setattr_in_managed_temp_modules(monkeypatch, "_state_root_path", lambda: tmp_path / "external-state")
     if actor == "delegated":
         monkeypatch.setenv("AGENT_TOOLKIT_DELEGATED_SESSION", "1")

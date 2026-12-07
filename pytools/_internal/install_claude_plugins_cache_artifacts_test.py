@@ -31,6 +31,8 @@ from pytools._internal import install_claude_plugins as _install_claude_plugins
 from ._test_helpers import ResidentProcesses, _FakeResult
 from ._test_helpers import _isolate_plugin_cleanup as _isolate_plugin_cleanup  # pylint: disable=useless-import-alias
 
+pytestmark = pytest.mark.usefixtures("own_process_tree")
+
 _NAME = "agent-toolkit"
 _LOCK = "scripts/launch.py.lock"
 _REAL_SCAN = _claude_plugin_references.scan

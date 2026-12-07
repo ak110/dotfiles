@@ -21,10 +21,21 @@ from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.help_wi_attachments import ATTACHMENT_HELP
 from agent_toolkit._atk.help_workflow import WORKFLOW_HELP
 
-ROOT_DESCRIPTION = "WIキュー、処理対象WI一覧、レビュー指摘管理表、一時領域と委譲セッションを操作する。\n\n目的: agent-toolkitのWIキュー、処理対象WI一覧、レビュー指摘管理表、managed-tempと委譲支援を1つのコマンドから操作する。\n利用場面: ユーザーとエージェントが、AWIの投入から計画、実装、保存までの一連の作業を進めるとき。\n対象と出力: サブコマンドを指定しない場合はコマンド一覧を標準出力へ書き、何も変更しない。実際の読み書きは各サブコマンドが行う。`AI_AGENT`・`CODEX_CI`・`CLAUDECODE`・`CURSOR_AGENT`のいずれかが設定されたエージェント環境では、標準出力と標準エラーを分けて保持する。標準出力と標準エラーの合計がUTF-8で49152バイトを超える場合は、大きい方のストリームを（残りも単独で49152バイトを超えればそれも）生成側が新規managed-tempへ保存し、標準出力には`保存先: <絶対パス>`・`行数: <N>`、標準エラーには`標準エラー保存先: <絶対パス>`・`標準エラー行数: <N>`を返す。49152バイトを超える量を保存した場合は、続けて推定トークン数と範囲を選んで読む注意を`注意: `で始まる1行で返す。結果をファイルとして受け取る呼び出し（FILENAMEを2件以上指定するか`--all`を指定した`atk wi show`、`atk run-script session-review-evidence`の`--user-events`、`atk review-audit pending`）は短い標準出力も保存する。保存後は、`--user-events`が`kind`が`user`の行ごとに`発話: record=<record> line=<line> <本文の冒頭>`を、保存先と行数の案内を含む49152バイト以内なら全件書く。超える場合は全件数と保存順の先頭最大20件、保存ファイルから発話を抽出する方法を返す。`session-review-evidence`の`--grep`・`--tool-calls`は長い結果を保存した場合だけ、記録位置・kind・存在するrole/tool・改行を空白にした本文の先頭160文字を1件1行で続けて書く（短縮時は`…`、該当なしは`一致: 0件`）。一致が20件を超える場合は、全件数・kindとrole/tool別の件数・記録別の件数に続けて保存順の先頭20件だけを書き、残り件数と保存先から読む方法を示す。`--summary-only`と`--fixed-string`はこの一覧の対象外とする。これらを除き、合計が49152バイト以下の出力は直接表示する。`--help`の表示と、`atk info`のように結果を表示して終わるサブコマンドも同じ量で判定する。引数の誤りは標準エラーへ直接書き、終了コード2で終わる。`atk serve`、`atk wi process-loop`の常駐、`atk agents logs --follow`は対象外とし、自身で49152バイト以内の要約を書く`atk agents wait`は標準出力を保存せず、合計が超える場合は標準エラーだけを保存する。エージェント環境でない場合は出力を変えない。保存先は最終更新から7日で自動削除される。\n前提: private-notesを扱うサブコマンドは`atk config get private_notes`が返すリポジトリを使う。\n復元・後始末: 本コマンド自身は状態を残さない。各サブコマンドの後始末はそのコマンドの`--help`に示す。"
-ROOT_EPILOG = "各コマンドの詳細は`atk <コマンド> --help`で表示する。階層コマンドではさらに`atk <コマンド> <サブコマンド> --help`を使う。\n\n実行例:\n\n  atk wi list\n  atk config show"
-ROOT_EPILOG += "\n\n保存したファイルは、ハーネスの読取（Read）か`sed -n '<開始行>,<終了行>p' -- <絶対パス>`で、示した行数を範囲に分けて読む。"
-ROOT_EPILOG += "\n全文を保存したatk wi showは、ユーザー専用の記入欄（ユーザーコメント・回答）がある項目と保存先での開始行を全件示し、記入欄が無い項目は件数を示す。"
+ROOT_DESCRIPTION = (
+    "作業項目（WI）、処理対象の一覧、レビュー指摘、委譲を操作する。サブコマンドを省略するとこの一覧を表示する。\n\n"
+    "エージェント環境では標準出力と標準エラーの合計が49152バイト（UTF-8）を超える場合、"
+    "大きい方の全量を保存し、保存先と行数を表示する。もう一方も単独で上限を超えれば保存する。"
+    "保存先は絶対パスで、最終更新から7日で削除される。\n"
+    "一括のwi show（本文）、run-script session-review-evidenceの--user-events、review-audit pendingは短い結果も保存する。"
+    "agents waitの標準出力は直接表示する。引数の誤りは標準エラーに出し、終了コード2を返す。\n\n"
+    "エージェント環境の判定と保存の詳細: "
+    "https://github.com/ak110/dotfiles/blob/master/docs/development/design-cli-auto-save.md"
+)
+ROOT_EPILOG = (
+    "引数やオプションは `atk <サブコマンド> --help` で確認する。\n"
+    "保存先が表示された場合は、必要な範囲をファイルから読む。\n\n"
+    "実行例:\n\n  atk wi list\n  atk config show"
+)
 
 ROOT_EPILOG += """
 
@@ -106,9 +117,16 @@ HELP: dict[str, dict[str, str]] = {
         "epilog": "実行例:\n\n  atk setup-project\n  atk setup-project --clean",
     },
     "atk wi": {
-        "summary": "AWIとUWIのキューを操作する",
-        "description": "AWIとUWIのキューを操作する。\n\n目的: 対象リポジトリごとのAWIとUWIを、投入、参照、状態遷移、編集、`atk wi process-loop`の各サブコマンドで扱う。\n利用場面: ユーザーが改善要求を投入するとき。エージェントが未処理のキュー項目を確認して処理するとき。\n対象と出力: private-notesのキューのファイルを読み書きする。`atk wi commit`はprivate-notesの作業ツリー全体の未コミット変更を確定する。サブコマンドを指定しない場合はサブコマンド一覧を標準出力へ書き、何も変更しない。\n前提: `atk config get private_notes`が返すリポジトリが存在すること。対象リポジトリはカレントディレクトリのGit remoteから決まる。\n復元・後始末: ファイルを変更するサブコマンドは変更をcommitする。未コミットの変更が残る場合は`atk wi commit`で確定する。",
-        "epilog": '実行例:\n\n  atk wi list --type=uwi --answered=no --summary-only\n  atk wi show <WIのファイル名>\n\n合成の出力例（現在の値ではない）:\n\n  {"filename":"<WIのファイル名>","summary":"# 承認するか？"}\n\n実値の取得:\n\n  atk wi list --type=uwi --answered=no --summary-only',
+        "summary": "作業依頼とユーザーへの確認・報告を操作する",
+        "description": (
+            "作業項目を登録、検索、編集する。AWIは作業依頼、UWIはユーザーへの確認や報告。\n"
+            "\n"
+            "保存先は `atk config get private_notes` が返すGitリポジトリ。\n"
+            "対象リポジトリは通常カレントディレクトリのGit remoteで決まる。指定方法は各サブコマンドの--helpを参照。\n"
+            "変更するサブコマンドは結果をcommitする。wi commitはprivate-notes全体の未コミット変更を対象にする。\n"
+            "サブコマンドを省略すると一覧を表示する。"
+        ),
+        "epilog": "実行例:\n\n  atk wi list\n  atk wi show <WIのファイル名>\n  atk wi edit <WIのファイル名>",
     },
     **ATTACHMENT_HELP,
     "atk serve": {
@@ -118,7 +136,7 @@ HELP: dict[str, dict[str, str]] = {
     },
     "atk config": {
         "summary": "XDG関連パスとモデル設定を確認・変更する",
-        "description": "XDG関連パスとモデル設定を確認・変更する。\n\n目的: 設定、状態、データの各ディレクトリ、private-notesの解決結果、モデル設定（工程別の直接候補列）を確認し、変更できる設定を更新する。サブコマンドを省略した場合はshowと同じ動作をする。\n利用場面: 委譲先のモデルを切り替えるとき。コマンドが参照するパスを確認するとき。\n対象と出力: 設定ファイルと環境変数を読み取り、解決結果を標準出力へ書く。set・エンジン順の切り替え時に設定ファイルを更新する。\n前提: 設定ファイルはXDGの設定ディレクトリ配下に置く。存在しない場合は各設定の初期値を表示する。設定ファイルにある知らないキー（廃止したキーを含む）は無視する。\n復元・後始末: `set`または`engine-order`で変更した値は`set`で元の値へ戻す。",
+        "description": "XDG関連パスとモデル設定を確認・変更する。\n\n目的: 設定、状態、データの各ディレクトリ、private-notesの解決結果、モデル設定（工程別の直接候補列）を確認し、変更できる設定を更新する。サブコマンドを省略した場合はshowと同じ動作をする。\n利用場面: 委譲先のモデルを切り替えるとき。コマンドが参照するパスを確認するとき。\n対象と出力: 設定ファイルと環境変数を読み取り、解決結果を標準出力へ書く。set・エンジン順の切り替え時に設定ファイルを更新する。\n前提: 設定ファイルはXDGの設定ディレクトリ配下に置く。環境変数`AGENT_TOOLKIT_STORAGE_ROOT`を指定すると、設定・状態・データ・キャッシュ・private-notesを全てその絶対パスの配下へ置く（`AGENT_TOOLKIT_PRIVATE_NOTES`の指定が優先する）。存在しない場合は各設定の初期値を表示する。設定ファイルにある知らないキー（廃止したキーを含む）は無視する。\n復元・後始末: `set`または`engine-order`で変更した値は`set`で元の値へ戻す。",
         "epilog": "実行例:\n\n  atk config show\n  atk config get private_notes\n\n" + CONNECTION_GUIDE_NOTICE,
     },
     "atk config show": {
@@ -199,13 +217,40 @@ HELP: dict[str, dict[str, str]] = {
         "epilog": "実行例:\n\n  atk weekly run\n  atk weekly install\n  atk weekly uninstall",
     },
     "atk agents": {
-        "summary": "委譲sessionの待機・通知・一覧・詳細・記録表示を行う",
-        "description": "委譲sessionの待機・通知・一覧・詳細・記録表示を行う。\n\n目的: `agents_server`が保持する委譲sessionをCLIから待機、通知または診断する。\n利用場面: バックグラウンドタスクでの終了待機、委譲元への即時通知、保持中sessionの調査を行うとき。\n対象と出力: `wait`は結果を受領する正式な手段、`notify`は実行中通知、`list`と`show`は共有状態ファイルの診断の手段として動作する。\n前提: `wait`と`notify`は対象sessionと同じルートセッションで実行する。直接端末の`list`は有効な全ルートを統合し、`show`はsession IDが一意な場合に所有ルートを解決する。\n復元・後始末: `wait`が回収した結果ファイルと通知ファイルは削除される。追加の結果受領操作は不要である。",
+        "summary": "委譲先の状態を確認し、通知や結果を受け取る",
+        "description": (
+            "agents_serverで起動した委譲先を確認し、通知や結果を受け取る。\n"
+            "\n"
+            "waitは起動したルートセッションで実行する。notifyは自分を起動した委譲元へ送る。\n"
+            "listは保持中の委譲先を表示し、showとlogsは指定した委譲先の詳細と記録を表示する。"
+        ),
         "epilog": "実行例:\n\n  atk agents wait\n  atk agents list\n  atk agents show <session_id>\n  atk agents logs <session_id> --follow\n  atk run-script cost-metrics -- --only mcp --since YYYY-MM-DD  # MCPの件数・結果（invalid_inputなど）・所要（p95_msなど）",
     },
     "atk agents wait": {
-        "summary": "委譲先sessionの終了時の結果と実行中通知を待って回収できた全件を出力する",
-        "description": "委譲先sessionの終了時の結果と実行中通知を待って回収できた全件を出力する。\n\n目的: `agents_server`が出力する終了時の結果または実行中通知を待ち、1回の巡回で回収できた全件を標準出力へ書く。委譲先の結果を受け取る主体が残らないまま作業を終えるのを防ぐ。\n利用場面: 委譲先の完了を待ち、結果または実行中通知を受領するとき。完了通知で同じセッションへ再開でき、ホストが背景機能を公開する待機は、対象の種類・件数によらずバックグラウンドタスクで起動する。通知による再開が無い環境とCodexの公開回収は、`agent-toolkit:delegate/SKILL.md`「待機区間の構成」に従う。\n対象と出力: 自身の書込主体が所有する結果ファイルと通知ファイルのうち未案内のものを読み、1件1行のJSON Linesで書く。案内済みの終了と通知は後の待機を終わらせない。通知は送信時刻順に本文を返す。所有移譲を受けた担当は、移譲前の経路に残る未案内の分を引き取り、終了が確認できた場合は終了statusを返す。回収行は待機対象の識別子の昇順に並び、`session_id`と、起動時に指定した`label`を持つ。応答待ちは`status: awaiting_reply`の別行で返す行に添え、それだけでは待機を終わらせない。この行は`session_id`と経過秒数を含む`next_action`だけを持つ。終了行は、本文をエスケープを含まないUTF-8のMarkdownとして書いたファイルの絶対パスを`agent_message_path`に持つ。本文ファイルは終了ごとに1つで、会話が分かる場合はセッションのmanaged-tempの`agents-wait/<session_id>.md`（同じsessionの次の終了は`<session_id>-<N>.md`）、分からない場合は呼び出しごとのmanaged-temp内に置く。後続の工程へはこのパスを渡す。人の端末では終了行が同じ本文を`agent_message`にも持つ。最初の待機で起動中sessionと未回収結果を登録簿へ固定し、再発行でも終了時の結果の案内まで対象ごとの待機所有権を保持する。案内した行の鍵と本文の所在は委譲の木のrootごとの`wait-journal/journal.jsonl`（追記記録。古い行は鍵だけを残して畳む）に残り、標準出力を失った時は末尾の行の`row`の`agent_message_path`から本文を読む。未案内の結果と通知は案内の記録への追記まで元の待ち行列に残るため、途中で停止しても失われない。出力の後・記録の前に停止した場合に限り、次の待機が同じ項目をもう一度案内する。終了を確認できない担当は、結果がなく通知だけを回収した場合に`status: running`を返す。引き取った担当について終了は確認できても結果を取り出せない場合は、次の操作を示す。CodexのAPI再試行が600秒を超えて続く対象も、同じ再試行につき1度だけ`status: running`と後任の起動を示す`next_action`で返す。`status: running`の行、待機上限で終わった行、失敗または中断で終了した行は、次に行う操作を`next_action`項目に持つ。エージェント環境の標準出力では、失敗・中断・交代の`次の操作:`と対象の`session_id`を本文と終了行より先に示す。続けて、通知を含む場合は通知件数と送信元session IDを、終了を含む場合は終了件数と、終了行ごとに`終了行:`で始まる1行を書き、終了以外の行（`status: running`など）は通知を除いた1行のJSONで続ける。この行は`session_id`、`label`、`status`、`agent_message_path`の順で始まり、終了行が持つ残りの項目（`error`と`next_action`を含み、`agent_message`と`notices`を除く）を`<項目>=<値>`で続ける。空白を含む値と文字列以外の値は改行を含まないJSONで書く。通知の行の後には通知の本文を、各終了行の直後には`agent_message_path`の本文を、`本文開始: session_id=<識別子>`と`本文終了: session_id=<識別子>`の行で囲んで続ける。本文を加えた標準出力全体が49152バイトを超える本文と、読めない本文ファイルは表示せず、終了行の`agent_message_path`から読む。通知を含む場合は全通知の本文を同じ区切りの行で囲んで本文ファイルと同じ場所の1ファイルへ書き、`通知本文ファイル: <絶対パス>`の1行で所在を示してから、上限に収まる通知の本文だけを続ける。次の操作、見出し、通知本文ファイルの行、終了行、終了以外の行は本文より先に上限へ算入し、通知の件数が増えても必須の行は増えない。通知本文ファイルを書けない場合は、全通知の本文を上限に関わらず標準出力へ続け、標準エラーへ警告と次の操作を書く。標準出力だけで、どの依頼が終了したか、本文、失敗の原因と次の操作まで得られる。本文ファイルは残るため、後続の工程と後続のセッションの判断の入力にできる。\n前提: 待機するsessionを起動した`agents_server`と同じルートセッションで実行する。環境と別名索引からルートを解決できない入れ子MCP起動では、起動応答の`root_session_id`を`--root-session-id`へ渡す。明示値は形式、状態ディレクトリの実在および確認済みのルートsessionとの一致を検証する。待機の成立は、応答のいずれかの行が待機対象の`session_id`を持ち終了statusであることで判定する。待機対象の行が現れない応答は、その対象が未終了であることを示す。`status: running`では同じターン内に同じコマンドを再発行し、終了statusまで待機を継続する。待機対象登録が破損している場合は、その登録を解放して理由を標準エラーへ書き、非0で終了する。ルートsessionとの対応を確認できず一覧が空の場合は、CLIが解決したrootを標準エラーへ書き、MCPの`list`を1回呼び出してから同じコマンドを再実行するよう案内する。対応を確認済みで待機対象が無い場合は、理由を標準エラーへ書き、待機せず終了コード10で終わる。保持中sessionが1件以上ある場合は待機開始から上限秒数まで待ち、上限に達しても終了を回収できなければ終了コード3で終わる。上限はプロンプトキャッシュの保持期間と実行ホストから導出し、保持期間`1h`で1740秒、`5m`で270秒、Claude Codeを確認できないホストで270秒とする。Claude Codeで`CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1`の場合は、この上限と540秒の小さい方を使う。Bashの`timeout=600000`を指定して前景で結果を回収する。委譲先セッションでも同じ値を使う。終了コード3の`status: running`の行は、取得できれば担当の開始からの経過秒数を`seconds_since_start`に持ち、`next_action`は各対象の開始からの経過を示す。経過を見込みと比べ、見込みを超えていれば成果物の側（commit、CIのrun、出力ファイル）を観測して進め方を確かめてから同じコマンドを再発行する。対象不在の終了（終了コード10）では、応答待ちがあれば標準出力へその行だけを書き、それ以外は標準出力を空にする。同じコマンドを再発行せずに委譲元の応答を確認する。同じ書込主体の先行する待機が待機上限まで`wait-locks`を持ち続けた場合は、何も取り出さずに終了コード8で終わり、標準エラーが書込主体、対象、案内済みの記録の所在と次の操作を示す。未案内の結果は元の場所に残るため、同じコマンドを再発行する。結果本文のファイルを書けない場合は結果を待ち行列に残したまま理由を標準エラーへ書いて終了コード11で終わり、原因を解消して再発行すると同じ結果を受け取れる。本コマンドは自身の待機上限を持つため、`timeout`、パイプ、他のコマンドとの連結を付けず単独で発行する。回収は結果ファイルの削除を伴い、続行は終了コードで判定するため、パイプや連結は終了コードを覆い隠す。結果本文のファイルの書込が成功してから配送する。\n復元・後始末: 案内した結果ファイルと通知ファイルは、案内の記録への追記の後に待ち行列から削除される。結果を保持しない`stop`とsession登録簿での喪失確定も待機対象登録を解放する。登録簿が終了を示し、未回収の結果も保持中の状態も無い対象も同様に解放し、待機中に全対象がこの状態になった場合は、対象不在として終了コード10で終わる。終了statusとともに本文が届けば、追加の結果受領操作は不要である。まだ回収できない理由があるときは`next_action`に従う。",
+        "summary": "委譲先の終了結果または通知を待つ",
+        "description": (
+            "委譲先の終了結果または通知を待ち、回収できた分を表示する。\n"
+            "\n"
+            "起動したルートセッションで実行する。環境から解決できない場合は、起動応答のroot_session_idを渡す。\n"
+            "待機上限は、Claude Codeでキャッシュ保持が1hなら1740秒、5mなら270秒、その他のホストでは270秒。\n"
+            "Claude CodeでCLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1の場合は、上限を最大540秒とする。\n"
+            "外部のtimeout、パイプ、他コマンドとの連結を使わずに単独で実行する。ホスト別の起動方法は\n"
+            "agent-toolkit:delegate/SKILL.md「待機区間の構成」を参照。\n"
+            "\n"
+            "対象のsession_idと終了statusを確認する。終了行が無い、またはstatusがrunningなら未回収。\n"
+            "終了コード3なら同じコマンドで待機を続ける。その時のrunning行は担当の開始からの経過秒数をseconds_since_startに持つ。\n"
+            "経過が見込みを超えていれば、成果物の側（commit、CIのrun、出力ファイル）を観測して進め方を確かめてから再実行する。\n"
+            "awaiting_replyは委譲元の応答待ちで、待機を終わらせない。\n"
+            "終了コード10の場合は直ちに再実行せず、委譲元の応答や対象の有無を確認する。"
+            "終了コード8の場合は先行する待機の出力を読む。他の失敗は診断に従う。\n"
+            "\n"
+            "人向けの通常出力は1件1行のJSON。エージェント環境では次の操作と終了・通知の要約を先に表示する。\n"
+            "表示しきれない本文は、終了行のagent_message_pathまたは通知本文ファイルから読む。\n"
+            "後続へ渡すのは本文のパス。案内した結果は待ち行列から除かれるため追加の回収は不要。\n"
+            "出力を失った場合はwait-journal/journal.jsonlの末尾のrowにあるagent_message_pathを読む。\n"
+            "出力形式と回収の詳細:\n"
+            "https://github.com/ak110/dotfiles/blob/master/docs/development/design-agents-runtime-results.md"
+        ),
         "epilog": "実行例:\n\n  atk agents wait\n  atk agents wait --root-session-id <起動応答のroot_session_id>",
     },
     "atk agents effort": {
@@ -397,17 +442,6 @@ HELP["atk worktree-stash"]["description"] += (
     "復元後のdropは固有refと対応する共有保護を回収する。update-dotfilesはpull前に旧update-dotfiles退避を保護し、"
     "今回の退避だけ復元成功後に回収する。"
 )
-HELP["atk wi show"]["description"] += (
-    "\n全文を保存した場合は、保存先・行数の後に、記入欄がある項目を"
-    "`記入欄: <ファイル名> <見出し> あり 開始行: <N>`で示し、記入欄が無い項目は`記入欄なし: <N>件`で件数を示す。"
-    "保存案内を含めて49152バイト以内なら全件を示す。"
-    "超える場合は、記入欄がある項目の全件数・先頭最大20件・全件を保存した索引ファイルの絶対パスを返す。"
-    "必要なファイル名を索引から探し、示された開始行から保存先の本文を読む。"
-    "記入欄が無い項目が0件の場合は件数の行を書かない。"
-    "見出しはAWIの`## ユーザーコメント`かUWIの`## 回答`、開始行は保存先での1始まりの行番号である。"
-    "\n節の照会: --section H2は反復指定でき、指定したH2節の本文を読む。"
-    "指定しない場合は本文全体を読み、--summary-onlyは要約だけを返す。"
-)
 HELP["atk wi add"]["description"] += (
     "\ntarget_repo: cwdのoriginと同値のURL、未登録のURLおよびローカルパスを受理する。"
     "cwdのorigin以外の登録remoteのURLは警告付きで受理する。"
@@ -504,7 +538,7 @@ def _with_result_line(description: str, result_line: str) -> str:
     marker = "\n前提: "
     head, separator, tail = description.partition(marker)
     if not separator:
-        return f"{description}{result_line}"
+        return f"{description}\n\n{result_line}"
     return f"{head}{result_line}{separator}{tail}"
 
 

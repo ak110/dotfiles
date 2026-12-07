@@ -15,7 +15,7 @@ from agent_toolkit._agents_server import launch_requests, plugin_root, result_pr
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._atk import review_table
-from agent_toolkit._common import codex_models, session_registry, state_paths, task_documents
+from agent_toolkit._common import codex_models, session_registry, task_documents
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import git_repository, review_bodies
 from agent_toolkit._testing.agents_server_support import (
@@ -94,7 +94,6 @@ async def test_role_reply_after_role_model_change(monkeypatch: pytest.MonkeyPatc
             session.model_type = "execute"
             session.explicit_role_model = False
         if phase.startswith("registry"):
-            monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
             session_registry.publish(
                 session.session_id,
                 state=session_registry.PublicationState.RESULT_COMPLETED,

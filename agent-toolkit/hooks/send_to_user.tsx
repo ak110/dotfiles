@@ -1,14 +1,9 @@
 import { reportMisdetectionGuidance, reportNotices } from "./automated_message.ts";
-import outputPolicy from "../agent_toolkit/_common/output-policy.ts";
 
 export const toolDescription = "作業の途中で、ユーザーにそのまま読んでもらう内容を送る。作業の実況や最後の回答には使わない。最後の回答は通常のテキストで届く。";
 export const recoveryRoute = "自動終了など送信後にツールを呼ぶ完了報告は kind: completion で送る。長い報告の前は `send_to_user_preflight({})` で前提を確認する。拒否後は通知の `body_ref` だけで保存本文を渡し、修正が必要な場合だけ本文の該当箇所を編集する。";
 
 export const questionRoute = "回答を求める質問・選択は、ツール一覧に`AskUserQuestion`があればそれで尋ね、なければmessageで送る。";
-export function deliveryGuidance(alreadyDelivered: boolean): string {
-  return alreadyDelivered && outputPolicy.full_guidance_once ? outputPolicy.send_repeat : outputPolicy.send_guidance;
-}
-
 // `AWI化ステータス`の値ごとに、理由の先頭に置く区分名と、区分名で始まらない場合の警告を対応付ける。
 // 書式と区分の定義元は`skills/report-to-user/SKILL.md`「進捗報告」にある。警告は区分を本文に挙げ、定義元を読まずに直せるようにする。
 // `済`の着手状態と根拠、`修正`の意味判定は担当が行い、この書式検査では判定しない。

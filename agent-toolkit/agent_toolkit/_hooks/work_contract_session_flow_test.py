@@ -8,7 +8,7 @@ import pathlib
 import pytest
 
 from agent_toolkit._agents_server import delegation_ownership, launch_requests
-from agent_toolkit._common import session_activity, session_registry, state_paths
+from agent_toolkit._common import session_activity, session_registry
 from agent_toolkit._hooks import pretooluse, progress_self_check, rules_context, user_prompt_submit, work_contract
 from agent_toolkit._testing.pretooluse_support import _run_hook_in_process as run_hook
 
@@ -172,7 +172,6 @@ def test_reverting_to_an_earlier_contract_notifies_again(tmp_path, monkeypatch, 
 
 
 def test_progress_contract_length_follows_registered_ownership(tmp_path, monkeypatch):
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     short = tmp_path / "own.md"
     short.write_text("全体作業契約は別に保管する\n", encoding="utf-8")
     monkeypatch.setattr(work_contract, "record_path", lambda _: short)

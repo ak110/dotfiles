@@ -10,7 +10,7 @@ lazy import json
 
 lazy import filelock
 
-from agent_toolkit._common import session_state
+from agent_toolkit._common import output_policy, session_state
 lazy from agent_toolkit._atk.wi import (
     background_sync,
     queue_changes,
@@ -27,6 +27,8 @@ lazy from agent_toolkit._hooks.notice import NoticeText
 lazy from agent_toolkit._hooks.notice_render import wi_queue_changes
 
 _STATE_KEY = "process_wi_change_notifications"
+GUIDANCE_SUBJECT = "main"
+GUIDANCE_NAME = "wi_queue"
 _PULL_INTERVAL_SECONDS = 60.0
 _SCAN_KEYS = ("notes", "index_path", "stamp", "pending_answers")
 _SCOPE_KEYS = (session_state.PROCESS_WI_STATE_KEY, session_state.PROCESS_WI_STARTED_AT_KEY)
@@ -35,6 +37,7 @@ _SCOPE_KEYS = (session_state.PROCESS_WI_STATE_KEY, session_state.PROCESS_WI_STAR
 class QueueNotice(NamedTuple):
     text: NoticeText
     receipt: str
+    full_guidance: bool
 
 
 def clear(state: dict) -> None:
@@ -64,8 +67,10 @@ def _schedule_pull(notes: pathlib.Path, session_id: str, current: dict, now: flo
         background_sync.schedule(notes)
 
 
-def _route_answers(answers: dict[str, tuple[str, str]], result: dict[str, str], session_id: str) -> dict[str, tuple[str, str]]:
-    pending: dict[str, tuple[str, str]] = {}
+def _route_answers(
+    answers: dict[str, tuple[str, list[str]]], result: dict[str, list[str]], session_id: str
+) -> dict[str, tuple[str, list[str]]]:
+    pending: dict[str, tuple[str, list[str]]] = {}
     active_submitters = None
     for key, answer in answers.items():
         submitter, line = answer
@@ -110,7 +115,7 @@ def build_notice(session_id: str) -> QueueNotice | None:
             same_index = current.get("notes") == str(notes) and stamp == current.get("stamp")
             if same_index:
                 # 投入元の終了・受領はindexを変更しないため、前回保留した回答の宛先だけ判定し直す。  # pyfltr: allow-comment
-                result: dict[str, str] = {}
+                result: dict[str, list[str]] = {}
                 answers = current.get("pending_answers", {})
             else:
                 sources = snapshot.progress_sources(session_id)
@@ -129,6 +134,7 @@ def build_notice(session_id: str) -> QueueNotice | None:
             if not result:
                 _remember(session_id, scope, before, updates, [])
                 return None
+            guidance, full_guidance = output_policy.guidance_text(live, GUIDANCE_SUBJECT, GUIDANCE_NAME)
             receipt = json.dumps(
                 {
                     "before": before,
@@ -141,7 +147,7 @@ def build_notice(session_id: str) -> QueueNotice | None:
         # 走査に失敗したWIキューの状態は確定せず、次の操作か既存の30分点検で確認する。  # pyfltr: allow-comment
         return None
 
-    return QueueNotice(wi_queue_changes(changes=list(result.values())), receipt)
+    return QueueNotice(wi_queue_changes(changes=list(result.values()), guidance=guidance), receipt, full_guidance)
 
 
 def finish_notice(session_id: str, receipt: str) -> None:

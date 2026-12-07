@@ -110,7 +110,6 @@ class FakeHost:
 @pytest.fixture(name="host")
 def _host(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> FakeHost:
     fake = FakeHost()
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg-config"))
     monkeypatch.setattr(service, "_run", fake.run)
     monkeypatch.setattr(service, "supported", lambda: True)
     monkeypatch.setattr(service, "_supervisor_pid", fake.supervisor_pid)

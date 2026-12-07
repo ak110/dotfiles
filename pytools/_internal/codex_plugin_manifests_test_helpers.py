@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 from agent_toolkit._agents_server import codex as codex_backend
-from agent_toolkit._agents_server import codex_quota
+from agent_toolkit._agents_server import codex_quota, codex_rpc
 
 from pytools._internal import codex_plugin_manifests as subject
 
@@ -144,7 +144,7 @@ async def _codex_hooks(codex_home: Path, root: Path, monkeypatch: pytest.MonkeyP
         return None
 
     monkeypatch.setenv("CODEX_HOME", str(codex_home))
-    monkeypatch.setattr(codex_backend, "APP_SERVER_WORKING_DIRECTORY", str(root))
+    monkeypatch.setattr(codex_rpc, "app_server_working_directory", lambda: str(root))
     async with codex_backend.JsonRpcProcess(ignore, ignore) as client:
         await client.start()
         return await client.request("hooks/list")

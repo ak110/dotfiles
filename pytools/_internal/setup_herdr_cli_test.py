@@ -333,7 +333,6 @@ def test_run_passes_same_curl_home_to_all_windows_children(
     monkeypatch.setattr(setup_herdr_cli.setup_cli_common, "find_powershell", lambda: "pwsh")
     monkeypatch.setattr(setup_herdr_cli.setup_cli_common, "prepend_path", lambda path: None)
     monkeypatch.setenv("CURL_HOME", str(tmp_path / "original-curl-home"))
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))
     monkeypatch.setenv("HERDR_HOME", str(tmp_path / ".herdr"))
     monkeypatch.delenv("HERDR_INSTALL_DIR", raising=False)
     launcher = tmp_path / ".herdr/packages/standalone/releases/version/herdr.exe"

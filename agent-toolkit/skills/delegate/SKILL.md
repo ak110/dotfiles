@@ -193,8 +193,11 @@ Codexの起動はhost-codexの`start_submit`と`start_status`に従う。
 
 ユーザーが程度の語（「軽微」「十分」など）で示した基準は、解釈で結果が変わるなら対象・主体・時機・除外の形に具体化し、確認の要否はconfirm-with-userスキルで決める。
 
-ホスト組み込みの委譲の本文は、`atk run-script delegation-prompt`（要求JSONは`--help`）が返す`prompt`をそのまま使う。
-`agents_server`の継続は`send_message`で今回の差分だけを渡し、`supplement`を必須入力や認可の代わりにしない。
+ホスト組み込みの委譲本文は`atk run-script delegation-prompt`の`prompt`をそのまま使う（要求JSONは`--help`）。
+`agents_server`の継続は`send_message`に差分だけを渡す。
+`supplement`で必須入力や認可を代用しない。
+終了済み担当の`send_message`には`previous_result_body: "path"`を指定する。
+`previous_result.agent_message_path`があれば、結果として扱う前に全文を読む。
 
 ## 引き継ぎ記録先
 
@@ -812,7 +815,7 @@ AWIの登録時に確定した調査は、対象の変化か新しい証拠が�
 
 委譲元は、WI投入担当の返却を要求単位で検収し、ユーザーの要求が欠けも歪みも無くWIへ保存されたことを確かめる。
 起動と返却の形式は`agent-toolkit:delegate/roles/add-wi.parent.md`にある。
-本書の「保存の手順」は`agent-toolkit:draft-wi/SKILL.md`の「保存前の確認」「投入」「保存結果の検収」「投入前の読み直し」を指し、CLI引数は`agent-toolkit:draft-wi/references/wi-saving.md`にある。
+本書の「保存の手順」は`agent-toolkit:draft-wi/SKILL.md`の「保存前の確認」「投入」「保存結果の検収」「投入前の読み直し」を指す。
 
 - 付随型の原稿を検収する前は、`agent-toolkit:draft-wi/SKILL.md`「WI原稿の意味の確認」とdraft-wiの「起票目的別の調査出口」を読む。
 - 続行不能の返却から質問・資料提供UWIを組む前は（会話の圧縮後の再開を含む）、confirm-with-userで確認するかを決める。
@@ -824,11 +827,10 @@ AWIの登録時に確定した調査は、対象の変化か新しい証拠が�
 
 ### 原稿の検収
 
-`既存項目の扱い`が再利用で原稿が`なし`の要求は、被覆と`判断の変更`だけを検収し、dry-run・抽出・`保存開始`を求めず、再利用したAWIと現行の優先区分を投入結果に記す（優先区分は保存の手順）。
+`既存項目の扱い`が再利用で原稿が`なし`の要求は、被覆と`判断の変更`だけを検収し、原稿の検収や`保存開始`を求めず、再利用したAWIと現行の優先区分を投入結果に記す（優先区分は保存の手順）。
 原稿のある要求は次の順で検収する。
 
-1. 起草者から独立に、意味確認の手順を「最初の判定」から行い、原稿・作業記録・CLIの保存出力を直接読む。
-   dry-runと抽出の担い手は`agent-toolkit:draft-wi`「保存前の確認」の手順3に従う。
+1. 起草者から独立に、意味確認の手順を「最初の判定」から行い、原稿の冒頭と本文、必要な作業記録を直接読む。
 2. 加えて次を確かめ、満たさない原稿は保存せず戻す。
    - ユーザーが確定した目的・要件・選好・認可を変える原稿にはユーザー由来の根拠がある。
      技術判断を変える原稿には、防いでいた害を引き継いだ現物とQCDの比較がある（対象の包含や目的の一致だけで覆した原稿は`agent-toolkit:draft-wi/SKILL.md`「方針と判断の記録との比較」へ差し戻す）。

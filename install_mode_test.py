@@ -11,6 +11,17 @@ import pytest
 from pytools._internal import prune_installation
 
 ROOT = Path(__file__).resolve().parent
+_BOOTSTRAP_MODULES = tuple(
+    f"agent-toolkit/agent_toolkit/{name}"
+    for name in (
+        "__init__.py",
+        "_common/__init__.py",
+        "_common/dotfiles_mode.py",
+        "_common/storage_locations.py",
+        "_common/next_action.py",
+        "_common/runtime_environment.py",
+    )
+)
 
 
 @pytest.mark.parametrize("mode", ["full", "minimal"])
@@ -22,11 +33,13 @@ def test_install_entry_persists_and_transmits_mode(mode, shell, tmp_path):
     home = tmp_path / "home"
     bin_directory = home / ".local/bin"
     bin_directory.mkdir(parents=True)
-    script = home / "dotfiles/agent-toolkit/agent_toolkit/_common/dotfiles_mode.py"
-    script.parent.mkdir(parents=True)
-    shutil.copy2(ROOT / "agent-toolkit/agent_toolkit/_common/dotfiles_mode.py", script)
+    # 導入前の素のPythonで読む、dotfilesモード設定と保存先の解決のモジュールだけを置く。  # pyfltr: allow-comment
+    for module in _BOOTSTRAP_MODULES:
+        target = home / "dotfiles" / module
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(ROOT / module, target)
     uv = bin_directory / "uv"
-    uv.write_text(f'#!/bin/sh\nshift 6\nexec "{sys.executable}" "$@"\n')
+    uv.write_text(f'#!/bin/sh\nshift 6\nexec "{sys.executable}" -I -S "$@"\n')
     uv.chmod(0o755)
     chezmoi = bin_directory / "chezmoi"
     chezmoi.write_text(

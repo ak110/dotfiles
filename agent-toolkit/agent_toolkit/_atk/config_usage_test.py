@@ -10,7 +10,6 @@ from agent_toolkit._atk import config, config_resolution, config_usage, usage_re
 from agent_toolkit._common import (
     display_time,
     payg_budget,
-    state_paths,
     usage_forecast,
     usage_observation,
     usage_settings,
@@ -26,8 +25,6 @@ __all__ = ["_isolate_platformdirs", "_isolate_serve_environment_fixture"]
 
 @pytest.fixture(autouse=True)
 def isolated_usage(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path / "usage")
-    monkeypatch.setattr(usage_observation, "state_dir", lambda: tmp_path / "usage")
     monkeypatch.setattr(config_usage.time, "time", lambda: 100.0)
     monkeypatch.setattr(usage_refresh, "ensure_fresh", lambda **_kwargs: None)
 

@@ -144,6 +144,7 @@ async def test_weekly_payg_remote_observation_states(
         release_ready.set()
 
 
+@pytest.mark.real_host
 @pytest.mark.asyncio(loop_scope="session")
 async def test_remote_payg_explains_expired_week_while_idle_and_loading(
     screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch

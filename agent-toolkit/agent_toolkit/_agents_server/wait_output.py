@@ -54,12 +54,13 @@ def notice_next_action(label: object) -> str:
 class BodyFileWriter:
     """終了時の本文を、受け取る会話のmanaged-tempへ1件1ファイルで書く。  pyfltr: allow-comment"""
 
-    def __init__(self) -> None:
+    def __init__(self, conversation_session_id: str | None = None) -> None:
         self._directory: pathlib.Path | None = None
+        self._conversation_session_id = conversation_session_id
 
     def _resolve_directory(self) -> pathlib.Path:
         if self._directory is None:
-            session_id = delegated_session.current_conversation_session_id(os.environ)
+            session_id = self._conversation_session_id or delegated_session.current_conversation_session_id(os.environ)
             if session_id:
                 directory = _managed_temp.resolve_session_temp(session_id) / wait_body_observation.BODY_DIRECTORY
                 directory.mkdir(mode=private_directory.MODE, exist_ok=True)
@@ -83,7 +84,7 @@ class BodyFileWriter:
 
 def public_wait_response(payload: Mapping[str, Any]) -> dict[str, Any]:
     response = result_projection.public_result(payload)
-    for key in ("seconds_since_activity", "agent_message_path"):
+    for key in ("seconds_since_activity", "agent_message_path", "summary"):
         if key in payload:
             response[key] = payload[key]
     if isinstance(payload.get("api_error"), Mapping):
