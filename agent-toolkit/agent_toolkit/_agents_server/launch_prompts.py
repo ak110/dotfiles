@@ -27,7 +27,7 @@ TASK_MODEL_TYPES = {
     "external-write-review.subagent.md": "review_fast",
     "lane-integration.subagent.md": "execute",
     "pick-wi-explain.subagent.md": "chores_fast",
-    "reader-fit-review.subagent.md": "review_fast",
+    "reader-fit-review.subagent.md": "review",
     "refine-prompt.subagent.md": "chores",
     "session-termination.subagent.md": "execute",
     "usability-review.subagent.md": "review",

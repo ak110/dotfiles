@@ -32,7 +32,11 @@ from agent_toolkit._agents_server.launch_requests_inputs import (
     with_startup_documents,
     wrap_delivery_body,
 )
-from agent_toolkit._agents_server.launch_requests_materials import prepare_lane_owner_inputs, prepare_reader_materials
+from agent_toolkit._agents_server.launch_requests_materials import (
+    prepare_exec_review_head,
+    prepare_lane_owner_inputs,
+    prepare_reader_materials,
+)
 from agent_toolkit._agents_server.launch_requests_preflight import (
     PREFLIGHT_COMMANDS,
     _check_plugin_commands_sync,
@@ -568,7 +572,7 @@ def task_document_inputs(subagent_md_path: str) -> dict[str, Any]:
 
 def task_start_inputs(subagent_md_path: str, params: Mapping[str, str], cwd: str) -> dict[str, str]:
     document = resolve_task_document_path(subagent_md_path).resolve()
-    return dict(prepare_lane_owner_inputs(document, params, launch_cwd=cwd))
+    return dict(prepare_exec_review_head(document, prepare_lane_owner_inputs(document, params, launch_cwd=cwd), cwd))
 
 
 def builtin_task_prompt(subagent_md_path: str, extra_params: Mapping[str, str], *, cwd: str | None = None) -> str:

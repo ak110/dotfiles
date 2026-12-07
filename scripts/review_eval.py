@@ -27,6 +27,7 @@ import subprocess
 import sys
 from typing import Any
 
+from agent_toolkit._agents_server import launch_requests_materials
 from agent_toolkit._atk import review_material_history, review_table, trial_worktree
 from agent_toolkit._atk.managed_temp import paths as trial_paths
 from agent_toolkit._atk.managed_temp import resources
@@ -605,7 +606,7 @@ def _draft_findings(path: pathlib.Path) -> tuple[list[str], dict[str, str]]:
         required |= {"ユーザー向け部分の確認", "読者別探索"}
     if not required <= fields.keys() or any(not fields[key] for key in required - {"指摘"}):
         raise ValueError(f"投入前レビューの必要欄が不足: {path}")
-    if fields["確認段階"] not in {"方針", "本文"}:
+    if fields["確認段階"] not in launch_requests_materials.WI_DRAFT_REVIEW_STAGE_MATERIALS:
         raise ValueError(f"投入前レビューの確認段階が不正: {path}")
     if not findings or any(not item.strip() for item in findings):
         raise ValueError(f"投入前レビューの指摘欄が空: {path}")

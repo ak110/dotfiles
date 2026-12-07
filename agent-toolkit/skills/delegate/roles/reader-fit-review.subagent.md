@@ -1,6 +1,6 @@
 ---
 mode: explore
-model_type: review_fast
+model_type: review
 required_inputs:
 - 成果物
 - 種別

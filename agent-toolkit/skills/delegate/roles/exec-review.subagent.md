@@ -94,6 +94,7 @@ startup_documents:
 
 `agent-toolkit:delegate/references/subagent.md`「返却形式の受け渡し」に従う。
 完成条件証拠を求められた場合だけ、末尾に`agent-toolkit:exec-review/references/review-record.md`「条件別判定行の形式」の判定行を全条件の数だけ書く。
+判定行は初回・再レビュー・後任のどれでも同節の`--emit-template`の雛形から書き、行の名前・番号・原文を変えずに判定と根拠だけを書く。
 固定対象を持つWIでは、`agent-toolkit:exec-review/references/review-record-acceptance.md`「固定対象の確認」の固定対象証拠の行も置く。
 要約などの地の文は加えず、役割固有の規定行だけを返す。
 
@@ -114,6 +115,7 @@ startup_documents:
 ```
 
 - `達成`行の`根拠:`は`agent-toolkit:exec-review/references/review-record.md`「根拠の書き方」の所在と観測内容の組とし、組を示せない条件は`根拠不足`とする。
+- `引用照合`の根拠で複数の原文要求を参照する時は、`原文要求1・2・3`の中黒か`原文要求1〜3`の範囲で書く。
 - 指摘が0件でも1件以上（回答は後でレビュー対象者が書く）でも、`状態`は`completed`とする。
 - `未解決の指摘数`は、複数のレビュー基準を受け取った場合は全基準の合算値とする。
 - `要求外の追加:`は毎ラウンド必須とし、差分が導入した新機能・表示・説明・状態・設定・防御のうち、原文要求、観測済みの欠陥、draft-wiの「判断の印」を付けた要件のどれにも対応付かないものを挙げ、種類6として管理表へ登録する。

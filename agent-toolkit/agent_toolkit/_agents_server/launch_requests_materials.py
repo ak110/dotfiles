@@ -323,13 +323,42 @@ def prepare_reader_materials(params: Mapping[str, str], *, continuation: bool = 
     return prepared
 
 
+def changed_screens(value: str) -> list[str]:
+    """usability-reviewの入力`変更画面`を、1画面を1要素とする配列として読む。  pyfltr: allow-comment"""
+    try:
+        screens = json.loads(value)
+    except json.JSONDecodeError as error:
+        raise ValueError(f"JSONの配列として読めない: {error}") from error
+    if not isinstance(screens, list) or not screens or any(not isinstance(item, str) or not item.strip() for item in screens):
+        raise ValueError("空でない文字列を要素とする空でないJSON配列ではない")
+    return screens
+
+
+def _check_changed_screens(params: Mapping[str, str]) -> None:
+    try:
+        changed_screens(params.get("変更画面", ""))
+    except ValueError as error:
+        raise LaunchInputError(
+            f"usability-reviewの起動入力が不成立です: `変更画面`: {error}。委譲先は起動していない。",
+            next_action=(
+                '`変更画面`は1画面を1要素とするJSON配列で渡す（1画面でも`["/settings（設定を開く）"]`）。'
+                "各要素は画面のパスかURLと、その表示状態を出す操作手順の文字列とし、1つの要素に複数の画面を書かずに`start`を再発行する"
+            ),
+        ) from error
+
+
+WI_DRAFT_REVIEW_STAGE_MATERIALS = {"方針": "方針", "本文": "原稿", "投入不要": "判定の記録"}
+
+
 def _check_explore_materials(task_document: pathlib.Path, params: Mapping[str, str]) -> None:
     role = task_document.name.removesuffix(task_documents.TASK_DOCUMENT_SUFFIX)
+    if role == "usability-review":
+        _check_changed_screens(params)
     if role == "wi-draft-review":
         stage = params.get("確認段階", "本文")
-        if stage not in {"方針", "本文"}:
-            raise _material_error("確認段階", "方針または本文を指定する。省略時は本文")
-        name = "方針" if stage == "方針" else "原稿"
+        if stage not in WI_DRAFT_REVIEW_STAGE_MATERIALS:
+            raise _material_error("確認段階", f"{'・'.join(WI_DRAFT_REVIEW_STAGE_MATERIALS)}のどれかを指定する。省略時は本文")
+        name = WI_DRAFT_REVIEW_STAGE_MATERIALS[stage]
         if not params.get(name):
             raise _material_error(name, f"{stage}段階で必要")
         for material in (name, "要求原本", "調査原本", "ユーザー向け部分", "dry-run出力"):
@@ -428,6 +457,36 @@ def prepare_lane_owner_inputs(
     return params
 
 
+_FULL_OID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+
+
+def full_review_head(value: str, cwd: str | None, *, undelivered: str) -> str:
+    value = value.strip()
+    if _FULL_OID.fullmatch(value):
+        return value
+    next_action = f"対象の作業ツリーで`git rev-parse {value or '<対象HEAD>'}`を実行し、`対象HEAD`へ完全OIDを渡して再発行する"
+    result = git_command.run(
+        ["rev-parse", "--verify", "--end-of-options", f"{value}^{{commit}}"],
+        cwd=cwd or None,
+        capture_output=True,
+        text=True,
+        timeout=PREFLIGHT_TIMEOUT,
+        check=False,
+    )
+    if not value or result.returncode != 0:
+        raise LaunchInputError(
+            f"`対象HEAD`を一意なcommitの完全OIDへ解決できない: {value}: {result.stderr.strip()}。{undelivered}",
+            next_action=next_action,
+        )
+    return result.stdout.strip()
+
+
+def prepare_exec_review_head(document: pathlib.Path, params: Mapping[str, str], cwd: str | None) -> Mapping[str, str]:
+    if document.name != "exec-review.subagent.md" or not params.get("対象HEAD", "").strip():
+        return params
+    return {**params, "対象HEAD": full_review_head(params["対象HEAD"], cwd, undelivered="委譲先は起動していない。")}
+
+
 _REVIEW_BASES = ("計画", "CI記録", "WI")
 _REVIEW_BASIS_SEPARATOR = re.compile(r"[、,，､]")
 _REVIEW_WI_NAME = re.compile(r"[0-9]{8}-[0-9]{6}-[0-9]{3}\.md")
@@ -450,6 +509,7 @@ def _review_basis_error(reason: str) -> LaunchInputError:
             "`計画`は`計画`に処理対象WI一覧の絶対パス、`CI記録`は`CI記録`・`修正系列の開始時のHEAD`・`原因commitOID`・`review_contract`、"
             "`計画`を含まない`WI`は`WI記録`・`開始時のHEAD`を渡す"
             "（例: `レビュー基準: 計画`と`計画: /abs/plan.md`）。"
+            "計画・WI・CI記録の無い作業は`レビュー基準: WI`・`WI記録: 記録なし`・`開始時のHEAD`・`review_contract`を渡す。"
             "入力の定義は`skills/delegate/roles/exec-review.subagent.md`「入力」にある"
         ),
     )

@@ -284,6 +284,7 @@ def commit_ci_review(
             next_action="保存元の絶対パスで取得してから再実行してください",
         )
     working = _plan_file.working_lists_root(home, directory) / working_relative.name
+    record_name = _bundle_kinds.sibling_name(working.name, _bundle_kinds.SIMILAR_REVIEW)
     if checkout_record is not None and not working.exists():
         _plans_checkout.remove_checkout_record(requested_relative, directory=directory)
         return {"plan_file": relative.as_posix(), "paths": (), "message": "", "kind": "ci-review"}
@@ -295,25 +296,34 @@ def commit_ci_review(
                 "保存済みの表は`atk wi-processing-lists checkout <保存元の絶対パス>`で取得してから編集する"
             ),
         )
-    snapshots = _plans_storage.working_snapshots((working,))
-    working_contents = {working.name: snapshots[working][1]}
+    working_files = _plans_bundle.with_similar_review(working)
+    snapshots = _plans_storage.working_snapshots(working_files)
+    working_contents = {path.name: snapshots[path][1] for path in working_files}
     with _atk_git_sync.repo_lock(private_notes, timeout=lock_timeout):
         saved = _plan_file.saved_plan_path(private_notes, directory, relative)
+        saved_files = (saved, saved.with_name(record_name))
         _atk_git_sync.ensure_not_rebasing(private_notes)
-        if saved.exists() and (saved.is_symlink() or not saved.is_file()):
-            raise _wi_web_input.WebInputError(
-                f"保存先のCI対応レビュー指摘管理表が通常ファイルではありません: {saved}",
-                next_action=recover_from_failure(
-                    component="計画の保存先",
-                    evidence="診断と管理repoの状態",
-                    first_step=f"`git -C {private_notes} status`で保存先の状態を確認する",
-                    retry="保存済みの内容を確認し、未反映の処理だけを再実行する",
-                ),
-            )
-        saved_contents = {saved.name: saved.read_bytes()} if saved.is_file() else {}
+        for saved_file in saved_files:
+            if saved_file.exists() and (saved_file.is_symlink() or not saved_file.is_file()):
+                raise _wi_web_input.WebInputError(
+                    f"保存先のCI対応レビュー指摘管理表が通常ファイルではありません: {saved_file}",
+                    next_action=recover_from_failure(
+                        component="計画の保存先",
+                        evidence="診断と管理repoの状態",
+                        first_step=f"`git -C {private_notes} status`で保存先の状態を確認する",
+                        retry="保存済みの内容を確認し、未反映の処理だけを再実行する",
+                    ),
+                )
+        saved_contents = {path.name: path.read_bytes() for path in saved_files if path.is_file()}
         if checkout_record is not None:
             remote_contents = (
-                _plans_bundle.bundle_contents_at_ref(private_notes, relative, "@{u}", directory=directory)
+                {
+                    name: content
+                    for path in (relative, relative.with_name(record_name))
+                    for name, content in _plans_bundle.bundle_contents_at_ref(
+                        private_notes, path, "@{u}", directory=directory
+                    ).items()
+                }
                 if _atk_git_sync.has_remote(private_notes)
                 else saved_contents
             )
@@ -346,27 +356,36 @@ def commit_ci_review(
             )
         if saved_contents != working_contents:
             saved.parent.mkdir(parents=True, exist_ok=True)
-            if saved_contents:
-                saved.write_bytes(working_contents[working.name])
-            else:
-                descriptor = os.open(saved, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-                with os.fdopen(descriptor, "wb") as output:
-                    output.write(working_contents[working.name])
-        if saved.read_bytes() != working_contents[working.name]:
-            raise _wi_web_input.WebInputError(
-                f"保存したCI対応レビュー指摘管理表の読戻し内容が一致しません: {saved}",
-                next_action=_plans_bundle.READBACK_NEXT_ACTION,
-            )
-        relative_path = _plans_bundle.as_relative_notes_path(saved, private_notes)
+            for saved_file in saved_files:
+                content = working_contents.get(saved_file.name)
+                if content is None:
+                    saved_file.unlink(missing_ok=True)
+                elif saved_file.name in saved_contents:
+                    saved_file.write_bytes(content)
+                else:
+                    descriptor = os.open(saved_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                    with os.fdopen(descriptor, "wb") as output:
+                        output.write(content)
+        for saved_file in saved_files:
+            if saved_file.name in working_contents and saved_file.read_bytes() != working_contents[saved_file.name]:
+                raise _wi_web_input.WebInputError(
+                    f"保存したCI対応レビュー指摘管理表の読戻し内容が一致しません: {saved_file}",
+                    next_action=_plans_bundle.READBACK_NEXT_ACTION,
+                )
+        relative_paths = tuple(
+            _plans_bundle.as_relative_notes_path(path, private_notes)
+            for path in saved_files
+            if path.name in working_contents or path.name in saved_contents
+        )
         message = f"chore: update CI review {working.stem}"
-        _atk_git_sync.commit_and_push(private_notes, message, (relative_path,), skip_push=True)
-        _plans_storage.remove_checked_out_working_bundle((working,), snapshots, working_relative)
+        _atk_git_sync.commit_and_push(private_notes, message, relative_paths, skip_push=True)
+        _plans_storage.remove_checked_out_working_bundle(working_files, snapshots, working_relative)
         if checkout_record is not None:
             _plans_checkout.remove_checkout_record(requested_relative, directory=directory)
     sync_code = _background_sync.finish_local_save(private_notes, 0, skip=skip_push)
     return {
         "plan_file": relative.as_posix(),
-        "paths": (relative_path,),
+        "paths": relative_paths,
         "message": message,
         "kind": "ci-review",
         "sync_code": sync_code,

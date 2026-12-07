@@ -33,6 +33,8 @@
 <!-- input-contract:exec-review:end -->
 
 値の決め方はexec-reviewの「起動」にあり、`subagent_md_path`には`exec-review`を渡す。
+計画・WI・CI記録の無い作業（定期の取り込み、統合だけの作業など）は、`レビュー基準: WI`、`WI記録: 記録なし`、`開始時のHEAD`、`review_contract`を渡す。
+条項は作業の指示と従う手順書から作り、書式は`agent-toolkit:exec-review/references/review-contract.md`「review_contractの書式」に従う。
 `評価用WI原本`は、レビュー評価で過去の要求を固定する時だけ、WI名から保存本文の絶対パスへのJSON辞書の絶対パスで渡す。
 評価では全工程で同じ原本を使い、一覧の不足・読み取り不能は最新キューで補わずに失敗させる。
 
@@ -89,6 +91,7 @@
 
 `agent-toolkit:delegate/references/subagent.md`「返却形式の受け渡し」に従う。
 完成条件証拠を求められた場合だけ、末尾に`agent-toolkit:exec-review/references/review-record.md`「条件別判定行の形式」の判定行を全条件の数だけ書く。
+判定行は初回・再レビュー・後任のどれでも同節の`--emit-template`の雛形から書き、行の名前・番号・原文を変えずに判定と根拠だけを書く。
 固定対象を持つWIでは、`agent-toolkit:exec-review/references/review-record-acceptance.md`「固定対象の確認」の固定対象証拠の行も置く。
 要約などの地の文は加えず、役割固有の規定行だけを返す。
 
@@ -109,6 +112,7 @@
 ```
 
 - `達成`行の`根拠:`は`agent-toolkit:exec-review/references/review-record.md`「根拠の書き方」の所在と観測内容の組とし、組を示せない条件は`根拠不足`とする。
+- `引用照合`の根拠で複数の原文要求を参照する時は、`原文要求1・2・3`の中黒か`原文要求1〜3`の範囲で書く。
 - 指摘が0件でも1件以上（回答は後でレビュー対象者が書く）でも、`状態`は`completed`とする。
 - `未解決の指摘数`は、複数のレビュー基準を受け取った場合は全基準の合算値とする。
 - `要求外の追加:`は毎ラウンド必須とし、差分が導入した新機能・表示・説明・状態・設定・防御のうち、原文要求、観測済みの欠陥、draft-wiの「判断の印」を付けた要件のどれにも対応付かないものを挙げ、種類6として管理表へ登録する。

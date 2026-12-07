@@ -343,7 +343,7 @@ def _markdown_requirement_units(passage: str) -> list[str]:
     return units
 
 
-def _origin_units(original: str) -> list[list[str]]:
+def origin_units(original: str) -> list[list[str]]:
     passages = [
         (text, parse_markdown)
         for heading in (_QUOTED_HEADING, "ユーザーコメント", "回答")
@@ -385,6 +385,21 @@ _EXCLUSIONS = r"(失効|割当外|投入元で完了|回答済み|背景|重複)
 _NUMBER_RANGE = r"([1-9][0-9]*)(?:-([1-9][0-9]*))?"
 
 
+_REQUIREMENT_REFERENCE = re.compile(r"原文要求([1-9][0-9]*(?:[・〜～][1-9][0-9]*)*)")
+
+
+def requirement_references(evidence: str) -> dict[str, None]:
+    numbers: dict[str, None] = {}
+    for group in _REQUIREMENT_REFERENCE.findall(evidence):
+        for item in group.split("・"):
+            first, _, last = item.replace("～", "〜").partition("〜")
+            if last and "〜" not in last and int(first) < int(last):
+                numbers.update(dict.fromkeys(str(number) for number in range(int(first), int(last) + 1)))
+            else:
+                numbers.update(dict.fromkeys(part for part in item.replace("～", "〜").split("〜")))
+    return numbers
+
+
 def pending_observation_verdict(verdict: str, evidence: str) -> bool:
     return verdict == "根拠不足" and bool(re.fullmatch(r"(?:延期|公開後)(?:[:：。]\s*|\s+)\S.*", evidence))
 
@@ -405,13 +420,7 @@ def _validate_passage(
     if not deferred and verdict in {"未達", "根拠不足"}:
         return [f"{label}: {verdict}"]
 
-    numbers = (
-        dict.fromkeys(
-            number for group in re.findall(r"原文要求([1-9][0-9]*(?:・[1-9][0-9]*)*)", evidence) for number in group.split("・")
-        )
-        if verdict == "達成" or deferred
-        else {}
-    )
+    numbers = requirement_references(evidence) if verdict == "達成" or deferred else {}
     pending = {index: unit for index, unit in enumerate(units, 1) if index not in exclusions}
     errors = []
     has_deferred_unit = False
@@ -438,6 +447,11 @@ def _validate_passage(
             errors.append(f"{label}.{index}: 原文単位の判定が重複している")
     for index, unit in pending.items():
         errors.append(f"{label}.{index}: 原文要求の達成または除外の判定が無い: {unit}")
+    if pending and numbers:
+        errors.append(
+            f"{label}: 根拠から読んだ原文要求の番号は{'・'.join(numbers)}。"
+            "複数の番号は`原文要求1・2・3`の中黒か`原文要求1〜3`の範囲で書く"
+        )
     for index in exclusions.keys() - set(range(1, len(units) + 1)):
         errors.append(f"{label}.{index}: 原本にない原文単位を除外している")
     return errors
@@ -484,7 +498,7 @@ def validate_origin_verdicts(result: str, originals: Mapping[str, str], *, pendi
                 errors.append(f"{name} 原文要求{index}: 重複または{verdict}")
             rows[index] = (" ".join(quote.split()), verdict, evidence)
     for name, original in originals.items():
-        passages = _origin_units(original)
+        passages = origin_units(original)
         recorded = requirements.get(name, {})
         raw_units = _raw_origin_units(original)
         if raw_units:

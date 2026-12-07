@@ -15,7 +15,7 @@ from agent_toolkit._review import review_table_format as format_table
 from cost_metrics import _history, saved_review_tables
 from session_evidence_stats import _parse_cli_timestamp
 
-_CLASSIFICATIONS = ("前回から残存", "修正に起因", "前回の見落とし", "新しい変更", "要求追加", "区分なし")
+_CLASSIFICATIONS = draft_review_rounds.CLASSIFICATIONS
 
 
 def rate(passed: int, failed: int) -> float | str:
@@ -27,17 +27,37 @@ def _withdrawn(row: list[str]) -> bool:
     return origin is not None and row[6] == format_table.withdrawn_reason(origin, int(row[0]))
 
 
+def _exclusion(row: list[str]) -> str | None:
+    if format_table.classification(format_table.issue_content(row)) == "要求追加":
+        return "要求追加"
+    decision = [
+        line.removeprefix("採否:").strip()
+        for line in format_table.decision_content(row).splitlines()
+        if line.startswith("採否:")
+    ]
+    if decision == ["不採用"] and format_table.rejection_reason_class(row[6]) == "レビュー担当の前提の誤り・撤回":
+        return "取り下げ"
+    return None
+
+
 def exec_period(tables: list[list[list[str]]]) -> dict[str, Any]:
     passed = failed = undetermined = initial_issues = 0
     classifications: collections.Counter[str] = collections.Counter()
     second: collections.Counter[str] = collections.Counter()
     maximum: collections.Counter[int] = collections.Counter()
+    excluded: collections.Counter[str] = collections.Counter()
     for rows in tables:
         track = [(number, row) for number, row in enumerate(rows, 1) if row[1] == "exec-review"]
         maximum[max((int(row[0]) for _, row in track), default=0)] += 1
-        issues = [
-            (number, row) for number, row in track if not row[2].strip().startswith("担当の記録:") and not _withdrawn(row)
-        ]
+        issues = []
+        for number, row in track:
+            if row[2].strip().startswith("担当の記録:") or _withdrawn(row):
+                continue
+            reason = _exclusion(row) if int(row[0]) >= 2 else None
+            if reason is not None:
+                excluded[reason] += 1
+                continue
+            issues.append((number, row))
         for _, row in issues:
             if int(row[0]) >= 2:
                 category = format_table.classification(row[3])
@@ -46,15 +66,18 @@ def exec_period(tables: list[list[list[str]]]) -> dict[str, Any]:
                 if int(row[0]) == 2:
                     second[category] += 1
         first = [number for number, row in issues if int(row[0]) == 1]
-        initial_issues += bool(first)
+        if not first:
+            excluded["初回なし"] += bool(issues)
+            continue
+        initial_issues += 1
         if any(int(row[0]) == 2 for _, row in issues):
             failed += 1
-        elif first and all(
+        elif all(
             any("再確認: ラウンド2 完了" in cell.splitlines() for cell in format_table.display_row(rows, number)[5:7])
             for number in first
         ):
             passed += 1
-        elif first:
+        else:
             undetermined += 1
     return {
         "tables": len(tables),
@@ -65,6 +88,7 @@ def exec_period(tables: list[list[list[str]]]) -> dict[str, Any]:
         "pass_rate": rate(passed, failed),
         "second_classifications": {category: second[category] for category in _CLASSIFICATIONS},
         "later_classifications": {category: classifications[category] for category in _CLASSIFICATIONS},
+        "excluded": {reason: excluded[reason] for reason in ("取り下げ", "要求追加", "初回なし")},
         "maximum_round_distribution": dict(sorted(maximum.items())),
     }
 
