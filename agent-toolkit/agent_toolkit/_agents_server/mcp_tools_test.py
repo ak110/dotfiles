@@ -464,6 +464,11 @@ async def test_completion_display_only_normalizes_the_end(monkeypatch, tmp_path,
     message = body + tail
     result = await mcp_tools.send_to_user(message=message, kind=kind)
     assert result["ok"] is True
+    # 圧縮で条文が落ちても、送達の直後の結果が再掲の禁止と条文の所在を示す。 pyfltr: allow-comment
+    assert result["next_action"] == (
+        "表示済み。同じターンの最後の回答では、この本文を繰り返さず言い換えもしない"
+        "（agent-toolkit:confirm-with-user/SKILL.md「手段の選択」）"
+    )
     if kind is None:
         deliver.assert_awaited_once_with(session, "send_to_user", {"message": message})
         assert completion_exit.read_receipt(session, identifier, root=tmp_path) is None

@@ -105,6 +105,12 @@ _NEXT_ACTION_NO_RUNS = (
 )
 
 
+_NEXT_ACTION_SUCCESS = (
+    "公開を担当しているなら、続くリリースの判定と公開後の操作を"
+    "`agent-toolkit:publish-changes/SKILL.md`「プロジェクト固有の公開後の操作とリリース」で決める"
+)
+
+
 _NEXT_ACTION_NO_CI_CONFIG = "CI定義なしとして、ローカル検証の成功と組にして次の工程へ進む"
 
 
