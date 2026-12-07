@@ -450,6 +450,7 @@ def _review_basis_error(reason: str) -> LaunchInputError:
             "`計画`は`計画`に処理対象WI一覧の絶対パス、`CI記録`は`CI記録`・`修正系列の開始時のHEAD`・`原因commitOID`・`review_contract`、"
             "`計画`を含まない`WI`は`WI記録`・`開始時のHEAD`を渡す"
             "（例: `レビュー基準: 計画`と`計画: /abs/plan.md`）。"
+            "計画・WI・CI記録の無い作業は`レビュー基準: WI`・`WI記録: 記録なし`・`開始時のHEAD`・`review_contract`を渡す。"
             "入力の定義は`skills/delegate/roles/exec-review.subagent.md`「入力」にある"
         ),
     )

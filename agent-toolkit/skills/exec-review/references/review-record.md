@@ -60,6 +60,7 @@
 区分の`失効`・`割当外`・`背景`は`agent-toolkit:exec-review/references/review-record-verdicts.md`「判定の値」の同名の区分と同じ意味とし、`投入元で完了`は投入元が既に済ませた単位、`回答済み`は回答で済んだ問い、`重複`は同じ原文の他の単位と同じ要求に使う。
 同じ理由の除外は、返却形式の範囲の書き方で一度だけ書く。
 受領者は、採用の前に、計画と`WI記録`が指定する対象の原本を`check-exec-review-origin`に渡して終了0を確かめ、各行の意味と出所を確かめる。
+`WI記録: 記録なし`の返却は、この検査を使わず`review_contract`の各条項の判定と根拠を本文で確かめる。
 条件表とレビューHEADの渡し方は`agent-toolkit:exec-review/references/review-record-acceptance.md`「統合時の完成条件判定」に従う。
 本文の保存名はWI名にそろえる。
 固定対象があるWIでは、同じ原本と判定に`agent-toolkit:exec-review/references/review-record-acceptance.md`「固定対象の確認」の引数も渡す。

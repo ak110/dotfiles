@@ -546,6 +546,8 @@ async def test_exec_review_basis_preflight_rejects_before_launch(
     assert expected in str(rejected.value)
     if case != "plan-unreadable":
         assert "レビュー基準" in rejected.value.next_action
+    if case == "plan-omitted":
+        assert "`レビュー基準: WI`・`WI記録: 記録なし`・`開始時のHEAD`・`review_contract`" in rejected.value.next_action
     sender.assert_not_awaited()
 
 
@@ -556,6 +558,12 @@ async def test_exec_review_basis_preflight_rejects_before_launch(
         {"レビュー基準": "計画", "WI記録": f"参考: {_WI_REFERENCE}"},
         {"レビュー基準": "CI記録", "CI記録": "記録", "修正系列の開始時のHEAD": "abc1234", "原因commitOID": "def5678"},
         {"レビュー基準": "WI", "WI記録": "記録なし", "開始時のHEAD": "abc1234"},
+        {
+            "レビュー基準": "WI",
+            "WI記録": "記録なし",
+            "開始時のHEAD": "abc1234",
+            "review_contract": "条項: 取り込み\n内容: 手順書の成果\n出典: 指示",
+        },
     ],
 )
 @pytest.mark.asyncio
