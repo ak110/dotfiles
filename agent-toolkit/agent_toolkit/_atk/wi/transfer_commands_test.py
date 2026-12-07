@@ -1,10 +1,8 @@
-"""別環境へWIを移すためにユーザーがbatファイルで使うコマンドの組を、そのままの形でCLIの入口から確かめる。
+"""別環境へWIを移すbatのコマンドの組を、そのままの形でCLIの入口から確かめる。
 
-batの組（2026-12-07のユーザーの要望）:
-    atk wi list --pull <FILTER>
-    atk wi show --all --skip-pull <FILTER>
-    atk wi rm --all --skip-pull <FILTER>
-    FILTER: --target-repo=github.com/ak110/dotfiles --target-repo=github.com/ak110/pyfltr --target-repo=github.com/ak110/pytilpack
+batの組（2026-12-07のユーザーの要望）は`atk wi list --pull`、`show --all --skip-pull`、`rm --all --skip-pull`に、
+等号付きの`--target-repo`を3つ付けて実行する。
+pyfltr: allow-comment
 """
 
 import io

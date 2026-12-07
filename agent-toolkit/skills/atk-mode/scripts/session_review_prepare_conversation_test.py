@@ -11,8 +11,8 @@ import pytest
 import session_review_evidence as evidence
 import session_review_prepare as prepare
 from agent_toolkit._atk import session_record_format
-from agent_toolkit._common import message_format
 from agent_toolkit._atk.serve import sessions_models
+from agent_toolkit._common import message_format
 from agent_toolkit._testing import delegated_threads
 from agent_toolkit._testing import session_evidence_support as support
 from agent_toolkit._testing.session_review_prepare_support import (
@@ -708,7 +708,6 @@ def test_digest_shows_failed_background_task_and_foreground_agent_result(
 def test_digest_shows_follow_up_delivery_in_full_after_the_first_request(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], host: str
 ) -> None:
-    """委譲元からagents_server経由で届いた追送を、最初の依頼と分けて全文で要約へ載せる。"""
     resources = message_format.auto_message("追送のリソース案内", source="agent-toolkit", kind="plugin-resources")
     follow_up = "追加の作業。" + "全文を保つ本文。" * 300
     texts = [
@@ -734,6 +733,7 @@ def test_digest_shows_follow_up_delivery_in_full_after_the_first_request(
         rollout_dir = codex_home / "sessions" / "2026" / "09" / "06"
         rollout_dir.mkdir(parents=True)
         thread_id = "019900aa-bbbb-7ccc-8ddd-eeeeeeeeeeef"
+
         def message(role: str, kind: str, text: str) -> dict[str, Any]:
             return {
                 "timestamp": stamp,

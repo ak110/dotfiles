@@ -1,9 +1,8 @@
-"""update-dotfilesのプラグインの取り込みが、他の編集者の未commitの変更を自動で退避しないことを実Gitで確かめる。"""
-
 import argparse
 import pathlib
 import subprocess
 import sys
+import typing
 
 import pytest
 
@@ -113,7 +112,7 @@ def test_failure_guidance_does_not_ask_for_pull_rebase(
     context = update_dotfiles._Context(args=argparse.Namespace(), total=3, git_timeout=60)  # noqa: SLF001  # pylint: disable=protected-access
     runner = update_dotfiles._runners(context)["dotfilesプラグインのgit pull"]  # noqa: SLF001  # pylint: disable=protected-access
 
-    assert runner(None) == 0  # type: ignore[arg-type]
+    assert runner(typing.cast("update_dotfiles.update_dotfiles_stages.Stage", None)) == 0
 
     [(title, action)] = failures
     assert "sample" in title

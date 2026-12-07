@@ -1,5 +1,3 @@
-"""担当の起動準備で`<役割名>.subagent.md`の本文を読む操作への案内の試験。"""
-
 import pathlib
 from types import SimpleNamespace
 

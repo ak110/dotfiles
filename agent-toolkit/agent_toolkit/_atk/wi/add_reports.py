@@ -459,7 +459,7 @@ def deferral_candidates(message: str) -> list[tuple[int, str]]:
             following = headings[index + 1][0].map if index + 1 < len(headings) else None
             start, end = token.map[0], following[0] if following is not None else len(lines)
             lines[start:end] = [""] * (end - start)
-    # 判定は可視部分の行で行い、表示は原稿の行のままにする（可視部分は`&page=1`などの実体参照を変える）
+    # 判定は可視部分の行で行い、表示は原稿の行のままにする（可視部分は`&page=1`などの実体参照を変える）  # pyfltr: allow-comment
     source_lines = body.split("\n")
     return [
         (offset + index + 1, source_lines[index].strip())

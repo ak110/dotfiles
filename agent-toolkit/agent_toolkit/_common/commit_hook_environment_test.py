@@ -102,7 +102,6 @@ def test_fixture_repository_requires_all_boundary_conditions(
 
 
 def _logged_hooks(tmp_path: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path, dict[str, str]]:
-    """フック名と引数を記録する起動先で全フック名を配置し、注入した環境を返す。"""
     directory = tmp_path / "session hooks"
     log = tmp_path / "launched.log"
     runner = shlex.join(["sh", "-c", 'printf "%s %s\\n" "$0" "${2-}" >> "$HOOK_LOG"'])
@@ -117,11 +116,12 @@ def _logged_hooks(tmp_path: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path, d
 
 
 def _git_operations(repository: pathlib.Path, environment: dict[str, str]) -> None:
+    commit = ("-c", "user.name=T", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m")
     for arguments in (
         ("init", "--quiet", "--initial-branch=main", str(repository)),
-        ("-C", str(repository), "-c", "user.name=T", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "a"),
+        ("-C", str(repository), *commit, "a"),
         ("-C", str(repository), "checkout", "-q", "-b", "topic"),
-        ("-C", str(repository), "-c", "user.name=T", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "b"),
+        ("-C", str(repository), *commit, "b"),
     ):
         subprocess.run(["git", *arguments], env=environment, check=True, capture_output=True)  # noqa: S603, S607
 

@@ -147,6 +147,7 @@ lazy from agent_toolkit._hooks.pretooluse.content_checks import (
 )
 lazy from agent_toolkit._hooks.pretooluse.decision import Decision
 lazy from agent_toolkit._hooks.pretooluse.notices import _block_notice, _llm_notice
+lazy from agent_toolkit._hooks.pretooluse.role_definition_reads import subagent_definition_read_notice
 lazy from agent_toolkit._hooks.pretooluse.shell_checks import (
     _check_bash_atk_output_loss,
     _check_bash_option_after_terminator,
@@ -166,7 +167,6 @@ lazy from agent_toolkit._hooks.pretooluse.shell_checks_git import (
     duplicate_autosquash_subject,
     static_commit_body_safe,
 )
-lazy from agent_toolkit._hooks.pretooluse.role_definition_reads import subagent_definition_read_notice
 lazy from agent_toolkit._hooks.pretooluse.task_document_launch import AGENT_TOOL_NAMES, check_task_document_launch
 lazy from agent_toolkit._hooks.pretooluse.warning_context import (
     format_warning_context,

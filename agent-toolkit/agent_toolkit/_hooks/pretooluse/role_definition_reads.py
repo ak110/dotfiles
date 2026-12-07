@@ -29,13 +29,15 @@ def _role_documents(tool_name: str, tool_input: dict, cwd: str) -> list[pathlib.
         command = tool_input.get("command")
         if not isinstance(command, str) or _SUFFIX not in command:
             return []
-        candidates = [path for paths in bash_read_paths(command, cwd, include_partial=True, include_piped=True) for path in paths]
+        candidates = [
+            path for paths in bash_read_paths(command, cwd, include_partial=True, include_piped=True) for path in paths
+        ]
         candidates.extend(_head_tail_paths(command, cwd))
     return [path for path in candidates if path.name.endswith(_SUFFIX) and path.parent.parts[-3:] == _ROLES_DIRECTORY]
 
 
 def _head_tail_paths(command: str, cwd: str) -> list[pathlib.Path]:
-    """共有の読み取り解析が扱わない`head`・`tail`の本文の出力を、静的に確定できる対象に限って返す。"""
+    """共有の読み取り解析が扱わない`head`・`tail`の本文の出力を、静的に確定できる対象に限って返す。pyfltr: allow-comment"""
     paths = []
     for invocation, current in shell_cwd.bash_invocation_cwds(command, cwd):
         tokens = invocation.segment.tokens

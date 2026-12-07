@@ -194,9 +194,7 @@ def test_append_dry_run_with_warning_reports_warning_instead_of_success(
         original_append(*args, **kwargs)
 
     monkeypatch.setattr(content, "append_entry_content", append_with_warning)
-    code, out, err = _run(
-        ["wi", "edit", path.name, "--append", "--dry-run", "--body-file", str(draft)], tmp_path, capsys
-    )
+    code, out, err = _run(["wi", "edit", path.name, "--append", "--dry-run", "--body-file", str(draft)], tmp_path, capsys)
 
     assert code == 0, err
     _, saved = _split_saved(out)

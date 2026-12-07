@@ -1,5 +1,3 @@
-"""pre-pushで、書式に誤りのあるエージェントの未公開commitのpushを止める契約の試験。"""
-
 import io
 import os
 import pathlib
@@ -77,7 +75,9 @@ def test_rejects_agent_commit_with_format_error_until_amended(repo: pathlib.Path
     assert not _remote_head(repo, "topic")
 
     (repo / "message.txt").write_text(_GOOD, encoding="utf-8")
-    assert _git(repo, "commit", "--quiet", "--amend", "--allow-empty", "--cleanup=verbatim", "-F", "message.txt").returncode == 0
+    assert (
+        _git(repo, "commit", "--quiet", "--amend", "--allow-empty", "--cleanup=verbatim", "-F", "message.txt").returncode == 0
+    )
     assert _git(repo, "push", "origin", "main").returncode == 0
     assert _remote_head(repo) == _git(repo, "rev-parse", "HEAD").stdout.strip()
 
@@ -125,7 +125,7 @@ def test_allows_pushes_outside_the_check(repo: pathlib.Path, monkeypatch: pytest
 def test_existing_hook_reading_stdin_does_not_hide_the_violation(repo: pathlib.Path) -> None:
     _publish_base(repo)
     own = repo / ".git" / "hooks" / "pre-push"
-    own.write_text('#!/bin/sh\ncat > consumed\n', encoding="utf-8")
+    own.write_text("#!/bin/sh\ncat > consumed\n", encoding="utf-8")
     own.chmod(0o755)
     _commit(repo, _BAD)
 

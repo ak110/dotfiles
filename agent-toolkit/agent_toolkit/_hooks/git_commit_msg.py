@@ -167,7 +167,7 @@ def _git_text(original: dict[str, str], *arguments: str) -> str:
 
 
 def _push_format_violations(refs: bytes, original: dict[str, str]) -> list[tuple[str, str, list[str]]]:
-    """pushする未公開のcommitのうち、エージェントが作ったcommitの書式の違反を古い順に返す。"""
+    """pushする未公開のcommitのうち、エージェントが作ったcommitの書式の違反を古い順に返す。pyfltr: allow-comment"""
     if not _git_text(original, "for-each-ref", "--format=%(refname)", "refs/remotes").strip():
         return []
     commits: dict[str, None] = {}
@@ -267,7 +267,7 @@ def run_hook(name: str, arguments: list[str], directory: pathlib.Path) -> int:
     original = commit_hook_environment.original_environment(directory, os.environ)
     inherited_venv.restore_launch_environment(original)
     if name == "pre-push" and has_agent_commit_context():
-        # 既存hookが先に標準入力を消費して検査が素通りしないよう、先に全て読んで両方へ渡す。  # pyfltr: allow-comment
+        # 既存hookが標準入力を先に消費すると検査へrefの行が届かないため、先に読んで両方へ渡す。  # pyfltr: allow-comment
         refs = sys.stdin.buffer.read()
         status = _forward_existing(name, arguments, directory, original, stdin=refs)
         return status or _check_push(refs, original)

@@ -138,14 +138,15 @@ def _rebase_plugin(step_no: int, total: int, plugin: pathlib.Path, remaining: Ca
         return 0
     known = behind is not None and behind.isdigit()
     changes = (
-        _retry_git_value("status", "--porcelain", "--untracked-files=no", plugin=plugin, timeout=remaining())
-        if known
-        else None
+        _retry_git_value("status", "--porcelain", "--untracked-files=no", plugin=plugin, timeout=remaining()) if known else None
     )
     if changes is None:
         message = f"{plugin}の上流との差分または作業ツリーの状態を確認できないため、取り込みませんでした。"
     elif changes:
-        message = f"{plugin}に未commitの変更があるため、上流の{behind}件のcommitを取り込みませんでした（作業ツリーは変えていません）。"
+        message = (
+            f"{plugin}に未commitの変更があるため、上流の{behind}件のcommitを取り込みませんでした"
+            "（作業ツリーは変えていません）。"
+        )
     else:
         budget = remaining()
         if budget is not None and budget <= 0:

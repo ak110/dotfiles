@@ -8,9 +8,9 @@ import shutil
 from collections.abc import Mapping, Sequence
 
 from agent_toolkit._common import atomic_file, host_homes, native_launch
-lazy from agent_toolkit._common import fixture_commit_scope
 
 HOOKS_ENV = "AGENT_TOOLKIT_COMMIT_HOOKS"
+FIXTURE_SCOPE_ENV = "AGENT_TOOLKIT_FIXTURE_COMMIT_SCOPE"
 _CLAUDE_ROOT_ENV = "AGENT_TOOLKIT_COMMIT_CLAUDE_ROOT"
 _CLAUDE_UV_ENV = "AGENT_TOOLKIT_COMMIT_CLAUDE_UV"
 _CLAUDE_CACHE_ENV = "AGENT_TOOLKIT_COMMIT_CLAUDE_LAUNCH_CACHE"
@@ -202,7 +202,7 @@ def _forward_only_exit(name: str, directory: pathlib.Path) -> str:
         return ""
     condition = ""
     if name == "reference-transaction":
-        condition = f'{{ [ -z "${{{fixture_commit_scope.SCOPE_ENV}:-}}" ] || [ "${{1-}}" != committed ]; }} && '
+        condition = f'{{ [ -z "${{{FIXTURE_SCOPE_ENV}:-}}" ] || [ "${{1-}}" != committed ]; }} && '
     own = shlex.quote(f"command\t{directory.as_posix()}")
     return (
         f"if {condition}{{ values=$(git config --show-scope --get-all core.hooksPath 2>/dev/null) || [ $? -eq 1 ]; }}; then\n"

@@ -9,9 +9,9 @@ from typing import Final, Literal
 
 import psutil
 
-from agent_toolkit._common import atomic_file, delegated_session, process_identity
+from agent_toolkit._common import atomic_file, commit_hook_environment, delegated_session, process_identity
 
-SCOPE_ENV = "AGENT_TOOLKIT_FIXTURE_COMMIT_SCOPE"
+SCOPE_ENV = commit_hook_environment.FIXTURE_SCOPE_ENV
 _RUN_RECORD = "fixture-commit-run.json"
 _INIT_RECORD = "agent-toolkit-fixture-init.json"
 REVIEW_HISTORY: Final = "review-history"
