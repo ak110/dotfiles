@@ -277,6 +277,7 @@ def test_rounds_with_handoff_and_receipt_time(tmp_path: Path) -> None:
         "unassigned": 0,
         "pass_rate": 0.5,
         "second_classifications": _NO_CLASSIFICATIONS,
+        "excluded": {"要求追加": 0},
     }
 
 
@@ -301,6 +302,29 @@ def test_second_judgment_counts_findings_by_classification(tmp_path: Path) -> No
     assert result["second_classifications"] == {**_NO_CLASSIFICATIONS, "修正に起因": 1, "要求追加": 1, "区分なし": 3}
 
 
+def test_second_judgment_with_only_added_requirements_is_excluded(tmp_path: Path) -> None:
+    log = _Log(tmp_path / "parent.jsonl")
+    log.start("reviewer", subagent_md_path=_ROLE)
+    log.wait("reviewer", "レビュー結果:\n" + _judgment("/a.md", "修正要", "a") + _judgment("/b.md", "修正要", "b"))
+    log.wait(
+        "reviewer",
+        "レビュー結果:\n"
+        + _judgment("/a.md", "修正要", "a")
+        + "  未解決指摘: 2\n  指摘:\n"
+        + "  - 新しい要求\n    区分: 要求追加\n"
+        + "  - 別の新しい要求\n    区分: 要求追加\n"
+        + _judgment("/b.md", "修正要", "b")
+        + "  未解決指摘: 2\n  指摘:\n"
+        + "  - 新しい要求\n    区分: 要求追加\n"
+        + "  - 区分の無い不足\n",
+        day=27,
+    )
+    result = draft_review_rounds.period(log.collect(), _time(26), _time(27))
+    assert (result["passed"], result["failed"]) == (0, 1)
+    assert result["excluded"] == {"要求追加": 1}
+    assert result["second_classifications"] == {**_NO_CLASSIFICATIONS, "要求追加": 3, "区分なし": 1}
+
+
 def test_missing_identity_requires_unique_attribution(tmp_path: Path) -> None:
     log = _Log(tmp_path / "parent.jsonl")
     log.start("reviewer", subagent_md_path=_ROLE)
@@ -316,6 +340,7 @@ def test_missing_identity_requires_unique_attribution(tmp_path: Path) -> None:
         "unassigned": 1,
         "pass_rate": "判定不能",
         "second_classifications": _NO_CLASSIFICATIONS,
+        "excluded": {"要求追加": 0},
     }
     log.call(
         "mcp__agents_server__send_message",

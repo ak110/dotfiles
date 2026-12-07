@@ -144,6 +144,7 @@ def _other_review_period(
             continue
         tracks[collected.series[receipt.session], documents].append((receipt, verdict, round_labels))
     classifications: collections.Counter[str] = collections.Counter()
+    excluded: collections.Counter[str] = collections.Counter()
     for track in tracks.values():
         first, initial, first_round = track[0]
         if not since <= first.timestamp:
@@ -163,15 +164,31 @@ def _other_review_period(
             if verdict == "未確定" or (second_round != ("2",) if second_round else not requested):
                 counts["unconfirmed_second"] += 1
                 continue
-            counts["passed" if verdict == "合格" else "failed"] += 1
-            classifications.update(_fields(second.body, "区分"))
-            if any(value != "なし" for value in _fields(second.body, "新しい要件")):
+            labels = _fields(second.body, "区分")
+            added = sum(value != "なし" for value in _fields(second.body, "新しい要件"))
+            classifications.update(labels)
+            if added:
                 classifications["要求追加"] += 1
+            reason = draft_review_rounds.second_exclusion(_second_findings(second.body, labels, added))
+            if verdict != "合格" and reason is not None:
+                excluded[reason] += 1
+                continue
+            counts["passed" if verdict == "合格" else "failed"] += 1
     return {
         **counts,
         "pass_rate": rate(counts["passed"], counts["failed"]),
         "second_classifications": {name: classifications[name] for name in _CLASSIFICATIONS},
+        "excluded": {"要求追加": excluded["要求追加"]},
     }
+
+
+def _second_findings(body: str, labels: tuple[str, ...], added: int) -> collections.Counter[str]:
+    findings = collections.Counter(labels)
+    findings["要求追加"] += added
+    unresolved = _fields(body, "未解決の指摘数")
+    if len(unresolved) == 1 and unresolved[0].isascii() and unresolved[0].isdigit():
+        findings["区分なし"] += max(0, int(unresolved[0]) - len(labels))
+    return findings
 
 
 def main(argv: list[str] | None = None) -> int:

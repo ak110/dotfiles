@@ -668,9 +668,15 @@ def _classifications(fields: dict[str, str], names: tuple[str, ...]) -> Counter[
     return counts
 
 
+def second_exclusion(findings: Counter[str]) -> str | None:
+    present = +findings
+    return "要求追加" if present and set(present) == {"要求追加"} else None
+
+
 def period(collected: _Collected, since: datetime, until: datetime) -> dict[str, Any]:
     names = CLASSIFICATIONS
     counts = dict.fromkeys(("passed", "failed", "first_pass", "no_second", "missing_path", "unassigned"), 0)
+    excluded: Counter[str] = Counter()
     path_identities: dict[tuple[str, str], set[str]] = defaultdict(set)
     series_ids: dict[str, set[str]] = defaultdict(set)
     observations: list[tuple[_Receipt, list[tuple[str, str | None, str, dict[str, str]]], bool]] = []
@@ -763,11 +769,17 @@ def period(collected: _Collected, since: datetime, until: datetime) -> dict[str,
         elif len(track) < 2:
             counts["no_second"] += 1
         else:
+            findings = _classifications(track[1][3], names)
+            classifications.update(findings)
+            reason = second_exclusion(findings) if track[1][2] != "合格" else None
+            if reason is not None:
+                excluded[reason] += 1
+                continue
             counts["passed" if track[1][2] == "合格" else "failed"] += 1
-            classifications.update(_classifications(track[1][3], names))
     denominator = counts["passed"] + counts["failed"]
     return {
         **counts,
         "pass_rate": counts["passed"] / denominator if denominator else "判定不能",
         "second_classifications": {name: classifications[name] for name in names},
+        "excluded": {"要求追加": excluded["要求追加"]},
     }
