@@ -140,6 +140,20 @@ def add_bulk_transition_args(parser: Any, *, action_label: str) -> None:
     )
 
 
+EXPECT_REVISION_PROBLEM = "--expect-revisionは同期を省略せずにファイル名1件を指定してください"
+
+
+def expect_revision_problem(*, all_entries: bool, skip_push: bool, filename_count: int) -> str | None:
+    """`atk wi adopt`・`atk wi reject`で`--expect-revision`と併用できない指定なら拒否の理由を返す。  pyfltr: allow-comment
+
+    版の照合は同期した本文で行うため、同期の省略と一括指定と併用できない。
+    採否のコマンドと`atk lane integrate`のmanifestの検査が同じ判定を使う。
+    """
+    if all_entries or skip_push or filename_count != 1:
+        return EXPECT_REVISION_PROBLEM
+    return None
+
+
 def add_adopt_parser(sub: Any) -> None:
     adopt = _atk_help.add_command(sub, "adopt", **_atk_help.HELP["atk wi adopt"])
     adopt.add_argument(
