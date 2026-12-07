@@ -139,7 +139,7 @@ class Operations(Protocol):
     def notify(self, title: str) -> None: ...
     def read_service_load(self) -> service_load.Snapshot | None: ...
     def registered_lanes(self) -> set[str] | None:
-        """レーンの登録にある割当識別子と表示番号。登録を読めなければNone。  pyfltr: allow-comment"""
+        """レーンの登録にある割当識別子。登録を読めなければNone。  pyfltr: allow-comment"""
 
 
 Outcome = Literal["continue", "stop"]

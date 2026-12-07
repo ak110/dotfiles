@@ -204,13 +204,9 @@ class AgentsOperations:
         if listed["errors"]:
             print(f"レーンの登録を読めないため、process-loop/lanes/の片付けを見送る: {listed['errors'][0]}", flush=True)
             return None
-        return {
-            str(record[key])
-            for item in listed["records"]
-            for record in [item["record"]]
-            for key in ("lane", "display_lane")
-            if record.get(key)
-        }
+        # process-loop/lanes/のディレクトリは割当識別子で名付ける。  # pyfltr: allow-comment
+        # 表示番号は他のレーンが使い回すため照合に使わない。  # pyfltr: allow-comment
+        return {str(item["record"]["lane"]) for item in listed["records"] if item["record"].get("lane")}
 
     def notify(self, title: str) -> None:
         try:

@@ -11,9 +11,10 @@ import pathlib
 
 import pytest
 
-from agent_toolkit._atk.loop import periodic, retention
+from agent_toolkit._atk.loop import periodic, retention, runner
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps, _started
+from agent_toolkit._common import state_paths
 
 
 @pytest.fixture(name="ops")
@@ -143,3 +144,19 @@ def test_a_state_saved_before_the_periodic_origin_takes_it_from_the_first_genera
     assert supervisor.state.periodic_origin == NOW - 30 * DAY
     due = supervisor._due_jobs(NOW)  # noqa: SLF001  # pylint: disable=protected-access
     assert [job.key for job, _, _ in due] == list(periodic.KEYS), "起点は最初の世代のままで、期日を過ぎている"
+
+
+def test_lane_directories_are_matched_by_the_assignment_id_not_the_display_number(tmp_path: pathlib.Path) -> None:
+    """レーンの登録の割当識別子だけを使う。  pyfltr: allow-comment
+
+    他のレーンが使い回す表示番号では、古いディレクトリを残さない。
+    """
+    registry = state_paths.state_dir() / "lanes" / "session-1"
+    registry.mkdir(parents=True)
+    record = {"lane": "lane-20261207-000000-001", "display_lane": "lane-02"}
+    (registry / "lane-20261207-000000-001.json").write_text(json.dumps(record), encoding="utf-8")
+    ops = runner.AgentsOperations(tmp_path)
+    assert ops.registered_lanes() == {"lane-20261207-000000-001"}
+
+    (registry / "broken.json").write_text("{", encoding="utf-8")
+    assert ops.registered_lanes() is None, "登録を読めない時はlanes/に触れない"
