@@ -345,7 +345,7 @@ def resolves_under(args: object, environment: Mapping[str, str] | None, root: pa
         return False
     if not command:
         return False
-    search_path = (os.environ if environment is None else environment).get("PATH")
+    search_path = os.environ.get("PATH") if environment is None else environment.get("PATH", os.defpath)
     located = command if os.sep in command or "/" in command else shutil.which(command, path=search_path)
     if located is None:
         return False
@@ -455,8 +455,8 @@ def forbid_real_host(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyP
 
     def guarded_popen_init(self: object, args: object, *rest: object, **kwargs: object) -> None:
         environment = typing.cast(Mapping[str, str] | None, kwargs.get("env"))
-        fake = resolves_under(args, environment, temporary_root, kwargs.get("executable"))
-        if (kind := real_host_operation(args)) and not fake:
+        executable = kwargs.get("executable")
+        if (kind := real_host_operation(args)) and not resolves_under(args, environment, temporary_root, executable):
             raise refuse(kind, args)
         popen_init(self, args, *rest, **kwargs)
 

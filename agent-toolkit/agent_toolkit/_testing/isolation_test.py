@@ -711,6 +711,11 @@ def test_fake_command_created_by_the_test_is_not_refused(
     shutil.copy("/bin/true", copied / "ssh")
     with pytest.raises(AssertionError, match="SSH"):
         subprocess.run([str(copied / "ssh")], check=False)
+    assert subprocess.run(["ssh", "-V"], executable=fake_ssh, env=environment, check=False).returncode == 7
+    with pytest.raises(AssertionError, match="SSH"):
+        subprocess.run([str(fake_ssh)], executable="/bin/true", check=False)
+    with pytest.raises(AssertionError, match="SSH"):
+        subprocess.run(["ssh", "-V"], env={"HOME": str(tmp_path)}, check=False)
     request.node.stash[isolation.REFUSED_OPERATIONS].clear()
 
 
