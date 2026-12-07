@@ -17,9 +17,6 @@ lazy import psutil
 from agent_toolkit._common import commit_hook_environment, inherited_venv, process_scan
 from agent_toolkit._git import command as git_command
 lazy from agent_toolkit._atk import outcome
-lazy from agent_toolkit._atk.managed_temp import paths
-lazy from agent_toolkit._atk.managed_temp.creation import find_session_temp
-lazy from agent_toolkit._atk.managed_temp.errors import ManagedTempError
 lazy from agent_toolkit._common import fixture_commit_scope, next_action
 lazy from agent_toolkit._common.shell_segments import ExecutionSegment
 lazy from agent_toolkit._hooks.notice_text import GIT_COMMIT_RECHECK_FIX
@@ -212,51 +209,6 @@ def _check_push(refs: bytes, original: dict[str, str]) -> int:
     )
     next_action.report("\n".join(lines), next_action=f"{fix}直した後に同じpushを再実行してください。")
     return 1
-
-
-def session_fixture_scope(cwd: pathlib.Path, session_id: str) -> pathlib.Path | None:
-    try:
-        if not session_id or not cwd.is_relative_to(paths.temp_root_path()):
-            return None
-        session_root = find_session_temp(session_id)
-        if session_root is None:
-            return None
-        resolved = cwd.resolve(strict=True)
-        relative = resolved.relative_to(session_root.resolve(strict=True))
-        if len(relative.parts) >= 3 and relative.parts[1] == "pytest":
-            return resolved.parents[len(relative.parts) - 2]
-    except OSError, ValueError, ManagedTempError:
-        return None
-    return None
-
-
-def is_fixture_repository(root: pathlib.Path, cwd: pathlib.Path, session_id: str, environment: dict[str, str]) -> bool:
-    if not cwd.is_relative_to(root):
-        return False
-    try:
-        result = git_command.run(
-            [
-                "rev-parse",
-                "--path-format=absolute",
-                "--show-toplevel",
-                "--absolute-git-dir",
-                "--git-common-dir",
-                "--git-path",
-                "objects",
-            ],
-            cwd=cwd,
-            env=environment,
-            text=True,
-            capture_output=True,
-            recover_stale_lock=False,
-        )
-    except OSError, subprocess.SubprocessError:
-        return False
-    locations = result.stdout.splitlines()
-    if result.returncode != 0 or len(locations) != 4:
-        return False
-    worktree, git_dir, common_dir, objects = map(pathlib.Path, locations)
-    return fixture_commit_scope.initialized_repository(root, worktree, git_dir, common_dir, objects, session_id, environment)
 
 
 def has_agent_commit_context() -> bool:

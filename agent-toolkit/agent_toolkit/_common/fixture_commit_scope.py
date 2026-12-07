@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import os
 import pathlib
 import stat
 from collections.abc import Mapping
@@ -92,30 +91,3 @@ def observe_initialization(path: pathlib.Path, cwd: pathlib.Path, environment: M
         atomic_file.atomic_write(path / _INIT_RECORD, json.dumps(namespace))
     except OSError, ValueError, psutil.Error:
         return
-
-
-def initialized_repository(
-    root: pathlib.Path,
-    worktree: pathlib.Path,
-    git_dir: pathlib.Path,
-    common_dir: pathlib.Path,
-    objects: pathlib.Path,
-    session_id: str,
-    environment: Mapping[str, str],
-) -> bool:
-    try:
-        run = _active_run(root, session_id)
-        if run is None or not _in_workspace(root, run[1], worktree):
-            return False
-        if git_dir != worktree / ".git" or common_dir != git_dir or objects != git_dir / "objects":
-            return False
-        if environment.get("GIT_ALTERNATE_OBJECT_DIRECTORIES") or environment.get("GIT_OBJECT_DIRECTORY"):
-            return False
-        if os.path.lexists(objects / "info" / "alternates"):
-            return False
-        _directory_identity(objects)
-        identity = _directory_identity(git_dir)
-        recorded = json.loads((git_dir / _INIT_RECORD).read_text(encoding="utf-8"))
-        return recorded == {"directory": str(git_dir), "identity": identity, "run": str(root)}
-    except OSError, ValueError, psutil.Error:
-        return False

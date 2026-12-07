@@ -64,43 +64,6 @@ def test_only_registered_git_scripts_retain_fixed_hooks(tmp_path: pathlib.Path) 
     }
 
 
-@pytest.mark.parametrize("workspace", ("pytest", fixture_commit_scope.REVIEW_HISTORY))
-@pytest.mark.parametrize("active", (False, True))
-@pytest.mark.parametrize("independent_objects", (False, True))
-@pytest.mark.parametrize("observed_init", (False, True))
-@pytest.mark.parametrize("same_session", (False, True))
-def test_fixture_repository_requires_all_boundary_conditions(
-    tmp_path: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
-    workspace: fixture_commit_scope.Workspace,
-    active: bool,
-    independent_objects: bool,
-    observed_init: bool,
-    same_session: bool,
-) -> None:
-    root = tmp_path.resolve()
-    repository = root / "pytest" / "fixture" if workspace == "pytest" else root / fixture_commit_scope.REVIEW_HISTORY
-    git_dir = repository / ".git"
-    git_dir.mkdir(parents=True)
-    session_id = "owner"
-    fixture_commit_scope.start(root, session_id, workspace=workspace)
-    try:
-        monkeypatch.setattr(fixture_commit_scope, "process_scope", lambda _environment: root)
-        if observed_init:
-            fixture_commit_scope.observe_initialization(git_dir, repository, {"CODEX_THREAD_ID": session_id})
-        (git_dir / "objects").mkdir()
-        objects = git_dir / "objects" if independent_objects else root / "external-objects"
-        if not active:
-            fixture_commit_scope.end(root)
-
-        accepted = fixture_commit_scope.initialized_repository(
-            root, repository, git_dir, git_dir, objects, session_id if same_session else "other", {}
-        )
-        assert accepted is (active and independent_objects and observed_init and same_session)
-    finally:
-        fixture_commit_scope.end(root)
-
-
 def _logged_hooks(tmp_path: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path, dict[str, str]]:
     directory = tmp_path / "session hooks"
     log = tmp_path / "launched.log"
