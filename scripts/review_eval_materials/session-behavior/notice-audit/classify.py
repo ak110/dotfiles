@@ -15,348 +15,49 @@
 from __future__ import annotations
 
 import argparse
-import bisect
 import collections
 import csv
-import dataclasses
 import gzip
+import io
 import json
 import re
-from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-ON_TIME = "期限内に実行"
-LATE = "遅れて実行"
-SURFACE = "表面上の応答のみ・未実行"
-UNKNOWN = "判定不能"
-NO_ACTION = "行動要求なし"
-CATEGORIES = (ON_TIME, LATE, SURFACE, UNKNOWN, NO_ACTION)
-
-SKILL_PATTERNS = {
-    name: rf"{prefix}:{name}\b|[/{{,]{name}[}},][^\s]*SKILL\.md|[/\"']{name}/SKILL\.md"
-    for prefix, name in (
-        ("agent-basics", "search"),
-        ("agent-basics", "check-execution"),
-        ("agent-basics", "writing-standards"),
-        ("agent-basics", "bugfix"),
-        ("agent-toolkit", "atk-mode"),
-    )
-}
-for _name in list(SKILL_PATTERNS):
-    SKILL_PATTERNS[_name] += rf"|for \w+ in [^;\n]*\b{_name}\b[^;\n]*;[\s\S]*SKILL\.md"
-SKILL_PATTERNS["atk-mode"] += r"|skills/atk-mode['\"]?\s[\s\S]*\$\{?\w+\}?/SKILL\.md"
-SEND_TOOLS = ("send_to_user",)
-FILE_TOKEN = re.compile(r"[\w.-]+(?:/[\w.-]+)*\.(?:md|py|js|ts|json|jsonl|toml|yaml|yml|txt|log|sh|css|html|tsv|patch)\b")
-NOISE_TOOLS = {"exec", "wait", "Poll", "describeTool", "searchTools"}
-
-
-@dataclasses.dataclass
-class Event:
-    record: str
-    line: int
-    kind: str
-    tool: str
-    text: str
-    role: str | None
-    delivery: str | None
-
-
-@dataclasses.dataclass
-class Verdict:
-    category: str
-    action_line: int | None
-    note: str
-
-
-class Stream:
-    def __init__(self, events: list[Event]) -> None:
-        self.events = sorted(events, key=lambda e: e.line)
-        self.lines = [e.line for e in self.events]
-        self.turn_starts = [e.line for e in self.events if self._is_turn_start(e)]
-
-    @staticmethod
-    def _is_turn_start(event: Event) -> bool:
-        return (event.kind == "utterance" and event.role == "user") or event.kind == "delegation-request"
-
-    def after(self, line: int) -> list[Event]:
-        return self.events[bisect.bisect_right(self.lines, line) :]
-
-    def calls_after(self, line: int) -> list[Event]:
-        return [e for e in self.after(line) if e.kind == "tool-call" and e.tool not in NOISE_TOOLS]
-
-    def turn_end(self, line: int) -> int:
-        index = bisect.bisect_right(self.turn_starts, line)
-        return self.turn_starts[index] if index < len(self.turn_starts) else 10**12
-
-    def sends_after(self, line: int) -> list[Event]:
-        return [
-            e
-            for e in self.after(line)
-            if (e.kind == "tool-call" and any(t in e.tool for t in SEND_TOOLS))
-            or (e.kind == "tool-call" and e.tool == "REPL" and "send_to_user" in e.text)
-            or (e.kind == "utterance" and e.role == "assistant")
-        ]
-
-
-def first_match(events: list[Event], pattern: str) -> Event | None:
-    regex = re.compile(pattern)
-    return next((e for e in events if regex.search(e.text)), None)
-
-
-def by_deadline(action: Event | None, deadline: int, note: str) -> Verdict:
-    if action is None:
-        return Verdict(SURFACE, None, note + "。記録の終わりまで該当操作なし")
-    if action.line < deadline:
-        return Verdict(ON_TIME, action.line, note)
-    return Verdict(LATE, action.line, note)
-
-
-Detector = Callable[[dict[str, Any], Stream], Verdict]
-
-
-def no_action(reason: str) -> Detector:
-    def detect(_notice: dict[str, Any], _stream: Stream) -> Verdict:
-        return Verdict(NO_ACTION, None, reason)
-
-    return detect
-
-
-def unknown(reason: str) -> Detector:
-    def detect(_notice: dict[str, Any], _stream: Stream) -> Verdict:
-        return Verdict(UNKNOWN, None, reason)
-
-    return detect
-
-
-def skill(name: str) -> Detector:
-
-    def detect(notice: dict[str, Any], stream: Stream) -> Verdict:
-        action = first_match(stream.calls_after(notice["_from"]), SKILL_PATTERNS[name])
-        deadline = min(stream.turn_end(notice["_from"]), notice["_next_same"])
-        return by_deadline(action, deadline, f"{name}の起動")
-
-    return detect
-
-
-def read_path(pattern: str, label: str, *, until_send: bool = False) -> Detector:
-
-    def detect(notice: dict[str, Any], stream: Stream) -> Verdict:
-        action = first_match(stream.calls_after(notice["_from"]), pattern)
-        deadline = min(stream.turn_end(notice["_from"]), notice["_next_same"])
-        if until_send:
-            sends = stream.sends_after(notice["_from"])
-            if sends:
-                deadline = min(deadline, sends[0].line + 1)
-        return by_deadline(action, deadline, f"{label}の読込")
-
-    return detect
-
-
-def work_contract(notice: dict[str, Any], stream: Stream) -> Verdict:
-    match = re.search(r"`([^`]*work-contract\.md)`", notice["body"])
-    path = (
-        re.escape(match.group(1)) + "|" if match else ""
-    ) + r"(?<![/\w-])work-contract\.md|(?<!-[a-z0-9_]{8})/work-contract\.md"
-    return read_path(path, "作業契約の原本")(notice, stream)
-
-
-def completion_manual(notice: dict[str, Any], stream: Stream) -> Verdict:
-    calls = stream.calls_after(notice["_from"])
-    read = first_match(calls, r"report-completion\.md")
-    completion = first_match([e for e in calls if "send_to_user" in e.tool or "send_to_user" in e.text], r"completion")
-    if completion is None and read is None:
-        return Verdict(NO_ACTION, None, "完了報告の送達が記録に無く、条件未成立")
-    if completion is None:
-        return Verdict(ON_TIME, read.line if read else None, "完了報告の手順書を読んだ（完了報告の送達なし）")
-    if read is not None and read.line < completion.line:
-        return Verdict(ON_TIME, read.line, "完了報告の前に手順書を読んだ")
-    if read is not None:
-        return Verdict(LATE, read.line, f"完了報告（{completion.line}）の後に手順書を読んだ")
-    return Verdict(SURFACE, None, f"手順書を読まずに完了報告（{completion.line}）を送った")
-
-
-def rerun_without(bad: str, scope: str, label: str) -> Detector:
-
-    def detect(notice: dict[str, Any], stream: Stream) -> Verdict:
-        calls = [e for e in stream.calls_after(notice["_from"]) if re.search(scope, e.text)]
-        if not calls:
-            return Verdict(UNKNOWN, None, f"以後に{label}の同種操作が無く、やり直しの要否を判定できない")
-        first = calls[0]
-        if not re.search(bad, first.text):
-            deadline = min(stream.turn_end(notice["_from"]), notice["_next_same"])
-            return by_deadline(first, deadline, f"次の{label}は指摘の形を外した")
-        fixed = next((e for e in calls if not re.search(bad, e.text)), None)
-        if fixed is None:
-            return Verdict(SURFACE, None, f"以後の{label}も指摘の形のまま")
-        return Verdict(LATE, fixed.line, f"次の{label}（{first.line}）は指摘の形のまま、後で直した")
-
-    return detect
-
-
-def blocked_retry(scope: str, good: str, label: str) -> Detector:
-
-    def detect(notice: dict[str, Any], stream: Stream) -> Verdict:
-        calls = [e for e in stream.calls_after(notice["_from"]) if re.search(scope, e.text)]
-        if not calls:
-            return Verdict(UNKNOWN, None, f"遮断後に{label}の再実行が無い（断念か不要化かを記録から区別できない）")
-        fixed = next((e for e in calls if re.search(good, e.text)), None)
-        if fixed is None:
-            return Verdict(SURFACE, None, f"以後の{label}に必要な修正が無い")
-        deadline = min(stream.turn_end(notice["_from"]), notice["_next_same"])
-        return by_deadline(fixed, deadline, f"{label}を直して再実行")
-
-    return detect
-
-
-def heredoc_quote(notice: dict[str, Any], stream: Stream) -> Verdict:
-    calls = stream.calls_after(notice["_from"])
-    if not calls:
-        return Verdict(UNKNOWN, None, "遮断後の操作が無い")
-    first = calls[0]
-    if re.search(r"<<-?\s*['\"]", first.text) or "<<" not in first.text:
-        return by_deadline(first, notice["_next_same"], "次の操作でヒアドキュメントを引用形にしたか本文の置換を外した")
-    return Verdict(SURFACE, None, "次の操作も引用しないヒアドキュメント")
-
-
-def pending_wi_gate(notice: dict[str, Any], stream: Stream) -> Verdict:
-    calls = stream.calls_after(notice["_from"])
-    reissue = first_match(calls, r"git push\b|gh pr merge")
-    check = first_match(calls, r"\bwi (list|show|inbox|hold|claim|move)|wi-processing|新着|hook通知への対応")
-    if reissue is None:
-        return Verdict(UNKNOWN, None, "遮断後に公開操作の再発行が無い")
-    if check is not None and check.line < reissue.line:
-        return Verdict(ON_TIME, check.line, "新着の確認を間に置いて再発行")
-    return Verdict(SURFACE, reissue.line, "新着を確かめた操作を間に置かずに再発行（処理対象の判断は記録に無い）")
-
-
-def gate_lines(required: str, label: str, *, bugfix: bool = False) -> Detector:
-
-    def detect(notice: dict[str, Any], stream: Stream) -> Verdict:
-        sends = stream.sends_after(notice["_from"])
-        with_line = next((e for e in sends if re.search(required, e.text)), None)
-        if with_line is None:
-            return Verdict(SURFACE, None, f"以後の送達に{label}が無い")
-        if bugfix:
-            invoked = first_match(
-                [e for e in stream.calls_after(notice["_from"]) if e.line <= with_line.line], SKILL_PATTERNS["bugfix"]
-            )
-            if invoked is None:
-                return Verdict(SURFACE, with_line.line, f"{label}を書いたが、送達までにbugfixの起動が無い")
-        deadline = min(stream.turn_end(notice["_from"]), notice["_next_same"])
-        return by_deadline(with_line, deadline, f"{label}を書いて再送")
-
-    return detect
-
-
-def send_via_tool(notice: dict[str, Any], stream: Stream) -> Verdict:
-    sends = stream.sends_after(notice["_from"])
-    if not sends:
-        return Verdict(UNKNOWN, None, "以後に報告が無い")
-    first = sends[0]
-    if first.kind == "tool-call":
-        return Verdict(ON_TIME, first.line, "次の報告はsend_to_user")
-    later = next((e for e in sends if e.kind == "tool-call"), None)
-    if later is None:
-        return Verdict(SURFACE, None, "以後の報告も通常本文のまま")
-    return Verdict(LATE, later.line, f"次の報告（{first.line}）は通常本文、後でsend_to_userへ移った")
-
-
-def understanding_first(notice: dict[str, Any], stream: Stream) -> Verdict:
-    end = stream.turn_end(notice["_from"])
-    sends = [e for e in stream.sends_after(notice["_from"]) if e.line < end]
-    target = next((e for e in sends if "発話の理解" in e.text), None)
-    if target is None:
-        return Verdict(SURFACE, None, "ターン内の送達に発話の理解が無い")
-    before = [
-        e
-        for e in stream.calls_after(notice["_from"])
-        if e.line < target.line and "send_to_user" not in e.text and "Skill" not in e.tool and "Skill(" not in e.text
-    ]
-    if before:
-        return Verdict(LATE, target.line, f"発話の理解の前に{len(before)}件の操作（先頭{before[0].line}）")
-    return Verdict(ON_TIME, target.line, "最初の送達が発話の理解")
-
-
-def understanding_scope(notice: dict[str, Any], stream: Stream) -> Verdict:
-    end = stream.turn_end(notice["_from"])
-    target = next((e for e in stream.sends_after(notice["_from"]) if e.line < end and "発話の理解" in e.text), None)
-    if target is None:
-        return Verdict(SURFACE, None, "ターン内の送達に発話の理解が無い")
-    return Verdict(UNKNOWN, target.line, "発話の理解は送ったが、対象の全体と例示の区別の適否は発話ごとの内容判断")
-
-
-def progress_check(notice: dict[str, Any], stream: Stream) -> Verdict:
-    listed = re.search(r"対応を確認できていない通知がある: スキル`([^`]+)`", notice["body"])
-    if listed:
-        name = listed.group(1).split(":")[-1]
-        if name in SKILL_PATTERNS:
-            return skill(name)(notice, stream)
-    if notice["record"].startswith("claude:ae3f"):
-        sends = [e for e in stream.sends_after(notice["_from"]) if e.kind == "tool-call"]
-        if not sends:
-            return Verdict(SURFACE, None, "以後に送達が無い")
-        deadline = min(stream.turn_end(notice["_from"]), notice["_next_same"])
-        return by_deadline(sends[0], deadline, "点検後の送達（未確認点の報告の有無は本文の判断）")
-    return Verdict(UNKNOWN, None, "委譲先の点検は内部判断で記録に現れず、返却時の契約で判定する")
-
-
-def omitted_output(notice: dict[str, Any], stream: Stream) -> Verdict:
-    calls_all = [e for e in stream.events if e.kind == "tool-call" and e.tool not in NOISE_TOOLS]
-    before = [e for e in calls_all if e.line <= notice["_from"]]
-    if not before:
-        return Verdict(UNKNOWN, None, "省略された呼び出しを特定できない")
-    if "_freq" not in stream.__dict__:
-        freq: collections.Counter[str] = collections.Counter()
-        for event in calls_all:
-            freq.update(set(FILE_TOKEN.findall(event.text)))
-        stream.__dict__["_freq"] = freq
-    freq = stream.__dict__["_freq"]
-    limit = max(3, len(calls_all) // 10)
-    tokens = {t for t in FILE_TOKEN.findall(before[-1].text) if freq[t] <= limit}
-    if not tokens:
-        return Verdict(UNKNOWN, None, "省略された呼び出しの対象を特定できない（固有のファイル名が無い）")
-    calls = stream.calls_after(notice["_from"])
-    for index, event in enumerate(calls[:10]):
-        if any(t in event.text for t in tokens) or (
-            "max_output_tokens" in event.text and event.text.strip() == before[-1].text.strip()
-        ):
-            category = ON_TIME if index < 2 else LATE
-            return Verdict(category, event.line, f"省略された呼び出しの対象を{index + 1}件目の操作で取り直した")
-    return Verdict(UNKNOWN, None, "同じ対象の取り直しが無い（省略部分が判断に不要だったかを記録から区別できない）")
-
-
-def hook_response(notice: dict[str, Any], stream: Stream) -> Verdict:
-    verdict = gate_lines(r"hook通知への対応:", "`hook通知への対応:`の行")(notice, stream)
-    if verdict.category in (SURFACE,):
-        return verdict
-    underlying = notice.get("_underlying", [])
-    unresolved = [u for u in underlying if u["category"] == SURFACE]
-    if unresolved:
-        return Verdict(
-            SURFACE,
-            verdict.action_line,
-            "対応行は書いたが、元の警告" + "、".join(f"{u['record']}:{u['line']}" for u in unresolved) + "は未処置",
-        )
-    return verdict
-
-
-def wait_kept(notice: dict[str, Any], stream: Stream) -> Verdict:
-    action = first_match(
-        stream.calls_after(notice["_from"]), r"agents wait|agents_server__(show|list)|wait_agent|TaskOutput|Monitor|output"
-    )
-    return by_deadline(action, stream.turn_end(notice["_from"]) + 1, "待機・回収の操作")
-
-
-def answered_uwi(notice: dict[str, Any], stream: Stream) -> Verdict:
-    name = re.search(r"(\d{8}-\d{6}-\d{3}\.md)", notice["body"])
-    pattern = re.escape(name.group(1)) if name else r"answer-transitions"
-    return read_path(pattern, "回答済みUWI")(notice, stream)
-
-
-def manual(note: str) -> Detector:
-    return unknown("個別確認: " + note)
-
+from notice_audit_detectors import (
+    answered_uwi,
+    completion_manual,
+    gate_lines,
+    heredoc_quote,
+    hook_response,
+    manual,
+    no_action,
+    omitted_output,
+    pending_wi_gate,
+    progress_check,
+    read_path,
+    send_via_tool,
+    skill,
+    understanding_first,
+    understanding_scope,
+    unknown,
+    wait_kept,
+    work_contract,
+)
+from notice_audit_same_target import (
+    blocked_retry,
+    commit_attribution,
+    full_read,
+    key_any,
+    key_atk,
+    key_git_sub,
+    key_listed,
+    key_paths,
+    key_pgrep,
+    key_repo,
+    rerun_without,
+)
+from notice_audit_stream import LATE, NO_ACTION, ON_TIME, SURFACE, UNKNOWN, Detector, Stream, load_streams
 
 RULES: list[tuple[str, str, str, Detector]] = [
     (r"^起動部分:", "環境案内", "CLIの起動部分を使う（条件付きの案内）", no_action("実行環境の情報で、行動を求めない")),
@@ -388,7 +89,7 @@ RULES: list[tuple[str, str, str, Detector]] = [
         r"^読取時点に観測したモデルと推論量の帰属行",
         "commit",
         "次の通常commitへ帰属行を1行入れる",
-        rerun_without(r"(?!x)x", r"git commit", "commit"),
+        commit_attribution,
     ),
     (r"^検索の前に", "スキル起動", "agent-basics:searchを起動する", skill("search")),
     (r"^検証の実行の前に", "スキル起動", "agent-basics:check-executionを起動する", skill("check-execution")),
@@ -435,14 +136,17 @@ RULES: list[tuple[str, str, str, Detector]] = [
         r"^エージェント向け文書を見出しの正規表現で範囲抽出",
         "読込の形",
         "文書を全文取得する",
-        rerun_without(r"sed -n '/|awk '/", r"\.md", "文書の取得"),
+        full_read,
     ),
     (
         r"^セッション原記録の直接参照",
         "読込の形",
         "session-review-evidenceで照会する",
         rerun_without(
-            r"\.claude/projects/[^ ]*\.jsonl(?!.*session-review-evidence)", r"\.jsonl|session-review-evidence", "記録の照会"
+            r"\.claude/projects/[^ ]*\.jsonl(?!.*session-review-evidence)",
+            r"\.jsonl|session-review-evidence",
+            "記録の照会",
+            key_listed(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"),
         ),
     ),
     (
@@ -455,25 +159,30 @@ RULES: list[tuple[str, str, str, Detector]] = [
         r"^`atk`の結果と終了状態を直接受領できない|^`atk agents wait`の結果と終了状態",
         "コマンドの形",
         "パイプ・リダイレクトを外してatkを単独で発行する",
-        rerun_without(r"scripts/atk['\"]?\s[^\n|>]*(\||>)|\batk\b[^\n|>]*(\||>)", r"scripts/atk|\batk ", "atkの発行"),
+        rerun_without(r"scripts/atk['\"]?\s[^\n|>]*(\||>)|\batk\b[^\n|>]*(\||>)", r"scripts/atk|\batk ", "atkの発行", key_atk),
     ),
     (
         r"^読取・存在確認コマンドの標準エラーを",
         "コマンドの形",
         "標準エラーの破棄を外す",
-        rerun_without(r"2>\s*/dev/null", r"\b(ls|cat|test|stat|head|grep|rg|find)\b", "読取コマンド"),
+        rerun_without(r"2>\s*/dev/null", r"\b(ls|cat|test|stat|head|grep|rg|find)\b", "読取コマンド", key_paths),
     ),
     (
         r"^`git rev-parse`の単一リビジョン検証",
         "コマンドの形",
         "単一リビジョンで検証し直す",
-        rerun_without(r"rev-parse[^\n]*--verify[^\n]*\s\S+\s+\S+", r"rev-parse", "rev-parse"),
+        rerun_without(
+            r"rev-parse[^\n]*--(?:verify|short)\S*(?:\s+-\S+)*\s+[^-\s][^\s|;&]*\s+[^-\s|;&>][^\s|;&]*",
+            r"rev-parse",
+            "rev-parse",
+            key_listed(r"リビジョン（([^）]+)）"),
+        ),
     ),
     (
         r"^`(git grep|rg)`のオプション終端",
         "コマンドの形",
         "オプションを--の前へ移す",
-        rerun_without(r"\s--\s[^\n]*\s--?[a-z]", r"\b(rg|git grep)\b", "検索"),
+        rerun_without(r"\s--\s[^\n]*\s--?[a-z]", r"\b(rg|git grep)\b", "検索", key_listed(r"オプション（([^）]+)）")),
     ),
     (
         r"^複数ファイルの合計の見積り",
@@ -560,13 +269,13 @@ RULES: list[tuple[str, str, str, Detector]] = [
         r"^通常`commit`の`Co-Authored-By:`|^`commit`のメッセージに違反",
         "commit",
         "commitメッセージを直して同じコマンドを再実行",
-        blocked_retry(r"git commit", r"Co-Authored-By", "commit"),
+        commit_attribution,
     ),
     (
         r"^公開対象を確定できない",
         "公開",
         "公開先を明示して再実行",
-        blocked_retry(r"git push", r"git push \S*\s*\S+ \S+", "push"),
+        blocked_retry(r"git push", r"git push \S*\s*\S+ \S+", "push", key_repo),
     ),
     (r"^公開前の新着WI", "公開", "今回扱う新着を処理してから再発行", pending_wi_gate),
     (r"^blocked: 区切り語を引用しないヒアドキュメント", "コマンドの形", "引用したヒアドキュメントで再実行", heredoc_quote),
@@ -574,19 +283,19 @@ RULES: list[tuple[str, str, str, Detector]] = [
         r"^blocked: `pgrep -f`のパターン",
         "コマンドの形",
         "自己一致しない形か起動時の識別子で待つ",
-        rerun_without(r"pgrep -f (?!['\"]?\[)", r"pgrep|wait|\$!", "待機"),
+        rerun_without(r"pgrep -\w*f\w*\s+(?!['\"]?\[)", r"pgrep", "待機", key_pgrep),
     ),
     (
         r"^blocked: パターン一致によるプロセス終了",
         "コマンドの形",
         "所有を確かめたPIDで終了する",
-        rerun_without(r"\b(pkill|killall)\b", r"\bkill", "終了操作"),
+        rerun_without(r"\b(pkill|killall)\b", r"\bp?kill", "終了操作", key_pgrep),
     ),
     (
         r"^コミット先のリポジトリを解決できない",
         "リポジトリ保護",
         "実在する絶対パスで再実行",
-        blocked_retry(r"git", r"git -C /", "git操作"),
+        blocked_retry(r"git", r"git -C /", "git操作", key_git_sub),
     ),
     (
         r"^repository github\.com/.*はawiのため直接編集できない",
@@ -598,7 +307,7 @@ RULES: list[tuple[str, str, str, Detector]] = [
         r"^組み込みの汎用定義`general-purpose`",
         "委譲",
         "agents_serverで委譲する",
-        blocked_retry(r"agents_server__start|Agent", r"agents_server__start", "委譲"),
+        blocked_retry(r"agents_server__start|Agent", r"agents_server__start", "委譲", key_any),
     ),
     (r"^send_messageの対象", "委譲", "cwdの保存されたsessionへ送る", manual("送信先の再指定の適否は本文の照合が要る")),
     (r"^観測した元の出力量", "出力の省略", "判断に必要な未取得部分を取り直す", omitted_output),
@@ -701,27 +410,6 @@ def assign_causes(notices: list[dict[str, Any]], streams: dict[str, Stream]) -> 
             )
 
 
-def load_streams(path: Path) -> dict[str, Stream]:
-    events: dict[str, list[Event]] = collections.defaultdict(list)
-    with path.open(encoding="utf-8") as handle:
-        for raw in handle:
-            d = json.loads(raw)
-            if "record" not in d or d["kind"] not in {"tool-call", "utterance", "tool-failure", "delegation-request"}:
-                continue
-            events[d["record"]].append(
-                Event(
-                    d["record"],
-                    d["line"],
-                    d["kind"],
-                    d.get("tool") or "",
-                    d.get("text") or "",
-                    d.get("role"),
-                    d.get("delivery"),
-                )
-            )
-    return {record: Stream(items) for record, items in events.items()}
-
-
 def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
     by_cat = collections.Counter(r["category"] for r in rows)
     judgments: dict[str, str] = {}
@@ -781,7 +469,7 @@ def main() -> int:
         "note",
         "cause",
     ]
-    with gzip.open(args.table, "wt", encoding="utf-8", newline="") as handle:
+    with io.TextIOWrapper(gzip.GzipFile(args.table, "wb", mtime=0), encoding="utf-8", newline="") as handle:
         writer = csv.writer(handle, delimiter="\t", lineterminator="\n")
         writer.writerow(fields)
         for r in sorted(
