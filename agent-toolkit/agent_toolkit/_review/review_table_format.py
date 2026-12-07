@@ -60,6 +60,7 @@ _FIX_ROW_NEXT_ACTION = "`atk review-table show <PATH>`で該当行を確認し�
 # 書く欄は増えるほど記録が遅くなるため、類似見直しは文章でなく件数だけを書かせる。
 SIMILAR_REVIEW_LABEL = "類似見直し完了件数:"
 ACCEPTANCE_RESULT_LABEL = "検収結果:"
+CAUSE_AXES_LABEL = "同じ原因の軸:"
 LEGACY_RESPONSE_LABELS = ("違反を確認した規定:", SIMILAR_REVIEW_LABEL, "採用する修正範囲:", "採用しない修正方針:")
 RESPONSE_LABELS = (*LEGACY_RESPONSE_LABELS, ACCEPTANCE_RESULT_LABEL)
 NO_RESPONSE_REASON_LABELS = ("根拠の所在:", "判断主体:")
@@ -255,6 +256,10 @@ _LABEL_PURPOSES = {
     SIMILAR_REVIEW_LABEL: "類似見直しの件数は、同じ原因を持つ別の箇所の修正漏れを減らすために求める",
     ACCEPTANCE_LABEL: "検収は、修正前に決めた条件で直ったことを確かめられるようにするために求める",
     ACCEPTANCE_RESULT_LABEL: "検収結果は、修正前に決めた検収の条件で直ったことを示すために求める",
+    CAUSE_AXES_LABEL: (
+        "前回から残存の指摘は反例ごとに直すと別の入力・状態で再び残るため、欠陥が依存する軸"
+        "（入力・状態・組合せ・所在）と各軸で確かめた値を求める"
+    ),
 }
 
 

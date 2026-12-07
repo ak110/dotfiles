@@ -19,7 +19,7 @@ from typing import Annotated, Any, Literal
 import filelock
 import pydantic
 
-from agent_toolkit._atk import orchestrator, outcome, run_skill, run_skill_state
+from agent_toolkit._atk import config_repositories, config_settings, orchestrator, outcome, run_skill, run_skill_state
 from agent_toolkit._atk.managed_temp.removal import release_stable_plugin_root
 from agent_toolkit._atk.wi import (
     background_sync,
@@ -227,6 +227,29 @@ def _target(request: dict[str, Any]) -> str:
     return hashlib.sha256(request["target_repo"].encode()).hexdigest()
 
 
+def _target_worktree(target_repo: str, cwd: pathlib.Path | None) -> str | None:
+    """対象のローカル作業ツリーを、`atk config repos`の登録、投入元のcwdの主作業ツリーの順に解決する。  pyfltr: allow-comment"""
+    try:
+        registered = config_settings.repository_settings(check_paths=False, read_only=True).get(target_repo, {}).get("path")
+    except OSError, UnicodeError, ValueError:
+        registered = None
+    if registered and pathlib.Path(registered).is_dir():
+        return str(pathlib.Path(registered).resolve())
+    if cwd is None:
+        return None
+    try:
+        location = config_repositories.locate(cwd)
+    except OSError, ValueError:
+        return None
+    if location is None or location.repo_id != target_repo or location.common_dir.name != ".git":
+        return None
+    return str(location.common_dir.parent)
+
+
+def _first_worktree(receipts: list[dict[str, Any]]) -> str | None:
+    return next((receipt["target_worktree"] for receipt in receipts if receipt.get("target_worktree")), None)
+
+
 def _identity_live(value: dict[str, Any] | None) -> bool:
     return value is not None and session_registry.ProcessIdentity(**value).exists()
 
@@ -303,6 +326,7 @@ def accept_many(requests: list[Request]) -> list[dict[str, Any]]:
         raise ValueError("同時受付のtarget_repoは同じ値にしてください")
     paths = [_receipt_path(request.request_id) for request in requests]
     target = _target(requests[0].model_dump())
+    worktree = _target_worktree(requests[0].target_repo, pathlib.Path.cwd())
     receipt: dict[str, Any]
     receipts: list[dict[str, Any]] = []
     new_receipts: list[tuple[pathlib.Path, dict[str, Any]]] = []
@@ -315,13 +339,27 @@ def accept_many(requests: list[Request]) -> list[dict[str, Any]]:
                 if receipt.get("accepted_at") is None and receipt.get("run_id") is not None:
                     raise RuntimeError("保存済み受付の所有移管は成立していない。同じrequest_idの--showで失敗記録を確認する")
             else:
-                receipt = {"request": request.model_dump(), "accepted_at": None, "owner": None, "run_id": None}
+                receipt = {
+                    "request": request.model_dump(),
+                    "target_worktree": worktree,
+                    "accepted_at": None,
+                    "owner": None,
+                    "run_id": None,
+                }
                 submit_wait.tag_submitter(receipt)
                 new_receipts.append((path, receipt))
             receipts.append(receipt)
         # スーパーバイザーが途中の集合を取得しないよう、全件を確認した後に同じロック内で保存する。
         for path, receipt in new_receipts:
             _write(path, receipt)
+        if new_receipts and worktree is None:
+            outcome.report_warning(
+                f"{requests[0].target_repo}のローカル作業ツリーを解決できない。受付は続け、投入セッションへ未解決として渡す",
+                next_action=(
+                    f"`atk config repos set {requests[0].target_repo} --path <PATH>`で作業ツリーを登録するか、"
+                    "対象の作業ツリーから投入し直す"
+                ),
+            )
         if all(receipt.get("accepted_at") is not None for receipt in receipts):
             return [show(request.request_id) for request in requests]
         owner_path = _root() / "work" / target / "owner.json"
@@ -358,6 +396,7 @@ def accept_many(requests: list[Request]) -> list[dict[str, Any]]:
                         "request_ids": [receipt["request"]["request_id"] for _, receipt in unaccepted],
                         "requests": [receipt["request"] for _, receipt in unaccepted],
                         "target_repo": requests[0].target_repo,
+                        "target_worktree": _first_worktree([receipt for _, receipt in unaccepted]),
                         "work_dir": str(_root() / "work" / target),
                         "owner": None,
                         "executor": None,
@@ -596,9 +635,13 @@ def _execute(run_id: str) -> int:
     path = _run_path(run_id)
     run = _read(path)
     root = pathlib.Path(__file__).resolve().parents[3]
+    worktree = run.get("target_worktree") or _target_worktree(run["target_repo"], None)
+    located = worktree or (
+        f"未解決（`atk config repos set {run['target_repo']} --path <PATH>`で登録するか、対象の作業ツリーから投入し直す）"
+    )
     args = argparse.Namespace(
         skill=SKILL,
-        args=f"独立WI受付: {path}。手順書: {root / _PLAYBOOK}。「投入セッション契約」を適用する。",
+        args=f"独立WI受付: {path}。対象の作業ツリー: {located}。手順書: {root / _PLAYBOOK}。「投入セッション契約」を適用する。",
         launch=_LAUNCH,
         target_repo=run["target_repo"],
         work_dir=None,
@@ -825,6 +868,7 @@ def worker(target: str) -> int:
                                 "request_ids": [item[1]["request"]["request_id"] for item in pending],
                                 "requests": [item[1]["request"] for item in pending],
                                 "target_repo": pending[0][1]["request"]["target_repo"],
+                                "target_worktree": _first_worktree([item[1] for item in pending]),
                                 "work_dir": str(work),
                                 "owner": dataclasses.asdict(owner),
                                 "executor": None,

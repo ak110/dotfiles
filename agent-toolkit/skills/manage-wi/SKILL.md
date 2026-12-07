@@ -344,7 +344,7 @@ UWIは、ユーザーの判断、資料の提供、操作が必要なことを�
 モード語以外の自由記述が違っても同じ起動単位とし、保存済みscopeは書き換えず、通常とbatchを区別する。
 旧scopeの対応と終了時のJSON例は`agent-toolkit:manage-wi/references/answer-transitions.md`にある。
 
-1. 作業を始める前に`atk wi show --pull --all --type=uwi --state=active --source=run-skill --target-repo=<対象リポジトリの絶対パス>`を実行する。
+1. 作業を始める前に`atk wi show --pull --all --type=uwi --state=active --source=run-skill --target-repo=<対象の作業ツリーの絶対パスか、起動入力のtarget_repo>`を実行する。
    「記入欄の索引」が返った場合は、回答の位置を索引で探し、その開始行から保存先の本文を確認する。
 2. frontmatterの`scope`が自分の起動単位（スキル名とモードの組。通常の起動はスキル名）か、起動入力の取込対象scopeと一致する項目を、同じ作業の過去の実行が投入したUWIとして扱う。
    `processing`の項目は別セッションの処理対象として残す。
