@@ -618,8 +618,9 @@ class Supervisor:
     def _audit(self, now: float) -> None:
         """監査役を1時間ごとに独立した会話で起動し、turnの終了か打ち切りで破棄する。
 
-        同時には1つだけ起動する。前回の監査の起動から間隔が過ぎても、その後にオーケストレーターを起こしていなければ省く
-        （点検する新しい行動が無いため）。監査役はスーパーバイザーが起動し、結果はスーパーバイザーがオーケストレーターへ渡す。
+        同時には1つだけ起動する。前回の監査の起動から間隔が過ぎても、その後にオーケストレーターを起こしておらず、
+        届けるべき項目（それだけでは起こさない伝言の無い監査結果を除く）も残っていなければ省く（点検する新しい行動が無いため）。
+        起こしの配送が失敗し続けて項目が残る間は、止まっている状態を見つけるために起動する。監査役はスーパーバイザーが起動し、結果はスーパーバイザーがオーケストレーターへ渡す。
         オーケストレーターに起動と受領を任せると、都合の悪い指摘を起動しないか、受け取っても処置せずに済ませられるためである。
         監査役の起動・停止の失敗はオーケストレーターの運転を止めないので、記録して次の点検へ回す。  pyfltr: allow-comment
         """
@@ -639,7 +640,8 @@ class Supervisor:
             if st.orchestrator is None or st.usage_limit_until is not None or st.periodic_origin is None:
                 return
             since = st.audit_started_at if st.audit_started_at is not None else st.periodic_origin
-            if now - since < AUDIT_INTERVAL_SECONDS or st.last_wake_at < since:
+            undelivered = any(not item.get("quiet") for item in st.pending)
+            if now - since < AUDIT_INTERVAL_SECONDS or (st.last_wake_at < since and not undelivered):
                 return
             st.audit_started_at = now
             st.audit_launching = True
