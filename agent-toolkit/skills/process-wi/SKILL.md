@@ -214,7 +214,7 @@ frontmatterに`merge_branch`を持つマージ用AWIは、implementの「マー�
 
 - 反映後の観測だけが残る項目、公開後の採用指示やバージョン更新を完成条件に持つ項目は延期adoptとし、観測で満たせば実装commitを関連付けて`atk wi adopt`、満たさなければ`pick-wi-check`の再開で元レーンへ戻す。
   不具合単位を持つAWIの採用は`agent-toolkit:verify-changes/SKILL.md`「不具合単位の記録」の手順3・4に従う。
-- 観測できる時刻が先なら`atk wi record-observation`で再開記録を保存し、`inbox`へ戻して冷却期限を付ける。
+- 観測できる時刻が先なら`atk wi record-observation`で再開記録を保存し、`inbox`へ戻し、観測の時刻を契機とする冷却期限を付ける。
   時刻を見込めない自然発生待ちは代替の観測を試す。
 - 観測をレーンから引き取る時は、統合許可より先に`pick-wi-check`で観測担当を記録する。
 - 後日の利用で効果を確かめる採用は効果確認待ちとし、`atk wi effect-check`と`atk run-script effect-candidates`で扱う。
@@ -230,7 +230,7 @@ frontmatterに`merge_branch`を持つマージ用AWIは、implementの「マー�
 - 所有・選定原本・N・上限・`lane_session_id`は対象・系統ごとに分け、同じ対象を複数の担当に書かせない。
 - 規模・時間・残り時間・コンテキスト量を理由に工程を持ち越さない。
   工程を止めて持ち越すのは、有効な待ち条件、続行不能、利用上限、ユーザーの中断に限る。
-  ここで止める工程はWIの`hold`ではなく、WIに待ち条件を残す時は期限か依存で表す（manage-wiの「保留と本文修正」）。
+  ここで止める工程はWIの`hold`ではなく、WIに待ち条件を残す時は、時刻と外部の出来事なら解除の契機を付けた期限、先行項目の終了なら依存で表し、作業で解ける条件は担当を割り当てる（manage-wiの「保留と本文修正」）。
 
 ## 単回実行（process-wi）だけの規定
 

@@ -74,6 +74,7 @@ def _extract_legacy_repo_path(argv: list[str]) -> tuple[list[str], str | None]:
         "--target-repo",
         "--depends-on",
         "--cooldown-until",
+        "--cooldown-reason",
         "--body-file",
     }
     while candidate_index < len(argv) and argv[candidate_index].startswith("-"):

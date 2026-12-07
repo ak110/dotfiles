@@ -1,7 +1,13 @@
 import pathlib
 import typing
 
-from agent_toolkit._atk.wi.constants import WI_LEASE_KEY, WI_STATE_PROCESSING
+from agent_toolkit._atk.wi.constants import (
+    WI_COOLDOWN_REASON_KEY,
+    WI_HOLD_RECORD_KEY,
+    WI_LEASE_KEY,
+    WI_STATE_HOLD,
+    WI_STATE_PROCESSING,
+)
 from agent_toolkit._common import frontmatter
 from agent_toolkit._common.frontmatter import normalize_newlines
 
@@ -32,13 +38,21 @@ def has_merge_branch(metadata: typing.Mapping[str, typing.Any]) -> bool:
 
 
 def serialize_frontmatter(data: typing.Mapping[str, typing.Any], body: str) -> str:
-    """WIを保存する唯一の書き出しで、processing以外の項目からリースを削除する。
+    """WIを保存する唯一の書き出しで、役目を終えた付随の記録を削除する。
 
-    状態を変える経路ごとにリースを消すと、消し忘れた経路で役目を終えたリースが残る。
+    processing以外の項目からリースを、hold以外の項目から保留の記録を、冷却期限の無い項目から解除の契機を除く。
+    状態や期限を変える経路ごとに消すと、消し忘れた経路で役目を終えた記録が残る。
     pyfltr: allow-comment
     """
-    if data.get("state") != WI_STATE_PROCESSING and WI_LEASE_KEY in data:
-        data = {key: value for key, value in data.items() if key != WI_LEASE_KEY}
+    stale = set()
+    if data.get("state") != WI_STATE_PROCESSING:
+        stale.add(WI_LEASE_KEY)
+    if data.get("state") != WI_STATE_HOLD:
+        stale.add(WI_HOLD_RECORD_KEY)
+    if "cooldown_until" not in data:
+        stale.add(WI_COOLDOWN_REASON_KEY)
+    if stale & data.keys():
+        data = {key: value for key, value in data.items() if key not in stale}
     return frontmatter.serialize_frontmatter(data, body)
 
 

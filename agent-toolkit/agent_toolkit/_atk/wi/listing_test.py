@@ -135,9 +135,66 @@ class TestListSingle:
 
         assert exc_info.value.code == 0
         output = capsys.readouterr().out
-        assert output.count("blocked_reason=cooldown-until cooldown_until=2999-01-01T00:00:00+00:00") == 2
+        assert (
+            output.count("blocked_reason=cooldown-until cooldown_until=2999-01-01T00:00:00+00:00 cooldown_reason=未記録") == 2
+        )
         assert "legacy-confirmation.md" in output
         assert "blocked_reason=invalid-cooldown" in output
+
+    def test_cooldown_reason_and_hold_record_are_listed_beside_their_state(
+        self,
+        tmp_path: pathlib.Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """冷却中の項目は期限と契機を、保留中の項目は主体・時刻・理由を、本文を開かずに一覧で読める。  pyfltr: allow-comment"""
+        notes = _setup_notes(tmp_path)
+        cooling = _write_awi_file(notes, "cooling.md")
+        cooling.write_text(
+            cooling.read_text(encoding="utf-8").replace(
+                "type: awi\n",
+                "type: awi\ncooldown_until: '2999-01-01T00:00:00+00:00'\ncooldown_reason: 上流の公開待ち\n",
+            ),
+            encoding="utf-8",
+        )
+        held = _write_awi_file(notes, "held.md")
+        held.write_text(
+            held.read_text(encoding="utf-8").replace(
+                "state: inbox\n",
+                "state: hold\nhold_record:\n  host: h\n  session: s-1\n  at: '2026-12-07T00:00:00+00:00'\n  reason: 編集中\n",
+            ),
+            encoding="utf-8",
+        )
+        unrecorded = _write_awi_file(notes, "unrecorded.md")
+        unrecorded.write_text(
+            unrecorded.read_text(encoding="utf-8").replace("state: inbox\n", "state: hold\n"), encoding="utf-8"
+        )
+
+        with pytest.raises(SystemExit) as exc_info:
+            atk.main(["wi", "list", "--skip-pull", "--no-jsonl", "--state=all"], home=tmp_path)
+        assert exc_info.value.code == 0
+        lines = {
+            line.split(":", 1)[0]: line
+            for line in capsys.readouterr().out.splitlines()
+            if line.endswith(".md") or ".md:" in line
+        }
+        assert "cooldown_until=2999-01-01T00:00:00+00:00 cooldown_reason=上流の公開待ち" in lines["cooling.md"]
+        assert "held_at=2026-12-07T00:00:00+00:00 held_by=s-1 hold_reason=編集中" in lines["held.md"]
+        assert "held_at=未記録 held_by=未記録 hold_reason=未記録" in lines["unrecorded.md"]
+
+        with pytest.raises(SystemExit) as exc_info:
+            atk.main(["wi", "list", "--skip-pull", "--jsonl", "--state=all"], home=tmp_path)
+        assert exc_info.value.code == 0
+        records = {record["filename"]: record for record in map(json.loads, capsys.readouterr().out.splitlines())}
+        assert records["cooling.md"]["cooldown_until"] == "2999-01-01T00:00:00+00:00"
+        assert records["cooling.md"]["cooldown_reason"] == "上流の公開待ち"
+        assert records["cooling.md"]["hold_record"] is None
+        assert records["held.md"]["hold_record"] == {
+            "host": "h",
+            "session": "s-1",
+            "at": "2026-12-07T00:00:00+00:00",
+            "reason": "編集中",
+        }
+        assert records["unrecorded.md"]["hold_record"] is None
 
     def test_unfinished_item_with_missing_plan_file_is_listed_as_normal_awi(
         self,

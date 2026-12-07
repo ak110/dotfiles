@@ -59,7 +59,18 @@ def test_public_append_survives_following_updates(
         mutation_dependencies.set_entry_dependencies(notes, filename=path.name, depends_on=("dependency.md",))
     elif operation == "cooldown":
         with pytest.raises(SystemExit) as changed:
-            atk.main(["wi", "edit", path.name, "--cooldown-until", "2999-01-01T00:00:00+00:00"], home=tmp_path)
+            atk.main(
+                [
+                    "wi",
+                    "edit",
+                    path.name,
+                    "--cooldown-until",
+                    "2999-01-01T00:00:00+00:00",
+                    "--cooldown-reason",
+                    "上流の公開待ち",
+                ],
+                home=tmp_path,
+            )
         assert changed.value.code == 0
     elif operation == "target-repo":
         body_file = tmp_path / "repo.md"
@@ -292,6 +303,7 @@ def test_cooldown_return_rejects_uwi_mixture_without_changes(
             filenames=["awi.md", "uwi.md"],
             now=_FIXED_DT,
             cooldown_days=3,
+            cooldown_reason="上流の公開待ち",
         )
 
     assert awi.read_text(encoding="utf-8") == original_awi
