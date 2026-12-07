@@ -2,7 +2,8 @@
 
 常駐のオーケストレーター（agents_server上のLLMのセッション）を起こし、交代させ、生かしておく。
 
-スーパーバイザーは判断をしない。担当のturn終了・ユーザーの伝言・急ぎのWIの新着・時刻の契機・定期の仕事の期日をオーケストレーターのturnの区切りで1通にまとめて送り、
+スーパーバイザーは判断をしない。担当のturn終了・ユーザーの伝言・急ぎのWIの新着・時刻の契機・定期の仕事の期日をオーケストレーターのturnの区切りで1通にまとめて送り
+（結果の保留中はすぐに、モデルのturnが続く間は最古の項目が`DELIVERY_DEADLINE_SECONDS`を超えた時に送る）、
 オーケストレーターが止まったか交代を求めた時に後任を起動するだけである（設計は`docs/development/design-process-loop-llm-orchestrator.md`）。
 スーパーバイザーの記録（`state.json`）は配送の読み位置（知らせ済みの急ぎのWIの名前を含む）とオーケストレーターの会話IDだけで、
 レーンとWIの状態は持たない（正はレーンの登録・WIのリース・Git）。
@@ -22,6 +23,8 @@ from agent_toolkit._atk.loop.supervisor_inbox import Inbox
 from agent_toolkit._atk.loop.supervisor_lines import clock, integration_line, item_line, kept_line, periodic_line
 from agent_toolkit._atk.loop.supervisor_records import (
     DELIVERED,
+    DELIVERY_DEADLINE_SECONDS,
+    IN_TURN_RETRY_SECONDS,
     KEPT_HEADING,
     LAUNCH_TIMEOUT_SECONDS,
     SEND_FAILED,
@@ -31,6 +34,7 @@ from agent_toolkit._atk.loop.supervisor_records import (
     Operations,
     Outcome,
     SessionInfo,
+    deliverable,
     load,
 )
 from agent_toolkit._atk.wi import process_loop_release
@@ -101,7 +105,8 @@ class Supervisor(Inbox):
     def step(self, now: float, distribution: str) -> Outcome:
         """1回の点検。  pyfltr: allow-comment
 
-        担当の終了は毎回取り込み、送信と交代はオーケストレーターのturnの区切りでだけ行う。
+        担当の終了は毎回取り込み、交代はオーケストレーターのturnの区切りでだけ行う。
+        送信はturnの区切りと結果の保留中に行い、モデルのturnが続く間は最古の項目が期限を超えた時だけ行う。
         """
         st = self.state
         self._ingest()
@@ -109,6 +114,7 @@ class Supervisor(Inbox):
         self._reap_abandoned()
         self._observe_distribution(now, distribution)
         self._audit(now)
+        self._stamp_pending(now)
         if st.failure_pause_until is not None and (paused := self._await_failure_pause(now)) is not None:
             return paused
         if st.pending_handoff is not None:
@@ -122,6 +128,13 @@ class Supervisor(Inbox):
             if info.status == "running" and st.send_failed_since is not None:
                 st.send_failed_since = None
                 self._save()
+            # 交代は保留中のバックグラウンドの処理も止めるので、turnの区切りまで待つ。  # pyfltr: allow-comment
+            if (
+                info.status == "running"
+                and (info.result_held or self._overdue(now))
+                and (st.in_turn_retry_at is None or now >= st.in_turn_retry_at)
+            ):
+                return self._wake(now, distribution, info, in_turn=True)
             return "continue"
         # 照会で不明（None）な会話は、turnを終えて保持期限で解放され、  # pyfltr: allow-comment
         # 管理サービスの手元でだけ再開できるものを含む。  # pyfltr: allow-comment
@@ -158,6 +171,20 @@ class Supervisor(Inbox):
             print(f"起こしの伝言でオーケストレーターの新しいturnが始まらなかった（{missed}）。後任を起動する", flush=True)
             return self._begin_handoff(now, distribution, f"起こしの伝言で新しいturnが始まらなかった（{missed}）", failure=True)
         return self._wake(now, distribution, info)
+
+    def _stamp_pending(self, now: float) -> None:
+        """溜まった時刻を持たない項目へ今の時刻を付ける。配送の期限と監査役の途絶の判定に使う。  pyfltr: allow-comment"""
+        stamped = False
+        for item in self.state.pending:
+            if "queued_at" not in item:
+                item["queued_at"] = now
+                stamped = True
+        if stamped:
+            self._save()
+
+    def _overdue(self, now: float) -> bool:
+        stamps = [float(item["queued_at"]) for item in self.state.pending if deliverable(item) and "queued_at" in item]
+        return bool(stamps) and now - min(stamps) >= DELIVERY_DEADLINE_SECONDS
 
     def _missed_wake(self, info: SessionInfo) -> str | None:
         """前回の起こしで新しいturnが始まらず、同じ会話へ送り直さない時、その理由を返す。  pyfltr: allow-comment
@@ -440,7 +467,11 @@ class Supervisor(Inbox):
         st.orchestrators_pruned_until = float(st.orchestrators[0].get("started_at") or now)
         self._save()
 
-    def _wake(self, now: float, distribution: str, info: SessionInfo) -> Outcome:
+    def _wake(self, now: float, distribution: str, info: SessionInfo, *, in_turn: bool = False) -> Outcome:
+        """`in_turn`は会話が実行中（モデルのturnの途中か結果の保留中）の送信。  pyfltr: allow-comment
+
+        届かなくても交代せずに送り直しを待つ。
+        """
         st = self.state
         assert st.orchestrator is not None
         items = list(st.pending)
@@ -477,6 +508,11 @@ class Supervisor(Inbox):
             return "continue"
         lines += audits
         delivery = self.ops.send(st.orchestrator, f"[スーパーバイザーから {clock(now)}]\n" + "\n".join(lines))
+        if in_turn and delivery not in DELIVERED:
+            st.in_turn_retry_at = now + IN_TURN_RETRY_SECONDS
+            self._save()
+            print(f"実行中のオーケストレーターへ伝言を届けられなかった（{delivery}）。送り直すかturnの区切りで送る", flush=True)
+            return "continue"
         if delivery == UNRESUMABLE:
             print("オーケストレーターへ送信で再開できなかった。後任を起動する", flush=True)
             return self._begin_handoff(now, distribution, "オーケストレーターが止まった（送信で再開できない）", failure=True)
@@ -506,6 +542,7 @@ class Supervisor(Inbox):
             return "continue"
         st.send_failed_since = None
         st.wake_unconfirmed = None
+        st.in_turn_retry_at = None
         delivered = {item["id"] for item in items}
         st.pending = [item for item in st.pending if item["id"] not in delivered]
         self._apply_kept(items, now)

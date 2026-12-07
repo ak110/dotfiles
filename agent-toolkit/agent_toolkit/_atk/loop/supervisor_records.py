@@ -33,6 +33,11 @@ class SessionInfo:
     resets_at: float | None = None
     started_at: str | None = None
     """今のturnを始めた時刻（`atk agents show`の`started_at`）。新しいturnが始まったかの判定に使う。  pyfltr: allow-comment"""
+    result_held: bool = False
+    """モデルのturnは終わり、バックグラウンドの処理か子の終了を待って結果を保留している（`atk agents show`の`result_held`）。
+
+    この間の送信はagents_serverが`reply`として受け付けるので、turnの区切りと同じく伝言を送る。  pyfltr: allow-comment
+    """
 
 
 _USAGE_LIMIT_MARKERS = ("usagelimit", "usage_limit", "usage limit", "hit your limit")
@@ -119,6 +124,25 @@ LAUNCH_TIMEOUT_SECONDS = 600
 
 後で現れたオーケストレーターは止める。
 """
+DELIVERY_DEADLINE_SECONDS = 600
+"""届けるべき項目の最古がこの時間を超えたら、オーケストレーターのモデルのturnの途中でも送る。  pyfltr: allow-comment
+
+ユーザーの伝言と急ぎのWIを待たせる上限で、監査の間隔（1時間）より十分短くする。
+turnの途中への割り込み（1通にまとめる利点を捨てる）は、この上限を超えた時に限る。
+監査役は同じ値を超えた滞留を起こしの途絶と判定する（`process-loop-audit`の役割文書）。
+"""
+IN_TURN_RETRY_SECONDS = 60
+"""turnの途中か保留中に送れなかった時、同じ会話へ送り直すまでの間隔。  pyfltr: allow-comment
+
+交代はturnの区切りの判定に任せる。
+"""
+
+
+def deliverable(item: Mapping[str, Any]) -> bool:
+    """届けるべき項目か。伝言の無い監査結果（`quiet`）はそれだけでは起こさないので除く。  pyfltr: allow-comment"""
+    return not ("audit" in item and item.get("quiet"))
+
+
 AUDIT_INTERVAL_SECONDS = 3600
 """監査役を起動する間隔。前回の監査の起動から数える。  pyfltr: allow-comment"""
 AUDIT_TIMEOUT_SECONDS = 3600
@@ -209,6 +233,8 @@ class State:
     """結果が確定しないまま見限った監査役の起動の鍵と、見限った時刻。後から現れた会話を破棄する。  pyfltr: allow-comment"""
     audit_discarded: list[str] = dataclasses.field(default_factory=list)
     """見限った起動から後で現れて破棄した監査役の会話。そのturn終了を担当の終了として転送しない。  pyfltr: allow-comment"""
+    in_turn_retry_at: float | None = None
+    """turnの途中か保留中の送信が届かなかった時、次に送り直してよい時刻。  pyfltr: allow-comment"""
     wake_unconfirmed: dict[str, Any] | None = None
     """配送を確定できなかった起こし。送った会話、送る前のturnの開始時刻、結果、同じ会話で続いた回数。  pyfltr: allow-comment
 
