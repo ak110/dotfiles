@@ -30,7 +30,12 @@ LAUNCH_ENV = "AGENT_TOOLKIT_SHORT_PYTEST_LAUNCH"
 _DURATIONS = pathlib.Path(__file__).parents[1] / "_testing" / "test_durations.json"
 # 引数だけで判定する時に、対象から外すpytestの選択肢。  pyfltr: allow-comment
 # マーカー選択、分割、設定やプラグインの差し替えは長い実行と同じに扱う。  pyfltr: allow-comment
+# プラグインを外すだけの`-p no:<plugin>`は対象に数える。ただし少数の試験の上限を担うプラグイン  pyfltr: allow-comment
+# （専用の枠と判定を持つ共通pytestプラグインと、それが登録する`dotfiles-`の補助、workerを扱うxdist、  pyfltr: allow-comment
+# 1つしかない専用の枠を止まった試験が持ち続けないよう打ち切るpytest-timeout）を外す指定は対象から外す。  pyfltr: allow-comment
 _EXCLUDED_OPTIONS = ("-m", "--test-shard", "-p", "-c", "--config-file", "-o", "--override-ini", "--rootdir", "--pyargs")
+_LIMIT_PLUGINS = frozenset({"xdist", "xdist.plugin", "xdist.looponfail", "timeout", "pytest_timeout"})
+_LIMIT_PLUGIN_PREFIXES = ("agent_toolkit.", "dotfiles-")
 # 引数だけで判定する時に、次の引数を選択肢の値として扱い、対象に数えない選択肢。  pyfltr: allow-comment
 # `uv run --with pytest ...`のように、起動側の選択肢の値としての`pytest`はpytestの起動と数えない。  pyfltr: allow-comment
 _LAUNCHER_VALUE_OPTIONS = frozenset({"--with", "--with-editable", "--from", "--package"})
@@ -107,6 +112,12 @@ def requests_workers(arguments: collections.abc.Sequence[str]) -> bool:
     return False
 
 
+def _disables_other_plugin(value: str) -> bool:
+    """`-p`の値が、少数の試験の上限を担わないプラグインを外す指定かを返す。  pyfltr: allow-comment"""
+    name = value.removeprefix("no:")
+    return value.startswith("no:") and bool(name) and name not in _LIMIT_PLUGINS and not name.startswith(_LIMIT_PLUGIN_PREFIXES)
+
+
 def arguments_are_short(arguments: collections.abc.Sequence[str], cwd: pathlib.Path) -> bool:
     """pytestの引数だけから、少数の試験の実行かを保守的に判定する。  pyfltr: allow-comment
 
@@ -117,12 +128,17 @@ def arguments_are_short(arguments: collections.abc.Sequence[str], cwd: pathlib.P
         return False
     targets = []
     skip = False
-    for argument in arguments:
+    for index, argument in enumerate(arguments):
         if skip:
             skip = False
             continue
         if argument in _VALUE_OPTIONS:
             skip = True
+            continue
+        if argument == "-p" and _disables_other_plugin(arguments[index + 1] if index + 1 < len(arguments) else ""):
+            skip = True
+            continue
+        if argument.startswith("-p") and _disables_other_plugin(argument[2:]):
             continue
         if argument.startswith("-"):
             if argument.split("=", 1)[0] in _EXCLUDED_OPTIONS or (
