@@ -358,6 +358,7 @@ Codexで共有枠を取るpyfltr検証には、枠待ちの結果を回収でき
    関所は変更ファイルのlint（textlint、文書量の上限、照合値の検査`verification-sync`を含む）、リポジトリ全体の型検査（ty）、常時対象の横断テスト（`*_invariant_test.py`、統合時検証と同じ`PYTEST_TIMEOUT`の既定60秒）を順に実行する。
    変更ファイルだけの型検査では呼び出し側の不整合を、名前で選ぶ試験では横断テストの崩れを拾えず、push後のCIで初めて落ちていたためである。
    代用できるのは同じHEADの`--review-static`の成功記録だけで、`pyfltr fast`（textlintを含まない）、`pyfltr run`（照合値を検査しない）、pytestだけの成功では代用できない。
+   post-applyの工程表の試験（`pytools/post_apply_steps_test.py`）は常時対象でなく関所では拾わないため、post-applyの工程を変えたら変更範囲の検証で選ぶ。
    レビュー指摘の修正をcommitしたら、統合準備の報告の前に統合入力のHEADで同じ関所を再実行する。
 
    操作例4は `.claude/skills/develop-dotfiles/references/verification-execution.md` にある。
