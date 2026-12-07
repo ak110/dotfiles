@@ -287,7 +287,7 @@ async def _open_account_settings(section: playwright.async_api.Locator) -> playw
 async def test_account_setting_opened_before_toggle_stays_open_through_redraw(
     screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """開いた直後で`toggle`がまだ届かない間に描き直しても、利用者が開いた設定の折りたたみは閉じない。  pyfltr: allow-comment
+    """開いた直後で`toggle`がまだ届かない間に描き直しても、ユーザーが開いた設定の折りたたみは閉じない。  pyfltr: allow-comment
 
     `toggle`は開閉より後にタスクとして届くため、表示直後の取り直しと重なると記録前に作り直されて閉じていた。
     時間の前後に頼らないよう、`toggle`をwindowの捕捉段階で止めて「まだ届いていない」状態を作る。
