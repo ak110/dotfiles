@@ -107,7 +107,8 @@ cache version台帳、POSIXの原本接続、Windowsの原本接続とファイ�
 Codexはroot直下のAgent Plugins用`plugin.json`を優先し、同形式のplugin hookは読み込まない。
 また、相対シンボリックリンクを含むCodex専用wrapperを公式CLIで導入すると、snapshotには`.codex-plugin`だけが残り、リンク先のhook・skill・実行資源が含まれない。
 そのため、`agent-toolkit-codex/`は全資源を通常ファイルとして生成し、公式CLIへスナップショットとバージョン別のキャッシュの管理を委ねる。
-再検証はCodex CLI 0.154.0で`pytools/_internal/codex_plugin_manifests_proxy_test.py`の`test_codex_0154_registers_all_hooks_independent_of_project_trust`を実行する。
+再検証は`pytools/_internal/codex_plugin_manifests_proxy_test.py`の`test_codex_registers_all_agent_toolkit_hooks_independent_of_project_trust`を実行する。
+この試験はWindowsのCIが固定版のCodex CLIを導入した後の工程（`scripts/ci_codex_integration.ps1`）で毎回実行される。
 このテストは、隔離した2つの`CODEX_HOME`での登録集合を確かめる。
 
 ## plugin実体の回収と稼働中の参照
