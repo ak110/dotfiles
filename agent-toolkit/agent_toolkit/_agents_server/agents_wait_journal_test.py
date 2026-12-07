@@ -104,6 +104,22 @@ def test_announced_result_does_not_end_a_later_wait(wait_environment, tmp_path, 
     assert "本文" not in journal.read_text(encoding="utf-8")
 
 
+def test_the_next_action_of_an_end_is_recorded_for_the_supervisor(wait_environment, tmp_path, monkeypatch, capsys):
+    """process-loopのスーパーバイザーは待機記録から担当の終了を伝えるため、利用者と同じ次の操作が記録に残る。
+
+    pyfltr: allow-comment
+    """
+    _write_own_status(wait_environment, [{"session_id": "session-1", "status": "running"}])
+    _publish(wait_environment, "session-1")
+    monkeypatch.setattr(continuation_wait, "continuation_wait_seconds", lambda *_args, **_kwargs: 5)
+
+    code, rows = _wait(capsys)
+    assert code == 0
+    assert rows[0]["next_action"]
+    entries = wait_journal.entries(wait_journal.journal_path("root-session", tmp_path))
+    assert entries[0]["row"]["next_action"] == rows[0]["next_action"]
+
+
 def test_notice_is_announced_once_and_its_body_is_not_recorded(wait_environment, tmp_path, capsys):
     _write_own_status(wait_environment, [{"session_id": "session-1", "status": "running"}])
     notices = wait_environment.parent / "notices"

@@ -26,7 +26,7 @@ from typing import Any
 
 from filelock import FileLock, Timeout
 
-from agent_toolkit._atk import lane_records, outcome
+from agent_toolkit._atk import lane_records, lane_report, outcome
 from agent_toolkit._atk.loop import children, launches, leases, sessions, urgent
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.run_skill_batch_evidence import plugin_version
@@ -207,6 +207,13 @@ class AgentsOperations:
         # process-loop/lanes/のディレクトリは割当識別子で名付ける。  # pyfltr: allow-comment
         # 表示番号は他のレーンが使い回すため照合に使わない。  # pyfltr: allow-comment
         return {str(item["record"]["lane"]) for item in listed["records"] if item["record"].get("lane")}
+
+    def integration_queue(self) -> list[tuple[str, str, list[str]]]:
+        try:
+            return lane_report.integration_groups(lane_records.session_directory(self.supervisor_id))
+        except (OSError, ValueError) as error:
+            print(f"統合を待つレーンを読めないため、集約の候補を伝言に添えない: {error}", flush=True)
+            return []
 
     def notify(self, title: str) -> None:
         try:

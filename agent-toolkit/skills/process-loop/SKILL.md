@@ -53,6 +53,7 @@ description: >
   `extra_params`に`担当種別: レーン担当`、`所有登録`、`統合先worktree`、`統合先branch`、`選定結果の出力先ファイル`、`レーン識別子`、`環境構築: レーン担当が実行`を渡す。
 - 担当は相の区切りを`atk lane report`のファイルで報告する（`agent-toolkit:delegate/roles/exec.subagent.md`「process-loopのオーケストレーターが起動したレーン」）。
   オーケストレーターは報告とGitの事実を読み、計画を受け入れたら`instruction: 実装開始`、統合準備を受け入れたら`instruction: 統合許可`と承認HEADの`supplement`を`agents send-message`で送る。
+  `統合許可`の前に`agent-toolkit:process-wi/references/integration.md`「統合の許可（オーケストレーター）」を読み、伝言の「集約の候補」の組は同節でまとめて渡す。
 - 公開は対象ごとに公開担当を起動して任せ、他のレーンの実装と統合を止めない（`agent-toolkit:delegate/roles/publication.parent.md`）。
   公開の時機はリリースの便の締切の伝言と`release-dotfiles`など各リポジトリの公開の規範で決める。
 - dotfilesの公開担当の返却を受けたら、`agent-toolkit:process-loop/references/dotfiles-publication.md`で公開単位ごとの全ホストの区分を検収する。

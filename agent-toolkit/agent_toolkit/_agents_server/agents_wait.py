@@ -664,8 +664,14 @@ class _Route:
         return WaitExit.COLLECTED
 
     def _journal_row(self, row: dict[str, Any]) -> dict[str, Any]:
-        """記録へ置く最小の参照。本文と通知の内容は置かない。  pyfltr: allow-comment"""
-        recorded = {key: row[key] for key in ("session_id", "status", "turn_seq", "agent_message_path") if key in row}
+        """記録へ置く最小の参照。本文と通知の内容は置かない。
+
+        `next_action`は、待機記録を読んで担当の終了を伝えるprocess-loopのスーパーバイザーが、
+        `atk agents wait`の利用者と同じ次の操作をオーケストレーターへ届けるために置く。  pyfltr: allow-comment
+        """
+        recorded = {
+            key: row[key] for key in ("session_id", "status", "turn_seq", "agent_message_path", "next_action") if key in row
+        }
         if self.recipient and isinstance(body := row.get("agent_message"), str) and "agent_message_path" in row:
             recorded[wait_journal.SAVED_BODY_RECEIPT_KEY] = {
                 "recipient": self.recipient,

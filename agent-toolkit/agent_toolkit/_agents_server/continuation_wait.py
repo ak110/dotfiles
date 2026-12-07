@@ -149,5 +149,6 @@ def add_integration_queue_actions(
         rows[first] = result_projection.append_result_next_action(
             rows[first],
             f"統合先 {worktree}（{branch}）の集約候補: {lanes}。"
-            "統合キューの上限、依存と競合、進行中の検証を確認し、まとめられる組を代表レーンへ渡してください。",
+            "1本ずつ統合させず、agent-toolkit:process-wi/references/integration.md「統合の許可（オーケストレーター）」で"
+            "代表レーンへまとめて渡す組を決めてください。",
         )
