@@ -430,6 +430,9 @@ class _Orchestrator:
     def read_service_load(self) -> projection.Snapshot | None:
         return self.reader.read_service_load()
 
+    def registered_lanes(self) -> set[str] | None:
+        return set()
+
     def end_worker(self, directory: pathlib.Path) -> None:
         seq = len(self.entries) + 1
         body = directory / f"worker-{seq}.md"
