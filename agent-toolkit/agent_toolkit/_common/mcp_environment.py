@@ -2,7 +2,7 @@
 
 from collections.abc import Iterable, Mapping, MutableMapping
 
-from agent_toolkit._common import connection_limit, host_homes, plugin_environment, private_notes
+from agent_toolkit._common import commit_hook_environment, connection_limit, host_homes, plugin_environment, private_notes
 
 SESSION_START_INPUT_ENV = "AGENT_TOOLKIT_SESSION_START_INPUT"
 """最上位の自動起動がSessionStartへ渡す実行データ。新しい会話には継承しない。"""
@@ -837,17 +837,19 @@ def shared_service_environment(environment: Mapping[str, str], *, retained: Iter
     `retained`はサービスの起動自体が使う名前で、除外の対象でも残す。
     """
     kept = {name.casefold() for name in retained}
-    return {
-        name: value
-        for name, value in environment.items()
-        if (folded := name.casefold()) in kept
-        or not (
-            folded in _NON_INHERITABLE_NAMES
-            or folded in _LAUNCHER_LOCAL_NAMES
-            or folded.startswith(_CALLER_SETTING_PREFIXES)
-            or f"_{folded}".endswith(_CREDENTIAL_SUFFIXES)
-        )
-    }
+    return commit_hook_environment.without_unrunnable_session_hooks(
+        {
+            name: value
+            for name, value in environment.items()
+            if (folded := name.casefold()) in kept
+            or not (
+                folded in _NON_INHERITABLE_NAMES
+                or folded in _LAUNCHER_LOCAL_NAMES
+                or folded.startswith(_CALLER_SETTING_PREFIXES)
+                or f"_{folded}".endswith(_CREDENTIAL_SUFFIXES)
+            )
+        }
+    )
 
 
 def strip_conversation_context(environment: MutableMapping[str, str]) -> None:
