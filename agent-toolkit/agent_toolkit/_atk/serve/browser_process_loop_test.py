@@ -432,13 +432,14 @@ async def test_lane_counts_separate_integration_lanes_and_stack_on_narrow_screen
         "merge": frozenset(merges),
     }
     merge_names: frozenset[str] | None = frozenset(merges)
+    usage: dict[str, bool | None] = {"Claude": False, "Codex": False}
     start = 1_796_562_000
     now = start
     monkeypatch.setattr(process_loop_status, "clock", lambda: now)
     monkeypatch.setattr(process_loop_status, "_history", lambda *_args, **_kwargs: ({}, {}))
     monkeypatch.setattr(process_loop_status, "_queue", lambda _ops: [])
     monkeypatch.setattr(process_loop_status, "_merge_names", lambda _ops: merge_names)
-    monkeypatch.setattr(process_loop_status, "_usage", lambda _now: {"Claude": False, "Codex": False})
+    monkeypatch.setattr(process_loop_status, "_usage", lambda _now: usage)
     monkeypatch.setattr(process_loop_status, "_alternatives", lambda _usage, _now: {})
     monkeypatch.setattr(judgment, "lanes", lambda _owner: frozenset(lanes))
     monkeypatch.setattr(judgment, "lane_wis", lambda _owner: lanes)
@@ -452,6 +453,23 @@ async def test_lane_counts_separate_integration_lanes_and_stack_on_narrow_screen
             for label in ("要打ち手", "稼働中のレーン"):
                 inside = await _within_status_without_scrolling(status, label)
                 assert inside, f"{width}pxで「{label}」が状態欄の表示範囲の外にある"
+
+        # 要打ち手の要因が未確認で並び数行になっても、  pyfltr: allow-comment
+        # レーンの行と要打ち手の見出しは欄の先頭の表示範囲に残る。  pyfltr: allow-comment
+        usage = {"Claude": None, "Codex": None}
+        monkeypatch.setattr(process_loop_status.status_resources, "queue_pressure", lambda _now: None)
+        monkeypatch.setattr(process_loop_status.status_resources, "load_pressure", lambda: None)
+        now = start + 1800
+        await page.set_viewport_size({"width": 320, "height": 640})
+        await page.reload()
+        await expect(status).to_contain_text("Codexのサブスクリプション委譲の停止：未確認")
+        assert await _within_status_without_scrolling(status, "稼働中のレーン"), "要打ち手が長い時にレーンの行が欄の外"
+        await status.evaluate("element => { element.scrollTop = 0; }")
+        box, term_box = await status.bounding_box(), await status.locator("dt", has_text="要打ち手").bounding_box()
+        assert box is not None and term_box is not None
+        bottom = box["y"] + await status.evaluate("element => element.clientHeight")
+        assert term_box["y"] + term_box["height"] <= bottom + 1, "要打ち手が長い時に見出しが欄の外"
+        usage = {"Claude": False, "Codex": False}
 
         await page.set_viewport_size({"width": 360, "height": 800})
         label = status.locator("dt", has_text="稼働中のレーン")
@@ -475,7 +493,7 @@ async def test_lane_counts_separate_integration_lanes_and_stack_on_narrow_screen
         assert beside and abs(value_box["y"] - term_box["y"]) < 1, "1280pxで見出しと値が2列に並ばない"
 
         merge_names = None
-        now = start + 1800
+        now = start + 3600
         await page.set_viewport_size({"width": 1280, "height": 800})
         await page.reload()
         await expect(status).to_contain_text("4本（WIの件数は未確認）")

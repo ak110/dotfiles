@@ -36,14 +36,15 @@ function laneDetail(data) {
 }
 
 function displayStatus(data) {
-  // 開いてすぐ、自分の対応が要るかとレーンが動いているかを読めるよう、この2行を先頭に置く。  // pyfltr: allow-comment
+  // 開いてすぐ、レーンが動いているかと自分の対応が要るかを読めるよう、この2行を先頭に置く。  // pyfltr: allow-comment
+  // 要打ち手は要因が並ぶと数行になるため、短いレーンの行を先にして狭い画面でも両方の見出しを欄内に収める。  // pyfltr: allow-comment
   const actions = Object.entries(data.actions).flatMap(([name, active]) =>
     active == null ? [`${name}：${UNKNOWN}`] : active ? [name] : []);
   if (!data.judgment_known) actions.push(`オーケストレーターの判断：${UNKNOWN}`);
   if (data.judgment) actions.push(`${data.judgment.text}（${formatDisplayTime(data.judgment.at * 1000)}）`);
   const rows = [
-    ["要打ち手", actions.join("、") || "なし"],
     ["稼働中のレーン", data.lanes == null ? UNKNOWN : `${data.lanes}本` + laneDetail(data)],
+    ["要打ち手", actions.join("、") || "なし"],
     ["集計時刻", formatDisplayTime(data.at * 1000)],
   ];
   for (const [index, label] of ["直近30分", "直近3時間"].entries()) {
