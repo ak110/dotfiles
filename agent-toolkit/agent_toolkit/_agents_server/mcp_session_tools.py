@@ -170,7 +170,7 @@ def register_session_tools(
             "summary_policy": summary_policy,
             "whole_contract_path": whole_contract_path,
         }
-        launch_requests.validate_start_inputs(mode, model_type=model_type, **inputs)
+        launch_requests.validate_start_inputs(mode, model_type=model_type, label=label, **inputs)
         launch = {**inputs, "cwd": cwd, "mode": mode, "label": label, "startup_profile": startup_profile}
         effective_type = model_type or agents_server_tools.START_MODE_MODEL_TYPES.get(mode)
         warnings = (

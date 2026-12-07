@@ -233,10 +233,19 @@ def validate_handoff_inputs(handoff_from: str, **inputs: Any) -> None:
         )
 
 
-def validate_model_type_for_mode(mode: str, model_type: Any) -> None:
+SUPERVISOR_LABEL = "オーケストレーター"
+"""スーパーバイザーがオーケストレーターの起動に付ける担当名（`_atk/loop/supervisor.py`の`LABEL`）。pyfltr: allow-comment
+
+`orchestrate`の会話は同時稼働数の上限の数と待ちから外れるため、自由本文の委譲ではこの担当名の起動だけに許す。
+"""
+
+
+def validate_model_type_for_mode(mode: str, model_type: Any, *, label: str | None = None) -> None:
     if mode == "task" or not isinstance(model_type, str):
         return
-    reserved = {"cli"} if mode == "delegate" else {"execute", "orchestrate", "cli"}
+    if mode == "delegate" and model_type.strip() == "orchestrate" and label == SUPERVISOR_LABEL:
+        return
+    reserved = {"orchestrate", "cli"} if mode == "delegate" else {"execute", "orchestrate", "cli"}
     if model_type.strip() not in reserved:
         return
     raise StartInputError(
@@ -256,11 +265,11 @@ def validate_start_inputs(mode: str, **inputs: Any) -> None:
             next_action="`mode`を省略してtaskで起動するか、受理する値のいずれかを指定する",
         )
     required, accepted = START_MODE_INPUTS[mode]
-    given = {name for name, value in inputs.items() if value is not None and name != "model_type"}
+    given = {name for name, value in inputs.items() if value is not None and name not in {"model_type", "label"}}
     missing = [name for name in required if inputs.get(name) is None]
     unexpected = sorted(given - accepted)
     if not missing and not unexpected:
-        validate_model_type_for_mode(mode, inputs.get("model_type"))
+        validate_model_type_for_mode(mode, inputs.get("model_type"), label=inputs.get("label"))
         return
     details = []
     if missing:
