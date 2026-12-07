@@ -622,3 +622,40 @@ def test_recover_keeps_main_worktree_even_when_record_points_to_it(tmp_path, mon
     assert code == 1 and "主・呼出元・統合先" in result["retained"][0]["reason"], stderr
     assert path.read_bytes() == before
     assert git_repository.git_output(repo, "symbolic-ref", "--short", "HEAD") == "main"
+
+
+@pytest.mark.parametrize("case", ["processed-record", "processed-all", "processed-discard", "pending"])
+@pytest.mark.cpu_limit(2.0, reason="実Gitで中断した割当の登録を、公開の回収操作で処置の前後に分けて確かめる。")
+def test_delete_collects_suspended_lane_once_its_allocation_is_processed(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], case: str
+) -> None:
+    """中断した割当は処置を終えて成果が統合先から辿れれば回収し、未処置なら再開を待って残す。  pyfltr: allow-comment
+
+    2026-12-08にeuryaleの旧lane-01が、割当をadoptして成果がdevelopに含まれても`lane delete`で消えなかった事例。
+    """
+    repo, _selected, record = _create(tmp_path, monkeypatch, capsys)
+    worktree = pathlib.Path(record["worktree"])
+    (worktree / "lane.txt").write_text("成果", encoding="utf-8")
+    head = git_repository.commit_all(worktree, "レーンの成果")
+    _legacy(record)
+    record_path = partially_integrated(record, ("20261023-000000-001.md", _HELD_WI), new_head=head)
+    code, result, stderr = _invoke(capsys, "recover", "--lane", "lane-01")
+    assert code == 0 and result["recovered"][0]["phase"] == "done", stderr
+    assert not worktree.exists()
+    if case != "pending":
+        git_repository.run_git(repo, "merge", "--ff-only", head)
+        stored = json.loads(record_path.read_text(encoding="utf-8"))
+        stored["processed_wis"] = list(stored["wis"])
+        record_path.write_text(json.dumps(stored, ensure_ascii=False), encoding="utf-8")
+    mode = ("--repo", str(repo)) if case == "processed-all" else ("--record", str(record_path))
+    extra = ("--discard",) if case == "processed-discard" else ()
+    # 残す場合は同じ操作を繰り返しても残ることを、回収する場合は1回で消えることを確かめる。  # pyfltr: allow-comment
+    for _ in range(2 if case == "pending" else 1):
+        code, result, stderr = _invoke(capsys, "delete", *mode, *extra)
+        branches = git_repository.git_output(repo, "branch", "--format=%(refname:short)").splitlines()
+        if case == "pending":
+            assert result["recovered"] and result["recovered"][0]["suspended"], stderr
+            assert record_path.is_file() and record["branch"] in branches
+        else:
+            assert code == 0 and not result["recovered"] and not result["retained"], stderr
+            assert not record_path.exists() and record["branch"] not in branches

@@ -339,7 +339,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     },
     "atk lane recover": {
         "summary": "部分統合済みのレーンを中断して番号を空ける",
-        "description": "部分統合済みのレーンを中断して番号を空ける。\n\n目的: 一部のWIを統合・最終化済みで未処置のWIが残る割当の成果（branch）と登録を残したまま作業ツリーだけを外し、上限内の番号を一時的に空ける。\n利用場面: レーン数が満枠でCI修正などのレーンを先に作る必要があるとき。\n対象と出力: --laneで1割当を指定し（同じ割当識別子が複数のリポジトリ・統合先にある時は--repo <統合先worktree>で限定する）、元branchとHEADを登録の`recovery`へ記録してから作業ツリーを解放し、recoveredとretainedの理由をJSONで返す。中断した登録は固定作成先の占有と`atk lane delete`の回収対象から外れる。保持した登録がある場合は終了1、入力不正は2。\n前提: 割当のWIを別の会話がリース中でないこと、Git共通ディレクトリの一致、担当と外部プロセスの終了、未commit・未追跡の変更が無いこと。中断前に、そのレーンで書き込む担当を止め、計画・再開位置とbranchのHEADを記録しておく。\n復元・後始末: 再開は`atk lane create --integration-worktree <同じ統合先> --lane <同じ割当識別子> --selection-file <同じ選定YAML>`で、上限内の空き番号へ作業ツリーを作り直す（branchのHEADが中断時から変わっていれば拒否する）。途中で失敗した登録は到達点を保持し、同じlane recoverで続ける。",
+        "description": "部分統合済みのレーンを中断して番号を空ける。\n\n目的: 一部のWIを統合・最終化済みで未処置のWIが残る割当の成果（branch）と登録を残したまま作業ツリーだけを外し、上限内の番号を一時的に空ける。\n利用場面: レーン数が満枠でCI修正などのレーンを先に作る必要があるとき。\n対象と出力: --laneで1割当を指定し（同じ割当識別子が複数のリポジトリ・統合先にある時は--repo <統合先worktree>で限定する）、元branchとHEADを登録の`recovery`へ記録してから作業ツリーを解放し、recoveredとretainedの理由をJSONで返す。中断した登録は固定作成先を占有しない。`atk lane delete`は、保持の理由（未処置のWIなど）がある間は中断した登録を残し、全WIを処置して成果が統合先から辿れれば回収する。保持した登録がある場合は終了1、入力不正は2。\n前提: 割当のWIを別の会話がリース中でないこと、Git共通ディレクトリの一致、担当と外部プロセスの終了、未commit・未追跡の変更が無いこと。中断前に、そのレーンで書き込む担当を止め、計画・再開位置とbranchのHEADを記録しておく。\n復元・後始末: 再開は`atk lane create --integration-worktree <同じ統合先> --lane <同じ割当識別子> --selection-file <同じ選定YAML>`で、上限内の空き番号へ作業ツリーを作り直す（branchのHEADが中断時から変わっていれば拒否する）。途中で失敗した登録は到達点を保持し、同じlane recoverで続ける。",
         "epilog": "実行例:\n\n  atk lane recover --lane lane-01",
     },
     "atk lane report": {

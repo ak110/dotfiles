@@ -396,6 +396,8 @@ async def test_session_details_use_exclusive_default_closed_sections(screen_harn
     page = screen_harness.page
     await page.goto(screen_harness.base_url + "/sessions")
     await page.locator('#sessions .session-item[data-engine="claude"]').click()
+    await page.locator("#session-conversation").wait_for(state="visible")
+    await _show_all_events(page)
     sections = page.locator('#detail details[data-exclusive-event="true"]')
     await sections.nth(1).wait_for(state="visible")
 
