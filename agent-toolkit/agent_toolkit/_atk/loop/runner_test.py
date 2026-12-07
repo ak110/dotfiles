@@ -196,7 +196,7 @@ def _run_loop(
 
 
 def test_worktree_changes_neither_restart_nor_change_the_distribution(
-    dotfiles: pathlib.Path, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    dotfiles: pathlib.Path, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """公開中の配布物で動くと、作業ツリーへの統合では起動し直さず、`step`へ渡す値も変えない。  pyfltr: allow-comment
 
@@ -211,6 +211,8 @@ def test_worktree_changes_neither_restart_nor_change_the_distribution(
 
     target, distributions = _run_loop(monkeypatch, tmp_path, _release(dotfiles, "a"), actions, launched_code=False)
 
+    # 起動時の行に実行中のコードの所在を出し、どの配布物で動いているかを確かめられるようにする。  # pyfltr: allow-comment
+    assert f"コード {_release(dotfiles, 'a')}、" in capsys.readouterr().out
     assert target == _release(dotfiles, "b")
     assert distributions == [runner.generation(_release(dotfiles, "a"))] * 3
     assert runner.generation(_release(dotfiles, "b")) != distributions[0]

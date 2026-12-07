@@ -333,7 +333,7 @@ class _Loop:
                 signal.signal(getattr(signal, name), self._signal)
         children.ensure_service(self.supervisor.supervisor_id)
         current = generation(_ROOT)
-        print(f"スーパーバイザーを起動した（{current}、記録 {self.directory}）", flush=True)
+        print(f"スーパーバイザーを起動した（{current}、コード {_ROOT}、記録 {self.directory}）", flush=True)
         last_check = 0.0
         last_generation = time.monotonic()
         last_leases: float | None = None
