@@ -80,7 +80,8 @@ def _slot_holder(driver: pathlib.Path, tmp_path: pathlib.Path) -> collections.ab
             process_tree.stop_process_tree(holder)
 
 
-# 保持者は`release`の作成まで枠を持ち、競合側は記録先を一時領域へ向けて`else`の後を実行する。  pyfltr: allow-comment
+# 保持者は`release`の作成まで枠を持ち、`child`は子孫として枠を短く取る。  pyfltr: allow-comment
+# 競合側は記録先を一時領域へ向けて`else`の後を実行する。  pyfltr: allow-comment
 _RELEASED_HOLDER_DRIVER = (
     "import json,pathlib,sys,time\n"
     "from pyfltr.command import execution_slot\n"
@@ -93,6 +94,9 @@ _RELEASED_HOLDER_DRIVER = (
     "        while not (root/'release').exists():\n"
     "            if time.monotonic()>deadline: raise TimeoutError('release')\n"
     "            time.sleep(0.01)\n"
+    "elif sys.argv[1]=='child':\n"
+    "    with execution_slot.hold(label='child'):\n"
+    "        time.sleep(0.3)\n"
     "else:\n"
     "    run_command.managed_temp.create_output_temp=lambda prefix: root\n"
 )
@@ -161,45 +165,51 @@ def test_slot_wait_journal_survives_completion_and_interruption(tmp_path: pathli
 @pytest.mark.timeout(60)
 def test_descendant_slot_wait_is_excluded_from_timeout(tmp_path: pathlib.Path) -> None:
     """子孫が実行枠を取る検証は、他の保持者を待つ間を時間上限に数えず、待ちと処理を記録に分けて残す。  pyfltr: allow-comment"""
+    timeout = 2
     driver = tmp_path / "driver.py"
     driver.write_text(
-        "import json,pathlib,sys,time\n"
-        "from pyfltr.command import execution_slot\n"
-        "from agent_toolkit._atk import run_command\n"
-        "root=pathlib.Path(sys.argv[2])\n"
-        "if sys.argv[1]=='holder':\n"
-        "    with execution_slot.hold(label='holder'):\n"
-        "        (root/'ready').touch()\n"
-        "        time.sleep(4)\n"
-        "elif sys.argv[1]=='child':\n"
-        "    with execution_slot.hold(label='child'):\n"
-        "        time.sleep(0.3)\n"
-        "else:\n"
-        "    run_command.managed_temp.create_output_temp=lambda prefix: root\n"
+        _RELEASED_HOLDER_DRIVER + "    notify=run_command._notify_slot_wait\n"
+        "    def waiting(owner):\n"
+        "        notify(owner)\n"
+        "        (root/'waiting').touch()\n"
+        "    run_command._notify_slot_wait=waiting\n"
         "    argv=[sys.executable,str(pathlib.Path(sys.argv[0]).resolve()),'child',str(root)]\n"
-        "    print(json.dumps(run_command.execute(argv,root,2,descendant_slot=True)[0]))\n",
+        f"    print(json.dumps(run_command.execute(argv,root,{timeout},descendant_slot=True)[0]))\n",
         encoding="utf-8",
     )
-    with _slot_holder(driver, tmp_path) as environment:
-        completed = subprocess.run(
+    with (
+        _slot_holder(driver, tmp_path) as environment,
+        subprocess.Popen(
             [sys.executable, str(driver), "run", str(tmp_path)],
             env=environment,
-            capture_output=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             text=True,
             encoding="utf-8",
-            timeout=40,
-            check=False,
-        )
-    assert completed.returncode == 0, completed.stderr
-    assert completed.stderr.count("その解放を待ってから検証を実行する") == 1, completed.stderr
-    assert "label=holder" in completed.stderr
-    result = json.loads(completed.stdout)
+        ) as contender,
+    ):
+        try:
+            deadline = time.monotonic() + 15
+            while not (tmp_path / "waiting").exists() and time.monotonic() < deadline:
+                assert contender.poll() is None
+                time.sleep(0.01)
+            assert (tmp_path / "waiting").exists()
+            # 待ちの通知の観測から時間上限より長く保持し、待ちの長さを起動の速さに依存させない。  pyfltr: allow-comment
+            time.sleep(timeout + 1)
+            (tmp_path / "release").touch()
+            stdout, stderr = contender.communicate(timeout=20)
+        finally:
+            process_tree.stop_process_tree(contender)
+    assert contender.returncode == 0, stderr
+    assert stderr.count("その解放を待ってから検証を実行する") == 1, stderr
+    assert "label=holder" in stderr
+    result = json.loads(stdout)
     assert result["timed_out"] is False and result["child_exit_code"] == 0
     waits = result["timing"]["slot_waits"]
     # 解放から子の終了までが照会の間隔より短いと、待ちは子の終了で閉じる。  pyfltr: allow-comment
     assert [wait["kind"] for wait in waits] == ["descendant"] and waits[0]["outcome"] in {"released", "ended"}
-    assert waits[0]["elapsed"] >= 2
-    assert result["timing"]["command_elapsed"] > 2
+    assert waits[0]["elapsed"] > timeout
+    assert result["timing"]["command_elapsed"] > timeout
 
 
 _LIMIT_DRIVER = _RELEASED_HOLDER_DRIVER + (
