@@ -15,6 +15,8 @@ from agent_toolkit._common import service_load
 
 KEPT_HEADING = "## 有効なユーザーの指示"
 """続けて守る指示（`tell --keep`）をスーパーバイザーが書く契約の節。オーケストレーターは書き換えない。  pyfltr: allow-comment"""
+DIRECTIVE_HEADING = "## 有効なオーケストレーターの判断"
+"""前任までのオーケストレーターが`judgment directive`で残した判断をスーパーバイザーが書く契約の節。  pyfltr: allow-comment"""
 
 
 @dataclasses.dataclass(frozen=True)
