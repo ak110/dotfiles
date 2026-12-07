@@ -17,6 +17,7 @@ from agent_toolkit._testing.serve_browser_sessions_support import (  # noqa: F40
     _markdown_sessions_page,
     _open_session,
     _remote_sessions_harness_fixture,
+    _show_all_events,
     _write_local_session,
 )
 
@@ -111,6 +112,8 @@ async def test_session_non_assistant_events_stay_preformatted(
     )
     async with _markdown_sessions_page(tmp_path, monkeypatch, browser) as (page, base_url):
         await _open_session(page, base_url, "browser-test", path)
+        await _show_all_events(page)
+        await page.locator("#detail .event.kind-compact_boundary").first.wait_for(state="visible")
         for kind in ("user", "injected", "thinking", "tool_call", "tool_result", "compact_boundary"):
             events = page.locator(f"#detail .event.kind-{kind}")
             assert await events.count() >= 1, kind
