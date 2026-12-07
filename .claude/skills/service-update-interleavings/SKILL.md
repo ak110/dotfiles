@@ -1,5 +1,5 @@
 ---
-verified-digest: 6ceeefb4396a2aa43e97edb1312562d6f8e86efb135277a6ebb85aeb914c7eea
+verified-digest: 36d97ff0daec3d983be83d968b1356b6ad3d82323bdbea688887db235f2cbc24
 name: service-update-interleavings
 user-invocable: false
 description: >
@@ -104,6 +104,7 @@ WI 20261129-171031-001の完成条件も根拠にした。
 公開して受付の結果は、後続の起動が公開より前に受け付けられて終わった順序である。
 
 2026年12月2日に本書の `verified-digest` に対応する実装を検証したLinux環境では、全9シナリオの1,524通りに違反は無い。
+2026年12月8日、取り込みが期限切れで失敗した旧資源を元の世代で閉じる`service_coordinator.py`の変更（WI 20261208-051836-003）の後に、Linuxで全9シナリオ（1,524通り）を再実行し、違反は無かった。
 追加した配送確定と実行終了を分けた2シナリオの結果を次に示す。
 
 | シナリオ | 順序の数 | 公開時に旧世代の実行が継続中 | 実行終了後に公開 | 公開見送り |
