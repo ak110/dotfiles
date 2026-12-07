@@ -516,6 +516,7 @@ def _atk_acl_restore_blocked(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) ->
 
 
 def _agents_generations_registry_unreadable(monkeypatch: pytest.MonkeyPatch, _tmp_path: Path) -> None:
+    monkeypatch.setattr(prune_agents_generations.service_prune, "_service_processes", list)
     monkeypatch.setattr(prune_agents_generations.service_prune, "prune", _raise(OSError("generations.lock")))
 
 
