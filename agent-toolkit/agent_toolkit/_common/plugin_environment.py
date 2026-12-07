@@ -380,6 +380,11 @@ def cli_environment(root: Path, environment: Mapping[str, str]) -> dict[str, str
     return result
 
 
+def claude_exports(scripts: str, data: str) -> str:
+    """Bashツールの前置きの`export`行。引数はシェルの語の表記で、試行の回収もこの形で照合する。  pyfltr: allow-comment"""
+    return f'\nexport PATH={scripts}:"$PATH"\nexport {RUNTIME_DATA_ENV}={data}\n'
+
+
 def persist_claude_environment(root: Path, environment: Mapping[str, str]) -> None:
     if not (value := environment.get("CLAUDE_ENV_FILE")):
         return
@@ -388,8 +393,7 @@ def persist_claude_environment(root: Path, environment: Mapping[str, str]) -> No
     if os.name == "nt":
         # BashのPATHではドライブのコロンも区切りになるため、Git Bashの表記へ変換する。
         scripts = f'"$(cygpath -u {scripts})"'
-    data = shlex.quote(str(runtime_data(environment)))
-    exports = f'\nexport PATH={scripts}:"$PATH"\nexport {RUNTIME_DATA_ENV}={data}\n'
+    exports = claude_exports(scripts, shlex.quote(str(runtime_data(environment))))
     if (root / "agent_toolkit/_hooks/git_commit_msg.py").is_file():
         from agent_toolkit._common import commit_hook_environment  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
 
