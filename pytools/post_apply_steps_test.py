@@ -53,6 +53,7 @@ class TestDefaultSteps:
         "claude-statusline バイナリの取得": {"Codex CLI の導入と更新"},
         "libarchive (Windows)": {"mise セットアップ"},
         "agents_server 旧世代の片付け": {"agents_serverのuv環境ウォームアップ"},
+        "atk config の資格情報の難読化": {"agents_server 旧世代の片付け"},
         "atk serve の導入設定": {"Claude Code plugin のインストール", "agents_serverのuv環境ウォームアップ"},
         "一時ファイルの経過削除タイマー セットアップ (Linux)": {"atk serve の導入設定"},
     }

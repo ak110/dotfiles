@@ -256,7 +256,7 @@ def test_cli_retries_seven_unkeyed_drafts_without_saving_again(
         (False, ("--depends-on=20261101-000000-001.md",)),
         (False, ("--detailed",)),
         (False, ("--hold",)),
-        (False, ("--cooldown-until=2099-01-01T00:00:00+00:00",)),
+        (False, ("--cooldown-until=2099-01-01T00:00:00+00:00", "--cooldown-reason=上流の公開待ち")),
     ],
 )
 def test_unkeyed_retry_distinguishes_saved_data(

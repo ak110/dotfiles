@@ -233,6 +233,11 @@ def _branch_field(branch: str | None) -> dict[str, str]:
     return {} if branch is None else {wi_branches.KEY: branch}
 
 
+def _cooling_down(kind: str | None, state: str, metadata: dict[str, typing.Any], now: datetime.datetime) -> bool:
+    until = wi_readiness.applicable_cooldown_until(kind, metadata.get("cooldown_until"))
+    return state == wi_constants.WI_STATE_INBOX and until is not None and until > now
+
+
 def _awaiting_observation(kind: str, state: str, text: str) -> bool:
     if kind != wi_constants.WI_TYPE_AWI or state not in wi_constants.WI_PROCESSABLE_STATES:
         return False
@@ -407,6 +412,7 @@ class Operations:
         query_terms = [term for term in filters.get("q", "").casefold().split(" ") if term]
         period_weeks = PERIOD_WEEKS.get(filters.get("period", "all"))
         created_after = datetime.datetime.now() - datetime.timedelta(weeks=period_weeks) if period_weeks is not None else None
+        now = datetime.datetime.now(datetime.UTC)
         states = wi_filters.resolve_states(status_filter)
         resolver_cache: dict[str, str | None] = {}
         target_repo_matcher = wi_filters.TargetRepoMatcher(target_repo_filter, resolver_cache=resolver_cache)
@@ -448,6 +454,11 @@ class Operations:
             if merge_pending_filter != "all" and wi_filters.is_merge_pending(
                 indexed.state, wi_filters.merge_branch(indexed.kind, metadata)
             ) != (merge_pending_filter == "yes"):
+                continue
+            cooldown_filter = filters.get("cooldown", "all")
+            if cooldown_filter != "all" and _cooling_down(indexed.kind, indexed.state, metadata, now) != (
+                cooldown_filter == "yes"
+            ):
                 continue
             source = _json_compatible(metadata.get("source"))
             item_target_repo = _json_compatible(metadata.get("target_repo"))

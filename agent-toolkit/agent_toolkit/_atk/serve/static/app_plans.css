@@ -134,7 +134,7 @@
   #screen-plans .browse-masthead {
     position: sticky;
     inset-block-start: 0;
-    z-index: 2;
+    z-index: var(--layer-toolbar);
     background: var(--color-surface);
   }
 }
@@ -262,7 +262,7 @@
 #screen-plans .review-table th {
   position: sticky;
   inset-block-start: 0;
-  z-index: 1;
+  z-index: var(--layer-raised);
   padding-inline: var(--space-1);
   background: var(--color-background);
   border-block-start: 1px solid var(--color-border);
@@ -287,7 +287,7 @@
   margin: 1.5rem 0;
   padding: var(--space-4);
   border: 1px solid var(--color-border);
-  border-radius: 8px;
+  border-radius: var(--radius-medium);
   background: var(--color-surface);
 }
 #screen-plans .diagram-output {
@@ -337,7 +337,7 @@
 .browse-search-field > [role="tooltip"] {
   display: none;
   position: absolute;
-  z-index: 1;
+  z-index: var(--layer-raised);
   inset-block-start: 100%;
   inset-inline-start: var(--space-2);
   padding: var(--space-1) var(--space-2);

@@ -172,6 +172,10 @@ async def _open_session(page: playwright.async_api.Page, base_url: str, host: st
     await page.locator("#detail .event.kind-assistant").first.wait_for(state="visible")
 
 
+async def _show_all_events(page: playwright.async_api.Page) -> None:
+    await page.locator("#session-conversation").uncheck()
+
+
 def _append_jsonl(path: Path, records: list[dict[str, Any]]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as stream:

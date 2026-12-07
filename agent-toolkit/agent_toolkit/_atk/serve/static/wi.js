@@ -223,6 +223,7 @@ function bindEvents() {
   byId('target-branch-filter').addEventListener('change', () => { void handleFilterChange(); });
   byId('source-filter').addEventListener('change', () => { void handleFilterChange(); });
   byId('merge-pending-filter').addEventListener('change', () => { void handleFilterChange(); });
+  byId('cooldown-filter').addEventListener('change', () => { void handleFilterChange(); });
   byId('search-input').addEventListener('compositionstart', () => {
     wiState.searchComposing = true;
     cancelSearchTimer();

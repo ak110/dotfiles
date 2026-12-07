@@ -27,7 +27,7 @@ WIを操作する担当は、実行前に状態と所有を確かめ、対象の
 | `processing`→`adopted` | `atk wi adopt` | メインエージェントが回答済みUWIを終了する時と、作業レーンがマージの完了後かコード変更を伴わない要求充足の確定後にAWIを終了する時。実装commitは`--commit`で渡し、コード差分の無い充足では`--commit`を省き、充足の根拠を処理結果に書く |
 | `processing`→`rejected` | `atk wi reject` | 計画工程で確定した全要求の不採用を、メインエージェントが確かめた後にレーンが実行する |
 | `hold`→`adopted`か`rejected` | `atk wi adopt`、`atk wi reject` | 保留中の項目の採否が確定して残作業が無い時に、採否を確定した主体が`unhold`を実行せずに直接終了する（`unhold`すると、終了の前に`atk wi process-loop`が取得し得る） |
-| `processing`→`inbox` | `atk wi return-to-inbox` | 上流リポジトリへ投入したAWIの終了を待つ項目をキューへ戻す時（draft-wiの「上流リポジトリへの投入と元項目」）、依存の保存の後、`--cooldown-days`で待たせる時 |
+| `processing`→`inbox` | `atk wi return-to-inbox` | 上流リポジトリへ投入したAWIの終了を待つ項目をキューへ戻す時（draft-wiの「上流リポジトリへの投入と元項目」）、依存の保存の後、`--cooldown-days`と`--cooldown-reason`で時刻か外部の出来事を待たせる時 |
 | `adopted`か`rejected`→`inbox` | `atk wi return-to-inbox --state=<adoptedかrejected>` | 誤って採否を確定した項目から過去の処理結果を除き、再処理のためにキューへ戻す時 |
 | `adopted`か`rejected`→`hold` | `atk wi hold --state=<adoptedかrejected>` | 誤って採否を確定した項目から過去の処理結果を除き、同じ手順で直して解除する時 |
 
@@ -42,9 +42,10 @@ WIを操作する担当は、実行前に状態と所有を確かめ、対象の
 `atk wi hold`が失敗した時は、その項目を未保留として扱う。
 
 保留した項目は、保留した主体が解除するまで選定に戻らない。
-外部の条件（CIの修正、他の項目の取り込み、時刻）やユーザーの回答を待つ時は保留せず、理由を追記して本書「着手不能要因の分類」の期限か依存で待たせる。
-`processing`の項目は`atk wi return-to-inbox --cooldown-days`か依存の保存の後に戻し、`hold`の項目は期限か依存を付けてから`unhold`する。
+待つ時は保留せず、理由を追記して本書「着手不能要因の分類」の契機で待たせる（作業で解ける条件は担当か依存）。
+`processing`の項目は依存か期限を保存して戻し、`hold`の項目は期限か依存を付けてから`unhold`する。
 保留した主体が解除の前に終わる時（委譲先の終了、レーンの回収、会話の交代）は、先に解除するか解除の担当と契機を引き継ぐ。
+残った保留はprocess-loopのオーケストレーターが解除か担当を決める。
 
 失敗例: AWI2件の更新を求められ、調査を終えてから保留したため、その間2件が自動処理に取得され得た。
 
@@ -188,11 +189,15 @@ process-wiの効果確認の引数は、実装commit付きAWIの`adopt`に限る
 保留中に本文と依存を一緒に確定できる。
 保存状態・一覧集合・同名の依存先の解決は`agent-toolkit:manage-wi/references/states-and-dependencies.md`にある。
 
-`cooldown_until`はAWIだけに設定する。
-初回の投入では`atk wi add --cooldown-until <タイムゾーン付きISO 8601日時>`で指定する。
-既存の`inbox`か`hold`のAWIへは`atk wi edit <filename> --cooldown-until <日時>`で設定し、同じ操作に空文字列を渡すと解除する。
+`cooldown_until`はAWIだけに設定し、時間の経過か外部の出来事で解ける待ちにだけ使う。
+期限を付ける操作は、解除の契機（解ける出来事と日付の根拠）を`--cooldown-reason`で必須とし、期限と一緒に`cooldown_reason`へ保存する。
+初回の投入では`atk wi add --cooldown-until <タイムゾーン付きISO 8601日時> --cooldown-reason <文>`で指定する。
+既存の`inbox`か`hold`のAWIへは`atk wi edit <filename> --cooldown-until <日時> --cooldown-reason <文>`で設定する。
+`processing`の項目は`atk wi return-to-inbox --cooldown-days <日数> --cooldown-reason <文>`で設定する。
+`atk wi edit`に空文字列の期限を渡すと期限と契機を解除し、期限を付けずに`return-to-inbox`した項目からも両方が外れる。
 UWIに期限が保存されていると着手可否の判定で不正な期限になるため、同じ操作で解除する。
 期限の時刻を過ぎた後は、他に続けられない理由が無ければ`ready`になる。
+期限と契機は`atk wi list`の着手不能の理由の行と`--jsonl`に並び、process-loopの定期のキューの再判定が契機の無い期限と作業で解ける条件の期限を外す。
 
 先送りを選ぶ前に、confirm-with-userの「確認要否の判定」とdraft-wiの「由来と承認」を適用する。
 待てば解決する見込みは、既知の解除時刻、提供予定、同じ条件の一次情報や実際の観測といった具体的な根拠で判断する。
@@ -200,7 +205,9 @@ UWIに期限が保存されていると着手可否の判定で不正な期限�
 
 ## 着手不能要因の分類
 
-- 時間の経過で解ける待機は`cooldown_until`を使う。
+- 時間の経過か外部の出来事（利用枠の回復、上流の公開など）で解ける待機は、解除の契機を付けて`cooldown_until`を使う。
+- 作業で解ける条件（競合の解消、ブランチの追随、CI・検証の失敗の修正、他の項目の取り込み）は期限で待っても誰も解かないため、期限を付けずにその作業の担当を割り当てる。
+  作業をキューで追跡する時は作業を持つ項目への依存にする。
 - 同じキューで終了を追跡できる先行項目は、別リポジトリでも`depends_on`に加える。
 - ユーザーだけの回答を待つ時は事前承認型UWIを保存し、「承認型UWIと元項目」の方法で依存に加える。
 

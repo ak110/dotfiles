@@ -153,6 +153,7 @@ def test_bulk_actor_cooldown_and_repeat_contract(monkeypatch: pytest.MonkeyPatch
         filenames=[first.name],
         now=_NOW,
         cooldown_days=3,
+        cooldown_reason="上流の公開待ち",
         storage=_wi_sync.Storage(local_only=True),
     )
     returned = first
@@ -168,6 +169,7 @@ def test_bulk_actor_cooldown_and_repeat_contract(monkeypatch: pytest.MonkeyPatch
             filenames=[first.name],
             now=_NOW,
             cooldown_days=3,
+            cooldown_reason="上流の公開待ち",
             storage=_wi_sync.Storage(local_only=True),
         )
     assert returned.read_bytes() == snapshot

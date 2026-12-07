@@ -2,13 +2,13 @@
 
 | 起動 | 共有枠の扱い |
 | --- | --- |
-| `make test`、`uv run --frozen pyfltr run` | 使う |
+| `make test`、`uv run --frozen pyfltr run` | 使う。`develop-dotfiles`の「短い検証を共有枠の外で進める」の`--short-static`の静的検査だけは使わない |
 | `git commit`内の`pyfltr fast` | 少数ファイルの短い静的チェックを除き使う |
-| 通常のpytest | ルートの`pyproject.toml`の`addopts`が共通pytestプラグインを読むため使う |
+| 通常のpytest | ルートの`pyproject.toml`の`addopts`が共通pytestプラグインを読むため使う。同じ節の少数の試験の実行は少数の試験専用の枠を使う |
 | `make test-browser` | `-p agent_toolkit._testing.pytest_plugin`を指定するため使う |
 | `-o addopts=''`のpytest | 同じプラグインを明示しない場合は使わない |
 | `--collect-only`のpytest | 使わない |
-| `atk run-script verify-command` | 検証を実行する時は使う。成功記録の再利用時は取らない |
+| `atk run-script verify-command` | 検証を実行する時は使う（子のpytestと`pyfltr run --short-static`は上の各行と同じ）。成功記録の再利用時は取らない |
 | `git diff --check`（ラッパー・統合で引数がHEADか完全OIDだけの形） | 使わない |
 
 枠はホスト全体で2つ（pyfltr 3.30.0以降）。
@@ -19,9 +19,8 @@ pytestと統合の検証は開始からworker・子孫の回収まで枠を持�
 ### 操作例1
 
 ```bash
-uv run --frozen python -m agent_toolkit.atk run-script verify-command -- -- \
-  "$UV_PROJECT_ENVIRONMENT/bin/pyfltr" run --slot-short --no-fix --no-always-targets \
-  --commands=file-lines --output-format=jsonl docs/development/index.md
+atk run-script verify-command -- -- .venv/bin/pyfltr run --no-fix --no-always-targets \
+  --commands=file-lines --short-static=file-lines --output-format=jsonl docs/development/index.md
 ```
 
 ### 操作例2

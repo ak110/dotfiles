@@ -14,6 +14,15 @@ from agent_toolkit.atk_test import _FIXED_DT, _make_subprocess_fake, _setup_note
 _EDITED_AWI_BODY = f"# 編集後\n\n{AGENT_AWI_SECTIONS}"
 
 
+def _awi_in_state(state: str, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> pathlib.Path:
+    notes = _setup_notes(tmp_path)
+    path = _write_awi_file(notes, "entry.md", body="本文", source="test")
+    if state == "hold":
+        path.write_text(path.read_text(encoding="utf-8").replace("state: inbox", f"state: {state}"), encoding="utf-8")
+    monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
+    return path
+
+
 class TestCooldownEdit:
     """再処理抑制期限の設定と解除を状態別に検証する。"""
 
@@ -21,28 +30,39 @@ class TestCooldownEdit:
     def test_set_and_clear(
         self, state: str, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        notes = _setup_notes(tmp_path)
-        path = _write_awi_file(notes, "entry.md", body="本文", source="test")
-        if state == "hold":
-            path.write_text(path.read_text(encoding="utf-8").replace("state: inbox", f"state: {state}"), encoding="utf-8")
-        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
+        path = _awi_in_state(state, monkeypatch, tmp_path)
 
         with pytest.raises(SystemExit) as set_exit:
-            atk.main(["wi", "edit", "entry.md", "--cooldown-until", "2999-01-01T00:00:00+00:00"], home=tmp_path)
+            atk.main(
+                [
+                    "wi",
+                    "edit",
+                    "entry.md",
+                    "--cooldown-until",
+                    "2999-01-01T00:00:00+00:00",
+                    "--cooldown-reason",
+                    "上流の公開待ち",
+                ],
+                home=tmp_path,
+            )
         assert set_exit.value.code == 0
         set_lines = capsys.readouterr().out.splitlines()
         assert set_lines[0].startswith("成功: ")
-        assert set_lines[1:] == ["    cooldown_until: 2999-01-01T00:00:00+00:00"]
+        assert set_lines[1:] == ["    cooldown_until: 2999-01-01T00:00:00+00:00", "    cooldown_reason: 上流の公開待ち"]
         parsed = frontmatter_parser.parse_frontmatter(path.read_text(encoding="utf-8"))
         assert parsed is not None
         assert parsed[0]["cooldown_until"] == "2999-01-01T00:00:00+00:00"
+        assert parsed[0]["cooldown_reason"] == "上流の公開待ち"
         assert parsed[1].strip() == "本文"
         if state == "inbox":
             capsys.readouterr()
             with pytest.raises(SystemExit) as listing_exit:
                 atk.main(["wi", "list", "--skip-pull"], home=tmp_path)
             assert listing_exit.value.code == 0
-            assert "blocked_reason=cooldown-until cooldown_until=2999-01-01T00:00:00+00:00" in capsys.readouterr().out
+            assert (
+                "blocked_reason=cooldown-until cooldown_until=2999-01-01T00:00:00+00:00 cooldown_reason=上流の公開待ち"
+                in capsys.readouterr().out
+            )
 
         with pytest.raises(SystemExit) as clear_exit:
             atk.main(["wi", "edit", "entry.md", "--cooldown-until", ""], home=tmp_path)
@@ -51,12 +71,50 @@ class TestCooldownEdit:
         assert clear_lines[0].startswith("成功: ")
         assert clear_lines[1:] == ["    cooldown_until: なし"]
         assert "cooldown_until" not in path.read_text(encoding="utf-8")
+        assert "cooldown_reason" not in path.read_text(encoding="utf-8")
         if state == "inbox":
             capsys.readouterr()
             with pytest.raises(SystemExit) as listing_exit:
                 atk.main(["wi", "list", "--skip-pull"], home=tmp_path)
             assert listing_exit.value.code == 0
             assert "[inbox/normal/ready]" in capsys.readouterr().out
+
+    @pytest.mark.parametrize("reason", [None, "", "1行目\n2行目"])
+    def test_rejects_deadline_without_single_line_reason(
+        self,
+        reason: str | None,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: pathlib.Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """解除の契機が無いか1行でない期限は保存せず、作業で解ける条件の代わりの操作を示す。  pyfltr: allow-comment"""
+        notes = _setup_notes(tmp_path)
+        path = _write_awi_file(notes, "entry.md", body="本文", source="test")
+        original = path.read_text(encoding="utf-8")
+        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
+        reason_args = [] if reason is None else ["--cooldown-reason", reason]
+
+        with pytest.raises(SystemExit) as failure:
+            atk.main(["wi", "edit", "entry.md", "--cooldown-until", "2999-01-01T00:00:00+00:00", *reason_args], home=tmp_path)
+
+        assert failure.value.code == 1
+        assert path.read_text(encoding="utf-8") == original
+        err = capsys.readouterr().err
+        assert "--cooldown-reason" in err
+        if reason is None:
+            assert "atk wi set-dependencies" in err
+
+    def test_rejects_reason_when_clearing(self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+        notes = _setup_notes(tmp_path)
+        path = _write_awi_file(notes, "entry.md", body="本文", source="test")
+        original = path.read_text(encoding="utf-8")
+        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
+
+        with pytest.raises(SystemExit) as failure:
+            atk.main(["wi", "edit", "entry.md", "--cooldown-until", "", "--cooldown-reason", "理由"], home=tmp_path)
+
+        assert failure.value.code == 1
+        assert path.read_text(encoding="utf-8") == original
 
     @pytest.mark.parametrize("value", ["2026-10-01T12:00:00", "invalid"])
     def test_rejects_invalid_datetime(self, value: str, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
@@ -66,7 +124,9 @@ class TestCooldownEdit:
         monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
 
         with pytest.raises(SystemExit) as failure:
-            atk.main(["wi", "edit", "entry.md", "--cooldown-until", value], home=tmp_path)
+            atk.main(
+                ["wi", "edit", "entry.md", "--cooldown-until", value, "--cooldown-reason", "上流の公開待ち"], home=tmp_path
+            )
         assert failure.value.code == 1
         assert path.read_text(encoding="utf-8") == original
 
@@ -79,7 +139,17 @@ class TestCooldownEdit:
         monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
 
         with pytest.raises(SystemExit) as failure:
-            atk.main(["wi", "edit", "entry.md", "--cooldown-until", value], home=tmp_path)
+            atk.main(
+                [
+                    "wi",
+                    "edit",
+                    "entry.md",
+                    "--cooldown-until",
+                    value,
+                    *(["--cooldown-reason", "上流の公開待ち"] if value else []),
+                ],
+                home=tmp_path,
+            )
         assert failure.value.code == 2
         assert path.read_text(encoding="utf-8") == original
 
@@ -88,18 +158,31 @@ class TestCooldownEdit:
         self, state: str, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
     ) -> None:
         """AWIへは経過済みの日時も設定でき、本文ファイルとの併用で期限と本文を同時に更新できる。"""
-        notes = _setup_notes(tmp_path)
-        path = _write_awi_file(notes, "entry.md", body="本文", source="test")
-        if state == "hold":
-            path.write_text(path.read_text(encoding="utf-8").replace("state: inbox", f"state: {state}"), encoding="utf-8")
-        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
+        path = _awi_in_state(state, monkeypatch, tmp_path)
 
         with pytest.raises(SystemExit) as set_exit:
-            atk.main(["wi", "edit", "entry.md", "--cooldown-until", "2000-01-01T09:00:00+09:00"], home=tmp_path)
+            atk.main(
+                [
+                    "wi",
+                    "edit",
+                    "entry.md",
+                    "--cooldown-until",
+                    "2000-01-01T09:00:00+09:00",
+                    "--cooldown-reason",
+                    "上流の公開待ち",
+                ],
+                home=tmp_path,
+            )
         assert set_exit.value.code == 0
         with pytest.raises(SystemExit) as update_exit:
             atk.main(
-                [*_edit_body_args(tmp_path, "entry.md", _EDITED_AWI_BODY), "--cooldown-until", "2999-01-01T00:00:00+00:00"],
+                [
+                    *_edit_body_args(tmp_path, "entry.md", _EDITED_AWI_BODY),
+                    "--cooldown-until",
+                    "2999-01-01T00:00:00+00:00",
+                    "--cooldown-reason",
+                    "上流の公開待ち",
+                ],
                 home=tmp_path,
             )
         assert update_exit.value.code == 0
@@ -119,7 +202,13 @@ class TestCooldownEdit:
 
         with pytest.raises(SystemExit) as edited:
             atk.main(
-                [*_edit_body_args(tmp_path, "entry.md", "# 編集後\n"), "--cooldown-until", "2999-01-01T00:00:00+00:00"],
+                [
+                    *_edit_body_args(tmp_path, "entry.md", "# 編集後\n"),
+                    "--cooldown-until",
+                    "2999-01-01T00:00:00+00:00",
+                    "--cooldown-reason",
+                    "上流の公開待ち",
+                ],
                 home=tmp_path,
             )
 
@@ -152,7 +241,7 @@ class TestCooldownEdit:
         args = _edit_body_args(tmp_path, "question.md", "変更後の質問") if with_body else ["wi", "edit", "question.md"]
 
         with pytest.raises(SystemExit) as failure:
-            atk.main([*args, "--cooldown-until", value], home=tmp_path)
+            atk.main([*args, "--cooldown-until", value, "--cooldown-reason", "上流の公開待ち"], home=tmp_path)
 
         assert failure.value.code == 1
         assert path.read_text(encoding="utf-8") == original

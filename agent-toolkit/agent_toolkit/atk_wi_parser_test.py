@@ -119,7 +119,7 @@ class TestMutationTargetRepoParserOption:
 
         with pytest.raises(SystemExit) as exc_info:
             atk.main(
-                ["wi", "return-to-inbox", "entry.md", "--cooldown-days=3"],
+                ["wi", "return-to-inbox", "entry.md", "--cooldown-days=3", "--cooldown-reason=上流の公開待ち"],
                 home=tmp_path,
                 now=now,
             )

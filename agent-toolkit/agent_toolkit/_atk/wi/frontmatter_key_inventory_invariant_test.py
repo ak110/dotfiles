@@ -10,10 +10,18 @@ _FIELD_USES = {
     "alert_keys": ("alerts.existing_alert_keys", "同じ警告を重ねて起票しないために記録する"),
     "choices": ("uwiの回答形式処理", "問いで選べる答えを依頼ごとに指定する"),
     "cooldown_until": ("readiness", "その項目の着手を待つ期限を指定する"),
+    "cooldown_reason": (
+        "listingとprocess-loopのキューの再判定",
+        "期限が解ける契機を残し、作業で解ける条件や根拠の無い期限を一覧で見つけて外せるようにする",
+    ),
     "depends_on": ("readiness", "処理を前提項目の終了まで待たせる"),
     "detailed": ("計画検査のwi_list_target_checks", "計画を作る時点の詳細化を終えたAWIを示す。手入力しない"),
     "effect_check": ("effect_checkとlisting", "必要な項目の効果確認の結果を追跡する"),
     "github_source": ("alertsとgithub_submission_approval", "外部報告の再登録を防ぎ、承認したAWIの出所を記録する"),
+    "hold_record": (
+        "listingとprocess-loopのキューの再判定",
+        "保留した主体・時刻・理由を残し、主体が終わって誰も解かない保留を見つけて解除できるようにする。手入力しない",
+    ),
     "important": ("filtersの重要度選択", "優先的に閲覧したい項目を区別する"),
     "lease": ("leaseのjudgeとreconcile", "processingの所有者と期限を記録し、所有者が消えた項目を解放する。手入力しない"),
     "legacy_operation_approval": ("operation_permissionsの旧承認処理", "旧形式の承認の消費を記録する。手入力しない"),
