@@ -282,7 +282,9 @@ def ensure_service(
                     ]
                 stderr = startup.enter_context((directory / f"{generation}.stderr.log").open("ab"))
 
-                process = _launch_service(command, attempts, stderr=stderr, cwd=root, env=env)
+                # pyfltr: allow-comment 転送側はplatformdirsを持たないため、起動の予約の状態ディレクトリを呼出元の環境で求める。
+                with runtime_environment.bind(caller):
+                    process = _launch_service(command, attempts, stderr=stderr, cwd=root, env=env)
                 try:
                     operation = (
                         "update_warmup"
