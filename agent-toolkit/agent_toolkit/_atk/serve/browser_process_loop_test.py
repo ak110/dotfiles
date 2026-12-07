@@ -77,12 +77,12 @@ def _app(tmp_path: pathlib.Path) -> object:
     return _browser_app(tmp_path, plans)
 
 
-@pytest.mark.cpu_limit(1.0, reason="数百件の発話を実ブラウザーで描画し、上へのスクロールで3世代を読み足す")
 def _summary_value(status: playwright.async_api.Locator, label: str) -> playwright.async_api.Locator:
     term = status.locator("#process-loop-status-summary dt").get_by_text(label, exact=True)
     return term.locator("xpath=following-sibling::dd[1]")
 
 
+@pytest.mark.cpu_limit(1.0, reason="数百件の発話を実ブラウザーで描画し、上へのスクロールで3世代を読み足す")
 @pytest.mark.asyncio(loop_scope="session")
 async def test_transcript_opens_at_newest_and_loads_older_pages_upward(
     browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
@@ -421,6 +421,7 @@ async def test_status_distinguishes_absence_from_unavailable_input(
         await expect(actions).to_contain_text("残りが減らない：未確認")
 
 
+@pytest.mark.cpu_limit(1.0, reason="レーン数の表示を2幅で描き、内訳を開いた状態を2つの高さで描き直して測る")
 @pytest.mark.asyncio(loop_scope="session")
 async def test_lane_counts_separate_integration_lanes_and_stack_on_narrow_screens(
     browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
