@@ -30,7 +30,7 @@ from agent_toolkit._common import (
 )
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.file_lock import acquire_lock, acquire_with_deadline, release_lock
-lazy from agent_toolkit._atk import config
+lazy from agent_toolkit._atk import config_accounts
 
 _ACTIVE: dict[str, tuple[str, str]] = {}
 _SECONDS: dict[str, float] = {}
@@ -619,7 +619,7 @@ def refresh(*, quiet: bool = False, environment: Mapping[str, str] | None = None
 def _migrate_host_account_settings(*, quiet: bool) -> None:
     """観測で分かったアカウントの行へ、廃止したホストの保存値を移す。  pyfltr: allow-comment"""
     try:
-        moved = config.migrate_host_account_settings()
+        moved = config_accounts.migrate_host_account_settings()
     except (OSError, ValueError) as error:
         logging.getLogger("agent-toolkit.usage").warning(
             "端末の保存値に残るアカウントごとの設定をアカウントの行へ移せません。"

@@ -6,7 +6,7 @@ from collections.abc import Mapping
 
 import pytest
 
-from agent_toolkit._atk import config, config_resolution, config_settings, usage_limit_policy
+from agent_toolkit._atk import config, config_accounts, config_resolution, config_settings, usage_limit_policy
 from agent_toolkit._common import usage_settings
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.config_support import _main
@@ -86,17 +86,17 @@ def test_host_values_move_to_the_observed_account_row_once() -> None:
     _write_host_values({"claude_worker_quota_guard": "false", "claude_worker_quota_margin_percent": "25"})
     _write_host_values({"codex_fast_mode": "true"})
     config.save_mutable_settings({"account_settings": _table(**{"claude:key-a": {"claude_worker_quota_margin_percent": "5"}})})
-    assert config.migrate_host_account_settings() == []
+    assert config_accounts.migrate_host_account_settings() == []
     usage_settings.record_metadata("claude", {"account": "host-a", "contract": "max", "account_key": "key-a"})
-    assert config.migrate_host_account_settings() == ["claude_worker_quota_guard=false → claude:key-a"]
+    assert config_accounts.migrate_host_account_settings() == ["claude_worker_quota_guard=false → claude:key-a"]
     assert config_settings.parse_account_settings(config.resolve_mutable_setting("account_settings")) == {
         "claude:key-a": {"claude_worker_quota_guard": "false", "claude_worker_quota_margin_percent": "5"}
     }
     assert config_resolution.legacy_account_settings() == {"codex_fast_mode": "true"}
     assert config.resolve_for_current_account("claude_worker_quota_guard") == "false"
-    assert config.migrate_host_account_settings() == []
-    config.update_account_setting("claude:key-a", "claude_worker_quota_guard", None)
-    assert config.migrate_host_account_settings() == []
+    assert config_accounts.migrate_host_account_settings() == []
+    config_accounts.update_account_setting("claude:key-a", "claude_worker_quota_guard", None)
+    assert config_accounts.migrate_host_account_settings() == []
     assert config.resolve_for_current_account("claude_worker_quota_guard") == "true"
 
 
@@ -212,7 +212,7 @@ def test_shared_values_move_to_every_known_row_and_leave_the_shared_file(
     git_repository.run_git(notes, "push", "-u", "origin", "main")
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
     usage_settings.record_metadata("codex", {"account": "codex-a", "contract": "pro"})
-    moved = config.migrate_host_account_settings()
+    moved = config_accounts.migrate_host_account_settings()
     assert sorted(moved) == [
         "codex_fast_mode=false → codex:codex-a",
         "codex_fast_mode=false → codex:other",
