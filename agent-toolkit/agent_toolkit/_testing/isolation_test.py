@@ -685,6 +685,24 @@ def test_unmarked_test_is_refused_real_host_operations(request: pytest.FixtureRe
     refused.clear()
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="偽のコマンドをPOSIXのシェルスクリプトで作る")
+def test_fake_command_created_by_the_test_is_not_refused(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+) -> None:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    fake_ssh = bin_dir / "ssh"
+    fake_ssh.write_text("#!/bin/sh\nexit 7\n", encoding="utf-8")
+    fake_ssh.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+    assert subprocess.run(["ssh", "-V"], check=False).returncode == 7
+    assert subprocess.run([str(fake_ssh)], check=False).returncode == 7
+    environment = {**os.environ, "PATH": os.environ["PATH"].split(os.pathsep, 1)[1]}
+    with pytest.raises(AssertionError, match="SSH"):
+        subprocess.run(["ssh", "-V"], env=environment, check=False)
+    request.node.stash[isolation.REFUSED_OPERATIONS].clear()
+
+
 def test_children_of_the_test_process_are_listed_by_psutil_itself() -> None:
     with subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE) as child:
         try:

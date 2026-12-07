@@ -329,6 +329,25 @@ def real_host_operation(args: object) -> str | None:
     return None
 
 
+def resolves_under(args: object, environment: Mapping[str, str] | None, root: pathlib.Path) -> bool:
+    """起動する実行ファイルが`root`の下に解決されるかを返す。  pyfltr: allow-comment
+
+    試験が一時領域に作った偽のコマンド（`ssh`など）は実ホストを使わないため、名前だけで拒否しない。
+    """
+    if isinstance(args, (str, bytes)):
+        parts = os.fsdecode(args).split()
+    elif isinstance(args, (list, tuple)) and args and isinstance(args[0], (str, bytes, os.PathLike)):
+        parts = [os.fsdecode(args[0])]
+    else:
+        return False
+    if not parts:
+        return False
+    command = parts[0]
+    search_path = (os.environ if environment is None else environment).get("PATH")
+    located = command if os.sep in command or "/" in command else shutil.which(command, path=search_path)
+    return located is not None and pathlib.Path(located).resolve().is_relative_to(root.resolve())
+
+
 def lists_procfs(path: object) -> bool:
     """`/proc`そのものの一覧（全プロセスの列挙）を求める引数かを返す。  pyfltr: allow-comment
 
@@ -419,8 +438,11 @@ def forbid_real_host(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyP
 
     popen_init = typing.cast(Callable[..., None], subprocess.Popen.__init__)
 
+    temporary_root = typing.cast(pytest.TempPathFactory, request.getfixturevalue("tmp_path_factory")).getbasetemp()
+
     def guarded_popen_init(self: object, args: object, *rest: object, **kwargs: object) -> None:
-        if kind := real_host_operation(args):
+        environment = typing.cast(Mapping[str, str] | None, kwargs.get("env"))
+        if (kind := real_host_operation(args)) and not resolves_under(args, environment, temporary_root):
             raise refuse(kind, args)
         popen_init(self, args, *rest, **kwargs)
 

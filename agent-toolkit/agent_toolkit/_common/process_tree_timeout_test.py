@@ -187,6 +187,7 @@ def _cancel_and_expect_empty_group(root: str, pids: pathlib.Path) -> int:
                 holder.kill()
 
 
+@pytest.mark.real_host
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIXのプロセスグループの回収。WindowsはJobの所属数で確かめる")
 @pytest.mark.cpu_limit(
     3.0, reason="次の子を起動して自分は終わる孫の連鎖を実プロセスで回し、取消が連鎖の全世代を止めることを確かめる。"
@@ -213,6 +214,7 @@ def test_cancel_stops_grandchildren_that_keep_replacing_themselves(tmp_path):
             assert _exited(psutil.Process(pid)), f"孫の連鎖の{pid}が動いている"
 
 
+@pytest.mark.real_host
 @pytest.mark.skipif(
     not sys.platform.startswith("linux"), reason="リーダースレッドだけを終了させる手順がLinuxのpthreadに依存する"
 )
