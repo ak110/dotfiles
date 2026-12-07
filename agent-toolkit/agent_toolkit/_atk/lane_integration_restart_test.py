@@ -319,33 +319,28 @@ def test_resume_completes_adoption_saved_locally_by_failed_previous_attempt(
 ) -> None:
     repo, selected, record = _create(tmp_path, monkeypatch, capsys)
     _integration_selection(selected, monkeypatch, repo)
-    notes, remote, item = _notes_with_remote(tmp_path)
+    notes, _remote, item = _notes_with_remote(tmp_path)
     head = _commit(pathlib.Path(record["worktree"]), "feature.txt", _WI)
     adopt = [sys.executable, "-m", "agent_toolkit.atk", "wi", "adopt", _WI, "--target-repo", str(repo), "--note=検収"]
     manifest = tmp_path / "integration.json"
     manifest.write_text(json.dumps({"plans": [], "wis": [{"name": _WI, "commands": [adopt]}]}), encoding="utf-8")
     args = _integration_args(record, repo, manifest, head)
     if previous_attempt:
-        # 以前の同期の失敗が未回復だと、採用はローカルに保存した後で非0を返す。  pyfltr: allow-comment
+        # 以前の同期の失敗が未回復でも、採用はローカルに保存して警告だけを出し、統合を最終化する。  pyfltr: allow-comment
         _, status = background_sync._files(notes)  # pylint: disable=protected-access
         status.parent.mkdir(parents=True, exist_ok=True)
         status.write_text(json.dumps({"state": "failed", "at": 0, "last_fetch": None, "reason": "push拒否"}), encoding="utf-8")
         code, stopped, stderr = _invoke(capsys, *args)
-        assert code == 2 and stopped["phase"] == "git-integrated", stderr
-        assert "state: processing" in git_repository.git_output(remote, "show", f"refs/heads/main:{item}")
-    else:
-        # 他の主体が先に採用した状態を、この統合の実行記録を持たずに作る。  pyfltr: allow-comment
-        entry = notes / item
-        entry.write_text(entry.read_text(encoding="utf-8").replace("state: processing", "state: adopted"), encoding="utf-8")
-        git_repository.commit_all(notes, "他の主体の採用")
-        git_repository.run_git(notes, "push", "--quiet")
+        assert code == 0 and stopped["phase"] == "finalized", stderr
+        assert "state: adopted" in (notes / item).read_text(encoding="utf-8")
+        return
+    # 他の主体が先に採用した状態を、この統合の実行記録を持たずに作る。  pyfltr: allow-comment
+    entry = notes / item
+    entry.write_text(entry.read_text(encoding="utf-8").replace("state: processing", "state: adopted"), encoding="utf-8")
+    git_repository.commit_all(notes, "他の主体の採用")
+    git_repository.run_git(notes, "push", "--quiet")
     assert "state: adopted" in (notes / item).read_text(encoding="utf-8")
 
     code, result, stderr = _invoke(capsys, *args)
 
-    if not previous_attempt:
-        assert code == 2 and result["phase"] == "git-integrated", stderr
-        return
-    assert code == 0 and result["phase"] == "finalized", stderr
-    assert "state: adopted" in git_repository.git_output(remote, "show", f"refs/heads/main:{item}")
-    assert background_sync.read_status(notes)["state"] == "synced"
+    assert code == 2 and result["phase"] == "git-integrated", stderr
