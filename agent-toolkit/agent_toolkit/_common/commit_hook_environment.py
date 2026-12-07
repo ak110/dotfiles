@@ -115,11 +115,33 @@ def original_environment(directory: pathlib.Path, environment: Mapping[str, str]
     return original
 
 
+def without_unrunnable_session_hooks(environment: Mapping[str, str]) -> dict[str, str]:
+    """Claudeのセッションのhookを実行できる変数が欠けた環境から、そのhookの場所も外す。
+
+    環境を選別する処理が`AGENT_TOOLKIT_COMMIT_CLAUDE_*`だけを外して`GIT_CONFIG_PARAMETERS`を残すと、
+    子のGitがhookの起動で失敗し、private-notesの同期などのref更新が止まる。
+    pyfltr: allow-comment
+    """
+    result = dict(environment)
+    if result.get(_CLAUDE_ROOT_ENV) and (result.get(_CLAUDE_UV_ENV) or result.get(_CLAUDE_NATIVE_ENV)):
+        return result
+    parameters = result.get("GIT_CONFIG_PARAMETERS", "")
+    pattern = r"(?<!\S)" + re.escape(config_parameter(claude_directory(storage_locations.process_home()))) + r"(?!\S)"
+    restored = " ".join(re.sub(pattern, "", parameters).split())
+    if restored == parameters:
+        return result
+    if restored:
+        result["GIT_CONFIG_PARAMETERS"] = restored
+    else:
+        result.pop("GIT_CONFIG_PARAMETERS", None)
+    return result
+
+
 def atk_environment(arguments: Sequence[str], environment: dict[str, str]) -> dict[str, str]:
     directory = environment.get(HOOKS_ENV)
     if directory and tuple(arguments[:2]) != ("run-script", "commit-with-timeout"):
         return original_environment(pathlib.Path(directory), environment)
-    return environment
+    return without_unrunnable_session_hooks(environment)
 
 
 def install_claude(

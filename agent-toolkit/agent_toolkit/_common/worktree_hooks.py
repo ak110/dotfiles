@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import http.client
 import json
 import math
 import os
@@ -107,7 +108,7 @@ def _execute(
                 if not isinstance(value, str):
                     raise ValueError("HTTP hookのworktreePathは文字列で指定する")
             output.append(value)
-        except (OSError, ValueError, subprocess.SubprocessError) as error:
+        except (OSError, ValueError, subprocess.SubprocessError, http.client.HTTPException) as error:
             record["error"] = str(error)
             raise ValueError(f"{event} hookが失敗した。途中資源を保持した: {path}: {error}") from error
         finally:
