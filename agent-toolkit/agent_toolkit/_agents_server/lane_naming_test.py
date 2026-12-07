@@ -13,9 +13,9 @@ from agent_toolkit._testing.agents_server_support import _observed_input_params
 from agent_toolkit._testing.launch_requests_support import TaskManager
 
 
-def _register(worktree: pathlib.Path, lane: str, display: str | None, *, session: str = "owner") -> pathlib.Path:
+def _register(worktree: pathlib.Path, lane: str, display: str | None) -> pathlib.Path:
     worktree.mkdir(parents=True, exist_ok=True)
-    path = lane_records.session_directory(session) / f"{lane}.json"
+    path = lane_records.record_directory("/repo/.git", "develop") / f"{lane}.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     record = {
         "lane": lane,

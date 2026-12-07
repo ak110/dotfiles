@@ -25,9 +25,9 @@ description: >
 ## 制約
 
 - 状態は会話に持たず、毎turn次の読み取りとGitで読み直す。
-  担当とレーンの所有はスーパーバイザーの会話ID（`atk wi process-loop status`が示す）にあるので、担当とレーンの読み取りも`exec`で行う。
+  担当の所有とWIのリースはスーパーバイザーの会話ID（`atk wi process-loop status`が示す）にあるので、担当の読み取りも`exec`で行う。
   - 担当は`atk wi process-loop exec -- agents list --include-terminated`で読む。
-  - レーンは`atk wi process-loop exec -- lane delete --list --session-id <スーパーバイザーの会話ID>`で読む。
+  - レーンは`atk wi process-loop exec -- lane delete --list`で読む。
   - WIは`atk wi list`と`atk wi show`で読む。
 - レーン数を決めた時に、機械的に分からない増やさない理由を`atk wi process-loop judgment lane-reason --text '<理由>'`でprocess-loop画面に記録する。
   レーン数や理由が変われば更新し、理由が当てはまらなくなれば`judgment lane-reason --clear`で取り消す。
@@ -48,9 +48,10 @@ description: >
 
 ## レーンの進め方
 
-- レーンは`atk lane create`で作り、担当を`agents start`で起動する。
+- レーンは`atk lane create --lane lane-<先頭WIのID> --wi <WI>`で作り、担当を`agents start`で起動する。
+  番号と上限はCLIが決めるので、選定YAMLを手で書かない。
   起動引数は`subagent_md_path: exec`、`cwd`はレーンの作業ツリー、`whole_contract_path`はオーケストレーターが書く作業契約（process-loopのオーケストレーターが管理するレーンであることと、対象のWI）とする。
-  `extra_params`に`担当種別: レーン担当`、`所有登録`、`統合先worktree`、`統合先branch`、`選定結果の出力先ファイル`、`レーン識別子`、`環境構築: レーン担当が実行`を渡す。
+  `extra_params`に`担当種別: レーン担当`、`所有登録`、`統合先worktree`、`統合先branch`、`レーン識別子`、`環境構築: レーン担当が実行`を渡す。
 - 担当は相の区切りを`atk lane report`のファイルで報告する（`agent-toolkit:delegate/roles/exec.subagent.md`「process-loopのオーケストレーターが起動したレーン」）。
   オーケストレーターは報告とGitの事実を読み、計画を受け入れたら`instruction: 実装開始`、統合準備を受け入れたら`instruction: 統合許可`と承認HEADの`supplement`を`agents send-message`で送る。
 - 公開は対象ごとに公開担当を起動して任せ、他のレーンの実装と統合を止めない（`agent-toolkit:delegate/roles/publication.parent.md`）。

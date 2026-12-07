@@ -6,14 +6,15 @@
 | --- | --- | --- | --- |
 | ホストsessionの活動記録（`session-activity/`配下の会話別記録） | `session-activity/`配下 | `_common/session_activity.py` | 保存先、作成・更新・削除の主体と契機は`docs/development/internals-session-state-activity.md`が定める |
 | 独立したWI投入の受付・移管票・実行結果 | `wi-submit/requests/<request_id>.json`と`wi-submit/runs/<run_id>/` | `atk wi submit --show`、既存SessionStart/SessionEndの再観測、process-loopの対象別結果の受付票検証 | `_atk/wi/submit.py`。自己完結した要求を原子的に保存し、独立したスーパーバイザーのPID世代と所有移管、finishの要求別処置、失敗時の再開AWIの保存を対応付ける。未完了を保持し、完了だけを30日後に回収する。製品worktree・process-loopの所有を引き継がない |
-| Git統合と計画保存・WI終了の進行 | `lanes/<所有session>/<lane>.json`の`integration`セクション | `atk lane integrate`、および回収可否の判定処理 | `_atk/lane.py`。Git統合の進行状況と成功した最終化処理の記録を保存し、失敗時には残りの工程のみを再開できるようにする。最終化処理の最初のステップを開始する前に確定値（統合後HEADの短縮OID、完了時刻、レーン稼働秒数）を生成して統合状態へ保存し、最初に受け付けた`lane_started_at`を登録の最上位へ保存する（再開時に再生成しない）。すべての最終化処理と、対象ファイル群および統合状態の整合性確認が成功した段階で統合完了を記録する。rebase対応表はmanaged-temp内に保存され、レーン回収後も同一の保持期限内であれば参照できる |
+| Git統合と計画保存・WI終了の進行 | `lanes/<リポジトリ・統合先の識別子>/<割当識別子>.json`の`integration`セクション | `atk lane integrate`、および回収可否の判定処理 | `_atk/lane.py`。Git統合の進行状況と成功した最終化処理の記録を保存し、失敗時には残りの工程のみを再開できるようにする。最終化処理の最初のステップを開始する前に確定値（統合後HEADの短縮OID、完了時刻、レーン稼働秒数）を生成して統合状態へ保存し、最初に受け付けた`lane_started_at`を登録の最上位へ保存する（再開時に再生成しない）。すべての最終化処理と、対象ファイル群および統合状態の整合性確認が成功した段階で統合完了を記録する。rebase対応表はmanaged-temp内に保存され、レーン回収後も同一の保持期限内であれば参照できる |
 | 計画の保存と同期の照合 | レーンの統合記録にある`plan_saves`と、同レーンの統合ディレクトリ内の`plan-saves/` | `atk lane integrate`の再開 | 統合CLIが入力とその保存操作を記録し、子の`wi-processing-lists commit`が保存先・本体と付属記録の指紋・ローカルcommitを記録する。再開時は保存証拠とprivate-notesのローカル・リモートを照合する。証拠はレーンの実行記録とともに回収する |
 
 `_common/session_parents.py`と`_common/session_activity.py`は、前述のセッション登録簿を読み取り、保存されている委譲元情報やプロセス識別情報を参照してアクティビティを判定する。
 MCPサーバーの`SessionState`やセッション登録簿自体の更新は、これら両モジュールの担当外である。
 
-レーンリソースの所有登録や回収結果への参照情報は、同じ`state_dir`配下の`lanes/<所有session>/`に個別に配置する。
-`_atk/lane.py`が作成、明示的な再利用、回収を管理する。
+レーンの登録は、同じ`state_dir`配下の`lanes/<リポジトリ・統合先の識別子>/`に割当ごとに配置し、持ち主の会話に依らない（[design-storage-shared-resources.md](design-storage-shared-resources.md)）。
+`_atk/lane.py`が作成、同じ割当識別子での再利用、回収を管理する。
+回収結果は期限付きのmanaged-tempへ置き、登録の置き場所には残さない。
 レーン管理側は、`_common/session_registry.py`の`resolve`による解決結果（実行中かどうかとcwd）を通じてセッション登録簿を読み取るのみにとどめ、状態の更新や終了登録はMCPサーバー側が担う。
 回収された結果データは専用worktree外のmanaged-tempへ保存され、既存の保持期限ポリシーに従って破棄される。
 なお、未解決のリソース登録は破棄せず保持し、回収処理が削除するのは解決済みのレーン登録のみとする。

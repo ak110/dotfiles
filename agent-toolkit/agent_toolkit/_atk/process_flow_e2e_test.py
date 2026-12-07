@@ -52,7 +52,7 @@ pytestmark = pytest.mark.timeout(120)
 def test_selection_lane_integration_and_next_selection(flow: _Flow) -> None:
     first, others, selection = _initial_two_lanes(flow)
     record = _create_lane(flow, selection, "lane-01")
-    assert record["selection"]["lane_wis"] == [first]
+    assert record["wis"] == [first]
     head = _implement(flow, record, first)
     _review(flow, record, first)
 
@@ -113,7 +113,7 @@ def test_plan_check_follows_generated_selection_through_integration(flow: _Flow,
     """
     first, others, selection = _initial_two_lanes(flow)
     record = _create_lane(flow, selection, "lane-01")
-    lane, lane_wis = record["lane"], record["selection"]["lane_wis"]
+    lane, lane_wis = record["lane"], record["wis"]
     plan = _wi_list(flow, "plan.md", [others[0]] if mixed else lane_wis)
     code, output = _plan_check(flow, plan, selection, lane)
     if mixed:

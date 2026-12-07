@@ -76,7 +76,9 @@
         "agent-toolkit/agent_toolkit/_atk/lane_release_test.py::test_merge_release_keeps_integrations_and_adds_release",
         "scripts/pyfltr_precommit_test.py::test_integration_gives_pytest_the_integration_timeout_unless_configured"
       ],
-      "formal_verification": []
+      "formal_verification": [
+        "lane-allocation-interleavings"
+      ]
     },
     "process-loop-selection": {
       "summary": "オーケストレーターがWIを選び、処理のリースを書いて更新・回収し、統合したWIを採用して次の選定へ進む",

@@ -1,7 +1,9 @@
 # pylint: disable=useless-import-alias  # pytestのfixtureを試験モジュールの名前空間へ登録するため。
 
+import io
 import json
 import pathlib
+import sys
 import typing
 
 import check_selection
@@ -643,7 +645,9 @@ def test_candidate_bound_repair_preserves_existing_rows(
             document["選定"][1]["計画要否"] = "計画なし"
             old = yaml.safe_dump(document, allow_unicode=True).encode()
             saved.write_bytes(old)
+            capsys.readouterr()
             assert _dispatch(str(saved), "--repair-lane-bound", "--output", str(repaired), *work_dir) == 0
+            assert "除いた廃止欄: 計画要否 1件、詳細化要否 1件" in capsys.readouterr().out
             assert repaired.read_bytes() == expected
             assert saved.read_bytes() == old
 
@@ -724,3 +728,80 @@ def test_candidate_bound_repair_rejects_unfounded_publication_wait(
         assert _dispatch(str(source), action, "--output", str(repaired), *work) == 2
         assert "公開待ちには元WIの未成立の依存先だけを指定する" in capsys.readouterr().err
         assert saved.read_bytes() == before and repaired.read_bytes() == b"existing\n"
+
+
+@pytest.mark.parametrize(
+    ("operation", "replaced"),
+    [
+        ("generate", "選定結果の該当する欄"),
+        ("merge", "追加入力の判断"),
+        ("reopen", "保存済み選定の元WI名"),
+        ("transfer", "移管対象・移管先"),
+        ("repair", "private_notes"),
+        ("unassigned-ready", "選定原本・worktree・WIキューを復元"),
+    ],
+)
+def test_unresolved_target_branch_keeps_its_next_action(
+    operation: str,
+    replaced: str,
+    tmp_path: pathlib.Path,
+    env: tuple[pathlib.Path, pathlib.Path],
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repo, notes = env
+    # 2レーンを置ける上限B=2になるよう、11件の候補を作る。pyfltr: allow-comment
+    names = [f"20261204-210000-{index:03d}.md" for index in range(1, 12)]
+    first, second = names[:2]
+    for name in names:
+        _awi(notes, name, "対象")
+    judgment, saved, output = (tmp_path / name for name in ("judgment.yaml", "selection.yaml", "output.yaml"))
+    judgment.write_text(
+        yaml.safe_dump({"選定": [{"WI": name, "レーン": "lane-02" if name == second else "lane-01"} for name in names]}),
+        encoding="utf-8",
+    )
+    work_dir = ("--work-dir", str(repo))
+    assert _dispatch(str(judgment), "--generate", "--output", str(saved), *work_dir) == 0
+    if operation == "reopen":
+        assert _dispatch(str(saved), "--mark-integrated", "lane-01", "--output", str(saved), *work_dir) == 0
+    if operation == "repair":
+        saved.write_text(
+            yaml.safe_dump({**yaml.safe_load(saved.read_bytes()), "レーン上限の候補数": -1}, allow_unicode=True),
+            encoding="utf-8",
+        )
+    if operation == "merge":
+        monkeypatch.setattr(sys, "stdin", io.StringIO(yaml.safe_dump({"選定": [{"WI": first, "レーン": "lane-03"}]})))
+    output.write_text("元の保存先\n", encoding="utf-8")
+    before = saved.read_bytes()
+    monkeypatch.setenv(
+        "AGENT_TOOLKIT_CONFIG_REPOSITORIES",
+        json.dumps(
+            {
+                "github.com/test/repo": {
+                    "edit": "allow",
+                    "path": str(repo),
+                    "process_loop": True,
+                    "branches": ["develop"],
+                    "default_branch": "develop",
+                }
+            }
+        ),
+    )
+    capsys.readouterr()
+    arguments = {
+        "generate": (str(judgment), "--generate"),
+        "merge": (str(saved), "--merge", "-"),
+        "reopen": (str(saved), "--reopen-wi", first),
+        "transfer": (str(saved), "--transfer-wi", second, "--to-lane", "lane-01"),
+        "repair": (str(saved), "--repair-lane-bound"),
+        "unassigned-ready": (str(saved), "--unassigned-ready"),
+    }[operation]
+    outputs = () if operation == "unassigned-ready" else ("--output", str(output))
+    code = _dispatch(*arguments, *outputs, *work_dir)
+    report = capsys.readouterr()
+    assert code == 2, report
+    assert "登録した系統ではない" in report.err
+    assert "次の操作: 登録した系統のブランチを追跡する作業ツリー" in report.err and "--target-branch" in report.err
+    assert replaced not in report.err
+    assert saved.read_bytes() == before
+    assert output.read_text(encoding="utf-8") == "元の保存先\n"
