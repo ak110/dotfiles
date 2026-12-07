@@ -247,7 +247,7 @@ def _queue(operations: wi_operations.Operations) -> list[dict[str, object]] | No
 
 def collect(operations: wi_operations.Operations, directory: pathlib.Path, now: float, previous: int | None) -> dict[str, Any]:
     state = loop_judgment.read_object(directory / "state.json")
-    lane_ids = loop_judgment.lanes((state or {}).get("supervisor_id"))
+    lane_ids = loop_judgment.lanes()
     judgment = loop_judgment.read_judgment(directory / "judgment.json")
     queue = _queue(operations)
     history = _history(operations.private_notes, now)

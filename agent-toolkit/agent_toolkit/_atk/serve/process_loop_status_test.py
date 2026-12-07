@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+from agent_toolkit._atk import lane_records
 from agent_toolkit._atk.loop import children, judgment
 from agent_toolkit._atk.serve import process_loop_status as status
 from agent_toolkit._atk.wi.constants import OBSERVATION_ONLY_RESUME_LINE, OBSERVATION_RESUME_HEADING
@@ -44,7 +45,7 @@ def test_mid_bucket_restart_is_not_an_hour_old_sample() -> None:
 def test_judgment_changes_only_its_own_file(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     original = '{"orchestrator": "current", "supervisor_id": "owner"}'
     (tmp_path / "state.json").write_text(original, encoding="utf-8")
-    monkeypatch.setattr(judgment, "lanes", lambda _owner: frozenset({"lane-1"}))
+    monkeypatch.setattr(judgment, "lanes", lambda: frozenset({"lane-1"}))
     with pytest.raises(ValueError, match="現在のオーケストレーター"):
         judgment.update(tmp_path, "old", "action", "対応")
     judgment.update(tmp_path, "current", "lane_reason", "対象が重なる")
@@ -55,6 +56,17 @@ def test_judgment_changes_only_its_own_file(tmp_path: pathlib.Path, monkeypatch:
     assert record["lane_reason"]["text"] == "対象が重なる"
     assert "action" not in record
     assert (tmp_path / "state.json").read_text(encoding="utf-8") == original
+
+
+def test_judgment_lanes_reads_registrations_without_owner() -> None:
+    """判断の記録が照合するレーンは、会話に依らない登録の置き場所から読む。  pyfltr: allow-comment"""
+    directory = lane_records.lanes_root() / "repo-key"
+    directory.mkdir(parents=True)
+    ready = {"lane": "lane-20261207-000000-001", "ready": True, "created_at": "t1"}
+    finalized = {**ready, "lane": "lane-20261207-000000-002", "integration": {"phase": "finalized"}}
+    (directory / "lane-20261207-000000-001.json").write_text(json.dumps(ready), encoding="utf-8")
+    (directory / "lane-20261207-000000-002.json").write_text(json.dumps(finalized), encoding="utf-8")
+    assert judgment.lanes() == frozenset({f"{directory / 'lane-20261207-000000-001.json'}:t1"})
 
 
 def test_history_uses_git_timestamps_and_observation_marker(tmp_path: pathlib.Path) -> None:

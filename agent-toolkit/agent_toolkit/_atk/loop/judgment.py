@@ -44,11 +44,9 @@ def read_judgment(path: pathlib.Path) -> dict[str, Any] | None:
     return value
 
 
-def lanes(owner: object) -> frozenset[str] | None:
-    if not isinstance(owner, str) or not owner:
-        return None
+def lanes() -> frozenset[str] | None:
     try:
-        registrations = lane_records.list_resources(owner)
+        registrations = lane_records.list_resources()
         if registrations["errors"]:
             return None
         return frozenset(
@@ -73,7 +71,7 @@ def update(directory: pathlib.Path, session_id: str | None, field: str, text: st
     if text:
         entry: dict[str, Any] = {"text": text, "at": time.time()}
         if field == "lane_reason":
-            current_lanes = lanes(state.get("supervisor_id"))
+            current_lanes = lanes()
             if current_lanes is None:
                 raise ValueError("現在のレーン登録を確かめられない")
             entry["lanes"] = sorted(current_lanes)
