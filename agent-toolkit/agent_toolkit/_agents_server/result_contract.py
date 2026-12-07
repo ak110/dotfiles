@@ -3,9 +3,11 @@ from __future__ import annotations
 import json
 import pathlib
 import re
+from collections.abc import Callable
 from typing import Any
 
 from agent_toolkit._agents_server.launch_requests_continuation import named_followup_body
+from agent_toolkit._agents_server.launch_requests_materials import changed_screens
 from agent_toolkit._agents_server.result_projection import CONTEXT_HANDOFF_CLASSIFICATION
 from agent_toolkit._agents_server.result_projection import visible_result_lines as _visible_result_lines
 from agent_toolkit._agents_server.runtime_result_evidence import has_runtime_evidence
@@ -197,7 +199,7 @@ def _invalid_result_reason(session: SessionState, result: dict[str, Any]) -> str
         and document.name == "usability-review.subagent.md"
         and (not has_reason or any(line.startswith("判定:") for line in lines))
     ):
-        return _usability_result_reason(lines)
+        return _usability_result_reason(session, document, message)
     if (
         document is not None
         and document.name == "external-write-review.subagent.md"
@@ -213,41 +215,92 @@ def _invalid_result_reason(session: SessionState, result: dict[str, Any]) -> str
     return None
 
 
-def _usability_result_reason(lines: list[str]) -> str | None:
+def _usability_result_reason(session: SessionState, document: pathlib.Path, message: str) -> str | None:
+    raw = message.splitlines()
+    lines = _visible_result_lines(message)
     verdicts = [line.removeprefix("判定:").strip() for line in lines if line.startswith("判定:")]
     if len(verdicts) != 1 or verdicts[0] not in _USABILITY_VERDICTS:
-        return "ユーザビリティレビューの返却には、有効な判定の行が1行必要です"
+        in_code = any(line.startswith("判定:") for line in raw) and not verdicts
+        return "ユーザビリティレビューの返却には、有効な判定の行が1行必要です" + (_USABILITY_IN_CODE_HINT if in_code else "")
     if verdicts[0] != "合格":
         return None
-    missing: list[str] = []
+    problems: list[str] = []
     observations: dict[str, list[str]] = {}
     for label in _USABILITY_EVIDENCE:
         prefix = f"{label}:"
-        positions = [index for index, line in enumerate(lines) if line.startswith(prefix)]
-        observation = _usability_observation(lines, positions[0], prefix) if len(positions) == 1 else []
-        if not any(map(_has_usability_evidence, observation)):
-            missing.append(label)
-        observations[label] = observation
-    if "類例の比較" not in missing:
+        problem, observations[label] = _usability_field(
+            lines, raw, lambda line, prefix=prefix: prefix if line.startswith(prefix) else None
+        )
+        if problem is not None:
+            problems.append(label + problem)
+    if observations["類例の比較"]:
         comparison = "\n".join(observations["類例の比較"])
         observations_by_kind = re.split(r"(?: \| |^|\n)外見:", comparison, maxsplit=1)
         if len(observations_by_kind) != 2 or not all(
             any(map(_has_usability_evidence, part.splitlines())) for part in observations_by_kind
         ):
-            missing.append("類例の比較の外見")
-    if missing:
-        return (
-            "ユーザビリティレビューの合格に必要な確認結果がありません: "
-            + "、".join(missing)
-            + "。「欄名: 確認済み | 観測」の形で書いてください。"
-            "複数行なら「欄名: 確認済み」の続く箇条書きか字下げ行に観測を書いてください。"
-            + (
-                "類例の比較では比較の後に「 | 外見: 観測」を付けるか、同じ欄の次の行に「- 外見: 観測」を書いてください。"
-                if "類例の比較" in missing or "類例の比較の外見" in missing
-                else ""
-            )
+            problems.append("類例の比較の外見")
+    try:
+        screens = changed_screens(_current_named_input(session, document, "変更画面"))
+    except (ActionableError, KeyError, ValueError) as error:
+        return f"ユーザビリティレビューの入力`変更画面`を復元できません: {error}"
+    missing_screens: list[str] = []
+    for number, screen in enumerate(screens, start=1):
+        pattern = re.compile(rf"{re.escape(_USABILITY_RENDERING)}:[ \t]*{number}[ \t]*\|")
+        problem, _ = _usability_field(lines, raw, lambda line, pattern=pattern: m[0] if (m := pattern.match(line)) else None)
+        if problem is not None:
+            missing_screens.append(f"番号{number}（{screen[:40]}）{problem}")
+    if missing_screens:
+        problems.append(f"{_USABILITY_RENDERING}の行: " + "、".join(missing_screens))
+    if not problems:
+        return None
+    text = "".join(problems)
+    return (
+        "ユーザビリティレビューの合格に必要な確認結果がありません: "
+        + "、".join(problems)
+        + "。「欄名: 確認済み | 観測」の形で書いてください。"
+        "複数行なら「欄名: 確認済み」の続く箇条書きか字下げ行に観測を書いてください。"
+        + (
+            "類例の比較では比較の後に「 | 外見: 観測」を付けるか、同じ欄の次の行に「- 外見: 観測」を書いてください。"
+            if any(problem.startswith("類例の比較") and _USABILITY_IN_CODE not in problem for problem in problems)
+            else ""
         )
-    return None
+        + (
+            f"{_USABILITY_RENDERING}は`変更画面`の要素ごとに「{_USABILITY_RENDERING}: <番号> | 確認済み | "
+            "<担当自身が保存したキャプチャーの絶対パスと観測>」を1行ずつ書いてください。"
+            "round 2以降で修正の範囲に掛からない要素は、前回のroundのキャプチャーを参照して行を書けます。"
+            "描画できない画面がある時は判定を`合格`にしないでください。"
+            if missing_screens
+            else ""
+        )
+        + (_USABILITY_IN_CODE_HINT if _USABILITY_IN_CODE in text else "")
+        + (_USABILITY_STATUS_HINT if _USABILITY_STATUS in text else "")
+    )
+
+
+_USABILITY_RENDERING = "変更画面の実描画"
+_USABILITY_IN_CODE = "（コードブロックの中にだけあります）"
+_USABILITY_IN_CODE_HINT = "判定の行と確認の行は、コードブロックの外へ書いてください。コードブロックの中の行は検査が読みません。"
+_USABILITY_STATUS = "（状態が`確認済み`ではありません: "
+_USABILITY_STATUS_HINT = (
+    "状態は`確認済み`の一語だけを書いてください。"
+    "一部だけを確かめた欄は確認済みに当たらないため、判定を`合格`にせず、状態を`未実施`などにして範囲を観測に書いてください。"
+)
+
+
+def _usability_field(lines: list[str], raw: list[str], prefix_of: Callable[[str], str | None]) -> tuple[str | None, list[str]]:
+    """確認の行を読み、欠けていれば原因の補足（原因を示せなければ空文字列）と観測を返す。  pyfltr: allow-comment"""
+    found = [(index, prefix) for index, line in enumerate(lines) if (prefix := prefix_of(line))]
+    if not found:
+        return (_USABILITY_IN_CODE if any(prefix_of(line) for line in raw) else ""), []
+    if len(found) > 1:
+        return "（同じ行が複数あります）", []
+    index, prefix = found[0]
+    observation = _usability_observation(lines, index, prefix)
+    if any(map(_has_usability_evidence, observation)):
+        return None, observation
+    status = _usability_status(lines, index, prefix)
+    return (f"{_USABILITY_STATUS}`{status}`）" if status and status != "確認済み" else ""), []
 
 
 def _has_usability_evidence(line: str) -> bool:
@@ -268,6 +321,13 @@ def _usability_observation(lines: list[str], index: int, prefix: str) -> list[st
         return rest
     status, separator, observation = head.partition(" | ")
     return [observation, *rest] if status == "確認済み" and separator else []
+
+
+def _usability_status(lines: list[str], index: int, prefix: str) -> str:
+    head = lines[index].removeprefix(prefix).strip()
+    if not head and index + 1 < len(lines) and _field_continuation(lines[index + 1], indent=0):
+        head = lines[index + 1].strip().removeprefix("- ").strip()
+    return head.partition(" | ")[0].strip().removesuffix("|").strip()
 
 
 def _role_head_reason(document: pathlib.Path, message: str) -> str | None:

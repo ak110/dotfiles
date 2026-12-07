@@ -29,7 +29,7 @@ def test_usability_start_requires_existing_screen_comparison(tmp_path: pathlib.P
     document = launch_requests.resolve_task_document_path("usability-review")
     inputs = {
         "対象worktree": str(tmp_path),
-        "変更画面": "/settings",
+        "変更画面": '["/settings"]',
         "主要シナリオ": "通知設定を保存する",
         "検証環境": "http://127.0.0.1:8000",
         "引き継ぎ記録先": str(tmp_path / "handoff.md"),

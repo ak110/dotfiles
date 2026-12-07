@@ -323,8 +323,34 @@ def prepare_reader_materials(params: Mapping[str, str], *, continuation: bool = 
     return prepared
 
 
+def changed_screens(value: str) -> list[str]:
+    """usability-reviewの入力`変更画面`を、1画面を1要素とする配列として読む。  pyfltr: allow-comment"""
+    try:
+        screens = json.loads(value)
+    except json.JSONDecodeError as error:
+        raise ValueError(f"JSONの配列として読めない: {error}") from error
+    if not isinstance(screens, list) or not screens or any(not isinstance(item, str) or not item.strip() for item in screens):
+        raise ValueError("空でない文字列を要素とする空でないJSON配列ではない")
+    return screens
+
+
+def _check_changed_screens(params: Mapping[str, str]) -> None:
+    try:
+        changed_screens(params.get("変更画面", ""))
+    except ValueError as error:
+        raise LaunchInputError(
+            f"usability-reviewの起動入力が不成立です: `変更画面`: {error}。委譲先は起動していない。",
+            next_action=(
+                '`変更画面`は1画面を1要素とするJSON配列で渡す（1画面でも`["/settings（設定を開く）"]`）。'
+                "各要素は画面のパスかURLと、その表示状態を出す操作手順の文字列とし、1つの要素に複数の画面を書かずに`start`を再発行する"
+            ),
+        ) from error
+
+
 def _check_explore_materials(task_document: pathlib.Path, params: Mapping[str, str]) -> None:
     role = task_document.name.removesuffix(task_documents.TASK_DOCUMENT_SUFFIX)
+    if role == "usability-review":
+        _check_changed_screens(params)
     if role == "wi-draft-review":
         stage = params.get("確認段階", "本文")
         if stage not in {"方針", "本文"}:

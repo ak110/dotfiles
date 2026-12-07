@@ -13,7 +13,8 @@
    刷新では入口から到達する表示・共通部を自分でたどり、作業と対応付ける。
 2. ui-ux-standardsの「完了前の実描画確認」に従い、Webはブラウザー、ネイティブGUIは対象OSで変更後の画面を描画・操作する。
    同じスキルの「判断の順序」の実害の順に確かめ、ラベルや説明の過多は全段階で確かめる。
-   Web画面ではui-ux-standardsの「Web」と、該当するModern Web Guidanceを使う。
+   Web画面ではui-ux-standardsの「Web」を使う。
+   Modern Web Guidanceは`agent-basics:ui-ux-standards/references/ui-ux-web-rules.md`「Web技術の選択」に従い、導入した環境では該当のガイドを取得し、導入していない環境では現在の一次資料で同じ判断をする。
    文言は文章の基準で判定する。
    この実機の観測で、`agent-basics:review-standards/references/reviewer.md`「初回レビュー」の最初の合否を決める。
    対象の一部だけが使いやすい、見た目だけが揃うなど、原要求に足りない場合はここで不合格とする。
