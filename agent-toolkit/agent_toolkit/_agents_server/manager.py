@@ -10,6 +10,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from typing import Any, Self, cast
 
 from agent_toolkit._agents_server import (
+    admission,
     backends,
     codex_resume_state,
     delivery_records,
@@ -192,6 +193,14 @@ class AgentsServerManager(manager_start.ManagerStart):  # pylint: disable=too-ma
                     "同じ本文をすぐに再送せず、`show`で対象の状態を、必要に応じて`atk agents wait`で結果を確認する。"
                     "未配送と確かめられた場合だけ`send_message`を再送する"
                 ),
+            ) from exc
+        except admission.CallerGone as exc:
+            # 起動枠の許可の前に依頼元が去った追送は配送していないので、配送IDの予約を消して再送を許す。  pyfltr: allow-comment
+            if delivery_id is not None:
+                self._deliveries().settle(session_id, delivery_id, None)
+            raise ActionableError(
+                f"send_message cancelled: {session_id}; message was not delivered (caller left while waiting for a slot)",
+                next_action="同じ内容で`send_message`を再送できる",
             ) from exc
         except asyncio.CancelledError:
             if session_id not in self._force_stopping:
