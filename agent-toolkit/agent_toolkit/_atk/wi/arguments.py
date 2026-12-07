@@ -149,20 +149,6 @@ def add_bulk_transition_args(parser: Any, *, action_label: str) -> None:
     )
 
 
-EXPECT_REVISION_PROBLEM = "--expect-revisionは同期を省略せずにファイル名1件を指定してください"
-
-
-def expect_revision_problem(*, all_entries: bool, skip_push: bool, filename_count: int) -> str | None:
-    """`atk wi adopt`・`atk wi reject`で`--expect-revision`と併用できない指定なら拒否の理由を返す。  pyfltr: allow-comment
-
-    版の照合は同期した本文で行うため、同期の省略と一括指定と併用できない。
-    採否のコマンドと`atk lane integrate`のmanifestの検査が同じ判定を使う。
-    """
-    if all_entries or skip_push or filename_count != 1:
-        return EXPECT_REVISION_PROBLEM
-    return None
-
-
 def add_adopt_parser(sub: Any) -> None:
     adopt = _atk_help.add_command(sub, "adopt", **_atk_help.HELP["atk wi adopt"])
     adopt.add_argument(
@@ -194,7 +180,8 @@ def add_adopt_parser(sub: Any) -> None:
         action="store_true",
         help="管理リポジトリへのpushを省略する。",
     )
-    adopt.add_argument("--expect-revision", metavar="OID", help="同期後も単一WIの更新版が一致する場合だけ採用する。")
+    # 撤去したWIの版の照合の引数。旧い手順のargvを止めないよう受理して読み捨てる。  pyfltr: allow-comment
+    adopt.add_argument("--expect-revision", metavar="OID", help=argparse.SUPPRESS)
     adopt.add_argument("--effect-check", choices=("pending", "not_required"), help="後日の効果確認を明示するときだけ指定する。")
     adopt.add_argument("--effect-check-reason", help="確認要否の理由（not_requiredでは必須、1行）。")
     add_bulk_transition_args(adopt, action_label="採用")

@@ -14,6 +14,7 @@ from typing import Any
 
 import pytest
 
+from agent_toolkit._atk import lane_report
 from agent_toolkit._atk.loop import periodic
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._common import context_policy, service_load
@@ -104,7 +105,12 @@ class FakeOps:
     def registered_lanes(self) -> set[str] | None:
         return None if self.lanes is None else set(self.lanes)
 
-    def end(self, session: str, status: str = "completed", recipient: str | None = None) -> None:
+    def integration_queue(self) -> list[tuple[str, str, list[str]]]:
+        return lane_report.integration_groups(self.tmp_path / "lanes")
+
+    def end(
+        self, session: str, status: str = "completed", recipient: str | None = None, next_action: str | None = None
+    ) -> None:
         """`session`のturn終了を`recipient`（省略時はスーパーバイザー）の待機が案内した行。  pyfltr: allow-comment"""
         self.seq += 1
         body = self.tmp_path / "results" / f"{session}-{self.seq}.md"
@@ -115,7 +121,8 @@ class FakeOps:
                 "seq": self.seq,
                 "keys": [f"end:{session}:{self.seq}:turn-{self.seq}"],
                 "recipient": recipient or self._supervisor_id(),
-                "row": {"session_id": session, "status": status, "agent_message_path": str(body)},
+                "row": {"session_id": session, "status": status, "agent_message_path": str(body)}
+                | ({"next_action": next_action} if next_action else {}),
             }
         )
 
