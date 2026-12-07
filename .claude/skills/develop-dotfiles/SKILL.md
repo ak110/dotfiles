@@ -339,6 +339,8 @@ Codexで共有枠を取るpyfltr検証には、枠待ちの結果を回収でき
      `-o`・`-p`はpytest固有で、`pyfltr run`へ渡すと終了2になる。
      `-o addopts=''`で設定全体を外す場合は`-p no:cacheprovider`も付ける。
      並列化だけを止める場合は`-n 0`を使い、`-p no:xdist`は既存の`-n 4 --dist=worksteal`が認識されずに収集前に終了4となる。
+   - リポジトリの外（managed-tempなど）に置いた一時の試験は、リポジトリの`pyproject.toml`の`addopts`とルートの`conftest.py`が読まれず、HOMEなどの隔離が効かない。
+     リポジトリのルートをcwdにして`uv run --frozen pytest -n 0 -c pyproject.toml --rootdir . -p conftest <一時の試験の絶対パス>`で起動する（ブラウザー試験は`-m browser`を加える）。
    - 回収予定のレーンで出力を残す場合は、対象ディレクトリが無い状態で `uv run --frozen python scripts/capture_lane_generated.py <hypothesis|statusline|claude-types>` を使う。
      順にpytest、固定のCargo試験、Claude Codeの同梱型の複製を隔離領域で行い、生成した内容を確かめられる記録を作業ツリーへ一緒に置く。
      `hypothesis` は後続の引数をpytestへ渡す。
@@ -440,6 +442,19 @@ pytestの分割間で所要に偏りがあれば本書「pytest分割の所要�
    待つ間に統合先が進んで候補へmergeし直したら、新しいHEADで同じコマンドを再実行する（CIの成功を再利用できるのは同じcommitだけである）。
    条件は統合時の検証が実行しない検査（Windowsの試験、ワークフローの形の試験、性能の基点比較）に当たりやすい変更で、根拠は`docs/development/design-release-verification.md`にある。
    候補のCIを待った時は、当たった条件を統合準備の記録へ残す。
+
+### 合成直後の短い検査
+
+複数レーンを合成した直後（`agent-toolkit:delegate/roles/lane-integration.subagent.md`「複数レーンの集約」手順2）と、競合を解いた後の統合時の検証の前に、次を実行する。
+失敗したら統合時の検証を始めずに直す。
+
+```sh
+uv run --frozen python scripts/check_file_lines.py --integration-base <統合先の完全OID>
+PYTEST_TIMEOUT=60 uv run --frozen pytest -q -n 4 skill_reference_form_invariant_test.py agent_toolkit_reference_invariant_test.py agent_toolkit_reference_headings_invariant_test.py agent-toolkit/agent_toolkit/_hooks
+```
+
+見出し参照の不変条件の試験は移った節への参照の切れを、`_hooks`の試験は通知の本文と受入条件・試験の期待値に書いた参照文字列のずれを検出する。
+所要は2026年12月8日の高負荷時の実測でpytestが約2分（`_hooks`が約4,500件）で、統合時の検証（約25分）より短い。
 
 ## 公開前の検証
 
