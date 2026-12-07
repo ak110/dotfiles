@@ -88,7 +88,7 @@ def merge_settings(
     cwd: str | pathlib.Path | None = None,
     project_settings: bool = True,
     drop_parent_env: frozenset[str] = frozenset(),
-    startup_overrides: Mapping[str, bool] | None = None,
+    startup_overrides: Mapping[str, object] | None = None,
 ) -> str:
     from_file = parent is not None and not parent.lstrip().startswith("{")
     try:
@@ -98,7 +98,10 @@ def merge_settings(
         value = {}
     settings = value if isinstance(value, dict) else {}
     if startup_overrides is not None:
-        settings.update(startup_overrides)
+        for key, override in startup_overrides.items():
+            current = settings.get(key)
+            # プラグインの有効・無効は親の指定へ重ね、親が有効にした他のプラグインを消さない。  pyfltr: allow-comment
+            settings[key] = {**current, **override} if isinstance(current, dict) and isinstance(override, dict) else override
     inherited = settings.get("env")
     if isolate_auth and (
         "apiKeyHelper" in settings or "apiKeyHelper" in claude_settings_sources.setting_keys(cwd, project=project_settings)

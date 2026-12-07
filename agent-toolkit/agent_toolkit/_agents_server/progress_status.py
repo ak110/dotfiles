@@ -205,7 +205,12 @@ def _resources(report: Report, now: float) -> None:
     if (load := status_resources.load_pressure()) is not None:
         report.freshness["cpu"] = {"load_1m": round(load[0], 2), "cores": load[1]}
         if load[0] >= 2 * load[1]:
-            report.issue("cpu_saturated", load_1m=round(load[0], 2), cores=load[1])
+            report.issue(
+                "cpu_saturated",
+                load_1m=round(load[0], 2),
+                cores=load[1],
+                description="長い試行・計測・分析スクリプトの開始を負荷が下がるまで見送る（担当の起動数は負荷だけでは減らさない）",
+            )
     else:
         report.unknown("cpu", "OSの負荷を確認できない")
     pressure, occupied = status_resources.queue_pressure(now), status_resources.occupied_slots()

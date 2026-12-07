@@ -414,3 +414,15 @@ def test_status_reconciles_leases_only_after_pull(tmp_path):
         released = git_repository.git_output(remote, "show", f"main:{relative}")
         assert "state: inbox" in released and "## 着手の解放" in released
     assert git_repository.git_output(local, "status", "--porcelain") == ""
+
+
+def test_cpu_saturation_names_the_action_to_take(monkeypatch: pytest.MonkeyPatch) -> None:
+    """CPUの飽和の要対応は、見送る処置を本文に示す。  pyfltr: allow-comment"""
+    monkeypatch.setattr(progress_status.status_resources, "load_pressure", lambda: (25.0, 6))
+    monkeypatch.setattr(progress_status.status_resources, "queue_pressure", lambda _now: None)
+    report = progress_status.Report()
+    progress_status._resources(report, 0.0)  # pylint: disable=protected-access
+    [issue] = [item for item in report.attention if item["kind"] == "cpu_saturated"]
+    assert "長い試行・計測・分析スクリプトの開始" in issue["description"]
+    report.freshness["checked_at"] = "2026-12-07T13:18:00+09:00"
+    assert "長い試行・計測・分析スクリプトの開始" in progress_status.format_text(report)

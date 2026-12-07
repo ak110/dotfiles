@@ -45,3 +45,17 @@ def test_every_registered_script_argument_states_its_value(monkeypatch: pytest.M
         checked.append(script_name)
 
     assert checked == sorted(run_script.SCRIPT_PATHS)
+
+
+def test_only_registered_analysis_scripts_run_at_lower_priority(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    """分析・計測のスクリプトだけを優先度を下げて動かし、検証を起動するスクリプトは下げない。  pyfltr: allow-comment"""
+    assert set(run_script.SCRIPT_PATHS) >= run_script.BACKGROUND_SCRIPTS
+    assert not {"verification", "verify-command"} & run_script.BACKGROUND_SCRIPTS
+    script = tmp_path / "script.py"
+    script.write_text("", encoding="utf-8")
+    monkeypatch.setattr(run_script, "registered_script_path", lambda _name: script)
+    calls: list[int] = []
+    monkeypatch.setattr(run_script.os, "nice", calls.append, raising=False)
+    for name in ("wi-stage-costs", "verification"):
+        assert run_script.dispatch(argparse.Namespace(script_name=name, script_args=[])) == 0
+    assert calls == [run_script.BACKGROUND_NICENESS]

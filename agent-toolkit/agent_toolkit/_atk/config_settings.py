@@ -186,6 +186,7 @@ MUTABLE_KEY_DEFAULTS = {
     "session_review_auto_start": "true",
     **WEEKLY_KEY_DEFAULTS,
     # agents_serverが同時に作業させる委譲先の上限。論理CPU数への係数（例: 2.5x）、絶対値、offを受け付ける。
+    # 既定値の根拠と測り直し方はdocs/development/design-agents-server-start.mdにある。  pyfltr: allow-comment
     "agents_concurrency": "2.5x",
     "progress_report_minutes": "0",
     "progress_report_argv": "[]",
