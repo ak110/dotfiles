@@ -89,6 +89,10 @@ build-backend = "hatchling.build"
 # サプライチェーン攻撃対策: 公開直後の新バージョンは1日待ってから取り込む
 exclude-newer = "1 day"
 exclude-newer-package = { pyfltr = false, pytilpack = false }
+# pyfltrはPyPIへ公開できない間（UWI 20261130-081459-001.md）、公開済みのGitHubのタグから取得する。
+# PyPIにv3.36.1以上が公開されたら、この`sources`を`agent-toolkit/scripts/launch.py`と両方から外し、
+# 依存の指定子の下限をその版へ上げて、`uv lock`と`uv lock --script agent-toolkit/scripts/launch.py`で更新する。
+sources = { pyfltr = { git = "https://github.com/ak110/pyfltr", tag = "v3.36.1" } }
 
 [tool.hatch.build.targets.wheel]
 # agent_toolkitパッケージもこのwheelから導入する。editable導入では直下と`agent-toolkit/`をimportの探索先へ加える。
