@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from agent_toolkit._agents_server import lane_naming, mcp_tools, session_handoff
+from agent_toolkit._agents_server import lane_naming, mcp_tools, result_projection, session_handoff
 from agent_toolkit._atk import lane_records
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.agents_server_support import _observed_input_params
@@ -85,11 +85,21 @@ async def test_public_start_names_lane_role_from_owner_record_even_with_explicit
     assert manager.start.await_args.kwargs["label"] == "lane-02-exec"
 
 
-@pytest.mark.parametrize("in_lane", [True, False])
+@pytest.mark.parametrize(
+    ("in_lane", "given", "expected"),
+    [
+        (True, "premr-security-review", "lane-02-premr-security-review"),
+        (True, "lane-07-sec-review", "lane-02-sec-review"),
+        (True, None, "lane-02-exec"),
+        (True, "20261201-100000-001", "20261201-100000-001"),
+        (False, "premr-security-review", "premr-security-review"),
+    ],
+)
 @pytest.mark.asyncio
-async def test_public_delegate_in_lane_worktree_uses_lane_name(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, in_lane: bool
+async def test_public_delegate_in_lane_worktree_keeps_the_given_name_with_the_lane_number(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, in_lane: bool, given: str | None, expected: str
 ) -> None:
+    """レーンでの自由本文の委譲は、付けた名前に今の表示番号を付け、省けば`lane-NN-exec`にする。  pyfltr: allow-comment"""
     worktree = tmp_path / "wt"
     if in_lane:
         _register(worktree, "lane-20261201-100000-001", "lane-02")
@@ -97,8 +107,25 @@ async def test_public_delegate_in_lane_worktree_uses_lane_name(
         worktree.mkdir()
     manager = TaskManager(start=AsyncMock(return_value={"session_id": "s", "status": "running", "label": "x"}))
     monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
-    await mcp_tools.start(str(worktree), mode="delegate", prompt="実装する", model_type="execute", label="次の三件")
-    assert manager.start.await_args.kwargs["label"] == ("lane-02-exec" if in_lane else "次の三件")
+    await mcp_tools.start(str(worktree), mode="delegate", prompt="実装する", model_type="execute", label=given)
+    assert manager.start.await_args.kwargs["label"] == expected
+
+
+def test_named_lane_delegates_keep_their_name_and_guidance_across_handoff(tmp_path: pathlib.Path) -> None:
+    """名前を付けたレーンの委譲は後任でも役割の部分を保つ。  pyfltr: allow-comment
+
+    `-review`で終わる名前には、レビューの採否を確定する案内が付く。
+    """
+    _register(tmp_path / "wt", "lane-01", "lane-04")
+    assert session_handoff.successor_label(str(tmp_path / "wt"), "lane-02-premr-security-review") == (
+        "lane-04-premr-security-review"
+    )
+    completed = {"status": "completed", "agent_message": "指摘なし"}
+    review = result_projection.result_guidance(completed, "lane-04-premr-security-review")
+    assert [action for action, _ in review] == [result_projection.REVIEW_RESULT_NEXT_ACTION]
+    assert result_projection.result_guidance(completed, "lane-04-sec-check") == [], (
+        "レビューでもexecでもない名前に案内を付けない"
+    )
 
 
 def test_wi_name_label_is_kept_for_model_evidence() -> None:
