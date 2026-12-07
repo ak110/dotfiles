@@ -7,7 +7,7 @@ import threading
 
 import pytest
 
-from agent_toolkit._common import codex_fast_mode, state_paths
+from agent_toolkit._common import codex_fast_mode
 
 # pylint: disable=protected-access
 
@@ -64,7 +64,6 @@ def test_confirmed_observations_cannot_be_reversed_by_transient_failures():
 @pytest.mark.parametrize("failure", ["error", "timeout"])
 @pytest.mark.parametrize("workspace", ["same", "other", None])
 async def test_confirmed_ineligible_plan_replaces_success(tmp_path, monkeypatch, plan_identity, failure, workspace):
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     monkeypatch.setattr(codex_fast_mode, "_RETRY_ATTEMPT_SECONDS", 0.005)
     now = datetime.datetime(2026, 11, 26, tzinfo=datetime.UTC)
     routing = {"workspaceRouting": {"chatgptAccountId": "same"}}
@@ -118,7 +117,6 @@ def test_out_of_order_saves_do_not_replace_newer_confirmed_observation():
 @pytest.mark.parametrize("older_last", [True, False])
 @pytest.mark.parametrize("failure", ["exception", "timeout"])
 async def test_confirmed_invalidation_cannot_be_undone_by_delayed_write(tmp_path, monkeypatch, newer, older_last, failure):
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     monkeypatch.setattr(codex_fast_mode, "_RETRY_ATTEMPT_SECONDS", 0.01)
     now = datetime.datetime(2026, 11, 26, tzinfo=datetime.UTC)
     latest = now + datetime.timedelta(seconds=1)

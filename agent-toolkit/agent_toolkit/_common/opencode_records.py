@@ -17,11 +17,12 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
+from agent_toolkit._common import storage_locations
 from agent_toolkit._common.session_family import _CollectedRecord, _Record, _UnresolvedRecord
 
 
 def database_path() -> Path:
-    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "opencode" / "opencode.db"
+    return storage_locations.user_directory("XDG_DATA_HOME", ".local/share", os.environ) / "opencode" / "opencode.db"
 
 
 def _object(value: str, source: str) -> dict[str, Any]:

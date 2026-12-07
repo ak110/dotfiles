@@ -38,7 +38,7 @@ async def test_explore_start_reaches_normal_commands(
     codex_home = tmp_path / "codex-home"
     codex_home.mkdir()
     monkeypatch.setenv("CODEX_HOME", str(codex_home))
-    monkeypatch.setattr(codex_rpc, "APP_SERVER_WORKING_DIRECTORY", str(tmp_path))
+    monkeypatch.setattr(codex_rpc, "app_server_working_directory", lambda: str(tmp_path))
     source = tmp_path / "資料 空白.txt"
     source.write_text("探索対象の日本語本文", encoding="utf-8")
     async with codex.AppServerManager() as backend:

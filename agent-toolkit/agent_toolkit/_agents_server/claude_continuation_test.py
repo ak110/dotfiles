@@ -39,7 +39,7 @@ from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server.plugin_root import SERVER_PLUGIN_ROOT
 from agent_toolkit._agents_server.service_resources import ResourceBroker
 from agent_toolkit._atk import config as _atk_config
-from agent_toolkit._common import session_registry, state_paths, task_documents
+from agent_toolkit._common import session_registry, task_documents
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing.agents_server_claude_support import _finished_failed_claude_session
 from agent_toolkit._testing.agents_server_support import (
@@ -508,7 +508,6 @@ async def test_send_message_reactivated_child_holds_claude_result_until_terminal
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, failed: bool
 ) -> None:
     """Claudeの親も追送で再開した子の終了まで結果を保留し、自動再開の最終結果を公開する。"""
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     monkeypatch.setattr(
         _atk_config, "parse_unresolved_model_candidates", lambda *_args, **_kwargs: [("claude", "model", "high")]
     )

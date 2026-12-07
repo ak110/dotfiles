@@ -13,16 +13,9 @@ import pathlib
 import pytest
 import session_review_evidence as evidence  # pylint: disable=import-error
 import session_review_prepare as prepare  # pylint: disable=import-error
-from agent_toolkit._common import state_paths
 from agent_toolkit._testing.session_evidence_support import read_jsonl
 
 _FIXED_NOW = datetime.datetime(2026, 10, 24, 12, 0, 0, tzinfo=datetime.UTC)
-
-
-@pytest.fixture(autouse=True)
-def _isolate_failure_ledger(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    """失敗署名の発生記録の保存先をテストごとの状態ディレクトリへ限定する。"""
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path / "state")
 
 
 def _line(ordinal: int, entry_type: str, payload: dict, second: int) -> bytes:

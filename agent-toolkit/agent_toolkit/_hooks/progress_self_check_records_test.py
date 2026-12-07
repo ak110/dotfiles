@@ -1,5 +1,6 @@
 """progress_self_check.py の通常記録・観測・受領照合のテスト。  pyfltr: allow-comment"""
 
+import json
 import uuid
 from types import SimpleNamespace
 
@@ -83,18 +84,30 @@ def test_progress_uses_prepared_registration_and_branch_settings_without_reloadi
     assert [tuple(row.readiness.ready) for row in progress.repositories] == [(name,), ()]
 
 
-def test_progress_receipt_uses_formal_plan_fields_not_quoted_or_comment_lines():
+def test_progress_receipt_uses_formal_plan_fields_not_quoted_or_comment_lines(tmp_path):
     from agent_toolkit._agents_server.wait_journal import assignment_wis  # pylint: disable=import-outside-toplevel
 
     first = "20261129-003252-001.md"
     second = "20261129-003433-001.md"
     third = "20261129-004455-001.md"
     unrelated = "20261129-004455-002.md"
-    body = (
-        f"計画検査完了  \r\n計画ファイル: /plan-1.md  \r\n統合区分: マージあり  \r\nAWI: {first}\r\n"
-        f"\r\n計画ファイル: /plan-2.md\r\n統合区分: マージなし\r\nAWI: `{second}`,`{third}`\r\n"
-        f"\r\n```text\r\n計画ファイル: /example.md\r\n統合区分: マージあり\r\nAWI: {unrelated}\r\n```"
+    report = tmp_path / "reports" / "lane-01-1-plan_ready.json"
+    report.parent.mkdir()
+    report.write_text(
+        json.dumps(
+            {
+                "lane_id": "lane-01",
+                "phase": "plan_ready",
+                "head": "0" * 40,
+                "summary": "計画を作った",
+                "merge": True,
+                "wis": [first, second, third],
+            }
+        ),
+        encoding="utf-8",
     )
+    body = f"計画検査完了  \r\n報告: {report}  \r\n\r\n```text\r\nAWI: {unrelated}\r\n```"
     assert assignment_wis(body) == {first, second, third}
+    assert not assignment_wis(f"計画検査完了\n報告: {tmp_path / 'missing.json'}")
     assert not assignment_wis(f"```\n受領WI: {first}\n```")
     assert not assignment_wis(f"結果: 引き継ぎ例\n担当なし: {first}")

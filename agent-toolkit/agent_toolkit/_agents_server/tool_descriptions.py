@@ -35,57 +35,31 @@ def shell_prompt(command: str, summary_policy: str) -> str:
     return f"次のコマンドを実行し、結果を報告せよ。\n\n実行するコマンド:\n{command}\n\n要約方針:\n{summary_policy}"
 
 
-SEND_MESSAGE_DESCRIPTION = """実行中turnへ追加指示を送り、終了済みの担当には継続または引き継ぎを案内する。
+SEND_MESSAGE_DESCRIPTION = """実行中の担当へ追加指示を送るか、終了済みの担当に同じsessionで次のturnを始めさせる。
 
-自由文はprompt、宣言された定型指示はinstructionと必要なextra_paramsで渡す。定型指示にはsupplementを添えられる。
-入力形式が不成立の場合は配送せず、next_actionに同じsessionへの再実行形と、確認できた役割宣言の候補を返す。
+本文は`prompt`、役割文書が宣言する定型指示は`instruction`と`extra_params`で渡す。委譲先が他から得られない情報だけを送る。
+完了した担当へ別の仕事を割り当てる時は`new_assignment=true`を指定する。
+待つのは配送の確定までで（`timeout`の省略時は270秒）、委譲先の応答の完了は待たない。結果は`atk agents wait`で受け取る。
 
-`timeout`の省略時は270秒を待機上限とする。待つのは継続要求の配送結果が確定するまでとする。委譲先の応答生成の完了は待たない。
-保持中の終了済み担当への追送が起動枠を待つ間に上限に達した場合は、未配送なので同じ指示を再送できる。
-MCP接続が維持されていれば、管理サービスの生存確認に応答がなくても、同じ追送の応答が期限内に戻ればその結果を返す。
-未確定なら同じ指示を再送せず、`atk agents show <session_id>`で宛先・所有・稼働状態を確かめる。
-読取権限のある受信側のセッション記録で、宛先、送信時刻、agents_serverの配送ブロック内の本文が一意に一致する場合だけ到着と判定する。
-Codexでは`input_text`の最初の `<atk-auto source="agents-server" kind="delivery">` から最後の `</atk-auto>` の内側を使う。
-定型指示の照合は`instruction`だけでなく`extra_params`や`supplement`も含める。
-組み立て方は`agent-toolkit:delegate/references/delegation-waiting.md`の「追送の配送が未確定の場合」を参照する。
-ブロック外の引用や部分一致、区別できない同文の複数送信、記録の未発見は不明のままとする。
-Claude・Codexの実行中turnには指示を加える。
-Antigravityでは実行中turnを型付きで中断し、直前の結果を保持して同じsessionの新しいturnを開始する。
-OpenCodeでは実行中turnへ配送しない。`atk agents wait`で終了を観測して同じsessionへ`send_message`を再送する。
-同じ仕事の継続では、結果回収を前提にせず同じsessionのreplyを開始する。完了した担当へ別の仕事を割り当てる場合は`new_assignment=true`を指定する。
-子session・背景taskの完了待ちの保留中には待機対象を引き継いで新しいturnを開始し、古い待機表明を結果として返さない。
-保持期限を過ぎた場合と、sessionを所有する実行主体が終了している場合も、保持済みの最小状態から会話を暗黙に再開する。
-応答は`delivery`・担当名`label`と、識別できる場合は`root_session_id`を含む。
-`label`は起動時に確定した値であり、送信前に意図した担当へ配送したかを確かめる比較に使う。
-担当名を記録していない旧形式の登録簿から再開した場合は空文字列を返す。
-終了済みsessionの未回収の終了時の結果を消費して新しいturnを開始した場合は、
-その結果を`previous_result`（`status`・`agent_message`と、ある場合は`error`）で返す。
-消費した結果は`atk agents wait`で受領できないため、委譲元は同じ応答から受け取る。
-回収済みの結果は含めない。別の回収や保存と競合した場合も追送の配送状態だけを返し、未回収の結果は`atk agents wait`に残す。
-`delivery`の値は次のとおりである。
-`steered`は実行中turnの配送キューへ指示を投入したことだけを示し、委譲先が読んだことは示さない。
-委譲先が単一の長時間コマンドを実行している間はturnの区切りに達しないため、指示はキューに残る。
-`show`が返す活動の変化は稼働の観測であり、追送の到着や既読を示さない。
-`reply_started`は終了済みまたは完了待ちで保留中のsessionで新しいturnを開始したことを示す。
-`reply_handoff_required`は前任に未配送で、新規割当や優先候補への復帰のために`handoff_from`で後任を起動する必要があることを示す。
-指示を保持し、後任の起動結果と実候補を確かめてから継続可能な後任へ一度だけ送る。
-`reply_failed`は新しいturnを開始できなかったこと、`reply_ambiguous`は開始の成否を確定できなかったことを示し、
-いずれも`atk agents wait`で状態を確認してから次の操作を選ぶ。
-`reply_duplicate`は同じ`delivery_id`の指示を受理済みのため配送しなかったことを示す。
-受理を確定できなかった`delivery_id`の再送は配送せず`reply_ambiguous`を返し、記録が変わらない限り同じ応答が続く。
-既知の`delivery_id`には続行の可否や後任の要否より先に記録で答え、`reply_handoff_required`を返さない。
-実行中の担当への訂正は保持したengine・model・effortで継続する。
-終了した役割のモデルが現在の工程の候補外でも、同じWIの同じ役割へのユーザー指定に一致すれば配送する。
-どちらにも一致しなければ配送せず、`handoff_from`による引き継ぎを案内する。
-相対effort操作を受理した会話は、その変更を次turnから使う。
-採用済みのengineが実際に利用不能で継続できない場合は、backendが返す理由に従って回復手段を選ぶ。
-保持済みsessionを失って継続できない場合は`unknown session: <session_id>`を返す。
+応答の`delivery`:
+- `steered`: 実行中turnの配送キューへ入れた。既読は示さず、単一の長いコマンドの実行中はturnの区切りまで届かない。
+- `reply_started`: 新しいturnを開始した。
+- `reply_handoff_required`・`reply_failed`・`reply_ambiguous`・`reply_duplicate`: 応答の`next_action`に従う。
+応答の`label`で意図した担当へ届いたかを確かめる。
+未回収の結果を消費して新しいturnを始めた時は、その結果を`previous_result`（`status`・`agent_message`と、ある場合は`error`）で返す。
+この結果は`atk agents wait`で再取得できない。
+`previous_result_body="path"`では、1,000文字を超える本文を`atk agents wait`と同じ保存先へ書き、
+`agent_message`の代わりに`agent_message_path`を返す。
+配送が未確定（`reply_ambiguous`や応答の喪失）なら再送せず、
+`agent-toolkit:delegate/SKILL.md`「追送の配送が未確定の場合」で確かめる。
+Antigravityでは実行中turnを中断して新しいturnを始める。
+OpenCodeでは実行中turnへ配送しないため、`atk agents wait`で終了を観測してから送る。
 """
 
 
 SEND_MESSAGE_PROMPT_DESCRIPTION = parameter_description(
     "委譲先へ渡す追加指示または次のturnの依頼本文。実行中turnへは訂正として、終了済みsessionへは新しい依頼として届く。"
-    "instructionと排他的に指定する。"
+    "instructionと排他的に指定する。委譲先が他から得られない情報だけを書き、役割文書や既に渡した資料の手順は再掲しない。"
 )
 
 SEND_MESSAGE_TIMEOUT_DESCRIPTION = parameter_description(
@@ -97,6 +71,13 @@ SEND_MESSAGE_INSTRUCTION_DESCRIPTION = parameter_description(
     "役割文書が宣言する定型継続指示。extra_paramsと組み合わせ、promptと排他的に指定する。任意の説明はsupplementに置く。"
     "指示名は委譲元向け文書の入力契約か`delegation-prompt`の`kind=inputs`で確認する。"
 )
+
+SEND_MESSAGE_PREVIOUS_RESULT_BODY_DESCRIPTION = parameter_description(
+    "消費した`previous_result`の本文の返し方。既定のinlineは`agent_message`に全文を返す。"
+    "pathは1,000文字を超える本文を保存し、`agent_message_path`を返す（保存できなければ全文を返す）。"
+    "エージェントが本文を読む時はpathを指定し、`agent_message_path`が返ったら結果を受領する前にそのファイルを全文読む。"
+)
+
 
 SEND_MESSAGE_DELIVERY_ID_DESCRIPTION = parameter_description(
     "再送しても一度だけ届けるための呼出元の配送ID。配送の前に予約として記録し、受理で確定する。"
@@ -131,7 +112,7 @@ CWD_DESCRIPTION = parameter_description(
 
 WRITE_USE_POLICY = (
     "`write`は対象の日本語文面の書き直しに使い、対象外はユーザー指定時だけ使う。"
-    "対象は agent-toolkit:delegate/references/model-settings.md「工程別モデル設定」の手順3。"
+    "対象は agent-toolkit:delegate/SKILL.md「工程別モデル設定」の手順3。"
 )
 
 
@@ -153,31 +134,17 @@ HANDOFF_FROM_DESCRIPTION = parameter_description(
 
 
 MODE_DESCRIPTION = parameter_description(
-    "通常起動の入力と起動条件を選ぶ。modeを省き、役割文書なしでpromptとwhole_contract_pathを渡すと`delegate`、"
-    "それ以外は`task`。handoff_from指定時は省略する。"
-    "`task`は`<役割名>.subagent.md`の定型作業、`delegate`は自由本文の委譲、`explore`は読み取り専用の調査とレビュー、"
-    "`write`は確定済みの文章起草と小規模な定型書込、`shell`はコマンドの実行と結果の要約。"
-    "modeごとの必須・禁止の入力は各引数の説明に従い、欠落と混在は委譲先を起動せずに拒否する。\n"
-    "task: 手順、権限、検証方法、返却形式は`<役割名>.subagent.md`が定め、サーバーが起動設定・必須入力・宣言外入力を検査する。"
-    "task・delegate・explore・writeでは、正常な返却の標識、待機表明、または有効な続行不能の2行を検査する。"
-    "形式違反は同じsessionへ1回だけ自動継続し、再違反や継続の配送失敗では元の返却本文と"
-    "error.resultContract・error.nextActionを公開する。taskとexploreは有効な続行不能も同じ枠で一度再確認する。"
-    "shellは終了コードと出力を返すため、この構造検査の対象外。\n"
-    "delegate: 委譲先向けの共通の手順を配送する通常起動。\n"
-    "explore・write・shell: 軽量起動。委譲先へ届くのは依頼本文（shellではコマンドと要約方針）と、"
-    "委譲先であることの通知、委譲先の硬い制約、modeの役割、返却の決まりだけで、委譲先向けの共通の手順は届かない。"
-    "ClaudeとCodexの委譲先は作業ディレクトリのプロジェクト規範（`AGENTS.md`など）も読み込まず、"
-    "スキルを使える保証も無い（Claude Codeの委譲先ではスキルを起動できない）。\n"
-    "explore: 単一対象の結論と根拠を返す読取調査。複数の独立した対象の網羅や長い記録の分類は`delegate`へ渡す。"
-    "依頼には対象・完了の条件・根拠を示す。長い出力は対象や範囲を分けて取り直し、未確認を完了として返さない。"
-    "対象成果物・委譲入力・ユーザーデータを作成・変更・削除せず、成果ファイルも出力しない。"
-    "読取ツールが管理するキャッシュ・状態・保存出力はこの対象外。"
-    "読取手段（Gitの読取照会、rg・find、ファイル読取、読取MCP）で調べ、環境作成・権限拡大・再委譲はしない。"
-    "許可された代替手段を試しても外部の前提が足りない単位だけ、その手段・結果・再開条件を返す。"
-    "委譲元のコンテキストへは結果の要約だけが入る。\n"
-    "write: 委譲先はファイルの読取・検索・作成・編集だけを行う。\n"
-    "shell: 読み取り専用の制約は課さないため、対象を変更するコマンドも実行する。"
-    "委譲元のコンテキストへは終了状態と要約だけが入る。"
+    "起動の種類。handoff_from指定時は省略する。省略時は、役割文書なしでpromptとwhole_contract_pathを渡すと`delegate`、"
+    "それ以外は`task`。\n"
+    "- task: `<役割名>.subagent.md`の定型作業。手順・権限・返却形式は役割文書が定める。\n"
+    "- delegate: 自由本文の委譲。委譲先向けの共通の手順が届く。\n"
+    "- explore: 単一対象の読み取り専用の調査・レビュー。依頼には対象と完了の条件を示す。ファイルを変更しない。"
+    "複数の独立した対象の網羅は`delegate`へ渡す。\n"
+    "- write: 確定済みの文章起草と小規模な定型書込。ファイルの読取・検索・作成・編集だけを行う。\n"
+    "- shell: コマンドを実行して結果を要約する。対象を変更するコマンドも実行する。\n"
+    "explore・write・shellは軽量起動で、委譲先へは依頼本文と最小限の決まりだけが届き、"
+    "共通の手順・プロジェクト規範（`AGENTS.md`など）・スキルは届かない。作業に要る前提は依頼本文に書く。\n"
+    "modeごとの必須・禁止の入力は各引数の説明に従い、欠落と混在は起動せずに拒否する。"
 )
 
 
@@ -206,6 +173,7 @@ PROMPT_DESCRIPTION = parameter_description(
     "本文に記録先の行がある場合はその絶対パスを使い、同じパスをhandoff_record_pathで返す。"
     "explore・writeの委譲先へは、この本文のほかに委譲先であることの通知、委譲先の硬い制約、modeの役割、返却の決まりだけが届く。"
     "`<役割名>.subagent.md`を持つ定型作業はtaskで起動する。"
+    "本文には委譲先が他から得られない情報だけを書き、役割文書・規範・参照先の資料が定める手順は再掲しない。"
 )
 
 
@@ -329,25 +297,24 @@ START_DESCRIPTION = "\n".join(
         "新規起動は、Agentツールと同様に自由文を`prompt`へ渡す。役割を選ぶ場合は"
         "`subagent_type`ではなく`subagent_md_path`に役割名か役割文書のパスを渡す。",
         "通常の自由文委譲は`delegate`、役割文書による定型作業は`task`。"
-        "軽量起動は`explore`（調査）、`write`（起草）、`shell`（コマンド）。入力と制約は`mode`を参照。",
+        "軽量起動は`explore`（調査）、`write`（起草）、`shell`（コマンド）。入力と制約は`mode`を参照。"
+        "どのmodeでも、委譲先が他から得られない情報だけを渡し、役割文書や渡した資料の手順は再掲しない。",
         "入力が不足・混在していれば起動せず、修正方法を返す。",
         "返った`session_id`の終了と結果本文は`atk agents wait`で受け取る。waitはsession_idを引数に取らない。",
         "",
         "例（`cwd`は全modeで必須）:",
         f"- 通常task: {START_NORMAL_TASK_EXAMPLE}",
-        f"- 軽量task: {START_LIGHTWEIGHT_TASK_EXAMPLE}。役割内部の起動設定の判別は不要。",
+        f"- 軽量task: {START_LIGHTWEIGHT_TASK_EXAMPLE}",
         '- delegate: `{"cwd": "/repo", "mode": "delegate", "prompt": "<依頼本文>", "model_type": "chores", '
         '"whole_contract_path": "/abs/work-contract.md"}`',
         '- explore: `{"cwd": "/repo", "mode": "explore", "prompt": "<質問と範囲>"}`',
-        f"- write: {START_MODE_EXAMPLES['write']}。冒頭の使用条件に従う。",
+        f"- write: {START_MODE_EXAMPLES['write']}",
         '- shell: `{"cwd": "/repo", "mode": "shell", "command": "make test", '
         '"summary_policy": "終了コードと失敗したテスト名"}`',
         "",
-        "応答は`session_id`・`status`・担当名の`label`と、保持時の`root_session_id`。"
-        "起動不能候補を除外して次を試す。切替時だけ除外候補と根拠、採用した`engine`・`model`・`effort`を加える。"
-        "この自動切替は起動時だけに行う。起動後の可用性失敗は終了時の結果のnext_actionに従いhandoff_from付きで起動する。"
-        "全候補が可用性の失敗かagyのturn失敗で終了すれば最後の終了応答を返す。"
-        "最後のagy候補のbackend開始例外は除外理由付きの例外で返す。起動条件の詳細は`show`で取得する。"
-        "開始後の登録・保存が失敗した場合は`persistence_warnings`と、同じ`session_id`で続ける`next_action`を加える。",
+        "応答は`session_id`・`status`・担当名の`label`。"
+        "起動できない候補は除外して次を試し、切り替えた時は除外理由と採用した`engine`・`model`・`effort`を加える。"
+        "入力の誤りは起動せずに拒否し、受理する入力と呼び出し方を返す。"
+        "起動後の失敗と警告は応答や終了時の結果の`next_action`に従う。",
     )
 )

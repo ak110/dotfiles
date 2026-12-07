@@ -10,7 +10,7 @@ import tempfile
 import uuid
 from collections.abc import Callable, Iterable
 
-from agent_toolkit._common import host_homes
+from agent_toolkit._common import host_homes, storage_locations
 from agent_toolkit._common import session_layout as shared_layout
 
 RECORD_SUFFIX = ".jsonl"
@@ -138,7 +138,9 @@ def find_claude_records(session_id: str, *, claude_home: pathlib.Path | None = N
 
 def _find_agy_or_opencode_record(session_id: str, state_root: pathlib.Path | None) -> SessionRecord | None:
     """AntigravityとOpenCodeの記録を`find_session_record`と同じ順で探す。識別子の検査は呼出側が済ませている。"""
-    logs = pathlib.Path.home() / ".gemini" / "antigravity-cli" / "brain" / session_id / ".system_generated" / "logs"
+    logs = (
+        storage_locations.process_home() / ".gemini" / "antigravity-cli" / "brain" / session_id / ".system_generated" / "logs"
+    )
     for name in ("transcript_full.jsonl", "transcript.jsonl"):
         if (logs / name).is_file():
             return SessionRecord("agy", (logs / name,))

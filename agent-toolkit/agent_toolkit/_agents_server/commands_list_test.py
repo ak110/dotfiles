@@ -9,6 +9,7 @@ import datetime
 import json
 import os
 import pathlib
+import re
 from typing import Any
 
 import pytest
@@ -42,6 +43,8 @@ def test_agents_list_returns_diagnostic_fields_without_prompt(
         "started_at": "2026-09-13T00:00:00+00:00",
         "result_available": False,
         "seconds_since_activity": session["seconds_since_activity"],
+        # 固定データは60秒以上前に更新されたため、表示用の無活動を伴う。  # pyfltr: allow-comment
+        "display_status": f"idle({session['seconds_since_activity']}s)",
     }
 
 
@@ -62,7 +65,7 @@ def test_agents_list_shows_tree_outside_agent_environment(
     assert "└─ session-1" in output
     assert "調査レーン" in output
     assert "調査せよ" not in output
-    assert "running" in output
+    assert re.search(r" · idle\(\d+s\)$", output.splitlines()[-1].rstrip())
 
 
 @pytest.mark.parametrize("watch", [False, True])

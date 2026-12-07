@@ -23,6 +23,8 @@ from pytools._internal import (
 from pytools._internal._test_helpers import FakeEnvironmentRegistry, npm_windows_shims, patch_windows_processes, windows_process
 from pytools.prune_codex_packages_test import _release
 
+pytestmark = pytest.mark.usefixtures("own_process_tree")
+
 _Call = tuple[list[str], dict[str, object]]
 _FIND_WINDOWS_CLI_PROCESSES = setup_cli_common.find_windows_cli_processes
 _INSTALLED_LISTING = '[{"version": "0.1.0", "installed": true, "active": true}]'

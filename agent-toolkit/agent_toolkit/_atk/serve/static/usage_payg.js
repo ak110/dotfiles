@@ -20,7 +20,6 @@ const save = document.getElementById("usage-payg-save");
 const cancel = document.getElementById("usage-payg-cancel");
 const budgetStatus = document.getElementById("usage-payg-budget-status");
 const week = document.getElementById("usage-payg-week");
-const remoteHosts = document.getElementById("usage-payg-remote-hosts");
 const remoteHostStatus = document.getElementById("usage-payg-remote-host-status");
 const remoteEntries = new Map();
 let activeHostListReceived = false;
@@ -184,28 +183,36 @@ function remoteAccount(host, engine) {
   return remoteEntries.get(host)?.accounts?.[engine] || "";
 }
 
+// pyfltr: allow-comment 端末の状態文は、その端末の値が並ぶ製品の枠の中に出す。端末全体の状態は両方の製品の枠に、取得できない製品が分かる文はその製品の枠にだけ出す。
 function makeRemoteEntry(host) {
-  const status = document.createElement("p");
-  status.className = "secondary-text";
-  status.setAttribute("role", "status");
-  status.dataset.paygHost = host;
-  return {host, status, values: {}, accounts: {}, pending: false, generation: 0, failed: new Set(), legacy: false, error: ""};
+  const statuses = {};
+  for (const engine of Object.keys(engines)) {
+    const status = document.createElement("p");
+    status.className = "secondary-text payg-remote-status";
+    status.setAttribute("role", "status");
+    status.dataset.paygHost = host;
+    view.querySelector(`[data-payg-engine="${engine}"] .payg-remote-statuses`).append(status);
+    statuses[engine] = status;
+  }
+  return {host, statuses, values: {}, accounts: {}, pending: false, generation: 0, failed: new Set(), legacy: false, error: ""};
 }
 
 function renderRemoteStatus(entry, now = Date.now()) {
-  const failures = Object.keys(engines).filter(engine => entry.failed.has(engine)).map(engine => engines[engine]);
   const current = Object.values(entry.values).some(value => value.end > now);
-  if (entry.pending) {
-    // pyfltr: allow-comment 値の無い端末は製品の区画に「取得中」の行を出す。古い週の値だけの端末は行を出さないため、状態の文で示す。
-    entry.status.textContent = !current && Object.keys(entry.values).length ? `${entry.host}の従量課金を取得中` : "";
-  } else {
-    const action = entry.legacy ? "SSH先のatkを更新してください。" : "再取得を試してください。";
-    const reason = entry.error ? `${entry.error} ` : "";
-    if (failures.length) {
-      entry.status.textContent = `${entry.host}の従量課金の額を取得できません（${failures.join("・")}）。${reason}${action}`;
-    } else {
-      entry.status.textContent = current ? "" : `${entry.host}の今週の値がありません。`;
+  const failed = Object.keys(engines).some(engine => entry.failed.has(engine));
+  const action = entry.legacy ? "SSH先のatkを更新してください。" : "再取得を試してください。";
+  const reason = entry.error ? `${entry.error} ` : "";
+  for (const [engine, status] of Object.entries(entry.statuses)) {
+    let text = "";
+    if (entry.pending) {
+      // pyfltr: allow-comment 値の無い端末は製品の区画に「取得中」の行を出す。古い週の値だけの端末は行を出さないため、状態の文で示す。
+      text = !current && Object.keys(entry.values).length ? `${entry.host}の従量課金を取得中` : "";
+    } else if (entry.failed.has(engine)) {
+      text = `${entry.host}の従量課金の額を取得できません。${reason}${action}`;
+    } else if (!failed && !current) {
+      text = `${entry.host}の今週の値がありません。`;
     }
+    status.textContent = text;
   }
 }
 
@@ -258,7 +265,7 @@ export function updateRemotePaygHosts(hosts, {refresh = false} = {}) {
   for (const [host, entry] of remoteEntries) {
     if (!names.includes(host)) {
       entry.generation++;
-      entry.status.remove();
+      for (const status of Object.values(entry.statuses)) status.remove();
       remoteEntries.delete(host);
     }
   }
@@ -266,7 +273,6 @@ export function updateRemotePaygHosts(hosts, {refresh = false} = {}) {
     if (!remoteEntries.has(host)) {
       const entry = makeRemoteEntry(host);
       remoteEntries.set(host, entry);
-      remoteHosts.append(entry.status);
     }
   }
   renderPayg();

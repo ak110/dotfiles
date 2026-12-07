@@ -18,7 +18,7 @@ from update_dotfiles_test_helpers import (  # noqa: E402  # pylint: disable=wron
     _fake_run,
     _run_git_pull_in_pty,
 )
-from update_dotfiles_test_helpers import _isolate_sync_report as _isolate_sync_report  # noqa: E402  # pylint: disable=wrong-import-position
+from update_dotfiles_test_helpers import _isolate_update_reports as _isolate_update_reports  # noqa: E402  # pylint: disable=wrong-import-position
 from update_dotfiles_test_helpers import _logs_environment as _logs_environment  # noqa: E402  # pylint: disable=wrong-import-position
 from update_dotfiles_test_helpers import _no_codex_processes as _no_codex_processes  # noqa: E402  # pylint: disable=wrong-import-position
 from update_dotfiles_test_helpers import _own_git_process_scan as _own_git_process_scan  # noqa: E402  # pylint: disable=wrong-import-position
@@ -89,7 +89,7 @@ class TestLockExclusion:
     """
 
     def test_lock_timeout_returns_1_without_running_chezmoi(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
         calls: list[list[str]] = []
         monkeypatch.setattr(subprocess, "run", _fake_run({}, calls))
@@ -118,3 +118,5 @@ class TestLockExclusion:
                 release_path.write_text("release", encoding="utf-8")
                 holder.wait(timeout=5)
         assert not calls
+        err = capsys.readouterr().err
+        assert err.index("他のupdate-dotfilesの完了を待っています") < err.index("ロック取得に失敗しました")

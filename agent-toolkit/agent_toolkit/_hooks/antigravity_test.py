@@ -82,7 +82,8 @@ def test_pretooluse_denial_without_reason_reports_next_action(
     result = _run(_payload(tmp_path), "PreToolUse", capsys)
     assert result["decision"] == "deny"
     assert "理由を返さず" in result["reason"]
-    assert "委譲元" in result["reason"] and "ユーザー" in result["reason"] and "報告してください" in result["reason"]
+    assert "agent-basics:bugfix" in result["reason"] and "自ら是正" in result["reason"]
+    assert "報告してください" not in result["reason"]
 
 
 @pytest.mark.parametrize(

@@ -8,6 +8,7 @@ from pathlib import Path
 import httpx
 import psutil
 import pytest
+from agent_toolkit._testing import isolation
 
 from pytools._internal import setup_cli_common
 from pytools._internal._test_helpers import patch_windows_processes, windows_process
@@ -275,7 +276,7 @@ def _inject_previous_generation(monkeypatch: pytest.MonkeyPatch, pid: int, *, na
     monkeypatch.setattr(stale, "_name", name)
     monkeypatch.setattr(stale, "_exe", exe)
     monkeypatch.setitem(vars(psutil)["_pmap"], pid, stale)
-    real_process_iter = psutil.process_iter
+    real_process_iter = isolation.unrestricted_process_iter
 
     def own_process(*args: typing.Any, **kwargs: typing.Any) -> list[psutil.Process]:
         return [item for item in real_process_iter(*args, **kwargs) if item.pid == pid]

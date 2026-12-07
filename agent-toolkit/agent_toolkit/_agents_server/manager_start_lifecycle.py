@@ -308,7 +308,7 @@ class ManagerStartLifecycle(manager_mode_start.ManagerModeStart):  # pylint: dis
             inherited_type = role_type
         successor_type = model_type if model_type is not None else inherited_type
         if document is None:
-            launch_requests.validate_model_type_for_mode(predecessor.launch_kind, successor_type)
+            launch_requests.validate_model_type_for_mode(predecessor.launch_kind, successor_type, label=predecessor.label)
         override = model_override
         if model_type is None:
             override = "user_instruction" if _model_override.user_instruction_was_recorded(predecessor) else None

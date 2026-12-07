@@ -1,25 +1,6 @@
-# 足回りファイルの編集と追従作業
+# 足回りの追従元と設定
 
-足回りを編集する担当は、推奨ガイドと共有ファイルを使い、姉妹プロジェクトで同じ構成を使えるようにする。
-追従する時は追従元の現行の内容を確かめ、追従元そのものの改善とは作業を分ける。
-
-## 追従作業の着手前の確認
-
-推奨ガイド（`~/pyfltr/docs/guide/recommended.md`、`~/pyfltr/docs/guide/recommended-nonpython.md`）か姉妹プロジェクトの共有ファイルへ追従する作業では、着手前に次を行う。
-
-1. 推奨ガイドが新設した設定へ追随する時は、追随先が実際に取得する配布物の公開済みのバージョンにその設定が含まれることを、公開済みのバージョンを明示した実行で確かめる。
-2. 追従を目的とする計画には、追従元の現行の内容への追従に限って追従元の設計の改善は対象外とすることと、追従元の改善が必要と分かったら追従元のリポジトリ宛てのAWIとして登録することを書く。
-
-## 足回りファイルの推奨設定維持
-
-各プロジェクトの`pyproject.toml`、`.textlintrc.yaml`、`.markdownlint-cli2.yaml`、`.pre-commit-config.yaml`、`.github/workflows/`配下を推奨ガイドにそろえる。
-
-1. lint違反への対応と推奨設定の緩和は、`agent-basics:coding-standards/references/implementation-time.md`「lintと機械チェック」で決める。
-   設定の緩和は以後の違反も検出できなくなるため、根本原因を直すか、必要な行だけを除外するのを基本とする。
-   ルールが方針と合わず誤検出を繰り返す場合は、原因の修正・行単位の無視・設定変更を品質と維持費で比べる。
-2. 推奨から外れる設定を入れる時は、その箇所に理由のコメントを書く。
-3. 変更を確定したら、姉妹プロジェクトと推奨ガイドへの波及を`references/project-synchronization.md`の手順で判定する。
-
-## 返す報告に含める項目
-
-確かめた公開済みのバージョン、推奨から外した設定とその理由、波及の判定へ渡した変更を返す。
+| 対象 | 所在 |
+| --- | --- |
+| 推奨ガイド | `~/pyfltr/docs/guide/recommended.md`、 `~/pyfltr/docs/guide/recommended-nonpython.md` |
+| 追従先の足回り | `pyproject.toml`、 `.textlintrc.yaml`、 `.markdownlint-cli2.yaml`、 `.pre-commit-config.yaml`、 `.github/workflows/` |

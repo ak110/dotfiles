@@ -11,7 +11,7 @@ import pytest
 from agent_toolkit._atk import managed_temp
 from agent_toolkit._atk.managed_temp import paths, permissions, sweep
 
-pytestmark = pytest.mark.windows
+pytestmark = [pytest.mark.windows, pytest.mark.usefixtures("own_process_tree")]
 
 
 @pytest.fixture(name="descriptor_walk", params=[True, False], ids=["fd", "path"])

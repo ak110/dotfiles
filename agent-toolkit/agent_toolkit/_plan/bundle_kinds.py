@@ -46,6 +46,9 @@ PLAN_REVIEW = BundleKind(
 EXEC_REVIEW = BundleKind(
     "exec-review", ".exec-review.tsv", Role.ATTACHMENT, current=True, display_name="実行レビュー指摘管理表", review_table=True
 )
+SIMILAR_REVIEW = BundleKind(
+    "similar-review", ".similar-review.md", Role.ATTACHMENT, current=True, display_name="類似見直しの記録"
+)
 PRIOR_HANDOFFS = BundleKind("prior-handoffs", ".prior-handoffs.json", Role.ATTACHMENT, current=True)
 PRIOR_HANDOFF_REVIEW = BundleKind("prior-handoff-review", ".prior-handoff-review.json", Role.ATTACHMENT, current=True)
 OWNER_RECORD = BundleKind("owner", ".owner.json", Role.ATTACHMENT, current=True, stored=False)
@@ -61,6 +64,7 @@ ALL_KINDS: tuple[BundleKind, ...] = (
     BUGS,
     PLAN_REVIEW,
     EXEC_REVIEW,
+    SIMILAR_REVIEW,
     PRIOR_HANDOFFS,
     PRIOR_HANDOFF_REVIEW,
     OWNER_RECORD,
@@ -109,6 +113,12 @@ def main_name_of(name: str) -> str | None:
     if kind is None or kind.role is Role.STANDALONE:
         return None
     return MAIN.name_for(name.removesuffix(kind.suffix))
+
+
+def sibling_name(name: str, kind: BundleKind) -> str:
+    own = kind_of_name(name)
+    stem = name.removesuffix(own.suffix) if own is not None else name.rsplit(".", 1)[0]
+    return kind.name_for(stem)
 
 
 def is_viewable_name(name: str, *, current_only: bool = False) -> bool:

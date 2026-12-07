@@ -23,6 +23,8 @@ from agent_toolkit._testing.lane_integration_support import (
 )
 from agent_toolkit._testing.lane_support import _create, _create_args, _invoke
 
+pytestmark = pytest.mark.usefixtures("own_process_tree")
+
 
 @pytest.mark.usefixtures("leaf_git_commands")
 @pytest.mark.cpu_limit(

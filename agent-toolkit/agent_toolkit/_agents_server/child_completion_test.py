@@ -14,7 +14,7 @@ from claude_agent_sdk import SystemMessage as SdkSystemMessage
 
 from agent_toolkit._agents_server import claude, manager, wait_output_tracking
 from agent_toolkit._atk import config
-from agent_toolkit._common import session_registry, state_paths
+from agent_toolkit._common import session_registry
 from agent_toolkit._testing.agents_server_support import (
     AssistantMessage,
     QueueClaudeClient,
@@ -28,7 +28,6 @@ from agent_toolkit._testing.agents_server_support import (
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("agents_server_isolation")
 async def test_consumed_resume_waits_for_uncollected_child_result(tmp_path, monkeypatch, duplicate):
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     monkeypatch.setattr(config, "parse_unresolved_model_candidates", lambda *_args, **_kwargs: [("claude", "model", "high")])
     client = QueueClaudeClient(
         [

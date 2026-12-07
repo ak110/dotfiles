@@ -28,7 +28,7 @@ Modは実行中のOSアカウントの権限で動くため、信頼できるも
 作業の途中で伝える報告は会話内modが表示し、最後の回答はClaude Codeの通常のテキストとして表示される。
 作業が完了したことは、報告の末尾の「以上で、このセッションの作業は全て終わった」で見分けられる。
 
-会話内の表示を担う `send_to_user` の本文検査が誤検出した時の扱いは[本文送信と再送](../../agent-toolkit/skills/confirm-with-user/references/delivery.md#claude-codeの本文送信と再送)を参照。
+会話内の表示を担う `send_to_user` の本文検査が誤検出した時の扱いは[本文送信と再送](../../agent-toolkit/skills/confirm-with-user/SKILL.md#claude-codeの本文送信と再送)を参照。
 
 ### 手動で起動する主なスキル
 

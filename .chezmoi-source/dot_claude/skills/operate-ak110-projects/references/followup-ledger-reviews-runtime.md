@@ -13,7 +13,7 @@
 - 適用方法:
   - 同じ資源を操作する経路を列挙し、IDの昇順など入力に依存しない順でロックを取る
   - 待たない取得だけで循環待ちが起きない経路は理由を残して除く
-- 参照先: `github.com/ak110/dotfiles`の`agent-basics/skills/design-standards/references/design-data-interfaces.md`「DBトランザクション設計」
+- 参照先: `github.com/ak110/dotfiles`の`agent-basics/skills/design-standards/SKILL.md`「DBトランザクション設計」
 - 適用済みの見分け方: 同じ資源の取得を待つ全経路が、入力の並びによらず共通の順序でロックを取る。
   除いた経路には待たず循環待ちにならない根拠がある
 
@@ -41,7 +41,7 @@
 - 適用方法:
   - 公開証明書の発行や公開DNSの設定より前に、必要な認証を設定し、既定の資格情報を変更し、管理画面を保護して、更新を適用する
   - SNIが一致しない接続を既定の仮想ホストで拒否する設定は補助策として採否を決める
-- 参照先: `github.com/ak110/dotfiles`の`agent-basics/skills/design-standards/references/design-runtime.md`「公開前の保護」
+- 参照先: `github.com/ak110/dotfiles`の`agent-basics/skills/design-standards/SKILL.md`「公開前の保護」
 - 適用済みの見分け方: 認証、既定の資格情報の変更、管理画面の保護、更新の4点を、公開証明書の発行や公開DNSの設定より前に済ませた記録がある。
   現行の本番構成でも4点を満たす
 
@@ -66,7 +66,7 @@
 - 適用方法:
   - 製品の時刻依存の処理に基準時刻か時計を渡せるようにして試験で固定する
   - 実時計を使う既定値を確かめる試験では、日付なら実行前後の日付のいずれかに一致すること、連続する日時なら実行前後の時刻の範囲に入ることを確かめる
-- 参照先: `github.com/ak110/dotfiles`の`agent-basics/skills/coding-standards/references/implementation-time.md`「日時処理」
+- 参照先: `github.com/ak110/dotfiles`の`agent-basics/skills/coding-standards/SKILL.md`「日時処理」
 - 適用済みの見分け方: 基準時刻を固定しているか、既定値を値の種類に応じて照合するため、実行中に日付や時刻が変わっても正しい結果を誤って拒まない
 
 ## 画面の文字を下限以上の大きさにする
@@ -82,7 +82,7 @@
   - Webの部品では、文字の計算値が役割に応じた段または下限を満たすようにする。
     ネイティブGUIでは、既存のデザインシステム、ユーザーの指定、OS・ツールキットの既定値を参照し、用途がある等幅指定などを一律に変えない
 - 参照先:
-  - `github.com/ak110/dotfiles`の`agent-basics/skills/ui-ux-standards/references/ui-ux.md`
+  - `github.com/ak110/dotfiles`の`agent-basics/skills/ui-ux-standards/SKILL.md`
   - 同じリポジトリの`agent-toolkit/agent_toolkit/_atk/serve/static/app.css`の文字サイズのトークン
 - 適用済みの見分け方: 描画したWebの部品は役割に応じた段または下限を満たす。
   ネイティブGUIは対象OSで文字と表示倍率の設定を尊重し、倍率を変えても文字を読めて操作できる
@@ -98,7 +98,7 @@
   - 画面ごとに更新の方式（変更通知、定期取得）を確かめ、手動の再読込でしか更新されない画面に通知か定期取得を加える
   - 編集中の入力を更新で消さない。
     一時的な取得失敗は同じ対象の直前の成功値と入力を保ち、回復中の表示は参照先の「自動更新」に従う
-- 参照先: `github.com/ak110/dotfiles`の`agent-basics/skills/ui-ux-standards/references/ui-ux.md`と`docs/development/design-serve-shell.md`
+- 参照先: `github.com/ak110/dotfiles`の`agent-basics/skills/ui-ux-standards/SKILL.md`と`docs/development/design-serve-shell.md`
 - 適用済みの見分け方: 画面の外でデータを変えると、操作なしで表示が更新され、編集中の入力が残る。
   同じ対象の一時的な取得失敗では直前の成功値と入力が残る。
   回復中と回復不能が確定した後の表示・再取得の操作も、参照先の「自動更新」に従う

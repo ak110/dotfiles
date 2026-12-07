@@ -31,6 +31,29 @@ def test_second_round_counts_only_completed_or_rejected_tables() -> None:
     assert exec_period([])["pass_rate"] == "判定不能"
 
 
+def test_second_round_excludes_withdrawn_added_requirements_and_tables_without_initial_findings() -> None:
+    decision = "採否: 不採用\n判定対象: 通常利用での実害"
+    withdrawn = _row(
+        2, fmt.issue_with_decision("区分: 修正に起因\n誤認", decision), ignored="根拠の所在: 誤認\n判断主体: レビュー担当"
+    )
+    kept = _row(2, fmt.issue_with_decision("区分: 修正に起因\n見送り", decision), ignored="根拠の所在: 費用\n判断主体: メイン")
+    added = _row(2, "区分: 要求追加\n新しい要求")
+    carried = _row(2, fmt.carried_issue("残り", 1), ignored=fmt.withdrawn_reason(1, 2))
+    tables = [
+        [_row(1, "初回"), withdrawn, added, carried],
+        [_row(1, "初回"), withdrawn, kept],
+        [_row(2, "区分: 新しい変更\n初回の後の指摘")],
+        [],
+    ]
+    result = exec_period(tables)
+    assert (result["passed"], result["failed"], result["undetermined"]) == (0, 1, 1)
+    assert result["initial_issues"] == 2
+    assert result["excluded"] == {"取り下げ": 2, "要求追加": 1, "初回なし": 1}
+    assert result["second_classifications"]["修正に起因"] == 1
+    assert result["second_classifications"]["要求追加"] == 0
+    assert result["second_classifications"]["新しい変更"] == 1
+
+
 def test_other_rounds_distinguish_rework_missing_and_extra_requirements() -> None:
     start = datetime(2026, 11, 27, tzinfo=UTC)
     next_turn = start + timedelta(minutes=1)

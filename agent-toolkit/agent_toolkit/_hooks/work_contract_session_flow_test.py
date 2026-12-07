@@ -8,7 +8,7 @@ import pathlib
 import pytest
 
 from agent_toolkit._agents_server import delegation_ownership, launch_requests
-from agent_toolkit._common import session_activity, session_registry, state_paths
+from agent_toolkit._common import session_activity, session_registry
 from agent_toolkit._hooks import pretooluse, progress_self_check, rules_context, user_prompt_submit, work_contract
 from agent_toolkit._testing.pretooluse_support import _run_hook_in_process as run_hook
 
@@ -19,7 +19,12 @@ def _disable_live_review_host_for_contract_tests(monkeypatch: pytest.MonkeyPatch
 
 
 def _publish_launch(
-    session_id: str, whole: pathlib.Path, handoff: pathlib.Path | None = None, *, launcher: str | None = None
+    session_id: str,
+    whole: pathlib.Path,
+    handoff: pathlib.Path | None = None,
+    *,
+    launcher: str | None = None,
+    state: session_registry.PublicationState = session_registry.PublicationState.RESULT_COMPLETED,
 ) -> None:
     """`agents_server`が委譲先を起動した時と同じ起動入力（全体作業契約の全文と引き継ぎ記録先）を登録簿へ置く。"""
     prompt = launch_requests.whole_contract_reference(whole_contract_path=str(whole))
@@ -27,7 +32,7 @@ def _publish_launch(
         prompt = launch_requests.handoff_notice(handoff, whole.parent) + "\n\n" + prompt
     session_registry.publish(
         session_id,
-        state=session_registry.PublicationState.RESULT_COMPLETED,
+        state=state,
         engine="claude",
         cwd=str(whole.parent),
         launch_info=session_registry.LaunchInfo(prompt=prompt),
@@ -86,7 +91,7 @@ def test_compaction_delivers_the_contract_reference(
     context = json.loads(output)["hookSpecificOutput"]["additionalContext"]
     assert str(path) in context and "作業契約の原本を読み取りツールで全文読み" in context
     assert "「更新する時点」" in context
-    assert "`agent-toolkit/skills/work-contract/references/continuing-work.md`「追加入力の統合」" in context
+    assert "`agent-toolkit/skills/work-contract/SKILL.md`「追加入力の統合」" in context
 
 
 @pytest.mark.parametrize("codex", [False, True])
@@ -172,16 +177,16 @@ def test_reverting_to_an_earlier_contract_notifies_again(tmp_path, monkeypatch, 
 
 
 def test_progress_contract_length_follows_registered_ownership(tmp_path, monkeypatch):
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     short = tmp_path / "own.md"
     short.write_text("全体作業契約は別に保管する\n", encoding="utf-8")
     monkeypatch.setattr(work_contract, "record_path", lambda _: short)
     current, outgoing = tmp_path / "current.md", tmp_path / "outgoing.md"
     for path in (current, outgoing):
         path.write_text("長" * 4001, encoding="utf-8")
-    _publish_launch("previous-child", current, launcher="previous")
-    _publish_launch("current-child", current, launcher="current")
-    _publish_launch("outgoing-child", outgoing, launcher="current")
+    running = session_registry.PublicationState.PENDING_RUNNING
+    _publish_launch("previous-child", current, launcher="previous", state=running)
+    _publish_launch("current-child", current, launcher="current", state=running)
+    _publish_launch("outgoing-child", outgoing, launcher="current", state=running)
     assert delegation_ownership.move(
         "previous-child", previous="previous", successor="current", source=("previous", "previous.json")
     )

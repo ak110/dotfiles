@@ -17,6 +17,8 @@ from pytools._internal._test_helpers import FakeEnvironmentRegistry
 from pytools._internal.setup_codex_cli_test import _INSTALLED_LISTING, _Call, _isolate, _make_client, _make_fake_run
 from pytools.prune_codex_packages_test import _release
 
+pytestmark = pytest.mark.usefixtures("own_process_tree")
+
 
 @pytest.mark.parametrize(
     "kind", ["current", "release", "outside", "outside-current", "cycle", "missing", "npm", "io", "permission"]

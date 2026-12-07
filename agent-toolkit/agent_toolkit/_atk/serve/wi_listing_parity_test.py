@@ -202,8 +202,9 @@ async def test_bom_preserves_cli_and_web_summaries(
                 atk.main(["wi", *command, "--skip-pull", "--summary-only"], home=tmp_path)
             assert raised.value.code == 0
             captured = capsys.readouterr()
-            assert not captured.err
-            current.append(captured.out)
+            # 名前で表示した未回答のUWIだけは、取り直しの警告を標準エラーへ出す。  # pyfltr: allow-comment
+            assert bool(captured.err) == (command[0] == "show" and kind == "uwi"), captured.err
+            current.extend((captured.out, captured.err))
         outputs.append(current)
         parsed_inputs.clear()
         app = serve_app.create_app(notes, serve_config.ServeConfig("127.0.0.1", 28766), serve_state.ServeState(notes))

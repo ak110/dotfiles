@@ -60,3 +60,21 @@ def test_restarted_api_reads_changed_file(tmp_path: pathlib.Path) -> None:
     assert claude_connection.connection_environment({}, connection)["CUSTOM_CONNECTION"] == "first"
     path.write_text("CUSTOM_CONNECTION=second\n", encoding="utf-8")
     assert claude_connection.connection_environment({}, connection)["CUSTOM_CONNECTION"] == "second"
+
+
+def test_startup_overrides_disable_playwright_without_dropping_parent_plugins() -> None:
+    """委譲先の起動設定はPlaywrightのプラグインだけを無効にし、親が有効にした他のプラグインを保つ。  pyfltr: allow-comment"""
+    from agent_toolkit._common import startup_features  # pylint: disable=import-outside-toplevel
+
+    parent = {"enabledPlugins": {"other@market": True, startup_features.PLAYWRIGHT_PLUGIN: True}, "model": "opus"}
+    merged = json.loads(
+        claude_connection.merge_settings(
+            json.dumps(parent), {}, None, isolate_auth=False, startup_overrides=startup_features.CLAUDE_SETTINGS
+        )
+    )
+    assert merged["enabledPlugins"] == {"other@market": True, startup_features.PLAYWRIGHT_PLUGIN: False}
+    assert merged["model"] == "opus"
+    without_parent = json.loads(
+        claude_connection.merge_settings(None, {}, None, isolate_auth=False, startup_overrides=startup_features.CLAUDE_SETTINGS)
+    )
+    assert without_parent["enabledPlugins"] == {startup_features.PLAYWRIGHT_PLUGIN: False}

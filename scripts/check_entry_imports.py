@@ -176,12 +176,9 @@ _STDLIB_ALLOWED_EDGES: dict[tuple[str, str], str] = {
     ("agent_toolkit._common.commit_hook_environment", "tomlkit"): (
         "merge_codex_configだけが使い、呼ぶのはscripts/install_git_hooks.py。起動部分のatk_environmentは使わない"
     ),
-    ("agent_toolkit._common.private_notes", "platformdirs"): (
-        "implicit_private_notesだけが使う。転送側のmcp_environmentは環境変数名の定数だけを参照する"
-    ),
-    ("agent_toolkit._common.state_paths", "platformdirs"): (
-        "state_dirが呼出元の文脈も環境変数も無い時だけ使う。転送側はservice_distribution.normal_namespaceで"
-        "呼出元の文脈を束縛してから呼ぶ"
+    ("agent_toolkit._common.storage_locations", "platformdirs"): (
+        "保存先の解決が呼出元の文脈も環境変数も無い時と、隔離の混在の判定だけが使う。転送側は"
+        "service_distribution.normal_namespaceで呼出元の文脈を束縛してから呼び、判定は読み込めない保存先を数えない"
     ),
     ("agent_toolkit._common.windows_powershell", "agent_toolkit._common.process_tree"): (
         "can_run_scriptだけが使う。呼ぶのはcli_instructions経由のhookと管理サービスで、起動部分・転送側は呼ばない"

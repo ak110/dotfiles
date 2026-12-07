@@ -28,7 +28,6 @@ export const wiState = {
   branchRegistry: {},
   repoCandidates: [],
   repoNames: null,
-  waitingRepoCandidates: [],
   knownEntryRequestGeneration: 0,
   listLoadingVisible: false,
   listRequestPending: false,
@@ -75,7 +74,7 @@ export function repositoryName(value, original = value, names = wiState.repoName
 }
 
 export function repositoryCollisionNames() {
-  const repos = new Set([...wiState.repoCandidates, ...wiState.waitingRepoCandidates,
+  const repos = new Set([...wiState.repoCandidates,
     ...Object.keys(wiState.repoNames ?? {}), ...wiState.entries.map(entry => entry.target_repo_id || entry.target_repo)]);
   const seen = new Set();
   const repeated = new Set();

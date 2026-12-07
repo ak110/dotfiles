@@ -210,7 +210,13 @@ def execute(
     capture_inputs: bool = True,
     input_files: tuple[pathlib.Path, ...] = (),
     extra_env: dict[str, str] | None = None,
+    descendant_slot: bool = False,
 ) -> tuple[dict[str, Any], int, str | None]:
+    """コマンドを実行して記録を返す。  pyfltr: allow-comment
+
+    `descendant_slot`は、子孫（pyfltrなど）が共有の実行枠を取る検証を示す。
+    外側は枠を取らず、枠を子孫以外が埋めている区間を待ちとして`timeout`の計時から除き、`slot_waits`へ残す。
+    """
     started = time.monotonic()
     timing: dict[str, Any] = {
         "started_at": datetime.datetime.now(datetime.UTC).isoformat(),
@@ -219,7 +225,7 @@ def execute(
         "command_started_at": None,
         "command_finished_at": None,
         "command_elapsed": None,
-        "slot_waits": [] if verification else None,
+        "slot_waits": [] if verification or descendant_slot else None,
     }
     try:
         directory = managed_temp.create_output_temp("atk-command")
@@ -249,6 +255,10 @@ def execute(
         timing["slot_waits"] = list(waits.values())
         atomic_write(journal, json.dumps(timing, ensure_ascii=False) + "\n")
 
+    def record_descendant_wait(wait: dict[str, Any]) -> None:
+        timing["slot_waits"].append(wait)
+        atomic_write(journal, json.dumps(timing, ensure_ascii=False) + "\n")
+
     # 検証は開始から子孫の回収まで実行枠を保持する。子のpyfltrとpytestは祖先の所有を継承する。
     ownership = contextlib.nullcontext()
     if verification:
@@ -267,7 +277,14 @@ def execute(
                 command_started = time.monotonic()
                 timing["command_started_at"] = datetime.datetime.now(datetime.UTC).isoformat()
                 observed, code, failure = _execute(
-                    argv, cwd, timeout, directory, capture_inputs=capture_inputs, input_files=input_files, extra_env=extra_env
+                    argv,
+                    cwd,
+                    timeout,
+                    directory,
+                    capture_inputs=capture_inputs,
+                    input_files=input_files,
+                    extra_env=extra_env,
+                    on_descendant_wait=record_descendant_wait if descendant_slot else None,
                 )
                 timing["command_finished_at"] = datetime.datetime.now(datetime.UTC).isoformat()
                 timing["command_elapsed"] = time.monotonic() - command_started
@@ -339,7 +356,8 @@ def _different_verification_inputs(
         return "保存済み検証の入力の同定方式が異なる"
     previous = observed.get("verification_inputs")
     if previous is None:
-        return "保存済み検証の入力を同定できていない"
+        cause = observed.get("verification_inputs_failure")
+        return "保存済み検証の入力を同定できていない" + (f"（{cause}）" if isinstance(cause, str) and cause else "")
     current = verification_input_attributes(argv, cwd, input_files=input_files)
     if current is None:
         return "現在の検証入力を同定できない"
@@ -473,6 +491,68 @@ def _reusable_success(
     return observed
 
 
+_SLOT_POLL_SECONDS = 1.0
+
+
+def _slots_held_by_others(pid: int) -> bool:
+    owners = execution_slot.read_owners()
+    if len(owners) < execution_slot.slot_count():
+        return False
+    family = {pid, *(child.pid for child in process_tree.collect_descendants(pid))}
+    return not any(owner.pid in family for owner in owners)
+
+
+def _wait_processing(
+    process: subprocess.Popen[bytes], timeout: float | None, on_wait: Callable[[dict[str, Any]], None]
+) -> None:
+    """子孫が実行枠を待つ区間を除いた処理時間が`timeout`を超えたら`TimeoutExpired`を送出する。  pyfltr: allow-comment
+
+    子孫が枠を取る検証では、外側の待機時間に枠の待ちが混ざると、他の検証が枠を持つ間に打ち切られる。
+    枠の全てを子孫以外が保持している区間を待ちとみなし、上限の計時から除く。待ちには上限を設けない。
+    """
+    processed = 0.0
+    last = time.monotonic()
+    waiting: tuple[str, float] | None = None
+    sequence = 0
+    try:
+        while True:
+            try:
+                process.wait(timeout=_SLOT_POLL_SECONDS)
+                return
+            except subprocess.TimeoutExpired:
+                pass
+            now = time.monotonic()
+            try:
+                held = _slots_held_by_others(process.pid)
+            except OSError, ValueError:
+                held = False
+            if held and waiting is None:
+                waiting = (datetime.datetime.now(datetime.UTC).isoformat(), now)
+            elif not held and waiting is not None:
+                on_wait(_descendant_wait(sequence, waiting, now, "released"))
+                sequence += 1
+                waiting = None
+            if waiting is None:
+                processed += now - last
+            last = now
+            if timeout is not None and processed >= timeout:
+                raise subprocess.TimeoutExpired(process.args, timeout)
+    finally:
+        if waiting is not None:
+            on_wait(_descendant_wait(sequence, waiting, time.monotonic(), "ended"))
+
+
+def _descendant_wait(sequence: int, waiting: tuple[str, float], now: float, result: str) -> dict[str, Any]:
+    return {
+        "kind": "descendant",
+        "sequence": sequence,
+        "started_at": waiting[0],
+        "finished_at": datetime.datetime.now(datetime.UTC).isoformat(),
+        "elapsed": round(now - waiting[1], 3),
+        "outcome": result,
+    }
+
+
 def _execute(
     argv: list[str],
     cwd: pathlib.Path,
@@ -482,6 +562,7 @@ def _execute(
     capture_inputs: bool,
     input_files: tuple[pathlib.Path, ...],
     extra_env: dict[str, str] | None = None,
+    on_descendant_wait: Callable[[dict[str, Any]], None] | None = None,
 ) -> tuple[dict[str, Any], int, str | None]:
     """終了する子プロセスを実行して記録を保存し、表示とは別に結果・終了コード・保存の失敗を返す。"""
     child_env = dict(os.environ)
@@ -490,10 +571,10 @@ def _execute(
     conditions = execution_conditions(child_env)
     pyfltr_evidence = _pyfltr_run_evidence(argv, cwd, child_env) if capture_inputs else None
     git_head, git_status = _git_state(cwd)
-    inputs = (
-        verification_input_attributes(argv, cwd, input_files=input_files)
+    inputs, inputs_failure = (
+        verification_inputs.identify(argv, cwd, input_files=input_files)
         if capture_inputs and git_head is not None and git_status == []
-        else None
+        else (None, None if not capture_inputs else "作業ツリーがcleanでない")
     )
     stdout_path: pathlib.Path | None = None
     stderr_path: pathlib.Path | None = None
@@ -523,7 +604,10 @@ def _execute(
                             file=sys.stderr,
                             flush=True,
                         )
-                    process.wait(timeout=timeout)
+                    if on_descendant_wait is None:
+                        process.wait(timeout=timeout)
+                    else:
+                        _wait_processing(process, timeout, on_descendant_wait)
                 except subprocess.TimeoutExpired:
                     timed_out = True
                     if is_human_terminal():
@@ -576,13 +660,16 @@ def _execute(
         conditions if git_head is not None and git_status == [] and _git_state(cwd) == (git_head, []) else None
     )
     metadata["verification_inputs_version"] = verification_inputs.VERSION if capture_inputs else None
-    metadata["verification_inputs"] = (
-        inputs
-        if child_exit_code == 0
-        and inputs is not None
-        and inputs == verification_input_attributes(argv, cwd, input_files=input_files)
-        else None
-    )
+    if child_exit_code == 0 and inputs is not None:
+        after, after_failure = verification_inputs.identify(argv, cwd, input_files=input_files)
+        if after is None:
+            inputs, inputs_failure = None, f"実行後に{after_failure}"
+        elif after != inputs:
+            changed = sorted(key for key in set(inputs) | set(after) if inputs.get(key) != after.get(key))
+            inputs, inputs_failure = None, "実行の前後で検証入力が変わった: " + ", ".join(changed[:5])
+    metadata["verification_inputs"] = inputs if child_exit_code == 0 else None
+    if capture_inputs and child_exit_code == 0 and inputs_failure is not None:
+        metadata["verification_inputs_failure"] = inputs_failure
     metadata["wrapper_exit_code"] = wrapper_exit_code
     metadata["failure"] = failure
     if pyfltr_evidence is not None:

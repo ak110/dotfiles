@@ -217,7 +217,6 @@ async def test_connection_turn_logs_record_reason_without_failure_body(
 async def test_credit_shortage_switch_does_not_wait_for_observation_db(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, writable: bool
 ) -> None:
-    monkeypatch.setattr(usage_observation, "state_dir", lambda: tmp_path)
     monkeypatch.setattr(
         claude_connection,
         "candidates",

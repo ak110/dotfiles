@@ -20,7 +20,7 @@ lazy from agent_toolkit._hooks.notice_render import (
     git_multiple_revisions,
 )
 lazy from agent_toolkit._hooks.notice_text import GIT_COMMIT_SEPARATOR_MISSING, GIT_STASH_SHARED
-lazy from agent_toolkit._hooks.pretooluse.notices import _llm_notice
+lazy from agent_toolkit._hooks.pretooluse.notices import _block_notice, _llm_notice
 
 _GLOBAL_OPTIONS_WITH_VALUE = git_invocation.GLOBAL_OPTIONS_WITH_VALUE
 _GLOBAL_OPTIONS_LOCATING_REPOSITORY: frozenset[str] = frozenset({"-C", "--git-dir", "--work-tree"})
@@ -240,7 +240,13 @@ def _git_commit_messages(command: str, *, cwd: str = "") -> Iterable[str]:
         yield "\n\n".join(messages)
 
 
-def duplicate_autosquash_subject(command: str, cwd: str) -> str | None:
+def duplicate_autosquash_subject(command: str, cwd: str) -> tuple[str, bool] | None:
+    """未公開の履歴の同じ件名で統合先を決められない`--fixup`・`--squash`の通知と、遮断するかを返す。
+
+    通常の`--fixup`・`--squash`は`-m 'fixup! <完全OID>'`で作り直せるため遮断し、
+    作り直す一意の操作が無い`amend:`・`reword:`は警告に留める。
+    pyfltr: allow-comment
+    """
     for invocation, current in shell_cwd.bash_invocation_cwds(command, cwd):
         tokens = invocation.segment.tokens
         parsed = git_subcommand_tokens(invocation.segment)
@@ -257,11 +263,10 @@ def duplicate_autosquash_subject(command: str, cwd: str) -> str | None:
             subject = _duplicate_subject(current.path, prefix, rev if revise else argument)
             if subject is None:
                 continue
-            return _llm_notice(
-                git_autosquash_ambiguous(flag=flag, oid=subject, revise=bool(revise)),
-                tag="warn",
-                removable_cause=True,
-            )
+            notice = git_autosquash_ambiguous(flag=flag, oid=subject, revise=bool(revise))
+            if revise:
+                return _llm_notice(notice, tag="warn", removable_cause=True), False
+            return _block_notice(notice), True
     return None
 
 

@@ -7,7 +7,7 @@
 
 対象は`.claude-plugin/marketplace.json`の`plugins[]`が`source`で指すプラグイン（agent-toolkit、agent-basics）である。
 master向けのPRとmasterへのpushで、配布物に差分があれば配布するバージョンが上がっていることを確かめる。
-差分の判定は `.claude/skills/agent-toolkit-edit/references/distribution.md`「判定基準」と一致させる。
+差分の判定は `.claude/skills/agent-toolkit-edit/SKILL.md`「配布時の採番」と一致させる。
 
 CIでは比較基点を`BASE_SHA`、マージ候補またはpushしたcommitを`CURRENT_SHA`で指定する。
 手元で明示的に検査する場合は、既定でorigin/masterの最新の先端と作業ツリーを比較する。

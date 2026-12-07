@@ -43,6 +43,7 @@ struct Session {
     last_action: String,
     label: String,
     started_at: String,
+    updated_at: Option<String>,
     api_error: Option<ApiError>,
     context_tokens: Option<Value>,
     context_window: Option<Value>,
@@ -82,16 +83,22 @@ fn statusline_columns(columns: usize) -> usize {
 
 /// 現在の環境から状態ファイルを読み、statuslineに追加する行を返す。
 pub(crate) fn render_for_session(root_session_id: &str) -> Vec<String> {
-    let Some(directory) = state_directory(
-        std::env::consts::OS,
-        |key| std::env::var(key).ok(),
-        root_session_id,
-    ) else {
+    let environment = |key: &str| std::env::var(key).ok();
+    let Some(directory) = state_directory(std::env::consts::OS, environment, root_session_id)
+    else {
         return Vec::new();
     };
     let mut files = read_state_files(&directory);
     transferred::apply_ownership(&directory, root_session_id, &mut files);
-    render_state_files(&files, statusline_columns(terminal_columns()), Utc::now())
+    let columns = statusline_columns(terminal_columns());
+    let now = Utc::now();
+    let mut lines = state::state_base(std::env::consts::OS, environment)
+        .map(|base| {
+            rendering::render_submit_waits(&base.join("wi-submit"), root_session_id, columns, now)
+        })
+        .unwrap_or_default();
+    lines.extend(render_state_files(&files, columns, now));
+    lines
 }
 
 #[cfg(test)]

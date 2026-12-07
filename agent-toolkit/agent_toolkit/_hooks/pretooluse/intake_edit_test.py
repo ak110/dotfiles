@@ -12,8 +12,6 @@ from agent_toolkit._hooks.pretooluse import dispatch
 
 @pytest.mark.parametrize("tool", ["Edit", "repl_edit", "Write", "NotebookEdit", "Bash"])
 def test_intake_repo_edit_notice_once_per_human_input(tmp_path, monkeypatch, capsys, tool):
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "state"))
     monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
     monkeypatch.setattr(dispatch.repository_protection, "check", lambda *_args: None)
     repo = tmp_path / "repo"

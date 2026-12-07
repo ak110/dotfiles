@@ -14,8 +14,7 @@ import tempfile
 import uuid
 from collections.abc import Iterable, Mapping
 
-from agent_toolkit._common import claude_settings_sources, env_values, host_homes, runtime_environment
-from agent_toolkit._common.state_paths import state_dir
+from agent_toolkit._common import claude_settings_sources, env_values, host_homes, runtime_environment, state_paths
 
 AUTH_ENV = frozenset(
     {
@@ -88,7 +87,7 @@ def merge_settings(
     cwd: str | pathlib.Path | None = None,
     project_settings: bool = True,
     drop_parent_env: frozenset[str] = frozenset(),
-    startup_overrides: Mapping[str, bool] | None = None,
+    startup_overrides: Mapping[str, object] | None = None,
 ) -> str:
     from_file = parent is not None and not parent.lstrip().startswith("{")
     try:
@@ -98,7 +97,10 @@ def merge_settings(
         value = {}
     settings = value if isinstance(value, dict) else {}
     if startup_overrides is not None:
-        settings.update(startup_overrides)
+        for key, override in startup_overrides.items():
+            current = settings.get(key)
+            # プラグインの有効・無効は親の指定へ重ね、親が有効にした他のプラグインを消さない。  pyfltr: allow-comment
+            settings[key] = {**current, **override} if isinstance(current, dict) and isinstance(override, dict) else override
     inherited = settings.get("env")
     if isolate_auth and (
         "apiKeyHelper" in settings or "apiKeyHelper" in claude_settings_sources.setting_keys(cwd, project=project_settings)
@@ -128,7 +130,7 @@ def merge_settings(
     content = json.dumps(settings, ensure_ascii=False)
     if not from_file and not force_file:
         return content
-    directory = state_dir() / "agents-server" / (root or f"settings-{uuid.uuid4()}") / "claude-settings"
+    directory = state_paths.state_dir() / "agents-server" / (root or f"settings-{uuid.uuid4()}") / "claude-settings"
     directory.mkdir(parents=True, exist_ok=True)
     if os.name == "nt":
         from agent_toolkit._common import windows_security

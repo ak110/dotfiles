@@ -5,7 +5,7 @@ import shlex
 import stat
 from collections.abc import Mapping
 
-from agent_toolkit._common import private_directory
+from agent_toolkit._common import private_directory, storage_locations
 from agent_toolkit._common.atomic_file import atomic_write
 
 _DEFAULT = ("ssh", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3")
@@ -19,7 +19,7 @@ def command(environment: Mapping[str, str]) -> str:
     if runtime is None:
         return PLAIN_COMMAND
     directory = runtime / "atk-git"
-    home = pathlib.Path(environment.get("HOME") or pathlib.Path.home())
+    home = pathlib.Path(storage_locations.environment_directory("HOME", environment) or storage_locations.process_home())
     scope = hashlib.sha256(os.fsencode(home)).hexdigest()[:8]
     if len(os.fsencode(directory / f"{scope}.{'0' * 40}")) > 97:
         return PLAIN_COMMAND

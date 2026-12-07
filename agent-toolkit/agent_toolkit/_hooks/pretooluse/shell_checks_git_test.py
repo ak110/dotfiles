@@ -115,14 +115,27 @@ def test_git_subcommand_tokens_recognizes_only_the_fixed_commit_wrapper(
     assert shell_checks.git_subcommand_tokens(segments[0]) == expected
 
 
-@pytest.mark.parametrize("launcher", ["git commit", "atk run-script commit-with-timeout -- --timeout 3 --"])
-def test_fixup_ambiguous_subject_warns_in_the_actual_repository(tmp_path, launcher):
+@pytest.mark.parametrize("tool_name", ["Bash", "exec_command"])
+@pytest.mark.parametrize(
+    ("command", "blocked"),
+    [
+        ("git commit --fixup=HEAD && git rebase -i --autosquash HEAD~2", True),
+        ("atk run-script commit-with-timeout -- --timeout 3 -- --fixup=HEAD", True),
+        ("git commit --squash=HEAD", True),
+        ("git commit --fixup=amend:HEAD", False),
+        ("git commit -m 'fixup! {oid}'", False),
+    ],
+)
+def test_fixup_ambiguous_subject_is_blocked_in_the_actual_repository(tmp_path, tool_name, command, blocked):
     git_repository.init_repository(tmp_path)
     for _ in range(2):
         git_repository.run_git(tmp_path, "commit", "--allow-empty", "-m", "同じ件名")
-    result = _run_git_commit_message_hook(tmp_path, tmp_path, f"{launcher} --fixup=HEAD", {})
-    assert "deny" not in result.stdout
-    assert "`autosquash`の統合先を一意に決められない" in result.stdout
+    oid = git_repository.git_output(tmp_path, "rev-parse", "HEAD")
+    result = _run_git_commit_message_hook(tmp_path, tmp_path, command.format(oid=oid), {"tool_name": tool_name})
+    assert ('"deny"' in result.stdout) is blocked
+    assert ("`autosquash`の統合先を一意に決められない" in result.stdout) is (not command.startswith("git commit -m"))
+    if blocked:
+        assert f"git commit -m '{'squash' if '--squash' in command else 'fixup'}! {oid}'" in result.stdout
 
 
 @pytest.mark.parametrize("tool_name", ["Bash", "exec_command", "functions.exec_command"])

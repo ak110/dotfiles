@@ -178,7 +178,6 @@ def test_recurrence_viewpoint_heading_marks_only_viewpoint_files() -> None:
         for path in scan_files(__file__)
         if re.search(r"^# 再発防止セルフチェック観点", path.read_text(encoding="utf-8"), flags=re.MULTILINE)
     ]
-    assert collected
     for path in collected:
         items = re.split(r"^## ", path.read_text(encoding="utf-8"), flags=re.MULTILINE)[1:]
         assert items, f"{path}: 観点の項目が無い"
@@ -186,3 +185,21 @@ def test_recurrence_viewpoint_heading_marks_only_viewpoint_files() -> None:
             name = item.splitlines()[0]
             for label in ("- 対象条件:", "- 確認内容:", "- 根拠規範:"):
                 assert label in item, f"{path}「{name}」: {label}が無い（観点ファイル以外がH1を使っていないか確かめる）"
+
+
+# test-copy-contract: 配布する再発防止観点は、本文の適用条件と根拠資料の出所を同じ項目の組で持つ契約。
+def test_distributed_recurrence_viewpoints_have_conditions_and_sources() -> None:
+    skills = pathlib.Path(__file__).resolve().parent / "skills/exec-review"
+    text = (skills / "SKILL.md").read_text(encoding="utf-8")
+    section = text.split("\n## 再発防止観点の確認\n", 1)[1].split("\n## ", 1)[0]
+    items = re.split(r"^### ", section, flags=re.MULTILINE)[1:]
+    assert items
+    for item in items:
+        for label in ("- 対象条件:", "- 確認内容:"):
+            assert label in item, f"SKILL.md「{item.splitlines()[0]}」: {label}が無い"
+    sources = re.split(
+        r"^## ", (skills / "references/recurrence-self-check-items.md").read_text(encoding="utf-8"), flags=re.MULTILINE
+    )[1:]
+    for source in sources:
+        assert "- 根拠規範:" in source, f"recurrence-self-check-items.md「{source.splitlines()[0]}」: 根拠規範が無い"
+    assert [item.splitlines()[0] for item in items] == [source.splitlines()[0] for source in sources]

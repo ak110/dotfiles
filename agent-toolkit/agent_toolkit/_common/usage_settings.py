@@ -9,14 +9,19 @@ import pathlib
 import time
 from typing import Any
 
-from agent_toolkit._common import state_paths, usage_observation
+from agent_toolkit._common import state_paths, storage_locations, usage_observation
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.file_lock import acquire_lock, release_lock
 
 
 def context_id() -> str:
     """認証内容を複製せず、同じホスト設定の観測だけを再利用する。"""
-    values = [os.environ.get(key) for key in ("CODEX_HOME", "CLAUDE_CONFIG_DIR", "HOME", "USERPROFILE")]
+    values = [
+        os.environ.get("CODEX_HOME"),
+        os.environ.get("CLAUDE_CONFIG_DIR"),
+        storage_locations.environment_directory("HOME", os.environ),
+        storage_locations.environment_directory("USERPROFILE", os.environ),
+    ]
     return hashlib.sha256(json.dumps(values).encode()).hexdigest()
 
 

@@ -59,7 +59,7 @@ PRの存在の検出をマージ依頼として扱わない。
 作業完了報告は振り返りとは独立して届ける。
 振り返りが投入したAWIも次の選定の候補に含める。
 回答済みUWIを先に扱い、着手可能な通常AWIはWI名の古い順に処理する。
-古い順を変える優先区分は`agent-toolkit:manage-wi/references/states-and-dependencies.md`「状態と依存」の基準で判断する。
+古い順を変える優先区分は`agent-toolkit:manage-wi/SKILL.md`「優先区分」の基準で判断する。
 2026年9月27日の「次のセッションで処理する」という指示は、この選定順と量に従う候補への取り込みとして扱う。
 2026年9月26日のユーザーの発話で設けた、着手可能な他の項目が無い処理回に限り振り返りを公開の前へ移して同じセッションで処理する分岐は、この指示で撤回した。
 同じセッションで処理すると改訂した規範を読み込み直さないまま古い規範で処理が進み、1セッションの所要時間も延びるためである。
@@ -146,7 +146,7 @@ statusline（`rust/claude-statusline/`配下）を変更した場合は、変更
   現行の項目定義は`agent-toolkit/agent_toolkit/_agents_server/commands.py`の`_public_session`にある
 - 人が直接使う長時間・常駐CLIは、処理の開始、工程の移行、待機理由など、実行中の状態を判断できる表示を届ける。
   人向けの表示量は、LLMが読む出力のトークン削減を理由に減らさない（2026年10月18日、ユーザーの発話）。
-  実装・改訂時の規範は`agent-basics:writing-standards/references/writing.md`「文章の共通規定」にある。
+  実装・改訂時の規範は`agent-basics:writing-standards/SKILL.md`「文章の共通規定」にある。
   待機・同期・出力捕捉を行う既知の4箇所への処置と、限定探索の範囲・限界は[design-cli-output.md](design-cli-output.md#atkの出力に含める情報)に記録する
 - 同じ対象リポジトリの複数項目を同一工程で取得する場合は、複数引数対応の
   `atk wi show <filename>... --skip-pull`を1回実行して全文を確認する。

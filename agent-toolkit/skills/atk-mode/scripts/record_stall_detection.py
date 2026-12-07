@@ -24,7 +24,7 @@ def main() -> int:
     )
     args = parser.parse_args()
     if not record_completion(args.session_id, args.task_id):
-        _next_action.report(
+        _next_action.report_failure(
             f"セッション状態へ記録できなかった: {state_path(args.session_id)}",
             next_action=(
                 "記録先のディレクトリが存在し書き込めることを確かめ、同じ引数で再実行する。"

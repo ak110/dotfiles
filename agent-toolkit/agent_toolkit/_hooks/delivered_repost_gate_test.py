@@ -7,7 +7,7 @@ import pathlib
 
 import pytest
 
-from agent_toolkit._common import session_state
+from agent_toolkit._common import session_state, uwi_watch
 from agent_toolkit._hooks import delivered_repost_gate, stop
 from agent_toolkit._hooks.pretooluse import dispatch
 
@@ -436,3 +436,73 @@ def test_pretooluse_falls_back_when_new_delivery_contract_has_no_line_ending(
         stream.write(json.dumps(_SEND_NOTICE))
 
     assert delivered_repost_gate.pretooluse_notice(payload, "delivery-progress")
+
+
+_SCOPE_BODY = "発話の理解: 既存の項目だけを編集します。"
+_RETRY_SCOPE = _call(_SEND_TO_USER, "s2", {"message": _SCOPE_BODY})
+_SCOPE_RECEIPT = _result("s2", content='{"ok":true}')
+
+
+@pytest.mark.parametrize(
+    ("tool", "later", "expected"),
+    [
+        ("Edit", [], True),
+        ("Read", [], False),
+        ("Edit", [_HUMAN], False),
+        ("Edit", [_RETRY_SCOPE, _result("s2")], True),
+        ("Edit", [_RETRY_SCOPE, _SCOPE_RECEIPT], False),
+        ("Edit", [_call(_SEND_TO_USER, "s2", {"message": "発話の理解: 対象を確定しました。"}), _SCOPE_RECEIPT], True),
+        ("Edit", [_SEND, _result()], True),
+    ],
+)
+@pytest.mark.parametrize("pending", [False, True])
+def test_scope_delivery_failure_is_noticed_only_on_edit(tmp_path, monkeypatch, tool, later, expected, pending):
+    monkeypatch.setattr(session_state, "state_path", lambda _, *, state_root=None: (state_root or tmp_path) / "state.json")
+    if pending:
+        uwi_watch.add("scope-delivery", ["20261204-173521-001.md"])
+    path = tmp_path / "transcript.jsonl"
+    scope = _call(_SEND_TO_USER, "scope", {"message": _SCOPE_BODY})
+    path.write_text(
+        "\n".join(
+            json.dumps(entry, ensure_ascii=False)
+            for entry in [_SEND_NOTICE, _HUMAN, scope, _result("scope", error=True), *later]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    payload = {"tool_name": tool, "transcript_path": str(path), "tool_use_id": "next"}
+    notice = delivered_repost_gate.pretooluse_notice(payload, "scope-delivery")
+    assert bool(notice and "送達結果を確認できていません" in notice) is expected
+    assert bool(notice and "既存のUWIの回答状況" in notice) is (expected and pending)
+
+
+@pytest.mark.parametrize("later_text", ["発話の理解: 確定した項目だけを編集します。", "進捗は順調です。"])
+@pytest.mark.parametrize("edit_before_receipt", [False, True])
+def test_scope_notice_is_not_repeated_after_a_different_receipt(tmp_path, monkeypatch, capsys, later_text, edit_before_receipt):
+    monkeypatch.setattr(session_state, "state_path", lambda _, *, state_root=None: (state_root or tmp_path) / "state.json")
+    path = tmp_path / "transcript.jsonl"
+    scope = _call(_SEND_TO_USER, "scope", {"message": _SCOPE_BODY})
+    entries = [_SEND_NOTICE, _HUMAN, scope, _result("scope", error=True)]
+
+    def notice():
+        path.write_text("\n".join(json.dumps(entry, ensure_ascii=False) for entry in entries) + "\n", encoding="utf-8")
+        payload = {
+            "session_id": "scope-delivery",
+            "tool_name": "Edit",
+            "transcript_path": str(path),
+            "tool_use_id": "next",
+        }
+        assert dispatch.main(json.dumps(payload)) == 0
+        out = json.loads(capsys.readouterr().out or "{}").get("hookSpecificOutput", {})
+        assert "permissionDecision" not in out
+        return bool(out.get("additionalContext"))
+
+    if edit_before_receipt:
+        assert notice()
+        uwi_watch.add("scope-delivery", ["20261204-173521-001.md"])
+    entries += [_call(_SEND_TO_USER, "s2", {"message": later_text}), _SCOPE_RECEIPT]
+    assert notice() is not edit_before_receipt
+    assert not notice()
+
+    entries += [_HUMAN, _call(_SEND_TO_USER, "new-scope", {"message": _SCOPE_BODY}), _result("new-scope", error=True)]
+    assert notice()

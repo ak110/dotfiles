@@ -264,7 +264,7 @@ _RETIRED_TERMS = (
         ),
     ),
     # 範囲のあいまいな人の呼称（2026年10月3日にユーザーがユーザーとエンドユーザーの包含関係を確定して是正）。
-    # 置き換え先は`agent-basics/skills/writing-standards/references/notation-rules.md`「日本語の表記ルール」を正とする。
+    # 置き換え先は`agent-basics/skills/writing-standards/SKILL.md`「日本語の表記ルール」を正とする。
     _RetiredTerm(
         term="利用者",
         replacement="ユーザー、エンドユーザー、dotfilesユーザーなど対象を添えた呼称、消費主体、実行中のOSアカウントまたは呼び出し元",
@@ -280,7 +280,7 @@ _RETIRED_TERMS = (
             _AllowedLocation("agent-toolkit/skills/write-plan/references/plan-legacy-formats.md", "利用者と入口"),
             _AllowedLocation("scripts/check_agent_doc_tone.py", "利用者と入口"),
             _AllowedLocation(
-                "agent-basics/skills/writing-standards/references/notation-rules.md",
+                "agent-basics/skills/writing-standards/SKILL.md",
                 "成果物を使う人自身が読むガイドの見出しや案内では「利用者向け」も使える。",
             ),
             _AllowedLocation(
@@ -297,7 +297,7 @@ _RETIRED_TERMS = (
                 ),
             ),
             _AllowedLocation(
-                "agent-basics/skills/writing-standards/references/notation-rules.md",
+                "agent-basics/skills/writing-standards/SKILL.md",
                 line_exact=(
                     "  成果物を利用する人間は「エンドユーザー」（ユーザー自身も含まれる）と呼び、"
                     "特定の成果物を使う人を指すときは「dotfilesユーザー」「プラグイン利用者」のように表記する。"
@@ -320,8 +320,11 @@ _RETIRED_TERMS = (
             _AllowedLocation("docs/index.md", line_exact="- [docs/guide/index.md](guide/index.md): 利用者向け"),
             _AllowedLocation("docs/guide/index.md", line_exact="# 利用者向けガイド"),
             _AllowedLocation(
-                ".chezmoi-source/dot_claude/skills/operate-ak110-projects/references/doc-structure.md",
-                line_exact=("配置する場合は見出しを「利用者向けガイド」で揃える。"),
+                ".chezmoi-source/dot_claude/skills/operate-ak110-projects/SKILL.md",
+                line_exact=(
+                    "  自動ナビで一覧を提供する時は `docs/guide/index.md` を任意とし、"
+                    "置く場合は「利用者向けガイド」、開発側は「開発者向けガイド」とする。"
+                ),
             ),
             _AllowedLocation(
                 "docs/development/concepts*.md",
@@ -383,7 +386,7 @@ _RETIRED_TERMS = (
             ),
             ("実行レビュー証拠", "実行レビューの入力`完成条件証拠`", ()),
             # 定義元に無い局所名を、担当が定義元の検索語として使い調査を中断した（2026年10月6日に是正）。
-            # 定義元は`agent-toolkit/skills/draft-wi/references/awi-body.md`「通常AWIの本文」の説明とする。
+            # 定義元は`agent-toolkit/skills/draft-wi/SKILL.md`「通常AWIの本文」の説明とする。
             (
                 "要求対応表",
                 "引用した原文の要求単位ごとの反映先を、内容の説明か引用位置への参照で対応付けることを述べる説明",
@@ -437,7 +440,7 @@ _RETIRED_TERMS = (
             ("独立レビュー", "独立コンテキストレビュー"),
             ("通常完了の返却形式", "入力名`通常完了の報告様式`"),
             ("英語検知通知", "「`response_language_check`の通知」"),
-            ("投入前チェック", "「`agent-toolkit:draft-wi/references/wi-saving.md`「投入前の読み直し」」"),
+            ("投入前チェック", "「`agent-toolkit:draft-wi/SKILL.md`「投入前の読み直し」」"),
             ("レビュー調整", "「`skills/exec-review/SKILL.md`の手順」"),
             ("調整手順", "「`skills/exec-review/SKILL.md`の手順」"),
             ("読者ごとの探索担当", "読者別探索担当"),
@@ -464,19 +467,19 @@ _RETIRED_TERMS = (
             ("執筆規範", "作成規範"),
             ("違反契約", "「違反した規定」"),
             ("計画契約", "「対応する計画」"),
-            ("一般継続契約", "「`agent-toolkit:delegate/references/delegation-recovery.md`「継続と新規起動」の規定」"),
+            ("一般継続契約", "「`agent-toolkit:delegate/SKILL.md`「継続と新規起動」の規定」"),
             ("変更契約", "「変更した契約」"),
             ("実行時固有契約", "「実行ホスト別の参照資料の規定」"),
             ("失敗契約", "「失敗した検証が確かめる契約」"),
             ("CI失敗契約", "「`agent-toolkit:publish-changes/references/ci.md`の規定」"),
-            ("回答欄契約", "「references/uwi-format.mdが定める質問と回答欄の書式」"),
-            ("質問・回答欄契約", "「references/uwi-format.mdが定める質問と回答欄の書式」"),
+            ("回答欄契約", "「draft-wi/SKILL.mdが定める質問と回答欄の書式」"),
+            ("質問・回答欄契約", "「draft-wi/SKILL.mdが定める質問と回答欄の書式」"),
             ("外部可視結果", "外部可視の結果"),
             ("履歴契約", "「history-rewrite.mdの規定」"),
             ("履歴書換え契約", "「history-rewrite.mdの規定」"),
             ("原因分析契約", "「agent-basics:bugfixの入口の条件」"),
             ("延期`adopt`契約", "「lane-integration.subagent.mdの延期adoptの条件」"),
-            ("本文契約", "「`agent-toolkit:draft-wi/references/awi-body.md`「通常AWIの本文」の要件」"),
+            ("本文契約", "「`agent-toolkit:draft-wi/SKILL.md`「通常AWIの本文」の要件」"),
             ("process-wi契約", "「process-wiの規定の読み替え」"),
             ("分割規範", "「host-codex.md「Codex固有の入出力」の分割取得の規定」"),
             ("公開契約基準", "説明へ"),
@@ -593,7 +596,7 @@ _RETIRED_TERMS = (
             ("鮮度情報", "選定結果の欄`鮮度`または`atk wi list`の`staleness`"),
             ("境界標識", "`atk-auto`"),
             ("AWI処理スキル", "`agent-toolkit:atk-mode`の作業`process-wi`"),
-            ("認識合わせスキル", "`agent-toolkit:confirm-with-user/references/delivery.md`「認識合わせ」"),
+            ("認識合わせスキル", "`agent-toolkit:confirm-with-user/SKILL.md`「認識合わせ」"),
             ("即時報告", "即時通知（`agent-toolkit/skills/delegate/references/subagent.md`「確認事項の即時通知」）"),
             ("編集スキル", "スキル名"),
             ("担当スキル", "個別のスキル名"),
@@ -643,7 +646,7 @@ _RETIRED_TERMS = (
     ),
     # 報告の向きを示さない呼称。「ユーザー」と「報告」を直結した語はユーザーへ届ける報告と
     # ユーザーから寄せられた報告のどちらにも読めるため使わない。
-    # 定義は`agent-toolkit/skills/report-to-user/references/main-reporting.md`「ユーザー向け発話ルール」を正とする。
+    # 定義は`agent-toolkit/skills/report-to-user/SKILL.md`「ユーザー向け発話ルール」を正とする。
     _RetiredTerm(
         term=_REPORT_DIRECTION_TERM,
         replacement="ユーザーへの報告、またはユーザーからの報告",
@@ -929,12 +932,12 @@ def test_retired_term_in_allowed_locations_is_accepted(tmp_path: pathlib.Path) -
         ("docs/development/design.md", "標識「証拠行」を読む。\n", True),
         ("docs/development/design.md", "振り返り担当の経緯。\n", True),
         (
-            "agent-basics/skills/writing-standards/references/notation-rules.md",
+            "agent-basics/skills/writing-standards/SKILL.md",
             "成果物を使う人自身が読むガイドの見出しや案内では「利用者向け」も使える。\n",
             False,
         ),
         (
-            "agent-basics/skills/writing-standards/references/notation-rules.md",
+            "agent-basics/skills/writing-standards/SKILL.md",
             "利用者が実装する。\n",
             True,
         ),
