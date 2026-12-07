@@ -89,9 +89,9 @@ async def test_remote_host_settings_are_limited_to_the_local_setting_list(
     monkeypatch.setattr(settings_routes, "_remote_snapshot", lambda _host, **_kwargs: (snapshot, None))
     page = screen_harness.page
     await page.goto(screen_harness.base_url + "/settings")
-    await page.get_by_role("navigation", name="設定の分類").get_by_text("利用枠", exact=True).click()
+    await page.get_by_role("navigation", name="設定の分類").get_by_text("環境", exact=True).click()
     expect = playwright.async_api.expect
-    await expect(page.locator('[data-setting="claude_usage_limit_wait"] [data-host="demo-host"]')).to_contain_text(
+    await expect(page.locator('[data-setting="agents_concurrency"] [data-host="demo-host"]')).to_contain_text(
         "このホストのatkにはない設定です"
     )
     await expect(page.locator('[data-setting="retired_remote_setting"]')).to_have_count(0)

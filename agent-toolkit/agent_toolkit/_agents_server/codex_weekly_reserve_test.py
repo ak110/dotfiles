@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import pathlib
 import time
 
@@ -149,7 +150,7 @@ async def test_check_start_blocks_codex_only_at_threshold() -> None:
 @pytest.mark.parametrize(("settings", "threshold"), [({}, 95.0), ({"codex_worker_quota_margin_percent": "20"}, 80.0)])
 @pytest.mark.asyncio
 async def test_check_start_threshold_follows_margin_setting(settings, threshold) -> None:
-    config.save_mutable_settings(settings)
+    config.save_mutable_settings({"account_settings": json.dumps({"codex:reserve-test": settings})})
     _record(threshold - 0.5)
     await codex_weekly_reserve.check_start("execute")
     _record(threshold)
@@ -159,7 +160,9 @@ async def test_check_start_threshold_follows_margin_setting(settings, threshold)
 
 @pytest.mark.asyncio
 async def test_disabled_reserve_stops_neither_start_nor_reply(monkeypatch, tmp_path) -> None:
-    config.save_mutable_settings({"codex_worker_quota_guard": "false"})
+    config.save_mutable_settings(
+        {"account_settings": json.dumps({"codex:reserve-test": {"codex_worker_quota_guard": "false"}})}
+    )
     _record(100.0)
     await codex_weekly_reserve.check_start("execute")
     await codex_weekly_reserve.check_reply(subscription=True)

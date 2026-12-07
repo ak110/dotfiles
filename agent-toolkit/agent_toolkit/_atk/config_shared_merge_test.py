@@ -112,7 +112,7 @@ def _recover(notes: pathlib.Path, via: str, monkeypatch: pytest.MonkeyPatch) -> 
         assert background_sync.run(notes)
         assert background_sync.read_status(notes)["state"] == "synced"
     else:
-        config_module.update_settings({"action": "set", "key": "codex_fast_mode", "value": "false"})
+        config_module.update_settings({"action": "set", "key": "session_review_auto_start", "value": "false"})
 
 
 def _shared(remote: pathlib.Path) -> dict[str, str]:

@@ -7,6 +7,7 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk import config, usage_limit_policy
+from agent_toolkit._common import usage_settings
 
 
 @pytest.mark.parametrize("engine", ["claude", "codex"])
@@ -19,9 +20,11 @@ def test_configured_usage_wait_policy(tmp_path: pathlib.Path, monkeypatch: pytes
     monkeypatch.setattr(platformdirs, "user_config_dir", lambda _name, **_kwargs: str(tmp_path))
     for name in config.config_environment_variable_names():
         monkeypatch.delenv(name, raising=False)
+    usage_settings.record_metadata("claude", {"account": "host-a", "contract": "max", "account_key": "key-a"})
+    usage_settings.record_metadata("codex", {"account": "codex-a", "contract": "pro"})
     key = f"{engine}_usage_limit_wait"
     with pytest.raises(SystemExit, match="0"):
-        atk.main(["config", "set", key, policy], home=tmp_path)
+        atk.main(["config", "set", "--account", "current", key, policy], home=tmp_path)
     assert tuple(usage_limit_policy.should_wait(engine, kind) for kind in ("five_hour", "seven_day", None)) == expected
     other = "codex" if engine == "claude" else "claude"
     assert usage_limit_policy.should_wait(other, "five_hour")
@@ -30,5 +33,5 @@ def test_configured_usage_wait_policy(tmp_path: pathlib.Path, monkeypatch: pytes
     assert usage_limit_policy.should_wait(engine, "seven_day_sonnet")
     before = (tmp_path / "config.json").read_bytes()
     with pytest.raises(SystemExit, match="2"):
-        atk.main(["config", "set", key, "invalid"], home=tmp_path)
+        atk.main(["config", "set", "--account", "current", key, "invalid"], home=tmp_path)
     assert (tmp_path / "config.json").read_bytes() == before

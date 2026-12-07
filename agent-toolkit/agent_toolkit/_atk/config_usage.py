@@ -18,6 +18,7 @@ from agent_toolkit._atk.environment import is_human_terminal
 from agent_toolkit._common import (
     claude_quota_guard,
     claude_usage_limit,
+    codex_fast_mode,
     codex_reserve,
     display_time,
     payg_budget,
@@ -329,13 +330,27 @@ def account_display_key(engine: str) -> str | None:
 
 
 def _setting_origin(key: str, account: str) -> str:
-    if key in config_settings.account_row(account):
-        return "account"
-    if key in config_settings.load_config():
-        return "saved"
-    path = config_settings.shared_settings_path()
-    shared = config_settings.load_shared_settings(path) if path is not None else {}
-    return "shared" if key in shared else "default"
+    return "account" if key in config_settings.account_row(account) else "default"
+
+
+def fast_start_snapshot() -> dict[str, str] | None:
+    """このホストで最後にCodexの委譲を起動した時の速度の判定を、画面と一覧の表示の形で返す。  pyfltr: allow-comment"""
+    previous = codex_fast_mode.latest_start_decision()
+    if previous is None:
+        return None
+    instant, decision = previous
+    if decision.automatic is False:
+        return {"at": instant, "source": "明示指定", "reason": decision.explanation}
+    if decision.automatic is None or decision.source == "legacy":
+        return {"at": instant, "source": "出所の記録なし", "reason": "自動判定かどうかを確認できない"}
+    start = {
+        "at": instant,
+        "reason": decision.explanation,
+        "source": {"current": "今回確認", "previous": "直前の成功判定", "unavailable": "確認不能"}[decision.source],
+    }
+    if decision.source != "unavailable":
+        start["speed"] = "高速" if decision.tier == "priority" else "通常"
+    return start
 
 
 def account_settings_view(profiles: dict[str, dict[str, Any]]) -> dict[str, Any]:
@@ -348,7 +363,6 @@ def account_settings_view(profiles: dict[str, dict[str, Any]]) -> dict[str, Any]
         view[engine] = [
             {
                 "key": key,
-                "title": config_settings.ACCOUNT_SETTING_TITLES[key],
                 "value": config_resolution.resolve_mutable_setting(key, account=account),
                 "origin": _setting_origin(key, account),
                 "choices": list(config_settings.SETTING_CHOICES.get(key, ())),
@@ -376,6 +390,10 @@ def usage_display_snapshot(observed: dict[str, Any], state: dict[str, Any]) -> d
         },
         "report_fetch": report_fetch(claude_account),
         "account_settings": account_settings_view(profiles),
+        "codex_fast_start": fast_start_snapshot(),
+        "unmoved_account_settings": [
+            {"key": key, "value": value} for key, value in config_resolution.legacy_account_settings().items()
+        ],
     }
     if state.get("refresh_context") == usage_settings.context_id():
         result.update(last_refresh_at=state.get("last_refresh_at"), refresh_failures=state.get("refresh_failures", []))

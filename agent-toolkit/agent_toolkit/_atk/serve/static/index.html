@@ -413,8 +413,15 @@
     </nav>
     </header>
     <section id="process-loop-status" class="reading-column" aria-labelledby="process-loop-status-heading" tabindex="0">
-      <h2 id="process-loop-status-heading">最新の状況</h2>
-      <dl id="process-loop-status-values"><dt>集計</dt><dd>取得中…</dd></dl>
+      <div class="process-loop-status-head">
+        <h2 id="process-loop-status-heading">最新の状況</h2>
+        <span id="process-loop-status-at" class="secondary-text"></span>
+      </div>
+      <dl id="process-loop-status-summary"><div><dt>集計</dt><dd>取得中…</dd></div></dl>
+      <details id="process-loop-status-details">
+        <summary>内訳</summary>
+        <dl id="process-loop-status-values"></dl>
+      </details>
     </section>
     <main id="process-loop-app" tabindex="-1" aria-labelledby="process-loop-heading">
       <h2 id="process-loop-heading" class="visually-hidden">process-loop</h2>

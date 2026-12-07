@@ -114,6 +114,28 @@ def local_app_data(environ: Mapping[str, str] | None = None) -> pathlib.Path:
     return (home() if environ is None else home_in(environ)) / "AppData" / "Local"
 
 
+MISE_DIRECTORY_NAMES = ("MISE_CONFIG_DIR", "MISE_DATA_DIR", "MISE_STATE_DIR", "MISE_CACHE_DIR")
+
+
+def mise_directories(environ: Mapping[str, str] | None = None) -> dict[str, str]:
+    """miseの設定・取得物・状態（信頼登録を含む）・キャッシュの保存先を返す。  pyfltr: allow-comment
+
+    `environ`のホームと保存先の変数から求める。
+    `MISE_*`の指定があればその値を使い、無ければXDGの各ディレクトリ（WindowsはLocal AppData）の下の`mise`とする。
+    `environ`を省くと現在の環境から求める。
+    """
+    current = runtime_environment.environment() if environ is None else environ
+    if sys.platform == "win32":
+        config = data = state = cache = local_app_data(environ)
+    else:
+        config = user_directory("XDG_CONFIG_HOME", ".config", environ)
+        data = user_directory("XDG_DATA_HOME", ".local/share", environ)
+        state = user_directory("XDG_STATE_HOME", ".local/state", environ)
+        cache = user_directory("XDG_CACHE_HOME", ".cache", environ)
+    defaults = dict(zip(MISE_DIRECTORY_NAMES, (config, data, state, cache), strict=True))
+    return {name: current.get(name) or str(defaults[name] / "mise") for name in MISE_DIRECTORY_NAMES}
+
+
 def known_local_app_data() -> pathlib.Path:
     return _known_folder(_FOLDERID_LOCAL_APP_DATA, "Local AppData")
 

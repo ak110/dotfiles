@@ -30,6 +30,7 @@ from agent_toolkit._common import (
 )
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.file_lock import acquire_lock, acquire_with_deadline, release_lock
+lazy from agent_toolkit._atk import config_accounts
 
 _ACTIVE: dict[str, tuple[str, str]] = {}
 _SECONDS: dict[str, float] = {}
@@ -611,7 +612,23 @@ def refresh(*, quiet: bool = False, environment: Mapping[str, str] | None = None
     if not quiet:
         for error in errors:
             print(f"利用枠の取得失敗（過去の観測は保持）: {error}")
+    _migrate_host_account_settings(quiet=quiet)
     return errors
+
+
+def _migrate_host_account_settings(*, quiet: bool) -> None:
+    """観測で分かったアカウントの行へ、廃止したホストの保存値を移す。  pyfltr: allow-comment"""
+    try:
+        moved = config_accounts.migrate_host_account_settings()
+    except (OSError, ValueError) as error:
+        logging.getLogger("agent-toolkit.usage").warning(
+            "端末の保存値に残るアカウントごとの設定をアカウントの行へ移せません。"
+            "atk config list で値を確かめ、atk config usage --refresh で再試行してください: %s",
+            error,
+        )
+        return
+    if moved and not quiet:
+        print("端末の保存値からアカウントの設定へ移した: " + "、".join(moved))
 
 
 def ensure_fresh(*, force: bool = False, environment: Mapping[str, str] | None = None) -> None:
