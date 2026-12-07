@@ -1,3 +1,4 @@
+import argparse
 import datetime
 import pathlib
 from typing import Any
@@ -162,28 +163,11 @@ def _add_mq_read_parsers(sub: Any) -> None:
         help_extra="FILENAME指定時は明示的照会として扱い、省略時の限定を適用しない。",
     )
     show_output = show.add_mutually_exclusive_group()
-    revision_options = (
-        " --all・--skip-pull・--type（all以外）・--source・明示の--target-repoとは併用できない。"
-        " 表示モードの--summary-only・--sectionとも併用できない。"
-    )
-    show_output.add_argument(
-        "--revision-only",
-        action="store_true",
-        help="ファイル名1件を指定し、同期後の更新版だけをJSONで表示する。" + revision_options,
-    )
-    show_output.add_argument(
-        "--expect-revisions",
-        metavar="JSON",
-        help="WI名と更新版の対応を渡し、1回の同期で全項目を照合する。位置引数のファイル名は取らない。" + revision_options,
-    )
-    show_output.add_argument(
-        "--with-revision",
-        action="store_true",
-        help="ファイル名1件を指定し、同期後のWIの本文とリビジョンをJSONで表示する。" + revision_options,
-    )
-    show.add_argument(
-        "--expect-revision", metavar="OID", help="--revision-onlyと組で指定し、同期したWIの更新版が異なると失敗する。"
-    )
+    # 撤去したWIの版の取得・照合の指定。旧い手順の呼び出しを止めないよう受理して読み捨てる。  pyfltr: allow-comment
+    for flag in ("--revision-only", "--with-revision"):
+        show.add_argument(flag, action="store_true", help=argparse.SUPPRESS)
+    for flag in ("--expect-revision", "--expect-revisions"):
+        show.add_argument(flag, help=argparse.SUPPRESS)
     show_output.add_argument(
         "--summary-only",
         action="store_true",
