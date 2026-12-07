@@ -44,6 +44,7 @@ from agent_toolkit._common import (
     process_scan,
     process_tree,
     short_pytest,
+    slot_wait_notice,
     storage_locations,
 )
 from agent_toolkit._common import wait_schedule as _wait_schedule
@@ -413,21 +414,7 @@ _WAIT_SCHEDULE_ENVIRONMENT_NAMES = (
 )
 
 
-def _notify_slot_wait(owner: execution_slot.SlotOwner | None) -> None:
-    """実行枠の待機を始めたことを、保持者の情報とともに標準エラーへ1回出力する。
-
-    出力が無いまま待つと、呼出元は待機と停止を区別できない。示す情報はpyfltrの`execution-slot`の警告とそろえる。
-    """
-    if owner is None:
-        holder = "保持者の記録を読めない"
-    else:
-        holder = f"label={owner.label}、pid={owner.pid}、cwd={owner.cwd}、acquired_at={owner.acquired_at}"
-    print(
-        f"pytest: 同じOSアカウントで別の検証が実行枠を保持しているため（{holder}）、その解放を待ってから試験を実行する。"
-        "待機時間は試験の処理時間に含まれない",
-        file=sys.stderr,
-        flush=True,
-    )
+_notify_slot_wait = slot_wait_notice.notifier("pytest", "試験を実行する", "待機時間は試験の処理時間に含まれない")
 
 
 def pytest_ignore_collect(collection_path: pathlib.Path, config: pytest.Config) -> bool | None:

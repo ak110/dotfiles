@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import pathlib
+import signal
 import subprocess
 import sys
 from unittest import mock
+
+import pytest
 
 from agent_toolkit import wait_ci
 from agent_toolkit._atk import wait_ci_forge
@@ -52,7 +56,6 @@ def test_gitlab_pipeline_list_includes_same_project_downstream(monkeypatch) -> N
 
 def test_main_wait_sha_uses_all_runs(monkeypatch) -> None:
     waited = mock.Mock(return_value=wait_ci.EXIT_SUCCESS)
-    monkeypatch.setattr(wait_ci, "_install_signal_handlers", lambda: None)
     monkeypatch.setattr(wait_ci, "wait_for_ci", waited)
 
     result = wait_ci.main(
@@ -72,6 +75,27 @@ def test_main_wait_sha_uses_all_runs(monkeypatch) -> None:
     assert result == wait_ci.EXIT_SUCCESS
     assert waited.call_args.args[0] == "a" * 40
     assert waited.call_args.kwargs["baseline_ids"] == frozenset()
+
+
+@pytest.mark.parametrize("sha", ["A" * 40, "invalid"])
+def test_main_restores_signal_handlers_of_the_caller(monkeypatch, sha: str) -> None:
+    """同じプロセスで呼んだ後、正常終了でも引数エラーでも呼び出し元の処理系が残る。  pyfltr: allow-comment"""
+    monkeypatch.setattr(wait_ci, "wait_for_ci", mock.Mock(return_value=wait_ci.EXIT_SUCCESS))
+
+    def caller(_signum, _frame) -> None:
+        raise AssertionError("呼ばれない")
+
+    numbers = (signal.SIGINT, signal.SIGTERM)
+    saved = {number: signal.signal(number, caller) for number in numbers}
+    try:
+        arguments = ["--wait-sha", sha, "--forge=github", "--repo", "github.com/owner/repository"]
+        arguments += ["--ref", "refs/heads/main", "--source-ref", "HEAD"]
+        with contextlib.suppress(SystemExit):
+            wait_ci.main(arguments)
+        assert all(signal.getsignal(number) is caller for number in numbers)
+    finally:
+        for number, handler in saved.items():
+            signal.signal(number, handler)
 
 
 def test_main_emits_utf8_in_non_utf8_environment(tmp_path: pathlib.Path) -> None:
