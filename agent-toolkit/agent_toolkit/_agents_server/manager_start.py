@@ -47,7 +47,7 @@ from agent_toolkit._agents_server.manager_start_lifecycle import (
 )
 from agent_toolkit._agents_server.plugin_root import SERVER_PLUGIN_ROOT
 from agent_toolkit._agents_server.responses import excluded_candidate_payload
-from agent_toolkit._agents_server.session_errors import ActionableRuntimeError
+from agent_toolkit._agents_server.session_errors import ActionableRuntimeError, CandidatesQuotaExhausted
 from agent_toolkit._agents_server.session_state import StartRequest
 from agent_toolkit._agents_server.state import LaunchKind, ModelCandidate, SessionState
 from agent_toolkit._atk import candidate_exclusions
@@ -138,8 +138,8 @@ def _check_claude_quota(model_type: str) -> None:
     reset_text = display_time.format_display_time(window.get("resets_at"), weekday=True)
     forecast_text = usage_forecast.format_forecast_ja(prediction)
     raise backends.StartCandidateUnavailable(
-        f"Claude週次枠の保護により新規Claudeサブスク委譲を抑制した"
-        f"（使用率={used_text}、閾値={threshold:g}%、見込み={forecast_text}、次回リセット={reset_text}）",
+        claude_quota_guard.REASON_PREFIX
+        + f"（使用率={used_text}、閾値={threshold:g}%、見込み={forecast_text}、次回リセット={reset_text}）",
         next_action=(
             "急ぎでない作業は別エンジン候補またはリセット後へ回す。"
             "緊急のバグ修正など今すぐClaudeで続行する必要があると判断した場合は、"
@@ -605,7 +605,10 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
             return unavailable_response
         if not uncertain_start:
             await _finish_unstarted_handoff(excluded_candidate_payload(excluded, excluded_session_ids))
-        raise ActionableRuntimeError(
+        quota_only = bool(excluded) and all(
+            candidate_exclusions.quota_exclusion(engine, reason) for (engine, _, _), reason in excluded.items()
+        )
+        raise (CandidatesQuotaExhausted if quota_only else ActionableRuntimeError)(
             "no available model candidates: "
             f"{model_type}; excluded={excluded_candidate_payload(excluded, excluded_session_ids)}",
             next_action="\n".join(

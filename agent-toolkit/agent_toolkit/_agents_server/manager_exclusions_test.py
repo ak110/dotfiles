@@ -13,12 +13,13 @@ from typing import Any
 
 import pytest
 
+from agent_toolkit._agents_server import backends, codex_weekly_reserve, mcp_transport, session_errors
 from agent_toolkit._agents_server import manager as server_manager
-from agent_toolkit._agents_server import session_errors
+from agent_toolkit._agents_server import manager_start as server_manager_start
 from agent_toolkit._agents_server.codex_protocol import ResourceReleaseError
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._atk import config_resolution, usage_refresh
-from agent_toolkit._common import unavailable_candidates
+from agent_toolkit._common import claude_quota_guard, unavailable_candidates
 from agent_toolkit._testing.agents_server_support import (
     DelayedUnavailableBackend,
     FakeBackend,
@@ -656,3 +657,62 @@ async def test_start_returns_successor_when_releasing_failed_candidate_fails(mon
         assert (response["engine"], response["model"]) == ("claude", "second")
         assert response["session_id"] in manager.sessions
         assert successor.start_calls == [("second", "medium", "delegate")]
+
+
+def _exhaust_codex_weekly_reserve() -> None:
+    now = time.time()
+    usage_refresh.record_codex(
+        {
+            "rateLimits": {
+                "limitId": "codex",
+                "planType": "promax",
+                "secondary": {"usedPercent": 100.0, "windowDurationMins": 10080, "resetsAt": int(now) + 86400},
+            }
+        },
+        account="reserve-test",
+        contract="promax",
+        observed_at=now,
+    )
+
+
+_CLAUDE_GUARD_REASON = claude_quota_guard.REASON_PREFIX + "（使用率=95%）"
+
+
+@pytest.mark.parametrize(
+    ("codex_reason", "claude_reason", "quota_only"),
+    [
+        (None, _CLAUDE_GUARD_REASON, True),
+        ("usageLimitExceeded", "429:five_hour", True),
+        (None, "claude CLIが見つからない", False),
+    ],
+    ids=["codex_reserve_and_claude_guard", "usage_limits", "with_start_failure"],
+)
+@pytest.mark.asyncio
+async def test_start_marks_exhaustion_by_quota_only(monkeypatch, tmp_path, codex_reason, claude_reason, quota_only):
+    monkeypatch.setattr(
+        _atk_config,
+        "parse_unresolved_model_candidates",
+        lambda *_args, **_kwargs: [("codex", "gpt-test", "medium"), ("claude", "opus", "medium")],
+    )
+    _atk_config.save_mutable_settings({"claude_payg_weekly_budget_usd": "0", "codex_payg_weekly_budget_usd": "0"})
+    if codex_reason is None:
+        _exhaust_codex_weekly_reserve()
+    else:
+
+        async def codex_limited(_model_type):
+            raise backends.StartCandidateUnavailable(codex_reason)
+
+        monkeypatch.setattr(codex_weekly_reserve, "check_start", codex_limited)
+
+    def claude_unavailable(_model_type):
+        raise backends.StartCandidateUnavailable(claude_reason, scope="launch_engine")
+
+    monkeypatch.setattr(server_manager_start, "_check_claude_quota", claude_unavailable)
+    async with server_manager.AgentsServerManager() as manager:
+        _install_backend(manager, "claude", FakeBackend(manager.sessions, "claude"))
+        _install_backend(manager, "codex", FakeBackend(manager.sessions, "codex"))
+        with pytest.raises(session_errors.ActionableRuntimeError, match="no available model candidates") as raised:
+            await manager.start("execute", "作業", str(tmp_path))
+    assert isinstance(raised.value, session_errors.CandidatesQuotaExhausted) is quota_only
+    expected = "quota_exhausted" if quota_only else "unexpected_error"
+    assert mcp_transport._exception_result("start", raised.value) == expected

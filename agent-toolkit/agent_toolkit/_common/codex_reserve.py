@@ -25,6 +25,8 @@ _RESERVE_BASE_PLAN = "promax"
 _RESERVE_PERCENT_OF_BASE = 5.0
 FLOOR_THRESHOLD = 50.0
 STALE_SECONDS = 300.0
+# 取り置きで止めた時の除外理由の書き出し。使用量の記録が利用枠による除外を見分けるのに使う。 pyfltr: allow-comment
+REASON_PREFIX = "Codexの週次枠をユーザーのチャット用に残すため、Codexの委譲を止めている"
 
 
 def threshold(plan: str | None) -> float:
@@ -53,8 +55,7 @@ class Reserve:
     def describe(self) -> str:
         reset_text = display_time.format_display_time(self.resets_at, weekday=True)
         return (
-            "Codexの週次枠をユーザーのチャット用に残すため、Codexの委譲を止めている"
-            f"（使用率={self.used_percent:g}%、閾値={self.threshold:g}%、"
+            REASON_PREFIX + f"（使用率={self.used_percent:g}%、閾値={self.threshold:g}%、"
             f"プラン={self.plan or '不明'}、次回リセット={reset_text}）"
         )
 
