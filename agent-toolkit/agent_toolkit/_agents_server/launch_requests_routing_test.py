@@ -11,7 +11,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from agent_toolkit._agents_server import cli_turn, launch_requests, mcp_tools
+from agent_toolkit._agents_server import cli_turn, launch_requests, launch_requests_materials, mcp_tools
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._atk import managed_temp as _managed_temp
 from agent_toolkit._common.next_action import ActionableError
@@ -506,16 +506,15 @@ async def test_publication_start_migrates_only_toolkit_roles(
     assert manager.start.await_args.kwargs["startup_inputs"] == inputs
 
 
-@pytest.mark.parametrize("stage", [None, "本文", "方針"])
+@pytest.mark.parametrize("stage", [None, "本文", "方針", "投入不要"])
 def test_wi_draft_review_requires_material_for_selected_stage(tmp_path: pathlib.Path, stage: str | None) -> None:
-    """段階省略の本文互換を保ち、方針と本文の条件付き必須資料を検査する。"""
     document = launch_requests.resolve_task_document_path("wi-draft-review")
     path = tmp_path / "資料.md"
     path.write_text("# 資料\n", encoding="utf-8")
     params = {name: str(path) for name in ("要求原本", "引き継ぎ記録先")}
     if stage is not None:
         params["確認段階"] = stage
-    material = "方針" if stage == "方針" else "原稿"
+    material = launch_requests_materials.WI_DRAFT_REVIEW_STAGE_MATERIALS[stage or "本文"]
     with pytest.raises(ActionableError, match=material):
         launch_requests._validate_required_prompt_inputs(document, params)
     params[material] = str(path)
@@ -523,3 +522,13 @@ def test_wi_draft_review_requires_material_for_selected_stage(tmp_path: pathlib.
     params[material] = str(tmp_path / "未作成.md")
     with pytest.raises(ActionableError, match=material):
         launch_requests._validate_required_prompt_inputs(document, params)
+
+
+def test_wi_draft_review_document_lists_declared_stages() -> None:
+    text = launch_requests.resolve_task_document_path("wi-draft-review").read_text(encoding="utf-8")
+    declared = set(launch_requests_materials.WI_DRAFT_REVIEW_STAGE_MATERIALS)
+    caller_input = re.search(r"^- `確認段階`: (.+)$", text, re.MULTILINE)
+    output = re.search(r"^確認段階: (.+)$", text, re.MULTILINE)
+    assert caller_input is not None and output is not None
+    assert set(re.findall(r"`([^`]+)`", caller_input[1])) == declared
+    assert set(output[1].split(" | ")) == declared

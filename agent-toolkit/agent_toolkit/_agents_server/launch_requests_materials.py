@@ -347,15 +347,18 @@ def _check_changed_screens(params: Mapping[str, str]) -> None:
         ) from error
 
 
+WI_DRAFT_REVIEW_STAGE_MATERIALS = {"方針": "方針", "本文": "原稿", "投入不要": "判定の記録"}
+
+
 def _check_explore_materials(task_document: pathlib.Path, params: Mapping[str, str]) -> None:
     role = task_document.name.removesuffix(task_documents.TASK_DOCUMENT_SUFFIX)
     if role == "usability-review":
         _check_changed_screens(params)
     if role == "wi-draft-review":
         stage = params.get("確認段階", "本文")
-        if stage not in {"方針", "本文"}:
-            raise _material_error("確認段階", "方針または本文を指定する。省略時は本文")
-        name = "方針" if stage == "方針" else "原稿"
+        if stage not in WI_DRAFT_REVIEW_STAGE_MATERIALS:
+            raise _material_error("確認段階", f"{'・'.join(WI_DRAFT_REVIEW_STAGE_MATERIALS)}のどれかを指定する。省略時は本文")
+        name = WI_DRAFT_REVIEW_STAGE_MATERIALS[stage]
         if not params.get(name):
             raise _material_error(name, f"{stage}段階で必要")
         for material in (name, "要求原本", "調査原本", "ユーザー向け部分", "dry-run出力"):
