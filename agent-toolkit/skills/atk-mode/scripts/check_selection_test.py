@@ -393,6 +393,11 @@ def _many_lane_selection(unfinished: int, lanes: list[str]) -> dict[str, object]
     return {"選定": items, "レーン順序": [{"レーン": lane} for lane in lanes]}
 
 
+@pytest.fixture(name="many_cpus")
+def _many_cpus(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("agent_toolkit._plan.selection.os.cpu_count", lambda: 32)
+
+
 def _two_additions() -> tuple[list[str], list[dict[str, typing.Any]]]:
     names = [f"20261201-160000-{number:03}.md" for number in range(1, 3)]
     return names, [{"filename": name, "prerequisites": [], "staleness": "ok"} for name in names]
@@ -406,6 +411,7 @@ def _two_additions() -> tuple[list[str], list[dict[str, typing.Any]]]:
         (85, False, "lane-09", 87),
     ],
 )
+@pytest.mark.usefixtures("many_cpus")
 def test_addition_bound_counts_unfinished_and_added_wis(
     unfinished: int, integrated: bool, target: str, expected_count: int
 ) -> None:
@@ -425,6 +431,7 @@ def test_addition_bound_counts_unfinished_and_added_wis(
     assert count == expected_count and lane_bound(count) == (count + 9) // 10
 
 
+@pytest.mark.usefixtures("many_cpus")
 def test_addition_rejects_new_lane_beyond_bound_after_addition() -> None:
     existing = _many_lane_selection(75, [f"lane-{number:02}" for number in range(1, 9)])
     names, facts = _two_additions()
