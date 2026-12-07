@@ -18,11 +18,12 @@ from agent_toolkit._testing.codex_backend_support import _completed_turn
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
 
-def _record(percent: float, plan: str = "promax") -> None:
+def _record(percent: float, plan: str = "promax", *, remaining: int = 7 * 86400 + 3600) -> None:
+    # 既定は週の始めより前の観測で、経過0に切り詰めて閾値は設定どおりになる（余裕幅は週の経過で減る）。  # pyfltr: allow-comment
     now = time.time()
     bucket = {
         "limitId": "codex",
-        "secondary": {"usedPercent": percent, "windowDurationMins": 10080, "resetsAt": int(now) + 86400},
+        "secondary": {"usedPercent": percent, "windowDurationMins": 10080, "resetsAt": int(now) + remaining},
     }
     if plan:
         bucket["planType"] = plan
@@ -190,6 +191,16 @@ async def test_manager_skips_codex_candidate_at_threshold(monkeypatch, tmp_path)
         result = await manager.start("execute", "作業", str(tmp_path))
     assert result["engine"] == "claude"
     assert not codex.start_calls and claude.start_calls
+
+
+@pytest.mark.parametrize(("remaining_days", "threshold"), [(3.5, 100 - 5 * (0.4 / 0.9)), (0.5, 100.0)])
+@pytest.mark.asyncio
+async def test_check_start_threshold_decays_with_week_elapsed(remaining_days, threshold) -> None:
+    _record(threshold - 0.5, remaining=int(remaining_days * 86400))
+    await codex_weekly_reserve.check_start("execute")
+    reserve = codex_reserve.observed()
+    assert reserve is not None
+    assert reserve.threshold == pytest.approx(threshold, abs=0.05), "週の半ばは余裕の約44%、90%経過の後は0を残す"
 
 
 def _turn_starts(client: harness.MemoryAppServer) -> int:

@@ -526,6 +526,7 @@ def _codex_reserve(metadata: dict[str, Any], *, enabled: bool, margin_percent: s
             "enabled": enabled,
             "plan": plan,
             "threshold": codex_reserve.threshold(plan, margin_percent),
+            "configured_threshold": codex_reserve.threshold(plan, margin_percent),
             "used_percent": None,
             "reached": False,
         }
@@ -533,9 +534,18 @@ def _codex_reserve(metadata: dict[str, Any], *, enabled: bool, margin_percent: s
         "enabled": enabled,
         "plan": observed.plan,
         "threshold": observed.threshold,
+        "configured_threshold": codex_reserve.threshold(observed.plan, margin_percent),
         "used_percent": observed.used_percent,
         "reached": enabled and observed.reached,
     }
+
+
+def _threshold_text(state: dict[str, Any]) -> str:
+    text = f"{state['threshold']:g}%"
+    configured = state.get("configured_threshold")
+    if isinstance(configured, (int, float)) and configured != state["threshold"]:
+        text += f"（週の経過で余裕幅を減らす前は{configured:g}%）"
+    return text
 
 
 def dispatch(
@@ -633,7 +643,7 @@ def dispatch(
         used = reserve["used_percent"]
         print(
             f"Codex 週次の取り置き: 設定={'有効' if reserve['enabled'] else '無効'}、"
-            f"プラン={reserve['plan'] or '不明'}、閾値={reserve['threshold']:g}%、"
+            f"プラン={reserve['plan'] or '不明'}、閾値={_threshold_text(reserve)}、"
             f"使用率={'未取得' if used is None else f'{used:g}%'}"
             + (
                 "（閾値以上ではCodexのサブスク接続による新規起動と新しいturnを止める"
@@ -644,7 +654,7 @@ def dispatch(
         )
         print(
             f"Claude 週次のペース保護: 設定={'有効' if claude_guard['enabled'] else '無効'}、"
-            f"閾値={claude_guard['threshold']:g}%、見込み={claude_guard['forecast']}"
+            f"閾値={_threshold_text(claude_guard)}、見込み={claude_guard['forecast']}"
             + (
                 f"（見込み{claude_guard['threshold']:g}%超ではClaudeのサブスク接続による新規起動を止める"
                 f"{'。現在停止中' if claude_guard['blocked'] else ''}。{_OTHER_CANDIDATES}）"

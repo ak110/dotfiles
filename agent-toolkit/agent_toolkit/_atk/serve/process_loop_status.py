@@ -163,6 +163,7 @@ def _usage(now: float) -> dict[str, str | bool | None]:
         window, prediction = claude_quota_guard.observed(now=now)
         if window is None or claude_quota_guard.stale(window, now=now):
             return None
+        threshold = claude_quota_guard.effective_threshold(threshold, window, now=now)
         if claude_quota_guard.exceeds_threshold(prediction, threshold=threshold):
             return f"週次枠の保護（閾値 {threshold:g}%）"
         return False if prediction.kind in {"zero", "sufficient"} else None
