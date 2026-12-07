@@ -100,7 +100,11 @@ def test_import_and_reopen(
                 pytest.fail(f"想定外の照会: {command}")
 
     monkeypatch.setattr(alerts, "run_alert_json_command", gh)
-    assert github_submission.check_and_submit(tmp_path, _REPO, now=_NOW) == len(expected)
+    assert github_submission.check_and_submit(tmp_path, _REPO, now=_NOW) == (
+        github_submission.ImportResult(enabled=True, submitted=len(expected))
+        if visibility == "public"
+        else github_submission.ImportResult(enabled=True, failed=True)
+    )
     assert int(git_repository.git_output(tmp_path, "rev-list", "--count", "HEAD")) == before + bool(expected)
     if visibility != "public":
         assert len(commands) == 1
@@ -126,18 +130,18 @@ def test_import_and_reopen(
             assert metadata["choices"] == "取り込む,取り込まない"
         path.write_text(text.replace("state: inbox", "state: adopted"), encoding="utf-8")
     assert actual == expected
-    assert github_submission.check_and_submit(tmp_path, _REPO, now=_NOW) == 0
+    assert github_submission.check_and_submit(tmp_path, _REPO, now=_NOW).submitted == 0
     closed = True
-    assert github_submission.check_and_submit(tmp_path, _REPO, now=_NOW) == 0
+    assert github_submission.check_and_submit(tmp_path, _REPO, now=_NOW).submitted == 0
     closed = False
-    assert github_submission.check_and_submit(tmp_path, _REPO, now=_NOW) == 0
+    assert github_submission.check_and_submit(tmp_path, _REPO, now=_NOW).submitted == 0
     assert int(git_repository.git_output(tmp_path, "rev-list", "--count", "HEAD")) == before + bool(expected)
 
 
 def test_disabled_does_not_query(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
     monkeypatch.setattr(config_settings, "repository_settings", lambda **_kwargs: {_REPO: {"github_issues": False}})
     monkeypatch.setattr(alerts, "run_alert_json_command", lambda *_a, **_k: pytest.fail("照会してはいけない"))
-    assert github_submission.check_and_submit(tmp_path, _REPO, now=_NOW) == 0
+    assert github_submission.check_and_submit(tmp_path, _REPO, now=_NOW) == github_submission.ImportResult(enabled=False)
 
 
 @pytest.mark.parametrize(
@@ -185,9 +189,11 @@ def test_invalid_list_discards_the_whole_response(
         return [[{"not_filename": "bad.py"}]]
 
     monkeypatch.setattr(alerts, "run_alert_json_command", gh)
-    assert github_submission.check_and_submit(tmp_path, _REPO, now=_NOW) == 0
+    assert github_submission.check_and_submit(tmp_path, _REPO, now=_NOW) == github_submission.ImportResult(
+        enabled=True, failed=True
+    )
     warning = capsys.readouterr().err
-    assert warning.startswith(f"警告: GitHubのIssueとPRを取り込めません（{_REPO}）: {label}")
+    assert warning.startswith(f"失敗: GitHubのIssueとPRを取り込めません（{_REPO}）: {label}")
     assert ("変更ファイル一覧の応答形状が不正" if endpoint == "files" else "既知の状態がありません") in warning
     assert f'次の操作: `gh api --hostname github.com "{route}" --paginate --slurp`' in warning
     assert "gh auth status" not in warning and "atk config repos list" not in warning
@@ -211,7 +217,9 @@ def test_repository_lookup_failure_keeps_access_guidance(
         raise alerts.AlertCollectError(f"GitHub照会が失敗しました（exit=1）: Authorization: Bearer {secret}")
 
     monkeypatch.setattr(alerts, "run_alert_json_command", gh)
-    assert github_submission.check_and_submit(tmp_path, _REPO, now=_NOW) == 0
+    assert github_submission.check_and_submit(tmp_path, _REPO, now=_NOW) == github_submission.ImportResult(
+        enabled=True, failed=True
+    )
     warning = capsys.readouterr().err
     assert f"（{_REPO}）: リポジトリ情報" in warning
     assert "repos/owner/repo" in warning
@@ -249,7 +257,9 @@ def test_unregistered_branch_points_to_repository_settings(
     before = git_repository.git_output(tmp_path, "rev-parse", "HEAD")
     _provide_issue(monkeypatch)
 
-    assert github_submission.check_and_submit(tmp_path, _REPO, now=_NOW, branch="unregistered") == 0
+    assert github_submission.check_and_submit(
+        tmp_path, _REPO, now=_NOW, branch="unregistered"
+    ) == github_submission.ImportResult(enabled=True, failed=True)
     warning = capsys.readouterr().err
     assert f"（{_REPO}）: {_REPO}は系統を登録していない" in warning
     assert f"`atk config repos set {_REPO} --branches" in warning
@@ -269,7 +279,9 @@ def test_save_failure_points_to_private_notes(
         raise PermissionError("試験で保存先への書き込みを拒否")
 
     monkeypatch.setattr(add, "add_entries_locked", cannot_write)
-    assert github_submission.check_and_submit(notes, _REPO, now=_NOW) == 0
+    assert github_submission.check_and_submit(notes, _REPO, now=_NOW) == github_submission.ImportResult(
+        enabled=True, failed=True
+    )
     warning = capsys.readouterr().err
     assert f"（{_REPO}）: 試験で保存先への書き込みを拒否" in warning
     assert "次の操作: `atk config get private_notes`" in warning
@@ -302,7 +314,9 @@ def test_concurrent_queue_update_rolls_back_and_defers(
         return run_git(args, working_directory, **kwargs)
 
     monkeypatch.setattr(sync, "run_git", advance_on_push)
-    assert github_submission.check_and_submit(notes, _REPO, now=_NOW) == 0
+    assert github_submission.check_and_submit(notes, _REPO, now=_NOW) == github_submission.ImportResult(
+        enabled=True, failed=True
+    )
     warning = capsys.readouterr().err
     assert f"（{_REPO}）: 共有キューが更新された" in warning
     assert "次の操作: 次回の定期確認に任せてください" in warning
@@ -338,5 +352,5 @@ def test_rejects_mismatched_source(monkeypatch: pytest.MonkeyPatch, tmp_path: pa
         return [[{"state": "open", "number": 1, "html_url": url, "user": {"login": "owner"}}]]
 
     monkeypatch.setattr(alerts, "run_alert_json_command", gh)
-    assert github_submission.check_and_submit(tmp_path, _REPO, now=_NOW) == 0
+    assert github_submission.check_and_submit(tmp_path, _REPO, now=_NOW).submitted == 0
     assert not alerts.existing_github_sources(tmp_path, _REPO)

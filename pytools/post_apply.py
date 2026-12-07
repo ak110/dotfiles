@@ -378,8 +378,6 @@ def main(
     if args.prune_only and args.prune_only_if_minimal:
         parser.error("--prune-onlyと--prune-only-if-minimalは同時に指定できません")
     dotfiles_mode.select(args.mode)
-    if args.prune:
-        os.environ["DOTFILES_PRUNE"] = "1"
     if runner is None:
         root = common.find_dotfiles_root()
         if root is None:

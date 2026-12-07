@@ -1,7 +1,6 @@
 # pylint: disable=protected-access  # 対象分類・削除境界の内部関数を隔離環境で検証する。
 
 import importlib
-import os
 import subprocess
 from pathlib import Path
 
@@ -88,17 +87,15 @@ def test_minimal_mise_install_explicitly_selects_only_lightweight_tools(monkeypa
     assert calls == [["install", "chezmoi", "fzf", "gh", "glab", "glow", "jq", "ripgrep"]]
 
 
-def test_post_apply_mode_and_prune_flags_are_transmitted(monkeypatch, tmp_path):
+def test_post_apply_mode_is_transmitted_and_prune_is_accepted(monkeypatch, tmp_path):
     path = tmp_path / "config.json"
     monkeypatch.setattr(dotfiles_mode, "configuration_path", lambda: path)
     monkeypatch.setenv(dotfiles_mode.MODE_ENV, "full")
-    monkeypatch.setenv("DOTFILES_PRUNE", "0")
     with pytest.raises(SystemExit) as result:
         post_apply.main(["--mode", "minimal", "--prune"], runner=lambda: ([], []))
     assert result.value.code == 0
     assert dotfiles_mode.is_minimal()
     assert path.is_file()
-    assert os.environ["DOTFILES_PRUNE"] == "1"
 
 
 def test_prune_runs_after_all_post_apply_steps(monkeypatch):
@@ -113,7 +110,6 @@ def test_prune_runs_after_all_post_apply_steps(monkeypatch):
         calls.append("prune")
         return post_apply_outcome.PostApplyOutcome(changed=True)
 
-    monkeypatch.setenv("DOTFILES_PRUNE", "1")
     monkeypatch.setenv(dotfiles_mode.MODE_ENV, "minimal")
     monkeypatch.setattr(post_apply, "DEFAULT_STEPS", [post_apply._StepSpec("fixture", setup)])
     monkeypatch.setattr(post_apply, "_home_is_substituted", lambda: False)

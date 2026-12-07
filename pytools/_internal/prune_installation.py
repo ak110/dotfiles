@@ -435,7 +435,7 @@ def _remove_installation() -> post_apply_outcome.PostApplyOutcome:
     root = common.find_dotfiles_root()
     if root is None:
         return post_apply_outcome.PostApplyOutcome(
-            failure="dotfilesルートを解決できません", next_action="作業ツリーでupdate-dotfiles --pruneを再実行してください。"
+            failure="dotfilesルートを解決できません", next_action="作業ツリーでupdate-dotfilesを再実行してください。"
         )
     changed = False
     try:
@@ -558,7 +558,7 @@ def _remove_installation() -> post_apply_outcome.PostApplyOutcome:
         return post_apply_outcome.PostApplyOutcome(
             changed=changed,
             failure=str(error),
-            next_action="失敗理由に示された環境設定と使用中のプロセスを確認し、update-dotfiles --pruneを再実行してください。",
+            next_action="失敗理由に示された環境設定と使用中のプロセスを確認し、update-dotfilesを再実行してください。",
         )
     return post_apply_outcome.PostApplyOutcome(changed=True)
 
