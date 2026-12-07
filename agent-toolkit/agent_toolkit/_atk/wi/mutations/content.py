@@ -481,6 +481,20 @@ def cmd_record_observation(args: argparse.Namespace, private_notes: pathlib.Path
     cmd_append(args, private_notes, message, observation=True)
 
 
+def _duplicate_leading_h2(body: str, message: str) -> str | None:
+    """追記の最初の行が本文の既存のH2（`## 処理結果`を除く）と同じ見出しなら、その見出しを返す。 pyfltr: allow-comment
+
+    同じ見出しの節が2つあると、最後の節だけを読む照合（完成条件、逐語引用など）が前の節を照合の対象から外す。
+    """
+    first = next((line.strip() for line in message.splitlines() if line.strip()), "")
+    if not first.startswith("## ") or first == "## 処理結果":
+        return None
+    name = first.removeprefix("## ").strip()
+    text = (_frontmatter.parse_frontmatter(body) or ({}, body))[1]
+    existing = {heading.strip() for _token, heading in _headings.parse_h2_headings(text)}
+    return name if name in existing else None
+
+
 def cmd_append(
     args: argparse.Namespace,
     private_notes: pathlib.Path,
@@ -509,6 +523,15 @@ def cmd_append(
     entry_type = _wi_entries.entry_type_of(path, normalized)
     if not observation:
         _add_validation.reject_appended_placeholders(normalized, message, entry_type=entry_type)
+        if entry_type == WI_TYPE_AWI and (duplicate := _duplicate_leading_h2(normalized, message)) is not None:
+            _outcome.report_failure(
+                f"追記を拒否した: 追記の見出し「## {duplicate}」は本文の既存の節と同じです: {path.name}",
+                next_action=(
+                    "既存の節への追加は`## 追記: <主題>`の見出しで追記するか、"
+                    "その節を直した本文全体を`atk wi edit <ファイル名> --body-file <原稿>`で置き換える"
+                ),
+            )
+            sys.exit(1)
     if observation:
         if entry_type != WI_TYPE_AWI:
             raise WebInputError("再開記録を更新できるのは未終了AWIだけです", next_action="未終了AWIを指定する")

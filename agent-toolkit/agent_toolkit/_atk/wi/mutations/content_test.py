@@ -523,3 +523,39 @@ def test_agent_environment_rejects_malformed_user_comment_structure(
     assert next_action.startswith("次の操作: ")
     assert "ユーザーコメント節" in next_action
     assert "除いて再実行する" in next_action
+
+
+@pytest.mark.parametrize("agent", [True, False])
+@pytest.mark.parametrize(
+    ("message", "accepted"),
+    [
+        ("## 完成条件\n\n1. 追記した条件", False),
+        ("## 追記: 完成条件の訂正\n\n1. 追記した条件", True),
+        ("## 処理結果\n\n記録", True),
+        ("本文だけの追記\n\n## 完成条件\n\n後ろの見出し", True),
+    ],
+)
+def test_append_rejects_leading_heading_of_existing_section(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    agent: bool,
+    message: str,
+    accepted: bool,
+) -> None:
+    notes = _setup_notes(tmp_path)
+    path = _write_awi_file(notes, "fb.md", body="# 題名\n\n## 完成条件\n\n1. 元の条件")
+    original = path.read_bytes()
+    if agent:
+        monkeypatch.setenv("AI_AGENT", "1")
+    monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
+
+    with pytest.raises(SystemExit) as exc_info:
+        atk.main(_edit_body_args(tmp_path, "fb.md", message, append=True), home=tmp_path)
+
+    assert (exc_info.value.code == 0) is accepted
+    if not accepted:
+        assert path.read_bytes() == original
+        err = capsys.readouterr().err
+        assert "「## 完成条件」は本文の既存の節と同じ" in err
+        assert "## 追記:" in err and "--body-file" in err

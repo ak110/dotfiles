@@ -140,7 +140,7 @@ def continuation_prompt(
             }
             raise ActionableError(
                 str(error),
-                next_action="実在するファイルの絶対パス1件か、その非空JSON配列を渡す。最小の再実行形: "
+                next_action="実在するファイルの絶対パス1件か、重複の無いその非空JSON配列を渡す。最小の再実行形: "
                 + json.dumps({"instruction": contract.instruction, "extra_params": corrected}, ensure_ascii=False),
             ) from error
         if contract.instruction == "レビュー指摘の対応をせよ" and name == "レビュー指摘管理表":
