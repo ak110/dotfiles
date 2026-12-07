@@ -10,17 +10,12 @@ from typing import Any
 
 from agent_toolkit._atk import lane_records, lane_report, status_resources
 from agent_toolkit._atk.loop import runner, state_file, supervisor_records
-from agent_toolkit._atk.serve import entry_index, process_loop_status
+from agent_toolkit._atk.serve import entry_index, process_loop_status, wi_operations
 from agent_toolkit._atk.wi import branches as wi_branches
 from agent_toolkit._atk.wi import constants as wi_constants
-from agent_toolkit._atk.wi import filters as wi_filters
 from agent_toolkit._atk.wi import readiness as wi_readiness
 from agent_toolkit._atk.wi import uwi_scan as wi_uwi_scan
 from agent_toolkit._common import private_notes as wi_private_notes
-
-WINDOW_SHORT = 1800
-WINDOW_LONG = 10800
-TARGET_NON_MERGE_3H = 60
 
 
 def _history(notes: pathlib.Path, now: float) -> tuple[dict[str, int], dict[str, int]] | None:
@@ -32,6 +27,18 @@ def _history(notes: pathlib.Path, now: float) -> tuple[dict[str, int], dict[str,
     if not (notes / ".git").exists():
         return None
     return process_loop_status._history(notes, now)  # pylint: disable=protected-access  # noqa: SLF001
+
+
+def _adoptions(notes: pathlib.Path, now: float) -> dict[str, dict[str, int | None]] | None:
+    """採用件数を、`atk wi process-loop status`・process-loop画面と同じ定義で数える。
+
+    定義が分かれると監査役とオーケストレーターが見る件数がずれるため、`process_loop_status.throughput`を使う。
+    pyfltr: allow-comment
+    """
+    if not (notes / ".git").exists():
+        return None
+    short, long = process_loop_status.throughput(wi_operations.Operations(notes), now)["windows"]
+    return {"30m": short, "3h": long}
 
 
 def _rotation_times(state: Mapping[str, Any] | None) -> list[float] | None:
@@ -71,20 +78,16 @@ def _age_seconds(timestamp: object, now: float) -> int | None:
     return None
 
 
-def _scan_queue(notes: pathlib.Path, now: float) -> tuple[dict[str, Any] | None, dict[str, bool] | None]:
+def _scan_queue(notes: pathlib.Path, now: float) -> dict[str, Any] | None:
     if not notes.is_dir():
-        return None, None
+        return None
     try:
         index = entry_index.EntryIndex(notes, cache_path=None)
         entries, warnings = index.scan(wi_constants.WI_STATES)
     except OSError, ValueError:
-        return None, None
-    non_merge_awi_by_name: dict[str, bool] = {
-        row.path.name: row.kind == wi_constants.WI_TYPE_AWI and wi_filters.merge_branch(row.kind, row.metadata) is None
-        for row in entries
-    }
+        return None
     if warnings:
-        return None, non_merge_awi_by_name
+        return None
     now_utc = datetime.datetime.fromtimestamp(now, tz=datetime.UTC)
     try:
         resolver_cache: dict[str, str | None] = {}
@@ -97,7 +100,7 @@ def _scan_queue(notes: pathlib.Path, now: float) -> tuple[dict[str, Any] | None,
             resolver_cache=resolver_cache,
         )
     except OSError, ValueError:
-        return None, non_merge_awi_by_name
+        return None
     ready_set = set(readiness.ready)
     merge_counts: Counter[str] = Counter()
     ready_count = 0
@@ -123,16 +126,13 @@ def _scan_queue(notes: pathlib.Path, now: float) -> tuple[dict[str, Any] | None,
             and not wi_uwi_scan.is_uwi_answered(row.text)
         ):
             unanswered_uwi += 1
-    return (
-        {
-            "ready": ready_count,
-            "merge": {key: merge_counts[key] for key in ("ready", "hold", "processing")},
-            "hold": hold_count,
-            "cooldown": len(readiness.cooldown_pending),
-            "unanswered_uwi": unanswered_uwi,
-        },
-        non_merge_awi_by_name,
-    )
+    return {
+        "ready": ready_count,
+        "merge": {key: merge_counts[key] for key in ("ready", "hold", "processing")},
+        "hold": hold_count,
+        "cooldown": len(readiness.cooldown_pending),
+        "unanswered_uwi": unanswered_uwi,
+    }
 
 
 def _lane_reports_summary(record_path: pathlib.Path, lane_name: str, now: float) -> tuple[str | None, int | None, int]:
@@ -280,36 +280,27 @@ def collect(
     resolved_notes = wi_private_notes.default_private_notes() if private_notes is None else private_notes
     state = state_file.read(resolved_dir)
     supervisor = _supervisor_summary(resolved_dir, state, resolved_now)
-    queue, non_merge_awi_by_name = _scan_queue(resolved_notes, resolved_now)
+    queue = _scan_queue(resolved_notes, resolved_now)
     history = _history(resolved_notes, resolved_now)
     rotations = _rotation_times(state)
-    added_times: list[float] | None = None
-    adopted_all_times: list[float] | None = None
-    adopted_non_merge_times: list[float] | None = None
-    if history is not None:
-        added_map, adopted_map = history
-        added_times = [float(stamp) for stamp in added_map.values()]
-        adopted_all_times = [float(stamp) for stamp in adopted_map.values()]
-        if non_merge_awi_by_name is not None:
-            adopted_non_merge_times = [
-                float(stamp) for name, stamp in adopted_map.items() if non_merge_awi_by_name.get(name, False)
-            ]
+    added_times = None if history is None else [float(stamp) for stamp in history[0].values()]
+    adoptions = _adoptions(resolved_notes, resolved_now)
 
     windows = {
         label: {
-            "adopted_total": _count_window(adopted_all_times, resolved_now, duration),
-            "adopted_non_merge": _count_window(adopted_non_merge_times, resolved_now, duration),
+            "adopted_total": None if adoptions is None else adoptions[label]["adopted"],
+            "adopted_non_merge": None if adoptions is None else adoptions[label]["adopted_regular"],
             "added": _count_window(added_times, resolved_now, duration),
             "rotations": _count_window(rotations, resolved_now, duration),
         }
-        for label, duration in (("30m", WINDOW_SHORT), ("3h", WINDOW_LONG))
+        for label, duration in (("30m", process_loop_status.INTERVAL), ("3h", process_loop_status.WINDOW))
     }
 
     pressure = status_resources.queue_pressure(resolved_now)
     load = status_resources.load_pressure()
     return {
         "at": resolved_now,
-        "target_non_merge_3h": TARGET_NON_MERGE_3H,
+        "target_non_merge_3h": process_loop_status.TARGET_REGULAR_3H,
         "supervisor": supervisor,
         "windows": windows,
         "queue": queue,

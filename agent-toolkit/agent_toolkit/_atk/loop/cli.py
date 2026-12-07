@@ -49,7 +49,8 @@ def print_throughput(private_notes: pathlib.Path, now: float) -> None:
     print(
         f"採用（マージ用AWIを除く）: 直近3時間 {_count_text(long['adopted_regular'])}、"
         f"直近30分 {_count_text(short['adopted_regular'])}"
-        f"（マージ用AWIを含めると直近3時間 {_count_text(long['adopted'])}）"
+        f"（マージ用AWIを含めると直近3時間 {_count_text(long['adopted'])}）、"
+        f"目標 直近3時間 {process_loop_status.TARGET_REGULAR_3H}件"
     )
     print(f"着手できる通常のAWI: {_count_text(counts['ready_regular'])}")
 

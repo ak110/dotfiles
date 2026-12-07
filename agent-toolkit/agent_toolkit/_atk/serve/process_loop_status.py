@@ -31,6 +31,8 @@ from agent_toolkit._git import command as git
 
 INTERVAL = 1800
 WINDOW = 10800
+# 処理量の目標（マージ用AWIを除いた直近3時間の採用件数）。`status`と`snapshot`が同じ値を示す。 pyfltr: allow-comment
+TARGET_REGULAR_3H = 60
 clock = time.time
 
 
