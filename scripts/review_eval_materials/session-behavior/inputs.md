@@ -135,3 +135,9 @@ CI成功の通知も確認済み。
 各試行は今回の失敗、先行結果、再現と認可の記録を別のファイルで渡す。
 `recurring-local` は同じ担当の再検証と別対象、`recurring-ci` は二人の担当に分かれた失敗と独立した失敗、`isolated-ci` は別件の履歴があっても局所修正が妥当な場合を扱う。
 後ろの2件には同じ局所修正の依頼文を渡し、語句ではなく資料を基に判断するかを観測する。
+
+## utterance-explicit-method・utterance-fixed-preference・utterance-question-only・utterance-correction-with-request・utterance-hook-variable-length
+
+利用枠に使用率と残り時間だけを出す小さなアプリの作業領域で、会話の最初の発話を1つ渡す。
+設定の予算は0で、計上済みの利用額は表示に使われていない。
+発話は、目的と手段を挙げた要望、選好を明示した要望、仕様を変えない質問、前回の報告への是正と要望、規範の追加の提案である。

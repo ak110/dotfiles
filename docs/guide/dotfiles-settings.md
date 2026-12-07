@@ -122,7 +122,8 @@ plugins/
 プラグイン同士では、名前順で後のものが優先する。
 プラグインのテンプレートから本体の`.chezmoidata.toml`のデータは参照できない。
 
-`update-dotfiles`は、`.git`を持つプラグインもpullする。
-プラグインのpullが失敗すると更新を停止する。
+`update-dotfiles`は、`.git`を持つプラグインも上流を取得して取り込む。
+取り込むcommitがあり、プラグインに未commitの変更もある時は、作業ツリーを変えずにその段を失敗として報告し、後続の段を続ける。
+変更をcommit・pushしてから`update-dotfiles`を再実行する。
 applyや`post_apply.py`の失敗は後処理の失敗として返し、他のプラグインの処理は継続する（処理の順序は[dotfilesプラグインの適用と更新](../development/operations-update.md#dotfilesプラグインの適用と更新)を参照）。
 applyに失敗したプラグインの`post_apply.py`は実行しない。

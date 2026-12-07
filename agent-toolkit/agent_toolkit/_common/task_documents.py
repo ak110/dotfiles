@@ -322,7 +322,7 @@ def parse_required_inputs_when(raw: object, declared: Collection[str]) -> tuple[
     return tuple(entries)
 
 
-STARTUP_DOCUMENT_REFERENCE = re.compile(r"(?:agent-toolkit|agent-basics):[a-z0-9-]+/(?:[a-z0-9-]+/)*[a-z0-9.-]+\.md")
+STARTUP_DOCUMENT_REFERENCE = re.compile(r"(?:agent-toolkit|agent-basics):[a-z0-9-]+/(?:[a-z0-9-]+/)*(?:SKILL|[a-z0-9.-]+)\.md")
 """`startup_documents`が受理する資料の参照。`<plugin名>:<スキル名>/<スキルのディレクトリからの相対パス>`の形とする。"""
 
 

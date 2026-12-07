@@ -8,7 +8,7 @@
 メインが`atk run-script session-review-evidence`の`--detail`で照会する。
 
 本スクリプトはデータ取得を目的とし、合否を判定しないため、
-`agent-basics:coding-standards/references/check-script-design.md`が定める「成功時無出力」規定は適用せず、
+`agent-basics:coding-standards/SKILL.md`「機械チェックスクリプト」が定める「成功時無出力」規定は適用せず、
 引数誤用と準備項目を取得できない実行前エラーを終了コード2とする区分だけを踏襲する。
 """
 

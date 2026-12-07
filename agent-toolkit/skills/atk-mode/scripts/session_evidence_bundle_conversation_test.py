@@ -73,7 +73,7 @@ def test_bundle_extracts_startup_delivery_between_resources_and_advice(tmp_path:
     assert evidence.main([str(transcript), "--bundle", str(bundle)]) == 0
     conversation = [json.loads(line) for line in (bundle / "conversation.jsonl").read_text(encoding="utf-8").splitlines()]
     requests = events_by_kind(conversation, "delegation-request")
-    assert [item["text"] for item in requests] == ["最初の依頼"]
+    assert [(item["text"], item.get("follow_up", False)) for item in requests] == [("最初の依頼", False), ("続ける", True)]
 
 
 def test_bundle_writes_conversation_of_main_utterances_with_full_text_detail(

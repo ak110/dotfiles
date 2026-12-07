@@ -11,7 +11,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
         "epilog": (
             "実行例:\n\n  atk lane integrate --record <所有登録の絶対パス> --reviewed-head <40桁のSHA> "
             "--manifest <統合入力の絶対パス> "
-            "--session-id <担当セッションID> --writer-session <合意済み書込担当のセッションID> "
+            "--writer-session <合意済み書込担当のセッションID> "
             "--writer-session <別の合意済み書込担当のセッションID>\n\n"
             "manifestの例（1行目は保存済み計画とWIの採用、2行目は計画なし・WIの採否を延期）:\n\n"
             '  {"plans": [{"name": "<計画ファイル名>", "commands": [], "saved": "<保存済み計画の絶対パス>"}], '
@@ -21,7 +21,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
             '  {"plans": [], "wis": [{"name": "<WIファイル名>", "commands": []}], "verification": []}\n\n'
             "実値の取得:\n\n  atk agents list\n\n対象のHEADは受理した実行レビューのレビューHEADを使う。"
         ),
-        "description": "レビュー済みレーンを統合し最終化する。\n\n目的: レーンのGit統合と計画保存・WI終了・選定更新を再開可能に実行する。\n利用場面: レーンのレビューと検証が完了したとき。\n対象と出力: --record ABS --reviewed-head OID --manifest ABS --session-id IDを指定する。--target-worktreeと--target-branchは所有登録のrepoとbase_branchが既定で、別の値を指定すると所有登録と一致するか検証する。manifestのplans/wisは{name, commands}の順序付き配列（commandsは最終化argvの配列）、verificationはmerge後の検証argvの配列、verification_recordsは同条件の保存済み成功記録、verification_input_filesは範囲検証が候補外から読むファイルや内側で呼ぶ実行ファイルの絶対パス配列（変化・同定不能なら再実行）、verification_timeoutは正の有限秒数で未指定はCLI側の上限なし。lane_started_atは省略すると所有登録の開始時刻を使う。確定した{{integrated_head_short}}・{{completed_at}}・{{lane_seconds}}と{{expand-file:ABS}}を最終化時に展開し、再開では保存値を使う。工程・HEAD・実行記録JSONを返す。\n前提: 所有登録、cleanなGit状態、レビュー対象HEADとの一致。合意済み書込担当は--writer-sessionへ反復指定する。\n復元・後始末: 分岐時はレーンで最新統合先を通常mergeし、元OIDを保つ。検証後に短い排他で統合先をffする。統合先の前進はtarget_advancedと終了1を返し、現在HEADと--restart-reviewで追加mergeする。競合は成果を保持して解消・commit・レビュー後、現在HEADと--restart-reviewで再開する。検証失敗でも統合先は更新しない。Git統合後は同じ入力で未完了の最終化だけを再開し、そのargvのみの補完には--amend-finalizationを使う。通常統合では履歴書換え対応表を生成しない。",
+        "description": "レビュー済みレーンを統合し最終化する。\n\n目的: レーンのGit統合と計画保存・WI終了・選定更新を再開可能に実行する。\n利用場面: レーンのレビューと検証が完了したとき。\n対象と出力: --record ABS --reviewed-head OID --manifest ABSを指定する。所有session（--session-id）は省略すると--recordの所有登録のsession_idを使い、実行環境のsessionは使わない。--target-worktreeと--target-branchは所有登録のrepoとbase_branchが既定で、別の値を指定すると所有登録と一致するか検証する。manifestのplans/wisは{name, commands}の順序付き配列（commandsは最終化argvの配列）、verificationはmerge後の検証argvの配列、verification_recordsは同条件の保存済み成功記録、verification_input_filesは範囲検証が候補外から読むファイルや内側で呼ぶ実行ファイルの絶対パス配列（変化・同定不能なら再実行）、verification_timeoutは正の有限秒数で未指定はCLI側の上限なし。lane_started_atは省略すると所有登録の開始時刻を使う。確定した{{integrated_head_short}}・{{completed_at}}・{{lane_seconds}}と{{expand-file:ABS}}を最終化時に展開し、再開では保存値を使う。工程・HEAD・実行記録JSONを返す。\n前提: 所有登録、cleanなGit状態、レビュー対象HEADとの一致。合意済み書込担当は--writer-sessionへ反復指定する。\n復元・後始末: 分岐時はレーンで最新統合先を通常mergeし、元OIDを保つ。検証後に短い排他で統合先をffする。統合先の前進はtarget_advancedと終了1を返し、現在HEADと--restart-reviewで追加mergeする。競合は成果を保持して解消・commit・レビュー後、現在HEADと--restart-reviewで再開する。検証失敗でも統合先は更新しない。Git統合後は同じ入力で未完了の最終化だけを再開し、そのargvのみの補完には--amend-finalizationを使う。通常統合では履歴書換え対応表を生成しない。",
     },
     "atk run-script": {
         "summary": "登録済みの補助スクリプトを実行する",
@@ -209,7 +209,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     },
     "atk wi submit": {
         "summary": "自己完結したWI要求を独立したスーパーバイザーへ永続受付する",
-        "description": "WI要求を独立した投入実行へ渡す。\n\n目的: 親の終了後もWIの意味確認・保存を完遂する。報告用UWIは出さず、結果は--watchと--showで投入元へ返す。\n利用場面: 確定済みの要件と由来・逐語原文・証拠を投入専用セッションへ引き渡すとき。\n対象と出力: --request-fileのJSONを状態ディレクトリのwi-submitへ保存し、スーパーバイザーのPID世代と所有移管を確認してJSON受付票を返す。同じrequest_idの同じ入力は同じ受付へ対応し、異なる入力は拒否する。--showは受付と結果・保存済みWIの対応を返し、実行が待機中なら`run.status`を`waiting`、`run.wait.reason`を利用上限の解除待ち（`usage_limit`。利用枠の種類、候補、解除予定、再開予定、ログの絶対パスを伴う）か排他待ち（`concurrent`）にする。--watchは実行が利用上限の解除待ち（--seenで指定した報告済みの待機を除く）に入るか、終わるまで（最大25分）待って同じ照会結果と`watch_result`（`usage_limit`、`finished`、`timeout`）を返す。--watchも--showと同じ再観測を通し、スーパーバイザーが消えた待機は失敗を確定して`finished`で返す。--finishは対応するrun-skill実行から要求ごとの結果を保存する。\n前提: JSONの項目は`agent-toolkit:draft-wi/references/wi-submission.md`「入力と受付票」、投入セッションの契約は`agent-toolkit:draft-wi/references/wi-submission.md`「投入セッション契約」を参照する。受付票は投入完了と区別する。\n復元・後始末: 未完了は保持して失敗時は再開AWIを同期し、SessionStart/SessionEndと--showで再観測する。成否不明の要求を新しいモデルへ再送しない。完了した受付とログは最終更新から30日後の再観測で回収する。",
+        "description": "WI要求を独立した投入実行へ渡す。\n\n目的: 親の終了後もWIの意味確認・保存を完遂する。報告用UWIは出さず、結果は--watchと--showで投入元へ返す。\n利用場面: 確定済みの要件と由来・逐語原文・証拠を投入専用セッションへ引き渡すとき。\n対象と出力: --request-fileのJSONを状態ディレクトリのwi-submitへ保存し、スーパーバイザーのPID世代と所有移管を確認してJSON受付票を返す。同じrequest_idの同じ入力は同じ受付へ対応し、異なる入力は拒否する。--showは受付と結果・保存済みWIの対応を返し、実行が待機中なら`run.status`を`waiting`、`run.wait.reason`を利用上限の解除待ち（`usage_limit`。利用枠の種類、候補、解除予定、再開予定、ログの絶対パスを伴う）か排他待ち（`concurrent`）にする。--watchは実行が利用上限の解除待ち（--seenで指定した報告済みの待機を除く）に入るか、終わるまで（最大25分）待って同じ照会結果と`watch_result`（`usage_limit`、`finished`、`timeout`）を返す。--watchも--showと同じ再観測を通し、スーパーバイザーが消えた待機は失敗を確定して`finished`で返す。--finishは対応するrun-skill実行から要求ごとの結果を保存する。\n前提: JSONの項目は`agent-toolkit:draft-wi/SKILL.md`「入力と受付票」、投入セッションの契約は`agent-toolkit:draft-wi/SKILL.md`「投入セッション契約」を参照する。受付票は投入完了と区別する。\n復元・後始末: 未完了は保持して失敗時は再開AWIを同期し、SessionStart/SessionEndと--showで再観測する。成否不明の要求を新しいモデルへ再送しない。完了した受付とログは最終更新から30日後の再観測で回収する。",
         "epilog": "受付入力: 単一の要求object、または同じtarget_repoと一意のrequest_idを持つ要求objectの非空配列。\n単一入力には単一応答、配列には入力順の応答配列を返す。同時に確定した要求は1つの配列で渡す。\n\n実行例:\n\n  atk wi submit --request-file <要求JSONの絶対パス>\n  atk wi submit --show request-1\n  atk wi submit --watch request-1\n  atk wi submit --watch request-1 --seen <run.wait.id>\n  atk wi submit --finish <結果JSONの絶対パス>\n  atk wi submit --resume request-1",
     },
     "atk wi process-loop": {
@@ -219,8 +219,8 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     },
     "atk wi process-loop run": {
         "summary": "process-loopのスーパーバイザーを前景で起動する",
-        "description": "process-loopのスーパーバイザーを前景で起動する。\n\n目的: オーケストレーターのセッションを起動し、担当のturn終了などの契機で起こし、交代と停止を行う。\n利用場面: WI処理を常駐して進めるとき。\n対象と出力: 状態ディレクトリの`process-loop/supervisor/`に`run.lock`、稼働の記録`runner.json`、配送の読み位置とオーケストレーターの会話IDの記録`state.json`（歴代のオーケストレーターの一覧を含む）を書く。オーケストレーターをagents_serverの委譲先として起動し、担当とオーケストレーターのturn終了・`tell`の伝言・リリースの便の締切・定期の仕事（自ホストのdotfilesの更新、CI失敗とIssue・PRの確認、公開待ちと放置されたレーンの点検、キューの再判定）の期日を、オーケストレーターのturnの区切りで1通にまとめて送る。定期の仕事の期日は、オーケストレーターが`periodic-done`で記録した前回の実施から30分で、記録が無ければ次の起こしでまた渡す。オーケストレーターが止まった時、`handoff`で交代を求めた時、配布物が更新された時、コンテキスト使用量が上限を超えた時は後任を起動する。配布物の世代が変わったら自分を起動し直す。`stop`か、オーケストレーターが1時間に3回止まった時に終了コード0で終わる。\nLinuxでは設定`process_loop_service`を`true`にすると（`atk config set process_loop_service true`か`atk serve`の設定画面）、systemdのユーザーサービス`atk-process-loop.service`として常駐し、異常終了とPCの再起動の後も自動で起動する。\n前提: 同じOSアカウントで1つだけ動く。2つ目の起動は稼働中のPIDを示して終了コード0で戻る。\n復元・後始末: 終了時に`run.lock`を放す。",
-        "epilog": "実行例:\n\n  atk wi process-loop run",
+        "description": "process-loopのスーパーバイザーを前景で起動する。\n\n目的: オーケストレーターのセッションを起動し、担当のturn終了などの契機で起こし、交代と停止を行う。\n利用場面: WI処理を常駐して進めるとき。\n対象と出力: 状態ディレクトリの`process-loop/supervisor/`に`run.lock`、稼働の記録`runner.json`、配送の読み位置とオーケストレーターの会話IDの記録`state.json`（歴代のオーケストレーターの一覧を含む）を書く。オーケストレーターをagents_serverの委譲先として起動し、担当とオーケストレーターのturn終了・`tell`の伝言・リリースの便の締切・定期の仕事（自ホストのdotfilesの更新、CI失敗とIssue・PRの確認、公開待ちと放置されたレーンの点検、キューの再判定）の期日を、オーケストレーターのturnの区切りで1通にまとめて送る。定期の仕事の期日は、オーケストレーターが`periodic-done`で記録した前回の実施から30分で、記録が無ければ次の起こしでまた渡す。オーケストレーターが止まった時、`handoff`で交代を求めた時、配布物が更新された時、コンテキスト使用量が上限を超えた時は後任を起動する。スーパーバイザーと、スーパーバイザーが起動するagents_serverは、update-dotfilesが作るローカル導入用marketplace（`.local-plugin-marketplace/.claude-plugin/marketplace.json`）のagent-toolkitの`source`が指す公開中の配布物で動く。作業ツリーから起動した時は公開中の配布物で起動し直し、`source`が別の配布物へ変わった時だけ自分を起動し直す（作業ツリーの変化では起動し直さない）。ローカル導入用marketplaceが無いか`source`を読めない時と`--launched-code`を指定した時は、起動したコードのまま動き、その配布物の世代が変わったら自分を起動し直す。`stop`か、オーケストレーターが1時間に3回止まった時に終了コード0で終わる。\nLinuxでは設定`process_loop_service`を`true`にすると（`atk config set process_loop_service true`か`atk serve`の設定画面）、systemdのユーザーサービス`atk-process-loop.service`として常駐し、異常終了とPCの再起動の後も自動で起動する。\n前提: 同じOSアカウントで1つだけ動く。2つ目の起動は稼働中のPIDを示して終了コード0で戻る。\n復元・後始末: 終了時に`run.lock`を放す。",
+        "epilog": "実行例:\n\n  atk wi process-loop run\n  agent-toolkit/scripts/atk wi process-loop run --launched-code  # 作業ツリーのコードのまま試走する",
     },
     "atk wi process-loop status": {
         "summary": "process-loopのスーパーバイザーの稼働を表示する",
@@ -376,14 +376,14 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
         "前回の指摘が残る区分「前回から残存」の行は、`atk review-table recheck`の対応不十分・未対応が登録するため、addでは受け付けない。"
         "exec-reviewの指摘には`検収:`を行頭に置き、同じ行へ修正後に実行できる確認を書く。CLIが新しい契約の印を付ける。"
         "指摘箇所が`担当の記録:`で始まる行は、これらのラベルを求めない。"
-        "各ラベルに書く内容は`agent-toolkit:exec-review/references/review-record.md`「レビュー指摘管理表への登録」が定める。"
+        "各ラベルに書く内容は`agent-toolkit:exec-review/SKILL.md`「レビュー指摘管理表への登録」が定める。"
         "不正な入力は表を変更せず終了する。"
         "\n復元・後始末: 追加した行の応答は`atk review-table respond`で更新する。",
         "epilog": "実行例:\n\n  atk review-table add <レビュー指摘管理表の絶対パス> --round=1 --track=exec-review --level=詳細 --location-file=<対象箇所の絶対パス> --issue-file=<指摘原稿の絶対パス>",
     },
     "atk review-table respond": {
         "summary": "レビューイーの応答を更新する",
-        "description": "レビューイーの応答を更新する。\n\n目的: `show`が出力した`row-id`で応答対象を一意に指定し、レビューイーの対応内容または対応不要理由を記録する。レビュー担当と委譲元が、各指摘への対応を確かめてから統合へ進めるようにする。\n利用場面: 指摘への採否を確定し、`show`で確認した短い`row-id`を使って対応内容か対応不要理由を記録するとき。\n対象と出力: 指定した表をロックして該当する行を更新する。保存済みの表から読み直した対応内容と対応不要理由のうち更新した方が、送信した本文（引き継いだ`再確認:`の行を含む）と一致するかを確かめる。有効な判定（`show --format=summary`が数える`atk review-table recheck`の判定）がある行は応答を変更できず、記録済みと同じ本文の場合だけ表を変更せず終了0とし、それ以外は表を変更せず非0で終了する。有効な判定でない`再確認:`の行は、記録する本文の末尾へ引き継ぐ。不一致では非0で終了し、差異の特定に必要な内容を標準エラーへ書く。特定できる行が無い場合と複数ある場合は失敗する。\n前提: 応答対象は`show`が出力した`row-id`で指定する。従来の`round`、`track`、`location`、`issue`による部分複合キー指定も互換の指定方法として利用できる。最新ラウンドの未応答指摘には、修正前に`--row-id`と`--decision-file`で採否を記録する。最終応答は`--response-file`か`--no-response-reason-file`の一方を指定する。判定前に記録済みの採否と応答を訂正する時は、`--decision-file`と訂正後の応答を同時に指定する。`--response-file`の本文は`違反を確認した規定:`・`類似見直し完了件数:`・`採用する修正範囲:`・`採用しない修正方針:`を、`--no-response-reason-file`の本文は`根拠の所在:`・`判断主体:`を、それぞれ行頭に置き、同じ行のラベルの後へ空でない内容を書く。新しい契約で登録したexec-reviewの指摘への`--response-file`には`検収結果:`も必要で、同じ行へ空でない内容を書く。旧行と対応不要理由には求めない。`類似見直し完了件数:`には確かめた箇所の件数を整数で書く。判断主体はメイン・レーン担当・統括・ユーザー・レビュー担当の1値を指定する。移管時は登録済みWIのファイル名を任意の`移管先:`へ1件書く。CLIは形式を検査し、登録確認は記録する担当が行う。ラベルの欠落・空値・重複、不正な判断主体と移管先は表を変更せず非0で終了する。各ラベルに書く内容は`agent-toolkit:exec-review/references/review-record-response.md`「レビュー指摘管理表への応答」が定める。\n復元・後始末: 誤った更新は、判定の前なら同じコマンドで正しい値へ上書きする。判定の後に修正を変えた場合も表の応答は変えない。変えた修正は、次の再レビューが前回のレビューHEADからの修正差分として確かめる。",
+        "description": "レビューイーの応答を更新する。\n\n目的: `show`が出力した`row-id`で応答対象を一意に指定し、レビューイーの対応内容または対応不要理由を記録する。レビュー担当と委譲元が、各指摘への対応を確かめてから統合へ進めるようにする。\n利用場面: 指摘への採否を確定し、`show`で確認した短い`row-id`を使って対応内容か対応不要理由を記録するとき。\n対象と出力: 指定した表をロックして該当する行を更新する。保存済みの表から読み直した対応内容と対応不要理由のうち更新した方が、送信した本文（引き継いだ`再確認:`の行を含む）と一致するかを確かめる。有効な判定（`show --format=summary`が数える`atk review-table recheck`の判定）がある行は応答を変更できず、記録済みと同じ本文の場合だけ表を変更せず終了0とし、それ以外は表を変更せず非0で終了する。有効な判定でない`再確認:`の行は、記録する本文の末尾へ引き継ぐ。不一致では非0で終了し、差異の特定に必要な内容を標準エラーへ書く。特定できる行が無い場合と複数ある場合は失敗する。\n前提: 応答対象は`show`が出力した`row-id`で指定する。従来の`round`、`track`、`location`、`issue`による部分複合キー指定も互換の指定方法として利用できる。最新ラウンドの未応答指摘には、修正前に`--row-id`と`--decision-file`で採否を記録する。最終応答は`--response-file`か`--no-response-reason-file`の一方を指定する。判定前に記録済みの採否と応答を訂正する時は、`--decision-file`と訂正後の応答を同時に指定する。`--response-file`の本文は`違反を確認した規定:`・`類似見直し完了件数:`・`採用する修正範囲:`・`採用しない修正方針:`を、`--no-response-reason-file`の本文は`根拠の所在:`・`判断主体:`を、それぞれ行頭に置き、同じ行のラベルの後へ空でない内容を書く。新しい契約で登録したexec-reviewの指摘への`--response-file`には`検収結果:`も必要で、同じ行へ空でない内容を書く。旧行と対応不要理由には求めない。`類似見直し完了件数:`には確かめた箇所の件数を整数で書く。1以上の時は、応答の前に確かめた箇所を表と同じディレクトリの類似見直しの記録（表の名前の`.exec-review.tsv`を`.similar-review.md`に替えたファイル）の`## 行<row-id>`の節へ、検索した語と範囲、確かめた箇所ごとのパスか操作と判定（同じ原因あり・修正済み／該当なし）を保存する。節が無ければ表を変更せず非0で終了する。判断主体はメイン・レーン担当・統括・ユーザー・レビュー担当の1値を指定する。移管時は登録済みWIのファイル名を任意の`移管先:`へ1件書く。CLIは形式を検査し、登録確認は記録する担当が行う。ラベルの欠落・空値・重複、不正な判断主体と移管先は表を変更せず非0で終了する。各ラベルに書く内容は`agent-toolkit:exec-review/references/review-record-response.md`「指摘への応答と採否の書式」が定める。\n復元・後始末: 誤った更新は、判定の前なら同じコマンドで正しい値へ上書きする。判定の後に修正を変えた場合も表の応答は変えない。変えた修正は、次の再レビューが前回のレビューHEADからの修正差分として確かめる。",
         "epilog": "実行例:\n\n"
         "  atk review-table respond <レビュー指摘管理表の絶対パス> --row-id=<N> --decision-file=<採否原稿の絶対パス>\n"
         "  atk review-table respond <レビュー指摘管理表の絶対パス> --row-id=<N> --response-file=<応答原稿の絶対パス>\n"
@@ -397,6 +397,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
         "利用場面: 指摘と対応の状況を確認し、レビュー返却の未解決件数を表から得るとき。\n"
         "対象と出力: 指定した表を読み取り、標準出力へ書く。"
         "tsvは`row-id`を先頭に付けた8フィールドの表示形式で保存済み7列を表示し、jsonlはrow-idと各列を持つJSON Lines。"
+        "類似見直しの記録に節がある行は、jsonlでは`similar-review`（記録ファイルの絶対パスと節）を加え、tsvでは同じ所在を標準エラーへ書く。"
         "summaryはcurrent_round（同じtrackの指摘の行と有効な判定の最大のround。記録がなければ0）と"
         "next_round（その次のラウンド番号）を持つ1件のJSON。--round指定時は"
         "round・track・total_count・unanswered_count・answered_countも返す。"

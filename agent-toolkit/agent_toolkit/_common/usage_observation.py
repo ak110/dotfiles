@@ -6,7 +6,7 @@ import os
 import sqlite3
 import time
 import uuid
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Iterable, Mapping
 from contextlib import closing, contextmanager
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
@@ -89,6 +89,47 @@ CREATE TABLE IF NOT EXISTS metadata(context TEXT PRIMARY KEY, value TEXT NOT NUL
 """
 
 
+def claude_reset_at(value: float) -> float:
+    """Claudeのリセット時刻を最も近い分の境界の値にする。 pyfltr: allow-comment
+
+    リセット時刻は分の境界にあり、/usageの値は1秒未満の揺れを持ち、通知は整数秒で届く。
+    分の境界の値どうしなら、同じ枠かを完全一致で比べられる。
+    """
+    return float(round(value / 60) * 60)
+
+
+def _settled(window: dict[str, Any]) -> dict[str, Any]:
+    if window.get("engine") == "claude" and _valid(window.get("resets_at")):
+        window["resets_at"] = claude_reset_at(window["resets_at"])
+    return window
+
+
+def _settled_row(row: dict[str, Any]) -> dict[str, Any]:
+    _settled(row["window"])
+    return row
+
+
+def carry_claude_usage(latest: dict[str, Any], earlier: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
+    """使用率の無いClaudeの最新の観測へ、同じ枠の直前の値ありの観測の使用率と観測時刻を補う。 pyfltr: allow-comment
+
+    同じ枠はアカウント・正規化済みの枠名・範囲・分の境界にそろえたリセット時刻の一致で判定する。補えなければlatestをそのまま返す。
+    """
+    if latest.get("engine") != "claude" or latest.get("used_percent") is not None or latest.get("resets_at") is None:
+        return latest
+    same = [
+        prior
+        for prior in earlier
+        if prior.get("engine") == "claude"
+        and all(prior.get(field) == latest.get(field) for field in ("account", "window_id", "scope", "resets_at"))
+        and prior.get("used_percent") is not None
+        and prior["observed_at"] < latest["observed_at"]
+    ]
+    if not same:
+        return latest
+    prior = max(same, key=lambda row: row["observed_at"])
+    return {**latest, "used_percent": prior["used_percent"], "usage_observed_at": prior["observed_at"]}
+
+
 def _encode(value: object) -> str:
     return json.dumps(value, ensure_ascii=False, allow_nan=False)
 
@@ -106,6 +147,9 @@ def _load_legacy(root: Path) -> dict[str, Any]:
         or not isinstance(value.get("latest"), dict)
     ):
         raise ValueError("利用枠の観測保存形式が不正")
+    for row in (*value["observations"], *value["latest"].values()):
+        if isinstance(row, dict) and isinstance(row.get("window"), dict):
+            _settled_row(row)
     return value
 
 
@@ -334,9 +378,12 @@ def _read() -> dict[str, Any]:
         return legacy
     with _database(root, read_only=True) as db:
         return {
-            "observations": [json.loads(row[0]) for row in db.execute("SELECT payload FROM history ORDER BY seq")],
+            "observations": [
+                _settled_row(json.loads(row[0])) for row in db.execute("SELECT payload FROM history ORDER BY seq")
+            ],
             "latest": {
-                key: json.loads(payload) for key, payload in db.execute("SELECT identity, payload FROM latest ORDER BY rowid")
+                key: _settled_row(json.loads(payload))
+                for key, payload in db.execute("SELECT identity, payload FROM latest ORDER BY rowid")
             },
             "mixed": _value(db, "mixed", False),
         }
@@ -353,7 +400,7 @@ def latest_windows(engine: str, account: str) -> list[dict[str, Any]]:
         ]
     with _database(root, read_only=True) as db:
         return [
-            json.loads(row[0])["window"]
+            _settled(json.loads(row[0])["window"])
             for row in db.execute("SELECT payload FROM latest WHERE engine=? AND account=?", (engine, account))
         ]
 
@@ -376,7 +423,7 @@ def claude_weekly_history(account: str, *, observed_since: float) -> list[dict[s
     identities = tuple(_encode(["claude", account, kind, "all"]) for kind in kinds)
     with _database(root, read_only=True) as db:
         return [
-            json.loads(row[0])
+            _settled(json.loads(row[0]))
             for row in db.execute(
                 """SELECT json_extract(payload, '$.window') FROM history
                    WHERE stamp>=? AND identity IN (?, ?) ORDER BY stamp DESC""",
@@ -407,10 +454,12 @@ def observe(windows: list[QuotaWindow], *, setting_signature: str, active_second
                 used_percent=window.used_percent if _valid(window.used_percent) and 0 <= window.used_percent <= 100 else None,
                 resets_at=window.resets_at if _valid(window.resets_at) else None,
             )
+            if window.engine == "claude" and window.resets_at is not None:
+                window = replace(window, resets_at=claude_reset_at(window.resets_at))
             payload = asdict(window)
             key = _identity(payload)
             before = _latest(db, key)
-            old = json.loads(before["payload"]) if before is not None else None
+            old = _settled_row(json.loads(before["payload"])) if before is not None else None
             if old and window.observed_at <= old["window"]["observed_at"]:
                 continue
             if window.engine not in activity_deltas:

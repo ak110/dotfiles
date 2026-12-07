@@ -145,6 +145,23 @@ def _report_missing(
             )
 
 
+def _warn_unanswered(name: str, *, pulled: bool) -> None:
+    """名前で指定したUWIが未回答の時に、尋ね直す前に取り直す操作を標準エラーへ示す。
+
+    標準出力の本文は`parse_show_batch`が取り込むため、警告は標準エラーへ出す。
+    pyfltr: allow-comment
+    """
+    retry = f"`atk wi show {name} --pull`"
+    _outcome.report_warning(
+        f"{name}を未回答として表示した。回答の保存側の送信が終わっていない可能性がある",
+        next_action=(
+            f"ユーザーへ尋ね直さず、次の`atk wi wait`が返った時に{retry}で取り直す"
+            if pulled
+            else f"ユーザーへ尋ね直さず、まず{retry}で取り直す"
+        ),
+    )
+
+
 def cmd_show(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
     if getattr(args, "expect_revisions", None) is not None and not args.filenames and not args.all:
         # 撤去したWIの版の照合だけを求める旧い呼び出しは、照合せずに成功で終える。  pyfltr: allow-comment
@@ -168,7 +185,10 @@ def cmd_show(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
         for path, target_repo, text, state, kind in selected_by_name:
             label = f" [{state}]"
             if kind == WI_TYPE_UWI:
-                label = f" [{state}/{_wi_uwi_scan.answer_label(text)}]"
+                answer = _wi_uwi_scan.answer_label(text)
+                label = f" [{state}/{answer}]"
+                if answer == "unanswered":
+                    _warn_unanswered(path.name, pulled=getattr(args, "pull", False))
             output.write(f"## target_repo: {target_repo}")
             output.write(f"### {path.name}{label}{_branch_label(text, target_repo, branch_settings)}")
             output.body(path.name, text, kind, args)

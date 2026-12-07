@@ -20,7 +20,7 @@
   期日ごとに同じ本文になるため、同文の重複除外（`notice_fingerprints`、[internals-session-state-notifications.md](internals-session-state-notifications.md)）から外し、周期は`progress_self_check`の予約と送達の時刻（[internals-session-state-progress.md](internals-session-state-progress.md)）で管理する。
   圧縮の後は前の全文がコンテキストに無いため、SessionStart（`source=compact`）でこの通知の同文抑止の記録を消し、次の期日に手順の所在を含む全文を出し直す。
   経過時間と手順の参照を期日ごとに全文で出す形は通知の量を増やしたため、2026年12月6日にこの形へ改めた
-- 通知本文は経過時間と、取得済みの根拠・残工程を照合する案内、`agent-toolkit:report-to-user/references/progress-reporting.md`「進捗点検」への短い参照を持つ。
+- 通知本文は経過時間と、取得済みの根拠・残工程を照合する案内、`agent-toolkit:report-to-user/SKILL.md`「進捗点検」への短い参照を持つ。
   常駐のprocess-loopはこの点検通知を使わず、[process-loop画面](design-process-loop-llm-orchestrator.md#atk-serveのprocess-loop画面)で機械的に集計した最新の状況を表示する。
   負荷の通知は新たな過大区間の件数と最新の1区間を示す。
   通知にある世代・起動・区間を使い、同じ照会の `--category service_load` で現役世代の保持範囲だけを読む。
@@ -33,7 +33,7 @@
   `snapshot`にはコミットと鮮度を返す。
   `atk status --pull`で明示的に同期する操作は変えない。
   点検の手順（作業記録・要求原本の確認、目標との比較、組み直し、進捗記録の保存、進捗報告の形式など）の正本はその節に置き、通知文へ直書きしない。
-  比較に使う情報と改善判断の詳細は`agent-toolkit:delegate/references/delegation-waiting.md`「成果物側の観測」が持ち、規範側は`QCDと3段判定`の定期点検へ接続する
+  比較に使う情報と改善判断の詳細は`agent-toolkit:delegate/SKILL.md`「成果物側の観測」が持ち、規範側は`QCDと3段判定`の定期点検へ接続する
 - 点検の比較は毎回行い、既存記録へ書くのは差・組み直し・未達・見込みの変化があった場合に限る。
   最上位メインは差・未達・判断が必要な事項がある時だけ点検結果を単独で送り、正常な点検は比べた対象と結果の1行をユーザーへ次に送る報告へ含める（委譲先の扱いは下記）。
   当初は問題の有無にかかわらず記録へ残していたが、2026年11月18日の計測（pyfltrの9月の3件を同じ環境で処理）で、レーン担当が点検や工程のたびに引き継ぎ記録を書き直し（8回、13KB）、記録の書き込みが担当の出力の約3分の1を占めて処理を遅らせたため改めた。

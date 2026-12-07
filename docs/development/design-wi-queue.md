@@ -40,11 +40,43 @@ pushが拒否されたら、拒否の文言によらず先にremoteを取り直�
 標準のGitは並行するpushとの競合を `fetch first` だけでなく `failed to update ref` などでも返すため、文言では上流の前進を判定しない。
 上流が進んでいれば、待たずに1回だけ取り込んで送り直す。
 上流の照合を伴う操作（エージェントが処理中の項目を採否する時のリースの照合など）では、取り込む前に取得した上流がその照合を満たすか確かめる。
-上流が進んでいない時に間隔を空けて再送するのは、Git自身が一時的な拒否を報告した時に限る。
-対象の理由は `incorrect old value provided`、`unable to migrate objects to permanent storage`、`failed to update ref`（他の主体が参照をロック中）である。
+remoteが参照の更新を拒否し（拒否行が`! [rejected]`か`! [remote rejected]`だけ）、上流が進んでおらず手元のHEADを含む（両者が一致する）時は、送る内容が既にremoteにあるため、追加のpushをせずに成功とする。
+この判定は拒否の文言によらない。
+拒否行の無い失敗（通信の途切れで応答を失った場合など）は、remoteが受け取っていても今までどおり最初の失敗を返し、次の同期で揃える。
+2026年12月7日に、同じcloneからの直前のpushでGitHubのmainが手元のHEADを既に持っていた（WI `20261207-102602-001.md`）。
+GitHubは続くpushを反映前の値で照合し、`cannot lock ref 'refs/heads/master': is at <OID> but expected <OID>` で拒否した。
+それまでは上流が進んでいなければremoteは手元のcommitを持たないと見なし、文言の一覧に無いこの拒否を失敗として返していた。
+上流が進まず手元のHEADも含まない時は、拒否行（`! [remote rejected] <ref> -> <ref> (<理由>)`）の括弧内の理由で決める。
+理由がremote側の参照更新の競合による一時的な拒否に当たる時に限り、間隔を空けて再送する。
+理由は括弧の中だけを取り出して全体で照合する。
+`cannot lock ref` の理由は末尾にOIDを含むため、末尾一致では判定できない。
+対象の理由は次のとおりである。
+
+- `incorrect old value provided`: 社内GitLabが、直前のpushの数秒後に続けたpushに返した（WI `20261204-132810-001.md`）。
+  Git 2.47の`receive-pack`には無い。
+- `unable to migrate objects to permanent storage`: Gitの`receive-pack`が受け取ったobjectの移動に失敗した時の理由で、同じGitLabの観測で返された。
+- `failed to update ref`: Gitの`receive-pack`が参照の更新の失敗（他の主体が参照をロック中など）に返す理由である。
+  詳細は`remote:`行に出る。
+- `cannot lock ref '<ref>': is at <OID> but expected <OID>`、`reference already exists`、`reference is missing but expected <OID>`: Gitのrefsの文面である。
+  期待した値と現在の値が違う時に返る。
+  GitHubは`receive-pack`の理由の代わりにこれを返した。
+- 同じ3つの形の`cannot update ref '<ref>': ...`: Gitのreftableのbackendが同じ不一致に返す文面である。
+
+採らなかった文面は次のとおりで、いずれも待っても回復を見込めないか観測が無い。
+Git 2.47の`git-receive-pack`の文字列から、参照の更新とロックに関わる理由を母集団として拾った。
+
+- `cannot lock ref '<ref>': <その他>`: `unable to resolve reference`、`error reading reference`、ロックファイルの作成失敗の`Unable to create '<path>.lock': ...`などである。
+  権限やディスクの失敗と同じ形で返り、恒久的な失敗を区別できない。
+  他の主体のロック中は、標準のGitでは`failed to update ref`として届く。
+- `cannot lock references`、`transaction failed to start`: 参照の更新の開始自体の失敗で、競合と恒久的な失敗を区別できない。
+- `atomic push failure`、`atomic transaction failed`: `--atomic`のpushで別の参照の失敗に伴う理由で、private-notesのpushは`--atomic`を使わない。
+- `verifying symref target ...`、`expected symref with target ...`: シンボリック参照の照合で、通常のbranchのpushでは返らない。
+- 保護ブランチやhookの拒否（`pre-receive hook declined`、`protected branch hook declined`など）: 恒久的な失敗である。
+
 再送の前にもremoteを取り直し、上流が進んでいれば照合の経路へ移る。
-remoteからの説明文だけでは再送しない。
+remoteからの説明文（`remote:`行）だけでは再送しない。
 再送は排他ロックの既存の期限内で最大3回とし、取り込みと一時的な拒否で回数と期限を共有する。
+再送を使い切った後の拒否でも、remoteを取り直して上流が手元のHEADを含むかだけは確かめる。
 送り直しで回復しない時は、最初のpushの診断を報告する。
 排他的な着手では取得時の根拠を確かめ直せないため、再送しない。
 処理主体は準備が整った項目だけを実装へ渡し、ユーザーの判断を要する事項はUWIへ分離する。

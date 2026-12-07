@@ -19,6 +19,7 @@ from agent_toolkit._testing.git_sync_support import (  # noqa: F401  # pylint: d
 
 _OLD_VALUE = "incorrect old value provided"
 _MIGRATION = "unable to migrate objects to permanent storage"
+_LOCK_CONFLICT = "cannot lock ref 'refs/heads/main': is at {new} but expected {old}"
 
 pytestmark = REAL_GIT_CPU
 
@@ -123,6 +124,31 @@ def test_retry_stops_inside_lock_deadline_with_first_diagnostic(
     assert (git_repository.git_output(local, "rev-parse", "HEAD") == start) is guarded
 
 
+@pytest.mark.parametrize("guarded", [False, True])
+@pytest.mark.parametrize("delivered", [True, False], ids=["remote-has-head", "remote-unchanged"])
+def test_cannot_lock_ref_rejection_ends_with_remote_holding_head(
+    tmp_path: pathlib.Path,
+    sleeps: list[float],
+    capsys: pytest.CaptureFixture[str],
+    guarded: bool,
+    delivered: bool,
+) -> None:
+    """GitHubが参照の更新の競合を`cannot lock ref ...: is at <OID> but expected <OID>`で返しても、1回の実行で終える。
+
+    remoteが拒否の時点で手元のHEADを既に持つ場合は追加のpushをせず、持たない場合は待って送り直す。  pyfltr: allow-comment
+    """
+    remote, local, _peer = _clones(tmp_path)
+    log = reject_pushes(remote, _LOCK_CONFLICT, deliver=delivered)
+
+    _save(local, "result.md", "adopted\n", guarded=guarded, verify=lambda: _verify_wi_unchanged(local))
+
+    assert log.read_text(encoding="utf-8").split() == ["rejected"] + ["accepted"] * (not delivered)
+    assert sleeps == ([] if delivered else [2.0])
+    assert git_repository.git_output(remote, "rev-parse", "main") == git_repository.git_output(local, "rev-parse", "HEAD")
+    assert git_repository.git_output(remote, "show", "main:result.md") == "adopted"
+    assert "cannot lock ref" not in capsys.readouterr().err
+
+
 def _race_once(remote: pathlib.Path, advanced: str) -> None:
     """次のpushの参照の通知と更新の間に他の主体のpushを1回だけ成立させる。
 
@@ -222,7 +248,7 @@ def _fake_ssh(tmp_path: pathlib.Path, local: pathlib.Path, message: str, code: i
 
 
 @pytest.mark.parametrize("guarded", [False, True])
-@pytest.mark.parametrize("failure", ["authentication", "missing-remote", "declined"])
+@pytest.mark.parametrize("failure", ["authentication", "missing-remote", "declined", "explained-lock"])
 def test_other_push_failures_send_no_second_push(
     tmp_path: pathlib.Path, sleeps: list[float], capsys: pytest.CaptureFixture[str], guarded: bool, failure: str
 ) -> None:
@@ -238,7 +264,10 @@ def test_other_push_failures_send_no_second_push(
     else:
         record = tmp_path / "pre-receive.log"
         hook = remote / "hooks" / "pre-receive"
-        diagnostic = f"! [remote rejected] main -> main ({_OLD_VALUE})"
+        if failure == "declined":
+            diagnostic = f"! [remote rejected] main -> main ({_OLD_VALUE})"
+        else:
+            diagnostic = "error: cannot lock ref 'refs/heads/main': is at 0000 but expected 1111"
         hook.write_text(
             f'#!/bin/sh\necho push >> "{record.as_posix()}"\necho "{diagnostic}" >&2\nexit 1\n',
             encoding="utf-8",
@@ -254,6 +283,26 @@ def test_other_push_failures_send_no_second_push(
     assert diagnostic in capsys.readouterr().err
     assert not verified and not sleeps
     assert (git_repository.git_output(local, "rev-parse", "HEAD") == start) is guarded
+
+
+@pytest.mark.parametrize("guarded", [False, True])
+def test_cannot_lock_ref_for_other_reasons_is_not_resent(
+    tmp_path: pathlib.Path, sleeps: list[float], capsys: pytest.CaptureFixture[str], guarded: bool
+) -> None:
+    """参照の値の不一致でない`cannot lock ref`（権限やディスクの失敗と同じ形）は、待たずに最初の失敗を返す。
+
+    pyfltr: allow-comment
+    """
+    remote, local, _peer = _clones(tmp_path)
+    reason = "cannot lock ref 'refs/heads/main': Unable to create 'main.lock': Permission denied"
+    log = reject_pushes(remote, reason, times=99)
+
+    with pytest.raises(subprocess.CalledProcessError):
+        _save(local, "result.md", "adopted\n", guarded=guarded)
+
+    assert log.read_text(encoding="utf-8").split() == ["rejected"]
+    assert not sleeps
+    assert capsys.readouterr().err.count("Permission denied") == 1
 
 
 def test_exclusive_claim_does_not_resend_after_temporary_rejection(tmp_path: pathlib.Path, sleeps: list[float]) -> None:

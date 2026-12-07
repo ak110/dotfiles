@@ -27,6 +27,14 @@ const amount = value => value == null ? UNKNOWN : `${value}件`;
 let statusPending = false;
 let statusAt = null;
 
+function laneDetail(data) {
+  if (data.lanes > 0 && data.lane_wis == null) return "（WIの件数は未確認）";
+  const parts = [];
+  if (data.lane_wis?.length) parts.push(`通常のレーンのWI ${data.lane_wis.join("・")}件`);
+  if (data.integration_lanes) parts.push(`統合レーン ${data.integration_lanes}本`);
+  return parts.length ? `（${parts.join("、")}）` : "";
+}
+
 function displayStatus(data) {
   const rows = [["集計時刻", formatDisplayTime(data.at * 1000)]];
   for (const [index, label] of ["直近30分", "直近3時間"].entries()) {
@@ -38,7 +46,7 @@ function displayStatus(data) {
   rows.push(
     ["WI", `処理可能 ${amount(data.ready)}、回答待ちのUWI ${amount(data.unanswered)}`],
     ["マージ用AWI", data.merge ? `ready ${amount(data.merge.ready)}、保留 ${amount(data.merge.hold)}、処理中 ${amount(data.merge.processing)}` : UNKNOWN],
-    ["稼働中のレーン", data.lanes == null ? UNKNOWN : `${data.lanes}本`],
+    ["稼働中のレーン", data.lanes == null ? UNKNOWN : `${data.lanes}本` + laneDetail(data)],
     ["レーンを増やさない理由", reason ?
       `${reason.text}（${formatDisplayTime(reason.at * 1000)}、${reason.current == null ? UNKNOWN : reason.current ? "現在のレーン構成" : "古い記録"}）` : data.judgment_known ? "記録なし" : UNKNOWN],
     ["検証枠の待ち", data.pressure ? `${data.pressure[1]}件（${data.pressure[0]}枠、最長 ${Math.round(data.pressure[2])}秒）` : UNKNOWN],
@@ -95,10 +103,42 @@ async function fetchPage(cursor, limit = PAGE_SIZE) {
   return response.json();
 }
 
+// スーパーバイザーが監査役の結果を添えた伝言（`[audit-<連番>]`の項目を含む）。  // pyfltr: allow-comment
+// 伝言の無い結果の項目は「伝言は無い。」を持ち、それ以外の監査の項目は処置を求める伝言を持つ。  // pyfltr: allow-comment
+const AUDIT_ITEM = /^- \[audit-\d+\] .*$/gm;
+const AUDIT_QUIET = "伝言は無い。";
+// スーパーバイザーは監査の項目を伝言の末尾に置くので、最初の監査の行より前に`- `の行があれば他の項目がある。  // pyfltr: allow-comment
+// 項目の本文が箇条書きを持つことがあるため、件数は数えない。  // pyfltr: allow-comment
+const ITEM = /^- /m;
+
 function renderEvents(events) {
   const fragment = document.createDocumentFragment();
   for (const event of events) {
-    fragment.append(renderSessionEvent(event, rendered++, {formatTime: formatDisplayTime, scope: transcript, openInitialWork: false}));
+    const audits = event.kind === "injected" ? (event.text ?? "").match(AUDIT_ITEM) ?? [] : [];
+    const block = renderSessionEvent(event, rendered++, {
+      formatTime: formatDisplayTime,
+      scope: transcript,
+      openInitialWork: false,
+    });
+    if (audits.length) {
+      const findings = audits.some(line => !line.includes(AUDIT_QUIET));
+      block.classList.add("event-audit");
+      block.classList.toggle("event-audit-findings", findings);
+      const summary = block.querySelector(":scope > summary");
+      // 伝言なしの監査は他の項目の伝言に添えて届くので、行は伝言のまま、監査は含まれる内容として示す。  // pyfltr: allow-comment
+      const text = event.text ?? "";
+      const others = ITEM.test(text.slice(0, text.search(/^- \[audit-\d+\] /m)));
+      const state = `監査: ${findings ? "伝言あり" : "伝言なし"}${others ? "・他あり" : ""}`;
+      let preview = summary.querySelector(".event-input-summary");
+      if (!preview) {
+        preview = document.createElement("span");
+        preview.className = "event-input-summary text-clip";
+        summary.append(preview);
+      }
+      preview.textContent = state;
+      preview.title = state;
+    }
+    fragment.append(block);
   }
   return fragment;
 }

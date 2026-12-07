@@ -5,9 +5,12 @@
 
 - remoteの応答は、pushの試行ごとに一時拒否を0〜5回続けた後に受理か認証の失敗で終わる12通りと、一時拒否が続く1通り。
   一時拒否の理由と色の装飾は試行ごとに入れ替える。
-  上流が進んだ後の拒否は、標準のGitが返す`fetch first`と`failed to update ref`を試行ごとに入れ替える。
+  上流が進んだ後の拒否は、標準のGitが返す`fetch first`と`failed to update ref`、
+  GitHubが返す`cannot lock ref`を試行ごとに入れ替える。
 - 他の主体のpushは1回だけで、自分のremote操作（fetch・push）の0〜9番目の直前か、起きないかの11通り。
-  上流の照合付きの経路（リースの照合など）では、その更新が対象のWIを取り直すか、別のファイルだけを変えるかの2通り。
+  その更新は、別のcommitを足すか、同じcloneの別の実行が手元のHEADを送るかの2通り。
+  後者ではremoteが手元のHEADを既に持ち、続く自分のpushを直前のpushの反映前の値で照合した`cannot lock ref`で1回拒否する。
+  上流の照合付きの経路では、別のcommitが対象のWIを変えるか、別のファイルだけを変えるかも分け、3通りとする。
 - 排他ロックの残り時間は120・16・9・6秒の4通り。Gitの1回の起動は0.5秒とする。
 
 範囲外: 他の主体の2回以上のpush、Gitの起動途中の割り込み、rebaseの競合、手元の未保存の変更。
@@ -34,14 +37,18 @@ from agent_toolkit._git import command
 _RETRY_LIMIT = 3
 _STEP_SECONDS = 0.5
 _BUDGETS = (120.0, 16.0, 9.0, 6.0)
+_LOCK_CONFLICT = " ! [remote rejected] main -> main (cannot lock ref 'refs/heads/main': is at {} but expected {})\n"
 _TEMPORARY = (
     " ! [remote rejected] main -> main (incorrect old value provided)\n",
     " \x1b[31m! [remote rejected]\x1b[m main -> main (unable to migrate objects to permanent storage)\n",
+    _LOCK_CONFLICT.format("1" * 40, "1" * 40),
 )
 _HISTORY = (
     " ! [rejected] main -> main (fetch first)\n",
     " ! [remote rejected] main -> main (failed to update ref)\n",
+    _LOCK_CONFLICT.format("2" * 40, "1" * 40),
 )
+_PEERS = ("other", "wi", "head")
 _AUTH = "git@example.invalid: Permission denied (publickey).\nfatal: Could not read from remote repository.\n"
 _PATH = pathlib.Path("/model/private-notes")
 
@@ -57,7 +64,7 @@ def _response_schedules() -> list[tuple[str, ...]]:
 class _Model:
     responses: tuple[str, ...]
     peer_at: int | None
-    peer_edits_wi: bool
+    peer: str
     clock: float = 0.0
     remote_length: int = 1
     tracking: int = 1
@@ -66,6 +73,10 @@ class _Model:
     wi_edited: bool = False
     fetched_edit: bool = False
     accepted: bool = False
+    remote_has_head: bool = False
+    tracking_has_head: bool = False
+    stale_rejected: bool = False
+    pushes_after_delivery: int = 0
     rolled_back: bool = False
     failures: list[subprocess.CalledProcessError] = dataclasses.field(default_factory=list)
     pushes: int = 0
@@ -78,8 +89,12 @@ class _Model:
 
     def _remote_step(self) -> None:
         if self.remote_operations == self.peer_at:
-            self.remote_length += 1
-            self.wi_edited = self.wi_edited or self.peer_edits_wi
+            if self.peer != "head":
+                self.remote_length += 1
+                self.wi_edited = self.wi_edited or self.peer == "wi"
+            elif self.remote_length == self.base and not self.remote_has_head:
+                self.remote_length += 1
+                self.remote_has_head = True
         self.remote_operations += 1
 
     def run_git(self, args: list[str], cwd: pathlib.Path, *, forward_error_output: bool = True) -> None:
@@ -94,12 +109,14 @@ class _Model:
         elif args == ["fetch"]:
             self._remote_step()
             self.tracking = self.remote_length
+            self.tracking_has_head = self.remote_has_head
             self.fetched_edit = self.wi_edited
         elif args == ["merge-base", "--is-ancestor", "@{u}", "HEAD"]:
-            if self.tracking != self.base:
+            if self.tracking != self.base and not self.tracking_has_head:
                 raise subprocess.CalledProcessError(1, ["git", *args])
         elif args == ["merge-base", "--is-ancestor", "HEAD", "@{u}"]:
-            raise subprocess.CalledProcessError(1, ["git", *args])
+            if not self.tracking_has_head:
+                raise subprocess.CalledProcessError(1, ["git", *args])
         elif args[-2:] == ["rebase", "@{u}"]:
             self.base = self.tracking
         elif args[:2] == ["reset", "--keep"]:
@@ -112,12 +129,18 @@ class _Model:
         attempt = self.pushes
         self.pushes += 1
         response = self.responses[min(attempt, len(self.responses) - 1)]
-        if response == "temporary":
-            stderr = _TEMPORARY[attempt % 2]
+        if self.remote_has_head:
+            self.pushes_after_delivery += 1
+            if self.stale_rejected:
+                return
+            self.stale_rejected = True
+            stderr = _LOCK_CONFLICT.format("3" * 40, "1" * 40)
+        elif response == "temporary":
+            stderr = _TEMPORARY[attempt % len(_TEMPORARY)]
         elif response == "auth":
             stderr = _AUTH
         elif self.base != self.remote_length:
-            stderr = _HISTORY[attempt % 2]
+            stderr = _HISTORY[attempt % len(_HISTORY)]
         else:
             self.remote_length += 1
             self.accepted = True
@@ -181,12 +204,19 @@ def _violations(model: _Model, budget: float, outcome: str, stderr: str, *, guar
     found = []
     if model.accepted and model.wi_edited:
         found.append("上流を照合せずに他の主体のWIの更新を上書きした")
+    if model.pushes_after_delivery > 1:
+        found.append("remoteが手元のHEADを既に持つのに追加のpushをした")
     if model.pushes > 1 + _RETRY_LIMIT:
         found.append(f"追加のpushが上限{_RETRY_LIMIT}回を超えた")
     if model.clock > budget:
         found.append("排他ロックの保持期限を超えた")
-    if (outcome == "succeeded") != model.accepted:
-        found.append("成功の報告とremoteの受理が一致しない")
+    if outcome == "succeeded" and not (model.accepted or model.remote_has_head):
+        found.append("remoteが手元のHEADを持たないのに成功を報告した")
+    if outcome != "succeeded" and model.accepted:
+        found.append("remoteが自分のpushを受理したのに失敗を報告した")
+    refused = bool(model.failures) and model.failures[-1].stderr != _AUTH
+    if outcome != "succeeded" and model.remote_has_head and refused and budget == _BUDGETS[0]:
+        found.append("期限に余裕があり、拒否の後にremoteが手元のHEADを既に持つのに失敗した")
     if outcome == "failed" and stderr.count(model.failures[0].stderr) != 1:
         found.append("最初のpushの診断を1回だけ出していない")
     if outcome != "succeeded" and guarded and not model.rolled_back:
@@ -206,19 +236,23 @@ def test_push_retry_keeps_revision_cap_and_deadline_in_all_bounded_schedules(
     del model_environment
     counterexamples: dict[str, str] = {}
     outcomes: dict[str, int] = {}
-    cases = itertools.product(_response_schedules(), (None, *range(10)), (False, True) if guarded else (False,), _BUDGETS)
+    peers = _PEERS if guarded else ("other", "head")
+    cases = itertools.product(_response_schedules(), (None, *range(10)), peers, _BUDGETS)
     total = 0
-    for responses, peer_at, peer_edits_wi, budget in cases:
+    delivered = 0
+    for responses, peer_at, peer, budget in cases:
         total += 1
-        model = _Model(responses, peer_at, peer_edits_wi)
+        model = _Model(responses, peer_at, peer)
         outcome, stderr = _run(model, budget, guarded=guarded, monkeypatch=monkeypatch)
         outcomes[outcome] = outcomes.get(outcome, 0) + 1
+        delivered += model.stale_rejected
         for violation in _violations(model, budget, outcome, stderr, guarded=guarded):
             counterexamples.setdefault(
-                violation, f"応答={responses} 他の主体={peer_at} WIを変更={peer_edits_wi} 残り={budget}秒 結果={outcome}"
+                violation, f"応答={responses} 他の主体={peer_at} 他の主体の更新={peer} 残り={budget}秒 結果={outcome}"
             )
 
     assert not counterexamples, counterexamples
-    assert total == (1144 if guarded else 572)
+    assert total == (1716 if guarded else 1144)
+    assert delivered, "remoteが手元のHEADを既に持つ状態で拒否された順序が無い"
     assert all(outcomes.get(name) for name in ("succeeded", "failed")), outcomes
     assert not guarded or outcomes.get("guard-rejected"), outcomes

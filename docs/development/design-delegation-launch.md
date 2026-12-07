@@ -7,7 +7,7 @@
 
 呼び元は共有する起動契約または単一呼び元へ統合した契約から入力を決め、起動準備のための`.subagent.md`本文取得を禁止する。
 agents_serverが起動設定と必須入力を解決し、呼び元のコンテキストへ委譲先の手順を重複して読み込む必要を除く。
-起動時の規範は`agent-toolkit:delegate/references/delegation-launch.md`「送信」が定める。
+起動時の規範は`agent-toolkit:delegate/SKILL.md`「送信」が定める。
 編集、自身が受領した定義の確認、返却後の出力契約の検収は目的を区別して保持する。
 違反の検出は既存のreview-sessionの記録収集・必須候補と、原記録に基づく分類へ接続する。
 毎読取時に目的を判定して遮断する案は、編集や検収にも判定負担を課すため採らない。
@@ -50,7 +50,7 @@ frontmatterを持たない従来の役割文書の工程（`launch_prompts.TASK_
 サーバーが補完した引き継ぎ記録先も冒頭の入力へ含める。
 入力値の各行は既存の名前付き入力形式で字下げし、自由な値に含まれる見出しから挿入位置を推測しない。
 先頭識別行は役割の復元、継続、hook、振り返りの既存読み取りと共通なので変更しない。
-送信の規範は`agent-toolkit/skills/delegate/references/delegation-prompt.md`「委譲プロンプトの構成」が所有する。
+送信の規範は`agent-toolkit/skills/delegate/SKILL.md`「委譲プロンプトの構成」が所有する。
 
 規範本文を削る案は、今回の作業指示の配置を明確にする要求と異なるため採らない。
 
@@ -58,7 +58,7 @@ frontmatterを持たない従来の役割文書の工程（`launch_prompts.TASK_
 
 目的は広域検索、全体テスト、大量のログ取得で、後続判断に必要な終了状態と要約を取得することである。
 直接実行で保存結果を分割取得する案と、軽量担当へ実行と観測をまとめる案を総費用で比較する。
-構造の理由は、規範本体を`agent-toolkit:delegate/references/delegation-launch.md`「実行手段」へ1条だけ置き、分離の実体を`agents_server`の`start`の`shell`へ集約する点にある。
+構造の理由は、規範本体を`agent-toolkit:delegate/SKILL.md`「実行手段」へ1条だけ置き、分離の実体を`agents_server`の`start`の`shell`へ集約する点にある。
 委譲を起動する主体はメインか委譲先かによらず同じ手順書を読むため、担当別の`<役割名>.subagent.md`へ同じ規範を複製しない。
 判断理由は実行環境の能力によらず分離を成立させることにある。
 スキル形式では起動条件がfrontmatterの値で決まるため、規範の読み込みを避ける意図で指定した値が後続の編集で反転し得る。
@@ -88,20 +88,21 @@ Codex 0.151.0はスキルのfrontmatterの`context: fork`を分離コンテキ�
 組み込み委譲の要求JSONは公開生成CLIのヘルプが形式を所有し、親契約は役割固有の入力名と値を所有する。
 
 委譲の分担は、各工程の調査・判断の所有者を1つにし、次の担当へ確定した成果と原本の所在を渡す形にそろえる。
-基準は`agent-basics:agent-document-standards/references/sub-agents.md`と`agent-basics:design-standards/references/design-evaluation.md`「案の採否と実施順の判定」にある。
+基準は`agent-basics:agent-document-standards/references/sub-agents.md`と`agent-basics:design-standards/SKILL.md`「案の採否と実施順の判定」にある。
 工程ごとの対応は次のとおりである。
 
 - 選定理由への質問: 選定したメインが保存済みの選定結果と判断から答える。
-  説明担当は撤去し、未取得の事実の収集だけを読み取り専用の探索へ渡す（`agent-toolkit/skills/process-wi/references/orchestration.md`）
+  説明担当は撤去した（[design-selection-workflow.md](design-selection-workflow.md)）
 - WI投入: 委譲元の初動は投入先と要求の範囲の確定に必要な観測に限り、原因・対策・類似見直しの確定はWI投入担当が所有する。
   付随型の原稿返却、委譲元の意味の検収、保存開始の二段階と、専念型の投入前レビューは保つ（`agent-toolkit/skills/delegate/roles/add-wi.parent.md`）
 - レーン: レーン数によらず各レーンの同じ担当が計画・実装・実行レビューの調整・指摘対応を続ける。
-  メインは選定、レーン間の書き込み競合と依存の調停、ユーザー判断の中継、主作業ツリーへの統合の許可と最終結果の検収を所有する（`agent-toolkit/skills/process-wi/references/lane-execution.md`）
+  メインは選定、レーン間の書き込み競合と依存の調停、ユーザー判断の中継、主作業ツリーへの統合の許可と最終結果の検収を所有する。
+  選定・配分と統合の許可・検収の手順は`agent-toolkit/skills/process-wi/SKILL.md`「レーン分けと配分」「処理中の取り込みと追加」「レーンの統合」にあり、競合と依存の調停とユーザー判断の中継を定めるスキル本文の節は2026年12月時点で無い
 - 探索・原因分析・単純作業: 作業の細分化と起動単位の数を区別し、同じ背景と実行条件を使う確定済みの作業は1件の起動へまとめる。
   調査担当は詳細な分析を保存原本へ置き、結論と原本の所在を返す。
   定義は`agent-toolkit/skills/delegate/SKILL.md`「委譲単位の確定」と`agent-toolkit/skills/delegate/roles/defect-investigation.subagent.md`にある
 - 保存済み結果の受け渡し: `atk agents wait`の`agent_message_path`、CLIの保存先、MCPの結果の保存ファイルは、パスのまま次の消費者へ渡す。
-  定義は`agent-toolkit:delegate/references/delegation-receiving.md`「受領後の扱い」にある
+  定義は`agent-toolkit:delegate/SKILL.md`「受領後の扱い」にある
 - 公開とCI: 計画とバージョン判断を保持するメインの直接公開を通常とする。
   既決判断をそのまま使い、単一writer、CI修正担当、実行レビュー、公開後操作を保持する。
   独立並行やモデルの使い分けの利益が総費用を上回る場合だけ公開担当へ委譲する（`agent-toolkit/skills/delegate/roles/publication.parent.md`「直接実行」）。

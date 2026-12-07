@@ -8,6 +8,7 @@ import pytest
 
 from agent_toolkit import atk  # noqa: E402  # pylint: disable=wrong-import-position
 from agent_toolkit._atk.wi import bulk as remove_all  # noqa: E402  # pylint: disable=wrong-import-position
+from agent_toolkit._atk.wi import cli as wi_cli
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.git_fakes import make_outside_worktree_fake as _make_outside_worktree_fake  # noqa: E402
@@ -429,6 +430,37 @@ class TestRemoveAllScope:
         assert wrong_source.exists()
         assert unanswered.exists()
         assert awi.exists()
+
+    def test_source_categories_select_human_and_agent_entries(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: pathlib.Path,
+    ) -> None:
+        notes = _setup_notes(tmp_path)
+        human = _write_entry(notes, "hold", "human.md")
+        agent = _write_entry(notes, "hold", "agent.md", source="human")
+        commits: list[tuple[str, list[str]]] = []
+        _patch_storage(monkeypatch, commits)
+        argv = ["wi", "rm", "--all", "--yes", "--status=hold", "--target-repo", "github.com/example/foo"]
+
+        assert _run_main([*argv, "--source=human"], tmp_path) == 0
+        assert not human.exists()
+        assert agent.exists()
+        assert _run_main([*argv, "--source=agent"], tmp_path) == 0
+        assert not agent.exists()
+
+    @pytest.mark.parametrize(("source", "accepted"), [("all", True), ("human", False), ("agent", False)])
+    def test_source_all_without_all_is_same_as_no_source(self, source: str, accepted: bool) -> None:
+        parser = atk._build_parser("wi")  # pylint: disable=protected-access
+        args = parser.parse_args(["wi", "rm", f"--source={source}", "--target-repo=github.com/example/foo", "target.md"])
+        wi_cli.prepare_args(args, parser)
+        if accepted:
+            wi_cli.validate_args(args)
+            assert args.source is None
+        else:
+            with pytest.raises(SystemExit) as exc_info:
+                wi_cli.validate_args(args)
+            assert exc_info.value.code == 2
 
     def test_agent_environment_limits_all_to_inbox_and_hold(
         self,

@@ -52,7 +52,7 @@ _REVIEW_ACTION_NAMES = {
     _LEGACY_REVIEW_RECEIPT[1]: "reader_fit_receipt",
 }
 FULL_REVIEW_RECEIPT_ACTIONS = frozenset(_REVIEW_ACTION_NAMES)
-_LANE_RECEIPT_DOCUMENT = "agent-toolkit:process-wi/references/integration.md"
+_LANE_RECEIPT_DOCUMENT = "agent-toolkit:process-wi/SKILL.md"
 _LANE_RECEIPT_ACTION = guidance_variant("lane_receipt")
 
 
@@ -223,7 +223,7 @@ def result_guidance(result: Mapping[str, Any], label: str | None) -> list[tuple[
                 READER_FIT_REVIEW_RESULT_NEXT_ACTION if reader_fit else REVIEW_RESULT_NEXT_ACTION,
                 (
                     _REVIEW_STANDARDS_DOCUMENT,
-                    _READER_FIT_RECEIPT_DOCUMENT if reader_fit else _REVIEWEE_DOCUMENT,
+                    *((_READER_FIT_RECEIPT_DOCUMENT,) if reader_fit else ()),
                 ),
             )
         )
@@ -240,9 +240,7 @@ def result_guidance(result: Mapping[str, Any], label: str | None) -> list[tuple[
             )
         )
     if isinstance(message, str) and runtime_inserted.reported_improvement_lines(message):
-        guidance.append(
-            (improvement_result_next_action(), ("agent-toolkit:delegate/references/delegation-receiving.md#「受領後の扱い」",))
-        )
+        guidance.append((improvement_result_next_action(), ("agent-toolkit:delegate/SKILL.md#「受領後の扱い」",)))
     return guidance
 
 

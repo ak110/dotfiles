@@ -71,7 +71,7 @@ export const compactionNotices = {
     "同じ通知が示すスキルと手順書も、作業を再開する前に読み直してください。"),
 };
 
-const handoffRecovery = "正式後任として引き継いだ子の通知・終了結果は、agent-toolkit:delegate/references/delegation-waiting.mdの回収手順に従ってください。";
+const handoffRecovery = "正式後任として引き継いだ子の通知・終了結果は、agent-toolkit:delegate/SKILL.md「後任の起動と子の回収」に従ってください。";
 type RuntimeResults = { results: RuntimeChange["results"]; unanswered: string[] };
 
 function runtimeChangeBody(results: RuntimeResults): string {

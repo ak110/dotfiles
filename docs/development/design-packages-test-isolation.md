@@ -87,7 +87,7 @@ pytestの外の単発スクリプト（hook入力を再生する受入probeな�
 保存先を持つモジュールを個別に差し替える方法では差し替えていないモジュールが実運用の状態へ書き込むため、テストと同じ環境変数の隔離を区間の間だけ適用する。
 製品側へテスト用セッションIDの除外条件を加える案は、テストの都合を製品の分岐へ持ち込むため採用しない。
 
-pnpm 12以降の導入とバージョン管理は`agent-basics/skills/coding-standards/references/dependency-management.md`「pnpm」に従う。
+pnpm 12以降の導入とバージョン管理は`agent-basics/skills/coding-standards/SKILL.md`「pnpm」に従う。
 初回導入はnpmまたはstandaloneで行い、バージョン固定と検証にはlockfile先頭のboot文書のintegrityとレジストリ署名、公開待機には`minimumReleaseAge`を使う。
 更新には`pnpm self-update <バージョン>`を使い、pnpm自身が検証しない`packageManager`のCorepack用ハッシュへ依存しない。
 Node.js TSCの[投票](https://github.com/nodejs/TSC/pull/1697)は25系以降のCorepack同梱終了を決めたもので、非推奨化の決定ではない。

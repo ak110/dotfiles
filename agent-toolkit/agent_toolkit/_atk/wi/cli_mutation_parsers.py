@@ -183,7 +183,7 @@ def _add_wi_add_parser(sub: Any) -> None:
             "投入元の識別子をfrontmatterのsourceへ記録する。"
             "エージェント環境の通常追加では、起動中の作業かスキルの名前（プラグイン接頭辞なし）が必須。"
             "例: --source=add-awi-by-user、該当が無ければ--source=agent。"
-            "エージェント環境ではhumanを拒否する。人間の直接投入ではsourceを省略する。"
+            "エージェント環境で未指定かhumanの場合は、警告してagentとして保存する。人間の直接投入ではsourceを省略する。"
             "本文先頭のfrontmatterに source がある場合は本オプションより優先する。"
         ),
     )

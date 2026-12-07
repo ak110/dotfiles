@@ -125,14 +125,15 @@ def compose_session_start(
         # 終了契約と同じ案内に束ねると照会が報告工程まで遅れる。
         # 作業の始め方は目的文が示す。ここでは起動を差し込まず、終了契約の所在だけを示す。
         guidance = (
-            f"作業を始める前に、`agent-toolkit:{review_batch_observation.ANSWER_TRANSITIONS}`を全文読み、"
+            f"作業を始める前に、manage-wiスキル（`agent-toolkit:{review_batch_observation.ANSWER_TRANSITIONS}`）を起動し、"
             "「`atk run-skill`の過去の実行のUWI」に従って過去の実行のUWIを照会してください。"
         )
         if data.get("batch_manifest"):
             # batchの手順書は起動から保存までの手順全体であり、終了契約に含めない。
             guidance += (
                 "\nbatchの起動から保存までは、"
-                f"`agent-toolkit:{review_batch_observation.BATCH_PLAYBOOK}`を全文読んで従ってください。"
+                f"review-sessionスキル（`agent-toolkit:{review_batch_observation.BATCH_PLAYBOOK}`）の"
+                "「複数セッションの非同期振り返り」に従ってください。"
             )
         if isinstance(skill := data.get("skill"), str) and skill_modes.is_wi_submit(skill):
             # pyfltr: allow-comment 独立WI投入は結果を投入元へ返すため、報告用UWIを保存する完了報告の手順書を終了契約にしない。

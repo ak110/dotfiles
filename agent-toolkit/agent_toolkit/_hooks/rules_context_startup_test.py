@@ -22,7 +22,7 @@ from agent_toolkit._testing.managed_temp_support import setattr_in_managed_temp_
 from agent_toolkit._testing.rules_context_support import ENTRY_GUIDANCE_COMMAND, _output, _session_start_length_report
 from agent_toolkit._testing.rules_context_support import _disable_review_model_start as _disable_review_model_start
 
-_ANSWER_TRANSITIONS = "manage-wi/references/answer-transitions.md"
+_ANSWER_TRANSITIONS = "manage-wi/SKILL.md"
 # 完了報告の手順書の所在は本番の定義から取り、plugin rootの違いに依らないよう相対部分で照合する。
 _COMPLETION_PLAYBOOK = (
     termination_evidence_state.completion_playbook_path().relative_to(plugin_resources.plugin_root()).as_posix()
@@ -188,7 +188,7 @@ def test_startup_input_is_delivered_only_to_main(source, host, actor, monkeypatc
         before, contract = context.split("終了契約", 1)
         assert "作業を始める前" in before and _ANSWER_TRANSITIONS in before
         guidance = contract.splitlines()[0]
-        assert "answer-transitions" not in contract
+        assert _ANSWER_TRANSITIONS not in contract
         paths = re.findall(r"`([^`]+\.md)`", guidance)
         assert [pathlib.Path(path) for path in paths] == [rules_context.completion_playbook_path()]
         assert all(pathlib.Path(path).is_file() for path in paths)
@@ -278,5 +278,5 @@ def test_batch_startup_input_separates_procedure_from_termination(monkeypatch, c
     monkeypatch.setenv("AGENT_TOOLKIT_SESSION_START_INPUT", json.dumps(data))
     assert rules_context.main(json.dumps({"hook_event_name": "SessionStart", "source": "startup"}), host="claude") == 0
     before, contract = _output(capsys).split("終了契約", 1)
-    assert _ANSWER_TRANSITIONS in before and "review-session/references/review-session-batch.md" in before
-    assert _COMPLETION_PLAYBOOK in contract and "batch.md" not in contract
+    assert _ANSWER_TRANSITIONS in before and "review-session/SKILL.md" in before
+    assert _COMPLETION_PLAYBOOK in contract and "review-session/SKILL.md" not in contract

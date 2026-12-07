@@ -476,26 +476,19 @@ def publication_common(cwd: pathlib.Path) -> pathlib.Path | None:
 
 
 def integrated_receipt(lines: list[str], cwd: pathlib.Path) -> tuple[str, frozenset[str]] | None:
+    from agent_toolkit._atk import lane_report  # pylint: disable=import-outside-toplevel
+
     if lines[:1] != ["統合完了"]:
         return None
-    short = evidence_field(lines, "統合後のHEAD", bullet=False)
-    adopted = evidence_field(lines, "adoptしたWI", bullet=False)
-    deferred = evidence_field(lines, "adoptを延期したAWIとcommit", bullet=False)
-    if not short or not re.fullmatch(r"[0-9a-f]{7,64}", short) or adopted is None or deferred is None:
+    report = lane_report.returned_report(lines, "integrated")
+    if report is None or report.outcome is None or report.integrated_head is None:
         return None
-    pending = json.loads(deferred)
-    if not isinstance(pending, list):
-        return None
-    names = {name.strip() for name in adopted.split(",") if DATED_NAME.fullmatch(name.strip())}
-    names.update(
-        row["awi"]
-        for row in pending
-        if isinstance(row, dict) and isinstance(row.get("awi"), str) and DATED_NAME.fullmatch(row["awi"])
-    )
+    names = {name for name in report.outcome.adopted if DATED_NAME.fullmatch(name)}
+    names.update(row.awi for row in report.outcome.deferred if DATED_NAME.fullmatch(row.awi))
     if not names:
         return None
     result = git.run(
-        ["rev-parse", "--verify", f"{short}^{{commit}}"],
+        ["rev-parse", "--verify", f"{report.integrated_head}^{{commit}}"],
         cwd=cwd,
         capture_output=True,
         text=True,

@@ -2,7 +2,7 @@
 
 [監査記録の索引](audit-records.md)に収録対象と記録の書式を示す。
 
-## agent-basics/skills/design-standards/references/mcp-server-design.md：典拠：2026年10月2日
+## agent-basics/skills/design-standards/references/mcp-server-design.md：MCPサーバーの設計指針の仕様資料：2026年10月2日
 
 2026年10月2日、同書の典拠表の各資料を取得した。
 Claude Code公式資料（Claude Code 2.1.286の時点）の「For MCP server authors」は、ツール説明とserver instructionsを各2,048文字に切り詰めると記す。
@@ -58,7 +58,7 @@ pyfltrの公開ツールは`build_server`が登録する11件である。
   未確定として、workerプロセスからの結果JSONの読み取りに例外処理が無く、外部ツールがファイル記述子1へ直接書いた場合は汎用のエラー本文になる可能性がある（プロトコル違反ではない）。
   子プロセスの標準出力が常に取り込まれるかは確認していない
 
-## agent-basics/skills/design-standards/references/mcp-server-design.md：ホスト固有の条件：2026年10月13日
+## agent-basics/skills/design-standards/SKILL.md：ホスト固有の条件：2026年10月13日
 
 2026年10月13日、Claude Codeの公式リリースノートを`gh release view <タグ> -R anthropics/claude-code`で取得した。
 2つのバージョンの変更項目は次のとおりである。
@@ -87,7 +87,7 @@ agents_serverは全説明とinstructionsを初期送信の4,096文字以内に�
 再検証は同じコマンドで後続のバージョンのリリースノートからMCPの説明とinstructionsの上限の変更項目を探し、公式MCPガイドの「For MCP server authors」と比べる。
 値が変わった場合は同書の「ホスト固有の条件」、`tool_descriptions.py`の`START_DESCRIPTION`直前のコメントと前記のテストを改める。
 
-## agent-basics/skills/design-standards/references/mcp-server-design.md：典拠：2026年10月29日
+## agent-basics/skills/design-standards/references/mcp-server-design.md：MCPサーバーの設計指針の仕様資料：2026年10月29日
 
 2026年10月29日、公式マーケットプレイス`anthropics/claude-plugins-official`の複製`~/.claude/plugins/marketplaces/claude-plugins-official/`から`mcp-server-dev`の資料を読んだ。
 複製のコミットは、同ディレクトリの`.gcs-sha`が`f8c5e7a1dcb71b10cb74586224b5401f3de5db28`、`~/.claude/plugins/known_marketplaces.json`の`lastUpdated`が`2026-10-29T07:27:00.345Z`である。
@@ -99,7 +99,7 @@ agents_serverは全説明とinstructionsを初期送信の4,096文字以内に�
 再検証は同じ複製かGitHubの同じパスから各資料を取得し、注釈の推奨とDirectoryの条件を同書の「ツール注釈」と典拠表の注記と比べる。
 推奨が変わった場合は同書を改める。
 
-## agent-basics/skills/design-standards/references/mcp-server-design.md：ホスト固有の条件：2026年10月29日
+## agent-basics/skills/design-standards/SKILL.md：ホスト固有の条件：2026年10月29日
 
 2026年10月29日、Claude Code 2.1.312の本体（`~/.local/share/claude/versions/2.1.312`）を`rg -a -o`で検索した。
 MCPツールの呼び出しで`mayHaveRun`を持つ接続断の例外が起きた場合、本体は実行前の失敗か、ツールの`readOnlyHint===!0`のときに再試行する分岐を持つ。

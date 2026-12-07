@@ -167,7 +167,16 @@ def test_visible_html_prose_is_a_candidate_but_literal_html_code_is_not() -> Non
         "<p>本文は実装時に方針を決める。</p>\n"
         "</details>\n"
     )
-    assert add_reports.deferral_candidates(text) == [(7, "本文は実装時に方針を決める。")]
+    assert add_reports.deferral_candidates(text) == [(7, "<p>本文は実装時に方針を決める。</p>")]
+
+
+def test_candidate_line_keeps_entities_and_ampersands_of_the_draft(capsys: pytest.CaptureFixture[str]) -> None:
+    line = "未確認のため `jobs?per_page=100&page=1` と A &amp; B と &#123; を後で比べる。"
+    text = f"# AWI\n\n{line}\n"
+
+    assert add_reports.deferral_candidates(text) == [(3, line)]
+    add_reports.print_deferral_candidates([text], ["draft.md"], previous=f"# 前\n\n{line}\n")
+    assert _info_lines(capsys.readouterr().out) == []
 
 
 def test_excludes_details_quote_and_multiline_literal_without_dropping_prose() -> None:
@@ -203,7 +212,10 @@ def test_excludes_inline_comments_before_candidate_and_section_detection() -> No
         "例を処理時に確認する。\n"
         "```\n"
     )
-    assert add_reports.deferral_candidates(text) == [(4, "差を確認する。"), (11, "通常本文を確認する。")]
+    assert add_reports.deferral_candidates(text) == [
+        (4, "差を確認する。<!-- 処理時に決める。 -->"),
+        (11, "通常本文を確認する。"),
+    ]
 
 
 def test_ignores_html_tags_inside_a_nested_markdown_code_block() -> None:

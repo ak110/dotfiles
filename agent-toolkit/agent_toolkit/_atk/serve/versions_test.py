@@ -149,7 +149,8 @@ async def test_two_publications_require_runtime_activation(publication, tmp_path
         assert "atk serve: 公開バージョンと不一致（未反映）" in unavailable[0]
         assert "公開バージョン: 配布バージョン不明" in unavailable[0]
         assert published not in unavailable[0]
-        assert "agents_server: バージョンを取得できません" in unavailable[1]
+        assert unavailable[1].startswith("agents_server: 公開commitが未取得（")
+        assert f"公開: {published[:12]}）" in unavailable[1]
         git(checkout, "pull", "--ff-only")
 
         assert await (await client.get("/api/runtime-identity")).get_json() == {"revision": previous}
@@ -252,6 +253,19 @@ def test_same_oid_requires_publication_route(publication, monkeypatch, capsys, r
     output = capsys.readouterr().out
     assert result == (1 if route is None else 0)
     assert ("公開の配布経路を特定できません" in output) is (route is None)
+
+
+def test_unfetched_publication_guides_fetch_instead_of_unavailable(publication, capsys):
+    origin, checkout, first = publication
+    identity = versions.published_plugin(checkout, first, "develop")
+    published = publish(origin, "1.0.1")
+
+    assert versions.show_versions(checkout, published=None, serve_address=None, agents=(True, identity)) == 1
+
+    lines = capsys.readouterr().out.splitlines()
+    assert f"agents_server: 公開commitが未取得（稼働バージョン: 1.0.0.1、公開: {published[:12]}）" in lines
+    assert lines[-1] == f"`git -C {checkout} fetch origin`で公開commitを取り込んだ後に、同じコマンドで再確認してください。"
+    assert not any("バージョンを取得できません" in line for line in lines)
 
 
 def test_explicit_oid_without_route_rejects_unreachable_origin(publication, capsys):

@@ -2,7 +2,7 @@ const outputPolicy = {
   "omit_defaults": true,
   "guidance": {
     "wi_queue": {
-      "full": "`agent-toolkit:process-wi/references/orchestration.md`に従って選定へ加えるかを判断してください。",
+      "full": "`agent-toolkit:process-wi/SKILL.md`「処理中の取り込みと追加」に従って選定へ加えるかを判断してください。",
       "short": "前回と同じ手順で選定へ加えるかを判断してください。"
     },
     "send": {
@@ -10,7 +10,7 @@ const outputPolicy = {
       "short": "送信済み。本文は再掲しないでください。"
     },
     "review_receipt": {
-      "full": "レビュー結果を受領しました。採否を確定する前に`agent-basics:review-standards`を起動し、`agent-basics:review-standards/references/reviewee.md`に従ってください。見送りの根拠にする場合は、合意を示すユーザー発話を特定してください。",
+      "full": "レビュー結果を受領しました。採否を確定する前に`agent-basics:review-standards`を起動し、`agent-basics:review-standards/SKILL.md`「レビューイーの採否と修正」に従ってください。見送りの根拠にする場合は、合意を示すユーザー発話を特定してください。",
       "short": "結果と根拠を照合し、指摘の採否を確定してください。"
     },
     "reader_fit_receipt": {
@@ -18,7 +18,7 @@ const outputPolicy = {
       "short": "結果と根拠を照合し、指摘の採否を確定してください。"
     },
     "lane_receipt": {
-      "full": "`agent-toolkit:process-wi/references/integration.md`を読み、担当の結論が原要求・証拠・現行の方針に合うか確かめてから受理・報告する。",
+      "full": "`agent-toolkit:process-wi/SKILL.md`「レーンの統合」を読み、担当の結論が原要求・証拠・現行の方針に合うか確かめてから受理・報告する。",
       "short": "担当の結論を原要求・証拠・方針と照合してください。"
     },
     "wait_improvement": {
@@ -85,7 +85,7 @@ const outputPolicy = {
       "max_chars": 260,
       "includes": [
         "処理可能な新着AWI 2件",
-        "orchestration.md",
+        "process-wi/SKILL.md",
         "題名1",
         "題名2"
       ],
@@ -101,7 +101,7 @@ const outputPolicy = {
         "前回と同じ手順"
       ],
       "excludes": [
-        "orchestration.md"
+        "process-wi/SKILL.md"
       ]
     }
   }

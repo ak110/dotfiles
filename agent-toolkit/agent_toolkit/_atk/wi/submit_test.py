@@ -91,7 +91,7 @@ def _shared_runtime(tmp_path_factory: pytest.TempPathFactory) -> pathlib.Path:
 
 def test_child_playbook_exists_with_session_contract() -> None:
     playbook = pathlib.Path(submit.__file__).resolve().parents[3] / submit._PLAYBOOK  # pylint: disable=protected-access
-    assert "\n## 投入セッション契約\n" in playbook.read_text(encoding="utf-8")
+    assert "\n### 投入セッション契約\n" in playbook.read_text(encoding="utf-8")
 
 
 @pytest.fixture(name="notes")

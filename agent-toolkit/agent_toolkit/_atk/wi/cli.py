@@ -18,6 +18,7 @@ lazy from agent_toolkit._atk.wi import background_sync as _background_sync
 lazy from agent_toolkit._atk.wi import batch as _batch
 lazy from agent_toolkit._atk.wi import constants as _wi_constants
 lazy from agent_toolkit._atk.wi import effect_check as _effect_check
+lazy from agent_toolkit._atk.wi import filters as _wi_filters
 lazy from agent_toolkit._atk.wi import grep as _grep
 lazy from agent_toolkit._atk.wi import listing as _listing
 lazy from agent_toolkit._atk.wi import merge_verification as _merge_verification
@@ -140,6 +141,15 @@ def _normalize_repeatable_wi_filters(args: argparse.Namespace) -> None:
     args.answered = args.answered or ["all"]
 
 
+def _normalize_source_filter(args: argparse.Namespace) -> None:
+    """条件の`--source`に`all`を含む指定は、いずれかに一致すれば対象なので指定なしと同じにする。  pyfltr: allow-comment"""
+    if not getattr(args, "_source_filter", False) or args.source is None:
+        return
+    values = [args.source] if isinstance(args.source, str) else args.source
+    if _wi_filters.SOURCE_ALL in values:
+        args.source = None
+
+
 def _resolve_note_file(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
     """メモファイルを状態変更より前にUTF-8として解決する。"""
     note_file = getattr(args, "note_file", None)
@@ -231,6 +241,7 @@ def prepare_args(args: argparse.Namespace, parser: argparse.ArgumentParser) -> N
         if args.pattern is None and args.regexp is None:
             args.subparser.error("検索パターンがありません。PATTERNを1個、または-e PATTERNを1回以上指定する。")
     _normalize_repeatable_wi_filters(args)
+    _normalize_source_filter(args)
     _resolve_wi_target_repo(args, parser)
     _resolve_note_file(args, parser)
 
@@ -288,7 +299,7 @@ def dispatch(
     if sub == "process-loop":
         # これらの操作はprivate-notesを必要としないため、環境の用意より前で処理する。
         process_loop_dispatch = {
-            "run": _loop_cli.cmd_run,
+            "run": lambda: _loop_cli.cmd_run(args),
             "status": _process_loop_status,
             "tell": lambda: _loop_cli.cmd_tell(args),
             "judgment": lambda: _loop_cli.cmd_judgment(args),

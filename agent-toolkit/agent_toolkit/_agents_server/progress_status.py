@@ -25,7 +25,7 @@ from agent_toolkit._atk import status_resources
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.serve import config as serve_config
 from agent_toolkit._atk.serve import versions
-from agent_toolkit._atk.wi import constants, lease, listing, snapshot
+from agent_toolkit._atk.wi import constants, filters, lease, listing, snapshot
 from agent_toolkit._atk.wi.repo import resolve_repo_id
 from agent_toolkit._common import session_activity, session_state
 from agent_toolkit._common.next_action import ActionableError
@@ -59,6 +59,8 @@ def _repository(
     repo = scope.repository
     key = repo.key
     states = collections.Counter(entry[3] for entry in scope.entries if entry[4] == constants.WI_TYPE_AWI)
+    confirmed = assigned.complete and key not in assigned.uncertain
+    sizes = _regular_lane_sizes(scope, assigned, observed.live_lanes) if confirmed else None
     blockers = collections.Counter(scope.readiness.blocked_reasons.values())
     report.repositories.append(
         {
@@ -69,10 +71,19 @@ def _repository(
             "processable": len(observed.ready),
             "cooldown": blockers["cooldown-until"],
             "waiting_dependency": sum(count for reason, count in blockers.items() if reason.startswith("dependency-")),
-            "live_lanes": len(observed.live_lanes) if assigned.complete and key not in assigned.uncertain else None,
+            "live_lanes": len(observed.live_lanes) if confirmed else None,
             "lane_limit": scope.lane_limit,
+            "lane_wis": list(sizes) if sizes is not None else None,
+            "waiting": len(observed.unassigned) if confirmed else None,
         }
     )
+    if (
+        sizes
+        and observed.unassigned
+        and len(observed.live_lanes) >= scope.lane_limit
+        and sum(sizes) < _UNDERFILLED_MEAN * len(sizes)
+    ):
+        report.issue("lane_underfilled", key, lane_wis=list(sizes), waiting=len(observed.unassigned))
     if observed.assignment == "action":
         report.issue("repository_unassigned", key, count=len(observed.ready))
     elif observed.assignment == "unknown":
@@ -119,6 +130,34 @@ def _repository(
             report.unknown("duration", "経過の起点または比較できる実績がない", key, wis=missing)
     for wi in progress_evidence_lifecycle.awaiting_push(scope, assigned, frozenset(entry[0].name for entry in scope.entries)):
         report.issue("integrated_not_published", key, wi=wi)
+
+
+_UNDERFILLED_MEAN = 5
+"""通常のレーンの平均WI件数の下限。
+
+これ未満は1レーン10件前後の基本の半分を下回り、WIあたりのレーンの固定費が基本の2倍を超える。  pyfltr: allow-comment
+"""
+
+
+def _regular_lane_sizes(
+    scope: listing.RepositorySnapshot, assigned: progress_evidence.Assignments, live_lanes: set[str]
+) -> tuple[int, ...] | None:
+    """稼働中の通常のAWIのレーンごとのWI件数を返す。WIの記録が無いレーンがあればNone。
+
+    統合レーン（`filters.is_integration_lane`）は数えない。
+    pyfltr: allow-comment
+    """
+    merges = {path.name for path, _, text, _, kind in scope.entries if filters.merge_branch_of_text(kind, text) is not None}
+    sizes = []
+    for session in sorted(live_lanes):
+        record = assigned.lane_records.get((scope.repository.key, session))
+        if record is None:
+            return None
+        names = record.pending | record.processed
+        if filters.is_integration_lane(names, merges):
+            continue
+        sizes.append(len(names))
+    return tuple(sizes)
 
 
 def _sessions(
@@ -205,7 +244,12 @@ def _resources(report: Report, now: float) -> None:
     if (load := status_resources.load_pressure()) is not None:
         report.freshness["cpu"] = {"load_1m": round(load[0], 2), "cores": load[1]}
         if load[0] >= 2 * load[1]:
-            report.issue("cpu_saturated", load_1m=round(load[0], 2), cores=load[1])
+            report.issue(
+                "cpu_saturated",
+                load_1m=round(load[0], 2),
+                cores=load[1],
+                description="長い試行・計測・分析スクリプトの開始を負荷が下がるまで見送る（担当の起動数は負荷だけでは減らさない）",
+            )
     else:
         report.unknown("cpu", "OSの負荷を確認できない")
     pressure, occupied = status_resources.queue_pressure(now), status_resources.occupied_slots()
@@ -258,7 +302,17 @@ def _versions(report: Report, progress: listing.ProgressWiSnapshot, home: pathli
                 )
         for row in report.repositories:
             if row["target"] == repository.key:
-                row["versions"] = [{**dataclasses.asdict(check), "status": check.status} for check in observed]
+                row["versions"] = [
+                    {
+                        "service": check.service,
+                        "running": check.running,
+                        "published": check.published,
+                        "running_label": check.running_label,
+                        "published_label": check.published_label,
+                        "status": check.status,
+                    }
+                    for check in observed
+                ]
 
 
 def _coordinator() -> tuple[str | None, Mapping[str, str]]:
@@ -354,6 +408,7 @@ def collect(
 _LABELS = {
     "repository_unassigned": "対象の担当なし",
     "lane_capacity_idle": "追加で配分できるレーンあり",
+    "lane_underfilled": "レーンのWIが少なく着手可能なWIが待っている",
     "observation_unassigned": "反映後の観測担当なし",
     "time_overrun": "見込み超過",
     "integrated_not_published": "統合済み・未公開",
@@ -380,11 +435,23 @@ def format_text(report: Report) -> str:
         if item["kind"] == "time_overrun":
             lanes = ", ".join(lane["lane"] for lane in item["lanes"]) or "レーン未確認"
             detail += f"（経過{item['elapsed_seconds']}秒、中央値{item['median_seconds']}秒、{lanes}）"
+        elif item["kind"] == "lane_capacity_idle":
+            detail += (
+                f"（空き{item['available']}レーンへ割り当てられるWI {len(item['wis'])}件。関連するWIをまとめて割り当てる）"
+            )
+        elif item["kind"] == "lane_underfilled":
+            sizes = "・".join(map(str, item["lane_wis"]))
+            detail += f"（通常のレーンのWI {sizes}件、待ち{item['waiting']}件。既存レーンへの合流かまとめ直しを判断する）"
         lines.append(f"- {_LABELS[item['kind']]} {detail}".rstrip())
     lines.append("リポジトリ・系統:")
     for row in report.repositories:
         live = row["live_lanes"] if row["live_lanes"] is not None else "未確認"
-        lines.append(f"- {row['target']}: 処理可能{row['processable']}件、稼働{live}/{row['lane_limit']}レーン")
+        line = f"- {row['target']}: 処理可能{row['processable']}件、稼働{live}/{row['lane_limit']}レーン"
+        if row["lane_wis"]:
+            line += f"（通常のレーンのWI {'・'.join(map(str, row['lane_wis']))}件）"
+        if row["waiting"]:
+            line += f"、未割当{row['waiting']}件"
+        lines.append(line)
     lines.append(f"レーン{len(report.lanes)}件、委譲{len(report.sessions)}件。確認: {report.freshness['checked_at']}")
     if (resources := report.freshness.get("verification")) is not None:
         lines.append(f"共有検証枠: 使用{resources['occupied']}/{resources['slots']}、待機{resources['waiting']}件")

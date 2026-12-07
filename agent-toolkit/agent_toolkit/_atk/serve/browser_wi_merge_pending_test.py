@@ -47,7 +47,7 @@ async def test_merge_pending_filter_lists_only_unfinished_merge_awi(browser_harn
     for filename, branch in (("pending.md", "feat/pending"), ("implemented.md", "feat/implemented")):
         row = rows.filter(has_text=filename)
         await playwright.async_api.expect(row.locator(".merge-pending-badge")).to_have_text("取り込み待ち")
-        await playwright.async_api.expect(row.locator(".merge-branch-badge")).to_have_text(branch)
+        await playwright.async_api.expect(row).not_to_contain_text(branch)
     await playwright.async_api.expect(page.locator("#wi-effective-conditions")).to_contain_text("取り込み: 取り込み待ち")
 
     await page.locator("#clear-filters-button").click()
@@ -56,7 +56,7 @@ async def test_merge_pending_filter_lists_only_unfinished_merge_awi(browser_harn
         await playwright.async_api.expect(rows.filter(has_text=filename)).to_have_count(1)
     for filename, branch in (("adopted.md", "feat/adopted"), ("rejected.md", "feat/rejected")):
         row = rows.filter(has_text=filename)
-        await playwright.async_api.expect(row.locator(".merge-branch-badge")).to_have_text(branch)
+        await playwright.async_api.expect(row).not_to_contain_text(branch)
         await playwright.async_api.expect(row.locator(".merge-pending-badge")).to_have_count(0)
     plain = rows.filter(has_text="plain.md")
-    await playwright.async_api.expect(plain.locator(".merge-branch-badge, .merge-pending-badge")).to_have_count(0)
+    await playwright.async_api.expect(plain.locator(".merge-pending-badge")).to_have_count(0)

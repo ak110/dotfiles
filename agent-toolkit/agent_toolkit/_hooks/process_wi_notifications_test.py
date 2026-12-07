@@ -272,7 +272,7 @@ def test_full_guidance_is_kept_until_the_notice_is_delivered(tmp_path: pathlib.P
     undelivered = process_wi_notifications.build_notice(_SESSION)
     assert undelivered is not None and undelivered.full_guidance
     retried = process_wi_notifications.build_notice(_SESSION)
-    assert retried is not None and retried.full_guidance and "orchestration.md" in retried.text.body
+    assert retried is not None and retried.full_guidance and "process-wi/SKILL.md" in retried.text.body
 
 
 def test_late_delivery_keeps_the_newer_scan_cursor(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -51,7 +51,7 @@ SEND_MESSAGE_DESCRIPTION = """実行中の担当へ追加指示を送るか、�
 `previous_result_body="path"`では、1,000文字を超える本文を`atk agents wait`と同じ保存先へ書き、
 `agent_message`の代わりに`agent_message_path`を返す。
 配送が未確定（`reply_ambiguous`や応答の喪失）なら再送せず、
-`agent-toolkit:delegate/references/delegation-waiting.md`「追送の配送が未確定の場合」で確かめる。
+`agent-toolkit:delegate/SKILL.md`「追送の配送が未確定の場合」で確かめる。
 Antigravityでは実行中turnを中断して新しいturnを始める。
 OpenCodeでは実行中turnへ配送しないため、`atk agents wait`で終了を観測してから送る。
 """
@@ -112,7 +112,7 @@ CWD_DESCRIPTION = parameter_description(
 
 WRITE_USE_POLICY = (
     "`write`は対象の日本語文面の書き直しに使い、対象外はユーザー指定時だけ使う。"
-    "対象は agent-toolkit:delegate/references/model-settings.md「工程別モデル設定」の手順3。"
+    "対象は agent-toolkit:delegate/SKILL.md「工程別モデル設定」の手順3。"
 )
 
 

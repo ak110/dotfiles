@@ -52,6 +52,7 @@ from agent_toolkit._testing import (
     pytest_timeout_floor,
     resource_diagnostics,
     session_evidence_support,
+    worker_budget,
     xdist_stop,
 )
 from agent_toolkit._testing import git_repository as _git_repository
@@ -75,6 +76,17 @@ def pytest_sessionstart(session: pytest.Session) -> None:
 
 def pytest_sessionfinish(session: pytest.Session) -> None:
     cpu_accounting.stop(session)
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_cmdline_main(config: pytest.Config) -> Generator[None, object, object]:
+    """xdistがworker数を確定する前に、ホストのCPU数に合わせた上限を`--maxprocesses`として与える。  pyfltr: allow-comment
+
+    明示の`--maxprocesses`は保つ。決め方は`worker_budget`にある。
+    """
+    if getattr(config.option, "maxprocesses", "absent") is None:
+        config.option.maxprocesses = worker_budget.host_worker_limit()
+    return (yield)
 
 
 @pytest.hookimpl(wrapper=True, tryfirst=True)

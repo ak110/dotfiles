@@ -172,7 +172,7 @@ def register_session_tools(
             "summary_policy": summary_policy,
             "whole_contract_path": whole_contract_path,
         }
-        launch_requests.validate_start_inputs(mode, model_type=model_type, **inputs)
+        launch_requests.validate_start_inputs(mode, model_type=model_type, label=label, **inputs)
         launch = {**inputs, "cwd": cwd, "mode": mode, "label": label, "startup_profile": startup_profile}
         effective_type = model_type or agents_server_tools.START_MODE_MODEL_TYPES.get(mode)
         warnings = (
@@ -236,6 +236,15 @@ def register_session_tools(
                 )
                 if warnings:
                     response.setdefault("warnings", []).extend(warnings)
+                if (requested_head := (extra_params or {}).get("対象HEAD", "").strip()) and requested_head != params.get(
+                    "対象HEAD"
+                ):
+                    response.setdefault("warnings", []).append(
+                        {
+                            "scope": "startup-input",
+                            "message": f"`対象HEAD`を完全OIDへ置き換えた: {requested_head} → {params['対象HEAD']}",
+                        }
+                    )
                 if handoff_path is not None:
                     public = public_start_response(response)
                     public["handoff_record_path"] = str(handoff_path)

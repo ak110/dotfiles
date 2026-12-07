@@ -117,7 +117,7 @@ verification = [
 ]
 
 [tool.agent-toolkit.pick-wi-check]
-# `target-seconds`は本リポジトリを処理する1回の巡回の目標所要（3時間。`.claude/skills/develop-dotfiles/references/process-wi-duration.md`）。
+# `target-seconds`は本リポジトリを処理する1回の巡回の目標所要（3時間。`.claude/skills/develop-dotfiles/SKILL.md`「所要時間と完了条件」）。
 # 実測から選定量を決める目標。選定後の超過は警告として配分を比較し、着手済みの項目は外さない。
 target-seconds = 10800
 
@@ -134,7 +134,7 @@ mypy = false
 pyright = false
 ty = true
 # linked worktreeの祖先にある複製元のprojectが選ばれても、検査対象の作業ツリーと先頭の探索先をこのcwdへそろえる。
-# CLIスクリプトと、同じスキルのscripts内で共有するモジュールも解決する。
+# CLIスクリプトと、同じスキルのscripts内・通知の照合スクリプト（notice-audit）内で共有するモジュールも解決する。
 ty-args = [
     "check", "--python-version", "3.15", "--extra-search-path", ".",
     "--output-format", "concise", "--error-on-warning", "--error", "possibly-unresolved-reference",
@@ -142,6 +142,7 @@ ty-args = [
     "--extra-search-path", "libexec",
     "--extra-search-path", "agent-toolkit",
     "--extra-search-path", "agent-toolkit/skills/atk-mode/scripts",
+    "--extra-search-path", "scripts/review_eval_materials/session-behavior/notice-audit",
 ]
 # pyfltrの設定を変えない場合は`ruff-format`が整形前に`ruff check --fix --unsafe-fixes`を実行する。
 # formatter段は`--no-fix`でも`pyfltr ci`でも対象ファイルを書き換えるため、`--no-fix`だけでは

@@ -74,6 +74,14 @@ def _check_verdicts(name: str, expected: set[str], result: str, corrected: set[s
         if match := pattern.fullmatch(line):
             verdicts[match[1]].append((match[2], match[3]))
     failures = []
+    for line in result.splitlines():
+        if match := re.match(rf"{re.escape(name)} (完成条件[^\s:]*[〜～・][^\s:]*):", line):
+            failures.append(
+                f"{match[1]}: 範囲・中黒でまとめた判定行は読まない。1条件1行で書き、前のラウンドの判定を保つ行は"
+                "根拠を`前回受理: <返却ファイル>:<行> — <今回も適用できる理由>`にする"
+            )
+        elif match := re.match(rf"{re.escape(name)} 原文要求(R[^\s:「]*)[:「]", line):
+            failures.append(f"原文要求{match[1]}: 条件表の行は`完成条件{match[1]}`の名前で書く")
     for number in sorted(expected | verdicts.keys()):
         received = verdicts.get(number, [])
         if number not in expected:
@@ -169,7 +177,11 @@ def main() -> int:
         nargs="+",
         help="正式な実行レビュー返却、次いで今回確認するAWIの保存本文。雛形を出す場合はAWI本文だけ。",
     )
-    parser.add_argument("--emit-template", action="store_true", help="条件表の順で未記入の完成条件判定を出力する。")
+    parser.add_argument(
+        "--emit-template",
+        action="store_true",
+        help="未記入の完成条件・原文要求・引用照合の判定行を、検査と同じ番号で出力する。",
+    )
     parser.add_argument(
         "--scope",
         nargs=2,
@@ -212,6 +224,16 @@ def main() -> int:
         review_contract.validate_origin_verdicts(result, originals, pending_observation=args.pending_observation)
         if args.review_head:
             versions = [line.partition(":")[2].strip() for line in result.splitlines() if line.startswith("レビューHEAD:")]
+            if (
+                len(versions) == 1
+                and versions[0]
+                and versions[0] != args.review_head
+                and args.review_head.startswith(versions[0])
+            ):
+                raise ValueError(
+                    f"返却したレビューHEADが短縮OID（{versions[0]}）のため、採用に使うレビューHEADと一致しない。"
+                    f"返却を`レビューHEAD: {args.review_head}`の完全OIDで書き直させる"
+                )
             if versions != [args.review_head]:
                 raise ValueError("返却したレビューHEADが採用に使うレビューHEADと一致しない")
         if args.review_contract:
@@ -242,19 +264,58 @@ def main() -> int:
     return 0
 
 
+_WI_NAME = re.compile(r"[0-9]{8}-[0-9]{6}-[0-9]{3}\.md")
+_REFERENCE_PATH = re.compile(r"^参照[:：]\s*(.+?)(?:「完成条件」|「完成条件|#完成条件)")
+
+
+def _template_paths(paths: dict[str, pathlib.Path], table: str) -> dict[str, pathlib.Path]:
+    rows = review_contract.condition_rows(table)
+    references = {
+        reference.name: reference
+        for _name, _number, kind, content, _source in rows
+        if kind == "補足条件" and (match := _REFERENCE_PATH.match(content.replace("`", "").strip()))
+        for reference in [pathlib.Path(match[1].strip())]
+    }
+    contract_names = {row[0] for row in rows}
+    unknown = [path for name, path in paths.items() if name not in contract_names and not _WI_NAME.fullmatch(name)]
+    if unknown:
+        expected = [str(path) for name, path in references.items() if name not in paths] or ["参照なし"]
+        raise ValueError(
+            f"渡した原本（{'、'.join(map(str, unknown))}）のファイル名が条件表のWI名に無い"
+            f"（契約の参照が指す原本: {'、'.join(expected)}）。写しはWI名のファイル名で保存し直して渡す"
+        )
+    return {name: references.get(name, path) for name, path in paths.items()}
+
+
 def _emit_template(original_paths: list[pathlib.Path], contract: pathlib.Path | None) -> int:
     try:
         if contract is None:
             raise ValueError("--emit-templateには--review-contractを指定する")
         paths, originals = _originals(original_paths)
         table = contract.read_text(encoding="utf-8")
-        conditions = _condition_ids(table, originals, paths, list(originals))
-        for name, number, kind, _, _ in review_contract.condition_rows(table):
-            if kind in {"主要完成状態", "補足条件"} and number in conditions.get(name, ()):
-                print(f"{name} 完成条件{number}: 未達 — 根拠: 未記入")
+        conditions = _condition_ids(table, originals, _template_paths(paths, table), list(originals))
+        lines = []
+        for name in originals:
+            lines.extend(
+                f"{name} 完成条件{number}: 未達 — 根拠: 未記入"
+                for row_name, number, kind, _, _ in review_contract.condition_rows(table)
+                if row_name == name and kind in {"主要完成状態", "補足条件"} and number in conditions[name]
+            )
+            passages = review_contract.origin_units(originals[name])
+            units = [unit for passage in passages for unit in passage]
+            lines.extend(f"{name} 原文要求{number}「{unit}」: 未達 — 根拠: 未記入" for number, unit in enumerate(units, 1))
+            lines.extend(f"{name} 引用照合{index}: 未達 — 根拠: 未記入" for index in range(1, len(passages) + 1))
     except (ValueError, OSError) as error:
-        print(f"完成条件の雛形を出せない: {error}", file=sys.stderr)
+        print(f"判定行の雛形を出せない: {error}", file=sys.stderr)
         return 1
+    print("\n".join(lines))
+    print(
+        "注記: 行の名前・番号・原文は変えず、判定と根拠だけを観測してから書き換える。"
+        "除外した原文要求の行は消し、`<WI> 引用除外<N>.<K>: <区分> — 根拠: <出所と理由>`を足す"
+        "（Nは引用照合の番号、Kはそのブロックでの原文要求の出現順）。"
+        "引用照合の`達成`の根拠には対応する原文要求の番号（`原文要求1・2`か`原文要求1〜3`）を書く",
+        file=sys.stderr,
+    )
     return 0
 
 

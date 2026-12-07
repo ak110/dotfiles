@@ -161,7 +161,7 @@ def test_notice_waits_for_interval_and_fires_once() -> None:
     assert "完成条件の根拠と残工程" in notice
     assert "完了見込み" not in notice
     assert "git -C" not in notice
-    assert "`agent-toolkit:report-to-user/references/progress-reporting.md`「進捗点検」" in notice
+    assert "`agent-toolkit:report-to-user/SKILL.md`「進捗点検」" in notice
     assert "cat --" not in notice and "Get-Content" not in notice
 
     assert _entries(sid)["main"]["last_notified_at"] == 1000.0
@@ -184,7 +184,7 @@ def test_notice_waits_for_interval_and_fires_once() -> None:
     # 圧縮で前の全文を失うため、次の期日には手順の所在を含む全文を出し直す。  pyfltr: allow-comment
     progress_self_check.reset_notice(sid, "main")
     restored = progress_self_check.claim_notice(payload, now=1000.0 + 4 * _INTERVAL)
-    assert restored is not None and "progress-reporting.md" in restored and "完成条件の根拠と残工程" in restored
+    assert restored is not None and "report-to-user/SKILL.md" in restored and "完成条件の根拠と残工程" in restored
 
 
 def test_render_failure_releases_reservation_so_next_hook_can_retry(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -328,7 +328,7 @@ def test_progress_notice_checks_records_and_warns_only_about_owned_long_contract
     notice = _due_notice(_session_id(), agent=agent)
     assert "繰り返し読む作業記録の重複" in notice
     # 同じ資料と節を1つの通知で2回案内しない（ユーザー指摘「同じ文章の繰り返し」）。  pyfltr: allow-comment
-    assert notice.count("progress-reporting.md`「進捗点検」") == 1
+    assert notice.count("report-to-user/SKILL.md`「進捗点検」") == 1
     assert ("作業契約が4000文字を超えています" in notice) == warns
     assert (str(own) in notice) == warns
     assert "長" * 50 not in notice
@@ -337,6 +337,42 @@ def test_progress_notice_checks_records_and_warns_only_about_owned_long_contract
     assert reads == ([] if agent else [own])
     if content is not None:
         assert own.read_bytes() == content
+
+
+@pytest.mark.parametrize(
+    ("states", "own_long", "warns_whole"),
+    [
+        (["terminal", "terminal"], False, False),
+        (["terminal", "running"], False, True),
+        (["terminal", "terminal"], True, False),
+    ],
+    ids=["all-finished", "one-running", "own-long"],
+)
+def test_contract_length_warning_skips_contracts_used_only_by_finished_children(
+    tmp_path, monkeypatch, states, own_long, warns_whole
+):
+    contract = progress_self_check.work_contract
+    own = tmp_path / "own.md"
+    own.write_text("長" * 4100 if own_long else "short", encoding="utf-8")
+    whole = tmp_path / "whole.md"
+    whole.write_text("親" * 4100, encoding="utf-8")
+    prompt = f'<atk-auto source="agents-server" kind="work-contract-reference">\n全体作業契約: {whole}\n</atk-auto>'
+    info = SimpleNamespace(launch_info=SimpleNamespace(prompt=prompt))
+    children = {f"child-{index}": state for index, state in enumerate(states)}
+    monkeypatch.setattr(contract, "record_path", lambda _sid: own)
+    monkeypatch.setattr(contract, "owned_delegations", lambda _sid: set(children))
+    monkeypatch.setattr(
+        contract.session_registry,
+        "resolve",
+        lambda sid: SimpleNamespace(
+            state=contract.session_registry.Resolution(children[sid]), resume_info=info, handoff_info=None
+        ),
+    )
+
+    notice = progress_self_check._contract_notice("owner")  # noqa: SLF001
+
+    assert (str(whole) in notice) is warns_whole
+    assert (str(own) in notice) is own_long
 
 
 def test_parallel_claim_of_the_same_subject_is_suppressed() -> None:

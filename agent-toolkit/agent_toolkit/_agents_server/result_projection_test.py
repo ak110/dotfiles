@@ -21,7 +21,7 @@ def test_repeated_result_keeps_improvement_original_but_not_full_instructions() 
     assert repeated["agent_message"] == message
     assert len(repeated["next_action"]) < 120
     assert repeated["next_action"].count("受領後の扱い") == 1
-    assert repeated["read_requirements"] == ["agent-toolkit:delegate/references/delegation-receiving.md#「受領後の扱い」"]
+    assert repeated["read_requirements"] == ["agent-toolkit:delegate/SKILL.md#「受領後の扱い」"]
 
 
 def test_review_wait_statement_does_not_request_review_receipt() -> None:

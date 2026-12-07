@@ -2,7 +2,7 @@
 
 [監査記録の索引](audit-records.md)に収録対象と記録の書式を示す。
 
-## agent-basics/skills/coding-standards/references/file-editing.md：ファイル更新時の編集ツールの前提：2026年10月7日
+## agent-basics/skills/coding-standards/SKILL.md：ファイル更新時の編集ツールの前提：2026年10月7日
 
 確認日は2026年10月7日、観測したバージョンはClaude Code 2.1.292である。
 `agents_server`で起動したClaudeの委譲先（auto mode）で、管理対象一時領域の1行のファイルを使って取得手段ごとにEditとWriteを発行した。

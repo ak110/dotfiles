@@ -41,7 +41,116 @@ def test_emit_review_template_uses_contract_order_and_does_not_pass_as_evidence(
     capsys.readouterr()
     contract.write_text("条件表がない。\n", encoding="utf-8")
     assert run(*template) == 1
-    assert "完成条件の雛形を出せない" in capsys.readouterr().err
+    assert "判定行の雛形を出せない" in capsys.readouterr().err
+
+
+def _run(*args: str) -> int:
+    return run_script.dispatch(argparse.Namespace(script_name="check-exec-review-origin", script_args=list(args)))
+
+
+def _quoted_original(path: pathlib.Path) -> pathlib.Path:
+    path.write_text(
+        "## 反映内容と反映先\n\n- 料金を計算する。\n\n## 完成条件\n\n1. 料金を返す。\n\n"
+        "## ユーザー指摘の逐語引用\n\n次はユーザーの発話。\n\n> 誤差の少ない料金計算にして。結果は画面に出して。\n",
+        encoding="utf-8",
+    )
+    return path
+
+
+def _quoted_contract(path: pathlib.Path, name: str, supplement: str) -> pathlib.Path:
+    path.write_text(
+        "| WI | 条件番号 | 区分 | 内容 | 出典 |\n"
+        "| --- | --- | --- | --- | --- |\n"
+        f"| {name} | Q1 | 原文照合 | 発話の前置き | 引用1 |\n"
+        f"| {name} | Q2 | 原文照合 | 料金の計算と表示 | 引用2 |\n"
+        f"| {name} | 1 | 補足条件 | {supplement} | 完成条件1 |\n"
+        f"| {name} | 反映1 | 主要完成状態 | 料金を計算する。 | 反映内容1 |\n",
+        encoding="utf-8",
+    )
+    return path
+
+
+def _filled(template: str) -> str:
+    rows = []
+    for line in template.splitlines():
+        line = line.replace("未達 — 根拠: 未記入", "達成 — 根拠: 受入操作で確認した")
+        if " 引用照合1:" in line:
+            line = line.replace("受入操作で確認した", "原文要求1")
+        elif " 引用照合2:" in line:
+            line = line.replace("受入操作で確認した", "原文要求2・3")
+        rows.append(line)
+    return "\n".join(rows) + "\n"
+
+
+def test_template_with_quote_blocks_passes_once_only_verdicts_are_filled(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    original = _quoted_original(tmp_path / "20261204-190229-001.md")
+    contract = _quoted_contract(tmp_path / "contract.md", original.name, "料金を返す。")
+    assert _run("--emit-template", "--review-contract", str(contract), str(original)) == 0
+    template = capsys.readouterr().out
+    name = original.name
+    assert f"{name} 原文要求1「次はユーザーの発話。」: 未達 — 根拠: 未記入" in template
+    assert f"{name} 原文要求3「結果は画面に出して。」: 未達 — 根拠: 未記入" in template
+    assert f"{name} 引用照合2: 未達 — 根拠: 未記入" in template
+    head = "a" * 40
+    report = tmp_path / "report.md"
+    report.write_text(f"レビューHEAD: {head}\n" + _filled(template), encoding="utf-8")
+    verify = [str(report), str(original), "--review-head", head, "--review-contract", str(contract)]
+    assert _run(*verify) == 0, capsys.readouterr().err
+    capsys.readouterr()
+    report.write_text(f"レビューHEAD: {head}\n" + _filled(template).replace("原文要求2・3", "原文要求2〜3"), encoding="utf-8")
+    assert _run(*verify) == 0, capsys.readouterr().err
+    capsys.readouterr()
+    report.write_text(f"レビューHEAD: {head}\n" + _filled(template).replace("原文要求2・3", "原文要求2"), encoding="utf-8")
+    assert _run(*verify) == 1
+    assert "根拠から読んだ原文要求の番号は2" in capsys.readouterr().err
+
+
+def test_review_rejects_grouped_condition_lines_and_renamed_supplement_rows(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    original = _quoted_original(tmp_path / "20261204-190229-001.md")
+    contract = _quoted_contract(tmp_path / "contract.md", original.name, "料金を返す。")
+    assert _run("--emit-template", "--review-contract", str(contract), str(original)) == 0
+    filled = _filled(capsys.readouterr().out)
+    name = original.name
+    head = "a" * 40
+    report = tmp_path / "report.md"
+    verify = [str(report), str(original), "--review-head", head, "--review-contract", str(contract)]
+    grouped = filled.replace(f"{name} 完成条件1:", f"{name} 完成条件1・反映1:")
+    report.write_text(f"レビューHEAD: {head}\n{grouped}", encoding="utf-8")
+    assert _run(*verify) == 1
+    assert "前回受理: <返却ファイル>:<行>" in capsys.readouterr().err
+    renamed = filled.replace(f"{name} 完成条件反映1:", f"{name} 原文要求R1:")
+    report.write_text(f"レビューHEAD: {head}\n{renamed}", encoding="utf-8")
+    assert _run(*verify) == 1
+    assert "`完成条件R1`の名前で書く" in capsys.readouterr().err
+
+
+def test_template_accepts_copy_with_the_referenced_file_name(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    name = "20261204-190229-001.md"
+    (tmp_path / "queue").mkdir()
+    referenced = _quoted_original(tmp_path / "queue" / name)
+    copy_directory = tmp_path / "copy"
+    copy_directory.mkdir()
+    copy = copy_directory / name
+    copy.write_text(referenced.read_text(encoding="utf-8"), encoding="utf-8")
+    contract = _quoted_contract(tmp_path / "contract.md", name, f"参照: {referenced}「完成条件」項目1")
+    assert _run("--emit-template", "--review-contract", str(contract), str(copy)) == 0
+    assert f"{name} 完成条件1: 未達 — 根拠: 未記入" in capsys.readouterr().out
+    extra = _quoted_original(copy_directory / "20261101-000000-000.md")
+    assert _run("--emit-template", "--review-contract", str(contract), str(copy), str(extra)) == 1
+    missing_rows = capsys.readouterr().err
+    assert "20261101-000000-000.md: 主要完成状態 0/0件、補足条件 0/1件" in missing_rows
+    assert "保存し直して" not in missing_rows
+    renamed = copy_directory / "wi-190229-detail.md"
+    copy.rename(renamed)
+    assert _run("--emit-template", "--review-contract", str(contract), str(renamed)) == 1
+    error = capsys.readouterr().err
+    assert str(referenced) in error and str(renamed) in error
 
 
 @pytest.mark.parametrize("missing_zero", [False, True])
@@ -98,6 +207,7 @@ def test_review_binds_verdict_zero_to_the_original(tmp_path: pathlib.Path, capsy
         ("pending-observation", ""),
         ("evidence-missing", "返却に記した固定対象証拠のWI集合"),
         ("unmatched-head", "レビューHEADが採用に使うレビューHEADと一致しない"),
+        ("short-head", "短縮OID（aaaaaaaaa）"),
         ("missing-path", "不足 1件"),
         ("duplicate-path", "実物の対応に重複 1件"),
         ("unexpected-path", "余分 1件"),
@@ -194,7 +304,7 @@ def test_review_condition_binding(
     recheck = "要（別の箇所の確認が必要）" if case == "local-recheck" else "不要（判断の前提は変わらない）"
     prior = "なし" if case == "local-reused-first" else "b" * 40
     report.write_text(
-        f"レビューHEAD: {head}\n"
+        f"レビューHEAD: {head[:9] if case == 'short-head' else head}\n"
         f"前回確認版HEAD: {prior}\n"
         f"再レビュー: {recheck}\n"
         f"{name} 原文要求1「{phrase}」: {state} — 根拠: 受入操作\n"

@@ -5,7 +5,7 @@ export const recoveryRoute = "自動終了など送信後にツールを呼ぶ�
 
 export const questionRoute = "回答を求める質問・選択は、ツール一覧に`AskUserQuestion`があればそれで尋ね、なければmessageで送る。";
 // `AWI化ステータス`の値ごとに、理由の先頭に置く区分名と、区分名で始まらない場合の警告を対応付ける。
-// 書式と区分の定義元は`skills/report-to-user/references/progress-reporting.md`「進捗報告」にある。警告は区分を本文に挙げ、定義元を読まずに直せるようにする。
+// 書式と区分の定義元は`skills/report-to-user/SKILL.md`「進捗報告」にある。警告は区分を本文に挙げ、定義元を読まずに直せるようにする。
 // `済`の着手状態と根拠、`修正`の意味判定は担当が行い、この書式検査では判定しない。
 // 判定は区分名と冒頭の語句との文字列照合だけとし、理由の意味は推定しない。送達は止めない。
 function statusCheck<const Value extends "不要" | "予定", const Category extends string>(

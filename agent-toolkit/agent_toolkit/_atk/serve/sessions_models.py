@@ -12,7 +12,7 @@ from agent_toolkit._atk import session_record_format
 from agent_toolkit._atk.serve import remote as _atk_serve_remote
 from agent_toolkit._atk.serve import session_costs as _session_costs
 from agent_toolkit._atk.serve import session_watch
-from agent_toolkit._common import message_format, session_conversation_rows, session_cost_slim
+from agent_toolkit._common import agents_server_tools, message_format, session_conversation_rows, session_cost_slim
 from agent_toolkit._common.send_to_user import UNKNOWN_DELIVERY_ACTION
 
 if typing.TYPE_CHECKING:
@@ -137,12 +137,6 @@ def _isoformat(epoch: float | None) -> str | None:
     return datetime.datetime.fromtimestamp(epoch, tz=tzinfo).isoformat()
 
 
-_REPORT_TOOLS = frozenset(
-    {
-        "mcp__plugin_agent-toolkit_agents_server__send_to_user",
-        "mcp__agents_server__send_to_user",
-    }
-)
 _REPORT_UNAVAILABLE = (
     "本文は表示されていない。同じ本文を最終応答に書く",
     "Codexには会話内modが無く、本文を表示できない。同じ本文を最終応答に書く",
@@ -156,6 +150,18 @@ def _json_object(value: typing.Any) -> dict[str, typing.Any] | None:
         except ValueError:
             return None
     return value if isinstance(value, dict) else None
+
+
+def report_message(event: session_record_format.SessionEvent) -> str | None:
+    """send_to_userの呼び出しなら、その`message`を返す（送達の成否は見ない）。  pyfltr: allow-comment
+
+    セッション画面とprocess-loop画面が同じ判定を使う。
+    """
+    if event.kind != "tool_call" or not agents_server_tools.is_send_to_user_tool(event.name):
+        return None
+    arguments = _json_object((event.detail or {}).get("input"))
+    body = arguments.get("message") if arguments else None
+    return body if isinstance(body, str) else None
 
 
 def _report_status(event: session_record_format.SessionEvent | None) -> str:
@@ -204,9 +210,8 @@ def _detail_events(
             delegation = True
         elif kind == "tool_call":
             raw = (event.detail or {}).get("input")
-            arguments = _json_object(raw)
-            body = arguments.get("message") if arguments else None
-            if event.name in _REPORT_TOOLS and isinstance(body, str):
+            body = report_message(event)
+            if body is not None:
                 result_entry = results.get(event.call_id) if event.call_id is not None else None
                 result_index, result = result_entry if result_entry is not None else (None, None)
                 display[index].update(

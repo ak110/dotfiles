@@ -43,7 +43,7 @@ def notice_next_action(label: object) -> str:
     receipt = (
         "`agent-toolkit:delegate/roles/reader-fit-review.parent.md`「受領」"
         if label.endswith("reader-fit-review")
-        else "`agent-basics:review-standards/references/reviewee.md`"
+        else "`agent-basics:review-standards/SKILL.md`「レビューイーの採否と修正」"
     )
     return (
         f"{_NOTICE_NEXT_ACTION}\n通知が指摘を含む場合は、採否を確定する前に`agent-basics:review-standards`を起動し、"

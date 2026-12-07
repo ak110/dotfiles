@@ -102,7 +102,7 @@ def test_alternate_index_is_passed_only_to_update_git(monkeypatch: pytest.Monkey
     main_pull = index_of(lambda argv: argv[:2] == ["chezmoi", "git"] and str(plugin) not in argv)
     assert len(stash) == 1 and None not in stash
     assert main_pull == stash
-    assert index_of(lambda argv: str(plugin) in argv and "pull" in argv) == {None}
+    assert index_of(lambda argv: str(plugin) in argv and "fetch" in argv) == {None}
     assert index_of(lambda argv: argv[:2] == ["chezmoi", "init"]) == {None}
 
 

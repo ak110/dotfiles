@@ -809,7 +809,7 @@ def _cmd_edit(
             sys.exit(1)
         if not is_uwi:
             _add_validation.warn_prevention_coverage(edited, original=original)
-        _outcome.report_success(f"編集前の検証が成立した（--dry-runのため保存していない）: {path.name}")
+        _add.report_dry_run_result("編集前の検証", path.name)
         if not is_uwi:
             _add.print_deferral_candidates([message], [str(pathlib.Path(args.body_file).expanduser().resolve())])
         return
@@ -979,7 +979,7 @@ def cmd_append(
         print(f"挿入される追記本文（{path.name}）:")
         sys.stdout.write(insertion.decode("utf-8"))
         print("\n追記本文の終わり")
-        _outcome.report_success(f"追記前の検証が成立した（--dry-runのため保存していない）: {path.name}")
+        _add.report_dry_run_result("追記前の検証", path.name)
         _add.print_deferral_candidates([finalized_content["content"]], [path.name], previous=original)
         return
     _outcome.report_success(f"{'再開記録を更新した' if observation else '追記を反映した'}: {path.name}")
