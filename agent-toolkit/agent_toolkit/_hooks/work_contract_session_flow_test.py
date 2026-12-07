@@ -19,7 +19,12 @@ def _disable_live_review_host_for_contract_tests(monkeypatch: pytest.MonkeyPatch
 
 
 def _publish_launch(
-    session_id: str, whole: pathlib.Path, handoff: pathlib.Path | None = None, *, launcher: str | None = None
+    session_id: str,
+    whole: pathlib.Path,
+    handoff: pathlib.Path | None = None,
+    *,
+    launcher: str | None = None,
+    state: session_registry.PublicationState = session_registry.PublicationState.RESULT_COMPLETED,
 ) -> None:
     """`agents_server`が委譲先を起動した時と同じ起動入力（全体作業契約の全文と引き継ぎ記録先）を登録簿へ置く。"""
     prompt = launch_requests.whole_contract_reference(whole_contract_path=str(whole))
@@ -27,7 +32,7 @@ def _publish_launch(
         prompt = launch_requests.handoff_notice(handoff, whole.parent) + "\n\n" + prompt
     session_registry.publish(
         session_id,
-        state=session_registry.PublicationState.RESULT_COMPLETED,
+        state=state,
         engine="claude",
         cwd=str(whole.parent),
         launch_info=session_registry.LaunchInfo(prompt=prompt),
@@ -179,9 +184,10 @@ def test_progress_contract_length_follows_registered_ownership(tmp_path, monkeyp
     current, outgoing = tmp_path / "current.md", tmp_path / "outgoing.md"
     for path in (current, outgoing):
         path.write_text("長" * 4001, encoding="utf-8")
-    _publish_launch("previous-child", current, launcher="previous")
-    _publish_launch("current-child", current, launcher="current")
-    _publish_launch("outgoing-child", outgoing, launcher="current")
+    running = session_registry.PublicationState.PENDING_RUNNING
+    _publish_launch("previous-child", current, launcher="previous", state=running)
+    _publish_launch("current-child", current, launcher="current", state=running)
+    _publish_launch("outgoing-child", outgoing, launcher="current", state=running)
     assert delegation_ownership.move(
         "previous-child", previous="previous", successor="current", source=("previous", "previous.json")
     )
