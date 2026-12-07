@@ -111,10 +111,16 @@ def registered_script_path(script_name: str) -> pathlib.Path:
     return target
 
 
+def _lower_priority() -> None:
+    """スクリプトは同じプロセスで動くため、相対値で下げると呼ぶたびに累積する。絶対値で1回だけ下げる。pyfltr: allow-comment"""
+    if os.getpriority(os.PRIO_PROCESS, 0) < BACKGROUND_NICENESS:
+        os.setpriority(os.PRIO_PROCESS, 0, BACKGROUND_NICENESS)
+
+
 def dispatch(args: argparse.Namespace) -> int:
     target = registered_script_path(args.script_name)
-    if args.script_name in BACKGROUND_SCRIPTS and hasattr(os, "nice"):
-        os.nice(BACKGROUND_NICENESS)
+    if args.script_name in BACKGROUND_SCRIPTS and hasattr(os, "setpriority"):
+        _lower_priority()
     script_args = list(args.script_args)
     if script_args[:1] == ["--"]:
         script_args.pop(0)

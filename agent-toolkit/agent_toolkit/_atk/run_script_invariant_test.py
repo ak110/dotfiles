@@ -54,8 +54,17 @@ def test_only_registered_analysis_scripts_run_at_lower_priority(monkeypatch: pyt
     script = tmp_path / "script.py"
     script.write_text("", encoding="utf-8")
     monkeypatch.setattr(run_script, "registered_script_path", lambda _name: script)
+    priority = [0]
     calls: list[int] = []
-    monkeypatch.setattr(run_script.os, "nice", calls.append, raising=False)
-    for name in ("wi-stage-costs", "verification"):
+
+    def set_priority(_which: int, _who: int, value: int) -> None:
+        calls.append(value)
+        priority[0] = value
+
+    monkeypatch.setattr(run_script.os, "getpriority", lambda _which, _who: priority[0], raising=False)
+    monkeypatch.setattr(run_script.os, "setpriority", set_priority, raising=False)
+    monkeypatch.setattr(run_script.os, "PRIO_PROCESS", 0, raising=False)
+    for name in ("wi-stage-costs", "verification", "wi-stage-costs"):
         assert run_script.dispatch(argparse.Namespace(script_name=name, script_args=[])) == 0
+    # 同じプロセスで2回目を呼んでも累積しない。  pyfltr: allow-comment
     assert calls == [run_script.BACKGROUND_NICENESS]
