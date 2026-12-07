@@ -72,7 +72,7 @@ export const compactionNotices = {
     "同じ通知が求める入口と手順書の読み直しも、作業を再開する前に行ってください。"),
 };
 
-const handoffRecovery = "正式後任として引き継いだ子の通知・終了結果は、agent-toolkit:delegate/references/delegation-waiting.mdの回収手順に従ってください。";
+const handoffRecovery = "正式後任として引き継いだ子の通知・終了結果は、agent-toolkit:delegate/SKILL.md「後任の起動と子の回収」に従ってください。";
 type RuntimeResults = { results: RuntimeChange["results"]; unanswered: string[] };
 
 function runtimeChangeBody(results: RuntimeResults): string {

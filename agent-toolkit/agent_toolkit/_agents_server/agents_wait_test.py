@@ -296,7 +296,7 @@ def test_agents_wait_guides_review_result_before_deciding_findings(
         assert next_action == result_projection.READER_FIT_REVIEW_RESULT_NEXT_ACTION
         assert "`agent-basics:review-standards`" in next_action
         assert "`reader-fit-review.parent.md`「受領」" in next_action
-        assert "reviewee.md" not in next_action
+        assert "レビューイーの採否と修正" not in next_action
     else:
         assert next_action is not None
         assert next_action != result_projection.REVIEW_RESULT_NEXT_ACTION
@@ -342,7 +342,7 @@ def test_agents_wait_relays_improvements_with_existing_guidance(
     if status == "completed" and label.endswith("-review"):
         if label.endswith("reader-fit-review"):
             assert result_projection.READER_FIT_REVIEW_RESULT_NEXT_ACTION in action
-            assert "reviewee.md" not in action
+            assert "レビューイーの採否と修正" not in action
         else:
             assert result_projection.REVIEW_RESULT_NEXT_ACTION in action
     elif status == "failed":
@@ -589,7 +589,11 @@ def test_wait_groups_only_current_ready_lanes_for_one_destination(
 
 @pytest.mark.parametrize(
     ("label", "expected"),
-    [("exec-review", "references/reviewee.md"), ("lane-reader-fit-review", "reader-fit-review.parent.md"), ("lane-exec", None)],
+    [
+        ("exec-review", "レビューイーの採否と修正"),
+        ("lane-reader-fit-review", "reader-fit-review.parent.md"),
+        ("lane-exec", None),
+    ],
 )
 def test_agents_wait_adds_review_receipt_to_review_session_notice(
     wait_environment: pathlib.Path,

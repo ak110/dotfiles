@@ -330,7 +330,7 @@ async def test_resumed_session_keeps_every_launch_info_item(
         )
         if label.endswith("reader-fit-review"):
             assert "`reader-fit-review.parent.md`「受領」" in result["next_action"]
-            assert "reviewee.md" not in result["next_action"]
+            assert "レビューイーの採否と修正" not in result["next_action"]
         else:
             assert result_projection.REVIEW_RESULT_NEXT_ACTION in result["next_action"]
         await manager.close()

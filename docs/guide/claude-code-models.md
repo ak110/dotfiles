@@ -130,14 +130,14 @@ agent-toolkitには、advisorとは別に、委譲先が自分を起動した委
 委譲元は委譲先の会話の抜粋だけを読んで助言を返すため、会話全体を読むadvisorより追加の使用量が小さく、Codexなどの委譲先でも使える。
 設定は不要で、対象になる組み合わせ（[助言の経路の設計](../development/design-delegation.md)を参照）では自動で有効になる。
 
-実装・修正の委譲には `execute_model` を使う（エージェントの起動手順は[モデル設定](../../agent-toolkit/skills/delegate/references/model-settings.md)にある）。
+実装・修正の委譲には `execute_model` を使う（工程とモデル設定のキーの対応は[モデル設定](../../agent-toolkit/skills/delegate/references/model-settings.md)にある）。
 `write_model` の既定値は `agy:gemini-4-neon/medium` で、設定済みの値があればそちらを使う。
 PR・MR・イシュー・Releaseの日本語本文を作成・編集するときは、下書きを執筆モデルで書き直す。
 READMEや利用ガイドなどで日本語の節を追加するか、節単位以上で改稿するときも同様である。
 タイトルだけの作成・編集、誤字や数語の訂正、表やコード例だけの変更は対象にしない。
 執筆モデルが使えないときは、下書きのまま、既存の文章チェックと文面に応じたレビューへ進む。
 コメントなど対象外の文面では、これまでどおりユーザーが執筆モデルを指定した場合だけ使う。
-設定した候補を使う場合と、[ユーザーが候補を直接指定する場合](../../agent-toolkit/skills/delegate/references/model-settings.md#ユーザー指定による上書き)は別の手順である。
+設定した候補を使う場合と、[ユーザーが候補を直接指定する場合](../../agent-toolkit/skills/delegate/SKILL.md#ユーザー指定による上書き)は別の手順である。
 
 `atk config engine-order <名前>`は`write_model`を除く6工程について、各工程でagy・Codex・Claudeをどの順に使うか（エンジン順）を一括で切り替える。
 各`*_model`に定義したモデル名とeffortは保ったまま候補の並び順を入れ替え、新しいエンジン順に含まれていて現在値に無いエンジンがあれば既定値（`MODEL_DEFAULTS`）から補う（`orchestrate_model`は`agy`を補わない）。

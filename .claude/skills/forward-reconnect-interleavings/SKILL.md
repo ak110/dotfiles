@@ -127,7 +127,7 @@ cd <dotfilesのworktree>/agent-toolkit && uv run --frozen pytest -v -s -o addopt
 
 ## 追従
 
-- 対象のリビジョンの記録と対象変更後の追従は、`agent-basics:formal-verification/references/maintain-check.md`「生成するスキル」「追従の手順」に従う。
+- 対象のリビジョンの記録と対象変更後の追従は、`agent-basics:formal-verification/SKILL.md`「生成するスキル」「追従の手順」に従う。
   確かめた後にだけ、`uv run --frozen pyfltr verification-sync --update .claude/skills/forward-reconnect-interleavings/SKILL.md`で記録を進める。
 - `forward`か`ensure_service`へ新しい待ち・接続・ロックを足した時は、代用の関数を区切りとして手順へ加える。
   区切りにしない処理の中の順序は列挙されない。

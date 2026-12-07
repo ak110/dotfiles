@@ -86,7 +86,7 @@ def test_compaction_delivers_the_contract_reference(
     context = json.loads(output)["hookSpecificOutput"]["additionalContext"]
     assert str(path) in context and "作業契約の原本を読み取りツールで全文読み" in context
     assert "「更新する時点」" in context
-    assert "`agent-toolkit/skills/work-contract/references/continuing-work.md`「追加入力の統合」" in context
+    assert "`agent-toolkit/skills/work-contract/SKILL.md`「追加入力の統合」" in context
 
 
 @pytest.mark.parametrize("codex", [False, True])

@@ -16,14 +16,14 @@ description: >
 本書の操作と証拠の保存はLinuxのCLIを対象とする。
 CLIを確かめる時は「起動」から「後始末」までと、対象の「機能一覧」を使う。
 画面・hook・MCPは「機能一覧」から該当する隔離経路を選ぶ。
-テストの選び方は`.claude/skills/develop-dotfiles/references/verification.md`「変更範囲の検証の値」、この手順の保守は`agent-basics:verify-skill`に従う。
+テストの選び方はdevelop-dotfiles「変更範囲の検証の値」、この手順の保守は`agent-basics:verify-skill`に従う。
 
 以下の`<sandbox>`は`<検証対象のworktree>/.claude/skills/verify/scripts/atk-sandbox.sh`の絶対パス、`<S>`は作業領域、`<E>`は証拠の置き場所の絶対パスである。
 
 ## 起動
 
 1. `<S>`と`<E>`を作る。
-   `<S>`はGitのリポジトリを含むため、`agent-toolkit:run-commands/references/managed-temp.md`「一時root直下に作成する領域」のとおり、一時root直下に`mktemp -d '<一時root>/verify-atk-XXXXXXXX'`で作る。
+   `<S>`はGitのリポジトリを含むため、run-commandsの一時領域の選択に従い、一時root直下に`mktemp -d '<一時root>/verify-atk-XXXXXXXX'`で作る。
    `<E>`は後始末の後も読むため、セッションのmanaged-tempの中に`mktemp -d`で作る。
 2. `<sandbox> setup <S> <E>`を実行する。
    `<S>`に、隔離したホームとXDGの各ディレクトリ、private-notesとその送り先の裸のリポジトリ、git設定、検証対象の`agent-toolkit/scripts/atk`を指す`atk`を作る。
@@ -47,7 +47,7 @@ CLIを確かめる時は「起動」から「後始末」までと、対象の�
 `<sandbox> run <S> <ラベル> <コマンド...>`で1コマンドずつ実行する。
 コマンドはGitの作業ツリーの外の`<S>/work`をcwdとし、`<S>/sandbox.env`の環境変数だけを持つ環境で動く。
 `atk`は検証対象のworktreeの起動部分を、`git`は`<S>/gitconfig`を使う。
-Claude Codeを別途起動する時は、この隔離環境で`agent-basics:writing-standards/references/investigation.md`「エージェントCLIを検証で起動する時の隔離」に従う。
+Claude Codeを別途起動する時は、この隔離環境で`agent-basics:writing-standards/SKILL.md`「エージェントCLIを検証で起動する時の隔離」に従う。
 対象リポジトリは`--target-repo github.com/example/verify`のように実在しないURLで指定する。
 原稿は`<S>/work`へ書いて`--body-file`で渡す。
 
@@ -79,7 +79,7 @@ CLI以外を確かめる場合は、次の表のうち該当する入口で、�
 | --- | --- |
 | CLI | 以下のWI・計画・設定を操作し、結果と保存先を比べる |
 | `atk status` | `agent-toolkit/agent_toolkit/_agents_server/progress_status_test.py` の公開コマンドの試験を使う。試験内で隔離キューと2つの登録先を作り、対象別件数、オーケストレーターが未確認の理由、既定のローカル読取と対象絞り込みを確かめる |
-| `atk serve` | `.claude/skills/develop-dotfiles/references/browser.md`「画面とブラウザー」の一時データでWIを保存し、画面と保存本文が一致することを確かめる |
+| `atk serve` | develop-dotfiles「atk serveの画面と実ブラウザー」の一時データでWIを保存し、画面と保存本文が一致することを確かめる |
 | hook | `<sandbox> run <S> hook env AGENT_TOOLKIT_CONFIG_SESSION_REVIEW_AUTO_START=false uv run --no-cache --no-config --no-project --python 3.15 python <plugin root>/scripts/launch.py agent_toolkit/hook.py rules_context_codex < <S>/work/hook-input.json`で隔離したSessionStart入力を渡し、終了0と通知JSONを確かめる |
 | MCP | 下記の隔離したstdioのテストで、公開ランチャーの応答と転送・管理サービスの回収を確かめる |
 | 委譲先の起動本文とhookの案内の参照 | 下記「委譲先の起動本文とhookの案内の参照の確認」で本文を採取し、不成立の参照が0件であることを確かめる |

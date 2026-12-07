@@ -10,7 +10,7 @@
 
 ## WI投入の独立実行
 
-製品の変更・公開とは独立した改善要求は、エージェントが`atk wi submit`で別の投入実行へ引き継げる（入力の形式は[WIの投入](../../agent-toolkit/skills/draft-wi/references/wi-submission.md#入力と受付票)を参照）。
+製品の変更・公開とは独立した改善要求は、エージェントが`atk wi submit`で別の投入実行へ引き継げる（入力の形式は[WIの投入](../../agent-toolkit/skills/draft-wi/SKILL.md#入力と受付票)を参照）。
 元の作業報告にある受付票は、要求を保存して担当へ渡したことを示す。
 実際に登録されたAWIと、その投入実行の結果は別の報告で届く。
 

@@ -63,9 +63,9 @@ AWIの保存と隔離worktreeでの実装は、案が確定して変更を求め
    - メインは検証前に、`agent-toolkit:verify-changes/SKILL.md`「統合実行ツール経由の起動」と対象プロジェクトの規範で共有枠を確かめ、通常の検証に使える枠（総枠から短い検証に予約した枠を除く）を同時に検証する組数の上限にする。
      上限を超える組は実装・実行レビューの準備を進めてよいが、このセッションの先行組が検証を終えるまで検証を起動せず、枠の待ち行列に積まない。
      他のセッションが枠を使用中なら先行の検証の完了を待ち、待ちや時間切れを理由に試験の時間上限は変えない。
-     実装・レビュー担当の同時数は、`agent-toolkit:process-wi/references/orchestration.md`「レーン分けと配分」と同じく資源・費用・サービスの上限（`agents_concurrency`）から決め、検証待ちの組を溜めない。
-   エンドユーザー向けの文書は`agent-basics:writing-standards/references/writing.md`「読み手別の追加注意点」で内容を選ぶ。
-   日本語の節を追加・改稿したら`agent-toolkit:delegate/references/delegation-launch.md`「日本語の文面の書き直し」に従ってから検証と実行レビューへ進む。
+     実装・レビュー担当の同時数は、`agent-toolkit:process-wi/SKILL.md`「レーン分けと配分」と同じく資源・費用・サービスの上限（`agents_concurrency`）から決め、検証待ちの組を溜めない。
+   エンドユーザー向けの文書は`agent-basics:writing-standards/SKILL.md`「読み手別の追加注意点」で内容を選ぶ。
+   日本語の節を追加・改稿したら`agent-toolkit:delegate/SKILL.md`「日本語の文面の書き直し」に従ってから検証と実行レビューへ進む。
    - 認識合わせの後に方針を変える時は、intake-requestの手順7で、報告で進める場合、改訂版を確かめる場合、事前に認可を得る場合を分ける。
    - 保留中のAWIを列挙した処理対象WI一覧（計画）をwrite-planで作る（`source: implement`のAWIは詳細化の対象外で、本文をそのまま実装と実行レビューの基準にする）。
      レビュー指摘管理表は処理対象WI一覧と同じstemに置く。

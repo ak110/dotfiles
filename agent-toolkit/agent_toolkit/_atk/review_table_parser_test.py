@@ -205,19 +205,34 @@ def test_skill_review_table_commands_reject_incomplete_or_unsupported_forms(argv
 
 
 @pytest.mark.parametrize(
-    ("relative_path", "marker", "subcommand"),
+    ("sources", "marker", "subcommand"),
     (
-        ("exec-review/references/review-record.md", "`atk review-table add", "add"),
-        ("exec-review/references/review-record-response.md", "応答の記録は、`atk review-table respond", "respond"),
+        ((("exec-review/SKILL.md", "レビュー指摘管理表への登録"),), "`atk review-table add", "add"),
+        (
+            (
+                ("exec-review/SKILL.md", "指摘への採否と応答"),
+                ("exec-review/SKILL.md", "修正前の採否"),
+                ("exec-review/references/review-record-response.md", None),
+            ),
+            "`atk review-table respond",
+            "respond",
+        ),
     ),
 )
 def test_skill_review_table_options_match_accepted_cli_vectors(
-    relative_path: str,
+    sources: tuple[tuple[str, str | None], ...],
     marker: str,
     subcommand: str,
 ) -> None:
     """記録の手順書が書くオプション集合を、CLIの受理ケースの仕様集合へ固定する。"""
-    text = (pathlib.Path(__file__).parents[2] / "skills" / relative_path).read_text(encoding="utf-8")
+    parts = []
+    for relative_path, heading in sources:
+        part = (pathlib.Path(__file__).parents[2] / "skills" / relative_path).read_text(encoding="utf-8")
+        if heading is not None:
+            assert f"\n## {heading}\n" in part, (relative_path, heading)
+            part = part.split(f"\n## {heading}\n", 1)[1].split("\n## ", 1)[0]
+        parts.append(part)
+    text = "\n\n".join(parts)
     assert marker in text
 
     spans = [

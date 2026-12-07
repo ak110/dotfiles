@@ -3,7 +3,7 @@
 発話分類など規範の効果を実認証のClaude Codeで観測する担当が、評価の起動を通常の状態や振り返り待ちから隔離し、評価側と通常側の結果を区別して残すための手順である。
 
 Linuxで `claude -p` を直接起動すると、非対話でも通常の振り返り待ちに登録される。
-評価では `agent-basics:writing-standards/references/investigation.md`「エージェントCLIを検証で起動する時の隔離」に従い、検証記録は残して状態だけを分ける。
+評価では `agent-basics:writing-standards/SKILL.md`「エージェントCLIを検証で起動する時の隔離」に従い、検証記録は残して状態だけを分ける。
 
 1. 各評価入力は`atk run-script claude-eval-launch`から起動し、`env -i`やシェルスクリプトから`claude`を直接起動しない。
    評価領域はログインホームを含まない絶対パスのディレクトリとし、作業ディレクトリと検証するプラグインの複製をその中に置く。

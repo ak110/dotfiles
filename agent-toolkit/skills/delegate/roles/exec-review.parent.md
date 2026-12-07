@@ -45,14 +45,15 @@
 - 起動の入力を決める前は、exec-reviewの「起動」。
 - 返却を受領する前は、exec-reviewの「完成条件証拠の受領確認」と`agent-toolkit:exec-review/references/review-record.md`（`達成`行の根拠と判定行の形式）。
   複数のWI名はmanage-wiの形式で取得する。
-- 差分外の既存不良を受領する前は、exec-reviewの「返却に含まれる既存不良の受領」とdelegateの「受領後の扱い」、process-wi中は`agent-toolkit:process-wi/references/orchestration.md`。
+- 差分外の既存不良を受領する前は、exec-reviewの「返却に含まれる既存不良の受領」とdelegateの「受領後の扱い」、process-wi中は`agent-toolkit:process-wi/SKILL.md`「処理中の取り込みと追加」と「処理中に見つけた不良（担当側）」。
 - 修正を指示する前は、exec-reviewの「レビュー修正」。
-  自分で直す時は`agent-toolkit:exec-review/references/review-fix.md`。
-- 再レビューへ進む前は、`agent-toolkit:exec-review/references/review-launcher-receipt.md`「ラウンドの遷移」。
-  レビュー後にHEADが変わった時は`agent-toolkit:exec-review/references/exec-review-head-update.md`。
-- `review_contract`を生成する時は`agent-toolkit:exec-review/references/review-contract.md`、管理表の操作は`agent-toolkit:exec-review/references/review-record-table.md`。
+  自分で直す時は`agent-toolkit:exec-review/SKILL.md`「担当種別ごとの修正」（返却の書式は`agent-toolkit:exec-review/references/review-fix.md`）。
+- 再レビューへ進む前は、`agent-toolkit:exec-review/SKILL.md`「ラウンドの遷移」。
+  レビュー後にHEADが変わった時は`agent-toolkit:exec-review/SKILL.md`「HEADの更新と再レビューの要否」（比較コマンドは`agent-toolkit:exec-review/references/exec-review-head-update.md`）。
+- `review_contract`を生成する時は`agent-toolkit:exec-review/SKILL.md`「`review_contract`の生成」（書式は`agent-toolkit:exec-review/references/review-contract.md`）。
+  管理表の操作は同「指摘管理表」。
 - 収束を判定する前は、exec-reviewの「収束と統合への引渡し」。
-  統合は`agent-toolkit:process-wi/references/integration.md`。
+  統合は`agent-toolkit:process-wi/SKILL.md`「レーンの統合」。
 
 <!-- return-contract:exec-review:start -->
 <!-- 生成元: skills/delegate/roles/exec-review.subagent.md「出力」。手動編集しない。 -->
@@ -88,8 +89,8 @@
 - 公開工程で判定する条件は`判定工程: 公開工程`、並行中の画面レビューで判定する条件は`判定工程: ユーザビリティレビュー`と`進行状態: 並行中`
 
 `agent-toolkit:delegate/references/subagent.md`「返却形式の受け渡し」に従う。
-完成条件証拠を求められた場合だけ、末尾に`agent-toolkit:exec-review/references/review-record.md`「条件別判定行の形式」の判定行を全条件の数だけ書く。
-固定対象を持つWIでは、`agent-toolkit:exec-review/references/review-record-acceptance.md`「固定対象の確認」の固定対象証拠の行も置く。
+完成条件証拠を求められた場合だけ、末尾に`agent-toolkit:exec-review/SKILL.md`「条件別判定行の形式」の判定行を全条件の数だけ書く。
+固定対象を持つWIでは、`agent-toolkit:exec-review/SKILL.md`「固定対象の確認」の固定対象証拠の行も置く。
 要約などの地の文は加えず、役割固有の規定行だけを返す。
 
 ```text
@@ -108,7 +109,7 @@
 <WI> 引用除外<N>.<K>（範囲は<N>.<K>-<L>、ブロック全体は<N>か<N>-<M>）: <除外区分> — 根拠: <原文単位の出所と理由>
 ```
 
-- `達成`行の`根拠:`は`agent-toolkit:exec-review/references/review-record.md`「根拠の書き方」の所在と観測内容の組とし、組を示せない条件は`根拠不足`とする。
+- `達成`行の`根拠:`は`agent-toolkit:exec-review/SKILL.md`「根拠の書き方」の所在と観測内容の組とし、組を示せない条件は`根拠不足`とする。
 - 指摘が0件でも1件以上（回答は後でレビュー対象者が書く）でも、`状態`は`completed`とする。
 - `未解決の指摘数`は、複数のレビュー基準を受け取った場合は全基準の合算値とする。
 - `要求外の追加:`は毎ラウンド必須とし、差分が導入した新機能・表示・説明・状態・設定・防御のうち、原文要求、観測済みの欠陥、draft-wiの「判断の印」を付けた要件のどれにも対応付かないものを挙げ、種類6として管理表へ登録する。

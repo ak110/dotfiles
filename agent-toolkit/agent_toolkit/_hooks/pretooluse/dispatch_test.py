@@ -277,7 +277,10 @@ def _question_decision(tmp_path: pathlib.Path, question: dict, **payload: str) -
 
 @pytest.mark.parametrize("codex", [False, True])
 def test_recommended_question_passes_on_first_call(tmp_path: pathlib.Path, codex: bool) -> None:
-    question = {"question": "進めてよいですか？", "options": [{"label": "進める", "description": "推奨する案"}]}
+    question = {
+        "question": "確認区分: 認可: 作業の着手\n進めてよいですか？",
+        "options": [{"label": "進める", "description": "推奨する案"}],
+    }
     host = {"turn_id": "codex-turn", "tool_name": "request_user_input"} if codex else {}
     assert not _question_decision(tmp_path, question, **host)
 
@@ -285,7 +288,7 @@ def test_recommended_question_passes_on_first_call(tmp_path: pathlib.Path, codex
 def test_non_recommended_policy_alignment_and_async_pass(tmp_path: pathlib.Path) -> None:
     alignment = {
         "header": "認識合わせ",
-        "question": "CLIと画面を対象に考えています。方向は合っていますか？ 追加の考えはありますか？",
+        "question": "確認区分: 要件: 対象範囲\nCLIと画面が対象です。方向は合っていますか？",
         "options": [{"label": "合っている"}, {"label": "直したい点・追加の考えがある"}],
     }
     assert not _question_decision(tmp_path, alignment)
@@ -314,6 +317,8 @@ def test_clear_policy_correction_permits_wi_and_commit(
     host = {} if tool == "AskUserQuestion" else {"turn_id": "codex-turn"}
     shell = "Bash" if not host else "exec_command"
     question = "送った方針で進めてよいですか？"
+    if tool == "AskUserQuestion":
+        question = f"確認区分: 要件: 適用先\n{question}"
     answer = "適用先をCLIに限定して"
     if old_wait:
         session_state.update_state(
@@ -340,7 +345,8 @@ def test_clear_policy_correction_permits_wi_and_commit(
             }
         )
         asked = {"tool_name": tool, "tool_use_id": "first", "tool_input": {"questions": [item]}}
-        invoke("pretooluse", "PreToolUse", **asked)
+        delivery = invoke("pretooluse", "PreToolUse", **asked)
+        assert delivery.get("hookSpecificOutput", {}).get("permissionDecision") != "deny", delivery
         if tool == "request_user_input_async":
             invoke("posttooluse", "PostToolUse", **asked, tool_response={})
             reply = [{"questionItemId": json.dumps([tool, "first", 0]), "answer": answer}]
@@ -370,7 +376,7 @@ def test_clear_policy_correction_permits_wi_and_commit(
 )
 def test_quality_wording_passes_without_first_rejection(tool: str, text: str, capsys: pytest.CaptureFixture[str]) -> None:
     inputs = (
-        {"questions": [{"question": text}]}
+        {"questions": [{"question": f"確認区分: 選好: 対象範囲\n{text}"}]}
         if tool == "AskUserQuestion"
         else {"plan" if tool == "ExitPlanMode" else "message": text}
     )

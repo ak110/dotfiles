@@ -2,7 +2,7 @@
 
 [監査記録の索引](audit-records.md)に収録対象と記録の書式を示す。
 
-## agent-basics/skills/agent-document-standards/references/claude-hooks.md：hookスクリプトの基本プロトコル：2026年11月29日
+## agent-basics/skills/agent-document-standards/SKILL.md：hookスクリプトの基本プロトコル：2026年11月29日
 
 Linux上でClaude Code 2.1.332を起動し、専用設定だけを読み込ませた。
 
@@ -69,7 +69,7 @@ claude -p --setting-sources '' --strict-mcp-config --mcp-config "$D/mcp.json" \
 
 `queued_command` の起点を `origin.kind` で確認し、`Stop` 後の候補のセッション状態で `verification_bugfix` が親の記録に残ることを確かめる。
 
-## agent-basics/skills/agent-document-standards/references/claude-hooks.md：組織向け設定：2026年11月15日
+## agent-basics/skills/agent-document-standards/SKILL.md：組織向け設定：2026年11月15日
 
 - 観測日: 2026年11月12日までの既存調査と、2026年11月15日の公式資料の確認。
 - 観測したバージョン: 既存調査はClaude Code 2.1.322。
@@ -88,7 +88,7 @@ claude -p --setting-sources '' --strict-mcp-config --mcp-config "$D/mcp.json" \
 2026年9月4日、Claude Code 2.1.260の実行ファイルと公式のHooksリファレンスで確認した。
 再検証ではこの2つの資料を読み、対象の文字列がどちらに由来するか確認する。
 
-## agent-basics/skills/agent-document-standards/references/claude-hooks.md：出力上限：2026年10月20日
+## agent-basics/skills/agent-document-standards/SKILL.md：出力上限：2026年10月20日
 
 - 観測日: 2026年10月20日に[公式Hooksリファレンス](https://code.claude.com/docs/en/hooks#json-output)を再取得した。
   10,000文字の制限は各JSON文字列と通常の標準出力へ個別に適用され、超過時はセッション内の保存ファイルと最大2,000文字のプレビューへ置き換わる。
@@ -100,7 +100,7 @@ claude -p --setting-sources '' --strict-mcp-config --mcp-config "$D/mcp.json" \
   JSON各値と通常の標準出力は10,000文字の前後で保存先とプレビューを確認する。
   標準エラーの単一条件の成功から、配送量が無制限とは判断しない
 
-## agent-basics/skills/agent-document-standards/references/claude-hooks.md：組織向け設定：2026年10月20日
+## agent-basics/skills/agent-document-standards/SKILL.md：組織向け設定：2026年10月20日
 
 - 観測日: 2026年10月20日の起草時調査記録にある、本体の読解と組織設定のユーザー表示の観測による。
   今回の文書追随では本体の読解を再実行していない
@@ -109,14 +109,14 @@ claude -p --setting-sources '' --strict-mcp-config --mcp-config "$D/mcp.json" \
 - 再検証手段: 対象バージョンの`PASSED_OVER_EVENTS`・`PASSED_OVER_DOORS`・`passedOverPatterns`を公開仕様と比べ、全Function hooks登録へ同じ判定を適用する不変条件テストを実行する。
   組織設定下でセッション名の自動設定、手動名の保持と`rate_limit`後の再開予約を確認する
 
-## agent-basics/skills/agent-document-standards/references/claude-hooks.md：入力：2026年9月4日
+## agent-basics/skills/agent-document-standards/SKILL.md：入力：2026年9月4日
 
 2026年9月4日、Claude Code公式ドキュメント<https://code.claude.com/docs/en/hooks.md>の`Common input fields`節、`Stop`節および`SubagentStop`節で前段の入力仕様を確認した。
 同日、Claude Code 2.1.260のStopフックへ渡る入力を捕捉した。
 `run_in_background`で起動したBashジョブが、`type`を`shell`、`status`を`running`とする要素として`background_tasks`へ現れた。
 再検証は同3節を読み、Stopフックへ渡る入力を捕捉して`background_tasks`の有無と要素の構造を確認する。
 
-## agent-basics/skills/agent-document-standards/references/claude-hooks.md：hookスクリプトの基本プロトコル：2026年9月2日
+## agent-basics/skills/agent-document-standards/SKILL.md：hookスクリプトの基本プロトコル：2026年9月2日
 
 2026年9月2日、Claude Code公式ドキュメント<https://code.claude.com/docs/en/hooks.md>の`Common input fields`節と`SubagentStop`節で確認した。
 再検証は同2節を読む。
@@ -128,7 +128,7 @@ claude -p --setting-sources '' --strict-mcp-config --mcp-config "$D/mcp.json" \
 同ドキュメントにも同じ3分類が記載されていた。
 再検証は同ドキュメントの`Matcher patterns`節を取得し、`strings`で抽出した関数が空値と`"*"`を短絡することを確認する。
 
-## agent-basics/skills/agent-document-standards/references/claude-hooks.md：hookスクリプトの基本プロトコル：2026年9月6日
+## agent-basics/skills/agent-document-standards/SKILL.md：hookスクリプトの基本プロトコル：2026年9月6日
 
 2026年9月6日、Claude Code 2.1.263で次を確認した。
 地の文を1文書いた直後に同じ応答で`Bash`を1回呼ぶ指示を与え、その呼び出しの`PreToolUse`が受領した`transcript_path`の内容を捕捉した。
@@ -136,7 +136,7 @@ claude -p --setting-sources '' --strict-mcp-config --mcp-config "$D/mcp.json" \
 実行後の同じJSONLには、同一の`message.id`を持つ思考ブロック、テキストブロックおよびツール呼び出しの3エントリが並んでいた。
 再検証は同じ指示を与えて発火時点のJSONLの内容と実行後の内容を比較する。
 
-## agent-basics/skills/agent-document-standards/references/claude-hooks.md：hookスクリプトの基本プロトコル：2026年9月8日
+## agent-basics/skills/agent-document-standards/SKILL.md：hookスクリプトの基本プロトコル：2026年9月8日
 
 2026年9月8日、Claude Code 2.1.263で次を確認した。
 存在しないリポジトリを指す`git -C /tmp log --oneline -1`は終了コード128で終わり、セッションの状態ファイルの`git_log_checked`は未設定のままだった。
@@ -145,7 +145,7 @@ claude -p --setting-sources '' --strict-mcp-config --mcp-config "$D/mcp.json" \
 当時の保存先は`{tempdir}/claude-agent-toolkit-<session_id>.json`だった。
 現行の再検証では`state_dir()/hook-sessions`のJSONと固定の`.state.lock`を使い、clear・期限回収後もlockが同じパスへ残ることを確認する。
 
-## agent-basics/skills/agent-document-standards/references/claude-hooks.md：hookスクリプトの基本プロトコル：2026年10月7日
+## agent-basics/skills/agent-document-standards/SKILL.md：hookスクリプトの基本プロトコル：2026年10月7日
 
 2026年10月7日、Claude Code 2.1.292の環境で公式ドキュメント<https://code.claude.com/docs/en/hooks.md>を取得し、`PostToolUseFailure`節と`PermissionDenied`節を確認した。
 前者は実行を始めたツールの失敗で発火し、`additionalContext`を受理する。

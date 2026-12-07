@@ -45,7 +45,7 @@ upstreamがある場合は実remoteへのpush到達も確かめ、全て成立�
 未保存なら同じ会話を再開し、完了報告の手順書`agent-toolkit:report-to-user/SKILL.md`に従って保存する。
 保存済みならWI保存先のcommit・pushを完了し、次回の実行を待つ。
 過去の実行が投入したUWIは、次回の同じスキルの実行が`source`（`run-skill`）と`scope`（スキル名）で識別して扱う。
-手順は`agent-toolkit/skills/manage-wi/references/answer-transitions.md`「`atk run-skill`の過去の実行のUWI」にある。
+手順は`agent-toolkit/skills/manage-wi/SKILL.md`「`atk run-skill`の過去の実行のUWI」にある。
 識別には既存のfrontmatterを使い、新しい状態や起動経路は加えない。
 実行ごとのログは状態ディレクトリの`run-skill/`へ置き、各実行の開始時に最終更新から30日を超えたものを削除する。
 数日に1回の起動で同じ組の直近約10回分を調べられる長さとした。

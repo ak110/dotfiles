@@ -161,7 +161,7 @@ def test_notice_waits_for_interval_and_fires_once() -> None:
     assert "完成条件の根拠と残工程" in notice
     assert "完了見込み" not in notice
     assert "git -C" not in notice
-    assert "`agent-toolkit:report-to-user/references/progress-reporting.md`「進捗点検」" in notice
+    assert "`agent-toolkit:report-to-user/SKILL.md`「進捗点検」" in notice
     assert "cat --" not in notice and "Get-Content" not in notice
 
     assert _entries(sid)["main"]["last_notified_at"] == 1000.0

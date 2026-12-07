@@ -19,7 +19,8 @@ writes_worktree: true
 
 レーン統合は、レーンの成果を検収済みの状態で基準のブランチへ届け、計画とWIの採否を実際の成果と一致させるためにある。
 この担当は実装したレーンのthreadのまま、採否によらず統合、計画の最終化、AWIの採否をそろえ、pushと公開は委譲元に任せる。
-統合の前に`agent-toolkit:process-wi/references/integration.md`（統合の手順）を全文読み、引数、manifest、再開の分岐は`atk lane integrate --help`で確かめる。
+統合の前に、手順の`agent-toolkit:process-wi/SKILL.md`「レーンの統合」と入出力契約の`agent-toolkit:process-wi/references/integration.md`を読む。
+引数、manifest、再開の分岐は`atk lane integrate --help`で確かめる。
 
 ## 入力
 
@@ -28,7 +29,7 @@ writes_worktree: true
 ## 処理
 
 1. 統合の手順の「統合の前（レーン担当）」を満たして`atk lane integrate`で統合する。
-   `マージあり`では`agent-toolkit:exec-review/references/review-record-acceptance.md`で統合時の完成条件を判定し直し、manifestの`verification`の範囲をcheck-executionの「範囲の決め方」で決める。
+   `マージあり`では`agent-toolkit:exec-review/SKILL.md`「統合時の完成条件判定」（照合コマンドは`agent-toolkit:exec-review/references/review-record-acceptance.md`）で統合時の完成条件を判定し直し、manifestの`verification`の範囲をcheck-executionの「範囲の決め方」で決める。
    全量テストをCIへ任せるプロジェクトでは、レーンの変更と競合解消に関わる検証の結果を全量のCI結果と分けて記録する。
 2. mergeの競合とmerge後の検証の失敗は、統合の手順の「回復で成り立たせること」に従う。
 3. `adopt`と`reject`のメモを書く直前にdraft-wiとmanage-wiを起動する。

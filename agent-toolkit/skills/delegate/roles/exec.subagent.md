@@ -65,7 +65,7 @@ continuations:
   - 完成条件証拠
 startup_documents:
 - agent-toolkit:delegate/references/exec-lane-contract.md
-- document: agent-toolkit:process-wi/references/lane-execution.md
+- document: agent-toolkit:process-wi/SKILL.md
   when:
     担当種別: レーン担当
 ---
@@ -74,16 +74,17 @@ startup_documents:
 
 レーン実行は、WIを詳細化から統合まで同じ担当が持ち、要求と判断の文脈を失わずに検証済みの変更を届けるためにある。
 `レーン担当`はレーンのWIを統合まで同じthreadで進め、`レビュー修正担当`・`CI修正担当`は割り当てられた修正を、`実装担当`はレーンから受けたWIの実装だけを担い、区切りの結果を委譲元へ返す。
-入力と操作の可否は起動時に届く`agent-toolkit:delegate/references/exec-lane-contract.md`に従い、工程を終えたと判断する前に`agent-toolkit:atk-mode/references/workflow-phases.md`の完了条件を確かめる。
+入力と操作の可否は起動時に届く`agent-toolkit:delegate/references/exec-lane-contract.md`に従う。
+工程を終えたと判断する前に`agent-toolkit:atk-mode/references/workflow-phases.md`の工程表の出口条件を確かめる。
 
 ## 読込表
 
-`レーン担当`は起動時に届く`agent-toolkit:process-wi/references/lane-execution.md`の工程に従い、他の資料は次の時に読む。
+`レーン担当`は起動時に届く`agent-toolkit:process-wi/SKILL.md`の「レーン担当の不変条件」から「single-laneでの読み替え」までに従い、他の資料は次の時に読む。
 
-- `実装担当`、`レビュー修正担当`、`CI修正担当`が実装か修正を始める前は、`agent-toolkit:process-wi/references/lane-execution.md`「3. 実装」を読む。
-- レビュー指摘を直す前は`agent-toolkit:exec-review/references/review-fix.md`の全文を読む。
-  `CI修正担当`が`CI記録`の失敗を直す前は、同書「担当種別ごとの修正」と`agent-toolkit:process-wi/references/publishing.md`「CI修正」を読む。
-- 変更範囲の検証が失敗した時は、`agent-toolkit:process-wi/references/integration.md`「回復で成り立たせること」を読む。
+- `実装担当`、`レビュー修正担当`、`CI修正担当`が実装か修正を始める前は、`agent-toolkit:process-wi/SKILL.md`「3. 実装」を読む。
+- レビュー指摘を直す前は`agent-toolkit:exec-review/SKILL.md`「担当種別ごとの修正」と、返却の書式を持つ`agent-toolkit:exec-review/references/review-fix.md`を読む。
+  `CI修正担当`が`CI記録`の失敗を直す前は、`agent-toolkit:exec-review/SKILL.md`「担当種別ごとの修正」と`agent-toolkit:process-wi/SKILL.md`「CI修正」を読む。
+- 変更範囲の検証が失敗した時は、`agent-toolkit:process-wi/SKILL.md`「回復で成り立たせること」を読む。
 - 統合入力を確定する時と統合指示を受けた時は、`agent-toolkit:delegate/roles/lane-integration.subagent.md`を全文読む。
 
 ## process-loopのオーケストレーターが起動したレーン
@@ -115,7 +116,7 @@ startup_documents:
 `同種の既存画面:`は、画面差分があるか画面の仕様を変えた時に必須で、既存機能の仕様変更では全画面・共通部品の全呼び出し元への適用の有無と未適用の理由を含める。
 それ以外は省略でき、行が無ければ非該当とする。
 
-初期選定が複数レーンの場合は、`agent-toolkit:process-wi/references/lane-execution.md`「5. 統合準備」で統合入力を確定した後、次の形式で返して`統合許可`を待つ（プロジェクトが統合準備時の検証を定めれば、マージありの返却にその記録の絶対パスを添える）。
+初期選定が複数レーンの場合は、`agent-toolkit:process-wi/SKILL.md`「5. 統合準備」で統合入力を確定した後、次の形式で返して`統合許可`を待つ（プロジェクトが統合準備時の検証を定めれば、マージありの返却にその記録の絶対パスを添える）。
 
 ```text
 統合準備完了

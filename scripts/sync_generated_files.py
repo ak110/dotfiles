@@ -19,12 +19,17 @@ from agent_toolkit._common import context_policy, task_documents
 from pytools._internal.common import atomic_write_text
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-QUALITY_SOURCE = "agent-basics/skills/quality-principles/references/{key}.md"
 QUALITY_TARGETS = (
     ("agent-toolkit/skills/delegate/references/subagent.md", "result", "結果の返却", 2),
     ("agent-toolkit/skills/atk-mode/SKILL.md", "principles", "9つの原則", 2),
+    ("agent-toolkit/skills/delegate/roles/similar-review.subagent.md", "similar-scope", "同じ仕組みの他の箇所", 2),
 )
 QUALITY_SKILL = "agent-basics/skills/quality-principles/SKILL.md"
+QUALITY_SOURCES = {
+    "result": QUALITY_SKILL,
+    "principles": QUALITY_SKILL,
+    "similar-scope": "agent-basics/skills/bugfix/SKILL.md",
+}
 GENERATORS = (
     "scripts/sync_codex_plugin_manifests.py",
     "scripts/gen_completions.py",
@@ -167,9 +172,11 @@ def relocate_path(reference: str, source: Path, target: Path) -> str:
 
 
 def quality_source_path(key: str) -> str:
-    if key == "principles":
-        return QUALITY_SKILL
-    return QUALITY_SOURCE.format(key="facts" if key == "result" else key)
+    return QUALITY_SOURCES[key]
+
+
+def quality_marker(key: str) -> str:
+    return Path(quality_source_path(key)).parent.name
 
 
 def sync_quality_principles(root: Path = REPO_ROOT) -> None:
@@ -202,8 +209,8 @@ def sync_quality_principles(root: Path = REPO_ROOT) -> None:
             body,
             flags=re.MULTILINE,
         )
-        start = f"<!-- quality-principles:{key}:start -->"
-        end = f"<!-- quality-principles:{key}:end -->"
+        start = f"<!-- {quality_marker(key)}:{key}:start -->"
+        end = f"<!-- {quality_marker(key)}:{key}:end -->"
         if text.count(start) != 1 or text.count(end) != 1:
             raise ValueError(f"{relative}: {key}の生成境界が一意でない")
         before, rest = text.split(start)

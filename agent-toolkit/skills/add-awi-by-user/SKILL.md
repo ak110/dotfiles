@@ -33,7 +33,7 @@ description: >
 実装、実装用worktree、WIの状態の`processing`（処理中）への変更、実装担当の起動は後続の`process-wi`が担う。
 
 1. 着手時に、managed-temp直下に現行の作業契約が無ければ、work-contractで作る。
-   宛先の系統（継続して作業が入るoriginのブランチ）は、`agent-toolkit:draft-wi/references/wi-saving.md`「投入」の系統を登録したリポジトリ宛ての項に従って選ぶ。
+   宛先の系統（継続して作業が入るoriginのブランチ）は、`agent-toolkit:draft-wi/SKILL.md`「投入」の系統を登録したリポジトリ宛ての項に従って選ぶ。
    要求が不具合や是正を含むなら、起草の前にbugfixで期待と原因を確かめる（原則5）。
    既存AWIの更新・懸念は、質問や調査の前にmanage-wiの「保留と本文修正」で保留する。
 2. intake-requestの手順で要求を受け付け、方針を確定する。
@@ -58,11 +58,11 @@ description: >
      基準が明確な大量走査は読み取り専用で分担できる。
    - 原稿確定・不採用・登録0件の前にintake-requestの手順6を再点検する。
      選好を要する不採用はintake-requestの手順7で確認し、未調査や根拠の薄い候補の撤回だけなら残る検討へ戻る。
-   - 起草者は`agent-toolkit:draft-wi/references/wi-saving.md`「保存前の確認」と、起草者と前提を共有しない担当の起動契約`agent-toolkit:delegate/roles/wi-draft-review.parent.md`の「入力」に従う。
-     新規原稿では`agent-toolkit:draft-wi/references/origin-and-approval.md`の「由来と`source`」で決めた値をfrontmatterに入れてから、検収者へ渡す。
+   - 起草者は`agent-toolkit:draft-wi`「保存前の確認」と、起草者と前提を共有しない担当の起動契約`agent-toolkit:delegate/roles/wi-draft-review.parent.md`の「入力」に従う。
+     新規原稿では`agent-toolkit:draft-wi/SKILL.md`の「由来と`source`」で決めた値をfrontmatterに入れてから、検収者へ渡す。
      更新では保存済みの値を保つ。
      独立検収者が合格した原稿で実行したdry-runの冒頭と検収結果を受け取る。
-     CLIの選択と実行主体は同書「保存前の確認」に従い、起草者は同じdry-runを繰り返さない。
+     実行主体は`agent-toolkit:draft-wi`「保存前の確認」の手順3、CLI引数は`agent-toolkit:draft-wi/references/wi-saving.md`に従い、起草者は同じdry-runを繰り返さない。
      保存する原稿は1件ごとに、初回は同じ親契約で独立検収する。
      検収後に原稿を直した場合は、同じ役割文書の「検収と修正」で再レビューの要否と範囲を決める。
      再レビューが不要な範囲は、起動側で修正後の根拠を確かめる。
@@ -97,7 +97,8 @@ description: >
    - 前提の誤り（bugfixの「バグの類型」）: 根拠と代替案を示す。
    - 採用しない提案: 検討の結果、採用しないと決めた提案。
      根拠を示す。
-3. 既存の判断を是正した介入は、分類とは別に`agent-toolkit:interpret-user-input/references/intervention.md`「ユーザー介入と確認の判定」で評価する。
+3. 既存の判断を是正した介入は、分類とは別に`agent-toolkit:interpret-user-input/SKILL.md`「ユーザー介入と確認の判定」で評価する。
+   除外区分の表は`agent-toolkit:interpret-user-input/references/intervention.md`にある。
    以後の同種の作業にも当てる方針の候補を含むかは、今回の原稿への反映と分けて判定する。
 4. 考慮漏れは、bugfixで原因と類似見直しを済ませてから反映する。
    再発防止策の採否はbugfixの再発防止（採用しない場合の`被覆`を含む）で決め、採用した対策にdraft-wiの「AWIの粒度と統合」を適用する。

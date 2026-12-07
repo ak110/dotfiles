@@ -58,7 +58,7 @@ def warn_prevention_coverage(body: str, *, original: str | None = None, entry_ty
             outcome.report_warning(
                 "再発防止を「被覆」とする根拠に、今回の条件を防ぐ対策の所在が見つかりません。",
                 next_action=(
-                    "`agent-basics:bugfix/references/prevention.md`「再発防止を採用しない場合」に従い、"
+                    "`agent-basics:bugfix/SKILL.md`「再発防止を採用しない場合」に従い、"
                     "対策が今回の条件を防ぐことを確かめて所在を示すか、既存対策で防げなかった理由を区分して次の案を比べる"
                 ),
                 source="prevention_coverage",
@@ -174,7 +174,7 @@ _FINDINGS_HEADING = "調査結果と判断根拠"
 
 
 def parse_entry_message(message: str, *, entry_type: str) -> tuple[dict[str, object], str]:
-    """先頭frontmatterと論理本文を返し、`agent-toolkit:draft-wi/references/awi-body.md`「通常AWIの本文」の要件のうち種別共通のものを検証する。"""
+    """先頭frontmatterと論理本文を返し、`agent-toolkit:draft-wi/SKILL.md`「通常AWIの本文」の要件のうち種別共通のものを検証する。"""
     frontmatter, body = _parse_leading_frontmatter(_frontmatter.normalize_newlines(message))
     if entry_type == WI_TYPE_AWI and body_is_effectively_empty(body):
         raise WebInputError(_EMPTY_AWI_ERROR, next_action=_EMPTY_AWI_NEXT_ACTION)
@@ -216,7 +216,7 @@ def check_agent_awi_sections(
         )
     outcome.report_warning(
         "。".join(problems)
-        + f"。`agent-toolkit:draft-wi/references/awi-body.md`「通常AWIの本文」が、H2を{order}の順に置くこと、"
+        + f"。`agent-toolkit:draft-wi/SKILL.md`「通常AWIの本文」が、H2を{order}の順に置くこと、"
         + f"{required}を必須とすること、"
         + "設置した節には本文を書くことを定めます。",
         next_action=(f"本文のH2を{order}の順に並べ、{required}へ本文を書く。設置した節にも本文を書く"),
@@ -283,7 +283,7 @@ def _warn_recurrence_record(
             "原因分析の書式が不正です: " + "。".join(errors),
             strict=strict,
             next_action=(
-                "前回の対策の所在と種類を`agent-basics:bugfix/references/recurrence.md`に従って調べ、"
+                "前回の対策の所在と種類を`agent-basics:bugfix/SKILL.md`「前回の対策を調べる」に従って調べ、"
                 "`## 原因分析`か`## 調査結果と判断根拠`に区分の語で始まる`再発:`の行を置く"
             ),
         )

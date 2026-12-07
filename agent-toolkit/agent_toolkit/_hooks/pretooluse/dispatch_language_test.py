@@ -17,7 +17,15 @@ class TestResponseLanguageCheck:
         [
             (
                 "AskUserQuestion",
-                {"questions": [{"question": "Which option should we choose?", "header": "確認", "options": []}]},
+                {
+                    "questions": [
+                        {
+                            "question": "確認区分: 選好: 対象範囲\nWhich option should we choose?",
+                            "header": "確認",
+                            "options": [],
+                        }
+                    ]
+                },
             ),
             ("ExitPlanMode", {"plan": "Implement the planned changes."}),
         ],

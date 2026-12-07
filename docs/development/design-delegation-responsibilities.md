@@ -29,7 +29,7 @@ dotfiles固有の項目が生じた時点で、develop-dotfilesスキルのrefer
 all-reposのオーケストレーターは登録集合の取得、対象別の配分、選定結果・公開・CIの検収を担う。
 対象数にかかわらずオーケストレーターが各対象・系統を選定し、レーン（`exec`）と公開担当を直接起動する。
 レーン上限と選定YAML、候補・所有・writer・公開結果を対象別に保ち、オーケストレーターは各対象の準備済みworktreeとプロジェクト規範を使用する。
-取得と開始条件の共有は[design-process-loop-ownership.md](design-process-loop-ownership.md)、実行契約は[`agent-toolkit:process-wi/references/orchestration.md`](../../agent-toolkit/skills/process-wi/references/orchestration.md)に置く。
+取得と開始条件の共有は[design-process-loop-ownership.md](design-process-loop-ownership.md)、実行契約は[`agent-toolkit:process-wi/SKILL.md`](../../agent-toolkit/skills/process-wi/SKILL.md)に置く。
 
 メインはキュー、ユーザー合意、公開認可、要求と調査対象、確定済み計画ならびに実装結果を知り、工程全体の完了を所有する。
 メインは要求を再定義せず、各担当の起動、同一threadの継続および工程遷移を自ら制御する。

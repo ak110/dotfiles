@@ -9,7 +9,7 @@ processing、UWI、終了項目および`source`が未設定のAWIはAPIと画�
 一覧フィルターとコメント編集の可否は、`source`の設定の有無で判定する。
 詳細APIが返す抽出済みコメントと操作可否を画面が利用し、JavaScript側へMarkdown解析を複製しない。
 
-要求・完成条件の由来は、`source`の設定と分け、`agent-toolkit:draft-wi/references/origin-and-approval.md`「由来と承認」に従って項目ごとに判定する。
+要求・完成条件の由来は、`source`の設定と分け、`agent-toolkit:draft-wi/SKILL.md`「由来と承認」に従って項目ごとに判定する。
 `source`は起票経路を記録し、要求の出所や承認を示さない。
 コメントや回答に操作・対象・範囲が明記されている場合、承認はその項目の範囲に限る。
 `AI_AGENT`・`CODEX_CI`・`CLAUDECODE`・`CURSOR_AGENT`のいずれかが設定されたエージェント環境から起動した`atk`は、UWIの回答欄とAWIのユーザーコメント節を含む予約見出しの新規投入と、予約節を変更する編集の双方を拒否する。

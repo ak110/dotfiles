@@ -26,7 +26,7 @@ writes_worktree: false
 1. `シナリオ`が`なし`以外なら、事前知識の無い読者として状況へ当てはめ（指示は実行しない）、解釈に迷った箇所と自分の裁量で補った箇所を指摘する。
    作成規範は読まない（書かれていない前提を知識で補い、曖昧さを指摘できなくなる）。
 2. `シナリオ`が`なし`なら、`agent-basics:writing-standards`と`agent-basics:agent-document-standards`を起動し、不明瞭・冗長・不足・誤り・過剰な制約を洗い出す。
-3. `点検資料`があれば、一次資料と`agent-basics:agent-document-standards/references/agent-documents-additions.md`「文書記述量の管理」の観点を対象全体へ当てはめる。
+3. `点検資料`があれば、一次資料と`agent-basics:agent-document-standards/SKILL.md`「文書記述量の管理」の観点を対象全体へ当てはめる。
 4. 低い重要度も含む全ての指摘を、重要度（実害、効果、適用の頻度）の順に、単体で理解できる粒度で返す。
 
 ## 出力

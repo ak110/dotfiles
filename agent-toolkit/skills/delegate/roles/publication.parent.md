@@ -6,8 +6,8 @@
 
 公開工程は、検収済みの変更をCIの成功を確かめてからユーザーへ届けるためにある。
 この文書は、公開工程を扱うメインが公開担当の起動か公開の直接実行の前に読み、公開する変更の前提、渡す入力、受領後の検収を定める。
-公開の時機と単位、CI修正、続行不能からの再開は`agent-toolkit:process-wi/references/publishing.md`（以下「公開手順」）に従う。
-延期adoptと反映後の観測は`agent-toolkit:process-wi/references/orchestration.md`「反映後の観測と効果記録」（以下「観測手順」）に従う。
+公開の時機と単位、CI修正、続行不能からの再開は`agent-toolkit:process-wi/SKILL.md`（以下「公開手順」。CI記録の項目だけは`agent-toolkit:process-wi/references/publishing.md`）に従う。
+延期adoptと反映後の観測は`agent-toolkit:process-wi/SKILL.md`「反映後の観測と効果記録」（以下「観測手順」）に従う。
 
 - process-loop（`atk wi process-loop run`）では、オーケストレーターが対象ごとに公開担当を起動し、他のレーンの実装と統合を並行して続ける。
 - 手動の単回実行は本書「直接実行」を通常とし、委譲を選んだ時だけ「起動方法」を使う。
@@ -86,7 +86,7 @@ CIで検証したcommit: <CI対象commitの7文字以上の一意な短縮OID。
 CIの結果: <CI成功|CI定義なし|CI実行対象外。後二者は共通判定の不在・非生成の証拠とローカル検証の成功を確認した場合だけ返す>
 ベースbranchの状態: <公開状態の4項目が成立した場合は「公開済み」。それ以外は項目名>
 版数: <更新後のバージョンまたは「bump不要」>
-実行した公開工程: <実行した工程と対象。`全体検証`が「ローカル成功」なら実行した検証のコマンドと選んだ範囲の根拠、終了コードおよび警告の有無、「CI判定」ならpush前に実行したCIが実行しないチェックと全体走査のチェックのコマンド、終了コードおよび警告の有無と、その集合を求めた根拠（プロジェクト規範の定めまたはpublish-changesの「検証とCI」手順2が定める4つの比較（CIの実行設定、有効なチェック、参照設定、実行環境）の結果）を必ず挙げる。`CIの結果`が`CI定義なし`なら、`agent-toolkit:publish-changes/references/ci.md`「公開先に対応するCI定義の判定」で使ったforge・repository・commitと不在の取得・コマンド・終了状態・結果も挙げる。同じtreeで実行済みのため省いたチェックは、省いた理由と実行済みの結果の所在を挙げる。無い場合は「なし」>
+実行した公開工程: <実行した工程と対象。`全体検証`が「ローカル成功」なら実行した検証のコマンドと選んだ範囲の根拠、終了コードおよび警告の有無、「CI判定」ならpush前に実行したCIが実行しないチェックと全体走査のチェックのコマンド、終了コードおよび警告の有無と、その集合を求めた根拠（プロジェクト規範の定めまたはpublish-changesの「検証とCI」手順2が定める4つの比較（CIの実行設定、有効なチェック、参照設定、実行環境）の結果）を必ず挙げる。`CIの結果`が`CI定義なし`なら、`agent-toolkit:publish-changes/SKILL.md`「公開先に対応するCI定義の判定」で使ったforge・repository・commitと不在の取得・コマンド・終了状態・結果も挙げる。同じtreeで実行済みのため省いたチェックは、省いた理由と実行済みの結果の所在を挙げる。無い場合は「なし」>
 延期後にadoptしたAWI: <実際にadoptしたAWIファイル名のJSON文字列配列。反映後の新プロセスでしか観測できない条件が残る項目と、観測が完成条件を満たさなかった項目を含めない。無い場合は[]>
 ```
 
@@ -102,7 +102,7 @@ CIで検証したcommit: <失敗したCIの対象commitの完全OID>
 診断: <失敗の内容と分かっている原因>
 CI記録: <既存のCI記録の所在>
 残る工程: <残る監視と延期adoptの対象>
-再開位置: agent-toolkit:process-wi/references/publishing.md「CI修正」
+再開位置: agent-toolkit:process-wi/SKILL.md「CI修正」
 ```
 
 `agent-toolkit:delegate/references/subagent.md`「返却形式の受け渡し」に従う。
@@ -119,7 +119,7 @@ CIの照会不能や公開後の操作の前提不足は`CI修正待ち`とせ�
    - push前の工程の失敗: その工程の手順で回復する。
 2. `公開完了`の返却は、成果物と実装差分を読み直さず、`cwd`のGit状態と次を照合する。
    - `ベースbranchのHEAD`が、`git ls-remote`で照会した公開先refと一致する。
-   - `CIの結果`を、`CI成功`ならCIの照会、`CI実行対象外`なら終了コード8の出力、`CI定義なし`なら`agent-toolkit:publish-changes/references/ci.md`「公開先に対応するCI定義の判定」で、同じ公開先と`ベースbranchのHEAD`について確かめる。
+   - `CIの結果`を、`CI成功`ならCIの照会、`CI実行対象外`なら終了コード8の出力、`CI定義なし`なら`agent-toolkit:publish-changes/SKILL.md`「公開先に対応するCI定義の判定」で、同じ公開先と`ベースbranchのHEAD`について確かめる。
    - `CIで検証したcommit`と`ベースbranchのHEAD`が異なり、後者のCI成功を確かめていなければ、`git rev-list <CIで検証したcommit>..<ベースbranchのHEAD>`が`実行した公開工程`の生成commitと過不足なく一致する。
      後者がマージcommitなら`--not <ベースbranchのHEAD>^1`を加える。
    - `ベースbranchの状態`をpublish-changes「公開状態の4項目」で判定し、差し戻しても`公開済み`にならなければUWIの登録へ回す。
@@ -128,4 +128,4 @@ CIの照会不能や公開後の操作の前提不足は`CI修正待ち`とせ�
      リリース判定を割り当てた場合は、判定の根拠（対象OID、CI、最古の未反映commitの経過時間と期限）と、リリースの結果か見送り・続行不能の次の動作・判定時機・担当を受け取る。
    - `延期後にadoptしたAWI`が渡した延期`adopt`の部分集合で、`atk wi show <ファイル名>... --summary-only --target-repo=<対象リポジトリの絶対パス> --skip-pull`の状態が、adoptした項目で`adopted`、残りで`processing`である。
 3. 延期の対象から`延期後にadoptしたAWI`を除いた集合を観測手順へ渡す。
-   報告の前に観測手順に従って処置を示す全WIの保存を確かめ、公開手順「完了と終了」に従って終える。
+   報告の前に観測手順に従って処置を示す全WIの保存を確かめ、公開手順「終了と報告」に従って終える。
