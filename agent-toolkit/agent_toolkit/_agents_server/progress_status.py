@@ -258,7 +258,17 @@ def _versions(report: Report, progress: listing.ProgressWiSnapshot, home: pathli
                 )
         for row in report.repositories:
             if row["target"] == repository.key:
-                row["versions"] = [{**dataclasses.asdict(check), "status": check.status} for check in observed]
+                row["versions"] = [
+                    {
+                        "service": check.service,
+                        "running": check.running,
+                        "published": check.published,
+                        "running_label": check.running_label,
+                        "published_label": check.published_label,
+                        "status": check.status,
+                    }
+                    for check in observed
+                ]
 
 
 def _coordinator() -> tuple[str | None, Mapping[str, str]]:
