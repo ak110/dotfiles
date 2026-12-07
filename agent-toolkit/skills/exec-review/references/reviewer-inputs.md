@@ -21,7 +21,7 @@
   WI名だけを列挙するか、説明を併記する場合は`対象WI: <WI名の一覧>`を1行置く。
   その行の外のWI名は対象に加えない。
   計画が無い時も同じ手順で検証結果を読み、WI記録が原本の所在を示す場合はそこから読める。
-  `記録なし`は対象WIを持たず`review_contract`の条項だけを判定する（マージ用AWIの統合で使う）。
+  `記録なし`は対象WIを持たず`review_contract`の条項だけを判定する（マージ用AWIの統合）。
 - `review_contract`: `CI記録`、計画外の`WI`、新形式AWIで必須とする。
   単一条項の直接の契約か、契約を書いたMarkdownの絶対パスで受け取る（形式は`agent-toolkit:exec-review/references/review-contract.md`「review_contractの書式」）。
 - `評価用WI原本`: 評価時点に固定したWI本文の一覧（WIファイル名から保存本文の絶対パスへのJSON辞書）の絶対パス。
