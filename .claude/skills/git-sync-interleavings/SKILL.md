@@ -1,5 +1,5 @@
 ---
-verified-digest: cfee357f49bbef748eb131de7ce5ae1faaf4357fd51dd2d4f79af38a064b8797
+verified-digest: bedf90c4b6a0542635d6b31d7189fb0f6502960ed93be448fba0aac719367056
 name: git-sync-interleavings
 user-invocable: false
 description: >
@@ -244,4 +244,4 @@ Wの起動1回の内側にある再試行は、製品コードの上限を使う
   Linux（Git 2.47.3、負荷平均約20の共有ホスト）で`separate-clones`（403通り、370秒）と`shared-clone`（17通り、12秒）を実行し、どちらも違反は無かった。
   `separate-clones`の既知の反例（98通り）は解消したため、`_KNOWN_FINDINGS`と`xfail`を外した。
   残る`conflict`（395通り、774秒）・`conflict-shared-clone`（199通り、407秒）・`worker-external`（38通り、18秒）・`worker-conflict`（587通り、588秒）も同じ日に同じ環境で実行し、全て違反は無かった。
-  有界検査は2回目の他の主体のpushと複数の空白の拒否行へ範囲を広げ、負の対照を`references/push-retry-bounded.md`に記した。
+  有界検査は2回目の他の主体のpushと複数の空白の拒否行へ範囲を広げ、負の対照を`.claude/skills/git-sync-interleavings/references/push-retry-bounded.md`に記した。
