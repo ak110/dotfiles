@@ -629,6 +629,7 @@ def test_integration_distinguishes_own_gitlink_update_from_child_edit(
 def test_integrate_resume_and_preservation(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    """最終化の途中失敗はGit統合と成功済み保存を繰り返さず、未完了のWI終了から再開する。"""
     repo, selected, record = _create(tmp_path, monkeypatch, capsys)
     _integration_selection(selected, monkeypatch, repo)
     worktree = pathlib.Path(record["worktree"])
@@ -821,6 +822,7 @@ def test_integrate_refreshes_publication_before_rewriting(
 def test_integrate_restarts_after_reviewed_correction(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    """Git統合前の検証失敗は記録を残し、是正後の独立コンテキストレビュー入力で公開操作から再開する。"""
     repo, record, manifest, value, _original = _merged_integration(tmp_path, monkeypatch, capsys, failed=True)
     worktree = pathlib.Path(record["worktree"])
     (worktree / "feature").write_text("是正済み", encoding="utf-8")
