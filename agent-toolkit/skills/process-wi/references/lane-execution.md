@@ -54,6 +54,7 @@ CLIの引数・出力・エラー時の扱いは各コマンドの`--help`と入
 8. 要求の一部を後続へ分ける時は、対象・理由・内容をメインへ渡し、返ったファイル名を`## 反映内容と反映先`へ書いてから計画を確定する。
 9. 起草した原稿から`atk run-script wi-processing-list-create`で処理対象WI一覧を作る。
 10. `atk run-script wi-processing-list-check`を単独で実行し、今回着手するWI、先行の凍結済み計画の全件、編集・新設・移動するエージェント向け文書の全パス、引き継ぎ記録を渡し、移行警告を拒否させる。
+    今回着手するWIは`--starting-wi`で渡し、選定に残るがメインの指示で見送ったWIは渡さない（`--starting-wi`を省くと、検査は選定のレーン集合の全件を計画に求める）。
     実行基盤のコードを変える新規の計画では`--runtime-change`も付ける（`agent-toolkit:write-plan/references/plan-format.md`）。
     引数は同コマンドの`--help`に従う。
     終了コード0で警告が無いことを確かめる。
