@@ -129,6 +129,13 @@ class Operations(Protocol):
     def registered_lanes(self) -> set[str] | None:
         """レーンの登録にある割当識別子。登録を読めなければNone。  pyfltr: allow-comment"""
 
+    def integration_queue(self) -> list[tuple[str, str, list[str]]]:
+        """スーパーバイザーが所有するレーンのうち、同じ取り込み先で統合を待つレーンが2本以上ある組。
+
+        各組は（リポジトリ、統合先branch、統合準備を報告した順のレーン識別子）。  pyfltr: allow-comment
+        """
+        ...
+
 
 Outcome = Literal["continue", "stop"]
 
@@ -510,14 +517,15 @@ class Supervisor:
                 and entry.get("recipient") == st.supervisor_id
                 and _turn_end(entry)
             ):
-                st.pending.append(
-                    {
-                        "id": f"end-{entry['seq']}",
-                        "session": session,
-                        "status": row.get("status"),
-                        "body": self._keep_body(entry["seq"], row.get("agent_message_path")),
-                    }
-                )
+                item = {
+                    "id": f"end-{entry['seq']}",
+                    "session": session,
+                    "status": row.get("status"),
+                    "body": self._keep_body(entry["seq"], row.get("agent_message_path")),
+                }
+                if isinstance(row.get("next_action"), str) and row["next_action"]:
+                    item["next_action"] = row["next_action"]
+                st.pending.append(item)
             st.ingested = entry["seq"]
         inbox = sorted((self.directory / "inbox").glob("*.json")) if (self.directory / "inbox").is_dir() else []
         for path in inbox:
@@ -769,6 +777,8 @@ class Supervisor:
             lines += [_periodic_line(job, done) for job, done, _ in due]
         tokens_over = context_policy.boundary_due(info.tokens)
         load_seen = self._load_notice(lines) if lines or loud else None
+        if lines or loud:
+            lines += [_integration_line(*group) for group in self.ops.integration_queue()]
         if (lines or loud) and tokens_over and not st.token_notice:
             lines.append(
                 f"- コンテキスト使用量が{int(info.tokens or 0)}で目安{context_policy.BOUNDARY_TOKENS}を超えた。"
@@ -851,6 +861,14 @@ def _periodic_line(job: periodic.Job, done: float | None) -> str:
     )
 
 
+def _integration_line(repo: str, branch: str, lanes: list[str]) -> str:
+    return (
+        f"- 集約の候補: 取り込み先 {repo}（{branch}）で統合を待つレーンが{len(lanes)}本ある"
+        f"（統合準備の報告順: {'、'.join(lanes)}）。1本ずつ統合させず、"
+        "agent-toolkit:process-wi/SKILL.md「統合の許可（オーケストレーター）」で代表レーンへまとめて渡す組を決める。"
+    )
+
+
 def _turn_end(entry: Mapping[str, Any]) -> bool:
     """turn終了を案内した行か。進捗の通知・API再試行など終了でない行と、行の無い旧版のrunの印は除く。
 
@@ -881,7 +899,10 @@ def _item_line(item: Mapping[str, Any]) -> str:
     if "audit" in item:
         return f"{head} {AUDIT_LINE_QUIET if item.get('quiet') else AUDIT_LINE_FINDINGS}\n{item['audit']}"
     body = item.get("body") or "（本文なし）"
-    return f"{head} 担当 {item.get('session')} のturnが終わった。状態 {item.get('status')}。本文 {body}"
+    line = f"{head} 担当 {item.get('session')} のturnが終わった。状態 {item.get('status')}。本文 {body}"
+    if action := item.get("next_action"):
+        line += "\n  次の操作（atk agents waitの案内）: " + str(action).replace("\n", "\n  ")
+    return line
 
 
 def _report(message: str) -> None:

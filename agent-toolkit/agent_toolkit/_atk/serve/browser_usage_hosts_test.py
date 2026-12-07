@@ -445,6 +445,7 @@ async def test_account_setting_status_belongs_to_its_own_setting_and_invalid_inp
     page = screen_harness.page
     expect = playwright.async_api.expect
     await page.goto(screen_harness.base_url + "/usage")
+    await _wait_usage_loaded(page)
     section = page.locator("#usage-content .metric-section").filter(has_text="Claude（browser-test）")
     await _open_account_settings(section)
     margin = _account_row(section, "claude_worker_quota_margin_percent")
@@ -474,6 +475,7 @@ async def test_account_settings_fit_narrow_screens(
     page = screen_harness.page
     await page.set_viewport_size({"width": width, "height": 900})
     await page.goto(screen_harness.base_url + "/usage")
+    await _wait_usage_loaded(page)
     section = page.locator("#usage-content .metric-section").filter(has_text="Claude（browser-test）")
     group = await _open_account_settings(section)
     await _shot(page, f"usage-account-settings-{width}")
@@ -524,6 +526,7 @@ async def test_account_setting_selects_show_every_option_without_clipping(
     page = screen_harness.page
     await page.set_viewport_size({"width": width, "height": 900})
     await page.goto(screen_harness.base_url + "/usage")
+    await _wait_usage_loaded(page)
     for name in ("Claude（browser-test）", "Codex（browser-test"):
         section = page.locator("#usage-content .metric-section").filter(has_text=name)
         await _open_account_settings(section)

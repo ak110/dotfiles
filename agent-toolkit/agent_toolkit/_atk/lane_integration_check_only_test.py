@@ -55,12 +55,6 @@ def _unchanged(repo: pathlib.Path, record: dict[str, Any], before: tuple[str, st
         pytest.param(
             [{"name": _WI, "commands": [["atk", "wi", "adopt", _WI]]}], False, "WI: trailerが無い", id="missing-trailer"
         ),
-        pytest.param(
-            [{"name": _WI, "commands": [["atk", "wi", "adopt", _WI, "--skip-push", "--expect-revision", "0" * 40]]}],
-            True,
-            f"wisの{_WI}の`atk wi adopt`: --expect-revisionは同期を省略せず",
-            id="expect-revision-with-skip-push",
-        ),
     ],
 )
 def test_check_only_rejects_like_integrate_without_changing_state(
@@ -89,7 +83,7 @@ def test_check_only_passes_and_integrate_accepts_same_input(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     repo, record, worktree, manifest = _prepare(tmp_path, monkeypatch, capsys)
-    _write_wis(manifest, [{"name": _WI, "commands": [["atk", "wi", "adopt", _WI, "--expect-revision", "0" * 40]]}])
+    _write_wis(manifest, [{"name": _WI, "commands": [["atk", "wi", "adopt", _WI]]}])
     (worktree / "pyproject.toml").write_text(
         '[tool.agent-toolkit.lane-integration]\nverification = ["python", "check.py"]\n', encoding="utf-8"
     )

@@ -1,6 +1,8 @@
+import contextlib
 import os
 import pathlib
 import subprocess
+from collections.abc import Generator
 from typing import Any
 
 import pyfltr_precommit
@@ -132,11 +134,12 @@ def test_integration_runs_lint_and_tests_that_directly_import_changed_modules(
 
     assert pyfltr_precommit.main(["--verification-manages-slot", "--integration", base]) == 0
 
-    [argv] = launched
-    excluded = set(argv[3].split(","))
-    assert "ruff-format" in excluded and "pytest" not in excluded
-    targets = {str(pathlib.Path(path).relative_to(repo)) for path in argv if path.startswith(str(repo))}
-    assert targets == {"pkg/core.py", "tools/helper.py", "pkg/core_test.py", "pkg/relative_test.py", "tools/helper_test.py"}
+    lint, tests = launched
+    assert {"ruff-format", "pytest"} <= set(lint[3].split(","))
+    assert "pytest" not in tests[3].split(",")
+    expected = {"pkg/core.py", "tools/helper.py", "pkg/core_test.py", "pkg/relative_test.py", "tools/helper_test.py"}
+    for argv in (lint, tests):
+        assert {str(pathlib.Path(path).relative_to(repo)) for path in argv if path.startswith(str(repo))} == expected
 
 
 @pytest.mark.parametrize("collection", ["ok", "error"])
@@ -169,10 +172,10 @@ def test_integration_keeps_marker_deselected_tests_out_of_pytest_only(
         return {str(pathlib.Path(path).relative_to(repo)) for path in argv if path.startswith(str(repo))}
 
     if collection == "error":
-        # 収集できない時は判定をpyfltrのpytestへ任せ、全ファイルを1回で渡す。  pyfltr: allow-comment
-        [argv] = launched
-        assert "pytest" not in argv[3].split(",")
-        assert targets(argv) == set(files)
+        # 収集できない時は判定をpyfltrのpytestへ任せ、lintの後のpytestへ全ファイルを渡す。  pyfltr: allow-comment
+        lint, tests = launched
+        assert "pytest" in lint[3].split(",") and "pytest" not in tests[3].split(",")
+        assert targets(lint) == targets(tests) == set(files)
         return
     lint, tests = launched
     assert "pytest" in lint[3].split(",")
@@ -206,11 +209,12 @@ def test_integration_runs_always_target_tests_even_when_unchanged(
 
     changed = [str(repo / "src" / "a.py"), str(repo / "src" / "a_test.py")]
     if invariant == "selected":
-        # 常時対象の試験が選ばれれば、常時対象の追加をpyfltrに任せてlintとpytestを1回で起動する。  pyfltr: allow-comment
-        [argv] = launched
-        assert "pytest" not in argv[3].split(",")
-        assert "--no-always-targets" not in argv
-        assert [path for path in argv if path.startswith(str(repo))] == changed
+        # 常時対象の試験が選ばれれば、lintの後のpytestで常時対象の追加をpyfltrに任せる。  pyfltr: allow-comment
+        lint, tests = launched
+        assert "pytest" in lint[3].split(",") and "--no-always-targets" in lint
+        assert "pytest" not in tests[3].split(",") and "--no-always-targets" not in tests
+        assert [path for path in lint if path.startswith(str(repo))] == changed
+        assert [path for path in tests if path.startswith(str(repo))] == changed
         return
     lint, tests = launched
     assert "--no-always-targets" in lint and "--no-always-targets" in tests
@@ -225,18 +229,7 @@ def test_integration_runs_always_target_tests_even_when_unchanged(
 def test_integration_gives_pytest_the_integration_timeout_unless_configured(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, configured: str | None, layout: str
 ) -> None:
-    repo = _repository(tmp_path)
-    if layout != "together":
-        # separateは常時対象の試験がマーカー除外で外れ、lintとpytestを分けて起動する。  pyfltr: allow-comment
-        (repo / "pyproject.toml").write_text(
-            '[tool.pyfltr]\npytest-always-targets = ["*_invariant_test.py"]\n\n'
-            '[tool.pytest.ini_options]\naddopts = ["-m", "not browser"]\nmarkers = ["browser: 実ブラウザー"]\n',
-            encoding="utf-8",
-        )
-        mark = "import pytest\n\n\n@pytest.mark.browser\n" if layout == "separate" else ""
-        (repo / "scan_invariant_test.py").write_text(f"{mark}def test_scan():\n    pass\n", encoding="utf-8")
-        commit_all(repo, "init")
-    base = run_git(repo, "rev-parse", "HEAD").stdout.strip()
+    repo, base = _layout_repository(tmp_path, layout)
     (repo / "src" / "a.py").write_text("x = 2\n", encoding="utf-8")
     (repo / "src" / "a_test.py").write_text("from src import a\n", encoding="utf-8")
     commit_all(repo, "change")
@@ -269,12 +262,91 @@ def test_integration_gives_pytest_the_integration_timeout_unless_configured(
     with_pytest = [env for argv, env in launched if "pytest" not in argv[3].split(",")]
     assert [effective(env) for env in with_pytest] == [expected]
     without_pytest = [env for argv, env in launched if "pytest" in argv[3].split(",")]
-    assert len(without_pytest) == (1 if layout == "separate" else 0)
+    assert len(without_pytest) == 1
     assert all(env is None for env in without_pytest)
     assert os.environ.get("PYTEST_TIMEOUT") == configured
 
 
-def _record_pyfltr(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
+@pytest.fixture(autouse=True)
+def slot_events(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    events: list[str] = []
+
+    @contextlib.contextmanager
+    def hold(**kwargs: Any) -> Generator[None]:
+        events.append("acquire")
+        try:
+            yield
+        finally:
+            events.append("release")
+
+    monkeypatch.setattr(pyfltr_precommit.execution_slot, "hold", hold)
+    return events
+
+
+@pytest.mark.parametrize("layout", ["together", "always", "separate"])
+def test_integration_does_not_start_pytest_when_lint_fails(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, slot_events: list[str], layout: str
+) -> None:
+    repo, base = _layout_repository(tmp_path, layout)
+    (repo / "src" / "a.py").write_text("x = 2\n", encoding="utf-8")
+    (repo / "src" / "a_test.py").write_text("from src import a\n\n\ndef test_a():\n    pass\n", encoding="utf-8")
+    commit_all(repo, "change")
+    monkeypatch.chdir(repo)
+    collected: list[list[str]] = []
+    monkeypatch.setattr(pyfltr_precommit, "_collected_files", lambda root, tests, extra: collected.append(tests) or {*tests})
+    launched = _record_pyfltr(monkeypatch, lint_code=1, events=slot_events)
+
+    assert pyfltr_precommit.main(["--verification-manages-slot", "--integration", base]) == 1
+
+    [lint] = launched
+    assert "pytest" in lint[3].split(",")
+    assert not collected
+    assert slot_events == ["acquire", "launch", "release"]
+
+
+def test_integration_holds_one_slot_and_collects_only_always_targets(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, slot_events: list[str]
+) -> None:
+    repo = _repository(tmp_path)
+    (repo / "pyproject.toml").write_text('[tool.pyfltr]\npytest-always-targets = ["*_invariant_test.py"]\n', encoding="utf-8")
+    (repo / "scan_invariant_test.py").write_text("def test_scan():\n    pass\n", encoding="utf-8")
+    commit_all(repo, "init")
+    base = run_git(repo, "rev-parse", "HEAD").stdout.strip()
+    (repo / "src" / "a.py").write_text("x = 2\n", encoding="utf-8")
+    (repo / "src" / "a_test.py").write_text("from src import a\n\n\ndef test_a():\n    pass\n", encoding="utf-8")
+    commit_all(repo, "change")
+    monkeypatch.chdir(repo)
+    collected: list[list[str]] = []
+    actual = pyfltr_precommit._collected_files
+    monkeypatch.setattr(
+        pyfltr_precommit, "_collected_files", lambda root, tests, extra: collected.append(tests) or actual(root, tests, extra)
+    )
+    launched = _record_pyfltr(monkeypatch, events=slot_events)
+
+    assert pyfltr_precommit.main(["--verification-manages-slot", "--integration", base]) == 0
+
+    assert collected == [[str(repo / "scan_invariant_test.py")]]
+    assert slot_events == ["acquire", "launch", "launch", "release"]
+    lint, tests = launched
+    assert "pytest" in lint[3].split(",") and "pytest" not in tests[3].split(",")
+
+
+def _layout_repository(tmp_path: pathlib.Path, layout: str) -> tuple[pathlib.Path, str]:
+    # togetherは常時対象なし、alwaysは常時対象を収集でき、separateは常時対象がマーカー除外で外れる。  pyfltr: allow-comment
+    repo = _repository(tmp_path)
+    if layout != "together":
+        (repo / "pyproject.toml").write_text(
+            '[tool.pyfltr]\npytest-always-targets = ["*_invariant_test.py"]\n\n'
+            '[tool.pytest.ini_options]\naddopts = ["-m", "not browser"]\nmarkers = ["browser: 実ブラウザー"]\n',
+            encoding="utf-8",
+        )
+        mark = "import pytest\n\n\n@pytest.mark.browser\n" if layout == "separate" else ""
+        (repo / "scan_invariant_test.py").write_text(f"{mark}def test_scan():\n    pass\n", encoding="utf-8")
+        commit_all(repo, "init")
+    return repo, run_git(repo, "rev-parse", "HEAD").stdout.strip()
+
+
+def _record_pyfltr(monkeypatch: pytest.MonkeyPatch, *, lint_code: int = 0, events: list[str] | None = None) -> list[list[str]]:
     launched: list[list[str]] = []
     actual_run = subprocess.run
     actual_which = pyfltr_precommit.shutil.which
@@ -282,7 +354,9 @@ def _record_pyfltr(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
     def run(args: list[str], **kwargs: Any) -> subprocess.CompletedProcess[Any]:
         if args[0] == "test-pyfltr":
             launched.append(args)
-            return subprocess.CompletedProcess(args, 0)
+            if events is not None:
+                events.append("launch")
+            return subprocess.CompletedProcess(args, lint_code if "pytest" in args[3].split(",") else 0)
         return actual_run(args, check=kwargs.pop("check", False), **kwargs)
 
     monkeypatch.setattr(
