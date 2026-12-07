@@ -40,8 +40,8 @@ def _setting_timeout(operation: str, payload: dict[str, typing.Any] | None) -> i
         if action in ("engine-order", "repo", "reset-reissue") or writes_shared:
             return int(git_sync.LOCK_WAIT_TIMEOUT_SECONDS + git_sync.LOCK_HOLD_TIMEOUT_SECONDS) + 20
     if operation.endswith(" --observe-model-catalog"):
-        return remote_reads.OBSERVE_MODEL_CATALOG_SECONDS
-    return remote_reads.OBSERVE_USAGE_SECONDS if operation.endswith(" --observe-usage") else remote_reads.READ_SECONDS
+        return 60
+    return 100 if operation.endswith(" --observe-usage") else 20
 
 
 class _RemoteNotSent(WebInputError):
