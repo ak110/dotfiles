@@ -280,7 +280,7 @@ async def test_status_updates_at_boundary_without_new_utterances(
     monkeypatch.setattr(judgment, "lanes", lambda: frozenset(lanes))
 
     def reading(*, now: float):
-        return {"observed_at": now, "resets_at": now + 60}, usage_forecast.Forecast("sufficient", percent=99)
+        return {"observed_at": now, "resets_at": now + 7 * 86400}, usage_forecast.Forecast("sufficient", percent=99)
 
     monkeypatch.setattr(process_loop_status.claude_quota_guard, "observed", reading)
     resolve = process_loop_status.config.resolve_for_current_account

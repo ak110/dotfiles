@@ -18,12 +18,13 @@ import json
 import pathlib
 from typing import Any
 
-from agent_toolkit._atk.loop import periodic, retention, state_file
+from agent_toolkit._atk.loop import judgment, periodic, retention, state_file
 from agent_toolkit._atk.loop.supervisor_inbox import Inbox
 from agent_toolkit._atk.loop.supervisor_lines import clock, integration_line, item_line, kept_line, periodic_line
 from agent_toolkit._atk.loop.supervisor_records import (
     DELIVERED,
     DELIVERY_DEADLINE_SECONDS,
+    DIRECTIVE_HEADING,
     IN_TURN_RETRY_SECONDS,
     KEPT_HEADING,
     LAUNCH_TIMEOUT_SECONDS,
@@ -263,12 +264,20 @@ class Supervisor(Inbox):
         )
 
     def _write_contract(self) -> pathlib.Path:
-        """契約を、固定の目的・制約と、届けた続けて守る指示から書く。  pyfltr: allow-comment"""
+        """契約を、固定の目的・制約と、届けた続けて守る指示と、記録された判断から書く。  pyfltr: allow-comment"""
         contract = self.directory / "contract.md"
         text = CONTRACT
         if self.state.kept:
             rows = [kept_line(item) for item in self.state.kept]
             text += f"\n{KEPT_HEADING}\n\n解除の知らせが届くまで、交代の後も従うユーザーの指示。\n\n" + "\n".join(rows) + "\n"
+        if decisions := judgment.directives(self.directory):
+            rows = [f"- [{row['id']}] {clock(row['at'])}記録: {row['text']}" for row in decisions]
+            text += (
+                f"\n{DIRECTIVE_HEADING}\n\n前任までのオーケストレーターが残した、レーンへの指示の改訂など交代の後も有効な判断。"
+                "起動時の記録（レーンの固有指示など）と矛盾すればこちらを優先し、当てはまらなくなれば外す。\n\n"
+                + "\n".join(rows)
+                + "\n"
+            )
         with contextlib.suppress(OSError):
             if contract.read_text(encoding="utf-8") == text:
                 return contract

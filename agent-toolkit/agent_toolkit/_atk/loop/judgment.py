@@ -11,6 +11,9 @@ from agent_toolkit._atk import lane_records
 from agent_toolkit._atk.loop import state_file
 from agent_toolkit._common.atomic_file import atomic_write
 
+TEXT_LIMIT = 500
+DIRECTIVE_LIMIT = 20
+
 
 def read_judgment(path: pathlib.Path) -> dict[str, Any] | None:
     try:
@@ -34,6 +37,15 @@ def read_judgment(path: pathlib.Path) -> dict[str, Any] | None:
             not isinstance(item.get("lanes"), list) or any(not isinstance(lane, str) for lane in item["lanes"])
         ):
             return None
+    directives = value.get("directives", [])
+    if not isinstance(directives, list) or any(
+        not isinstance(row, dict)
+        or not isinstance(row.get("id"), str)
+        or not isinstance(row.get("text"), str)
+        or type(row.get("at")) not in (int, float)
+        for row in directives
+    ):
+        return None
     return value
 
 
@@ -58,17 +70,61 @@ def lanes() -> frozenset[str] | None:
     return None if wis is None else frozenset(wis)
 
 
-def update(directory: pathlib.Path, session_id: str | None, field: str, text: str) -> None:
-    state = state_file.current(directory, session_id)
-    if state is None:
+def _current_record(directory: pathlib.Path, session_id: str | None) -> dict[str, Any]:
+    if state_file.current(directory, session_id) is None:
         raise ValueError("判断の記録は現在のオーケストレーターの会話から行う")
-    path = directory / "judgment.json"
-    record = read_judgment(path)
+    record = read_judgment(directory / "judgment.json")
     if record is None:
         raise ValueError("現在の判断記録を読み取れない")
-    if text and len(text) > 500:
-        raise ValueError("判断の本文は500文字以内で指定する")
+    return record
+
+
+def _check_length(text: str) -> None:
+    if len(text) > TEXT_LIMIT:
+        raise ValueError(f"判断の本文は{TEXT_LIMIT}文字以内で指定する")
+
+
+def directives(directory: pathlib.Path) -> list[dict[str, Any]] | None:
+    """後任へ渡す、交代の後も有効なオーケストレーターの判断を記録順に返す。読めなければNone。  pyfltr: allow-comment"""
+    record = read_judgment(directory / "judgment.json")
+    return None if record is None else list(record.get("directives", []))
+
+
+def add_directive(directory: pathlib.Path, session_id: str | None, text: str) -> str:
+    """交代の後も有効な判断を記録し、取り消しに使うIDを返す。  pyfltr: allow-comment
+
+    交代の理由によらず後任が読めるよう、スーパーバイザーが後任の作業契約へ載せる。件数の上限で契約の肥大化を防ぐ。
+    pyfltr: allow-comment
+    """
+    record = _current_record(directory, session_id)
+    _check_length(text)
+    rows = list(record.get("directives", []))
+    if len(rows) >= DIRECTIVE_LIMIT:
+        raise ValueError(f"判断は{DIRECTIVE_LIMIT}件までで、当てはまらない判断を--clear --idで外してから記録する")
+    sequence = int(record.get("directive_seq", 0)) + 1
+    ident = f"dir-{sequence}"
+    rows.append({"id": ident, "text": text, "at": time.time()})
+    record["directives"] = rows
+    record["directive_seq"] = sequence
+    atomic_write(directory / "judgment.json", json.dumps(record, ensure_ascii=False))
+    return ident
+
+
+def release_directive(directory: pathlib.Path, session_id: str | None, ident: str) -> None:
+    record = _current_record(directory, session_id)
+    rows = list(record.get("directives", []))
+    kept = [row for row in rows if row["id"] != ident]
+    if len(kept) == len(rows):
+        raise ValueError(f"記録中の判断に{ident}が無い")
+    record["directives"] = kept
+    atomic_write(directory / "judgment.json", json.dumps(record, ensure_ascii=False))
+
+
+def update(directory: pathlib.Path, session_id: str | None, field: str, text: str) -> None:
+    record = _current_record(directory, session_id)
+    path = directory / "judgment.json"
     if text:
+        _check_length(text)
         entry: dict[str, Any] = {"text": text, "at": time.time()}
         if field == "lane_reason":
             current_lanes = lanes()

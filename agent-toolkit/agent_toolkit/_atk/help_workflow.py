@@ -224,7 +224,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     },
     "atk wi process-loop snapshot": {
         "summary": "process-loopの処理量・滞留・レーン・負荷を1回で集計する",
-        "description": "process-loopの処理量・滞留・レーン・負荷を1回で集計する。\n\n目的: 監査役・/intervene・オーケストレーターが、オーケストレーターの会話を読む前に客観的な成果と停滞の事実を把握する。\n利用場面: 監査・継続監視の開始時、または定期の仕事で処理量と滞留を確かめるとき。\n対象と出力: スーパーバイザーの稼働・最終起こし経過時間・未達積残、直近30分と3時間の採用件数（全件およびマージ用AWIを除く件数）・新規件数・交代回数、キューのready・マージ用・hold・cooldown・未回答UWI件数、稼働中レーンごとの経過時間・直近報告・統合準備回数、検証枠の混雑とCPU負荷を出力する。`--json`で機械可読なJSONを返す。ファイルは変更しない。\n前提: スーパーバイザーと同じ状態ディレクトリとprivate-notesを読む。\n復元・後始末: 読み取り専用のため不要。",
+        "description": "process-loopの処理量・滞留・レーン・負荷を1回で集計する。\n\n目的: 監査役・/intervene・オーケストレーターが、オーケストレーターの会話を読む前に客観的な成果と停滞の事実を把握する。\n利用場面: 監査・継続監視の開始時、または定期の仕事で処理量と滞留を確かめるとき。\n対象と出力: スーパーバイザーの稼働・最終起こし経過時間・未達積残、直近30分と3時間の採用件数（全件およびマージ用AWIを除く件数）・新規件数・交代回数、キューのready・マージ用・hold・cooldown・未回答UWI件数、稼働中レーンと直近3時間に統合したレーンごとの経過時間・直近報告・段階（起動・plan_ready・integration_ready・integrated）の時刻と隣り合う段階の所要・統合準備から統合（未統合なら現在）までの待ち・統合準備・統合許可・統合時検証とその失敗・実行レビューの回数（記録に無い値は「未記録」）、検証枠の混雑とCPU負荷を出力する。`--json`で機械可読なJSONを返す。ファイルは変更しない。\n前提: スーパーバイザーと同じ状態ディレクトリとprivate-notesを読む。\n復元・後始末: 読み取り専用のため不要。",
         "epilog": "実行例:\n\n  atk wi process-loop snapshot\n  atk wi process-loop snapshot --json",
     },
     "atk wi process-loop tell": {
@@ -245,10 +245,12 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
         "epilog": "実行例:\n\n  atk wi process-loop exec -- agents start --arguments-file <起動引数の絶対パス>\n  atk wi process-loop exec -- lane create --repo <リポジトリ> --base-branch develop --lane lane-01 --selection-file <選定YAML>",
     },
     "atk wi process-loop judgment": {
-        "summary": "process-loop画面に載せる判断を記録・取消する",
-        "description": "現在のオーケストレーターが、レーンを増やさない理由または判断が要る打ち手を記録する。\n\n目的: オーケストレーターの判断をprocess-loop画面でユーザーが読めるようにする。\n利用場面: オーケストレーターがレーンを増やさないと決めたときと、ユーザーの判断が要る打ち手を示すとき。\n対象と出力: process-loopの状態ディレクトリの`judgment.json`の指定した欄を、500文字以内の本文で置き換える。`lane-reason`には記録時点のレーン一覧も残す。\n前提: 現在のオーケストレーターの会話から実行する。他の会話からは失敗し、記録を変えない。\n復元・後始末: `--clear`で同じ欄の記録を取り消す。",
+        "summary": "オーケストレーターの判断を記録・取消する",
+        "description": "現在のオーケストレーターが、レーンを増やさない理由、判断が要る打ち手、交代の後も有効な判断を記録する。\n\n目的: オーケストレーターの判断をprocess-loop画面でユーザーが読めるようにし、交代の後も有効な判断を交代の理由によらず後任へ渡す。\n利用場面: オーケストレーターがレーンを増やさないと決めたとき、ユーザーの判断が要る打ち手を示すとき、稼働中のレーンへの指示を改めたか複数のレーンに交代の後も有効な判断を決めたとき（directive）。\n対象と出力: process-loopの状態ディレクトリの`judgment.json`の指定した欄を、500文字以内の本文で置き換える。`lane-reason`には記録時点のレーン一覧も残す。`directive`は置き換えずに1件を足して`dir-<番号>`のIDを示し（20件まで）、スーパーバイザーが後任を起動する時に作業契約`contract.md`の「有効なオーケストレーターの判断」の節へ載せる。\n前提: 現在のオーケストレーターの会話から実行する。他の会話からは失敗し、記録を変えない。\n復元・後始末: `--clear`で同じ欄の記録を取り消す。`directive`は`--clear --id <ID>`で1件を外す。",
         "epilog": "実行例:\n\n  atk wi process-loop judgment lane-reason --text '変更範囲が重なる'\n"
-        "  atk wi process-loop judgment action --clear",
+        "  atk wi process-loop judgment action --clear\n"
+        "  atk wi process-loop judgment directive --text 'lane-13: 起動指示の候補CIの条件を取り消す（根拠: 16:27のユーザーの指摘）'\n"
+        "  atk wi process-loop judgment directive --clear --id dir-3",
     },
     "atk wi process-loop periodic-done": {
         "summary": "オーケストレーターが済ませた定期の仕事を記録する",
@@ -329,8 +331,8 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     },
     "atk lane delete": {
         "summary": "使い終えたレーン資源を割当ごとに判定して回収する",
-        "description": "使い終えたレーン資源を割当ごとに判定して回収する。\n\n目的: 全ての割当の登録を、持ち主の会話に依らず割当のWIの処理状態とGitの事実で判定し、利用中の資源と未統合の成果を失わずに、不要になった作業ツリーとbranchと登録を片付ける。\n利用場面: 統合を終えた割当の回収、会話の最後、保持した対象の再回収。\n対象と出力: 全登録（--laneで1割当）を先に判定し、removedとretainedの理由、実体が無いため登録だけを回収したmissing、資源を共有する別の登録があるため登録だけを外したdetached、最終化や環境準備が未完了のまま回収したunfinalized（phaseと割当のWI）、切り替えた先で残したbranchのkept_branches、result_pathをJSONで返す。--listでは全ての登録を読み、削除しない。--laneを省いて--repoを付けると登録外資源（orphan_candidates、回収ではorphans）も扱う。--laneの割当識別子の登録が複数のリポジトリ・統合先にある時は何も変えずに候補を示し、--repo <統合先worktree>で1件に限定する（同じ統合先に複数ある時は--record <登録の絶対パス>で指す）。未回収がある場合は終了1、入力不正と対象を1件に決められない時は2。\n前提: 登録のrepoからGitを照会し、repoが消えていれば同じGit共通ディレクトリの作業ツリーを使う。割当のWIがprocessing（リース中）なら保持する。割当の全WIの処置を確かめ、branchの成果が統合先から辿れること（最終化で記録した先端、祖先、treeの完全一致）を確かめた登録は、作業ツリーに残る変更・生成物・中断したGit操作を保持の理由にせず強制的に除去する。割当の全WIの処置（選定の統合状態か統合の記録）を確かめられない割当は、Gitの状態（一部の統合、branchの切替、開始HEADのまま）に依らず環境準備を終えていれば保持し、準備未完了なら作業ツリーに未commit・未追跡の変更が無い時だけ回収する。作業ツリーのbranchが登録と異なる場合も、その先端が統合先から辿れれば回収し、切り替えた先のbranchは統合先から辿れupstreamが無く他のworktreeと登録が使っていない時だけ消す。最終化の未完了は、成果が辿れれば保持の理由にしない。同じworktreeかbranchを別の登録が指す時は保持し、--discardではその登録だけを外してworktreeと共有のbranchを残す。--discardは--laneで指定した割当を不要と確定した時の指定で、未統合の成果も捨てる（割当のWIを別の会話がリース中なら保持）。不要と確定した時のbranchの先端を登録へ保存し、同じ先端の時だけbranchを消す。どの場合も稼働中の担当、主・統合先のworktree、upstreamを設定したbranch、ロック、別worktreeの内包は保持する。\n復元・後始末: 回収した登録のロック・報告・統合の記録も残さず、統合の記録と報告は回収結果と同じ期限付き領域へ移す。登録の無いロックと空の置き場所も消す。部分失敗は登録を保持し、同じ操作で残る処理から続ける。\n試行用worktree: --laneを省いた回収では、atk trial-worktreeで登録した試行も同じ機会に再試行し、結果をtrialsに返す。",
-        "epilog": "実行例:\n\n  atk lane delete --lane lane-01\n  atk lane delete --lane lane-01 --repo <統合先worktreeの絶対パス> --discard\n  atk lane delete --list",
+        "description": "使い終えたレーン資源を割当ごとに判定して回収する。\n\n目的: 全ての割当の登録を、持ち主の会話に依らず割当のWIの処理状態とGitの事実で判定し、利用中の資源と未統合の成果を失わずに、不要になった作業ツリーとbranchと登録を片付ける。\n利用場面: 統合を終えた割当の回収、会話の最後、保持した対象の再回収。\n対象と出力: 全登録（--laneで1割当）を先に判定し、removedとretainedの理由、実体が無いため登録だけを回収したmissing、資源を共有する別の登録があるため登録だけを外したdetached、最終化や環境準備が未完了のまま回収したunfinalized（phaseと割当のWI）、切り替えた先で残したbranchのkept_branches、result_pathをJSONで返す。--listでは全ての登録を読み、削除しない。--laneを省いて--repoを付けると登録外資源（orphan_candidates、回収ではorphans）も扱う。--laneの割当識別子の登録が複数のリポジトリ・統合先にある時は何も変えずに候補を示し、--repo <統合先worktree>で1件に限定する（同じ統合先に複数ある時は--record <登録の絶対パス>で指す）。未回収がある場合は終了1、入力不正と対象を1件に決められない時は2。\n前提: 登録のrepoからGitを照会し、repoが消えていれば同じGit共通ディレクトリの作業ツリーを使う。割当のWIがprocessing（リース中）なら保持する。公開後の観測担当を記録したWI（選定原本では`pick-wi-check --handoff-observation`、選定原本の無い最終化済みの割当では本コマンドの--handoff-observation）は割当から外れ、保持の理由にならない。割当の全WIの処置を確かめ、branchの成果が統合先から辿れること（最終化で記録した先端、祖先、treeの完全一致）を確かめた登録は、作業ツリーに残る変更・生成物・中断したGit操作を保持の理由にせず強制的に除去する。割当の全WIの処置（選定の統合状態か統合の記録）を確かめられない割当は、Gitの状態（一部の統合、branchの切替、開始HEADのまま）に依らず環境準備を終えていれば保持し、準備未完了なら作業ツリーに未commit・未追跡の変更が無い時だけ回収する。作業ツリーのbranchが登録と異なる場合も、その先端が統合先から辿れれば回収し、切り替えた先のbranchは統合先から辿れupstreamが無く他のworktreeと登録が使っていない時だけ消す。最終化の未完了は、成果が辿れれば保持の理由にしない。同じworktreeかbranchを別の登録が指す時は保持し、--discardではその登録だけを外してworktreeと共有のbranchを残す。--discardは--laneで指定した割当を不要と確定した時の指定で、未統合の成果も捨てる（割当のWIを別の会話がリース中なら保持）。不要と確定した時のbranchの先端を登録へ保存し、同じ先端の時だけbranchを消す。どの場合も稼働中の担当、主・統合先のworktree、upstreamを設定したbranch、ロック、別worktreeの内包は保持する。\n復元・後始末: 回収した登録のロック・報告・統合の記録も残さず、統合の記録と報告は回収結果と同じ期限付き領域へ移す。登録の無いロックと空の置き場所も消す。部分失敗は登録を保持し、同じ操作で残る処理から続ける。\n試行用worktree: --laneを省いた回収では、atk trial-worktreeで登録した試行も同じ機会に再試行し、結果をtrialsに返す。",
+        "epilog": "実行例:\n\n  atk lane delete --lane lane-01\n  atk lane delete --lane lane-01 --repo <統合先worktreeの絶対パス> --discard\n  atk lane delete --list\n  atk lane delete --lane lane-01 --handoff-observation <延期adoptのWI>",
     },
     "atk lane recover": {
         "summary": "部分統合済みのレーンを中断して番号を空ける",

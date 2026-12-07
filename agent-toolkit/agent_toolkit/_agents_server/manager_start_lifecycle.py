@@ -23,11 +23,11 @@ from agent_toolkit._agents_server import (
 from agent_toolkit._agents_server import model_override as _model_override
 from agent_toolkit._agents_server.codex_protocol import AppServerError
 from agent_toolkit._agents_server.file_operations import run_file_operation
-from agent_toolkit._agents_server.input_validation import validate_cwd
+from agent_toolkit._agents_server.input_validation import validate_cwd, validate_prompt
 from agent_toolkit._agents_server.launch_requests import MODEL_TYPE_NEXT_ACTION
 from agent_toolkit._agents_server.launch_requests_preflight import require_working_directory
 from agent_toolkit._agents_server.responses import excluded_candidate_payload
-from agent_toolkit._agents_server.session_errors import SessionInitializationTimeoutError
+from agent_toolkit._agents_server.session_errors import SessionInitializationTimeoutError, StartInputError
 from agent_toolkit._agents_server.state import LaunchKind, ModelCandidate, SessionResumeState, SessionState
 from agent_toolkit._atk import candidate_exclusions
 from agent_toolkit._atk import config as _atk_config
@@ -308,11 +308,19 @@ class ManagerStartLifecycle(manager_mode_start.ManagerModeStart):  # pylint: dis
         model_override_evidence: str | None = None,
         record_only: bool = False,
         cwd: str | None = None,
+        instruction: str | None = None,
     ) -> dict[str, Any]:
+        if instruction is not None:
+            validate_prompt(instruction)
         await run_file_operation(connection_limit.require_session_scope, session_id, self._state_root())
         current = await self.resolve_handoff_predecessor(session_id)
         predecessor = SessionResumeState.from_session(current) if isinstance(current, SessionState) else current
         assert predecessor.model_type is not None
+        if instruction is not None and predecessor.launch_kind == "shell":
+            raise StartInputError(
+                "コマンド実行の前任の引き継ぎには追加の指示を渡せません。後任の起動本文は前任のコマンドです。",
+                next_action="`prompt`を省いて引き継ぐか、別のコマンドは`mode=shell`の新規起動で実行する",
+            )
         if cwd is None:
             require_working_directory(predecessor.cwd, session_id)
             cwd = predecessor.cwd
@@ -379,6 +387,8 @@ class ManagerStartLifecycle(manager_mode_start.ManagerModeStart):  # pylint: dis
             prompt = await run_file_operation(prepare, predecessor)
             if predecessor.launch_kind != "shell":
                 prompt = await subagent_contract.prepare_handoff(prompt, predecessor.session_id, predecessor.prompt, warnings)
+            if instruction is not None:
+                prompt = launch_requests.append_handoff_instruction(prompt, instruction)
             if isinstance(current, SessionState):
                 # 終了通知がCLIの後始末より先に届いても、後任と前任が同じworktreeへ同時に作用しない。
                 await self._backend(current.engine).release_session(current)

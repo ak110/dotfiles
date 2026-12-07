@@ -90,6 +90,7 @@ from agent_toolkit._testing.agents_server_support_registry import (
     _show_through_tool,
     _writer_backed_manager,
     exited_process_identity,
+    strip_released_resume_info,
 )
 
 __all__ = [
@@ -173,6 +174,7 @@ __all__ = [
     "claude_manager",
     "configure_claude_payg",
     "exited_process_identity",
+    "strip_released_resume_info",
     "install_backend",
 ]
 

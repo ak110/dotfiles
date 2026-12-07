@@ -35,6 +35,32 @@ def threshold_percent(margin: str) -> float:
     return 100 - parse_margin_percent(margin)
 
 
+DECAY_END_FRACTION = 0.9
+WEEK_SECONDS = 7 * 86400.0
+
+
+def effective_threshold(threshold: float, window: Mapping[str, Any] | None, *, now: float | None = None) -> float:
+    """週の経過に合わせて余裕幅（100 − 閾値）を減らした閾値を返す。  pyfltr: allow-comment
+
+    週の始めは設定どおりの余裕を残し、経過割合が`DECAY_END_FRACTION`に達すると0にする直線とする。
+    リセットまでに枠を使い切りつつ、リセットまで遠いうちに速く使っても余裕を残すためである。
+    リセットの時刻を観測できなければ減らさない。
+    """
+    if window is None:
+        return threshold
+    resets_at = _number(window.get("resets_at"))
+    duration = _number(window.get("duration_seconds"))
+    if duration is None or duration <= 0:
+        duration = WEEK_SECONDS
+    if resets_at is None:
+        return threshold
+    current = time.time() if now is None else now
+    elapsed = min(1.0, max(0.0, (current - (resets_at - duration)) / duration))
+    scale = max(0.0, (DECAY_END_FRACTION - elapsed) / DECAY_END_FRACTION)
+    # 表示と判定がわずかな時刻の差で揺れないよう、0.1%単位に丸める。  # pyfltr: allow-comment
+    return round(100.0 - (100.0 - threshold) * scale, 1)
+
+
 def exceeds_threshold(prediction: usage_forecast.Forecast, *, threshold: float) -> bool:
     if prediction.kind in {"exhausted", "reached"}:
         return True
@@ -80,11 +106,14 @@ def stale(window: Mapping[str, Any] | None, *, now: float | None = None) -> bool
 
 def status(*, enabled: bool, threshold: float, now: float | None = None) -> dict[str, Any]:
     window, prediction = observed(now=now)
+    configured = threshold
+    threshold = effective_threshold(configured, window, now=now)
     used_percent = _number(window.get("used_percent")) if window is not None else None
     resets_at = _number(window.get("resets_at")) if window is not None else None
     return {
         "enabled": enabled,
         "threshold": threshold,
+        "configured_threshold": configured,
         "forecast_kind": prediction.kind,
         "forecast": usage_forecast.format_forecast_ja(prediction),
         "projected_percent": prediction.percent,

@@ -15,7 +15,14 @@ from agent_toolkit._common import session_launchers as _session_launchers
 from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.process_identity import ProcessIdentity, recorded_processes
-from agent_toolkit._common.session_registry_state import PublicationState, Resolution, RunningOwnership
+from agent_toolkit._common.session_registry_state import (
+    RELEASED_INFO_KEYS,
+    RELEASED_RESUME_KEYS,
+    PublicationState,
+    Resolution,
+    RunningOwnership,
+    released_source,
+)
 from agent_toolkit._common.startup_features import StartupProfile
 
 _SESSION_ID_PATTERN = re.compile(r"^[0-9A-Za-z_-]+$")
@@ -272,7 +279,7 @@ def _recorded_turn(payload: dict[str, Any]) -> int | None:
     value = payload.get("turn_seq")
     if isinstance(value, int) and not isinstance(value, bool):
         return value
-    for key in ("handoff_info", "codex_resume_info", "claude_resume_info"):
+    for key in RELEASED_INFO_KEYS:
         nested = payload.get(key)
         if isinstance(nested, dict):
             value = nested.get("turn_seq")
@@ -389,7 +396,7 @@ def publish(
         if previous_turn is not None and (previous_turn > turn_seq or prior.get("version") == 3 and previous_turn == turn_seq):
             return
         if launch_info is not None:
-            source = prior.get("handoff_info", prior.get("codex_resume_info", prior.get("claude_resume_info", prior)))
+            source = released_source(prior)
             if isinstance(source, dict):
                 merged = _preserve_launch_info(launch_info, LaunchInfo.from_record(source))
                 payload.update((name, value) for name, value in merged.as_kwargs().items() if value is not None)
@@ -560,11 +567,14 @@ def resolve_payload(session_id: str, payload: Any) -> SessionResolution:
         reason = payload.get("released_reason")
         if reason not in _RELEASE_REASONS:
             return SessionResolution(Resolution.UNREADABLE)
-        resume = payload.get("codex_resume_info")
-        info = _resume_info(resume) if isinstance(resume, dict) and resume.get("engine") == "codex" else None
-        if info is None:
-            resume = payload.get("claude_resume_info")
-            info = _resume_info(resume) if isinstance(resume, dict) and resume.get("engine") == "claude" else None
+        info = None
+        resume: Any = None
+        for engine, key in (*RELEASED_RESUME_KEYS.items(), (None, "resume_info")):
+            resume = payload.get(key)
+            if isinstance(resume, dict) and engine in (None, resume.get("engine")):
+                info = _resume_info(resume)
+                if info is not None:
+                    break
         handoff = payload.get("handoff_info")
         nested = handoff if isinstance(handoff, dict) else resume if isinstance(resume, dict) else {}
         return _with_resume_claim(
@@ -699,21 +709,10 @@ def release(
         resolution = resolve(session_id, state_root=state_root)
         info = resolution.resume_info or resolution.handoff_info
         if info is not None and info.launch_info.prompt:
-            payload["handoff_info"] = prior_payload.get(
-                "handoff_info", prior_payload.get("codex_resume_info", prior_payload.get("claude_resume_info", prior_payload))
-            )
-        if (
-            info is not None
-            and info.engine == "codex"
-            and (
-                info.codex_state_provider
-                or info.codex_model_provider
-                and info.codex_model_provider != info.codex_subscription_provider
-            )
-        ):
-            payload["codex_resume_info"] = prior_payload.get("codex_resume_info", prior_payload)
-        if info is not None and info.engine == "claude" and (info.claude_api_env_file or info.claude_connection):
-            payload["claude_resume_info"] = prior_payload.get("claude_resume_info", prior_payload)
+            payload["handoff_info"] = released_source(prior_payload)
+        if resolution.resume_info is not None:
+            key = RELEASED_RESUME_KEYS.get(resolution.resume_info.engine, "resume_info")
+            payload[key] = prior_payload.get(key, prior_payload)
         instance = _recorded_server_instance(prior_payload)
         if instance is not None:
             payload["server_instance"] = instance

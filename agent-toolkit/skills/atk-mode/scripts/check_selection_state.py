@@ -58,14 +58,20 @@ def _handoff_observations(selection: dict[str, object], names: set[str]) -> set[
     items = typing.cast(list[dict[str, object]], selection.get(_selection.DECISIONS_KEY, selection.get("decisions")))
     found = {str(item.get(_selection.WI_KEY, item.get("awi"))): item for item in items}
     if names - found.keys():
-        raise InputError(f"観測を引き継ぐWIが選定に無い: {sorted(names - found.keys())}", next_action=_FIX_CONTENT)
+        raise InputError(
+            f"観測を引き継ぐWIが選定に無い: {sorted(names - found.keys())}",
+            next_action=(
+                "WIのファイル名を確かめる。選定原本を持たない割当のWIは"
+                "`atk lane delete --lane <割当識別子> --handoff-observation <WI>`で割当から外して回収する"
+            ),
+        )
     lanes: set[str] = set()
-    integrated = _selection.integrated_lanes(selection)
     for name in sorted(names):
         item = found[name]
         lane = item.get(_selection.LANE_KEY, item.get("lane"))
-        if not isinstance(lane, str) or not lane_records.LANE.fullmatch(lane) or _selection.wi_is_integrated(item, integrated):
-            raise InputError(f"{name}: レーン所属の未統合WIを指定する", next_action=_FIX_CONTENT)
+        # 統合で採否を延期したWIも、統合・最終化の後に引き取ってレーンの回収を妨げないようにする。  pyfltr: allow-comment
+        if not isinstance(lane, str) or not lane_records.LANE.fullmatch(lane):
+            raise InputError(f"{name}: レーン所属のWIを指定する", next_action=_FIX_CONTENT)
         item[_selection.OBSERVATION_OWNER_KEY] = _selection.OBSERVATION_OWNER_MAIN
         lanes.add(lane)
     return lanes

@@ -444,14 +444,15 @@ def test_corrected_checkout_can_publish_shared_service(
 @pytest.mark.windows
 @pytest.mark.timeout(240)
 @pytest.mark.cpu_limit(4.0, reason="実配布物の依存確認、MCP初期化と通常側の管理サービスの公開を通す。")
-@pytest.mark.parametrize("explicit", [False, True])
+@pytest.mark.parametrize("scope_kind", ["distribution", "normal", "explicit"])
 def test_update_from_isolated_delegate_prepares_normal_service(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, service_environment: dict[str, str], explicit: bool
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, service_environment: dict[str, str], scope_kind: str
 ) -> None:
     """未公開の配布物から起動した担当の環境で更新しても、通常側を準備し、担当自身の経路は変えない。  pyfltr: allow-comment
 
     2026-12-06、常駐スケジューラーの反映担当が`update-dotfiles`を実行し、担当が引き継いだ`distribution:`の隔離で
-    ウォームアップが4対象とも失敗した。ユーザーが明示した隔離からは、引き続き通常側へ公開しない。
+    ウォームアップが4対象とも失敗した。2026-12-08、process-loopのオーケストレーターが持つ通常の管理領域の値`normal`でも
+    同じく失敗した。ユーザーが明示した隔離からは、引き続き通常側へ公開しない。
     """
     repo_id = "github.com/ak110/dotfiles"
     plugin = tmp_path / "dotfiles" / "agent-toolkit"
@@ -472,12 +473,17 @@ def test_update_from_isolated_delegate_prepares_normal_service(
     registry = GenerationRegistry(service_distribution.normal_namespace(CallerContext(service_environment, tmp_path)))
     # 担当は、転送側が呼出元の配布物から付けた経路を環境に持つ。  # pyfltr: allow-comment
     delegate = service_transport.plugin_caller(CallerContext(service_environment, tmp_path), plugin).environment
-    scope = "run-skill-observation" if explicit else delegate[service_distribution.SCOPE_ENV]
-    assert scope.startswith(service_distribution.DISTRIBUTION_SCOPE_PREFIX) != explicit
+    explicit = scope_kind == "explicit"
+    scope = {
+        "distribution": delegate[service_distribution.SCOPE_ENV],
+        "normal": service_distribution.NORMAL_SCOPE,
+        "explicit": "run-skill-observation",
+    }[scope_kind]
+    assert scope.startswith(service_distribution.DISTRIBUTION_SCOPE_PREFIX) == (scope_kind == "distribution")
     monkeypatch.setenv(service_distribution.SCOPE_ENV, scope)
     monkeypatch.setenv("AGENT_TOOLKIT_CALLER_PLUGIN_ROOT", str(plugin))
     delegate_namespace = service_transport.namespace(CallerContext(os.environ, tmp_path))
-    assert delegate_namespace != registry.directory
+    assert (delegate_namespace == registry.directory) == (scope_kind == "normal")
     try:
         results, _ = post_apply.run([("agents_server", _warmup.run)])
         assert service_transport.namespace(CallerContext(os.environ, tmp_path)) == delegate_namespace

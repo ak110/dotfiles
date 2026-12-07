@@ -362,7 +362,11 @@ def test_usage_output_includes_claude_quota_guard(
     lines = capsys.readouterr().out.splitlines()
     assert not any(line.startswith("Claude 5時間枠のペース保護") for line in lines)
     guard_line = next(line for line in lines if line.startswith("Claude 週次のペース保護"))
-    assert "有効" in guard_line and "閾値=90%" in guard_line and "現在停止中" not in guard_line
+    assert (
+        "有効" in guard_line
+        and "閾値=95.6%（週の経過で余裕幅を減らす前は90%）" in guard_line
+        and "現在停止中" not in guard_line
+    )
     _assert_stops_only_subscription(guard_line)
     _assert_stops_only_subscription(next(line for line in lines if line.startswith("Codex 週次の取り置き")))
 
@@ -370,13 +374,14 @@ def test_usage_output_includes_claude_quota_guard(
     payload = json.loads(capsys.readouterr().out)
     assert "claude_five_hour_quota_guard" not in payload
     assert payload["claude_weekly_quota_guard"]["enabled"] is True
-    assert payload["claude_weekly_quota_guard"]["threshold"] == 90
+    assert payload["claude_weekly_quota_guard"]["threshold"] == 95.6
+    assert payload["claude_weekly_quota_guard"]["configured_threshold"] == 90
     assert payload["claude_weekly_quota_guard"]["blocked"] is False
 
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_WORKER_QUOTA_MARGIN_PERCENT", "20")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_WORKER_QUOTA_MARGIN_PERCENT", "50")
     assert _main(tmp_path, "config", "usage") == 0
     guard_line = next(line for line in capsys.readouterr().out.splitlines() if line.startswith("Claude 週次のペース保護"))
-    assert "閾値=80%" in guard_line and "現在停止中" in guard_line
+    assert "閾値=77.8%（週の経過で余裕幅を減らす前は50%）" in guard_line and "現在停止中" in guard_line
 
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_WORKER_QUOTA_GUARD", "false")
     assert _main(tmp_path, "config", "usage") == 0
@@ -394,7 +399,7 @@ def test_usage_output_follows_codex_reserve_settings(
             "rateLimits": {
                 "limitId": "codex",
                 "planType": "pro",
-                "secondary": {"usedPercent": 85.0, "windowDurationMins": 10080, "resetsAt": int(now) + 86400},
+                "secondary": {"usedPercent": 85.0, "windowDurationMins": 10080, "resetsAt": int(now) + 7 * 86400 + 3600},
             }
         },
         account="codex-a",

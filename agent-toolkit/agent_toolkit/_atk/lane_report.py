@@ -124,6 +124,13 @@ def reports_directory(record_path: pathlib.Path) -> pathlib.Path:
     return record_path.parent / REPORTS
 
 
+def parse_report_name(path: pathlib.Path) -> tuple[str, int, str] | None:
+    parts = path.stem.rsplit("-", 2)
+    if path.suffix != ".json" or len(parts) != 3 or not parts[1].isdigit():
+        return None
+    return parts[0], int(parts[1]), parts[2]
+
+
 def integration_groups(
     *directories: pathlib.Path, include: Callable[[dict[str, Any]], bool] | None = None
 ) -> list[tuple[str, str, list[str]]]:
@@ -141,10 +148,9 @@ def integration_groups(
     for directory in directories:
         latest: dict[str, tuple[int, str]] = {}
         for path in (directory / REPORTS).glob("*.json"):
-            parts = path.stem.rsplit("-", 2)
-            if len(parts) != 3 or not parts[1].isdigit():
+            if (parsed := parse_report_name(path)) is None:
                 continue
-            lane, stamp, phase = parts[0], int(parts[1]), parts[2]
+            lane, stamp, phase = parsed
             if lane not in latest or stamp > latest[lane][0]:
                 latest[lane] = (stamp, phase)
         for path in directory.glob("*.json"):

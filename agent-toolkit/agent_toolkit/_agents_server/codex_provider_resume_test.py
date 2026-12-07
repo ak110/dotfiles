@@ -85,6 +85,30 @@ async def test_cancel_before_api_resume_keeps_provider(monkeypatch, tmp_path):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("reason", ["stopped", "retention_expired"])
+async def test_subscription_registry_restores_after_release(monkeypatch, tmp_path, reason):
+    session_registry.publish(
+        "subscription-thread",
+        state=session_registry.PublicationState.RESULT_COMPLETED,
+        engine="codex",
+        cwd=str(tmp_path),
+        codex_model_provider="openai",
+        codex_subscription_provider="openai",
+    )
+    session_registry.release("subscription-thread", reason=reason)
+    async with manager.AgentsServerManager() as root:
+        client = ProviderClient()
+        async with backend_with_client(monkeypatch, client, root) as backend:
+            install_backend(root, "codex", backend)
+            try:
+                response = await root.send_message("subscription-thread", "サブスクリプションの続き")
+                assert response["delivery"] == "reply_started"
+                assert any(method == "thread/resume" for method, _ in client.requests)
+            finally:
+                await root.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reason", ["stopped", "retention_expired"])
 async def test_api_primary_registry_restores_after_release(monkeypatch, tmp_path, reason):
     session_registry.publish(
         "provider-thread",
