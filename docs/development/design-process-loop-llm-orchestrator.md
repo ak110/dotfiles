@@ -91,6 +91,17 @@ atk wi process-loop run（スーパーバイザー、前景の常駐プロセス
 3. 交代。
    オーケストレーターが交代を求めた時（下の「交代」）、配布物のバージョンが変わった時（変化の塊を待ってまとめる。条件は下の「交代」）、コンテキスト使用量が安全側の上限を超えた時に、オーケストレーターのturnの区切りで後任を新しく起動し、前任の会話を止める。
 4. 配布物の更新時の自分の起動し直し（`os.execv`）。
+   スーパーバイザーは公開中の配布物で動く。
+   公開中の配布物は、ローカル導入用marketplace（`.local-plugin-marketplace/.claude-plugin/marketplace.json`）のagent-toolkitの`source`が指す`releases/<ID>/agent-toolkit`である。
+   この2つはupdate-dotfilesが作る。
+   作業ツリー（`~/dotfiles/agent-toolkit`、systemdのunitの`ExecStart`と端末の`atk`はここに解決される）から起動したら、ロックを取る前に公開中の配布物へ起動し直す。
+   その後は120秒ごとに`source`を読み、実行中のrootと別の配布物を指したらその配布物で起動し直す。
+   作業ツリーの変化では起動し直さない。
+   作業ツリーにはprocess-loopのレーンの統合がpush・CIの前に入るので、作業ツリーで動くと、統合のたびにスーパーバイザーと後任のオーケストレーター・担当が未検証のコードへ切り替わる（2026年12月7日の第21〜23世代、07:12〜07:20はCIが失敗した版）。
+   公開中の配布物へそろえると、未検証のコードへ切り替わる機会はupdate-dotfilesの実行時だけになる。
+   スーパーバイザーが`ensure_service`で起動するagents_serverの導入元も、スーパーバイザーのrootなので同じ配布物になる。
+   ローカル導入用marketplaceが無いか`source`を読めない時と、`atk wi process-loop run --launched-code`で起動した時は、起動したコードのまま動き、そのコードの世代（`generation`）が変わったら同じrootで起動し直す。
+   置き換えた配布物は、起動引数で旧版を指すプロセスが残る間はupdate-dotfilesが回収しない（`pytools/_internal/codex_plugin_manifests.py`）。
    POSIXでは起動し直し先をuvを経由しない起動器（Python本体で直接起動する`scripts/launch.py`）にし、同じPIDのまま新しい世代の依存環境のPythonへ置き換わる。
    通常のランチャー（`scripts/atk`）は`uv run`を親として残すため、これを使うと起動し直しのたびにuvが入れ子で増える。
    systemdのサービスでもMain PID（最初の起動のuv）とその子のスーパーバイザーのPIDは変わらない。
@@ -151,6 +162,8 @@ agents_serverの負荷が担当数・イベント数に見合わない区間が�
 - オーケストレーターは作業の区切り（担当への指示を出し終えた、待ちに入るなど）で、引き継ぎを書いて`atk wi process-loop handoff --file <引き継ぎ>`で交代を求め、turnを終える。
   スーパーバイザーはそのturnの終了で後任を起動する。
 - スーパーバイザーがオーケストレーターの求めなしに交代させるのは、配布物の更新と、安全側の上限（`ROTATION_CEILING_TOKENS`、ホストの安全網500kの9割の450k、またはエンジンの`context_window`の9割の小さい方）を超えた時だけで、どちらもturnの区切りで行う。
+- 配布物の更新による交代で比べる値は、スーパーバイザーが動く配布物の世代である。
+  スーパーバイザーは公開中の配布物で動き（上の「構成」の4）、後任とagents_serverも同じ配布物を読み込むので、交代は後任が読み込む配布物が変わる時（update-dotfilesの後）だけ起き、作業ツリーへのレーンの統合では起きない。
 - 配布物の更新による交代は、変化の塊を1回にまとめる。
   スーパーバイザーは点検のたびに（オーケストレーターのturnの実行中も）採用済みの値との不一致、最初に不一致を見た時刻、最後に値が変わった時刻を状態へ記録する。
   最後の変化から10分たつか、最初の不一致から30分たった後のturnの区切りで交代を始め、turnは中断しない。
@@ -371,13 +384,14 @@ process-loop（スーパーバイザー・オーケストレーターのスキ�
 
 準備と起動は次のとおりにする。
 
-- 作業ツリーの`agent-toolkit/scripts/atk`で起動する（agents_serverと担当も作業ツリーの配布物で動く）。
+- 作業ツリーの`agent-toolkit/scripts/atk`で`atk wi process-loop run --launched-code`として起動する（agents_serverと担当も作業ツリーの配布物で動く）。
+  `--launched-code`が無いと、スーパーバイザーは作業ツリーの隣の`.local-plugin-marketplace`の公開中の配布物へ移る。
 - `XDG_STATE_HOME`・`XDG_CONFIG_HOME`・`AGENT_TOOLKIT_PRIVATE_NOTES`を一時領域へ向ける。
   `HOME`と各エンジンの設定ディレクトリは認証のため隔離しない。
 - 対象は一時領域のGitリポジトリと、そのpush先のbareリポジトリとし、`atk config repos add`で登録する。
   実案件のリポジトリ、公開、常時の駆動（systemdのunitなど）を使わない。
 - キューへ互いに独立した小さなAWIを2件置き、起動直後に`atk wi process-loop tell`でレーンを同時に1本までと伝える。
-- `atk wi process-loop run`を前景で起動し、2件目の選定を観測するか60分たったら`atk wi process-loop stop`で止める。
+- `atk wi process-loop run --launched-code`を前景で起動し、2件目の選定を観測するか60分たったら`atk wi process-loop stop`で止める。
 
 合格は、次の全てを1回の実行の記録で対応付けられることとする。
 

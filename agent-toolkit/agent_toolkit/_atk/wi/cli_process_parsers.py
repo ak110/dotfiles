@@ -28,7 +28,7 @@ def _add_mq_process_loop_parser(sub: Any) -> None:
     loop = _atk_help.add_command(sub, "process-loop", **_atk_help.HELP["atk wi process-loop"])
     loop.set_defaults(_target_repo_multiple=False, _target_repo_allow_all=False, _target_repo_resolved_by_consumer=True)
     loop_sub = _atk_help.add_subcommands(loop, dest="process_loop_subcommand", required=True)
-    _atk_help.add_command(loop_sub, "run", **_atk_help.HELP["atk wi process-loop run"])
+    _loop_cli.build_run_parser(_atk_help.add_command(loop_sub, "run", **_atk_help.HELP["atk wi process-loop run"]))
     _atk_help.add_command(loop_sub, "status", **_atk_help.HELP["atk wi process-loop status"])
     _loop_cli.build_tell_parser(_atk_help.add_command(loop_sub, "tell", **_atk_help.HELP["atk wi process-loop tell"]))
     _loop_cli.build_handoff_parser(_atk_help.add_command(loop_sub, "handoff", **_atk_help.HELP["atk wi process-loop handoff"]))

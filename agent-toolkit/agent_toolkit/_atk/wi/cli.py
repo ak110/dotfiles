@@ -288,7 +288,7 @@ def dispatch(
     if sub == "process-loop":
         # これらの操作はprivate-notesを必要としないため、環境の用意より前で処理する。
         process_loop_dispatch = {
-            "run": _loop_cli.cmd_run,
+            "run": lambda: _loop_cli.cmd_run(args),
             "status": _process_loop_status,
             "tell": lambda: _loop_cli.cmd_tell(args),
             "judgment": lambda: _loop_cli.cmd_judgment(args),

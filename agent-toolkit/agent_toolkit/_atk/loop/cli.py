@@ -20,8 +20,16 @@ from agent_toolkit._common.atomic_file import atomic_write
 USAGE_ERROR = 2
 
 
-def cmd_run() -> int:
-    return runner.run()
+def build_run_parser(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--launched-code",
+        action="store_true",
+        help="公開中の配布物へ移らず、起動したコードのまま動く（作業ツリーのコードでの試走用）",
+    )
+
+
+def cmd_run(args: argparse.Namespace) -> int:
+    return runner.run(launched_code=args.launched_code)
 
 
 def _state(directory: pathlib.Path) -> dict:
