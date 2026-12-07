@@ -653,8 +653,8 @@ async def test_launch_plugin_root_outlives_server_generation_until_expiry(
         assert str(launch_root) in session.prompt.splitlines()[0]
 
         plugin_root.release_stable_plugin_root(launch_root)
-        expiry = datetime.datetime.now(datetime.UTC) + datetime.timedelta(days=managed_temp.MAX_AGE_DAYS)
-        assert not managed_temp.sweep_managed_temp(now=expiry - datetime.timedelta(days=1)).deleted
+        expiry = datetime.datetime.now(datetime.UTC) + datetime.timedelta(seconds=managed_temp.PLUGIN_ROOT_MAX_AGE_SECONDS)
+        assert not managed_temp.sweep_managed_temp(now=expiry - datetime.timedelta(hours=1)).deleted
         _complete(session, message="完了")
         response = await mcp_tools.send_message(session.session_id, instruction="統合許可", supplement="承認HEAD: " + "a" * 40)
         assert response["delivery"] in ("reply_started", "steered")

@@ -19,6 +19,7 @@ lazy from agent_toolkit._atk.managed_temp.errors import (
 )
 lazy from agent_toolkit._atk.managed_temp.paths import (
     MAX_AGE_DAYS,
+    PLUGIN_ROOT_MAX_AGE_SECONDS,
     contained_target,
     temp_root_path,
 )
@@ -41,6 +42,7 @@ lazy from agent_toolkit._atk.managed_temp.sweep import (
 __all__ = [
     "MAX_AGE_DAYS",
     "OWNER_FILE",
+    "PLUGIN_ROOT_MAX_AGE_SECONDS",
     "PLUGIN_ROOT_PREFIX",
     "SESSION_TEMP_PREFIX",
     "ManagedTempError",
