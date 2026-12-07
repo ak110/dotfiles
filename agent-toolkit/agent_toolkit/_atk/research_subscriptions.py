@@ -7,7 +7,7 @@ from collections.abc import Iterable
 
 from agent_toolkit._atk import git_sync
 from agent_toolkit._atk.wi import sync
-from agent_toolkit._common import runtime_environment
+from agent_toolkit._common import storage_locations
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._git import command as git
@@ -44,7 +44,7 @@ def parse(data: object) -> Subscriptions:
 
 
 def root() -> pathlib.Path:
-    return sync.ensure_environment(runtime_environment.home()).resolve()
+    return sync.ensure_environment(storage_locations.home()).resolve()
 
 
 def read(private_notes: pathlib.Path) -> Subscriptions:

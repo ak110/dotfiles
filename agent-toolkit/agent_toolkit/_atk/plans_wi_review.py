@@ -4,7 +4,7 @@ import re
 
 from agent_toolkit._atk import git_sync, plans_bundle, plans_storage
 from agent_toolkit._atk.wi.web_input import WebInputError
-from agent_toolkit._common.private_notes import default_private_notes
+from agent_toolkit._common import private_notes
 from agent_toolkit._plan import locations
 
 _NAME = re.compile(r"wi-([0-9a-f]{7,64})-([0-9]{8}-[0-9]{6}-[0-9]{3})\.exec-review\.tsv")
@@ -36,7 +36,7 @@ def archive_lane_review(initial_head: str, wis: list[str]) -> None:
         raise ValueError(f"レビュー表は通常ファイルにしてください: {table}")
     year, month, _day = plans_storage.birth_date(table).split("/")
     relative = pathlib.Path(year, month, table.name)
-    notes = default_private_notes()
+    notes = private_notes.default_private_notes()
     with git_sync.repo_lock(notes):
         if git_sync.has_remote(notes):
             git_sync.push_pending_commits(notes)

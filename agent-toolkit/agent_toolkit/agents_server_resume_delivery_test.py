@@ -21,7 +21,7 @@ from agent_toolkit._agents_server import (
     wait_journal,
     wait_output,
 )
-from agent_toolkit._common import session_registry, state_paths
+from agent_toolkit._common import session_registry
 from agent_toolkit._testing.agents_server_resume_support import (
     _RESUME_WAIT_TIMEOUT,
     AssistantMessage,
@@ -51,7 +51,6 @@ def test_wait_resume_after_notice_output(
     body = "同じ待機の通知本文"
     monkeypatch.setattr(agents_wait, "get_cli_wait_timeout", lambda _bucket: 0)
     monkeypatch.setattr(wait_output, "is_agent_environment", lambda: False)
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     session_registry.publish(
         "child", state=session_registry.PublicationState.PENDING_RUNNING, launcher_session_id="root", state_root=tmp_path
     )

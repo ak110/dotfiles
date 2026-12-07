@@ -2,7 +2,7 @@
 
 from collections.abc import Iterable, Mapping, MutableMapping
 
-from agent_toolkit._common import connection_limit, host_homes, plugin_environment, private_notes
+from agent_toolkit._common import connection_limit, host_homes, plugin_environment, private_notes, storage_locations
 
 SESSION_START_INPUT_ENV = "AGENT_TOOLKIT_SESSION_START_INPUT"
 """最上位の自動起動がSessionStartへ渡す実行データ。新しい会話には継承しない。"""
@@ -36,6 +36,7 @@ NAMESPACE_ENVIRONMENT_VARIABLES = (
     "MISE_DATA_DIR",
     "MISE_CONFIG_DIR",
     private_notes.PRIVATE_NOTES_ENV,
+    storage_locations.STORAGE_ROOT_ENV,
     host_homes.CLAUDE_CONFIG_DIR_ENV,
     host_homes.CODEX_HOME_ENV,
     "CLAUDE_PLUGIN_DATA",

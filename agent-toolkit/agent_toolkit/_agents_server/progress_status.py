@@ -408,11 +408,16 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
 
 
 def run(args: argparse.Namespace, *, home: pathlib.Path, now: float) -> int:
-    from agent_toolkit._common.private_notes import default_private_notes  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._common import private_notes  # pylint: disable=import-outside-toplevel
 
     target = resolve_repo_id(args.target_repo) if args.target_repo else None
     report = collect(
-        default_private_notes(home), target, pull=args.pull, home=home, now=now, selection_files=tuple(args.selection_file)
+        private_notes.default_private_notes(home),
+        target,
+        pull=args.pull,
+        home=home,
+        now=now,
+        selection_files=tuple(args.selection_file),
     )
     print(
         json.dumps(dataclasses.asdict(report), ensure_ascii=False, separators=(",", ":"))

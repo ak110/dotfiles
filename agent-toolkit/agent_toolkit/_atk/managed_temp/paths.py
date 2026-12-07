@@ -4,13 +4,12 @@ import os
 import pathlib
 import re
 import stat
-import sys
-
-lazy import platformdirs
 
 from agent_toolkit._atk.managed_temp.errors import ManagedTempError
+from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._common import private_directory
 from agent_toolkit._common import state_paths as _state_paths
+from agent_toolkit._common import storage_locations as _storage_locations
 
 MAX_AGE_DAYS = 7
 """一時root直下の対象を自動削除するまでの日数。配下を含む最終更新からの経過で判定する。"""
@@ -36,12 +35,12 @@ def require_valid_prefix(prefix: str) -> None:
 
 
 def _temp_root_path() -> pathlib.Path:
-    if sys.platform == "win32":
-        base = os.environ.get("LOCALAPPDATA")
-        if not base:
-            raise ManagedTempError("LOCALAPPDATAが設定されていない")
-        return pathlib.Path(base) / "agent-toolkit" / "managed-temp"
-    return pathlib.Path(platformdirs.user_cache_dir("agent-toolkit", appauthor=False)) / "managed-temp"
+    try:
+        return _storage_locations.managed_temp_dir()
+    except _storage_locations.UserStorageRefused:
+        raise
+    except _next_action.ActionableError as error:
+        raise ManagedTempError(error.reason) from error
 
 
 def _state_root_path() -> pathlib.Path:

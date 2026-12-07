@@ -39,7 +39,7 @@ from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server.claude_channels import ChildCompletionDelivery, _CommandChannel, _DeliveryResult
 from agent_toolkit._agents_server.claude_plugins import ClaudePluginReloader
 from agent_toolkit._atk import config as _atk_config
-from agent_toolkit._common import session_registry, state_paths
+from agent_toolkit._common import session_registry
 from agent_toolkit._common.delegated_session import FINAL_RESPONSE_NOTICE
 from agent_toolkit._testing.agents_server_support import (
     FakeBackend,
@@ -99,7 +99,6 @@ async def test_auto_resume_delivery_failure_terminates_as_failed(
 async def _delegate_with_child_writer(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> AsyncGenerator[tuple[server_manager.AgentsServerManager, FakeBackend, state.SessionState, status_file.StatusFileWriter]]:
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     monkeypatch.setattr(
         _atk_config, "parse_unresolved_model_candidates", lambda _model_type, **_kwargs: [("claude", "model", "high")]
     )
@@ -864,7 +863,6 @@ async def test_child_collected_by_background_agents_wait_is_not_unobserved(
     expected_unobserved: list[str] | None,
 ) -> None:
     """登録簿と終了時の結果ファイルが消えた後も、背景待機の出力ファイルに終了行がある孫sessionは未観測にしない。"""
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     async with server_manager.AgentsServerManager(status_writer=None) as manager:
         parent = state.SessionState("parent-session", str(tmp_path), engine="claude")
         parent.live_child_session_ids.add("child-session")
@@ -896,7 +894,6 @@ async def test_child_set_updated_during_resolution_does_not_abort_wait(
     照会の`await`の間に委譲先の出力の追跡が同じ集合へ孫sessionを加えると、集合を直接回す実装は
     `RuntimeError: Set changed size during iteration`で終わり、待機中の全担当を巻き込む。
     """
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     async with server_manager.AgentsServerManager(status_writer=None) as manager:
         parent = state.SessionState("parent-session", str(tmp_path), engine="claude")
         parent.live_child_session_ids.add("child-a")

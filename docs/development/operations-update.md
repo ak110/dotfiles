@@ -68,7 +68,8 @@ pullの失敗と時間切れでは、プラグイン名と出力を更新ログ�
 
 ## 導入モードと不要ツール・キャッシュの整理
 
-`agent_toolkit._common.dotfiles_mode`が初回導入前から使える標準ライブラリだけの設定取得機能を提供する。
+`agent_toolkit._common.dotfiles_mode`が、初回導入前の素のPythonからも使える設定取得機能を提供する。
+保存先は`storage_locations`で解決し、platformdirsを読めない時は同モジュールが同じ規則を標準ライブラリだけで適用する。
 `install.sh --mode`・`install.ps1 -Mode`・`update-dotfiles --mode`・`dotfiles-post-apply --mode`は指定値を保存し、`AGENT_TOOLKIT_CONFIG_DOTFILES_MODE`で後続のテンプレートと後処理へ渡す。
 引数を省略した実行は環境変数、保存値、既定値の順に解決する。
 `atk config get dotfiles_mode`と`atk config set dotfiles_mode <mode>`は共有依存環境の準備前にも使える。

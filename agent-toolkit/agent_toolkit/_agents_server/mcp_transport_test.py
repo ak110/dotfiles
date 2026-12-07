@@ -38,7 +38,7 @@ from agent_toolkit._testing import late_descendant, service_lifetime
 from agent_toolkit._testing.agents_server_tool_contract import EXPECTED_TOOL_NAMES
 from agent_toolkit._testing.plugin_environment_support import prepare_plugin_environment
 
-pytestmark = pytest.mark.usefixtures("agents_server_isolation")
+pytestmark = [pytest.mark.usefixtures("agents_server_isolation"), pytest.mark.real_host]
 
 
 def _publish_test_distribution(environment: dict[str, str], cwd: pathlib.Path, root: pathlib.Path) -> pathlib.Path:

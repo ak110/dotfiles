@@ -8,7 +8,6 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._agents_server import agents_wait, shared_layout, shared_roots, wait_targets
-from agent_toolkit._common import state_paths
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX
 from agent_toolkit._testing.agents_wait_support import _CODEX_ROOT, _codex_top_level_state
 from agent_toolkit._testing.agents_wait_support import _short_wait as _short_wait
@@ -221,7 +220,6 @@ def test_agents_wait_resolves_changed_conversation_session(
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "current-session")
     monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
     monkeypatch.delenv("CODEX_THREAD_ID", raising=False)
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     results = shared_layout.results_directory("root-session", tmp_path)
     results.mkdir(parents=True)
     payload = {"session_id": "session-1", "status": "completed"}

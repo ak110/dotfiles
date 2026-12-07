@@ -9,7 +9,7 @@ from collections.abc import Mapping
 
 from agent_toolkit._agents_server.launch_requests_inputs import _PLUGIN_ROOT_VARIABLE, input_file_list, named_input_lines
 from agent_toolkit._agents_server.launch_requests_materials import prepare_reader_materials
-from agent_toolkit._common import runtime_environment, task_documents
+from agent_toolkit._common import storage_locations, task_documents
 from agent_toolkit._common.next_action import ActionableError
 lazy from agent_toolkit._git import command as git_command
 lazy from agent_toolkit._review import table_inputs
@@ -186,7 +186,7 @@ def _check_review_responses(launch_prompt: str, document: pathlib.Path, round_in
             return
     elif inputs.get("CI記録"):
         oid = _review_series_oid(inputs.get("修正系列の開始時のHEAD", ""), cwd)
-        table = table_inputs.find_ci_review_table(oid, home=runtime_environment.home())
+        table = table_inputs.find_ci_review_table(oid, home=storage_locations.home())
         if table is None:
             return
     else:

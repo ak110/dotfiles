@@ -11,7 +11,7 @@ from __future__ import annotations
 import difflib
 import pathlib
 
-from agent_toolkit._common import host_homes, runtime_environment, skill_modes
+from agent_toolkit._common import host_homes, skill_modes, storage_locations
 from agent_toolkit._common.plugin_roots import PluginRootError, sibling_plugin_root
 
 _TOOLKIT_ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -55,7 +55,7 @@ def _plugin_roots() -> dict[str, pathlib.Path]:
 
 
 def _local_directories(repo_root: pathlib.Path) -> tuple[pathlib.Path, ...]:
-    home = runtime_environment.home()
+    home = storage_locations.home()
     return (
         repo_root / ".claude" / "skills",
         repo_root / ".agents" / "skills",

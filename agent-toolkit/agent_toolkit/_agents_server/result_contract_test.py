@@ -24,7 +24,7 @@ from agent_toolkit._agents_server import (
     result_contract,
     state,
 )
-from agent_toolkit._common import session_registry, state_paths, task_documents
+from agent_toolkit._common import session_registry, task_documents
 from agent_toolkit._testing.agents_server_support import ResultMessage
 
 
@@ -525,7 +525,6 @@ async def test_antigravity_contract_hold_keeps_result_with_pending_child(tmp_pat
 async def test_consumption_survives_registry_publication_and_new_owner(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     session = _task_session(tmp_path)
     session.publish_registry = True
     session.status = "completed"

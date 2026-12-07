@@ -28,6 +28,8 @@ from pytools._internal.install_codex_plugins_test_helpers import plugin_env_fixt
 from pytools._internal.post_apply_test_helpers import _isolate_sync_report as _isolate_sync_report
 from pytools._internal.post_apply_test_helpers import _isolate_update_log as _isolate_update_log
 
+pytestmark = pytest.mark.usefixtures("own_process_tree")
+
 
 def test_plugin_update_keeps_hook_notice_when_daemon_is_stopped(plugin_env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[list[str]] = []

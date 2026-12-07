@@ -21,6 +21,7 @@ from agent_toolkit._common import json_command as _json_command  # noqa: E402  #
 from agent_toolkit._git import forge_cli
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.isolation import restore_host_environment
+from agent_toolkit._testing.wi_alerts_support import fixed_branch_heads as fixed_branch_heads
 from agent_toolkit._testing.wi_sync_stub import disable_git_sync
 
 _github_head = alerts._github_head  # pylint: disable=protected-access
@@ -34,9 +35,7 @@ def _api_branch_heads(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
-def _isolate_branch_head(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(alerts, "_github_head", lambda _repo, _branch: "current-head")
-    monkeypatch.setattr(alerts, "_gitlab_head", lambda _repo, _branch: "current-head")
+def _no_failure_diagnostics(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(alerts, "_github_failure_diagnostics", lambda _repo, _run_id: "")
     monkeypatch.setattr(alerts, "_gitlab_failure_diagnostics", lambda _repo, _pipeline_id: "")
 

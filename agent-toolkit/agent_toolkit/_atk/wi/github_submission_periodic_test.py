@@ -96,7 +96,6 @@ def test_periodic_alert_cli_respects_settings_and_interval(monkeypatch: pytest.M
 
 def test_periodic_gitlab_schedule_is_submitted_once(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
     repo, notes = _prepare_alert_cli(monkeypatch, tmp_path, forge="gitlab")
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path / "state")
     clock = SimpleNamespace(value=10000)
     monkeypatch.setattr(process_loop_alerts, "time", SimpleNamespace(time=lambda: clock.value))
     schedule_list = "projects/owner%2Frepo/pipeline_schedules?per_page=100"

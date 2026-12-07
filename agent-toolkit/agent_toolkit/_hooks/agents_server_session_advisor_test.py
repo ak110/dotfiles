@@ -759,7 +759,6 @@ def test_recovered_results_only_warn_for_child_still_awaiting_reply(monkeypatch:
 
 
 def test_stop_delivers_reply_notice_once_per_return(tmp_path, monkeypatch):
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     monkeypatch.setattr(agents_server_observations, "retained_running_session_ids", lambda *_: [])
     turn_seq = 1
     monkeypatch.setattr(advisor, "continuation_wait_snapshot", lambda _: (turn_seq, 42))

@@ -12,6 +12,7 @@ import subprocess
 import sys
 
 lazy from agent_toolkit._atk.managed_temp import paths, sweep
+lazy from agent_toolkit._common import storage_locations
 
 
 def _encoded(value: str, encoding: str = "utf-8") -> str:
@@ -62,7 +63,9 @@ def sweep_for_update(*, no_sudo: bool, logger: logging.Logger) -> None:
     root = pathlib.Path(__file__).resolve().parents[4]
     script = root / "libexec" / "update_dotfiles.py"
     # pyfltr: allow-comment 旧ランチャーはPATHを使わず、ホーム直下の導入先を指定して起動する。
-    uv = os.environ.get("UV") or str(pathlib.Path.home() / ".local/bin" / ("uv.exe" if os.name == "nt" else "uv"))
+    uv = os.environ.get("UV") or str(
+        storage_locations.home_in(os.environ) / ".local/bin" / ("uv.exe" if os.name == "nt" else "uv")
+    )
     argv = [uv, "run", "--no-project", "--script", str(script), "_post-update"]
     if no_sudo:
         argv.append("--no-sudo")

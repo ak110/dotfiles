@@ -12,7 +12,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from agent_toolkit._agents_server import codex as subject
-from agent_toolkit._agents_server import mcp_tools, session_errors, state
+from agent_toolkit._agents_server import codex_rpc, mcp_tools, session_errors, state
 from agent_toolkit._agents_server import plugin_root as plugin_roots
 from agent_toolkit._common import plugin_environment
 from agent_toolkit._testing.codex_backend_support import _ChunkProcess, _DisconnectedStdin, _ignore_message, _SilentProcess
@@ -183,7 +183,7 @@ async def test_codex_json_rpc_process_passes_stable_cwd(
             "stdout": asyncio.subprocess.PIPE,
             "stderr": asyncio.subprocess.PIPE,
             "limit": subject.APP_SERVER_STREAM_LIMIT_BYTES,
-            "cwd": subject.APP_SERVER_WORKING_DIRECTORY,
+            "cwd": codex_rpc.app_server_working_directory(),
         }
         assert environment["AGENT_TOOLKIT_OWNER_SESSION"] == "owner-session"
         assert "AGENT_TOOLKIT_DELEGATED_SESSION" not in environment
