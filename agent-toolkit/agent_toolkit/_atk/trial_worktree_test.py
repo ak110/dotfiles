@@ -18,6 +18,7 @@ from agent_toolkit._git import worktrees
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.git_repository import leaf_git_commands  # noqa: F401  # pylint: disable=unused-import
 from agent_toolkit._testing.trial_worktree_support import CLAUDE_BASH_HEAD as _CLAUDE_BASH_HEAD
+from agent_toolkit._testing.trial_worktree_support import OVERLONG_WORD, assert_overlong_shell_body
 from agent_toolkit._testing.trial_worktree_support import assert_removed as _assert_removed
 from agent_toolkit._testing.trial_worktree_support import claude_bash_body as _claude_bash_body
 from agent_toolkit._testing.trial_worktree_support import one_retry as _one_retry
@@ -522,16 +523,17 @@ def test_claude_bash_fixture_matches_prefix_writers(tmp_path):
 def test_trial_recovery_ignores_only_claude_bash_tool_prefix(repo, scan_processes, monkeypatch, command, expected):
     """Bashツールの前置きは参照先の判定に数えず、後ろのコマンドの参照と判定不能は保つ。  pyfltr: allow-comment"""
     trial = trial_worktree.create(repo, _target(), branch=True)
-    overlong = f"printf '%s\\n' {'x' * 1200}"
+    overlong = f"printf '%s\\n' {OVERLONG_WORD}"
     user_command = {
         "unrelated": f"{overlong} > '{repo / 'out.txt'}'",
-        "unrelated-heredoc": f"cat > '{repo / 'out.txt'}' <<'EOF'\n{'x' * 1200}\nEOF",
+        "unrelated-heredoc": f"cat > '{repo / 'out.txt'}' <<'EOF'\n{OVERLONG_WORD}\nEOF",
         "direct": f"cat '{trial.path / 'tracked.txt'}' && {overlong}",
         "unknown": f'cat "$TARGET" && {overlong}',
         "prefix-path": overlong,
     }[command]
     base = trial.path if command == "prefix-path" else repo.parent.resolve()
     body = _claude_bash_body(base, user_command, stdin=command != "unrelated-heredoc")
+    assert_overlong_shell_body(body)
     observed = SimpleNamespace(
         pid=-42,
         info={"username": psutil.Process().username()},
