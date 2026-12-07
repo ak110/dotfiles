@@ -99,6 +99,8 @@ async function fetchPage(cursor, limit = PAGE_SIZE) {
 // 伝言の無い結果の項目は「伝言は無い。」を持ち、それ以外の監査の項目は処置を求める伝言を持つ。  // pyfltr: allow-comment
 const AUDIT_ITEM = /^- \[audit-\d+\] .*$/gm;
 const AUDIT_QUIET = "伝言は無い。";
+// スーパーバイザーの伝言の各項目の行（`- [<ID>] `で始まる）。  // pyfltr: allow-comment
+const ITEM = /^- \[[^\]\s]+\] /gm;
 
 function renderEvents(events) {
   const fragment = document.createDocumentFragment();
@@ -114,8 +116,9 @@ function renderEvents(events) {
       block.classList.add("event-audit");
       block.classList.toggle("event-audit-findings", findings);
       const summary = block.querySelector(":scope > summary");
-      summary.querySelector(".event-kind").textContent = "監査役";
-      const state = findings ? "伝言あり" : "伝言なし";
+      // 伝言なしの監査は他の項目の伝言に添えて届くので、行は伝言のまま、監査は含まれる内容として示す。  // pyfltr: allow-comment
+      const others = ((event.text ?? "").match(ITEM) ?? []).length - audits.length;
+      const state = `監査: ${findings ? "伝言あり" : "伝言なし"}${others > 0 ? `、他${others}件` : ""}`;
       let preview = summary.querySelector(".event-input-summary");
       if (!preview) {
         preview = document.createElement("span");
