@@ -407,10 +407,17 @@ HELP["atk lane integrate"]["description"] += (
     "fast-forwardの直前に`atk wi show --expect-revisions`で1回の同期で照合し、再開でも照合し直す。"
     "不一致なら統合先を変えないので、`atk wi show --with-revision <ファイル名>`で現行本文を取り直して再計画・再レビューの要否を決める。"
     "wisの採否のargv（`atk wi adopt`・`atk wi reject`）にも`--expect-revision <同じ版>`を付ける。"
+    "`--expect-revision`は同期を省く`--skip-push`と`--all`と併用できず、manifestの検査がGitを変える前に拒否する。"
     "\nリポジトリの検証: 統合先か候補のcommitのpyproject.tomlが[tool.agent-toolkit.lane-integration]のverification（argv配列）を持てば、"
     "Git統合を伴う統合でCLIが末尾に統合先の完全OIDを付けて候補のworktreeで毎回実行する。"
     "manifestの検証が成功してもこれが失敗すれば統合先を進めない。"
     "argvに--verification-manages-slotがあればコマンド自身が共有枠を取り、無ければCLIが取る。"
+    "\n事前の検査: 統合準備の報告の前に、用意したmanifestと承認を求めるHEADで--check-onlyを付けて実行する。"
+    "manifestの形とWI集合、採否のargv、承認HEADとレーンの現在HEADの一致、採用するWIのWI: trailerを統合時と同じ判定で確かめ、"
+    "何も書かずに結果をJSONで返す（不合格は統合時と同じ理由で終了2）。稼働中の担当の検査は統合の時点で行う。"
+    "承認HEADが統合先の現在HEADを含めば、統合時に実行するリポジトリの検証のargvをproject_verificationで返すので、"
+    "承認HEADの作業ツリーで実行して成功を報告へ含める。含まなければ統合先をmergeした候補で再検査する。"
+    "検査の後に入力や統合先が変わりうるため、本実行も同じ判定で拒否する。"
 )
 HELP["atk wi add"]["description"] += (
     "\n冷却期限: 通常AWIは--cooldown-untilへタイムゾーン付きISO 8601日時を指定し、"

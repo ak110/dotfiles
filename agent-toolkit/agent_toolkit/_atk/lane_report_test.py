@@ -85,3 +85,13 @@ def test_integrated_requires_the_base_branch_to_contain_the_head_and_a_finalized
     code, _, saved = _report(lane, capsys, phase="integrated", integrated_head=lane["head"])
     assert code == 0
     assert len(saved) == 1
+
+
+def test_schema_says_head_is_the_lane_tip_not_the_reviewed_head(
+    lane: dict[str, Any], capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit) as ended:
+        atk.main(["lane", "report", "--record", str(lane["record"]), "--schema"])
+    assert ended.value.code == 0
+    description = json.loads(capsys.readouterr().out)["properties"]["head"]["description"]
+    assert "レーンのbranchの先端" in description and "--reviewed-head" in description

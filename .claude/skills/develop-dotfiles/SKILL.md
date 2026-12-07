@@ -327,7 +327,8 @@ Codexで共有枠を取るpyfltr検証には、枠待ちの結果を回収でき
    失敗を確定したら直して同じ形で実行し直す。
    `develop`・`master`・`main`以外のブランチ（レーンと内部群の作業ブランチ）では`--no-always-targets`を付け、変更ファイルと、変更が壊しうると分かっている試験（本書「変更範囲の検証の値」）を実行する（pyfltr 3.31.0以降）。
    網羅は統合時と`develop`のCIが持つ。
-   危険な変更を統合前にCI全体で確かめたい時は、レーンの作業ツリーで`uv run --frozen python scripts/ci_candidate.py`を実行してよい（同じcommitを`develop`へpushした時は、その成功runが再利用される）。
+   統合前に候補のCI全体を待つかは、`scripts/ci_candidate.py --required-only`で判定する（本書「統合の最終検証」の手順2）。
+   条件に当たらない変更でもCI全体を確かめたい時は、`--required-only`を付けずに`uv run --frozen python scripts/ci_candidate.py`を実行してよい（同じcommitを`develop`へpushした時は、その成功runが再利用される）。
    検証がプロジェクトのmiseツールを使う場合は、`uv run --frozen python scripts/prepare_verification_tools.py --tool <miseの設定名> <実行名> -- <検証コマンド>`で不足したツールだけを導入してから起動する。
 5. 失敗の確かめ直しには次の形を使う。
    - 失敗したテストだけは`--only-failed --from-run <初回のrun_id>`で実行する。
@@ -419,7 +420,13 @@ pytestの分割間で所要に偏りがあれば本書「pytest分割の所要�
 
 1. 統合する担当は、統合先の最新内容へ追随した候補をcommitし、process-wiの統合条件を満たして`atk lane integrate`を実行する。
    manifestの`verification`にはレーンの変更範囲の検証を渡す。
-2. 統合前のCI全体の確認（`scripts/ci_candidate.py`）は任意の道具であり、統合の既定の判定にはしない（条件は本書「実行の記録と検証範囲」の手順4、使い方は`--help`）。
+   統合許可を求める前に、同じmanifestと候補のHEADで`atk lane integrate --check-only`を実行し、出力の`project_verification`にある統合時の検証を候補の作業ツリーで実行して、成功を報告へ含める。
+   `verification-sync`のように統合時の検証だけが行う検査の失敗を、統合許可の後に直すと再レビューと再許可が要るためである。
+2. 統合準備完了の前に、レーンの作業ツリーで`uv run --frozen python scripts/ci_candidate.py --required-only <統合先の完全OID>`を実行する。
+   統合先からの変更が、200件以上、`.github/`か`scripts/ci_*.py`、性能検査の基盤、Windowsだけで動く経路のいずれかに当たれば候補のCI全体（約11分）を待ち、失敗したら同じレーンで直してから報告する。
+   当たらなければpushせずに終了0で返るので、候補のCIを待たない。
+   待つ間に統合先が進んで候補へmergeし直したら、新しいHEADで同じコマンドを再実行する（CIの成功を再利用できるのは同じcommitだけである）。
+   条件は統合時の検証が実行しない検査（Windowsの試験、ワークフローの形の試験、性能の基点比較）に当たりやすい変更で、根拠は`docs/development/design-release-verification.md`にある。
 
 ## 公開前の検証
 

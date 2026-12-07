@@ -59,7 +59,16 @@ class Blocker(_Strict):
 class LaneReport(_Strict):
     lane_id: str
     phase: Literal["plan_ready", "integration_ready", "integrated", "blocked"]
-    head: GitOid
+    head: Annotated[
+        GitOid,
+        pydantic.Field(
+            description=(
+                "報告時点のレーンのbranchの先端の完全OID。integratedでも`atk lane integrate --reviewed-head`に渡した"
+                "承認HEADではなく、統合後のレーンのbranchの先端を入れる"
+                "（`git rev-parse HEAD`をレーンの作業ツリーで実行した値）。"
+            )
+        ),
+    ]
     summary: Summary
     plan_files: tuple[str, ...] = ()
     review: ReviewEvidence | None = None

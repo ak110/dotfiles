@@ -9,11 +9,15 @@ uv run --frozen python -m agent_toolkit._atk.run_command -- uv run --frozen pyth
 ## 統合時の検証の実装と観測
 
 `atk lane integrate`は`pyproject.toml`の`[tool.agent-toolkit.lane-integration]`が指す`scripts/pyfltr_precommit.py --integration`を、末尾に統合先の完全OIDを付けて実行する。
-統合先から候補HEADまでに変わったファイルのlintと、変わったPythonモジュールを直接importする`*_test.py`（変わった試験自身を含む）のpytestを、横断テストを加えない`pyfltr ci`で1回実行する。
+統合先から候補HEADまでに変わったファイルのlintと、変わったPythonモジュールを直接importする`*_test.py`（変わった試験自身を含む）と常時対象の不変条件の試験（`*_invariant_test.py`）のpytestを、`pyfltr ci`で1回実行する。
 選ぶ規則はこれだけとし、取りこぼしの事象ごとに規則を足さない。
 漏れは`develop`へのpush後のCI全体が拾う。
-所要は2026年12月5日の実測で、変更17件のcommit（直接importする試験107件）が約36秒、変更60件の範囲（同33件）が約114秒だった。
-固定費は`check-script-imports`と`dotfiles-test-copies`の約45秒で、統合の検証の時間上限600秒に収まる。
+所要は試験の数、ホストの負荷、共有実行枠の待ちで変わり、選定は全試験ファイルまで広がりうる。
+直接importする試験が107件以下の範囲は約36〜114秒（2026年12月5日）だった。
+2026年12月7日、マージ用AWI 27件の候補（pytestへ538ファイル）は、euryaleの負荷平均13〜15で約919秒、20〜34で約1626秒（pytest約1287秒、枠の待ち約280秒）だった。
+lintとpytestを分けて起動していた版は、同じ候補で負荷平均10〜13でも約1465秒かかった。
+ハングはpyfltrの上限（pytest 1500秒、他900秒）と試験ごとの60秒が打ち切るため、manifestへ`verification_timeout`を渡さない。
+渡すと枠の待ちも上限に含まれ、成功する検証を打ち切る。
 
 ## 公開前フックの仕様
 
