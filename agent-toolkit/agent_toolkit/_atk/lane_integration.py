@@ -101,13 +101,79 @@ def _reviewed_in_target(worktree: pathlib.Path, target: pathlib.Path, reviewed: 
     return True
 
 
+def _missing_trailers(worktree: pathlib.Path, reviewed: str, target_head: str, manifest: dict[str, typing.Any]) -> None:
+    if missing := sorted(
+        _lane_integration_input.implementation_adoptions(manifest) - _wi_trailers(worktree, reviewed, target_head)
+    ):
+        raise ValueError(
+            f"統合前の承認HEADにWI: trailerが無い: {', '.join(missing)}。"
+            "追加commitかrebaseで該当するWI: <ファイル名>を付け、再レビューし、"
+            "新しいHEADの統合許可を取り直して--reviewed-headにそのOIDを渡す"
+        )
+
+
+def _check_input(
+    args: argparse.Namespace,
+    worktree: pathlib.Path,
+    target: pathlib.Path,
+    reviewed: str,
+    manifest: dict[str, typing.Any],
+    path: pathlib.Path,
+) -> dict[str, typing.Any]:
+    """`--check-only`: 統合と同じ判定で入力だけを確かめ、所有登録・統合先・レーンのbranchを変えずに返す。  pyfltr: allow-comment
+
+    稼働中の担当の検査と、統合先の作業ツリーの静止の確認は統合の時点の状態に依るため、本実行に任せる。
+    """
+    if _lane_records.git(worktree, "rev-parse", "HEAD") != reviewed and not (
+        args.no_merge and _reviewed_in_target(worktree, target, reviewed)
+    ):
+        raise ValueError("現在HEADがレビュー対象HEADと一致しない。レビューした現在HEADを--reviewed-headへ渡す")
+    target_head = _lane_records.git(target, "rev-parse", "HEAD")
+    contained = True
+    project: list[list[str]] = []
+    if not args.no_merge:
+        _missing_trailers(worktree, reviewed, target_head, manifest)
+        contained = (
+            git_command.run(["merge-base", "--is-ancestor", target_head, reviewed], worktree, check=False).returncode == 0
+        )
+        if contained:
+            project = [argv for argv, _ in _lane_integration_input.project_verification(worktree, target_head, reviewed)]
+    return {
+        "check_only": True,
+        "passed": True,
+        "record_path": str(path),
+        "reviewed_head": reviewed,
+        "target_head": target_head,
+        "target_contained": contained,
+        "wis": sorted(row["name"] for row in manifest["wis"]),
+        "adoptions": sorted(_lane_integration_input.implementation_adoptions(manifest)),
+        "project_verification": project,
+        "next_action": (
+            "入力検査に合格した。project_verificationの各argvを承認するHEADの作業ツリーで実行し、成功を統合準備の報告へ含める"
+            if contained
+            else "入力検査に合格したが、承認するHEADが統合先の現在HEADを含まない。統合先をmergeした候補で再検査する"
+        ),
+    }
+
+
+def record_owner(record: pathlib.Path) -> str | None:
+    """所有登録の`session_id`を返す。読めない場合は呼び出し側の既定の解決に任せる。  pyfltr: allow-comment"""
+    try:
+        owner = json.loads(record.read_text(encoding="utf-8")).get("session_id")
+    except OSError, ValueError, AttributeError:
+        return None
+    return owner if isinstance(owner, str) and owner else None
+
+
 def integrate(args: argparse.Namespace, session_id: str) -> dict[str, typing.Any]:
     for path in (args.record, args.manifest, args.target_worktree):
         if path is not None and not path.is_absolute():
             raise ValueError("record・manifest・target-worktreeは絶対パスで指定する")
     path = args.record.resolve()
     if path.parent != _lane_records.session_directory(session_id) or not _lane_records.LANE.fullmatch(path.stem):
-        raise ValueError("recordは現在の所有sessionの登録済みlane recordを指定する")
+        owner = record_owner(path)
+        hint = f"。所有登録のsession_idは{owner}（--session-idを省くとこれを使う）" if owner and owner != session_id else ""
+        raise ValueError(f"recordは現在の所有sessionの登録済みlane recordを指定する{hint}")
     candidate_record = getattr(args, "candidate_record", None)
     candidate_path = path
     if candidate_record is not None:
@@ -156,8 +222,10 @@ def integrate(args: argparse.Namespace, session_id: str) -> dict[str, typing.Any
                     f"合成候補がレーンの現在HEAD（{lane_head}）を含まない。"
                     "候補へレーンの現在HEADをmergeしてレビューし直すか、外したレーンは合成候補を使わずに統合する"
                 )
+        check_only = getattr(args, "check_only", False)
         excluded: frozenset[str] = frozenset([session_id, *(args.writer_session or []), *_lane_activity.caller_chain()])
-        writers = _lane_activity.unowned_writers(tuple(dict.fromkeys((change_tree, worktree))), excluded)
+        # 稼働中の担当は統合の時点の状態なので、入力だけを確かめる事前の検査では数えない。  pyfltr: allow-comment
+        writers = () if check_only else _lane_activity.unowned_writers(tuple(dict.fromkeys((change_tree, worktree))), excluded)
         if writers:
             raise ValueError(
                 f"現在の書込所有に含まれない担当が稼働中: {len(writers)}件。"
@@ -182,6 +250,8 @@ def integrate(args: argparse.Namespace, session_id: str) -> dict[str, typing.Any
         manifest = _lane_integration_input.integration_input(
             args, record, reviewed=reviewed, target=target, requires_verification=requires_verification
         )
+        if check_only:
+            return _check_input(args, worktree, target, reviewed, manifest, path)
         identity = {
             "reviewed_head": reviewed,
             "target": str(target),
@@ -253,14 +323,8 @@ def integrate(args: argparse.Namespace, session_id: str) -> dict[str, typing.Any
                         )
                     )
             target_head = _lane_records.git(target, "rev-parse", "HEAD")
-            if not args.no_merge and (adoptions := _lane_integration_input.implementation_adoptions(manifest)):
-                missing = sorted(adoptions - _wi_trailers(worktree, reviewed, target_head))
-                if missing:
-                    raise ValueError(
-                        f"統合前の承認HEADにWI: trailerが無い: {', '.join(missing)}。"
-                        "追加commitかrebaseで該当するWI: <ファイル名>を付け、再レビューし、"
-                        "新しいHEADの統合許可を取り直して--reviewed-headにそのOIDを渡す"
-                    )
+            if not args.no_merge:
+                _missing_trailers(worktree, reviewed, target_head, manifest)
             state = {
                 "input_digest": digest,
                 "input": identity,
@@ -319,7 +383,6 @@ def integrate(args: argparse.Namespace, session_id: str) -> dict[str, typing.Any
                 _lane_integration_input.verify(
                     record, state, required, worktree, prefix="verification-project", reuse_records=False
                 )
-            _lane_integration_input.verify_wi_revisions(record, state, manifest.get("wi_revisions", {}), worktree)
             advanced = _update_target(record, state, manifest, args, target, worktree, candidate)
             if advanced is not None:
                 return dict(

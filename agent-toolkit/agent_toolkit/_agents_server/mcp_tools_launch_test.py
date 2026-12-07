@@ -252,6 +252,7 @@ async def test_start_rejects_missing_and_mixed_mode_inputs_before_creating_sessi
     ("mode", "model_type"),
     [
         ("delegate", "cli"),
+        ("delegate", "orchestrate"),
         *((mode, model) for mode in ("explore", "write", "shell") for model in ("execute", " execute ", "orchestrate", "cli")),
     ],
 )

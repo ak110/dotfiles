@@ -51,7 +51,6 @@ def test_cli_catalogs_keep_model_specific_variants(monkeypatch, tmp_path, engine
 
     monkeypatch.setattr(effort.process_tree, "run_with_timeout", run)
     monkeypatch.setattr(effort.antigravity_cli, "binary", lambda _env: "agy")
-    monkeypatch.setattr(effort.model_catalog, "state_dir", lambda: tmp_path)
     assert effort.cli_levels(engine, model) == expected
     command, options = calls.pop()
     assert command[:2] == [engine, "models"]

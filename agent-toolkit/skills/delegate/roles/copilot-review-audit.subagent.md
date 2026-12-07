@@ -26,7 +26,7 @@ writes_worktree: false
 ## 手順
 
 1. Copilotのレビューを、本書「取得」から「判定済みの記録」までの順に監査する。
-2. 同じ実行で、`agent-toolkit:process-wi/references/review-audit.md`「監査担当のDependabot判定」に従ってDependabotアラートを判定する。
+2. 同じ実行で、`agent-toolkit:process-wi/SKILL.md`「監査担当のDependabot判定」に従ってDependabotアラートを判定する。
 
 ### 取得
 

@@ -25,6 +25,7 @@ from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
 from agent_toolkit._common import state_paths as _state_paths
+from agent_toolkit._common import storage_locations
 from agent_toolkit._common.diagnostic_redaction import redact_diagnostic_values, redact_secrets
 from agent_toolkit._common.file_lock import acquire_lock, release_lock
 from agent_toolkit._common.json_lines import split_lines
@@ -331,10 +332,9 @@ def read_launch_record(path: pathlib.Path) -> pathlib.Path | None:
 def claude_cache_root(environment: Mapping[str, str], *, os_name: str | None = None) -> pathlib.Path | None:
     """Claude CLIのキャッシュディレクトリを返す。解決できなければ`None`を返す。"""
     if (os.name if os_name is None else os_name) == "nt":
-        local = environment.get("LOCALAPPDATA")
+        local = storage_locations.environment_directory("LOCALAPPDATA", environment)
         return pathlib.Path(local) / "claude-cli-nodejs" / "Cache" if local else None
-    home = environment.get("HOME")
-    return (pathlib.Path(home) if home else pathlib.Path.home()) / ".cache" / "claude-cli-nodejs"
+    return storage_locations.home_in(environment) / ".cache" / "claude-cli-nodejs"
 
 
 def cwd_slug(cwd: pathlib.Path) -> str:

@@ -185,6 +185,26 @@ class TestGrepInvalidRegex:
         assert "正規表現が不正です" in err
         assert "エスケープして再実行する" in err.split("\n次の操作: ", 1)[1]
 
+    def test_long_invalid_regex_keeps_cause_and_argparse_body_after_saving(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        _setup_notes(tmp_path)
+        monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
+        for name in ("AI_AGENT", "CODEX_CI", "CLAUDECODE", "CURSOR_AGENT"):
+            monkeypatch.delenv(name, raising=False)
+        invalid = "(?P<" + "x-" * (26 * 1024) + ">a)"
+        code, stdout, ordinary = _run_wi(["grep", invalid], tmp_path, capsys)
+        assert (code, stdout) == (2, "")
+        assert "使い方: atk wi grep" in ordinary
+
+        monkeypatch.setenv("AI_AGENT", "1")
+        code, stdout, rendered = _run_wi(["grep", invalid], tmp_path, capsys)
+        assert (code, stdout) == (2, "")
+        saved, *preview = rendered.splitlines()
+        assert saved.startswith("標準エラー保存先: ")
+        assert pathlib.Path(saved.removeprefix("標準エラー保存先: ")).read_bytes() == ordinary.encode("utf-8")
+        assert preview[-2:] == ["失敗: 検索の正規表現が不正です", ordinary.splitlines()[-1]]
+
 
 def _write_output_form_queue(tmp_path: pathlib.Path) -> None:
     notes = _setup_notes(tmp_path)

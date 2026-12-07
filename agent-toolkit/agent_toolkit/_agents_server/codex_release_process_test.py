@@ -22,7 +22,7 @@ from agent_toolkit._testing.codex_backend_support import _fake_app_server_manage
 # backendの内部境界を直接検証する。
 # pylint: disable=protected-access
 
-pytestmark = pytest.mark.usefixtures("codex_stable_plugin_roots")
+pytestmark = [pytest.mark.usefixtures("codex_stable_plugin_roots"), pytest.mark.usefixtures("own_process_tree")]
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIXのSIGTERM無視と実子孫回収を観測する")

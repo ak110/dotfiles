@@ -118,9 +118,46 @@ def run_git_pull(
             break
         result = _run_git_pull_once(step_no, total, timeout=pull_timeout, plugin=plugin, url_override=override)
 
-    if plugin is None or result.code == 0 or ".lock" not in result.stderr:
+    if plugin is None:
         return result.code
-    return _recover_plugin_pull_lock(step_no, total, plugin, result, remaining)
+    code = result.code
+    if code != 0 and ".lock" in result.stderr:
+        code = _recover_plugin_pull_lock(step_no, total, plugin, result, remaining)
+    return code if code != 0 else _rebase_plugin(step_no, total, plugin, remaining)
+
+
+def _rebase_plugin(step_no: int, total: int, plugin: pathlib.Path, remaining: Callable[[], float | None]) -> int:
+    """取得済みの上流をプラグインへ取り込む。
+
+    自動退避は他の編集者の未commitの変更と競合しうるため使わない。取り込むcommitが無ければ作業ツリーに触れず、
+    未commitの変更がある時は作業ツリーとstageを変えずに失敗とする。
+    pyfltr: allow-comment
+    """
+    behind = _retry_git_value("rev-list", "--count", "HEAD..@{upstream}", plugin=plugin, timeout=remaining())
+    if behind == "0":
+        return 0
+    known = behind is not None and behind.isdigit()
+    changes = (
+        _retry_git_value("status", "--porcelain", "--untracked-files=no", plugin=plugin, timeout=remaining()) if known else None
+    )
+    if changes is None:
+        message = f"{plugin}の上流との差分または作業ツリーの状態を確認できないため、取り込みませんでした。"
+    elif changes:
+        message = (
+            f"{plugin}に未commitの変更があるため、上流の{behind}件のcommitを取り込みませんでした"
+            "（作業ツリーは変えていません）。"
+        )
+    else:
+        budget = remaining()
+        if budget is not None and budget <= 0:
+            update_dotfiles_runtime.last_stderr_tail = "Git取得の事前確認で待機予算に達しました。"
+            print(update_dotfiles_runtime.last_stderr_tail, file=sys.stderr)
+            return 1
+        return _run_git_pull_once(step_no, total, timeout=budget, plugin=plugin, rebase=True).code
+    print(message, file=sys.stderr)
+    update_dotfiles_runtime.logger.warning(message)
+    update_dotfiles_runtime.last_stderr_tail = sync_report.truncate_tail(message)
+    return 1
 
 
 def _retry_git_value(*arguments: str, plugin: pathlib.Path | None, timeout: float | None) -> str | None:
@@ -253,6 +290,7 @@ def _run_git_pull_once(
     timeout: float | None,
     plugin: pathlib.Path | None,
     url_override: tuple[str, str] | None = None,
+    rebase: bool = False,
 ) -> _GitPullAttempt:
     """Git更新段を1回実行し、正常終了時の出力を標準出力へ正規化する。
 
@@ -270,7 +308,8 @@ def _run_git_pull_once(
     title = "git pull" if plugin is None else f"dotfilesプラグイン {plugin.name}: git pull"
     update_dotfiles_runtime.current_stage_title = title
     update_dotfiles_runtime.last_stderr_tail = None
-    print(f"=== [{step_no}/{total}] {title} ===", flush=True)
+    if not rebase:
+        print(f"=== [{step_no}/{total}] {title} ===", flush=True)
     update_dotfiles_runtime.logger.info("stage開始: %d/%d %s", step_no, update_dotfiles_runtime.LOG_STAGE_TOTAL, title)
     started_at = time.monotonic()
     # Windowsではreader threadがpipeを閉じる。主スレッドでpipeのロックを待つPopen.__exit__を避ける。
@@ -306,7 +345,14 @@ def _run_git_pull_once(
                 "--quiet",
             ]
             if plugin is None
-            else [executable, "-C", str(plugin), "-c", "submodule.recurse=false", "pull", "--rebase"],
+            else [
+                executable,
+                "-C",
+                str(plugin),
+                "-c",
+                "submodule.recurse=false",
+                *(("rebase", "--no-autostash") if rebase else ("fetch",)),
+            ],
             cwd=update_dotfiles_runtime.DOTFILES_ROOT,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,

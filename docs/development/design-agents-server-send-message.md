@@ -7,6 +7,12 @@ backendの開始成功は`reply_started`とし、開始不能と開始不確定�
 共通応答はこの要求の配送結果を読み、新turnの`SessionState`の終了状態から配送成否を推定しない。
 このため応答前の正常完了と開始後の実行失敗も、開始済みの配送結果を保持する。
 再開前の未回収結果は`previous_result`で配送し、新turnの結果は既存の待機で別に回収する。
+`previous_result.agent_message`は既定で全文を返す（公開の機械契約）。
+エージェントが読む経路では`previous_result_body="path"`を指定し、1,000文字を超える本文を`atk agents wait`と同じ保存先（受け取る会話のmanaged-tempの`agents-wait/`）へ書いて`agent_message_path`で受け取る。
+消費した結果は`wait`で再取得できないため、保存に失敗した場合は本文を応答に残す。
+長い本文がモデルの入力に入る費用を減らす要求（20260904-142420-001）と、機械契約を変えない要求（20261125-161856-001）を両立するためである。
+呼び出し側でMCPの応答を置き換える既存の仕組みは無い（PostToolUseの`updatedToolOutput`はBash・PowerShellの退避だけに使う）。
+新設するとホストごとに置き換えの可否と届く量を別に確かめる必要があるため、明示の選択を採用する。
 追送履歴、観測待ち登録と子session追跡は同じ公開の`delivery`を消費し、既存の`steered`も含めた値の集合を保つ。
 
 `send_message(session_id, prompt, timeout=270)`は実行中turnへ追加指示を送り、終了済みturnでは結果回収を前提にせず同じsessionでreplyを開始する。

@@ -16,9 +16,12 @@ import pytest
 from agent_toolkit._atk import run_skill_batch, run_skill_batch_evidence, run_skill_batch_test
 from agent_toolkit._atk.wi import add, frontmatter, layout, sync
 from agent_toolkit._atk.wi.mutations import content
-from agent_toolkit._common import session_activity, session_record_paths, session_review
+from agent_toolkit._common import session_record_paths, session_review
 from agent_toolkit._testing import git_repository
+from agent_toolkit._testing.run_skill_support import no_host_sessions as no_host_sessions
 from agent_toolkit._testing.run_skill_support import prepare_and_record_batch_analysis
+
+pytestmark = pytest.mark.usefixtures("own_process_tree")
 
 _STOP_SESSION = "36a3ac29-3ce6-48a9-85a7-e59e0bbcf0ab"
 
@@ -76,12 +79,6 @@ if scenario in {"wrong-destination", "unqualified-scope"}:
 save(notes)
 sys.exit(finish())
 """
-
-
-@pytest.fixture(autouse=True)
-def _isolate_session_inputs(monkeypatch):
-    monkeypatch.delenv(session_review.LAUNCH_ENV, raising=False)
-    monkeypatch.setattr(session_activity, "host_processes", lambda: ())
 
 
 @pytest.mark.usefixtures("leaf_git_commands")

@@ -20,8 +20,11 @@ from agent_toolkit._atk.wi import add, add_reports, layout, sync, uwi
 from agent_toolkit._common import atomic_file, display_time, session_activity, session_review
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.failure_records import failure_entries
+from agent_toolkit._testing.run_skill_support import no_host_sessions as no_host_sessions
 from agent_toolkit._testing.run_skill_support import prepare_and_record_batch_analysis
 from agent_toolkit._testing.wi_bodies import UWI_DECISION_FIELDS
+
+pytestmark = pytest.mark.usefixtures("own_process_tree")
 
 _REAL_REPORT_CPU = pytest.mark.cpu_limit(
     2.0,
@@ -31,14 +34,6 @@ _REAL_REPORT_CPU = pytest.mark.cpu_limit(
         + "最大0.378秒。"
     ),
 )
-
-
-@pytest.fixture(autouse=True)
-def _isolate_session_inputs(monkeypatch):
-    monkeypatch.setenv(session_review.LAUNCH_ENV, "f" * 32)
-    monkeypatch.delenv(session_review.LAUNCH_ENV, raising=False)
-
-    monkeypatch.setattr(session_activity, "host_processes", lambda: ())
 
 
 def _target(tmp_path, name, target_repo: str | None = "https://example.com/team/repo", *, filename: str | None = None):

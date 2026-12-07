@@ -13,13 +13,8 @@ from collections.abc import Generator
 import psutil
 import pytest
 
-from agent_toolkit._common import process_tree, reclaim_records, recorded_process, session_registry, state_paths
+from agent_toolkit._common import process_tree, reclaim_records, recorded_process, session_registry
 from agent_toolkit._testing import late_descendant
-
-
-@pytest.fixture(autouse=True)
-def _state_dir(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
 
 
 @contextlib.contextmanager

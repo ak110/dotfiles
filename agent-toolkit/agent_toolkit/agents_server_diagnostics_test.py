@@ -1,5 +1,6 @@
 """Codex App Server起動失敗時の診断情報を検証する。"""
 
+import pathlib
 import sys
 
 import pytest
@@ -10,6 +11,11 @@ from agent_toolkit._agents_server import codex_rpc
 
 async def _ignore_message(_message: dict[str, object]) -> None:
     pass
+
+
+@pytest.fixture(autouse=True)
+def _working_directory(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(codex_rpc, "app_server_working_directory", lambda: str(tmp_path))
 
 
 @pytest.mark.asyncio

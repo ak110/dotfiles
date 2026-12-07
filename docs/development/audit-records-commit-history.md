@@ -15,7 +15,7 @@
 PowerShell 7.6.0では、未引用の`git rev-parse --verify HEAD^{commit}`が同じエラーと終了コード128を返し、単一引用符で囲んだ`git rev-parse --verify 'HEAD^{commit}'`が完全OIDと終了コード0を返した。
 再検証は同じrepositoryで1件と2件のrevisionを渡した`--short=7`の終了状態を比較し、PowerShellでpeel式の引用有無によるGitの受理結果を比較する。
 
-## agent-toolkit/skills/commit-changes/references/history-rewrite.md：fixupの実行上の制約：2026年10月8日
+## agent-toolkit/skills/commit-changes/SKILL.md：fixupの実行上の制約：2026年10月8日
 
 Git 2.47.3で、`commit.verbose=true`を設定した隔離リポジトリ2つへ同じ変更をstageし、`#`で始まる行だけを取り除く同じ`GIT_EDITOR`で`--fixup=amend:<sha>`を実行した。
 `--no-verbose`付きでは`git log -1 --format=%B`の本文に`diff --git`が無く、外した対照では差分が本文へ入った。
@@ -25,7 +25,7 @@ Git 2.47.3で、`commit.verbose=true`を設定した隔離リポジトリ2つへ
 ファイルを変更してstageし、編集バッファの各行を読み、`#`で始まる行だけを除いて保存するスクリプトを`GIT_EDITOR`へ指定する。
 `git commit --no-verbose --fixup=amend:<初期commit>`と、別の同一条件のリポジトリで`--no-verbose`を除いた起動を比較し、前記の本文の差を確認する。
 
-## agent-toolkit/skills/commit-changes/references/history-rewrite.md：fixupの実行上の制約：2026年10月18日
+## agent-toolkit/skills/commit-changes/SKILL.md：fixupの実行上の制約：2026年10月18日
 
 Git 2.34.1と2.47.3で、当時の`compare_history_test.py`（commit `771933f6c`）の隔離履歴に対する20件のテストが成功した。
 Git 2.34.1はCIと同じUbuntuの`git_2.34.1-1ubuntu1_amd64.deb`を一時領域へ展開して使用し、SHA-256は`0a0bd5c85eafb688025d68e69f49919591b22abf8b7d608d7e64307714d361ca`だった。
@@ -41,7 +41,7 @@ Git 2.47.3で局所設定のfalseだけを除いた対照は、別branchのOID�
 新しいGitでは通常のPATHで同じテストを実行し、参照更新機能が有効な環境でも局所指定が保護することを確認する。
 サブモジュールの作業状態を保持する局所設定は同じautosquashへ併用でき、履歴比較はGit 2.38以降だけの`patch-id --verbatim`を呼び出さない。
 
-## agent-toolkit/skills/commit-changes/references/history-rewrite.md：操作前後の確認：2026年10月18日
+## agent-toolkit/skills/commit-changes/SKILL.md：操作前後の確認：2026年10月18日
 
 Git 2.34.1での検証担当の記録によると、`agent-toolkit/agent_toolkit/_atk/submodule_state_test.py`の15件が成功した。
 GitはCIと同じUbuntuのdebを一時領域へ展開して使用した。

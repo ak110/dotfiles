@@ -10,6 +10,7 @@ import socket
 import subprocess
 import sys
 
+import platformdirs
 import pytest
 
 from agent_toolkit import atk
@@ -54,7 +55,7 @@ def test_shared_config_reaches_second_clone_and_local_duplicate_moves_to_shared(
     assert capsys.readouterr().out == override + "\n"
     with monkeypatch.context() as other_host:
         other_host.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(first))
-        other_host.setattr(config_module.platformdirs, "user_state_dir", lambda *_args, **_kw: str(tmp_path / "first-state"))
+        other_host.setattr(platformdirs, "user_state_dir", lambda *_args, **_kw: str(tmp_path / "first-state"))
         assert _main(tmp_path, "config", "get", "review_model") == 0
         assert capsys.readouterr().out == model + "\n"
     assert _main(tmp_path, "config", "temporary", "clear") == 0
@@ -86,7 +87,6 @@ def test_config_show_auto_fast_without_app_server(tmp_path, monkeypatch, capsys,
     monkeypatch.setattr(config_module, "is_human_terminal", lambda _stream=None: True)
     monkeypatch.setattr(config_module.codex_models, "with_app_server", unexpected)
     monkeypatch.setattr(socket.socket, "connect", unexpected)
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     if source is not None:
         decision = codex_fast_mode.FastTier("priority", "planType=business", source, automatic=automatic)
         metadata = codex_fast_mode.outgoing_metadata(None, decision, record_start=True)
@@ -237,7 +237,7 @@ class TestConfigGet:
         monkeypatch.setenv("XDG_STATE_HOME", "relative-state")
         monkeypatch.setenv("HOME", str(tmp_path / "home"))
         monkeypatch.setattr(
-            config_module.platformdirs,
+            platformdirs,
             "user_state_dir",
             lambda _name, **_kwargs: "relative-state/agent-toolkit",
         )

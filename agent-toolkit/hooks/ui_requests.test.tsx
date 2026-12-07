@@ -65,8 +65,7 @@ for (const placed of [true, false]) {
     expect(response.ok).toBe(placed);
     expect(response.notDelivered).toBe(placed ? undefined : true);
     if (placed) {
-      expect(response.reason.split("\n")[0]).toBe("送信済み。作業が残っていれば続けてください。最後は通常のテキストで回答し、送った本文は繰り返さないでください。");
-      const rendered = JSON.stringify(await $.ui.render({ surface: "terminal", component: "Placed", requestId: "placed-row", props: { plugin: "agent-toolkit", id } }));
+        const rendered = JSON.stringify(await $.ui.render({ surface: "terminal", component: "Placed", requestId: "placed-row", props: { plugin: "agent-toolkit", id } }));
       expect(rendered).toContain('"text":"表示する本文"');
       expect(rendered).not.toContain("送達時刻");
       assertOutputPolicy("send_first", response.reason);
@@ -116,6 +115,7 @@ for (const invalid of [false, true]) {
     expect(responses[0]?.reason).toContain("配置結果を確認できません");
     expect(responses[0]?.reason).not.toContain("未送信");
     expect(responses[0]?.notDelivered).toBe(undefined);
+    assertOutputPolicy("send_first", responses[1]?.reason ?? "");
     const rendered = JSON.stringify(await $.ui.render({ surface: "terminal", component: "Placed", requestId: "placed-row", props: { plugin: "agent-toolkit", id: second } }));
     expect(rendered).toContain('"text":"表示する本文"');
     await clock.advance(100);
@@ -154,7 +154,7 @@ test("MCP送信済みの詳しい案内は初回だけ返し、新しい警告�
   on("fs.exists", () => ({ value: true }));
   on("session.id", () => ({ value: "guide" }));
   on("turn.start", (_$, e) => ({ turnId: e.turnId }));
-  on("fs.read", () => ({ value: JSON.stringify({ id, operation: "send_to_user", input: { message: "終了時刻は15:2xです。" }, expires: 99999999999 }) }));
+  on("fs.read", () => ({ value: JSON.stringify({ id, operation: "send_to_user", input: { message: id.startsWith("d") ? "初回の本文" : "終了時刻は15:2xです。" }, expires: 99999999999 }) }));
   on("fs.write", (_$, e) => { if (e.path.includes("/ui-response-")) responses.push(JSON.parse(e.text).reason); return { value: undefined }; });
   on("ui.place", () => ({ value: { isPlaced: true, requestId: "placed-row" } }));
   await $.turn.start({ text: "操作", turnId: "guide-turn" });
@@ -166,7 +166,7 @@ test("MCP送信済みの詳しい案内は初回だけ返し、新しい警告�
   expect(responses[1]).not.toContain("通常のテキスト");
   assertOutputPolicy("send_repeat", responses[1]?.split("\n")[0] ?? "");
   expect(responses[1]).toContain("時刻の一部が伏せ字");
-  expect((responses[1] ?? "").length).toBeLessThan((responses[0] ?? "").length);
+  expect(responses[0]).not.toContain("時刻の一部が伏せ字");
 });
 
 test("呼出しを識別できる報告の警告は送信結果の本文でなく応答の別欄で返す", async ($, on) => {

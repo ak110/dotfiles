@@ -210,36 +210,52 @@ async def test_accessible_workflows_filters_warnings_and_sse_status(browser_harn
     assert await page.locator("#answer-filter").input_value() == "all"
     await playwright.async_api.expect(page.get_by_label("source", exact=True)).to_have_id("source-filter")
     assert await page.locator("#source-filter option").all_text_contents() == [
-        "すべて",
-        "未設定",
-        "設定あり",
+        "all",
+        "human",
+        "agent",
         "implement",
         "add-awi-by-user",
     ]
+    await playwright.async_api.expect(page.locator("#source-filter")).to_have_value("all")
+    _entry_path(harness.root, "implemented.md").write_text(
+        "---\ntype: awi\nstate: inbox\ntarget_repo: example/repo\nsource: implement\n---\n\n実装済みの変更\n",
+        encoding="utf-8",
+    )
     async with page.expect_response(
         lambda response: response.url.endswith(
-            "/api/entries?type=awi&status=active&answered=all&period=all&source_kind=set&page=1"
+            "/api/entries?type=awi&status=active&answered=all&period=all&source=agent&page=1"
         )
     ):
-        await page.locator("#source-filter").select_option("set")
-    await playwright.async_api.expect(page.locator("#entry-list .entry-select")).to_have_count(2)
+        await page.locator("#source-filter").select_option("agent")
+    await playwright.async_api.expect(page.locator("#entry-list .entry-select")).to_have_count(3)
     await playwright.async_api.expect(awi_row).to_be_visible()
     await playwright.async_api.expect(empty_row).to_be_visible()
+    await playwright.async_api.expect(page.locator("#wi-effective-conditions")).to_contain_text("source: agent")
     async with page.expect_response(
         lambda response: response.url.endswith(
-            "/api/entries?type=awi&status=active&answered=all&period=all&source_kind=unset&page=1"
+            "/api/entries?type=awi&status=active&answered=all&period=all&source=human&page=1"
         )
     ):
-        await page.locator("#source-filter").select_option("unset")
+        await page.locator("#source-filter").select_option("human")
     await playwright.async_api.expect(page.locator("#entry-list .entry-select")).to_have_count(0)
+    await playwright.async_api.expect(page.locator("#wi-effective-conditions")).to_contain_text("source: human")
+    # pyfltr: allow-comment implementとadd-awi-by-userは、sourceが一致する投入元の項目だけを出す。
     async with page.expect_response(
         lambda response: response.url.endswith(
             "/api/entries?type=awi&status=active&answered=all&period=all&source=implement&page=1"
         )
     ):
         await page.locator("#source-filter").select_option("implement")
-    await playwright.async_api.expect(page.locator("#entry-list .entry-select")).to_have_count(0)
+    await playwright.async_api.expect(page.locator("#entry-list .entry-select")).to_have_text(["implemented.md"])
     await playwright.async_api.expect(page.locator("#wi-effective-conditions")).to_contain_text("source: implement")
+    async with page.expect_response(
+        lambda response: response.url.endswith(
+            "/api/entries?type=awi&status=active&answered=all&period=all&source=add-awi-by-user&page=1"
+        )
+    ):
+        await page.locator("#source-filter").select_option("add-awi-by-user")
+    await playwright.async_api.expect(page.locator("#entry-list .entry-select")).to_have_count(0)
+    await playwright.async_api.expect(page.locator("#wi-effective-conditions")).to_contain_text("source: add-awi-by-user")
     await page.locator("#clear-filters-button").click()
     await _open_filters(page)
 
@@ -302,19 +318,16 @@ async def test_search_input_opens_filters_only_for_search_mode(browser_harness: 
         await expect(search).to_be_focused()
         await expect(page.get_by_role("radio", name="条件検索")).to_be_checked()
         await page.locator("#state-filter").select_option("inbox")
-        preserved = await search.input_value()
         await page.get_by_role("radio", name="判断待ち").check()
         await expect(filters).to_be_hidden()
-        await expect(search).to_have_value(preserved)
-        await expect(page.locator("#wi-search-inactive")).to_be_visible()
-        await search.press("End")
+        await expect(search).to_have_value("")
         await search.press("b")
         await expect(filters).to_be_visible()
-        await expect(page.locator("#wi-search-inactive")).to_be_hidden()
-        await expect(search).to_have_value(preserved + "b")
+        await expect(search).to_have_value("b")
         await expect(page.locator("#state-filter")).to_have_value("inbox")
         await page.get_by_role("radio", name="通常表示").check()
         await expect(filters).to_be_hidden()
+        await expect(search).to_have_value("")
         assert await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
 
 
@@ -428,8 +441,8 @@ async def test_work_item_search_modes_preserve_conditions_and_clear(browser_harn
     await _open_filters(page)
     for field in ("kind", "state", "period", "answer", "important"):
         await playwright.async_api.expect(page.locator(f"#{field}-filter")).to_have_value("all")
-    for field in ("target", "source"):
-        await playwright.async_api.expect(page.locator(f"#{field}-filter")).to_have_value("")
+    await playwright.async_api.expect(page.locator("#target-filter")).to_have_value("")
+    await playwright.async_api.expect(page.locator("#source-filter")).to_have_value("all")
     await playwright.async_api.expect(page.get_by_label("ワークアイテムを検索", exact=True)).to_have_value("")
     assert await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
 
@@ -580,7 +593,7 @@ async def test_work_item_search_ime_and_pending_input_return_to_normal(browser_h
     await page.get_by_role("radio", name="通常表示", exact=True).check()
     await page.clock.fast_forward(300)
     await playwright.async_api.expect(page.locator("#entry-list .entry-select")).to_have_count(4)
-    await playwright.async_api.expect(search).to_have_value("不採用")
+    await playwright.async_api.expect(search).to_have_value("")
     held = asyncio.Event()
     release = asyncio.Event()
 
@@ -595,7 +608,8 @@ async def test_work_item_search_ime_and_pending_input_return_to_normal(browser_h
 
     await page.route("**/api/entries?*", hold_search)
     try:
-        await page.get_by_role("radio", name="条件検索", exact=True).check()
+        await search.fill("不採用")
+        await page.clock.fast_forward(300)
         await asyncio.wait_for(held.wait(), timeout=10)
         await page.get_by_role("radio", name="通常表示", exact=True).check()
         await playwright.async_api.expect(page.locator("#entry-list .entry-select")).to_have_count(4)

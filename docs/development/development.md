@@ -18,7 +18,7 @@ Python依存の同期では、Makefileから継承する`UV_FROZEN=1`を解除�
 適用内容だけを確認する場合は`mise bootstrap --dry-run`を使う。
 宣言済み状態との差分は`mise bootstrap status`で確認する。
 
-専用worktreeや回収予定の検証用複製の準備では、[develop-dotfilesの作業ツリーの準備](../../.claude/skills/develop-dotfiles/references/worktree.md#作業ツリーの準備)で、mise trustとローカル依存の同期を行う。
+専用worktreeや回収予定の検証用複製の準備では、[develop-dotfilesの作業ツリーの準備](../../.claude/skills/develop-dotfiles/SKILL.md#作業ツリーの準備)で、mise trustとローカル依存の同期を行う。
 初期セットアップは共有CLI、Git hookとcommit templateも登録するため、一時作業場所の準備には使わない。
 共有CLIの導入元は、回収後も存続する恒久作業ツリーに保つ。
 
@@ -117,7 +117,7 @@ Pythonの検出結果は従来どおりCode Scanningで管理する。
   1回の実行ごとに行う自動コードレビュー監査（`atk review-audit pending`）で取得し、削除済みマニフェストに
   紐づく誤検知は却下し、実在する脆弱性は依存更新へ回す。
   `atk wi process-loop`では、常駐のオーケストレーターが選定の前に同じ`atk review-audit pending`を確かめ、
-  1件以上か取得の失敗・解釈不能なら監査担当を起動し、全件0なら起動しない（定義は`agent-toolkit:process-wi/references/review-audit.md`「オーケストレーターの手順」）。
+  1件以上か取得の失敗・解釈不能なら監査担当を起動し、全件0なら起動しない（定義は`agent-toolkit:process-wi/SKILL.md`「オーケストレーターの手順」）。
   キューが空の間も、オーケストレーターは定期の仕事`queue`の期日（30分）に着手する候補が無ければ同じ`pending`を確かめ、結果を同じturnの選定へ渡す（`agent-toolkit:process-loop/references/periodic-jobs.md`）。
   どの場合もAWIは起票しない。
   Code Scanning由来のアラートは

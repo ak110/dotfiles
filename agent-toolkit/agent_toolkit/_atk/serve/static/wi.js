@@ -194,16 +194,18 @@ function bindEvents() {
   byId('empty-create-button').addEventListener('click', event => openCreateDialog(event.currentTarget));
   byId('clear-filters-button').addEventListener('click', handleClearFilters);
   byId('empty-clear-button').addEventListener('click', () => clearFilters({mode: 'search'}));
+  // pyfltr: allow-comment 通常表示と判断待ちは検索語を使わないため、切り替えで検索欄を空にする。他の条件は条件検索へ戻った時のために保つ。
   byId('wi-mode-normal').addEventListener('change', () => {
+    byId('search-input').value = '';
     void handleFilterChange({mode: 'normal'});
   });
   byId('wi-mode-search').addEventListener('change', () => {
     void handleFilterChange();
   });
   byId('wi-mode-waiting').addEventListener('change', () => {
-    void handleFilterChange({mode: 'waiting', reloadRepos: true});
+    byId('search-input').value = '';
+    void handleFilterChange({mode: 'waiting'});
   });
-  byId('waiting-target-filter').addEventListener('change', () => { void handleFilterChange({mode: 'waiting'}); });
   byId('empty-all-states-button').addEventListener('click', () => {
     byId('state-filter').value = 'all';
     handleFilterChange({reloadRepos: true});

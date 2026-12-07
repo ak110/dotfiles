@@ -238,7 +238,10 @@ def _review(flow: _Flow, record: dict[str, Any], wi: str) -> pathlib.Path:
     return table
 
 
-def _adopt(flow: _Flow, wi: str, commit: str, atk_argv: list[str] | None = None, *, revision: str | None = None) -> list[str]:
+def _adopt(
+    flow: _Flow, wi: str, commit: str, atk_argv: list[str] | None = None, *, legacy_revision: str | None = None
+) -> list[str]:
+    """採否のargvを作る。`legacy_revision`は撤去した版の照合を付ける旧い手順のargvを再現する。  pyfltr: allow-comment"""
     arguments = [
         "wi",
         "adopt",
@@ -249,7 +252,7 @@ def _adopt(flow: _Flow, wi: str, commit: str, atk_argv: list[str] | None = None,
         "--commit",
         commit,
     ]
-    arguments.extend(["--skip-push"] if revision is None else ["--expect-revision", revision])
+    arguments.extend(["--skip-push"] if legacy_revision is None else ["--expect-revision", legacy_revision])
     return [*atk_argv, *arguments] if atk_argv is not None else lane_integration_input.atk_script(*arguments)
 
 

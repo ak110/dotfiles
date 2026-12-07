@@ -461,8 +461,6 @@ class Operations:
             ):
                 continue
             source = _json_compatible(metadata.get("source"))
-            if filters.get("source_empty") == "true" and not (source is None or isinstance(source, str) and not source.strip()):
-                continue
             item_target_repo = _json_compatible(metadata.get("target_repo"))
             if not wi_filters.selection_matches(
                 kind=indexed.kind,
@@ -477,8 +475,6 @@ class Operations:
                 continue
             item_branch = _target_branch(metadata, item_target_repo, branch_registry)
             if target_branch_filter is not None and item_branch != target_branch_filter:
-                continue
-            if filters.get("source_kind") and ("unset" if source is None else "set") != filters["source_kind"]:
                 continue
             if query_terms:
                 search_values = (
@@ -560,6 +556,18 @@ class Operations:
             for row in entries
             if row.state in wi_constants.WI_ACTIVE_STATES
         ], warnings
+
+    def merge_awi_names(self) -> tuple[frozenset[str], list[dict[str, str]]]:
+        """終了済みを含む全状態のWIから、マージ用AWIのファイル名を返す。
+
+        `atk status`と同じ母集団と述語（`wi_filters.merge_branch`）で統合レーンを判定するためであり、
+        統合の途中で一部のマージ用AWIが終了しても統合レーンを通常のレーンに数えない。
+        pyfltr: allow-comment
+        """
+        entries, warnings = self._entry_index.scan(wi_constants.WI_STATES)
+        return frozenset(
+            row.path.name for row in entries if wi_filters.merge_branch(row.kind, row.metadata) is not None
+        ), warnings
 
     def entries_with_warnings(
         self,

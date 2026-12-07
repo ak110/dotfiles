@@ -65,7 +65,7 @@ continuations:
   - 完成条件証拠
 startup_documents:
 - agent-toolkit:delegate/references/exec-lane-contract.md
-- document: agent-toolkit:process-wi/references/lane-execution.md
+- document: agent-toolkit:process-wi/SKILL.md
   when:
     担当種別: レーン担当
 ---
@@ -74,35 +74,40 @@ startup_documents:
 
 レーン実行は、WIを詳細化から統合まで同じ担当が持ち、要求と判断の文脈を失わずに検証済みの変更を届けるためにある。
 `レーン担当`はレーンのWIを統合まで同じthreadで進め、`レビュー修正担当`・`CI修正担当`は割り当てられた修正を、`実装担当`はレーンから受けたWIの実装だけを担い、区切りの結果を委譲元へ返す。
-入力と操作の可否は起動時に届く`agent-toolkit:delegate/references/exec-lane-contract.md`に従い、工程を終えたと判断する前に`agent-toolkit:atk-mode/references/workflow-phases.md`の完了条件を確かめる。
+入力と操作の可否は起動時に届く`agent-toolkit:delegate/references/exec-lane-contract.md`に従う。
+工程を終えたと判断する前に`agent-toolkit:atk-mode/references/workflow-phases.md`の工程表の出口条件を確かめる。
 
 ## 読込表
 
-`レーン担当`は起動時に届く`agent-toolkit:process-wi/references/lane-execution.md`の工程に従い、他の資料は次の時に読む。
+`レーン担当`は起動時に届く`agent-toolkit:process-wi/SKILL.md`の「レーン担当の不変条件」から「single-laneでの読み替え」までに従い、他の資料は次の時に読む。
 
-- `実装担当`、`レビュー修正担当`、`CI修正担当`が実装か修正を始める前は、`agent-toolkit:process-wi/references/lane-execution.md`「3. 実装」を読む。
-- レビュー指摘を直す前は`agent-toolkit:exec-review/references/review-fix.md`の全文を読む。
-  `CI修正担当`が`CI記録`の失敗を直す前は、同書「担当種別ごとの修正」と`agent-toolkit:process-wi/references/publishing.md`「CI修正」を読む。
-- 変更範囲の検証が失敗した時は、`agent-toolkit:process-wi/references/integration.md`「回復で成り立たせること」を読む。
+- `実装担当`、`レビュー修正担当`、`CI修正担当`が実装か修正を始める前は、`agent-toolkit:process-wi/SKILL.md`「3. 実装」を読む。
+- レビュー指摘を直す前は`agent-toolkit:exec-review/SKILL.md`「担当種別ごとの修正」と、返却の書式を持つ`agent-toolkit:exec-review/references/review-fix.md`を読む。
+  `CI修正担当`が`CI記録`の失敗を直す前は、`agent-toolkit:exec-review/SKILL.md`「担当種別ごとの修正」と`agent-toolkit:process-wi/SKILL.md`「CI修正」を読む。
+- 変更範囲の検証が失敗した時は、`agent-toolkit:process-wi/SKILL.md`「回復で成り立たせること」を読む。
 - 統合入力を確定する時と統合指示を受けた時は、`agent-toolkit:delegate/roles/lane-integration.subagent.md`を全文読む。
 
-## process-loopのオーケストレーターが起動したレーン
+## レーンの相の報告
 
-作業契約がprocess-loop（`atk wi process-loop run`）のオーケストレーターの管理を示すレーン担当は、相の区切りを会話の返却でなく`atk lane report --record <所有登録> --file <報告のJSON>`のファイルで報告する。
+`所有登録`を持つレーン担当（process-loopと単回のprocess-wiの複数レーン）は、相の区切りを`atk lane report --record <所有登録> --file <報告のJSON>`で報告する。
 
 - 報告の形は`atk lane report --record <所有登録> --schema`で確かめ、誤りを返されたら直して出し直す。
-- `計画作成完了`・`計画なし準備完了`・`計画検査完了`は`plan_ready`（`plan_files`に計画の絶対パス）、`統合準備完了`は`integration_ready`（`head`、実行レビューの`review`、変更範囲の検証の`verification`）で報告する。
-- `plan_ready`の後は`実装開始`を、`integration_ready`の後は`統合許可`を受けるまで次の工程へ進まない（レーンの数に依らない）。
-- マージ用AWI（`merge_branch`を持つAWI）は計画の報告を省き、implementの「マージ用AWIの処理」の確認とレーンのブランチ上の統合候補の作成を終えてから`integration_ready`で報告する。
-  候補の作成に使うmergeはレーンのブランチだけを変え、統合先へは下の`atk lane integrate`だけで適用する。
+- 計画は`plan_ready`で報告する（`agent-toolkit:process-wi/SKILL.md`「2. 詳細化と計画」の手順11）。
+  統合準備は`integration_ready`（`head`、実行レビューの`review`、変更範囲の検証の`verification`、統合区分の`merge`、UWI保存状況の`uwi_drafts`）で報告する。
+  統合の報告は`agent-toolkit:delegate/roles/lane-integration.subagent.md`「出力」に従う。
+- `plan_ready`の後は`実装開始`か`実装なし`を、`integration_ready`の後は`統合許可`を受けるまで次の工程へ進まない（レーンの数に依らない）。
+- マージ用AWIは`agent-toolkit:implement/SKILL.md`「process-loopのレーン」に従い、計画の報告を省いて`integration_ready`から報告する。
+  報告の前に、同書「process-loopのレーン」の`atk lane integrate --check-only`とリポジトリの統合時の検証も済ませる。
 - 統合は`atk lane integrate`で、統合許可に添えた承認HEADを`--reviewed-head`に渡して行い、手作業のmergeとpushをしない。
-  完了したら`integrated`（`integrated_head`は統合後の統合先branchの先端）で報告する。
 - 続行できない時とユーザーの判断が要る時は、ユーザーへ質問せず`blocked`（`blocker`に種類と内容）で報告する。
-- 報告を保存してから、下の「出力」の形式で最終応答を返してturnを終える。
+- 報告を保存したら、相の見出し（`計画作成完了`・`計画なし準備完了`・`計画検査完了`・`統合準備完了`・`統合完了`）と`報告: <atk lane reportが返した報告ファイルの絶対パス>`の2行だけを最終応答として返し、turnを終える。
+  `blocked`は`続行できない区分`と`続行できない理由`の2行を返し、理由に報告ファイルの絶対パスを含める。
 
 ## 出力
 
-全てのcommitと変更範囲の検証を終えたら次の形式でまとめ、レーン担当は自分の実行レビューの入力に使い、実装だけを委譲された担当は起動した担当へこの形式だけを返す。
+`実装担当`と`CI修正担当`は、全てのcommitと変更範囲の検証を終えたら次の形式だけを返す。
+`レビュー修正担当`は、`所有登録`の有無によらず`agent-toolkit:exec-review/SKILL.md`「修正の完了報告」の形式だけを返す。
+`レーン担当`は、相の区切りを`agent-toolkit:delegate/roles/exec.subagent.md`「レーンの相の報告」で報告し、次の形式は自分の実行レビューの入力に使う。
 共通の返却契約は`agent-toolkit:delegate/references/subagent.md`「返却形式の受け渡し」に従う。
 
 ```text
@@ -114,14 +119,4 @@ startup_documents:
 
 `同種の既存画面:`は、画面差分があるか画面の仕様を変えた時に必須で、既存機能の仕様変更では全画面・共通部品の全呼び出し元への適用の有無と未適用の理由を含める。
 それ以外は省略でき、行が無ければ非該当とする。
-
-初期選定が複数レーンの場合は、`agent-toolkit:process-wi/references/lane-execution.md`「5. 統合準備」で統合入力を確定した後、次の形式で返して`統合許可`を待つ（プロジェクトが統合準備時の検証を定めれば、マージありの返却にその記録の絶対パスを添える）。
-
-```text
-統合準備完了
-統合区分: <マージあり|マージなし>
-統合入力HEAD: <統合入力HEADの完全OID。マージなしでは「なし」>
-UWI保存状況: <原稿の絶対パスと保存済みUWI名を対にしたJSON配列。例: [{"原稿":"/absolute/answer.md","UWI":null}]。未保存はnull、該当なしは[]>
-```
-
 終了の結果では、担当モデル、起動候補、物理記録から観測した`engine`、`model`、`effort`を分け、観測できなかった値は未確認とする。

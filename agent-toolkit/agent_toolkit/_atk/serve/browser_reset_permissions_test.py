@@ -14,9 +14,6 @@ pytestmark = [pytest.mark.browser]
 
 @pytest.fixture(autouse=True)
 def isolate_settings(monkeypatch, tmp_path):
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "config"))
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     monkeypatch.setattr(usage_refresh, "refresh", lambda **_kwargs: [])
 
 
@@ -43,6 +40,7 @@ async def test_settings_does_not_offer_any_reset_controls(screen_harness: _Scree
     await expect(settings.get_by_label("手動リセットを推奨する")).to_have_count(0)
 
 
+@pytest.mark.real_host
 @pytest.mark.parametrize("remote", [False, True])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_generic_settings_api_never_writes_reset_settings(screen_harness: _ScreenHarness, monkeypatch, remote) -> None:

@@ -8,16 +8,16 @@
 取得抽出はその読み取り操作の入力ファイル引数だけを使う。
 編集本文、JSON参照、履歴の検索語、別操作の定義名を結び付ける全文検索は行わない。
 外側セルと内側コマンド実行の記録に一意な帰属が無いため、両者は別々に判定する。
-用語、位置の構造、理由区分は`agent-toolkit:review-session/references/review-session-triage.md`「定義本文の読込の判定」が定義する。
+用語、位置の構造、理由区分は`agent-toolkit:review-session/SKILL.md`「定義本文の読込の判定」が定義する。
 動的な実行入力・対象展開と解析できない区間は、手順書を読む可能性がある場合に限って`definition-read-unresolved`へ分け、公開prepareの必須候補と索引へ接続する。
 シェル自体は実行しない。
 2026年10月29日の準備では、未確定の評価必須60候補・394呼出のうち、入力に`subagent`を含む呼出は11件だけで、残りは手順書と無関係なシェル操作だった。
 記録されたコードを実行する全面的な意味解釈は採用しない。
 取得の有無、取得の目的、結果の成否は独立した軸として原記録で判定し、編集、自身が受領した定義、返却後の検収は根拠を示して分類する。
 静的な入力と対象の対応は、実行結果の成功や本文の読了を確定するものではない。
-`agent-toolkit:delegate/references/delegation-launch.md`「送信」が禁止する起動準備の本文読込は、次の資料の判定に従う。
+`agent-toolkit:delegate/SKILL.md`「送信」が禁止する起動準備の本文読込は、次の資料の判定に従う。
 
-- `agent-toolkit:review-session/references/review-session-triage.md`「定義本文の読込の判定」
+- `agent-toolkit:review-session/SKILL.md`「定義本文の読込の判定」
 
 原因・対策・保存先の対応を必須とする。
 成功・単発・費用だけを理由に対策を省く判断から外す。

@@ -65,7 +65,7 @@ class TestLanguageRewrite:
         _write_session_state(tmp_path, sid, legacy)
         payload = {
             "tool_name": "AskUserQuestion",
-            "tool_input": {"questions": [{"question": text, "header": "確認", "options": []}]},
+            "tool_input": {"questions": [{"question": f"確認区分: 選好: 対象範囲\n{text}", "header": "確認", "options": []}]},
             "session_id": sid,
         }
         for attempt in range(2):
@@ -90,7 +90,13 @@ class TestLanguageRewrite:
             {
                 "tool_name": "AskUserQuestion",
                 "tool_input": {
-                    "questions": [{"question": "The process \x1b[2J \x00 finished.", "header": "確認", "options": []}]
+                    "questions": [
+                        {
+                            "question": "確認区分: 選好: 対象範囲\nThe process \x1b[2J \x00 finished.",
+                            "header": "確認",
+                            "options": [],
+                        }
+                    ]
                 },
             },
             env_overrides=_plan_file_state_env(tmp_path),

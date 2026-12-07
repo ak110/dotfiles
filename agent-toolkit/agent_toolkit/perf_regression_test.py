@@ -111,6 +111,7 @@ def test_cpu_only_regression_is_rejected_although_counts_match() -> None:
     assert not work_probe.judge_time([0.0030, 0.0034, 0.0032], [0.0098, 0.0101, 0.0105]).ok
 
 
+@pytest.mark.real_host
 @pytest.mark.skipif(sys.platform != "linux", reason="/procはLinuxだけが持つ")
 def test_host_process_scan_is_judged_but_own_thread_reads_are_only_recorded() -> None:
     """周期処理が/proc直下の列挙（全プロセスの走査）へ戻れば止め、自プロセスの/proc/self/taskの揺れでは止めない。"""

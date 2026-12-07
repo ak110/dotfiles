@@ -37,8 +37,8 @@ def summarize_saved_user_events(path: pathlib.Path, remaining: int) -> None:
         return
     heading = f"発話: 全{count}件\n"
     guide = (
-        """次の操作: `jq -c 'select(.kind == "user")' -- "<保存先の絶対パス>" | sed -n '1,20p'` のように、"""
-        "保存先から必要な範囲を読む\n"
+        "次の操作: 上の発話のrecordとlineを選び、`atk run-script session-review-evidence -- "
+        "--user-events-file <保存先の絶対パス> --user-event-at <record>:<line>`で本文を読む\n"
     )
     remaining -= len((heading + guide).encode("utf-8"))
     print(heading, end="")

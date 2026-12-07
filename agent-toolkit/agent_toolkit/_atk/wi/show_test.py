@@ -341,8 +341,6 @@ class TestShowOutputSaving:
         _write_awi_file(notes, "fb-001.md", body="# 表題1\n\n本文1")
         _write_awi_file(notes, "fb-002.md", body="# 表題2\n\n本文2")
         monkeypatch.setenv("CLAUDECODE", "1")
-        monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
-        monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local-app-data"))
         with pytest.raises(SystemExit) as exit_info:
             atk.main(["wi", "show", *selection, "--target-repo=all", "--skip-pull"], home=tmp_path)
         assert exit_info.value.code == 0

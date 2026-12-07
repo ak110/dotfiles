@@ -1,3 +1,4 @@
+import argparse
 from typing import Any
 
 from agent_toolkit._atk.wi.cli_parser_support import (
@@ -182,7 +183,7 @@ def _add_wi_add_parser(sub: Any) -> None:
             "投入元の識別子をfrontmatterのsourceへ記録する。"
             "エージェント環境の通常追加では、起動中の作業かスキルの名前（プラグイン接頭辞なし）が必須。"
             "例: --source=add-awi-by-user、該当が無ければ--source=agent。"
-            "エージェント環境ではhumanを拒否する。人間の直接投入ではsourceを省略する。"
+            "エージェント環境で未指定かhumanの場合は、警告してagentとして保存する。人間の直接投入ではsourceを省略する。"
             "本文先頭のfrontmatterに source がある場合は本オプションより優先する。"
         ),
     )
@@ -198,6 +199,7 @@ def _add_wi_add_parser(sub: Any) -> None:
     _arguments.add_target_repo_arg(
         add,
         help_extra=(
+            "通常は対象リポジトリのディレクトリ（worktree）のパスを指定し、URLはローカルにcloneが無い時だけ使う。"
             "ローカルパス指定時は指定worktree、正規化リモートURL指定時は"
             "ローカルHEADを持たないリポジトリ識別子として解決する。"
             "実行元worktreeのorigin以外の登録リモートだけに一致するURLは警告付きで受理する。"
@@ -341,7 +343,8 @@ def _add_mq_transition_parsers(sub: Any) -> None:
             "--allとは併用できない。"
         ),
     )
-    reject.add_argument("--expect-revision", metavar="OID", help="同期後も単一WIの更新版が一致する場合だけ不採用にする。")
+    # 撤去したWIの版の照合の引数。旧い手順のargvを止めないよう受理して読み捨てる。  pyfltr: allow-comment
+    reject.add_argument("--expect-revision", metavar="OID", help=argparse.SUPPRESS)
     _arguments.add_bulk_transition_args(reject, action_label="不採用")
     _arguments.add_target_repo_arg(
         reject,

@@ -84,7 +84,7 @@ Linuxは相互UID、Windowsは現在SIDのDACL・remote拒否とpeer PID世代�
 管理サービスと転送・接続プロセスの間の制御メッセージ（`service_transport.send`）と、資源のイベント列（`ResourceBroker.emit`）の種類と形は`service_wire.py`が定義し、依頼・応答・発生通知の分類を同モジュールのdocstringに記録する。
 発行側と消費側は種類名を直接書かずに同モジュールを参照するため、`service_wire.`で検索すれば両端を列挙できる。
 
-世代交代の各時点で受付可能と判断する信号と、旧世代との区別は次のとおり（`agent-basics:design-standards/references/design-runtime.md`「常駐サービス設計」の世代交代の例に対応する）。
+世代交代の各時点で受付可能と判断する信号と、旧世代との区別は次のとおり（`agent-basics:design-standards/SKILL.md`「常駐サービス設計」の世代交代の例に対応する）。
 
 - 予約直後: `reserve`は`generations.json`へ`ready`が偽の項目を足すだけで、受付先（`current`）は旧世代のまま。
   転送側は旧世代へ接続する。

@@ -19,11 +19,11 @@
 #settings-app #settings-group-links button { text-align: start; }
 
 #settings-content > section > h3 { margin-block-end: var(--space-2); }
-#settings-content details.settings-row {
+:is(#settings-content, #usage-content) details.settings-row {
   border-block-start: 1px solid var(--color-border);
 }
-#settings-content details.settings-row:is([hidden], [data-search-excluded]) { display: none; }
-#settings-content details.settings-row > summary {
+:is(#settings-content, #usage-content) details.settings-row:is([hidden], [data-search-excluded]) { display: none; }
+:is(#settings-content, #usage-content) details.settings-row > summary {
   display: flex;
   align-items: baseline;
   gap: var(--space-3);
@@ -32,23 +32,23 @@
   cursor: pointer;
   white-space: nowrap;
 }
-#settings-content details.settings-row > summary::before {
+:is(#settings-content, #usage-content) details.settings-row > summary::before {
   flex: none;
   content: "▸";
   color: var(--color-secondary-text);
 }
-#settings-content details.settings-row[open] > summary::before { content: "▾"; }
-#settings-content details.settings-row > summary::-webkit-details-marker { display: none; }
-#settings-content details.settings-row > summary:hover,
-#settings-content details.settings-row[open] > summary { background: var(--color-normal-hover); }
-#settings-content .settings-row-label {
+:is(#settings-content, #usage-content) details.settings-row[open] > summary::before { content: "▾"; }
+:is(#settings-content, #usage-content) details.settings-row > summary::-webkit-details-marker { display: none; }
+:is(#settings-content, #usage-content) details.settings-row > summary:hover,
+:is(#settings-content, #usage-content) details.settings-row[open] > summary { background: var(--color-normal-hover); }
+:is(#settings-content, #usage-content) .settings-row-label {
   flex: 0 1 auto;
   min-inline-size: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   font-weight: var(--weight-label);
 }
-#settings-content .settings-current-values {
+:is(#settings-content, #usage-content) .settings-current-values {
   flex: 1 1 0;
   min-inline-size: 0;
   overflow: hidden;
@@ -56,8 +56,8 @@
   text-align: end;
   font-variant-numeric: tabular-nums;
 }
-#settings-content details[open] > summary > .settings-current-values { display: none; }
-#settings-content details.settings-row[open] > summary > .settings-row-label {
+:is(#settings-content, #usage-content) details[open] > summary > .settings-current-values { display: none; }
+:is(#settings-content, #usage-content) details.settings-row[open] > summary > .settings-row-label {
   white-space: normal;
   overflow-wrap: anywhere;
 }
@@ -67,7 +67,7 @@
     margin-inline-start: auto;
   }
 }
-#settings-content .settings-account-badge {
+:is(#settings-content, #usage-content) .settings-account-badge {
   flex: none;
   white-space: nowrap;
 }
@@ -78,28 +78,28 @@
   border-radius: 50%;
   background: var(--color-warning);
 }
-#settings-content .settings-row-body {
+:is(#settings-content, #usage-content) .settings-row-body {
   display: grid;
   gap: var(--space-2);
   padding: var(--space-2) var(--space-2) var(--space-3) var(--space-5);
 }
-#settings-content .settings-row-body p { margin: 0; }
+:is(#settings-content, #usage-content) .settings-row-body p { margin: 0; }
 #settings-content .settings-setting-details:empty { display: none; }
 #settings-content .settings-setting-details { display: grid; gap: var(--space-1); }
 
-:is(#settings-content, #usage-payg-dialog) .settings-host-rows {
+:is(#settings-content, #usage-content, #usage-payg-dialog) .settings-host-rows {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
   gap: var(--space-2) var(--space-3);
   align-items: baseline;
 }
-:is(#settings-content, #usage-payg-dialog) .settings-host-row { display: contents; }
-:is(#settings-content, #usage-payg-dialog) .settings-host-row > label {
+:is(#settings-content, #usage-content, #usage-payg-dialog) .settings-host-row { display: contents; }
+:is(#settings-content, #usage-content, #usage-payg-dialog) .settings-host-row > label {
   grid-column: 1;
   font-weight: var(--weight-label);
 }
-:is(#settings-content, #usage-payg-dialog) .settings-host-row > :not(label) { grid-column: 2; }
-#settings-content .settings-host-value {
+:is(#settings-content, #usage-content, #usage-payg-dialog) .settings-host-row > :not(label) { grid-column: 2; }
+:is(#settings-content, #usage-content) .settings-host-value {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
@@ -107,20 +107,20 @@
   gap: var(--space-2);
   min-inline-size: 0;
 }
-#settings-content .settings-host-value :is(input:not([type="datetime-local"]), textarea) {
+:is(#settings-content, #usage-content) .settings-host-value :is(input:not([type="datetime-local"]), textarea) {
   inline-size: min(100%, 38rem);
 }
-#settings-content .settings-host-value input[inputmode="numeric"] { inline-size: min(100%, 12ch); }
+:is(#settings-content, #usage-content) .settings-host-value input[inputmode="numeric"] { inline-size: min(100%, 12ch); }
 #settings-content .settings-host-error { color: var(--color-warning); }
-#settings-content :is(.settings-row-result, .settings-row-note, .settings-item-result):empty,
+:is(#settings-content, #usage-content) :is(.settings-row-result, .settings-row-note, .settings-item-result):empty,
 #settings-content .settings-row-note[hidden] { display: none; }
-#settings-content .settings-row-result[role="alert"] { color: var(--color-warning); }
-#settings-content .settings-row-result { scroll-margin-block: var(--space-1); }
-#settings-content .settings-item-form > .form-actions {
+:is(#settings-content, #usage-content) .settings-row-result[role="alert"] { color: var(--color-warning); }
+:is(#settings-content, #usage-content) .settings-row-result { scroll-margin-block: var(--space-1); }
+:is(#settings-content, #usage-content) .settings-item-form > .form-actions {
   align-items: baseline;
   margin-block-start: var(--space-2);
 }
-#settings-content .settings-item-result { margin-inline-end: auto; }
+:is(#settings-content, #usage-content) .settings-item-result { margin-inline-end: auto; }
 
 #settings-content [data-repository] .settings-host-rows { display: block; }
 #settings-content .settings-repository-hosts th { white-space: nowrap; }
@@ -147,13 +147,24 @@
   text-align: start;
   vertical-align: baseline;
 }
-#settings-content .settings-repository-hosts input { inline-size: 100%; min-inline-size: 10rem; }
+#settings-content .settings-repository-hosts :is(thead th, tbody th):first-child { inline-size: 100%; }
+#settings-content .settings-repository-hosts :is(thead th:not(:first-child), td) { text-align: end; }
+#settings-content .settings-repository-hosts tr > :last-child { padding-inline-end: var(--space-3); }
+#settings-content .settings-repository-hosts input { inline-size: 24rem; max-inline-size: 100%; min-inline-size: 10rem; }
+#settings-content .settings-repository-field-label { display: none; }
 @media (width <= 48rem) {
-  :is(#settings-content, #usage-payg-dialog) .settings-host-rows { grid-template-columns: minmax(0, 1fr); }
-  :is(#settings-content, #usage-payg-dialog) .settings-host-row > :is(label, :not(label)) { grid-column: 1; }
+  :is(#settings-content, #usage-content, #usage-payg-dialog) .settings-host-rows { grid-template-columns: minmax(0, 1fr); }
+  :is(#settings-content, #usage-content, #usage-payg-dialog) .settings-host-row > :is(label, :not(label)) { grid-column: 1; }
   #settings-content .settings-repository-hosts thead { display: none; }
   #settings-content .settings-repository-hosts tr { display: grid; padding-block: var(--space-2); }
   #settings-content .settings-repository-hosts :is(th, td) { border: 0; }
+  #settings-content .settings-repository-hosts input { inline-size: 100%; }
+  #settings-content .settings-repository-hosts :is(thead th:not(:first-child), td) { text-align: start; }
+  #settings-content .settings-repository-field-label {
+    display: block;
+    margin-block-end: var(--space-1);
+    font-weight: var(--weight-label);
+  }
 }
 
 .settings-engine-order-field {
@@ -191,16 +202,16 @@
 #settings-content .settings-host-failures { margin-block: var(--space-2); }
 #settings-content .settings-host-failures p { margin: 0; }
 @media (width <= 48rem) {
-  #settings-content details.settings-row > summary {
+  :is(#settings-content, #usage-content) details.settings-row > summary {
     flex-wrap: wrap;
     row-gap: var(--space-1);
     white-space: normal;
   }
-  #settings-content .settings-row-label {
+  :is(#settings-content, #usage-content) .settings-row-label {
     flex: 1 1 0;
     overflow-wrap: anywhere;
   }
-  #settings-content .settings-current-values {
+  :is(#settings-content, #usage-content) .settings-current-values {
     box-sizing: border-box;
     flex: 1 0 100%;
     order: 3;
@@ -208,11 +219,12 @@
     overflow-wrap: anywhere;
     text-align: start;
   }
-  #settings-content .settings-account-badge {
+  :is(#settings-content, #usage-content) .settings-account-badge {
     box-sizing: border-box;
     flex: 1 0 100%;
     order: 4;
     padding-inline-start: var(--space-5);
     white-space: normal;
   }
+  :is(#settings-content, #usage-content) .settings-row-body { padding-inline-start: var(--space-2); }
 }

@@ -63,10 +63,9 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
   }
 
   function renderEvent(event, index, linkTarget, nested = false) {
-    const allEvents = event.kind === "tool_call" && conversationOnly;
     return renderSessionEvent(event, index, {
       formatTime, scope: detailEl, nested, linked: matchesLinkTarget(event, linkTarget),
-      link: event.line != null && selected ? {href: eventUrl(event, conversationOnly && !allEvents), allEvents} : null,
+      link: event.line != null && selected ? {href: eventUrl(event)} : null,
       renderResult: () => !conversationOnly && !nested && Number.isInteger(event.result_index) ?
         renderEvent(currentDetail.events[event.result_index], event.result_index, linkTarget, true) : null,
     });
@@ -254,16 +253,15 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     return target && event.line === target.line && (target.ordinal === null || event.ordinal === target.ordinal);
   }
   function detailEvents(detail) {
+    // pyfltr: allow-comment 会話だけの表示は発話・依頼・報告を出し、ツール実行のまとめ（rank 3）は出さない。
     if (conversationOnly) return (detail.conversation ?? []).flatMap(row => {
       const source = detail.events[row.index];
-      if (!source) return [];
+      if (!source || row.rank === 3) return [];
       const event = {...source, text: row.text};
       if (row.rank === 1) {
         const request = source.kind === "user" || source.kind === "injected";
         if (!request && !row.text) return [];
         event.conversationLabel = request ? "委譲元からの依頼" : "委譲先の最終発話";
-      } else if (row.rank === 3) {
-        event.conversationLabel = row.label.replace(/^- /u, "").replace(/ record:\d+/u, "").replace(/: $/u, "");
       }
       return [{index: row.index, event}];
     });

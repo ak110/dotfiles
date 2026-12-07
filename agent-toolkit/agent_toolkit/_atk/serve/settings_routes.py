@@ -4,7 +4,6 @@ import contextlib
 import datetime
 import json
 import math
-import pathlib
 import re
 import subprocess
 import time
@@ -18,7 +17,7 @@ from agent_toolkit._atk.serve.config import ServeConfig
 from agent_toolkit._atk.serve.remote import SSH_SESSION_OPTIONS
 from agent_toolkit._atk.serve.shell_routes import json_no_store, no_store, render_index, safe_base_path
 from agent_toolkit._atk.wi.web_input import WebInputError, web_input_error_from
-from agent_toolkit._common import network_failures, network_retry
+from agent_toolkit._common import network_failures, network_retry, storage_locations
 from agent_toolkit._common.process_tree import run_with_timeout
 lazy from agent_toolkit._atk.loop import service as loop_service
 
@@ -511,7 +510,7 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
                     remember_snapshot(host, snapshot, runner)
                 else:
                     start_catalog_refresh()
-                    snapshot = await asyncio.to_thread(config.settings_snapshot, pathlib.Path.home())
+                    snapshot = await asyncio.to_thread(config.settings_snapshot, storage_locations.process_home())
                     snapshot["listen"] = {
                         "serve_host": [serve.host, serve.host_source],
                         "serve_port": [serve.port, serve.port_source],

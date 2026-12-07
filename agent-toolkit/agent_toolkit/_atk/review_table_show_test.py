@@ -455,3 +455,41 @@ def test_summary_counts_only_new_adopted_rows_without_acceptance_result(
         "unanswered_count": 2,
         "answered_count": 3,
     }
+
+
+def test_show_points_to_similar_review_section_only_for_recorded_rows(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "plan.exec-review.tsv"
+    table.add(path, "1", _TRACK, "位置1", "指摘1")
+    table.add(path, "1", _TRACK, "位置2", "指摘2")
+    record = review_bodies.similar_review_record(path, 2)
+    capsys.readouterr()
+
+    assert table.show(path, output_format="jsonl") == 0
+    items = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert "similar-review" not in items[0]
+    assert items[1]["similar-review"] == {"path": str(record), "section": "## 行2"}
+
+    assert table.show(path) == 0
+    captured = capsys.readouterr()
+    assert [line.split("\t", 1)[0] for line in captured.out.splitlines()] == ["1", "2"]
+    assert captured.err.splitlines() == [f"行2の類似見直しの記録: {record} の`## 行2`"]
+
+
+def test_rows_responded_before_the_record_existed_are_read_as_before(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "review.tsv"
+    table.add(path, "1", _TRACK, "位置", "指摘")
+    table.record_decision(path, 1, repair_decision())
+    record = review_bodies.similar_review_record(path, 1)
+    table.respond(path, "", "", "", "", review_bodies.response_body("修正した", similar=3), "", row_id=1)
+    record.unlink()
+    capsys.readouterr()
+
+    assert table.validate(path) == 0
+    assert table.summary(path, 1)["unanswered_count"] == 0
+    capsys.readouterr()
+    assert table.show(path, output_format="jsonl") == 0
+    assert "similar-review" not in json.loads(capsys.readouterr().out)

@@ -24,6 +24,7 @@ _EXPECTED: dict[bundle_kinds.BundleKind, _Expected] = {
     bundle_kinds.BUGS: _Expected(f"{_STEM}.bugs.md", f"{_STEM}.md", False, False, True, True),
     bundle_kinds.PLAN_REVIEW: _Expected(f"{_STEM}.plan-review.tsv", f"{_STEM}.md", False, True, True, False),
     bundle_kinds.EXEC_REVIEW: _Expected(f"{_STEM}.exec-review.tsv", f"{_STEM}.md", False, True, True, True),
+    bundle_kinds.SIMILAR_REVIEW: _Expected(f"{_STEM}.similar-review.md", f"{_STEM}.md", False, False, True, True),
     bundle_kinds.PRIOR_HANDOFFS: _Expected(f"{_STEM}.prior-handoffs.json", f"{_STEM}.md", False, False, False, True),
     bundle_kinds.PRIOR_HANDOFF_REVIEW: _Expected(
         f"{_STEM}.prior-handoff-review.json", f"{_STEM}.md", False, False, False, True

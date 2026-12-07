@@ -20,9 +20,8 @@ import requests
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
-from agent_toolkit._common import network_failures, network_retry
+from agent_toolkit._common import network_failures, network_retry, state_paths
 from agent_toolkit._common.atomic_file import atomic_write
-from agent_toolkit._common.state_paths import state_dir
 
 _LOGGER = logging.getLogger(__name__)
 _FIXED_HOSTS = frozenset({"fcm.googleapis.com", "updates.push.services.mozilla.com", "web.push.apple.com"})
@@ -265,7 +264,7 @@ class WebPush:
 
 
 def default_directory() -> Path:
-    return state_dir() / "serve" / "web-push"
+    return state_paths.state_dir() / "serve" / "web-push"
 
 
 def screen_url(path: str) -> str:

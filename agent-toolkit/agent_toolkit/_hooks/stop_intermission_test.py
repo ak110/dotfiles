@@ -10,6 +10,7 @@ from collections.abc import Callable
 import pytest
 
 from agent_toolkit._common import session_state
+from agent_toolkit._common.send_to_user import COMPLETION_ENDING
 from agent_toolkit._hooks import (
     delivered_repost_gate,
     stop,
@@ -224,7 +225,9 @@ def runtime_review_stop(tmp_path: pathlib.Path, receipt: dict, machine: str, *, 
         _ui_result(call, receipt),
         *_machine_input(machine),
     ]
-    payload = _payload(entries, tmp_path, last_assistant_message="## 作業完了報告\n作業を完了した。" if final else "…")
+    payload = _payload(
+        entries, tmp_path, last_assistant_message=f"## 作業完了報告\n作業を完了した。\n\n{COMPLETION_ENDING}" if final else "…"
+    )
     termination_evidence.observe_tool(
         json.dumps(
             {
