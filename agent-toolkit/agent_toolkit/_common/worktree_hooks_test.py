@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import http.client
 import http.server
 import io
 import json
@@ -260,6 +261,44 @@ def test_invalid_http_response_preserves_error_and_partial_resource(tmp_path: pa
             assert str(evidence) in str(failure.value) and destination.is_dir()
             observed = json.loads(evidence.read_text(encoding="utf-8"))
             assert observed["error"] and json.loads(observed["stdout"]) == response_body
+        finally:
+            server.shutdown()
+            thread.join(timeout=10)
+        assert not thread.is_alive()
+
+
+def test_truncated_http_response_is_recorded_as_hook_failure(tmp_path: pathlib.Path) -> None:
+    repo, destination = tmp_path / "repo", tmp_path / "partial"
+    settings = repo / ".claude/settings.local.json"
+    settings.parent.mkdir(parents=True)
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            self.rfile.read(int(self.headers["Content-Length"]))
+            destination.mkdir()
+            self.send_response(200)
+            self.send_header("Content-Length", "100")
+            self.end_headers()
+            self.wfile.write(b'{"hookSpecificOutput"')
+            self.wfile.flush()
+            self.close_connection = True
+
+        def log_message(self, *args: object, **kwargs: object) -> None:
+            del args, kwargs
+
+    with http.server.HTTPServer(("127.0.0.1", 0), Handler) as server:
+        thread = threading.Thread(target=server.serve_forever)
+        thread.start()
+        try:
+            hook = {"type": "http", "url": f"http://127.0.0.1:{server.server_port}/"}
+            settings.write_text(json.dumps({"hooks": {"WorktreeCreate": [{"hooks": [hook]}]}}), encoding="utf-8")
+            diagnostics = tmp_path / "diagnostics"
+            with pytest.raises(ValueError, match="途中資源を保持した") as failure:
+                worktree_hooks.create(repo, "fixed", "owner", timeout=10, diagnostics_directory=diagnostics)
+            evidence = diagnostics / "WorktreeCreate-0.json"
+            assert isinstance(failure.value.__cause__, http.client.IncompleteRead)
+            assert str(evidence) in str(failure.value) and destination.is_dir()
+            assert "IncompleteRead" in json.loads(evidence.read_text(encoding="utf-8"))["error"]
         finally:
             server.shutdown()
             thread.join(timeout=10)
