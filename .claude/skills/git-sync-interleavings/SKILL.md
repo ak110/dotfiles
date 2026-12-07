@@ -230,4 +230,4 @@ Wの起動1回の内側にある再試行は、製品コードの上限を使う
   Linux（Git 2.47.3）の全6シナリオを1つのプロセスで再検証し、6件成功・既知の反例1件（98通り）の想定どおりの失敗だった（4,150秒、負荷平均約35の共有ホスト）。
   順序の数は403・17・395・199・38・587通りで、前回と同じだった。
   補助試験と関連試験274件も成功した。
-  有界検査の範囲に、拒否の時点でremoteが手元のHEADを既に持つ状態を加えた（`references/push-retry-bounded.md`）。
+  有界検査の範囲に、拒否の時点でremoteが手元のHEADを既に持つ状態を加えた（`.claude/skills/git-sync-interleavings/references/push-retry-bounded.md`）。
