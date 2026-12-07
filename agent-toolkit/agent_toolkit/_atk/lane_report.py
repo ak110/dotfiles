@@ -56,6 +56,25 @@ class Blocker(_Strict):
     detail: Text
 
 
+class UwiDraft(_Strict):
+    draft: str
+    uwi: str | None
+
+
+class DeferredAdopt(_Strict):
+    awi: str
+    commit: str
+
+
+class IntegrationOutcome(_Strict):
+    plans: tuple[str, ...]
+    adopted: tuple[str, ...]
+    rejected: tuple[str, ...]
+    deferred: tuple[DeferredAdopt, ...]
+    agent_docs: tuple[str, ...]
+    agent_docs_total: tuple[str, ...]
+
+
 class LaneReport(_Strict):
     lane_id: str
     phase: Literal["plan_ready", "integration_ready", "integrated", "blocked"]
@@ -66,6 +85,10 @@ class LaneReport(_Strict):
     verification: VerificationEvidence | None = None
     integrated_head: GitOid | None = None
     blocker: Blocker | None = None
+    merge: bool | None = None
+    wis: tuple[str, ...] = ()
+    uwi_drafts: tuple[UwiDraft, ...] = ()
+    outcome: IntegrationOutcome | None = None
 
 
 class ReportFacts(_Strict):
@@ -134,6 +157,43 @@ def problems(record: dict[str, Any], report: LaneReport, observed: ReportFacts) 
     return found
 
 
+_REQUIRED_FIELDS = {"plan_ready": ("merge",), "integration_ready": ("merge",), "integrated": ("outcome",)}
+
+
+def field_problems(report: LaneReport) -> list[str]:
+    found = [
+        f"{name}が無い（phaseが{report.phase}の時は必須）"
+        for name in _REQUIRED_FIELDS.get(report.phase, ())
+        if getattr(report, name) is None
+    ]
+    if report.phase == "plan_ready" and not report.wis:
+        found.append("wisが空（phaseがplan_readyの時は計画が覆うAWIのファイル名を並べる）")
+    if report.outcome is not None and not set(report.outcome.agent_docs) <= set(report.outcome.agent_docs_total):
+        found.append("outcome.agent_docs_totalがoutcome.agent_docsを含まない（累積は今回分と前回までの和集合）")
+    return found
+
+
+def read_report(path: pathlib.Path) -> LaneReport:
+    return LaneReport.model_validate_json(path.read_text(encoding="utf-8"))
+
+
+RETURN_LINE = "報告: "
+
+
+def returned_report(lines: list[str], phase: str) -> LaneReport | None:
+    paths = [line.removeprefix(RETURN_LINE).strip() for line in lines if line.startswith(RETURN_LINE)]
+    if len(paths) != 1:
+        return None
+    path = pathlib.Path(paths[0])
+    if not path.is_absolute() or path.parent.name != REPORTS:
+        return None
+    try:
+        report = read_report(path)
+    except OSError, ValueError:
+        return None
+    return report if report.phase == phase else None
+
+
 def save(record_path: pathlib.Path, report: LaneReport) -> pathlib.Path:
     directory = reports_directory(record_path)
     directory.mkdir(parents=True, exist_ok=True)
@@ -169,7 +229,7 @@ def dispatch(args: argparse.Namespace) -> int:
             "\n".join(("報告の形が誤り", *(f"- {line}" for line in validation_problems(error)))), next_action=resubmit
         )
         return 1
-    found = problems(record, report, facts(record, report))
+    found = field_problems(report) + problems(record, report, facts(record, report))
     if found:
         outcome.report_failure(
             "\n".join(("報告をGitの事実と照合できない", *(f"- {line}" for line in found))), next_action=resubmit

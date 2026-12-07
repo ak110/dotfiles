@@ -146,12 +146,23 @@ def test_priority_integration_receipt_recovers_oid_after_lane_worktree_cleanup(t
     shared = git_repository.init_repository(tmp_path / "integration")
     head = git_repository.commit_all(shared, "integrated")
     names = ("20261203-085921-001.md", "20261203-090107-001.md")
-    lines = [
-        "統合完了",
-        f"統合後のHEAD: {head[:9]}",
-        f"adoptしたWI: {names[0]}",
-        f'adoptを延期したAWIとcommit: [{{"awi":"{names[1]}","commit":"{head[:9]}"}}]',
-    ]
+    report = tmp_path / "lanes" / "reports" / "lane-01-1-integrated.json"
+    report.parent.mkdir(parents=True)
+    outcome = {"plans": [], "adopted": [names[0]], "rejected": [], "deferred": [{"awi": names[1], "commit": head[:9]}]}
+    report.write_text(
+        json.dumps(
+            {
+                "lane_id": "lane-01",
+                "phase": "integrated",
+                "head": head,
+                "summary": "統合した",
+                "integrated_head": head,
+                "outcome": {**outcome, "agent_docs": [], "agent_docs_total": []},
+            }
+        ),
+        encoding="utf-8",
+    )
+    lines = ["統合完了", f"報告: {report}"]
     assert progress_evidence_lifecycle.integrated_receipt(lines, shared) == (head, frozenset(names))
     assert progress_evidence_lifecycle.integrated_receipt(["統合準備完了", *lines[1:]], shared) is None
     assert progress_evidence_lifecycle.integrated_receipt(lines, tmp_path) is None

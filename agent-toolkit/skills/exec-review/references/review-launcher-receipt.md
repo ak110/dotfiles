@@ -83,7 +83,8 @@
    - 元のWI全体の条件別判定が`agent-toolkit:exec-review/references/review-record-acceptance.md`「統合時の完成条件判定」の受理条件を満たす。
    - 全ての指摘管理表の未解決の指摘が0件である。
 2. 指摘管理表は`agent-toolkit:exec-review/references/review-record-table.md`「レビュー指摘管理表の保存」に従って保存するか削除する。
-3. 統合は実行レビューの受理の後に行い、複数レーンの実行では`統合準備完了`を返して、メインから`統合許可`を受けてから統合へ進む（process-wiの統合の許可）。
+3. 統合は実行レビューの受理の後に行う。
+   複数レーンの実行では`atk lane report`の`integration_ready`で報告し（`agent-toolkit:delegate/roles/exec.subagent.md`「レーンの相の報告」）、メインから`統合許可`を受けてから統合へ進む（process-wiの統合の許可）。
    `process-wi`の最終検証は、`agent-toolkit:process-wi/references/lane-execution.md`の統合準備で行う。
 
 ## エスカレーションの事由別の扱い
