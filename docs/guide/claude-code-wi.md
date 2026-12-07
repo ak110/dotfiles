@@ -160,7 +160,7 @@ process-loopは系統ごとに処理し、登録パスの作業ツリーのブ�
 要対応、対象別のWI件数、レーンとセッション、取得できなかった情報を分けて表示する。
 `atk status --target-repo ~/project` でその対象に限定できる。
 既定ではローカルの情報だけを読み、private-notesの最新の内容が必要な時だけ `--pull` を指定する。
-`atk wi process-loop status` はスーパーバイザー自身の稼働を表示する別のコマンドである。
+`atk wi process-loop status` はスーパーバイザー自身の稼働と、process-loop画面と同じ直近3時間・30分の採用件数（マージ用AWIを除く値と含めた値）を表示する別のコマンドである。
 
 公開GitHubリポジトリの開いているIssueとPRの取り込みは、登録ごとに有効にできる（初期値は無効）。
 

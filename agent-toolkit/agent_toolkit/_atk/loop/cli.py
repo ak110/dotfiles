@@ -40,7 +40,28 @@ def _state(directory: pathlib.Path) -> dict:
     return value if isinstance(value, dict) else {}
 
 
-def print_status() -> None:
+def _count_text(value: int | None) -> str:
+    return "未確認" if value is None else f"{value}件"
+
+
+def print_throughput(private_notes: pathlib.Path, now: float) -> None:
+    """process-loop画面と同じ定義の採用件数を書く。
+
+    オーケストレーターと監査役が`exec`なしで読めるようにする。  pyfltr: allow-comment
+    """
+    from agent_toolkit._atk.serve import process_loop_status, wi_operations  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+
+    counts = process_loop_status.throughput(wi_operations.Operations(private_notes), now)
+    short, long = counts["windows"]
+    print(
+        f"採用（マージ用AWIを除く）: 直近3時間 {_count_text(long['adopted_regular'])}、"
+        f"直近30分 {_count_text(short['adopted_regular'])}"
+        f"（マージ用AWIを含めると直近3時間 {_count_text(long['adopted'])}）"
+    )
+    print(f"着手できる通常のAWI: {_count_text(counts['ready_regular'])}")
+
+
+def print_status(private_notes: pathlib.Path | None = None) -> None:
     directory = runner.root()
     if runner.is_running(directory):
         pid = (runner.read_heartbeat(directory) or {}).get("pid", "不明")
@@ -63,6 +84,8 @@ def print_status() -> None:
         print(f"止まった理由: {stopped.get('detail')}")
     except OSError, ValueError, AttributeError:
         pass
+    if private_notes is not None:
+        print_throughput(private_notes, time.time())
     print(f"記録: {directory}")
 
 
