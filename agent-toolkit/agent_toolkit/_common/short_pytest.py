@@ -93,7 +93,7 @@ def pytest_arguments(argv: collections.abc.Sequence[str]) -> list[str] | None:
 
 
 def requests_workers(arguments: collections.abc.Sequence[str]) -> bool:
-    """起動引数でxdistのworkerを1つ以上求めたかを返す。明示の並列は利用者の選択として保つ。  pyfltr: allow-comment"""
+    """起動引数でxdistのworkerを1つ以上求めたかを返す。明示の並列はユーザーの選択として保つ。  pyfltr: allow-comment"""
     for index, argument in enumerate(arguments):
         name, separator, value = argument.partition("=")
         if name in {"-n", "--numprocesses"}:
