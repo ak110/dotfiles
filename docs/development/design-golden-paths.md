@@ -144,7 +144,7 @@
 
 ユーザーが別環境へWIを移すbatで使う`atk wi list --pull`・`show --all --skip-pull`・`rm --all --skip-pull`（等号付きの`--target-repo`を複数）を経路`wi-transfer`として載せた（ユーザーの要望）。
 `listing.py`はprocess-loop-selectionの持ち主のため、同じ試験をprocess-loop-selectionの`tests`にも加え、どちらの持ち主の変更でも選ばれるようにした。
-`show.py`の`--all`の絞り込みを外す変更で、選定（`golden_paths.matched_paths`）が`wi-transfer`を選び、経路の試験が失敗することを手元で確かめた。
+`show.py`の`--all`で`--target-repo`の条件を外す変更で、選定（`golden_paths.matched_paths`）が`wi-transfer`を選び、経路の試験が失敗することを手元で確かめた。
 
 ### CIでの配線の確認
 
