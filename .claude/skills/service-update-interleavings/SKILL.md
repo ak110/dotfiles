@@ -1,5 +1,5 @@
 ---
-verified-digest: 6ceeefb4396a2aa43e97edb1312562d6f8e86efb135277a6ebb85aeb914c7eea
+verified-digest: 1eeff0dc54b190646a2d83fa861d3c408ccc5ba97bdef7119efeefae010c81bc
 name: service-update-interleavings
 user-invocable: false
 description: >
@@ -35,6 +35,9 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_SERVICE_UPDATE_INTERLEAVINGS=all uv ru
   実際の索引に対して、生存する先発は上書きされず、先発の退役は後発の所有記録を消さず、新しい受付から旧版に戻らないことを確かめる。
   プロセスの生死は代用する。
   生存確認を無効にした対照では、生存中の上書きを拒否できず失敗した。
+- 環境変数で実行される重いシナリオは、試験ファイルの指定（`agent-toolkit/agent_toolkit/_testing/exhaustive_marks.py`）で試験全体の打ち切りを外し、CPU上限を列挙の量に見合う値へ上げる。
+  ホストの負荷で所要が延びても、上のコマンドとプロジェクトの既定の起動（`uv run --frozen pytest -n0 <試験ファイル>`に環境変数を付ける形）のどちらでも打ち切りで落ちない。
+  ハングは1つの順序の実行の上限（`_ORDER_TIMEOUT_SECONDS`、60秒）で検出する。
 - 出力はシナリオごとに、順序の数、所要、公開の有無と後続の起動の結果（`published/later`）の分布、違反した性質と最初の反例（手順の列）である。
 
 ## 対応と前提

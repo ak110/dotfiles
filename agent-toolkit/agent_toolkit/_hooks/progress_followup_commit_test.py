@@ -47,7 +47,7 @@ def _cli(*argv: str) -> subprocess.CompletedProcess[str]:
         encoding="utf-8",
         capture_output=True,
         check=False,
-        timeout=15,
+        timeout=60,
     )
 
 

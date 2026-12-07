@@ -158,7 +158,10 @@ def test_public_commit_counts_slot_wait_in_timeout_and_does_not_start_commit(tmp
 
     assert code == 124, stderr.read_text(encoding="utf-8")
     assert elapsed < 20
-    assert "commitは開始していない" in stderr.read_text(encoding="utf-8")
+    message = stderr.read_text(encoding="utf-8")
+    assert "commitは開始していない" in message
+    assert message.count("その解放を待ってからcommitを開始する") == 1, message
+    assert "label=holder" in message
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == base
     assert git_repository.git_output(repo, "diff", "--cached", "--name-only") == "tracked"
 

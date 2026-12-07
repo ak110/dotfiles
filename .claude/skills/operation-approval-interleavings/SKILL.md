@@ -1,5 +1,5 @@
 ---
-verified-digest: b6574df8466411c57e358f1203c257145e576aecacf82eafc6f57e948e0d1437
+verified-digest: d70ad7e73b8d1869c261a56940b22b20f26a28486937f544c02a7a2a5e6e3caf
 name: operation-approval-interleavings
 user-invocable: false
 description: >
@@ -31,6 +31,9 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_OPERATION_APPROVAL_INTERLEAVINGS=all u
 - 変数が無い時は、取消を含まない10シナリオ（各10通り以下）だけを通常の試験（`make test`、CI）で実行し、取消を含む10シナリオは`skip`になる。
   全20シナリオは約1,430通りで約20〜26秒（2026年11月24日、Linux、1つのプロセス）かかり、通常の試験のCPU警告ライン（1試験0.5秒）を超えるためである。
   取消を含まない10シナリオは、通常の試験の設定で合計約2.5秒である。
+- 環境変数で実行される重いシナリオは、試験ファイルの指定（`agent-toolkit/agent_toolkit/_testing/exhaustive_marks.py`）で試験全体の打ち切りを外し、CPU上限を列挙の量に見合う値へ上げる。
+  ホストの負荷で所要が延びても、上のコマンドとプロジェクトの既定の起動（`uv run --frozen pytest -n0 <試験ファイル>`に環境変数を付ける形）のどちらでも打ち切りで落ちない。
+  ハングは手順ごとの上限（`step_timeout`、30秒）で検出する。
 - 出力はシナリオごとに、順序の数、所要、許可した件数と保存後の承認の状態（`state/remaining`）の分布、違反した性質、性質ごとの最初の反例（主体ごとの手順の列）である。
 
 ## 対応と前提

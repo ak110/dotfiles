@@ -9,6 +9,7 @@ import playwright.async_api
 import pytest
 
 from agent_toolkit._atk import run_skill_execution
+from agent_toolkit._atk.serve import sessions as serve_sessions
 from agent_toolkit._atk.serve import sessions_models, sessions_remote
 from agent_toolkit._atk.serve.browser_support_test import (  # noqa: F401  # pylint: disable=unused-import
     _browser_fixture,
@@ -19,7 +20,7 @@ from agent_toolkit._atk.serve.browser_support_test import (  # noqa: F401  # pyl
 )
 from agent_toolkit._common import automated_prompt, skill_modes
 from agent_toolkit._common.message_format import auto_message
-from agent_toolkit._testing.serve_browser_sessions_support import _show_all_events
+from agent_toolkit._testing.serve_browser_sessions_support import _show_all_events, _wait_record_notification
 
 pytestmark = [
     pytest.mark.browser,
@@ -93,7 +94,10 @@ async def test_closed_tool_summaries_show_distinct_name_suffixes(screen_harness:
     ]
     for message in messages:
         message.update(cwd="/home/aki/proj", timestamp="2026-09-01T00:00:01Z")
+    # pyfltr: allow-comment 監視の通知が遅れて届くと画面が詳細を作り直すため、書き込みの通知を受けてから開く。
+    queue = await serve_sessions.subscribe(screen_harness.sessions_context.state)
     record.write_text("".join(json.dumps(message) + "\n" for message in messages), encoding="utf-8")
+    await _wait_record_notification(screen_harness, queue, record)
     page = screen_harness.page
     await page.set_viewport_size({"width": width, "height": 900})
     await page.goto(screen_harness.base_url + "/sessions")
@@ -118,8 +122,12 @@ async def test_closed_tool_summaries_show_distinct_name_suffixes(screen_harness:
         await playwright.async_api.expect(labels).to_have_text(names)
         results = page.locator("#detail > details.kind-tool_result")
         await playwright.async_api.expect(results).to_have_count(2)
-        gap = await results.first.evaluate(
-            "row => row.getBoundingClientRect().top - row.previousElementSibling.getBoundingClientRect().bottom"
+        # pyfltr: allow-comment 再同期で詳細を作り直しても外れた行を測らないよう、行の取得と測定を1回の実行で行う。
+        gap = await page.evaluate(
+            """() => {
+              const row = document.querySelector("#detail > details.kind-tool_result");
+              return row.getBoundingClientRect().top - row.previousElementSibling.getBoundingClientRect().bottom;
+            }"""
         )
         assert 0 <= gap <= 1
         for row, content in ((results.first, "完了"), (results.last, long_result), (calls.last, "入力の末尾")):

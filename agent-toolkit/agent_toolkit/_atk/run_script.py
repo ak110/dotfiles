@@ -72,6 +72,22 @@ BACKGROUND_SCRIPTS = frozenset(
 BACKGROUND_NICENESS = 10
 
 
+def _dedicated_process() -> bool:
+    """このプロセスが`atk`のCLIとして起動され、登録スクリプトの終了とともに終わるかを返す。  pyfltr: allow-comment
+
+    優先度は非特権では戻せないため、下げるのはCLIのプロセスに限る。
+    `dispatch`を同じプロセスから呼ぶ処理（試験のworkerなど）では、呼び出し元の優先度を変えない。
+    子プロセスで実行する案は、同じプロセスの差し替え（試験の取得関数など）、`sys.stdout`の捕捉、
+    `run-skill`の準備が共有する台帳（`contextvars`）が届かなくなるため採らない。
+    """
+    entry = sys.modules.get("__main__")
+    spec = getattr(entry, "__spec__", None)
+    if spec is not None:
+        return spec.name == "agent_toolkit.atk"
+    path = getattr(entry, "__file__", None)
+    return path is not None and pathlib.Path(path).resolve() == PLUGIN_ROOT / "agent_toolkit" / "atk.py"
+
+
 def build_parser(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "script_name",
@@ -110,14 +126,14 @@ def registered_script_path(script_name: str) -> pathlib.Path:
 
 
 def _lower_priority() -> None:
-    """スクリプトは同じプロセスで動くため、相対値で下げると呼ぶたびに累積する。絶対値で1回だけ下げる。pyfltr: allow-comment"""
+    """`run-skill`は同じプロセスで複数回呼ぶため、相対値で下げると累積する。絶対値で1回だけ下げる。pyfltr: allow-comment"""
     if os.getpriority(os.PRIO_PROCESS, 0) < BACKGROUND_NICENESS:
         os.setpriority(os.PRIO_PROCESS, 0, BACKGROUND_NICENESS)
 
 
 def dispatch(args: argparse.Namespace) -> int:
     target = registered_script_path(args.script_name)
-    if args.script_name in BACKGROUND_SCRIPTS and hasattr(os, "setpriority"):
+    if args.script_name in BACKGROUND_SCRIPTS and hasattr(os, "setpriority") and _dedicated_process():
         _lower_priority()
     script_args = list(args.script_args)
     if script_args[:1] == ["--"]:

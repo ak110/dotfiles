@@ -209,6 +209,7 @@ def test_few_selected_tests_run_while_long_verifications_hold_both_slots(tmp_pat
             ("files", [*pytest_command, "other_test.py", "third_test.py"], 0, "2 passed"),
             ("failing", [*pytest_command, "sample_test.py::test_failing"], 1, "1 failed"),
             ("run-command", [*run_command, "sample_test.py::test_sample"], 0, None),
+            ("run-command-no-plugin", [*run_command, "-p", "no:cacheprovider", "sample_test.py::test_sample"], 0, None),
         ):
             few = stack.enter_context(_process(_driver("entry", tmp_path, label, *argv), environment, project))
             stdout, stderr = few.communicate(timeout=40)

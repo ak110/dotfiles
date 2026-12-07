@@ -18,9 +18,6 @@ from agent_toolkit._testing.wait_ci_support import (
     _run_wait,
     _write_test_baseline,
 )
-from agent_toolkit._testing.wait_ci_support import (
-    _restore_signal_handlers as _restore_wait_ci_signal_handlers,  # noqa: F401  # pytestがfixtureとして収集する。
-)
 
 
 class TestSuccessAndFailurePaths:
