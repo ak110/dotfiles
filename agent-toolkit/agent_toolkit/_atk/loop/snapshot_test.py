@@ -344,3 +344,16 @@ def test_cli_parser_and_cmd_snapshot_json(
     assert loop_cli.cmd_snapshot(argparse.Namespace(json=True)) == 0
     payload = json.loads(capsys.readouterr().out)
     assert payload["target_non_merge_3h"] == 60
+
+
+def test_unreadable_lane_registration_makes_lanes_unknown(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    now = 1_796_640_000
+    sup_dir = _setup_supervisor_and_lanes(tmp_path, now, monkeypatch)
+    (lane_records.record_directory("/tmp/other/.git", "develop")).mkdir(parents=True)
+    (lane_records.record_directory("/tmp/other/.git", "develop") / "lane-09.json").write_text("{", encoding="utf-8")
+    monkeypatch.setattr(status_resources, "queue_pressure", lambda _now: None)
+    monkeypatch.setattr(status_resources, "load_pressure", lambda: None)
+
+    data = snapshot.collect(sup_dir, tmp_path / "missing-notes", now=now)
+
+    assert data["lanes"] is None, "読めない登録があれば0本と区別して取得不能にする"
