@@ -460,7 +460,7 @@ _DRAFT_OUTPUT_BOUNDARY = re.compile(
     r"|失敗: (?:HEADコミットの取得|remote同期)に失敗した。確定済みの本文を以下に再表示する\r?$)"
 )
 _DRAFT_PREVIEW_END = re.compile(r"\r?\n冒頭本文終了(?=\r?\n|$)")
-# 一致した語句を添える前の形も、過去の会話記録を読むために受け付ける。  # pyfltr: allow-comment
+# 一致した語句を添える前の形も、過去のセッション記録を読むために受け付ける。  # pyfltr: allow-comment
 _DRAFT_CANDIDATE_LINE = re.compile(r"(?m)^情報: 先送りの候補 [0-9]+行目(?:（一致: [^）\r\n]*）)?: [^\r\n]*")
 
 
