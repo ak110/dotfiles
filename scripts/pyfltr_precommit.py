@@ -16,6 +16,7 @@ from agent_toolkit._common import process_tree
 from agent_toolkit._common.shell_segments import extract_execution_pipelines
 from agent_toolkit._common.shell_tokens import strip_redirections
 from agent_toolkit._git import command as git_command
+lazy from pyfltr.command import execution_slot
 lazy from pyfltr.config.config import load_config
 
 _QUERY_TIMEOUT_SECONDS = 60
@@ -112,7 +113,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--verification-manages-slot",
         action="store_true",
-        help="atk lane integrateへ、共有実行枠をpyfltrが取ることを示す。--integrationと組で指定する。",
+        help="atk lane integrateへ、共有実行枠をこのスクリプトが取ることを示す。--integrationと組で指定する。",
     )
     parser.add_argument("--hook", action="store_true", help="prekの入口。変更ファイルの軽量な静的検査を実行する。")
     args = parser.parse_args(argv)
@@ -345,25 +346,41 @@ def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, 
     excluded = [name for name, tool in config.commands.items() if tool.type != "linter" and not (tests and name == "pytest")]
     if not tests:
         return _run_pyfltr(root, executable, excluded, paths)
-    always = [path for path in _always_tests(root, config.values.get("pytest-always-targets", [])) if path not in paths]
+    # lintとpytestで共有実行枠を待ち直さないよう枠を1回取る。子のpyfltrは祖先の枠を引き継ぐ。  pyfltr: allow-comment
+    with execution_slot.hold(label=label, on_wait=_notify_slot_wait):
+        # 短いlintを先に実行し、失敗したら長いpytestを始めない。  pyfltr: allow-comment
+        if lint := _run_pyfltr(root, executable, [*excluded, "pytest"], paths):
+            return lint
+        others = [name for name in config.commands if name != "pytest"]
+        return _run_tests(root, executable, others, paths, config.values.get("pytest-always-targets", []), label=label)
+
+
+def _run_tests(
+    root: pathlib.Path, executable: str, excluded: list[str], paths: list[str], patterns: list[str], *, label: str
+) -> int:
+    env = _integration_test_environment()
+    always = [path for path in _always_tests(root, patterns) if path not in paths]
     if always and _collected_files(root, always, []):
-        # 常時対象の試験が1件でも選ばれればpytestは終了5にならない。マーカー除外の判定を省き、  pyfltr: allow-comment
-        # 常時対象をpyfltrに加えさせて、lintとpytestを1回の起動で並行させる。  pyfltr: allow-comment
-        return _run_pyfltr(root, executable, excluded, paths, env=_integration_test_environment(), always_targets=True)
+        # 常時対象の試験が1件でも選ばれればpytestは終了5にならない。  pyfltr: allow-comment
+        # マーカー除外の判定を省き、常時対象をpyfltrに加えさせる。  pyfltr: allow-comment
+        return _run_pyfltr(root, executable, excluded, paths, env=env, always_targets=True)
     candidates = [*(path for path in paths if path.endswith("_test.py")), *always]
     deselected = _marker_deselected_tests(root, candidates)
     if not deselected and not always:
-        return _run_pyfltr(root, executable, excluded, paths, env=_integration_test_environment())
+        return _run_pyfltr(root, executable, excluded, paths, env=env)
     if deselected:
         print(f"{label}: マーカー除外で試験が全件外れるためpytestへ渡さないファイル: {', '.join(sorted(deselected))}")
-    lint = _run_pyfltr(root, executable, [*excluded, "pytest"], paths)
     remaining = [path for path in candidates if path not in deselected]
     if not remaining:
-        return lint
-    pytest = _run_pyfltr(
-        root, executable, [name for name in config.commands if name != "pytest"], remaining, env=_integration_test_environment()
+        return 0
+    return _run_pyfltr(root, executable, excluded, remaining, env=env)
+
+
+def _notify_slot_wait(owner: execution_slot.SlotOwner | None) -> None:
+    holder = f"（pid {owner.pid}、{owner.cwd}）" if owner is not None else ""
+    print(
+        f"統合の検証: 別の検証が共有実行枠を保持している{holder}。解放を待ってからlintとpytestを順に実行する。", file=sys.stderr
     )
-    return lint or pytest
 
 
 def _always_tests(root: pathlib.Path, patterns: list[str]) -> list[str]:
