@@ -18,7 +18,7 @@ from agent_toolkit._common.agents_server_tools import MCP_NAMESPACES
 from agent_toolkit._common.session_record_data import _load_records, _record_timestamp
 from session_evidence_calls import _record_tool_calls, _recorded_input, _recorded_result
 
-_FIELD = re.compile(r"^\s*(?:-\s+)?(要求識別子|判定|確認段階|対象資料):[ \t]*(.*?)\s*$")
+_FIELD = re.compile(r"^\s*(?:-\s+)?(要求識別子|判定|確認段階|対象資料|未解決指摘|区分):[ \t]*(.*?)\s*$")
 _WRAPPED_CALL = re.compile(r"\btools\.mcp__agents_server__(start_submit|start_status|start|send_message|wait)\s*\(")
 _WRAPPED_ARGUMENT = re.compile(
     r"""(?:["']?(subagent_md_path|handoff_from|session_id|request_id|label|instruction|原稿|要求識別子)["']?)\s*:\s*"""
@@ -618,7 +618,8 @@ def _judgments(body: str) -> Iterator[dict[str, str]]:
         if name == "要求識別子" or name == "判定" and "判定" in fields:
             yield fields
             fields = {}
-        fields[name] = value.strip("`")
+        value = value.strip("`")
+        fields[name] = f"{fields[name]}\n{value}" if name == "区分" and name in fields else value
     yield fields
 
 
@@ -655,11 +656,23 @@ def _request_identity(
     return next(iter(matches)) if len(matches) == 1 and matches <= path_ids else None
 
 
-def period(collected: _Collected, since: datetime, until: datetime) -> dict[str, int | float | str]:
+def _classifications(fields: dict[str, str], names: tuple[str, ...]) -> Counter[str]:
+    values = fields.get("区分", "").splitlines()
+    counts = Counter(value if value in names else "区分なし" for value in values)
+    unresolved = fields.get("未解決指摘", "")
+    if unresolved.isascii() and unresolved.isdigit():
+        counts["区分なし"] += max(0, int(unresolved) - len(values))
+    return counts
+
+
+def period(collected: _Collected, since: datetime, until: datetime) -> dict[str, Any]:
+    import review_second_round  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+
+    names = review_second_round._CLASSIFICATIONS  # pylint: disable=protected-access
     counts = dict.fromkeys(("passed", "failed", "first_pass", "no_second", "missing_path", "unassigned"), 0)
     path_identities: dict[tuple[str, str], set[str]] = defaultdict(set)
     series_ids: dict[str, set[str]] = defaultdict(set)
-    observations: list[tuple[_Receipt, list[tuple[str, str | None, str]], bool]] = []
+    observations: list[tuple[_Receipt, list[tuple[str, str | None, str, dict[str, str]]], bool]] = []
     for receipt in collected.receipts:
         if collected.roles.get(receipt.session) != _DRAFT_ROLE:
             continue
@@ -668,6 +681,7 @@ def period(collected: _Collected, since: datetime, until: datetime) -> dict[str,
         judged = 0
         for fields in receipt.judgments:
             verdict = fields.get("判定")
+            # 原稿の版の往復を数える集計のため、原稿の無い方針段階と投入不要段階の判定は対象外とする。pyfltr: allow-comment
             if fields.get("確認段階") != "本文" or verdict not in {"合格", "修正要"}:
                 continue
             judged += 1
@@ -676,7 +690,7 @@ def period(collected: _Collected, since: datetime, until: datetime) -> dict[str,
                 counts["missing_path"] += int(since <= receipt.timestamp <= until)
                 continue
             identity = fields.get("要求識別子")
-            rows.append((path, identity, verdict))
+            rows.append((path, identity, verdict, fields))
             if identity:
                 path_identities[series, path].add(identity)
                 series_ids[series].add(identity)
@@ -693,10 +707,10 @@ def period(collected: _Collected, since: datetime, until: datetime) -> dict[str,
         previous = previous_single_failure.pop(receipt.session, None)
         candidates = [
             identity or _request_identity(prompt, params, path, path_identities[series, path], series_ids[series])
-            for path, identity, _ in rows
+            for path, identity, _, _ in rows
         ]
         claims = Counter(candidates)
-        for (path, identity, verdict), candidate in zip(rows, candidates, strict=True):
+        for (path, identity, verdict, fields), candidate in zip(rows, candidates, strict=True):
             path_ids = path_identities[series, path]
             first_path = path
             if not identity:
@@ -734,12 +748,13 @@ def period(collected: _Collected, since: datetime, until: datetime) -> dict[str,
                         continue
                     identity = next(iter(path_ids), None)
             key = (series, identity, None if identity else first_path)
-            tracks[key].append((receipt.timestamp, receipt.order, verdict))
+            tracks[key].append((receipt.timestamp, receipt.order, verdict, fields))
             if single and not identity and verdict == "修正要":
                 previous_single_failure[receipt.session] = (receipt.timestamp, first_path)
+    classifications: Counter[str] = Counter()
     for track in tracks.values():
-        track.sort()
-        first, _, verdict = track[0]
+        track.sort(key=lambda row: row[:3])
+        first, _, verdict, _ = track[0]
         if not since <= first <= until:
             continue
         if verdict == "合格":
@@ -748,5 +763,10 @@ def period(collected: _Collected, since: datetime, until: datetime) -> dict[str,
             counts["no_second"] += 1
         else:
             counts["passed" if track[1][2] == "合格" else "failed"] += 1
+            classifications.update(_classifications(track[1][3], names))
     denominator = counts["passed"] + counts["failed"]
-    return {**counts, "pass_rate": counts["passed"] / denominator if denominator else "判定不能"}
+    return {
+        **counts,
+        "pass_rate": counts["passed"] / denominator if denominator else "判定不能",
+        "second_classifications": {name: classifications[name] for name in names},
+    }
