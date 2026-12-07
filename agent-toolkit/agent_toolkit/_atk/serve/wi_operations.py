@@ -550,6 +550,18 @@ class Operations:
             if row.state in wi_constants.WI_ACTIVE_STATES
         ], warnings
 
+    def merge_awi_names(self) -> tuple[frozenset[str], list[dict[str, str]]]:
+        """終了済みを含む全状態のWIから、マージ用AWIのファイル名を返す。
+
+        `atk status`と同じ母集団と述語（`wi_filters.merge_branch`）で統合レーンを判定するためであり、
+        統合の途中で一部のマージ用AWIが終了しても統合レーンを通常のレーンに数えない。
+        pyfltr: allow-comment
+        """
+        entries, warnings = self._entry_index.scan(wi_constants.WI_STATES)
+        return frozenset(
+            row.path.name for row in entries if wi_filters.merge_branch(row.kind, row.metadata) is not None
+        ), warnings
+
     def entries_with_warnings(
         self,
         filters: dict[str, str],

@@ -22,6 +22,7 @@ from agent_toolkit._atk.loop import judgment as loop_judgment
 from agent_toolkit._atk.loop import runner
 from agent_toolkit._atk.serve import wi_operations
 from agent_toolkit._atk.serve.shell_routes import json_no_store
+from agent_toolkit._atk.wi import filters as wi_filters
 from agent_toolkit._atk.wi import observation_record
 from agent_toolkit._atk.wi.constants import OBSERVATION_ONLY_RESUME_LINE
 from agent_toolkit._common import claude_quota_guard, codex_reserve, status_reader, unavailable_candidates
@@ -245,11 +246,26 @@ def _queue(operations: wi_operations.Operations) -> list[dict[str, object]] | No
     return None if warnings or any(row["kind"] == "unknown" for row in rows) else rows
 
 
+def _merge_names(operations: wi_operations.Operations) -> frozenset[str] | None:
+    try:
+        names, warnings = operations.merge_awi_names()
+    except OSError, ValueError:
+        return None
+    return None if warnings else names
+
+
 def collect(operations: wi_operations.Operations, directory: pathlib.Path, now: float, previous: int | None) -> dict[str, Any]:
     state = loop_judgment.read_object(directory / "state.json")
     lane_ids = loop_judgment.lanes((state or {}).get("supervisor_id"))
+    lane_wis = loop_judgment.lane_wis((state or {}).get("supervisor_id")) if lane_ids else None
     judgment = loop_judgment.read_judgment(directory / "judgment.json")
     queue = _queue(operations)
+    merges = _merge_names(operations) if lane_wis else frozenset[str]()
+    split = (
+        None
+        if lane_wis is None or merges is None
+        else [(len(wis), wi_filters.is_integration_lane(wis, merges)) for wis in lane_wis.values()]
+    )
     history = _history(operations.private_notes, now)
     observation_history = _history(operations.private_notes, now, observations=True)
     added, adopted = (None, None) if history is None else (list(history[0].values()), list(history[1].values()))
@@ -294,6 +310,8 @@ def collect(operations: wi_operations.Operations, directory: pathlib.Path, now: 
         "ready": ready,
         "merge": None if queue is None else {key: merge[key] for key in ("ready", "hold", "processing")},
         "lanes": None if lane_ids is None else len(lane_ids),
+        "lane_wis": None if split is None else sorted((size for size, integration in split if not integration), reverse=True),
+        "integration_lanes": None if split is None else sum(integration for _, integration in split),
         "unanswered": unanswered,
         "usage": usage,
         "alternatives": _alternatives(usage, now),

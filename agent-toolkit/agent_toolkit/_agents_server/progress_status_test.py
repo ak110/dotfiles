@@ -12,6 +12,7 @@ from agent_toolkit._agents_server import (
     delegation_ownership,
     progress_evidence,
     progress_evidence_lifecycle,
+    progress_findings,
     progress_history,
     progress_status,
     shared_layout,
@@ -414,3 +415,52 @@ def test_status_reconciles_leases_only_after_pull(tmp_path):
         released = git_repository.git_output(remote, "show", f"main:{relative}")
         assert "state: inbox" in released and "## 着手の解放" in released
     assert git_repository.git_output(local, "status", "--porcelain") == ""
+
+
+@pytest.mark.parametrize(
+    ("lane_sizes", "merge_lanes", "underfilled"),
+    [
+        pytest.param((1, 1, 1, 1), False, True, id="one-each-at-limit"),
+        pytest.param((10, 10, 10, 10), False, False, id="ten-each"),
+        pytest.param((1, 1, 1), False, False, id="below-limit"),
+        pytest.param((1, 1, 1, 1), True, False, id="merge-lanes-only"),
+    ],
+)
+def test_underfilled_lanes_are_reported_only_when_the_limit_is_full_with_waiting_work(
+    tmp_path, lane_sizes, merge_lanes, underfilled
+):
+    """上限4で通常のレーンが少ない件数のまま埋まり、着手可能なWIが待つ時だけ指摘する。  pyfltr: allow-comment"""
+    repo = ConfiguredRepository("example.test/team/repo", tmp_path, tmp_path / ".git", None)
+    waiting = [f"20261207-100000-{index:03}.md" for index in range(39)]
+    merge = "merge_branch: feat/fixture\n" if merge_lanes else ""
+    lanes, entries = {}, []
+    for lane, size in enumerate(lane_sizes):
+        names = frozenset(f"20261207-090000-{lane}{index:02}.md" for index in range(size))
+        lanes[f"session-{lane}"] = names
+        entries += [
+            (tmp_path / name, repo.repo_id, f"---\ntype: awi\nstate: processing\n{merge}---\n# WI\n", "processing", "awi")
+            for name in sorted(names)
+        ]
+    entries += [
+        (tmp_path / name, repo.repo_id, "---\ntype: awi\nstate: inbox\n---\n# WI\n", "inbox", "awi") for name in waiting
+    ]
+    scope = RepositorySnapshot(repo, tuple(entries), ReadinessResult(ready=tuple(waiting)), tmp_path)
+    assert scope.lane_limit == 4
+    assigned = progress_evidence.Assignments(
+        complete=True,
+        lane_records={
+            (repo.key, session): progress_evidence.LaneEvidence(session, names, frozenset()) for session, names in lanes.items()
+        },
+    )
+    observed = progress_findings.ScopeEvidence(frozenset(), {}, set(waiting), set(waiting), set(lanes), "clear", (), ((), ()))
+    report = progress_status.Report()
+    progress_status._repository(report, scope, observed, assigned, 0)  # pylint: disable=protected-access
+    findings = [row for row in report.attention if row["kind"] == "lane_underfilled"]
+    assert bool(findings) is underfilled
+    row = report.repositories[0]
+    assert row["waiting"] == 39
+    assert row["lane_wis"] == ([] if merge_lanes else sorted(lane_sizes))
+    if underfilled:
+        report.freshness["checked_at"] = "fixture"
+        summary = progress_status.format_text(report)
+        assert "通常のレーンのWI 1・1・1・1件" in summary and "未割当39件" in summary
