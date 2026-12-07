@@ -199,14 +199,6 @@ def test_dispatch_consumes_session_review_evidence_arguments(
     assert sys.path == previous_path
 
 
-def test_effect_candidates_is_a_public_run_script() -> None:
-    parser = argparse.ArgumentParser()
-    run_script.build_parser(parser)
-    args = parser.parse_args(["effect-candidates", "--", "--since", "2026-11-28"])
-    assert args.script_name == "effect-candidates"
-    assert args.script_args == ["--since", "2026-11-28"]
-
-
 @pytest.mark.parametrize("matches", [True, False])
 def test_dispatch_consumes_termination_decision_file(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], matches: bool

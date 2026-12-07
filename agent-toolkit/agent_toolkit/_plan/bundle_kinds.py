@@ -49,8 +49,6 @@ EXEC_REVIEW = BundleKind(
 SIMILAR_REVIEW = BundleKind(
     "similar-review", ".similar-review.md", Role.ATTACHMENT, current=True, display_name="類似見直しの記録"
 )
-PRIOR_HANDOFFS = BundleKind("prior-handoffs", ".prior-handoffs.json", Role.ATTACHMENT, current=True)
-PRIOR_HANDOFF_REVIEW = BundleKind("prior-handoff-review", ".prior-handoff-review.json", Role.ATTACHMENT, current=True)
 OWNER_RECORD = BundleKind("owner", ".owner.json", Role.ATTACHMENT, current=True, stored=False)
 CREATED_RECORD = BundleKind("created", ".created.json", Role.ATTACHMENT, current=True, stored=False)
 HANDOFF = BundleKind("handoff", ".handoff.md", Role.STANDALONE, current=True)
@@ -65,8 +63,6 @@ ALL_KINDS: tuple[BundleKind, ...] = (
     PLAN_REVIEW,
     EXEC_REVIEW,
     SIMILAR_REVIEW,
-    PRIOR_HANDOFFS,
-    PRIOR_HANDOFF_REVIEW,
     OWNER_RECORD,
     CREATED_RECORD,
     HANDOFF,

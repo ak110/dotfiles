@@ -1,58 +1,6 @@
 use super::*;
 
 #[test]
-fn submit_wait_is_shown_only_for_the_submitter_and_current_wait() {
-    let nonce = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    let directory =
-        std::env::temp_dir().join(format!("statusline-submit-{}-{nonce}", std::process::id()));
-    let run_id = "a".repeat(32);
-    let run_dir = directory.join("runs").join(&run_id);
-    let waits = directory.join("waits");
-    fs::create_dir_all(&run_dir).unwrap();
-    fs::create_dir_all(&waits).unwrap();
-    fs::write(
-        waits.join(format!("{run_id}.json")),
-        r#"{"id":"active","submitters":["submitter"],"resumes_at":"2026-01-01T01:00:00+00:00"}"#,
-    )
-    .unwrap();
-    let now = DateTime::parse_from_rfc3339("2026-01-01T00:00:00+00:00")
-        .unwrap()
-        .with_timezone(&Utc);
-    let render = |session, time| {
-        super::super::rendering::render_submit_waits(&directory, session, 100, time)
-    };
-    let run = run_dir.join("run.json");
-    fs::write(&run, r#"{"status":"waiting","wait":{"id":"active","reason":"usage_limit","limit_type":"five_hour"}}"#)
-        .unwrap();
-    let shown = render("submitter", now);
-    let unrelated = render("unrelated", now);
-    let expired = render("submitter", now + chrono::TimeDelta::hours(1));
-    fs::write(
-        &run,
-        r#"{"status":"waiting","wait":{"id":"new","reason":"usage_limit"}}"#,
-    )
-    .unwrap();
-    let previous = render("submitter", now);
-    fs::write(
-        run,
-        r#"{"status":"waiting","wait":{"reason":"concurrent"}}"#,
-    )
-    .unwrap();
-    let concurrent = render("submitter", now);
-    fs::remove_dir_all(directory).unwrap();
-
-    assert_eq!(shown.len(), 1);
-    assert!(shown[0].contains("利用上限の解除待ち five_hour"));
-    assert!(shown[0].contains("再開まで1h0m"));
-    for hidden in [unrelated, expired, previous, concurrent] {
-        assert!(hidden.is_empty());
-    }
-}
-
-#[test]
 fn idle_rendering_uses_activity_timestamp_not_launch_age() {
     let now = DateTime::parse_from_rfc3339("2026-01-01T00:00:00+00:00")
         .unwrap()

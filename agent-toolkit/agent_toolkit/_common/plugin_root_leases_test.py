@@ -193,25 +193,6 @@ def test_legacy_area_judgement_reads_current_generation_despite_cached_previous_
         assert subject.plugin_root_in_use(area)
 
 
-@pytest.mark.parametrize(("status", "expected"), [("running", True), ("failed", True), ("completed", False)])
-def test_submission_runtime_reference_outlives_process_lease(tmp_path, status, expected):
-    area = tmp_path / "held-plugin"
-    area.mkdir()
-    run = state_paths.state_dir() / "wi-submit/runs" / ("a" * 32) / "run.json"
-    run.parent.mkdir(parents=True)
-    run.write_text(
-        json.dumps(
-            {
-                "runtime_root": str(area / "agent-toolkit"),
-                "status": status,
-            }
-        ),
-        encoding="utf-8",
-    )
-    with subject.plugin_root_lock(area):
-        assert subject.plugin_root_in_use(area) is expected
-
-
 @pytest.mark.parametrize("kind", ["lease", "capability"])
 def test_sweep_removes_records_of_exited_processes_only(tmp_path, monkeypatch, kind):
     """終了・PID再利用だけを掃引し、生存・取得不能・破損と競合中のロックは残す。"""

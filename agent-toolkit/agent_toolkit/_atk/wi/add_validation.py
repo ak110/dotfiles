@@ -300,7 +300,7 @@ def _verify_frontmatter_target_repos(parsed_messages: list[tuple[dict[str, objec
 
 
 _RESERVED_ADD_KEY_NEXT_ACTIONS = {
-    "effect_check": "採用後の効果判定はatk wi effect-checkで記録する",
+    "effect_check": "frontmatterからeffect_checkを除いて再実行する（effect_checkは廃止した効果確認の記録で、新しく書けない）",
     "state": "新規項目はinboxとして保存する。状態の変更には状態遷移コマンドを使う",
     "type": "--typeで指定する",
     "scope": "--scopeで指定する",

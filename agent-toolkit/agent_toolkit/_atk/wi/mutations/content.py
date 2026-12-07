@@ -19,8 +19,6 @@ from agent_toolkit._atk.wi import constants as _constants
 from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import filenames as _wi_filenames
 from agent_toolkit._atk.wi import frontmatter as _frontmatter
-from agent_toolkit._atk.wi import headings as _headings
-from agent_toolkit._atk.wi import observation_update as _observation_update
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import user_comment as _user_comment
 from agent_toolkit._atk.wi import uwi as _uwi
@@ -465,28 +463,11 @@ def _cmd_edit(
         _print_cooldown_result(finalized_content["content"])
 
 
-def cmd_record_observation(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
-    details = _add.read_body_files([args.body_file])[0].strip()
-    if (
-        not details
-        or _headings.contains_h2(details)
-        or any(line.strip().startswith("- 再開区分:") for line in details.splitlines())
-    ):
-        raise WebInputError(
-            "再開記録の詳細は空にできず、H2見出しと再開区分の行は指定できません",
-            next_action="--body-fileには観測の詳細だけを記入する",
-        )
-    resume = _constants.OBSERVATION_ONLY_RESUME_LINE if args.resume == "needs-verify" else "- 再開区分: 再実装へ戻す"
-    message = f"## {_constants.OBSERVATION_RESUME_HEADING}\n\n{resume}\n{details}"
-    cmd_append(args, private_notes, message, observation=True)
-
-
 def cmd_append(
     args: argparse.Namespace,
     private_notes: pathlib.Path,
     message: str,
     *,
-    observation: bool = False,
     dry_run: bool = False,
 ) -> None:
     assert args.filename is not None
@@ -507,21 +488,9 @@ def cmd_append(
     original = snapshot.decode("utf-8")
     draft = message.encode("utf-8")
     entry_type = _wi_entries.entry_type_of(path, normalized)
-    if not observation:
-        _add_validation.reject_appended_placeholders(normalized, message, entry_type=entry_type)
-        _add_validation.reject_appendix_headings(message)
-    if observation:
-        if entry_type != WI_TYPE_AWI:
-            raise WebInputError("再開記録を更新できるのは未終了AWIだけです", next_action="未終了AWIを指定する")
-        try:
-            content = _observation_update.replacement(private_notes, path, snapshot, message)
-        except _user_comment.UserCommentError as error:
-            raise WebInputError(
-                f"再開記録を更新できない: {path.name}（{error}）",
-                next_action=_USER_COMMENT_BROKEN_NEXT_ACTION.format(name=path.name),
-            ) from error
-        insertion = draft
-    elif entry_type == WI_TYPE_UWI:
+    _add_validation.reject_appended_placeholders(normalized, message, entry_type=entry_type)
+    _add_validation.reject_appendix_headings(message)
+    if entry_type == WI_TYPE_UWI:
         updated, inserted = _uwi_body.append_progress(original, message)
         content, insertion = updated.encode("utf-8"), inserted.encode("utf-8")
     elif is_agent_environment():
@@ -561,13 +530,11 @@ def cmd_append(
             dry_run=dry_run,
         )
     except WebInputError as error:
-        operation = "再開記録の更新" if observation else "追記"
-        _outcome.report_failure(f"{operation}を拒否した: {error.reason}", next_action=error.next_action)
+        _outcome.report_failure(f"追記を拒否した: {error.reason}", next_action=error.next_action)
         sys.exit(1)
     except RuntimeError:
         _outcome.report_failure(
-            f"{'再開記録の更新' if observation else '追記'}中に他プロセスが対象を変更した: "
-            f"{path.name}。指定した本文は反映していない",
+            f"追記中に他プロセスが対象を変更した: {path.name}。指定した本文は反映していない",
             next_action="本文を確認し、同じコマンドで再実行する",
         )
         sys.exit(1)
@@ -579,7 +546,7 @@ def cmd_append(
         _add.report_dry_run_result("追記前の検証", path.name)
         _add.print_deferral_candidates([finalized_content["content"]], [path.name], previous=original)
         return
-    _outcome.report_success(f"{'再開記録を更新した' if observation else '追記を反映した'}: {path.name}")
+    _outcome.report_success(f"追記を反映した: {path.name}")
     _add.read_saved_entry_details(
         path,
         expected_body=finalized_content["content"],

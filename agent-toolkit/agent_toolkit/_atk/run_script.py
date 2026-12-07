@@ -16,7 +16,6 @@ SCRIPT_PATHS = {
     "decision-signal": pathlib.Path("agent_toolkit/_atk/decision_signal.py"),
     "cost-metrics": pathlib.Path("skills/atk-mode/scripts/cost_metrics.py"),
     "work-dir": pathlib.Path("agent_toolkit/_atk/managed_temp/work_dir.py"),
-    "effect-candidates": pathlib.Path("skills/atk-mode/scripts/effect_candidates.py"),
     "improvement-intake": pathlib.Path("skills/atk-mode/scripts/improvement_intake.py"),
     "check-exec-review-origin": pathlib.Path("skills/atk-mode/scripts/check_exec_review_origin.py"),
     "review-adoption": pathlib.Path("skills/atk-mode/scripts/review_adoption.py"),
@@ -67,7 +66,6 @@ BACKGROUND_SCRIPTS = frozenset(
         "warning-count",
         "continuation-count",
         "fix-rework",
-        "effect-candidates",
         "research-sources",
     }
 )

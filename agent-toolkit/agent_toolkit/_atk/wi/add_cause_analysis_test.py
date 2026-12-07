@@ -237,7 +237,6 @@ def test_add_saves_undetermined_cause_in_uwi(
         notes,
         _FIXED_DT,
         tmp_path,
-        matches_submit_bindings=lambda *_: False,
     )
 
     assert "原因が未確定のまま保存しようとした" not in capsys.readouterr().err

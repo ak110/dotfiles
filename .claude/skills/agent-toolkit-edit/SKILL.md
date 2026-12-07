@@ -490,8 +490,8 @@ WIのfrontmatterは、履歴を保つ、正本に接続できない時に読む�
    対象は`agent-toolkit/skills/write-plan/references/plan-format.md`と、`agent-toolkit/skills/delegate/roles/`の`<役割名>.subagent.md`である。
    `docs/development/`の該当する設計資料と`concepts.md`も対象に含む。
    ユーザーの操作か画面の観測結果が変わる時だけ、対応するガイドも直す。
-2. 改める前の名前は読み取りの互換用の構造定数として残し、新規作成と改訂の検証だけでエラーにする。
-3. 現行の必須項目は`agent-toolkit:write-plan/references/plan-format.md`「処理対象WI一覧の構成」、保存済みの旧形式の読み取りは`agent-toolkit:write-plan/references/plan-legacy-formats.md`に従う。
+2. 現行の必須項目は`agent-toolkit:write-plan/references/plan-format.md`「処理対象WI一覧の構成」に従う。
+   保存済みの旧形式の計画は`atk serve`の表示と参照にだけ使い、検査の対象にしない。
 
 ## atk serveの静的資産
 

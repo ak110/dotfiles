@@ -321,9 +321,9 @@ def _dispatch_with_log(
         args.target_repo = resolve_repo_id_or_raise(args.target_repo)
     else:
         repo_root = _resolve_repo_root(resolve_local_worktree(args.target_repo))
-    # 再開と`atk wi submit`の`launch`（同名のスキルが無い作業名）は確かめない。  # pyfltr: allow-comment
+    # 再開は確かめない。  # pyfltr: allow-comment
     # モデル候補の決定はcodexを起動しうるため、スキル名の判定を先に行う。  # pyfltr: allow-comment
-    if record is None and getattr(args, "launch", None) is None:
+    if record is None:
         missing = run_skill_lookup.unknown_skill(args.skill, repo_root)
         if missing is not None:
             return _log_preflight_failure(args, log, "unknown-skill", missing[0], next_action=missing[1])
@@ -564,11 +564,7 @@ def _wait_session(
             if output.usage_limit is not None:
                 return returncode
         if _orchestrator.is_normal_session_exit(orchestrator, returncode):
-            if (
-                scope == session_review.BATCH_SCOPE
-                or scope in weekly_work.REQUIRED_RESULT_SCOPES
-                or skill_modes.is_wi_submit(scope)
-            ):
+            if scope == session_review.BATCH_SCOPE or scope in weekly_work.REQUIRED_RESULT_SCOPES:
                 return 0
             try:
                 notes = _private_notes.default_private_notes()
@@ -703,10 +699,6 @@ def _new_log_path(log_dir: pathlib.Path, skill: str) -> pathlib.Path:
 
 def _remove_expired_logs(log_dir: pathlib.Path, *, now: float) -> None:
     protected = session_review.protected_logs() | _run_state.sweep_records(cutoff=now - LOG_RETENTION_SECONDS)
-    for manifest_path in (_state_paths.state_dir() / "wi-submit" / "runs").glob("*/run.json"):
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        if manifest.get("status") != "completed" or manifest["updated_at"] >= now - LOG_RETENTION_SECONDS:
-            protected.update(pathlib.Path(path) for path in manifest.get("run_skill_logs", []))
     for path in log_dir.glob("*.log"):
         if path in protected:
             continue

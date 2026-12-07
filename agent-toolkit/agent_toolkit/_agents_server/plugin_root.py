@@ -2,16 +2,13 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import shutil
-import subprocess
-import sys
 from pathlib import Path
 
 from agent_toolkit._agents_server import role_runtime
 from agent_toolkit._atk import managed_temp as _managed_temp
-from agent_toolkit._atk.managed_temp.removal import release_stable_plugin_root
-from agent_toolkit._common import inherited_venv, plugin_environment, plugin_root_leases, service_distribution
+from agent_toolkit._atk.managed_temp.removal import release_stable_plugin_root as release_stable_plugin_root
+from agent_toolkit._common import plugin_environment, plugin_root_leases, service_distribution
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.plugin-root")
 
@@ -165,28 +162,5 @@ def retain_existing_copies() -> None:
         _LOG.warning("既存の保持配布物を更新前の版の回収から守れません: %s", error)
 
 
-def main(arguments: list[str]) -> int:
-    if len(arguments) != 2 or arguments[0] != "--wi-submit-worker":
-        return 2
-    root = resolve_stable_plugin_root(independent=True)
-    try:
-        executable = plugin_environment.prepared_python(root, os.environ)
-        if executable is None:
-            raise RuntimeError("独立投入の共有依存環境が未準備。公開launcherで依存環境を準備して再実行する")
-        environment = plugin_environment.cli_environment(root, os.environ)
-        environment["PYTHONPATH"] = str(root)
-        inherited_venv.record_launch_value(environment, "PYTHONPATH", os.environ.get("PYTHONPATH"))
-        command = [str(executable), "-m", "agent_toolkit._atk.wi.submit", "worker", arguments[1]]
-        if os.name == "nt":
-            return subprocess.run(command, env=environment, check=False).returncode
-        os.execvpe(str(executable), command, environment)
-        return 0
-    finally:
-        release_stable_plugin_root(root)
-
-
-if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
-else:
-    SERVER_RUNTIME_CODE = role_runtime.RuntimeCode.capture(Path(__file__).resolve().parents[2])
-    SERVER_PLUGIN_ROOT = resolve_stable_plugin_root()
+SERVER_RUNTIME_CODE = role_runtime.RuntimeCode.capture(Path(__file__).resolve().parents[2])
+SERVER_PLUGIN_ROOT = resolve_stable_plugin_root()

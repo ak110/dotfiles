@@ -40,7 +40,6 @@ from agent_toolkit._atk.wi.constants import (
 )
 from agent_toolkit._atk.wi.filenames import MISSING_DEPENDENCY_NEXT_ACTION
 from agent_toolkit._atk.wi.formatters import shorten_home
-from agent_toolkit._atk.wi.repo import resolve_repo_id_or_raise
 from agent_toolkit._atk.wi.web_input import WebInputError
 
 _DEFAULT_TIMING_INFO = "--process-wi-timingを省略したため、この単回実行の対象に加えずキューに残します（next-run）。"
@@ -50,20 +49,12 @@ def _resolve_process_wi_timing(
     args: argparse.Namespace,
     data: dict[str, object],
     target_repo: str | None,
-    matches_submit_bindings: Callable[[object, str], bool],
 ) -> str | None:
     timing = getattr(args, "process_wi_timing", None)
     if args.type != WI_TYPE_AWI:
         return None
     in_process_wi = args.source == "process-wi"
     if not in_process_wi and data.get("source") == "process-wi":
-        bindings = data.get("wi_submit_bindings")
-        if bindings:
-            raw_target_repo = data.get("target_repo", target_repo)
-            if isinstance(raw_target_repo, str) and matches_submit_bindings(
-                bindings, resolve_repo_id_or_raise(raw_target_repo)
-            ):
-                return None
         in_process_wi = True
     if in_process_wi and timing is None and getattr(args, "hold", False):
         _outcome.report_warning(
@@ -86,7 +77,6 @@ def cmd_add(
     now: datetime.datetime,
     home: pathlib.Path,
     *,
-    matches_submit_bindings: Callable[[object, str], bool],
     prepare_storage: Callable[[], pathlib.Path] | None = None,
 ) -> None:
     with saving_dry_run_output() if args.dry_run else contextlib.nullcontext() as output_directory:
@@ -95,7 +85,6 @@ def cmd_add(
             private_notes,
             now,
             home,
-            matches_submit_bindings=matches_submit_bindings,
             prepare_storage=prepare_storage,
             output_directory=output_directory,
         )
@@ -116,7 +105,6 @@ def _cmd_add(
     now: datetime.datetime,
     home: pathlib.Path,
     *,
-    matches_submit_bindings: Callable[[object, str], bool],
     prepare_storage: Callable[[], pathlib.Path] | None,
     output_directory: Callable[[], pathlib.Path] | None = None,
 ) -> None:
@@ -151,7 +139,7 @@ def _cmd_add(
                     next_action=_user_comment.AGENT_USER_COMMENT_ADD_NEXT_ACTION,
                 )
             frontmatter, body = parse_entry_message(message, entry_type=args.type)
-            if (timing := _resolve_process_wi_timing(args, frontmatter, target_repo, matches_submit_bindings)) is not None:
+            if (timing := _resolve_process_wi_timing(args, frontmatter, target_repo)) is not None:
                 timings.add(timing)
             warn_cause_analysis_format(body, entry_type=args.type)
         except WebInputError as error:
