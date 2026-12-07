@@ -60,7 +60,11 @@ def print_status() -> None:
         print(f"スーパーバイザーの会話ID: {state['supervisor_id']}（担当・レーン・WIのリースの所有者）")
     try:
         stopped = json.loads((directory / "stopped.json").read_text(encoding="utf-8"))
-        print(f"止まった理由: {stopped.get('detail')}")
+        if isinstance(resume := stopped.get("resume_at"), (int, float)):
+            resume_text = display_time.format_display_time(resume)
+            print(f"オーケストレーターの起動を休止中: {stopped.get('detail')}（{resume_text}に再び試す）")
+        else:
+            print(f"止まった理由: {stopped.get('detail')}")
     except OSError, ValueError, AttributeError:
         pass
     print(f"記録: {directory}")

@@ -147,6 +147,11 @@ def plugin_caller(caller: runtime_environment.CallerContext, root: pathlib.Path)
     return dataclasses.replace(caller, environment=environment)
 
 
+def current_scope(caller: runtime_environment.CallerContext, root: pathlib.Path) -> str:
+    """`root`のコードで動く呼出元がつながる管理領域を、`SCOPE_ENV`へ渡して同じ領域を選べる値で返す。  pyfltr: allow-comment"""
+    return plugin_caller(caller, root).environment.get(service_distribution.SCOPE_ENV) or service_distribution.NORMAL_SCOPE
+
+
 def endpoint(directory: pathlib.Path, generation: str) -> str:
     identity = json.dumps([str(directory.resolve()), generation], ensure_ascii=False).encode("utf-8")
     suffix = hashlib.sha256(identity).hexdigest()

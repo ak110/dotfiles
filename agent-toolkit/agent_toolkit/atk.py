@@ -19,6 +19,7 @@ lazy from agent_toolkit._agents_server import commands as _agents
 lazy from agent_toolkit._agents_server import progress_status as _progress_status
 lazy from agent_toolkit._agents_server import runtime_version as _agents_runtime_version
 lazy from agent_toolkit._agents_server import service_forward as _service_forward
+lazy from agent_toolkit._agents_server import service_transport as _service_transport
 lazy from agent_toolkit._agents_server import wait_journal as _wait_journal
 lazy from agent_toolkit._agents_server.session_listing import serve_agent_listing as _agent_listing  # noqa: E402
 lazy from agent_toolkit._atk import agents_exit_session as _agents_exit_session  # noqa: E402
@@ -312,6 +313,7 @@ def _dispatch_wi(invocation: _Invocation) -> int:
         server = _loop_children.AgentsServer(
             ensure=lambda caller: _service_forward.ensure_service(caller, _loop_children.PLUGIN_ROOT),
             journal=lambda root: _wait_journal.entries(_wait_journal.journal_path(root)),
+            scope=lambda caller: _service_transport.current_scope(caller, _loop_children.PLUGIN_ROOT),
         )
         with _loop_children.bind_agents_server(server):
             return _wi_cli.dispatch(args, home=invocation.home, now=invocation.now)

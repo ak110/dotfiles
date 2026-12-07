@@ -72,6 +72,9 @@ MCP転送の接続方式（ホストが`server/discover`で始める新方式と
 Windowsの管理領域は、通常権限では`services/agents-server-standard`、昇格時は`services/agents-server-elevated`に分ける。
 公開済みの配布物（`published-distributions.json`）と内容が一致しない配布物から接続する呼出元は、配布物別の隔離領域（`agents-server-isolated-<sha256>`）を使う。
 内容の一致は配布元のパスによらず判定し、同じ内容を別の場所に置いた配布物（開発用のmarketplaceなど）も通常の管理領域を使う。
+呼出元は環境変数`AGENT_TOOLKIT_AGENTS_SERVICE_SCOPE`で領域を指定でき、指定は判定より優先する。
+値`normal`は通常の管理領域を明示し、`distribution:<配布元>`はその配布元の隔離領域を指す。
+process-loopのスーパーバイザーは、会話の状態を持つ領域を最初の起動で記録し、コードの位置が変わった後もこの変数で同じ領域を子へ渡す。
 変更前の判定規則を持つ呼出元が隔離として渡した領域は、受け取った管理サービスが自分の規則でも判定し直し、どちらかが自分の管理領域と一致すれば受け付ける。
 `service_generations.py`が`generations.json`へ受付先、コード実体・バージョン、準備順、OSプロセス世代を保存する。
 これはジョブ台帳ではなく、実行の復旧には既存セッション登録簿とbackendの物理記録を使う。
