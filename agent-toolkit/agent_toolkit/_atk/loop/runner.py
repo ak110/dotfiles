@@ -228,6 +228,7 @@ class AgentsOperations:
             _number(value.get("context_window")),
             limited,
             resets_at,
+            str(value["started_at"]) if value.get("started_at") else None,
         )
 
     def _report_usage_wait(self, session_id: str, value: Mapping[str, Any]) -> None:

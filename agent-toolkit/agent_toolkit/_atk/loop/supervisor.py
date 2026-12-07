@@ -77,6 +77,8 @@ class SessionInfo:
     window: float | None = None
     usage_limited: bool = False
     resets_at: float | None = None
+    started_at: str | None = None
+    """今のturnを始めた時刻（`atk agents show`の`started_at`）。新しいturnが始まったかの判定に使う。  pyfltr: allow-comment"""
 
 
 _USAGE_LIMIT_MARKERS = ("usagelimit", "usage_limit", "usage limit", "hit your limit")
@@ -237,6 +239,11 @@ class State:
     """結果が確定しないまま見限った監査役の起動の鍵と、見限った時刻。後から現れた会話を破棄する。  pyfltr: allow-comment"""
     audit_discarded: list[str] = dataclasses.field(default_factory=list)
     """見限った起動から後で現れて破棄した監査役の会話。そのturn終了を担当の終了として転送しない。  pyfltr: allow-comment"""
+    wake_unconfirmed: dict[str, Any] | None = None
+    """配送を確定できなかった起こし。送った会話、送る前のturnの開始時刻、結果、同じ会話で続いた回数。  pyfltr: allow-comment
+
+    次の点検で新しいturnが始まっていなければ、再開が失敗したと判定する。
+    """
 
 
 def _load(path: pathlib.Path) -> State:
@@ -325,7 +332,28 @@ class Supervisor:
             return self._begin_handoff(now, distribution, "配布物の更新")
         if info.tokens is not None and info.tokens >= context_policy.rotation_ceiling(info.window):
             return self._begin_handoff(now, distribution, f"コンテキスト使用量{int(info.tokens)}が上限を超えた")
+        if (missed := self._missed_wake(info)) is not None:
+            print(f"起こしの伝言でオーケストレーターの新しいturnが始まらなかった（{missed}）。後任を起動する", flush=True)
+            return self._begin_handoff(now, distribution, f"起こしの伝言で新しいturnが始まらなかった（{missed}）", failure=True)
         return self._wake(now, distribution, info)
+
+    def _missed_wake(self, info: SessionInfo) -> str | None:
+        """前回の起こしで新しいturnが始まらず、同じ会話へ送り直さない時、その理由を返す。  pyfltr: allow-comment
+
+        再開が初期化で失敗すると、会話は前のturnの状態（`completed`と同じ開始時刻）に戻る。
+        配送の失敗が確定した時と、未確定が同じ会話で2回続いた時は後任へ渡し、1回目の未確定だけ送り直す。
+        """
+        st = self.state
+        record = st.wake_unconfirmed
+        if record is None:
+            return None
+        if record.get("session_id") != st.orchestrator or record.get("started_at") != info.started_at:
+            st.wake_unconfirmed = None
+            self._save()
+            return None
+        if record.get("delivery") == "reply_failed" or int(record.get("count") or 0) >= 2:
+            return str(record.get("delivery") or "配送の結果が未確定")
+        return None
 
     def _await_usage_limit(self, now: float, distribution: str) -> Outcome:
         """利用上限の解除を待つ。待つ間も停止要求には従い、期限の後は後任を起動する。  pyfltr: allow-comment"""
@@ -486,6 +514,7 @@ class Supervisor:
         st.distribution_seen = st.distribution_first_at = st.distribution_changed_at = None
         st.token_notice = False
         st.last_wake_at = now
+        st.wake_unconfirmed = None
         if st.periodic_origin is None:
             st.periodic_origin = now
         st.orchestrators.append(
@@ -834,7 +863,17 @@ class Supervisor:
         if delivery in UNDELIVERABLE:
             return self._begin_handoff(now, distribution, f"オーケストレーターへ伝言を届けられない（{delivery}）", failure=True)
         if delivery not in DELIVERED:
+            previous = st.wake_unconfirmed or {}
+            same = previous.get("session_id") == st.orchestrator and previous.get("started_at") == info.started_at
+            st.wake_unconfirmed = {
+                "session_id": st.orchestrator,
+                "started_at": info.started_at,
+                "delivery": delivery,
+                "count": (int(previous.get("count") or 0) if same else 0) + 1,
+            }
+            self._save()
             return "continue"
+        st.wake_unconfirmed = None
         delivered = {item["id"] for item in items}
         st.pending = [item for item in st.pending if item["id"] not in delivered]
         st.last_wake_at = now
