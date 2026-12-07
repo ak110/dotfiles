@@ -24,6 +24,8 @@ from pytools._internal.codex_plugin_manifests_test_helpers import _codex_hooks, 
 from pytools._internal.codex_plugin_manifests_test_helpers import _proxy_endpoint as _proxy_endpoint
 from pytools._internal.codex_plugin_manifests_test_helpers import manifest_root_fixture as manifest_root_fixture
 
+pytestmark = pytest.mark.usefixtures("own_process_tree")
+
 _DISTRIBUTION_SOURCES = (".claude-plugin", "agent-toolkit", "agent-basics", ".gitignore")
 
 
