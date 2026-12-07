@@ -90,7 +90,7 @@ def check_declared_inputs(
 
 
 def input_file_list(name: str, value: str) -> list[pathlib.Path]:
-    guidance = f"{name}に実在するファイルの絶対パス1件か、その非空JSON配列を指定する"
+    guidance = f"{name}に実在するファイルの絶対パス1件か、重複の無いその非空JSON配列を指定する"
     try:
         items = json.loads(value) if value.lstrip().startswith("[") else [value]
     except json.JSONDecodeError as error:
@@ -102,6 +102,8 @@ def input_file_list(name: str, value: str) -> list[pathlib.Path]:
         if not isinstance(item, str) or not pathlib.Path(item).is_absolute() or not pathlib.Path(item).is_file():
             raise ActionableError(f"パス配列入力{name}の要素を受理できません: {item!r}", next_action=guidance)
         paths.append(pathlib.Path(item))
+    if len(set(paths)) != len(paths):
+        raise ActionableError(f"パス配列入力{name}に重複があります: {value}", next_action=guidance)
     return paths
 
 

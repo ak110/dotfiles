@@ -117,6 +117,33 @@ def test_reader_fit_retarget_continuation_updates_target_set(tmp_path, returned,
     assert result_contract.hold_invalid_result(session, result) is (returned == "previous")
 
 
+@pytest.mark.parametrize(
+    ("value", "reason"),
+    [
+        ("[]", "空でないパス配列ではありません"),
+        ("[1]", "空でないパス配列ではありません"),
+        ("duplicate", "重複があります"),
+        ("[壊れたJSON", "JSONを読めません"),
+    ],
+)
+def test_reader_fit_malformed_targets_name_relaunch_by_delegator(tmp_path, monkeypatch, value, reason):
+    paths, prompt, kind, blocks = _reader_request(tmp_path)
+    if value == "duplicate":
+        value = json.dumps([paths[0], paths[0]])
+        # pyfltr: allow-comment 継続の入力は重複を受け付けず、担当へ届く前に委譲元へ直し方を返す。
+        with pytest.raises(result_contract.ActionableError) as raised:
+            launch_requests.continuation_prompt(
+                prompt, (), instruction="対象を更新して再レビューせよ", extra_params={"成果物": value}
+            )
+        assert "重複があります" in str(raised.value) and "重複の無い" in raised.value.next_action
+    session = state.SessionState("reader-fit", str(tmp_path), prompt=prompt, launch_kind=kind)
+    monkeypatch.setattr(result_contract, "_current_named_input", lambda *_args: value)
+    message = "状態: completed\n未解決の指摘数: 0\n対象別の判定と証拠:\n" + "\n".join(blocks)
+    returned = result_contract.invalid_result_reason(session, {"status": "completed", "agent_message": message, "error": None})
+    assert returned is not None and reason in returned
+    assert "委譲元が`成果物`を直して`start`で起動し直す" in returned
+
+
 @pytest.mark.parametrize("idle_after_result", [False, True])
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("agents_server_isolation")

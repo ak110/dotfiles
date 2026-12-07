@@ -40,6 +40,12 @@ _ACTION = (
     "--resolved-conflictへ反復指定して再実行する。旧commitの変更パスの一部を意図して外した場合は、"
     "その旧commitと外したパスを--exclude-pathへ反復指定する。それ以外の内容変化は履歴操作を中止して委譲元へ返す"
 )
+_AUTOSQUASH_ACTION = (
+    "エラーが示した対象と端点を確認する。--resolved-conflictと--exclude-pathは--operation rebaseだけで受け付ける。"
+    "autosquashが競合した場合は、`agent-toolkit:commit-changes/SKILL.md`「失敗時の扱い」の手順4に従って競合を解消し、"
+    "rebase --continueで続けた後の新HEADで再実行する。"
+    "fixupを宛先と別のcommitへ統合した履歴は検収できないため、それ以外の内容変化は履歴操作を中止して委譲元へ返す"
+)
 _AMEND_ACTION = (
     "--old-baseと--new-baseへamend前HEADの第1親、--old-headへamend直前のHEAD、--new-headへamend後のHEADを指定する。"
     "マージcommitの--expected-treeにはamend前にgit write-treeで記録したOIDを渡す。"
@@ -555,7 +561,10 @@ def main(argv: list[str] | None = None) -> int:
                 mapping = _autosquash(args.work_dir, old, new)
         atomic_write(args.output, json.dumps(mapping, ensure_ascii=False, indent=2) + "\n")
     except (OSError, UnicodeError, ValueError, subprocess.TimeoutExpired) as error:
-        outcome.report_failure(str(error), next_action=_AMEND_ACTION if args.operation == "amend" else _ACTION)
+        outcome.report_failure(
+            str(error),
+            next_action={"amend": _AMEND_ACTION, "autosquash": _AUTOSQUASH_ACTION}.get(args.operation, _ACTION),
+        )
         return 1
     added = "".join(
         f"。競合解消で変更パスが増えた対応: {oid} -> {target}: {', '.join(paths)}"

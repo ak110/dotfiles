@@ -594,3 +594,45 @@ async def test_session_report_markdown_and_result_follow_the_view_mode(screen_ha
     await expect(page.locator("#detail > .event")).to_have_count(3)
     await expect(page.locator("#detail .kind-user")).to_contain_text("依頼")
     await expect(page.locator("#detail .kind-assistant")).to_contain_text("確認した")
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_legacy_line_link_to_hidden_event_opens_all_events(screen_harness: _ScreenHarness) -> None:
+    (record,) = (screen_harness.root.parent / "claude" / "projects").glob("*/*.jsonl")
+    entries = [
+        {"type": "user", "cwd": "/home/aki/proj", "message": {"content": "依頼"}},
+        {
+            "type": "assistant",
+            "message": {"content": [{"type": "tool_use", "id": "bash", "name": "Bash", "input": {"command": "ls"}}]},
+        },
+        {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "bash", "content": "一覧"}]}},
+        {"type": "assistant", "message": {"content": [{"type": "text", "text": "確認した"}]}},
+    ]
+    record.write_text("".join(json.dumps(entry, ensure_ascii=False) + "\n" for entry in entries), encoding="utf-8")
+    url = (
+        screen_harness.base_url
+        + "/sessions?"
+        + urlencode({"host": "browser-test", "engine": "claude", "path": record.as_posix()})
+    )
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    toggle = page.get_by_label("会話だけ")
+    linked = page.locator("#detail .event-linked")
+    # pyfltr: allow-comment `view`の無い古いリンクが会話に出ない項目を指す時は全件表示で移動する。
+    await page.goto(url + "&line=2&ordinal=0")
+    await expect(linked).to_have_count(1)
+    await expect(linked).to_contain_text("Bash")
+    await expect(linked).to_be_in_viewport()
+    await expect(toggle).not_to_be_checked()
+    assert "view=all" in page.url and "line=2" in page.url and "ordinal=0" in page.url
+    await page.goto(url + "&line=4")
+    await expect(linked).to_have_count(1)
+    await expect(linked).to_contain_text("確認した")
+    await expect(toggle).to_be_checked()
+    assert "view=" not in page.url
+    for suffix in ("", "&line=99"):
+        await page.goto(url + suffix)
+        await page.locator("#session-reading").wait_for(state="visible")
+        await expect(toggle).to_be_checked()
+        await expect(linked).to_have_count(0)
+        assert "view=" not in page.url
