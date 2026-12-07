@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import pathlib
 import time
 from types import SimpleNamespace
@@ -97,6 +98,8 @@ def test_wait_lookup_still_checks_process_liveness(monkeypatch: pytest.MonkeyPat
 def test_wait_lookup_does_not_retain_removed_or_malformed_records(tmp_path: pathlib.Path) -> None:
     child_file = session_registry.registry_directory(tmp_path) / "child.json"
     _write_record(child_file)
+    written = child_file.stat().st_mtime_ns - 10_000_000_000
+    os.utime(child_file, ns=(written, written))
 
     def resolve() -> session_registry.SessionResolution:
         return session_registry.resolve("child", state_root=tmp_path, load_payload=child_registry_reads.load_payload)

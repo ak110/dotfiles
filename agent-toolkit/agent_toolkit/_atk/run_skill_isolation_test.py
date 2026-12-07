@@ -203,7 +203,7 @@ def test_observation_keeps_destination_when_claude_switches_connection(
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_USAGE_LIMIT_WAIT", "always")
     monkeypatch.setenv("FAKE_CONNECTION_LIMIT", "1")
     code, _, error = _run(
-        ["--target-repo", str(engine_env.repo), "--isolated-private-notes", str(notes), "--timeout", "6", "sample"],
+        ["--target-repo", str(engine_env.repo), "--isolated-private-notes", str(notes), "sample"],
         capsys,
     )
     assert code == 0, error

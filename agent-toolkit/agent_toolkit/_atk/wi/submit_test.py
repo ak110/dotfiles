@@ -113,15 +113,13 @@ def _call(arguments: list[str], capsys: pytest.CaptureFixture[str]) -> tuple[int
 
 
 def _wait_receipt(identifier: str) -> dict[str, Any]:
-    deadline = time.monotonic() + 20
-    while time.monotonic() < deadline:
+    while True:
         value = submit.show(identifier)
         if value["run"] and value["run"]["status"] in {"failed", "completed"}:
             owner = session_registry.ProcessIdentity(**value["receipt"]["owner"])
             if not owner.exists():
                 return value
         time.sleep(0.02)
-    return pytest.fail(f"独立したスーパーバイザーが終了しなかった: {submit.show(identifier)}")
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIXのshebangと独立セッションの実境界を確認する")
@@ -145,6 +143,8 @@ def test_parent_exit_resend_ticket_and_synced_finish(
     配布物の複製からuvで実子の実行環境を用意し、shebangと独立セッションの実境界を越えた実プロセスの連鎖を確かめる。
     プロセス内の呼び出しへ置き換えると確かめる境界が変わるため、実プロセスのまま個別の時間上限を設ける。
     負荷平均3の6コアで単独4.6〜6.1秒かかり、負荷平均12〜15では数倍に伸びて全体の10秒上限を超えた。
+    途中の子の起動と状態の到達は期限を設けずに待ち、ハングはこの試験の時間上限だけで止める。
+    負荷平均33では途中の20秒の期限が先に尽き、変更と無関係に落ちた。
     """
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
@@ -170,9 +170,8 @@ def test_parent_exit_resend_ticket_and_synced_finish(
             "import os, pathlib, sys, time\n"
             "if '--no-write-fetch-head' in sys.argv and '--refmap=' in sys.argv:\n"
             f"    pathlib.Path({str(sync_ready)!r}).touch()\n"
-            "    deadline = time.monotonic() + 30\n"
             f"    while not pathlib.Path({str(sync_release)!r}).exists():\n"
-            "        assert time.monotonic() < deadline\n"
+            f"        os.kill({os.getpid()}, 0)\n"
             "        time.sleep(0.02)\n"
             f"os.execv({git!r}, [{git!r}, *sys.argv[1:]])\n",
             encoding="utf-8",
@@ -207,7 +206,6 @@ def test_parent_exit_resend_ticket_and_synced_finish(
         cwd=tmp_path,
         env=os.environ.copy(),
         capture_output=True,
-        timeout=45,
         check=False,
     )
     assert prepared.returncode == 0, prepared.stderr.decode()
@@ -222,7 +220,6 @@ def test_parent_exit_resend_ticket_and_synced_finish(
         cwd=tmp_path,
         env=os.environ.copy(),
         capture_output=True,
-        timeout=10,
         check=False,
     )
     assert resolved.returncode == 0, resolved.stderr.decode()
@@ -244,7 +241,6 @@ def test_parent_exit_resend_ticket_and_synced_finish(
         cwd=parent,
         env=os.environ.copy(),
         capture_output=True,
-        timeout=20,
         check=False,
     )
     assert result.returncode == 0, result.stderr.decode()
@@ -258,9 +254,7 @@ def test_parent_exit_resend_ticket_and_synced_finish(
         parent.rmdir()
         shutil.rmtree(source.parent)
         if remote:
-            deadline = time.monotonic() + 35
             while not sync_ready.exists():
-                assert time.monotonic() < deadline, submit.show("request-1")
                 time.sleep(0.02)
             active = submit.show("request-1")
             identity = session_registry.ProcessIdentity(**active["receipt"]["owner"])
