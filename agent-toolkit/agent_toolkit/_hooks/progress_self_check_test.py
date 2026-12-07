@@ -184,7 +184,7 @@ def test_notice_waits_for_interval_and_fires_once() -> None:
     # 圧縮で前の全文を失うため、次の期日には手順の所在を含む全文を出し直す。  pyfltr: allow-comment
     progress_self_check.reset_notice(sid, "main")
     restored = progress_self_check.claim_notice(payload, now=1000.0 + 4 * _INTERVAL)
-    assert restored is not None and "progress-reporting.md" in restored and "完成条件の根拠と残工程" in restored
+    assert restored is not None and "report-to-user/SKILL.md" in restored and "完成条件の根拠と残工程" in restored
 
 
 def test_render_failure_releases_reservation_so_next_hook_can_retry(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -328,7 +328,7 @@ def test_progress_notice_checks_records_and_warns_only_about_owned_long_contract
     notice = _due_notice(_session_id(), agent=agent)
     assert "繰り返し読む作業記録の重複" in notice
     # 同じ資料と節を1つの通知で2回案内しない（ユーザー指摘「同じ文章の繰り返し」）。  pyfltr: allow-comment
-    assert notice.count("progress-reporting.md`「進捗点検」") == 1
+    assert notice.count("report-to-user/SKILL.md`「進捗点検」") == 1
     assert ("作業契約が4000文字を超えています" in notice) == warns
     assert (str(own) in notice) == warns
     assert "長" * 50 not in notice

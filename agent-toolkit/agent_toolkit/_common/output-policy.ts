@@ -85,7 +85,7 @@ const outputPolicy = {
       "max_chars": 260,
       "includes": [
         "処理可能な新着AWI 2件",
-        "orchestration.md",
+        "process-wi/SKILL.md",
         "題名1",
         "題名2"
       ],
@@ -101,7 +101,7 @@ const outputPolicy = {
         "前回と同じ手順"
       ],
       "excludes": [
-        "orchestration.md"
+        "process-wi/SKILL.md"
       ]
     }
   }
