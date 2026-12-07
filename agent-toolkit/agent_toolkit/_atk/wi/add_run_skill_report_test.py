@@ -17,7 +17,7 @@ from agent_toolkit._testing.wi_bodies import UWI_DECISION_FIELDS
 _REPO = "github.com/test/package"
 _STORAGE = sync.Storage(local_only=True)
 _RUN_ID = "run-1"
-_SCOPE = "agent-toolkit:wi-standards"
+_SCOPE = "my-skill"
 
 
 @pytest.fixture(name="notes")

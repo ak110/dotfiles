@@ -223,15 +223,24 @@ def test_large_startup_input_keeps_all_data_within_hook_cap(tmp_path, monkeypatc
     assert _ANSWER_TRANSITIONS in context and _COMPLETION_PLAYBOOK in context
 
 
-@pytest.mark.parametrize("skill", ["agent-toolkit:review-session", skill_modes.PROCESS_WI, submit.SKILL])
+@pytest.mark.parametrize(
+    "skill", ["agent-toolkit:review-session", skill_modes.PROCESS_WI, submit.SKILL, "agent-toolkit:wi-standards"]
+)
 def test_startup_input_does_not_inject_launch(skill, monkeypatch, capsys):
-    """作業の始め方は目的文が示し、SessionStartは起動を差し込まずに終了契約の所在だけを示す。"""
+    """作業の始め方は目的文が示し、SessionStartは起動を差し込まずに終了契約の所在だけを示す。  pyfltr: allow-comment
+
+    独立WI投入（改名前の旧名の再開を含む）は結果を投入元へ返すため、報告用UWIを保存する完了報告の手順書を終了契約にしない。
+    """
     data = {"source": "run-skill", "skill": skill, "arguments": "入力"}
     monkeypatch.setenv("AGENT_TOOLKIT_SESSION_START_INPUT", json.dumps(data))
     assert rules_context.main(json.dumps({"hook_event_name": "SessionStart", "source": "startup"}), host="claude") == 0
     context = _output(capsys)
     assert "指定スキルを起動し" not in context and "目的文が示す始め方" not in context
-    assert _COMPLETION_PLAYBOOK in context.split("終了契約", 1)[1]
+    contract = context.split("終了契約", 1)[1]
+    if skill_modes.is_wi_submit(skill):
+        assert _COMPLETION_PLAYBOOK not in contract
+    else:
+        assert _COMPLETION_PLAYBOOK in contract
 
 
 @pytest.mark.parametrize(

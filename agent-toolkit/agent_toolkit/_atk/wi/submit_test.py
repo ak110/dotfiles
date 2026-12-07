@@ -59,9 +59,11 @@ binding = json.dumps(dict([(startup["run_id"], [primary])]))
 body = "---\\nwi_submit_bindings: " + binding
 body += "\\n---\\n# 確認\\n確定要求を確認した。\\n\\n## 判断材料\\n\\n" + UWI_DECISION_FIELDS
 saved = add.add_entries(notes, messages=[body], target_repo=run["target_repo"],
-    source="agent", now=datetime.datetime.now(datetime.UTC), entry_type="uwi", question_type="yes-no")
+    source="agent", now=datetime.datetime.now(datetime.UTC), entry_type="uwi", question_type="yes-no",
+    scope=startup["skill"])
+status = os.environ.get("SUBMIT_TEST_PRIMARY_STATUS", "reused")
 result = submit.Result(run_id=startup["run_id"], results=[submit.Disposition(
-    request_id=item["request_id"], status="reused" if item["request_id"] == primary else "unnecessary",
+    request_id=item["request_id"], status=status if item["request_id"] == primary else "unnecessary",
     files=saved if item["request_id"] == primary else [], reason="隔離した要求ごとの判定"
 ) for item in run["requests"]])
 result_path = path.parent / "finish-input.json"
@@ -71,10 +73,6 @@ try:
     atk.main(["wi", "submit", "--finish", str(result_path)])
 except SystemExit as error:
     assert error.code == 0
-report_body = "---\\nrun_skill_report: true\\n---\\n\\n# 報告: 投入結果\\n\\n投入結果を確認した。\\n"
-add.add_entries(notes, messages=[report_body + result.model_dump_json()],
-    target_repo=run["target_repo"], source="run-skill", now=datetime.datetime.now(datetime.UTC),
-    entry_type="uwi", scope=submit.SKILL, question_type="post-approval")
 print(json.dumps({{"type": "result", "is_error": False}}))
 """
 
@@ -156,6 +154,8 @@ def test_parent_exit_resend_ticket_and_synced_finish(
     sync_ready = tmp_path / "sync-ready"
     sync_release = tmp_path / "sync-release"
     if remote:
+        # pyfltr: allow-comment 完了の実行はスーパーバイザーが同期しないため、未完了の実行で再開AWIを同期する子を確かめる。
+        monkeypatch.setenv("SUBMIT_TEST_PRIMARY_STATUS", "incomplete")
         isolation.allow_owned_background_sync(monkeypatch, tmp_path)
         git_repository.commit_all(notes, "同期の起点")
         branch = git_repository.git_output(notes, "branch", "--show-current")
@@ -268,30 +268,36 @@ def test_parent_exit_resend_ticket_and_synced_finish(
             assert identity.exists() and copy.is_dir()
             sync_release.touch()
         value = _wait_receipt("request-1")
-        assert value["run"]["status"] == "completed", value
         if remote:
+            assert value["run"]["status"] == "failed", value
+            assert value["run"]["failure"] == "未完了の要求がある"
+            assert value["run"]["recovery_committed"]
             assert git_repository.git_output(notes, "rev-parse", "HEAD") == git_repository.git_output(
                 upstream, "rev-parse", "HEAD"
             )
             assert copy is not None and copy.is_dir()
         else:
-            assert value["run"]["report_synced"]
+            assert value["run"]["status"] == "completed", value
+            assert not value["run"].get("recovery_committed")
         assert {item["request_id"]: item for item in value["run"]["requests"]} == {
             item["request_id"]: item for item in requests
         }
         dispositions = value["run"]["result"]["results"]
+        primary_status = "incomplete" if remote else "reused"
         assert {item["request_id"]: item["status"] for item in dispositions} == {
-            item["request_id"]: "reused" if index == 0 else "unnecessary" for index, item in enumerate(requests)
+            item["request_id"]: primary_status if index == 0 else "unnecessary" for index, item in enumerate(requests)
         }
         observed = [submit.show(item["request_id"]) for item in requests]
         assert {item["run"]["run_id"] for item in observed} == {value["run"]["run_id"]}
-        assert len(value["report_files"]) == 1
-        report = next(path for path in layout.iter_entry_paths(notes) if path.name == value["report_files"][0])
-        assert all(item["request_id"] in report.read_text(encoding="utf-8") for item in requests)
-        assert all(item["status"] in report.read_text(encoding="utf-8") for item in dispositions)
-        assert "state: inbox" in report.read_text(encoding="utf-8")
+        assert "report_files" not in value
+        texts = {path.name: path.read_text(encoding="utf-8") for path in layout.iter_entry_paths(notes)}
+        assert not [name for name, text in texts.items() if "run_skill_report" in text]
+        (confirmation,) = next(item["files"] for item in dispositions if item["status"] == primary_status)
+        assert "scope: agent-toolkit:wi-submit" in texts[confirmation]
+        recoveries = [name for name, text in texts.items() if f"wi-submit-recovery@{value['run']['run_id']}" in text]
+        assert len(recoveries) == (1 if remote else 0)
         entries = list(layout.iter_entry_paths(notes))
-        assert len(entries) == 2
+        assert len(entries) == len(texts)
         resend = tmp_path / "resend.json"
         resend.write_text(json.dumps(payload), encoding="utf-8")
         code, output, error = _call(["--request-file", str(resend)], capsys)
@@ -299,7 +305,7 @@ def test_parent_exit_resend_ticket_and_synced_finish(
         replayed = json.loads(output) if batched else [json.loads(output)]
         assert [item["ticket"] for item in replayed] == [item["ticket"] for item in receipts]
         assert {item["run"]["run_id"] for item in replayed} == {value["run"]["run_id"]}
-        assert len(list(layout.iter_entry_paths(notes))) == 2
+        assert len(list(layout.iter_entry_paths(notes))) == len(entries)
         changed = dict(_REQUEST, requirements=["異なる要求"])
         resend.write_text(json.dumps(changed), encoding="utf-8")
         assert _call(["--request-file", str(resend)], capsys)[0] == 1
@@ -386,8 +392,10 @@ def _defer(monkeypatch):
     monkeypatch.setattr(submit, "_launch_worker", deferred)
 
 
-@pytest.mark.cpu_limit(1.5, reason="モデル起動を代用し、実Gitの保存後失敗から同じ報告1件だけへ回復する。所有CPU最大0.516秒。")
-def test_spawn_failure_is_durable_and_report_sync_recovers_without_model(notes, tmp_path, monkeypatch, capsys):
+@pytest.mark.cpu_limit(
+    1.5, reason="モデル起動を代用し、実Gitの保存後失敗から同じ再開AWI1件だけへ回復する。所有CPU最大0.516秒。"
+)
+def test_spawn_failure_is_durable_and_recovery_sync_recovers_without_model(notes, tmp_path, monkeypatch, capsys):
     _defer(monkeypatch)
     request = tmp_path / "request.json"
     request.write_text(json.dumps(_REQUEST), encoding="utf-8")
@@ -399,19 +407,19 @@ def test_spawn_failure_is_durable_and_report_sync_recovers_without_model(notes, 
     assert _call(["--request-file", str(request)], capsys)[0] == 1
     assert submit.show("request-1")["run"]["run_id"] == original_run
     target = hashlib.sha256(_REQUEST["target_repo"].encode()).hexdigest()
-    original = submit.add.add_entries
+    original = submit.submit_recovery.add.add_entries
 
     def fail_after_save(*args, **kwargs):
         original(*args, **kwargs)
         raise OSError("同期応答を失った")
 
     with monkeypatch.context() as scoped:
-        scoped.setattr(submit.add, "add_entries", fail_after_save)
+        scoped.setattr(submit.submit_recovery.add, "add_entries", fail_after_save)
         assert submit.worker(target) == 0
-    assert not submit.show("request-1")["run"]["report_synced"]
+    assert not submit.show("request-1")["run"]["recovery_committed"]
     assert len(list(layout.iter_entry_paths(notes))) == 1
     assert submit.worker(target) == 0
-    assert submit.show("request-1")["run"]["report_synced"]
+    assert submit.show("request-1")["run"]["recovery_committed"]
     recoveries = [p for p in layout.iter_entry_paths(notes) if "type: awi" in p.read_text(encoding="utf-8")]
     assert len(recoveries) == 1
     assert layout.entry_state_of(recoveries[0]) == "inbox"
@@ -419,14 +427,14 @@ def test_spawn_failure_is_durable_and_report_sync_recovers_without_model(notes, 
     assert "atk wi submit --show request-1" in body
     assert "atk wi submit --resume request-1" in body
     assert original_run in body
-    assert len(list(layout.iter_entry_paths(notes))) == 2
+    assert len(list(layout.iter_entry_paths(notes))) == 1
 
 
 @pytest.mark.cpu_limit(
     1.5,
-    reason=("実Gitの時間切れ後に、同じ報告1件の同期だけを再開する。同じ実Git保存群の所有CPU最大0.672秒を基準にする。"),
+    reason=("実Gitの時間切れ後に、同じ再開AWI1件の保存だけを再開する。同じ実Git保存群の所有CPU最大0.672秒を基準にする。"),
 )
-def test_report_git_timeout_is_unreported_and_resumes_same_report(notes, monkeypatch):
+def test_recovery_git_timeout_is_kept_and_resumes_same_recovery(notes, monkeypatch):
     _defer(monkeypatch)
     with pytest.raises(OSError):
         submit.accept(submit.Request.model_validate(_REQUEST))
@@ -440,13 +448,13 @@ def test_report_git_timeout_is_unreported_and_resumes_same_report(notes, monkeyp
         scoped.setattr(submit.git_command, "run", expired)
         assert submit.worker(target) == 0
     before = submit.show("request-1")["run"]
-    assert not before["report_synced"]
-    assert "timed out" in before["report_error"]
+    assert not before["recovery_committed"]
+    assert "timed out" in before["recovery_error"]
     assert submit.worker(target) == 0
     after = submit.show("request-1")["run"]
     assert after["run_id"] == run_id
-    assert after["report_synced"]
-    assert len(list(layout.iter_entry_paths(notes))) == 2
+    assert after["recovery_committed"]
+    assert len(list(layout.iter_entry_paths(notes))) == 1
 
 
 @pytest.mark.parametrize(

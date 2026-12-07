@@ -12,7 +12,7 @@ description: >
 このスキルは、要求を保留中のAWIとして保存し、それを基準に隔離worktreeで実装・検証・実行レビューして、push済みの一時ブランチを持つマージ用AWIにする。
 後段の「マージ用AWIの処理」は、process-wiがそのマージ用AWIを主作業ツリーへ取り込む手順である。
 
-ユーザーが`/atk-mode implement [入力]`を名指しした時に協調モードで行う。
+ユーザーが`/atk-mode implement [入力]`か`/implement`で名指しした時に協調モードで行い、この会話で`agent-toolkit:atk-mode`が未起動なら本書の手順より先に起動する。
 メインの責任と担当の境界は`agent-toolkit:atk-mode/SKILL.md`「入口ごとの役割」に従う。
 メインは検収済みの一時ブランチのpushとマージ用AWIの保留解除までを担当する。
 主作業ツリーへの取り込みと公開は、稼働中の`process-loop`と競合しないよう、「マージ用AWIの処理」へ渡す。
@@ -107,8 +107,7 @@ AWIの保存と隔離worktreeでの実装は、案が確定して変更を求め
      `## 調査結果と判断根拠`へ検証コマンドと結果、実行レビューの収束結果（不具合単位は`agent-toolkit:verify-changes/SKILL.md`「不具合単位の記録」の手順3の照合結果を含む）を書く。
    - 保存した本文の一致を確かめてから`atk wi unhold`で保留を解く（manage-wiの「保留と本文修正」）。
    - 採否を終え、commit-changesの「作業用ブランチと退避物の扱い」で移行済みと必要な証拠を確かめた後、`git worktree remove <隔離worktree>`、一時ディレクトリの削除、`git branch -D <一時ブランチ名>`でローカルの一時資源を回収する。
-8. 完了を報告する。
-   - report-to-userに従い、マージ用AWIのファイル名、pushしたブランチ名とcommit OID、検証と実行レビューの結果、回収した一時資源を報告する。
+8. report-to-userに従い完了を報告し、「返す報告に含める項目」とpushしたcommit OIDを書く。
 
 ## 元のAWIを代表に統合する
 

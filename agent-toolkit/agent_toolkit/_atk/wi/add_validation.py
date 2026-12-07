@@ -3,6 +3,8 @@ import pathlib
 import re
 from collections.abc import Mapping
 
+import markdown_it
+
 from agent_toolkit._atk import outcome
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.wi import constants as _constants
@@ -14,7 +16,7 @@ from agent_toolkit._atk.wi import uwi_body as _uwi
 from agent_toolkit._atk.wi.constants import REPORT_TITLE_PREFIX, WI_TYPE_AWI, WI_TYPE_UWI
 from agent_toolkit._atk.wi.repo import resolve_repo_id_or_raise
 from agent_toolkit._atk.wi.web_input import MissingTargetRepoError, WebInputError
-from agent_toolkit._common import markdown_headings, skill_modes
+from agent_toolkit._common import markdown_headings, requirement_units, skill_modes
 from agent_toolkit._common.prevention_kinds import starts_with_kind
 from agent_toolkit._plan import structure as _plan_structure
 
@@ -191,6 +193,67 @@ def parse_entry_message(message: str, *, entry_type: str) -> tuple[dict[str, obj
     return frontmatter, body
 
 
+_PLACEHOLDER = re.compile(r"\{\{(?!key:)[^{}\n]+\}\}")
+_LITERAL_MARKDOWN = markdown_it.MarkdownIt("gfm-like", {"html": False, "linkify": False})
+
+
+def unfilled_placeholders(body: str) -> list[tuple[int, str]]:
+    normalized = markdown_headings.normalize_newlines(body)
+    lines = normalized.split("\n")
+    excluded = [False] * len(lines)
+    for token in _LITERAL_MARKDOWN.parse(normalized):
+        if token.type in {"fence", "code_block"} and token.map is not None:
+            excluded[token.map[0] : token.map[1]] = [True] * (token.map[1] - token.map[0])
+    headings = markdown_headings.top_level_atx_headings(normalized, 2)
+    for index, (token, content) in enumerate(headings):
+        if content.strip() != _plan_structure.REQUEST_H2_QUOTATION or token.map is None:
+            continue
+        following = headings[index + 1][0].map if index + 1 < len(headings) else None
+        end = following[0] if following is not None else len(lines)
+        excluded[token.map[0] : end] = [True] * (end - token.map[0])
+    return [
+        (number, match.group())
+        for number, line in enumerate(lines, start=1)
+        if not excluded[number - 1]
+        for match in _PLACEHOLDER.finditer(requirement_units.INLINE_CODE.sub("", line))
+    ]
+
+
+def _applies_agent_awi_checks(frontmatter: Mapping[str, object], *, entry_type: str | None, source: str | None) -> bool:
+    raw_source = frontmatter.get("source", source)
+    item_source = raw_source if isinstance(raw_source, str) else source
+    return entry_type == WI_TYPE_AWI and bool(item_source) and item_source != "human"
+
+
+def reject_unfilled_placeholders(
+    body: str,
+    frontmatter: Mapping[str, object],
+    *,
+    entry_type: str | None,
+    source: str | None,
+    intake_name: str | None = None,
+    target: str = "本文（frontmatterを除く）",
+) -> None:
+    if not _applies_agent_awi_checks(frontmatter, entry_type=entry_type, source=source):
+        return
+    if not (found := unfilled_placeholders(body)):
+        return
+    locations = "、".join(f"{number}行目の{placeholder}" for number, placeholder in found)
+    raise WebInputError(
+        (f"{intake_name}: " if intake_name is not None else "")
+        + f"{target}に未置換のプレースホルダーが残っています: {locations}",
+        next_action="プレースホルダーの箇所へ本文を書き足す。引用として残すならインラインコードかコードブロックで囲む",
+    )
+
+
+def reject_appended_placeholders(stored: str, message: str, *, entry_type: str | None) -> None:
+    metadata = (_frontmatter.parse_frontmatter(stored) or ({}, stored))[0]
+    try:
+        reject_unfilled_placeholders(message, metadata, entry_type=entry_type, source=None, target="追記する本文")
+    except WebInputError as error:
+        raise WebInputError(f"追記を拒否した: {error.reason}", next_action=error.next_action) from error
+
+
 def check_agent_awi_sections(
     body: str,
     frontmatter: dict[str, object],
@@ -200,10 +263,9 @@ def check_agent_awi_sections(
     intake_name: str | None = None,
     allow_legacy: bool = False,
 ) -> None:
-    raw_source = frontmatter.get("source", source)
-    item_source = raw_source if isinstance(raw_source, str) else source
-    if entry_type != WI_TYPE_AWI or not item_source or item_source == "human":
+    if not _applies_agent_awi_checks(frontmatter, entry_type=entry_type, source=source):
         return
+    reject_unfilled_placeholders(body, frontmatter, entry_type=entry_type, source=source, intake_name=intake_name)
     problems = _plan_structure.awi_body_problems(body, allow_legacy=allow_legacy)
     if not problems:
         return
