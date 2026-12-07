@@ -6,7 +6,7 @@ import tomllib
 
 import pytest
 
-from agent_toolkit._common import commit_hook_environment, fixture_commit_scope
+from agent_toolkit._common import commit_hook_environment
 
 
 def test_merge_codex_config_preserves_other_settings_and_is_idempotent(tmp_path: pathlib.Path) -> None:
@@ -57,11 +57,11 @@ def test_only_registered_git_scripts_retain_fixed_hooks(tmp_path: pathlib.Path) 
         commit_hook_environment.HOOKS_ENV: str(hooks),
         "GIT_CONFIG_PARAMETERS": "'color.ui'='never' " + commit_hook_environment.config_parameter(hooks),
     }
-    for name in ("commit-with-timeout", "verification", "materialize-review-history"):
-        assert commit_hook_environment.atk_environment(["run-script", name, "--"], environment) == environment
-    assert commit_hook_environment.atk_environment(["run-script", "plan-check"], environment) == {
-        "GIT_CONFIG_PARAMETERS": "'color.ui'='never'",
-    }
+    assert commit_hook_environment.atk_environment(["run-script", "commit-with-timeout", "--"], environment) == environment
+    for name in ("verification", "materialize-review-history", "plan-check"):
+        assert commit_hook_environment.atk_environment(["run-script", name], environment) == {
+            "GIT_CONFIG_PARAMETERS": "'color.ui'='never'",
+        }
 
 
 def _logged_hooks(tmp_path: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path, dict[str, str]]:
@@ -74,7 +74,6 @@ def _logged_hooks(tmp_path: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path, d
         "HOOK_LOG": str(log),
         "GIT_CONFIG_PARAMETERS": commit_hook_environment.config_parameter(directory),
     }
-    environment.pop(fixture_commit_scope.SCOPE_ENV, None)
     return directory, log, environment
 
 
@@ -93,17 +92,12 @@ def _launched(log: pathlib.Path) -> set[str]:
     return set(log.read_text(encoding="utf-8").splitlines()) if log.exists() else set()
 
 
-@pytest.mark.parametrize("scope", (False, True))
-def test_forward_only_hooks_skip_launch_without_existing_hooks(tmp_path: pathlib.Path, scope: bool) -> None:
+def test_forward_only_hooks_skip_launch_without_existing_hooks(tmp_path: pathlib.Path) -> None:
     _directory, log, environment = _logged_hooks(tmp_path)
-    if scope:
-        environment[fixture_commit_scope.SCOPE_ENV] = str(tmp_path)
 
     _git_operations(tmp_path / "repository", environment)
 
-    launched = _launched(log)
-    assert {line.split(" ")[0] for line in launched} == {"commit-msg", *(("reference-transaction",) if scope else ())}
-    assert {line for line in launched if line.startswith("reference-transaction")} <= {"reference-transaction committed"}
+    assert {line.split(" ")[0] for line in _launched(log)} == {"commit-msg"}
 
 
 @pytest.mark.parametrize("configured", ("hooks", "hooks-path"))

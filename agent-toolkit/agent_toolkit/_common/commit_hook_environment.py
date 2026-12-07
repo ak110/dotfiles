@@ -10,7 +10,6 @@ from collections.abc import Mapping, Sequence
 from agent_toolkit._common import atomic_file, host_homes, native_launch
 
 HOOKS_ENV = "AGENT_TOOLKIT_COMMIT_HOOKS"
-FIXTURE_SCOPE_ENV = "AGENT_TOOLKIT_FIXTURE_COMMIT_SCOPE"
 _CLAUDE_ROOT_ENV = "AGENT_TOOLKIT_COMMIT_CLAUDE_ROOT"
 _CLAUDE_UV_ENV = "AGENT_TOOLKIT_COMMIT_CLAUDE_UV"
 _CLAUDE_CACHE_ENV = "AGENT_TOOLKIT_COMMIT_CLAUDE_LAUNCH_CACHE"
@@ -108,12 +107,7 @@ def original_environment(directory: pathlib.Path, environment: Mapping[str, str]
 
 def atk_environment(arguments: Sequence[str], environment: dict[str, str]) -> dict[str, str]:
     directory = environment.get(HOOKS_ENV)
-    retains_hooks = tuple(arguments[:2]) in {
-        ("run-script", "commit-with-timeout"),
-        ("run-script", "verification"),
-        ("run-script", "materialize-review-history"),
-    }
-    if directory and not retains_hooks:
+    if directory and tuple(arguments[:2]) != ("run-script", "commit-with-timeout"):
         return original_environment(pathlib.Path(directory), environment)
     return environment
 
@@ -187,7 +181,7 @@ def _uv_path() -> pathlib.Path:
     raise FileNotFoundError("Git hookの起動に必要なuvが見つからない")
 
 
-# commit本文と公開前の検査、一時リポジトリの初期化の観測にPythonが要るフック名。  # pyfltr: allow-comment
+# commit本文と公開前の検査にPythonが要るフック名。  # pyfltr: allow-comment
 _CHECKED_HOOKS = frozenset({"commit-msg", "pre-push"})
 
 
@@ -200,12 +194,9 @@ def _forward_only_exit(name: str, directory: pathlib.Path) -> str:
     """
     if name in _CHECKED_HOOKS:
         return ""
-    condition = ""
-    if name == "reference-transaction":
-        condition = f'{{ [ -z "${{{FIXTURE_SCOPE_ENV}:-}}" ] || [ "${{1-}}" != committed ]; }} && '
     own = shlex.quote(f"command\t{directory.as_posix()}")
     return (
-        f"if {condition}{{ values=$(git config --show-scope --get-all core.hooksPath 2>/dev/null) || [ $? -eq 1 ]; }}; then\n"
+        f"if {{ values=$(git config --show-scope --get-all core.hooksPath 2>/dev/null) || [ $? -eq 1 ]; }}; then\n"
         f"    if [ -z \"$(printf '%s\\n' \"$values\" | grep -v -x -F -e {own} -e '')\" ] &&\n"
         "        common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) &&\n"
         f'        [ ! -e "$common/hooks/{name}" ]; then\n'

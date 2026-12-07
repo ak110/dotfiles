@@ -17,7 +17,7 @@ lazy import psutil
 from agent_toolkit._common import commit_hook_environment, inherited_venv, process_scan
 from agent_toolkit._git import command as git_command
 lazy from agent_toolkit._atk import outcome
-lazy from agent_toolkit._common import fixture_commit_scope, next_action
+lazy from agent_toolkit._common import next_action
 lazy from agent_toolkit._common.shell_segments import ExecutionSegment
 lazy from agent_toolkit._hooks.notice_text import GIT_COMMIT_RECHECK_FIX
 lazy from agent_toolkit._hooks.pretooluse import shell_checks_git
@@ -226,10 +226,6 @@ def run_hook(name: str, arguments: list[str], directory: pathlib.Path) -> int:
     status = _forward_existing(name, arguments, directory, original)
     if status:
         return status
-    if name == "reference-transaction" and arguments == ["committed"] and original.get(fixture_commit_scope.SCOPE_ENV):
-        command = _parent_git_command()
-        if command is not None and command[0] == "init" and (git_dir := original.get("GIT_DIR")):
-            fixture_commit_scope.observe_initialization(pathlib.Path(git_dir), pathlib.Path.cwd(), original)
     if name != "commit-msg" or len(arguments) != 1:
         return 0
     command = _parent_git_command()
