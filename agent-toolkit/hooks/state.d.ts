@@ -1,5 +1,4 @@
-import type { GuidanceSubjects } from "../agent_toolkit/_common/output-policy.ts";
-
+export type GuidanceSubjects = Record<string, string[]>;
 export type BackgroundWait = { id: string; command: string; replExpiresAt?: number };
 export type RuntimeChange = { id: string; targets: string[]; applyBy: number; ackFile?: string; turnId?: string; phase: "pending" | "running" | "done"; notification?: "ready" | "submitting"; results: { target: string; text?: string; context?: readonly string[]; ref?: number; error?: string }[] };
 

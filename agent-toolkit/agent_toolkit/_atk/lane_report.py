@@ -103,6 +103,8 @@ class LaneReport(_Strict):
 class ReportFacts(_Strict):
     head_is_tip: bool
     integrated_contained: bool = False
+    detached_head: str | None = None
+    """レーンの作業ツリーがbranchを外れている（detached HEAD）時の、その作業ツリーのHEAD。  pyfltr: allow-comment"""
 
 
 def validation_problems(error: pydantic.ValidationError) -> tuple[str, ...]:
@@ -119,6 +121,40 @@ def validation_problems(error: pydantic.ValidationError) -> tuple[str, ...]:
 
 def reports_directory(record_path: pathlib.Path) -> pathlib.Path:
     return record_path.parent / REPORTS
+
+
+def integration_groups(directory: pathlib.Path) -> list[tuple[str, str, list[str]]]:
+    """所有登録のディレクトリから、同じ取り込み先で統合を待つレーンが2本以上ある組を返す。
+
+    統合を待つレーンは、最新の報告が`integration_ready`で、所有登録の統合が`finalized`でないレーンとする
+    （統合許可を受けて番を待つレーンと、統合の途中のレーンを含む）。
+    取り込み先は所有登録の`repo`と`base_branch`の組で、各組のレーンは統合準備を報告した順に並べる。
+    読めない登録と報告は除いて残りで判定する。  pyfltr: allow-comment
+    """
+    latest: dict[str, tuple[int, str]] = {}
+    for path in (directory / REPORTS).glob("*.json"):
+        parts = path.stem.rsplit("-", 2)
+        if len(parts) != 3 or not parts[1].isdigit():
+            continue
+        lane, stamp, phase = parts[0], int(parts[1]), parts[2]
+        if lane not in latest or stamp > latest[lane][0]:
+            latest[lane] = (stamp, phase)
+    groups: dict[tuple[str, str], list[tuple[int, str]]] = {}
+    for path in directory.glob("*.json"):
+        try:
+            record = read_record(path)
+        except OSError, ValueError:
+            continue
+        lane = record["lane"]
+        integration = record.get("integration")
+        finalized = isinstance(integration, dict) and integration.get("phase") == "finalized"
+        if lane in latest and latest[lane][1] == "integration_ready" and not finalized:
+            groups.setdefault((record["repo"], record["base_branch"]), []).append((latest[lane][0], lane))
+    return [
+        (repo, branch, [lane for _, lane in sorted(members)])
+        for (repo, branch), members in sorted(groups.items())
+        if len(members) >= 2
+    ]
 
 
 def read_record(record_path: pathlib.Path) -> dict[str, Any]:
@@ -141,9 +177,14 @@ def facts(record: dict[str, Any], report: LaneReport) -> ReportFacts:
         ).returncode
         == 0
     )
+    detached = None
+    if isinstance(worktree := record.get("worktree"), str) and _git(worktree, "symbolic-ref", "-q", "HEAD").returncode == 1:
+        current = _git(worktree, "rev-parse", "--verify", "--quiet", "HEAD")
+        detached = current.stdout.strip() if current.returncode == 0 else None
     return ReportFacts(
         head_is_tip=tip.returncode == 0 and tip.stdout.strip() == report.head,
         integrated_contained=contained,
+        detached_head=detached,
     )
 
 
@@ -157,6 +198,14 @@ def problems(record: dict[str, Any], report: LaneReport, observed: ReportFacts) 
         found.append(f"lane_idが所有登録のレーン（{record['lane']}）と異なる: {report.lane_id}")
     if not observed.head_is_tip:
         found.append(f"headがレーンのbranch（{record['branch']}）の先端と異なる: {report.head}")
+        if observed.detached_head == report.head:
+            worktree = record["worktree"]
+            found.append(
+                f"レーンの作業ツリー（{worktree}）がbranchを外れたdetached HEADで、headのcommitがbranchに載っていない。"
+                f"`git -C {worktree} checkout {record['branch']}`と"
+                f"`git -C {worktree} merge --ff-only {report.head}`でbranchへ戻してから報告し直す"
+                "（fast-forwardできなければ、外れた後のcommitをbranchへ取り込む）"
+            )
     if report.phase == "integrated" and report.integrated_head is not None and not observed.integrated_contained:
         found.append(f"統合先branch（{record['base_branch']}）がintegrated_headを含まない: {report.integrated_head}")
     integration = record.get("integration")

@@ -49,6 +49,7 @@
     "MCP_TIMEOUT": "120000",
     "PLAYWRIGHT_MCP_OUTPUT_DIR": "__HOME__/.cache/playwright-mcp"
   },
+  "feedbackDrafts": "off",
   "includeGitInstructions": false,
   "language": "japanese",
   "outputStyle": "default",
