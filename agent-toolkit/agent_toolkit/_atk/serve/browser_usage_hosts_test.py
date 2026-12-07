@@ -10,14 +10,14 @@ import time
 import playwright.async_api
 import pytest
 
-from agent_toolkit._atk import config, usage_refresh
+from agent_toolkit._atk import config, config_settings, usage_refresh
 from agent_toolkit._atk.serve import settings_routes, usage_routes
 from agent_toolkit._atk.serve.browser_support_test import (  # noqa: F401  # pylint: disable=unused-import
     _browser_fixture,
     _screen_harness_fixture,
     _ScreenHarness,
 )
-from agent_toolkit._common import usage_observation, usage_settings
+from agent_toolkit._common import codex_fast_mode, usage_observation, usage_settings
 
 pytestmark = [pytest.mark.browser, pytest.mark.asyncio(loop_scope="session")]
 
@@ -265,7 +265,7 @@ async def test_weekly_pace_guard_is_shown_only_while_it_stops_new_claude_work(
 
 
 async def _wait_usage_loaded(page: playwright.async_api.Page) -> None:
-    """表示後の取り直しによる描き直しが終わるまで待つ。描き直しは開いた折りたたみを閉じる。  pyfltr: allow-comment"""
+    """表示後の取り直しによる描き直しが終わるまで待つ。  pyfltr: allow-comment"""
     await playwright.async_api.expect(page.locator("#usage-refresh")).to_have_attribute("aria-busy", "false", timeout=15_000)
 
 
@@ -287,6 +287,35 @@ async def _open_account_settings(section: playwright.async_api.Locator) -> playw
     return group
 
 
+async def test_account_setting_opened_before_toggle_stays_open_through_redraw(
+    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """開いた直後で`toggle`がまだ届かない間に描き直しても、ユーザーが開いた設定の折りたたみは閉じない。  pyfltr: allow-comment
+
+    `toggle`は開閉より後にタスクとして届くため、表示直後の取り直しと重なると記録前に作り直されて閉じていた。
+    時間の前後に頼らないよう、`toggle`をwindowの捕捉段階で止めて「まだ届いていない」状態を作る。
+    """
+    _observe_local(time.time())
+    _serve_local_only(monkeypatch)
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    await page.goto(screen_harness.base_url + "/usage")
+    await _wait_usage_loaded(page)
+    section = page.locator("#usage-content .metric-section").filter(has_text="Claude（browser-test）")
+    wait = _account_row(section, "claude_usage_limit_wait")
+    await expect(wait).not_to_have_attribute("open", "")
+    await page.evaluate("window.addEventListener('toggle', event => event.stopImmediatePropagation(), true)")
+    await wait.locator("summary").click()
+    await expect(wait).to_have_attribute("open", "")
+    await wait.evaluate("node => { node.dataset.beforeRedraw = '1'; }")
+    await page.locator("#usage-refresh").click()
+    redrawn = section.locator(
+        '.account-settings details.settings-row[data-setting="claude_usage_limit_wait"]:not([data-before-redraw])'
+    )
+    await expect(redrawn).to_have_count(1, timeout=15_000)
+    await expect(redrawn).to_have_attribute("open", "")
+
+
 async def test_account_settings_are_edited_in_the_account_section_and_saved_to_the_shared_table(
     screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -299,9 +328,9 @@ async def test_account_settings_are_edited_in_the_account_section_and_saved_to_t
     section = page.locator("#usage-content .metric-section").filter(has_text="Claude（browser-test）")
     group = section.locator(".account-settings")
     await expect(group.get_by_role("heading", name="アカウントの設定")).to_be_visible()
-    # pyfltr: allow-comment 設定画面と同じく、設定ごとに「設定項目名と現在値」の行として畳む。
+    # pyfltr: allow-comment 設定画面と同じく、設定ごとに「設定キーと現在値」の行として畳む。
     await expect(group.locator("details.settings-row > summary .settings-row-label")).to_have_text(
-        ["週次枠の保護", "余裕幅", "利用上限での待機"]
+        ["claude_worker_quota_guard", "claude_worker_quota_margin_percent", "claude_usage_limit_wait"]
     )
     guard = _account_row(section, "claude_worker_quota_guard")
     await expect(guard).not_to_have_attribute("open", "")
@@ -312,16 +341,15 @@ async def test_account_settings_are_edited_in_the_account_section_and_saved_to_t
     assert await guard.locator("summary").evaluate("node => getComputedStyle(node, '::before').content") == '"▾"'
     # pyfltr: allow-comment 項目名は見出しの1回だけ見せる。
     assert await guard.locator("label").evaluate("node => node.getBoundingClientRect().width") <= 1
-    await expect(guard.get_by_label("週次枠の保護", exact=True)).to_be_visible()
+    await expect(guard.get_by_label("claude_worker_quota_guard", exact=True)).to_be_visible()
     await expect(guard.locator("summary .settings-current-values")).not_to_be_visible()
     await expect(_account_row(section, "claude_usage_limit_wait").locator("form")).not_to_be_visible()
     wait = await _open_account_setting(section, "claude_usage_limit_wait")
-    waits = wait.get_by_label("利用上限での待機", exact=True).locator("option")
+    waits = wait.get_by_label("claude_usage_limit_wait", exact=True).locator("option")
     await expect(waits).to_have_text(["待たずに次の候補へ進む", "5時間枠の上限だけ待つ", "週次枠も含めて常に待つ"])
     await expect(guard).to_contain_text("既定値")
     await expect(guard).to_contain_text("新規起動を止めるか")
-    await expect(group).not_to_contain_text("claude_worker_quota_guard")
-    await guard.get_by_label("週次枠の保護", exact=True).select_option("false")
+    await guard.get_by_label("claude_worker_quota_guard", exact=True).select_option("false")
     await guard.get_by_role("button", name="保存").click()
     await expect(guard.locator('[id$="-status"]')).to_have_text("保存しました。")
     await expect(guard.locator(".settings-row-note")).to_have_text("値の出所: アカウント別の値")
@@ -337,20 +365,20 @@ async def test_account_settings_are_edited_in_the_account_section_and_saved_to_t
     await page.reload()
     await _wait_usage_loaded(page)
     guard = await _open_account_setting(section, "claude_worker_quota_guard")
-    await expect(guard.get_by_label("週次枠の保護", exact=True)).to_have_value("false")
+    await expect(guard.get_by_label("claude_worker_quota_guard", exact=True)).to_have_value("false")
     await guard.locator('[id$="-clear"]').click()
     await expect(guard).to_contain_text("既定値")
     assert config.resolve_mutable_setting("account_settings") == "{}"
     codex = page.locator("#usage-content .metric-section").filter(has_text="Codex（browser-test")
     wait = await _open_account_setting(codex, "codex_usage_limit_wait")
-    await wait.get_by_label("利用上限での待機", exact=True).select_option("always")
+    await wait.get_by_label("codex_usage_limit_wait", exact=True).select_option("always")
     await wait.get_by_role("button", name="保存").click()
     await expect(wait.locator('[id$="-status"]')).to_have_text("保存しました。")
     assert json.loads(config.resolve_mutable_setting("account_settings")) == {
         "codex:codex-shared": {"codex_usage_limit_wait": "always"}
     }
     fast = await _open_account_setting(codex, "codex_fast_mode")
-    await expect(fast.get_by_label("高速モード", exact=True).locator("option")).to_have_text(["自動判定", "高速", "通常"])
+    await expect(fast.get_by_label("codex_fast_mode", exact=True).locator("option")).to_have_text(["自動判定", "高速", "通常"])
 
 
 @pytest.mark.parametrize("width", [1440, 390, 320])
@@ -380,8 +408,8 @@ async def test_official_links_share_the_refresh_row_and_refresh_stays_at_the_rig
 
 _RIGHT_OFFSET = """row => {
   const right = node => node.getBoundingClientRect().right;
-  const control = row.querySelector(".settings-host-value > :is(select, input)");
-  return row.getBoundingClientRect().right - right(control);
+  const controls = [...row.querySelector(".settings-host-value").children];
+  return row.getBoundingClientRect().right - Math.max(...controls.map(right));
 }"""
 
 
@@ -395,20 +423,17 @@ async def test_account_settings_rows_match_the_settings_screen_rows(
     expect = playwright.async_api.expect
     await page.set_viewport_size({"width": width, "height": 1400})
     await page.goto(screen_harness.base_url + "/settings")
-    if width < 600:
-        await page.locator("#settings-group-picker").select_option(label="接続・資格情報")
-    else:
-        await page.get_by_role("navigation", name="設定の分類").get_by_text("接続・資格情報", exact=True).click()
-    fast = page.locator('#settings-content details.settings-row[data-setting="codex_fast_mode"]')
-    await fast.locator(":scope > summary").click()
-    await expect(fast.locator(".settings-host-value select").first).to_be_visible()
-    settings_offset = await fast.evaluate(_RIGHT_OFFSET)
-    await _shot(page, f"settings-fast-mode-open-{width}")
+    await page.locator("#settings-search").fill("claude_code_mode")
+    mode = page.locator('#settings-content details.settings-row[data-setting="claude_code_mode"]')
+    await mode.locator(":scope > summary").click()
+    await expect(mode.locator(".settings-host-value select").first).to_be_visible()
+    settings_offset = await mode.evaluate(_RIGHT_OFFSET)
+    await _shot(page, f"settings-code-mode-open-{width}")
 
     await page.goto(screen_harness.base_url + "/usage")
     section = page.locator("#usage-content .metric-section").filter(has_text="Claude（browser-test）")
     guard = await _open_account_setting(section, "claude_worker_quota_guard")
-    await guard.get_by_label("週次枠の保護", exact=True).select_option("false")
+    await guard.get_by_label("claude_worker_quota_guard", exact=True).select_option("false")
     await guard.get_by_role("button", name="保存").click()
     await expect(guard.locator('[id$="-status"]')).to_have_text("保存しました。")
     margin = await _open_account_setting(section, "claude_worker_quota_margin_percent")
@@ -419,15 +444,30 @@ async def test_account_settings_rows_match_the_settings_screen_rows(
             """row => {
               const range = document.createRange();
               range.selectNodeContents(row.querySelector(".settings-host-row > .settings-row-note"));
-              const control = row.querySelector(".settings-host-value > :is(select, input)");
-              return control.getBoundingClientRect().right - range.getBoundingClientRect().right;
+              const controls = [...row.querySelector(".settings-host-value").children];
+              const right = Math.max(...controls.map(node => node.getBoundingClientRect().right));
+              return right - range.getBoundingClientRect().right;
             }"""
         )
         assert abs(note_gap) <= 2
+    # pyfltr: allow-comment 余裕幅は2桁の値に見合う幅で右寄せにし、単位を欄の外の右に置く。
+    field = await margin.evaluate(
+        """row => {
+          const input = row.querySelector(".settings-host-value > input");
+          const unit = row.querySelector(".settings-host-value > .settings-input-unit");
+          const box = node => node.getBoundingClientRect();
+          const em = parseFloat(getComputedStyle(input).fontSize);
+          return {width: box(input).width / em, align: getComputedStyle(input).textAlign, unit: unit.textContent,
+            unitAfter: box(unit).left >= box(input).right,
+            middle: Math.abs((box(unit).top + box(unit).bottom) / 2 - (box(input).top + box(input).bottom) / 2)};
+        }"""
+    )
+    assert field["width"] <= 6 and field["align"] in ("end", "right") and field["unit"] == "%"
+    assert field["unitAfter"] and field["middle"] <= 4, field
     await _shot(page, f"usage-account-open-{width}")
     for row in (guard, margin):
         await row.locator("summary").click()
-    # pyfltr: allow-comment 閉じた行は、狭い幅でも項目名と現在値が切れずに読める。
+    # pyfltr: allow-comment 閉じた行は、狭い幅でも項目名と現在値が省略されずに読める。
     for row, current in ((guard, "無効"), (margin, "10%")):
         summary = row.locator("summary")
         await expect(summary.locator(".settings-current-values")).to_be_visible()
@@ -454,16 +494,17 @@ async def test_account_setting_status_belongs_to_its_own_setting_and_invalid_inp
     margin = _account_row(section, "claude_worker_quota_margin_percent")
     wait = _account_row(section, "claude_usage_limit_wait")
     await expect(margin).to_contain_text("0以上100未満の数値（%）")
-    await margin.get_by_label("余裕幅", exact=True).fill("25")
+    await margin.get_by_label("claude_worker_quota_margin_percent", exact=True).fill("25")
     await margin.get_by_role("button", name="保存").click()
     await expect(margin.locator('[id$="-status"]')).to_have_text("保存しました。")
-    await wait.get_by_label("利用上限での待機", exact=True).select_option("always")
+    await wait.get_by_label("claude_usage_limit_wait", exact=True).select_option("always")
     await expect(wait.locator('[id$="-status"]')).to_have_text("")
-    await margin.get_by_label("余裕幅", exact=True).fill("100")
+    await margin.get_by_label("claude_worker_quota_margin_percent", exact=True).fill("100")
     await expect(margin.locator('[id$="-status"]')).to_have_text("")
     await margin.get_by_role("button", name="保存").click()
     await expect(margin.locator('[id$="-status"]')).to_contain_text("保存していません。0以上100未満の数値（%）")
-    await expect(margin.get_by_label("余裕幅", exact=True)).to_have_attribute("aria-invalid", "true")
+    margin_input = margin.get_by_label("claude_worker_quota_margin_percent", exact=True)
+    await expect(margin_input).to_have_attribute("aria-invalid", "true")
     assert json.loads(config.resolve_mutable_setting("account_settings")) == {
         "claude:mail-a": {"claude_worker_quota_margin_percent": "25"}
     }
@@ -484,8 +525,8 @@ async def test_codex_reserve_margin_saves_a_blank_as_the_plan_value_and_rejects_
     await _wait_usage_loaded(page)
     codex = page.locator("#usage-content .metric-section").filter(has_text="Codex（browser-test")
     details = await _open_account_settings(codex)
-    margin = details.locator("form").filter(has=page.get_by_label("取り置きの幅", exact=True))
-    field = margin.get_by_label("取り置きの幅", exact=True)
+    margin = details.locator("form").filter(has=page.get_by_label("codex_worker_quota_margin_percent", exact=True))
+    field = margin.get_by_label("codex_worker_quota_margin_percent", exact=True)
     await expect(field).to_have_attribute("placeholder", "プランごとの値")
     row = _account_row(codex, "codex_worker_quota_margin_percent")
     hint = row.locator(".setting-description")
@@ -516,8 +557,12 @@ async def test_codex_reserve_margin_saves_a_blank_as_the_plan_value_and_rejects_
     await _shot(page, "usage-codex-reserve-margin-blank")
 
     claude = page.locator("#usage-content .metric-section").filter(has_text="Claude（browser-test）")
-    claude_margin = (await _open_account_settings(claude)).locator("form").filter(has=page.get_by_label("余裕幅", exact=True))
-    await claude_margin.get_by_label("余裕幅", exact=True).fill("")
+    claude_margin = (
+        (await _open_account_settings(claude))
+        .locator("form")
+        .filter(has=page.get_by_label("claude_worker_quota_margin_percent", exact=True))
+    )
+    await claude_margin.get_by_label("claude_worker_quota_margin_percent", exact=True).fill("")
     await claude_margin.get_by_role("button", name="保存").click()
     await expect(claude_margin.locator('[id$="-status"]')).to_contain_text("保存していません。0以上100未満の数値（%）")
 
@@ -558,6 +603,63 @@ async def test_account_settings_explain_why_they_are_missing_without_an_account_
     section = page.locator("#usage-content .metric-section").filter(has_text="Claude（browser-test）")
     await expect(section.locator(".account-settings")).to_have_count(0)
     await expect(section).to_contain_text("このアカウントを識別できないため、アカウントごとの設定はできません。")
+
+
+async def test_unmoved_host_values_are_shown_while_the_account_is_unknown(
+    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = time.time()
+    _observe_local(now)
+    usage_settings.record_metadata("claude", {"account": "euryale-claude", "contract": "max", "account_key": ""})
+    path = config_settings.config_file_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(config_settings.load_config_strict() | {"claude_worker_quota_guard": "false"}), encoding="utf-8")
+    _serve_local_only(monkeypatch)
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    await page.goto(screen_harness.base_url + "/usage")
+    section = page.locator("#usage-content .metric-section").filter(has_text="Claude（browser-test）")
+    await expect(section).to_contain_text("設定は既定値で動きます。")
+    await expect(section.locator(".metric-warning")).to_contain_text(
+        "アカウントの設定へ移していない値があります（claude_worker_quota_guard=false）"
+    )
+    codex = page.locator("#usage-content .metric-section").filter(has_text="Codex（browser-test")
+    await expect(codex.locator(".account-settings")).to_have_count(1)
+    await expect(codex).not_to_contain_text("移していない値")
+
+
+async def test_used_percent_is_shown_as_a_rounded_integer(
+    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = time.time()
+    _observe_local(now)
+    window = usage_observation.QuotaWindow
+    usage_observation.observe(
+        [window("claude", "euryale-claude", "weekly_all", 56.99999999999999, now + 6 * _DAY, now - 60, contract="max")],
+        setting_signature="hosts",
+        active_seconds=0,
+    )
+    _serve_local_only(monkeypatch)
+    page = screen_harness.page
+    await page.goto(screen_harness.base_url + "/usage")
+    section = page.locator("#usage-content .metric-section").filter(has_text="Claude（browser-test）")
+    await playwright.async_api.expect(section.locator(".metric-value").first).to_have_text("使用率 57%")
+
+
+async def test_codex_fast_mode_row_shows_the_last_start_decision(
+    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _observe_local(time.time())
+    decision = codex_fast_mode.FastTier("priority", "planType=business", "current", automatic=True)
+    with codex_fast_mode.apply_outgoing_metadata({}, codex_fast_mode.outgoing_metadata(None, decision, record_start=True)):
+        pass
+    _serve_local_only(monkeypatch)
+    page = screen_harness.page
+    await page.goto(screen_harness.base_url + "/usage")
+    await _wait_usage_loaded(page)
+    codex = page.locator("#usage-content .metric-section").filter(has_text="Codex（browser-test")
+    fast = await _open_account_setting(codex, "codex_fast_mode")
+    await playwright.async_api.expect(fast).to_contain_text("最後の起動時判定: 高速（今回確認）")
 
 
 async def test_usage_sections_explain_that_nothing_is_observed_yet(

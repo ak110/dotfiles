@@ -33,7 +33,6 @@ lazy from agent_toolkit._atk.wi import uwi as _uwi
 lazy from agent_toolkit._atk.wi import wait as _wait
 lazy from agent_toolkit._atk.wi.mutations import content as _mutation_content
 lazy from agent_toolkit._atk.wi.mutations import dependencies as _mutation_dependencies
-lazy from agent_toolkit._atk.wi.mutations import priority as _mutation_priority
 lazy from agent_toolkit._atk.wi.mutations import targets as _mutation_targets
 lazy from agent_toolkit._atk.wi.mutations import transition_cli as _transition_cli
 lazy from agent_toolkit._common import private_notes as _private_notes
@@ -81,6 +80,13 @@ _BULK_TRANSITION_SUBCOMMANDS = (
 """`--all`とフィルター系引数を受理する状態遷移サブコマンド。"""
 
 
+_SINGLE_ITEM_STATES: dict[str, tuple[str, ...]] = {
+    "hold": ("processing", "adopted", "rejected"),
+    "return-to-inbox": ("adopted", "rejected"),
+    "rm": ("inbox", "processing", "hold", "adopted", "rejected"),
+}
+
+
 def _validate_bulk_transition_args(args: argparse.Namespace) -> None:
     """状態遷移サブコマンドの個別指定と一括指定が排他的であることを検証する。"""
     if args.command != "wi" or args.wi_subcommand not in _BULK_TRANSITION_SUBCOMMANDS:
@@ -93,8 +99,6 @@ def _validate_bulk_transition_args(args: argparse.Namespace) -> None:
                 "--allの対象リポジトリを確定できません。"
                 "カレントディレクトリを対象リポジトリの作業ツリーへ移すか、--target-repoを指定してください。"
             )
-        if getattr(args, "state", None) is not None:
-            args.subparser.error("--stateは--allと併用できません。")
         if getattr(args, "if_inbox", False):
             args.subparser.error("--if-inboxは--allと併用できません。")
         return
@@ -104,7 +108,18 @@ def _validate_bulk_transition_args(args: argparse.Namespace) -> None:
         args.subparser.error("--yesは--allとともに指定してください。")
     if args.skip_pull:
         args.subparser.error("--skip-pullは--allとともに指定してください。")
-    non_all_filters = args.type != ["all"] or args.status != ["active"] or args.answered != ["all"] or args.source is not None
+    status_explicit = getattr(args, "_status_explicit", args.status != ["active"])
+    allowed_single = _SINGLE_ITEM_STATES.get(args.wi_subcommand)
+    if allowed_single is not None and status_explicit:
+        if len(args.status) == 1 and args.status[0] in allowed_single:
+            args.state = args.status[0]
+            args.status = ["active"]
+            status_explicit = False
+        else:
+            args.subparser.error(
+                f"個別指定の--stateは {', '.join(allowed_single)} のいずれかで指定してください: {', '.join(args.status)}"
+            )
+    non_all_filters = args.type != ["all"] or status_explicit or args.answered != ["all"] or args.source is not None
     if non_all_filters:
         args.subparser.error("--type・--status・--answered・--sourceは--allとともに指定してください。")
 
@@ -158,6 +173,7 @@ def _resolve_wi_target_repo(args: argparse.Namespace, parser: argparse.ArgumentP
 def _normalize_repeatable_wi_filters(args: argparse.Namespace) -> None:
     if args.command != "wi" or args.wi_subcommand not in {"list", "show", *_BULK_TRANSITION_SUBCOMMANDS}:
         return
+    args._status_explicit = args.status is not None  # pylint: disable=protected-access
     args.type = args.type or ["all"]
     args.status = args.status or ["active"]
     args.answered = args.answered or ["all"]
@@ -380,7 +396,6 @@ def dispatch(
         "record-observation": lambda: _mutation_content.cmd_record_observation(args, private_notes),
         "effect-check": lambda: _effect_check.cmd_effect_check(args, private_notes),
         "set-dependencies": lambda: _mutation_dependencies.cmd_set_dependencies(args, private_notes),
-        "set-priority": lambda: _mutation_priority.cmd_set_priority(args, private_notes),
         "grep": lambda: _grep.cmd_grep(args, private_notes),
         "answer": lambda: _uwi.cmd_answer(args, private_notes),
         "commit": lambda: _mutation_targets.cmd_commit(private_notes),
@@ -400,7 +415,6 @@ def dispatch(
             "record-observation",
             "effect-check",
             "set-dependencies",
-            "set-priority",
         }
         or sub in {"edit", "answer"}
         and bool(getattr(args, "filenames", None) or getattr(args, "filename", None))
@@ -423,5 +437,5 @@ def dispatch(
         _background_sync.explicit_sync_finished(private_notes)
     if sub in {"list", "show", "grep"}:
         return exit_code
-    unhealthy = _background_sync.warn_if_unhealthy(private_notes)
-    return 3 if not exit_code and unhealthy else exit_code
+    _background_sync.warn_if_unhealthy(private_notes)
+    return exit_code

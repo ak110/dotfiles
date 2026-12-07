@@ -112,7 +112,7 @@ def environment(scratch: pathlib.Path, state: Mapping[str, str]) -> dict[str, st
             "GIT_CONFIG_NOSYSTEM": "1",
             "UV_CACHE_DIR": state["uv_cache_dir"],
             "UV_PYTHON_INSTALL_DIR": state["uv_python_dir"],
-            **{name: state[name] for name in ("MISE_CONFIG_DIR", "MISE_DATA_DIR", "MISE_STATE_DIR", "MISE_CACHE_DIR")},
+            **{name: state[name] for name in storage_locations.MISE_DIRECTORY_NAMES},
         }
     )
     return variables
@@ -137,22 +137,6 @@ def _host_directory(command: Sequence[str]) -> str:
     if result.returncode != 0 or not result.stdout.strip():
         raise SandboxError(f"{' '.join(command)}の結果を得られない（終了{result.returncode}）: {result.stderr.strip()}")
     return result.stdout.strip()
-
-
-def _mise_directories() -> dict[str, str]:
-    config = storage_locations.user_directory("XDG_CONFIG_HOME", ".config")
-    data = storage_locations.user_directory("XDG_DATA_HOME", ".local/share")
-    state = storage_locations.user_directory("XDG_STATE_HOME", ".local/state")
-    cache = storage_locations.user_directory("XDG_CACHE_HOME", ".cache")
-    if sys.platform == "win32":
-        local = storage_locations.local_app_data()
-        config = data = state = cache = local
-    return {
-        "MISE_CONFIG_DIR": os.environ.get("MISE_CONFIG_DIR") or str(config / "mise"),
-        "MISE_DATA_DIR": os.environ.get("MISE_DATA_DIR") or str(data / "mise"),
-        "MISE_STATE_DIR": os.environ.get("MISE_STATE_DIR") or str(state / "mise"),
-        "MISE_CACHE_DIR": os.environ.get("MISE_CACHE_DIR") or str(cache / "mise"),
-    }
 
 
 def _resolve(command: Sequence[str], variables: Mapping[str, str]) -> list[str]:
@@ -213,7 +197,7 @@ def setup(scratch: pathlib.Path, evidence: pathlib.Path) -> int:
         "atk_scripts": str(scripts),
         "uv_cache_dir": _host_directory(("uv", "cache", "dir")),
         "uv_python_dir": _host_directory(("uv", "python", "dir")),
-        **_mise_directories(),
+        **storage_locations.mise_directories(),
     }
     (scratch / _STATE_FILE).write_text(json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     variables = environment(scratch, state)

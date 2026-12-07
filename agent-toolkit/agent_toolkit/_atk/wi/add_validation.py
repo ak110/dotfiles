@@ -1,5 +1,4 @@
 import datetime
-import pathlib
 import re
 from collections.abc import Mapping
 
@@ -8,64 +7,21 @@ import markdown_it
 from agent_toolkit._atk import outcome
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.wi import constants as _constants
-from agent_toolkit._atk.wi import entries as _entries
 from agent_toolkit._atk.wi import frontmatter as _frontmatter
-from agent_toolkit._atk.wi import headings as _headings
-from agent_toolkit._atk.wi import priority as _priority
 from agent_toolkit._atk.wi import uwi_body as _uwi
 from agent_toolkit._atk.wi import waits as _waits
 from agent_toolkit._atk.wi.constants import REPORT_TITLE_PREFIX, WI_TYPE_AWI, WI_TYPE_UWI
 from agent_toolkit._atk.wi.repo import resolve_repo_id_or_raise
 from agent_toolkit._atk.wi.web_input import MissingTargetRepoError, WebInputError
 from agent_toolkit._common import markdown_headings, requirement_units, skill_modes
-from agent_toolkit._common.prevention_kinds import starts_with_kind
 from agent_toolkit._plan import structure as _plan_structure
 
-_COVERAGE_SECTION_TITLE = re.compile(r"「[^」]*」|『[^』]*』")
-_COVERAGE_EVIDENCE = re.compile(
-    r"(?<![\w/])(?:commit[ :：]+`?[0-9a-f]{7,40}\b|[a-z]+:[0-9a-f-]{8,}:[1-9][0-9]*\b|"
-    r"CI[ :：]+`[^`\n]+`|[^\s`(、。]*_test\.py\b|scripts/check_[\w-]+\.py\b|"
-    r"\.github/workflows/[\w.-]+\.ya?ml\b|[\w./-]+\.(?:jsonl|log|out)\b)"
-)
-_COVERAGE_MARKDOWN_PATH = re.compile(r"([\w./-]+\.md)\b(?:`?[:：]([1-9][0-9]*)\b)?")
-_COVERAGE_RECORD = re.compile(r"観測|実測|検証|対照|試験|実行結果|記録|ログ|verification|evidence|result|report", re.IGNORECASE)
-_NORM_DIRS = ("agent-toolkit/skills/", "agent-basics/skills/", ".claude/skills/", ".claude/rules/")
-
-
-def _has_coverage_evidence(reason: str) -> bool:
-    reason = _COVERAGE_SECTION_TITLE.sub(" ", reason).replace("\\", "/")
-    if _COVERAGE_EVIDENCE.search(reason):
-        return True
-    describes_observation = _COVERAGE_RECORD.search(reason) is not None
-    return any(
-        (lineno or describes_observation)
-        and not path.endswith(("/AGENTS.md", "/CLAUDE.md"))
-        and path not in {"AGENTS.md", "CLAUDE.md"}
-        and all(directory not in path for directory in _NORM_DIRS)
-        for path, lineno in _COVERAGE_MARKDOWN_PATH.findall(reason)
+_RETROSPECTIVE_SCOPES = frozenset(
+    (
+        *skill_modes.accepted_scopes("agent-toolkit:review-session", None),
+        *skill_modes.accepted_scopes("agent-toolkit:review-session", "batch"),
     )
-
-
-def warn_prevention_coverage(body: str, *, original: str | None = None, entry_type: str = WI_TYPE_AWI) -> None:
-    if entry_type != WI_TYPE_AWI:
-        return
-    current = _headings.last_h2_section_lines(body, _CAUSE_ANALYSIS_HEADING)
-    previous = _headings.last_h2_section_lines(original, _CAUSE_ANALYSIS_HEADING) if original is not None else None
-    if not current or "\n".join(current).strip() == "\n".join(previous or []).strip():
-        return
-    for line in _plan_structure.cause_record_lines("\n".join(current)):
-        if line.label != "再発防止" or not starts_with_kind(line.text):
-            continue
-        label, covered, reason = line.text.lstrip(" \t　*_`~").partition("被覆")
-        if not label and covered and not _has_coverage_evidence(reason):
-            outcome.report_warning(
-                "再発防止を「被覆」とする根拠に、今回の条件を防ぐ対策の所在が見つかりません。",
-                next_action=(
-                    "`agent-basics:bugfix/SKILL.md`「再発防止を採用しない場合」に従い、"
-                    "対策が今回の条件を防ぐことを確かめて所在を示すか、既存対策で防げなかった理由を区分して次の案を比べる"
-                ),
-                source="prevention_coverage",
-            )
+)
 
 
 def validate_report_body(body: str, choices: object) -> None:
@@ -80,68 +36,6 @@ def validate_report_body(body: str, choices: object) -> None:
             "報告は選択肢を持たない",
             next_action="choicesと`## 選択肢と帰結`を除き、ユーザーの判断が必要な事項は別の質問のUWIとして投入する",
         )
-
-
-_RETROSPECTIVE_SCOPES = frozenset(
-    (
-        *skill_modes.accepted_scopes("agent-toolkit:review-session", None),
-        *skill_modes.accepted_scopes("agent-toolkit:review-session", "batch"),
-    )
-)
-_HANDOFF_NAME = re.compile(r"[0-9]{8}-[0-9]{6}-[0-9]{3}\.md")
-_CANDIDATE_SUFFIX = re.compile(r"\s*（c[0-9]+(?:[、,]\s*c[0-9]+)*）$")
-_UNCERTAIN_LINE = re.compile(r"(?:[-*+]\s+)?未確定:\s*(.*)")
-
-
-def validate_retrospective_report(private_notes: pathlib.Path, body: str, metadata: Mapping[str, object]) -> None:
-    scope = metadata.get("scope")
-    if not isinstance(scope, str) or scope not in _RETROSPECTIVE_SCOPES:
-        return
-    repo = metadata.get("target_repo")
-    names: list[tuple[str, str]] = []
-    filtered = markdown_headings.without_literal_blocks(body)
-    headings = {
-        token.map[0]: (level, title)
-        for level in (2, 3)
-        for token, title in markdown_headings.top_level_atx_headings(filtered, level)
-        if token.map is not None
-    }
-    in_carryover = False
-    for index, line in enumerate(filtered.splitlines()):
-        if (heading := headings.get(index)) is not None:
-            in_carryover = heading == (3, "未達・持ち越し")
-        if in_carryover or not (match := _UNCERTAIN_LINE.fullmatch(line.strip())):
-            continue
-        _, separator, value = match[1].rpartition("; 検証の引き継ぎ:")
-        if not separator and match[1].startswith("検証の引き継ぎ:"):
-            _, separator, value = match[1].partition("検証の引き継ぎ:")
-        handoff = _CANDIDATE_SUFFIX.sub("", value.strip())
-        if separator and _HANDOFF_NAME.fullmatch(handoff):
-            names.append((handoff, handoff))
-        elif not (
-            separator
-            and (reason := re.fullmatch(r"不要（(.+)）", handoff))
-            and reason[1].strip()
-            and not any(term in reason[1] for term in ("次回の振り返り", "次の振り返り", "同じ型が出た"))
-        ):
-            _warn_retrospective_handoff("「検証の引き継ぎ」の値が不正か未記入")
-    if names:
-        if not isinstance(repo, str) or not repo:
-            _warn_retrospective_handoff("報告の宛先が未指定")
-            return
-        _, missing = _entries.read_named_entries(private_notes, names, target_repo=repo, entry_type=(WI_TYPE_AWI,))
-        if missing:
-            _warn_retrospective_handoff("報告と同じ宛先に調査AWIが見つからない: " + "、".join(missing))
-
-
-def _warn_retrospective_handoff(reason: str) -> None:
-    outcome.report_warning(
-        f"未確定の問題の引き継ぎ: {reason}。後の振り返りは前の回の再開条件を読まないため、引き継ぎ先が無いと放置になる",
-        next_action=(
-            "調査AWIを登録してファイル名を書くか、原因が対策の採否を左右しない理由を「不要（…）」で書く。"
-            "欠陥が確定しているなら「### 確定した問題と対策」へ移す"
-        ),
-    )
 
 
 def _target_repo_error(value: object, error: WebInputError) -> WebInputError:
@@ -428,7 +322,12 @@ _RETIRED_ADD_KEYS = frozenset(
         "created",
         "origin_session",
         "origin_locator",
-        *_priority.LEGACY_REASON_KEYS,
+        "important",
+        "priority",
+        "priority_operation",
+        "priority_impact",
+        "priority_evidence",
+        "priority_release",
     }
 )
 

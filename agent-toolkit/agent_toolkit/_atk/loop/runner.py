@@ -32,14 +32,13 @@ from typing import Any
 from filelock import FileLock, Timeout
 
 from agent_toolkit._atk import lane_records, lane_report, outcome
-from agent_toolkit._atk.loop import children, launches, leases, sessions, supervisor_records, urgent
+from agent_toolkit._atk.loop import children, launches, leases, sessions, supervisor_records
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.run_skill_batch_evidence import plugin_version
 from agent_toolkit._common import (
     delivery_class,
     display_time,
     plugin_environment,
-    private_notes,
     progress_service_load,
     service_load,
     state_paths,
@@ -194,7 +193,6 @@ class AgentsOperations:
     def __init__(self, directory: pathlib.Path) -> None:
         self.directory = directory
         self.supervisor_id = ""
-        self._urgent = urgent.UrgentScan(sync_remote=True)
         self._reported_usage_wait: tuple[str, str, str] | None = None
 
     def start(self, key: str, arguments: Mapping[str, Any]) -> supervisor_records.Launch:
@@ -300,13 +298,6 @@ class AgentsOperations:
 
     def journal(self) -> Iterable[Mapping[str, Any]]:
         return children.agents_server().journal(self.supervisor_id)
-
-    def urgent(self) -> Iterable[str] | None:
-        try:
-            return self._urgent(private_notes.default_private_notes())
-        except OSError as error:
-            print(f"急ぎのWIを確かめられない: {error}", flush=True)
-            return None
 
     def read_service_load(self) -> service_load.Snapshot | None:
         try:

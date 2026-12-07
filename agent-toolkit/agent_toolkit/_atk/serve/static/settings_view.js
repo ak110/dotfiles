@@ -1,4 +1,4 @@
-import {BASE_PATH, BOOLEAN_LABELS, choiceLabels, formatDisplayTime, SERVE_HOST, valueLabel} from "./common.js";
+import {BOOLEAN_LABELS, choiceLabels, formatDisplayTime, SERVE_HOST, valueLabel} from "./common.js";
 
 // SSH先ホストに残っている廃止済みのリセット設定も編集欄に出さない。 pyfltr: allow-comment
 const resetSettings = new Set(["codex_auto_reset", "usage_reset_permissions", "account_settings"]);
@@ -28,18 +28,6 @@ export function hostLabel(name) {
   return name || SERVE_HOST;
 }
 
-function accountOverrideNote(key, item) {
-  const note = element("p");
-  const rows = item.account_overrides.map(row => `${row.account}は${valueLabel(key, item, row.value)}`);
-  note.append(rows.length
-    ? `アカウントごとの値がある: ${rows.join("、")}。この値は、行の無いアカウントに適用される。`
-    : "アカウントごとの値は無い。この値は全てのアカウントに適用される。");
-  const link = element("a", "利用枠画面のアカウントの設定");
-  link.href = `${BASE_PATH}/usage`;
-  note.append(link, "で変更できる。");
-  return note;
-}
-
 function reflection(key, item, data) {
   const {source} = item;
   if (source === "一時指定" || source?.startsWith("AGENT_TOOLKIT_CONFIG_")) return "上書きの解除後";
@@ -53,8 +41,8 @@ function groupId(key) {
   return key.startsWith("weekly_") || key === "session_review_auto_start" ? "automation" :
     key.endsWith("_model") ? "models" :
     (key.startsWith("serve_") || key === "remote_hosts") ? "serve" :
-    /usage|reset|quota_(?:guard|margin)|_payg_account$/.test(key) ? "usage" :
-    /provider|_env(?:_file)?$/.test(key) || key === "codex_fast_mode" ? "connections" : "other";
+    /usage|reset|_payg_account$/.test(key) ? "usage" :
+    /provider|_env(?:_file)?$/.test(key) ? "connections" : "other";
 }
 
 function element(tag, text = "", className = "") {
@@ -274,18 +262,8 @@ export function createSettingsView({content, navigation, actions}) {
     const running = row.host ? undefined : data("")?.listen?.[key];
     if (running && String(running[0]) !== item.effective) notes.push(`実行中: ${running[0]}（${running[1]}）`);
     if (item.saved !== item.effective) notes.push(`実効値: ${valueLabel(key, item, item.effective)}（${item.source}）`);
-    if (key === "codex_fast_mode" && item.effective === "auto" && (row.host || !sharedWith(key, ""))) {
-      notes.push(codexStartNote(row.host));
-    }
     if (item.error) notes.push(item.error);
     return notes;
-  }
-
-  function codexStartNote(host) {
-    const start = data(host)?.codex_fast_start;
-    if (!start) return "";
-    const value = start.speed ? `${start.speed}（${start.source}）` : start.source;
-    return `最後の起動時判定: ${value}`;
   }
 
   function showNote(row, notes) {
@@ -355,9 +333,7 @@ export function createSettingsView({content, navigation, actions}) {
     unsaved.setAttribute("aria-label", "未保存");
     unsaved.title = "未保存";
     unsaved.hidden = true;
-    const accountBadge = element("span", "", "settings-account-badge secondary-text");
-    accountBadge.hidden = true;
-    summary.append(name, current, accountBadge, unsaved);
+    summary.append(name, current, unsaved);
     const body = element("div", "", "settings-row-body");
     const description = element("p", "", "secondary-text setting-description");
     description.id = `settings-description-${++fieldCount}`;
@@ -373,7 +349,7 @@ export function createSettingsView({content, navigation, actions}) {
     form.append(rows, footer);
     body.append(description, form);
     block.append(summary, body);
-    const record = {key, block, summary, current, accountBadge, unsaved, description, rows, form, footer, outcome, submit,
+    const record = {key, block, summary, current, unsaved, description, rows, form, footer, outcome, submit,
       details: element("div", "", "settings-setting-details secondary-text"), hostRows: new Map(), searchText};
     body.insertBefore(record.details, form.nextSibling);
     record.collect = () => [...record.hostRows.values()];
@@ -410,16 +386,7 @@ export function createSettingsView({content, navigation, actions}) {
     const timing = reflection(key, item, data(""));
     if (timing) lines.push(`反映: ${timing}`);
     if (item.environment && item.import_status) lines.push(item.import_status);
-    if (key === "codex_fast_mode" && sharedWith(key, "")) {
-      for (const host of state.names) {
-        if (ready(host) && sharedWith(key, host) && data(host)?.settings?.[key]?.effective === "auto") {
-          const note = codexStartNote(host);
-          if (note) lines.push(`${hostLabel(host)}: ${note}`);
-        }
-      }
-    }
     const nodes = lines.map(line => element("p", line));
-    if (item.account_overrides) nodes.push(accountOverrideNote(key, item));
     record.details.replaceChildren(...nodes);
   }
 
@@ -451,9 +418,6 @@ export function createSettingsView({content, navigation, actions}) {
     }
     record.block.toggleAttribute("data-shared", sharedWith(key, ""));
     record.current.textContent = summaryValue(key);
-    const overrides = data("").settings[key]?.account_overrides ?? [];
-    record.accountBadge.hidden = overrides.length === 0;
-    record.accountBadge.textContent = `アカウント別の値あり（${overrides.length}件）`;
     record.submit.hidden = ![...record.hostRows.values()].some(row => row.inputs.length);
   }
 
@@ -938,7 +902,7 @@ export function createSettingsView({content, navigation, actions}) {
     const local = data("");
     if (!local?.settings) return;
     for (const key of Object.keys(local.settings)) {
-      if (resetSettings.has(key) || usageBudgetSettings.has(key) || key === "repositories" ||
+      if (local.settings[key].account_setting || resetSettings.has(key) || usageBudgetSettings.has(key) || key === "repositories" ||
           ["progress_report_argv", "progress_report_minutes"].includes(key)) continue;
       reconcileSetting(key);
     }

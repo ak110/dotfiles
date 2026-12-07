@@ -59,7 +59,6 @@ def cmd_grep(args: argparse.Namespace, private_notes: pathlib.Path) -> int:
         entry_type=args.type,
         answered=args.answered,
         source=args.source,
-        important=getattr(args, "important", "all"),
         target_branch=target_branch,
         branch_settings=branch_settings,
         indexed=True,

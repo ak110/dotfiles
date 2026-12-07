@@ -1,5 +1,5 @@
 ---
-verified-digest: 3c9f701cccd13bd7971f93f51a424d9435125293b3d17d12f359bd05b4f96b07
+verified-digest: c42db210d91725587feb3e486780d3f97305aac85686d2ef56dd959ac8c6d133
 name: git-sync-interleavings
 user-invocable: false
 description: >
@@ -240,3 +240,7 @@ Wの起動1回の内側にある再試行は、製品コードの上限を使う
   検査のWは`background_sync.run`を既定の引数で呼ぶため、検査が実行するコードは変わらないが、全6シナリオを再検証した（Linux、Git 2.47.3、405ab357c2）。
   6件成功・既知の反例1件（98通り）の想定どおりの失敗で、順序の数は403・17・395・199・38・587通りと前回と同じだった（2024秒）。
   待つ指定が稼働中のworkerの後に同期することは、`background_sync_test.py`の単体試験で確かめる。
+- 2026年12月8日に、WIの操作の成功時に裏の同期の不健全を理由に終了コード3を返さず、警告と終了コード0にした（WI 20261208-004501-001）。
+  対象のうち`wi/background_sync.py`の`finish_local_save`の戻り値と、その単体試験の期待値だけを変えた。
+  網羅検査のWは`background_sync.run`を呼び、`finish_local_save`を通らないため、検査が実行するコードと網羅検査の枠組みは前回と同じで、全シナリオを再実行せずに記録を進めた。
+  補助試験と関連試験113件の成功（7件は網羅検査の変数が無くskip）を確かめた。

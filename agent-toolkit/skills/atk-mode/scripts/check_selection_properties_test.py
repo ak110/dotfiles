@@ -29,7 +29,6 @@ _UNRESOLVED_CASES = (
     ("conflicting-candidates", "候補原本と公開待ち", "wi-bound", {"候補原本の依存", "候補原本と公開待ち"}),
     ("malformed-wait", "候補原本と公開待ち", "wi-bound", {"公開待ちの依存列", "候補原本と公開待ち"}),
     ("conflicting-prerequisites", "候補の先行依存", "wi-prerequisites", {"候補の先行依存", "候補の優先順"}),
-    ("conflicting-priority", "候補の優先根拠", "urgent-facts", {"候補の優先根拠", "候補の優先順"}),
     ("malformed-assignment", "WI名と割当", "wi-bound", {"割当レーン", "WI名と割当", "レーンの割当と状態・移管元"}),
     ("malformed-start", "開始依存の文字列列", "order-missing", {"開始依存の文字列列", "開始依存の列と順序行のレーン"}),
 )
@@ -38,7 +37,7 @@ _UNRESOLVED_CASES = (
 def _case(size: int) -> tuple[dict, list[dict]]:
     names = [f"20261204-045937-{index:03d}.md" for index in range(size)]
     lanes = [f"lane-{index:02d}" for index in range(1, (size + 9) // 10 + 2)]
-    candidates = [{"filename": name, "staleness": {}, "prerequisites": [], "priority": "normal"} for name in names]
+    candidates = [{"filename": name, "staleness": {}, "prerequisites": []} for name in names]
     rows = [{"WI": name, "レーン": lanes[index % len(lanes)]} for index, name in enumerate(names)]
     orders = [{"レーン": lane} for lane in lanes]
     return {"選定": rows, "レーン順序": orders, "公開待ち": {}}, candidates
@@ -69,8 +68,6 @@ def _add_fault(document: dict, candidates: list[dict], fault: str) -> None:
             document["公開待ち"][name] = {"依存": _PRIOR}
         case "conflicting-prerequisites":
             candidates.append({**first, "prerequisites": [_PRIOR]})
-        case "conflicting-priority":
-            candidates.append({**first, "priority": "urgent"})
         case "duplicate-order":
             document["レーン順序"][1]["着手前に必要なレーン"] = [_LANE]
             document["レーン順序"].append({"レーン": _LANE, "着手前に必要なレーン": ["lane-02"], "未知欄": True})
@@ -147,12 +144,12 @@ def test_an_unresolved_projection_never_skips_checks_without_that_input(fault, p
             result.executed or (set(result.missing) <= dependencies[key] & unresolved and result.diagnostics)
             for result in results
         ), key
-    if fault in {"conflicting-prerequisites", "conflicting-priority"}:
+    if fault == "conflicting-prerequisites":
         assert all(result.executed for result in outcomes["wi-bound"])
     assert all(result.executed for result in outcomes["candidate-uniqueness"])
 
 
-_SCOPE_CHECKS = ("wi-scope", "urgent-facts", "wi-prerequisites", "wi-urgent", "wi-bound", "wi-coverage")
+_SCOPE_CHECKS = ("wi-scope", "wi-prerequisites", "wi-urgent", "wi-bound", "wi-coverage")
 _VALUES = (_PRIOR, "disjoint-a.md", "disjoint-b.md")
 _SOURCES = st.lists(st.sets(st.sampled_from(_VALUES)), min_size=1, max_size=4)
 

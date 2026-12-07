@@ -387,9 +387,27 @@ def _check_wi_transitions(rows: object, issues: list[str]) -> None:
             arguments = _wi_arguments(argv)
             if not arguments or arguments[0] not in {"adopt", "reject"}:
                 continue
+            if _note_expands_file(arguments[1:]):
+                issues.append(
+                    f"{row.get('name')}の`atk wi {arguments[0]}`が--noteに{{{{expand-file:…}}}}を渡している。"
+                    "展開したファイルのパスがそのままメモになるため、--note-file={{expand-file:<絶対パス>}}へ書き換える"
+                )
             resolved = [REFERENCE.sub(_placeholder, value) for value in arguments[1:]]
             if problem := _wi_cli.transition_argument_problem(arguments[0], resolved):
                 issues.append(f"{row.get('name')}の`atk wi {arguments[0]}`が引数の誤りで拒否される: {problem}")
+
+
+def _note_expands_file(arguments: list[str]) -> bool:
+    for index, value in enumerate(arguments):
+        if value == "--note":
+            note = arguments[index + 1] if index + 1 < len(arguments) else ""
+        elif value.startswith("--note="):
+            note = value.removeprefix("--note=")
+        else:
+            continue
+        if any(reference.startswith("expand-file:") for reference in REFERENCE.findall(note)):
+            return True
+    return False
 
 
 def _placeholder(match: re.Match[str]) -> str:

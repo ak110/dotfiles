@@ -168,6 +168,30 @@ def test_check_only_and_integrate_accept_transition_with_finalization_references
     assert finalized and not any("{{" in value for value in finalized[0])
 
 
+@pytest.mark.parametrize("joined", [True, False], ids=["note-equals", "note-separate"])
+def test_note_with_expanded_file_reference_is_rejected_before_integration(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], joined: bool
+) -> None:
+    """`--note`へ`{{expand-file:…}}`を置くと、展開先のパスがメモになるため統合前に拒否する。  pyfltr: allow-comment"""
+    repo, record, worktree, manifest = _prepare(tmp_path, monkeypatch, capsys)
+    note = tmp_path / "note.md"
+    note.write_text("採用の根拠\n", encoding="utf-8")
+    reference = f"{{{{expand-file:{note}}}}}"
+    option = [f"--note={reference}"] if joined else ["--note", reference]
+    _write_wis(manifest, [{"name": _WI, "commands": [["atk", "wi", "adopt", _WI, *option]]}])
+    head = _commit(worktree, f"実装\n\nWI: {_WI}")
+    before = (git_repository.git_output(repo, "rev-parse", "HEAD"), json.dumps(record.get("integration")))
+    expected = f"{_WI}の`atk wi adopt`が--noteに{{{{expand-file:…}}}}を渡している"
+
+    rc, _, stderr = _check(capsys, record, repo, manifest, head)
+
+    assert rc == 2 and expected in stderr and "--note-file={{expand-file:<絶対パス>}}" in stderr, stderr
+    _unchanged(repo, record, before)
+    rc, _, integrate_stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head))
+    assert rc == 2 and expected in integrate_stderr
+    _unchanged(repo, record, before)
+
+
 def test_check_only_reports_target_not_contained(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

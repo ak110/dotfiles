@@ -262,7 +262,6 @@ def select_entries(
     answered: str | Iterable[str],
     source: str | Iterable[str] | None,
     texts: EntryTexts | None = None,
-    important: str | Iterable[str] = "all",
     snapshot: Iterable[EntryRecord] | None = None,
     target_branch: str | None = None,
     branch_settings: _wi_branches.Registry | None = None,
@@ -292,8 +291,6 @@ def select_entries(
             sources=source,
             allow_missing_repo_for_unknown_kind=True,
         ):
-            continue
-        if not _wi_filters.important_matches(text, important):
             continue
         if not _wi_filters.user_comment_matches(text, user_comment):
             continue

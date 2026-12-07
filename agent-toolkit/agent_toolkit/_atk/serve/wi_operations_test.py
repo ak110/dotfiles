@@ -11,7 +11,7 @@ from agent_toolkit import atk
 from agent_toolkit._atk import config
 from agent_toolkit._atk.config_repositories import BranchSettings
 from agent_toolkit._atk.serve import wi_operations
-from agent_toolkit._atk.wi import add, branches, entries, frontmatter, listing, readiness, sync
+from agent_toolkit._atk.wi import add, branches, entries, listing, readiness, sync
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.wi_entry_files import write_awi, write_uwi
 
@@ -264,7 +264,7 @@ def test_web_add_preserves_legacy_proposal_deduplication(tmp_path: pathlib.Path)
     1.0,
     reason=("実Gitの状態・履歴を使う結合境界。修正前Linux4並列全件計測の所有CPU最大0.361秒。"),
 )
-@pytest.mark.parametrize("operation", ["add", "batch", "edit", "answer", "important", "transition"])
+@pytest.mark.parametrize("operation", ["add", "batch", "edit", "answer", "transition"])
 @pytest.mark.parametrize("commit_fails", [False, True])
 def test_storage_saves_locally_and_preserves_commit_failure(
     tmp_path: pathlib.Path,
@@ -308,8 +308,6 @@ def test_storage_saves_locally_and_preserves_commit_failure(
             operations.edit("inbox", filename, original.replace("元の要求", "更新した要求"), original)
         elif operation == "answer":
             operations.answer_uwi(filename, "はい", original)
-        elif operation == "important":
-            operations.important(filename, True, original)
         else:
             operations.transition("hold", [filename])
 
@@ -331,23 +329,5 @@ def test_storage_saves_locally_and_preserves_commit_failure(
         assert "更新した要求" in saved
     elif operation == "answer":
         assert saved.endswith("\nはい\n")
-    elif operation == "important":
-        parsed = frontmatter.parse_frontmatter(saved)
-        assert parsed is not None and parsed[0]["important"] is True
     else:
         assert entries.entry_state_of(path) == "hold"
-
-
-def test_importance_no_change_and_conflict_preserve_saved_entry(tmp_path: pathlib.Path) -> None:
-    """重要フラグの無変更と競合は本文とcommitを更新しない。"""
-    notes = git_repository.init_repository(tmp_path / "notes", commit_message="初期状態")
-    path = write_awi(notes, "entry.md")
-    git_repository.commit_all(notes, "要求を保存")
-    original = path.read_text(encoding="utf-8")
-    operations = wi_operations.Operations(notes)
-    before = git_repository.git_output(notes, "rev-parse", "HEAD")
-    assert not operations.important(path.name, False, original)
-    with pytest.raises(RuntimeError, match="他プロセス"):
-        operations.important(path.name, True, original + "別の内容")
-    assert path.read_text(encoding="utf-8") == original
-    assert git_repository.git_output(notes, "rev-parse", "HEAD") == before

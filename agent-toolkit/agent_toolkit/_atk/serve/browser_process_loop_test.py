@@ -76,6 +76,11 @@ def _app(tmp_path: pathlib.Path) -> object:
     return _browser_app(tmp_path, plans)
 
 
+def _summary_value(status: playwright.async_api.Locator, label: str) -> playwright.async_api.Locator:
+    term = status.locator("#process-loop-status-summary dt").get_by_text(label, exact=True)
+    return term.locator("xpath=following-sibling::dd[1]")
+
+
 @pytest.mark.cpu_limit(1.0, reason="数百件の発話を実ブラウザーで描画し、上へのスクロールで3世代を読み足す")
 @pytest.mark.asyncio(loop_scope="session")
 async def test_transcript_opens_at_newest_and_loads_older_pages_upward(
@@ -109,11 +114,18 @@ async def test_transcript_opens_at_newest_and_loads_older_pages_upward(
             await page.locator("#process-loop-app").evaluate("element => { element.scrollTop = 0; }")
             await page.wait_for_timeout(100)
         assert await events.locator(".markdown-body, pre").all_inner_texts() == texts
-        for width, height in ((1280, 900), (390, 844)):
-            await page.set_viewport_size({"width": width, "height": height})
-            assert await page.locator("#process-loop-status").evaluate(
-                "element => element.getBoundingClientRect().height >= Math.min(element.scrollHeight, innerHeight * 0.35) - 1"
-            ), f"{width}pxで状態欄が内容の高さ（上限35vh）より縮んだ"
+        # pyfltr: allow-comment 状況欄は要点の行と畳んだ内訳だけで低く保ち、欄の中にスクロールバーを出さない。
+        status = await page.locator("#process-loop-status").evaluate(
+            "element => ({height: element.getBoundingClientRect().height / innerHeight,"
+            " scroll: element.scrollHeight - element.clientHeight,"
+            " label: Math.max(...[...element.querySelectorAll('#process-loop-status-summary dt')].map(term => {"
+            " const range = document.createRange(); range.selectNodeContents(term); return range.getClientRects().length; }))})"
+        )
+        if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
+            await page.screenshot(path=pathlib.Path(directory) / "process-loop-status.png")
+        assert status["scroll"] <= 1
+        assert status["height"] <= 0.25
+        assert status["label"] == 1
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -336,7 +348,8 @@ async def test_status_updates_at_boundary_without_new_utterances(
         await expect(status).to_contain_text(
             "採用 1件（マージ用AWIを含めると 1件）、統合済み（観測待ち） 1件、新規 1件、交代 1件"
         )
-        await expect(status).to_contain_text("処理可能 1件（うち通常のAWI 1件）、回答待ちのUWI 1件")
+        await expect(_summary_value(status, "処理可能なWI")).to_have_text("1件（うち通常のAWI 1件）")
+        await expect(_summary_value(status, "回答待ちのUWI")).to_have_text("1件")
         await expect(status).to_contain_text("ready 0件、保留 1件、処理中 0件")
         await expect(status).to_contain_text("対象が重なる")
         await expect(status).to_contain_text("現在のレーン構成")
@@ -353,13 +366,13 @@ async def test_status_updates_at_boundary_without_new_utterances(
         await page.reload()
         await expect(status).to_contain_text("ユーザー判断が必要")
         assert run_times == [at]
-        checked_at = status.locator("dt", has_text="集計時刻").locator("xpath=following-sibling::dd[1]")
-        value_before = await checked_at.inner_text()
+        stamp = page.locator("#process-loop-status-at")
+        value_before = await stamp.inner_text()
         judgment.update(supervisor, _SESSIONS[-1], "action", "")
         lanes.add("lane-2")
         now = at + 1800
         await page.clock.fast_forward(11_000)
-        await expect(checked_at).not_to_have_text(value_before)
+        await expect(stamp).not_to_have_text(value_before)
         await expect(status).to_contain_text(
             "採用 0件（マージ用AWIを含めると 0件）、統合済み（観測待ち） 0件、新規 1件、交代 0件"
         )
@@ -396,8 +409,8 @@ async def test_status_distinguishes_absence_from_unavailable_input(
         await page.clock.install()
         await page.goto(f"http://127.0.0.1:{port}/process-loop")
         status = page.locator("#process-loop-status")
-        actions = status.locator("dt", has_text="要打ち手").locator("xpath=following-sibling::dd[1]")
-        await expect(status).to_contain_text("処理可能 0件")
+        actions = _summary_value(status, "要打ち手")
+        await expect(_summary_value(status, "処理可能なWI")).to_have_text("0件（うち通常のAWI 0件）")
         await expect(status).to_contain_text("記録なし")
         await expect(status).to_contain_text("0本")
         await expect(actions).to_have_text("なし")
@@ -426,6 +439,7 @@ async def test_status_distinguishes_absence_from_unavailable_input(
         await expect(actions).to_contain_text("残りが減らない：未確認")
 
 
+@pytest.mark.cpu_limit(1.0, reason="レーン数の表示を2幅で描き、内訳を開いた状態を2つの高さで描き直して測る")
 @pytest.mark.asyncio(loop_scope="session")
 async def test_lane_counts_separate_integration_lanes_and_stack_on_narrow_screens(
     browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
@@ -478,31 +492,53 @@ async def test_lane_counts_separate_integration_lanes_and_stack_on_narrow_screen
         assert box is not None and term_box is not None
         bottom = box["y"] + await status.evaluate("element => element.clientHeight")
         assert term_box["y"] + term_box["height"] <= bottom + 1, "要打ち手が長い時に見出しが欄の外"
+        # pyfltr: allow-comment 以降は要因が確認できた通常の状態で、内訳の開閉と狭い画面の配置を測る。
         usage = {"Claude": False, "Codex": False}
-
+        monkeypatch.setattr(process_loop_status.status_resources, "queue_pressure", lambda _now: (2, 0, 0))
+        monkeypatch.setattr(process_loop_status.status_resources, "load_pressure", lambda: (0.0, 2))
+        now = start + 3600
         await page.set_viewport_size({"width": 360, "height": 800})
-        label = status.locator("dt", has_text="稼働中のレーン")
+        await page.reload()
+        await expect(actions).not_to_contain_text("未確認")
+        label = status.locator("#process-loop-status-summary dt", has_text="稼働中のレーン")
         value = label.locator("xpath=following-sibling::dd[1]")
         label_box, value_box = await label.bounding_box(), await value.bounding_box()
-        assert label_box is not None and value_box is not None
-        assert value_box["y"] >= label_box["y"] + label_box["height"]
-        assert value_box["width"] >= label_box["width"]
-        checked_term = status.locator("dt", has_text="集計時刻")
-        checked_value = checked_term.locator("xpath=following-sibling::dd[1]")
+        section_box = await status.bounding_box()
+        assert label_box is not None and value_box is not None and section_box is not None
+        assert value_box["x"] + value_box["width"] <= section_box["x"] + section_box["width"] + 0.5
+        await status.locator("#process-loop-status-details > summary").click()
+        # pyfltr: allow-comment 内訳を開いても状況欄の高さは変わらず、発話欄が画面の3割以上残る。
+        for height in (800, 640):
+            await page.set_viewport_size({"width": 360, "height": height})
+            opened = await status.evaluate(
+                """element => ({status: element.getBoundingClientRect().height,
+                  app: document.getElementById("process-loop-app").clientHeight / innerHeight})"""
+            )
+            assert opened["app"] >= 0.3, opened
+            assert opened["status"] == section_box["height"], opened
+            if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
+                await page.screenshot(path=pathlib.Path(directory) / f"process-loop-status-open-360x{height}.png")
+        await page.set_viewport_size({"width": 360, "height": 800})
+        detail_label = status.locator("#process-loop-status-values dt", has_text="検証枠の待ち")
+        detail_value = detail_label.locator("xpath=following-sibling::dd[1]")
+        detail_label_box, detail_value_box = await detail_label.bounding_box(), await detail_value.bounding_box()
+        assert detail_label_box is not None and detail_value_box is not None
+        assert detail_value_box["y"] >= detail_label_box["y"] + detail_label_box["height"]
+        stamp = status.locator("#process-loop-status-at")
         for width in (320, 360):
             await page.set_viewport_size({"width": width, "height": 800})
-            line_height = await checked_value.evaluate("element => parseFloat(getComputedStyle(element).lineHeight)")
-            value_box = await checked_value.bounding_box()
-            assert value_box is not None
-            assert value_box["height"] < 2 * line_height, f"{width}pxで集計時刻の値が折り返した"
+            line_height = await stamp.evaluate("element => parseFloat(getComputedStyle(element).lineHeight)")
+            stamp_box = await stamp.bounding_box()
+            assert stamp_box is not None
+            assert stamp_box["height"] < 2 * line_height, f"{width}pxで集計時刻が折り返した"
         await page.set_viewport_size({"width": 1280, "height": 800})
-        term_box, value_box = await checked_term.bounding_box(), await checked_value.bounding_box()
-        assert term_box is not None and value_box is not None
-        beside = value_box["x"] > term_box["x"] + term_box["width"]
-        assert beside and abs(value_box["y"] - term_box["y"]) < 1, "1280pxで見出しと値が2列に並ばない"
+        detail_label_box, detail_value_box = await detail_label.bounding_box(), await detail_value.bounding_box()
+        assert detail_label_box is not None and detail_value_box is not None
+        beside = detail_value_box["x"] > detail_label_box["x"] + detail_label_box["width"]
+        assert beside and abs(detail_value_box["y"] - detail_label_box["y"]) < 1, "1280pxで内訳の見出しと値が2列に並ばない"
 
         merge_names = None
-        now = start + 3600
+        now = start + 5400
         await page.set_viewport_size({"width": 1280, "height": 800})
         await page.reload()
         await expect(status).to_contain_text("4本（WIの件数は未確認）")
