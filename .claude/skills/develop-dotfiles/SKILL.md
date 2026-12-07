@@ -452,11 +452,13 @@ pytestの分割間で所要に偏りがあれば本書「pytest分割の所要�
 
 ```sh
 uv run --frozen python scripts/check_file_lines.py --integration-base <統合先の完全OID>
+uv run --frozen python -E scripts/sync_generated_files.py && git diff --exit-code
 PYTEST_TIMEOUT=60 uv run --frozen pytest -q -n 4 skill_reference_form_invariant_test.py agent_toolkit_reference_invariant_test.py agent_toolkit_reference_headings_invariant_test.py agent-toolkit/agent_toolkit/_hooks
 ```
 
+合成後はcommitのhookを通らないため、生成物の同期は生成し直して差分が出ないことで確かめる。
 見出し参照の不変条件の試験は移った節への参照の切れを、`_hooks`の試験は通知の本文と受入条件・試験の期待値に書いた参照文字列のずれを検出する。
-所要は2026年12月8日の高負荷時の実測でpytestが約2分（`_hooks`が約4,500件）で、統合時の検証（約25分）より短い。
+所要は2026年12月8日の高負荷時の実測で生成物の同期が約6秒、pytestが約2分（`_hooks`が約4,500件）で、統合時の検証（約25分）より短い。
 
 ## 公開前の検証
 
