@@ -241,54 +241,13 @@ CLIとスーパーバイザー（`AgentsOperations.notify`）は同じ`web_push.
 `web_push.send`は購読の数と届いた端末の数を返し、CLIは購読した端末のどれにも届かなかった時だけ非0で終わる（購読ゼロは成功）。
 スーパーバイザーが送るのは、オーケストレーターを起こし直せずに止まった時の1種類だけである。
 
-## 残すものと消すもの
+## 残したものと消したもの
 
-### 消すもの（試験・文書・生成物を同じ変更で消す）
-
-行数は2026年12月6日のdevelop（85f346983）での`wc -l`の実測である。
-
-| 対象 | 行数 | 理由 |
-| --- | --- | --- |
-| `_atk/loop/`の`model`・`machine`・`work`・`lane_rules`・`lanes`・`store`・`effects`・`jobs`・`observe`・`checks`・`legacy` | 3,700 | 状態機械と作用の実行。判断と例外はオーケストレーターが持つ |
-| `_atk/loop/`の`judgments`・`judgment_runs`・`capacity`・`reports` | 603 | 判断ごとのrun-skill、容量の自動決定、機械的な報告 |
-| `_atk/loop/`の`publications`・`publication_rules` | 1,121 | 公開の状態機械。公開はオーケストレーターが公開担当を起動して行う |
-| 上の各モジュールの試験（`_test.py` 20本）と`cli_test`・`runner*_test` | 5,890 | 対象の撤去 |
-| `_testing/`の`lane_interleaving_explore`・`lane_interleaving_world`・`cycle_calls`・`loop_support` | 1,261 | 状態機械の網羅検査と周期の検査 |
-| `.claude/skills/lane-machine-interleavings/` | 130 | 検査する状態機械が無くなる |
-| `_hooks/loop_judgment_protection_test.py`、`_atk/run_skill_judgment_test.py`と、`AGENT_TOOLKIT_LOOP_JUDGMENT`・`AGENT_TOOLKIT_LOOP_LAUNCH`の分岐（`repository_protection.py`・`run_skill_report_gate.py`・`skill_modes.py`・`run_skill.py`の`--result-file`） | 340＋約150（推測） | 判断担当が無くなる |
-| `serve/process_loop_routes.py`・その試験・`browser_process_loop_test.py`・`static/process_loop.js` | 704 | 報告・状態・要求の画面。会話の画面へ置き換える |
-| `design-process-loop-headless*.md` 3本 | 1,035 | 本書へ置き換える |
-
-合計は約15,000行（実測14,779行と推測約150行の和）である。
-
-### 残すもの（必要なら縮める）
-
-| 対象 | 扱い |
-| --- | --- |
-| `_atk/loop/children.py`・`launches.py` | 残す。要求IDで1回だけ起動する仕組みをオーケストレーターの起動と交代に使う（引き継ぎの非同期の受付は使わないので消した） |
-| `_atk/loop/sessions.py` | `atk agents wait`の子（`Waiter`）だけを残す。読み位置はスーパーバイザーの`state.json`に置く |
-| `_atk/loop/runner.py`（569行）・`cli.py`（313行） | スーパーバイザーとして書き直す（見込み計約400行）。ロック、2つの待機、起こし、交代、起動し直し、`run`・`status`・`tell`・`stop` |
-| `_atk/lane*.py`（`lane_report`のGitの事実の検査、`lane_integration`、`lane_worktree_cleanup`） | そのまま残す。オーケストレーターの操作の正しさをCLIで検査する層 |
-| `_atk/wi/lease.py`（w3）、`_agents_server/wait_journal.py`（w2） | そのまま残す |
-| `_atk/wi/process_loop_release.py`・`process_loop_alerts.py` | 残す。便の締切はスーパーバイザーの起こす契機。`atk wi check-alerts`はオーケストレーターが定期の仕事`alerts`の期日に巡回対象の各リポジトリで1回ずつ使い、取り込みを有効にしたGitHubのリポジトリだけ`--periodic`を付ける |
-| `agent-toolkit:process-loop`スキル | 判断担当向けからオーケストレーター向けへ書き直す（目的・制約・判断基準、約80行） |
-| `agent-toolkit:intervene`スキル | 操作のサブコマンドを`tell`へ置き換える |
-
-### 足すもの（見込み）
-
-スーパーバイザーの書き直し約400行、process-loop画面（ルート約60行、画面約120行）、`atk serve notify`約40行、試験約400行で、計約1,000行である。
-
-### 12月6日のPRの扱い
-
-| PR | 扱い |
-| --- | --- |
-| #338 統合済みレーンの試験の記録 | `.testscope/`の回収は残し、判定を道具が書くファイルの名前だけにした（JSONの形の写しは道具の更新で外れるため）。`loop/`側の変更は撤去で消える |
-| #339 /interveneへの移行 | intervene スキルと`warmup_agents_server.py`の修正は残す。`loop/cli.py`の操作の要求と`request_test.py`は`tell`へ置き換えて消す |
-| #340 配布物の世代での起動し直し | 考え方をスーパーバイザーへ移す。スーパーバイザーは状態を持たないので、受付を閉じて仕事を待つ処理は要らない。`runner_restart_test.py`はスーパーバイザーの試験へ書き直す |
-| #341 承認HEADに統合先を取り込んだ統合 | 全て消した。`follow_merges`と`merged_from`を読むのは撤去した`machine.py`だけで、オーケストレーターは統合の結果を`atk lane`の出力とGitで読む |
-| #342 担当が処置済みのWIでの回収 | 全て`loop/`の中で、撤去で消える。同じ場面はオーケストレーターが`atk lane`の出力で判断する |
-| #343 保持配布物の回収 | process-loopと無関係で、そのまま残す |
-| #344 process-loop画面 | `process_loop.js`とルートは置き換えで消える。`assets.py`・`shell_routes.py`の資産の読み直しと`common.js`の汎用部分は残す |
+2026年12月の作り直しで、`_atk/loop/`の状態機械・作用の実行・判断ごとのrun-skill・容量の自動決定・公開の状態機械と、その試験・網羅検査・旧画面（計約15,000行）を消した。
+判断と例外はオーケストレーターが持ち、公開はオーケストレーターが公開担当を起動して行う。
+残したのは、要求IDで1回だけ起動する仕組み（`children.py`・`launches.py`）、`atk agents wait`の子、オーケストレーターの操作の正しさをCLIで検査する`_atk/lane*.py`、リース（`lease.py`）と待機記録、便の締切と`check-alerts`である。
+スーパーバイザー（`runner.py`・`cli.py`の書き直し）、process-loop画面、`atk serve notify`を足した。
+撤去の一覧と各PRの扱いはcommit `34c4e6dc9`ほかの本文にある。
 
 ## 記録の保持
 
@@ -318,34 +277,10 @@ process-loopは状態ディレクトリへ記録を書き続けるため、ス�
 
 ## 旧スケジューラーからの移行
 
-- 旧方式は凍結し、互換層を置かない。
-  スーパーバイザーは旧方式の状態ディレクトリ（`process-loop/`の`events.jsonl`など）を読まず、新しい記録は`process-loop/supervisor/`に置く。
-- 切り替えの手順（運用）: 旧版で`atk wi process-loop abort`を送り、統合中のレーンを終えて止まるのを待つ。
-  次に`update-dotfiles`で新版へ更新し、`run`を起動する。
-- 旧版が残したレーンは`atk lane delete --list`の登録とGitに残る。
-  新しいオーケストレーターは他のレーンと同じく登録から読み、続けるか片付けるかを判断する。
-- 旧スケジューラーが起動した担当の会話は旧版の呼出元が所有するため、新しいオーケストレーターから移譲できない場合がある（未確認）。
-  その時は担当を起動し直さず、レーンの作業ツリーとブランチから新しい担当を起動する。
-- 旧版の状態ディレクトリはスーパーバイザーが起動時に消す（「記録の保持」）。
-
-## 実装の単位と順序
-
-各単位は前の単位の上に積んだ独立したブランチで、検証で終える。
-U1はprocess-loopを動かせない状態を作るので、developへはU1〜U3を同時に入れ、U1だけを先に入れない。
-
-| 単位 | 内容 | 終わりに確かめること |
-| --- | --- | --- |
-| U0 試作 | オーケストレーターの起動、`handoff_from`による交代で担当の所有と待機記録が後任へ移るか、オーケストレーターのturn中の`send_message`の挙動 | 隔離環境（`loop_isolation_support`）の実agents_serverで、交代後に後任が担当へ送信でき、担当のturn終了が後任側の待機に出る |
-| U1 撤去 | 「消すもの」を全て消す。`run`はスーパーバイザーの骨組みだけにする | `atk wi process-loop --help`が`run`・`status`・`tell`・`handoff`・`stop`だけを示す。関連試験とpyfltrが通る |
-| U2 スーパーバイザー | 起動、2つの待機、起こしの溜めと送信、読み位置、交代（`handoff`の求め、目安の知らせ、安全側の上限）、起動し直し、停止 | 実プロセスの試験: 担当のturn終了が1回だけ届く。オーケストレーターのturn中の終了は溜めて次で届く。`kill -9`後の再起動で取りこぼしも二重も無い |
-| U3 tellとintervene | `tell`、受付箱、intervene スキルの書き換え | `tell`の本文が見出し付きでオーケストレーターに届き、オーケストレーターの応答を`atk agents logs`で読める |
-| U4 画面と通知 | `/api/process-loop/transcript`のページ読み、会話の部品の流用、ナビゲーションの並び（`index.html`）、`atk serve notify` | 実ブラウザーで交代をまたいだ発話が時系列に並び、大きな記録でも初期表示と読み足しが重くならない（測定値を報告）。既定の画面がワークアイテム。通知が届く |
-| U5スキルと文書 | process-loopスキルのオーケストレーター向けへの書き直し（目的関数の節は残す）、本書の追従、旧設計記録3本の削除、索引の更新 | スキル予算の検査と文書のリンク検査が通る |
-| U6試走 | euryaleでの試走（下記） | 下記の合格条件 |
-
-U4は、利用枠の画面を変える別の作業（ブランチ`feat/usage-hosts-accounts`）と`sessions.js`・`sessions_detail.js`・`common.js`・`index.html`・`app_monitoring.css`で衝突しうる。
-そのためU4は、その作業がdevelopへ入った後の`origin/develop`から始め（U1〜U3のブランチへ取り込んでから着手する）、会話の部品の切り出しはその時点の`sessions_detail.js`に合わせる。
-ナビゲーションの並び替えは本作業が担う。
+旧方式は凍結し、互換層を置かない。
+スーパーバイザーは旧方式の状態ディレクトリを読まず、起動時に消す（「記録の保持」）。
+旧版が残したレーンは`atk lane delete --list`の登録とGitから読み、新しいオーケストレーターが続けるか片付けるかを判断する。
+実装はU0（試作）からU6（試走）の単位で積み、process-loopを動かせない中間状態をdevelopへ入れないよう撤去・スーパーバイザー・`tell`を同時に入れた。
 
 ## 検証（euryaleの試走で確かめること）
 
@@ -411,23 +346,11 @@ process-loop（スーパーバイザー・オーケストレーターのスキ�
 
 ## U0の結果（2026年12月6日）
 
-隔離した状態領域（`XDG_STATE_HOME`）で作業ツリーのagents_server（2.346.0）を起動し、スーパーバイザーの会話IDを呼出元にして次を確かめた。
-
-- スーパーバイザーを呼出元にした`atk agents start`でオーケストレーターを起動でき、オーケストレーターのturn終了はスーパーバイザーの`atk agents wait`に出た。
-- `handoff_from`の後任が`transfer_ownership`で前任の子を引き取ると、子のturn終了は後任を呼出元にした`atk agents wait`に出た。
-  前任を呼出元にした待機は0件になった。
-- turn中のオーケストレーターへの`send_message`は拒否されなかった（Codexは`steered`で実行中のturnへ入り、Claudeは`reply_started`）。
-  スーパーバイザーはそれでもturnの区切りで送る（伝言の順と区切りを保つため）。
-- `atk agents show`は`context_tokens`と`context_window`を返した（Codex 27,152／828,400、Claude 28,340）。
-
-前提は崩れていないので、U1へ進む。
-
-U2の実機確認で、`transfer_ownership`は前任の会話が終了（completed）でもagents_serverの登録から消えた後は「前任の会話の終了を確認できません」で失敗し、`collect_handoff`も`expired`を返した。
-引き取りに頼ると交代のたびに担当を失うので、所有をスーパーバイザーの会話IDに置く形へ改めた（上の「交代」）。
-同じ隔離環境で、オーケストレーターの`exec`による担当の起動、オーケストレーターの求めによる交代の後の後任から担当への送信と担当のturn終了の受け取り、配布物の更新による交代、スーパーバイザーの`kill -9`後の伝言の1回だけの配送を確かめた。
+隔離環境の実agents_serverで、スーパーバイザーを呼出元にしたオーケストレーターの起動と、そのturn終了の待機、turn中の`send_message`が拒否されないこと（スーパーバイザーはそれでもturnの区切りで送る）を確かめた。
+U2の実機確認で、前任の会話がagents_serverの登録から消えた後は`transfer_ownership`も`collect_handoff`も失敗した。
+引き取りに頼ると交代のたびに担当を失うため、担当とレーンの所有をスーパーバイザーの会話IDに置く形にした（「交代」）。
 
 ## 未解決
 
-- 旧スケジューラーが所有する担当の移譲の可否（移行の節）。
 - 交代の目安385kと安全側の上限450kは初期値で、公開後の交代の頻度、処置点、オーケストレーターの判断の質で決め直す。
   旧値の上限600kはホストの安全網500kより上にあり、オーケストレーターの会話の途中で強制圧縮が先に起きえたため、2026年12月7日に共通の定義へそろえた（[会話の容量の区切り](design-hooks-compaction-resume.md#会話の容量の区切り委譲先とオーケストレーター)）。
