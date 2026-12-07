@@ -440,10 +440,16 @@ export function createSettingsView({content, navigation, actions}) {
     const record = newRecord(`repository:${repo}`, repo, repo.toLowerCase());
     record.block.dataset.repository = repo;
     record.block.dataset.search = record.searchText;
+    record.summary.querySelector(".settings-row-label").title = repo;
     record.description.remove();
     record.summary.removeAttribute("aria-describedby");
     const common = element("fieldset", "", "settings-repository-shared");
-    common.append(element("legend", "共通"));
+    record.sharedLegend = element("legend", "共通");
+    record.scopeNote = element("p", "", "secondary-text settings-repository-scope");
+    record.scopeNote.hidden = true;
+    record.migrationNotes = element("ul", "", "secondary-text settings-repository-migration");
+    record.migrationNotes.hidden = true;
+    common.append(record.sharedLegend, record.scopeNote, record.migrationNotes);
     const shared = createRow(record, "", element("div", "", "settings-repository-fields"));
     shared.result.id = `settings-row-result-${++fieldCount}`;
     for (const [name, label, choices] of REPOSITORY_SHARED) {
@@ -576,6 +582,13 @@ export function createSettingsView({content, navigation, actions}) {
         }
       }
       record.current.textContent = `編集可否: ${attributes.edit ?? "deny"}`;
+      const scope = data("")?.repository_scopes?.[repo];
+      record.sharedLegend.textContent = scope ? "この端末だけの属性" : "共通";
+      record.scopeNote.textContent = scope ?? "";
+      record.scopeNote.hidden = !scope;
+      const notes = (data("")?.migration_notices ?? []).filter(notice => notice.target === repo);
+      record.migrationNotes.replaceChildren(...notes.map(notice => element("li", `共有設定へ移した時の調整: ${notice.detail}`)));
+      record.migrationNotes.hidden = notes.length === 0;
       place(group, record.block, position + 1);
     }
     place(group, addRepositoryEditor(), repositories.size + 1);

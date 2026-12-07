@@ -140,6 +140,7 @@ WIの選定はprocess-wiが担う。
 3. 信頼登録後にルートの `make sync` を使い、専用のルート `.venv` を `uv.lock` と `.python-version` に合わせる。
    `agent-toolkit/` には別の仮想環境を作らず、miseのツール・shimは別に用意する。
    PyPIの名前解決に失敗し、許可されたローカルキャッシュが使える時だけ `UV_OFFLINE=1 make sync` を試し、後続のuvにも同じ値を渡す。
+   GitHubのタグから取得する依存（`pyproject.toml`の`[tool.uv] sources`）も、uvのキャッシュにあることが要る。
    キャッシュ不足・同期不可なら依存する検証を未実施とする。
    Makeの外からuvを起動する時も専用環境を確認する。
 4. 変更した `atk` を動かす担当とその委譲先・入れ子の操作へ、対象worktreeの `agent-toolkit/scripts/atk` の絶対パスを渡す。
@@ -266,31 +267,25 @@ toolkitの3分割かブラウザーE2Eの2分割に偏りがあれば、両方�
 この診断を受けたら起動のオプションを変えて再試行しない。
 対象のcommitと一致する既存の成功記録を`pyfltr list-runs`で探し、無ければ同じコマンドをホストの承認手段でサンドボックスの外で実行し、承認されなければ理由を添えて未実行とする。
 
-### 開発環境で短い検証を先に進める
+### 短い検証を共有枠の外で進める
 
-総枠2の同じ受付を使い、開始済みの検証は止めない。
-短い検証枠に対応するpyfltrを使う時は、同じ枠へ参加する検証を同じpyfltrのバージョンと `PYFLTR_RESERVE_SHORT_SLOT=1` にそろえる。
-通常の検証は同時に1件までとなり、もう一方の枠で短い検証を進める。
-短い結果を先に得られる代わりに、通常の検証が続く時は全件の完走が延びることがある。
-短い枠の予約に未対応のpyfltrや、予約を無効にした検証が同じ枠に加わると、空き枠は保証されない。
+短い検証は次の2つの経路で共有枠の外を使い、統合時検証などの長い検証が枠を2つとも持つ間も待たない。
+どちらも自動で枠を選び、条件を満たさない実行は通常の枠を使う。
 
-- 短時間と実測した少数ファイルの静的検査は、実効設定が全体を読まないことを確かめて `pyfltr run --slot-short` を使う。
-  成功記録を他の工程へ渡す時は、専用環境の `bin/pyfltr` の絶対パスと下の引数を `verify-command` に渡す。
-  子コマンドを `uv run` で包むと通常扱いになる。
-  記録付きで短い枠を使えるのは、ファイルに閉じる実効設定の `file-lines`、`ruff-check`、`textlint` だけ。
-  全体走査になる設定や対象、別名で実行する検査が変わる指定は通常扱いのまま実行する。
-- 短時間と実測したpytestのnode IDは、通常マーカーの選択を保った `uv run --frozen pytest -n 0 --slot-short <node ID>` で1つだけ指定する。
-  ファイル全体、並列、ブラウザー、ライブ、未分類は通常の枠を使う。
-- 統合の検証（`scripts/pyfltr_precommit.py --integration`）は通常の枠を使う。
-  既存の再利用条件、収集だけのpytest、少数ファイルのcommit前静的検査は変えない。
+- 少数の試験を指定したpytest: 共通pytestプラグインが、試験ファイルかnode IDだけを5件以下指定し、所要の記録（`agent-toolkit/agent_toolkit/_testing/test_durations.json`）の合計が30秒以下の実行を判定する。
+  既定のマーカー選択のまま分割（`--test-shard`）しない実行だけを対象とし、xdistのworkerを使わずに少数の試験専用の枠（ホスト全体で1つ）で動かす。
+  `atk run-command`・`verify-command`経由でも同じ判定を使う。
+  ディレクトリ、引数なし、ブラウザー・ライブ、分割の実行は通常の枠を使う。
+- 少数ファイルの静的検査: `pyfltr run --no-fix --no-always-targets --commands=<ツール> --short-static=<ツール> <ファイル>`で実行する。
+  対象は作業ディレクトリ内の通常ファイル8件以下とし、`--commands`の全てを`--short-static`へも並べる。
+  dotfilesで指定するツールは、短時間に終わる`ruff-check`と`file-lines`とする（`textlint`は枠外で実行できない）。
+  `file-lines`は`pyproject.toml`、`.gitattributes`、`scripts/check_file_lines.py`、`scripts/skill_budgets.json`を対象にすると全体を読むため、それらには使わない。
+  成功記録を他の工程へ渡す時は、作業ツリーの環境のpyfltr（既定はLinuxで`.venv/bin/pyfltr`、Windowsで`.venv\Scripts\pyfltr.exe`。専用環境では`UV_PROJECT_ENVIRONMENT`の下）と同じ引数を`verify-command`に渡す（`uv run`で包むとpyfltrの実行と判定しない）。
+  `atk run-command`・`verify-command`は外側で共有枠を取らず、枠の判断をpyfltrに任せる。
+  引数から条件外と分かる時は、満たさない条件を標準エラーへ1行出し、pyfltrが共有枠を待って実行する。
 
-配布済みのpyfltrが短い枠の予約に未対応の間だけ、検収済みpyfltrのwheelを専用の開発環境に入れて試せる。
-先に作業ツリーごとの専用パスを `UV_PROJECT_ENVIRONMENT` に指定し、`uv sync --frozen` で現行の環境を作る。
-そこへ `uv pip install --python "$UV_PROJECT_ENVIRONMENT/bin/python" --no-deps <wheel>` でpyfltrだけを入れる。
-対象の開発セッションで `UV_NO_SYNC=true` と予約の設定を継承させ、`uv run --frozen pyfltr --version` でpyfltrのバージョンを照合する。
-統合のCLIも同じ開発環境の `uv run --frozen python -m agent_toolkit.atk lane integrate` から起動する。
-配布CLIや常駐プロセスを差し替えず、対象のセッションを閉じれば通常の環境に戻る。
-共有キャッシュを分けて実行上限を増やさない。
+統合の検証（`scripts/pyfltr_precommit.py --integration`）は通常の枠を使う。
+既存の再利用条件、収集だけのpytest、少数ファイルのcommit前静的検査は変えない。
 
 操作例1は `.claude/skills/develop-dotfiles/references/verification-execution.md` にある。
 

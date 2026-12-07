@@ -1,0 +1,67 @@
+"""スーパーバイザーがオーケストレーターへ送る伝言と契約の行の文面。  pyfltr: allow-comment"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Any
+
+from agent_toolkit._atk.loop import periodic
+from agent_toolkit._atk.loop.supervisor_records import AUDIT_LINE_FINDINGS, AUDIT_LINE_QUIET, KEPT_HEADING
+from agent_toolkit._common import display_time
+
+
+def periodic_line(job: periodic.Job, done: float | None) -> str:
+    previous = clock(done) if done is not None else "記録なし"
+    return (
+        f"- 定期: {job.title}の期日（前回 {previous}）。{job.action}。"
+        f"済んだらatk wi process-loop periodic-done {job.key}で記録する。"
+    )
+
+
+def integration_line(repo: str, branch: str, lanes: list[str]) -> str:
+    return (
+        f"- 集約の候補: 取り込み先 {repo}（{branch}）で統合を待つレーンが{len(lanes)}本ある"
+        f"（統合準備の報告順: {'、'.join(lanes)}）。1本ずつ統合させず、"
+        "agent-toolkit:process-wi/SKILL.md「統合の許可（オーケストレーター）」で代表レーンへまとめて渡す組を決める。"
+    )
+
+
+def item_line(item: Mapping[str, Any]) -> str:
+    head = f"- [{item['id']}]"
+    if "lost" in item:
+        return (
+            f"{head} 待機記録が古い行を畳んだため、"
+            f"スーパーバイザー宛ての担当のturn終了を含みうる行{item['lost']}件を読めなかった。"
+            "atk wi process-loop exec -- agents list --include-terminatedで担当の状態を確かめる。"
+        )
+    if "urgent" in item:
+        return f"{head} 急ぎ（urgent）のWI {item['urgent']} が着手前に加わった。選定と稼働中の担当への割り込みを判断する。"
+    if "release" in item:
+        return f"{head} ユーザーが伝言[{item['release']}]を取り消した。その伝言に基づいて担当へ伝えた指示も取り消す。"
+    if "text" in item:
+        said = f"、{clock(float(item['said_at']))}の発話" if isinstance(item.get("said_at"), (int, float)) else ""
+        line = f"{head} ユーザーの指示（/intervene経由{said}）: {item['text']}"
+        if item.get("replaces"):
+            line += f"\n  - [{item['id']}]は[{item['replaces']}]を置き換える。前の伝言に基づいて担当へ伝えた指示も直す。"
+        if item.get("keep"):
+            line += f"\n  - 続けて守る指示。契約の「{KEPT_HEADING[3:]}」に残り、取り消しまで交代の後も有効である。"
+        if item.get("note"):
+            line += f"\n  - 送り手の注記（ユーザーの指示ではない）: {item['note']}"
+        return line
+    if "audit" in item:
+        return f"{head} {AUDIT_LINE_QUIET if item.get('quiet') else AUDIT_LINE_FINDINGS}\n{item['audit']}"
+    body = item.get("body") or "（本文なし）"
+    line = f"{head} 担当 {item.get('session')} のturnが終わった。状態 {item.get('status')}。本文 {body}"
+    if action := item.get("next_action"):
+        line += "\n  次の操作（atk agents waitの案内）: " + str(action).replace("\n", "\n  ")
+    return line
+
+
+def kept_line(row: Mapping[str, Any]) -> str:
+    said = f"、{clock(float(row['said_at']))}の発話" if isinstance(row.get("said_at"), (int, float)) else ""
+    text = str(row["text"]).replace("\n", "\n  ")
+    return f"- [{row['id']}]（{clock(float(row['at']))}に受付{said}）{text}"
+
+
+def clock(at: float) -> str:
+    return display_time.format_display_time(at)

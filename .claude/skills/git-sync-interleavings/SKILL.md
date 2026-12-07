@@ -1,5 +1,5 @@
 ---
-verified-digest: c1bc8be4972b51e9f083aaa3c8d4139a435b2756aefabdafa5a1eb88da345b9b
+verified-digest: 3c9f701cccd13bd7971f93f51a424d9435125293b3d17d12f359bd05b4f96b07
 name: git-sync-interleavings
 user-invocable: false
 description: >
@@ -236,3 +236,7 @@ Wの起動1回の内側にある再試行は、製品コードの上限を使う
   `git_sync_push_retry_bounded_test.py`は結果の名前と診断の文言だけを変えた。
   この網羅検査の主体は`Storage.mutation`と`Mutation.commit`を直接呼び、`transitions.py`を通らないため、検査が実行するコードと網羅検査の枠組みは前回と同じで、全シナリオを再実行せずに記録を進めた。
   補助試験と関連試験（`git_sync_interleaving_test.py`、`git_sync_push_retry_bounded_test.py`、`background_sync_test.py`、`bulk_sync_test.py`、`lease_test.py`、`transitions_test.py`）の105件の成功（7件は網羅検査の変数が無くskip）を確かめた。
+- 2026年12月7日に、`background_sync.schedule`の待つ指定（`wait_for_worker`）で、稼働中のworkerがあっても終了をロックで待ってから同期のworkerを実行する形へ改めた（WI 20261207-173625-001）。
+  検査のWは`background_sync.run`を既定の引数で呼ぶため、検査が実行するコードは変わらないが、全6シナリオを再検証した（Linux、Git 2.47.3、405ab357c2）。
+  6件成功・既知の反例1件（98通り）の想定どおりの失敗で、順序の数は403・17・395・199・38・587通りと前回と同じだった（2024秒）。
+  待つ指定が稼働中のworkerの後に同期することは、`background_sync_test.py`の単体試験で確かめる。

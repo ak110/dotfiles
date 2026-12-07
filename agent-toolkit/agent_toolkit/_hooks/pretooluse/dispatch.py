@@ -182,6 +182,8 @@ _PROTECTED_POLICY_KEYS = frozenset(
         "claude_code_mode",
         "claude_worker_quota_guard",
         "claude_worker_quota_margin_percent",
+        "codex_worker_quota_guard",
+        "codex_worker_quota_margin_percent",
         "account_settings",
     }
 )

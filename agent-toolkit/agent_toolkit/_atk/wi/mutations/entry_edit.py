@@ -1,0 +1,477 @@
+"""WIの本文の編集・追記と、エージェントによるユーザーコメント欄の変更の拒否を扱う。  pyfltr: allow-comment
+
+`content.py`の`atk wi edit`・`append`の入口から呼ばれる。
+"""
+
+from __future__ import annotations
+
+import pathlib
+import sys
+from collections.abc import Callable
+
+from agent_toolkit._atk import outcome as _outcome
+from agent_toolkit._atk.environment import is_agent_environment
+from agent_toolkit._atk.wi import add as _add
+from agent_toolkit._atk.wi import add_drafts as _add_drafts
+from agent_toolkit._atk.wi import add_validation as _add_validation
+from agent_toolkit._atk.wi import constants as _constants
+from agent_toolkit._atk.wi import entries as _wi_entries
+from agent_toolkit._atk.wi import frontmatter as _frontmatter
+from agent_toolkit._atk.wi import sync as _wi_sync
+from agent_toolkit._atk.wi import user_comment as _user_comment
+from agent_toolkit._atk.wi import uwi as _uwi
+from agent_toolkit._atk.wi.constants import (
+    WI_EDITABLE_STATES,
+    WI_TYPE_UWI,
+)
+from agent_toolkit._atk.wi.formatters import parse_target_repo
+from agent_toolkit._atk.wi.mutations.targets import (
+    invalidate_repo_bound_metadata,
+)
+from agent_toolkit._atk.wi.repo import append_entry as _append_entry
+from agent_toolkit._atk.wi.repo import edit_entry as _edit_entry
+from agent_toolkit._atk.wi.repo import (
+    resolve_repo_id,
+)
+from agent_toolkit._atk.wi.web_input import WebInputError
+from agent_toolkit._common.next_action import recover_from_failure
+
+_USER_COMMENT_EDIT_NEXT_ACTION = (
+    "本文からユーザーコメント節（`## ユーザーコメント`見出し以降）を除いて再実行する。"
+    "保存済みのユーザーコメント節は変更されずに残る"
+)
+_USER_COMMENT_BROKEN_NEXT_ACTION = recover_from_failure(
+    component="WIのユーザーコメント",
+    evidence="保存原本",
+    first_step="`atk wi show {name}`でユーザーコメント節の構造を確認する",
+    retry="ユーザーのコメントを改変せず、構造の不良を解消してから再試行する",
+)
+_BROKEN_STORED_NEXT_ACTION = recover_from_failure(
+    component="WIの本文",
+    evidence="保存原本",
+    first_step="`atk wi show {name}`で本文の構造を確認する",
+    retry="元の内容を保持し、構造を修復してから再試行する",
+)
+_EDITABLE_STATE_NEXT_ACTION = (
+    "inbox・processing・holdの項目を指定する。終了した項目は"
+    "`atk wi hold <ファイル名> --state <adopted|rejected>`（現在の状態を指定）でholdへ戻してから編集する"
+)
+_RESERVED_EDIT_KEY_NEXT_ACTIONS = {
+    "state": "状態はatk wiの状態遷移コマンドで変更する",
+    "depends_on": "frontmatterからdepends_onを除き、依存は`atk wi set-dependencies`で更新する",
+    "target_commit": "frontmatterからtarget_commitを除き、調べ直した基点は--draft-base BRANCH OIDで指定する",
+    "cooldown_until": "frontmatterからcooldown_untilを除き、期限は`atk wi edit <FILE> --cooldown-until`で設定する",
+    "cooldown_reason": (
+        "frontmatterからcooldown_reasonを除き、解除の契機は"
+        "`atk wi edit <FILE> --cooldown-until <日時> --cooldown-reason <文>`で設定する"
+    ),
+    "hold_record": "frontmatterからhold_recordを除いて再実行する（保留の記録はatk wi holdが記録する）",
+    "effect_check": "frontmatterからeffect_checkを除き、効果は`atk wi effect-check`で記録する",
+    "repair_target": "frontmatterからrepair_targetを除いて再実行する（repair_targetはatkが記録する）",
+    "repair_kind": "frontmatterからrepair_kindを除いて再実行する（repair_kindはatkが記録する）",
+    "plan_file": (
+        "frontmatterからplan_fileを除いて再実行する（plan_fileは廃止した型で保存された項目のメタデータであり、新しく書けない）"
+    ),
+    "priority": "frontmatterからpriorityを除き、優先区分は`atk wi set-priority`で設定する",
+    "github_source": "frontmatterからgithub_sourceを除き、保存されたGitHubの出所は変更しない",
+    "detailed": "frontmatterからdetailedを除き、詳細化した本文の保存では--detailを指定する",
+    "proposal_fingerprint": "frontmatterからproposal_fingerprintを除いて再実行する（原稿の指紋はatkが記録する）",
+    _add_drafts.RETRY_FINGERPRINT: "frontmatterのdraft_retry_fingerprintは編集前の値を保つ（再投入の照合値はatkが記録する）",
+    "submitter_session": "frontmatterからsubmitter_sessionを除いて再実行する（submitter_sessionはatkが記録する）",
+    "run_skill_run_id": "frontmatterからrun_skill_run_idを除いて再実行する（実行識別子はatkが記録する）",
+}
+"""`atk wi edit`が変更を受け付けない予約キーと、代わりに行う操作の対応。"""
+
+
+def set_entry_importance(
+    private_notes: pathlib.Path,
+    *,
+    filename: str,
+    important: bool,
+    expected_content: str | None = None,
+    storage: _wi_sync.Storage = _wi_sync.DEFAULT_STORAGE,
+) -> bool:
+    with storage.mutation(private_notes) as mutation:
+        records, missing = _wi_entries.read_named_entries(
+            private_notes, _wi_entries.validate_named_filenames(private_notes, [filename]), target_repo=None
+        )
+        if missing:
+            raise FileNotFoundError(filename)
+        path, _, text, _, _ = records[0]
+        if expected_content is not None and text != expected_content:
+            raise RuntimeError("編集中に他プロセスが対象を変更しました")
+        parsed = _frontmatter.parse_frontmatter(text)
+        if parsed is None:
+            raise WebInputError("frontmatterを解析できません", next_action="保存済み本文のfrontmatterを確認する")
+        metadata, body = parsed
+        if (important and metadata.get("important") is True) or (not important and "important" not in metadata):
+            return False
+        if important:
+            metadata["important"] = True
+        else:
+            metadata.pop("important", None)
+        updated = _frontmatter.serialize_frontmatter(metadata, body)
+        if updated == text:
+            return False
+        _frontmatter.write_entry_text(path, updated)
+        mutation.commit("chore: update wi importance", [str(path.relative_to(private_notes))])
+    return True
+
+
+def _outside_fence_heading_offset(content: str, heading: str) -> int | None:
+    offset = 0
+    fence: str | None = None
+    for line in content.splitlines(keepends=True):
+        stripped = line.rstrip("\r\n")
+        marker = stripped.lstrip(" ")
+        if marker.startswith(("```", "~~~")):
+            token = marker[:3]
+            if fence is None:
+                fence = token
+            elif token == fence:
+                fence = None
+        elif fence is None and stripped == heading:
+            return offset
+        offset += len(line.encode("utf-8"))
+    return None
+
+
+def _message_starts_result_heading(message: str) -> bool:
+    return next((line for line in message.splitlines() if line.strip()), "") == "## 処理結果"
+
+
+def _reject_agent_user_comment_change(original: str, updated: str) -> bool:
+    if not is_agent_environment():
+        return False
+    try:
+        changed = _user_comment.extract_user_comment(original) != _user_comment.extract_user_comment(updated)
+    except _user_comment.UserCommentError:
+        changed = True
+    if not changed:
+        return False
+    _outcome.report_failure(_user_comment.AGENT_USER_COMMENT_EDIT_ERROR, next_action=_USER_COMMENT_EDIT_NEXT_ACTION)
+    return True
+
+
+def _reject_agent_user_comment_message(message: str) -> bool:
+    if not is_agent_environment() or not _user_comment.has_reserved_heading(message):
+        return False
+    _outcome.report_failure(_user_comment.AGENT_USER_COMMENT_EDIT_ERROR, next_action=_USER_COMMENT_EDIT_NEXT_ACTION)
+    return True
+
+
+def _preserve_agent_user_comment(original: str, updated: str) -> str:
+    if not is_agent_environment():
+        return updated
+    try:
+        _before, saved_user_comment = _user_comment.split_before_user_comment(original)
+    except _user_comment.UserCommentError:
+        _outcome.report_failure(
+            _user_comment.AGENT_USER_COMMENT_EDIT_ERROR,
+            next_action=_USER_COMMENT_BROKEN_NEXT_ACTION.format(name="<FILE>"),
+        )
+        sys.exit(1)
+    if not saved_user_comment:
+        return updated
+    return updated.rstrip("\r\n") + "\n\n" + saved_user_comment
+
+
+def _read_expected_user_comment(path: str) -> str:
+    try:
+        return pathlib.Path(path).expanduser().read_text(encoding="utf-8")
+    except (OSError, UnicodeError) as error:
+        _outcome.report_failure(
+            f"--move-user-commentのファイルをUTF-8として読めない: {path}: {error}",
+            next_action="整理に使ったユーザーコメントの本文をUTF-8のファイルへ保存し、その絶対パスを指定する",
+        )
+        sys.exit(1)
+
+
+def _move_user_comment(original: str, edited: str, name: str, expected: str) -> None:
+    show_section = f"`atk wi show {name} --section ユーザーコメント`"
+    try:
+        comment = _user_comment.extract_user_comment(original)
+    except _user_comment.UserCommentError:
+        _outcome.report_failure(
+            f"保存済みのユーザーコメント節の構造が壊れているため移せない: {name}",
+            next_action=_USER_COMMENT_BROKEN_NEXT_ACTION.format(name=name),
+        )
+        sys.exit(1)
+    if not comment:
+        _outcome.report_failure(
+            f"保存済みのユーザーコメントが無いため、編集を反映しない: {name}",
+            next_action=f"{show_section}で現在の記入を読み直し、取り下げられたコメントを本文へ反映し直してから再実行する",
+        )
+        sys.exit(1)
+    if not _user_comment.same_user_comment(comment, expected):
+        _outcome.report_failure(
+            f"保存済みのユーザーコメントが、整理に使ったコメントと一致しないため、編集を反映しない: {name}",
+            next_action=f"{show_section}で現在のコメントを読み直し、変わった記入を本文へ反映して再実行する",
+        )
+        sys.exit(1)
+    if _user_comment.has_reserved_heading(edited):
+        _outcome.report_failure(
+            f"--move-user-commentでは本文へユーザーコメント節を含められない: {name}",
+            next_action="本文から`## ユーザーコメント`節を除き、その内容を`## ユーザー指摘の逐語引用`へ移して再実行する",
+        )
+        sys.exit(1)
+    if not _user_comment.quotes_user_comment(edited, comment):
+        _outcome.report_failure(
+            f"保存済みのユーザーコメントの全行が本文の`## ユーザー指摘の逐語引用`に無いため、編集を反映しない: {name}",
+            next_action=f"{show_section}で現在のコメントを読み直し、全行を`## ユーザー指摘の逐語引用`へ移して再実行する",
+        )
+        sys.exit(1)
+
+
+def _normalize_agent_edit_source(original: str, content: str) -> str:
+    if not is_agent_environment():
+        return content
+    stored, _ = _frontmatter.parse_frontmatter(original) or ({}, original)
+    parsed = _frontmatter.parse_frontmatter(content)
+    if parsed is None:
+        return content
+    metadata, body = parsed
+    if "source" not in metadata and "source" not in stored:
+        return content
+    previous = stored.get("source")
+    source = metadata.get("source")
+    if isinstance(source, str) and source and (source != "human" or previous == "human"):
+        return content
+    fallback = previous if isinstance(previous, str) and previous and previous != "human" else "agent"
+    _outcome.report_warning(
+        f"エージェントによる編集でsourceが未指定かhumanのため、{fallback}として保存する。",
+        next_action="必要なら編集した作業名やスキル名をsourceに指定する",
+    )
+    return _frontmatter.serialize_frontmatter({**metadata, "source": fallback}, body)
+
+
+def _require_interactive_awi_metadata(original: str, edited: str) -> None:
+    previous, _ = _frontmatter.parse_frontmatter(original) or ({}, original)
+    current, _ = _frontmatter.parse_frontmatter(edited) or ({}, edited)
+    source = current.get("source")
+    if is_agent_environment() and "source" in previous and not (isinstance(source, str) and source):
+        raise WebInputError(
+            "エージェント環境ではsourceの明示が必須です。",
+            next_action="本文先頭のfrontmatterで元のsourceを復元して再実行する",
+        )
+    if parse_target_repo(original) != "(unknown)" and parse_target_repo(edited) == "(unknown)":
+        raise WebInputError(
+            "frontmatterにtarget_repoが無い。",
+            next_action="本文先頭のfrontmatterで元のtarget_repoを復元して再実行する",
+        )
+
+
+def _require_unchanged_draft_retry_fingerprint(previous: str, updated: str) -> None:
+    key = _add_drafts.RETRY_FINGERPRINT
+    absent = object()
+    before = (_frontmatter.parse_frontmatter(previous) or ({}, previous))[0]
+    after = (_frontmatter.parse_frontmatter(updated) or ({}, updated))[0]
+    if before.get(key, absent) != after.get(key, absent):
+        raise WebInputError(f"{key}は予約キーのため変更できない", next_action=_RESERVED_EDIT_KEY_NEXT_ACTIONS[key])
+
+
+def _check_edited_awi(content: str, filename: str) -> None:
+    if (parsed := _frontmatter.parse_frontmatter(content)) is None:
+        return
+    metadata, body = parsed
+    _add_validation.check_agent_awi_sections(
+        body,
+        metadata,
+        entry_type=_constants.normalized_wi_type(metadata.get("type")),
+        source=None,
+        intake_name=filename,
+        allow_legacy=True,
+    )
+
+
+def edit_entry_content(
+    private_notes: pathlib.Path,
+    *,
+    state: str,
+    filename: str,
+    content: str,
+    target_repo: str | None = None,
+    storage: _wi_sync.Storage = _wi_sync.DEFAULT_STORAGE,
+    expected_content: str | None = None,
+    finalized_content: dict[str, str] | None = None,
+    allow_terminal: bool = False,
+    check_request_body: bool = True,
+    content_transformer: Callable[[str, str], str] = invalidate_repo_bound_metadata,
+) -> bool:
+    editable_states = (
+        (*WI_EDITABLE_STATES, _constants.WI_STATE_ADOPTED, _constants.WI_STATE_REJECTED)
+        if allow_terminal
+        else WI_EDITABLE_STATES
+    )
+    if state not in editable_states:
+        raise WebInputError("編集可能状態はinbox、processingまたはholdです", next_action=_EDITABLE_STATE_NEXT_ACTION)
+
+    directory = private_notes / state
+
+    def validate(previous: str, updated: str) -> None:
+        _require_unchanged_draft_retry_fingerprint(previous, updated)
+        if check_request_body and previous != updated:
+            _check_edited_awi(updated, filename)
+
+    return _edit_entry(
+        private_notes,
+        directory=directory,
+        filename=filename,
+        content=content,
+        target_repo=target_repo,
+        storage=storage,
+        expected_content=expected_content,
+        commit_message="chore: edit wi item",
+        content_validator=validate,
+        content_transformer=content_transformer,
+        finalized_content=finalized_content,
+    )
+
+
+def append_entry_content(
+    private_notes: pathlib.Path,
+    *,
+    state: str,
+    filename: str,
+    content: bytes,
+    target_repo: str | None = None,
+    storage: _wi_sync.Storage = _wi_sync.DEFAULT_STORAGE,
+    expected_content: bytes | None = None,
+    finalized_content: dict[str, str] | None = None,
+    dry_run: bool = False,
+) -> bool:
+    if state not in WI_EDITABLE_STATES:
+        raise WebInputError("追記可能状態はinbox、processingまたはholdです", next_action=_EDITABLE_STATE_NEXT_ACTION)
+
+    return _append_entry(
+        private_notes,
+        directory=private_notes / state,
+        filename=filename,
+        content=content,
+        target_repo=target_repo,
+        storage=storage,
+        expected_content=expected_content,
+        commit_message="chore: append wi item",
+        finalized_content=finalized_content,
+        dry_run=dry_run,
+    )
+
+
+def _strip_trailing_blank_lines(body: str) -> str:
+    lines = body.split("\n")
+    while lines and not lines[-1].strip():
+        lines.pop()
+    return "\n".join(lines)
+
+
+def _build_noninteractive_edit_content(path: pathlib.Path, original: str, message: str) -> str:
+    parsed = _frontmatter.parse_frontmatter(original)
+    if parsed is None:
+        raise WebInputError(
+            f"frontmatterが破損しているため編集できません: {path.name}",
+            next_action=_BROKEN_STORED_NEXT_ACTION.format(name=path.name),
+        )
+    stored_data, stored_body = parsed
+    entry_type = _wi_entries.entry_type_of(path, original)
+    assert entry_type is not None
+    message_frontmatter, message_body = _add.parse_entry_message(message, entry_type=entry_type)
+    normalized_message_body = message_body.strip("\n")
+
+    requested_type = message_frontmatter.get("type")
+    if requested_type is not None and requested_type != entry_type:
+        _outcome.report_failure(
+            f"typeは変更できない（現在値: {entry_type}）: {path.name}",
+            next_action="frontmatterのtypeを元の値へ戻して再実行する",
+        )
+        sys.exit(2)
+    if entry_type != WI_TYPE_UWI:
+        uwi_only_keys = sorted({"scope", "question_type", "choices"} & message_frontmatter.keys())
+        if uwi_only_keys:
+            raise WebInputError(
+                f"AWIでは指定できないメタデータです: {', '.join(uwi_only_keys)}",
+                next_action=f"frontmatterから{'・'.join(uwi_only_keys)}を除いて再実行する",
+            )
+
+    updates = dict(message_frontmatter)
+    if "target_repo" in updates:
+        raw_target_repo = updates["target_repo"]
+        if not isinstance(raw_target_repo, str):
+            raise WebInputError(
+                "target_repoは文字列で指定してください",
+                next_action="frontmatterのtarget_repoへローカルworktreeのパスかremote URLを文字列で指定する",
+            )
+        updates["target_repo"] = resolve_repo_id(raw_target_repo, warn_non_origin=True)
+    for reserved_key, reserved_next_action in _RESERVED_EDIT_KEY_NEXT_ACTIONS.items():
+        if reserved_key in updates and (reserved_key not in stored_data or updates[reserved_key] != stored_data[reserved_key]):
+            raise WebInputError(
+                f"{reserved_key}は予約キーのため atk wi edit では指定できません",
+                next_action=(
+                    f"{reserved_next_action}。frontmatterには変更する欄（merge_branchなど）だけを書く。"
+                    "予約キーは保存済みと同じ値なら残してよい"
+                ),
+            )
+    updated_data = {**stored_data, **updates}
+    if entry_type == WI_TYPE_UWI:
+        updated_data = _add.run_report_metadata(updated_data)
+    target_repo_changed = "target_repo" in updates and stored_data.get("target_repo") != updates["target_repo"]
+    if target_repo_changed:
+        updated_data.pop("target_commit", None)
+
+    if entry_type != WI_TYPE_UWI:
+        return _frontmatter.serialize_frontmatter(
+            updated_data, "\n" + _strip_trailing_blank_lines(normalized_message_body) + "\n"
+        )
+
+    question_type = updated_data.get("question_type")
+    # 保存済みのfree-formは読取互換として本文編集を受理し、他の形式からfree-formへ変える編集だけを拒否する。
+    accepted_question_types = (
+        _constants.STORED_QUESTION_TYPES
+        if stored_data.get("question_type") == _constants.QUESTION_TYPE_FREE_FORM
+        else _constants.NEW_QUESTION_TYPES
+    )
+    if question_type not in accepted_question_types:
+        raise WebInputError(
+            f"question_typeが不正です: {question_type}",
+            next_action="frontmatterのquestion_typeへchoice、yes-no、post-approval、reportを指定する（free-formは新しく指定できない）",
+        )
+    if question_type == _constants.QUESTION_TYPE_CHOICE and not updated_data.get("choices"):
+        raise WebInputError(
+            "choice形式にはchoicesが必要です",
+            next_action="frontmatterのchoicesへ選択肢を指定するか、question_typeをyes-noへ変える",
+        )
+
+    if question_type == _constants.QUESTION_TYPE_POST_APPROVAL:
+        if "choices" in updates:
+            raise WebInputError("post-approval形式の選択肢は固定です", next_action="編集本文のfrontmatterからchoicesを外す")
+        updated_data.pop("choices", None)
+
+    if question_type == _constants.QUESTION_TYPE_REPORT or stored_data.get("question_type") == _constants.QUESTION_TYPE_REPORT:
+        if question_type != stored_data.get("question_type"):
+            raise WebInputError(
+                "報告と質問の回答形式は相互に変えられない",
+                next_action="frontmatterのquestion_typeを保存済みの値に戻し、質問が必要なら別のUWIとして投入する",
+            )
+        _add_validation.validate_report_body(normalized_message_body, updated_data.get("choices"))
+        return _frontmatter.serialize_frontmatter(
+            updated_data, "\n" + _strip_trailing_blank_lines(normalized_message_body) + "\n"
+        )
+
+    marker_index = stored_body.rfind(_uwi.ANSWER_MARKER)
+    if marker_index < 0:
+        raise WebInputError("回答欄マーカーがありません", next_action=_BROKEN_STORED_NEXT_ACTION.format(name=path.name))
+    answer_heading_index = stored_body.rfind(_uwi.ANSWER_HEADING, 0, marker_index)
+    question_heading_index = stored_body.rfind(_uwi.QUESTION_HEADING, 0, answer_heading_index)
+    if answer_heading_index < 0 or question_heading_index < 0:
+        raise WebInputError(
+            "UWIの質問見出しまたは回答見出しがありません",
+            next_action=_BROKEN_STORED_NEXT_ACTION.format(name=path.name),
+        )
+    question_heading_end = question_heading_index + len(_uwi.QUESTION_HEADING)
+    updated_body = (
+        stored_body[:question_heading_end]
+        + "\n\n"
+        + normalized_message_body.rstrip()
+        + "\n\n"
+        + stored_body[answer_heading_index:]
+    )
+    return _frontmatter.serialize_frontmatter(updated_data, updated_body)

@@ -11,21 +11,27 @@ from agent_toolkit._common import agents_generation_index, plugin_root_leases, s
 from agent_toolkit._common.next_action import ActionableError
 
 
-def test_repository_format_waits_for_first_compatible_acceptor(tmp_path, monkeypatch):
+@pytest.mark.parametrize("recorded", ["none", "legacy-exited", "compatible-stopped"])
+def test_repository_format_does_not_wait_for_a_running_acceptor(tmp_path, monkeypatch, recorded):
+    """管理サービスが稼働していなくても、旧版が使用中でなければ境界を書いて登録の変更を通す。  pyfltr: allow-comment"""
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
-    monkeypatch.setattr(agents_generation_index, "generation_process_liveness", lambda process: process == "new-process")
+    monkeypatch.setattr(agents_generation_index, "generation_process_liveness", lambda _process: False)
     directory = tmp_path / "services" / "agents-server"
     registry = GenerationRegistry(directory)
-    assert not config_repository_readers.prepare_separated_format()
-    assert not (directory / "generations.json").exists()
-    with pytest.raises(ActionableError, match="新しい管理サービスで登録を読める状態になっていません"):
-        config_repository_readers.require_compatible_readers()
-
-    registry.reserve("new", tmp_path / "new", "2.311.2")
-    assert not config_repository_readers.prepare_separated_format()
-    registry.publish("new", endpoint="new-endpoint", process="new-process")
+    if recorded == "legacy-exited":
+        registry.reserve("old", tmp_path / "old", "2.310.3")
+    elif recorded == "compatible-stopped":
+        registry.reserve("new", tmp_path / "new", "2.311.2")
+        registry.publish("new", endpoint="new-endpoint", process="stopped-process")
+    config_repository_readers.require_compatible_readers()
+    data = json.loads((directory / "generations.json").read_text(encoding="utf-8"))
+    assert data["repository_reader_minimum"] == list(agents_generation_index.REPOSITORY_READER_MINIMUM)
+    assert all(entry.get("retired") for entry in data["generations"].values() if entry["version"] == "2.310.3")
+    if recorded == "compatible-stopped":
+        assert data["generations"][data["current"]]["version"] == "2.311.2"
+    before = (directory / "generations.json").read_bytes()
     assert config_repository_readers.prepare_separated_format()
-    assert registry.reserve("old", tmp_path / "old", "2.310.3")["generation"] == "new"
+    assert (directory / "generations.json").read_bytes() == before
 
 
 @pytest.mark.parametrize("other", ["empty", "reserved", "exited", "running"])
@@ -105,12 +111,12 @@ def test_repository_changes_do_not_infer_a_running_legacy_reader_from_bad_state(
     assert (directory / "generations.json").read_bytes() == before
 
 
-@pytest.mark.parametrize("version", ("2.310.3", "2.311.2"))
-def test_repository_change_cannot_claim_reader_liveness_after_access_denied(tmp_path, monkeypatch, version):
+def test_repository_change_cannot_claim_reader_liveness_after_access_denied(tmp_path, monkeypatch):
+    """旧版の世代の生存を確かめられない時は保留する。互換の世代の生存は境界の判定に使わない。  pyfltr: allow-comment"""
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     directory = tmp_path / "services" / "agents-server"
     registry = GenerationRegistry(directory)
-    registry.reserve("uncertain", tmp_path / "uncertain", version)
+    registry.reserve("uncertain", tmp_path / "uncertain", "2.310.3")
     registry.publish("uncertain", endpoint="test-endpoint", process="123:456")
     before = (directory / "generations.json").read_bytes()
 
@@ -142,12 +148,10 @@ def test_legacy_lease_must_confirm_identity_before_claiming_in_use(tmp_path, mon
     if not same_process:
         record["created_at"] -= 60
     lease.write_text(json.dumps(record), encoding="utf-8")
-    if same_process:
-        message = "旧版を使う作業が残っています"
-    elif sys.platform == "win32":
-        message = "新しい管理サービスで登録を読める状態になっていません"
-    else:
-        message = "管理サービスの状態を確認できません"
-    with pytest.raises(ActionableError, match=message):
+    if not same_process and sys.platform == "win32":
         config_repository_readers.require_compatible_readers()
+    else:
+        message = "旧版を使う作業が残っています" if same_process else "管理サービスの状態を確認できません"
+        with pytest.raises(ActionableError, match=message):
+            config_repository_readers.require_compatible_readers()
     assert lease.exists() is (same_process or sys.platform != "win32")

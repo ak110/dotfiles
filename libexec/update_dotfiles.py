@@ -263,7 +263,13 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--mode", choices=dotfiles_mode.MODES, help="導入モードを保存して適用する")
     parser.add_argument("--prune", action="store_true", help="互換入力。不要ツールとキャッシュは通常更新でも整理する")
     parser.add_argument("--no-sudo", action="store_true", help="管理一時資源の回収でsudoやUACを使わない")
-    parser.add_argument("--published-head", help="取得・検収済みの上流commitの完全OIDだけへfast-forwardする。pullは行わない。")
+    parser.add_argument(
+        "--published-head",
+        help=(
+            "取得・検収済みの上流commitの完全OIDだけへfast-forwardする。HEADが先行していればHEADを保ち、"
+            "pluginの配布物をこのOIDの内容から作る。pullは行わない。"
+        ),
+    )
     args = parser.parse_args([] if argv is None else argv)
     if args.published_head is not None and not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", args.published_head):
         parser.error("--published-headには取得・検収済みの完全OIDを指定してください")
@@ -468,6 +474,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "logs":
         return _show_logs()
     update_dotfiles_runtime.current_run_id = f"{time.time_ns()}-{os.getpid()}"
+    update_dotfiles_runtime.published_head = args.published_head
     update_dotfiles_runtime.current_stage_title = None
     update_dotfiles_runtime.last_stderr_tail = None
     update_dotfiles_runtime.continued_failures.clear()
@@ -540,6 +547,7 @@ def main(argv: list[str] | None = None) -> int:
             return update_dotfiles_runtime.finish(0)
         finally:
             update_dotfiles_runtime.current_run_id = None
+            update_dotfiles_runtime.published_head = None
             update_dotfiles_runtime.current_stage_title = None
             update_dotfiles_runtime.last_stderr_tail = None
             update_dotfiles_runtime.continued_failures.clear()

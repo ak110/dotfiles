@@ -138,7 +138,7 @@ atk config temporary show
 `agents_server`は、マシン全体で作業中の委譲先の数が上限に達すると、新しい起動と止まった委譲先への追送を空きが出るまで待たせる。
 役割・エンジン・起動ディレクトリを問わず合算する。
 ただしprocess-loopのオーケストレーターは数えず、待たせない。
-上限は既定で論理CPU数の2.5倍で、`atk config set agents_concurrency <値>`で変えられる。
+上限は既定で論理CPU数の1.5倍で、`atk config set agents_concurrency <値>`で変えられる。
 値は係数（例: `3x`）、絶対値（例: `12`）、`off`（制限しない）のいずれかとする。
 数える対象と判定の時点は[起動契約の設計](../development/design-agents-server-start.md#同時に動かす委譲先の上限)を参照。
 
@@ -159,7 +159,9 @@ ANTHROPIC_API_KEY=YOUR_API_KEY
 `ANTHROPIC_AUTH_TOKEN`は`ANTHROPIC_API_KEY`より優先するため、直接接続用の項目にはAPIキーだけを書く。
 変数の意味は[Claude Codeの認証仕様](https://code.claude.com/docs/en/authentication#authentication-precedence)を参照。
 
-値は端末の設定ファイルに平文で保存するため、そのファイルへのアクセスを制限する。
+値は端末の設定ファイルへ、目視で読めない形に難読化して保存する。
+暗号ではなく、同じユーザーのプロセスは元の値へ戻せるため、そのファイルへのアクセスを制限する。
+難読化は、更新前の版の管理サービスが残っていない時に保存する操作か`update-dotfiles`で行い、それまでは平文のまま保存する。
 画面とCLIでは、名前に`KEY`・`TOKEN`・`SECRET`・`PASSWORD`を含む変数の値を`[REDACTED]`に伏せ、URL・リージョン・モデル名はそのまま表示する。
 伏せ字を変えずに保存すると秘密値を保持し、新しい値で上書きできる。
 変数の行を消すとその変数を削除し、空欄で保存するとその項目を空にする。

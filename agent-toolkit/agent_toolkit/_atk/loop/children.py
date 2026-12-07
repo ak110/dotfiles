@@ -27,8 +27,10 @@ from agent_toolkit._common.runtime_environment import CallerContext
 
 PLUGIN_ROOT = pathlib.Path(__file__).resolve().parents[3]
 SESSION_ENV = "CLAUDE_CODE_SESSION_ID"
-KILL_SECONDS = 300
-"""`atk agents kill`の上限。agents_serverが担当の終了を待つ上限（270秒）より長くする。  pyfltr: allow-comment"""
+KILL_WAIT_SECONDS = 270
+"""`atk agents kill`でagents_serverに担当の終了を待たせる上限（`timeout`の引数で渡す）。  pyfltr: allow-comment"""
+KILL_SECONDS = KILL_WAIT_SECONDS + 30
+"""`atk agents kill`の子の上限。agents_serverが待つ上限より長くし、応答を受け取る前に打ち切らない。  pyfltr: allow-comment"""
 _service_scope: str | None = None
 
 

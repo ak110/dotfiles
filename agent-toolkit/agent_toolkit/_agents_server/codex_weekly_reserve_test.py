@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import pathlib
 import time
 
@@ -37,7 +38,7 @@ async def test_overlapping_reserve_reads_share_only_the_pending_refresh(monkeypa
     release = asyncio.Event()
     value = None
 
-    def observed():
+    def observed(**_kwargs):
         return value
 
     async def run(operation, *_args):
@@ -144,6 +145,38 @@ async def test_check_start_blocks_codex_only_at_threshold() -> None:
         await codex_weekly_reserve.check_start("execute")
     assert raised.value.scope == "launch_engine"
     assert "閾値=95%" in str(raised.value)
+
+
+@pytest.mark.parametrize(("settings", "threshold"), [({}, 95.0), ({"codex_worker_quota_margin_percent": "20"}, 80.0)])
+@pytest.mark.asyncio
+async def test_check_start_threshold_follows_margin_setting(settings, threshold) -> None:
+    config.save_mutable_settings({"account_settings": json.dumps({"codex:reserve-test": settings})})
+    _record(threshold - 0.5)
+    await codex_weekly_reserve.check_start("execute")
+    _record(threshold)
+    with pytest.raises(backends.StartCandidateUnavailable, match=f"閾値={threshold:g}%"):
+        await codex_weekly_reserve.check_start("execute")
+
+
+@pytest.mark.asyncio
+async def test_disabled_reserve_stops_neither_start_nor_reply(monkeypatch, tmp_path) -> None:
+    config.save_mutable_settings(
+        {"account_settings": json.dumps({"codex:reserve-test": {"codex_worker_quota_guard": "false"}})}
+    )
+    _record(100.0)
+    await codex_weekly_reserve.check_start("execute")
+    await codex_weekly_reserve.check_reply(subscription=True)
+    monkeypatch.setattr(
+        config,
+        "parse_unresolved_model_candidates",
+        lambda *_a, **_kw: [("codex", "gpt-test", "high"), ("claude", "fallback", "medium")],
+    )
+    async with _manager_with_fake("claude") as (manager, claude):
+        codex = FakeBackend(manager.sessions, "codex", "reply_started")
+        _install_backend(manager, "codex", codex)
+        result = await manager.start("execute", "作業", str(tmp_path))
+    assert result["engine"] == "codex"
+    assert codex.start_calls and not claude.start_calls
 
 
 @pytest.mark.asyncio

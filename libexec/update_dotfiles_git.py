@@ -241,7 +241,14 @@ def _update_to_published_head(published_head: str) -> int:
     if status != "":
         return _skip_git_update("作業ツリーのclean状態を確認できない", action=_LOG_GUIDANCE)
     head = git_value("rev-parse", "--verify", "HEAD")
-    if head is None or git_value("merge-base", head, published_head) != head:
+    if head is None:
+        return _skip_git_update("HEADを解決できない", action=_LOG_GUIDANCE)
+    merge_base = git_value("merge-base", head, published_head)
+    if merge_base == published_head and head != published_head:
+        # push前の統合を残すためHEADを戻さず、配布物はpost-applyが公開OIDから作る。  pyfltr: allow-comment
+        update_dotfiles_runtime.logger.info("HEAD（%s）が公開OID（%s）より先行しているためHEADを保つ", head, published_head)
+        return 0
+    if merge_base != head:
         return _skip_git_update("公開OIDへfast-forwardできない", action=_LOG_GUIDANCE)
     if head != published_head and not update_dotfiles_process.run_git_change("merge", "--ff-only", published_head):
         return 1

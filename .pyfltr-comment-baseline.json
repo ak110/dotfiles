@@ -2286,9 +2286,6 @@
     "終了対象の識別と資源回収を分け、ホスト不明でも登録済みの安全な資源を回収する。": 1,
     "資源解放の待機は、CLIの結果待機と別の関数から委譲先の短縮を含む期限を得る。 CLIの結果待機の関数を使うと、CLIの上限の改訂で資源解放の期限が変わる。": 1
   },
-  "agent-toolkit/agent_toolkit/_atk/lane_adoption_test.py": {
-    "lane adoptionの契約を検証する。": 1
-  },
   "agent-toolkit/agent_toolkit/_atk/lane_cleanup.py": {
     "ここで待つと取得順が逆になる。": 1,
     "レーン資源の安全な回収と旧所有登録の回復。": 1,
@@ -2332,9 +2329,6 @@
     "Git統合前の検証失敗は記録を残し、是正後の独立コンテキストレビュー入力で公開操作から再開する。": 1,
     "lane integrationの契約を検証する。": 1,
     "最終化の途中失敗はGit統合と成功済み保存を繰り返さず、未完了のWI終了から再開する。": 1
-  },
-  "agent-toolkit/agent_toolkit/_atk/lane_rebase_test.py": {
-    "旧rebase状態の移行とmerge競合後の公開再開を検証する。": 1
   },
   "agent-toolkit/agent_toolkit/_atk/lane_records.py": {
     "操作ごとの診断を期限付き領域へ置き、既存所有記録へ最新の所在を残す。": 1
@@ -4043,8 +4037,6 @@
     "終了コード2で打ち切るため、失敗行と次の操作で返す。": 1
   },
   "agent-toolkit/agent_toolkit/_atk/wi/mutations/content.py": {
-    "`atk wi edit`が変更を受け付けない予約キーと、代わりに行う操作の対応。": 1,
-    "保存済みのfree-formは読取互換として本文編集を受理し、他の形式からfree-formへ変える編集だけを拒否する。": 1,
     "再処理抑制期限をAWIのfrontmatterへ設定し、空文字列では種別によらず削除する。 期限を適用するのはAWIだけであり、他の種別へ保存すると着手可否判定が不正期限として扱う。 空文字列による削除は、保存済みの不正期限を修復できるよう種別と保存値の妥当性を問わず受理する。": 1,
     "時間上限なし: 対話型のエディターであり、ユーザーが終了させる。共有ロックは保持していない。": 1,
     "確定本文に保存した期限だけを表示する。": 1
@@ -4082,6 +4074,10 @@
     "旧パス形の保存値は別リポジトリのURL形と一致しない。": 1,
     "旧パス形の保存値は対応するパス形・URL形のどちらとも一致する。": 1,
     "解決不能な保存値は不一致としてTraceback無しのexit 2で拒否する。": 1
+  },
+  "agent-toolkit/agent_toolkit/_atk/wi/mutations/entry_edit.py": {
+    "`atk wi edit`が変更を受け付けない予約キーと、代わりに行う操作の対応。": 1,
+    "保存済みのfree-formは読取互換として本文編集を受理し、他の形式からfree-formへ変える編集だけを拒否する。": 1
   },
   "agent-toolkit/agent_toolkit/_atk/wi/mutations/targets.py": {
     "同一ディレクトリの一時ファイルから置換してUTF-8本文を原子的に保存する。": 1
@@ -9765,25 +9761,27 @@
     "委譲復元中の新入力や中断を、復旧前の実行状態で上書きしない。 時機の網羅はIPCを代用して行う。公開起動からの実プロセス境界はcodex_launcher_test.pyが担う。": 1,
     "復旧RPC待機中のユーザー操作と、続行判定の照合を検証する。": 1
   },
-  "pytools/_internal/codex_plugin_manifests.py": {
+  "pytools/_internal/codex_hook_projection.py": {
     "Codex 0.147.0が発火するhookイベント。handlerを持たないイベントは生成しない。": 1,
-    "Codex plugin rootをcwdとして解決できるMCP設定へ投影する。": 1,
     "CodexのSessionEndは同期実行のため上限が短い。投影時に明示して超過を避ける。": 1,
     "Codexへ射影するhandlerと、ホスト差に合わせた上書き値。 `matcher`が`None`の場合は`agent-toolkit/hooks/hooks.json`のmatcherをそのまま引き継ぐ。 Claude向けの空matcher（全ツール対象）をそのまま配布すると、 入力契約を確認していないCodexのツールでもhandlerが起動するため、 ツール名を限定する場合は明示する。 Codexは上限を指定しない場合、およそ2,500トークンを超える`additionalContext`を退避する。 条文全文を渡す射影は`additional_context_limit=0`で無効化する。この指定は、 handlerの出力量が条文ファイルで固定され、`rules_context_test.py`の上限検査で 拘束される場合に限る。": 1,
     "InterruptはCodexだけが生成するイベントで、Claude向け原本へ登録しない。": 1,
+    "`hooks.json`のmatcher groupへ上書き値を適用した射影結果を返す。": 1,
+    "hookの起動自体の失敗（uvやPythonの起動失敗、スクリプト不在）は終了コード2で終わることがあり、": 1,
+    "local用はWindowsのCodexが使うシェルを確かめられないため、末尾の変換を付けない。": 1,
+    "ホストはPreToolUse・UserPromptSubmit・Stopの終了コード2を遮断として扱う。起動の失敗で全操作が": 1,
+    "止まらないよう、非0を非遮断のhookエラー（終了コード1）へ変換する。hook.pyは判定をJSONで返し、": 1,
+    "終了コード2を使わないため判定結果は変わらない。": 1
+  },
+  "pytools/_internal/codex_plugin_manifests.py": {
+    "Codex plugin rootをcwdとして解決できるMCP設定へ投影する。": 1,
     "`.mcp.json`全体のschemaを先に検証する。Codex向けへ射影しないClaude専用serverも": 1,
     "`agent-toolkit-codex/`で同期を要するパスを返す。": 1,
     "`agent-toolkit-codex/`について、相対パスと不一致の種類を返す。": 1,
     "`agent-toolkit-codex/`へ通常ファイルとして投影する内容とmodeを返す。": 1,
     "`agent-toolkit-codex/`を期待集合へ同期する。": 1,
-    "`hooks.json`のmatcher groupへ上書き値を適用した射影結果を返す。": 1,
-    "hookの起動自体の失敗（uvやPythonの起動失敗、スクリプト不在）は終了コード2で終わることがあり、": 1,
-    "local用はWindowsのCodexが使うシェルを確かめられないため、末尾の変換を付けない。": 1,
-    "ホストはPreToolUse・UserPromptSubmit・Stopの終了コード2を遮断として扱う。起動の失敗で全操作が": 1,
     "不正な定義を残したままにしないため、allowlist適用前に検査する。": 1,
-    "止まらないよう、非0を非遮断のhookエラー（終了コード1）へ変換する。hook.pyは判定をJSONで返し、": 1,
     "派生JSONを同期し、差分があった場合は`True`を返す。": 1,
-    "終了コード2を使わないため判定結果は変わらない。": 1,
     "通常の派生JSONで同期を要するパスを返す。": 1
   },
   "pytools/_internal/codex_plugin_manifests_projection_test.py": {

@@ -14,6 +14,7 @@ from agent_toolkit._atk import config_settings as _config_settings
 from agent_toolkit._atk import help_text as _atk_help
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.config_resolution import (
+    codex_reserve_margin,
     connection_order,
     connections_configured,
     current_account,
@@ -56,7 +57,7 @@ from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._common import private_notes as _private_notes
 from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
-lazy from agent_toolkit._atk import codex_provider_check, git_sync
+lazy from agent_toolkit._atk import codex_provider_check, config_local_migration, git_sync
 lazy from agent_toolkit._atk.wi import background_sync
 lazy from agent_toolkit._git import command as git_command
 lazy from agent_toolkit._git import remote as git_remote
@@ -69,6 +70,7 @@ __all__ = [
     "_config_env_name",
     "_config_file_path",
     "atomic_write",
+    "codex_reserve_margin",
     "config_environment_variable_names",
     "connection_order",
     "connections_configured",
@@ -339,6 +341,15 @@ def _report_candidate_warnings(warnings: list[tuple[str, str]]) -> None:
         _outcome.report_warning(message, next_action=action)
 
 
+def _repository_scopes() -> dict[str, str]:
+    """共有していない登録だけを、保存先の説明とともに返す。  pyfltr: allow-comment"""
+    try:
+        scopes = _config_settings.repository_scopes()
+    except ValueError:
+        return {}
+    return {repo: _config_settings.REPOSITORY_SCOPE_LABELS[scope] for repo, scope in scopes.items() if scope != "shared"}
+
+
 def _shared_settings_identity(path: pathlib.Path) -> str | None:
     directory = path.parent
     branch = git_command.optional_stdout(["symbolic-ref", "-q", "HEAD"], directory)
@@ -391,7 +402,9 @@ def resolved_engine_orders(
 def _saved_public_value(key: str, local: dict[str, str], shared: dict[str, str], shared_sync: bool) -> str:
     default = _config_settings.MUTABLE_KEY_DEFAULTS[key]
     stored = (
-        shared.get(key, default) if shared_sync and key in _config_settings.SHARED_SETTING_KEYS else local.get(key, default)
+        shared.get(key, local.get(key, default))
+        if shared_sync and key in _config_settings.SHARED_SETTING_KEYS
+        else local.get(key, default)
     )
     return env_values.public(key, stored)
 
@@ -400,7 +413,7 @@ def _setting_sources() -> tuple[dict[str, str], pathlib.Path | None, dict[str, s
     local = _config_settings.local_setting_strings(_config_settings.load_config_strict())
     shared_path = _config_settings.shared_settings_path(fetch_if_stale=True)
     shared = _config_settings.load_shared_settings(shared_path) if shared_path is not None else {}
-    shared_sync = shared_path is not None and git_sync.has_remote(shared_path.parent)
+    shared_sync = shared_path is not None and _config_settings.shared_storage_path() is not None
     return local, shared_path, shared, shared_sync
 
 
@@ -460,6 +473,8 @@ def settings_snapshot(home: pathlib.Path) -> dict[str, Any]:
         "engine_orders": resolved_engine_orders(local=local, shared=shared),
         "temporary": {"values": temporary, "until": state.get("until")},
         "repositories": json.loads(repositories) if isinstance(repositories, str) else {},
+        "repository_scopes": _repository_scopes(),
+        "migration_notices": config_local_migration.notices(),
         "payg_budget": {
             engine: payg_budget_status(engine, include_usage_when_disabled=True, include_peers=False).to_json()
             for engine in ("claude", "codex")
@@ -848,6 +863,22 @@ def resolve_catalog(
         active_catalog = catalog if catalog is not None else codex_models.list_models()
         return codex_models.resolve_candidates(candidates, active_catalog)
     return candidates
+
+
+def resolve_available_catalog(
+    candidates: list[tuple[str, str, str]],
+) -> tuple[list[tuple[str, str, str]], dict[tuple[str, str, str], str]]:
+    """候補中のCodex系列名を解決し、解決できない候補だけを外して残りと外した理由を返す。  pyfltr: allow-comment"""
+    if not codex_models.needs_catalog(candidates):
+        return candidates, {}
+    catalog: list[dict[str, Any]] = []
+    catalog_error = None
+    try:
+        catalog = codex_models.list_models()
+    except ValueError as error:
+        catalog_error = str(error)
+    resolved, excluded = codex_models.resolve_available(candidates, catalog, catalog_error=catalog_error)
+    return [candidate for _original, candidate in resolved], excluded
 
 
 def resolve_model_candidates(model_type: str, *, catalog: list[dict[str, Any]] | None = None) -> list[tuple[str, str, str]]:

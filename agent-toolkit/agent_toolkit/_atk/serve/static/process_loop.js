@@ -54,23 +54,26 @@ function displayStatus(data) {
   statusAtText.textContent = `集計 ${formatDisplayTime(data.at * 1000)}`;
   const recent = data.windows[0];
   const reason = data.reason;
-  const actions = Object.entries(data.actions).flatMap(([name, active]) =>
-    active == null ? [`${name}：${UNKNOWN}`] : active ? [name] : []);
-  if (!data.judgment_known) actions.push(`オーケストレーターの判断：${UNKNOWN}`);
+  // 開いてすぐ、レーンが動いているかと自分の対応が要るかを読めるよう、この2つを要点の先頭に置く。  // pyfltr: allow-comment
+  // 狭い画面でも対応の要る要因を先に読めるよう、該当する要因と判断を未確認の要因より前に置く。  // pyfltr: allow-comment
+  const entries = Object.entries(data.actions);
+  const actions = entries.filter(([, active]) => active).map(([name]) => name);
   if (data.judgment) actions.push(`${data.judgment.text}（${formatDisplayTime(data.judgment.at * 1000)}）`);
+  actions.push(...entries.filter(([, active]) => active == null).map(([name]) => `${name}：${UNKNOWN}`));
+  if (!data.judgment_known) actions.push(`オーケストレーターの判断：${UNKNOWN}`);
   const summary = statusPairs([
-    ["処理可能なWI", amount(data.ready)],
-    ["回答待ちのUWI", amount(data.unanswered)],
     ["稼働中のレーン", data.lanes == null ? UNKNOWN : `${data.lanes}本` + laneDetail(data)],
-    ["直近30分の採用", amount(recent.adopted)],
     ["要打ち手", actions.join("、") || "なし"],
+    ["処理可能なWI", `${amount(data.ready)}（うち通常のAWI ${amount(data.ready_regular)}）`],
+    ["回答待ちのUWI", amount(data.unanswered)],
+    ["直近30分の採用", amount(recent.adopted_regular)],
   ]);
-  summary.at(-1).classList.toggle("process-loop-status-attention", actions.length > 0);
+  summary[1].classList.toggle("process-loop-status-attention", actions.length > 0);
   statusSummary.replaceChildren(...summary);
   const rows = [];
   for (const [index, label] of ["直近30分", "直近3時間"].entries()) {
     const values = data.windows[index];
-    rows.push([label, `採用 ${amount(values.adopted)}、統合済み（観測待ち） ${amount(values.observation)}、` +
+    rows.push([label, `採用 ${amount(values.adopted_regular)}（マージ用AWIを含めると ${amount(values.adopted)}）、統合済み（観測待ち） ${amount(values.observation)}、` +
       `新規 ${amount(values.added)}、交代 ${amount(values.rotations)}`]);
   }
   rows.push(

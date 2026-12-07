@@ -49,8 +49,8 @@ MCP起動時の掃引は状態ファイルの書き手の有効化で行い、�
 使い終えたロックも同じ掃引で消す。
 登録簿の無い7日超の`sessions/.locks/<session_id>.lock`と、同じIDの結果と登録簿の無い7日超の`results/.<id>.claim.lock`・`results/<id>.publish.lock`が対象で、待たずに取得できた時だけ消す。
 結果のロックは、会話のディレクトリが動いていて丸ごと消えない時もファイルごとに消す。
-回収を終えたレーンの記録`<状態ディレクトリ>/lanes/<session_id>/`も同じ掃引で消す（`_atk/lane_records_expiry.py`）。
-レーンの登録（`cleanup-result.json`以外のJSON）を持たず、中の全ファイルが7日を超え、`operation.lock`を待たずに取得できたものを丸ごと消す。
+レーンの記録の置き場所`<状態ディレクトリ>/lanes/`も同じ掃引で片付ける（`_atk/lane_records.py`の`sweep`。`atk lane delete`も回収の後に呼ぶ）。
+登録の無いロック（待たずに取得できたものだけ）、以前の回収結果の索引`cleanup-result.json`、登録の無い`<lane>-integration/`と報告、空になった置き場所を、期限を待たずに消す。
 登録簿の有無で書き手の生存を判定できないため、`wait-locks/`と`hosts/`の記録はこの掃引の対象にしない。
 `registry_index.pending_session_ids`が解決する未完了・所有者停止による中断・再開予約と、未回収結果は保持する。
 これらの会話と親の登録簿・会話別managed-tempも保護し、依頼と復旧記録を期限だけで失わせない。

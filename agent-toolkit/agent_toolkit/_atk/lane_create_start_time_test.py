@@ -5,13 +5,14 @@ import pytest
 
 from agent_toolkit._atk import lane, lane_create
 from agent_toolkit._testing import git_repository
-from agent_toolkit._testing.lane_support import _invoke, _selection
+from agent_toolkit._testing.lane_support import _invoke, _selection, allow_lanes
 
 
 def test_lane_create_records_time_and_fills_legacy_record_without_resetting_ready_lane(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setenv(lane.SESSION_ENV, "lane-start-time")
+    allow_lanes(monkeypatch, 2)
     repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="初期状態")
     selected = tmp_path / "selection.yaml"
     _selection(selected, integrated=False)

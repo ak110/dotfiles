@@ -21,7 +21,7 @@ from agent_toolkit._agents_server import (
     runtime_version,
     shared_roots,
 )
-from agent_toolkit._atk import status_resources
+from agent_toolkit._atk import lane_records, status_resources
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.serve import config as serve_config
 from agent_toolkit._atk.serve import versions
@@ -330,6 +330,35 @@ def _coordinator() -> tuple[str | None, Mapping[str, str]]:
     return session, {"CLAUDE_CODE_SESSION_ID": session}
 
 
+def _registered_overrun_lanes(report: Report) -> None:
+    """照会した会話が所有しないレーン（process-loopのスーパーバイザーが所有するレーンなど）を、見込み超過の行へ補う。
+
+    稼働中のレーン担当と対応付けられなかった見込み超過のWIだけを、レーンの所有登録の選定から未統合のレーンへ対応付ける。
+    判定は変えず、どのレーンで止まっているかを示すためだけに使う。  pyfltr: allow-comment
+    """
+    rows = [row for row in report.attention if row["kind"] == "time_overrun" and not row["lanes"]]
+    if not rows:
+        return
+    try:
+        records = lane_records.list_resources()["records"]
+    except OSError:
+        return
+    owners: dict[str, list[dict[str, str]]] = {}
+    for entry in records:
+        record = entry["record"]
+        selection = record.get("selection")
+        if lane_records.recovered(record) or not isinstance(selection, dict) or selection.get("integrated"):
+            continue
+        done = set(selection.get("processed_wis") or ())
+        for wi in selection.get("lane_wis") or ():
+            if isinstance(wi, str) and wi not in done:
+                owners.setdefault(wi, []).append(
+                    {"lane": lane_records.display_lane(record), "session_id": str(record.get("session_id"))}
+                )
+    for row in rows:
+        row["lanes"] = owners.get(row["wi"], [])
+
+
 def collect(
     private_notes: pathlib.Path,
     target: str | None,
@@ -384,6 +413,7 @@ def collect(
             continue
         observed = progress_findings.inspect_scope(scope, assigned, now, processing_times)
         _repository(report, scope, observed, assigned, now)
+    _registered_overrun_lanes(report)
     active_commands = progress_evidence_lifecycle.worktree_activity(assigned)
     _sessions(
         report,

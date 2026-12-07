@@ -25,6 +25,8 @@
 # # サプライチェーン攻撃対策: 公開直後の新バージョンは1日待ってから取り込む
 # exclude-newer = "1 day"
 # exclude-newer-package = { pyfltr = false, pytilpack = false }
+# # pyfltrをGitHubのタグから取得する理由と戻す契機は、リポジトリ直下のpyproject.tomlの注記を参照する。
+# sources = { pyfltr = { git = "https://github.com/ak110/pyfltr", tag = "v3.36.1" } }
 # ///
 """標準ライブラリだけで起動し、配布root外の依存環境から指定スクリプトを実行する。
 

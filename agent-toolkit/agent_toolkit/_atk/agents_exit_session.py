@@ -388,17 +388,23 @@ def request_termination(
 
 
 def _cleanup_for_exit(identifier: str | None, repo: pathlib.Path | None) -> dict:
+    """主の会話の終了時に、使い終えた割当のレーン資源と登録外資源を回収する。
+
+    委譲先の終了では回収しない。  pyfltr: allow-comment
+    """
+    if is_delegated(os.environ):
+        return {"removed": [], "retained": [], "recovered": [], "missing": []}
     orphan_target = None
     orphan_error = None
-    if identifier is not None and not is_delegated(os.environ):
+    try:
+        orphan_target = lane_cleanup.exit_orphan_target(repo)
+    except lane_records.record_errors() as error:
+        orphan_error = str(error)
+    cleanup = lane_cleanup.cleanup(lane_records.caller_sessions(identifier), wait_release=False)
+    if orphan_target is not None:
         try:
-            orphan_target = lane_cleanup.exit_orphan_target(identifier, repo)
-        except lane_records.record_errors() as error:
-            orphan_error = str(error)
-    cleanup = _lane.cleanup_session(identifier, wait_release=False)
-    if identifier is not None and orphan_target is not None:
-        try:
-            lane_cleanup.cleanup_exit_orphans(identifier, orphan_target, pathlib.Path.cwd(), cleanup)
+            cleanup["orphans"] = lane_cleanup.cleanup_orphans(*orphan_target, pathlib.Path.cwd())
+            lane_records.save(pathlib.Path(cleanup["result_path"]), cleanup)
         except lane_records.record_errors() as error:
             orphan_error = str(error)
     if orphan_error is not None:
@@ -410,9 +416,7 @@ def _cleanup_for_exit(identifier: str | None, repo: pathlib.Path | None) -> dict
     if cleanup["retained"]:
         _outcome.report_warning(
             "終了時に回収できない登録済みレーン資源を保持した",
-            next_action=(
-                f"{cleanup.get('result_path')}の理由を解消し、`atk lane delete --session-id {identifier}`を実行してください"
-            ),
+            next_action=f"{cleanup.get('result_path')}の理由を解消し、`atk lane delete`を実行してください",
         )
     if cleanup.get("orphans", {}).get("retained"):
         _outcome.report_warning(

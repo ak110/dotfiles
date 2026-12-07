@@ -23,6 +23,7 @@ from agent_toolkit._testing.serve_browser_sessions_support import (  # noqa: F40
     _append_jsonl,
     _remote_sessions_harness_fixture,
     _session_list_requests,
+    _show_all_events,
     _wait_record_notification,
 )
 
@@ -219,6 +220,7 @@ async def test_session_detail_follows_appended_events_and_keeps_view_state(
     if opened_from == "subagent":
         await page.locator("#detail .subagents > summary").click()
         await page.locator(".subagent-item", has_text="長い調査").click()
+    await _show_all_events(page)
     events = page.locator("#detail details.event")
     await playwright.async_api.expect(events).to_have_count(100)
     await playwright.async_api.expect(page.get_by_role("button", name="さらに100件表示")).to_have_count(0)

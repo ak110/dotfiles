@@ -14,11 +14,12 @@
 
 SessionStartが作成するセッションのmanaged-tempも、同じ理由でSessionEndでは削除しない。
 `agents_server`経由のsessionはturnごとにSessionEndが発火し、後続のturnと委譲先が同じ領域の成果物を読む。
-記録と領域自体は7日の掃引へ委ね、消費終了を確認できた再生成環境だけを先に回収する。
+記録と領域自体は日次の掃引へ委ね（終了を確かめた会話の領域は最終更新から1日、それ以外は7日）、消費終了を確認できた再生成環境だけを先に回収する。
 未回収の結果・後続担当・生存する所有者がある領域は保持し、中断時も次の日次掃引で再判定する。
 
 本処理は`agent-toolkit/hooks/hooks.json`で非同期（`"async": true`）に登録する。
 監査記録は`docs/development/audit-records-hooks-lifecycle.md`の「agent-toolkit/hooks/hooks.json：SessionEndの非同期化：2026年9月24日」にある。
+pyfltr: allow-comment
 """
 
 from __future__ import annotations

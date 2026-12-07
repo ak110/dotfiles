@@ -311,13 +311,18 @@
 }
 #process-loop-status {
   position: relative;
-  z-index: 1;
+  z-index: var(--layer-raised);
   flex-shrink: 0;
   display: grid;
-  gap: var(--space-1);
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
   padding-block-end: var(--space-2);
   border-block-end: 1px solid var(--color-border);
 }
+/* pyfltr: allow-comment 「内訳」の開閉は見出しの行の右端に置き、要点の行のために縦幅を空ける。 */
+#process-loop-status-details { grid-row: 1; grid-column: 2; }
+#process-loop-status-summary { grid-row: 2; grid-column: 1 / -1; }
 #process-loop-status .process-loop-status-head {
   display: flex;
   flex-wrap: wrap;
@@ -377,7 +382,7 @@
 #process-loop-transcript .event-audit > summary { background: var(--color-primary-quiet); }
 #process-loop-transcript .event-audit-findings { border-inline-start-color: var(--color-warning); }
 #process-loop-transcript .event-audit-findings > summary { background: var(--color-warning-quiet); }
-@media (max-width: 30rem) {
+@media (width <= 30rem) {
   #process-loop-transcript .event-audit > summary .event-kind { display: none; }
 }
 #process-loop-stopped { margin-block: 0 var(--space-4); }
@@ -546,7 +551,7 @@ body[data-screen="agents"] {
   gap: var(--space-1);
   margin-block: var(--space-2);
 }
-@media (min-width: 48rem) {
+@media (width > 48rem) {
   #settings-content .settings-field:not([hidden]) {
     grid-template-columns: max-content minmax(0, 1fr);
     align-items: baseline;
@@ -585,7 +590,7 @@ body[data-screen="agents"] {
 #screen-sessions .reading-toolbar {
   position: sticky;
   inset-block-start: 0;
-  z-index: 2;
+  z-index: var(--layer-toolbar);
   background: var(--color-surface);
 }
 .reading-tools, .reading-options {
@@ -635,7 +640,7 @@ body[data-screen="agents"] {
 .session-detail-meta { overflow-wrap: anywhere; }
 #session-origin { display: none; }
 /* pyfltr: allow-comment 詳細だけを表示する幅では題名と一覧へ戻る操作を1行目に置き、補足を全幅の2行目に回す。 */
-@media (max-width: 48rem) {
+@media (width <= 48rem) {
   #session-origin:not(:empty) { display: inline; }
   #session-record-meta > #session-origin:not(:empty) ~ span:not(:empty)::before {
     content: "·";
@@ -752,4 +757,8 @@ body[data-screen="agents"] {
 #screen-sessions .session-tree-row[data-compact="true"]:has(> .session-cwd) > :is(.session-tree-toggle, .session-tree-leaf) {
   grid-column: 3;
   grid-row: 1;
+}
+#screen-sessions .session-omitted {
+  margin-block: var(--space-2);
+  text-align: center;
 }

@@ -161,7 +161,7 @@ HELP: dict[str, dict[str, str]] = {
     },
     "atk config set": {
         "summary": "変更可能な設定値を更新する",
-        "description": "変更可能な設定値を更新する。\n\n目的: 変更できる設定値を更新して設定ファイルへ保存する。\n利用場面: 8工程のモデル候補・推論の深さ、agents_serverのCodexの速度、Claude・Codexの接続認証・従量課金週次予算・Code Mode・Claude週次ペース保護、`atk serve`の待受と接続先を切り替えるとき。\n対象と出力: 工程別モデル・Code Mode・Codexの速度などの共有キーはprivate-notesの`atk-config.json`へ保存する。private-notesが無い場合とホスト固有キー（接続先・資格情報・従量課金の週次予算、`serve_port`など）は`config.json`へ保存する。アカウントごとの設定（`claude_worker_quota_guard`・`claude_worker_quota_margin_percent`・`claude_usage_limit_wait`・`codex_usage_limit_wait`・`codex_fast_mode`）は`--account`を付けた時だけ保存し、付けない指定は拒否する。指定値が実効値にならない場合は優先元を示して終了2で返す。ホストだけ一時的に変えるには`atk config temporary`を使う。\n前提: KEYは変更できるキー。接続順は役割別の固定規約とする。全工程（委譲先と`orchestrate_model`）は1巡目に全候補のサブスクリプション（Claude委譲先は`credits,subscription`、agyは自身の認証）を試し、どの候補も起動できない時だけ2巡目で予算内の`payg`を使う。Codexはクレジットの接続を使わない。従量課金の許可と週次上限はClaude用の`claude_payg_weekly_budget_usd`とCodex用の`codex_payg_weekly_budget_usd`（どちらも初期値`0`、数値USD、または`unlimited`。それぞれの製品の今週の使用額だけと比べる）で制御する。`claude_worker_quota_guard`（初期値`true`、アカウントごとの設定）はClaudeの週次枠の見込み使用率が閾値（100から`claude_worker_quota_margin_percent`を引いた値）を超えた時にClaudeのサブスクリプション接続による新規起動を止めるかを制御する（工程別設定の他の候補と予算内の従量課金による起動は止めない）。`claude_worker_quota_margin_percent`（初期値`10`、アカウントごとの設定、0以上100未満の数値）はその余裕幅（%）で、初期値では90%を超えた時に止める。5時間枠の見込みでは止めない。`claude_code_mode`（初期値`true`）は対話Claude CodeのCode Modeを制御する。`codex_payg_provider`はCodexの`config.toml`に定義したprovider ID 1つ（`openai`も可）を受理し、初期値は空。切替の規則と条件ごとの設定例はガイドに示す（URLは末尾を参照）。`claude_usage_limit_wait`と`codex_usage_limit_wait`は各engineの利用上限で解除を待つ方針であり、never（待たない）、five-hour（5時間上限だけ待つ）、always（全ての利用上限で待つ）を受理する。両方の初期値はfive-hour。`codex_fast_mode`は`auto`・`true`・`false`を受理する。各工程の`*_model`は`<claude|codex|agy>:<model>[/<effort>]`または`opencode:<provider>/<model>[@<effort>]`をASCIIカンマで区切る。effort省略時はmedium。`orchestrate_model`はopencodeを受理しない。Codexの`astra`・`sol`・`terra`・`luna`は起動時に同系列の最新バージョンへ解決し、バージョン付き完全IDは固定する。`serve_host`は待受ホスト、`serve_port`は1〜65535の待受ポート（初期値はLinux等28766、Windows28876）、`remote_hosts`はSSH接続先名のJSON文字列配列を受理し、`atk serve`の次回起動から反映する。\n復元・後始末: 元の値へ戻す場合は同じコマンドで以前の値を設定する。Codexのprovider IDは空文字列を設定して解除する。",
+        "description": "変更可能な設定値を更新する。\n\n目的: 変更できる設定値を更新して設定ファイルへ保存する。\n利用場面: 8工程のモデル候補・推論の深さ、agents_serverのCodexの速度、Claude・Codexの接続認証・従量課金週次予算・Code Mode・Claude週次ペース保護・Codex週次の取り置き、`atk serve`の待受と接続先を切り替えるとき。\n対象と出力: 工程別モデル・Code Mode・Codexの速度などの共有キーはprivate-notesの`atk-config.json`へ保存する。private-notesが無い場合とホスト固有キー（接続先・資格情報・従量課金の週次予算、`serve_port`など）は`config.json`へ保存する。アカウントごとの設定（`claude_worker_quota_guard`・`claude_worker_quota_margin_percent`・`claude_usage_limit_wait`・`codex_worker_quota_guard`・`codex_worker_quota_margin_percent`・`codex_usage_limit_wait`・`codex_fast_mode`）は`--account`を付けた時だけ保存し、付けない指定は拒否する。指定値が実効値にならない場合は優先元を示して終了2で返す。ホストだけ一時的に変えるには`atk config temporary`を使う。\n前提: KEYは変更できるキー。接続順は役割別の固定規約とする。全工程（委譲先と`orchestrate_model`）は1巡目に全候補のサブスクリプション（Claude委譲先は`credits,subscription`、agyは自身の認証）を試し、どの候補も起動できない時だけ2巡目で予算内の`payg`を使う。Codexはクレジットの接続を使わない。従量課金の許可と週次上限はClaude用の`claude_payg_weekly_budget_usd`とCodex用の`codex_payg_weekly_budget_usd`（どちらも初期値`0`、数値USD、または`unlimited`。それぞれの製品の今週の使用額だけと比べる）で制御する。`claude_worker_quota_guard`（初期値`true`、アカウントごとの設定）はClaudeの週次枠の見込み使用率が閾値（100から`claude_worker_quota_margin_percent`を引いた値）を超えた時にClaudeのサブスクリプション接続による新規起動を止めるかを制御する（工程別設定の他の候補と予算内の従量課金による起動は止めない）。`claude_worker_quota_margin_percent`（初期値`10`、アカウントごとの設定、0以上100未満の数値）はその余裕幅（%）で、初期値では90%を超えた時に止める。5時間枠の見込みでは止めない。`codex_worker_quota_guard`（初期値`true`、アカウントごとの設定）はCodexの週次枠の使用率が取り置きの閾値に達した時に、Codexのサブスクリプション接続による新規起動と新しいturnを止めるかを制御する（他の候補と予算内の従量課金は止めない）。`codex_worker_quota_margin_percent`（初期値は空文字列、アカウントごとの設定）はその閾値を100から差し引く幅（%）で、空文字列ならプランごとの値（promaxなら95%、proなら87.5%、proliteなら75%、それ以外は下限の50%）を使う。`claude_code_mode`（初期値`true`）は対話Claude CodeのCode Modeを制御する。`codex_payg_provider`はCodexの`config.toml`に定義したprovider ID 1つ（`openai`も可）を受理し、初期値は空。切替の規則と条件ごとの設定例はガイドに示す（URLは末尾を参照）。`claude_usage_limit_wait`と`codex_usage_limit_wait`は各engineの利用上限で解除を待つ方針であり、never（待たない）、five-hour（5時間上限だけ待つ）、always（全ての利用上限で待つ）を受理する。両方の初期値はfive-hour。`codex_fast_mode`は`auto`・`true`・`false`を受理する。各工程の`*_model`は`<claude|codex|agy>:<model>[/<effort>]`または`opencode:<provider>/<model>[@<effort>]`をASCIIカンマで区切る。effort省略時はmedium。`orchestrate_model`はopencodeを受理しない。Codexの`astra`・`sol`・`terra`・`luna`は起動時に同系列の最新バージョンへ解決し、バージョン付き完全IDは固定する。`serve_host`は待受ホスト、`serve_port`は1〜65535の待受ポート（初期値はLinux等28766、Windows28876）、`remote_hosts`はSSH接続先名のJSON文字列配列を受理し、`atk serve`の次回起動から反映する。\n復元・後始末: 元の値へ戻す場合は同じコマンドで以前の値を設定する。Codexのprovider IDは空文字列を設定して解除する。",
         "epilog": "実行例:\n\n  atk config set execute_model codex:sol/high,claude:opus[1m]/medium\n  atk config set codex_payg_weekly_budget_usd 30\n  atk config set claude_code_mode false\n\n"
         + CONNECTION_GUIDE_NOTICE,
     },
@@ -177,17 +177,17 @@ HELP: dict[str, dict[str, str]] = {
     },
     "atk config repos": {
         "summary": "repositoryの編集可否とprocess-loop対象・検証OS・系統を管理する",
-        "description": "repositoryの扱いを管理する。\n\n目的: repositoriesのJSON mapを操作する。\n利用場面: 編集可否、process-loop対象、検証OS、継続して作業が入るブランチ（系統）を登録するとき。\n対象と出力: ユーザー単位のconfig.jsonを読み書きする。\n前提: 識別子はoriginの正規化URL、originなしは元repositoryの絶対パス。worktreeも同じ扱いとなる。未登録は編集不可。\n復元・後始末: setで以前の属性へ戻し、removeで登録を削除できる。",
+        "description": "repositoryの扱いを管理する。\n\n目的: repositoriesのJSON mapを操作する。\n利用場面: 編集可否、process-loop対象、検証OS、継続して作業が入るブランチ（系統）を登録するとき。\n対象と出力: private-notesがある場合、pathとprocess_loop以外の属性は全端末で共通の共有設定（private-notesのatk-config.json）へ、pathとprocess_loopはこの端末のconfig.jsonへ保存する。この端末のconfig.jsonに残る共通の属性は、次のatkの実行で共有設定へ自動で移す。共有設定に同じ登録があって値が違う時は、他の端末が使っている共有の値を残し、この端末の値は使わない。使わなかった値の記録は14日間、repos listと設定画面の該当する登録に表示する。\n前提: 識別子はoriginの正規化URL、originなしは元repositoryの絶対パス。worktreeも同じ扱いとなる。未登録は編集不可。\n復元・後始末: setで以前の属性へ戻し、removeで登録を削除できる。",
         "epilog": "実行例:\n\n  atk config repos list\n  atk config repos add example.org/team/repo --edit awi",
     },
     "atk config repos add": {
         "summary": "未登録repositoryを追加する",
-        "description": "未登録repositoryを追加する。\n\n目的: REPOを--edit allow|awi|denyで登録する。\n利用場面: 編集可否を初めて設定するとき。\n対象と出力: ユーザー単位のconfig.jsonを更新する。\n前提: cloneのないURLも登録できる。ローカルパスならoriginを解決する。pathは任意だがprocess-loop対象では同じrepositoryの実在するworktreeが必要。platformsはlinux,windowsのカンマ区切りで、省略時は両方を対象とする。--branchesはoriginに実在するブランチ名のカンマ区切りで、--default-branch（系統を省略したWIの宛先）が必要。--merge-fromは<取り込む側>=<取り込み元>で、取り込む側のリリース前に取り込み元のマージを求める。系統の登録にはpathが必要。系統ごとにWIの宛先とprocess-loopの処理対象が分かれる。\n復元・後始末: repos removeで登録を削除できる。",
+        "description": "未登録repositoryを追加する。\n\n目的: REPOを--edit allow|awi|denyで登録する。\n利用場面: 編集可否を初めて設定するとき。\n対象と出力: private-notesがある場合、pathとprocess_loop以外の属性は共有設定（private-notesのatk-config.json）へ、pathとprocess_loopはこの端末のconfig.jsonへ保存する。private-notesの無い端末とoriginの無いrepositoryでは、全ての属性をこの端末のconfig.jsonへ保存する。\n前提: cloneのないURLも登録できる。ローカルパスならoriginを解決する。pathは任意だがprocess-loop対象では同じrepositoryの実在するworktreeが必要。platformsはlinux,windowsのカンマ区切りで、省略時は両方を対象とする。--branchesはoriginに実在するブランチ名のカンマ区切りで、--default-branch（系統を省略したWIの宛先）が必要。--merge-fromは<取り込む側>=<取り込み元>で、取り込む側のリリース前に取り込み元のマージを求める。系統の登録にはpathが必要。系統ごとにWIの宛先とprocess-loopの処理対象が分かれる。\n復元・後始末: repos removeで登録を削除できる。",
         "epilog": "実行例:\n\n  atk config repos add <リポジトリのパス> --edit allow --process-loop --platforms windows\n  atk config repos add <リポジトリのパス> --edit allow --process-loop --branches release-1.x,main --default-branch main --merge-from main=release-1.x",
     },
     "atk config repos set": {
         "summary": "登録済みrepositoryの指定属性を変更する",
-        "description": '登録済みrepositoryの属性を変更する。\n\n目的: 指定した属性だけを更新して他の属性を保持する。\n利用場面: 編集可否・ローカルパス・検証OS・系統を変えるとき。\n対象と出力: private-notesに同期先がある場合、パス以外の属性は共有設定へ、パスはこの端末のconfig.jsonへ保存する。別の端末で登録済みのrepositoryは--pathだけでこの端末のcloneを関連付ける。パスはcwd起点の絶対パスへ正規化し、originが登録と違うcloneは拒否する。\n前提: 登録済みの識別子を指定する。--no-process-loopで対象から外す。--branches ""で系統の登録（default_branchの系統と取り込み元を含む）を外す。登録から外した系統を宛先に持つWIはblocked_reason=branch-unregisteredで着手不能になる。\n復元・後始末: 同じ操作で以前の値を設定できる。',
+        "description": '登録済みrepositoryの属性を変更する。\n\n目的: 指定した属性だけを更新して他の属性を保持する。\n利用場面: 編集可否・ローカルパス・検証OS・系統を変えるとき。\n対象と出力: private-notesがある場合、パスとprocess_loop以外の属性は共有設定へ、パスとprocess_loopはこの端末のconfig.jsonへ保存する。端末側だけに残る共通の属性は、変更の時に共有設定へ移す。別の端末で登録済みのrepositoryは--pathだけでこの端末のcloneを関連付ける。パスはcwd起点の絶対パスへ正規化し、originが登録と違うcloneは拒否する。\n前提: 登録済みの識別子を指定する。--no-process-loopで対象から外す。--branches ""で系統の登録（default_branchの系統と取り込み元を含む）を外す。登録から外した系統を宛先に持つWIはblocked_reason=branch-unregisteredで着手不能になる。\n復元・後始末: 同じ操作で以前の値を設定できる。',
         "epilog": "実行例:\n\n  atk config repos set example.org/team/repo --edit deny --no-process-loop\n"
         "  atk config repos set example.org/team/repo --path <リポジトリのパス>",
     },
@@ -333,8 +333,8 @@ HELP: dict[str, dict[str, str]] = {
         "epilog": "実行例:\n\n  atk agents-exit-session\n  atk agents-exit-session --after-completion  # 対象の対話起動で送達済みの完了報告がある場合だけ /exit を要求する",
     },
     "atk lane": {
-        "summary": "レーン資源の作成と終了時回収を管理する",
-        "description": "レーン資源の作成と終了時回収を管理する。\n\n目的: 専用worktree・branchと所有sessionを同じ操作で登録し、session終了時に安全な資源を回収する。\n利用場面: process-wiのレーンを準備するとき、終了後の残存資源を再回収するとき。\n対象と出力: createは準備済み資源とrecord_path、表示番号display_lane（--lane lane-<先頭WIのID>では作成時の最小の空き番号）、deleteはremoved・retainedとresult_pathをJSONで返す。所有登録と回収結果への参照は状態ディレクトリのlanes/<session_id>/へ置く。回収結果は専用資源の外のmanaged-tempへ保存し、既存の7日保持へ委ねる。delete --listは全sessionの登録と前回結果を読み、削除しない。delete --lane <割当識別子>は指定した1本だけを同じ条件で回収し、他のレーンと登録外資源には触れない。\n前提: 所有sessionは環境から解決し、解決できない場合は--session-idを指定する。\n復元・後始末: 利用が終わったレーンをdeleteで回収する。通常終了時はagents-exit-session、巡回ではオーケストレーターがセッションを終える前に同じ回収条件を使う。保持した対象は結果の理由を解消してdeleteを再実行する。",
+        "summary": "レーン資源の作成と回収を管理する",
+        "description": "レーン資源の作成と回収を管理する。\n\n目的: 専用worktree・branchを、リポジトリ・統合先ごとの固定の枠（lane-01〜上限）と、その枠を使うWIの割当で登録し、使い終えた資源を持ち主の会話に依らず回収する。\n利用場面: process-wiとprocess-loopのレーンを準備・統合・回収するとき、残存資源を再回収するとき。\n対象と出力: createは準備済み資源とrecord_path、表示番号display_lane、deleteはremoved・retainedとresult_pathをJSONで返す。登録は状態ディレクトリのlanes/<リポジトリと統合先の識別子>/へ置き、回収結果は専用資源の外のmanaged-tempへ保存する。delete --listは全ての登録を読み、削除しない。delete --lane <割当識別子>は指定した割当だけを同じ条件で回収する。\n前提: 書き込む操作（create・integrate・recover・delete --discard）は、割当のWIを別の会話がリース中なら拒否する。操作する会話は環境から解決し、--session-idで指定もできる。\n復元・後始末: 利用が終わった割当をdeleteで回収する。通常終了時はagents-exit-sessionが同じ条件で回収する。保持した対象は結果の理由を解消してdeleteを再実行する。",
         "epilog": "実行例:\n\n  atk lane create --repo <リポジトリの絶対パス> --base-branch develop --lane lane-01 --selection-file <選定YAMLの絶対パス>\n  atk lane delete",
     },
     "atk trial-worktree": {
@@ -391,10 +391,11 @@ HELP["atk lane integrate"]["description"] += (
     "\n並行する統合: merge・検証・最終化は同じレーンの操作だけを排他し、統合先HEADの一致の確認とfast-forwardだけを"
     "同じ統合先への全レーンで直列にする。統合先が準備の時点から進んでいた場合は統合先を変えず、"
     "target_advancedを返して終了1とする。同じ入力に--restart-reviewを付けて現在HEADで再開する。"
+    "その実行がGit統合の後の最終化で止まったら、--restart-reviewを外して同じmanifest・--reviewed-headで再開する。"
     "\n競合の解消: mergeが競合で止まったら両側の要求を保って解消しmerge commitを作成する。"
     "新しい解消差分を影響するWIへ記録し、レビュー後に現在HEADと--restart-reviewで再開する。"
     "\n担当集合: 初回と再開の両方で、メインが保持する現在の合意済み書込担当一覧の実session ID全要素を"
-    "--writer-sessionへ1件ずつ反復指定する。資源の所有sessionは--recordの所有登録から決まり、--session-idは省略できる。"
+    "--writer-sessionへ1件ずつ反復指定する。--session-idは割当のWIのリースと照合する操作する会話を指す。"
     "担当の追加・交代後は合意済み一覧を更新し、再開にも更新後の全要素を渡す。"
     "\n処置済みWI: manifestの任意のprocessed_wisへ、今回の統合で処置したWI名をwisの中から重複なく渡す。"
     "未着手のWIと部分統合後も処理を続けるWIは入れず、処置が無ければ空配列とする。省略するとwisの全件を処置済みとする。"
@@ -405,6 +406,7 @@ HELP["atk lane integrate"]["description"] += (
     "\nリポジトリの検証: 統合先か候補のcommitのpyproject.tomlが[tool.agent-toolkit.lane-integration]のverification（argv配列）を持てば、"
     "Git統合を伴う統合でCLIが末尾に統合先の完全OIDを付けて候補のworktreeで毎回実行する。"
     "manifestの検証が成功してもこれが失敗すれば統合先を進めない。"
+    "依頼やmanifestの書き方に依らないため、レビューの検証記録の照合など統合の前に必ず通す検査をここへ置く。"
     "argvに--verification-manages-slotがあればコマンド自身が共有枠を取り、無ければCLIが取る。"
     "\n事前の検査: 統合準備の報告の前に、用意したmanifestと承認を求めるHEADで--check-onlyを付けて実行する。"
     "manifestの形とWI集合、採否のargv、承認HEADとレーンの現在HEADの一致、採用するWIのWI: trailerを統合時と同じ判定で確かめ、"
@@ -414,9 +416,11 @@ HELP["atk lane integrate"]["description"] += (
     "検査の後に入力や統合先が変わりうるため、本実行も同じ判定で拒否する。"
 )
 HELP["atk wi add"]["description"] += (
-    "\n冷却期限: 通常AWIは--cooldown-untilへタイムゾーン付きISO 8601日時を指定し、"
-    "初回保存から期限を持たせる。複数の--body-fileへ同じ期限を保存する。"
-    "空・不正日時・タイムゾーンなし、UWI・--batchとの併用は拒否する。"
+    "\n冷却期限: 通常AWIは--cooldown-untilへタイムゾーン付きISO 8601日時を、--cooldown-reasonへ解除の契機"
+    "（待ちが解ける出来事と日付の根拠）を指定し、初回保存から期限と契機を持たせる。複数の--body-fileへ同じ期限と契機を保存する。"
+    "空・不正日時・タイムゾーンなし、契機なし、UWI・--batchとの併用は拒否する。"
+    "冷却期限は時間の経過か外部の出来事で解ける待ちにだけ使い、競合・追随・修正のように作業で解ける条件は"
+    "担当を割り当てるか`atk wi set-dependencies`で依存を付ける。"
     "\nfrontmatter: UWIのtype・scope・question_type・choicesは引数と同値なら受理し、不一致は保存前に拒否する。"
     "cooldown_untilなどの予約キーは本文で指定できない。廃止済みのキー（confirmationなど）は通常投入時に保存しない。"
     "--batchによる移行・復元では原文を保持する。"
@@ -494,7 +498,8 @@ HELP["atk wi show"]["description"] += "重要フラグの限定は--all指定時
 HELP["atk config list"] = HELP["atk config show"]
 HELP["atk config set"]["description"] += (
     "\n`--account <claude|codex>:<識別子>|current`は、`claude_worker_quota_guard`・`claude_worker_quota_margin_percent`・"
-    "`claude_usage_limit_wait`（Claudeのアカウント）と`codex_usage_limit_wait`・`codex_fast_mode`（Codexのアカウント）を、"
+    "`claude_usage_limit_wait`（Claudeのアカウント）と`codex_worker_quota_guard`・`codex_worker_quota_margin_percent`・"
+    "`codex_usage_limit_wait`・`codex_fast_mode`（Codexのアカウント）を、"
     "共有設定の`account_settings`の表のアカウントの行へ書く。`current`はそのキーのengineで直近に観測したアカウントを指す。"
     "`--account`と`--clear`でその行のキーを消し、既定値へ戻す。行の無いアカウントと識別できないアカウントは既定値を使う。"
     "これらのキーは端末の値として保存せず、atk serveの利用枠画面の「アカウントの設定」でも変更できる。"

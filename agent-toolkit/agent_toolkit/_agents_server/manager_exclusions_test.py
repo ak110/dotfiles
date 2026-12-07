@@ -13,12 +13,13 @@ from typing import Any
 
 import pytest
 
+from agent_toolkit._agents_server import backends, codex_weekly_reserve, mcp_transport, session_errors
 from agent_toolkit._agents_server import manager as server_manager
-from agent_toolkit._agents_server import session_errors
+from agent_toolkit._agents_server import manager_start as server_manager_start
 from agent_toolkit._agents_server.codex_protocol import ResourceReleaseError
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._atk import config_resolution, config_settings, usage_refresh
-from agent_toolkit._common import unavailable_candidates
+from agent_toolkit._common import claude_quota_guard, unavailable_candidates
 from agent_toolkit._testing.agents_server_support import (
     DelayedUnavailableBackend,
     FakeBackend,
@@ -534,6 +535,37 @@ async def test_changed_model_failure_on_every_candidate_stops_after_each_candida
         assert len(codex.start_calls) + len(claude.start_calls) <= len(candidates)
 
 
+class _SubscriptionLimitedBackend(FakeBackend):
+    def __init__(self, sessions, engine, *, limited: bool = True) -> None:
+        super().__init__(sessions, engine)
+        self.limited = limited
+        self.payg_modes: list[str] = []
+
+    async def start(self, *args: Any, **kwargs: Any):
+        mode = config_resolution.PAYG_MODE.get()
+        self.payg_modes.append(mode)
+        session = await super().start(*args, **kwargs)
+        if self.limited and mode != "only":
+            _complete(session, message="", error={"apiErrorStatus": 429})
+        return session
+
+
+def _exhaust_codex_weekly_reserve() -> None:
+    now = time.time()
+    usage_refresh.record_codex(
+        {
+            "rateLimits": {
+                "limitId": "codex",
+                "planType": "promax",
+                "secondary": {"usedPercent": 100.0, "windowDurationMins": 10080, "resetsAt": int(now) + 86400},
+            }
+        },
+        account="reserve-test",
+        contract="promax",
+        observed_at=now,
+    )
+
+
 @pytest.mark.parametrize(
     ("reason", "policy", "budget", "started"),
     [
@@ -558,66 +590,63 @@ async def test_payg_pass_retries_a_candidate_excluded_by_record(monkeypatch, tmp
         }
     )
     monkeypatch.setenv(config_settings.config_env_name("claude_usage_limit_wait"), policy)
-    now = time.time()
-    usage_refresh.record_codex(
-        {
-            "rateLimits": {
-                "limitId": "codex",
-                "planType": "promax",
-                "secondary": {"usedPercent": 100.0, "windowDurationMins": 10080, "resetsAt": int(now) + 86400},
-            }
-        },
-        account="reserve-test",
-        contract="promax",
-        observed_at=now,
-    )
+    _exhaust_codex_weekly_reserve()
     unavailable_candidates.record_unavailable_candidate(
         "execute", "delegate", claude_candidate, reason, now=datetime.datetime.now(datetime.UTC)
     )
-    payg_modes: list[str] = []
-    async with _manager_with_fake("claude") as (manager, claude):
-        start = claude.start
-
-        async def observe_mode(*args, **kwargs):
-            payg_modes.append(config_resolution.PAYG_MODE.get())
-            return await start(*args, **kwargs)
-
-        monkeypatch.setattr(claude, "start", observe_mode)
+    async with server_manager.AgentsServerManager() as manager:
+        claude = _SubscriptionLimitedBackend(manager.sessions, "claude")
         codex = FakeBackend(manager.sessions, "codex")
+        _install_backend(manager, "claude", claude)
         _install_backend(manager, "codex", codex)
+        response = await manager.start("execute", "作業", str(tmp_path))
         if started:
-            response = await manager.start("execute", "作業", str(tmp_path))
-            assert (response["engine"], payg_modes) == ("claude", ["only"])
+            assert (response["engine"], response["status"], claude.payg_modes) == ("claude", "running", ["exclude", "only"])
         else:
-            with pytest.raises(session_errors.ActionableRuntimeError, match="no available model candidates"):
-                await manager.start("execute", "作業", str(tmp_path))
-            assert not payg_modes
+            assert (response["status"], claude.payg_modes) == ("failed", ["exclude"])
+            assert {item["engine"] for item in response["excluded_candidates"]} == {"claude", "codex"}
         assert not codex.start_calls
 
 
-@pytest.mark.parametrize("skipped_by", ["record", "codex_reserve"])
+@pytest.mark.parametrize("limited", [False, True])
 @pytest.mark.asyncio
-async def test_start_returns_collectable_failure_when_remaining_candidates_never_start(monkeypatch, tmp_path, skipped_by):
-    if skipped_by == "record":
-        failing, skipped = ("codex", "first", "high"), ("claude", "second", "medium")
-        unavailable_candidates.record_unavailable_candidate(
-            "execute", "delegate", skipped, "429:seven_day", now=datetime.datetime.now(datetime.UTC)
+async def test_recorded_candidate_is_retried_on_subscription_when_unrecorded_candidates_fail(monkeypatch, tmp_path, limited):
+    claude_candidate = ("claude", "opus[1m]", "medium")
+    monkeypatch.setattr(
+        _atk_config,
+        "parse_unresolved_model_candidates",
+        lambda *_args, **_kwargs: [claude_candidate, ("codex", "gpt-test", "medium")],
+    )
+    _atk_config.save_mutable_settings({"claude_payg_weekly_budget_usd": "0", "codex_payg_weekly_budget_usd": "0"})
+    _exhaust_codex_weekly_reserve()
+    unavailable_candidates.record_unavailable_candidate(
+        "execute", "delegate", claude_candidate, "429:five_hour", now=datetime.datetime.now(datetime.UTC)
+    )
+    async with server_manager.AgentsServerManager() as manager:
+        claude = _SubscriptionLimitedBackend(manager.sessions, "claude", limited=limited)
+        codex = FakeBackend(manager.sessions, "codex")
+        _install_backend(manager, "claude", claude)
+        _install_backend(manager, "codex", codex)
+        response = await manager.start("execute", "作業", str(tmp_path))
+        remaining = unavailable_candidates.load_unavailable_candidates(
+            "execute", "delegate", now=datetime.datetime.now(datetime.UTC)
         )
-    else:
-        failing, skipped = ("claude", "first", "high"), ("codex", "second", "medium")
-        now = time.time()
-        usage_refresh.record_codex(
-            {
-                "rateLimits": {
-                    "limitId": "codex",
-                    "planType": "promax",
-                    "secondary": {"usedPercent": 100.0, "windowDurationMins": 10080, "resetsAt": int(now) + 86400},
-                }
-            },
-            account="reserve-test",
-            contract="promax",
-            observed_at=now,
-        )
+        assert claude.payg_modes == ["exclude"]
+        assert not codex.start_calls
+        if limited:
+            assert response["status"] == "failed"
+            reasons = {item["engine"]: item["reason"] for item in response["excluded_candidates"]}
+            assert set(reasons) == {"claude", "codex"}
+            assert reasons["claude"].startswith("429")
+        else:
+            assert (response["engine"], response["status"]) == ("claude", "running")
+            assert claude_candidate not in remaining
+
+
+@pytest.mark.asyncio
+async def test_start_returns_collectable_failure_when_remaining_candidates_never_start(monkeypatch, tmp_path):
+    failing, skipped = ("claude", "first", "high"), ("codex", "second", "medium")
+    _exhaust_codex_weekly_reserve()
     monkeypatch.setattr(_atk_config, "parse_unresolved_model_candidates", lambda *_args, **_kwargs: [failing, skipped])
     error = {"message": "Failed to authenticate.", "apiErrorStatus": 401}
     async with server_manager.AgentsServerManager() as manager:
@@ -656,3 +685,46 @@ async def test_start_returns_successor_when_releasing_failed_candidate_fails(mon
         assert (response["engine"], response["model"]) == ("claude", "second")
         assert response["session_id"] in manager.sessions
         assert successor.start_calls == [("second", "medium", "delegate")]
+
+
+_CLAUDE_GUARD_REASON = claude_quota_guard.REASON_PREFIX + "（使用率=95%）"
+
+
+@pytest.mark.parametrize(
+    ("codex_reason", "claude_reason", "quota_only"),
+    [
+        (None, _CLAUDE_GUARD_REASON, True),
+        ("usageLimitExceeded", "429:five_hour", True),
+        (None, "claude CLIが見つからない", False),
+    ],
+    ids=["codex_reserve_and_claude_guard", "usage_limits", "with_start_failure"],
+)
+@pytest.mark.asyncio
+async def test_start_marks_exhaustion_by_quota_only(monkeypatch, tmp_path, codex_reason, claude_reason, quota_only):
+    monkeypatch.setattr(
+        _atk_config,
+        "parse_unresolved_model_candidates",
+        lambda *_args, **_kwargs: [("codex", "gpt-test", "medium"), ("claude", "opus", "medium")],
+    )
+    _atk_config.save_mutable_settings({"claude_payg_weekly_budget_usd": "0", "codex_payg_weekly_budget_usd": "0"})
+    if codex_reason is None:
+        _exhaust_codex_weekly_reserve()
+    else:
+
+        async def codex_limited(_model_type):
+            raise backends.StartCandidateUnavailable(codex_reason)
+
+        monkeypatch.setattr(codex_weekly_reserve, "check_start", codex_limited)
+
+    def claude_unavailable(_model_type):
+        raise backends.StartCandidateUnavailable(claude_reason, scope="launch_engine")
+
+    monkeypatch.setattr(server_manager_start, "_check_claude_quota", claude_unavailable)
+    async with server_manager.AgentsServerManager() as manager:
+        _install_backend(manager, "claude", FakeBackend(manager.sessions, "claude"))
+        _install_backend(manager, "codex", FakeBackend(manager.sessions, "codex"))
+        with pytest.raises(session_errors.ActionableRuntimeError, match="no available model candidates") as raised:
+            await manager.start("execute", "作業", str(tmp_path))
+    assert isinstance(raised.value, session_errors.CandidatesQuotaExhausted) is quota_only
+    expected = "quota_exhausted" if quota_only else "unexpected_error"
+    assert mcp_transport._exception_result("start", raised.value) == expected

@@ -155,7 +155,7 @@ def test_public_add_cooldown_first_save_and_readiness(
     second.write_text("2件目", encoding="utf-8")
     argv = ["wi", "add", "--target-repo", args.target_repo, "--body-file", args.body_file[0], "--body-file", str(second)]
     if deadline is not None:
-        argv.extend(("--cooldown-until", deadline))
+        argv.extend(("--cooldown-until", deadline, "--cooldown-reason", "上流の公開待ち"))
     with pytest.raises(SystemExit) as finished:
         atk.main(argv, home=tmp_path, now=_FIXED_DT)
     assert finished.value.code == 0
@@ -166,8 +166,10 @@ def test_public_add_cooldown_first_save_and_readiness(
         parsed = frontmatter.parse_frontmatter(path.read_text(encoding="utf-8"))
         assert parsed is not None
         assert parsed[0].get("cooldown_until") == expected
+        assert parsed[0].get("cooldown_reason") == ("上流の公開待ち" if deadline else None)
     output = capsys.readouterr().out
     assert f"cooldown_until: {expected or 'なし'}" in output
+    assert ("cooldown_reason: 上流の公開待ち" in output) == bool(deadline)
     boundary = datetime.datetime(2026, 1, 2, 3, 4, 5, tzinfo=datetime.UTC)
     names = tuple(path.name for path in paths)
     for delta in (-1, 0, 1):
@@ -205,6 +207,7 @@ def test_public_add_rejects_invalid_cooldown_without_saving(
     _patch_cmd_add_operations(monkeypatch)
     args = _cmd_add_args(tmp_path, "本文")
     argv = ["wi", "add", "--target-repo", args.target_repo, "--body-file", args.body_file[0], "--cooldown-until", deadline]
+    argv.extend(("--cooldown-reason", "上流の公開待ち"))
     if dry_run:
         argv.append("--dry-run")
     with pytest.raises(SystemExit) as failed:
@@ -264,11 +267,49 @@ def test_public_add_rejects_cooldown_for_unsupported_mode(
     _patch_cmd_add_operations(monkeypatch)
     args = _cmd_add_args(tmp_path, "本文")
     argv = ["wi", "add", "--body-file", args.body_file[0], "--cooldown-until", "2026-01-02T03:04:05Z"]
+    argv.extend(("--cooldown-reason", "上流の公開待ち"))
     argv.extend(["--batch"] if mode == "batch" else ["--type=uwi", "--question-type=yes-no", "--target-repo", args.target_repo])
     with pytest.raises(SystemExit) as failed:
         atk.main(argv, home=tmp_path, now=_FIXED_DT)
     assert failed.value.code != 0
     assert "cooldown" in capsys.readouterr().err
+    assert not list(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))
+
+
+@pytest.mark.parametrize("dry_run", [False, True])
+@pytest.mark.parametrize("reason_args", [[], ["--cooldown-reason", " "]])
+def test_public_add_rejects_cooldown_without_reason(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    dry_run: bool,
+    reason_args: list[str],
+) -> None:
+    """解除の契機の無い期限は保存せず、作業で解ける条件の代わりの操作を示す。  pyfltr: allow-comment"""
+    notes = _setup_notes(tmp_path)
+    _patch_cmd_add_operations(monkeypatch)
+    args = _cmd_add_args(tmp_path, "本文")
+    argv = ["wi", "add", "--target-repo", args.target_repo, "--body-file", args.body_file[0]]
+    argv += ["--cooldown-until", "2026-01-02T03:04:05Z", *reason_args, *(["--dry-run"] if dry_run else [])]
+    with pytest.raises(SystemExit) as failed:
+        atk.main(argv, home=tmp_path, now=_FIXED_DT)
+    assert failed.value.code != 0
+    err = capsys.readouterr().err
+    assert "--cooldown-reason" in err
+    assert not list(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))
+
+
+def test_public_add_rejects_reason_without_deadline(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    notes = _setup_notes(tmp_path)
+    _patch_cmd_add_operations(monkeypatch)
+    args = _cmd_add_args(tmp_path, "本文")
+    argv = ["wi", "add", "--target-repo", args.target_repo, "--body-file", args.body_file[0], "--cooldown-reason", "理由"]
+    with pytest.raises(SystemExit) as failed:
+        atk.main(argv, home=tmp_path, now=_FIXED_DT)
+    assert failed.value.code != 0
+    assert "--cooldown-reason" in capsys.readouterr().err
     assert not list(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))
 
 
@@ -289,6 +330,7 @@ def test_public_add_hold_saves_awi_outside_readiness(
     parsed = frontmatter.parse_frontmatter(path.read_text(encoding="utf-8"))
     assert parsed is not None
     assert parsed[0]["state"] == "hold"
+    assert parsed[0]["hold_record"]["at"] == _FIXED_DT.astimezone(datetime.UTC).replace(microsecond=0).isoformat()
     assert "成功: 1件をholdへ保存した" in capsys.readouterr().out
     assert path.name not in readiness.calculate_readiness(notes, args.target_repo).ready
 

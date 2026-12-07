@@ -223,6 +223,10 @@ Codexの起動はhost-codexの`start_submit`と`start_status`に従う。
 
 1. 既存のCLI・API・標準コマンドで済まない部分（本スキルの「要否判定」）にだけ工程を当てる。
 2. 役割の`task`では`model_type`を省き、自由本文では表から作業に合う工程名を渡す。
+   プロジェクトの規範が委譲先のモデルの格（上位・中位など）を求める時は、自由本文の`delegate`では起動区分で使える1つの工程（`execute`を含む）の設定済みの候補列から、その格の候補を全て設定の順のまま`model_type`へ渡す（1つだけ渡すと利用上限で別の候補へ移れない）。
+   役割の`task`では役割の工程の候補に限る。
+   その格の候補が無い時と、渡した候補が全て使えない時は、候補外の値を作らずに工程名で起動し、その格で起動できなかったことを報告に残す（`model_override`は使わない）。
+   直接指定できる候補列は、候補外の拒否の`next_action`が工程ごとに示す。
 3. 次の日本語文面は、書く担当のエンジンを問わず`write`で下書きを書き直す（本書「日本語の文面の書き直し」）。
    誤字や数語の訂正、表やコード例だけの変更は、書き直しの便益が起動と検収の費用に届かないため除く。
    - PR・MR・イシュー・Releaseを作成・編集する時の日本語本文（タイトルを除く）。
@@ -255,7 +259,8 @@ Codexの起動はhost-codexの`start_submit`と`start_status`に従う。
 ### 候補列と設定の確認・変更
 
 - 値の確認と変更は`atk config`の各サブコマンド（`--help`）で行う。
-- モデル・従量課金予算・Code Mode・`claude_worker_quota_*`・`account_settings`を書き換える操作（`atk config set`、`engine-order <名前>`、一時指定の保存・解除、`atk config update`）は、ユーザーが変更を指示した時だけ行う。
+- 次の設定の書き換えはユーザーの指示がある時だけ行う: モデル、従量課金予算、Code Mode、`claude_worker_quota_*`、`codex_worker_quota_*`、`account_settings`。
+  書き換えに当たる操作は`atk config set`、`engine-order <名前>`、一時指定の保存・解除、`atk config update`である。
   Claude Codeでは直前に確認し、確認を出せないホストではユーザーに端末か設定画面での操作を依頼する。
 - Codexの系列名`astra`・`sol`・`terra`・`luna`は、起動時に同じ系列の最新の完全IDへ解決される。
 - 利用上限による拒否では、待つことを理由に候補やモデルを切り替えない（report-to-userスキル、本書「代替起動」）。
@@ -419,6 +424,7 @@ MCPサーバーの再起動後と、`show`が`ownership: owner_lost`を示した
   `kill`の応答が不明なら`atk agents wait`で対象turnを確かめる。
   オーケストレーターは未配送と成否不明の宛先を進捗点検に残す。
 - MCPの接続だけが失われた間は、`atk agents`の`start`・`send-message`・`kill`・`stop`で続ける。
+  分離された管理領域を選んで「管理サービスが起動していない」と拒否されたら、拒否文の「分離した理由」が示す共有の管理サービスの`atk`で同じ操作を1回だけ送り直す。
 
 ## 終了コードと呼び出しの失敗
 

@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit._atk.loop import supervisor as sv
+from agent_toolkit._atk.loop import supervisor_inbox, supervisor_records
 from agent_toolkit._atk.loop.supervisor_test import NOW, Crash, FakeOps, _ids, _started
 from agent_toolkit._common import service_load
 
@@ -100,7 +101,7 @@ _RESET = datetime.datetime(2027, 1, 15, 8, tzinfo=datetime.UTC).timestamp()
     ],
 )
 def test_usage_limit_is_read_from_the_shown_session(shown: dict[str, Any], expected: tuple[bool, float | None]) -> None:
-    assert sv.usage_limit(shown) == expected
+    assert supervisor_records.usage_limit(shown) == expected
 
 
 def _restarted(tmp_path: pathlib.Path, ops: FakeOps, now: float) -> sv.Supervisor:
@@ -130,7 +131,7 @@ def test_an_undeliverable_message_goes_to_the_successor(tmp_path: pathlib.Path, 
     assert "worker-a" in ops.sent[0][1] and "lane-02を止めて" in ops.sent[0][1]
 
 
-@pytest.mark.parametrize(("replies", "handoff_step"), [(["reply_failed"], 1), ([None, None], 2), (["timeout", None], 2)])
+@pytest.mark.parametrize(("replies", "handoff_step"), [([None, None], 2), (["timeout", None], 2)])
 def test_a_wake_whose_resume_never_starts_a_turn_goes_to_the_successor(
     tmp_path: pathlib.Path, ops: FakeOps, replies: list[str | None], handoff_step: int
 ) -> None:
@@ -187,10 +188,12 @@ def test_unconfirmed_wake_survives_restart(tmp_path: pathlib.Path, ops: FakeOps)
     ops.turn_started[orchestrator] = "turn-0"
     ops.end("worker-a")
     ops.status[orchestrator] = "completed"
-    ops.replies = ["reply_failed"]
+    ops.replies = [None, None]
     supervisor.step(NOW + 10, "gen-1")
     again = sv.Supervisor(tmp_path / "supervisor", ops)
     again.step(NOW + 20, "gen-1")
+    assert again.state.orchestrator == orchestrator and not ops.stopped, "1回目の未確定は再起動の後も数えて送り直す"
+    again.step(NOW + 30, "gen-1")
     assert again.state.orchestrator not in (None, orchestrator) and ops.stopped == [orchestrator]
 
 
@@ -227,7 +230,7 @@ def test_a_crash_before_moving_the_inbox_file_keeps_one_item(
         moved.append(source.name)
         source.rename(target)
 
-    monkeypatch.setattr(sv.shutil, "move", move)
+    monkeypatch.setattr(supervisor_inbox.shutil, "move", move)
     with pytest.raises(Crash):
         supervisor.step(NOW + 5, "gen-1")
     monkeypatch.undo()
@@ -439,3 +442,63 @@ def test_service_load_notice_survives_failed_delivery_and_restart(tmp_path: path
     ops.end("worker-c")
     again.step(NOW + 40, "gen-1")
     assert not _load_lines(ops.sent[2][1]), "負荷を読めない時は知らせない"
+
+
+def test_items_reach_a_held_orchestrator_without_waiting_for_the_turn_boundary(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    """結果の保留中（バックグラウンドの処理が残る間）は、turnの区切りと同じくすぐに送る。  pyfltr: allow-comment"""
+    supervisor, orchestrator = _started(tmp_path, ops)
+    ops.end("worker-a")
+    ops.held.add(orchestrator)
+    supervisor.step(NOW + 10, "gen-1")
+    assert len(ops.sent) == 1 and "worker-a" in ops.sent[0][1]
+    assert supervisor.state.orchestrator == orchestrator and not ops.stopped, "保留中は交代しない"
+
+
+def test_items_reach_a_busy_orchestrator_only_after_the_deadline(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    """モデルのturnの途中は、最古の項目が期限を超えるまで送らず、超えたら送る。  pyfltr: allow-comment"""
+    supervisor, orchestrator = _started(tmp_path, ops)
+    ops.end("worker-a")
+    supervisor.step(NOW + 10, "gen-1")
+    ops.end("worker-b")
+    supervisor.step(NOW + 10 + supervisor_records.DELIVERY_DEADLINE_SECONDS - 1, "gen-1")
+    assert not ops.sent, "期限前はturnの途中へ割り込まない"
+    ops.replies.append("steered")
+    supervisor.step(NOW + 10 + supervisor_records.DELIVERY_DEADLINE_SECONDS, "gen-1")
+    assert len(ops.sent) == 1 and "worker-a" in ops.sent[0][1] and "worker-b" in ops.sent[0][1]
+    assert not supervisor.state.pending and supervisor.state.orchestrator == orchestrator
+
+
+def test_a_quiet_audit_alone_does_not_interrupt_a_busy_orchestrator(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    supervisor, _ = _started(tmp_path, ops)
+    supervisor.state.pending.append({"id": "audit-1", "audit": "伝言: なし", "quiet": True})
+    supervisor.step(NOW + 10, "gen-1")
+    supervisor.step(NOW + 10 + 2 * supervisor_records.DELIVERY_DEADLINE_SECONDS, "gen-1")
+    assert not ops.sent
+
+
+def test_a_failed_send_during_a_turn_waits_and_never_rotates(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    supervisor, orchestrator = _started(tmp_path, ops)
+    ops.end("worker-a")
+    supervisor.step(NOW + 10, "gen-1")
+    deadline = NOW + 10 + supervisor_records.DELIVERY_DEADLINE_SECONDS
+    ops.replies.append(supervisor_records.SEND_FAILED)
+    supervisor.step(deadline, "gen-1")
+    supervisor.step(deadline + 1, "gen-1")
+    assert not ops.sent and len(ops.replies) == 0 and not ops.stopped
+    assert supervisor.state.orchestrator == orchestrator
+    supervisor.step(deadline + supervisor_records.IN_TURN_RETRY_SECONDS, "gen-1")
+    assert len(ops.sent) == 1 and "worker-a" in ops.sent[0][1]
+
+
+def test_items_left_by_a_predecessor_reach_the_successor_by_the_deadline(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    """交代の直後でも、前任の時から残る項目は後任の最初のturnの区切りを待たずに期限で送る。  pyfltr: allow-comment"""
+    supervisor, orchestrator = _started(tmp_path, ops)
+    ops.end("worker-a")
+    supervisor.step(NOW + 10, "gen-1")
+    ops.status[orchestrator] = "failed"
+    supervisor.step(NOW + 300, "gen-1")
+    successor = supervisor.state.orchestrator
+    assert successor not in (None, orchestrator) and ops.status[successor] == "running"
+    ops.replies.append("steered")
+    supervisor.step(NOW + 10 + supervisor_records.DELIVERY_DEADLINE_SECONDS, "gen-1")
+    assert ops.sent and ops.sent[-1][0] == successor and "worker-a" in ops.sent[-1][1]

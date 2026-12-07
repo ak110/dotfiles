@@ -19,9 +19,8 @@ from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.lane_activity import process_activity as _process_activity
 from agent_toolkit._atk.lane_activity import session_activity as _session_activity
 from agent_toolkit._atk.lane_activity import worktree_activity as _worktree_activity
-from agent_toolkit._atk.lane_cleanup import cleanup_session
 from agent_toolkit._atk.lane_create import prepare as _prepare
-from agent_toolkit._atk.lane_integration_input import IntegrationStepError
+from agent_toolkit._atk.lane_integration_input import RESUME_WITHOUT_RESTART_REVIEW, IntegrationStepError
 from agent_toolkit._atk.lane_integration_input import atk_script as _atk_script
 from agent_toolkit._atk.lane_records import SESSION_ENV, current_session_id, list_resources
 from agent_toolkit._atk.lane_records import git as _git
@@ -38,7 +37,6 @@ __all__ = [
     "_process_activity",
     "_session_activity",
     "_worktree_activity",
-    "cleanup_session",
     "current_session_id",
     "get_wait_timeout",
     "list_resources",
@@ -54,7 +52,11 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
     children = help_text.add_subcommands(parser, dest="lane_subcommand", required=True)
     create_parser = help_text.add_command(children, "create", **help_text.HELP["atk lane create"])
     target = create_parser.add_mutually_exclusive_group(required=True)
-    target.add_argument("--repo", type=pathlib.Path, help="対象repoの絶対パス。--base-branchと一緒に指定する。")
+    target.add_argument(
+        "--repo",
+        type=pathlib.Path,
+        help="作業ツリーの最上位（bare repoではrepo自身）の絶対パス。--base-branchと一緒に指定する。",
+    )
     target.add_argument(
         "--integration-worktree", type=pathlib.Path, help="チェックアウト中のbranchを使う統合先worktreeの絶対パス。"
     )
@@ -62,8 +64,17 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
     create_parser.add_argument(
         "--lane", required=True, help="選定の割当識別子。lane-NNは同じ番号、lane-<先頭WIのID>は最小の空き番号に作成する。"
     )
-    create_parser.add_argument("--selection-file", type=pathlib.Path, required=True, help="統合状態を読む選定YAML。")
-    create_parser.add_argument("--branch", help="専用branch名。省略するとsessionとlaneから決める。")
+    allocation = create_parser.add_mutually_exclusive_group(required=True)
+    allocation.add_argument(
+        "--selection-file", type=pathlib.Path, help="割当のWIと統合状態を読む選定YAML（単回のprocess-wi）。"
+    )
+    allocation.add_argument(
+        "--wi",
+        action="append",
+        metavar="WI",
+        help="選定YAMLを使わない時（process-loop）に割り当てるWIのファイル名。反復指定する。再実行では割当の全件を渡す。",
+    )
+    create_parser.add_argument("--branch", help="専用branch名。省略すると統合先branchと割当識別子から決める。")
     create_parser.add_argument(
         "--worktree", type=pathlib.Path, help="作成先の絶対パス。省略すると主作業ツリーの固定作成先を使う。"
     )
@@ -73,59 +84,57 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         help="create・prepare・deleteのargvと、任意のprepare_outputs（準備が再生成するworktree相対パスの配列）を持つJSON。",
     )
     create_parser.add_argument(
-        "--prepare-launch",
-        action="store_true",
-        help="旧手順との互換用。開始時刻はこの指定がなくても所有登録へ保存する。",
-    )
-    create_parser.add_argument("--reuse-record", type=pathlib.Path, help="終了済みの担当が使っていた資源のrecord_path。")
-    create_parser.add_argument(
         "--timeout",
         type=_lane_records.positive_timeout,
         default=600,
         help="固有手順・timeoutの無いhook・統合の最終化操作の正の上限秒数。省略すると600秒。",
     )
-    create_parser.add_argument("--session-id", help="所有session。省略すると実行環境から解決する。")
+    create_parser.add_argument(
+        "--session-id", help="操作する会話。割当のWIのリースと照合する。省略すると実行環境から解決する。"
+    )
     delete_parser = help_text.add_command(children, "delete", **help_text.HELP["atk lane delete"])
-    delete_parser.add_argument("--session-id", help="回収する所有session。省略すると実行環境から解決する。")
     delete_parser.add_argument(
-        "--lane", help="回収する1本の割当識別子（lane-NNかlane-<先頭WIのID>）。省略すると所有sessionの全登録を回収する。"
-    )
-    delete_parser.add_argument("--list", action="store_true", help="全sessionの登録と前回結果を読み、削除しない。")
-    delete_parser.add_argument(
-        "--repo", type=pathlib.Path, help="登録外資源の照会先。統合先worktreeがなく、登録済みレーンだけを回収する時は省く。"
+        "--session-id", help="操作する会話。割当のWIのリースと照合する。省略すると実行環境から解決する。"
     )
     delete_parser.add_argument(
-        "--retire-integrated",
-        action="store_true",
+        "--lane", help="回収する1つの割当識別子（lane-NNかlane-<先頭WIのID>）。省略すると全ての割当の登録を判定して回収する。"
+    )
+    delete_parser.add_argument(
+        "--record",
+        type=pathlib.Path,
+        help="回収する1つの登録の絶対パス（`--list`のrecord_path）。同じ統合先に同じ割当識別子の登録が複数ある時に使う。",
+    )
+    delete_parser.add_argument("--list", action="store_true", help="全ての割当の登録を読み、削除しない。")
+    delete_parser.add_argument(
+        "--repo",
+        type=pathlib.Path,
         help=(
-            "終了確認済みの旧所有sessionで、選定の統合状態だけが未統合の登録を、統合先への取込みを確かめて回収する。"
-            "統合先から履歴を辿れるか、tree全体が一致する場合だけ取込みと認める。選定の終了は代行しない。"
-            "--session-idが必要。保持された後も、理由を解消して同じフラグで再実行する。"
+            "統合先worktreeの絶対パス。--laneと併せると、その統合先の割当に限定する（同じ割当識別子が複数のリポジトリにある時に要る）。"
+            "--laneを省くと登録外資源の照会先にする。"
         ),
     )
     delete_parser.add_argument(
         "--discard",
         action="store_true",
         help=(
-            "指定した所有session（--laneで1本に限定）のレーンを不要と確定した時に、未統合のcommit、未commit・未追跡の変更、"
-            "生成物を退避せずに捨てて回収する。稼働中の担当、主・統合先のworktree、upstreamを設定したbranch、ロックは保持する。"
-            "成果を引き継ぐ場合は使わず、atk lane create --reuse-recordで移す。"
+            "--laneか--recordで指定した割当を不要と確定した時に、未統合のcommit、未commit・未追跡の変更、"
+            "生成物を退避せずに捨てて回収する。割当のWIを別の会話がリース中の時、稼働中の担当、主・統合先のworktree、"
+            "upstreamを設定したbranch、ロックは保持する。"
+            "同じworktreeかbranchを別の登録が指す時は、指定した登録だけを外してworktreeと共有のbranchを残す。"
+            "成果を引き継ぐ場合は使わず、同じ割当識別子でatk lane createを実行する。"
         ),
     )
     recover_parser = help_text.add_command(children, "recover", **help_text.HELP["atk lane recover"])
     recover_parser.add_argument(
-        "--session-id", required=True, help="回復する旧登録、または--suspendで中断するレーンの所有session。"
+        "--session-id", help="操作する会話。割当のWIのリースと照合する。省略すると実行環境から解決する。"
     )
     recover_parser.add_argument(
-        "--lane",
-        action="append",
-        default=None,
-        help="対象の割当識別子（lane-NNかlane-<先頭WIのID>）。省略すると全登録。複数指定可能。",
+        "--lane", required=True, help="中断する割当識別子（lane-NNかlane-<先頭WIのID>）。部分統合済みの1割当を指定する。"
     )
     recover_parser.add_argument(
-        "--suspend",
-        action="store_true",
-        help="部分統合済みの1レーンの成果と割当を保持して番号を空ける。再開はatk lane create --integration-worktree。",
+        "--repo",
+        type=pathlib.Path,
+        help="統合先worktreeの絶対パス。同じ割当識別子が複数のリポジトリにある時に、その統合先の割当に限定する。",
     )
     _lane_report.build_parser(help_text.add_command(children, "report", **help_text.HELP["atk lane report"]))
     release_parser = help_text.add_command(children, "merge-release", **help_text.HELP["atk lane merge-release"])
@@ -136,12 +145,12 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         help="省略可。取得済みの公開上流の完全OID。統合先が同じかfast-forwardできる場合だけ、そのOIDから取り込む。",
     )
     integrate_parser = help_text.add_command(children, "integrate", **help_text.HELP["atk lane integrate"])
-    integrate_parser.add_argument("--record", type=pathlib.Path, required=True, help="所有登録の絶対パス。")
+    integrate_parser.add_argument("--record", type=pathlib.Path, required=True, help="atk lane createが返した登録の絶対パス。")
     integrate_parser.add_argument(
         "--candidate-record",
         type=pathlib.Path,
         metavar="PATH",
-        help="オーケストレーターが使用を承認した、同じ所有sessionとリポジトリにある合成候補の所有登録。省略時は--recordの作業ツリー。",
+        help="オーケストレーターが使用を承認した、同じリポジトリ・統合先にある合成候補の登録。省略時は--recordの作業ツリー。",
     )
     integrate_parser.add_argument("--reviewed-head", required=True, help="受理済みレビュー対象HEAD。")
     integrate_parser.add_argument(
@@ -191,8 +200,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         ),
     )
     integrate_parser.add_argument(
-        "--session-id",
-        help="所有登録のsession（atk lane createの所有session）。省略すると--recordの所有登録のsession_idを使う。",
+        "--session-id", help="操作する会話。割当のWIのリースと照合する。省略すると実行環境から解決する。"
     )
     integrate_parser.add_argument(
         "--amend-finalization", action="store_true", help="全計画・WIの集合を変えずに、未完了の最終化操作のargvを補完する。"
@@ -223,82 +231,54 @@ def _print_result(result: object) -> None:
 def dispatch(args: argparse.Namespace) -> int:
     if args.lane_subcommand == "delete" and getattr(args, "list", False):
         try:
-            listed = _lane_records.list_resources(args.session_id)
+            listed = _lane_records.list_resources()
             if getattr(args, "repo", None):
-                records = listed if args.session_id is None else _lane_records.list_resources()
-                if records["errors"]:
-                    paths = "、".join(str(item["record_path"]) for item in records["errors"])
+                if listed["errors"]:
+                    paths = "、".join(str(item["record_path"]) for item in listed["errors"])
                     raise ValueError(f"所有登録を確認できないため登録外候補を分類しない: {paths}")
                 listed["orphan_candidates"] = _lane_cleanup.classify_orphans(
-                    args.repo.resolve(), records["records"], caller=pathlib.Path.cwd()
+                    args.repo.resolve(), listed["records"], caller=pathlib.Path.cwd()
                 )
             _print_result(listed)
             return 1 if listed["errors"] else 0
         except (OSError, ValueError) as error:
-            outcome.report_failure(str(error), next_action="指定したリポジトリと所有登録の保存先・読取権限を確認する")
+            outcome.report_failure(str(error), next_action="指定したリポジトリと登録の保存先・読取権限を確認する")
             return 2
     if args.lane_subcommand == "merge-release":
         return _lane_release.dispatch(args)
     if args.lane_subcommand == "report":
         return _lane_report.dispatch(args)
-    if args.lane_subcommand == "integrate" and args.session_id is None:
-        # 統合を委譲された担当の実行環境のsessionは、レーンを作った所有sessionと異なる。  pyfltr: allow-comment
-        args.session_id = _lane_integration.record_owner(args.record)
-    session_id = args.session_id or _lane_records.current_session_id()
-    if session_id is None:
-        outcome.report_failure("所有sessionを解決できない", next_action="--session-idで作成したsessionを指定する")
-        return 2
+    callers = _lane_records.caller_sessions(args.session_id)
     try:
         if args.lane_subcommand == "create":
-            result = _lane_create.create(args, session_id)
+            result = _lane_create.create(args, callers)
         elif args.lane_subcommand == "integrate":
-            result = _lane_integration.integrate(args, session_id)
+            result = _lane_integration.integrate(args, callers)
         elif args.lane_subcommand == "recover":
-            result = _lane_cleanup.recover(session_id, args.lane, suspend=args.suspend)
+            result = _lane_cleanup.recover(callers, args.lane, args.repo.resolve() if args.repo else None)
         else:
-            retire = getattr(args, "retire_integrated", False)
-            if retire and not args.session_id:
-                raise ValueError("--retire-integratedには終了確認済みの--session-idが必要")
-            discard = getattr(args, "discard", False)
-            if discard and not (args.session_id or args.lane):
-                raise ValueError("--discardには不要と確定した対象の--session-idか--laneが必要")
+            if args.lane is not None and args.record is not None:
+                raise ValueError("--laneと--recordはどちらか一方を指定する")
+            if args.discard and args.lane is None and args.record is None:
+                raise ValueError("--discardには不要と確定した割当の--laneか--recordが必要")
+            target = None
+            if args.lane is not None:
+                target = _lane_records.find_lane(args.lane, args.repo.resolve() if args.repo else None)
+            elif args.record is not None:
+                target = _lane_records.registered_path(args.record)
             caller = pathlib.Path.cwd()
-            repo = getattr(args, "repo", None)
-            finished_session = bool(args.session_id and repo is not None)
-            base = None
-            if repo is None and not args.session_id:
-                for entry in _lane_records.list_resources(session_id)["records"]:
-                    record = entry["record"]
-                    target = pathlib.Path(record["repo"])
-                    if _lane_records.path_absent(target):
-                        continue
-                    if any(caller.is_relative_to(path) for path in _lane_records.worktrees(target)):
-                        repo = pathlib.Path(_lane_records.git(caller, "rev-parse", "--show-toplevel"))
-                        base = record["base_branch"]
-                        break
-            if repo is not None:
-                repo = repo.resolve()
-                base = base or _lane_records.git(repo, "symbolic-ref", "--short", "HEAD")
-            only = None
-            if args.lane:
-                if not _lane_records.LANE.fullmatch(args.lane):
-                    raise ValueError("レーンは選定の割当識別子（lane-NNかlane-<先頭WIのID>）で指定する")
-                only = _lane_records.session_directory(session_id) / f"{args.lane}.json"
-                if not only.is_file():
-                    raise ValueError(f"指定したレーンの登録が無い: {args.lane}")
-            result = _lane_cleanup.cleanup_session(
-                session_id, only=only, retire_integrated=retire or finished_session, discard=discard
-            )
-            if only is None:
-                # レーンの下位担当が残した試行も、同じ終了の機会に試行の判定で回収する。  # pyfltr: allow-comment
+            result = _lane_cleanup.cleanup(callers, target=target, discard=args.discard)
+            if target is None:
+                # レーンの下位担当が残した試行も、同じ機会に試行の判定で回収する。  # pyfltr: allow-comment
                 result["trials"] = _trial_worktree.retry()
-            if repo is not None and base is not None and only is None:
-                result["orphans"] = _lane_cleanup.cleanup_orphans(repo, f"refs/heads/{base}", caller)
-                if result.get("result_path"):
+                if args.repo is not None:
+                    repo = args.repo.resolve()
+                    base = _lane_records.git(repo, "symbolic-ref", "HEAD")
+                    result["orphans"] = _lane_cleanup.cleanup_orphans(repo, base, caller)
                     _lane_records.save(pathlib.Path(result["result_path"]), result)
         shown = result
         if args.lane_subcommand == "create" and is_agent_environment():
-            keys = ("session_id", "lane", "record_path", "worktree", "branch", "base_branch", "initial_head", "ready", "reused")
+            keys = ("lane", "record_path", "worktree", "branch", "base_branch", "initial_head", "ready", "reused")
             shown = {key: result[key] for key in keys}
             if "integration_worktree" in result:
                 shown["integration_worktree"] = result["integration_worktree"]
@@ -316,7 +296,7 @@ def dispatch(args: argparse.Namespace) -> int:
         if result.get("retained"):
             if args.lane_subcommand == "recover":
                 outcome.report_warning(
-                    "回復できない登録を保持した", next_action="retainedの理由を解消し同じlane recoverを再実行してください"
+                    "中断できない登録を保持した", next_action="retainedの理由を解消し同じlane recoverを再実行してください"
                 )
             else:
                 outcome.report_warning(
@@ -333,5 +313,16 @@ def dispatch(args: argparse.Namespace) -> int:
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError, managed_temp.ManagedTempError) as error:
         if isinstance(error, IntegrationStepError):
             _print_result(error.result)
-        outcome.report_failure(str(error), next_action="入力と所有記録、残った資源を確認して同じ操作を再実行してください")
+        next_action = "入力と登録、残った資源を確認して同じ操作を再実行してください"
+        if args.lane_subcommand == "integrate" and args.restart_review and _git_integrated(args.record):
+            next_action = RESUME_WITHOUT_RESTART_REVIEW
+        outcome.report_failure(str(error), next_action=next_action)
         return 2
+
+
+def _git_integrated(record_path: pathlib.Path) -> bool:
+    try:
+        integration = json.loads(record_path.read_text(encoding="utf-8")).get("integration") or {}
+    except OSError, ValueError, AttributeError:
+        return False
+    return isinstance(integration, dict) and integration.get("phase") in {"git-integrated", "finalized"}

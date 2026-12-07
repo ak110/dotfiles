@@ -17,6 +17,7 @@ from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import user_comment as _user_comment
 from agent_toolkit._atk.wi import uwi_body as _uwi_body
+from agent_toolkit._atk.wi import waits as _waits
 from agent_toolkit._atk.wi.add_reports import (
     print_deferral_candidates,
     print_draft_openings,
@@ -252,6 +253,7 @@ def _cmd_add(
                 target_commit=target_commit,
                 source=args.source,
                 cooldown_until=getattr(args, "cooldown_until", None),
+                cooldown_reason=getattr(args, "cooldown_reason", None),
                 agent_cli=is_agent_environment(),
             )
             item_branches, resolved_branch = add.resolve_item_branches(parsed_messages, normalized_target_repo, target_branch)
@@ -299,6 +301,9 @@ def _cmd_add(
                         choices=None,
                         item_branches=[item_branches[item.position] for item in insertions],
                         cooldown_until=cooldown,
+                        cooldown_reason=_waits.normalize_reason(
+                            getattr(args, "cooldown_reason", None), option="--cooldown-reason"
+                        ),
                         initial_state=initial_state,
                         insertions=insertions,
                         detailed=detailed,
@@ -342,6 +347,7 @@ def _cmd_add(
             target_commit=target_commit,
             depends_on=canonical_dependencies,
             cooldown_until=getattr(args, "cooldown_until", None),
+            cooldown_reason=getattr(args, "cooldown_reason", None),
             saved_details=saved_details,
             submitter_session=add.resolve_submitter_session() if args.type == WI_TYPE_UWI else None,
             target_branch=target_branch,

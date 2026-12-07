@@ -578,3 +578,29 @@ async def test_account_setting_is_saved_for_the_hosts_account(usage_client, monk
         ("remote-host", {**{k: v for k, v in request.items() if k != "host"}, "action": "account-setting"})
     ]
     assert (await usage_client.post("/api/usage/account-setting", json={**request, "host": "other"})).status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_codex_reserve_settings_are_shown_and_saved_for_the_hosts_account(usage_client) -> None:
+    usage_settings.record_metadata("codex", {"account": "codex-a", "contract": "pro"})
+    key = hashlib.sha256(b"codex:codex-a").hexdigest()
+
+    async def shown() -> dict:
+        payload = await (await usage_client.get("/api/usage")).get_json()
+        return {item["key"]: item for item in payload["account_settings"]["codex"]}
+
+    items = await shown()
+    assert (items["codex_worker_quota_guard"]["value"], items["codex_worker_quota_guard"]["choices"]) == (
+        "true",
+        ["true", "false"],
+    )
+    assert items["codex_worker_quota_margin_percent"]["value"] == ""
+    request = {"host": "", "engine": "codex", "account_key": key, "key": "codex_worker_quota_margin_percent"}
+    assert (await usage_client.post("/api/usage/account-setting", json={**request, "value": "20"})).status_code == 200
+    item = (await shown())["codex_worker_quota_margin_percent"]
+    assert (item["value"], item["origin"]) == ("20", "account")
+    assert config.codex_reserve_margin() == "20"
+    assert (await usage_client.post("/api/usage/account-setting", json={**request, "value": "100"})).status_code == 400
+    assert (await usage_client.post("/api/usage/account-setting", json={**request, "value": ""})).status_code == 200
+    item = (await shown())["codex_worker_quota_margin_percent"]
+    assert (item["value"], item["origin"]) == ("", "account"), "空欄はこのアカウントでプランごとの値を使う設定として保存する"

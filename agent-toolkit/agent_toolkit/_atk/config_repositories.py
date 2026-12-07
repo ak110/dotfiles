@@ -311,24 +311,21 @@ def parse_local(value: str) -> dict[str, dict[str, Any]]:
 def merge(
     shared: dict[str, dict[str, Any]], local: dict[str, dict[str, Any]], short_names: dict[str, str] | None = None
 ) -> dict[str, dict[str, Any]]:
-    """旧共有の巡回値は移行前の端末関連付けにだけ適用する。  pyfltr: allow-comment"""
+    """共有に登録がある対象は共有の属性と端末の`path`・`process_loop`で、無い対象は端末側の登録で動かす。
+
+    端末側に残る共通属性と旧形式の`overrides`は、共有へ移すまでの入力であり、共有に登録がある対象では使わない。
+    共有に登録が無く`path`・`process_loop`だけを持つ端末側の記録は、
+    共有側で削除した登録の残りとして使わない。  pyfltr: allow-comment
+    """
     result = {repo_id: shared_attributes(item) | {"process_loop": False} for repo_id, item in shared.items()}
     for repo_id, item in local.items():
-        if not is_link(item):
+        if repo_id in shared:
+            combined = result[repo_id]
+            if item.get("path"):
+                combined["path"] = item["path"]
+            combined["process_loop"] = item.get("process_loop", shared[repo_id].get("process_loop", False))
+        elif not is_link(item):
             result[repo_id] = dict(item)
-            continue
-        if repo_id not in result:
-            continue
-        combined = result[repo_id]
-        overrides = item.get("overrides", {})
-        for fields in SHARED_UNITS:
-            if overrides.keys() & set(fields):
-                for key in fields:
-                    combined.pop(key, None)
-                combined.update({key: overrides[key] for key in fields if key in overrides})
-        if item.get("path"):
-            combined["path"] = item["path"]
-        combined["process_loop"] = item.get("process_loop", shared[repo_id].get("process_loop", False))
     for repo_id, short_name in (short_names or {}).items():
         if repo_id in shared:
             result[repo_id]["short_name"] = short_name

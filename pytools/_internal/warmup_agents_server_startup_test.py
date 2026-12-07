@@ -423,7 +423,8 @@ def test_corrected_checkout_can_publish_shared_service(
         )
         assert cli.returncode == 0, cli.stdout + cli.stderr
         value = json.loads(json.loads(local.read_bytes())["repositories"])
-        assert value == {repo: {**registered, "path": str(checkout.resolve())}}
+        # 共有に登録がある対象では、端末側に端末の属性（path）だけを残す。  pyfltr: allow-comment
+        assert value == {repo: {"path": str(checkout.resolve())}}
         assert (notes / shared_name).read_text(encoding="utf-8") == shared
         assert registry.current() is None
 

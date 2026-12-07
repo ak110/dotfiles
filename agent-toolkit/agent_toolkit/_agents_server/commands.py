@@ -168,6 +168,9 @@ def dispatch(args: argparse.Namespace, *, environment: Mapping[str, str] | None 
             include_terminated=args.include_terminated,
             logical_owner=logical_owner,
         )
+        omitted = 0
+        if args.include_terminated:
+            groups, omitted = session_listing.with_released(groups)
         if (
             not human
             and not any(sessions for _, sessions in groups)
@@ -179,8 +182,13 @@ def dispatch(args: argparse.Namespace, *, environment: Mapping[str, str] | None 
             return 4
         if human:
             print(_human_tree(groups, columns=shutil.get_terminal_size().columns, now=datetime.datetime.now(datetime.UTC)))
+            if omitted:
+                print(f"解放が古い委譲先{omitted}件を省いた。{session_listing.RELEASED_OMITTED_NEXT_ACTION}")
         else:
-            print(_dump({"sessions": [_public_session(session) for _, sessions in groups for session in sessions]}, env))
+            listing: dict[str, Any] = {"sessions": [_public_session(session) for _, sessions in groups for session in sessions]}
+            if omitted:
+                listing["released_omitted"] = {"count": omitted, "next_action": session_listing.RELEASED_OMITTED_NEXT_ACTION}
+            print(_dump(listing, env))
         return 0
     if args.agents_subcommand == "logs":
         selected = sum((args.session_id is not None, args.all_sessions, args.project_dir is not None))
@@ -262,6 +270,7 @@ def _public_session(session: Mapping[str, Any], *, detailed: bool = False, human
         "started_at",
         "seconds_since_activity",
         "api_error",
+        "released",
     )
     if detailed:
         fields += ("cwd", "model_type", "launch_kind", "prompt", "progress", "agent_message")

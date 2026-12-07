@@ -138,6 +138,7 @@ def namespaces(caller: runtime_environment.CallerContext) -> tuple[pathlib.Path,
 
 
 def plugin_caller(caller: runtime_environment.CallerContext, root: pathlib.Path) -> runtime_environment.CallerContext:
+    root = service_distribution.service_root(root)
     environment = {**caller.environment, delegated_session.CALLER_PLUGIN_ROOT_ENV: str(root)}
     if not environment.get(service_distribution.SCOPE_ENV) and environment.get(service_distribution.UPDATE_ENV) != "1":
         base_caller = dataclasses.replace(caller, environment={**environment, service_distribution.UPDATE_ENV: "1"})

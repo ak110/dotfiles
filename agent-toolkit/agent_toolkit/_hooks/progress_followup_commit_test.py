@@ -65,18 +65,18 @@ def test_progress_detail_confirms_a_transferred_lane_from_its_pid_projection(pro
     repo = tmp_path / "code"
     selection = managed_temp.resolve_session_temp(_SESSION) / "selection.yaml"
     selection.write_text(f"選定:\n- WI: {_FIRST}\n  レーン: {lane}\n", encoding="utf-8")
-    lane_file = lane_records.session_directory(predecessor) / f"{lane}.json"
+    lane_file = lane_records.record_directory(str(repo / ".git"), "develop") / f"{lane}.json"
     lane_file.parent.mkdir(parents=True)
     lane_file.write_text(
         json.dumps(
             {
-                "session_id": predecessor,
                 "lane": lane,
                 "base_branch": "develop",
                 "selection_file": str(selection),
                 "worktree": str(repo),
                 "common_dir": str(repo / ".git"),
-                "selection": {"lane_wis": [_FIRST], "processed_wis": []},
+                "wis": [_FIRST],
+                "processed_wis": [],
             }
         ),
         encoding="utf-8",

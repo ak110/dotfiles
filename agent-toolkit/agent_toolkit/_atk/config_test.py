@@ -14,7 +14,7 @@ import platformdirs
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk import claude_connection, codex_connection, config_settings, config_usage, git_sync
+from agent_toolkit._atk import claude_connection, codex_connection, config_settings, config_usage
 from agent_toolkit._atk import config as config_module
 from agent_toolkit._common import codex_fast_mode, state_paths, usage_settings
 from agent_toolkit._testing import git_repository
@@ -30,7 +30,7 @@ from agent_toolkit._testing.config_support import (
 __all__ = ["_isolate_platformdirs", "_isolate_serve_environment_fixture"]
 
 
-def test_shared_config_reaches_second_clone_and_local_value_wins(tmp_path, monkeypatch, capsys):
+def test_shared_config_reaches_second_clone_and_local_duplicate_moves_to_shared(tmp_path, monkeypatch, capsys):
     remote = git_repository.init_bare_repository(tmp_path / "remote.git")
     first = tmp_path / "first"
     second = tmp_path / "second"
@@ -61,7 +61,12 @@ def test_shared_config_reaches_second_clone_and_local_value_wins(tmp_path, monke
     assert _main(tmp_path, "config", "temporary", "clear") == 0
     capsys.readouterr()
     _write_config(tmp_path, {"review_model": "claude:sonnet/medium"})
-    assert config_module.resolve_mutable_setting("review_model") == "claude:sonnet/medium"
+    assert config_module.resolve_mutable_setting("review_model") == model
+    assert _main(tmp_path, "config", "get", "review_model") == 0
+    captured = capsys.readouterr()
+    assert captured.out == model + "\n"
+    assert "review_model: この端末の値 claude:sonnet/medium を使わず" in captured.err
+    assert "review_model" not in config_settings.load_config_strict()
 
 
 @pytest.mark.parametrize(
@@ -362,7 +367,7 @@ def test_shared_identity_uses_remote_and_upstream_branch_without_exposing_creden
     monkeypatch.setattr(config_module.git_command, "optional_stdout", lambda args, _directory: commands[args[0]])
     path = tmp_path / "atk-config.json"
     monkeypatch.setattr(config_settings, "shared_settings_path", lambda **_kwargs: path)
-    monkeypatch.setattr(git_sync, "has_remote", lambda _directory: True)
+    (tmp_path / ".git").mkdir()
 
     def snapshot_identity():
         return config_module.settings_snapshot(tmp_path)["shared_identity"]

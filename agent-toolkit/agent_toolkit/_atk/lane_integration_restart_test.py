@@ -11,9 +11,10 @@ import pytest
 import yaml
 
 from agent_toolkit._atk import lane_integration
+from agent_toolkit._atk.wi import background_sync
 from agent_toolkit._testing import git_repository, wi_entry_files
 from agent_toolkit._testing.lane_integration_support import _integration_args, _integration_selection
-from agent_toolkit._testing.lane_support import _create, _create_in, _invoke
+from agent_toolkit._testing.lane_support import _create, _create_in, _invoke, allow_lanes
 
 _WI = "20261023-000000-001.md"
 _OTHER = "20261023-000000-099.md"
@@ -32,7 +33,8 @@ def test_composed_lane_verifies_once_and_both_lanes_finalize(
     wi_entry_files.entry_path(notes, _OTHER, state="processing").write_text(
         wi_entry_files.entry_path(notes, _WI, state="processing").read_text(encoding="utf-8"), encoding="utf-8"
     )
-    code, second, stderr = _create_in(capsys, monkeypatch, first["session_id"], repo, selected_second, lane_id="lane-02")
+    allow_lanes(monkeypatch, 2)
+    code, second, stderr = _create_in(capsys, monkeypatch, "lane-test-session", repo, selected_second, lane_id="lane-02")
     assert code == 0, stderr
     first_tree, second_tree = (pathlib.Path(record["worktree"]) for record in (first, second))
     _commit(first_tree, "first.txt", _WI)
@@ -201,9 +203,9 @@ def test_ancestor_check_failure_reports_git_diagnostic_and_next_step(tmp_path: p
     head = _commit(tree, "own", _WI)
     missing = "0" * 40
 
-    with pytest.raises(ValueError, match="祖先判定が終了128で失敗した") as restart:
+    with pytest.raises(ValueError, match="祖先判定.*が終了128で失敗した") as restart:
         lane_integration._accept_restart_from(tree, missing, head, {"wis": []})  # pylint: disable=protected-access
-    with pytest.raises(ValueError, match="祖先判定が終了128で失敗した") as no_merge:
+    with pytest.raises(ValueError, match="祖先判定.*が終了128で失敗した") as no_merge:
         lane_integration._reviewed_in_target(tree, tree, missing)  # pylint: disable=protected-access
 
     for error in (restart, no_merge):
@@ -259,9 +261,91 @@ def test_resume_before_git_integration_keeps_accepted_wis(
             assert "WI集合" in stderr
         return
     assert code == 0 and result["phase"] == "finalized" and target_head == head, stderr
-    assert result["selection_integrated"] is False
     rows = yaml.safe_load(selected.read_text(encoding="utf-8"))["選定"]
     assert [(row["WI"], row.get("統合状態")) for row in rows] == [(done, "統合済み"), (late, None)]
     stored = json.loads(pathlib.Path(record["record_path"]).read_text(encoding="utf-8"))
-    assert stored["selection"]["processed_wis"] == [done]
-    assert stored["selection"]["lane_wis"] == [done, late]
+    assert stored["processed_wis"] == [done]
+    assert stored["wis"] == [done, late]
+
+
+@pytest.mark.cpu_limit(3.0, reason="実Gitの統合を最終化で止め、公開CLIで--restart-reviewの有無を変えて再開する状態列を通す。")
+def test_restart_review_stopped_after_git_integration_guides_resume_without_flag(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_selection(selected, monkeypatch, repo)
+    head = _commit(pathlib.Path(record["worktree"]), "feature.txt", _WI)
+    marker = tmp_path / "finalization-retried"
+    finalize = [
+        sys.executable,
+        "-c",
+        "import pathlib,sys; p=pathlib.Path(sys.argv[1]); seen=p.exists(); p.touch(); sys.exit(0 if seen else 1)",
+        str(marker),
+    ]
+    manifest = tmp_path / "integration.json"
+    manifest.write_text(json.dumps({"plans": [], "wis": [{"name": _WI, "commands": [finalize]}]}), encoding="utf-8")
+    args = (*_integration_args(record, repo, manifest, head), "--restart-review")
+
+    code, stopped, stderr = _invoke(capsys, *args)
+    assert code == 2 and stopped["phase"] == "git-integrated", stderr
+    assert "同じlane integrateで再開する" not in stderr and "--restart-reviewを付けていれば外し" in stderr
+
+    code, _rejected, stderr = _invoke(capsys, *args)
+    assert code == 2 and "Git統合後は同じ入力で未完了の最終化を再開する" in stderr
+    assert stderr.count("--restart-reviewを付けていれば外し") == 2, stderr
+
+    code, result, stderr = _invoke(capsys, *args[:-1])
+    assert code == 0 and result["phase"] == "finalized", stderr
+
+
+def _notes_with_remote(tmp_path: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path, str]:
+    """統合の選定が書いたprivate-notesを、upstreamを持つGitリポジトリにする。  pyfltr: allow-comment"""
+    remote = git_repository.init_bare_repository(tmp_path / "remote", initial_branch="main")
+    notes = tmp_path / "notes"
+    git_repository.run_git(notes, "init", "--quiet", "--initial-branch=main")
+    git_repository.run_git(notes, "remote", "add", "origin", str(remote))
+    git_repository.commit_all(notes, "private-notes初期状態")
+    git_repository.run_git(notes, "push", "--quiet", "-u", "origin", "main")
+    item = wi_entry_files.entry_path(notes, _WI, state="processing").relative_to(notes).as_posix()
+    return notes, remote, item
+
+
+@pytest.mark.parametrize("previous_attempt", [True, False])
+@pytest.mark.cpu_limit(
+    3.0, reason="実Gitの統合と、bare remoteを持つprivate-notesへの採用の保存から、公開CLIで再開する状態列を通す。"
+)
+def test_resume_completes_adoption_saved_locally_by_failed_previous_attempt(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], previous_attempt: bool
+) -> None:
+    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_selection(selected, monkeypatch, repo)
+    notes, remote, item = _notes_with_remote(tmp_path)
+    head = _commit(pathlib.Path(record["worktree"]), "feature.txt", _WI)
+    adopt = [sys.executable, "-m", "agent_toolkit.atk", "wi", "adopt", _WI, "--target-repo", str(repo), "--note=検収"]
+    manifest = tmp_path / "integration.json"
+    manifest.write_text(json.dumps({"plans": [], "wis": [{"name": _WI, "commands": [adopt]}]}), encoding="utf-8")
+    args = _integration_args(record, repo, manifest, head)
+    if previous_attempt:
+        # 以前の同期の失敗が未回復だと、採用はローカルに保存した後で非0を返す。  pyfltr: allow-comment
+        _, status = background_sync._files(notes)  # pylint: disable=protected-access
+        status.parent.mkdir(parents=True, exist_ok=True)
+        status.write_text(json.dumps({"state": "failed", "at": 0, "last_fetch": None, "reason": "push拒否"}), encoding="utf-8")
+        code, stopped, stderr = _invoke(capsys, *args)
+        assert code == 2 and stopped["phase"] == "git-integrated", stderr
+        assert "state: processing" in git_repository.git_output(remote, "show", f"refs/heads/main:{item}")
+    else:
+        # 他の主体が先に採用した状態を、この統合の実行記録を持たずに作る。  pyfltr: allow-comment
+        entry = notes / item
+        entry.write_text(entry.read_text(encoding="utf-8").replace("state: processing", "state: adopted"), encoding="utf-8")
+        git_repository.commit_all(notes, "他の主体の採用")
+        git_repository.run_git(notes, "push", "--quiet")
+    assert "state: adopted" in (notes / item).read_text(encoding="utf-8")
+
+    code, result, stderr = _invoke(capsys, *args)
+
+    if not previous_attempt:
+        assert code == 2 and result["phase"] == "git-integrated", stderr
+        return
+    assert code == 0 and result["phase"] == "finalized", stderr
+    assert "state: adopted" in git_repository.git_output(remote, "show", f"refs/heads/main:{item}")
+    assert background_sync.read_status(notes)["state"] == "synced"

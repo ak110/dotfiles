@@ -327,6 +327,7 @@ def _dispatch_with_log(
         missing = run_skill_lookup.unknown_skill(args.skill, repo_root)
         if missing is not None:
             return _log_preflight_failure(args, log, "unknown-skill", missing[0], next_action=missing[1])
+    excluded: list[tuple[tuple[str, str, str], str]] = []
     try:
         candidates: list[tuple[str, str, str]] = (
             [(record.engine, record.model, record.effort)]
@@ -334,6 +335,7 @@ def _dispatch_with_log(
             else _orchestrator.resolve_specs(
                 rerun_action="`atk run-skill`を再実行する",
                 raise_error=True,
+                on_excluded=lambda candidate, reason: excluded.append((candidate, reason)),
                 **({"required_engine": "claude"} if notes is not None else {}),
             )
         )
@@ -355,6 +357,8 @@ def _dispatch_with_log(
                 args, log, "isolation-cwd", str(error), next_action="試行領域内の作業ディレクトリを指定する"
             )
     _write_header(log, repo_root=repo_root, args=args)
+    for (engine, model, effort), reason in excluded:
+        _log_line(log, f"起動候補から外した: {engine}:{model}/{effort}（理由: {reason}）")
     try:
         _remove_expired_logs(_state_paths.state_dir() / _LOG_DIRNAME, now=time.time())
     except (OSError, ValueError) as error:

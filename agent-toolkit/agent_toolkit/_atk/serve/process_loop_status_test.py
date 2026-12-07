@@ -8,7 +8,9 @@ from typing import Any
 
 import pytest
 
+from agent_toolkit._atk import config_resolution, lane_records
 from agent_toolkit._atk.loop import children, judgment
+from agent_toolkit._atk.loop import cli as loop_cli
 from agent_toolkit._atk.serve import process_loop_status as status
 from agent_toolkit._atk.wi.constants import OBSERVATION_ONLY_RESUME_LINE, OBSERVATION_RESUME_HEADING
 
@@ -44,7 +46,7 @@ def test_mid_bucket_restart_is_not_an_hour_old_sample() -> None:
 def test_judgment_changes_only_its_own_file(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     original = '{"orchestrator": "current", "supervisor_id": "owner"}'
     (tmp_path / "state.json").write_text(original, encoding="utf-8")
-    monkeypatch.setattr(judgment, "lanes", lambda _owner: frozenset({"lane-1"}))
+    monkeypatch.setattr(judgment, "lanes", lambda: frozenset({"lane-1"}))
     with pytest.raises(ValueError, match="現在のオーケストレーター"):
         judgment.update(tmp_path, "old", "action", "対応")
     judgment.update(tmp_path, "current", "lane_reason", "対象が重なる")
@@ -55,6 +57,17 @@ def test_judgment_changes_only_its_own_file(tmp_path: pathlib.Path, monkeypatch:
     assert record["lane_reason"]["text"] == "対象が重なる"
     assert "action" not in record
     assert (tmp_path / "state.json").read_text(encoding="utf-8") == original
+
+
+def test_judgment_lanes_reads_registrations_without_owner() -> None:
+    """判断の記録が照合するレーンは、会話に依らない登録の置き場所から読む。  pyfltr: allow-comment"""
+    directory = lane_records.lanes_root() / "repo-key"
+    directory.mkdir(parents=True)
+    ready = {"lane": "lane-20261207-000000-001", "ready": True, "created_at": "t1"}
+    finalized = {**ready, "lane": "lane-20261207-000000-002", "integration": {"phase": "finalized"}}
+    (directory / "lane-20261207-000000-001.json").write_text(json.dumps(ready), encoding="utf-8")
+    (directory / "lane-20261207-000000-002.json").write_text(json.dumps(finalized), encoding="utf-8")
+    assert judgment.lanes() == frozenset({f"{directory / 'lane-20261207-000000-001.json'}:t1"})
 
 
 def test_history_uses_git_timestamps_and_observation_marker(tmp_path: pathlib.Path) -> None:
@@ -133,7 +146,13 @@ def test_queue_counts_uncommitted_merge_items_and_never_starts_a_conversation(
     monkeypatch.setattr(status, "_alternatives", lambda _usage, _now: {})
     observations = status.collect(status.wi_operations.Operations(tmp_path), tmp_path, 18000, None)
     assert observations["merge"] == {"ready": 1, "processing": 1, "hold": 1}
-    assert observations["windows"][0] == {"added": None, "adopted": None, "observation": None, "rotations": None}
+    assert observations["windows"][0] == {
+        "added": None,
+        "adopted": None,
+        "adopted_regular": None,
+        "observation": None,
+        "rotations": None,
+    }
     assert observations["actions"]["Claudeのサブスクリプション委譲の停止"] is False
     assert observations["actions"]["Codexのサブスクリプション委譲の停止"] is None
 
@@ -148,6 +167,27 @@ def test_judgment_distinguishes_missing_cleared_and_unreadable(tmp_path: pathlib
     path.unlink()
     path.mkdir()
     assert judgment.read_judgment(path) is None
+
+
+def test_codex_stop_reason_follows_reserve_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    now = 2_000_000_000.0
+    reserve = status.codex_reserve.Reserve("pro", 85.0, 87.5, now + 86400, now)
+    margins: list[str] = []
+
+    def observed(*, now: float, margin_percent: str):
+        margins.append(margin_percent)
+        threshold = status.codex_reserve.threshold("pro", margin_percent)
+        return status.codex_reserve.Reserve("pro", reserve.used_percent, threshold, reserve.resets_at, now)
+
+    monkeypatch.setattr(status.codex_reserve, "observed", observed)
+    settings = {"codex_worker_quota_guard": "true", "codex_worker_quota_margin_percent": ""}
+    monkeypatch.setattr(config_resolution, "resolve_for_current_account", lambda key: settings.get(key, "true"))
+    assert status._usage(now)["Codex"] is False
+    settings["codex_worker_quota_margin_percent"] = "20"
+    assert "閾値=80%" in str(status._usage(now)["Codex"])
+    settings["codex_worker_quota_guard"] = "false"
+    assert status._usage(now)["Codex"] is False
+    assert margins == ["", "20"]
 
 
 def _write_wi(notes: pathlib.Path, name: str, *, state: str, merge: bool) -> None:
@@ -176,10 +216,8 @@ def test_lane_wis_counts_only_regular_lanes_and_reports_integration_lanes_apart(
     for name, state in zip(merge_names, merge_states, strict=True):
         _write_wi(tmp_path, name, state=state, merge=True)
     _write_wi(tmp_path, names("02", 1)[0], state="processing", merge=False)
-    owners: list[object] = []
 
-    def resources(owner: object) -> dict[str, Any]:
-        owners.append(owner)
+    def resources() -> dict[str, Any]:
         rows = [
             record("a", names("01", 10)),
             record("b", names("02", 4)),
@@ -194,18 +232,16 @@ def test_lane_wis_counts_only_regular_lanes_and_reports_integration_lanes_apart(
     monkeypatch.setattr(status, "_history", lambda *_a, **_kw: ({}, {}))
     monkeypatch.setattr(status, "_usage", lambda _now: {"Claude": False, "Codex": False})
     monkeypatch.setattr(status, "_alternatives", lambda _usage, _now: {})
-    (tmp_path / "state.json").write_text(json.dumps({"supervisor_id": "sup-1"}), encoding="utf-8")
     observations = status.collect(status.wi_operations.Operations(tmp_path), tmp_path, 18000, None)
     assert observations["lanes"] == 4
     assert observations["lane_wis"] == [10, 4, 1]
     assert observations["integration_lanes"] == 1
-    assert set(owners) == {"sup-1"}
 
 
 def test_lane_wis_are_unknown_when_wi_cannot_be_read(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     lanes = {"lane-1": frozenset({"20261207-010000-001.md"}), "lane-2": frozenset({"20261207-020000-001.md"})}
-    monkeypatch.setattr(judgment, "lanes", lambda _owner: frozenset(lanes))
-    monkeypatch.setattr(judgment, "lane_wis", lambda _owner: lanes)
+    monkeypatch.setattr(judgment, "lanes", lambda: frozenset(lanes))
+    monkeypatch.setattr(judgment, "lane_wis", lambda: lanes)
     monkeypatch.setattr(status, "_history", lambda *_a, **_kw: ({}, {}))
     monkeypatch.setattr(status, "_usage", lambda _now: {"Claude": False, "Codex": False})
     monkeypatch.setattr(status, "_alternatives", lambda _usage, _now: {})
@@ -216,8 +252,61 @@ def test_lane_wis_are_unknown_when_wi_cannot_be_read(tmp_path: pathlib.Path, mon
     assert unknown["lane_wis"] is None
     assert unknown["integration_lanes"] is None
 
-    monkeypatch.setattr(judgment, "lanes", lambda _owner: None)
-    monkeypatch.setattr(judgment, "lane_wis", lambda _owner: None)
+    monkeypatch.setattr(judgment, "lanes", lambda: None)
+    monkeypatch.setattr(judgment, "lane_wis", lambda: None)
     unreadable = status.collect(operations, tmp_path, 18000, None)
     assert unreadable["lanes"] is None
     assert unreadable["lane_wis"] is None
+
+
+def test_throughput_counts_regular_adoptions_in_the_window_and_status_prints_them(
+    tmp_path: pathlib.Path, tmp_path_factory: pytest.TempPathFactory, capsys: pytest.CaptureFixture[str]
+) -> None:
+    now = 1796562000
+    dated = tmp_path / "2026" / "12"
+    dated.mkdir(parents=True)
+
+    def git(*args: str, at: int = now) -> None:
+        subprocess.run(
+            ["git", "-C", str(tmp_path), *args],
+            capture_output=True,
+            check=True,
+            timeout=5,
+            env={**os.environ, "GIT_COMMITTER_DATE": f"@{at} +0000", "GIT_AUTHOR_DATE": f"@{at} +0000"},
+        )
+
+    git("init")
+    git("config", "user.name", "Fixture")
+    git("config", "user.email", "fixture@example.test")
+
+    def adopt(name: str, at: int, *, merge: bool = False) -> None:
+        extra = "merge_branch: feat/x\n" if merge else ""
+        (dated / name).write_text(
+            f"---\ntype: awi\nstate: adopted\ntarget_repo: github.com/example/repo\n{extra}---\n# 件名\n", encoding="utf-8"
+        )
+        git("add", ".", at=at)
+        git("commit", "-m", f"chore: process {name} (adopted)", at=at)
+
+    adopt("20261207-000000-001.md", now - 4 * 3600)
+    for index in range(1, 4):
+        adopt(f"20261207-010000-00{index}.md", now - 3600 * index + 60)
+    adopt("20261207-020000-001.md", now - 600, merge=True)
+    adopt("20261207-020000-002.md", now - 7200, merge=True)
+    (dated / "20261207-030000-001.md").write_text(
+        "---\ntype: awi\nstate: inbox\ntarget_repo: github.com/example/repo\n---\n# 件名\n", encoding="utf-8"
+    )
+
+    counts = status.throughput(status.wi_operations.Operations(tmp_path), now)
+    assert counts["windows"][1] == {"adopted": 5, "adopted_regular": 3}
+    assert counts["windows"][0] == {"adopted": 1, "adopted_regular": 0}
+    assert counts["ready_regular"] == 1
+
+    loop_cli.print_throughput(tmp_path, now)
+    assert (
+        "採用（マージ用AWIを除く）: 直近3時間 3件、直近30分 0件（マージ用AWIを含めると直近3時間 5件）"
+        in capsys.readouterr().out
+    )
+
+    unreadable = tmp_path_factory.mktemp("unreadable-notes")
+    loop_cli.print_throughput(unreadable, now)
+    assert "直近3時間 未確認、直近30分 未確認" in capsys.readouterr().out

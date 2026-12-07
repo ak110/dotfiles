@@ -14,7 +14,7 @@ from agent_toolkit._agents_server import (
     shared_layout,
     turn_state,
 )
-from agent_toolkit._common import session_activity, session_registry, status_reader
+from agent_toolkit._common import session_activity, session_registry, session_registry_state, status_reader
 
 _RIGHT_SEPARATOR = " · "
 _IDLE_SECONDS = 60
@@ -42,8 +42,13 @@ def add_activity_summary(row: dict[str, Any], summary: dict[str, int]) -> None:
 
 
 def list_groups(
-    *, human: bool, root_session_id: str | None, include_terminated: bool, logical_owner: str | None = None
+    *,
+    human: bool,
+    root_session_id: str | None,
+    include_terminated: bool,
+    logical_owner: str | None = None,
 ) -> list[tuple[str, list[dict[str, Any]]]]:
+    """委譲先の一覧をrootごとに返す。  pyfltr: allow-comment"""
     living_roots = session_activity.living_root_session_ids() if human else frozenset()
     root_ids = (
         sorted(set(shared_layout.list_root_session_ids()) | living_roots)
@@ -310,6 +315,47 @@ def retained_session(root_session_id: str, session_id: str, *, owner_status_file
     return session
 
 
+RELEASED_ACTION = "解放済み（send_messageで同じ会話を継続できる）"
+RELEASED_NEXT_ACTION = "結果は保持していない。続けるならsend_messageで同じsession_idへ指示を送る"
+
+
+RELEASED_LIMIT = 10
+"""一覧へ加える解放済みの委譲先の、rootごとの上限。解放が新しい順に残す。  pyfltr: allow-comment"""
+
+RELEASED_OMITTED_NEXT_ACTION = "省いた委譲先も、session_idが分かれば`atk agents show`で確かめ、send_messageで継続できる"
+
+
+def with_released(
+    groups: list[tuple[str, list[dict[str, Any]]]],
+) -> tuple[list[tuple[str, list[dict[str, Any]]]], int]:
+    """保持期限などで解放したが、送信で再開できる委譲先を、所有するrootの一覧へ加える。  pyfltr: allow-comment
+
+    登録簿を走査するので1回の照会だけで使う。rootごとに解放が新しい`RELEASED_LIMIT`件だけを加え、省いた件数も返す。
+    """
+    listed = {row["session_id"] for _, sessions in groups for row in sessions}
+    roots = {root_id for root_id, _ in groups}
+    added: dict[str, list[dict[str, Any]]] = {}
+    for path in session_registry.registry_directory().glob("*.json"):
+        if path.stem in listed or not shared_layout.valid_session_id(path.stem):
+            continue
+        resolution = session_registry.resolve(path.stem)
+        root = resolution.owner_root_session_id
+        if resolution.state is session_registry.Resolution.RELEASED and root in roots:
+            row = _registry_row(path.stem, root, resolution)
+            if row is not None:
+                added.setdefault(root, []).append(row)
+    omitted = 0
+    for root, rows in added.items():
+        rows.sort(key=lambda item: str(item.get("released", {}).get("at") or item.get("started_at", "")), reverse=True)
+        omitted += len(rows[RELEASED_LIMIT:])
+        added[root] = rows[:RELEASED_LIMIT]
+    merged = [
+        (root_id, sorted([*sessions, *added.get(root_id, [])], key=lambda item: str(item.get("started_at", ""))))
+        for root_id, sessions in groups
+    ]
+    return merged, omitted
+
+
 def registry_session(
     session_id: str, root_session_id: str | None, *, physical_root: str | None = None
 ) -> dict[str, Any] | None:
@@ -318,11 +364,21 @@ def registry_session(
     resolution = session_registry.resolve(session_id)
     if physical_root is not None and resolution.owner_root_session_id != physical_root:
         return None
+    return _registry_row(session_id, root_session_id, resolution)
+
+
+def _registry_row(
+    session_id: str, root_session_id: str | None, resolution: session_registry.SessionResolution
+) -> dict[str, Any] | None:
+    """登録簿の記録から、照会に出す委譲先の行を作る。  pyfltr: allow-comment
+
+    解放済みは、送信で再開できるか中断したturnがある時だけ出す。
+    """
     info = resolution.resume_info or resolution.handoff_info
     shown = {session_registry.Resolution.RUNNING, session_registry.Resolution.TERMINAL}
-    if info is None or not (
-        resolution.state in shown or resolution.state is session_registry.Resolution.RELEASED and resolution.interrupted_turns
-    ):
+    released = resolution.state is session_registry.Resolution.RELEASED
+    resumable = released and session_registry_state.resumable_after_release(resolution)
+    if info is None or not (resolution.state in shown or released and (resolution.interrupted_turns or resumable)):
         return None
     session: dict[str, Any] = {
         "session_id": session_id,
@@ -338,6 +394,13 @@ def registry_session(
     }
     if info.started_at is not None:
         session["started_at"] = info.started_at
+    if resumable:
+        session["last_action"] = RELEASED_ACTION
+        session["released"] = {
+            "reason": resolution.released_reason,
+            "at": resolution.released_at,
+            "next_action": RELEASED_NEXT_ACTION,
+        }
     error = result_projection.resolution_interruption_error(resolution)
     if error is not None:
         session["error"] = error

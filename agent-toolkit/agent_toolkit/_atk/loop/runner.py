@@ -32,7 +32,7 @@ from typing import Any
 from filelock import FileLock, Timeout
 
 from agent_toolkit._atk import lane_records, lane_report, outcome
-from agent_toolkit._atk.loop import children, launches, leases, sessions, urgent
+from agent_toolkit._atk.loop import children, launches, leases, sessions, supervisor_records, urgent
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.run_skill_batch_evidence import plugin_version
 from agent_toolkit._common import (
@@ -85,15 +85,21 @@ def is_running(directory: pathlib.Path) -> bool:
 
 
 def generation(plugin_root: pathlib.Path) -> str:
-    """配布物の世代。コードの内容と依存の固定内容（launch.py.lock）から決める。  pyfltr: allow-comment
+    """配布物の世代。コードの内容と依存の固定内容（launch.py.lock）から決める。
 
-    公開中の配布物で動く時は、配布物のディレクトリが不変なので値も変わらない。`step`へ渡し、後任が読み込む配布物の変化を表す。
+    試験と試験補助（`_testing/`）は実行時に読まないため含めず、
+    それだけの変更でオーケストレーターを交代させない。
+    公開中の配布物で動く時は、配布物のディレクトリが不変なので値も変わらない。
+    `step`へ渡し、後任が読み込む配布物の変化を表す。  pyfltr: allow-comment
     """
     files = sorted(
         path
         for pattern in ("agent_toolkit/**/*.py", "scripts/*", "skills/**/*.md")
         for path in plugin_root.glob(pattern)
-        if path.is_file() and not path.name.endswith("_test.py") and "__pycache__" not in path.parts
+        if path.is_file()
+        and not path.name.endswith("_test.py")
+        and "__pycache__" not in path.parts
+        and "_testing" not in path.parts
     )
     code = code_digest(plugin_version(plugin_root), ((path.relative_to(plugin_root), path.read_bytes()) for path in files))
     lock = plugin_root / "scripts" / "launch.py.lock"
@@ -106,7 +112,7 @@ def published_root(running: pathlib.Path) -> pathlib.Path | None:
 
     作業ツリー（`<dotfiles>/agent-toolkit`）と配布物（`<dotfiles>/.local-plugin-marketplace/releases/<ID>/agent-toolkit`）の
     どちらで動いていても、同じ`marketplace.json`の`source`から求める。
-    `pytools/_internal/codex_plugin_manifests.py`の`marketplace_plugin_root`と同じ読み方で、別パッケージなので小さく持つ。
+    `pytools/_internal/local_plugin_release.py`の`marketplace_plugin_root`と同じ読み方で、別パッケージなので小さく持つ。
     """
     parents = running.parents
     if len(parents) > 2 and parents[1].name == _RELEASES and parents[2].name == LOCAL_MARKETPLACE:
@@ -190,14 +196,17 @@ class AgentsOperations:
         self._urgent = urgent.UrgentScan(sync_remote=True)
         self._reported_usage_wait: tuple[str, str, str] | None = None
 
-    def start(self, key: str, arguments: Mapping[str, Any]) -> sv.Launch:
+    def start(self, key: str, arguments: Mapping[str, Any]) -> supervisor_records.Launch:
         launch = launches.ensure(self.supervisor_id, key, lambda: dict(arguments), self.directory / "launch")
-        return sv.Launch(launch.state, launch.session_id, launch.detail)
+        return supervisor_records.Launch(launch.state, launch.session_id, launch.detail)
 
     def stop(self, session_id: str) -> None:
         # 前任の会話を破棄する（turn中なら先に中断する）。失敗しても後任は動けるので記録だけ残す。  # pyfltr: allow-comment
         for command in ("kill", "stop"):
-            arguments = json.dumps({"session_id": session_id})
+            request: dict[str, object] = {"session_id": session_id}
+            if command == "kill":
+                request["timeout"] = children.KILL_WAIT_SECONDS
+            arguments = json.dumps(request)
             result = children.atk(
                 ["agents", command, "--arguments", arguments], session_id=self.supervisor_id, timeout=children.KILL_SECONDS
             )
@@ -220,7 +229,7 @@ class AgentsOperations:
             value = children.json_output(result)
         except ValueError:
             return sv.SessionInfo(sv.UNREACHABLE)
-        limited, resets_at = sv.usage_limit(value)
+        limited, resets_at = supervisor_records.usage_limit(value)
         self._report_usage_wait(session_id, value)
         return sv.SessionInfo(
             str(value.get("status") or ""),
@@ -229,6 +238,7 @@ class AgentsOperations:
             limited,
             resets_at,
             str(value["started_at"]) if value.get("started_at") else None,
+            value.get("result_held") is True,
         )
 
     def _report_usage_wait(self, session_id: str, value: Mapping[str, Any]) -> None:
@@ -267,13 +277,20 @@ class AgentsOperations:
         path = self.directory / "launch" / "send.json"
         path.parent.mkdir(parents=True, exist_ok=True)
         atomic_write(path, arguments)
-        result = children.atk(
-            ["agents", "send-message", "--arguments-file", str(path)], session_id=self.supervisor_id, timeout=180
-        )
+        try:
+            result = children.atk(
+                ["agents", "send-message", "--arguments-file", str(path)], session_id=self.supervisor_id, timeout=180
+            )
+        except (OSError, subprocess.SubprocessError) as error:
+            print(f"オーケストレーターへ送れない: {error}", flush=True)
+            return sv.SEND_FAILED
         ok, detail = children.outcome(result)
         if not ok:
             print(f"オーケストレーターへ送れない: {detail}", flush=True)
-            return None
+            # 記録の無い会話はどの送信でも再開できない。  # pyfltr: allow-comment
+            # 他の失敗は、起動枠の待ち・成否の未確定・再開の競合など一時的なものも含む。  # pyfltr: allow-comment
+            # 文言では区別しきれないので、続いた時間でスーパーバイザーが判定する。  # pyfltr: allow-comment
+            return sv.UNRESUMABLE if sessions.UNKNOWN in result.stdout + result.stderr else sv.SEND_FAILED
         try:
             delivery = children.json_output(result).get("delivery")
         except ValueError:
@@ -309,7 +326,20 @@ class AgentsOperations:
 
     def integration_queue(self) -> list[tuple[str, str, list[str]]]:
         try:
-            return lane_report.integration_groups(lane_records.session_directory(self.supervisor_id))
+            root = lane_records.lanes_root()
+            directories = [path for path in sorted(root.iterdir()) if path.is_dir()] if root.is_dir() else []
+            callers = frozenset({self.supervisor_id})
+
+            def owned(record: dict[str, Any]) -> bool:
+                # 持ち主は割当のWIのリースで決まる。スーパーバイザーがリースを持つレーンだけを数える。  # pyfltr: allow-comment
+                # 割当を読めない登録は、旧来の読めない登録と同じく数えない。  # pyfltr: allow-comment
+                try:
+                    return bool(lane_records.processing_wis(record)) and not lane_records.foreign_leases(record, callers)
+                except Exception as error:  # noqa: BLE001  # 割当の読み取りの失敗で伝言を止めない
+                    print(f"レーン{record.get('lane')}の割当を読めないため、集約の候補から外す: {error}", flush=True)
+                    return False
+
+            return lane_report.integration_groups(*directories, include=owned)
         except (OSError, ValueError) as error:
             print(f"統合を待つレーンを読めないため、集約の候補を伝言に添えない: {error}", flush=True)
             return []

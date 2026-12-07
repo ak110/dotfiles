@@ -81,3 +81,23 @@ def test_the_next_action_of_a_worker_end_reaches_the_orchestrator(tmp_path: path
     assert "後任を起動する: atk agents start --handoff-from worker-a" in item
     assert "応答待ち（返却から 5 秒）" in item
     assert "次の操作" not in text[text.index("worker-b") :], "案内の無い終了には付けない"
+
+
+def test_integration_groups_join_placements_and_keep_only_included_lanes(tmp_path: pathlib.Path) -> None:
+    """登録はリポジトリ・統合先ごとの置き場所と旧い会話の置き場所に分かれうるので、置き場所をまたいで組を作る。
+
+    持ち主を限定する`include`が偽を返したレーンは数えない。  pyfltr: allow-comment
+    """
+    _lane(tmp_path / "placement", "lane-a", "/repo", "develop", "integration_ready")
+    _lane(tmp_path / "legacy", "lane-b", "/repo", "develop", "integration_ready")
+    _lane(tmp_path / "legacy", "lane-z", "/repo", "develop", "integration_ready")
+    directories = (tmp_path / "placement" / "lanes", tmp_path / "legacy" / "lanes")
+    assert lane_report.integration_groups(*directories) == [("/repo", "develop", ["lane-a", "lane-b", "lane-z"])]
+    assert lane_report.integration_groups(*directories, include=lambda record: record["lane"] != "lane-z") == [
+        ("/repo", "develop", ["lane-a", "lane-b"])
+    ]
+    assert not lane_report.integration_groups(*directories, include=lambda record: record["lane"] == "lane-a")
+    _lane(tmp_path / "legacy", "lane-a", "/repo", "develop", "integration_ready")
+    assert lane_report.integration_groups(*directories) == [("/repo", "develop", ["lane-a", "lane-b", "lane-z"])], (
+        "両方の置き場所に登録が残るレーンは1回だけ数える"
+    )

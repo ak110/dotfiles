@@ -12,7 +12,10 @@ from agent_toolkit._atk.wi import filenames as _wi_filenames
 from agent_toolkit._atk.wi import frontmatter as _frontmatter
 from agent_toolkit._atk.wi import lease as _lease
 from agent_toolkit._atk.wi import sync as _wi_sync
+from agent_toolkit._atk.wi import waits as _waits
 from agent_toolkit._atk.wi.constants import (
+    WI_COOLDOWN_REASON_KEY,
+    WI_HOLD_RECORD_KEY,
     WI_STATE_ADOPTED,
     WI_STATE_HOLD,
     WI_STATE_INBOX,
@@ -34,6 +37,7 @@ def _update_transition_metadata(
     action: str,
     now: datetime.datetime,
     cooldown_days: int | None,
+    cooldown_reason: str | None,
 ) -> None:
     if action not in {"start-processing", "return-to-inbox"}:
         return
@@ -45,7 +49,10 @@ def _update_transition_metadata(
         data, body = parsed
         if action == "return-to-inbox" and cooldown_days is not None:
             deadline = now.astimezone(datetime.UTC) + datetime.timedelta(days=cooldown_days)
+            data.pop(WI_COOLDOWN_REASON_KEY, None)
+            data.pop("cooldown_until", None)
             data["cooldown_until"] = deadline.isoformat()
+            data[WI_COOLDOWN_REASON_KEY] = cooldown_reason
         else:
             data.pop("cooldown_until", None)
         updated = _frontmatter.serialize_frontmatter(data, body)
@@ -65,6 +72,8 @@ def _apply_transition(
     effect_check_reason: str | None,
     answer_notes: dict[pathlib.Path, str],
     lease: _lease.Lease | None,
+    cooldown_reason: str | None = None,
+    hold_reason: str | None = None,
 ) -> None:
     destination_name = {
         "start-processing": WI_STATE_PROCESSING,
@@ -87,7 +96,8 @@ def _apply_transition(
         and _wi_entries.entry_type_of(path, path.read_text(encoding="utf-8")) == WI_TYPE_AWI
     }
     _effect_check.validate_adoption_effect(effect_check, effect_check_reason)
-    _update_transition_metadata(paths, action=action, now=now, cooldown_days=cooldown_days)
+    _update_transition_metadata(paths, action=action, now=now, cooldown_days=cooldown_days, cooldown_reason=cooldown_reason)
+    held = _waits.hold_record(now, hold_reason) if action == "hold" else None
     for path in paths:
         if action in {"adopt", "reject"}:
             _wi_entries.stamp_result(
@@ -105,6 +115,8 @@ def _apply_transition(
         if action in {"return-to-inbox", "hold"} and _wi_entries.entry_state_of(path) in {WI_STATE_ADOPTED, WI_STATE_REJECTED}:
             body = _wi_entries.without_last_result_section(body)
         data["state"] = destination_name
+        if held is not None:
+            data[WI_HOLD_RECORD_KEY] = held
         if lease is not None:
             data[_lease.KEY] = lease.to_frontmatter()
         if path in tracked_awis:
@@ -155,6 +167,8 @@ def transition_entries(
     effect_check_reason: str | None = None,
     lease: _lease.Lease | None = None,
     answer_dispositions: str | None = None,
+    cooldown_reason: str | None = None,
+    hold_reason: str | None = None,
 ) -> list[str]:
     _preflight.validate_transition_options(
         action,
@@ -162,6 +176,9 @@ def transition_entries(
         state=state,
         expected_content=expected_content,
         cooldown_days=cooldown_days,
+    )
+    cooldown_reason, hold_reason = _preflight.validate_wait_options(
+        action, cooldown_days=cooldown_days, cooldown_reason=cooldown_reason, hold_reason=hold_reason
     )
     inbox_dir = private_notes / WI_STATE_INBOX
     _wi_filenames.validate_filenames_only(filenames, inbox_dir)
@@ -214,6 +231,8 @@ def transition_entries(
             effect_check_reason=effect_check_reason,
             answer_notes=answer_notes,
             lease=(lease or _lease.acquire(now)) if action == "start-processing" else None,
+            cooldown_reason=cooldown_reason,
+            hold_reason=hold_reason,
         )
         for path in attachment_paths:
             path.unlink()
@@ -246,7 +265,12 @@ def apply_bulk_transition(
     lease: _lease.Lease | None = None,
     actor_is_agent: bool = False,
     answer_dispositions: str | None = None,
+    cooldown_reason: str | None = None,
+    hold_reason: str | None = None,
 ) -> list[str]:
+    cooldown_reason, hold_reason = _preflight.validate_wait_options(
+        action, cooldown_days=cooldown_days, cooldown_reason=cooldown_reason, hold_reason=hold_reason
+    )
     paths = [entry[0] for entry in candidates]
     _preflight.validate_transition_targets(
         paths,
@@ -274,6 +298,8 @@ def apply_bulk_transition(
         effect_check=effect_check,
         effect_check_reason=effect_check_reason,
         answer_notes=answer_notes,
+        cooldown_reason=cooldown_reason,
+        hold_reason=hold_reason,
     )
     message = _transition_commit_message(action, len(paths), note)
     changed = [str(path.relative_to(notes)) for path in paths]

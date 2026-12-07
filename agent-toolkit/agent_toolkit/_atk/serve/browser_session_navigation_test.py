@@ -1,4 +1,5 @@
 import asyncio
+import datetime
 import json
 import os
 import re
@@ -15,7 +16,7 @@ from agent_toolkit._atk.serve.browser_support_test import (  # noqa: F401  # pyl
     _screen_harness_fixture,
     _ScreenHarness,
 )
-from agent_toolkit._testing.serve_browser_sessions_support import _wait_record_notification
+from agent_toolkit._testing.serve_browser_sessions_support import _show_all_events, _wait_record_notification
 
 pytestmark = [
     pytest.mark.browser,
@@ -212,8 +213,10 @@ async def test_long_session_can_search_jump_and_link_without_initially_rendering
     await page.goto(link)
     await page.locator("#session-reading").wait_for(state="visible")
     await expect(page.locator("#detail .event-linked")).to_contain_text("目印の検索語")
+    await page.get_by_label("会話だけ").uncheck()
+    assert "view=all" in page.url
     await page.get_by_label("会話だけ").check()
-    assert "view=conversation" in page.url
+    assert "view=" not in page.url
     if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
         await page.screenshot(path=Path(directory) / "002-conversation-search.png")
 
@@ -235,6 +238,7 @@ async def test_sessions_and_agents_share_wi_reference_dialog(screen_harness: _Sc
     record.write_text("".join(json.dumps(entry, ensure_ascii=False) + "\n" for entry in records), encoding="utf-8")
     await page.goto(screen_harness.base_url + "/sessions")
     await page.locator('#sessions .session-item[data-engine="claude"]').click()
+    await _show_all_events(page)
     summary = page.locator("#detail .kind-tool_result summary")
     expect = playwright.async_api.expect
     reference_text = summary.locator(".event-reference-text").first
@@ -334,11 +338,23 @@ async def test_session_detail_recovers_without_reopening_the_record(screen_harne
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_session_detail_permission_error_is_not_retried(screen_harness: _ScreenHarness) -> None:
+@pytest.mark.parametrize("subscription_delay", [0.0, 1.0], ids=["prompt-subscription", "late-subscription"])
+async def test_session_detail_permission_error_is_not_retried(
+    screen_harness: _ScreenHarness, subscription_delay: float
+) -> None:
     (record,) = (screen_harness.root.parent / "claude" / "projects").glob("*/*.jsonl")
     page = screen_harness.page
+    # pyfltr: allow-comment 実時間の時計では、負荷で購読の登録が初期取得の待ちの上限より遅れると、
+    # pyfltr: allow-comment 購読の確立による取り直しが詳細を2回目に要求する。時計を止めて初期取得を購読の後にそろえる。
     await page.clock.install()
+    await page.clock.pause_at(datetime.datetime.now(datetime.UTC) + datetime.timedelta(seconds=1))
     requests: list[str] = []
+
+    async def delayed(route: playwright.async_api.Route) -> None:
+        await asyncio.sleep(subscription_delay)
+        await route.continue_()
+
+    await page.route("**/api/sessions/events*", delayed)
 
     async def denied(route: playwright.async_api.Route) -> None:
         requests.append(route.request.url)
@@ -354,6 +370,8 @@ async def test_session_detail_permission_error_is_not_retried(screen_harness: _S
             re.compile(r"^アクセスが拒否されました。接続先の認証または読み取り権限を確認してください。 .*browser-test")
         )
         await playwright.async_api.expect(page.locator("#update-status")).to_be_hidden()
+        # 遅れた購読が届いてから数える。  # pyfltr: allow-comment
+        await asyncio.sleep(subscription_delay + 0.5)
         await page.clock.run_for(3_000)
         assert len(requests) == 1
         if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
@@ -363,6 +381,7 @@ async def test_session_detail_permission_error_is_not_retried(screen_harness: _S
                 await page.screenshot(path=Path(directory) / f"093627-session-permission-{width}.png")
     finally:
         await page.unroute(pattern, denied)
+        await page.unroute("**/api/sessions/events*", delayed)
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -529,7 +548,7 @@ async def test_session_report_markdown_and_result_follow_the_view_mode(screen_ha
     record.write_text("".join(json.dumps(entry, ensure_ascii=False) + "\n" for entry in entries), encoding="utf-8")
     page = screen_harness.page
     query = urlencode({"host": "browser-test", "engine": "claude", "path": record.as_posix()})
-    await page.goto(screen_harness.base_url + "/sessions?" + query)
+    await page.goto(screen_harness.base_url + "/sessions?" + query + "&view=all")
     report = page.locator("#detail .kind-user_report")
     expect = playwright.async_api.expect
     await expect(report.locator("strong")).to_have_text("報告の本文")

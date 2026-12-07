@@ -5,14 +5,15 @@
 
 ## 自ホストのdotfilesの更新（`dotfiles-update`）
 
-処理中のリポジトリがdotfilesかどうか、このホストが公開を担当するかによらず行い、自ホストだけを更新する（他ホストへの反映は公開担当が行う）。
+処理中のリポジトリがdotfilesかどうか、このホストが公開を担当するかによらず行い、自ホストだけを更新する。
 
 1. 作業ツリーが実際に追跡する系統（`develop`、`master`など）を`git rev-parse --abbrev-ref @{upstream}`で確かめ、上流を`git fetch`する。
 2. 候補は上流の先端の完全OIDで、`develop`ではそのCIの全実行の成功（`gh run list --commit <OID>`）、`master`ではリリースを要する。
-   候補で`atk serve versions --published <OID> --published-branch <追跡系統>`が一致し、前回の`update-dotfiles`が終了0なら実行しない（統合が先に入るHEADで判定しない）。
+   候補で`atk serve versions --published <OID> --published-branch <追跡系統>`が一致し、前回の`update-dotfiles`が終了0なら実行しない。
 3. 実行する時は、担当への指示を出し終えた区切りでオーケストレーター自身が`update-dotfiles --published-head <候補>`（Windowsは通常ユーザー権限の`update-dotfiles.cmd`）を実行し、終了コードと手順2の照会の一致を確かめる。
    同時の実行は`update-dotfiles`自身の排他に任せる。
-   候補が条件を満たさない回と、候補に無いcommit（push前の統合）か上流の前進で止まった回は、失敗とせず理由をturnの出力に残して次の期日に確かめ直す（CI失敗は`alerts`が扱う）。
+   push前の統合でHEADが先行していても、HEADを保って候補の内容を反映し、照会は「公開OIDを含む」で一致とする。
+   候補が条件を満たさない回と、上流の前進か候補との分岐で止まった回は、失敗とせず理由をturnの出力に残して次の期日に確かめ直す（CI失敗は`alerts`が扱う）。
    cleanでないと止まった時は、`mise.lock`だけの差分なら破棄して実行し直し、他は手順4で調べる。
 4. 失敗、不一致、時間切れ、普段より明らかに遅い実行は、`update-dotfiles logs`と`sync-report.json`で原因を調べて対処し、自分で直せないものはWIにする。
    直るまでは今のバージョンで巡回を続け、診断と再開の条件をturnの出力に残す。
@@ -33,9 +34,15 @@ CI失敗のAWIは原因に合う担当（CI修正）へ、取り込んだIssue�
 `atk wi list`で、前回の再判定より後に増えた着手可能なAWI、回答が付いたUWI、期限を過ぎた冷却・延期の候補を確かめ、本スキル「選定」の基準で着手するか見送るかを決める。
 急ぎ（`priority: urgent`）の新着はスーパーバイザーが期日を待たずに`urgent-`の行で渡すので、この期日では拾い残しだけを確かめる。
 
+同じ一覧の`--jsonl`で冷却と保留も見直す。
+契機が無いか作業で解ける条件を待つ冷却期限は、期限前でも外して担当か依存に置き換え、期限切れも外す。
+保留は、主体が`atk agents list --include-terminated`で終了済みか、理由無く時が経ったものを、担当を決めるか、編集が不要なら解除する。
+
 続けて`atk wi process-loop exec -- status`で、取り込み先ごとのレーン数・通常のレーンのWI件数・未割当の件数と指摘を読む。
 指摘`lane_underfilled`か`lane_capacity_idle`が出ていれば、待っている関連するWIを既存レーンへ合流させるか、まとめたレーンを起動するかを決める。
 件数の基本と合流の条件は`agent-toolkit:process-wi/SKILL.md`「レーン分けと配分」に従う。
+
+続けて`atk wi process-loop status`の件数と、`atk status`の「見込み超過」「未確認」の全件（レーンと止まっている工程）を読み、`agent-toolkit:process-loop/SKILL.md`「処理量の目標と未達時の処置」に従う。
 
 着手する候補が無かった時に限り、CIと同じ対象のうちGitHubのリポジトリで`agent-toolkit:process-wi/SKILL.md`「オーケストレーターの手順」を行う。
 

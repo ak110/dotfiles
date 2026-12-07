@@ -88,7 +88,7 @@ def test_integrate_first_call_accepts_all_agreed_distinct_sessions(
     worktree = pathlib.Path(record["worktree"])
     (worktree / "feature.txt").write_text("統合する成果", encoding="utf-8")
     head = git_repository.commit_all(worktree, "統合する成果")
-    sessions = [record["session_id"], "lane-writer", "integration-main"]
+    sessions = ["lane-test-session", "lane-writer", "integration-main"]
     assert len(set(sessions)) == 3
     _caller(monkeypatch)
     _running(sessions[0], worktree)
@@ -107,7 +107,7 @@ def test_integrate_first_call_accepts_all_agreed_distinct_sessions(
     assert "integration" not in json.loads(pathlib.Path(record["record_path"]).read_text(encoding="utf-8"))
 
     code, result, stderr = _invoke(
-        capsys, *_integration_args(record, repo, manifest, head), "--session-id", record["session_id"], *writers
+        capsys, *_integration_args(record, repo, manifest, head), "--session-id", sessions[0], *writers
     )
 
     assert code == 0, stderr
@@ -117,7 +117,7 @@ def test_integrate_first_call_accepts_all_agreed_distinct_sessions(
     assert finalized.read_text(encoding="utf-8") == "finalized"
     assert "統合済み" in selected.read_text(encoding="utf-8")
     persisted = json.loads(pathlib.Path(record["record_path"]).read_text(encoding="utf-8"))
-    assert persisted["session_id"] == sessions[0]
+    assert "session_id" not in persisted
     assert persisted["integration"]["phase"] == "finalized"
 
 
@@ -416,8 +416,8 @@ def test_integrate_rejects_invalid_finalization_references(
     assert code == 2 and reason in stderr
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == target_head
     if not extra:
-        assert "atk lane create" in stderr and "--session-id" in stderr
-        code, recovered, stderr = _invoke(capsys, *_create_args(repo, selected), "--session-id", record["session_id"])
+        assert "atk lane create" in stderr
+        code, recovered, stderr = _invoke(capsys, *_create_args(repo, selected))
         assert code == 0 and recovered["lane_started_at"], stderr
         tree = pathlib.Path(record["worktree"])
         (tree / "feature").write_text("成果", encoding="utf-8")

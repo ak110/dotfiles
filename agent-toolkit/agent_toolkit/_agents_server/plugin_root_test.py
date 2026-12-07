@@ -44,6 +44,57 @@ def test_independent_checkout_retains_each_new_dirty_input_and_reuses_held_child
         assert plugin_root_leases.plugin_root_in_use(first.parent)
 
 
+@pytest.mark.parametrize("changed_during_copy", [False, True])
+def test_new_copy_reads_destination_only_when_source_changed_during_copy(tmp_path, monkeypatch, changed_during_copy):
+    source = _source(tmp_path)
+    digested: list[pathlib.Path] = []
+    original_digest = plugin_root.service_distribution.content_digest
+    original_copytree = shutil.copytree
+
+    def digest(root: pathlib.Path) -> str:
+        digested.append(root.resolve())
+        return original_digest(root)
+
+    depth = 0
+
+    def copytree(*args, **kwargs):
+        nonlocal depth
+        depth += 1
+        try:
+            result = original_copytree(*args, **kwargs)
+        finally:
+            depth -= 1
+        if changed_during_copy and depth == 0:
+            (source / "content.py").write_text("value = 2\n", encoding="utf-8")
+        return result
+
+    monkeypatch.setattr(plugin_root.service_distribution, "content_digest", digest)
+    monkeypatch.setattr(plugin_root.shutil, "copytree", copytree)
+    copy = plugin_root.resolve_stable_plugin_root(source, independent=True)
+
+    marker = json.loads((copy.parent / plugin_root_leases.SHARED_PLUGIN_ROOT_MARKER).read_text(encoding="utf-8"))
+    assert marker["digest"] == original_digest(copy)
+    assert (copy.resolve() in digested) is changed_during_copy
+    monkeypatch.setattr(plugin_root.shutil, "copytree", original_copytree)
+    reused = plugin_root.resolve_stable_plugin_root(source, independent=True)
+    assert (reused == copy) is not changed_during_copy
+
+
+def test_copy_leaves_out_what_the_content_digest_ignores(tmp_path):
+    source = _source(tmp_path)
+    for name in (".pytest_cache", ".ruff_cache", "node_modules", "__pycache__"):
+        (source / name).mkdir()
+        (source / name / "cached").write_text("generated\n", encoding="utf-8")
+    (source / "agent_toolkit" / ".ruff_cache").mkdir(parents=True)
+
+    copy = plugin_root.resolve_stable_plugin_root(source, independent=True)
+
+    assert sorted(path.name for path in copy.iterdir()) == [".claude-plugin", "agent_toolkit", "content.py"]
+    assert not (copy / "agent_toolkit" / ".ruff_cache").exists()
+    marker = json.loads((copy.parent / plugin_root_leases.SHARED_PLUGIN_ROOT_MARKER).read_text(encoding="utf-8"))
+    assert marker["digest"] == plugin_root.service_distribution.content_digest(copy)
+
+
 def test_independent_copy_failure_never_falls_back_to_source(tmp_path, monkeypatch):
     source = _source(tmp_path)
 

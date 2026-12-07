@@ -154,6 +154,24 @@ def test_cli_reads_and_writes_account_rows_and_clears_them(tmp_path: pathlib.Pat
     assert json.loads(capsys.readouterr().out) == {}
 
 
+def test_codex_reserve_settings_follow_cli_and_account_rows(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+    usage_settings.record_metadata("codex", {"account": "codex-a", "contract": "pro"})
+    assert config.codex_reserve_margin() == ""
+    assert _main(tmp_path, "config", "set", "codex_worker_quota_margin_percent", "20") == 2
+    assert config.codex_reserve_margin() == ""
+    assert _main(tmp_path, "config", "set", "--account", "current", "codex_worker_quota_margin_percent", "20") == 0
+    assert config.codex_reserve_margin() == "20"
+    assert _main(tmp_path, "config", "set", "--account", "current", "codex_worker_quota_margin_percent", "100") == 2
+    assert _main(tmp_path, "config", "set", "--account", "current", "codex_worker_quota_guard", "false") == 0
+    assert config.codex_reserve_margin() is None
+    assert json.loads(config.resolve_mutable_setting("account_settings")) == {
+        "codex:codex-a": {"codex_worker_quota_margin_percent": "20", "codex_worker_quota_guard": "false"}
+    }
+    assert _main(tmp_path, "config", "set", "--account", "current", "codex_worker_quota_guard", "--clear") == 0
+    assert config.codex_reserve_margin() == "20"
+    capsys.readouterr()
+
+
 @pytest.mark.parametrize(
     "argv",
     [
