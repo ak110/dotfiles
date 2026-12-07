@@ -1,0 +1,151 @@
+"""スーパーバイザーが1時間ごとに起動する監査役の起動・回収・受領。  pyfltr: allow-comment"""
+
+from __future__ import annotations
+
+import pathlib
+import subprocess
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, Any
+
+from agent_toolkit._atk.loop.supervisor_records import (
+    AUDIT_DIRECTORY,
+    AUDIT_INTERVAL_SECONDS,
+    AUDIT_LABEL,
+    AUDIT_LAST,
+    AUDIT_NOTHING,
+    AUDIT_ROLE,
+    AUDIT_TIMEOUT_SECONDS,
+    LAUNCH_TIMEOUT_SECONDS,
+    Operations,
+    State,
+)
+from agent_toolkit._common.atomic_file import atomic_write
+
+
+class Audits:
+    """監査役の起動と結果の受領。`Supervisor`が継承する。  pyfltr: allow-comment"""
+
+    directory: pathlib.Path
+    ops: Operations
+    state: State
+
+    if TYPE_CHECKING:
+
+        def _save(self) -> None: ...
+
+        def _write_contract(self) -> pathlib.Path: ...
+
+    def _audit(self, now: float) -> None:
+        """監査役を1時間ごとに独立した会話で起動し、turnの終了か打ち切りで破棄する。
+
+        同時には1つだけ起動する。前回の監査の起動から間隔が過ぎても、その後にオーケストレーターを起こしていなければ省く
+        （点検する新しい行動が無いため）。監査役はスーパーバイザーが起動し、結果はスーパーバイザーがオーケストレーターへ渡す。
+        オーケストレーターに起動と受領を任せると、都合の悪い指摘を起動しないか、受け取っても処置せずに済ませられるためである。
+        監査役の起動・停止の失敗はオーケストレーターの運転を止めないので、記録して次の点検へ回す。  pyfltr: allow-comment
+        """
+        st = self.state
+        self._reap_audits(now)
+        if st.audit_session is not None:
+            assert st.audit_started_at is not None
+            if st.audit_ended or now - st.audit_started_at >= AUDIT_TIMEOUT_SECONDS:
+                if not st.audit_ended:
+                    print(f"監査役{st.audit_session}が{AUDIT_TIMEOUT_SECONDS}秒で終わらないため破棄する", flush=True)
+                self.ops.stop(st.audit_session)
+                st.audit_session = None
+                st.audit_ended = False
+                self._save()
+            return
+        if not st.audit_launching:
+            if st.orchestrator is None or st.usage_limit_until is not None or st.periodic_origin is None:
+                return
+            since = st.audit_started_at if st.audit_started_at is not None else st.periodic_origin
+            if now - since < AUDIT_INTERVAL_SECONDS or st.last_wake_at < since:
+                return
+            st.audit_started_at = now
+            st.audit_launching = True
+            self._save()
+        key = f"audit:{st.audit_attempt}"
+        try:
+            launch = self.ops.start(key, self._audit_arguments())
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            print(f"監査役の起動（{key}）を受け付けさせられない: {error}。次の点検で同じ起動を照会し直す", flush=True)
+            return
+        if launch.state == "started" and launch.session_id:
+            st.audit_session = launch.session_id
+        elif launch.state == "pending" and now - (st.audit_started_at or now) < LAUNCH_TIMEOUT_SECONDS:
+            return
+        else:
+            if launch.state != "failed":
+                st.audit_abandoned[key] = now
+            print(f"監査役を起動できない（{launch.state}）: {launch.detail}。次の間隔で起動し直す", flush=True)
+        st.audit_attempt += 1
+        st.audit_launching = False
+        self._save()
+
+    def _reap_audits(self, now: float) -> None:
+        """見限った起動から後で現れた監査役を破棄する。監査役は常に1つにする。
+
+        起動の記録が確定しないまま打ち切りの時間を過ぎた鍵は照会をやめる（その頃には監査役のturnも打ち切りの対象である）。
+        pyfltr: allow-comment
+        """
+        st = self.state
+        if not st.audit_abandoned:
+            return
+        kept: dict[str, float] = {}
+        for key, since in st.audit_abandoned.items():
+            try:
+                launch = self.ops.start(key, self._audit_arguments())
+            except (OSError, ValueError, subprocess.SubprocessError) as error:
+                print(f"見限った監査役の起動（{key}）を照会できない: {error}。次の点検で照会し直す", flush=True)
+                kept[key] = since
+                continue
+            if launch.state == "started" and launch.session_id:
+                print(f"見限った起動（{key}）の監査役{launch.session_id}が現れたため破棄する", flush=True)
+                self.ops.stop(launch.session_id)
+                st.audit_discarded = [*st.audit_discarded, launch.session_id][-10:]
+            elif launch.state != "failed" and now - since < AUDIT_TIMEOUT_SECONDS:
+                kept[key] = since
+        st.audit_abandoned = kept
+        self._save()
+
+    def _audit_arguments(self) -> dict[str, Any]:
+        directory = self.directory / AUDIT_DIRECTORY
+        directory.mkdir(exist_ok=True)
+        last = directory / AUDIT_LAST
+        return {
+            "cwd": str(directory),
+            "mode": "task",
+            "subagent_md_path": AUDIT_ROLE,
+            "whole_contract_path": str(self._write_contract()),
+            "label": AUDIT_LABEL,
+            "extra_params": {
+                "スーパーバイザーの記録": str(self.directory),
+                "前回の監査結果": str(last) if last.is_file() else "なし",
+            },
+        }
+
+    def _receive_audit(self, seq: int, row: Mapping[str, Any]) -> None:
+        """監査役の返却を次の監査役へ残し、伝言があればオーケストレーターへ渡す項目にする。  pyfltr: allow-comment
+
+        次の監査役が前回の指摘の処置を確かめられるよう、直近の返却だけを`audit/last.md`へ上書きで残す。
+        """
+        st = self.state
+        st.audit_ended = True
+        source = row.get("agent_message_path")
+        try:
+            text = pathlib.Path(str(source)).read_text(encoding="utf-8", errors="replace") if source else ""
+        except OSError:
+            text = ""
+        if row.get("status") != "completed" or not text:
+            print(
+                f"監査役{st.audit_session}が結果を返さずに終わった（状態 {row.get('status')}）。"
+                f"会話を破棄して次の間隔で起動し直す。原因はatk agents logs {st.audit_session}で確かめる",
+                flush=True,
+            )
+            return
+        atomic_write(self.directory / AUDIT_DIRECTORY / AUDIT_LAST, text)
+        # 結果はオーケストレーターの会話に残し、process-loop画面の会話の表示に時系列で出す。  # pyfltr: allow-comment
+        # 監査のための別の記録は溜めない。  # pyfltr: allow-comment
+        # 伝言の無い結果は、それだけでは起こさずに次の起こしへ添える。  # pyfltr: allow-comment
+        quiet = any(line.strip() == AUDIT_NOTHING for line in text.splitlines())
+        st.pending.append({"id": f"audit-{seq}", "audit": text.strip(), "quiet": quiet})

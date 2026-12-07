@@ -381,6 +381,7 @@ def test_residual_target_state_is_still_rejected(
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == record["initial_head"]
 
 
+@pytest.mark.usefixtures("own_process_tree")
 @pytest.mark.cpu_limit(
     2.0,
     reason=(

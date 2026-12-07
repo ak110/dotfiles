@@ -7,8 +7,7 @@ from types import SimpleNamespace
 import playwright.async_api
 import pytest
 
-from agent_toolkit._atk.loop import judgment
-from agent_toolkit._atk.loop import supervisor as sv
+from agent_toolkit._atk.loop import judgment, supervisor_records
 from agent_toolkit._atk.serve import process_loop_status
 from agent_toolkit._atk.serve.browser_support_test import (  # noqa: F401  # pylint: disable=unused-import
     _browser_app,
@@ -216,14 +215,14 @@ async def test_automated_rows_are_closed_on_load_and_refresh(
         append(
             auto_message(
                 "[スーパーバイザーから 01:05]\n- [end-9] 担当 worker-a のturnが終わった。\n- 定期: キューの再判定の期日。\n"
-                f"- [audit-7] {sv.AUDIT_LINE_QUIET}\n状態: completed\n- 監査の返却の箇条書き",
+                f"- [audit-7] {supervisor_records.AUDIT_LINE_QUIET}\n状態: completed\n- 監査の返却の箇条書き",
                 source="agents-server",
                 kind="delivery",
             )
         )
         append(
             auto_message(
-                f"[スーパーバイザーから 02:05]\n- [audit-8] {sv.AUDIT_LINE_FINDINGS}\n- 統合の見送り",
+                f"[スーパーバイザーから 02:05]\n- [audit-8] {supervisor_records.AUDIT_LINE_FINDINGS}\n- 統合の見送り",
                 source="agents-server",
                 kind="delivery",
             )

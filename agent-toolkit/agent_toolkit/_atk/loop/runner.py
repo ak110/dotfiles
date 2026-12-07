@@ -32,7 +32,7 @@ from typing import Any
 from filelock import FileLock, Timeout
 
 from agent_toolkit._atk import lane_records, outcome
-from agent_toolkit._atk.loop import children, launches, leases, sessions, urgent
+from agent_toolkit._atk.loop import children, launches, leases, sessions, supervisor_records, urgent
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.run_skill_batch_evidence import plugin_version
 from agent_toolkit._common import (
@@ -196,9 +196,9 @@ class AgentsOperations:
         self._urgent = urgent.UrgentScan(sync_remote=True)
         self._reported_usage_wait: tuple[str, str, str] | None = None
 
-    def start(self, key: str, arguments: Mapping[str, Any]) -> sv.Launch:
+    def start(self, key: str, arguments: Mapping[str, Any]) -> supervisor_records.Launch:
         launch = launches.ensure(self.supervisor_id, key, lambda: dict(arguments), self.directory / "launch")
-        return sv.Launch(launch.state, launch.session_id, launch.detail)
+        return supervisor_records.Launch(launch.state, launch.session_id, launch.detail)
 
     def stop(self, session_id: str) -> None:
         # 前任の会話を破棄する（turn中なら先に中断する）。失敗しても後任は動けるので記録だけ残す。  # pyfltr: allow-comment
@@ -229,7 +229,7 @@ class AgentsOperations:
             value = children.json_output(result)
         except ValueError:
             return sv.SessionInfo(sv.UNREACHABLE)
-        limited, resets_at = sv.usage_limit(value)
+        limited, resets_at = supervisor_records.usage_limit(value)
         self._report_usage_wait(session_id, value)
         return sv.SessionInfo(
             str(value.get("status") or ""),

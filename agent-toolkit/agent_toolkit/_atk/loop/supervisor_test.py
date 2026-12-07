@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._atk.loop import periodic
+from agent_toolkit._atk.loop import periodic, supervisor_inbox, supervisor_lines, supervisor_records
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._common import context_policy, service_load
 
@@ -61,18 +61,18 @@ class FakeOps:
             self.crash_after = None
             raise Crash(point)
 
-    def start(self, key: str, arguments: Mapping[str, Any]) -> sv.Launch:
+    def start(self, key: str, arguments: Mapping[str, Any]) -> supervisor_records.Launch:
         self.launches.append(key)
         self.contracts.append(pathlib.Path(arguments["whole_contract_path"]).read_text(encoding="utf-8"))
         if self.launch_results.get(key) in ("failed", "unknown"):
-            return sv.Launch(self.launch_results[key], detail="起動の結果")
+            return supervisor_records.Launch(self.launch_results[key], detail="起動の結果")
         if key not in self.started and key not in self.launch_results:
             self.started.append(key)
             self.counter += 1
             self.status[f"orch-{self.counter}"] = "running"
             self.launch_results[key] = f"orch-{self.counter}"
         self._crash("start")
-        return sv.Launch("started", self.launch_results[key])
+        return supervisor_records.Launch("started", self.launch_results[key])
 
     def stop(self, session_id: str) -> None:
         self.stopped.append(session_id)
@@ -573,7 +573,7 @@ _RESET = datetime.datetime(2027, 1, 15, 8, tzinfo=datetime.UTC).timestamp()
     ],
 )
 def test_usage_limit_is_read_from_the_shown_session(shown: dict[str, Any], expected: tuple[bool, float | None]) -> None:
-    assert sv.usage_limit(shown) == expected
+    assert supervisor_records.usage_limit(shown) == expected
 
 
 def test_user_message_and_quiet_period_wake_the_orchestrator(tmp_path: pathlib.Path, ops: FakeOps) -> None:
@@ -643,7 +643,7 @@ def test_recorded_periodic_job_waits_until_its_next_due_time(tmp_path: pathlib.P
     supervisor.step(due + 60 + interval, "gen-1")
     assert len(ops.sent) == 3, "記録から30分で単独でも起こす"
     assert _periodic_keys(ops.sent[-1][1]) == list(periodic.KEYS)
-    assert f"前回 {sv._clock(due + 60)}" in ops.sent[-1][1]  # noqa: SLF001  # pylint: disable=protected-access
+    assert f"前回 {supervisor_lines.clock(due + 60)}" in ops.sent[-1][1]  # noqa: SLF001  # pylint: disable=protected-access
 
 
 def test_periodic_records_are_written_only_by_the_current_orchestrator(tmp_path: pathlib.Path, ops: FakeOps) -> None:
@@ -733,7 +733,7 @@ def test_a_crash_before_moving_the_inbox_file_keeps_one_item(
         moved.append(source.name)
         source.rename(target)
 
-    monkeypatch.setattr(sv.shutil, "move", move)
+    monkeypatch.setattr(supervisor_inbox.shutil, "move", move)
     with pytest.raises(Crash):
         supervisor.step(NOW + 5, "gen-1")
     monkeypatch.undo()
