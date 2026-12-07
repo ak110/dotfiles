@@ -188,10 +188,10 @@ def mutable_setting_source(
         return environment_source
     if key in temporary:
         return "一時指定"
+    if key in config_settings.SHARED_SETTING_KEYS and key in shared:
+        return "共有"
     if key in local:
         return "保存値"
-    if key in shared:
-        return "共有"
     return "省略時の値"
 
 

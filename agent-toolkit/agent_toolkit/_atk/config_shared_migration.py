@@ -20,8 +20,11 @@ _REPOSITORIES = "repositories"
 
 
 def shared_write_path() -> pathlib.Path | None:
-    path = _settings.shared_settings_path()
-    return path if path is not None and git_sync.has_remote(path.parent) else None
+    """共有設定の保存先を返す。  pyfltr: allow-comment
+
+    private-notesにremoteが無い時も同じファイルへ書き、同期はremoteができてから行う。
+    """
+    return _settings.shared_settings_path()
 
 
 def commit_values(path: pathlib.Path, values: dict[str, str], message: str, *, notes_root: pathlib.Path | None = None) -> None:
@@ -88,7 +91,12 @@ def update_shared_settings(
     next_action = f"{notes}のGit同期の状態を確認し、未同期の変更を解消してから再実行する"
     try:
         with background_sync.exclusive(notes), wi_sync.repo_lock(notes):
-            reachable = _sync(notes, path, allow_offline=allow_offline)
+            remote = git_sync.has_remote(notes)
+            if remote:
+                reachable = _sync(notes, path, allow_offline=allow_offline)
+            else:
+                wi_sync.ensure_mutation_allowed(notes)
+                reachable = False
             if git_command.output(["status", "--porcelain", "--ignored=matching", "--", tracked], notes):
                 raise _next_action.ActionableError(
                     f"{path}に未保存の変更がある", next_action="共有設定のGit作業ツリーを確認する"
@@ -101,9 +109,9 @@ def update_shared_settings(
                 commit_values(path, changed, "chore: update shared agent settings", notes_root=notes_root)
             if reachable:
                 reachable = _push_pending(notes, allow_offline=allow_offline)
-            if allow_offline:
+            if allow_offline or not remote:
                 _verify_committed(notes, tracked, changed)
-            if not reachable or git_sync.push_was_deferred(notes):
+            if remote and (not reachable or git_sync.push_was_deferred(notes)):
                 if not allow_offline:
                     raise _next_action.ActionableError(
                         f"{path}はローカルに保存したが共有先へ同期できていない", next_action=next_action

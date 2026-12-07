@@ -740,6 +740,34 @@ def _merged_repositories(
     return merged
 
 
+REPOSITORY_SCOPE_LABELS = {
+    "shared": "共有",
+    "no-origin": "この端末だけ（originが無いため共有しない）",
+    "no-shared": "この端末だけ（共有先のprivate-notesが無い端末）",
+    "pending": "この端末だけ（共有設定へ移す前の登録。次の実行で移す）",
+}
+
+
+def repository_scopes() -> dict[str, str]:
+    """登録ごとに、共通属性の保存先（`REPOSITORY_SCOPE_LABELS`のキー）を返す。  pyfltr: allow-comment"""
+    local = load_config_strict().get("repositories", "{}")
+    path = shared_settings_path()
+    shared = config_repositories.parse_shared(
+        (load_shared_settings(path).get("repositories") if path is not None else None) or "{}"
+    )
+    scopes = {}
+    for repo_id in config_repositories.merge(
+        shared, config_repositories.parse_local(local if isinstance(local, str) else "{}")
+    ):
+        if repo_id in shared:
+            scopes[repo_id] = "shared"
+        elif not config_repositories.is_shared_id(repo_id):
+            scopes[repo_id] = "no-origin"
+        else:
+            scopes[repo_id] = "no-shared" if path is None else "pending"
+    return scopes
+
+
 def repository_branch_settings(
     *, settings: dict[str, dict[str, Any]] | None = None
 ) -> dict[str, config_repositories.BranchSettings]:
@@ -801,13 +829,15 @@ def raw_mutable_setting(
         local = local_setting_strings(load_config_strict())
     if key in SPLIT_SETTING_KEYS:
         return json.dumps(_merged_repositories(local.get(key, "{}")), ensure_ascii=False)
-    if key in local:
-        return local[key]
     if key in SHARED_SETTING_KEYS:
+        # 端末側に残る共有キーは共有設定へ移すまでの値で、共有に値があれば共有の値で動く。  pyfltr: allow-comment
         if shared is None:
             path = shared_settings_path(fetch_if_stale=True)
             shared = load_shared_settings(path) if path is not None else {}
-        return shared.get(key, default if fallback is None else fallback)
+        if key in shared:
+            return shared[key]
+    if key in local:
+        return local[key]
     return default if fallback is None else fallback
 
 

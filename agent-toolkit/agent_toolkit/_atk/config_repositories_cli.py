@@ -118,6 +118,9 @@ def update_repositories(args: argparse.Namespace, *, settings_form: bool = False
     shared_fields = {key for key in config_repositories.SHARED_ATTRIBUTES if getattr(args, key, None) is not None}
     fields = {key for unit in config_repositories.SHARED_UNITS if set(unit) & shared_fields for key in unit}
     changes_shared = args.repos_subcommand != "set" or bool(fields)
+    if shared_path is not None and item is not None and repo_id not in shared:
+        # 共有に無い登録（共有へ移す前の端末側の登録）を変える時は、共有へ登録してから端末側を書く。  pyfltr: allow-comment
+        changes_shared = True
     short_name_argument = getattr(args, "short_name", None)
     if (
         args.repos_subcommand == "set"
@@ -164,7 +167,7 @@ def update_repositories(args: argparse.Namespace, *, settings_form: bool = False
         attributes = None if item is None else config_repositories.shared_attributes(item)
         config_shared_migration.update_shared_settings(
             shared_path,
-            lambda shared: _with_shared_entry(shared, repo_id, attributes, fields if exists else None),
+            lambda current: _with_shared_entry(current, repo_id, attributes, fields if repo_id in shared else None),
         )
     if shared_path is not None:
         alias = config_repositories.shared_short_name_path(shared_path, repo_id)
@@ -196,6 +199,7 @@ def update_repositories(args: argparse.Namespace, *, settings_form: bool = False
             if corrected_path is not None:
                 config_repository_readers.require_compatible_readers()
             entry = config_repositories.parse_local_entry(old_key, current)[1] if matches else {}
+            entry = {key: entry[key] for key in config_repositories.HOST_ATTRIBUTES if key in entry}
             if args.path is not None or args.repos_subcommand == "add":
                 if item.get("path"):
                     entry["path"] = item["path"]
@@ -247,7 +251,7 @@ def _with_shared_entry(
         repositories[repo_id] = attributes
     elif fields:
         if repo_id not in repositories:
-            raise ValueError(f"共有側に登録がない: {repo_id}。設定画面で残す値を選ぶ")
+            raise ValueError(f"共有設定から登録が消えた: {repo_id}。`atk config repos add`で登録し直す")
         repositories[repo_id] = {key: value for key, value in repositories[repo_id].items() if key not in fields} | {
             key: value for key, value in attributes.items() if key in fields
         }
@@ -270,7 +274,7 @@ def dispatch(args: argparse.Namespace) -> None:
         if args.json or not is_human_terminal(sys.stdout):
             print(json.dumps(result, ensure_ascii=False, indent=2))
         elif result:
-            _print_repositories(result)
+            _print_repositories(result, config_settings.repository_scopes())
         else:
             print("登録済みのリポジトリはない。")
     elif isinstance(result, _ShortNameSaved):
@@ -279,10 +283,12 @@ def dispatch(args: argparse.Namespace) -> None:
         outcome.report_success(f"repository登録を更新した: {result}")
 
 
-def _print_repositories(repositories: dict[str, Any]) -> None:
+def _print_repositories(repositories: dict[str, Any], scopes: dict[str, str]) -> None:
     edit = {"allow": "可", "awi": "AWIのみ", "deny": "不可"}
     for repo, entry in sorted(repositories.items()):
         print(repo)
+        if (scope := scopes.get(repo, "shared")) != "shared":
+            print(f"  保存先: {config_settings.REPOSITORY_SCOPE_LABELS[scope]}")
         if short_name := entry.get("short_name"):
             print(f"  短縮名: {short_name}")
         print(f"  編集: {edit[entry['edit']]} / 巡回: {'対象' if entry['process_loop'] else '対象外'}")
