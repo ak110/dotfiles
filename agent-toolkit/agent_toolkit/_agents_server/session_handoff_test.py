@@ -587,7 +587,7 @@ async def test_turn_history_survives_collection_release_and_registry_restart(tmp
     session_registry.release(predecessor.session_id, reason="stopped", state_root=tmp_path)
     resolution = session_registry.resolve(predecessor.session_id, state_root=tmp_path)
     assert resolution.state is session_registry.Resolution.RELEASED
-    assert resolution.resume_info is None
+    assert resolution.resume_info is not None
     restored = resolution.handoff_info
     assert restored is not None
     assert restored.launch_info == session_registry.LaunchInfo.of(predecessor)
