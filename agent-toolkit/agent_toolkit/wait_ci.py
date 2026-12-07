@@ -13,6 +13,7 @@ GitLab CI Lintで対象commit・refのパイプライン非生成を確定した
 from __future__ import annotations
 
 import argparse
+import contextlib
 import dataclasses
 import math
 import os
@@ -20,6 +21,7 @@ import pathlib
 import re
 import signal
 import sys
+from collections.abc import Generator
 from typing import NoReturn
 
 from agent_toolkit._atk import outcome as _outcome
@@ -107,7 +109,12 @@ __all__ = [
 ]
 
 
-def _install_signal_handlers() -> None:
+@contextlib.contextmanager
+def _signal_handlers() -> Generator[None]:
+    """待機の間だけSIGINT・SIGTERMで終了し、抜ける時に前の処理系へ戻す。  pyfltr: allow-comment
+
+    `atk run-script`は同じプロセスで`main`を呼ぶため、戻さないと呼び出し元に処理系が残る。
+    """
 
     def _handler(signum, _frame):
         os.write(
@@ -116,8 +123,13 @@ def _install_signal_handlers() -> None:
         )
         sys.exit(EXIT_INTERRUPTED)
 
-    signal.signal(signal.SIGINT, _handler)
-    signal.signal(signal.SIGTERM, _handler)
+    previous = {number: signal.signal(number, _handler) for number in (signal.SIGINT, signal.SIGTERM)}
+    try:
+        yield
+    finally:
+        for number, handler in previous.items():
+            # Python外で設定された処理系（`None`）は戻せないため、Pythonの既定へ戻す。  pyfltr: allow-comment
+            signal.signal(number, signal.SIG_DFL if handler is None else handler)
 
 
 def _positive_float(value: str) -> float:
@@ -165,7 +177,11 @@ class _UsageErrorParser(argparse.ArgumentParser):
 
 def main(argv: list[str] | None = None) -> int:
     _outcome.force_utf8_stdio()
-    _install_signal_handlers()
+    with _signal_handlers():
+        return _main(argv)
+
+
+def _main(argv: list[str] | None) -> int:
     parser = _UsageErrorParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--write-baseline", type=pathlib.Path, metavar="PATH", help="push前の実行IDを保存するJSONパス")
