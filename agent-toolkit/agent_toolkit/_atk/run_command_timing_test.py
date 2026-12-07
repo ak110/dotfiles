@@ -186,6 +186,7 @@ def test_descendant_slot_wait_is_excluded_from_timeout(tmp_path: pathlib.Path) -
     result = json.loads(completed.stdout)
     assert result["timed_out"] is False and result["child_exit_code"] == 0
     waits = result["timing"]["slot_waits"]
-    assert [wait["kind"] for wait in waits] == ["descendant"] and waits[0]["outcome"] == "released"
+    # 解放から子の終了までが照会の間隔より短いと、待ちは子の終了で閉じる。  pyfltr: allow-comment
+    assert [wait["kind"] for wait in waits] == ["descendant"] and waits[0]["outcome"] in {"released", "ended"}
     assert waits[0]["elapsed"] >= 2
     assert result["timing"]["command_elapsed"] > 2
