@@ -127,8 +127,14 @@
 - `implement`、`add-awi-by-user`、`process-user-comments`の着手前の確認は[方針の認識合わせ](concepts-confirmation-decisions.md#着手前の方針の認識合わせ)を参照する。
 - 規範があっても起きた誤りに`既存の基準で足りる`と応じて対処を見送らない。
   原因に作用する変更か、既存の対策が被覆する証拠を示し、言い回し自体は遮断しない。
-- エンドユーザーが自分で起動・操作するコマンド（`atk wi process-loop`など）の動作を大きく変える内容は、プロダクトのエンドユーザー向け動作の変更であり、改善を広く任せる発話を承認源にせず、AWIの保存前に確認する。
+- エンドユーザーが自分で起動・操作する入口（[ユーザーが使うatkの入口](concepts-user-entrypoints.md)）の動作を大きく変える内容は、プロダクトのエンドユーザー向け動作の変更であり、改善を広く任せる発話を承認源にせず、AWIの保存前に確認する。
   軽微な利便性の向上と、ユーザーが意識していない細部の変更は確認へ回さず、エージェントが確定して報告する（2026年11月17日にユーザーが是正）。
+
+## [ユーザーが使うatkの入口](concepts-user-entrypoints.md)
+
+- ユーザーは基本は`atk serve`の画面を使い、当面は`atk config`・`atk wi list`などと、`atk wi process-loop`のサービス起動と`run`・`stop`、別環境からの移送の`atk wi list`・`show`・`rm`を使う。
+  `atk lane`と、process-loopの他の操作（`/intervene`経由）は直接使わない。
+- 一覧に無い入口はエージェントが自由に変え、一覧にある入口は互換か移行の案内を伴って変える。
 
 ## [確認・合意の運用](concepts-confirmation-decisions.md)
 
