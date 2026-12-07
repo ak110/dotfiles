@@ -104,7 +104,7 @@ process-loopは、ユーザーが望んだ要件を実装し、数時間後に�
   手順は`agent-toolkit:implement/SKILL.md`「process-loopのレーン」に従う。
 - 通常のWIは、急ぎ（`priority: urgent`）、依存の解消、古さの順に優先する。
   急ぎの新着と急ぎへ上げた未着手のWIは`agent-toolkit:process-wi/SKILL.md`「処理中の取り込みと追加」に従う。
-- 対象・系統の範囲と所有の分け方は`agent-toolkit:process-wi/SKILL.md`「対象と系統」、レーン数の上限、1レーンの件数の基本と減らす条件、急ぎのWIのまとめ方は`agent-toolkit:process-wi/SKILL.md`「レーン分けと配分」に従う。
+- 対象・系統の範囲と所有の分け方は`agent-toolkit:process-wi`「対象と系統」、レーン数の上限、1レーンの件数の基本と減らす条件、急ぎのWIのまとめ方は`agent-toolkit:process-wi`「レーン分けと配分」に従う。
 - 並行するレーンの数は、この上限の内側で利用枠の残りと目的関数の制約で決める。
   利用枠の保護（Claudeの週次枠、Codexの週次の取り置き）が止めるのはそのエンジンのサブスクリプション接続の新規起動だけなので、着手できるレーンは`agents start`で候補の選択を起動側に任せ、全候補の不可で失敗した時だけ見送って理由をturnの出力に残す。
 - 完成条件の表現が曖昧なWIは原要求から結果を復元し、外部の前提が欠けるWIは代替で補えるかを調べ、補えれば着手する。
