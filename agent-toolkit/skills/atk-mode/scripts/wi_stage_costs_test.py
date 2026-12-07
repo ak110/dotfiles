@@ -440,3 +440,34 @@ def test_read_paths_treats_ranges_of_the_same_file_as_one_document() -> None:
     first = _read_paths(json.dumps({"file_path": "/a/SKILL.md", "offset": 1}))
     assert first & _read_paths(json.dumps({"file_path": "/a/SKILL.md", "offset": 80}))
     assert _read_paths("sed -n '1,9p' docs/a.md") & _read_paths("cat docs/a.md")
+
+
+def test_period_uses_scheduler_id_kept_by_supervisor_and_warns_about_pruned_generations(
+    homes: dict[str, pathlib.Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """旧スケジューラーの記録を消した後も、スーパーバイザーが移した値でレーンを判別する。  pyfltr: allow-comment
+
+    刈り込んだ世代より前から始まる期間は、欠けを警告する。
+    """
+    state = homes["state"]
+    _rollout(
+        homes["codex"],
+        OTHER_LANE,
+        [_started("2026-12-06T06:00:00Z"), _report("2026-12-06T06:30:00Z", "lane-02", "integrated")],
+    )
+    period = ("period", "--since", "2026-12-05T00:00:00+00:00", "--until", "2026-12-07T00:00:00+00:00")
+    before = _run(homes, capsys, *period)
+    assert before["modes"]["scheduler"]["lanes"] == 1
+    (state / "process-loop" / "state.json").unlink()
+    supervisor = state / "process-loop" / "supervisor" / "state.json"
+    value = json.loads(supervisor.read_text(encoding="utf-8"))
+    pruned_until = datetime.datetime(2026, 12, 6, tzinfo=datetime.UTC).timestamp()
+    supervisor.write_text(
+        json.dumps({**value, "legacy_scheduler_id": SCHEDULER, "orchestrators_pruned_until": pruned_until}), encoding="utf-8"
+    )
+    after = _run(homes, capsys, *period)
+    assert after["modes"]["scheduler"] == before["modes"]["scheduler"]
+    assert not any("常駐スケジューラーの記録" in warning for warning in after["warnings"])
+    assert any("保持期間" in warning for warning in after["warnings"])
+    later = _run(homes, capsys, "period", "--since", "2026-12-06T00:00:00+00:00", "--until", "2026-12-07T00:00:00+00:00")
+    assert not any("保持期間" in warning for warning in later["warnings"])

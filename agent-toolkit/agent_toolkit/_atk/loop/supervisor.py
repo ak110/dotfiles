@@ -21,7 +21,7 @@ import uuid
 from collections.abc import Iterable, Mapping
 from typing import Any, Literal, Protocol
 
-from agent_toolkit._atk.loop import periodic
+from agent_toolkit._atk.loop import periodic, retention
 from agent_toolkit._atk.wi import process_loop_release
 from agent_toolkit._common import context_policy, display_time, progress_service_load, service_load, session_registry_state
 from agent_toolkit._common.atomic_file import atomic_write
@@ -138,6 +138,8 @@ class Operations(Protocol):
 
     def notify(self, title: str) -> None: ...
     def read_service_load(self) -> service_load.Snapshot | None: ...
+    def registered_lanes(self) -> set[str] | None:
+        """レーンの登録にある割当識別子と表示番号。登録を読めなければNone。  pyfltr: allow-comment"""
 
 
 Outcome = Literal["continue", "stop"]
@@ -187,6 +189,18 @@ class State:
     periodic_sent: dict[str, float] = dataclasses.field(default_factory=dict)
     """定期の仕事ごとに、期日の行を最後に届けた時刻。単独で起こし直す間隔の判定に使う。  pyfltr: allow-comment"""
     load_seen: dict[str, int] = dataclasses.field(default_factory=dict)
+    periodic_origin: float | None = None
+    """定期の仕事の期日を、記録も配送も無い時に数える起点（最初のオーケストレーターの起動）。  pyfltr: allow-comment
+
+    `orchestrators`を刈り込んでも変わらないよう、専用の値に持つ。
+    """
+    orchestrators_pruned_until: float | None = None
+    """`orchestrators`を刈り込んだ境界。残る最古の世代の起動時刻で、これより前の世代は記録に無い。  pyfltr: allow-comment"""
+    legacy_scheduler_id: str | None = None
+    """旧スケジューラーの記録（`process-loop/state.json`）を消す前に移した`scheduler_id`。  pyfltr: allow-comment
+
+    消費の集計（`wi-stage-costs`）が旧スケジューラーの起動したレーンを判別するために残す。
+    """
 
 
 def _load(path: pathlib.Path) -> State:
@@ -201,13 +215,22 @@ def _load(path: pathlib.Path) -> State:
 
 
 class Supervisor:
-    def __init__(self, directory: pathlib.Path, ops: Operations) -> None:
+    def __init__(self, directory: pathlib.Path, ops: Operations, *, state_dir: pathlib.Path | None = None) -> None:
+        """`state_dir`を渡すと、最初の点検でその配下の旧方式の記録を消す。  pyfltr: allow-comment
+
+        `directory`は`<state_dir>/process-loop/supervisor`である。
+        """
         self.directory = directory
         self.ops = ops
+        self.state_dir = state_dir
         directory.mkdir(parents=True, exist_ok=True)
         (directory / WORK_DIRECTORY).mkdir(exist_ok=True)
         self.state = _load(directory / "state.json")
+        if self.state.periodic_origin is None and self.state.orchestrators:
+            self.state.periodic_origin = float(self.state.orchestrators[0].get("started_at") or 0) or None
         self._save()
+        self._legacy_done = False
+        self._swept_at: float | None = None
 
     @property
     def supervisor_id(self) -> str:
@@ -223,6 +246,7 @@ class Supervisor:
         """
         st = self.state
         self._ingest()
+        self._housekeep(now)
         self._reap_abandoned()
         self._observe_distribution(now, distribution)
         if st.pending_handoff is not None:
@@ -400,6 +424,8 @@ class Supervisor:
         st.distribution_seen = st.distribution_first_at = st.distribution_changed_at = None
         st.token_notice = False
         st.last_wake_at = now
+        if st.periodic_origin is None:
+            st.periodic_origin = now
         st.orchestrators.append(
             {
                 "generation": st.generation,
@@ -504,6 +530,63 @@ class Supervisor:
         st.urgent_seen = current
         return True
 
+    def _housekeep(self, now: float) -> None:
+        """起動後の最初の点検で旧方式の記録を消し、周期ごとに期限を過ぎた記録と世代を消す。  pyfltr: allow-comment
+
+        配達前の項目が指す本文、交代の途中と今の世代の引き継ぎは期限を過ぎても残す。
+        """
+        loop = self.directory.parent
+        if not self._legacy_done and self.state_dir is not None:
+            self._legacy_done = True
+            self._adopt_legacy_scheduler(self.state_dir / "process-loop" / "state.json")
+            for path in retention.remove_legacy(self.state_dir, _report):
+                print(f"旧方式のprocess-loopの記録を消した: {path}", flush=True)
+        if self._swept_at is not None and now - self._swept_at < retention.SWEEP_INTERVAL_SECONDS:
+            return
+        self._swept_at = now
+        removed = retention.sweep(loop, now, self._kept_files(), self.ops.registered_lanes(), _report)
+        if removed:
+            print(f"保持期間を過ぎたprocess-loopの記録を{len(removed)}件消した", flush=True)
+        self._prune_orchestrators(now)
+
+    def _adopt_legacy_scheduler(self, path: pathlib.Path) -> None:
+        st = self.state
+        if st.legacy_scheduler_id is not None:
+            return
+        try:
+            value = json.loads(path.read_text(encoding="utf-8")).get("scheduler_id")
+        except OSError, ValueError, AttributeError:
+            return
+        if isinstance(value, str) and value:
+            st.legacy_scheduler_id = value
+            self._save()
+
+    def _kept_files(self) -> list[pathlib.Path]:
+        st = self.state
+        kept = [pathlib.Path(str(item["body"])) for item in st.pending if item.get("body")]
+        for notice in (st.rotation_notice, st.pending_handoff):
+            if notice and notice.get("note"):
+                kept.append(pathlib.Path(notice["note"]))
+        handoffs = self.directory / "handoffs"
+        if st.orchestrator:
+            kept.append(handoffs / f"{st.orchestrator}.md")
+        if st.orchestrators and st.orchestrators[-1].get("predecessor"):
+            kept.append(handoffs / f"{st.orchestrators[-1]['predecessor']}.md")
+        return kept
+
+    def _prune_orchestrators(self, now: float) -> None:
+        """次の世代へ替わってから保持期間を過ぎた世代を`orchestrators`から除く。今の世代は残す。  pyfltr: allow-comment"""
+        st = self.state
+        rows = st.orchestrators
+        drop = 0
+        while drop < len(rows) - 1 and now - float(rows[drop + 1].get("started_at") or now) >= retention.RETENTION_SECONDS:
+            drop += 1
+        if not drop:
+            return
+        st.orchestrators = rows[drop:]
+        st.orchestrators_pruned_until = float(st.orchestrators[0].get("started_at") or now)
+        self._save()
+
     def _keep_body(self, seq: int, source: object) -> str | None:
         if not isinstance(source, str):
             return None
@@ -570,7 +653,7 @@ class Supervisor:
         """
         st = self.state
         done = periodic.read(self.directory)
-        first = float(st.orchestrators[0].get("started_at") or now) if st.orchestrators else now
+        first = st.periodic_origin if st.periodic_origin is not None else now
         due = []
         for job in periodic.JOBS:
             last = done.get(job.key)
@@ -646,6 +729,10 @@ def _item_line(item: Mapping[str, Any]) -> str:
         return f"{head} ユーザーの指示（/intervene経由）: {item['text']}"
     body = item.get("body") or "（本文なし）"
     return f"{head} 担当 {item.get('session')} のturnが終わった。状態 {item.get('status')}。本文 {body}"
+
+
+def _report(message: str) -> None:
+    print(message, flush=True)
 
 
 def _clock(at: float) -> str:

@@ -47,6 +47,7 @@ class FakeOps:
         self.urgent_names: list[str] | None = []
         self.load: service_load.Snapshot | None = None
         self.load_reads = 0
+        self.lanes: set[str] | None = set()
 
     def _crash(self, point: str) -> None:
         if self.crash_after == point:
@@ -99,6 +100,9 @@ class FakeOps:
     def read_service_load(self) -> service_load.Snapshot | None:
         self.load_reads += 1
         return self.load
+
+    def registered_lanes(self) -> set[str] | None:
+        return None if self.lanes is None else set(self.lanes)
 
     def end(self, session: str, status: str = "completed", recipient: str | None = None) -> None:
         """`session`のturn終了を`recipient`（省略時はスーパーバイザー）の待機が案内した行。  pyfltr: allow-comment"""
