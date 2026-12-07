@@ -99,8 +99,9 @@ async function fetchPage(cursor, limit = PAGE_SIZE) {
 // 伝言の無い結果の項目は「伝言は無い。」を持ち、それ以外の監査の項目は処置を求める伝言を持つ。  // pyfltr: allow-comment
 const AUDIT_ITEM = /^- \[audit-\d+\] .*$/gm;
 const AUDIT_QUIET = "伝言は無い。";
-// スーパーバイザーは監査の項目を伝言の末尾に置くので、最初の監査の行より前の`- `の行を他の項目として数える。  // pyfltr: allow-comment
-const ITEM = /^- /gm;
+// スーパーバイザーは監査の項目を伝言の末尾に置くので、最初の監査の行より前に`- `の行があれば他の項目がある。  // pyfltr: allow-comment
+// 項目の本文が箇条書きを持つことがあるため、件数は数えない。  // pyfltr: allow-comment
+const ITEM = /^- /m;
 
 function renderEvents(events) {
   const fragment = document.createDocumentFragment();
@@ -118,8 +119,8 @@ function renderEvents(events) {
       const summary = block.querySelector(":scope > summary");
       // 伝言なしの監査は他の項目の伝言に添えて届くので、行は伝言のまま、監査は含まれる内容として示す。  // pyfltr: allow-comment
       const text = event.text ?? "";
-      const others = (text.slice(0, text.search(/^- \[audit-\d+\] /m)).match(ITEM) ?? []).length;
-      const state = `監査: ${findings ? "伝言あり" : "伝言なし"}${others > 0 ? `・他${others}件` : ""}`;
+      const others = ITEM.test(text.slice(0, text.search(/^- \[audit-\d+\] /m)));
+      const state = `監査: ${findings ? "伝言あり" : "伝言なし"}${others ? "・他あり" : ""}`;
       let preview = summary.querySelector(".event-input-summary");
       if (!preview) {
         preview = document.createElement("span");

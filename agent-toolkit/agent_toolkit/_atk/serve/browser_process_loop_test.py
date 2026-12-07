@@ -229,7 +229,7 @@ async def test_automated_rows_are_closed_on_load_and_refresh(
         audits = transcript.locator(".event-audit")
         await expect(audits).to_have_count(2)
         await expect(audits.first).not_to_have_class(re.compile(r"\bevent-audit-findings\b"))
-        await expect(audits.first.locator("summary .event-input-summary")).to_have_text("監査: 伝言なし・他2件")
+        await expect(audits.first.locator("summary .event-input-summary")).to_have_text("監査: 伝言なし・他あり")
         await expect(audits.first.locator("summary .event-kind")).to_have_text("自動挿入")
         await expect(audits.last).to_have_class(re.compile(r"\bevent-audit-findings\b"))
         await expect(audits.last.locator("summary .event-input-summary")).to_have_text("監査: 伝言あり")
