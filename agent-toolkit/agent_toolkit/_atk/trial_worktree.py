@@ -10,6 +10,7 @@ import logging
 import os
 import pathlib
 import re
+import shlex
 import stat
 import subprocess
 import sys
@@ -48,7 +49,6 @@ _CONTEXT_ENV = frozenset(
         "GIT_CONFIG",
         "GIT_OBJECT_DIRECTORY",
         "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-        "GIT_CONFIG_PARAMETERS",
     }
 )
 _RECOVERY_ERRORS = (ManagedTempError, OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError, psutil.Error)
@@ -61,11 +61,26 @@ class Result:
     reason: str = ""
 
 
+def _only_hooks_path(parameters: str | None) -> bool:
+    """会話が`commit_hook_environment.config_parameter`で足すhookの所在は、リポジトリ選択を変えない。  pyfltr: allow-comment"""
+    if parameters is None:
+        return True
+    try:
+        settings = shlex.split(parameters)
+    except ValueError:
+        return False
+    return all(setting.partition("=")[0].lower() == "core.hookspath" and "=" in setting for setting in settings)
+
+
 def _git(repo: pathlib.Path, *args: str, allowed: tuple[int, ...] = (0,)) -> subprocess.CompletedProcess[bytes]:
     count = os.environ.get("GIT_CONFIG_COUNT", "0")
-    if _CONTEXT_ENV.intersection(os.environ) or (
-        not re.fullmatch(r"[0-9]{1,3}", count)
-        or any(os.environ.get(f"GIT_CONFIG_KEY_{index}", "").lower() != "safe.directory" for index in range(int(count)))
+    if (
+        _CONTEXT_ENV.intersection(os.environ)
+        or not _only_hooks_path(os.environ.get("GIT_CONFIG_PARAMETERS"))
+        or (
+            not re.fullmatch(r"[0-9]{1,3}", count)
+            or any(os.environ.get(f"GIT_CONFIG_KEY_{index}", "").lower() != "safe.directory" for index in range(int(count)))
+        )
     ):
         raise ValueError("Gitのリポジトリ選択を上書きする環境変数を解除してから再実行する")
     result = command.run(

@@ -478,6 +478,10 @@ def example_scope(*, is_investigation: bool) -> NoticeText:
     return NoticeText(body)
 
 
+def wi_filename_lookup(*, names: Sequence[str]) -> NoticeText:
+    return NoticeText(templates.ASSEMBLY["WI_FILENAME_LOOKUP_BODY"].format(names=" ".join(names)))
+
+
 def intake_edit_target(*, path: str) -> NoticeText:
     # 編集対象のパスは省略せず、長い通知は共通の出力制限で全文を回収できる形にする。  pyfltr: allow-comment
     return NoticeText(templates.ASSEMBLY["INTAKE_EDIT_TARGET_BODY"].format(path=path) + templates._INTAKE_BOUNDARY)
