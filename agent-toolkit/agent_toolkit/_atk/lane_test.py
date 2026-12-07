@@ -13,7 +13,7 @@ import sys
 
 import pytest
 
-from agent_toolkit._atk import lane, lane_activity, lane_records, managed_temp, run_script
+from agent_toolkit._atk import lane, lane_activity, lane_integration, lane_records, managed_temp, run_script
 from agent_toolkit._common import session_registry
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.lane_integration_support import (
@@ -592,3 +592,33 @@ def test_delete_after_integration_worktree_is_removed(tmp_path, monkeypatch, cap
         assert expected_reason in result["retained"][0]["reason"]
         assert record_path.read_bytes() == before
         assert worktree.exists() and record["branch"] in lane_records.branches(repo)
+
+
+def test_integrate_uses_record_owner_session_when_session_id_is_omitted(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """統合を委譲された担当の実行環境のsessionではなく、--recordの所有登録のsessionで統合する。  pyfltr: allow-comment"""
+    monkeypatch.setattr(lane_records, "session_directory", lambda session_id: tmp_path / "lanes" / session_id)
+    owned = tmp_path / "lanes" / "owner-session" / "lane-01.json"
+    owned.parent.mkdir(parents=True)
+    owned.write_text(json.dumps({"session_id": "owner-session", "record_path": str(owned)}), encoding="utf-8")
+    monkeypatch.setattr(lane_records, "current_session_id", lambda: "delegated-session")
+    received: list[str] = []
+
+    def integrate(args: argparse.Namespace, session_id: str) -> dict[str, str]:
+        received.append(session_id)
+        return {"session_id": session_id}
+
+    monkeypatch.setattr(lane_integration, "integrate", integrate)
+    parser = argparse.ArgumentParser()
+    lane.build_parser(parser)
+    arguments = ["integrate", "--record", str(owned), "--reviewed-head", "0" * 40, "--manifest", str(tmp_path / "m.json")]
+    assert lane.dispatch(parser.parse_args(arguments)) == 0
+    assert received == ["owner-session"]
+    capsys.readouterr()
+    monkeypatch.undo()
+
+    monkeypatch.setattr(lane_records, "session_directory", lambda session_id: tmp_path / "lanes" / session_id)
+    args = parser.parse_args([*arguments, "--session-id", "delegated-session"])
+    with pytest.raises(ValueError, match="所有登録のsession_idはowner-session"):
+        lane_integration.integrate(args, "delegated-session")

@@ -426,6 +426,7 @@ def integration_command(
         verification=require_slot,
         capture_inputs=is_verification and not run_command.is_git_diff_check(argv),
         input_files=_range_input_files(state, key),
+        descendant_slot=is_verification and not require_slot and not run_command.is_git_diff_check(argv),
         **({"extra_env": environment} if environment is not None else {}),
     )
     observed = _lane_records.persist_observed(record, key, observed)

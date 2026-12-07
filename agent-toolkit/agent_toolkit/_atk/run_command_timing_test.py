@@ -60,6 +60,26 @@ def test_journal_keeps_initial_wait_once(monkeypatch: pytest.MonkeyPatch, tmp_pa
     assert json.loads((tmp_path / "timing.json").read_text(encoding="utf-8")) == observed["timing"]
 
 
+@contextlib.contextmanager
+def _slot_holder(driver: pathlib.Path, tmp_path: pathlib.Path) -> collections.abc.Generator[dict[str, str]]:
+    environment = {
+        **os.environ,
+        "PYFLTR_CACHE_DIR": str(tmp_path / "cache"),
+        "PYTHONPATH": str(pathlib.Path(run_command.__file__).resolve().parents[2]),
+    }
+    with subprocess.Popen([sys.executable, str(driver), "holder", str(tmp_path)], env=environment) as holder:
+        try:
+            deadline = time.monotonic() + 15
+            while not (tmp_path / "ready").exists() and time.monotonic() < deadline:
+                assert holder.poll() is None
+                time.sleep(0.01)
+            assert (tmp_path / "ready").exists()
+            yield environment
+        finally:
+            (tmp_path / "release").touch()
+            process_tree.stop_process_tree(holder)
+
+
 @pytest.mark.parametrize("interrupt", [False, True])
 def test_slot_wait_journal_survives_completion_and_interruption(tmp_path: pathlib.Path, interrupt: bool) -> None:
     driver = tmp_path / "driver.py"
@@ -88,55 +108,84 @@ def test_slot_wait_journal_survives_completion_and_interruption(tmp_path: pathli
         "    print(json.dumps(result[0]))\n",
         encoding="utf-8",
     )
-    environment = {
-        **os.environ,
-        "PYFLTR_CACHE_DIR": str(tmp_path / "cache"),
-        "PYTHONPATH": str(pathlib.Path(run_command.__file__).resolve().parents[2]),
-    }
-    with subprocess.Popen([sys.executable, str(driver), "holder", str(tmp_path)], env=environment) as holder:
+    with (
+        _slot_holder(driver, tmp_path) as environment,
+        subprocess.Popen(
+            [sys.executable, str(driver), "interrupt" if interrupt else "run", str(tmp_path)],
+            env=environment,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+        ) as contender,
+    ):
         try:
+            journal = tmp_path / "timing.json"
             deadline = time.monotonic() + 15
-            while not (tmp_path / "ready").exists() and time.monotonic() < deadline:
-                assert holder.poll() is None
+            while time.monotonic() < deadline:
+                # journalの開始通知は取得試行より先に出る。保持者の解放は実際の競合到達後に行う。
+                if (tmp_path / "competing").exists():
+                    break
+                assert contender.poll() is None
                 time.sleep(0.01)
-            assert (tmp_path / "ready").exists()
-            with subprocess.Popen(
-                [sys.executable, str(driver), "interrupt" if interrupt else "run", str(tmp_path)],
-                env=environment,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-                encoding="utf-8",
-            ) as contender:
-                try:
-                    journal = tmp_path / "timing.json"
-                    deadline = time.monotonic() + 15
-                    while time.monotonic() < deadline:
-                        # journalの開始通知は取得試行より先に出る。保持者の解放は実際の競合到達後に行う。
-                        if (tmp_path / "competing").exists():
-                            break
-                        assert contender.poll() is None
-                        time.sleep(0.01)
-                    assert (tmp_path / "competing").exists() and journal.exists()
-                    (tmp_path / "release").touch()
-                    stdout, stderr = contender.communicate(timeout=20)
-                    assert contender.returncode == (130 if interrupt else 0), stderr
-                    timing = json.loads(journal.read_text(encoding="utf-8"))
-                    assert len(timing["slot_waits"]) == 1
-                    wait = timing["slot_waits"][0]
-                    assert wait["kind"] == "initial" and wait["sequence"] == 0
-                    assert wait["finished_at"] is not None and wait["elapsed"] > 0
-                    assert wait["outcome"] == ("interrupted" if interrupt else "acquired")
-                    if interrupt:
-                        assert timing["command_started_at"] is None and timing["command_elapsed"] is None
-                    else:
-                        result = json.loads(stdout)
-                        assert result["timing"] == timing
-                        assert result["child_exit_code"] == 0
-                        assert pathlib.Path(result["stdout_path"]).read_text(encoding="utf-8") == "42\n"
-                        assert timing["elapsed"] >= timing["command_elapsed"]
-                finally:
-                    process_tree.stop_process_tree(contender)
-        finally:
+            assert (tmp_path / "competing").exists() and journal.exists()
             (tmp_path / "release").touch()
-            process_tree.stop_process_tree(holder)
+            stdout, stderr = contender.communicate(timeout=20)
+            assert contender.returncode == (130 if interrupt else 0), stderr
+            timing = json.loads(journal.read_text(encoding="utf-8"))
+            assert len(timing["slot_waits"]) == 1
+            wait = timing["slot_waits"][0]
+            assert wait["kind"] == "initial" and wait["sequence"] == 0
+            assert wait["finished_at"] is not None and wait["elapsed"] > 0
+            assert wait["outcome"] == ("interrupted" if interrupt else "acquired")
+            if interrupt:
+                assert timing["command_started_at"] is None and timing["command_elapsed"] is None
+            else:
+                result = json.loads(stdout)
+                assert result["timing"] == timing
+                assert result["child_exit_code"] == 0
+                assert pathlib.Path(result["stdout_path"]).read_text(encoding="utf-8") == "42\n"
+                assert timing["elapsed"] >= timing["command_elapsed"]
+        finally:
+            process_tree.stop_process_tree(contender)
+
+
+@pytest.mark.timeout(60)
+def test_descendant_slot_wait_is_excluded_from_timeout(tmp_path: pathlib.Path) -> None:
+    """子孫が実行枠を取る検証は、他の保持者を待つ間を時間上限に数えず、待ちと処理を記録に分けて残す。  pyfltr: allow-comment"""
+    driver = tmp_path / "driver.py"
+    driver.write_text(
+        "import json,pathlib,sys,time\n"
+        "from pyfltr.command import execution_slot\n"
+        "from agent_toolkit._atk import run_command\n"
+        "root=pathlib.Path(sys.argv[2])\n"
+        "if sys.argv[1]=='holder':\n"
+        "    with execution_slot.hold(label='holder'):\n"
+        "        (root/'ready').touch()\n"
+        "        time.sleep(4)\n"
+        "elif sys.argv[1]=='child':\n"
+        "    with execution_slot.hold(label='child'):\n"
+        "        time.sleep(0.3)\n"
+        "else:\n"
+        "    run_command.managed_temp.create_output_temp=lambda prefix: root\n"
+        "    argv=[sys.executable,str(pathlib.Path(sys.argv[0]).resolve()),'child',str(root)]\n"
+        "    print(json.dumps(run_command.execute(argv,root,2,descendant_slot=True)[0]))\n",
+        encoding="utf-8",
+    )
+    with _slot_holder(driver, tmp_path) as environment:
+        completed = subprocess.run(
+            [sys.executable, str(driver), "run", str(tmp_path)],
+            env=environment,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=40,
+            check=False,
+        )
+    assert completed.returncode == 0, completed.stderr
+    result = json.loads(completed.stdout)
+    assert result["timed_out"] is False and result["child_exit_code"] == 0
+    waits = result["timing"]["slot_waits"]
+    assert [wait["kind"] for wait in waits] == ["descendant"] and waits[0]["outcome"] == "released"
+    assert waits[0]["elapsed"] >= 2
+    assert result["timing"]["command_elapsed"] > 2

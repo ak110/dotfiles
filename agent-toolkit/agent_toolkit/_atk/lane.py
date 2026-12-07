@@ -181,7 +181,10 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         action="store_true",
         help="Git統合前の入力是正から再開し、最新統合先へ追随する。同条件成功を再利用し、必要な検証後に統合する。",
     )
-    integrate_parser.add_argument("--session-id", help="所有登録のsession（atk lane createの所有session）。")
+    integrate_parser.add_argument(
+        "--session-id",
+        help="所有登録のsession（atk lane createの所有session）。省略すると--recordの所有登録のsession_idを使う。",
+    )
     integrate_parser.add_argument(
         "--amend-finalization", action="store_true", help="全計画・WIの集合を変えずに、未完了の最終化操作のargvを補完する。"
     )
@@ -229,6 +232,9 @@ def dispatch(args: argparse.Namespace) -> int:
         return _lane_release.dispatch(args)
     if args.lane_subcommand == "report":
         return _lane_report.dispatch(args)
+    if args.lane_subcommand == "integrate" and args.session_id is None:
+        # 統合を委譲された担当の実行環境のsessionは、レーンを作った所有sessionと異なる。  pyfltr: allow-comment
+        args.session_id = _lane_integration.record_owner(args.record)
     session_id = args.session_id or _lane_records.current_session_id()
     if session_id is None:
         outcome.report_failure("所有sessionを解決できない", next_action="--session-idで作成したsessionを指定する")

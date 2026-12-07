@@ -726,12 +726,13 @@ def test_integrate_rejects_unreviewed_or_unowned_work(
         (worktree / "unfinished").touch()
     elif condition == "review-head":
         head = old_head
-    elif condition == "foreign-owner":
-        monkeypatch.setenv(lane.SESSION_ENV, "foreign")
-    else:
+    elif condition != "foreign-owner":
         session_registry.publish("child", state=session_registry.PublicationState.PENDING_RUNNING, cwd=str(worktree))
-    code, _result, _stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head))
+    owner_args = ("--session-id", "foreign") if condition == "foreign-owner" else ()
+    code, _result, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head), *owner_args)
     assert code == 2
+    if condition == "foreign-owner":
+        assert f"所有登録のsession_idは{record['session_id']}" in stderr
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == old_head
     assert worktree.exists() and pathlib.Path(record["record_path"]).exists()
 

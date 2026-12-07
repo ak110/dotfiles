@@ -5,6 +5,8 @@ import pathlib
 import re
 
 from agent_toolkit._atk.wi import entries, layout, sync
+from agent_toolkit._atk.wi.constants import WI_LEASE_KEY
+from agent_toolkit._atk.wi.frontmatter import parse_frontmatter
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import wi_layout
 from agent_toolkit._git import command
@@ -34,6 +36,36 @@ def _version(private_notes: pathlib.Path, path: pathlib.Path, ref: str) -> str:
     return revision
 
 
+def _content(private_notes: pathlib.Path, name: str, revision: str) -> str | None:
+    """版の時点のWIの内容を返す。状態の移動でディレクトリが変わるため、その版の木からファイル名で探す。pyfltr: allow-comment"""
+    listed = command.run(
+        ["ls-tree", "-r", "-z", "--name-only", revision], private_notes, check=False, capture_output=True, text=True
+    )
+    paths = [path for path in listed.stdout.split("\0") if path.rsplit("/", 1)[-1] == name] if listed.returncode == 0 else []
+    if len(paths) != 1:
+        return None
+    shown = command.run(["show", f"{revision}:{paths[0]}"], private_notes, check=False, capture_output=True, text=True)
+    return shown.stdout if shown.returncode == 0 else None
+
+
+def _requirement(text: str | None) -> tuple[dict[str, object], str] | None:
+    parsed = parse_frontmatter(text) if text is not None else None
+    if parsed is None:
+        return None
+    metadata, body = parsed
+    return {key: value for key, value in metadata.items() if key != WI_LEASE_KEY}, body
+
+
+def _same_requirement(private_notes: pathlib.Path, name: str, expected: str, current: str) -> bool:
+    """着手時の版と現在の版で、リースを除くfrontmatterの値と本文が同じかを返す。  pyfltr: allow-comment
+
+    版は最後に変えたcommitであり、リースの延長（値を変えない表記の書き戻しを伴う）でも変わる。
+    照合の目的は着手後の要求の変化の検出なので、要求を表す値と本文だけを比べる。
+    """
+    before = _requirement(_content(private_notes, name, expected))
+    return before is not None and before == _requirement(_content(private_notes, name, current))
+
+
 def _ensure_saved(private_notes: pathlib.Path, path: pathlib.Path) -> None:
     relative = path.relative_to(private_notes).as_posix()
     if command.output(["status", "--porcelain", "--untracked-files=all", "--", relative], private_notes):
@@ -50,7 +82,8 @@ def _head(private_notes: pathlib.Path, path: pathlib.Path) -> str:
 
 def verify(private_notes: pathlib.Path, path: pathlib.Path, expected: str, *, upstream: bool = False) -> None:
     ref = "@{u}" if upstream else _head(private_notes, path)
-    if _version(private_notes, path, ref) != expected:
+    current = _version(private_notes, path, ref)
+    if current != expected and not _same_requirement(private_notes, path.name, expected, current):
         raise _error(path.name, "着手後に更新されたため、更新前の本文に対する判断を採否に使えない")
 
 
@@ -61,7 +94,7 @@ def show(private_notes: pathlib.Path, filenames: list[str], *, include_body: boo
         path = _path(private_notes, name)
         head = _head(private_notes, path)
         current = _version(private_notes, path, head)
-        if expected is not None and current != expected:
+        if expected is not None and current != expected and not _same_requirement(private_notes, name, expected, current):
             raise _error(name, "着手後にWIが更新された")
         result = {"wi": name, "revision": current}
         if include_body:
@@ -92,7 +125,8 @@ def check_many(private_notes: pathlib.Path, expected_json: str) -> None:
         for name, revision in expected.items():
             path = _path(private_notes, name)
             _ensure_saved(private_notes, path)
-            if _version(private_notes, path, head) != revision:
+            current = _version(private_notes, path, head)
+            if current != revision and not _same_requirement(private_notes, name, revision, current):
                 changed.append(name)
         if command.output(["rev-parse", "HEAD"], private_notes).strip() != head:
             raise _error("・".join(expected), "更新版の取得中に同期結果が変わった")

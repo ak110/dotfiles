@@ -349,7 +349,7 @@ HELP["atk lane integrate"]["description"] += (
     "\n競合の解消: mergeが競合で止まったら両側の要求を保って解消しmerge commitを作成する。"
     "新しい解消差分を影響するWIへ記録し、レビュー後に現在HEADと--restart-reviewで再開する。"
     "\n担当集合: 初回と再開の両方で、メインが保持する現在の合意済み書込担当一覧の実session ID全要素を"
-    "--writer-sessionへ1件ずつ反復指定する。--session-idは資源の所有sessionとして別に保持する。"
+    "--writer-sessionへ1件ずつ反復指定する。資源の所有sessionは--recordの所有登録から決まり、--session-idは省略できる。"
     "担当の追加・交代後は合意済み一覧を更新し、再開にも更新後の全要素を渡す。"
     "\n処置済みWI: manifestの任意のprocessed_wisへ、今回の統合で処置したWI名をwisの中から重複なく渡す。"
     "未着手のWIと部分統合後も処理を続けるWIは入れず、処置が無ければ空配列とする。省略するとwisの全件を処置済みとする。"

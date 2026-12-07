@@ -101,13 +101,24 @@ def _reviewed_in_target(worktree: pathlib.Path, target: pathlib.Path, reviewed: 
     return True
 
 
+def record_owner(record: pathlib.Path) -> str | None:
+    """所有登録の`session_id`を返す。読めない場合は呼び出し側の既定の解決に任せる。  pyfltr: allow-comment"""
+    try:
+        owner = json.loads(record.read_text(encoding="utf-8")).get("session_id")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return owner if isinstance(owner, str) and owner else None
+
+
 def integrate(args: argparse.Namespace, session_id: str) -> dict[str, typing.Any]:
     for path in (args.record, args.manifest, args.target_worktree):
         if path is not None and not path.is_absolute():
             raise ValueError("record・manifest・target-worktreeは絶対パスで指定する")
     path = args.record.resolve()
     if path.parent != _lane_records.session_directory(session_id) or not _lane_records.LANE.fullmatch(path.stem):
-        raise ValueError("recordは現在の所有sessionの登録済みlane recordを指定する")
+        owner = record_owner(path)
+        hint = f"。所有登録のsession_idは{owner}（--session-idを省くとこれを使う）" if owner and owner != session_id else ""
+        raise ValueError(f"recordは現在の所有sessionの登録済みlane recordを指定する{hint}")
     candidate_record = getattr(args, "candidate_record", None)
     candidate_path = path
     if candidate_record is not None:
