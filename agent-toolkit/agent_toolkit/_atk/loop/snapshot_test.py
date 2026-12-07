@@ -357,3 +357,26 @@ def test_unreadable_lane_registration_makes_lanes_unknown(tmp_path: pathlib.Path
     data = snapshot.collect(sup_dir, tmp_path / "missing-notes", now=now)
 
     assert data["lanes"] is None, "読めない登録があれば0本と区別して取得不能にする"
+
+
+@pytest.mark.parametrize(
+    ("pending", "expected"),
+    [
+        # 2026-12-08 00:51の滞留: 交代でlast_wake_atが進んでも最古の項目の経過で途絶が分かる。  pyfltr: allow-comment
+        (
+            [
+                {"id": "audit-1", "audit": "なし", "quiet": True, "queued_at": 0.0},
+                {"id": "urgent-3", "urgent": "x.md", "queued_at": 100.0},
+            ],
+            4700,
+        ),
+        # 伝言の無い監査結果だけが残る状態は途絶でない。  pyfltr: allow-comment
+        ([{"id": "audit-1", "audit": "なし", "quiet": True, "queued_at": 0.0}], None),
+    ],
+)
+def test_oldest_pending_age_counts_only_items_to_deliver(
+    tmp_path: pathlib.Path, pending: list[dict[str, object]], expected: int | None
+) -> None:
+    summary = snapshot._supervisor_summary(tmp_path, {"pending": pending, "last_wake_at": 4500.0}, 4800.0)
+    assert summary["oldest_pending_age_seconds"] == expected
+    assert summary["pending_count"] == len(pending)

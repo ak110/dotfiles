@@ -36,7 +36,19 @@ function laneDetail(data) {
 }
 
 function displayStatus(data) {
-  const rows = [["集計時刻", formatDisplayTime(data.at * 1000)]];
+  // 開いてすぐ、レーンが動いているかと自分の対応が要るかを読めるよう、この2行を先頭に置く。  // pyfltr: allow-comment
+  // 要打ち手は要因が並ぶと数行になるため、短いレーンの行を先にして狭い画面でも両方の見出しを欄内に収める。  // pyfltr: allow-comment
+  // 狭い画面でも対応の要る要因を先に読めるよう、該当する要因と判断を未確認の要因より前に置く。  // pyfltr: allow-comment
+  const entries = Object.entries(data.actions);
+  const actions = entries.filter(([, active]) => active).map(([name]) => name);
+  if (data.judgment) actions.push(`${data.judgment.text}（${formatDisplayTime(data.judgment.at * 1000)}）`);
+  actions.push(...entries.filter(([, active]) => active == null).map(([name]) => `${name}：${UNKNOWN}`));
+  if (!data.judgment_known) actions.push(`オーケストレーターの判断：${UNKNOWN}`);
+  const rows = [
+    ["稼働中のレーン", data.lanes == null ? UNKNOWN : `${data.lanes}本` + laneDetail(data)],
+    ["要打ち手", actions.join("、") || "なし"],
+    ["集計時刻", formatDisplayTime(data.at * 1000)],
+  ];
   for (const [index, label] of ["直近30分", "直近3時間"].entries()) {
     const values = data.windows[index];
     rows.push([label, `採用 ${amount(values.adopted_regular)}（マージ用AWIを含めると ${amount(values.adopted)}）、統合済み（観測待ち） ${amount(values.observation)}、` +
@@ -46,7 +58,6 @@ function displayStatus(data) {
   rows.push(
     ["WI", `処理可能 ${amount(data.ready)}（うち通常のAWI ${amount(data.ready_regular)}）、回答待ちのUWI ${amount(data.unanswered)}`],
     ["マージ用AWI", data.merge ? `ready ${amount(data.merge.ready)}、保留 ${amount(data.merge.hold)}、処理中 ${amount(data.merge.processing)}` : UNKNOWN],
-    ["稼働中のレーン", data.lanes == null ? UNKNOWN : `${data.lanes}本` + laneDetail(data)],
     ["レーンを増やさない理由", reason ?
       `${reason.text}（${formatDisplayTime(reason.at * 1000)}、${reason.current == null ? UNKNOWN : reason.current ? "現在のレーン構成" : "古い記録"}）` : data.judgment_known ? "記録なし" : UNKNOWN],
     ["検証枠の待ち", data.pressure ? `${data.pressure[1]}件（${data.pressure[0]}枠、最長 ${Math.round(data.pressure[2])}秒）` : UNKNOWN],
@@ -59,11 +70,6 @@ function displayStatus(data) {
   for (const [stage, candidates] of Object.entries(data.alternatives)) {
     rows.push([`${stage}の起動候補（観測範囲）`, candidates == null ? UNKNOWN : candidates.join("、") || "なし"]);
   }
-  const actions = Object.entries(data.actions).flatMap(([name, active]) =>
-    active == null ? [`${name}：${UNKNOWN}`] : active ? [name] : []);
-  if (!data.judgment_known) actions.push(`オーケストレーターの判断：${UNKNOWN}`);
-  if (data.judgment) actions.push(`${data.judgment.text}（${formatDisplayTime(data.judgment.at * 1000)}）`);
-  rows.push(["要打ち手", actions.join("、") || "なし"]);
   statusValues.replaceChildren(...rows.flatMap(([label, value]) => {
     const term = document.createElement("dt");
     const description = document.createElement("dd");

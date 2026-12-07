@@ -69,11 +69,14 @@ def test_sweep_unregisters_finished_worktrees_and_reclaims_verification(
     result = managed_temp.sweep_managed_temp(now=_NOW, force=force)
 
     assert not result.failed
-    assert set(result.deleted) == {trial, detached, verification}
+    # 日次の掃引は終了を確かめた会話の残りも1日で回収し、空き不足の回収は印の無い証拠を残す。  # pyfltr: allow-comment
+    siblings = {area / "work-contract.md", unmarked} if force else set()
+    assert set(result.deleted) == {trial, detached, verification, *siblings}
     assert git_output(repo, "worktree", "list", "--porcelain").count("worktree ") == 1
     assert git_output(repo, "rev-parse", "refs/heads/trial") == unmerged
-    assert (area / "work-contract.md").read_text(encoding="utf-8") == "retain"
-    assert (unmarked / "evidence").read_text(encoding="utf-8") == "retain"
+    if not force:
+        assert (area / "work-contract.md").read_text(encoding="utf-8") == "retain"
+        assert (unmarked / "evidence").read_text(encoding="utf-8") == "retain"
     assert not managed_temp.sweep_managed_temp(now=_NOW, force=force).deleted
 
 

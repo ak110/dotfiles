@@ -105,6 +105,35 @@ def test_other_rounds_distinguish_rework_missing_and_extra_requirements() -> Non
     assert result["unassigned"] == 0
 
 
+def test_other_rounds_exclude_second_judgments_with_only_added_requirements() -> None:
+    start = datetime(2026, 11, 27, tzinfo=UTC)
+    next_turn = start + timedelta(minutes=1)
+    plan = "対象資料: /plan.md\n判定: 修正要"
+    reader = "状態: completed\n- 成果物: /doc.md\n未解決の指摘数: "
+    bodies = {
+        "added": ("plan-review", plan, plan + "\n区分: 要求追加\n区分: 要求追加"),
+        "mixed": ("plan-review", plan, plan + "\n区分: 要求追加\n区分: 修正に起因"),
+        "new-only": ("plan-review", plan, plan + "\n新しい要件: 別の要求"),
+        "reader": ("reader-fit-review", reader + "1", reader + "1\n新しい要件: 別の要求"),
+    }
+    receipts = [
+        _Receipt(start if i == 0 else next_turn, name, body, [], body, i)
+        for name, (_, *pair) in bodies.items()
+        for i, body in enumerate(pair)
+    ]
+    collected = _Collected(
+        {name: name for name in bodies},
+        sorted(receipts, key=lambda row: row.timestamp),
+        {name: [_request(next_turn, "対象を更新して再レビューせよ")] for name in bodies},
+        {name: role for name, (role, *_) in bodies.items()},
+    )
+    result = _other_review_period(collected, "plan-review", start, next_turn)
+    assert (result["passed"], result["failed"], result["excluded"]) == (0, 1, {"要求追加": 2})
+    assert result["second_classifications"]["要求追加"] == 4
+    result = _other_review_period(collected, "reader-fit-review", start, next_turn)
+    assert (result["failed"], result["excluded"]) == (1, {"要求追加": 0})
+
+
 @pytest.mark.parametrize("late_read", [False, True])
 def test_review_round_retains_saved_time_and_uses_native_wait_only_once(tmp_path, late_read) -> None:
     start = datetime(2026, 11, 27, tzinfo=UTC)

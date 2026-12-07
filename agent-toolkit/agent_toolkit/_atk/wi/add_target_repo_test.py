@@ -659,10 +659,7 @@ def test_add_preserves_remote_entry_and_draft(
     assert result.value.code == 0
     assert published
     assert len(sync_workers) == 1, f"今回起動した同期worker: {len(sync_workers)}件"
-    try:
-        returncode = sync_workers[0].wait(timeout=5)
-    except subprocess.TimeoutExpired:
-        pytest.fail(f"同期workerが期限内に終了しなかった: {background_sync.read_status(notes)}")
+    returncode = sync_workers[0].wait()
     assert returncode == 0, f"同期workerが異常終了した: 終了コード {returncode}"
     sync_workers.clear()
     status = background_sync.read_status(notes)

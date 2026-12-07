@@ -53,6 +53,9 @@
 3. 今回の公開系統を追跡する認可済みのホストに限り、そのホストの接続規範に従って `update-dotfiles` を実行する（Windowsへの書き込みは非昇格）。
    初回・再開とも、対象checkoutで追跡先remoteへの `git fetch` が成功し、追跡refを更新したことを確かめてから `update-dotfiles --published-head <検収済み公開OID>` を実行する。
    この指定は取得済みの追跡先が同じOIDの場合だけ、cleanな作業ツリーを固定OIDへfast-forwardして反映する。
+   作業ツリーのHEADが公開OIDより先行している時（process-loopのホストのpush前の統合）はHEADを戻さず、pluginの配布物だけを公開OIDのGitオブジェクトから作って反映する。
+   設定とrulesは作業ツリーから写す。
+   この時の`atk serve versions`は`atk serve`を「公開OIDを含む」として一致と同じに扱う。
    pullはしない。
    コマンドがこの指定をまだ持たないホストでは、追跡先と公開OIDの一致、clean、fast-forward可能、他の更新が稼働していないことを確認してから、`git merge --ff-only <検収済み公開OID>` で更新コマンド自体を先に導入する。
    その後に同じOIDを指定して実行する。

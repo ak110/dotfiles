@@ -9,33 +9,10 @@ from pytools._internal import claude_common as _claude_common
 from pytools._internal import claude_marketplace as _claude_marketplace
 from pytools._internal import common as _common
 
+from ._test_helpers import _dotfiles_root as _dotfiles_root  # pylint: disable=useless-import-alias
 from ._test_helpers import _FakeResult, command_matches, write_known_entry, write_settings_entry
-
-
-@pytest.fixture(autouse=True)
-def _resolve_claude(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Claude CLIをテスト用のコマンド名へ固定する。"""
-    monkeypatch.setattr(_common, "resolve_executable", lambda name, **_kwargs: pathlib.Path(name))
-
-
-@pytest.fixture(name="dotfiles_root")
-def _dotfiles_root() -> pathlib.Path:
-    root = _common.find_dotfiles_root()
-    assert root is not None, "dotfiles ルートが検出できない環境ではテストを実行できない"
-    return root
-
-
-@pytest.fixture(name="marketplace_paths")
-def _marketplace_paths(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: pathlib.Path,
-) -> tuple[pathlib.Path, pathlib.Path]:
-    """known_marketplaces.json と settings.json のパスを tmp_path へ差し替える。"""
-    known = tmp_path / "known_marketplaces.json"
-    settings = tmp_path / "settings.json"
-    monkeypatch.setattr(_claude_marketplace, "_KNOWN_MARKETPLACES_PATH", known)
-    monkeypatch.setattr(_claude_marketplace, "_SETTINGS_JSON_PATH", settings)
-    return known, settings
+from ._test_helpers import _marketplace_paths as _marketplace_paths  # pylint: disable=useless-import-alias
+from ._test_helpers import _resolve_claude as _resolve_claude  # pylint: disable=useless-import-alias
 
 
 class TestMarketplaceAlreadyRegistered:
@@ -405,6 +382,33 @@ class TestEnsureMarketplace:
         add_calls = [c for c in calls if command_matches(c, ["claude", "plugin", "marketplace", "add"])]
         assert add_calls, "marketplace add が呼ばれていない"
         assert str(dotfiles_root) in add_calls[0]
+
+    @pytest.mark.parametrize("local_release", [False, True], ids=["root", "local-release"])
+    def test_registers_root_or_completed_local_release(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        marketplace_paths: tuple[pathlib.Path, pathlib.Path],
+        dotfiles_root: pathlib.Path,
+        local_release: bool,
+    ):
+        """配布物が無いrootではrootを、完成した配布物があればそのディレクトリを登録する。  pyfltr: allow-comment"""
+        del marketplace_paths
+        expected = dotfiles_root
+        if local_release:
+            expected = dotfiles_root / ".local-plugin-marketplace"
+            (expected / ".claude-plugin").mkdir(parents=True)
+            (expected / ".claude-plugin" / "marketplace.json").write_text("{}", encoding="utf-8")
+        calls: list[list[str]] = []
+
+        def fake_run(cmd, **_kwargs):  # noqa: ANN001
+            calls.append(cmd)
+            return _FakeResult(returncode=1 if command_matches(cmd, ["claude", "plugin", "marketplace", "list"]) else 0)
+
+        monkeypatch.setattr(_common, "run_subprocess", fake_run)
+
+        assert _claude_marketplace.ensure_marketplace() is True
+        add_calls = [c for c in calls if command_matches(c, ["claude", "plugin", "marketplace", "add"])]
+        assert add_calls == [["claude", "plugin", "marketplace", "add", str(expected), "--scope=user"]]
 
     def test_file_check_none_marketplace_add_failure(
         self,

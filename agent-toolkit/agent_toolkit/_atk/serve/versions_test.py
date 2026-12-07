@@ -352,6 +352,42 @@ def test_explicit_route_with_only_serve_reports_oid_without_guessing_its_distrib
     assert f"追跡系統: {'develop' if has_upstream else '確認不能'}" in output
 
 
+@pytest.mark.parametrize("serving", ("head", "older", "diverged"))
+def test_serve_ahead_of_publication_contains_published_oid(publication, capsys, monkeypatch, serving):
+    _origin, checkout, published = publication
+    head = publish(checkout, "1.0.1")
+    if serving == "older":
+        running = head
+        publish(checkout, "1.0.2")
+    elif serving == "diverged":
+        git(checkout, "switch", "--detach", published)
+        git(checkout, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "--allow-empty", "-m", "base")
+        base = git(checkout, "rev-parse", "HEAD")
+        git(checkout, "switch", "develop")
+        published = base
+        running = head
+    else:
+        running = head
+    monkeypatch.setattr(versions, "serve_running", lambda *_: running)
+    result = versions.show_versions(
+        checkout, published=published, published_branch="develop", serve_address=("127.0.0.1", 1234), agents=(False, None)
+    )
+    output = capsys.readouterr().out
+    contained = serving == "head"
+    assert result == (0 if contained else 1)
+    assert ("公開OIDを含む（手元の統合が先行）" in output) is contained
+    assert ("Git OIDが不一致（未反映）" in output) is not contained
+    check = versions.check_versions(
+        checkout,
+        published,
+        published_branch="develop",
+        serve_revision=running,
+        include_serve=True,
+        agents=(False, None),
+    )
+    assert [item.status for item in check] == ["match" if contained else "mismatch"]
+
+
 @pytest.mark.parametrize("advanced", ("develop", "master"))
 def test_explicit_oid_does_not_guess_from_a_single_matching_tip(publication, advanced):
     origin, checkout, revision = publication

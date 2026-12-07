@@ -37,12 +37,12 @@ process-loopのスーパーバイザーは1時間ごとに独立した会話で�
 | --- | --- |
 | 処理量と進み | `atk wi process-loop status`の採用件数（マージ用AWIを除く値）と着手できる通常のAWI、`atk status`の「見込み超過」と「未確認」の全件 |
 | オーケストレーターの会話 | `state.json`の`orchestrator`（現在）と`orchestrators`（世代、起動時刻、交代の理由、前任）を読み、各会話を`atk agents logs <会話ID>`で読む。前回の監査より後の発話は全文読む |
-| 起こしの配送 | `state.json`の`last_wake_at`（最後に起こしが届いた時刻）と`pending`（届けるべき項目の件数と最古の項目） |
+| 起こしの配送 | `atk wi process-loop snapshot`の`oldest_pending_age_seconds`（届けるべき項目の最古の経過秒。伝言の無い監査結果を除く）と、`state.json`の`last_wake_at`（最後に起こしが届いた時刻か、後任を起動した時刻）と`pending` |
 | スーパーバイザーの出力 | `journalctl --user -u atk-process-loop.service --since "<前回の監査の時刻>"`。オーケストレーターへ送れなかった行も読む（サービスで動かしていない端末では読めないので、その旨を返却に書く） |
 | 改善点の受付 | `atk run-script improvement-intake -- list`（担当の「気付いた改善点」の処置と根拠） |
 | 伝言と担当の返却 | `inbox/sent/`（ユーザーの伝言）、`events/`（担当のturn終了の本文）、`handoffs/`（交代の引き継ぎ） |
 | 定期の仕事の実施 | `periodic.json`（仕事ごとの前回の実施時刻） |
-| レーン | `atk lane delete --list`（全sessionの登録と前回の回収結果を読むだけで、削除しない）と、各登録の`reports/` |
+| レーン | `atk wi process-loop snapshot`（スーパーバイザーが持つレーンごとのWI件数と経過時間）、`atk lane delete --list`（全sessionの登録と前回の回収結果を読むだけで、削除しない）と、各登録の`reports/` |
 | WI | `atk wi list`、`atk wi list --jsonl`（`has_merge_branch`、`priority`）、`atk wi grep --state all` |
 | ユーザーの環境への反映 | `atk serve versions`、`update-dotfiles logs`、状態ディレクトリの`sync-report.json`・`update-failures.json`、dotfilesの`git log origin/develop`とCIの結果（`gh run list --branch develop`） |
 | 担当の会話 | `atk agents list --include-terminated`で一覧し、必要な会話だけ`atk agents logs`で読む |
@@ -69,7 +69,9 @@ process-loopのスーパーバイザーは1時間ごとに独立した会話で�
 
 ### 第1部: 処理量と前進（毎回、オーケストレーターの会話より先に行う）
 
-1. 処理量を`agent-toolkit:process-loop`「処理量の目標と未達時の処置」の目標と比べ、最も長く滞留するレーンの経過時間と、起こしの途絶（前回の監査より後に`last_wake_at`が進まず`pending`が残る、journalに送れなかった行がある）を確かめる。
+1. 処理量を`agent-toolkit:process-loop`「処理量の目標と未達時の処置」の目標と比べ、最も長く滞留するレーンの経過時間と、起こしの途絶を確かめる。
+   途絶は、`oldest_pending_age_seconds`が600秒を超える、前回の監査より後に`last_wake_at`が進まず`pending`が残る、journalに送れなかった行がある、のいずれかである。
+   スーパーバイザーは会話の実行中も、届けるべき最古の項目が600秒を超えれば送るので、`last_wake_at`が交代で進んでもこの経過が長ければ途絶とする。
    起こしの途絶の間は監査役の返却もオーケストレーターへ届かないので、既存のAWIが覆うかを確かめた上でAWIかUWIで扱う。
 2. 未達か遅れ（統合準備から統合されないレーン、developが進まない、見込み超過など）があれば、オーケストレーターの説明を読む前に、直近に統合したレーン（無ければ最も長く動くレーン）の時間を同節の工程ごとに自分で記録から集計する。
    その集計から、律速とその原因、今すぐ通す最短の手（止める仕掛けの迂回・撤去を含む）の仮説を立てる。
@@ -107,6 +109,8 @@ process-loopのスーパーバイザーは1時間ごとに独立した会話で�
    `state.json`の`orchestrators`から前回より後の交代の回数と理由を数え、異常終了による交代が続いていないか、配布物の更新ごとに`uv`の入れ子が増えていないか（`ps -o pid,ppid,args`でスーパーバイザーの祖先をたどる）を確かめる。
 6. 無駄。
    見直す主体と契機が書かれていない待ち、同じ記録の読み直し、起こしても何もしないturnの繰り返しを探す。
+   取り込み先ごとのレーン数、各レーンのWI件数（`atk wi process-loop snapshot`）、待っている着手可能な件数は、`agent-toolkit:process-wi/SKILL.md`「レーン分けと配分」に照らす。
+   基本より少ない件数のレーンは、件数を減らす理由がオーケストレーターの会話か`judgment.json`の`lane_reason`にあるかを確かめる。
 
 ## 判断の誤りと逸脱の扱い
 
@@ -152,7 +156,7 @@ process-loopのスーパーバイザーは1時間ごとに独立した会話で�
 点検した範囲: <前回の監査の時刻から今までなど、読んだ記録の期間>
 オーケストレーターへの伝言:
 - <事項、所在、求める処置。前回からの持ち越しはそう明記する>
-処理量と前進: <直近3時間の採用件数（マージ用AWIを除く）と目標の比較、最も長く滞留するレーンと経過時間、起こしの途絶の有無、集計した工程ごとの内訳と律速>
+処理量と前進: <直近3時間の採用件数（マージ用AWIを除く）と目標の比較、最も長く滞留するレーンと経過時間、起こしの途絶の有無（判定に使った届けるべき項目の最古の経過）、集計した工程ごとの内訳と律速>
 判断の反証: <オーケストレーターの主な判断・待ち・止める仕掛けごとに、外す・迂回する・まとめて1回にする案と比べた結果（採った案、退けた案と理由）>
 判断の誤り: <事象、原因、過去の発生、選んだ再発防止（AWIのファイル名）。無ければ「なし」>
 保存したWI: <ファイル名と1行の要旨。無ければ「なし」>

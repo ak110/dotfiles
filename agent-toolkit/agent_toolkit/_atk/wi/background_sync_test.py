@@ -9,6 +9,7 @@ import threading
 import time
 import types
 
+import filelock
 import pytest
 
 from agent_toolkit._atk import config_settings
@@ -358,4 +359,46 @@ def test_worker_keeps_recovery_pending_while_explicit_sync_holds_lock(tmp_path, 
         assert background_sync.run(notes, retry_transient=True) is True
     assert len(attempts) == 2
     assert waits == [0.01, 0.02]
+    assert background_sync.read_status(notes)["state"] == "synced"
+
+
+def test_waiting_schedule_syncs_after_running_worker(tmp_path, monkeypatch):
+    notes = tmp_path / "notes"
+    notes.mkdir()
+    monkeypatch.delenv(background_sync.DISABLE_BACKGROUND_SYNC_ENV, raising=False)
+    monkeypatch.setattr(background_sync.sync, "has_remote", lambda _notes: True)
+    monkeypatch.setattr(background_sync.state_paths, "state_dir", lambda: tmp_path / "state")
+    synchronized = threading.Event()
+
+    def synchronize(_notes, status):
+        background_sync._report(status, "synced", last_fetch=None)
+        synchronized.set()
+        return True
+
+    monkeypatch.setattr(background_sync, "_synchronize", synchronize)
+    started: list[list[str]] = []
+
+    class Worker:
+        def __init__(self, argv, **_kwargs):
+            started.append(argv)
+            self.thread = threading.Thread(
+                target=background_sync.run, args=(notes,), kwargs={"wait_for_lock": "--once" in argv}
+            )
+            self.thread.start()
+
+        def wait(self):
+            self.thread.join()
+
+    monkeypatch.setattr(background_sync.subprocess, "Popen", Worker)
+    lock, _ = background_sync._files(notes)
+    lock.parent.mkdir(parents=True)
+    scheduled = threading.Thread(target=background_sync.schedule, args=(notes,), kwargs={"wait_for_worker": True})
+    with filelock.FileLock(lock.with_suffix(".worker"), timeout=0):
+        scheduled.start()
+        while not started:
+            assert scheduled.is_alive()
+            time.sleep(0.01)
+        assert scheduled.is_alive() and not synchronized.is_set()
+    scheduled.join()
+    assert synchronized.is_set()
     assert background_sync.read_status(notes)["state"] == "synced"

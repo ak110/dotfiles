@@ -55,6 +55,8 @@ class FakeOps:
         self.contracts: list[str] = []
         """起動のたびに、起動する会話へ渡した作業契約の本文。  pyfltr: allow-comment"""
         self.turn_started: dict[str, str] = {}
+        self.held: set[str] = set()
+        """モデルのturnは終わり、バックグラウンドの処理を待って結果を保留している会話。  pyfltr: allow-comment"""
 
     def _crash(self, point: str) -> None:
         if self.crash_after == point:
@@ -88,6 +90,7 @@ class FakeOps:
             limited,
             self.limits.get(session_id),
             self.turn_started.get(session_id),
+            session_id in self.held,
         )
 
     def send(self, session_id: str, text: str) -> str | None:

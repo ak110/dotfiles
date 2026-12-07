@@ -21,17 +21,20 @@ import stat
 import subprocess
 import typing
 
-import psutil
-
 from agent_toolkit._atk.managed_temp import creation, git_cleanup, legacy_state, paths, permissions, resources, trial_registry
+from agent_toolkit._atk.managed_temp import finished_sessions as _finished
 from agent_toolkit._atk.managed_temp.cleanup_times import CleanupTimes, update_time
 from agent_toolkit._atk.managed_temp.errors import ManagedTempError, ManagedTempPermissionError
+from agent_toolkit._atk.managed_temp.ownership import OWNER_FILE as OWNER_FILE
+from agent_toolkit._atk.managed_temp.ownership import WORK_OWNER_FILE as WORK_OWNER_FILE
+from agent_toolkit._atk.managed_temp.ownership import marked_owner_alive as _marked_owner_alive
+from agent_toolkit._atk.managed_temp.ownership import owner_alive as owner_alive
+from agent_toolkit._atk.managed_temp.ownership import owner_token as owner_token
 from agent_toolkit._atk.managed_temp.removal import PLUGIN_ROOT_PREFIX, plugin_root_in_use, remove_tree
 from agent_toolkit._atk.managed_temp.sweep_lock import persistent_lock_path, sweep_access
 from agent_toolkit._common import (
     plugin_root_leases,
     private_directory,
-    process_identity,
     registry_index,
     session_activity,
     session_review_storage,
@@ -58,9 +61,6 @@ MIN_FREE_RATIO_ENV = "AGENT_TOOLKIT_MANAGED_TEMP_MIN_FREE_RATIO"
 pytestが起動する子プロセスの`atk`は実ディスクの空きを見て回収を始めるため、同一プロセスの差し替えでは隔離できない。
 試験基盤が`0`を設定して子へ継承させ、空きによる回収を止める。
 """
-OWNER_FILE = ".owner-process"
-"""作成プロセスの識別を記録するファイル名。長時間書き込まない実行中の領域を、最終更新の猶予だけでは使用中と区別できないため残す。"""
-WORK_OWNER_FILE = ".work-dir-owner"
 PYTEST_WORK_PREFIX = "pytest-verification-"
 _RESERVED_PREFIXES = ("atk-output", "quality-experiment", "work-contract", "handoff")
 _TOP_RECLAIMED = 5
@@ -263,12 +263,13 @@ def _examine(
     *,
     inspected: tuple[int, bool, int] | None = None,
     permission_candidates: list[pathlib.Path] | None = None,
+    own_owner: bool = True,
 ) -> bool:
     """1件を調べ、削除した場合は真を返す。日次掃引ではworktreeの外の兄弟も期限で回収する。"""
     latest, has_git, _size = inspected if inspected is not None else _inspect_entry(child, metadata, now_ns, times)
     if latest >= cutoff_ns and not has_git:
         return False
-    if _protected(child, metadata, protected_sessions):
+    if _protected(child, metadata, protected_sessions, own_owner=own_owner):
         return False
     if has_git:
         # 登録worktree自身は木全体を保護し、包含する親では無関係な兄弟だけを期限判定する。
@@ -309,52 +310,17 @@ def _remove(state_root: pathlib.Path, child: pathlib.Path, metadata: os.stat_res
     return True
 
 
-def owner_token(identity: process_identity.ProcessIdentity | None = None) -> str:
-    if identity is None:
-        return f"{os.getpid()} {process_identity.start_id(psutil.Process()) or ''}"
-    return f"{identity.pid} {identity.start_id or ''}"
-
-
-def owner_alive(token: str) -> bool:
-    pid_text, _, saved_id = token.strip().partition(" ")
-    try:
-        pid = int(pid_text)
-        if not 0 < pid <= 2**31 - 1:
-            return True
-        if saved_id:
-            process_identity.ProcessIdentity.parse({"pid": pid, "create_time": 1.0, "start_id": saved_id})
-        process = psutil.Process(pid)
-        observed_id = process_identity.start_id(process) if saved_id else None
-        return (
-            process.is_running()
-            and process.status() not in {psutil.STATUS_DEAD, psutil.STATUS_ZOMBIE}
-            and (not saved_id or observed_id is None or observed_id == saved_id)
-        )
-    except psutil.NoSuchProcess:
-        return False
-    except ValueError, psutil.Error, OSError:
-        return True
-
-
 def pressure_reserved(name: str) -> bool:
     folded = name.casefold()
     return any(folded == prefix or folded.startswith(prefix + "-") for prefix in _RESERVED_PREFIXES)
 
 
-def _marked_owner_alive(area: pathlib.Path, filename: str = OWNER_FILE) -> bool | None:
-    marker = area / filename
-    try:
-        metadata = marker.lstat()
-        if not stat.S_ISREG(metadata.st_mode) or paths.is_link(metadata):
-            return True
-        return owner_alive(marker.read_text(encoding="ascii"))
-    except FileNotFoundError:
-        return None
-    except OSError, UnicodeError:
-        return True
+def has_live_owner(area: pathlib.Path, *, own_owner: bool = True) -> bool:
+    """領域と直下のディレクトリに生存する所有の印があれば真を返す。
 
-
-def has_live_owner(area: pathlib.Path) -> bool:
+    `own_owner`が偽なら領域自身の`.owner-process`を見ない（登録簿で会話の終了を確かめた領域）。
+    pyfltr: allow-comment
+    """
     if not area.is_dir():
         return False
     # 期限走査と同じ所有・同一性検証付きの権限回復を使い、保持時は元modeへ戻す。
@@ -363,14 +329,17 @@ def has_live_owner(area: pathlib.Path) -> bool:
         with os.scandir(area) as children:
             candidates.extend(area / entry.name for entry in children if entry.is_dir(follow_symlinks=False))
         for candidate in candidates:
+            filenames = (OWNER_FILE, WORK_OWNER_FILE) if own_owner or candidate != area else (WORK_OWNER_FILE,)
             with permissions.directory(candidate) if _DESCRIPTOR_WALK else contextlib.nullcontext():
-                if any(_marked_owner_alive(candidate, filename) for filename in (OWNER_FILE, WORK_OWNER_FILE)):
+                if any(_marked_owner_alive(candidate, filename) for filename in filenames):
                     return True
     return False
 
 
-def _protected(child: pathlib.Path, metadata: os.stat_result, sessions: set[pathlib.Path]) -> bool:
-    return paths.is_link(metadata) or child in sessions or plugin_root_in_use(child) or has_live_owner(child)
+def _protected(child: pathlib.Path, metadata: os.stat_result, sessions: set[pathlib.Path], *, own_owner: bool = True) -> bool:
+    return (
+        paths.is_link(metadata) or child in sessions or plugin_root_in_use(child) or has_live_owner(child, own_owner=own_owner)
+    )
 
 
 def _min_free_ratio() -> float:
@@ -414,6 +383,7 @@ def _clean_finished_work(
     has_git: bool,
     trials: frozenset[pathlib.Path],
     recorded_sessions: typing.Callable[[], dict[pathlib.Path, str]],
+    registered_sessions: typing.Callable[[], dict[pathlib.Path, str]],
     references: typing.Callable[[], list[pathlib.Path] | None],
     failed: list[tuple[pathlib.Path, str]],
     now_ns: int,
@@ -425,15 +395,7 @@ def _clean_finished_work(
     removed: list[pathlib.Path] = []
 
     def session_finished() -> bool:
-        marked = _marked_owner_alive(area)
-        if marked is not None:
-            return not marked
-        session_id = recorded_sessions().get(area)
-        identity = session_activity.recorded_root_process(session_id) if session_id else None
-        try:
-            return identity is not None and not process_identity.ProcessIdentity.parse(identity.payload()).exists()
-        except ValueError:
-            return False
+        return _finished.session_finished(area, recorded_sessions, registered_sessions)[0]
 
     def unused(target: pathlib.Path, metadata: os.stat_result) -> bool:
         observed = references()
@@ -582,6 +544,7 @@ def _reclaim_space(
         legacy_sessions = None
     references = functools.cache(resources.process_references)
     recorded_sessions = functools.cache(_recorded_sessions)
+    registered_sessions = functools.cache(_finished.registered_sessions)
     retained: dict[pathlib.Path, tuple[int, str]] = {}
 
     def candidate(child: pathlib.Path) -> _PressureCandidate | None:
@@ -662,6 +625,7 @@ def _reclaim_space(
                         has_git=scope == _ReclaimScope.WORKTREE_CONTENTS and trials is not None,
                         trials=trials or frozenset(),
                         recorded_sessions=recorded_sessions,
+                        registered_sessions=registered_sessions,
                         references=references,
                         failed=failed,
                         now_ns=now_ns,
@@ -881,7 +845,9 @@ def _daily_sweep(
 ) -> None:
     references = functools.cache(resources.process_references)
     recorded_sessions = functools.cache(_recorded_sessions)
+    finished_sessions = _finished.FinishedSessions(recorded_sessions)
     plugin_root_cutoff_ns = max(cutoff_ns, now_ns - paths.PLUGIN_ROOT_MAX_AGE_SECONDS * _NANOSECONDS_PER_SECOND)
+    finished_cutoff_ns = max(cutoff_ns, now_ns - paths.FINISHED_SESSION_MAX_AGE_SECONDS * _NANOSECONDS_PER_SECOND)
 
     for child in _sweep_entries(temp_root, state_root):
         try:
@@ -894,35 +860,40 @@ def _daily_sweep(
         try:
             inspected = _inspect_entry(child, metadata, now_ns, times)
             latest, has_git, _size = inspected
-            if (
-                child.name.startswith(f"{creation.SESSION_TEMP_PREFIX}-")
-                and stat.S_ISDIR(metadata.st_mode)
-                and latest < now_ns - _EARLY_RECLAIM_GRACE_NS
-                and not _protected(child, metadata, protected_sessions)
-            ):
+            session = child.name.startswith(f"{creation.SESSION_TEMP_PREFIX}-") and stat.S_ISDIR(metadata.st_mode)
+            if session and latest < now_ns - _EARLY_RECLAIM_GRACE_NS and not _protected(child, metadata, protected_sessions):
                 deleted.extend(
                     _clean_finished_work(
                         child,
                         has_git=has_git and trials is not None,
                         trials=trials or frozenset(),
                         recorded_sessions=recorded_sessions,
+                        registered_sessions=finished_sessions.registered,
                         references=references,
                         failed=failed,
                         now_ns=now_ns,
                         times=times,
                     )
                 )
+            child_cutoff_ns = plugin_root_cutoff_ns if child.name.startswith(PLUGIN_ROOT_PREFIX) else cutoff_ns
+            own_owner = True
+            if session and (latest < finished_cutoff_ns or has_git):
+                # 終了を確かめた会話の領域は、7日を待たず最終更新から1日で回収する。  # pyfltr: allow-comment
+                early, by_registry = finished_sessions.reclaimable(child)
+                if early:
+                    child_cutoff_ns, own_owner = finished_cutoff_ns, not by_registry
             if _examine(
                 state_root,
                 child,
                 metadata,
-                plugin_root_cutoff_ns if child.name.startswith(PLUGIN_ROOT_PREFIX) else cutoff_ns,
+                child_cutoff_ns,
                 now_ns,
                 protected_sessions,
                 times,
                 deleted,
                 inspected=inspected,
                 permission_candidates=permission_candidates,
+                own_owner=own_owner,
             ):
                 deleted.append(child)
                 continue
