@@ -226,15 +226,29 @@ def require_start_cwd() -> None:
 
 
 def validate_handoff_inputs(handoff_from: str, **inputs: Any) -> None:
-    mixed = sorted(name for name, value in inputs.items() if value is not None and name not in {"model_type", "cwd"})
+    mixed = sorted(name for name, value in inputs.items() if value is not None and name not in {"model_type", "cwd", "prompt"})
     if not handoff_from.strip() or mixed:
         raise StartInputError(
-            f"handoff_fromの引き継ぎに前任IDとモデル指定以外の入力を混ぜません。混在した入力: {', '.join(mixed) or 'なし'}。",
+            "handoff_fromの引き継ぎに前任ID、追加の指示、モデル指定以外の入力を混ぜません。"
+            f"混在した入力: {', '.join(mixed) or 'なし'}。",
             next_action=(
                 "`start`の`handoff_from`へ前任session_idを渡し、modeなど通常起動の引数を省く。"
-                "作業ディレクトリを変える時だけ`cwd`を添える。" + HANDOFF_MODEL_INPUTS
+                "前任の終了後に分かった事実と依頼は`prompt`へ、作業ディレクトリを変える時だけ`cwd`を添える。"
+                + HANDOFF_MODEL_INPUTS
             ),
         )
+
+
+HANDOFF_INSTRUCTION_HEADING = "## 委譲元からの追加の指示（前任の終了後）"
+
+
+def append_handoff_instruction(prompt: str, instruction: str) -> str:
+    return (
+        f"{prompt.rstrip()}\n\n{HANDOFF_INSTRUCTION_HEADING}\n\n"
+        "次の指示は前任の終了後に委譲元が渡したもので、上の前任の作業の復元には含まれない。"
+        "最初のturnで前任の作業と合わせて処理し、この指示を処理せずに完了を返さない。\n\n"
+        f"{instruction.strip()}\n"
+    )
 
 
 SUPERVISOR_LABEL = "オーケストレーター"

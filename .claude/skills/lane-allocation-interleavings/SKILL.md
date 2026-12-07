@@ -1,5 +1,5 @@
 ---
-verified-digest: ad770647374d7eb52c8d10fe1f0405e8f1f68dd23d2900482ad72674e58486b7
+verified-digest: 6385d83e34194d1badca17fc65fcb10ca35af3456bc6f4a01656150b49eddcf7
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
@@ -80,6 +80,8 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
 全シナリオで違反は無い。
 2026年12月8日、中断した登録も回収の判定（`lane_worktree_cleanup.eligibility`）に掛ける`lane_cleanup.cleanup`の変更の後に、全シナリオ（39通り）を再実行して違反が無かった。
 中断した登録（`atk lane recover`の後）を回収と並行させるシナリオは無く、その順序はこの検査の範囲外である。
+同日、延期adoptのWIへ観測担当を記録して割当から外す変更（`lane_records.handoff_observations`）と統合した後にも全シナリオ（39通り）を再実行し、違反は無かった。
+観測担当の記録と回収を並行させるシナリオは無い。
 
 | シナリオ | 主体 | 順序 | 結果の分布 |
 | --- | --- | --- | --- |

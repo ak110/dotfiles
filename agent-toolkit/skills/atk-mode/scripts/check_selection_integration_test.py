@@ -8,7 +8,7 @@ import sys
 import check_selection_loading
 import pytest
 import yaml
-from agent_toolkit._atk import lane_records
+from agent_toolkit._atk import lane_activity, lane_records
 from agent_toolkit._atk.wi.listing import selection_snapshot
 from agent_toolkit._testing import git_repository, plan_fixture, wi_entry_files
 from agent_toolkit._testing.lane_integration_support import (
@@ -16,7 +16,7 @@ from agent_toolkit._testing.lane_integration_support import (
     _integration_selection,
     _plan_operation,
 )
-from agent_toolkit._testing.lane_support import _create, _invoke
+from agent_toolkit._testing.lane_support import _create, _invoke, hold_leases
 from agent_toolkit._testing.selection_check_support import (
     _awi,
     _dispatch,
@@ -876,3 +876,54 @@ def test_merge_keeps_integrated_and_handed_off_candidates_out_of_new_assignments
     assert new["選定"][-1]["WI"] == follower
     assert new["選定"][0]["統合状態"] == "統合済み"
     assert new["選定"][1]["公開後の観測担当"] == "統括" and "統合状態" not in new["選定"][1]
+
+
+def test_finalized_lane_with_only_deferred_observation_is_reclaimed_after_handoff(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """統合で採否を延期したWIだけが処理中で残る最終化済みのレーンを、統合後の観測引き取りで回収する。  pyfltr: allow-comment"""
+    repo, selection_file, created = _create(tmp_path, monkeypatch, capsys)
+    _integration_selection(selection_file, monkeypatch, repo)
+    wi = "20261023-000000-001.md"
+    deferred = "20261023-000000-002.md"
+    notes = tmp_path / "notes"
+    original = wi_entry_files.entry_path(notes, wi, state="processing")
+    wi_entry_files.entry_path(notes, deferred, state="processing").write_bytes(original.read_bytes())
+    selection = yaml.safe_load(selection_file.read_text(encoding="utf-8"))
+    selection["追加WI"] = [deferred]
+    selection["選定"].append(dict(selection["選定"][0], WI=deferred))
+    selection_file.write_text(yaml.safe_dump(selection, allow_unicode=True), encoding="utf-8")
+
+    lane = pathlib.Path(created["worktree"])
+    (lane / "feature.txt").write_text("new", encoding="utf-8")
+    head = git_repository.commit_all(lane, f"実装\n\nWI: {deferred}")
+    manifest = tmp_path / "integration.json"
+    plan = tmp_path / "plan.md"
+    plan.write_text("検収済み", encoding="utf-8")
+    manifest.write_text(
+        json.dumps(
+            {
+                "plans": [{"name": plan.name, "commands": [], "saved": str(plan)}],
+                "wis": [{"name": wi, "commands": []}, {"name": deferred, "commands": []}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    code, result, error = _invoke(capsys, *_integration_args(created, repo, manifest, head))
+    assert code == 0, error
+    assert result["phase"] == "finalized"
+
+    monkeypatch.setattr(lane_activity, "process_activity", lambda _worktree: None)
+    hold_leases(monkeypatch, {deferred: "publisher-session"})
+    code, kept, _error = _invoke(capsys, "delete", "--lane", created["lane"])
+    assert code == 1 and "割当のWIが処理中" in kept["retained"][0]["reason"]
+    assert "pick-wi-check --handoff-observation" in kept["retained"][0]["reason"]
+    assert lane.is_dir()
+
+    handoff = ("--handoff-observation", deferred, "--work-dir", str(repo), "--output", str(selection_file))
+    _plan_operation(capsys, "pick-wi-check", str(selection_file), *handoff)
+    code, deleted, error = _invoke(capsys, "delete", "--lane", created["lane"])
+    assert code == 0, error
+    assert deleted["removed"] == [created["lane"]]
+    assert not lane.exists()
+    assert wi_entry_files.entry_path(notes, deferred, state="processing").is_file()

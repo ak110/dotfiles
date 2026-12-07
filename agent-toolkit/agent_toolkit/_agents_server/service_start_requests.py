@@ -170,9 +170,13 @@ class StartRequests:
         arguments = inputs.get("arguments")
         if set(inputs) == {"request_id", "arguments"} and isinstance(arguments, dict) and handoff is not None:
             predecessor = arguments.get("handoff_from")
-            if set(arguments) != {"handoff_from"} or handoff != (_HANDOFF_PREFIX + str(predecessor), 1):
+            if not {"handoff_from"} <= set(arguments) <= {"handoff_from", "prompt"} or handoff != (
+                _HANDOFF_PREFIX + str(predecessor),
+                1,
+            ):
                 raise ActionableError(
-                    "引き継ぎのstart_submitには、request_idに`handoff-<前任ID>`、argumentsに`handoff_from`だけを渡す",
+                    "引き継ぎのstart_submitには、request_idに`handoff-<前任ID>`、argumentsに`handoff_from`と"
+                    "任意の追加の指示`prompt`だけを渡す",
                     next_action="失敗した引き継ぎを再試行する場合は、同期のstartへhandoff_retry_failedを渡す",
                 )
             request = params.model_copy(update={"name": "start", "arguments": arguments})
@@ -187,7 +191,7 @@ class StartRequests:
                 "start_submitにはrequest_idと新規startのargumentsが必要です",
                 next_action=(
                     "新規起動はstartのスキーマに従ってargumentsを指定する。"
-                    "引き継ぎはrequest_idを`handoff-<前任ID>`、argumentsを`handoff_from`だけにする"
+                    "引き継ぎはrequest_idを`handoff-<前任ID>`、argumentsを`handoff_from`と任意の`prompt`だけにする"
                 ),
             )
         cwd = arguments.get("cwd")

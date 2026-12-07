@@ -92,7 +92,7 @@ lazy from agent_toolkit._hooks.notice_render import (
     tool_result_record_failed,
     wi_filename_lookup,
 )
-lazy from agent_toolkit._hooks.notice_text import FREE_TEXT_ANSWER
+lazy from agent_toolkit._hooks.notice_text import FREE_TEXT_ANSWER, SUBAGENT_MONITOR_LAUNCHED
 lazy from agent_toolkit._hooks.response_language_advisor import deferred_language_notice
 lazy from agent_toolkit._plan.path_kinds import is_plan_main_file
 
@@ -506,6 +506,10 @@ def _observe_tool(payload: dict, session_id: str, tool_name: str, tool_input: di
         if not payload.get("agent_id") and isinstance(skill, str):
             arguments = tool_input.get("args")
             session_title.observe_skill(session_id, skill, arguments if isinstance(arguments, str) else None)
+    elif tool_name == "Monitor" and event_name == "PostToolUse":
+        # pyfltr: allow-comment -- メインはMonitorの通知で再開する常駐の監視に使うため、案内は委譲先に限る。
+        if resolve_hook_agent_id(payload) != MAIN_AGENT_ID:
+            notices.append(_llm_notice(SUBAGENT_MONITOR_LAUNCHED, tag="notice"))
     elif tool_name in ("Agent", "Task"):
         agent_id = _background_tasks.async_agent_launch_id(payload.get("tool_response"))
         if agent_id is not None:

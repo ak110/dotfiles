@@ -15,7 +15,12 @@ from agent_toolkit import atk
 from agent_toolkit._agents_server import session_listing, state
 from agent_toolkit._common import session_registry, session_registry_state
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX
-from agent_toolkit._testing.agents_server_support import FakeBackend, _resume_test_manager, install_backend
+from agent_toolkit._testing.agents_server_support import (
+    FakeBackend,
+    _resume_test_manager,
+    install_backend,
+    strip_released_resume_info,
+)
 
 RELEASED = "0f3c3a52-7d4b-4a37-9f7e-6a3c2b1d0e01"
 
@@ -70,6 +75,7 @@ def test_show_and_list_report_a_released_session_that_can_continue(capsys: pytes
 @pytest.mark.usefixtures("session_environment")
 def test_a_released_session_without_resume_information_stays_unknown(capsys: pytest.CaptureFixture[str]) -> None:
     _publish_released(connection=None)
+    strip_released_resume_info(RELEASED)
     resolution = session_registry.resolve(RELEASED)
     assert resolution.state is session_registry.Resolution.RELEASED
     assert not session_registry_state.resumable_after_release(resolution)

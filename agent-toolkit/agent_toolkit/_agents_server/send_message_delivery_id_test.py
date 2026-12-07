@@ -8,6 +8,7 @@ import typing
 import pytest
 
 from agent_toolkit._agents_server import delivery_records, mcp_tools
+from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing.agents_server_support import (
     _complete,
     _manager_with_fake,
@@ -65,8 +66,9 @@ async def test_unconfirmed_delivery_is_never_resent(
 
         monkeypatch.setattr(backend, "send_message", unconfirmed)
         if failure == "server_died":
-            with pytest.raises(ServerDied):
+            with pytest.raises(ActionableError, match="配送区分: undetermined") as raised:
                 await mcp_tools.send_message(session_id, **PERMIT)
+            assert isinstance(raised.value.__cause__, ServerDied)
         else:
             assert (await mcp_tools.send_message(session_id, **PERMIT))["delivery"] == "reply_ambiguous"
         again = await mcp_tools.send_message(session_id, **PERMIT)
