@@ -17,6 +17,13 @@ MAX_AGE_DAYS = 7
 
 PLUGIN_ROOT_MAX_AGE_SECONDS = 24 * 60 * 60
 
+FINISHED_SESSION_MAX_AGE_SECONDS = 24 * 60 * 60
+"""終了を確かめた会話の領域を、配下を含む最終更新から回収するまでの秒数。
+
+終了を確かめられない領域は`MAX_AGE_DAYS`に従う。
+pyfltr: allow-comment
+"""
+
 LEGACY_MARKER_NAME = ".agent-toolkit-managed-temp.json"
 """領域の内側へ書かれていた管理情報のファイル名。旧形式を使うプロセスとの混在期間の判定にだけ読む。"""
 
