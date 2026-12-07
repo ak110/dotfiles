@@ -142,6 +142,7 @@ def test_allocation_belongs_to_the_wi_lease_not_the_creating_conversation(
     assert code == 2 and "別の会話がリース中" in stderr
     code, kept, _stderr = _invoke(capsys, "delete", "--lane", _LANE, "--session-id", "second")
     assert code == 1 and "割当のWIが処理中" in kept["retained"][0]["reason"]
+    assert "handoff-observation" not in kept["retained"][0]["reason"]
 
     # 作った会話が終わり、別の会話が同じWIのリースを得れば、同じ割当の成果をそのまま使える。  # pyfltr: allow-comment
     _held(monkeypatch, {_WI: "second"})

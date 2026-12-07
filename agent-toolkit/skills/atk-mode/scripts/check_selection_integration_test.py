@@ -917,6 +917,7 @@ def test_finalized_lane_with_only_deferred_observation_is_reclaimed_after_handof
     hold_leases(monkeypatch, {deferred: "publisher-session"})
     code, kept, _error = _invoke(capsys, "delete", "--lane", created["lane"])
     assert code == 1 and "割当のWIが処理中" in kept["retained"][0]["reason"]
+    assert "pick-wi-check --handoff-observation" in kept["retained"][0]["reason"]
     assert lane.is_dir()
 
     handoff = ("--handoff-observation", deferred, "--work-dir", str(repo), "--output", str(selection_file))
