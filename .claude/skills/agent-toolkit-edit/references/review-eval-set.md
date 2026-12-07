@@ -22,7 +22,8 @@
    - 事例定義の`fixtures`に保存版の指定（`revision`と、`plan`か`contract`のパス）がある事例では、評価用の計画と確かめた条件表を保存版から渡す。
    - 出力の`temporary_evidence`は、渡す計画と条件表が参照する一時領域のパスの件数（`referenced`）と、現存しないパス（`missing`）を示す。
      `missing`が空でない事例は、評価の前に、証拠を欠測と明記した評価用の計画を`store`で保存して`fixtures`へ指定する。
-   - 出力の`start`を`agents_server`の`start`へ渡す。
+   - 出力の`start`を変えずに`agents_server`の`start`へ渡す（評価専用の`whole_contract_path`を含む）。
+   - 失敗した`prepare`は作った出力先を消すため、原因を直して同じ指定で再実行する（worktreeを保持した時は案内に従う）。
    - ユーザーがモデルの比較を指示した場合は、`model_type`に比較対象、`model_override`に`user_instruction`を指定する。
    - 指示がなければ同じ工程の設定で、モデル以外の違いを比較する。
      事例IDと種類は出力の`case`と`kind`だけにあるため、担当へは`start`だけを渡す。
