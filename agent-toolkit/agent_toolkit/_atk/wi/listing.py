@@ -3,6 +3,7 @@ import contextlib
 import dataclasses
 import datetime
 import json
+import os
 import pathlib
 import re
 import shutil
@@ -62,6 +63,11 @@ from agent_toolkit._git import command as _git_command
 _DISPLAY_REASONS = {"dependency-unmet-internal": "blocked", "dependency-unmet-external": "blocked"}
 
 
+def _host_lane_cap(cpu_count: int | None = None) -> int:
+    cpus = cpu_count if cpu_count is not None else (os.cpu_count() or 1)
+    return max(4, cpus // 2)
+
+
 @dataclasses.dataclass(frozen=True)
 class RepositorySnapshot:
     repository: _config.ConfiguredRepository
@@ -81,7 +87,7 @@ class RepositorySnapshot:
 
     @property
     def lane_limit(self) -> int:
-        return (len(self.candidates) + 9) // 10
+        return min((len(self.candidates) + 9) // 10, _host_lane_cap())
 
     def candidate_records(self) -> list[dict[str, object]]:
         now = datetime.datetime.now(datetime.UTC)
