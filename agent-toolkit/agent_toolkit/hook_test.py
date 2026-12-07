@@ -61,20 +61,38 @@ def test_every_hook_command_converts_launch_failure_to_non_blocking() -> None:
     assert not missing
 
 
-@pytest.mark.skipif(os.name == "nt", reason="POSIXシェルのatk-hookを検証する")
+def _fake_uv(bin_dir: pathlib.Path) -> None:
+    if os.name != "nt":
+        uv = bin_dir / "uv"
+        uv.write_text('#!/bin/sh\nexit "$FAKE_UV_EXIT"\n', encoding="utf-8")
+        uv.chmod(0o700)
+        return
+    compiler = pathlib.Path(os.environ.get("WINDIR", r"C:\Windows"), r"Microsoft.NET\Framework64\v4.0.30319\csc.exe")
+    if not compiler.is_file():
+        pytest.skip(f"偽のuv.exeを作るcsc.exeが無い: {compiler}")
+    source = bin_dir / "fake_uv.cs"
+    source.write_text(
+        'class P { static int Main() { return int.Parse(System.Environment.GetEnvironmentVariable("FAKE_UV_EXIT")); } }',
+        encoding="utf-8",
+    )
+    subprocess.run(  # noqa: S603
+        [str(compiler), "/nologo", f"/out:{bin_dir / 'uv.exe'}", str(source)], capture_output=True, check=True
+    )
+
+
+@pytest.mark.windows
 @pytest.mark.parametrize(("uv_exit", "expected"), [(0, 0), (1, 1), (2, 1), (127, 1)])
 def test_atk_hook_converts_launch_failure_to_non_blocking(tmp_path: pathlib.Path, uv_exit: int, expected: int) -> None:
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    uv = bin_dir / "uv"
-    uv.write_text(f"#!/bin/sh\nexit {uv_exit}\n", encoding="utf-8")
-    uv.chmod(0o700)
+    _fake_uv(bin_dir)
+    entry = _SCRIPT.parents[1] / "scripts" / ("atk-hook.cmd" if os.name == "nt" else "atk-hook")
     result = subprocess.run(  # noqa: S603
-        [str(_SCRIPT.parents[1] / "scripts" / "atk-hook"), "pretooluse"],
+        [str(entry), "pretooluse"],
         input="{}",
         capture_output=True,
         check=False,
-        env={**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"},
+        env={**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "FAKE_UV_EXIT": str(uv_exit)},
         text=True,
     )
     assert result.returncode == expected, result.stderr
