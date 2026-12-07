@@ -107,6 +107,9 @@ async def test_transcript_opens_at_newest_and_loads_older_pages_upward(
             await page.locator("#process-loop-app").evaluate("element => { element.scrollTop = 0; }")
             await page.wait_for_timeout(100)
         assert await events.locator(".markdown-body, pre").all_inner_texts() == texts
+        assert await page.locator("#process-loop-status").evaluate(
+            "element => element.getBoundingClientRect().height >= Math.min(element.scrollHeight, innerHeight * 0.35) - 1"
+        )
 
 
 @pytest.mark.asyncio(loop_scope="session")

@@ -310,6 +310,7 @@
   background: var(--color-surface);
 }
 #process-loop-status {
+  flex-shrink: 0;
   max-block-size: 35vh;
   overflow: auto;
   border-block-end: 1px solid var(--color-border);
