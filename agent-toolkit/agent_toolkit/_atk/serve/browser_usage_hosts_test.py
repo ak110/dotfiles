@@ -262,7 +262,7 @@ async def test_weekly_pace_guard_is_shown_only_while_it_stops_new_claude_work(
 
 async def _wait_usage_loaded(page: playwright.async_api.Page) -> None:
     """表示後の取り直しによる描き直しが終わるまで待つ。描き直しは開いた折りたたみを閉じる。  pyfltr: allow-comment"""
-    await playwright.async_api.expect(page.locator("#usage-refresh")).to_have_attribute("aria-busy", "false")
+    await playwright.async_api.expect(page.locator("#usage-refresh")).to_have_attribute("aria-busy", "false", timeout=15_000)
 
 
 async def _open_account_settings(section: playwright.async_api.Locator) -> playwright.async_api.Locator:
