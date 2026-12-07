@@ -10,11 +10,11 @@ from __future__ import annotations
 
 import datetime
 import os
+import platform
 from collections.abc import Mapping
 
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import delegated_session
-lazy from agent_toolkit._atk.wi import lease as _lease
 
 COOLDOWN_REASON_NEXT_ACTION = (
     "--cooldown-reasonに、待ちが解ける出来事と日付の根拠を1行で渡す"
@@ -62,7 +62,7 @@ def hold_record(now: datetime.datetime, reason: str | None = None, environ: Mapp
     session = delegated_session.current_conversation_session_id(environment)
     owner = delegated_session.owner_session_id(environment)
     return {
-        "host": _lease.host_name(),
+        "host": platform.node() or "unknown",
         **({"session": session} if session else {}),
         **({"owner": owner} if owner else {}),
         "at": now.astimezone(datetime.UTC).replace(microsecond=0).isoformat(),

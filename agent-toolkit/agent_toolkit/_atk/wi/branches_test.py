@@ -45,6 +45,9 @@ _LEGACY_JSON_KEYS = {
     "priority_reason",
     "effect_check",
     "effect_check_reason",
+    "cooldown_until",
+    "cooldown_reason",
+    "hold_record",
     "summary",
 }
 
