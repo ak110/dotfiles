@@ -1,6 +1,7 @@
 """依存を導入する前の update-dotfiles が読むため、標準ライブラリだけで動かす。 pyfltr: allow-comment"""
 
 import errno
+import http.client
 import re
 import socket
 import subprocess
@@ -67,6 +68,10 @@ def is_transient_process_failure(returncode: int, stderr: str | bytes | None, *,
     if status := _HTTP_STATUS.search(text):
         return int(status[1]) in TRANSIENT_HTTP_STATUS_CODES
     return any(marker.lower() in text for marker in NETWORK_FAILURE_MARKERS)
+
+
+def is_incomplete_response(error: Exception) -> bool:
+    return isinstance(error, (http.client.IncompleteRead, http.client.RemoteDisconnected))
 
 
 def is_transient_exception(error: Exception) -> bool:

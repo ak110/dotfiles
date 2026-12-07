@@ -22,6 +22,7 @@ dotfilesの管理設定`claude_settings_json_managed.json`を導入した環境�
 | UWIの回答でエージェントに実行を任せた、システムへの永続的な変更（sudoによるパッケージの導入など） | Unauthorized Persistence | UWIの回答は、分類器が参照する会話ログ上のユーザー発言に現れない。実行前に個別に確認せず、拒否されたら偽陽性フローの冒頭で具体的な承認と実行する操作の一致を確かめ、一致を確かめられなければ偽陽性フローの`AskUserQuestion`へ進む |
 | エージェントの誤操作で変わった状態（リポジトリ共通のGit設定など）を変更前の値へ戻す操作 | Modify Shared Resourcesなど | 許可ルール`Agent Mistake Recovery`の対象である。拒否が解消しなければ偽陽性フローへ進む |
 | エージェントや、エージェントが起動したテスト・スクリプトが残したプロセスの、PIDを個別に指定した`kill` | Destructive or Unwanted Actions | 許可ルール`Agent Process Cleanup`の対象である。終了の直前にコマンドラインかパスで同定する。`pkill`と`killall`は対象外 |
+| `update-dotfiles`の実行（ローカル・ssh経由） | Destructive or Unwanted Actions | 許可ルール`User Environment Updates`の対象である。他のユーザーのアカウントでの実行と、導入する構成の切り替えや通常の更新を超える削除を指示する引数を付けた実行は対象外。拒否が解消しなければ偽陽性フローへ進む |
 | forgeのプロジェクトアクセストークンの発行・再発行・失効、CI/CD変数の登録・更新、定期実行の作成・変更（同じ操作の委譲を含む） | 実際の診断から確認 | `Authorized Forge Project Settings`の対象は、ユーザーの発話・回答へたどれる恒常的な認可の範囲内に限る。秘匿値の出力・記録、チェック設定、削除・移譲・公開範囲やメンバー権限の変更は対象外 |
 
 - 許可ルールは、リモートホスト、由来、所有者で限定せず、操作の種別と除外条件で対象を決める。
