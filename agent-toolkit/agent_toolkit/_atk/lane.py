@@ -106,6 +106,16 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
     )
     delete_parser.add_argument("--list", action="store_true", help="全ての割当の登録を読み、削除しない。")
     delete_parser.add_argument(
+        "--handoff-observation",
+        action="append",
+        metavar="WI",
+        help=(
+            "選定原本を持たない最終化済みの割当で、公開後の観測（延期adopt）を待つWIを割当から外してから回収する。"
+            "--laneか--recordと組で反復指定可。WIの状態・リース・観測の記録は変えない。"
+            "選定原本を持つ割当は`pick-wi-check --handoff-observation`を使う。"
+        ),
+    )
+    delete_parser.add_argument(
         "--repo",
         type=pathlib.Path,
         help=(
@@ -271,6 +281,10 @@ def dispatch(args: argparse.Namespace) -> int:
             elif args.record is not None:
                 target = _lane_records.registered_path(args.record)
             caller = pathlib.Path.cwd()
+            if args.handoff_observation:
+                if target is None:
+                    raise ValueError("--handoff-observationには観測を引き取る割当の--laneか--recordが必要")
+                _lane_records.handoff_observations(target, set(args.handoff_observation))
             result = _lane_cleanup.cleanup(callers, target=target, discard=args.discard)
             if target is None:
                 # レーンの下位担当が残した試行も、同じ機会に試行の判定で回収する。  # pyfltr: allow-comment

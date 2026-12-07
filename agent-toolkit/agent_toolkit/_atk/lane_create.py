@@ -173,7 +173,8 @@ def _free_slot(repo: pathlib.Path, scope: str | None, occupied: dict[str, str], 
     raise ValueError(
         f"上限{limit}の内側に空き番号が無い（{'; '.join(held)}）。上限外の番号では作らない。"
         "`atk lane delete --list`で各割当の保持理由を確かめ、"
-        "使い終えた割当を`atk lane delete --lane <割当識別子>`で回収してから再実行する"
+        "使い終えた割当を`atk lane delete --lane <割当識別子>`で回収してから再実行する。"
+        "延期adoptだけが残る最終化済みの割当は、先に延期のWIへ観測担当を記録する"
     )
 
 
