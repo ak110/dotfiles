@@ -34,7 +34,7 @@ process-loopのスーパーバイザーは1時間ごとに独立した会話で�
 | 伝言と担当の返却 | `inbox/sent/`（ユーザーの伝言）、`events/`（担当のturn終了の本文）、`handoffs/`（交代の引き継ぎ） |
 | 定期の仕事の実施 | `periodic.json`（仕事ごとの前回の実施時刻） |
 | レーン | `atk lane delete --list`（全sessionの登録と前回の回収結果を読むだけで、削除しない）と、各登録の`reports/` |
-| WI | `atk wi list`、`atk wi list --jsonl`（`has_merge_branch`、`priority`）、`atk wi grep --state all` |
+| WI | `atk wi list`、`atk wi list --jsonl`（`has_merge_branch`）、`atk wi grep --state all` |
 | ユーザーの環境への反映 | `atk serve versions`、`update-dotfiles logs`、状態ディレクトリの`sync-report.json`・`update-failures.json`、dotfilesの`git log origin/develop`とCIの結果（`gh run list --branch develop`） |
 | 担当の会話 | `atk agents list --include-terminated`で一覧し、必要な会話だけ`atk agents logs`で読む |
 

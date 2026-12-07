@@ -385,6 +385,15 @@ def _build_noninteractive_edit_content(path: pathlib.Path, original: str, messag
                 ),
             )
     updated_data = {**stored_data, **updates}
+    for retired_key in (
+        "important",
+        "priority",
+        "priority_operation",
+        "priority_impact",
+        "priority_evidence",
+        "priority_release",
+    ):
+        updated_data.pop(retired_key, None)
     if entry_type == WI_TYPE_UWI:
         updated_data = _add.run_report_metadata(updated_data)
     target_repo_changed = "target_repo" in updates and stored_data.get("target_repo") != updates["target_repo"]

@@ -19,11 +19,11 @@ from agent_toolkit._testing.serve_browser_wi_support import _wait_for_detail_rel
 pytestmark = [pytest.mark.browser]
 
 
-def _question(root: pathlib.Path, filename: str, *, important: bool = False, repo: str = "a") -> pathlib.Path:
+def _question(root: pathlib.Path, filename: str, *, repo: str = "a") -> pathlib.Path:
     path = wi_entry_files.entry_path(root, filename)
     path.write_text(
         f"---\ntype: uwi\nstate: hold\ntarget_repo: github.com/example/{repo}\n"
-        f"important: {str(important).lower()}\nquestion_type: yes-no\n---\n\n"
+        "question_type: yes-no\n---\n\n"
         "## 質問\n\nこの方針で進めてよいか？\n\n## 回答\n\n"
         "<!-- ユーザーはこの行以降に回答を追記する -->\n",
         encoding="utf-8",
@@ -101,7 +101,7 @@ async def test_waiting_keyboard_save_skip_page_boundary_and_last_item(browser_ha
     await playwright.async_api.expect(page.locator("#detail-filename")).to_have_text(names[299])
     await page.get_by_role("button", name="保存せず次へ", exact=True).click()
     await playwright.async_api.expect(page.locator("#detail-filename")).to_have_text(names[300])
-    await playwright.async_api.expect(page.locator("#waiting-progress")).to_contain_text("302 / 302")
+    await playwright.async_api.expect(page.locator("#waiting-progress")).to_contain_text("301 / 301")
 
     await page.get_by_role("button", name="保存せず次へ", exact=True).focus()
     await page.keyboard.press("Enter")
@@ -114,7 +114,7 @@ async def test_waiting_keyboard_save_skip_page_boundary_and_last_item(browser_ha
 @pytest.mark.asyncio(loop_scope="session")
 async def test_waiting_edit_answered_question_saves_and_advances(browser_harness: _BrowserHarness) -> None:
     harness = browser_harness
-    answered = _question(harness.root, "20200101-000000-001.md", important=True)
+    answered = _question(harness.root, "20200101-000000-001.md")
     answered.write_text(answered.read_text(encoding="utf-8") + "はい\n", encoding="utf-8")
     second = _question(harness.root, "20200101-000000-002.md")
     page = harness.page
@@ -199,7 +199,7 @@ async def test_waiting_reopened_after_save_accepts_new_edit(browser_harness: _Br
 @pytest.mark.asyncio(loop_scope="session")
 async def test_waiting_save_failure_and_external_change_keep_current_input(browser_harness: _BrowserHarness) -> None:
     harness = browser_harness
-    first = _question(harness.root, "20200101-000000-001.md", important=True)
+    first = _question(harness.root, "20200101-000000-001.md")
     second = _question(harness.root, "20200101-000000-002.md")
     page = harness.page
     await page.goto(harness.base_url + "/")
@@ -232,7 +232,7 @@ async def test_initial_loading_finishing_during_answer_keeps_waiting_navigation(
     browser_harness: _BrowserHarness,
 ) -> None:
     harness = browser_harness
-    first = _question(harness.root, "20200101-000000-001.md", important=True)
+    first = _question(harness.root, "20200101-000000-001.md")
     second = _question(harness.root, "20200101-000000-002.md")
     page = harness.page
     initial_started, initial_release = asyncio.Event(), asyncio.Event()
@@ -273,7 +273,7 @@ async def test_initial_loading_finishing_during_answer_keeps_waiting_navigation(
 @pytest.mark.asyncio(loop_scope="session")
 async def test_waiting_deleted_after_retry_clears_common_notice(browser_harness: _BrowserHarness) -> None:
     harness = browser_harness
-    first = _question(harness.root, "20200101-000000-001.md", important=True)
+    first = _question(harness.root, "20200101-000000-001.md")
     _question(harness.root, "20200101-000000-002.md")
     page = harness.page
     await page.goto(harness.base_url + "/")
@@ -307,7 +307,7 @@ async def test_waiting_save_response_lost_keeps_confirmation_in_reach(
 ) -> None:
     harness = browser_harness
     name = "20200101-010000-001.md" if lookup_without_retry else "20261128-010000-001.md"
-    path = _question(harness.root, name, important=True)
+    path = _question(harness.root, name)
     page = harness.page
     await page.goto(harness.base_url + "/")
     if lookup_without_retry:
@@ -372,7 +372,7 @@ async def test_waiting_lost_response_preserves_external_conflict(
     browser_harness: _BrowserHarness, watch_before_loss: bool
 ) -> None:
     harness = browser_harness
-    path = _question(harness.root, "20200101-010000-001.md", important=True)
+    path = _question(harness.root, "20200101-010000-001.md")
     _question(harness.root, "20200101-010000-002.md")
     page = harness.page
     await page.goto(harness.base_url + "/")
@@ -416,12 +416,8 @@ async def test_waiting_save_response_lost_then_watch_advances(browser_harness: _
     harness = browser_harness
     wi_entry_files.entry_path(harness.root, "question.md").unlink()
     repo = "reference-focus-test"
-    first = _question(harness.root, "20200101-010000-001.md", important=True, repo=repo)
-    second = (
-        None
-        if observation == "reference-last"
-        else _question(harness.root, "20200101-010000-002.md", important=True, repo=repo)
-    )
+    first = _question(harness.root, "20200101-010000-001.md", repo=repo)
+    second = None if observation == "reference-last" else _question(harness.root, "20200101-010000-002.md", repo=repo)
     if observation == "reference-linked-next":
         assert second is not None
         question = "\n\n".join([*(f"次の問いの段落 {index}" for index in range(40)), first.name])

@@ -37,7 +37,7 @@ release branchのCI、PRの作成とマージ、反映の検収に担当の操�
 締切の直前に統合した変更は次の便へ回る（便の間隔は4〜15時間）。
 進行に支障が出る不具合の修正はこの待ちを許さないため、優先区分urgentのWIが`master`へ未反映の時は、`atk wi process-loop`のオーケストレーターが便を待たず緊急便を始める。
 緊急便の候補はそのWIの修正を含むcommitに限る（`candidate --require-wi`）。
-便の締切は`agent_toolkit/_atk/wi/process_loop_release.py`が算出し、スーパーバイザーは締切を過ぎた時と急ぎのWIが加わった時にオーケストレーターを起こす。
+便の締切は`agent_toolkit/_atk/wi/process_loop_release.py`が算出し、スーパーバイザーは締切を過ぎた時にオーケストレーターを起こす。
 
 repository設定ではマージコミットを有効にし、squash merge、rebase mergeおよびauto-mergeを無効にする。
 マージ後のbranch自動削除も無効にし、エージェントが同期状態を検収した後にだけ次の工程へ進める。
