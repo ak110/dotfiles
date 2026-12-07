@@ -304,7 +304,7 @@ CLIとスーパーバイザー（`AgentsOperations.notify`）は同じ`web_push.
 | `_atk/loop/runner.py`（569行）・`cli.py`（313行） | スーパーバイザーとして書き直す（見込み計約400行）。ロック、2つの待機、起こし、交代、起動し直し、`run`・`status`・`tell`・`stop` |
 | `_atk/lane*.py`（`lane_report`のGitの事実の検査、`lane_integration`、`lane_worktree_cleanup`） | そのまま残す。オーケストレーターの操作の正しさをCLIで検査する層 |
 | `_atk/wi/lease.py`（w3）、`_agents_server/wait_journal.py`（w2） | そのまま残す |
-| `_atk/wi/process_loop_release.py`・`process_loop_alerts.py` | 残す。便の締切はスーパーバイザーの起こす契機。`atk wi check-alerts`はオーケストレーターが定期の仕事`alerts`の期日に巡回対象の各リポジトリで1回ずつ使い、取り込みを有効にしたGitHubのリポジトリだけ`--periodic`を付ける |
+| `_atk/wi/process_loop_release.py`・`process_loop_alerts.py` | 残す。便の締切はスーパーバイザーの起こす契機。`atk wi check-alerts`はオーケストレーターが定期の仕事`alerts`の期日に巡回対象の各リポジトリで同じ呼び方で1回ずつ使う。CIを毎回確かめ、取り込みを有効にしたGitHubのリポジトリではIssue・PRも取り込む。間隔はスーパーバイザーの期日だけが持つ |
 | `agent-toolkit:process-loop`スキル | 判断担当向けからオーケストレーター向けへ書き直す（目的・制約・判断基準、約80行） |
 | `agent-toolkit:intervene`スキル | 操作のサブコマンドを`tell`へ置き換える |
 

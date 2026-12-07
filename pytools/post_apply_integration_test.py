@@ -195,7 +195,6 @@ def test_normal_main_applies_host_settings_and_preserves_user_values(
 
 
 def test_external_prune_is_not_repeated_inside_update_post_apply(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("DOTFILES_PRUNE", "1")
     monkeypatch.setenv("DOTFILES_PRUNE_OUTSIDE_UV", "1")
     monkeypatch.setattr(post_apply, "DEFAULT_STEPS", [])
     monkeypatch.setattr(post_apply.prune_installation, "run", lambda: pytest.fail("uv配下でpruneへ到達した"))
@@ -239,7 +238,6 @@ def test_prune_only_invalid_arguments_preserve_mode(
     configuration.write_text('{"dotfiles_mode": "full"}\n', encoding="utf-8")
     monkeypatch.setattr(post_apply.dotfiles_mode, "configuration_path", lambda: configuration)
     monkeypatch.setenv(post_apply.dotfiles_mode.MODE_ENV, "full")
-    monkeypatch.delenv("DOTFILES_PRUNE", raising=False)
     monkeypatch.setattr(common, "find_dotfiles_root", lambda: tmp_path)
     monkeypatch.setattr(
         common, "run_subprocess", lambda cmd, **_kwargs: subprocess.CompletedProcess(cmd, 0, f"{tmp_path / '.git'}\n", "")
@@ -253,7 +251,6 @@ def test_prune_only_invalid_arguments_preserve_mode(
     assert exc_info.value.code == 2
     assert configuration.read_bytes() == before
     assert os.environ[post_apply.dotfiles_mode.MODE_ENV] == "full"
-    assert "DOTFILES_PRUNE" not in os.environ
 
 
 @pytest.mark.parametrize("failure", [None, "削除に失敗した"])

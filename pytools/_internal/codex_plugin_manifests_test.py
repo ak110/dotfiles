@@ -341,6 +341,10 @@ def test_sync_is_deterministic(manifest_root: Path) -> None:
     assert {command.removeprefix("atk-hook ") for command in local_commands} == {
         command.removesuffix(subject.HOOK_FAILURE_SUFFIX).rsplit(" ", maxsplit=1)[-1] for command in portable_commands
     }
+    for hooks in (portable_hooks, local_hooks):
+        handlers = [hook for groups in hooks.values() for group in groups for hook in group["hooks"]]
+        assert handlers
+        assert all(hook.get("onFailure") == "continue" for hook in handlers)
     agent_plugin_text = (manifest_root / subject.AGENT_PLUGIN_TARGET).read_text(encoding="utf-8")
     agent_plugin = json.loads(agent_plugin_text)
     assert agent_plugin == {"$schema": subject.AGENT_PLUGIN_SCHEMA, **_plugin_data()}
@@ -393,19 +397,35 @@ def test_sync_is_deterministic(manifest_root: Path) -> None:
             "PreToolUse": [
                 {
                     "matcher": subject.CODEX_HOOK_ALLOWLIST["PreToolUse"].matcher,
-                    "hooks": [{"type": "command", "command": _CODEX_HOOK_PREFIX + "pretooluse" + subject.HOOK_FAILURE_SUFFIX}],
+                    "hooks": [
+                        {
+                            "type": "command",
+                            "onFailure": "continue",
+                            "command": _CODEX_HOOK_PREFIX + "pretooluse" + subject.HOOK_FAILURE_SUFFIX,
+                        }
+                    ],
                 }
             ],
             "PostToolUse": [
                 {
                     "matcher": subject.CODEX_HOOK_ALLOWLIST["PostToolUse"].matcher,
-                    "hooks": [{"type": "command", "command": _CODEX_HOOK_PREFIX + "posttooluse" + subject.HOOK_FAILURE_SUFFIX}],
+                    "hooks": [
+                        {
+                            "type": "command",
+                            "onFailure": "continue",
+                            "command": _CODEX_HOOK_PREFIX + "posttooluse" + subject.HOOK_FAILURE_SUFFIX,
+                        }
+                    ],
                 }
             ],
             "UserPromptSubmit": [
                 {
                     "hooks": [
-                        {"type": "command", "command": _CODEX_HOOK_PREFIX + "user_prompt_submit" + subject.HOOK_FAILURE_SUFFIX}
+                        {
+                            "type": "command",
+                            "onFailure": "continue",
+                            "command": _CODEX_HOOK_PREFIX + "user_prompt_submit" + subject.HOOK_FAILURE_SUFFIX,
+                        }
                     ],
                 }
             ],
@@ -414,17 +434,29 @@ def test_sync_is_deterministic(manifest_root: Path) -> None:
                     "hooks": [
                         {
                             "type": "command",
+                            "onFailure": "continue",
                             "command": _CODEX_HOOK_PREFIX + "subagent_stop_advisor" + subject.HOOK_FAILURE_SUFFIX,
                         }
                     ],
                 }
             ],
-            "Stop": [{"hooks": [{"type": "command", "command": _CODEX_HOOK_PREFIX + "stop" + subject.HOOK_FAILURE_SUFFIX}]}],
+            "Stop": [
+                {
+                    "hooks": [
+                        {
+                            "type": "command",
+                            "onFailure": "continue",
+                            "command": _CODEX_HOOK_PREFIX + "stop" + subject.HOOK_FAILURE_SUFFIX,
+                        }
+                    ]
+                }
+            ],
             "SessionEnd": [
                 {
                     "hooks": [
                         {
                             "type": "command",
+                            "onFailure": "continue",
                             "command": _CODEX_HOOK_PREFIX + "session_end_cleanup" + subject.HOOK_FAILURE_SUFFIX,
                             "timeout": subject.CODEX_SESSION_END_TIMEOUT_SECONDS,
                         }
@@ -436,6 +468,7 @@ def test_sync_is_deterministic(manifest_root: Path) -> None:
                     "hooks": [
                         {
                             "type": "command",
+                            "onFailure": "continue",
                             "command": _CODEX_HOOK_PREFIX + "rules_context_codex" + subject.HOOK_FAILURE_SUFFIX,
                             "additionalContextLimit": 0,
                         }
@@ -447,6 +480,7 @@ def test_sync_is_deterministic(manifest_root: Path) -> None:
                     "hooks": [
                         {
                             "type": "command",
+                            "onFailure": "continue",
                             "command": _CODEX_HOOK_PREFIX + "rules_context_codex" + subject.HOOK_FAILURE_SUFFIX,
                             "additionalContextLimit": 0,
                         }
@@ -456,7 +490,11 @@ def test_sync_is_deterministic(manifest_root: Path) -> None:
             "Interrupt": [
                 {
                     "hooks": [
-                        {"type": "command", "command": _CODEX_HOOK_PREFIX + "session_activity" + subject.HOOK_FAILURE_SUFFIX}
+                        {
+                            "type": "command",
+                            "onFailure": "continue",
+                            "command": _CODEX_HOOK_PREFIX + "session_activity" + subject.HOOK_FAILURE_SUFFIX,
+                        }
                     ]
                 }
             ],

@@ -106,7 +106,15 @@ def test_codex_projection_limits_matchers_and_timeout(manifest_root: Path) -> No
     assert generated["SessionEnd"][0]["hooks"][0]["timeout"] <= 3
     assert "matcher" not in generated["SubagentStop"][0]
     assert generated["Stop"] == [
-        {"hooks": [{"type": "command", "command": _CODEX_HOOK_PREFIX + "stop" + subject.HOOK_FAILURE_SUFFIX}]}
+        {
+            "hooks": [
+                {
+                    "type": "command",
+                    "command": _CODEX_HOOK_PREFIX + "stop" + subject.HOOK_FAILURE_SUFFIX,
+                    **subject.CODEX_HOOK_FAILURE_POLICY,
+                }
+            ]
+        }
     ]
     assert "Bash" in generated["PostToolUse"][0]["matcher"].split("|")
     assert {"exec_command", r"functions\.exec_command", r"functions\.exec"} <= set(
@@ -120,7 +128,7 @@ def test_codex_projection_replaces_output_command() -> None:
     projection = subject.CodexHookProjection(("source",), output_command="target")
 
     assert projection.project({"hooks": []}, [{"type": "command", "command": "source"}]) == {
-        "hooks": [{"type": "command", "command": "target"}]
+        "hooks": [{"type": "command", "command": "target", **subject.CODEX_HOOK_FAILURE_POLICY}]
     }
 
 
@@ -128,7 +136,7 @@ def test_codex_projection_preserves_command_without_replacement() -> None:
     projection = subject.CodexHookProjection(("source",))
 
     assert projection.project({"hooks": []}, [{"type": "command", "command": "source"}]) == {
-        "hooks": [{"type": "command", "command": "source"}]
+        "hooks": [{"type": "command", "command": "source", **subject.CODEX_HOOK_FAILURE_POLICY}]
     }
 
 

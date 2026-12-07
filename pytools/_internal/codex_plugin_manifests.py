@@ -64,6 +64,8 @@ def _codex_mcp_launch_args(cache: Path | None) -> list[str]:
 # 止まらないよう、非0を非遮断のhookエラー（終了コード1）へ変換する。hook.pyは判定をJSONで返し、
 # 終了コード2を使わないため判定結果は変わらない。
 HOOK_FAILURE_SUFFIX = " || exit 1"
+# pyfltr: allow-comment hookの故障で操作を止めないことを、Codexの既定値に頼らず定義で明示する。
+CODEX_HOOK_FAILURE_POLICY = {"onFailure": "continue"}
 _CLAUDE_HOOK_PREFIX = (
     'cd / && uv run --no-cache --no-config --no-project --python 3.15 python "${CLAUDE_PLUGIN_ROOT}/scripts/launch.py" '
 )
@@ -171,7 +173,7 @@ class CodexHookProjection(NamedTuple):
                 projected_handler["timeout"] = self.timeout
             if self.additional_context_limit is not None:
                 projected_handler["additionalContextLimit"] = self.additional_context_limit
-            chosen.append(projected_handler)
+            chosen.append(projected_handler | CODEX_HOOK_FAILURE_POLICY)
         projected = {**group, "hooks": chosen}
         if self.matcher is not None:
             projected["matcher"] = self.matcher
@@ -226,7 +228,9 @@ CODEX_HOOK_ALLOWLIST: dict[str, CodexHookProjection] = {
 }
 # InterruptはCodexだけが生成するイベントで、Claude向け原本へ登録しない。
 CODEX_ONLY_HOOKS: dict[str, list[dict[str, Any]]] = {
-    "Interrupt": [{"hooks": [{"type": "command", "command": _codex_hook_command("session_activity")}]}],
+    "Interrupt": [
+        {"hooks": [{"type": "command", "command": _codex_hook_command("session_activity"), **CODEX_HOOK_FAILURE_POLICY}]}
+    ],
 }
 # Codex 0.147.0が発火するhookイベント。handlerを持たないイベントは生成しない。
 CODEX_EVENTS = {
