@@ -425,8 +425,20 @@ def require_decision(rows: list[list[str]], row_id: int, body: str, *, response_
     if scope == "元の要件・完成条件の未達" and disposition != "採用":
         raise _ActionableError(f"{_row_position(row_id)}の元の未達は不採用・移管にできない", next_action=next_action)
     added = classification(issue) == "要求追加" or scope == "追加要求"
-    if disposition == "採用" and (added or scope == "追加改善"):
-        raise _ActionableError(f"{_row_position(row_id)}の追加分は元の修正に採用できない", next_action=next_action)
+    if disposition == "採用" and added:
+        raise _ActionableError(
+            f"{_row_position(row_id)}の要求追加は元の修正に採用できない",
+            next_action=f"採否を`移管`か`不採用`にし、{next_action}",
+        )
+    if disposition == "採用" and scope == "追加改善":
+        raise _ActionableError(
+            f"{_row_position(row_id)}の追加改善は元の修正に採用できない",
+            next_action=(
+                "指摘が今回の変更の持ち込んだ誤りなら、レビュー担当の分類を写さず、判定対象を要求の目的と実害から決め直す"
+                "（要求の範囲の成果物なら`元の要件・完成条件の未達`、範囲外でも読者や利用者に実害があれば`通常利用での実害`）。"
+                f"そうでなければ採否を`不採用`か`移管`にする。{next_action}"
+            ),
+        )
     related = values["同一論点の前回行:"]
     round_value = int(_normalized(row[0]))
     origin = carried_origin(issue) if classification(issue) == REREGISTERED_CLASSIFICATION else None
