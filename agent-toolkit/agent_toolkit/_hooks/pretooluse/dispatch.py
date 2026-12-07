@@ -567,7 +567,10 @@ def _decide_bash_tool(payload: dict, tool_input: dict, session_id: str, *, is_co
         return Decision(block=block)
     warnings: list[str] = []
     if duplicate_subject := duplicate_autosquash_subject(command, cwd):
-        warnings.append(duplicate_subject)
+        notice, block = duplicate_subject
+        if block:
+            return Decision(block=notice)
+        warnings.append(notice)
     messages = tuple(_git_commit_messages(command, cwd=cwd))
     hook_installed = not is_antigravity_payload(payload) and commit_hook_environment.commit_hook_installed(is_codex=is_codex)
     if (
