@@ -122,6 +122,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
             "--laneか--recordで指定した割当を不要と確定した時に、未統合のcommit、未commit・未追跡の変更、"
             "生成物を退避せずに捨てて回収する。割当のWIを別の会話がリース中の時、稼働中の担当、主・統合先のworktree、"
             "upstreamを設定したbranch、ロックは保持する。"
+            "終了済みの委譲先だけが使ったworktreeに管理サービスの子として残るCLIは、止めてから回収する。"
             "同じworktreeかbranchを別の登録が指す時は、指定した登録だけを外してworktreeと共有のbranchを残す。"
             "成果を引き継ぐ場合は使わず、同じ割当識別子でatk lane createを実行する。"
         ),
