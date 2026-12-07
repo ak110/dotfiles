@@ -34,6 +34,7 @@ from agent_toolkit._atk.wi import (
 )
 from agent_toolkit._common import (
     diagnostic_process,
+    inherited_venv,
     plugin_environment,
     plugin_root_leases,
     private_directory,
@@ -290,6 +291,12 @@ def _environment() -> dict[str, str]:
     return env
 
 
+def _set_source_path(env: dict[str, str], root: pathlib.Path) -> None:
+    caller = env.get("PYTHONPATH")
+    env["PYTHONPATH"] = str(root)
+    inherited_venv.record_launch_value(env, "PYTHONPATH", caller)
+
+
 def _launch_worker(target: str) -> subprocess.Popen[bytes]:
     cwd = _root() / "work" / target
     cwd.mkdir(parents=True, exist_ok=True)
@@ -298,7 +305,7 @@ def _launch_worker(target: str) -> subprocess.Popen[bytes]:
     executable = plugin_environment.prepared_python(source, env)
     if executable is None:
         raise RuntimeError("共有依存環境が未準備。公開launcherで準備してから独立投入を再実行する")
-    env["PYTHONPATH"] = str(source)
+    _set_source_path(env, source)
     creationflags = 0
     if sys.platform == "win32":
         creationflags = windows_job.HIDDEN_DETACHED_CREATIONFLAGS
@@ -695,7 +702,7 @@ def _supervise(path: pathlib.Path) -> None:
     while True:
         env = _environment()
         root = pathlib.Path(__file__).resolve().parents[3]
-        env["PYTHONPATH"] = str(root)
+        _set_source_path(env, root)
         exit_path = path.parent / "exit.json"
         exit_path.unlink(missing_ok=True)
         submit_wait.clear(path.parent.name)

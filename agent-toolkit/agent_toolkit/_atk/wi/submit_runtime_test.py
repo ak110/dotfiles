@@ -22,7 +22,7 @@ from agent_toolkit._atk import orchestrator, run_skill, run_skill_state
 from agent_toolkit._atk.wi import add, layout, submit, submit_wait
 from agent_toolkit._atk.wi.submit_test import _REQUEST, _call, _defer
 from agent_toolkit._atk.wi.submit_test import _notes as _notes
-from agent_toolkit._common import diagnostic_process, process_tree, session_registry, state_paths
+from agent_toolkit._common import diagnostic_process, inherited_venv, process_tree, session_registry, state_paths
 from agent_toolkit._testing import git_repository, late_descendant
 from agent_toolkit._testing.wi_bodies import UWI_DECISION_FIELDS
 
@@ -672,3 +672,30 @@ def test_worker_launch_uses_hidden_console_on_windows(monkeypatch, platform: str
     else:
         assert flags == 0
         assert observed[0]["start_new_session"] is True
+
+
+@pytest.mark.usefixtures("notes")
+@pytest.mark.parametrize("caller", ["/caller/site", None])
+def test_worker_launch_restores_caller_pythonpath_for_descendants(monkeypatch, caller: str | None) -> None:
+    observed: list[dict[str, str]] = []
+
+    def capture(argv: list[str], **kwargs: Any) -> object:
+        del argv
+        observed.append(kwargs["env"])
+        return object()
+
+    if caller is None:
+        monkeypatch.delenv("PYTHONPATH", raising=False)
+    else:
+        monkeypatch.setenv("PYTHONPATH", caller)
+    monkeypatch.delenv(inherited_venv.LAUNCH_RESTORE_KEY, raising=False)
+    monkeypatch.setattr(submit.plugin_environment, "prepared_python", lambda *_args, **_kwargs: pathlib.Path(sys.executable))
+    monkeypatch.setattr(submit.subprocess, "Popen", capture)
+    submit._launch_worker("target")  # pylint: disable=protected-access
+    worker = dict(observed[0])
+    assert worker["PYTHONPATH"] == str(pathlib.Path(submit.__file__).resolve().parents[3])
+    # 受け取ったworkerの起動部分（plugin_root.main）は、自分の環境の値を呼出元として記録を重ねる。  pyfltr: allow-comment
+    worker["PYTHONPATH"] = "/plugin/root"
+    inherited_venv.record_launch_value(worker, "PYTHONPATH", observed[0]["PYTHONPATH"])
+    inherited_venv.restore_launch_environment(worker)
+    assert worker.get("PYTHONPATH") == caller
