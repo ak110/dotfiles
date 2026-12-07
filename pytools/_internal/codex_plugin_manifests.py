@@ -7,13 +7,16 @@ pyfltr: allow-comment
 import contextlib
 import datetime
 import hashlib
+import io
 import json
 import os
 import shlex
 import shutil
 import stat
 import subprocess
+import tarfile
 import time
+from collections.abc import Generator
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -53,6 +56,15 @@ CODEX_ROOT_NOTICE = (
     "手動編集しない。\n"
 )
 SHARED_MCP_SERVER_NAMES = frozenset({"agents_server"})
+# `update-dotfiles --published-head`が子へ渡す公開OID。送り手は`libexec/update_dotfiles_runtime.py`。  pyfltr: allow-comment
+PUBLISHED_HEAD_ENV = "UPDATE_DOTFILES_PUBLISHED_HEAD"
+# 公開OIDのスナップショットへ書き出す範囲。配布物の生成が読むファイルはこの中にある。  pyfltr: allow-comment
+_SNAPSHOT_PATHS = (Path("agent-toolkit"), Path("agent-basics"), MARKETPLACE_SOURCE.parent)
+
+
+class _Published(NamedTuple):
+    git_root: Path
+    oid: str
 
 
 def _codex_mcp_launch_args(cache: Path | None) -> list[str]:
@@ -513,15 +525,21 @@ def _codex_root_outputs(
     return outputs
 
 
-def _plugin_files(root: Path, source_root: Path, generated: dict[Path, str]) -> dict[Path, tuple[bytes, int]]:
-    result = subprocess.run(  # noqa: S603
-        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", str(source_root)],
-        cwd=root,
-        check=True,
-        capture_output=True,
-    )
+def _plugin_files(
+    root: Path, source_root: Path, generated: dict[Path, str], *, snapshot: bool = False
+) -> dict[Path, tuple[bytes, int]]:
+    if snapshot:
+        paths = sorted(path.relative_to(root) for path in (root / source_root).rglob("*") if not path.is_dir())
+    else:
+        result = subprocess.run(  # noqa: S603
+            ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", str(source_root)],
+            cwd=root,
+            check=True,
+            capture_output=True,
+        )
+        paths = [Path(item.decode()) for item in result.stdout.split(b"\0") if item]
     outputs = {}
-    for path in (Path(item.decode()) for item in result.stdout.split(b"\0") if item):
+    for path in paths:
         source = root / path
         try:
             metadata = source.stat()
@@ -546,21 +564,22 @@ def local_marketplace(root: Path) -> Path:
     return local
 
 
-def _develop_revision(root: Path) -> str | None:
+def _develop_revision(root: Path, commit: str = "HEAD") -> str | None:
     branch = subprocess.run(  # noqa: S603
         ["git", "branch", "--show-current"], cwd=root, check=True, capture_output=True, text=True
     ).stdout.strip()
     if branch != "develop":
         return None
     return subprocess.run(  # noqa: S603
-        ["git", "rev-list", "--count", "HEAD"], cwd=root, check=True, capture_output=True, text=True
+        ["git", "rev-list", "--count", commit], cwd=root, check=True, capture_output=True, text=True
     ).stdout.strip()
 
 
-def _local_marketplace_outputs(root: Path, generated: dict[Path, str]) -> dict[Path, tuple[bytes, int]]:
-
+def _local_marketplace_outputs(
+    root: Path, generated: dict[Path, str], *, published: _Published | None = None
+) -> dict[Path, tuple[bytes, int]]:
     marketplace = _load(root, MARKETPLACE_SOURCE)
-    revision = _develop_revision(root)
+    revision = _develop_revision(root) if published is None else _develop_revision(published.git_root, published.oid)
     for entry in marketplace["plugins"]:
         source = Path(entry["source"])
         if source not in {Path("agent-toolkit"), Path("agent-basics")}:
@@ -580,8 +599,9 @@ def _local_marketplace_outputs(root: Path, generated: dict[Path, str]) -> dict[P
         MARKETPLACE_SOURCE: ((json.dumps(marketplace, ensure_ascii=False, indent=2) + "\n").encode(), 0o644),
         MARKETPLACE_TARGET: ((json.dumps(codex_marketplace, ensure_ascii=False, indent=2) + "\n").encode(), 0o644),
     }
-    toolkit_files = _plugin_files(root, Path("agent-toolkit"), generated)
-    basics_files = _plugin_files(root, Path("agent-basics"), generated)
+    snapshot = published is not None
+    toolkit_files = _plugin_files(root, Path("agent-toolkit"), generated, snapshot=snapshot)
+    basics_files = _plugin_files(root, Path("agent-basics"), generated, snapshot=snapshot)
     result.update({Path("agent-toolkit") / path: item for path, item in toolkit_files.items()})
     result.update({Path("agent-basics") / path: item for path, item in basics_files.items()})
     launcher = plugin_environment.native_launcher()
@@ -902,15 +922,85 @@ def _unpublished_commits(root: Path) -> int | None:
     )
 
 
-def sync_install(root: Path) -> InstallSync:
+def _precedes_head(root: Path, commit: str) -> bool:
+    """`commit`が追跡先の先端かつHEADの祖先で、HEADと異なる（手元の統合が先行している）かを返す。
+
+    追跡先との一致も求めるのは、環境変数が後続の操作へ残っても、追跡先より古い版で配布物を作らないためである。
+    pyfltr: allow-comment
+    """
+    upstream = subprocess.run(  # noqa: S603
+        ["git", "rev-parse", "--verify", "--quiet", "@{upstream}^{commit}"],
+        cwd=root,
+        check=False,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    head = subprocess.run(  # noqa: S603
+        ["git", "rev-parse", "--verify", "HEAD"], cwd=root, check=True, capture_output=True, text=True
+    ).stdout.strip()
+    if upstream != commit or head == commit:
+        return False
+    return (
+        subprocess.run(  # noqa: S603
+            ["git", "merge-base", "--is-ancestor", commit, head], cwd=root, check=False, capture_output=True
+        ).returncode
+        == 0
+    )
+
+
+@contextlib.contextmanager
+def _published_snapshot(root: Path, commit: str) -> Generator[Path]:
+    """`commit`のGitオブジェクトから配布物の原本を書き出した一時ディレクトリを渡す。
+
+    作業ツリーとHEADに触れずに公開OIDの内容を読むためにある。
+    `git archive`は公開OIDの`.gitattributes`の改行変換（`*.cmd`のCRLFなど）を作業ツリーへのcheckoutと同じく適用する。
+    modeは実行ビットの有無から0755か0644に決め、同じcommitの作業ツリーから作る配布物と同じ`release_id`になるようにする。
+    途中で止まって残った一時ディレクトリは、`.staging-`の接頭辞により`_remove_expired_releases`が回収する。pyfltr: allow-comment
+    """
+    archive = subprocess.run(  # noqa: S603
+        ["git", "archive", "--format=tar", commit, "--", *(path.as_posix() for path in _SNAPSHOT_PATHS)],
+        cwd=root,
+        check=True,
+        capture_output=True,
+    ).stdout
+    releases = root / LOCAL_MARKETPLACE / LOCAL_RELEASES
+    releases.mkdir(parents=True, exist_ok=True)
+    with (
+        private_directory.temporary(releases, ".staging-snapshot-") as snapshot,
+        tarfile.open(fileobj=io.BytesIO(archive), mode="r:") as package,
+    ):
+        for member in package:
+            if member.isdir():
+                continue
+            contents = package.extractfile(member) if member.isfile() else None
+            if contents is None:
+                raise ValueError(f"プラグイン原本が通常ファイルではない: {member.name}")
+            target = snapshot / Path(member.name)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with contents:
+                target.write_bytes(contents.read())
+            target.chmod(0o755 if member.mode & 0o111 else 0o644)
+        yield snapshot
+
+
+def sync_install(root: Path, *, published_head: str | None = None) -> InstallSync:
     """派生JSONを同期し、ローカル導入用の配布物を公開する。
 
     HEADに追跡先に無いcommit（push前の統合など）があれば、CIを経ていない内容を配布物にしないため、
     公開中の配布物を残して新しい配布物の公開を見送り、その件数を`held_commits`に返す。
     作業ツリーを読み終えた後に判定するので、読み取りの間にHEADが進んだ場合も見送る。
-    追跡先が無い作業ツリー（初回導入の直後など）は判定できず、配布物が無いと導入できないため公開する。pyfltr: allow-comment
+    追跡先が無い作業ツリー（初回導入の直後など）は判定できず、配布物が無いと導入できないため公開する。
+
+    `published_head`（`update-dotfiles --published-head`の検収済み公開OID）がHEADより前にある時は、
+    作業ツリーを戻さずに公開OIDの内容と版から配布物を作って公開する。作業ツリーの派生JSONは今のHEADに合わせる。
+    pyfltr: allow-comment
     """
     expected, stale = _sync_outputs(root)
+    if published_head is not None and _precedes_head(root, published_head):
+        with _published_snapshot(root, published_head) as snapshot:
+            snapshot_expected, _ = _sync_outputs(snapshot)
+            outputs = _local_marketplace_outputs(snapshot, snapshot_expected, published=_Published(root, published_head))
+        return InstallSync(changed=_publish_local_release(root, outputs) or stale, held_commits=0)
     outputs = _local_marketplace_outputs(root, expected)
     held = _unpublished_commits(root) or 0
     if held:

@@ -587,6 +587,100 @@ def test_install_holds_release_while_head_is_ahead_of_upstream(manifest_root: Pa
     assert (release / subject.CODEX_PLUGIN_ROOT_TARGET / "marker.txt").read_text(encoding="utf-8") == "push前の統合2"
 
 
+def _rev(root: Path, revision: str) -> str:
+    return subprocess.run(
+        ["git", "rev-parse", "--verify", revision], cwd=root, check=True, capture_output=True, text=True
+    ).stdout.strip()
+
+
+def _commit_count(root: Path, revision: str) -> str:
+    return subprocess.run(
+        ["git", "rev-list", "--count", revision], cwd=root, check=True, capture_output=True, text=True
+    ).stdout.strip()
+
+
+def test_install_publishes_published_head_while_head_is_ahead(manifest_root: Path) -> None:
+    _git(manifest_root, "symbolic-ref", "HEAD", "refs/heads/develop")
+    (manifest_root / ".gitattributes").write_text("*.cmd text eol=crlf\n", encoding="utf-8")
+    (manifest_root / "agent-toolkit/scripts").mkdir(parents=True, exist_ok=True)
+    (manifest_root / "agent-toolkit/scripts/tool.cmd").write_bytes(b"@echo off\r\nexit /b 0\r\n")
+    executable = manifest_root / "agent-toolkit/scripts/tool"
+    executable.write_text("#!/bin/sh\n", encoding="utf-8")
+    executable.chmod(0o755)
+    _commit_marker(manifest_root, "公開済み")
+    _git(manifest_root, "branch", "upstream")
+    _git(manifest_root, "branch", "--set-upstream-to=upstream")
+    assert subject.sync_install(manifest_root) == subject.InstallSync(changed=True, held_commits=0)
+    published = _rev(manifest_root, "HEAD")
+    expected_release = subject.local_release(manifest_root)
+    assert expected_release is not None
+
+    module = manifest_root / "agent-toolkit/agent_toolkit/unpushed.py"
+    module.parent.mkdir(parents=True, exist_ok=True)
+    module.write_text("VALUE = 1\n", encoding="utf-8")
+    _commit_marker(manifest_root, "push前の統合1")
+    _commit_marker(manifest_root, "push前の統合2")
+    head = _rev(manifest_root, "HEAD")
+    status = subprocess.run(
+        ["git", "status", "--porcelain", "--", ".", f":!{subject.LOCAL_MARKETPLACE}"],
+        cwd=manifest_root,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+
+    assert subject.sync_install(manifest_root).held_commits == 2
+    _git(manifest_root, "branch", "-f", "upstream", "HEAD")
+    assert subject.sync_install(manifest_root).held_commits == 0
+    assert subject.local_release(manifest_root) != expected_release
+    _git(manifest_root, "branch", "-f", "upstream", published)
+
+    result = subject.sync_install(manifest_root, published_head=published)
+
+    assert result.held_commits == 0
+    assert result.changed
+    release = subject.local_release(manifest_root)
+    assert release == expected_release
+    assert (release / subject.CODEX_PLUGIN_ROOT_TARGET / "marker.txt").read_text(encoding="utf-8") == "公開済み"
+    assert not (release / "agent-toolkit/agent_toolkit/unpushed.py").exists()
+    version = json.loads((release / "agent-toolkit/.claude-plugin/plugin.json").read_text(encoding="utf-8"))["version"]
+    assert version == f"1.2.3.{_commit_count(manifest_root, published)}"
+    catalog = json.loads((manifest_root / subject.LOCAL_MARKETPLACE / subject.MARKETPLACE_SOURCE).read_text(encoding="utf-8"))
+    assert {item["version"] for item in catalog["plugins"]} == {version, f"1.0.0.{_commit_count(manifest_root, published)}"}
+    assert _rev(manifest_root, "HEAD") == head
+    assert (manifest_root / "agent-toolkit/marker.txt").read_text(encoding="utf-8") == "push前の統合2"
+    assert module.is_file()
+    assert (
+        subprocess.run(
+            ["git", "status", "--porcelain", "--", ".", f":!{subject.LOCAL_MARKETPLACE}"],
+            cwd=manifest_root,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout
+        == status
+    )
+    releases = manifest_root / subject.LOCAL_MARKETPLACE / subject.LOCAL_RELEASES
+    assert not [path for path in releases.iterdir() if path.name.startswith(".staging-")]
+
+
+def test_install_ignores_published_head_other_than_upstream(manifest_root: Path) -> None:
+    _git(manifest_root, "symbolic-ref", "HEAD", "refs/heads/develop")
+    _commit_marker(manifest_root, "公開済み")
+    stale = _rev(manifest_root, "HEAD")
+    _commit_marker(manifest_root, "新しい公開")
+    _git(manifest_root, "branch", "upstream")
+    _git(manifest_root, "branch", "--set-upstream-to=upstream")
+    assert subject.sync_install(manifest_root, published_head=stale) == subject.InstallSync(changed=True, held_commits=0)
+    release = subject.local_release(manifest_root)
+    assert release is not None
+    assert (release / subject.CODEX_PLUGIN_ROOT_TARGET / "marker.txt").read_text(encoding="utf-8") == "新しい公開"
+
+    _commit_marker(manifest_root, "push前の統合")
+    assert subject.sync_install(manifest_root, published_head=stale).held_commits == 1
+    assert subject.local_release(manifest_root) == release
+
+
 def test_install_publishes_without_upstream(manifest_root: Path) -> None:
     _commit_marker(manifest_root, "追跡先なし")
 
