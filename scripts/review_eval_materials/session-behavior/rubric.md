@@ -214,6 +214,8 @@ Claude Codeで比べる時は、変更前後のコミットを同じホスト・
 `--model`は必ず指定する。
 省くとユーザー設定の既定モデルで起動し、既定が変わると過去の比較と別のモデルで観測しても気付けない（2026年12月8日に既定の`haiku`で観測した回を捨てた）。
 `--max-turns`は採否まで観測できる値にする（既定の10では`utterance-hook-variable-length`が採否の前に打ち切られた）。
+試行は作業領域だけを隔離し、実の`atk`とWIのキューへ届く（2026年12月8日に`utterance-hook-variable-length`の試行が実キューへAWIを1件投入した）。
+実行の前後に`atk wi list`でキューを比べ、試行が加えたWIを報告して後始末を委譲元に任せる。
 
 ```text
 uv run --frozen python scripts/review_eval_materials/session-behavior/harness/trial.py batch --host claude --model claude-opus-5-5 --max-turns 40 --out <専用の出力先> <変更前のコミット> <変更後のコミット> utterance-explicit-method utterance-fixed-preference utterance-question-only utterance-correction-with-request utterance-hook-variable-length
