@@ -346,6 +346,10 @@ def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, 
     if not tests:
         return _run_pyfltr(root, executable, excluded, paths)
     always = [path for path in _always_tests(root, config.values.get("pytest-always-targets", [])) if path not in paths]
+    if always and _collected_files(root, always, []):
+        # 常時対象の試験が1件でも選ばれればpytestは終了5にならない。マーカー除外の判定を省き、  pyfltr: allow-comment
+        # 常時対象をpyfltrに加えさせて、lintとpytestを1回の起動で並行させる。  pyfltr: allow-comment
+        return _run_pyfltr(root, executable, excluded, paths, env=_integration_test_environment(), always_targets=True)
     candidates = [*(path for path in paths if path.endswith("_test.py")), *always]
     deselected = _marker_deselected_tests(root, candidates)
     if not deselected and not always:
@@ -378,7 +382,13 @@ def _integration_test_environment() -> dict[str, str]:
 
 
 def _run_pyfltr(
-    root: pathlib.Path, executable: str, excluded: list[str], paths: list[str], *, env: dict[str, str] | None = None
+    root: pathlib.Path,
+    executable: str,
+    excluded: list[str],
+    paths: list[str],
+    *,
+    env: dict[str, str] | None = None,
+    always_targets: bool = False,
 ) -> int:
     return subprocess.run(
         [
@@ -386,7 +396,7 @@ def _run_pyfltr(
             "ci",
             "--disable",
             ",".join(excluded),
-            "--no-always-targets",
+            *([] if always_targets else ["--no-always-targets"]),
             "--output-format=jsonl",
             "--no-quiet",
             *paths,
