@@ -166,6 +166,7 @@ lazy from agent_toolkit._hooks.pretooluse.shell_checks_git import (
     duplicate_autosquash_subject,
     static_commit_body_safe,
 )
+lazy from agent_toolkit._hooks.pretooluse.role_definition_reads import subagent_definition_read_notice
 lazy from agent_toolkit._hooks.pretooluse.task_document_launch import AGENT_TOOL_NAMES, check_task_document_launch
 lazy from agent_toolkit._hooks.pretooluse.warning_context import (
     format_warning_context,
@@ -423,6 +424,9 @@ def _decide(payload: dict, tool_name: str, tool_input: dict, session_id: str, *,
     cwd = cwd_raw if isinstance(cwd_raw, str) else ""
     if tool_name in _SEARCH_TOOL_NAMES:
         return Decision()
+    if tool_name == "Read" and (role_read := subagent_definition_read_notice(tool_name, tool_input, cwd, session_id)):
+        decided = _decide_edit_tool(tool_name, tool_input, cwd, payload)
+        return dataclasses.replace(decided, notices=(*decided.notices, role_read))
     if (
         not is_codex
         and not is_antigravity_payload(payload)
@@ -566,6 +570,8 @@ def _decide_bash_tool(payload: dict, tool_input: dict, session_id: str, *, is_co
     if block := _check_bash_process_kill_by_pattern(command):
         return Decision(block=block)
     warnings: list[str] = []
+    if role_read := subagent_definition_read_notice("Bash", tool_input, cwd, session_id):
+        warnings.append(role_read)
     if duplicate_subject := duplicate_autosquash_subject(command, cwd):
         notice, block = duplicate_subject
         if block:
