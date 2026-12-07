@@ -21,6 +21,8 @@ pytestが最外側で実行枠を取得した場合は、controllerが開始か�
 入れ子の実行とworkerは祖先の所有を継承する。
 ただし、少数の試験の実行は、共有枠ではなく少数の試験専用の枠（`agent_toolkit._common.short_pytest`、ホスト全体で1つ）を取り、xdistのworkerを使わない。
 少数の試験の実行とは、試験ファイルかnode IDだけを5件以下指定し、所要の記録の合計が30秒以下で、既定のマーカー選択のまま分割しない最外側のpytestである。
+網羅検査の重いシナリオを選ぶ環境変数（`AGENT_TOOLKIT_*_INTERLEAVINGS`）を付けた実行は少数としない。
+網羅検査は変数が無いとskipするため所要の記録が短く、変数付きの実行が専用の枠を数十分占有した（2026年12月8日、lane-03のGit同期の網羅検査）。
 判定と枠の取得は`pytest_cmdline_main`（xdistがworker数を決める前）と`pytest_configure`で行い、`atk run-command`も引数から同じ判定をして外側で同じ枠を取る。
 `atk run-command`が専用の枠で起動した子のpytestは、その枠を継承するため、渡された印の環境変数（`AGENT_TOOLKIT_SHORT_PYTEST_LAUNCH`）を読んで判定によらずworkerを使わない。
 子は印を読んだ時点で環境から消し、試験が起動する入れ子のpytestへは引き継がない（試験が明示した並列を保つ）。

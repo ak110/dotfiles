@@ -13,6 +13,7 @@ import functools
 import json
 import os
 import pathlib
+import re
 
 import psutil
 from pyfltr.command import execution_slot
@@ -34,6 +35,11 @@ _EXCLUDED_OPTIONS = ("-m", "--test-shard", "-p", "-c", "--config-file", "-o", "-
 # 引数だけで判定する時に、次の引数を選択肢の値として扱い、対象に数えない選択肢。  pyfltr: allow-comment
 # `uv run --with pytest ...`のように、起動側の選択肢の値としての`pytest`はpytestの起動と数えない。  pyfltr: allow-comment
 _LAUNCHER_VALUE_OPTIONS = frozenset({"--with", "--with-editable", "--from", "--package"})
+_INTERLEAVINGS_NAME = re.compile(r"AGENT_TOOLKIT_[A-Z_]+_INTERLEAVINGS(?:_MUTANT)?")
+"""網羅検査の重いシナリオを実行させる環境変数。  pyfltr: allow-comment
+
+網羅検査の試験は変数が無いとskipするため、所要の記録は短い。変数を付けた実行は記録で測れず、専用の枠を長く占有するため少数と判定しない。
+"""
 _VALUE_OPTIONS = frozenset(
     {"-n", "--numprocesses", "--timeout", "-k", "--maxfail", "--tb", "-r", "--durations", "--durations-min", "--deselect"}
 )
@@ -62,7 +68,7 @@ def _recorded_seconds(nodeid: str, *, whole_file: bool) -> float:
 
 
 def targets_are_short(targets: collections.abc.Sequence[str], invocation_dir: pathlib.Path, rootdir: pathlib.Path) -> bool:
-    if not 1 <= len(targets) <= MAX_TARGETS:
+    if not 1 <= len(targets) <= MAX_TARGETS or any(_INTERLEAVINGS_NAME.fullmatch(name) for name in os.environ):
         return False
     total = 0.0
     for target in targets:
