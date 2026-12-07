@@ -1,5 +1,6 @@
 """Codex App Server起動失敗時の診断情報を検証する。"""
 
+import asyncio
 import sys
 
 import pytest
@@ -30,6 +31,32 @@ async def test_start_failure_reports_command_returncode_and_stderr(
     assert f"command={' '.join(command)}" in message
     assert "returncode=23" in message
     assert "stderr=起動診断" in message
+
+
+@pytest.mark.asyncio
+async def test_write_failure_after_exit_reports_command_returncode_and_stderr(monkeypatch: pytest.MonkeyPatch) -> None:
+    command = (
+        sys.executable,
+        "-c",
+        "import os, sys; os.close(0); sys.stderr.write('書込前の終了\\n'); raise SystemExit(29)",
+    )
+    monkeypatch.setattr(codex_rpc, "APP_SERVER_COMMAND", command)
+    async with subject.JsonRpcProcess(_ignore_message, _ignore_message) as client:
+        client.process = await asyncio.create_subprocess_exec(
+            *command, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+        )
+        client._stderr_task = asyncio.create_task(client._read_stderr())  # pylint: disable=protected-access
+        assert await client.process.wait() == 29
+        with pytest.raises(subject.AppServerError) as raised:
+            for _ in range(100):
+                await client.notify("initialized", {"payload": "x" * 65536})
+
+    message = str(raised.value)
+    assert message.startswith("failed to write to Codex App Server: ")
+    assert f"command={' '.join(command)}" in message
+    assert "returncode=29" in message
+    assert "stderr=書込前の終了" in message
+    assert "diagnostic=" in message
 
 
 @pytest.mark.asyncio
