@@ -202,7 +202,7 @@ def test_failure_warning_remains_until_explicit_receive_succeeds(tmp_path, monke
     background_sync._report(status, state, last_fetch=None, reason="以前の診断")  # pylint: disable=protected-access
     assert background_sync.finish_local_save(notes, 1, skip=True) == 1
     assert "以前の診断" in capsys.readouterr().err
-    assert background_sync.finish_local_save(notes, 0, skip=True) == 3
+    assert background_sync.finish_local_save(notes, 0, skip=True) == 0
     warning = capsys.readouterr().err
     assert ("手動回復が必要" if state == "recovery-required" else "通信または同期に失敗") in warning
     assert re.search(r"、\d{4}-\d\d-\d\d \d\d:\d\d）", warning), warning

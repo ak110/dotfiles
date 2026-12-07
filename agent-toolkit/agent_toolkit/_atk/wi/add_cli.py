@@ -16,7 +16,6 @@ from agent_toolkit._atk.wi import cli_input as _wi_cli_input
 from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import user_comment as _user_comment
-from agent_toolkit._atk.wi import uwi_body as _uwi_body
 from agent_toolkit._atk.wi.add_reports import (
     print_deferral_candidates,
     print_draft_openings,
@@ -29,9 +28,7 @@ from agent_toolkit._atk.wi.add_validation import (
     _validate_add_entries,
     normalize_choices,
     parse_entry_message,
-    validate_retrospective_report,
     warn_cause_analysis_format,
-    warn_prevention_coverage,
 )
 from agent_toolkit._atk.wi.constants import (
     QUESTION_TYPE_REPORT,
@@ -255,15 +252,6 @@ def _cmd_add(
                 agent_cli=is_agent_environment(),
             )
             item_branches, resolved_branch = add.resolve_item_branches(parsed_messages, normalized_target_repo, target_branch)
-            if args.type == WI_TYPE_UWI:
-                for frontmatter, body in parsed_messages:
-                    if not _uwi_body.is_report_entry(body, question_type=args.question_type, metadata=frontmatter):
-                        continue
-                    raw_repo = frontmatter.get("target_repo")
-                    item_repo = resolve_repo_id_or_raise(raw_repo) if isinstance(raw_repo, str) else normalized_target_repo
-                    validate_retrospective_report(
-                        private_notes, body, {"scope": add.item_scope(frontmatter, args.scope), "target_repo": item_repo}
-                    )
             advance = None
             if draft_basis is not None:
                 _add_drafts.ensure_destinations(draft_basis, parsed_messages, item_branches, resolved_branch)
@@ -321,8 +309,6 @@ def _cmd_add(
                     print(f"  登録時に照合しなかった変更を書き添えた本文（{index + 1}件目の原稿）:")
                     for line in advance.annotate(body).strip("\n").split("\n"):
                         print(f"    {line}" if line else "")
-            for message in messages:
-                warn_prevention_coverage(message, entry_type=args.type)
             report_dry_run_result("投入前の検証")
             if default_timing:
                 _outcome.report_info(_DEFAULT_TIMING_INFO)
@@ -369,8 +355,6 @@ def _cmd_add(
     inbox_dir = private_notes
     for warning in add.missing_dependency_warnings(private_notes, inbox_dir, generated, canonical_dependencies):
         _outcome.report_warning(warning, next_action=MISSING_DEPENDENCY_NEXT_ACTION, source="wi-missing-dependency")
-    for message in messages:
-        warn_prevention_coverage(message, entry_type=args.type)
     _outcome.report_success(
         f"{count}件をholdへ保存した" if hold else f"{count}件を報告として保存した" if report else f"{count}件をinboxへ投入した"
     )

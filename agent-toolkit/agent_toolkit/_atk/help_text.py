@@ -332,6 +332,16 @@ HELP: dict[str, dict[str, str]] = {
         "description": "現在の対話CLI本体を識別して終了を要求する。\n\n目的: 現在の対話CLI本体だけへ安全に終了を要求する。\n利用場面: 完了報告後に現在のセッションを自律終了するとき、または未完了成果を保存して同じセッションIDの再開を予約した後に再起動するとき。\n対象と出力: プロセス祖先、実行ファイルおよび開始情報が現在の対象と一致するかを再度確認する。同じセッションIDの保存済み再開予約がある場合は、ターンの完了を待たず一致した単一PIDへ終了要求を送る。予約は消費せず、完了とも記録しない。それ以外のFunction hooksが読み込まれたClaude Codeでは`exit_requested`を返し、ターンの完了後に`/exit`を実行する。未読込のClaude CodeとCodexでは一致した単一PIDへ従来の停止方式で要求する。標準出力へ機械可読な実行記録を返す。\n前提: 呼び出し元の入力からPIDやsession識別子を受け取らず、現在の対話CLIを祖先から識別する。\n復元・後始末: 識別できない環境では停止しない。対話CLIでの終了操作だけを条件付きで案内する。",
         "epilog": "実行例:\n\n  atk agents-exit-session\n  atk agents-exit-session --after-completion  # 対象の対話起動で送達済みの完了報告がある場合だけ /exit を要求する",
     },
+    "atk agents exit-session": {
+        "summary": "現在の対話CLI本体を識別して終了を要求する",
+        "description": "現在の対話CLI本体を識別して終了を要求する（`atk agents-exit-session`と同じ操作）。\n\n目的: 現在の対話CLI本体だけへ安全に終了を要求する。\n利用場面: 完了報告後に現在のセッションを自律終了するとき。\n対象と出力: 標準出力へ機械可読な実行記録を返す。\n前提: 呼び出し元の入力からPIDやsession識別子を受け取らず、現在の対話CLIを祖先から識別する。\n復元・後始末: 識別できない環境では停止しない。",
+        "epilog": "実行例:\n\n  atk agents exit-session\n  atk agents exit-session --after-completion",
+    },
+    "atk lane list": {
+        "summary": "全sessionのレーン登録と前回の回収結果を一覧表示する",
+        "description": "全sessionのレーン登録と前回の回収結果を一覧表示する（`atk lane delete --list`と同じ読み取り専用操作）。\n\n目的: 稼働中・残存中のレーン登録を安全に確認する。\n利用場面: レーンの割り当て状況や残存資源を確認するとき。\n対象と出力: 登録一覧をJSONで標準出力へ返す。削除は行わない。\n前提: `--repo`を指定すると登録外候補も分類して返す。\n復元・後始末: 読み取り専用のため不要。",
+        "epilog": "実行例:\n\n  atk lane list\n  atk lane list --repo /path/to/repo",
+    },
     "atk lane": {
         "summary": "レーン資源の作成と回収を管理する",
         "description": "レーン資源の作成と回収を管理する。\n\n目的: 専用worktree・branchを、リポジトリ・統合先ごとの固定の枠（lane-01〜上限）と、その枠を使うWIの割当で登録し、使い終えた資源を持ち主の会話に依らず回収する。\n利用場面: process-wiとprocess-loopのレーンを準備・統合・回収するとき、残存資源を再回収するとき。\n対象と出力: createは準備済み資源とrecord_path、表示番号display_lane、deleteはremoved・retainedとresult_pathをJSONで返す。登録は状態ディレクトリのlanes/<リポジトリと統合先の識別子>/へ置き、回収結果は専用資源の外のmanaged-tempへ保存する。delete --listは全ての登録を読み、削除しない。delete --lane <割当識別子>は指定した割当だけを同じ条件で回収する。\n前提: 書き込む操作（create・integrate・recover・delete --discard）は、割当のWIを別の会話がリース中なら拒否する。操作する会話は環境から解決し、--session-idで指定もできる。\n復元・後始末: 利用が終わった割当をdeleteで回収する。通常終了時はagents-exit-sessionが同じ条件で回収する。保持した対象は結果の理由を解消してdeleteを再実行する。",

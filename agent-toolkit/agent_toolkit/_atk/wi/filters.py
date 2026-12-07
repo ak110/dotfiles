@@ -1,3 +1,4 @@
+import argparse
 from collections.abc import Collection, Iterable, Mapping
 
 from agent_toolkit._atk.wi import user_comment as _wi_user_comment
@@ -7,6 +8,19 @@ from agent_toolkit._atk.wi.entry_text import parse_frontmatter
 from agent_toolkit._atk.wi.frontmatter import has_merge_branch
 from agent_toolkit._git import remote as _git_remote
 
+STATE_FILTER_CHOICES = ("all", "active", "processable", *WI_STATES)
+
+
+def parse_state_filter(value: str) -> str:
+    """単一またはカンマ区切りの状態フィルターを検証して返す。"""
+    parts = [part.strip() for part in value.split(",")]
+    if not parts or any(not part for part in parts):
+        raise argparse.ArgumentTypeError(f"状態の指定が空です: {value!r}（選択肢: {', '.join(STATE_FILTER_CHOICES)}）")
+    invalid = [part for part in parts if part not in STATE_FILTER_CHOICES]
+    if invalid:
+        raise argparse.ArgumentTypeError(f"不正な状態です: {', '.join(invalid)}（選択肢: {', '.join(STATE_FILTER_CHOICES)}）")
+    return ",".join(parts)
+
 
 def _values(value: str | Iterable[str]) -> tuple[str, ...]:
     """単一値の指定を複数値の指定へそろえる。"""
@@ -15,15 +29,16 @@ def _values(value: str | Iterable[str]) -> tuple[str, ...]:
 
 def resolve_states(statuses: str | Iterable[str]) -> tuple[str, ...]:
     selected: set[str] = set()
-    for status in _values(statuses):
-        if status == "active":
-            selected.update(WI_ACTIVE_STATES)
-        elif status == "processable":
-            selected.update(WI_PROCESSABLE_STATES)
-        elif status == "all":
-            selected.update(WI_STATES)
-        else:
-            selected.add(status)
+    for raw in _values(statuses):
+        for status in (part.strip() for part in raw.split(",") if part.strip()):
+            if status == "active":
+                selected.update(WI_ACTIVE_STATES)
+            elif status == "processable":
+                selected.update(WI_PROCESSABLE_STATES)
+            elif status == "all":
+                selected.update(WI_STATES)
+            else:
+                selected.add(status)
     return tuple(state for state in WI_STATES if state in selected)
 
 

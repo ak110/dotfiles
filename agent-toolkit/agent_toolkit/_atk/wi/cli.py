@@ -79,6 +79,13 @@ _BULK_TRANSITION_SUBCOMMANDS = (
 """`--all`とフィルター系引数を受理する状態遷移サブコマンド。"""
 
 
+_SINGLE_ITEM_STATES: dict[str, tuple[str, ...]] = {
+    "hold": ("processing", "adopted", "rejected"),
+    "return-to-inbox": ("adopted", "rejected"),
+    "rm": ("inbox", "processing", "hold", "adopted", "rejected"),
+}
+
+
 def _validate_bulk_transition_args(args: argparse.Namespace) -> None:
     """状態遷移サブコマンドの個別指定と一括指定が排他的であることを検証する。"""
     if args.command != "wi" or args.wi_subcommand not in _BULK_TRANSITION_SUBCOMMANDS:
@@ -92,7 +99,11 @@ def _validate_bulk_transition_args(args: argparse.Namespace) -> None:
                 "カレントディレクトリを対象リポジトリの作業ツリーへ移すか、--target-repoを指定してください。"
             )
         if getattr(args, "state", None) is not None:
-            args.subparser.error("--stateは--allと併用できません。")
+            if args.status == ["active"]:
+                args.status = [args.state]
+            else:
+                args.status = [*args.status, args.state]
+            args.state = None
         if getattr(args, "if_inbox", False):
             args.subparser.error("--if-inboxは--allと併用できません。")
         return
@@ -102,6 +113,18 @@ def _validate_bulk_transition_args(args: argparse.Namespace) -> None:
         args.subparser.error("--yesは--allとともに指定してください。")
     if args.skip_pull:
         args.subparser.error("--skip-pullは--allとともに指定してください。")
+    allowed_single = _SINGLE_ITEM_STATES.get(args.wi_subcommand)
+    if (
+        allowed_single is not None
+        and getattr(args, "state", None) is None
+        and args.status != ["active"]
+        and len(args.status) == 1
+        and args.status[0] in allowed_single
+    ):
+        args.state = args.status[0]
+        args.status = ["active"]
+    if allowed_single is not None and getattr(args, "state", None) is not None and args.state not in allowed_single:
+        args.subparser.error(f"個別指定の--stateは {', '.join(allowed_single)} のいずれかで指定してください: {args.state}")
     non_all_filters = args.type != ["all"] or args.status != ["active"] or args.answered != ["all"] or args.source is not None
     if non_all_filters:
         args.subparser.error("--type・--status・--answered・--sourceは--allとともに指定してください。")
@@ -400,5 +423,5 @@ def dispatch(
         _background_sync.explicit_sync_finished(private_notes)
     if sub in {"list", "show", "grep"}:
         return exit_code
-    unhealthy = _background_sync.warn_if_unhealthy(private_notes)
-    return 3 if not exit_code and unhealthy else exit_code
+    _background_sync.warn_if_unhealthy(private_notes)
+    return exit_code

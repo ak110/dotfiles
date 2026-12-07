@@ -131,7 +131,6 @@ class TestRemoveAllArguments:
             ["wi", "rm"],
             ["wi", "rm", "--yes", "entry.md"],
             ["wi", "rm", "--skip-pull", "entry.md"],
-            ["wi", "rm", "--all", "--state=inbox", "--target-repo", "github.com/example/foo"],
             ["wi", "rm", "--status=all", "entry.md"],
         ],
     )

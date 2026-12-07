@@ -121,10 +121,11 @@ def add_bulk_transition_args(parser: Any, *, action_label: str) -> None:
     parser.add_argument(
         "--status",
         dest="status",
-        choices=("all", "active", "processable", *_wi_constants.WI_STATES),
+        type=_wi_filters.parse_state_filter,
+        metavar="STATE",
         action="append",
         default=None,
-        help="--allの対象状態。省略時はactiveを対象とする。listと同じ集合名を受理する。",
+        help="--allの対象状態（カンマ区切りまたは反復で複数指定可）。省略時はactiveを対象とする。listと同じ集合名を受理する。",
     )
     parser.add_argument(
         "--answered",

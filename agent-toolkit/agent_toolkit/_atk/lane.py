@@ -92,6 +92,8 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
     create_parser.add_argument(
         "--session-id", help="操作する会話。割当のWIのリースと照合する。省略すると実行環境から解決する。"
     )
+    list_parser = help_text.add_command(children, "list", **help_text.HELP["atk lane list"])
+    list_parser.add_argument("--repo", type=pathlib.Path, help="登録外資源の照会先。登録済みレーンだけを一覧する時は省く。")
     delete_parser = help_text.add_command(children, "delete", **help_text.HELP["atk lane delete"])
     delete_parser.add_argument(
         "--session-id", help="操作する会話。割当のWIのリースと照合する。省略すると実行環境から解決する。"
@@ -229,7 +231,7 @@ def _print_result(result: object) -> None:
 
 
 def dispatch(args: argparse.Namespace) -> int:
-    if args.lane_subcommand == "delete" and getattr(args, "list", False):
+    if args.lane_subcommand == "list" or (args.lane_subcommand == "delete" and getattr(args, "list", False)):
         try:
             listed = _lane_records.list_resources()
             if getattr(args, "repo", None):

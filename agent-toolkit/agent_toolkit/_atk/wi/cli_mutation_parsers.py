@@ -15,6 +15,7 @@ from agent_toolkit._atk.wi.cli_parser_support import (
 lazy from agent_toolkit._atk import help_text as _atk_help
 lazy from agent_toolkit._atk.wi import arguments as _arguments
 lazy from agent_toolkit._atk.wi import constants as _wi_constants
+lazy from agent_toolkit._atk.wi import filters as _wi_filters
 
 
 def _add_wi_add_parser(sub: Any) -> None:
@@ -168,6 +169,8 @@ def _add_wi_add_parser(sub: Any) -> None:
     )
     add.add_argument(
         "--detailed",
+        "--detail",
+        dest="detailed",
         action="store_true",
         help=(
             "AWIへ詳細化済みの印（frontmatterのdetailed: true）を付ける。"
@@ -246,12 +249,12 @@ def _add_mq_transition_parsers(sub: Any) -> None:
     ).completer = _holdable_filename_completer
     hold.add_argument(
         "--state",
-        choices=(_wi_constants.WI_STATE_PROCESSING, _wi_constants.WI_STATE_ADOPTED, _wi_constants.WI_STATE_REJECTED),
+        type=_wi_filters.parse_state_filter,
+        metavar="STATE",
         default=None,
         help=(
-            "終了した項目、またはエージェント環境で処理中の項目を保留する場合に指定する。"
-            "省略時はinboxまたはprocessingから保留する。ただしエージェント環境ではprocessingの項目を保留せず失敗する。"
-            "--allとは併用できない。"
+            "対象の状態を指定する。個別指定時はprocessing・adopted・rejectedから保留する場合に指定し、"
+            "--all指定時は対象状態の絞り込み（--statusと同じ）として使う。"
         ),
     )
     _arguments.add_bulk_transition_args(hold, action_label="保留")
@@ -293,9 +296,10 @@ def _add_mq_transition_parsers(sub: Any) -> None:
     )
     return_to_inbox.add_argument(
         "--state",
-        choices=(_wi_constants.WI_STATE_REJECTED, _wi_constants.WI_STATE_ADOPTED),
+        type=_wi_filters.parse_state_filter,
+        metavar="STATE",
         default=None,
-        help="adoptedまたはrejectedから差し戻す場合に指定する。省略時はprocessingから差し戻す。--allとは併用できない。",
+        help="対象の状態を指定する。個別指定時はadopted・rejectedから差し戻す場合に指定し、--all指定時は対象状態の絞り込みとして使う。",
     )
     _arguments.add_bulk_transition_args(return_to_inbox, action_label="差し戻し")
     _arguments.add_target_repo_arg(
@@ -363,9 +367,10 @@ def _add_mq_transition_parsers(sub: Any) -> None:
     _arguments.add_bulk_transition_args(rm, action_label="削除")
     rm.add_argument(
         "--state",
-        choices=_wi_constants.WI_STATES,
+        type=_wi_filters.parse_state_filter,
+        metavar="STATE",
         default=None,
-        help="個別削除で探索する状態を明示する。--allとは併用できない。",
+        help="対象の状態を指定する。個別削除では探索する状態を明示し、--all指定時は対象状態の絞り込みとして使う。",
     )
     rm.add_argument(
         "--force",
@@ -455,6 +460,8 @@ def _add_mq_edit_parsers(sub: Any) -> None:
     )
     edit.add_argument(
         "--detail",
+        "--detailed",
+        dest="detail",
         action="store_true",
         help=(
             "計画を作る時点で詳細化したAWIの本文を保存し、詳細化済みの印（frontmatterのdetailed: true）を付ける。"
@@ -488,7 +495,23 @@ def _add_mq_edit_parsers(sub: Any) -> None:
         metavar="FILENAME",
         action="append",
         default=None,
-        help="処理完了を待つキュー項目。複数回指定でき、省略時は依存を全て解除する。",
+        help="処理完了を待つキュー項目（依存一覧全体を置換する）。複数回指定でき、--add・--remove無指定で省略時は依存を全て解除する。",
+    )
+    set_dependencies.add_argument(
+        "--add",
+        dest="add_depends_on",
+        metavar="FILENAME",
+        action="append",
+        default=None,
+        help="既存の依存を保ったまま追加するキュー項目。複数回指定可。--depends-onとは併用できない。",
+    )
+    set_dependencies.add_argument(
+        "--remove",
+        dest="remove_depends_on",
+        metavar="FILENAME",
+        action="append",
+        default=None,
+        help="既存の依存から外すキュー項目。複数回指定可。--depends-onとは併用できない。",
     )
     _arguments.add_target_repo_arg(set_dependencies, help_extra="省略時は現在の作業リポジトリと一致するか確かめる。")
 

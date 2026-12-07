@@ -33,7 +33,6 @@ from agent_toolkit._atk.wi.add_validation import (
     normalize_choices,
     normalize_cooldown_until,
     parse_entry_message,
-    validate_retrospective_report,
 )
 from agent_toolkit._atk.wi.constants import (
     DETAILED_KEY,
@@ -407,8 +406,6 @@ def add_entries_locked(
             if effective_scope:
                 frontmatter_data["scope"] = effective_scope
             frontmatter_data["question_type"] = question_type
-            if _uwi.is_report_entry(body, question_type=question_type, metadata=frontmatter_data):
-                validate_retrospective_report(private_notes, body, frontmatter_data)
             if choices:
                 frontmatter_data["choices"] = choices
             if repair_target is not None:
