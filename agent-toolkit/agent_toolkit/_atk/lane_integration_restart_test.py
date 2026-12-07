@@ -265,3 +265,33 @@ def test_resume_before_git_integration_keeps_accepted_wis(
     stored = json.loads(pathlib.Path(record["record_path"]).read_text(encoding="utf-8"))
     assert stored["processed_wis"] == [done]
     assert stored["wis"] == [done, late]
+
+
+@pytest.mark.cpu_limit(3.0, reason="実Gitの統合を最終化で止め、公開CLIで--restart-reviewの有無を変えて再開する状態列を通す。")
+def test_restart_review_stopped_after_git_integration_guides_resume_without_flag(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_selection(selected, monkeypatch, repo)
+    head = _commit(pathlib.Path(record["worktree"]), "feature.txt", _WI)
+    marker = tmp_path / "finalization-retried"
+    finalize = [
+        sys.executable,
+        "-c",
+        "import pathlib,sys; p=pathlib.Path(sys.argv[1]); seen=p.exists(); p.touch(); sys.exit(0 if seen else 1)",
+        str(marker),
+    ]
+    manifest = tmp_path / "integration.json"
+    manifest.write_text(json.dumps({"plans": [], "wis": [{"name": _WI, "commands": [finalize]}]}), encoding="utf-8")
+    args = (*_integration_args(record, repo, manifest, head), "--restart-review")
+
+    code, stopped, stderr = _invoke(capsys, *args)
+    assert code == 2 and stopped["phase"] == "git-integrated", stderr
+    assert "同じlane integrateで再開する" not in stderr and "--restart-reviewを付けていれば外し" in stderr
+
+    code, _rejected, stderr = _invoke(capsys, *args)
+    assert code == 2 and "Git統合後は同じ入力で未完了の最終化を再開する" in stderr
+    assert stderr.count("--restart-reviewを付けていれば外し") == 2, stderr
+
+    code, result, stderr = _invoke(capsys, *args[:-1])
+    assert code == 0 and result["phase"] == "finalized", stderr

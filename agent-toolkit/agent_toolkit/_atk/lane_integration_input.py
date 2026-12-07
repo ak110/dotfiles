@@ -17,6 +17,12 @@ from agent_toolkit._atk import lane_records as _lane_records
 from agent_toolkit._common import atomic_file, wi_layout
 from agent_toolkit._plan import structure as _plan_structure
 
+RESUME_WITHOUT_RESTART_REVIEW = (
+    "--restart-reviewを付けていれば外し、同じmanifest・--reviewed-headで同じatk lane integrateを再実行する"
+    "（Git統合後の再開では--restart-reviewを受け付けない）"
+)
+
+
 def manifest_snapshot(manifest: dict[str, typing.Any]) -> dict[str, typing.Any]:
     if "verification" not in manifest:
         return manifest
@@ -449,7 +455,8 @@ def integration_command(
         state["completed"].append(key)
     _lane_records.save(pathlib.Path(record["record_path"]), record)
     if code:
-        message = f"統合の{key}が終了{code}: {failure or observed['record_path']}。同じlane integrateで再開する"
+        resume = RESUME_WITHOUT_RESTART_REVIEW if state["phase"] == "git-integrated" else "同じlane integrateで再開する"
+        message = f"統合の{key}が終了{code}: {failure or observed['record_path']}。{resume}"
         raise IntegrationStepError(message, state, record["record_path"], key)
     if plan_args is not None:
         evidence = pathlib.Path(state["plan_saves"][key]["evidence"])

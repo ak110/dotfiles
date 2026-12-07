@@ -20,7 +20,7 @@ from agent_toolkit._atk.lane_activity import process_activity as _process_activi
 from agent_toolkit._atk.lane_activity import session_activity as _session_activity
 from agent_toolkit._atk.lane_activity import worktree_activity as _worktree_activity
 from agent_toolkit._atk.lane_create import prepare as _prepare
-from agent_toolkit._atk.lane_integration_input import IntegrationStepError
+from agent_toolkit._atk.lane_integration_input import RESUME_WITHOUT_RESTART_REVIEW, IntegrationStepError
 from agent_toolkit._atk.lane_integration_input import atk_script as _atk_script
 from agent_toolkit._atk.lane_records import SESSION_ENV, current_session_id, list_resources
 from agent_toolkit._atk.lane_records import git as _git
@@ -287,5 +287,16 @@ def dispatch(args: argparse.Namespace) -> int:
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError, managed_temp.ManagedTempError) as error:
         if isinstance(error, IntegrationStepError):
             _print_result(error.result)
-        outcome.report_failure(str(error), next_action="入力と登録、残った資源を確認して同じ操作を再実行してください")
+        next_action = "入力と登録、残った資源を確認して同じ操作を再実行してください"
+        if args.lane_subcommand == "integrate" and args.restart_review and _git_integrated(args.record):
+            next_action = RESUME_WITHOUT_RESTART_REVIEW
+        outcome.report_failure(str(error), next_action=next_action)
         return 2
+
+
+def _git_integrated(record_path: pathlib.Path) -> bool:
+    try:
+        integration = json.loads(record_path.read_text(encoding="utf-8")).get("integration") or {}
+    except OSError, ValueError, AttributeError:
+        return False
+    return isinstance(integration, dict) and integration.get("phase") in {"git-integrated", "finalized"}

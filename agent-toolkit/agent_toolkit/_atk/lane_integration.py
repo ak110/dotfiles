@@ -216,7 +216,8 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
             state = None
         if state is not None and args.restart_review:
             if state["phase"] in {"git-integrated", "finalized"}:
-                raise ValueError("Git統合後は同じ入力で未完了の最終化を再開する")
+                resume = _lane_integration_input.RESUME_WITHOUT_RESTART_REVIEW
+                raise ValueError(f"Git統合後は同じ入力で未完了の最終化を再開する。{resume}")
             if _lane_records.git(worktree, "rev-parse", "HEAD") != reviewed and not (
                 args.no_merge and _reviewed_in_target(worktree, target, reviewed)
             ):
