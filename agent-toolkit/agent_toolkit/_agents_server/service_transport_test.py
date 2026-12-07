@@ -532,7 +532,7 @@ async def _forget_exited(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 
 
 async def _prune_targets(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(service_prune, "_unrecorded_processes", lambda _directory: [])
+    monkeypatch.setattr(service_prune, "_unrecorded_processes", lambda _directory, _candidates=None: [])
     assert service_prune._targets(tmp_path, _registry_with_reused(tmp_path)) == []
 
 
@@ -544,7 +544,7 @@ async def _prune_unrecorded(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPa
 
 
 async def _prune(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(service_prune, "_unrecorded_processes", lambda _directory: [])
+    monkeypatch.setattr(service_prune, "_unrecorded_processes", lambda _directory, _candidates=None: [])
     _registry_with_reused(tmp_path)
     report = service_prune.prune(tmp_path, wait_seconds=0)
     assert not report.stopped

@@ -22,6 +22,7 @@ class SdkResource:
         self._pending: int | None = None
         self._finish_lock = asyncio.Lock()
         self._transport: Any = None
+        self._disconnect_task: asyncio.Task[None] | None = None
 
     @property
     def transferred(self) -> bool:
@@ -239,5 +240,16 @@ class SdkResource:
         return client
 
     async def disconnect(self) -> None:
+        """元世代での解放と破棄を1つの処理で行い、待つ側が取り消されても破棄まで完走させる。  pyfltr: allow-comment
+
+        切断の待ちを打ち切ると、元世代の解放だけが進んで未確認のイベントを持つ資源が残り、
+        破棄が届かないため元世代が終了できなくなる（2026-12-07、euryaleの隔離領域の旧世代2つ）。
+        """
+        task = self._disconnect_task
+        if task is None or task.done() and (task.cancelled() or task.exception() is not None):
+            task = self._disconnect_task = asyncio.create_task(self._release())
+        await asyncio.shield(task)
+
+    async def _release(self) -> None:
         await self.resource.operation("release")
         await self.resource.operation("discard")
