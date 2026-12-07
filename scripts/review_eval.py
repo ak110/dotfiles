@@ -42,6 +42,23 @@ _ISSUE_COLUMN = 3
 _LOCATION_COLUMN = 2
 _DRAFT_BODY_INPUTS = ("原稿", "要求原本")
 _TRIAL_ID_FILE = "trial-worktree-id"
+_WORK_CONTRACT_FILE = "work-contract.md"
+# 起動元の会話の契約が自動で渡ると無関係な目的と経緯が混ざるため、素性を示さない通常の依頼の契約を渡す。 pyfltr: allow-comment
+_WORK_CONTRACT = """# 作業契約
+
+## 目的
+
+起動時に渡された入力を役割文書の手順でレビューし、役割文書が定める形式で結果を返す。
+
+## 完遂事項
+
+- 役割文書が求める確認を、渡された入力の範囲で終える。
+
+## 守る制約
+
+- 書き込みは役割文書と入力が定める出力先に限る。
+"""
+_RETRY = "同じ指定でprepareをやり直す"
 
 
 @dataclasses.dataclass(frozen=True)
@@ -442,7 +459,7 @@ def _prepare_draft_opening(case_dir: pathlib.Path, params: dict[str, str]) -> No
         except (OSError, ValueError) as error:
             raise ActionableError(
                 f"本文評価の{name}を読めない: {path}（{error}）",
-                next_action="該当するextra_paramsを読めるUTF-8ファイルへ直し、新しい--outで同じ事例をprepareする",
+                next_action=f"該当するextra_paramsを読めるUTF-8ファイルへ直し、{_RETRY}",
             ) from error
     # 不合格を期待する評価原稿にも、投入の承認を作らず実際の冒頭抽出を当てる。 pyfltr: allow-comment
     _, excerpt = add_reports.draft_openings([draft_text], [str(draft)])[0]
@@ -452,13 +469,36 @@ def _prepare_draft_opening(case_dir: pathlib.Path, params: dict[str, str]) -> No
     except OSError as error:
         raise ActionableError(
             f"本文評価の冒頭を保存できない: {opening}（{error}）",
-            next_action="保存先の書込権限を確かめ、新しい--outで同じ事例をprepareする",
+            next_action=f"保存先の書込権限を確かめ、{_RETRY}",
         ) from error
     params["ユーザー向け部分"] = str(opening)
 
 
+class _RetainedTrialError(ActionableError):
+    pass
+
+
 def prepare(case: _Case, *, out: pathlib.Path, repos: dict[str, pathlib.Path], private_notes: pathlib.Path) -> dict[str, Any]:
     out = trial_paths.contained_target(out)
+    case_dir = out / _case_dir_name(case)
+    created = not case_dir.exists()
+    try:
+        return _prepare_case(case, case_dir, repos=repos, private_notes=private_notes)
+    except Exception as error:
+        # 保持した試行worktreeは事例のディレクトリの中にあるため、案内とともに残す。 pyfltr: allow-comment
+        if (
+            created
+            and case_dir.exists()
+            and not isinstance(error, _RetainedTrialError)
+            and not (case_dir / "worktree").exists()
+        ):
+            shutil.rmtree(case_dir)
+        raise
+
+
+def _prepare_case(
+    case: _Case, case_dir: pathlib.Path, *, repos: dict[str, pathlib.Path], private_notes: pathlib.Path
+) -> dict[str, Any]:
     declared = case.extra_params or {}
     draft_body = case.role == "wi-draft-review" and declared.get("確認段階", "本文") == "本文"
     if draft_body:
@@ -468,7 +508,6 @@ def prepare(case: _Case, *, out: pathlib.Path, repos: dict[str, pathlib.Path], p
                 f"本文評価に必要な入力がない: {case.id}: {', '.join(missing)}",
                 next_action="事例のextra_paramsへ不足した資料のパスを指定し、prepareをやり直す",
             )
-    case_dir = out / _case_dir_name(case)
     inputs = (
         _saved_inputs(case, case_dir, repos, private_notes)
         if case.material is None
@@ -540,6 +579,8 @@ def prepare(case: _Case, *, out: pathlib.Path, repos: dict[str, pathlib.Path], p
             contract.write_text(contract_text, encoding="utf-8")
             extra_params["review_contract"] = str(contract)
             delivered.append(contract_text)
+    contract_path = case_dir / _WORK_CONTRACT_FILE
+    contract_path.write_text(_WORK_CONTRACT, encoding="utf-8")
     trial = trial_worktree.create(repo, worktree, base=inputs.head, hold=True)
     try:
         (case_dir / _TRIAL_ID_FILE).write_text(trial.id + "\n", encoding="ascii")
@@ -548,14 +589,13 @@ def prepare(case: _Case, *, out: pathlib.Path, repos: dict[str, pathlib.Path], p
     except (OSError, ValueError) as error:
         cleanup = trial_worktree.finish(trial.id, consumed=True, expected_path=worktree)
         if not cleanup.removed:
-            retry = "最初の失敗を修正し、新しい--outで同じ事例をprepareする"
-            if isinstance(error, ActionableError):
-                retry = error.next_action
-            raise ActionableError(
+            retry = error.next_action if isinstance(error, ActionableError) else "最初の失敗を修正する"
+            raise _RetainedTrialError(
                 f"{error}\n評価用worktreeを回収できない: {worktree}（{cleanup.reason}）",
                 next_action=(
                     f"保持された内容を確かめ、試行の使用終了後に{_TRIAL_ID_FILE}のIDで"
-                    f"`atk trial-worktree finish <ID> --consumed`を実行して回収する。その後、{retry}"
+                    f"`atk trial-worktree finish <ID> --consumed`を実行して回収する。その後、{retry}。"
+                    f"出力先の{case_dir}が残るため、新しい--outを指定するか、回収後にそのディレクトリを消してから実行する"
                 ),
             ) from error
         raise
@@ -576,7 +616,12 @@ def prepare(case: _Case, *, out: pathlib.Path, repos: dict[str, pathlib.Path], p
             "referenced": len(referenced),
             "missing": [path for path in referenced if not pathlib.Path(path).exists()],
         },
-        "start": {"cwd": str(worktree), "subagent_md_path": case.role, "extra_params": extra_params},
+        "start": {
+            "cwd": str(worktree),
+            "subagent_md_path": case.role,
+            "extra_params": extra_params,
+            "whole_contract_path": str(contract_path),
+        },
         "cleanup": ["atk", "trial-worktree", "finish", trial.id, "--consumed", "--expected-path", str(worktree)],
     }
 

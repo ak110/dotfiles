@@ -90,6 +90,7 @@ lazy from agent_toolkit._hooks.notice_render import (
     plan_file_check,
     review_receipt_materials,
     tool_result_record_failed,
+    wi_filename_lookup,
 )
 lazy from agent_toolkit._hooks.notice_text import FREE_TEXT_ANSWER
 lazy from agent_toolkit._hooks.response_language_advisor import deferred_language_notice
@@ -118,9 +119,22 @@ def _example_scope_notice(prompt: str, source: str, *, subject: str) -> str | No
     )
 
 
+_WI_FILENAME = re.compile(r"(?<![0-9A-Za-z_-])\d{8}-\d{6}-\d{3}\.md(?!\.?[0-9A-Za-z_-])")
+
+
+def _wi_filename_notice(prompt: str, source: str, *, subject: str) -> str | None:
+    names = list(dict.fromkeys(_WI_FILENAME.findall(prompt)))
+    if not names:
+        return None
+    return _notice_formatter(source)(wi_filename_lookup(names=names), tag="notice", subject=subject)
+
+
 def content_notices(prompt: str, source: str, *, subject: str = "") -> list[str]:
-    example = _example_scope_notice(prompt, source, subject=subject or prompt)
-    return [] if example is None else [example]
+    notices = (
+        _example_scope_notice(prompt, source, subject=subject or prompt),
+        _wi_filename_notice(prompt, source, subject=subject or prompt),
+    )
+    return [notice for notice in notices if notice is not None]
 
 
 _ASK_USER_QUESTION_TOOL = "AskUserQuestion"

@@ -951,3 +951,28 @@ def test_cli_finish_ignores_its_own_launcher_arguments_and_unrelated_rebase_mark
     assert finished.returncode == 0, finished.stdout + finished.stderr
     _assert_removed(repo, trial)
     assert other.is_dir()
+
+
+@pytest.mark.parametrize(
+    ("parameters", "accepted"),
+    [
+        pytest.param(None, True, id="hooks-path-only"),
+        pytest.param("{hooks} {hooks}", True, id="hooks-path-repeated"),
+        pytest.param("'CORE.HOOKSPATH'='/x'", True, id="case-insensitive-key"),
+        pytest.param("{hooks} 'core.worktree'='/x'", False, id="with-other-key"),
+        pytest.param("'safe.directory'='*'", False, id="other-key-only"),
+        pytest.param("'core.hooksPath'", False, id="without-value"),
+        pytest.param("'core.hooksPath'='/x", False, id="unparsable"),
+    ],
+)
+def test_git_config_parameters_allow_only_hooks_path(repo, monkeypatch, tmp_path, parameters, accepted):
+    hooks = commit_hook_environment.config_parameter(tmp_path / "hook's dir!")
+    monkeypatch.setenv("GIT_CONFIG_PARAMETERS", hooks if parameters is None else parameters.format(hooks=hooks))
+    if not accepted:
+        with pytest.raises(ValueError, match="Gitのリポジトリ選択を上書きする環境変数"):
+            trial_worktree.create(repo, _target())
+        assert not os.path.lexists(_target())
+        return
+    trial = trial_worktree.create(repo, _target())
+    assert trial_worktree.finish(trial.id).removed
+    _assert_removed(repo, trial)

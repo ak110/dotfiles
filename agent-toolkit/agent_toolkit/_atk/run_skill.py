@@ -560,7 +560,11 @@ def _wait_session(
             if output.usage_limit is not None:
                 return returncode
         if _orchestrator.is_normal_session_exit(orchestrator, returncode):
-            if scope == session_review.BATCH_SCOPE or scope in weekly_work.REQUIRED_RESULT_SCOPES:
+            if (
+                scope == session_review.BATCH_SCOPE
+                or scope in weekly_work.REQUIRED_RESULT_SCOPES
+                or skill_modes.is_wi_submit(scope)
+            ):
                 return 0
             try:
                 notes = _private_notes.default_private_notes()
@@ -697,11 +701,7 @@ def _remove_expired_logs(log_dir: pathlib.Path, *, now: float) -> None:
     protected = session_review.protected_logs() | _run_state.sweep_records(cutoff=now - LOG_RETENTION_SECONDS)
     for manifest_path in (_state_paths.state_dir() / "wi-submit" / "runs").glob("*/run.json"):
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        if (
-            manifest.get("status") != "completed"
-            or not (manifest.get("report_committed") or manifest.get("report_synced"))
-            or manifest["updated_at"] >= now - LOG_RETENTION_SECONDS
-        ):
+        if manifest.get("status") != "completed" or manifest["updated_at"] >= now - LOG_RETENTION_SECONDS:
             protected.update(pathlib.Path(path) for path in manifest.get("run_skill_logs", []))
     for path in log_dir.glob("*.log"):
         if path in protected:

@@ -59,6 +59,16 @@ def test_warns_until_report_is_saved(tmp_path: pathlib.Path, calls: list[dict[st
     assert [(call["run_id"], call["scope"]) for call in calls] == [(_RUN_ID, _SKILL)]
 
 
+@pytest.mark.parametrize("skill", ["agent-toolkit:wi-submit", "agent-toolkit:wi-standards"])
+def test_wi_submission_ends_without_report(
+    tmp_path: pathlib.Path, calls: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch, skill: str
+) -> None:
+    monkeypatch.setenv(mcp_environment.SESSION_START_INPUT_ENV, json.dumps({"source": "run-skill", "skill": skill}))
+
+    assert run_skill_report_gate.evaluate(_payload(tmp_path)) == ("approve", "")
+    assert not calls
+
+
 @pytest.mark.parametrize(
     ("mode", "message", "decision"),
     [
