@@ -158,5 +158,5 @@ def test_lane_directories_are_matched_by_the_assignment_id_not_the_display_numbe
     ops = runner.AgentsOperations(tmp_path)
     assert ops.registered_lanes() == {"lane-20261207-000000-001"}
 
-    (registry / "broken.json").write_text("{", encoding="utf-8")
+    (registry / "lane-20261207-000000-002.json").write_text("{", encoding="utf-8")
     assert ops.registered_lanes() is None, "登録を読めない時はlanes/に触れない"

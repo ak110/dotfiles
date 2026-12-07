@@ -278,8 +278,6 @@ def _integrate(
         head,
         "--manifest",
         str(manifest),
-        "--session-id",
-        record["session_id"],
         *extra,
     )
     if code == 0:

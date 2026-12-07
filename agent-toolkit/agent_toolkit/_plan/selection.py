@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import os
 import pathlib
 import re
 import typing
@@ -95,8 +96,13 @@ DEPRECATED_DECISION_KEYS: typing.Final[frozenset[str]] = DEPRECATED_DETAIL_KEYS 
 DEPRECATED_TOP_LEVEL_KEYS: typing.Final[frozenset[str]] = frozenset({"レーン間の重なり"})
 
 
-def lane_bound(count: int) -> int:
-    return (count + 9) // 10
+def host_lane_cap(cpu_count: int | None = None) -> int:
+    cpus = cpu_count if cpu_count is not None else (os.cpu_count() or 1)
+    return max(4, cpus // 2)
+
+
+def lane_bound(count: int, *, cpu_count: int | None = None) -> int:
+    return min((count + 9) // 10, host_lane_cap(cpu_count))
 
 
 def compact_lane_candidate_count(document: dict[str, object]) -> int | None:

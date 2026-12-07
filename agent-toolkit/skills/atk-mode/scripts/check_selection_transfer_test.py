@@ -228,8 +228,9 @@ def test_transfer_preserves_initial_allocation(
     assert item["レーン"] == "lane-02"
     assert item["移管元レーン"] == ["lane-01"]
     for lane, expected in (("lane-01", []), ("lane-02", ["a.md", "b.md", "c.md"])):
-        saved = {"selection_file": str(path), "lane": lane, "selection": {"lane_wis": ["古い割当"]}}
-        assert lane_records.selection_state(saved)["lane_wis"] == expected
+        saved = {"selection_file": str(path), "lane": lane, "wis": ["古い割当"]}
+        assert lane_records.allocation(saved)["lane_wis"] == expected
+        assert saved["wis"] == expected
 
 
 def test_transfer_rejects_wi_frozen_by_git_integration(
@@ -237,13 +238,12 @@ def test_transfer_rejects_wi_frozen_by_git_integration(
 ) -> None:
     repo, notes = env
     path = _selection(tmp_path, repo, notes)
-    folder = lane_records.session_directory("test-owner")
+    folder = lane_records.record_directory(lane_records.common(repo), "main")
     folder.mkdir(parents=True)
     record = folder / "lane-01.json"
     record.write_text(
         json.dumps(
             {
-                "session_id": "test-owner",
                 "lane": "lane-01",
                 "record_path": str(record),
                 "selection_file": str(path),

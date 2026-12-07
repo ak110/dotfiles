@@ -33,6 +33,14 @@ _SETTING_USES = {
         "manager_start・config_usage・usage_routesのClaude週次ペース保護の閾値",
         "端末のClaude週次枠の使い方に合わせて新規委譲を止める余裕幅を変える",
     ),
+    "codex_worker_quota_guard": (
+        "codex_weekly_reserve・configured_model・config_usage・process_loop_statusのCodex週次の取り置き",
+        "Codexのリセット権を使う週に取り置きを一時的に切にして上限まで使う",
+    ),
+    "codex_worker_quota_margin_percent": (
+        "codex_weekly_reserve・configured_model・config_usage・process_loop_statusのCodex週次の取り置きの閾値",
+        "端末のCodex週次枠の使い方に合わせて新規委譲を止める閾値を変える",
+    ),
     "account_settings": (
         "config_settings.account_rowを使う各読み取り箇所（manager_start・usage_limit_policy・codex_instructionsなど）",
         "利用枠の保護・待機・高速モードをアカウントごとに変える",

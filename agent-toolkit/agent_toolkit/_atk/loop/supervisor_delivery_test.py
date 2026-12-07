@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit._atk.loop import supervisor as sv
+from agent_toolkit._atk.loop import supervisor_inbox, supervisor_records
 from agent_toolkit._atk.loop.supervisor_test import NOW, Crash, FakeOps, _ids, _started
 from agent_toolkit._common import service_load
 
@@ -100,7 +101,7 @@ _RESET = datetime.datetime(2027, 1, 15, 8, tzinfo=datetime.UTC).timestamp()
     ],
 )
 def test_usage_limit_is_read_from_the_shown_session(shown: dict[str, Any], expected: tuple[bool, float | None]) -> None:
-    assert sv.usage_limit(shown) == expected
+    assert supervisor_records.usage_limit(shown) == expected
 
 
 def _restarted(tmp_path: pathlib.Path, ops: FakeOps, now: float) -> sv.Supervisor:
@@ -130,7 +131,7 @@ def test_an_undeliverable_message_goes_to_the_successor(tmp_path: pathlib.Path, 
     assert "worker-a" in ops.sent[0][1] and "lane-02を止めて" in ops.sent[0][1]
 
 
-@pytest.mark.parametrize(("replies", "handoff_step"), [(["reply_failed"], 1), ([None, None], 2), (["timeout", None], 2)])
+@pytest.mark.parametrize(("replies", "handoff_step"), [([None, None], 2), (["timeout", None], 2)])
 def test_a_wake_whose_resume_never_starts_a_turn_goes_to_the_successor(
     tmp_path: pathlib.Path, ops: FakeOps, replies: list[str | None], handoff_step: int
 ) -> None:
@@ -187,10 +188,12 @@ def test_unconfirmed_wake_survives_restart(tmp_path: pathlib.Path, ops: FakeOps)
     ops.turn_started[orchestrator] = "turn-0"
     ops.end("worker-a")
     ops.status[orchestrator] = "completed"
-    ops.replies = ["reply_failed"]
+    ops.replies = [None, None]
     supervisor.step(NOW + 10, "gen-1")
     again = sv.Supervisor(tmp_path / "supervisor", ops)
     again.step(NOW + 20, "gen-1")
+    assert again.state.orchestrator == orchestrator and not ops.stopped, "1回目の未確定は再起動の後も数えて送り直す"
+    again.step(NOW + 30, "gen-1")
     assert again.state.orchestrator not in (None, orchestrator) and ops.stopped == [orchestrator]
 
 
@@ -227,7 +230,7 @@ def test_a_crash_before_moving_the_inbox_file_keeps_one_item(
         moved.append(source.name)
         source.rename(target)
 
-    monkeypatch.setattr(sv.shutil, "move", move)
+    monkeypatch.setattr(supervisor_inbox.shutil, "move", move)
     with pytest.raises(Crash):
         supervisor.step(NOW + 5, "gen-1")
     monkeypatch.undo()

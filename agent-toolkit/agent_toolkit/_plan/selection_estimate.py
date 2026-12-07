@@ -247,7 +247,12 @@ def _path_issues(
             issues.append(f"完成経路: {phase}工程が必要")
     target = {wi for node in nodes for wi in node.wis}
     if wi_lanes is not None and target != set(wi_lanes):
-        issues.append("完成経路: 工程のWI集合と選定の対象WI集合が一致しない")
+        differences = [
+            f"{label}: {', '.join(sorted(names))}"
+            for label, names in (("選定に無いWI", target - set(wi_lanes)), ("工程に無いWI", set(wi_lanes) - target))
+            if names
+        ]
+        issues.append(f"完成経路: 工程のWI集合と選定の対象WI集合が一致しない（{'。'.join(differences)}）")
     for wi in sorted(target | set(wi_lanes or {})):
         for phase in ("実装", "レビュー", "検証", "統合"):
             if not any(node.phase == phase and wi in node.wis for node in nodes):

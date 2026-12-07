@@ -7,8 +7,7 @@ from types import SimpleNamespace
 import playwright.async_api
 import pytest
 
-from agent_toolkit._atk.loop import judgment
-from agent_toolkit._atk.loop import supervisor as sv
+from agent_toolkit._atk.loop import judgment, supervisor_records
 from agent_toolkit._atk.serve import process_loop_status
 from agent_toolkit._atk.serve.browser_support_test import (  # noqa: F401  # pylint: disable=unused-import
     _browser_app,
@@ -216,14 +215,14 @@ async def test_automated_rows_are_closed_on_load_and_refresh(
         append(
             auto_message(
                 "[スーパーバイザーから 01:05]\n- [end-9] 担当 worker-a のturnが終わった。\n- 定期: キューの再判定の期日。\n"
-                f"- [audit-7] {sv.AUDIT_LINE_QUIET}\n状態: completed\n- 監査の返却の箇条書き",
+                f"- [audit-7] {supervisor_records.AUDIT_LINE_QUIET}\n状態: completed\n- 監査の返却の箇条書き",
                 source="agents-server",
                 kind="delivery",
             )
         )
         append(
             auto_message(
-                f"[スーパーバイザーから 02:05]\n- [audit-8] {sv.AUDIT_LINE_FINDINGS}\n- 統合の見送り",
+                f"[スーパーバイザーから 02:05]\n- [audit-8] {supervisor_records.AUDIT_LINE_FINDINGS}\n- 統合の見送り",
                 source="agents-server",
                 kind="delivery",
             )
@@ -253,7 +252,7 @@ async def test_status_updates_at_boundary_without_new_utterances(
     run_times: list[float] = []
     lanes = {"lane-1"}
     monkeypatch.setattr(process_loop_status, "clock", lambda: now)
-    monkeypatch.setattr(judgment, "lanes", lambda _owner: frozenset(lanes))
+    monkeypatch.setattr(judgment, "lanes", lambda: frozenset(lanes))
 
     def reading(*, now: float):
         return {"observed_at": now, "resets_at": now + 60}, usage_forecast.Forecast("sufficient", percent=99)
@@ -318,9 +317,13 @@ async def test_status_updates_at_boundary_without_new_utterances(
         url = f"http://127.0.0.1:{port}/process-loop"
         await page.goto(url)
         status = page.locator("#process-loop-status")
-        await expect(status).to_contain_text("採用 0件、統合済み（観測待ち） 1件、新規 1件、交代 1件")
-        await expect(status).to_contain_text("採用 1件、統合済み（観測待ち） 1件、新規 1件、交代 1件")
-        await expect(status).to_contain_text("処理可能 1件、回答待ちのUWI 1件")
+        await expect(status).to_contain_text(
+            "採用 0件（マージ用AWIを含めると 0件）、統合済み（観測待ち） 1件、新規 1件、交代 1件"
+        )
+        await expect(status).to_contain_text(
+            "採用 1件（マージ用AWIを含めると 1件）、統合済み（観測待ち） 1件、新規 1件、交代 1件"
+        )
+        await expect(status).to_contain_text("処理可能 1件（うち通常のAWI 1件）、回答待ちのUWI 1件")
         await expect(status).to_contain_text("ready 0件、保留 1件、処理中 0件")
         await expect(status).to_contain_text("対象が重なる")
         await expect(status).to_contain_text("現在のレーン構成")
@@ -343,7 +346,9 @@ async def test_status_updates_at_boundary_without_new_utterances(
         now = at + 1800
         await page.clock.fast_forward(11_000)
         await expect(status.locator("dd").first).not_to_have_text(value_before)
-        await expect(status).to_contain_text("採用 0件、統合済み（観測待ち） 0件、新規 1件、交代 0件")
+        await expect(status).to_contain_text(
+            "採用 0件（マージ用AWIを含めると 0件）、統合済み（観測待ち） 0件、新規 1件、交代 0件"
+        )
         await expect(status).to_contain_text("古い記録")
         await expect(status).not_to_contain_text("Claude・予算内の従量課金")
         await expect(status).not_to_contain_text("ユーザー判断が必要")
@@ -369,7 +374,7 @@ async def test_status_distinguishes_absence_from_unavailable_input(
     monkeypatch.setattr(process_loop_status, "_usage", lambda _now: {"Claude": False, "Codex": False})
     monkeypatch.setattr(process_loop_status, "_alternatives", lambda _usage, _now: {})
     monkeypatch.setattr(process_loop_status, "_orchestrator_stopped", lambda *_args: False)
-    monkeypatch.setattr(judgment, "lanes", lambda _owner: frozenset())
+    monkeypatch.setattr(judgment, "lanes", lambda: frozenset())
     monkeypatch.setattr(process_loop_status.status_resources, "queue_pressure", lambda _now: (2, 0, 0))
     monkeypatch.setattr(process_loop_status.status_resources, "load_pressure", lambda: (0.0, 2))
     expect = playwright.async_api.expect
@@ -401,7 +406,9 @@ async def test_status_distinguishes_absence_from_unavailable_input(
         records = None
         now = start + 7200
         await page.clock.fast_forward(11_000)
-        await expect(status).to_contain_text("採用 未確認、統合済み（観測待ち） 未確認、新規 未確認")
+        await expect(status).to_contain_text(
+            "採用 未確認（マージ用AWIを含めると 未確認）、統合済み（観測待ち） 未確認、新規 未確認"
+        )
         await expect(actions).to_contain_text("残りが減らない：未確認")
 
 

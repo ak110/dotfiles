@@ -138,7 +138,7 @@ atk config temporary show
 `agents_server`は、マシン全体で作業中の委譲先の数が上限に達すると、新しい起動と止まった委譲先への追送を空きが出るまで待たせる。
 役割・エンジン・起動ディレクトリを問わず合算する。
 ただしprocess-loopのオーケストレーターは数えず、待たせない。
-上限は既定で論理CPU数の2.5倍で、`atk config set agents_concurrency <値>`で変えられる。
+上限は既定で論理CPU数の1.5倍で、`atk config set agents_concurrency <値>`で変えられる。
 値は係数（例: `3x`）、絶対値（例: `12`）、`off`（制限しない）のいずれかとする。
 数える対象と判定の時点は[起動契約の設計](../development/design-agents-server-start.md#同時に動かす委譲先の上限)を参照。
 

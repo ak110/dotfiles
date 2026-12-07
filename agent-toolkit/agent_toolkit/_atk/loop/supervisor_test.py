@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit._atk import lane_report
-from agent_toolkit._atk.loop import periodic
+from agent_toolkit._atk.loop import periodic, supervisor_lines, supervisor_records
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._common import context_policy, service_load
 
@@ -48,6 +48,12 @@ class FakeOps:
         self.load: service_load.Snapshot | None = None
         self.load_reads = 0
         self.lanes: set[str] | None = set()
+        self.unresumable: set[str] = set()
+        """照会では終了と示されたが、送信では再開できない会話。  pyfltr: allow-comment"""
+        self.released: set[str] = set()
+        """照会では不明だが、管理サービスの手元の記録から送信で再開できる会話。  pyfltr: allow-comment"""
+        self.contracts: list[str] = []
+        """起動のたびに、起動する会話へ渡した作業契約の本文。  pyfltr: allow-comment"""
         self.turn_started: dict[str, str] = {}
 
     def _crash(self, point: str) -> None:
@@ -55,17 +61,18 @@ class FakeOps:
             self.crash_after = None
             raise Crash(point)
 
-    def start(self, key: str, arguments: Mapping[str, Any]) -> sv.Launch:
+    def start(self, key: str, arguments: Mapping[str, Any]) -> supervisor_records.Launch:
         self.launches.append(key)
+        self.contracts.append(pathlib.Path(arguments["whole_contract_path"]).read_text(encoding="utf-8"))
         if self.launch_results.get(key) in ("failed", "unknown"):
-            return sv.Launch(self.launch_results[key], detail="起動の結果")
+            return supervisor_records.Launch(self.launch_results[key], detail="起動の結果")
         if key not in self.started and key not in self.launch_results:
             self.started.append(key)
             self.counter += 1
             self.status[f"orch-{self.counter}"] = "running"
             self.launch_results[key] = f"orch-{self.counter}"
         self._crash("start")
-        return sv.Launch("started", self.launch_results[key])
+        return supervisor_records.Launch("started", self.launch_results[key])
 
     def stop(self, session_id: str) -> None:
         self.stopped.append(session_id)
@@ -84,6 +91,8 @@ class FakeOps:
         )
 
     def send(self, session_id: str, text: str) -> str | None:
+        if session_id in self.unresumable or (self.status.get(session_id) is None and session_id not in self.released):
+            return sv.UNRESUMABLE
         reply = self.replies.pop(0) if self.replies else "reply_started"
         if reply in sv.DELIVERED:
             self.sent.append((session_id, text))
@@ -607,7 +616,7 @@ def test_recorded_periodic_job_waits_until_its_next_due_time(tmp_path: pathlib.P
     supervisor.step(due + 60 + interval, "gen-1")
     assert len(ops.sent) == 3, "記録から30分で単独でも起こす"
     assert _periodic_keys(ops.sent[-1][1]) == list(periodic.KEYS)
-    assert f"前回 {sv._clock(due + 60)}" in ops.sent[-1][1]  # noqa: SLF001  # pylint: disable=protected-access
+    assert f"前回 {supervisor_lines.clock(due + 60)}" in ops.sent[-1][1]  # noqa: SLF001  # pylint: disable=protected-access
 
 
 def test_periodic_records_are_written_only_by_the_current_orchestrator(tmp_path: pathlib.Path, ops: FakeOps) -> None:

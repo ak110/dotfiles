@@ -84,3 +84,35 @@ Codex CLI 0.157.1の`spawn_agent`公開スキーマは`fork_turns`省略また�
 
 2026-09-27、Claude Code 2.1.283の公式資料<https://code.claude.com/docs/en/sub-agents>とCodex CLI 0.157.1の`spawn_agent`公開スキーマで、通常起動とforkの履歴入力が異なることを確認した。
 再検証は同じ起動文で通常起動と全履歴forkを行い、委譲先に渡る会話履歴の有無を比較する。
+
+## agent-toolkit/skills/delegate/SKILL.md：候補列と設定の確認・変更：2026年12月7日
+
+WI `20261207-162015-001.md`で、`orchestrate`・`execute`を使う役割と起動元のうち、下位の工程のモデルへ下げられるものを点検した。
+変えたのは無く、各対象の判定と根拠は次のとおり。
+`execute`の6役割のうち`exec`・`defect-investigation`・`lane-integration`・`add-wi`は、実装・原因分析・競合解消・成立性の判断を担うため試さずに維持した。
+費用は`atk run-script wi-stage-costs`の集計で、総トークンとcacheを除くトークンで比べた。
+
+- `copilot-review-audit`（`execute`のまま）: 過去に判定済みのPR 76〜80のCopilot指摘8件とDependabotアラート5件から、返信と判定の記録を除いた同じ入力を、GitHubへ書き込まない分類だけの依頼で3つの候補に渡した。
+  `execute`（`claude:opus[1m]/medium`）、`review`（`claude:sonnet[1m]/medium`）、`chores`（`claude:sonnet[1m]/low`）の分類と判定区分は13件すべてで一致した（PR77・78の本文の指摘はインラインと同じ指摘として数えた）。
+  総トークン（cacheを除く分）はそれぞれ669,002（66,375）、528,434（65,079）、477,864（53,570）で、所要は104秒、87秒、82秒だった。
+  Codexの候補は週次枠の保護（使用率95%）で起動できず、`review`と`chores`の先頭候補（`codex:sol`）は試していない。
+  未判定の指摘とアラートが0件（`atk review-audit pending`）で、変更後の役割文書での実監査を確かめられないため、WIの基準どおり現行を維持した。
+  次に未判定が出た監査で、`model_type: chores`に書き換えた写しを`subagent_md_path`へ渡して返却形式どおりに完了するかを確かめれば、切り替えを判断できる。
+- `publication`（`execute`のまま）: 公開はpushを伴い、隔離したworktreeでは実作業を確かめられない。
+  `model_type: chores`に書き換えた写しを`subagent_md_path`へ渡して次の公開を1回行う試行は、オーケストレーターの判断で行わなかった。
+  次の公開は5レーンを合成した大きな集約の公開で、公開担当の失敗はdevelopの全件の公開を遅らせ、節約できる費用に見合わないためである。
+  実作業で確かめていないため、WIの基準どおり現行を維持した。
+- `atk run-skill`の3つの呼び出し元（`orchestrate`のまま）: 対象は`atk wi submit`の投入、週次の`review-session`、CLIの`atk run-skill`である。
+  `run_skill.py`は全モードで`orchestrator.resolve_specs`の`orchestrate`の候補を使い、モード別に工程を選ぶ仕組みは無い。
+  下位の工程の先頭候補はCodexで、Codexの委譲は週次枠の保護で止まっている。
+  隔離した起動はClaudeの候補だけを受け付け、`batch`と週次は隔離を受け付けない。
+  変更後の候補で公開前に安全に実作業を確かめられないため、モード別の工程の選択や起動元の引数での切り替えを足す保守費に見合う根拠が無く、現行を維持した。
+- process-loopの常駐オーケストレーター（`orchestrate`のまま）: 2026-12-06 15:00〜12-07 19:00（JST）の集計では役割「オーケストレーター」の総トークンが役割別で最大だった。
+  32セッション・391 turnで、総トークンは約5.79億（cacheを除く約871万）だった。
+  下位のモデルでの品質は実作業で確かめていない。
+  1回の稼働に限って`claude:sonnet[1m]/medium`で試す事前承認型UWIの原稿を作ったが、オーケストレーターの判断で投入しなかった。
+  モデルの選択は技術とQCDで決めることで、ユーザーに尋ねないためである（2026-12-07 09:49のユーザーの指示）。
+  下位のモデルでの品質を確かめる手段が無いため、現行を維持した。
+- process-loopの定期仕事（オーケストレーターのモデルのまま）: 定期仕事の完了の記録（`periodic-done`）はオーケストレーター自身のセッションIDでだけ記録でき、毎回別の担当へ切り出すと起動と初期読込の費用が増えるため、現行を維持した。
+
+再検証はCodexの週次枠が戻った後に同じ入力（過去の指摘とアラート）を`review`と`chores`の先頭候補で分類させ、判定の一致と費用を比べる。

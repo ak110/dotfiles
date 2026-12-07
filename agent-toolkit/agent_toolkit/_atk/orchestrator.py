@@ -166,7 +166,12 @@ def resolve_specs(
     raise_error: bool = False,
     model_type: str = "orchestrate",
     required_engine: str | None = None,
+    on_excluded: Callable[[tuple[str, str, str], str], None] | None = None,
 ) -> list[tuple[str, str, str]]:
+    """工程別の候補を解決し、解決できないCodexの候補だけを外して返す。  pyfltr: allow-comment
+
+    外した候補は`on_excluded`へ1件ずつ渡す。全ての候補を外した時だけ設定の失敗として扱う。
+    """
     key = f"{model_type}_model"
     try:
         candidates = _config.parse_unresolved_model_candidates(model_type)
@@ -181,15 +186,19 @@ def resolve_specs(
             raise _next_action.ActionableError(message, next_action=error.next_action) from error
         _next_action.report_failure(message, next_action=error.next_action)
         sys.exit(2)
-    try:
-        return _config.resolve_catalog(candidates)
-    except ValueError as error:
-        message = f"{model_type}のCodexモデル解決に失敗しました（候補: {_format_candidates(candidates)}）。{error}"
-        next_action = f"`codex`へのログインを確認するか、`atk config set {key} <候補列>`で候補を変えてから{rerun_action}"
-        if raise_error:
-            raise _next_action.ActionableError(message, next_action=next_action) from error
-        _next_action.report_failure(message, next_action=next_action)
-        sys.exit(2)
+    resolved, excluded = _config.resolve_available_catalog(candidates)
+    if resolved:
+        if on_excluded is not None:
+            for candidate, reason in excluded.items():
+                on_excluded(candidate, reason)
+        return resolved
+    reasons = "。".join(f"{_format_candidates([candidate])}: {reason}" for candidate, reason in excluded.items())
+    message = f"{model_type}のCodexモデル解決に失敗しました（候補: {_format_candidates(candidates)}）。{reasons}"
+    next_action = f"`codex`へのログインを確認するか、`atk config set {key} <候補列>`で候補を変えてから{rerun_action}"
+    if raise_error:
+        raise _next_action.ActionableError(message, next_action=next_action)
+    _next_action.report_failure(message, next_action=next_action)
+    sys.exit(2)
 
 
 def _format_candidates(candidates: list[tuple[str, str, str]]) -> str:

@@ -25,7 +25,7 @@ from agent_toolkit._agents_server import plugin_root
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.state import SessionState
 from agent_toolkit._atk import managed_temp
-from agent_toolkit._common import host_homes, private_directory, process_tree
+from agent_toolkit._common import host_homes, private_directory, process_tree, service_distribution
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.claude")
 
@@ -539,6 +539,9 @@ class ClaudePluginReloader:
                 # CLIのskill/modsだけを更新し、接続中のMCPが使う実行基盤はMCP起動時の配布物に固定する。
                 configuration["mcpServers"]["agents_server"] = _expand_generation_root(server, runtime)
                 mcp_path.write_text(json.dumps(configuration, ensure_ascii=False), encoding="utf-8")
+                (generation / service_distribution.SERVICE_ROOT_MARKER).write_text(
+                    json.dumps({"root": str(runtime)}, ensure_ascii=False), encoding="utf-8"
+                )
             _bind_hook_generation(generation)
         except BaseException:
             shutil.rmtree(generation)

@@ -12,6 +12,7 @@ from typing import Any
 
 from agent_toolkit._common import (
     claude_quota_guard,
+    codex_reserve,
     env_values,
     file_lock,
     payg_budget,
@@ -175,6 +176,8 @@ MUTABLE_KEY_DEFAULTS = {
     "codex_payg_account": "",
     "claude_worker_quota_guard": "true",
     "claude_worker_quota_margin_percent": "10",
+    "codex_worker_quota_guard": "true",
+    "codex_worker_quota_margin_percent": "",
     "account_settings": "{}",
     "claude_code_mode": "true",
     "weekly_research_x_env": "",
@@ -183,9 +186,8 @@ MUTABLE_KEY_DEFAULTS = {
     "repositories": "{}",
     "session_review_auto_start": "true",
     **WEEKLY_KEY_DEFAULTS,
-    # agents_serverが同時に作業させる委譲先の上限。論理CPU数への係数（例: 2.5x）、絶対値、offを受け付ける。
-    # 既定値の根拠と測り直し方はdocs/development/design-agents-server-start.mdにある。  pyfltr: allow-comment
-    "agents_concurrency": "2.5x",
+    # 委譲先の同時作業上限（1.5x・絶対値・off）。根拠: docs/development/design-agents-server-start.md  pyfltr: allow-comment
+    "agents_concurrency": "1.5x",
     "progress_report_minutes": "0",
     "progress_report_argv": "[]",
     "dotfiles_mode": "full",
@@ -220,17 +222,21 @@ HOST_SETTING_REASONS = {
     "codex_payg_account": "端末ごとに従量課金で使うアカウントが異なるため",
     "claude_worker_quota_guard": "端末のアカウントごとにClaudeのリセット権を使う週だけ保護を切にできるようにするため",
     "claude_worker_quota_margin_percent": "端末のアカウントごとの週次枠の使い方に合わせて余裕幅を変えられるようにするため",
+    "codex_worker_quota_guard": "端末のアカウントごとにCodexのリセット権を使う週だけ取り置きを切にできるようにするため",
+    "codex_worker_quota_margin_percent": "端末のアカウントごとの週次枠の使い方に合わせて取り置きの幅を変えられるようにするため",
 }
 
 # アカウントごとに値を持てる設定キー。値は共有設定の`account_settings`の行へ置く。  pyfltr: allow-comment
 ACCOUNT_SETTING_KEYS = {
     "claude": ("claude_worker_quota_guard", "claude_worker_quota_margin_percent", "claude_usage_limit_wait"),
-    "codex": ("codex_usage_limit_wait", "codex_fast_mode"),
+    "codex": ("codex_worker_quota_guard", "codex_worker_quota_margin_percent", "codex_usage_limit_wait", "codex_fast_mode"),
 }
 ACCOUNT_SETTING_TITLES = {
     "claude_worker_quota_guard": "週次枠の保護",
     "claude_worker_quota_margin_percent": "余裕幅",
     "claude_usage_limit_wait": "利用上限での待機",
+    "codex_worker_quota_guard": "週次枠の取り置き",
+    "codex_worker_quota_margin_percent": "取り置きの幅",
     "codex_usage_limit_wait": "利用上限での待機",
     "codex_fast_mode": "高速モード",
 }
@@ -403,7 +409,7 @@ def parse_agents_concurrency(value: str) -> tuple[str, float] | None:
         return "factor", factor
     if text.isdecimal() and int(text) >= 1:
         return "absolute", float(int(text))
-    raise ValueError("受理可能書式: 論理CPU数への係数（例: 2.5x）、1以上の整数（絶対値）、off（無効化）")
+    raise ValueError("受理可能書式: 論理CPU数への係数（例: 1.5x）、1以上の整数（絶対値）、off（無効化）")
 
 
 SETTING_CHOICES = {
@@ -412,6 +418,7 @@ SETTING_CHOICES = {
     PROCESS_LOOP_SERVICE_SETTING: ("true", "false"),
     "claude_usage_limit_wait": ("never", "five-hour", "always"),
     "claude_worker_quota_guard": ("true", "false"),
+    "codex_worker_quota_guard": ("true", "false"),
     "claude_code_mode": ("true", "false"),
     "codex_usage_limit_wait": ("never", "five-hour", "always"),
     "codex_fast_mode": ("auto", "true", "false"),
@@ -443,7 +450,12 @@ _SETTING_DESCRIPTIONS = {
         "（工程別設定の他の候補と予算内の従量課金による起動は止めない）"
     ),
     "claude_worker_quota_margin_percent": "Claudeの週次枠の保護で、見込み使用率を100%から差し引く余裕幅（%）",
-    "account_settings": "アカウントごとの設定の表（Claudeの保護・待機、Codexの待機・高速モード）",
+    "codex_worker_quota_guard": (
+        "Codexの週次枠の使用率が取り置きの閾値に達した時に、Codexのサブスク接続による新規起動と新しいturnを止めるか"
+        "（工程別設定の他の候補と予算内の従量課金による起動は止めない）"
+    ),
+    "codex_worker_quota_margin_percent": "Codexの週次枠の取り置きで、使用率の閾値を100%から差し引く幅（%）",
+    "account_settings": "アカウントごとの設定の表（Claudeの保護・待機、Codexの取り置き・待機・高速モード）",
     "claude_code_mode": "対話Claude CodeでCode Modeを有効にするか",
     "claude_usage_limit_wait": "Claudeの利用上限に達した場合に回復を待つ範囲",
     "codex_usage_limit_wait": "Codexの利用上限に達した場合に回復を待つ範囲",
@@ -488,8 +500,9 @@ def setting_format(key: str) -> str:
         return "SSHホスト名のJSON文字列配列"
     return {
         "repositories": "リポジトリIDと登録属性のJSONオブジェクト",
-        "agents_concurrency": "上限の整数、論理CPU数への倍率（例: 2.5x）、またはoff",
+        "agents_concurrency": "上限の整数、論理CPU数への倍率（例: 1.5x）、またはoff",
         "claude_worker_quota_margin_percent": "0以上100未満の数値（%）",
+        "codex_worker_quota_margin_percent": "空欄（プランごとの値）、または0以上100未満の数値（%）",
         "account_settings": "<engine>:<アカウント識別子>をキーとし、対象の設定キーと値を持つJSONオブジェクト",
         "progress_report_minutes": "0以上の整数（分）",
         "progress_report_argv": "空でない文字列を並べたJSON配列（空配列は未設定）",
@@ -561,6 +574,8 @@ def validate_mutable_setting(key: str, value: str) -> None:
         payg_budget.parse_account(value)
     elif key == "claude_worker_quota_margin_percent":
         claude_quota_guard.parse_margin_percent(value)
+    elif key == "codex_worker_quota_margin_percent":
+        codex_reserve.parse_margin_percent(value)
     elif key == "account_settings":
         parse_account_settings(value)
     elif key in PROVIDER_KEYS:

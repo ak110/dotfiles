@@ -20,7 +20,7 @@ from agent_toolkit._agents_server.shared_layout import (
 )
 from agent_toolkit._common import registry_index, session_registry, unused_locks
 from agent_toolkit._common import state_paths as _state_paths
-lazy from agent_toolkit._atk import lane_records_expiry
+lazy from agent_toolkit._atk import lane_records
 
 STALE_SHARED_STATE_SECONDS = 7 * 24 * 60 * 60
 
@@ -108,7 +108,7 @@ def sweep_stale_shared_state(
     logging_config.sweep_instance_diagnostics(
         state_root=root, cutoff=cutoff, referenced=referenced, max_total_bytes=instance_max_bytes
     )
-    lane_records_expiry.sweep_retired_lane_records(root, cutoff)
+    lane_records.sweep(root)
 
 
 def _older_than(path: pathlib.Path, cutoff: float) -> bool:

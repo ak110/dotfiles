@@ -84,6 +84,30 @@ def resolve_candidates(candidates: list[tuple[str, str, str]], catalog: list[dic
     return [resolve_candidate(candidate, catalog) for candidate in candidates]
 
 
+def resolve_available(
+    candidates: list[tuple[str, str, str]],
+    catalog: list[dict[str, Any]],
+    *,
+    catalog_error: str | None = None,
+) -> tuple[list[tuple[tuple[str, str, str], tuple[str, str, str]]], dict[tuple[str, str, str], str]]:
+    """候補ごとに解決し、解決できた（元の候補, 解決後）の対と、外した候補とその理由を返す。  pyfltr: allow-comment
+
+    一覧を取得できなかった時は`catalog_error`に理由を渡し、系列名を持つCodexの候補だけを外す。
+    解決できた候補は設定の順序を保つ。全ての候補を外したかの判定と失敗の扱いは呼び出し側が決める。
+    """
+    resolved: list[tuple[tuple[str, str, str], tuple[str, str, str]]] = []
+    excluded: dict[tuple[str, str, str], str] = {}
+    for candidate in candidates:
+        if catalog_error is not None and requires_catalog(candidate):
+            excluded[candidate] = catalog_error
+            continue
+        try:
+            resolved.append((candidate, resolve_candidate(candidate, catalog)))
+        except CatalogResolutionError as error:
+            excluded[candidate] = str(error)
+    return resolved, excluded
+
+
 async def fetch_catalog(request: Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]]) -> list[dict[str, Any]]:
     result: list[dict[str, Any]] = []
     cursor: str | None = None

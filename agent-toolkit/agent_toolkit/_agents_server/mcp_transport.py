@@ -31,6 +31,7 @@ from pydantic import ValidationError
 
 from agent_toolkit._agents_server import logging_config, tool_call_metrics
 from agent_toolkit._agents_server.session_errors import (
+    CandidatesQuotaExhausted,
     DelegateBackendError,
     LaunchInputError,
     SessionInitializationTimeoutError,
@@ -71,6 +72,8 @@ def _exception_result(tool: str, error: BaseException) -> tool_call_metrics.Resu
         return "invalid_input"
     if isinstance(error, anyio.get_cancelled_exc_class()):
         return "cancelled"
+    if isinstance(error, CandidatesQuotaExhausted):
+        return "quota_exhausted"
     return "unexpected_error"
 
 

@@ -182,20 +182,20 @@ def _current_lane(
         inputs.get("担当種別") != "レーン担当"
         or not lane_records.LANE.fullmatch(lane)
         or not path.is_absolute()
-        or path != lane_records.session_directory(path.parent.name) / f"{lane}.json"
+        or path.parent.parent != lane_records.lanes_root()
+        or path.name != f"{lane}.json"
     ):
         return None
     record = json.loads(read_evidence(path))
     if (
-        record["session_id"] != path.parent.name
-        or record["lane"] != lane
+        record["lane"] != lane
         or record["base_branch"] != inputs.get("統合先branch")
-        or record["selection_file"] != inputs.get("選定結果の出力先ファイル")
+        or record.get("selection_file") != inputs.get("選定結果の出力先ファイル")
         or pathlib.Path(record["worktree"]).resolve() != pathlib.Path(info.cwd).resolve()
     ):
         return None
-    saved = record["selection"]
-    document = selection_document(root, record["selection_file"])
+    saved = {"lane_wis": record.get("wis", []), "processed_wis": record.get("processed_wis", [])}
+    document = selection_document(root, record["selection_file"]) if record.get("selection_file") else None
     decisions = wi_selection.decisions(document)
     if decisions is not None:
         saved = lane_records.selection_snapshot(document, lane)

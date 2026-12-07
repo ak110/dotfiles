@@ -13,6 +13,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolRequestParams, CallToolResult
 
 from agent_toolkit._agents_server import logging_config, mcp_transport, tool_call_metrics
+from agent_toolkit._agents_server.session_errors import CandidatesQuotaExhausted
 from agent_toolkit._agents_server.tool_descriptions import StartMode
 from agent_toolkit._common import file_lock, process_tree
 from agent_toolkit._common.next_action import ActionableError
@@ -52,6 +53,7 @@ def _read(path: pathlib.Path) -> list[dict[str, Any]]:
         ("cancel", {}, "cancelled", None),
         ("collect_handoff", {}, "waiting", None),
         ("crash", {}, "unexpected_error", None),
+        ("exhausted", {}, "quota_exhausted", None),
         ("unclassified", {}, "unexpected_error", None),
     ],
 )
@@ -90,6 +92,10 @@ async def test_registered_tool_records_only_known_values(
     @server.tool()
     def crash() -> None:
         raise RuntimeError("looks like invalid_input but is crash-secret")
+
+    @server.tool()
+    def exhausted() -> None:
+        raise CandidatesQuotaExhausted("no available model candidates: quota-secret", next_action="Wait")
 
     @server.tool()
     def unclassified() -> None:
