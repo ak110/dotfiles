@@ -230,12 +230,15 @@ def _actors(world: _World, scenario: _Scenario) -> dict[str, Callable[[], Any]]:
             found = lane_records.find_records(_LANE_X)
             if not found:
                 return {"removed": [], "retained": []}
-            return _attempt(lambda: lane_cleanup.cleanup(frozenset({_CONVERSATIONS[name]}), record=found[0]))
+            return _attempt(lambda: lane_cleanup.cleanup(frozenset({_CONVERSATIONS[name]}), target=found[0]))
 
         return run
 
     def reuse_and_commit() -> Any:
-        """再利用した作業ツリーで未commitの変更を書き、次の手順でcommitする。消えていれば書かずに終える。  pyfltr: allow-comment"""
+        """再利用した作業ツリーで未commitの変更を書き、次の手順でcommitする。
+
+        作業ツリーか変更が消えていれば、それ以上書かずに終える。 pyfltr: allow-comment
+        """
         result = create("A", _LANE_X, _X)()
         if not isinstance(result, dict):
             return result

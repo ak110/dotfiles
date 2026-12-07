@@ -104,7 +104,7 @@ def find_records(lane: str, common_dir: str | None = None, base_branch: str | No
 def find_lane(lane: str, repo: pathlib.Path | None) -> pathlib.Path:
     """利用者が指した1つの割当の登録を返す。一意に決まらなければ何も選ばずに候補を示す。
 
-    repoは統合先worktreeで、そのGit共通ディレクトリとcheckout中のbranchで絞る。 pyfltr: allow-comment
+    repoは統合先worktreeで、そのGit共通ディレクトリとcheckout中のbranchで限定する。 pyfltr: allow-comment
     """
     if not LANE.fullmatch(lane):
         raise ValueError("レーンは割当識別子（lane-NNかlane-<先頭WIのID>）で指定する")
@@ -125,7 +125,7 @@ def find_lane(lane: str, repo: pathlib.Path | None) -> pathlib.Path:
             candidates.append(f"{path}（読めない）")
     raise ValueError(
         f"割当{lane}の登録が{len(found)}件あり、対象を1つに決められないため何もしない: {'、'.join(candidates)}。"
-        "統合先worktreeの絶対パスを`--repo`に加えて1件に絞る（同じ統合先に複数ある時は`--record <登録の絶対パス>`で指す）"
+        "統合先worktreeの絶対パスを`--repo`に加えて1件に限定する（同じ統合先に複数ある時は`--record <登録の絶対パス>`で指す）"
     )
 
 

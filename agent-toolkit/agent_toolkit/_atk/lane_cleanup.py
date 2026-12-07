@@ -84,21 +84,21 @@ def _delete_switched_branch(repo: pathlib.Path, record: dict[str, typing.Any], s
 def cleanup(
     callers: frozenset[str],
     *,
-    record: pathlib.Path | None = None,
+    target: pathlib.Path | None = None,
     wait_release: bool = True,
     discard: bool = False,
 ) -> dict[str, typing.Any]:
     """全ての割当の登録を先に判定し、安全な対象だけを回収する。結果は削除対象の外へ保持する。  pyfltr: allow-comment
 
     持ち主の会話に依らず、割当のWIの処理状態とGitの事実で判定するため、終了した会話の割当も回収できる。
-    recordを指定すると、その1つの登録だけを同じ条件で判定・回収する。
+    targetを指定すると、その1つの登録だけを同じ条件で判定・回収する。
     自動終了ではwait_release=Falseを渡し、終了資源の解放が未確認なら理由付きで保持する。
     discardは不要の明示で、未統合の成果と作業ツリーの中身を退避せずに捨てる。利用中と共有の資源は保持する。
     """
     result: dict[str, typing.Any] = {"removed": [], "retained": [], "recovered": [], "missing": [], "discard": discard}
     paths = (
-        [record]
-        if record is not None
+        [target]
+        if target is not None
         else [pathlib.Path(entry["record_path"]) for entry in _lane_records.list_resources()["records"]]
     )
     with contextlib.ExitStack() as lane_locks:
@@ -265,7 +265,11 @@ def _remove(
 
 
 def _detach(
-    path: pathlib.Path, record: dict[str, typing.Any], lock: _lane_records.LaneLock, result: dict[str, typing.Any], repo: pathlib.Path
+    path: pathlib.Path,
+    record: dict[str, typing.Any],
+    lock: _lane_records.LaneLock,
+    result: dict[str, typing.Any],
+    repo: pathlib.Path,
 ) -> None:
     """別の登録と資源を共有する不要な登録を、worktreeとbranchに触れずに外す。  pyfltr: allow-comment
 

@@ -94,7 +94,10 @@ def test_progress_reads_initial_assignments_without_backdating_additions(
 def test_progress_reads_allocation_of_lane_created_without_selection(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """`atk lane create --wi`のレーンは、process-loopの起動入力（選定結果の出力先ファイル無し）で登録の`wis`を割当とする。  pyfltr: allow-comment"""
+    """`atk lane create --wi`のレーンは、process-loopの起動入力で登録の`wis`を割当とする。
+
+    起動入力は選定結果の出力先ファイルを持たない。 pyfltr: allow-comment
+    """
     wi = "20261207-100000-001.md"
     lane = "lane-20261207-100000-001"
     repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="初期状態")
@@ -115,7 +118,7 @@ def test_progress_reads_allocation_of_lane_created_without_selection(
         model=None,
         effort=None,
         model_type=None,
-        launch_kind="task",
+        launch_kind="delegate",
         turn_seq=1,
         status="running",
     )

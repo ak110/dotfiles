@@ -175,7 +175,9 @@ def test_successor_and_owner_of_the_starting_delegate_may_write_the_allocation(
     repo = _repo(tmp_path)
     started = {"CLAUDE_CODE_SESSION_ID": "lane-owner-1", delegated_session.OWNER_SESSION_ENV: "parent"}
     _converse(monkeypatch, started)
-    code, created, stderr = _invoke(capsys, "create", "--repo", str(repo), "--base-branch", "main", "--lane", _LANE, "--wi", _WI)
+    code, created, stderr = _invoke(
+        capsys, "create", "--repo", str(repo), "--base-branch", "main", "--lane", _LANE, "--wi", _WI
+    )
     assert code == 0, stderr
     got = lease.acquire(datetime.datetime.now(datetime.UTC), started)
     (notes / "processing" / _WI).write_text(
@@ -348,7 +350,10 @@ def test_integrate_checks_selection_structure_before_git_integration(
 def test_integrate_finalizes_selection_without_lane_limit_candidates(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """上限はCLIが算出するため、`レーン上限の候補数`の無い選定原本の統合もGit統合の後に止まらず最終化まで終わる。  pyfltr: allow-comment"""
+    """`レーン上限の候補数`の無い選定原本の統合も、Git統合の後に止まらず最終化まで終わる。
+
+    上限は`atk lane create`が算出し、統合はこの欄を使わない。 pyfltr: allow-comment
+    """
     repo, selected, record = lane_support._create(tmp_path, monkeypatch, capsys)
     lane_integration_support._integration_selection(selected, monkeypatch, repo)
     assert "レーン上限の候補数" not in yaml.safe_load(selected.read_text(encoding="utf-8"))
@@ -488,7 +493,9 @@ def test_lane_without_settled_outcome_keeps_uncommitted_work(
     """
     repo = _repo(tmp_path)
     _converse(monkeypatch, {"CLAUDE_CODE_SESSION_ID": "creator"})
-    code, created, stderr = _invoke(capsys, "create", "--repo", str(repo), "--base-branch", "main", "--lane", _LANE, "--wi", _WI)
+    code, created, stderr = _invoke(
+        capsys, "create", "--repo", str(repo), "--base-branch", "main", "--lane", _LANE, "--wi", _WI
+    )
     assert code == 0, stderr
     worktree = pathlib.Path(created["worktree"])
     if case == "integrated-dirty":
@@ -522,7 +529,10 @@ _OTHER_LANE = "lane-20261207-100000-002"
 def test_record_sharing_a_worktree_is_detached_without_touching_the_current_allocation(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """同じworktreeを2つの登録が指す時、使い終えた登録の回収は現行の割当の作業ツリー・変更・branchを変えない。  pyfltr: allow-comment"""
+    """同じworktreeを2つの登録が指す時、使い終えた登録の回収は現行の割当の資源を変えない。
+
+    現行の割当の作業ツリー、未commitの変更、branchが残る。 pyfltr: allow-comment
+    """
     repo = _repo(tmp_path)
     _held(monkeypatch, {_OTHER_WI: "current-owner"})
     monkeypatch.setenv(lane.SESSION_ENV, "old-owner")
@@ -562,12 +572,17 @@ def test_record_sharing_a_worktree_is_detached_without_touching_the_current_allo
 def test_lane_name_shared_by_two_repositories_needs_the_target_worktree(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], command: str
 ) -> None:
-    """同じ割当識別子が2つのリポジトリにある時、`--lane`だけでは何も変えず、`--repo`で指した1件だけに作用する。  pyfltr: allow-comment"""
+    """同じ割当識別子が2つのリポジトリにある時、`--lane`だけでは何も変えない。
+
+    `--repo`か`--record`で指した1件だけに作用する。 pyfltr: allow-comment
+    """
     monkeypatch.setenv(lane.SESSION_ENV, "owner")
     made = {}
     for name, wi in (("first", _WI), ("second", _OTHER_WI)):
         repo = git_repository.init_repository(tmp_path / name, initial_branch="main", commit_message="初期状態")
-        code, created, stderr = _invoke(capsys, "create", "--repo", str(repo), "--base-branch", "main", "--lane", "lane-01", "--wi", wi)
+        code, created, stderr = _invoke(
+            capsys, "create", "--repo", str(repo), "--base-branch", "main", "--lane", "lane-01", "--wi", wi
+        )
         assert code == 0, stderr
         (pathlib.Path(created["worktree"]) / "f").write_text("未統合\n", encoding="utf-8")
         git_repository.commit_all(pathlib.Path(created["worktree"]), "未統合")

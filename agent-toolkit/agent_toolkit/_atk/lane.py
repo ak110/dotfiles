@@ -109,7 +109,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         "--repo",
         type=pathlib.Path,
         help=(
-            "統合先worktreeの絶対パス。--laneと併せると、その統合先の割当に絞る（同じ割当識別子が複数のリポジトリにある時に要る）。"
+            "統合先worktreeの絶対パス。--laneと併せると、その統合先の割当に限定する（同じ割当識別子が複数のリポジトリにある時に要る）。"
             "--laneを省くと登録外資源の照会先にする。"
         ),
     )
@@ -134,7 +134,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
     recover_parser.add_argument(
         "--repo",
         type=pathlib.Path,
-        help="統合先worktreeの絶対パス。同じ割当識別子が複数のリポジトリにある時に、その統合先の割当に絞る。",
+        help="統合先worktreeの絶対パス。同じ割当識別子が複数のリポジトリにある時に、その統合先の割当に限定する。",
     )
     _lane_report.build_parser(help_text.add_command(children, "report", **help_text.HELP["atk lane report"]))
     release_parser = help_text.add_command(children, "merge-release", **help_text.HELP["atk lane merge-release"])
@@ -258,7 +258,7 @@ def dispatch(args: argparse.Namespace) -> int:
             elif args.record is not None:
                 target = _lane_records.registered_path(args.record)
             caller = pathlib.Path.cwd()
-            result = _lane_cleanup.cleanup(callers, record=target, discard=args.discard)
+            result = _lane_cleanup.cleanup(callers, target=target, discard=args.discard)
             if target is None:
                 # レーンの下位担当が残した試行も、同じ機会に試行の判定で回収する。  # pyfltr: allow-comment
                 result["trials"] = _trial_worktree.retry()

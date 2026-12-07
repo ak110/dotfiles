@@ -458,7 +458,10 @@ def _structure_reasons(worktree: pathlib.Path, trees: dict[str, str], listed: di
 def sharing_records(
     record: dict[str, typing.Any], record_path: pathlib.Path, listed: dict[str, typing.Any] | None = None
 ) -> list[str]:
-    """同じworktreeかbranchを指す他の登録のパスを返す。中断した登録はworktreeを持たないため、branchだけを比べる。  pyfltr: allow-comment"""
+    """同じworktreeかbranchを指す他の登録のパスを返す。
+
+    中断した登録はworktreeを持たないため、branchだけを比べる。 pyfltr: allow-comment
+    """
     if listed is None:
         listed = _lane_records.list_resources()
     if listed["errors"]:
