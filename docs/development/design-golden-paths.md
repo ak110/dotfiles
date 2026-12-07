@@ -85,6 +85,8 @@
 - 現行のスーパーバイザーは`supervisor.py`の状態遷移だけが試験を持ち、`runner.py`・`launches.py`・`sessions.py`と、成功するhandoff・exec・リリース便の締切の伝言は試験が無かった。
   `process_loop_paths_test.py`を置き、`atk wi process-loop`の公開コマンドからスーパーバイザーの実際のループを通す（外部のagents_serverと`atk agents wait`の子だけを偽物にする）。
   経路は`process-loop-supervisor`と`process-loop-orchestration`。
+- 記録の片付け（`retention.py`、2026年12月7日）は起こしの点検ごとに動き、未配達の項目が指す本文を消すと配送が壊れる。
+  そのため`process-loop-orchestration`の持ち主へ加え、未配達の本文と今の世代の引き継ぎが残る試験と、`run`の起動で旧方式の記録だけが消える試験を結び付けた。
 - オーケストレーターが読むスキルは作り直しのたびに書き直され（修正25件）、指示するコマンドと実装の食い違いを捕まえる守りが無かった。
   `process-loop-orchestrator-instructions`として、委譲プロンプトとスキルが指す`atk`のサブコマンドとオプションの実在を確かめる。
 - レーンの統合と回収は修正が最も多く、`lane-machine-interleavings`の撤去で全順序の検査を失った。
