@@ -85,3 +85,26 @@ def test_integrated_requires_the_base_branch_to_contain_the_head_and_a_finalized
     code, _, saved = _report(lane, capsys, phase="integrated", integrated_head=lane["head"])
     assert code == 0
     assert len(saved) == 1
+
+
+def test_a_head_left_on_a_detached_worktree_shows_how_to_return_it_to_the_branch(
+    lane: dict[str, Any], capsys: pytest.CaptureFixture[str]
+) -> None:
+    worktree = lane["tmp"] / "lane-worktree"
+    _git(lane["repo"], "worktree", "add", "-q", str(worktree), "lane-branch")
+    record = json.loads(lane["record"].read_text())
+    lane["record"].write_text(json.dumps({**record, "worktree": str(worktree)}))
+    _git(worktree, "checkout", "-q", "--detach")
+    (worktree / "calc.py").write_text("def sub(a, b):\n    return a - b - 0\n", encoding="utf-8")
+    _git(worktree, "commit", "-qam", "detached HEADの上の修正")
+    detached = _git(worktree, "rev-parse", "HEAD")
+
+    code, output, saved = _report(lane, capsys, head=detached)
+    assert (code, saved) == (1, [])
+    assert "detached HEAD" in output
+    assert f"merge --ff-only {detached}" in output
+
+    _git(worktree, "checkout", "-q", "lane-branch")
+    _git(worktree, "merge", "-q", "--ff-only", detached)
+    code, _, saved = _report(lane, capsys, head=detached)
+    assert (code, len(saved)) == (0, 1), "診断の手順で戻すと報告できる"

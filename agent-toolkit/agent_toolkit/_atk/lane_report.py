@@ -71,6 +71,8 @@ class LaneReport(_Strict):
 class ReportFacts(_Strict):
     head_is_tip: bool
     integrated_contained: bool = False
+    detached_head: str | None = None
+    """レーンの作業ツリーがbranchを外れている（detached HEAD）時の、その作業ツリーのHEAD。  pyfltr: allow-comment"""
 
 
 def validation_problems(error: pydantic.ValidationError) -> tuple[str, ...]:
@@ -143,9 +145,14 @@ def facts(record: dict[str, Any], report: LaneReport) -> ReportFacts:
         ).returncode
         == 0
     )
+    detached = None
+    if isinstance(worktree := record.get("worktree"), str) and _git(worktree, "symbolic-ref", "-q", "HEAD").returncode == 1:
+        current = _git(worktree, "rev-parse", "--verify", "--quiet", "HEAD")
+        detached = current.stdout.strip() if current.returncode == 0 else None
     return ReportFacts(
         head_is_tip=tip.returncode == 0 and tip.stdout.strip() == report.head,
         integrated_contained=contained,
+        detached_head=detached,
     )
 
 
@@ -159,6 +166,14 @@ def problems(record: dict[str, Any], report: LaneReport, observed: ReportFacts) 
         found.append(f"lane_idが所有登録のレーン（{record['lane']}）と異なる: {report.lane_id}")
     if not observed.head_is_tip:
         found.append(f"headがレーンのbranch（{record['branch']}）の先端と異なる: {report.head}")
+        if observed.detached_head == report.head:
+            worktree = record["worktree"]
+            found.append(
+                f"レーンの作業ツリー（{worktree}）がbranchを外れたdetached HEADで、headのcommitがbranchに載っていない。"
+                f"`git -C {worktree} checkout {record['branch']}`と"
+                f"`git -C {worktree} merge --ff-only {report.head}`でbranchへ戻してから報告し直す"
+                "（fast-forwardできなければ、外れた後のcommitをbranchへ取り込む）"
+            )
     if report.phase == "integrated" and report.integrated_head is not None and not observed.integrated_contained:
         found.append(f"統合先branch（{record['base_branch']}）がintegrated_headを含まない: {report.integrated_head}")
     integration = record.get("integration")
