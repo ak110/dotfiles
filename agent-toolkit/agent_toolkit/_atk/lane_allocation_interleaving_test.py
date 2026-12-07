@@ -32,6 +32,7 @@ _X = "20261207-110000-001.md"
 _Y = "20261207-110000-002.md"
 _LANE_X = "lane-20261207-110000-001"
 _LANE_Y = "lane-20261207-110000-002"
+pytestmark = pytest.mark.usefixtures("own_process_tree")
 _MUTANT = os.environ.get("AGENT_TOOLKIT_LANE_INTERLEAVINGS_MUTANT", "")
 _EXHAUSTIVE = os.environ.get("AGENT_TOOLKIT_LANE_INTERLEAVINGS", "") == "all"
 
