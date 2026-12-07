@@ -97,12 +97,16 @@ def test_clean_plugin_with_incoming_commits_is_rebased(plugin: tuple[pathlib.Pat
     assert (local / "upstream.txt").read_text(encoding="utf-8") == "upstream\n"
 
 
+@pytest.mark.parametrize("cause", ["dirty", "fetch"])
 def test_failure_guidance_does_not_ask_for_pull_rebase(
-    plugin: tuple[pathlib.Path, pathlib.Path], monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+    plugin: tuple[pathlib.Path, pathlib.Path], monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, cause: str
 ) -> None:
     local, seed = plugin
     _advance_upstream(seed)
-    _make_dirty(local)
+    if cause == "dirty":
+        _make_dirty(local)
+    else:
+        _git(local, "remote", "set-url", "origin", str(tmp_path / "missing.git"))
     (tmp_path / "plugins").mkdir()
     local.rename(tmp_path / "plugins" / "sample")
     failures: list[tuple[str, str]] = []
@@ -116,5 +120,6 @@ def test_failure_guidance_does_not_ask_for_pull_rebase(
 
     [(title, action)] = failures
     assert "sample" in title
+    assert action.startswith("直前のエラー出力で原因を確かめ")
     assert "git status --short" in action
     assert "pull --rebase" not in action
