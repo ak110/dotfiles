@@ -29,7 +29,7 @@ def test_browser_summary_distinguishes_failure_phase_and_evidence(tmp_path: path
             import pytest
             import pytest_asyncio
 
-            from agent_toolkit._atk.serve.browser_support_test import _browser_fixture as browser
+            from agent_toolkit._testing.serve_browser_support import _browser_fixture as browser
             from agent_toolkit._testing import pytest_plugin
 
             class FakeContext:
