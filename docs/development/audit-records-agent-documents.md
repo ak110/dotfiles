@@ -109,7 +109,7 @@ Antigravityの`explore`と`delegate`はどちらも作業ディレクトリの`A
 これらを規範の書き方の努力目標へ採ることは技術判断であり、dotfilesの規範での効果を実証した記録ではない。
 再検証は同じURLの上記2節を取得し、承認の規則の対象の特定、例外を規則の文へ書くこと、承認の要らない操作の名指しの3点の記述を確認する。
 
-## agent-basics/skills/agent-document-standards/references/claude-hooks-block-warn.md：遮断と警告の選択：2026年12月7日
+## agent-basics/skills/agent-document-standards/SKILL.md：遮断と警告の選択：2026年12月7日
 
 2026年12月7日、[Prompting Claude Sonnet 5.5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-sonnet-5-5)の公式ガイドをHTTP 200で取得し、全文を読んだ（[Prompting Claude Haiku 5.5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-haiku-5-5)も同日取得したが、毎ステップ通知と頻度引き下げの記述はSonnet 5.5のみである）。
 対象モデルはClaude Sonnet 5.5であり、実モデルでの比較実験は行っていない。
