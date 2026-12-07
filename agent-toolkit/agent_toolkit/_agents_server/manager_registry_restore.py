@@ -23,7 +23,7 @@ from agent_toolkit._agents_server import (
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.responses import EXPIRED_KILL_NEXT_ACTION, EXPIRED_SESSION_NEXT_ACTION, SESSION_ID_NEXT_ACTION
 from agent_toolkit._agents_server.state import TERMINAL_STATUSES, RegistryResumeState, SessionResumeState, SessionState
-from agent_toolkit._common import recorded_process, session_registry, status_reader
+from agent_toolkit._common import recorded_process, session_registry, session_registry_state, status_reader
 from agent_toolkit._common.next_action import ActionableError
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.mcp")
@@ -422,8 +422,7 @@ class ManagerRegistryRestore(responses.ManagerResponses):
             )
         if resolution.state is session_registry.Resolution.MISSING or (
             resolution.state is session_registry.Resolution.RELEASED
-            and resolution.resume_info is None
-            and not (include_handoff and resolution.handoff_info is not None)
+            and not session_registry_state.resumable_after_release(resolution, include_handoff=include_handoff)
         ):
             return None
         if resolution.state is session_registry.Resolution.UNREADABLE:

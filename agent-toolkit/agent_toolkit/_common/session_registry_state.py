@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import enum
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
+
+if TYPE_CHECKING:
+    from agent_toolkit._common.session_registry import SessionResolution
 
 TERMINAL_STATUSES = frozenset({"completed", "failed", "interrupted"})
 """turnの終了状態。  pyfltr: allow-comment
@@ -50,3 +53,11 @@ class RunningOwnership(enum.StrEnum):
     """所有サーバーを失った実行中。生存の印が有効な状態ファイルが無く、記録プロセスのうち委譲先CLIが実在する。"""
     ORPHANED = "orphaned"
     """所有者も委譲先CLIもいない。記録プロセスを持たない旧形式の記録と、委譲先CLIが実在しない記録が該当する。"""
+
+
+def resumable_after_release(resolution: SessionResolution, *, include_handoff: bool = False) -> bool:
+    """解放済みの記録から、`send_message`で同じ会話を再開できるか。  pyfltr: allow-comment
+
+    照会の表示と継続の判定で同じ条件を使う。
+    """
+    return resolution.resume_info is not None or (include_handoff and resolution.handoff_info is not None)

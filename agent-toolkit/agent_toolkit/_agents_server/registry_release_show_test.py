@@ -1,0 +1,125 @@
+"""保持期限で解放した委譲先を、照会が隠さず、送信で継続できると示す契約。  pyfltr: allow-comment
+
+照会は`atk agents show`と`list --include-terminated`である。
+"""
+
+from __future__ import annotations
+
+import json
+import pathlib
+from typing import Any
+
+import pytest
+
+from agent_toolkit import atk
+from agent_toolkit._agents_server import session_listing, state
+from agent_toolkit._common import session_registry, session_registry_state
+from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX
+from agent_toolkit._testing.agents_server_support import FakeBackend, _resume_test_manager, install_backend
+
+RELEASED = "0f3c3a52-7d4b-4a37-9f7e-6a3c2b1d0e01"
+
+
+class _ConnectionBackend(FakeBackend):
+    """登録簿の接続の種類で再開するClaudeのbackendの偽物。  pyfltr: allow-comment"""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.connections: list[str | None] = []
+
+    async def resume(self, *args: Any, **kwargs: Any) -> state.SessionState:
+        self.connections.append(kwargs.pop("connection_kind", None))
+        return await super().resume(*args, **kwargs)
+
+
+def _publish_released(*, connection: str | None = "subscription", cwd: str = "/worktree", session_id: str = RELEASED) -> None:
+    session_registry.publish(
+        session_id,
+        state=session_registry.PublicationState.RESULT_COMPLETED,
+        engine="claude",
+        claude_connection=connection,
+        cwd=cwd,
+        turn_seq=2,
+        owner_root_session_id="root-session",
+        launch_info=session_registry.LaunchInfo(label="lane-01-exec-review"),
+    )
+    assert session_registry.release(session_id, reason="retention_expired")
+
+
+@pytest.mark.usefixtures("session_environment")
+def test_show_and_list_report_a_released_session_that_can_continue(capsys: pytest.CaptureFixture[str]) -> None:
+    _publish_released()
+
+    with pytest.raises(SystemExit, match="0"):
+        atk.main(["agents", "show", RELEASED])
+    shown = json.loads(capsys.readouterr().out)
+    assert shown["session_id"] == RELEASED and shown["status"] == "completed"
+    assert shown["released"]["reason"] == "retention_expired"
+    assert shown["released"]["next_action"] == session_listing.RELEASED_NEXT_ACTION
+
+    with pytest.raises(SystemExit, match="0"):
+        atk.main(["agents", "list", "--include-terminated"])
+    listed = capsys.readouterr().out
+    assert RELEASED in listed and session_listing.RELEASED_ACTION[:8] in listed
+
+    with pytest.raises(SystemExit, match="0"):
+        atk.main(["agents", "list"])
+    assert RELEASED not in capsys.readouterr().out, "終了を含めない一覧には出さない"
+
+
+@pytest.mark.usefixtures("session_environment")
+def test_a_released_session_without_resume_information_stays_unknown(capsys: pytest.CaptureFixture[str]) -> None:
+    _publish_released(connection=None)
+    resolution = session_registry.resolve(RELEASED)
+    assert resolution.state is session_registry.Resolution.RELEASED
+    assert not session_registry_state.resumable_after_release(resolution)
+
+    with pytest.raises(SystemExit, match="2"):
+        atk.main(["agents", "show", RELEASED])
+    assert capsys.readouterr().err.startswith(f"unknown session: {RELEASED}\n{NEXT_ACTION_PREFIX}")
+    with pytest.raises(SystemExit, match="0"):
+        atk.main(["agents", "list", "--include-terminated"])
+    assert RELEASED not in capsys.readouterr().out
+
+
+@pytest.mark.usefixtures("session_environment")
+def test_list_keeps_only_the_recently_released_sessions(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """解放済みが多いrootでも、一覧は解放が新しいものを上限まで出し、残りは件数と案内にする。  pyfltr: allow-comment"""
+    sessions = [f"0f3c3a52-7d4b-4a37-9f7e-6a3c2b1d{index:04x}" for index in range(session_listing.RELEASED_LIMIT + 5)]
+    for session_id in sessions:
+        _publish_released(session_id=session_id)
+
+    with pytest.raises(SystemExit, match="0"):
+        atk.main(["agents", "list", "--include-terminated"])
+    out = capsys.readouterr().out
+    assert [session_id for session_id in sessions if session_id in out] == sessions[5:], "解放が新しいものを残す"
+    assert f"解放が古い委譲先5件を省いた。{session_listing.RELEASED_OMITTED_NEXT_ACTION}" in out
+
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "root-session")
+    monkeypatch.setenv("AI_AGENT", "1")
+    with pytest.raises(SystemExit, match="0"):
+        atk.main(["agents", "list", "--include-terminated"])
+    listed = json.loads(capsys.readouterr().out)
+    assert sorted(row["session_id"] for row in listed["sessions"] if "released" in row) == sessions[5:]
+    assert listed["released_omitted"] == {"count": 5, "next_action": session_listing.RELEASED_OMITTED_NEXT_ACTION}
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("agents_server_isolation")
+async def test_a_released_claude_session_continues_by_send_message(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    """保持期限で解放したClaudeの委譲先へ継続を送ると、同じ会話が再開する。  pyfltr: allow-comment
+
+    Codexは`codex_provider_resume_test.py`が確かめる。
+    """
+    async with _resume_test_manager(monkeypatch, tmp_path) as (manager, _):
+        backend = _ConnectionBackend(manager.sessions, "claude")
+        install_backend(manager, "claude", backend)
+        _publish_released(cwd=str(tmp_path))
+        response = await manager.send_message(RELEASED, "続行")
+        assert response["delivery"] == "reply_started"
+        assert backend.resume_calls == [RELEASED] and backend.connections == ["subscription"]
+        await manager.close()

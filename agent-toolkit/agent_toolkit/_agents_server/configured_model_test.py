@@ -97,3 +97,42 @@ async def test_limit_hands_off_only_to_a_candidate_that_can_start_first(
     error = await configured_model.changed_model_error(session)
 
     assert (error is not None and error["configuredModelChanged"] is True) is changed
+
+
+@pytest.mark.parametrize("catalog_failure", [False, True])
+@pytest.mark.asyncio
+async def test_limit_skips_unresolvable_codex_family_and_judges_remaining(monkeypatch, tmp_path, catalog_failure):
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REVIEW_MODEL", "codex:sol/medium,claude:after/medium")
+
+    async def list_models(**_kwargs):
+        if catalog_failure:
+            raise ValueError("Codex App Serverを起動できません: 合成の失敗")
+        return [{"model": "gpt-6-terra", "supportedReasoningEfforts": [{"reasoningEffort": "medium"}]}]
+
+    monkeypatch.setattr(configured_model.codex_models, "list_models_from_app_server", list_models)
+    session = state.SessionState("limited", str(tmp_path), engine="claude", model="before", model_type="review")
+
+    error = await configured_model.changed_model_error(session)
+
+    assert error is not None and error["configuredModelChanged"] is True
+
+
+@pytest.mark.parametrize("catalog_failure", [False, True])
+@pytest.mark.asyncio
+async def test_limit_does_not_hand_off_past_an_unresolvable_candidate_of_its_own_engine(monkeypatch, tmp_path, catalog_failure):
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REVIEW_MODEL", "codex:sol/medium,claude:after/medium")
+    monkeypatch.setattr(
+        claude_connection,
+        "candidates",
+        lambda *_args, **_kwargs: claude_connection.Candidates((claude_connection.Connection("subscription"),)),
+    )
+
+    async def list_models(**_kwargs):
+        if catalog_failure:
+            raise ValueError("Codex App Serverを起動できません: 合成の失敗")
+        return [{"model": "gpt-6-terra", "supportedReasoningEfforts": [{"reasoningEffort": "medium"}]}]
+
+    monkeypatch.setattr(configured_model.codex_models, "list_models_from_app_server", list_models)
+    session = state.SessionState("limited", str(tmp_path), engine="codex", model="gpt-6.2-sol", model_type="review")
+
+    assert await configured_model.changed_model_error(session) is None

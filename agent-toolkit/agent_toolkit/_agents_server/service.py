@@ -23,6 +23,7 @@ from mcp.types import CallToolRequestParams, CallToolResult, JSONRPCMessage, Tex
 from pydantic import TypeAdapter
 
 from agent_toolkit._agents_server import (
+    admission,
     host_observation,
     logging_config,
     mcp_tools,
@@ -274,6 +275,7 @@ async def _rpc(
         "release": resources.release,
         "discard": resources.discard,
     }
+    watcher: asyncio.Task[None] | None = None
     try:
         operation = payload.get("operation")
         arguments = payload.get("arguments")
@@ -329,6 +331,9 @@ async def _rpc(
                     result = await coordinator.owned_call(arguments["parent"], caller, params)
                 elif operation == "recover_owner":
                     result = await coordinator.recover_owner(arguments["parent"], caller, params)
+                elif params.name == "start":
+                    watcher = _watch_caller(peer)
+                    result = (await coordinator.call_tool(None, params)).model_dump(by_alias=True, exclude_none=True)
                 else:
                     result = (await coordinator.call_tool(None, params)).model_dump(by_alias=True, exclude_none=True)
         elif operation == "projection" and isinstance(arguments, dict):
@@ -349,8 +354,34 @@ async def _rpc(
         if isinstance(error, DelegateBackendError) or type(error).__module__.startswith("claude_agent_sdk"):
             response["category"] = "backend"
     # 移譲でevents待機を取り消したconsumerは既に切断している。未ACKのイベントはbrokerが保持する。
-    with contextlib.suppress(BrokenPipeError, ConnectionResetError):
-        await peer.call(service_transport.send, response)
+    try:
+        with contextlib.suppress(BrokenPipeError, ConnectionResetError):
+            await peer.call(service_transport.send, response)
+    finally:
+        if watcher is not None:
+            # 見張りの取り消しは接続を閉じるため、応答を送った後に行う。  pyfltr: allow-comment
+            watcher.cancel()
+            await asyncio.gather(watcher, return_exceptions=True)
+
+
+def _watch_caller(peer: service_transport.AsyncPeer) -> asyncio.Task[None]:
+    """起動の応答を待つ依頼元が接続を閉じたら、許可を待つ起動を取り消す事象を設定する。
+
+    依頼元（`atk agents start`）は応答まで何も送らないため、受信は接続の終了で戻る。
+    想定外の受信は依頼元が去った証拠にならないので、事象を設定せずに見張りをやめる。
+    事象は起動の許可を待つ間だけ見られ、許可の後に始めた起動は依頼元が去っても続ける。  pyfltr: allow-comment
+    """
+    gone = asyncio.Event()
+    admission.CALLER_GONE.set(gone)
+
+    async def watch() -> None:
+        with contextlib.suppress(ValueError):
+            try:
+                await peer.call(service_transport.receive)
+            except EOFError, OSError:
+                gone.set()
+
+    return asyncio.create_task(watch())
 
 
 async def run(

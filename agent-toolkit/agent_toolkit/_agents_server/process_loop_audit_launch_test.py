@@ -18,6 +18,6 @@ def test_audit_arguments_pass_the_start_checks_of_the_audit_role(tmp_path: pathl
     model_type, prompt, _kind, _handoff = launch_requests.task_document_request(
         arguments["subagent_md_path"], arguments["extra_params"], whole_contract_path=arguments["whole_contract_path"]
     )
-    assert model_type == "chores", "監査役は工程別設定のchoresの候補で起動する"
+    assert model_type == "review", "監査役は工程別設定のreviewの候補で起動する"
     assert "process-loop-audit.subagent.md" in prompt
     assert str(tmp_path / "supervisor") in prompt

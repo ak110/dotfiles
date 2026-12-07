@@ -25,10 +25,10 @@ def merge_release(target: pathlib.Path, release_head: str, upstream_head: str | 
     with lane_records.target_locked({"common_dir": lane_records.common(target)}, branch):
         if upstream is not None:
             lane_integration_input.assert_quiescent_tree(target, branch)
-            if git_command.run(["merge-base", "--is-ancestor", "HEAD", upstream], target, check=False).returncode:
+            if not lane_records.is_ancestor(target, "HEAD", upstream):
                 raise ValueError(f"統合先を公開済みの上流 {upstream} へ fast-forward できない。上流OIDと未公開の変更を確認する")
             lane_records.git(target, "merge", "--ff-only", upstream)
-        if git_command.run(["merge-base", "--is-ancestor", release, "HEAD"], target, check=False).returncode == 0:
+        if lane_records.is_ancestor(target, release, "HEAD"):
             return {"merged_head": lane_records.git(target, "rev-parse", "HEAD"), "already_merged": True}
         lane_integration_input.assert_quiescent_tree(target, branch)
         message = f"Merge release {release[:12]} into {branch}"

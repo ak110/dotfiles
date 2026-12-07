@@ -17,8 +17,9 @@ from collections.abc import Generator
 lazy import psutil
 lazy import yaml
 
-from agent_toolkit._atk import lane_prepare_outputs, managed_temp, run_command
-from agent_toolkit._common import atomic_file, delegated_session, file_lock, state_paths
+from agent_toolkit._atk import config_repositories, config_settings, lane_prepare_outputs, managed_temp, run_command
+from agent_toolkit._atk.wi import lease as _lease
+from agent_toolkit._common import atomic_file, delegated_session, file_lock, private_notes, state_paths, unused_locks
 from agent_toolkit._git import command as git_command
 from agent_toolkit._git import worktree_exclude
 from agent_toolkit._git import worktrees as git_worktrees
@@ -34,6 +35,9 @@ LANE = selection.LANE_ID
 LANE_SLOT = re.compile(r"lane-[0-9]{2}\Z")
 
 TIMEOUT = 120
+
+GIT_OPERATIONS = ("rebase-apply", "rebase-merge", "BISECT_START", "sequencer", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD")
+"""作業ツリーのgitdirにあればGit操作の中断を表す目印。回収・統合・孤立資源の判定が同じ一覧を使う。  pyfltr: allow-comment"""
 
 
 def record_errors() -> tuple[type[BaseException], ...]:
@@ -56,44 +60,193 @@ def current_session_id() -> str | None:
     return None
 
 
-def session_directory(session_id: str) -> pathlib.Path:
-    if not ID.fullmatch(session_id):
-        raise ValueError("セッション識別子は英数字・ハイフン・アンダースコアで指定する")
-    return state_paths.state_dir() / "lanes" / session_id
+def hook_session() -> str:
+    """WorktreeCreate・WorktreeRemove hookへ渡す会話ID。会話の外から呼ばれた時は固定の名前を渡す。  pyfltr: allow-comment"""
+    return current_session_id() or "atk-lane"
 
 
-@contextlib.contextmanager
-def locked(session_id: str) -> Generator[pathlib.Path]:
-    directory = session_directory(session_id)
-    directory.mkdir(parents=True, exist_ok=True)
-    with (directory / "operation.lock").open("a+", encoding="utf-8") as stream:
-        file_lock.acquire_lock(stream)
-        try:
-            yield directory
-        finally:
-            file_lock.release_lock(stream)
+def caller_sessions(explicit: str | None = None) -> frozenset[str]:
+    """操作する会話として、割当のWIのリースと照合する会話IDの集合を返す。  pyfltr: allow-comment"""
+    found = {*_lease.holder_sessions(os.environ), *(value for value in (explicit, current_session_id()) if value)}
+    return frozenset(found)
 
 
-@contextlib.contextmanager
-def lane_locked(record_path: pathlib.Path, *, blocking: bool = True) -> Generator[None]:
-    """同じレーンの所有登録を変える操作（統合・作成・回収）を互いに排他する。
+def lanes_root(state_root: pathlib.Path | None = None) -> pathlib.Path:
+    return (state_paths.state_dir() if state_root is None else state_root) / "lanes"
 
-    統合はrebase・検証・最終化の間この排他だけを保持し、所有session共通の`locked`を持ち続けない。
-    他のレーンの統合と短い区間の操作を待たせないためである。
-    取得順はレーン単位、統合先単位、所有session単位、作成先の番号の順に固定し、逆順の取得を作らない。 pyfltr: allow-comment
+
+def record_directory(common_dir: str, base_branch: str) -> pathlib.Path:
+    """リポジトリ・統合先ごとの登録の置き場所。持ち主の会話に依らず、同じ割当は同じパスになる。  pyfltr: allow-comment"""
+    return lanes_root() / hashlib.sha256(f"{common_dir}\0{base_branch}".encode()).hexdigest()[:16]
+
+
+def find_records(lane: str, common_dir: str | None = None, base_branch: str | None = None) -> list[pathlib.Path]:
+    """割当識別子の登録を全ての置き場所から探す。会話IDの置き場所に残る以前の登録も同じに扱う。  pyfltr: allow-comment"""
+    root = lanes_root()
+    found = []
+    for directory in sorted(root.iterdir()) if root.is_dir() else []:
+        path = directory / f"{lane}.json"
+        if not path.is_file():
+            continue
+        if common_dir is not None:
+            try:
+                value = json.loads(path.read_text(encoding="utf-8"))
+            except OSError, UnicodeError, ValueError:
+                continue
+            if not isinstance(value, dict) or value.get("common_dir") != common_dir:
+                continue
+            if base_branch is not None and value.get("base_branch") != base_branch:
+                continue
+        found.append(path)
+    return found
+
+
+def find_lane(lane: str, repo: pathlib.Path | None) -> pathlib.Path:
+    """呼び出し元が指した1つの割当の登録を返す。一意に決まらなければ何も選ばずに候補を示す。
+
+    repoは統合先worktreeで、そのGit共通ディレクトリとcheckout中のbranchで限定する。 pyfltr: allow-comment
     """
-    record_path.parent.mkdir(parents=True, exist_ok=True)
-    with record_path.with_suffix(".lock").open("a+", encoding="utf-8") as stream:
+    if not LANE.fullmatch(lane):
+        raise ValueError("レーンは割当識別子（lane-NNかlane-<先頭WIのID>）で指定する")
+    if repo is None:
+        found = find_records(lane)
+    else:
+        found = find_records(lane, common(repo), git(repo, "symbolic-ref", "--short", "HEAD"))
+    if len(found) == 1:
+        return found[0]
+    if not found:
+        raise ValueError(f"割当{lane}の登録が無い。`atk lane delete --list`で割当識別子と統合先を確認する")
+    candidates = []
+    for path in found:
         try:
-            file_lock.acquire_lock(stream, blocking=blocking)
-        except OSError as error:
-            if blocking:
-                raise
-            raise ValueError(f"{record_path.stem}の統合が実行中。統合の終了後に同じ操作を再実行する") from error
+            value = json.loads(path.read_text(encoding="utf-8"))
+            candidates.append(f"{path}（repo {value.get('repo')}、統合先 {value.get('base_branch')}）")
+        except OSError, UnicodeError, ValueError, AttributeError:
+            candidates.append(f"{path}（読めない）")
+    raise ValueError(
+        f"割当{lane}の登録が{len(found)}件あり、対象を1つに決められないため何もしない: {'、'.join(candidates)}。"
+        "統合先worktreeの絶対パスを`--repo`に加えて1件に限定する（同じ統合先に複数ある時は`--record <登録の絶対パス>`で指す）"
+    )
+
+
+def registered_path(path: pathlib.Path) -> pathlib.Path:
+    """呼び出し元が絶対パスで指した登録を、登録の置き場所にある割当の登録に限って返す。  pyfltr: allow-comment"""
+    resolved = path.resolve()
+    if not (resolved.parent.parent == lanes_root().resolve() and LANE.fullmatch(resolved.stem) and resolved.suffix == ".json"):
+        raise ValueError(f"--recordには`atk lane delete --list`のrecord_pathを指定する: {path}")
+    if not resolved.is_file():
+        raise ValueError(f"指定した登録が無い: {path}")
+    return resolved
+
+
+def record_path(common_dir: str, base_branch: str, lane: str) -> pathlib.Path:
+    found = find_records(lane, common_dir, base_branch)
+    if len(found) > 1:
+        raise ValueError(
+            f"同じ割当{lane}の登録が複数ある: {', '.join(map(str, found))}。"
+            f"`atk lane delete --lane {lane}`で使い終えた登録を回収してから再実行する"
+        )
+    return found[0] if found else record_directory(common_dir, base_branch) / f"{lane}.json"
+
+
+class LaneLock:
+    def __init__(self) -> None:
+        self.retired = False
+
+    def retire(self) -> None:
+        """回収した登録のロックを、解放の時に消す。待つ側は取得後に同じ実体かを確かめて取り直す。  pyfltr: allow-comment"""
+        self.retired = True
+
+
+def _same_file(stream: typing.IO[str], path: pathlib.Path) -> bool:
+    try:
+        return os.path.samestat(os.fstat(stream.fileno()), path.stat())
+    except FileNotFoundError:
+        return False
+
+
+@contextlib.contextmanager
+def lane_locked(record_path: pathlib.Path, *, blocking: bool = True) -> Generator[LaneLock]:
+    """同じ割当の登録を変える操作（統合・作成・回収）を互いに排他する。
+
+    統合はrebase・検証・最終化の間この排他を保持する。取得順はレーン単位、統合先単位、作成先の番号の順に固定する。
+    回収した登録のロックは消すため、取得後にパスと開いたファイルが同じ実体かを確かめ、違えば取り直す。 pyfltr: allow-comment
+    """
+    lock_path = record_path.with_suffix(".lock")
+    while True:
+        lock_path.parent.mkdir(parents=True, exist_ok=True)
         try:
-            yield
-        finally:
-            file_lock.release_lock(stream)
+            stream = lock_path.open("a+", encoding="utf-8")
+        except FileNotFoundError:
+            continue
+        handle = LaneLock()
+        with stream:
+            try:
+                file_lock.acquire_lock(stream, blocking=blocking)
+            except OSError as error:
+                if blocking:
+                    raise
+                raise ValueError(f"{record_path.stem}の統合が実行中。統合の終了後に同じ操作を再実行する") from error
+            try:
+                if not _same_file(stream, lock_path):
+                    continue
+                yield handle
+                if handle.retired and os.name != "nt":
+                    lock_path.unlink(missing_ok=True)
+            finally:
+                file_lock.release_lock(stream)
+        if handle.retired:
+            if os.name == "nt":
+                # Windowsは保持中に消せない。解放後に他が開いていれば消せずに残り、sweepが片付ける。  pyfltr: allow-comment
+                with contextlib.suppress(OSError):
+                    lock_path.unlink(missing_ok=True)
+            with contextlib.suppress(OSError):
+                lock_path.parent.rmdir()
+        return
+
+
+def retire_record(path: pathlib.Path, lock: LaneLock) -> None:
+    """登録を消し、ロックと空になった置き場所も解放時に消す。  pyfltr: allow-comment"""
+    path.unlink(missing_ok=True)
+    lock.retire()
+
+
+def sweep(state_root: pathlib.Path | None = None) -> None:
+    """登録の無いロック・旧形式の回収結果の索引・空の置き場所を消す。使用中のロックは残す。
+
+    回収の後とagents_serverの定期の片付けが呼ぶ。期限を待たないのは、
+    登録の無いロックと索引が判定に使われないためである。 pyfltr: allow-comment
+    """
+    root = lanes_root(state_root)
+    for directory in sorted(root.iterdir()) if root.is_dir() else []:
+        if not directory.is_dir() or directory.is_symlink():
+            continue
+        for item in sorted(directory.iterdir()):
+            try:
+                if item.name == "cleanup-result.json":
+                    item.unlink()
+                elif item.name == "operation.lock":
+                    unused_locks.remove_if_unused(item, unused=lambda: True)
+                elif item.suffix == ".lock":
+                    record = item.with_suffix(".json")
+                    if not record.exists():
+                        unused_locks.remove_if_unused(item, unused=lambda record=record: not record.exists())
+                elif item.is_dir() and item.name.endswith("-integration"):
+                    if not directory.joinpath(item.name.removesuffix("-integration") + ".json").exists():
+                        shutil.rmtree(item)
+                elif item.is_dir() and item.name == "reports":
+                    for report in sorted(item.glob("lane-*.json")):
+                        owner = _REPORT_LANE.match(report.name)
+                        if owner is None or not directory.joinpath(f"{owner.group(0)}.json").exists():
+                            report.unlink()
+                    item.rmdir()
+            except OSError:
+                continue
+        with contextlib.suppress(OSError):
+            directory.rmdir()
+
+
+_REPORT_LANE = re.compile(r"lane-(?:[0-9]{8}-[0-9]{6}-[0-9]{3}|[0-9]{2})(?=-[0-9])")
 
 
 def target_locked(record: dict[str, typing.Any], branch: str) -> contextlib.AbstractContextManager[None]:
@@ -205,25 +358,25 @@ def resource_state(record: dict[str, typing.Any], *, lookup: pathlib.Path | None
     return ResourceState(exists, registered, record["branch"] in branches(repo))
 
 
-def branch_is_integrated(record: dict[str, typing.Any], repo: pathlib.Path) -> bool:
-    integration = record.get("integration")
-    if isinstance(integration, dict) and integration.get("phase") == "finalized":
-        new_head = integration.get("new_head")
-        if isinstance(new_head, str) and git(repo, "rev-parse", f"refs/heads/{record['branch']}") == new_head:
-            return True
+def is_ancestor(tree: pathlib.Path, ancestor: str, descendant: str) -> bool:
+    """`git merge-base --is-ancestor`の終了0を真、
+
+    1を偽とし、それ以外の終了は祖先でないと扱わずに止める。  pyfltr: allow-comment
+    """
     result = git_command.run(
-        ["merge-base", "--is-ancestor", f"refs/heads/{record['branch']}", f"refs/heads/{record['base_branch']}"],
-        repo,
+        ["merge-base", "--is-ancestor", ancestor, descendant],
+        tree,
         capture_output=True,
         text=True,
         check=False,
         timeout=TIMEOUT,
     )
-    if result.returncode == 1:
-        raise ValueError("レーンbranchに統合先branchへ含まれないcommitがある。成果を統合してから同じlane deleteを再実行する")
-    if result.returncode:
-        raise ValueError(f"git merge-baseが終了{result.returncode}: {result.stderr.strip()}")
-    return True
+    if result.returncode in {0, 1}:
+        return result.returncode == 0
+    raise ValueError(
+        f"{ancestor}と{descendant}の祖先判定（git merge-base --is-ancestor）が終了{result.returncode}で失敗した:"
+        f" {result.stderr.strip() or '診断なし'}。両方のOIDが{tree}にあるかを`git cat-file -e <OID>`で確かめる"
+    )
 
 
 def main_worktree(repo: pathlib.Path) -> pathlib.Path:
@@ -254,39 +407,48 @@ def fixed_worktree(repo: pathlib.Path, lane: str, scope: str | None = None) -> p
     return main_worktree(repo).joinpath(*worktree_exclude.WORKTREE_PARENT.parts, resource_name(lane, scope))
 
 
-def read_selection(record: dict[str, typing.Any]) -> dict[str, typing.Any] | None:
+def branch_scope(repo: pathlib.Path, base_branch: str) -> str | None:
+    """系統を登録したリポジトリでは統合先ブランチを作成先の名前に含める。  pyfltr: allow-comment"""
     try:
-        text = pathlib.Path(record["selection_file"]).read_text(encoding="utf-8")
-    except FileNotFoundError:
-        return None
-    current = selection_snapshot(yaml.safe_load(text), record["lane"])
-    held = record.get("selection", {})
-    if (
-        current.get("unlisted")
-        and isinstance(held, dict)
-        and held.get("unlisted")
-        and held.get("integrated")
-        and (record.get("integration") or {}).get("phase") == "finalized"
-    ):
-        current["integrated"] = True
-    return current
+        settings = config_settings.repository_branch_settings()
+        location = config_repositories.locate(repo) if settings else None
+        registered = location is not None and location.repo_id in settings
+    except OSError, UnicodeError, ValueError:
+        registered = False
+    return config_repositories.branch_slug(base_branch) if registered else None
 
 
-def selection_lane_bound(path: pathlib.Path) -> int:
-    restore = (
-        "選定原本からレーン上限を取得できない。元の原本は残し、"
-        "現形式で候補数だけが欠落・不正なら、`atk run-script pick-wi-check -- <選定原本> --repair-lane-bound "
-        "--work-dir <対象worktree> --output <別の保存先>`で修復する。"
-        "修復先を`atk run-script pick-wi-check -- <修復先> --work-dir <対象worktree>`で検査し、終了0の時だけ使う。"
-        "別の欄に不良がある場合や旧形式は元の選定原本を復元する"
-    )
+def lane_limit(repo: pathlib.Path, base_branch: str, selection_file: pathlib.Path | None = None) -> int:
+    """レーン数の上限を、対象リポジトリ・系統の着手可能な候補の件数`N`から`(N+9)//10`（1以上）で算出する。
+
+    `atk status`の「稼働X/上限」と同じ値で、呼び出し側の入力では広げない。
+    単回のprocess-wiの選定原本が持つ候補数は、算出値より狭める方向にだけ使う。
+    候補が0件でも統合先全体の修正などに1本は使えるよう、下限を1とする。
+    originからリポジトリを特定できない時は、そこを対象とするWIが無いため候補0件と同じ1とする。 pyfltr: allow-comment
+    """
+    from agent_toolkit._atk.wi import listing  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+
     try:
-        document = yaml.safe_load(path.read_text(encoding="utf-8"))
-    except (FileNotFoundError, yaml.YAMLError) as exc:
-        raise ValueError(restore) from exc
-    limit = selection.active_lane_bound(document)
-    if limit is None:
-        raise ValueError(restore)
+        location = config_repositories.locate(repo)
+    except ValueError:
+        location = None
+    limit = 1
+    if location is not None:
+        target = config_settings.ConfiguredRepository(
+            location.repo_id,
+            location.worktree,
+            location.common_dir,
+            base_branch if branch_scope(repo, base_branch) is not None else None,
+        )
+        snapshot = listing.configured_repo_snapshot(private_notes.default_private_notes(), (target,))[0]
+        limit = max(1, snapshot.lane_limit)
+    if selection_file is not None:
+        try:
+            narrowed = selection.active_lane_bound(yaml.safe_load(selection_file.read_text(encoding="utf-8")))
+        except OSError, UnicodeError, yaml.YAMLError:
+            narrowed = None
+        if narrowed is not None:
+            limit = max(1, min(limit, narrowed))
     return limit
 
 
@@ -322,26 +484,67 @@ def selection_snapshot(document: object, lane: str) -> dict[str, typing.Any]:
     return snapshot
 
 
-def selection_state(record: dict[str, typing.Any]) -> dict[str, typing.Any]:
-    current = read_selection(record)
-    if current is not None:
-        record["selection"] = current
+def allocation(record: dict[str, typing.Any]) -> dict[str, typing.Any]:
+    """割当のWI（`lane_wis`）・処置済みのWI（`processed_wis`）・全て処置済みか（`integrated`）を返す。
+
+    選定原本が読めればその値を使い、登録の割当の記録（`wis`）を同じ値へそろえる（呼び出し側が保存する）。
+    選定原本が失効した後は、登録の`wis`と、統合で処置した`processed_wis`から導く。 pyfltr: allow-comment
+    """
+    legacy = record.pop("selection", None)
+    if isinstance(legacy, dict) and "wis" not in record:
+        record["wis"] = list(legacy.get("lane_wis", []))
+        record["processed_wis"] = sorted({*record.get("processed_wis", []), *legacy.get("processed_wis", [])})
+    finalized = (record.get("integration") or {}).get("phase") == "finalized"
+    text = None
+    if record.get("selection_file") is not None:
+        try:
+            text = pathlib.Path(record["selection_file"]).read_text(encoding="utf-8")
+        except FileNotFoundError:
+            text = None
+    if text is not None:
+        current = selection_snapshot(yaml.safe_load(text), record["lane"])
+        if current.get("unlisted") and finalized:
+            current["integrated"] = True
+        record["wis"] = current["lane_wis"]
+        current["source"] = record["selection_file"]
         return current
-    held = record.get("selection")
-    if not isinstance(held, dict):
+    wis = sorted(record.get("wis", []))
+    processed = sorted(set(record.get("processed_wis", [])) & set(wis))
+    return {
+        "lane_wis": wis,
+        "processed_wis": processed,
+        "integrated": finalized and len(processed) == len(wis),
+        "source": None,
+    }
+
+
+def foreign_leases(record: dict[str, typing.Any], callers: frozenset[str]) -> list[str]:
+    """割当のWIのうち、操作する会話が持たないリースのprocessingの項目を説明つきで返す。
+
+    持つかは`atk wi`の操作と同じく、着手を記録した会話（委譲元を含む）の記録で判定する。 pyfltr: allow-comment
+    """
+    notes = private_notes.default_private_notes()
+    leases = _lease.current_leases(notes, allocation(record)["lane_wis"])
+    host = _lease.host_name()
+    owned = {lease_id for session in callers for lease_id in _lease.held(session, notes).values()} if leases else set()
+    return [
+        f"{name}（会話{lease.session or '不明'}、ホスト{lease.host}）"
+        for name, lease in sorted(leases.items())
+        if lease.id not in owned and (lease.host != host or lease.session not in callers)
+    ]
+
+
+def processing_wis(record: dict[str, typing.Any]) -> list[str]:
+    return sorted(_lease.current_leases(private_notes.default_private_notes(), allocation(record)["lane_wis"]))
+
+
+def require_writable(record: dict[str, typing.Any], callers: frozenset[str]) -> None:
+    if foreign := foreign_leases(record, callers):
         raise ValueError(
-            f"選定原本{record['selection_file']}が失効し、所有登録に選定情報が無い。"
-            "成果のbranchを保持して作成先を解放するには"
-            f"`atk lane recover --session-id {record['session_id']} --lane {record['lane']}`を実行する"
+            f"割当{record['lane']}のWIを別の会話がリース中: {', '.join(foreign)}。"
+            "そのWIのリースを持つ会話から操作するか、"
+            "リースの解放（期限切れか所有者の終了）を`atk wi list`で確かめてから再実行する"
         )
-    return held
-
-
-def require_selection(record: dict[str, typing.Any]) -> None:
-    current = read_selection(record)
-    if current is None:
-        raise ValueError(f"選定YAMLが存在しない: {record['selection_file']}。選定結果の出力先を指定する")
-    record["selection"] = current
 
 
 def recovered(record: dict[str, typing.Any]) -> bool:
@@ -457,30 +660,19 @@ def record_summary(record: dict[str, typing.Any]) -> dict[str, typing.Any]:
     return {**record, "prepare_outputs": summary}
 
 
-def list_resources(session_id: str | None = None) -> dict[str, typing.Any]:
-    root = state_paths.state_dir() / "lanes"
-    directories = [session_directory(session_id)] if session_id else sorted(root.iterdir()) if root.exists() else []
+def list_resources() -> dict[str, typing.Any]:
+    root = lanes_root()
     records: list[dict[str, typing.Any]] = []
-    results: list[dict[str, typing.Any]] = []
     errors: list[dict[str, typing.Any]] = []
-    for directory in directories:
+    for directory in sorted(root.iterdir()) if root.is_dir() else []:
         if not directory.is_dir():
             continue
-        for path in sorted(directory.glob("*.json")):
+        for path in sorted(directory.glob("lane-*.json")):
             try:
                 value = json.loads(path.read_text(encoding="utf-8"))
                 if not isinstance(value, dict):
-                    raise ValueError("登録または回収結果はJSON objectである必要がある")
-                if path.name == "cleanup-result.json" and "result_path" in value:
-                    observed_path = pathlib.Path(value["result_path"])
-                    if not observed_path.is_absolute():
-                        raise ValueError("回収結果の保存先は絶対パスである必要がある")
-                    if not observed_path.is_file():
-                        results.append({"record_path": str(path), "record": value, "expired": True})
-                        continue
-                    value = json.loads(observed_path.read_text(encoding="utf-8"))
-                target = results if path.name == "cleanup-result.json" else records
-                target.append({"record_path": str(path), "record": record_summary(value) if target is records else value})
+                    raise ValueError("登録はJSON objectである必要がある")
+                records.append({"record_path": str(path), "record": record_summary(value)})
             except (OSError, UnicodeError, ValueError) as error:
                 errors.append({"record_path": str(path), "reason": str(error)})
-    return {"records": records, "results": results, "errors": errors}
+    return {"records": records, "errors": errors}

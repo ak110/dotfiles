@@ -3,6 +3,7 @@ import itertools
 import json
 import os
 import pathlib
+import re
 import subprocess
 import time
 
@@ -140,8 +141,10 @@ async def test_usage_sections_merge_hosts_by_account_and_name_failed_hosts(
         await expect(notices.get_by_text("old-empty: SSH先のatkを更新してください。", exact=True)).to_be_visible()
         await expect(circe).to_contain_text("Claude: 認証に失敗。claude auth statusで認証状態を確認してください。")
         await expect(content.locator('section[aria-labelledby="usage-claude-old-host"] progress')).to_have_count(0)
-        for hidden in ("追加利用分", "前の観測", "未取得", "ローカル", "起動元", "プラン", "ペース保護", "もつ見込み"):
+        for hidden in ("追加利用分", "前の観測", "未取得", "ローカル", "起動元", "ペース保護", "もつ見込み"):
             await expect(content).not_to_contain_text(hidden)
+        # 契約のプランの行は出さない。Codexの取り置きの幅の「プランごとの値」は設定値の表示である。  # pyfltr: allow-comment
+        await expect(content).not_to_contain_text(re.compile("プラン(?!ごとの値)"))
         await expect(content).not_to_contain_text("週次リセット権")
         assert await page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth")
         if destination:
@@ -464,6 +467,57 @@ async def test_account_setting_status_belongs_to_its_own_setting_and_invalid_inp
     assert json.loads(config.resolve_mutable_setting("account_settings")) == {
         "claude:mail-a": {"claude_worker_quota_margin_percent": "25"}
     }
+
+
+async def test_codex_reserve_margin_saves_a_blank_as_the_plan_value_and_rejects_non_numbers(
+    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Codexの取り置きの幅は空欄でプランごとの値へ戻せる。  pyfltr: allow-comment
+
+    数値でない入力とClaudeの余裕幅の空欄は保存しない。
+    """
+    _observe_local(time.time())
+    _serve_local_only(monkeypatch)
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    await page.goto(screen_harness.base_url + "/usage")
+    codex = page.locator("#usage-content .metric-section").filter(has_text="Codex（browser-test")
+    details = await _open_account_settings(codex)
+    margin = details.locator("form").filter(has=page.get_by_label("取り置きの幅", exact=True))
+    field = margin.get_by_label("取り置きの幅", exact=True)
+    await expect(field).to_have_attribute("placeholder", "プランごとの値")
+    hint = margin.locator(".account-setting-hint")
+    await expect(hint).to_have_text(
+        "Codexの週次枠の取り置きで、使用率の閾値を100%から差し引く幅（%）。"
+        "空欄（プランごとの値）、または0以上100未満の数値（%）で入力する。"
+    )
+    await field.fill("20")
+    await margin.get_by_role("button", name="保存").click()
+    await expect(margin.locator('[id$="-status"]')).to_have_text("保存しました。")
+    await expect(details.locator("summary")).to_contain_text("取り置きの幅 20%")
+
+    await field.fill("")
+    await field.press_sequentially("e")
+    await margin.get_by_role("button", name="保存").click()
+    await expect(margin.locator('[id$="-status"]')).to_contain_text("保存していません。空欄（プランごとの値）、または")
+    assert json.loads(config.resolve_mutable_setting("account_settings")) == {
+        "codex:codex-shared": {"codex_worker_quota_margin_percent": "20"}
+    }
+
+    await field.fill("")
+    await margin.get_by_role("button", name="保存").click()
+    await expect(margin.locator('[id$="-status"]')).to_have_text("保存しました。")
+    await expect(details.locator("summary")).to_contain_text("取り置きの幅 プランごとの値")
+    assert json.loads(config.resolve_mutable_setting("account_settings")) == {
+        "codex:codex-shared": {"codex_worker_quota_margin_percent": ""}
+    }
+    await _shot(page, "usage-codex-reserve-margin-blank")
+
+    claude = page.locator("#usage-content .metric-section").filter(has_text="Claude（browser-test）")
+    claude_margin = (await _open_account_settings(claude)).locator("form").filter(has=page.get_by_label("余裕幅", exact=True))
+    await claude_margin.get_by_label("余裕幅", exact=True).fill("")
+    await claude_margin.get_by_role("button", name="保存").click()
+    await expect(claude_margin.locator('[id$="-status"]')).to_contain_text("保存していません。0以上100未満の数値（%）")
 
 
 @pytest.mark.parametrize("width", [390, 320])

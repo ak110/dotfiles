@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import os
 import pathlib
 from collections.abc import Iterator
 from typing import Any
@@ -100,6 +101,40 @@ def count_stranded_notices(session_id: str, own_root_session_id: str | None, sta
     return count
 
 
+def _has_json_files(directory: pathlib.Path) -> bool:
+    try:
+        with os.scandir(directory) as entries:
+            return any(entry.name.endswith(".json") and entry.is_file() for entry in entries)
+    except OSError:
+        return False
+
+
+def _has_notice_for(root_session_id: str, session_id: str, state_root: pathlib.Path | None) -> bool:
+    directory = shared_layout.notices_directory(root_session_id, state_root)
+    prefix = f"{session_id}."
+    try:
+        with os.scandir(directory) as entries:
+            return any(entry.name.startswith(prefix) and entry.name.endswith(".json") and entry.is_file() for entry in entries)
+    except OSError:
+        return False
+
+
+def stranded_roots_with_pending(exclude: str | None, state_root: pathlib.Path | None = None) -> list[str]:
+    cutoff = status_reader.heartbeat_cutoff()
+    pending: list[str] = []
+    for root_session_id in shared_layout.list_root_session_ids(state_root):
+        if root_session_id == exclude:
+            continue
+        if not (
+            _has_json_files(shared_layout.results_directory(root_session_id, state_root))
+            or _has_json_files(shared_layout.notices_directory(root_session_id, state_root))
+        ):
+            continue
+        if not status_reader.root_has_live_writer(root_session_id, state_root, cutoff=cutoff):
+            pending.append(root_session_id)
+    return pending
+
+
 def _notice_owners(
     session_id: str,
     own_root_session_id: str | None,
@@ -109,6 +144,8 @@ def _notice_owners(
 ) -> Iterator[tuple[str, str | None]]:
     roots = _result_roots(session_id, own_root_session_id, state_root, roots=roots)
     for root_session_id in roots:
+        if not _has_notice_for(root_session_id, session_id, state_root):
+            continue
         owner = status_reader.load_root(root_session_id, state_root, reconcile_registry=False).sessions.get(session_id, {})
         owner_file = owner.get("owner_status_file") if owner.get("host_session_id") == recipient_session_id else None
         yield root_session_id, owner_file

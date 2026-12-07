@@ -360,3 +360,10 @@ def test_machine_limit_caps_model_concurrency() -> None:
     capped = selection_estimate.forecast(_plan(capacity=2), machine_limit=1)
     assert capped.total_seconds == selection_estimate.forecast(_plan(capacity=1)).total_seconds == 24
     assert selection_estimate.forecast(_plan(capacity=2), machine_limit=5).total_seconds == 14
+
+
+def test_wi_set_mismatch_names_wis_missing_from_either_side() -> None:
+    result = selection_estimate.forecast(_plan(), wi_lanes={"wi0": "lane-01", "wi9": "lane-02"})
+
+    mismatch = next(issue for issue in result.issues if "WI集合" in issue)
+    assert "選定に無いWI: wi1" in mismatch and "工程に無いWI: wi9" in mismatch

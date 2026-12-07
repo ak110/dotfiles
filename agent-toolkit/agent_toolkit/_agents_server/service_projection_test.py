@@ -798,3 +798,26 @@ async def test_activation_runs_expiry_sweep_without_removing_hub_status_file(tmp
     assert (tmp_path / "sweeps" / "agents-server-activation").is_file()
     assert not orphan.exists()
     assert status.read_text(encoding="utf-8") == "{}"
+
+
+@pytest.mark.asyncio
+async def test_service_status_writer_coalesces_scheduled_progress_updates(tmp_path: pathlib.Path) -> None:
+    session = state.SessionState("child", str(tmp_path), engine="codex", announced=True, status="running")
+    hub = _Hub(tmp_path)
+    default_writer = service_projection.ServiceStatusWriter(
+        {"child": session},
+        shared_roots.StatusFileIdentity("root", "root.json", None),
+        cast(service_projection.ProjectionHub, hub),
+    )
+    assert default_writer._aggregate_seconds == service_projection.SERVICE_AGGREGATE_SECONDS  # pylint: disable=protected-access
+    assert default_writer._aggregate_seconds >= 3.0  # pylint: disable=protected-access
+
+    writer = _writer(hub, {"child": session}, aggregate_seconds=0.02)
+    await writer.flush_async()
+    assert len(hub.requests) == 1
+    for step in ("step-1", "step-2", "step-3"):
+        session.set_progress(step)
+        writer.schedule_session("child")
+    await asyncio.sleep(0.05)
+    await writer.drain()
+    assert len(hub.requests) == 2

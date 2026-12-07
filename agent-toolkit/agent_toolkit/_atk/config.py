@@ -14,6 +14,7 @@ from agent_toolkit._atk import config_settings as _config_settings
 from agent_toolkit._atk import help_text as _atk_help
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.config_resolution import (
+    codex_reserve_margin,
     connection_order,
     connections_configured,
     current_account,
@@ -69,6 +70,7 @@ __all__ = [
     "_config_env_name",
     "_config_file_path",
     "atomic_write",
+    "codex_reserve_margin",
     "config_environment_variable_names",
     "connection_order",
     "connections_configured",
@@ -792,6 +794,22 @@ def resolve_catalog(
         active_catalog = catalog if catalog is not None else codex_models.list_models()
         return codex_models.resolve_candidates(candidates, active_catalog)
     return candidates
+
+
+def resolve_available_catalog(
+    candidates: list[tuple[str, str, str]],
+) -> tuple[list[tuple[str, str, str]], dict[tuple[str, str, str], str]]:
+    """候補中のCodex系列名を解決し、解決できない候補だけを外して残りと外した理由を返す。  pyfltr: allow-comment"""
+    if not codex_models.needs_catalog(candidates):
+        return candidates, {}
+    catalog: list[dict[str, Any]] = []
+    catalog_error = None
+    try:
+        catalog = codex_models.list_models()
+    except ValueError as error:
+        catalog_error = str(error)
+    resolved, excluded = codex_models.resolve_available(candidates, catalog, catalog_error=catalog_error)
+    return [candidate for _original, candidate in resolved], excluded
 
 
 def resolve_model_candidates(model_type: str, *, catalog: list[dict[str, Any]] | None = None) -> list[tuple[str, str, str]]:

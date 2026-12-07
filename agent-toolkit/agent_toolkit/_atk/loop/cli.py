@@ -1,11 +1,12 @@
 """`atk wi process-loop`のスーパーバイザーの操作。  pyfltr: allow-comment
 
-`run`・`status`・`tell`・`handoff`・`exec`・`judgment`・`periodic-done`・`stop`を扱う。
+`run`・`status`・`snapshot`・`tell`・`handoff`・`exec`・`judgment`・`periodic-done`・`stop`を扱う。
 """
 
 from __future__ import annotations
 
 import argparse
+import datetime
 import json
 import os
 import pathlib
@@ -13,7 +14,7 @@ import subprocess
 import time
 
 from agent_toolkit._atk import outcome
-from agent_toolkit._atk.loop import children, judgment, periodic, runner, service
+from agent_toolkit._atk.loop import children, judgment, periodic, runner, service, snapshot, state_file
 from agent_toolkit._common import delegated_session, display_time
 from agent_toolkit._common.atomic_file import atomic_write
 
@@ -32,40 +33,28 @@ def cmd_run(args: argparse.Namespace) -> int:
     return runner.run(launched_code=args.launched_code)
 
 
-def _state(directory: pathlib.Path) -> dict:
-    try:
-        value = json.loads((directory / "state.json").read_text(encoding="utf-8"))
-    except OSError, ValueError:
-        return {}
-    return value if isinstance(value, dict) else {}
+def _count_text(value: int | None) -> str:
+    return "未確認" if value is None else f"{value}件"
 
 
-def build_status_parser(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument(
-        "--lanes",
-        action="store_true",
-        help="スーパーバイザーの会話IDでatk statusを実行し、所有するレーンの件数と指摘も出す（読み取りだけ）",
+def print_throughput(private_notes: pathlib.Path, now: float) -> None:
+    """process-loop画面と同じ定義の採用件数を書く。
+
+    オーケストレーターと監査役が`exec`なしで読めるようにする。  pyfltr: allow-comment
+    """
+    from agent_toolkit._atk.serve import process_loop_status, wi_operations  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+
+    counts = process_loop_status.throughput(wi_operations.Operations(private_notes), now)
+    short, long = counts["windows"]
+    print(
+        f"採用（マージ用AWIを除く）: 直近3時間 {_count_text(long['adopted_regular'])}、"
+        f"直近30分 {_count_text(short['adopted_regular'])}"
+        f"（マージ用AWIを含めると直近3時間 {_count_text(long['adopted'])}）"
     )
+    print(f"着手できる通常のAWI: {_count_text(counts['ready_regular'])}")
 
 
-def cmd_status(args: argparse.Namespace) -> int:
-    print_status()
-    if not args.lanes:
-        return 0
-    supervisor_id = _state(runner.root()).get("supervisor_id")
-    if not supervisor_id:
-        outcome.report_failure(
-            "スーパーバイザーの会話IDが記録に無く、所有するレーンを読めない",
-            next_action="atk wi process-loop runでスーパーバイザーを起動してから実行し直す",
-        )
-        return 1
-    # 監査役など`exec`を使えない会話も、スーパーバイザーが所有するレーンを読めるようにする。  # pyfltr: allow-comment
-    # `--pull`を付けず状態を変えない。  # pyfltr: allow-comment
-    print(flush=True)
-    return subprocess.run(children.argv(["status"]), env=children.environment(supervisor_id), check=False).returncode
-
-
-def print_status() -> None:
+def print_status(private_notes: pathlib.Path | None = None) -> None:
     directory = runner.root()
     if runner.is_running(directory):
         pid = (runner.read_heartbeat(directory) or {}).get("pid", "不明")
@@ -74,7 +63,7 @@ def print_status() -> None:
         print("スーパーバイザー: 停止（atk wi process-loop runで起動する）")
     if (line := service.status_line()) is not None:
         print(line)
-    state = _state(directory)
+    state = state_file.read(directory) or {}
     if state.get("orchestrator"):
         print(f"オーケストレーター: {state['orchestrator']}（第{state.get('generation', '?')}世代）")
     if isinstance(started := state.get("audit_started_at"), (int, float)):
@@ -85,20 +74,74 @@ def print_status() -> None:
         print(f"スーパーバイザーの会話ID: {state['supervisor_id']}（担当・レーン・WIのリースの所有者）")
     try:
         stopped = json.loads((directory / "stopped.json").read_text(encoding="utf-8"))
-        print(f"止まった理由: {stopped.get('detail')}")
+        if isinstance(resume := stopped.get("resume_at"), (int, float)):
+            resume_text = display_time.format_display_time(resume)
+            print(f"オーケストレーターの起動を休止中: {stopped.get('detail')}（{resume_text}に再び試す）")
+        else:
+            print(f"止まった理由: {stopped.get('detail')}")
     except OSError, ValueError, AttributeError:
         pass
+    if private_notes is not None:
+        print_throughput(private_notes, time.time())
     print(f"記録: {directory}")
 
 
 def build_tell_parser(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("text", metavar="TEXT", help="オーケストレーターへ伝える本文（ユーザーと合意した内容）")
+    parser.add_argument(
+        "text",
+        nargs="?",
+        metavar="TEXT",
+        help="ユーザーの指示の欄。ユーザーの発話の逐語か、ユーザーが合意した提案の文面だけを渡す",
+    )
+    parser.add_argument(
+        "--note",
+        metavar="TEXT",
+        help="送り手の注記（条文の引用・記録の所在などの事実）。ユーザーの指示として扱われず、1回だけ届く",
+    )
+    parser.add_argument(
+        "--said-at",
+        metavar="TIME",
+        help="ユーザーの発話か合意の時刻（ISO 8601。例: 2026-12-07T11:19。時差の無い値は手元の時刻）",
+    )
+    parser.add_argument("--keep", action="store_true", help="解除まで続けて守る指示にする。交代の後の全ての後任へ渡る")
+    target = parser.add_mutually_exclusive_group()
+    target.add_argument("--release", metavar="ID", help="送った伝言をIDで取り消す（TEXTは渡さない）")
+    target.add_argument("--replace", metavar="ID", help="送った伝言をIDで指し、TEXTの新しい伝言で置き換える")
+
+
+def _sent_messages(directory: pathlib.Path) -> tuple[set[str], set[str]]:
+    """受け付けた伝言のIDと、取り消し・置き換えの対象になったID。  pyfltr: allow-comment"""
+    messages: set[str] = set()
+    withdrawn: set[str] = set()
+    inbox = directory / "inbox"
+    for path in [*inbox.glob("*.json"), *(inbox / "sent").glob("*.json")]:
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+        except OSError, ValueError:
+            continue
+        if not isinstance(raw, dict):
+            continue
+        if "text" in raw:
+            messages.add(f"msg-{path.stem}")
+        for key in ("release", "replaces"):
+            if isinstance(raw.get(key), str):
+                withdrawn.add(raw[key])
+    kept = (state_file.read(directory) or {}).get("kept")
+    if isinstance(kept, list):
+        messages.update(str(row.get("id")) for row in kept if isinstance(row, dict))
+    return messages, withdrawn
+
+
+def _said_at(value: str) -> float:
+    stamp = datetime.datetime.fromisoformat(value)
+    return (stamp if stamp.tzinfo is not None else stamp.astimezone()).timestamp()
 
 
 def cmd_tell(args: argparse.Namespace) -> int:
-    """ユーザーと合意した内容をスーパーバイザーの受付箱へ置く。  pyfltr: allow-comment
+    """ユーザーと合意した内容をスーパーバイザーの受付箱へ置き、伝言のIDを示す。  pyfltr: allow-comment
 
     スーパーバイザーはオーケストレーターのturnの区切りで次の伝言に含めて送る。
+    取り消しと置き換えも受付箱を通し、スーパーバイザーが未配達なら取り下げ、配達済みなら定型の知らせを送る。
     """
     if delegated_session.is_delegated(os.environ):
         outcome.report_failure(
@@ -106,20 +149,54 @@ def cmd_tell(args: argparse.Namespace) -> int:
             next_action="ユーザーに/interveneの会話から伝えてもらう",
         )
         return USAGE_ERROR
-    text = args.text.strip()
-    if not text:
-        outcome.report_failure("伝える本文が空", next_action="ユーザーと合意した内容を本文に渡す")
-        return USAGE_ERROR
     directory = runner.root()
-    target = directory / "inbox" / f"{time.time_ns()}-{os.getpid()}.json"
-    target.parent.mkdir(parents=True, exist_ok=True)
-    atomic_write(target, json.dumps({"at": time.time(), "text": text}, ensure_ascii=False))
-    if runner.is_running(directory):
-        outcome.report_success(
-            f"オーケストレーターへ伝える内容を受け付けた。オーケストレーターのturnの区切りで届く（{target}）"
-        )
+    record: dict[str, object] = {"at": time.time()}
+    text = (args.text or "").strip()
+    target = args.release or args.replace
+    if args.release is not None:
+        if text or args.note or args.said_at or args.keep:
+            outcome.report_failure("取り消しには本文や他の指定を渡さない", next_action="--release <ID>だけを渡す")
+            return USAGE_ERROR
+        record["release"] = target
     else:
-        outcome.report_success(f"スーパーバイザーが止まっているので、次のatk wi process-loop runの後に届く（{target}）")
+        if not text:
+            outcome.report_failure("伝える本文が空", next_action="ユーザーと合意した内容を本文に渡す")
+            return USAGE_ERROR
+        record["text"] = text
+        if args.note and args.note.strip():
+            record["note"] = args.note.strip()
+        if args.said_at:
+            try:
+                record["said_at"] = _said_at(args.said_at)
+            except ValueError:
+                outcome.report_failure(
+                    f"時刻を読めない: {args.said_at}", next_action="--said-atにISO 8601の時刻（例: 2026-12-07T11:19）を渡す"
+                )
+                return USAGE_ERROR
+        if args.keep:
+            record["keep"] = True
+        if target is not None:
+            record["replaces"] = target
+    if target is not None:
+        messages, withdrawn = _sent_messages(directory)
+        if target not in messages or target in withdrawn:
+            reason = "取り消し済みの" if target in withdrawn else "存在しない"
+            outcome.report_failure(
+                f"伝言{target}は{reason}IDのため、何も変えなかった",
+                next_action="tellが示したIDと、契約の「有効なユーザーの指示」の節のIDを確かめる",
+            )
+            return USAGE_ERROR
+    stem = f"{time.time_ns()}-{os.getpid()}"
+    path = directory / "inbox" / f"{stem}.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    atomic_write(path, json.dumps(record, ensure_ascii=False))
+    accepted = f"伝言{target}の取り消しを受け付けた" if args.release else f"伝言msg-{stem}を受け付けた"
+    if runner.is_running(directory):
+        outcome.report_success(f"{accepted}。オーケストレーターのturnの区切りで届く（{path}）")
+    else:
+        outcome.report_success(
+            f"{accepted}。スーパーバイザーが止まっているので、次のatk wi process-loop runの後に届く（{path}）"
+        )
     return 0
 
 
@@ -140,9 +217,8 @@ def cmd_handoff(args: argparse.Namespace) -> int:
     引き継ぎをスーパーバイザーの記録へ写し、オーケストレーターのturnの終了でスーパーバイザーが後任を起動する。
     """
     directory = runner.root()
-    current = _state(directory).get("orchestrator")
-    session = _own_session()
-    if not current or session != current:
+    current = _own_session()
+    if state_file.current(directory, current) is None:
         outcome.report_failure(
             "交代を求められるのは今のオーケストレーターの会話だけ",
             next_action="オーケストレーターの会話から実行する。今のオーケストレーターはatk wi process-loop statusで確かめる",
@@ -176,10 +252,8 @@ def cmd_exec(args: argparse.Namespace) -> int:
 
     担当・レーン・WIのリースの所有を交代で失わないため。
     """
-    directory = runner.root()
-    state = _state(directory)
-    current = state.get("orchestrator")
-    if not current or _own_session() != current:
+    state = state_file.current(runner.root(), _own_session())
+    if state is None:
         outcome.report_failure(
             "スーパーバイザーの会話IDで実行できるのは今のオーケストレーターの会話だけ",
             next_action="オーケストレーターの会話から実行する。今のオーケストレーターはatk wi process-loop statusで確かめる",
@@ -235,5 +309,18 @@ def cmd_periodic_done(args: argparse.Namespace) -> int:
     スーパーバイザーはこの時刻から次の期日を数える。
     """
     periodic.record(runner.root(), _own_session(), list(args.jobs))
-    outcome.report_success(f"定期の仕事の実施を記録した（{'・'.join(args.jobs)}）。次の期日は今から30分後")
+    outcome.report_success(
+        f"定期の仕事の実施を記録した（{'・'.join(args.jobs)}）。次の期日は今から{periodic.interval_text(list(args.jobs))}"
+    )
+    return 0
+
+
+def build_snapshot_parser(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--json", action="store_true", help="機械可読なJSONで出力する")
+
+
+def cmd_snapshot(args: argparse.Namespace) -> int:
+    """process-loopの処理量・滞留・レーン・負荷のスナップショットを出力する。  pyfltr: allow-comment"""
+    data = snapshot.collect()
+    print(snapshot.dumps_json(data) if args.json else snapshot.format_text(data))
     return 0

@@ -3,12 +3,15 @@ import typing
 
 from agent_toolkit._atk import lane_records as _lane_records
 from agent_toolkit._atk.managed_temp import paths as temp_paths
-from agent_toolkit._git import command as git_command
 from agent_toolkit._git import worktrees as git_worktrees
 lazy from agent_toolkit._atk.managed_temp import trial_registry
 
 
 def prove(record: dict[str, typing.Any], repo: pathlib.Path) -> dict[str, str]:
+    """レーンbranchの成果が統合先から辿れることを確かめる。
+
+    最終化で記録した先端、祖先、内容の完全一致のどれかで認める。  pyfltr: allow-comment
+    """
     if _lane_records.common(repo) != record["common_dir"]:
         raise ValueError("repoのGit共通ディレクトリが所有記録と異なる")
     branch = f"refs/heads/{record['branch']}"
@@ -17,28 +20,15 @@ def prove(record: dict[str, typing.Any], repo: pathlib.Path) -> dict[str, str]:
         raise ValueError("統合先branchは回収しない")
     head = _lane_records.git(repo, "rev-parse", "--verify", branch)
     base_head = _lane_records.git(repo, "rev-parse", "--verify", base)
-    if head == record.get("initial_head"):
-        raise ValueError("開始HEADから進んでいないため、選定未完了の作業先を回収しない")
-    _lane_records.git(repo, "merge-base", "--is-ancestor", record["initial_head"], head)
     integration = record.get("integration")
-    if isinstance(integration, dict) and integration.get("phase") != "finalized":
-        raise ValueError("統合の最終化が未完了のため回収しない")
+    if isinstance(integration, dict) and integration.get("phase") == "finalized" and integration.get("new_head") == head:
+        return {"head": head, "base_head": base_head, "basis": "finalized"}
     return prove_heads(repo, head, base_head)
 
 
 def prove_heads(repo: pathlib.Path, head: str, base_head: str) -> dict[str, str]:
-    reached = git_command.run(
-        ["merge-base", "--is-ancestor", head, base_head],
-        repo,
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=_lane_records.TIMEOUT,
-    )
-    if reached.returncode == 0:
+    if _lane_records.is_ancestor(repo, head, base_head):
         return {"head": head, "base_head": base_head, "basis": "ancestor"}
-    if reached.returncode != 1:
-        raise ValueError(f"git merge-baseが終了{reached.returncode}: {reached.stderr.strip()}")
 
     lane_tree = _lane_records.git(repo, "rev-parse", f"{head}^{{tree}}")
     base_tree = _lane_records.git(repo, "rev-parse", f"{base_head}^{{tree}}")

@@ -33,6 +33,10 @@ class ActionableRuntimeError(ActionableError, RuntimeError):
     pass
 
 
+class CandidatesQuotaExhausted(ActionableRuntimeError):
+    """全ての起動候補が利用枠（利用上限、取り置き、週次枠の保護）で外れ、`start`が起動できなかった。  pyfltr: allow-comment"""
+
+
 class LaunchInputError(ActionableError):
     pass
 

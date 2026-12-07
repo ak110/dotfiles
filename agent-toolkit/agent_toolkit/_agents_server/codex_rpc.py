@@ -329,7 +329,10 @@ class JsonRpcProcess:
                     exc,
                     diagnostic,
                 )
-                raise AppServerError(f"failed to write to Codex App Server: {exc}; diagnostic={diagnostic}") from exc
+                exit_diagnostic = await self._exit_diagnostic()
+                raise AppServerError(
+                    f"failed to write to Codex App Server: {exc}; {exit_diagnostic}; diagnostic={diagnostic}"
+                ) from exc
 
     @property
     def closed(self) -> bool:
@@ -439,6 +442,10 @@ class JsonRpcProcess:
             _LOG.debug("Codex App Server stderrの読取を終了しました: %s", exc)
 
     async def _stdout_closed_error(self) -> AppServerError:
+        return AppServerError(f"Codex App Server stdout closed: {await self._exit_diagnostic()}")
+
+    async def _exit_diagnostic(self) -> str:
+        """子の終了と標準エラーを上限まで待ち、起動コマンド・終了コード・標準エラーの診断を返す。  pyfltr: allow-comment"""
         assert self.process is not None
         with contextlib.suppress(asyncio.TimeoutError):
             await asyncio.wait_for(
@@ -454,11 +461,11 @@ class JsonRpcProcess:
                 )
 
         command = " ".join(APP_SERVER_COMMAND)
-        message = f"Codex App Server stdout closed: command={command}; returncode={self.process.returncode}"
+        message = f"command={command}; returncode={self.process.returncode}"
         stderr = self._stderr.excerpt().text.strip()
         if stderr:
             message = f"{message}; stderr={stderr}"
-        return AppServerError(message)
+        return message
 
     async def close(self) -> list[str]:
         """自身が起動した子プロセスと、その子孫プロセスを終了し、関連taskを回収する。

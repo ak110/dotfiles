@@ -7,6 +7,9 @@ from typing import Any
 
 from agent_toolkit._common import usage_forecast, usage_observation, usage_settings
 
+# 週次枠の保護で止めた時の除外理由の書き出し。使用量の記録が利用枠による除外を見分けるのに使う。 pyfltr: allow-comment
+REASON_PREFIX = "Claude週次枠の保護により新規Claudeサブスク委譲を抑制した"
+
 STALE_SECONDS = 300.0
 type Reading = tuple[dict[str, Any] | None, usage_forecast.Forecast]
 

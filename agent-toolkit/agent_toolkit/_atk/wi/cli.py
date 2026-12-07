@@ -284,6 +284,11 @@ def validate_args(args: argparse.Namespace) -> None:
         _validate_uwi_add_args(args)
 
 
+def _process_loop_status(home: pathlib.Path) -> int:
+    _loop_cli.print_status(_private_notes.default_private_notes(home))
+    return 0
+
+
 def dispatch(
     args: argparse.Namespace,
     *,
@@ -295,7 +300,8 @@ def dispatch(
         # これらの操作はprivate-notesを必要としないため、環境の用意より前で処理する。
         process_loop_dispatch = {
             "run": lambda: _loop_cli.cmd_run(args),
-            "status": lambda: _loop_cli.cmd_status(args),
+            "status": lambda: _process_loop_status(home),
+            "snapshot": lambda: _loop_cli.cmd_snapshot(args),
             "tell": lambda: _loop_cli.cmd_tell(args),
             "judgment": lambda: _loop_cli.cmd_judgment(args),
             "periodic-done": lambda: _loop_cli.cmd_periodic_done(args),

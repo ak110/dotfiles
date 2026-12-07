@@ -38,6 +38,8 @@ CI失敗のAWIは原因に合う担当（CI修正）へ、取り込んだIssue�
 指摘`lane_underfilled`か`lane_capacity_idle`が出ていれば、待っている関連するWIを既存レーンへ合流させるか、まとめたレーンを起動するかを決める。
 件数の基本と合流の条件は`agent-toolkit:process-wi/SKILL.md`「レーン分けと配分」に従う。
 
+続けて`atk wi process-loop status`の件数と、`atk status`の「見込み超過」「未確認」の全件（レーンと止まっている工程）を読み、`agent-toolkit:process-loop/SKILL.md`「処理量の目標と未達時の処置」に従う。
+
 着手する候補が無かった時に限り、CIと同じ対象のうちGitHubのリポジトリで`agent-toolkit:process-wi/SKILL.md`「オーケストレーターの手順」を行う。
 
 ## 公開待ちと放置されたレーン（`publication`）

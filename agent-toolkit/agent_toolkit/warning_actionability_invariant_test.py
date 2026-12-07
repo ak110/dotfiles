@@ -48,42 +48,53 @@ def _strings(node: ast.AST, constants: dict[str, ast.AST], seen: frozenset[str] 
     return "".join(_strings(child, constants, seen) for child in ast.iter_child_nodes(node))
 
 
-def _definitions(tree: ast.AST) -> dict[str, ast.AST]:
-    return {
-        target.id: node.value
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Assign)
-        for target in node.targets
-        if isinstance(target, ast.Name)
-    }
+class _ModuleScan:
+    __slots__ = ("definitions", "imports", "from_imports", "calls")
+
+    def __init__(self, tree: ast.AST) -> None:
+        self.definitions: dict[str, ast.AST] = {}
+        self.imports: list[ast.Import] = []
+        self.from_imports: list[ast.ImportFrom] = []
+        self.calls: list[ast.Call] = []
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Assign):
+                for target in node.targets:
+                    if isinstance(target, ast.Name):
+                        self.definitions[target.id] = node.value
+            elif isinstance(node, ast.ImportFrom):
+                self.from_imports.append(node)
+            elif isinstance(node, ast.Import):
+                self.imports.append(node)
+            elif isinstance(node, ast.Call):
+                self.calls.append(node)
 
 
-def _violations(source: str, modules: dict[str, dict[str, str]] | None = None) -> list[int]:
-    tree = ast.parse(source)
+def _violations_from_scan(scan: _ModuleScan, modules: dict[str, dict[str, str]] | None = None) -> list[int]:
     constants: dict[str, ast.AST] = {}
     if modules is not None:
-        for node in ast.walk(tree):
-            if isinstance(node, ast.ImportFrom) and node.module is not None:
-                for alias in node.names:
-                    local = alias.asname or alias.name
-                    value = modules.get(node.module, {}).get(alias.name)
-                    if value is not None:
-                        constants[local] = ast.Constant(value=value)
-                    for key, text in modules.get(f"{node.module}.{alias.name}", {}).items():
-                        constants[f"{local}.{key}"] = ast.Constant(value=text)
-            elif isinstance(node, ast.Import):
-                for alias in node.names:
-                    for key, text in modules.get(alias.name, {}).items():
-                        constants[f"{alias.asname or alias.name}.{key}"] = ast.Constant(value=text)
-    constants.update(_definitions(tree))
+        for node in scan.from_imports:
+            if node.module is None:
+                continue
+            for alias in node.names:
+                local = alias.asname or alias.name
+                value = modules.get(node.module, {}).get(alias.name)
+                if value is not None:
+                    constants[local] = ast.Constant(value=value)
+                for key, text in modules.get(f"{node.module}.{alias.name}", {}).items():
+                    constants[f"{local}.{key}"] = ast.Constant(value=text)
+        for node in scan.imports:
+            for alias in node.names:
+                for key, text in modules.get(alias.name, {}).items():
+                    constants[f"{alias.asname or alias.name}.{key}"] = ast.Constant(value=text)
+    constants.update(scan.definitions)
     factories = {
         alias.asname or alias.name: alias.name
-        for node in ast.walk(tree)
-        if isinstance(node, ast.ImportFrom) and node.module == "agent_toolkit._hooks.notice"
+        for node in scan.from_imports
+        if node.module == "agent_toolkit._hooks.notice"
         for alias in node.names
     }
     warning_names = {"report_warning", "report_persistent_warning", "report", "warning"}
-    for name, value in _definitions(tree).items():
+    for name, value in scan.definitions.items():
         if not isinstance(value, ast.Call):
             continue
         factory = factories.get(_reference(value.func), _reference(value.func))
@@ -93,9 +104,7 @@ def _violations(source: str, modules: dict[str, dict[str, str]] | None = None) -
         if factory == "warning_formatter" or factory == "formatter" and default_warn:
             warning_names.add(name)
     violations: list[int] = []
-    for call in ast.walk(tree):
-        if not isinstance(call, ast.Call):
-            continue
+    for call in scan.calls:
         name = (
             call.func.attr if isinstance(call.func, ast.Attribute) else call.func.id if isinstance(call.func, ast.Name) else ""
         )
@@ -126,32 +135,35 @@ def _violations(source: str, modules: dict[str, dict[str, str]] | None = None) -
     return violations
 
 
+def _violations(source: str, modules: dict[str, dict[str, str]] | None = None) -> list[int]:
+    return _violations_from_scan(_ModuleScan(ast.parse(source)), modules)
+
+
 @pytest.mark.cpu_limit(
-    13.75,
+    8.0,
     reason=(
-        "本体とpytools全量を2回のAST解析で照合し、任意ファイルの警告から具体次操作への接続を検証する（Linux CI CPU合"
-        "計最大6.737秒）。"
+        "本体とpytools全量を1回のAST解析と単回走査で照合し、任意ファイルの警告から具体次操作への接続を検証する"
+        "（単回解析化後、circe実測call 3.27秒）。"
     ),
 )
-@pytest.mark.timeout(30)
 def test_warning_actionability_invariant() -> None:
     """本体とpytoolsの警告を、参照先定数の本文も含めて走査する。"""
     repository = pathlib.Path(__file__).resolve().parents[2]
     violations: list[str] = []
-    sources = {}
-    modules = {}
+    scans: dict[pathlib.Path, _ModuleScan] = {}
+    modules: dict[str, dict[str, str]] = {}
     for path in scan_files(__file__):
         source = path.read_text(encoding="utf-8-sig")
-        sources[path] = source
+        scan = _ModuleScan(ast.parse(source))
+        scans[path] = scan
         relative = path.relative_to(repository).with_suffix("").parts
         if relative[0] == "agent-toolkit":
             relative = relative[1:]
         if relative[-1] == "__init__":
             relative = relative[:-1]
-        definitions = _definitions(ast.parse(source))
-        modules[".".join(relative)] = {key: _strings(value, definitions) for key, value in definitions.items()}
-    for path, source in sources.items():
-        violations.extend(f"{path}:{line}" for line in _violations(source, modules))
+        modules[".".join(relative)] = {key: _strings(value, scan.definitions) for key, value in scan.definitions.items()}
+    for path, scan in scans.items():
+        violations.extend(f"{path}:{line}" for line in _violations_from_scan(scan, modules))
     assert not violations, "\n".join(violations)
 
 

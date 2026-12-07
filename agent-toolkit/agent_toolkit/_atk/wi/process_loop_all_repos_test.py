@@ -141,3 +141,18 @@ def test_processing_candidates_and_lane_limit(tmp_path: pathlib.Path, monkeypatc
         for record in records
     )
     assert snapshot.readiness.internal_dependency_waits == ("internal-descendant.md", "internal-processing.md")
+
+
+def test_lane_limit_caps_by_host_cpu_count(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    repositories = _repositories(tmp_path, monkeypatch)
+    notes = tmp_path / "notes"
+    one = repositories[0]
+    for number in range(100):
+        _write(notes, f"ready-{number:03}.md", one.repo_id)
+    monkeypatch.setattr("os.cpu_count", lambda: 6)
+    snapshot = listing.configured_repo_snapshot(notes, repositories)[0]
+    assert len(snapshot.candidates) == 100
+    assert snapshot.lane_limit == 4
+
+    monkeypatch.setattr("os.cpu_count", lambda: 12)
+    assert snapshot.lane_limit == 6

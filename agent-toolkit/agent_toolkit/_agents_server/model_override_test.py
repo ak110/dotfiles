@@ -55,6 +55,23 @@ async def test_configured_review_candidate_can_be_selected_without_override(monk
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(("mode", "listed"), [("delegate", True), ("explore", False)])
+async def test_rejection_lists_the_configured_candidates_that_can_be_passed(monkeypatch, tmp_path, mode, listed):
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REVIEW_MODEL", "codex:sol/medium,claude:opus[1m]/medium")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL", "claude:opus/high,codex:sol/high")
+    async with _manager_with_fake("claude") as (manager, backend):
+        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        with pytest.raises(ToolError) as raised:
+            await mcp_tools.mcp.call_tool(
+                "start", {"cwd": str(tmp_path), "mode": mode, "prompt": "レビューする", "model_type": "claude:unknown/high"}
+            )
+        assert not backend.start_calls
+    text = str(raised.value)
+    assert "review=codex:sol/medium,claude:opus[1m]/medium" in text
+    assert ("execute=claude:opus/high,codex:sol/high" in text) is listed
+
+
+@pytest.mark.asyncio
 async def test_reader_fit_review_accepts_review_candidate_without_override(monkeypatch, tmp_path):
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REVIEW_MODEL", "claude:opus/high,claude:sonnet[1m]/medium")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REVIEW_FAST_MODEL", "claude:haiku/medium")

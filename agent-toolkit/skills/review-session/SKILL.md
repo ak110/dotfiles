@@ -581,7 +581,7 @@ manifest、着眼点、実行識別子はSessionStartの起動入力から取る
    - MCPは `atk run-script cost-metrics -- --since <下限> --until <上限> --only mcp` を使い、公開CIの取得とは分ける。
      両期間とも下限を含み、上限は含まない。
      前期間の上限は開始日時、当期間の上限は終了日時とし、上限から1マイクロ秒を引かない。
-     `cost-metrics-mcp-tool-call` のMCPサーバーのバージョン別の件数と所要を比べ、入力不正（種類別）・予期しない失敗・所要が増えたツールを調べる。
+     `cost-metrics-mcp-tool-call` のMCPサーバーのバージョン別の件数と所要を比べ、入力不正（種類別）・予期しない失敗（`quota_exhausted`は別の区分）・所要が増えたツールを調べる。
    - レーンを独立の対象として準備した場合、起動元の会話の確認には `session-review-evidence --claude-session-id <起動元ID>` を使う（Codexは `--codex-thread-id`）。
      起動元からレーンの記録を取得するには `session-review-prepare --agents-session-id <レーンID>` を使う。
      オーケストレーターが検収後に `stop` していないレーンは従来どおりオーケストレーターの素材に含める。

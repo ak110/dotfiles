@@ -22,21 +22,33 @@ lazy from agent_toolkit._common.windows_elevation import current_process_elevate
 SCOPE_ENV = "AGENT_TOOLKIT_AGENTS_SERVICE_SCOPE"
 UPDATE_ENV = "AGENT_TOOLKIT_AGENTS_SERVICE_UPDATE"
 DISTRIBUTION_SCOPE_PREFIX = "distribution:"
+# pyfltr: allow-comment 管理サービスが委譲先のために作る配布物の写しは、hookとMCPの設定を写しの場所へ書き換えるため
+# pyfltr: allow-comment 公開済みの内容と一致しない。写しのMCPは作成元の実行基盤に固定されるので、写しから呼んだ`atk agents`も
+# pyfltr: allow-comment 同じ実行基盤で管理領域を決めるよう、写しの直下に実行基盤の場所を残す。
+SERVICE_ROOT_MARKER = ".agents-server-root.json"
+NORMAL_SCOPE = "normal"
+"""`SCOPE_ENV`で通常の管理領域を明示する値。呼出元のコードが公開前の配布物でも隔離領域へ移らない。  pyfltr: allow-comment
+
+process-loopのスーパーバイザーが、会話の状態を持つ通常領域を起動し直しの後も使い続けるために渡す。
+"""
 _MARKER = ".agent-toolkit-plugin-root.json"
 # pyfltr: allow-comment `.orphaned_at`（Claude Code）と`.dotfiles-retired-holders.json`（dotfilesのcache回収）は
 # pyfltr: allow-comment 保持済みの配布物へ後から置く標識。コード世代の指紋へ含めると既存会話が隔離される。
 # pyfltr: allow-comment post_apply_cache.pyの`_IGNORED`はpytools側で、agent_toolkitを読み込まず対象も違うため共有しない。
-_EXCLUDED = {
-    ".orphaned_at",
-    ".dotfiles-retired-holders.json",
-    ".venv",
-    "__pycache__",
-    ".git",
-    ".pytest_cache",
-    ".ruff_cache",
-    "node_modules",
-    plugin_environment.LAUNCH_UV_CACHE,
-}
+CONTENT_EXCLUDED = frozenset(
+    {
+        ".orphaned_at",
+        ".dotfiles-retired-holders.json",
+        ".venv",
+        "__pycache__",
+        ".git",
+        ".pytest_cache",
+        ".ruff_cache",
+        "node_modules",
+        plugin_environment.LAUNCH_UV_CACHE,
+    }
+)
+"""内容の指紋に数えない名前。保持配布物の複製も同じ名前を写さず、複製の内容を指紋と一致させる。  pyfltr: allow-comment"""
 
 
 def normal_namespace(caller: runtime_environment.CallerContext) -> pathlib.Path:
@@ -49,7 +61,7 @@ def normal_namespace(caller: runtime_environment.CallerContext) -> pathlib.Path:
 
 
 def scoped_namespace(base: pathlib.Path, scope: str | None) -> pathlib.Path:
-    if not scope:
+    if not scope or scope == NORMAL_SCOPE:
         return base
     digest = hashlib.sha256(scope.encode()).hexdigest()
     return base.with_name(f"{base.name}-isolated-{digest}")
@@ -69,6 +81,16 @@ def source_root(root: pathlib.Path) -> pathlib.Path:
             raise ValueError("保持配布物の複製元が不正")
         root = source.resolve()
     raise ValueError("保持配布物の複製元が循環")
+
+
+def service_root(root: pathlib.Path) -> pathlib.Path:
+    """配布物の写しが記録した実行基盤の場所を返す。記録が無いか不正なら`root`をそのまま返す。  pyfltr: allow-comment"""
+    try:
+        record = json.loads((root / SERVICE_ROOT_MARKER).read_bytes())
+    except OSError, ValueError:
+        return root
+    value = record.get("root") if isinstance(record, dict) else None
+    return pathlib.Path(value) if isinstance(value, str) and pathlib.Path(value).is_absolute() else root
 
 
 def identity(root: pathlib.Path) -> tuple[str, str]:
@@ -126,7 +148,7 @@ class _Distribution:
 def _entries(folder: pathlib.Path) -> tuple[str, ...]:
     with os.scandir(folder) as entries:
         return tuple(
-            sorted(f"{'d' if entry.is_dir() else 'f'}:{entry.name}" for entry in entries if entry.name not in _EXCLUDED)
+            sorted(f"{'d' if entry.is_dir() else 'f'}:{entry.name}" for entry in entries if entry.name not in CONTENT_EXCLUDED)
         )
 
 
@@ -228,10 +250,10 @@ def _read_distribution(root: pathlib.Path) -> _Distribution:
             for entry in entries:
                 path = folder / entry.name
                 if entry.is_dir():
-                    if entry.name not in _EXCLUDED:
+                    if entry.name not in CONTENT_EXCLUDED:
                         folders.append(path)
                         names.append(f"d:{entry.name}")
-                elif entry.name not in _EXCLUDED:
+                elif entry.name not in CONTENT_EXCLUDED:
                     files.append(path)
                     names.append(f"f:{entry.name}")
         directories[folder] = _Directory(_stamp(info), tuple(sorted(names)))

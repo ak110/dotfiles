@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import datetime
 import json
 import pathlib
 from typing import Any
@@ -8,7 +9,8 @@ import pytest
 import yaml
 
 from agent_toolkit import atk
-from agent_toolkit._atk import lane
+from agent_toolkit._atk import lane, lane_records
+from agent_toolkit._atk.wi import lease
 from agent_toolkit._testing import git_repository
 
 
@@ -75,3 +77,46 @@ def _create(
     assert record["ready"]
     assert pathlib.Path(record["record_path"]).is_file()
     return repo, selected, record
+
+
+def hold_leases(monkeypatch: pytest.MonkeyPatch, held: dict[str, str | None]) -> dict[str, str | None]:
+    """割当のWIのリース（processing）を差し替える。
+
+    `held`はWI名からリースを持つ会話IDへの対応で、返した辞書を書き換えると取得・解放を表せる。  pyfltr: allow-comment
+    """
+    now = datetime.datetime.now(datetime.UTC)
+
+    def current_leases(_private_notes: pathlib.Path, names: Any) -> dict[str, lease.Lease]:
+        return {
+            name: lease.Lease(
+                f"lease-{name}", lease.host_name(), held[name], False, False, now, now + datetime.timedelta(hours=1)
+            )
+            for name in set(names)
+            if name in held
+        }
+
+    monkeypatch.setattr(lease, "current_leases", current_leases)
+    return held
+
+
+def allow_lanes(monkeypatch: pytest.MonkeyPatch, limit: int) -> None:
+    """レーン数の上限を与える。試験環境のprivate-notesは空で、算出値は1になる。  pyfltr: allow-comment"""
+    monkeypatch.setattr(lane_records, "lane_limit", lambda *_args, **_kwargs: limit)
+
+
+def partially_integrated(
+    record: dict[str, Any],
+    wis: tuple[str, str] = ("20260101-000000-001.md", "20260101-000000-002.md"),
+    **integration: str,
+) -> pathlib.Path:
+    """登録を、先頭のWIだけ統合して最終化した割当（中断できる状態）にする。選定原本は失効させる。  pyfltr: allow-comment"""
+    path = pathlib.Path(record["record_path"])
+    stored = json.loads(path.read_text(encoding="utf-8"))
+    stored.update(
+        selection_file=None,
+        wis=list(wis),
+        processed_wis=[wis[0]],
+        integration={"phase": "finalized", **integration},
+    )
+    path.write_text(json.dumps(stored, ensure_ascii=False), encoding="utf-8")
+    return path
