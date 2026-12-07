@@ -43,7 +43,14 @@
 `notices`および`hosts`配下の共有ファイルは、保持期限が経過した後に各書き込み主体が削除できる。
 
 MCP起動時とSessionEndの掃引は、最終更新から7日を超える通常のルート、登録簿、計測記録を対象にする。
+MCP起動時の掃引は状態ファイルの書き手の有効化で行い、共有サービスの書き手（`ServiceStatusWriter`）も有効化で同じ掃引だけを行う（状態ファイルはハブの書き手が書くため、有効化で消さない）。
 どちらの掃引もホストで1日1回に限り、`_common/interval_gate.py`が`sweeps/agents-server-activation`（MCP起動時）と`sweeps/session-end`（SessionEnd）へ記録した前回から1日が過ぎていない起動・終了では掃引を省く。
+使い終えたロックも同じ掃引で消す。
+登録簿の無い7日超の`sessions/.locks/<session_id>.lock`と、同じIDの結果と登録簿の無い7日超の`results/.<id>.claim.lock`・`results/<id>.publish.lock`が対象で、待たずに取得できた時だけ消す。
+結果のロックは、会話のディレクトリが動いていて丸ごと消えない時もファイルごとに消す。
+回収を終えたレーンの記録`<状態ディレクトリ>/lanes/<session_id>/`も同じ掃引で消す（`_atk/lane_records_expiry.py`）。
+レーンの登録（`cleanup-result.json`以外のJSON）を持たず、中の全ファイルが7日を超え、`operation.lock`を待たずに取得できたものを丸ごと消す。
+登録簿の有無で書き手の生存を判定できないため、`wait-locks/`と`hosts/`の記録はこの掃引の対象にしない。
 `registry_index.pending_session_ids`が解決する未完了・所有者停止による中断・再開予約と、未回収結果は保持する。
 これらの会話と親の登録簿・会話別managed-tempも保護し、依頼と復旧記録を期限だけで失わせない。
 終了・回収後は通常の掃引へ戻す。

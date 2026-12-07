@@ -256,7 +256,7 @@ def delegation_children(*, state_root: pathlib.Path) -> dict[str, list[str]]:
 
 @contextlib.contextmanager
 def registry_lock(session_id: str, *, state_root: pathlib.Path | None = None) -> Generator[None]:
-    """公開・比較更新・掃引をsession単位で直列化する。ロック実体は削除せず同じinodeを共有する。"""
+    """公開・比較更新・掃引をsession単位で直列化する。登録簿の無い7日超の実体だけ掃引が消す。  pyfltr: allow-comment"""
     _validate_session_id(session_id)
     directory = registry_directory(state_root) / ".locks"
     directory.mkdir(mode=private_directory.MODE, parents=True, exist_ok=True)
