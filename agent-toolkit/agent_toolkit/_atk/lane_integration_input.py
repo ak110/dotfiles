@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import datetime
 import hashlib
 import json
@@ -14,7 +15,10 @@ import typing
 
 from agent_toolkit._atk import lane_plan_save, outcome, run_command
 from agent_toolkit._atk import lane_records as _lane_records
+from agent_toolkit._atk.wi import layout as _wi_entry_layout
+from agent_toolkit._atk.wi.constants import WI_STATE_HOLD, WI_STATE_INBOX, WI_STATES
 from agent_toolkit._common import atomic_file, wi_layout
+from agent_toolkit._common import private_notes as _private_notes
 from agent_toolkit._plan import structure as _plan_structure
 
 RESUME_WITHOUT_RESTART_REVIEW = (
@@ -198,6 +202,8 @@ def integration_input(
             resuming = (record.get("integration") or {}).get("phase") in _SAVED_INPUT_PHASES
             if not resuming or (not issues and not _continues_frozen_wis(args, record, manifest, names, expected)):
                 issues.append(_wi_set_mismatch(record, names, expected))
+        if not issues and (record.get("integration") or {}).get("phase") != "git-integrated":
+            _check_unprocessed_wis(manifest, issues)
     if issues:
         raise ValueError("manifestの入力が不正:\n- " + "\n- ".join(issues) + "\n全て直して同じatk lane integrateを再実行する")
     return manifest
@@ -217,6 +223,47 @@ def _wi_set_mismatch(record: dict[str, typing.Any], names: set[str], expected: s
     if extra := sorted(names - expected):
         parts.append(f"余分なWI: {', '.join(extra)}。選定のレーンに無いWIはwisから外す")
     return "。".join(parts)
+
+
+def _check_unprocessed_wis(manifest: dict[str, typing.Any], issues: list[str]) -> None:
+    # 処理中のWIは採否の延期と処理の継続を区別できないため、保留・未着手だけを未処置と判定する。  pyfltr: allow-comment
+    idle = {row["name"] for row in manifest["wis"] if not row["commands"]}
+    found = [
+        f"{name}（{state}）"
+        for name in processed_wis(manifest)
+        if name in idle and (state := local_wi_state(name)) in {WI_STATE_HOLD, WI_STATE_INBOX}
+    ]
+    if not found:
+        return
+    if "processed_wis" in manifest:
+        issues.append(
+            f"processed_wisに処置していない保留・未着手のWIがある: {', '.join(found)}。"
+            "それらのWIはwisにcommands: []のまま残し、processed_wisから外す"
+        )
+    else:
+        issues.append(
+            "processed_wisを省略するとwisの全件を処置済みとして選定へ記録するが、"
+            f"処置していない保留・未着手のWIがある: {', '.join(found)}。"
+            "processed_wisに今回処置したWIだけを明示し、それらのWIを含めない"
+        )
+
+
+def local_wi_state(name: str) -> str | None:
+    notes = _private_notes.default_private_notes()
+    candidates = [notes / state / name for state in WI_STATES]
+    if wi_layout.DATED_NAME.fullmatch(name):
+        with contextlib.suppress(ValueError):
+            candidates.insert(0, wi_layout.entry_path(notes, name))
+    for path in candidates:
+        try:
+            text = path.read_text(encoding="utf-8")
+        except FileNotFoundError, NotADirectoryError:
+            continue
+        try:
+            return _wi_entry_layout.entry_state_of(path, text)
+        except ValueError:
+            return None
+    return None
 
 
 def _restore_finalization_wis(
