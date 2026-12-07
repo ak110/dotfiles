@@ -300,7 +300,7 @@ def warn_if_unhealthy(notes: pathlib.Path) -> bool:
 
 
 def finish_local_save(notes: pathlib.Path, exit_code: int, *, skip: bool, wait_for_worker: bool = False) -> int:
-    unhealthy = warn_if_unhealthy(notes)
+    warn_if_unhealthy(notes)
     if exit_code:
         return exit_code
     status = read_status(notes)
@@ -326,8 +326,8 @@ def finish_local_save(notes: pathlib.Path, exit_code: int, *, skip: bool, wait_f
                 f"ローカル保存は完了したが、裏の同期を起動できなかった: {error}",
                 next_action="atk wi commitで同期する",
             )
-            return 3
-    return 3 if unhealthy else 0
+            return 0
+    return 0
 
 
 def explicit_sync_finished(notes: pathlib.Path) -> None:

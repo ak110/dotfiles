@@ -14,7 +14,7 @@
 知識境界として、各サブコマンドの引数と実行は実装のモジュールが持ち、`atk.py`は登録の順序と共通の前処理だけを持つ。
 `atk wi`の引数の確定は`prepare_args`と`validate_args`の2段とし、前者をmanaged-tempの掃引より前、後者を掃引の後に呼ぶ。
 分ける前の`main`と同じ順序で、引数の誤りと掃引の警告を出力するためである。
-`info`・`commit`・`setup-project`は掃引より前に実行する。
+`info`・`setup-project`は掃引より前に実行する。
 
 ## atkサブコマンドの引数拒否形式
 

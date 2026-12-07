@@ -12,6 +12,7 @@ from agent_toolkit._atk.wi.cli_parser_support import (
 lazy from agent_toolkit._atk import help_text as _atk_help
 lazy from agent_toolkit._atk.wi import arguments as _arguments
 lazy from agent_toolkit._atk.wi import constants as _wi_constants
+lazy from agent_toolkit._atk.wi import filters as _wi_filters
 
 
 def _add_mq_read_parsers(sub: Any) -> None:
@@ -52,11 +53,12 @@ def _add_mq_read_parsers(sub: Any) -> None:
         "--state",
         "--status",
         dest="status",
-        choices=("all", "active", "processable", *_wi_constants.WI_STATES),
+        type=_wi_filters.parse_state_filter,
+        metavar="STATE",
         action="append",
         default=None,
         help=(
-            "状態フォルダで表示範囲を限定する。省略時はactiveを表示する。"
+            "frontmatterの状態で表示範囲を限定する（カンマ区切りまたは反復で複数指定可）。省略時はactiveを表示する。"
             "`active`は`inbox`・`processing`・`hold`、`processable`は`inbox`・`processing`を指す。"
             "回答状況での限定は`--answered`で別途行う。"
         ),
@@ -192,11 +194,12 @@ def _add_mq_read_parsers(sub: Any) -> None:
         "--state",
         "--status",
         dest="status",
-        choices=("all", "active", "processable", *_wi_constants.WI_STATES),
+        type=_wi_filters.parse_state_filter,
+        metavar="STATE",
         action="append",
         default=None,
         help=(
-            "frontmatterの状態で表示範囲を限定する。省略時はactiveを対象とする。--all指定時のみ有効。"
+            "frontmatterの状態で表示範囲を限定する（カンマ区切りまたは反復で複数指定可）。省略時はactiveを対象とする。--all指定時のみ有効。"
             "`active`は`inbox`・`processing`・`hold`、`processable`は`inbox`・`processing`を指す。"
             "FILENAME指定時は本オプションを適用せず年月配置を探索する。"
         ),
@@ -267,9 +270,10 @@ def _add_mq_search_and_answer_parsers(sub: Any) -> None:
         "--state",
         "--status",
         dest="status",
-        choices=("all", "active", "processable", *_wi_constants.WI_STATES),
+        type=_wi_filters.parse_state_filter,
+        metavar="STATE",
         default="active",
-        help="状態フォルダで検索範囲を限定する。省略時はactiveを対象とする。`list`と同じ選択肢と省略時の値を使う。",
+        help="frontmatterの状態で検索範囲を限定する（カンマ区切りで複数指定可）。省略時はactiveを対象とする。`list`と同じ選択肢と省略時の値を使う。",
     )
     grep.add_argument(
         "--answered",
