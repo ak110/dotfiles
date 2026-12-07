@@ -402,7 +402,7 @@ def parse_agents_concurrency(value: str) -> tuple[str, float] | None:
         return "factor", factor
     if text.isdecimal() and int(text) >= 1:
         return "absolute", float(int(text))
-    raise ValueError("受理可能書式: 論理CPU数への係数（例: 2.5x）、1以上の整数（絶対値）、off（無効化）")
+    raise ValueError("受理可能書式: 論理CPU数への係数（例: 1.5x）、1以上の整数（絶対値）、off（無効化）")
 
 
 SETTING_CHOICES = {

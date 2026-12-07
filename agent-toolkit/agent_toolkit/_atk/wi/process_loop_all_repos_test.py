@@ -149,10 +149,10 @@ def test_lane_limit_caps_by_host_cpu_count(tmp_path: pathlib.Path, monkeypatch: 
     one = repositories[0]
     for number in range(100):
         _write(notes, f"ready-{number:03}.md", one.repo_id)
-    monkeypatch.setattr(listing.os, "cpu_count", lambda: 6)
+    monkeypatch.setattr("os.cpu_count", lambda: 6)
     snapshot = listing.configured_repo_snapshot(notes, repositories)[0]
     assert len(snapshot.candidates) == 100
     assert snapshot.lane_limit == 4
 
-    monkeypatch.setattr(listing.os, "cpu_count", lambda: 12)
+    monkeypatch.setattr("os.cpu_count", lambda: 12)
     assert snapshot.lane_limit == 6
