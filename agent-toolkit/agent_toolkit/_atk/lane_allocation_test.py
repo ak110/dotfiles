@@ -21,6 +21,8 @@ from agent_toolkit._common import delegated_session, file_lock
 from agent_toolkit._testing import git_repository, lane_integration_support, lane_support
 from agent_toolkit._testing.lane_support import _invoke
 
+pytestmark = pytest.mark.usefixtures("own_process_tree")
+
 _WI = "20261207-100000-001.md"
 _LANE = "lane-20261207-100000-001"
 
