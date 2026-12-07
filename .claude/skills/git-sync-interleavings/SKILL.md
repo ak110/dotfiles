@@ -1,5 +1,5 @@
 ---
-verified-digest: c42db210d91725587feb3e486780d3f97305aac85686d2ef56dd959ac8c6d133
+verified-digest: ea7cd51c378eeb1389722aafe8772f8cde00a328a87b436ffcaf9e1c0140d721
 name: git-sync-interleavings
 user-invocable: false
 description: >
@@ -240,5 +240,5 @@ Wの起動1回の内側にある再試行は、製品コードの上限を使う
 - 2026年12月8日に、pushの拒否行の照合を、Gitが状態の列を揃えて入れる複数の空白に対応させ、上流の前進の取り込みを1回に限る制限を外した（WI 20261208-051836-004）。
   Linux（Git 2.47.3、負荷平均約20の共有ホスト）で`separate-clones`（403通り、370秒）と`shared-clone`（17通り、12秒）を実行し、どちらも違反は無かった。
   `separate-clones`の既知の反例（98通り）は解消したため、`_KNOWN_FINDINGS`と`xfail`を外した。
-  残る`conflict`・`conflict-shared-clone`・`worker-external`・`worker-conflict`は、共有ホストの資源の制限で実行を止め、未実行である。
+  残る`conflict`（395通り、774秒）・`conflict-shared-clone`（199通り、407秒）・`worker-external`（38通り、18秒）・`worker-conflict`（587通り、588秒）も同じ日に同じ環境で実行し、全て違反は無かった。
   有界検査は2回目の他の主体のpushと複数の空白の拒否行へ範囲を広げ、負の対照を`references/push-retry-bounded.md`に記した。
