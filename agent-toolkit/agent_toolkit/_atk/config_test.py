@@ -13,7 +13,7 @@ import sys
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk import claude_connection, codex_connection, config_settings, git_sync
+from agent_toolkit._atk import claude_connection, codex_connection, config_settings
 from agent_toolkit._atk import config as config_module
 from agent_toolkit._common import codex_fast_mode, state_paths
 from agent_toolkit._testing import git_repository
@@ -360,7 +360,7 @@ def test_shared_identity_uses_remote_and_upstream_branch_without_exposing_creden
     monkeypatch.setattr(config_module.git_command, "optional_stdout", lambda args, _directory: commands[args[0]])
     path = tmp_path / "atk-config.json"
     monkeypatch.setattr(config_settings, "shared_settings_path", lambda **_kwargs: path)
-    monkeypatch.setattr(git_sync, "has_remote", lambda _directory: True)
+    (tmp_path / ".git").mkdir()
 
     def snapshot_identity():
         return config_module.settings_snapshot(tmp_path)["shared_identity"]

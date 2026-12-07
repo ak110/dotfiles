@@ -408,7 +408,7 @@ def _setting_sources() -> tuple[dict[str, str], pathlib.Path | None, dict[str, s
     local = _config_settings.local_setting_strings(_config_settings.load_config_strict())
     shared_path = _config_settings.shared_settings_path(fetch_if_stale=True)
     shared = _config_settings.load_shared_settings(shared_path) if shared_path is not None else {}
-    shared_sync = shared_path is not None
+    shared_sync = shared_path is not None and _config_settings.shared_storage_path() is not None
     return local, shared_path, shared, shared_sync
 
 

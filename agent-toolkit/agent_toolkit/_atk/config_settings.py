@@ -363,6 +363,15 @@ def shared_settings_path(*, fetch_if_stale: bool = False) -> pathlib.Path | None
     return root.resolve() / SHARED_SETTINGS_FILENAME
 
 
+def shared_storage_path() -> pathlib.Path | None:
+    """共有する値の保存先を返す。  pyfltr: allow-comment
+
+    private-notesが無いかGitの作業ツリーでない端末は共有先が無いため`None`を返す。
+    """
+    path = shared_settings_path()
+    return path if path is not None and (path.parent / ".git").exists() else None
+
+
 def load_shared_settings(path: pathlib.Path) -> dict[str, str]:
     try:
         if path.is_symlink():
@@ -751,7 +760,7 @@ REPOSITORY_SCOPE_LABELS = {
 def repository_scopes() -> dict[str, str]:
     """登録ごとに、共通属性の保存先（`REPOSITORY_SCOPE_LABELS`のキー）を返す。  pyfltr: allow-comment"""
     local = load_config_strict().get("repositories", "{}")
-    path = shared_settings_path()
+    path = shared_storage_path()
     shared = config_repositories.parse_shared(
         (load_shared_settings(path).get("repositories") if path is not None else None) or "{}"
     )

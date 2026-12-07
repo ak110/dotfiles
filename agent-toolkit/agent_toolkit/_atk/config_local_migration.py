@@ -172,7 +172,7 @@ def migrate(*, suppress_repeats: bool = False) -> None:
 
     `suppress_repeats`は常駐する入口（process-loop、`atk serve`）が指定し、前回と同じ失敗の理由を繰り返し表示しない。
     """
-    shared_path = config_settings.shared_settings_path()
+    shared_path = config_settings.shared_storage_path()
     if shared_path is None:
         return
     try:
