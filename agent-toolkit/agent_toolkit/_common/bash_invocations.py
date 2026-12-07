@@ -136,6 +136,13 @@ def is_read_predicate(args: Sequence[str]) -> bool:
 
 _INCLUDE_UNKNOWN_EXECUTIONS: contextvars.ContextVar[bool] = contextvars.ContextVar("include_unknown_executions", default=False)
 _REFERENCE_SOURCES: contextvars.ContextVar[list[str] | None] = contextvars.ContextVar("reference_sources", default=None)
+# 参照候補の観測で、構文から参照の候補を確定できる語のidと、代わりに観測する値（Noneは参照しない語）。  pyfltr: allow-comment
+_REFERENCE_REPLACEMENTS: contextvars.ContextVar[dict[int, str | None] | None] = contextvars.ContextVar(
+    "reference_replacements", default=None
+)
+_DECLARATION_COMMANDS = frozenset({"export", "declare", "local", "typeset", "readonly"})
+# 自己追記として確定する展開の形。名前だけの展開と、代替値が空白と同じ名前の展開だけの`${X:+$X }`に限る。  pyfltr: allow-comment
+_SELF_EXPANSION = r"\$(?:{name}\b|\{{{name}\}})"
 
 
 def extract_bash_effects(command: str) -> list[BashInvocation]:
@@ -226,17 +233,24 @@ def bash_reference_words(command: str) -> tuple[str | None, ...]:
     seen = {command}
     while pending:
         tokens = _bash_tokens(pending.pop())
-        words.extend(
-            token.value if token.known and not token.nested else None for token in tokens if not token.operator or token.nested
-        )
         sources: list[str] = []
+        replacements: dict[int, str | None] = {}
         token = _REFERENCE_SOURCES.set(sources)
+        replacing = _REFERENCE_REPLACEMENTS.set(replacements)
         try:
             _, end = _bash_command_list(tokens, 0)
         finally:
+            _REFERENCE_REPLACEMENTS.reset(replacing)
             _REFERENCE_SOURCES.reset(token)
         if end != len(tokens):
             raise ValueError("本文全体の参照候補を確定できない")
+        for item in tokens:
+            if item.operator and not item.nested:
+                continue
+            if id(item) not in replacements:
+                words.append(item.value if item.known and not item.nested else None)
+            elif (replacement := replacements[id(item)]) is not None:
+                words.append(replacement)
         for nested in sources:
             if nested not in seen:
                 seen.add(nested)
@@ -609,6 +623,8 @@ def _bash_compound(tokens: Sequence[_BashToken], start: int) -> tuple[list[BashI
         boundary = "in" if kind == "case" else "do"
         while index < len(tokens) and not _bash_closes(tokens[index], boundary):
             result.extend(_captured_invocations(tokens[index].nested))
+            if kind == "case":
+                _replace_reference(tokens[index], None)
             index += 1
         if index == len(tokens):
             raise ValueError("閉じない複合文の前置部")
@@ -620,6 +636,7 @@ def _bash_compound(tokens: Sequence[_BashToken], start: int) -> tuple[list[BashI
             if index < len(tokens) and _bash_closes(tokens[index], "esac"):
                 return result, index + 1
             while index < len(tokens) and not (tokens[index].operator and tokens[index].value == ")"):
+                _replace_reference(tokens[index], None)
                 index += 1
             if index == len(tokens):
                 break
@@ -657,6 +674,10 @@ def _bash_word_invocations(words: Sequence[_BashToken]) -> list[BashInvocation]:
     prefix = 0
     while prefix < len(words) and words[prefix].assignment:
         prefix += 1
+    declared = prefix < len(words) and words[prefix].known and words[prefix].value in _DECLARATION_COMMANDS
+    for position, word in enumerate(words):
+        if word.assignment and not word.known and (position < prefix or declared):
+            _replace_self_appending_assignment(word)
 
     quoted_assignment = prefix < len(words) and ENV_ASSIGN_PATTERN.match(values[prefix]) is not None
     segment = ExecutionSegment(tuple(values[prefix:]), True) if quoted_assignment else resolve_execution_segment(values)
@@ -710,6 +731,29 @@ def _bash_word_invocations(words: Sequence[_BashToken]) -> list[BashInvocation]:
             )
         )
     return [*_captured_invocations(body for word in words for body in word.nested), *result]
+
+
+def _replace_reference(token: _BashToken, replacement: str | None) -> None:
+    """参照候補の観測中なら、語の代わりに観測する値を記録する。展開でコマンドを実行する語は対象外。  pyfltr: allow-comment"""
+    if (replacements := _REFERENCE_REPLACEMENTS.get()) is not None and not token.operator and not token.nested:
+        replacements[id(token)] = replacement
+
+
+def _replace_self_appending_assignment(token: _BashToken) -> None:
+    """代入先の変数自身だけを展開する代入（`PATH=/bin:$PATH`など）は、文字どおりの部分だけを参照の候補にする。
+
+    展開する値は代入前の同じ変数の値で、本文の前の代入として観測済みか、プロセスが受け取った環境の値である。
+    他の変数・コマンドの展開を含む代入と、`${X:-/a}`・`${!X}`のように同じ名前の値以外を生みうる展開は、
+    値を子へ環境として渡しうるため未確定のまま残す。
+    pyfltr: allow-comment
+    """
+    name = token.value.partition("=")[0]
+    source = token.unknown_word_source
+    self_expansion = _SELF_EXPANSION.format(name=re.escape(name))
+    allowed = re.compile(rf"{self_expansion}|\$\{{{re.escape(name)}:?[-+](?:\s|{self_expansion})*\}}")
+    if "`" in source or "$" not in source or "$" in allowed.sub("", source):
+        return
+    _replace_reference(token, token.static_value.replace(STATIC_UNKNOWN, ""))
 
 
 def _captured_invocations(sources: Iterable[str]) -> Iterator[BashInvocation]:

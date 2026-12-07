@@ -16,7 +16,6 @@ import typing
 
 from agent_toolkit._atk import lane_plan_save, outcome, run_command
 from agent_toolkit._atk import lane_records as _lane_records
-from agent_toolkit._atk.wi import arguments as _wi_arguments
 from agent_toolkit._atk.wi import layout as _wi_entry_layout
 from agent_toolkit._atk.wi.constants import WI_STATE_HOLD, WI_STATE_INBOX, WI_STATES
 from agent_toolkit._common import atomic_file, wi_layout
@@ -122,6 +121,7 @@ def integration_input(
     if not isinstance(manifest, dict):
         raise ValueError("manifestはplansとwisを持つobjectで指定する")
     issues: list[str] = []
+    # wi_revisionsは撤去したWIの版の照合の欄で、旧い手順のmanifestを止めないよう受理して読み捨てる。  pyfltr: allow-comment
     unknown = set(manifest) - {
         "plans",
         "wis",
@@ -135,14 +135,6 @@ def integration_input(
     }
     if unknown:
         issues.append(f"manifestの未対応の欄: {', '.join(sorted(unknown))}")
-    revisions = manifest.get("wi_revisions", {})
-    if not isinstance(revisions, dict) or any(
-        not wi_layout.DATED_NAME.fullmatch(name)
-        or not isinstance(revision, str)
-        or not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", revision)
-        for name, revision in revisions.items()
-    ):
-        issues.append("wi_revisionsにはWIファイル名と本文のリビジョン（同期済みGitの完全OID）の対応を指定する")
     verification_timeout = manifest.get("verification_timeout")
     if verification_timeout is not None and (
         isinstance(verification_timeout, bool)
@@ -168,7 +160,6 @@ def integration_input(
 
     _, plans = _input_rows(manifest, "plans", issues)
     names, wis = _input_rows(manifest, "wis", issues)
-    _check_expect_revision(manifest.get("wis"), issues)
     if "processed_wis" in manifest:
         processed = manifest["processed_wis"]
         if (
@@ -357,51 +348,18 @@ def implementation_adoptions(manifest: dict[str, typing.Any]) -> set[str]:
 
 
 def _wi_adopt(argv: list[str]) -> bool:
-    parsed = _wi_transition_arguments(argv)
-    return parsed is not None and parsed[0] == "adopt"
-
-
-def _wi_transition_arguments(argv: list[str]) -> tuple[str, list[str]] | None:
-    """argvが`atk wi adopt`・`atk wi reject`の起動なら、操作名と以降の引数を返す。  pyfltr: allow-comment"""
     tool = pathlib.Path(argv[0]).name.lower()
     if tool in {"atk", "atk.cmd", "atk.ps1", "atk.exe"}:
-        rest = argv[1:]
-    elif tool.startswith("python") and argv[:3] in ([argv[0], "-m", "agent_toolkit.atk"], atk_script()[:3]):
-        rest = argv[3:]
-    else:
-        return None
-    if rest[:1] != ["wi"] or rest[1:2] not in (["adopt"], ["reject"]):
-        return None
-    return rest[1], rest[2:]
-
-
-def _check_expect_revision(rows: object, issues: list[str]) -> None:
-    """採否のargvが`--expect-revision`と併用できない指定を含まないかを、採否と同じ判定で確かめる。  pyfltr: allow-comment
-
-    Gitを変えた後の最終化で初めて拒否され、統合が途中で止まるのを防ぐ。
-    """
-    if not isinstance(rows, list):
-        return
-    for row in rows:
-        if not isinstance(row, dict) or not isinstance(row.get("commands"), list):
-            continue
-        for argv in row["commands"]:
-            if not isinstance(argv, list) or not argv or not all(isinstance(value, str) for value in argv):
-                continue
-            parsed = _wi_transition_arguments(argv)
-            if parsed is None:
-                continue
-            action, options = parsed
-            if not any(value == "--expect-revision" or value.startswith("--expect-revision=") for value in options):
-                continue
-            problem = _wi_arguments.expect_revision_problem(
-                all_entries="--all" in options, skip_push="--skip-push" in options, filename_count=1
-            )
-            if problem:
-                issues.append(
-                    f"wisの{row.get('name')}の`atk wi {action}`: {problem}。"
-                    "--skip-push（と--all）を外して同期させるか、--expect-revisionを外す"
-                )
+        return argv[1:3] == ["wi", "adopt"]
+    return (
+        argv[3:5] == ["wi", "adopt"]
+        and argv[:3]
+        in (
+            [argv[0], "-m", "agent_toolkit.atk"],
+            atk_script()[:3],
+        )
+        and tool.startswith("python")
+    )
 
 
 def check_finalization_ownership(record: dict[str, typing.Any], manifest: dict[str, typing.Any]) -> None:
@@ -674,27 +632,6 @@ def atk_script(*arguments: str) -> list[str]:
     return [sys.executable, "-c", source, *arguments]
 
 
-def verify_wi_revisions(
-    record: dict[str, typing.Any],
-    state: dict[str, typing.Any],
-    revisions: dict[str, str],
-    cwd: pathlib.Path,
-) -> None:
-    if not revisions:
-        return
-    key = "wi-revisions"
-    if key in state["completed"]:
-        state["completed"].remove(key)
-    integration_command(
-        record,
-        state,
-        key,
-        atk_script("wi", "show", "--expect-revisions", json.dumps(revisions, ensure_ascii=False)),
-        cwd,
-        timeout=record["procedure_timeout"],
-    )
-
-
 def amend_finalization(state: dict[str, typing.Any], identity: dict[str, typing.Any], digest: str) -> None:
     previous = state["input"]
     if state["phase"] not in {"verified", "git-integrated"}:
@@ -714,7 +651,7 @@ def amend_finalization(state: dict[str, typing.Any], identity: dict[str, typing.
         raise ValueError("記録済みの処置済みWIは変更できない。processed_wisを前回と同じ値へ戻して再実行する")
     if state["phase"] == "git-integrated" and set(processed_wis(old)) != set(processed_wis(new)):
         raise ValueError("Git統合後は処置済みWIを変更できない。processed_wisを前回と同じ値へ戻して再実行する")
-    verification_keys = ("verification", "verification_input_files", "verification_timeout", "wi_revisions", "lane_started_at")
+    verification_keys = ("verification", "verification_input_files", "lane_started_at")
     if any(old.get(key) != new.get(key) for key in verification_keys):
         raise ValueError(
             "最終化入力の補完では検証・レーン開始時刻を変更しない。"

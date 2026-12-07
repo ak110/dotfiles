@@ -369,7 +369,6 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
                 _lane_integration_input.verify(
                     record, state, required, worktree, prefix="verification-project", reuse_records=False
                 )
-            _lane_integration_input.verify_wi_revisions(record, state, manifest.get("wi_revisions", {}), worktree)
             advanced = _update_target(record, state, manifest, args, target, worktree, candidate)
             if advanced is not None:
                 return dict(

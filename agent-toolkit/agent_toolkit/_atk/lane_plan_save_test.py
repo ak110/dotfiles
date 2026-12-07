@@ -72,12 +72,13 @@ def test_lane_integrate_finalizes_after_one_temporary_wi_push_rejection(
                 "wis": [
                     {
                         "name": _WI,
+                        # 採否は手元へ保存し、続くwi commitが送る。その送信が一時的な拒否から送り直す。  pyfltr: allow-comment
                         "commands": [
-                            [*prefix, "wi", "adopt", _WI, "--target-repo", str(repo), "--expect-revision", base, "--note=検収"]
+                            [*prefix, "wi", "adopt", _WI, "--target-repo", str(repo), "--note=検収"],
+                            [*prefix, "wi", "commit"],
                         ],
                     }
                 ],
-                "wi_revisions": {_WI: base},
                 "verification": [],
             }
         ),
@@ -87,7 +88,7 @@ def test_lane_integrate_finalizes_after_one_temporary_wi_push_rejection(
     code, result, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head))
 
     assert (code, result.get("phase")) == (0, "finalized"), (stderr, result)
-    assert rejections.read_text(encoding="utf-8").split() == ["accepted", "rejected", "accepted"]
+    assert rejections.read_text(encoding="utf-8").split() == ["rejected", "accepted"]
     assert waits.read_text(encoding="ascii").split() == ["2.0"]
     parent = git_repository.git_output(remote, "rev-parse", "refs/heads/main^")
     assert git_repository.git_output(remote, "show", f"{parent}:plans/{_RELATIVE.as_posix()}") == "# 計画"

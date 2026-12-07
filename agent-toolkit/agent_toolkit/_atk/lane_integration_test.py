@@ -450,6 +450,16 @@ def test_cannot_amend_processed_wis_after_git_integration(completed: list[str], 
         lane_integration_input.amend_finalization(state, new, "new-digest")
 
 
+def test_amend_finalization_ignores_removed_revisions_and_timeout() -> None:
+    rows = [{"name": "done.md", "commands": []}]
+    base = {"reviewed_head": "a" * 40, "target": "repo", "branch": "main", "no_merge": False}
+    old = {**base, "manifest": {"plans": [], "wis": rows, "wi_revisions": {"done.md": "b" * 40}, "verification_timeout": 60}}
+    new = {**base, "manifest": {"plans": [], "wis": [{"name": "done.md", "commands": [["atk", "wi", "adopt", "done.md"]]}]}}
+    state = {"phase": "git-integrated", "completed": [], "input": old}
+    lane_integration_input.amend_finalization(state, new, "new-digest")
+    assert state["input"] == new and state["input_digest"] == "new-digest"
+
+
 @pytest.mark.usefixtures("leaf_git_commands")
 @pytest.mark.parametrize("new_run", [False, True])
 def test_integration_and_reuse_protect_dirty_submodules(
