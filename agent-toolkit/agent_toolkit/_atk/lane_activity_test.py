@@ -792,3 +792,81 @@ def test_readable_registration_of_another_worktree_is_excluded_from_decision(
     assert not _lane_activity.running_sessions(pathlib.Path(record["worktree"]))
     code, result, stderr = _invoke(capsys, "delete")
     assert code == 0 and not result["retained"], stderr
+
+
+_FAKE_SERVICE = """
+import os, subprocess, sys
+child = subprocess.Popen(
+    [sys.executable, "-c", "import sys;sys.stdin.read()"], cwd=os.environ["LEFTOVER_CWD"], stdin=subprocess.PIPE
+)
+print(child.pid, flush=True)
+sys.stdin.read()
+child.kill()
+child.wait()
+"""
+
+
+def _leftover_cli(tmp_path: pathlib.Path, worktree: pathlib.Path) -> tuple[subprocess.Popen[str], int]:
+    script = tmp_path / "service-root" / "agent_toolkit" / "_agents_server" / "service.py"
+    script.parent.mkdir(parents=True)
+    script.write_text(_FAKE_SERVICE, encoding="utf-8")
+    service = subprocess.Popen(
+        [sys.executable, str(script), str(tmp_path / "services"), "generation"],
+        cwd=tmp_path,
+        env={**os.environ, "LEFTOVER_CWD": str(worktree)},
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+    )
+    assert service.stdout is not None
+    return service, int(service.stdout.readline())
+
+
+@pytest.mark.parametrize("ended", ["released", "running"])
+def test_discard_stops_only_cli_left_by_ended_delegate(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], ended: str
+) -> None:
+    """終了済みの委譲先だけが使った作業ツリーに管理サービスの子のCLIが残れば、理由に止める操作を示し、  pyfltr: allow-comment
+    `--discard`で止めて回収する。実行中のturnを持つ委譲先がいれば止めない。
+
+    2026-12-08に、取り込みに失敗した旧CLIが旧管理サービスの子として残り、所有の移った委譲先は
+    agents_serverのstopで止まらず、lane-13の回収が止まった。
+    """
+    _repo, _selected, record = _create(tmp_path, monkeypatch, capsys)
+    worktree = pathlib.Path(record["worktree"])
+    owner = session_registry.owner_process()
+    assert owner is not None
+    session_registry.publish(
+        "ended-session",
+        state=session_registry.PublicationState.RESULT_COMPLETED,
+        engine="claude",
+        cwd=str(worktree),
+        processes=(owner,),
+    )
+    assert session_registry.release("ended-session", reason="retention_expired")
+    if ended == "running":
+        session_registry.publish(
+            "running-session",
+            state=session_registry.PublicationState.PENDING_RUNNING,
+            engine="claude",
+            cwd=str(worktree),
+            processes=(owner,),
+        )
+    service, cli = _leftover_cli(tmp_path, worktree)
+    try:
+        code, held, _stderr = _invoke(capsys, "delete", "--lane", "lane-01")
+        assert code == 1 and worktree.is_dir()
+        reason = held["retained"][0]["reason"]
+        if ended == "released":
+            assert f"pid={cli}は終了済みの委譲先だけが使った作業ツリーに残った" in reason and "--discard" in reason
+        code, result, stderr = _invoke(capsys, "delete", "--lane", "lane-01", "--discard")
+        if ended == "running":
+            assert code == 1 and result["retained"] and "running-session" in result["retained"][0]["reason"]
+            assert lane.psutil.pid_exists(cli) and worktree.is_dir()
+        else:
+            assert code == 0, stderr
+            assert result["removed"] == ["lane-01"] and not worktree.exists()
+            assert not lane.psutil.pid_exists(cli) or lane.psutil.Process(cli).status() == lane.psutil.STATUS_ZOMBIE
+    finally:
+        service.communicate(input="", timeout=30)
