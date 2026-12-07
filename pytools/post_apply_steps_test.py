@@ -240,14 +240,31 @@ def test_optional_launcher_failure_keeps_codex_snapshot(monkeypatch: pytest.Monk
     previous = post_apply_outcome.PostApplyOutcome(notices=(warning,))
     calls: list[Path] = []
 
-    def sync(root: Path, *, for_install: bool) -> bool:
-        assert for_install
+    def sync_install(root: Path) -> post_apply.codex_plugin_manifests.InstallSync:
         calls.append(root)
-        return True
+        return post_apply.codex_plugin_manifests.InstallSync(changed=True, held_commits=0)
 
     monkeypatch.setattr(post_apply.setup_atk_launcher, "setup_atk_launcher", lambda _: previous)
     monkeypatch.setattr(post_apply.codex_plugin_manifests, "repo_root", lambda: tmp_path)
-    monkeypatch.setattr(post_apply.codex_plugin_manifests, "sync", sync)
+    monkeypatch.setattr(post_apply.codex_plugin_manifests, "sync_install", sync_install)
 
     assert post_apply._sync_codex_plugin_manifests() == post_apply_outcome.PostApplyOutcome(changed=True, notices=(warning,))
     assert calls == [tmp_path]
+
+
+def test_held_codex_snapshot_reports_unpushed_commits(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(post_apply.setup_atk_launcher, "setup_atk_launcher", lambda _: post_apply_outcome.PostApplyOutcome())
+    monkeypatch.setattr(post_apply.codex_plugin_manifests, "repo_root", lambda: tmp_path)
+    monkeypatch.setattr(
+        post_apply.codex_plugin_manifests,
+        "sync_install",
+        lambda _: post_apply.codex_plugin_manifests.InstallSync(changed=False, held_commits=3),
+    )
+
+    outcome = post_apply._sync_codex_plugin_manifests()
+
+    assert outcome.failure is None
+    assert len(outcome.notices) == 1
+    assert outcome.notices[0].warning
+    assert "未pushのcommitが3件" in outcome.notices[0].message
+    assert "pushするか上流へ合わせて" in outcome.notices[0].message
