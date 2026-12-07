@@ -20,6 +20,7 @@ from agent_toolkit._testing.serve_browser_sessions_support import (  # noqa: F40
     _NEW_REMOTE_HOST,
     _remote_sessions_harness_fixture,
     _RemoteSessionsHarness,
+    _show_all_events,
 )
 
 pytestmark = [
@@ -32,6 +33,7 @@ async def test_subagent_records_open_from_the_parent_detail(screen_harness: _Scr
     harness = screen_harness
     await harness.page.goto(harness.base_url + "/sessions")
     await harness.page.locator('#sessions .session-item[data-engine="claude"]').click()
+    await _show_all_events(harness.page)
 
     items = harness.page.locator(".subagent-item")
     await playwright.async_api.expect(items.first).to_be_hidden()
@@ -56,8 +58,7 @@ async def test_subagent_records_open_from_the_parent_detail(screen_harness: _Scr
     assert await harness.page.locator("#detail .detail-back").inner_text() == "委譲元の記録へ戻る"
 
     await harness.page.locator("#detail .detail-back").click()
-    await harness.page.locator("#detail .kind-thinking").wait_for(state="visible")
-    assert "Claudeの発話" in await harness.page.locator("#detail").inner_text()
+    await playwright.async_api.expect(harness.page.locator("#detail")).to_contain_text("Claudeの発話")
     assert await harness.page.locator("#detail .detail-back").count() == 0
 
 

@@ -199,13 +199,15 @@ def test_remote_repository_short_name_has_its_own_shared_storage(hosts) -> None:
         {"edit": "deny", "platforms": ["windows"], "process_loop": False},
     ],
 )
-def test_repository_path_recovers_without_a_compatible_acceptor(hosts, values):
+def test_repository_path_recovers_while_a_legacy_reader_is_in_use(hosts, monkeypatch, values):
+    """旧版の読み手が使用中の間も、旧形式の端末登録のパスだけは直せ、共有と登録の形式は変えない。  pyfltr: allow-comment"""
     repo = "example.test/team/proj"
     clone = _clone(hosts.tmp_path, "correct-checkout", "https://example.test/team/proj.git")
     wrong = _clone(hosts.tmp_path, "wrong-checkout", "https://example.test/team/other.git")
     hosts.use("a")
     assert _main(hosts.tmp_path, "config", "repos", "add", repo, "--edit", "allow") == 0
     root = hosts.use("b", compatible_acceptor=False)
+    monkeypatch.setattr(config_repository_readers, "_prepare", lambda: config_repository_readers._ReaderReadiness.LEGACY_IN_USE)
     shared = hosts.notes["b"] / config_settings.SHARED_SETTINGS_FILENAME
     shared_before = shared.read_bytes()
     registered = {**values, "path": str(hosts.tmp_path / "deleted-checkout")}
@@ -222,8 +224,7 @@ def test_repository_path_recovers_without_a_compatible_acceptor(hosts, values):
     config_module.update_settings({**config_set, "path": str(second)})
     expected = {repo: {**values, "path": str(second.resolve())}}
     assert json.loads(hosts.local("b")["repositories"]) == expected
-    # 端末側の共通値の自動移行は読み手の確認でロックだけを作り、索引へ境界を書かずに持ち越す。  # pyfltr: allow-comment
-    assert not list((root / "state").glob("services/*/generations.json"))
+    assert not (root / "state" / "services").exists()
 
     assert _main(hosts.tmp_path, "config", "repos", "set", repo, "--path", str(clone), "--edit", "awi") == 2
     assert _main(hosts.tmp_path, "config", "repos", "set", repo, "--path", str(clone), "--short-name", "Display") == 2

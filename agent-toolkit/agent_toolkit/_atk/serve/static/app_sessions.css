@@ -695,3 +695,7 @@ body[data-screen="agents"] {
   grid-column: 3;
   grid-row: 1;
 }
+#screen-sessions .session-omitted {
+  margin-block: var(--space-2);
+  text-align: center;
+}

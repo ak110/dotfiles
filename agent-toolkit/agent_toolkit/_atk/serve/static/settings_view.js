@@ -475,6 +475,7 @@ export function createSettingsView({content, navigation, actions}) {
     const record = newRecord(`repository:${repo}`, repo, repo.toLowerCase());
     record.block.dataset.repository = repo;
     record.block.dataset.search = record.searchText;
+    record.summary.querySelector(".settings-row-label").title = repo;
     record.description.remove();
     record.summary.removeAttribute("aria-describedby");
     const common = element("fieldset", "", "settings-repository-shared");

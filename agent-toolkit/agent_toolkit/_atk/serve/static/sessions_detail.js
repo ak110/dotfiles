@@ -230,7 +230,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     if (request.stale) void loadDeferredCost(shown);
   }
 
-  let conversationOnly = false;
+  let conversationOnly = true;
   let visibleEvents = [];
   let searchMatches = [];
   let searchPosition = -1;
@@ -238,7 +238,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
   function eventUrl(event, inConversation = conversationOnly) {
     const url = new URL(BASE_PATH + "/sessions", location.href);
     url.search = new URLSearchParams({
-      ...selected, ...(inConversation ? {view: "conversation"} : {}),
+      ...selected, ...(inConversation ? {} : {view: "all"}),
       line: String(event.line), ordinal: String(event.ordinal),
     });
     return url.href;
@@ -362,8 +362,8 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     const current = Number(currentPosition());
     conversationOnly = checked;
     const url = new URL(location.href);
-    if (checked) url.searchParams.set("view", "conversation");
-    else url.searchParams.delete("view");
+    if (checked) url.searchParams.delete("view");
+    else url.searchParams.set("view", "all");
     url.searchParams.delete("line");
     url.searchParams.delete("ordinal");
     history.replaceState(history.state, "", url);
@@ -398,14 +398,6 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     }
     renderCost(detail);
 
-    if (detail.omitted_bytes > 0) {
-      const note = document.createElement("p");
-      note.className = "session-warning notice notice-warning";
-      note.textContent = "記録の先頭を省略し、最新の記録を表示しています。" +
-        "行番号は表示範囲内の番号です。使用量・推定費用は一部のみです。";
-      detailEl.append(note);
-    }
-
     if (Array.isArray(detail.subagents) && detail.subagents.length > 0) {
       detailEl.append(renderSubagents(detail, preserved?.subagentsOpen));
     } else if (detail.subagents_unavailable) {
@@ -421,6 +413,13 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
       broken.className = "session-warning secondary-text";
       broken.textContent = `解析できない行が${detail.broken_lines}件あります`;
       detailEl.append(broken);
+    }
+
+    if (detail.omitted_bytes > 0) {
+      const omitted = document.createElement("p");
+      omitted.className = "session-omitted secondary-text";
+      omitted.textContent = "これより前の記録は省略しています";
+      detailEl.append(omitted);
     }
 
     visibleEvents = detailEvents(detail);
@@ -549,7 +548,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     currentDetail = null;
     setUpdateError("sessions", "detail");
     setUpdateError("sessions", "cost");
-    conversationOnly = new URLSearchParams(location.search).get("view") === "conversation";
+    conversationOnly = new URLSearchParams(location.search).get("view") !== "all";
     document.getElementById("session-conversation").checked = conversationOnly;
     setReadingControlsVisible(false);
     onSelect(selected);

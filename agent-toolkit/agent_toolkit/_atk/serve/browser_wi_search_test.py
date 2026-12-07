@@ -796,3 +796,39 @@ async def test_work_item_important_toggle_badge_and_filter(
     assert "important:" not in saved_paths[0].read_text(encoding="utf-8")
     await page.get_by_role("button", name="条件をクリア", exact=True).first.click()
     await playwright.async_api.expect(page.get_by_label("重要", exact=True)).to_have_value("all")
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_cooldown_filter_matches_the_status_badge(browser_harness: _BrowserHarness) -> None:
+    harness = browser_harness
+    page = harness.page
+    now = datetime.datetime.now(datetime.UTC)
+    entries = {
+        "cooling.md": ("inbox", now + datetime.timedelta(days=1)),
+        "expired.md": ("inbox", now - datetime.timedelta(days=1)),
+        "held.md": ("hold", now + datetime.timedelta(days=1)),
+    }
+    for name, (state, until) in entries.items():
+        _entry_path(harness.root, name).write_text(
+            f"---\ntype: awi\nstate: {state}\ntarget_repo: example/repo\ncooldown_until: '{until.isoformat()}'\n---\n\n"
+            f"cooldownの確認 {name}\n",
+            encoding="utf-8",
+        )
+    await page.goto(harness.base_url + "/")
+    await page.locator("#entry-list .entry-select").first.wait_for(state="visible")
+    await _open_filters(page)
+    await page.locator("#state-filter").select_option("all")
+    rows = page.locator("#entry-list .entry-select")
+    expect = playwright.async_api.expect
+    cooldown = page.get_by_label("cooldown", exact=True)
+
+    await cooldown.select_option("yes")
+    await expect(rows.filter(has_text="cooling.md")).to_have_count(1)
+    await expect(rows).to_have_count(1)
+    await expect(page.locator("#wi-effective-conditions")).to_contain_text("cooldown: cooldown中")
+    await cooldown.select_option("no")
+    await expect(rows.filter(has_text="cooling.md")).to_have_count(0)
+    await expect(rows.filter(has_text="expired.md")).to_have_count(1)
+    await expect(rows.filter(has_text="held.md")).to_have_count(1)
+    await page.locator("#clear-filters-button").click()
+    await expect(cooldown).to_have_value("all")

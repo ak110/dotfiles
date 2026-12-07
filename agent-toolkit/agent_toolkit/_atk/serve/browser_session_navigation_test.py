@@ -15,7 +15,7 @@ from agent_toolkit._atk.serve.browser_support_test import (  # noqa: F401  # pyl
     _screen_harness_fixture,
     _ScreenHarness,
 )
-from agent_toolkit._testing.serve_browser_sessions_support import _wait_record_notification
+from agent_toolkit._testing.serve_browser_sessions_support import _show_all_events, _wait_record_notification
 
 pytestmark = [
     pytest.mark.browser,
@@ -212,8 +212,10 @@ async def test_long_session_can_search_jump_and_link_without_initially_rendering
     await page.goto(link)
     await page.locator("#session-reading").wait_for(state="visible")
     await expect(page.locator("#detail .event-linked")).to_contain_text("目印の検索語")
+    await page.get_by_label("会話だけ").uncheck()
+    assert "view=all" in page.url
     await page.get_by_label("会話だけ").check()
-    assert "view=conversation" in page.url
+    assert "view=" not in page.url
     if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
         await page.screenshot(path=Path(directory) / "002-conversation-search.png")
 
@@ -235,6 +237,7 @@ async def test_sessions_and_agents_share_wi_reference_dialog(screen_harness: _Sc
     record.write_text("".join(json.dumps(entry, ensure_ascii=False) + "\n" for entry in records), encoding="utf-8")
     await page.goto(screen_harness.base_url + "/sessions")
     await page.locator('#sessions .session-item[data-engine="claude"]').click()
+    await _show_all_events(page)
     summary = page.locator("#detail .kind-tool_result summary")
     expect = playwright.async_api.expect
     reference_text = summary.locator(".event-reference-text").first
@@ -523,7 +526,7 @@ async def test_session_report_markdown_and_result_follow_the_view_mode(screen_ha
     record.write_text("".join(json.dumps(entry, ensure_ascii=False) + "\n" for entry in entries), encoding="utf-8")
     page = screen_harness.page
     query = urlencode({"host": "browser-test", "engine": "claude", "path": record.as_posix()})
-    await page.goto(screen_harness.base_url + "/sessions?" + query)
+    await page.goto(screen_harness.base_url + "/sessions?" + query + "&view=all")
     report = page.locator("#detail .kind-user_report")
     expect = playwright.async_api.expect
     await expect(report.locator("strong")).to_have_text("報告の本文")

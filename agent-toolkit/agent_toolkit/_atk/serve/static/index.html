@@ -132,6 +132,14 @@
               </select>
             </div>
             <div class="filter-field">
+              <label for="cooldown-filter">cooldown</label>
+              <select id="cooldown-filter" title="再処理の抑制期限（cooldown）が未来の未着手AWIだけ、またはそれ以外だけに限定する">
+                <option value="all">すべて</option>
+                <option value="yes">cooldown中</option>
+                <option value="no">cooldown中以外</option>
+              </select>
+            </div>
+            <div class="filter-field">
               <label id="target-branch-filter-label" for="target-branch-filter" hidden>系統</label>
               <select id="target-branch-filter" hidden><option value="">すべて</option></select>
             </div>

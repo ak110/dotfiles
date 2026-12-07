@@ -349,6 +349,7 @@ export async function clearFilters({timing = {}, mode = 'normal'} = {}) {
   byId('target-branch-filter').value = '';
   byId('source-filter').value = '';
   byId('merge-pending-filter').value = 'all';
+  byId('cooldown-filter').value = 'all';
   setDisplayMode(mode);
   wiState.currentPage = 1;
   wiState.pagination.page = 1;

@@ -730,7 +730,9 @@ async def test_repository_separates_shared_and_per_host_attributes(
     await page.get_by_role("navigation", name="設定の分類").get_by_text("リポジトリ", exact=True).click()
     item = page.locator(f'[data-repository="{repo}"]')
     await _open_setting(item)
-    shared = item.get_by_role("group", name="共通")
+    # private-notesの無い端末の登録は共有されないため、「共通」と見せずに保存先の理由を示す。  # pyfltr: allow-comment
+    shared = item.get_by_role("group", name="この端末だけの属性")
+    await expect(shared).to_contain_text("共有先のprivate-notesが無い端末")
     await expect(shared.get_by_label("編集可否")).to_have_value("deny")
     await expect(shared.get_by_label("ワークツリー")).to_have_count(0)
     hosts = item.get_by_role("table", name="ホストごと")
@@ -752,13 +754,14 @@ async def test_repository_separates_shared_and_per_host_attributes(
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_repository_corrects_local_path_without_a_compatible_acceptor(
+async def test_repository_corrects_local_path_while_a_legacy_reader_is_in_use(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     repo = "github.com/example/project"
     correct = git.init_repository(tmp_path / "correct", origin=f"https://{repo}.git")
     wrong = git.init_repository(tmp_path / "wrong", origin="https://github.com/example/other.git")
     notes, shared = _seed_shared_repository(tmp_path, monkeypatch, repo)
+    monkeypatch.setattr(config_repository_readers, "_prepare", lambda: config_repository_readers._ReaderReadiness.LEGACY_IN_USE)
     _remotes(tmp_path, monkeypatch, ())
     registered = {"path": str(tmp_path / "deleted"), "overrides": {"edit": "deny"}}
     config_settings.save_config({"repositories": json.dumps({repo: registered})})
@@ -867,3 +870,38 @@ async def test_account_badge_keeps_setting_names_whole_on_narrow_screens(
             assert measured["share"] > 0.6, measured
             assert measured["below"]
     await _screenshot(page, f"settings-account-badge-{width}")
+
+
+@pytest.mark.parametrize("width", [1280, 390])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_long_repository_name_keeps_edit_permission_visible(
+    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, width: int
+) -> None:
+    repo = "github.com/example/" + "very-long-repository-name-" * 12
+    _remotes(tmp_path, monkeypatch, ())
+    config.update_settings({"action": "repo", "operation": "add", "repo": repo, "edit": "awi"})
+    page = screen_harness.page
+    await page.set_viewport_size({"width": width, "height": 900})
+    await page.goto(screen_harness.base_url + "/settings")
+    categories = page.get_by_role("navigation", name="設定の分類")
+    picker = categories.get_by_label("分類", exact=True)
+    await playwright.async_api.expect(categories).to_be_visible()
+    if await picker.is_visible():
+        await picker.select_option("repos")
+    else:
+        await categories.get_by_role("button", name="リポジトリ", exact=True).click()
+    summary = page.locator(f'[data-repository="{repo}"] > summary')
+    current = summary.locator(".settings-current-values")
+    await playwright.async_api.expect(current).to_have_text("編集可否: awi")
+    metrics = await summary.evaluate("""summary => {
+      const label = summary.querySelector('.settings-row-label');
+      const current = summary.querySelector('.settings-current-values');
+      return {currentWidth: current.getBoundingClientRect().width, currentFits: current.scrollWidth <= current.clientWidth,
+        labelTruncated: label.scrollWidth > label.clientWidth, labelTitle: label.title,
+        oneLine: summary.getBoundingClientRect().height < 2.5 * parseFloat(getComputedStyle(summary).lineHeight)};
+    }""")
+    assert metrics["currentWidth"] > 0 and metrics["currentFits"], metrics
+    if width > 768:
+        assert metrics["labelTruncated"] and metrics["oneLine"], metrics
+        assert metrics["labelTitle"] == repo
+    await _screenshot(page, f"settings-long-repository-{width}")
