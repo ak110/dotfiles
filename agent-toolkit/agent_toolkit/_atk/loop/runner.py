@@ -31,7 +31,7 @@ from typing import Any
 
 from filelock import FileLock, Timeout
 
-from agent_toolkit._atk import lane_records, outcome
+from agent_toolkit._atk import lane_records, lane_report, outcome
 from agent_toolkit._atk.loop import children, launches, leases, sessions, urgent
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.run_skill_batch_evidence import plugin_version
@@ -106,7 +106,7 @@ def published_root(running: pathlib.Path) -> pathlib.Path | None:
 
     作業ツリー（`<dotfiles>/agent-toolkit`）と配布物（`<dotfiles>/.local-plugin-marketplace/releases/<ID>/agent-toolkit`）の
     どちらで動いていても、同じ`marketplace.json`の`source`から求める。
-    `pytools/_internal/codex_plugin_manifests.py`の`marketplace_plugin_root`と同じ読み方で、別パッケージなので小さく持つ。
+    `pytools/_internal/local_plugin_release.py`の`marketplace_plugin_root`と同じ読み方で、別パッケージなので小さく持つ。
     """
     parents = running.parents
     if len(parents) > 2 and parents[1].name == _RELEASES and parents[2].name == LOCAL_MARKETPLACE:
@@ -304,6 +304,13 @@ class AgentsOperations:
         # process-loop/lanes/のディレクトリは割当識別子で名付ける。  # pyfltr: allow-comment
         # 表示番号は他のレーンが使い回すため照合に使わない。  # pyfltr: allow-comment
         return {str(item["record"]["lane"]) for item in listed["records"] if item["record"].get("lane")}
+
+    def integration_queue(self) -> list[tuple[str, str, list[str]]]:
+        try:
+            return lane_report.integration_groups(lane_records.session_directory(self.supervisor_id))
+        except (OSError, ValueError) as error:
+            print(f"統合を待つレーンを読めないため、集約の候補を伝言に添えない: {error}", flush=True)
+            return []
 
     def notify(self, title: str) -> None:
         try:

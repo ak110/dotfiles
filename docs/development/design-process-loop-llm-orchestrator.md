@@ -101,7 +101,7 @@ atk wi process-loop run（スーパーバイザー、前景の常駐プロセス
    公開中の配布物へそろえると、未検証のコードへ切り替わる機会はupdate-dotfilesの実行時だけになる。
    スーパーバイザーが`ensure_service`で起動するagents_serverの導入元も、スーパーバイザーのrootなので同じ配布物になる。
    ローカル導入用marketplaceが無いか`source`を読めない時と、`atk wi process-loop run --launched-code`で起動した時は、起動したコードのまま動き、そのコードの世代（`generation`）が変わったら同じrootで起動し直す。
-   置き換えた配布物は、起動引数で旧版を指すプロセスが残る間はupdate-dotfilesが回収しない（`pytools/_internal/codex_plugin_manifests.py`）。
+   置き換えた配布物は、起動引数で旧版を指すプロセスが残る間はupdate-dotfilesが回収しない（`pytools/_internal/local_plugin_release.py`）。
    POSIXでは起動し直し先をuvを経由しない起動器（Python本体で直接起動する`scripts/launch.py`）にし、同じPIDのまま新しい世代の依存環境のPythonへ置き換わる。
    通常のランチャー（`scripts/atk`）は`uv run`を親として残すため、これを使うと起動し直しのたびにuvが入れ子で増える。
    systemdのサービスでもMain PID（最初の起動のuv）とその子のスーパーバイザーのPIDは変わらない。
@@ -133,6 +133,11 @@ atk wi process-loop run（スーパーバイザー、前景の常駐プロセス
 伝言の出所は本文の見出しで区別し、担当の出力をユーザーの指示として扱わない。
 agents_serverの負荷が担当数・イベント数に見合わない区間があれば、他の契機で起こす伝言にその件数・最新の区間・照会コマンドを1行添える。
 判定はagents_serverの負荷計測（`_common/service_load.py`）が持ち、スーパーバイザーは判定せず、告知だけでは起こさない。
+同じ取り込み先（所有登録の`repo`と`base_branch`）で統合を待つレーン（最新の報告が`integration_ready`で、所有登録の統合が`finalized`でないレーン）が2本以上あれば、他の契機で起こす伝言に「集約の候補」として取り込み先とレーン識別子を1行添える。
+判定は`lane_report.py`の`integration_groups`が持ち、起こすたびに所有登録と`reports/`から読み直し、告知だけでは起こさない。
+まとめるかと組の決定はオーケストレーターに残し、統合許可の自動送信や拒否はしない（判断をコードへ移さないため）。
+担当の終了の行には、`atk agents wait`が同じ終了に付けた`next_action`（後任の起動、応答待ち、受領の案内など）を添える。
+待機記録の行が`next_action`を持ち、スーパーバイザーはそれを項目へ写すだけで、案内を作り直さない。
 
 スーパーバイザーの永続状態は「受付のファイルを消す前に状態へ書く」「配送が確定するまで消さない」の2つでそろえる。
 配送は少なくとも1回（失わないが重複はありうる）とし、オーケストレーターへ厳密に1回だけ届けるための照合の状態は持たない。

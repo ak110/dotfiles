@@ -238,18 +238,35 @@ def test_platform_steps_have_no_module_os_guard() -> None:
 def test_optional_launcher_failure_keeps_codex_snapshot(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     warning = post_apply_outcome.PostApplyNotice("CI成果物を取得できない。ランチャーは既存のuv経路で起動する。")
     previous = post_apply_outcome.PostApplyOutcome(notices=(warning,))
-    calls: list[Path] = []
+    calls: list[tuple[Path, str | None]] = []
 
-    def sync_install(root: Path) -> post_apply.codex_plugin_manifests.InstallSync:
-        calls.append(root)
+    def sync_install(root: Path, *, published_head: str | None = None) -> post_apply.codex_plugin_manifests.InstallSync:
+        calls.append((root, published_head))
         return post_apply.codex_plugin_manifests.InstallSync(changed=True, held_commits=0)
 
+    monkeypatch.delenv(post_apply.codex_plugin_manifests.PUBLISHED_HEAD_ENV, raising=False)
     monkeypatch.setattr(post_apply.setup_atk_launcher, "setup_atk_launcher", lambda _: previous)
     monkeypatch.setattr(post_apply.codex_plugin_manifests, "repo_root", lambda: tmp_path)
     monkeypatch.setattr(post_apply.codex_plugin_manifests, "sync_install", sync_install)
 
     assert post_apply._sync_codex_plugin_manifests() == post_apply_outcome.PostApplyOutcome(changed=True, notices=(warning,))
-    assert calls == [tmp_path]
+    assert calls == [(tmp_path, None)]
+
+
+def test_codex_snapshot_receives_published_head_from_update(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    calls: list[str | None] = []
+
+    def sync_install(_root: Path, *, published_head: str | None = None) -> post_apply.codex_plugin_manifests.InstallSync:
+        calls.append(published_head)
+        return post_apply.codex_plugin_manifests.InstallSync(changed=True, held_commits=0)
+
+    monkeypatch.setenv(post_apply.codex_plugin_manifests.PUBLISHED_HEAD_ENV, "a" * 40)
+    monkeypatch.setattr(post_apply.setup_atk_launcher, "setup_atk_launcher", lambda _: post_apply_outcome.PostApplyOutcome())
+    monkeypatch.setattr(post_apply.codex_plugin_manifests, "repo_root", lambda: tmp_path)
+    monkeypatch.setattr(post_apply.codex_plugin_manifests, "sync_install", sync_install)
+
+    assert post_apply._sync_codex_plugin_manifests().changed
+    assert calls == ["a" * 40]
 
 
 def test_held_codex_snapshot_reports_unpushed_commits(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -258,7 +275,7 @@ def test_held_codex_snapshot_reports_unpushed_commits(monkeypatch: pytest.Monkey
     monkeypatch.setattr(
         post_apply.codex_plugin_manifests,
         "sync_install",
-        lambda _: post_apply.codex_plugin_manifests.InstallSync(changed=False, held_commits=3),
+        lambda _root, **_kwargs: post_apply.codex_plugin_manifests.InstallSync(changed=False, held_commits=3),
     )
 
     outcome = post_apply._sync_codex_plugin_manifests()
