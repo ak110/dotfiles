@@ -55,72 +55,99 @@ def _item_source(value: ast.AST, items: set[str]) -> bool:
 
 def _violations(source: str, filename: str = "<sample>") -> list[int]:
     tree = ast.parse(source, filename=filename)
-    functions = [node for node in ast.walk(tree) if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))]
+    functions: list[ast.FunctionDef | ast.AsyncFunctionDef] = []
     decoders = {"json.loads", "json.load", "_json_object"}
-    decoders.update(
-        node.asname or node.name
-        for statement in ast.walk(tree)
-        if isinstance(statement, ast.ImportFrom) and statement.module == "json"
-        for node in statement.names
-        if node.name in {"loads", "load"}
-    )
     stream_decoders: set[str] = set()
-
-    for statement in ast.walk(tree):
-        if isinstance(statement, ast.Import):
-            for imported in statement.names:
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            functions.append(node)
+        elif isinstance(node, ast.Import):
+            for imported in node.names:
                 binding = imported.asname or imported.name
                 if imported.name == "json":
                     decoders.update(f"{binding}.{name}" for name in ("loads", "load"))
                 stream_decoders.update(f"{binding}.{name}" for name in _STREAM_LINE_DECODERS.get(imported.name, set()))
-        elif isinstance(statement, ast.ImportFrom):
-            for imported in statement.names:
+        elif isinstance(node, ast.ImportFrom):
+            if node.module == "json":
+                decoders.update(
+                    imported.asname or imported.name for imported in node.names if imported.name in {"loads", "load"}
+                )
+            module_name = node.module or ""
+            for imported in node.names:
                 binding = imported.asname or imported.name
-                if imported.name in _STREAM_LINE_DECODERS.get(statement.module or "", set()):
+                if imported.name in _STREAM_LINE_DECODERS.get(module_name, set()):
                     stream_decoders.add(binding)
-                qualified = f"{statement.module}.{imported.name}"
+                qualified = f"{node.module}.{imported.name}"
                 stream_decoders.update(f"{binding}.{name}" for name in _STREAM_LINE_DECODERS.get(qualified, set()))
-    while True:
-        expanded = decoders | {
-            function.name
-            for function in functions
-            if any(isinstance(node, ast.Call) and _name(node.func) in decoders for node in ast.walk(function))
-        }
-        if expanded == decoders:
-            break
-        decoders = expanded
-    violations: set[int] = set()
 
+    scope_data: list[
+        tuple[
+            bool,
+            list[tuple[set[str], ast.expr]],
+            list[tuple[set[str], ast.expr]],
+            list[tuple[int, str, list[ast.expr]]],
+        ]
+    ] = []
+    function_callees: list[tuple[str, set[str]]] = []
     module = ast.Module(
         body=[node for node in tree.body if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))]
     )
     for scope in [module, *functions]:
-        nodes = list(ast.walk(scope))
+        has_splitlines = False
+        assignments: list[tuple[set[str], ast.expr]] = []
+        loops: list[tuple[set[str], ast.expr]] = []
+        calls: list[tuple[int, str, list[ast.expr]]] = []
+        callees: set[str] = set()
+        for node in ast.walk(scope):
+            if isinstance(node, (ast.Assign, ast.AnnAssign, ast.NamedExpr)) and node.value is not None:
+                targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+                assigned = set().union(*(_names(target) for target in targets))
+                assignments.append((assigned, node.value))
+            elif isinstance(node, (ast.For, ast.AsyncFor, ast.comprehension)):
+                loops.append((_names(node.target), node.iter))
+            elif isinstance(node, ast.Call):
+                if isinstance(node.func, ast.Attribute) and node.func.attr == "splitlines":
+                    has_splitlines = True
+                callee = _name(node.func)
+                if callee:
+                    callees.add(callee)
+                calls.append((node.lineno, callee, node.args))
+        if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            function_callees.append((scope.name, callees))
+        scope_data.append((has_splitlines, assignments, loops, calls))
+
+    while True:
+        expanded = decoders | {name for name, callees in function_callees if callees & decoders}
+        if expanded == decoders:
+            break
+        decoders = expanded
+
+    violations: set[int] = set()
+    for has_splitlines, assignments, loops, calls in scope_data:
+        if not has_splitlines:
+            continue
         sequences: set[str] = set()
         items: set[str] = set()
-
         while True:
             before = sequences.copy(), items.copy()
-            for node in nodes:
-                if isinstance(node, (ast.Assign, ast.AnnAssign, ast.NamedExpr)) and node.value is not None:
-                    targets = node.targets if isinstance(node, ast.Assign) else [node.target]
-                    assigned = set().union(*(_names(target) for target in targets))
-                    if _split_source(node.value, sequences):
-                        sequences.update(assigned)
-                    if _item_source(node.value, items):
-                        items.update(assigned)
-                elif isinstance(node, (ast.For, ast.AsyncFor, ast.comprehension)) and _split_source(node.iter, sequences):
-                    items.update(_names(node.target))
+            for assigned, value in assignments:
+                if _split_source(value, sequences):
+                    sequences.update(assigned)
+                if _item_source(value, items):
+                    items.update(assigned)
+            for target_names, iterable in loops:
+                if _split_source(iterable, sequences):
+                    items.update(target_names)
             if before == (sequences, items):
                 break
-        for node in nodes:
-            if isinstance(node, ast.Call) and (
-                _name(node.func) in decoders
-                and any(_names(arg) & items for arg in node.args)
-                or _name(node.func) in stream_decoders
-                and any(_split_source(arg, sequences) for arg in node.args)
+        for lineno, callee, args in calls:
+            if (
+                callee in decoders
+                and any(_names(arg) & items for arg in args)
+                or callee in stream_decoders
+                and any(_split_source(arg, sequences) for arg in args)
             ):
-                violations.add(node.lineno)
+                violations.add(lineno)
     return sorted(violations)
 
 

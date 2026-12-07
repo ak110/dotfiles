@@ -58,6 +58,7 @@ from agent_toolkit._common import private_notes as _private_notes
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.wi_layout import DATED_NAME
 from agent_toolkit._git import command as _git_command
+from agent_toolkit._plan import selection as _plan_selection
 
 _DISPLAY_REASONS = {"dependency-unmet-internal": "blocked", "dependency-unmet-external": "blocked"}
 
@@ -81,7 +82,7 @@ class RepositorySnapshot:
 
     @property
     def lane_limit(self) -> int:
-        return (len(self.candidates) + 9) // 10
+        return _plan_selection.lane_bound(len(self.candidates))
 
     def candidate_records(self) -> list[dict[str, object]]:
         now = datetime.datetime.now(datetime.UTC)

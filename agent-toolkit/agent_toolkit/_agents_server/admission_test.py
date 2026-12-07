@@ -56,6 +56,7 @@ def _write_status(
 @pytest.mark.parametrize(
     ("setting", "cpus", "expected"),
     [
+        ("1.5x", 6, 9),
         ("2.5x", 6, 15),
         ("2.5x", 12, 30),
         ("1x", 1, 1),
@@ -76,7 +77,7 @@ def test_invalid_settings_are_rejected(value: str) -> None:
 
 def test_default_setting_limits_by_cpu_count(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(admission.os, "cpu_count", lambda: 4)
-    assert admission.configured_limit().value == 10
+    assert admission.configured_limit().value == 6
 
 
 def test_working_parents_are_counted_and_only_parents_waiting_for_admission_are_not(tmp_path: pathlib.Path) -> None:

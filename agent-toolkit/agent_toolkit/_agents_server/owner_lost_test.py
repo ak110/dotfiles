@@ -610,3 +610,53 @@ def test_stop_recorded_executor_reclaims_descendant_started_after_first_listing(
         late_descendant.arm(tmp_path, monkeypatch.setattr)
         assert recorded_process.stop_recorded_executor(identity) is None
     late_descendant.assert_released(tmp_path)
+
+
+def test_stranded_scan_skips_roots_without_pending_files(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from agent_toolkit._common import status_reader
+
+    (shared_layout.status_directory("empty-root-1", tmp_path)).mkdir(parents=True)
+    (shared_layout.status_directory("empty-root-2", tmp_path)).mkdir(parents=True)
+    _write_old_root(tmp_path, "通知本文")
+    session_registry.publish(
+        _SESSION_ID,
+        state=session_registry.PublicationState.PENDING_RUNNING,
+        cwd=str(tmp_path),
+        launcher_session_id=_LAUNCHER,
+        owner_root_session_id=_OLD_ROOT,
+        state_root=tmp_path,
+    )
+
+    checked_live: list[str] = []
+    original_live = status_reader.root_has_live_writer
+
+    def spy_live(root: str, state_root: pathlib.Path | None = None, *, cutoff: datetime.datetime | None = None) -> bool:
+        checked_live.append(root)
+        return original_live(root, state_root, cutoff=cutoff)
+
+    loaded_roots: list[str] = []
+    original_load = status_reader.load_root
+
+    def spy_load(root: str, state_root: pathlib.Path | None = None, **kwargs: Any) -> Any:
+        loaded_roots.append(root)
+        return original_load(root, state_root, **kwargs)
+
+    monkeypatch.setattr(status_reader, "root_has_live_writer", spy_live)
+    monkeypatch.setattr(status_reader, "load_root", spy_load)
+
+    pending_roots = owner_lost.stranded_roots_with_pending(_NEW_ROOT, tmp_path)
+    assert pending_roots == [_OLD_ROOT]
+    assert checked_live == [_OLD_ROOT]
+
+    notices = owner_lost.read_stranded_notices(
+        _SESSION_ID, _NEW_ROOT, tmp_path, recipient_session_id=_LAUNCHER, roots=["empty-root-1", _OLD_ROOT]
+    )
+    assert len(notices) == 1
+    assert set(loaded_roots) == {_OLD_ROOT}
+
+    loaded_roots.clear()
+    other_notices = owner_lost.read_stranded_notices(
+        "other-session-without-notice", _NEW_ROOT, tmp_path, recipient_session_id=_LAUNCHER, roots=["empty-root-1", _OLD_ROOT]
+    )
+    assert other_notices == []
+    assert loaded_roots == []

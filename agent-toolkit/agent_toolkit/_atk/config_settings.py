@@ -183,9 +183,8 @@ MUTABLE_KEY_DEFAULTS = {
     "repositories": "{}",
     "session_review_auto_start": "true",
     **WEEKLY_KEY_DEFAULTS,
-    # agents_serverが同時に作業させる委譲先の上限。論理CPU数への係数（例: 2.5x）、絶対値、offを受け付ける。
-    # 既定値の根拠と測り直し方はdocs/development/design-agents-server-start.mdにある。  pyfltr: allow-comment
-    "agents_concurrency": "2.5x",
+    # 委譲先の同時作業上限（1.5x・絶対値・off）。根拠: docs/development/design-agents-server-start.md  pyfltr: allow-comment
+    "agents_concurrency": "1.5x",
     "progress_report_minutes": "0",
     "progress_report_argv": "[]",
     "dotfiles_mode": "full",
@@ -403,7 +402,7 @@ def parse_agents_concurrency(value: str) -> tuple[str, float] | None:
         return "factor", factor
     if text.isdecimal() and int(text) >= 1:
         return "absolute", float(int(text))
-    raise ValueError("受理可能書式: 論理CPU数への係数（例: 2.5x）、1以上の整数（絶対値）、off（無効化）")
+    raise ValueError("受理可能書式: 論理CPU数への係数（例: 1.5x）、1以上の整数（絶対値）、off（無効化）")
 
 
 SETTING_CHOICES = {
@@ -488,7 +487,7 @@ def setting_format(key: str) -> str:
         return "SSHホスト名のJSON文字列配列"
     return {
         "repositories": "リポジトリIDと登録属性のJSONオブジェクト",
-        "agents_concurrency": "上限の整数、論理CPU数への倍率（例: 2.5x）、またはoff",
+        "agents_concurrency": "上限の整数、論理CPU数への倍率（例: 1.5x）、またはoff",
         "claude_worker_quota_margin_percent": "0以上100未満の数値（%）",
         "account_settings": "<engine>:<アカウント識別子>をキーとし、対象の設定キーと値を持つJSONオブジェクト",
         "progress_report_minutes": "0以上の整数（分）",

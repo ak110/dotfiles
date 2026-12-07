@@ -432,9 +432,20 @@ async def seed_from_previous(
     await hub.seed(inventory, observed=observed)
 
 
+SERVICE_AGGREGATE_SECONDS = 3.0
+
+
 class ServiceStatusWriter(status_file.StatusFileWriter):
-    def __init__(self, sessions, identity, hub: ProjectionHub, **kwargs) -> None:
-        super().__init__(sessions, identity, state_root=hub.state_root, **kwargs)
+    def __init__(
+        self,
+        sessions,
+        identity,
+        hub: ProjectionHub,
+        *,
+        aggregate_seconds: float = SERVICE_AGGREGATE_SECONDS,
+        **kwargs,
+    ) -> None:
+        super().__init__(sessions, identity, state_root=hub.state_root, aggregate_seconds=aggregate_seconds, **kwargs)
         self._hub = hub
         self._admitted = False
         self._last_snapshot: dict | None = None
