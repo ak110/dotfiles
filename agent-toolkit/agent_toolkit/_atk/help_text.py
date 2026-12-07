@@ -365,6 +365,7 @@ HELP["atk lane integrate"]["description"] += (
     "\nリポジトリの検証: 統合先か候補のcommitのpyproject.tomlが[tool.agent-toolkit.lane-integration]のverification（argv配列）を持てば、"
     "Git統合を伴う統合でCLIが末尾に統合先の完全OIDを付けて候補のworktreeで毎回実行する。"
     "manifestの検証が成功してもこれが失敗すれば統合先を進めない。"
+    "依頼やmanifestの書き方に依らないため、レビューの実施記録の照合など統合の前に必ず通す検査をここへ置く。"
     "argvに--verification-manages-slotがあればコマンド自身が共有枠を取り、無ければCLIが取る。"
 )
 HELP["atk wi add"]["description"] += (
