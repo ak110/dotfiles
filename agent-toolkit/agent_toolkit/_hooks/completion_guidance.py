@@ -43,6 +43,7 @@ _OPTIONS_WITH_VALUE = frozenset(
         "--body-file",
         "--draft-base",
         "--cooldown-until",
+        "--cooldown-reason",
         "--move-user-comment",
         "--opening-output",
     }

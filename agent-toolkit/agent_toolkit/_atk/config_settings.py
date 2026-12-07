@@ -23,7 +23,7 @@ from agent_toolkit._common import (
 )
 from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._common.atomic_file import atomic_write
-lazy from agent_toolkit._atk import config_repositories
+lazy from agent_toolkit._atk import config_repositories, config_secret_readers
 
 CONFIG_FILENAME = "config.json"
 
@@ -285,7 +285,7 @@ def load_config() -> dict[str, str]:
         return {}
     if not isinstance(data, dict):
         return {}
-    return local_setting_strings(data)
+    return local_setting_strings(_revealed_secrets(data))
 
 
 def local_setting_strings(data: Mapping[str, Any]) -> dict[str, str]:
@@ -308,7 +308,28 @@ def load_config_strict() -> dict[str, Any]:
             f"設定ファイル{path}がJSONのobjectではない",
             next_action=f"{path}をJSONのobjectへ直して再実行する",
         )
-    return data
+    try:
+        return _revealed_secrets(data)
+    except ValueError as error:
+        raise _next_action.ActionableError(
+            f"設定ファイル{path}の資格情報を読めない: {error}",
+            next_action="atk config setで該当する資格情報の設定を入れ直す",
+        ) from error
+
+
+def _revealed_secrets(data: dict[str, Any]) -> dict[str, Any]:
+    return {
+        key: env_values.reveal(value) if key in env_values.SETTING_FILES and isinstance(value, str) else value
+        for key, value in data.items()
+    }
+
+
+def _plaintext_secret_keys(config: Mapping[str, Any]) -> list[str]:
+    return [
+        key
+        for key in env_values.SETTING_FILES
+        if isinstance(value := config.get(key), str) and value and not value.startswith(env_values.OBFUSCATED_PREFIX)
+    ]
 
 
 def shared_settings_path(*, fetch_if_stale: bool = False) -> pathlib.Path | None:
@@ -327,6 +348,15 @@ def shared_settings_path(*, fetch_if_stale: bool = False) -> pathlib.Path | None
 
         background_sync.schedule_if_stale(root)
     return root.resolve() / SHARED_SETTINGS_FILENAME
+
+
+def shared_storage_path() -> pathlib.Path | None:
+    """共有する値の保存先を返す。  pyfltr: allow-comment
+
+    private-notesが無いかGitの作業ツリーでない端末は共有先が無いため`None`を返す。
+    """
+    path = shared_settings_path()
+    return path if path is not None and (path.parent / ".git").exists() else None
 
 
 def load_shared_settings(path: pathlib.Path) -> dict[str, str]:
@@ -368,7 +398,24 @@ def local_config_lock(path: pathlib.Path) -> Generator[None]:
 
 
 def write_config_locked(path: pathlib.Path, config: dict[str, Any]) -> None:
+    if _plaintext_secret_keys(config) and config_secret_readers.ready():
+        config = {
+            key: env_values.obfuscate(value) if key in env_values.SETTING_FILES and isinstance(value, str) else value
+            for key, value in config.items()
+        }
     atomic_write(path, json.dumps(config, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
+
+
+def obfuscate_stored_secrets() -> bool:
+    path = config_file_path()
+    if not path.exists():
+        return False
+    with local_config_lock(path):
+        stored = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(stored, dict) or not _plaintext_secret_keys(stored) or not config_secret_readers.ready():
+            return False
+        write_config_locked(path, stored)
+    return True
 
 
 def save_config(config: dict[str, Any]) -> None:
@@ -698,6 +745,34 @@ def _merged_repositories(
     return merged
 
 
+REPOSITORY_SCOPE_LABELS = {
+    "shared": "共有",
+    "no-origin": "この端末だけ（originが無いため共有しない）",
+    "no-shared": "この端末だけ（共有先のprivate-notesが無い端末）",
+    "pending": "この端末だけ（共有設定へ移す前の登録。次の実行で移す）",
+}
+
+
+def repository_scopes() -> dict[str, str]:
+    """登録ごとに、共通属性の保存先（`REPOSITORY_SCOPE_LABELS`のキー）を返す。  pyfltr: allow-comment"""
+    local = load_config_strict().get("repositories", "{}")
+    path = shared_storage_path()
+    shared = config_repositories.parse_shared(
+        (load_shared_settings(path).get("repositories") if path is not None else None) or "{}"
+    )
+    scopes = {}
+    for repo_id in config_repositories.merge(
+        shared, config_repositories.parse_local(local if isinstance(local, str) else "{}")
+    ):
+        if repo_id in shared:
+            scopes[repo_id] = "shared"
+        elif not config_repositories.is_shared_id(repo_id):
+            scopes[repo_id] = "no-origin"
+        else:
+            scopes[repo_id] = "no-shared" if path is None else "pending"
+    return scopes
+
+
 def repository_branch_settings(
     *, settings: dict[str, dict[str, Any]] | None = None
 ) -> dict[str, config_repositories.BranchSettings]:
@@ -759,13 +834,15 @@ def raw_mutable_setting(
         local = local_setting_strings(load_config_strict())
     if key in SPLIT_SETTING_KEYS:
         return json.dumps(_merged_repositories(local.get(key, "{}")), ensure_ascii=False)
-    if key in local:
-        return local[key]
     if key in SHARED_SETTING_KEYS:
+        # 端末側に残る共有キーは共有設定へ移すまでの値で、共有に値があれば共有の値で動く。  pyfltr: allow-comment
         if shared is None:
             path = shared_settings_path(fetch_if_stale=True)
             shared = load_shared_settings(path) if path is not None else {}
-        return shared.get(key, default if fallback is None else fallback)
+        if key in shared:
+            return shared[key]
+    if key in local:
+        return local[key]
     return default if fallback is None else fallback
 
 

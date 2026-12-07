@@ -12,6 +12,7 @@ from agent_toolkit._atk.serve.browser_support_test import (  # noqa: F401  # pyl
     _ScreenHarness,
 )
 from agent_toolkit._testing import wi_entry_files
+from agent_toolkit._testing.serve_browser_sessions_support import _show_all_events
 
 pytestmark = [pytest.mark.browser]
 _FILENAME = "20260102-030405-001.md"
@@ -104,7 +105,7 @@ async def test_session_reference_links_keep_their_own_actions(screen_harness: _S
     url = screen_harness.base_url + "/sessions"
     if surface != "label":
         (record,) = (screen_harness.root.parent / "claude" / "projects").glob("*/*.jsonl")
-        url += "?" + urlencode({"host": "browser-test", "engine": "claude", "path": record.as_posix()})
+        url += "?" + urlencode({"host": "browser-test", "engine": "claude", "path": record.as_posix(), "view": "all"})
     await page.goto(url)
     expect = playwright.async_api.expect
 
@@ -242,6 +243,11 @@ async def test_session_reference_links_are_independent_on_touch(screen_harness: 
         summary = page.locator("#sessions .session-tree-row", has_text=_LABEL)
         await _open_reference(page, summary.get_by_role("link", name=_FILENAME, exact=True), touch=True)
         await summary.get_by_role("button", name=f"セッションを開く: {_LABEL}").tap()
+        await _show_all_events(page)
+        # 表示の切り替えは直前の位置の記録を開くため、閉じた見出しの操作を確かめる前に閉じる。  # pyfltr: allow-comment
+        await page.evaluate(
+            "() => document.querySelectorAll('#detail details.event[open]').forEach(node => { node.open = false; })"
+        )
         block = page.locator("#detail .kind-tool_call")
         heading = block.locator(":scope > summary")
         await heading.wait_for(state="visible")

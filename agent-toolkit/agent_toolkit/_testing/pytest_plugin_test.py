@@ -612,3 +612,25 @@ def test_timeout_report_names_what_async_test_awaits(tmp_path: pathlib.Path) -> 
     assert result.returncode == 1, result.stdout + result.stderr
     assert "Timeout" in result.stdout
     assert "in async child_ready()" in result.stdout, result.stdout
+
+
+@pytest.mark.parametrize(
+    ("short", "maxprocesses", "expected_numprocesses", "expected_maxprocesses"),
+    [(False, None, 4, 3), (False, 2, 4, 2), (True, None, 0, 3)],
+)
+def test_cmdline_main_limits_workers_and_runs_short_runs_without_workers(
+    monkeypatch: pytest.MonkeyPatch,
+    short: bool,
+    maxprocesses: int | None,
+    expected_numprocesses: int,
+    expected_maxprocesses: int,
+) -> None:
+    """少数の試験の判定とホストのCPU数による上限を、同じhookで両方適用する。  pyfltr: allow-comment"""
+    monkeypatch.setattr(pytest_plugin, "_is_short_run", lambda config: short)
+    monkeypatch.setattr(pytest_plugin.worker_budget, "host_worker_limit", lambda: 3)
+    monkeypatch.delenv(pytest_plugin.short_pytest.LAUNCH_ENV, raising=False)
+    config = SimpleNamespace(option=SimpleNamespace(numprocesses=4, maxprocesses=maxprocesses), stash={})
+    hook = pytest_plugin.pytest_cmdline_main(cast(Any, config))
+    next(hook)
+    assert (config.option.numprocesses, config.option.maxprocesses) == (expected_numprocesses, expected_maxprocesses)
+    assert config.stash[pytest_plugin._SHORT_RUN] is short

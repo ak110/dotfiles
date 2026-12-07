@@ -219,6 +219,7 @@ def _validate_add_args(args: argparse.Namespace) -> None:
                 ("--choices", args.choices),
                 ("--depends-on", args.depends_on),
                 ("--cooldown-until", args.cooldown_until),
+                ("--cooldown-reason", args.cooldown_reason),
                 ("--target-repo", args.target_repo),
                 ("--target-branch", args.target_branch),
                 ("--source", args.source),

@@ -262,7 +262,7 @@ function hasNonStateFilters() {
   const query = buildQuery();
   return query.has('q') || query.get('type') !== 'all' || query.get('answered') !== 'all' ||
     query.has('important') || query.has('target_repo') || query.has('target_branch') || query.has('source') ||
-    query.has('merge_pending');
+    query.has('merge_pending') || query.has('cooldown');
 }
 
 function renderEmptyState() {
@@ -355,6 +355,7 @@ export function buildQuery(page = wiState.currentPage) {
   parameters.set('period', byId('period-filter').value);
   if (byId('important-filter').value !== 'all') parameters.set('important', byId('important-filter').value);
   if (byId('merge-pending-filter').value !== 'all') parameters.set('merge_pending', byId('merge-pending-filter').value);
+  if (byId('cooldown-filter').value !== 'all') parameters.set('cooldown', byId('cooldown-filter').value);
   const source = byId('source-filter').value;
   const values = {
     target_repo: byId('target-filter').value,
@@ -441,12 +442,13 @@ function renderEffectiveConditions(collisions = repositoryCollisionNames()) {
   }
   for (const [key, label] of [['q', '検索'], ['type', '種別'], ['answered', '回答'],
     ['important', '重要'], ['target_repo', '対象リポジトリ'], ['target_branch', '系統'], ['source', 'source'],
-    ['merge_pending', '取り込み']]) {
+    ['merge_pending', '取り込み'], ['cooldown', 'cooldown']]) {
     const value = query.get(key);
     if (value && !(value === 'all' && ['type', 'answered'].includes(key))) {
       const option = {type: KIND_LABELS, answered: {yes: '回答済み', no: '未回答'},
         important: {yes: '重要', no: '非重要'},
-        merge_pending: {yes: '取り込み待ち', no: '取り込み待ち以外'}}[key]?.[value];
+        merge_pending: {yes: '取り込み待ち', no: '取り込み待ち以外'},
+        cooldown: {yes: 'cooldown中', no: 'cooldown中以外'}}[key]?.[value];
       labels.push(`${label}: ${key === 'target_repo' ? selectedRepository(value) : option ?? value}`);
     }
   }

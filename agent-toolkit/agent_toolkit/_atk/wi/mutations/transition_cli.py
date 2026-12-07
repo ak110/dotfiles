@@ -15,6 +15,7 @@ from agent_toolkit._atk.wi import frontmatter as _frontmatter
 from agent_toolkit._atk.wi import lease as _lease
 from agent_toolkit._atk.wi import show as _wi_show
 from agent_toolkit._atk.wi.constants import WI_STATE_INBOX, normalized_wi_type
+from agent_toolkit._atk.wi.mutations import transition_preflight as _preflight
 from agent_toolkit._atk.wi.mutations.targets import candidate_local_worktree
 from agent_toolkit._atk.wi.mutations.transitions import apply_bulk_transition, transition_entries
 
@@ -46,6 +47,12 @@ def _bulk_transition(
     commit = getattr(args, "commit", None)
     skip_push = getattr(args, "skip_push", False)
     cooldown_days = getattr(args, "cooldown_days", None)
+    cooldown_reason, hold_reason = _preflight.validate_wait_options(
+        action,
+        cooldown_days=cooldown_days,
+        cooldown_reason=getattr(args, "cooldown_reason", None),
+        hold_reason=getattr(args, "reason", None) if action == "hold" else None,
+    )
     local_worktree = (
         candidate_local_worktree(_single_target_repo(args.target_repo)) if action == "adopt" or commit is not None else None
     )
@@ -70,6 +77,8 @@ def _bulk_transition(
             effect_check_reason=getattr(args, "effect_check_reason", None),
             actor_is_agent=actor_is_agent,
             answer_dispositions=getattr(args, "answer_dispositions", None),
+            cooldown_reason=cooldown_reason,
+            hold_reason=hold_reason,
         )
 
     filenames = _bulk.bulk_apply_entries(
@@ -212,6 +221,7 @@ def cmd_hold(args: argparse.Namespace, private_notes: pathlib.Path, now: datetim
         target_repo=args.target_repo,
         state=args.state,
         actor_is_agent=is_agent_environment(),
+        hold_reason=getattr(args, "reason", None),
     )
     _outcome.report_success(f"{len(filenames)}件をholdへ移した: {', '.join(filenames)}")
     _report_user_fields(private_notes, filenames)
@@ -259,6 +269,7 @@ def cmd_return_to_inbox(args: argparse.Namespace, private_notes: pathlib.Path, n
         target_repo=args.target_repo,
         state=args.state,
         cooldown_days=args.cooldown_days,
+        cooldown_reason=getattr(args, "cooldown_reason", None),
     )
     _outcome.report_success(f"{len(filenames)}件をinboxへ差し戻した: {', '.join(filenames)}")
     _report_user_fields(private_notes, filenames)

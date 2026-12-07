@@ -481,12 +481,14 @@ async def test_codex_reserve_margin_saves_a_blank_as_the_plan_value_and_rejects_
     page = screen_harness.page
     expect = playwright.async_api.expect
     await page.goto(screen_harness.base_url + "/usage")
+    await _wait_usage_loaded(page)
     codex = page.locator("#usage-content .metric-section").filter(has_text="Codex（browser-test")
     details = await _open_account_settings(codex)
     margin = details.locator("form").filter(has=page.get_by_label("取り置きの幅", exact=True))
     field = margin.get_by_label("取り置きの幅", exact=True)
     await expect(field).to_have_attribute("placeholder", "プランごとの値")
-    hint = margin.locator(".account-setting-hint")
+    row = _account_row(codex, "codex_worker_quota_margin_percent")
+    hint = row.locator(".setting-description")
     await expect(hint).to_have_text(
         "Codexの週次枠の取り置きで、使用率の閾値を100%から差し引く幅（%）。"
         "空欄（プランごとの値）、または0以上100未満の数値（%）で入力する。"
@@ -494,7 +496,7 @@ async def test_codex_reserve_margin_saves_a_blank_as_the_plan_value_and_rejects_
     await field.fill("20")
     await margin.get_by_role("button", name="保存").click()
     await expect(margin.locator('[id$="-status"]')).to_have_text("保存しました。")
-    await expect(details.locator("summary")).to_contain_text("取り置きの幅 20%")
+    await expect(row.locator("summary .settings-current-values")).to_have_text("20%")
 
     await field.fill("")
     await field.press_sequentially("e")
@@ -507,7 +509,7 @@ async def test_codex_reserve_margin_saves_a_blank_as_the_plan_value_and_rejects_
     await field.fill("")
     await margin.get_by_role("button", name="保存").click()
     await expect(margin.locator('[id$="-status"]')).to_have_text("保存しました。")
-    await expect(details.locator("summary")).to_contain_text("取り置きの幅 プランごとの値")
+    await expect(row.locator("summary .settings-current-values")).to_have_text("プランごとの値")
     assert json.loads(config.resolve_mutable_setting("account_settings")) == {
         "codex:codex-shared": {"codex_worker_quota_margin_percent": ""}
     }

@@ -2,7 +2,8 @@
 
 共有の実行枠の数だけpytestが同時に動き、それぞれが`-n`の固定値のworkerを起動すると、
 論理CPU数の少ないホストでは検証だけでCPUが飽和する（2026年12月7日のeuryale、6CPUで枠2×worker 4）。
-担当（Claude CodeのCLI）とagents_server・`atk serve`の常時の消費を残し、残りを枠の数で分ける。
+担当（Claude CodeのCLI）とagents_server・`atk serve`の常時の消費と、少数の試験専用の枠（`short_pytest.MAX_CPUS`）の分を残し、
+残りを枠の数で分ける。
 """
 
 from __future__ import annotations
@@ -11,6 +12,8 @@ import collections.abc
 import os
 
 from pyfltr.command import execution_slot
+
+from agent_toolkit._common import short_pytest
 
 # 2026年12月7日のeuryaleの60秒の標本で計約1.45CPU。  pyfltr: allow-comment
 # 内訳はCLI 16プロセス0.82、agents_server 0.29、`atk serve` 0.13、その他0.21。  pyfltr: allow-comment
@@ -24,7 +27,7 @@ def worker_limit(environ: collections.abc.Mapping[str, str], cpus: int | None, s
     """
     if environ.get("GITHUB_ACTIONS") == "true":
         return None
-    return max(1, ((cpus or 1) - RESERVED_CPUS) // max(1, slots))
+    return max(1, ((cpus or 1) - RESERVED_CPUS - short_pytest.MAX_CPUS) // max(1, slots))
 
 
 def host_worker_limit() -> int | None:

@@ -29,9 +29,13 @@ from agent_toolkit._atk.wi import readiness as _wi_readiness
 from agent_toolkit._atk.wi import snapshot as _wi_snapshot
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import uwi_scan as _wi_uwi_scan
+from agent_toolkit._atk.wi import waits as _waits
 from agent_toolkit._atk.wi.constants import (
     OBSERVATION_ONLY_RESUME_LINE,
+    WI_COOLDOWN_REASON_KEY,
+    WI_HOLD_RECORD_KEY,
     WI_PROCESSABLE_STATES,
+    WI_STATE_HOLD,
     WI_STATE_INBOX,
     WI_STATE_PROCESSING,
     WI_STATES,
@@ -204,6 +208,13 @@ def _state_readiness(state: str, filename: str, readiness: ReadinessResult) -> s
     return "ready" if filename in readiness.ready else "blocked"
 
 
+def _hold_suffix(value: object) -> str:
+    """保留中の項目の主体・時刻・理由を、一覧の行へ並べる形にする。記録の無い保留は未記録と示す。  pyfltr: allow-comment"""
+    record = _waits.describe_hold(value) or {}
+    holder = record.get("session") or record.get("owner") or record.get("host") or "未記録"
+    return f" held_at={record.get('at', '未記録')} held_by={holder} hold_reason={record.get('reason', '未記録')}"
+
+
 def print_entries(
     selected: list[_wi_entries.EntryRecord],
     readiness: ReadinessResult,
@@ -254,7 +265,10 @@ def print_entries(
                 reason_suffix = f" target_branch={branch}{reason_suffix}"
             if reason == "cooldown-until":
                 cooldown_until = dict(readiness.cooldown_values)[path.name]
-                reason_suffix += f" cooldown_until={cooldown_until}"
+                cooldown_reason = parsed[0].get(WI_COOLDOWN_REASON_KEY) if parsed is not None else None
+                reason_suffix += f" cooldown_until={cooldown_until} cooldown_reason={cooldown_reason or '未記録'}"
+            if state == WI_STATE_HOLD and parsed is not None:
+                reason_suffix += _hold_suffix(parsed[0].get(WI_HOLD_RECORD_KEY))
             if parsed is not None and parsed[0].get("effect_check"):
                 reason_suffix += f" effect_check={parsed[0]['effect_check']}"
                 effect_reason = _effect_check.pending_reason(text)
@@ -302,6 +316,13 @@ def _staleness(
     return {"status": "current", "later_commit_count": len(timestamps)}
 
 
+def _json_text(value: object) -> str | None:
+    """保存値を文字列のまま返す。YAMLが日時へ解釈した値はISO 8601へ戻す。  pyfltr: allow-comment"""
+    if value is None:
+        return None
+    return value.isoformat() if isinstance(value, datetime.datetime) else str(value)
+
+
 def _print_json_entries(
     selected: list[_wi_entries.EntryRecord],
     readiness: ReadinessResult,
@@ -339,6 +360,9 @@ def _print_json_entries(
             "priority_reason": _priority.reason_of(metadata, body),
             "effect_check": (parse_frontmatter(text) or ({}, ""))[0].get("effect_check"),
             "effect_check_reason": _effect_check.pending_reason(text),
+            "cooldown_until": _json_text(metadata.get("cooldown_until")),
+            "cooldown_reason": _json_text(metadata.get(WI_COOLDOWN_REASON_KEY)),
+            "hold_record": _waits.describe_hold(metadata.get(WI_HOLD_RECORD_KEY)) if state == WI_STATE_HOLD else None,
             "summary": summary,
         }
         if include_staleness:

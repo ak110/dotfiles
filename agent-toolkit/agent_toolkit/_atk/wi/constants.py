@@ -51,6 +51,12 @@ WI_STATE_PROCESSING = "processing"
 
 WI_LEASE_KEY = "lease"
 
+WI_COOLDOWN_REASON_KEY = "cooldown_reason"
+"""冷却期限（`cooldown_until`）が解ける契機。期限と一緒に保存し、期限の無い保存では残さない。  pyfltr: allow-comment"""
+
+WI_HOLD_RECORD_KEY = "hold_record"
+"""保留した主体・時刻・理由。holdの保存でだけ残す。  pyfltr: allow-comment"""
+
 WI_STATE_HOLD = "hold"
 """ユーザーまたはエージェントが編集中であり、自動処理の対象外。"""
 

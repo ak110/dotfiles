@@ -38,7 +38,9 @@ atk wi submit --show REQUEST_ID
 対象の作業をモデル別ランチャーで行う場合の終了と再開については、[Claude Codeのモデル別ランチャー](claude-code-guide.md#claude-codeのモデル別ランチャー)を参照。
 
 ユーザーが書いた本文を直接登録する場合は、`atk wi add --body-file <本文ファイル>`を実行する。
-`atk wi add --cooldown-until '2026-10-11T12:00:00+09:00' --body-file <本文ファイル>`のように、指定時刻まで処理を始めないAWIも登録できる。
+`atk wi add --cooldown-until '2026-10-11T12:00:00+09:00' --cooldown-reason '<解除の契機>' --body-file <本文ファイル>`のように、指定時刻まで処理を始めないAWIも登録できる。
+解除の契機（上流の公開、利用枠の回復など、期限で解ける理由と日付の根拠）は必須で、`atk wi list`に期限と並んで表示される。
+競合の解消やCIの修正のように作業で解ける条件には期限を使わない。
 
 ユーザー発話から通常AWIを起票したい場合はエージェントに `/agent-toolkit:atk-mode add-awi-by-user <要求>` で依頼する。
 登録済みのAWIをコメントに沿って整理し直す場合は `/agent-toolkit:atk-mode process-user-comments` を使う。
@@ -53,7 +55,8 @@ atk wi submit --show REQUEST_ID
 
 登録済みAWIの原文・対象・目的・完成条件を変える場合は、ユーザーが本文を直接編集せず、コメント欄に変更を書いてエージェントへ上記の更新を依頼する。
 原要求に関係しない変更は、ユーザーが検収なしで実行できる。
-再処理抑制期限だけを変える例は `atk wi edit <ファイル名> --cooldown-until <日時>`。
+再処理抑制期限だけを変える例は `atk wi edit <ファイル名> --cooldown-until <日時> --cooldown-reason <解除の契機>`。
+`--cooldown-until ''`で期限と契機を外す。
 処理を一時的に止めるには`atk wi hold <ファイル名>`、再開するには`atk wi unhold <ファイル名>`を使う。
 処理中の項目は保留せず、変更内容を新しいAWIとして登録する。
 

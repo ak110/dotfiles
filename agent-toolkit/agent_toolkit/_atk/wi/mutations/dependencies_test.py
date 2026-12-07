@@ -156,6 +156,7 @@ def test_cooldown_return_rejects_uwi_without_frontmatter_changes(
             filenames=["uwi.md"],
             now=_FIXED_DT,
             cooldown_days=3,
+            cooldown_reason="上流の公開待ち",
         )
 
     assert path.read_text(encoding="utf-8") == original

@@ -19,7 +19,7 @@ from agent_toolkit._common.atomic_file import atomic_write
 
 
 def _wait_release(root: pathlib.Path, label: str) -> None:
-    deadline = time.monotonic() + 40
+    deadline = time.monotonic() + 150
     while not (root / f"{label}.release").exists():
         if time.monotonic() >= deadline:
             raise TimeoutError(f"解放の指示が届かない: {label}")

@@ -24,6 +24,7 @@
 | ネイティブの役割と名前 | `fieldset` と `legend` がまとまりを表す。複数の `nav` では「画面」「設定の分類」などが区別になる |
 | フォーカス | DOMからの除去と `inert` は非表示パネルへの到達を防ぐ手段 |
 | 状態通知 | 件数や完了には `role="status"`、すぐ気付く必要があるエラーには `role="alert"` が対応する |
+| 明るさの段階 | `oklch()` は主要ブラウザーで2023年5月から使え、Baselineは広く利用可能（[web-features](https://github.com/web-platform-dx/web-features)の`oklch`、2026年12月確認） |
 | 表示と地域 | `text-underline-offset`、 `font-variant-numeric: tabular-nums`、 `Intl` |
 | 補足の展開 | `details` と `summary` |
 | 解説の要点と補足 | 設定の引き継ぎを解説する原稿では、「旧設定を読み込んでから保存する。保存後の設定は古いバージョンでは開けない」を本文に置き、「保存形式の違い」の補足だけを展開要素へ移す。図を使う版は読み込みから保存への流れを本文の後に図で示す |

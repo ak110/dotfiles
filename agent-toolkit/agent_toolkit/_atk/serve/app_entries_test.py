@@ -293,3 +293,46 @@ async def test_entries_reject_invalid_merge_pending(tmp_path: pathlib.Path) -> N
 
     assert response.status_code == 400
     assert "merge_pending" in (await response.get_json())["error"]
+
+
+_COOLDOWN_FUTURE = (datetime.datetime.now(datetime.UTC) + datetime.timedelta(days=1)).isoformat()
+_COOLDOWN_PAST = (datetime.datetime.now(datetime.UTC) - datetime.timedelta(days=1)).isoformat()
+_COOLDOWN_ENTRIES = {
+    "cooling.md": ("inbox", "awi", f"cooldown_until: '{_COOLDOWN_FUTURE}'\n"),
+    "expired.md": ("inbox", "awi", f"cooldown_until: '{_COOLDOWN_PAST}'\n"),
+    "held.md": ("hold", "awi", f"cooldown_until: '{_COOLDOWN_FUTURE}'\n"),
+    "question.md": ("inbox", "uwi", f"cooldown_until: '{_COOLDOWN_FUTURE}'\n"),
+    "plain.md": ("inbox", "awi", ""),
+}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("cooldown", "expected"),
+    [
+        (None, set(_COOLDOWN_ENTRIES)),
+        ("yes", {"cooling.md"}),
+        ("no", set(_COOLDOWN_ENTRIES) - {"cooling.md"}),
+    ],
+)
+async def test_entries_filter_cooldown_like_the_status_badge(
+    tmp_path: pathlib.Path, cooldown: str | None, expected: set[str]
+) -> None:
+    for filename, (state_name, kind, extra) in _COOLDOWN_ENTRIES.items():
+        _fixed_path(tmp_path, filename).write_text(
+            f"---\nstate: {state_name}\ntype: {kind}\ntarget_repo: example/repo\n{extra}---\n\n本文\n", encoding="utf-8"
+        )
+    query = "" if cooldown is None else f"&cooldown={cooldown}"
+
+    response = await _serve_app(tmp_path).test_client().get(f"/api/entries?status=all&period=all{query}")
+
+    assert response.status_code == 200
+    assert {item["filename"] for item in (await response.get_json())["entries"]} == expected
+
+
+@pytest.mark.asyncio
+async def test_entries_reject_invalid_cooldown(tmp_path: pathlib.Path) -> None:
+    response = await _serve_app(tmp_path).test_client().get("/api/entries?status=all&cooldown=maybe")
+
+    assert response.status_code == 400
+    assert "cooldown" in (await response.get_json())["error"]
