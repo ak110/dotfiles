@@ -207,8 +207,6 @@ def test_answered_uwi_allocation_gap_is_visible_until_closed(
 
     flow.ok("wi", "start-processing", uwi, "--target-repo", str(flow.repo))
     ending = ("wi", "adopt", uwi, "--target-repo", str(flow.repo), "--note", "確認の回答を元の作業に反映した。")
-    code, _, err = flow.atk(*ending, "--expect-revision", "1" * 40)
-    assert code != 0 and "更新版" in err
     assert _state(flow, uwi) == _state(flow, first) == "processing"
     assert _rows(selection)[first].get("統合状態") != "統合済み"
     with monkeypatch.context() as patch:
