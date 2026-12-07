@@ -535,3 +535,16 @@ def test_start_input_checks_carry_recorded_kind() -> None:
     assert kind(launch_requests.require_start_cwd) == "missing_required"
     assert kind(launch_requests.validate_start_label, "a--b") == "type_mismatch"
     assert kind(launch_requests.validate_model_type_for_mode, "explore", "execute") == "other"
+
+
+def test_freeform_orchestrate_is_accepted_only_for_the_supervisor_launch(tmp_path: pathlib.Path) -> None:
+    """`orchestrate`は上限の数と待ちから外れるため、自由本文ではスーパーバイザーの起動だけに許す。pyfltr: allow-comment"""
+    from agent_toolkit._atk.loop import supervisor  # pylint: disable=import-outside-toplevel
+
+    arguments = supervisor.Supervisor(tmp_path / "supervisor", AsyncMock())._arguments()  # pylint: disable=protected-access
+    mode = arguments.pop("mode")
+    arguments.pop("cwd")
+    launch_requests.validate_start_inputs(mode, **arguments)
+    for label in (None, "delegate", "audit"):
+        with pytest.raises(StartInputError):
+            launch_requests.validate_model_type_for_mode("delegate", "orchestrate", label=label)

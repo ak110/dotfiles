@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import pathlib
 import runpy
 import sys
@@ -54,6 +55,24 @@ SCRIPT_PATHS = {
     "progress-report-send": pathlib.Path("agent_toolkit/_atk/progress_report.py"),
 }
 
+# 長く動く分析・計測が検証とCPUを奪い合って検証を時間切れにしないよう、POSIXで優先度を下げる。  pyfltr: allow-comment
+# 2026年12月7日に`wi-stage-costs`が0.56CPUを40分以上使った。  pyfltr: allow-comment
+BACKGROUND_SCRIPTS = frozenset(
+    {
+        "wi-stage-costs",
+        "cost-metrics",
+        "history-compare",
+        "session-review-evidence",
+        "session-review-prepare",
+        "warning-count",
+        "continuation-count",
+        "fix-rework",
+        "effect-candidates",
+        "research-sources",
+    }
+)
+BACKGROUND_NICENESS = 10
+
 
 def build_parser(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
@@ -92,8 +111,16 @@ def registered_script_path(script_name: str) -> pathlib.Path:
     return target
 
 
+def _lower_priority() -> None:
+    """スクリプトは同じプロセスで動くため、相対値で下げると呼ぶたびに累積する。絶対値で1回だけ下げる。pyfltr: allow-comment"""
+    if os.getpriority(os.PRIO_PROCESS, 0) < BACKGROUND_NICENESS:
+        os.setpriority(os.PRIO_PROCESS, 0, BACKGROUND_NICENESS)
+
+
 def dispatch(args: argparse.Namespace) -> int:
     target = registered_script_path(args.script_name)
+    if args.script_name in BACKGROUND_SCRIPTS and hasattr(os, "setpriority"):
+        _lower_priority()
     script_args = list(args.script_args)
     if script_args[:1] == ["--"]:
         script_args.pop(0)

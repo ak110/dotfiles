@@ -520,7 +520,7 @@ def test_lane_integrate_help_passes_complete_writer_set_initially_and_on_resume(
     assert examples
     for example in examples:
         parsed = atk._build_parser().parse_args(shlex.split(example)[1:])  # pylint: disable=protected-access
-        assert parsed.session_id == "<担当セッションID>"
+        assert parsed.session_id is None
         assert parsed.writer_session == ["<合意済み書込担当のセッションID>", "<別の合意済み書込担当のセッションID>"]
 
 

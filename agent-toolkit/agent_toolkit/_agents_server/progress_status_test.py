@@ -477,3 +477,15 @@ def test_underfilled_lanes_are_reported_only_when_the_limit_is_full_with_waiting
         report.freshness["checked_at"] = "fixture"
         summary = progress_status.format_text(report)
         assert "通常のレーンのWI 1・1・1・1件" in summary and "未割当39件" in summary
+
+
+def test_cpu_saturation_names_the_action_to_take(monkeypatch: pytest.MonkeyPatch) -> None:
+    """CPUの飽和の要対応は、見送る処置を本文に示す。  pyfltr: allow-comment"""
+    monkeypatch.setattr(progress_status.status_resources, "load_pressure", lambda: (25.0, 6))
+    monkeypatch.setattr(progress_status.status_resources, "queue_pressure", lambda _now: None)
+    report = progress_status.Report()
+    progress_status._resources(report, 0.0)  # pylint: disable=protected-access
+    [issue] = [item for item in report.attention if item["kind"] == "cpu_saturated"]
+    assert "長い試行・計測・分析スクリプトの開始" in issue["description"]
+    report.freshness["checked_at"] = "2026-12-07T13:18:00+09:00"
+    assert "長い試行・計測・分析スクリプトの開始" in progress_status.format_text(report)

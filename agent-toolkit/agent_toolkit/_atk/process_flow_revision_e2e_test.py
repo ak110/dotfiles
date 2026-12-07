@@ -329,3 +329,46 @@ def test_state_transition_with_expected_revision_resends_after_temporary_rejecti
         assert rejections.read_text(encoding="utf-8").split() == ["rejected", "accepted"]
         assert "[rejected]" in flow.ok("wi", "show", name)
         flow.assert_notes_synced()
+
+
+def test_lease_renewal_does_not_change_compared_requirement(flow: _Flow) -> None:
+    """リースの延長と値を変えない表記の書き戻しだけのcommitは照合を通し、本文や他の値の変更では止める。pyfltr: allow-comment"""
+    name = _add_awi(flow, "lease")
+    flow.ok("wi", "commit")
+    flow.ok("wi", "start-processing", name, "--target-repo", str(flow.repo))
+    other = _other_notes(flow)
+    path = next(other.glob(f"20??/??/{name}"))
+    path.write_text(path.read_text().replace("state: processing\n", "state: processing\ndetailed: true\n", 1), encoding="utf-8")
+    git_repository.run_git(other, "commit", "-am", "詳細化")
+    git_repository.run_git(other, "push")
+    revision = json.loads(flow.ok("wi", "show", name, "--revision-only"))["revision"]
+
+    def push(change: str, message: str) -> None:
+        git_repository.run_git(other, "pull", "--rebase")
+        text = path.read_text()
+        if change == "lease":
+            assert "  expires:" in text and "detailed: true" in text
+            text = text.replace("detailed: true", "detailed: 'true'", 1)
+            text = "\n".join(
+                "  expires: '2099-01-01T00:00:00+00:00'" if line.startswith("  expires:") else line for line in text.split("\n")
+            )
+        else:
+            text += "\n着手後の要求の変更。\n"
+        path.write_text(text, encoding="utf-8")
+        git_repository.run_git(other, "commit", "-am", message)
+        git_repository.run_git(other, "push")
+
+    push("lease", "リースの延長")
+    current = json.loads(flow.ok("wi", "show", name, "--revision-only"))["revision"]
+    assert current != revision
+    assert json.loads(flow.ok("wi", "show", name, "--revision-only", "--expect-revision", revision))["revision"] == current
+    assert json.loads(flow.ok("wi", "show", "--expect-revisions", json.dumps({name: revision}))) == {
+        "revisions": {name: revision}
+    }
+    push("body", "本文の変更")
+    code, _, err = flow.atk("wi", "show", name, "--revision-only", "--expect-revision", revision)
+    assert code != 0 and "着手後にWIが更新された" in err
+    code, _, err = flow.atk("wi", "show", "--expect-revisions", json.dumps({name: revision}))
+    assert code != 0 and "着手後にWIが更新された" in err
+    code, _, err = flow.atk("wi", "adopt", name, "--expect-revision", revision, "--target-repo", str(flow.repo))
+    assert code != 0 and "着手後に更新された" in err
