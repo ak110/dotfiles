@@ -30,7 +30,6 @@ def test_session_start_temp_notice_points_to_registered_directory(
     host: str,
     delegated: bool,
 ) -> None:
-    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
     setattr_in_managed_temp_modules(monkeypatch, "_state_root_path", lambda: tmp_path / "external-state")
     identity = ProcessIdentity(42, 1.0, "linux:00000000-0000-0000-0000-000000000001:42")
     monkeypatch.setattr(session_activity, "host_process", lambda: session_activity.HostProcess(host, identity))
@@ -53,7 +52,6 @@ def test_subagent_start_notifies_existing_session_temp_without_creating(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
     setattr_in_managed_temp_modules(monkeypatch, "_state_root_path", lambda: tmp_path / "external-state")
     rules_context.main(json.dumps({"hook_event_name": "SessionStart", "source": "startup", "session_id": "session-3"}))
     _output(capsys)
@@ -76,7 +74,6 @@ def test_subagent_start_without_parent_session_temp_omits_notice(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
     setattr_in_managed_temp_modules(monkeypatch, "_state_root_path", lambda: tmp_path / "external-state")
 
     rules_context.main(json.dumps({"hook_event_name": "SubagentStart", "session_id": "no-parent-area"}))
@@ -87,7 +84,6 @@ def test_subagent_start_without_parent_session_temp_omits_notice(
 def test_subagent_start_separates_temp_files_and_reuses_agent_directory(
     capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
-    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
     setattr_in_managed_temp_modules(monkeypatch, "_state_root_path", lambda: tmp_path / "external-state")
     rules_context.main(json.dumps({"hook_event_name": "SessionStart", "source": "startup", "session_id": "parent"}))
     _output(capsys)

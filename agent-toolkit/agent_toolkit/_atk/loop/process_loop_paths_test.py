@@ -17,7 +17,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk.loop import cli, runner
+from agent_toolkit._atk.loop import cli, runner, supervisor_records
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._common import service_load
 
@@ -33,11 +33,11 @@ class _Agents:
         self.stopped: list[str] = []
         self.turns: list[Callable[[str], object]] = []
 
-    def start(self, key: str, arguments: Mapping[str, Any]) -> sv.Launch:
+    def start(self, key: str, arguments: Mapping[str, Any]) -> supervisor_records.Launch:
         known = [k for k, _ in self.launches]
         if key not in known:
             self.launches.append((key, dict(arguments)))
-        return sv.Launch("started", f"orch-{[k for k, _ in self.launches].index(key) + 1}")
+        return supervisor_records.Launch("started", f"orch-{[k for k, _ in self.launches].index(key) + 1}")
 
     def stop(self, session_id: str) -> None:
         self.stopped.append(session_id)
@@ -65,6 +65,9 @@ class _Agents:
 
     def registered_lanes(self) -> set[str] | None:
         return set()
+
+    def integration_queue(self) -> list[tuple[str, str, list[str]]]:
+        return []
 
     def notify(self, title: str) -> None:
         raise AssertionError(f"スーパーバイザーが止まった通知: {title}")
@@ -111,6 +114,8 @@ def _agents(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> _Agents:
     monkeypatch.setattr(runner.sessions, "Waiter", _Waiter)
     monkeypatch.setattr(runner.children, "ensure_service", lambda session_id: None)
     monkeypatch.setattr(runner, "generation", lambda root: "gen-1")
+    # 手元のdotfilesの公開中の配布物へ移らず、試験のコードのまま動かす。  # pyfltr: allow-comment
+    monkeypatch.setattr(runner, "published_root", lambda running: None)
     monkeypatch.setattr(runner, "_TICK_SECONDS", 0.0)
     monkeypatch.setattr(runner, "_CHECK_SECONDS", 0.0)
     for name in (

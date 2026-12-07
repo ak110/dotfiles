@@ -233,6 +233,11 @@ def _branch_field(branch: str | None) -> dict[str, str]:
     return {} if branch is None else {wi_branches.KEY: branch}
 
 
+def _cooling_down(kind: str | None, state: str, metadata: dict[str, typing.Any], now: datetime.datetime) -> bool:
+    until = wi_readiness.applicable_cooldown_until(kind, metadata.get("cooldown_until"))
+    return state == wi_constants.WI_STATE_INBOX and until is not None and until > now
+
+
 def _awaiting_observation(kind: str, state: str, text: str) -> bool:
     if kind != wi_constants.WI_TYPE_AWI or state not in wi_constants.WI_PROCESSABLE_STATES:
         return False
@@ -407,6 +412,7 @@ class Operations:
         query_terms = [term for term in filters.get("q", "").casefold().split(" ") if term]
         period_weeks = PERIOD_WEEKS.get(filters.get("period", "all"))
         created_after = datetime.datetime.now() - datetime.timedelta(weeks=period_weeks) if period_weeks is not None else None
+        now = datetime.datetime.now(datetime.UTC)
         states = wi_filters.resolve_states(status_filter)
         resolver_cache: dict[str, str | None] = {}
         target_repo_matcher = wi_filters.TargetRepoMatcher(target_repo_filter, resolver_cache=resolver_cache)
@@ -449,9 +455,12 @@ class Operations:
                 indexed.state, wi_filters.merge_branch(indexed.kind, metadata)
             ) != (merge_pending_filter == "yes"):
                 continue
-            source = _json_compatible(metadata.get("source"))
-            if filters.get("source_empty") == "true" and not (source is None or isinstance(source, str) and not source.strip()):
+            cooldown_filter = filters.get("cooldown", "all")
+            if cooldown_filter != "all" and _cooling_down(indexed.kind, indexed.state, metadata, now) != (
+                cooldown_filter == "yes"
+            ):
                 continue
+            source = _json_compatible(metadata.get("source"))
             item_target_repo = _json_compatible(metadata.get("target_repo"))
             if not wi_filters.selection_matches(
                 kind=indexed.kind,
@@ -466,8 +475,6 @@ class Operations:
                 continue
             item_branch = _target_branch(metadata, item_target_repo, branch_registry)
             if target_branch_filter is not None and item_branch != target_branch_filter:
-                continue
-            if filters.get("source_kind") and ("unset" if source is None else "set") != filters["source_kind"]:
                 continue
             if query_terms:
                 search_values = (
@@ -549,6 +556,18 @@ class Operations:
             for row in entries
             if row.state in wi_constants.WI_ACTIVE_STATES
         ], warnings
+
+    def merge_awi_names(self) -> tuple[frozenset[str], list[dict[str, str]]]:
+        """終了済みを含む全状態のWIから、マージ用AWIのファイル名を返す。
+
+        `atk status`と同じ母集団と述語（`wi_filters.merge_branch`）で統合レーンを判定するためであり、
+        統合の途中で一部のマージ用AWIが終了しても統合レーンを通常のレーンに数えない。
+        pyfltr: allow-comment
+        """
+        entries, warnings = self._entry_index.scan(wi_constants.WI_STATES)
+        return frozenset(
+            row.path.name for row in entries if wi_filters.merge_branch(row.kind, row.metadata) is not None
+        ), warnings
 
     def entries_with_warnings(
         self,

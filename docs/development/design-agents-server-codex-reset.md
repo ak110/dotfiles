@@ -9,8 +9,8 @@
 
 | エンジン | 止める条件 | 止める範囲 | 判定の実装 |
 | --- | --- | --- | --- |
-| Claude | `claude_worker_quota_guard`（端末ごとの設定、既定`true`）が有効で、週次枠のリセット時点の見込み使用率が閾値を超える、または上限到達済み。閾値は100から`claude_worker_quota_margin_percent`（端末ごとの設定、初期値`10`、0以上100未満）を引いた値で、初期値では90%である。入切と余裕幅はアカウントごとの値（共有設定`account_settings`）を端末の値より優先する。5時間枠では止めない。欠落か5分より古い観測があれば、判定前に`refresh_claude`で1回取り直す。期限切れの観測では止めない | サブスクリプションを使う新規の委譲（従量課金2巡目は対象外）。`start`の`claude_quota_override`で1回だけ続行できる | `_common/claude_quota_guard.py`と`_agents_server/manager_start.py`の`_check_claude_quota` |
-| Codex | 週次の使用率が契約プランの閾値以上 | サブスクリプションを使う新規の委譲と、既存の会話の新しいturn（従量課金2巡目は対象外）。実行中のturnは止めない | `_common/codex_reserve.py`と`_agents_server/codex_weekly_reserve.py` |
+| Claude | `claude_worker_quota_guard`（アカウントごとの設定、既定`true`）が有効で、週次枠のリセット時点の見込み使用率が閾値を超える、または上限到達済み。閾値は100から`claude_worker_quota_margin_percent`（アカウントごとの設定、初期値`10`、0以上100未満）を引いた値で、初期値では90%である。入切と余裕幅は共有設定`account_settings`のアカウントの行だけから引き、行に値が無ければ初期値を使う。5時間枠では止めない。欠落か5分より古い観測があれば、判定前に`refresh_claude`で1回取り直す。期限切れの観測では止めない | サブスクリプションを使う新規の委譲（従量課金2巡目は対象外）。`start`の`claude_quota_override`で1回だけ続行できる | `_common/claude_quota_guard.py`と`_agents_server/manager_start.py`の`_check_claude_quota` |
+| Codex | `codex_worker_quota_guard`（アカウントごとの設定、既定`true`）が有効で、週次の使用率が閾値以上。閾値は`codex_worker_quota_margin_percent`（アカウントごとの設定、初期値は空欄）が空欄なら契約プランの値、数値なら100からその値を引いた値である。入切と幅は共有設定`account_settings`のアカウントの行だけから引き、行に値が無ければ初期値を使う | サブスクリプションを使う新規の委譲と、既存の会話の新しいturn（従量課金2巡目は対象外）。実行中のturnは止めない | `_common/codex_reserve.py`と`_agents_server/codex_weekly_reserve.py` |
 
 Claudeの週次枠は、窓の開始からの平均で予測する。
 5時間枠は保護の対象にしない。

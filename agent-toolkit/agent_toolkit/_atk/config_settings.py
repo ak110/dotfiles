@@ -4,27 +4,26 @@ import contextlib
 import dataclasses
 import json
 import math
-import os
 import pathlib
 import re
 import sys
 from collections.abc import Generator, Mapping
 from typing import Any
 
-lazy import platformdirs
-
 from agent_toolkit._common import (
     claude_quota_guard,
+    codex_reserve,
     env_values,
     file_lock,
     payg_budget,
     private_notes,
     runtime_environment,
+    storage_locations,
     weekly_work,
 )
 from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._common.atomic_file import atomic_write
-lazy from agent_toolkit._atk import config_repositories
+lazy from agent_toolkit._atk import config_repositories, config_secret_readers
 
 CONFIG_FILENAME = "config.json"
 
@@ -177,6 +176,8 @@ MUTABLE_KEY_DEFAULTS = {
     "codex_payg_account": "",
     "claude_worker_quota_guard": "true",
     "claude_worker_quota_margin_percent": "10",
+    "codex_worker_quota_guard": "true",
+    "codex_worker_quota_margin_percent": "",
     "account_settings": "{}",
     "claude_code_mode": "true",
     "weekly_research_x_env": "",
@@ -185,8 +186,8 @@ MUTABLE_KEY_DEFAULTS = {
     "repositories": "{}",
     "session_review_auto_start": "true",
     **WEEKLY_KEY_DEFAULTS,
-    # agents_serverが同時に作業させる委譲先の上限。論理CPU数への係数（例: 2.5x）、絶対値、offを受け付ける。
-    "agents_concurrency": "2.5x",
+    # 委譲先の同時作業上限（1.5x・絶対値・off）。根拠: docs/development/design-agents-server-start.md  pyfltr: allow-comment
+    "agents_concurrency": "1.5x",
     "progress_report_minutes": "0",
     "progress_report_argv": "[]",
     "dotfiles_mode": "full",
@@ -219,24 +220,13 @@ HOST_SETTING_REASONS = {
     "codex_payg_weekly_budget_usd": "従量課金の契約と支出の上限が端末のアカウントに結び付くため",
     "claude_payg_account": "端末ごとに従量課金で使うアカウントが異なるため",
     "codex_payg_account": "端末ごとに従量課金で使うアカウントが異なるため",
-    "claude_worker_quota_guard": "端末のアカウントごとにClaudeのリセット権を使う週だけ保護を切にできるようにするため",
-    "claude_worker_quota_margin_percent": "端末のアカウントごとの週次枠の使い方に合わせて余裕幅を変えられるようにするため",
 }
 
-# アカウントごとに値を持てる設定キー。値は共有設定の`account_settings`の行へ置く。  pyfltr: allow-comment
+# アカウントごとに値を持つ設定キー。値は共有設定の`account_settings`の行だけに置き、端末の値を持たない。  pyfltr: allow-comment
 ACCOUNT_SETTING_KEYS = {
     "claude": ("claude_worker_quota_guard", "claude_worker_quota_margin_percent", "claude_usage_limit_wait"),
-    "codex": ("codex_usage_limit_wait", "codex_fast_mode"),
+    "codex": ("codex_worker_quota_guard", "codex_worker_quota_margin_percent", "codex_usage_limit_wait", "codex_fast_mode"),
 }
-ACCOUNT_SETTING_TITLES = {
-    "claude_worker_quota_guard": "週次枠の保護",
-    "claude_worker_quota_margin_percent": "余裕幅",
-    "claude_usage_limit_wait": "利用上限での待機",
-    "codex_usage_limit_wait": "利用上限での待機",
-    "codex_fast_mode": "高速モード",
-}
-"""アカウントごとの設定を画面で示す短い名前。  pyfltr: allow-comment"""
-
 ACCOUNT_SETTING_ENGINE = {key: engine for engine, keys in ACCOUNT_SETTING_KEYS.items() for key in keys}
 
 SPLIT_SETTING_KEYS = frozenset({"repositories"})
@@ -259,25 +249,7 @@ CONFIG_ENV_PREFIX = "AGENT_TOOLKIT_CONFIG_"
 
 
 def config_dir() -> pathlib.Path:
-    """platformdirsの設定ディレクトリ解決規約に従い、設定ファイル配置ディレクトリを返す。
-
-    `appauthor=False`はWindowsでappnameが二重階層になる挙動を防ぐ。
-    """
-    caller = runtime_environment.current()
-    if caller is not None:
-        env = caller.environment
-        if os.name == "nt":
-            base = (
-                pathlib.Path(env["LOCALAPPDATA"])
-                if env.get("LOCALAPPDATA")
-                else runtime_environment.home() / "AppData" / "Local"
-            )
-        else:
-            base = (
-                pathlib.Path(env["XDG_CONFIG_HOME"]) if env.get("XDG_CONFIG_HOME") else runtime_environment.home() / ".config"
-            )
-        return (base if base.is_absolute() else caller.cwd / base) / "agent-toolkit"
-    return pathlib.Path(platformdirs.user_config_dir("agent-toolkit", appauthor=False))
+    return storage_locations.config_dir()
 
 
 def config_file_path() -> pathlib.Path:
@@ -298,7 +270,7 @@ def load_config() -> dict[str, str]:
         return {}
     if not isinstance(data, dict):
         return {}
-    return local_setting_strings(data)
+    return local_setting_strings(_revealed_secrets(data))
 
 
 def local_setting_strings(data: Mapping[str, Any]) -> dict[str, str]:
@@ -321,7 +293,28 @@ def load_config_strict() -> dict[str, Any]:
             f"設定ファイル{path}がJSONのobjectではない",
             next_action=f"{path}をJSONのobjectへ直して再実行する",
         )
-    return data
+    try:
+        return _revealed_secrets(data)
+    except ValueError as error:
+        raise _next_action.ActionableError(
+            f"設定ファイル{path}の資格情報を読めない: {error}",
+            next_action="atk config setで該当する資格情報の設定を入れ直す",
+        ) from error
+
+
+def _revealed_secrets(data: dict[str, Any]) -> dict[str, Any]:
+    return {
+        key: env_values.reveal(value) if key in env_values.SETTING_FILES and isinstance(value, str) else value
+        for key, value in data.items()
+    }
+
+
+def _plaintext_secret_keys(config: Mapping[str, Any]) -> list[str]:
+    return [
+        key
+        for key in env_values.SETTING_FILES
+        if isinstance(value := config.get(key), str) and value and not value.startswith(env_values.OBFUSCATED_PREFIX)
+    ]
 
 
 def shared_settings_path(*, fetch_if_stale: bool = False) -> pathlib.Path | None:
@@ -330,7 +323,7 @@ def shared_settings_path(*, fetch_if_stale: bool = False) -> pathlib.Path | None
     `fetch_if_stale`は値を読むだけの入口が指定し、`atk wi`を使わないホストでも他ホストの変更が届くよう、
     最終取得が古ければ裏の取得を予約する。同期で送信する書込の入口は、予約したworkerの送信と衝突するため指定しない。
     """
-    root = private_notes.default_private_notes(runtime_environment.home())
+    root = private_notes.default_private_notes(storage_locations.home())
     if not root.is_dir():
         return None
     if fetch_if_stale:
@@ -340,6 +333,15 @@ def shared_settings_path(*, fetch_if_stale: bool = False) -> pathlib.Path | None
 
         background_sync.schedule_if_stale(root)
     return root.resolve() / SHARED_SETTINGS_FILENAME
+
+
+def shared_storage_path() -> pathlib.Path | None:
+    """共有する値の保存先を返す。  pyfltr: allow-comment
+
+    private-notesが無いかGitの作業ツリーでない端末は共有先が無いため`None`を返す。
+    """
+    path = shared_settings_path()
+    return path if path is not None and (path.parent / ".git").exists() else None
 
 
 def load_shared_settings(path: pathlib.Path) -> dict[str, str]:
@@ -381,7 +383,24 @@ def local_config_lock(path: pathlib.Path) -> Generator[None]:
 
 
 def write_config_locked(path: pathlib.Path, config: dict[str, Any]) -> None:
+    if _plaintext_secret_keys(config) and config_secret_readers.ready():
+        config = {
+            key: env_values.obfuscate(value) if key in env_values.SETTING_FILES and isinstance(value, str) else value
+            for key, value in config.items()
+        }
     atomic_write(path, json.dumps(config, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
+
+
+def obfuscate_stored_secrets() -> bool:
+    path = config_file_path()
+    if not path.exists():
+        return False
+    with local_config_lock(path):
+        stored = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(stored, dict) or not _plaintext_secret_keys(stored) or not config_secret_readers.ready():
+            return False
+        write_config_locked(path, stored)
+    return True
 
 
 def save_config(config: dict[str, Any]) -> None:
@@ -422,7 +441,7 @@ def parse_agents_concurrency(value: str) -> tuple[str, float] | None:
         return "factor", factor
     if text.isdecimal() and int(text) >= 1:
         return "absolute", float(int(text))
-    raise ValueError("受理可能書式: 論理CPU数への係数（例: 2.5x）、1以上の整数（絶対値）、off（無効化）")
+    raise ValueError("受理可能書式: 論理CPU数への係数（例: 1.5x）、1以上の整数（絶対値）、off（無効化）")
 
 
 SETTING_CHOICES = {
@@ -431,6 +450,7 @@ SETTING_CHOICES = {
     PROCESS_LOOP_SERVICE_SETTING: ("true", "false"),
     "claude_usage_limit_wait": ("never", "five-hour", "always"),
     "claude_worker_quota_guard": ("true", "false"),
+    "codex_worker_quota_guard": ("true", "false"),
     "claude_code_mode": ("true", "false"),
     "codex_usage_limit_wait": ("never", "five-hour", "always"),
     "codex_fast_mode": ("auto", "true", "false"),
@@ -462,7 +482,12 @@ _SETTING_DESCRIPTIONS = {
         "（工程別設定の他の候補と予算内の従量課金による起動は止めない）"
     ),
     "claude_worker_quota_margin_percent": "Claudeの週次枠の保護で、見込み使用率を100%から差し引く余裕幅（%）",
-    "account_settings": "アカウントごとの設定の表（Claudeの保護・待機、Codexの待機・高速モード）",
+    "codex_worker_quota_guard": (
+        "Codexの週次枠の使用率が取り置きの閾値に達した時に、Codexのサブスク接続による新規起動と新しいturnを止めるか"
+        "（工程別設定の他の候補と予算内の従量課金による起動は止めない）"
+    ),
+    "codex_worker_quota_margin_percent": "Codexの週次枠の取り置きで、使用率の閾値を100%から差し引く幅（%）",
+    "account_settings": "アカウントごとの設定の表（Claudeの保護・待機、Codexの取り置き・待機・高速モード）",
     "claude_code_mode": "対話Claude CodeでCode Modeを有効にするか",
     "claude_usage_limit_wait": "Claudeの利用上限に達した場合に回復を待つ範囲",
     "codex_usage_limit_wait": "Codexの利用上限に達した場合に回復を待つ範囲",
@@ -507,8 +532,9 @@ def setting_format(key: str) -> str:
         return "SSHホスト名のJSON文字列配列"
     return {
         "repositories": "リポジトリIDと登録属性のJSONオブジェクト",
-        "agents_concurrency": "上限の整数、論理CPU数への倍率（例: 2.5x）、またはoff",
+        "agents_concurrency": "上限の整数、論理CPU数への倍率（例: 1.5x）、またはoff",
         "claude_worker_quota_margin_percent": "0以上100未満の数値（%）",
+        "codex_worker_quota_margin_percent": "空欄（プランごとの値）、または0以上100未満の数値（%）",
         "account_settings": "<engine>:<アカウント識別子>をキーとし、対象の設定キーと値を持つJSONオブジェクト",
         "progress_report_minutes": "0以上の整数（分）",
         "progress_report_argv": "空でない文字列を並べたJSON配列（空配列は未設定）",
@@ -580,6 +606,8 @@ def validate_mutable_setting(key: str, value: str) -> None:
         payg_budget.parse_account(value)
     elif key == "claude_worker_quota_margin_percent":
         claude_quota_guard.parse_margin_percent(value)
+    elif key == "codex_worker_quota_margin_percent":
+        codex_reserve.parse_margin_percent(value)
     elif key == "account_settings":
         parse_account_settings(value)
     elif key in PROVIDER_KEYS:
@@ -702,6 +730,34 @@ def _merged_repositories(
     return merged
 
 
+REPOSITORY_SCOPE_LABELS = {
+    "shared": "共有",
+    "no-origin": "この端末だけ（originが無いため共有しない）",
+    "no-shared": "この端末だけ（共有先のprivate-notesが無い端末）",
+    "pending": "この端末だけ（共有設定へ移す前の登録。次の実行で移す）",
+}
+
+
+def repository_scopes() -> dict[str, str]:
+    """登録ごとに、共通属性の保存先（`REPOSITORY_SCOPE_LABELS`のキー）を返す。  pyfltr: allow-comment"""
+    local = load_config_strict().get("repositories", "{}")
+    path = shared_storage_path()
+    shared = config_repositories.parse_shared(
+        (load_shared_settings(path).get("repositories") if path is not None else None) or "{}"
+    )
+    scopes = {}
+    for repo_id in config_repositories.merge(
+        shared, config_repositories.parse_local(local if isinstance(local, str) else "{}")
+    ):
+        if repo_id in shared:
+            scopes[repo_id] = "shared"
+        elif not config_repositories.is_shared_id(repo_id):
+            scopes[repo_id] = "no-origin"
+        else:
+            scopes[repo_id] = "no-shared" if path is None else "pending"
+    return scopes
+
+
 def repository_branch_settings(
     *, settings: dict[str, dict[str, Any]] | None = None
 ) -> dict[str, config_repositories.BranchSettings]:
@@ -750,26 +806,28 @@ def raw_mutable_setting(
     未知のキーは`KeyError`を送出する。
 
     `account`は`account_identifier`の形の行のキーで、アカウントごとに値を持てるキーだけが表を引く。
+    アカウントごとに値を持てるキーはホストの保存値を読まず、行に値が無ければ初期値を返す。
     """
     default = mutable_setting_default(key)
     explicit = runtime_environment.environment().get(config_env_name(key), "")
     if explicit and key not in SAVED_ONLY_KEYS:
         return explicit
-    if account is not None and key in ACCOUNT_SETTING_ENGINE:
-        row = account_row(account, local=local, shared=shared)
-        if key in row:
-            return row[key]
+    if key in ACCOUNT_SETTING_ENGINE:
+        row = account_row(account, local=local, shared=shared) if account is not None else {}
+        return row.get(key, default if fallback is None else fallback)
     if local is None:
         local = local_setting_strings(load_config_strict())
     if key in SPLIT_SETTING_KEYS:
         return json.dumps(_merged_repositories(local.get(key, "{}")), ensure_ascii=False)
-    if key in local:
-        return local[key]
     if key in SHARED_SETTING_KEYS:
+        # 端末側に残る共有キーは共有設定へ移すまでの値で、共有に値があれば共有の値で動く。  pyfltr: allow-comment
         if shared is None:
             path = shared_settings_path(fetch_if_stale=True)
             shared = load_shared_settings(path) if path is not None else {}
-        return shared.get(key, default if fallback is None else fallback)
+        if key in shared:
+            return shared[key]
+    if key in local:
+        return local[key]
     return default if fallback is None else fallback
 
 

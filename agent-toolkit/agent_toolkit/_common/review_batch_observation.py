@@ -5,13 +5,12 @@ import pathlib
 from collections.abc import Mapping
 from typing import Any, Literal
 
-ANSWER_TRANSITIONS = "manage-wi/references/answer-transitions.md"
-BATCH_PLAYBOOK = "review-session/references/review-session-batch.md"
-ANALYSIS_PLAYBOOK = "review-session/references/review-session-analysis.md"
+ANSWER_TRANSITIONS = "manage-wi/SKILL.md"
+BATCH_PLAYBOOK = "review-session/SKILL.md"
 REPORT_PLAYBOOK = "report-to-user/SKILL.md"
 AGGREGATES = {"review-adoption": "採否集計", "review-second-round": "2回目の合格率"}
 REPORT = "報告用UWI"
-ITEMS = (ANSWER_TRANSITIONS, BATCH_PLAYBOOK, ANALYSIS_PLAYBOOK, *AGGREGATES, REPORT_PLAYBOOK, REPORT)
+ITEMS = (ANSWER_TRANSITIONS, BATCH_PLAYBOOK, *AGGREGATES, REPORT_PLAYBOOK, REPORT)
 LOG_PREFIX = "[batch-observation] "
 VERDICTS = ("実施を確認", "対象外", "未観測", "明確な未達")
 

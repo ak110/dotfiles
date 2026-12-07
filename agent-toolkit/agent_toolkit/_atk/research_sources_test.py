@@ -1,5 +1,6 @@
 import argparse
 import datetime
+import http.client
 import json
 import socket
 import typing
@@ -828,3 +829,72 @@ def test_oversized_subscriptions_rotate_both_kinds_within_budget():
         assert 5 * len(selected_accounts) + 10 * len(selected_queries) <= budget.max_posts
     assert {account for group, _ in selections for account in group} == set(accounts)
     assert {query for _, group in selections for query in group} == set(queries)
+
+
+class _Response:
+    def __init__(self, body: bytes | Exception) -> None:
+        self.status = 200
+        self.body = body
+
+    def __enter__(self) -> _Response:
+        return self
+
+    def __exit__(self, *_args: object) -> None:
+        return None
+
+    def read(self) -> bytes:
+        if isinstance(self.body, Exception):
+            raise self.body
+        return self.body
+
+
+def _truncated() -> http.client.IncompleteRead:
+    return http.client.IncompleteRead(b"[{", 100)
+
+
+@pytest.mark.parametrize("truncations", [1, 99])
+def test_public_read_retries_truncated_body_and_never_returns_partial_body(monkeypatch, truncations):
+    opened: list[str] = []
+
+    def urlopen(request, timeout):
+        del timeout
+        opened.append(request.full_url)
+        return _Response(_truncated() if len(opened) <= truncations else b"[]")
+
+    monkeypatch.setattr(research_sources.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr("pytilpack.functools.time.sleep", lambda _seconds: None)
+    url = "https://api.github.com/repos/openai/codex/releases"
+    if truncations == 1:
+        assert research_sources.default_fetch(url, {}) == (200, b"[]")
+        assert len(opened) == 2
+    else:
+        with pytest.raises(http.client.IncompleteRead):
+            research_sources.default_fetch(url, {})
+        assert 1 < len(opened) < truncations
+
+
+def test_unrecovered_truncation_fails_only_that_source():
+    def truncated(_url):
+        raise _truncated()
+
+    responses = {**_base_responses(), "https://api.github.com/repos/anomalyco/opencode/releases": truncated}
+    sources = _by_source(research_sources.collect(_SLOT, fetch=_Recorded(responses), now=_NOW))
+    assert sources["changelog:opencode"]["status"] == "failed"
+    assert "IncompleteRead" in sources["changelog:opencode"]["reason"]
+    assert sources["changelog:codex"]["status"] != "failed"
+    assert sources["changelog:claude-code"]["status"] != "failed"
+
+
+def test_paid_x_read_is_not_retried_on_truncation(monkeypatch):
+    opened: list[str] = []
+
+    class Opener:
+        def open(self, request, timeout):
+            del timeout
+            opened.append(request.full_url)
+            return _Response(_truncated())
+
+    monkeypatch.setattr(research_sources.urllib.request, "build_opener", lambda *_handlers: Opener())
+    with pytest.raises(http.client.IncompleteRead):
+        research_sources._paid_x_fetch(f"{research_sources.X_API_BASE}/tweets/search/recent", {})
+    assert len(opened) == 1

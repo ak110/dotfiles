@@ -18,7 +18,9 @@ import statistics
 import sys
 from typing import Any
 
-from agent_toolkit._common import host_homes
+import draft_review_rounds
+import wi_review_findings
+from agent_toolkit._common import host_homes, session_record_paths
 from agent_toolkit._common import state_paths as _state_paths
 from wi_stage_costs_lane import _bucket, _put_tokens, _role_key, _seconds, _with_total, lane_costs, review_reruns
 from wi_stage_costs_records import (
@@ -398,6 +400,15 @@ def period_costs(args: argparse.Namespace) -> dict[str, Any]:
         lane["wis"] = sorted(instance["assigned_wis"])
         lane["mode"] = _mode(lane["launcher"], supervisor.get("supervisor_id"), scheduler.get("scheduler_id"))
         lanes.append(lane)
+    tables = None
+    if args.private_notes is not None:
+        mentions = [
+            {name for session_id in instance["sessions"] for name in _cached(cache, session_id, homes).tables}
+            for instance in population
+        ]
+        tables = wi_review_findings.exec_review_findings(args.private_notes, lanes, mentions, period)
+    receipts = _self_review_receipts(args, homes) if args.self_reviews else None
+    children = _children(sessions)
     orchestrator_rows = [(str(entry.get("session_id")), entry) for entry in supervisor.get("orchestrators") or []]
     excluded = {session_id for lane in lanes for session_id in lane["lane_sessions"]}
     excluded |= {session_id for session_id, _ in orchestrator_rows}
@@ -429,6 +440,17 @@ def period_costs(args: argparse.Namespace) -> dict[str, Any]:
         summary[mode]["wis_rejected"] = sum(1 for lane in members for name in lane["wis"] if states.get(name) == "rejected")
         if orchestrators is not None:
             summary[mode]["orchestrators"] = orchestrators
+        if tables is not None:
+            summary[mode]["exec_review_findings"] = wi_review_findings.summarize_findings(members)
+        if receipts is not None:
+            items = [
+                item
+                for lane in members
+                for item in wi_review_findings.self_review_sessions(sessions, children, lane["lane_sessions"])
+            ]
+            summary[mode]["self_reviews"] = wi_review_findings.self_review_costs(
+                items, receipts, lambda session_id: _cached(cache, session_id, homes)
+            )
     return {
         "kind": "wi-stage-costs-period",
         "since": _iso(period[0]),
@@ -443,6 +465,7 @@ def period_costs(args: argparse.Namespace) -> dict[str, Any]:
             for wi in unassigned
             if period[0] <= wi["at"] <= period[1]
         ],
+        **({"exec_review_tables": tables} if tables is not None else {}),
         "modes": summary,
         "lanes": [
             {
@@ -461,10 +484,29 @@ def period_costs(args: argparse.Namespace) -> dict[str, Any]:
                     for name, items in lane["rounds"].items()
                 },
                 "exec_review_rounds": len(lane["rounds"].get("実行レビュー", {})),
+                **(
+                    {
+                        "exec_review_tables": lane["exec_review_findings"]["tables"],
+                        "exec_review_findings_by_round": lane["exec_review_findings"]["findings_by_round"],
+                    }
+                    if "exec_review_findings" in lane
+                    else {}
+                ),
             }
             for lane in lanes
         ],
     }
+
+
+def _self_review_receipts(
+    args: argparse.Namespace, homes: dict[str, pathlib.Path | None]
+) -> dict[str, list[draft_review_rounds._Receipt]]:
+    claude = homes["claude"] or host_homes.claude_config_dir()
+    codex = homes["codex"] or host_homes.codex_home()
+    roots = args.record_root or [claude / "projects", *session_record_paths.codex_record_roots(codex)]
+    # 索引は`review-second-round`と同じ名前で、`--state-dir`の下に置く。  pyfltr: allow-comment
+    index = args.state_dir / "session-review" / "draft-review-index" / draft_review_rounds.index_path(roots).name
+    return wi_review_findings.collect_receipts(roots, index)
 
 
 def _time(value: str) -> datetime.datetime:
@@ -520,6 +562,26 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         metavar="PATH",
         help="常駐スケジューラーの記録。既定は`<state_dir>/process-loop/state.json`。無ければスーパーバイザーが移した`legacy_scheduler_id`を使う。",
+    )
+    period.add_argument(
+        "--private-notes",
+        type=pathlib.Path,
+        default=None,
+        metavar="DIR",
+        help="実行レビューの管理表を保存したprivate-notesの作業ツリー。指定すると、指摘の区分とroundの消費を結ぶ集計を足す。",
+    )
+    period.add_argument(
+        "--self-reviews",
+        action="store_true",
+        help="セルフレビューの担当ごとに、返却の指摘数と消費・入力トークンを並べる集計を足す。",
+    )
+    period.add_argument(
+        "--record-root",
+        type=pathlib.Path,
+        action="append",
+        default=None,
+        metavar="DIR",
+        help="--self-reviewsの返却を読むセッション記録のルート。反復可。既定はClaude Codeの`projects/`とCodexの記録。",
     )
     return parser
 

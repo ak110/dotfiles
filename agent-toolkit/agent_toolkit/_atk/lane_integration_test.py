@@ -24,7 +24,9 @@ from agent_toolkit._testing.lane_integration_support import (
     _merged_integration,
     _write_empty_finalization_manifest,
 )
-from agent_toolkit._testing.lane_support import _create, _create_args, _create_in, _invoke, _selection
+from agent_toolkit._testing.lane_support import _create, _create_args, _create_in, _invoke, _selection, allow_lanes, hold_leases
+
+pytestmark = pytest.mark.usefixtures("own_process_tree")
 
 
 def test_project_verification_can_check_saved_success_without_claiming_slot(
@@ -244,30 +246,35 @@ def test_integrate_public_lifecycle(
     assert stored.get("previous_integration") == previous
     rows = yaml.safe_load(selected.read_text(encoding="utf-8"))["選定"]
     assert [row["WI"] for row in rows if row.get("統合状態") == "統合済み"] == ([done, pending[1]] if handed_off else [done])
-    assert result["selection_integrated"] is not (mixed or late)
+    assert lane_records.allocation(dict(stored))["integrated"] is not (mixed or late)
     if late:
         assert rows[-1]["WI"] == late_wi and "統合状態" not in rows[-1]
-        assert stored["selection"]["processed_wis"] == [done]
-        assert stored["selection"]["lane_wis"] == [done, late_wi]
+        assert stored["processed_wis"] == [done]
+        assert stored["wis"] == [done, late_wi]
         return
     if handed_off:
         assert rows[1]["公開後の観測担当"] == "統括"
         assert "統合状態" not in rows[1]
-        assert stored["selection"]["lane_wis"] == [done, pending[1]]
+        assert stored["wis"] == [done, pending[1]]
         selected.unlink()
         code, after_loss, stderr = _invoke(capsys, *args)
         assert code == 0 and after_loss["phase"] == "finalized", stderr
     if mixed:
-        assert stored["selection"]["integrated"] is False
-        assert stored["selection"]["processed_wis"] == [done]
+        assert stored["processed_wis"] == [done]
         selected.unlink()
+        assert lane_records.allocation(dict(stored))["integrated"] is False
+        # 未処置のWIを処理中の会話がある間は、統合済みのbranchでも回収しない。  pyfltr: allow-comment
+        leases = hold_leases(monkeypatch, dict.fromkeys(pending, "pending-owner"))
         code, held, stderr = _invoke(capsys, "delete")
-        assert code == 1 and held["retained"], stderr
+        assert code == 1 and "割当のWIが処理中" in held["retained"][0]["reason"], stderr
         remaining = json.loads(manifest.read_text(encoding="utf-8"))
         remaining["processed_wis"] = pending
         manifest.write_text(json.dumps(remaining), encoding="utf-8")
-        code, final, stderr = _invoke(capsys, *args)
-        assert code == 0 and final["selection_integrated"] is True, stderr
+        code, final, stderr = _invoke(capsys, *args, "--session-id", "pending-owner")
+        assert code == 0, stderr
+        final_record = json.loads(record_path.read_text(encoding="utf-8"))
+        assert lane_records.allocation(final_record)["integrated"] is True, final_record
+        leases.clear()
     code, deleted, stderr = _invoke(capsys, "delete")
     assert code == 0 and deleted["removed"] == ["lane-01"], stderr
 
@@ -302,7 +309,8 @@ def test_integrate_uses_registered_composed_candidate(
     source = pathlib.Path(record["worktree"])
     (source / "work.txt").write_text("成果", encoding="utf-8")
     source_head = git_repository.commit_all(source, "成果")
-    code, candidate, stderr = _create_in(capsys, monkeypatch, record["session_id"], repo, selected, lane_id="lane-02")
+    allow_lanes(monkeypatch, 3)
+    code, candidate, stderr = _create_in(capsys, monkeypatch, "lane-test-session", repo, selected, lane_id="lane-02")
     assert code == 0, stderr
     tree = pathlib.Path(candidate["worktree"])
     git_repository.run_git(tree, "merge", "--ff-only", source_head)
@@ -326,20 +334,25 @@ def test_integrate_uses_registered_composed_candidate(
     assert code != 0 and "現在HEADがレビュー対象HEADと一致しない" in stderr
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == target_base
     unrelated = git_repository.init_repository(tmp_path / "other", initial_branch="main", commit_message="別のリポジトリ")
-    for owner, candidate_repo, rejection in (
-        (record["session_id"], unrelated, "リポジトリ"),
-        ("another-owner", repo, "同じ所有session"),
+    leased_wi = "20261023-000000-009.md"
+    hold_leases(monkeypatch, {leased_wi: "another-owner"})
+    for candidate_repo, allocation, rejection in (
+        (unrelated, ("--selection-file", str(selected)), "リポジトリ"),
+        (repo, ("--wi", leased_wi), "別の会話がリース中"),
     ):
-        code, foreign, stderr = _create_in(capsys, monkeypatch, owner, candidate_repo, selected, lane_id="lane-03")
+        monkeypatch.setenv(lane.SESSION_ENV, "another-owner")
+        code, foreign, stderr = _invoke(
+            capsys, "create", "--repo", str(candidate_repo), "--base-branch", "main", "--lane", "lane-03", *allocation
+        )
         assert code == 0, stderr
         with monkeypatch.context() as origin:
-            origin.setenv(lane.SESSION_ENV, record["session_id"])
+            origin.setenv(lane.SESSION_ENV, "lane-test-session")
             code, _, stderr = _invoke(
                 capsys, *_integration_args(record, repo, manifest, head), "--candidate-record", foreign["record_path"]
             )
         assert code != 0 and rejection in stderr
         assert git_repository.git_output(repo, "rev-parse", "HEAD") == target_base
-    monkeypatch.setenv(lane.SESSION_ENV, record["session_id"])
+    monkeypatch.setenv(lane.SESSION_ENV, "lane-test-session")
     session_registry.publish("candidate-writer", state=session_registry.PublicationState.PENDING_RUNNING, cwd=str(tree))
     code, _, stderr = _invoke(
         capsys, *_integration_args(record, repo, manifest, head), "--candidate-record", candidate["record_path"]
@@ -398,15 +411,12 @@ def test_integrate_unlisted_ci_lane_resumes_finalization_and_can_be_deleted(
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == head
     reflog = git_repository.git_output(repo, "reflog", "show", "--format=%H")
     assert selected.read_bytes() == original
-    code, retained, stderr = _invoke(capsys, "delete")
-    assert code != 0 and retained.get("retained"), stderr
-    assert record_path.exists()
 
     for _ in range(2):
         code, result, stderr = _invoke(capsys, *args)
         assert code == 0, stderr
         assert result["phase"] == "finalized" and result["integrated_head"] == head
-        assert result["selection_integrated"] is True
+        assert lane_records.allocation(json.loads(record_path.read_text(encoding="utf-8")))["integrated"] is True
     assert git_repository.git_output(repo, "reflog", "show", "--format=%H") == reflog
     assert selected.read_bytes() == original
     code, result, stderr = _invoke(capsys, "delete")
@@ -438,6 +448,16 @@ def test_cannot_amend_processed_wis_after_git_integration(completed: list[str], 
     state = {"phase": "git-integrated", "completed": completed, "input": old}
     with pytest.raises(ValueError, match=diagnostic):
         lane_integration_input.amend_finalization(state, new, "new-digest")
+
+
+def test_amend_finalization_ignores_removed_revisions_and_timeout() -> None:
+    rows = [{"name": "done.md", "commands": []}]
+    base = {"reviewed_head": "a" * 40, "target": "repo", "branch": "main", "no_merge": False}
+    old = {**base, "manifest": {"plans": [], "wis": rows, "wi_revisions": {"done.md": "b" * 40}, "verification_timeout": 60}}
+    new = {**base, "manifest": {"plans": [], "wis": [{"name": "done.md", "commands": [["atk", "wi", "adopt", "done.md"]]}]}}
+    state = {"phase": "git-integrated", "completed": [], "input": old}
+    lane_integration_input.amend_finalization(state, new, "new-digest")
+    assert state["input"] == new and state["input_digest"] == "new-digest"
 
 
 @pytest.mark.usefixtures("leaf_git_commands")
@@ -727,7 +747,12 @@ def test_integrate_rejects_unreviewed_or_unowned_work(
     elif condition == "review-head":
         head = old_head
     elif condition == "foreign-owner":
-        monkeypatch.setenv(lane.SESSION_ENV, "foreign")
+        # 割当のWIを別の会話がリース中なら、統合を拒否する。  pyfltr: allow-comment
+        owner = pathlib.Path(record["record_path"])
+        saved = json.loads(owner.read_text(encoding="utf-8"))
+        saved.update(selection_file=None, wis=["20261023-000000-001.md"])
+        owner.write_text(json.dumps(saved), encoding="utf-8")
+        hold_leases(monkeypatch, {"20261023-000000-001.md": "foreign"})
     else:
         session_registry.publish("child", state=session_registry.PublicationState.PENDING_RUNNING, cwd=str(worktree))
     code, _result, _stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head))

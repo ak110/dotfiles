@@ -18,7 +18,7 @@
 
 `first_pass` の `stage: ci` で初回失敗だった単位には、記録が示した `run_url` が付く。
 初回と数えるには、実行レビューの記録から作業の計画、対象リポジトリ、宛先ref、レビュー済みコミットを特定できる必要がある。
-[公開時のbaseline](../../agent-toolkit/skills/publish-changes/references/ci.md#baselineの作成)は、push前に同じリポジトリ・宛先ref・コミットで見つかったrunのID一覧である。
+[公開時のbaseline](../../agent-toolkit/skills/publish-changes/SKILL.md#baselineの作成)は、push前に同じリポジトリ・宛先ref・コミットで見つかったrunのID一覧である。
 その一覧が空であり、同じbaselineを指定したCI待機で正式結果を得た場合だけ初回に数える。
 同じSHAでもリポジトリや宛先refが異なるrunは初回に数えない。
 初回か不明な正式runは `ci_observations` に、観測した週のURL・合否・出典を示す。
@@ -103,6 +103,42 @@ Codexは`exec_command`の呼び出しと、`exec`のセルの中の`tools.exec_c
 同じ組の2回目以降を、同じ会話の継続（`repeated_same_owner`）と別の会話からの起動（`repeated_after_rotation`）に分ける。
 同じ`対象HEAD`で種類や評価前提が異なる起動は`required_same_head`に入る。
 `対象HEAD`が無い起動と継続で`対象HEAD`を省いた起動は`unmatched`に入り、0件と区別する。
+
+`period`に`--private-notes <private-notesの作業ツリー>`を渡すと、実行レビューの管理表（`*.exec-review.tsv`）の指摘の区分を、レーンのroundの消費へ結ぶ。
+
+- 対象はprivate-notesのGit履歴で最初に追加された時刻が、期間の開始の2日前から終了までの表である。
+  処理対象WI一覧と同名の表は同名の一覧（`<stem>.md`）のfrontmatterの`related_wis`から、直接実装の表（`wi-<短縮OID>-<先頭WIのstem>.exec-review.tsv`）は名前の先頭WIから、表が扱うWIを得る。
+- 表のWIを`wis`に持つレーンが1つなら、そのレーンへ結ぶ（`linked.wi`）。
+  複数なら、表を保存した時刻（Git履歴で最初に追加した時刻）が稼働期間に入るレーンが1つの時に結ぶ。
+  稼働期間は、レーンの起動から最後の統合の1時間後までである。
+- WIで1つに決まらなければ、表のファイル名を会話に含み、保存した時刻が稼働期間に入るレーン（WIで候補が複数ならその中）が1つの時に結ぶ（`linked.mention`）。
+  前例として他のレーンの表を読んだ会話を除くため、稼働期間の外のレーンには結ばない。
+  同名の表が複数ある名前は会話では結ばない。
+  1つの表が複数のWIを持っても、結ぶ先はレーンの1回分である。
+  1つのレーンが複数の表を持つ時は、同じround番号の指摘を合算する。
+- `exec_review_tables`は期間内に追加した表について、結んだ件数と、結べなかった件数を理由（`複数のレーンに該当`、`会話にあるレーンの稼働期間外`、`WIのレーンが母集団に無い`、`WIを読めずレーンの会話にも無い`）と命名（`plan`・`direct`）別に示す。
+  直接実装の表（implement）と期間内に統合しなかったレーンの表は、母集団のレーンが無いため結べない。
+- 指摘は`exec-review`の行のうち、担当の記録・実装時の判断の行と取り下げた行を除いて数える。
+  round 1の指摘は`初回の指摘`、round 2以降は`区分:`の値（読めなければ`区分なし`）とする。
+- round k（2以上）は、round k-1の指摘を直した後の再レビューとして生じたとみなす。
+  round kの消費（実行レビューの担当とその配下のturn）をround k-1の指摘の区分へ件数の比で配り、round k-1に指摘が無ければ`前roundの指摘なし`へ入れる。
+  レーン担当の修正の消費（`実行レビュー対応`）はroundに分かれないため、この配分に含めない。
+- 方式ごとの`exec_review_findings`は区分ごとに、指摘数（`findings`）、生んだround数（`generated_rounds`）、配った消費を示す。
+  配った消費が表を結べたレーンのround 2以降の消費に占める割合は`share_of_later_rounds`、キャッシュ読取を除いた割合は`share_of_later_rounds_non_cache`である。
+  表を結べなかったレーンのround 2以降は`later_rounds_unlinked`に、表にだけあり消費の無いroundの数は`table_rounds_without_cost`に分ける。
+  レーンごとの結んだ表と、roundごとの区分の件数は`lanes`の`exec_review_tables`と`exec_review_findings_by_round`にある。
+
+`period`に`--self-reviews`を渡すと、母集団のレーン担当の配下（孫以下を含む）のセルフレビューの担当（工程が`セルフレビュー`の役割）を、役割ごとに方式別の`self_reviews`へまとめる。
+
+- 返却はセッション記録の`wait`の受領から`review-second-round`と同じ処理で読み、索引を`<state_dir>/session-review/draft-review-index/`に置く。
+  記録のルートは`--record-root`（反復可）で変えられ、既定はClaude Codeの`projects/`とCodexの記録である。
+- 指摘数は各返却の`未解決の指摘数`である。
+  担当ごとの最初の返却の値の合計を`first_return_findings`、全返却の合計を`all_return_findings`、最初の返却が0件の担当の数を`first_return_zero`とする。
+  再レビューの返却は直した後に残る指摘を数えるため、新しく見つかった欠陥の数は`first_return_findings`で読む。
+- `未解決の指摘数`を持たない返却（`similar-review`など）は`returns_without_count`に数え、0件と区別する。
+- 消費は担当のセッションの全turnで、`input_tokens_with_cache`は新規入力・キャッシュ作成・キャッシュ読取の合計（読み込みの量）である。
+  返却を記録から読めない担当もあるため、指摘数を読めた担当の数を`sessions_with_count`、その消費（キャッシュ読取を除く）を`counted_non_cache_tokens`に分ける。
+  `non_cache_tokens_per_first_finding`は`counted_non_cache_tokens`を`first_return_findings`で割った値である。
 
 登録記録は解放後も`handoff_info`に起動時の内容を保つが、保持期間を過ぎた記録とセッション記録は母集団から外れる。
 記録の見つからない担当は`unmeasured_sessions`に残る。

@@ -18,6 +18,7 @@ from pydantic import ValidationError
 
 from agent_toolkit._agents_server import claude_plugins, plugin_root
 from agent_toolkit._agents_server.state import SessionState
+from agent_toolkit._common import service_distribution
 from agent_toolkit._testing.agents_server_support import ManualObserver
 
 
@@ -538,6 +539,7 @@ async def test_updated_input_keeps_mcp_on_server_runtime(
         updated = json.loads((mirror / ".mcp.json").read_text(encoding="utf-8"))
         assert updated["mcpServers"]["agents_server"] == initial["mcpServers"]["agents_server"]
         assert updated["mcpServers"]["agents_server"]["args"][1] == str(runtime / "scripts/launch.py")
+        assert service_distribution.service_root(mirror) == runtime
         assert initial["mcpServers"]["other"] == {"command": f"{initial_resource}/scripts/new-tool"}
         assert updated["mcpServers"]["other"] == {"command": f"{reloader.resource_root}/scripts/new-tool"}
 

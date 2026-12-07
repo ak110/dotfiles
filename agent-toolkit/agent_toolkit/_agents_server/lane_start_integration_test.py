@@ -33,19 +33,17 @@ def test_progress_reads_initial_assignments_without_backdating_additions(
     start = "2026-10-23T00:01:00+00:00"
     later = "2026-10-23T00:02:00+00:00"
     selection = tmp_path / "selection.yaml"
-    owner = tmp_path / "review-owner"
-    owner.mkdir()
+    owner = lane_records.record_directory(str(tmp_path), "develop")
+    owner.mkdir(parents=True)
     path = owner / f"{lane}.json"
     handoff = tmp_path / "handoff.md"
     handoff.write_text(f"{later} 着手待ち: {added},{transferred}\n", encoding="utf-8")
     record = {
-        "session_id": owner.name,
         "lane": lane,
         "base_branch": "develop",
         "selection_file": str(selection),
         "worktree": str(tmp_path),
         "common_dir": str(tmp_path),
-        "selection": {},
     }
     inputs = {
         "担当種別": "レーン担当",
@@ -60,7 +58,6 @@ def test_progress_reads_initial_assignments_without_backdating_additions(
     else:
         record["lane_started_at"] = start
     path.write_text(json.dumps(record), encoding="utf-8")
-    monkeypatch.setattr(lane_records, "session_directory", lambda _session_id: owner)
     document = {
         "選定": [
             {"WI": first, "レーン": lane},
@@ -92,6 +89,43 @@ def test_progress_reads_initial_assignments_without_backdating_additions(
     timestamp = datetime.datetime.fromisoformat(later).timestamp()
     assert selected == {added: timestamp, transferred: timestamp}
     assert events == {added: (timestamp, False), transferred: (timestamp, False)}
+
+
+def test_progress_reads_allocation_of_lane_created_without_selection(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`atk lane create --wi`のレーンは、process-loopの起動入力で登録の`wis`を割当とする。
+
+    起動入力は選定結果の出力先ファイルを持たない。 pyfltr: allow-comment
+    """
+    wi = "20261207-100000-001.md"
+    lane = "lane-20261207-100000-001"
+    repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="初期状態")
+    monkeypatch.setenv(lane_records.SESSION_ENV, "orchestrator")
+    code, created, stderr = _invoke(capsys, "create", "--repo", str(repo), "--base-branch", "main", "--lane", lane, "--wi", wi)
+    assert code == 0, stderr
+    inputs = {
+        "担当種別": "レーン担当",
+        "所有登録": created["record_path"],
+        "統合先worktree": str(repo),
+        "統合先branch": "main",
+        "レーン識別子": lane,
+        "環境構築": "レーン担当が実行",
+    }
+    info = session_registry.ResumeInfo(
+        engine="claude",
+        cwd=created["worktree"],
+        model=None,
+        effort=None,
+        model_type=None,
+        launch_kind="delegate",
+        turn_seq=1,
+        status="running",
+    )
+
+    evidence = progress_evidence._current_lane(info, inputs, tmp_path, lambda *_: None)
+
+    assert evidence is not None and evidence.pending == {wi}
 
 
 @pytest.mark.cpu_limit(

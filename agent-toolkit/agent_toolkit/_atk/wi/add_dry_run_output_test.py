@@ -12,6 +12,7 @@ from agent_toolkit import atk
 from agent_toolkit._atk import outcome
 from agent_toolkit._atk.managed_temp.errors import ManagedTempError
 from agent_toolkit._atk.wi import add, add_cli, add_reports
+from agent_toolkit._atk.wi.mutations import content
 from agent_toolkit._testing.wi_add_support import _isolate_managed_temp as _isolate_managed_temp
 from agent_toolkit._testing.wi_add_support import _patch_cmd_add_operations
 from agent_toolkit._testing.wi_bodies import AGENT_AWI_BODY, AGENT_AWI_SECTIONS
@@ -53,7 +54,7 @@ def test_add_multiple_drafts_saves_whole_stdout_once(
 ) -> None:
     notes = _setup_notes(tmp_path)
     _patch_cmd_add_operations(monkeypatch)
-    drafts = [_draft("1件目", "対象は実装時に決める。"), _draft("2件目", "差を確認する。")]
+    drafts = [_draft("1件目", "対象は実装時に決める。"), _draft("2件目", "差があるかを確認する。")]
 
     code, out, err = _run(_add_argv(tmp_path, drafts), tmp_path, capsys)
 
@@ -63,10 +64,12 @@ def test_add_multiple_drafts_saves_whole_stdout_once(
     assert saved.read_bytes() == body.encode("utf-8")
     sources = [str((tmp_path / f"draft-{index}.md").resolve()) for index in range(2)]
     assert body.count("成功: 投入前の検証が成立した") == 1
-    for source, line in zip(sources, ["対象は実装時に決める。", "差を確認する。"], strict=True):
+    for source, line, phrase in zip(
+        sources, ["対象は実装時に決める。", "差があるかを確認する。"], ["実装時", "かを確認"], strict=True
+    ):
         assert f"原稿: {source}" in body
         assert f"（{source}）" in body
-        assert f"情報: 先送りの候補 3行目: {line}" in body
+        assert f"情報: 先送りの候補 3行目（一致: {phrase}）: {line}" in body
     assert not list(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))
 
 
@@ -133,7 +136,9 @@ def test_edit_single_draft_saves_whole_stdout(
     assert code == 0, err
     body, saved = _split_saved(out)
     assert saved.read_bytes() == body.encode("utf-8")
-    assert "情報: 先送りの候補 3行目: 対象は実装時に決める。" in body
+    assert "情報: 先送りの候補 3行目（一致: 実装時）: 対象は実装時に決める。" in body
+    assert "警告:" not in err
+    assert body.count("成功: 編集前の検証が成立した（--dry-runのため保存していない）: draft.md\n") == 1
     assert path.read_bytes() == original
 
 
@@ -163,8 +168,49 @@ def test_dry_run_saves_warning_at_its_position_without_moving_terminal_output(
     warning = "警告: 参照先を確認できない\n次の操作: 参照先を取得する\n"
     assert err.count(warning) == 1
     assert warning not in out
+    check = "投入前の検証" if operation == "add" else "編集前の検証"
+    suffix = "" if operation == "add" else ": draft.md"
+    result = (
+        f"警告: dry-runで警告が1件出たため、{check}は成立していない（--dry-runのため保存していない）{suffix}\n"
+        "次の操作: 上の警告の原因を除いてdry-runをやり直す\n"
+    )
+    assert err.count(result) == 1
+    assert "成功:" not in out
+    saved_text = saved.read_text(encoding="utf-8")
+    assert saved_text.count(warning) == 1
+    assert saved_text.count(result) == 1
     before, after = body.split("情報: 警告を発生させる前\n")
-    assert saved.read_text(encoding="utf-8") == before + "情報: 警告を発生させる前\n" + warning + after
+    assert saved_text.replace(result, "") == before + "情報: 警告を発生させる前\n" + warning + after
+
+
+def test_append_dry_run_with_warning_reports_warning_instead_of_success(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    notes = _setup_notes(tmp_path)
+    monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
+    path = _write_awi_file(notes, "draft.md", body=AGENT_AWI_BODY)
+    draft = tmp_path / "append.md"
+    draft.write_text("## 追加\n\n- 追記する。\n", encoding="utf-8")
+    original_append = content.append_entry_content
+
+    def append_with_warning(*args: Any, **kwargs: Any) -> None:
+        outcome.report_warning("宛先を照合できない", next_action="宛先を確かめる")
+        original_append(*args, **kwargs)
+
+    monkeypatch.setattr(content, "append_entry_content", append_with_warning)
+    code, out, err = _run(["wi", "edit", path.name, "--append", "--dry-run", "--body-file", str(draft)], tmp_path, capsys)
+
+    assert code == 0, err
+    _, saved = _split_saved(out)
+    result = (
+        "警告: dry-runで警告が1件出たため、追記前の検証は成立していない（--dry-runのため保存していない）: draft.md\n"
+        "次の操作: 上の警告の原因を除いてdry-runをやり直す\n"
+    )
+    assert err.count(result) == 1
+    assert "成功:" not in out
+    saved_text = saved.read_text(encoding="utf-8")
+    assert saved_text.count("警告: 宛先を照合できない\n") == 1
+    assert saved_text.count(result) == 1
 
 
 @pytest.mark.parametrize("operation", ["add", "edit"])

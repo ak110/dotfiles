@@ -19,7 +19,7 @@ import pytest
 
 from agent_toolkit import hook
 from agent_toolkit._atk import orchestrator, run_skill, run_skill_state
-from agent_toolkit._atk.wi import add, layout, submit
+from agent_toolkit._atk.wi import add, layout, submit, submit_wait
 from agent_toolkit._atk.wi.submit_test import _REQUEST, _call, _defer
 from agent_toolkit._atk.wi.submit_test import _notes as _notes
 from agent_toolkit._common import diagnostic_process, process_tree, session_registry, state_paths
@@ -27,9 +27,8 @@ from agent_toolkit._testing import git_repository, late_descendant
 from agent_toolkit._testing.wi_bodies import UWI_DECISION_FIELDS
 
 _EXECUTOR = """\
-import datetime, json, os, pathlib, sys, time
-from agent_toolkit._atk.wi import add, submit
-from agent_toolkit._common import private_notes
+import json, os, pathlib, sys, time
+from agent_toolkit._atk.wi import submit
 mode, run_id = sys.argv[1:]
 path = pathlib.Path(os.environ["XDG_STATE_HOME"]) / "agent-toolkit/wi-submit/runs" / run_id / "run.json"
 run = json.loads(path.read_text(encoding="utf-8"))
@@ -51,11 +50,6 @@ if not concurrent and mode in {"normal", "concurrent-once"}:
     submit.finish(submit.Result(run_id=run_id, results=[submit.Disposition(
         request_id=item, status="unnecessary", files=[], reason="隔離シナリオで不要と確定した"
     ) for item in run["request_ids"]]))
-    notes = private_notes.default_private_notes()
-    if not add.has_synced_run_report(notes, run_id=run_id, scope=submit.SKILL):
-        add.add_entries(notes, messages=["---\\nrun_skill_report: true\\n---\\n\\n# 報告: 処置を完了した。"],
-            target_repo=run["target_repo"], source="run-skill", now=datetime.datetime.now(datetime.UTC),
-            entry_type="uwi", question_type="post-approval", scope=submit.SKILL)
 (path.parent / "exit.json").write_text(json.dumps({"code": code, "concurrent": concurrent}))
 sys.exit(code)
 """
@@ -231,11 +225,10 @@ def _executor(tmp_path, monkeypatch):
         ("timeout", "timeout"),
     ],
 )
-@pytest.mark.usefixtures("notes")
 @pytest.mark.cpu_limit(
     1.5, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有thread合計CPUのLinux観測最大0.567秒。"
 )
-def test_supervisor_records_failure_and_both_streams(monkeypatch, executor, mode, reason):
+def test_supervisor_records_failure_and_both_streams(notes, monkeypatch, executor, mode, reason):
     executor(mode)
     _pending("request-1")
     monkeypatch.setattr(submit, "WAIT_SECONDS", 0)
@@ -246,7 +239,10 @@ def test_supervisor_records_failure_and_both_streams(monkeypatch, executor, mode
     run = value["run"]
     assert run["status"] == "failed"
     assert run["failure"] == reason
-    assert run["report_synced"]
+    assert run["recovery_committed"]
+    # pyfltr: allow-comment 失敗は再開AWI 1件だけで引き継ぎ、報告用UWIを出さない。
+    entries = [entry.read_text(encoding="utf-8") for entry in layout.iter_entry_paths(notes)]
+    assert len(entries) == 1 and "type: awi" in entries[0] and f"wi-submit-recovery@{run['run_id']}" in entries[0]
     assert not session_registry.ProcessIdentity(**run["executor"]).exists()
     folder = pathlib.Path(value["state_file"]).parents[1] / "runs" / run["run_id"]
     assert "fake-stdout" not in (folder / "stdout.log").read_text(encoding="utf-8")
@@ -258,7 +254,7 @@ def test_supervisor_records_failure_and_both_streams(monkeypatch, executor, mode
 @pytest.mark.cpu_limit(
     1.5,
     reason=(
-        "実executorの開始前競合だけを再試行し、2要求を報告1件へ保存する。同じ実Git保存群の所有CPU最大0.672秒を基準にする。"
+        "実executorの開始前競合だけを再試行し、2要求を報告なしで完了する。同じ実Git保存群の所有CPU最大0.672秒を基準にする。"
     ),
 )
 def test_same_target_batches_requests_and_retries_only_unstarted_lock_conflict(notes, executor):
@@ -273,13 +269,14 @@ def test_same_target_batches_requests_and_retries_only_unstarted_lock_conflict(n
     assert {item["request_id"] for item in one["run"]["result"]["results"]} == {"request-1", "request-2"}
     folder = state_paths.state_dir() / "wi-submit/runs" / one["run"]["run_id"]
     assert (folder / "attempts").read_text() == "2"
-    assert len(list(layout.iter_entry_paths(notes))) == 1
+    assert not one["run"].get("recovery_committed")
+    assert not list(layout.iter_entry_paths(notes))
 
 
 @pytest.mark.cpu_limit(
     1.5,
     reason=(
-        "スーパーバイザーの消失を再観測し、同じ実保存報告へ回復して再投入しない。同じ実Git保存群の所有CPU最大0.672秒を基準にする。"
+        "スーパーバイザーの消失を再観測し、同じ再開AWIへ回復して再投入しない。同じ実Git保存群の所有CPU最大0.672秒を基準にする。"
     ),
 )
 def test_disappeared_supervisor_is_reobserved_without_resubmission(notes, monkeypatch, capsys):
@@ -302,35 +299,38 @@ def test_disappeared_supervisor_is_reobserved_without_resubmission(notes, monkey
     assert observed["run"]["run_id"] == run["run_id"]
     assert observed["run"]["status"] == "failed"
     assert "スーパーバイザーの消失" in observed["run"]["failure"]
-    assert observed["run"]["report_synced"]
-    # pyfltr: allow-comment スーパーバイザーの失敗の報告は事後承認型で、回答を待つためinboxに残る。
-    assert sorted(layout.entry_state_of(entry) for entry in layout.iter_entry_paths(notes)) == ["inbox", "inbox"]
+    assert observed["run"]["recovery_committed"]
+    assert [layout.entry_state_of(entry) for entry in layout.iter_entry_paths(notes)] == ["inbox"]
 
 
 @pytest.mark.usefixtures("notes")
-def test_retention_keeps_incomplete_unreported_and_removes_only_old_completed(monkeypatch, executor):
+def test_retention_keeps_incomplete_and_removes_only_old_completed(monkeypatch, executor):
     executor("normal")
     _pending("request-1")
     target = hashlib.sha256(_REQUEST["target_repo"].encode()).hexdigest()
     assert submit.worker(target) == 0
     value = submit.show("request-1")
+    assert value["run"]["status"] == "completed"
     root = state_paths.state_dir() / "wi-submit"
     path = root / "runs" / value["run"]["run_id"] / "run.json"
     run = json.loads(path.read_text(encoding="utf-8"))
+    launches: list[str] = []
+    monkeypatch.setattr(submit, "_launch_worker", launches.append)
+    submit.reobserve()
+    assert not launches and path.exists()
+    run.update(status="failed", recovery_committed=False, owner=None)
+    path.write_text(json.dumps(run), encoding="utf-8")
+    submit.reobserve()
+    assert launches == [target]
+    launches.clear()
     run["updated_at"] = time.time() - run_skill.LOG_RETENTION_SECONDS - 1
     _pending("pending-1")
-
-    def no_launch(*_args, **_kwargs):
-        return None
-
-    monkeypatch.setattr(submit, "_launch_worker", no_launch)
-    for status, reported in (("failed", True), ("completed", False)):
-        run.update(status=status, report_synced=reported, report_committed=reported)
-        path.write_text(json.dumps(run), encoding="utf-8")
-        submit.reobserve()
-        assert (root / "requests/request-1.json").exists()
-        assert path.exists()
-    run.update(status="completed", report_synced=False, report_committed=True)
+    run.update(status="failed", recovery_committed=True)
+    path.write_text(json.dumps(run), encoding="utf-8")
+    submit.reobserve()
+    assert (root / "requests/request-1.json").exists()
+    assert path.exists()
+    run.update(status="completed")
     path.write_text(json.dumps(run), encoding="utf-8")
     submit.reobserve()
     assert not (root / "requests/request-1.json").exists()
@@ -432,7 +432,7 @@ def test_run_skill_log_sweep_keeps_submission_until_completed_retention(tmp_path
     ):
         assert run_skill.dispatch(args) == run_skill.CONCURRENT_EXIT_CODE
         assert old.exists()
-        run.update(status="completed", report_synced=True, updated_at=expired)
+        run.update(status="completed", updated_at=expired)
         run_path.write_text(json.dumps(run), encoding="utf-8")
         assert run_skill.dispatch(args) == run_skill.CONCURRENT_EXIT_CODE
     assert not old.exists()
@@ -537,6 +537,46 @@ def test_submission_dispatch_uses_its_own_git_worktree(monkeypatch):
     monkeypatch.setattr(submit, "_register_runtime_use", lambda: None)
     monkeypatch.setattr(run_skill, "dispatch", dispatch)
     assert submit._execute(run_id) == 0
+
+
+@pytest.mark.usefixtures("notes")
+def test_statusline_projection_follows_the_public_wait(monkeypatch, tmp_path, capsys):
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "submitter")
+    _defer(monkeypatch)
+    with pytest.raises(OSError):
+        submit.accept(submit.Request.model_validate(_REQUEST))
+    run = submit.show("request-1")["run"]
+    path = submit._run_path(run["run_id"])
+    submit._write(path, {**run, "status": "running"})
+    log_path = tmp_path / "run-skill.log"
+    projection = submit_wait.path(run["run_id"])
+
+    def dispatch(args: argparse.Namespace) -> int:
+        detail = {"candidate": "claude:opus/high", "log_path": str(log_path)}
+        before = time.time()
+        args.observe_start("usage_limit_wait", {**detail, "limit_type": "five_hour", "wait_seconds": 3600})
+        code, out, err = _call(["--show", "request-1"], capsys)
+        assert code == 0, err
+        waiting = json.loads(out)["run"]
+        assert waiting["status"] == "waiting"
+        reason = waiting["wait"]
+        assert reason["reason"] == "usage_limit"
+        assert reason["candidate"] == "claude:opus/high"
+        assert reason["limit_type"] == "five_hour"
+        assert pathlib.Path(reason["log_path"]) == log_path
+        saved = json.loads(projection.read_text(encoding="utf-8"))
+        assert saved["id"] == reason["id"]
+        assert saved["submitters"] == ["submitter"]
+        assert before + 3600 <= datetime.datetime.fromisoformat(saved["resumes_at"]).timestamp() <= time.time() + 3600
+        assert "submitters" not in reason
+        args.observe_start("resumed", detail)
+        assert not projection.exists()
+        return 0
+
+    monkeypatch.setattr(submit, "_register_runtime_use", lambda: None)
+    monkeypatch.setattr(run_skill, "dispatch", dispatch)
+    assert submit._execute(run["run_id"]) == 0
+    assert submit.show("request-1")["run"]["status"] == "running"
 
 
 def _save_bound_uwi(notes, run_id, title):

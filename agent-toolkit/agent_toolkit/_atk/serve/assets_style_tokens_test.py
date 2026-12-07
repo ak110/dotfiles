@@ -144,3 +144,22 @@ def test_style_guard_accepts_shared_values_and_content_geometry() -> None:
         "#screen-plans .diagram-output { margin: 1rem; }"
         "#agents-app .agent-identity { padding-inline-start: min(calc(var(--agent-depth) * 0.875rem), 20%); }"
     )
+
+
+_RADIUS_OR_LAYER = re.compile(r"(?:^|[;{\s])((?:border(?:-[\w-]+)?-radius)|z-index)\s*:\s*([^;}]+)")
+
+
+@pytest.mark.parametrize("name", [name for name in assets.STYLES if name != "app_markdown.css"])
+def test_radius_and_stacking_use_scale_tokens(name: str) -> None:
+    violations = []
+    for prop, value in _RADIUS_OR_LAYER.findall(_COMMENT.sub("", assets.STYLES[name])):
+        value = value.strip()
+        if prop == "z-index":
+            allowed = re.fullmatch(r"var\(--layer-[\w-]+\)", value) is not None
+        else:
+            allowed = value in {"0", "50%", "inherit"} or (
+                _TOKEN.search(value) is not None and not _DIMENSION.search(_TOKEN.sub("", value))
+            )
+        if not allowed:
+            violations.append((prop, value))
+    assert not violations

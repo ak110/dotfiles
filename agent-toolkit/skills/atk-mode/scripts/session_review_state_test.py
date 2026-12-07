@@ -7,6 +7,8 @@ import pytest
 import session_review_state
 from agent_toolkit._common import session_registry, session_review, session_review_analysis
 
+pytestmark = pytest.mark.usefixtures("own_process_tree")
+
 
 @pytest.mark.parametrize("condition", ["empty", "unconfirmed", "completed", "resolved", "running", "failed"])
 def test_finish_validates_batch_without_committing_targets(tmp_path, monkeypatch, capsys, condition):

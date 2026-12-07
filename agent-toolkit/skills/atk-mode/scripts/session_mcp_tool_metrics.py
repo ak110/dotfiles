@@ -15,6 +15,7 @@ _RESULTS = (
     "authorization_denied",
     "cancelled",
     "waiting",
+    "quota_exhausted",
     "unexpected_error",
     "unknown",
 )

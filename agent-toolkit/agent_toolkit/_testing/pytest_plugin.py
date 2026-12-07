@@ -7,7 +7,6 @@ package collectorが収集順で再生成されても、fixtureの登録を失�
 import asyncio
 import contextlib
 import datetime
-import functools
 import json
 import math
 import os
@@ -17,11 +16,10 @@ import shutil
 import signal
 import subprocess
 import sys
-import tempfile
 from collections.abc import Callable, Generator, Iterator
 from multiprocessing import resource_tracker
 from types import FrameType
-from typing import Any, cast
+from typing import Any
 
 import playwright.async_api
 import psutil
@@ -36,10 +34,18 @@ from pyfltr.command import execution_slot
 import agent_toolkit
 from agent_toolkit._agents_server import api_credits, claude, claude_stream, launch_requests
 from agent_toolkit._agents_server import manager as server_manager
-from agent_toolkit._atk import managed_temp, usage_refresh
+from agent_toolkit._atk import managed_temp
 from agent_toolkit._atk import orchestrator as _orchestrator
 from agent_toolkit._atk.managed_temp import sweep
-from agent_toolkit._common import codex_models, payg_budget, plugin_environment, process_scan, process_tree
+from agent_toolkit._common import (
+    codex_models,
+    payg_budget,
+    plugin_environment,
+    process_scan,
+    process_tree,
+    short_pytest,
+    storage_locations,
+)
 from agent_toolkit._common import wait_schedule as _wait_schedule
 from agent_toolkit._git import command as _git_command
 from agent_toolkit._hooks import notice
@@ -47,18 +53,19 @@ from agent_toolkit._hooks import transcript_scan as _transcript_scan
 from agent_toolkit._plan import creation_times as plan_creation_times
 from agent_toolkit._testing import (
     agents_server_fixtures,
+    browser_fonts,
     cpu_accounting,
     isolation,
     pytest_cpu_budget,
     pytest_timeout_floor,
     resource_diagnostics,
     session_evidence_support,
+    worker_budget,
     xdist_stop,
 )
 from agent_toolkit._testing import git_repository as _git_repository
 from agent_toolkit._testing.logging_support import isolated_agents_server_logging
 from agent_toolkit._testing.managed_temp_support import setattr_in_managed_temp_modules
-from agent_toolkit._testing.wi_mutations_support import _AGENT_ENVIRONMENT_VARIABLES
 from pytools._internal import pytest_verification_area
 
 local_time_jst = session_evidence_support.local_time_jst
@@ -68,6 +75,7 @@ _BROWSER_EVIDENCE = pytest.StashKey[pathlib.Path]()
 _BROWSER_CONTEXTS = pytest.StashKey[int]()
 _BROWSER_SAVE_ERRORS = pytest.StashKey[dict[str, str]]()
 _BROWSER_FAILURES = pytest.StashKey[dict[str, str]]()
+_SHORT_RUN = pytest.StashKey[bool]()
 _BROWSER_PHASES = {"setup": "準備", "call": "試験中", "teardown": "後始末"}
 
 
@@ -198,8 +206,16 @@ def _browser_evidence_root() -> pathlib.Path:
 
 @pytest_asyncio.fixture(scope="session", loop_scope="session", name="shared_serve_browser")
 async def _shared_serve_browser() -> Any:
+    launch: dict[str, Any] = {}
+    if sys.platform.startswith("linux"):
+        # pyfltr: allow-comment 文字幅に依存する判定を手元とCIで同じにするため、固定したフォントだけで描く。
+        fonts = browser_fonts.cache_root(
+            storage_locations.user_directory("XDG_CACHE_HOME", ".cache", isolation.build_host_environ())
+        )
+        browser_fonts.ensure(fonts)
+        launch["env"] = browser_fonts.chromium_environment(fonts)
     async with playwright.async_api.async_playwright() as instance:
-        browser = await instance.chromium.launch()
+        browser = await instance.chromium.launch(**launch)
         try:
             yield browser
         finally:
@@ -471,22 +487,46 @@ def _claim_verification_basetemp(config: pytest.Config) -> None:
         raise pytest.UsageError(f"pytestの専用領域を確保できない: {error}") from error
 
 
-def _short_slot_requested(config: pytest.Config) -> bool:
-    if (
-        not config.getoption("slot_short", False)
-        or "--slot-short" not in config.invocation_params.args
-        or os.environ.get("PYFLTR_RESERVE_SHORT_SLOT") != "1"
-        or not hasattr(execution_slot, "RESERVE_SHORT_SLOT_ENV")
-        or os.environ.get("PYTEST_PLUGINS")
-        or config.getoption("override_ini")
-        or config.getoption("numprocesses", None)
-        or config.getoption("markexpr") != "not browser and not live_agents"
-        or config.getoption("test_shard")
-        or len(config.args) != 1
-    ):
-        return False
-    path, separator, test = config.args[0].partition("::")
-    return bool(separator and path.endswith(".py") and test and pathlib.Path(path).is_file())
+def _configured_markexpr(config: pytest.Config) -> str:
+    addopts = config.getini("addopts")
+    for index, token in enumerate(addopts):
+        if token == "-m" and index + 1 < len(addopts):
+            return addopts[index + 1]
+    return ""
+
+
+def _is_short_run(config: pytest.Config) -> bool:
+    """少数の試験だけを指定した最外側の実行かを返す。判定の基準は`short_pytest`にある。  pyfltr: allow-comment"""
+    return (
+        not hasattr(config, "workerinput")
+        and not config.option.collectonly
+        and config.args_source is pytest.Config.ArgsSource.ARGS
+        and config.getoption("markexpr") == _configured_markexpr(config)
+        and not config.getoption("test_shard")
+        and not config.getoption("override_ini")
+        and not short_pytest.requests_workers(config.invocation_params.args)
+        and short_pytest.targets_are_short(config.args, config.invocation_params.dir, config.rootpath)
+        and short_pytest.ancestor_slot_directory() is None
+    )
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_cmdline_main(config: pytest.Config) -> Generator[None, object, object]:
+    """xdistがworker数を確定する前に、workerの数を決める。  pyfltr: allow-comment
+
+    少数の試験の実行はworkerを使わない。判定の結果は`pytest_configure`が取る枠の種類に使う。
+    それ以外はホストのCPU数に合わせた上限を`--maxprocesses`として与え、明示の`--maxprocesses`は保つ。
+    上限の決め方は`worker_budget`にある。
+    """
+    # `atk run-command`が専用の枠で起動したpytestは枠を継承するため、判定によらずworkerを使わせない。  pyfltr: allow-comment
+    launched = not hasattr(config, "workerinput") and short_pytest.take_launch_mark()
+    short = launched or _is_short_run(config)
+    config.stash[_SHORT_RUN] = short
+    if short:
+        config.option.numprocesses = 0
+    if getattr(config.option, "maxprocesses", "absent") is None:
+        config.option.maxprocesses = worker_budget.host_worker_limit()
+    return (yield)
 
 
 @pytest.hookimpl(tryfirst=True)
@@ -516,11 +556,9 @@ def pytest_configure(config: pytest.Config) -> None:
     # 最外側のpytestは開始から子孫の回収まで実行枠を保持し、試験の途中では待機者へ譲らない。
     # workerと入れ子の実行は、共有APIが祖先の所有を検証して継承する。
     # 収集だけの実行（`--collect-only`）は試験を実行せず、枠が守る外部ツールも起動しないため、枠を取らない。
+    # 少数の試験だけを指定した実行は、共有実行枠ではなく専用の枠を取り、長い検証の終わりを待たない。  pyfltr: allow-comment
     if not config.option.collectonly:
-        hold = execution_slot.hold
-        if _short_slot_requested(config):
-            supported_hold = cast("Callable[..., contextlib.AbstractContextManager[None]]", hold)
-            hold = functools.partial(supported_hold, short=True)
+        hold = short_pytest.hold if short_pytest.uses_short_slot(config.stash.get(_SHORT_RUN, False)) else execution_slot.hold
         stack.enter_context(
             hold(label="pytest", on_wait=_notify_slot_wait, should_abort=resource_diagnostics.slot_wait_probe())
         )
@@ -593,11 +631,6 @@ def pytest_configure(config: pytest.Config) -> None:
 
 def pytest_addoption(parser: pytest.Parser) -> None:
     pytest_cpu_budget.add_options(parser)
-    parser.addoption(
-        "--slot-short",
-        action="store_true",
-        help="短時間と実測した単一のテストを指定し、開発環境の短い検証枠を使う",
-    )
     parser.addoption(
         "--test-shard",
         metavar="INDEX/COUNT",
@@ -811,17 +844,6 @@ def _real_end_turn_wait(request: pytest.FixtureRequest, monkeypatch: pytest.Monk
 
 
 @pytest.fixture(autouse=True)
-def _no_real_usage_refresh(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
-    """CLI終了時の利用枠の取り直しが、テスト中に`codex app-server`などの実CLIを起動しないようにする。  pyfltr: allow-comment
-
-    取り直しの実装を確かめる`usage_refresh_test.py`だけは実物の`refresh`を使う。
-    """
-    if request.path.name == "usage_refresh_test.py":
-        return
-    monkeypatch.setattr(usage_refresh, "refresh", lambda **_kwargs: [])
-
-
-@pytest.fixture(autouse=True)
 def _roomy_disk_for_sweep(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sweep, "_disk_usage", lambda _path: shutil._ntuple_diskusage(1000, 0, 1000))  # pylint: disable=protected-access
 
@@ -836,28 +858,8 @@ def isolated_state_root(request: pytest.FixtureRequest, monkeypatch: pytest.Monk
     setattr_in_managed_temp_modules(monkeypatch, "_temp_root_path", lambda: cache_root)
 
 
-@pytest.fixture(autouse=True)
-def _isolate_environment(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    if not request.path.is_relative_to(_PACKAGE_ROOT / "_atk" / "wi" / "mutations"):
-        return
-    for name in _AGENT_ENVIRONMENT_VARIABLES:
-        monkeypatch.delenv(name, raising=False)
-    temp_root = tmp_path / "temp"
-    temp_root.mkdir()
-    monkeypatch.setattr(tempfile, "gettempdir", lambda: str(temp_root))
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
-
-
 async def _skipped_plugin_preflight(_cwd: str) -> None:
     pass
-
-
-async def _no_codex_usage_refresh() -> None:
-    return None
-
-
-def _no_claude_usage_refresh(_role: str) -> None:
-    return None
 
 
 async def _forbidden_backend_process(*args: Any, **_kwargs: Any) -> Any:
@@ -893,10 +895,6 @@ def _forbid_backend_process(monkeypatch: pytest.MonkeyPatch) -> None:
     """
     monkeypatch.setattr(asyncio, "create_subprocess_exec", _forbidden_backend_process)
     monkeypatch.setattr(claude.ClaudeServerManager, "_default_client_factory", _forbidden_claude_client)
-    # Codexの週次枠の確認は利用枠を読むため`codex app-server`を起動する。  # pyfltr: allow-comment
-    # 起動前の確認で実CLIへ触れないよう読まない。  # pyfltr: allow-comment
-    monkeypatch.setattr("agent_toolkit._agents_server.codex_weekly_reserve.refresh", _no_codex_usage_refresh)
-    monkeypatch.setattr("agent_toolkit._agents_server.manager_start._refresh_claude_quota", _no_claude_usage_refresh)
 
 
 @pytest.fixture
@@ -915,14 +913,13 @@ def _immediate_wait_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture
 def _owner_session_environment(monkeypatch: pytest.MonkeyPatch) -> None:
-    for name in isolation.DEVELOPMENT_SESSION_ENVIRONMENT_NAMES:
+    for name in isolation.inherited_session_names():
         monkeypatch.delenv(name, raising=False)
 
 
 @pytest.fixture
 def agents_server_isolation(
     monkeypatch: pytest.MonkeyPatch,
-    tmp_path: pathlib.Path,
     _skip_plugin_preflight: None,
     _forbid_backend_process: None,
     _restore_session_listeners: None,
@@ -931,15 +928,12 @@ def agents_server_isolation(
 ) -> None:
     """agents_serverのmanagerとMCPツールのテストを、事前確認・子プロセス・共有リスナー・待機時間から切り離す。"""
     monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "test-subscription")
-    # Claudeの週次枠の保護は常に働くため、実行ホストの利用枠の観測で起動の可否が変わらないよう、  # pyfltr: allow-comment
-    # 観測の置き場所を空にする。  # pyfltr: allow-comment
-    monkeypatch.setattr("agent_toolkit._common.usage_observation.state_dir", lambda: tmp_path / "usage-observation-state")
 
 
 @pytest.fixture(name="index_path")
 def _index_path(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
     path = tmp_path / "cache" / "index.json"
-    monkeypatch.setattr(plan_creation_times, "_CREATION_TIME_INDEX_PATH", path)
+    monkeypatch.setattr(plan_creation_times, "index_path", lambda: path)
     monkeypatch.setattr(plan_creation_times, "observed_creation_epoch", lambda st: float(st.st_mtime))
     return path
 

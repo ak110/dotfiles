@@ -47,7 +47,7 @@ from agent_toolkit._agents_server.manager_start_lifecycle import (
 )
 from agent_toolkit._agents_server.plugin_root import SERVER_PLUGIN_ROOT
 from agent_toolkit._agents_server.responses import excluded_candidate_payload
-from agent_toolkit._agents_server.session_errors import ActionableRuntimeError
+from agent_toolkit._agents_server.session_errors import ActionableRuntimeError, CandidatesQuotaExhausted
 from agent_toolkit._agents_server.session_state import StartRequest
 from agent_toolkit._agents_server.state import LaunchKind, ModelCandidate, SessionState
 from agent_toolkit._atk import candidate_exclusions
@@ -138,8 +138,8 @@ def _check_claude_quota(model_type: str) -> None:
     reset_text = display_time.format_display_time(window.get("resets_at"), weekday=True)
     forecast_text = usage_forecast.format_forecast_ja(prediction)
     raise backends.StartCandidateUnavailable(
-        f"Claude週次枠の保護により新規Claudeサブスク委譲を抑制した"
-        f"（使用率={used_text}、閾値={threshold:g}%、見込み={forecast_text}、次回リセット={reset_text}）",
+        claude_quota_guard.REASON_PREFIX
+        + f"（使用率={used_text}、閾値={threshold:g}%、見込み={forecast_text}、次回リセット={reset_text}）",
         next_action=(
             "急ぎでない作業は別エンジン候補またはリセット後へ回す。"
             "緊急のバグ修正など今すぐClaudeで続行する必要があると判断した場合は、"
@@ -218,7 +218,9 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
         async with _confirm_prelaunch_failure():
             validate_prompt(prompt)
             validate_cwd(cwd)
-            ticket = await admission.acquire(await run_file_operation(self.launcher_session_id), state_root=self._state_root())
+            ticket = await admission.acquire(
+                await run_file_operation(self.launcher_session_id), state_root=self._state_root(), model_type=model_type
+            )
         try:
             response = await self._start_admitted(
                 model_type,
@@ -312,6 +314,11 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
                 launch_kind=launch_kind,
                 excluded_candidates=excluded_candidates,
             )
+        recorded = {
+            candidate: excluded[candidate]
+            for candidate in candidates
+            if candidate in excluded and candidate_exclusions.quota_exclusion(candidate[0], excluded[candidate])
+        }
         unavailable_response: dict[str, Any] | None = None
         unavailable_session: SessionState | None = None
         excluded_session_ids: dict[ModelCandidate, str] = {}
@@ -328,13 +335,15 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
             passes = [("all", candidates)]
         else:
             payg_candidates = await run_file_operation(_payg_pass_candidates, candidates, model_type)
-            passes = [("exclude", [candidate for candidate in candidates if candidate not in excluded])]
+            passes = [("exclude", [candidate for candidate in candidates if candidate not in recorded])]
+            passes.append(("recorded", [candidate for candidate in candidates if candidate in recorded]))
             if payg_candidates:
                 passes.append(("only", payg_candidates))
         if last_candidate in candidates:
             others = [(mode, [candidate for candidate in batch if candidate != last_candidate]) for mode, batch in passes]
             fallback = [(mode, [candidate for candidate in batch if candidate == last_candidate]) for mode, batch in passes]
-            passes = [(mode, batch) for mode, batch in others + fallback if batch]
+            passes = others + fallback
+        passes = [(mode, batch) for mode, batch in passes if batch]
         permanent_excluded: set[ModelCandidate] = set()
         unavailable_candidate: ModelCandidate | None = None
 
@@ -355,8 +364,14 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
             unavailable_response, unavailable_session, unavailable_candidate = None, None, None
 
         for pass_index, (payg_mode, pass_candidates) in enumerate(passes):
-            pass_excluded = set(permanent_excluded) if payg_mode == "only" else set(excluded)
-            with _config_resolution.payg_mode_scope(payg_mode):
+            if payg_mode == "only":
+                pass_excluded = set(permanent_excluded)
+            elif payg_mode == "recorded":
+                # 記録だけを理由に外した候補を戻す。この要求の中で別の理由で外した候補は試さない。 pyfltr: allow-comment
+                pass_excluded = {item for item in excluded if recorded.get(item) != excluded[item]} | permanent_excluded
+            else:
+                pass_excluded = set(excluded)
+            with _config_resolution.payg_mode_scope("exclude" if payg_mode == "recorded" else payg_mode):
                 for candidate_index, candidate in enumerate(pass_candidates):
                     if candidate == last_candidate and uncertain_start:
                         continue
@@ -605,7 +620,10 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
             return unavailable_response
         if not uncertain_start:
             await _finish_unstarted_handoff(excluded_candidate_payload(excluded, excluded_session_ids))
-        raise ActionableRuntimeError(
+        quota_only = bool(excluded) and all(
+            candidate_exclusions.quota_exclusion(engine, reason) for (engine, _, _), reason in excluded.items()
+        )
+        raise (CandidatesQuotaExhausted if quota_only else ActionableRuntimeError)(
             "no available model candidates: "
             f"{model_type}; excluded={excluded_candidate_payload(excluded, excluded_session_ids)}",
             next_action="\n".join(

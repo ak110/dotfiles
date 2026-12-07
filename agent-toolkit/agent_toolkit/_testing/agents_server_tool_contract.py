@@ -88,6 +88,7 @@ EXPECTED_TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
                 "instruction": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": None},
                 "message": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": None},
                 "new_assignment": {"default": False, "type": "boolean"},
+                "previous_result_body": {"default": "inline", "enum": ["inline", "path"], "type": "string"},
                 "prompt": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": None},
                 "session_id": {"type": "string"},
                 "supplement": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": None},

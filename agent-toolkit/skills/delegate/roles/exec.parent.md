@@ -45,7 +45,7 @@
 
 <!-- input-contract:exec:end -->
 
-レーンの資源は`atk lane create`で作る（`agent-toolkit:process-wi/references/orchestration.md`「レーン分けと配分」）。
+レーンの資源は`atk lane create`で作る（`agent-toolkit:process-wi/SKILL.md`「レーン分けと配分」）。
 `start`の`subagent_md_path`に`exec`、`cwd`に対象worktree（レーン担当は所有登録の`worktree`）を渡す。
 `model_type`はレーン担当には渡さない。
 レーンが`実装担当`を起動する時だけ、ユーザー由来の`担当モデル.実装担当`を`model_type`に、`user_instruction`を`model_override`に渡す（比較と記録はdelegateの「工程別モデル設定」）。
@@ -54,7 +54,9 @@
 - `対象WI`: `実装担当`へ渡すWIファイル名1件。
   `実装範囲`には確定済みの要求・書込範囲・検証・完了の条件を渡す。
 - `選定結果の出力先ファイル`: 選定結果のファイルの絶対パス（担当表を複製しない）。
-- `レーン識別子`: メインが割り当てた`lane-NN`か`lane-<先頭WIのID>`（担当名はagents_serverが付ける）。
+  選定YAMLの無いレーン（`atk lane create --wi`で作ったレーン）では渡さず、担当は所有登録の`wis`を割当のWIとする。
+- `レーン識別子`: メインが割り当てた`lane-NN`か`lane-<先頭WIのID>`（担当名はagents_serverが`lane-NN-exec`と付ける）。
+  レーンの作業ツリーで自由本文の委譲に名前を付けると`lane-NN-<名前>`になり、省くと`lane-NN-exec`になる。
   CI修正担当にも修正に使う登録済みレーンの番号を使い、既存レーンの修正は元の担当が書き込みを終えてから交代する。
 - `所有登録`: `atk lane create`の`record_path`。
   `統合先worktree`、`統合先branch`には同じ結果の`integration_worktree`、`base_branch`を使い、3つとも`レーン担当`と作業`process-wi`のレーンの`レビュー修正担当`に渡す。
@@ -69,7 +71,7 @@
 - `書込担当一覧`: 統合先のメインと合意済みの担当のsession ID。
   起動結果の`session_id`は自分の記録へ加えるだけで追送せず、交代・再開・単一レーンへの追送の時に更新する。
 - `引き継ぎ記録先`: `再開位置`を渡す再開、`レビュー修正担当`の起動、統合するレーン担当の新規起動では`（継続）`とする。
-- `CI記録`: `CI修正担当`だけに、`agent-toolkit:process-wi/references/publishing.md`「CI修正」の7項目をそろえて渡す。
+- `CI記録`: `CI修正担当`だけに、`agent-toolkit:process-wi/SKILL.md`「CI修正」の7項目をそろえて渡す。
   `CI修正担当`には選定、レーン、所有登録、統合先、`固有指示`、`再開位置`の入力を渡さない。
 
 対象リポジトリへのpushは委譲元が、private-notesでの`atk wi-processing-lists commit`と`atk wi`による保存・公開はレーン担当が行う（一律にpushを禁じるとWIの採否が未公開で残る）。
@@ -77,14 +79,16 @@
 
 ## 読込表
 
-- 返却を受領する時と統合を指示する時は、`agent-toolkit:process-wi/references/integration.md`を読む。
-- 再レビュー不要の局所修正を受ける時は、`agent-toolkit:exec-review/references/review-record-acceptance.md`で修正後の証拠を条件に対応付ける。
+- 返却を受領する時と統合を指示する時は、`agent-toolkit:process-wi/SKILL.md`「レーンの統合」と`agent-toolkit:process-wi/references/integration.md`を読む。
+- 再レビュー不要の局所修正を受ける時は、`agent-toolkit:exec-review/SKILL.md`「統合時の完成条件判定」の手順3・5・6で修正後の証拠を条件に対応付ける。
 
 <!-- return-contract:exec:start -->
 <!-- 生成元: skills/delegate/roles/exec.subagent.md「出力」。手動編集しない。 -->
 ## レーン担当の返却契約
 
-全てのcommitと変更範囲の検証を終えたら次の形式でまとめ、レーン担当は自分の実行レビューの入力に使い、実装だけを委譲された担当は起動した担当へこの形式だけを返す。
+`実装担当`と`CI修正担当`は、全てのcommitと変更範囲の検証を終えたら次の形式だけを返す。
+`レビュー修正担当`は、`所有登録`の有無によらず`agent-toolkit:exec-review/SKILL.md`「修正の完了報告」の形式だけを返す。
+`レーン担当`は、相の区切りを`agent-toolkit:delegate/roles/exec.subagent.md`「レーンの相の報告」で報告し、次の形式は自分の実行レビューの入力に使う。
 共通の返却契約は`agent-toolkit:delegate/references/subagent.md`「返却形式の受け渡し」に従う。
 
 ```text
@@ -96,33 +100,24 @@
 
 `同種の既存画面:`は、画面差分があるか画面の仕様を変えた時に必須で、既存機能の仕様変更では全画面・共通部品の全呼び出し元への適用の有無と未適用の理由を含める。
 それ以外は省略でき、行が無ければ非該当とする。
-
-初期選定が複数レーンの場合は、`agent-toolkit:process-wi/references/lane-execution.md`「5. 統合準備」で統合入力を確定した後、次の形式で返して`統合許可`を待つ（プロジェクトが統合準備時の検証を定めれば、マージありの返却にその記録の絶対パスを添える）。
-
-```text
-統合準備完了
-統合区分: <マージあり|マージなし>
-統合入力HEAD: <統合入力HEADの完全OID。マージなしでは「なし」>
-UWI保存状況: <原稿の絶対パスと保存済みUWI名を対にしたJSON配列。例: [{"原稿":"/absolute/answer.md","UWI":null}]。未保存はnull、該当なしは[]>
-```
-
 終了の結果では、担当モデル、起動候補、物理記録から観測した`engine`、`model`、`effort`を分け、観測できなかった値は未確認とする。
 <!-- return-contract:exec:end -->
 
 ## 条件と行動
 
-節だけの行は`agent-toolkit:process-wi/references/integration.md`の節である。
+節だけの行は`agent-toolkit:process-wi/SKILL.md`の節である（「統合の起動」だけは`agent-toolkit:process-wi/references/integration.md`の節）。
 
 | 返却か場面 | 検収に使う資料 | 送る継続の指示 |
 | --- | --- | --- |
-| `計画作成完了`、`計画なし準備完了`、`計画検査完了` | 「受領（オーケストレーター）」 | `実装開始`か`実装なし`。全組`マージなし`の`計画検査完了`は統合の指示へ進む |
-| `CI修正担当`の`実装完了` | `agent-toolkit:process-wi/references/publishing.md`「CI修正」。公開系列は必要なレビュー後に統合権限のある担当へ渡す | なし |
+| レーンの相の報告（最終応答の`報告:`の行が指す`atk lane report`の報告。見出しでなく報告の`phase`で分ける）の`plan_ready` | 「計画準備とエスカレーションの受領（オーケストレーター）」 | `merge`が`true`なら`実装開始`か`実装なし`、`false`なら統合の指示へ進む |
+| `CI修正担当`の`実装完了` | `agent-toolkit:process-wi/SKILL.md`「CI修正」。公開系列は必要なレビュー後に統合権限のある担当へ渡す | なし |
 | `レビュー修正担当`の`対応完了`・`対応完了（再レビュー不要）` | exec-reviewの「レビュー修正」 | なし（再レビューかCIの確認へ戻る） |
-| `実装担当`の`実装完了` | 起動したレーン担当が`agent-toolkit:process-wi/references/lane-execution.md`「3. 実装」で、実行記録のモデルと推論の深さ、変更と検証を確かめる | なし（レーンが実行レビューへ進む） |
+| `実装担当`の`実装完了` | 起動したレーン担当が`agent-toolkit:process-wi/SKILL.md`「3. 実装」で、実行記録のモデルと推論の深さ、変更と検証を確かめる | なし（レーンが実行レビューへ進む） |
 | WIへ直接書かれた質問への回答の下書き | confirm-with-userの個別UWIで保存する | なし（保存したUWIのファイル名を返す） |
-| `続行できない理由`、確認事項、完成条件の変更の判断要請 | 「受領（オーケストレーター）」 | 必要な回答だけ |
-| `統合準備完了` | 「統合の許可（オーケストレーター）」。通知でも同じ候補として扱う | `統合許可` |
-| 統合を指示する時と`統合完了` | 「統合の起動」「統合の後（オーケストレーターの検収）」 | `統合開始` |
+| `続行できない理由`、確認事項、完成条件の変更の判断要請 | 「計画準備とエスカレーションの受領（オーケストレーター）」 | 必要な回答だけ |
+| レーンの相の報告の`integration_ready` | 「統合の許可（オーケストレーター）」。通知でも同じ候補として扱う | `統合許可` |
+| 統合を指示する時とレーンの相の報告の`integrated` | 「統合の起動」「統合の後（オーケストレーターの検収）」 | `統合開始` |
+| レーンの相の報告の`blocked` | 「受領（オーケストレーター）」 | 必要な回答だけ |
 
 書き込み所有者が採否を記録する前は自由文の`send_message`で結果・指摘原本と管理表の所在を連絡する。
 採否がそろって修正を依頼する時だけ、exec-reviewの「レビュー修正」に従って`レビュー指摘の対応をせよ`を同じthreadへ送る。

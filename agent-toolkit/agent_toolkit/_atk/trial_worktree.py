@@ -10,6 +10,7 @@ import logging
 import os
 import pathlib
 import re
+import shlex
 import stat
 import subprocess
 import sys
@@ -48,7 +49,6 @@ _CONTEXT_ENV = frozenset(
         "GIT_CONFIG",
         "GIT_OBJECT_DIRECTORY",
         "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-        "GIT_CONFIG_PARAMETERS",
     }
 )
 _RECOVERY_ERRORS = (ManagedTempError, OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError, psutil.Error)
@@ -61,11 +61,26 @@ class Result:
     reason: str = ""
 
 
+def _only_hooks_path(parameters: str | None) -> bool:
+    """会話が`commit_hook_environment.config_parameter`で足すhookの所在は、リポジトリ選択を変えない。  pyfltr: allow-comment"""
+    if parameters is None:
+        return True
+    try:
+        settings = shlex.split(parameters)
+    except ValueError:
+        return False
+    return all(setting.partition("=")[0].lower() == "core.hookspath" and "=" in setting for setting in settings)
+
+
 def _git(repo: pathlib.Path, *args: str, allowed: tuple[int, ...] = (0,)) -> subprocess.CompletedProcess[bytes]:
     count = os.environ.get("GIT_CONFIG_COUNT", "0")
-    if _CONTEXT_ENV.intersection(os.environ) or (
-        not re.fullmatch(r"[0-9]{1,3}", count)
-        or any(os.environ.get(f"GIT_CONFIG_KEY_{index}", "").lower() != "safe.directory" for index in range(int(count)))
+    if (
+        _CONTEXT_ENV.intersection(os.environ)
+        or not _only_hooks_path(os.environ.get("GIT_CONFIG_PARAMETERS"))
+        or (
+            not re.fullmatch(r"[0-9]{1,3}", count)
+            or any(os.environ.get(f"GIT_CONFIG_KEY_{index}", "").lower() != "safe.directory" for index in range(int(count)))
+        )
     ):
         raise ValueError("Gitのリポジトリ選択を上書きする環境変数を解除してから再実行する")
     result = command.run(
@@ -186,27 +201,69 @@ class _InvocationReferences:
         return reason in self._ancestors
 
 
-def _uncertain_reference(unresolved: list[tuple[int, lane_activity.Uncertainty]], own: _InvocationReferences) -> str | None:
+def _uncertain_reference(
+    unresolved: list[tuple[int, lane_activity.Uncertainty]],
+    own: _InvocationReferences,
+    owner: process_identity.ProcessIdentity | None,
+) -> str | None:
     for pid, kind in unresolved:
-        if f"外部プロセスが資源を参照中: pid={pid}" not in own:
-            return (
-                f"外部プロセスの引数が試行worktreeを参照しているか確認できないため、回収を保留した（pid={pid}、{kind.value}）。"
-                "対象を参照していないこと、またはそのプロセスの終了を確認してから、同じ回収操作を再実行してください。"
+        if f"外部プロセスが資源を参照中: pid={pid}" in own:
+            continue
+        # 試行のパスを受け取るのは所有者の系統だけで、他の会話が使えば確定した参照として現れる。  # pyfltr: allow-comment
+        if owner is not None and kind is lane_activity.Uncertainty.SHELL and _descends_from(pid, owner) is False:
+            continue
+        scope = ""
+        if kind is lane_activity.Uncertainty.SHELL:
+            scope = (
+                f"シェル本文の判定不能は回収を始めた所有者（pid={owner.pid}）の子孫に限って保留の理由にした。"
+                if owner is not None
+                else "回収を始めた所有者が記録に無いか終了しているため、全プロセスのシェル本文の判定不能を保留の理由にした。"
             )
+        return (
+            f"外部プロセスの引数が試行worktreeを参照しているか確認できないため、回収を保留した（pid={pid}、{kind.value}）。"
+            f"{scope}対象を参照していないこと、またはそのプロセスの終了を確認してから、同じ回収操作を再実行してください。"
+        )
     return None
 
 
-def _external_references(path: pathlib.Path) -> str | None:
+def _descends_from(pid: int, owner: process_identity.ProcessIdentity) -> bool | None:
+    """所有者に届けば子孫とする。届く前に親を辿りきれない時は、子孫でないと言い切れないためNoneを返す。  pyfltr: allow-comment
+
+    Windowsでは所有者より上の親で権限の拒否やPIDの再利用が起きるため、所有者に届いた後の親は辿らない。
+    """
+    seen: set[int] = set()
+    try:
+        process = psutil.Process(pid)
+        while process.pid not in seen:
+            if owner.matches(process):
+                return True
+            seen.add(process.pid)
+            ancestor = process_identity.parent(process)
+            if ancestor is None:
+                parent = process.ppid()
+                return None if parent > 0 and parent != process.pid and psutil.pid_exists(parent) else False
+            process = ancestor
+    except psutil.Error, OSError, ValueError:
+        return None
+    return None
+
+
+def _recovering_owner(record: registry.Record) -> process_identity.ProcessIdentity | None:
+    owner = record.recovering_owner
+    return owner if owner is not None and owner.exists() else None
+
+
+def _external_references(path: pathlib.Path, owner: process_identity.ProcessIdentity | None) -> str | None:
     resolved = path.resolve()
     own = _InvocationReferences()
     unresolved: list[tuple[int, lane_activity.Uncertainty]] = []
     for observed, reason in lane_activity._external_process_paths(unresolved=unresolved):  # pylint: disable=protected-access
         if observed.is_relative_to(resolved) and reason not in own:
             return reason
-    return _uncertain_reference(unresolved, own)
+    return _uncertain_reference(unresolved, own, owner)
 
 
-def _ensure_unused(record: registry.Record) -> None:
+def _ensure_unused(record: registry.Record, owner: process_identity.ProcessIdentity | None) -> None:
     path = record.trial.path
     if pathlib.Path.cwd().resolve().is_relative_to(path.resolve()):
         raise ValueError("呼出元が試行worktree内にいる")
@@ -227,11 +284,11 @@ def _ensure_unused(record: registry.Record) -> None:
     if target is not None and reference in own:
         inspection.processes.pop(target)
         unresolved.clear()
-        if reason := _external_references(path):
+        if reason := _external_references(path, owner):
             inspection.processes[target] = reason
     if reason := lane_activity.worktree_activity(path, wait_release=False, read_only=True, inspection=inspection):
         raise ValueError(reason)
-    if reason := _uncertain_reference(unresolved, own):
+    if reason := _uncertain_reference(unresolved, own, owner):
         raise ValueError(reason)
 
 
@@ -460,10 +517,11 @@ def _delete_ref(repo: pathlib.Path, ref: str, expected: str) -> None:
 def _recover(file: pathlib.Path, record: registry.Record, *, discard: bool = False) -> Result:
     trial = record.trial
     _ensure_available(record)
+    owner = _recovering_owner(record)
     repo = _repo(record)
     entry = _verify_entry(record, repo)
     if entry is not None:
-        _ensure_unused(record)
+        _ensure_unused(record, owner)
         admin = _admin(record)
         if record.phase == "creating":
             # createはready保存前には試行を返さないため、未配送の保留は外せる。  # pyfltr: allow-comment
@@ -491,7 +549,7 @@ def _recover(file: pathlib.Path, record: registry.Record, *, discard: bool = Fal
         current = _verify_entry(record, repo)
         if current != entry or _admin(record) != admin or not _proof_matches(admin, trial):
             raise ValueError("処分前に試行のGit登録が変化した")
-        _ensure_unused(record)
+        _ensure_unused(record, owner)
         if _snapshot(record, admin, allow_dirty=True)[0] != record.snapshot:
             raise ValueError("処分直前に試行の状態が変化した")
         if trial.ref is not None and _ref_oid(repo, trial.ref) != snapshot[0]:
@@ -500,7 +558,7 @@ def _recover(file: pathlib.Path, record: registry.Record, *, discard: bool = Fal
         _git(repo, "worktree", "remove", *force, "--", str(trial.path))
     elif record.phase == "ready":
         raise ValueError("作成済みの試行のGit登録が無い")
-    elif reason := _external_references(trial.path):
+    elif reason := _external_references(trial.path, owner):
         # 所有者が終了しても、Gitが登録を書き出す前の子プロセスは残り得る。  # pyfltr: allow-comment
         raise ValueError(reason)
     if registry.exists(trial.path) or _verify_entry(record, repo) is not None:
@@ -567,7 +625,9 @@ def finish(
             if record.hold and not consumed:
                 raise ValueError("試行の消費完了を明示する")
             if record.phase != "creating":
-                record = dataclasses.replace(record, owner=None, hold=False)
+                record = dataclasses.replace(
+                    record, owner=None, hold=False, recovering_owner=record.owner or record.recovering_owner
+                )
                 registry.save(file, record)
             return _recover(file, record, discard=discard)
     except _RECOVERY_ERRORS as error:

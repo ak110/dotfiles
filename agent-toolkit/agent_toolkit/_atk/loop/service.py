@@ -4,7 +4,8 @@
 有効にするとunitを配置して起動し、スーパーバイザーがサービスの中で稼働したことを確かめてから戻る。
 unitは`WantedBy=default.target`とlingerにより、PCの再起動後にログインを待たずに起動する。
 異常終了（強制終了を含む）は`Restart=on-failure`で起動し直す。スーパーバイザーの状態はファイルにあるので、起動し直したスーパーバイザーが続きから動く。
-`atk wi process-loop stop`やオーケストレーターが続けて止まった時の終了は終了コード0なので、systemdは起動し直さない。
+`atk wi process-loop stop`による終了は終了コード0なので、systemdは起動し直さない。
+オーケストレーターが続けて止まった時はスーパーバイザーが終わらずに休止して再び試すので（`supervisor.py`の`FAILURE_PAUSE_SECONDS`）、systemdの起動し直しに頼らない。
 
 unitの`ExecStart`はログインシェルの`atk`を使う。配布物のパス（`releases/<ハッシュ>/`）は更新で退役するため書かない。
 `KillMode=process`にするのは、スーパーバイザーが起動したagents_server（ホストの全会話が共有する）と担当のCLIを、
@@ -24,7 +25,7 @@ from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
 
 from agent_toolkit._atk.config_settings import PROCESS_LOOP_SERVICE_SETTING as SETTING
-from agent_toolkit._common import file_lock, process_tree
+from agent_toolkit._common import file_lock, process_tree, storage_locations
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.next_action import ActionableError
 
@@ -63,8 +64,7 @@ _deadline: float | None = None
 
 
 def unit_path() -> pathlib.Path:
-    base = os.environ.get("XDG_CONFIG_HOME") or str(pathlib.Path.home() / ".config")
-    return pathlib.Path(base) / "systemd" / "user" / UNIT
+    return storage_locations.user_directory("XDG_CONFIG_HOME", ".config", os.environ) / "systemd" / "user" / UNIT
 
 
 def _remaining(*, reserve: float = 0.0) -> float:

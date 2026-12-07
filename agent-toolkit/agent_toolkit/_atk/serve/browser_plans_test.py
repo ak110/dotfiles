@@ -1,6 +1,7 @@
 """`atk serve`の計画ファイル画面の実ブラウザー統合テスト（一覧・本文・複写・失敗の表示）。"""
 
 import asyncio
+import datetime
 import functools
 import json
 import os
@@ -830,11 +831,18 @@ async def test_search_retry_stops_when_query_changes(screen_harness: _ScreenHarn
     await playwright.async_api.expect(notice).to_be_hidden()
 
 
+@pytest.mark.parametrize("subscription_delay", [0.0, 1.0], ids=["prompt-subscription", "late-subscription"])
 @pytest.mark.parametrize("kind", ["unknown", "transport"])
 @pytest.mark.asyncio(loop_scope="session")
-async def test_preview_retries_only_the_temporary_remote_failure(screen_harness: _ScreenHarness, kind: str) -> None:
+async def test_preview_retries_only_the_temporary_remote_failure(
+    screen_harness: _ScreenHarness, kind: str, subscription_delay: float
+) -> None:
     page = screen_harness.page
     requests: list[str] = []
+
+    async def delayed(route: playwright.async_api.Route) -> None:
+        await asyncio.sleep(subscription_delay)
+        await route.continue_()
 
     async def read_plan(route: playwright.async_api.Route) -> None:
         requests.append(route.request.url)
@@ -845,20 +853,32 @@ async def test_preview_retries_only_the_temporary_remote_failure(screen_harness:
 
     pattern = "**/api/plans/file?*"
     await page.route(pattern, read_plan)
+    await page.route("**/api/plans/events*", delayed)
     try:
+        # pyfltr: allow-comment 実時間の時計では、負荷で購読の登録が初期取得の待ちの上限より遅れると、
+        # pyfltr: allow-comment 購読の確立による取り直しが本文を余分に要求する。時計を止めて初期取得を購読の後にそろえる。
         await page.clock.install()
+        await page.clock.pause_at(datetime.datetime.now(datetime.UTC) + datetime.timedelta(seconds=1))
         await page.goto(screen_harness.base_url + "/plans?host=browser-test&path=plan.md")
         preview = page.locator("#preview")
         if kind == "unknown":
             await playwright.async_api.expect(preview).to_contain_text("サーバーの診断を確認してください。")
+            # 遅れた購読が届いてから数える。  # pyfltr: allow-comment
+            await asyncio.sleep(subscription_delay + 0.5)
             await page.clock.run_for(3_000)
             await playwright.async_api.expect(page.locator("#update-status")).to_be_hidden()
             assert len(requests) == 1
         else:
+            async with asyncio.timeout(10):
+                while not requests:
+                    await asyncio.sleep(0.05)
+            await page.clock.run_for(3_000)
             await playwright.async_api.expect(preview.locator("h1")).to_be_visible()
+            await asyncio.sleep(subscription_delay + 0.5)
             assert len(requests) == 2 and requests[0] == requests[1]
     finally:
         await page.unroute(pattern, read_plan)
+        await page.unroute("**/api/plans/events*", delayed)
 
 
 @pytest.mark.asyncio(loop_scope="session")

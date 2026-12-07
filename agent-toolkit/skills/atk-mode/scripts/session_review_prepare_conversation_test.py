@@ -12,6 +12,7 @@ import session_review_evidence as evidence
 import session_review_prepare as prepare
 from agent_toolkit._atk import session_record_format
 from agent_toolkit._atk.serve import sessions_models
+from agent_toolkit._common import message_format
 from agent_toolkit._testing import delegated_threads
 from agent_toolkit._testing import session_evidence_support as support
 from agent_toolkit._testing.session_review_prepare_support import (
@@ -701,3 +702,60 @@ def test_digest_shows_failed_background_task_and_foreground_agent_result(
         f"- 到着（Agent）: a77 completed 記録位置 {record}:4: 検収の結果: 指摘なし",
         f'- 到着（task-notification）: bq2 failed 記録位置 {record}:5: Background command "make test" failed (exit code 2)',
     ]
+
+
+@pytest.mark.parametrize("host", ["claude", "codex"])
+def test_digest_shows_follow_up_delivery_in_full_after_the_first_request(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], host: str
+) -> None:
+    resources = message_format.auto_message("追送のリソース案内", source="agent-toolkit", kind="plugin-resources")
+    follow_up = "追加の作業。" + "全文を保つ本文。" * 300
+    texts = [
+        message_format.auto_message("最初の依頼", source="agents-server", kind="delivery"),
+        f"{resources}\n\n{message_format.auto_message(follow_up, source='agents-server', kind='delivery')}",
+    ]
+    stamp = "2026-09-06T12:00:00Z"
+    if host == "claude":
+        entries: list[dict[str, Any]] = [
+            support.timestamped_entry(stamp, texts[0]),
+            {
+                "type": "assistant",
+                "timestamp": stamp,
+                "message": {"role": "assistant", "content": [{"type": "text", "text": "着手する"}]},
+            },
+            support.timestamped_entry(stamp, texts[1]),
+        ]
+        path = tmp_path / "77777777-1111-4222-8333-444444444446.jsonl"
+        support.write_jsonl(path, entries)
+        arguments = ["--transcript", str(path)]
+    else:
+        codex_home = tmp_path / "codex-home"
+        rollout_dir = codex_home / "sessions" / "2026" / "09" / "06"
+        rollout_dir.mkdir(parents=True)
+        thread_id = "019900aa-bbbb-7ccc-8ddd-eeeeeeeeeeef"
+
+        def message(role: str, kind: str, text: str) -> dict[str, Any]:
+            return {
+                "timestamp": stamp,
+                "type": "response_item",
+                "payload": {"type": "message", "role": role, "content": [{"type": kind, "text": text}]},
+            }
+
+        entries = [message("user", "input_text", texts[0]), message("assistant", "output_text", "着手する")]
+        entries.append(message("user", "input_text", texts[1]))
+        support.write_jsonl(rollout_dir / f"rollout-test-{thread_id}.jsonl", entries)
+        monkeypatch.setenv("CODEX_HOME", str(codex_home))
+        arguments = ["--codex-thread-id", thread_id]
+
+    assert (
+        prepare.main(
+            [*arguments, "--work-dir", str(_work_dir(tmp_path)), "--conversation-only", "--conversation-digest"],
+            now=_FIXED_NOW,
+        )
+        == 0
+    )
+
+    document = pathlib.Path(json.loads(capsys.readouterr().out)["conversation_path"]).read_text(encoding="utf-8")
+    rows = [line for line in document.splitlines() if line.startswith("- 委譲元の")]
+    assert rows == ["- 委譲元の依頼: 最初の依頼", f"- 委譲元の追送: {follow_up}"]
+    assert "追送のリソース案内" not in document

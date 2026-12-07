@@ -19,6 +19,7 @@ from agent_toolkit._atk.serve.browser_support_test import (  # noqa: F401  # pyl
 )
 from agent_toolkit._common import automated_prompt, skill_modes
 from agent_toolkit._common.message_format import auto_message
+from agent_toolkit._testing.serve_browser_sessions_support import _show_all_events
 
 pytestmark = [
     pytest.mark.browser,
@@ -97,6 +98,7 @@ async def test_closed_tool_summaries_show_distinct_name_suffixes(screen_harness:
     await page.set_viewport_size({"width": width, "height": 900})
     await page.goto(screen_harness.base_url + "/sessions")
     await page.locator('#sessions .session-item[data-engine="claude"]').click()
+    await _show_all_events(page)
     labels = page.locator("#detail > details.kind-tool_call:not([open]) .event-name")
     await playwright.async_api.expect(labels).to_have_text(names)
     calls = page.locator("#detail > details.kind-tool_call")
@@ -148,6 +150,7 @@ async def test_closed_events_share_row_height_regardless_of_kind(screen_harness:
     await page.set_viewport_size({"width": width, "height": 900})
     await page.goto(screen_harness.base_url + "/sessions")
     await page.locator('#sessions .session-item[data-engine="codex"]').click()
+    await _show_all_events(page)
     expect = playwright.async_api.expect
     await expect(page.locator("#detail > details.kind-tool_call")).to_have_count(2)
     opened = page.locator("#detail > details.event[open]")
@@ -216,6 +219,7 @@ async def test_session_details_open_the_initial_work_but_not_empty_developer_or_
     page = screen_harness.page
     await page.goto(screen_harness.base_url + "/sessions")
     await page.locator('#sessions .session-item[data-engine="codex"]').click()
+    await _show_all_events(page)
     expect = playwright.async_api.expect
     await expect(page.locator("#detail .event")).to_have_count(4)
     await expect(page.locator("#detail .kind-developer:not([open])")).to_have_count(2)
@@ -258,6 +262,7 @@ async def test_session_details_open_run_skill_goal(screen_harness: _ScreenHarnes
     page = screen_harness.page
     await page.goto(screen_harness.base_url + "/sessions")
     await page.locator(f'#sessions .session-item[data-engine="{engine}"]').first.click()
+    await _show_all_events(page)
     expect = playwright.async_api.expect
     initial = page.locator("#detail .kind-injected[open]")
     await expect(initial.locator(":scope > pre")).to_contain_text("工程を完遂する")
@@ -298,6 +303,7 @@ async def test_session_screen_lists_and_renders_both_engines(screen_harness: _Sc
     assert await harness.page.locator('#sessions .session-item[data-engine="codex"]').count() == 1
 
     await harness.page.locator("#sessions .session-item").first.click()
+    await _show_all_events(harness.page)
     await harness.page.locator("#detail .event").first.wait_for(state="visible")
     assert "Codexの発話" in await harness.page.locator("#detail").inner_text()
     developer = harness.page.locator("#detail .kind-developer")
@@ -330,6 +336,7 @@ async def test_session_screen_lists_and_renders_both_engines(screen_harness: _Sc
     await harness.page.set_viewport_size({"width": 390, "height": 844})
     await harness.page.locator("#sessions-menu-btn").click()
     await harness.page.locator('#sessions .session-item[data-engine="claude"]').click()
+    await _show_all_events(harness.page)
     await harness.page.locator("#detail .kind-thinking").wait_for(state="visible")
     tool_call = harness.page.locator("#detail .kind-tool_call").first
     assert "ツール呼び出し" in await tool_call.locator(".event-kind").inner_text()
@@ -389,6 +396,8 @@ async def test_session_details_use_exclusive_default_closed_sections(screen_harn
     page = screen_harness.page
     await page.goto(screen_harness.base_url + "/sessions")
     await page.locator('#sessions .session-item[data-engine="claude"]').click()
+    await page.locator("#session-conversation").wait_for(state="visible")
+    await _show_all_events(page)
     sections = page.locator('#detail details[data-exclusive-event="true"]')
     await sections.nth(1).wait_for(state="visible")
 
@@ -438,6 +447,7 @@ async def test_runtime_inserted_accordion(screen_harness: _ScreenHarness) -> Non
     }
 
     await page.locator('#sessions .session-item[data-engine="claude"]').click()
+    await _show_all_events(page)
     injected = page.locator("#detail .kind-injected")
     await injected.nth(1).wait_for(state="visible")
     assert await injected.count() == 2
@@ -451,6 +461,7 @@ async def test_runtime_inserted_accordion(screen_harness: _ScreenHarness) -> Non
     await playwright.async_api.expect(injected.nth(1)).to_have_attribute("open", "")
 
     await page.locator('#sessions .session-item[data-engine="codex"]').click()
+    await _show_all_events(page)
     codex_injected_section = page.locator("#detail .kind-injected")
     await codex_injected_section.wait_for(state="visible")
     assert not await codex_injected_section.evaluate("element => element.open")
@@ -462,6 +473,7 @@ async def test_session_details_open_utterances_before_secondary_events(screen_ha
     page = screen_harness.page
     await page.goto(screen_harness.base_url + "/sessions")
     await page.locator('#sessions .session-item[data-engine="codex"]').click()
+    await _show_all_events(page)
 
     for kind in ("user", "assistant", "developer"):
         section = page.locator(f"#detail .kind-{kind}").first

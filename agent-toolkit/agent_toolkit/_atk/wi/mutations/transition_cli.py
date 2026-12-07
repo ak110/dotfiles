@@ -15,6 +15,7 @@ from agent_toolkit._atk.wi import frontmatter as _frontmatter
 from agent_toolkit._atk.wi import lease as _lease
 from agent_toolkit._atk.wi import show as _wi_show
 from agent_toolkit._atk.wi.constants import WI_STATE_INBOX, normalized_wi_type
+from agent_toolkit._atk.wi.mutations import transition_preflight as _preflight
 from agent_toolkit._atk.wi.mutations.targets import candidate_local_worktree
 from agent_toolkit._atk.wi.mutations.transitions import apply_bulk_transition, transition_entries
 
@@ -46,6 +47,12 @@ def _bulk_transition(
     commit = getattr(args, "commit", None)
     skip_push = getattr(args, "skip_push", False)
     cooldown_days = getattr(args, "cooldown_days", None)
+    cooldown_reason, hold_reason = _preflight.validate_wait_options(
+        action,
+        cooldown_days=cooldown_days,
+        cooldown_reason=getattr(args, "cooldown_reason", None),
+        hold_reason=getattr(args, "reason", None) if action == "hold" else None,
+    )
     local_worktree = (
         candidate_local_worktree(_single_target_repo(args.target_repo)) if action == "adopt" or commit is not None else None
     )
@@ -70,6 +77,8 @@ def _bulk_transition(
             effect_check_reason=getattr(args, "effect_check_reason", None),
             actor_is_agent=actor_is_agent,
             answer_dispositions=getattr(args, "answer_dispositions", None),
+            cooldown_reason=cooldown_reason,
+            hold_reason=hold_reason,
         )
 
     filenames = _bulk.bulk_apply_entries(
@@ -107,9 +116,6 @@ def _report_user_fields(private_notes: pathlib.Path, filenames: list[str]) -> No
 
 
 def cmd_adopt(args: argparse.Namespace, private_notes: pathlib.Path, now: datetime.datetime) -> None:
-    expected_revision = getattr(args, "expect_revision", None)
-    if expected_revision is not None and (args.all or args.skip_push or len(args.filenames) != 1):
-        raise ValueError("--expect-revisionは同期を省略せずにファイル名1件を指定してください")
     if args.all:
         filenames = _bulk_transition(args, private_notes, now, action="adopt")
         if filenames:
@@ -132,7 +138,6 @@ def cmd_adopt(args: argparse.Namespace, private_notes: pathlib.Path, now: dateti
         commit=args.commit,
         local_worktree=local_worktree,
         skip_push=args.skip_push,
-        expected_revision=expected_revision,
         inbox_with_commit=inbox_with_commit,
         effect_check=getattr(args, "effect_check", None),
         effect_check_reason=getattr(args, "effect_check_reason", None),
@@ -146,9 +151,6 @@ def cmd_adopt(args: argparse.Namespace, private_notes: pathlib.Path, now: dateti
 
 
 def cmd_reject(args: argparse.Namespace, private_notes: pathlib.Path, now: datetime.datetime) -> None:
-    expected_revision = getattr(args, "expect_revision", None)
-    if expected_revision is not None and (args.all or args.skip_push or len(args.filenames) != 1):
-        raise ValueError("--expect-revisionは同期を省略せずにファイル名1件を指定してください")
     if args.all:
         filenames = _bulk_transition(args, private_notes, now, action="reject")
         if filenames:
@@ -171,7 +173,6 @@ def cmd_reject(args: argparse.Namespace, private_notes: pathlib.Path, now: datet
         state=WI_STATE_INBOX if args.if_inbox else None,
         local_worktree=local_worktree,
         skip_push=args.skip_push,
-        expected_revision=expected_revision,
         answer_dispositions=getattr(args, "answer_dispositions", None),
     )
     _outcome.report_success(f"{len(filenames)}件をrejectedへ移した")
@@ -220,6 +221,7 @@ def cmd_hold(args: argparse.Namespace, private_notes: pathlib.Path, now: datetim
         target_repo=args.target_repo,
         state=args.state,
         actor_is_agent=is_agent_environment(),
+        hold_reason=getattr(args, "reason", None),
     )
     _outcome.report_success(f"{len(filenames)}件をholdへ移した: {', '.join(filenames)}")
     _report_user_fields(private_notes, filenames)
@@ -248,7 +250,7 @@ def cmd_return_to_inbox(args: argparse.Namespace, private_notes: pathlib.Path, n
     """return-to-inboxサブコマンド: processingからinbox/へ戻しcommit・push。  pyfltr: allow-comment
 
     保留判定でprocessing化済みの対象を未処理状態へ戻す用途で使う
-    （`agent-toolkit:process-wi/references/orchestration.md`参照）。
+    （`agent-toolkit:process-wi/SKILL.md`「処理中の取り込みと追加」参照）。
     位置引数の重複は`_wi_filenames.dedup_positional_filenames`で除去し、除去件数が0より大きい場合は警告する。
     """
     if args.all:
@@ -267,6 +269,7 @@ def cmd_return_to_inbox(args: argparse.Namespace, private_notes: pathlib.Path, n
         target_repo=args.target_repo,
         state=args.state,
         cooldown_days=args.cooldown_days,
+        cooldown_reason=getattr(args, "cooldown_reason", None),
     )
     _outcome.report_success(f"{len(filenames)}件をinboxへ差し戻した: {', '.join(filenames)}")
     _report_user_fields(private_notes, filenames)

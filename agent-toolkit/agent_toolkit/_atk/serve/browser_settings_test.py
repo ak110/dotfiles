@@ -166,8 +166,9 @@ async def test_related_settings_share_a_purpose_page(screen_harness: _ScreenHarn
                 "session_review_auto_start",
             ],
         ),
-        ("工程別モデル", "models", ["execute_model", "codex_fast_mode", "agents_concurrency"]),
+        ("工程別モデル", "models", ["execute_model"]),
         ("接続・資格情報", "connections", ["claude_credits_env", "codex_payg_provider"]),
+        ("環境", "other", ["agents_concurrency"]),
     ):
         if mobile:
             await page.locator("#settings-group-picker").select_option(label=title)
@@ -201,8 +202,6 @@ async def test_stage_models_are_listed_top_down_before_model_options(screen_harn
         "chores_model",
         "chores_fast_model",
         "write_model",
-        "codex_fast_mode",
-        "agents_concurrency",
     ]
 
 
@@ -211,9 +210,6 @@ async def test_stage_models_are_listed_top_down_before_model_options(screen_harn
 async def test_settings_shows_supported_keys_and_saves_with_cli_validation(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "config"))
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_SERVE_PORT", "54001")
     page = screen_harness.page
     await page.goto(screen_harness.base_url + "/settings")
@@ -226,6 +222,7 @@ async def test_settings_shows_supported_keys_and_saves_with_cli_validation(
             "account_settings",
         }
         - config_settings.PAYG_BUDGET_KEYS
+        - config_settings.ACCOUNT_SETTING_ENGINE.keys()
     )
     rows = page.locator("[data-setting]")
     await playwright.async_api.expect(rows).to_have_count(len(ordinary_keys))
@@ -279,8 +276,6 @@ async def test_settings_shows_supported_keys_and_saves_with_cli_validation(
 async def test_settings_save_notice_is_visible_at_bottom_of_narrow_screen(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "config"))
     page = screen_harness.page
     await page.set_viewport_size({"width": 320, "height": 360})
     await page.goto(screen_harness.base_url + "/settings")
@@ -303,14 +298,12 @@ async def test_settings_save_notice_is_visible_at_bottom_of_narrow_screen(
     await playwright.async_api.expect(summary).to_contain_text("次回起動: 54002")
 
 
+@pytest.mark.real_host
 @pytest.mark.cpu_limit(1.5, reason="設定の複数操作を隔離した実サーバーとブラウザーで確かめる（途中までのCPU実測0.719秒）。")
 @pytest.mark.asyncio(loop_scope="session")
 async def test_settings_temporary_repository_and_array_operations(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "config"))
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     page = screen_harness.page
     await page.goto(screen_harness.base_url + "/settings")
 
@@ -352,27 +345,23 @@ async def test_settings_temporary_repository_and_array_operations(
     await nav.get_by_text("一時指定", exact=True).click()
     temporary = page.locator('[data-temporary-host=""]')
     await _open_setting(temporary)
-    await temporary.get_by_label("キー", exact=True).select_option("codex_fast_mode")
+    await temporary.get_by_label("キー", exact=True).select_option("claude_code_mode")
     value = temporary.get_by_label("値", exact=True)
-    await playwright.async_api.expect(value.locator("option")).to_have_text(["自動判定", "高速", "通常"])
-    await value.select_option("true")
+    await value.select_option("false")
     await temporary.get_by_label("期限（このブラウザーの時刻）").fill("2099-01-01T00:00")
     await temporary.get_by_role("button", name="一時指定を保存").click()
-    key = page.locator('[data-setting="codex_fast_mode"]')
-    await playwright.async_api.expect(key.locator(":scope > summary")).to_contain_text("高速")
-    await playwright.async_api.expect(key).to_contain_text("実効値: 高速（一時指定）")
+    key = page.locator('[data-setting="claude_code_mode"]')
+    await playwright.async_api.expect(key.locator(":scope > summary")).to_contain_text("無効")
+    await playwright.async_api.expect(key).to_contain_text("実効値: 無効（一時指定）")
     temporary = page.locator('[data-temporary-host=""]')
     await temporary.get_by_role("button", name="一時指定を全解除").click()
-    await playwright.async_api.expect(key.locator(":scope > summary")).to_contain_text("自動判定")
+    await playwright.async_api.expect(key.locator(":scope > summary")).to_contain_text("有効")
 
 
 @pytest.mark.asyncio(loop_scope="session")
 async def test_settings_engine_order_shows_reordered_candidates_and_applies(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "config"))
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     page = screen_harness.page
     await page.goto(screen_harness.base_url + "/settings")
     nav = page.get_by_role("navigation", name="設定の分類")
@@ -448,8 +437,6 @@ async def test_settings_lists_only_the_host_model_catalogs(
 async def test_settings_host_scope_and_native_deadline(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "config"))
     page = screen_harness.page
     await page.goto(screen_harness.base_url + "/settings")
     expect = playwright.async_api.expect
@@ -463,39 +450,18 @@ async def test_settings_host_scope_and_native_deadline(
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_settings_show_which_accounts_have_their_own_values(
+async def test_settings_screen_has_no_rows_for_account_settings(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "config"))
-    config.save_mutable_settings(
-        {
-            "claude_worker_quota_guard": "false",
-            "account_settings": json.dumps({"claude:mail-a": {"claude_worker_quota_guard": "true"}}),
-        }
-    )
+    config.save_mutable_settings({"account_settings": json.dumps({"claude:mail-a": {"claude_worker_quota_guard": "false"}})})
     page = screen_harness.page
     expect = playwright.async_api.expect
     await page.goto(screen_harness.base_url + "/settings")
-    await page.get_by_role("navigation", name="設定の分類").get_by_text("利用枠", exact=True).click()
-    guard = page.locator('[data-setting="claude_worker_quota_guard"]')
-    margin = page.locator('[data-setting="claude_worker_quota_margin_percent"]')
-    await expect(margin).to_be_visible()
-    await expect(guard.locator(".settings-account-badge")).to_have_text("アカウント別の値あり（1件）")
-    await expect(margin.locator(".settings-account-badge")).to_be_hidden()
-    await _open_setting(guard)
-    details = guard.locator(".settings-setting-details")
-    await expect(details).to_contain_text(
-        "アカウントごとの値がある: claude:mail-aは有効。この値は、行の無いアカウントに適用される。"
-    )
-    await expect(details.get_by_role("link", name="利用枠画面のアカウントの設定")).to_have_attribute(
-        "href", re.compile("/usage$")
-    )
-    await expect(guard.locator(".setting-description")).not_to_contain_text("（アカウントごとの値は")
-    await _open_setting(page.locator('[data-setting="codex_usage_limit_wait"]'))
-    await expect(page.locator('[data-setting="codex_usage_limit_wait"] .settings-setting-details')).to_contain_text(
-        "アカウントごとの値は無い。この値は全てのアカウントに適用される。"
-    )
+    await expect(page.locator('[data-setting="claude_code_mode"]')).to_have_count(1)
+    for key in config_settings.ACCOUNT_SETTING_ENGINE:
+        await expect(page.locator(f'[data-setting="{key}"]')).to_have_count(0)
 
 
 class _FakeRemotes:
@@ -536,9 +502,6 @@ class _FakeRemotes:
 
 
 def _remotes(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, names: tuple[str, ...]) -> _FakeRemotes:
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "config"))
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     config_settings.save_config({"remote_hosts": json.dumps(list(names)), "serve_host": "local-host"})
     remotes = _FakeRemotes(config.settings_snapshot(tmp_path), {name: {"serve_host": f"{name}-host"} for name in names})
     remotes.install(monkeypatch)
@@ -730,7 +693,9 @@ async def test_repository_separates_shared_and_per_host_attributes(
     await page.get_by_role("navigation", name="設定の分類").get_by_text("リポジトリ", exact=True).click()
     item = page.locator(f'[data-repository="{repo}"]')
     await _open_setting(item)
-    shared = item.get_by_role("group", name="共通")
+    # private-notesの無い端末の登録は共有されないため、「共通」と見せずに保存先の理由を示す。  # pyfltr: allow-comment
+    shared = item.get_by_role("group", name="この端末だけの属性")
+    await expect(shared).to_contain_text("共有先のprivate-notesが無い端末")
     await expect(shared.get_by_label("編集可否")).to_have_value("deny")
     await expect(shared.get_by_label("ワークツリー")).to_have_count(0)
     hosts = item.get_by_role("table", name="ホストごと")
@@ -742,23 +707,42 @@ async def test_repository_separates_shared_and_per_host_attributes(
     await hosts.get_by_label("alphaのワークツリー").fill("/srv/alpha-new")
     await hosts.get_by_label("alphaのprocess-loopの対象").select_option("true")
     await _screenshot(page, "settings-repository")
+    # pyfltr: allow-comment ホストごとの最右の入力欄は、共通欄の入力欄と同じ右端にそろう。
+    shared_right = await shared.get_by_label("編集可否").evaluate("node => node.getBoundingClientRect().right")
+    loop_right = await hosts.get_by_label("alphaのprocess-loopの対象").evaluate("node => node.getBoundingClientRect().right")
+    assert abs(shared_right - loop_right) <= 2
+    await expect(hosts.locator("thead th")).to_have_count(3)
+    await expect(hosts.locator(".settings-repository-field-label").first).to_be_hidden()
     await item.get_by_role("button", name="保存", exact=True).click()
     await expect(item.locator(".settings-item-form > [data-row-result]")).to_have_text("保存しました。")
     await expect(hosts.locator('[data-host="alpha"] [data-row-result]')).to_have_text("保存しました。")
     assert json.loads(config_settings.load_config()["repositories"])[repo]["edit"] == "awi"
+    await page.set_viewport_size({"width": 390, "height": 900})
+    # pyfltr: allow-comment 狭い幅は列見出しを隠すため、各欄に項目名が見え、表は画面からはみ出さない。
+    alpha = hosts.locator('[data-host="alpha"]')
+    await expect(alpha.locator(".settings-repository-field-label")).to_have_text(["ワークツリー", "process-loopの対象"])
+    await expect(alpha.locator(".settings-repository-field-label").first).to_be_visible()
+    lefts = await alpha.locator(".settings-repository-field-label, input, select").evaluate_all(
+        "nodes => nodes.map(node => node.getBoundingClientRect().left)"
+    )
+    assert len(lefts) == 4 and max(lefts) - min(lefts) <= 1
+    assert await hosts.evaluate("node => node.getBoundingClientRect().right <= document.documentElement.clientWidth")
+    assert await page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth")
+    await _screenshot(page, "settings-repository-390")
     assert remotes.updates == [
         ("alpha", {"action": "repo", "operation": "set", "repo": repo, "path": "/srv/alpha-new", "process_loop": True})
     ]
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_repository_corrects_local_path_without_a_compatible_acceptor(
+async def test_repository_corrects_local_path_while_a_legacy_reader_is_in_use(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     repo = "github.com/example/project"
     correct = git.init_repository(tmp_path / "correct", origin=f"https://{repo}.git")
     wrong = git.init_repository(tmp_path / "wrong", origin="https://github.com/example/other.git")
     notes, shared = _seed_shared_repository(tmp_path, monkeypatch, repo)
+    monkeypatch.setattr(config_repository_readers, "_prepare", lambda: config_repository_readers._ReaderReadiness.LEGACY_IN_USE)
     _remotes(tmp_path, monkeypatch, ())
     registered = {"path": str(tmp_path / "deleted"), "overrides": {"edit": "deny"}}
     config_settings.save_config({"repositories": json.dumps({repo: registered})})
@@ -794,7 +778,7 @@ async def test_closed_items_are_one_line_and_descriptions_are_hidden(
     expect = playwright.async_api.expect
     await expect(page.locator('[data-setting="serve_host"] [data-host="alpha"] input')).to_have_count(1)
     heights: list[float] = []
-    groups = ("工程別モデル", "接続・資格情報", "利用枠", "週次・自動実行", "atk serve", "その他の設定とパス")
+    groups = ("工程別モデル", "接続・資格情報", "利用枠", "週次・自動実行", "atk serve", "環境")
     for index, title in enumerate(groups):
         if width < 600:
             await page.locator("#settings-group-picker").select_option(label=title)
@@ -827,43 +811,40 @@ async def test_closed_items_are_one_line_and_descriptions_are_hidden(
     await _screenshot(page, f"settings-item-open-{width}")
 
 
-@pytest.mark.parametrize("width", [1280, 320])
+@pytest.mark.parametrize("width", [1280, 390])
 @pytest.mark.asyncio(loop_scope="session")
-async def test_account_badge_keeps_setting_names_whole_on_narrow_screens(
+async def test_long_repository_name_keeps_edit_permission_visible(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, width: int
 ) -> None:
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "config"))
-    table = {"claude:mail-a": {key: "true" for key in ("claude_worker_quota_guard",)}}
-    table["claude:mail-a"]["claude_usage_limit_wait"] = "always"
-    config.save_mutable_settings({"account_settings": json.dumps(table)})
+    repo = "github.com/example/" + "very-long-repository-name-" * 12
+    _remotes(tmp_path, monkeypatch, ())
+    config.update_settings({"action": "repo", "operation": "add", "repo": repo, "edit": "awi"})
     page = screen_harness.page
     await page.set_viewport_size({"width": width, "height": 900})
     await page.goto(screen_harness.base_url + "/settings")
-    if width == 320:
-        await page.get_by_label("分類", exact=True).select_option("usage")
+    categories = page.get_by_role("navigation", name="設定の分類")
+    picker = categories.get_by_label("分類", exact=True)
+    await playwright.async_api.expect(categories).to_be_visible()
+    if await picker.is_visible():
+        await picker.select_option("repos")
     else:
-        await page.get_by_role("navigation", name="設定の分類").get_by_text("利用枠", exact=True).click()
-    for key in ("claude_worker_quota_guard", "claude_usage_limit_wait"):
-        summary = page.locator(f'[data-setting="{key}"] > summary')
-        await playwright.async_api.expect(summary.locator(".settings-account-badge")).to_be_visible()
-        measured = await summary.evaluate(
-            """node => {
-              const name = node.querySelector(".settings-row-label").getBoundingClientRect();
-              const badge = node.querySelector(".settings-account-badge").getBoundingClientRect();
-              const lineHeight = parseFloat(getComputedStyle(node.querySelector(".settings-row-label")).lineHeight);
-              const row = node.getBoundingClientRect();
-              return {
-                lines: Math.round(name.height / lineHeight),
-                share: name.width / row.width,
-                below: badge.top >= name.bottom - 1,
-                right: badge.right <= row.right + 0.5,
-              };
-            }"""
-        )
-        assert measured["lines"] <= 2, measured
-        assert measured["right"]
-        if width == 320:
-            assert measured["share"] > 0.6, measured
-            assert measured["below"]
-    await _screenshot(page, f"settings-account-badge-{width}")
+        await categories.get_by_role("button", name="リポジトリ", exact=True).click()
+    summary = page.locator(f'[data-repository="{repo}"] > summary')
+    current = summary.locator(".settings-current-values")
+    await playwright.async_api.expect(current).to_have_text("編集可否: awi")
+    metrics = await summary.evaluate("""summary => {
+      const label = summary.querySelector('.settings-row-label');
+      const current = summary.querySelector('.settings-current-values');
+      return {currentWidth: current.getBoundingClientRect().width, currentFits: current.scrollWidth <= current.clientWidth,
+        labelTruncated: label.scrollWidth > label.clientWidth, labelTitle: label.title,
+        oneLine: summary.getBoundingClientRect().height < 2.5 * parseFloat(getComputedStyle(summary).lineHeight)};
+    }""")
+    assert metrics["currentWidth"] > 0 and metrics["currentFits"], metrics
+    if width > 768:
+        assert metrics["labelTruncated"] and metrics["oneLine"], metrics
+        assert metrics["labelTitle"] == repo
+    # 開いた間は、キーボードとタッチでも全体を読めるよう名前を折り返す。  # pyfltr: allow-comment
+    await summary.click()
+    label = summary.locator(".settings-row-label")
+    assert await label.evaluate("label => label.scrollWidth <= label.clientWidth && label.textContent.includes('name-very')")
+    await _screenshot(page, f"settings-long-repository-{width}")

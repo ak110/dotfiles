@@ -52,6 +52,11 @@ WORKING_RESIDUE_SUFFIXES = (LOCK_SUFFIX, ".bak", ".tmp")
 """計画バンドルへ含めず、作業バンドルの回収時に`~/.claude/plans`から取り除く付随ファイルの拡張子。"""
 
 
+def with_similar_review(table: pathlib.Path) -> tuple[pathlib.Path, ...]:
+    record = table.with_name(_bundle_kinds.sibling_name(table.name, _bundle_kinds.SIMILAR_REVIEW))
+    return (table, record) if record.is_file() and not record.is_symlink() else (table,)
+
+
 def excluded_path(path: pathlib.Path) -> bool:
     """計画バンドルから一時ファイルと局所記録を除外する。
 

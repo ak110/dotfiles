@@ -17,13 +17,14 @@ def _parser() -> argparse.ArgumentParser:
 
 def test_required_labels_match_reviewee_definition_and_respond_help(capsys: pytest.CaptureFixture[str]) -> None:
     """CLIが検査する必須ラベルと、CLIの案内が名指しする定義文書のラベル一覧を一致させる。"""
-    (reference,) = re.findall(r"`agent-toolkit:([^`]+)`", review_table_format._LABEL_DEFINITION)  # pylint: disable=protected-access
+    ((reference, title),) = re.findall(r"`agent-toolkit:([^`]+)`「([^」]+)」", review_table_format._LABEL_DEFINITION)  # pylint: disable=protected-access
     definition = pathlib.Path(__file__).parents[2] / "skills" / reference
     text = "\n" + definition.read_text(encoding="utf-8")
-    section = text.split("\n# レビュー指摘管理表への応答\n", 1)[1].split("\n## ", 1)[0]
+    assert f"\n# {title}\n" in text
+    section = text.split("\n## 応答のラベル\n", 1)[1].split("\n## ", 1)[0]
     defined = re.findall(r"^- `([^`]+:)`", section, flags=re.MULTILINE)
     labels = [*table.RESPONSE_LABELS, *table.NO_RESPONSE_REASON_LABELS]
-    assert defined == labels
+    assert defined == [*table.RESPONSE_LABELS, review_table_format.CAUSE_AXES_LABEL, *table.NO_RESPONSE_REASON_LABELS]
 
     with pytest.raises(SystemExit) as exc_info:
         _parser().parse_args(["review-table", "respond", "--help"])

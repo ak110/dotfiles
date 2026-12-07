@@ -179,4 +179,4 @@ def _assert_guides_series_head_name(text: str) -> None:
     assert "原因commit" not in text
 
 
-_RESPONSE_WITHOUT_SEARCH = review_bodies.response_body("修正した").replace("類似見直し完了件数: 3\n", "")
+_RESPONSE_WITHOUT_SEARCH = review_bodies.response_body("修正した").replace("類似見直し完了件数: 0\n", "")

@@ -1,3 +1,4 @@
+import contextlib
 import hashlib
 import json
 import pathlib
@@ -46,7 +47,12 @@ def finish(
 ) -> str | None:
     source = _source(args)
     try:
-        with lane_plan_selection.locked_retarget(pathlib.Path(record["selection_file"]), source) as retarget:
+        selection_file = record.get("selection_file")
+        with (
+            contextlib.nullcontext(None)
+            if selection_file is None
+            else lane_plan_selection.locked_retarget(pathlib.Path(selection_file), source)
+        ) as retarget:
             status, diagnostic = plans_save_evidence.status(
                 evidence, source, finish_cleanup=True, local_only=True, before_cleanup=retarget
             )

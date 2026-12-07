@@ -8,6 +8,8 @@ description: >
 
 # ユーザーコメント付きAWIの整理
 
+ユーザーの名指しでこのスキルから会話を始めたメインは、この会話で`agent-toolkit:atk-mode`をまだ起動していなければ、本書の手順より先に起動する（発話の分類と是正の扱いは入口にある）。
+
 このスキルは、未処理AWIの`## ユーザーコメント`をユーザーとの対話で確定し、AWIの本文へ移して保存する。
 ユーザーが`/atk-mode process-user-comments [入力]`を名指しした時に協調モードで行い、処理担当が再照会せず着手できる状態まで整える。
 
@@ -42,7 +44,7 @@ description: >
    - 要求はdraft-wiが定める通常AWI本文の各節へ反映し、古くなった記述は消す。
    - 分割が必要な時は、新しいAWIを同じ手順で投入し、元の項目を残る要求へ書き直す。
    - ユーザーがコメントか回答で取り下げを明示した項目は、`atk wi reject --target-repo <リポジトリ> <ファイル名> --note-file <理由の絶対パス>`で終了する。
-     回答済みUWIでは`agent-toolkit:manage-wi/references/answer-transitions.md`「明示的に終了する前の保存判定」に従う。
+     回答済みUWIでは`agent-toolkit:manage-wi/SKILL.md`「明示的に終了する前の保存判定」に従う。
 6. コメントを移して保存する。
    整理に使ったコメント（手順4で読んだ本文）をmanaged-tempのファイルへ保存する。
    続けて`atk wi edit --target-repo <リポジトリ> <ファイル名> --body-file <原稿の絶対パス> --move-user-comment <そのファイルの絶対パス>`で保存し、コメント節を同時に削除する。

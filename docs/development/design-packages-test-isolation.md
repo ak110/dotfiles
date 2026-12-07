@@ -19,6 +19,16 @@ xdist 3.8の失敗上限では、controllerの停止理由を`_testing/xdist_sto
 全寿命の排他へ戻すことで、別の検証との重なりを防ぐ目的を保ち、区切りの停止と再開だけの状態を減らす。
 pytestが最外側で実行枠を取得した場合は、controllerが開始からworker・子孫の回収まで`execution_slot.hold`を保持する。
 入れ子の実行とworkerは祖先の所有を継承する。
+ただし、少数の試験の実行は、共有枠ではなく少数の試験専用の枠（`agent_toolkit._common.short_pytest`、ホスト全体で1つ）を取り、xdistのworkerを使わない。
+少数の試験の実行とは、試験ファイルかnode IDだけを5件以下指定し、所要の記録の合計が30秒以下で、既定のマーカー選択のまま分割しない最外側のpytestである。
+判定と枠の取得は`pytest_cmdline_main`（xdistがworker数を決める前）と`pytest_configure`で行い、`atk run-command`も引数から同じ判定をして外側で同じ枠を取る。
+`atk run-command`が専用の枠で起動した子のpytestは、その枠を継承するため、渡された印の環境変数（`AGENT_TOOLKIT_SHORT_PYTEST_LAUNCH`）を読んで判定によらずworkerを使わない。
+子は印を読んだ時点で環境から消し、試験が起動する入れ子のpytestへは引き継がない（試験が明示した並列を保つ）。
+1件の試験の実行が統合時検証などの長い検証の終わりを数分待っていた（2026年12月7日、lane-11のセッション記録）ため、短い実行を長い検証の待ちから分ける。
+上限1とworker 0で最大CPUを1つに固定するため、共有枠がCPUの飽和を防ぐ目的は保つ。
+枠は新しいロックを作らず、pyfltrの`execution_slot.hold`へ別の保存先（既定の保存先の下の`short-pytest`）を渡して使う。
+祖先が共有枠か専用の枠を持つ実行は、同じ枠を継承して新たに取らない（祖先と別の枠を待つと、祖先の枠の解放を待つ実行と互いに待ち合うため）。
+pyfltrの短い検証用の枠の予約（`--slot-short`と`PYFLTR_RESERVE_SHORT_SLOT`）を使う案は、通常の検証の同時実行を2から1へ減らし、公開済みのpyfltrに無いため採らない。
 各worktreeへ別キャッシュを割り当てて枠を分ける案と、dotfiles側で独自のロックや待機台帳を持つ案は、ホスト共有資源の保護を失うか所有管理を二重にするため採らない。
 終了時に回収する子孫からは、同じプロセスのmultiprocessingのresource_trackerを除く。
 trackerはpytestの終了で自ら終わり、先に停止すると終了時の資源解放がtrackerを再起動し、未解放の資源を報告する警告を出力するためである。
@@ -28,7 +38,12 @@ trackerはpytestの終了で自ら終わり、先に停止すると終了時の�
 
 テストを開発機だけにある状態から切り離す隔離は、`agent-toolkit/agent_toolkit/_testing/isolation.py`の1箇所に定義する。
 対象の次元は、ホームと設定ディレクトリ、private-notes、一時ディレクトリ、Gitのglobal・system設定、開発セッションの環境変数、PATH上の開発機専用のエージェントCLI（`codex`・`claude`・`agy`）の6つである。
-開発セッションの環境変数には、`update-dotfiles`が子へ渡す実行状態（`UPDATE_DOTFILES_RUN_ID`など）と`AGENT_TOOLKIT_CONFIG_`で始まる設定の上書きを含める。
+開発セッションの環境変数は、名前の列挙ではなく接頭辞（`AGENT_TOOLKIT_`、`CLAUDE`、`CODEX_`、`ANTIGRAVITY_`、`HERDR_`、`UPDATE_DOTFILES_`、`DOTFILES_`）で除く。
+試験へ通す変数（`AGENT_TOOLKIT_TEST_GIT`など）と認証情報の名前だけを許可一覧に置く。
+定義は`agent-toolkit/agent_toolkit/_common/isolated_environment.py`にある。
+名前を列挙していた時は、新しい変数が出るたびに追記が漏れ、直近1か月（2026年11月〜12月）に5件の流入を起こした。
+空の環境から必要な変数だけを与える方式（手動検証の隔離コマンドが採る方式）は、pytestの本体・xdistのworker・CIのrunnerが要するホストの変数を列挙しきれないため、試験の隔離では採らない。
+`update-dotfiles`が子へ渡す実行状態（`UPDATE_DOTFILES_RUN_ID`など）と`AGENT_TOOLKIT_CONFIG_`で始まる設定の上書きも接頭辞で除かれる。
 Codex daemonの再起動を経てエージェントのシェルとpytestへ継承され、単独の公開操作を試すテストを更新処理配下の分岐へ入れていた。
 ホームと設定ディレクトリは、試験関数ごとの差し替えに加えて、`pytest_plugin`が収集区間だけbasetemp配下へ向ける。
 収集時にimportされる製品モジュールは`Path.home()`などを定数へ確定し、試験関数ごとの差し替えでは実ホームを指したまま残るためである。
@@ -38,7 +53,7 @@ pytestは祖先ディレクトリのconftestだけを読むため、起動範囲
 リポジトリ直下、`agent-toolkit/`全体、`agent_toolkit/`と`skills/`の4起動範囲で同じ隔離を確認する。
 リポジトリ直下の`conftest.py`（`pytools/`・`scripts/`）と`agent-toolkit/conftest.py`（`agent_toolkit/`・`skills/`）が同じ定義をautouseで適用する。
 リポジトリ直下から`agent-toolkit/`配下を指定して起動すると2つのconftestが読まれるが、fixture名が同じため近い側の定義だけが適用され、二重に適用されない。
-環境変数・警告状態・Codexモデル一覧・終了待機・端末幅・agents_serverの診断ログhandlerの回収の6件は`agent_toolkit/`配下、外部真正性状態の隔離は`_atk/managed_temp/`配下、編集環境の隔離は`_atk/wi/mutations/`配下に限る。
+環境変数・警告状態・Codexモデル一覧・終了待機・端末幅・agents_serverの診断ログhandlerの回収の6件は`agent_toolkit/`配下、外部真正性状態の隔離は`_atk/managed_temp/`配下に限る。
 診断ログhandlerの回収は、`configure_logging`の標準エラー向けhandlerが構築時の`sys.stderr`（試験中の取り込み用stream）を保持し、試験ごとに回収を書く方式では回収を持たない呼び出し元のテストが残ったため、全てのテストで行う。
 conftest.pyを置けるのはリポジトリ直下と`agent-toolkit/`直下だけとし、後者の登録名は前者にもそろえる。
 `pytest_fixture_registration_invariant_test.py`が配置と登録の不変条件を確かめる。
@@ -54,12 +69,35 @@ PATHの隔離は、エージェントCLIを含むディレクトリを、CLI以�
 子プロセスは既定で隔離を継承する。
 ホストへ戻す`host_environ`と`restore_host_environment`を使ってよい範囲は`isolation.py`の`apply_development_state_isolation`の説明に従う。
 
+隔離は試験中の標識（`AGENT_TOOLKIT_TEST_ISOLATION`）を設定し、子プロセスへも継承する。
+標識がある時にagent-toolkit自身の保存先が実ユーザーの位置へ解決されると、`agent-toolkit/agent_toolkit/_common/storage_locations.py`が解決の時点で拒否する。
+隔離の設定漏れを、実データへ書き込む前に試験の失敗として表すためである。
+`host_environ`と`restore_host_environment`だけが許可の変数（`AGENT_TOOLKIT_ALLOW_USER_STORAGE`）を設定して拒否を外す。
+手動検証の隔離コマンド（`scripts/atk_sandbox.py`）は、保存先の変数を同じ`isolated_environment.py`の定義から作る。
+保存先は共通の隔離で一時ディレクトリへ向くため、試験ごとに保存先の解決関数を差し替えたり環境変数を設定し直したりする補助は持たない。
+2026年12月に、同じ目的の写し（セッション入力、利用枠、失敗記録の保存先など）と、保存先を一時ディレクトリへ向け直すだけの差し替えを消した。
+
+設定やキューの読み取りで予約される裏の処理（private-notesの同期、掃引、利用枠の取り直し）は、製品の挙動として残し、共通の隔離が環境変数で止める。
+共有設定が古い時に読み取りで裏の取得を予約するのは、`atk wi`を使わないホストへも他ホストの変更を届ける設計であり、試験の隔離の不備を製品の挙動の削除で解く必要はない。
+試験ごとに止める方式では、止めていない試験で裏の処理が動き、隔離の追加を繰り返していた。
+裏の処理を観測する試験だけが`allow_owned_background_sync`・`allow_automatic_sweep`・`allow_usage_refresh`で起動を許す。
+
+markerの無い試験は、実OSのプロセス走査、実インストーラーとSSHの子プロセス、ループバック以外への接続を拒否される。
+プロセス走査として拒否するのは、`psutil.process_iter`・`psutil.pids`、`os.listdir`・`os.scandir`による`/proc`そのものの一覧、`ps`・`pgrep`・`pidof`・`tasklist`の子プロセスである。
+`Path.iterdir`・`os.walk`・`glob`による`/proc`の一覧も同じ2関数を経由するため拒否される。
+psutil自身が子孫を求めるために読む`/proc`の一覧は通す。
+拒否した操作は記録し、製品が例外を捕まえて続けても試験の終了時に失敗させる。
+試験が起動したプロセスの検出・回収を確かめる試験は、`own_process_tree`で走査をpytest自身とその子孫に限り、無関係なプロセスの属性を読まない。
+共用ホストの無関係なプロセス（長い引数のプロセスや照会を拒否するgit）で合否が変わる事象を、試験ごとの差し替えで直してきたためである。
+切り離したデーモンを探すなどホスト全体の走査や実インストーラーが契約の試験は`real_host`のmarkerを付け、通常の実行に残す。
+拒否は試験のプロセス内の呼び出しへの差し替えで行い、試験が起動した子プロセスの中の操作は止めない。
+
 pytestの外の単発スクリプト（hook入力を再生する受入probeなど）は、`isolated_development_state(root)`の区間で同じ隔離を適用する。
 2026年11月18日、managed-tempの状態だけを差し替えた受入probeが`rules_context.main`へSessionStartを渡し、合成会話を実運用の振り返り待ちへ登録した。
 保存先を持つモジュールを個別に差し替える方法では差し替えていないモジュールが実運用の状態へ書き込むため、テストと同じ環境変数の隔離を区間の間だけ適用する。
 製品側へテスト用セッションIDの除外条件を加える案は、テストの都合を製品の分岐へ持ち込むため採用しない。
 
-pnpm 12以降の導入とバージョン管理は`agent-basics/skills/coding-standards/references/dependency-management.md`「pnpm」に従う。
+pnpm 12以降の導入とバージョン管理は`agent-basics/skills/coding-standards/SKILL.md`「pnpm」に従う。
 初回導入はnpmまたはstandaloneで行い、バージョン固定と検証にはlockfile先頭のboot文書のintegrityとレジストリ署名、公開待機には`minimumReleaseAge`を使う。
 更新には`pnpm self-update <バージョン>`を使い、pnpm自身が検証しない`packageManager`のCorepack用ハッシュへ依存しない。
 Node.js TSCの[投票](https://github.com/nodejs/TSC/pull/1697)は25系以降のCorepack同梱終了を決めたもので、非推奨化の決定ではない。

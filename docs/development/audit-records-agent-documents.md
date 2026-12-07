@@ -15,10 +15,10 @@
 当時の構成全体を比べており、規範の分量だけの効果は分からない。
 計測と成果物評価の一次記録はリポジトリ外にある。
 
-## agent-basics/skills/agent-document-standards/references/agent-documents-basics.md：語調と現行規則の表現：2026年9月16日
+## agent-basics/skills/agent-document-standards/SKILL.md：語調と現行規則の表現：2026年9月16日
 
 条文は2026年10月6日まで`llm-characteristics.md`「知識の想起」にあった。
-同ファイルの撤去に伴って`agent-basics:agent-document-standards/references/agent-documents-basics.md`「語調と現行規則の表現」の理由へ移った。
+同ファイルの撤去に伴って`agent-basics:agent-document-standards/SKILL.md`「語調と現行規則の表現」の理由へ移った。
 
 2026年9月16日、本リポジトリのHEAD `2ee94027`でコーパス分析とA/B実験を実施した。
 
@@ -57,7 +57,7 @@ frontmatter、HTMLコメント、フェンス付きコード、見出しと表�
 規範の一括改訂後は`uv run --frozen pyfltr run-for-agent --commands=agent-doc-tone`をパス指定なしで実行し、全対象への到達と密度超過の診断の不在を確認する。
 上記の旧値と比べる場合は数え方と集計単位をそろえる。
 
-## agent-basics/skills/agent-document-standards/references/agent-documents-basics.md：置き場所と配送：2026年10月6日
+## agent-basics/skills/agent-document-standards/SKILL.md：置き場所と配送：2026年10月6日
 
 配送範囲表のAntigravityの2列、作業ディレクトリのプロジェクト規範の行、agent-toolkitのスキルの行、Codexの列の`~/.codex/AGENTS.md`の配置条件の根拠である。
 
@@ -85,7 +85,7 @@ Antigravityの`explore`と`delegate`はどちらも作業ディレクトリの`A
 見出しは`01-agent.md`「QCDと3段判定」、`02-agent-operations.md`「ツール・コマンド運用」、`rules-subagent.md`「確認事項の即時通知」である。
 ほかに`rules-main.codex.md`「メインエージェント向け規範」と作業ディレクトリの`AGENTS.md`「記録の所在」を使う。
 
-## agent-basics/skills/agent-document-standards/references/agent-documents-basics.md：語調と現行規則の表現：2026年10月31日
+## agent-basics/skills/agent-document-standards/SKILL.md：語調と現行規則の表現：2026年10月31日
 
 2026年10月31日、[Prompting Claude Opus 5.5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-5)をHTTP 200で取得した。
 対象モデルはClaude Opus 5.5であり、実モデルの比較実験は行っていない。
@@ -97,7 +97,7 @@ Antigravityの`explore`と`delegate`はどちらも作業ディレクトリの`A
 モデル更新時の点検では、[Claudeの共通ガイド](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices)や[OpenAIのガイド](https://developers.openai.com/api/docs/guides/prompt-engineering)から使用モデルの資料へ進む。
 両URLも同日にHTTP 200を確認し、後者は旧platform URLから上記URLへの転送を確認した。
 
-## agent-basics/skills/agent-document-standards/references/agent-documents-basics.md：条件と範囲の記述：2026年11月11日
+## agent-basics/skills/agent-document-standards/SKILL.md：条件と範囲の記述：2026年11月11日
 
 2026年11月11日、[Prompting Claude Fable 5.2](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5-2)の公式Markdownを取得した（取得は成功し、本文全体を読んだ）。
 対象モデルはClaude Fable 5.2とClaude Mythos 5.2であり、実モデルの比較実験は行っていない。
@@ -108,6 +108,15 @@ Antigravityの`explore`と`delegate`はどちらも作業ディレクトリの`A
 承認の要らない操作として再試行を名指しすると再試行が増え、より自由に行動してよいという一般的な指示では変わらなかったこと、再試行の名指しは繰り返しても安全な呼び出しに限ることも記す。
 これらを規範の書き方の努力目標へ採ることは技術判断であり、dotfilesの規範での効果を実証した記録ではない。
 再検証は同じURLの上記2節を取得し、承認の規則の対象の特定、例外を規則の文へ書くこと、承認の要らない操作の名指しの3点の記述を確認する。
+
+## agent-basics/skills/agent-document-standards/SKILL.md：遮断と警告の選択：2026年12月7日
+
+2026年12月7日、[Prompting Claude Sonnet 5.5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-sonnet-5-5)の公式ガイドをHTTP 200で取得し、全文を読んだ（[Prompting Claude Haiku 5.5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-haiku-5-5)も同日取得したが、毎ステップ通知と頻度引き下げの記述はSonnet 5.5のみである）。
+対象モデルはClaude Sonnet 5.5であり、実モデルでの比較実験は行っていない。
+同ガイドの「User-facing progress updates」と「Mid-turn user messages」は、ツール結果直後の毎ステップ通知や残量表示による誤認を記す。
+同ガイドでは、Sonnet 5.5が正規の通知やターン中のユーザー発話を注入された指示とみなして無視するか、ユーザーへ確認を求めることがあると説明し、そのような反応が見えたら通知の頻度を下げるよう案内している。
+これをhook作成者が選べる行動（毎回のツール呼び出しごとの高頻度通知の回避と、注入された指示としての無視や確認の要求が見えた時の頻度引き下げ）として共通規範へ採ることは技術判断であり、dotfilesのhookでの誤認を実測した記録ではない。
+再検証はSonnet 5.5公式ガイドの「User-facing progress updates」と「Mid-turn user messages」を取得し、ツール結果直後の高頻度通知による注入誤認と頻度引き下げの記述を確認する。
 
 ## agent-toolkit/skills/atk-mode/SKILL.md：場面とスキル：2026年11月27日
 

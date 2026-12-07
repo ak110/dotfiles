@@ -20,16 +20,14 @@ def _add_mq_process_loop_parser(sub: Any) -> None:
         default="auto",
         help="CI取得先。autoはgithub.comならGitHub、それ以外はGitLabを使う。",
     )
-    check_alerts.add_argument(
-        "--periodic",
-        action="store_true",
-        help="GitLabのCI、または取込を有効にしたGitHubのCIとIssue・PRを定期確認する。",
-    )
     loop = _atk_help.add_command(sub, "process-loop", **_atk_help.HELP["atk wi process-loop"])
     loop.set_defaults(_target_repo_multiple=False, _target_repo_allow_all=False, _target_repo_resolved_by_consumer=True)
-    loop_sub = _atk_help.add_subcommands(loop, dest="process_loop_subcommand", required=True)
-    _atk_help.add_command(loop_sub, "run", **_atk_help.HELP["atk wi process-loop run"])
+    loop_sub = _atk_help.add_subcommands(loop, dest="process_loop_subcommand", required=False, show_help_when_missing=True)
+    _loop_cli.build_run_parser(_atk_help.add_command(loop_sub, "run", **_atk_help.HELP["atk wi process-loop run"]))
     _atk_help.add_command(loop_sub, "status", **_atk_help.HELP["atk wi process-loop status"])
+    _loop_cli.build_snapshot_parser(
+        _atk_help.add_command(loop_sub, "snapshot", **_atk_help.HELP["atk wi process-loop snapshot"])
+    )
     _loop_cli.build_tell_parser(_atk_help.add_command(loop_sub, "tell", **_atk_help.HELP["atk wi process-loop tell"]))
     _loop_cli.build_handoff_parser(_atk_help.add_command(loop_sub, "handoff", **_atk_help.HELP["atk wi process-loop handoff"]))
     _loop_cli.build_exec_parser(_atk_help.add_command(loop_sub, "exec", **_atk_help.HELP["atk wi process-loop exec"]))
@@ -46,7 +44,7 @@ def _add_mq_submit_parser(sub: Any) -> None:
     submit = _atk_help.add_command(sub, "submit", **_atk_help.HELP["atk wi submit"])
     operation = submit.add_mutually_exclusive_group(required=True)
     operation.add_argument("--request-file", type=pathlib.Path, help="自己完結した受付JSONのUTF-8ファイル")
-    operation.add_argument("--show", metavar="REQUEST_ID", help="受付と同じ実行の処置・未報告を照会する")
+    operation.add_argument("--show", metavar="REQUEST_ID", help="受付と同じ実行の処置・保存済みWIの対応を照会する")
     operation.add_argument("--finish", type=pathlib.Path, help="投入専用セッションの要求ごとの結果JSON")
     operation.add_argument(
         "--resume", metavar="REQUEST_ID", help="同じ受付とrun_idの未完了工程を独立したスーパーバイザーへ再移管する"

@@ -40,6 +40,8 @@ def _running_body(response: dict[str, Any]) -> dict[str, Any]:
     if response.get("status") != "running":
         return response
     body = dict(response)
+    summary = body.pop("summary", None)
+    assert summary is None or (summary.keys() == {"running", "idle"} and any(summary.values()))
     assert "atk agents wait" in body.pop("next_action")
     return body
 
@@ -152,8 +154,7 @@ def _observe_cli_wait_limit(
         output = pathlib.Path(output.splitlines()[0].removeprefix("保存先: ")).read_text(encoding="utf-8")
     timed_out = json.loads(output)
     # 待機上限で終わった行は、待機を続ける操作を次の操作として持つ。
-    assert "atk agents wait" in timed_out.pop("next_action")
-    assert timed_out == {"session_id": "session-1", "status": "running"}
+    assert _running_body(timed_out) == {"session_id": "session-1", "status": "running"}
     return clock[0]
 
 

@@ -188,10 +188,12 @@ def mutable_setting_source(
         return environment_source
     if key in temporary:
         return "一時指定"
+    if key in config_settings.ACCOUNT_SETTING_ENGINE:
+        return "アカウントの設定"
+    if key in config_settings.SHARED_SETTING_KEYS and key in shared:
+        return "共有"
     if key in local:
         return "保存値"
-    if key in shared:
-        return "共有"
     return "省略時の値"
 
 
@@ -204,10 +206,23 @@ def current_account(engine: str) -> str | None:
     return config_settings.account_identifier(engine, profile.get("account_key" if engine == "claude" else "account"))
 
 
+def legacy_account_settings() -> dict[str, str]:
+    """端末の保存値に残る、アカウントごとの設定キーの値を返す。値の解決には使わず、移行と表示に使う。  pyfltr: allow-comment"""
+    local = config_settings.local_setting_strings(config_settings.load_config_strict())
+    return {key: local[key] for key in config_settings.ACCOUNT_SETTING_ENGINE if key in local}
+
+
 def resolve_for_current_account(key: str) -> str:
     """アカウントごとに値を持てるキーを、このホストの現在のアカウントの行を含めて解決する。  pyfltr: allow-comment"""
     engine = config_settings.ACCOUNT_SETTING_ENGINE[key]
     return resolve_mutable_setting(key, account=current_account(engine))
+
+
+def codex_reserve_margin() -> str | None:
+    """Codexの週次枠の取り置きが有効なら余裕幅の設定値を、無効なら`None`を返す。  pyfltr: allow-comment"""
+    if resolve_for_current_account("codex_worker_quota_guard") != "true":
+        return None
+    return resolve_for_current_account("codex_worker_quota_margin_percent")
 
 
 def resolve_mutable_setting(

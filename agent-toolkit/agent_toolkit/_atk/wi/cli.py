@@ -1,5 +1,7 @@
 import argparse
+import contextlib
 import datetime
+import io
 import pathlib
 import subprocess
 import sys
@@ -18,6 +20,7 @@ lazy from agent_toolkit._atk.wi import background_sync as _background_sync
 lazy from agent_toolkit._atk.wi import batch as _batch
 lazy from agent_toolkit._atk.wi import constants as _wi_constants
 lazy from agent_toolkit._atk.wi import effect_check as _effect_check
+lazy from agent_toolkit._atk.wi import filters as _wi_filters
 lazy from agent_toolkit._atk.wi import grep as _grep
 lazy from agent_toolkit._atk.wi import listing as _listing
 lazy from agent_toolkit._atk.wi import merge_verification as _merge_verification
@@ -106,6 +109,26 @@ def _validate_bulk_transition_args(args: argparse.Namespace) -> None:
         args.subparser.error("--type・--status・--answered・--sourceは--allとともに指定してください。")
 
 
+def transition_argument_problem(subcommand: str, arguments: list[str]) -> str | None:
+    """対象リポジトリの解決と--note-fileの読み込みは実行時に決まるため判定に含めない。  pyfltr: allow-comment"""
+    parser = argparse.ArgumentParser(prog="atk wi", add_help=False)
+    build_parser(parser)
+    errors = io.StringIO()
+    try:
+        with contextlib.redirect_stderr(errors):
+            args = parser.parse_args([subcommand, *arguments])
+            args.command = "wi"
+            _normalize_repeatable_wi_filters(args)
+            _normalize_source_filter(args)
+            if args.all and args.target_repo is None:
+                args.target_repo = "（実行時に作業ディレクトリから解決する）"
+            _validate_bulk_transition_args(args)
+    except SystemExit:
+        reason = errors.getvalue().strip()
+        return reason.split(": error: ", 1)[1] if ": error: " in reason else reason
+    return None
+
+
 def _resolve_wi_target_repo(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
     if args.command != "wi" or not hasattr(args, "target_repo"):
         return
@@ -138,6 +161,15 @@ def _normalize_repeatable_wi_filters(args: argparse.Namespace) -> None:
     args.type = args.type or ["all"]
     args.status = args.status or ["active"]
     args.answered = args.answered or ["all"]
+
+
+def _normalize_source_filter(args: argparse.Namespace) -> None:
+    """条件の`--source`に`all`を含む指定は、いずれかに一致すれば対象なので指定なしと同じにする。  pyfltr: allow-comment"""
+    if not getattr(args, "_source_filter", False) or args.source is None:
+        return
+    values = [args.source] if isinstance(args.source, str) else args.source
+    if _wi_filters.SOURCE_ALL in values:
+        args.source = None
 
 
 def _resolve_note_file(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
@@ -187,6 +219,7 @@ def _validate_add_args(args: argparse.Namespace) -> None:
                 ("--choices", args.choices),
                 ("--depends-on", args.depends_on),
                 ("--cooldown-until", args.cooldown_until),
+                ("--cooldown-reason", args.cooldown_reason),
                 ("--target-repo", args.target_repo),
                 ("--target-branch", args.target_branch),
                 ("--source", args.source),
@@ -231,6 +264,7 @@ def prepare_args(args: argparse.Namespace, parser: argparse.ArgumentParser) -> N
         if args.pattern is None and args.regexp is None:
             args.subparser.error("検索パターンがありません。PATTERNを1個、または-e PATTERNを1回以上指定する。")
     _normalize_repeatable_wi_filters(args)
+    _normalize_source_filter(args)
     _resolve_wi_target_repo(args, parser)
     _resolve_note_file(args, parser)
 
@@ -273,8 +307,8 @@ def validate_args(args: argparse.Namespace) -> None:
         _validate_uwi_add_args(args)
 
 
-def _process_loop_status() -> int:
-    _loop_cli.print_status()
+def _process_loop_status(home: pathlib.Path) -> int:
+    _loop_cli.print_status(_private_notes.default_private_notes(home))
     return 0
 
 
@@ -288,8 +322,9 @@ def dispatch(
     if sub == "process-loop":
         # これらの操作はprivate-notesを必要としないため、環境の用意より前で処理する。
         process_loop_dispatch = {
-            "run": _loop_cli.cmd_run,
-            "status": _process_loop_status,
+            "run": lambda: _loop_cli.cmd_run(args),
+            "status": lambda: _process_loop_status(home),
+            "snapshot": lambda: _loop_cli.cmd_snapshot(args),
             "tell": lambda: _loop_cli.cmd_tell(args),
             "judgment": lambda: _loop_cli.cmd_judgment(args),
             "periodic-done": lambda: _loop_cli.cmd_periodic_done(args),
@@ -353,27 +388,23 @@ def dispatch(
         "check-alerts": lambda: _process_loop_alerts.cmd_check_alerts(args, private_notes, now),
     }
     local_save = (
-        (
-            sub
-            in {
-                "add",
-                "hold",
-                "unhold",
-                "return-to-inbox",
-                "adopt",
-                "reject",
-                "rm",
-                "record-observation",
-                "effect-check",
-                "set-dependencies",
-                "set-priority",
-            }
-            or sub in {"edit", "answer"}
-            and bool(getattr(args, "filenames", None) or getattr(args, "filename", None))
-        )
-        and not getattr(args, "dry_run", False)
-        and getattr(args, "expect_revision", None) is None
-    )
+        sub
+        in {
+            "add",
+            "hold",
+            "unhold",
+            "return-to-inbox",
+            "adopt",
+            "reject",
+            "rm",
+            "record-observation",
+            "effect-check",
+            "set-dependencies",
+            "set-priority",
+        }
+        or sub in {"edit", "answer"}
+        and bool(getattr(args, "filenames", None) or getattr(args, "filename", None))
+    ) and not getattr(args, "dry_run", False)
     _atk_git_sync.reset_sync_attempt()
     try:
         with _wi_sync.local_save(local_save):

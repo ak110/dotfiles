@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
-import datetime
 import functools
 import hashlib
 import json
@@ -20,16 +19,16 @@ from typing import Annotated, Any, Literal
 import filelock
 import pydantic
 
-from agent_toolkit._atk import orchestrator, outcome, run_skill, run_skill_state
+from agent_toolkit._atk import config_repositories, config_settings, orchestrator, outcome, run_skill, run_skill_state
 from agent_toolkit._atk.managed_temp.removal import release_stable_plugin_root
 from agent_toolkit._atk.wi import (
-    add,
     background_sync,
     frontmatter,
     layout,
     submit_progress,
     submit_recovery,
     submit_startup,
+    submit_wait,
     sync,
     uwi_scan,
 )
@@ -43,6 +42,7 @@ from agent_toolkit._common import (
     recorded_process,
     session_registry,
     session_review,
+    skill_modes,
     state_paths,
     windows_job,
 )
@@ -51,12 +51,15 @@ from agent_toolkit._git import command as git_command
 from agent_toolkit._git import remote
 
 _LOG = logging.getLogger(__name__)
-SKILL = "agent-toolkit:wi-standards"
-"""独立WI投入の起動単位の名前。報告用UWIの`scope`、ロック、実行記録へ保存済みの値であり、同名のスキルは無い。"""
-_PLAYBOOK = pathlib.Path("skills/draft-wi/references/wi-submission.md")
+SKILL = skill_modes.WI_SUBMIT
+"""独立WI投入の起動単位の名前。  pyfltr: allow-comment
+
+確認UWIの`scope`、ロック、実行記録へ保存する値であり、同名のスキルは無い。
+"""
+_PLAYBOOK = pathlib.Path("skills/draft-wi/SKILL.md")
 """子セッションが従う手順書の、plugin rootからの相対パス。"""
 _LAUNCH = (
-    f"`{SKILL}`は起動単位の保存上の名前であり、同名のスキルは起動しない。"
+    f"`{SKILL}`は独立WI投入（`atk wi submit`）の起動単位の名前であり、同名のスキルは起動しない。"
     "入口のスキル`agent-toolkit:atk-mode`を起動し、起動入力の`arguments`が示す手順書を全文読んで従う。"
 )
 """子セッションの目的文へ足す作業の始め方。起動単位の名前とスキルの実在を切り離す。"""
@@ -69,7 +72,7 @@ RunId = Annotated[str, pydantic.Field(pattern=_RUN_ID)]
 HANDOFF_SECONDS = 15.0
 WAIT_SECONDS = 3600.0
 TIMEOUT_SECONDS = run_skill.DEFAULT_TIMEOUT_SECONDS
-REPORT_TIMEOUT_SECONDS = 120.0
+RECOVERY_TIMEOUT_SECONDS = 120.0
 POLL_SECONDS = 0.1
 
 
@@ -224,6 +227,29 @@ def _target(request: dict[str, Any]) -> str:
     return hashlib.sha256(request["target_repo"].encode()).hexdigest()
 
 
+def _target_worktree(target_repo: str, cwd: pathlib.Path | None) -> str | None:
+    """対象のローカル作業ツリーを、`atk config repos`の登録、投入元のcwdの主作業ツリーの順に解決する。  pyfltr: allow-comment"""
+    try:
+        registered = config_settings.repository_settings(check_paths=False, read_only=True).get(target_repo, {}).get("path")
+    except OSError, UnicodeError, ValueError:
+        registered = None
+    if registered and pathlib.Path(registered).is_dir():
+        return str(pathlib.Path(registered).resolve())
+    if cwd is None:
+        return None
+    try:
+        location = config_repositories.locate(cwd)
+    except OSError, ValueError:
+        return None
+    if location is None or location.repo_id != target_repo or location.common_dir.name != ".git":
+        return None
+    return str(location.common_dir.parent)
+
+
+def _first_worktree(receipts: list[dict[str, Any]]) -> str | None:
+    return next((receipt["target_worktree"] for receipt in receipts if receipt.get("target_worktree")), None)
+
+
 def _identity_live(value: dict[str, Any] | None) -> bool:
     return value is not None and session_registry.ProcessIdentity(**value).exists()
 
@@ -300,6 +326,7 @@ def accept_many(requests: list[Request]) -> list[dict[str, Any]]:
         raise ValueError("同時受付のtarget_repoは同じ値にしてください")
     paths = [_receipt_path(request.request_id) for request in requests]
     target = _target(requests[0].model_dump())
+    worktree = _target_worktree(requests[0].target_repo, pathlib.Path.cwd())
     receipt: dict[str, Any]
     receipts: list[dict[str, Any]] = []
     new_receipts: list[tuple[pathlib.Path, dict[str, Any]]] = []
@@ -312,12 +339,27 @@ def accept_many(requests: list[Request]) -> list[dict[str, Any]]:
                 if receipt.get("accepted_at") is None and receipt.get("run_id") is not None:
                     raise RuntimeError("保存済み受付の所有移管は成立していない。同じrequest_idの--showで失敗記録を確認する")
             else:
-                receipt = {"request": request.model_dump(), "accepted_at": None, "owner": None, "run_id": None}
+                receipt = {
+                    "request": request.model_dump(),
+                    "target_worktree": worktree,
+                    "accepted_at": None,
+                    "owner": None,
+                    "run_id": None,
+                }
+                submit_wait.tag_submitter(receipt)
                 new_receipts.append((path, receipt))
             receipts.append(receipt)
         # スーパーバイザーが途中の集合を取得しないよう、全件を確認した後に同じロック内で保存する。
         for path, receipt in new_receipts:
             _write(path, receipt)
+        if new_receipts and worktree is None:
+            outcome.report_warning(
+                f"{requests[0].target_repo}のローカル作業ツリーを解決できない。受付は続け、投入セッションへ未解決として渡す",
+                next_action=(
+                    f"`atk config repos set {requests[0].target_repo} --path <PATH>`で作業ツリーを登録するか、"
+                    "対象の作業ツリーから投入し直す"
+                ),
+            )
         if all(receipt.get("accepted_at") is not None for receipt in receipts):
             return [show(request.request_id) for request in requests]
         owner_path = _root() / "work" / target / "owner.json"
@@ -354,12 +396,13 @@ def accept_many(requests: list[Request]) -> list[dict[str, Any]]:
                         "request_ids": [receipt["request"]["request_id"] for _, receipt in unaccepted],
                         "requests": [receipt["request"] for _, receipt in unaccepted],
                         "target_repo": requests[0].target_repo,
+                        "target_worktree": _first_worktree([receipt for _, receipt in unaccepted]),
                         "work_dir": str(_root() / "work" / target),
                         "owner": None,
                         "executor": None,
                         "status": "failed",
                         "result": None,
-                        "report_synced": False,
+                        "recovery_committed": False,
                         "failure": f"監督起動失敗: {error}",
                         "updated_at": time.time(),
                     },
@@ -390,7 +433,7 @@ def show(identifier: str, *, refresh: bool = False) -> dict[str, Any]:
             owner=Owner.model_validate(session_registry.ProcessIdentity(**receipt["owner"]).payload(legacy=True)),
         ).model_dump()
         validate_ticket(ticket)
-    bindings, reports = [], []
+    bindings = []
     if run is not None:
         notes = private_notes.default_private_notes()
         with sync.repo_lock(notes, timeout=30):
@@ -408,20 +451,12 @@ def show(identifier: str, *, refresh: bool = False) -> dict[str, Any]:
                     and data.get("target_repo") == run["target_repo"]
                 ):
                     bindings.append({"filename": path.name, "request_ids": association[run["run_id"]]})
-                if (
-                    data.get("run_skill_run_id") == run["run_id"]
-                    and data.get("scope") == SKILL
-                    and data.get("run_skill_report") == "true"
-                    and data.get("source") == "run-skill"
-                ):
-                    reports.append(path.name)
     return {
         "ticket": ticket,
         "ticket_verified": ticket is not None,
         "receipt": receipt,
         "run": run,
         "saved_wi_bindings": bindings,
-        "report_files": reports,
         "state_file": str(_receipt_path(identifier)),
     }
 
@@ -433,7 +468,7 @@ def resume(identifier: str) -> dict[str, Any]:
     path = _run_path(receipt["run_id"])
     with _guard():
         run = _read(path)
-        if run["status"] == "completed" and _report_committed(run) or _identity_live(run.get("owner")):
+        if run["status"] == "completed" or _identity_live(run.get("owner")):
             return show(identifier)
         try:
             record = run_skill_state.load(run["run_id"])
@@ -445,7 +480,7 @@ def resume(identifier: str) -> dict[str, Any]:
             else receipt.get("accepted_at") is None and str(run.get("failure", "")).startswith("監督起動失敗: ")
         )
         if not fresh and (record is None or record.session_id is None or record.remaining <= 0):
-            raise ValueError("元会話または残時間が不足する。報告UWIへ判断を返し、保存済みWIと未完了要求を引き継ぐ")
+            raise ValueError("元会話または残時間が不足する。再開AWIの担当が保存済みWIと未完了要求を引き継ぐ")
         if run.get("result"):
             notes = private_notes.default_private_notes()
             for item in Result.model_validate(run["result"]).results:
@@ -483,7 +518,7 @@ def resume(identifier: str) -> dict[str, Any]:
         ):
             return show(identifier)
         if child.poll() not in (None, 0):
-            raise RuntimeError("再開のスーパーバイザーが所有移管前に終了した。保存記録と報告UWIを確認する")
+            raise RuntimeError("再開のスーパーバイザーが所有移管前に終了した。--showで保存記録と保存済みWIを確認する")
         time.sleep(POLL_SECONDS)
     if child.poll() is None:
         process_tree.log_residual(process_tree.stop_process_tree(child), context="wi submit resume handoff")
@@ -536,85 +571,35 @@ def _verify_files(result: Result, target_repo: str) -> None:
                     raise ValueError("未完了のfilesには確認UWIを指定する")
 
 
-def _report_committed(run: dict[str, Any]) -> bool:
-    return bool(run.get("report_committed") or run.get("report_synced"))
+def _recovery_pending(run: dict[str, Any]) -> bool:
+    return run.get("status") == "failed" and not run.get("recovery_committed")
 
 
-def _report(run: dict[str, Any], path: pathlib.Path) -> None:
-    with git_command.timeout_scope(REPORT_TIMEOUT_SECONDS):
-        _sync_report(run, path)
+def _save_recovery(run: dict[str, Any], path: pathlib.Path) -> None:
+    """失敗した実行の再開AWIを1実行1件で保存し、同期を始める。  pyfltr: allow-comment
 
-
-def _sync_report(run: dict[str, Any], path: pathlib.Path) -> None:
-    """保存済み報告を先に照会し、同期不能時は同じ報告の同期だけを再開する。"""
+    保存できなければ次の契機で同じ保存だけを再開する。
+    """
     notes = private_notes.default_private_notes()
-    previous_run_id = os.environ.get("AGENT_TOOLKIT_RUN_SKILL_ID")
-
-    os.environ["AGENT_TOOLKIT_RUN_SKILL_ID"] = run["run_id"]
     try:
-        submit_recovery.save(notes, run, path)
-        if not add.has_committed_run_report(notes, run_id=run["run_id"], scope=SKILL):
-            with sync.repo_lock(notes, timeout=30):
-                reports = []
-                for entry in layout.iter_entry_paths(notes):
-                    parsed = frontmatter.parse_frontmatter(entry.read_text(encoding="utf-8"))
-                    if parsed and (
-                        parsed[0].get("run_skill_run_id") == run["run_id"]
-                        and parsed[0].get("run_skill_report") == "true"
-                        and parsed[0].get("source") == "run-skill"
-                        and parsed[0].get("scope") == SKILL
-                    ):
-                        reports.append(entry)
-                if reports:
-                    sync.commit_and_push(
-                        notes, "chore: 独立WI投入の報告を保存", [str(p.relative_to(notes)) for p in reports], skip_push=True
-                    )
-            if not reports:
-                body = (
-                    "---\nrun_skill_report: true\n---\n\n"
-                    "# 報告: 独立WI投入の処置が未完了\n\n"
-                    f"{datetime.date.today().strftime('%Y-%m-%d')}の{run['target_repo'].rsplit('/', 1)[-1]}"
-                    "の作業結果について、この対応で問題ありませんか？"
-                    "問題があれば、回答欄に是正内容を書いてください。\n\n"
-                    f"独立WI投入の処置が未完了である。\n実行: {run['run_id']}\n"
-                    f"受付: {', '.join(run['request_ids'])}\n理由: {run.get('failure')}\n"
-                    f"記録: {path}\n同じ実行と保存済みWIを照会し、"
-                    f"`atk wi submit --resume {run['request_ids'][0]}`で残工程を再開する。\n"
-                )
-                add.add_entries(
-                    notes,
-                    messages=[body],
-                    target_repo=run["target_repo"],
-                    source="run-skill",
-                    now=datetime.datetime.now(datetime.UTC),
-                    entry_type="uwi",
-                    scope=SKILL,
-                    question_type="post-approval",
-                    storage=sync.Storage(local_only=True, lock_timeout=30),
-                )
-        run["report_committed"] = add.has_committed_run_report(notes, run_id=run["run_id"], scope=SKILL)
-        run["report_synced"] = run["report_committed"] and not sync.has_remote(notes)
-        if run["report_committed"]:
+        with git_command.timeout_scope(RECOVERY_TIMEOUT_SECONDS):
+            submit_recovery.save(notes, run, path)
             # pyfltr: allow-comment 同期の子が同じ配布物を読むため、独立したスーパーバイザーは子が終わるまで使用登録を保つ。
             background_sync.finish_local_save(notes, 0, skip=False, wait_for_worker=True)
-        run["report_error"] = None
+        run["recovery_committed"] = True
+        run["recovery_error"] = None
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError, filelock.Timeout) as error:
-        run["report_committed"] = False
-        run["report_synced"] = False
-        run["report_error"] = str(error)
-    finally:
-        if previous_run_id is None:
-            os.environ.pop("AGENT_TOOLKIT_RUN_SKILL_ID", None)
-        else:
-            os.environ["AGENT_TOOLKIT_RUN_SKILL_ID"] = previous_run_id
+        run["recovery_committed"] = False
+        run["recovery_error"] = str(error)
     run["updated_at"] = time.time()
     with _guard():
-        # 報告同期の間に同じ会話がfinishを保存しても、その要求ごとの結果を保持する。
+        # pyfltr: allow-comment 再開AWIの保存の間に同じ会話がfinishを保存しても、その要求ごとの結果を保持する。
         run["result"] = _read(path)["result"]
         _write(path, run)
 
 
 def _finalize(path: pathlib.Path, *, failure: str | None) -> None:
+    submit_wait.clear(path.parent.name)
     run = _read(path)
     run.pop("wait", None)
     run["failure"] = failure
@@ -629,11 +614,13 @@ def _finalize(path: pathlib.Path, *, failure: str | None) -> None:
     if result is not None and any(item.status == "incomplete" for item in result.results):
         run["failure"] = run["failure"] or "未完了の要求がある"
     run["status"] = "failed" if run["failure"] else "completed"
-    _report(run, path)
-    if not _report_committed(run):
-        run["status"] = "failed"
-        run["failure"] = run["failure"] or "報告未保存"
-        _write(path, run)
+    run["updated_at"] = time.time()
+    if run["status"] == "failed":
+        _save_recovery(run, path)
+    else:
+        with _guard():
+            run["result"] = _read(path)["result"]
+            _write(path, run)
     if run["status"] == "failed":
         try:
             record = run_skill_state.load(run["run_id"])
@@ -648,9 +635,13 @@ def _execute(run_id: str) -> int:
     path = _run_path(run_id)
     run = _read(path)
     root = pathlib.Path(__file__).resolve().parents[3]
+    worktree = run.get("target_worktree") or _target_worktree(run["target_repo"], None)
+    located = worktree or (
+        f"未解決（`atk config repos set {run['target_repo']} --path <PATH>`で登録するか、対象の作業ツリーから投入し直す）"
+    )
     args = argparse.Namespace(
         skill=SKILL,
-        args=f"独立WI受付: {path}。手順書: {root / _PLAYBOOK}。投入セッション契約を適用する。",
+        args=f"独立WI受付: {path}。対象の作業ツリー: {located}。手順書: {root / _PLAYBOOK}。「投入セッション契約」を適用する。",
         launch=_LAUNCH,
         target_repo=run["target_repo"],
         work_dir=None,
@@ -707,6 +698,7 @@ def _supervise(path: pathlib.Path) -> None:
         env["PYTHONPATH"] = str(root)
         exit_path = path.parent / "exit.json"
         exit_path.unlink(missing_ok=True)
+        submit_wait.clear(path.parent.name)
         try:
             executable = plugin_environment.prepared_python(root, env)
             if executable is None:
@@ -799,10 +791,8 @@ def _recover_runs(target: str, owner: session_registry.ProcessIdentity) -> None:
                 )
                 continue
             _finalize(path, failure="スーパーバイザーの消失（同じ実行と保存済みWIの照会が必要）")
-        elif not _report_committed(run):
-            _report(run, path)
-            if _report_committed(run) and run.get("result") and run.get("failure") in {"報告未同期", "報告未保存"}:
-                _finalize(path, failure=None)
+        elif _recovery_pending(run):
+            _save_recovery(run, path)
         elif run["status"] == "failed" and run.get("result"):
             try:
                 resumed = run_skill_state.load(run["run_id"])
@@ -878,13 +868,14 @@ def worker(target: str) -> int:
                                 "request_ids": [item[1]["request"]["request_id"] for item in pending],
                                 "requests": [item[1]["request"] for item in pending],
                                 "target_repo": pending[0][1]["request"]["target_repo"],
+                                "target_worktree": _first_worktree([item[1] for item in pending]),
                                 "work_dir": str(work),
                                 "owner": dataclasses.asdict(owner),
                                 "executor": None,
                                 "runtime_root": str(pathlib.Path(__file__).resolve().parents[3]),
                                 "status": "queued",
                                 "result": None,
-                                "report_synced": False,
+                                "recovery_committed": False,
                                 "failure": None,
                                 "updated_at": time.time(),
                             },
@@ -918,11 +909,12 @@ def reobserve() -> None:
             if run.get("resume_requested"):
                 targets.add(_target(receipt["request"]))
                 continue
-            if run["status"] == "completed" and _report_committed(run):
+            if run["status"] == "completed":
                 if time.time() - run["updated_at"] > run_skill.LOG_RETENTION_SECONDS:
                     path.unlink()
 
                     if not any(_read(p).get("run_id") == run["run_id"] for p in (root / "requests").glob("*.json")):
+                        submit_wait.clear(run["run_id"])
                         shutil.rmtree(run_path.parent)
                     target = _target(receipt["request"])
                     work = root / "work" / target
@@ -936,7 +928,7 @@ def reobserve() -> None:
                         shutil.rmtree(work)
                 continue
             if not _identity_live(run.get("owner")):
-                if run["status"] == "failed" and _report_committed(run):
+                if run["status"] == "failed" and not _recovery_pending(run):
                     try:
                         resumed = run_skill_state.load(run["run_id"])
                     except FileNotFoundError:

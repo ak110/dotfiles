@@ -17,9 +17,11 @@ from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import user_comment as _user_comment
 from agent_toolkit._atk.wi import uwi_body as _uwi_body
+from agent_toolkit._atk.wi import waits as _waits
 from agent_toolkit._atk.wi.add_reports import (
     print_deferral_candidates,
     print_draft_openings,
+    report_dry_run_result,
     saving_dry_run_output,
 )
 from agent_toolkit._atk.wi.add_validation import (
@@ -251,6 +253,7 @@ def _cmd_add(
                 target_commit=target_commit,
                 source=args.source,
                 cooldown_until=getattr(args, "cooldown_until", None),
+                cooldown_reason=getattr(args, "cooldown_reason", None),
                 agent_cli=is_agent_environment(),
             )
             item_branches, resolved_branch = add.resolve_item_branches(parsed_messages, normalized_target_repo, target_branch)
@@ -298,6 +301,9 @@ def _cmd_add(
                         choices=None,
                         item_branches=[item_branches[item.position] for item in insertions],
                         cooldown_until=cooldown,
+                        cooldown_reason=_waits.normalize_reason(
+                            getattr(args, "cooldown_reason", None), option="--cooldown-reason"
+                        ),
                         initial_state=initial_state,
                         insertions=insertions,
                         detailed=detailed,
@@ -322,14 +328,7 @@ def _cmd_add(
                         print(f"    {line}" if line else "")
             for message in messages:
                 warn_prevention_coverage(message, entry_type=args.type)
-            if basis_mismatch is None:
-                _outcome.report_success("投入前の検証が成立した（--dry-runのため保存していない）")
-            else:
-                _outcome.report_warning(
-                    "起草の基点の照合を除く投入前の検証が成立した（--dry-runのため保存していない）。"
-                    f"保存は基点の照合で拒否される: {basis_mismatch.reason}",
-                    next_action=basis_mismatch.next_action,
-                )
+            report_dry_run_result("投入前の検証")
             if default_timing:
                 _outcome.report_info(_DEFAULT_TIMING_INFO)
             if args.type == WI_TYPE_AWI:
@@ -348,6 +347,7 @@ def _cmd_add(
             target_commit=target_commit,
             depends_on=canonical_dependencies,
             cooldown_until=getattr(args, "cooldown_until", None),
+            cooldown_reason=getattr(args, "cooldown_reason", None),
             saved_details=saved_details,
             submitter_session=add.resolve_submitter_session() if args.type == WI_TYPE_UWI else None,
             target_branch=target_branch,
@@ -389,7 +389,7 @@ def _cmd_add(
         print_deferral_candidates(messages, sources)
     if "this-run" in timings:
         print(
-            "次の操作: `agent-toolkit:process-wi/references/orchestration.md`に従い、pick-wi-check --mergeで選定へ加え、"
+            "次の操作: `agent-toolkit:process-wi/SKILL.md`「処理中の取り込みと追加」に従い、pick-wi-check --mergeで選定へ加え、"
             "atk wi start-processingの後に同じ担当へ追送する。",
             file=sys.stderr,
         )

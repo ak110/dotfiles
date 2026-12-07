@@ -15,6 +15,8 @@ from agent_toolkit._atk import review_table
 from agent_toolkit._atk.managed_temp import paths as trial_paths
 from agent_toolkit._common.next_action import ActionableError
 
+pytestmark = pytest.mark.usefixtures("own_process_tree")
+
 
 def _write_cases(path: pathlib.Path) -> pathlib.Path:
     path.write_text(
@@ -321,7 +323,7 @@ async def test_prepare_builds_condition_table_accepted_by_launch_preflight(
     assert pathlib.Path(again_originals["20261001-000000-001.md"]).read_text(encoding="utf-8") == saved_text
     subprocess.run(_cleanup_argv(again), check=True)
     try:
-        response = await mcp_tools.start(**prepared["start"], whole_contract_path=str(whole))
+        response = await mcp_tools.start(**prepared["start"])
         assert response["session_id"] == "review"
         sender.assert_awaited_once()
         sender.reset_mock()
@@ -329,7 +331,7 @@ async def test_prepare_builds_condition_table_accepted_by_launch_preflight(
             "\n".join(line for line in contract.splitlines() if f"| {second_number} | 補足条件 |" not in line), encoding="utf-8"
         )
         with pytest.raises(ActionableError, match="補足条件 1/2件"):
-            await mcp_tools.start(**prepared["start"], whole_contract_path=str(whole))
+            await mcp_tools.start(**prepared["start"])
         sender.assert_not_awaited()
     finally:
         subprocess.run(_cleanup_argv(prepared), check=True)

@@ -8,12 +8,14 @@
 判定順序は以下のとおり。
 
 1. run-skillが起動したセッションでない、または起動入力からskillを得られない: approve
-2. hookの呼出主体が最上位でない（`Agent`ツールの委譲先、agents_serverの委譲先）: approve
-3. `is_pending_async_work`が真: 非同期処理または未回収の結果が残るためapprove
+2. 起動単位が独立WI投入（`atk wi submit`）: 結果を投入元へ返し報告用UWIを保存しないためapprove
+   （finishの欠落はスーパーバイザーが検出する）
+3. hookの呼出主体が最上位でない（`Agent`ツールの委譲先、agents_serverの委譲先）: approve
+4. `is_pending_async_work`が真: 非同期処理または未回収の結果が残るためapprove
    （再開後のStopで改めて判定する。Codexでは判定せず偽とする）
-4. 報告用UWIの保存を確認できる: approve
-5. 週次の画面巡回が証拠の引き渡し失敗を明示した: approve（完了にはせず、起動元の失敗判定へ戻す）
-6. 上記いずれでもない（保存確認の失敗を含む）: 警告
+5. 報告用UWIの保存を確認できる: approve
+6. 週次の画面巡回が証拠の引き渡し失敗を明示した: approve（完了にはせず、起動元の失敗判定へ戻す）
+7. 上記いずれでもない（保存確認の失敗を含む）: 警告
 
 委譲先での実行可否: 委譲先は最上位セッションの報告を保存しないため、hook入力と環境印で除外する。
 """
@@ -80,6 +82,9 @@ def evaluate(payload_text: str) -> tuple[str, str]:
     if target is None:
         return "approve", ""
     run_id, scope = target
+    if _skill_modes.is_wi_submit(scope):
+        append_stop_log(session_id, "approve_run_skill_wi_submit", {"run_id": run_id, "scope": scope})
+        return "approve", ""
 
     if not is_main_agent_context(payload) or _delegated_session.is_delegated(os.environ):
         append_stop_log(session_id, "approve_run_skill_delegated_session", {})

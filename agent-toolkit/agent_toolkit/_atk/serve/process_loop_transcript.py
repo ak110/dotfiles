@@ -3,7 +3,7 @@
 歴代のオーケストレーターはスーパーバイザーの`state.json`の`orchestrators`（採用と同じ1回の保存で書く）にあり、各世代の記録はセッションの記録の探索で引く。
 ページの位置は（世代の番号, 記録内のバイト位置）の組で、記録は追記だけなので後から読んでも同じ発話を指す。
 1ページは指定の位置より前を末尾から逆向きに読み、必要な世代の必要な範囲だけを読む。
-発話の形はセッション画面の詳細のイベントと同じにし、画面は同じ部品で描画する。
+発話の形はセッション画面の詳細のイベントと同じにし、画面は同じ部品で描画する。send_to_userの呼び出しの`message`もアシスタントの発話として含める（送達の成否は区別しない）。
 """
 
 from __future__ import annotations
@@ -20,8 +20,8 @@ from collections.abc import Callable, Iterator
 import quart
 
 from agent_toolkit._atk import session_record_format
-from agent_toolkit._atk.loop import runner
-from agent_toolkit._atk.serve.sessions_models import SessionsContext
+from agent_toolkit._atk.loop import runner, state_file
+from agent_toolkit._atk.serve.sessions_models import SessionsContext, report_message
 from agent_toolkit._atk.serve.shell_routes import json_no_store, no_store, render_index, safe_base_path, with_assistant_html
 from agent_toolkit._atk.serve.wi_operations import WebApiInputError
 from agent_toolkit._common.session_record_paths import find_session_record
@@ -60,11 +60,7 @@ class Page:
 
 def generations(directory: pathlib.Path) -> list[tuple[int, str]]:
     """歴代のオーケストレーターの（世代の番号, 会話ID）を古い順に返す。  pyfltr: allow-comment"""
-    try:
-        state = json.loads((directory / "state.json").read_text(encoding="utf-8"))
-    except OSError, ValueError:
-        return []
-    records = state.get("orchestrators") if isinstance(state, dict) else None
+    records = (state_file.read(directory) or {}).get("orchestrators")
     found: dict[int, str] = {}
     for value in records if isinstance(records, list) else []:
         if not isinstance(value, dict):
@@ -158,8 +154,15 @@ def _utterances(engine: str, line: bytes) -> list[dict[str, typing.Any]]:
         return []
     if not isinstance(record, dict):
         return []
-    events = session_record_format.record_events(engine, [record])
-    return [event.to_json() for event in events if event.text and event.kind in {"user", "assistant", "injected"}]
+    utterances = []
+    for event in session_record_format.record_events(engine, [record]):
+        report = report_message(event)
+        if report is not None:
+            # send_to_userの呼び出しの`message`をアシスタントの発話として出す。送達の成否は区別しない。  pyfltr: allow-comment
+            event = dataclasses.replace(event, kind="assistant", text=report, name=None, detail=None, call_id=None)
+        if event.text and event.kind in {"user", "assistant", "injected"}:
+            utterances.append(event.to_json())
+    return utterances
 
 
 def register(

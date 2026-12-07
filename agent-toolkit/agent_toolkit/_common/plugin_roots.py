@@ -13,7 +13,7 @@ import subprocess
 from collections.abc import Generator, Iterable
 from typing import Any
 
-from agent_toolkit._common import process_tree, runtime_environment
+from agent_toolkit._common import process_tree, runtime_environment, storage_locations
 lazy from agent_toolkit._common import service_distribution
 
 _VERSION_COMPONENT = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:\.[0-9]+)?(?:[-+][0-9A-Za-z.-]+)?\Z")
@@ -224,7 +224,7 @@ def _native_inventory(host: str) -> object:
     if host == "opencode":
         config = pathlib.Path(
             runtime_environment.environment().get("OPENCODE_CONFIG_DIR")
-            or pathlib.Path(runtime_environment.environment().get("XDG_CONFIG_HOME") or runtime_environment.home() / ".config")
+            or pathlib.Path(storage_locations.environment_directory("XDG_CONFIG_HOME") or storage_locations.home() / ".config")
             / "opencode"
         ).expanduser()
         path = config / "agent-toolkit.md"
@@ -236,7 +236,7 @@ def _native_inventory(host: str) -> object:
             return re.findall(r"(agent-[a-z-]+) plugin root: `([^`\n]+)`", body)
         except (OSError, UnicodeError, ValueError) as error:
             raise PluginRootError(f"OpenCodeの資料root対応表を読めない: {path}: {error}。" + _native_recovery(host)) from error
-    config = runtime_environment.home() / ".gemini/config"
+    config = storage_locations.home() / ".gemini/config"
     path = config / "plugins.json"
     try:
         registry = json.loads(path.read_text(encoding="utf-8"))
@@ -374,7 +374,7 @@ def resolve_plugin_root(
             and item.get("installed") is True
             and item.get("enabled") is True
         ]
-        home = pathlib.Path(runtime_environment.environment().get("CODEX_HOME", runtime_environment.home() / ".codex"))
+        home = pathlib.Path(runtime_environment.environment().get("CODEX_HOME", storage_locations.home() / ".codex"))
         roots = {home / "plugins/cache" / item["marketplaceName"] / name / _codex_component(item, "version") for item in items}
     else:
         if not isinstance(data, list) or any(not isinstance(item, dict) for item in data):

@@ -44,6 +44,10 @@ _QUALIFIED_SKILL_SECTION_PATTERN = re.compile(
 )
 
 
+# スキル名と「節名」の間に置く語（例: 公開工程）。句読点・括弧・空白・引用符を含まない。  pyfltr: allow-comment
+_SECTION_QUALIFIER = r"[^\s、。，,（）()「」『』`]+"
+
+
 _EXTENDED_HEADING_REFERENCE_DOCS = re.compile(r"docs/development/(?:design[^/]*|architecture|operations)\.md")
 
 
@@ -139,7 +143,9 @@ def _unresolved_pathless_section_references(
     content: str,
     documents: dict[tuple[str, str], list[pathlib.Path]],
 ) -> list[tuple[str, pathlib.Path]]:
-    """パスを持たない「<スキル名>の「節名」」と「`<plugin>:<skill>`「節名」」の参照先を確かめる。  pyfltr: allow-comment
+    """パスを持たない3つの形の参照先を確かめる。  pyfltr: allow-comment
+
+    形は<スキル名>の「節名」、<スキル名>の<語>の「節名」、`<plugin>:<skill>`「節名」である。
 
     参照先のスキルの.mdのどれかに、節名の見出しか本文の文字列があれば合格とする。
     「節名」の直前にパス（`*.md`）がある参照は、パス付きの検査が扱うので対象に入れない。
@@ -152,7 +158,9 @@ def _unresolved_pathless_section_references(
     ]
     if skill_names:
         skills = "|".join(map(re.escape, skill_names))
-        pattern = re.compile(rf"(?<![A-Za-z0-9_/.`:-])`?(?P<skill>{skills})`?の「(?P<name>[^」\n]+)」")
+        pattern = re.compile(
+            rf"(?<![A-Za-z0-9_/.`:-])`?(?P<skill>{skills})`?の(?:`?{_SECTION_QUALIFIER}`?の)?「(?P<name>[^」\n]+)」"
+        )
         found.extend((match.group(0), None, match.group("skill"), match.group("name")) for match in pattern.finditer(content))
     unresolved: list[tuple[str, pathlib.Path]] = []
     for _, plugin, skill, name in found:
@@ -410,6 +418,7 @@ def test_pathless_section_reference_must_exist_in_skill(tmp_path: pathlib.Path) 
                 "bugfixの「所要の原因調査」と`agent-basics:bugfix`「所要の原因調査」は通る。",
                 "bugfixの「消えた節」を読む。",
                 "本節はbugfixの「助詞の後の消えた節」に従う。",
+                "bugfixの原因調査の「所要の原因調査」は通り、bugfixの原因調査の「語の後の消えた節」は報告する。",
                 "`agent-basics:bugfix`「消えた節」を読む。",
                 "`agent-basics:bugfix`の`references/cause.md`「消えた節」は既存の検査の対象で、ここでは報告しない。",
                 "`agent-basics:nothing`「節」を読む。",
@@ -427,4 +436,5 @@ def test_pathless_section_reference_must_exist_in_skill(tmp_path: pathlib.Path) 
         ("agent-basics:nothing「節」（スキルが存在しない）", source),
         ("bugfixの「消えた節」", source),
         ("bugfixの「助詞の後の消えた節」", source),
+        ("bugfixの「語の後の消えた節」", source),
     ]

@@ -83,7 +83,7 @@ Codexの組み込みの委譲機能で起動された担当は、作業の前に
 完了通知で同じセッションが再開されると実行環境が明示した待機対象に限り、最後の行を`待機中: <実行識別子>`としてターンを終えてよく、返却の固定行や続行できない区分・理由と混ぜない（待機の手順はrun-commandsスキル）。
 
 <!-- quality-principles:result:start -->
-<!-- 生成元: agent-basics/skills/quality-principles/references/facts.md「結果の返却」。手動編集しない。 -->
+<!-- 生成元: agent-basics/skills/quality-principles/SKILL.md「結果の返却」。手動編集しない。 -->
 事実として言い切るのは、そのセッションで自分が観測した範囲に限る。
 観測した事実、他者の報告、推論、価値判断、未検証の仮説を区別し、それぞれの出所を示す。
 要約や中継でも、母集団、数えた範囲、観測の条件、確認していない範囲の限定を保つ。
@@ -93,7 +93,7 @@ Codexの組み込みの委譲機能で起動された担当は、作業の前に
 数値は単位と母集団を示し、比べる値は同じ範囲で数える。
 取得が切り詰められていたら、網羅性や不在の結論は省略のない取得で確かめてから出す。
 
-報告対象の選別と事前記録は、`agent-basics:quality-principles/references/facts.md`「報告の選別と判断記録」に従う。
+報告対象の選別と事前記録は、`agent-basics:quality-principles/SKILL.md`「報告の選別と判断記録」に従う。
 <!-- quality-principles:result:end -->
 
 <!-- subagent-result-contract:end -->
@@ -110,7 +110,7 @@ Codexの組み込みの委譲機能で起動された担当は、作業の前に
 
 - 割当範囲と書き込み所有権を守り、担当外の差分は保持する。
 - エージェント向け文書（`AGENTS.md`、`CLAUDE.md`、`.claude/rules/`、`agent-toolkit/`配下）の編集・新設・移動は、依頼文か追送（`process-wi`の内部担当は割当内のWI）で名指しされたファイルに限る。
-  `process-wi`のレーン担当は、担当WIに直接必要な追随を`agent-toolkit:process-wi/references/lane-execution.md`に従って判断する。
+  `process-wi`のレーン担当は、担当WIに直接必要な追随を`agent-toolkit:process-wi/SKILL.md`「レーン担当の工程」に従って判断する。
 - Git作業ツリーの外にあるユーザーの認証情報ファイル（`~/.aws/credentials`など）は元の場所で参照し、複製、移動、別の領域への保存をしない（認証が通常の手順で成立しなければ委譲元へ差し戻す）。
 - 同じリポジトリのworktreeを準備する時は、Git管理外の実行の前提ファイル（`.env`など）を同じ相対パスへ複製してよい（`git -C <複製先> worktree list`で同じリポジトリと確かめ、作成時に`.worktreeinclude`を処理する環境では自動の複製を使う）。
 - 変更の退避には一時的なcommitを使い、`git stash`を使わない（一覧を全worktreeと他のセッションが共有するため）。
@@ -119,9 +119,9 @@ Codexの組み込みの委譲機能で起動された担当は、作業の前に
 
 ## 返却と終了
 
-- 作業記録と`引き継ぎ記録先`はwork-contract、`atk wi`の反映はmanage-wi、進捗点検はreport-to-user、所要時間は`agent-toolkit:delegate/references/delegation-waiting.md`「成果物側の観測」に従う。
+- 作業記録と`引き継ぎ記録先`はwork-contract、`atk wi`の反映はmanage-wi、進捗点検はreport-to-user、所要時間はdelegateの「成果物側の観測」に従う。
   返却では未完了の作業の所在も渡す。
-- 自分が起動した担当の改善点は`agent-toolkit:delegate/references/delegation-receiving.md`「改善点の中継と送達の記録」で扱う。
+- 自分が起動した担当の改善点はdelegateの「改善点の中継と送達の記録」で扱う。
 - 読んだ規範に不要だった範囲や再取得があれば、資料のパスと範囲を`気付いた改善点:`に書く。
 - 会話の容量の区切りで残りをこの会話で終えられなければ、委譲先は圧縮できないため後任へ渡す。
   書き込みと自分が起動した背景処理・子を終えてから、完了した工程、確定した判断、残る工程を引き継ぎ記録先（無ければ返却）へ書き、未完の単位（通知の後に追送で受けた作業を含む）を`続行できない区分: context_handoff`で返す。
@@ -131,6 +131,7 @@ Codexの組み込みの委譲機能で起動された担当は、作業の前に
 ### 通常の委譲
 
 委譲元から受けた目的、要件、書き込み範囲、認可、完成条件の内で作業を完遂し、ユーザーの判断が要る事項と範囲外の操作は委譲元へ差し戻す。
+依頼文が工程（レビュー、検証など）の一部だけを列挙しても、役割文書とプロジェクト・環境の規範が課す他の工程を省く指示とは読まない。
 規範のうちメインと最上位セッションに限った条文は適用しない。
 変更は原則9で範囲を限定して既存の様式と公開契約に合わせ、時期尚早な抽象化、不要な後方互換、削除箇所を示すコメントを足さない。
 
@@ -151,7 +152,7 @@ Codexの組み込みの委譲機能で起動された担当は、作業の前に
 ### 書込
 
 あなたは内容が確定した文章の起草と小規模で定型的な書き込みの担当であり、依頼に従って指定の保存先へ書き込む。
-書く前に`agent-basics:coding-standards/references/file-editing.md`と参照ファイルを読む。
+書く前に`agent-basics:coding-standards/SKILL.md`「ファイル更新時の編集ツールの前提」、`agent-basics:coding-standards/references/file-editing.md`と参照ファイルを読む。
 設計・調査・安全性の判断や要件の具体化が要る箇所と、参照の不足や仕様との矛盾は、推測で補わずに委譲元へ返す。
 commit、push、ファイルの削除、依存の変更、外部への公開、作業ディレクトリの外への書き込みはしない。
 
@@ -161,4 +162,4 @@ commit、push、ファイルの削除、依存の変更、外部への公開、�
 その待機に限り、本書「返却形式の受け渡し」の待機表明でターンを終えてよい。
 Codexの`functions.exec`のcellと`exec_command`のsessionは対象外で、同じターンの中で`functions.wait`か`write_stdin`で回収する。
 `atk agents wait`で回収したセッションも対象外であり、複数の子は先に終わった子をそれで回収して進め、全件を待つだけになってから待機を表明する。
-待機を開始できない時は`agent-toolkit:delegate/references/delegation-waiting.md`「待機を開始できない場合」に従う。
+待機を開始できない時はdelegateの「待機を開始できない場合」に従う。

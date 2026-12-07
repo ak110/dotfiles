@@ -136,7 +136,6 @@ def _host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> _Host:
     machine = tmp_path / "machine"
     _executable(machine / f"pnpm{_EXE}")
     monkeypatch.setenv("MISE_DATA_DIR", str(data))
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))
     monkeypatch.setenv("PNPM_HOME", str(pnpm_home))
     monkeypatch.setenv("PATH", os.pathsep.join([str(machine), str(shims), str(pnpm_home)]))
     monkeypatch.setattr(setup_mise_binary, "find_mise_binary", lambda: tmp_path / "mise.exe")

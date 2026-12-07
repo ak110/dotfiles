@@ -13,12 +13,15 @@ from pathlib import Path
 
 import psutil
 import pytest
+from agent_toolkit._testing import isolation
 
 from pytools._internal import claude_common as _claude_common
+from pytools._internal import claude_marketplace as _claude_marketplace
 from pytools._internal import claude_plugin_references as _claude_plugin_references
 from pytools._internal import common as _common
 from pytools._internal import install_claude_plugins as _install_claude_plugins
 from pytools._internal import setup_cli_common as _setup_cli_common
+from pytools._internal import sync_report as _sync_report
 from pytools._internal.update_claude_settings import update_claude_settings
 
 FakeRunFunc = Callable[..., subprocess.CompletedProcess[str] | None]
@@ -35,6 +38,35 @@ def command_matches(cmd: list[str], expected: list[str]) -> bool:
     if len(cmd) < len(expected) or not cmd or not expected:
         return False
     return Path(cmd[0]).stem == expected[0] and cmd[1 : len(expected)] == expected[1:]
+
+
+@pytest.fixture(name="resolve_claude", autouse=True)
+def _resolve_claude(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(_common, "resolve_executable", lambda name, **_kwargs: pathlib.Path(name))
+
+
+@pytest.fixture(name="dotfiles_root", autouse=True)
+def _dotfiles_root(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> pathlib.Path:
+    """`.claude-plugin/marketplace.json`だけを持つ一時のrootを作り、dotfilesのrootとして返させる。
+
+    開発機の作業ツリーにはGit管理外の`.local-plugin-marketplace`があり、実リポジトリをrootにすると登録先が変わる。
+    pyfltr: allow-comment
+    """
+    root = tmp_path / "dotfiles"
+    source = Path(__file__).resolve().parents[2] / ".claude-plugin" / "marketplace.json"
+    (root / ".claude-plugin").mkdir(parents=True)
+    shutil.copyfile(source, root / ".claude-plugin" / "marketplace.json")
+    monkeypatch.setattr(_common, "find_dotfiles_root", lambda: root)
+    return root
+
+
+@pytest.fixture(name="marketplace_paths")
+def _marketplace_paths(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]:
+    known = tmp_path / "known_marketplaces.json"
+    settings = tmp_path / "settings.json"
+    monkeypatch.setattr(_claude_marketplace, "_KNOWN_MARKETPLACES_PATH", known)
+    monkeypatch.setattr(_claude_marketplace, "_SETTINGS_JSON_PATH", settings)
+    return known, settings
 
 
 def _plugin_list_json(*entries: dict[str, object]) -> str:
@@ -321,7 +353,7 @@ class ResidentProcesses:
         self._bin = tmp_path / "resident-bin"
         self._processes: list[subprocess.Popen[bytes]] = []
         self._resources = contextlib.ExitStack()
-        real_process_iter = psutil.process_iter
+        real_process_iter = isolation.unrestricted_process_iter
 
         def own_processes(*args: typing.Any, **kwargs: typing.Any) -> list[typing.Any]:
             pids = {process.pid for process in self._processes if process.poll() is None}
@@ -400,3 +432,13 @@ def _isolate_plugin_cleanup(monkeypatch: pytest.MonkeyPatch) -> None:
 def _disable_auto_managed_plugins(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(_install_claude_plugins, "_auto_disable_plugins", lambda _raw, _enabled: (0, 0))
     monkeypatch.setattr(_install_claude_plugins, "compute_recommended_commands", lambda _raw, _enabled: [])
+
+
+def redirect_sync_report(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    """同期結果の記録先を試験の一時領域へ向けて返す。  pyfltr: allow-comment
+
+    記録先は収集時に定数へ確定するため、共通の隔離では試験ごとに分かれない。
+    """
+    report_path = tmp_path / "state" / "sync-report.json"
+    monkeypatch.setattr(_sync_report, "REPORT_PATH", report_path)
+    return report_path

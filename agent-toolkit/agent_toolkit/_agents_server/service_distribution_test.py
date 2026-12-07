@@ -275,3 +275,24 @@ def test_stored_observations_are_bounded(tmp_path, monkeypatch):
     for index in range(3):
         service_distribution._current_digest(_distribution(tmp_path / f"published-{index}"), store)  # pylint: disable=protected-access
     assert len(list(store.glob("*.json"))) == 2
+
+
+def test_session_copy_uses_the_runtime_it_records_and_other_copies_stay_isolated(tmp_path, monkeypatch):
+    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path / "state")
+    caller = runtime_environment.CallerContext({}, tmp_path)
+    base = service_transport.namespace(caller)
+    base.mkdir(parents=True)
+    runtime = _distribution(tmp_path / "runtime" / "agent-toolkit")
+    service_distribution.publish(base, service_distribution.identity(runtime))
+    staged = tmp_path / "claude-plugin-input" / "agent-toolkit"
+    shutil.copytree(runtime, staged)
+    (staged / ".mcp.json").write_text(json.dumps({"root": str(staged)}), encoding="utf-8")
+
+    def route(root: pathlib.Path) -> pathlib.Path:
+        return service_transport.namespace(service_transport.plugin_caller(caller, root))
+
+    assert route(staged) != base
+    (staged / service_distribution.SERVICE_ROOT_MARKER).write_text(json.dumps({"root": str(runtime)}), encoding="utf-8")
+    assert route(staged) == base
+    (staged / service_distribution.SERVICE_ROOT_MARKER).write_text(json.dumps({"root": "relative"}), encoding="utf-8")
+    assert route(staged) != base

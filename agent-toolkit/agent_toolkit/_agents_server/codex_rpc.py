@@ -19,7 +19,6 @@ import time
 import typing
 from collections import deque
 from collections.abc import Awaitable, Callable, Mapping
-from pathlib import Path
 from typing import Any
 
 from agent_toolkit._agents_server import child_environment, codex_quota, lifetime
@@ -36,7 +35,7 @@ from agent_toolkit._common import (
     plugin_environment,
     process_scan,
     process_tree,
-    runtime_environment,
+    storage_locations,
     windows_job,
 )
 from agent_toolkit._common import delegated_session as _delegated_session
@@ -50,9 +49,12 @@ _LOG = logging.getLogger("agent-toolkit.agents-server.codex")
 
 
 APP_SERVER_COMMAND = ("codex", "app-server", "--stdio", "-c", "thread_unload_delay_secs=0")
+
+
 # Codexホストでは親の作業ディレクトリがバージョンごとのプラグインキャッシュとなり、
 # plugin更新で消失すると生存中のApp Serverが設定を読み込めないため継承しない。
-APP_SERVER_WORKING_DIRECTORY = str(Path.home())
+def app_server_working_directory() -> str:
+    return str(storage_locations.home())
 
 
 APP_SERVER_STREAM_LIMIT_BYTES = 8 * 1024 * 1024
@@ -87,9 +89,7 @@ class JsonRpcProcess:
         self._root_session_id = root_session_id
         self._launch_kind = launch_kind
         self._handoff_prompt = handoff_prompt
-        self._working_directory = (
-            str(runtime_environment.home()) if runtime_environment.current() is not None else APP_SERVER_WORKING_DIRECTORY
-        )
+        self._working_directory = app_server_working_directory()
         self.process: asyncio.subprocess.Process | None = None
         self.parent_environment: Mapping[str, str] | None = None
         self._reader_task: asyncio.Task[None] | None = None
@@ -329,7 +329,10 @@ class JsonRpcProcess:
                     exc,
                     diagnostic,
                 )
-                raise AppServerError(f"failed to write to Codex App Server: {exc}; diagnostic={diagnostic}") from exc
+                exit_diagnostic = await self._exit_diagnostic()
+                raise AppServerError(
+                    f"failed to write to Codex App Server: {exc}; {exit_diagnostic}; diagnostic={diagnostic}"
+                ) from exc
 
     @property
     def closed(self) -> bool:
@@ -439,6 +442,10 @@ class JsonRpcProcess:
             _LOG.debug("Codex App Server stderrの読取を終了しました: %s", exc)
 
     async def _stdout_closed_error(self) -> AppServerError:
+        return AppServerError(f"Codex App Server stdout closed: {await self._exit_diagnostic()}")
+
+    async def _exit_diagnostic(self) -> str:
+        """子の終了と標準エラーを上限まで待ち、起動コマンド・終了コード・標準エラーの診断を返す。  pyfltr: allow-comment"""
         assert self.process is not None
         with contextlib.suppress(asyncio.TimeoutError):
             await asyncio.wait_for(
@@ -454,11 +461,11 @@ class JsonRpcProcess:
                 )
 
         command = " ".join(APP_SERVER_COMMAND)
-        message = f"Codex App Server stdout closed: command={command}; returncode={self.process.returncode}"
+        message = f"command={command}; returncode={self.process.returncode}"
         stderr = self._stderr.excerpt().text.strip()
         if stderr:
             message = f"{message}; stderr={stderr}"
-        return AppServerError(message)
+        return message
 
     async def close(self) -> list[str]:
         """自身が起動した子プロセスと、その子孫プロセスを終了し、関連taskを回収する。

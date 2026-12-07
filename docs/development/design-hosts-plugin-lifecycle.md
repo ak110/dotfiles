@@ -19,6 +19,27 @@ Claude Codeの会話プロセスは起動引数にも開いたファイルにも
 記録の無い旧版（公開の中断で切り替わらなかった版を含む）は回収せず、旧版を再び公開する時は切り替えの前に記録を消す。
 作成途中で失敗した配布物は公開せず、直前の配布物を公開したまま残す。
 作業ツリー版を`--plugin-dir`で明示して起動する検証は、この公開を経由しない。
+同じ考えで、作業ツリーのHEADに追跡先（`@{upstream}`）へ無いcommitがある時は、新しい配布物を公開せず公開中の配布物を残す（`codex_plugin_manifests.py`の`sync_install`）。
+process-loopのホストは統合先の作業ツリーで`update-dotfiles`も動くため、統合からpushまでの間に実行すると、push前でCIを経ていない統合が配布物とCodexのplugin cacheへ入った（2026-12-06、AWI 20261207-110253-001）。
+判定は作業ツリーを読み終えた後、公開の直前に行い、読み取りの間に統合でHEADが進んだ場合も見送る。
+未commitの変更は条件にしない（手元に変更を持つ全てのホストで配布物が更新されなくなるため）。
+追跡先が無い作業ツリー（初回導入の直後など）はpush前かを判定できず、配布物が無いと導入できないため公開する。
+見送った回は件数と解除の方法（pushする、上流へ合わせる）をpost-applyの案内に出し、update-dotfilesは失敗にしない。
+push済みでCIが未完了か失敗した先端は防がない（CIの照会をupdate-dotfilesへ持ち込むと全ホストの更新がネットワークと認証に依存するため）。
+process-loopの定期の更新は、CIが成功した先端だけを`update-dotfiles --published-head`で取り込む（`agent-toolkit:process-loop/references/periodic-jobs.md`）。
+process-loopのホストはCIの所要（約10分）の間に次の統合がHEADへ入るため、HEADが公開OIDに一致する時がほとんど無く、見送りが続いて配布物が古いまま残った（2026-12-07、AWI 20261207-224636-001）。
+そのため`--published-head`の指定があり、追跡先がそのOIDでHEADがその子孫の時は、作業ツリーとHEADを戻さない。
+配布物の原本には、公開OIDの`git archive`のtarを`releases/.staging-snapshot-*`へ展開したものを使う（`local_plugin_release.py`）。
+改行変換はcheckoutと同じく`.gitattributes`に従い、modeはtarの値を使わずに実行ビットの有無から0755か0644に決め直す。
+`update-dotfiles`は公開OIDを環境変数`UPDATE_DOTFILES_PUBLISHED_HEAD`でpost-applyへ渡す。
+版の第4成分は公開OIDまでのcommit数で、modeはGitの記録から決めるため、HEADが公開OIDに一致する時に作業ツリーから作る配布物と同じ内容・同じ`release_id`になる。
+追跡先と異なる指定（後続の操作へ残った環境変数など）では従来の見送りで判定し、追跡先より古い版を公開しない。
+chezmoiの設定とrulesは今どおり作業ツリーから写すため、この時はrulesと設定がHEAD、pluginが公開OIDの版になる（素の実行の見送りと同じずれ）。
+`atk serve`は作業ツリーのコードで動くため、起動版が公開OIDの子孫で作業ツリーのHEADと一致する時は、版の確認で「公開OIDを含む」として一致と同じに扱う。
+退けた案は次の3つである。
+先行時に作業ツリーを公開OIDへ戻す案は、push前の統合を失うか退避が要る。
+配布物を一時的なworktreeから作る案は、全ファイルのcheckoutとworktreeの登録が要る。
+`git archive`のtarが持つmodeをそのまま使う案では、modeが`tar.umask`に依存し、同じ内容でも`release_id`がずれうる。
 再現と検証の手順は`pytools/_internal/codex_plugin_manifests_test.py`の`test_published_release_is_never_rewritten`にある。
 
 ## Codexのlocal plugin導入
@@ -107,7 +128,8 @@ cache version台帳、POSIXの原本接続、Windowsの原本接続とファイ�
 Codexはroot直下のAgent Plugins用`plugin.json`を優先し、同形式のplugin hookは読み込まない。
 また、相対シンボリックリンクを含むCodex専用wrapperを公式CLIで導入すると、snapshotには`.codex-plugin`だけが残り、リンク先のhook・skill・実行資源が含まれない。
 そのため、`agent-toolkit-codex/`は全資源を通常ファイルとして生成し、公式CLIへスナップショットとバージョン別のキャッシュの管理を委ねる。
-再検証はCodex CLI 0.154.0で`pytools/_internal/codex_plugin_manifests_proxy_test.py`の`test_codex_0154_registers_all_hooks_independent_of_project_trust`を実行する。
+再検証は`pytools/_internal/codex_plugin_manifests_proxy_test.py`の`test_codex_registers_all_agent_toolkit_hooks_independent_of_project_trust`を実行する。
+この試験はWindowsのCIが固定版のCodex CLIを導入した後の工程（`scripts/ci_codex_integration.ps1`）で毎回実行される。
 このテストは、隔離した2つの`CODEX_HOME`での登録集合を確かめる。
 
 ## plugin実体の回収と稼働中の参照
@@ -125,8 +147,12 @@ agent-toolkitの更新では旧versionを自動復旧し、Codexの稼働状態�
 | Codexの名前の順で優先される旧versionの回収（`codex_plugin_cache.py`の`retire_shadowing_versions`） | Codex 0.172.0はバージョンのディレクトリの名前を文字列の順で比べて最後に並ぶバージョンを使うため、目標より後ろに並ぶバージョンは経過日数によらず回収する（`2.326.0.9995`は`2.326.0.10035`より後ろに並ぶ）。`codex_processes.py`の`session`と`claude_plugin_references.py`の直接参照があれば使用中とみなし、導入したバージョンの信頼を登録しない | post-applyの`deferred`と延期の案内。Codexの終了後に`update-dotfiles`を再実行する |
 | 単体インストーラー（`install-claude.sh --basics-only`・`install-claude.ps1 -BasicsOnly`。agent-basicsだけが対象） | post-apply更新と同じ退避先へ、更新前の全通常versionディレクトリを移動する。旧versionの回収は持たない | 同じ実行で更新と旧versionの復旧を完了する。復旧失敗時は退避先と報告先を表示して非0で終わり、次回の実行で戻す |
 | Claude Codeの古いバージョンcache整理（`prune_claude_plugin_cache.py`） | [通常整理の候補選定と保持者記録](operations-plugin-cache.md#claude-code-plugin-cacheの旧版削除)。直接参照と初回に記録した保持者の稼働を判定し、参照先や保持者記録を確認できないキャッシュも残す | 参照の終了後の`update-dotfiles`で再判定する |
-| Claude Codeの有効なバージョンのキャッシュ欠落の修復（`install_claude_plugins.py`） | `claude_plugin_references.py`。導入先を指すプロセスと、起動時刻を問わない稼働中のClaude Codeセッション | post-applyの`deferred`と延期記録による自動更新タイマーの再試行。タイマーを持たないホストではClaude Codeのセッションを全て終了してから`update-dotfiles`を再実行する |
-| Codexの不要pluginの除去（`install_codex_plugins.py`の`_remove_unused_plugins`） | `codex_processes.py`の役割分類。`session`だけを数え、管理daemonとその補助実行体・更新ループは数えない | post-applyの`deferred`と延期記録による自動更新タイマーの再試行。タイマーを持たないホストではCodexの終了後に`update-dotfiles`を再実行する |
+| Claude Codeの有効なバージョンのキャッシュ欠落の修復（`install_claude_plugins.py`） | `claude_plugin_references.py`。導入先を指すプロセスと、起動時刻を問わない稼働中のClaude Codeセッション | Claude Codeのセッションが全て終了した後に`update-dotfiles`を再実行する |
+| Codexの不要pluginの除去（`install_codex_plugins.py`の`_remove_unused_plugins`） | `codex_processes.py`の役割分類。`session`だけを数え、管理daemonとその補助実行体・更新ループは数えない | 対象を利用するCodexが終了した後に`update-dotfiles`を再実行する |
+
+延期した処理専用の自動再試行は行わない。
+Herdr（端末の多重化ツール。post-applyの`pytools/_internal/setup_herdr_cli.py`が導入・更新する）の自己更新がHerdrのセッション内で拒否された場合は、そのセッションから離脱し、Herdr外の端末で`herdr update`を実行する。
+稼働中のHerdrサーバー（全セッションを保持する常駐プロセス）の再起動を要するため更新されなかった場合は、全セッションを安全に終了してから同じ`herdr update`を実行する。
 
 Claude Code 2.1.303の`claude plugin uninstall`とmarketplaceの削除は、plugin cacheの実体を孤立の標識（`.orphaned_at`）付きで残す。
 他のscopeが残らないpluginでは永続データ領域（`plugins/data/<id>/`）を削除する（いずれも隔離した設定ディレクトリでの観測）。

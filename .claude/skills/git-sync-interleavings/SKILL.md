@@ -1,5 +1,5 @@
 ---
-verified-digest: 29d81206bbaf8dd861503e6ec2e4634f0d608b26c74859ec4f738f9c6d0ea18d
+verified-digest: 3c9f701cccd13bd7971f93f51a424d9435125293b3d17d12f359bd05b4f96b07
 name: git-sync-interleavings
 user-invocable: false
 description: >
@@ -55,7 +55,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=all uv run --fr
   既知かどうかは手順の列ではなく性質名で判定し、`separate-clones`の「性質1（操作の終了時）」の違反は数えて続ける。
   変数が無ければ全て`skip`になり、通常のテスト（`make test`、CI）はこの検査を省いて進む。
 - 所要時間は4シナリオの合計で約13分（2026年11月19日、Linux、1つのプロセス）で、実Gitの境界を使うテストの改善判断値（2秒）を大きく超えるため通常のテストから外した。
-  改善判断値は、超えたら改善を検討する所要時間で、`.claude/skills/develop-dotfiles/references/verification-execution.md`「テストとCIの所要基準」が定める。
+  改善判断値は、超えたら改善を検討する所要時間で、`.claude/skills/develop-dotfiles/SKILL.md`「テストとCIの所要基準」が定める。
   シナリオを2つのプロセスへ分けて同時に起動すると、実時間は約8分になる。
   共有の実行枠を長く占有しないよう`pytest_plugin`を読み込まず、テストの隔離は`agent-toolkit/conftest.py`が与える。
 - 出力はシナリオごとに、順序の数、所要時間、内容が衝突した順序の数、違反した性質、終了状態の分布、性質ごとの最初の反例（主体ごとの手順の列）である。
@@ -158,38 +158,10 @@ Wの起動1回の内側にある再試行は、製品コードの上限を使う
 
 ## pushの送り直しの有界検査
 
-`agent-toolkit/agent_toolkit/_atk/git_sync_push_retry_bounded_test.py`は、remoteが直前のpushの処理中に返す一時的な拒否からの送り直しを列挙する。
-製品の`git_sync.push_pending_commits`（通常の経路）と`wi/sync.py`の`commit_guarded`（更新版付きの経路）へ、remoteを模したGitの応答と時計を与える。
-通常のテストに含まれ、2経路で1秒未満に終わる。
-
-```bash
-uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_atk/git_sync_push_retry_bounded_test.py
-```
-
-- 範囲: remoteの応答は、一時拒否を0〜5回続けて受理か認証の失敗で終わる12通りと、一時拒否が続く1通りとする。
-  上流が進んだ後の拒否は、標準のGitが返す`fetch first`と`failed to update ref`を試行ごとに入れ替える。
-  他の主体のpushは1回だけで、自分のfetch・pushの0〜9番目の直前か、起きないかの11通りとする。
-  更新版付きの経路では、その更新が対象のWIを変えるか、別のファイルだけを変えるかの2通りも組み合わせる。
-  排他ロックの残り時間は120・16・9・6秒で、Gitの1回の起動を0.5秒とする。
-  通常の経路は572通り、更新版付きの経路は1,144通りになる。
-
-性質と覆う害は次のとおり。
-
-| 性質 | 覆う害 |
-| --- | --- |
-| 更新版を確かめずに他の主体のWIの更新を上書きしない | 他の主体の更新が黙って消える |
-| 追加のpushは3回まで、排他ロックの保持期限を超えない | 期限切れの排他の下で他の主体と並行して書き込むか、再試行が続いて操作が止まる |
-| 成功の報告とremoteの受理が一致し、失敗時は最初のpushの例外を送出してその診断を1回だけ出す | 同期の成否を誤って報告するか、原因と違う診断が出てユーザーが対処を誤る |
-| 失敗した更新版付きの操作は手元の更新を戻す | 失敗した操作の書きかけが後の操作のcommitへ混ざる |
-| 残り時間が120秒で認証の失敗でもなければ、再送の機会を残して失敗しない | 一時的な拒否だけで操作が失敗し、やり直しになる |
-
-- 範囲外: 他の主体の2回以上のpush、Gitの起動途中の割り込み、rebaseの競合、手元の未保存の変更。
-  実際のGitの拒否行（色の装飾を含む）と公開の入口での回復は、別の試験が確かめる。
-  その試験は`git_sync_push_retry_test.py`、`process_flow_revision_e2e_test.py`、`lane_plan_save_test.py`で、proc-receive hookで拒否を返すbareのremoteを使う。
-- 負の対照（2026年12月5日、Linux）: `commit_guarded`の取り込み前の`verify_upstream()`を削ると、更新版付きの経路で上書きの反例（他の主体が最初のpushの直前にWIを変更）が出た。
-  拒否の文言で上流の前進を判定していた版では、`failed to update ref`の後に両経路で「再送の機会を残して失敗」の反例が出た。
-  回数の上限`_REMOTE_PUSH_RETRY_DELAYS`の走査を`itertools.repeat(2.0)`へ替えると、両経路で上限超過の反例（一時拒否が続き残り120秒）が出た。
-  変異を戻すと両経路とも成功した。
+`agent-toolkit/agent_toolkit/_atk/git_sync_push_retry_bounded_test.py`は、通常の経路と上流の照合付きの経路で、pushの拒否からの回復を列挙する。
+対象は、remoteが直前のpushの処理中に返す一時的な拒否と、remoteが手元のHEADを既に持つ時の拒否である。
+通常のテストに含まれる。
+`git_sync.push_with_retry`とその呼び出し元を変える時は、範囲・性質・負の対照・実行コマンドを`.claude/skills/git-sync-interleavings/references/push-retry-bounded.md`で読んで再実行する。
 
 ## 欠陥と検証の誤りの区別
 
@@ -200,7 +172,7 @@ uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_atk/git_sync_push_retry
 
 ## 追従
 
-- 対象のリビジョンの記録と対象変更後の追従は、`agent-basics:formal-verification/references/maintain-check.md`「生成するスキル」「追従の手順」に従う。
+- 対象のリビジョンの記録と対象変更後の追従は、`agent-basics:formal-verification/SKILL.md`「生成するスキル」「追従の手順」に従う。
   本リポジトリではpyfltrの`ci`とcommit時の`fast`で記録を検査する。
   確かめた後にだけ、`uv run --frozen pyfltr verification-sync --update .claude/skills/git-sync-interleavings/SKILL.md`で記録を進める。
 - 一括操作の取得・適用直前の受信、排他と候補の同一性照合は`wi/bulk_sync.py`、承認済みの状態遷移の確定は`wi/mutations/transitions.py`が担う。
@@ -254,3 +226,17 @@ uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_atk/git_sync_push_retry
   補助試験25件の成功を確かめ、全シナリオを再実行せずに記録を進めた。
 - 2026年12月5日に、pushの送り直しの変更（WI 20261204-132810-001）とdevelopの`background_sync_test.py`の追加を統合した版で、Linux（Git 2.34.1）の全6シナリオを再検証した（6件成功・既知の反例1件、988秒）。
   補助試験と関連試験279件も成功した。
+- 2026年12月7日に、pushの拒否の後に上流が手元のHEADを含めば追加のpushをせずに成功とし、一時的な拒否の理由に`cannot lock ref`の値の不一致を加えた（WI 20261207-102602-001）。
+  Linux（Git 2.47.3）の全6シナリオを1つのプロセスで再検証し、6件成功・既知の反例1件（98通り）の想定どおりの失敗だった（4,150秒、負荷平均約35の共有ホスト）。
+  順序の数は403・17・395・199・38・587通りで、前回と同じだった。
+  補助試験と関連試験274件も成功した。
+  有界検査の範囲に、拒否の時点でremoteが手元のHEADを既に持つ状態を加えた（`.claude/skills/git-sync-interleavings/references/push-retry-bounded.md`）。
+- 2026年12月7日に、WIの版の照合を撤去した（WI 20261207-184206-001）。
+  対象のうち`wi/mutations/transitions.py`から採否の版の照合（`commit_guarded`へ渡す上流の確認から版の確認）を除き、リースの照合だけを渡すようにした。
+  `git_sync_push_retry_bounded_test.py`は結果の名前と診断の文言だけを変えた。
+  この網羅検査の主体は`Storage.mutation`と`Mutation.commit`を直接呼び、`transitions.py`を通らないため、検査が実行するコードと網羅検査の枠組みは前回と同じで、全シナリオを再実行せずに記録を進めた。
+  補助試験と関連試験（`git_sync_interleaving_test.py`、`git_sync_push_retry_bounded_test.py`、`background_sync_test.py`、`bulk_sync_test.py`、`lease_test.py`、`transitions_test.py`）の105件の成功（7件は網羅検査の変数が無くskip）を確かめた。
+- 2026年12月7日に、`background_sync.schedule`の待つ指定（`wait_for_worker`）で、稼働中のworkerがあっても終了をロックで待ってから同期のworkerを実行する形へ改めた（WI 20261207-173625-001）。
+  検査のWは`background_sync.run`を既定の引数で呼ぶため、検査が実行するコードは変わらないが、全6シナリオを再検証した（Linux、Git 2.47.3、405ab357c2）。
+  6件成功・既知の反例1件（98通り）の想定どおりの失敗で、順序の数は403・17・395・199・38・587通りと前回と同じだった（2024秒）。
+  待つ指定が稼働中のworkerの後に同期することは、`background_sync_test.py`の単体試験で確かめる。

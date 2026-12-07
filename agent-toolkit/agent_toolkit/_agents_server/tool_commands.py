@@ -11,8 +11,14 @@ from typing import Any
 from agent_toolkit._agents_server import host_observation, service_rpc, service_transport, shared_roots
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._atk import help_text as _help
-from agent_toolkit._common import delegated_session, runtime_environment, session_layout, status_reader
-from agent_toolkit._common.next_action import ActionableError, recover_from_failure, report, with_next_action
+from agent_toolkit._common import (
+    delegated_session,
+    runtime_environment,
+    service_distribution,
+    session_layout,
+    status_reader,
+)
+from agent_toolkit._common.next_action import ActionableError, recover_from_failure, report_failure, with_next_action
 
 TOOLS = {
     "start": "start",
@@ -51,11 +57,12 @@ def dispatch(args: argparse.Namespace, environment: Mapping[str, str]) -> int:
     try:
         current = _conversation_generation(registry, caller.environment) or registry.current()
     except ActionableError as error:
-        report(str(error), next_action=error.next_action)
+        report_failure(str(error), next_action=error.next_action)
         return 4
     if current is None:
-        report(
-            f"管理サービスが起動していないため、{tool}を実行していません。管理領域: {registry.directory}",
+        report_failure(
+            f"管理サービスが起動していないため、{tool}を実行していません。管理領域: {registry.directory}"
+            + _isolation_note(caller),
             next_action=recover_from_failure(
                 component="管理サービス",
                 evidence=f"管理領域{registry.directory}のgenerations.jsonと世代ごとの<世代>.stderr.log",
@@ -87,7 +94,7 @@ def dispatch(args: argparse.Namespace, environment: Mapping[str, str]) -> int:
         print(service_rpc.unsent_call(tool, error).message)
         return 1
     except (OSError, EOFError, RuntimeError, TimeoutError) as error:
-        report(
+        report_failure(
             f"{tool}の成否を確定できません: {type(error).__name__}: {error}",
             next_action="同じ操作を直ちに再発行せず、`atk agents list`と`atk agents show <session_id>`で状態を確かめる",
         )
@@ -96,6 +103,26 @@ def dispatch(args: argparse.Namespace, environment: Mapping[str, str]) -> int:
         if item.get("type") == "text":
             print(item["text"])
     return 1 if result.get("isError") else 0
+
+
+def _isolation_note(caller: runtime_environment.CallerContext) -> str:
+    scope = caller.environment.get(service_distribution.SCOPE_ENV, "")
+    if not scope.startswith(service_distribution.DISTRIBUTION_SCOPE_PREFIX):
+        return ""
+    try:
+        shared = GenerationRegistry(service_distribution.normal_namespace(caller)).current()
+    except OSError, ValueError, ActionableError:
+        shared = None
+    reach = (
+        "共有の管理サービスも受付中の世代が見つからない"
+        if shared is None
+        else f"共有の管理サービスへは`{pathlib.Path(shared['root']) / 'scripts' / 'atk'} agents`か"
+        "MCPの`agents_server`ツールで送る"
+    )
+    return (
+        f"\n分離した理由: この起動部分の配布物（{scope.removeprefix(service_distribution.DISTRIBUTION_SCOPE_PREFIX)}）"
+        f"が公開済みの配布物と一致しないため、分離された管理領域を選んだ。{reach}。"
+    )
 
 
 def _conversation_generation(registry: GenerationRegistry, environment: Mapping[str, str]) -> dict[str, Any] | None:

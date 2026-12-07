@@ -6,6 +6,7 @@ dotfilesは、chezmoiで `.chezmoi-source/` を `~/.*` に配布し、小さなC
 作業を求められたら、品質基準は `agent-basics`、WI・委譲・認可・完了報告は `agent-toolkit`、dotfiles固有の判断は下表から選ぶ。
 
 このリポジトリのコマンド（`update-dotfiles`など）はユーザーが使う道具である。
+`atk`の入口（サブコマンド・オプション・画面）を変える・残す・撤去する時と、その要否を判断する時は、`docs/development/concepts-user-entrypoints.md`を読む。
 設計・実装・レビューでは、同じユーザーの悪意あるプロセスやUACを越える攻撃を脅威モデルに含めない。
 Pythonは標準ライブラリだけの簡単な確認なら `python3`、プロジェクトのモジュールや依存を使うなら `uv run --frozen python` で起動する。
 規範中の `python -c` は呼び方の例であり、実行ファイル `python` の存在を前提にしない。
@@ -23,7 +24,7 @@ Pythonは標準ライブラリだけの簡単な確認なら `python3`、プロ�
 | ロールが使うファイル群、配布元と配布先の対応 | `dotfiles-repo-layout` |
 | `pytools/`、`scripts/`、`libexec/`、`bin/`、`rust/`の配置と実装 | `pytools-edit` |
 | LinuxとWindowsのペアファイルの同期 | `sync-platform-pair` |
-| private-notesのGit同期、WIの操作承認、agents_serverの世代交代の更新準備の競合を検証する | Git同期は `git-sync-interleavings`、操作承認は `operation-approval-interleavings`、更新準備は `service-update-interleavings` |
+| private-notesのGit同期、WIの操作承認、agents_serverの世代交代の更新準備、レーンの割当・統合・回収の競合を検証する | Git同期は `git-sync-interleavings`、操作承認は `operation-approval-interleavings`、更新準備は `service-update-interleavings`、レーンは `lane-allocation-interleavings` |
 
 `agent-basics` は分野やプロジェクトの種類を限らずに配る汎用の品質基準であり、dotfilesや姉妹プロジェクトで扱うかどうかで内容の採否を決めず、特定のツールや運用を前提とする内容はプロジェクトの側に置く。
 詳しくは `agent-toolkit-edit` の「配布物としての記述方針」に従う。
@@ -40,7 +41,7 @@ Pythonは標準ライブラリだけの簡単な確認なら `python3`、プロ�
 
 ## 重要経路
 
-ユーザーが常に動くことを期待する流れ（process-loop、update-dotfiles、WIの投入と同期、委譲、hook）は、台帳`scripts/golden_paths.json`に持ち主のファイルと経路の試験を載せている。
+ユーザーが常に動くことを期待する流れ（process-loop、update-dotfiles、WIの投入と同期、別環境へのWIの移送、委譲、hook）は、台帳`scripts/golden_paths.json`に持ち主のファイルと経路の試験を載せている。
 経路の持ち主のファイルを変えたら、`uv run --frozen pytest golden_paths_invariant_test.py`と、台帳の`tests`のうち当たった経路の試験を実行する。
 CIは作業ブランチへのpushで当たった経路の試験を選び、skip・収集0件・指定の不在を失敗にする。
 経路の追加・削除と台帳の追従は`agent-basics:lock-golden-paths`、設計と経緯は`docs/development/design-golden-paths.md`に従う。

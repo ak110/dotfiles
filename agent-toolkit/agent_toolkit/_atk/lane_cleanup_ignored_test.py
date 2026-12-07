@@ -22,8 +22,9 @@ import pytest
 from agent_toolkit import atk
 from agent_toolkit._atk import agents_exit_session, lane, lane_activity, managed_temp
 from agent_toolkit._testing import git_repository
-from agent_toolkit._testing.lane_integration_support import _legacy
-from agent_toolkit._testing.lane_support import _create, _create_in, _invoke, _selection
+from agent_toolkit._testing.lane_support import _create, _create_in, _invoke, _selection, partially_integrated
+
+pytestmark = pytest.mark.usefixtures("own_process_tree")
 
 
 @pytest.fixture(name="idle_lane")
@@ -241,7 +242,7 @@ def test_recover_reaches_remove_hook_with_foreign_ignored_output(
     foreign = destination / "data" / "mysql"
     foreign.mkdir(parents=True)
     (foreign / "payload").write_text("生成物", encoding="utf-8")
-    _legacy(record)
+    partially_integrated(record)
 
     original_owner_check = lane.temp_permissions._require_owner  # noqa: SLF001  # pylint: disable=protected-access
 
@@ -251,7 +252,7 @@ def test_recover_reaches_remove_hook_with_foreign_ignored_output(
         original_owner_check(metadata, path)
 
     monkeypatch.setattr(lane.temp_permissions, "_require_owner", require_owner)
-    code, recovered, stderr = _invoke(capsys, "recover", "--session-id", "lane-test-session")
+    code, recovered, stderr = _invoke(capsys, "recover", "--lane", "lane-01")
     assert code == 0, stderr
     assert not destination.exists()
     assert recovered["recovered"][0]["head"] == record["initial_head"]
@@ -280,7 +281,7 @@ def test_lane_keeps_foreign_os_owner_and_reports_owner_action(
     foreign_uid = metadata.st_uid + 1
     locked.chmod(0)
     if operation == "recover":
-        _legacy(record)
+        partially_integrated(record)
     original_scandir = os.scandir
 
     @contextlib.contextmanager
@@ -300,7 +301,7 @@ def test_lane_keeps_foreign_os_owner_and_reports_owner_action(
     try:
         with monkeypatch.context() as patch:
             patch.setattr(os, "scandir", foreign_owner_entries)
-            code, result, stderr = _invoke(capsys, operation, "--session-id", "lane-test-session")
+            code, result, stderr = _invoke(capsys, operation, "--session-id", "lane-test-session", "--lane", "lane-01")
         assert code == 1, stderr
         retained = result["retained"][0]
         assert str(locked) in retained["reason"] and f"uid={foreign_uid}" in retained["reason"]
@@ -362,15 +363,15 @@ def test_cleanup_rechecks_git_registration_after_project_teardown(
     commands = tmp_path / "commands.json"
     commands.write_text(json.dumps({"delete": ["git", "-C", "{worktree}", "switch", "-c", "different"]}), encoding="utf-8")
     repo, _selected, record = _create(tmp_path, monkeypatch, capsys, "--commands-file", str(commands))
-    code, held, _stderr = _invoke(capsys, "delete")
-    assert code == 1 and "worktreeの登録" in held["retained"][0]["reason"]
     worktree = pathlib.Path(record["worktree"])
-    assert worktree.is_dir() and pathlib.Path(record["record_path"]).is_file()
-    git_repository.run_git(worktree, "switch", record["branch"])
     code, deleted, stderr = _invoke(capsys, "delete")
+    # 固有撤去が切り替えたbranchも、統合先から辿れれば同じ回収で除き、切替先のbranchも消す。  # pyfltr: allow-comment
     assert code == 0, stderr
     assert deleted["removed"] == ["lane-01"]
-    assert "different" in git_repository.git_output(repo, "branch", "--format=%(refname:short)").splitlines()
+    assert "kept_branches" not in deleted
+    assert not worktree.exists() and not pathlib.Path(record["record_path"]).exists()
+    branches = git_repository.git_output(repo, "branch", "--format=%(refname:short)").splitlines()
+    assert "different" not in branches and record["branch"] not in branches
 
 
 @pytest.mark.parametrize("kind", ["plain", "generated", "mixed", "nested-note", "recorded-share", "edited-share"])

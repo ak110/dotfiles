@@ -7,7 +7,7 @@ import shlex
 import shutil
 from collections.abc import Mapping, Sequence
 
-from agent_toolkit._common import atomic_file, host_homes, native_launch
+from agent_toolkit._common import atomic_file, host_homes, native_launch, storage_locations
 
 HOOKS_ENV = "AGENT_TOOLKIT_COMMIT_HOOKS"
 _CLAUDE_ROOT_ENV = "AGENT_TOOLKIT_COMMIT_CLAUDE_ROOT"
@@ -16,6 +16,16 @@ _CLAUDE_CACHE_ENV = "AGENT_TOOLKIT_COMMIT_CLAUDE_LAUNCH_CACHE"
 _CLAUDE_NATIVE_ENV = "AGENT_TOOLKIT_COMMIT_CLAUDE_NATIVE"
 _CLAUDE_PYTHON_ENV = "AGENT_TOOLKIT_COMMIT_CLAUDE_PYTHON"
 _CLAUDE_PREPARED_ENV = "AGENT_TOOLKIT_COMMIT_CLAUDE_PREPARED_PYTHON"
+
+CLAUDE_EXPORTS = (
+    HOOKS_ENV,
+    _CLAUDE_ROOT_ENV,
+    _CLAUDE_UV_ENV,
+    _CLAUDE_CACHE_ENV,
+    _CLAUDE_NATIVE_ENV,
+    _CLAUDE_PREPARED_ENV,
+    _CLAUDE_PYTHON_ENV,
+)
 
 _LAUNCHER = "scripts/launch.py"
 _TARGET = "agent_toolkit/_hooks/git_commit_msg.py"
@@ -61,7 +71,7 @@ def claude_directory(home: pathlib.Path) -> pathlib.Path:
 
 
 def commit_hook_installed(*, is_codex: bool) -> bool:
-    home = pathlib.Path.home()
+    home = storage_locations.home_in(os.environ)
     if is_codex:
         return (host_homes.commit_hook_directory(home, "codex") / "commit-msg").is_file()
     # プラグイン再読込だけでは、既存BashのSessionStart設定は置き換わらない。  # pyfltr: allow-comment
@@ -71,7 +81,7 @@ def commit_hook_installed(*, is_codex: bool) -> bool:
     )
 
 
-def config_parameter(directory: pathlib.Path) -> str:
+def config_parameter(directory: pathlib.PurePath) -> str:
     value = directory.as_posix().replace("'", "'\\''").replace("!", "'\\!'")
     return "'core.hooksPath'='" + value + "'"
 
@@ -80,7 +90,7 @@ def original_environment(directory: pathlib.Path, environment: Mapping[str, str]
     original = dict(environment)
     key = "GIT_CONFIG_PARAMETERS"
     directories = [directory]
-    home = pathlib.Path.home()
+    home = storage_locations.home_in(os.environ)
     if directory == claude_directory(home):
         # 入れ子の会話が継承した旧Claude・Codexのラッパーを再実行せず、既存hookへ転送する。  # pyfltr: allow-comment
         directories.extend(host_homes.commit_hook_directory(home, host) for host in ("claude", "codex"))
@@ -105,16 +115,33 @@ def original_environment(directory: pathlib.Path, environment: Mapping[str, str]
     return original
 
 
+def without_unrunnable_session_hooks(environment: Mapping[str, str]) -> dict[str, str]:
+    """Claudeのセッションのhookを実行できる変数が欠けた環境から、そのhookの場所も外す。
+
+    環境を選別する処理が`AGENT_TOOLKIT_COMMIT_CLAUDE_*`だけを外して`GIT_CONFIG_PARAMETERS`を残すと、
+    子のGitがhookの起動で失敗し、private-notesの同期などのref更新が止まる。
+    pyfltr: allow-comment
+    """
+    result = dict(environment)
+    if result.get(_CLAUDE_ROOT_ENV) and (result.get(_CLAUDE_UV_ENV) or result.get(_CLAUDE_NATIVE_ENV)):
+        return result
+    parameters = result.get("GIT_CONFIG_PARAMETERS", "")
+    pattern = r"(?<!\S)" + re.escape(config_parameter(claude_directory(storage_locations.process_home()))) + r"(?!\S)"
+    restored = " ".join(re.sub(pattern, "", parameters).split())
+    if restored == parameters:
+        return result
+    if restored:
+        result["GIT_CONFIG_PARAMETERS"] = restored
+    else:
+        result.pop("GIT_CONFIG_PARAMETERS", None)
+    return result
+
+
 def atk_environment(arguments: Sequence[str], environment: dict[str, str]) -> dict[str, str]:
     directory = environment.get(HOOKS_ENV)
-    retains_hooks = tuple(arguments[:2]) in {
-        ("run-script", "commit-with-timeout"),
-        ("run-script", "verification"),
-        ("run-script", "materialize-review-history"),
-    }
-    if directory and not retains_hooks:
+    if directory and tuple(arguments[:2]) != ("run-script", "commit-with-timeout"):
         return original_environment(pathlib.Path(directory), environment)
-    return environment
+    return without_unrunnable_session_hooks(environment)
 
 
 def install_claude(
@@ -129,19 +156,28 @@ def install_claude(
     uv = _uv_path()
     python = base_python.as_posix() if base_python is not None else ""
     _install(directory, _claude_runner(directory), claude=True)
-    setting = shlex.quote(config_parameter(directory))
+    return claude_exports(
+        {
+            HOOKS_ENV: directory.as_posix(),
+            _CLAUDE_ROOT_ENV: root.as_posix(),
+            _CLAUDE_UV_ENV: uv.as_posix(),
+            _CLAUDE_CACHE_ENV: native_launch.launch_uv_cache().as_posix(),
+            _CLAUDE_NATIVE_ENV: launcher.as_posix() if launcher else "",
+            _CLAUDE_PREPARED_ENV: prepared.as_posix() if prepared else "",
+            _CLAUDE_PYTHON_ENV: python,
+        }
+    )
+
+
+def claude_exports(values: Mapping[str, str]) -> str:
+    """Bashツールの前置きへ入る変数とhookの配置の設定。試行worktreeの回収もこの形で照合する。  pyfltr: allow-comment"""
+    setting = shlex.quote(config_parameter(pathlib.PurePosixPath(values[HOOKS_ENV])))
     return (
-        f"export {HOOKS_ENV}={shlex.quote(directory.as_posix())}\n"
-        f"export {_CLAUDE_ROOT_ENV}={shlex.quote(root.as_posix())}\n"
-        f"export {_CLAUDE_UV_ENV}={shlex.quote(uv.as_posix())}\n"
-        f"export {_CLAUDE_CACHE_ENV}={shlex.quote(native_launch.launch_uv_cache().as_posix())}\n"
-        f"export {_CLAUDE_NATIVE_ENV}={shlex.quote(launcher.as_posix() if launcher else '')}\n"
-        f"export {_CLAUDE_PREPARED_ENV}={shlex.quote(prepared.as_posix() if prepared else '')}\n"
-        f"export {_CLAUDE_PYTHON_ENV}={shlex.quote(python)}\n"
-        f'case " ${{GIT_CONFIG_PARAMETERS-}}" in\n'
-        f'  *" "{setting}) ;;\n'
-        f'  *) export GIT_CONFIG_PARAMETERS="${{GIT_CONFIG_PARAMETERS:+$GIT_CONFIG_PARAMETERS }}"{setting} ;;\n'
-        "esac\n"
+        "".join(f"export {name}={shlex.quote(values[name])}\n" for name in CLAUDE_EXPORTS)
+        + 'case " ${GIT_CONFIG_PARAMETERS-}" in\n'
+        + f'  *" "{setting}) ;;\n'
+        + f'  *) export GIT_CONFIG_PARAMETERS="${{GIT_CONFIG_PARAMETERS:+$GIT_CONFIG_PARAMETERS }}"{setting} ;;\n'
+        + "esac\n"
     )
 
 
@@ -186,8 +222,43 @@ def _uv_path() -> pathlib.Path:
     raise FileNotFoundError("Git hookの起動に必要なuvが見つからない")
 
 
-def _hook_source(name: str, runner: str, *, session_directory: pathlib.Path | None = None, direct_python: bool = True) -> str:
+# commit本文と公開前の検査にPythonが要るフック名。  # pyfltr: allow-comment
+_CHECKED_HOOKS = frozenset({"commit-msg", "pre-push"})
+
+
+def _forward_only_exit(name: str, directory: pathlib.Path) -> str:
+    """転送先の既存hookが無いと確かめられた時だけ、Pythonを起動せずに終えるシェル文を返す。
+
+    Gitが試験の一時リポジトリの操作ごとに全フック名を起動するため、起動費用の大半を占める転送だけの起動を除く。
+    `core.hooksPath`が自分以外から設定されている時と、判定に失敗した時はPythonへ任せて転送の解決を同じにする。
+    `git init`の途中に起動された時は`git rev-parse`が失敗するため、Gitが渡す作成中の`GIT_DIR`を共通Gitディレクトリとする。
+    pyfltr: allow-comment
+    """
+    if name in _CHECKED_HOOKS:
+        return ""
+    own = shlex.quote(f"command\t{directory.as_posix()}")
+    return (
+        f"if {{ values=$(git config --show-scope --get-all core.hooksPath 2>/dev/null) || [ $? -eq 1 ]; }}; then\n"
+        f"    if [ -z \"$(printf '%s\\n' \"$values\" | grep -v -x -F -e {own} -e '')\" ] &&\n"
+        "        common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null ||\n"
+        '            { [ -n "${GIT_DIR-}" ] && printf \'%s\\n\' "$GIT_DIR"; }) &&\n'
+        f'        [ ! -e "$common/hooks/{name}" ]; then\n'
+        "        exit 0\n"
+        "    fi\n"
+        "fi\n"
+    )
+
+
+def _hook_source(
+    name: str,
+    runner: str,
+    *,
+    session_directory: pathlib.Path | None = None,
+    direct_python: bool = True,
+    hooks_directory: pathlib.Path | None = None,
+) -> str:
     arguments = f'{name} "$original_cwd" "$@"'
+    fast = "" if hooks_directory is None else _forward_only_exit(name, hooks_directory)
     native = ""
     if session_directory is not None:
         launcher = f"${{{_CLAUDE_NATIVE_ENV}:-}}"
@@ -206,19 +277,22 @@ def _hook_source(name: str, runner: str, *, session_directory: pathlib.Path | No
                 f'    exec "{python}" -S "{root}/{_LAUNCHER}" "{root}/{_TARGET}" '
                 f"{shlex.quote(session_directory.as_posix())} {arguments}\nfi\n"
             )
-    return f"#!/bin/sh\noriginal_cwd=$PWD\ncd / || exit 1\n{native}exec {runner} {arguments}\n"
+    return f"#!/bin/sh\noriginal_cwd=$PWD\n{fast}cd / || exit 1\n{native}exec {runner} {arguments}\n"
 
 
 def is_forwarder(name: str, directory: pathlib.Path, source: str) -> bool:
     claude = _claude_runner(directory)
-    if any(source == _hook_source(name, claude, session_directory=directory, direct_python=direct) for direct in (True, False)):
+    if any(
+        source == _hook_source(name, claude, session_directory=directory, direct_python=direct, hooks_directory=directory)
+        for direct in (True, False)
+    ):
         return True
     if any(
         source == _hook_source(name, claude.replace(_CLAUDE_CACHE_REFERENCE, old_cache, 1))
         for old_cache in (f"${{{_CLAUDE_CACHE_ENV}:?}}", f"${{{_CLAUDE_ROOT_ENV}:?}}/{_LEGACY_CACHE}")
     ):
         return True
-    runner = source.removeprefix(_hook_source(name, "").partition("exec ")[0] + "exec ")
+    runner = source.removeprefix(_hook_source(name, "", hooks_directory=directory).partition("exec ")[0] + "exec ")
     runner = runner.removesuffix(f' {name} "$original_cwd" "$@"\n')
     try:
         argv = shlex.split(runner)
@@ -232,7 +306,7 @@ def is_forwarder(name: str, directory: pathlib.Path, source: str) -> bool:
             and pathlib.Path(root_arg).is_absolute()
             and target == _TARGET
             and pathlib.Path(hooks) == directory
-            and source == _hook_source(name, shlex.join(argv))
+            and source == _hook_source(name, shlex.join(argv), hooks_directory=directory)
         )
     if len(argv) < 7:
         return False
@@ -250,7 +324,10 @@ def is_forwarder(name: str, directory: pathlib.Path, source: str) -> bool:
         and pathlib.Path(launcher) == root / _LAUNCHER
         and pathlib.Path(target) == root / _TARGET
         and pathlib.Path(hooks) == directory
-        and source == _hook_source(name, shlex.join([uv, run, cache_option, cache, *arguments, launcher, target, hooks]))
+        and source
+        == _hook_source(
+            name, shlex.join([uv, run, cache_option, cache, *arguments, launcher, target, hooks]), hooks_directory=directory
+        )
     )
 
 
@@ -268,7 +345,7 @@ def _install(directory: pathlib.Path, runner: str, *, claude: bool = False) -> b
     changed = False
     for name in _HOOKS:
         path = directory / name
-        source = _hook_source(name, runner, session_directory=directory if claude else None)
+        source = _hook_source(name, runner, session_directory=directory if claude else None, hooks_directory=directory)
         if not path.is_file() or path.read_text(encoding="utf-8") != source:
             atomic_file.atomic_write(path, source)
             changed = True

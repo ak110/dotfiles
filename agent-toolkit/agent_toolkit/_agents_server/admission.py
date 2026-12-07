@@ -1,4 +1,4 @@
-"""マシン全体で作業中の委譲先の数を数え、上限に達した起動を空きが出るまで待たせる。
+"""マシン全体で作業中の委譲先の数を数え、上限に達した起動を空きが出るまで待たせる。  pyfltr: allow-comment
 
 同時数を役割や担当ごとに分けて定めると合計を止める主体がなく、CPUが飽和して全操作の応答が遅れた
 （2026年11月15日の巡回で作業中のCodexセッションが39まで増え、hookの所要が6倍を超えた）。
@@ -12,12 +12,19 @@
 上限の判定は起動の許可時点で行う。許可を待つ間は依頼元を数えないため、許可後に依頼元が待機へ入らず作業を続けると、
 依頼元1件につき最大1件だけ一時的に上限を超える（2026年11月17日のオーケストレーターの技術判断。起動を待たせたまま即時に返す方式は
 識別子をバックエンドが起動時に払い出すため採らない）。
+許可を待つ間に依頼元が応答を待たなくなった起動（`CALLER_GONE`）は、許可せずに待ちから外す。
+依頼元が打ち切った後に担当が起動し、出し直した同じ依頼と2重に動くのを防ぐためである。  pyfltr: allow-comment
+
+process-loopのオーケストレーター（`model_type`が`orchestrate`の会話）は数えず、待ちにも並べない。
+担当の終了を取り込み統合を許して枠を空ける制御役が、担当で埋まった枠の空きを待つと、起こしが届かず全体が止まる
+（2026年12月7日に約80分）。1つのprocess-loopに1つのため、上限を超えるのは最大でその数に限る。
 """
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
+import contextvars
 import dataclasses
 import json
 import math
@@ -35,7 +42,7 @@ from agent_toolkit._common import file_lock, status_reader
 from agent_toolkit._common import state_paths as _state_paths
 
 CONFIG_KEY = "agents_concurrency"
-DEFAULT_SETTING = "2.5x"
+DEFAULT_SETTING = "1.5x"
 POLL_SECONDS = 1.0
 
 ADMITTED_GRACE_SECONDS = 60.0
@@ -43,6 +50,19 @@ ADMITTED_GRACE_SECONDS = 60.0
 # 待機が失われたものとして削除し、依頼順の先頭を塞がないようにする。
 WAITING_STALE_SECONDS = 30.0
 _WORKING_STATUSES = frozenset({"starting", "running"})
+EXEMPT_MODEL_TYPE = "orchestrate"
+
+
+def exempt(model_type: object) -> bool:
+    return model_type == EXEMPT_MODEL_TYPE
+
+
+CALLER_GONE: contextvars.ContextVar[asyncio.Event | None] = contextvars.ContextVar("admission_caller_gone", default=None)
+"""依頼元が応答を待たなくなった時に設定される事象。受付側が作り、許可を待つ起動だけが見る。  pyfltr: allow-comment"""
+
+
+class CallerGone(Exception):
+    """許可を待つ間に依頼元が応答を待たなくなったため、起動しなかった。  pyfltr: allow-comment"""
 
 
 def _waiting_on_children(root_session_id: str, owner_status_file: str, state_root: pathlib.Path | None) -> bool:
@@ -164,7 +184,11 @@ def observe(state_root: pathlib.Path | None = None, *, now: float | None = None)
             if isinstance(value.get("owner_status_file"), str) and isinstance(value.get("host_session_id"), str)
         }
         waiting_parents.update(host for owner, host in owners if _waiting_on_children(root_session_id, owner, state_root))
-    active = {key: value for key, value in sessions.items() if value.get("status") in _WORKING_STATUSES}
+    active = {
+        key: value
+        for key, value in sessions.items()
+        if value.get("status") in _WORKING_STATUSES and not exempt(value.get("model_type"))
+    }
     working_sessions = tuple(
         sorted(key for key, value in active.items() if key not in waiting_hosts and key not in waiting_parents)
     )
@@ -214,17 +238,21 @@ async def acquire(
     limit: Limit | None = None,
     state_root: pathlib.Path | None = None,
     sleep: Callable[[float], object] | None = None,
+    model_type: str | None = None,
 ) -> Admission:
     limit = await asyncio.to_thread(configured_limit) if limit is None else limit
-    if limit.value is None:
+    if limit.value is None or exempt(model_type):
         return Admission(None, 0.0, limit)
     directory = admission_directory(state_root)
     started = time.monotonic()
     ticket = directory / f"{time.time_ns():020d}-{os.getpid()}-{uuid.uuid4().hex}.json"
     with _locked(directory):
         _atomic_write(ticket, {"pid": os.getpid(), "host_session_id": host_session_id, "requested_at": time.time()})
+    gone = CALLER_GONE.get()
     try:
         while True:
+            if gone is not None and gone.is_set():
+                raise CallerGone("依頼元が起動の許可を待つ間に応答を待たなくなったため、担当を起動していない")
             with _locked(directory):
                 now = time.time()
                 waiting = sorted(path for path, payload in _read_tickets(directory, now) if payload.get("admitted_at") is None)

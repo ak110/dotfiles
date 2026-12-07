@@ -148,8 +148,6 @@ def prepare_lane_verification(
         str(pathlib.Path(atk.__file__).resolve()),
         "lane",
         *_integration_args(record, repo, manifest, head),
-        "--session-id",
-        record["session_id"],
     ]
 
 

@@ -299,8 +299,7 @@ function renderCreateRepoOptions({registered_repos = [], repo_names = {}}) {
 export async function loadTargetRepos({timing = {}} = {}) {
   const generation = ++wiState.targetRepoRequestGeneration;
   const requestedState = byId('state-filter').value;
-  const waitingView = wiState.displayMode === 'waiting';
-  const scope = JSON.stringify([requestedState, wiState.displayMode]);
+  const scope = requestedState;
   if (repoScope !== scope) setUpdateError("wi", "repos");
   repoScope = scope;
   try {
@@ -310,18 +309,9 @@ export async function loadTargetRepos({timing = {}} = {}) {
     renderCreateRepoOptions(payload);
     if (byId('state-filter').value !== requestedState) return false;
     const repos = Array.isArray(payload.repos) ? payload.repos : [];
-    // 判断待ちは検索条件のstateに依存せず、activeのrepo候補を別途取得する。
-    const waiting = waitingView && requestedState !== 'active' ? await api('/api/repos?status=active', {timing}) : payload;
-    if (generation !== wiState.targetRepoRequestGeneration) return false;
-    if (waiting !== payload) renderCreateRepoOptions(waiting);
-    if ((wiState.displayMode === 'waiting') !== waitingView) return false;
-    wiState.repoNames = waiting.repo_names ?? {};
+    wiState.repoNames = payload.repo_names ?? {};
     wiState.repoCandidates = repos;
-    wiState.waitingRepoCandidates = waitingView && Array.isArray(waiting.repos) ? waiting.repos : [];
     replaceOptions(byId('target-filter'), repos, 'すべて', repositoryOptionNames);
-    if (waitingView) {
-      replaceOptions(byId('waiting-target-filter'), wiState.waitingRepoCandidates, '全リポジトリ', repositoryOptionNames);
-    }
     setUpdateError("wi", "repos");
     refreshRepositoryDisplays();
     return true;
@@ -347,8 +337,9 @@ export async function clearFilters({timing = {}, mode = 'normal'} = {}) {
   byId('important-filter').value = 'all';
   byId('target-filter').value = '';
   byId('target-branch-filter').value = '';
-  byId('source-filter').value = '';
+  byId('source-filter').value = 'all';
   byId('merge-pending-filter').value = 'all';
+  byId('cooldown-filter').value = 'all';
   setDisplayMode(mode);
   wiState.currentPage = 1;
   wiState.pagination.page = 1;

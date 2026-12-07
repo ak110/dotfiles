@@ -11,6 +11,7 @@ from collections.abc import Callable
 from typing import Any
 
 from agent_toolkit._atk.environment import is_agent_environment  # noqa: E402
+from agent_toolkit._common import storage_locations
 
 # pylint: disable=wrong-import-position,protected-access
 # 使うサブコマンドだけを読み込む。
@@ -18,11 +19,13 @@ lazy from agent_toolkit._agents_server import commands as _agents
 lazy from agent_toolkit._agents_server import progress_status as _progress_status
 lazy from agent_toolkit._agents_server import runtime_version as _agents_runtime_version
 lazy from agent_toolkit._agents_server import service_forward as _service_forward
+lazy from agent_toolkit._agents_server import service_transport as _service_transport
 lazy from agent_toolkit._agents_server import wait_journal as _wait_journal
 lazy from agent_toolkit._agents_server.session_listing import serve_agent_listing as _agent_listing  # noqa: E402
 lazy from agent_toolkit._atk import agents_exit_session as _agents_exit_session  # noqa: E402
 lazy from agent_toolkit._atk import cli_support as _cli_support
 lazy from agent_toolkit._atk import config as _config_cmd  # noqa: E402
+lazy from agent_toolkit._atk import config_local_migration as _config_local_migration
 lazy from agent_toolkit._atk import git_sync as _git_sync
 lazy from agent_toolkit._atk import help_text as _atk_help  # noqa: E402
 lazy from agent_toolkit._atk import info as _info
@@ -72,6 +75,7 @@ def _extract_legacy_repo_path(argv: list[str]) -> tuple[list[str], str | None]:
         "--target-repo",
         "--depends-on",
         "--cooldown-until",
+        "--cooldown-reason",
         "--body-file",
     }
     while candidate_index < len(argv) and argv[candidate_index].startswith("-"):
@@ -213,8 +217,6 @@ def _auto_saves_output(args: argparse.Namespace) -> bool:
     """
     if not is_agent_environment() or _is_wi_draft_preview(args):
         return False
-    if args.command == "wi" and args.wi_subcommand == "show":
-        return not (args.with_revision or args.revision_only or args.expect_revisions is not None)
     if args.command == "serve":
         return False
     if (
@@ -311,6 +313,7 @@ def _dispatch_wi(invocation: _Invocation) -> int:
         server = _loop_children.AgentsServer(
             ensure=lambda caller: _service_forward.ensure_service(caller, _loop_children.PLUGIN_ROOT),
             journal=lambda root: _wait_journal.entries(_wait_journal.journal_path(root)),
+            scope=lambda caller: _service_transport.current_scope(caller, _loop_children.PLUGIN_ROOT),
         )
         with _loop_children.bind_agents_server(server):
             return _wi_cli.dispatch(args, home=invocation.home, now=invocation.now)
@@ -353,6 +356,10 @@ _COMMANDS: dict[str, Callable[[_Invocation], int]] = {
 """共通の前処理の後に実行するサブコマンドと実行関数の対応。"""
 
 
+# 設定を読む入口。端末側に残る共通の値を、実行の前に共有設定へ移す。  pyfltr: allow-comment
+_SETTINGS_READERS = frozenset({"config", "wi", "serve"})
+
+
 def main(
     argv: list[str] | None = None,
     *,
@@ -360,6 +367,21 @@ def main(
     now: datetime.datetime | None = None,
     _output_capture_active: bool = False,
     _saved_show_fields: list[str] | None = None,
+) -> None:
+    try:
+        _main(argv, home=home, now=now, _output_capture_active=_output_capture_active, _saved_show_fields=_saved_show_fields)
+    except storage_locations.UserStorageRefused as error:
+        _outcome.report_failure(error.reason, next_action=error.next_action)
+        sys.exit(1)
+
+
+def _main(
+    argv: list[str] | None,
+    *,
+    home: pathlib.Path | None,
+    now: datetime.datetime | None,
+    _output_capture_active: bool,
+    _saved_show_fields: list[str] | None,
 ) -> None:
     _inherited_venv.strip_inherited_venv(os.environ)
     # Windowsのcp932環境で日本語出力が文字化けする事象を根本回避するためUTF-8を強制する。
@@ -447,7 +469,10 @@ def main(
     command = _COMMANDS.get(args.command)
     if command is None:
         parser.error(f"未知のトップレベルコマンド: {args.command}")
-    invocation = _Invocation(args=args, home=home if home is not None else pathlib.Path.home(), now=now)
+    if args.command in _SETTINGS_READERS:
+        resident = args.command == "serve" or getattr(args, "wi_subcommand", None) == "process-loop"
+        _config_local_migration.migrate(suppress_repeats=resident)
+    invocation = _Invocation(args=args, home=home if home is not None else storage_locations.process_home(), now=now)
     try:
         exit_code = command(invocation)
     except _git_sync.RepoLockTimeoutError as error:

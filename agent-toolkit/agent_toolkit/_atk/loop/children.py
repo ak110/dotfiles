@@ -2,8 +2,12 @@
 
 atkを子で呼ぶ部品はここだけに置く。
 
-atkの操作はスーパーバイザーと同じ配布物のコードで動かす。オーケストレーターと担当の起動・送信・待機・WIの着手はスーパーバイザーの会話ID
+atkの操作はスーパーバイザーと同じ配布物のコードで動かす。スーパーバイザーは公開中の配布物（ローカル導入用marketplaceの`source`が指す
+`releases/<ID>/agent-toolkit`）へ移って動くので（`runner.py`）、`PLUGIN_ROOT`とagents_serverの導入元もその配布物になる。
+オーケストレーターと担当の起動・送信・待機・WIの着手はスーパーバイザーの会話ID
 （`supervisor_id`）を呼出元の会話として渡し、agents_serverのルートとWIのリースの所有者を1つにそろえる。
+子へ渡すagents_serverの管理領域は、スーパーバイザーが記録した値（`pin_service_scope`）に固定する。
+管理領域を呼出元のコードの位置から決めると、作業ツリーから公開中の配布物へ移った時に、同じ会話の状態を持たない領域へつながるためである。
 """
 
 from __future__ import annotations
@@ -18,13 +22,21 @@ from collections.abc import Callable, Generator, Iterable, Sequence
 from typing import Any
 
 from agent_toolkit._atk import orchestrator
-from agent_toolkit._common import plugin_environment, process_tree
+from agent_toolkit._common import plugin_environment, process_tree, service_distribution
 from agent_toolkit._common.runtime_environment import CallerContext
 
 PLUGIN_ROOT = pathlib.Path(__file__).resolve().parents[3]
 SESSION_ENV = "CLAUDE_CODE_SESSION_ID"
-KILL_SECONDS = 300
-"""`atk agents kill`の上限。agents_serverが担当の終了を待つ上限（270秒）より長くする。  pyfltr: allow-comment"""
+KILL_WAIT_SECONDS = 270
+"""`atk agents kill`でagents_serverに担当の終了を待たせる上限（`timeout`の引数で渡す）。  pyfltr: allow-comment"""
+KILL_SECONDS = KILL_WAIT_SECONDS + 30
+"""`atk agents kill`の子の上限。agents_serverが待つ上限より長くし、応答を受け取る前に打ち切らない。  pyfltr: allow-comment"""
+_service_scope: str | None = None
+
+
+def pin_service_scope(scope: str) -> None:
+    global _service_scope  # noqa: PLW0603  # pylint: disable=global-statement
+    _service_scope = scope
 
 
 def environment(session_id: str | None) -> dict[str, str]:
@@ -32,6 +44,8 @@ def environment(session_id: str | None) -> dict[str, str]:
     env = plugin_environment.direct_environment(PLUGIN_ROOT, orchestrator.child_env())
     if session_id:
         env[SESSION_ENV] = session_id
+    if _service_scope is not None:
+        env[service_distribution.SCOPE_ENV] = _service_scope
     return env
 
 
@@ -84,6 +98,8 @@ class AgentsServer:
 
     ensure: Callable[[CallerContext], object]
     journal: Callable[[str], Iterable[dict[str, Any]]]
+    scope: Callable[[CallerContext], str]
+    """呼出元が今つながる管理領域の値（通常領域は`service_distribution.NORMAL_SCOPE`）。  pyfltr: allow-comment"""
 
 
 _server: AgentsServer | None = None
@@ -103,6 +119,11 @@ def agents_server() -> AgentsServer:
     if _server is None:
         raise RuntimeError("agents_serverの部品が渡されていない（atk wi process-loop runから起動する）")
     return _server
+
+
+def current_scope(session_id: str) -> str:
+    """固定する前に、子のatkが今つながる管理領域の値を求める。  pyfltr: allow-comment"""
+    return agents_server().scope(CallerContext(environment(session_id), pathlib.Path.cwd()))
 
 
 def ensure_service(session_id: str) -> None:

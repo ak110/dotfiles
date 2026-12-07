@@ -1,4 +1,4 @@
-import {BASE_PATH, BOOLEAN_LABELS, choiceLabels, formatDisplayTime, SERVE_HOST, valueLabel} from "./common.js";
+import {BOOLEAN_LABELS, choiceLabels, formatDisplayTime, SERVE_HOST, valueLabel} from "./common.js";
 
 // SSH先ホストに残っている廃止済みのリセット設定も編集欄に出さない。 pyfltr: allow-comment
 const resetSettings = new Set(["codex_auto_reset", "usage_reset_permissions", "account_settings"]);
@@ -18,25 +18,14 @@ const GROUPS = [
   ["automation", "週次・自動実行", "claude-code-settings.md#atk-config"],
   ["repos", "リポジトリ", "claude-code-wi.md#処理対象と検証os"],
   ["serve", "atk serve", "claude-code-serve.md#atk-serveの画面"],
-  ["other", "その他の設定とパス", "claude-code-settings.md#atk-config"],
+  ["other", "環境", "claude-code-settings.md#atk-config"],
   ["temporary", "一時指定", "claude-code-connections.md#緊急時だけ従量課金を許可する"],
 ];
 const GUIDE = "https://github.com/ak110/dotfiles/blob/master/docs/guide/";
+const REPOSITORY_HOST_FIELDS = ["ワークツリー", "process-loopの対象"];
 
 export function hostLabel(name) {
   return name || SERVE_HOST;
-}
-
-function accountOverrideNote(key, item) {
-  const note = element("p");
-  const rows = item.account_overrides.map(row => `${row.account}は${valueLabel(key, item, row.value)}`);
-  note.append(rows.length
-    ? `アカウントごとの値がある: ${rows.join("、")}。この値は、行の無いアカウントに適用される。`
-    : "アカウントごとの値は無い。この値は全てのアカウントに適用される。");
-  const link = element("a", "利用枠画面のアカウントの設定");
-  link.href = `${BASE_PATH}/usage`;
-  note.append(link, "で変更できる。");
-  return note;
 }
 
 function reflection(key, item, data) {
@@ -50,9 +39,9 @@ function reflection(key, item, data) {
 
 function groupId(key) {
   return key.startsWith("weekly_") || key === "session_review_auto_start" ? "automation" :
-    key.endsWith("_model") || key === "codex_fast_mode" || key === "agents_concurrency" ? "models" :
+    key.endsWith("_model") ? "models" :
     (key.startsWith("serve_") || key === "remote_hosts") ? "serve" :
-    /usage|reset|quota_(?:guard|margin)|_payg_account$/.test(key) ? "usage" :
+    /usage|reset|_payg_account$/.test(key) ? "usage" :
     /provider|_env(?:_file)?$/.test(key) ? "connections" : "other";
 }
 
@@ -273,18 +262,8 @@ export function createSettingsView({content, navigation, actions}) {
     const running = row.host ? undefined : data("")?.listen?.[key];
     if (running && String(running[0]) !== item.effective) notes.push(`実行中: ${running[0]}（${running[1]}）`);
     if (item.saved !== item.effective) notes.push(`実効値: ${valueLabel(key, item, item.effective)}（${item.source}）`);
-    if (key === "codex_fast_mode" && item.effective === "auto" && (row.host || !sharedWith(key, ""))) {
-      notes.push(codexStartNote(row.host));
-    }
     if (item.error) notes.push(item.error);
     return notes;
-  }
-
-  function codexStartNote(host) {
-    const start = data(host)?.codex_fast_start;
-    if (!start) return "";
-    const value = start.speed ? `${start.speed}（${start.source}）` : start.source;
-    return `最後の起動時判定: ${value}`;
   }
 
   function showNote(row, notes) {
@@ -354,9 +333,7 @@ export function createSettingsView({content, navigation, actions}) {
     unsaved.setAttribute("aria-label", "未保存");
     unsaved.title = "未保存";
     unsaved.hidden = true;
-    const accountBadge = element("span", "", "settings-account-badge secondary-text");
-    accountBadge.hidden = true;
-    summary.append(name, current, accountBadge, unsaved);
+    summary.append(name, current, unsaved);
     const body = element("div", "", "settings-row-body");
     const description = element("p", "", "secondary-text setting-description");
     description.id = `settings-description-${++fieldCount}`;
@@ -372,7 +349,7 @@ export function createSettingsView({content, navigation, actions}) {
     form.append(rows, footer);
     body.append(description, form);
     block.append(summary, body);
-    const record = {key, block, summary, current, accountBadge, unsaved, description, rows, form, footer, outcome, submit,
+    const record = {key, block, summary, current, unsaved, description, rows, form, footer, outcome, submit,
       details: element("div", "", "settings-setting-details secondary-text"), hostRows: new Map(), searchText};
     body.insertBefore(record.details, form.nextSibling);
     record.collect = () => [...record.hostRows.values()];
@@ -409,16 +386,7 @@ export function createSettingsView({content, navigation, actions}) {
     const timing = reflection(key, item, data(""));
     if (timing) lines.push(`反映: ${timing}`);
     if (item.environment && item.import_status) lines.push(item.import_status);
-    if (key === "codex_fast_mode" && sharedWith(key, "")) {
-      for (const host of state.names) {
-        if (ready(host) && sharedWith(key, host) && data(host)?.settings?.[key]?.effective === "auto") {
-          const note = codexStartNote(host);
-          if (note) lines.push(`${hostLabel(host)}: ${note}`);
-        }
-      }
-    }
     const nodes = lines.map(line => element("p", line));
-    if (item.account_overrides) nodes.push(accountOverrideNote(key, item));
     record.details.replaceChildren(...nodes);
   }
 
@@ -450,9 +418,6 @@ export function createSettingsView({content, navigation, actions}) {
     }
     record.block.toggleAttribute("data-shared", sharedWith(key, ""));
     record.current.textContent = summaryValue(key);
-    const overrides = data("").settings[key]?.account_overrides ?? [];
-    record.accountBadge.hidden = overrides.length === 0;
-    record.accountBadge.textContent = `アカウント別の値あり（${overrides.length}件）`;
     record.submit.hidden = ![...record.hostRows.values()].some(row => row.inputs.length);
   }
 
@@ -475,10 +440,16 @@ export function createSettingsView({content, navigation, actions}) {
     const record = newRecord(`repository:${repo}`, repo, repo.toLowerCase());
     record.block.dataset.repository = repo;
     record.block.dataset.search = record.searchText;
+    record.summary.querySelector(".settings-row-label").title = repo;
     record.description.remove();
     record.summary.removeAttribute("aria-describedby");
     const common = element("fieldset", "", "settings-repository-shared");
-    common.append(element("legend", "共通"));
+    record.sharedLegend = element("legend", "共通");
+    record.scopeNote = element("p", "", "secondary-text settings-repository-scope");
+    record.scopeNote.hidden = true;
+    record.migrationNotes = element("ul", "", "secondary-text settings-repository-migration");
+    record.migrationNotes.hidden = true;
+    common.append(record.sharedLegend, record.scopeNote, record.migrationNotes);
     const shared = createRow(record, "", element("div", "", "settings-repository-fields"));
     shared.result.id = `settings-row-result-${++fieldCount}`;
     for (const [name, label, choices] of REPOSITORY_SHARED) {
@@ -505,7 +476,7 @@ export function createSettingsView({content, navigation, actions}) {
     const table = element("table", "", "settings-repository-hosts");
     table.createCaption().textContent = "ホストごと";
     const head = table.createTHead().insertRow();
-    for (const title of ["ホスト", "ワークツリー", "process-loopの対象", ""]) {
+    for (const title of ["ホスト", ...REPOSITORY_HOST_FIELDS]) {
       const cell = element("th", title);
       cell.scope = "col";
       head.append(cell);
@@ -528,8 +499,7 @@ export function createSettingsView({content, navigation, actions}) {
     row.result.id = `settings-row-result-${++fieldCount}`;
     const name = element("th", hostLabel(host));
     name.scope = "row";
-    tr.append(name, element("td"), element("td"), element("td"));
-    tr.cells[3].append(row.result, row.note);
+    tr.append(name, element("td"), element("td"));
     row.payload = () => {
       const [path, loop] = row.inputs;
       const payload = {action: "repo", operation: "set", repo};
@@ -551,14 +521,22 @@ export function createSettingsView({content, navigation, actions}) {
     if (!entry?.data?.settings) {
       if (!entry || entry.state === "loading") pathCell.append(element("span", "取得中", "inline-loading"));
       else pathCell.append(element("span", "取得できません", "settings-host-error"));
+      loopCell.append(row.result, row.note);
       return;
     }
+    // pyfltr: allow-comment 狭い幅は列見出しを隠すため、各欄に項目名を出す。読み上げは入力欄のaria-labelが担う。
+    const fieldLabel = text => {
+      const label = element("span", text, "settings-repository-field-label");
+      label.setAttribute("aria-hidden", "true");
+      return label;
+    };
+    const [pathTitle, loopTitle] = REPOSITORY_HOST_FIELDS;
     const path = control();
-    path.setAttribute("aria-label", `${hostLabel(row.host)}のワークツリー`);
+    path.setAttribute("aria-label", `${hostLabel(row.host)}の${pathTitle}`);
     const loop = control(["true", "false"], false, BOOLEAN_LABELS);
-    loop.setAttribute("aria-label", `${hostLabel(row.host)}のprocess-loopの対象`);
-    pathCell.append(path);
-    loopCell.append(loop);
+    loop.setAttribute("aria-label", `${hostLabel(row.host)}の${loopTitle}`);
+    pathCell.append(fieldLabel(pathTitle), path);
+    loopCell.append(fieldLabel(loopTitle), loop, row.result, row.note);
     row.inputs = [path, loop];
     row.saved = undefined;
     const attributes = entry.data.repositories?.[repo];
@@ -604,6 +582,13 @@ export function createSettingsView({content, navigation, actions}) {
         }
       }
       record.current.textContent = `編集可否: ${attributes.edit ?? "deny"}`;
+      const scope = data("")?.repository_scopes?.[repo];
+      record.sharedLegend.textContent = scope ? "この端末だけの属性" : "共通";
+      record.scopeNote.textContent = scope ?? "";
+      record.scopeNote.hidden = !scope;
+      const notes = (data("")?.migration_notices ?? []).filter(notice => notice.target === repo);
+      record.migrationNotes.replaceChildren(...notes.map(notice => element("li", `共有設定へ移した時の調整: ${notice.detail}`)));
+      record.migrationNotes.hidden = notes.length === 0;
       place(group, record.block, position + 1);
     }
     place(group, addRepositoryEditor(), repositories.size + 1);
@@ -917,7 +902,7 @@ export function createSettingsView({content, navigation, actions}) {
     const local = data("");
     if (!local?.settings) return;
     for (const key of Object.keys(local.settings)) {
-      if (resetSettings.has(key) || usageBudgetSettings.has(key) || key === "repositories" ||
+      if (local.settings[key].account_setting || resetSettings.has(key) || usageBudgetSettings.has(key) || key === "repositories" ||
           ["progress_report_argv", "progress_report_minutes"].includes(key)) continue;
       reconcileSetting(key);
     }

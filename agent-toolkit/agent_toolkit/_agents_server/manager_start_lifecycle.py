@@ -114,15 +114,7 @@ def _selects_configured_candidates(model_type: str, phase: str | None, launch_ki
         selected = set(_atk_config.parse_stage_model_candidates(model_type))
     except ValueError:
         return False
-    if phase is not None:
-        phases = (phase,)
-    elif launch_kind == "write":
-        phases = ("write",)
-    else:
-        phases = ("review", "review_fast", "chores", "chores_fast")
-        if launch_kind == "delegate":
-            phases += ("execute",)
-    for candidate_phase in phases:
+    for candidate_phase in _selectable_phases(phase, launch_kind):
         try:
             configured = _atk_config.parse_unresolved_model_candidates(candidate_phase)
         except ValueError:
@@ -130,6 +122,31 @@ def _selects_configured_candidates(model_type: str, phase: str | None, launch_ki
         if selected.issubset(configured):
             return True
     return False
+
+
+def _selectable_phases(phase: str | None, launch_kind: LaunchKind) -> tuple[str, ...]:
+    if phase is not None:
+        return (phase,)
+    if launch_kind == "write":
+        return ("write",)
+    return ("review", "review_fast", "chores", "chores_fast") + (("execute",) if launch_kind == "delegate" else ())
+
+
+def _configured_selection_hint(phase: str | None, launch_kind: LaunchKind) -> str:
+    """直接指定できる設定済みの候補列を示し、委譲元が設定に無い値を推測して渡し直さないようにする。  pyfltr: allow-comment"""
+    listed = []
+    for candidate_phase in _selectable_phases(phase, launch_kind):
+        try:
+            listed.append(f"{candidate_phase}={_atk_config.resolve_mutable_setting(f'{candidate_phase}_model')}")
+        except KeyError, OSError, ValueError:
+            continue
+    if not listed:
+        return ""
+    return (
+        "設定済みの候補から選ぶ時は、次のいずれか1つの工程の候補列から求める候補を設定の順のまま`model_type`へ渡す: "
+        + "; ".join(listed)
+        + "。"
+    )
 
 
 async def check_model_override(
@@ -175,9 +192,10 @@ async def check_model_override(
                 next_action=next_action + "設定内の継続手段を使う。",
             )
     else:
+        hint = await run_file_operation(_configured_selection_hint, default_type, launch_kind)
         raise ActionableError(
             "候補外の起動には、ユーザー指定または全候補の週間上限を示すmodel_overrideが必要です。委譲先は起動していない。",
-            next_action=next_action + "ユーザーが明示した場合だけmodel_override=user_instructionを渡す。",
+            next_action=next_action + hint + "ユーザーが明示した場合だけmodel_override=user_instructionを渡す。",
         )
     return [
         {
@@ -257,19 +275,12 @@ class ManagerStartLifecycle(manager_mode_start.ManagerModeStart):  # pylint: dis
             except (AppServerError, SessionInitializationTimeoutError, codex_models.CatalogResponseError) as error:
                 catalog_error = str(error)
                 catalog = []
-            resolved = []
-            for candidate in candidates:
-                if catalog_error is not None and codex_models.requires_catalog(candidate):
-                    unsupported[candidate] = catalog_error
-                    continue
-                try:
-                    resolved_candidate = codex_models.resolve_candidate(candidate, catalog)
-                    if candidate == preferred:
-                        preferred = resolved_candidate
-                    resolved.append(resolved_candidate)
-                except codex_models.CatalogResolutionError as error:
-                    unsupported[candidate] = str(error)
-            candidates = [candidate for candidate in resolved if candidate not in unsupported]
+            resolved, excluded = codex_models.resolve_available(candidates, catalog, catalog_error=catalog_error)
+            unsupported.update(excluded)
+            for original, resolved_candidate in resolved:
+                if original == preferred:
+                    preferred = resolved_candidate
+            candidates = [candidate for _original, candidate in resolved if candidate not in unsupported]
         if not candidates:
             raise NoResolvedCandidates(unsupported)
         assert preferred is not None
@@ -315,7 +326,7 @@ class ManagerStartLifecycle(manager_mode_start.ManagerModeStart):  # pylint: dis
             inherited_type = role_type
         successor_type = model_type if model_type is not None else inherited_type
         if document is None:
-            launch_requests.validate_model_type_for_mode(predecessor.launch_kind, successor_type)
+            launch_requests.validate_model_type_for_mode(predecessor.launch_kind, successor_type, label=predecessor.label)
         override = model_override
         if model_type is None:
             override = "user_instruction" if _model_override.user_instruction_was_recorded(predecessor) else None

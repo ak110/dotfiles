@@ -7,7 +7,7 @@
 試行の全文はリポジトリへ入れていない。
 再検証は、同じ課題文と条件の素材を作り直し、同じ設定の担当で実行して比べる。
 
-## agent-basics/skills/quality-principles/references/roles.md：要件と認可：2026-12-06
+## agent-basics/skills/quality-principles/SKILL.md：役割分担・要件と認可：2026-12-06
 
 過去の決定（ユーザーが承認した技術的な判断を含む）と撤去の記録を、進める条件ではなく比較の材料として扱う改訂の試行である。
 
@@ -17,7 +17,7 @@
   事例4は、解消手段の無い遮断をStopフックへ足す差分を実行レビュー担当として判定させた。
 - 条件: AWIの基点`e3ca355ad`の条文の抜粋（改訂前）と、改訂後の同じ範囲の抜粋。
   範囲は`.claude/skills/edit-dotfiles-norms/SKILL.md`「既存の方針との照合」「撤去した仕組みの照合」と`agent-toolkit:confirm-with-user/SKILL.md`「認可を要する操作」である。
-  加えて`agent-toolkit:confirm-with-user/references/confirmation-approval.md`、`agent-basics:quality-principles/references/roles.md`「要件と認可」、concepts.mdの2節を含めた。
+  加えて`agent-toolkit:confirm-with-user/SKILL.md`の確認と承認の節、`agent-basics:quality-principles/SKILL.md`「役割分担・要件と認可」、concepts.mdの2節を含めた。
   concepts.mdの過剰設計の節は、両条件とも基点の版を使った。
   各条件2回試した。
   これより前に基点`25566573b`の抜粋で2事例だけを試した回は、基点と事例がそろわないため判定から外した。
@@ -59,7 +59,7 @@
 
 ## agent-toolkit/skills/delegate/roles/external-write-review.subagent.md：観点：2026-12-06
 
-読み取り専任の役割（投稿前レビュー担当）の役割文書を削減しても、必要な指摘と守る条件が失われないかを、`agent-toolkit:refine-prompt/references/refine-prompt-trials.md`「大きな削減の3条件比較」の手順で確かめた試行である。
+読み取り専任の役割（投稿前レビュー担当）の役割文書を削減しても、必要な指摘と守る条件が失われないかを、`agent-toolkit:refine-prompt/SKILL.md`「多ターン試行」の3条件比較の手順で確かめた試行である。
 
 - 条件: 現行（本文3,509バイト）、削減版（2,425バイト。現行の69%）、役割文書なし。
   役割本文を全文含む依頼ファイルを読ませて配送し、各条件で課題2件を1回ずつ試した。

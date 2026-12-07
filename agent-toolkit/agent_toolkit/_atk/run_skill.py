@@ -327,6 +327,7 @@ def _dispatch_with_log(
         missing = run_skill_lookup.unknown_skill(args.skill, repo_root)
         if missing is not None:
             return _log_preflight_failure(args, log, "unknown-skill", missing[0], next_action=missing[1])
+    excluded: list[tuple[tuple[str, str, str], str]] = []
     try:
         candidates: list[tuple[str, str, str]] = (
             [(record.engine, record.model, record.effort)]
@@ -334,6 +335,7 @@ def _dispatch_with_log(
             else _orchestrator.resolve_specs(
                 rerun_action="`atk run-skill`を再実行する",
                 raise_error=True,
+                on_excluded=lambda candidate, reason: excluded.append((candidate, reason)),
                 **({"required_engine": "claude"} if notes is not None else {}),
             )
         )
@@ -355,6 +357,8 @@ def _dispatch_with_log(
                 args, log, "isolation-cwd", str(error), next_action="試行領域内の作業ディレクトリを指定する"
             )
     _write_header(log, repo_root=repo_root, args=args)
+    for (engine, model, effort), reason in excluded:
+        _log_line(log, f"起動候補から外した: {engine}:{model}/{effort}（理由: {reason}）")
     try:
         _remove_expired_logs(_state_paths.state_dir() / _LOG_DIRNAME, now=time.time())
     except (OSError, ValueError) as error:
@@ -560,7 +564,11 @@ def _wait_session(
             if output.usage_limit is not None:
                 return returncode
         if _orchestrator.is_normal_session_exit(orchestrator, returncode):
-            if scope == session_review.BATCH_SCOPE or scope in weekly_work.REQUIRED_RESULT_SCOPES:
+            if (
+                scope == session_review.BATCH_SCOPE
+                or scope in weekly_work.REQUIRED_RESULT_SCOPES
+                or skill_modes.is_wi_submit(scope)
+            ):
                 return 0
             try:
                 notes = _private_notes.default_private_notes()
@@ -697,11 +705,7 @@ def _remove_expired_logs(log_dir: pathlib.Path, *, now: float) -> None:
     protected = session_review.protected_logs() | _run_state.sweep_records(cutoff=now - LOG_RETENTION_SECONDS)
     for manifest_path in (_state_paths.state_dir() / "wi-submit" / "runs").glob("*/run.json"):
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        if (
-            manifest.get("status") != "completed"
-            or not (manifest.get("report_committed") or manifest.get("report_synced"))
-            or manifest["updated_at"] >= now - LOG_RETENTION_SECONDS
-        ):
+        if manifest.get("status") != "completed" or manifest["updated_at"] >= now - LOG_RETENTION_SECONDS:
             protected.update(pathlib.Path(path) for path in manifest.get("run_skill_logs", []))
     for path in log_dir.glob("*.log"):
         if path in protected:

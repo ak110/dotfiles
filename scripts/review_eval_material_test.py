@@ -17,6 +17,8 @@ from agent_toolkit._atk import lane_activity, review_material_history, review_ta
 from agent_toolkit._atk.managed_temp import paths as trial_paths
 from agent_toolkit._atk.managed_temp import trial_registry
 
+pytestmark = pytest.mark.usefixtures("own_process_tree")
+
 _SMALL_CASES = (
     "small-verification-table-scope",
     "small-known-consumer-tests",
@@ -69,8 +71,8 @@ def test_prepare_body_review_requires_inputs_before_creating_worktree(tmp_path, 
     errors = capsys.readouterr().err
     assert "要求原本" in errors and "次の操作: " in errors
     if failure == "unreadable-file":
-        assert "新しい--out" in errors
-        assert not list(out.glob("*/worktree"))
+        assert "同じ指定でprepareをやり直す" in errors
+        assert not list(out.glob("*"))
     else:
         assert not out.exists()
 
@@ -105,10 +107,15 @@ def test_prepare_body_review_recovers_from_opening_write_failure(tmp_path, capsy
     assert review_eval.main(["prepare", "--out", str(out), "--case", "intent-fixed-control"]) == 1
     error = capsys.readouterr().err
     assert "本文評価の冒頭を保存できない:" in error and "draft-opening.md" in error
-    assert "書込権限" in error and "新しい--out" in error
+    assert "書込権限" in error and "同じ指定でprepareをやり直す" in error
+    assert ("新しい--out" in error) == (cleanup_failure is not None)
     remaining = list(out.glob("*/worktree"))
     if cleanup_failure is None:
-        assert not remaining
+        assert not list(out.glob("*"))
+        monkeypatch.setattr(pathlib.Path, "write_bytes", write_bytes)
+        assert review_eval.main(["prepare", "--out", str(out), "--case", "intent-fixed-control"]) == 0
+        (prepared,) = _results(capsys)
+        subprocess.run(_cleanup_argv(prepared), check=True, capture_output=True)
         return
     (worktree,) = remaining
     assert "評価用worktreeを回収できない:" in error and str(worktree) in error
@@ -239,9 +246,12 @@ def _reviewer_view(prepared: dict, out: pathlib.Path) -> dict:
     def shown(value: str) -> str:
         return value.replace(str(out), "<out>")
 
+    contract = pathlib.Path(start["whole_contract_path"])
+    assert contract.parent == worktree.parent
     return {
         "cwd": shown(start["cwd"]),
         "subagent_md_path": start["subagent_md_path"],
+        "whole_contract": contract.read_text(encoding="utf-8"),
         "extra_params": {key: shown(value) for key, value in start["extra_params"].items()},
         "files": sorted(path.name for path in worktree.parent.iterdir()),
         "subjects": _git(worktree, "log", "--format=%s").splitlines(),
@@ -483,8 +493,8 @@ def test_every_case_has_selection_rule() -> None:
         pathlib.Path(review_eval.__file__).resolve().parent.parent
         / ".claude/skills/agent-toolkit-edit/references/review-eval-set.md"
     )
-    text = document.read_text(encoding="utf-8")
-    section = text.split("## 比べる事例の選び方", 1)[1].split("\n## ", 1)[0]
+    text = "\n" + document.read_text(encoding="utf-8")
+    section = text.split("\n# レビュー評価の事例対応\n", 1)[1].split("\n## ", 1)[0]
     rows = [line for line in section.splitlines() if line.startswith("| ") and "`" in line]
     listed = {name for row in rows for name in re.findall(r"`([a-z0-9-]+)`", row)}
     assert {case.id for case in review_eval.load_cases()} <= listed

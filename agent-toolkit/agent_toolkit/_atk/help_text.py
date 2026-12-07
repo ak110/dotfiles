@@ -21,10 +21,21 @@ from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.help_wi_attachments import ATTACHMENT_HELP
 from agent_toolkit._atk.help_workflow import WORKFLOW_HELP
 
-ROOT_DESCRIPTION = "WIキュー、処理対象WI一覧、レビュー指摘管理表、一時領域と委譲セッションを操作する。\n\n目的: agent-toolkitのWIキュー、処理対象WI一覧、レビュー指摘管理表、managed-tempと委譲支援を1つのコマンドから操作する。\n利用場面: ユーザーとエージェントが、AWIの投入から計画、実装、保存までの一連の作業を進めるとき。\n対象と出力: サブコマンドを指定しない場合はコマンド一覧を標準出力へ書き、何も変更しない。実際の読み書きは各サブコマンドが行う。`AI_AGENT`・`CODEX_CI`・`CLAUDECODE`・`CURSOR_AGENT`のいずれかが設定されたエージェント環境では、標準出力と標準エラーを分けて保持する。標準出力と標準エラーの合計がUTF-8で49152バイトを超える場合は、大きい方のストリームを（残りも単独で49152バイトを超えればそれも）生成側が新規managed-tempへ保存し、標準出力には`保存先: <絶対パス>`・`行数: <N>`、標準エラーには`標準エラー保存先: <絶対パス>`・`標準エラー行数: <N>`を返す。49152バイトを超える量を保存した場合は、続けて推定トークン数と範囲を選んで読む注意を`注意: `で始まる1行で返す。結果をファイルとして受け取る呼び出し（FILENAMEを2件以上指定するか`--all`を指定した`atk wi show`、`atk run-script session-review-evidence`の`--user-events`、`atk review-audit pending`）は短い標準出力も保存する。保存後は、`--user-events`が`kind`が`user`の行ごとに`発話: record=<record> line=<line> <本文の冒頭>`を、保存先と行数の案内を含む49152バイト以内なら全件書く。超える場合は全件数と保存順の先頭最大20件、保存ファイルから発話を抽出する方法を返す。`session-review-evidence`の`--grep`・`--tool-calls`は長い結果を保存した場合だけ、記録位置・kind・存在するrole/tool・改行を空白にした本文の先頭160文字を1件1行で続けて書く（短縮時は`…`、該当なしは`一致: 0件`）。一致が20件を超える場合は、全件数・kindとrole/tool別の件数・記録別の件数に続けて保存順の先頭20件だけを書き、残り件数と保存先から読む方法を示す。`--summary-only`と`--fixed-string`はこの一覧の対象外とする。これらを除き、合計が49152バイト以下の出力は直接表示する。`--help`の表示と、`atk info`のように結果を表示して終わるサブコマンドも同じ量で判定する。引数の誤りは標準エラーへ直接書き、終了コード2で終わる。`atk serve`、`atk wi process-loop`の常駐、`atk agents logs --follow`は対象外とし、自身で49152バイト以内の要約を書く`atk agents wait`は標準出力を保存せず、合計が超える場合は標準エラーだけを保存する。エージェント環境でない場合は出力を変えない。保存先は最終更新から7日で自動削除される。\n前提: private-notesを扱うサブコマンドは`atk config get private_notes`が返すリポジトリを使う。\n復元・後始末: 本コマンド自身は状態を残さない。各サブコマンドの後始末はそのコマンドの`--help`に示す。"
-ROOT_EPILOG = "各コマンドの詳細は`atk <コマンド> --help`で表示する。階層コマンドではさらに`atk <コマンド> <サブコマンド> --help`を使う。\n\n実行例:\n\n  atk wi list\n  atk config show"
-ROOT_EPILOG += "\n\n保存したファイルは、ハーネスの読取（Read）か`sed -n '<開始行>,<終了行>p' -- <絶対パス>`で、示した行数を範囲に分けて読む。"
-ROOT_EPILOG += "\n全文を保存したatk wi showは、ユーザー専用の記入欄（ユーザーコメント・回答）がある項目と保存先での開始行を全件示し、記入欄が無い項目は件数を示す。"
+ROOT_DESCRIPTION = (
+    "作業項目（WI）、処理対象の一覧、レビュー指摘、委譲を操作する。サブコマンドを省略するとこの一覧を表示する。\n\n"
+    "エージェント環境では標準出力と標準エラーの合計が49152バイト（UTF-8）を超える場合、"
+    "大きい方の全量を保存し、保存先と行数を表示する。もう一方も単独で上限を超えれば保存する。"
+    "保存先は絶対パスで、最終更新から7日で削除される。\n"
+    "一括のwi show（本文）、run-script session-review-evidenceの--user-events、review-audit pendingは短い結果も保存する。"
+    "agents waitの標準出力は直接表示する。引数の誤りは標準エラーに出し、終了コード2を返す。\n\n"
+    "エージェント環境の判定と保存の詳細: "
+    "https://github.com/ak110/dotfiles/blob/master/docs/development/design-cli-auto-save.md"
+)
+ROOT_EPILOG = (
+    "引数やオプションは `atk <サブコマンド> --help` で確認する。\n"
+    "保存先が表示された場合は、必要な範囲をファイルから読む。\n\n"
+    "実行例:\n\n  atk wi list\n  atk config show"
+)
 
 ROOT_EPILOG += """
 
@@ -106,9 +117,16 @@ HELP: dict[str, dict[str, str]] = {
         "epilog": "実行例:\n\n  atk setup-project\n  atk setup-project --clean",
     },
     "atk wi": {
-        "summary": "AWIとUWIのキューを操作する",
-        "description": "AWIとUWIのキューを操作する。\n\n目的: 対象リポジトリごとのAWIとUWIを、投入、参照、状態遷移、編集、`atk wi process-loop`の各サブコマンドで扱う。\n利用場面: ユーザーが改善要求を投入するとき。エージェントが未処理のキュー項目を確認して処理するとき。\n対象と出力: private-notesのキューのファイルを読み書きする。`atk wi commit`はprivate-notesの作業ツリー全体の未コミット変更を確定する。サブコマンドを指定しない場合はサブコマンド一覧を標準出力へ書き、何も変更しない。\n前提: `atk config get private_notes`が返すリポジトリが存在すること。対象リポジトリはカレントディレクトリのGit remoteから決まる。\n復元・後始末: ファイルを変更するサブコマンドは変更をcommitする。未コミットの変更が残る場合は`atk wi commit`で確定する。",
-        "epilog": '実行例:\n\n  atk wi list --type=uwi --answered=no --summary-only\n  atk wi show <WIのファイル名>\n\n合成の出力例（現在の値ではない）:\n\n  {"filename":"<WIのファイル名>","summary":"# 承認するか？"}\n\n実値の取得:\n\n  atk wi list --type=uwi --answered=no --summary-only',
+        "summary": "作業依頼とユーザーへの確認・報告を操作する",
+        "description": (
+            "作業項目を登録、検索、編集する。AWIは作業依頼、UWIはユーザーへの確認や報告。\n"
+            "\n"
+            "保存先は `atk config get private_notes` が返すGitリポジトリ。\n"
+            "対象リポジトリは通常カレントディレクトリのGit remoteで決まる。指定方法は各サブコマンドの--helpを参照。\n"
+            "変更するサブコマンドは結果をcommitする。wi commitはprivate-notes全体の未コミット変更を対象にする。\n"
+            "サブコマンドを省略すると一覧を表示する。"
+        ),
+        "epilog": "実行例:\n\n  atk wi list\n  atk wi show <WIのファイル名>\n  atk wi edit <WIのファイル名>",
     },
     **ATTACHMENT_HELP,
     "atk serve": {
@@ -118,7 +136,7 @@ HELP: dict[str, dict[str, str]] = {
     },
     "atk config": {
         "summary": "XDG関連パスとモデル設定を確認・変更する",
-        "description": "XDG関連パスとモデル設定を確認・変更する。\n\n目的: 設定、状態、データの各ディレクトリ、private-notesの解決結果、モデル設定（工程別の直接候補列）を確認し、変更できる設定を更新する。サブコマンドを省略した場合はshowと同じ動作をする。\n利用場面: 委譲先のモデルを切り替えるとき。コマンドが参照するパスを確認するとき。\n対象と出力: 設定ファイルと環境変数を読み取り、解決結果を標準出力へ書く。set・エンジン順の切り替え時に設定ファイルを更新する。\n前提: 設定ファイルはXDGの設定ディレクトリ配下に置く。存在しない場合は各設定の初期値を表示する。設定ファイルにある知らないキー（廃止したキーを含む）は無視する。\n復元・後始末: `set`または`engine-order`で変更した値は`set`で元の値へ戻す。",
+        "description": "XDG関連パスとモデル設定を確認・変更する。\n\n目的: 設定、状態、データの各ディレクトリ、private-notesの解決結果、モデル設定（工程別の直接候補列）を確認し、変更できる設定を更新する。サブコマンドを省略した場合はshowと同じ動作をする。\n利用場面: 委譲先のモデルを切り替えるとき。コマンドが参照するパスを確認するとき。\n対象と出力: 設定ファイルと環境変数を読み取り、解決結果を標準出力へ書く。set・エンジン順の切り替え時に設定ファイルを更新する。\n前提: 設定ファイルはXDGの設定ディレクトリ配下に置く。環境変数`AGENT_TOOLKIT_STORAGE_ROOT`を指定すると、設定・状態・データ・キャッシュ・private-notesを全てその絶対パスの配下へ置く（`AGENT_TOOLKIT_PRIVATE_NOTES`の指定が優先する）。存在しない場合は各設定の初期値を表示する。設定ファイルにある知らないキー（廃止したキーを含む）は無視する。\n復元・後始末: `set`または`engine-order`で変更した値は`set`で元の値へ戻す。",
         "epilog": "実行例:\n\n  atk config show\n  atk config get private_notes\n\n" + CONNECTION_GUIDE_NOTICE,
     },
     "atk config show": {
@@ -143,7 +161,7 @@ HELP: dict[str, dict[str, str]] = {
     },
     "atk config set": {
         "summary": "変更可能な設定値を更新する",
-        "description": "変更可能な設定値を更新する。\n\n目的: 変更できる設定値を更新して設定ファイルへ保存する。\n利用場面: 8工程のモデル候補・推論の深さ、agents_serverのCodexの速度、Claude・Codexの接続認証・従量課金週次予算・Code Mode・Claude週次ペース保護、`atk serve`の待受と接続先を切り替えるとき。\n対象と出力: 工程別モデル・Code Mode・Codexの速度などの共有キーはprivate-notesの`atk-config.json`へ保存する。private-notesが無い場合とホスト固有キー（接続先・資格情報・従量課金の週次予算、`claude_worker_quota_guard`、`claude_worker_quota_margin_percent`、`serve_port`など）は`config.json`へ保存する。指定値が実効値にならない場合は優先元を示して終了2で返す。ホストだけ一時的に変えるには`atk config temporary`を使う。\n前提: KEYは変更できるキー。接続順は役割別の固定規約とする。全工程（委譲先と`orchestrate_model`）は1巡目に全候補のサブスクリプション（Claude委譲先は`credits,subscription`、agyは自身の認証）を試し、どの候補も起動できない時だけ2巡目で予算内の`payg`を使う。Codexはクレジットの接続を使わない。従量課金の許可と週次上限はClaude用の`claude_payg_weekly_budget_usd`とCodex用の`codex_payg_weekly_budget_usd`（どちらも初期値`0`、数値USD、または`unlimited`。それぞれの製品の今週の使用額だけと比べる）で制御する。`claude_worker_quota_guard`（初期値`true`、端末ごとの設定）はClaudeの週次枠の見込み使用率が閾値（100から`claude_worker_quota_margin_percent`を引いた値）を超えた時にClaudeのサブスクリプション接続による新規起動を止めるかを制御する（工程別設定の他の候補と予算内の従量課金による起動は止めない）。`claude_worker_quota_margin_percent`（初期値`10`、端末ごとの設定、0以上100未満の数値）はその余裕幅（%）で、初期値では90%を超えた時に止める。5時間枠の見込みでは止めない。`claude_code_mode`（初期値`true`）は対話Claude CodeのCode Modeを制御する。`codex_payg_provider`はCodexの`config.toml`に定義したprovider ID 1つ（`openai`も可）を受理し、初期値は空。切替の規則と条件ごとの設定例はガイドに示す（URLは末尾を参照）。`claude_usage_limit_wait`と`codex_usage_limit_wait`は各engineの利用上限で解除を待つ方針であり、never（待たない）、five-hour（5時間上限だけ待つ）、always（全ての利用上限で待つ）を受理する。両方の初期値はfive-hour。`codex_fast_mode`は`auto`・`true`・`false`を受理する。各工程の`*_model`は`<claude|codex|agy>:<model>[/<effort>]`または`opencode:<provider>/<model>[@<effort>]`をASCIIカンマで区切る。effort省略時はmedium。`orchestrate_model`はopencodeを受理しない。Codexの`astra`・`sol`・`terra`・`luna`は起動時に同系列の最新バージョンへ解決し、バージョン付き完全IDは固定する。`serve_host`は待受ホスト、`serve_port`は1〜65535の待受ポート（初期値はLinux等28766、Windows28876）、`remote_hosts`はSSH接続先名のJSON文字列配列を受理し、`atk serve`の次回起動から反映する。\n復元・後始末: 元の値へ戻す場合は同じコマンドで以前の値を設定する。Codexのprovider IDは空文字列を設定して解除する。",
+        "description": "変更可能な設定値を更新する。\n\n目的: 変更できる設定値を更新して設定ファイルへ保存する。\n利用場面: 8工程のモデル候補・推論の深さ、agents_serverのCodexの速度、Claude・Codexの接続認証・従量課金週次予算・Code Mode・Claude週次ペース保護・Codex週次の取り置き、`atk serve`の待受と接続先を切り替えるとき。\n対象と出力: 工程別モデル・Code Mode・Codexの速度などの共有キーはprivate-notesの`atk-config.json`へ保存する。private-notesが無い場合とホスト固有キー（接続先・資格情報・従量課金の週次予算、`serve_port`など）は`config.json`へ保存する。アカウントごとの設定（`claude_worker_quota_guard`・`claude_worker_quota_margin_percent`・`claude_usage_limit_wait`・`codex_worker_quota_guard`・`codex_worker_quota_margin_percent`・`codex_usage_limit_wait`・`codex_fast_mode`）は`--account`を付けた時だけ保存し、付けない指定は拒否する。指定値が実効値にならない場合は優先元を示して終了2で返す。ホストだけ一時的に変えるには`atk config temporary`を使う。\n前提: KEYは変更できるキー。接続順は役割別の固定規約とする。全工程（委譲先と`orchestrate_model`）は1巡目に全候補のサブスクリプション（Claude委譲先は`credits,subscription`、agyは自身の認証）を試し、どの候補も起動できない時だけ2巡目で予算内の`payg`を使う。Codexはクレジットの接続を使わない。従量課金の許可と週次上限はClaude用の`claude_payg_weekly_budget_usd`とCodex用の`codex_payg_weekly_budget_usd`（どちらも初期値`0`、数値USD、または`unlimited`。それぞれの製品の今週の使用額だけと比べる）で制御する。`claude_worker_quota_guard`（初期値`true`、アカウントごとの設定）はClaudeの週次枠の見込み使用率が閾値（100から`claude_worker_quota_margin_percent`を引いた値）を超えた時にClaudeのサブスクリプション接続による新規起動を止めるかを制御する（工程別設定の他の候補と予算内の従量課金による起動は止めない）。`claude_worker_quota_margin_percent`（初期値`10`、アカウントごとの設定、0以上100未満の数値）はその余裕幅（%）で、初期値では90%を超えた時に止める。5時間枠の見込みでは止めない。`codex_worker_quota_guard`（初期値`true`、アカウントごとの設定）はCodexの週次枠の使用率が取り置きの閾値に達した時に、Codexのサブスクリプション接続による新規起動と新しいturnを止めるかを制御する（他の候補と予算内の従量課金は止めない）。`codex_worker_quota_margin_percent`（初期値は空文字列、アカウントごとの設定）はその閾値を100から差し引く幅（%）で、空文字列ならプランごとの値（promaxなら95%、proなら87.5%、proliteなら75%、それ以外は下限の50%）を使う。`claude_code_mode`（初期値`true`）は対話Claude CodeのCode Modeを制御する。`codex_payg_provider`はCodexの`config.toml`に定義したprovider ID 1つ（`openai`も可）を受理し、初期値は空。切替の規則と条件ごとの設定例はガイドに示す（URLは末尾を参照）。`claude_usage_limit_wait`と`codex_usage_limit_wait`は各engineの利用上限で解除を待つ方針であり、never（待たない）、five-hour（5時間上限だけ待つ）、always（全ての利用上限で待つ）を受理する。両方の初期値はfive-hour。`codex_fast_mode`は`auto`・`true`・`false`を受理する。各工程の`*_model`は`<claude|codex|agy>:<model>[/<effort>]`または`opencode:<provider>/<model>[@<effort>]`をASCIIカンマで区切る。effort省略時はmedium。`orchestrate_model`はopencodeを受理しない。Codexの`astra`・`sol`・`terra`・`luna`は起動時に同系列の最新バージョンへ解決し、バージョン付き完全IDは固定する。`serve_host`は待受ホスト、`serve_port`は1〜65535の待受ポート（初期値はLinux等28766、Windows28876）、`remote_hosts`はSSH接続先名のJSON文字列配列を受理し、`atk serve`の次回起動から反映する。\n復元・後始末: 元の値へ戻す場合は同じコマンドで以前の値を設定する。Codexのprovider IDは空文字列を設定して解除する。",
         "epilog": "実行例:\n\n  atk config set execute_model codex:sol/high,claude:opus[1m]/medium\n  atk config set codex_payg_weekly_budget_usd 30\n  atk config set claude_code_mode false\n\n"
         + CONNECTION_GUIDE_NOTICE,
     },
@@ -159,17 +177,17 @@ HELP: dict[str, dict[str, str]] = {
     },
     "atk config repos": {
         "summary": "repositoryの編集可否とprocess-loop対象・検証OS・系統を管理する",
-        "description": "repositoryの扱いを管理する。\n\n目的: repositoriesのJSON mapを操作する。\n利用場面: 編集可否、process-loop対象、検証OS、継続して作業が入るブランチ（系統）を登録するとき。\n対象と出力: ユーザー単位のconfig.jsonを読み書きする。\n前提: 識別子はoriginの正規化URL、originなしは元repositoryの絶対パス。worktreeも同じ扱いとなる。未登録は編集不可。\n復元・後始末: setで以前の属性へ戻し、removeで登録を削除できる。",
+        "description": "repositoryの扱いを管理する。\n\n目的: repositoriesのJSON mapを操作する。\n利用場面: 編集可否、process-loop対象、検証OS、継続して作業が入るブランチ（系統）を登録するとき。\n対象と出力: private-notesがある場合、pathとprocess_loop以外の属性は全端末で共通の共有設定（private-notesのatk-config.json）へ、pathとprocess_loopはこの端末のconfig.jsonへ保存する。この端末のconfig.jsonに残る共通の属性は、次のatkの実行で共有設定へ自動で移す。共有設定に同じ登録があって値が違う時は、他の端末が使っている共有の値を残し、この端末の値は使わない。使わなかった値の記録は14日間、repos listと設定画面の該当する登録に表示する。\n前提: 識別子はoriginの正規化URL、originなしは元repositoryの絶対パス。worktreeも同じ扱いとなる。未登録は編集不可。\n復元・後始末: setで以前の属性へ戻し、removeで登録を削除できる。",
         "epilog": "実行例:\n\n  atk config repos list\n  atk config repos add example.org/team/repo --edit awi",
     },
     "atk config repos add": {
         "summary": "未登録repositoryを追加する",
-        "description": "未登録repositoryを追加する。\n\n目的: REPOを--edit allow|awi|denyで登録する。\n利用場面: 編集可否を初めて設定するとき。\n対象と出力: ユーザー単位のconfig.jsonを更新する。\n前提: cloneのないURLも登録できる。ローカルパスならoriginを解決する。pathは任意だがprocess-loop対象では同じrepositoryの実在するworktreeが必要。platformsはlinux,windowsのカンマ区切りで、省略時は両方を対象とする。--branchesはoriginに実在するブランチ名のカンマ区切りで、--default-branch（系統を省略したWIの宛先）が必要。--merge-fromは<取り込む側>=<取り込み元>で、取り込む側のリリース前に取り込み元のマージを求める。系統の登録にはpathが必要。系統ごとにWIの宛先とprocess-loopの処理対象が分かれる。\n復元・後始末: repos removeで登録を削除できる。",
+        "description": "未登録repositoryを追加する。\n\n目的: REPOを--edit allow|awi|denyで登録する。\n利用場面: 編集可否を初めて設定するとき。\n対象と出力: private-notesがある場合、pathとprocess_loop以外の属性は共有設定（private-notesのatk-config.json）へ、pathとprocess_loopはこの端末のconfig.jsonへ保存する。private-notesの無い端末とoriginの無いrepositoryでは、全ての属性をこの端末のconfig.jsonへ保存する。\n前提: cloneのないURLも登録できる。ローカルパスならoriginを解決する。pathは任意だがprocess-loop対象では同じrepositoryの実在するworktreeが必要。platformsはlinux,windowsのカンマ区切りで、省略時は両方を対象とする。--branchesはoriginに実在するブランチ名のカンマ区切りで、--default-branch（系統を省略したWIの宛先）が必要。--merge-fromは<取り込む側>=<取り込み元>で、取り込む側のリリース前に取り込み元のマージを求める。系統の登録にはpathが必要。系統ごとにWIの宛先とprocess-loopの処理対象が分かれる。\n復元・後始末: repos removeで登録を削除できる。",
         "epilog": "実行例:\n\n  atk config repos add <リポジトリのパス> --edit allow --process-loop --platforms windows\n  atk config repos add <リポジトリのパス> --edit allow --process-loop --branches release-1.x,main --default-branch main --merge-from main=release-1.x",
     },
     "atk config repos set": {
         "summary": "登録済みrepositoryの指定属性を変更する",
-        "description": '登録済みrepositoryの属性を変更する。\n\n目的: 指定した属性だけを更新して他の属性を保持する。\n利用場面: 編集可否・ローカルパス・検証OS・系統を変えるとき。\n対象と出力: private-notesに同期先がある場合、パス以外の属性は共有設定へ、パスはこの端末のconfig.jsonへ保存する。別の端末で登録済みのrepositoryは--pathだけでこの端末のcloneを関連付ける。パスはcwd起点の絶対パスへ正規化し、originが登録と違うcloneは拒否する。\n前提: 登録済みの識別子を指定する。--no-process-loopで対象から外す。--branches ""で系統の登録（default_branchの系統と取り込み元を含む）を外す。登録から外した系統を宛先に持つWIはblocked_reason=branch-unregisteredで着手不能になる。\n復元・後始末: 同じ操作で以前の値を設定できる。',
+        "description": '登録済みrepositoryの属性を変更する。\n\n目的: 指定した属性だけを更新して他の属性を保持する。\n利用場面: 編集可否・ローカルパス・検証OS・系統を変えるとき。\n対象と出力: private-notesがある場合、パスとprocess_loop以外の属性は共有設定へ、パスとprocess_loopはこの端末のconfig.jsonへ保存する。端末側だけに残る共通の属性は、変更の時に共有設定へ移す。別の端末で登録済みのrepositoryは--pathだけでこの端末のcloneを関連付ける。パスはcwd起点の絶対パスへ正規化し、originが登録と違うcloneは拒否する。\n前提: 登録済みの識別子を指定する。--no-process-loopで対象から外す。--branches ""で系統の登録（default_branchの系統と取り込み元を含む）を外す。登録から外した系統を宛先に持つWIはblocked_reason=branch-unregisteredで着手不能になる。\n復元・後始末: 同じ操作で以前の値を設定できる。',
         "epilog": "実行例:\n\n  atk config repos set example.org/team/repo --edit deny --no-process-loop\n"
         "  atk config repos set example.org/team/repo --path <リポジトリのパス>",
     },
@@ -199,13 +217,40 @@ HELP: dict[str, dict[str, str]] = {
         "epilog": "実行例:\n\n  atk weekly run\n  atk weekly install\n  atk weekly uninstall",
     },
     "atk agents": {
-        "summary": "委譲sessionの待機・通知・一覧・詳細・記録表示を行う",
-        "description": "委譲sessionの待機・通知・一覧・詳細・記録表示を行う。\n\n目的: `agents_server`が保持する委譲sessionをCLIから待機、通知または診断する。\n利用場面: バックグラウンドタスクでの終了待機、委譲元への即時通知、保持中sessionの調査を行うとき。\n対象と出力: `wait`は結果を受領する正式な手段、`notify`は実行中通知、`list`と`show`は共有状態ファイルの診断の手段として動作する。\n前提: `wait`と`notify`は対象sessionと同じルートセッションで実行する。直接端末の`list`は有効な全ルートを統合し、`show`はsession IDが一意な場合に所有ルートを解決する。\n復元・後始末: `wait`が回収した結果ファイルと通知ファイルは削除される。追加の結果受領操作は不要である。",
+        "summary": "委譲先の状態を確認し、通知や結果を受け取る",
+        "description": (
+            "agents_serverで起動した委譲先を確認し、通知や結果を受け取る。\n"
+            "\n"
+            "waitは起動したルートセッションで実行する。notifyは自分を起動した委譲元へ送る。\n"
+            "listは保持中の委譲先を表示し、showとlogsは指定した委譲先の詳細と記録を表示する。"
+        ),
         "epilog": "実行例:\n\n  atk agents wait\n  atk agents list\n  atk agents show <session_id>\n  atk agents logs <session_id> --follow\n  atk run-script cost-metrics -- --only mcp --since YYYY-MM-DD  # MCPの件数・結果（invalid_inputなど）・所要（p95_msなど）",
     },
     "atk agents wait": {
-        "summary": "委譲先sessionの終了時の結果と実行中通知を待って回収できた全件を出力する",
-        "description": "委譲先sessionの終了時の結果と実行中通知を待って回収できた全件を出力する。\n\n目的: `agents_server`が出力する終了時の結果または実行中通知を待ち、1回の巡回で回収できた全件を標準出力へ書く。委譲先の結果を受け取る主体が残らないまま作業を終えるのを防ぐ。\n利用場面: 委譲先の完了を待ち、結果または実行中通知を受領するとき。完了通知で同じセッションへ再開でき、ホストが背景機能を公開する待機は、対象の種類・件数によらずバックグラウンドタスクで起動する。通知による再開が無い環境とCodexの公開回収は、`agent-toolkit:delegate/references/delegation-waiting.md`「待機区間の構成」に従う。\n対象と出力: 自身の書込主体が所有する結果ファイルと通知ファイルのうち未案内のものを読み、1件1行のJSON Linesで書く。案内済みの終了と通知は後の待機を終わらせない。通知は送信時刻順に本文を返す。所有移譲を受けた担当は、移譲前の経路に残る未案内の分を引き取り、終了が確認できた場合は終了statusを返す。回収行は待機対象の識別子の昇順に並び、`session_id`と、起動時に指定した`label`を持つ。応答待ちは`status: awaiting_reply`の別行で返す行に添え、それだけでは待機を終わらせない。この行は`session_id`と経過秒数を含む`next_action`だけを持つ。終了行は、本文をエスケープを含まないUTF-8のMarkdownとして書いたファイルの絶対パスを`agent_message_path`に持つ。本文ファイルは終了ごとに1つで、会話が分かる場合はセッションのmanaged-tempの`agents-wait/<session_id>.md`（同じsessionの次の終了は`<session_id>-<N>.md`）、分からない場合は呼び出しごとのmanaged-temp内に置く。後続の工程へはこのパスを渡す。人の端末では終了行が同じ本文を`agent_message`にも持つ。最初の待機で起動中sessionと未回収結果を登録簿へ固定し、再発行でも終了時の結果の案内まで対象ごとの待機所有権を保持する。案内した行の鍵と本文の所在は委譲の木のrootごとの`wait-journal/journal.jsonl`（追記記録。古い行は鍵だけを残して畳む）に残り、標準出力を失った時は末尾の行の`row`の`agent_message_path`から本文を読む。未案内の結果と通知は案内の記録への追記まで元の待ち行列に残るため、途中で停止しても失われない。出力の後・記録の前に停止した場合に限り、次の待機が同じ項目をもう一度案内する。終了を確認できない担当は、結果がなく通知だけを回収した場合に`status: running`を返す。引き取った担当について終了は確認できても結果を取り出せない場合は、次の操作を示す。CodexのAPI再試行が600秒を超えて続く対象も、同じ再試行につき1度だけ`status: running`と後任の起動を示す`next_action`で返す。`status: running`の行、待機上限で終わった行、失敗または中断で終了した行は、次に行う操作を`next_action`項目に持つ。エージェント環境の標準出力では、失敗・中断・交代の`次の操作:`と対象の`session_id`を本文と終了行より先に示す。続けて、通知を含む場合は通知件数と送信元session IDを、終了を含む場合は終了件数と、終了行ごとに`終了行:`で始まる1行を書き、終了以外の行（`status: running`など）は通知を除いた1行のJSONで続ける。この行は`session_id`、`label`、`status`、`agent_message_path`の順で始まり、終了行が持つ残りの項目（`error`と`next_action`を含み、`agent_message`と`notices`を除く）を`<項目>=<値>`で続ける。空白を含む値と文字列以外の値は改行を含まないJSONで書く。通知の行の後には通知の本文を、各終了行の直後には`agent_message_path`の本文を、`本文開始: session_id=<識別子>`と`本文終了: session_id=<識別子>`の行で囲んで続ける。本文を加えた標準出力全体が49152バイトを超える本文と、読めない本文ファイルは表示せず、終了行の`agent_message_path`から読む。通知を含む場合は全通知の本文を同じ区切りの行で囲んで本文ファイルと同じ場所の1ファイルへ書き、`通知本文ファイル: <絶対パス>`の1行で所在を示してから、上限に収まる通知の本文だけを続ける。次の操作、見出し、通知本文ファイルの行、終了行、終了以外の行は本文より先に上限へ算入し、通知の件数が増えても必須の行は増えない。通知本文ファイルを書けない場合は、全通知の本文を上限に関わらず標準出力へ続け、標準エラーへ警告と次の操作を書く。標準出力だけで、どの依頼が終了したか、本文、失敗の原因と次の操作まで得られる。本文ファイルは残るため、後続の工程と後続のセッションの判断の入力にできる。\n前提: 待機するsessionを起動した`agents_server`と同じルートセッションで実行する。環境と別名索引からルートを解決できない入れ子MCP起動では、起動応答の`root_session_id`を`--root-session-id`へ渡す。明示値は形式、状態ディレクトリの実在および確認済みのルートsessionとの一致を検証する。待機の成立は、応答のいずれかの行が待機対象の`session_id`を持ち終了statusであることで判定する。待機対象の行が現れない応答は、その対象が未終了であることを示す。`status: running`では同じターン内に同じコマンドを再発行し、終了statusまで待機を継続する。待機対象登録が破損している場合は、その登録を解放して理由を標準エラーへ書き、非0で終了する。ルートsessionとの対応を確認できず一覧が空の場合は、CLIが解決したrootを標準エラーへ書き、MCPの`list`を1回呼び出してから同じコマンドを再実行するよう案内する。対応を確認済みで待機対象が無い場合は、理由を標準エラーへ書き、待機せず終了コード10で終わる。保持中sessionが1件以上ある場合は待機開始から上限秒数まで待ち、上限に達しても終了を回収できなければ終了コード3で終わる。上限はプロンプトキャッシュの保持期間と実行ホストから導出し、保持期間`1h`で1740秒、`5m`で270秒、Claude Codeを確認できないホストで270秒とする。Claude Codeで`CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1`の場合は、この上限と540秒の小さい方を使う。Bashの`timeout=600000`を指定して前景で結果を回収する。委譲先セッションでも同じ値を使う。終了コード3の`status: running`の行は、取得できれば担当の開始からの経過秒数を`seconds_since_start`に持ち、`next_action`は各対象の開始からの経過を示す。経過を見込みと比べ、見込みを超えていれば成果物の側（commit、CIのrun、出力ファイル）を観測して進め方を確かめてから同じコマンドを再発行する。対象不在の終了（終了コード10）では、応答待ちがあれば標準出力へその行だけを書き、それ以外は標準出力を空にする。同じコマンドを再発行せずに委譲元の応答を確認する。同じ書込主体の先行する待機が待機上限まで`wait-locks`を持ち続けた場合は、何も取り出さずに終了コード8で終わり、標準エラーが書込主体、対象、案内済みの記録の所在と次の操作を示す。未案内の結果は元の場所に残るため、同じコマンドを再発行する。結果本文のファイルを書けない場合は結果を待ち行列に残したまま理由を標準エラーへ書いて終了コード11で終わり、原因を解消して再発行すると同じ結果を受け取れる。本コマンドは自身の待機上限を持つため、`timeout`、パイプ、他のコマンドとの連結を付けず単独で発行する。回収は結果ファイルの削除を伴い、続行は終了コードで判定するため、パイプや連結は終了コードを覆い隠す。結果本文のファイルの書込が成功してから配送する。\n復元・後始末: 案内した結果ファイルと通知ファイルは、案内の記録への追記の後に待ち行列から削除される。結果を保持しない`stop`とsession登録簿での喪失確定も待機対象登録を解放する。登録簿が終了を示し、未回収の結果も保持中の状態も無い対象も同様に解放し、待機中に全対象がこの状態になった場合は、対象不在として終了コード10で終わる。終了statusとともに本文が届けば、追加の結果受領操作は不要である。まだ回収できない理由があるときは`next_action`に従う。",
+        "summary": "委譲先の終了結果または通知を待つ",
+        "description": (
+            "委譲先の終了結果または通知を待ち、回収できた分を表示する。\n"
+            "\n"
+            "起動したルートセッションで実行する。環境から解決できない場合は、起動応答のroot_session_idを渡す。\n"
+            "待機上限は、Claude Codeでキャッシュ保持が1hなら1740秒、5mなら270秒、その他のホストでは270秒。\n"
+            "Claude CodeでCLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1の場合は、上限を最大540秒とする。\n"
+            "外部のtimeout、パイプ、他コマンドとの連結を使わずに単独で実行する。ホスト別の起動方法は\n"
+            "agent-toolkit:delegate/SKILL.md「待機区間の構成」を参照。\n"
+            "\n"
+            "対象のsession_idと終了statusを確認する。終了行が無い、またはstatusがrunningなら未回収。\n"
+            "終了コード3なら同じコマンドで待機を続ける。その時のrunning行は担当の開始からの経過秒数をseconds_since_startに持つ。\n"
+            "経過が見込みを超えていれば、成果物の側（commit、CIのrun、出力ファイル）を観測して進め方を確かめてから再実行する。\n"
+            "awaiting_replyは委譲元の応答待ちで、待機を終わらせない。\n"
+            "終了コード10の場合は直ちに再実行せず、委譲元の応答や対象の有無を確認する。"
+            "終了コード8の場合は先行する待機の出力を読む。他の失敗は診断に従う。\n"
+            "\n"
+            "人向けの通常出力は1件1行のJSON。エージェント環境では次の操作と終了・通知の要約を先に表示する。\n"
+            "表示しきれない本文は、終了行のagent_message_pathまたは通知本文ファイルから読む。\n"
+            "後続へ渡すのは本文のパス。案内した結果は待ち行列から除かれるため追加の回収は不要。\n"
+            "出力を失った場合はwait-journal/journal.jsonlの末尾のrowにあるagent_message_pathを読む。\n"
+            "出力形式と回収の詳細:\n"
+            "https://github.com/ak110/dotfiles/blob/master/docs/development/design-agents-runtime-results.md"
+        ),
         "epilog": "実行例:\n\n  atk agents wait\n  atk agents wait --root-session-id <起動応答のroot_session_id>",
     },
     "atk agents effort": {
@@ -288,8 +333,8 @@ HELP: dict[str, dict[str, str]] = {
         "epilog": "実行例:\n\n  atk agents-exit-session\n  atk agents-exit-session --after-completion  # 対象の対話起動で送達済みの完了報告がある場合だけ /exit を要求する",
     },
     "atk lane": {
-        "summary": "レーン資源の作成と終了時回収を管理する",
-        "description": "レーン資源の作成と終了時回収を管理する。\n\n目的: 専用worktree・branchと所有sessionを同じ操作で登録し、session終了時に安全な資源を回収する。\n利用場面: process-wiのレーンを準備するとき、終了後の残存資源を再回収するとき。\n対象と出力: createは準備済み資源とrecord_path、表示番号display_lane（--lane lane-<先頭WIのID>では作成時の最小の空き番号）、deleteはremoved・retainedとresult_pathをJSONで返す。所有登録と回収結果への参照は状態ディレクトリのlanes/<session_id>/へ置く。回収結果は専用資源の外のmanaged-tempへ保存し、既存の7日保持へ委ねる。delete --listは全sessionの登録と前回結果を読み、削除しない。delete --lane <割当識別子>は指定した1本だけを同じ条件で回収し、他のレーンと登録外資源には触れない。\n前提: 所有sessionは環境から解決し、解決できない場合は--session-idを指定する。\n復元・後始末: 利用が終わったレーンをdeleteで回収する。通常終了時はagents-exit-session、巡回ではオーケストレーターがセッションを終える前に同じ回収条件を使う。保持した対象は結果の理由を解消してdeleteを再実行する。",
+        "summary": "レーン資源の作成と回収を管理する",
+        "description": "レーン資源の作成と回収を管理する。\n\n目的: 専用worktree・branchを、リポジトリ・統合先ごとの固定の枠（lane-01〜上限）と、その枠を使うWIの割当で登録し、使い終えた資源を持ち主の会話に依らず回収する。\n利用場面: process-wiとprocess-loopのレーンを準備・統合・回収するとき、残存資源を再回収するとき。\n対象と出力: createは準備済み資源とrecord_path、表示番号display_lane、deleteはremoved・retainedとresult_pathをJSONで返す。登録は状態ディレクトリのlanes/<リポジトリと統合先の識別子>/へ置き、回収結果は専用資源の外のmanaged-tempへ保存する。delete --listは全ての登録を読み、削除しない。delete --lane <割当識別子>は指定した割当だけを同じ条件で回収する。\n前提: 書き込む操作（create・integrate・recover・delete --discard）は、割当のWIを別の会話がリース中なら拒否する。操作する会話は環境から解決し、--session-idで指定もできる。\n復元・後始末: 利用が終わった割当をdeleteで回収する。通常終了時はagents-exit-sessionが同じ条件で回収する。保持した対象は結果の理由を解消してdeleteを再実行する。",
         "epilog": "実行例:\n\n  atk lane create --repo <リポジトリの絶対パス> --base-branch develop --lane lane-01 --selection-file <選定YAMLの絶対パス>\n  atk lane delete",
     },
     "atk trial-worktree": {
@@ -346,10 +391,11 @@ HELP["atk lane integrate"]["description"] += (
     "\n並行する統合: merge・検証・最終化は同じレーンの操作だけを排他し、統合先HEADの一致の確認とfast-forwardだけを"
     "同じ統合先への全レーンで直列にする。統合先が準備の時点から進んでいた場合は統合先を変えず、"
     "target_advancedを返して終了1とする。同じ入力に--restart-reviewを付けて現在HEADで再開する。"
+    "その実行がGit統合の後の最終化で止まったら、--restart-reviewを外して同じmanifest・--reviewed-headで再開する。"
     "\n競合の解消: mergeが競合で止まったら両側の要求を保って解消しmerge commitを作成する。"
     "新しい解消差分を影響するWIへ記録し、レビュー後に現在HEADと--restart-reviewで再開する。"
     "\n担当集合: 初回と再開の両方で、メインが保持する現在の合意済み書込担当一覧の実session ID全要素を"
-    "--writer-sessionへ1件ずつ反復指定する。--session-idは資源の所有sessionとして別に保持する。"
+    "--writer-sessionへ1件ずつ反復指定する。--session-idは割当のWIのリースと照合する操作する会話を指す。"
     "担当の追加・交代後は合意済み一覧を更新し、再開にも更新後の全要素を渡す。"
     "\n処置済みWI: manifestの任意のprocessed_wisへ、今回の統合で処置したWI名をwisの中から重複なく渡す。"
     "未着手のWIと部分統合後も処理を続けるWIは入れず、処置が無ければ空配列とする。省略するとwisの全件を処置済みとする。"
@@ -357,20 +403,27 @@ HELP["atk lane integrate"]["description"] += (
     "Git統合後と選定の記録後は変更できない。"
     "\n選定への追加: 受理済みの入力で同じ統合を再開する時は、同じレーンへ後から割り当てられたWIをmanifestへ足さず、"
     "受理時のWIだけを処置して追加分は次の割当に残す。--restart-reviewと新しい統合では現在の割当と照合する。"
-    "\nWI本文の版: manifestの任意のwi_revisionsへ、今回処置する通常AWIのファイル名と着手時に読んだ本文の版"
-    "（`atk wi show --revision-only <ファイル名>`のrevision）の対応を渡す。合成候補では取り込む全レーンの分をまとめる。"
-    "fast-forwardの直前に`atk wi show --expect-revisions`で1回の同期で照合し、再開でも照合し直す。"
-    "不一致なら統合先を変えないので、`atk wi show --with-revision <ファイル名>`で現行本文を取り直して再計画・再レビューの要否を決める。"
-    "wisの採否のargv（`atk wi adopt`・`atk wi reject`）にも`--expect-revision <同じ版>`を付ける。"
     "\nリポジトリの検証: 統合先か候補のcommitのpyproject.tomlが[tool.agent-toolkit.lane-integration]のverification（argv配列）を持てば、"
     "Git統合を伴う統合でCLIが末尾に統合先の完全OIDを付けて候補のworktreeで毎回実行する。"
     "manifestの検証が成功してもこれが失敗すれば統合先を進めない。"
+    "依頼やmanifestの書き方に依らないため、レビューの検証記録の照合など統合の前に必ず通す検査をここへ置く。"
     "argvに--verification-manages-slotがあればコマンド自身が共有枠を取り、無ければCLIが取る。"
+    "\n事前の検査: 統合準備の報告の前に、用意したmanifestと承認を求めるHEADで--check-onlyを付けて実行する。"
+    "manifestの形とWI集合、採否のargv（atk wi adopt・rejectの引数を実行時と同じ解析と検証にかける）、"
+    "--reviewed-headとレーンの現在HEADの一致、採用するWIのWI: trailerを統合時と同じ判定で確かめ、"
+    "何も書かずに結果をJSONで返す（不合格は統合時と同じ理由で終了2）。稼働中の担当の検査は統合の時点で行う。"
+    "承認HEADが統合先の現在HEADを含めば、統合時に実行するリポジトリの検証のargvをproject_verificationで返すので、"
+    "承認HEADの作業ツリーで実行して成功を報告へ含める。含まなければ統合先をmergeした候補で再検査する。"
+    "検査の後に入力や統合先が変わりうるため、本実行も同じ判定で拒否する。"
+    "統合許可の後にレーンが統合先を取り込み、承認HEADからの差が取り込み（自動のmergeか、統合先の変更への追随だけの競合の解消）"
+    "だけなら、レビューと許可を取り直さずに取り込み後のHEADを--reviewed-headへ渡す。"
 )
 HELP["atk wi add"]["description"] += (
-    "\n冷却期限: 通常AWIは--cooldown-untilへタイムゾーン付きISO 8601日時を指定し、"
-    "初回保存から期限を持たせる。複数の--body-fileへ同じ期限を保存する。"
-    "空・不正日時・タイムゾーンなし、UWI・--batchとの併用は拒否する。"
+    "\n冷却期限: 通常AWIは--cooldown-untilへタイムゾーン付きISO 8601日時を、--cooldown-reasonへ解除の契機"
+    "（待ちが解ける出来事と日付の根拠）を指定し、初回保存から期限と契機を持たせる。複数の--body-fileへ同じ期限と契機を保存する。"
+    "空・不正日時・タイムゾーンなし、契機なし、UWI・--batchとの併用は拒否する。"
+    "冷却期限は時間の経過か外部の出来事で解ける待ちにだけ使い、競合・追随・修正のように作業で解ける条件は"
+    "担当を割り当てるか`atk wi set-dependencies`で依存を付ける。"
     "\nfrontmatter: UWIのtype・scope・question_type・choicesは引数と同値なら受理し、不一致は保存前に拒否する。"
     "cooldown_untilなどの予約キーは本文で指定できない。廃止済みのキー（confirmationなど）は通常投入時に保存しない。"
     "--batchによる移行・復元では原文を保持する。"
@@ -397,17 +450,6 @@ HELP["atk worktree-stash"]["description"] += (
     "復元後のdropは固有refと対応する共有保護を回収する。update-dotfilesはpull前に旧update-dotfiles退避を保護し、"
     "今回の退避だけ復元成功後に回収する。"
 )
-HELP["atk wi show"]["description"] += (
-    "\n全文を保存した場合は、保存先・行数の後に、記入欄がある項目を"
-    "`記入欄: <ファイル名> <見出し> あり 開始行: <N>`で示し、記入欄が無い項目は`記入欄なし: <N>件`で件数を示す。"
-    "保存案内を含めて49152バイト以内なら全件を示す。"
-    "超える場合は、記入欄がある項目の全件数・先頭最大20件・全件を保存した索引ファイルの絶対パスを返す。"
-    "必要なファイル名を索引から探し、示された開始行から保存先の本文を読む。"
-    "記入欄が無い項目が0件の場合は件数の行を書かない。"
-    "見出しはAWIの`## ユーザーコメント`かUWIの`## 回答`、開始行は保存先での1始まりの行番号である。"
-    "\n節の照会: --section H2は反復指定でき、指定したH2節の本文を読む。"
-    "指定しない場合は本文全体を読み、--summary-onlyは要約だけを返す。"
-)
 HELP["atk wi add"]["description"] += (
     "\ntarget_repo: cwdのoriginと同値のURL、未登録のURLおよびローカルパスを受理する。"
     "cwdのorigin以外の登録remoteのURLは警告付きで受理する。"
@@ -427,12 +469,12 @@ HELP["atk wi show"]["description"] += (
     "  atk wi show <ファイル名> --pull\n"
     "   項目を特定するための一覧も`atk wi list --pull`で取得する。\n"
     "   同期しても項目が無いか更新前のままなら、送信側の保存が終わっていない可能性がある。\n"
-    "   次の確認時点を`agent-toolkit:delegate/references/delegation-waiting.md`「外部サービスの状態変化を待つ場合」で決める。\n"
+    "   次の確認時点を`agent-toolkit:delegate/SKILL.md`「外部サービスの状態変化を待つ場合」で決める。\n"
     "   その時点で、特定済みなら`atk wi show <ファイル名> --pull`を、未特定なら同じ抽出条件の`atk wi list --pull`をやり直す。\n"
     "   同期の成功と更新内容の到達は分けて扱う。\n"
     "   通常の軽い参照、投入前の回答済みUWIとの整合確認、同期済みの候補の定期的な参照は、強制同期の対象から外す。\n"
-    "   private-notesへの直接のGit操作は`agent-toolkit:manage-wi/references/states-and-dependencies.md`「対象リポジトリとprivate-notesの区別」に従う。\n"
-    "2. 投入済みのWIへ着手する前にも、`agent-toolkit:draft-wi/references/wi-saving.md`「保存前の確認」の手順2で回答済みUWIとの整合を確かめる。\n"
+    "   private-notesへの直接のGit操作は`agent-toolkit:manage-wi/SKILL.md`「対象リポジトリとprivate-notesの区別」に従う。\n"
+    "2. 投入済みのWIへ着手する前にも、`agent-toolkit:draft-wi`「保存前の確認」の手順2で回答済みUWIとの整合を確かめる。\n"
     "3. 投入済みの項目は、目的、変更内容、原因分析、固有の補足条件から完成状態を導き、旧形式の節も読んで対象を確定する。\n"
     "   任意の節や引用位置の記録を省いた本文も、書かれた内容から着手できる。\n"
     "4. キューの原文の変化への追加の対策（原文のスナップショット、ハッシュや差分の比較、変化時の処理の遮断やUWI化）は設けず、既存の取得機能を使う。\n"
@@ -459,13 +501,16 @@ HELP["atk wi show"]["description"] += "重要フラグの限定は--all指定時
 HELP["atk config list"] = HELP["atk config show"]
 HELP["atk config set"]["description"] += (
     "\n`--account <claude|codex>:<識別子>|current`は、`claude_worker_quota_guard`・`claude_worker_quota_margin_percent`・"
-    "`claude_usage_limit_wait`（Claudeのアカウント）と`codex_usage_limit_wait`・`codex_fast_mode`（Codexのアカウント）を、"
+    "`claude_usage_limit_wait`（Claudeのアカウント）と`codex_worker_quota_guard`・`codex_worker_quota_margin_percent`・"
+    "`codex_usage_limit_wait`・`codex_fast_mode`（Codexのアカウント）を、"
     "共有設定の`account_settings`の表のアカウントの行へ書く。`current`はそのキーのengineで直近に観測したアカウントを指す。"
-    "`--account`と`--clear`でその行のキーを消し、従来の保存値へ戻す。行の無いアカウントは従来の保存値を使う。"
+    "`--account`と`--clear`でその行のキーを消し、既定値へ戻す。行の無いアカウントと識別できないアカウントは既定値を使う。"
+    "これらのキーは端末の値として保存せず、atk serveの利用枠画面の「アカウントの設定」でも変更できる。"
     "環境変数と一時指定は行より優先する。`account_settings`を直接書き換える操作もユーザーの指示がある時だけ行う。"
 )
 HELP["atk config get"]["description"] += (
     "\n`--account <claude|codex>:<識別子>|current`を付けると、アカウントごとの値を持てるキーについて、そのアカウントの実効値を返す。"
+    "付けない場合、アカウントごとの値を持つキーはこのホストで直近に観測したアカウントの実効値を返す。"
 )
 
 HELP["atk config set"]["description"] += (
@@ -504,7 +549,7 @@ def _with_result_line(description: str, result_line: str) -> str:
     marker = "\n前提: "
     head, separator, tail = description.partition(marker)
     if not separator:
-        return f"{description}{result_line}"
+        return f"{description}\n\n{result_line}"
     return f"{head}{result_line}{separator}{tail}"
 
 

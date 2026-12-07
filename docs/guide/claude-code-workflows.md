@@ -47,6 +47,7 @@ atk wi process-loop run
 直接編集してよいリポジトリは`--edit allow`、AWIだけを投入するものは`--edit awi`、編集しないものは`--edit deny`で登録する。
 未登録は編集不可として扱われ、編集ツールと`git commit`が拒否される。
 同じprivate-notesを使う別の端末で登録済みなら、`atk config repos set github.com/example/project --path ~/project`でcloneを関連付けるだけで使える。
+編集可否・検証OS・系統などの属性は同じprivate-notesを使う端末で共有し、cloneの場所と巡回の有無だけを端末ごとに保存する（[設定の共有](claude-code-settings.md#設定の共有)）。
 cloneの無い対象も`atk config repos add github.com/example/project --edit awi`のように登録できる。
 検証OSを限定する場合は`atk config repos set ~/project-a --platforms windows`のように指定する（未指定はLinuxとWindows）。
 保守ブランチと次期開発ブランチのように作業が入るブランチが複数あるリポジトリは、ブランチを系統として登録すると系統ごとに処理される（[ブランチの系統](claude-code-wi.md#ブランチの系統)）。
@@ -75,7 +76,8 @@ atk wi process-loop stop
 手動の`process-wi`の対象へAWIを加えるかは`atk wi add`の`--process-wi-timing`で選ぶ（詳細は`atk wi add --help`）。
 常駐実行には対象の区切りが無いため、この指定を無視してAWIをキューに残し、常駐実行の選定で扱う。
 
-CIの失敗だけを1回確認してAWIとして登録する場合は、`atk wi check-alerts --target-repo <リポジトリの絶対パス>`を実行する（省略時は現在の作業ツリー）。
+CIの失敗を1回確認してAWIとして登録する場合は、`atk wi check-alerts --target-repo <リポジトリの絶対パス>`を実行する（省略時は現在の作業ツリー）。
+Issue・PRの取り込みを有効にしたGitHubの登録では、同じ実行でIssue・PRも取り込む。
 AWIの処理は始めず、取得に失敗した場合は理由を示して終了コード1で終わる。
 
 ### まとめ処理型

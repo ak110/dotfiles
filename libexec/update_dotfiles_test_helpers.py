@@ -11,7 +11,6 @@ from typing import Any, Self, cast
 import platformdirs
 import psutil
 import pytest
-from agent_toolkit._git import stale_lock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import update_dotfiles  # noqa: E402  # pylint: disable=wrong-import-position
@@ -20,6 +19,7 @@ import update_dotfiles_process  # noqa: E402  # pylint: disable=wrong-import-pos
 import update_dotfiles_runtime  # noqa: E402  # pylint: disable=wrong-import-position
 
 from pytools._internal import codex_processes  # noqa: E402  # pylint: disable=wrong-import-position
+from pytools._internal._test_helpers import redirect_sync_report  # noqa: E402  # pylint: disable=wrong-import-position
 
 _REAL_UPDATE_GIT_WITH_RECOVERY = update_dotfiles_git.update_git_with_recovery  # pylint: disable=protected-access
 
@@ -75,26 +75,14 @@ def _skip_agent_toolkit_prepare(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(update_dotfiles, "_prepare_agent_toolkit_environment", lambda _total, **_kwargs: None)
 
 
-_REAL_PROCESS_ITER = psutil.process_iter
-
-
-def _own_process_iter(*args: Any, **kwargs: Any) -> Any:
-    try:
-        own = {child.pid for child in psutil.Process().children(recursive=True)}
-    except psutil.Error:
-        own = set()
-    return (process for process in _REAL_PROCESS_ITER(*args, **kwargs) if process.pid in own)
-
-
 @pytest.fixture(autouse=True)
-def _own_git_process_scan(monkeypatch: pytest.MonkeyPatch) -> None:
+def _own_git_process_scan(monkeypatch: pytest.MonkeyPatch, own_process_tree: None) -> None:
     """進行中Git操作の走査を、試験自身が起動したプロセスへ限定する。
 
     OSのプロセス表は試験間・実行環境と共有され、無関係なgitプロセスや照会を拒否するプロセスで
     実ガードが更新を見送ると、回復処理を検証する試験の合否が環境で変わる。
     照合と走査例外の扱い自体は製品の判定を通し、専用試験が走査結果を個別に差し替えて確かめる。
     """
-    monkeypatch.setattr(stale_lock.psutil, "process_iter", _own_process_iter)
 
     monkeypatch.setattr(update_dotfiles_git, "_PROCESS_EXIT_GRACE_SECONDS", 0.3)
 
@@ -106,10 +94,8 @@ def _no_codex_processes(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True, name="sync_report_path")
-def _isolate_sync_report(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> pathlib.Path:
-    """同期結果の記録先を一時領域へ向け、実行環境の状態ディレクトリを書き換えないようにする。"""
-    report_path = tmp_path / "state" / "sync-report.json"
-    monkeypatch.setattr(update_dotfiles.sync_report, "REPORT_PATH", report_path)
+def _isolate_update_reports(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> pathlib.Path:
+    report_path = redirect_sync_report(monkeypatch, tmp_path)
     # 更新の段の試験はキューへ作用させない。起票は専用試験で公開CLIの呼出しまで確かめる。
     monkeypatch.setattr(update_dotfiles_runtime.update_dotfiles_report, "report", lambda *_args: None)
     return report_path

@@ -9,6 +9,7 @@ import threading
 import time
 import types
 
+import filelock
 import pytest
 
 from agent_toolkit._atk import config_settings
@@ -26,7 +27,6 @@ def test_worker_pushes_locally_committed_changes_without_holding_git_lock_during
 ):
     remote = tmp_path / "remote.git"
     notes = tmp_path / "notes"
-    monkeypatch.setattr(background_sync.state_paths, "state_dir", lambda: tmp_path / "state")
 
     def git(path, *args):
         return subprocess.run(["git", *args], cwd=path, text=True, capture_output=True, check=True).stdout.strip()
@@ -159,7 +159,6 @@ def test_worker_preserves_first_shared_settings_migration_on_remote(tmp_path, mo
     git_repository.run_git(tmp_path, "clone", "--branch", "main", str(remote), str(peer))
     git_repository.run_git(peer, "config", "user.name", "Migration Test")
     git_repository.run_git(peer, "config", "user.email", "migration@example.invalid")
-    monkeypatch.setattr(background_sync.state_paths, "state_dir", lambda: tmp_path / "state")
 
     for repo, model in ((notes, "codex:sol/medium"), (peer, "claude:sonnet/medium")):
         (repo / "atk-config.json").write_text(f'{{"review_model":"{model}"}}\n', encoding="utf-8")
@@ -199,7 +198,6 @@ def test_failure_warning_remains_until_explicit_receive_succeeds(tmp_path, monke
     )
     git_repository.commit_all(notes, "initialize")
     git_repository.run_git(notes, "push", "-u", "origin", "main")
-    monkeypatch.setattr(background_sync.state_paths, "state_dir", lambda: tmp_path / "state")
     _, status = background_sync._files(notes)  # pylint: disable=protected-access
     status.parent.mkdir(parents=True)
     background_sync._report(status, state, last_fetch=None, reason="以前の診断")  # pylint: disable=protected-access
@@ -226,7 +224,6 @@ def test_worker_retries_network_failure_without_blocking_local_save(tmp_path, mo
     git_repository.run_git(notes, "push", "-u", "origin", "main")
     (notes / "local").write_text("未送信", encoding="utf-8")
     git_repository.commit_all(notes, "未送信")
-    monkeypatch.setattr(background_sync.state_paths, "state_dir", lambda: tmp_path / "state")
     attempts: list[list[str]] = []
     waits = []
     git_run = background_sync.git.run
@@ -264,7 +261,6 @@ def test_worker_reads_back_remote_after_push_result_is_lost(tmp_path, monkeypatc
     git_repository.run_git(notes, "push", "-u", "origin", "main")
     (notes / "new.md").write_text("同期する内容", encoding="utf-8")
     expected = git_repository.commit_all(notes, "送信待ち")
-    monkeypatch.setattr(background_sync.state_paths, "state_dir", lambda: tmp_path / "state")
     waits: list[float] = []
     monkeypatch.setattr(background_sync, "time", types.SimpleNamespace(time=time.time, sleep=waits.append))
     operations: list[str] = []
@@ -336,7 +332,6 @@ def test_worker_keeps_recovery_pending_while_explicit_sync_holds_lock(tmp_path, 
 
     notes = tmp_path / "notes"
     notes.mkdir()
-    monkeypatch.setattr(background_sync.state_paths, "state_dir", lambda: tmp_path / "state")
     monkeypatch.setattr(background_sync.sync, "has_remote", lambda _notes: True)
     monkeypatch.setattr(background_sync, "_INITIAL_RETRY_SECONDS", 0.01)
     attempts = []
@@ -364,4 +359,46 @@ def test_worker_keeps_recovery_pending_while_explicit_sync_holds_lock(tmp_path, 
         assert background_sync.run(notes, retry_transient=True) is True
     assert len(attempts) == 2
     assert waits == [0.01, 0.02]
+    assert background_sync.read_status(notes)["state"] == "synced"
+
+
+def test_waiting_schedule_syncs_after_running_worker(tmp_path, monkeypatch):
+    notes = tmp_path / "notes"
+    notes.mkdir()
+    monkeypatch.delenv(background_sync.DISABLE_BACKGROUND_SYNC_ENV, raising=False)
+    monkeypatch.setattr(background_sync.sync, "has_remote", lambda _notes: True)
+    monkeypatch.setattr(background_sync.state_paths, "state_dir", lambda: tmp_path / "state")
+    synchronized = threading.Event()
+
+    def synchronize(_notes, status):
+        background_sync._report(status, "synced", last_fetch=None)
+        synchronized.set()
+        return True
+
+    monkeypatch.setattr(background_sync, "_synchronize", synchronize)
+    started: list[list[str]] = []
+
+    class Worker:
+        def __init__(self, argv, **_kwargs):
+            started.append(argv)
+            self.thread = threading.Thread(
+                target=background_sync.run, args=(notes,), kwargs={"wait_for_lock": "--once" in argv}
+            )
+            self.thread.start()
+
+        def wait(self):
+            self.thread.join()
+
+    monkeypatch.setattr(background_sync.subprocess, "Popen", Worker)
+    lock, _ = background_sync._files(notes)
+    lock.parent.mkdir(parents=True)
+    scheduled = threading.Thread(target=background_sync.schedule, args=(notes,), kwargs={"wait_for_worker": True})
+    with filelock.FileLock(lock.with_suffix(".worker"), timeout=0):
+        scheduled.start()
+        while not started:
+            assert scheduled.is_alive()
+            time.sleep(0.01)
+        assert scheduled.is_alive() and not synchronized.is_set()
+    scheduled.join()
+    assert synchronized.is_set()
     assert background_sync.read_status(notes)["state"] == "synced"

@@ -50,7 +50,7 @@ def _report(path: pathlib.Path, state: str, *, last_fetch: float | None, reason:
     atomic_write(path, json.dumps({"state": state, "at": time.time(), "last_fetch": last_fetch, "reason": reason}))
 
 
-def run(notes: pathlib.Path, *, retry_transient: bool = False) -> bool | None:
+def run(notes: pathlib.Path, *, retry_transient: bool = False, wait_for_lock: bool = False) -> bool | None:
     if not sync.has_remote(notes):
         return False
     lock, path = _files(notes)
@@ -58,7 +58,7 @@ def run(notes: pathlib.Path, *, retry_transient: bool = False) -> bool | None:
     request = lock.with_suffix(".request")
     while True:
         try:
-            with filelock.FileLock(lock.with_suffix(".worker"), timeout=0):
+            with filelock.FileLock(lock.with_suffix(".worker"), timeout=-1 if wait_for_lock else 0):
                 generation = _generation(request)
                 _run_worker(notes, lock, path, retry_transient=retry_transient)
         except filelock.Timeout:
@@ -344,17 +344,24 @@ def explicit_sync_finished(notes: pathlib.Path) -> None:
 
 
 def schedule(notes: pathlib.Path, *, wait_for_worker: bool = False) -> None:
+    """裏の同期workerを起動する。
+
+    `wait_for_worker`では稼働中のworkerがあっても戻らず、その終了を待ってから今回の要求を同期するworkerの終了まで待つ。
+    稼働中のworkerだけに任せると、呼出元が同期の完了前に終わる。
+    pyfltr: allow-comment
+    """
     if os.environ.get(DISABLE_BACKGROUND_SYNC_ENV) == "1" or not sync.has_remote(notes):
         return
     lock, _ = _files(notes)
     lock.parent.mkdir(parents=True, exist_ok=True)
     # 稼働中のworkerに追送を伝え、最後の送信と親の新しいcommitが交差しても次の取得を行う。  # pyfltr: allow-comment
     atomic_write(lock.with_suffix(".request"), uuid.uuid4().hex)
-    try:
-        with filelock.FileLock(lock.with_suffix(".worker"), timeout=0):
-            pass
-    except filelock.Timeout:
-        return
+    if not wait_for_worker:
+        try:
+            with filelock.FileLock(lock.with_suffix(".worker"), timeout=0):
+                pass
+        except filelock.Timeout:
+            return
     environment = os.environ.copy()
     root = str(pathlib.Path(__file__).resolve().parents[3])
     previous = environment.get("PYTHONPATH")
@@ -377,4 +384,5 @@ def schedule(notes: pathlib.Path, *, wait_for_worker: bool = False) -> None:
 
 
 if __name__ == "__main__":
-    run(pathlib.Path(sys.argv[1]), retry_transient="--once" not in sys.argv[2:])
+    once = "--once" in sys.argv[2:]
+    run(pathlib.Path(sys.argv[1]), retry_transient=not once, wait_for_lock=once)

@@ -241,7 +241,14 @@ def _update_to_published_head(published_head: str) -> int:
     if status != "":
         return _skip_git_update("作業ツリーのclean状態を確認できない", action=_LOG_GUIDANCE)
     head = git_value("rev-parse", "--verify", "HEAD")
-    if head is None or git_value("merge-base", head, published_head) != head:
+    if head is None:
+        return _skip_git_update("HEADを解決できない", action=_LOG_GUIDANCE)
+    merge_base = git_value("merge-base", head, published_head)
+    if merge_base == published_head and head != published_head:
+        # push前の統合を残すためHEADを戻さず、配布物はpost-applyが公開OIDから作る。  pyfltr: allow-comment
+        update_dotfiles_runtime.logger.info("HEAD（%s）が公開OID（%s）より先行しているためHEADを保つ", head, published_head)
+        return 0
+    if merge_base != head:
         return _skip_git_update("公開OIDへfast-forwardできない", action=_LOG_GUIDANCE)
     if head != published_head and not update_dotfiles_process.run_git_change("merge", "--ff-only", published_head):
         return 1
@@ -328,10 +335,8 @@ def _update_owned_git(step_no: int, total: int, *, timeout: float | None) -> int
     if not update_dotfiles_stashing.clean_saved_untracked(untracked):
         return 1
     update_dotfiles_stashing.record_git_recovery(
-        f"競合から回復し、{branch}を{upstream}へ合わせました。"
-        f"元のcommitは{recovery_branch}、未コミット内容は{stash_ref or 'なし'}から復旧できます。"
-        "更新後の内容を使う場合は対応不要です。元のcommitへ戻す場合は"
-        f"git switch {recovery_branch}を実行してください。"
-        + (f"未コミット内容を戻す場合はgit stash apply --index {stash_ref}を実行してください。" if stash_ref else "")
+        f"競合から回復し、{branch}を{upstream}へ更新しました。"
+        f"更新前に戻す場合: `git switch {recovery_branch}`"
+        + (f"。未コミット変更の復元: `git stash apply --index {stash_ref}`" if stash_ref else "")
     )
     return 0

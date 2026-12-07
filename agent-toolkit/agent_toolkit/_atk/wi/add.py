@@ -14,12 +14,14 @@ from agent_toolkit._atk.wi import filenames as _wi_filenames
 from agent_toolkit._atk.wi import frontmatter as _frontmatter
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import uwi_body as _uwi
+from agent_toolkit._atk.wi import waits as _waits
 from agent_toolkit._atk.wi.add_reports import (
     check_run_report_sync,
     has_committed_run_report,
     has_synced_run_report,
     print_deferral_candidates,
     print_draft_openings,
+    report_dry_run_result,
     saving_dry_run_output,
 )
 from agent_toolkit._atk.wi.add_validation import (
@@ -37,7 +39,10 @@ from agent_toolkit._atk.wi.add_validation import (
 from agent_toolkit._atk.wi.constants import (
     DETAILED_KEY,
     QUESTION_TYPE_REPORT,
+    WI_COOLDOWN_REASON_KEY,
+    WI_HOLD_RECORD_KEY,
     WI_STATE_ADOPTED,
+    WI_STATE_HOLD,
     WI_STATE_INBOX,
     WI_TYPE_AWI,
     WI_TYPE_UWI,
@@ -237,6 +242,7 @@ def read_saved_entry_details(path: pathlib.Path, *, expected_body: str) -> dict[
         "target_commit": data.get("target_commit"),
         "depends_on": depends_on,
         "cooldown_until": data.get("cooldown_until"),
+        "cooldown_reason": data.get(WI_COOLDOWN_REASON_KEY),
         "source": data.get("source"),
         "extra_frontmatter": {key: value for key, value in data.items() if key not in _RESERVED_FRONTMATTER_KEYS},
     }
@@ -255,6 +261,9 @@ def print_entry_details(details: dict[str, object | None]) -> None:
     print(f"    depends_on: {rendered_dependencies}")
     cooldown_until = details.get("cooldown_until")
     print(f"    cooldown_until: {cooldown_until if cooldown_until is not None else 'なし'}")
+    if cooldown_until is not None:
+        cooldown_reason = details.get("cooldown_reason")
+        print(f"    cooldown_reason: {cooldown_reason if cooldown_reason is not None else '未記録'}")
     source = details["source"]
     print(f"    source: {source if source is not None else 'なし'}")
     extra_frontmatter = details["extra_frontmatter"]
@@ -313,6 +322,7 @@ def add_entries_locked(
     repair_kinds: list[str | None] | None = None,
     depends_on: tuple[str, ...] = (),
     cooldown_until: str | None = None,
+    cooldown_reason: str | None = None,
     submitter_session: str | None = None,
     item_branches: list[str | None] | None = None,
     target_commit_branch: str | None = None,
@@ -385,6 +395,8 @@ def add_entries_locked(
         if item_branch is not None:
             frontmatter_data[_wi_branches.KEY] = item_branch
         frontmatter_data.update(type=entry_type, state=initial_state)
+        if initial_state == WI_STATE_HOLD:
+            frontmatter_data[WI_HOLD_RECORD_KEY] = _waits.hold_record(now)
         if target_commit is not None and item_target_repo == target_repo and item_branch == target_commit_branch:
             frontmatter_data["target_commit"] = target_commit
         if effective_source:
@@ -426,6 +438,8 @@ def add_entries_locked(
                 frontmatter_data["depends_on"] = list(item_dependencies)
             if cooldown_until is not None:
                 frontmatter_data["cooldown_until"] = cooldown_until
+                if cooldown_reason is not None:
+                    frontmatter_data[WI_COOLDOWN_REASON_KEY] = cooldown_reason
             if detailed:
                 frontmatter_data[DETAILED_KEY] = True
             if draft_namespace is not None and _add_drafts.PROPOSAL_ID_KEY not in frontmatter_data:
@@ -464,6 +478,7 @@ def add_entries(
     target_commit: str | None = None,
     depends_on: tuple[str, ...] = (),
     cooldown_until: str | None = None,
+    cooldown_reason: str | None = None,
     storage: _wi_sync.Storage = _wi_sync.DEFAULT_STORAGE,
     saved_details: dict[str, dict[str, object | None]] | None = None,
     submitter_session: str | None = None,
@@ -507,6 +522,7 @@ def add_entries(
         target_commit=target_commit,
         source=source,
         cooldown_until=cooldown_until,
+        cooldown_reason=cooldown_reason,
         agent_cli=agent_cli,
     )
     if entry_type == WI_TYPE_UWI:
@@ -566,6 +582,9 @@ def add_entries(
             target_commit=target_commit,
             depends_on=depends_on,
             cooldown_until=normalized_cooldown,
+            cooldown_reason=_waits.normalize_reason(cooldown_reason, option="--cooldown-reason")
+            if normalized_cooldown is not None
+            else None,
             submitter_session=submitter_session,
             item_branches=item_branches,
             target_commit_branch=target_commit_branch,
@@ -665,6 +684,7 @@ __all__ = [
     "parse_entry_message",
     "print_draft_openings",
     "saving_dry_run_output",
+    "report_dry_run_result",
     "print_deferral_candidates",
     "_parse_leading_frontmatter",
     "body_is_effectively_empty",

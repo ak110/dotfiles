@@ -14,11 +14,13 @@ import pytest
 from agent_toolkit._atk import config as toolkit_config
 from agent_toolkit._common import mcp_environment, plugin_environment
 
-from pytools._internal import claude_plugin_references
+from pytools._internal import claude_plugin_references, local_plugin_release
 from pytools._internal import codex_plugin_manifests as subject
 from pytools._internal.codex_plugin_manifests_test_helpers import _CODEX_HOOK_PREFIX, _basics_plugin_data, _plugin_data
 from pytools._internal.codex_plugin_manifests_test_helpers import _proxy_endpoint as _proxy_endpoint
 from pytools._internal.codex_plugin_manifests_test_helpers import manifest_root_fixture as manifest_root_fixture
+
+pytestmark = pytest.mark.usefixtures("own_process_tree")
 
 
 def test_worktree_and_install_catalogs_have_distinct_names(manifest_root: Path) -> None:
@@ -242,8 +244,8 @@ def test_rolled_back_release_is_kept_after_interrupted_switches(manifest_root: P
         else:
             marker.write_text(content, encoding="utf-8")
         with monkeypatch.context() as patch:
-            patch.setattr(subject.time, "time", lambda: rolled_back)
-            patch.setattr(subject, "_record_retirement", _interrupt)
+            patch.setattr(local_plugin_release.time, "time", lambda: rolled_back)
+            patch.setattr(local_plugin_release, "_record_retirement", _interrupt)
             with pytest.raises(OSError, match="中断"):
                 subject.sync(manifest_root, for_install=True)
         assert (_release(manifest_root) == first) == (content is None)
@@ -274,7 +276,7 @@ def _scan_only(monkeypatch: pytest.MonkeyPatch, pids: set[int]) -> None:
 
 
 def _publish_at(root: Path, monkeypatch: pytest.MonkeyPatch, moment: float) -> Path:
-    monkeypatch.setattr(subject.time, "time", lambda: moment)
+    monkeypatch.setattr(local_plugin_release.time, "time", lambda: moment)
     subject.sync(root, for_install=True)
     return _release(root)
 
@@ -341,6 +343,10 @@ def test_sync_is_deterministic(manifest_root: Path) -> None:
     assert {command.removeprefix("atk-hook ") for command in local_commands} == {
         command.removesuffix(subject.HOOK_FAILURE_SUFFIX).rsplit(" ", maxsplit=1)[-1] for command in portable_commands
     }
+    for hooks in (portable_hooks, local_hooks):
+        handlers = [hook for groups in hooks.values() for group in groups for hook in group["hooks"]]
+        assert handlers
+        assert all(hook.get("onFailure") == "continue" for hook in handlers)
     agent_plugin_text = (manifest_root / subject.AGENT_PLUGIN_TARGET).read_text(encoding="utf-8")
     agent_plugin = json.loads(agent_plugin_text)
     assert agent_plugin == {"$schema": subject.AGENT_PLUGIN_SCHEMA, **_plugin_data()}
@@ -393,19 +399,35 @@ def test_sync_is_deterministic(manifest_root: Path) -> None:
             "PreToolUse": [
                 {
                     "matcher": subject.CODEX_HOOK_ALLOWLIST["PreToolUse"].matcher,
-                    "hooks": [{"type": "command", "command": _CODEX_HOOK_PREFIX + "pretooluse" + subject.HOOK_FAILURE_SUFFIX}],
+                    "hooks": [
+                        {
+                            "type": "command",
+                            "onFailure": "continue",
+                            "command": _CODEX_HOOK_PREFIX + "pretooluse" + subject.HOOK_FAILURE_SUFFIX,
+                        }
+                    ],
                 }
             ],
             "PostToolUse": [
                 {
                     "matcher": subject.CODEX_HOOK_ALLOWLIST["PostToolUse"].matcher,
-                    "hooks": [{"type": "command", "command": _CODEX_HOOK_PREFIX + "posttooluse" + subject.HOOK_FAILURE_SUFFIX}],
+                    "hooks": [
+                        {
+                            "type": "command",
+                            "onFailure": "continue",
+                            "command": _CODEX_HOOK_PREFIX + "posttooluse" + subject.HOOK_FAILURE_SUFFIX,
+                        }
+                    ],
                 }
             ],
             "UserPromptSubmit": [
                 {
                     "hooks": [
-                        {"type": "command", "command": _CODEX_HOOK_PREFIX + "user_prompt_submit" + subject.HOOK_FAILURE_SUFFIX}
+                        {
+                            "type": "command",
+                            "onFailure": "continue",
+                            "command": _CODEX_HOOK_PREFIX + "user_prompt_submit" + subject.HOOK_FAILURE_SUFFIX,
+                        }
                     ],
                 }
             ],
@@ -414,17 +436,29 @@ def test_sync_is_deterministic(manifest_root: Path) -> None:
                     "hooks": [
                         {
                             "type": "command",
+                            "onFailure": "continue",
                             "command": _CODEX_HOOK_PREFIX + "subagent_stop_advisor" + subject.HOOK_FAILURE_SUFFIX,
                         }
                     ],
                 }
             ],
-            "Stop": [{"hooks": [{"type": "command", "command": _CODEX_HOOK_PREFIX + "stop" + subject.HOOK_FAILURE_SUFFIX}]}],
+            "Stop": [
+                {
+                    "hooks": [
+                        {
+                            "type": "command",
+                            "onFailure": "continue",
+                            "command": _CODEX_HOOK_PREFIX + "stop" + subject.HOOK_FAILURE_SUFFIX,
+                        }
+                    ]
+                }
+            ],
             "SessionEnd": [
                 {
                     "hooks": [
                         {
                             "type": "command",
+                            "onFailure": "continue",
                             "command": _CODEX_HOOK_PREFIX + "session_end_cleanup" + subject.HOOK_FAILURE_SUFFIX,
                             "timeout": subject.CODEX_SESSION_END_TIMEOUT_SECONDS,
                         }
@@ -436,6 +470,7 @@ def test_sync_is_deterministic(manifest_root: Path) -> None:
                     "hooks": [
                         {
                             "type": "command",
+                            "onFailure": "continue",
                             "command": _CODEX_HOOK_PREFIX + "rules_context_codex" + subject.HOOK_FAILURE_SUFFIX,
                             "additionalContextLimit": 0,
                         }
@@ -447,6 +482,7 @@ def test_sync_is_deterministic(manifest_root: Path) -> None:
                     "hooks": [
                         {
                             "type": "command",
+                            "onFailure": "continue",
                             "command": _CODEX_HOOK_PREFIX + "rules_context_codex" + subject.HOOK_FAILURE_SUFFIX,
                             "additionalContextLimit": 0,
                         }
@@ -456,7 +492,11 @@ def test_sync_is_deterministic(manifest_root: Path) -> None:
             "Interrupt": [
                 {
                     "hooks": [
-                        {"type": "command", "command": _CODEX_HOOK_PREFIX + "session_activity" + subject.HOOK_FAILURE_SUFFIX}
+                        {
+                            "type": "command",
+                            "onFailure": "continue",
+                            "command": _CODEX_HOOK_PREFIX + "session_activity" + subject.HOOK_FAILURE_SUFFIX,
+                        }
                     ]
                 }
             ],
@@ -493,6 +533,161 @@ def test_sync_includes_readme_and_license(manifest_root: Path) -> None:
     assert subject.sync(manifest_root)
     for name, body in originals.items():
         assert (manifest_root / subject.CODEX_PLUGIN_ROOT_TARGET / name).read_text(encoding="utf-8") == body + "更新\n"
+
+
+def _git(root: Path, *args: str) -> None:
+    subprocess.run(
+        ["git", "-c", "user.name=CI", "-c", "user.email=ci@example.com", "-c", "commit.gpgsign=false", *args],
+        cwd=root,
+        check=True,
+        capture_output=True,
+    )
+
+
+def _commit_marker(root: Path, content: str) -> None:
+    marker = Path("agent-toolkit/marker.txt")
+    (root / marker).write_text(content, encoding="utf-8")
+    _git(root, "add", ".")
+    _git(root, "commit", "-m", content)
+
+
+def _published_releases(root: Path) -> set[str]:
+    return {path.name for path in (root / subject.LOCAL_MARKETPLACE / subject.LOCAL_RELEASES).iterdir()}
+
+
+def test_install_holds_release_while_head_is_ahead_of_upstream(manifest_root: Path) -> None:
+    _git(manifest_root, "symbolic-ref", "HEAD", "refs/heads/develop")
+    _commit_marker(manifest_root, "公開済み")
+    _git(manifest_root, "branch", "upstream")
+    _git(manifest_root, "branch", "--set-upstream-to=upstream")
+    assert subject.sync_install(manifest_root) == subject.InstallSync(changed=True, held_commits=0)
+    published = subject.local_release(manifest_root)
+    catalog = manifest_root / subject.LOCAL_MARKETPLACE / subject.MARKETPLACE_SOURCE
+    catalog_bytes = catalog.read_bytes()
+    releases = _published_releases(manifest_root)
+
+    _commit_marker(manifest_root, "push前の統合1")
+    _commit_marker(manifest_root, "push前の統合2")
+    held = subject.sync_install(manifest_root)
+
+    assert held.held_commits == 2
+    assert subject.local_release(manifest_root) == published
+    assert catalog.read_bytes() == catalog_bytes
+    assert _published_releases(manifest_root) == releases
+    assert published is not None
+    assert (published / subject.CODEX_PLUGIN_ROOT_TARGET / "marker.txt").read_text(encoding="utf-8") == "公開済み"
+
+    _git(manifest_root, "branch", "-f", "upstream", "HEAD")
+    pushed = subject.sync_install(manifest_root)
+
+    assert pushed == subject.InstallSync(changed=True, held_commits=0)
+    release = subject.local_release(manifest_root)
+    assert release is not None
+    assert release != published
+    assert (release / subject.CODEX_PLUGIN_ROOT_TARGET / "marker.txt").read_text(encoding="utf-8") == "push前の統合2"
+
+
+def _rev(root: Path, revision: str) -> str:
+    return subprocess.run(
+        ["git", "rev-parse", "--verify", revision], cwd=root, check=True, capture_output=True, text=True
+    ).stdout.strip()
+
+
+def _commit_count(root: Path, revision: str) -> str:
+    return subprocess.run(
+        ["git", "rev-list", "--count", revision], cwd=root, check=True, capture_output=True, text=True
+    ).stdout.strip()
+
+
+def test_install_publishes_published_head_while_head_is_ahead(manifest_root: Path) -> None:
+    _git(manifest_root, "symbolic-ref", "HEAD", "refs/heads/develop")
+    (manifest_root / ".gitattributes").write_text("*.cmd text eol=crlf\n", encoding="utf-8")
+    (manifest_root / "agent-toolkit/scripts").mkdir(parents=True, exist_ok=True)
+    (manifest_root / "agent-toolkit/scripts/tool.cmd").write_bytes(b"@echo off\r\nexit /b 0\r\n")
+    executable = manifest_root / "agent-toolkit/scripts/tool"
+    executable.write_text("#!/bin/sh\n", encoding="utf-8")
+    executable.chmod(0o755)
+    _commit_marker(manifest_root, "公開済み")
+    _git(manifest_root, "branch", "upstream")
+    _git(manifest_root, "branch", "--set-upstream-to=upstream")
+    assert subject.sync_install(manifest_root) == subject.InstallSync(changed=True, held_commits=0)
+    published = _rev(manifest_root, "HEAD")
+    expected_release = subject.local_release(manifest_root)
+    assert expected_release is not None
+
+    module = manifest_root / "agent-toolkit/agent_toolkit/unpushed.py"
+    module.parent.mkdir(parents=True, exist_ok=True)
+    module.write_text("VALUE = 1\n", encoding="utf-8")
+    _commit_marker(manifest_root, "push前の統合1")
+    _commit_marker(manifest_root, "push前の統合2")
+    head = _rev(manifest_root, "HEAD")
+    status = subprocess.run(
+        ["git", "status", "--porcelain", "--", ".", f":!{subject.LOCAL_MARKETPLACE}"],
+        cwd=manifest_root,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+
+    assert subject.sync_install(manifest_root).held_commits == 2
+    _git(manifest_root, "branch", "-f", "upstream", "HEAD")
+    assert subject.sync_install(manifest_root).held_commits == 0
+    assert subject.local_release(manifest_root) != expected_release
+    _git(manifest_root, "branch", "-f", "upstream", published)
+
+    result = subject.sync_install(manifest_root, published_head=published)
+
+    assert result.held_commits == 0
+    assert result.changed
+    release = subject.local_release(manifest_root)
+    assert release == expected_release
+    assert (release / subject.CODEX_PLUGIN_ROOT_TARGET / "marker.txt").read_text(encoding="utf-8") == "公開済み"
+    assert not (release / "agent-toolkit/agent_toolkit/unpushed.py").exists()
+    version = json.loads((release / "agent-toolkit/.claude-plugin/plugin.json").read_text(encoding="utf-8"))["version"]
+    assert version == f"1.2.3.{_commit_count(manifest_root, published)}"
+    catalog = json.loads((manifest_root / subject.LOCAL_MARKETPLACE / subject.MARKETPLACE_SOURCE).read_text(encoding="utf-8"))
+    assert {item["version"] for item in catalog["plugins"]} == {version, f"1.0.0.{_commit_count(manifest_root, published)}"}
+    assert _rev(manifest_root, "HEAD") == head
+    assert (manifest_root / "agent-toolkit/marker.txt").read_text(encoding="utf-8") == "push前の統合2"
+    assert module.is_file()
+    assert (
+        subprocess.run(
+            ["git", "status", "--porcelain", "--", ".", f":!{subject.LOCAL_MARKETPLACE}"],
+            cwd=manifest_root,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout
+        == status
+    )
+    releases = manifest_root / subject.LOCAL_MARKETPLACE / subject.LOCAL_RELEASES
+    assert not [path for path in releases.iterdir() if path.name.startswith(".staging-")]
+
+
+def test_install_ignores_published_head_other_than_upstream(manifest_root: Path) -> None:
+    _git(manifest_root, "symbolic-ref", "HEAD", "refs/heads/develop")
+    _commit_marker(manifest_root, "公開済み")
+    stale = _rev(manifest_root, "HEAD")
+    _commit_marker(manifest_root, "新しい公開")
+    _git(manifest_root, "branch", "upstream")
+    _git(manifest_root, "branch", "--set-upstream-to=upstream")
+    assert subject.sync_install(manifest_root, published_head=stale) == subject.InstallSync(changed=True, held_commits=0)
+    release = subject.local_release(manifest_root)
+    assert release is not None
+    assert (release / subject.CODEX_PLUGIN_ROOT_TARGET / "marker.txt").read_text(encoding="utf-8") == "新しい公開"
+
+    _commit_marker(manifest_root, "push前の統合")
+    assert subject.sync_install(manifest_root, published_head=stale).held_commits == 1
+    assert subject.local_release(manifest_root) == release
+
+
+def test_install_publishes_without_upstream(manifest_root: Path) -> None:
+    _commit_marker(manifest_root, "追跡先なし")
+
+    assert subject.sync_install(manifest_root) == subject.InstallSync(changed=True, held_commits=0)
+    release = subject.local_release(manifest_root)
+    assert release is not None
+    assert (release / subject.CODEX_PLUGIN_ROOT_TARGET / "marker.txt").read_text(encoding="utf-8") == "追跡先なし"
 
 
 __all__ = ["manifest_root_fixture"]

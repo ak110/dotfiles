@@ -76,7 +76,7 @@ _llm_notice = _notice_formatter(_HOOK_ID)
 
 PLUGIN_ROOT = plugin_resources.plugin_root()
 SUBAGENT_PLAYBOOK_PATH = PLUGIN_ROOT / "skills/delegate/references/subagent.md"
-"""委譲先の入口。`agents_server`が起動の本文を切り出す原本と同じファイルである。"""
+"""委譲先に共通の手順書。`agents_server`が起動時に届ける本文の原本でもある。  pyfltr: allow-comment"""
 
 
 def delegated_compact_notice(
@@ -125,16 +125,24 @@ def compose_session_start(
         # 終了契約と同じ案内に束ねると照会が報告工程まで遅れる。
         # 作業の始め方は目的文が示す。ここでは起動を差し込まず、終了契約の所在だけを示す。
         guidance = (
-            f"作業を始める前に、`agent-toolkit:{review_batch_observation.ANSWER_TRANSITIONS}`を全文読み、"
+            f"作業を始める前に、manage-wiスキル（`agent-toolkit:{review_batch_observation.ANSWER_TRANSITIONS}`）を起動し、"
             "「`atk run-skill`の過去の実行のUWI」に従って過去の実行のUWIを照会してください。"
         )
         if data.get("batch_manifest"):
             # batchの手順書は起動から保存までの手順全体であり、終了契約に含めない。
             guidance += (
                 "\nbatchの起動から保存までは、"
-                f"`agent-toolkit:{review_batch_observation.BATCH_PLAYBOOK}`を全文読んで従ってください。"
+                f"review-sessionスキル（`agent-toolkit:{review_batch_observation.BATCH_PLAYBOOK}`）の"
+                "「複数セッションの非同期振り返り」に従ってください。"
             )
-        guidance += f"\n次の終了契約: 完了報告の手順書`{completion_playbook_path()}`の全文を読んでください。"
+        if isinstance(skill := data.get("skill"), str) and skill_modes.is_wi_submit(skill):
+            # pyfltr: allow-comment 独立WI投入は結果を投入元へ返すため、報告用UWIを保存する完了報告の手順書を終了契約にしない。
+            guidance += (
+                "\n次の終了契約: 起動入力の`arguments`が示す手順書の「投入セッション契約」に従い、"
+                "finishの保存で終えてください。報告用UWIは保存しません。"
+            )
+        else:
+            guidance += f"\n次の終了契約: 完了報告の手順書`{completion_playbook_path()}`の全文を読んでください。"
         parts.append(
             message_format.auto_message(
                 "起動入力: " + html.escape(json.dumps(data, ensure_ascii=False)) + "\n" + guidance,
@@ -368,6 +376,8 @@ def main(payload_text: str, *, host: str = "claude") -> int:
                 operation_skills.forget_subject(session_id, subject)
             if source == "compact" and subject == MAIN_AGENT_ID:
                 work_contract.reset_notice(session_id)
+            if source == "compact":
+                progress_self_check.reset_notice(session_id, subject)
             if session_temp is not None:
                 temp_text = _subagent_temp_notice(session_temp, payload.get("agent_id"))
                 temp_context = _llm_notice(temp_text)

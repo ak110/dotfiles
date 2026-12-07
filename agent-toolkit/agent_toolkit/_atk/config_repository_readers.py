@@ -14,7 +14,6 @@ from agent_toolkit._common.next_action import ActionableError
 class _ReaderReadiness(enum.Enum):
     READY = enum.auto()
     LEGACY_IN_USE = enum.auto()
-    NO_COMPATIBLE_RECEIVER = enum.auto()
     INDETERMINATE = enum.auto()
 
 
@@ -22,10 +21,6 @@ _RETRY_REGISTRATION = {
     _ReaderReadiness.LEGACY_IN_USE: (
         "旧版を使う作業が残っています",
         "旧版での作業が終わるか、新しい管理サービスへ引き継ぐまで待つ",
-    ),
-    _ReaderReadiness.NO_COMPATIBLE_RECEIVER: (
-        "新しい管理サービスで登録を読める状態になっていません",
-        "dotfilesを更新してから管理サービスを起動し直す",
     ),
     _ReaderReadiness.INDETERMINATE: (
         "管理サービスの状態を確認できません",
@@ -66,16 +61,18 @@ def _prepare() -> _ReaderReadiness:
                 return _ReaderReadiness.LEGACY_IN_USE
             if None in legacy:
                 return _ReaderReadiness.INDETERMINATE
-            compatible = [
-                (current, agents_generation_index.generation_process_liveness(current["process"]))
-                for _, data in snapshots
-                if (current := _compatible_current(data)) is not None and current.get("ready")
-            ]
-            anchor = next((current for current, liveness in compatible if liveness is True), None)
-            if anchor is None:
-                if any(liveness is None for _, liveness in compatible):
-                    return _ReaderReadiness.INDETERMINATE
-                return _ReaderReadiness.NO_COMPATIBLE_RECEIVER
+            # 旧版が使用中でないことは上で確かめたため、互換の世代の稼働は求めない。  pyfltr: allow-comment
+            # 稼働中の世代を優先し、無ければ記録だけの互換の世代を使う。  pyfltr: allow-comment
+            # それも無ければ起動情報を写さずに境界だけを書く。  pyfltr: allow-comment
+            compatible = [current for _, data in snapshots if (current := _compatible_current(data)) is not None]
+            anchor = next(
+                (
+                    current
+                    for current in compatible
+                    if current.get("ready") and agents_generation_index.generation_process_liveness(current["process"]) is True
+                ),
+                next(iter(compatible), None),
+            )
             for directory, data in snapshots:
                 if not _fenced(data):
                     _fence(data, anchor)
@@ -109,16 +106,15 @@ def _compatible_current(data: dict[str, Any]) -> dict[str, Any] | None:
 
 
 def _fenced(data: dict[str, Any]) -> bool:
-    return (
-        data.get("repository_reader_minimum") == list(agents_generation_index.REPOSITORY_READER_MINIMUM)
-        and _compatible_current(data) is not None
+    return data.get("repository_reader_minimum") == list(agents_generation_index.REPOSITORY_READER_MINIMUM) and (
+        _compatible_current(data) is not None or all(entry.get("retired") for entry in _legacy_entries(data))
     )
 
 
-def _fence(data: dict[str, Any], anchor: dict[str, Any]) -> None:
+def _fence(data: dict[str, Any], anchor: dict[str, Any] | None) -> None:
     legacy = _legacy_entries(data)
     current = _compatible_current(data)
-    if current is None:
+    if current is None and anchor is not None:
         # 切替前の受付でも参照する復旧候補だけを確保し、別の名前空間の生存・接続先は流用しない。pyfltr: allow-comment
         generation = anchor["generation"]
         current = {
@@ -132,7 +128,7 @@ def _fence(data: dict[str, Any], anchor: dict[str, Any]) -> None:
         data["generations"][generation] = current
         data["current"] = generation
         data["next_epoch"] += 1
-    else:
+    elif current is not None:
         # 切替のロック取得前に従来の受付が取得した予約も、現行受付より前に置く。pyfltr: allow-comment
         old_epoch = current["epoch"]
         required_epoch = max((entry["epoch"] + 1 for entry in legacy), default=old_epoch)

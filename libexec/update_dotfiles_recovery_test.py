@@ -24,7 +24,6 @@ import update_dotfiles_runtime  # noqa: E402  # pylint: disable=wrong-import-pos
 import update_dotfiles_stash  # noqa: E402  # pylint: disable=wrong-import-position
 import update_dotfiles_stashing  # noqa: E402  # pylint: disable=wrong-import-position
 from update_dotfiles_test_helpers import (  # noqa: E402  # pylint: disable=wrong-import-position
-    _REAL_PROCESS_ITER,
     _REAL_UPDATE_GIT_WITH_RECOVERY,
     _assert_saved_changes_survive_gc,
     _create_git_pair,
@@ -36,15 +35,16 @@ from update_dotfiles_test_helpers import (  # noqa: E402  # pylint: disable=wron
     _prepare_dirty,
     _TimeoutPopen,
     _track_mise_lock,
-    _UnreadableGitProcess,
 )
-from update_dotfiles_test_helpers import _isolate_sync_report as _isolate_sync_report  # noqa: E402  # pylint: disable=wrong-import-position
+from update_dotfiles_test_helpers import _isolate_update_reports as _isolate_update_reports  # noqa: E402  # pylint: disable=wrong-import-position
 from update_dotfiles_test_helpers import _logs_environment as _logs_environment  # noqa: E402  # pylint: disable=wrong-import-position
 from update_dotfiles_test_helpers import _no_codex_processes as _no_codex_processes  # noqa: E402  # pylint: disable=wrong-import-position
 from update_dotfiles_test_helpers import _own_git_process_scan as _own_git_process_scan  # noqa: E402  # pylint: disable=wrong-import-position
 from update_dotfiles_test_helpers import _real_stash_runtime as _real_stash_runtime  # noqa: E402  # pylint: disable=wrong-import-position
 from update_dotfiles_test_helpers import _separate_git_recovery as _separate_git_recovery  # noqa: E402  # pylint: disable=wrong-import-position
 from update_dotfiles_test_helpers import _skip_agent_toolkit_prepare as _skip_agent_toolkit_prepare  # noqa: E402  # pylint: disable=wrong-import-position
+
+pytestmark = pytest.mark.usefixtures("own_process_tree")
 
 
 def test_save_worktree_uses_repository_launcher(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -102,7 +102,7 @@ def test_alternate_index_is_passed_only_to_update_git(monkeypatch: pytest.Monkey
     main_pull = index_of(lambda argv: argv[:2] == ["chezmoi", "git"] and str(plugin) not in argv)
     assert len(stash) == 1 and None not in stash
     assert main_pull == stash
-    assert index_of(lambda argv: str(plugin) in argv and "pull" in argv) == {None}
+    assert index_of(lambda argv: str(plugin) in argv and "fetch" in argv) == {None}
     assert index_of(lambda argv: argv[:2] == ["chezmoi", "init"]) == {None}
 
 
@@ -195,7 +195,7 @@ class TestGitConflictRecovery:
     )
     @pytest.mark.parametrize("dirty", [False, True])
     def test_rebase_conflict_preserves_original_commit_and_tracks_upstream(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, dirty: bool
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, dirty: bool, capsys: pytest.CaptureFixture[str]
     ) -> None:
         local, seed, _remote = _create_git_pair(tmp_path)
         (local / "tracked.txt").write_text("local commit\n", encoding="utf-8")
@@ -217,13 +217,23 @@ class TestGitConflictRecovery:
         result = _REAL_UPDATE_GIT_WITH_RECOVERY(1, 5, timeout=30)
 
         recovery_refs = _git(local, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads").splitlines()
-        recovery = next(line.split()[1] for line in recovery_refs if "refs/heads/update-dotfiles-recovery-" in line)
+        recovery_ref, recovery_head = next(
+            line.split() for line in recovery_refs if line.startswith("refs/heads/update-dotfiles-recovery-")
+        )
+        recovery_branch = recovery_ref.removeprefix("refs/heads/")
+        recovery_line = next(line for line in capsys.readouterr().err.splitlines() if f"git switch {recovery_branch}" in line)
         assert result == 0
         assert _git(local, "rev-parse", "HEAD") == _git(local, "rev-parse", "@{upstream}")
-        assert recovery == original_head
+        assert recovery_head == original_head
+        assert recovery_line.count(recovery_branch) == 1
         assert (local / "tracked.txt").read_text(encoding="utf-8") == "upstream\n"
         if dirty:
+            saved = _git(local, "for-each-ref", "--format=%(refname)", "refs/worktree")
+            assert f"git stash apply --index {saved}" in recovery_line
+            assert recovery_line.count(saved) == 1
             _assert_saved_changes_survive_gc(local, tmp_path)
+        else:
+            assert "git stash apply" not in recovery_line
 
     @pytest.mark.cpu_limit(
         1.0,
@@ -267,21 +277,6 @@ class TestGitConflictRecovery:
         assert _git(local, "rev-parse", "HEAD") == _git(local, "rev-parse", "@{upstream}")
         assert {"tracked.txt", "staged.txt", untracked_name} <= set(saved_paths)
         _assert_saved_changes_survive_gc(local, tmp_path, untracked_name=untracked_name)
-
-    @pytest.mark.cpu_limit(
-        1.0,
-        reason=("実Gitの状態・履歴を使う結合境界。修正前Linux4並列全件計測の所有CPU最大0.380秒。"),
-    )
-    def test_foreign_unreadable_git_process_does_not_block_recovery(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
-    ) -> None:
-        """試験外の照会不能なgitプロセスがあっても、回復処理へ到達して退避と上流追従を終える。"""
-        foreign = _UnreadableGitProcess(pid=-1)
-        original = _REAL_PROCESS_ITER
-        monkeypatch.setattr(
-            sys.modules[__name__], "_REAL_PROCESS_ITER", lambda *args, **kwargs: iter([foreign, *original(*args, **kwargs)])
-        )
-        self.test_dirty_restore_conflict_keeps_recoverable_ref_and_clean_upstream(monkeypatch, tmp_path, "日本語 space.txt")
 
 
 @pytest.mark.usefixtures("real_stash_runtime")
@@ -542,3 +537,28 @@ def test_published_head_refuses_unverified_successor(
     assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=10, published_head=successor) == 0
     assert _git(local, "rev-parse", "HEAD") == successor
     assert (local / "tracked.txt").read_text(encoding="utf-8") == "公開B\n"
+
+
+@pytest.mark.usefixtures("real_stash_runtime")
+def test_published_head_keeps_head_ahead_of_published(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    local, seed, _remote = _create_git_pair(tmp_path)
+    (seed / "tracked.txt").write_text("公開A\n", encoding="utf-8")
+    published = git_repository.commit_all(seed, "公開A")
+    _git(seed, "push")
+    _git(local, "fetch", "origin")
+    monkeypatch.setattr(update_dotfiles_runtime, "DOTFILES_ROOT", local)
+    assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=10, published_head=published) == 0
+    (local / "tracked.txt").write_text("push前の統合\n", encoding="utf-8")
+    ahead = git_repository.commit_all(local, "push前の統合")
+
+    assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=10, published_head=published) == 0
+    assert _git(local, "rev-parse", "HEAD") == ahead
+    assert (local / "tracked.txt").read_text(encoding="utf-8") == "push前の統合\n"
+    assert _git(local, "status", "--porcelain") == ""
+
+    (seed / "tracked.txt").write_text("公開B\n", encoding="utf-8")
+    diverged = git_repository.commit_all(seed, "公開B")
+    _git(seed, "push")
+    _git(local, "fetch", "origin")
+    assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=10, published_head=diverged) == 1
+    assert _git(local, "rev-parse", "HEAD") == ahead

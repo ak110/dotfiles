@@ -2,7 +2,8 @@
 
 常駐のオーケストレーター（agents_server上のLLMのセッション）を起こし、交代させ、生かしておく。
 
-スーパーバイザーは判断をしない。担当のturn終了・ユーザーの伝言・急ぎのWIの新着・時刻の契機・定期の仕事の期日をオーケストレーターのturnの区切りで1通にまとめて送り、
+スーパーバイザーは判断をしない。担当のturn終了・ユーザーの伝言・急ぎのWIの新着・時刻の契機・定期の仕事の期日をオーケストレーターのturnの区切りで1通にまとめて送り
+（結果の保留中はすぐに、モデルのturnが続く間は最古の項目が`DELIVERY_DEADLINE_SECONDS`を超えた時に送る）、
 オーケストレーターが止まったか交代を求めた時に後任を起動するだけである（設計は`docs/development/design-process-loop-llm-orchestrator.md`）。
 スーパーバイザーの記録（`state.json`）は配送の読み位置（知らせ済みの急ぎのWIの名前を含む）とオーケストレーターの会話IDだけで、
 レーンとWIの状態は持たない（正はレーンの登録・WIのリース・Git）。
@@ -13,17 +14,31 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
-import datetime
 import json
 import pathlib
-import shutil
-import uuid
-from collections.abc import Iterable, Mapping
-from typing import Any, Literal, Protocol
+from typing import Any
 
-from agent_toolkit._atk.loop import periodic, retention
+from agent_toolkit._atk.loop import periodic, retention, state_file
+from agent_toolkit._atk.loop.supervisor_inbox import Inbox
+from agent_toolkit._atk.loop.supervisor_lines import clock, integration_line, item_line, kept_line, periodic_line
+from agent_toolkit._atk.loop.supervisor_records import (
+    DELIVERED,
+    DELIVERY_DEADLINE_SECONDS,
+    IN_TURN_RETRY_SECONDS,
+    KEPT_HEADING,
+    LAUNCH_TIMEOUT_SECONDS,
+    SEND_FAILED,
+    SEND_FAILURE_LIMIT_SECONDS,
+    UNDELIVERABLE,
+    UNRESUMABLE,
+    Operations,
+    Outcome,
+    SessionInfo,
+    deliverable,
+    load,
+)
 from agent_toolkit._atk.wi import process_loop_release
-from agent_toolkit._common import context_policy, display_time, progress_service_load, service_load, session_registry_state
+from agent_toolkit._common import context_policy, progress_service_load
 from agent_toolkit._common.atomic_file import atomic_write
 
 WORK_DIRECTORY = "work"
@@ -33,7 +48,13 @@ hookはオーケストレーターの判別に使う。
 """
 FAILURE_WINDOW_SECONDS = 3600
 FAILURE_LIMIT = 3
-"""この時間内にこの回数だけオーケストレーターが止まったら、起こし直さずにスーパーバイザーを止める。  pyfltr: allow-comment"""
+"""この時間内にこの回数だけオーケストレーターが止まったら、起こし直しを`FAILURE_PAUSE_SECONDS`休む。  pyfltr: allow-comment"""
+FAILURE_PAUSE_SECONDS = 1800
+"""停止の上限に達した後、オーケストレーターの起動を休む時間。休んだ後は失敗を数え直して起動を試す。  pyfltr: allow-comment
+
+起動し直しを続けて費用がかさむのを防ぎつつ、原因が解けたら手作業の再起動なしに復旧させる。
+スーパーバイザーを終えてsystemdに起動し直させると、残った失敗の記録で直後に再び止まり、10秒ごとの試行を繰り返すため、自身で休む。
+"""
 DISTRIBUTION_QUIET_SECONDS = 600
 DISTRIBUTION_LIMIT_SECONDS = 1800
 """配布物の更新による交代は、最後の変化からQUIETたつか、最初の不一致からLIMITたった後のturnの区切りで行う。
@@ -47,20 +68,7 @@ LABEL = "オーケストレーター"
 UNREACHABLE = "unreachable"
 """agents_serverへ照会できなかった。オーケストレーターが止まったとは見なさず、次の点検で確かめ直す。  pyfltr: allow-comment"""
 
-BOOT_PROMPT = """process-loopのオーケストレーターとして動く。
-`agent-toolkit:process-loop`スキルを読み、目的・制約・判断基準に従う。
-状態は会話に持たず、レーンの登録、WI（`atk wi list`）、Gitから毎回読み直して続ける。
-交代で起動された時は、スーパーバイザーの最初の伝言にある前任の引き継ぎを読む。
-担当の起動・送信・停止、レーンとWIの状態を変える`atk`の操作は`atk wi process-loop exec -- <atkの引数>`で行う。
-この操作はスーパーバイザーの会話IDを所有者にするので、オーケストレーターが交代しても担当・レーン・WIのリースの所有は変わらない。
-agents_serverのMCPツールで担当を起動しない（所有がオーケストレーターの会話に付き、交代で失われる）。
-担当の終了は`atk agents wait`で待たずにturnを終える。
-スーパーバイザーが担当のturn終了・ユーザーの伝言・急ぎのWIの新着・時刻の契機・定期の仕事の期日で次のturnを起こす。
-各turnの最後の応答は先頭行を`状態: completed`にし、そのturnで行ったことと次に待つ契機を短く書く。
-オーケストレーターとして続けられない時だけ、続行できない区分と理由で返す（スーパーバイザーは後任を起動する）。
-コンテキストの使用量が目安を超えたと知らされたら、作業の区切りで引き継ぎ（進行中の意図と約束だけ）をファイルに書き、
-`atk wi process-loop handoff --file <ファイル>`で交代を求めてturnを終える。
-"""
+BOOT_PROMPT = "`agent-toolkit:process-loop`スキルを読み、その手順に従ってオーケストレーターとして動く。"
 
 CONTRACT = """# process-loopのオーケストレーターの作業契約
 
@@ -69,152 +77,7 @@ CONTRACT = """# process-loopのオーケストレーターの作業契約
 """
 
 
-@dataclasses.dataclass(frozen=True)
-class Launch:
-    state: str
-    session_id: str | None = None
-    detail: str = ""
-
-
-@dataclasses.dataclass(frozen=True)
-class SessionInfo:
-    status: str | None  # Noneはagents_serverが会話を知らない  # pyfltr: allow-comment
-    tokens: float | None = None
-    window: float | None = None
-    usage_limited: bool = False
-    resets_at: float | None = None
-
-
-_USAGE_LIMIT_MARKERS = ("usagelimit", "usage_limit", "usage limit", "hit your limit")
-
-
-def usage_limit(value: Mapping[str, Any]) -> tuple[bool, float | None]:
-    """`atk agents show`の結果から、利用上限による失敗かと、分かれば解除予定時刻（epoch秒）を返す。
-
-    agents_serverは利用上限を`api_error`（`type: usage_limit`か`http_status: 429`、`resets_at`）と、
-    終了の`error`（Claudeの`usageLimit`・`apiErrorStatus: 429`、Codexの`codexErrorInfo: usageLimitExceeded`）に残す。
-    待つ種類の上限ならagents_server自身が待つので、ここに届くのは待たない種類（週次の上限など）の失敗である。
-    pyfltr: allow-comment
-    """
-    found: list[float] = []
-    limited = False
-
-    def visit(node: object) -> None:
-        nonlocal limited
-        if isinstance(node, Mapping):
-            for key, item in node.items():
-                if key in ("resets_at", "resetsAt", "retry_at") and isinstance(item, str):
-                    with contextlib.suppress(ValueError):
-                        stamp = datetime.datetime.fromisoformat(item)
-                        if stamp.tzinfo is not None:
-                            found.append(stamp.timestamp())
-                if (
-                    key == "usageLimit"
-                    or (key in ("http_status", "apiErrorStatus") and item == 429)
-                    or (key == "type" and item == "usage_limit")
-                ):
-                    limited = True
-                visit(item)
-        elif isinstance(node, list):
-            for item in node:
-                visit(item)
-        elif isinstance(node, str) and any(marker in node.casefold() for marker in _USAGE_LIMIT_MARKERS):
-            limited = True
-
-    visit({key: value.get(key) for key in ("api_error", "error")})
-    return limited, (max(found) if limited and found else None)
-
-
-class Operations(Protocol):
-    """スーパーバイザーが外部（agents_server）へ行う操作。試験では偽物に差し替える。  pyfltr: allow-comment"""
-
-    def start(self, key: str, arguments: Mapping[str, Any]) -> Launch: ...
-    def stop(self, session_id: str) -> None: ...
-    def info(self, session_id: str) -> SessionInfo: ...
-    def send(self, session_id: str, text: str) -> str | None: ...
-    def journal(self) -> Iterable[Mapping[str, Any]]: ...
-    def urgent(self) -> Iterable[str] | None:
-        """着手前（inbox・processing）で`priority: urgent`のWIのファイル名。読めなければNone。  pyfltr: allow-comment"""
-
-    def notify(self, title: str) -> None: ...
-    def read_service_load(self) -> service_load.Snapshot | None: ...
-    def registered_lanes(self) -> set[str] | None:
-        """レーンの登録にある割当識別子。登録を読めなければNone。  pyfltr: allow-comment"""
-
-
-Outcome = Literal["continue", "stop"]
-
-DELIVERED = frozenset({"reply_started", "steered", "reply_duplicate"})
-"""agents_serverが本文をオーケストレーターへ渡したと確定した配送の結果。  pyfltr: allow-comment"""
-UNDELIVERABLE = frozenset({"reply_handoff_required", "reply_ambiguous"})
-"""このオーケストレーターへは届けられない（成否を照合できない）配送の結果。後任へ同じ項目を送る。  pyfltr: allow-comment"""
-LAUNCH_TIMEOUT_SECONDS = 600
-"""起動の結果がこの時間確定しなければ失敗とみなし、次の試行へ進む。  pyfltr: allow-comment
-
-後で現れたオーケストレーターは止める。
-"""
-
-
-@dataclasses.dataclass
-class State:
-    """スーパーバイザーの永続状態。受付のファイルは内容をここへ書いてから移し、項目は配送が確定してから消す。
-
-    配送は少なくとも1回で、重複はありうる。項目は安定したID（待機記録の連番、受付ファイル名）を持ち、
-    オーケストレーターは処理済みのIDを無視する。  pyfltr: allow-comment
-    """
-
-    supervisor_id: str
-    orchestrator: str | None = None
-    generation: int = 0
-    launch_attempt: int = 0
-    launch_since: float | None = None
-    abandoned: list[str] = dataclasses.field(default_factory=list)
-    distribution: str = ""
-    ingested: int = 0
-    pending: list[dict[str, Any]] = dataclasses.field(default_factory=list)
-    last_wake_at: float = 0.0
-    token_notice: bool = False
-    orchestrators: list[dict[str, Any]] = dataclasses.field(default_factory=list)
-    pending_handoff: dict[str, str] | None = None
-    rotation_notice: dict[str, str] | None = None
-    failures: list[float] = dataclasses.field(default_factory=list)
-    urgent_seen: list[str] = dataclasses.field(default_factory=list)
-    urgent_seq: int = 0
-    distribution_seen: str | None = None
-    """採用済みと異なる配布物の値のうち最後に見たもの。Noneは不一致が無い。  pyfltr: allow-comment"""
-    distribution_first_at: float | None = None
-    distribution_changed_at: float | None = None
-    usage_limit_until: float | None = None
-    """オーケストレーターが利用上限で失敗した時、後任を起動せずに待つ期限。  pyfltr: allow-comment"""
-    periodic_sent: dict[str, float] = dataclasses.field(default_factory=dict)
-    """定期の仕事ごとに、期日の行を最後に届けた時刻。単独で起こし直す間隔の判定に使う。  pyfltr: allow-comment"""
-    load_seen: dict[str, int] = dataclasses.field(default_factory=dict)
-    periodic_origin: float | None = None
-    """定期の仕事の期日を、記録も配送も無い時に数える起点（最初のオーケストレーターの起動）。  pyfltr: allow-comment
-
-    `orchestrators`を刈り込んでも変わらないよう、専用の値に持つ。
-    """
-    orchestrators_pruned_until: float | None = None
-    """`orchestrators`を刈り込んだ境界。残る最古の世代の起動時刻で、これより前の世代は記録に無い。  pyfltr: allow-comment"""
-    legacy_scheduler_id: str | None = None
-    """旧スケジューラーの記録（`process-loop/state.json`）を消す前に移した`scheduler_id`。  pyfltr: allow-comment
-
-    消費の集計（`wi-stage-costs`）が旧スケジューラーの起動したレーンを判別するために残す。
-    """
-
-
-def _load(path: pathlib.Path) -> State:
-    try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
-    except OSError, ValueError:
-        raw = None
-    if not isinstance(raw, dict) or not isinstance(raw.get("supervisor_id"), str):
-        return State(supervisor_id=str(uuid.uuid4()))
-    fields = {field.name for field in dataclasses.fields(State)}
-    return State(**{key: value for key, value in raw.items() if key in fields})
-
-
-class Supervisor:
+class Supervisor(Inbox):
     def __init__(self, directory: pathlib.Path, ops: Operations, *, state_dir: pathlib.Path | None = None) -> None:
         """`state_dir`を渡すと、最初の点検でその配下の旧方式の記録を消す。  pyfltr: allow-comment
 
@@ -225,7 +88,7 @@ class Supervisor:
         self.state_dir = state_dir
         directory.mkdir(parents=True, exist_ok=True)
         (directory / WORK_DIRECTORY).mkdir(exist_ok=True)
-        self.state = _load(directory / "state.json")
+        self.state = load(directory)
         if self.state.periodic_origin is None and self.state.orchestrators:
             self.state.periodic_origin = float(self.state.orchestrators[0].get("started_at") or 0) or None
         self._save()
@@ -237,18 +100,23 @@ class Supervisor:
         return self.state.supervisor_id
 
     def _save(self) -> None:
-        atomic_write(self.directory / "state.json", json.dumps(dataclasses.asdict(self.state), ensure_ascii=False))
+        atomic_write(self.directory / state_file.NAME, json.dumps(dataclasses.asdict(self.state), ensure_ascii=False))
 
     def step(self, now: float, distribution: str) -> Outcome:
         """1回の点検。  pyfltr: allow-comment
 
-        担当の終了は毎回取り込み、送信と交代はオーケストレーターのturnの区切りでだけ行う。
+        担当の終了は毎回取り込み、交代はオーケストレーターのturnの区切りでだけ行う。
+        送信はturnの区切りと結果の保留中に行い、モデルのturnが続く間は最古の項目が期限を超えた時だけ行う。
         """
         st = self.state
         self._ingest()
         self._housekeep(now)
         self._reap_abandoned()
         self._observe_distribution(now, distribution)
+        self._audit(now)
+        self._stamp_pending(now)
+        if st.failure_pause_until is not None and (paused := self._await_failure_pause(now)) is not None:
+            return paused
         if st.pending_handoff is not None:
             return self._continue_handoff(now, distribution)
         if st.orchestrator is None:
@@ -257,8 +125,21 @@ class Supervisor:
             return self._await_usage_limit(now, distribution)
         info = self.ops.info(st.orchestrator)
         if info.status in ("running", "pending", "starting", UNREACHABLE):
+            if info.status == "running" and st.send_failed_since is not None:
+                st.send_failed_since = None
+                self._save()
+            # 交代は保留中のバックグラウンドの処理も止めるので、turnの区切りまで待つ。  # pyfltr: allow-comment
+            if (
+                info.status == "running"
+                and (info.result_held or self._overdue(now))
+                and (st.in_turn_retry_at is None or now >= st.in_turn_retry_at)
+            ):
+                return self._wake(now, distribution, info, in_turn=True)
             return "continue"
-        if info.status not in ("completed",):
+        # 照会で不明（None）な会話は、turnを終えて保持期限で解放され、  # pyfltr: allow-comment
+        # 管理サービスの手元でだけ再開できるものを含む。  # pyfltr: allow-comment
+        # 照会は登録簿しか読めないので、turnの区切りとして扱い、起こしの送信の結果で交代を決める。  # pyfltr: allow-comment
+        if info.status not in ("completed", None):
             if info.usage_limited:
                 # 同じアカウントの後任も同じ上限で失敗するので、交代せず失敗にも数えずに解除を待つ。  # pyfltr: allow-comment
                 st.usage_limit_until = (
@@ -266,7 +147,7 @@ class Supervisor:
                 )
                 self._save()
                 print(
-                    f"オーケストレーターが利用上限で止まった。{_clock(st.usage_limit_until)}まで待ってから後任を起動する",
+                    f"オーケストレーターが利用上限で止まった。{clock(st.usage_limit_until)}まで待ってから後任を起動する",
                     flush=True,
                 )
                 return "continue"
@@ -286,7 +167,43 @@ class Supervisor:
             return self._begin_handoff(now, distribution, "配布物の更新")
         if info.tokens is not None and info.tokens >= context_policy.rotation_ceiling(info.window):
             return self._begin_handoff(now, distribution, f"コンテキスト使用量{int(info.tokens)}が上限を超えた")
+        if (missed := self._missed_wake(info)) is not None:
+            print(f"起こしの伝言でオーケストレーターの新しいturnが始まらなかった（{missed}）。後任を起動する", flush=True)
+            return self._begin_handoff(now, distribution, f"起こしの伝言で新しいturnが始まらなかった（{missed}）", failure=True)
         return self._wake(now, distribution, info)
+
+    def _stamp_pending(self, now: float) -> None:
+        """溜まった時刻を持たない項目へ今の時刻を付ける。配送の期限と監査役の途絶の判定に使う。  pyfltr: allow-comment"""
+        stamped = False
+        for item in self.state.pending:
+            if "queued_at" not in item:
+                item["queued_at"] = now
+                stamped = True
+        if stamped:
+            self._save()
+
+    def _overdue(self, now: float) -> bool:
+        stamps = [float(item["queued_at"]) for item in self.state.pending if deliverable(item) and "queued_at" in item]
+        return bool(stamps) and now - min(stamps) >= DELIVERY_DEADLINE_SECONDS
+
+    def _missed_wake(self, info: SessionInfo) -> str | None:
+        """前回の起こしで新しいturnが始まらず、同じ会話へ送り直さない時、その理由を返す。  pyfltr: allow-comment
+
+        再開が初期化で失敗すると、会話は前のturnの状態（`completed`と同じ開始時刻）に戻る。
+        未確定が同じ会話で2回続いた時は後任へ渡し、1回目の未確定だけ送り直す。
+        配送の失敗が確定した結果（`reply_failed`など）は送った時点で`UNDELIVERABLE`として後任へ渡すため、ここへは来ない。
+        """
+        st = self.state
+        record = st.wake_unconfirmed
+        if record is None:
+            return None
+        if record.get("session_id") != st.orchestrator or record.get("started_at") != info.started_at:
+            st.wake_unconfirmed = None
+            self._save()
+            return None
+        if int(record.get("count") or 0) >= 2:
+            return str(record.get("delivery") or "配送の結果が未確定")
+        return None
 
     def _await_usage_limit(self, now: float, distribution: str) -> Outcome:
         """利用上限の解除を待つ。待つ間も停止要求には従い、期限の後は後任を起動する。  pyfltr: allow-comment"""
@@ -299,6 +216,25 @@ class Supervisor:
             return "continue"
         st.usage_limit_until = None
         return self._begin_handoff(now, distribution, "利用上限の解除を待った後の再開")
+
+    def _await_failure_pause(self, now: float) -> Outcome | None:
+        """停止の上限による休止の間は起動しない。停止要求には従い、期限を過ぎたらNoneを返して続ける。  pyfltr: allow-comment"""
+        st = self.state
+        assert st.failure_pause_until is not None
+        if (self.directory / "stop.json").exists():
+            (self.directory / "stop.json").unlink(missing_ok=True)
+            return "stop"
+        if now < st.failure_pause_until:
+            return "continue"
+        st.failure_pause_until = None
+        self._save()
+        (self.directory / "stopped.json").unlink(missing_ok=True)
+        print("停止の上限による休止を終え、オーケストレーターの起動を再び試す", flush=True)
+        return None
+
+    def record_service_scope(self, scope: str) -> None:
+        self.state.service_scope = scope
+        self._save()
 
     def _observe_distribution(self, now: float, distribution: str) -> None:
         """採用済みの配布物との不一致と、値が変わった時刻を記録する。  pyfltr: allow-comment
@@ -326,10 +262,21 @@ class Supervisor:
             or now - st.distribution_first_at >= DISTRIBUTION_LIMIT_SECONDS
         )
 
-    def _arguments(self) -> dict[str, Any]:
+    def _write_contract(self) -> pathlib.Path:
+        """契約を、固定の目的・制約と、届けた続けて守る指示から書く。  pyfltr: allow-comment"""
         contract = self.directory / "contract.md"
-        if not contract.exists():
-            atomic_write(contract, CONTRACT)
+        text = CONTRACT
+        if self.state.kept:
+            rows = [kept_line(item) for item in self.state.kept]
+            text += f"\n{KEPT_HEADING}\n\n解除の知らせが届くまで、交代の後も従うユーザーの指示。\n\n" + "\n".join(rows) + "\n"
+        with contextlib.suppress(OSError):
+            if contract.read_text(encoding="utf-8") == text:
+                return contract
+        atomic_write(contract, text)
+        return contract
+
+    def _arguments(self) -> dict[str, Any]:
+        contract = self._write_contract()
         return {
             "cwd": str(self.directory / WORK_DIRECTORY),
             "mode": "delegate",
@@ -423,7 +370,9 @@ class Supervisor:
         st.distribution = distribution
         st.distribution_seen = st.distribution_first_at = st.distribution_changed_at = None
         st.token_notice = False
+        st.send_failed_since = None
         st.last_wake_at = now
+        st.wake_unconfirmed = None
         if st.periodic_origin is None:
             st.periodic_origin = now
         st.orchestrators.append(
@@ -444,91 +393,22 @@ class Supervisor:
         return len(st.failures) >= FAILURE_LIMIT
 
     def _failed(self, now: float, detail: str) -> Outcome:
-        atomic_write(self.directory / "stopped.json", json.dumps({"at": now, "detail": detail}, ensure_ascii=False))
-        self.ops.notify("process-loopのスーパーバイザーが止まった")
-        return "stop"
-
-    def _read_request(self, name: str) -> dict[str, Any] | None:
-        path = self.directory / name
-        try:
-            request = json.loads(path.read_text(encoding="utf-8"))
-        except FileNotFoundError:
-            return None
-        except OSError, ValueError:
-            request = None
-        return request if isinstance(request, dict) else {}
+        """停止の上限に達した。失敗を数え直し、`FAILURE_PAUSE_SECONDS`だけ起動を休んでから再び試す。  pyfltr: allow-comment"""
+        st = self.state
+        st.failures = []
+        st.failure_pause_until = now + FAILURE_PAUSE_SECONDS
+        self._save()
+        atomic_write(
+            self.directory / "stopped.json",
+            json.dumps({"at": now, "detail": detail, "resume_at": st.failure_pause_until}, ensure_ascii=False),
+        )
+        resume = clock(st.failure_pause_until)
+        print(f"{detail}。{resume}までオーケストレーターの起動を休み、その後に再び試す", flush=True)
+        self.ops.notify(f"process-loopのオーケストレーターを起動できないため、{resume}まで休んでから再び試す")
+        return "continue"
 
     def orchestrator_sessions(self) -> set[str]:
         return {str(record["session_id"]) for record in self.state.orchestrators}
-
-    def _ingest(self) -> None:
-        """待機記録の新しい行とユーザーの伝言を項目として状態へ写す。写した後に受付のファイルを移す。
-
-        待機記録はrootの木の全ての待機が案内した行を持つ。項目にするのはスーパーバイザー宛てのturn終了だけで、
-        他の担当宛ての行はその担当が受け取り済みであり、進捗やAPI再試行の通知など終了でない行は起こす契機に含めない。
-        読み位置は全行で進める。  pyfltr: allow-comment
-        """
-        st = self.state
-        known = {item["id"] for item in st.pending}
-        own = self.orchestrator_sessions()
-        entries = sorted(
-            (entry for entry in self.ops.journal() if isinstance(entry.get("seq"), int) and entry["seq"] > st.ingested),
-            key=lambda entry: entry["seq"],
-        )
-        if entries and entries[0]["seq"] > st.ingested + 1 and st.ingested:
-            st.pending.append({"id": f"lost-{entries[0]['seq']}", "lost": entries[0]["seq"] - 1 - st.ingested})
-        for entry in entries:
-            raw = entry.get("row")
-            row: Mapping[str, Any] = raw if isinstance(raw, Mapping) else {}
-            session = row.get("session_id")
-            if session not in own and entry.get("recipient") == st.supervisor_id and _turn_end(entry):
-                st.pending.append(
-                    {
-                        "id": f"end-{entry['seq']}",
-                        "session": session,
-                        "status": row.get("status"),
-                        "body": self._keep_body(entry["seq"], row.get("agent_message_path")),
-                    }
-                )
-            st.ingested = entry["seq"]
-        inbox = sorted((self.directory / "inbox").glob("*.json")) if (self.directory / "inbox").is_dir() else []
-        for path in inbox:
-            if f"msg-{path.stem}" in known:
-                continue
-            try:
-                text = str(json.loads(path.read_text(encoding="utf-8"))["text"])
-            except OSError, ValueError, KeyError, TypeError:
-                text = f"（読めない伝言 {path.name}）"
-            st.pending.append({"id": f"msg-{path.stem}", "text": text})
-        urgent_changed = self._ingest_urgent()
-        if not entries and not inbox and not urgent_changed:
-            return
-        self._save()
-        sent = self.directory / "inbox" / "sent"
-        for path in inbox:
-            sent.mkdir(parents=True, exist_ok=True)
-            shutil.move(path, sent / path.name)
-
-    def _ingest_urgent(self) -> bool:
-        """新しく急ぎになったWIを項目にする。急ぎでなくなった名前は忘れ、再び急ぎになれば別のIDで知らせ直す。
-
-        IDは急ぎになった回ごとに連番を付ける。再配送は同じID、新しい急ぎの発生は別のIDになる。  pyfltr: allow-comment
-        """
-        st = self.state
-        found = self.ops.urgent()
-        if found is None:
-            return False
-        current = sorted(set(found))
-        if current == st.urgent_seen:
-            return False
-        queued = {item.get("urgent") for item in st.pending}
-        for name in current:
-            if name in st.urgent_seen or name in queued:
-                continue
-            st.urgent_seq += 1
-            st.pending.append({"id": f"urgent-{st.urgent_seq}", "urgent": name})
-        st.urgent_seen = current
-        return True
 
     def _housekeep(self, now: float) -> None:
         """起動後の最初の点検で旧方式の記録を消し、周期ごとに期限を過ぎた記録と世代を消す。  pyfltr: allow-comment
@@ -587,24 +467,20 @@ class Supervisor:
         st.orchestrators_pruned_until = float(st.orchestrators[0].get("started_at") or now)
         self._save()
 
-    def _keep_body(self, seq: int, source: object) -> str | None:
-        if not isinstance(source, str):
-            return None
-        target = self.directory / "events" / f"{seq}.md"
-        if not target.exists():
-            try:
-                text = pathlib.Path(source).read_text(encoding="utf-8", errors="replace")
-            except OSError:
-                return source
-            target.parent.mkdir(parents=True, exist_ok=True)
-            atomic_write(target, text)
-        return str(target)
+    def _wake(self, now: float, distribution: str, info: SessionInfo, *, in_turn: bool = False) -> Outcome:
+        """`in_turn`は会話が実行中（モデルのturnの途中か結果の保留中）の送信。  pyfltr: allow-comment
 
-    def _wake(self, now: float, distribution: str, info: SessionInfo) -> Outcome:
+        届かなくても交代せずに送り直しを待つ。
+        """
         st = self.state
         assert st.orchestrator is not None
         items = list(st.pending)
-        lines = [_item_line(item) for item in items]
+        # 監査役の結果は返却の本文を含むので末尾に置く。  # pyfltr: allow-comment
+        # 画面は最初の監査の行より前の行を他の項目として数える。  # pyfltr: allow-comment
+        # 伝言の無い結果だけでは起こさない。  # pyfltr: allow-comment
+        lines = [item_line(item) for item in items if "audit" not in item]
+        audits = [item_line(item) for item in items if "audit" in item]
+        loud = any("audit" in item and not item.get("quiet") for item in items)
         rotation = st.rotation_notice
         if rotation is not None:
             note = rotation.get("note") or "（無し）"
@@ -613,26 +489,63 @@ class Supervisor:
             )
         cutoff, slot = process_loop_release.release_cutoff(now)
         if st.last_wake_at < cutoff <= now:
-            lines.append(f"- リリースの便（{_clock(slot)}）の締切（{_clock(cutoff)}）を過ぎた。")
+            lines.append(f"- リリースの便（{clock(slot)}）の締切（{clock(cutoff)}）を過ぎた。")
         due = self._due_jobs(now)
-        if lines or any(standalone for _, _, standalone in due):
-            lines += [_periodic_line(job, done) for job, done, _ in due]
+        if lines or loud or any(standalone for _, _, standalone in due):
+            lines += [periodic_line(job, done) for job, done, _ in due]
         tokens_over = context_policy.boundary_due(info.tokens)
-        load_seen = self._load_notice(lines) if lines else None
-        if lines and tokens_over and not st.token_notice:
+        load_seen = self._load_notice(lines) if lines or loud else None
+        if lines or loud:
+            lines += [integration_line(*group) for group in self.ops.integration_queue()]
+        if (lines or loud) and tokens_over and not st.token_notice:
             lines.append(
                 f"- コンテキスト使用量が{int(info.tokens or 0)}で目安{context_policy.BOUNDARY_TOKENS}を超えた。"
                 "作業の区切りで引き継ぎを書き、atk wi process-loop handoff --file <ファイル>で交代を求める。"
             )
-        if not lines:
+        if not lines and not loud and info.status is None:
+            lines.append("- 確認: 解放された会話が送信で再開できるかを確かめるために起こした。新しい契機は無い。")
+        if not lines and not loud:
             return "continue"
-        delivery = self.ops.send(st.orchestrator, f"[スーパーバイザーから {_clock(now)}]\n" + "\n".join(lines))
+        lines += audits
+        delivery = self.ops.send(st.orchestrator, f"[スーパーバイザーから {clock(now)}]\n" + "\n".join(lines))
+        if in_turn and delivery not in DELIVERED:
+            st.in_turn_retry_at = now + IN_TURN_RETRY_SECONDS
+            self._save()
+            print(f"実行中のオーケストレーターへ伝言を届けられなかった（{delivery}）。送り直すかturnの区切りで送る", flush=True)
+            return "continue"
+        if delivery == UNRESUMABLE:
+            print("オーケストレーターへ送信で再開できなかった。後任を起動する", flush=True)
+            return self._begin_handoff(now, distribution, "オーケストレーターが止まった（送信で再開できない）", failure=True)
         if delivery in UNDELIVERABLE:
+            print(f"オーケストレーターへ伝言を届けられなかった（{delivery}）。後任を起動する", flush=True)
             return self._begin_handoff(now, distribution, f"オーケストレーターへ伝言を届けられない（{delivery}）", failure=True)
+        if delivery == SEND_FAILED:
+            if st.send_failed_since is None:
+                st.send_failed_since = now
+                self._save()
+            if now - st.send_failed_since < SEND_FAILURE_LIMIT_SECONDS:
+                return "continue"
+            minutes = SEND_FAILURE_LIMIT_SECONDS // 60
+            return self._begin_handoff(
+                now, distribution, f"オーケストレーターへの送信が{minutes}分失敗し続けた（再開できない）", failure=True
+            )
         if delivery not in DELIVERED:
+            previous = st.wake_unconfirmed or {}
+            same = previous.get("session_id") == st.orchestrator and previous.get("started_at") == info.started_at
+            st.wake_unconfirmed = {
+                "session_id": st.orchestrator,
+                "started_at": info.started_at,
+                "delivery": delivery,
+                "count": (int(previous.get("count") or 0) if same else 0) + 1,
+            }
+            self._save()
             return "continue"
+        st.send_failed_since = None
+        st.wake_unconfirmed = None
+        st.in_turn_retry_at = None
         delivered = {item["id"] for item in items}
         st.pending = [item for item in st.pending if item["id"] not in delivered]
+        self._apply_kept(items, now)
         st.last_wake_at = now
         st.periodic_sent.update({job.key: now for job, _, _ in due})
         if rotation is not None:
@@ -692,48 +605,5 @@ class Supervisor:
         return {key: fresh[-1].sequence}
 
 
-def _periodic_line(job: periodic.Job, done: float | None) -> str:
-    previous = _clock(done) if done is not None else "記録なし"
-    return (
-        f"- 定期: {job.title}の期日（前回 {previous}）。{job.action}。"
-        f"済んだらatk wi process-loop periodic-done {job.key}で記録する。"
-    )
-
-
-def _turn_end(entry: Mapping[str, Any]) -> bool:
-    """turn終了を案内した行か。進捗の通知・API再試行など終了でない行と、行の無い旧版のrunの印は除く。
-
-    現行の終了は`end:`の鍵を持つ（同じ配送の通知の鍵が並ぶことがある）。旧版の待機から写した行は
-    `legacy-run:<run>:<session>`の鍵を持ち、終了の行だけが終了状態を持つ。  pyfltr: allow-comment
-    """
-    keys = [key for key in entry.get("keys") or () if isinstance(key, str)]
-    if any(key.startswith("end:") for key in keys):
-        return True
-    raw = entry.get("row")
-    row: Mapping[str, Any] = raw if isinstance(raw, Mapping) else {}
-    legacy = any(key.startswith("legacy-run:") and key.endswith(f":{row.get('session_id')}") for key in keys)
-    return legacy and row.get("status") in session_registry_state.TERMINAL_STATUSES
-
-
-def _item_line(item: Mapping[str, Any]) -> str:
-    head = f"- [{item['id']}]"
-    if "lost" in item:
-        return (
-            f"{head} 待機記録が古い行を畳んだため、"
-            f"スーパーバイザー宛ての担当のturn終了を含みうる行{item['lost']}件を読めなかった。"
-            "atk wi process-loop exec -- agents list --include-terminatedで担当の状態を確かめる。"
-        )
-    if "urgent" in item:
-        return f"{head} 急ぎ（urgent）のWI {item['urgent']} が着手前に加わった。選定と稼働中の担当への割り込みを判断する。"
-    if "text" in item:
-        return f"{head} ユーザーの指示（/intervene経由）: {item['text']}"
-    body = item.get("body") or "（本文なし）"
-    return f"{head} 担当 {item.get('session')} のturnが終わった。状態 {item.get('status')}。本文 {body}"
-
-
 def _report(message: str) -> None:
     print(message, flush=True)
-
-
-def _clock(at: float) -> str:
-    return display_time.format_display_time(at)

@@ -5,6 +5,7 @@ import pytest
 from _pytest.capture import CaptureResult
 
 from agent_toolkit import atk
+from agent_toolkit._atk.wi.batch import parse_show_batch
 from agent_toolkit._testing.atk_support import _make_subprocess_fake
 from agent_toolkit.atk_test import _FIXED_TIMESTAMP, _setup_notes, _write_awi_file, _write_uwi_file
 
@@ -138,3 +139,47 @@ class TestShowStatusFilter:
         assert exc_info.value.code == 0
         captured = capsys.readouterr()
         assert f"### {_FIXED_TIMESTAMP}-001.md [inbox/unanswered]" in captured.out
+
+
+class TestShowUnansweredNextAction:
+    _NAME = f"{_FIXED_TIMESTAMP}-001.md"
+
+    @pytest.mark.parametrize(
+        ("options", "next_action"),
+        [
+            ([], f"次の操作: ユーザーへ尋ね直さず、まず`atk wi show {_NAME} --pull`で取り直す"),
+            (["--skip-pull"], f"次の操作: ユーザーへ尋ね直さず、まず`atk wi show {_NAME} --pull`で取り直す"),
+            (
+                ["--pull"],
+                f"次の操作: ユーザーへ尋ね直さず、次の`atk wi wait`が返った時に`atk wi show {_NAME} --pull`で取り直す",
+            ),
+        ],
+    )
+    def test_named_unanswered_uwi_warns_on_stderr_without_changing_body(
+        self, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], options: list[str], next_action: str
+    ) -> None:
+        notes = _setup_notes(tmp_path)
+        _write_uwi_file(notes, self._NAME, question="q1", answer="")
+
+        captured = _run_wi(capsys, tmp_path, 0, ["wi", "show", self._NAME, *options])
+
+        assert f"警告: {self._NAME}を未回答として表示した。" in captured.err
+        assert next_action in captured.err.splitlines()
+        assert "警告:" not in captured.out
+        assert "次の操作:" not in captured.out
+        entries = parse_show_batch(captured.out)
+        assert [entry.original_name for entry in entries] == [self._NAME]
+        assert "警告:" not in entries[0].raw_text
+
+    @pytest.mark.parametrize("kind", ["answered", "awi", "all"])
+    def test_answered_awi_and_all_listing_do_not_warn(
+        self, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], kind: str
+    ) -> None:
+        notes = _setup_notes(tmp_path)
+        _write_uwi_file(notes, self._NAME, question="q1", answer="回答あり" if kind == "answered" else "")
+        _write_awi_file(notes, "fb-001.md", body="本文1")
+        argv = {"answered": [self._NAME], "awi": ["fb-001.md"], "all": ["--all"]}[kind]
+
+        captured = _run_wi(capsys, tmp_path, 0, ["wi", "show", *argv])
+
+        assert "未回答として表示した" not in captured.err

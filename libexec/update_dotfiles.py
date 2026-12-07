@@ -70,6 +70,7 @@ import re
 import subprocess
 import sys
 import time
+from collections.abc import Generator
 from typing import Any
 
 import filelock
@@ -260,9 +261,15 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="dotfilesを取得し、chezmoiで反映する")
     parser.add_argument("command", nargs="?", choices=["logs"], help="logs: 直近1回の更新実行の保存ログを表示する")
     parser.add_argument("--mode", choices=dotfiles_mode.MODES, help="導入モードを保存して適用する")
-    parser.add_argument("--prune", action="store_true", help="現在のモードで不要なツールとキャッシュを削除する")
+    parser.add_argument("--prune", action="store_true", help="互換入力。不要ツールとキャッシュは通常更新でも整理する")
     parser.add_argument("--no-sudo", action="store_true", help="管理一時資源の回収でsudoやUACを使わない")
-    parser.add_argument("--published-head", help="取得・検収済みの上流commitの完全OIDだけへfast-forwardする。pullは行わない。")
+    parser.add_argument(
+        "--published-head",
+        help=(
+            "取得・検収済みの上流commitの完全OIDだけへfast-forwardする。HEADが先行していればHEADを保ち、"
+            "pluginの配布物をこのOIDの内容から作る。pullは行わない。"
+        ),
+    )
     args = parser.parse_args([] if argv is None else argv)
     if args.published_head is not None and not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", args.published_head):
         parser.error("--published-headには取得・検収済みの完全OIDを指定してください")
@@ -333,7 +340,9 @@ def _runners(context: _Context) -> dict[str, update_dotfiles_stages.Runner]:
                 if returncode != 0:
                     update_dotfiles_runtime.continue_after_failure(
                         update_dotfiles_runtime.current_stage_title or f"dotfilesプラグイン {plugin.name}: git pull",
-                        f"{plugin}で git status と git pull --rebase を実行して原因を確かめてください。",
+                        "直前のエラー出力で原因を確かめ、接続・認証・上流の未設定・rebaseの競合ならその原因を解消してください。"
+                        f"未commitの変更が原因なら、{plugin}で git status --short を実行し、持ち主がcommit・pushした後"
+                        "（自分の変更ならcommitした後）に update-dotfiles を再実行してください。",
                         update_dotfiles_runtime.last_stderr_tail,
                     )
         return 0
@@ -441,12 +450,31 @@ def _post_update(argv: list[str]) -> int:
     return 0
 
 
+@contextlib.contextmanager
+def _acquire_update_lock() -> Generator[None]:
+    lock = filelock.FileLock(str(update_dotfiles_runtime.LOCK_PATH), preserve_lock_file=True)
+    try:
+        lock.acquire(timeout=0)
+    except filelock.Timeout:
+        print(
+            f"他のupdate-dotfilesの完了を待っています（最大{update_dotfiles_runtime.LOCK_TIMEOUT_SEC:.0f}秒）。",
+            file=sys.stderr,
+            flush=True,
+        )
+        lock.acquire(timeout=update_dotfiles_runtime.LOCK_TIMEOUT_SEC)
+    try:
+        yield
+    finally:
+        lock.release()
+
+
 def main(argv: list[str] | None = None) -> int:
     """更新処理を排他ロック下で直列実行し、最終exit codeを返す。"""
     args = _parse_args(argv)
     if args.command == "logs":
         return _show_logs()
     update_dotfiles_runtime.current_run_id = f"{time.time_ns()}-{os.getpid()}"
+    update_dotfiles_runtime.published_head = args.published_head
     update_dotfiles_runtime.current_stage_title = None
     update_dotfiles_runtime.last_stderr_tail = None
     update_dotfiles_runtime.continued_failures.clear()
@@ -478,14 +506,8 @@ def main(argv: list[str] | None = None) -> int:
             lock_dir = update_dotfiles_runtime.LOCK_PATH.parent
             lock_dir.mkdir(parents=True, exist_ok=True)
             try:
-                with filelock.FileLock(
-                    str(update_dotfiles_runtime.LOCK_PATH),
-                    timeout=update_dotfiles_runtime.LOCK_TIMEOUT_SEC,
-                    preserve_lock_file=True,
-                ):
+                with _acquire_update_lock():
                     dotfiles_mode.select(args.mode)
-                    if args.prune:
-                        os.environ["DOTFILES_PRUNE"] = "1"
                     returncode = update_dotfiles_stages.run_stages(
                         _runners(_Context(args=args, total=total, git_timeout=git_timeout)),
                         fatal=(update_dotfiles_process.GitReclaimError,),
@@ -525,6 +547,7 @@ def main(argv: list[str] | None = None) -> int:
             return update_dotfiles_runtime.finish(0)
         finally:
             update_dotfiles_runtime.current_run_id = None
+            update_dotfiles_runtime.published_head = None
             update_dotfiles_runtime.current_stage_title = None
             update_dotfiles_runtime.last_stderr_tail = None
             update_dotfiles_runtime.continued_failures.clear()

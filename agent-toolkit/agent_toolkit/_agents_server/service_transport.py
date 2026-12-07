@@ -138,6 +138,7 @@ def namespaces(caller: runtime_environment.CallerContext) -> tuple[pathlib.Path,
 
 
 def plugin_caller(caller: runtime_environment.CallerContext, root: pathlib.Path) -> runtime_environment.CallerContext:
+    root = service_distribution.service_root(root)
     environment = {**caller.environment, delegated_session.CALLER_PLUGIN_ROOT_ENV: str(root)}
     if not environment.get(service_distribution.SCOPE_ENV) and environment.get(service_distribution.UPDATE_ENV) != "1":
         base_caller = dataclasses.replace(caller, environment={**environment, service_distribution.UPDATE_ENV: "1"})
@@ -145,6 +146,11 @@ def plugin_caller(caller: runtime_environment.CallerContext, root: pathlib.Path)
         if scope:
             environment[service_distribution.SCOPE_ENV] = scope
     return dataclasses.replace(caller, environment=environment)
+
+
+def current_scope(caller: runtime_environment.CallerContext, root: pathlib.Path) -> str:
+    """`root`のコードで動く呼出元がつながる管理領域を、`SCOPE_ENV`へ渡して同じ領域を選べる値で返す。  pyfltr: allow-comment"""
+    return plugin_caller(caller, root).environment.get(service_distribution.SCOPE_ENV) or service_distribution.NORMAL_SCOPE
 
 
 def endpoint(directory: pathlib.Path, generation: str) -> str:

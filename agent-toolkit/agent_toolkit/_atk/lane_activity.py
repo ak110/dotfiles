@@ -23,6 +23,7 @@ from agent_toolkit._common import (
 from agent_toolkit._common.wait_schedule import get_wait_timeout
 from agent_toolkit._git import command as git_command
 from agent_toolkit._git import worktrees as git_worktrees
+lazy from agent_toolkit._atk import claude_bash_wrapper
 lazy from agent_toolkit._common import bash_invocations, session_registry, shell_segments, task_documents
 
 # 所有側の解放応答は短い制御操作であり、LLMの結果待機TTLまで引き延ばさない。
@@ -187,9 +188,9 @@ def session_activity(worktree: pathlib.Path) -> str | None:
 def caller_chain() -> frozenset[str]:
     """統合を呼び出した担当と、その委譲元の連鎖を登録簿と同じ識別子で返す。
 
-    起点は呼出元のホストsessionとし、レーンの所有session（`SESSION_ENV`）は別の寿命を持つ識別子のため使わない。
+    起点は呼出元のホストsessionとし、レーンを操作する会話（`SESSION_ENV`）は別の寿命を持つ識別子のため使わない。
     Codexの委譲先は起動元のClaude Codeの`CLAUDE_CODE_SESSION_ID`を継承し得るため、値を持つ両方の変数を起点にする。
-    委譲元は統合中に作業ツリー全体へ作用する操作をしない契約のため、書込主体から外す。
+    委譲元は統合中に作業ツリー全体へ作用する操作をしない契約のため、書込主体から外す。  pyfltr: allow-comment
     """
     directory = session_registry.registry_directory()
     chain: set[str] = set()
@@ -262,8 +263,13 @@ def _process_argument_paths(argument: str, *, strict: bool, shell_body: bool) ->
 
 def _overlong_shell_paths(body: str) -> Iterator[pathlib.Path]:
     # シェル本文全体で失敗した要素から、後続の文や別のファイル名の参照までは否定できない。  # pyfltr: allow-comment
+    # Bashツールの前置きは展開を含むため、作る側と同じ形の時だけ外して静的な値と残りを走査する。  # pyfltr: allow-comment
+    parts = claude_bash_wrapper.split(body)
+    bodies, prefix_words = (body,), ()
+    if parts is not None:
+        bodies, prefix_words = parts.bodies, parts.paths
     try:
-        words = bash_invocations.bash_reference_words(body)
+        words = (*(word for text in bodies for word in bash_invocations.bash_reference_words(text)), *prefix_words)
     except ValueError as error:
         raise _ShellUndetermined from error
     if not words:
@@ -407,21 +413,6 @@ def _exited_and_collected(session_id: str, state_root: pathlib.Path) -> bool:
         return registry_index.result_collected(session_id, info.turn_seq, state_root=state_root)
     except OSError:
         return False
-
-
-def has_unignored_changes(worktree: pathlib.Path, *, read_only: bool = False) -> bool:
-    if not read_only:
-        prepare_unignored(worktree)
-    return bool(
-        _lane_records.git(
-            worktree,
-            "--no-optional-locks",
-            "status",
-            "--porcelain=v1",
-            "--untracked-files=all",
-            "--ignore-submodules=none",
-        )
-    )
 
 
 def prepare_unignored(worktree: pathlib.Path) -> None:

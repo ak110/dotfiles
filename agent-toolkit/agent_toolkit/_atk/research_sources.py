@@ -15,6 +15,7 @@ from __future__ import annotations
 import dataclasses
 import datetime
 import functools
+import http.client
 import itertools
 import json
 import pathlib
@@ -30,7 +31,7 @@ from typing import Any
 from agent_toolkit._atk import config, config_settings, research_subscriptions, research_x_budget, weekly_schedule
 from agent_toolkit._atk.wi import layout, sync
 from agent_toolkit._atk.wi.entry_text import parse_frontmatter
-from agent_toolkit._common import env_values, network_retry, session_review
+from agent_toolkit._common import env_values, network_failures, network_retry, session_review
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._git import command as git
 
@@ -77,9 +78,10 @@ RESULT_UWI = {
         "各購読提案に対象・追加か削除か・根拠・実行するフラグと値を書き、同じUWIで選べるようにする。"
     ),
     "without_proposals": (
-        "提案が0件の回は、`--question-type=post-approval`の作業完了報告（表題を`# 報告:`で始め、"
-        "冒頭を「<実行日>の<対象リポジトリ名>の作業結果について、この対応で問題ありませんか？」とする）へ、"
-        "読んだ情報源と件数を書く。"
+        "提案が0件の回は、`--question-type=post-approval`の作業完了報告へ読んだ情報源と件数を書く。"
+        "表題は「# 報告: 週次の外部情報の調査の結果（<実行日>、<対象リポジトリ名>）」、"
+        "冒頭の問いは「<実行日>の週次の外部情報の調査（<対象リポジトリ名>）の結果について、この対応で問題ありませんか？」とし、"
+        "問いの次に`atk run-skill`が週次の予定で起動した調査であることを1文で書く。"
     ),
     "common": (
         "読了の記録は `atk run-script research-sources -- --mark-read <source>...` で行う。"
@@ -219,6 +221,10 @@ def commit_positions(slot: str) -> bool:
     return True
 
 
+def _retryable_public_read(error: Exception) -> bool:
+    return network_failures.is_incomplete_response(error) or network_retry.is_transient_error(error)
+
+
 def default_fetch(url: str, headers: dict[str, str]) -> tuple[int, bytes]:
     request = urllib.request.Request(url, headers={"User-Agent": _USER_AGENT, **headers})
 
@@ -227,7 +233,7 @@ def default_fetch(url: str, headers: dict[str, str]) -> tuple[int, bytes]:
             return response.status, response.read()
 
     try:
-        return network_retry.retry_call(read, deadline=time.monotonic() + TIMEOUT_SECONDS)
+        return network_retry.retry_call(read, deadline=time.monotonic() + TIMEOUT_SECONDS, retry_if=_retryable_public_read)
     except urllib.error.HTTPError as error:
         with error:
             return error.code, error.read()
@@ -269,7 +275,7 @@ def _approved_x_fetch(fetch: Fetch, approval: research_x_budget.Approval) -> Fet
 def _get_json(fetch: Fetch, url: str, headers: dict[str, str] | None = None) -> Any:
     try:
         status, body = fetch(url, headers or {})
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, http.client.HTTPException) as error:
         raise SourceError(f"接続できない: {type(error).__name__}") from error
     if status != 200:
         raise SourceError(f"HTTP {status}{_error_title(body)}")

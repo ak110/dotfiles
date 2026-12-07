@@ -34,6 +34,17 @@
 
 `atk`の共通起動は、一時root直下の各子（通常ファイルを含む）について配下を含む最終更新が7日を超え、登録済みworktreeを含まず、使用中の保持配布物でないものを回収する。
 保持配布物の複製（`agents-server-plugin-root-*`）だけは、更新のたびに配布元ごとに作られて溜まるため、最終使用から1日（`PLUGIN_ROOT_MAX_AGE_SECONDS`）で回収する（[保持配布物の扱い](internals-agents-server-state-retention.md)）。
+会話の領域（`session-*`）のうち終了を確かめた領域も、日次掃引が配下の最終更新から1日（`FINISHED_SESSION_MAX_AGE_SECONDS`）で領域ごと回収する。
+登録簿がある会話は`resolve`の`TERMINAL`か`RELEASED`で終了を確かめ、無い会話は`.owner-process`か`session_activity`が記録したプロセスの終了で確かめる。
+委譲先の`.owner-process`は担当より長く動く主体を記録する場合があるため、登録簿の判定を優先し、その時は領域自身の`.owner-process`を保護に使わない。
+未回収の結果を持つ担当（`pending_session_ids`）は従来どおり期限によらず残す。
+登録簿の委譲元を辿って生存を確かめられた祖先を持つ担当と、処理中のAWIの`lease`が指す会話の領域は7日の期限に従う。
+処理中のAWIか登録簿を読めない時は守る対象が分からないため、1日の期限を当てない。
+終了を判定できない領域も7日に従う。
+2026年12月7日にeuryaleで会話の領域が約66GiBに達した。
+作業用の複製を作成者が回収する規範（2回採用）と、所有の印による空き不足時の回収は、どちらも容量を減らせていなかった。
+そこで回収の契機を担当の行動から、作成時に決まる所有と終了の判定へ移した（AWI `20261207-112541-001.md`）。
+終了から1日を超えて同じ`session_id`で再開した会話は空の領域から始まるため、会話の終了後に参照する記録は作成時にAWIの本文へ書く。
 掃引は走査の前に判定基準時刻を取得するため、作成直後の使用中領域は必ずこの条件になる。
 誤って消した領域は回復できず、保持した領域は次回の掃引が実際の時刻で再判定して回収できるため、不確実な時刻は保持側へ倒す（2026年11月1日、公開検証の受入テストで子pytestの一時領域が掃引で消えたCI失敗への対処）。
 worktreeは`.git`ファイルが領域外の実在するgitdirを指し、そのgitdirの逆参照が自身の`.git`ファイルと一致する場合だけ保持する。
@@ -105,7 +116,7 @@ handoffの抽出は成功時に`conversation.md`だけを残し、失敗時だ�
 原本を参照できない場合は返却に直接記録する（`design-review-acceptance.md`）。
 完成条件の根拠、引き継ぎ記録と再開入力はセッションのmanaged-tempへ置き、作業ツリーとともに捨ててよいものだけを`.git`を含む個別の領域へ置く。
 寿命の異なる保存物を同じ領域へ置くと、作業ツリーの回収で参照先が失われるためである（削除前の障害事例集`docs/development/incidents-data-security.md`「データ破壊と喪失」の2026年10月6日の項）。
-セッションのmanaged-tempの記録と領域自体はSessionEndで削除せず、7日掃引で回収する。
+セッションのmanaged-tempの記録と領域自体はSessionEndで削除せず、日次掃引で回収する（終了を確かめた会話は1日、それ以外は7日）。
 SessionEndは`--resume`や`send_message`で同じ会話が続く場合にもturnごとに発火するためである。
 配下の再生成環境は記録と分け、所有・消費終了と使用参照を確認して先に回収する。
 通常終了の自領域と既存の日次掃引は`_atk/managed_temp/resources.py`の同じ判定を使い、正常reviewの全量bundleは成功保存後の既存回収を使う。
@@ -117,7 +128,7 @@ venv・node_modules・targetは再生成入力と形式を、専用キャッシ�
 
 ## MQ管理リポジトリの分岐回復
 
-private-notesのGit操作と分岐回復に実行時に適用する規範は、[`agent-toolkit:manage-wi/references/states-and-dependencies.md`「対象リポジトリとprivate-notesの区別」](../../agent-toolkit/skills/manage-wi/references/states-and-dependencies.md)が定める。
+private-notesのGit操作と分岐回復に実行時に適用する規範は、[`agent-toolkit:manage-wi/SKILL.md`「対象リポジトリとprivate-notesの区別」](../../agent-toolkit/skills/manage-wi/SKILL.md#対象リポジトリとprivate-notesの区別)が定める。
 
 通常のWI保存はローカルcommitまでで結果を返し、裏の同期が受信し、統合して送信する。
 受信中は追跡refではなく同期専用refへ取り込み、実際に作業ツリーや履歴を変える区間でprivate-notesのロックを保持する。

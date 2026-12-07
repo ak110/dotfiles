@@ -18,7 +18,8 @@ agent-toolkitの実効設定は`atk config list`で一覧表示し、`atk config
 ### `~/.claude/settings.json`
 
 - `autoMemoryEnabled`: `false`（自動メモリー機能を無効化）
-- `showClearContextOnPlanAccept`: `true`（plan mode承認時にコンテキストクリアの選択肢を表示）
+- `feedbackDrafts`: `"off"`（`SendFeedback`ツールを除去し、Claudeによるフィードバック下書きの自動作成を無効化）
+- `showClearContextOnPlanAccept`: `false`（plan mode承認時のコンテキストクリアの案内を表示しない）
 - `env.CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR`: `"1"`（Bash呼び出しごとに作業ディレクトリをプロジェクトへ戻す）
 - `env.CLAUDE_CODE_NO_FLICKER`: `"1"`（画面のちらつきを抑制）
 - `env.CLAUDE_CODE_EXPERIMENTAL_CODE_MODE`: `"1"`（対応する新規ターミナル会話でCode Modeを有効化。`claude_code_mode`が`false`なら`"0"`）
@@ -32,6 +33,9 @@ agent-toolkitの実効設定は`atk config list`で一覧表示し、`atk config
 配布した値へ戻すには、`~/.claude/settings.json`の`modelSettings.<モデル>.autoCompactWindow`を削除する。
 トップレベルの`autoCompactWindow`は`update-dotfiles`が設定を更新するたびに配布した値で上書きするため、全モデル共通の値を手で変えても次の更新で戻る。
 値を変えて残すには`/autocompact`を使う（[設定の仕様](https://code.claude.com/docs/en/settings-reference#modelsettings)）。
+
+`feedbackDrafts`はトップレベルの配布値であり、`/config`で変えても次の`update-dotfiles`で`"off"`へ戻る。
+恒久的に変える場合は配布原本`share/claude_settings_json_managed.json`を編集し、`update-dotfiles`で反映する。
 
 ### Code Mode
 
@@ -50,12 +54,6 @@ Code Modeを使うかは共有設定`claude_code_mode`（`atk config set claude_
 - 素の`claude`は`~/.claude/settings.json`の`env.CLAUDE_CODE_EXPERIMENTAL_CODE_MODE`に従う。
   同じホストで変えた場合は、変えた時点でこの値も書き換わり、次の起動から反映される。
   別のホストで変えた場合は、このホストで最初にClaude Codeを起動した時に書き換わるため、その次の起動から反映される。
-
-### `/config`コマンド
-
-- `Verbose output`: 有効
-- `Default permission mode`: `Auto mode`
-- `Language`: `Japanese`
 
 ### `/plugin`コマンド
 
@@ -154,7 +152,8 @@ cloneの場所と巡回の有無は端末ごとに保存する。
 端末ごとの保存先のパスは共有しない。
 Claudeの認証情報とXのBearerトークンは[端末ごとの接続設定](claude-code-connections.md#認証の用意)へ保存する。
 
-同期先の無い環境では、全ての設定を端末に保存する。
+private-notesにGitの同期先（remote）が無い時も、共有する設定はprivate-notesの`atk-config.json`へ保存してcommitし、同期先ができてから同期する。
+private-notes自体の無い端末では、全ての設定を端末に保存する。
 環境変数と一時指定は従来どおり保存値より優先する。
 
 同期先へ届かない間にcommitした共有設定は、届いた後の同期で同期先の内容の上へ載せ直す。
@@ -174,10 +173,16 @@ cloneのoriginが登録と違う場合は関連付けない。
 既存の端末の巡回有無はこの関連付けで変わらない。
 pathの無い登録は`atk config repos list`に「この端末には未登録」と表示され、その端末では巡回しない。
 originが無くパスでしか識別できない登録は、端末側だけに残る。
+この登録と、private-notesの無い端末の登録は、`atk config repos list`と設定画面に「この端末だけ」と保存先の理由を表示する。
+
+端末の`config.json`に残る共通の値（共有の仕組みより前に登録したリポジトリの共通属性と、共有する設定キーの値）は、atkの次の実行（`atk config`・`atk wi`・`atk serve`）で自動的に共有設定へ移る。
+ユーザーの操作は要らない。
+共有に同じ登録かキーがあり値が違う場合は、他の端末が既に使っている共有の値を残す。
+この端末で使わなかった値は、実行時の警告と設定画面の該当する登録に表示する。
+共有設定で削除済みの登録について端末に残る記録は消す。
+共有設定へ書けない間は移行を次の実行へ持ち越し、その間も共有の値を優先して端末の値と合わせて動く。
 
 ### 未知の設定キーと重複保存の扱い
 
-設定ファイルの自動移行は行わない。
 廃止されたキーや未知のキーが`config.json`か`atk-config.json`に残っていても、読み込み時に無視する。
-共有設定キーがローカルの`config.json`にもある場合は、ローカルの値を使う。
-共有設定の値を使うには、ローカルの`config.json`から該当キーを消す。
+共有設定キーがローカルの`config.json`にもある場合は、共有設定の値を使い、ローカルの値は[設定の共有](#設定の共有)の自動移行で共有設定へ移すか消す。

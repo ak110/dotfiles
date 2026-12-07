@@ -9,6 +9,7 @@ import typing
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import uwi_scan
+from agent_toolkit._atk.wi import waits as _waits
 from agent_toolkit._atk.wi.constants import (
     BULK_SOURCE_STATES,
     TRANSITION_EXPLICIT_STATES,
@@ -32,7 +33,7 @@ from agent_toolkit._atk.wi.web_input import WebInputError
 _AGENT_REMOVE_NEXT_ACTION = "削除はユーザーへ依頼する。不要になった項目なら`atk wi reject`で不採用にする"
 
 _AGENT_PROCESSING_HOLD_NEXT_ACTION = (
-    "別セッションが処理中の要求を改訂する場合は保留せず、`agent-toolkit:manage-wi/references/states-and-dependencies.md`「状態と依存」の処理中の項目の扱いに従い、"
+    "別セッションが処理中の要求を改訂する場合は保留せず、`agent-toolkit:manage-wi/SKILL.md`「保留と本文修正」の処理中の項目の扱いに従い、"
     "書き換えたい内容を新しい項目として投入するか`atk wi edit --append`で追記する。"
     "自セッションの作業`process-wi`（`/atk-mode process-wi`）が処理中の項目を回答待ちなどで保留する場合は"
     "`--state=processing`を付けて再実行する"
@@ -103,6 +104,23 @@ def _implicit_terminal_source_states(action: str) -> tuple[str, ...]:
             ),
         )
     )
+
+
+def validate_wait_options(
+    action: str, *, cooldown_days: int | None, cooldown_reason: str | None, hold_reason: str | None
+) -> tuple[str | None, str | None]:
+    """冷却期限の契機と保留の理由を検査し、正規化した`(契機, 理由)`を返す。  pyfltr: allow-comment
+
+    `--cooldown-days`には契機を必須とし、期限を付けない操作の契機と、hold以外の保留の理由は拒否する。
+    """
+    if cooldown_days is not None:
+        reason = _waits.require_cooldown_reason(cooldown_reason, deadline_option="--cooldown-days")
+    else:
+        _waits.reject_reason_without_deadline(cooldown_reason, deadline_option="--cooldown-days")
+        reason = None
+    if hold_reason is not None and action != "hold":
+        raise WebInputError("保留の理由はholdでだけ指定できます", next_action="保留の理由の指定を外して再実行する")
+    return reason, _waits.normalize_reason(hold_reason, option="--reason")
 
 
 def validate_transition_options(

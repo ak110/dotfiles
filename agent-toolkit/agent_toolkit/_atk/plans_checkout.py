@@ -248,19 +248,26 @@ def checkout_ci_review(
                 f"指定したCI対応レビュー指摘管理表が見つかりません: {relative}",
                 next_action="保存したCI対応レビュー指摘管理表の絶対パスか、保存先からの相対パスを指定する",
             )
-        if os.path.lexists(working):
+        sources = _plans_bundle.with_similar_review(saved)
+        destinations = tuple(working.with_name(source.name) for source in sources)
+        conflicts = tuple(path for path in destinations if os.path.lexists(path))
+        if conflicts:
             raise _wi_web_input.WebInputError(
-                f"作業先に同名ファイルがあります: {working}",
+                f"作業先に同名ファイルがあります: {conflicts[0]}",
                 next_action="表示されたファイルを作業先の外へ退避してから再実行する",
             )
-        content = saved.read_bytes()
+        snapshots = {source.name: source.read_bytes() for source in sources}
         working.parent.mkdir(parents=True, exist_ok=True)
-        descriptor = os.open(working, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        copied: list[pathlib.Path] = []
         try:
-            with os.fdopen(descriptor, "wb") as output:
-                output.write(content)
-            write_checkout_record(relative, {relative.name: content}, duplicate_error=duplicate_error, directory=directory)
+            for destination in destinations:
+                descriptor = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                copied.append(destination)
+                with os.fdopen(descriptor, "wb") as output:
+                    output.write(snapshots[destination.name])
+            write_checkout_record(relative, snapshots, duplicate_error=duplicate_error, directory=directory)
         except Exception:
-            working.unlink(missing_ok=True)
+            for path in copied:
+                path.unlink(missing_ok=True)
             raise
-        return (working,)
+        return destinations

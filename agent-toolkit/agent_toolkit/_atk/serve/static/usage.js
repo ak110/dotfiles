@@ -1,14 +1,15 @@
-import {formatDisplayTime, valueLabel, recordUpdateSuccess, runUpdateRetry, setDisplayedReadError, BASE_PATH, SERVE_HOST} from "./common.js";
+import {formatDisplayTime, valueLabel, recordUpdateSuccess, EMPTY_LABELS, runUpdateRetry, setDisplayedReadError, BASE_PATH, SERVE_HOST} from "./common.js";
 import {registerScreen} from "./shell.js";
 import {DAY, displayTimeFromSeconds, forecast, quotaName, quotaRowTitle, quotaScope} from "./usage_display.js";
 import {initializePayg, renderPayg, usePaygSnapshot, updatePayg, updateRemotePaygHosts} from "./usage_payg.js";
+import {createSettingsHostRow} from "./settings_view.js";
 
 const view = document.getElementById("usage-content");
 const refreshButton = document.getElementById("usage-refresh");
 const antigravity = document.getElementById("usage-antigravity");
 const antigravityLoading = document.getElementById("usage-antigravity-loading");
 const antigravityWindows = document.getElementById("usage-antigravity-windows");
-const percent = new Intl.NumberFormat("ja-JP", {style: "percent", maximumFractionDigits: 1});
+const percent = new Intl.NumberFormat("ja-JP", {style: "percent", maximumFractionDigits: 0});
 let antigravityPending = false;
 let antigravityData;
 const providerNames = {claude: "Claude", codex: "Codex"};
@@ -109,6 +110,20 @@ function settleWindow(window, now) {
   return Number.isFinite(window.resets_at) && window.resets_at <= now ? null : window;
 }
 
+function measuredAt(window) {
+  return window.usage_observed_at ?? window.observed_at ?? -Infinity;
+}
+
+// pyfltr: allow-comment 端末をまたぐ統合では、行は最新の観測を採用し、Claudeの使用率は同じ枠（サーバーが分の境界にそろえたリセット時刻の一致）で最も新しく読み取った値を使う。
+function mergedWindow(windows) {
+  const latest = windows.reduce((kept, window) => (window.observed_at ?? -Infinity) > (kept.observed_at ?? -Infinity) ? window : kept);
+  if (latest.engine !== "claude" || !Number.isFinite(latest.resets_at)) return latest;
+  const readings = windows.filter(window => Number.isFinite(window.used_percent) && window.resets_at === latest.resets_at);
+  if (!readings.length) return latest;
+  const reading = readings.reduce((kept, window) => measuredAt(window) > measuredAt(kept) ? window : kept);
+  return {...latest, used_percent: reading.used_percent, usage_observed_at: measuredAt(reading)};
+}
+
 function quota(window, now, id, prediction, sharedPeriod) {
   const row = element("article", "", "list-row metric-row");
   const title = quotaName(window);
@@ -120,9 +135,9 @@ function quota(window, now, id, prediction, sharedPeriod) {
   row.append(heading);
   const fraction = window.used_percent;
   const measured = Number.isFinite(fraction);
-  if (measured) {
+  if (measured || window.engine === "claude") {
     const reading = element("div", "", "metric-reading");
-    reading.append(element("span", `使用率 ${fraction}%`, "metric-value"));
+    reading.append(element("span", measured ? `使用率 ${percent.format(fraction / 100)}` : "使用率 不明", "metric-value"));
     row.append(reading);
   }
   windowTrack(row, sharedPeriod ? rowTitle : title, measured ? fraction : null, window.duration_seconds, window.resets_at, now,
@@ -146,8 +161,9 @@ let remoteHostList = [];
 const accountWrites = new Map();
 const accountDrafts = new Map();
 const accountOpen = new Map();
-const settingOrigins = {account: "このアカウントの設定", saved: "この端末の保存値", shared: "共有設定の値", default: "既定値"};
-const MARGIN_KEY = "claude_worker_quota_margin_percent";
+const settingOrigins = {account: "アカウント別の値", default: "既定値"};
+const MARGIN_KEYS = new Set(["claude_worker_quota_margin_percent", "codex_worker_quota_margin_percent"]);
+const GUARD_KEYS = new Set(["claude_worker_quota_guard", "codex_worker_quota_guard", ...MARGIN_KEYS]);
 
 function accountStatusId(prefix, key) {
   return `${prefix}-${key}-status`;
@@ -179,13 +195,22 @@ function accountSettingsTarget(engine, members) {
   return accountKey ? {target, accountKey} : null;
 }
 
-function accountSettingSummary(engine, items) {
-  const parts = items.map(item => {
-    const value = valueLabel(item.key, item, item.value);
-    return `${item.title} ${item.key === MARGIN_KEY ? `${value}%` : value}`;
-  });
-  const own = items.some(item => item.origin === "account");
-  return `${parts.join(" / ")}${own ? "（このアカウントの設定あり）" : ""}`;
+function accountSettingValue(item) {
+  const value = valueLabel(item.key, item, item.value);
+  return MARGIN_KEYS.has(item.key) && item.value !== "" ? `${value}%` : value;
+}
+
+// pyfltr: allow-comment 設定画面の設定行と同じ部品で、設定ごとに「設定項目名と現在値」の行として畳む。
+// pyfltr: allow-comment 廃止したホストの保存値が移されずに残っていれば、既定値で動いていることと移す時機を示す。
+function appendUnmovedNote(section, engine, members) {
+  const unmoved = (members.find(member => !member.host)?.usage?.unmoved_account_settings ?? [])
+    .filter(entry => entry.key.startsWith(`${engine}_`));
+  if (!unmoved.length) return;
+  const values = unmoved.map(entry => `${entry.key}=${entry.value}`).join("、");
+  section.append(element("p",
+    `この端末の保存値に、アカウントの設定へ移していない値があります（${values}）。` +
+    "今は既定値で動きます。利用枠を観測してアカウントを識別すると、そのアカウントの設定へ移します。",
+    "metric-warning"));
 }
 
 function renderAccountSettings(section, engine, suffix, members, stopped) {
@@ -194,32 +219,46 @@ function renderAccountSettings(section, engine, suffix, members, stopped) {
     const observed = section.childElementCount > 1;
     if (!observed && !(engine === "claude" && members.some(member => !member.host))) return;
     const text = observed
-      ? "このアカウントを識別できないため、アカウントごとの設定はできません。端末の設定は設定画面で変更できます。"
-      : "利用枠をまだ観測していません。観測すると、使用率とこのアカウントの設定がここに出ます。";
+      ? "このアカウントを識別できないため、アカウントごとの設定はできません。設定は既定値で動きます。"
+      : "利用枠をまだ観測していません。観測すると、使用率とアカウントの設定がここに出ます。";
     section.append(element("p", text, "secondary-text"));
+    appendUnmovedNote(section, engine, members);
     return;
   }
   const {target, accountKey} = found;
   const prefix = `usage-${engine}${suffix}-account-settings`;
   const items = target.usage.account_settings[engine];
-  const details = element("details", "", "account-settings");
-  details.id = prefix;
-  details.open = accountOpen.get(prefix) ?? stopped;
-  details.addEventListener("toggle", () => accountOpen.set(prefix, details.open));
-  const summary = element("summary", "", "account-settings-summary");
-  const heading = element("span", "このアカウントの設定", "account-settings-title");
+  const group = element("div", "", "account-settings");
+  group.id = prefix;
+  group.setAttribute("role", "group");
+  const heading = element("h4", "アカウントの設定", "account-settings-title");
   heading.id = `${prefix}-heading`;
-  summary.append(heading, element("span", accountSettingSummary(engine, items), "secondary-text account-settings-values"));
-  details.append(summary);
+  group.setAttribute("aria-labelledby", heading.id);
+  group.append(heading);
   for (const item of items) {
-    const form = element("form", "", "account-setting");
     const id = `${prefix}-${item.key}`;
     const statusId = accountStatusId(prefix, item.key);
     const write = accountWrites.get(statusId);
     const busy = write?.pending === true;
+    const block = element("details", "", "settings-row");
+    block.dataset.setting = item.key;
+    block.dataset.openKey = id;
+    block.open = accountOpen.get(id) ?? (stopped && GUARD_KEYS.has(item.key));
+    block.addEventListener("toggle", () => accountOpen.set(id, block.open));
+    const summary = element("summary");
+    summary.append(element("strong", item.key, "settings-row-label"),
+      element("span", accountSettingValue(item), "settings-current-values"));
+    if (item.origin === "account") summary.append(element("span", "アカウント別の値", "settings-account-badge secondary-text"));
+    const description = element("p", item.choices.length ? item.description : `${item.description}。${item.format}で入力する。`,
+      "secondary-text setting-description");
+    description.id = `${id}-hint`;
+    summary.setAttribute("aria-describedby", description.id);
+    const form = element("form", "", "settings-item-form");
     form.noValidate = true;
-    const label = element("label", item.title);
+    const rows = element("div", "", "settings-host-rows");
+    const {wrapper, label, value} = createSettingsHostRow("", item.key);
     label.htmlFor = id;
+    label.className = "visually-hidden";
     let input;
     if (item.choices.length) {
       input = element("select");
@@ -231,16 +270,24 @@ function renderAccountSettings(section, engine, suffix, members, stopped) {
       input.min = "0";
       input.max = "99.99";
       input.step = "any";
+      if (Object.hasOwn(EMPTY_LABELS, item.key)) input.placeholder = EMPTY_LABELS[item.key];
     }
+    value.append(input);
+    if (MARGIN_KEYS.has(item.key)) value.append(element("span", "%", "settings-input-unit"));
     input.id = id;
     input.name = item.key;
     input.value = accountDrafts.get(`${engine}:${item.key}`) ?? item.value;
     input.disabled = busy;
-    const hint = element("span", item.choices.length ? item.description : `${item.description}。${item.format}で入力する。`,
-      "secondary-text account-setting-hint");
-    hint.id = `${id}-hint`;
-    input.setAttribute("aria-describedby", hint.id);
-    const status = element("p", write?.message ?? "", "secondary-text account-setting-status");
+    input.setAttribute("aria-describedby", description.id);
+    const origin = element("p", `値の出所: ${settingOrigins[item.origin] ?? item.origin}`, "settings-row-note secondary-text");
+    wrapper.append(origin);
+    const start = target.usage.codex_fast_start;
+    if (item.key === "codex_fast_mode" && item.value === "auto" && start) {
+      const speed = start.speed ? `${start.speed}（${start.source}）` : start.source;
+      wrapper.append(element("p", `最後の起動時判定: ${speed}`, "settings-row-note secondary-text"));
+    }
+    rows.append(wrapper);
+    const status = element("p", write?.message ?? "", "settings-item-result secondary-text");
     status.id = statusId;
     status.tabIndex = -1;
     status.setAttribute("role", write?.failed ? "alert" : "status");
@@ -251,16 +298,34 @@ function renderAccountSettings(section, engine, suffix, members, stopped) {
       status.textContent = "";
       status.setAttribute("role", "status");
     });
-    const origin = element("span", settingOrigins[item.origin] ?? item.origin, "secondary-text account-setting-origin");
-    const save = element("button", "保存", "button-secondary");
+    const footer = element("div", "", "form-actions");
+    footer.append(status);
+    if (item.origin === "account") {
+      const clear = element("button", "消去", "button-secondary");
+      clear.type = "button";
+      clear.id = `${id}-clear`;
+      clear.disabled = busy;
+      clear.setAttribute("aria-label", `${item.key}のアカウント別の値を消去`);
+      clear.addEventListener("click", () => {
+        void saveAccountSetting(target.host, engine, accountKey, item.key, null, statusId);
+      });
+      footer.append(clear);
+    }
+    const save = element("button", "保存", "button-primary");
     save.type = "submit";
     save.id = `${id}-save`;
     save.disabled = busy;
+    footer.append(save);
     form.addEventListener("submit", event => {
       event.preventDefault();
       if (!item.choices.length) {
+        // 数値でない入力も空欄と同じ値になるので、空欄の受け付けはbadInputで区別する。  // pyfltr: allow-comment
+        const blank = input.value.trim() === "" && !input.validity.badInput;
         const number = Number(input.value);
-        if (input.value.trim() === "" || !Number.isFinite(number) || number < 0 || number >= 100) {
+        const valid = blank
+          ? Object.hasOwn(EMPTY_LABELS, item.key)
+          : input.value.trim() !== "" && Number.isFinite(number) && number >= 0 && number < 100;
+        if (!valid) {
           accountWrites.set(statusId, {message: `保存していません。${item.format}で入力してください。`, failed: true});
           status.textContent = accountWrites.get(statusId).message;
           status.setAttribute("role", "alert");
@@ -270,23 +335,14 @@ function renderAccountSettings(section, engine, suffix, members, stopped) {
       }
       void saveAccountSetting(target.host, engine, accountKey, item.key, input.value, statusId);
     });
-    const actions = element("span", "", "account-setting-actions");
-    actions.append(save);
-    if (item.origin === "account") {
-      const clear = element("button", "消す", "button-secondary");
-      clear.type = "button";
-      clear.id = `${id}-clear`;
-      clear.disabled = busy;
-      clear.setAttribute("aria-label", `${item.title}のこのアカウントの設定を消す`);
-      clear.addEventListener("click", () => {
-        void saveAccountSetting(target.host, engine, accountKey, item.key, null, statusId);
-      });
-      actions.append(clear);
-    }
-    form.append(label, input, actions, hint, origin, status);
-    details.append(form);
+    form.append(rows, footer);
+    const body = element("div", "", "settings-row-body");
+    body.append(description, form);
+    block.append(summary, body);
+    group.append(block);
   }
-  section.append(details);
+  section.append(group);
+  appendUnmovedNote(section, engine, members);
 }
 
 function hostName(host) {
@@ -319,6 +375,10 @@ function latestReportFetch(members) {
 
 function render(payload, reportFailure = lastReportFailure) {
   lastReportFailure = reportFailure;
+  // pyfltr: allow-comment 開閉の直後に届くtoggleより先に描き直してもユーザーが開いた状態を失わないよう、作り直す前の画面の開閉を写す。
+  for (const block of view.querySelectorAll("details[data-open-key]")) {
+    accountOpen.set(block.dataset.openKey, block.open);
+  }
   const now = Date.now() / 1000;
   const url = {
     claude: "https://claude.ai/settings/usage?from=cc_cli_limit_message",
@@ -338,12 +398,10 @@ function render(payload, reportFailure = lastReportFailure) {
   }
   if (notices.childElementCount) body.append(notices);
   const shownEngines = providers.filter(engine => entries.some(entry => entry.usage));
-  if (shownEngines.length) {
-    const links = element("nav", "", "usage-official-links");
-    links.setAttribute("aria-label", "公式の利用状況");
-    for (const engine of shownEngines) links.append(link(`${providerNames[engine]}の公式の利用状況を開く`, url[engine]));
-    body.append(links);
-  }
+  // pyfltr: allow-comment 公式の利用状況へのリンクは、画面上部の縦の領域を増やさないよう再取得ボタンと同じ行に置く。
+  const links = document.getElementById("usage-official-links");
+  links.replaceChildren(...shownEngines.map(engine => link(`${providerNames[engine]}の公式の利用状況を開く`, url[engine])));
+  links.hidden = !shownEngines.length;
   for (const engine of providers) {
     const name = providerNames[engine];
     const sections = new Map();
@@ -375,7 +433,7 @@ function render(payload, reportFailure = lastReportFailure) {
 
       if (engine === "claude" && own && payload.claude_quota_guard?.blocked) {
         const choices = accountSettingsTarget(engine, members)
-          ? "リセットを待つか、下の「このアカウントの設定」で週次枠の保護を無効にするか余裕幅を調整してください。"
+          ? "リセットを待つか、下の「アカウントの設定」で週次枠の保護を無効にするか余裕幅を調整してください。"
           : "リセットを待つか、設定画面で週次枠の保護を無効にするか余裕幅を調整してください。";
         section.append(element("p", `週次枠の保護で、${SERVE_HOST}からのClaudeのサブスクリプション委譲の新規起動を止めています` +
           `。${payload.claude_quota_guard.forecast}。${choices}`, "metric-warning"));
@@ -392,11 +450,10 @@ function render(payload, reportFailure = lastReportFailure) {
           const settled = settleWindow(window, now);
           if (!settled) continue;
           const windowKey = JSON.stringify([settled.window_id, settled.scope]);
-          const previous = merged.get(windowKey);
-          if (!previous || (settled.observed_at ?? -Infinity) > (previous.observed_at ?? -Infinity)) merged.set(windowKey, settled);
+          merged.set(windowKey, [...(merged.get(windowKey) ?? []), settled]);
         }
       }
-      const rows = [...merged.values()];
+      const rows = [...merged.values()].map(mergedWindow);
       const groups = new Map();
       const periods = new Map();
       const periodKey = window => JSON.stringify([quotaScope(window), window.duration_seconds]);

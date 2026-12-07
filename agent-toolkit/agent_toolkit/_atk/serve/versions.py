@@ -37,18 +37,25 @@ class VersionCheck:
     # 比較はGitコミットで行い、読み手にはOIDの代わりに配布バージョンを示す。 pyfltr: allow-comment
     running_label: str | None = None
     published_label: str | None = None
+    # 公開先のOIDは特定できたが、そのcommitが手元に無く公開側を読めない。接続の失敗と分けて示す。 pyfltr: allow-comment
+    unfetched: str | None = None
+    # 稼働版が公開OIDの子孫で作業ツリーのHEADと一致する（手元の統合が先行する）。 pyfltr: allow-comment
+    # 一致と同じ扱いにし、表示だけ分ける。 pyfltr: allow-comment
+    contains_published: bool = False
 
     @property
     def status(self) -> Literal["unavailable", "match", "mismatch"]:
         if self.running is None or self.published is None:
             return "unavailable"
-        return "match" if self.running == self.published else "mismatch"
+        return "match" if self.running == self.published or self.contains_published else "mismatch"
 
     def message(self, *, explain_serve_oid: bool = False, other_publication: str | None = None) -> str:
         status = {"match": "一致", "mismatch": "公開バージョンと不一致（未反映）", "unavailable": "バージョンを取得できません"}[
             self.status
         ]
-        if explain_serve_oid and self.service == "atk serve":
+        if self.contains_published and self.running != self.published:
+            status = "公開OIDを含む（手元の統合が先行）"
+        elif explain_serve_oid and self.service == "atk serve":
             if self.status == "match":
                 status = "Git OIDが一致"
             elif self.status == "mismatch":
@@ -56,6 +63,8 @@ class VersionCheck:
         if other_publication is not None:
             status = f"公開バージョンと不一致（同じOIDの{other_publication}系統と一致）"
         running = self.running_label or _label(self.running)
+        if self.unfetched is not None:
+            return f"{self.service}: 公開commitが未取得（稼働バージョン: {running}、公開: {self.unfetched[:12]}）"
         published = self.published_label or _label(self.published)
         return f"{self.service}: {status}（稼働バージョン: {running}、公開バージョン: {published}）"
 
@@ -228,6 +237,24 @@ def serve_running(host: str, port: int) -> str | None:
     return None
 
 
+def _contains_published(repo: pathlib.Path, running: str | None, published: str | None) -> bool:
+    """稼働版が公開OIDの子孫で、作業ツリーのHEADと一致するかを返す。
+
+    `atk serve`は作業ツリーのコードで動くため、統合を続けるホストでは公開OIDより先行したHEADで稼働する。
+    その公開OIDの内容を含むので、`update-dotfiles --published-head`の反映後の照合では一致と同じに扱う。
+    pyfltr: allow-comment
+    """
+    if full_oid(running) is None or full_oid(published) is None or running == published:
+        return False
+    try:
+        if _git(repo, "rev-parse", "--verify", "HEAD") != running:
+            return False
+        _git(repo, "merge-base", "--is-ancestor", f"{published}^{{commit}}", running)
+    except _GIT_ERRORS:
+        return False
+    return True
+
+
 def check_versions(
     repo: pathlib.Path,
     published: str | None,
@@ -245,12 +272,27 @@ def check_versions(
                 serve_revision,
                 published,
                 published_label=revision_version(repo, published, published_branch),
+                contains_published=_contains_published(repo, serve_revision, published),
             )
         )
     include_agents, agents_version = agents
     if include_agents:
-        checks.append(VersionCheck("agents_server", agents_version, published_plugin(repo, published, published_branch)))
+        plugin = published_plugin(repo, published, published_branch)
+        unfetched = published if plugin is None and published_branch is not None and _unfetched(repo, published) else None
+        checks.append(VersionCheck("agents_server", agents_version, plugin, unfetched=unfetched))
     return checks
+
+
+def _unfetched(repo: pathlib.Path, revision: str | None) -> bool:
+    if full_oid(revision) is None:
+        return False
+    try:
+        _git(repo, "cat-file", "-e", f"{revision}^{{commit}}")
+    except subprocess.CalledProcessError:
+        return True
+    except _GIT_ERRORS:
+        return False
+    return False
 
 
 def _matching_other_publication(repo: pathlib.Path, target: str, branch: str | None, check: VersionCheck) -> str | None:
@@ -301,6 +343,8 @@ def show_versions(
     if any(check.status != "match" for check in checks):
         if not unresolved:
             print("検収対象の配布系統を確認してください。")
+        elif any(check.unfetched is not None for check in checks):
+            print(f"`git -C {repo} fetch origin`で公開commitを取り込んだ後に、同じコマンドで再確認してください。")
         else:
             print("接続と稼働状態を確認し、必要な更新・再起動の後に同じコマンドで再確認してください。")
         return 1

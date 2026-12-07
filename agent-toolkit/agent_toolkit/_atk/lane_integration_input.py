@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import datetime
 import hashlib
 import json
 import math
 import pathlib
 import re
+import subprocess
 import sys
 import time
 import tomllib
@@ -14,8 +16,17 @@ import typing
 
 from agent_toolkit._atk import lane_plan_save, outcome, run_command
 from agent_toolkit._atk import lane_records as _lane_records
+from agent_toolkit._atk.wi import layout as _wi_entry_layout
+from agent_toolkit._atk.wi.constants import WI_STATE_HOLD, WI_STATE_INBOX, WI_STATES
 from agent_toolkit._common import atomic_file, wi_layout
+from agent_toolkit._common import private_notes as _private_notes
 from agent_toolkit._plan import structure as _plan_structure
+lazy from agent_toolkit._atk.wi import cli as _wi_cli
+
+RESUME_WITHOUT_RESTART_REVIEW = (
+    "--restart-reviewを付けていれば外し、同じmanifest・--reviewed-headで同じatk lane integrateを再実行する"
+    "（Git統合後の再開では--restart-reviewを受け付けない）"
+)
 
 
 def manifest_snapshot(manifest: dict[str, typing.Any]) -> dict[str, typing.Any]:
@@ -93,8 +104,8 @@ def _check_finalization_references(commands: list[list[str]], *, has_started_at:
             )
     if references and not has_started_at:
         issues.append(
-            "最終化argvが確定値を参照する場合は所有登録にlane_started_atが必要。委譲元が所有登録と同じ"
-            "`--session-id`・`--lane`・`--selection-file`・統合先を指定して`atk lane create`を再実行し、"
+            "最終化argvが確定値を参照する場合は所有登録にlane_started_atが必要。委譲元が登録と同じ"
+            "`--lane`・`--selection-file`・統合先を指定して`atk lane create`を再実行し、"
             "値が記録されたことを確かめてからmanifestに時刻を記さずに統合を再開する"
         )
 
@@ -111,6 +122,7 @@ def integration_input(
     if not isinstance(manifest, dict):
         raise ValueError("manifestはplansとwisを持つobjectで指定する")
     issues: list[str] = []
+    # wi_revisionsは撤去したWIの版の照合の欄で、旧い手順のmanifestを止めないよう受理して読み捨てる。  pyfltr: allow-comment
     unknown = set(manifest) - {
         "plans",
         "wis",
@@ -124,14 +136,6 @@ def integration_input(
     }
     if unknown:
         issues.append(f"manifestの未対応の欄: {', '.join(sorted(unknown))}")
-    revisions = manifest.get("wi_revisions", {})
-    if not isinstance(revisions, dict) or any(
-        not wi_layout.DATED_NAME.fullmatch(name)
-        or not isinstance(revision, str)
-        or not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", revision)
-        for name, revision in revisions.items()
-    ):
-        issues.append("wi_revisionsにはWIファイル名と本文のリビジョン（同期済みGitの完全OID）の対応を指定する")
     verification_timeout = manifest.get("verification_timeout")
     if verification_timeout is not None and (
         isinstance(verification_timeout, bool)
@@ -184,18 +188,81 @@ def integration_input(
     _check_finalization_references(
         [*plans, *wis], has_started_at="lane_started_at" in record or "lane_started_at" in manifest, issues=issues
     )
+    _check_wi_transitions(manifest.get("wis"), issues)
     if names is not None:
-        expected = set(_lane_records.selection_state(record)["lane_wis"])
+        expected = set(_lane_records.allocation(record)["lane_wis"])
         if not issues:
             manifest = _restore_finalization_wis(args, record, manifest, names, expected, reviewed=reviewed, target=target)
             names = {row["name"] for row in manifest["wis"]}
         if names != expected:
             resuming = (record.get("integration") or {}).get("phase") in _SAVED_INPUT_PHASES
             if not resuming or (not issues and not _continues_frozen_wis(args, record, manifest, names, expected)):
-                issues.append("manifestのWI集合が選定の今回のレーン集合と一致しない")
+                issues.append(_wi_set_mismatch(record, names, expected))
+        if not issues and (record.get("integration") or {}).get("phase") != "git-integrated":
+            _check_unprocessed_wis(manifest, issues)
     if issues:
         raise ValueError("manifestの入力が不正:\n- " + "\n- ".join(issues) + "\n全て直して同じatk lane integrateを再実行する")
     return manifest
+
+
+def _wi_set_mismatch(record: dict[str, typing.Any], names: set[str], expected: set[str]) -> str:
+    selection_file = record.get("selection_file")
+    if selection_file is not None and pathlib.Path(selection_file).is_file():
+        source = f"選定原本{selection_file}のレーン{record['lane']}"
+    elif selection_file is not None:
+        source = f"選定原本{selection_file}が読めないため登録の割当のWI（wis）"
+    else:
+        source = "登録の割当のWI（wis）"
+    parts = [f"manifestのWI集合が選定の今回のレーン集合と一致しない（照らした集合: {source}）"]
+    if missing := sorted(expected - names):
+        parts.append(
+            f"足りないWI: {', '.join(missing)}。今回処理しないWIもcommands: []でwisへ並べ、"
+            "今回処置したWIだけをprocessed_wisに入れる"
+        )
+    if extra := sorted(names - expected):
+        parts.append(f"余分なWI: {', '.join(extra)}。選定のレーンに無いWIはwisから外す")
+    return "。".join(parts)
+
+
+def _check_unprocessed_wis(manifest: dict[str, typing.Any], issues: list[str]) -> None:
+    # 処理中のWIは採否の延期と処理の継続を区別できないため、保留・未着手だけを未処置と判定する。  pyfltr: allow-comment
+    idle = {row["name"] for row in manifest["wis"] if not row["commands"]}
+    found = [
+        f"{name}（{state}）"
+        for name in processed_wis(manifest)
+        if name in idle and (state := local_wi_state(name)) in {WI_STATE_HOLD, WI_STATE_INBOX}
+    ]
+    if not found:
+        return
+    if "processed_wis" in manifest:
+        issues.append(
+            f"processed_wisに処置していない保留・未着手のWIがある: {', '.join(found)}。"
+            "それらのWIはwisにcommands: []のまま残し、processed_wisから外す"
+        )
+    else:
+        issues.append(
+            "processed_wisを省略するとwisの全件を処置済みとして選定へ記録するが、"
+            f"処置していない保留・未着手のWIがある: {', '.join(found)}。"
+            "processed_wisに今回処置したWIだけを明示し、それらのWIを含めない"
+        )
+
+
+def local_wi_state(name: str) -> str | None:
+    notes = _private_notes.default_private_notes()
+    candidates = [notes / state / name for state in WI_STATES]
+    if wi_layout.DATED_NAME.fullmatch(name):
+        with contextlib.suppress(ValueError):
+            candidates.insert(0, wi_layout.entry_path(notes, name))
+    for path in candidates:
+        try:
+            text = path.read_text(encoding="utf-8")
+        except FileNotFoundError, NotADirectoryError:
+            continue
+        try:
+            return _wi_entry_layout.entry_state_of(path, text)
+        except ValueError:
+            return None
+    return None
 
 
 def _restore_finalization_wis(
@@ -250,12 +317,12 @@ def _continues_frozen_wis(
     phase = integration.get("phase")
     if phase not in _SAVED_INPUT_PHASES:
         return False
-    # Git統合前は--restart-reviewと履歴書換えの記録が新しい統合を始めるため、受理済みの入力を使わない。  pyfltr: allow-comment
-    if phase in {"prepared", "merging", "verified"} and (args.restart_review or "rewrite_map" in integration):
+    # Git統合前の--restart-reviewは新しい統合を始めるため、受理済みの入力を使わない。  pyfltr: allow-comment
+    if phase in {"prepared", "merging", "verified"} and args.restart_review:
         return False
     identity = integration["input"]
     if phase == "finalized" and (
-        integration.get("selection_integrated", True)
+        _lane_records.allocation(record)["integrated"]
         or manifest_snapshot(manifest) != manifest_snapshot(identity["manifest"])
         or not identity["reviewed_head"].startswith(args.reviewed_head.lower())
         or args.no_merge != identity["no_merge"]
@@ -283,22 +350,75 @@ def implementation_adoptions(manifest: dict[str, typing.Any]) -> set[str]:
 
 
 def _wi_adopt(argv: list[str]) -> bool:
+    return (_wi_arguments(argv) or [None])[0] == "adopt"
+
+
+def _wi_arguments(argv: list[str]) -> list[str] | None:
     tool = pathlib.Path(argv[0]).name.lower()
     if tool in {"atk", "atk.cmd", "atk.ps1", "atk.exe"}:
-        return argv[1:3] == ["wi", "adopt"]
-    return (
-        argv[3:5] == ["wi", "adopt"]
-        and argv[:3]
-        in (
-            [argv[0], "-m", "agent_toolkit.atk"],
-            atk_script()[:3],
-        )
+        return argv[2:] if argv[1:2] == ["wi"] else None
+    if (
+        argv[3:4] == ["wi"]
+        and argv[:3] in ([argv[0], "-m", "agent_toolkit.atk"], atk_script()[:3])
         and tool.startswith("python")
-    )
+    ):
+        return argv[4:]
+    return None
+
+
+# 最終化で入る値と同じ形の値。参照を含む妥当なargvを統合前の解析で拒否しないために置き換える。  # pyfltr: allow-comment
+_REFERENCE_PLACEHOLDERS = {
+    "integrated_head_short": "0000000",
+    "completed_at": "2000-01-01T00:00:00+09:00",
+    "lane_seconds": "0",
+}
+
+
+def _check_wi_transitions(rows: object, issues: list[str]) -> None:
+    if not isinstance(rows, list):
+        return
+    for row in rows:
+        commands = row.get("commands") if isinstance(row, dict) else None
+        if not isinstance(commands, list):
+            continue
+        for argv in commands:
+            if not isinstance(argv, list) or not argv or not all(isinstance(value, str) for value in argv):
+                continue
+            arguments = _wi_arguments(argv)
+            if not arguments or arguments[0] not in {"adopt", "reject"}:
+                continue
+            if _note_expands_file(arguments[1:]):
+                issues.append(
+                    f"{row.get('name')}の`atk wi {arguments[0]}`が--noteに{{{{expand-file:…}}}}を渡している。"
+                    "展開したファイルのパスがそのままメモになるため、--note-file={{expand-file:<絶対パス>}}へ書き換える"
+                )
+            resolved = [REFERENCE.sub(_placeholder, value) for value in arguments[1:]]
+            if problem := _wi_cli.transition_argument_problem(arguments[0], resolved):
+                issues.append(f"{row.get('name')}の`atk wi {arguments[0]}`が引数の誤りで拒否される: {problem}")
+
+
+def _note_expands_file(arguments: list[str]) -> bool:
+    for index, value in enumerate(arguments):
+        if value == "--note":
+            note = arguments[index + 1] if index + 1 < len(arguments) else ""
+        elif value.startswith("--note="):
+            note = value.removeprefix("--note=")
+        else:
+            continue
+        if any(reference.startswith("expand-file:") for reference in REFERENCE.findall(note)):
+            return True
+    return False
+
+
+def _placeholder(match: re.Match[str]) -> str:
+    name, separator, file = match.group(1).partition(":")
+    if separator and name == "expand-file":
+        return file
+    return _REFERENCE_PLACEHOLDERS.get(name, match.group(0))
 
 
 def check_finalization_ownership(record: dict[str, typing.Any], manifest: dict[str, typing.Any]) -> None:
-    expected = set(_lane_records.selection_state(record)["lane_wis"])
+    expected = set(_lane_records.allocation(record)["lane_wis"])
     if missing := finalization_wis(manifest) - expected:
         raise ValueError(f"今回最終化するWIが選定のレーンに属さない: {sorted(missing)}")
 
@@ -417,6 +537,9 @@ def integration_command(
         raise IntegrationStepError(error, state, record["record_path"], key)
     if recovered or key in state["completed"]:
         return
+    if plan_args is None and _resumes_saved_transition(state, key, argv):
+        _finish_saved_transition(record, state, key)
+        return
     is_verification = key.startswith("verification-")
     require_slot = is_verification if shared_slot is None else shared_slot
     observed, code, failure = run_command.execute(
@@ -426,6 +549,7 @@ def integration_command(
         verification=require_slot,
         capture_inputs=is_verification and not run_command.is_git_diff_check(argv),
         input_files=_range_input_files(state, key),
+        descendant_slot=is_verification and not require_slot and not run_command.is_git_diff_check(argv),
         **({"extra_env": environment} if environment is not None else {}),
     )
     observed = _lane_records.persist_observed(record, key, observed)
@@ -434,12 +558,55 @@ def integration_command(
         state["completed"].append(key)
     _lane_records.save(pathlib.Path(record["record_path"]), record)
     if code:
-        message = f"統合の{key}が終了{code}: {failure or observed['record_path']}。同じlane integrateで再開する"
+        resume = RESUME_WITHOUT_RESTART_REVIEW if state["phase"] == "git-integrated" else "同じlane integrateで再開する"
+        message = f"統合の{key}が終了{code}: {failure or observed['record_path']}。{resume}"
         raise IntegrationStepError(message, state, record["record_path"], key)
     if plan_args is not None:
         evidence = pathlib.Path(state["plan_saves"][key]["evidence"])
         if error := lane_plan_save.finish(record, state, key, plan_args, evidence, saved_state="local"):
             raise IntegrationStepError(error, state, record["record_path"], key)
+
+
+_TRANSITION_STATES = {"adopt": "adopted", "reject": "rejected"}
+
+
+def _resumes_saved_transition(state: dict[str, typing.Any], key: str, argv: list[str]) -> bool:
+    # 前回の実行が非0で止まり、ローカルで既に目的の状態にある採否だけを、この統合が済ませた操作とみなす。  pyfltr: allow-comment
+    # 前回の記録が無い場合は他の主体の操作と区別できないため、従来どおり実行して失敗させる。  pyfltr: allow-comment
+    previous = state.get("results", {}).get(key)
+    group, _, rest = key.partition(":")
+    if group != "wis" or not isinstance(previous, dict) or previous.get("child_exit_code") == 0:
+        return False
+    name = rest.rsplit(":", 1)[0]
+    for index, value in enumerate(argv[:-1]):
+        target = _TRANSITION_STATES.get(argv[index + 1]) if value == "wi" else None
+        if target is not None and {name, pathlib.Path(name).stem} & set(argv[index + 2 :]):
+            return local_wi_state(name) == target
+    return False
+
+
+def _finish_saved_transition(record: dict[str, typing.Any], state: dict[str, typing.Any], key: str) -> None:
+    from agent_toolkit._atk import git_sync_diagnostics  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk.wi import background_sync  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk.wi import sync as wi_sync  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+
+    notes = _private_notes.default_private_notes()
+    try:
+        with background_sync.exclusive(notes), wi_sync.repo_lock(notes):
+            wi_sync.push_pending_commits(notes)
+        background_sync.explicit_sync_finished(notes)
+    except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError, git_sync_diagnostics.GitSyncError) as error:
+        message = (
+            f"統合の{key}: ローカルで済んだWIの状態変更をprivate-notesへ送れなかった: {error}。"
+            f"原因を解消し、{RESUME_WITHOUT_RESTART_REVIEW}"
+        )
+        raise IntegrationStepError(message, state, record["record_path"], key) from error
+    state["results"][key] = {
+        **state["results"][key],
+        "recovered": "前回の実行がローカルに保存した状態変更を完了として扱い、push待ちのcommitを送った",
+    }
+    state["completed"].append(key)
+    _lane_records.save(pathlib.Path(record["record_path"]), record)
 
 
 def project_verification(cwd: pathlib.Path, base: str, candidate: str) -> list[tuple[list[str], bool]]:
@@ -520,27 +687,6 @@ def atk_script(*arguments: str) -> list[str]:
     return [sys.executable, "-c", source, *arguments]
 
 
-def verify_wi_revisions(
-    record: dict[str, typing.Any],
-    state: dict[str, typing.Any],
-    revisions: dict[str, str],
-    cwd: pathlib.Path,
-) -> None:
-    if not revisions:
-        return
-    key = "wi-revisions"
-    if key in state["completed"]:
-        state["completed"].remove(key)
-    integration_command(
-        record,
-        state,
-        key,
-        atk_script("wi", "show", "--expect-revisions", json.dumps(revisions, ensure_ascii=False)),
-        cwd,
-        timeout=record["procedure_timeout"],
-    )
-
-
 def amend_finalization(state: dict[str, typing.Any], identity: dict[str, typing.Any], digest: str) -> None:
     previous = state["input"]
     if state["phase"] not in {"verified", "git-integrated"}:
@@ -560,7 +706,7 @@ def amend_finalization(state: dict[str, typing.Any], identity: dict[str, typing.
         raise ValueError("記録済みの処置済みWIは変更できない。processed_wisを前回と同じ値へ戻して再実行する")
     if state["phase"] == "git-integrated" and set(processed_wis(old)) != set(processed_wis(new)):
         raise ValueError("Git統合後は処置済みWIを変更できない。processed_wisを前回と同じ値へ戻して再実行する")
-    verification_keys = ("verification", "verification_input_files", "verification_timeout", "wi_revisions", "lane_started_at")
+    verification_keys = ("verification", "verification_input_files", "lane_started_at")
     if any(old.get(key) != new.get(key) for key in verification_keys):
         raise ValueError(
             "最終化入力の補完では検証・レーン開始時刻を変更しない。"
@@ -664,16 +810,7 @@ def assert_integration_tree(
 def assert_quiescent_tree(tree: pathlib.Path, branch: str) -> None:
     if has_worktree_changes(tree):
         raise ValueError(f"統合作業ツリーに未commitまたは未追跡の変更がある: {tree}")
-    for name in (
-        "rebase-merge",
-        "rebase-apply",
-        "MERGE_HEAD",
-        "CHERRY_PICK_HEAD",
-        "REVERT_HEAD",
-        "index.lock",
-        "HEAD.lock",
-        f"refs/heads/{branch}.lock",
-    ):
+    for name in (*_lane_records.GIT_OPERATIONS, "index.lock", "HEAD.lock", f"refs/heads/{branch}.lock"):
         if pathlib.Path(_lane_records.git(tree, "rev-parse", "--path-format=absolute", "--git-path", name)).exists():
             raise ValueError(f"Gitの中断状態がある: {tree}: {name}")
 

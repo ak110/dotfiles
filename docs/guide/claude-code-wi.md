@@ -10,9 +10,10 @@
 
 ## WI投入の独立実行
 
-製品の変更・公開とは独立した改善要求は、エージェントが`atk wi submit`で別の投入実行へ引き継げる（入力の形式は[WIの投入](../../agent-toolkit/skills/draft-wi/references/wi-submission.md#入力と受付票)を参照）。
+製品の変更・公開とは独立した改善要求は、エージェントが`atk wi submit`で別の投入実行へ引き継げる（入力の形式は[WIの投入](../../agent-toolkit/skills/draft-wi/SKILL.md#入力と受付票)を参照）。
 元の作業報告にある受付票は、要求を保存して担当へ渡したことを示す。
-実際に登録されたAWIと、その投入実行の結果は別の報告で届く。
+投入実行の結果は、投入したエージェントが`--show`で受け取る。
+登録したWIはキューに出て、ユーザーの判断が要る時だけ確認のUWIが届く。
 
 受付後の状態は、報告にある要求識別子を使って確認できる。
 
@@ -20,7 +21,7 @@
 atk wi submit --show REQUEST_ID
 ```
 
-未完了・未報告の要求は保持される。
+未完了の要求は保持され、再開を担当するAWIがキューに出る。
 状態照会で原因と再開先を確認し、成否が不明な要求は重ねて登録しない。
 入力の詳細は`atk wi submit --help`を参照する。
 
@@ -37,7 +38,9 @@ atk wi submit --show REQUEST_ID
 対象の作業をモデル別ランチャーで行う場合の終了と再開については、[Claude Codeのモデル別ランチャー](claude-code-guide.md#claude-codeのモデル別ランチャー)を参照。
 
 ユーザーが書いた本文を直接登録する場合は、`atk wi add --body-file <本文ファイル>`を実行する。
-`atk wi add --cooldown-until '2026-10-11T12:00:00+09:00' --body-file <本文ファイル>`のように、指定時刻まで処理を始めないAWIも登録できる。
+`atk wi add --cooldown-until '2026-10-11T12:00:00+09:00' --cooldown-reason '<解除の契機>' --body-file <本文ファイル>`のように、指定時刻まで処理を始めないAWIも登録できる。
+解除の契機（上流の公開、利用枠の回復など、期限で解ける理由と日付の根拠）は必須で、`atk wi list`に期限と並んで表示される。
+競合の解消やCIの修正のように作業で解ける条件には期限を使わない。
 
 ユーザー発話から通常AWIを起票したい場合はエージェントに `/agent-toolkit:atk-mode add-awi-by-user <要求>` で依頼する。
 登録済みのAWIをコメントに沿って整理し直す場合は `/agent-toolkit:atk-mode process-user-comments` を使う。
@@ -52,7 +55,8 @@ atk wi submit --show REQUEST_ID
 
 登録済みAWIの原文・対象・目的・完成条件を変える場合は、ユーザーが本文を直接編集せず、コメント欄に変更を書いてエージェントへ上記の更新を依頼する。
 原要求に関係しない変更は、ユーザーが検収なしで実行できる。
-再処理抑制期限だけを変える例は `atk wi edit <ファイル名> --cooldown-until <日時>`。
+再処理抑制期限だけを変える例は `atk wi edit <ファイル名> --cooldown-until <日時> --cooldown-reason <解除の契機>`。
+`--cooldown-until ''`で期限と契機を外す。
 処理を一時的に止めるには`atk wi hold <ファイル名>`、再開するには`atk wi unhold <ファイル名>`を使う。
 処理中の項目は保留せず、変更内容を新しいAWIとして登録する。
 
@@ -90,6 +94,9 @@ atk wi answer <UWIファイル名> '<回答本文>'
 - `atk wi list --status=active`: 現在の項目
 - `atk wi list --status=processable`: 自動処理へ渡せる項目
 - `atk wi list --type=uwi --answered=no`: 未回答のUWI
+- `atk wi list --source=human`: sourceが無い項目（`atk serve`の画面から作った項目など、人が書いた項目）。
+  `--source=agent`はsourceがある項目（エージェントが起票した項目）、`--source=all`は指定なしと同じ。
+  それ以外の値は完全一致（例: `--source=session-review`）、`!`付きは否定（例: `--source=!session-review`）で、`show`・`grep`と一括操作の`--all`でも同じ
 - `atk wi list --merge-branch yes`: implementで実装を終えた取り込み待ちのマージ用AWI。
   implementは`source`を書き換えないので、`--source=implement`ではなくこの指定で探す
 - `atk wi grep --summary-only --state=all <語>`: 一致した項目の表題・一致行数・状態を1件1行で表示。
@@ -156,7 +163,7 @@ process-loopは系統ごとに処理し、登録パスの作業ツリーのブ�
 要対応、対象別のWI件数、レーンとセッション、取得できなかった情報を分けて表示する。
 `atk status --target-repo ~/project` でその対象に限定できる。
 既定ではローカルの情報だけを読み、private-notesの最新の内容が必要な時だけ `--pull` を指定する。
-`atk wi process-loop status` はスーパーバイザー自身の稼働を表示する別のコマンドである。
+`atk wi process-loop status` はスーパーバイザー自身の稼働と、process-loop画面と同じ直近3時間・30分の採用件数（マージ用AWIを除く値と含めた値）を表示する別のコマンドである。
 
 公開GitHubリポジトリの開いているIssueとPRの取り込みは、登録ごとに有効にできる（初期値は無効）。
 
@@ -165,9 +172,9 @@ atk config repos set github.com/OWNER/REPO --github-issues
 ```
 
 process-loopのオーケストレーターは、スーパーバイザーが30分ごとに渡す期日で、`process_loop`が有効でローカルの作業ツリーがある各リポジトリのCI失敗を`atk wi check-alerts`で確かめる。
-取り込みを有効にしたGitHubのリポジトリでは`--periodic`を付けてIssue・PRも同じ照会で取り込み、それ以外は`--periodic`を付けずにCI失敗だけを確かめる。
-`--periodic`の照会はリポジトリごとに1,800秒の間隔で省略される。
-手動で`--periodic`を付けずに`atk wi check-alerts`を実行すると、CI失敗だけを確認する。
+取り込みを有効にしたGitHubのリポジトリでは、同じ実行でIssue・PRも取り込む。
+手動で`atk wi check-alerts`を実行した場合も同じで、CI失敗を確かめ、取り込みを有効にした登録ではIssue・PRも取り込む。
+CIかIssue・PRの取得に失敗すると、理由を示して終了コード1で終わる。
 `gh`はGitHubでの認証が必要で、`gh auth status --hostname github.com`で確認できる。
 非公開のリポジトリや公開を確認できないリポジトリからは取り込まない。
 

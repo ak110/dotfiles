@@ -440,9 +440,7 @@ def test_feedback_rule_is_delivered_once_per_context(tmp_path: pathlib.Path, hos
             continue
         assert "場合だけ" not in context
         assert "調査より先に" in context
-        assert (
-            "伝えてください" in context and "`agent-toolkit:confirm-with-user/references/delivery.md`「手段の選択」" in context
-        )
+        assert "伝えてください" in context and "`agent-toolkit:confirm-with-user`「手段の選択」" in context
         assert "調査より先に「発話の理解」を伝えてください。" in context
         assert prompt not in context
 
@@ -527,7 +525,7 @@ class TestExampleScopeNotice:
         assert "「原文の保持と取り込み」" in bodies[0]
         assert "原文の対象と例示の関係を判断してください" in bodies[0]
         assert "「発話の理解」では、対象の全体と例示を分けて" in bodies[0]
-        assert "例示以外の候補を探してから範囲を確定してください" in bodies[0]
+        assert "範囲を仮定する前に例示以外の候補を「発話の理解」へ挙げてください" in bodies[0]
         assert "`explore`へ分担する案" not in bodies[0]
         assert "自ら調査へ着手する前に" not in bodies[0]
 
@@ -677,6 +675,31 @@ def test_task_completion_notice_has_japanese_automated_boundary(tmp_path: pathli
     assert "この発話を受けた時点で" not in context
 
 
+def test_unchanged_progress_notice_reaches_posttooluse_every_cycle(monkeypatch, capsys):
+    sid = "progress-posttooluse-cycles"
+    opening = '<atk-auto source="progress-self-check" kind="notice">'
+    started_at = 2000000.0
+    contexts = []
+    for minute in (0, 30, 60, 90):
+        monkeypatch.setattr(progress_self_check.time, "time", lambda minute=minute: started_at + minute * 60)
+        payload = {
+            "session_id": sid,
+            "hook_event_name": "PostToolUse",
+            "tool_name": "Read",
+            "tool_input": {},
+            "tool_response": {},
+        }
+        with io.TextIOWrapper(io.BytesIO(json.dumps(payload).encode("utf-8"))) as stdin:
+            monkeypatch.setattr("sys.stdin", stdin)
+            assert hook.main(["posttooluse"]) == 0
+        captured = capsys.readouterr()
+        output = json.loads(captured.out) if captured.out else {}
+        contexts.append(output.get("hookSpecificOutput", {}).get("additionalContext", ""))
+    assert opening not in contexts[0]
+    assert all(opening in context for context in contexts[1:])
+    assert contexts[2] == contexts[3]
+
+
 @pytest.mark.parametrize("host_fields", [{}, {"model": "gpt-test", "turn_id": "turn-test"}], ids=["claude", "codex"])
 def test_progress_notice_keeps_thirty_minute_cycles_during_user_prompts(monkeypatch, capsys, record_property, host_fields):
 
@@ -685,11 +708,15 @@ def test_progress_notice_keeps_thirty_minute_cycles_during_user_prompts(monkeypa
     opening = '<atk-auto source="progress-self-check" kind="notice">'
     started_at = 1000000.0
     observations = []
+    last_notified_minute = 0
     # 既存hook試験と同じホスト入力を使い、時計だけを制御して実時間の待機を省く。
     for minute in [*range(0, 91, 10), 26 * 60, 26 * 60 + 30]:
         current = started_at + minute * 60
         monkeypatch.setattr(progress_self_check.time, "time", lambda current=current: current)
-        expected = minute == 30
+        # 30分ごとの期日には、前回と同じ補足を省いても手順の参照を届ける。  # pyfltr: allow-comment
+        expected = minute in (30, 60, 90, 26 * 60, 26 * 60 + 30)
+        if expected:
+            last_notified_minute = minute
         for subcommand, fields in (
             ("user_prompt_submit", {"hook_event_name": "UserPromptSubmit", "prompt": "続けて"}),
             (
@@ -713,8 +740,7 @@ def test_progress_notice_keeps_thirty_minute_cycles_during_user_prompts(monkeypa
             observations.append({"経過分": minute, "入力": payload, "出力": output, "通知": notified, "終了": rc})
         entry = session_state.read_state(sid)[progress_self_check.STATE_KEY]["main"]
         assert entry["started_at"] == started_at
-        assert entry["last_notified_at"] == started_at + (1800 if minute >= 30 else 0)
-        last_check = started_at + (minute // 30) * 30 * 60 if minute >= 60 else None
-        assert entry.get("last_checked_at") == last_check
+        assert entry["last_notified_at"] == started_at + last_notified_minute * 60
+        assert "last_checked_at" not in entry
         assert "reservation" not in entry
     record_property("hook_observations", json.dumps(observations, ensure_ascii=False))

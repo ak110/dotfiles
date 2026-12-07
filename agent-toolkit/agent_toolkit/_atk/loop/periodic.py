@@ -13,10 +13,13 @@ import pathlib
 import time
 from typing import Any
 
+from agent_toolkit._atk.loop import state_file
 from agent_toolkit._common import file_lock
 from agent_toolkit._common.atomic_file import atomic_write
 
 FILE = "periodic.json"
+INTERVAL_SECONDS = 1800.0
+"""定期の仕事の既定の間隔。  pyfltr: allow-comment"""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -24,7 +27,7 @@ class Job:
     key: str
     title: str
     action: str
-    interval: float = 1800.0
+    interval: float = INTERVAL_SECONDS
 
 
 JOBS: tuple[Job, ...] = (
@@ -52,6 +55,12 @@ JOBS: tuple[Job, ...] = (
 KEYS = tuple(job.key for job in JOBS)
 
 
+def interval_text(keys: list[str]) -> str:
+    """指定した仕事の次の期日までの間隔を表示用の文にする。  pyfltr: allow-comment"""
+    minutes = sorted({int(job.interval // 60) for job in JOBS if job.key in keys})
+    return "・".join(f"{value}分" for value in minutes) + "後"
+
+
 def read(directory: pathlib.Path) -> dict[str, float]:
     """仕事ごとの前回の実施時刻（epoch秒）。
 
@@ -77,11 +86,7 @@ def record(directory: pathlib.Path, session_id: str | None, keys: list[str], at:
 
     他の会話からは記録を変えずに失敗する。
     """
-    try:
-        state = json.loads((directory / "state.json").read_text(encoding="utf-8"))
-    except OSError, ValueError:
-        state = None
-    if not session_id or not isinstance(state, dict) or state.get("orchestrator") != session_id:
+    if state_file.current(directory, session_id) is None:
         raise ValueError("定期の仕事の記録は現在のオーケストレーターの会話から行う")
     unknown = [key for key in keys if key not in KEYS]
     if unknown or not keys:

@@ -3,6 +3,8 @@ import pathlib
 import re
 from collections.abc import Mapping
 
+import markdown_it
+
 from agent_toolkit._atk import outcome
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.wi import constants as _constants
@@ -11,10 +13,11 @@ from agent_toolkit._atk.wi import frontmatter as _frontmatter
 from agent_toolkit._atk.wi import headings as _headings
 from agent_toolkit._atk.wi import priority as _priority
 from agent_toolkit._atk.wi import uwi_body as _uwi
+from agent_toolkit._atk.wi import waits as _waits
 from agent_toolkit._atk.wi.constants import REPORT_TITLE_PREFIX, WI_TYPE_AWI, WI_TYPE_UWI
 from agent_toolkit._atk.wi.repo import resolve_repo_id_or_raise
 from agent_toolkit._atk.wi.web_input import MissingTargetRepoError, WebInputError
-from agent_toolkit._common import markdown_headings, skill_modes
+from agent_toolkit._common import markdown_headings, requirement_units, skill_modes
 from agent_toolkit._common.prevention_kinds import starts_with_kind
 from agent_toolkit._plan import structure as _plan_structure
 
@@ -58,7 +61,7 @@ def warn_prevention_coverage(body: str, *, original: str | None = None, entry_ty
             outcome.report_warning(
                 "再発防止を「被覆」とする根拠に、今回の条件を防ぐ対策の所在が見つかりません。",
                 next_action=(
-                    "`agent-basics:bugfix/references/prevention.md`「再発防止を採用しない場合」に従い、"
+                    "`agent-basics:bugfix/SKILL.md`「再発防止を採用しない場合」に従い、"
                     "対策が今回の条件を防ぐことを確かめて所在を示すか、既存対策で防げなかった理由を区分して次の案を比べる"
                 ),
                 source="prevention_coverage",
@@ -174,7 +177,7 @@ _FINDINGS_HEADING = "調査結果と判断根拠"
 
 
 def parse_entry_message(message: str, *, entry_type: str) -> tuple[dict[str, object], str]:
-    """先頭frontmatterと論理本文を返し、`agent-toolkit:draft-wi/references/awi-body.md`「通常AWIの本文」の要件のうち種別共通のものを検証する。"""
+    """先頭frontmatterと論理本文を返し、`agent-toolkit:draft-wi/SKILL.md`「通常AWIの本文」の要件のうち種別共通のものを検証する。"""
     frontmatter, body = _parse_leading_frontmatter(_frontmatter.normalize_newlines(message))
     if entry_type == WI_TYPE_AWI and body_is_effectively_empty(body):
         raise WebInputError(_EMPTY_AWI_ERROR, next_action=_EMPTY_AWI_NEXT_ACTION)
@@ -191,6 +194,67 @@ def parse_entry_message(message: str, *, entry_type: str) -> tuple[dict[str, obj
     return frontmatter, body
 
 
+_PLACEHOLDER = re.compile(r"\{\{(?!key:)[^{}\n]+\}\}")
+_LITERAL_MARKDOWN = markdown_it.MarkdownIt("gfm-like", {"html": False, "linkify": False})
+
+
+def unfilled_placeholders(body: str) -> list[tuple[int, str]]:
+    normalized = markdown_headings.normalize_newlines(body)
+    lines = normalized.split("\n")
+    excluded = [False] * len(lines)
+    for token in _LITERAL_MARKDOWN.parse(normalized):
+        if token.type in {"fence", "code_block"} and token.map is not None:
+            excluded[token.map[0] : token.map[1]] = [True] * (token.map[1] - token.map[0])
+    headings = markdown_headings.top_level_atx_headings(normalized, 2)
+    for index, (token, content) in enumerate(headings):
+        if content.strip() != _plan_structure.REQUEST_H2_QUOTATION or token.map is None:
+            continue
+        following = headings[index + 1][0].map if index + 1 < len(headings) else None
+        end = following[0] if following is not None else len(lines)
+        excluded[token.map[0] : end] = [True] * (end - token.map[0])
+    return [
+        (number, match.group())
+        for number, line in enumerate(lines, start=1)
+        if not excluded[number - 1]
+        for match in _PLACEHOLDER.finditer(requirement_units.INLINE_CODE.sub("", line))
+    ]
+
+
+def _applies_agent_awi_checks(frontmatter: Mapping[str, object], *, entry_type: str | None, source: str | None) -> bool:
+    raw_source = frontmatter.get("source", source)
+    item_source = raw_source if isinstance(raw_source, str) else source
+    return entry_type == WI_TYPE_AWI and bool(item_source) and item_source != "human"
+
+
+def reject_unfilled_placeholders(
+    body: str,
+    frontmatter: Mapping[str, object],
+    *,
+    entry_type: str | None,
+    source: str | None,
+    intake_name: str | None = None,
+    target: str = "本文（frontmatterを除く）",
+) -> None:
+    if not _applies_agent_awi_checks(frontmatter, entry_type=entry_type, source=source):
+        return
+    if not (found := unfilled_placeholders(body)):
+        return
+    locations = "、".join(f"{number}行目の{placeholder}" for number, placeholder in found)
+    raise WebInputError(
+        (f"{intake_name}: " if intake_name is not None else "")
+        + f"{target}に未置換のプレースホルダーが残っています: {locations}",
+        next_action="プレースホルダーの箇所へ本文を書き足す。引用として残すならインラインコードかコードブロックで囲む",
+    )
+
+
+def reject_appended_placeholders(stored: str, message: str, *, entry_type: str | None) -> None:
+    metadata = (_frontmatter.parse_frontmatter(stored) or ({}, stored))[0]
+    try:
+        reject_unfilled_placeholders(message, metadata, entry_type=entry_type, source=None, target="追記する本文")
+    except WebInputError as error:
+        raise WebInputError(f"追記を拒否した: {error.reason}", next_action=error.next_action) from error
+
+
 def check_agent_awi_sections(
     body: str,
     frontmatter: dict[str, object],
@@ -200,10 +264,9 @@ def check_agent_awi_sections(
     intake_name: str | None = None,
     allow_legacy: bool = False,
 ) -> None:
-    raw_source = frontmatter.get("source", source)
-    item_source = raw_source if isinstance(raw_source, str) else source
-    if entry_type != WI_TYPE_AWI or not item_source or item_source == "human":
+    if not _applies_agent_awi_checks(frontmatter, entry_type=entry_type, source=source):
         return
+    reject_unfilled_placeholders(body, frontmatter, entry_type=entry_type, source=source, intake_name=intake_name)
     problems = _plan_structure.awi_body_problems(body, allow_legacy=allow_legacy)
     if not problems:
         return
@@ -216,7 +279,7 @@ def check_agent_awi_sections(
         )
     outcome.report_warning(
         "。".join(problems)
-        + f"。`agent-toolkit:draft-wi/references/awi-body.md`「通常AWIの本文」が、H2を{order}の順に置くこと、"
+        + f"。`agent-toolkit:draft-wi/SKILL.md`「通常AWIの本文」が、H2を{order}の順に置くこと、"
         + f"{required}を必須とすること、"
         + "設置した節には本文を書くことを定めます。",
         next_action=(f"本文のH2を{order}の順に並べ、{required}へ本文を書く。設置した節にも本文を書く"),
@@ -283,7 +346,7 @@ def _warn_recurrence_record(
             "原因分析の書式が不正です: " + "。".join(errors),
             strict=strict,
             next_action=(
-                "前回の対策の所在と種類を`agent-basics:bugfix/references/recurrence.md`に従って調べ、"
+                "前回の対策の所在と種類を`agent-basics:bugfix/SKILL.md`「前回の対策を調べる」に従って調べ、"
                 "`## 原因分析`か`## 調査結果と判断根拠`に区分の語で始まる`再発:`の行を置く"
             ),
         )
@@ -337,6 +400,8 @@ _RESERVED_ADD_KEY_NEXT_ACTIONS = {
     "choices": "--choicesで指定する",
     "depends_on": "--depends-onで指定する",
     "cooldown_until": "--cooldown-untilで指定する",
+    "cooldown_reason": "--cooldown-untilと一緒に--cooldown-reasonで指定する",
+    "hold_record": "atkによる保留の記録に任せる（保留して保存するには--holdを指定する）",
     "target_commit": "atkによる対象HEADの自動取得に任せる",
     "proposal_fingerprint": "atkによる原稿の指紋の記録に任せる",
     "draft_retry_fingerprint": "atkによる再投入の照合値の記録に任せる",
@@ -428,6 +493,7 @@ def _validate_add_entries(
     scope: str | None = None,
     source: str | None = None,
     cooldown_until: str | None = None,
+    cooldown_reason: str | None = None,
     agent_cli: bool = False,
 ) -> tuple[list[tuple[dict[str, object], str]], str | None, str | None]:
     if not messages:
@@ -439,6 +505,9 @@ def _validate_add_entries(
                 "cooldown_untilはAWIでのみ指定できる", next_action="--cooldown-untilを外すか--type=awiで投入する"
             )
         normalized_cooldown = normalize_cooldown_until(cooldown_until)
+        _waits.require_cooldown_reason(cooldown_reason, deadline_option="--cooldown-until")
+    else:
+        _waits.reject_reason_without_deadline(cooldown_reason, deadline_option="--cooldown-until")
     if target_commit is not None and re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", target_commit) is None:
         raise WebInputError(
             "target_commitは解決済みの40桁または64桁OIDで指定してください",

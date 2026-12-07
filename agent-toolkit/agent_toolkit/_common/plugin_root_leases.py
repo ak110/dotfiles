@@ -289,12 +289,8 @@ def plugin_root_in_use(area: Path) -> bool:
         if not isinstance(run, dict):
             raise ValueError(f"独立WI受付の実行記録がobjectではない: {run_path}")
         root = run.get("runtime_root")
-        if (
-            isinstance(root, str)
-            and Path(root).parent == area
-            and (run.get("status") != "completed" or not (run.get("report_committed") or run.get("report_synced")))
-        ):
-            _usage_details.set(f"未完了または未報告の独立WI受付: {run_path}")
+        if isinstance(root, str) and Path(root).parent == area and run.get("status") != "completed":
+            _usage_details.set(f"未完了の独立WI受付: {run_path}")
             return True
     for path in _directory().glob(f"{_key(area)}-*.json"):
         if path.stem.endswith(f"-{_RETAINED}"):

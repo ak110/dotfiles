@@ -118,7 +118,7 @@ class ManagerResume(manager_registry.ManagerRegistry):
         if cli_recovery or session.status != "running":
             launcher_id = await run_file_operation(self.launcher_session_id)
             try:
-                ticket = await admission.acquire(launcher_id, state_root=self._state_root())
+                ticket = await admission.acquire(launcher_id, state_root=self._state_root(), model_type=session.model_type)
             except asyncio.CancelledError as exc:
                 raise AdmissionWaitCancelled(*exc.args) from exc
         try:
@@ -605,7 +605,11 @@ class ManagerResume(manager_registry.ManagerRegistry):
                         self._status_writer.show_recovery_wait(resume_state)
                     raise ResumeDeferred(busy.reason, next_action=busy.next_action) from busy
             # 止まっているsessionを再び動かす追送も、マシン全体の同時稼働数の上限に空きが出るまで待つ。
-            ticket = await admission.acquire(await run_file_operation(self.launcher_session_id), state_root=self._state_root())
+            ticket = await admission.acquire(
+                await run_file_operation(self.launcher_session_id),
+                state_root=self._state_root(),
+                model_type=resume_state.model_type,
+            )
             try:
                 with startup_features.selection(resume_state.startup_profile):
                     session = await backend.resume(

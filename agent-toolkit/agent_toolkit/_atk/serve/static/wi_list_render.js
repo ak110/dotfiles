@@ -173,13 +173,6 @@ function renderEntry(entry, collisions) {
     const pending = appendTextCell(status, 'status-chip merge-pending-badge', '取り込み待ち');
     pending.dataset.state = 'warning';
   }
-  if (entry.merge_branch) {
-    const mergeBranch = document.createElement('span');
-    mergeBranch.className = 'status-chip merge-branch-badge';
-    mergeBranch.textContent = entry.merge_branch;
-    mergeBranch.title = `一時ブランチ: ${entry.merge_branch}`;
-    status.append(mergeBranch);
-  }
 
   const waiting = blockedLabel(entry);
   if (waiting) {
@@ -268,8 +261,8 @@ const PERIOD_LABELS = {'2w': '直近2週間', '4w': '直近4週間', '8w': '直�
 function hasNonStateFilters() {
   const query = buildQuery();
   return query.has('q') || query.get('type') !== 'all' || query.get('answered') !== 'all' ||
-    query.has('important') || query.has('target_repo') || query.has('target_branch') || query.has('source_kind') ||
-    query.has('merge_pending') || query.has('source');
+    query.has('important') || query.has('target_repo') || query.has('target_branch') || query.has('source') ||
+    query.has('merge_pending') || query.has('cooldown');
 }
 
 function renderEmptyState() {
@@ -351,7 +344,6 @@ export function buildQuery(page = wiState.currentPage) {
   if (wiState.displayMode === 'waiting') {
     parameters.set('view', 'waiting');
     parameters.set('page', String(page));
-    if (byId('waiting-target-filter').value) parameters.set('target_repo', byId('waiting-target-filter').value);
     return parameters;
   }
   if (wiState.displayMode === 'normal') {
@@ -363,11 +355,12 @@ export function buildQuery(page = wiState.currentPage) {
   parameters.set('period', byId('period-filter').value);
   if (byId('important-filter').value !== 'all') parameters.set('important', byId('important-filter').value);
   if (byId('merge-pending-filter').value !== 'all') parameters.set('merge_pending', byId('merge-pending-filter').value);
+  if (byId('cooldown-filter').value !== 'all') parameters.set('cooldown', byId('cooldown-filter').value);
   const source = byId('source-filter').value;
   const values = {
     target_repo: byId('target-filter').value,
     target_branch: byId('target-branch-filter').value,
-    [['set', 'unset'].includes(source) ? 'source_kind' : 'source']: source,
+    source: source === 'all' ? '' : source,
     q: byId('search-input').value.trim()
   };
   Object.entries(values).forEach(([name, value]) => { if (value) parameters.set(name, value); });
@@ -448,13 +441,14 @@ function renderEffectiveConditions(collisions = repositoryCollisionNames()) {
     if (period) labels.push(period);
   }
   for (const [key, label] of [['q', '検索'], ['type', '種別'], ['answered', '回答'],
-    ['important', '重要'], ['target_repo', '対象リポジトリ'], ['target_branch', '系統'], ['source_kind', 'source'], ['source', 'source'],
-    ['merge_pending', '取り込み']]) {
+    ['important', '重要'], ['target_repo', '対象リポジトリ'], ['target_branch', '系統'], ['source', 'source'],
+    ['merge_pending', '取り込み'], ['cooldown', 'cooldown']]) {
     const value = query.get(key);
     if (value && !(value === 'all' && ['type', 'answered'].includes(key))) {
       const option = {type: KIND_LABELS, answered: {yes: '回答済み', no: '未回答'},
-        important: {yes: '重要', no: '非重要'}, source_kind: {set: '設定あり', unset: '未設定'},
-        merge_pending: {yes: '取り込み待ち', no: '取り込み待ち以外'}}[key]?.[value];
+        important: {yes: '重要', no: '非重要'},
+        merge_pending: {yes: '取り込み待ち', no: '取り込み待ち以外'},
+        cooldown: {yes: 'cooldown中', no: 'cooldown中以外'}}[key]?.[value];
       labels.push(`${label}: ${key === 'target_repo' ? selectedRepository(value) : option ?? value}`);
     }
   }
@@ -472,13 +466,7 @@ export function setDisplayMode(mode) {
   byId('wi-mode-normal').checked = mode === 'normal';
   byId('wi-mode-search').checked = mode === 'search';
   byId('wi-mode-waiting').checked = mode === 'waiting';
-  byId('waiting-filters').hidden = mode !== 'waiting';
   byId('wi-filter-options').hidden = mode !== 'search';
-  const search = byId('search-input');
-  const hint = byId('wi-search-inactive');
-  hint.hidden = mode === 'search' || !search.value.trim();
-  if (hint.hidden) search.removeAttribute('aria-describedby');
-  else search.setAttribute('aria-describedby', hint.id);
   byId('clear-filters-button').hidden = mode !== 'search';
   updateCopyAllScope();
   renderEffectiveConditions();

@@ -23,6 +23,7 @@ from agent_toolkit._testing.serve_browser_sessions_support import (  # noqa: F40
     _append_jsonl,
     _remote_sessions_harness_fixture,
     _session_list_requests,
+    _show_all_events,
     _wait_record_notification,
 )
 
@@ -219,6 +220,7 @@ async def test_session_detail_follows_appended_events_and_keeps_view_state(
     if opened_from == "subagent":
         await page.locator("#detail .subagents > summary").click()
         await page.locator(".subagent-item", has_text="長い調査").click()
+    await _show_all_events(page)
     events = page.locator("#detail details.event")
     await playwright.async_api.expect(events).to_have_count(100)
     await playwright.async_api.expect(page.get_by_role("button", name="さらに100件表示")).to_have_count(0)
@@ -471,14 +473,17 @@ async def test_selected_session_survives_a_list_without_it(
         target = tmp_path / "codex" / "archived_sessions" / _CODEX_NAME
         target.parent.mkdir(parents=True, exist_ok=True)
         active.replace(target)
-    async with page.expect_response(lambda response: "/api/sessions/list" in response.url):
+    async with (
+        page.expect_response(lambda response: "/api/sessions/list" in response.url),
+        page.expect_response(lambda response: "/api/sessions/detail?" in response.url),
+    ):
         await page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
     await playwright.async_api.expect(page.locator("#sessions .session-item")).to_have_count(1)
     await playwright.async_api.expect(page).to_have_url(re.compile("path=" + re.escape(quote_plus(str(target)))))
     await playwright.async_api.expect(page.locator("#detail")).to_contain_text("Codexの発話")
     await playwright.async_api.expect(page.locator("#detail")).not_to_contain_text("見つかりません")
     await playwright.async_api.expect(page.locator("#sessions-selection-status")).to_be_empty()
-    await page.wait_for_load_state("networkidle")
+    await page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)))")
     assert len(detail_requests) == 1, detail_requests
 
 

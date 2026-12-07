@@ -14,7 +14,7 @@ from agent_toolkit import atk
 from agent_toolkit._agents_server import service_load
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._agents_server.service_load import Counters, Recorder
-from agent_toolkit._atk.loop import runner
+from agent_toolkit._atk.loop import runner, supervisor_records
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._common import progress_service_load
 from agent_toolkit._common import service_load as projection
@@ -164,8 +164,6 @@ def test_process_counter_units(monkeypatch, platform, expected):
 
 @pytest.mark.parametrize("size", [1, 9])
 def test_readonly_details_report_the_requested_windows(tmp_path, monkeypatch, capsys, size):
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     directory = tmp_path / "agent-toolkit" / "services" / "agents-server"
     monkeypatch.setattr(progress_service_load.service_distribution, "normal_namespace", lambda _caller: directory)
     monkeypatch.setattr(time, "time", lambda: _EPOCH)
@@ -401,9 +399,9 @@ class _Orchestrator:
         self.sent: list[str] = []
         self.status = "running"
 
-    def start(self, key: str, arguments: Mapping[str, Any]) -> sv.Launch:
+    def start(self, key: str, arguments: Mapping[str, Any]) -> supervisor_records.Launch:
         del key, arguments
-        return sv.Launch("started", "orchestrator")
+        return supervisor_records.Launch("started", "orchestrator")
 
     def stop(self, session_id: str) -> None:
         raise AssertionError(f"オーケストレーター{session_id}を止めない")
@@ -432,6 +430,9 @@ class _Orchestrator:
 
     def registered_lanes(self) -> set[str] | None:
         return set()
+
+    def integration_queue(self) -> list[tuple[str, str, list[str]]]:
+        return []
 
     def end_worker(self, directory: pathlib.Path) -> None:
         seq = len(self.entries) + 1

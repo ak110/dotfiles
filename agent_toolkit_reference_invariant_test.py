@@ -122,6 +122,74 @@ _ALLOWED_UNRESOLVED_REFERENCE_COUNTS = {
         f"{_PLUGIN_PREFIX}/skills/delegate/roles/session-termination.subagent.md",
         pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
     ): 1,
+    (
+        f"{_PLUGIN_PREFIX}/skills/delegate/references/delegation-waiting.md",
+        pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
+    ): 3,
+    (
+        f"{_PLUGIN_PREFIX}/skills/delegate/references/advice-request.md",
+        pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
+    ): 1,
+    (
+        f"{_PLUGIN_PREFIX}/skills/report-to-user/references/main-reporting.md",
+        pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
+    ): 1,
+    (
+        f"{_PLUGIN_PREFIX}/skills/verify-changes/references/visual-parity.md",
+        pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
+    ): 1,
+    (
+        f"{_PLUGIN_PREFIX}/skills/draft-wi/references/analysis-records.md",
+        pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
+    ): 1,
+    (
+        f"{_PLUGIN_PREFIX}/skills/draft-wi/references/awi-body-completion.md",
+        pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
+    ): 1,
+    (
+        f"{_PLUGIN_PREFIX}/skills/draft-wi/references/cross-repository-submission.md",
+        pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
+    ): 1,
+    (
+        f"{_PLUGIN_PREFIX}/skills/delegate/references/delegation-prompt.md",
+        pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
+    ): 1,
+    (
+        f"{_PLUGIN_PREFIX}/skills/draft-wi/references/draft-semantic-review.md",
+        pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
+    ): 1,
+    (
+        f"{_PLUGIN_PREFIX}/skills/draft-wi/references/drafting-decisions.md",
+        pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
+    ): 1,
+    (
+        f"{_PLUGIN_PREFIX}/skills/review-session/references/review-session-triage.md",
+        pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
+    ): 1,
+    (
+        f"{_PLUGIN_PREFIX}/skills/delegate/references/shared-resource-handoff.md",
+        pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
+    ): 1,
+    (
+        f"{_PLUGIN_PREFIX}/skills/draft-wi/references/uwi-format.md",
+        pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
+    ): 1,
+    (
+        f"{_PLUGIN_PREFIX}/skills/draft-wi/references/wi-saving.md",
+        pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
+    ): 1,
+    (
+        f"{_PLUGIN_PREFIX}/skills/delegate/references/delegation-waiting.md",
+        pathlib.Path("docs/development/audit-sol-2026-11-29-proposals.json"),
+    ): 1,
+    (
+        f"{_PLUGIN_PREFIX}/skills/report-to-user/references/main-reporting.md",
+        pathlib.Path("docs/development/audit-sol-2026-11-29-proposals.json"),
+    ): 1,
+    (
+        f"{_PLUGIN_PREFIX}/skills/draft-wi/references/uwi-format.md",
+        pathlib.Path("docs/development/audit-sol-2026-11-29-proposals.json"),
+    ): 1,
     (f"{_PLUGIN_PREFIX}:process-wi-all-repos", _SESSION_RECORDS): 2,
     (
         f"{_PLUGIN_PREFIX}:process-wi-all-repos",
@@ -140,7 +208,8 @@ _ALLOWED_UNRESOLVED_REFERENCE_COUNTS = {
     ): 1,
     (f"{_PLUGIN_PREFIX}:exit-session", pathlib.Path("docs/development/audit-records-session-records.md")): 1,
     (f"{_PLUGIN_PREFIX}:exit-session", _SESSION_RECORDS): 1,
-    (f"{_PLUGIN_PREFIX}:wi-standards", pathlib.Path("agent-toolkit/agent_toolkit/_atk/wi/submit.py")): 1,
+    (f"{_PLUGIN_PREFIX}:wi-standards", pathlib.Path("agent-toolkit/agent_toolkit/_common/skill_modes.py")): 1,
+    (f"{_PLUGIN_PREFIX}:wi-submit", pathlib.Path("agent-toolkit/agent_toolkit/_common/skill_modes.py")): 1,
     (f"{_PLUGIN_PREFIX}:realign-with-user", _CONCEPTS_CONFIRMATION_DECISIONS): 1,
     (f"{_PLUGIN_PREFIX}:realign-with-user", _DESIGN_HOSTS_AUTHORIZATION): 2,
 }

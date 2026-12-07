@@ -19,9 +19,10 @@ import quart
 
 from agent_toolkit._atk import candidate_exclusions, claude_connection, codex_connection, config, status_resources
 from agent_toolkit._atk.loop import judgment as loop_judgment
-from agent_toolkit._atk.loop import runner
+from agent_toolkit._atk.loop import runner, state_file
 from agent_toolkit._atk.serve import wi_operations
 from agent_toolkit._atk.serve.shell_routes import json_no_store
+from agent_toolkit._atk.wi import filters as wi_filters
 from agent_toolkit._atk.wi import observation_record
 from agent_toolkit._atk.wi.constants import OBSERVATION_ONLY_RESUME_LINE
 from agent_toolkit._common import claude_quota_guard, codex_reserve, status_reader, unavailable_candidates
@@ -164,10 +165,16 @@ def _usage(now: float) -> dict[str, str | bool | None]:
             return f"週次枠の保護（閾値 {threshold:g}%）"
         return False if prediction.kind in {"zero", "sufficient"} else None
 
-    reserve = codex_reserve.observed(now=now)
-    codex = None
-    if reserve is not None and not codex_reserve.stale(reserve, now=now):
-        codex = reserve.describe() if reserve.reached else False
+    def codex_reserve_state() -> str | bool | None:
+        margin = config.codex_reserve_margin()
+        if margin is None:
+            return False
+        reserve = codex_reserve.observed(now=now, margin_percent=margin)
+        if reserve is None or codex_reserve.stale(reserve, now=now):
+            return None
+        return reserve.describe() if reserve.reached else False
+
+    codex = codex_reserve_state()
     return {"Claude": guard(), "Codex": codex}
 
 
@@ -245,14 +252,58 @@ def _queue(operations: wi_operations.Operations) -> list[dict[str, object]] | No
     return None if warnings or any(row["kind"] == "unknown" for row in rows) else rows
 
 
+def _merge_names(operations: wi_operations.Operations) -> frozenset[str] | None:
+    try:
+        names, warnings = operations.merge_awi_names()
+    except OSError, ValueError:
+        return None
+    return None if warnings else names
+
+
+def _throughput(
+    history: tuple[dict[str, int], dict[str, int]] | None,
+    queue: list[dict[str, object]] | None,
+    merges: frozenset[str] | None,
+    now: float,
+) -> dict[str, Any]:
+    adopted = None if history is None else history[1]
+    regular = None if adopted is None or merges is None else [t for name, t in adopted.items() if name not in merges]
+    every = None if adopted is None else list(adopted.values())
+    return {
+        "windows": [
+            {"adopted": _count(every, now, window), "adopted_regular": _count(regular, now, window)}
+            for window in (INTERVAL, WINDOW)
+        ],
+        "ready_regular": None
+        if queue is None
+        else sum(row["ready"] is True and row["kind"] == "awi" and not row.get("merge_branch") for row in queue),
+    }
+
+
+def throughput(operations: wi_operations.Operations, now: float) -> dict[str, Any]:
+    """直近30分と3時間の採用件数（全体とマージ用AWIを除く値）と、着手できる通常のAWIの件数を数える。
+
+    process-loop画面と、オーケストレーター・監査役が読む`atk wi process-loop status`が同じ定義で数えるため1か所に置く。
+    処理量の目標はマージ用AWIを除いた採用件数で比べる。読めない値は0件と区別してNoneにする。  pyfltr: allow-comment
+    """
+    return _throughput(_history(operations.private_notes, now), _queue(operations), _merge_names(operations), now)
+
+
 def collect(operations: wi_operations.Operations, directory: pathlib.Path, now: float, previous: int | None) -> dict[str, Any]:
-    state = loop_judgment.read_object(directory / "state.json")
-    lane_ids = loop_judgment.lanes((state or {}).get("supervisor_id"))
+    state = state_file.read(directory)
+    lane_ids = loop_judgment.lanes()
+    lane_wis = loop_judgment.lane_wis() if lane_ids else None
     judgment = loop_judgment.read_judgment(directory / "judgment.json")
     queue = _queue(operations)
+    merges = _merge_names(operations)
+    split = (
+        None
+        if lane_wis is None or merges is None
+        else [(len(wis), wi_filters.is_integration_lane(wis, merges)) for wis in lane_wis.values()]
+    )
     history = _history(operations.private_notes, now)
     observation_history = _history(operations.private_notes, now, observations=True)
-    added, adopted = (None, None) if history is None else (list(history[0].values()), list(history[1].values()))
+    added = None if history is None else list(history[0].values())
     ready = None if queue is None else sum(row["ready"] is True for row in queue)
     unanswered = None if queue is None else sum(row["answered"] is False for row in queue)
     waiting = None if observation_history is None else list(observation_history[1].values())
@@ -265,6 +316,7 @@ def collect(operations: wi_operations.Operations, directory: pathlib.Path, now: 
                 if row["state"] in {"hold", "processing"}:
                     merge[str(row["state"])] += 1
 
+    counts = _throughput(history, queue, merges, now)
     rotations = _rotation_times(state) if state is not None else None
     try:
         usage = _usage(now)
@@ -284,16 +336,19 @@ def collect(operations: wi_operations.Operations, directory: pathlib.Path, now: 
         "at": now,
         "windows": [
             {
-                "adopted": _count(adopted, now, window),
+                **counted,
                 "observation": _count(waiting, now, window),
                 "added": _count(added, now, window),
                 "rotations": _count(rotations, now, window),
             }
-            for window in (INTERVAL, WINDOW)
+            for window, counted in zip((INTERVAL, WINDOW), counts["windows"], strict=True)
         ],
         "ready": ready,
+        "ready_regular": counts["ready_regular"],
         "merge": None if queue is None else {key: merge[key] for key in ("ready", "hold", "processing")},
         "lanes": None if lane_ids is None else len(lane_ids),
+        "lane_wis": None if split is None else sorted((size for size, integration in split if not integration), reverse=True),
+        "integration_lanes": None if split is None else sum(integration for _, integration in split),
         "unanswered": unanswered,
         "usage": usage,
         "alternatives": _alternatives(usage, now),

@@ -38,6 +38,12 @@ class InputError(_next_action.ActionableError):
     pass
 
 
+def input_error_from(error: Exception, *, next_action: str) -> InputError:
+    if isinstance(error, _next_action.ActionableError):
+        return InputError(error.reason, next_action=error.next_action)
+    return InputError(str(error), next_action=next_action)
+
+
 Violation = _next_action.ActionableError
 
 

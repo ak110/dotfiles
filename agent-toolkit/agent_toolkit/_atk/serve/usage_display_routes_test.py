@@ -13,12 +13,14 @@ import quart
 from agent_toolkit._atk import config, usage_refresh
 from agent_toolkit._atk.serve import settings_routes, shell_routes, usage_exchange, usage_routes
 from agent_toolkit._common import payg_budget, process_tree, state_paths, usage_observation, usage_settings
+from agent_toolkit._testing import isolation
 
 
 @pytest.fixture(name="usage_client")
 def _usage_client_fixture(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     monkeypatch.setattr(usage_observation, "state_dir", lambda: tmp_path)
+    isolation.allow_usage_refresh(monkeypatch)
     monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
     app = quart.Quart(__name__)
@@ -576,3 +578,29 @@ async def test_account_setting_is_saved_for_the_hosts_account(usage_client, monk
         ("remote-host", {**{k: v for k, v in request.items() if k != "host"}, "action": "account-setting"})
     ]
     assert (await usage_client.post("/api/usage/account-setting", json={**request, "host": "other"})).status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_codex_reserve_settings_are_shown_and_saved_for_the_hosts_account(usage_client) -> None:
+    usage_settings.record_metadata("codex", {"account": "codex-a", "contract": "pro"})
+    key = hashlib.sha256(b"codex:codex-a").hexdigest()
+
+    async def shown() -> dict:
+        payload = await (await usage_client.get("/api/usage")).get_json()
+        return {item["key"]: item for item in payload["account_settings"]["codex"]}
+
+    items = await shown()
+    assert (items["codex_worker_quota_guard"]["value"], items["codex_worker_quota_guard"]["choices"]) == (
+        "true",
+        ["true", "false"],
+    )
+    assert items["codex_worker_quota_margin_percent"]["value"] == ""
+    request = {"host": "", "engine": "codex", "account_key": key, "key": "codex_worker_quota_margin_percent"}
+    assert (await usage_client.post("/api/usage/account-setting", json={**request, "value": "20"})).status_code == 200
+    item = (await shown())["codex_worker_quota_margin_percent"]
+    assert (item["value"], item["origin"]) == ("20", "account")
+    assert config.codex_reserve_margin() == "20"
+    assert (await usage_client.post("/api/usage/account-setting", json={**request, "value": "100"})).status_code == 400
+    assert (await usage_client.post("/api/usage/account-setting", json={**request, "value": ""})).status_code == 200
+    item = (await shown())["codex_worker_quota_margin_percent"]
+    assert (item["value"], item["origin"]) == ("", "account"), "空欄はこのアカウントでプランごとの値を使う設定として保存する"

@@ -11,7 +11,7 @@ import pytest
 from pytools._internal import codex_processes, prune_codex_packages
 from pytools.prune_codex_packages_test import _release
 
-pytestmark = pytest.mark.windows
+pytestmark = [pytest.mark.windows, pytest.mark.usefixtures("own_process_tree")]
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIXのflock競合を実物で検証する")

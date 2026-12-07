@@ -53,6 +53,9 @@
 3. 今回の公開系統を追跡する認可済みのホストに限り、そのホストの接続規範に従って `update-dotfiles` を実行する（Windowsへの書き込みは非昇格）。
    初回・再開とも、対象checkoutで追跡先remoteへの `git fetch` が成功し、追跡refを更新したことを確かめてから `update-dotfiles --published-head <検収済み公開OID>` を実行する。
    この指定は取得済みの追跡先が同じOIDの場合だけ、cleanな作業ツリーを固定OIDへfast-forwardして反映する。
+   作業ツリーのHEADが公開OIDより先行している時（process-loopのホストのpush前の統合）はHEADを戻さず、pluginの配布物だけを公開OIDのGitオブジェクトから作って反映する。
+   設定とrulesは作業ツリーから写す。
+   この時の`atk serve versions`は`atk serve`を「公開OIDを含む」として一致と同じに扱う。
    pullはしない。
    コマンドがこの指定をまだ持たないホストでは、追跡先と公開OIDの一致、clean、fast-forward可能、他の更新が稼働していないことを確認してから、`git merge --ff-only <検収済み公開OID>` で更新コマンド自体を先に導入する。
    その後に同じOIDを指定して実行する。
@@ -115,9 +118,10 @@ GitコミットのOIDを比較し、表示には配布バージョン（develop�
 公開先に接続できないなどで比較に必要な公開OIDまたは配布情報を取得できなければ「バージョンを取得できません」と表示する。
 `atk serve` は公開コミットを特定できても、そのオブジェクトがローカルになければ公開側を「配布バージョン不明」と表示する。
 稼働中と公開側の対象が一致しなければ、状態は「不一致（未反映）」のままになる。
-`agents_server` は公開コミットから配布物の情報を得られないと比較できず、「バージョンを取得できません」と表示する。
+`agents_server` は公開コミットを特定できても、そのオブジェクトがローカルになければ「公開commitが未取得」と公開コミットの短縮OIDを表示し、接続できない場合の「バージョンを取得できません」と分ける。
 日常の端末確認も `atk serve versions` を使う。
-公開コミットを特定できた場合は、公開済みの更新を取り込んでから再確認する。
+「公開commitが未取得」の時は、`atk serve versions` が示すとおりcheckoutで `git fetch origin` を実行して公開済みの更新を取り込み、同じコマンドで再確認する。
+読み取りでは暗黙に取得しない（`GIT_NO_LAZY_FETCH=1`）。
 公開先や稼働サービスに接続できない場合は、ネットワーク・`update-dotfiles logs`・サービスの稼働状態を確認する。
 サービスの運用担当は公開後の案内で、この表示と再確認の操作を必要なユーザーへ伝える。
 
@@ -142,9 +146,11 @@ Linuxの端末では、設定`process_loop_service`（端末ごと、初期値`f
   `loginctl enable-linger`をsudo無しで試し、できなければサービスを起動せず`sudo loginctl enable-linger <user>`を案内する。
 - `ExecStart`はログインシェルの`atk`（`/bin/bash -lc 'exec atk wi process-loop run'`）を使う。
   プラグインの配布物のパスは更新で退役するため書かない。
-  dotfilesの端末ではcheckoutの`atk`が動くので、`update-dotfiles`の後はスーパーバイザーが配布物の世代の変化を検知して自分で起動し直す。
+  dotfilesの端末ではcheckoutの`atk`が起動し、スーパーバイザーはローカル導入用marketplaceの公開中の配布物へ移って動く。
+  `update-dotfiles`で公開中の配布物が変わると、スーパーバイザーがそれを検知して自分で起動し直す（作業ツリーの変化では起動し直さない）。
 - `Restart=on-failure`で、強制終了を含む異常終了の後に起動し直す。
-  `atk wi process-loop stop`と、オーケストレーターが1時間に3回止まった時の終了は終了コード0なので起動し直さない（サービスは有効のまま残り、次の再起動で起動する）。
+  `atk wi process-loop stop`による終了は終了コード0なので起動し直さない（サービスは有効のまま残り、次の再起動で起動する）。
+  オーケストレーターが1時間に3回止まるか起動できなかった時は、スーパーバイザーが終わらずに30分起動を休み、その後に再び試す（`atk wi process-loop status`が理由と再開予定を示す）。
 - `KillMode=process`にする。
   スーパーバイザーが起動したagents_server（ホストの全会話が共有する）と担当のCLIはサービスのcgroupに入るため、停止で巻き込まないためである。
 - 再起動の後は、前のオーケストレーターの会話がagents_serverで中断（`interrupted`）か不明になり、スーパーバイザーが止まったと見なして後任を起動する。

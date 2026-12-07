@@ -72,7 +72,7 @@ class TestBuildNotice:
         assert unanswered not in notice
         assert foreign not in notice
 
-        assert "`agent-toolkit:manage-wi/references/answer-transitions.md`「回答後の状態遷移」" in notice
+        assert "`agent-toolkit:manage-wi/SKILL.md`「回答後の状態遷移」" in notice
         assert _awaiting() == [unanswered]
         assert _uwi_completion.build_notice(_SESSION) is None
 

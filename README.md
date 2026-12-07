@@ -97,15 +97,15 @@ Windows x64のfullモードでシンボリックリンクを作る特権がな�
 
 ```bash
 update-dotfiles --mode minimal
-update-dotfiles --prune
 update-dotfiles --mode full
 ```
 
-minimalでは通常の`update-dotfiles`で、対象外の導入済みツールと整理可能なキャッシュを削除する。
-fullで同じ整理を明示的に行う場合は`--prune`を指定する。
+どちらのモードでも、通常の`update-dotfiles`の更新のたびに不要なツールと整理可能なキャッシュを削除する。
+minimalでは対象外の導入済みツールを削除する。
+fullでは他のプロジェクトの設定と稼働中のプロセスが必要とするツールの版を保持する。
 minimalでは共有ランタイム領域とAIエージェントの実体も対象となる。
 Claude CodeとCodexの設定・会話履歴は保持する。
-使用中のエージェントや旧Python環境を検出した場合は保持し、終了後の`update-dotfiles --prune`の再実行を案内する。
+使用中のエージェントや旧Python環境を検出した場合は保持し、終了後に`update-dotfiles`を再実行すると整理する旨を案内する。
 fullの通常更新では共有Python依存環境を保持し、どちらのモードでも使用中の旧環境は削除しない。
 
 miseが導入するコマンドと同じ名前のコマンドをdotfiles外で導入している場合、`update-dotfiles`はmiseが同じ名前のコマンドを解決できる場合に、導入元の手順で削除する。

@@ -16,12 +16,14 @@ from agent_toolkit._atk import config_usage, usage_refresh, weekly_schedule
 from agent_toolkit._atk.usage_refresh import _ActivityClock
 from agent_toolkit._common import state_paths, usage_observation, usage_settings
 from agent_toolkit._common.claude_connection import Connection
+from agent_toolkit._testing import isolation
 
 
 @pytest.fixture(autouse=True)
 def isolated_observations(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     monkeypatch.setattr(usage_observation, "state_dir", lambda: tmp_path)
+    isolation.allow_usage_refresh(monkeypatch)
     monkeypatch.setattr(usage_refresh.time, "time", lambda: 100.0)
     monkeypatch.setattr(usage_refresh, "_CLOCK", _ActivityClock())
     monkeypatch.setattr(usage_refresh, "_ACTIVE", {})

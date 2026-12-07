@@ -42,7 +42,7 @@ def test_lane_create_uses_bound_from_generated_and_merged_selection(
     code, first, stderr = _invoke(capsys, *create, "--selection-file", str(initial), "--lane", "lane-01")
     assert code == 0 and first["display_lane"] == "lane-01", stderr
     code, _, stderr = _invoke(capsys, *create, "--selection-file", str(initial), "--lane", "lane-02")
-    assert code == 2 and "選定上限1" in stderr
+    assert code == 2 and "上限1の内側に空き番号が無い" in stderr
 
     added = names[-1]
     _awi(notes, added, "追加のWI", state="inbox")

@@ -22,7 +22,7 @@ from agent_toolkit._testing.managed_temp_support import setattr_in_managed_temp_
 from agent_toolkit._testing.rules_context_support import ENTRY_GUIDANCE_COMMAND, _output, _session_start_length_report
 from agent_toolkit._testing.rules_context_support import _disable_review_model_start as _disable_review_model_start
 
-_ANSWER_TRANSITIONS = "manage-wi/references/answer-transitions.md"
+_ANSWER_TRANSITIONS = "manage-wi/SKILL.md"
 # 完了報告の手順書の所在は本番の定義から取り、plugin rootの違いに依らないよう相対部分で照合する。
 _COMPLETION_PLAYBOOK = (
     termination_evidence_state.completion_playbook_path().relative_to(plugin_resources.plugin_root()).as_posix()
@@ -59,7 +59,6 @@ def test_session_start_provides_one_session_scoped_managed_temp(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
     setattr_in_managed_temp_modules(monkeypatch, "_state_root_path", lambda: tmp_path / "external-state")
     payload = json.dumps({"hook_event_name": "SessionStart", "source": source, "session_id": "session-1"})
 
@@ -104,7 +103,6 @@ def test_session_start_context_fits_cap_with_maximum_instruction(
 ) -> None:
     monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
     monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
-    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
     root = pathlib.Path("/" + "r" * (root_length - 1))
     assert len(str(root)) == root_length
     session_temp = root / "cache" / "agent-toolkit" / "managed-temp" / "session-0123456789abcdef"
@@ -190,7 +188,7 @@ def test_startup_input_is_delivered_only_to_main(source, host, actor, monkeypatc
         before, contract = context.split("終了契約", 1)
         assert "作業を始める前" in before and _ANSWER_TRANSITIONS in before
         guidance = contract.splitlines()[0]
-        assert "answer-transitions" not in contract
+        assert _ANSWER_TRANSITIONS not in contract
         paths = re.findall(r"`([^`]+\.md)`", guidance)
         assert [pathlib.Path(path) for path in paths] == [rules_context.completion_playbook_path()]
         assert all(pathlib.Path(path).is_file() for path in paths)
@@ -223,15 +221,24 @@ def test_large_startup_input_keeps_all_data_within_hook_cap(tmp_path, monkeypatc
     assert _ANSWER_TRANSITIONS in context and _COMPLETION_PLAYBOOK in context
 
 
-@pytest.mark.parametrize("skill", ["agent-toolkit:review-session", skill_modes.PROCESS_WI, submit.SKILL])
+@pytest.mark.parametrize(
+    "skill", ["agent-toolkit:review-session", skill_modes.PROCESS_WI, submit.SKILL, "agent-toolkit:wi-standards"]
+)
 def test_startup_input_does_not_inject_launch(skill, monkeypatch, capsys):
-    """作業の始め方は目的文が示し、SessionStartは起動を差し込まずに終了契約の所在だけを示す。"""
+    """作業の始め方は目的文が示し、SessionStartは起動を差し込まずに終了契約の所在だけを示す。  pyfltr: allow-comment
+
+    独立WI投入（改名前の旧名の再開を含む）は結果を投入元へ返すため、報告用UWIを保存する完了報告の手順書を終了契約にしない。
+    """
     data = {"source": "run-skill", "skill": skill, "arguments": "入力"}
     monkeypatch.setenv("AGENT_TOOLKIT_SESSION_START_INPUT", json.dumps(data))
     assert rules_context.main(json.dumps({"hook_event_name": "SessionStart", "source": "startup"}), host="claude") == 0
     context = _output(capsys)
     assert "指定スキルを起動し" not in context and "目的文が示す始め方" not in context
-    assert _COMPLETION_PLAYBOOK in context.split("終了契約", 1)[1]
+    contract = context.split("終了契約", 1)[1]
+    if skill_modes.is_wi_submit(skill):
+        assert _COMPLETION_PLAYBOOK not in contract
+    else:
+        assert _COMPLETION_PLAYBOOK in contract
 
 
 @pytest.mark.parametrize(
@@ -252,7 +259,6 @@ def test_startup_input_sets_autonomous_state(data, autonomous, kind, actor, monk
     """
     session_id = f"autonomous-{actor}-{data['skill'].replace(':', '-')}-{autonomous}"
     monkeypatch.setenv("AGENT_TOOLKIT_SESSION_START_INPUT", json.dumps(data, ensure_ascii=False))
-    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
     setattr_in_managed_temp_modules(monkeypatch, "_state_root_path", lambda: tmp_path / "external-state")
     if actor == "delegated":
         monkeypatch.setenv("AGENT_TOOLKIT_DELEGATED_SESSION", "1")
@@ -272,5 +278,5 @@ def test_batch_startup_input_separates_procedure_from_termination(monkeypatch, c
     monkeypatch.setenv("AGENT_TOOLKIT_SESSION_START_INPUT", json.dumps(data))
     assert rules_context.main(json.dumps({"hook_event_name": "SessionStart", "source": "startup"}), host="claude") == 0
     before, contract = _output(capsys).split("終了契約", 1)
-    assert _ANSWER_TRANSITIONS in before and "review-session/references/review-session-batch.md" in before
-    assert _COMPLETION_PLAYBOOK in contract and "batch.md" not in contract
+    assert _ANSWER_TRANSITIONS in before and "review-session/SKILL.md" in before
+    assert _COMPLETION_PLAYBOOK in contract and "review-session/SKILL.md" not in contract

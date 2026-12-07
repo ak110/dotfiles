@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from agent_toolkit._common import claude_quota_guard, codex_reserve
+
 # 利用枠別に記録する前のClaudeの429。週次と5時間の上限も含むため除外の根拠にせず、起動して判定し直す。 pyfltr: allow-comment
 LEGACY_CLAUDE_RATE_LIMIT_REASON = "429"
 
@@ -23,6 +25,17 @@ def codex_quota_exclusion(reason: str) -> bool:
     return reason == "usageLimitExceeded" or (
         reason.startswith("Codexの接続を開始していない（provider=") and "ordinaryUsageAllowed=false" in reason
     )
+
+
+def quota_exclusion(engine: str, reason: str) -> bool:
+    """除外理由が利用枠（利用上限、Codexの取り置き、Claudeの週次枠の保護）によるものかを返す。  pyfltr: allow-comment"""
+    if engine == "codex":
+        return codex_quota_exclusion(reason) or reason.startswith(codex_reserve.REASON_PREFIX)
+    if engine == "claude":
+        return reason.partition(":")[0] == LEGACY_CLAUDE_RATE_LIMIT_REASON or reason.startswith(
+            claude_quota_guard.REASON_PREFIX
+        )
+    return False
 
 
 def excludes_recorded(engine: str, reason: str) -> bool:

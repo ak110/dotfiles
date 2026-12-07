@@ -99,7 +99,9 @@ def test_operations_answered_filter_returns_only_answered_uwis(
 
 
 @pytest.mark.asyncio
-async def test_entries_api_filters_source_kind_and_preserves_raw_source_filters(tmp_path: pathlib.Path) -> None:
+async def test_entries_api_source_filter_treats_human_and_agent_as_categories_and_keeps_exact_match(
+    tmp_path: pathlib.Path,
+) -> None:
     for filename, source in [
         ("agent.md", "agent"),
         ("alert-monitor.md", "alert-monitor"),
@@ -120,10 +122,10 @@ async def test_entries_api_filters_source_kind_and_preserves_raw_source_filters(
     )
     client = app.test_client()
 
-    agent = await client.get("/api/entries?status=inbox&type=awi&source_kind=agent")
-    human = await client.get("/api/entries?status=inbox&type=awi&source_kind=human")
+    agent = await client.get("/api/entries?status=inbox&type=awi&source=agent")
+    human = await client.get("/api/entries?status=inbox&type=awi&source=human")
     raw = await client.get("/api/entries?status=inbox&type=awi&source=session-review")
-    empty = await client.get("/api/entries?status=inbox&type=awi&source_empty=true")
+    negated = await client.get("/api/entries?status=inbox&type=awi&source=!session-review")
 
     assert {item["filename"] for item in (await agent.get_json())["entries"]} == {
         "agent.md",
@@ -135,7 +137,8 @@ async def test_entries_api_filters_source_kind_and_preserves_raw_source_filters(
     }
     assert {item["filename"] for item in (await human.get_json())["entries"]} == {"empty.md"}
     assert [item["filename"] for item in (await raw.get_json())["entries"]] == ["review.md"]
-    assert {item["filename"] for item in (await empty.get_json())["entries"]} == {"empty.md"}
+    assert "review.md" not in {item["filename"] for item in (await negated.get_json())["entries"]}
+    assert "empty.md" in {item["filename"] for item in (await negated.get_json())["entries"]}
 
 
 @pytest.mark.asyncio
@@ -209,7 +212,7 @@ def test_entries_reports_os_error_without_treating_unknown_kind_as_warning(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("presence", "expected"), [("set", "with-source.md"), ("unset", "without-source.md")])
+@pytest.mark.parametrize(("presence", "expected"), [("agent", "with-source.md"), ("human", "without-source.md")])
 async def test_entries_api_filters_by_source_presence(tmp_path: pathlib.Path, presence: str, expected: str) -> None:
     frontmatter = "type: awi\nstate: inbox\ntarget_repo: example/repo\n"
     entry_path(tmp_path, "with-source.md").write_text(
@@ -217,6 +220,6 @@ async def test_entries_api_filters_by_source_presence(tmp_path: pathlib.Path, pr
     )
     entry_path(tmp_path, "without-source.md").write_text(f"---\n{frontmatter}---\n\n本文\n", encoding="utf-8")
     app = serve_app.create_app(tmp_path, config.ServeConfig("127.0.0.1", 28766), state.ServeState(tmp_path))
-    response = await app.test_client().get(f"/api/entries?status=inbox&type=awi&source_kind={presence}")
+    response = await app.test_client().get(f"/api/entries?status=inbox&type=awi&source={presence}")
     assert response.status_code == 200
     assert [item["filename"] for item in (await response.get_json())["entries"]] == [expected]

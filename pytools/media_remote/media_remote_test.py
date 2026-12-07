@@ -22,7 +22,6 @@ def _isolate_env(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> Non
     `default_token_path()`/`default_pid_path()`は`LOCALAPPDATA`を参照するため、
     テスト実行環境の値が漏れ込まないよう全テストで一括隔離する。
     """
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "LocalAppData"))
     monkeypatch.setenv("HOME", str(tmp_path))
 
 

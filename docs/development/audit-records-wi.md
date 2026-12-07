@@ -15,7 +15,7 @@ Claude Code 2.1.292のセッションで、要求本文を`extra_params`へ埋�
 不正入力をホストへ再送する必要はない。
 現行のファイル入力は、公開された`start`のスキーマと`agent-toolkit:delegate/roles/add-wi.parent.md`の入力契約を確認し、要求・共通入力をmanaged-tempへ保存して絶対パスを渡し、起動の終了状態と担当が取得した内容を原文と比べる。
 
-## agent-toolkit/skills/exec-review/references/review-record-table.md：レビュー指摘管理表の共通操作：2026年10月8日
+## agent-toolkit/skills/exec-review/SKILL.md：指摘管理表：2026年10月8日
 
 agent-toolkit 2.199.0の基準commitは2026年10月8日「Merge pull request #147 from ak110/develop」、`3b3932b5`で、review-table実装の差分は無い。
 公開CLIで、通常名と`ci-3b3932b.exec-review.tsv`の表をそれぞれ`atk review-table init <パス>`で作成した。

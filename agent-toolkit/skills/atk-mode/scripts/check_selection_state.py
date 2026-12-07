@@ -78,12 +78,12 @@ def _output_contents(path: pathlib.Path) -> bytes | None:
         return None
 
 
-def _observation_record_paths(path: pathlib.Path, lanes: set[str], owner: str | None) -> list[pathlib.Path]:
+def _observation_record_paths(path: pathlib.Path, lanes: set[str]) -> list[pathlib.Path]:
     if not lanes:
         return []
     selected = str(path.resolve())
     matches: dict[str, list[pathlib.Path]] = {}
-    for entry in lane_records.list_resources(owner)["records"]:
+    for entry in lane_records.list_resources()["records"]:
         record = entry["record"]
         lane = record.get("lane")
         if (
@@ -96,8 +96,10 @@ def _observation_record_paths(path: pathlib.Path, lanes: set[str], owner: str | 
     results = []
     for lane in sorted(lanes):
         choices = matches.get(lane, [])
-        if len(choices) > 1 or (owner is not None and not choices):
-            raise ValueError(f"{lane}: 選定原本と一致する所有登録を特定できない。--lane-session-idで対象別の所有IDを指定する")
+        if len(choices) > 1:
+            raise ValueError(
+                f"{lane}: 選定原本と一致する登録が複数ある。`atk lane delete --list`で確かめ、使い終えた登録を回収する"
+            )
         results.extend(choices)
     return results
 
@@ -108,11 +110,10 @@ def _save_selection(
     selection: dict[str, object],
     *,
     observation_lanes: set[str],
-    lane_session_id: str | None,
 ) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     lock_path = path.with_name(path.name + ".lock")
-    record_paths = _observation_record_paths(path, observation_lanes, lane_session_id)
+    record_paths = _observation_record_paths(path, observation_lanes)
     # 本体の置換でinodeが変わっても、別の書込主体は同じロックを使う。pyfltr: allow-comment
     with contextlib.ExitStack() as stack, lock_path.open("a+", encoding="utf-8") as lock:
         snapshots = []
@@ -120,8 +121,7 @@ def _save_selection(
             stack.enter_context(lane_records.lane_locked(record_path, blocking=False))
             record = json.loads(record_path.read_text(encoding="utf-8"))
             if (
-                record.get("session_id") != record_path.parent.name
-                or record.get("record_path") != str(record_path)
+                record.get("record_path") != str(record_path)
                 or record.get("lane") != record_path.stem
                 or record.get("selection_file") != str(path.resolve())
                 or lane_records.recovered(record)
@@ -130,13 +130,13 @@ def _save_selection(
             phase = (record.get("integration") or {}).get("phase")
             if phase is not None and phase != "finalized":
                 raise ValueError(f"統合途中には観測を引き継げない: {record_path.stem} ({phase})")
-            record["selection"] = lane_records.selection_snapshot(selection, record["lane"])
+            record["wis"] = lane_records.selection_snapshot(selection, record["lane"])["lane_wis"]
             snapshots.append((record_path, record))
         acquire_lock(lock)
         try:
             if _output_contents(path) != original:
                 raise OSError(f"読取後に別の実行が保存先を更新した: {path}")
-            # 選定原本の失効時はこの控えを使うため、原本より先に保存する。pyfltr: allow-comment
+            # 選定原本の失効時は登録の割当の記録を使うため、原本より先に保存する。pyfltr: allow-comment
             for record_path, record in snapshots:
                 lane_records.save(record_path, record)
             atomic_write(path, yaml.safe_dump(selection, allow_unicode=True, sort_keys=False))
@@ -147,13 +147,17 @@ def _save_selection(
 def _repair_lane_bound(selection_file: pathlib.Path, work_dir: pathlib.Path, output: pathlib.Path) -> int:
     try:
         original = _output_contents(output)
-        document, count = repair_compact_lane_bound(selection_file, work_dir)
+        document, count, dropped = repair_compact_lane_bound(selection_file, work_dir)
         errors = check(selection_file, work_dir, _plan_file.private_notes_root(), selection=document)
         if errors:
             raise InputError("\n".join(error.reason for error in errors), next_action=_FIX_CONTENT)
-        _save_selection(output, original, document, observation_lanes=set(), lane_session_id=None)
+        _save_selection(output, original, document, observation_lanes=set())
     except (OSError, ValueError) as error:
-        _next_action.report(str(error), next_action=error.next_action if isinstance(error, InputError) else _FIX_CONTENT)
+        _next_action.report_failure(
+            str(error), next_action=error.next_action if isinstance(error, InputError) else _FIX_CONTENT
+        )
         return 2
     print(f"保存先: {output.resolve()}\n対象候補: N={count}、上限B={_selection.lane_bound(count)}")
+    if dropped:
+        print("除いた廃止欄: " + "、".join(f"{key} {number}件" for key, number in sorted(dropped.items())))
     return 0

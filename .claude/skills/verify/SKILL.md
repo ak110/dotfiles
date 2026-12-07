@@ -13,23 +13,22 @@ description: >
 
 変更した`atk`をユーザーと同じ操作で動かして結果を確かめ、ユーザーの実環境やキューを汚さずに検証できるようにする。
 検証対象のworktreeの`atk`を、実ユーザーのホーム、設定、private-notes、依存環境から切り離した作業領域で、実プロセスとして動かす。
-本書の操作と証拠の保存はLinuxのCLIを対象とする。
+本書の操作と証拠の保存はLinuxとWindowsのCLIを対象とする。
 CLIを確かめる時は「起動」から「後始末」までと、対象の「機能一覧」を使う。
 画面・hook・MCPは「機能一覧」から該当する隔離経路を選ぶ。
-テストの選び方は`.claude/skills/develop-dotfiles/references/verification.md`「変更範囲の検証の値」、この手順の保守は`agent-basics:verify-skill`に従う。
+テストの選び方はdevelop-dotfiles「変更範囲の検証の値」、この手順の保守は`agent-basics:verify-skill`に従う。
 
-以下の`<sandbox>`は`<検証対象のworktree>/.claude/skills/verify/scripts/atk-sandbox.sh`の絶対パス、`<S>`は作業領域、`<E>`は証拠の置き場所の絶対パスである。
+以下の`<sandbox>`は検証対象のworktreeのルートで実行する`uv run --frozen python scripts/atk_sandbox.py`、`<S>`は作業領域、`<E>`は証拠の置き場所の絶対パスである。
 
 ## 起動
 
 1. `<S>`と`<E>`を作る。
-   `<S>`はGitのリポジトリを含むため、`agent-toolkit:run-commands/references/managed-temp.md`「一時root直下に作成する領域」のとおり、一時root直下に`mktemp -d '<一時root>/verify-atk-XXXXXXXX'`で作る。
+   `<S>`はGitのリポジトリを含むため、run-commandsの一時領域の選択に従い、一時root直下に`mktemp -d '<一時root>/verify-atk-XXXXXXXX'`で作る。
    `<E>`は後始末の後も読むため、セッションのmanaged-tempの中に`mktemp -d`で作る。
 2. `<sandbox> setup <S> <E>`を実行する。
-   `<S>`に、隔離したホームとXDGの各ディレクトリ、private-notesとその送り先の裸のリポジトリ、git設定、検証対象の`agent-toolkit/scripts/atk`を指す`atk`を作る。
-   隔離に使う環境変数は`<S>/sandbox.env`に書き、`<E>`へ写す。
+   `<S>`に、隔離したホーム（`<S>/home`）、private-notesとその送り先の裸のリポジトリ、git設定を作り、`<E>`とuv・miseの位置を`<S>/sandbox.json`へ記録する。
    uvとmiseは、取得し直しとmiseの信頼登録の不足を避けるため、実環境の取得物と状態を使う。
-   最後に`atk info`で依存環境を`<S>/runtime-data`へ準備し（uvのキャッシュからのリンクで数秒）、導入の出力は`<E>`へだけ残す。
+   最後に`atk info`で依存環境を`<S>/home/agent_toolkit_runtime_data`へ準備し（uvのキャッシュからのリンクで数秒）、導入の出力は`<E>`へだけ残す。
 3. 次の「状態確認」が成功したら使える状態とする。
    CLIはコマンドごとに終わり、常駐するプロセスを起動しない。
 
@@ -45,9 +44,9 @@ CLIを確かめる時は「起動」から「後始末」までと、対象の�
 ## 操作
 
 `<sandbox> run <S> <ラベル> <コマンド...>`で1コマンドずつ実行する。
-コマンドはGitの作業ツリーの外の`<S>/work`をcwdとし、`<S>/sandbox.env`の環境変数だけを持つ環境で動く。
+コマンドはGitの作業ツリーの外の`<S>/work`をcwdとし、試験の隔離と同じ定義の保存先の変数と記録した値だけを持つ環境で動く。
 `atk`は検証対象のworktreeの起動部分を、`git`は`<S>/gitconfig`を使う。
-Claude Codeを別途起動する時は、この隔離環境で`agent-basics:writing-standards/references/investigation.md`「エージェントCLIを検証で起動する時の隔離」に従う。
+Claude Codeを別途起動する時は、この隔離環境で`agent-basics:writing-standards/SKILL.md`「エージェントCLIを検証で起動する時の隔離」に従う。
 対象リポジトリは`--target-repo github.com/example/verify`のように実在しないURLで指定する。
 原稿は`<S>/work`へ書いて`--body-file`で渡す。
 
@@ -62,7 +61,7 @@ Claude Codeを別途起動する時は、この隔離環境で`agent-basics:writ
 ## 後始末
 
 `<sandbox> cleanup <S>`を、成功した後と、失敗した反復の後に実行する。
-環境変数`HOME`が`<S>/home`のプロセスが残っていれば、一覧を出して何も消さずに失敗する。
+環境変数`HOME`か`USERPROFILE`が`<S>/home`のプロセスが残っていれば、一覧を出して何も消さずに失敗する。
 その時は残ったプロセスを起動した時の識別子で止めてから再実行する（名前で止めない）。
 残りが無ければ`<S>`だけを消して不在を確かめ、`<E>`に残った証拠の件数を示す。
 
@@ -79,7 +78,7 @@ CLI以外を確かめる場合は、次の表のうち該当する入口で、�
 | --- | --- |
 | CLI | 以下のWI・計画・設定を操作し、結果と保存先を比べる |
 | `atk status` | `agent-toolkit/agent_toolkit/_agents_server/progress_status_test.py` の公開コマンドの試験を使う。試験内で隔離キューと2つの登録先を作り、対象別件数、オーケストレーターが未確認の理由、既定のローカル読取と対象絞り込みを確かめる |
-| `atk serve` | `.claude/skills/develop-dotfiles/references/browser.md`「画面とブラウザー」の一時データでWIを保存し、画面と保存本文が一致することを確かめる |
+| `atk serve` | develop-dotfiles「atk serveの画面と実ブラウザー」の一時データでWIを保存し、画面と保存本文が一致することを確かめる |
 | hook | `<sandbox> run <S> hook env AGENT_TOOLKIT_CONFIG_SESSION_REVIEW_AUTO_START=false uv run --no-cache --no-config --no-project --python 3.15 python <plugin root>/scripts/launch.py agent_toolkit/hook.py rules_context_codex < <S>/work/hook-input.json`で隔離したSessionStart入力を渡し、終了0と通知JSONを確かめる |
 | MCP | 下記の隔離したstdioのテストで、公開ランチャーの応答と転送・管理サービスの回収を確かめる |
 | 委譲先の起動本文とhookの案内の参照 | 下記「委譲先の起動本文とhookの案内の参照の確認」で本文を採取し、不成立の参照が0件であることを確かめる |
@@ -144,14 +143,15 @@ AWIをinboxへ投入し、一覧と本文で確かめ、処理中を経て採用
 
 ### 設定の取得と変更
 
-1. `<sandbox> run <S> config-before atk config get codex_fast_mode`を実行する。
-   `auto`が出る。
-2. `<sandbox> run <S> config-set atk config set codex_fast_mode true`を実行する。
-   `成功:`の行が出る。
-3. `<sandbox> run <S> config-after atk config get codex_fast_mode`を実行する。
+1. `<sandbox> run <S> config-before atk config get session_review_auto_start`を実行する。
    `true`が出る。
-4. `<sandbox> run <S> config-file cat <S>/home/.config/agent-toolkit/config.json`を実行する。
-   `"codex_fast_mode": "true"`が保存されている（値は文字列で保存される）。
+2. `<sandbox> run <S> config-set atk config set session_review_auto_start false`を実行する。
+   `成功:`の行が出る。
+3. `<sandbox> run <S> config-after atk config get session_review_auto_start`を実行する。
+   `false`が出る。
+4. `<sandbox> run <S> config-info atk info`の`設定ファイル:`の行のファイルに`"session_review_auto_start": "false"`が保存されている（値は文字列で保存される）。
+5. アカウントごとの設定（`codex_fast_mode`など）は端末の値として保存できない。
+   `<sandbox> run <S> config-account atk config set codex_fast_mode true`は終了2で、`--account current`か利用枠画面を案内する。
 
 ### 誤りやすい点と対象外
 
@@ -165,8 +165,53 @@ AWIをinboxへ投入し、一覧と本文で確かめ、処理中を経て採用
   信頼設定やSessionStart・Stopの書き込みが起きない方法で子を起動・終了し、子の`atk config get private_notes`が指定先と一致することを確かめる。
   そのGitで`remote get-url --all <remote>`と`remote get-url --push --all <remote>`を読み、取得先と送信先が試行内のローカルGitだと確かめる。
   実際の子で書き込みなしに確かめられない場合は、保存を伴う試行を始めない。
-- Windowsの`atk.cmd`は対象外とする。
 
 ### 実認証で発話分類を確かめる
 
-発話分類など規範の効果を、実認証のClaude Codeを直接起動（`claude -p`）して観測する時は、起動の前に`.claude/skills/verify/references/claude-eval.md`を全文読んで従う。
+Linuxで `claude -p` を直接起動すると、非対話でも通常の振り返り待ちに登録される。
+評価では `agent-basics:writing-standards/SKILL.md`「エージェントCLIを検証で起動する時の隔離」に従い、検証記録は残して状態だけを分ける。
+
+1. 各評価入力は`atk run-script claude-eval-launch`から起動し、`env -i`やシェルスクリプトから`claude`を直接起動しない。
+   評価領域はログインホームを含まない絶対パスのディレクトリとし、作業ディレクトリと検証するプラグインの複製をその中に置く。
+   `--area <評価領域> --cwd <評価領域>/work -- claude -p ...`の形で渡すと、起動口は起動ごとに評価領域へ新しい専用ホーム`home-*`を作り、Claude設定・XDGの各保存先をその配下へ置いて照合する。
+   起動元のホームや既存のホームは使わない。
+   Claude Codeの設定の`env`で保存先の環境変数（`HOME`、`CLAUDE_CONFIG_DIR`、XDGの各変数）を上書きする起動は、照会先がずれるため拒否される。
+   照合の対象は、子の環境から解決した`HOME`、`~/.claude.json`、`CLAUDE_CONFIG_DIR`と配下の`projects`、XDGの各保存先、`agent-toolkit/session-review/pending`、作業ディレクトリ、`--plugin-dir`の実体パスである。
+   評価領域の外を指すか確かめられない保存先があれば起動せず終了コード3で終わり、照合の結果は`<評価領域>/launch-evidence.jsonl`に残る。
+   空の作業ディレクトリやplan権限だけでは隔離にならない。
+   合成のSessionStartを再生する場合も同じ状態ルートの境界で確認する。
+2. 同じ配布版のClaude Code・プラグイン・規範・hookと、資格情報を複製せずに使える同じ認証経路をそろえる。
+   隔離したホームには通常の資格情報が無いため、起動元の環境から渡せる認証経路がある場合だけ評価入力を送る。
+   起動口が拒否した時と認証できない時は、通常環境に切り替えない。
+   欠けた実認証の観測と合成で確認した範囲を分けて残す。
+3. 入力、応答、起動ログを評価の証拠として保存する。
+   通常側の対照は、評価ではない非対話の起動を別の評価領域から同じ起動口で起動し、通常の実ホームと実状態を使わない。
+   子が終了したら、評価側と通常側に見立てた各領域の`launch-evidence.jsonl`の`decision: launched`の行から照会の環境を再構成する。
+   その行の`checks`から、次の`name`の`resolved`を各環境変数へ渡す。
+
+   | 環境変数 | `checks[].name` | 渡す値 |
+   | --- | --- | --- |
+   | `HOME` | `HOME` | `resolved` |
+   | `CLAUDE_CONFIG_DIR` | `CLAUDE_CONFIG_DIR` | `resolved` |
+   | `XDG_CONFIG_HOME`・`XDG_DATA_HOME`・`XDG_CACHE_HOME` | 環境変数と同名 | `resolved` |
+   | `XDG_STATE_HOME` | `agent-toolkit state` | `resolved`の親ディレクトリ |
+
+   再構成したそれぞれの環境から `atk run-script session-review-state -- show` を実行する。
+   次回候補を取得する前に、その待ちの出力を各試行領域へ保存する。
+   次回候補を選ぶ処理は、対応する記録ファイルがない対象を待ちから削除することがある。
+   評価側と通常側の一時状態の外へ書き込まないことを確かめてから、それぞれの環境で選定を実行する。
+   依存の準備は各試行領域の環境で行う。
+   `UV_PROJECT_ENVIRONMENT` に試行内の仮想環境の絶対パスを指定して `uv sync --frozen --project "<対象worktree>"` を実行し、対象worktreeのロックから依存を用意する。
+   選定ではその環境のPythonを直接使う。
+   実際の仮想環境（Pythonの `sys.prefix`）が試行内にあると確認できなければ選定を実行しない。
+
+   ```bash
+   PYTHONPATH="<対象worktree>/agent-toolkit" "<試行内の仮想環境>/bin/python" -B -c \
+     'import json; from agent_toolkit._atk.run_skill_batch import _targets; print(json.dumps(_targets(manual=True, attempted=set())))'
+   ```
+
+   選定時の同期は行わず、`-B` で対象worktreeへのバイトコードの書き込みを止める。
+   候補の出力と診断も試行領域内に保存し、選定前の待ちの `targets[].session_id` と候補の `[].session_id` を起動ログのIDと比べる。
+   待ちにあって候補から外れたIDは、診断と選定後の待ちを照会して、未登録と区別する。
+   評価IDは評価側の両方にあり、通常側にはないことを確かめる。
+   評価ではない非対話の対照のIDは、その対照側の待ちと候補に残ることを確かめる。

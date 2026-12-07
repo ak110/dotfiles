@@ -15,11 +15,18 @@ CODEX_DISABLED = (
     "skill_search",
 )
 
-CLAUDE_SETTINGS = {
+# 画面の確認はPlaywrightのライブラリで行う。  pyfltr: allow-comment
+# 委譲先ごとに常駐するnpmとnodeの3プロセス（約65MB）を`full`以外では起動しない。  pyfltr: allow-comment
+PLAYWRIGHT_PLUGIN = "playwright@claude-plugins-official"
+# `atk run-skill`の起動（WIの投入担当、振り返りなど）も画面を扱わないため、同じ指定を使う。  pyfltr: allow-comment
+CLAUDE_PLUGIN_SETTINGS: dict[str, object] = {"enabledPlugins": {PLAYWRIGHT_PLUGIN: False}}
+
+CLAUDE_SETTINGS: dict[str, object] = {
     "syncClaudeAiPlugins": False,
     "syncClaudeAiSkills": False,
     "disableClaudeAiConnectors": True,
     "includeGitInstructions": False,
+    **CLAUDE_PLUGIN_SETTINGS,
 }
 
 

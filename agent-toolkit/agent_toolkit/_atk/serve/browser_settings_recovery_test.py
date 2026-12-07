@@ -89,9 +89,9 @@ async def test_remote_host_settings_are_limited_to_the_local_setting_list(
     monkeypatch.setattr(settings_routes, "_remote_snapshot", lambda _host, **_kwargs: (snapshot, None))
     page = screen_harness.page
     await page.goto(screen_harness.base_url + "/settings")
-    await page.get_by_role("navigation", name="設定の分類").get_by_text("利用枠", exact=True).click()
+    await page.get_by_role("navigation", name="設定の分類").get_by_text("環境", exact=True).click()
     expect = playwright.async_api.expect
-    await expect(page.locator('[data-setting="claude_usage_limit_wait"] [data-host="demo-host"]')).to_contain_text(
+    await expect(page.locator('[data-setting="agents_concurrency"] [data-host="demo-host"]')).to_contain_text(
         "このホストのatkにはない設定です"
     )
     await expect(page.locator('[data-setting="retired_remote_setting"]')).to_have_count(0)
@@ -102,9 +102,6 @@ async def test_remote_host_settings_are_limited_to_the_local_setting_list(
 async def test_settings_periodic_read_preserves_draft_and_reports_a_newer_saved_value(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "config"))
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     page = screen_harness.page
     await page.set_viewport_size({"width": 1440, "height": 1000})
     await page.clock.install()
@@ -139,9 +136,6 @@ async def test_saving_over_an_unseen_change_is_rejected_with_the_latest_value(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, next_value: str
 ) -> None:
     """拒否の後に同じ入力で保存し直すと上書きし、保存済みの値へ戻して保存すると古い失敗だけを消す。  pyfltr: allow-comment"""
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "config"))
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     page = screen_harness.page
     await page.goto(screen_harness.base_url + "/settings")
     await page.get_by_role("navigation", name="設定の分類").get_by_text("atk serve", exact=True).click()
@@ -170,9 +164,6 @@ async def test_saving_over_an_unseen_change_is_rejected_with_the_latest_value(
 async def test_settings_search_and_unsaved_navigation(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "config"))
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     page = screen_harness.page
     await page.goto(screen_harness.base_url + "/settings")
     expect = playwright.async_api.expect
@@ -246,9 +237,6 @@ async def test_shared_setting_has_one_common_row_and_saves_locally(
 async def test_retrying_a_failed_host_keeps_editing_in_another_item(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "config"))
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     config_settings.save_config({"remote_hosts": '["cold", "offline"]'})
     snapshot = config.settings_snapshot(tmp_path)
     unavailable = {"cold", "offline"}

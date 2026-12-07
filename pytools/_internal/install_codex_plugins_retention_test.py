@@ -27,6 +27,8 @@ from pytools._internal.install_codex_plugins_test_helpers import (
 from pytools._internal.install_codex_plugins_test_helpers import _empty_unused_plugins as _empty_unused_plugins
 from pytools._internal.install_codex_plugins_test_helpers import plugin_env_fixture as plugin_env_fixture
 
+pytestmark = pytest.mark.usefixtures("own_process_tree")
+
 _DAY = 86400
 
 

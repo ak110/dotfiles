@@ -310,19 +310,81 @@
   background: var(--color-surface);
 }
 #process-loop-status {
-  max-block-size: 35vh;
-  overflow: auto;
+  position: relative;
+  z-index: var(--layer-raised);
+  flex-shrink: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+  padding-block-end: var(--space-2);
   border-block-end: 1px solid var(--color-border);
 }
-#process-loop-status h2 { margin-block: 0 var(--space-1); }
-#process-loop-status dl {
+/* pyfltr: allow-comment 「内訳」の開閉は見出しの行の右端に置き、要点の行のために縦幅を空ける。 */
+#process-loop-status-details { grid-row: 1; grid-column: 2; }
+#process-loop-status-summary { grid-row: 2; grid-column: 1 / -1; }
+#process-loop-status .process-loop-status-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+}
+#process-loop-status h2 { margin: 0; }
+#process-loop-status dl { margin: 0; }
+#process-loop-status dd { margin: 0; overflow-wrap: anywhere; }
+#process-loop-status-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+}
+#process-loop-status-summary > div {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+#process-loop-status-summary dt { flex-shrink: 0; color: var(--color-secondary-text); }
+#process-loop-status-summary dd { font-variant-numeric: tabular-nums; }
+#process-loop-status-summary .process-loop-status-attention dd {
+  color: var(--color-warning);
+  font-weight: var(--weight-label);
+}
+#process-loop-status-details > summary {
+  inline-size: fit-content;
+  color: var(--color-secondary-text);
+  cursor: pointer;
+}
+/* pyfltr: allow-comment 内訳は発話欄の上に重ねて開き、状況欄の高さを変えずに発話欄を残す。 */
+#process-loop-status-values {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-start: 100%;
+  max-block-size: 60vh;
+  overflow: auto;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   gap: var(--space-1) var(--space-3);
-  margin-block: 0 var(--space-2);
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-small);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-overlay);
 }
-#process-loop-status dd { margin: 0; overflow-wrap: anywhere; }
+#process-loop-status-values > div { display: contents; }
+@media (width <= 30rem) {
+  #process-loop-status-values { grid-template-columns: minmax(0, 1fr); row-gap: 0; }
+  #process-loop-status-values dt { margin-block-start: var(--space-1); color: var(--color-secondary-text); }
+  #process-loop-status-values > div + div dt { margin-block-start: var(--space-2); }
+}
 #process-loop-transcript { padding-block: 0 var(--space-4); }
+#process-loop-transcript .event-audit { border-inline-start: var(--space-1) solid var(--color-primary); }
+#process-loop-transcript .event-audit > summary { background: var(--color-primary-quiet); }
+#process-loop-transcript .event-audit-findings { border-inline-start-color: var(--color-warning); }
+#process-loop-transcript .event-audit-findings > summary { background: var(--color-warning-quiet); }
+@media (width <= 30rem) {
+  #process-loop-transcript .event-audit > summary .event-kind { display: none; }
+}
 #process-loop-stopped { margin-block: 0 var(--space-4); }
 body[data-screen="agents"] {
   min-block-size: 100%;
@@ -489,7 +551,7 @@ body[data-screen="agents"] {
   gap: var(--space-1);
   margin-block: var(--space-2);
 }
-@media (min-width: 48rem) {
+@media (width > 48rem) {
   #settings-content .settings-field:not([hidden]) {
     grid-template-columns: max-content minmax(0, 1fr);
     align-items: baseline;
@@ -528,7 +590,7 @@ body[data-screen="agents"] {
 #screen-sessions .reading-toolbar {
   position: sticky;
   inset-block-start: 0;
-  z-index: 2;
+  z-index: var(--layer-toolbar);
   background: var(--color-surface);
 }
 .reading-tools, .reading-options {
@@ -569,6 +631,7 @@ body[data-screen="agents"] {
 .reading-filter {
   display: inline-flex;
   align-items: center;
+  gap: var(--space-2);
   min-block-size: var(--control-height);
 }
 .reading-navigation { flex-wrap: nowrap; gap: var(--space-1); }
@@ -577,7 +640,7 @@ body[data-screen="agents"] {
 .session-detail-meta { overflow-wrap: anywhere; }
 #session-origin { display: none; }
 /* pyfltr: allow-comment 詳細だけを表示する幅では題名と一覧へ戻る操作を1行目に置き、補足を全幅の2行目に回す。 */
-@media (max-width: 48rem) {
+@media (width <= 48rem) {
   #session-origin:not(:empty) { display: inline; }
   #session-record-meta > #session-origin:not(:empty) ~ span:not(:empty)::before {
     content: "·";
@@ -694,4 +757,8 @@ body[data-screen="agents"] {
 #screen-sessions .session-tree-row[data-compact="true"]:has(> .session-cwd) > :is(.session-tree-toggle, .session-tree-leaf) {
   grid-column: 3;
   grid-row: 1;
+}
+#screen-sessions .session-omitted {
+  margin-block: var(--space-2);
+  text-align: center;
 }

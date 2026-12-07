@@ -15,6 +15,7 @@ import contextlib
 import hashlib
 import json
 import shlex
+import sys
 from collections.abc import Callable, Generator
 from pathlib import Path
 from typing import NotRequired, TypedDict
@@ -26,6 +27,7 @@ from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.next_action import recover_from_failure
+from agent_toolkit._review import similar_review as _similar_review
 from agent_toolkit._review.review_table_format import (
     _KEY_COLUMN_COUNT,
     _OWN_RECORD_PREFIX,
@@ -33,6 +35,7 @@ from agent_toolkit._review.review_table_format import (
     _TRACK_READ_VALUES,
     _TRANSFER_TARGET_RE,
     ACCEPTANCE_RESULT_LABEL,
+    CAUSE_AXES_LABEL,
     COLUMNS,
     DECISION_MAKER_VALUES,
     LEGACY_RESPONSE_LABELS,
@@ -57,6 +60,7 @@ from agent_toolkit._review.review_table_format import (
     _validate_rows,
     bind_recheck,
     carried_issue,
+    classification,
     decision_content,
     display_row,
     issue_content,
@@ -383,6 +387,8 @@ def respond(
         row = rows[matches[0]]
         if replacement and requires_acceptance_result(row):
             _require_labels(replacement, RESPONSE_LABELS, "--response-file")
+            if classification(issue_content(row)) == REREGISTERED_CLASSIFICATION:
+                _require_labels(replacement, (CAUSE_AXES_LABEL,), "--response-file")
         position = matches[0] + 1
         decision = decision_content(row)
         column = 5 if replacement else 6
@@ -434,6 +440,8 @@ def respond(
                     f"{_row_position(position)}の応答は記録した採否（{disposition}）と一致しない",
                     next_action="採否と応答を照合する。記録済みの採否も訂正する場合は--decision-fileと応答を同時に指定する",
                 )
+        if replacement:
+            _require_similar_review_record(target, replacement, position)
         body = response_with_history(replacement or reason, row[5], row[6])
         expected.append(body)
         updated = [*rows]
@@ -662,10 +670,25 @@ def summary(path: str | Path, round_value: int, *, track: str = "exec-review") -
         result["repetition_guidance"] = (
             "過去の指摘・応答と今回の指摘を読み、"
             "agent-toolkit/skills/exec-review/SKILL.md「反復原因の判定」と"
-            "agent-basics/skills/review-standards/references/reviewee.md「同じ指摘の反復」に従い、"
+            "agent-basics/skills/review-standards/SKILL.md「同じ指摘の反復」に従い、"
             "違反規定と発生条件を比較して反復原因を判定する"
         )
     return result
+
+
+def _require_similar_review_record(table: Path, response: str, row_id: int) -> None:
+    count = int(_label_values(response, SIMILAR_REVIEW_LABEL)[0])
+    if count == 0 or row_id in _similar_review.recorded_rows(table):
+        return
+    record = _similar_review.record_path(table)
+    heading = _similar_review.section_heading(row_id)
+    raise _ActionableError(
+        f"{SIMILAR_REVIEW_LABEL}が{count}件だが、類似見直しの記録に`{heading}`の節が無い: {record}",
+        next_action=(
+            f"{record}へ`{heading}`の節を置き、検索した語と範囲、確かめた箇所ごとのパスか操作と判定"
+            "（同じ原因あり・修正済み／該当なし）を書いてから、同じコマンドを再実行する"
+        ),
+    )
 
 
 def show(
@@ -723,6 +746,8 @@ def show(
         print(decision_content(row) if field == "decision" else response_content(row[COLUMNS.index(field)]), end="")
         return 0
     parsed_rows = [row for _, row in rows]
+    recorded = _similar_review.recorded_rows(target)
+    record = str(_similar_review.record_path(target))
     if output_format == "tsv":
         for saved_row_id, raw_line, row in selected:
             if issue_content(row) != row[3] or uses_versioned_response(row):
@@ -730,8 +755,15 @@ def show(
                 print(f"{saved_row_id}\t" + "\t".join(json.dumps(value, ensure_ascii=False) for value in shown))
             else:
                 print(f"{saved_row_id}\t{raw_line}", end="")
+        for saved_row_id, _, _row in selected:
+            if saved_row_id in recorded:
+                heading = _similar_review.section_heading(saved_row_id)
+                print(f"行{saved_row_id}の類似見直しの記録: {record} の`{heading}`", file=sys.stderr)
         return 0
     for saved_row_id, _, _row in selected:
         row = display_row(parsed_rows, saved_row_id)
-        print(json.dumps({"row-id": saved_row_id, **dict(zip(COLUMNS, row, strict=True))}, ensure_ascii=False))
+        item: dict[str, object] = {"row-id": saved_row_id, **dict(zip(COLUMNS, row, strict=True))}
+        if saved_row_id in recorded:
+            item["similar-review"] = {"path": record, "section": _similar_review.section_heading(saved_row_id)}
+        print(json.dumps(item, ensure_ascii=False))
     return 0

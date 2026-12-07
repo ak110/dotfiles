@@ -1,4 +1,4 @@
-from agent_toolkit._atk.wi.mutations.content import edit_entry_content, set_entry_importance
+from agent_toolkit._atk.wi.mutations.entry_edit import edit_entry_content, set_entry_importance
 from agent_toolkit._atk.wi.mutations.targets import commit_entries
 from agent_toolkit._atk.wi.mutations.transitions import transition_entries
 

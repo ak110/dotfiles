@@ -2,7 +2,7 @@
 
 [監査記録の索引](audit-records.md)に収録対象と記録の書式を示す。
 
-## agent-toolkit/skills/report-to-user/references/usage-limit.md：利用上限の予告・猶予通知への対応：2026年10月14日
+## agent-toolkit/skills/report-to-user/SKILL.md：利用上限の猶予通知を受けたときの続行と再開：2026年10月14日
 
 - 観測日: 2026年10月14日（起草時の観測報告に基づく記録）
 - 観測したバージョン: Claude Code 2.1.299
@@ -32,7 +32,7 @@ atk run-script session-review-evidence -- --claude-session-id '<対象session ID
 元のtranscriptの絶対パスが分かる場合は、`--claude-session-id`の指定を`--transcript '<transcriptの絶対パス>'`へ置き換えられる。
 引数の定義と記録が見つからない場合の診断は`atk run-script session-review-evidence -- --help`で確認する。
 
-## agent-toolkit/skills/report-to-user/references/usage-limit.md：継続・交代・待機の判定：2026年12月6日
+## agent-toolkit/skills/report-to-user/SKILL.md：継続・交代・待機の判定：2026年12月6日
 
 - 観測日: 2026年12月6日。
 - 観測したバージョン: agents_server（agent-toolkit 2.347.0.11892と2.347.0.11896）、codex-cli 0.174.0、委譲先は`chores_fast`で起動された`codex`の`gpt-6-luna`（effort `low`）。
@@ -52,6 +52,6 @@ atk run-script session-review-evidence -- --claude-session-id '<対象session ID
   前任への依頼文と時刻の記録は`/home/eco/.cache/agent-toolkit/managed-temp/session-c58e4db0ca66586e/handoff-measure2-47138/`に置いた（一時領域のため後日は残らない）。
   Claudeの委譲先と、引き継ぎ記録や会話の全文が大きい場合は計測していない。
 - 監督の判定: `agent-toolkit/agent_toolkit/_atk/loop/supervisor.py`の`step`は、統括の状態が`running`・`pending`・`starting`・照会不能なら後任を起動しない。
-  `completed`以外は停止とみなして交代し、`FAILURE_WINDOW_SECONDS`（3600秒）内に`FAILURE_LIMIT`（3回）止まると監督を止める。
+  `completed`以外は停止とみなして交代し、`FAILURE_WINDOW_SECONDS`（3600秒）内に`FAILURE_LIMIT`（3回）止まると、`FAILURE_PAUSE_SECONDS`（1800秒）起動を休んでから再び試す（2026-12-07までは監督を止めていた）。
   Claudeの5時間上限の解除待ちの間もsessionの状態は`running`のままである。
   根拠は`agent-toolkit/agent_toolkit/_agents_server/claude_retry_flow_test.py`の`session.status == "running" and session.usage_limit_resume_at is not None`の確認である。

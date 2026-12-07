@@ -11,11 +11,17 @@ import time
 from agent_toolkit._common.inherited_venv import strip_inherited_venv
 from agent_toolkit._git import command as _git_command
 
-VERSION = 2
+VERSION = 4
 
 _SCAN_SECONDS = 10
 _SCAN_ENTRIES = 250_000
-_CACHE_NAMES = frozenset({"__pycache__", ".ruff_cache", ".hypothesis", ".pytest_cache"})
+# 検証の結果を変えず、検証自身が書き換えるツールのキャッシュ。  pyfltr: allow-comment
+# 入力に含めると実行の前後で同定値がずれ、成功を再利用できない。  pyfltr: allow-comment
+_CACHE_NAMES = frozenset(
+    {"__pycache__", ".ruff_cache", ".hypothesis", ".pytest_cache", ".mypy_cache", ".textlintcache", ".launch-uv-cache"}
+)
+# POSIXとWindowsの仮想環境の配置。  pyfltr: allow-comment
+_RECORD_PATTERNS = ("lib/python*/site-packages/*.dist-info/RECORD", "Lib/site-packages/*.dist-info/RECORD")
 _LEGACY_CACHE_ROOTS = frozenset({".venv", "node_modules", "agent-toolkit-agy", "agent-toolkit-codex", "agent-basics-agy"})
 
 type _Attributes = tuple[int, int, int, int, int, int]
@@ -67,6 +73,27 @@ def _file_attributes(
     return (_stable_attributes(entry, second), _stable_attributes(target, second))
 
 
+# 仮想環境は導入済みの配布物の一覧と各RECORDで同定する。  pyfltr: allow-comment
+# `uv run`は`pyproject.toml`の時刻が変わるとeditableの配布物を導入し直し、起動スクリプトを書き換える。  pyfltr: allow-comment
+# ファイルの属性で同定すると検証の途中の再導入で前後の同定値がずれ、成功を再利用できない。  pyfltr: allow-comment
+# RECORDは導入したファイルの内容のハッシュを持ち、`uv_cache.json`の行を除けば導入内容の変化だけを表す。  pyfltr: allow-comment
+def _virtual_environment(root: pathlib.Path, budget: _ScanBudget) -> str:
+    fingerprint = hashlib.blake2b(digest_size=16)
+    fingerprint.update((root / "pyvenv.cfg").read_bytes() + b"\0")
+    records = sorted({path.resolve(strict=True) for pattern in _RECORD_PATTERNS for path in root.glob(pattern)})
+    for record in records:
+        budget.take_entry()
+        distribution = record.parent.name
+        lines = [
+            line
+            for line in record.read_bytes().splitlines()
+            if not line.startswith(os.fsencode(f"{distribution}/uv_cache.json,"))
+        ]
+        fingerprint.update(os.fsencode(record.relative_to(root.resolve(strict=True))) + b"\0")
+        fingerprint.update(b"\n".join(lines) + b"\0")
+    return "venv:" + fingerprint.hexdigest()
+
+
 def _tree(root: pathlib.Path, second: int, budget: _ScanBudget) -> str:
     fingerprint = hashlib.blake2b(digest_size=16)
     pending = [root]
@@ -101,16 +128,25 @@ def _tree(root: pathlib.Path, second: int, budget: _ScanBudget) -> str:
     return fingerprint.hexdigest()
 
 
+type Attributes = dict[str, list[list[int]] | str]
+
+
 def verification_input_attributes(
     argv: list[str], cwd: pathlib.Path, *, input_files: tuple[pathlib.Path, ...] = ()
-) -> dict[str, list[list[int]] | str] | None:
+) -> Attributes | None:
+    return identify(argv, cwd, input_files=input_files)[0]
+
+
+def identify(
+    argv: list[str], cwd: pathlib.Path, *, input_files: tuple[pathlib.Path, ...] = ()
+) -> tuple[Attributes | None, str | None]:
     env = dict(os.environ)
     strip_inherited_venv(env)
     search = os.pathsep.join(str(cwd / part) for part in env.get("PATH", os.defpath).split(os.pathsep))
     command = str(cwd / argv[0]) if os.path.dirname(argv[0]) else argv[0]
     executable = shutil.which(command, path=search)
     if executable is None:
-        return None
+        return None, f"実行ファイルを解決できない: {argv[0]}"
     budget = _ScanBudget()
     try:
         ignored = _git_command.run(
@@ -120,18 +156,21 @@ def verification_input_attributes(
             timeout=_SCAN_SECONDS,
         )
         if ignored.returncode:
-            return None
+            return None, f"Gitの無視対象の一覧を取得できない（終了{ignored.returncode}）"
         second = time.time_ns() // 1_000_000_000
-        result: dict[str, list[list[int]] | str] = {}
+        result: Attributes = {}
         for name in ignored.stdout.split(b"\0"):
             if not name:
                 continue
             budget.take_entry()
             path = cwd / os.fsdecode(name)
+            if path.name in _CACHE_NAMES:
+                continue
             entry = path.lstat()
-            if stat.S_ISDIR(entry.st_mode) and not _is_reference(entry):
-                if path.name not in _CACHE_NAMES:
-                    result[str(path)] = _tree(path, second, budget)
+            if stat.S_ISDIR(entry.st_mode) and not _is_reference(entry) and (path / "pyvenv.cfg").is_file():
+                result[str(path)] = _virtual_environment(path, budget)
+            elif stat.S_ISDIR(entry.st_mode) and not _is_reference(entry):
+                result[str(path)] = _tree(path, second, budget)
             else:
                 result[str(path)] = [list(value) for value in _file_attributes(path, entry, second)]
         path = cwd / executable
@@ -139,9 +178,9 @@ def verification_input_attributes(
         for path in input_files:
             budget.take_entry()
             if not path.is_absolute():
-                return None
+                return None, f"範囲検証の入力ファイルが絶対パスでない: {path}"
             result[str(path)] = [list(value) for value in _file_attributes(path, path.lstat(), second)]
         budget.check()
-        return result
-    except OSError, ValueError, subprocess.SubprocessError:
-        return None
+        return result, None
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        return None, f"{type(error).__name__}: {error}"

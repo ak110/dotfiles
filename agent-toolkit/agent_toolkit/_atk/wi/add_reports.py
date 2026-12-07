@@ -1,6 +1,7 @@
 """run-skill報告の同期確認と、原稿冒頭の比較・表示、先送りの候補の表示。"""
 
 import contextlib
+import contextvars
 import dataclasses
 import functools
 import io
@@ -363,6 +364,28 @@ def print_draft_openings(
         print("\n冒頭本文終了")
 
 
+_dry_run_warnings: contextvars.ContextVar[list[tuple[int, str]] | None] = contextvars.ContextVar(
+    "_dry_run_warnings", default=None
+)
+
+
+def report_dry_run_result(check: str, target: str = "") -> None:
+    """dry-runの結果行を書く。同じdry-runで警告が出ていれば成功の行を出さず、警告の結果行にする。
+
+    判定は`saving_dry_run_output`が集めた警告で行い、警告の発生元ごとの分岐を持たない。
+    pyfltr: allow-comment
+    """
+    suffix = f": {target}" if target else ""
+    warnings = _dry_run_warnings.get()
+    if not warnings:
+        _outcome.report_success(f"{check}が成立した（--dry-runのため保存していない）{suffix}")
+        return
+    _outcome.report_warning(
+        f"dry-runで警告が{len(warnings)}件出たため、{check}は成立していない（--dry-runのため保存していない）{suffix}",
+        next_action="上の警告の原因を除いてdry-runをやり直す",
+    )
+
+
 def _output_directory() -> Callable[[], pathlib.Path]:
     return functools.cache(lambda: create_output_temp("wi-draft"))
 
@@ -385,12 +408,15 @@ def saving_dry_run_output() -> Generator[Callable[[], pathlib.Path]]:
     def record_warning(text: str) -> None:
         warnings.append((buffer.tell(), text))
 
+    token = _dry_run_warnings.set(warnings)
     try:
         with contextlib.redirect_stdout(buffer), _outcome.recording_stderr_warnings(record_warning):
             yield directory
     except BaseException:
         sys.stdout.write(buffer.getvalue())
         raise
+    finally:
+        _dry_run_warnings.reset(token)
     text = buffer.getvalue()
     document: list[str] = []
     start = 0
@@ -410,16 +436,28 @@ def saving_dry_run_output() -> Generator[Callable[[], pathlib.Path]]:
     print(f"出力保存先: {path}")
 
 
+# 確認の動詞だけでは試験の手順や完成条件の観測にも一致するため、答えの決まっていない問いの形に限る。  # pyfltr: allow-comment
 DEFERRAL_PATTERN = re.compile(
-    r"確かめ(?:て|る|、)|確認(?:して|する)|比べて|比較して|照合して|"
+    r"か(?:どうか)?を?(?:確かめ|確認|照合|調べ|比べ)|"
     r"計画(?:で|工程|段階)|実装(?:で|時)|着手(?:時|前)|処理(?:時|の時点|の最初)|扱いを決め|"
     r"と(?:分かったら|判明したら)|であれば[^。]*のまま|未確認(?:であり|のため)"
 )
 
-_DEFERRAL_HEADING = re.compile(r"^ {0,3}#{2,6}[ \t]+.*(?:確かめる対象|確認事項)")
+_DEFERRAL_HEADING = re.compile(r"^ {0,3}#{2,6}[ \t]+.*(?P<word>確かめる対象|確認事項)")
 
 
 def deferral_candidates(message: str) -> list[tuple[int, str]]:
+    return [(number, line) for number, line, _ in _deferral_rows(message)]
+
+
+def _matched_phrases(line: str) -> tuple[str, ...]:
+    phrases = [match.group(0) for match in DEFERRAL_PATTERN.finditer(line)]
+    if heading := _DEFERRAL_HEADING.search(line):
+        phrases.append(heading.group("word"))
+    return tuple(dict.fromkeys(phrases))
+
+
+def _deferral_rows(message: str) -> list[tuple[int, str, tuple[str, ...]]]:
     normalized = _frontmatter.normalize_newlines(message.removeprefix("\ufeff"))
     parsed = _frontmatter.parse_frontmatter(normalized)
     offset = 0 if parsed is None else normalized[: len(normalized) - len(parsed[1])].count("\n")
@@ -433,25 +471,27 @@ def deferral_candidates(message: str) -> list[tuple[int, str]]:
             following = headings[index + 1][0].map if index + 1 < len(headings) else None
             start, end = token.map[0], following[0] if following is not None else len(lines)
             lines[start:end] = [""] * (end - start)
+    # 判定は可視部分の行で行い、表示は原稿の行のままにする（可視部分は`&page=1`などの実体参照を変える）  # pyfltr: allow-comment
+    source_lines = body.split("\n")
     return [
-        (offset + index + 1, line.strip())
+        (offset + index + 1, source_lines[index].strip(), phrases)
         for index, line in enumerate(lines)
-        if not line.lstrip().startswith(">") and (DEFERRAL_PATTERN.search(line) or _DEFERRAL_HEADING.search(line))
+        if not line.lstrip().startswith(">") and (phrases := _matched_phrases(line))
     ]
 
 
 def print_deferral_candidates(messages: list[str], sources: list[str], *, previous: str | None = None) -> None:
     """AWIの原稿ごとに先送りの候補を`情報:`の行で示す。候補が無い原稿は何も出さない。"""
     for message, source in zip(messages, sources, strict=True):
-        candidates = deferral_candidates(message)
+        candidates = _deferral_rows(message)
         if previous is not None:
             remaining = Counter(line for _, line in deferral_candidates(previous))
             new_candidates = []
-            for number, line in candidates:
+            for number, line, phrases in candidates:
                 if remaining[line]:
                     remaining[line] -= 1
                 else:
-                    new_candidates.append((number, line))
+                    new_candidates.append((number, line, phrases))
             candidates = new_candidates
         if not candidates:
             continue
@@ -459,5 +499,5 @@ def print_deferral_candidates(messages: list[str], sources: list[str], *, previo
             f"先送りの候補が{len(candidates)}行ある（{source}）。保存の成否は変えない。"
             "投入前レビューが行ごとに、処理へ残してよい事項かを判定する"
         )
-        for number, line in candidates:
-            _outcome.report_info(f"先送りの候補 {number}行目: {line}")
+        for number, line, phrases in candidates:
+            _outcome.report_info(f"先送りの候補 {number}行目（一致: {'、'.join(phrases)}）: {line}")

@@ -62,6 +62,7 @@ def _plugin(root: Path, name: str, *, script_code: int = 0) -> Path:
     return plugin
 
 
+@pytest.mark.real_host
 def test_applies_plugins_in_order_with_separate_state(plugin_root: Path, caplog: pytest.LogCaptureFixture) -> None:
     _plugin(plugin_root, "20-last")
     _plugin(plugin_root, "10-first")
@@ -84,6 +85,7 @@ def test_applies_plugins_in_order_with_separate_state(plugin_root: Path, caplog:
     assert "plugin stderr" in caplog.text
 
 
+@pytest.mark.real_host
 def test_failures_continue_other_plugins(plugin_root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """apply失敗時は後処理を省略し、後処理失敗後も後続プラグインを反映する。"""
     bad = _plugin(plugin_root, "10-bad")

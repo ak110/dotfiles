@@ -20,7 +20,7 @@ import pytest
 from agent_toolkit._agents_server import claude, claude_runtime, state
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._atk import config as _atk_config
-from agent_toolkit._common import process_tree, session_registry, state_paths
+from agent_toolkit._common import process_tree, session_registry
 from agent_toolkit._testing import late_descendant
 from agent_toolkit._testing.agents_server_claude_support import _TransportClient
 from agent_toolkit._testing.agents_server_support import (
@@ -51,7 +51,6 @@ async def _until(condition: Callable[[], bool]) -> None:
 @pytest.mark.asyncio
 async def test_claude_start_records_owner_and_cli_processes(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
     """登録簿の記録は、所有プロセスとSDKの転送が起動したClaude CLIの識別を持つ。"""
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     owner = session_registry.owner_process()
     assert owner is not None
     options = SimpleNamespace(system_prompt={"type": "preset", "preset": "claude_code"})

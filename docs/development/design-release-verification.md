@@ -19,7 +19,7 @@ CIが無い、または公開先でCIが実行されない場合は、公開工�
 この値は同条件の新旧対照ではなく、統合のたびに繰り返していた作業の変更前の所要として保持する。
 限定した検証への変更後の所要時間は統合が終わってから観測し、短縮を仮定した値は置かない。
 CI定義の判定は、承認済み公開先のforge・repositoryと対象commitに対応する定義を使う。
-共通の判断は`agent-toolkit:publish-changes/references/ci.md`「公開先に対応するCI定義の判定」が持ち、publishと公開担当の生成側・メインの受理側が参照する。
+共通の判断は`agent-toolkit:publish-changes/SKILL.md`「公開先に対応するCI定義の判定」が持ち、publishと公開担当の生成側・メインの受理側が参照する。
 GitHubではworkflow直下のYAML blobを候補とし、READMEや入れ子のYAMLは数えない。
 GitLabでは有効project設定が選ぶ独自CI設定と継承するAuto DevOpsも判定する。
 別forgeの定義を合計する案は、混在forkで実行されない定義をCIありの根拠にするため採らない。
@@ -38,11 +38,18 @@ CIと同じチェックをpushの前に重ねると、重複する検証の所�
 pushの前に実行したチェックが失敗した場合はCI修正と同じ手順へ進み、pushとCIの往復を経ずに修正する。
 
 dotfilesの統合の検証は、変更ファイルのlintと、変更したモジュールを直接importする試験だけを手元で実行する（`scripts/pyfltr_precommit.py --integration`）。
-手順は`.claude/skills/develop-dotfiles/references/verification-publishing.md`「統合の最終検証」にある。
+手順は`.claude/skills/develop-dotfiles/SKILL.md`「統合の最終検証」にある。
 手書きの選定規則とエージェントの意味判定で統合前の必須試験を選ぶ方式は撤去した。
 選定漏れのたびに規則と証拠の受け渡しを足し続けていた（経緯は`git log -i -E --grep='横断検証|利用試験'`）。
 統合ごとに候補のCI全体を待つ案（`scripts/ci_candidate.py`）は統合を待たせる。
-`develop`へ速やかにpushする決定（`concepts-workflows-lanes.md`、2026年11月27日）に合わないため、統合の判定にせず任意の道具として残した（2026年12月5日のユーザー判断）。
+`develop`へ速やかにpushする決定（`concepts-workflows-lanes.md`、2026年11月27日）に合わないため、全ての統合の判定にはしない（2026年12月5日のユーザー判断）。
+ただし、統合先からの変更が200件以上、`.github/`か`scripts/ci_*.py`、性能検査の基盤、Windowsだけで動く経路のいずれかに当たる統合では、統合準備完了の前に`ci_candidate.py --required-only`で候補のCI全体を通す。
+2026年12月7日のAWI 20261207-074414-001で入れ、選好はUWI 20261207-074532-001の回答で担当のQCDの判断に委ねられた。
+直近の`develop`へのpush 15件（`32f63b6103`の後続）に当てると、待つのは4件（計約44分）で、push後に失敗した6件のうち統合時の検証で拾えない確定的な失敗3件（`ffc36af3b6`・`afb3097177`・`ae7380fc67`）を統合前に見つけられた。
+残る3件は外部の取得失敗と、統合時の検証の修正で解消済みの不変条件の試験である。
+push後に失敗すると、公開と3ホストへの反映が1回分遅れる。
+条件に当たる統合に限って待つ方が全体の所要が短い。
+判定は差分のパスによる機械的な規則で、エージェントの意味判定に任せない。
 
 ## 自動コードレビュー監査
 

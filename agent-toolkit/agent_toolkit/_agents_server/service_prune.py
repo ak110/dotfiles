@@ -41,14 +41,23 @@ def _label(target: dict[str, Any]) -> str:
     return f"{target.get('version') or target['generation'][:8]}（pid {str(target['process']).split(':', 1)[0]}）"
 
 
-def _unrecorded_processes(directory: pathlib.Path) -> list[dict[str, Any]]:
+def _service_processes() -> list[tuple[int, list[str]]]:
+    """起動形が管理サービス本体（とそのランチャー）のプロセスを、全ての管理領域の分まとめて返す。  pyfltr: allow-comment"""
+    found = []
+    for process in psutil.process_iter(["pid", "cmdline"]):
+        argv = process.info.get("cmdline") or []
+        if len(argv) >= 3 and pathlib.PurePath(argv[-3]).parts[-2:] == _SERVICE_SCRIPT:
+            found.append((process.info["pid"], argv))
+    return found
+
+
+def _unrecorded_processes(
+    directory: pathlib.Path, candidates: list[tuple[int, list[str]]] | None = None
+) -> list[dict[str, Any]]:
     """世代の記録や受付記録から外れても、同じ管理領域で動くサービス本体を起動形から見つける。  pyfltr: allow-comment"""
     found = []
     resolved = directory.resolve()
-    for process in psutil.process_iter(["pid", "cmdline"]):
-        argv = process.info.get("cmdline") or []
-        if len(argv) < 3 or pathlib.PurePath(argv[-3]).parts[-2:] != _SERVICE_SCRIPT:
-            continue
+    for pid, argv in _service_processes() if candidates is None else candidates:
         generation = argv[-1]
         try:
             if pathlib.Path(argv[-2]).resolve() != resolved:
@@ -56,7 +65,7 @@ def _unrecorded_processes(directory: pathlib.Path) -> list[dict[str, Any]]:
             target = {
                 "generation": generation,
                 "endpoint": service_transport.endpoint(directory, generation),
-                "process": service_transport.process_identity(process.info["pid"]),
+                "process": service_transport.process_identity(pid),
             }
             # pyfltr: allow-comment 起動層（ランチャー）も同じ引数を持つため、接続口の認証に応じた本体だけを残す。
             service_rpc.request_sync(target, "ping", {}, timeout=_REQUEST_TIMEOUT)
@@ -66,7 +75,9 @@ def _unrecorded_processes(directory: pathlib.Path) -> list[dict[str, Any]]:
     return found
 
 
-def _targets(directory: pathlib.Path, registry: GenerationRegistry) -> list[dict[str, Any]]:
+def _targets(
+    directory: pathlib.Path, registry: GenerationRegistry, candidates: list[tuple[int, list[str]]] | None = None
+) -> list[dict[str, Any]]:
     current = registry.current()
     entries = registry.generations()
     current_epoch = current["epoch"] if current is not None else None
@@ -82,7 +93,7 @@ def _targets(directory: pathlib.Path, registry: GenerationRegistry) -> list[dict
         ):
             continue
         targets[process] = entry
-    for found in _unrecorded_processes(directory):
+    for found in _unrecorded_processes(directory, candidates):
         entry = entries.get(found["generation"])
         if found["process"] in targets or (current is not None and found["process"] == current["process"]):
             continue
@@ -110,13 +121,18 @@ def _request_shutdown(target: dict[str, Any]) -> list[str] | str:
     return list(result.get("held") or [])
 
 
-def prune(directory: pathlib.Path, *, wait_seconds: float = _EXIT_WAIT_SECONDS) -> PruneReport:
+def prune(
+    directory: pathlib.Path,
+    *,
+    wait_seconds: float = _EXIT_WAIT_SECONDS,
+    candidates: list[tuple[int, list[str]]] | None = None,
+) -> PruneReport:
     report = PruneReport()
     if not (directory / "generations.json").is_file():
         return report
     registry = GenerationRegistry(directory)
     waiting = []
-    for target in _targets(directory, registry):
+    for target in _targets(directory, registry, candidates):
         held = _request_shutdown(target)
         if isinstance(held, str):
             report.kept.append((_label(target), held))
@@ -134,3 +150,26 @@ def prune(directory: pathlib.Path, *, wait_seconds: float = _EXIT_WAIT_SECONDS) 
     report.kept.extend((_label(target), f"{wait_seconds:g}秒以内に終了しなかった") for target in waiting)
     report.forgotten = registry.forget_exited()
     return report
+
+
+def namespaces(base: pathlib.Path) -> list[pathlib.Path]:
+    """通常の管理領域と、同じ親にある隔離領域（`service_distribution.scoped_namespace`の名前）を返す。  pyfltr: allow-comment
+
+    process-loopの管理サービスは、公開前の配布物から起動すると隔離領域で動く。
+    """
+    isolated = sorted(path for path in base.parent.glob(f"{base.name}-isolated-*") if (path / "generations.json").is_file())
+    return [base, *isolated]
+
+
+def prune_all(
+    base: pathlib.Path, *, wait_seconds: float = _EXIT_WAIT_SECONDS
+) -> list[tuple[pathlib.Path, PruneReport | OSError | ValueError]]:
+    """全ての管理領域を片付け、領域ごとの報告か失敗を返す。1つの領域の失敗で他の領域を止めない。  pyfltr: allow-comment"""
+    candidates = _service_processes()
+    results: list[tuple[pathlib.Path, PruneReport | OSError | ValueError]] = []
+    for directory in namespaces(base):
+        try:
+            results.append((directory, prune(directory, wait_seconds=wait_seconds, candidates=candidates)))
+        except (OSError, ValueError) as error:
+            results.append((directory, error))
+    return results

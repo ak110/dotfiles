@@ -18,6 +18,7 @@ from agent_toolkit._atk.environment import is_human_terminal
 from agent_toolkit._common import (
     claude_quota_guard,
     claude_usage_limit,
+    codex_fast_mode,
     codex_reserve,
     display_time,
     payg_budget,
@@ -213,29 +214,14 @@ def display_windows(windows: list[dict[str, Any]], history: list[dict[str, Any]]
     visible = []
     for observations in grouped.values():
         ordered = sorted(observations, key=lambda window: window["observed_at"], reverse=True)
-        latest = ordered[0]
-        latest["usage_observed_at"] = latest["observed_at"]
-        if latest["engine"] == "claude" and latest["used_percent"] is None and latest["resets_at"] is not None:
+        latest = {**ordered[0], "usage_observed_at": ordered[0]["observed_at"]}
+        if latest["engine"] == "claude" and latest["used_percent"] is None:
             candidates = [
                 _normalized_window(prior)
                 for prior in history or []
-                if prior["engine"] == "claude"
-                and prior["account"] == latest["account"]
-                and prior["resets_at"] == latest["resets_at"]
-                and prior["used_percent"] is not None
-                and prior["observed_at"] < latest["observed_at"]
+                if prior["engine"] == "claude" and prior["account"] == latest["account"]
             ]
-            older = [
-                prior
-                for prior in (*ordered[1:], *candidates)
-                if prior["window_id"] == latest["window_id"]
-                and prior["scope"] == latest["scope"]
-                and prior["resets_at"] == latest["resets_at"]
-                and prior["used_percent"] is not None
-            ]
-            if older:
-                prior = max(older, key=lambda row: row["observed_at"])
-                latest.update(used_percent=prior["used_percent"], usage_observed_at=prior["observed_at"])
+            latest = usage_observation.carry_claude_usage(latest, (*ordered[1:], *candidates))
         visible.append(latest)
     claude_accounts = {window["account"] for window in visible if window["engine"] == "claude"}
     for account in claude_accounts:
@@ -344,13 +330,27 @@ def account_display_key(engine: str) -> str | None:
 
 
 def _setting_origin(key: str, account: str) -> str:
-    if key in config_settings.account_row(account):
-        return "account"
-    if key in config_settings.load_config():
-        return "saved"
-    path = config_settings.shared_settings_path()
-    shared = config_settings.load_shared_settings(path) if path is not None else {}
-    return "shared" if key in shared else "default"
+    return "account" if key in config_settings.account_row(account) else "default"
+
+
+def fast_start_snapshot() -> dict[str, str] | None:
+    """このホストで最後にCodexの委譲を起動した時の速度の判定を、画面と一覧の表示の形で返す。  pyfltr: allow-comment"""
+    previous = codex_fast_mode.latest_start_decision()
+    if previous is None:
+        return None
+    instant, decision = previous
+    if decision.automatic is False:
+        return {"at": instant, "source": "明示指定", "reason": decision.explanation}
+    if decision.automatic is None or decision.source == "legacy":
+        return {"at": instant, "source": "出所の記録なし", "reason": "自動判定かどうかを確認できない"}
+    start = {
+        "at": instant,
+        "reason": decision.explanation,
+        "source": {"current": "今回確認", "previous": "直前の成功判定", "unavailable": "確認不能"}[decision.source],
+    }
+    if decision.source != "unavailable":
+        start["speed"] = "高速" if decision.tier == "priority" else "通常"
+    return start
 
 
 def account_settings_view(profiles: dict[str, dict[str, Any]]) -> dict[str, Any]:
@@ -363,7 +363,6 @@ def account_settings_view(profiles: dict[str, dict[str, Any]]) -> dict[str, Any]
         view[engine] = [
             {
                 "key": key,
-                "title": config_settings.ACCOUNT_SETTING_TITLES[key],
                 "value": config_resolution.resolve_mutable_setting(key, account=account),
                 "origin": _setting_origin(key, account),
                 "choices": list(config_settings.SETTING_CHOICES.get(key, ())),
@@ -391,6 +390,10 @@ def usage_display_snapshot(observed: dict[str, Any], state: dict[str, Any]) -> d
         },
         "report_fetch": report_fetch(claude_account),
         "account_settings": account_settings_view(profiles),
+        "codex_fast_start": fast_start_snapshot(),
+        "unmoved_account_settings": [
+            {"key": key, "value": value} for key, value in config_resolution.legacy_account_settings().items()
+        ],
     }
     if state.get("refresh_context") == usage_settings.context_id():
         result.update(last_refresh_at=state.get("last_refresh_at"), refresh_failures=state.get("refresh_failures", []))
@@ -410,7 +413,7 @@ def build_parser(sub: Any) -> None:
         "temporary",
         **help_text.HELP["atk config temporary"],
     )
-    actions = help_text.add_subcommands(temporary, dest="temporary_action", required=True)
+    actions = help_text.add_subcommands(temporary, dest="temporary_action", required=False, show_help_when_missing=True)
     set_ = help_text.add_command(
         actions,
         "set",
@@ -532,17 +535,24 @@ def _quota_report(observed: dict[str, Any], raw_windows: list[dict[str, Any]], f
         )
 
 
-def _codex_reserve(metadata: dict[str, Any]) -> dict[str, Any]:
-    observed = codex_reserve.observed()
+def _codex_reserve(metadata: dict[str, Any], *, enabled: bool, margin_percent: str) -> dict[str, Any]:
+    observed = codex_reserve.observed(margin_percent=margin_percent)
     if observed is None:
         contract = str(metadata.get("contract") or "")
         plan = "" if contract.startswith("unknown") else contract
-        return {"plan": plan, "threshold": codex_reserve.threshold(plan), "used_percent": None, "reached": False}
+        return {
+            "enabled": enabled,
+            "plan": plan,
+            "threshold": codex_reserve.threshold(plan, margin_percent),
+            "used_percent": None,
+            "reached": False,
+        }
     return {
+        "enabled": enabled,
         "plan": observed.plan,
         "threshold": observed.threshold,
         "used_percent": observed.used_percent,
-        "reached": observed.reached,
+        "reached": enabled and observed.reached,
     }
 
 
@@ -599,7 +609,12 @@ def dispatch(
         )
         for engine in payg_budget.ENGINES
     ]
-    reserve = _codex_reserve(metadata["codex"])
+    codex_account = config_resolution.current_account("codex")
+    reserve = _codex_reserve(
+        metadata["codex"],
+        enabled=resolve("codex_worker_quota_guard", account=codex_account) == "true",
+        margin_percent=resolve("codex_worker_quota_margin_percent", account=codex_account),
+    )
     claude_account = config_resolution.current_account("claude")
     claude_guard = claude_quota_guard.status(
         enabled=resolve("claude_worker_quota_guard", account=claude_account) == "true",
@@ -635,16 +650,25 @@ def dispatch(
         print(f"Codex リセット権 在庫: {count_text}")
         used = reserve["used_percent"]
         print(
-            f"Codex 週次の取り置き: プラン={reserve['plan'] or '不明'}、閾値={reserve['threshold']:g}%、"
+            f"Codex 週次の取り置き: 設定={'有効' if reserve['enabled'] else '無効'}、"
+            f"プラン={reserve['plan'] or '不明'}、閾値={reserve['threshold']:g}%、"
             f"使用率={'未取得' if used is None else f'{used:g}%'}"
-            "（閾値以上ではCodexのサブスク接続による新規起動と新しいturnを止める"
-            f"{'。現在停止中' if reserve['reached'] else ''}。{_OTHER_CANDIDATES}）"
+            + (
+                "（閾値以上ではCodexのサブスク接続による新規起動と新しいturnを止める"
+                f"{'。現在停止中' if reserve['reached'] else ''}。{_OTHER_CANDIDATES}）"
+                if reserve["enabled"]
+                else "（無効のため、閾値以上でも止めない）"
+            )
         )
         print(
             f"Claude 週次のペース保護: 設定={'有効' if claude_guard['enabled'] else '無効'}、"
             f"閾値={claude_guard['threshold']:g}%、見込み={claude_guard['forecast']}"
-            f"（見込み{claude_guard['threshold']:g}%超ではClaudeのサブスク接続による新規起動を止める"
-            f"{'。現在停止中' if claude_guard['blocked'] else ''}。{_OTHER_CANDIDATES}）"
+            + (
+                f"（見込み{claude_guard['threshold']:g}%超ではClaudeのサブスク接続による新規起動を止める"
+                f"{'。現在停止中' if claude_guard['blocked'] else ''}。{_OTHER_CANDIDATES}）"
+                if claude_guard["enabled"]
+                else "（無効のため、閾値を超えても止めない）"
+            )
         )
         for failure in failures:
             print(f"取得失敗: {failure}")

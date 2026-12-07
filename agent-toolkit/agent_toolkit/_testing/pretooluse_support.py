@@ -256,8 +256,10 @@ def _user_facing_payload(field: str, value: str) -> dict:
     if field == "plan":
         return {"tool_name": "ExitPlanMode", "tool_input": {"plan": value}}
     option = {"label": "選択肢", "description": "説明文"}
-    question = {"question": "質問文", "header": "見出し", "options": [option]}
-    if field in {"question", "header"}:
+    question = {"question": "確認区分: 選好: 対象範囲\n質問文", "header": "見出し", "options": [option]}
+    if field == "question":
+        question[field] = value if value.startswith("確認区分:") else f"確認区分: 選好: 対象範囲\n{value}"
+    elif field == "header":
         question[field] = value
     else:
         option[field] = value

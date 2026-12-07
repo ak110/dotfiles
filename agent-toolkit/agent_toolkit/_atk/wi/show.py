@@ -19,10 +19,8 @@ from agent_toolkit._atk.wi.formatters import (
     uwi_body_summary,
 )
 from agent_toolkit._atk.wi.repo import resolve_repo_id
-from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common.markdown_headings import top_level_atx_headings
 from agent_toolkit._git import remote as _git_remote
-lazy from agent_toolkit._atk.wi import revision as _wi_revision
 
 
 def user_field_location(text: str, kind: str | None) -> tuple[str, int] | None:
@@ -147,39 +145,26 @@ def _report_missing(
             )
 
 
+def _warn_unanswered(name: str, *, pulled: bool) -> None:
+    """名前で指定したUWIが未回答の時に、尋ね直す前に取り直す操作を標準エラーへ示す。
+
+    標準出力の本文は`parse_show_batch`が取り込むため、警告は標準エラーへ出す。
+    pyfltr: allow-comment
+    """
+    retry = f"`atk wi show {name} --pull`"
+    _outcome.report_warning(
+        f"{name}を未回答として表示した。回答の保存側の送信が終わっていない可能性がある",
+        next_action=(
+            f"ユーザーへ尋ね直さず、次の`atk wi wait`が返った時に{retry}で取り直す"
+            if pulled
+            else f"ユーザーへ尋ね直さず、まず{retry}で取り直す"
+        ),
+    )
+
+
 def cmd_show(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
-    revision_only = getattr(args, "revision_only", False)
-    with_revision = getattr(args, "with_revision", False)
-    expected_revisions = getattr(args, "expect_revisions", None)
-    expected = getattr(args, "expect_revision", None)
-    if expected is not None and not revision_only:
-        raise ValueError("--expect-revisionは--revision-onlyと組で指定してください")
-    if revision_only or with_revision or expected_revisions is not None:
-        if expected_revisions is not None:
-            mode, names, example = "--expect-revisions", 0, "atk wi show --expect-revisions <JSON>"
-        else:
-            mode = "--revision-only" if revision_only else "--with-revision"
-            names, example = 1, f"atk wi show <ファイル名> {mode}"
-        conflicts = [
-            name
-            for name, present in (
-                ("--all", args.all),
-                ("--skip-pull", args.skip_pull),
-                ("--type", args.type and set(args.type) != {"all"}),
-                ("--source", args.source),
-                ("--target-repo", args.target_repo and not getattr(args, "target_repo_defaulted", False)),
-                ("通常表示の保存欄", getattr(args, "_saved_show_fields", None) is not None),
-            )
-            if present
-        ]
-        if len(args.filenames) != names:
-            conflicts.append(f"FILENAMEは{names}件（指定: {len(args.filenames)}件）")
-        if conflicts:
-            raise WebInputError(f"{mode}と併用しない指定: {'、'.join(conflicts)}", next_action=f"`{example}`の形で実行する")
-        if expected_revisions is not None:
-            _wi_revision.check_many(private_notes, expected_revisions)
-        else:
-            _wi_revision.show(private_notes, args.filenames, include_body=with_revision, expected=expected)
+    if getattr(args, "expect_revisions", None) is not None and not args.filenames and not args.all:
+        # 撤去したWIの版の照合だけを求める旧い呼び出しは、照合せずに成功で終える。  pyfltr: allow-comment
         return
     output = _ShowOutput(getattr(args, "_saved_show_fields", None))
     if not args.filenames and not args.all:
@@ -200,7 +185,10 @@ def cmd_show(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
         for path, target_repo, text, state, kind in selected_by_name:
             label = f" [{state}]"
             if kind == WI_TYPE_UWI:
-                label = f" [{state}/{_wi_uwi_scan.answer_label(text)}]"
+                answer = _wi_uwi_scan.answer_label(text)
+                label = f" [{state}/{answer}]"
+                if answer == "unanswered":
+                    _warn_unanswered(path.name, pulled=getattr(args, "pull", False))
             output.write(f"## target_repo: {target_repo}")
             output.write(f"### {path.name}{label}{_branch_label(text, target_repo, branch_settings)}")
             output.body(path.name, text, kind, args)

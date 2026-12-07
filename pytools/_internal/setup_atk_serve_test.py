@@ -44,7 +44,6 @@ class TestRunPlatformGuard:
         platform: str,
         hostname: str,
     ) -> None:
-        monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
         monkeypatch.setattr(common.sys, "platform", platform)
         monkeypatch.setattr(host_roles.socket, "gethostname", lambda: hostname)
         monkeypatch.setattr(systemd_user_unit, "setup", lambda **kwargs: pytest.fail(str(kwargs)))
@@ -259,7 +258,7 @@ class TestRunServeSettings:
             "serve_host": "0.0.0.0",
             "remote_hosts": '["remote-a", "remote-b"]',
             "serve_port": "28767",
-            "codex_fast_mode": "true",
+            "session_review_auto_start": "false",
         }
         toolkit_config.save_mutable_settings(saved)
         restarts: list[bool] = []

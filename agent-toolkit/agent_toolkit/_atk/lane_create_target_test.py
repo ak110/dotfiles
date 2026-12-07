@@ -1,12 +1,22 @@
 import json
 import pathlib
+from types import SimpleNamespace
 
 import pytest
 import yaml
 
 from agent_toolkit._atk import lane
+from agent_toolkit._atk.wi import listing
 from agent_toolkit._testing import git_repository
-from agent_toolkit._testing.lane_support import _invoke, _selection
+from agent_toolkit._testing.lane_support import _invoke, _selection, allow_lanes
+
+
+def _candidate_limit(monkeypatch, limit):
+    """private-notesの着手可能候補から算出するレーン上限を与え、選定原本による狭めは実装に任せる。  pyfltr: allow-comment"""
+    monkeypatch.setattr(listing, "configured_repo_snapshot", lambda *_args, **_kwargs: [SimpleNamespace(lane_limit=limit)])
+
+
+pytestmark = pytest.mark.usefixtures("own_process_tree")
 
 
 def test_create_derives_branch_from_integration_worktree(tmp_path, monkeypatch, capsys):
@@ -34,8 +44,9 @@ def test_create_derives_branch_from_integration_worktree(tmp_path, monkeypatch, 
     assert record["base_branch"] == "process-loop" and record["initial_head"] == target_head
     record_path = pathlib.Path(record["record_path"])
     saved = record_path.read_bytes()
+    # 統合先の異なる割当は別の登録になり、上限1の番号を占める元の割当を変えない。  pyfltr: allow-comment
     code, _, stderr = _invoke(capsys, "create", "--integration-worktree", str(repo), *fixed)
-    assert code == 2 and "既存レーンのrepoまたは統合先が入力と異なる" in stderr
+    assert code == 2 and "空き番号が無い" in stderr
     assert record_path.read_bytes() == saved
     code, reused, stderr = _invoke(capsys, *create)
     assert code == 0 and reused["reused"] and reused["integration_worktree"] == str(target), stderr
@@ -46,6 +57,7 @@ def test_create_derives_branch_from_integration_worktree(tmp_path, monkeypatch, 
     assert code == 2 and "統合先worktreeのbranchを確定できない" in stderr
     assert record_path.read_bytes() == saved
 
+    allow_lanes(monkeypatch, 2)
     explicit = ("create", "--repo", str(repo), "--base-branch", "process-loop", "--lane", "lane-02")
     code, alternate, stderr = _invoke(capsys, *explicit, "--selection-file", str(selected))
     assert code == 0 and alternate["base_branch"] == "process-loop" and "integration_worktree" not in alternate, stderr
@@ -54,18 +66,16 @@ def test_create_derives_branch_from_integration_worktree(tmp_path, monkeypatch, 
     moved = tmp_path / "moved"
     git_repository.run_git(repo, "worktree", "move", str(target), str(moved))
     saved = record_path.read_bytes()
-    for owner_args, reason in (
-        ((), "既存レーンのrepoまたは統合先が入力と異なる"),
-        (("--session-id", "replacement", "--reuse-record", str(record_path)), "再利用するrepoまたは統合先が異なる"),
-    ):
-        code, _, stderr = _invoke(capsys, "create", "--integration-worktree", str(moved), *fixed, *owner_args)
-        assert code == 2 and reason in stderr
+    for session_args in ((), ("--session-id", "replacement")):
+        code, _, stderr = _invoke(capsys, "create", "--integration-worktree", str(moved), *fixed, *session_args)
+        assert code == 2 and "既存レーンのrepoまたは統合先が入力と異なる" in stderr
         assert record_path.read_bytes() == saved
         assert git_repository.git_output(record["worktree"], "rev-parse", "HEAD") == target_head
     git_repository.run_git(repo, "worktree", "move", str(moved), str(target))
-    code, reused, stderr = _invoke(capsys, *create, "--session-id", "replacement", "--reuse-record", str(record_path))
-    assert code == 0 and reused["integration_worktree"] == str(target), stderr
-    assert not record_path.exists() and pathlib.Path(reused["record_path"]).is_file()
+    # 作った会話と別の会話も、同じ割当識別子で同じ登録を引き継ぐ。  pyfltr: allow-comment
+    code, reused, stderr = _invoke(capsys, *create, "--session-id", "replacement")
+    assert code == 0 and reused["reused"] and reused["integration_worktree"] == str(target), stderr
+    assert reused["record_path"] == str(record_path) and record_path.is_file()
 
 
 def test_lane_create_reports_multiple_saved_selection_errors_without_resources(tmp_path, monkeypatch, capsys):
@@ -111,6 +121,8 @@ def test_circulation_bounds_new_slots_but_keeps_existing_worktree(tmp_path, monk
         selected.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
 
     write()
+    # 候補から算出した上限2を、選定原本の候補数（上限1）が狭める。  pyfltr: allow-comment
+    _candidate_limit(monkeypatch, 2)
     create = ("create", "--integration-worktree", str(repo), "--selection-file", str(selected), "--lane")
     code, _, stderr = _invoke(capsys, *create, "lane-02", "--worktree", str(tmp_path / "manual"))
     assert code == 2 and "範囲外" in stderr
@@ -134,8 +146,19 @@ def test_circulation_bounds_new_slots_but_keeps_existing_worktree(tmp_path, monk
     assert code == 0 and reused["reused"] and reused["worktree"] == second["worktree"], stderr
 
 
-@pytest.mark.parametrize("extra", ({}, {"レーン上限の候補数": True}, {"レーン上限の候補数": -1}, {"レーン上限の候補数": "11"}))
-def test_compact_selection_without_a_valid_bound_creates_nothing(tmp_path, monkeypatch, capsys, extra):
+def test_compact_selection_without_a_bound_uses_the_candidate_limit(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv(lane.SESSION_ENV, "lane-no-bound")
+    repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="初期状態")
+    selected = tmp_path / "selection.yaml"
+    selected.write_text(yaml.safe_dump({"選定": [], "レーン順序": []}, allow_unicode=True), encoding="utf-8")
+    code, created, stderr = _invoke(
+        capsys, "create", "--integration-worktree", str(repo), "--selection-file", str(selected), "--lane", "lane-01"
+    )
+    assert code == 0 and created["display_lane"] == "lane-01", stderr
+
+
+@pytest.mark.parametrize("extra", ({"レーン上限の候補数": True}, {"レーン上限の候補数": -1}, {"レーン上限の候補数": "11"}))
+def test_compact_selection_with_an_invalid_bound_creates_nothing(tmp_path, monkeypatch, capsys, extra):
     monkeypatch.setenv(lane.SESSION_ENV, "lane-no-bound")
     repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="初期状態")
     selected = tmp_path / "selection.yaml"
@@ -143,10 +166,8 @@ def test_compact_selection_without_a_valid_bound_creates_nothing(tmp_path, monke
     code, _, stderr = _invoke(
         capsys, "create", "--integration-worktree", str(repo), "--selection-file", str(selected), "--lane", "lane-01"
     )
-    assert code == 2 and "選定原本からレーン上限を取得できない" in stderr
-    assert "元の原本は残し" in stderr and "atk run-script pick-wi-check -- <選定原本> --repair-lane-bound" in stderr
-    assert "atk run-script pick-wi-check -- <修復先> --work-dir <対象worktree>" in stderr
-    assert "終了0の時だけ使う" in stderr and "--merge" not in stderr
+    assert code == 2 and "選定結果の内容が不正" in stderr and "レーン上限の候補数" in stderr
+    assert "pick-wi-check" in stderr
     assert len(git_repository.git_output(repo, "worktree", "list").splitlines()) == 1
     assert git_repository.git_output(repo, "branch", "--list").splitlines() == ["* main"]
     code, listed, stderr = _invoke(capsys, "delete", "--list")
@@ -172,22 +193,24 @@ def test_old_selected_allocation_keeps_its_id_when_recreated(tmp_path, monkeypat
     source_path = None
     if prior != "absent":
         code, old, stderr = _invoke(capsys, "create", "--repo", str(repo), "--base-branch", "main", *fixed)
-        assert code == 0 and old["display_lane"] == "lane-15", stderr
+        # 上限外の番号は空き番号へ置き、割当識別子は保つ。  pyfltr: allow-comment
+        assert code == 0 and old["lane"] == lane_id and old["display_lane"] == "lane-01", stderr
         area = pathlib.Path(old["worktree"])
         (area / "pending").write_text("未統合の成果\n", encoding="utf-8")
         expected = git_repository.commit_all(area, "保全される成果")
         if prior in {"owned_branch", "transfer_branch"}:
             git_repository.run_git(repo, "worktree", "remove", str(area))
+        source_path = pathlib.Path(old["record_path"])
         if prior == "transfer_branch":
-            source_path = pathlib.Path(old["record_path"])
-            extra = ("--session-id", "replacement", "--reuse-record", str(source_path))
+            # 作った会話と別の会話が、同じ割当識別子で成果を引き継ぐ。  pyfltr: allow-comment
+            extra = ("--session-id", "replacement")
 
     code, result, stderr = _invoke(capsys, "create", "--integration-worktree", str(repo), *fixed, *extra)
     assert code == 0 and result["lane"] == lane_id, stderr
-    assert result["display_lane"] == ("lane-15" if prior == "existing" else "lane-01")
+    assert result["display_lane"] == "lane-01"
     assert git_repository.git_output(result["worktree"], "rev-parse", "HEAD") == expected
     if source_path is not None:
-        assert not source_path.exists()
+        assert result["record_path"] == str(source_path) and source_path.is_file()
     assert selected.read_bytes() == before
 
 
@@ -217,9 +240,7 @@ def test_partial_lane_can_lend_one_slot_to_ci_then_resume(tmp_path, monkeypatch,
     info = json.loads(record.read_bytes())
     info["integration"] = {"phase": "finalized"}
     record.write_text(json.dumps(info, ensure_ascii=False), encoding="utf-8")
-    code, recovered, stderr = _invoke(
-        capsys, "recover", "--session-id", "lane-target-worktree", "--lane", original, "--suspend"
-    )
+    code, recovered, stderr = _invoke(capsys, "recover", "--lane", original)
     assert code == 0 and recovered["recovered"][0]["head"] == pending, stderr
     assert not area.exists() and record.is_file() and selected.read_bytes() == before_selection
     code, repair, stderr = _invoke(capsys, *create, ci)
@@ -250,3 +271,54 @@ def test_partial_lane_can_lend_one_slot_to_ci_then_resume(tmp_path, monkeypatch,
     assert code == 0 and retried["record_path"] == resumed["record_path"] and retried["worktree"] == str(area), stderr
     assert git_repository.git_output(area, "rev-parse", "HEAD") == pending
     assert selected.read_bytes() == before_selection
+
+
+_REPO_WI = "20261205-081038-001.md"
+
+
+def test_repo_below_the_worktree_top_is_rejected_without_resources(tmp_path, monkeypatch, capsys):
+    """作業ツリーの配下を`--repo`に渡すと、登録も作業ツリーも作らずに最上位を示して止まる。  pyfltr: allow-comment"""
+    monkeypatch.setenv(lane.SESSION_ENV, "lane-target-worktree")
+    repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="初期状態")
+    (repo / "sub").mkdir()
+    before = git_repository.git_output(repo, "worktree", "list", "--porcelain")
+
+    code, _result, stderr = _invoke(
+        capsys, "create", "--repo", str(repo / "sub"), "--base-branch", "main", "--lane", "lane-01", "--wi", _REPO_WI
+    )
+
+    assert code == 2 and f"--repoに作業ツリーの最上位を指定する: {repo.resolve()}" in stderr
+    assert git_repository.git_output(repo, "worktree", "list", "--porcelain") == before
+    code, listed, stderr = _invoke(capsys, "delete", "--list")
+    assert code == 0 and listed["records"] == [], stderr
+
+    code, created, stderr = _invoke(
+        capsys, "create", "--repo", str(repo), "--base-branch", "main", "--lane", "lane-01", "--wi", _REPO_WI
+    )
+    assert code == 0 and pathlib.Path(created["worktree"]).is_dir(), stderr
+
+
+def test_bare_repository_with_explicit_worktree_is_accepted(tmp_path, monkeypatch, capsys):
+    """bare repoは作業ツリーを持たないため、`--worktree`の作成先と組めば`--repo`に渡せる。  pyfltr: allow-comment"""
+    monkeypatch.setenv(lane.SESSION_ENV, "lane-target-worktree")
+    source = git_repository.init_repository(tmp_path / "source", initial_branch="main", commit_message="初期状態")
+    bare = tmp_path / "bare.git"
+    git_repository.run_git(tmp_path, "clone", "--bare", "--quiet", str(source), str(bare))
+    destination = tmp_path / "lane-worktree"
+
+    code, created, stderr = _invoke(
+        capsys,
+        "create",
+        "--repo",
+        str(bare),
+        "--base-branch",
+        "main",
+        "--lane",
+        "lane-01",
+        "--wi",
+        _REPO_WI,
+        "--worktree",
+        str(destination),
+    )
+
+    assert code == 0 and created["worktree"] == str(destination.resolve()) and destination.is_dir(), stderr

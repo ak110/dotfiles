@@ -5,17 +5,16 @@ import collections
 import datetime
 import json
 import re
-import sys
 from pathlib import Path
 from typing import Any
 
 import draft_review_rounds
-from agent_toolkit._common import host_homes, private_notes, session_record_paths
+from agent_toolkit._common import host_homes, next_action, private_notes, session_record_paths
 from agent_toolkit._review import review_table_format as format_table
 from cost_metrics import _history, saved_review_tables
 from session_evidence_stats import _parse_cli_timestamp
 
-_CLASSIFICATIONS = ("前回から残存", "修正に起因", "前回の見落とし", "新しい変更", "要求追加", "区分なし")
+_CLASSIFICATIONS = draft_review_rounds.CLASSIFICATIONS
 
 
 def rate(passed: int, failed: int) -> float | str:
@@ -27,17 +26,37 @@ def _withdrawn(row: list[str]) -> bool:
     return origin is not None and row[6] == format_table.withdrawn_reason(origin, int(row[0]))
 
 
+def _exclusion(row: list[str]) -> str | None:
+    if format_table.classification(format_table.issue_content(row)) == "要求追加":
+        return "要求追加"
+    decision = [
+        line.removeprefix("採否:").strip()
+        for line in format_table.decision_content(row).splitlines()
+        if line.startswith("採否:")
+    ]
+    if decision == ["不採用"] and format_table.rejection_reason_class(row[6]) == "レビュー担当の前提の誤り・撤回":
+        return "取り下げ"
+    return None
+
+
 def exec_period(tables: list[list[list[str]]]) -> dict[str, Any]:
     passed = failed = undetermined = initial_issues = 0
     classifications: collections.Counter[str] = collections.Counter()
     second: collections.Counter[str] = collections.Counter()
     maximum: collections.Counter[int] = collections.Counter()
+    excluded: collections.Counter[str] = collections.Counter()
     for rows in tables:
         track = [(number, row) for number, row in enumerate(rows, 1) if row[1] == "exec-review"]
         maximum[max((int(row[0]) for _, row in track), default=0)] += 1
-        issues = [
-            (number, row) for number, row in track if not row[2].strip().startswith("担当の記録:") and not _withdrawn(row)
-        ]
+        issues = []
+        for number, row in track:
+            if row[2].strip().startswith("担当の記録:") or _withdrawn(row):
+                continue
+            reason = _exclusion(row) if int(row[0]) >= 2 else None
+            if reason is not None:
+                excluded[reason] += 1
+                continue
+            issues.append((number, row))
         for _, row in issues:
             if int(row[0]) >= 2:
                 category = format_table.classification(row[3])
@@ -46,15 +65,18 @@ def exec_period(tables: list[list[list[str]]]) -> dict[str, Any]:
                 if int(row[0]) == 2:
                     second[category] += 1
         first = [number for number, row in issues if int(row[0]) == 1]
-        initial_issues += bool(first)
+        if not first:
+            excluded["初回なし"] += bool(issues)
+            continue
+        initial_issues += 1
         if any(int(row[0]) == 2 for _, row in issues):
             failed += 1
-        elif first and all(
+        elif all(
             any("再確認: ラウンド2 完了" in cell.splitlines() for cell in format_table.display_row(rows, number)[5:7])
             for number in first
         ):
             passed += 1
-        elif first:
+        else:
             undetermined += 1
     return {
         "tables": len(tables),
@@ -65,6 +87,7 @@ def exec_period(tables: list[list[list[str]]]) -> dict[str, Any]:
         "pass_rate": rate(passed, failed),
         "second_classifications": {category: second[category] for category in _CLASSIFICATIONS},
         "later_classifications": {category: classifications[category] for category in _CLASSIFICATIONS},
+        "excluded": {reason: excluded[reason] for reason in ("取り下げ", "要求追加", "初回なし")},
         "maximum_round_distribution": dict(sorted(maximum.items())),
     }
 
@@ -121,6 +144,7 @@ def _other_review_period(
             continue
         tracks[collected.series[receipt.session], documents].append((receipt, verdict, round_labels))
     classifications: collections.Counter[str] = collections.Counter()
+    excluded: collections.Counter[str] = collections.Counter()
     for track in tracks.values():
         first, initial, first_round = track[0]
         if not since <= first.timestamp:
@@ -140,15 +164,31 @@ def _other_review_period(
             if verdict == "未確定" or (second_round != ("2",) if second_round else not requested):
                 counts["unconfirmed_second"] += 1
                 continue
-            counts["passed" if verdict == "合格" else "failed"] += 1
-            classifications.update(_fields(second.body, "区分"))
-            if any(value != "なし" for value in _fields(second.body, "新しい要件")):
+            labels = _fields(second.body, "区分")
+            added = sum(value != "なし" for value in _fields(second.body, "新しい要件"))
+            classifications.update(labels)
+            if added:
                 classifications["要求追加"] += 1
+            reason = draft_review_rounds.second_exclusion(_second_findings(second.body, labels, added))
+            if verdict != "合格" and reason is not None:
+                excluded[reason] += 1
+                continue
+            counts["passed" if verdict == "合格" else "failed"] += 1
     return {
         **counts,
         "pass_rate": rate(counts["passed"], counts["failed"]),
         "second_classifications": {name: classifications[name] for name in _CLASSIFICATIONS},
+        "excluded": {"要求追加": excluded["要求追加"]},
     }
+
+
+def _second_findings(body: str, labels: tuple[str, ...], added: int) -> collections.Counter[str]:
+    findings = collections.Counter(labels)
+    findings["要求追加"] += added
+    unresolved = _fields(body, "未解決の指摘数")
+    if len(unresolved) == 1 and unresolved[0].isascii() and unresolved[0].isdigit():
+        findings["区分なし"] += max(0, int(unresolved[0]) - len(labels))
+    return findings
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -209,8 +249,11 @@ def main(argv: list[str] | None = None) -> int:
                     for role in draft_review_rounds.OTHER_ROLES
                 }
     except (OSError, ValueError) as error:
-        print(f"2回目の合否を集計できない: {error}", file=sys.stderr)
-        print("次の操作: 日時、private-notesの作業ツリーとGit履歴の読取を確認して再実行する", file=sys.stderr)
+        next_action.report_failure(
+            f"2回目の合否を集計できない: {error}",
+            next_action="日時、private-notesの作業ツリーとGit履歴の読取を確認して再実行する",
+            preview_reason="2回目の合否を集計できない",
+        )
         return 2
     print(json.dumps(result, ensure_ascii=False))
     return 0

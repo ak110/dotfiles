@@ -35,114 +35,35 @@ fixtureの名前が同じであるため、テストに近い側の定義だけ�
 
 import contextlib
 import functools
+import ipaddress
 import ntpath
 import os
 import pathlib
 import posixpath
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
-from collections.abc import Callable, Generator, Mapping
+import traceback
+import typing
+from collections.abc import Callable, Generator, Iterable, Mapping
 
 import platformdirs
+import psutil
 import pytest
 
+from agent_toolkit._common import isolated_environment, storage_locations
+lazy from agent_toolkit._atk import usage_refresh
 lazy from agent_toolkit._atk.managed_temp import auto_sweep
 lazy from agent_toolkit._atk.wi import background_sync
 
 AGENT_CLI_NAMES = ("codex", "claude", "agy", "opencode")
 
 TEST_GIT_ENVIRONMENT_NAME = "AGENT_TOOLKIT_TEST_GIT"
-HOME_ENVIRONMENT_NAMES = ("HOME", "USERPROFILE")
-CONFIG_DIRECTORY_ENVIRONMENT_NAMES = (
-    "XDG_CONFIG_HOME",
-    "XDG_CACHE_HOME",
-    "XDG_DATA_HOME",
-    "XDG_STATE_HOME",
-    "APPDATA",
-    "LOCALAPPDATA",
-    "PROGRAMDATA",
-    "ALLUSERSPROFILE",
-    "WIN_PD_OVERRIDE_APPDATA",
-    "WIN_PD_OVERRIDE_LOCAL_APPDATA",
-    "WIN_PD_OVERRIDE_COMMON_APPDATA",
-    "AGENT_TOOLKIT_RUNTIME_DATA",
-)
-DEVELOPMENT_SESSION_ENVIRONMENT_NAMES = (
-    # エージェント環境の判定。継承されるとエージェント環境向けの分岐を確かめるテストの結果が実行環境で変わる。
-    "AI_AGENT",
-    "CODEX_CI",
-    "CLAUDECODE",
-    "CURSOR_AGENT",
-    # 委譲先セッションの標識。process-loopが委譲先へ渡す環境を検証するテストは、実行元に標識が無いことを前提とする。
-    "AGENT_TOOLKIT_DELEGATED_SESSION",
-    "AGENT_TOOLKIT_DELEGATED_LAUNCH_KIND",
-    "AGENT_TOOLKIT_DELEGATED_PLUGIN_ROOT",
-    "AGENT_TOOLKIT_KEEP_SESSION",
-    "AGENT_TOOLKIT_OWNER_SESSION",
-    "AGENT_TOOLKIT_STATUS_HOST_SESSION",
-    "AGENT_TOOLKIT_HANDOFF_PATH",
-    "AGENT_TOOLKIT_LANE_SESSION_ID",
-    "AGENT_TOOLKIT_SESSION_REVIEW_BATCH",
-    "AGENT_TOOLKIT_SESSION_REVIEW_LAUNCH",
-    "AGENT_TOOLKIT_SESSION_START_INPUT",
-    # 委譲先へ渡る管理サービスの経路と起動記録。継承するとテストのagents_serverが実行元の状態を使う。  # pyfltr: allow-comment
-    "AGENT_TOOLKIT_AGENTS_SERVICE_SCOPE",
-    "AGENT_TOOLKIT_CALLER_PLUGIN_ROOT",
-    "AGENT_TOOLKIT_SERVICE_AUTO_PUBLISH",
-    "AGENT_TOOLKIT_AGENTS_SERVER_LAUNCH_RECORD",
-    "AGENT_TOOLKIT_COMPLETION_LAUNCH_ID",
-    # Codexの会話識別子。ownerを持たないCodex最上位では計画の所有会話・UWIの投入元・会話ルートの解決元になるため、
-    # 継承されるとCodex上で実行したテストだけが別の会話として解決する。解決を検証するテストは自身で設定する。
-    "CODEX_THREAD_ID",
-    "ANTIGRAVITY_CONVERSATION_ID",
-    "CODEX_SESSION_ID",
-    "CLAUDE_CODE_SESSION_ID",
-    "CLAUDE_ENV_FILE",
-    "AGENT_TOOLKIT_COMMIT_HOOKS",
-    "AGENT_TOOLKIT_COMMIT_CLAUDE_ROOT",
-    "AGENT_TOOLKIT_COMMIT_CLAUDE_UV",
-    "AGENT_TOOLKIT_RUN_SKILL_ID",
-    # `atk run-skill`がClaudeの子へ渡す背景実行の無効化。継承されると、SessionStartの待機案内とCLIの待機期限が
-    # 非対話起動の値へ変わる。値ごとの分岐を検証するテストは自身で設定する。
-    "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS",
-    "AGENT_TOOLKIT_PROCESS_LOOP_SESSION",
-    # 旧オーケストレーターの会話の印。新版のrunは他プロセスの環境から読む。  # pyfltr: allow-comment
-    # 実行元に残ると、試験の子を旧オーケストレーターとみなす。  # pyfltr: allow-comment
-    "AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID",
-    "AGENT_TOOLKIT_PROCESS_LOOP_SESSION_CLAIM",
-    # Claude Codeの設定ディレクトリとCodexのホームの指定。継承されると、隔離したホーム配下を前提にするテストの
-    # 解決先が実行環境で変わる。指定した場合の解決を検証するテストは自身で設定する。
-    "CLAUDE_CONFIG_DIR",
-    "CODEX_HOME",
-    # `update-dotfiles`が子へ渡す実行状態。Codex daemonの再起動を経てエージェントのシェルとpytestへ継承される。
-    # 継承されると、単独の公開操作を試すテストが更新処理配下の分岐（案内を親へ任せるなど）へ入る。
-    "UPDATE_DOTFILES_RUN_ID",
-    "DOTFILES_PRUNE",
-    "DOTFILES_CODEX_DAEMON_AUTO_RESTART",
-    # 更新workerと更新後処理が子へ渡す状態。同じ経路で継承され、  # pyfltr: allow-comment
-    # post-applyの試験が画面の表示と整理の工程を更新処理配下の形へ変える。  # pyfltr: allow-comment
-    "DOTFILES_PRUNE_READY_FILE",
-    "DOTFILES_PRUNE_OUTSIDE_UV",
-    "DOTFILES_PYTOOLS_INSTALL_STATE",
-    "DOTFILES_PYTOOLS_INSTALL_DETAIL",
-    "UPDATE_DOTFILES_BOOTSTRAP_REPORT",
-    "UPDATE_DOTFILES_BOOTSTRAP_FAILURES",
-    "UPDATE_DOTFILES_BOOTSTRAP_ACK",
-    # herdrのペイン内の標識。継承すると巡回の起動がherdr監視へ切り替わる。  # pyfltr: allow-comment
-    "HERDR_ENV",
-    "HERDR_PANE_ID",
-    "HERDR_TAB_ID",
-    "HERDR_WORKSPACE_ID",
-    "HERDR_SOCKET_PATH",
-    "HERDR_CLIENT_SOCKET_PATH",
-    "HERDR_STARTUP_CWD",
-    "HERDR_BIN_PATH",
-)
-# `atk config`の設定を環境変数で上書きする接頭辞（`_atk/config.py`の`_CONFIG_ENV_PREFIX`）。
-# `update-dotfiles`は導入モードを`AGENT_TOOLKIT_CONFIG_DOTFILES_MODE`で子へ渡す。上書きを検証するテストは自身で設定する。
-CONFIG_OVERRIDE_ENVIRONMENT_PREFIX = "AGENT_TOOLKIT_CONFIG_"
+HOME_ENVIRONMENT_NAMES = isolated_environment.HOME_ENVIRONMENT_NAMES
+CONFIG_DIRECTORY_ENVIRONMENT_NAMES = isolated_environment.CONFIG_DIRECTORY_ENVIRONMENT_NAMES
+is_development_session_name = isolated_environment.is_development_session_name
 _GIT_IDENTITY_NAME = "test"
 _GIT_IDENTITY_EMAIL = "test@example.invalid"
 # `git rev-parse --local-env-vars`が示す呼び出し元のGit指定を、設定の差し替えより先に解除する。
@@ -171,6 +92,25 @@ _VENV_ENVIRONMENT_NAMES = (
     "AGENT_TOOLKIT_CALLER_UV_PROJECT_ENVIRONMENT",
     "AGENT_TOOLKIT_LAUNCH_RESTORE",
 )
+
+
+def inherited_session_names() -> list[str]:
+    own = _isolation_set_names()
+    return [name for name in isolated_environment.development_session_names(tuple(os.environ)) if name not in own]
+
+
+def _isolation_set_names() -> frozenset[str]:
+    return frozenset(
+        {
+            storage_locations.PRIVATE_NOTES_ENV,
+            storage_locations.TEST_ISOLATION_ENV,
+            auto_sweep.DISABLE_AUTOMATIC_SWEEP_ENV,
+            background_sync.DISABLE_BACKGROUND_SYNC_ENV,
+            usage_refresh.DISABLE_USAGE_REFRESH_ENV,
+        }
+    )
+
+
 _HOST_RESTORED_ENVIRONMENT_NAMES = (*HOME_ENVIRONMENT_NAMES, *CONFIG_DIRECTORY_ENVIRONMENT_NAMES, "PATH", "MISE_CEILING_PATHS")
 _HOST_VENV_BINARIES = tuple(
     str(path)
@@ -280,13 +220,13 @@ def apply_development_state_isolation(tmp_path: pathlib.Path, monkeypatch: pytes
     （miseのshimとして提供される`uv`・`node`の起動、委譲先CLIの実機テストなど）に限る。
     実行ファイルの解決だけなら絶対パスを子へ渡し、取得物のキャッシュだけなら`share_package_caches`を使う。
     """
-    home = tmp_path / "home"
-    for name in HOME_ENVIRONMENT_NAMES:
-        monkeypatch.setenv(name, str(home))
-    for name in CONFIG_DIRECTORY_ENVIRONMENT_NAMES:
-        monkeypatch.setenv(name, str(home / name.lower()))
+    for name in (*isolated_environment.development_session_names(tuple(os.environ)), *_VENV_ENVIRONMENT_NAMES):
+        monkeypatch.delenv(name, raising=False)
     # 解決処理は未設定だと実行環境の`~/private-notes/`を読み、実物の有無で結果が変わる。
-    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(tmp_path / "private-notes"))
+    for name, value in isolated_environment.directory_variables(tmp_path).items():
+        monkeypatch.setenv(name, value)
+    # 子プロセスへも継承し、実ユーザーの保存先への解決を拒否させる。  # pyfltr: allow-comment
+    monkeypatch.setenv(storage_locations.TEST_ISOLATION_ENV, "1")
     for name in ("TMPDIR", "TEMP", "TMP"):
         monkeypatch.setenv(name, str(tmp_path))
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
@@ -311,16 +251,12 @@ def apply_development_state_isolation(tmp_path: pathlib.Path, monkeypatch: pytes
     }
     for name, value in git_environment.items():
         monkeypatch.setenv(name, value)
-    for name in (*DEVELOPMENT_SESSION_ENVIRONMENT_NAMES, *_VENV_ENVIRONMENT_NAMES):
-        monkeypatch.delenv(name, raising=False)
-    for name in tuple(os.environ):
-        if name.startswith(CONFIG_OVERRIDE_ENVIRONMENT_PREFIX):
-            monkeypatch.delenv(name)
     # CIにはエージェントCLIが無い。開発機でも同じ条件にし、偽の実装へ差し替えていないテストを開発機で失敗させる。
     monkeypatch.setenv("PATH", path_value)
     # 明示操作を残し、試験から起動する別のCLIにも自動処理を止める環境を渡す。  # pyfltr: allow-comment
     monkeypatch.setenv(auto_sweep.DISABLE_AUTOMATIC_SWEEP_ENV, "1")
     monkeypatch.setenv(background_sync.DISABLE_BACKGROUND_SYNC_ENV, "1")
+    monkeypatch.setenv(usage_refresh.DISABLE_USAGE_REFRESH_ENV, "1")
 
 
 def allow_owned_background_sync(monkeypatch: pytest.MonkeyPatch, owned_root: pathlib.Path) -> None:
@@ -340,6 +276,245 @@ def allow_automatic_sweep(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv(auto_sweep.DISABLE_AUTOMATIC_SWEEP_ENV)
 
 
+def allow_usage_refresh(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv(usage_refresh.DISABLE_USAGE_REFRESH_ENV)
+
+
+REAL_HOST_MARKER = "real_host"
+REFUSED_OPERATIONS = pytest.StashKey[list[str]]()
+# 拒否の差し替えより前の実装。試験が自分の起動したプロセスだけを選ぶ補助と、`own_process_tree`が使う。  # pyfltr: allow-comment
+unrestricted_process_iter = psutil.process_iter
+unrestricted_pids = psutil.pids
+_PSUTIL_DIRECTORY = os.path.dirname(psutil.__file__)
+_STANDARD_LIBRARY_DIRECTORY = os.path.dirname(os.__file__)
+_PROCESS_SCAN_COMMANDS = frozenset({"ps", "pgrep", "pidof", "tasklist"})
+_SSH_COMMANDS = frozenset({"ssh", "scp", "sftp"})
+_INSTALLER_COMMANDS = frozenset({"npx", "winget", "scoop", "choco", "brew", "apt", "apt-get", "dnf"})
+_INSTALLER_SUBCOMMANDS = {
+    "chezmoi": frozenset({"apply", "init", "update", "upgrade"}),
+    "mise": frozenset({"install", "i", "use", "u", "upgrade", "up", "self-update", "plugins", "sync"}),
+    "uv": frozenset({"sync", "add", "pip"}),
+    "pnpm": frozenset({"install", "i", "add", "update", "up", "dlx"}),
+    "npm": frozenset({"install", "i", "ci", "add", "update", "exec"}),
+    "corepack": frozenset({"enable", "install", "prepare", "up", "use"}),
+    "pip": frozenset({"install"}),
+    "pip3": frozenset({"install"}),
+}
+
+
+def real_host_operation(args: object) -> str | None:
+    if isinstance(args, (str, bytes)):
+        parts = os.fsdecode(args).split()
+    elif isinstance(args, (list, tuple)):
+        parts = [os.fsdecode(item) if isinstance(item, (str, bytes, os.PathLike)) else str(item) for item in args]
+    else:
+        return None
+    if not parts:
+        return None
+    name = ntpath.basename(posixpath.basename(parts[0])).lower()
+    for suffix in (".exe", ".cmd", ".bat", ".ps1"):
+        name = name.removesuffix(suffix)
+    if name in _PROCESS_SCAN_COMMANDS:
+        return "実OSのプロセス走査"
+    if name in _SSH_COMMANDS and not (name == "ssh" and "-G" in parts):
+        return "SSH"
+    if name in _INSTALLER_COMMANDS:
+        return "実インストーラー"
+    if name in _INSTALLER_SUBCOMMANDS and len(parts) > 1 and parts[1] in _INSTALLER_SUBCOMMANDS[name]:
+        return "実インストーラー"
+    if name == "uv" and parts[1:3] in (["tool", "install"], ["tool", "upgrade"], ["python", "install"]):
+        return "実インストーラー"
+    if name.startswith("python") and parts[1:3] == ["-m", "pip"] and "install" in parts[3:]:
+        return "実インストーラー"
+    return None
+
+
+def resolves_under(args: object, environment: Mapping[str, str] | None, root: pathlib.Path, executable: object = None) -> bool:
+    """起動する実行ファイルが、`root`の下に試験が作った偽のスクリプトかを返す。  pyfltr: allow-comment
+
+    試験が一時領域に作った偽のコマンド（`ssh`など）は実ホストを使わないため、名前だけで拒否しない。
+    一時領域へ写した実物や、一時領域の外を指すリンクは偽物とみなさない。
+    """
+    if isinstance(executable, (str, bytes, os.PathLike)):
+        command = os.fsdecode(executable)
+    elif isinstance(args, (str, bytes)):
+        command = next(iter(os.fsdecode(args).split()), "")
+    elif isinstance(args, (list, tuple)) and args and isinstance(args[0], (str, bytes, os.PathLike)):
+        command = os.fsdecode(args[0])
+    else:
+        return False
+    if not command:
+        return False
+    search_path = os.environ.get("PATH") if environment is None else environment.get("PATH", os.defpath)
+    located = command if os.sep in command or "/" in command else shutil.which(command, path=search_path)
+    if located is None:
+        return False
+    target = pathlib.Path(located).resolve()
+    if not target.is_relative_to(root.resolve()):
+        return False
+    if target.suffix.lower() in (".cmd", ".bat", ".ps1"):
+        return True
+    try:
+        with target.open("rb") as stream:
+            return stream.read(2) == b"#!"
+    except OSError:
+        return False
+
+
+def lists_procfs(path: object) -> bool:
+    """`/proc`そのものの一覧（全プロセスの列挙）を求める引数かを返す。  pyfltr: allow-comment
+
+    `/proc/<pid>`の下の読み取りは対象外。
+    """
+    if not isinstance(path, (str, bytes, os.PathLike)):
+        return False
+    return posixpath.normpath(os.fsdecode(os.fspath(path))) == "/proc"
+
+
+def _is_standard_library(filename: str) -> bool:
+    return filename.startswith(_STANDARD_LIBRARY_DIRECTORY) and "-packages" not in filename
+
+
+def _called_from_psutil() -> bool:
+    frame = sys._getframe(2)  # pylint: disable=protected-access
+    while frame is not None and _is_standard_library(frame.f_code.co_filename):
+        frame = frame.f_back
+    return frame is not None and frame.f_code.co_filename.startswith(_PSUTIL_DIRECTORY)
+
+
+def _is_loopback(host: object) -> bool:
+    text = os.fsdecode(host) if isinstance(host, (str, bytes)) else ""
+    if text == "localhost" or text.endswith(".localhost"):
+        return True
+    try:
+        address = ipaddress.ip_address(text.split("%", 1)[0])
+    except ValueError:
+        return False
+    mapped = getattr(address, "ipv4_mapped", None)
+    return address.is_loopback or (mapped is not None and mapped.is_loopback)
+
+
+@pytest.fixture(name="_forbid_real_host", autouse=True)
+def forbid_real_host(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> Generator[None]:
+    """markerの無い試験から、実OSのプロセス走査・実インストーラー・SSH・外部への接続を拒否する。  pyfltr: allow-comment
+
+    拒否した操作は記録し、製品の処理が例外を捕まえて続けた場合も試験の終了時に失敗させる。
+    実プロセスやOSの状態そのものが契約の試験は`real_host`のmarkerを付けて通常の実行に残し、
+    走査の結果や接続先を入力として渡せる試験はその入力を差し替える。
+    """
+    if request.node.get_closest_marker(REAL_HOST_MARKER) is not None:
+        yield
+        return
+    refused: list[str] = []
+    request.node.stash[REFUSED_OPERATIONS] = refused
+
+    def refuse(kind: str, detail: object) -> AssertionError:
+        caller = next(
+            (
+                f"{frame.filename}:{frame.lineno} {frame.name}"
+                for frame in reversed(traceback.extract_stack()[:-2])
+                if frame.filename != __file__
+                and f"{os.sep}psutil{os.sep}" not in frame.filename
+                and f"{os.sep}subprocess.py" not in frame.filename
+                and f"{os.sep}asyncio{os.sep}" not in frame.filename
+                and not _is_standard_library(frame.filename)
+            ),
+            "",
+        )
+        message = (
+            f"markerの無い試験が{kind}を使おうとした: {detail!r} 呼出元={caller}"
+            + f"（実OSが契約の試験は@pytest.mark.{REAL_HOST_MARKER}を付ける）"
+        )
+        refused.append(message)
+        return AssertionError(message)
+
+    def process_iter(*args: object, **kwargs: object) -> object:
+        # psutil自身の`Process.children()`などが内部で使う走査は、自分の子孫を求めるため通す。  # pyfltr: allow-comment
+        if sys._getframe(1).f_code.co_filename.startswith(_PSUTIL_DIRECTORY):  # pylint: disable=protected-access
+            return unrestricted_process_iter(*args, **kwargs)  # type: ignore[arg-type]
+        raise refuse("実OSのプロセス走査", "psutil.process_iter")
+
+    def pids() -> list[int]:
+        if sys._getframe(1).f_code.co_filename.startswith(_PSUTIL_DIRECTORY):  # pylint: disable=protected-access
+            return unrestricted_pids()
+        raise refuse("実OSのプロセス走査", "psutil.pids")
+
+    def guard_listing(original: Callable[..., typing.Any], name: str) -> Callable[..., typing.Any]:
+        # psutilは`/proc`の一覧から自分の子孫を求めるため通す。  # pyfltr: allow-comment
+        # `Path.iterdir`・`os.walk`・`glob`もこの2関数を経由する。  # pyfltr: allow-comment
+        def listing(path: object = ".", *args: object, **kwargs: object) -> object:
+            if lists_procfs(path) and not _called_from_psutil():
+                raise refuse("実OSのプロセス走査", f"/procの一覧（{name}）")
+            return original(path, *args, **kwargs)
+
+        return listing
+
+    popen_init = typing.cast(Callable[..., None], subprocess.Popen.__init__)
+
+    temporary_root = typing.cast(pytest.TempPathFactory, request.getfixturevalue("tmp_path_factory")).getbasetemp()
+
+    def guarded_popen_init(self: object, args: object, *rest: object, **kwargs: object) -> None:
+        environment = typing.cast(Mapping[str, str] | None, kwargs.get("env"))
+        executable = kwargs.get("executable")
+        if (kind := real_host_operation(args)) and not resolves_under(args, environment, temporary_root, executable):
+            raise refuse(kind, args)
+        popen_init(self, args, *rest, **kwargs)
+
+    def guard_connect(original: Callable[..., object]) -> Callable[..., object]:
+        def connect(self: socket.socket, address: object, *rest: object) -> object:
+            if self.family in (socket.AF_INET, socket.AF_INET6) and isinstance(address, tuple) and not _is_loopback(address[0]):
+                raise refuse("実ネットワーク", address)
+            return original(self, address, *rest)
+
+        return connect
+
+    monkeypatch.setattr(psutil, "process_iter", process_iter)
+    monkeypatch.setattr(psutil, "pids", pids)
+    monkeypatch.setattr(os, "listdir", guard_listing(os.listdir, "os.listdir"))
+    monkeypatch.setattr(os, "scandir", guard_listing(os.scandir, "os.scandir"))
+    monkeypatch.setattr(subprocess.Popen, "__init__", guarded_popen_init)
+    monkeypatch.setattr(socket.socket, "connect", guard_connect(socket.socket.connect))
+    monkeypatch.setattr(socket.socket, "connect_ex", guard_connect(socket.socket.connect_ex))
+    yield
+    if refused:
+        pytest.fail("\n".join(refused), pytrace=False)
+
+
+def _own_pids() -> list[int]:
+    current = psutil.Process()
+    try:
+        children = current.children(recursive=True)
+    except psutil.Error:
+        children = []
+    return sorted({current.pid, *(child.pid for child in children)})
+
+
+def _own_process_iter(attrs: Iterable[str] | None = None, ad_value: object = None) -> Generator[psutil.Process]:
+    for pid in _own_pids():
+        try:
+            process = psutil.Process(pid)
+            if attrs is not None:
+                process.info = process.as_dict(attrs=list(attrs) or None, ad_value=ad_value)  # ty: ignore[missing-attribute]
+        except psutil.NoSuchProcess:
+            continue
+        yield process
+
+
+@pytest.fixture(name="own_process_tree")
+def own_process_tree(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    """プロセスの走査を、pytest自身とその子孫だけに限った入力へ差し替える。  pyfltr: allow-comment
+
+    試験が起動したプロセスの検出・回収を確かめる試験は、共用ホストの無関係なプロセスを読まずに
+    同じ契約を確かめられる。無関係なプロセスの属性も読まないため、長い引数のプロセスなどで合否が変わらない。
+    独立したセッションへ切り離した子孫などホスト全体の走査が契約の試験は、代わりに`real_host`のmarkerを付ける。
+    markerを付けた試験では、ファイル単位でこのfixtureを指定していても差し替えない。
+    """
+    if request.node.get_closest_marker(REAL_HOST_MARKER) is not None:
+        return
+    monkeypatch.setattr(psutil, "process_iter", _own_process_iter)
+    monkeypatch.setattr(psutil, "pids", _own_pids)
+
+
 @contextlib.contextmanager
 def isolated_development_state(root: pathlib.Path) -> Generator[None]:
     root.mkdir(parents=True, exist_ok=True)
@@ -357,6 +532,7 @@ def build_host_environ() -> dict[str, str]:
         environ.pop(name, None)
     environ.update(_HOST_ENVIRON)
     environ["PATH"] = without_parent_venv_path(environ.get("PATH", ""))
+    environ[storage_locations.ALLOW_USER_STORAGE_ENV] = "1"
     return environ
 
 
@@ -441,6 +617,17 @@ def share_package_caches(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv(name, value)
 
 
+@pytest.fixture(name="share_mise_storage")
+def share_mise_storage(monkeypatch: pytest.MonkeyPatch) -> None:
+    """miseの保存先と信頼登録だけを、隔離前のホストの位置へ向ける。  pyfltr: allow-comment
+
+    隔離した位置のままでは、作業領域から親をたどって見つかるホストのmiseの設定が未信頼になり、shimの起動が止まる。
+    ホームと設定ディレクトリは隔離したまま保ち、設定した環境変数はテストが起動する子プロセスへも継承される。
+    """
+    for name, value in storage_locations.mise_directories(build_host_environ()).items():
+        monkeypatch.setenv(name, value)
+
+
 @contextlib.contextmanager
 def import_time_home(home: pathlib.Path) -> Generator[None]:
     """区間の間だけホームと設定ディレクトリの環境変数を`home`配下へ向け、区間の終了時に戻す。
@@ -455,20 +642,18 @@ def import_time_home(home: pathlib.Path) -> Generator[None]:
             if name != "AGENT_TOOLKIT_RUNTIME_DATA":
                 patch.setenv(name, str(home / name.lower()))
 
-        for name in DEVELOPMENT_SESSION_ENVIRONMENT_NAMES:
+        for name in isolated_environment.development_session_names(tuple(os.environ)):
             patch.delenv(name, raising=False)
         yield
 
 
 def restore_host_environment(monkeypatch: pytest.MonkeyPatch) -> None:
-    for name in _VENV_ENVIRONMENT_NAMES:
-        monkeypatch.delenv(name, raising=False)
-    for name in _HOST_RESTORED_ENVIRONMENT_NAMES:
-        if name in _HOST_ENVIRON:
-            monkeypatch.setenv(name, _HOST_ENVIRON[name])
+    environ = build_host_environ()
+    for name in (*_VENV_ENVIRONMENT_NAMES, *_HOST_RESTORED_ENVIRONMENT_NAMES, storage_locations.ALLOW_USER_STORAGE_ENV):
+        if name in environ:
+            monkeypatch.setenv(name, environ[name])
         else:
             monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("PATH", without_parent_venv_path(os.environ.get("PATH", "")))
 
 
 def restore_live_agents_environment(monkeypatch: pytest.MonkeyPatch, state_base: pathlib.Path) -> None:
@@ -503,11 +688,10 @@ def assert_development_state_isolated(tmp_path: pathlib.Path) -> None:
     for name in _GIT_LOCAL_ENVIRONMENT_NAMES:
         if name != "GIT_CONFIG_COUNT":
             assert name not in os.environ, name
-    for name in DEVELOPMENT_SESSION_ENVIRONMENT_NAMES:
-        assert name not in os.environ, name
+    assert not inherited_session_names()
+    assert os.environ[storage_locations.TEST_ISOLATION_ENV] == "1"
     for name in _VENV_ENVIRONMENT_NAMES:
         assert name not in os.environ, name
-    assert not [name for name in os.environ if name.startswith(CONFIG_OVERRIDE_ENVIRONMENT_PREFIX)]
     for name in AGENT_CLI_NAMES:
         assert shutil.which(name) is None, name
     try:

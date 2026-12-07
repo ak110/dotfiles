@@ -5,7 +5,7 @@
 本書は、agent-toolkitとagent-basicsの現行の手順で独自に定義・使用する用語について、何を指すか、定義元、処置、理由を一覧にした記録である。
 手順を読む人とエージェントが、製品だけの用語集を引かずに担当・対象・次の操作を取り違えないことを目的とする（`20261203-191053-002.md`）。
 語の定義そのものは定義元（`agent-toolkit:atk-mode/SKILL.md`「用語」、`agent-basics:quality-principles/SKILL.md`「品質の用語」、各スキル）の1か所に置き、本書は定義を複製しない。
-名前の選び方の基準は`agent-basics:writing-standards/references/defined-names.md`「名前の出所」である。
+名前の選び方の基準は`agent-basics:writing-standards/SKILL.md`「名前の出所」である。
 
 ## 判断の基準
 

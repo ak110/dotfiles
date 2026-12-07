@@ -149,7 +149,8 @@ async def test_two_publications_require_runtime_activation(publication, tmp_path
         assert "atk serve: 公開バージョンと不一致（未反映）" in unavailable[0]
         assert "公開バージョン: 配布バージョン不明" in unavailable[0]
         assert published not in unavailable[0]
-        assert "agents_server: バージョンを取得できません" in unavailable[1]
+        assert unavailable[1].startswith("agents_server: 公開commitが未取得（")
+        assert f"公開: {published[:12]}）" in unavailable[1]
         git(checkout, "pull", "--ff-only")
 
         assert await (await client.get("/api/runtime-identity")).get_json() == {"revision": previous}
@@ -254,6 +255,19 @@ def test_same_oid_requires_publication_route(publication, monkeypatch, capsys, r
     assert ("公開の配布経路を特定できません" in output) is (route is None)
 
 
+def test_unfetched_publication_guides_fetch_instead_of_unavailable(publication, capsys):
+    origin, checkout, first = publication
+    identity = versions.published_plugin(checkout, first, "develop")
+    published = publish(origin, "1.0.1")
+
+    assert versions.show_versions(checkout, published=None, serve_address=None, agents=(True, identity)) == 1
+
+    lines = capsys.readouterr().out.splitlines()
+    assert f"agents_server: 公開commitが未取得（稼働バージョン: 1.0.0.1、公開: {published[:12]}）" in lines
+    assert lines[-1] == f"`git -C {checkout} fetch origin`で公開commitを取り込んだ後に、同じコマンドで再確認してください。"
+    assert not any("バージョンを取得できません" in line for line in lines)
+
+
 def test_explicit_oid_without_route_rejects_unreachable_origin(publication, capsys):
     _origin, checkout, published = publication
     identity = versions.published_plugin(checkout, published, "develop")
@@ -336,6 +350,42 @@ def test_explicit_route_with_only_serve_reports_oid_without_guessing_its_distrib
     assert ("Git OIDが一致" if same_oid else "Git OIDが不一致（未反映）") in output
     assert "稼働バージョン: 配布バージョン不明" in output
     assert f"追跡系統: {'develop' if has_upstream else '確認不能'}" in output
+
+
+@pytest.mark.parametrize("serving", ("head", "older", "diverged"))
+def test_serve_ahead_of_publication_contains_published_oid(publication, capsys, monkeypatch, serving):
+    _origin, checkout, published = publication
+    head = publish(checkout, "1.0.1")
+    if serving == "older":
+        running = head
+        publish(checkout, "1.0.2")
+    elif serving == "diverged":
+        git(checkout, "switch", "--detach", published)
+        git(checkout, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "--allow-empty", "-m", "base")
+        base = git(checkout, "rev-parse", "HEAD")
+        git(checkout, "switch", "develop")
+        published = base
+        running = head
+    else:
+        running = head
+    monkeypatch.setattr(versions, "serve_running", lambda *_: running)
+    result = versions.show_versions(
+        checkout, published=published, published_branch="develop", serve_address=("127.0.0.1", 1234), agents=(False, None)
+    )
+    output = capsys.readouterr().out
+    contained = serving == "head"
+    assert result == (0 if contained else 1)
+    assert ("公開OIDを含む（手元の統合が先行）" in output) is contained
+    assert ("Git OIDが不一致（未反映）" in output) is not contained
+    check = versions.check_versions(
+        checkout,
+        published,
+        published_branch="develop",
+        serve_revision=running,
+        include_serve=True,
+        agents=(False, None),
+    )
+    assert [item.status for item in check] == ["match" if contained else "mismatch"]
 
 
 @pytest.mark.parametrize("advanced", ("develop", "master"))

@@ -10,6 +10,7 @@ _SESSION_ID_PATTERN = re.compile(r"^[0-9A-Za-z_-]+$")
 
 
 CODEX_AUTO_RESET_DIRECTORY_NAME = "codex-auto-reset"
+SETTINGS_DIRECTORY_PREFIX = "settings-"
 RESERVED_DIRECTORY_NAMES = frozenset({"aliases", "sessions", "compaction", "admission", CODEX_AUTO_RESET_DIRECTORY_NAME})
 """状態ディレクトリ直下でrootに属さない管理用ディレクトリの名前（索引・session登録簿・計測記録・起動待ち）。"""
 
@@ -60,7 +61,10 @@ def list_root_session_ids(state_root: pathlib.Path | None = None, *, strict: boo
         identifiers = [
             path.name
             for path in base.iterdir()
-            if path.is_dir() and path.name not in RESERVED_DIRECTORY_NAMES and valid_session_id(path.name)
+            if path.is_dir()
+            and path.name not in RESERVED_DIRECTORY_NAMES
+            and not path.name.startswith(SETTINGS_DIRECTORY_PREFIX)
+            and valid_session_id(path.name)
         ]
     except FileNotFoundError:
         return []

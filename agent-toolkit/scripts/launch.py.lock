@@ -22,7 +22,7 @@ requirements = [
     { name = "platformdirs", specifier = ">=4.0" },
     { name = "psutil", specifier = ">=6" },
     { name = "pydantic", specifier = ">=2" },
-    { name = "pyfltr", specifier = ">=3.34.3" },
+    { name = "pyfltr", git = "https://github.com/ak110/pyfltr?tag=v3.36.1" },
     { name = "pygments" },
     { name = "pytilpack", extras = ["quart"], specifier = ">=1.54.1" },
     { name = "pywebpush", specifier = ">=2.5.0" },
@@ -1308,8 +1308,8 @@ wheels = [
 
 [[package]]
 name = "pyfltr"
-version = "3.34.3"
-source = { registry = "https://pypi.org/simple" }
+version = "3.36.1"
+source = { git = "https://github.com/ak110/pyfltr?tag=v3.36.1#52378a473911f05296ab2387280e56b033190298" }
 dependencies = [
     { name = "anyio" },
     { name = "arid" },
@@ -1340,10 +1340,6 @@ dependencies = [
     { name = "typos" },
     { name = "uv-sort" },
     { name = "yamllint" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/8b/5e/2a6f4e241e9e233b0eec73a6c66e95827e4c746e403a630ae0fb1ba8d588/pyfltr-3.34.3.tar.gz", hash = "sha256:b23d2b897cbf39462420dc6a91708f9a02a2e0c4f9a2f2568ff5750e7377af1f", size = 1007039, upload-time = "2026-11-26T23:36:53.95Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/4b/ec/f78413df6c936b8e9b5b9e4e92b588038c608ed584f12e67092614884f5d/pyfltr-3.34.3-py3-none-any.whl", hash = "sha256:2b346fc3240077b8250ba8e98b6465284fcb4ec6ecd1c0040e76386aeaefbc3e", size = 352055, upload-time = "2026-11-26T23:36:52.549Z" },
 ]
 
 [[package]]

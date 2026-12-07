@@ -9,16 +9,16 @@ import sys
 from collections.abc import Callable
 from typing import Any, cast
 
-lazy import platformdirs
-
 from agent_toolkit._atk import claude_code_mode, config_env, config_repositories_cli, config_shared_migration, config_usage
 from agent_toolkit._atk import config_settings as _config_settings
 from agent_toolkit._atk import help_text as _atk_help
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.config_resolution import (
+    codex_reserve_margin,
     connection_order,
     connections_configured,
     current_account,
+    legacy_account_settings,
     mutable_setting_source,
     payg_budget_status,
     resolve_for_current_account,
@@ -43,13 +43,13 @@ from agent_toolkit._atk.config_settings import config_env_name as _config_env_na
 from agent_toolkit._atk.config_settings import config_file_path as _config_file_path
 from agent_toolkit._atk.environment import is_human_terminal
 from agent_toolkit._common import (
-    codex_fast_mode,
     codex_models,
     display_time,
     effort,
     env_values,
     model_catalog,
     runtime_environment,
+    storage_locations,
     usage_observation,
     usage_settings,
 )
@@ -57,7 +57,7 @@ from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._common import private_notes as _private_notes
 from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
-lazy from agent_toolkit._atk import codex_provider_check, git_sync
+lazy from agent_toolkit._atk import codex_provider_check, config_accounts, config_local_migration, git_sync
 lazy from agent_toolkit._atk.wi import background_sync
 lazy from agent_toolkit._git import command as git_command
 lazy from agent_toolkit._git import remote as git_remote
@@ -70,12 +70,14 @@ __all__ = [
     "_config_env_name",
     "_config_file_path",
     "atomic_write",
+    "codex_reserve_margin",
     "config_environment_variable_names",
     "connection_order",
     "connections_configured",
     "mutable_setting_default",
     "parse_remote_hosts",
     "current_account",
+    "legacy_account_settings",
     "payg_budget_status",
     "process_loop_configuration_path",
     "repository_branch_settings",
@@ -118,6 +120,10 @@ def _save_mutable_settings(updates: dict[str, str]) -> bool:
     for key, value in updates.items():
         if key not in _config_settings.MUTABLE_KEY_DEFAULTS:
             raise KeyError(key)
+        if key in _config_settings.ACCOUNT_SETTING_ENGINE:
+            raise _next_action.ActionableError(
+                f"{key}はアカウントごとの設定であり、端末の値としては保存できない", next_action=account_setting_guidance(key)
+            )
         _config_settings.validate_mutable_setting(key, value)
     updates = {key: _config_settings.normalize_setting(key, value) for key, value in updates.items()}
     env_updates = {key: value for key, value in updates.items() if key in env_values.SETTING_FILES}
@@ -141,6 +147,11 @@ def _save_mutable_settings(updates: dict[str, str]) -> bool:
     return True
 
 
+def account_setting_guidance(key: str) -> str:
+    """アカウントごとの設定を変える入口を案内する文を返す。  pyfltr: allow-comment"""
+    return f"atk serveの利用枠画面の「アカウントの設定」か、`atk config set {key} <VALUE> --account current`で変更する"
+
+
 def _save_shared_settings(path: pathlib.Path, updates: dict[str, str]) -> bool:
     return config_shared_migration.update_shared_settings(path, lambda current: current | updates)
 
@@ -148,7 +159,15 @@ def _save_shared_settings(path: pathlib.Path, updates: dict[str, str]) -> bool:
 def resolved_settings(home: pathlib.Path) -> dict[str, str]:
     return {
         **_setting_paths(home),
-        **{key: env_values.public(key, resolve_mutable_setting(key)) for key in _config_settings.MUTABLE_KEY_DEFAULTS},
+        **{
+            key: env_values.public(
+                key,
+                resolve_for_current_account(key)
+                if key in _config_settings.ACCOUNT_SETTING_ENGINE
+                else resolve_mutable_setting(key),
+            )
+            for key in _config_settings.MUTABLE_KEY_DEFAULTS
+        },
     }
 
 
@@ -163,11 +182,10 @@ def _warn_private_notes_typo() -> None:
 
 def _setting_paths(home: pathlib.Path) -> dict[str, str]:
     _warn_private_notes_typo()
-    # Windowsでappnameがappauthorとしても付与される二重階層を防ぐ。
     return {
         "config_dir": str(_config_settings.config_dir()),
         "state_dir": str(_state_paths.state_dir()),
-        "data_dir": str(pathlib.Path(platformdirs.user_data_dir("agent-toolkit", appauthor=False))),
+        "data_dir": str(storage_locations.data_dir()),
         "private_notes": str(_private_notes.default_private_notes(home)),
     }
 
@@ -269,7 +287,12 @@ def _cmd_config_show(home: pathlib.Path) -> int:
     incomplete = False
     for key in _MUTABLE_KEY_DEFAULTS:
         try:
-            settings[key] = env_values.public(key, resolve_mutable_setting(key, local=local, shared=shared))
+            account = (
+                current_account(_config_settings.ACCOUNT_SETTING_ENGINE[key])
+                if key in _config_settings.ACCOUNT_SETTING_ENGINE
+                else None
+            )
+            settings[key] = env_values.public(key, resolve_mutable_setting(key, local=local, shared=shared, account=account))
         except ValueError as error:
             incomplete = True
             action = (
@@ -287,6 +310,7 @@ def _cmd_config_show(home: pathlib.Path) -> int:
             for key in settings
             if key in shared
             and key not in local
+            and key not in _config_settings.ACCOUNT_SETTING_ENGINE
             and key not in temporary
             and not runtime_environment.environment().get(_config_env_name(key))
         ]
@@ -299,27 +323,8 @@ def _cmd_config_show(home: pathlib.Path) -> int:
     return 2 if incomplete else 0
 
 
-def _fast_start_snapshot() -> dict[str, str] | None:
-    previous = codex_fast_mode.latest_start_decision()
-    if previous is None:
-        return None
-    instant, decision = previous
-    if decision.automatic is False:
-        return {"at": instant, "source": "明示指定", "reason": decision.explanation}
-    if decision.automatic is None or decision.source == "legacy":
-        return {"at": instant, "source": "出所の記録なし", "reason": "自動判定かどうかを確認できない"}
-    start = {
-        "at": instant,
-        "reason": decision.explanation,
-        "source": {"current": "今回確認", "previous": "直前の成功判定", "unavailable": "確認不能"}[decision.source],
-    }
-    if decision.source != "unavailable":
-        start["speed"] = "高速" if decision.tier == "priority" else "通常"
-    return start
-
-
 def _auto_fast_report() -> str:
-    start = _fast_start_snapshot()
+    start = config_usage.fast_start_snapshot()
     if start is None:
         return "Codex自動速度: 起動時判定の記録なし"
     judged_at = display_time.format_display_iso(start["at"])
@@ -334,6 +339,15 @@ def _report_candidate_warnings(warnings: list[tuple[str, str]]) -> None:
     for action, messages in grouped.items():
         message = ("\n" + _outcome.WARNING_PREFIX).join(messages)
         _outcome.report_warning(message, next_action=action)
+
+
+def _repository_scopes() -> dict[str, str]:
+    """共有していない登録だけを、保存先の説明とともに返す。  pyfltr: allow-comment"""
+    try:
+        scopes = _config_settings.repository_scopes()
+    except ValueError:
+        return {}
+    return {repo: _config_settings.REPOSITORY_SCOPE_LABELS[scope] for repo, scope in scopes.items() if scope != "shared"}
 
 
 def _shared_settings_identity(path: pathlib.Path) -> str | None:
@@ -388,7 +402,9 @@ def resolved_engine_orders(
 def _saved_public_value(key: str, local: dict[str, str], shared: dict[str, str], shared_sync: bool) -> str:
     default = _config_settings.MUTABLE_KEY_DEFAULTS[key]
     stored = (
-        shared.get(key, default) if shared_sync and key in _config_settings.SHARED_SETTING_KEYS else local.get(key, default)
+        shared.get(key, local.get(key, default))
+        if shared_sync and key in _config_settings.SHARED_SETTING_KEYS
+        else local.get(key, default)
     )
     return env_values.public(key, stored)
 
@@ -397,24 +413,13 @@ def _setting_sources() -> tuple[dict[str, str], pathlib.Path | None, dict[str, s
     local = _config_settings.local_setting_strings(_config_settings.load_config_strict())
     shared_path = _config_settings.shared_settings_path(fetch_if_stale=True)
     shared = _config_settings.load_shared_settings(shared_path) if shared_path is not None else {}
-    shared_sync = shared_path is not None and git_sync.has_remote(shared_path.parent)
+    shared_sync = shared_path is not None and _config_settings.shared_storage_path() is not None
     return local, shared_path, shared, shared_sync
 
 
 def saved_setting_value(key: str) -> str:
     local, _, shared, shared_sync = _setting_sources()
     return _saved_public_value(key, local, shared, shared_sync)
-
-
-def _account_overrides(key: str, local: dict[str, str], shared: dict[str, str]) -> list[dict[str, str]]:
-    """共有設定の`account_settings`で、そのキーの値を持つアカウントの行を返す。  pyfltr: allow-comment"""
-    try:
-        table = _config_settings.parse_account_settings(
-            _config_settings.raw_mutable_setting("account_settings", local=local, shared=shared)
-        )
-    except ValueError:
-        return []
-    return [{"account": account, "value": row[key]} for account, row in sorted(table.items()) if key in row]
 
 
 def settings_snapshot(home: pathlib.Path) -> dict[str, Any]:
@@ -455,11 +460,7 @@ def settings_snapshot(home: pathlib.Path) -> dict[str, Any]:
             "array": key in _config_settings.ARRAY_KEYS,
             "temporary": config_usage.allowed_temporary_key(key),
             "host_reason": _config_settings.HOST_SETTING_REASONS.get(key),
-            **(
-                {"account_overrides": _account_overrides(key, local, shared)}
-                if key in _config_settings.ACCOUNT_SETTING_ENGINE
-                else {}
-            ),
+            **({"account_setting": True} if key in _config_settings.ACCOUNT_SETTING_ENGINE else {}),
         }
     usage = usage_observation.snapshot(include_history=True)
     state = usage_settings.read_settings()
@@ -467,12 +468,13 @@ def settings_snapshot(home: pathlib.Path) -> dict[str, Any]:
     repositories = settings["repositories"]["effective"]
     return {
         "settings": settings,
-        "codex_fast_start": _fast_start_snapshot(),
         "shared_identity": _shared_settings_identity(shared_path) if shared_path is not None and shared_sync else None,
         "paths": _setting_paths(home),
         "engine_orders": resolved_engine_orders(local=local, shared=shared),
         "temporary": {"values": temporary, "until": state.get("until")},
         "repositories": json.loads(repositories) if isinstance(repositories, str) else {},
+        "repository_scopes": _repository_scopes(),
+        "migration_notices": config_local_migration.notices(),
         "payg_budget": {
             engine: payg_budget_status(engine, include_usage_when_disabled=True, include_peers=False).to_json()
             for engine in ("claude", "codex")
@@ -521,7 +523,7 @@ def _update_account_setting_from_screen(payload: dict[str, Any]) -> None:
         raise ValueError(
             f"このホストの{engine}のアカウントが画面の表示から変わりました。利用枠を再取得してから操作してください"
         )
-    update_account_setting(identifier, key, value)
+    config_accounts.update_account_setting(identifier, key, value)
 
 
 def update_settings(payload: dict[str, Any]) -> None:
@@ -585,46 +587,9 @@ def update_settings(payload: dict[str, Any]) -> None:
         raise ValueError("設定の操作が不正です")
 
 
-def _account_target(account: str, key: str) -> str:
-    """`--account`の指定を、キーのengineに合う表の行のキーへ解決する。  pyfltr: allow-comment"""
-    engine = _config_settings.ACCOUNT_SETTING_ENGINE.get(key)
-    if engine is None:
-        allowed = ", ".join(_config_settings.ACCOUNT_SETTING_ENGINE)
-        raise ValueError(f"アカウントごとに値を持てないキーである: {key}（{allowed}だけを指定できる）")
-    if account == "current":
-        identifier = current_account(engine)
-        if identifier is None:
-            raise ValueError(
-                f"このホストの{engine}のアカウントを観測していない。`atk config usage --refresh`で取得してから指定する"
-            )
-        return identifier
-    parsed = _config_settings.account_identifier(engine, account.partition(":")[2])
-    if account.partition(":")[0] != engine or parsed != account:
-        raise ValueError(
-            f"{key}は{engine}のアカウントの設定である。`--account {engine}:<識別子>`か`--account current`で指定する"
-        )
-    return account
-
-
-def update_account_setting(account: str, key: str, value: str | None) -> None:
-    """共有設定の`account_settings`の表で、アカウントの行のキーを書き換える。`None`なら消す。  pyfltr: allow-comment"""
-    table = _config_settings.parse_account_settings(resolve_mutable_setting("account_settings"))
-    row = dict(table.get(account, {}))
-    if value is None:
-        row.pop(key, None)
-    else:
-        _config_settings.validate_mutable_setting(key, value)
-        row[key] = value
-    if row:
-        table[account] = row
-    else:
-        table.pop(account, None)
-    save_mutable_settings({"account_settings": _config_settings.normalize_setting("account_settings", json.dumps(table))})
-
-
 def _cmd_config_get_account(args: argparse.Namespace) -> None:
     for key in cast(list[str], args.key):
-        print(resolve_mutable_setting(key, account=_account_target(args.account, key)))
+        print(resolve_mutable_setting(key, account=config_accounts.account_target(args.account, key)))
 
 
 def _cmd_config_set_account(args: argparse.Namespace) -> None:
@@ -632,8 +597,10 @@ def _cmd_config_set_account(args: argparse.Namespace) -> None:
         raise ValueError(f"アカウントごとに値を持てないキーである: {args.key}")
     if args.clear == (args.value is not None):
         raise ValueError("`--account`では値を指定するか`--clear`を指定する（どちらか一方）")
-    account = _account_target(args.account, args.key)
-    update_account_setting(account, args.key, None if args.clear else args.value)
+    account = config_accounts.account_target(args.account, args.key)
+    config_accounts.update_account_setting(account, args.key, None if args.clear else args.value)
+    if not args.clear:
+        _verify_saved_setting(args.key, _config_settings.normalize_setting(args.key, args.value), account=account)
     shown = "を消した" if args.clear else f"={args.value}"
     _outcome.report_success(f"アカウント{account}の設定を更新した: {args.key}{shown}")
 
@@ -679,7 +646,12 @@ def _cmd_config_set(args: argparse.Namespace) -> None:
                 raise ValueError("`--clear`は`--account`と一緒に指定する")
             _cmd_config_set_account(args)
         except ValueError as error:
-            _outcome.report_failure(str(error), next_action="対象のキーとアカウントの指定を直して再実行する")
+            action = (
+                error.next_action
+                if isinstance(error, _next_action.ActionableError)
+                else "対象のキーとアカウントの指定を直して再実行する"
+            )
+            _outcome.report_failure(str(error), next_action=action)
             sys.exit(2)
         return
     if args.value is None:
@@ -689,6 +661,12 @@ def _cmd_config_set(args: argparse.Namespace) -> None:
         _outcome.report_failure(
             f"変更できない設定キーを指定した: {args.key}",
             next_action=f"変更可能なキーから選び直す: {', '.join(_config_settings.MUTABLE_KEY_DEFAULTS)}",
+        )
+        sys.exit(2)
+    if args.key in _config_settings.ACCOUNT_SETTING_ENGINE:
+        _outcome.report_failure(
+            f"{args.key}はアカウントごとの設定であり、端末の値としては保存できない",
+            next_action=account_setting_guidance(args.key),
         )
         sys.exit(2)
     try:
@@ -706,8 +684,8 @@ def _cmd_config_set(args: argparse.Namespace) -> None:
     _outcome.report_success(f"設定を更新した: {args.key}={env_values.public(args.key, value)}")
 
 
-def _verify_saved_setting(key: str, value: str) -> None:
-    effective = resolve_mutable_setting(key)
+def _verify_saved_setting(key: str, value: str, *, account: str | None = None) -> None:
+    effective = resolve_mutable_setting(key, account=account)
     if key in env_values.SETTING_FILES:
         saved = _config_settings.local_setting_strings(_config_settings.load_config_strict()).get(key, "")
         expected = env_values.restore(key, value, saved)
@@ -796,6 +774,22 @@ def resolve_catalog(
     return candidates
 
 
+def resolve_available_catalog(
+    candidates: list[tuple[str, str, str]],
+) -> tuple[list[tuple[str, str, str]], dict[tuple[str, str, str], str]]:
+    """候補中のCodex系列名を解決し、解決できない候補だけを外して残りと外した理由を返す。  pyfltr: allow-comment"""
+    if not codex_models.needs_catalog(candidates):
+        return candidates, {}
+    catalog: list[dict[str, Any]] = []
+    catalog_error = None
+    try:
+        catalog = codex_models.list_models()
+    except ValueError as error:
+        catalog_error = str(error)
+    resolved, excluded = codex_models.resolve_available(candidates, catalog, catalog_error=catalog_error)
+    return [candidate for _original, candidate in resolved], excluded
+
+
 def resolve_model_candidates(model_type: str, *, catalog: list[dict[str, Any]] | None = None) -> list[tuple[str, str, str]]:
     """Codex系列名を実行時の完全IDへ解決して工程別の候補を返す。"""
     return resolve_catalog(parse_unresolved_model_candidates(model_type), catalog=catalog)
@@ -830,7 +824,7 @@ def build_parser(config: argparse.ArgumentParser) -> None:
     set_.add_argument("key", metavar="KEY", help=f"変更可能なキー: {', '.join(_config_settings.MUTABLE_KEY_DEFAULTS)}")
     set_.add_argument("value", metavar="VALUE", nargs="?", help="設定する値。モデルの複数候補はASCIIカンマ区切りで指定する。")
     set_.add_argument("--account", metavar="ACCOUNT", help=_ACCOUNT_HELP)
-    set_.add_argument("--clear", action="store_true", help="`--account`の行からKEYの値を消し、従来の保存値へ戻す。")
+    set_.add_argument("--clear", action="store_true", help="`--account`の行からKEYの値を消し、既定値へ戻す。")
     engine_order = _atk_help.add_command(sub, "engine-order", **_atk_help.HELP["atk config engine-order"])
     engine_order.add_argument(
         "engine_order",

@@ -14,7 +14,7 @@ from agent_toolkit._agents_server import shared_layout, shared_roots
 from agent_toolkit._atk import outcome
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.message_format import AUTO_INSERTED_ELEMENT, auto_message
-from agent_toolkit._common.next_action import report
+from agent_toolkit._common.next_action import report_failure
 
 DELIVERY_ELEMENT = AUTO_INSERTED_ELEMENT
 
@@ -26,7 +26,7 @@ def send_notification(
     state_root: pathlib.Path | None = None,
 ) -> int:
     if not body.strip():
-        report(
+        report_failure(
             "通知本文は空文字列または空白だけにできません",
             next_action="空でない本文を`--body`か`--body-file`で渡して再実行してください",
         )
@@ -34,7 +34,7 @@ def send_notification(
 
     identity = shared_roots.resolve_status_file_identity(os.environ if environment is None else environment)
     if identity is None or identity.host_session_id is None:
-        report(
+        report_failure(
             "委譲先のsession識別子またはルートsessionを解決できません",
             next_action=(
                 "`atk agents notify`はagents_serverが起動した委譲先の中でだけ使える。"

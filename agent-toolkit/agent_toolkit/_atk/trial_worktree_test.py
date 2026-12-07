@@ -5,7 +5,6 @@ import os
 import pathlib
 import subprocess
 import sys
-import time
 from types import SimpleNamespace
 
 import psutil
@@ -13,66 +12,26 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk import lane_activity, managed_temp, trial_worktree
-from agent_toolkit._atk.managed_temp import paths, resources, sweep, sweep_lock, trial_registry
-from agent_toolkit._common import process_identity
+from agent_toolkit._atk.managed_temp import paths, resources, sweep, trial_registry
+from agent_toolkit._common import commit_hook_environment, plugin_environment, process_identity
 from agent_toolkit._git import worktrees
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.git_repository import leaf_git_commands  # noqa: F401  # pylint: disable=unused-import
+from agent_toolkit._testing.trial_worktree_support import CLAUDE_BASH_HEAD as _CLAUDE_BASH_HEAD
+from agent_toolkit._testing.trial_worktree_support import assert_removed as _assert_removed
+from agent_toolkit._testing.trial_worktree_support import claude_bash_body as _claude_bash_body
+from agent_toolkit._testing.trial_worktree_support import one_retry as _one_retry
+from agent_toolkit._testing.trial_worktree_support import repo_fixture as repo_fixture
+from agent_toolkit._testing.trial_worktree_support import retry as _retry
+from agent_toolkit._testing.trial_worktree_support import scan_processes_fixture as scan_processes_fixture
+from agent_toolkit._testing.trial_worktree_support import target as _target
+from agent_toolkit._testing.trial_worktree_support import wait_gone as _wait_gone
 
 pytestmark = [pytest.mark.windows, pytest.mark.usefixtures("leaf_git_commands")]
 
 
 class _Interrupted(Exception):
     pass
-
-
-@pytest.fixture(autouse=True, name="scan_processes")
-def _scan_processes(monkeypatch: pytest.MonkeyPatch):
-    original = lane_activity._external_process_paths  # pylint: disable=protected-access
-    monkeypatch.setattr(lane_activity, "_external_process_paths", lambda **_kwargs: iter(()))
-    return original
-
-
-@pytest.fixture(name="repo")
-def _repo(tmp_path: pathlib.Path) -> pathlib.Path:
-    return git_repository.init_repository(
-        tmp_path / "repo",
-        initial_branch="main",
-        files={"tracked.txt": "initial\n", ".gitignore": "*.ignored\n"},
-        commit_message="initial",
-    )
-
-
-def _target(name: str = "trial") -> pathlib.Path:
-    return paths.temp_root() / name
-
-
-def _retry() -> list[trial_worktree.Result]:
-    root, state = paths.temp_root(), paths.state_root()
-    with sweep_lock.sweep_access(root, state) as acquired:
-        assert acquired
-        return trial_worktree.retry_locked(state)
-
-
-def _one_retry() -> trial_worktree.Result:
-    results = _retry()
-    assert len(results) == 1
-    return results[0]
-
-
-def _assert_removed(repo: pathlib.Path, trial: trial_registry.Trial) -> None:
-    assert not os.path.lexists(trial.path)
-    assert all(entry.path != trial.path for entry in worktrees.list_worktrees(repo))
-    if trial.ref:
-        assert git_repository.run_git(repo, "show-ref", "--verify", "--quiet", trial.ref, check=False).returncode == 1
-
-
-def _wait_gone(owner: process_identity.ProcessIdentity) -> None:
-    # Windowsでは待機の完了後も、終了処理中のプロセスを短時間生存と判定することがある。  # pyfltr: allow-comment
-    deadline = time.monotonic() + 30
-    while owner.exists():
-        assert time.monotonic() < deadline, f"所有プロセスが終了しない: {owner}"
-        time.sleep(0.05)
 
 
 def _interrupt_after(monkeypatch: pytest.MonkeyPatch, verb: str) -> None:
@@ -532,6 +491,69 @@ def test_trial_recovery_distinguishes_overlong_shell_text_and_trial_directory(
         assert git_repository.git_output(repo, "rev-parse", trial.ref)
 
 
+@pytest.mark.skipif(os.name != "posix", reason="固定文字列はPOSIXで観測した前置きで、引用符の要らないパスを前提にする")
+def test_claude_bash_fixture_matches_prefix_writers(tmp_path):
+    """観測した前置きの固定文字列が、前置きを作る側の現在の出力と一致する。  pyfltr: allow-comment"""
+    paths = {name: tmp_path / name for name in ("snapshot", "scripts", "data", "hooks", "root", "uv", "cache", "native")}
+    values = dict.fromkeys(commit_hook_environment.CLAUDE_EXPORTS, "")
+    values.update(
+        zip(
+            commit_hook_environment.CLAUDE_EXPORTS[:5],
+            (str(paths[name]) for name in ("hooks", "root", "uv", "cache", "native")),
+            strict=True,
+        )
+    )
+    written = plugin_environment.claude_exports(str(paths["scripts"]), str(paths["data"]))
+    written += commit_hook_environment.claude_exports(values)
+    assert f"source {paths['snapshot']} 2>/dev/null || true && {written.lstrip()}" == _CLAUDE_BASH_HEAD.format(**paths)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIXの長すぎるパス要素を実際に解決する")
+@pytest.mark.parametrize(
+    ("command", "expected"),
+    [
+        ("unrelated", None),
+        ("unrelated-heredoc", None),
+        ("direct", "資源を参照中: pid=-42"),
+        ("unknown", "shell"),
+        ("prefix-path", "資源を参照中: pid=-42"),
+    ],
+)
+def test_trial_recovery_ignores_only_claude_bash_tool_prefix(repo, scan_processes, monkeypatch, command, expected):
+    """Bashツールの前置きは参照先の判定に数えず、後ろのコマンドの参照と判定不能は保つ。  pyfltr: allow-comment"""
+    trial = trial_worktree.create(repo, _target(), branch=True)
+    overlong = f"printf '%s\\n' {'x' * 1200}"
+    user_command = {
+        "unrelated": f"{overlong} > '{repo / 'out.txt'}'",
+        "unrelated-heredoc": f"cat > '{repo / 'out.txt'}' <<'EOF'\n{'x' * 1200}\nEOF",
+        "direct": f"cat '{trial.path / 'tracked.txt'}' && {overlong}",
+        "unknown": f'cat "$TARGET" && {overlong}',
+        "prefix-path": overlong,
+    }[command]
+    base = trial.path if command == "prefix-path" else repo.parent.resolve()
+    body = _claude_bash_body(base, user_command, stdin=command != "unrelated-heredoc")
+    observed = SimpleNamespace(
+        pid=-42,
+        info={"username": psutil.Process().username()},
+        cwd=lambda: str(repo),
+        cmdline=lambda: ["/bin/bash", "-c", body],
+    )
+    monkeypatch.setattr(lane_activity, "_external_process_paths", scan_processes)
+    monkeypatch.setattr(psutil, "process_iter", lambda _attrs: iter((observed,)))
+
+    result = trial_worktree.finish(trial.id)
+
+    if expected is None:
+        assert result == trial_worktree.Result(trial.path, True)
+        _assert_removed(repo, trial)
+    else:
+        if expected == "shell":
+            expected = f"確認できないため、回収を保留した（pid=-42、{lane_activity.Uncertainty.SHELL.value}）"
+        assert not result.removed
+        assert expected in result.reason
+        assert trial.path.is_dir()
+
+
 @pytest.mark.parametrize("source", ["cwd", "argv"])
 def test_recovery_uses_process_paths_without_resolving_them_again(repo, scan_processes, monkeypatch, source):
     trial = trial_worktree.create(repo, _target())
@@ -862,3 +884,28 @@ def test_cli_finish_ignores_its_own_launcher_arguments_and_unrelated_rebase_mark
     assert finished.returncode == 0, finished.stdout + finished.stderr
     _assert_removed(repo, trial)
     assert other.is_dir()
+
+
+@pytest.mark.parametrize(
+    ("parameters", "accepted"),
+    [
+        pytest.param(None, True, id="hooks-path-only"),
+        pytest.param("{hooks} {hooks}", True, id="hooks-path-repeated"),
+        pytest.param("'CORE.HOOKSPATH'='/x'", True, id="case-insensitive-key"),
+        pytest.param("{hooks} 'core.worktree'='/x'", False, id="with-other-key"),
+        pytest.param("'safe.directory'='*'", False, id="other-key-only"),
+        pytest.param("'core.hooksPath'", False, id="without-value"),
+        pytest.param("'core.hooksPath'='/x", False, id="unparsable"),
+    ],
+)
+def test_git_config_parameters_allow_only_hooks_path(repo, monkeypatch, tmp_path, parameters, accepted):
+    hooks = commit_hook_environment.config_parameter(tmp_path / "hook's dir!")
+    monkeypatch.setenv("GIT_CONFIG_PARAMETERS", hooks if parameters is None else parameters.format(hooks=hooks))
+    if not accepted:
+        with pytest.raises(ValueError, match="Gitのリポジトリ選択を上書きする環境変数"):
+            trial_worktree.create(repo, _target())
+        assert not os.path.lexists(_target())
+        return
+    trial = trial_worktree.create(repo, _target())
+    assert trial_worktree.finish(trial.id).removed
+    _assert_removed(repo, trial)

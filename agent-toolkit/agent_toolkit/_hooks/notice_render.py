@@ -29,6 +29,13 @@ def completion_retained(*, item_count: int, first_item: str) -> NoticeText:
     )
 
 
+def completion_ending_missing(*, ending: str) -> NoticeText:
+    return NoticeText(
+        templates.ASSEMBLY["COMPLETION_ENDING_BODY"].format(ending=ending),
+        templates.ASSEMBLY["COMPLETION_ENDING_FIX"],
+    )
+
+
 def completion_outstanding(*, pending: str) -> NoticeText:
     # 一覧の全文を共通の出力制限で保存するため、ここでは一部を切り出さない。 pyfltr: allow-comment
     return NoticeText(
@@ -191,11 +198,20 @@ def completion_guidance(*, released: Sequence[str] = (), saved: Sequence[str] = 
     return NoticeText(templates.ASSEMBLY[template].format(subject="。".join(subjects)))
 
 
-def wi_queue_changes(*, changes: Sequence[str]) -> NoticeText:
-    # 対象の一覧は選定に使う。長い時は共通の出力制限で全文を保存する。  pyfltr: allow-comment
-    return NoticeText(
-        templates.ASSEMBLY["WI_QUEUE_CHANGES_BODY"] + "、".join(changes) + templates.ASSEMBLY["WI_QUEUE_CHANGES_BODY_2"]
-    )
+def wi_queue_changes(*, changes: Sequence[Sequence[str] | str], guidance: str) -> NoticeText:
+    # 種類と対象repoが同じ項目は件数を添えてまとめる。長い時は共通の出力制限で全文を保存する。  pyfltr: allow-comment
+    groups: dict[tuple[str, ...], list[str]] = {}
+    for change in changes:
+        if isinstance(change, str):
+            # 旧形式で保留した回答の1行は、そのまま1つの群として示す。  pyfltr: allow-comment
+            groups.setdefault((change,), [])
+            continue
+        label, repo, item = change
+        groups.setdefault((label, repo), []).append(item)
+    parts = [
+        key[0] if not items else f"{key[0]} {len(items)}件（{key[1]}）: " + "、".join(items) for key, items in groups.items()
+    ]
+    return NoticeText(templates.ASSEMBLY["WI_QUEUE_CHANGES_BODY"] + "。".join(parts) + "。" + guidance)
 
 
 def improvement_category(*, status: str, categories: Sequence[str]) -> NoticeText:
@@ -478,6 +494,10 @@ def example_scope(*, is_investigation: bool) -> NoticeText:
     return NoticeText(body)
 
 
+def wi_filename_lookup(*, names: Sequence[str]) -> NoticeText:
+    return NoticeText(templates.ASSEMBLY["WI_FILENAME_LOOKUP_BODY"].format(names=" ".join(names)))
+
+
 def intake_edit_target(*, path: str) -> NoticeText:
     # 編集対象のパスは省略せず、長い通知は共通の出力制限で全文を回収できる形にする。  pyfltr: allow-comment
     return NoticeText(templates.ASSEMBLY["INTAKE_EDIT_TARGET_BODY"].format(path=path) + templates._INTAKE_BOUNDARY)
@@ -577,14 +597,6 @@ def replacement_character(*, tool_name: str, field: str, value: str, position: i
     return NoticeText(
         templates.ASSEMBLY["REPLACEMENT_CHARACTER_BODY"].format(tool_name=tool_name, field=field, sample=sample),
         templates.ASSEMBLY["REPLACEMENT_CHARACTER_FIX"],
-    )
-
-
-def search_options_after_terminator(*, label: str, options: Sequence[str]) -> NoticeText:
-    # 移動対象のオプションは全て必要なので、長い場合は共通の出力制限で全文を保存する。  pyfltr: allow-comment
-    return NoticeText(
-        templates.ASSEMBLY["SEARCH_OPTIONS_AFTER_TERMINATOR_BODY"].format(label=label, options="、".join(options)),
-        templates.ASSEMBLY["SEARCH_OPTIONS_AFTER_TERMINATOR_FIX"],
     )
 
 

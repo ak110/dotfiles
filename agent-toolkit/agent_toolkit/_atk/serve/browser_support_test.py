@@ -483,7 +483,7 @@ class _ScreenHarness:
 
 
 def _isolate_creation_time_index(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(plan_creation_times, "_CREATION_TIME_INDEX_PATH", tmp_path / "cache" / "index.json")
+    monkeypatch.setattr(plan_creation_times, "index_path", lambda: tmp_path / "cache" / "index.json")
 
 
 @contextlib.asynccontextmanager
@@ -538,7 +538,7 @@ def _manual_cli_inputs(root: Path, port: int) -> tuple[Path, config.ServeConfig]
             "WI設定": notes / ".git" / "config",
             "WI索引": entry_index.default_cache_path(),
             "計測": timings.default_log_path(),
-            "計画作成時刻の索引": plan_creation_times._CREATION_TIME_INDEX_PATH,  # noqa: SLF001  # pylint: disable=protected-access
+            "計画作成時刻の索引": plan_creation_times.index_path(),
             "Claude Code": claude / "projects",
             "Codex": codex / "sessions",
             "古いCodex記録": codex / "archived_sessions",
@@ -702,7 +702,7 @@ def _browser_app(
             "費用キャッシュ": session_state / "serve" / "session-costs.json",
             "費用記録": session_state / "serve" / "cost-records",
             "計測": timing,
-            "計画作成時刻の索引": plan_creation_times._CREATION_TIME_INDEX_PATH,  # noqa: SLF001  # pylint: disable=protected-access
+            "計画作成時刻の索引": plan_creation_times.index_path(),
             **({"計画": plans_root} if plans_root is not None else {}),
             **{f"計画{index}": spec.path for index, spec in enumerate(plan_roots)},
         },

@@ -54,7 +54,7 @@ from agent_toolkit._hooks.notice import (
 )
 from agent_toolkit._hooks.notice import formatter as _notice_formatter
 lazy from agent_toolkit._atk.wi import operation_permissions
-lazy from agent_toolkit._common import decision_signals, function_hook_requests, sent_warnings
+lazy from agent_toolkit._common import decision_signals, function_hook_requests, output_policy, sent_warnings
 lazy from agent_toolkit._common.json_lines import split_lines
 lazy from agent_toolkit._common.session_state import read_state, update_state
 lazy from agent_toolkit._common.shell_segments import ExecutionSegment, extract_execution_segments
@@ -90,6 +90,7 @@ lazy from agent_toolkit._hooks.notice_render import (
     plan_file_check,
     review_receipt_materials,
     tool_result_record_failed,
+    wi_filename_lookup,
 )
 lazy from agent_toolkit._hooks.notice_text import FREE_TEXT_ANSWER
 lazy from agent_toolkit._hooks.response_language_advisor import deferred_language_notice
@@ -118,9 +119,22 @@ def _example_scope_notice(prompt: str, source: str, *, subject: str) -> str | No
     )
 
 
+_WI_FILENAME = re.compile(r"(?<![0-9A-Za-z_-])\d{8}-\d{6}-\d{3}\.md(?!\.?[0-9A-Za-z_-])")
+
+
+def _wi_filename_notice(prompt: str, source: str, *, subject: str) -> str | None:
+    names = list(dict.fromkeys(_WI_FILENAME.findall(prompt)))
+    if not names:
+        return None
+    return _notice_formatter(source)(wi_filename_lookup(names=names), tag="notice", subject=subject)
+
+
 def content_notices(prompt: str, source: str, *, subject: str = "") -> list[str]:
-    example = _example_scope_notice(prompt, source, subject=subject or prompt)
-    return [] if example is None else [example]
+    notices = (
+        _example_scope_notice(prompt, source, subject=subject or prompt),
+        _wi_filename_notice(prompt, source, subject=subject or prompt),
+    )
+    return [notice for notice in notices if notice is not None]
 
 
 _ASK_USER_QUESTION_TOOL = "AskUserQuestion"
@@ -459,6 +473,14 @@ def _observe_tool(payload: dict, session_id: str, tool_name: str, tool_input: di
             stage_delivery(
                 text, session_id, "process_wi_change_notifications", "notified", queue_notice.receipt, effect="wi_queue"
             )
+            if queue_notice.full_guidance:
+                stage_delivery(
+                    text,
+                    session_id,
+                    output_policy.GUIDANCE_STATE,
+                    process_wi_notifications.GUIDANCE_SUBJECT,
+                    process_wi_notifications.GUIDANCE_NAME,
+                )
             notices.append(text)
 
     if tool_name == _ASK_USER_QUESTION_TOOL:
@@ -514,6 +536,7 @@ def _observe_tool(payload: dict, session_id: str, tool_name: str, tool_input: di
 def main(payload_text: str) -> int:
     begin_delivery()
     notices: list[str] = []
+    self_check_notice: str | None = None
     try:
         payload = json.loads(payload_text)
     except json.JSONDecodeError, ValueError:
@@ -561,8 +584,7 @@ def main(payload_text: str) -> int:
             skill_launch_advisor.observe(payload, session_id, tool_name, tool_input, cwd)
         if language_notice := deferred_language_notice(payload):
             notices.append(language_notice)
-        if (self_check_notice := _progress_self_check.claim_notice(payload)) is not None:
-            notices.append(self_check_notice)
+        self_check_notice = _progress_self_check.claim_notice(payload)
     try:
         termination_evidence.observe_tool(payload_text, after=True)
     except (OSError, ValueError, TypeError, KeyError) as error:
@@ -579,6 +601,9 @@ def main(payload_text: str) -> int:
         new_notices(session if isinstance(session, str) else "", resolve_hook_agent_id(payload), "posttooluse", notices)
     )
     notices = list(dict.fromkeys(text for text in notices if text in fresh))
+    # 点検通知は期日ごとに同じ本文を届けるため、周期の管理に任せて重複の除外から外す。  pyfltr: allow-comment
+    if self_check_notice is not None:
+        notices.append(self_check_notice)
     if notices or updated_output is not None:
         event_name = payload.get("hook_event_name", "PostToolUse")
         if event_name not in {"PostToolUse", "PostToolUseFailure"}:

@@ -32,6 +32,8 @@ LOG_BACKUP_COUNT = 3
 
 _RUN_ID_ENV = "UPDATE_DOTFILES_RUN_ID"
 
+_PUBLISHED_HEAD_ENV = "UPDATE_DOTFILES_PUBLISHED_HEAD"
+
 LOCK_TIMEOUT_SEC = 600.0
 
 GIT_TIMEOUT_DEFAULT_SEC = 600
@@ -58,6 +60,8 @@ CODEX_DAEMON_STAGE_TITLE = "Codex管理daemonの一時停止と再起動"
 logger = logging.getLogger(__name__)
 
 current_run_id: str | None = None
+
+published_head: str | None = None
 
 persistent_log: update_log.ProcessSafeRotatingFileHandler | None = None
 
@@ -246,6 +250,9 @@ def child_env() -> dict[str, str]:
     env["PYTHONIOENCODING"] = "utf-8:replace"
     if current_run_id is not None:
         env[_RUN_ID_ENV] = current_run_id
+    env.pop(_PUBLISHED_HEAD_ENV, None)
+    if published_head is not None:
+        env[_PUBLISHED_HEAD_ENV] = published_head
     user_bin = str(pathlib.Path.home() / ".local" / "bin")
     current_path = env.get("PATH", "")
     path_entries = current_path.split(os.pathsep) if current_path else []

@@ -37,6 +37,7 @@ from pytools._internal import (
     install_libarchive,
     install_opencode_toolkit,
     log_format,
+    obfuscate_config_secrets,
     post_apply_outcome,
     prune_agents_generations,
     prune_claude_plugin_cache,
@@ -212,8 +213,19 @@ class _StepSpec:
 def _sync_codex_plugin_manifests() -> post_apply_outcome.PostApplyOutcome:
     root = codex_plugin_manifests.repo_root()
     setup = setup_atk_launcher.setup_atk_launcher(root)
-    projected = codex_plugin_manifests.sync(root, for_install=True)
-    return replace(setup, changed=setup.changed or projected)
+    projected = codex_plugin_manifests.sync_install(
+        root, published_head=os.environ.get(codex_plugin_manifests.PUBLISHED_HEAD_ENV) or None
+    )
+    notices = setup.notices
+    if projected.held_commits:
+        notices += (
+            post_apply_outcome.PostApplyNotice(
+                f"dotfilesのHEADに追跡先へ未pushのcommitが{projected.held_commits}件あるため、"
+                "ローカル導入用の配布物の更新を見送り、公開中の配布物を残した。"
+                "pushするか上流へ合わせてから`update-dotfiles`を再実行すると更新する。"
+            ),
+        )
+    return replace(setup, changed=setup.changed or projected.changed, notices=notices)
 
 
 def _install_antigravity_web_guidance() -> post_apply_outcome.PostApplyOutcome:
@@ -295,6 +307,10 @@ DEFAULT_STEPS: list[_StepSpec] = [
     ),
     # 新しい世代を受付先として公開した後に、受付先でない世代へ終了を求める。 pyfltr: allow-comment
     _StepSpec("agents_server 旧世代の片付け", prune_agents_generations.run, after=(_AGENTS_WARMUP,), full_only=True),
+    # 旧世代の片付けの後に、旧版の読み手が残っていないかを判定する。 pyfltr: allow-comment
+    _StepSpec(
+        "atk config の資格情報の難読化", obfuscate_config_secrets.run, after=("agents_server 旧世代の片付け",), full_only=True
+    ),
     _StepSpec(_LEGACY_CODEX_MCP, remove_legacy_codex_mcp_from_claude.run, after=(_CLAUDE_CLI, _CODEX_PLUGIN), full_only=True),
     # settings.json（plugin導入）と~/.claude.json（MCP移行）を読んでマージして書き戻す。
     _StepSpec("Claude 設定", update_claude_settings.run, after=(_CLAUDE_PLUGIN, _LEGACY_CODEX_MCP), full_only=True),
@@ -369,8 +385,6 @@ def main(
     if args.prune_only and args.prune_only_if_minimal:
         parser.error("--prune-onlyと--prune-only-if-minimalは同時に指定できません")
     dotfiles_mode.select(args.mode)
-    if args.prune:
-        os.environ["DOTFILES_PRUNE"] = "1"
     if runner is None:
         root = common.find_dotfiles_root()
         if root is None:
