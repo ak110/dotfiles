@@ -9,6 +9,7 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk import review_table as table
+from agent_toolkit._common import next_action
 from agent_toolkit._review import review_table_format
 from agent_toolkit._testing import review_bodies
 from agent_toolkit._testing.review_table_support import _TRACK, _isolated_home, repair_decision
@@ -189,7 +190,16 @@ def test_recheck_correction_appends_and_reuses_or_withdraws_carried_row(tmp_path
     with pytest.raises(ValueError, match="直前ラウンド"):
         table.record_decision(path, 3, repair_decision())
     table.record_decision(path, 3, repair_decision(preceding_row=1))
-    table.respond(path, "", "", "", "", review_bodies.response_body("残りも直した", acceptance="abc1234で確認"), "", row_id=3)
+    table.respond(
+        path,
+        "",
+        "",
+        "",
+        "",
+        review_bodies.response_body("残りも直した", acceptance="abc1234で確認", axes="入力の種類3つを確認"),
+        "",
+        row_id=3,
+    )
     saved = path.read_bytes()
     assert _cli_recheck(tmp_path, path, 1, "2", "完了") != 0
     assert path.read_bytes() == saved
@@ -473,3 +483,36 @@ def test_exec_issue_without_acceptance_keeps_table(
     assert "検収:" in error
     assert "修正前に決めた条件で直った" in error
     assert "exec-review/SKILL.md`「レビュー指摘管理表への登録」" in error
+
+
+def test_carried_finding_response_requires_cause_axes(tmp_path: pathlib.Path) -> None:
+    """前回から残存の指摘へ反例だけを直した応答は記録できず、欠陥が依存する軸を挙げた応答は記録できる。  pyfltr: allow-comment
+
+    例は2026-12-04のレーン13の表で、診断を組合せごとに1件ずつ直し、別の組合せが6ラウンド続けて残った行である。
+    """
+    path = tmp_path / "plan.exec-review.tsv"
+    _answered_round_one(path)
+    remaining = (
+        "前回の鮮度とレーン順序の型は同時に出るようになったが、選定とレーン順序を両方とも写像にすると選定の型だけを診断する"
+    )
+    assert _cli_recheck(tmp_path, path, 1, "2", "未対応", review_bodies.issue_body(remaining)) == 0
+    table.record_decision(path, 3, repair_decision(preceding_row=1))
+    before = path.read_bytes()
+
+    local_fix = review_bodies.response_body("選定とレーン順序の同時の不備を診断する", acceptance="abc1234で確認")
+    with pytest.raises(next_action.ActionableError, match="同じ原因の軸:"):
+        table.respond(path, "", "", "", "", local_fix, "", row_id=3)
+    assert path.read_bytes() == before
+
+    axes = "判断入力の欄（選定・レーン順序・未知欄・依存列）×値の型（写像・文字列・欠落）の全組で独立した診断を確かめた"
+    table.respond(
+        path,
+        "",
+        "",
+        "",
+        "",
+        review_bodies.response_body("全組を一度に診断する", acceptance="abc1234で確認", axes=axes),
+        "",
+        row_id=3,
+    )
+    assert "同じ原因の軸: " + axes in table.read_rows(path)[2][5]

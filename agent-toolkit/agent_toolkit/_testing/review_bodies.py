@@ -10,12 +10,13 @@ def issue_body(summary: str, classification: str | None = None) -> str:
     return "\n".join(lines)
 
 
-def response_body(summary: str, *, acceptance: str | None = None, similar: int = 0) -> str:
+def response_body(summary: str, *, acceptance: str | None = None, similar: int = 0, axes: str | None = None) -> str:
     body = (
         f"違反を確認した規定: 指摘が示した規定\n類似見直し完了件数: {similar}\n"
         f"採用する修正範囲: {summary}\n採用しない修正方針: なし"
     )
-    return body if acceptance is None else f"{body}\n検収結果: {acceptance}"
+    body = body if acceptance is None else f"{body}\n検収結果: {acceptance}"
+    return body if axes is None else f"{body}\n同じ原因の軸: {axes}"
 
 
 def reason_body(summary: str) -> str:
