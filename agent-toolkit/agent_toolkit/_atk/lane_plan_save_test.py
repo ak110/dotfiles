@@ -120,22 +120,28 @@ def test_lane_integrate_recovers_plan_save_without_rewriting(
         source.write_bytes(b"# plan\r\n")
         sidecar.write_bytes("付属記録\r\n".encode())
     interrupted = remote_state in {"interrupted", "edited"}
-    if interrupted:
-        injection = tmp_path / "failure"
-        injection.mkdir()
-        (injection / "sitecustomize.py").write_text(
-            "import os\n"
-            "if os.environ.get('AGENT_TOOLKIT_PLAN_SAVE_EVIDENCE'):\n"
-            "    from agent_toolkit._atk import plans_save_evidence\n"
-            "    record_commit = plans_save_evidence.record_commit\n"
-            "    def interrupted(*args, **kwargs):\n"
-            "        record_commit(*args, **kwargs)\n"
-            "        os._exit(71)\n"
-            "    plans_save_evidence.record_commit = interrupted\n",
-            encoding="utf-8",
-        )
-        python_path = os.environ.get("PYTHONPATH")
-        monkeypatch.setenv("PYTHONPATH", os.pathsep.join(filter(None, [str(injection), python_path])))
+    injection = tmp_path / "failure"
+    injection.mkdir()
+    # 中断はcommitの記録の直後に落とし、それ以外は保存を終えた後に非0で終わらせる。  # pyfltr: allow-comment
+    failure = (
+        "    from agent_toolkit._atk import plans_save_evidence\n"
+        "    record_commit = plans_save_evidence.record_commit\n"
+        "    def interrupted(*args, **kwargs):\n"
+        "        record_commit(*args, **kwargs)\n"
+        "        os._exit(71)\n"
+        "    plans_save_evidence.record_commit = interrupted\n"
+        if interrupted
+        else "    from agent_toolkit._atk.wi import background_sync\n"
+        "    finish_local_save = background_sync.finish_local_save\n"
+        "    def failed(*args, **kwargs):\n"
+        "        return finish_local_save(*args, **kwargs) or 3\n"
+        "    background_sync.finish_local_save = failed\n"
+    )
+    (injection / "sitecustomize.py").write_text(
+        "import os\nif os.environ.get('AGENT_TOOLKIT_PLAN_SAVE_EVIDENCE'):\n" + failure, encoding="utf-8"
+    )
+    python_path = os.environ.get("PYTHONPATH")
+    monkeypatch.setenv("PYTHONPATH", os.pathsep.join(filter(None, [str(injection), python_path])))
     original = source.read_bytes(), sidecar.read_bytes()
     sync_key = hashlib.sha256(os.fsencode(notes.resolve())).hexdigest()
     previous_sync = state_paths.state_dir() / "wi-sync" / f"{sync_key}.json"
