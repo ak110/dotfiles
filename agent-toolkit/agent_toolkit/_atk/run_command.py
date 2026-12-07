@@ -3,7 +3,6 @@ from __future__ import annotations
 import argparse
 import contextlib
 import datetime
-import functools
 import hashlib
 import json
 import os
@@ -14,14 +13,14 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable
-from typing import Any, cast
+from typing import Any
 
 from pyfltr.command import execution_slot
 
 from agent_toolkit._atk import managed_temp, outcome, verification_inputs, verification_pyfltr
 from agent_toolkit._atk.environment import is_human_terminal
 from agent_toolkit._atk.verification_inputs import verification_input_attributes
-from agent_toolkit._common import delegated_session, process_tree
+from agent_toolkit._common import delegated_session, process_tree, short_pytest
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.inherited_venv import strip_inherited_venv
 from agent_toolkit._git import command as _git_command
@@ -145,23 +144,42 @@ def _pyfltr_run_evidence(argv: list[str], cwd: pathlib.Path, env: dict[str, str]
     return {"schema": "pyfltr-run-v1", "executable": argv_digest([str(executable.resolve())])}
 
 
-def _short_pyfltr_verification(argv: list[str], cwd: pathlib.Path, env: dict[str, str]) -> bool:
-    executable = pathlib.Path(sys.executable).with_name("pyfltr.exe" if os.name == "nt" else "pyfltr")
+# `pyfltr run --short-static`と併用すると共有実行枠の外で実行しない引数（pyfltr v3.36.1の条件）。  pyfltr: allow-comment
+_SHORT_STATIC_EXCLUSIVE = ("--changed-since", "--only-failed", "--slot-priority")
+_SHORT_STATIC_MAX_TARGETS = 8
+
+
+def _short_static_request(argv: list[str], cwd: pathlib.Path, env: dict[str, str]) -> tuple[bool, str | None]:
+    """`pyfltr run --short-static`の実行かと、引数から分かる枠外実行の条件外の理由を返す。  pyfltr: allow-comment
+
+    枠外で実行するかはpyfltr自身が実効設定で決め、条件外ならpyfltrが共有実行枠を取る。
+    外側で共有実行枠を取ると子のpyfltrが継承して枠外で実行できないため、この実行では外側で枠を取らない。
+    """
     if (
         argv[1:2] != ["run"]
-        or "--slot-short" not in argv[2:]
-        or env.get("PYFLTR_RESERVE_SHORT_SLOT") != "1"
-        or not hasattr(execution_slot, "RESERVE_SHORT_SLOT_ENV")
-        or env.get("DOTFILES_FILE_LINES_ALL") == "1"
-        or env.get("PYFLTR_GLOBAL_CONFIG") != os.environ.get("PYFLTR_GLOBAL_CONFIG")
-        or _pyfltr_executable(argv[0], cwd, env) != executable
+        or not any(token == "--short-static" or token.startswith("--short-static=") for token in argv[2:])
+        or _pyfltr_executable(argv[0], cwd, env) is None
     ):
-        return False
+        return False, None
+    if excluded := [token for token in argv[2:] if token.split("=", 1)[0] in _SHORT_STATIC_EXCLUSIVE]:
+        return True, f"併用できない引数（{', '.join(excluded)}）がある"
     try:
         options = verification_pyfltr.run_options(argv[1:])
-        return options.short_slot and options.no_fix and verification_pyfltr.scoped_static_commands(cwd.resolve(), options)
-    except OSError, ValueError:
-        return False
+    except ValueError:
+        return True, None
+    requested = {name.strip() for name in options.short_static if name.strip()}
+    commands = {name.strip() for name in options.commands if name.strip()}
+    if not commands:
+        return True, "`--commands`で検査を指定していない（全ての検査が対象になる）"
+    if missing := sorted(commands - requested):
+        return True, f"`--commands`の{', '.join(missing)}が`--short-static`に無い"
+    root = cwd.resolve()
+    paths = [(cwd / target).resolve() for target in options.targets]
+    if not 1 <= len(paths) <= _SHORT_STATIC_MAX_TARGETS or any(
+        not path.is_relative_to(root) or not path.is_file() for path in paths
+    ):
+        return True, f"対象が作業ディレクトリ内の通常ファイル1〜{_SHORT_STATIC_MAX_TARGETS}件でない"
+    return True, None
 
 
 def _metadata(
@@ -260,15 +278,28 @@ def execute(
         atomic_write(journal, json.dumps(timing, ensure_ascii=False) + "\n")
 
     # 検証は開始から子孫の回収まで実行枠を保持する。子のpyfltrとpytestは祖先の所有を継承する。
+    # `pyfltr run --short-static`は枠の判断をpyfltrに任せ、外側では枠を取らない。  pyfltr: allow-comment
     ownership = contextlib.nullcontext()
     if verification:
         child_env = {**os.environ, **(extra_env or {})}
         strip_inherited_venv(child_env)
-        hold = execution_slot.hold
-        if _short_pyfltr_verification(argv, cwd, child_env):
-            supported_hold = cast("Callable[..., contextlib.AbstractContextManager[None]]", hold)
-            hold = functools.partial(supported_hold, short=True)
-        ownership = hold(label="atk run-command", on_wait_interval=record_wait)
+        short_static, refusal = _short_static_request(argv, cwd, child_env)
+        if refusal is not None:
+            print(
+                f"atk run-command: --short-staticを指定したが、{refusal}ため、pyfltrは共有実行枠を待って実行する",
+                file=sys.stderr,
+                flush=True,
+            )
+        if not short_static:
+            # 少数の試験だけを指定したpytestは専用の枠を取る。最終の判定は子のpytestプラグインが行う。  pyfltr: allow-comment
+            pytest_arguments = short_pytest.pytest_arguments(argv)
+            short_pytest_run = pytest_arguments is not None and short_pytest.arguments_are_short(pytest_arguments, cwd)
+            if short_pytest.uses_short_slot(short_pytest_run):
+                ownership = short_pytest.hold(label="atk run-command", on_wait_interval=record_wait)
+                if pytest_arguments is not None:
+                    extra_env = {**(extra_env or {}), short_pytest.LAUNCH_ENV: "1"}
+            else:
+                ownership = execution_slot.hold(label="atk run-command", on_wait_interval=record_wait)
     observed: dict[str, Any] | None = None
     try:
         atomic_write(journal, json.dumps(timing, ensure_ascii=False) + "\n")
