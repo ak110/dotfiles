@@ -26,6 +26,8 @@ from agent_toolkit._testing.lane_integration_support import (
 )
 from agent_toolkit._testing.lane_support import _create, _create_args, _create_in, _invoke, _selection, allow_lanes, hold_leases
 
+pytestmark = pytest.mark.usefixtures("own_process_tree")
+
 
 def test_project_verification_can_check_saved_success_without_claiming_slot(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch

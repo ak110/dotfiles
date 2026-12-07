@@ -12,6 +12,7 @@ lazy import hypercorn.config
 from agent_toolkit._atk.serve import versions
 from agent_toolkit._common import console_title as _console_title
 from agent_toolkit._common import next_action as _next_action
+from agent_toolkit._common import storage_locations
 lazy from agent_toolkit._atk import config as _config
 lazy from agent_toolkit._atk import weekly_command as _weekly_command
 lazy from agent_toolkit._atk.serve import app as _atk_serve_app
@@ -154,7 +155,7 @@ def run(
     )
 
     logging.getLogger("hypercorn.error").propagate = False
-    resolved_home = pathlib.Path.home() if home is None else home
+    resolved_home = storage_locations.process_home() if home is None else home
     private_notes = _wi_sync.ensure_environment(resolved_home)
     config = _atk_serve_config.resolve_config(host=host, port=port)
     logger.info("atk serveを http://%s:%s/ で配信します", config.host, config.port)

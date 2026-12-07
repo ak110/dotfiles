@@ -449,7 +449,6 @@ def _registry_write_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> No
 
 def _sendto_shortcut_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
-    monkeypatch.setenv("APPDATA", str(tmp_path / "AppData" / "Roaming"))
     setup_sendto_shortcuts._sendto_dir().mkdir(parents=True)
     for shortcut in setup_sendto_shortcuts._SHORTCUTS:
         target = tmp_path / shortcut.target_relative
@@ -459,7 +458,6 @@ def _sendto_shortcut_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> N
 
 
 def _media_remote_removal_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.setenv("APPDATA", str(tmp_path / "AppData" / "Roaming"))
     startup = setup_media_remote._startup_dir()
     startup.mkdir(parents=True)
     lnk = startup / setup_media_remote.LNK_NAME
@@ -518,6 +516,7 @@ def _atk_acl_restore_blocked(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) ->
 
 
 def _agents_generations_registry_unreadable(monkeypatch: pytest.MonkeyPatch, _tmp_path: Path) -> None:
+    monkeypatch.setattr(prune_agents_generations.service_prune, "_service_processes", list)
     monkeypatch.setattr(prune_agents_generations.service_prune, "prune", _raise(OSError("generations.lock")))
 
 

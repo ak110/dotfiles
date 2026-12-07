@@ -18,7 +18,7 @@ from agent_toolkit._common import (
     session_layout,
     status_reader,
 )
-from agent_toolkit._common.next_action import ActionableError, recover_from_failure, report, with_next_action
+from agent_toolkit._common.next_action import ActionableError, recover_from_failure, report_failure, with_next_action
 
 TOOLS = {
     "start": "start",
@@ -57,10 +57,10 @@ def dispatch(args: argparse.Namespace, environment: Mapping[str, str]) -> int:
     try:
         current = _conversation_generation(registry, caller.environment) or registry.current()
     except ActionableError as error:
-        report(str(error), next_action=error.next_action)
+        report_failure(str(error), next_action=error.next_action)
         return 4
     if current is None:
-        report(
+        report_failure(
             f"管理サービスが起動していないため、{tool}を実行していません。管理領域: {registry.directory}"
             + _isolation_note(caller),
             next_action=recover_from_failure(
@@ -94,7 +94,7 @@ def dispatch(args: argparse.Namespace, environment: Mapping[str, str]) -> int:
         print(service_rpc.unsent_call(tool, error).message)
         return 1
     except (OSError, EOFError, RuntimeError, TimeoutError) as error:
-        report(
+        report_failure(
             f"{tool}の成否を確定できません: {type(error).__name__}: {error}",
             next_action="同じ操作を直ちに再発行せず、`atk agents list`と`atk agents show <session_id>`で状態を確かめる",
         )

@@ -8,6 +8,7 @@ import pathlib
 import re
 import stat
 import subprocess
+import sys
 
 # 1回のcommitでGitは全hook名ぶんこのモジュールを起動し、多くは既存hookへの転送だけで終わる。  # pyfltr: allow-comment
 # commit本文の検査と一時リポジトリの判定だけが使う依存は、使う時まで読み込まない。  # pyfltr: allow-comment
@@ -16,10 +17,7 @@ lazy import psutil
 from agent_toolkit._common import commit_hook_environment, inherited_venv, process_scan
 from agent_toolkit._git import command as git_command
 lazy from agent_toolkit._atk import outcome
-lazy from agent_toolkit._atk.managed_temp import paths
-lazy from agent_toolkit._atk.managed_temp.creation import find_session_temp
-lazy from agent_toolkit._atk.managed_temp.errors import ManagedTempError
-lazy from agent_toolkit._common import fixture_commit_scope, next_action
+lazy from agent_toolkit._common import next_action
 lazy from agent_toolkit._common.shell_segments import ExecutionSegment
 lazy from agent_toolkit._hooks.notice_text import GIT_COMMIT_RECHECK_FIX
 lazy from agent_toolkit._hooks.pretooluse import shell_checks_git
@@ -41,13 +39,16 @@ def _existing_hook(name: str, directory: pathlib.Path, original: dict[str, str])
     return path if path.resolve().parent != directory.resolve() and _executable_hook(path) else None
 
 
-def _forward_existing(name: str, arguments: list[str], directory: pathlib.Path, original: dict[str, str]) -> int:
+def _forward_existing(
+    name: str, arguments: list[str], directory: pathlib.Path, original: dict[str, str], *, stdin: bytes | None = None
+) -> int:
     path = _existing_hook(name, directory, original)
     if path is None:
         return 0
     return subprocess.run(  # noqa: S603
         ["sh", "-c", 'exec "$@"', name, str(path), *arguments],  # noqa: S607
         env=original,
+        input=stdin,
         check=False,
     ).returncode
 
@@ -152,49 +153,62 @@ def _warn_message(body: bytes, original: dict[str, str]) -> None:
             )
 
 
-def session_fixture_scope(cwd: pathlib.Path, session_id: str) -> pathlib.Path | None:
-    try:
-        if not session_id or not cwd.is_relative_to(paths.temp_root_path()):
-            return None
-        session_root = find_session_temp(session_id)
-        if session_root is None:
-            return None
-        resolved = cwd.resolve(strict=True)
-        relative = resolved.relative_to(session_root.resolve(strict=True))
-        if len(relative.parts) >= 3 and relative.parts[1] == "pytest":
-            return resolved.parents[len(relative.parts) - 2]
-    except OSError, ValueError, ManagedTempError:
-        return None
-    return None
+_ZERO_OID = re.compile(r"0+")
+_AGENT_TRAILER = re.compile(r"^Co-Authored-By:.*<noreply@[^>]*>\s*$", re.IGNORECASE | re.MULTILINE)
 
 
-def is_fixture_repository(root: pathlib.Path, cwd: pathlib.Path, session_id: str, environment: dict[str, str]) -> bool:
-    if not cwd.is_relative_to(root):
-        return False
+def _git_text(original: dict[str, str], *arguments: str) -> str:
+    return git_command.run(
+        list(arguments), env=original, capture_output=True, check=True, text=True, recover_stale_lock=False
+    ).stdout
+
+
+def _push_format_violations(refs: bytes, original: dict[str, str]) -> list[tuple[str, str, list[str]]]:
+    """pushする未公開のcommitのうち、エージェントが作ったcommitの書式の違反を古い順に返す。pyfltr: allow-comment"""
+    if not _git_text(original, "for-each-ref", "--format=%(refname)", "refs/remotes").strip():
+        return []
+    commits: dict[str, None] = {}
+    for line in refs.decode("utf-8", errors="replace").splitlines():
+        fields = line.split()
+        if len(fields) != 4 or _ZERO_OID.fullmatch(fields[1]):
+            continue
+        excluded = [] if _ZERO_OID.fullmatch(fields[3]) else [fields[3]]
+        listed = _git_text(original, "rev-list", "--reverse", fields[1], "--not", *excluded, "--remotes")
+        commits.update(dict.fromkeys(listed.split()))
+    found = []
+    for oid in commits:
+        message = _git_text(original, "log", "-1", "--format=%B", oid).rstrip("\n")
+        if not _AGENT_TRAILER.search(message):
+            continue
+        violations = shell_checks_git._git_commit_format_violations((message,))  # noqa: SLF001  # pylint: disable=protected-access
+        if violations:
+            found.append((oid, message.partition("\n")[0], [violation.body for violation in violations]))
+    return found
+
+
+def _check_push(refs: bytes, original: dict[str, str]) -> int:
     try:
-        result = git_command.run(
-            [
-                "rev-parse",
-                "--path-format=absolute",
-                "--show-toplevel",
-                "--absolute-git-dir",
-                "--git-common-dir",
-                "--git-path",
-                "objects",
-            ],
-            cwd=cwd,
-            env=environment,
-            text=True,
-            capture_output=True,
-            recover_stale_lock=False,
+        found = _push_format_violations(refs, original)
+        head = _git_text(original, "rev-parse", "HEAD").strip() if found else ""
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        next_action.report(
+            f"警告: pushするcommitの書式を検査できなかった（{error}）。pushは止めない",
+            next_action="pushしたcommitの本文を`git log`で確かめ、書式の誤りがあれば直して再度pushしてください。",
         )
-    except OSError, subprocess.SubprocessError:
-        return False
-    locations = result.stdout.splitlines()
-    if result.returncode != 0 or len(locations) != 4:
-        return False
-    worktree, git_dir, common_dir, objects = map(pathlib.Path, locations)
-    return fixture_commit_scope.initialized_repository(root, worktree, git_dir, common_dir, objects, session_id, environment)
+        return 0
+    if not found:
+        return 0
+    lines = ["pushを拒否した: commitメッセージの書式に誤りのある未公開のcommitがある。"]
+    for oid, subject, violations in found:
+        lines.append(f"- {oid[:12]} {subject}: {' '.join(violations)}")
+    oldest = found[0][0]
+    fix = (
+        "HEADだけなら`git commit --amend`で本文を直してください。"
+        if [oid for oid, _, _ in found] == [head]
+        else f"`git rebase -i {oldest[:12]}^`の`reword`で該当のcommitの本文を直してください。"
+    )
+    next_action.report("\n".join(lines), next_action=f"{fix}直した後に同じpushを再実行してください。")
+    return 1
 
 
 def has_agent_commit_context() -> bool:
@@ -204,13 +218,14 @@ def has_agent_commit_context() -> bool:
 def run_hook(name: str, arguments: list[str], directory: pathlib.Path) -> int:
     original = commit_hook_environment.original_environment(directory, os.environ)
     inherited_venv.restore_launch_environment(original)
+    if name == "pre-push" and has_agent_commit_context():
+        # 既存hookが標準入力を先に消費すると検査へrefの行が届かないため、先に読んで両方へ渡す。  # pyfltr: allow-comment
+        refs = sys.stdin.buffer.read()
+        status = _forward_existing(name, arguments, directory, original, stdin=refs)
+        return status or _check_push(refs, original)
     status = _forward_existing(name, arguments, directory, original)
     if status:
         return status
-    if name == "reference-transaction" and arguments == ["committed"] and original.get(fixture_commit_scope.SCOPE_ENV):
-        command = _parent_git_command()
-        if command is not None and command[0] == "init" and (git_dir := original.get("GIT_DIR")):
-            fixture_commit_scope.observe_initialization(pathlib.Path(git_dir), pathlib.Path.cwd(), original)
     if name != "commit-msg" or len(arguments) != 1:
         return 0
     command = _parent_git_command()

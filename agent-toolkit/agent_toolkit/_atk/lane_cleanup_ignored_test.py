@@ -24,6 +24,8 @@ from agent_toolkit._atk import agents_exit_session, lane, lane_activity, managed
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.lane_support import _create, _create_in, _invoke, _selection, partially_integrated
 
+pytestmark = pytest.mark.usefixtures("own_process_tree")
+
 
 @pytest.fixture(name="idle_lane")
 def _idle_lane(monkeypatch: pytest.MonkeyPatch) -> None:

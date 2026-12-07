@@ -96,6 +96,7 @@
 
 ## 形式検証の判定
 
+- wi-transfer: 形式検証の判定: 当てない（逐次の一覧・表示・削除で、削除の同期の競合はwi-submit-syncの検証が扱う）
 - process-loop-supervisor: 形式検証の判定: 当てない（`run.lock`でスーパーバイザーは1つで、起動し直しも状態をファイルだけに持つ。経路の試験で届く）
 - process-loop-orchestration: 形式検証の判定: 当てない（書き手はスーパーバイザー1つで、配送の少なくとも1回とkill時点ごとの再送は`supervisor_test.py`のクラッシュ点の試験が網羅する）
 - process-loop-orchestrator-instructions・process-loop-screen・hook-delivery・update-dotfiles: 形式検証の判定: 当てない（並行する更新や状態遷移を持たないか、逐次の処理である）
@@ -138,6 +139,12 @@
 
 `SKILL.md`と`hooks.json`の変更も、持ち主のglobで経路の試験が選ばれた。
 どの経路にも触れない変更（本書の1行）では重要経路0件、台帳の変更では10経路の69件が選ばれた。
+
+### 経路の追加（2026年12月7日）
+
+ユーザーが別環境へWIを移すbatで使う`atk wi list --pull`・`show --all --skip-pull`・`rm --all --skip-pull`（等号付きの`--target-repo`を複数）を経路`wi-transfer`として載せた（ユーザーの要望）。
+`listing.py`はprocess-loop-selectionの持ち主のため、同じ試験をprocess-loop-selectionの`tests`にも加え、どちらの持ち主の変更でも選ばれるようにした。
+`show.py`の`--all`で`--target-repo`の条件を外す変更で、選定（`golden_paths.matched_paths`）が`wi-transfer`を選び、経路の試験が失敗することを手元で確かめた。
 
 ### CIでの配線の確認
 

@@ -23,6 +23,9 @@ def _partially_processed(record: dict) -> None:
     pathlib.Path(record["selection_file"]).unlink(missing_ok=True)
 
 
+pytestmark = pytest.mark.usefixtures("own_process_tree")
+
+
 @pytest.mark.skipif(os.name != "posix", reason="旧起動入口と外部リンクをPOSIXの実worktreeで試す")
 @pytest.mark.parametrize(
     ("operation", "change"),

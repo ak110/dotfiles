@@ -43,7 +43,7 @@ def test_list_snapshot_precedes_filters(
 ) -> None:
     notes = _setup_notes(tmp_path)
     for state in ("inbox", "processing", "hold", "adopted", "rejected"):
-        path = _write_awi_file(notes, f"{state}.md", source="human")
+        path = _write_awi_file(notes, f"{state}.md", source="user-issue")
         path.write_text(path.read_text(encoding="utf-8").replace("state: inbox", f"state: {state}"), encoding="utf-8")
     _write_uwi_file(notes, "unanswered.md", answer="")
     _write_awi_file(notes, "20261110-123456-001.md")
@@ -63,7 +63,7 @@ def test_list_snapshot_precedes_filters(
                 "--count",
                 "--state=inbox",
                 "--type=awi",
-                "--source=human",
+                "--source=user-issue",
                 *target,
                 "--snapshot-output",
                 str(baseline),
@@ -93,8 +93,8 @@ def test_list_snapshot_precedes_filters(
         path.write_text(text, encoding="utf-8")
     new_names = {"20261110-123456-002.md", "20261109-233456-001.md"}
     for name in new_names:
-        _write_awi_file(notes, name, source="human")
-    _write_uwi_file(notes, "new-uwi.md", answer="回答", source="human")
+        _write_awi_file(notes, name, source="user-issue")
+    _write_uwi_file(notes, "new-uwi.md", answer="回答", source="user-issue")
     _write_awi_file(notes, "new-agent.md", source="agent")
     for output in ("--jsonl", "--summary-only", "--count", "--no-jsonl"):
         with pytest.raises(SystemExit) as result:
@@ -107,7 +107,7 @@ def test_list_snapshot_precedes_filters(
                     *target,
                     "--state=inbox",
                     "--type=awi",
-                    "--source=human",
+                    "--source=user-issue",
                     "--new-since",
                     str(baseline),
                 ],

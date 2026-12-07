@@ -286,7 +286,7 @@ def main(argv: list[str] | None = None) -> int:
                 names=set(args.wi) if args.wi else None,
                 candidate_file=args.candidate_file,
             )
-        except (OSError, ValueError, subprocess.SubprocessError) as error:
+        except (OSError, ValueError, subprocess.SubprocessError, _next_action.ActionableError) as error:
             restore = "対象と系統に対応する選定原本・worktree・WIキューを復元し、同じ照合を再実行する"
             if isinstance(error, InputError) and not before_addition:
                 _next_action.report(error.reason, next_action=restore)
@@ -365,16 +365,13 @@ def main(argv: list[str] | None = None) -> int:
             pending = _selection.pending_lanes(selection)
             pending = _publication_pending(selection, pending, set(args.publication_lane or []), set(args.publication_wi or []))
         except (InputError, ValueError) as error:
-            _next_action.report(str(error), next_action=_FIX_CONTENT)
+            _next_action.report_failure(str(error), next_action=_FIX_CONTENT)
             return 2
         if pending:
-            for row in pending:
-                print(f"未統合: {json.dumps(row, ensure_ascii=False)}", file=sys.stderr)
-            print(
-                _next_action.next_action_line(
-                    "未起動・未完了レーンを開始・継続する。延期するWIは理由・解除条件・再開位置を検収する"
-                ),
-                file=sys.stderr,
+            _next_action.report_failure(
+                "\n".join(f"未統合: {json.dumps(row, ensure_ascii=False)}" for row in pending),
+                preview_reason=f"未統合のレーンが{len(pending)}件ある",
+                next_action="未起動・未完了レーンを開始・継続する。延期するWIは理由・解除条件・再開位置を検収する",
             )
             return 1
         if args.publication_wi is not None:
@@ -420,7 +417,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         original_output = _output_contents(args.output) if args.output is not None else None
     except OSError as error:
-        _next_action.report(str(error), next_action="保存先を確認して同じ操作を再実行する")
+        _next_action.report_failure(str(error), next_action="保存先を確認して同じ操作を再実行する")
         return 2
     try:
         work_dir = _resolve_work_dir(args.work_dir)
@@ -593,13 +590,15 @@ def main(argv: list[str] | None = None) -> int:
             initial_assignment=args.generate,
         )
     except InputError as error:
-        _next_action.report(error.reason, next_action=error.next_action)
+        _next_action.report_failure(error.reason, next_action=error.next_action)
         return 2
-    for error in errors:
-        print(error.reason, file=sys.stderr)
     if errors:
         actions = list(dict.fromkeys(error.next_action for error in errors))
-        print(_next_action.next_action_line("。".join([*actions, _NEXT_RERUN])), file=sys.stderr)
+        _next_action.report_failure(
+            "\n".join(error.reason for error in errors),
+            preview_reason=f"選定に修正が必要な診断が{len(errors)}件ある",
+            next_action="。".join([*actions, _NEXT_RERUN]),
+        )
         return 1
     if args.output is not None:
         try:
@@ -616,7 +615,7 @@ def main(argv: list[str] | None = None) -> int:
                     observation_lanes=observation_lanes,
                 )
         except (OSError, ValueError) as error:
-            _next_action.report(str(error), next_action="保存先を確認して同じ統合操作を再実行する")
+            _next_action.report_failure(str(error), next_action="保存先を確認して同じ統合操作を再実行する")
             return 2
         print(f"統合結果: {args.output.resolve()}")
     # 目標の設定は先行する`check`の呼出しで検証済みのため、ここでは読込の失敗が起きない。

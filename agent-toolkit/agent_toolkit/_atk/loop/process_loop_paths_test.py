@@ -111,6 +111,8 @@ def _agents(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> _Agents:
     monkeypatch.setattr(runner.sessions, "Waiter", _Waiter)
     monkeypatch.setattr(runner.children, "ensure_service", lambda session_id: None)
     monkeypatch.setattr(runner, "generation", lambda root: "gen-1")
+    # 手元のdotfilesの公開中の配布物へ移らず、試験のコードのまま動かす。  # pyfltr: allow-comment
+    monkeypatch.setattr(runner, "published_root", lambda running: None)
     monkeypatch.setattr(runner, "_TICK_SECONDS", 0.0)
     monkeypatch.setattr(runner, "_CHECK_SECONDS", 0.0)
     for name in (

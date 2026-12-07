@@ -1,8 +1,11 @@
+import asyncio
 import inspect
 import json
 import os
 import pathlib
 import shlex
+import shutil
+import socket
 import subprocess
 import sys
 import textwrap
@@ -10,12 +13,15 @@ import typing
 import venv
 from datetime import UTC, datetime
 
+import psutil
 import pytest
 from platformdirs import windows
 
+from agent_toolkit._agents_server import codex_weekly_reserve, manager_start
+from agent_toolkit._atk import config, usage_refresh
 from agent_toolkit._atk.managed_temp import auto_sweep
 from agent_toolkit._atk.wi import background_sync
-from agent_toolkit._common import runtime_environment, state_paths
+from agent_toolkit._common import codex_models, runtime_environment, state_paths, usage_observation
 from agent_toolkit._hooks import plugin_resources
 from agent_toolkit._testing import isolation
 from agent_toolkit._testing.loop_isolation_support import assert_loop_scope_isolation
@@ -61,17 +67,6 @@ def _assert_sentinel_preserved(python: pathlib.Path, marker: pathlib.Path) -> No
 
 def test_development_state_isolated_by_default(tmp_path: pathlib.Path) -> None:
     isolation.assert_development_state_isolated(tmp_path)
-
-
-def test_background_work_is_not_started_by_default(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    def unexpected(*_args: object, **_kwargs: object) -> typing.Never:
-        pytest.fail("通常試験が裏の同期や掃引を開始した")
-
-    monkeypatch.setattr(background_sync.sync, "has_remote", unexpected)
-    monkeypatch.setattr(auto_sweep, "_start_worker", unexpected)
-    background_sync.schedule_if_stale(tmp_path)
-    background_sync.schedule(tmp_path, wait_for_worker=True)
-    auto_sweep.schedule(datetime(2026, 12, 3, tzinfo=UTC))
 
 
 @pytest.mark.windows
@@ -428,6 +423,8 @@ def test_parent_update_and_config_override_environment_removed(tmp_path: pathlib
                     "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "CODEX_SESSION_ID", "CLAUDE_ENV_FILE",
                     "AGENT_TOOLKIT_COMMIT_HOOKS", "AGENT_TOOLKIT_RUN_SKILL_ID",
                     "AGENT_TOOLKIT_COMMIT_CLAUDE_ROOT", "AGENT_TOOLKIT_COMMIT_CLAUDE_UV",
+                    "AGENT_TOOLKIT_UNKNOWN_FOR_TEST", "CLAUDE_UNKNOWN_FOR_TEST", "HERDR_UNKNOWN_FOR_TEST",
+                    "AGENT_TOOLKIT_STORAGE_ROOT", "AGENT_TOOLKIT_ALLOW_USER_STORAGE",
                 )
                 leaked = [name for name in session_names if name in os.environ]
                 assert not leaked, leaked
@@ -460,6 +457,11 @@ def test_parent_update_and_config_override_environment_removed(tmp_path: pathlib
         "AGENT_TOOLKIT_COMMIT_CLAUDE_ROOT": str(tmp_path / "parent-plugin-root"),
         "AGENT_TOOLKIT_COMMIT_CLAUDE_UV": str(tmp_path / "parent-uv"),
         "AGENT_TOOLKIT_RUN_SKILL_ID": "parent-run",
+        "AGENT_TOOLKIT_UNKNOWN_FOR_TEST": "parent",
+        "CLAUDE_UNKNOWN_FOR_TEST": "parent",
+        "HERDR_UNKNOWN_FOR_TEST": "parent",
+        "AGENT_TOOLKIT_STORAGE_ROOT": str(tmp_path / "parent-storage"),
+        "AGENT_TOOLKIT_ALLOW_USER_STORAGE": "1",
         "PARENT_VENV_BIN": str(tmp_path / "parent-venv" / "bin"),
     }
     environment["PATH"] = os.pathsep.join((environment["PARENT_VENV_BIN"], environment["PATH"]))
@@ -532,6 +534,9 @@ def test_child_uv_uses_test_project_after_fixture_isolation(
         textwrap.dedent("""\
             import os, subprocess, sys
 
+            import pytest
+
+            @pytest.mark.real_host
             def test_uv(tmp_path):
                 environment = dict(os.environ)
                 project = tmp_path / "project"
@@ -593,3 +598,198 @@ def test_live_agents_restore_preserves_isolated_state(
     assert os.environ["HOME"] == str(host_home)
     with runtime_environment.bind(runtime_environment.CallerContext(dict(os.environ), tmp_path)):
         assert state_paths.state_dir(os_name=os_name) == state_base / "agent-toolkit"
+
+
+def test_own_process_tree_lists_only_descendants_without_reading_other_processes(
+    own_process_tree: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse_host_table(*_args: object, **_kwargs: object) -> object:
+        raise AssertionError("ホスト全体のプロセス表を読んだ")
+
+    monkeypatch.setattr(isolation, "unrestricted_process_iter", refuse_host_table)
+    with subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE) as child:
+        try:
+            own = {os.getpid(), *(process.pid for process in psutil.Process().children(recursive=True))}
+            listed = {process.pid: process.info for process in psutil.process_iter(["pid"])}
+            assert {os.getpid(), child.pid} <= set(listed) <= own
+            assert listed[child.pid] == {"pid": child.pid}
+            assert {os.getpid(), child.pid} <= set(psutil.pids()) <= own
+        finally:
+            assert child.stdin is not None
+            child.stdin.close()
+            child.wait(timeout=10)
+
+
+@pytest.mark.parametrize(
+    ("argv", "expected"),
+    [
+        (["ssh", "host", "true"], "SSH"),
+        (["ssh", "-F", "config", "-G", "--", "host"], None),
+        (["/usr/bin/uv", "tool", "install", "x"], "実インストーラー"),
+        (["chezmoi", "apply"], "実インストーラー"),
+        ([sys.executable, "-m", "pip", "install", "x"], "実インストーラー"),
+        (["chezmoi", "execute-template"], None),
+        (["uv", "run", "python"], None),
+        (["git", "status"], None),
+        (["ps", "-e", "-o", "pid=,pgid=,stat="], "実OSのプロセス走査"),
+        (["/usr/bin/pgrep", "-f", "agent"], "実OSのプロセス走査"),
+        ("pidof codex", "実OSのプロセス走査"),
+        ([r"C:\Windows\System32\tasklist.exe", "/NH"], "実OSのプロセス走査"),
+    ],
+)
+def test_real_host_operation_classifies_child_commands(argv: list[str], expected: str | None) -> None:
+    assert isolation.real_host_operation(argv) == expected
+
+
+@pytest.mark.parametrize(
+    ("path", "expected"),
+    [
+        ("/proc", True),
+        ("/proc/", True),
+        (b"/proc", True),
+        (pathlib.PurePosixPath("/proc"), True),
+        ("/proc/self/task", False),
+        ("/proc/1", False),
+        ("/process", False),
+        (".", False),
+        (3, False),
+    ],
+)
+def test_lists_procfs_matches_only_the_process_table(path: object, expected: bool) -> None:
+    assert isolation.lists_procfs(path) is expected
+
+
+def test_unmarked_test_is_refused_real_host_operations(request: pytest.FixtureRequest) -> None:
+    with pytest.raises(AssertionError, match="実OSのプロセス走査"):
+        list(psutil.process_iter())
+    with pytest.raises(AssertionError, match="実OSのプロセス走査"):
+        psutil.pids()
+    with pytest.raises(AssertionError, match="SSH"):
+        subprocess.run(["ssh", "-V"], check=False)
+    with pytest.raises(AssertionError, match="実インストーラー"):
+        subprocess.run(["uv", "tool", "install", "probe"], check=False)
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe, pytest.raises(AssertionError, match="実ネットワーク"):
+        probe.connect(("192.0.2.1", 9))
+    with pytest.raises(AssertionError, match="実OSのプロセス走査"):
+        subprocess.run(["ps", "-e"], check=False)
+    with pytest.raises(AssertionError, match="実OSのプロセス走査"):
+        os.listdir("/proc")
+    with pytest.raises(AssertionError, match="実OSのプロセス走査"):
+        os.scandir("/proc")
+    with pytest.raises(AssertionError, match="実OSのプロセス走査"):
+        list(pathlib.Path("/proc").iterdir())
+    with pytest.raises(AssertionError, match="実OSのプロセス走査"):
+        next(os.walk("/proc"))
+    refused = request.node.stash[isolation.REFUSED_OPERATIONS]
+    assert len(refused) == 10
+    # 試験の終了時の失敗は、意図して起こした拒否では起こさない。  # pyfltr: allow-comment
+    refused.clear()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="偽のコマンドをPOSIXのシェルスクリプトで作る")
+def test_fake_command_created_by_the_test_is_not_refused(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+) -> None:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    fake_ssh = bin_dir / "ssh"
+    fake_ssh.write_text("#!/bin/sh\nexit 7\n", encoding="utf-8")
+    fake_ssh.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+    assert subprocess.run(["ssh", "-V"], check=False).returncode == 7
+    assert subprocess.run([str(fake_ssh)], check=False).returncode == 7
+    environment = {**os.environ, "PATH": os.environ["PATH"].split(os.pathsep, 1)[1]}
+    with pytest.raises(AssertionError, match="SSH"):
+        subprocess.run(["ssh", "-V"], env=environment, check=False)
+    linked = tmp_path / "linked"
+    linked.mkdir()
+    (linked / "ssh").symlink_to("/bin/true")
+    with pytest.raises(AssertionError, match="SSH"):
+        subprocess.run([str(linked / "ssh")], check=False)
+    copied = tmp_path / "copied"
+    copied.mkdir()
+    shutil.copy("/bin/true", copied / "ssh")
+    with pytest.raises(AssertionError, match="SSH"):
+        subprocess.run([str(copied / "ssh")], check=False)
+    assert subprocess.run(["ssh", "-V"], executable=fake_ssh, env=environment, check=False).returncode == 7
+    with pytest.raises(AssertionError, match="SSH"):
+        subprocess.run([str(fake_ssh)], executable="/bin/true", check=False)
+    with pytest.raises(AssertionError, match="SSH"):
+        subprocess.run(["ssh", "-V"], env={"HOME": str(tmp_path)}, check=False)
+    request.node.stash[isolation.REFUSED_OPERATIONS].clear()
+
+
+def test_children_of_the_test_process_are_listed_by_psutil_itself() -> None:
+    with subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE) as child:
+        try:
+            assert child.pid in [process.pid for process in psutil.Process().children()]
+        finally:
+            assert child.stdin is not None
+            child.stdin.close()
+            child.wait(timeout=10)
+
+
+def test_loopback_connections_are_not_refused() -> None:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server:
+        server.bind(("127.0.0.1", 0))
+        server.listen(1)
+        with socket.create_connection(server.getsockname(), timeout=5):
+            pass
+
+
+@pytest.mark.real_host
+def test_marked_test_keeps_real_host_operations() -> None:
+    assert os.getpid() in psutil.pids()
+
+
+def test_background_work_is_not_started_under_common_isolation(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    started: list[str] = []
+    popen_init = typing.cast(typing.Callable[..., None], subprocess.Popen.__init__)
+
+    def recording_popen(self: object, args: object, *rest: object, **kwargs: object) -> None:
+        started.append(f"子プロセス: {args!r}")
+        popen_init(self, args, *rest, **kwargs)
+
+    async def recording_app_server(*_args: object, **_kwargs: object) -> object:
+        started.append("Codexの利用枠の取得")
+        raise RuntimeError("試験では取得しない")
+
+    def recording_identity(*_args: object, **_kwargs: object) -> object:
+        started.append("Claudeの利用枠の取得")
+        raise ValueError("試験では取得しない")
+
+    def recording(label: str) -> typing.Callable[..., typing.Never]:
+        def record(*_args: object, **_kwargs: object) -> typing.Never:
+            started.append(label)
+            raise AssertionError(label)
+
+        return record
+
+    monkeypatch.setattr(subprocess.Popen, "__init__", recording_popen)
+    monkeypatch.setattr(background_sync.sync, "has_remote", recording("裏同期の判定"))
+    monkeypatch.setattr(auto_sweep, "_start_worker", recording("掃引の起動"))
+    monkeypatch.setattr(codex_models, "with_app_server", recording_app_server)
+    monkeypatch.setattr(usage_refresh, "_claude_identity", recording_identity)
+    notes = tmp_path / "private-notes"
+    config.resolve_mutable_setting("session_review_auto_start")
+    background_sync.schedule_if_stale(notes)
+    background_sync.schedule(notes, wait_for_worker=True)
+    auto_sweep.schedule(datetime(2026, 12, 3, tzinfo=UTC))
+    assert usage_refresh.refresh(quiet=True) == []
+    usage_refresh.ensure_fresh(force=True)
+    usage_refresh.refresh_for_display(force=True)
+    assert usage_refresh.read_antigravity_usage() == []
+    assert usage_refresh.refresh_claude(typing.cast(typing.Any, None), None) == []
+    asyncio.run(codex_weekly_reserve.refresh())
+    manager_start._refresh_claude_quota("delegate")  # pylint: disable=protected-access
+    assert usage_observation.state_dir().is_relative_to(tmp_path)
+    usage_observation.snapshot()
+    assert started == []
+
+    isolation.allow_usage_refresh(monkeypatch)
+    errors = usage_refresh.refresh(quiet=True)
+    assert started[:1] == ["Codexの利用枠の取得"]
+    assert errors and errors[0].startswith("Codex: RuntimeError")
+    started.clear()
+    asyncio.run(codex_weekly_reserve.refresh())
+    assert started == ["Codexの利用枠の取得"]

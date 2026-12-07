@@ -9,8 +9,6 @@ import sys
 from collections.abc import Callable
 from typing import Any, cast
 
-lazy import platformdirs
-
 from agent_toolkit._atk import claude_code_mode, config_env, config_repositories_cli, config_shared_migration, config_usage
 from agent_toolkit._atk import config_settings as _config_settings
 from agent_toolkit._atk import help_text as _atk_help
@@ -51,6 +49,7 @@ from agent_toolkit._common import (
     env_values,
     model_catalog,
     runtime_environment,
+    storage_locations,
     usage_observation,
     usage_settings,
 )
@@ -165,11 +164,10 @@ def _warn_private_notes_typo() -> None:
 
 def _setting_paths(home: pathlib.Path) -> dict[str, str]:
     _warn_private_notes_typo()
-    # Windowsでappnameがappauthorとしても付与される二重階層を防ぐ。
     return {
         "config_dir": str(_config_settings.config_dir()),
         "state_dir": str(_state_paths.state_dir()),
-        "data_dir": str(pathlib.Path(platformdirs.user_data_dir("agent-toolkit", appauthor=False))),
+        "data_dir": str(storage_locations.data_dir()),
         "private_notes": str(_private_notes.default_private_notes(home)),
     }
 

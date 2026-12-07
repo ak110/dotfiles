@@ -63,7 +63,6 @@ def test_build_options_inherits_parent_settings(
 
     monkeypatch.setitem(sys.modules, "claude_agent_sdk", types.SimpleNamespace(ClaudeAgentOptions=Options))
     monkeypatch.setattr(claude_options, "_parent_settings", lambda: settings)
-    monkeypatch.setattr(claude_settings, "state_dir", lambda: tmp_path / "state")
 
     options = claude._build_options(str(tmp_path), "model", "medium", launch_kind=launch_kind, root_session_id="root")
     merged = captured["settings"]

@@ -191,6 +191,15 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         help="Git統合前の入力是正から再開し、最新統合先へ追随する。同条件成功を再利用し、必要な検証後に統合する。",
     )
     integrate_parser.add_argument(
+        "--check-only",
+        action="store_true",
+        help=(
+            "統合と同じ判定で入力（manifest、WI集合、承認HEAD、WI: trailer）だけを確かめ、"
+            "所有登録・統合先・レーンのbranchを変えない。統合準備の報告の前に使う。"
+            "合格すると統合時に実行するリポジトリの検証のargvをproject_verificationで返す。"
+        ),
+    )
+    integrate_parser.add_argument(
         "--session-id", help="操作する会話。割当のWIのリースと照合する。省略すると実行環境から解決する。"
     )
     integrate_parser.add_argument(

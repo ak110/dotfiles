@@ -37,18 +37,25 @@ def read_judgment(path: pathlib.Path) -> dict[str, Any] | None:
     return value
 
 
-def lanes() -> frozenset[str] | None:
+def lane_wis() -> dict[str, frozenset[str]] | None:
     try:
         registrations = lane_records.list_resources()
         if registrations["errors"]:
             return None
-        return frozenset(
-            f"{row['record_path']}:{row['record'].get('created_at', '')}"
+        return {
+            f"{row['record_path']}:{row['record'].get('created_at', '')}": frozenset(
+                map(str, lane_records.allocation(dict(row["record"]))["lane_wis"])
+            )
             for row in registrations["records"]
             if row["record"].get("ready") is True and (row["record"].get("integration") or {}).get("phase") != "finalized"
-        )
+        }
     except OSError, ValueError, AttributeError:
         return None
+
+
+def lanes() -> frozenset[str] | None:
+    wis = lane_wis()
+    return None if wis is None else frozenset(wis)
 
 
 def update(directory: pathlib.Path, session_id: str | None, field: str, text: str) -> None:

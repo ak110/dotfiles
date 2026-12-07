@@ -20,6 +20,8 @@ from pytools._internal.codex_plugin_manifests_test_helpers import _CODEX_HOOK_PR
 from pytools._internal.codex_plugin_manifests_test_helpers import _proxy_endpoint as _proxy_endpoint
 from pytools._internal.codex_plugin_manifests_test_helpers import manifest_root_fixture as manifest_root_fixture
 
+pytestmark = pytest.mark.usefixtures("own_process_tree")
+
 
 def test_worktree_and_install_catalogs_have_distinct_names(manifest_root: Path) -> None:
     assert subject.sync(manifest_root, for_install=True)

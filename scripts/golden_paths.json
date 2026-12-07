@@ -28,9 +28,9 @@
       "formal_verification": []
     },
     "process-loop-orchestration": {
-      "summary": "ユーザーの伝言（tell）・担当のturn終了・リリース便の締切をオーケストレーターのturnの区切りで1回だけ届け、オーケストレーターのhandoffで後任へ引き継ぎ、execをスーパーバイザーの会話IDで実行する",
+      "summary": "ユーザーの伝言（tell）・担当のturn終了・リリース便の締切・1時間ごとの監査役の伝言をオーケストレーターのturnの区切りで1回だけ届け、オーケストレーターのhandoffで後任へ引き継ぎ、execをスーパーバイザーの会話IDで実行する",
       "entry": "atk wi process-loop tell / handoff / exec、agents_serverの待機記録",
-      "state": "process-loop/supervisor/のinbox/、state.json（pending・読み位置・オーケストレーターの世代）、handoff.json、handoffs/",
+      "state": "process-loop/supervisor/のinbox/、state.json（pending・読み位置・オーケストレーターの世代・監査役）、handoff.json、handoffs/、audit/",
       "owners": [
         "agent-toolkit/agent_toolkit/_atk/loop/supervisor.py",
         "agent-toolkit/agent_toolkit/_atk/loop/cli.py",
@@ -44,6 +44,7 @@
         "agent-toolkit/agent_toolkit/_atk/loop/supervisor_test.py::test_a_crash_after_delivery_repeats_items_with_the_same_ids",
         "agent-toolkit/agent_toolkit/_atk/loop/retention_test.py::test_records_past_the_retention_are_removed_but_pending_and_current_handoff_stay",
         "agent-toolkit/agent_toolkit/_atk/loop/process_loop_paths_test.py::test_run_removes_the_legacy_records_and_keeps_the_current_ones",
+        "agent-toolkit/agent_toolkit/_atk/loop/supervisor_audit_test.py::test_audit_findings_reach_the_orchestrator_and_the_next_audit",
         "agent-toolkit/agent_toolkit/atk_commands_test.py::test_tell_reaches_the_supervisor_inbox_only_from_a_user_conversation"
       ],
       "formal_verification": []
@@ -108,7 +109,8 @@
         "agent-toolkit/agent_toolkit/_atk/process_flow_e2e_test.py::test_selection_lane_integration_and_next_selection",
         "agent-toolkit/agent_toolkit/_atk/wi/lease_test.py::test_start_processing_writes_lease_that_its_session_renews",
         "agent-toolkit/agent_toolkit/_atk/wi/lease_test.py::test_holder_loses_when_the_item_is_reclaimed_between_check_and_push",
-        "agent-toolkit/agent_toolkit/_atk/wi/merge_verification_test.py::test_cmd_edit_checks_merge_metadata_before_persisting_it"
+        "agent-toolkit/agent_toolkit/_atk/wi/merge_verification_test.py::test_cmd_edit_checks_merge_metadata_before_persisting_it",
+        "agent-toolkit/agent_toolkit/_atk/wi/transfer_commands_test.py::test_transfer_commands_select_only_the_listed_repositories"
       ],
       "formal_verification": [
         "git-sync-interleavings"
@@ -202,6 +204,21 @@
         "agent-toolkit/agent_toolkit/hook_test.py::test_registered_pretooluse_command_preserves_denial"
       ],
       "formal_verification": []
+    },
+    "wi-transfer": {
+      "summary": "別環境へWIを移すbatの組で、複数の--target-repoに当たるWIだけを一覧・表示・削除し、他のリポジトリのWIを残す",
+      "entry": "atk wi list --pull / show --all --skip-pull / rm --all --skip-pull（--target-repo=<repo>を複数）",
+      "state": "private-notesのWIファイルの削除とcommit",
+      "owners": [
+        "agent-toolkit/agent_toolkit/_atk/wi/show.py",
+        "agent-toolkit/agent_toolkit/_atk/wi/bulk.py",
+        "agent-toolkit/agent_toolkit/_atk/wi/entries.py",
+        "agent-toolkit/agent_toolkit/_atk/wi/cli_read_parsers.py",
+        "agent-toolkit/agent_toolkit/_atk/wi/cli_mutation_parsers.py"
+      ],
+      "tests": [
+        "agent-toolkit/agent_toolkit/_atk/wi/transfer_commands_test.py::test_transfer_commands_select_only_the_listed_repositories"
+      ]
     }
   }
 }

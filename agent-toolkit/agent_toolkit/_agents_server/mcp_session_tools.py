@@ -10,6 +10,7 @@ from pydantic import Field
 
 from agent_toolkit._agents_server import lane_naming, result_projection, service_forward_delivery, state, subagent_contract
 from agent_toolkit._agents_server.file_operations import run_file_operation
+from agent_toolkit._agents_server.session_listing import activity_summary, add_activity_summary
 from agent_toolkit._agents_server.tool_descriptions import (
     COMMAND_DESCRIPTION,
     CWD_DESCRIPTION,
@@ -25,6 +26,7 @@ from agent_toolkit._agents_server.tool_descriptions import (
     SEND_MESSAGE_EXTRA_PARAMS_DESCRIPTION,
     SEND_MESSAGE_INSTRUCTION_DESCRIPTION,
     SEND_MESSAGE_MESSAGE_DESCRIPTION,
+    SEND_MESSAGE_PREVIOUS_RESULT_BODY_DESCRIPTION,
     SEND_MESSAGE_PROMPT_DESCRIPTION,
     SEND_MESSAGE_TIMEOUT_DESCRIPTION,
     SESSION_ID_DESCRIPTION,
@@ -170,7 +172,7 @@ def register_session_tools(
             "summary_policy": summary_policy,
             "whole_contract_path": whole_contract_path,
         }
-        launch_requests.validate_start_inputs(mode, model_type=model_type, **inputs)
+        launch_requests.validate_start_inputs(mode, model_type=model_type, label=label, **inputs)
         launch = {**inputs, "cwd": cwd, "mode": mode, "label": label, "startup_profile": startup_profile}
         effective_type = model_type or agents_server_tools.START_MODE_MODEL_TYPES.get(mode)
         warnings = (
@@ -234,6 +236,15 @@ def register_session_tools(
                 )
                 if warnings:
                     response.setdefault("warnings", []).extend(warnings)
+                if (requested_head := (extra_params or {}).get("対象HEAD", "").strip()) and requested_head != params.get(
+                    "対象HEAD"
+                ):
+                    response.setdefault("warnings", []).append(
+                        {
+                            "scope": "startup-input",
+                            "message": f"`対象HEAD`を完全OIDへ置き換えた: {requested_head} → {params['対象HEAD']}",
+                        }
+                    )
                 if handoff_path is not None:
                     public = public_start_response(response)
                     public["handoff_record_path"] = str(handoff_path)
@@ -325,8 +336,14 @@ def register_session_tools(
         delivery_id: Annotated[
             str | None, Field(min_length=1, max_length=200, description=SEND_MESSAGE_DELIVERY_ID_DESCRIPTION)
         ] = None,
+        previous_result_body: Annotated[
+            Literal["inline", "path"], Field(description=SEND_MESSAGE_PREVIOUS_RESULT_BODY_DESCRIPTION)
+        ] = "inline",
     ) -> dict[str, Any]:
-        from agent_toolkit._agents_server.responses import public_send_message_response  # pylint: disable=import-outside-toplevel
+        from agent_toolkit._agents_server.responses import (  # pylint: disable=import-outside-toplevel
+            public_send_message_response,
+            refer_long_previous_result,
+        )
 
         if message is not None:
             if prompt is not None:
@@ -362,7 +379,10 @@ def register_session_tools(
                 **options,
             )
         recipient = _manager().launcher_session_id() if response.get("previous_result") else None
-        return public_send_message_response(response, recipient=recipient)
+        public = public_send_message_response(response, recipient=recipient)
+        if previous_result_body == "inline" or "previous_result" not in public:
+            return public
+        return await run_file_operation(refer_long_previous_result, public, session_id, recipient)
 
     @mcp.tool(
         name="collect_handoff",
@@ -403,6 +423,7 @@ def register_session_tools(
         title="実行中turnの中断",
         description=(
             "実行中turnへ中断を要求し、指定時間まで終了を待つ。\n"
+            "方針の訂正だけで済む時は中断せず`send_message`で伝え、作業の継続が不要な時か訂正が届かない時だけ使う。\n"
             "\n"
             "利用上限の解除待ちのsessionは、中断しなければ解除後に同じsessionで自動的に続行する。\n"
             "`timeout`の省略時は270秒を待機上限とし、`timeout=0`を指定すると、中断要求を配送した直後の状態を返す。\n"
@@ -521,6 +542,7 @@ def register_session_tools(
             await service.annotate_foreign_owners(response["sessions"])
         if service is not None and (generations := await service.generations()):
             response["server_generations"] = generations
+        add_activity_summary(response, activity_summary(response["sessions"]))
         return response
 
     @mcp.tool(

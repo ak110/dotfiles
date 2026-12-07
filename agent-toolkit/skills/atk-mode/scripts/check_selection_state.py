@@ -153,7 +153,9 @@ def _repair_lane_bound(selection_file: pathlib.Path, work_dir: pathlib.Path, out
             raise InputError("\n".join(error.reason for error in errors), next_action=_FIX_CONTENT)
         _save_selection(output, original, document, observation_lanes=set())
     except (OSError, ValueError) as error:
-        _next_action.report(str(error), next_action=error.next_action if isinstance(error, InputError) else _FIX_CONTENT)
+        _next_action.report_failure(
+            str(error), next_action=error.next_action if isinstance(error, InputError) else _FIX_CONTENT
+        )
         return 2
     print(f"保存先: {output.resolve()}\n対象候補: N={count}、上限B={_selection.lane_bound(count)}")
     if dropped:

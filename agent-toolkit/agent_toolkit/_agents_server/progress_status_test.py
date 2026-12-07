@@ -12,6 +12,7 @@ from agent_toolkit._agents_server import (
     delegation_ownership,
     progress_evidence,
     progress_evidence_lifecycle,
+    progress_findings,
     progress_history,
     progress_status,
     shared_layout,
@@ -22,6 +23,8 @@ from agent_toolkit._atk.wi.readiness import ReadinessResult
 from agent_toolkit._common import session_registry, state_paths
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.atk_support import _setup_notes, _write_awi_file
+
+pytestmark = pytest.mark.usefixtures("own_process_tree")
 
 
 def test_priority_publication_matches_current_unit_branch_and_receipt(tmp_path, monkeypatch, capsys):
@@ -145,12 +148,23 @@ def test_priority_integration_receipt_recovers_oid_after_lane_worktree_cleanup(t
     shared = git_repository.init_repository(tmp_path / "integration")
     head = git_repository.commit_all(shared, "integrated")
     names = ("20261203-085921-001.md", "20261203-090107-001.md")
-    lines = [
-        "統合完了",
-        f"統合後のHEAD: {head[:9]}",
-        f"adoptしたWI: {names[0]}",
-        f'adoptを延期したAWIとcommit: [{{"awi":"{names[1]}","commit":"{head[:9]}"}}]',
-    ]
+    report = tmp_path / "lanes" / "reports" / "lane-01-1-integrated.json"
+    report.parent.mkdir(parents=True)
+    outcome = {"plans": [], "adopted": [names[0]], "rejected": [], "deferred": [{"awi": names[1], "commit": head[:9]}]}
+    report.write_text(
+        json.dumps(
+            {
+                "lane_id": "lane-01",
+                "phase": "integrated",
+                "head": head,
+                "summary": "統合した",
+                "integrated_head": head,
+                "outcome": {**outcome, "agent_docs": [], "agent_docs_total": []},
+            }
+        ),
+        encoding="utf-8",
+    )
+    lines = ["統合完了", f"報告: {report}"]
     assert progress_evidence_lifecycle.integrated_receipt(lines, shared) == (head, frozenset(names))
     assert progress_evidence_lifecycle.integrated_receipt(["統合準備完了", *lines[1:]], shared) is None
     assert progress_evidence_lifecycle.integrated_receipt(lines, tmp_path) is None
@@ -414,3 +428,64 @@ def test_status_reconciles_leases_only_after_pull(tmp_path):
         released = git_repository.git_output(remote, "show", f"main:{relative}")
         assert "state: inbox" in released and "## 着手の解放" in released
     assert git_repository.git_output(local, "status", "--porcelain") == ""
+
+
+@pytest.mark.parametrize(
+    ("lane_sizes", "merge_lanes", "underfilled"),
+    [
+        pytest.param((1, 1, 1, 1), False, True, id="one-each-at-limit"),
+        pytest.param((10, 10, 10, 10), False, False, id="ten-each"),
+        pytest.param((1, 1, 1), False, False, id="below-limit"),
+        pytest.param((1, 1, 1, 1), True, False, id="merge-lanes-only"),
+    ],
+)
+def test_underfilled_lanes_are_reported_only_when_the_limit_is_full_with_waiting_work(
+    tmp_path, lane_sizes, merge_lanes, underfilled
+):
+    """上限4で通常のレーンが少ない件数のまま埋まり、着手可能なWIが待つ時だけ指摘する。  pyfltr: allow-comment"""
+    repo = ConfiguredRepository("example.test/team/repo", tmp_path, tmp_path / ".git", None)
+    waiting = [f"20261207-100000-{index:03}.md" for index in range(39)]
+    merge = "merge_branch: feat/fixture\n" if merge_lanes else ""
+    lanes, entries = {}, []
+    for lane, size in enumerate(lane_sizes):
+        names = frozenset(f"20261207-090000-{lane}{index:02}.md" for index in range(size))
+        lanes[f"session-{lane}"] = names
+        entries += [
+            (tmp_path / name, repo.repo_id, f"---\ntype: awi\nstate: processing\n{merge}---\n# WI\n", "processing", "awi")
+            for name in sorted(names)
+        ]
+    entries += [
+        (tmp_path / name, repo.repo_id, "---\ntype: awi\nstate: inbox\n---\n# WI\n", "inbox", "awi") for name in waiting
+    ]
+    scope = RepositorySnapshot(repo, tuple(entries), ReadinessResult(ready=tuple(waiting)), tmp_path)
+    assert scope.lane_limit == 4
+    assigned = progress_evidence.Assignments(
+        complete=True,
+        lane_records={
+            (repo.key, session): progress_evidence.LaneEvidence(session, names, frozenset()) for session, names in lanes.items()
+        },
+    )
+    observed = progress_findings.ScopeEvidence(frozenset(), {}, set(waiting), set(waiting), set(lanes), "clear", (), ((), ()))
+    report = progress_status.Report()
+    progress_status._repository(report, scope, observed, assigned, 0)  # pylint: disable=protected-access
+    findings = [row for row in report.attention if row["kind"] == "lane_underfilled"]
+    assert bool(findings) is underfilled
+    row = report.repositories[0]
+    assert row["waiting"] == 39
+    assert row["lane_wis"] == ([] if merge_lanes else sorted(lane_sizes))
+    if underfilled:
+        report.freshness["checked_at"] = "fixture"
+        summary = progress_status.format_text(report)
+        assert "通常のレーンのWI 1・1・1・1件" in summary and "未割当39件" in summary
+
+
+def test_cpu_saturation_names_the_action_to_take(monkeypatch: pytest.MonkeyPatch) -> None:
+    """CPUの飽和の要対応は、見送る処置を本文に示す。  pyfltr: allow-comment"""
+    monkeypatch.setattr(progress_status.status_resources, "load_pressure", lambda: (25.0, 6))
+    monkeypatch.setattr(progress_status.status_resources, "queue_pressure", lambda _now: None)
+    report = progress_status.Report()
+    progress_status._resources(report, 0.0)  # pylint: disable=protected-access
+    [issue] = [item for item in report.attention if item["kind"] == "cpu_saturated"]
+    assert "長い試行・計測・分析スクリプトの開始" in issue["description"]
+    report.freshness["checked_at"] = "2026-12-07T13:18:00+09:00"
+    assert "長い試行・計測・分析スクリプトの開始" in progress_status.format_text(report)

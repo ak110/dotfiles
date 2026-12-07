@@ -34,6 +34,8 @@ from agent_toolkit._testing.lane_support import (
     hold_leases,
 )
 
+pytestmark = pytest.mark.usefixtures("own_process_tree")
+
 __all__ = ["prepare_lane_verification"]
 
 _LEASED_WI = "20261023-000000-001.md"

@@ -23,7 +23,7 @@ WI処理の運用形態、登録と回答、振り返りからの投入の流れ
 省略時の値と行が無い場合の解釈は`<役割名>.subagent.md`が定め、`<役割名>.parent.md`はその省略時の値と異なる場合だけ送信する。
 この分離は値の二重所有を避けるための契約であり、`start`の`cwd`や委譲先がGitから得る値を送信一覧へ再掲しない。
 
-委譲の継続可否条件は`agent-toolkit/skills/delegate/references/delegation-recovery.md`「継続と新規起動」だけで定め、他の文書へ再掲しない。
+委譲の継続可否条件は`agent-toolkit/skills/delegate/SKILL.md`「継続と新規起動」だけで定め、他の文書へ再掲しない。
 `agent-toolkit/skills/delegate/roles/exec.parent.md`は工程順と渡す入力だけを定め、判定条件は同節を参照する。
 同じ判定条件を複数の文書へ複製した結果、暫定修正で1文書だけが旧規定のまま残り、実装担当が矛盾を報告する事象が発生したためである。
 
@@ -41,7 +41,7 @@ WI処理の運用形態、登録と回答、振り返りからの投入の流れ
 同じ規範本文を複数の資料へ複製することになり、定義の単一性を失うためである。
 
 失敗・拒否・上限超過・遮断のときだけ実行する回復手順は異常が起きたときに読み手へ届く手段へ置く。
-異常の有無にかかわらず全文を読む文書には起動契機だけを残す（`../../agent-basics/skills/agent-document-standards/references/agent-documents-additions.md`「失敗時の回復手順」）。
+異常の有無にかかわらず全文を読む文書には起動契機だけを残す（`../../agent-basics/skills/agent-document-standards/SKILL.md`「失敗時の回復手順」）。
 この配置の根拠は常時のコンテキストに置いた失敗の教訓が平常時の成績を下げるという報告である。
 論文arXiv 2610.02994は、失敗の教訓を常時のコンテキストから除くとWebShopとMind2Web Replayの成績が上がったと報告する。
 評価したモデルはQwen3.5-9BとGPT-OSS-120Bに限られるため、規範側は努力目標として扱う。

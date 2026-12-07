@@ -34,6 +34,8 @@ from agent_toolkit._testing.lane_support import (
 )
 from agent_toolkit._testing.session_release_support import held_registry_lock, retained_executor
 
+pytestmark = pytest.mark.usefixtures("own_process_tree")
+
 _LEASED_WI = "20261023-000000-001.md"
 
 

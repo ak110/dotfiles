@@ -14,15 +14,54 @@ amend・rebaseなどの履歴の書き換えと、コミットメッセージ・
 ## 読む資料と進む先
 
 - 通常のcommit（mergeの競合解消、cherry-pick、revertを含む）は、本書「通常commit」を上から行う。
-- amend、fixup、autosquash、rebaseをする時と、commitがpush済みかを判定する時は、`agent-toolkit:commit-changes/references/history-rewrite.md`を上から行う。
-  push済みの判定と統合先の選び方、autosquashの制約がそこにあり、誤ると共有履歴を壊すため。
-- コミットメッセージを書く時（計画やPRの説明へ書くメッセージ案を含む）は、`agent-toolkit:commit-changes/references/commit-message.md`に従う。
-- Git識別子を報告や記録に書く時と、worktreeや別のリポジトリを指定して操作する時は、`agent-toolkit:commit-changes/references/git-identifier.md`に従う。
+- amend、fixup、autosquash、rebaseとpush済み判定は、本書「履歴の変更と復旧」を使う。
+- コミットメッセージ（計画・PRの案を含む）とGit識別子は、本書「メッセージの書き方」「Git識別子の扱い」で決める。
 - commitの前の検証は、本書「commitとフックの検証」で選ぶ。
 - 既存の未commitの差分を不採用として捨てる時、一時ブランチや退避物を消す時、委譲先の報告が退避の識別子か複製のパスを示した時は、本書「作業用ブランチと退避物の扱い」に従う。
 - push（候補branch、作業branch、履歴を書き換えるpushを含む）、CIの確認と失敗への対処、公開、リリースは、本書を適用してからpublish-changesで行う。
-  originの作業ブランチを作る時は`agent-toolkit:commit-changes/references/origin-work-branch.md`に従う。
 - Gitを操作できない環境では、差分からメッセージ案と確認の条件を返し、commit、push、CIの監視はホストの機能で行う。
+
+## メッセージの書き方
+
+プロジェクトに固有の方針が無ければ、Conventional Commitsの形式で書く。
+プロジェクトが固定の文言の体系（カテゴリ名や決まった件名の型など）を定めていれば、それに従う。
+方針は`CLAUDE.md`、`AGENTS.md`、`.claude/rules/`、コミットテンプレート、lintの設定など、明文の資料から確かめる。
+明文に無い事項は、同種の複数のcommitで一貫して観測でき、明文の方針と矛盾しない形式だけを慣例として採る。
+明文の方針と履歴が矛盾する場合は、逸脱としてbugfixで扱う（原則5）。
+
+- 形式: `<type>[(<scope>)]: <description>`とし、破壊的変更には`!`を付ける。
+  本文かtrailerを書く場合は、件名の後に空行を1行入れる。
+- typeと`!`: 成果物を使う主体（配布先のエンドユーザー、開発者、エージェント）の振る舞いへの影響で選ぶ。
+  機能の追加、修正、性能の改善はそれぞれ`feat`、`fix`、`perf`とする。
+  使う主体の振る舞いに直接影響しない内部の変更は`chore`、`ci`、`refactor`、`docs`、`test`とする。
+  lintやformatterの設定、CIの手順、依存パッケージの整理など、開発者向けの設定の変更には`!`を付けない。
+  設定キーや環境変数の改名、統合、削除は、design-standardsの「エンドユーザーデータの移行」で移行処理の要否を決める。
+  移行処理が無いと使う主体のデータの消失、読み取りの失敗、起動の失敗のどれかが起きる場合に`!`を付ける。
+- エージェント向け文書: 配布先のエージェントの判断と振る舞いを直接定めるため、本文中の判断の分岐の変更、規範の削除、機能的な規範の変更は`chore`にしない。
+  振る舞いを変える場合は`fix`、変えない構造の整理は`refactor`とする。
+- scope: 変更が1つのモジュールか特定の機能に閉じる場合だけ、短い名詞で書く（努力目標）。
+- descriptionと任意の本文: 書き手は`agent-basics:writing-standards/SKILL.md`「人が読む部分」に従って日本語で書いて確かめ、公開APIや設定キーなど読者が使う識別子は保つ。
+- 内部の認可の情報は公開するメッセージに書かない。
+  WIの対応は「通常commit」のtrailerだけを書く。
+
+### `Co-Authored-By:`
+
+慣例として、commitする担当が末尾に `Co-Authored-By: <モデル名> / <推論量> <noreply@...>` を自分で書く。
+
+PreToolUseで止められた場合は連結した前段も未実行とし、Git hookで止められた場合は前段を繰り返さず原因を除いてcommitだけやり直す。
+書式の誤りを含む未公開の`Co-Authored-By:`付きのcommitのpushは`pre-push`で拒否されるため、拒否文の操作で本文を直してから同じpushを再実行する。
+所定の条件で既存hookを外す場合は、確定本文を`-m`か`-F`で渡す。
+Codexでは導入後に設定を読んだプロセスで開始・再開し、旧設定のdaemonは安全な保守時間に切り替える。
+検査で除かれる行は`agent-toolkit:commit-changes/references/commit-message.md`で確認できる。
+
+## Git識別子の扱い
+
+人向けは日付と件名・ブランチ・PR番号など見分けられる値を使い、工程間でcommitを再取得する記録は`git rev-parse --short=7 <revision>`で一意な短縮OIDを得る。
+revisionは1件ずつ渡し、peel式は丸ごと1引数にする。
+外部コマンドやAPIに完全OIDを渡す直前は同じ環境で解決し、終了0・非空・40桁または64桁の16進形式を確かめる。
+記憶や過去の出力から転記しない。
+別のリポジトリは毎回`git -C <解決済みの絶対パス>`で指定する。
+読み手ごとの例とGitの仕様は`agent-toolkit:commit-changes/references/git-identifier.md`にある。
 
 ## 通常commit
 
@@ -41,7 +80,7 @@ commitの単位の判断は本節を定義元とし、計画と他の手順書�
    サブエージェントは、明示的な許可か、役割`exec`の役割文書（委譲先向け）の手順がある時だけcommitする。
    `git push`は、委譲先へ明示的に指示した場合を除いて委譲元が行う。
 3. 本書「commitの実行前確認」を行う。
-4. メッセージを`agent-toolkit:commit-changes/references/commit-message.md`に従って書く。
+4. 本書「メッセージの書き方」でメッセージを書く。
    WIを実装したcommitには、末尾に`WI: <WIファイル名>`の行を付ける（複数WIなら1行ずつ）。
    対応するcommitは`git log --grep "WI: <ファイル名>"`で引く。
    中断時の一時commitも同じ行を持つため、再開した担当が統合の前に通常のcommitへまとめ直す。
@@ -119,7 +158,7 @@ commitとフックの後は、保存した本文と最終の内容を比べ、�
 対象を指定して不要と明示されたものと、作業用で誰も利用していないと確かめたものは、未commitの差分、未統合のcommit、生成物があっても、bundle、パッチ、退避用のref、複製を作らずに消す。
 退避の存在を削除の根拠にしない。
 過去のエージェントが残した退避物は、由来、現在の利用、残すべき成果、認可を調べてから扱い、名前や経過時間だけで消さない（原則7）。
-残す場合は、保護の対象か残るユーザーの判断と、回収の条件を記録する。
+残すかはrun-commandsの「プロセス終了の安全規定」で決め、残す理由と回収の条件を記録する。
 
 1. 作業中の退避には共有の `git stash` を新設しない。
    - 担当の差分は旧基点で一時コミットにするか、旧worktreeに残す。
@@ -136,7 +175,12 @@ commitとフックの後は、保存した本文と最終の内容を比べ、�
      cherry-pickか履歴の整理を経た統合先ではpatch-idが一致しないことがあるため、変更したファイル群を`git diff <対象ブランチ> <統合先> -- <files>`で比べる。
    - `git stash`とworktree固有の退避（`refs/worktree/<ラベル>`）: `git stash show --include-untracked -p <識別子>`で追跡ファイルと未追跡ファイルの差分を確かめ、`atk worktree-stash drop '<識別子>'`で消す。
    - 別パスへの複製: `diff`で複製元と比べる。
-   - originの作業ブランチ: `agent-toolkit:commit-changes/references/origin-work-branch.md`に従う。
+   - originの作業ブランチ: 名前に自分のsession IDを含める（レーンは登録のbranch名）。
+     push前に引き継ぎ記録へ`originの作業branch予定: <branch>`を書き、`git push --porcelain --force-with-lease=refs/heads/<branch>: origin <OID>:refs/heads/<branch>`で同名が無い時だけ作る。
+     新規作成を確かめてから`originの作業branch作成済み: <branch> <OID>`を書く。
+     送り直しは記録のOIDをleaseに使い、成功後に記録を直す。
+     作成済みの記録があり、originの先端が記録のOIDと同じで、開いたPRのheadや他の担当の基点でないものだけを`--force-with-lease=refs/heads/<branch>:<OID>`で消す。
+     予定だけ・push失敗・所有か用途の不明なrefは保持して報告する。
    - hookの退避ファイル: 本書「hookの打ち切りと退避の復元」の手順3で復元し、同じ比較で作業ツリーの差分と一致することを確かめてから消す。
      一致しないか復元できない場合は消さずに残し、差分と退避ファイルの所在を報告する。
 
@@ -145,6 +189,138 @@ commitとフックの後は、保存した本文と最終の内容を比べ、�
 `git merge`の進行中は、差分を別パスへの`cp`か別ブランチの作成で退避する。
 進行中に`git stash`すると、`git stash pop`で競合の解消中の状態とmergeの文脈が戻らず、それまでの解消の結果が失われるためである。
 別パスへの複製も、作業の完了後に本節の確認で回収する。
+
+## 履歴の変更と復旧
+
+### プッシュ済み判定
+
+1. `git fetch --all --prune`の成功後に`git for-each-ref --contains=<対象sha> refs/remotes/`を実行する。
+   成功した照会に1行以上あればpush済みとする。
+   空の結果だけで判定するのは、下記の専有作業ツリーの場合に限る。
+   fetchまたは照会の失敗は判定不能として扱う。
+   `git log --decorate`は参照の先端にしか印を付けず祖先を検出できないため、判定に使わない。
+2. amendとfixupの対象はpush前のcommitに限る。
+   例外は、publish-changesの`agent-toolkit:publish-changes/SKILL.md`「原因commitへ取り込む区分」の3条件を操作の直前に全て確かめた場合だけである。
+
+### 修正方法の選択
+
+1. 統合先を決める。
+   同じ実装の単位と目的の変更は、工程によらず既存のcommitへ統合する。
+   レビュー修正を除き、独立した新しい目的を持つ修正と、統合先に合うpush前のcommitが無い修正は、新しいcommitにする。
+   付帯作業は関連する開発のcommitへ含め、独立した目的として扱わない。
+   通常の実装でレビューの指摘を直す場合は、中間commitの公開契約を保つため、レビュー修正だけのcommitを作らずに既存の実装commitへ統合し、次で統合先を決める。
+   - 指摘管理表と現在の履歴を比べ、採用した指摘のIDと実装単位のcommitの短縮OIDを対応付ける。
+   - 過去のcommitへのfixupは、修正が統合先の時点で単独で成立し、変更範囲の検証を単独で再実行できる場合に限る。
+     対象の直後から今のHEADまで各commitを`git diff-tree`や差分で調べ、変更箇所と順序から中間commitの公開契約を判定する。
+     同じファイルを変えていることだけで競合と判断しない。
+   - 対応を特定できない修正、複数の単位にまたがって分けられない修正、過去の単位へ統合すると中間commitの公開契約を保てないか単独で検証できない修正は、そのレビューが対象とする計画の実装commitのうち最も新しいものへ統合する。
+   - 統合先がpush済みで、意図した修正対象だと確かめられる場合は、共有履歴を書き換えずに、認可の範囲で新しいcommitで直す（レビュー修正だけのcommitを作らない上の規則より、共有履歴を守ることを優先する）。
+   - OIDが一致しない場合は、対象と所有を確定し直すまで履歴と作業ツリーを変えず、確定できなければ続行できない理由を報告する。
+2. 対象の位置に合う操作を選ぶ。
+   どの操作でも、先に本書「操作前後の確認」の手順1〜3を行う。
+   - 直前のcommitだけが対象: 修正、検証、ステージングの後に本書「プッシュ済み判定」をやり直し、push前なら`git commit --amend --no-edit`で統合する。
+   - 過去のcommitを含む: 最終commitを含む全ての統合先へ、履歴の順に1単位ずつ修正、検証、ステージングしてfixupを作る。
+     メッセージを変えないなら`git commit --fixup=<sha>`、trailerの追加と更新は`--fixup=amend:<sha>`、メッセージだけの変更は`--fixup=reword:<sha>`を使い、本書「fixupの実行上の制約」に従う。
+     fixupを1つ作るごとに、対象のOID、件名、作業ツリーがcleanであることを確かめてから次の単位へ進む。
+     全てのfixupを作った後に、autosquashを1回だけ実行する。
+     autosquashの単位は、レビューの識別子（指摘管理表の絶対パスとround値）と最古のfixup対象の短縮OIDの組であり、受け渡しや再開があっても1回にする。
+     再開した時は本書「履歴確認の起動形」の`git log`を実行し、件名が`fixup!`、`squash!`、`amend!`で始まるcommitがある時だけautosquashを実行する。
+   - 作成済みのfixupを通常のcommitへ組み直す: 元のfixupごとの差分、件名、本文を個別に取得し、新しいcommitと1対1で比べる。
+     最終のツリーが一致しても、メッセージの取り違えは検出できない。
+3. 統合の後は本書「操作前後の確認」の手順4〜6へ進む。
+
+push前で1人の担当が専有する作業ツリーでは、本書「プッシュ済み判定」で安全を十分に確保できる。
+リモートの広告参照との比較、replace参照、graft、浅いcloneへの防御は、実際の事象を観測して記録した時に足す。
+
+### 操作前後の確認
+
+1. 親リポジトリだけを対象とするrebaseの開始・継続・中止と、checkout・switch・restoreには、環境の再帰設定によらずサブモジュールの作業状態を保つため、コマンドごとに`git -c submodule.recurse=false`を付ける。
+   初期化済みのサブモジュールごとに、操作の前後でHEAD、ブランチ、作業内容が一致することを確かめる。
+   サブモジュールの参照そのものを更新する操作は別に扱う。
+2. fixupとamendの前に、変更したファイルへ正式なformatterを実行してその差分を検収し、対象のcommitに属する差分だけをステージングする。
+   `git status --short`で未ステージの差分が残っていないことを確かめてからcommitする。
+   pre-commitのhookが新しい差分を作ると、ステージ済みと未ステージの差分が同じファイルに並存してcommitが成立しない（本書「失敗時の扱い」）。
+   マージcommitをamendする場合は、ステージング後かつamend前に`git write-tree`を実行し、返ったツリーの完全OIDを保持する。
+3. 操作の直前に本書「履歴確認の起動形」の`git log`を単独で実行して対象を特定し直し、`git blame`、`git log -p -n 20 -- <ファイル>`、`git show --stat <sha>`で統合先を確定する。
+4. autosquashの直後は`history-compare --operation autosquash`へ全fixup作成直後のHEAD、最古fixup対象の親（旧・新base共通）、新HEADを渡す。
+5. amendの直後は`history-compare --operation amend`へ直前のHEAD、その第1親（旧・新base共通）、新HEADを渡す。
+   マージcommitでは操作前に保持したツリーを`--expected-tree`で渡す。
+   単一親ではこの指定を省略できる。
+   どちらも出力先にmanaged-tempの絶対パスを指定し、終了0でなければ「失敗時の扱い」へ進む。
+   起動形の例は`agent-toolkit:commit-changes/references/history-rewrite.md`にある。
+6. 書き換え後に中間状態の検証結果が変わりうる場合は、該当するHEADへ`git -c submodule.recurse=false checkout <参照>`で切り替えて検証し、同じ形で元へ戻る。
+   `git log -1 --format=%B <統合後sha>`で最終のメッセージを確かめ、ステージングの状態と`git show HEAD:<path>`で反映の漏れが無いことを確かめる。
+
+### fixupの実行上の制約
+
+1. fixupを作る前に、最古のfixup対象と元のHEADを短縮OIDで控え、`git for-each-ref --format='%(refname) %(objectname)' refs/heads`の出力を保存する（本書「失敗時の扱い」でローカルブランチの参照の移動を比べるため）。
+   範囲`<最古fixup対象>^..<元HEAD>`について次を確かめる。
+   - `git rev-list --first-parent --merges`が空であり、`git rev-list --first-parent --reverse`の全OIDがpush前である。
+   - `git log --first-parent --format='%H%x00%s'`で、各fixup対象の件名が範囲の中で一意である。
+     件名が一意でない対象への通常のfixupは`git commit -m 'fixup! <対象の完全OID>'`で作る（autosquashは`fixup!`の後の文字列をcommitハッシュとしても解決する）。
+   - `amend:`か`reword:`の対象の件名が一意でない場合と、範囲内に制御語（`fixup!`・`squash!`・`amend!`と半角スペース1文字）で始まるcommitかmerge commitがある場合は、fixupを作らずにautosquashを中止する。
+
+   判定そのものが失敗した時も中止し、本書「失敗時の扱い」へ進む。
+   確認と実行の間に状態が変わることを防ぐため、autosquashの直前にも同じ判定をやり直す。
+2. 通常の`--fixup=<sha>`は件名`fixup! <統合先の件名>`のcommitを、`amend:`と`reword:`はどちらも件名`amend! <統合先の件名>`のcommitを作る（`reword!`という接頭辞は無い）。
+   編集バッファの1行目の接頭辞と件名を書き換えるとautosquashの対象から外れるため、内容は3行目以降で差し替える。
+   `--fixup`は`-m`・`-F`と併用できないため、非対話の環境では`GIT_EDITOR`に、1行目を保って2行目以降を差し替えるスクリプトを指定する。
+   `amend:`は`git commit --no-verbose --fixup=amend:<sha>`で実行し、`commit.verbose=true`の環境でも差分がメッセージの本文へ入らないようにする。
+   `amend:`と`reword:`では、統合先のtrailerは、変更対象以外を保つ。
+3. fixupを作った直後に`git log -1 --format=%s`が期待する件名（`fixup! <統合先の件名>`、`fixup! <対象の完全OID>`、`amend! <統合先の件名>`）と完全に一致することを確かめ、一致した時だけautosquashへ進む。
+4. autosquashは`GIT_SEQUENCE_EDITOR=: git -c submodule.recurse=false -c rebase.updateRefs=false rebase -i --autosquash <base>`で実行する。
+   このコマンド単位の設定で、作業中以外のローカルブランチの参照とサブモジュールの作業状態を保つ。
+   `<base>`は対象の親か、それより前のcommitにする。
+   実行の直前に、本書「履歴確認の起動形」の`git log`を単独で実行し直す。
+   Git 2.34.1と両立させるため`--no-update-refs`は使わない。
+
+### 失敗時の扱い
+
+`pre_fixup`、`fixup`、`autosquash`、`amend`の各phase名と、続行できない理由を返す形式は、`agent-toolkit:exec-review/references/review-fix.md`「レビュー修正の履歴統合と返却の書式」に従う。
+この契約を受け取っていない担当は、観測した事実をそのまま委譲元へ報告する。
+
+1. 操作前後の履歴、index、作業ツリーを比べ、変更済みの範囲、差分がどの成果に属するか、公開済みかを確かめる。
+   認可された担当の範囲で原因を解消でき、成果と公開済みの履歴を保てる場合は、同じ担当が復旧と再試行を続ける。
+2. マージcommitのamend前に期待ツリーを記録し忘れた場合は、amend後のHEADのツリーを事前値の代わりにせず、検収済みの対応表を発行しない。
+   履歴を変えていないamendとfixupの失敗では、formatterなどが足した差分を検収し、そのcommitに属する差分だけをステージングして再試行する。
+   履歴の変更の途中で失敗した場合は、変更済みの範囲を確定し、保存した操作前の記録との差を確かめて、成果を保ったまま続けるか戻す。
+   帰属の分からない差分の破棄、公開済みの履歴の書き換え、認可の範囲の拡大、ユーザー固有の値が必要な場合は、その不足だけを委譲元へ返す。
+3. `rebase.updateRefs=false`を付けずにrebaseしたと分かった場合は、保存したローカルブランチの参照のOID一覧と今を比べる。
+   作業ブランチ以外の参照が動いていたら、参照名、変更前後のOID、復旧に必要な認可の申請を委譲元へ返し、復旧の方針を委ねる。
+4. autosquashが競合で止まった場合は、競合が「採用済みの指摘への修正」と「統合先commitの変更」だけでできており、解消後も中間commitの公開契約を保てる時に限り、同じ担当が解消してよい。
+   解消したパスだけをステージングし、本書「履歴確認の起動形」の`git log`を単独で実行してから`git -c submodule.recurse=false rebase --continue`で続ける。
+   再び止まったら、その都度同じ条件を判定する。
+   担当外の変更を含む競合、帰属を特定できない修正、中間commitの公開契約を保てない場合は、競合の状態のまま中断して委譲元へ報告する。
+5. 委譲元へ返す時は、失敗した操作の名前、終了コード、標準エラーに、失敗した時点の`git status --short`と`git log --oneline -5`の出力を添える。
+6. 成功したら、本書「操作前後の確認」と「書換え後の再検証」を終える。
+   復旧の結果を受け取る担当には、操作と再検証の保存済み出力を渡し、同じ根拠を別の記録へ転記しない。
+
+### 一部の変更パスを外した対応の確認
+
+commitの件数を保ったまま旧commitの変更パスの一部を意図して外した書き換えでは、外したパスごとに`--exclude-path <旧OID> <リポジトリ相対パス>`を反復指定して対応表を作る。
+commit全体を外した書き換えと、1件を複数へ分けた書き換えには使わない。
+
+残る内容も競合の解消で変わった場合は、同じ旧OIDを`--resolved-conflict`にも指定する。
+受け付けない指定と検収の内容はコマンドの`--help`と診断が示す。
+成功出力が示す除外した旧OID、対応先、パスを検収の入力にする。
+
+### 履歴確認の起動形
+
+本書が求める`git log`は、範囲か件数を指定して出力を限る。
+基準のOIDを保持している工程では`git log --oneline --decorate <保持している基準OID>^..HEAD`を実行し、autosquashの直前と、競合を解消してrebaseを再開する直前は、最古のfixup対象を基準のOIDにする。
+基準のOIDを持たない工程では`git log --oneline --decorate -n 20`を実行する。
+
+### 書換え後の再検証
+
+再レビューを頼む時は、新しいHEADで完了の条件を判定し直させる。
+OIDの対応だけで、履歴を書き換える前の検証結果を、書き換え後のコミットへ流用しない。
+変更の内容や条件が結果に影響する検証だけをやり直し、影響しない項目には取得時のHEADと省いた理由を書く。
+WIとcommitの対応は、commitメッセージ末尾の`WI:`行がrebaseやamendでも保つため、付け替えない。
+amendで`WI:`行を消さないよう、書き換えの後に`git log -1 --format=%B`で確かめる。
+
+### 履歴変更の報告
+
+統合した操作（amend、fixup、autosquash、rebase）と新旧のHEAD、`history-compare`の終了コードと対応表の所在、更新したWIとの対応の記録、失敗した場合の操作の名前と終了コードと状態の出力を返す。
 
 ## 返す報告に含める項目
 

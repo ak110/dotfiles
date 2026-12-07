@@ -33,24 +33,24 @@ WI作成専用セッションでは要求数によらずメインが調査・起
 依存する組をまとめて検収した後の正式名への置換だけを再検収へ戻すと、意味の変わらない往復が生じる。
 そこで置換だけの差分は作成主体が先行項目の保存結果と比べて同じ検収結果で保存し、参照先・依存の必要性・要求内容が変わる差分は再検収へ戻す。
 一括投入で組内の依存名を自動解決する機能を新設する案は、識別子の確定時点と意味の検収を分ける目的に対して実装と保守の範囲を広げるため採らない。
-投入前レビューは独立した意味の確認を保ちつつ、投入の採否を左右する成立性の不足と計画工程で決める詳細を分ける（`agent-toolkit/skills/draft-wi/references/draft-semantic-review.md`）。
+投入前レビューは独立した意味の確認を保ちつつ、投入の採否を左右する成立性の不足と計画工程で決める詳細を分ける（`agent-toolkit/skills/draft-wi/SKILL.md`）。
 2026年10月18日の専念型のWI作成で、局所修正が生んだ状態遷移を次の再判定が指摘する往復が6回続き、テストdoubleの形などの計画で決められる具体化も投入条件へ積み増された観測に由来する。
 指摘ごとに成立性への作用を添え、再判定では前回指摘の解消・修正差分・要求追加を分けることで、修正由来の不成立を保持しながら変更外への内部設計の要求を抑える。
 レビュー回数を一律に制限する案は要求追加と修正由来の不成立を取り残し、ラウンド台帳やhookは意味の判定を代替できず恒常費用を加えるため採らない。
 専念型のレビュー担当と付随型の親は同じ基準を読む。
-投入前レビュー担当と付随型の親は、原稿の要求・完成条件の出所を`agent-toolkit:draft-wi/references/origin-and-approval.md`「由来と承認」に従って項目ごとに確かめる。
+投入前レビュー担当と付随型の親は、原稿の要求・完成条件の出所を`agent-toolkit:draft-wi/SKILL.md`「由来と承認」に従って項目ごとに確かめる。
 選択回答がユーザーの指定として確定するのはその質問が問うた判断だけであり、質問本文・選択肢の説明・`共通前提:`行から補った実行方法や対象除外はユーザーの指定に含めない。
 LinuxからWindows向けの開発を可能にするWIの作成で、到達範囲を問う質問の選択肢説明にあったタスク配置をレビューが確定要件とし、技術判断で決められる分担をユーザーへ追加確認した観測に由来する。
 
 親の会話履歴の大半を委譲先も要する作業では、Claude Codeの`Agent` forkとCodexの`spawn_agent`全履歴forkを使える。
-判定基準は`agent-toolkit:delegate/references/delegation-launch.md`「会話を引き継ぐ委譲」へ集約し、ホスト別の起動形だけを`agent-toolkit:host-claude-code`と`agent-toolkit:host-codex`へ分ける。
+判定基準は`agent-toolkit:delegate/SKILL.md`「会話を引き継ぐ委譲」へ集約し、ホスト別の起動形だけを`agent-toolkit:host-claude-code`と`agent-toolkit:host-codex`へ分ける。
 forkは起動時点の会話を入力として共有するため、委譲プロンプトへ同じ背景を書き直さずに済む。
 独立コンテキストレビューと工程別モデル設定のある委譲は、先入観のない評価または指定effortを守るため新規セッションの起動を保つ。
 agents_serverへfork機能を実装する案は、ホスト標準の起動手段でユーザーが選んだ結果へ到達でき、別の実装と保守を増やすため採用しない。
 
 委譲は入口`agent-toolkit:atk-mode`のスキルの地図から`agent-toolkit:delegate`を選び、対象、読み取り・書き込み権限、完了条件および受領後に成果物を直接確かめる検収を確定する。
 工程別モデル設定、継続、停滞検知または巻き取りでは、同書が条件ごとに示す次の資料を必要な時だけ読む。
-待機と受領の資料は`agent-toolkit:delegate/references/delegation-waiting.md`と`agent-toolkit:delegate/references/delegation-receiving.md`である。
+待機と受領の資料は`agent-toolkit:delegate/SKILL.md`と`agent-toolkit:delegate/references/delegation-receiving.md`である。
 継続と復旧の資料は`agent-toolkit:delegate/references/delegation-recovery.md`、工程別モデル設定の資料は`agent-toolkit:delegate/references/model-settings.md`である。
 
 委譲元が委譲プロンプトへ載せる値に起因する欠落は、委譲元が起動前に防ぐ。
@@ -127,5 +127,5 @@ Claude Codeで委譲先がさらに読み取り専用調査・レビューを委
 比較元が不足したまま全体探索へ戻す案は、無関係な既存部分を再レビューへ戻すため採用しない。
 探索指摘の採否は受領したレビュー担当が確定し、実行レビューでは走査結果の全指摘をレビュー指摘管理表の行または不採用理由へ対応付ける。
 返却前に各指摘の対応を確かめ、採用分の統合だけで受領を終える案は未対応の指摘を検出できないため採用しない。
-成果物、読者、対象コマンドが毎回異なる単発の起草（`start`の`write`）、コマンド実行（`start`の`shell`）、探索（`agent-toolkit:delegate/references/delegation-launch.md`「軽量の起動」）は自由本文の起動に残す。
+成果物、読者、対象コマンドが毎回異なる単発の起草（`start`の`write`）、コマンド実行（`start`の`shell`）、探索（`agent-toolkit:delegate/SKILL.md`「軽量の起動」）は自由本文の起動に残す。
 契約の大半が起動ごとの値であり、ペアへ移しても委譲プロンプトは短くならないためである。

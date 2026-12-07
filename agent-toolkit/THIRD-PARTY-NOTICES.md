@@ -3,6 +3,7 @@
 agent-toolkitへ取り込んだ第三者素材の原典、改変内容と許諾全文を示す。
 第三者素材を追加・改訂する編集者は、配布物から許諾表示を取得できる状態を保つ。
 パスはagent-toolkitルートからの相対パスである。
+`skills/<スキル>/`（`SKILL.md`・`references/<資料>`）の形は、同じスキルの本文と資料の両方が取り込み先であることを示す。
 
 ## pstack
 
@@ -24,24 +25,24 @@ agent-toolkitへ取り込んだ第三者素材の原典、改変内容と許諾�
   - `skills/draft-wi/SKILL.md`（最も元に近い資料へ戻る、第三者が合否を判定できる条件を置く）。
   - `skills/intake-request/SKILL.md`の手順4（問題の候補と見分ける兆候、専門用語での言い直し、隣接分野、依頼を広げずに深める問い、実験で決まる選択の試作）。
   - `skills/write-plan/SKILL.md`（調査だけの依頼は計画もcommitも作らずに終える）。
-  - `skills/write-plan/references/plan-format.md`（1行を1つの作業単位とし証拠と対にする、記録の原本を1つにする）。
+  - `skills/write-plan/`（`SKILL.md`・`references/plan-format.md`）（1行を1つの作業単位とし証拠と対にする、記録の原本を1つにする）。
   - `skills/report-to-user/SKILL.md`（進捗・判断・報告の原本を1つの作業記録にする）。
-  - `skills/report-to-user/references/report-formats.md`（ユーザーの判断を待つ項目を報告の本文だけで決められるように書く）。
+  - `skills/report-to-user/`（`SKILL.md`・`references/report-formats.md`）（ユーザーの判断を待つ項目を報告の本文だけで決められるように書く）。
   - `skills/verify-changes/SKILL.md`（簡単に成功しすぎた時は観測の方法を先に確かめる、安全の根拠になる1つの事実を確かめる、検証結果の3値）。
   - `skills/publish-changes/SKILL.md`（PRの本文は短い説明にする）。
-  - `skills/publish-changes/references/ci.md`（既知の修正を1回のpushへまとめる、自動マージの予約はマージの完了ではない）。
+  - `skills/publish-changes/`（`SKILL.md`・`references/ci.md`）（既知の修正を1回のpushへまとめる、自動マージの予約はマージの完了ではない）。
   - `skills/refine-prompt/SKILL.md`、`skills/refine-prompt/references/refine-prompt-trials.md`。
     評価の入力に評価と分かる語や他の候補の存在を含めない。
     成果物から採点する。
     盲検の採点担当が1回で採点する。
     構造のある対象だけケースを作る。
-  - `skills/process-wi/references/lane-execution.md`の「3. 実装」手順1と同節末尾。
+  - `skills/process-wi/SKILL.md`の「3. 実装」手順1と同節末尾。
     先に終えないと他が進まない工程を先に終える。
     整理は、構造を動かす前に今の挙動を固定する。
     速くする作業は実測の基準値から始める。
     繰り返して改善する作業は、1回に1つだけ変えて1回測る。
     試作は、決める問いがある時だけ作る。
-  - `skills/verify-changes/references/visual-parity.md`（移行の前に比較の基準を作り、移行の間は比較の基準と仕組みを変えない）。
+  - `skills/verify-changes/SKILL.md`「見た目の完全一致の検収」（移行の前に比較の基準を作り、移行の間は比較の基準と仕組みを変えない）。
 - 改変: 該当の文を日本語へ翻訳し、既存の規範の手順へ要約・再構成して組み込んだ。
   目的の変更と公開の操作に事前の承認を求める条件を加えた。
 - 許諾: [MIT License](https://github.com/cursor/plugins/blob/bf0c7cd80abdbf7fe47b634978a7d1b4071f71a7/pstack/LICENSE)。
@@ -79,12 +80,12 @@ SOFTWARE.
     取り込み先は`skills/delegate/SKILL.md`である。
     1単位を検収まで通してから並行に広げる、委譲の仕組みの費用を数える。
   - `skills/poteto-mode/playbooks/session-pickup.md`。
-    取り込み先は`skills/work-contract/references/continuing-work.md`「圧縮と再開の後の復元」と`skills/delegate/references/delegation-recovery.md`である。
+    取り込み先は`skills/work-contract/SKILL.md`「圧縮と再開の後の復元」と`skills/delegate/`（`SKILL.md`・`references/delegation-recovery.md`）である。
     再開の起点を自分で持ち、前の記録を読んでやり直さない。
     残る作業に関わる主張だけを確かめ直し、前の自己申告の成功を証拠にしない。
     引き継いだものとやり直したものを分けて報告する。
   - `skills/ketchup/SKILL.md`。
-    取り込み先は`skills/report-to-user/references/progress-reporting.md`「進捗報告」（ユーザーは自分の最後の発話までを覚えている前提で書く）。
+    取り込み先は`skills/report-to-user/SKILL.md`「進捗報告」（ユーザーは自分の最後の発話までを覚えている前提で書く）。
   - `skills/poteto-mode/references/codex-tools.md`。
     取り込み先は`skills/host-codex/SKILL.md`（ツールの対応表の形式だけ）。
 - 改変: 日本語へ翻訳し、既存の委譲と復元の手順へ要約・再構成して組み込んだ。

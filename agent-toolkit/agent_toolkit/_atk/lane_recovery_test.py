@@ -29,6 +29,8 @@ from agent_toolkit._testing.lane_support import (
 
 _HELD_WI = "20261023-000000-002.md"
 
+pytestmark = pytest.mark.usefixtures("own_process_tree")
+
 
 @pytest.mark.parametrize("leased", [False, True])
 @pytest.mark.cpu_limit(

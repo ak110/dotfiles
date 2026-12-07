@@ -28,7 +28,7 @@ from agent_toolkit._agents_server import (
 )
 from agent_toolkit._agents_server.service_resources import ResourceBroker
 from agent_toolkit._atk import config_settings
-from agent_toolkit._common import codex_fast_mode, process_identity, session_registry, state_paths
+from agent_toolkit._common import codex_fast_mode, process_identity, session_registry
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import late_descendant
 from agent_toolkit._testing.agents_server_support import _complete
@@ -82,7 +82,6 @@ async def test_auto_tier_requires_an_eligible_subscription(
 @pytest.mark.asyncio
 async def test_only_start_records_auto_decision(tmp_path, monkeypatch):
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_FAST_MODE", "auto")
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     request = AsyncMock(return_value={"account": {"type": "chatgpt", "planType": "business"}})
     now = datetime.datetime(2026, 11, 26, tzinfo=datetime.UTC)
     assert await _tier_at(request, ".", subscription=True, now=now, record_start=True) == "priority"
@@ -216,7 +215,6 @@ async def test_resume_retains_request_delivery(
 async def test_start_and_resume_record_owner_and_app_server_processes(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     monkeypatch.setattr(config_settings, "config_dir", lambda: tmp_path / "config")
     owner = session_registry.owner_process()
     assert owner is not None
@@ -310,7 +308,6 @@ async def test_config_changes_apply_to_new_reply_and_restored_turns(
     ],
 )
 async def test_auto_tier_never_reuses_across_changed_conditions(tmp_path, monkeypatch, change, source):
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     now = datetime.datetime.fromisoformat("2026-12-31T23:50:00+09:00")
     routing = {"chatgptAccountId": "first"}
     auth = {"workspaceRouting": routing, "account": {"type": "chatgpt", "planType": "business"}}
@@ -346,7 +343,6 @@ async def test_auto_tier_never_reuses_across_changed_conditions(tmp_path, monkey
 @pytest.mark.asyncio
 async def test_auto_tier_sends_priority_on_start_turn_and_resume(tmp_path, monkeypatch):
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_FAST_MODE", "auto")
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     monkeypatch.setattr(codex_fast_mode, "_RETRY_ATTEMPT_SECONDS", 0.02)
     end = datetime.datetime.now(datetime.UTC) + datetime.timedelta(hours=1)
     monkeypatch.setattr(codex_fast_mode, "_FREE_FAST_MODE_PERIODS", ((frozenset({"business"}), end, ""),))
@@ -397,7 +393,6 @@ async def test_auto_tier_sends_priority_on_start_turn_and_resume(tmp_path, monke
 @pytest.mark.parametrize("failure", ["exception", "timeout"])
 async def test_managed_start_and_order_change_keep_verified_subscription(tmp_path, monkeypatch, failure):
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_FAST_MODE", "auto")
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     monkeypatch.setattr(codex_fast_mode, "_RETRY_ATTEMPT_SECONDS", 0.01)
     monkeypatch.setattr(codex_providers, "has_provider_configuration", lambda: True)
     connection = codex_providers.codex_connection
@@ -486,7 +481,6 @@ async def test_managed_start_and_order_change_keep_verified_subscription(tmp_pat
 
 @pytest.mark.asyncio
 async def test_separate_api_connection_does_not_clear_subscription_success(tmp_path, monkeypatch):
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     now = datetime.datetime(2026, 11, 26, tzinfo=datetime.UTC)
     auth = {"workspaceRouting": {"chatgptAccountId": "same"}, "account": {"type": "chatgpt", "planType": "business"}}
     request = AsyncMock()
@@ -504,7 +498,6 @@ async def test_separate_api_connection_does_not_clear_subscription_success(tmp_p
 @pytest.mark.asyncio
 async def test_newer_auth_is_applied_before_each_send(tmp_path, monkeypatch, method, change):
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_FAST_MODE", "auto")
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     monkeypatch.setattr(codex_providers, "has_provider_configuration", lambda: False)
     end = datetime.datetime.now(datetime.UTC) + datetime.timedelta(hours=1)
     monkeypatch.setattr(codex_fast_mode, "_FREE_FAST_MODE_PERIODS", ((frozenset({"business"}), end, ""),))
@@ -550,7 +543,6 @@ async def test_newer_auth_is_applied_before_each_send(tmp_path, monkeypatch, met
 @pytest.mark.parametrize("brokered", [False, True])
 @pytest.mark.asyncio
 async def test_transport_checks_generation_after_waiting_for_write_lock(tmp_path, monkeypatch, brokered):
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     now = datetime.datetime.now(datetime.UTC)
     end = now + datetime.timedelta(hours=1)
     monkeypatch.setattr(codex_fast_mode, "_FREE_FAST_MODE_PERIODS", ((frozenset({"business"}), end, ""),))

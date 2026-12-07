@@ -9,13 +9,7 @@ import pytest
 
 from agent_toolkit._atk.wi import alerts
 from agent_toolkit._common import process_tree
-
-
-@pytest.fixture(autouse=True)
-def _isolate_branch_head(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(alerts, "_github_head", lambda _repo, _branch: "current-head")
-    monkeypatch.setattr(alerts, "_gitlab_head", lambda _repo, _branch: "current-head")
-
+from agent_toolkit._testing.wi_alerts_support import fixed_branch_heads as fixed_branch_heads
 
 _FAILED_JOB_LOG = (
     "2026-11-18T00:00:00Z ##[group]Run make test\n"

@@ -26,7 +26,7 @@ _LONG_CONTRACT_CHARACTERS = 4_000
 RETURN_CRITERION = (
     "要求・制約・訂正を含む発話を受けたら、成果物を編集する前に、作業が長引いても目的を見失わないよう、作業契約の「目的」「完遂事項」「守る制約」の該当箇所へ反映してください。"
     "質問、状況照会、継続だけなら更新しない。"
-    "要求の統合と回答後の再開は、`agent-toolkit/skills/work-contract/references/continuing-work.md`「追加入力の統合」に従ってください。\n"
+    "要求の統合と回答後の再開は、`agent-toolkit/skills/work-contract/SKILL.md`「追加入力の統合」に従ってください。\n"
     "更新と完了判断は、`agent-toolkit/skills/work-contract/SKILL.md`「更新する時点」「工程境界での要求と成果の確認」に従ってください。"
 )
 
@@ -132,12 +132,20 @@ def delegated_launch(session_id: str) -> DelegatedLaunch | None:
 
     登録簿に無いsession（組み込みの委譲機能の子や、登録前の起動）は`None`とする。
     """
+    resolution = _resolve(session_id)
+    return None if resolution is None else _launch_of(resolution)
+
+
+def _resolve(session_id: str) -> session_registry.SessionResolution | None:
     if not re.fullmatch(r"[0-9A-Za-z_-]+", session_id):
         return None
     try:
-        resolution = session_registry.resolve(session_id)
+        return session_registry.resolve(session_id)
     except OSError, ValueError:
         return None
+
+
+def _launch_of(resolution: session_registry.SessionResolution) -> DelegatedLaunch | None:
     info = resolution.resume_info or resolution.handoff_info
     if info is None:
         return None
@@ -237,11 +245,19 @@ def owned_delegations(session_id: str) -> set[str]:
 
 
 def owned_contract_paths(session_id: str) -> set[pathlib.Path]:
-    return {
-        launch.whole_contract
-        for child in owned_delegations(session_id)
-        if (launch := delegated_launch(child)) is not None and launch.whole_contract is not None
-    }
+    """所有する担当のうち、終了していない担当の起動本文が示す全体作業契約を返す。
+
+    終了した担当だけが参照する全体作業契約は、読み返す担当がいないため長さの警告の対象から外す。
+    pyfltr: allow-comment
+    """
+    paths = set()
+    for child in owned_delegations(session_id):
+        resolution = _resolve(child)
+        if resolution is None or resolution.state is not session_registry.Resolution.RUNNING:
+            continue
+        if (launch := _launch_of(resolution)) is not None and launch.whole_contract is not None:
+            paths.add(launch.whole_contract)
+    return paths
 
 
 def notice(session_id: str) -> str | None:

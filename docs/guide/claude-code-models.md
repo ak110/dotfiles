@@ -130,14 +130,14 @@ agent-toolkitには、advisorとは別に、委譲先が自分を起動した委
 委譲元は委譲先の会話の抜粋だけを読んで助言を返すため、会話全体を読むadvisorより追加の使用量が小さく、Codexなどの委譲先でも使える。
 設定は不要で、対象になる組み合わせ（[助言の経路の設計](../development/design-delegation.md)を参照）では自動で有効になる。
 
-実装・修正の委譲には `execute_model` を使う（エージェントの起動手順は[モデル設定](../../agent-toolkit/skills/delegate/references/model-settings.md)にある）。
+実装・修正の委譲には `execute_model` を使う（工程とモデル設定のキーの対応は[モデル設定](../../agent-toolkit/skills/delegate/references/model-settings.md)にある）。
 `write_model` の既定値は `agy:gemini-4-neon/medium` で、設定済みの値があればそちらを使う。
 PR・MR・イシュー・Releaseの日本語本文を作成・編集するときは、下書きを執筆モデルで書き直す。
 READMEや利用ガイドなどで日本語の節を追加するか、節単位以上で改稿するときも同様である。
 タイトルだけの作成・編集、誤字や数語の訂正、表やコード例だけの変更は対象にしない。
 執筆モデルが使えないときは、下書きのまま、既存の文章チェックと文面に応じたレビューへ進む。
 コメントなど対象外の文面では、これまでどおりユーザーが執筆モデルを指定した場合だけ使う。
-設定した候補を使う場合と、[ユーザーが候補を直接指定する場合](../../agent-toolkit/skills/delegate/references/model-settings.md#ユーザー指定による上書き)は別の手順である。
+設定した候補を使う場合と、[ユーザーが候補を直接指定する場合](../../agent-toolkit/skills/delegate/SKILL.md#ユーザー指定による上書き)は別の手順である。
 
 `atk config engine-order <名前>`は`write_model`を除く6工程について、各工程でagy・Codex・Claudeをどの順に使うか（エンジン順）を一括で切り替える。
 各`*_model`に定義したモデル名とeffortは保ったまま候補の並び順を入れ替え、新しいエンジン順に含まれていて現在値に無いエンジンがあれば既定値（`MODEL_DEFAULTS`）から補う（`orchestrate_model`は`agy`を補わない）。
@@ -168,7 +168,7 @@ READMEや利用ガイドなどで日本語の節を追加するか、節単位�
 | `codex_worker_quota_margin_percent` | 初期値は空欄（端末ごとの設定）。取り置きの閾値を100から差し引く幅（%）。空欄ならプランごとの値（promaxで95%、Pro 200で87.5%、Pro 100で75%、それ以外は50%）を使い、`10`なら使用率が90%に達した時に止める |
 | `claude_usage_limit_wait`・`codex_usage_limit_wait` | 利用上限に達した時に解除を待つ範囲。`five-hour`（初期値）は5時間枠だけ、`always`は週次枠なども待ち、`never`は待たずに次の候補へ進む |
 | `claude_payg_weekly_budget_usd`・`codex_payg_weekly_budget_usd` | 製品ごとの従量課金API（`payg`）の週次上限（USD）。初期値は`0`（従量課金を使わない）。正の数値または`unlimited`を指定し、その製品の使用額だけと比べる |
-| `account_settings` | 利用枠の設定をアカウントごとに持つ表（共有設定）。直接は書かず、`atk config set --account`か利用枠画面の「このアカウントの設定」で変える |
+| `account_settings` | 利用枠の設定をアカウントごとに持つ表（共有設定）。直接は書かず、`atk config set --account`か利用枠画面の「アカウントの設定」で変える |
 | `claude_code_mode` | 初期値は`true`。対話Claude CodeでCode Modeを有効にするか。仕事環境で無効にする場合は`false`を設定する |
 
 次の設定は、アカウントごとに値を持てる。
@@ -177,7 +177,8 @@ Codexのアカウントは`codex_worker_quota_guard`・`codex_worker_quota_margi
 `atk config set --account current <キー> <値>`で、このホストで直近に観測したアカウントの値を共有設定へ書く。
 `--account <claude|codex>:<識別子>`でも指定でき、`--clear`でそのアカウントの値を消して従来の値へ戻す。
 `atk config get --account current <キー>`で、そのアカウントの実効値を確かめる。
-`atk serve`の利用枠画面では、アカウントごとの節の「このアカウントの設定」で値と出所（アカウントの設定・この端末の保存値・共有設定・既定値）を見て変えられる。
+`atk serve`の利用枠画面では、アカウントごとの節の「アカウントの設定」で、設定画面と同じく設定ごとに名前と現在の値を1行で表示する。
+行を開くと値の出所（アカウント別の値・この端末の保存値・共有設定の値・既定値）と入力欄が出て、保存と、アカウント別の値の消去ができる。
 アカウントの値が無い時は、従来のキーの値を使う。
 環境変数と一時指定は、アカウントの値より優先する。
 

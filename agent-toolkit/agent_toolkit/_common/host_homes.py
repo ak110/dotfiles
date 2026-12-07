@@ -9,7 +9,7 @@ from __future__ import annotations
 import pathlib
 from collections.abc import Mapping
 
-from agent_toolkit._common import runtime_environment
+from agent_toolkit._common import runtime_environment, storage_locations
 
 CLAUDE_CONFIG_DIR_ENV = "CLAUDE_CONFIG_DIR"
 """Claude Codeの設定ディレクトリを変える環境変数の名前。"""
@@ -28,7 +28,7 @@ def claude_config_dir(environ: Mapping[str, str] | None = None, *, home: pathlib
     value = (runtime_environment.environment() if environ is None else environ).get(CLAUDE_CONFIG_DIR_ENV)
     if value and pathlib.Path(value).is_absolute():
         return pathlib.Path(value)
-    return (runtime_environment.home() if home is None else home) / ".claude"
+    return (storage_locations.home() if home is None else home) / ".claude"
 
 
 def codex_home(environ: Mapping[str, str] | None = None) -> pathlib.Path:
@@ -36,7 +36,7 @@ def codex_home(environ: Mapping[str, str] | None = None) -> pathlib.Path:
     value = (runtime_environment.environment() if environ is None else environ).get(CODEX_HOME_ENV)
     if value:
         return pathlib.Path(value)
-    return runtime_environment.home() / ".codex"
+    return storage_locations.home() / ".codex"
 
 
 def commit_hook_directory(home: pathlib.Path, host: str) -> pathlib.Path:

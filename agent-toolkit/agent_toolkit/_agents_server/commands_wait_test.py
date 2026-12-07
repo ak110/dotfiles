@@ -24,7 +24,7 @@ from agent_toolkit._agents_server import (
     wait_summary,
 )
 from agent_toolkit._atk import managed_temp, output_file
-from agent_toolkit._common import session_activity, session_registry, state_paths
+from agent_toolkit._common import session_activity, session_registry
 from agent_toolkit._testing.agents_server_commands_support import _write_root_sessions
 from agent_toolkit._testing.agents_wait_support import _short_wait as _short_wait
 
@@ -79,8 +79,6 @@ def test_agents_wait_without_target_returns_no_empty_saved_summary(
     document["sessions"] = []
     root.write_text(json.dumps(document, ensure_ascii=False), encoding="utf-8")
     monkeypatch.setenv("CLAUDECODE", "1")
-    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local-app-data"))
 
     with pytest.raises(SystemExit) as raised:
         atk.main(["agents", "wait"])
@@ -112,7 +110,6 @@ def test_agents_wait_writes_summary_directly_with_one_body_file(
     }
     (results / "session-1.json").write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
     monkeypatch.setenv("CLAUDECODE", "1")
-    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
 
     with pytest.raises(SystemExit, match="0"):
         atk.main(["agents", "wait"])
@@ -144,8 +141,6 @@ def test_agents_wait_omits_long_body_and_keeps_collection_readable(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     monkeypatch.setenv("CLAUDECODE", "1")
-    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local-app-data"))
     results = shared_layout.results_directory("root-session", tmp_path)
     results.mkdir(parents=True, exist_ok=True)
     long_message = "完了報告" * 5000
@@ -196,7 +191,6 @@ def test_agents_wait_writes_notice_summary_and_running_line(
         encoding="utf-8",
     )
     monkeypatch.setenv("CLAUDECODE", "1")
-    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
 
     with pytest.raises(SystemExit, match="0"):
         atk.main(["agents", "wait"])
@@ -237,7 +231,6 @@ def test_agents_wait_writes_notice_and_terminal_summary(
             encoding="utf-8",
         )
     monkeypatch.setenv("CLAUDECODE", "1")
-    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
 
     with pytest.raises(SystemExit, match="0"):
         atk.main(["agents", "wait"])
@@ -305,7 +298,6 @@ def test_agents_wait_terminal_line_marks_result_finalized_with_remaining_waits(
         payload["error"] = error
     (results / "session-1.json").write_text(json.dumps(payload), encoding="utf-8")
     monkeypatch.setenv("CLAUDECODE", "1")
-    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
 
     with pytest.raises(SystemExit, match="0"):
         atk.main(["agents", "wait"])
@@ -371,7 +363,6 @@ def test_agents_wait_is_not_resaved_with_stderr(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("CLAUDECODE", "1")
-    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
     summary = "終了: 1件\n" + "x" * (output_file.AUTO_SAVE_THRESHOLD_BYTES - len("終了: 1件\n".encode()) - 1) + "\n"
 
     def fake_wait(**_kwargs) -> int:
@@ -589,7 +580,6 @@ def test_agents_list_keeps_long_usage_limit_waits_read_only(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """古い活動記録の待機rootと利用上限待機中の委譲先を表示し、保存状態を維持する。"""
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
     identity = session_registry.ProcessIdentity.of(os.getpid())
     assert identity is not None

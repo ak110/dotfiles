@@ -129,7 +129,7 @@ def test_public_add_items_rejects_invalid_later_item_without_partial_write(
     assert "次の操作:" in output.err
     if suffix.get("issue") == "指摘\n類似見直し完了件数: 3\n区分: 新しい変更":
         assert "検収:" in output.err
-        assert "review-record.md" in output.err
+        assert "exec-review/SKILL.md`「レビュー指摘管理表への登録」" in output.err
 
 
 @pytest.mark.parametrize("option", ["--level=詳細", "--location-file=location.txt", "--issue-file=issue.txt"])

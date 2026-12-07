@@ -1,22 +1,10 @@
-# HEADの更新と再レビューの要否
+# HEADの比較コマンド
 
-実行レビューの起動側が、HEAD更新の後に残す判定と取り直す判定を決める。
-前回必要とされた確認は、更新で影響を受けなくても引き継ぐ。
+比較には前回のレビューHEAD `R`、最新のHEAD `H`、開始時のHEAD（rebaseした場合はrebase先のOID）`<基点>`を使う。
 
-レビュー修正かmergeの競合解消でHEADが変わったら、計画（計画なしではWI）の単位ごとに、影響と直近の評価前提が保たれる範囲を確かめる。
-前回のレビューHEADを`R`、最新のHEADを`H`、開始時のHEAD（rebase後はrebase先のOID）を`<基点>`とし、次のどちらかに当たる単位を「影響を受ける単位」とする。
-
-- `git range-diff <開始時のHEAD>..<R> <基点>..<H>`で、その単位の判定対象commit（`review_contract`で判定対象外としたcommitを除く）のどれかが`=`以外で対応している。
-- `git diff --name-only <R> <H>`の変更ファイルが、その単位の判定対象commitで変更されたファイルと重なる。
-
-1. 対象worktreeで上のコマンドを直接実行する。
-   判定対象commitは`git log --grep "WI: <ファイル名>"`で取得する。
-   対象外としたcommitは除く。
-   変更ファイルは`git show --name-only --format= <commit>`で確かめ、終了コードが0でなければ原因を解消して判定し直す。
-2. 影響を受けない単位でも、既に「要」とした確認が残れば省かない。
-   省く場合は`R`と`H`の比較の原本と、再レビュー不要と判断した理由を返す。
-   rebaseでcommitのOIDだけが変わったことは、新たな再レビューの理由にしない。
-3. 影響を受ける単位では、review-standardsのレビューイーの手順「方式見直しと再レビュー」で評価の前提を比較する。
-   前提を保つ場合はレビュー担当が「要」とした範囲に限り再レビューする。
-   前提か範囲が変わる場合は影響する担当へ要否を照会し、返却を参照する。
-4. 局所修正で完成条件の判定が変わり、再レビューが不要なら、元の判定を保ったまま`agent-toolkit:exec-review/references/review-record-acceptance.md`の手順6で修正後の証拠を受理する。
+| 出力 | コマンド |
+| --- | --- |
+| WIの判定対象commitの候補 | `git log --grep "WI: <ファイル名>"` |
+| commitの変更ファイル | `git show --name-only --format= <commit>` |
+| 判定対象commitの対応（`=` は同一） | `git range-diff <開始時のHEAD>..<R> <基点>..<H>` |
+| レビューHEAD以降の変更ファイル | `git diff --name-only <R> <H>` |

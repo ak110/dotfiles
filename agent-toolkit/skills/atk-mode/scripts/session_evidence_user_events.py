@@ -260,7 +260,8 @@ def _record_conversation_events(
             continue
         if kind == "user":
             if _generated_user_event(event):
-                task = _delegation_request(text) if startup else None
+                # 起動時の依頼の後に届いた委譲元の追送も、同じ種類の行に印を付けて要約へ全文で届ける。  # pyfltr: allow-comment
+                task = _delegation_request(text)
                 if task:
                     ordered.append(
                         (
@@ -272,6 +273,7 @@ def _record_conversation_events(
                                 "line": event.get("line"),
                                 "timestamp": event.get("timestamp"),
                                 "text": task,
+                                **({} if startup else {"follow_up": True}),
                             },
                         )
                     )

@@ -172,6 +172,46 @@ def test_cursor_keeps_pointing_at_same_utterances_after_append(tmp_path: pathlib
     assert [event["text"] for event in newest.events] == ["追記-起こし2", "追記-応答2"]
 
 
+@pytest.mark.parametrize("tool_id", ["toolu_1", "repl_1"])
+def test_send_to_user_report_is_shown_as_assistant_utterance_in_time_order(tmp_path: pathlib.Path, tool_id: str) -> None:
+    supervisor, latest = _setup(tmp_path)
+    report = {
+        "type": "assistant",
+        "timestamp": "2026-12-06T00:00:03Z",
+        "message": {
+            "content": [
+                {
+                    "type": "tool_use",
+                    "id": tool_id,
+                    "name": "mcp__plugin_agent-toolkit_agents_server__send_to_user",
+                    "input": {"message": "**送った報告**"},
+                }
+            ]
+        },
+    }
+    result = {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": tool_id, "content": "{}"}]}}
+    other = {
+        "type": "assistant",
+        "message": {
+            "content": [{"type": "tool_use", "id": "t9", "name": "mcp__agents_server__show", "input": {"message": "x"}}]
+        },
+    }
+    after = {"type": "assistant", "message": {"content": [{"type": "text", "text": "報告の後"}]}}
+    with latest.open("a", encoding="utf-8") as stream:
+        stream.write("".join(json.dumps(line, ensure_ascii=False) + "\n" for line in (report, result, other, after)))
+
+    page = read_page(supervisor, before=None, limit=3, claude_home=tmp_path / "claude", codex_home=tmp_path / "codex")
+
+    assert [(event["kind"], event["text"]) for event in page.events] == [
+        ("assistant", "g3-応答5"),
+        ("assistant", "**送った報告**"),
+        ("assistant", "報告の後"),
+    ]
+    assert page.events[1]["timestamp"] == "2026-12-06T00:00:03Z"
+    texts, _ = _read_all(supervisor, tmp_path, 2)
+    assert texts == [*_expected(), "**送った報告**", "報告の後"]
+
+
 def test_generation_without_record_is_skipped(tmp_path: pathlib.Path) -> None:
     supervisor, _ = _setup(tmp_path)
     next(iter((tmp_path / "codex" / "sessions").rglob("*.jsonl"))).unlink()

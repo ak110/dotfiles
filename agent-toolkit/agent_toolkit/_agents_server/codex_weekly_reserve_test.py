@@ -8,7 +8,7 @@ import pytest
 
 from agent_toolkit._agents_server import backends, codex_weekly_reserve
 from agent_toolkit._atk import config, usage_refresh
-from agent_toolkit._common import codex_reserve, runtime_environment
+from agent_toolkit._common import codex_reserve, runtime_environment, storage_locations
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import codex_memory_app_server as harness
 from agent_toolkit._testing.agents_server_support_common import FakeBackend, _install_backend, _manager_with_fake
@@ -100,7 +100,7 @@ async def test_reserve_refresh_does_not_share_different_state_directories(monkey
     release = asyncio.Event()
 
     async def refresh():
-        launched.append(runtime_environment.home())
+        launched.append(storage_locations.home())
         if len(launched) == 2:
             release.set()
         await release.wait()

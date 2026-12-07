@@ -9,7 +9,7 @@ import pytest
 
 from agent_toolkit._agents_server import backends, engine_availability, manager, state
 from agent_toolkit._agents_server.codex_protocol import AppServerError, StartCandidateUnavailable
-from agent_toolkit._common import codex_models, session_registry, state_paths
+from agent_toolkit._common import codex_models, session_registry
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing.agents_server_support import FakeBackend, install_backend
 
@@ -106,7 +106,6 @@ async def test_start_exception_only_advances_cli_candidates(
 async def test_orphan_takeover_only_publishes_confirmed_codex_turn(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, engine: str
 ) -> None:
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     identifier = "a0278936-c56f-4a22-9f34-2a5683019a57"
     session_registry.publish(
         identifier,

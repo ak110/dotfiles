@@ -21,6 +21,8 @@ from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.lane_integration_support import _finalize_lane_for_cleanup, _legacy
 from agent_toolkit._testing.lane_support import _create, _invoke, allow_lanes, partially_integrated
 
+pytestmark = pytest.mark.usefixtures("own_process_tree")
+
 
 def _published_main(repo: pathlib.Path) -> None:
     git_repository.run_git(repo, "remote", "add", "origin", str(repo.parent / "remote.git"))

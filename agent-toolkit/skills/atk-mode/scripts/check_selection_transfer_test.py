@@ -237,7 +237,6 @@ def test_transfer_rejects_wi_frozen_by_git_integration(
     env: tuple[pathlib.Path, pathlib.Path], tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     repo, notes = env
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     path = _selection(tmp_path, repo, notes)
     folder = lane_records.record_directory(lane_records.common(repo), "main")
     folder.mkdir(parents=True)

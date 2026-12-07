@@ -18,6 +18,7 @@ import typing
 from collections.abc import Callable, Iterable, Iterator
 
 from agent_toolkit._common import private_notes as _private_notes
+from agent_toolkit._common import storage_locations
 from agent_toolkit._plan import bundle_kinds as _bundle_kinds
 from agent_toolkit._plan import creation_times as _creation_times
 from agent_toolkit._plan import locations as _locations
@@ -177,7 +178,7 @@ def _is_listed_name(path: pathlib.Path) -> bool:
 
 
 def host_info(root: pathlib.Path) -> dict[str, str]:
-    home = str(pathlib.Path.home()).replace("\\", "/")
+    home = str(storage_locations.process_home()).replace("\\", "/")
     return {
         "root": str(root).replace("\\", "/"),
         "home": home,

@@ -18,14 +18,7 @@ pub(crate) fn state_directory(
     if !valid_session_id(root_session_id) {
         return None;
     }
-    let state_base = match os {
-        "windows" => PathBuf::from(env("LOCALAPPDATA")?),
-        _ => env("XDG_STATE_HOME")
-            .map(PathBuf::from)
-            .filter(|path| path.is_absolute())
-            .or_else(|| env("HOME").map(|home| PathBuf::from(home).join(".local").join("state")))?,
-    };
-    let agents_server_directory = state_base.join("agent-toolkit").join("agents-server");
+    let agents_server_directory = state_base(os, env)?.join("agents-server");
     let alias_path = agents_server_directory
         .join("aliases")
         .join(format!("{root_session_id}.json"));
@@ -35,6 +28,17 @@ pub(crate) fn state_directory(
     })
     .unwrap_or_else(|| root_session_id.to_string());
     Some(agents_server_directory.join(resolved_root))
+}
+
+pub(super) fn state_base(os: &str, env: impl Fn(&str) -> Option<String>) -> Option<PathBuf> {
+    let base = match os {
+        "windows" => PathBuf::from(env("LOCALAPPDATA")?),
+        _ => env("XDG_STATE_HOME")
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+            .or_else(|| env("HOME").map(|home| PathBuf::from(home).join(".local").join("state")))?,
+    };
+    Some(base.join("agent-toolkit"))
 }
 
 pub(super) fn resolve_alias_root(
@@ -244,6 +248,10 @@ pub(super) fn parse_session(value: &Value) -> Option<Session> {
         last_action: absent_as_empty_string(object, "last_action")?,
         label: required_string(object, "label")?,
         started_at: required_string(object, "started_at")?,
+        updated_at: object
+            .get("updated_at")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
         api_error: object.get("api_error").and_then(parse_api_error),
         context_tokens: object.get("context_tokens").cloned(),
         context_window: object.get("context_window").cloned(),

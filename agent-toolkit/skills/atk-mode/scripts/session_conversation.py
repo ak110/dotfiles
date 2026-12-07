@@ -423,7 +423,7 @@ def digest_document(
     shown_operations = operations[-_DIGEST_TRAILING_OPERATIONS:]
     header = (
         "# 会話の要約（発話と届いた結果）\n\n"
-        "この会話の発話を古い順に並べる。ユーザー発話と委譲元の依頼は全文を示す。"
+        "この会話の発話を古い順に並べる。ユーザー発話と委譲元の依頼・追送は全文を示す。"
         "文書全体が上限を超える場合だけ、長いものから中ほどを省き、省いた字数をその行に示す。"
         f"エージェントの発話は直近{_DIGEST_RECENT_ASSISTANT}件を長く、それより前を短く示す。\n"
         "委譲先の結果と他のセッションからの連絡（Agentツールの完了報告、バックグラウンドの処理の完了、"
@@ -461,7 +461,7 @@ def digest_document(
                 f"記録位置 {event.get('record')}:{event.get('line')}: {body}\n"
             )
         if rows[index].get("kind") == "delegation-request":
-            label = "委譲元の依頼"
+            label = "委譲元の追送" if rows[index].get("follow_up") else "委譲元の依頼"
         elif rows[index].get("role") == "user":
             label = "ユーザー"
             body = f"【{reply_labels[id(rows[index])]}】{body}"

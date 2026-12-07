@@ -6,6 +6,7 @@ dotfilesは、chezmoiで `.chezmoi-source/` を `~/.*` に配布し、小さなC
 作業を求められたら、品質基準は `agent-basics`、WI・委譲・認可・完了報告は `agent-toolkit`、dotfiles固有の判断は下表から選ぶ。
 
 このリポジトリのコマンド（`update-dotfiles`など）はユーザーが使う道具である。
+`atk`の入口（サブコマンド・オプション・画面）を変える・残す・撤去する時と、その要否を判断する時は、`docs/development/concepts-user-entrypoints.md`を読む。
 設計・実装・レビューでは、同じユーザーの悪意あるプロセスやUACを越える攻撃を脅威モデルに含めない。
 Pythonは標準ライブラリだけの簡単な確認なら `python3`、プロジェクトのモジュールや依存を使うなら `uv run --frozen python` で起動する。
 規範中の `python -c` は呼び方の例であり、実行ファイル `python` の存在を前提にしない。
@@ -40,7 +41,7 @@ Pythonは標準ライブラリだけの簡単な確認なら `python3`、プロ�
 
 ## 重要経路
 
-ユーザーが常に動くことを期待する流れ（process-loop、update-dotfiles、WIの投入と同期、委譲、hook）は、台帳`scripts/golden_paths.json`に持ち主のファイルと経路の試験を載せている。
+ユーザーが常に動くことを期待する流れ（process-loop、update-dotfiles、WIの投入と同期、別環境へのWIの移送、委譲、hook）は、台帳`scripts/golden_paths.json`に持ち主のファイルと経路の試験を載せている。
 経路の持ち主のファイルを変えたら、`uv run --frozen pytest golden_paths_invariant_test.py`と、台帳の`tests`のうち当たった経路の試験を実行する。
 CIは作業ブランチへのpushで当たった経路の試験を選び、skip・収集0件・指定の不在を失敗にする。
 経路の追加・削除と台帳の追従は`agent-basics:lock-golden-paths`、設計と経緯は`docs/development/design-golden-paths.md`に従う。

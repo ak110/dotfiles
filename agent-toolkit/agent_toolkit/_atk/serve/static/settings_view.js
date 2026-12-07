@@ -18,10 +18,11 @@ const GROUPS = [
   ["automation", "週次・自動実行", "claude-code-settings.md#atk-config"],
   ["repos", "リポジトリ", "claude-code-wi.md#処理対象と検証os"],
   ["serve", "atk serve", "claude-code-serve.md#atk-serveの画面"],
-  ["other", "その他の設定とパス", "claude-code-settings.md#atk-config"],
+  ["other", "環境", "claude-code-settings.md#atk-config"],
   ["temporary", "一時指定", "claude-code-connections.md#緊急時だけ従量課金を許可する"],
 ];
 const GUIDE = "https://github.com/ak110/dotfiles/blob/master/docs/guide/";
+const REPOSITORY_HOST_FIELDS = ["ワークツリー", "process-loopの対象"];
 
 export function hostLabel(name) {
   return name || SERVE_HOST;
@@ -50,10 +51,10 @@ function reflection(key, item, data) {
 
 function groupId(key) {
   return key.startsWith("weekly_") || key === "session_review_auto_start" ? "automation" :
-    key.endsWith("_model") || key === "codex_fast_mode" || key === "agents_concurrency" ? "models" :
+    key.endsWith("_model") ? "models" :
     (key.startsWith("serve_") || key === "remote_hosts") ? "serve" :
     /usage|reset|quota_(?:guard|margin)|_payg_account$/.test(key) ? "usage" :
-    /provider|_env(?:_file)?$/.test(key) ? "connections" : "other";
+    /provider|_env(?:_file)?$/.test(key) || key === "codex_fast_mode" ? "connections" : "other";
 }
 
 function element(tag, text = "", className = "") {
@@ -505,7 +506,7 @@ export function createSettingsView({content, navigation, actions}) {
     const table = element("table", "", "settings-repository-hosts");
     table.createCaption().textContent = "ホストごと";
     const head = table.createTHead().insertRow();
-    for (const title of ["ホスト", "ワークツリー", "process-loopの対象", ""]) {
+    for (const title of ["ホスト", ...REPOSITORY_HOST_FIELDS]) {
       const cell = element("th", title);
       cell.scope = "col";
       head.append(cell);
@@ -528,8 +529,7 @@ export function createSettingsView({content, navigation, actions}) {
     row.result.id = `settings-row-result-${++fieldCount}`;
     const name = element("th", hostLabel(host));
     name.scope = "row";
-    tr.append(name, element("td"), element("td"), element("td"));
-    tr.cells[3].append(row.result, row.note);
+    tr.append(name, element("td"), element("td"));
     row.payload = () => {
       const [path, loop] = row.inputs;
       const payload = {action: "repo", operation: "set", repo};
@@ -551,14 +551,22 @@ export function createSettingsView({content, navigation, actions}) {
     if (!entry?.data?.settings) {
       if (!entry || entry.state === "loading") pathCell.append(element("span", "取得中", "inline-loading"));
       else pathCell.append(element("span", "取得できません", "settings-host-error"));
+      loopCell.append(row.result, row.note);
       return;
     }
+    // pyfltr: allow-comment 狭い幅は列見出しを隠すため、各欄に項目名を出す。読み上げは入力欄のaria-labelが担う。
+    const fieldLabel = text => {
+      const label = element("span", text, "settings-repository-field-label");
+      label.setAttribute("aria-hidden", "true");
+      return label;
+    };
+    const [pathTitle, loopTitle] = REPOSITORY_HOST_FIELDS;
     const path = control();
-    path.setAttribute("aria-label", `${hostLabel(row.host)}のワークツリー`);
+    path.setAttribute("aria-label", `${hostLabel(row.host)}の${pathTitle}`);
     const loop = control(["true", "false"], false, BOOLEAN_LABELS);
-    loop.setAttribute("aria-label", `${hostLabel(row.host)}のprocess-loopの対象`);
-    pathCell.append(path);
-    loopCell.append(loop);
+    loop.setAttribute("aria-label", `${hostLabel(row.host)}の${loopTitle}`);
+    pathCell.append(fieldLabel(pathTitle), path);
+    loopCell.append(fieldLabel(loopTitle), loop, row.result, row.note);
     row.inputs = [path, loop];
     row.saved = undefined;
     const attributes = entry.data.repositories?.[repo];

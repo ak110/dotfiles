@@ -30,6 +30,8 @@ NEXT_ACTION = (
 
 
 async def refresh() -> None:
+    if usage_refresh.refresh_disabled():
+        return
     try:
         await codex_models.with_app_server(
             usage_refresh.read_codex_usage, on_spawn=codex_spawn_diagnostics.observe("weekly_usage")

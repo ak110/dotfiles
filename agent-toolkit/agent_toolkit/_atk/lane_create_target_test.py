@@ -16,6 +16,9 @@ def _candidate_limit(monkeypatch, limit):
     monkeypatch.setattr(listing, "configured_repo_snapshot", lambda *_args, **_kwargs: [SimpleNamespace(lane_limit=limit)])
 
 
+pytestmark = pytest.mark.usefixtures("own_process_tree")
+
+
 def test_create_derives_branch_from_integration_worktree(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv(lane.SESSION_ENV, "lane-target-worktree")
     repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="初期状態")

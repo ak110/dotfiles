@@ -7,7 +7,7 @@ import pathlib
 import pytest
 
 from agent_toolkit._agents_server import delegation_ownership
-from agent_toolkit._common import completion_exit, session_registry, session_state, state_paths
+from agent_toolkit._common import completion_exit, session_registry, session_state
 from agent_toolkit._common.send_to_user import COMPLETION_ENDING
 from agent_toolkit._hooks import agents_server_session_advisor, clock_claims, notice, stop
 from agent_toolkit._hooks import background_tasks as _background_tasks
@@ -167,7 +167,6 @@ def test_stop_bell_waits_for_session_crons() -> None:
 def test_stop_bell_follows_running_owned_delegations(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, child: str, launcher: str, transfer_to: str | None, rings: bool
 ) -> None:
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path / "state")
     _publish_delegation(child, launcher, session_registry.PublicationState.PENDING_RUNNING)
     if transfer_to is not None:
         assert delegation_ownership.move(child, previous=launcher, successor=transfer_to, source=(launcher, f"{launcher}.json"))
@@ -183,7 +182,6 @@ def test_stop_bell_follows_running_owned_delegations(
 def test_stop_bell_stays_silent_when_delegations_are_unreadable(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, failure: str
 ) -> None:
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path / "state")
     if failure == "directory":
 
         def fail(**_kwargs: object) -> dict[str, list[str]]:
@@ -310,6 +308,16 @@ def test_public_stop_allows_report_without_fixed_ending_even_if_observation_fail
     assert result.returncode == 0 and not result.stderr
     response = json.loads(result.stdout or "{}")
     assert "decision" not in response and "continue" not in response
+
+
+@pytest.mark.parametrize("ending", ["", COMPLETION_ENDING, COMPLETION_ENDING.removesuffix("。") + "\n"])
+def test_stop_warns_without_blocking_when_plain_completion_lacks_fixed_ending(monkeypatch, ending):
+    monkeypatch.setattr(agents_server_session_advisor, "outstanding_before_completion", lambda *_: None)
+    body = "## 作業完了報告\n検証を終えた。\n\n" + ending
+    result = stop.evaluate(json.dumps({"session_id": "final-completion", "last_assistant_message": body}))
+    assert "decision" not in result
+    context = str(result.get("hookSpecificOutput", ""))
+    assert ("固定文" in context) is (ending == "")
 
 
 def test_stop_warns_about_unverified_clock_claim_in_plain_completion():

@@ -16,16 +16,11 @@ from agent_toolkit._atk import config, run_script, run_skill_batch, run_skill_ba
 from agent_toolkit._atk.wi import add, frontmatter, layout
 from agent_toolkit._common import session_activity, session_review
 from agent_toolkit._testing import late_descendant
+from agent_toolkit._testing.run_skill_support import no_host_sessions as no_host_sessions
 from agent_toolkit._testing.run_skill_support import prepare_and_record_batch_analysis
 from agent_toolkit._testing.wi_bodies import UWI_DECISION_FIELDS
 
-
-@pytest.fixture(autouse=True)
-def _isolate_session_inputs(monkeypatch):
-    monkeypatch.setenv(session_review.LAUNCH_ENV, "f" * 32)
-    monkeypatch.delenv(session_review.LAUNCH_ENV, raising=False)
-
-    monkeypatch.setattr(session_activity, "host_processes", lambda: ())
+pytestmark = pytest.mark.usefixtures("own_process_tree")
 
 
 def test_config_boolean_contract() -> None:
