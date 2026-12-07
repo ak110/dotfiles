@@ -246,6 +246,7 @@ def test_cancel_stops_grandchild_whose_leader_thread_exited(tmp_path):
         assert _exited(psutil.Process(holder_pid)), "リーダースレッドだけが終了した孫の別のスレッドが動いている"
 
 
+@pytest.mark.real_host
 @pytest.mark.cpu_limit(
     3.0,
     reason=(
@@ -279,6 +280,7 @@ def test_run_with_timeout_reclaims_output_holder_left_by_exited_root(tmp_path, m
     assert not finished.exists(), "時間切れの後、出力を保持する子の自然終了まで待った"
 
 
+@pytest.mark.real_host
 @pytest.mark.skipif(sys.platform == "win32", reason="中間プロセスの終了で子孫を親から切り離す手順がPOSIXの親子関係に依存する")
 @pytest.mark.cpu_limit(
     3.0, reason="起点・中間・保持者の実プロセス3つで、観測できない出力保持者が残っても時間上限内に戻ることを確かめる。"

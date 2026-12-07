@@ -4,6 +4,7 @@ import json
 import os
 import pathlib
 import shlex
+import shutil
 import socket
 import subprocess
 import sys
@@ -700,6 +701,16 @@ def test_fake_command_created_by_the_test_is_not_refused(
     environment = {**os.environ, "PATH": os.environ["PATH"].split(os.pathsep, 1)[1]}
     with pytest.raises(AssertionError, match="SSH"):
         subprocess.run(["ssh", "-V"], env=environment, check=False)
+    linked = tmp_path / "linked"
+    linked.mkdir()
+    (linked / "ssh").symlink_to("/bin/true")
+    with pytest.raises(AssertionError, match="SSH"):
+        subprocess.run([str(linked / "ssh")], check=False)
+    copied = tmp_path / "copied"
+    copied.mkdir()
+    shutil.copy("/bin/true", copied / "ssh")
+    with pytest.raises(AssertionError, match="SSH"):
+        subprocess.run([str(copied / "ssh")], check=False)
     request.node.stash[isolation.REFUSED_OPERATIONS].clear()
 
 

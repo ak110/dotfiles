@@ -329,23 +329,36 @@ def real_host_operation(args: object) -> str | None:
     return None
 
 
-def resolves_under(args: object, environment: Mapping[str, str] | None, root: pathlib.Path) -> bool:
-    """起動する実行ファイルが`root`の下に解決されるかを返す。  pyfltr: allow-comment
+def resolves_under(args: object, environment: Mapping[str, str] | None, root: pathlib.Path, executable: object = None) -> bool:
+    """起動する実行ファイルが、`root`の下に試験が作った偽のスクリプトかを返す。  pyfltr: allow-comment
 
     試験が一時領域に作った偽のコマンド（`ssh`など）は実ホストを使わないため、名前だけで拒否しない。
+    一時領域へ写した実物や、一時領域の外を指すリンクは偽物とみなさない。
     """
-    if isinstance(args, (str, bytes)):
-        parts = os.fsdecode(args).split()
+    if isinstance(executable, (str, bytes, os.PathLike)):
+        command = os.fsdecode(executable)
+    elif isinstance(args, (str, bytes)):
+        command = next(iter(os.fsdecode(args).split()), "")
     elif isinstance(args, (list, tuple)) and args and isinstance(args[0], (str, bytes, os.PathLike)):
-        parts = [os.fsdecode(args[0])]
+        command = os.fsdecode(args[0])
     else:
         return False
-    if not parts:
+    if not command:
         return False
-    command = parts[0]
     search_path = (os.environ if environment is None else environment).get("PATH")
     located = command if os.sep in command or "/" in command else shutil.which(command, path=search_path)
-    return located is not None and pathlib.Path(located).resolve().is_relative_to(root.resolve())
+    if located is None:
+        return False
+    target = pathlib.Path(located).resolve()
+    if not target.is_relative_to(root.resolve()):
+        return False
+    if target.suffix.lower() in (".cmd", ".bat", ".ps1"):
+        return True
+    try:
+        with target.open("rb") as stream:
+            return stream.read(2) == b"#!"
+    except OSError:
+        return False
 
 
 def lists_procfs(path: object) -> bool:
@@ -442,7 +455,8 @@ def forbid_real_host(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyP
 
     def guarded_popen_init(self: object, args: object, *rest: object, **kwargs: object) -> None:
         environment = typing.cast(Mapping[str, str] | None, kwargs.get("env"))
-        if (kind := real_host_operation(args)) and not resolves_under(args, environment, temporary_root):
+        fake = resolves_under(args, environment, temporary_root, kwargs.get("executable"))
+        if (kind := real_host_operation(args)) and not fake:
             raise refuse(kind, args)
         popen_init(self, args, *rest, **kwargs)
 
