@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 
+from pytools import post_apply
 from pytools._internal import (
     codex_hook_trust,
     codex_processes,
@@ -24,6 +25,8 @@ from pytools._internal.install_codex_plugins_test_helpers import (
 )
 from pytools._internal.install_codex_plugins_test_helpers import _empty_unused_plugins as _empty_unused_plugins
 from pytools._internal.install_codex_plugins_test_helpers import plugin_env_fixture as plugin_env_fixture
+from pytools._internal.post_apply_test_helpers import _isolate_sync_report as _isolate_sync_report
+from pytools._internal.post_apply_test_helpers import _isolate_update_log as _isolate_update_log
 
 
 def test_plugin_update_keeps_hook_notice_when_daemon_is_stopped(plugin_env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -38,7 +41,9 @@ def test_plugin_update_keeps_hook_notice_when_daemon_is_stopped(plugin_env: Path
     assert "SessionStart" in outcome.notices[0].message
 
 
-def test_plugin_update_leaves_running_daemon_and_reports_restart(plugin_env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_plugin_update_leaves_running_daemon_and_reports_restart(
+    plugin_env: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     calls: list[list[str]] = []
     _set_json_responses(monkeypatch, [_local_marketplace(plugin_env), _installed_state(version="1.2.2"), _installed_state()])
     monkeypatch.setattr(install_codex_plugins, "_command", _recording_success(calls))
@@ -61,6 +66,16 @@ def test_plugin_update_leaves_running_daemon_and_reports_restart(plugin_env: Pat
     assert "ユーザーに再起動を依頼しない" in restart_notice
     assert restart_notice.endswith("\n    codex-daemon-restart")
     assert calls[-1] == ["app-server", "daemon", "version"]
+    monkeypatch.setenv("UPDATE_DOTFILES_RUN_ID", "update")
+    with pytest.raises(SystemExit) as result:
+        post_apply.main(runner=lambda: post_apply.run([("Codex plugin", lambda: outcome)]))
+
+    assert result.value.code == 0
+    captured = capsys.readouterr()
+    assert captured.out.splitlines()[1:] == ["    codex-daemon-restart"]
+    assert "docs/guide/codex-guide.md" in captured.out
+    assert "codex app-server daemon restart" not in captured.out
+    assert captured.err.count("/hooks") == 1
 
 
 def test_plugin_update_does_not_restart_stopped_daemon(

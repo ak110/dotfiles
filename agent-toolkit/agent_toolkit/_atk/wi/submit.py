@@ -30,6 +30,7 @@ from agent_toolkit._atk.wi import (
     submit_progress,
     submit_recovery,
     submit_startup,
+    submit_wait,
     sync,
     uwi_scan,
 )
@@ -313,6 +314,7 @@ def accept_many(requests: list[Request]) -> list[dict[str, Any]]:
                     raise RuntimeError("保存済み受付の所有移管は成立していない。同じrequest_idの--showで失敗記録を確認する")
             else:
                 receipt = {"request": request.model_dump(), "accepted_at": None, "owner": None, "run_id": None}
+                submit_wait.tag_submitter(receipt)
                 new_receipts.append((path, receipt))
             receipts.append(receipt)
         # スーパーバイザーが途中の集合を取得しないよう、全件を確認した後に同じロック内で保存する。
@@ -615,6 +617,7 @@ def _sync_report(run: dict[str, Any], path: pathlib.Path) -> None:
 
 
 def _finalize(path: pathlib.Path, *, failure: str | None) -> None:
+    submit_wait.clear(path.parent.name)
     run = _read(path)
     run.pop("wait", None)
     run["failure"] = failure
@@ -707,6 +710,7 @@ def _supervise(path: pathlib.Path) -> None:
         env["PYTHONPATH"] = str(root)
         exit_path = path.parent / "exit.json"
         exit_path.unlink(missing_ok=True)
+        submit_wait.clear(path.parent.name)
         try:
             executable = plugin_environment.prepared_python(root, env)
             if executable is None:
@@ -923,6 +927,7 @@ def reobserve() -> None:
                     path.unlink()
 
                     if not any(_read(p).get("run_id") == run["run_id"] for p in (root / "requests").glob("*.json")):
+                        submit_wait.clear(run["run_id"])
                         shutil.rmtree(run_path.parent)
                     target = _target(receipt["request"])
                     work = root / "work" / target

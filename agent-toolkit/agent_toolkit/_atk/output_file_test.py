@@ -7,8 +7,9 @@ import sys
 
 import pytest
 
-from agent_toolkit import atk
+from agent_toolkit import atk, wait_ci
 from agent_toolkit._atk import outcome, output_file
+from agent_toolkit._common import next_action
 
 
 def test_saved_streams_report_path_and_line_count(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -158,6 +159,108 @@ def test_large_saved_warning_does_not_gain_failure_preview(tmp_path: pathlib.Pat
     captured = capsys.readouterr()
     assert len(captured.err.splitlines()) == 3
     assert captured.err.startswith("標準エラー保存先: ")
+
+
+@pytest.mark.parametrize("agent", [False, True])
+def test_long_agents_logs_failure_keeps_full_body_and_action(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], agent: bool
+) -> None:
+    for name in ("AI_AGENT", "CODEX_CI", "CLAUDECODE", "CURSOR_AGENT"):
+        monkeypatch.delenv(name, raising=False)
+    if agent:
+        monkeypatch.setenv("AI_AGENT", "1")
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
+    session_id = "invalid:" + "z" * (output_file.AUTO_SAVE_THRESHOLD_BYTES + 1)
+    code, stdout, stderr = run_atk(["agents", "logs", session_id, "--format", "markdown"], capsys)
+    assert code == 2
+    assert stdout == ""
+    reason = f"sessionの記録が見つかりません: {session_id}"
+    action = "`atk agents list --include-terminated`でsession_idを確かめてから再実行してください"
+    body = next_action.with_next_action(reason, action) + "\n"
+    if not agent:
+        assert stderr == body
+        return
+    saved, *summary = stderr.splitlines()
+    assert pathlib.Path(saved.removeprefix("標準エラー保存先: ")).read_bytes() == body.encode("utf-8")
+    assert len(stderr.encode("utf-8")) <= output_file.AUTO_SAVE_THRESHOLD_BYTES
+    assert summary[-2].startswith("失敗: sessionの記録が見つかりません: invalid:")
+    assert summary[-1] == next_action.next_action_line(action)
+
+
+@pytest.mark.parametrize("check", ["writing-check-dash", "wi-quote-check"])
+def test_run_script_long_diagnostics_keep_reason_and_full_stderr(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], check: str
+) -> None:
+    target = tmp_path / "target.md"
+    count = 900
+    if check == "writing-check-dash":
+        target.write_text("本文" + ("—説明\n\n本文" * count), encoding="utf-8")
+        expected = "error: em-dash(U+2014)"
+        summary = f"失敗: ダッシュの規定違反が{count}件ある"
+        argv = [str(target)]
+    else:
+        source = tmp_path / "source.txt"
+        source.write_text("原文。", encoding="utf-8")
+        target.write_text("## ユーザー指摘の逐語引用\n\n" + "```text\n不一致。\n```\n\n" * count, encoding="utf-8")
+        expected = "原文の部分文字列でもありません"
+        summary = f"失敗: 逐語引用に修正が必要な箇所が{count}件ある"
+        argv = [str(target), "--source", str(source)]
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
+    before = target.read_bytes()
+    for name in ("AI_AGENT", "CODEX_CI", "CLAUDECODE", "CURSOR_AGENT"):
+        monkeypatch.delenv(name, raising=False)
+    args = ["run-script", check, "--", *argv]
+    code, stdout, ordinary = run_atk(args, capsys)
+    assert (code, stdout) == (1, "")
+    assert ordinary.count(expected) == count
+    assert len(ordinary.encode("utf-8")) > output_file.AUTO_SAVE_THRESHOLD_BYTES
+
+    monkeypatch.setenv("AI_AGENT", "1")
+    code, stdout, rendered = run_atk(args, capsys)
+    assert (code, stdout) == (1, "")
+    saved, *preview = rendered.splitlines()
+    assert saved.startswith("標準エラー保存先: ")
+    assert pathlib.Path(saved.removeprefix("標準エラー保存先: ")).read_bytes() == ordinary.encode("utf-8")
+    assert preview[-2:] == [summary, ordinary.splitlines()[-1]]
+    assert target.read_bytes() == before
+
+
+@pytest.mark.parametrize("option", ["--reop", "--ref-name"])
+def test_wait_ci_usage_error_keeps_action_after_saving_stderr(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], option: str
+) -> None:
+    for name in ("AI_AGENT", "CODEX_CI", "CLAUDECODE", "CURSOR_AGENT"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
+    unknown = f"{option}=" + "x" * output_file.AUTO_SAVE_THRESHOLD_BYTES
+    args = ["run-script", "wait-ci", "--", "--baseline", str(tmp_path / "never-read.json")]
+    code, stdout, short_ordinary = run_atk([*args, f"{option}=x"], capsys)
+    assert (code, stdout) == (wait_ci.EXIT_USAGE, "")
+    code, stdout, ordinary = run_atk([*args, unknown], capsys)
+    assert (code, stdout) == (wait_ci.EXIT_USAGE, "")
+    assert ordinary.startswith("usage:") and unknown in ordinary
+
+    monkeypatch.setenv("AI_AGENT", "1")
+    assert run_atk([*args, f"{option}=x"], capsys) == (wait_ci.EXIT_USAGE, "", short_ordinary)
+    code, stdout, preview = run_atk([*args, unknown], capsys)
+    assert (code, stdout) == (wait_ci.EXIT_USAGE, "")
+    saved, *summary = preview.splitlines()
+    assert saved.startswith("標準エラー保存先: ")
+    assert pathlib.Path(saved.removeprefix("標準エラー保存先: ")).read_bytes() == ordinary.encode("utf-8")
+    assert summary[-2].startswith(f"失敗: CI待機の引数を受理できない: unrecognized arguments: {option}=")
+    assert summary[-2].endswith("…")
+    assert summary[-1] == ordinary.splitlines()[-1]
+    assert unknown not in preview
+
+
+def test_common_notice_does_not_replace_saved_failure(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+    warning = "警告" * output_file.AUTO_SAVE_THRESHOLD_BYTES
+    with pytest.raises(SystemExit, match="2"), output_file.auto_save(lambda: tmp_path):
+        next_action.report_failure("処理が失敗した", next_action="再照会する")
+        next_action.report(warning, next_action="結果を確認する")
+        raise SystemExit(2)
+    captured = capsys.readouterr()
+    assert captured.err.splitlines()[-2:] == ["失敗: 処理が失敗した", "次の操作: 再照会する"]
 
 
 def test_multibyte_output_uses_utf8_size_and_preserves_callback(
@@ -328,7 +431,14 @@ def test_large_user_events_keep_full_file_and_bound_delivery(
     shown = [line for line in lines if line.startswith("発話: record=")]
     assert len(shown) == 20
     assert shown[0].startswith(f"発話: record={saved[0]['record']} line={saved[0]['line']} 0: ")
-    assert 'select(.kind == "user")' in lines[-1]
+    assert "--user-events-file" in lines[-1] and "--user-event-at" in lines[-1]
+    position = f"{saved[3]['record']}:{saved[3]['line']}"
+    code, detail, error = run_atk(
+        ["run-script", "session-review-evidence", "--", "--user-events-file", str(path), "--user-event-at", position],
+        capsys,
+    )
+    assert code == 0, error
+    assert texts[3] in detail
 
 
 @pytest.mark.parametrize("mode", ["--grep", "--tool-calls"])
@@ -542,3 +652,89 @@ def test_failed_user_events_query_shows_error_instead_of_zero_count(
     code, output, error = run_atk(["run-script", "session-review-evidence", "--", str(trace), "--user-events"], capsys)
     assert code == 0, error
     assert output.splitlines()[2:] == ["発話: 0件"]
+
+
+@pytest.mark.parametrize("oversized", [False, True], ids=["inline", "saved"])
+def test_pending_selection_preserves_full_rows_and_failure_guidance(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], oversized: bool
+) -> None:
+    monkeypatch.setenv("AI_AGENT", "1")
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    source = tmp_path / "selection.yaml"
+    suffix = "-" + "x" * 2200 if oversized else ""
+    wi_names = [f"20261204-{i:06d}-001{suffix}.md" for i in range(24 if oversized else 2)]
+    content = json.dumps(
+        {
+            "選定": [
+                {"WI": name, "レーン": "lane-01", "鮮度": {"status": "current", "later_commit_count": 0}} for name in wi_names
+            ],
+            "レーン順序": [{"レーン": "lane-01"}],
+        },
+        ensure_ascii=False,
+    )
+    source.write_text(content, encoding="utf-8")
+    code, stdout, stderr = run_atk(["run-script", "pick-wi-check", "--", str(source), "--require-integrated"], capsys)
+    assert code == 1
+    assert stdout == ""
+    assert source.read_text(encoding="utf-8") == content
+    lines = stderr.splitlines()
+    action = "次の操作: 未起動・未完了レーンを開始・継続する。延期するWIは理由・解除条件・再開位置を検収する"
+    if oversized:
+        source_path = pathlib.Path(lines[0].removeprefix("標準エラー保存先: "))
+        assert lines[-2:] == ["失敗: 未統合のレーンが1件ある", action]
+        lines = source_path.read_text(encoding="utf-8").splitlines()
+    assert lines[1:] == [action]
+    assert json.loads(lines[0].removeprefix("未統合: "))["WI"] == wi_names
+
+
+def test_selection_bound_repair_preserves_failure_guidance(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("AI_AGENT", "1")
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    source = tmp_path / "selection.yaml"
+    destination = tmp_path / "repaired.yaml"
+    fields = [f"unknown-field-{i:04d}-{'x' * 48}" for i in range(900)]
+    content = json.dumps({"選定": [], "レーン順序": [], **dict.fromkeys(fields, None)}, ensure_ascii=False)
+    source.write_text(content, encoding="utf-8")
+    destination.write_bytes(b"existing\n")
+    code, stdout, stderr = run_atk(
+        [
+            "run-script",
+            "pick-wi-check",
+            "--",
+            str(source),
+            "--repair-lane-bound",
+            "--work-dir",
+            str(tmp_path),
+            "--output",
+            str(destination),
+        ],
+        capsys,
+    )
+    assert code == 2
+    assert stdout == ""
+    assert source.read_text(encoding="utf-8") == content
+    assert destination.read_bytes() == b"existing\n"
+    lines = stderr.splitlines()
+    assert lines[0].startswith("標準エラー保存先: ")
+    saved = pathlib.Path(lines[0].removeprefix("標準エラー保存先: ")).read_text(encoding="utf-8").splitlines()
+    assert saved[:-1] == [f"未知の欄: {field}" for field in fields]
+    assert lines[-2:] == [f"失敗: {saved[0]}", saved[-1]]
+    assert saved[-1].startswith("次の操作: 選定結果の該当する欄を")
+
+
+def test_progress_detail_preserves_unknown_category_guidance(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("AI_AGENT", "1")
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    unknown = "x" * 50_000
+    code, stdout, stderr = run_atk(["run-script", "progress-check-detail", "--", "--category", unknown, "--json"], capsys)
+    assert code == 2 and stdout == ""
+    lines = stderr.splitlines()
+    assert lines[0].startswith("標準エラー保存先: ")
+    saved = pathlib.Path(lines[0].removeprefix("標準エラー保存先: ")).read_text(encoding="utf-8").splitlines()
+    assert saved == [f"未知の種類が指定された: {unknown}", lines[-1]]
+    assert lines[-2] == "失敗: 未知の種類が指定された"
+    assert lines[-1].startswith("次の操作: 有効値（")

@@ -1,13 +1,16 @@
 import type { EngineInterface, On } from "claude-code";
 import { exitStatePath } from "./session_exit.ts";
-import { deliveryGuidance, reportWarnings } from "./send_to_user.tsx";
+import { reportWarnings } from "./send_to_user.tsx";
 import { pluginLaunchCommand } from "./plugin_launch.ts";
 import { compactionRequestNotices, uiRequestCleanupNotice } from "./automated_message.ts";
 import { reserveRuntimeChange } from "./runtime_changes.ts";
+import { guidanceText, recordGuidance, type GuidanceSubjects } from "../agent_toolkit/_common/output-policy.ts";
 
 type Request = { id: string; operation: string; input: { message?: string; body_ref?: unknown; tool_use_id?: unknown; misdetection_checks?: unknown; targets?: unknown; receiptProtocol?: unknown; resume?: unknown; id?: unknown; command?: unknown; ids?: unknown; expires?: unknown }; expires: number; created?: string; detached?: boolean };
 import type { BackgroundWait, RuntimeChange } from "./state.d.ts";
 export type { BackgroundWait, RuntimeChange } from "./state.d.ts";
+
+const guidanceKey = { plugin: "agent-toolkit", key: "output_guidance_presented" } as const;
 
 function expireReplWait($: EngineInterface, wait: BackgroundWait): void {
   if (wait.replExpiresAt === undefined) return;
@@ -23,7 +26,7 @@ export function register(on: On): void {
   let busy = false;
   let initialized = false;
   let cleanupFailed = false;
-  let sendGuidanceDelivered = false;
+
   on("session.start", { cwd: /^/ }, async ($, e, next) => {
     const result = await next(e);
     const waits = (await $.state.get({ plugin: "agent-toolkit", key: "backgroundWaits" })).value ?? {};
@@ -77,6 +80,7 @@ export function register(on: On): void {
         let notDelivered: true | undefined;
         let warnings: string[] | undefined;
         let applyBy: number | undefined;
+        let deliveredGuidance: GuidanceSubjects | undefined;
         const skipped = Array.isArray(request.input.misdetection_checks) ? request.input.misdetection_checks : [];
         if (request.operation === "send_to_user" &&
             (typeof request.input.message !== "string" || request.input.body_ref != null)) {
@@ -102,8 +106,11 @@ export function register(on: On): void {
             // `tool.call`への登録はCode Modeの結果待ちを無効にするため使わない（design-hooks-send-to-user.md）。 pyfltr: allow-comment
             const found = reportWarnings(request.input.message, request.id, skipped);
             if (found.length > 0) warnings = found;
+            const subjects = (await $.state.get(guidanceKey).catch(() => undefined))?.value ?? {};
+            const guidance = guidanceText(subjects, "main", "send");
+            if (guidance.first) deliveredGuidance = recordGuidance(subjects, "main", "send");
             reason = [
-              deliveryGuidance(sendGuidanceDelivered),
+              guidance.text,
               ...(typeof request.input.tool_use_id === "string" ? [] : found),
             ].join("\n");
             if (typeof request.input.tool_use_id === "string") {
@@ -179,7 +186,7 @@ export function register(on: On): void {
         }
         if (request.expires * 1000 > Date.now() && await $.fs.exists(source)) {
           await $.fs.write(response, JSON.stringify({ id: request.id, ok, reason, notDelivered, warnings, interactive, version, auto_mode: autoMode, flag_auto_mode_present: flagAutoModePresent, applyBy, expires: request.expires }));
-          if (request.operation === "send_to_user" && ok) sendGuidanceDelivered = true;
+          if (deliveredGuidance) await $.state.set(guidanceKey, deliveredGuidance).catch(() => undefined);
           if (request.detached) cleanupNeeded = true;
         }
         }

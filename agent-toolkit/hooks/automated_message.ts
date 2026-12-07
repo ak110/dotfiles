@@ -37,8 +37,7 @@ export const languageNotices = {
   englishInput: () => automatedMessage("response-language", "block",
     "送信する入力本文を英語主体と判定し、表示を止めた。" +
     "地の文が日本語主体でも、冒頭が`Now`・`Next`・`Then`などの英語の語で始まる本文は同じ判定になる。" +
-    "内容と引用・入力素材を保ち、説明を日本語で書き直して同じ呼び出しを再発行してください。" +
-    "通知への返信・訂正や謝罪の宣言は省いてください。"),
+    "内容と引用・入力素材を保ち、説明を日本語で書き直して同じ呼び出しを再発行してください。"),
 };
 
 const COMPACT_RETRY = "圧縮が必要ならcompact_conversationを引数なしで再予約してください。";
@@ -67,9 +66,9 @@ export const compactionNotices = {
     "会話の圧縮が完了した。作業契約と圧縮前の記録から残る工程を復元し、作業を続けてください。"),
   // 直後の復元通知が読み取り先を示すため、ここでは再掲しない。 pyfltr: allow-comment
   restoreContext: () => automatedMessage("compact-conversation", "notice",
-    "会話が圧縮され、圧縮前のやり取りと要約は現在の文脈にない。" +
+    "会話が圧縮され、圧縮前のやり取りと要約は現在のコンテキストにない。" +
     "直後の復元通知が示す作業契約と会話の要約を読み、作業状態を復元してください。" +
-    "同じ通知が求める入口と手順書の読み直しも、作業を再開する前に行ってください。"),
+    "同じ通知が示すスキルと手順書も、作業を再開する前に読み直してください。"),
 };
 
 const handoffRecovery = "正式後任として引き継いだ子の通知・終了結果は、agent-toolkit:delegate/references/delegation-waiting.mdの回収手順に従ってください。";

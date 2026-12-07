@@ -36,6 +36,7 @@ description: >
   オーケストレーターは定期報告のために集め直したり転記したりしない。
 - 所有を変える操作（`atk lane`、`atk agents`の起動・送信・停止、WIの状態の変更）は`atk wi process-loop exec -- <atkの引数>`で行う。
   CLIの引数と出力の形は各`--help`で確かめる。
+  agents_serverのMCPツールで担当を起動すると所有がオーケストレーターの会話に付くため、使わない。
 - オーケストレーターの会話に書いてもユーザーは答えない。
   ユーザーにしか決められない目的・要件・選好・認可が要る時は`agent-toolkit:confirm-with-user`の個別UWIで問いを1つ残し、答えを待つ間も他のレーンを進める。
 - ユーザーの次の操作が変わる時（個別UWIで問いを残した時など）だけ、`atk serve notify --title <詳細を含まない題名> --url <画面のパス>`で通知を送る。
@@ -58,7 +59,7 @@ description: >
 - dotfilesの公開担当の返却を受けたら、`agent-toolkit:process-loop/references/dotfiles-publication.md`で公開単位ごとの全ホストの区分を検収する。
 - 統合と公開を終えたレーンは`atk lane delete`で片付ける。
 - 担当の中断・異常終了とオーケストレーターの交代で一次回収から漏れた資源は、`agent-toolkit:process-loop/references/resource-recovery.md`に従って回収する。
-- 担当の終了は待たずにturnを終える。
+- 担当の終了は`atk agents wait`で待たずにturnを終える。
   担当の終了はスーパーバイザーが次の伝言に含めて送る。
 - 担当が待ち条件を書いた`blocked`を報告したら、受け取った時点で、その条件を観測して担当へ伝える主体（オーケストレーター）と契機を決める。
   待っても解消しない判断事項は待ちにせず、その場で決めるか事前承認型UWIにする。
@@ -69,6 +70,14 @@ description: >
 受け取ったら`agent-toolkit:process-loop/references/periodic-jobs.md`を読んで実施し、済ませた仕事を`atk wi process-loop periodic-done <仕事>`で記録する。
 記録しない仕事は次の起こしでまた届く。
 交代の理由が配布物の更新の後任は、同書「自ホストのdotfilesの更新（`dotfiles-update`）」の手順5に従う。
+
+## 交代とturnの返却
+
+- 後任は、スーパーバイザーの最初の伝言が示す前任の引き継ぎを読み、登録とGitから状態を読み直す。
+- 使用量が目安を超えたとスーパーバイザーから知らされたら、作業の区切りで進行中の意図、約束、処理済みの伝言IDだけをファイルに書く。
+  `atk wi process-loop handoff --file <ファイル>`で交代を求め、turnを終える。
+- 各turnの最終応答の先頭行は`状態: completed`とし、そのturnで行ったことと次に待つ契機を短く書く。
+  オーケストレーターとして続けられない時だけ、先頭行を`続行できない区分:`と`続行できない理由:`の2行に替えて返す（スーパーバイザーは後任を起動する）。
 
 ## 判断基準
 

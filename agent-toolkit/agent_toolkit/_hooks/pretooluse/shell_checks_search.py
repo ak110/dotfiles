@@ -7,9 +7,10 @@ import re
 lazy from collections.abc import Iterable, Sequence
 
 lazy from agent_toolkit._common.bash_invocations import extract_bash_invocations
+lazy from agent_toolkit._common.output_policy import GUIDANCE_STATE, guidance_text
+lazy from agent_toolkit._common.session_state import read_state
 lazy from agent_toolkit._common.shell_tokens import strip_redirections
-lazy from agent_toolkit._hooks.notice import _WARN_TAG
-lazy from agent_toolkit._hooks.notice_render import search_options_after_terminator
+lazy from agent_toolkit._hooks.notice import _WARN_TAG, stage_delivery
 lazy from agent_toolkit._hooks.pretooluse.notices import _llm_notice
 lazy from agent_toolkit._hooks.pretooluse.shell_checks_git import (
     _GIT_GREP_PATTERN_FILE_OPTIONS,
@@ -170,7 +171,7 @@ def _pattern_command_slot(arguments: Sequence[str], *, command: str) -> set[int]
     return set(range(len(arguments)))
 
 
-def _check_bash_option_after_terminator(command: str) -> str | None:
+def _check_bash_option_after_terminator(command: str, session_id: str, actor: str) -> str | None:
     """読取コマンドのオプション終端の後ろにあるオプションへ警告する。
 
     `--`の後ろは全てデータとして扱われるため、後ろへ置いた`--glob`などは`rg`・`grep`系・`git grep`では
@@ -205,10 +206,11 @@ def _check_bash_option_after_terminator(command: str) -> str | None:
             label = f"git {subcommand[0]}"
         if not found:
             continue
-        return _llm_notice(
-            search_options_after_terminator(label=label, options=found),
-            tag=_WARN_TAG,
-            subject=command,
-            removable_cause=True,
-        )
+        name = "search_options"
+        template, first = guidance_text(read_state(session_id), actor, name)
+        body, _, fix = template.format(label=label, count=len(found), options="、".join(found)).partition("\n")
+        text = _llm_notice(body, fix=fix, tag=_WARN_TAG, subject=command, removable_cause=True)
+        if first:
+            stage_delivery(text, session_id, GUIDANCE_STATE, actor, name)
+        return text
     return None

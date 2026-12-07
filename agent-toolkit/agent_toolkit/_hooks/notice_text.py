@@ -17,17 +17,17 @@ COMPLETION_DELEGATION_UNAVAILABLE = NoticeText(
     "未確認の結果があれば、その旨を報告に含めてください。",
 )
 PROGRESS_SELF_CHECK_MAIN = (
-    "通知時刻は点検結果ではない。`agent-toolkit:report-to-user/references/progress-reporting.md`「進捗点検」で完成条件の根"
-    "拠と残工程を照合し、差があれば記録を更新して未達と処置を報告してください。"
+    "通知時刻は点検結果ではない。完成条件の根拠と残工程を照合し、差があれば記録を更新して未達と処置を報告してください。"
 )
 
 # 進捗、委譲の待機と観測  # pyfltr: allow-comment
 PROGRESS_SELF_CHECK_DELEGATED = (
     "取得済みの完成条件の根拠と残工程を照合してください。委譲元の判断が必要な差は直上へ通知してください。"
 )
+PROGRESS_SELF_CHECK_REPEAT = "同じ手順で進捗を点検してください。"
 PROGRESS_SELF_CHECK_RECORDS = (
-    "`agent-toolkit:report-to-user/references/progress-reporting.md`「進捗点検」で、"
-    "繰り返し読む作業記録の重複を確かめてください。"
+    "`agent-toolkit:report-to-user/references/progress-reporting.md`「進捗点検」の手順で、"
+    "繰り返し読む作業記録の重複も確かめてください。"
 )
 TRUNCATED_OUTPUT_GUIDANCE = (
     "この出力は省略された。状態を変えるコマンドは再実行せず、保存された出力か照会のコマンドで結果を確かめてください。"
@@ -303,6 +303,9 @@ ASSEMBLY: dict[str, str] = {
     "COMPLETION_RETAINED_BODY": "完了報告の見送りに再確認が必要な候補が{item_count}件ある（例: {first_item}）。",
     "COMPLETION_RETAINED_FIX": "依頼と認可の範囲で確認できる項目は現物を確かめ、確認結果に沿って処置してから報告してください"
     "。確認できない項目は足りない認可・入力・環境と再開条件を示し、確認した見送りと分けてください。",
+    "COMPLETION_ENDING_BODY": "最後の回答の作業完了報告の末尾に固定文「{ending}」が無い。",
+    "COMPLETION_ENDING_FIX": "作業が全て終わっていれば、次の完了報告から末尾にこの固定文を置いてください。"
+    "残工程や回答待ちがある報告なら、固定文は置かずに残工程と再開の条件を示してください。",
     "COMPLETION_OUTSTANDING_BODY": "委譲先の未回収の結果または応答待ちがある。\n{pending}",
     "COMPLETION_OUTSTANDING_FIX": "未回収の結果を`atk agents wait`で受け取り、応答待ちの担当へ指示を返してください。",
     "COMPLETION_UNRESOLVED_CORRECTION_BODY": "作業契約の完遂事項に未処理の是正が{count}件残っている（例: {first}）。",
@@ -369,8 +372,6 @@ ASSEMBLY: dict[str, str] = {
     "COMPLETION_GUIDANCE_SAVED": "保存・更新したWI: {names}",
     # 実装の結果と巡回  # pyfltr: allow-comment
     "WI_QUEUE_CHANGES_BODY": "WIキューに変化があった: ",
-    "WI_QUEUE_CHANGES_BODY_2": "。`agent-toolkit:process-wi/references/orchestration.md`に従って選"
-    "定へ加えるかを判断してください。",
     "IMPROVEMENT_CATEGORY_VALUE": "不要",
     "IMPROVEMENT_CATEGORY_VALUE_2": "<理由>",
     "IMPROVEMENT_CATEGORY_VALUE_3": "<再開条件>",
@@ -525,11 +526,6 @@ ASSEMBLY: dict[str, str] = {
     "MANIFEST_EDIT_BODY": "`{tool_name}`で`{label}`の依存の節を編集しようとしている。",
     "REPLACEMENT_CHARACTER_BODY": "`{tool_name}.{field}`にU+FFFD（文字化け）を検出した。文脈: {sample!r}",
     "REPLACEMENT_CHARACTER_FIX": "U+FFFDを意図した文字へ置き換えて再実行してください。",
-    "SEARCH_OPTIONS_AFTER_TERMINATOR_BODY": "`{label}`のオプション終端`--`の後ろにオプション（{options}）がある。`--`の後ろは"
-    "全てデータとして扱われるため、これらはパスとして解釈され、存在しないパスとして失敗するか、エラーを出力せずに結果を限定す"
-    "る。",
-    "SEARCH_OPTIONS_AFTER_TERMINATOR_FIX": "そのコマンド自身のオプションを`--`より前へ移し、`--`の後ろには検索パターンとパス"
-    "だけを置いて再実行してください。`-`で始まるパスを渡す場合は`./`を前置してください。",
     "ATK_OUTPUT_LOSS_PART": "シェルの`&`によるバックグラウンド実行",
     "ATK_OUTPUT_LOSS_PART_2": "`atk`から後段へ出力を渡すパイプ",
     "ATK_OUTPUT_LOSS_PART_3": "出力のリダイレクト",
@@ -552,8 +548,8 @@ ASSEMBLY: dict[str, str] = {
     "REPOSITORY_EDIT_REGISTRATION_DEFAULT": "未登録（既定の`deny`）",
     "REPOSITORY_EDIT_RESTRICTION_BODY": "リポジトリ {repo_id}は{value}のため直接編集できない。",
     # セッションの開始、圧縮と一時領域  # pyfltr: allow-comment
-    "SUBAGENT_ENTRY_BODY": "委譲を受けた担当である。作業の前に、委譲先の入口`{playbook}`を全文読んでください。",
-    "DELEGATED_COMPACTION_TARGETS": "委譲先の入口`{playbook}`",
+    "SUBAGENT_ENTRY_BODY": "委譲を受けた担当は、作業の前に共通の手順書`{playbook}`を全文読んでください。",
+    "DELEGATED_COMPACTION_TARGETS": "委譲先に共通の手順書`{playbook}`",
     "DELEGATED_COMPACTION_TARGETS_2": "起動の入力が示した役割文書",
     "DELEGATED_COMPACTION_PART": "目的を見返すための自身の作業契約`{contract}`（現在の依頼）",
     "DELEGATED_COMPACTION_PART_2": "上位の目的と現行の制約を見失わないための全体作業契約`{whole_contract}`",

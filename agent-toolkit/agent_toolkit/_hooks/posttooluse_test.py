@@ -310,6 +310,9 @@ def test_receipt_shortens_only_guidance_already_read_and_received_by_recipient(t
         "tool_input": tool_input,
         "tool_response": response,
     }
+    failure = {**payload, "hook_event_name": "PostToolUseFailure"}
+    assert _POSTTOOLUSE_MODULE.main(json.dumps(failure)) == 0
+    assert result_projection.concise_review_receipt(first, recipient) == first
     assert _POSTTOOLUSE_MODULE.main(json.dumps(payload)) == 0
     short = result_projection.concise_review_receipt(first, recipient)
     assert short["agent_message"] == item["agent_message"]
@@ -321,3 +324,38 @@ def test_receipt_shortens_only_guidance_already_read_and_received_by_recipient(t
     assert result_projection.concise_review_receipt(changed, recipient) == changed
     forget_reads(recipient, "main", retain_requirements=True)
     assert result_projection.concise_review_receipt(first, recipient) == first
+
+
+def test_mcp_next_action_shortens_only_delivered_guidance(tmp_path: pathlib.Path) -> None:
+    recipient = "mcp-receipt-subject"
+    tool_name = "mcp__agents_server__send_message"
+    finished = result_projection.with_result_next_action(
+        {"status": "completed", "agent_message": "- 気付いた改善点: 記録する。"}, "lane-01-exec"
+    )
+    projection = result_projection.concise_review_receipt
+    assert projection(finished, recipient) == finished
+    result = {"structuredContent": {"previous_result": finished}}
+    payload = {
+        "session_id": recipient,
+        "hook_event_name": "PostToolUse",
+        "cwd": str(tmp_path),
+        "tool_name": tool_name,
+        "tool_input": {},
+    }
+    assert _POSTTOOLUSE_MODULE.main(json.dumps({**payload, "tool_response": {**result, "isError": True}})) == 0
+    assert projection(finished, recipient) == finished
+    assert _POSTTOOLUSE_MODULE.main(json.dumps({**payload, "tool_response": result})) == 0
+    changed = {
+        **finished,
+        "agent_message": "- 気付いた改善点: 別の記録を残す。",
+        "next_action": f"{finished['next_action']}\n個別の失敗診断を確認する。",
+    }
+    actual = projection(changed, recipient)
+    assert {key: val for key, val in actual.items() if key != "next_action"} == {
+        key: val for key, val in changed.items() if key != "next_action"
+    }
+    assert len(actual["next_action"]) < len(changed["next_action"])
+    assert "個別の失敗診断を確認する。" in actual["next_action"]
+    assert projection(changed, "other-mcp-subject") == changed
+    failed = {**changed, "status": "failed"}
+    assert projection(failed, recipient) == failed

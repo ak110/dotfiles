@@ -410,7 +410,7 @@ def build_parser(sub: Any) -> None:
         "temporary",
         **help_text.HELP["atk config temporary"],
     )
-    actions = help_text.add_subcommands(temporary, dest="temporary_action", required=True)
+    actions = help_text.add_subcommands(temporary, dest="temporary_action", required=False, show_help_when_missing=True)
     set_ = help_text.add_command(
         actions,
         "set",

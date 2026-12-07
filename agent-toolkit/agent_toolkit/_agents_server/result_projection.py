@@ -10,7 +10,9 @@ from typing import Any
 
 from agent_toolkit._agents_server import logging_config, turn_state
 from agent_toolkit._common import runtime_inserted, session_registry
-from agent_toolkit._common.output_policy import has_read_review_guidance, rules, was_review_guidance_presented
+from agent_toolkit._common.output_policy import guidance_text, guidance_variant, has_read_review_guidance
+from agent_toolkit._common.session_layout import valid_session_id
+from agent_toolkit._common.session_state import read_state
 
 _CLASSIFICATION_PREFIX = "続行できない区分:"
 CONTEXT_HANDOFF_CLASSIFICATION = "context_handoff"
@@ -29,24 +31,13 @@ CLAUDE_CHILD_COMPLETION_DELIVERY_ERROR = "claude_child_completion_delivery"
 REVIEW_LABEL_SUFFIX = "-review"
 
 
-REVIEW_RESULT_NEXT_ACTION = (
-    "レビュー結果を受領しました。採否を確定する前に`agent-basics:review-standards`を起動し、"
-    "`agent-basics:review-standards/references/reviewee.md`に従ってください。"
-    "見送りの根拠にする場合は、合意を示すユーザー発話を特定してください。"
-)
-
-
-# 読者別探索の結果はレビュー担当が受領し、同担当向けの契約で採否を確定する。
-READER_FIT_REVIEW_RESULT_NEXT_ACTION = (
-    "読者別探索の結果を受領しました。採否を確定する前に`agent-basics:review-standards`を起動し、"
-    "`reader-fit-review.parent.md`「受領」に従ってください。"
-)
+REVIEW_RESULT_NEXT_ACTION = guidance_variant("review_receipt")
+READER_FIT_REVIEW_RESULT_NEXT_ACTION = guidance_variant("reader_fit_receipt")
 
 _REVIEW_STANDARDS_DOCUMENT = "agent-basics:review-standards/SKILL.md"
 _REVIEWEE_DOCUMENT = "agent-basics:review-standards/references/reviewee.md"
 _READER_FIT_RECEIPT_DOCUMENT = "agent-toolkit:delegate/roles/reader-fit-review.parent.md#「受領」"
 _REVIEW_RECEIPT_DOCUMENTS = frozenset((_REVIEW_STANDARDS_DOCUMENT, _REVIEWEE_DOCUMENT, _READER_FIT_RECEIPT_DOCUMENT))
-_REVIEW_RECEIPT_SHORT = "結果と根拠を照合し、指摘の採否を確定してください。"
 _LEGACY_REVIEW_RECEIPT = (
     "レビューの指摘を受領した。採否を確定する前に`agent-basics:review-standards`を起動し、"
     "`agent-basics:review-standards/references/reviewee.md`に従って採否と修正を確定する。"
@@ -54,18 +45,26 @@ _LEGACY_REVIEW_RECEIPT = (
     "読者別探索の指摘を受領した。採否を確定する前に`agent-basics:review-standards`を起動し、"
     "`reader-fit-review.parent.md`「受領」に従って、指摘ごとの採否と根拠を確定する",
 )
-FULL_REVIEW_RECEIPT_ACTIONS = frozenset(
-    (REVIEW_RESULT_NEXT_ACTION, READER_FIT_REVIEW_RESULT_NEXT_ACTION, *_LEGACY_REVIEW_RECEIPT)
-)
+_REVIEW_ACTION_NAMES = {
+    REVIEW_RESULT_NEXT_ACTION: "review_receipt",
+    READER_FIT_REVIEW_RESULT_NEXT_ACTION: "reader_fit_receipt",
+    _LEGACY_REVIEW_RECEIPT[0]: "review_receipt",
+    _LEGACY_REVIEW_RECEIPT[1]: "reader_fit_receipt",
+}
+FULL_REVIEW_RECEIPT_ACTIONS = frozenset(_REVIEW_ACTION_NAMES)
 _LANE_RECEIPT_DOCUMENT = "agent-toolkit:process-wi/references/integration.md"
-_LANE_RECEIPT_ACTION = (
-    "`agent-toolkit:process-wi/references/integration.md`を読み、"
-    "担当の結論が原要求・証拠・現行の方針に合うか確かめてから受理・報告する。"
-)
+_LANE_RECEIPT_ACTION = guidance_variant("lane_receipt")
 
 
 def improvement_result_next_action() -> str:
-    return rules()["wait_improvement_guidance"]
+    return guidance_variant("wait_improvement")
+
+
+RESULT_GUIDANCE_NAMES = {
+    **_REVIEW_ACTION_NAMES,
+    _LANE_RECEIPT_ACTION: "lane_receipt",
+    improvement_result_next_action(): "wait_improvement",
+}
 
 
 def append_result_next_action(result: dict[str, Any], next_action: str) -> dict[str, Any]:
@@ -104,24 +103,47 @@ def child_completion_next_action(result: Mapping[str, Any]) -> str | None:
     return None
 
 
+def result_guidance_presented(result: object) -> set[str]:
+    if not isinstance(result, dict) or result.get("status") != "completed" or is_finalized_wait_statement(result):
+        return set()
+    action = result.get("next_action")
+    if not isinstance(action, str):
+        return set()
+    return {RESULT_GUIDANCE_NAMES[line] for line in action.splitlines() if line in RESULT_GUIDANCE_NAMES}
+
+
 def concise_review_receipt(result: dict[str, Any], recipient: str | None) -> dict[str, Any]:
     action = result.get("next_action")
+    if (
+        recipient is None
+        or not valid_session_id(recipient)
+        or result.get("status") != "completed"
+        or is_finalized_wait_statement(result)
+        or child_completion_next_action(result)
+        or not isinstance(action, str)
+    ):
+        return result
+    actions = action.split("\n")
+    if not RESULT_GUIDANCE_NAMES.keys() & set(actions):
+        return result
+    state = read_state(recipient)
     requirements = result.get("read_requirements")
-    if recipient is None or not isinstance(action, str) or not isinstance(requirements, list):
-        return result
-    documents = tuple(item for item in requirements if isinstance(item, str) and item in _REVIEW_RECEIPT_DOCUMENTS)
-    if not documents:
-        return result
-    actions = action.splitlines()
-    already_presented = was_review_guidance_presented(recipient, FULL_REVIEW_RECEIPT_ACTIONS.intersection(actions))
-    if not already_presented or not has_read_review_guidance(recipient, documents):
-        return result
-    return {
-        **result,
-        "next_action": "\n".join(
-            [_REVIEW_RECEIPT_SHORT, *(line for line in actions if line not in FULL_REVIEW_RECEIPT_ACTIONS)]
-        ),
-    }
+    review_documents = (
+        tuple(item for item in requirements if isinstance(item, str) and item in _REVIEW_RECEIPT_DOCUMENTS)
+        if isinstance(requirements, list)
+        else ()
+    )
+    for index, line in enumerate(actions):
+        name = RESULT_GUIDANCE_NAMES.get(line)
+        if name is None or (
+            line in _REVIEW_ACTION_NAMES
+            and (not review_documents or not has_read_review_guidance(state, "main", review_documents))
+        ):
+            continue
+        text, first = guidance_text(state, "main", name)
+        if not first:
+            actions[index] = text
+    return {**result, "next_action": "\n".join(actions)}
 
 
 def _without_review_receipt(result: dict[str, Any]) -> dict[str, Any]:
@@ -193,7 +215,7 @@ def has_context_handoff(message: object) -> bool:
 def result_guidance(result: Mapping[str, Any], label: str | None) -> list[tuple[str, tuple[str, ...]]]:
     guidance: list[tuple[str, tuple[str, ...]]] = []
     if is_finalized_wait_statement(result):
-        guidance.append(("これは再開したturnの結果ではなく待機表明。`show`で現在のturnと待機対象の状態を確かめる", ()))
+        guidance.append((guidance_variant("finalized_wait"), ()))
     elif result.get("status") == "completed" and isinstance(label, str) and label.endswith(REVIEW_LABEL_SUFFIX):
         reader_fit = label.endswith("reader-fit-review")
         guidance.append(
@@ -213,8 +235,7 @@ def result_guidance(result: Mapping[str, Any], label: str | None) -> list[tuple[
     if has_unobserved_children(result):
         guidance.append(
             (
-                "未回収の子は`unobservedSessions`にある。agents_serverの子の結果が必要なら、"
-                "`send_message`で元の委譲先に`atk agents wait`での回収を依頼する",
+                guidance_variant("unobserved_children"),
                 (),
             )
         )
