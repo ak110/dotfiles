@@ -49,6 +49,8 @@ _PREMISE_KEYS = ("検証結果の返却原本", "review_contract", "受理済み
 _INHERITED_KEYS = ("対象HEAD", "レビュー基準", "レビュー種別", *_PREMISE_KEYS)
 _REVIEW_INPUT_KEYS = frozenset({*_INHERITED_KEYS, "round", "レーン識別子", "対象HEAD引継ぎ"})
 _WI_NAME = re.compile(r"\b(\d{8}-\d{6}-\d{3}\.md)\b")
+_TABLE_SUFFIX = ".exec-review.tsv"
+_NAME_BOUNDARY = frozenset(" \t\r\n/\\\"'`<>|:*?")
 _READ_COMMAND = re.compile(r"^\s*(?:cat|sed\s+-n|nl|head|tail)\s")
 _PATH_WORD = re.compile(r"/|\.[A-Za-z0-9]{1,6}$")
 _COMMAND_SPLIT = re.compile(r"\s*(?:;|&&|\|\||\||\n)\s*")
@@ -88,6 +90,7 @@ class _Usage:
     markers: list[tuple[datetime.datetime, str]]
     mentions: set[str]
     rereads: list[tuple[datetime.datetime | None, int]]
+    tables: set[str] = dataclasses.field(default_factory=set)
 
     def tokens(self, since: datetime.datetime | None = None, until: datetime.datetime | None = None) -> dict[str, int]:
         total = dict.fromkeys(_TOKEN_KEYS, 0)
@@ -396,6 +399,7 @@ def read_usage(session_id: str, homes: dict[str, pathlib.Path | None]) -> _Usage
     トークンを読めない実行系と、記録が見つからない担当はturnを持たず、未計測として扱う。
     同じ担当が一度読んだ資料（パス）を範囲や書き方を変えて再び読んだ件数と結果のバイト数を、読み直しの指標として残す。
     担当をまたぐ読み直し（交代の後任、レビュー担当とその子）は含まないため、読み直しの下限である。
+    会話に現れた実行レビューの管理表のファイル名（`*.exec-review.tsv`）も、表とレーンの結び付けに残す。
     pyfltr: allow-comment
     """
     runtime, paths, subagent_paths = _record_files(session_id, homes)
@@ -438,6 +442,8 @@ def read_usage(session_id: str, homes: dict[str, pathlib.Path | None]) -> _Usage
                 usage.points.append((at, usages[record.line]))
             if ".md" in record.text:
                 usage.mentions.update(_WI_NAME.findall(record.text))
+            if _TABLE_SUFFIX in record.text:
+                usage.tables.update(table_names(record.text))
             for call_id, read_input in _read_calls(record, runtime):
                 paths = _read_paths(read_input)
                 if paths & read_inputs:
@@ -470,6 +476,24 @@ def read_usage(session_id: str, homes: dict[str, pathlib.Path | None]) -> _Usage
     )
     usage.markers.sort()
     return usage
+
+
+def table_names(text: str) -> set[str]:
+    """本文に現れる管理表のファイル名を、接尾辞の位置から区切りの文字まで戻って取り出す。
+
+    空白の無い長い本文（日本語の段落など）で正規表現が戻り読みを繰り返さないよう、接尾辞の出現ごとに1回だけ走査する。
+    pyfltr: allow-comment
+    """
+    names: set[str] = set()
+    end = text.find(_TABLE_SUFFIX)
+    while end >= 0:
+        start = end
+        while start > 0 and text[start - 1] not in _NAME_BOUNDARY and not text[start - 1].isspace():
+            start -= 1
+        if start < end:
+            names.add(text[start : end + len(_TABLE_SUFFIX)])
+        end = text.find(_TABLE_SUFFIX, end + len(_TABLE_SUFFIX))
+    return names
 
 
 def _cached(cache: dict[str, _Usage], session_id: str, homes: dict[str, pathlib.Path | None]) -> _Usage:

@@ -8,6 +8,7 @@ from typing import Any
 
 from agent_toolkit._agents_server.launch_requests_continuation import named_followup_body
 from agent_toolkit._agents_server.launch_requests_materials import changed_screens
+from agent_toolkit._agents_server.result_contract_exec_review import exec_review_reason
 from agent_toolkit._agents_server.result_projection import CONTEXT_HANDOFF_CLASSIFICATION
 from agent_toolkit._agents_server.result_projection import visible_result_lines as _visible_result_lines
 from agent_toolkit._agents_server.runtime_result_evidence import has_runtime_evidence
@@ -211,7 +212,10 @@ def _invalid_result_reason(session: SessionState, result: dict[str, Any]) -> str
                 return f"投稿前レビューの要否回答に有効な{label}の行が1行必要です"
         return None
     if document is not None and not has_reason:
-        return _role_head_reason(document, message)
+        reason = _role_head_reason(document, message)
+        if reason is None and document.name == "exec-review.subagent.md":
+            return exec_review_reason(message)
+        return reason
     return None
 
 

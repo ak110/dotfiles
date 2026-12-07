@@ -192,15 +192,8 @@ def test_legacy_area_judgement_reads_current_generation_despite_cached_previous_
         assert subject.plugin_root_in_use(area)
 
 
-@pytest.mark.parametrize(
-    ("status", "reported", "expected"),
-    [
-        ("failed", True, True),
-        ("completed", False, True),
-        ("completed", True, False),
-    ],
-)
-def test_submission_runtime_reference_outlives_process_lease(tmp_path, status, reported, expected):
+@pytest.mark.parametrize(("status", "expected"), [("running", True), ("failed", True), ("completed", False)])
+def test_submission_runtime_reference_outlives_process_lease(tmp_path, status, expected):
     area = tmp_path / "held-plugin"
     area.mkdir()
     run = state_paths.state_dir() / "wi-submit/runs" / ("a" * 32) / "run.json"
@@ -210,7 +203,6 @@ def test_submission_runtime_reference_outlives_process_lease(tmp_path, status, r
             {
                 "runtime_root": str(area / "agent-toolkit"),
                 "status": status,
-                "report_synced": reported,
             }
         ),
         encoding="utf-8",

@@ -22,7 +22,7 @@ _ADHOC_SHELL_TOOLS = frozenset({"bash", "exec", "exec_command", "shell", "local_
 """シェルのコマンドを実行するツール名の末尾部分。Codexの`exec`はJavaScript本文から`exec_command`を呼ぶ形でコマンドを渡す。"""
 
 
-_REPORT_UWI_QUESTION = re.compile(r"の作業結果(?:と振り返り)?について、この対応で問題ありませんか？$")
+_REPORT_UWI_QUESTION = re.compile(r"(?:の作業結果(?:と振り返り)?|）の結果)について、この対応で問題ありませんか？$")
 """`agent-toolkit:report-to-user/SKILL.md`の手順が投入する作業完了報告の冒頭の問い。
 
 作業完了報告は個別の確認ではないため確認の候補から除き、回答欄の是正は候補に残す。  pyfltr: allow-comment

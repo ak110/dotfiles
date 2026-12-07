@@ -911,6 +911,8 @@ def cmd_append(
     original = snapshot.decode("utf-8")
     draft = message.encode("utf-8")
     entry_type = _wi_entries.entry_type_of(path, normalized)
+    if not observation:
+        _add_validation.reject_appended_placeholders(normalized, message, entry_type=entry_type)
     if observation:
         if entry_type != WI_TYPE_AWI:
             raise WebInputError("再開記録を更新できるのは未終了AWIだけです", next_action="未終了AWIを指定する")
