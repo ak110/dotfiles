@@ -24,12 +24,12 @@ def test_only_asserted_unstarted_codex_run_can_start_afresh(
     log.write_text(f"実行識別子: {_RUN}\n{extra}{_FAILURE}\n終了状態: exit code 1\n", encoding="utf-8")
     record = run_skill_state.RunRecord(
         input=run_skill_state.StartupInput(
-            skill="agent-toolkit:wi-standards",
+            skill="agent-toolkit:wi-submit",
             run_id=_RUN,
             arguments=None,
             mode=None,
             free_text=None,
-            accepted_scopes=["agent-toolkit:wi-standards"],
+            accepted_scopes=["agent-toolkit:wi-submit"],
             target_repo=None,
             batch_manifest=None,
         ),
