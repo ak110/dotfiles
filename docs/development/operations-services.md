@@ -143,7 +143,8 @@ Linuxの端末では、設定`process_loop_service`（端末ごと、初期値`f
   `loginctl enable-linger`をsudo無しで試し、できなければサービスを起動せず`sudo loginctl enable-linger <user>`を案内する。
 - `ExecStart`はログインシェルの`atk`（`/bin/bash -lc 'exec atk wi process-loop run'`）を使う。
   プラグインの配布物のパスは更新で退役するため書かない。
-  dotfilesの端末ではcheckoutの`atk`が動くので、`update-dotfiles`の後はスーパーバイザーが配布物の世代の変化を検知して自分で起動し直す。
+  dotfilesの端末ではcheckoutの`atk`が起動し、スーパーバイザーはローカル導入用marketplaceの公開中の配布物へ移って動く。
+  `update-dotfiles`で公開中の配布物が変わると、スーパーバイザーがそれを検知して自分で起動し直す（作業ツリーの変化では起動し直さない）。
 - `Restart=on-failure`で、強制終了を含む異常終了の後に起動し直す。
   `atk wi process-loop stop`と、オーケストレーターが1時間に3回止まった時の終了は終了コード0なので起動し直さない（サービスは有効のまま残り、次の再起動で起動する）。
 - `KillMode=process`にする。
