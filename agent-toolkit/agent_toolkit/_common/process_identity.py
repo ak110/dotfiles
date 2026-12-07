@@ -51,6 +51,17 @@ def matches(process: psutil.Process, created: float, saved_start_id: str | None 
     return conservative and sys.platform != "win32"
 
 
+def terminated(process: psutil.Process) -> bool:
+    """POSIXのゾンビと消滅中のプロセスを終了済みとして返す。 pyfltr: allow-comment
+
+    Windowsのpsutilはこの2つの状態を返さないため、`status()`を呼ばずに偽を返す。
+    Windowsの`status()`は1件ごとに全プロセスの一覧を引き（1回約7.6ms）、全プロセスを回す走査の所要を支配する。
+    """
+    if sys.platform == "win32":
+        return False
+    return process.status() in (psutil.STATUS_ZOMBIE, psutil.STATUS_DEAD)
+
+
 def key(process: psutil.Process) -> tuple[int, str | float]:
     return process.pid, start_id(process) or process.create_time()
 
@@ -171,10 +182,7 @@ class ProcessIdentity:
     def exists(self) -> bool:
         try:
             process = psutil.Process(self.pid)
-            return self.matches(process, conservative=True) and process.status() not in (
-                psutil.STATUS_ZOMBIE,
-                psutil.STATUS_DEAD,
-            )
+            return self.matches(process, conservative=True) and not terminated(process)
         except psutil.NoSuchProcess, psutil.ZombieProcess:
             return False
         except psutil.Error, OSError, ValueError:

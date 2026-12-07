@@ -91,6 +91,22 @@ def restore_stderr() -> None:
         )
 
 
+def _child_environment(value: str) -> dict[str, str]:
+    """更新本体へ渡す環境を返す。中継自身の仮想環境の実行ファイルの場所はPATHから外す。 pyfltr: allow-comment
+
+    `uv run --no-cache`で起動した中継は実行ごとに名前の変わる一時環境で動き、uvがその場所をPATHの先頭へ加える。
+    中継は依存を持たず、更新本体は自分の`uv run`環境を使うため、この場所を子へ渡す必要は無い。
+    渡すと、post-applyが起動条件の同一性に使うPATHが実行ごとに変わり、変更が無い回の再利用判定が成立しなくなる。
+    """
+    environment = {**os.environ, _STDERR: value}
+    if sys.prefix == sys.base_prefix:
+        return environment
+    own = {os.path.normcase(os.path.join(sys.prefix, name)) for name in ("Scripts", "bin")}
+    entries = environment.get("PATH", "").split(os.pathsep)
+    environment["PATH"] = os.pathsep.join(entry for entry in entries if os.path.normcase(entry.rstrip("\\/")) not in own)
+    return environment
+
+
 def _run(arguments: list[str]) -> int:
     uv = pathlib.Path.home() / ".local/bin" / ("uv.exe" if os.name == "nt" else "uv")
     with contextlib.ExitStack() as stack:
@@ -116,7 +132,7 @@ def _run(arguments: list[str]) -> int:
             subprocess.Popen(
                 [uv, "run", "--no-project", "--script", _SCRIPT, *arguments],
                 stderr=subprocess.PIPE,
-                env={**os.environ, _STDERR: value},
+                env=_child_environment(value),
                 pass_fds=pass_fds,
             )
         )
