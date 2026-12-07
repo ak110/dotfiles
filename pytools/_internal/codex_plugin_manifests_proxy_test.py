@@ -48,9 +48,9 @@ def _copy_distribution_sources(root: Path) -> None:
 @pytest.mark.asyncio
 @pytest.mark.skipif(shutil.which("codex") is None, reason="Codex CLIが存在しない")
 @pytest.mark.cpu_limit(
-    1.5,
+    3.0,
     reason="原本の複製から配布物を生成し、実Codexへ導入して2つの設定でhookの登録を照会する最小の状態列。"
-    "Linuxのcodex-cli 0.163.0で観測したCPU時間0.73秒。",
+    "Linuxのcodex-cli 0.174.0で、load約18の下のnet CPU時間1.77秒を観測した。",
 )
 async def test_codex_registers_all_agent_toolkit_hooks_independent_of_project_trust(
     tmp_path: Path,
