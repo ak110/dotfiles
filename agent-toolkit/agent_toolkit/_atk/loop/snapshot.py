@@ -258,7 +258,7 @@ def collect(
 ) -> dict[str, Any]:
     resolved_now = time.time() if now is None else float(now)
     resolved_dir = runner.root() if directory is None else directory
-    resolved_notes = wi_private_notes.default_private_notes(pathlib.Path.home()) if private_notes is None else private_notes
+    resolved_notes = wi_private_notes.default_private_notes() if private_notes is None else private_notes
     state = loop_judgment.read_object(resolved_dir / "state.json")
     supervisor = _supervisor_summary(resolved_dir, state, resolved_now)
     queue, non_merge_awi_by_name = _scan_queue(resolved_notes, resolved_now)
