@@ -297,7 +297,8 @@ START_DESCRIPTION = "\n".join(
         "新規起動は、Agentツールと同様に自由文を`prompt`へ渡す。役割を選ぶ場合は"
         "`subagent_type`ではなく`subagent_md_path`に役割名か役割文書のパスを渡す。",
         "通常の自由文委譲は`delegate`、役割文書による定型作業は`task`。"
-        "軽量起動は`explore`（調査）、`write`（起草）、`shell`（コマンド）。入力と制約は`mode`を参照。",
+        "軽量起動は`explore`（調査）、`write`（起草）、`shell`（コマンド）。入力と制約は`mode`を参照。"
+        "どのmodeでも、委譲先が他から得られない情報だけを渡し、役割文書や渡した資料の手順は再掲しない。",
         "入力が不足・混在していれば起動せず、修正方法を返す。",
         "返った`session_id`の終了と結果本文は`atk agents wait`で受け取る。waitはsession_idを引数に取らない。",
         "",

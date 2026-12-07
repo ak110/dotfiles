@@ -6,10 +6,10 @@
 
 `atk wi process-loop`の常駐セッションで使用するengine・model・effortは、工程別モデル設定の候補列で決定する。
 
-現行の監督はagents_serverの非同期起動を使う（[LLM統括への作り直し](design-process-loop-llm-orchestrator.md)）。
-監督自身では候補の可用性を試行起動で判定せず、接続の選択と利用上限からの継続はagents_serverが行う。
-監督は起動した統括の`atk agents show`に利用上限の解除待ちが現れた時、種類と解除予定時刻を端末へ示す。
-監督の状態ディレクトリの`usage-limit-wait.json`に、最後に観測した解除待ちの`usage_limit_wait`を残す。
+現行のスーパーバイザーはagents_serverの非同期起動を使う（[LLMオーケストレーターへの作り直し](design-process-loop-llm-orchestrator.md)）。
+スーパーバイザー自身では候補の可用性を試行起動で判定せず、接続の選択と利用上限からの継続はagents_serverが行う。
+スーパーバイザーは起動したオーケストレーターの`atk agents show`に利用上限の解除待ちが現れた時、種類と解除予定時刻を端末へ示す。
+スーパーバイザーの状態ディレクトリの`usage-limit-wait.json`に、最後に観測した解除待ちの`usage_limit_wait`を残す。
 解除予定時刻を取得できなければ端末では不明と示し、記録では`null`とする。
 
 CLI引数の`--orchestrator`・`--model`を設定と併存させる案は、設定との優先関係を複雑化するため
@@ -32,9 +32,9 @@ review・choresの初期値ではCodex候補に`sol/medium`を使う。
 同日、保存済みの設定を`codex:terra/medium,claude:sonnet[1m]/medium`へ変えて実行レビュー担当を起動したところ、起動候補`terra/medium`の最初の応答と1回目の継続の応答はどちらも未完了で返り、2回目の継続で完了した。
 この観測を受けたユーザーの同日の指示で、reviewの初期値は`sol/medium`のまま据え置いた。
 
-## 旧統括の可用性判定の経緯
+## 旧オーケストレーターの可用性判定の経緯
 
-以下は監督がagents_serverを使う前の、試行起動による可用性判定の設計であり、現行の統括起動には使わない。
+以下はスーパーバイザーがagents_serverを使う前の、試行起動による可用性判定の設計であり、現行のオーケストレーター起動には使わない。
 
 候補列を子セッションの起動前ごとに読み直し、可用性とCodex系列名の解決には起動時点の利用枠とモデル一覧を使った。
 設定の変更は常駐プロセスを再起動せずに次の子セッションへ届いた。
