@@ -98,6 +98,7 @@ def test_review_binds_verdict_zero_to_the_original(tmp_path: pathlib.Path, capsy
         ("pending-observation", ""),
         ("evidence-missing", "返却に記した固定対象証拠のWI集合"),
         ("unmatched-head", "レビューHEADが採用に使うレビューHEADと一致しない"),
+        ("short-head", "短縮OID（aaaaaaaaa）"),
         ("missing-path", "不足 1件"),
         ("duplicate-path", "実物の対応に重複 1件"),
         ("unexpected-path", "余分 1件"),
@@ -194,7 +195,7 @@ def test_review_condition_binding(
     recheck = "要（別の箇所の確認が必要）" if case == "local-recheck" else "不要（判断の前提は変わらない）"
     prior = "なし" if case == "local-reused-first" else "b" * 40
     report.write_text(
-        f"レビューHEAD: {head}\n"
+        f"レビューHEAD: {head[:9] if case == 'short-head' else head}\n"
         f"前回確認版HEAD: {prior}\n"
         f"再レビュー: {recheck}\n"
         f"{name} 原文要求1「{phrase}」: {state} — 根拠: 受入操作\n"

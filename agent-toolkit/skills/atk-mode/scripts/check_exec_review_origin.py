@@ -212,6 +212,16 @@ def main() -> int:
         review_contract.validate_origin_verdicts(result, originals, pending_observation=args.pending_observation)
         if args.review_head:
             versions = [line.partition(":")[2].strip() for line in result.splitlines() if line.startswith("レビューHEAD:")]
+            if (
+                len(versions) == 1
+                and versions[0]
+                and versions[0] != args.review_head
+                and args.review_head.startswith(versions[0])
+            ):
+                raise ValueError(
+                    f"返却したレビューHEADが短縮OID（{versions[0]}）のため、採用に使うレビューHEADと一致しない。"
+                    f"返却を`レビューHEAD: {args.review_head}`の完全OIDで書き直させる"
+                )
             if versions != [args.review_head]:
                 raise ValueError("返却したレビューHEADが採用に使うレビューHEADと一致しない")
         if args.review_contract:

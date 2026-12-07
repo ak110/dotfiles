@@ -428,6 +428,36 @@ def prepare_lane_owner_inputs(
     return params
 
 
+_FULL_OID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+
+
+def full_review_head(value: str, cwd: str | None, *, undelivered: str) -> str:
+    value = value.strip()
+    if _FULL_OID.fullmatch(value):
+        return value
+    next_action = f"対象の作業ツリーで`git rev-parse {value or '<対象HEAD>'}`を実行し、`対象HEAD`へ完全OIDを渡して再発行する"
+    result = git_command.run(
+        ["rev-parse", "--verify", "--end-of-options", f"{value}^{{commit}}"],
+        cwd=cwd or None,
+        capture_output=True,
+        text=True,
+        timeout=PREFLIGHT_TIMEOUT,
+        check=False,
+    )
+    if not value or result.returncode != 0:
+        raise LaunchInputError(
+            f"`対象HEAD`を一意なcommitの完全OIDへ解決できない: {value}: {result.stderr.strip()}。{undelivered}",
+            next_action=next_action,
+        )
+    return result.stdout.strip()
+
+
+def prepare_exec_review_head(document: pathlib.Path, params: Mapping[str, str], cwd: str | None) -> Mapping[str, str]:
+    if document.name != "exec-review.subagent.md" or not params.get("対象HEAD", "").strip():
+        return params
+    return {**params, "対象HEAD": full_review_head(params["対象HEAD"], cwd, undelivered="委譲先は起動していない。")}
+
+
 _REVIEW_BASES = ("計画", "CI記録", "WI")
 _REVIEW_BASIS_SEPARATOR = re.compile(r"[、,，､]")
 _REVIEW_WI_NAME = re.compile(r"[0-9]{8}-[0-9]{6}-[0-9]{3}\.md")
