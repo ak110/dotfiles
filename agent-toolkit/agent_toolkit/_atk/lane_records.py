@@ -158,8 +158,10 @@ def lane_locked(record_path: pathlib.Path, *, blocking: bool = True) -> Generato
             finally:
                 file_lock.release_lock(stream)
         if handle.retired:
-            with contextlib.suppress(OSError):
-                lock_path.unlink(missing_ok=True)
+            if os.name == "nt":
+                # Windowsは保持中に消せない。解放後に他が開いていれば消せずに残り、sweepが片付ける。  pyfltr: allow-comment
+                with contextlib.suppress(OSError):
+                    lock_path.unlink(missing_ok=True)
             with contextlib.suppress(OSError):
                 lock_path.parent.rmdir()
         return
@@ -479,13 +481,18 @@ def allocation(record: dict[str, typing.Any]) -> dict[str, typing.Any]:
 
 
 def foreign_leases(record: dict[str, typing.Any], callers: frozenset[str]) -> list[str]:
-    """割当のWIのうち、操作する会話以外がリースを持つprocessingの項目を説明つきで返す。  pyfltr: allow-comment"""
-    leases = _lease.current_leases(private_notes.default_private_notes(), allocation(record)["lane_wis"])
+    """割当のWIのうち、操作する会話が持たないリースのprocessingの項目を説明つきで返す。
+
+    持つかは`atk wi`の操作と同じく、着手を記録した会話（委譲元を含む）の記録で判定する。 pyfltr: allow-comment
+    """
+    notes = private_notes.default_private_notes()
+    leases = _lease.current_leases(notes, allocation(record)["lane_wis"])
     host = _lease.host_name()
+    owned = {lease_id for session in callers for lease_id in _lease.held(session, notes).values()} if leases else set()
     return [
         f"{name}（会話{lease.session or '不明'}、ホスト{lease.host}）"
         for name, lease in sorted(leases.items())
-        if lease.host != host or lease.session not in callers
+        if lease.id not in owned and (lease.host != host or lease.session not in callers)
     ]
 
 

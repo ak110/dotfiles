@@ -8,6 +8,7 @@ import os
 import pathlib
 import threading
 import types
+import typing
 from collections.abc import Iterable
 
 import pytest
@@ -15,6 +16,8 @@ import yaml
 
 from agent_toolkit._atk import lane, lane_records
 from agent_toolkit._atk.wi import lease, listing
+from agent_toolkit._atk.wi.frontmatter import serialize_frontmatter
+from agent_toolkit._common import delegated_session, file_lock
 from agent_toolkit._testing import git_repository, lane_integration_support, lane_support
 from agent_toolkit._testing.lane_support import _invoke
 
@@ -154,6 +157,47 @@ def test_allocation_belongs_to_the_wi_lease_not_the_creating_conversation(
     assert not record.parent.exists()
 
 
+def _converse(monkeypatch: pytest.MonkeyPatch, environ: dict[str, str]) -> None:
+    for name in (*delegated_session.CURRENT_CONVERSATION_ENVS, delegated_session.OWNER_SESSION_ENV, lane.SESSION_ENV):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in environ.items():
+        monkeypatch.setenv(name, value)
+
+
+@pytest.mark.cpu_limit(3.0, reason="実Gitでレーンを作り、着手の記録から書込権限を判定する。")
+def test_successor_and_owner_of_the_starting_delegate_may_write_the_allocation(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`atk wi`の着手（acquireとremember）が残す記録で、後任と委譲元は書け、無関係な会話は拒否される。  pyfltr: allow-comment"""
+    notes = tmp_path / "notes"
+    (notes / "processing").mkdir(parents=True)
+    monkeypatch.setattr(lane_records.private_notes, "default_private_notes", lambda *_args, **_kwargs: notes)
+    repo = _repo(tmp_path)
+    started = {"CLAUDE_CODE_SESSION_ID": "lane-owner-1", delegated_session.OWNER_SESSION_ENV: "parent"}
+    _converse(monkeypatch, started)
+    code, created, stderr = _invoke(capsys, "create", "--repo", str(repo), "--base-branch", "main", "--lane", _LANE, "--wi", _WI)
+    assert code == 0, stderr
+    got = lease.acquire(datetime.datetime.now(datetime.UTC), started)
+    (notes / "processing" / _WI).write_text(
+        serialize_frontmatter({"state": "processing", lease.KEY: got.to_frontmatter()}, "本文\n"), encoding="utf-8"
+    )
+    lease.remember(notes, [_WI], got.id, started)
+    record = json.loads(pathlib.Path(created["record_path"]).read_text(encoding="utf-8"))
+
+    _converse(monkeypatch, {"CLAUDE_CODE_SESSION_ID": "unrelated"})
+    with pytest.raises(ValueError, match="別の会話がリース中"):
+        lane_records.require_writable(record, lane_records.caller_sessions())
+    code, kept, _stderr = _invoke(capsys, "delete", "--lane", _LANE, "--discard")
+    assert code == 1 and "別の会話がリース中" in kept["retained"][0]["reason"]
+
+    _converse(monkeypatch, {"CLAUDE_CODE_SESSION_ID": "parent"})
+    lane_records.require_writable(record, lane_records.caller_sessions())
+    _converse(monkeypatch, {"CLAUDE_CODE_SESSION_ID": "lane-owner-2", delegated_session.OWNER_SESSION_ENV: "parent"})
+    lane_records.require_writable(record, lane_records.caller_sessions())
+    code, deleted, stderr = _invoke(capsys, "delete", "--lane", _LANE, "--discard")
+    assert code == 0 and deleted["removed"] == [_LANE], stderr
+
+
 @pytest.mark.cpu_limit(3.0, reason="実Gitで選定原本の失効後も割当の記録から判定する。")
 def test_expired_selection_keeps_the_allocation_from_the_record(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
@@ -209,6 +253,52 @@ def test_retired_lock_is_reacquired_on_a_fresh_file(tmp_path: pathlib.Path) -> N
     thread.join(5)
     assert observed == [True]
     assert record.is_file()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="開いたファイルを消せるPOSIXの区間を確かめる")
+def test_retired_lock_does_not_remove_the_lock_taken_right_after_release(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """回収した登録のロックの解放直後にBが取り直したロックを消さず、Cが同時に取得できない。  pyfltr: allow-comment"""
+    record = tmp_path / "lanes" / "repo" / "lane-01.json"
+    b_entered, b_finish, c_entered = threading.Event(), threading.Event(), threading.Event()
+    release = file_lock.release_lock
+
+    def release_then_let_b_in(stream: typing.IO[str]) -> None:
+        release(stream)
+        if threading.current_thread().name == "A":
+            b.start()
+            assert b_entered.wait(5)
+
+    monkeypatch.setattr(file_lock, "release_lock", release_then_let_b_in)
+
+    def hold_b() -> None:
+        with lane_records.lane_locked(record):
+            b_entered.set()
+            b_finish.wait(5)
+
+    def hold_c() -> None:
+        with lane_records.lane_locked(record):
+            c_entered.set()
+
+    def retire_a() -> None:
+        with lane_records.lane_locked(record) as held:
+            record.write_text("{}", encoding="utf-8")
+            lane_records.retire_record(record, held)
+
+    b = threading.Thread(target=hold_b, name="B")
+    c = threading.Thread(target=hold_c, name="C")
+    a = threading.Thread(target=retire_a, name="A")
+    a.start()
+    a.join(5)
+    c.start()
+    try:
+        assert not c_entered.wait(1)
+    finally:
+        b_finish.set()
+        b.join(5)
+        c.join(5)
+    assert c_entered.is_set()
 
 
 def test_sweep_removes_locks_without_records_and_empty_directories(tmp_path: pathlib.Path) -> None:
