@@ -247,7 +247,7 @@ def owned_delegations(session_id: str) -> set[str]:
 def owned_contract_paths(session_id: str) -> set[pathlib.Path]:
     """所有する担当のうち、終了していない担当の起動本文が示す全体作業契約を返す。
 
-    終了した担当だけが参照する全体作業契約は、統括がもう更新しないため長さの警告の対象から外す。
+    終了した担当だけが参照する全体作業契約は、読み返す担当がいないため長さの警告の対象から外す。
     pyfltr: allow-comment
     """
     paths = set()
