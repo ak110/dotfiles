@@ -359,11 +359,15 @@ def _host_environment() -> dict[str, str]:
 
     転送側は、呼出元の配布物が通常側へ未公開なら`distribution:`の隔離と配布物の指定を環境へ付け、委譲先へも引き継ぐ。
     この隔離は未公開の配布物を通常側から分ける判定で、本更新が配布物を公開すると解消するため、起動元の会話の判定を使わない。
-    ユーザーや観測の起動が明示した隔離は残し、通常側への公開を拒否する。
+    通常の管理領域を明示する値（process-loopの子が持つ`normal`）は隔離でないため、値が無い場合と同じく外す。
+    ユーザーや観測の起動が明示した他の隔離は残し、通常側への公開を拒否する。
     """
     environment = dict(os.environ)
     environment.pop(delegated_session.CALLER_PLUGIN_ROOT_ENV, None)
-    if environment.get(service_distribution.SCOPE_ENV, "").startswith(service_distribution.DISTRIBUTION_SCOPE_PREFIX):
+    scope = environment.get(service_distribution.SCOPE_ENV)
+    if scope is not None and (
+        service_distribution.targets_normal_namespace(scope) or scope.startswith(service_distribution.DISTRIBUTION_SCOPE_PREFIX)
+    ):
         del environment[service_distribution.SCOPE_ENV]
     return environment
 
