@@ -1,4 +1,5 @@
 import contextlib
+import dataclasses
 import datetime
 import json
 import pathlib
@@ -178,28 +179,35 @@ def _pull_filenames(repo: str, number: int) -> list[str]:
     return filenames
 
 
+@dataclasses.dataclass(frozen=True)
+class ImportResult:
+    enabled: bool
+    submitted: int = 0
+    failed: bool = False
+
+
 def check_and_submit(
     private_notes: pathlib.Path,
     repo_id: str,
     *,
     now: datetime.datetime,
     branch: str | None = None,
-) -> int:
+) -> ImportResult:
     if canonical_source(repo_id, "issues", 1) is None:
-        return 0
+        return ImportResult(enabled=False)
     submitted = 0
     try:
         with _with_diagnosis("リポジトリの登録情報", _REGISTRATION_ACTION):
             settings = config_settings.repository_settings(check_paths=False).get(repo_id, {})
         if settings.get("github_issues") is not True:
-            return 0
+            return ImportResult(enabled=False)
         candidates = list(
             _collect(
                 repo_id, alerts.existing_github_sources(private_notes, repo_id), settings.get("github_issue_trusted_authors")
             )
         )
         if not candidates:
-            return 0
+            return ImportResult(enabled=True)
         with _with_diagnosis("リポジトリの系統設定", _REGISTRATION_ACTION):
             branch_settings = config_repositories.branch_settings(settings)
             registry = {} if branch_settings is None else {repo_id: branch_settings}
@@ -239,8 +247,9 @@ def check_and_submit(
                 mutation.commit_guarded("chore: import GitHub submissions", changed, verify_unchanged_upstream)
                 submitted = len(changed)
     except (alerts.AlertCollectError, OSError, ValueError, subprocess.CalledProcessError) as error:
-        outcome.report_warning(
+        outcome.report_failure(
             f"GitHubのIssueとPRを取り込めません（{repo_id}）: {redact_secrets(str(error))}",
             next_action=redact_secrets(error.next_action if isinstance(error, ActionableError) else _SAVE_ACTION),
         )
-    return submitted
+        return ImportResult(enabled=True, failed=True)
+    return ImportResult(enabled=True, submitted=submitted)
