@@ -392,3 +392,15 @@ def test_removal_record_warns_without_blocking_commit(repo: pathlib.Path, body: 
     assert ('source="removal_record" kind="warn"' in result.stderr) is bool(missing)
     for label in missing:
         assert f"`{label}`" in result.stderr
+
+
+def test_commit_msg_warns_about_wi_line_outside_trailers(repo: pathlib.Path) -> None:
+    separated = f"試験\n\n本文\n\nWI: 20261207-014301-001.md\n\n{_TRAILER}"
+    warned = _git(repo, "commit", "--allow-empty", "-F", "-", stdin=separated)
+    assert warned.returncode == 0, warned.stderr
+    assert "trailerとして読まれない" in warned.stderr and "git commit --amend" in warned.stderr
+
+    joined = f"試験\n\n本文\n\nWI: 20261207-014301-001.md\n{_TRAILER}"
+    accepted = _git(repo, "commit", "--allow-empty", "-F", "-", stdin=joined)
+    assert accepted.returncode == 0, accepted.stderr
+    assert "trailerとして読まれない" not in accepted.stderr
