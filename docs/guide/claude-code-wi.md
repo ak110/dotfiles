@@ -188,7 +188,7 @@ CIかIssue・PRの取得に失敗すると、理由を示して終了コード1�
 ### process-loopへの介入と停止
 
 様子がおかしい時は、会話で`/agent-toolkit:atk-mode intervene <気になった事象>`を起動する。
-その会話が記録と担当の会話を読んで事実を示し、合意した内容を`atk wi process-loop tell`でオーケストレーターへ伝える。
+その会話が記録と担当の会話を読んで事実を示し、ユーザーの指示を`atk wi process-loop tell`でオーケストレーターへ伝える。
 新しい依頼はAWIとして登録すればオーケストレーターの選定に入る。
 
 `atk wi process-loop stop`はオーケストレーターを区切りで止め、スーパーバイザーも終える。
