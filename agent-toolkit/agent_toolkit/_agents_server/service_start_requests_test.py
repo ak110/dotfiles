@@ -475,4 +475,5 @@ async def test_handoff_candidate_carries_the_successor_label_when_recorded(tmp_p
         finally:
             manager_start.HANDOFF_CANDIDATE.reset(token)
     assert response["label"] == "lane-05-usability-review"
-    assert recorded == ["lane-05-usability-review"]
+    # pyfltr: allow-comment 候補の巡回で前の候補が失敗すると複数件記録されるため、件数に依らず全ての候補のlabelを確かめる。
+    assert recorded and set(recorded) == {"lane-05-usability-review"}

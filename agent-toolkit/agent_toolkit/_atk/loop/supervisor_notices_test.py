@@ -8,9 +8,14 @@ from __future__ import annotations
 import itertools
 import json
 import pathlib
+import time
 from typing import Any
 
+import pytest
+
 from agent_toolkit._atk import lane_report
+from agent_toolkit._atk.loop import supervisor as sv
+from agent_toolkit._atk.loop import supervisor_lines
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps, _started
 
 _STAMPS = itertools.count(1)
@@ -101,3 +106,29 @@ def test_integration_groups_join_placements_and_keep_only_included_lanes(tmp_pat
     assert lane_report.integration_groups(*directories) == [("/repo", "develop", ["lane-a", "lane-b", "lane-z"])], (
         "両方の置き場所に登録が残るレーンは1回だけ数える"
     )
+
+
+@pytest.mark.parametrize(
+    ("cutoff_hour", "slot_hour"),
+    [(2, 3), (7, 8), (11, 12), (16, 17), (21, 22)],
+)
+def test_each_release_cutoff_wakes_the_orchestrator_just_after_it_passes(
+    tmp_path: pathlib.Path, cutoff_hour: int, slot_hour: int
+) -> None:
+    """スーパーバイザーは締切の直前に起こさず、締切の直後に便の締切を送る。  pyfltr: allow-comment"""
+    cutoff = time.mktime((2026, 12, 9, cutoff_hour, 0, 0, 0, 0, -1))
+    ops = FakeOps(tmp_path)
+    supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
+    supervisor.step(cutoff - 60, "gen-1")
+    orchestrator = supervisor.state.orchestrator
+    assert orchestrator is not None
+    ops.status[orchestrator] = "completed"
+
+    supervisor.step(cutoff - 1, "gen-1")
+    assert not ops.sent, "締切の前は便の締切で起こさない"
+
+    supervisor.step(cutoff + 1, "gen-1")
+    slot = time.mktime((2026, 12, 9, slot_hour, 0, 0, 0, 0, -1))
+    assert len(ops.sent) == 1
+    expected = f"リリースの便（{supervisor_lines.clock(slot)}）の締切（{supervisor_lines.clock(cutoff)}）を過ぎた"
+    assert expected in ops.sent[0][1]
