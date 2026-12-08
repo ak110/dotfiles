@@ -73,7 +73,7 @@ def _hook(event: str, args: tuple[object, ...]) -> None:
         counts["list"] += 1
         if kind == "host":
             counts["list_proc"] += 1
-        else:
+        elif not sys._getframe(1).f_code.co_filename.startswith("<frozen importlib"):
             counts["list_entries"] += _entries(target) if target is not None else _entries(".")
     elif event in ("subprocess.Popen", "os.posix_spawn", "os.fork", "os.exec", "os.system", "os.spawn"):
         counts["spawn"] += 1

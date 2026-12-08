@@ -140,3 +140,23 @@ def test_missing_measurement_fails(tmp_path: pathlib.Path) -> None:
     """入口が計測の結果を残さない（監査フックが入らない起動）場合は、合格にせず失敗させる。"""
     with pytest.raises(work_probe.MissingMeasurement):
         work_probe.run([sys.executable, "-S", "-I", "-c", "pass"], workdir=tmp_path, env={}, cwd=tmp_path)
+
+
+def test_import_path_listing_is_not_counted_as_entries(tmp_path: pathlib.Path) -> None:
+    """importが`sys.path`を列挙した項目は数えず、入口自身の列挙だけを数える。  pyfltr: allow-comment
+
+    その項目数は件数ではなく実行環境（作業ツリーや依存の配置）の中身で決まる。
+    2026-12-08のCI（run 48048060045）では`atk_wi_list`の項目数が列挙の回数は同じまま約400揺れ、規模の判定が失敗した。
+    """
+    library = tmp_path / "library"
+    library.mkdir()
+    for index in range(50):
+        (library / f"unrelated_{index}.txt").write_text("", encoding="utf-8")
+    (library / "probe_target.py").write_text("", encoding="utf-8")
+    listed = tmp_path / "listed"
+    listed.mkdir()
+    for index in range(7):
+        (listed / f"{index}.txt").write_text("", encoding="utf-8")
+    script = f"import sys, os\nsys.path.insert(0, {str(library)!r})\nimport probe_target\nos.listdir({str(listed)!r})\n"
+    work = work_probe.run([sys.executable, "-c", script], workdir=tmp_path / "work", env=dict(os.environ), cwd=tmp_path)
+    assert work.list_entries == 7, work

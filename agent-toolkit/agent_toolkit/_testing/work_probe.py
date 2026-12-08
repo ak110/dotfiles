@@ -78,7 +78,9 @@ if _os.environ.get("{env}"):
             _counts["list"] += 1
             if kind == "host":
                 _counts["list_proc"] += 1
-            elif isinstance(target, (str, bytes, _os.PathLike)):
+            elif isinstance(target, (str, bytes, _os.PathLike)) and not _sys._getframe(1).f_code.co_filename.startswith(
+                "<frozen importlib"
+            ):
                 _inside.append(True)
                 try:
                     _counts["list_entries"] += len(_os.listdir(target))
