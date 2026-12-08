@@ -53,6 +53,10 @@ def test_heredoc_passed_to_remote_shell(tmp_path: pathlib.Path) -> None:
     assert _warns(tmp_path, f"ssh host bash -s <<'EOF'\n{_REPORTED}\nEOF")
 
 
+def test_heredoc_not_passed_to_remote_shell_is_not_inspected(tmp_path: pathlib.Path) -> None:
+    assert not _warns(tmp_path, f"ssh host bash -s <<'A'\nprintf '%s\\n' ok\nA\ncat <<'B'\n{_REPORTED}\nB")
+
+
 def test_unreadable_script_and_remote_command_are_not_inspected(tmp_path: pathlib.Path) -> None:
     (tmp_path / "remote.sh").write_text(f"{_REPORTED}\n", encoding="utf-8")
     assert not _warns(tmp_path, "ssh host bash -s < missing.sh")
