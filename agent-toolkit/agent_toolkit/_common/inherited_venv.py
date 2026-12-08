@@ -55,6 +55,30 @@ def strip_inherited_venv(env: MutableMapping[str, str]) -> None:
     env["PATH"] = os.pathsep.join(remaining)
 
 
+def strip_distribution_pythonpath(env: MutableMapping[str, str], *, keep_under: pathlib.Path | None = None) -> None:
+    """`PYTHONPATH`から`agent_toolkit`を提供する要素を外し、作業ツリーの検証が配布物のコードを読まないようにする。
+
+    起動層が記録した値は`restore_launch_environment`が戻すが、呼出元のシェルへ手で入った値は記録に無く、
+    委譲先の会話と検証の子へ引き継がれる。`atk`と委譲先の起動部分は自分で根を解決するため、この値を要しない。
+    `keep_under`の内側（検証する作業ツリー自身）の要素は残す。  pyfltr: allow-comment
+    """
+    value = env.get("PYTHONPATH")
+    if value is None:
+        return
+    kept = [entry for entry in value.split(os.pathsep) if not _foreign_agent_toolkit(entry, keep_under)]
+    if any(kept):
+        env["PYTHONPATH"] = os.pathsep.join(kept)
+    else:
+        env.pop("PYTHONPATH")
+
+
+def _foreign_agent_toolkit(entry: str, keep_under: pathlib.Path | None) -> bool:
+    path = pathlib.Path(entry)
+    if not entry or not (path / "agent_toolkit" / "__init__.py").is_file():
+        return False
+    return keep_under is None or not path.resolve().is_relative_to(keep_under.resolve())
+
+
 def record_launch_changes(env: MutableMapping[str, str], caller: MutableMapping[str, str]) -> None:
     env.pop(LAUNCH_RESTORE_KEY, None)
     changes = {

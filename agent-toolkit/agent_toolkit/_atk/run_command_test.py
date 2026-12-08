@@ -476,6 +476,29 @@ def test_execute_strips_inherited_venv(monkeypatch: pytest.MonkeyPatch, tmp_path
 
 
 @pytest.mark.parametrize("verification", [False, True])
+def test_execute_drops_a_distribution_pythonpath_outside_the_worktree(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, verification: bool
+) -> None:
+    """シェルに残った配布物の`PYTHONPATH`で、作業ツリーの検証が配布物の`agent_toolkit`を読まない。  pyfltr: allow-comment"""
+    distribution = tmp_path / "plugin-input" / "agent-toolkit"
+    worktree = tmp_path / "worktree"
+    inside = worktree / "agent-toolkit"
+    for root in (distribution, inside):
+        (root / "agent_toolkit").mkdir(parents=True)
+        (root / "agent_toolkit" / "__init__.py").write_text("", encoding="utf-8")
+    other = tmp_path / "other"
+    monkeypatch.setenv("PYTHONPATH", os.pathsep.join([str(distribution), str(other), str(inside)]))
+    metadata, code, failure = run_command.execute(
+        [sys.executable, "-c", "import os; print(os.environ.get('PYTHONPATH', ''))"],
+        worktree,
+        60,
+        verification=verification,
+    )
+    assert code == 0 and failure is None
+    assert _saved(metadata, "stdout_path").decode().strip() == os.pathsep.join([str(other), str(inside)])
+
+
+@pytest.mark.parametrize("verification", [False, True])
 def test_verification_owns_shared_slot_and_child_inherits(tmp_path: pathlib.Path, verification: bool) -> None:
     probe = (
         "import json,os; from pyfltr.command import execution_slot; "

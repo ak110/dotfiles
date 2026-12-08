@@ -148,6 +148,10 @@ def _records_launch_value(function: ast.AST) -> bool:
     return False
 
 
+_NARROWING_ONLY = frozenset({"strip_distribution_pythonpath"})
+"""要素を外すだけで起動のための値を足さないため、戻す記録が要らない関数。  pyfltr: allow-comment"""
+
+
 def test_launch_pythonpath_assignments_record_caller_value() -> None:
     package = pathlib.Path(_inherited_venv.__file__).resolve().parents[1]
     violations: list[str] = []
@@ -159,6 +163,25 @@ def test_launch_pythonpath_assignments_record_caller_value() -> None:
         if '"PYTHONPATH"]' not in text:
             continue
         for function in ast.walk(ast.parse(text)):
-            if isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef) and not _records_launch_value(function):
+            if not isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef) or function.name in _NARROWING_ONLY:
+                continue
+            if not _records_launch_value(function):
                 violations.extend(f"{relative}:{node.lineno}" for node in _pythonpath_assignments(function))
     assert not violations, f"`inherited_venv.record_launch_value`なしで`PYTHONPATH`を設定している: {violations}"
+
+
+def test_strip_distribution_pythonpath_drops_only_foreign_agent_toolkit_roots(tmp_path: pathlib.Path) -> None:
+    distribution = tmp_path / "dist"
+    worktree = tmp_path / "worktree"
+    for root in (distribution, worktree / "agent-toolkit"):
+        (root / "agent_toolkit").mkdir(parents=True)
+        (root / "agent_toolkit" / "__init__.py").write_text("", encoding="utf-8")
+    missing = tmp_path / "removed-copy"
+    env = {"PYTHONPATH": os.pathsep.join([str(distribution), str(missing), str(worktree / "agent-toolkit")])}
+    _inherited_venv.strip_distribution_pythonpath(env, keep_under=worktree)
+    assert env["PYTHONPATH"] == os.pathsep.join([str(missing), str(worktree / "agent-toolkit")])
+    _inherited_venv.strip_distribution_pythonpath(env)
+    assert env["PYTHONPATH"] == str(missing)
+    only = {"PYTHONPATH": str(distribution)}
+    _inherited_venv.strip_distribution_pythonpath(only)
+    assert "PYTHONPATH" not in only

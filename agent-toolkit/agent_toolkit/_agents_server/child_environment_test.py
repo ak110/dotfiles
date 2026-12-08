@@ -168,3 +168,13 @@ def test_slot_priority_requires_exec_role_and_ci_fix_input_line() -> None:
     assert delegated_session.launch_environment(_exec_prompt("CI修正担当")) == {delegated_session.SLOT_PRIORITY_ENV: "1"}
     assert delegated_session.launch_environment("役割: 実行レビュー（exec-review）\n担当種別: CI修正担当\n") == {}
     assert delegated_session.launch_environment("役割: レーン実行タスク（exec）\n- `担当種別: CI修正担当`の時\n") == {}
+
+
+def test_inherited_drops_a_distribution_pythonpath_from_the_caller(tmp_path: pathlib.Path) -> None:
+    """呼出元のシェルに手で入った配布物の`PYTHONPATH`を委譲先へ渡さない。  pyfltr: allow-comment"""
+    distribution = tmp_path / "agents-server-plugin-root" / "agent-toolkit"
+    (distribution / "agent_toolkit").mkdir(parents=True)
+    (distribution / "agent_toolkit" / "__init__.py").write_text("", encoding="utf-8")
+    caller = {"PATH": os.defpath, "PYTHONPATH": os.pathsep.join([str(distribution), str(tmp_path / "lib")])}
+    assert child_environment.inherited(caller)["PYTHONPATH"] == str(tmp_path / "lib")
+    assert "PYTHONPATH" not in child_environment.inherited({"PATH": os.defpath, "PYTHONPATH": str(distribution)})

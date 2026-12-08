@@ -28,6 +28,7 @@ def inherited(environment: Mapping[str, str] | None = None) -> dict[str, str]:
     # 起動時に外した接続値は、呼出元contextが無い場合だけ補う。呼出元の環境は自身の接続値を持つ。
     result = dict(source) if runtime_environment.current() is not None else {**_INHERITED, **source}
     inherited_venv.strip_inherited_venv(result)
+    inherited_venv.strip_distribution_pythonpath(result)
     mcp_environment.strip_conversation_context(result)
     result.pop(delegated_session.HANDOFF_PATH_ENV, None)
     result.pop(delegated_session.SLOT_PRIORITY_ENV, None)

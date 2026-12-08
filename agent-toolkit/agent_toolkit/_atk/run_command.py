@@ -22,7 +22,7 @@ from agent_toolkit._atk.environment import is_human_terminal
 from agent_toolkit._atk.verification_inputs import verification_input_attributes
 from agent_toolkit._common import delegated_session, process_tree, short_pytest, slot_wait_notice
 from agent_toolkit._common.atomic_file import atomic_write
-from agent_toolkit._common.inherited_venv import strip_inherited_venv
+from agent_toolkit._common.inherited_venv import strip_distribution_pythonpath, strip_inherited_venv
 from agent_toolkit._git import command as _git_command
 
 _EXIT_TIMEOUT = 124
@@ -301,6 +301,7 @@ def execute(
         child_env = {**os.environ, **(extra_env or {})}
         priority = delegated_session.slot_priority(child_env)
         strip_inherited_venv(child_env)
+        strip_distribution_pythonpath(child_env, keep_under=cwd)
         short_static, refusal = _short_static_request(argv, cwd, child_env)
         if refusal is not None:
             print(
@@ -432,6 +433,7 @@ def _slot_wait_timeout_record(
 def execution_conditions(environment: dict[str, str] | None = None) -> dict[str, Any]:
     environment = dict(os.environ if environment is None else environment)
     strip_inherited_venv(environment)
+    strip_distribution_pythonpath(environment)
     # 起動層の復元情報とvenvは子にも渡らない。値を比べないのは`_VOLATILE_ENVIRONMENT_NAMES`だけとする。
     # 比較方法の変更で記録の項目の意味が変わったため、versionを上げて旧記録を形式違いとして扱う。
     for name in _VOLATILE_ENVIRONMENT_NAMES & environment.keys():
@@ -677,6 +679,7 @@ def _execute(
     child_env = dict(os.environ)
     child_env.update(extra_env or {})
     strip_inherited_venv(child_env)
+    strip_distribution_pythonpath(child_env, keep_under=cwd)
     conditions = execution_conditions(child_env)
     pyfltr_evidence = _pyfltr_run_evidence(argv, cwd, child_env) if capture_inputs else None
     git_head, git_status = _git_state(cwd)
