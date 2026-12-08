@@ -9,12 +9,17 @@ uv run --frozen python -m agent_toolkit._atk.run_command -- uv run --frozen pyth
 ## 統合時の検証の実装と観測
 
 `atk lane integrate`は`pyproject.toml`の`[tool.agent-toolkit.lane-integration]`が指す`scripts/pyfltr_precommit.py --integration`を、末尾に統合先の完全OIDを付けて実行する。
-共有実行枠を1回取り、統合先から候補HEADまでに変わったファイルのlintを`pyfltr ci`で実行する。
-通った時だけ、変わったPythonモジュールを使う`*_test.py`（変わった試験自身を含む）と常時対象の`*_invariant_test.py`のpytestを、もう1回の`pyfltr ci`で実行する。
+共有実行枠を1回取り、次の順に`pyfltr ci`を起動し、どれかが失敗したら後を起動しない。
+
+1. lint: 統合先から候補HEADまでに変わったファイルに、下の規則で選んだ試験ファイルを加えて渡す。
+2. pytest: 選んだ`*_test.py`（変わった試験自身を含む）と常時対象の`*_invariant_test.py`を、既定の`-m`（印付きの試験を除く）で実行する。
+3. 印付きの試験: 選んだ試験のうち印を持つものを、2つの群に分けてそれぞれ起動する（該当が無い群は起動しない）。
+   - 試験自身が変わったか、下の参照で変わったファイルを直接使う群: `browser`と`perf_controls`の印の試験。
+   - 補助モジュールを経て選んだ群: `perf_controls`の印の試験だけで、`browser`を併記した試験も除く（画面試験は全件がサーバー全体をimportする補助を経るため）。
+   - どちらの群も`live_agents`の印の試験は実行せず、印の式は収集と実行の両方に使う。
+
 使う試験は、試験と、試験がimportする補助モジュール（`_testing/`配下、`*_support.py`、`*_test.py`、`conftest.py`）の1段から選び、本体から本体へはたどらない。
 各ファイルの参照は、import、子プロセスへ渡す文字列のコード片のimport、`-m`へ渡す点付きのモジュール名、ファイル名で起動する同じディレクトリのスクリプトである。
-選ばれた`perf_controls`（補助経由を含む）と、試験自身が上の参照で使うか変わった`browser`の試験（補助経由は除く。画面試験は全件がサーバー全体をimportする補助を経るため）は、印を含めた3回目の`pyfltr ci`で実行する。
-`live_agents`は実行しない。
 選ぶ規則はimportの構造から決めるこの1つとし、取りこぼしの事象ごとに手書きの規則を足さず、本体を経由する間接の利用などの漏れは`develop`へのpush後のCI全体が拾う。
 2026年12月8日、直接importだけの選定はpush後のCIで初めて落ちた5系統（補助経由、文字列のコード片、画面試験の印、ファイル名で起動するスクリプトと`perf_controls`の印）を選ばなかった。
 今の規則は失敗を起こした4つの変更で5系統を全て選び（試験ファイル48→103、94→188、50→88、42→68件）、直近40件のcommitで879→1566件だった。
