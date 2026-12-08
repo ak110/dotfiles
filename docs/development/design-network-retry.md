@@ -47,4 +47,4 @@ OpenSSHのユーザー・システム設定を先に読み、`ControlMaster`な�
 `atk serve`の管理接続はGitのソケットと共有せず、設定の保存を処理結果不明のまま再送しない。
 読み取りの単発SSHは接続を5秒で打ち切り、生存確認を10秒ごと・無応答3回までとし、操作の時間上限の中で最大2回やり直す。
 WindowsではGitのソケットを作らず、時間上限と通信の再試行を使う。
-`atk serve`は、Windowsでも接続先ごとに1本の接続を多重化して使い回す（[design-serve-shell.md](design-serve-shell.md)「WindowsからのSSH接続の集約」）。
+Windowsの`atk serve`も接続先ごとに1本の接続を多重化して使い回す（[design-serve-shell.md](design-serve-shell.md)「WindowsからのSSH接続の集約」）。
