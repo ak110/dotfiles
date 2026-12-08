@@ -26,7 +26,7 @@ def test_process_loop_commands_only_accept_the_current_orchestrator(
     for argv, code, expected in (
         (["status"], 0, "スーパーバイザー: 停止"),
         (["handoff", "--file", str(note)], 2, "今のオーケストレーターの会話だけ"),
-        (["exec", "--", "lane", "list"], 2, "今のオーケストレーターの会話だけ"),
+        (["exec", "--", "lane", "list"], 2, "今のオーケストレーターの会話からのatkの操作だけ"),
         (["stop"], 0, "スーパーバイザーは止まっている"),
     ):
         with pytest.raises(SystemExit) as exc_info:
