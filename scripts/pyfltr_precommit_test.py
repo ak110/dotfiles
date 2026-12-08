@@ -625,6 +625,7 @@ def test_marked_tests_collection_failure_is_not_treated_as_none(
         "no-failed-file",
         "unreadable",
         "maxfail",
+        "screen",
     ],
 )
 def test_integration_narrows_rerun_to_previous_failures_and_later_changed_tests(
@@ -635,6 +636,10 @@ def test_integration_narrows_rerun_to_previous_failures_and_later_changed_tests(
     test = "def test():\n    pass\n"
     for name in ("a_test.py", "b_test.py", "c_test.py"):
         (repo / "src" / name).write_text(test, encoding="utf-8")
+    static = repo / "agent-toolkit/agent_toolkit/_atk/serve/static"
+    static.mkdir(parents=True)
+    (static / "app.js").write_text("const x = 1;\n", encoding="utf-8")
+    (static.parent / "screen_ui_test.py").write_text("def test():\n    _run_node_ui('x')\n", encoding="utf-8")
     if case == "maxfail":
         # 前回の失敗数が上限に達していれば、打ち切りで実行されなかった試験があるとみなす。  pyfltr: allow-comment
         (repo / "pyproject.toml").write_text('[tool.pytest.ini_options]\naddopts = ["--maxfail=1"]\n', encoding="utf-8")
@@ -647,6 +652,9 @@ def test_integration_narrows_rerun_to_previous_failures_and_later_changed_tests(
         (repo / "src" / "c_test.py").write_text(test + "# H2\n", encoding="utf-8")
         if case == "premise":
             (repo / "src" / "conftest.py").write_text("", encoding="utf-8")
+        if case == "screen":
+            # H1から画面のスクリプトが変われば、Nodeの画面試験も再実行の対象へ加える。  pyfltr: allow-comment
+            (static / "app.js").write_text("const x = 2;\n", encoding="utf-8")
         commit_all(repo, "H2")
     lint_summary = {"kind": "summary", "exit": 1 if case == "lint-failed" else 0, "completion": "completed"}
     diagnostics = (
@@ -688,6 +696,10 @@ def test_integration_narrows_rerun_to_previous_failures_and_later_changed_tests(
     lint, tests = launched
     changed_tests = {"src/a_test.py", "src/b_test.py", *(() if case == "same-head" else ("src/c_test.py",))}
     assert targets(lint) >= changed_tests
+    screen_test = "agent-toolkit/agent_toolkit/_atk/serve/screen_ui_test.py"
+    if case == "screen":
+        assert targets(tests) == {"src/b_test.py", "src/c_test.py", screen_test}
+        return
     if case in {"narrowed", "still-failing"}:
         # 前回の失敗（b）とH1から変わった試験（c）だけを実行し、統合先から変わった試験（a）は除く。  pyfltr: allow-comment
         assert targets(tests) == {"src/b_test.py", "src/c_test.py"}
