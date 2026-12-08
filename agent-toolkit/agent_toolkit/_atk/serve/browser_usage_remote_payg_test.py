@@ -480,4 +480,7 @@ async def test_weekly_payg_peer_answering_another_account_is_not_merged_by_store
     await expect(peer.locator("h6")).to_have_text("peer-a")
     await expect(peer).to_contain_text(re.compile(r"USD\s+8\.00\s*/\s*USD\s+20\.00"))
     await expect(claude.locator(".payg-host-row")).to_have_count(2)
-    await expect(claude).not_to_contain_text(re.compile(r"USD\s+14\.00"))
+    # pyfltr: allow-comment 応答で外れたpeer-aの保存済みの値は、teamの合計にも残さない（自端末の6 USDだけ）。
+    local = _row(page, "claude", "")
+    await expect(local).to_contain_text(re.compile(r"USD\s+6\.00\s*/\s*USD\s+10\.00（60%）"))
+    await expect(claude).not_to_contain_text(re.compile(r"USD\s+1[24]\.00"))

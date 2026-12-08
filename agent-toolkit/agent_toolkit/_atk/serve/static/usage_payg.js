@@ -132,32 +132,29 @@ function note(text) {
 // pyfltr: allow-comment 今週の値が無い端末は判定と同じく最後に取得した値で合算し、注記は値の有無でなく遠隔取得の状態から決める。
 // pyfltr: allow-comment 取得中なら取得中と、取得に失敗したなら確認不能と最終取得時刻を添える。合算できる値も無い失敗は合計から除いて失敗と示す。
 function accountRows(engine, members) {
+  const accountOf = member => member.budget?.account || remoteAccount(member.host, engine);
+  const localAccount = budgets[engine]?.account;
+  const byHost = new Map(members.map(member => [member.host, member]));
+  // pyfltr: allow-comment 端末ごとに今回の応答の値か保存済みの値かを先に1つ選び、選んだ値のアカウントで組に分ける。
+  // pyfltr: allow-comment 保存済みの値は、応答の値が無いか、失敗して保存済みより古い値しか無い端末にだけ使う。
+  if (localAccount && members.some(member => accountOf(member) === localAccount)) {
+    for (const peer of budgets[engine].peers ?? []) {
+      const member = byHost.get(peer.host);
+      const stored = {budget: {...peer, account: localAccount}, staleAt: peer.fetched_at * 1000};
+      if (!member) byHost.set(peer.host, {host: peer.host, ...stored});
+      else if (!member.budget || (member.stale && member.at < stored.staleAt)) Object.assign(member, stored);
+    }
+  }
+  const accounts = new Set([...byHost.values()].map(accountOf).filter(Boolean));
+  for (const entry of remoteEntries.values()) {
+    if (!byHost.has(entry.host) && accounts.has(remoteAccount(entry.host, engine))) byHost.set(entry.host, {host: entry.host});
+  }
   const groups = new Map();
-  for (const member of members) {
-    const account = member.budget?.account || remoteAccount(member.host, engine);
+  for (const member of byHost.values()) {
+    const account = accountOf(member);
     const key = account ? `account:${account}` : `host:${member.host}`;
     if (!groups.has(key)) groups.set(key, {account, members: []});
     groups.get(key).members.push(member);
-  }
-  for (const entry of remoteEntries.values()) {
-    const account = remoteAccount(entry.host, engine);
-    const group = account && groups.get(`account:${account}`);
-    if (group && !group.members.some(member => member.host === entry.host)) group.members.push({host: entry.host});
-  }
-  const localAccount = budgets[engine]?.account;
-  const localGroup = localAccount && groups.get(`account:${localAccount}`);
-  for (const peer of localGroup ? budgets[engine].peers ?? [] : []) {
-    // pyfltr: allow-comment アカウントが未取得のため端末単独の組にした値の無い仮の行だけを、保存済みの値に従い合算の行へ移す。
-    // pyfltr: allow-comment 応答で別のアカウント（空の名前を含む）と分かった端末は、新しい応答を優先して移さない。
-    const orphan = groups.get(`host:${peer.host}`);
-    if (orphan && orphan.members.every(item => !item.budget)) {
-      groups.delete(`host:${peer.host}`);
-      localGroup.members.push(...orphan.members);
-    }
-    const member = localGroup.members.find(item => item.host === peer.host);
-    const stored = {budget: {...peer, account: localAccount}, staleAt: peer.fetched_at * 1000};
-    if (!member) localGroup.members.push({host: peer.host, ...stored});
-    else if (!member.budget || (member.stale && member.at < stored.staleAt)) Object.assign(member, stored);
   }
   const shown = [];
   for (const {account, members: group} of groups.values()) {
