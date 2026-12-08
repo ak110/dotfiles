@@ -107,6 +107,8 @@ async function refreshStatus() {
       displayStatus(data);
       statusAt = `${data.at}:${data.host}`;
     }
+    // pyfltr: allow-comment 状況欄が示すホストと発話のホストが違えば、読み込み中の旧ホストの応答を待たずに発話を読み直す。
+    if (shownHost !== null && (data.host ?? "") !== shownHost) switchHost(data.host);
     recordUpdateSuccess(SCREEN, "status");
   } catch (error) {
     setDisplayedReadError(SCREEN, "status", error.message, refreshStatus);
@@ -172,6 +174,18 @@ function showPage(page) {
   stopped.hidden = page.running;
 }
 
+// pyfltr: allow-comment 旧ホストの発話を新しいホストのものと読めないよう、読み直しの間は旧ホストの発話を外して読み込み中と示す。
+function switchHost(host) {
+  shownHost = null;
+  before = null;
+  newest = null;
+  const notice = document.createElement("p");
+  notice.className = "empty-state";
+  notice.textContent = `スーパーバイザーのホストが${host || "serveのホスト"}へ替わったため、発話を読み直しています。`;
+  transcript.replaceChildren(notice);
+  void loadLatest();
+}
+
 async function loadLatest() {
   const current = ++generation;
   loading = true;
@@ -221,7 +235,7 @@ async function loadOlder() {
   loading = false;
   // pyfltr: allow-comment 表示するホストが替わったら、旧ホストの発話へ足さずに新しいホストの最新のページから読み直す。
   if ((page.host ?? "") !== shownHost) {
-    void loadLatest();
+    switchHost(page.host);
     return;
   }
   // 足した分だけ下へずらし、読んでいる発話を画面の同じ位置に保つ。  // pyfltr: allow-comment
@@ -249,7 +263,7 @@ async function refresh() {
     const page = await fetchPage(null, REFRESH_SIZE);
     if (current !== generation || loading) return;
     if ((page.host ?? "") !== shownHost) {
-      void loadLatest();
+      switchHost(page.host);
       return;
     }
     stopped.hidden = page.running;
