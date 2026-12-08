@@ -11,6 +11,6 @@ process-loopのオーケストレーターが、一次回収から漏れた資�
   採否の確定まで保持し、延期adoptだけ残る割当は`process-wi`の手順で観測担当を記録して回収する。
   未統合の割当は、再開するなら同じ割当識別子で`lane create`して成果を引き継ぎ、再開しないなら`lane delete --lane <割当識別子> --repo <統合先worktree> --discard`で回収する。
   残すか捨てるかの判定と根拠は割当のWIの本文へ記録する。
-  誤検出や破損登録で止まれば、非稼働を確かめ`lane delete --force`を`--lane`か`--record`（破損登録は登録だけ解放）で実行し、不具合をAWIにする。
+  誤検出や破損登録で止まれば、非稼働を確かめ`lane delete --force`を`--lane`か`--record`で実行し、不具合をAWIにする。
   リースずれは先に`atk wi return-to-inbox <WI> --force-lease <理由>`で解く。
 - 稼働中、別の用途、所有や利用を判定できない資源は消さず、名前や経過時間だけで回収しない。
