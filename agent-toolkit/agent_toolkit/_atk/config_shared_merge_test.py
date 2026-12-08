@@ -11,6 +11,7 @@ import pytest
 from agent_toolkit import atk
 from agent_toolkit._atk import (
     claude_connection,
+    config_accounts,
     config_repositories,
     config_repository_readers,
     config_settings,
@@ -62,6 +63,48 @@ def test_merge_applies_local_changes_and_keeps_remote_on_same_key(ours, theirs, 
     base = {"a": "1", "b": "0", "repositories": json.dumps({"x": {"v": 1}, "y": {"v": 1}})}
     base = {key: value for key, value in base.items() if key in ours or key in theirs}
     assert config_shared_merge.merge(base, ours, theirs) == (expected, kept)
+
+
+def _accounts(**rows: dict[str, str]) -> dict[str, str]:
+    return {"account_settings": json.dumps({key.replace("_", ":"): row for key, row in rows.items()})}
+
+
+@pytest.mark.parametrize(
+    ("ours", "theirs", "expected", "kept"),
+    [
+        (
+            _accounts(claude_a={"claude_worker_quota_guard": "false"}),
+            _accounts(claude_a={"claude_worker_quota_guard": "true"}, claude_b={"claude_worker_quota_guard": "false"}),
+            _accounts(claude_a={"claude_worker_quota_guard": "false"}, claude_b={"claude_worker_quota_guard": "false"}),
+            [],
+        ),
+        (
+            _accounts(claude_a={"claude_worker_quota_guard": "false"}),
+            _accounts(claude_a={"claude_worker_quota_guard": "true", "claude_worker_quota_margin_percent": "20"}),
+            _accounts(claude_a={"claude_worker_quota_guard": "false", "claude_worker_quota_margin_percent": "20"}),
+            [],
+        ),
+        (
+            _accounts(claude_a={"claude_worker_quota_guard": "false", "claude_worker_quota_margin_percent": "5"}),
+            _accounts(claude_a={"claude_worker_quota_guard": "true", "claude_worker_quota_margin_percent": "20"}),
+            _accounts(claude_a={"claude_worker_quota_guard": "false", "claude_worker_quota_margin_percent": "5"}),
+            ["account_settings.claude:a.claude_worker_quota_margin_percent"],
+        ),
+        (
+            _accounts(claude_a={"claude_worker_quota_guard": "true"}),
+            _accounts(),
+            _accounts(),
+            [],
+        ),
+    ],
+    ids=("other-account", "other-key", "same-key", "cleared-row"),
+)
+def test_merge_keeps_both_hosts_changes_to_different_account_settings(ours, theirs, expected, kept) -> None:
+    """別のアカウントや別の設定キーへの変更は両方を残し、同じキーだけ共有先の値を採用する。  pyfltr: allow-comment"""
+    base = _accounts(claude_a={"claude_worker_quota_guard": "true"})
+    merged, kept_keys = config_shared_merge.merge(base, ours, theirs)
+    assert json.loads(merged["account_settings"]) == json.loads(expected["account_settings"])
+    assert kept_keys == kept
 
 
 @pytest.fixture(name="clones")
@@ -369,3 +412,26 @@ def test_shared_settings_write_waits_for_running_worker(clones, monkeypatch) -> 
     assert events == ["worker-finished", "write-finished"]
     assert written == [True]
     assert _shared(remote)["write_model"] == _REMOTE_VALUE
+
+
+def test_account_setting_saved_from_a_stale_clone_keeps_other_hosts_values(clones) -> None:
+    """別の端末の保存を取り込む前に保存しても、その端末が保存した値を古い表で戻さない。  pyfltr: allow-comment"""
+    remote, notes, other = clones
+    _push_from_other(other, {"account_settings": json.dumps({"claude:key-b": {"claude_worker_quota_guard": "false"}})})
+    assert "account_settings" not in json.loads((notes / "atk-config.json").read_text(encoding="utf-8"))
+    config_accounts.update_account_setting("claude:key-a", "claude_worker_quota_margin_percent", "20")
+    config_accounts.update_account_setting("claude:key-b", "claude_worker_quota_margin_percent", "30")
+    assert json.loads(_shared(remote)["account_settings"]) == {
+        "claude:key-a": {"claude_worker_quota_margin_percent": "20"},
+        "claude:key-b": {"claude_worker_quota_guard": "false", "claude_worker_quota_margin_percent": "30"},
+    }
+
+
+def test_engine_order_from_a_stale_clone_reorders_other_hosts_models(clones) -> None:
+    """エンジン順の切り替えは、別の端末が先に保存した工程別モデルを並べ替え、古い値へ戻さない。  pyfltr: allow-comment"""
+    remote, _, other = clones
+    _push_from_other(other, {"review_model": _REMOTE_VALUE})
+    name = next(iter(config_settings.ENGINE_ORDERS))
+    config_module.update_settings({"action": "engine-order", "engine_order": name})
+    expected = config_settings.engine_order_models(name, {"review_model": _REMOTE_VALUE})["review_model"]
+    assert _shared(remote)["review_model"] == expected == _REMOTE_VALUE
