@@ -126,6 +126,26 @@ class ServiceManagers:
         self.observe_load: Callable[[int], Awaitable[None]] | None = None
 
         self.foreign_sessions: Callable[[str, bool], Awaitable[dict[str, list]]] | None = None
+        self.owner_release: Callable[[str], Awaitable[bool]] | None = None
+        self.terminal_release: Callable[[str], Awaitable[bool]] | None = None
+
+    async def release_by_owner(self, session_id: str) -> bool:
+        release = self.owner_release
+        return release is not None and await release(session_id)  # pylint: disable=not-callable
+
+    def holder(self, identifier: str) -> Conversation | None:
+        return next(
+            (
+                item
+                for item in self.conversations.values()
+                if identifier in item.manager.sessions
+                or identifier in item.manager.expired_sessions
+                or identifier in item.manager.stopped_sessions
+                or identifier in item.manager._pending_resumes
+                or identifier in item.manager._active_sends
+            ),
+            None,
+        )
 
     async def other_generation_sessions(self, manager: object, *, include_terminated: bool) -> dict[str, list]:
         parent = next((key for key, item in self.conversations.items() if item.manager is manager), None)
@@ -624,7 +644,11 @@ class ServiceManagers:
     ) -> None:
         if conversation is None:
             await session_release.process_requests(
-                {}, self._stop_session, state_root=self._state_root, requests=[(path, payload)]
+                {},
+                self._stop_session,
+                state_root=self._state_root,
+                requests=[(path, payload)],
+                release_unheld=None if effort_request else self.terminal_release,
             )
             return
         conversation.active += 1
@@ -813,6 +837,7 @@ class ServiceManagers:
             host_process=caller.host_process,
         )
         manager._caller_context = bound
+        manager.release_by_owner = self.release_by_owner
         stack = contextlib.AsyncExitStack()
         with runtime_environment.bind(bound), service_io.save_with(manager.save_control_state, manager.save_session_state):
             await stack.enter_async_context(

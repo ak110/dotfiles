@@ -102,6 +102,8 @@ class ServiceCoordinator(ServiceSessionControl):
         self._attached: dict[str, set[object]] = {}
         self.managers.before_controls = self.tick
         self.managers.foreign_sessions = self._foreign_sessions
+        self.managers.owner_release = self._owner_release
+        self.managers.terminal_release = self._release_unheld_terminal
 
     def record_discovery(self) -> None:
         self.registry.write_ready(self.target)
