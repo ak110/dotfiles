@@ -585,6 +585,13 @@ def pending_observation_verdict(verdict: str, evidence: str) -> bool:
     return verdict == "根拠不足" and bool(re.fullmatch(r"(?:延期|公開後)(?:[:：。]\s*|\s+)\S.*", evidence))
 
 
+def pending_separator_hint(verdict: str, evidence: str) -> str:
+    """延期・公開後の区分名の後の区切りを誤った根拠不足の行に、直し方を返す。それ以外は空文字列。  pyfltr: allow-comment"""
+    if verdict != "根拠不足" or not re.match(r"(?:延期|公開後)", evidence) or pending_observation_verdict(verdict, evidence):
+        return ""
+    return "（区分名`延期`・`公開後`と根拠の所在の間には、コロン、空白、句点のいずれかを置く）"
+
+
 def _validate_passage(
     label: str,
     units: list[str],
@@ -683,7 +690,7 @@ def validate_origin_verdicts(result: str, originals: Mapping[str, str], *, pendi
             rows = requirements.setdefault(name, {})
             accepted = verdict == "達成" or (pending_observation and pending_observation_verdict(verdict, evidence))
             if name in originals and (index in rows or not accepted):
-                errors.append(f"{name} 原文要求{index}: 重複または{verdict}")
+                errors.append(f"{name} 原文要求{index}: 重複または{verdict}{pending_separator_hint(verdict, evidence)}")
             rows[index] = (" ".join(quote.split()), verdict, evidence)
     for name, original in originals.items():
         passages = origin_units(original)

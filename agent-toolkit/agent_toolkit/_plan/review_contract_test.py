@@ -550,3 +550,22 @@ def test_appendix_heading_problems_name_only_nonconforming_requirement_headings(
         "「## 追記: 足す」の下の「### 反映内容3への追加: 理由」",
         "「## 追記: 足す」の下の「### 完成条件」",
     ]
+
+
+@pytest.mark.parametrize(
+    ("verdict", "evidence", "hinted"),
+    [
+        ("根拠不足", "延期-後続の観測で確かめる", True),
+        ("根拠不足", "公開後（反映の後に確かめる）", True),
+        ("根拠不足", "延期: 後続の観測で確かめる", False),
+        ("根拠不足", "公開後 反映の後に確かめる", False),
+        ("根拠不足", "観測なし", False),
+        ("未達", "延期-後続", False),
+    ],
+)
+def test_pending_separator_hint_only_for_misseparated_deferrals(verdict: str, evidence: str, hinted: bool) -> None:
+    """区切りを誤った延期・公開後の行だけに直し方を示し、受理される行と他の区分には示さない。  pyfltr: allow-comment"""
+    hint = review_contract.pending_separator_hint(verdict, evidence)
+    assert bool(hint) is hinted
+    if hinted:
+        assert not review_contract.pending_observation_verdict(verdict, evidence)

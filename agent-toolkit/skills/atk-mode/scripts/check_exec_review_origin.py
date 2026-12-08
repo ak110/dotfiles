@@ -99,7 +99,8 @@ def _check_verdicts(name: str, expected: set[str], result: str, corrected: set[s
         elif len(received) != 1:
             failures.append(f"完成条件{number}: 判定が無いか重複している")
         elif number not in corrected and not _acceptable(*received[0], pending_observation=pending_observation):
-            failures.append(f"完成条件{number}: {received[0][0]}")
+            hint = review_contract.pending_separator_hint(*received[0]) if pending_observation else ""
+            failures.append(f"完成条件{number}: {received[0][0]}{hint}")
     if failures:
         raise ValueError(f"{name}: " + " / ".join(failures))
 
