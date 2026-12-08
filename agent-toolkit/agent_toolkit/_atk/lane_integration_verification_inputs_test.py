@@ -74,7 +74,7 @@ def test_integration_reuses_only_identified_unchanged_ignored_tree(
     manifest = _write_empty_finalization_manifest(tmp_path)
     data = json.loads(manifest.read_text(encoding="utf-8"))
     manifest.write_text(json.dumps({**data, "verification": [checker], "verification_records": sources}), encoding="utf-8")
-    code, state, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head))
+    code, state, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head), "--run-verification")
     assert code == 0 and state["phase"] == "finalized", stderr
     result = state["results"]["verification-0"]
     if change in {"same", "mixed"}:
@@ -140,7 +140,7 @@ def test_resumed_integration_reuses_range_but_retries_project_verification(
         json.dumps({**data, "verification": [checker], "verification_input_files": [str(external_targets)]}),
         encoding="utf-8",
     )
-    args = _integration_args(record, repo, manifest, head)
+    args = (*_integration_args(record, repo, manifest, head), "--run-verification")
     clock = time.time_ns
     monkeypatch.setattr(verification_inputs.time, "time_ns", lambda: clock() + 2_000_000_000)
     code, state, stderr = _invoke(capsys, *args)

@@ -105,6 +105,18 @@ def add_answer_dispositions_arg(parser: argparse.ArgumentParser) -> None:
     )
 
 
+def add_force_lease_arg(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--force-lease",
+        metavar="REASON",
+        default=None,
+        help=(
+            "エージェント環境でのリース不一致チェックを警告へ降格してバイパスする理由（空でない文字列）。"
+            "所有セッションの停止・消失やコマンドの誤動作を確認したうえで手動回復する時に使う。--allとは併用できない。"
+        ),
+    )
+
+
 def add_bulk_transition_args(parser: Any, *, action_label: str) -> None:
     parser.add_argument(
         "--all",
@@ -182,6 +194,7 @@ def add_adopt_parser(sub: Any) -> None:
         action="store_true",
         help="管理リポジトリへのpushを省略する。",
     )
+    add_force_lease_arg(adopt)
     # 撤去したWIの版の照合の引数。旧い手順のargvを止めないよう受理して読み捨てる。  pyfltr: allow-comment
     adopt.add_argument("--expect-revision", metavar="OID", help=argparse.SUPPRESS)
     add_bulk_transition_args(adopt, action_label="採用")

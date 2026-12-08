@@ -266,6 +266,7 @@ def _add_mq_transition_parsers(sub: Any) -> None:
             "保留した主体（会話の識別子）と時刻は指定によらず記録し、`atk wi list`に表示する。"
         ),
     )
+    _arguments.add_force_lease_arg(hold)
     _arguments.add_bulk_transition_args(hold, action_label="保留")
     hold.set_defaults(state=None)
     _arguments.add_target_repo_arg(
@@ -318,6 +319,7 @@ def _add_mq_transition_parsers(sub: Any) -> None:
             "競合・追随・修正のように作業で解ける条件は、担当を割り当てるか`atk wi set-dependencies`で依存を付ける。"
         ),
     )
+    _arguments.add_force_lease_arg(return_to_inbox)
     _arguments.add_bulk_transition_args(return_to_inbox, action_label="差し戻し")
     return_to_inbox.set_defaults(state=None)
     _arguments.add_target_repo_arg(
@@ -367,6 +369,7 @@ def _add_mq_transition_parsers(sub: Any) -> None:
     )
     # 撤去したWIの版の照合の引数。旧い手順のargvを止めないよう受理して読み捨てる。  pyfltr: allow-comment
     reject.add_argument("--expect-revision", metavar="OID", help=argparse.SUPPRESS)
+    _arguments.add_force_lease_arg(reject)
     _arguments.add_bulk_transition_args(reject, action_label="不採用")
     _arguments.add_target_repo_arg(
         reject,

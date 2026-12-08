@@ -23,8 +23,9 @@
 
 ## 操作区分
 
-書き込みは`cwd`の対象worktreeに限り、他のworktreeと複製元は読み取り専用とする。
+書き込みは`cwd`の対象worktreeに限り、他のworktreeと複製元は読み取り専用とする（`統合許可`を受けた統合工程での統合先worktreeへのfast-forward統合を除く）。
 対象リポジトリではcommitとfast-forwardのmergeまでを行い、pushは委譲元に任せる。
+`atk lane`コマンドの不具合やうっかり対策チェックの誤動作で進行不可になった時は、硬い制約（未commit差分の非破壊・共有ブランチ保護・統合先へのfast-forward確認・WI状態の整合）を守ったうえで`--force`または手動操作で回復し、理由と不具合内容を報告に残す。
 private-notesの操作はmanage-wiの「対象リポジトリとprivate-notesの区別」に従う。
 
 | 担当種別 | 計画起草 | 実装・修正 | commit | 統合 |

@@ -137,6 +137,22 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
             "成果を引き継ぐ場合は使わず、同じ割当識別子でatk lane createを実行する。"
         ),
     )
+    delete_parser.add_argument(
+        "--force",
+        action="store_true",
+        help=(
+            "--laneか--recordで指定した割当について、コマンドの誤検出や破損登録などで回収が停止した時に、"
+            "うっかり対策（未処置WI・稼働プロセス誤検出・作業ツリーbranch不一致・他登録の読取エラー・破損登録）を警告へ降格して回収・登録解放する。"
+            "主・呼出元・統合先のworktree、共有・upstream付きbranch、他会話のリース中（foreign_leases）の保護は維持する。"
+            "未統合の成果を捨てる場合は--discardも併用する。"
+        ),
+    )
+    delete_parser.add_argument(
+        "--reason",
+        metavar="TEXT",
+        default=None,
+        help="--forceを指定する任意の理由（誤検出や手動回復の経緯など）。",
+    )
     for subname in ("recover", "suspend"):
         recover_parser = help_text.add_command(children, subname, **help_text.HELP[f"atk lane {subname}"])
         recover_parser.add_argument(
@@ -234,6 +250,29 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
             "呼出元とその委譲元の連鎖、explore、書き込まない役割の担当は指定しなくても数えない。複数指定可能。"
         ),
     )
+    integrate_parser.add_argument(
+        "--run-verification",
+        action="store_true",
+        help=(
+            "manifest.verificationとリポジトリのproject_verificationをatk lane integrate内で自動実行する。"
+            "省略時は検証を自動実行せず、エージェントが事前実行した結果を前提に統合・最終化だけを行う。"
+        ),
+    )
+    integrate_parser.add_argument(
+        "--force",
+        action="store_true",
+        help=(
+            "コマンドの不具合や誤判定時に、うっかり対策のチェック（--reviewed-head不一致、WI: trailer欠落、"
+            "input_digest不一致、選定原本の事前検査、稼働担当検出、merge後の未検証停止）を警告へ降格して続行する。"
+            "未commit変更・Git中断状態・統合先HEAD前進・ff不可・他会話のリース保護は維持する。"
+        ),
+    )
+    integrate_parser.add_argument(
+        "--reason",
+        metavar="TEXT",
+        default=None,
+        help="--forceを指定する任意の理由（コマンドの誤動作や手動回復の経緯など）。",
+    )
 
 
 def _without_execution_conditions(value: object) -> object:
@@ -273,14 +312,21 @@ def dispatch(args: argparse.Namespace) -> int:
         if args.lane_subcommand == "create":
             result = _lane_create.create(args, callers)
         elif args.lane_subcommand == "integrate":
+            if not getattr(args, "force", False) and getattr(args, "reason", None) is not None:
+                raise ValueError("--reasonは--forceと併せて指定する")
             result = _lane_integration.integrate(args, callers)
         elif args.lane_subcommand in {"recover", "suspend"}:
             result = _lane_cleanup.recover(callers, args.lane, args.repo.resolve() if args.repo else None)
         else:
             if args.lane is not None and args.record is not None:
                 raise ValueError("--laneと--recordはどちらか一方を指定する")
-            if args.discard and args.lane is None and args.record is None:
-                raise ValueError("--discardには不要と確定した割当の--laneか--recordが必要")
+            force = bool(getattr(args, "force", False))
+            reason = (getattr(args, "reason", None) or "").strip() or None
+            if not force and getattr(args, "reason", None) is not None:
+                raise ValueError("--reasonは--forceと併せて指定する")
+            if (args.discard or force) and args.lane is None and args.record is None:
+                flag = "--force" if force else "--discard"
+                raise ValueError(f"{flag}には対象となる割当の--laneか--recordが必要")
             target = None
             if args.lane is not None:
                 target = _lane_records.find_lane(args.lane, args.repo.resolve() if args.repo else None)
@@ -291,7 +337,7 @@ def dispatch(args: argparse.Namespace) -> int:
                 if target is None:
                     raise ValueError("--handoff-observationには観測を引き取る割当の--laneか--recordが必要")
                 _lane_records.handoff_observations(target, set(args.handoff_observation))
-            result = _lane_cleanup.cleanup(callers, target=target, discard=args.discard)
+            result = _lane_cleanup.cleanup(callers, target=target, discard=args.discard, force=force, reason=reason)
             if target is None:
                 # レーンの下位担当が残した試行も、同じ機会に試行の判定で回収する。  # pyfltr: allow-comment
                 result["trials"] = _trial_worktree.retry()
@@ -332,6 +378,19 @@ def dispatch(args: argparse.Namespace) -> int:
             outcome.report_warning(
                 f"実体の無いレーン登録を回収した: lane={missing['lane']}, last_head={missing['last_head']}",
                 next_action="消失の原因を確認し、統合されていない成果があれば記録したHEADから復元してください",
+            )
+        if result.get("merge_verification_required"):
+            head_oid = result["merge_verification_required"]
+            outcome.report_warning(
+                f"統合先をレーンへmergeした（新HEAD: {head_oid}）ため、未検証のまま統合先を更新していない",
+                next_action=result["next_action"],
+            )
+            return 1
+        reason_suffix = f"（理由: {result['bypass_reason']}）" if result.get("bypass_reason") else ""
+        for warning in result.get("bypass_warnings", []):
+            outcome.report_warning(
+                f"{warning}{reason_suffix}",
+                next_action="バイパスした理由とコマンドの不具合を報告に残し、必要なら再発防止のAWIを起票してください",
             )
         outcome.report_success("レーン資源の操作が完了した", outcome.ResultKind.VALUE_OUTPUT)
         return 0

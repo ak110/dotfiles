@@ -43,6 +43,8 @@ def _bulk_transition(
     action: str,
     lease: _lease.Lease | None = None,
 ) -> list[str]:
+    if getattr(args, "force_lease", None) is not None:
+        raise ValueError("--force-leaseは--allと併用できない（個別指定のファイル名で実行する）")
     note = getattr(args, "note", None)
     commit = getattr(args, "commit", None)
     skip_push = getattr(args, "skip_push", False)
@@ -138,6 +140,7 @@ def cmd_adopt(args: argparse.Namespace, private_notes: pathlib.Path, now: dateti
         skip_push=args.skip_push,
         inbox_with_commit=inbox_with_commit,
         answer_dispositions=getattr(args, "answer_dispositions", None),
+        force_lease_reason=getattr(args, "force_lease", None),
     )
     _warn_skipped_processing(inbox_with_commit)
     _outcome.report_success(f"{len(filenames)}件をadoptedへ移した")
@@ -170,6 +173,7 @@ def cmd_reject(args: argparse.Namespace, private_notes: pathlib.Path, now: datet
         local_worktree=local_worktree,
         skip_push=args.skip_push,
         answer_dispositions=getattr(args, "answer_dispositions", None),
+        force_lease_reason=getattr(args, "force_lease", None),
     )
     _outcome.report_success(f"{len(filenames)}件をrejectedへ移した")
     for filename in filenames:
@@ -218,6 +222,7 @@ def cmd_hold(args: argparse.Namespace, private_notes: pathlib.Path, now: datetim
         state=args.state,
         actor_is_agent=is_agent_environment(),
         hold_reason=getattr(args, "reason", None),
+        force_lease_reason=getattr(args, "force_lease", None),
     )
     _outcome.report_success(f"{len(filenames)}件をholdへ移した: {', '.join(filenames)}")
     _report_user_fields(private_notes, filenames)
@@ -266,6 +271,7 @@ def cmd_return_to_inbox(args: argparse.Namespace, private_notes: pathlib.Path, n
         state=args.state,
         cooldown_days=args.cooldown_days,
         cooldown_reason=getattr(args, "cooldown_reason", None),
+        force_lease_reason=getattr(args, "force_lease", None),
     )
     _outcome.report_success(f"{len(filenames)}件をinboxへ差し戻した: {', '.join(filenames)}")
     _report_user_fields(private_notes, filenames)

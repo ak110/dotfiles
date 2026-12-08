@@ -5,6 +5,7 @@ import datetime
 import pathlib
 import typing
 
+from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.wi import attachments as _attachments
 from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import filenames as _wi_filenames
@@ -150,7 +151,13 @@ def transition_entries(
     answer_dispositions: str | None = None,
     cooldown_reason: str | None = None,
     hold_reason: str | None = None,
+    force_lease_reason: str | None = None,
 ) -> list[str]:
+    normalized_force_lease: str | None = None
+    if force_lease_reason is not None:
+        normalized_force_lease = force_lease_reason.strip()
+        if not normalized_force_lease:
+            raise ValueError("--force-leaseには空でない理由を指定する")
     _preflight.validate_transition_options(
         action,
         filenames,
@@ -186,7 +193,17 @@ def transition_entries(
             cooldown_days=cooldown_days,
             force=force,
         )
-        lease_check = _lease.guard(private_notes, paths) if actor_is_agent and action != "start-processing" else None
+        if actor_is_agent and action != "start-processing":
+            if normalized_force_lease is not None:
+                _outcome.report_warning(
+                    f"リース不一致チェックを--force-leaseによりバイパスした（理由: {normalized_force_lease}）",
+                    next_action="バイパスした理由とコマンド・リースの不具合を報告に残し、必要なら再発防止のAWIを起票してください",
+                )
+                lease_check = None
+            else:
+                lease_check = _lease.guard(private_notes, paths)
+        else:
+            lease_check = None
         answer_notes = _preflight.answer_disposition_notes(
             paths, action=action, actor_is_agent=actor_is_agent, raw=answer_dispositions
         )
@@ -244,7 +261,13 @@ def apply_bulk_transition(
     answer_dispositions: str | None = None,
     cooldown_reason: str | None = None,
     hold_reason: str | None = None,
+    force_lease_reason: str | None = None,
 ) -> list[str]:
+    normalized_force_lease: str | None = None
+    if force_lease_reason is not None:
+        normalized_force_lease = force_lease_reason.strip()
+        if not normalized_force_lease:
+            raise ValueError("--force-leaseには空でない理由を指定する")
     cooldown_reason, hold_reason = _preflight.validate_wait_options(
         action, cooldown_days=cooldown_days, cooldown_reason=cooldown_reason, hold_reason=hold_reason
     )

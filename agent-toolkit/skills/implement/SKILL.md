@@ -237,7 +237,7 @@ AWIの保存と隔離worktreeでの実装は、案が確定して変更を求め
   両方の結果を`verification`に含める。
 - 統合先への適用は、オーケストレーターの`統合許可`に添えた承認HEADを`atk lane integrate`の`--reviewed-head`に渡して行うだけで、報告の前に検査したmanifestを使う。
   許可の後に統合先を取り込んだ時は、承認HEADからの差が取り込みだけなら（`agent-toolkit:delegate/roles/exec.subagent.md`「レーンの相の報告」の判定）、同じmanifestのまま取り込み後のHEADを渡す。
-  統合先では手作業のmergeとpushをしない（`agent-toolkit:delegate/roles/exec.subagent.md`「レーンの相の報告」）。
+  統合先では通常時、手作業のmergeとpushをしないが、コマンド側の不具合やうっかり対策チェックの誤動作で進行不可になった時は、硬い制約を守ったうえで`--force`または手動操作（`git merge --ff-only`・`atk wi adopt`・`atk lane report --force`等。pushは行わない）で対応し、理由と不具合を報告に残す（`agent-toolkit:delegate/roles/exec.subagent.md`「レーンの相の報告」）。`atk lane integrate`は既定で検証を自動実行しないため、事前検証済みの候補を再実行せず取り込める。
 - push、CIの検収、リモート作業ブランチの削除は、手順5のとおり公開担当が行う。
 
 ## 返す報告に含める項目
