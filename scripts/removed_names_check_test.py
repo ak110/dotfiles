@@ -72,14 +72,30 @@ def test_reference_resolving_to_a_local_binding_is_only_a_candidate(tmp_path: pa
             "from pkg import helper\n\n\ndef read(helper):\n    return helper.retired()\n\n\ndef run():\n    helper.keep()\n"
         ),
         "pkg/local_import.py": "def run():\n    from pkg import helper\n\n    helper.retired()\n",
+        "pkg/default.py": "from pkg import helper\n\n\ndef read(helper=helper.retired()):\n    return helper\n",
+        "pkg/decorated.py": "from pkg import helper\n\n\n@helper.retired\nasync def read(helper):\n    return helper\n",
+        "pkg/lambda_default.py": "from pkg import helper\n\nread = lambda helper=helper.retired(): helper.retired()\n",
+        "pkg/comprehension.py": (
+            "from pkg import helper\n\nnames = [helper.retired() for helper in []]\nfirst = [x for x in helper.retired()]\n"
+        ),
     }
     repo, base = _repo(tmp_path, files)
     _apply(repo, {"pkg/helper.py": "def keep():\n    pass\n"})
 
     report = removed_names_check.check(repo, base)
 
-    assert _entries(report.blocking) == {"pkg.helper.retired": ["pkg/actual.py:5", "pkg/local_import.py:4"]}
-    assert "pkg/shadow.py:5" in _entries(report.candidates)["pkg.helper.retired"]
+    assert _entries(report.blocking) == {
+        "pkg.helper.retired": [
+            "pkg/actual.py:5",
+            "pkg/comprehension.py:4",
+            "pkg/decorated.py:4",
+            "pkg/default.py:4",
+            "pkg/lambda_default.py:3",
+            "pkg/local_import.py:4",
+        ]
+    }
+    candidates = _entries(report.candidates)["pkg.helper.retired"]
+    assert {"pkg/shadow.py:5", "pkg/comprehension.py:3"} <= set(candidates)
 
 
 @pytest.mark.parametrize(
