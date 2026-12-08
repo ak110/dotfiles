@@ -154,6 +154,29 @@ def test_clear_removes_shared_and_leftover_host_values_for_every_clone(hosts, ca
     assert "review_model" not in shared
 
 
+def test_broken_host_settings_fail_every_default_restore_without_touching_shared_values(hosts, capsys):
+    hosts.use("a")
+    assert _main(hosts.tmp_path, "config", "set", "claude_code_mode", "false") == 0
+    shared_path = hosts.notes["a"] / config_settings.SHARED_SETTINGS_FILENAME
+    shared_before = shared_path.read_text(encoding="utf-8")
+    head_before = git.run_git(hosts.notes["a"], "rev-parse", "HEAD").stdout
+    local_path = hosts.tmp_path / "host-a" / "config" / config_settings.CONFIG_FILENAME
+    local_path.parent.mkdir(parents=True, exist_ok=True)
+    local_path.write_text("{broken", encoding="utf-8")
+    default = config_settings.MUTABLE_KEY_DEFAULTS["claude_code_mode"]
+    assert _main(hosts.tmp_path, "config", "set", "claude_code_mode", "--clear") == 2
+    assert _main(hosts.tmp_path, "config", "set", "claude_code_mode", default) == 2
+    with pytest.raises(next_action.ActionableError, match="設定ファイル"):
+        config_module.update_settings({"action": "clear", "key": "claude_code_mode"})
+    assert shared_path.read_text(encoding="utf-8") == shared_before
+    assert git.run_git(hosts.notes["a"], "rev-parse", "HEAD").stdout == head_before
+    assert local_path.read_text(encoding="utf-8") == "{broken"
+    hosts.use("b")
+    capsys.readouterr()
+    assert _main(hosts.tmp_path, "config", "get", "claude_code_mode") == 0
+    assert capsys.readouterr().out == "false\n"
+
+
 def test_show_does_not_contact_remote(hosts, monkeypatch):
     hosts.use("a")
     run_git = sync.run_git

@@ -35,6 +35,8 @@ def remove_saved_keys(keys: frozenset[str]) -> bool:
     """端末の設定ファイルと共有設定からキーを消し、保存内容が変わったかを返す。  pyfltr: allow-comment"""
     if not keys:
         return False
+    # 端末の設定が壊れていれば、共有設定を変える前に失敗させ、他の端末へ変更を及ぼさない。  pyfltr: allow-comment
+    config_settings.load_config_strict()
     changed = False
     shared_keys = keys & config_settings.SHARED_SETTING_KEYS
     if shared_keys and (path := config_shared_migration.shared_write_path()) is not None:
