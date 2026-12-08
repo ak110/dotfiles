@@ -240,7 +240,7 @@ def _remove(
     if _cleanup_state(record, repo) != state:
         raise ValueError("回収直前にレーン資源が変わった。同じ回収操作を再実行する")
     if data.detached:
-        _detach(path, record, lock, result, repo, force=force)
+        _detach(path, record, lock, result, repo, discard=discard, force=force)
         return
     if discard and state.branch:
         _record_discarded_head(path, record, repo, force=force)
@@ -326,18 +326,20 @@ def _detach(
     result: dict[str, typing.Any],
     repo: pathlib.Path,
     *,
+    discard: bool = False,
     force: bool = False,
 ) -> None:
     """別の登録と資源を共有する不要な登録を、worktreeとbranchに触れずに外す。  pyfltr: allow-comment
 
-    branchは、どのworktreeもcheckoutせず他の登録も指さない時だけ、不要の明示どおり捨てる。
+    branchは、discardが指定され、どのworktreeもcheckoutせず他の登録も指さない時だけ捨てる。
     """
     shared = set(lane_worktree_cleanup.sharing_records(record, path, ignore_errors=force))
     branch_shared = any(
         json.loads(pathlib.Path(other).read_text(encoding="utf-8")).get("branch") == record["branch"] for other in shared
     )
     if (
-        record["branch"] in _lane_records.branches(repo)
+        discard
+        and record["branch"] in _lane_records.branches(repo)
         and not branch_shared
         and record["branch"] not in _lane_records.worktrees(repo).values()
     ):

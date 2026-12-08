@@ -424,6 +424,10 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
                 current = _lane_records.git(worktree, "rev-parse", "HEAD")
                 merged_target = True
             state.update(phase="verified", new_head=current, verified_base=base, new_base=base)
+            if merged_target and not run_verification and not force:
+                state["merge_verification_required"] = current
+            else:
+                state.pop("merge_verification_required", None)
             _lane_records.save(path, record)
             if merged_target and not run_verification and not force:
                 return dict(
@@ -440,7 +444,29 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
             if merged_target and not run_verification and force:
                 bypass_warnings.append(f"統合先をレーンへmergeした新HEAD（{current}）の自動検証を--forceによりスキップした")
         if state["phase"] == "verified" or (state["phase"] == "prepared" and args.no_merge):
+            pending_merge_head = state.get("merge_verification_required")
+            if pending_merge_head and not run_verification and not force:
+                return dict(
+                    state,
+                    record_path=str(path),
+                    merge_verification_required=pending_merge_head,
+                    next_action=(
+                        f"統合先をレーンへmergeした新HEAD（{pending_merge_head}）が未検証のため統合先を更新していない。"
+                        "必要な検証をレーンの作業ツリーで実行してから、新HEADを--reviewed-headへ渡して"
+                        "--restart-reviewで再実行するか、コマンド内で自動検証する場合は--run-verificationを付けて再実行する"
+                        "（検証不要と確認済みなら--forceで続行する）"
+                    ),
+                )
+            if pending_merge_head and not run_verification and force:
+                bypass_warnings.append(
+                    f"統合先をレーンへmergeした新HEAD（{pending_merge_head}）の自動検証を--forceによりスキップした"
+                )
+                state.pop("merge_verification_required", None)
+                _lane_records.save(path, record)
             if run_verification:
+                if pending_merge_head:
+                    state.pop("merge_verification_required", None)
+                    _lane_records.save(path, record)
                 required = (
                     []
                     if args.no_merge

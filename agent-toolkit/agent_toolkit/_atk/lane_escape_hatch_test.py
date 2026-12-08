@@ -44,6 +44,13 @@ def test_integrate_skips_verification_by_default_and_runs_only_when_explicit(
     assert not marker.exists()
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == head
 
+    (worktree / "next.txt").write_text("次", encoding="utf-8")
+    head2 = git_repository.commit_all(worktree, "追加成果\n\nWI: 20261023-000000-001.md")
+    code, result2, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head2), "--run-verification")
+    assert code == 0 and result2["phase"] == "finalized", stderr
+    assert marker.exists()
+    assert git_repository.git_output(repo, "rev-parse", "HEAD") == head2
+
 
 def test_integrate_stops_on_new_merge_commit_without_run_verification_and_allows_force(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
@@ -61,6 +68,10 @@ def test_integrate_stops_on_new_merge_commit_without_run_verification_and_allows
     )
     code, result, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head))
     assert code == 1 and result.get("merge_verification_required"), stderr
+    assert git_repository.git_output(repo, "rev-parse", "HEAD") == upstream
+
+    code_retry, retry_result, retry_stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head))
+    assert code_retry == 1 and retry_result.get("merge_verification_required"), retry_stderr
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == upstream
 
     merged_head = result["merge_verification_required"]
@@ -181,11 +192,41 @@ def test_lane_delete_force_releases_corrupted_record_and_keeps_foreign_lease_gua
     assert code == 1 and "別の会話がリース中" in held["retained"][0]["reason"], stderr
     leases.clear()
 
+    dirty_file = worktree / "uncommitted.txt"
+    dirty_file.write_text("未保存の作業", encoding="utf-8")
+    monkeypatch.setattr(lane_activity, "worktree_activity", lambda *_a, **_kw: None)
+    code, held_dirty, stderr = _invoke(
+        capsys, "delete", "--record", str(record_path), "--force", "--reason", "未commit保護テスト"
+    )
+    assert code == 1 and held_dirty["retained"], stderr
+    assert dirty_file.exists()
+    dirty_file.unlink()
+
     record_path.write_text("{broken-json", encoding="utf-8")
     code, deleted, stderr = _invoke(capsys, "delete", "--record", str(record_path), "--force", "--reason", "破損登録解放")
     assert code == 0 and deleted["removed"] == ["lane-01"], stderr
     assert not record_path.exists()
     assert worktree.exists()
+
+
+def test_lane_delete_force_detach_preserves_unmerged_branch_without_discard(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_selection(selected, monkeypatch, repo)
+    worktree = pathlib.Path(record["worktree"])
+    (worktree / "feature.txt").write_text("未統合成果", encoding="utf-8")
+    git_repository.commit_all(worktree, "未統合成果")
+    record_path = pathlib.Path(record["record_path"])
+    twin_path = record_path.with_name("lane-02.json")
+    twin = {**record, "lane": "lane-02", "record_path": str(twin_path), "branch": "other-branch"}
+    twin_path.write_text(json.dumps(twin, ensure_ascii=False), encoding="utf-8")
+    git_repository.run_git(worktree, "checkout", "--detach", "HEAD")
+
+    monkeypatch.setattr(lane_activity, "worktree_activity", lambda *_a, **_kw: None)
+    code, deleted, stderr = _invoke(capsys, "delete", "--record", str(record_path), "--force", "--reason", "共有登録解除テスト")
+    assert code == 0 and deleted["removed"] == ["lane-01"], stderr
+    assert record["branch"] in lane_records.branches(repo)
 
 
 def test_wi_force_lease_bypasses_lease_guard_for_individual_transitions_only(

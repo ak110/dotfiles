@@ -509,8 +509,8 @@ def eligibility(
     処置を確かめられない割当は、Gitの状態（部分統合、最終化の未完了、branchの切替、開始HEADのまま）に依らず、
     準備を終えていれば保持する。担当がリースを取る前の再開と回収の競合で作業を失わないためである。
     準備未完了の割当は、未commit・未追跡の変更が無い時だけ回収し、除去は強制せずGitの検査に任せる。
-    force=Trueの時は、主・呼出元・統合先worktreeや共有・upstream付きbranchなどの硬い制約を維持したまま、
-    うっかり対策や誤検出（稼働プロセス・foreign_leases・未処置WI・無視対象ハッシュ）を警告にして通過させる。
+    force=Trueの時は、主・呼出元・統合先worktree、共有・upstream付きbranch、他会話のリース中（foreign_leases）などの
+    硬い制約を維持したまま、うっかり対策や誤検出（稼働プロセス・未処置WI・作業ツリーbranch不一致）を警告にして通過させる。
     """
     data = WorktreeData()
     origin = pathlib.Path(record["repo"])
@@ -615,7 +615,8 @@ def eligibility(
         data.bypass_warnings.append(
             f"割当のWIに未処置が残る（{', '.join(pending) or '処置の記録なし'}）が--forceにより続行した"
         )
-        data.discard_contents()
+        if state.worktree_path:
+            data.contents.extend(inspect_worktree(worktree, trees, inspect_ignored=False, read_only=True).contents)
         return data
     if record.get("ready"):
         pending = sorted(set(current["lane_wis"]) - set(current["processed_wis"]))
