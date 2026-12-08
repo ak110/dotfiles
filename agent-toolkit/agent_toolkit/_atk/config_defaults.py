@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from agent_toolkit._atk import config_settings, config_shared_migration
+lazy from agent_toolkit._atk import config as _config
 
 
 def follows_default(key: str) -> bool:
@@ -27,7 +28,7 @@ def partition_default_values(updates: dict[str, str]) -> tuple[dict[str, str], f
     既定値と同じ値を書くと既定値を固定し、後で既定値を変えてもそのホストだけ古い値で動くため、キーを消して既定値に従わせる。
     pyfltr: allow-comment
     """
-    defaults = frozenset(key for key, value in updates.items() if follows_default(key) and value == default_value(key))
+    defaults = frozenset(key for key, value in updates.items() if is_default_value(key, value))
     return {key: value for key, value in updates.items() if key not in defaults}, defaults
 
 
@@ -54,3 +55,22 @@ def remove_saved_keys(keys: frozenset[str]) -> bool:
 
 def default_value(key: str) -> str:
     return config_settings.normalize_setting(key, config_settings.mutable_setting_default(key))
+
+
+def is_default_value(key: str, value: str) -> bool:
+    """検証済みの値が既定値と同じ意味かを、表記の違い（1.50xと1.5xなど）を除いて返す。  pyfltr: allow-comment"""
+    return follows_default(key) and _meaning(key, value) == _meaning(key, default_value(key))
+
+
+def _meaning(key: str, value: str) -> object:
+    if key == "agents_concurrency":
+        return config_settings.parse_agents_concurrency(value)
+    if key in ("serve_port", "progress_report_minutes"):
+        return int(value)
+    if key in config_settings.SERVE_HOSTS_KEYS:
+        return config_settings.parse_remote_hosts(value)
+    if key == "progress_report_argv":
+        return config_settings.parse_progress_report_argv(value)
+    if key in config_settings.MODEL_DEFAULTS:
+        return _config.parse_stage_model_candidates(value)
+    return value

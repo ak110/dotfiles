@@ -743,12 +743,14 @@ def _cmd_config_set(args: argparse.Namespace) -> None:
     save_mutable_settings({args.key: value})
     _verify_saved_setting(args.key, value)
     following = ""
-    if config_defaults.follows_default(args.key) and value == config_defaults.default_value(args.key):
+    if config_defaults.is_default_value(args.key, value):
         following = "（既定値と同じため保存せず、既定値に従う）"
     _outcome.report_success(f"設定を更新した: {args.key}={env_values.public(args.key, value)}{following}")
 
 
 def _verify_saved_setting(key: str, value: str, *, account: str | None = None) -> None:
+    if config_defaults.is_default_value(key, value):
+        value = config_defaults.default_value(key)
     effective = resolve_mutable_setting(key, account=account)
     if key in env_values.SETTING_FILES:
         saved = _config_settings.local_setting_strings(_config_settings.load_config_strict()).get(key, "")

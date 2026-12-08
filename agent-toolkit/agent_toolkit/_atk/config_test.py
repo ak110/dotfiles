@@ -437,3 +437,28 @@ def test_screen_clear_reports_an_override_that_keeps_the_effective_value(tmp_pat
     with pytest.raises(ValueError, match="AGENT_TOOLKIT_CONFIG_AGENTS_CONCURRENCY"):
         config_module.update_settings({"action": "clear", "key": "agents_concurrency"})
     assert "agents_concurrency" not in _saved(tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("key", "variant"),
+    [
+        ("agents_concurrency", "1.50x"),
+        ("serve_port", "0" + config_settings.MUTABLE_KEY_DEFAULTS["serve_port"]),
+        ("remote_hosts", "[ ]"),
+        ("progress_report_minutes", "00"),
+        ("write_model", "agy:gemini-4-neon"),
+    ],
+)
+def test_other_notation_of_the_default_is_not_pinned(tmp_path, key, variant):
+    default = config_settings.MUTABLE_KEY_DEFAULTS[key]
+    assert variant != default
+    _write_config(tmp_path, {})
+    assert _main(tmp_path, "config", "set", key, variant) == 0
+    assert key not in _saved(tmp_path)
+    config_module.update_settings({"action": "set", "key": key, "value": variant})
+    assert key not in _saved(tmp_path)
+
+
+def test_absolute_concurrency_equal_to_the_default_factor_stays_pinned(tmp_path):
+    assert _main(tmp_path, "config", "set", "agents_concurrency", "6") == 0
+    assert _saved(tmp_path)["agents_concurrency"] == "6"
