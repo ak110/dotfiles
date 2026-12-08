@@ -103,21 +103,25 @@ def _missing_bundled_guidance(version: str) -> str:
     return "\n".join(lines)
 
 
-def _report_explicit_types(path: pathlib.Path) -> None:
+def _types_version(path: pathlib.Path) -> str | None:
     try:
         with path.open(encoding="utf-8") as stream:
             header = stream.readline().strip()
     except OSError, UnicodeError:
         header = ""
     match = re.fullmatch(r"// Written by Claude Code (\d+\.\d+\.\d+)\.", header)
-    types_version = match[1] if match else None
+    return match[1] if match else None
+
+
+def _report_types(label: str, paths: list[pathlib.Path], remedy: str) -> None:
+    """使用した型のバージョンを示し、PATH上のclaudeと異なれば結果を暫定と警告する。  pyfltr: allow-comment"""
+    types_version = next((version for path in paths if (version := _types_version(path))), None)
     current = _claude_version()
-    print(f"明示した型: {types_version or 'バージョン不明'}、PATH上のClaude Code: {current or 'バージョン不明'}")
+    print(f"{label}: {types_version or 'バージョン不明'}、PATH上のClaude Code: {current or 'バージョン不明'}")
     if types_version and current and types_version != current:
         print(
-            f"警告: 明示した型 {types_version} と PATH上のClaude Code {current} のバージョンが異なる。"
-            "指定された型で検査を続ける。バージョンを揃える場合は実行中のClaude Codeで型を生成し、"
-            "--typesまたはFUNCTION_HOOKS_TYPESで指定する。",
+            f"警告: {label} {types_version} と PATH上のClaude Code {current} のバージョンが異なる。"
+            f"この型で検査を続けるが、結果は暫定である。{remedy}",
             file=sys.stderr,
         )
 
@@ -132,12 +136,14 @@ def main() -> int:
     root = pathlib.Path.cwd()
     plugin = root / "agent-toolkit"
     version = "明示指定またはworktree内生成型"
+    worktree_types = False
     if args.types is not None:
         definitions = [args.types.resolve()]
     else:
         definitions = sorted((plugin / ".claude-plugin/types").rglob("*.d.ts"))
         definitions += sorted((root / ".claude-plugin/types").rglob("*.d.ts"))
         definitions += [path for path in (plugin / "types/claude-code.d.ts", root / "types/claude-code.d.ts") if path.is_file()]
+        worktree_types = bool(definitions)
         if not definitions:
             try:
                 definitions, version = _bundled_types()
@@ -164,7 +170,17 @@ def main() -> int:
         )
         return 2
     if args.types is not None:
-        _report_explicit_types(definitions[0])
+        _report_types(
+            "明示した型",
+            definitions,
+            "バージョンを揃える場合は実行中のClaude Codeで型を生成し、--typesまたはFUNCTION_HOOKS_TYPESで指定する。",
+        )
+    elif worktree_types:
+        _report_types(
+            "worktree内の生成型",
+            definitions,
+            "同じバージョンで確かめるには、worktree内の生成型を同じバージョンで作り直すか消してから再実行する。",
+        )
     sources = sorted(path.resolve() for path in (plugin / "hooks").rglob("*") if path.suffix in {".ts", ".tsx"})
     config = {
         "compilerOptions": {
