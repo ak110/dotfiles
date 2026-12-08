@@ -397,6 +397,8 @@ async def test_weekly_payg_same_account_marks_peer_as_loading_until_fetched(
         await expect(team.locator(".payg-share-note")).to_have_text([_MISMATCH_NOTE, _LOADING_NOTE])
         await expect(team).to_contain_text(re.compile(r"USD\s+12\.00\s*/\s*USD\s+10\.00（120%）"))
         await expect(team).not_to_contain_text("確認不能")
+        # pyfltr: allow-comment 取得中のpeer-aを、合算の行とは別の単独の行に重ねて出さない。
+        await expect(page.locator('[data-payg-engine="claude"] .payg-host-row')).to_have_count(1)
         release.set()
         await expect(team.locator(".payg-share-note")).to_have_text([_MISMATCH_NOTE])
         await expect(team).to_contain_text(re.compile(r"USD\s+12\.00\s*/\s*USD\s+10\.00（120%）"))

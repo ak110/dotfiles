@@ -147,6 +147,12 @@ function accountRows(engine, members) {
   const localAccount = budgets[engine]?.account;
   const localGroup = localAccount && groups.get(`account:${localAccount}`);
   for (const peer of localGroup ? budgets[engine].peers ?? [] : []) {
+    // pyfltr: allow-comment アカウントが未取得のため端末単独の組にした端末も、保存済みの値で同じアカウントと分かれば合算の行へ移す。
+    const orphan = groups.get(`host:${peer.host}`);
+    if (orphan) {
+      groups.delete(`host:${peer.host}`);
+      localGroup.members.push(...orphan.members);
+    }
     const member = localGroup.members.find(item => item.host === peer.host);
     const stored = {budget: {...peer, account: localAccount}, staleAt: peer.fetched_at * 1000};
     if (!member) localGroup.members.push({host: peer.host, ...stored});
