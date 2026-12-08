@@ -7,7 +7,7 @@ import subprocess
 import pytest
 
 from agent_toolkit._atk import config as config_module
-from agent_toolkit._atk import config_settings
+from agent_toolkit._atk import config_settings, config_stage_models
 from agent_toolkit._common import codex_models, effort
 from agent_toolkit._testing.config_support import (
     _DEFAULTS,
@@ -25,7 +25,7 @@ __all__ = ["_isolate_platformdirs", "_isolate_serve_environment_fixture"]
 @pytest.fixture(autouse=True)
 def model_catalogs(monkeypatch):
     monkeypatch.setitem(
-        config_module._MODEL_CATALOGS,
+        config_stage_models.MODEL_CATALOGS,
         "agy",
         lambda: {
             "gemini-4-argon": ["medium"],
@@ -33,7 +33,7 @@ def model_catalogs(monkeypatch):
             "gemini-4-neon": ["medium"],
         },
     )
-    monkeypatch.setitem(config_module._MODEL_CATALOGS, "codex", lambda: {"gpt-6-sol": ["high", "medium"], "sol": None})
+    monkeypatch.setitem(config_stage_models.MODEL_CATALOGS, "codex", lambda: {"gpt-6-sol": ["high", "medium"], "sol": None})
 
 
 def test_unset_write_model_displays_and_resolves_default(tmp_path, capsys):
@@ -292,7 +292,7 @@ def test_unknown_model_and_effort_warn_but_persist(tmp_path, capsys):
 
 
 def test_live_catalog_accepts_new_model_and_checks_its_effort(tmp_path, capsys, monkeypatch):
-    monkeypatch.setitem(config_module._MODEL_CATALOGS, "codex", lambda: {"new-from-host": ["low"]})
+    monkeypatch.setitem(config_stage_models.MODEL_CATALOGS, "codex", lambda: {"new-from-host": ["low"]})
     assert _main(tmp_path, "config", "set", "write_model", "codex:new-from-host/low") == 0
     assert not capsys.readouterr().err
     assert _main(tmp_path, "config", "set", "write_model", "codex:new-from-host/high") == 0
@@ -304,7 +304,7 @@ def test_missing_catalog_is_reported_once_without_refusing_save(tmp_path, capsys
     def missing():
         raise FileNotFoundError("synthetic: agyが見つかりません")
 
-    monkeypatch.setitem(config_module._MODEL_CATALOGS, "agy", missing)
+    monkeypatch.setitem(config_stage_models.MODEL_CATALOGS, "agy", missing)
     value = "agy:one/low,agy:two/high,claude:unlisted/medium"
     assert _main(tmp_path, "config", "set", "write_model", value) == 0
     observed = capsys.readouterr().err
@@ -351,7 +351,7 @@ def test_catalog_warning_keeps_saving_and_explains_how_to_restore_agy(tmp_path, 
 
     monkeypatch.setattr(effort.antigravity_cli, "binary", binary)
     monkeypatch.setattr(effort.process_tree, "run_with_timeout", models)
-    monkeypatch.setitem(config_module._MODEL_CATALOGS, "agy", effort.agy_models)
+    monkeypatch.setitem(config_stage_models.MODEL_CATALOGS, "agy", effort.agy_models)
     value = "agy:user-model/high"
     assert _main(tmp_path, "config", "set", "execute_model", value) == 0
     error = capsys.readouterr().err

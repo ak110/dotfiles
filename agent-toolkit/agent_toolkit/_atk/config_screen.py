@@ -1,0 +1,295 @@
+"""設定画面（`atk serve`とSSH先の`atk config snapshot`・`update`）が使う設定の一覧と操作を持つ。  pyfltr: allow-comment"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import pathlib
+from typing import Any
+
+from agent_toolkit._atk import (
+    config_defaults,
+    config_env,
+    config_repositories_cli,
+    config_stage_models,
+    config_usage,
+    config_verify,
+)
+from agent_toolkit._atk import config_settings as _config_settings
+from agent_toolkit._atk.config_resolution import current_account, payg_budget_status, resolve_mutable_setting
+from agent_toolkit._common import (
+    codex_models,
+    env_values,
+    model_catalog,
+    runtime_environment,
+    usage_observation,
+    usage_settings,
+)
+from agent_toolkit._common import next_action as _next_action
+lazy from agent_toolkit._atk import codex_provider_check, config_accounts, config_local_migration
+lazy from agent_toolkit._atk import config as _config
+lazy from agent_toolkit._git import command as git_command
+lazy from agent_toolkit._git import remote as git_remote
+
+
+def _saved_public_value(key: str, local: dict[str, str], shared: dict[str, str], shared_sync: bool) -> str:
+    default = _config_settings.MUTABLE_KEY_DEFAULTS[key]
+    stored = (
+        shared.get(key, local.get(key, default))
+        if shared_sync and key in _config_settings.SHARED_SETTING_KEYS
+        else local.get(key, default)
+    )
+    return env_values.public(key, stored)
+
+
+def _setting_sources() -> tuple[dict[str, str], pathlib.Path | None, dict[str, str], bool]:
+    local = _config_settings.local_setting_strings(_config_settings.load_config_strict())
+    shared_path = _config_settings.shared_settings_path(fetch_if_stale=True)
+    shared = _config_settings.load_shared_settings(shared_path) if shared_path is not None else {}
+    shared_sync = shared_path is not None and _config_settings.shared_storage_path() is not None
+    return local, shared_path, shared, shared_sync
+
+
+def saved_setting_value(key: str) -> str:
+    local, _, shared, shared_sync = _setting_sources()
+    return _saved_public_value(key, local, shared, shared_sync)
+
+
+def settings_snapshot(home: pathlib.Path) -> dict[str, Any]:
+    local, shared_path, shared, shared_sync = _setting_sources()
+    temporary = usage_settings.temporary_settings()
+    settings = {}
+    for key, default in _config_settings.MUTABLE_KEY_DEFAULTS.items():
+        shared_key = shared_sync and key in _config_settings.SHARED_SETTING_KEYS
+        failure = None
+        try:
+            effective = resolve_mutable_setting(key, local=local, shared=shared, temporary=temporary)
+        except ValueError as error:
+            effective = None
+            failure = f"{key}の設定値を読めない: {error}"
+            if isinstance(error, _next_action.ActionableError):
+                failure += f"。次の操作: {error.next_action}"
+        source = config_verify.mutable_source(key, local, shared, temporary)
+        description = _config_settings.setting_description(key)
+        settings[key] = {
+            "effective": env_values.public(key, effective) if isinstance(effective, str) else effective,
+            **({"error": failure} if failure else {}),
+            "saved": _saved_public_value(key, local, shared, shared_sync),
+            "default": default,
+            "source": source,
+            **(
+                {"pinned": key in local or (key in _config_settings.SHARED_SETTING_KEYS and key in shared)}
+                if config_defaults.follows_default(key)
+                else {}
+            ),
+            "shared": shared_key,
+            "shared_sync": shared_key and shared_sync,
+            "description": description,
+            **(
+                {
+                    "environment": True,
+                    "storage": str(config_env.path()),
+                }
+                if key in env_values.SETTING_FILES
+                else {}
+            ),
+            "format": _config_settings.setting_format(key),
+            "choices": _config_settings.SETTING_CHOICES.get(key),
+            "array": key in _config_settings.ARRAY_KEYS,
+            "temporary": config_usage.allowed_temporary_key(key),
+            "host_reason": _config_settings.HOST_SETTING_REASONS.get(key),
+            **({"account_setting": True} if key in _config_settings.ACCOUNT_SETTING_ENGINE else {}),
+        }
+    usage = usage_observation.snapshot(include_history=True)
+    state = usage_settings.read_settings()
+    windows = config_usage.profile_windows(usage)
+    repositories = settings["repositories"]["effective"]
+    return {
+        "settings": settings,
+        "shared_identity": _shared_settings_identity(shared_path) if shared_path is not None and shared_sync else None,
+        "paths": _config.setting_paths(home),
+        "engine_orders": config_stage_models.resolved_engine_orders(local=local, shared=shared),
+        "temporary": {"values": temporary, "until": state.get("until")},
+        "repositories": json.loads(repositories) if isinstance(repositories, str) else {},
+        "repository_scopes": _repository_scopes(),
+        "migration_notices": config_local_migration.notices(),
+        "payg_budget": {
+            engine: payg_budget_status(engine, include_usage_when_disabled=True, include_peers=False).to_json()
+            for engine in ("claude", "codex")
+        },
+        "provider_warnings": codex_provider_check.provider_warnings(
+            {
+                key: value
+                for key in sorted(_config_settings.PROVIDER_KEYS)
+                if isinstance(value := settings[key]["effective"], str)
+            },
+            runtime_environment.environment(),
+        ),
+        "model_candidates": {
+            engine: sorted(name for name in catalog if engine != "codex" or name not in codex_models.FAMILIES)
+            for engine in config_stage_models.MODEL_CATALOGS
+            if (catalog := model_catalog.cached(engine)) is not None
+        },
+        "model_candidate_engines": tuple(config_stage_models.MODEL_CATALOGS),
+        "usage": config_usage.cli_windows(windows),
+        "can_observe_usage": True,
+        "reset_editor": config_usage.reset_editor_snapshot(windows, usage["history"], state),
+        "usage_display": config_usage.usage_display_snapshot(usage, state),
+        "model_order_policy": config_usage.MODEL_ORDER_POLICY,
+    }
+
+
+def operation_text(payload: dict[str, Any], name: str, *, optional: bool = False) -> str | None:
+    value = payload.get(name)
+    if optional and value is None:
+        return None
+    if not isinstance(value, str):
+        raise ValueError(f"{name}は文字列で指定してください")
+    return value
+
+
+def _update_account_setting_from_screen(payload: dict[str, Any]) -> None:
+    engine = operation_text(payload, "engine")
+    key = operation_text(payload, "key")
+    value = operation_text(payload, "value", optional=True)
+    if engine not in _config_settings.ACCOUNT_SETTING_KEYS or key not in _config_settings.ACCOUNT_SETTING_KEYS[engine]:
+        raise ValueError("アカウントごとに値を持てる設定を指定してください")
+    identifier = current_account(engine)
+    if identifier is None:
+        raise ValueError(f"このホストの{engine}のアカウントを確認できません。利用枠を再取得してから操作してください")
+    if payload.get("account_key") != config_usage.account_display_key(engine):
+        raise ValueError(
+            f"このホストの{engine}のアカウントが画面の表示から変わりました。利用枠を再取得してから操作してください"
+        )
+    config_accounts.update_account_setting(identifier, key, value)
+
+
+def update_settings(payload: dict[str, Any]) -> None:
+    action = payload.get("action")
+    if action == "temporary-clear":
+        config_usage.update_temporary(None, None, None)
+        return
+    if action == "engine-order":
+        name = operation_text(payload, "engine_order")
+        if name not in _config_settings.ENGINE_ORDERS:
+            raise ValueError("登録済みのエンジン順を選んでください")
+        config_stage_models.save_engine_order(name)
+        return
+    if action == "account-setting":
+        _update_account_setting_from_screen(payload)
+        return
+    if action == "repo":
+        operation = operation_text(payload, "operation")
+        repo = operation_text(payload, "repo")
+        if operation not in ("add", "set", "remove") or not repo:
+            raise ValueError("登録操作とリポジトリを指定してください")
+        fields = ("edit", "path", "platforms", "branches", "default_branch", "merge_from", "short_name")
+        values = {name: operation_text(payload, name, optional=True) for name in fields}
+        values["github_issue_trusted_authors"] = operation_text(payload, "github_issue_trusted_authors", optional=True)
+        github_issues = payload.get("github_issues")
+        if github_issues is not None and not isinstance(github_issues, bool):
+            raise ValueError("GitHubのIssueとPRを取り込むかどうかを指定してください")
+        process_loop = payload.get("process_loop")
+        if process_loop is not None and not isinstance(process_loop, bool):
+            raise ValueError("process-loopの対象かどうかを指定してください")
+        if operation == "add" and not values["edit"]:
+            raise ValueError("編集可否を指定してください")
+        config_repositories_cli.update_repositories(
+            argparse.Namespace(
+                repos_subcommand=operation, repo=repo, process_loop=process_loop, github_issues=github_issues, **values
+            ),
+            settings_form=True,
+        )
+        return
+    if action == "clear":
+        _clear_setting_from_screen(payload)
+        return
+    key, value = operation_text(payload, "key"), operation_text(payload, "value")
+    if key is None or value is None or key not in _config_settings.MUTABLE_KEY_DEFAULTS:
+        raise ValueError("変更可能な設定を選んでください")
+    if action == "set":
+        confirm_saved = payload.get("confirm_saved", False)
+        if not isinstance(confirm_saved, bool) or (confirm_saved and key not in _config_settings.PAYG_BUDGET_KEYS):
+            raise ValueError("保存値だけを確認できる設定は従量課金の週予算です")
+        _config_settings.validate_mutable_setting(key, value)
+        normalized = _config_settings.normalize_setting(key, value)
+        _config.save_mutable_settings({key: value})
+        if confirm_saved:
+            if saved_setting_value(key) != normalized:
+                raise ValueError(f"{key}の保存値を確認できません")
+        else:
+            config_verify.verify_saved_setting(key, normalized)
+    elif action == "temporary":
+        config_usage.update_temporary(key, value, operation_text(payload, "until", optional=True))
+    elif action in ("array-add", "array-remove") and key in _config_settings.ARRAY_KEYS:
+        updated = array_setting_update(key, value, remove=action == "array-remove")
+        if updated is not None:
+            _config.save_mutable_settings({key: updated})
+    else:
+        raise ValueError("設定の操作が不正です")
+
+
+def _clear_setting_from_screen(payload: dict[str, Any]) -> None:
+    key = operation_text(payload, "key")
+    if key is None or key not in _config_settings.MUTABLE_KEY_DEFAULTS:
+        raise ValueError("変更可能な設定を選んでください")
+    _config.clear_mutable_setting(key)
+    config_verify.verify_saved_setting(key, config_defaults.default_value(key))
+
+
+def _repository_scopes() -> dict[str, str]:
+    """共有していない登録だけを、保存先の説明とともに返す。  pyfltr: allow-comment"""
+    try:
+        scopes = _config_settings.repository_scopes()
+    except ValueError:
+        return {}
+    return {repo: _config_settings.REPOSITORY_SCOPE_LABELS[scope] for repo, scope in scopes.items() if scope != "shared"}
+
+
+def _shared_settings_identity(path: pathlib.Path) -> str | None:
+    directory = path.parent
+    branch = git_command.optional_stdout(["symbolic-ref", "-q", "HEAD"], directory)
+    if not branch:
+        return None
+    upstream = git_command.optional_stdout(
+        ["for-each-ref", "--format=%(upstream:remotename)%00%(upstream:remoteref)", branch.strip()], directory
+    )
+    if not upstream:
+        return None
+    remote, _, ref = upstream.rstrip("\n").partition("\0")
+    if not remote or remote == "." or not ref:
+        return None
+    url = git_command.optional_stdout(["remote", "get-url", "--push", "--", remote], directory)
+    if not url:
+        return None
+    try:
+        location = git_remote.parse_remote_location(url)
+    except ValueError:
+        return None
+    if not location.hostname or location.protocol not in (None, "http", "https", "ssh"):
+        return None
+    default_port = {None: 22, "ssh": 22, "http": 80, "https": 443}[location.protocol]
+    endpoint = None if location.port in (None, default_port) else (location.protocol, location.port)
+    identity = (location.hostname.lower(), endpoint, location.project_path, ref, path.name)
+    return hashlib.sha256(json.dumps(identity).encode()).hexdigest()
+
+
+def array_setting_update(key: str, item: str, *, remove: bool) -> str | None:
+    if key not in _config_settings.ARRAY_KEYS:
+        raise ValueError(f"{key}は配列型の設定ではない。単一値の設定には`atk config set`を使う")
+    stored = _config_settings.load_config_strict()
+    value = stored.get(key, _config_settings.mutable_setting_default(key))
+    if not isinstance(value, str):
+        raise ValueError(f"{key}の保存値はJSON文字列配列を表す文字列で指定する")
+    items = list(_config_settings.parse_remote_hosts(value))
+    _config_settings.validate_mutable_setting(key, json.dumps([item]))
+    if remove:
+        if item not in items:
+            raise ValueError(f"要素が存在しない: {item}。現在の一覧: {json.dumps(items, ensure_ascii=False)}")
+        items = [current for current in items if current != item]
+    elif item in items:
+        return None
+    else:
+        items.append(item)
+    return json.dumps(items, ensure_ascii=False)

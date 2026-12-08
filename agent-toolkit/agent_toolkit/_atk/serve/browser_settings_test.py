@@ -10,7 +10,15 @@ import threading
 import playwright.async_api
 import pytest
 
-from agent_toolkit._atk import config, config_repository_readers, config_settings, config_usage, usage_refresh
+from agent_toolkit._atk import (
+    config,
+    config_repository_readers,
+    config_screen,
+    config_settings,
+    config_stage_models,
+    config_usage,
+    usage_refresh,
+)
 from agent_toolkit._atk.serve import settings_routes
 from agent_toolkit._testing import git_repository as git
 from agent_toolkit._testing import wi_entry_files
@@ -31,7 +39,7 @@ def isolate_observation_refresh(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.mark.asyncio(loop_scope="session")
 async def test_repository_short_name_save_refreshes_existing_work_list(screen_harness: _ScreenHarness) -> None:
     repo = "github.com/example/long-name"
-    config.update_settings({"action": "repo", "operation": "add", "repo": repo, "edit": "awi"})
+    config_screen.update_settings({"action": "repo", "operation": "add", "repo": repo, "edit": "awi"})
     path = wi_entry_files.entry_path(screen_harness.root.parent, "repo-name.md")
     path.write_text(f"---\ntype: awi\nstate: inbox\ntarget_repo: {repo}\n---\n\n# Repository\n", encoding="utf-8")
     page = screen_harness.page
@@ -529,9 +537,9 @@ async def test_settings_engine_order_shows_reordered_candidates_and_applies(
 async def test_settings_lists_only_the_host_model_catalogs(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(config, "refresh_model_catalogs", lambda: None)
+    monkeypatch.setattr(config_stage_models, "refresh_model_catalogs", lambda: None)
     monkeypatch.setattr(
-        config.model_catalog, "cached", lambda engine: {"catalog-model": ["high"]} if engine == "codex" else None
+        config_screen.model_catalog, "cached", lambda engine: {"catalog-model": ["high"]} if engine == "codex" else None
     )
     remotes = _remotes(tmp_path, monkeypatch, ("other-host", "offline"))
     remotes.failures["offline"] = OSError("offline")
@@ -624,7 +632,7 @@ class _FakeRemotes:
 
 def _remotes(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, names: tuple[str, ...]) -> _FakeRemotes:
     config_settings.save_config({"remote_hosts": json.dumps(list(names)), "serve_host": "local-host"})
-    remotes = _FakeRemotes(config.settings_snapshot(tmp_path), {name: {"serve_host": f"{name}-host"} for name in names})
+    remotes = _FakeRemotes(config_screen.settings_snapshot(tmp_path), {name: {"serve_host": f"{name}-host"} for name in names})
     remotes.install(monkeypatch)
     return remotes
 
@@ -804,8 +812,8 @@ async def test_repository_separates_shared_and_per_host_attributes(
 ) -> None:
     repo = "github.com/example/project"
     remotes = _remotes(tmp_path, monkeypatch, ("alpha",))
-    config.update_settings({"action": "repo", "operation": "add", "repo": repo, "edit": "deny"})
-    remotes.local = config.settings_snapshot(tmp_path)
+    config_screen.update_settings({"action": "repo", "operation": "add", "repo": repo, "edit": "deny"})
+    remotes.local = config_screen.settings_snapshot(tmp_path)
     remotes.repositories["alpha"] = {repo: {"edit": "deny", "path": "/srv/alpha-clone", "process_loop": False}}
     page = screen_harness.page
     await page.set_viewport_size({"width": 1280, "height": 900})
@@ -939,7 +947,7 @@ async def test_long_repository_name_keeps_edit_permission_visible(
 ) -> None:
     repo = "github.com/example/" + "very-long-repository-name-" * 12
     _remotes(tmp_path, monkeypatch, ())
-    config.update_settings({"action": "repo", "operation": "add", "repo": repo, "edit": "awi"})
+    config_screen.update_settings({"action": "repo", "operation": "add", "repo": repo, "edit": "awi"})
     page = screen_harness.page
     await page.set_viewport_size({"width": width, "height": 900})
     await page.goto(screen_harness.base_url + "/settings")

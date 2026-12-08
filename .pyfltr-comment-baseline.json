@@ -2122,8 +2122,7 @@
     "Codex系列名を実行時の完全IDへ解決して工程別の候補を返す。": 1,
     "Windowsでappnameがappauthorとしても付与される二重階層を防ぐ。": 1,
     "候補中のCodex系列名を実行時の完全IDへ解決する。": 1,
-    "変更可能設定の複数キーを検証して保存し、保存内容が変わったかを返す。 他のキーと他用途の設定は保持する。値が既存の保存値と同じキーだけなら書き込まない。 統一設定の破損と値の不正は`ValueError`（`ActionableError`を含む）、書込失敗は`OSError`で送出する。": 1,
-    "実行系の一覧と異なる候補の警告に添える次の操作。": 1
+    "変更可能設定の複数キーを検証して保存し、保存内容が変わったかを返す。 他のキーと他用途の設定は保持する。値が既存の保存値と同じキーだけなら書き込まない。 統一設定の破損と値の不正は`ValueError`（`ActionableError`を含む）、書込失敗は`OSError`で送出する。": 1
   },
   "agent-toolkit/agent_toolkit/_atk/config_connections_test.py": {
     "config connectionsの契約を検証する。": 1
@@ -2150,6 +2149,9 @@
     "工程ごとに直接解決するモデル候補列の種別。": 1,
     "未指定時の値にすると、Windowsでローカル実行したatk serveの待受ポートが転送先と衝突する。": 1,
     "検証済みの値を保存・表示する正規形へ揃える。": 1
+  },
+  "agent-toolkit/agent_toolkit/_atk/config_stage_models.py": {
+    "実行系の一覧と異なる候補の警告に添える次の操作。": 1
   },
   "agent-toolkit/agent_toolkit/_atk/config_test.py": {
     "configの契約を検証する。": 1,

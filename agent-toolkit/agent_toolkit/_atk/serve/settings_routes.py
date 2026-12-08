@@ -11,7 +11,15 @@ import typing
 
 import quart
 
-from agent_toolkit._atk import config, config_defaults, config_settings, git_sync, usage_refresh
+from agent_toolkit._atk import (
+    config,
+    config_defaults,
+    config_screen,
+    config_settings,
+    config_stage_models,
+    git_sync,
+    usage_refresh,
+)
 from agent_toolkit._atk.serve import remote_reads, ssh_transport
 from agent_toolkit._atk.serve.config import ServeConfig
 from agent_toolkit._atk.serve.remote import SSH_CREATIONFLAGS, SSH_SESSION_OPTIONS
@@ -260,7 +268,7 @@ def _remote_update(host: str, payload: dict[str, typing.Any], expected: typing.A
     _check_expected(payload, expected, lambda key: snapshot["settings"].get(key, {}).get("saved"))
     action = payload.get("action")
     if action in ("set", "clear", "temporary", "array-add", "array-remove"):
-        key = config.operation_text(payload, "key")
+        key = config_screen.operation_text(payload, "key")
         if key is None or snapshot["settings"].get(key, {"read_only": True}).get("read_only"):
             raise ValueError("このホストで変更できる設定を選んでください")
     update_payload: dict[str, typing.Any] | None = payload
@@ -269,7 +277,7 @@ def _remote_update(host: str, payload: dict[str, typing.Any], expected: typing.A
     else:
         if action != "set":
             raise ValueError("この操作を設定画面から行うにはSSH先のatkを更新してください")
-        key, value = config.operation_text(payload, "key"), config.operation_text(payload, "value")
+        key, value = config_screen.operation_text(payload, "key"), config_screen.operation_text(payload, "value")
         # pyfltr: allow-comment 接続先のCLIが標準入力に対応しないため、cmd.exe・POSIXシェルの両方で引用が不要な1引数に限る。
         if action != "set" or key is None or value is None or not _LEGACY_TOKEN.fullmatch(value):
             raise ValueError("この値を設定画面から保存するにはSSH先のatkを更新してください")
@@ -446,7 +454,7 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
     async def refresh_catalogs() -> None:
         nonlocal catalog_refreshing
         try:
-            await asyncio.to_thread(config.refresh_model_catalogs)
+            await asyncio.to_thread(config_stage_models.refresh_model_catalogs)
         finally:
             catalog_refreshing = False
 
@@ -515,7 +523,7 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
                     remember_snapshot(host, snapshot, runner)
                 else:
                     start_catalog_refresh()
-                    snapshot = await asyncio.to_thread(config.settings_snapshot, storage_locations.process_home())
+                    snapshot = await asyncio.to_thread(config_screen.settings_snapshot, storage_locations.process_home())
                     snapshot["listen"] = {
                         "serve_host": [serve.host, serve.host_source],
                         "serve_port": [serve.port, serve.port_source],
@@ -549,7 +557,7 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
                     await asyncio.to_thread(_check_expected, payload, expected, _local_saved_value)
                     # 保存は済んでいて優先元は行の注記が示すため、保存の失敗と同じ警告にしない。 pyfltr: allow-comment
                     with contextlib.suppress(config_defaults.SettingOverriddenError):
-                        await asyncio.to_thread(config.update_settings, payload)
+                        await asyncio.to_thread(config_screen.update_settings, payload)
         except _SettingConflict as error:
             response = json_no_store(
                 {"error": str(error), "next_action": "最新の値を確かめ、入力した値で上書きするならもう一度保存する"}
@@ -562,4 +570,4 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
 
 
 def _local_saved_value(key: str) -> str | None:
-    return config.saved_setting_value(key) if key in config_settings.MUTABLE_KEY_DEFAULTS else None
+    return config_screen.saved_setting_value(key) if key in config_settings.MUTABLE_KEY_DEFAULTS else None
