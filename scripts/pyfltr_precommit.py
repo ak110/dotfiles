@@ -28,7 +28,7 @@ _INTEGRATION_PYTEST_TIMEOUT = "60"
 # 既定の-mで外れる印のうち、選ばれたら統合時に実行する印の式。live_agentsは実backendを使うため除く。  pyfltr: allow-comment
 # 画面試験は試験自身が直接使うファイルに限り、補助経由のファイルではperf_controlsだけを実行する。  pyfltr: allow-comment
 _DIRECT_MARKED_EXPRESSION = "(browser or perf_controls) and not live_agents"
-_SUPPORT_MARKED_EXPRESSION = "perf_controls and not live_agents"
+_SUPPORT_MARKED_EXPRESSION = "perf_controls and not browser and not live_agents"
 
 
 def _early_reader(tokens: tuple[str, ...]) -> str | None:

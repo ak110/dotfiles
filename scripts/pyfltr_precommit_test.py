@@ -286,6 +286,8 @@ def test_integration_selects_tests_through_support_modules_snippets_and_scripts(
         + mark.format("perf_controls").replace("test_marked", "test_perf"),
         "browser_live_test.py": "import core\nimport pytest\n\n\n"
         "@pytest.mark.browser\n@pytest.mark.live_agents\ndef test_both():\n    pass\n",
+        "compound_support_test.py": "import core_support\nimport pytest\n\n\n"
+        "@pytest.mark.browser\n@pytest.mark.perf_controls\ndef test_both():\n    pass\n",
     }
     (repo / "pkg").mkdir()
     (repo / "pkg" / "__init__.py").write_text("", encoding="utf-8")
@@ -316,6 +318,7 @@ def test_integration_selects_tests_through_support_modules_snippets_and_scripts(
         "browser_direct_test.py",
         "browser_support_test.py",
         "live_test.py",
+        "compound_support_test.py",
     }
     assert targets(lint) == {"core.py", "pkg/core.py", *selected}
     assert targets(tests) == {"via_support_test.py", "snippet_test.py", "module_arg_test.py"}
@@ -323,7 +326,9 @@ def test_integration_selects_tests_through_support_modules_snippets_and_scripts(
     assert targets(direct_marked) == {"browser_direct_test.py"}
     assert direct_env is not None and '"-m=(browser or perf_controls) and not live_agents"' in direct_env["PYTEST_ADDOPTS"]
     assert targets(support_marked) == {"perf_test.py", "mixed_support_test.py"}
-    assert support_env is not None and '"-m=perf_controls and not live_agents"' in support_env["PYTEST_ADDOPTS"]
+    # 補助を経て選んだファイルでは、browserとperf_controlsを併記した試験も画面試験として実行しない。  pyfltr: allow-comment
+    assert support_env is not None
+    assert '"-m=perf_controls and not browser and not live_agents"' in support_env["PYTEST_ADDOPTS"]
 
 
 @pytest.mark.parametrize("invariant", ["selected", "deselected"])
