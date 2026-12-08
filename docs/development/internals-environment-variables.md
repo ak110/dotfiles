@@ -30,8 +30,9 @@
   Function hooks moduleは参照しない。
 - `AGENT_TOOLKIT_SLOT_PRIORITY`: `agents_server`が`exec`の`担当種別: CI修正担当`の起動本文から導き、Claude・Codex・CLI turnの委譲先のプロセスへ`1`を渡す。
   直接pytest（共通pytestプラグイン）、`atk run-script verify-command`、commitの枠取得、`scripts/pyfltr_precommit.py`が読み、pyfltrの共有実行枠と少数の試験の専用枠を優先で要求する。
-  値は委譲先のプロセスの環境にだけあり、担当の終了で消える。
-  委譲先がさらに起動する担当へは渡さない（`child_environment`が環境から除く）。
+  `pyfltr run --short-static`は外側で枠を取らずpyfltrに任せるため、この値では優先されない。
+  値はCI修正担当のプロセスの環境にあり、担当の終了で消える。
+  CI修正担当がさらに起動する担当へは渡さない（`child_environment`が環境から除く）。
   `atk lane integrate`は、CI修正担当を起動したレーンの印（所有登録と同じ場所の`<レーン>.ci-fix`）があれば、統合時検証の子へ同じ値を渡す。
   この印はファイルで、レーンの回収で消える。
 - `AGENT_TOOLKIT_DELEGATED_PLUGIN_ROOT`: Codex backendが開始・再開時に選んだagent-toolkitの資料rootの絶対パス。
