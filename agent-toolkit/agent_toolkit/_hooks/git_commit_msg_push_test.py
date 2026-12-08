@@ -122,6 +122,19 @@ def test_allows_pushes_outside_the_check(repo: pathlib.Path, monkeypatch: pytest
     assert _git(repo, "push", "origin", "main").returncode == 0
 
 
+def test_repository_setting_skips_check_for_imported_published_history(repo: pathlib.Path) -> None:
+    """別の場所で公開済みの履歴を取り込むリポジトリは、設定で検査を外してpushできる。pyfltr: allow-comment"""
+    _publish_base(repo)
+    _commit(repo, _BAD)
+    assert _git(repo, "config", "agent-toolkit.pushFormatCheck", "false").returncode == 0
+
+    pushed = _git(repo, "push", "origin", "main")
+
+    assert pushed.returncode == 0, pushed.stderr
+    assert "pushFormatCheck" in pushed.stderr
+    assert _remote_head(repo) == _git(repo, "rev-parse", "HEAD").stdout.strip()
+
+
 def test_existing_hook_reading_stdin_does_not_hide_the_violation(repo: pathlib.Path) -> None:
     _publish_base(repo)
     own = repo / ".git" / "hooks" / "pre-push"
