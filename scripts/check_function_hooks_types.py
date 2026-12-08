@@ -40,6 +40,7 @@ def _bundled_types() -> tuple[list[pathlib.Path], str]:
 
 
 _VERSION = re.compile(r"\d+\.\d+\.\d+")
+MATCH_LABEL = "型のバージョン確認: 使用した全ての型がPATH上のClaude Codeと一致 "
 _OTHER_VERSIONS_SHOWN = 3
 _COMMAND = "uv run --frozen pyfltr run --commands=function-hooks-types"
 
@@ -113,17 +114,26 @@ def _types_version(path: pathlib.Path) -> str | None:
     return match[1] if match else None
 
 
-def _report_types(label: str, paths: list[pathlib.Path], remedy: str) -> None:
-    """使用した型のバージョンを示し、PATH上のclaudeと異なれば結果を暫定と警告する。  pyfltr: allow-comment"""
-    types_version = next((version for path in paths if (version := _types_version(path))), None)
-    current = _claude_version()
-    print(f"{label}: {types_version or 'バージョン不明'}、PATH上のClaude Code: {current or 'バージョン不明'}")
-    if types_version and current and types_version != current:
-        print(
-            f"警告: {label} {types_version} と PATH上のClaude Code {current} のバージョンが異なる。"
-            f"この型で検査を続けるが、結果は暫定である。{remedy}",
-            file=sys.stderr,
-        )
+def _report_types(label: str, paths: list[pathlib.Path], remedy: str, current: str | None = None) -> None:
+    """使用した型の全てのバージョンを示し、全てがPATH上のclaudeと同じ時だけ一致を出力する。  pyfltr: allow-comment
+
+    1つでも異なるか分からない型があれば、結果を暫定と警告する（tscの終了値は変えない）。
+    """
+    versions = [_types_version(path) for path in paths]
+    current = current or _claude_version()
+    if len(paths) == 1:
+        shown = versions[0] or "バージョン不明"
+    else:
+        shown = "、".join(f"{path.name}={version or 'バージョン不明'}" for path, version in zip(paths, versions, strict=True))
+    print(f"{label}: {shown}、PATH上のClaude Code: {current or 'バージョン不明'}")
+    if current and all(version == current for version in versions):
+        print(f"{MATCH_LABEL}{current}")
+        return
+    print(
+        f"警告: {label}（{shown}）が PATH上のClaude Code {current or 'バージョン不明'} と同じバージョンだと確かめられない。"
+        f"この型で検査を続けるが、結果は暫定である。{remedy}",
+        file=sys.stderr,
+    )
 
 
 def main() -> int:
@@ -181,6 +191,8 @@ def main() -> int:
             definitions,
             "同じバージョンで確かめるには、worktree内の生成型を同じバージョンで作り直すか消してから再実行する。",
         )
+    else:
+        _report_types("一時領域の同梱型", definitions, "", current=version)
     sources = sorted(path.resolve() for path in (plugin / "hooks").rglob("*") if path.suffix in {".ts", ".tsx"})
     config = {
         "compilerOptions": {

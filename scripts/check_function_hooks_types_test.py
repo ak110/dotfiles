@@ -94,7 +94,10 @@ def test_bundled_types_match_version_and_deduplicate(
     assert calls[0] == ["claude", "--version"]
     if header_version == "2.1.312":
         assert len(calls) == 2
-        assert captured.out == "compiler output"
+        assert captured.out == (
+            "一時領域の同梱型: 2.1.312、PATH上のClaude Code: 2.1.312\n"
+            f"{check_function_hooks_types.MATCH_LABEL}2.1.312\ncompiler output"
+        )
     else:
         assert len(calls) == 1
         assert "対象バージョン: 2.1.312" in captured.err
@@ -135,7 +138,7 @@ def test_checks_all_modules_and_propagates_status(
 
 @pytest.mark.parametrize(
     ("version", "expected", "warning"),
-    [("2.1.310", "2.1.310", True), ("2.1.312", "2.1.312", False), (None, "バージョン不明", False)],
+    [("2.1.310", "2.1.310", True), ("2.1.312", "2.1.312", False), (None, "バージョン不明", True)],
 )
 def test_explicit_types_report_version_without_changing_compiler_status(
     tmp_path: pathlib.Path,
@@ -189,6 +192,33 @@ def test_worktree_types_take_priority_and_report_whether_they_match_claude(
     captured = capsys.readouterr()
     assert f"worktree内の生成型: {version}、PATH上のClaude Code: 2.1.312" in captured.out
     assert ("結果は暫定である" in captured.err) is warning
+    assert (check_function_hooks_types.MATCH_LABEL in captured.out) is not warning
+
+
+@pytest.mark.parametrize(
+    ("headers", "match"),
+    [(["2.1.312", "2.1.310"], False), (["2.1.312", None], False), (["2.1.312", "2.1.312"], True)],
+    ids=["mixed-old", "mixed-unknown", "all-current"],
+)
+def test_every_used_type_must_match_claude_for_a_formal_success(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], headers: list, match: bool
+) -> None:
+    """同版と旧版・版不明の型が混在すれば、tscの終了値を保ったまま一致を出さずに暫定と警告する。  pyfltr: allow-comment"""
+    directory = tmp_path / "agent-toolkit/.claude-plugin/types"
+    directory.mkdir(parents=True)
+    for name, header in zip(("a.d.ts", "b.d.ts"), headers, strict=True):
+        (directory / name).write_text(f"// Written by Claude Code {header}.\n" if header else "export {};", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("FUNCTION_HOOKS_TYPES", raising=False)
+    monkeypatch.setattr("sys.argv", ["check"])
+    monkeypatch.setattr(check_function_hooks_types, "_claude_version", lambda: "2.1.312")
+    monkeypatch.setattr(
+        check_function_hooks_types, "run_subprocess", lambda command, **_kwargs: subprocess.CompletedProcess(command, 0, "", "")
+    )
+    assert check_function_hooks_types.main() == 0
+    captured = capsys.readouterr()
+    assert (check_function_hooks_types.MATCH_LABEL in captured.out) is match
+    assert ("結果は暫定である" in captured.err) is not match
 
 
 def _write_bundled(root: pathlib.Path, version: str, header: str | None = None, base: str = "claude-1000") -> pathlib.Path:

@@ -172,7 +172,7 @@ UI・ブラウザー経由のサーバー処理・静的資産・実ブラウザ
 - Function hooksモジュール（`agent-toolkit/hooks/`の`*.ts`・`*.tsx`）: 変更パスを渡した`pyfltr run`で`function-hooks-types`を実行する。
   CIは生成型を用意しない。
   検査はPATH上の`claude`と同じバージョンの`plugin-authoring`の型を一時領域から自動で探し、見つからない時は出力が実行中のセッションのバージョンに応じた次の操作と、使える別バージョンの型のパスを示す（一時設定と型はcommitしない）。
-  別バージョンの型で得た成功は暫定であり、本書「push前のチェックとCIだけが実行するチェック」の手順2のとおり同じバージョンの型で確かめ直す。
+  使用した全ての型が同じバージョンだと確かめられない成功は暫定であり、本書「push前のチェックとCIだけが実行するチェック」の手順2のとおり確かめ直す。
   モジュールのテストは`claude plugin test <worktree>/agent-toolkit`（引数はプラグインのルート）で実行する。
 - CIのコンテナージョブで`uv sync`が読む入力を変えたら、`make ci-deps-check`を実行する。
   入力は`.python-version`、`ci.yaml`のmatrixのPythonのバージョンと「ネイティブ依存インストール」ステップ、直下の`uv.lock`と`pyproject.toml`の依存の宣言・`[tool.uv]`で、lockだけの更新を含む。
@@ -343,9 +343,9 @@ push前の検証は`agent-toolkit:publish-changes/SKILL.md`「検証とCI」に�
 1. `make sync`で仮想環境を`uv.lock`と`.python-version`へ合わせる。
 2. `uv run --frozen pyfltr run --commands=function-hooks-types`を単独で先に実行する。
    型が未展開で止まったら（検査コマンドの終了コード2。pyfltrの`command`レコードの`rc`で、pyfltr全体の終了コードは1）、出力が示す操作を取って同じコマンドを再実行する。
-   出力に「結果は暫定である」の警告がある終了0（明示した型かworktree内の生成型が`claude`と別のバージョン）は、push前の成功記録に使わない。
-   同じバージョンの型で再実行し、警告の無い成功を記録する（できなければ暫定の結果と理由を返す）。
-   同じtreeの成功を再利用する時も、その出力に警告が無いことを確かめる。
+   push前の成功記録にするのは、出力に「型のバージョン確認: 使用した全ての型がPATH上のClaude Codeと一致 <版>」の行がある終了0だけとする。
+   その行が無い終了0（別のバージョンか版の分からない型が混じる）は暫定であり、同じバージョンの型で再実行する（できなければ暫定の結果と理由を返す）。
+   同じtreeの成功を再利用する時は、その行の版が今の`claude --version`と同じことを確かめ、異なれば再実行する。
 3. `uv run --frozen pyfltr run --commands=claude-plugin-validate`を実行し、結果を確かめてから公開へ進む。
    CIとローカルの担当の一覧は`.claude/skills/develop-dotfiles/references/verification-publishing.md`にある。
    `statusline-version`はCIのジョブが、`plugin-version`はリリースPRのCIと`scripts/release_dotfiles.py prepare`が確かめるため、手元では実行しない。
