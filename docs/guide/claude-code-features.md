@@ -35,6 +35,7 @@ Claude Codeでは`/`、Codexでは`$`を付けて起動する（最初の操作�
 | `agent-toolkit:atk-mode review-session batch` | 振り返り待ちのセッションをまとめて分析する（既定で自動起動。停止は`atk config set session_review_auto_start false`） |
 | `agent-toolkit:atk-mode review-session meta`・`research`・`architecture`・`ui-sweep` | 週次のメタ分析・外部情報調査・設計点検・画面巡回（設定は次項） |
 | `agent-toolkit:atk-mode export-session` | Claude CodeとCodexのセッション記録をMarkdownへ出力する |
+| `agent-toolkit:continue [追加の指示]` | 利用上限や誤操作で止まった作業を、中断を気にせずそのまま続けさせる（ユーザーだけが起動でき、エージェントからは起動されない） |
 
 #### 週次分析と外部情報の調査
 
