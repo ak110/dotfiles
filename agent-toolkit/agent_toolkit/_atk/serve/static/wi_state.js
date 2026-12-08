@@ -13,7 +13,16 @@ export const EDITABLE_STATES = new Set(['inbox', 'processing', 'hold', 'adopted'
 export const TERMINAL_STATES = new Set(['adopted', 'rejected']);
 export const DELETABLE_STATES = new Set(['inbox', 'processing', 'hold', 'adopted', 'rejected']);
 export const ENTRY_PAGE_SIZE = 100;
-export const FRONTMATTER_EXCLUDED_KEYS = new Set(['type', 'origin_session', 'origin_locator']);
+// processingの項目の所有者の判定。時刻では戻さないため、判定と経過から続けるか戻すかをユーザーが決める。 pyfltr: allow-comment
+const OWNER_STATUS_LABELS = {alive: '稼働中', other_host: '所有者のホストが判定', unknown: '判定できない'};
+export function ownerText(owner) {
+  if (!owner) return '';
+  const hours = Math.floor(owner.elapsed_seconds / 3600);
+  const elapsed = hours >= 24 ? `${Math.floor(hours / 24)}日${hours % 24}時間` : hours ? `${hours}時間` : `${Math.floor(owner.elapsed_seconds / 60)}分`;
+  return `${owner.kind}@${owner.host}・${OWNER_STATUS_LABELS[owner.status] || owner.status}・着手から${elapsed}`;
+}
+// ownerは判定と経過を添えた要約を別に表示するため、生の値を重ねない。 pyfltr: allow-comment
+export const FRONTMATTER_EXCLUDED_KEYS = new Set(['type', 'origin_session', 'origin_locator', 'owner']);
 
 export const wiState = {
   entries: [],

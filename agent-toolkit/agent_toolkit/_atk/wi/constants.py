@@ -49,13 +49,23 @@ WI_STATE_INBOX = "inbox"
 WI_STATE_PROCESSING = "processing"
 """`start-processing`で処理中に移動された途中状態。"""
 
+WI_OWNER_KEY = "owner"
+"""processingの項目の所有者（期限なし）。processingの保存でだけ残す。  pyfltr: allow-comment"""
+
 WI_LEASE_KEY = "lease"
+"""旧版が書く期限付きの所有。新版は書かず、読んで旧版と同じ期限で判定する。  pyfltr: allow-comment"""
 
 WI_COOLDOWN_REASON_KEY = "cooldown_reason"
-"""冷却期限（`cooldown_until`）が解ける契機。期限と一緒に保存し、期限の無い保存では残さない。  pyfltr: allow-comment"""
+"""既知の時刻を期限とする冷却の根拠。期限と一緒に保存し、期限の無い保存では残さない。  pyfltr: allow-comment"""
 
-WI_HOLD_RECORD_KEY = "hold_record"
-"""保留した主体・時刻・理由。holdの保存でだけ残す。  pyfltr: allow-comment"""
+WI_COOLDOWN_RECHECK_KEY = "cooldown_recheck"
+"""再確認の冷却を待ち直した回数。ツールが期限と一緒に書き、期限の無い保存では残さない。  pyfltr: allow-comment"""
+
+RECHECK_INTERVAL_HOURS = 24
+"""再確認の冷却の間隔（時間）。エージェントは値を選ばない。  pyfltr: allow-comment"""
+
+RECHECK_PROCEDURE_HEADING = "再確認の手順"
+"""再確認の冷却を付ける項目が本文に持つ見出し。  pyfltr: allow-comment"""
 
 WI_STATE_HOLD = "hold"
 """ユーザーまたはエージェントが編集中であり、自動処理の対象外。"""
@@ -119,8 +129,9 @@ TRANSITION_EXPLICIT_STATES = {
 暗黙解決は多くの操作で`inbox`・`processing`を探索し、`adopt`・`reject`は`BULK_SOURCE_STATES`から導いた`inbox`・`processing`・`hold`を探索する。
 `hold`は自動処理からの除外だけを意味し、保留操作以外の操作を妨げないため各操作の遷移元へ含める。
 `remove`は終了状態（`adopted`・`rejected`）も受理し、状態を戻さずに削除できる。
-`hold`の`processing`は、エージェント環境で処理中の自項目を保留する場合の明示指定に使う。
+エージェント環境の`hold`・`unhold`と`hold`からの`start-processing`は、ユーザーの指示の指定（`--user-instruction`）が無ければ拒否する。
 エージェント環境のファイル名指定は`processing`を暗黙に解決しない。
+pyfltr: allow-comment
 """
 
 BULK_SOURCE_STATES = {
@@ -134,9 +145,11 @@ BULK_SOURCE_STATES = {
 }
 """操作ごとの遷移元状態集合。`--all`の候補はこの集合に属する項目だけとする。
 
-各値は、個別指定時の暗黙解決が探索する状態と`TRANSITION_EXPLICIT_STATES`が受理する状態の和集合と一致する。
-`remove`と`hold`は呼出主体で値が変わるため、本表は非エージェント環境の値を持ち、
-エージェント環境の値は`bulk_source_states`が返す。
+各値は、個別指定時の暗黙解決が探索する状態と`TRANSITION_EXPLICIT_STATES`が受理する状態の和集合のうち、一括で扱う状態である。
+`start-processing`の個別指定は`inbox`・`processing`を暗黙に探し、`hold`は明示の`state`でだけ受理する。
+`remove`と`start-processing`は呼出主体で値が変わるため、本表は非エージェント環境の値を持ち、
+エージェント環境の値（ユーザーの指示の指定がある`start-processing`は本表と同じ）は`bulk_source_states`が返す。
+pyfltr: allow-comment
 """
 
 BULK_ACTION_LABELS = {
@@ -151,11 +164,11 @@ BULK_ACTION_LABELS = {
 """一括操作の候補0件、確認および確認後の一致判定を伝える各メッセージが使う操作名。"""
 
 
-def bulk_source_states(action: str, *, actor_is_agent: bool) -> tuple[str, ...]:
+def bulk_source_states(action: str, *, actor_is_agent: bool, user_instruction: bool = False) -> tuple[str, ...]:
     if action == "remove":
         return WI_AGENT_REMOVABLE_STATES if actor_is_agent else WI_USER_REMOVABLE_STATES
-    if action == "hold" and actor_is_agent:
-        return tuple(state for state in BULK_SOURCE_STATES[action] if state != WI_STATE_PROCESSING)
+    if action == "start-processing" and actor_is_agent and not user_instruction:
+        return tuple(state for state in BULK_SOURCE_STATES[action] if state != WI_STATE_HOLD)
     return BULK_SOURCE_STATES[action]
 
 

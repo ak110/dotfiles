@@ -2,7 +2,7 @@ import {formatDisplayTime, readFailure} from "./common.js";
 // WI詳細の表示・選択と外部更新時の入力保護。
 import {
   DELETABLE_STATES, EDITABLE_STATES, FRONTMATTER_EXCLUDED_KEYS, MUTABLE_STATES, PROCESSABLE_STATES,
-  TERMINAL_STATES, byId, deleteEntrySnapshot, entryKey, wiState
+  TERMINAL_STATES, byId, deleteEntrySnapshot, entryKey, ownerText, wiState
 } from "./wi_state.js";
 import {
   entrySelectionFromUrl, entryStateText, refreshCooldownDisplays, stateLabel
@@ -108,6 +108,7 @@ function renderMetadata(entry, metadata) {
   if (entry.answered === true || entry.answered === false) {
     appendMetadataItem(metadata, 'answered', entry.answered);
   }
+  if (entry.owner) appendMetadataItem(metadata, 'owner', ownerText(entry.owner));
   const items = metadataEntries(entry);
   for (const item of items) {
     const key = item.key;

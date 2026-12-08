@@ -92,26 +92,23 @@ def _hold_entry(notes: pathlib.Path, header: str) -> pathlib.Path:
 
 
 @pytest.mark.parametrize(
-    ("header", "frozen"),
+    "header",
     [
-        ("source: process-wi\ndetailed: true\n", True),
-        ("source: implement\n", True),
-        ("source: implement\ndetailed: true\n", True),
-        ("source: add-awi-by-user\n", False),
+        "source: process-wi\ndetailed: true\n",
+        "source: implement\n",
+        "source: implement\ndetailed: true\n",
+        "source: add-awi-by-user\n",
     ],
     ids=["detailed", "implement", "implement-detailed", "add-awi-by-user"],
 )
-def test_hold_awi_body_freeze(agent_env: pathlib.Path, tmp_path: pathlib.Path, header: str, frozen: bool) -> None:
+def test_agent_replaces_hold_awi_body(agent_env: pathlib.Path, tmp_path: pathlib.Path, header: str) -> None:
     path = _hold_entry(agent_env, header)
-    saved = path.read_text(encoding="utf-8")
     with pytest.raises(SystemExit) as exc_info:
         atk.main(_edit_body_args(tmp_path, "fb-001.md", f"# 置換\n\n{AGENT_AWI_SECTIONS}\n"), home=tmp_path)
-    if frozen:
-        assert exc_info.value.code == 2
-        assert path.read_text(encoding="utf-8") == saved
-    else:
-        assert (exc_info.value.code or 0) == 0
-        assert "置換" in path.read_text(encoding="utf-8")
+    assert (exc_info.value.code or 0) == 0
+    saved = path.read_text(encoding="utf-8")
+    assert "置換" in saved
+    assert "state: hold" in saved
 
 
 @pytest.mark.parametrize(
@@ -158,7 +155,7 @@ def test_hold_detailed_awi_merge_update_then_unhold(agent_env: pathlib.Path, tmp
     assert saved[1].strip() == AGENT_AWI_BODY.strip()
 
     with pytest.raises(SystemExit) as released:
-        atk.main(["wi", "unhold", "fb-001.md"], home=tmp_path)
+        atk.main(["wi", "unhold", "fb-001.md", "--user-instruction"], home=tmp_path)
     assert (released.value.code or 0) == 0
     unheld = frontmatter_parser.parse_frontmatter(path.read_text(encoding="utf-8"))
     assert unheld is not None

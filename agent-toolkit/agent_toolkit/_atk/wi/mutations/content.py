@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import datetime
 import os
 import pathlib
 import subprocess
@@ -12,6 +13,7 @@ from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.wi import add as _add
 from agent_toolkit._atk.wi import add_drafts as _add_drafts
+from agent_toolkit._atk.wi import add_reports as _add_reports
 from agent_toolkit._atk.wi import add_validation as _add_validation
 from agent_toolkit._atk.wi import branches as _wi_branches
 from agent_toolkit._atk.wi import cli_input as _wi_cli_input
@@ -29,12 +31,11 @@ from agent_toolkit._atk.wi import waits as _waits
 from agent_toolkit._atk.wi.constants import (
     DETAILED_KEY,
     WI_COOLDOWN_REASON_KEY,
-    WI_STATE_HOLD,
+    WI_COOLDOWN_RECHECK_KEY,
     WI_STATE_INBOX,
     WI_STATE_PROCESSING,
     WI_TYPE_AWI,
     WI_TYPE_UWI,
-    is_detailed,
 )
 from agent_toolkit._atk.wi.mutations.entry_edit import (
     _BROKEN_STORED_NEXT_ACTION,
@@ -85,12 +86,16 @@ def _resolve_edit_message(args: argparse.Namespace) -> str | None:
         sys.exit(1)
 
 
+_RECHECK = "\0recheck"
+"""`atk wi edit --recheck`を期限の編集として同じ経路へ通す内部の値。  pyfltr: allow-comment"""
+
+
 def _apply_cooldown_edit(content: str, value: str, filename: str, reason: str | None = None) -> str:
-    """再処理抑制期限と解除の契機をAWIのfrontmatterへ設定し、空文字列では種別によらず両方を削除する。  pyfltr: allow-comment
+    """冷却期限をAWIのfrontmatterへ設定し、空文字列では種別によらず期限・根拠・再確認の回数を削除する。  pyfltr: allow-comment
 
     期限を適用するのはAWIだけであり、他の種別へ保存すると着手可否判定が不正期限として扱う。
     空文字列による削除は、保存済みの不正期限を修復できるよう種別と保存値の妥当性を問わず受理する。
-    契機は期限の設定で必須とし、削除では保存時に期限と一緒に除かれる。
+    既知の時刻は根拠を必須とし、再確認（`_RECHECK`）はツールが期限と回数を書く。
     """
     parsed = _frontmatter.parse_frontmatter(content)
     if parsed is None:
@@ -99,56 +104,27 @@ def _apply_cooldown_edit(content: str, value: str, filename: str, reason: str | 
             next_action=_BROKEN_STORED_NEXT_ACTION.format(name=filename),
         )
     data, body = parsed
-    if value:
-        entry_type = _constants.normalized_wi_type(data.get("type"))
-        if entry_type != WI_TYPE_AWI:
-            raise WebInputError(
-                f"再処理抑制期限を設定できるのはAWIだけです（この項目の種別: {entry_type or '不明'}）",
-                next_action=(
-                    "AWIを指定して再実行する。この項目に保存済みの期限を除く場合は"
-                    f"`atk wi edit {filename} --cooldown-until ''`で解除する"
-                ),
-            )
-        # 詳細画面の保存値で期限と契機が隣り合うよう、既存の位置から外して末尾へ並べる。 pyfltr: allow-comment
-        data.pop("cooldown_until", None)
-        data.pop(WI_COOLDOWN_REASON_KEY, None)
-        data["cooldown_until"] = _add.normalize_cooldown_until(value)
-        data[WI_COOLDOWN_REASON_KEY] = _waits.require_cooldown_reason(reason, deadline_option="--cooldown-until")
+    if not value:
+        _waits.clear_deadline(data)
+        return _frontmatter.serialize_frontmatter(data, body)
+    entry_type = _constants.normalized_wi_type(data.get("type"))
+    if entry_type != WI_TYPE_AWI:
+        raise WebInputError(
+            f"冷却期限を設定できるのはAWIだけです（この項目の種別: {entry_type or '不明'}）",
+            next_action=(
+                "AWIを指定して再実行する。"
+                f"この項目に保存済みの期限を除く場合は`atk wi edit {filename} --cooldown-until ''`で解除する"
+            ),
+        )
+    if value == _RECHECK:
+        _waits.set_recheck(data, body, filename, datetime.datetime.now(datetime.UTC))
     else:
-        data.pop("cooldown_until", None)
+        _waits.set_known_deadline(
+            data,
+            _add.normalize_cooldown_until(value),
+            _waits.require_cooldown_reason(reason, deadline_option="--cooldown-until"),
+        )
     return _frontmatter.serialize_frontmatter(data, body)
-
-
-def _reject_agent_frozen_edit(path: pathlib.Path, *, message: str | None = None) -> None:
-    if is_agent_environment() and _wi_entries.entry_state_of(path) == WI_STATE_HOLD:
-        _reject_frozen_hold_edit(path, message)
-
-
-def _reject_frozen_hold_edit(path: pathlib.Path, message: str | None) -> None:
-    parsed = _frontmatter.parse_frontmatter(path.read_text(encoding="utf-8"))
-    if parsed is None or _constants.normalized_wi_type(parsed[0].get("type")) != WI_TYPE_AWI:
-        return
-    if parsed[0].get("source") != "implement" and not is_detailed(parsed[0]):
-        return
-    if _is_merge_update(message):
-        return
-    _outcome.report_failure(
-        "保留中の詳細化済みのAWIとimplementの保留AWIは実行レビューの収束まで計画の基準に使い、"
-        "マージ用への更新（merge_branchを持つ本文）だけを受け付けるため、"
-        f"エージェント環境から本文を置き換えられない: {path.name}",
-        next_action=(
-            "マージ用へ更新する場合は保留のままmerge_branchを持つ本文をatk wi edit --body-fileで渡す。"
-            "実装中に確定した要件の変更は実行レビュー指摘管理表へ記録し、この項目へはatk wi edit --appendで追記する"
-        ),
-    )
-    sys.exit(2)
-
-
-def _is_merge_update(message: str | None) -> bool:
-    if message is None:
-        return False
-    parsed = _frontmatter.parse_frontmatter(message)
-    return parsed is not None and bool(parsed[0].get("merge_branch"))
 
 
 def _mark_detailed(content: str, filename: str) -> str:
@@ -170,7 +146,11 @@ def _print_cooldown_result(content: str) -> None:
     assert parsed is not None
     print(f"    cooldown_until: {parsed[0].get('cooldown_until', 'なし')}")
     if "cooldown_until" in parsed[0]:
-        print(f"    cooldown_reason: {parsed[0].get(WI_COOLDOWN_REASON_KEY, '未記録')}")
+        recheck = parsed[0].get(WI_COOLDOWN_RECHECK_KEY)
+        if recheck is not None:
+            print(f"    cooldown_recheck: {recheck}")
+        else:
+            print(f"    cooldown_reason: {parsed[0].get(WI_COOLDOWN_REASON_KEY, '未記録')}")
 
 
 def _apply_edit_draft_basis(content: str, args: argparse.Namespace) -> str:
@@ -210,8 +190,17 @@ def _cmd_edit(
 ) -> None:
     if args.draft_base is not None and getattr(args, "target_repo_defaulted", False):
         args.target_repo = None
+    recheck = bool(getattr(args, "recheck", False))
+    try:
+        _waits.validate_cooldown_options(
+            args.cooldown_until or None, getattr(args, "cooldown_reason", None), recheck, deadline_option="--cooldown-until"
+        )
+    except WebInputError as error:
+        _outcome.report_failure(f"編集を拒否した: {error}", next_action=error.next_action)
+        sys.exit(1)
+    deadline = _RECHECK if recheck else args.cooldown_until
     if args.dry_run:
-        if args.cooldown_until is not None:
+        if deadline is not None:
             args.subparser.error("--dry-runは--cooldown-untilと併用できません。")
         if args.append and args.opening_output is not None:
             args.subparser.error(
@@ -220,21 +209,13 @@ def _cmd_edit(
         if args.filename is None or args.body_file is None:
             args.subparser.error("--dry-runではFILENAMEと--body-fileを指定してください。")
     message = _resolve_edit_message(args)
-    if args.cooldown_until is not None:
+    if deadline is not None:
         if args.filename is None:
             args.subparser.error("--cooldown-untilではFILENAMEを指定してください。")
         if args.append:
             args.subparser.error("--cooldown-untilは--appendと併用できません。")
-    try:
-        if args.cooldown_until:
-            _waits.require_cooldown_reason(getattr(args, "cooldown_reason", None), deadline_option="--cooldown-until")
-        else:
-            _waits.reject_reason_without_deadline(getattr(args, "cooldown_reason", None), deadline_option="--cooldown-until")
-    except WebInputError as error:
-        _outcome.report_failure(f"編集を拒否した: {error}", next_action=error.next_action)
-        sys.exit(1)
     if getattr(args, "detail", False):
-        if args.append or args.cooldown_until is not None:
+        if args.append or deadline is not None:
             args.subparser.error("--detailは--appendおよび--cooldown-untilと併用できません。")
         if args.filename is None or message is None:
             args.subparser.error("--detailではFILENAMEと--body-fileを指定してください。")
@@ -251,7 +232,7 @@ def _cmd_edit(
         args.subparser.error("--body-fileを指定する場合はFILENAMEも指定してください。")
     if args.force and args.draft_base is None:
         args.subparser.error("--forceには--draft-baseを指定してください。")
-    if args.draft_base is not None and (message is None or args.append or args.cooldown_until is not None):
+    if args.draft_base is not None and (message is None or args.append or deadline is not None):
         args.subparser.error("--draft-baseは--body-fileによるAWIの本文置換に指定してください。")
     if args.append:
         assert message is not None
@@ -260,7 +241,7 @@ def _cmd_edit(
     if message is not None and _reject_agent_user_comment_message(message):
         sys.exit(1)
     editor = None
-    if message is None and args.cooldown_until is None:
+    if message is None and deadline is None:
         editor = os.environ.get("EDITOR")
         if not editor:
             _outcome.report_failure("$EDITORが未設定のため編集できない", next_action="$EDITORを設定するか--body-fileを指定する")
@@ -283,7 +264,7 @@ def _cmd_edit(
                 _wi_sync.pull(private_notes)
             paths = resolve_editable_targets([args.filename], private_notes)
             path = paths[0]
-        if args.cooldown_until is not None and _wi_entries.entry_state_of(path) == WI_STATE_PROCESSING:
+        if deadline is not None and _wi_entries.entry_state_of(path) == WI_STATE_PROCESSING:
             _outcome.report_failure(
                 f"processingの項目は再処理抑制期限を変更できない: {path.name}",
                 next_action="処理を終えてinboxまたはholdへ移してから指定する",
@@ -291,14 +272,12 @@ def _cmd_edit(
             sys.exit(2)
         snapshot = path.read_bytes()
         original = _frontmatter.decode_entry_text(snapshot)
-        editing_body = message is not None or args.cooldown_until is None
-        if editing_body:
-            _reject_agent_frozen_edit(path, message=message)
+        editing_body = message is not None or deadline is None
         normalized_target_repo = resolve_repo_id(args.target_repo) if args.target_repo is not None else None
         verify_target_repo_content(path, original, normalized_target_repo)
     original = _frontmatter.decode_entry_text(snapshot)
     tmp_path: pathlib.Path | None = None
-    if message is None and args.cooldown_until is None:
+    if message is None and deadline is None:
         assert editor is not None
         tmp_path = _wi_cli_input.copy_to_tempfile(snapshot)
         # 時間上限なし: 対話型のエディターであり、ユーザーが終了させる。共有ロックは保持していない。
@@ -329,9 +308,9 @@ def _cmd_edit(
         except WebInputError as error:
             _outcome.report_failure(f"編集を拒否した: {error}", next_action=error.next_action)
             sys.exit(1)
-    if args.cooldown_until is not None:
+    if deadline is not None:
         try:
-            edited = _apply_cooldown_edit(edited, args.cooldown_until, path.name, getattr(args, "cooldown_reason", None))
+            edited = _apply_cooldown_edit(edited, deadline, path.name, getattr(args, "cooldown_reason", None))
         except WebInputError as error:
             _outcome.report_failure(f"編集を拒否した: {error}", next_action=error.next_action)
             sys.exit(1)
@@ -355,7 +334,7 @@ def _cmd_edit(
         if tmp_path is not None:
             tmp_path.unlink(missing_ok=True)
         _outcome.report_success("差分なし（変更は無い）")
-        if args.cooldown_until is not None:
+        if deadline is not None:
             _print_cooldown_result(edited)
         return
     if message is None and _reject_agent_user_comment_change(original, edited):
@@ -409,6 +388,8 @@ def _cmd_edit(
         _add.report_dry_run_result("編集前の検証", path.name)
         if not is_uwi:
             _add.print_deferral_candidates([message], [str(pathlib.Path(args.body_file).expanduser().resolve())])
+        if _replaces_requirements(args, edited, is_uwi=is_uwi, message=message):
+            _add_reports.print_requirement_review_notice("本文の置換", path.name)
         return
     finalized_content: dict[str, str] = {}
     try:
@@ -460,8 +441,28 @@ def _cmd_edit(
                 [message if message is not None else finalized_content["content"]],
                 [str(pathlib.Path(args.body_file).expanduser().resolve()) if args.body_file is not None else path.name],
             )
-    if args.cooldown_until is not None:
+    if _replaces_requirements(args, finalized_content["content"], is_uwi=is_uwi, message=message):
+        _add_reports.print_requirement_review_notice("本文の置換", path.name)
+    if deadline is not None:
         _print_cooldown_result(finalized_content["content"])
+
+
+def _replaces_requirements(args: argparse.Namespace, edited: str, *, is_uwi: bool, message: str | None) -> bool:
+    """エージェントによるAWIの本文の置換のうち、要件を変えうるものかを返す。
+
+    マージ用への更新と詳細化は後続の実行レビューが本文と照合するため除く。  pyfltr: allow-comment
+    """
+    if is_uwi or message is None or getattr(args, "detail", False) or not is_agent_environment():
+        return False
+    parsed = _frontmatter.parse_frontmatter(edited)
+    return parsed is None or not _frontmatter.has_merge_branch(parsed[0])
+
+
+def _print_append_review_notice(message: str, filename: str, entry_type: str | None) -> None:
+    if entry_type != WI_TYPE_AWI or not is_agent_environment():
+        return
+    if (heading := _add_reports.appended_requirement_heading(message)) is not None:
+        _add_reports.print_requirement_review_notice(f"追記の見出し「## {heading}」", filename)
 
 
 def _duplicate_leading_h2(body: str, message: str) -> str | None:
@@ -570,6 +571,7 @@ def cmd_append(
         print("\n追記本文の終わり")
         _add.report_dry_run_result("追記前の検証", path.name)
         _add.print_deferral_candidates([finalized_content["content"]], [path.name], previous=original)
+        _print_append_review_notice(message, path.name, entry_type)
         return
     _outcome.report_success(f"追記を反映した: {path.name}")
     _add.read_saved_entry_details(
@@ -577,3 +579,4 @@ def cmd_append(
         expected_body=finalized_content["content"],
     )
     _add.print_deferral_candidates([finalized_content["content"]], [path.name], previous=original)
+    _print_append_review_notice(message, path.name, entry_type)

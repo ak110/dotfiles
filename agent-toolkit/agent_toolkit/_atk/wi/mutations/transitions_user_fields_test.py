@@ -8,7 +8,6 @@ from agent_toolkit import atk
 from agent_toolkit._atk.serve import wi_operations
 from agent_toolkit._atk.wi import add as wi_add
 from agent_toolkit._atk.wi import frontmatter as frontmatter_parser
-from agent_toolkit._atk.wi import lease, waits
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi.layout import entry_state_of
 from agent_toolkit._atk.wi.mutations import content as mutation_content
@@ -58,6 +57,8 @@ def test_public_transitions_locate_user_fields(
     args += ["--all", "--yes", "--skip-pull", "--target-repo=github.com/example/foo"] if bulk else list(bodies)
     if action in {"adopt", "reject"}:
         args += ["--answer-dispositions", '{"answer.md":{"reason":"今回の確認に限る"}}']
+    if action in {"hold", "unhold"}:
+        args += ["--user-instruction"]
     with pytest.raises(SystemExit) as result:
         atk.main(args, home=tmp_path, now=_FIXED_DT)
     assert result.value.code == 0
@@ -76,9 +77,10 @@ def test_public_transitions_locate_user_fields(
             continue
         section = "ユーザーコメント" if kind == "awi" else "回答"
 
-        lease_lines = len(lease.acquire(_FIXED_DT).to_frontmatter()) + 1 if destination == "processing" else 0
-        hold_lines = len(waits.hold_record(_FIXED_DT)) + 1 if destination == "hold" else 0
-        expected_line = (13 if kind == "awi" else 11) + lease_lines + hold_lines
+        saved_lines = saved.splitlines()
+        added_frontmatter_lines = saved_lines.index("---", 1) + 1 - 5
+        assert (added_frontmatter_lines > 0) == (destination == "processing")
+        expected_line = (13 if kind == "awi" else 11) + added_frontmatter_lines
         field = next(line for line in fields if line.startswith(f"記入欄: {name} "))
         assert f"## {section} あり 開始行: {expected_line}（保存本文上の1始まり）" in field
         command = shlex.split(field.split(" 読取: ", 1)[1])
@@ -135,7 +137,7 @@ def test_transition_notice_does_not_add_type_validation(
     _disable_transition_git(monkeypatch)
     monkeypatch.setenv("AI_AGENT", "1")
     with pytest.raises(SystemExit) as result:
-        atk.main(["wi", "hold", path.name], home=tmp_path)
+        atk.main(["wi", "hold", path.name, "--user-instruction"], home=tmp_path)
     assert result.value.code == 0
     captured = capsys.readouterr()
     assert captured.out.startswith("成功: ")
@@ -173,7 +175,7 @@ def test_public_append_return_preserves_unfinished_record(
         if state != "processing":
             args += ["--state", state]
     if cooldown:
-        args += ["--cooldown-days", "3", "--cooldown-reason", "上流の公開待ち"]
+        args += ["--cooldown-until", "2999-01-01T00:00:00+00:00", "--cooldown-reason", "公開予定日が告知されている"]
     with pytest.raises(SystemExit) as returned:
         atk.main(args, home=tmp_path)
     assert returned.value.code == 0

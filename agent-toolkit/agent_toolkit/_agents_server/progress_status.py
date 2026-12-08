@@ -25,7 +25,7 @@ from agent_toolkit._atk import lane_records, status_resources
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.serve import config as serve_config
 from agent_toolkit._atk.serve import versions
-from agent_toolkit._atk.wi import constants, filters, lease, listing, snapshot
+from agent_toolkit._atk.wi import constants, filters, frontmatter, lease, listing, snapshot, waits
 from agent_toolkit._atk.wi.repo import resolve_repo_id
 from agent_toolkit._common import session_activity, session_state
 from agent_toolkit._common.next_action import ActionableError
@@ -55,6 +55,7 @@ def _repository(
     observed: progress_findings.ScopeEvidence,
     assigned: progress_evidence.Assignments,
     now: float,
+    owners: listing.OwnerView,
 ) -> None:
     repo = scope.repository
     key = repo.key
@@ -130,6 +131,43 @@ def _repository(
             report.unknown("duration", "経過の起点または比較できる実績がない", key, wis=missing)
     for wi in progress_evidence_lifecycle.awaiting_push(scope, assigned, frozenset(entry[0].name for entry in scope.entries)):
         report.issue("integrated_not_published", key, wi=wi)
+    _waiting_long(report, scope, owners)
+
+
+LONG_PROCESSING_SECONDS = 24 * 3600
+"""着手から長くたった処理中としてユーザーへ示す経過。
+
+所有は時刻で戻さないため、続けるか戻すかをユーザーが決める。  pyfltr: allow-comment
+"""
+
+REPEATED_RECHECK = 7
+"""再確認の待ち直しが続く項目としてユーザーへ示す回数（間隔24時間で約1週間）。  pyfltr: allow-comment"""
+
+
+def _waiting_long(report: Report, scope: listing.RepositorySnapshot, owners: listing.OwnerView) -> None:
+    """長く処理中の項目・判定できない処理中・待ち直しの続く再確認を要対応へ出す。  pyfltr: allow-comment"""
+    key = scope.repository.key
+    for path, _, text, state, _ in scope.entries:
+        parsed = frontmatter.parse_frontmatter(text)
+        metadata = parsed[0] if parsed is not None else {}
+        if state == constants.WI_STATE_PROCESSING:
+            owner = owners.describe(path.name, metadata)
+            if owner is None:
+                continue
+            facts = {
+                "owner_kind": owner["kind"],
+                "host": owner["host"],
+                "owner_status": owner["status"],
+                "elapsed_seconds": owner["elapsed_seconds"],
+            }
+            if owner["status"] == str(lease.Status.UNKNOWN):
+                report.issue("processing_unknown", key, wi=path.name, **facts)
+            elif int(str(owner["elapsed_seconds"])) >= LONG_PROCESSING_SECONDS:
+                report.issue("processing_long", key, wi=path.name, **facts)
+        elif constants.WI_COOLDOWN_RECHECK_KEY in metadata:
+            count = waits.recheck_count(dict(metadata))
+            if count >= REPEATED_RECHECK:
+                report.issue("recheck_repeated", key, wi=path.name, rechecks=count)
 
 
 _UNDERFILLED_MEAN = 5
@@ -407,12 +445,13 @@ def collect(
     for path in unreadable:
         report.unknown("priority_publication", f"先行群の選定原本を確認する: {path}")
     processing_times = cache(progress_history.processing_times)
+    owners = listing.OwnerView(checked_at)
     for scope in progress.repositories:
         if scope.problem:
             report.unknown("wi_queue", scope.problem, scope.repository.key)
             continue
         observed = progress_findings.inspect_scope(scope, assigned, now, processing_times)
-        _repository(report, scope, observed, assigned, now)
+        _repository(report, scope, observed, assigned, now, owners)
     _registered_overrun_lanes(report)
     active_commands = progress_evidence_lifecycle.worktree_activity(assigned)
     _sessions(
@@ -449,6 +488,9 @@ _LABELS = {
     "published_version_mismatch": "公開中と稼働中のバージョンが不一致",
     "cpu_saturated": "CPUの負荷が高い",
     "verification_saturated": "検証枠が飽和",
+    "processing_long": "着手から長い処理中（続けるか戻すかを判断する）",
+    "processing_unknown": "所有者の生死を判定できない処理中（続けるか戻すかを判断する）",
+    "recheck_repeated": "再確認の待ち直しが続く（待ち続けるか取り下げるかを判断する）",
 }
 
 
@@ -472,6 +514,11 @@ def format_text(report: Report) -> str:
         elif item["kind"] == "lane_underfilled":
             sizes = "・".join(map(str, item["lane_wis"]))
             detail += f"（通常のレーンのWI {sizes}件、待ち{item['waiting']}件。既存レーンへの合流かまとめ直しを判断する）"
+        elif item["kind"] in {"processing_long", "processing_unknown"}:
+            elapsed = listing.format_elapsed(int(item["elapsed_seconds"]))
+            detail += f"（所有者 {item['owner_kind']}@{item['host']}、判定{item['owner_status']}、経過{elapsed}）"
+        elif item["kind"] == "recheck_repeated":
+            detail += f"（待ち直し{item['rechecks']}回）"
         lines.append(f"- {_LABELS[item['kind']]} {detail}".rstrip())
     lines.append("リポジトリ・系統:")
     for row in report.repositories:

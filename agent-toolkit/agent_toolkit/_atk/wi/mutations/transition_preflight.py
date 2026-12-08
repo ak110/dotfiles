@@ -9,7 +9,6 @@ import typing
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import uwi_scan
-from agent_toolkit._atk.wi import waits as _waits
 from agent_toolkit._atk.wi.constants import (
     BULK_SOURCE_STATES,
     TRANSITION_EXPLICIT_STATES,
@@ -31,13 +30,6 @@ from agent_toolkit._atk.wi.repo import (
 from agent_toolkit._atk.wi.web_input import WebInputError
 
 _AGENT_REMOVE_NEXT_ACTION = "削除はユーザーへ依頼する。不要になった項目なら`atk wi reject`で不採用にする"
-
-_AGENT_PROCESSING_HOLD_NEXT_ACTION = (
-    "別セッションが処理中の要求を改訂する場合は保留せず、`agent-toolkit:manage-wi/SKILL.md`「保留と本文修正」の処理中の項目の扱いに従い、"
-    "書き換えたい内容を新しい項目として投入するか`atk wi edit --append`で追記する。"
-    "自セッションの作業`process-wi`（`/atk-mode process-wi`）が処理中の項目を回答待ちなどで保留する場合は"
-    "`--state=processing`を付けて再実行する"
-)
 
 _IMPLICIT_TERMINAL_STATE_PRIORITY = (WI_STATE_PROCESSING, WI_STATE_INBOX, WI_STATE_HOLD)
 
@@ -106,21 +98,32 @@ def _implicit_terminal_source_states(action: str) -> tuple[str, ...]:
     )
 
 
-def validate_wait_options(
-    action: str, *, cooldown_days: int | None, cooldown_reason: str | None, hold_reason: str | None
-) -> tuple[str | None, str | None]:
-    """冷却期限の契機と保留の理由を検査し、正規化した`(契機, 理由)`を返す。  pyfltr: allow-comment
+_AGENT_HOLD_NEXT_ACTION = (
+    "保留はユーザーが置き、ユーザーが解く。エージェントは次のどれかで表す。"
+    "項目を押さえて作業する時は`atk wi start-processing`（新規は`atk wi add --start-processing`）で着手し、"
+    "作業を続けないなら`atk wi return-to-inbox`で戻す。"
+    "先行WIの終了やユーザーの回答を待つ時は`atk wi set-dependencies`で依存（回答は事前承認型UWI）を付ける。"
+    "決まった時刻まで待つ時は冷却期限（既知の時刻は`--cooldown-until`と`--cooldown-reason`、時刻の分からない外部の出来事は`--recheck`）を付ける。"
+    "ユーザーが会話で明示に保留（解除）を指示した時だけ`--user-instruction`を付けて再実行する。"
+    "手段ごとの効果は`agent-toolkit:manage-wi/references/wi-fields.md`にある"
+)
 
-    `--cooldown-days`には契機を必須とし、期限を付けない操作の契機と、hold以外の保留の理由は拒否する。
-    """
-    if cooldown_days is not None:
-        reason = _waits.require_cooldown_reason(cooldown_reason, deadline_option="--cooldown-days")
-    else:
-        _waits.reject_reason_without_deadline(cooldown_reason, deadline_option="--cooldown-days")
-        reason = None
-    if hold_reason is not None and action != "hold":
-        raise WebInputError("保留の理由はholdでだけ指定できます", next_action="保留の理由の指定を外して再実行する")
-    return reason, _waits.normalize_reason(hold_reason, option="--reason")
+
+def reject_agent_hold(paths: list[pathlib.Path], *, action: str, actor_is_agent: bool, user_instruction: bool) -> None:
+    """エージェント環境の保留・保留解除・保留からの着手を、ユーザーの指示の指定が無ければ拒否する。  pyfltr: allow-comment"""
+    if not actor_is_agent or user_instruction:
+        return
+    if action in {"hold", "unhold"}:
+        raise WebInputError(
+            f"エージェント環境では{action}を実行できません（ユーザーの指示の指定が無い）", next_action=_AGENT_HOLD_NEXT_ACTION
+        )
+    if action == "start-processing":
+        held = [path.name for path in paths if _wi_entries.entry_state_of(path) == WI_STATE_HOLD]
+        if held:
+            raise WebInputError(
+                f"ユーザーが保留した項目はエージェント環境から着手できません: {', '.join(held)}",
+                next_action=_AGENT_HOLD_NEXT_ACTION,
+            )
 
 
 def validate_transition_options(
@@ -129,17 +132,17 @@ def validate_transition_options(
     *,
     state: str | None,
     expected_content: str | None,
-    cooldown_days: int | None,
+    cooldown: typing.Any,
 ) -> None:
     if action not in {"start-processing", "return-to-inbox", "hold", "unhold", "adopt", "reject", "remove"}:
         raise WebInputError(
             f"未知のエントリ操作です: {action}",
             next_action="start-processing・return-to-inbox・hold・unhold・adopt・reject・removeのいずれかを指定する",
         )
-    if cooldown_days is not None and (action != "return-to-inbox" or cooldown_days < 3):
+    if (cooldown.until is not None or cooldown.recheck) and action != "return-to-inbox":
         raise WebInputError(
-            "cooldown_daysはreturn-to-inboxで3以上を指定してください",
-            next_action="return-to-inboxで3以上の日数を指定するか、cooldown_daysの指定を外して再実行する",
+            "冷却期限はreturn-to-inboxでだけ指定できます",
+            next_action="冷却期限の指定を外すか、return-to-inboxで指定して再実行する",
         )
     accepted_states = TRANSITION_EXPLICIT_STATES.get(action, ())
     state_is_valid = state in accepted_states
@@ -200,21 +203,16 @@ def _select_transition_paths(
     actor_is_agent: bool,
 ) -> list[pathlib.Path]:
     removable_states = WI_AGENT_REMOVABLE_STATES if actor_is_agent else WI_USER_REMOVABLE_STATES
-    for path, actual_state in candidates:
+    for _path, actual_state in candidates:
         if action == "remove" and actual_state not in removable_states:
             raise WebInputError(
                 f"エージェント環境ではstate={actual_state}の項目を削除できません", next_action=_AGENT_REMOVE_NEXT_ACTION
-            )
-        if action == "hold" and state is None and actor_is_agent and actual_state == WI_STATE_PROCESSING:
-            raise WebInputError(
-                f"エージェント環境では処理中（processing）の項目を--state=processingの指定なしに保留できません: {path.name}",
-                next_action=_AGENT_PROCESSING_HOLD_NEXT_ACTION,
             )
     accepted = (
         (state,)
         if state is not None
         else {
-            "start-processing": (WI_STATE_INBOX,),
+            "start-processing": (WI_STATE_INBOX, WI_STATE_PROCESSING),
             "return-to-inbox": (WI_STATE_PROCESSING,),
             "unhold": (WI_STATE_HOLD,),
             "hold": (WI_STATE_INBOX, WI_STATE_PROCESSING),
@@ -241,7 +239,7 @@ def validate_transition_targets(
     action: str,
     target_repo: str | typing.Iterable[str] | None,
     expected_content: str | None,
-    cooldown_days: int | None,
+    cooldown: typing.Any,
     force: bool,
 ) -> str | None:
     current_content: str | None = None
@@ -273,14 +271,14 @@ def validate_transition_targets(
                     ),
                 )
                 sys.exit(2)
-    if cooldown_days is not None:
+    if cooldown.until is not None or cooldown.recheck:
         non_awi = [
             path.name for path in paths if _wi_entries.entry_type_of(path, path.read_text(encoding="utf-8")) != WI_TYPE_AWI
         ]
         if non_awi:
             raise WebInputError(
-                f"`--cooldown-days`はAWI専用です: {', '.join(non_awi)}",
-                next_action="--cooldown-daysの対象からAWI以外の項目を外して再実行する",
+                f"冷却期限はAWI専用です: {', '.join(non_awi)}",
+                next_action="冷却期限の対象からAWI以外の項目を外して再実行する",
             )
     if action == "remove" and not force:
         protected = [path.name for path in paths if _wi_entries.entry_state_of(path) == WI_STATE_PROCESSING]

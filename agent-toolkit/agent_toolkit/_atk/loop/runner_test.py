@@ -362,7 +362,7 @@ def _run_loop(
     monkeypatch.setattr(runner.sessions, "Waiter", Waiter)
     monkeypatch.setattr(runner.children, "ensure_service", lambda session_id: None)
     monkeypatch.setattr(runner.children, "_service_scope", None)
-    monkeypatch.setattr(runner.leases, "renew", lambda session_id, now: None)
+    monkeypatch.setattr(runner.leases, "reconcile", lambda session_id, now: None)
     monkeypatch.setattr(runner, "_TICK_SECONDS", 0.0)
     monkeypatch.setattr(runner, "_CHECK_SECONDS", 0.0)
     monkeypatch.setattr(runner, "_GENERATION_SECONDS", 0.0)

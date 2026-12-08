@@ -1,6 +1,7 @@
 // WI一覧の行・状態・条件の描画と検索パラメーター。
 import {
-  KIND_LABELS, STATE_LABELS, TERMINAL_STATES, byId, entryKey, isPlainPrimaryClick, repositoryCollisionNames, repositoryName, wiState
+  KIND_LABELS, STATE_LABELS, TERMINAL_STATES, byId, entryKey, isPlainPrimaryClick, ownerText, repositoryCollisionNames, repositoryName,
+  wiState
 } from "./wi_state.js";
 import {
   BASE_PATH, SERVE_HOST, WI_ROOT, diagnostic, renderList, renderWarnings
@@ -48,7 +49,7 @@ function updateEntryStateDisplay(entry, button, badge, title) {
   button.setAttribute(
     'aria-label',
     [entry.filename, entry.target_repo || '対象なし', KIND_LABELS[entry.kind] || KIND_LABELS.unknown,
-      label, blockedLabel(entry), entry.plan ? 'plan' : '', entry.target_branch ? `系統 ${entry.target_branch}` : '',
+      label, blockedLabel(entry), entry.owner ? `所有者 ${ownerText(entry.owner)}` : '', entry.plan ? 'plan' : '', entry.target_branch ? `系統 ${entry.target_branch}` : '',
       unansweredQuestion(entry) ? 'unanswered' : '', title]
       .filter(Boolean).join('、')
   );
@@ -170,6 +171,11 @@ function renderEntry(entry, collisions) {
   if (waiting) {
     const blocked = appendTextCell(status, 'status-chip blocked-badge', waiting);
     blocked.dataset.state = 'warning';
+  }
+  if (entry.owner) {
+    const owner = appendTextCell(status, 'status-chip owner-badge', `${entry.owner.kind}@${entry.owner.host}`);
+    owner.title = `所有者: ${ownerText(entry.owner)}`;
+    if (entry.owner.status === 'unknown') owner.dataset.state = 'warning';
   }
   if (entry.target_branch) {
     const branch = document.createElement('span');

@@ -434,10 +434,11 @@ HELP["atk lane integrate"]["description"] += (
     "だけなら、レビューと許可を取り直さずに取り込み後のHEADを--reviewed-headへ渡す。"
 )
 HELP["atk wi add"]["description"] += (
-    "\n冷却期限: 通常AWIは--cooldown-untilへタイムゾーン付きISO 8601日時を、--cooldown-reasonへ解除の契機"
-    "（待ちが解ける出来事と日付の根拠）を指定し、初回保存から期限と契機を持たせる。複数の--body-fileへ同じ期限と契機を保存する。"
-    "空・不正日時・タイムゾーンなし、契機なし、UWI・--batchとの併用は拒否する。"
-    "冷却期限は時間の経過か外部の出来事で解ける待ちにだけ使い、競合・追随・修正のように作業で解ける条件は"
+    "\n冷却期限: 通常AWIは--cooldown-untilへタイムゾーン付きISO 8601日時を、--cooldown-reasonへその時刻の根拠"
+    "を指定し、初回保存から期限と根拠を持たせる。複数の--body-fileへ同じ期限と根拠を保存する。"
+    "空・不正日時・タイムゾーンなし、根拠なし、UWI・--batchとの併用は拒否する。"
+    "冷却期限は決まった時刻まで待つ時にだけ使い、既知の時刻は--cooldown-untilと根拠の--cooldown-reason、"
+    "時刻の分からない外部の出来事は--recheckで付ける。作業で解ける条件は"
     "担当を割り当てるか`atk wi set-dependencies`で依存を付ける。"
     "\nfrontmatter: UWIのtype・scope・question_type・choicesは引数と同値なら受理し、不一致は保存前に拒否する。"
     "cooldown_untilなどの予約キーは本文で指定できない。廃止済みのキー（confirmationなど）は通常投入時に保存しない。"
@@ -447,8 +448,10 @@ HELP["atk wi add"]["description"] += (
     "run-skillの実行中（AGENT_TOOLKIT_RUN_SKILL_IDがある）に`source: run-skill`の作業完了報告を新しく保存する時、"
     "本文にrun_skill_reportが無ければ`run_skill_report: true`を補い、成功出力に示す。本文の明示値は優先する。"
     "scopeは補わないので、起動時と同じ範囲を指定する。"
-    "\n保留での保存: --holdはAWIをholdへ保存し、inboxを経ずに自動処理の対象から外す。"
-    "`atk wi unhold`でinboxへ戻す。UWI・--batch・--process-wi-timingとの併用は拒否する。"
+    "\n保存と同時の着手: --start-processingはAWIをprocessingへ保存し、呼出元の会話の所有を書く。"
+    "作業を続けないなら`atk wi return-to-inbox`で戻す。"
+    "--holdはユーザーの保留で、エージェント環境では--user-instructionが無ければ拒否する。"
+    "UWI・--batch・--process-wi-timingとの併用は拒否する。"
     "\n単回実行の対象: --process-wi-timingはprocess-wiの単回実行で、AWIを実行の対象へ加える（this-run）か"
     "キューに残す（next-run）かを指定する。常駐のprocess-loopには対象の区切りが無いため指定せず投入し、指定は警告して無視する。"
 )

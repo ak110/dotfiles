@@ -148,9 +148,9 @@ def _instrument(monkeypatch: pytest.MonkeyPatch, world: _World) -> None:
 def _leases(monkeypatch: pytest.MonkeyPatch, holders: dict[str, str]) -> None:
     now = datetime.datetime.now(datetime.UTC)
 
-    def current(_notes: pathlib.Path, names: Any) -> dict[str, lease.Lease]:
+    def current(_notes: pathlib.Path, names: Any) -> dict[str, lease.Holder]:
         return {
-            name: lease.Lease("id", lease.host_name(), holders[name], False, False, now, now + lease.TTL)
+            name: lease.Owner("id", lease.host_name(), lease.Kind.DELEGATE, holders[name], None, now)
             for name in names
             if name in holders
         }

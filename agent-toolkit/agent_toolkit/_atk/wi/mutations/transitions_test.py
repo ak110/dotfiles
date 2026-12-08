@@ -53,8 +53,9 @@ def test_agent_reopens_terminal_entry_without_old_result(
     monkeypatch.setenv("AI_AGENT", "1")
     _disable_transition_git(monkeypatch)
 
+    instruction = ["--user-instruction"] if action == "hold" else []
     with pytest.raises(SystemExit) as first:
-        atk.main(["wi", action, source.name, f"--state={terminal_state}"], home=tmp_path)
+        atk.main(["wi", action, source.name, f"--state={terminal_state}", *instruction], home=tmp_path)
     assert first.value.code == 0
     destination = _test_entry_path(notes, source.name)
     assert destination.is_file()
@@ -64,7 +65,7 @@ def test_agent_reopens_terminal_entry_without_old_result(
 
     if action == "hold":
         with pytest.raises(SystemExit) as second:
-            atk.main(["wi", "unhold", source.name], home=tmp_path)
+            atk.main(["wi", "unhold", source.name, "--user-instruction"], home=tmp_path)
         assert second.value.code == 0
         assert _test_entry_path(notes, source.name).is_file()
         assert entry_state_of(source) == "inbox"
@@ -325,7 +326,7 @@ def test_cooldown_return_sets_one_utc_deadline_and_start_clears_it(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """複数AWIへ同じUTC期限と契機を設定し、再開時に期限と契機を除去する。  pyfltr: allow-comment"""
+    """複数AWIへ同じUTC期限と根拠を設定し、再開時に期限と根拠を除去する。  pyfltr: allow-comment"""
     notes = _setup_notes(tmp_path)
     first = _write_awi_file(notes, "first.md")
     second = _write_awi_file(notes, "second.md")
@@ -338,35 +339,48 @@ def test_cooldown_return_sets_one_utc_deadline_and_start_clears_it(
         action="return-to-inbox",
         filenames=["first.md", "second.md"],
         now=now,
-        cooldown_days=3,
-        cooldown_reason=" 上流の修正版の公開待ち（01-18の予定） ",
+        cooldown=mutation_transitions.Cooldown("2024-01-18T01:30:00+00:00", "公開予定日が01-18と告知されている"),
     )
 
     for path in (first, second):
         text = path.read_text(encoding="utf-8")
         assert "cooldown_until: '2024-01-18T01:30:00+00:00'" in text
-        assert "cooldown_reason: 上流の修正版の公開待ち（01-18の予定）\n" in text
+        assert "cooldown_reason: 公開予定日が01-18と告知されている\n" in text
+        assert "cooldown_recheck" not in text
     mutation_transitions.transition_entries(notes, action="start-processing", filenames=["first.md"], now=now)
     text = _test_entry_path(notes, "first.md").read_text(encoding="utf-8")
     assert "cooldown_until" not in text
     assert "cooldown_reason" not in text
 
 
+def _return_cli(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, *extra: str) -> int:
+    monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
+    with pytest.raises(SystemExit) as exc_info:
+        atk.main(["wi", "return-to-inbox", "first.md", *extra], home=tmp_path, now=_FIXED_DT)
+    return int(exc_info.value.code or 0)
+
+
 @pytest.mark.parametrize("reason", [None, "", "  "])
 def test_cooldown_return_without_reason_is_rejected_before_saving(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, reason: str | None
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    reason: str | None,
 ) -> None:
     notes = _setup_notes(tmp_path)
     _write_awi_file(notes, "first.md")
     _disable_transition_git(monkeypatch)
     mutation_transitions.transition_entries(notes, action="start-processing", filenames=["first.md"], now=_FIXED_DT)
+    capsys.readouterr()
 
-    with pytest.raises(_wi_web_input.WebInputError, match="解除の契機") as caught:
-        mutation_transitions.transition_entries(
-            notes, action="return-to-inbox", filenames=["first.md"], now=_FIXED_DT, cooldown_days=3, cooldown_reason=reason
-        )
+    extra = ["--cooldown-until", "2999-01-01T00:00:00+00:00"]
+    if reason is not None:
+        extra += ["--cooldown-reason", reason]
+    assert _return_cli(tmp_path, monkeypatch, *extra) != 0
 
-    assert "set-dependencies" in (caught.value.next_action or "")
+    err = capsys.readouterr().err
+    assert "期限の時刻の根拠" in err
+    assert "--recheck" in err
     assert entry_state_of(_test_entry_path(notes, "first.md")) == "processing"
 
 
@@ -378,7 +392,11 @@ def test_return_without_cooldown_clears_saved_deadline_and_reason(
     _disable_transition_git(monkeypatch)
     mutation_transitions.transition_entries(notes, action="start-processing", filenames=["first.md"], now=_FIXED_DT)
     mutation_transitions.transition_entries(
-        notes, action="return-to-inbox", filenames=["first.md"], now=_FIXED_DT, cooldown_days=3, cooldown_reason="利用枠の回復"
+        notes,
+        action="return-to-inbox",
+        filenames=["first.md"],
+        now=_FIXED_DT,
+        cooldown=mutation_transitions.Cooldown("2999-01-01T00:00:00+00:00", "利用枠の回復時刻が表示されている"),
     )
     mutation_transitions.transition_entries(notes, action="start-processing", filenames=["first.md"], now=_FIXED_DT)
 
@@ -389,53 +407,51 @@ def test_return_without_cooldown_clears_saved_deadline_and_reason(
     assert "cooldown_reason" not in text
 
 
-def test_cooldown_reason_without_deadline_is_rejected(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_cooldown_reason_without_deadline_is_rejected(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     notes = _setup_notes(tmp_path)
     _write_awi_file(notes, "first.md")
     _disable_transition_git(monkeypatch)
     mutation_transitions.transition_entries(notes, action="start-processing", filenames=["first.md"], now=_FIXED_DT)
+    capsys.readouterr()
 
-    with pytest.raises(_wi_web_input.WebInputError, match="--cooldown-reason"):
-        mutation_transitions.transition_entries(
-            notes, action="return-to-inbox", filenames=["first.md"], now=_FIXED_DT, cooldown_reason="理由だけ"
-        )
+    assert _return_cli(tmp_path, monkeypatch, "--cooldown-reason", "理由だけ") != 0
 
-
-def test_hold_records_holder_time_and_reason_and_unhold_clears_it(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    notes = _setup_notes(tmp_path)
-    path = _write_awi_file(notes, "first.md")
-    _disable_transition_git(monkeypatch)
-    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "session-1")
-    monkeypatch.setenv("AGENT_TOOLKIT_OWNER_SESSION", "owner-1")
-
-    mutation_transitions.transition_entries(
-        notes, action="hold", filenames=["first.md"], now=_FIXED_DT, hold_reason="本文の編集中"
-    )
-
-    parsed = frontmatter_parser.parse_frontmatter(path.read_text(encoding="utf-8"))
-    assert parsed is not None
-    record = parsed[0]["hold_record"]
-    assert record["session"] == "session-1"
-    assert record["owner"] == "owner-1"
-    assert record["reason"] == "本文の編集中"
-    assert record["at"] == _FIXED_DT.astimezone(datetime.UTC).replace(microsecond=0).isoformat()
-    assert record["host"]
-
-    mutation_transitions.transition_entries(notes, action="unhold", filenames=["first.md"], now=_FIXED_DT)
-    assert "hold_record" not in path.read_text(encoding="utf-8")
+    assert "--cooldown-reason" in capsys.readouterr().err
+    assert entry_state_of(_test_entry_path(notes, "first.md")) == "processing"
 
 
-def test_hold_reason_is_rejected_for_other_actions(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_cooldown_is_rejected_for_other_actions(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     notes = _setup_notes(tmp_path)
     _write_awi_file(notes, "first.md")
     _disable_transition_git(monkeypatch)
 
-    with pytest.raises(_wi_web_input.WebInputError, match="保留の理由"):
+    with pytest.raises(_wi_web_input.WebInputError, match="return-to-inboxでだけ"):
         mutation_transitions.transition_entries(
-            notes, action="start-processing", filenames=["first.md"], now=_FIXED_DT, hold_reason="理由"
+            notes,
+            action="start-processing",
+            filenames=["first.md"],
+            now=_FIXED_DT,
+            cooldown=mutation_transitions.Cooldown(recheck=True),
         )
+    assert entry_state_of(_test_entry_path(notes, "first.md")) == "inbox"
+
+
+def test_hold_does_not_record_holder(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    notes = _setup_notes(tmp_path)
+    path = _write_awi_file(notes, "first.md")
+    path.write_text(
+        path.read_text(encoding="utf-8").replace("type: awi\n", "type: awi\nhold_record:\n  host: old\n"),
+        encoding="utf-8",
+    )
+    _disable_transition_git(monkeypatch)
+
+    mutation_transitions.transition_entries(notes, action="hold", filenames=["first.md"], now=_FIXED_DT)
+
+    text = path.read_text(encoding="utf-8")
+    assert entry_state_of(path) == "hold"
+    assert "hold_record" not in text
 
 
 def test_hold_does_not_record_processing_origin(

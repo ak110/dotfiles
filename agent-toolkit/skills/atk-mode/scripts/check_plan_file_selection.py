@@ -136,6 +136,7 @@ def wi_list_target_checks(text: str, private_notes: pathlib.Path | str | None) -
     if unmarked:
         errors.append(
             f"詳細化が要るAWIに詳細化済みの印が無い: {', '.join(unmarked)}。"
-            "`atk wi edit --detail`（回答から作るAWIは`atk wi add --detailed --hold`）で詳細化を保存してから実装に着手する"
+            "`atk wi edit --detail`（回答から作るAWIは`atk wi add --detailed --start-processing`）"
+            "で詳細化を保存してから実装に着手する"
         )
     return errors

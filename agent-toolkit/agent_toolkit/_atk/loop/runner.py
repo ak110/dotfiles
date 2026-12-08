@@ -427,7 +427,7 @@ class _Loop:
                 now = time.monotonic()
                 if last_leases is None or now - last_leases >= leases.INTERVAL_SECONDS:
                     last_leases = now
-                    self._renew_leases()
+                    self._reconcile_leases()
                 woke = self._poll_waiters()
                 if woke or self._requested() or now - last_check >= _CHECK_SECONDS:
                     last_check = now
@@ -444,12 +444,12 @@ class _Loop:
         finally:
             self.waiter.close()
 
-    def _renew_leases(self) -> None:
-        # スーパーバイザーの会話IDが持つリースを延長する。  # pyfltr: allow-comment
+    def _reconcile_leases(self) -> None:
+        # 所有者が終わったWIを戻し、旧版のリースを移す。  # pyfltr: allow-comment
         # 結果はスーパーバイザーの記録へ残す（失敗の警告はreconcileが出す）。  # pyfltr: allow-comment
-        result = leases.renew(self.supervisor.supervisor_id, datetime.datetime.now(datetime.UTC))
-        if result is not None and result.renewed:
-            print(f"WIのリースを延長した: {', '.join(result.renewed)}", flush=True)
+        result = leases.reconcile(self.supervisor.supervisor_id, datetime.datetime.now(datetime.UTC))
+        if result is not None and result.updated:
+            print(f"WIの所有の記録を更新した: {', '.join(result.updated)}", flush=True)
 
     def _ensure_service(self, started: float) -> None:
         print("管理サービスの起動を確かめている", flush=True)
