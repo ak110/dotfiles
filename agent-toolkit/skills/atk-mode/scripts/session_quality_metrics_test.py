@@ -524,16 +524,16 @@ def test_unattributed_ci_observations_do_not_change_other_stage_population() -> 
 
 
 @pytest.mark.parametrize(
-    ("repo", "ref", "sha", "checkout", "expected"),
+    ("repo", "ref", "sha", "checkout", "attribution"),
     [
-        ("example/project", "main", "a", True, "success"),
-        ("example/project", "main", "a", False, "unknown"),
-        ("example/other", "main", "a", True, "unknown"),
-        ("example/project", "other", "a", True, "unknown"),
-        ("example/project", "main", "b", True, "unknown"),
+        ("example/project", "main", "a", True, "table"),
+        ("example/project", "main", "a", False, "push"),
+        ("example/other", "main", "a", True, "push"),
+        ("example/project", "other", "a", True, "push"),
+        ("example/project", "main", "b", True, "push"),
     ],
 )
-def test_ci_baseline_requires_recorded_checkout(repo: str, ref: str, sha: str, checkout: bool, expected: str) -> None:
+def test_ci_baseline_requires_recorded_checkout(repo: str, ref: str, sha: str, checkout: bool, attribution: str) -> None:
     url = f"https://github.com/{repo}/actions/runs/1"
     family = _family(
         [
@@ -551,20 +551,105 @@ def test_ci_baseline_requires_recorded_checkout(repo: str, ref: str, sha: str, c
         _with_checkout(family, (_REVIEW_ONE, "git@github.com:example/project.git", "main"))
     events = collect_quality_events(family, "process-wi")
     observation = next(row for row in events if row["stage"] == "ci")
-    assert (observation["identity"], observation["outcome"], observation["observed_outcome"]) == (url, expected, "success")
+    assert (observation["identity"], observation["outcome"], observation["observed_outcome"]) == (url, "success", "success")
+    assert observation["work"] == (
+        "table:reviewed.exec-review.tsv:CI"
+        if attribution == "table"
+        else f"push:github.com/{repo}:refs/heads/{ref}:{sha * 40}:CI"
+    )
+
+
+_PUSHED = "c" * 40
+_PUSH_URL = "https://github.com/example/project/actions/runs/"
+_PUSH_BASELINE = (
+    "atk run-script wait-ci -- --repo example/project --forge github --ref develop "
+    f"--source-ref '{_PUSHED}' --write-baseline '/ci/develop.json'"
+)
+_PUSH_WAIT = f"atk run-script wait-ci -- --baseline '/ci/develop.json' --sha '{_PUSHED}' --timeout 1080"
+
+
+def _push_rows(family: list[_CollectedRecord]) -> list[dict[str, Any]]:
+    return [
+        row
+        for row in first_pass_metrics(
+            collect_quality_events(family, "process-wi"),
+            datetime.datetime(2026, 10, 1, tzinfo=datetime.UTC),
+            datetime.datetime(2026, 12, 1, tzinfo=datetime.UTC),
+            include_ci_success_urls=True,
+        )
+        if row["stage"] == "ci"
+    ]
+
+
+def test_ci_push_without_review_table_counts_the_first_run_of_the_pushed_commit() -> None:
+    family = _family(
+        [
+            (_PUSH_BASELINE, "[wait_ci] baseline保存: /ci/develop.json (0件)\n"),
+            (_PUSH_WAIT, f"CI: completed/failure {_PUSH_URL}1\n"),
+            (_PUSH_WAIT, f"CI: completed/success {_PUSH_URL}2\n"),
+        ]
+    )
+    (ci,) = _push_rows(family)
+    assert (ci["observed_count"], ci["first_success_count"]) == (1, 0)
+    (unit,) = [unit for unit in ci["units"] if unit["work"].startswith("push:")]
+    assert unit["work"] == f"push:github.com/example/project:refs/heads/develop:{_PUSHED}:CI"
+    assert (unit["first_outcome"], unit["run_url"], unit["attempts"]) == ("failure", f"{_PUSH_URL}1", 2)
+    assert unit["review_tables"] == []
 
 
 @pytest.mark.parametrize(
-    ("review_repo", "explicit_plan", "async_start", "expected"),
+    "steps",
     [
-        ("example/a", True, False, "success"),
-        ("example/a", True, True, "success"),
-        ("example/b", True, False, "unknown"),
-        ("example/a", False, False, "unknown"),
+        [
+            (_PUSH_BASELINE, "[wait_ci] baseline保存: /ci/develop.json (1件)\n"),
+            (_PUSH_WAIT, f"CI: completed/success {_PUSH_URL}3"),
+        ],
+        [(_PUSH_WAIT, f"CI: completed/success {_PUSH_URL}3")],
+        [
+            (_PUSH_BASELINE, "[wait_ci] baseline保存: /ci/develop.json (0件)\n"),
+            (_PUSH_WAIT + " --follow-cancelled", f"CI: completed/success {_PUSH_URL}3"),
+        ],
+        [
+            (_PUSH_BASELINE, "[wait_ci] baseline保存: /ci/develop.json (0件)\n"),
+            (_PUSH_WAIT.replace(_PUSHED, "d" * 40), f"CI: completed/success {_PUSH_URL}3"),
+        ],
+        [
+            (
+                _PUSH_BASELINE.replace(f"--source-ref '{_PUSHED}'", "--source-ref HEAD"),
+                "[wait_ci] baseline保存: /ci/develop.json (0件)\n",
+            ),
+            (_PUSH_WAIT.replace(f" --sha '{_PUSHED}'", ""), f"CI: completed/success {_PUSH_URL}3"),
+        ],
+    ],
+    ids=["rerun-of-the-same-commit", "baseline-of-another-record", "follow-cancelled", "other-sha", "unresolved-sha"],
+)
+def test_ci_push_is_not_first_without_an_empty_baseline_of_the_same_record(steps: list[tuple[str, str]]) -> None:
+    family = _family(steps)
+    if len(steps) == 1:
+        family.insert(
+            0,
+            _family([(_PUSH_BASELINE, "[wait_ci] baseline保存: /ci/develop.json (0件)\n")])[0]._replace(
+                record_id="claude:other"
+            ),
+        )
+    observation = next(
+        row for row in collect_quality_events(family, "process-wi") if row["stage"] == "ci" and row["identity"] != "missing"
+    )
+    assert (observation["outcome"], observation["observed_outcome"]) == ("unknown", "success")
+    assert all(row["observed_count"] == 0 for row in _push_rows(family))
+
+
+@pytest.mark.parametrize(
+    ("review_repo", "explicit_plan", "async_start", "attribution"),
+    [
+        ("example/a", True, False, "table"),
+        ("example/a", True, True, "table"),
+        ("example/b", True, False, "push"),
+        ("example/a", False, False, "push"),
     ],
 )
 def test_ci_scope_belongs_to_the_launched_reviewer_not_the_waiting_parent(
-    review_repo: str, explicit_plan: bool, async_start: bool, expected: str
+    review_repo: str, explicit_plan: bool, async_start: bool, attribution: str
 ) -> None:
     url = "https://github.com/example/a/actions/runs/1"
     launch, result = _review_route(_REVIEW_ONE, "work", "a" * 40)
@@ -607,23 +692,28 @@ def test_ci_scope_belongs_to_the_launched_reviewer_not_the_waiting_parent(
     )
     _with_checkout(family, (_REVIEW_ONE, f"https://github.com/{review_repo}.git", "main"))
     result_event = next(row for row in collect_quality_events(family, "process-wi") if row["stage"] == "ci")
-    assert (result_event["identity"], result_event["outcome"], result_event["observed_outcome"]) == (url, expected, "success")
+    assert (result_event["identity"], result_event["outcome"], result_event["observed_outcome"]) == (url, "success", "success")
+    assert result_event["work"] == (
+        "table:work.exec-review.tsv:CI"
+        if attribution == "table"
+        else "push:github.com/example/a:refs/heads/main:" + "a" * 40 + ":CI"
+    )
 
 
 @pytest.mark.parametrize(
-    ("compound", "two_results", "repo", "expected", "extraneous"),
+    ("compound", "two_results", "repo", "attribution", "extraneous"),
     [
-        (False, False, "a", "success", ""),
-        (False, False, "b", "unknown", ""),
-        (False, True, "a", "unknown", ""),
-        (True, True, "b", "unknown", ""),
-        (True, False, "b", "unknown", ""),
-        (False, False, "b", "unknown", "comment"),
-        (False, False, "b", "unknown", "unused"),
+        (False, False, "a", "table", ""),
+        (False, False, "b", "push", ""),
+        (False, True, "a", "push", ""),
+        (True, True, "b", "push", ""),
+        (True, False, "b", "push", ""),
+        (False, False, "b", "push", "comment"),
+        (False, False, "b", "push", "unused"),
     ],
 )
 def test_ci_wait_does_not_assign_one_plan_to_multiple_codex_launches(
-    compound: bool, two_results: bool, repo: str, expected: str, extraneous: str
+    compound: bool, two_results: bool, repo: str, attribution: str, extraneous: str
 ) -> None:
     plan, result = _review_route(_REVIEW_ONE, "work", "a" * 40)
     other = _approved_review("a" * 40)[1]
@@ -673,7 +763,12 @@ def test_ci_wait_does_not_assign_one_plan_to_multiple_codex_launches(
         (_REVIEW_TWO, "https://github.com/example/b.git", "main"),
     )
     observed = next(row for row in collect_quality_events(family, "process-wi") if row["stage"] == "ci")
-    assert (observed["identity"], observed["outcome"], observed["observed_outcome"]) == (url, expected, "success")
+    assert (observed["identity"], observed["outcome"], observed["observed_outcome"]) == (url, "success", "success")
+    assert observed["work"] == (
+        "table:work.exec-review.tsv:CI"
+        if attribution == "table"
+        else f"push:github.com/example/{repo}:refs/heads/main:{'a' * 40}:CI"
+    )
 
 
 def _codex_family(record_id: str, calls: list[tuple[str, str | list[str], str]]) -> _CollectedRecord:
