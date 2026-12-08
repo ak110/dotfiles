@@ -83,6 +83,8 @@ def test_extract_failed_tests_reads_summary_lines_only() -> None:
             "2026-12-07T21:39:04.8003027Z FAILED pkg/a_test.py::test_x[True-## a] - AssertionError: 失敗",
             "2026-12-07T21:39:04.8003027Z ERROR pkg/b_test.py - ImportError: x",
             "2026-12-07T21:39:04.8003027Z FAILED pkg/c_test.py::TestC::test_y",
+            "FAILED test_delimiter.py::test_delimiter[actual - expected] - assert 0 == 1",
+            "FAILED test_delimiter.py::test_end[a - b]",
             "2026-12-07T21:39:05.0000000Z ERROR: Process completed with exit code 1.",
         ]
     )
@@ -90,4 +92,6 @@ def test_extract_failed_tests_reads_summary_lines_only() -> None:
         "pkg/a_test.py::test_x[True-## a]",
         "pkg/b_test.py",
         "pkg/c_test.py::TestC::test_y",
+        "test_delimiter.py::test_delimiter[actual - expected]",
+        "test_delimiter.py::test_end[a - b]",
     ]
