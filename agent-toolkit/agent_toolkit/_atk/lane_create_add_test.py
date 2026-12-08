@@ -12,6 +12,7 @@ import pytest
 
 from agent_toolkit._atk import lane, lane_records
 from agent_toolkit._testing import git_repository, lane_support
+from agent_toolkit._testing.lane_integration_support import _integration_args
 from agent_toolkit._testing.lane_support import _invoke
 
 pytestmark = [pytest.mark.usefixtures("own_process_tree"), pytest.mark.usefixtures("leaf_git_commands")]
@@ -52,20 +53,7 @@ def _integrate(
     manifest.write_text(
         json.dumps({"plans": [], "wis": rows, "processed_wis": processed, "verification": []}), encoding="utf-8"
     )
-    return _invoke(
-        capsys,
-        "integrate",
-        "--record",
-        record["record_path"],
-        "--reviewed-head",
-        head,
-        "--target-worktree",
-        str(repo),
-        "--target-branch",
-        "main",
-        "--manifest",
-        str(manifest),
-    )
+    return _invoke(capsys, *_integration_args(record, repo, manifest, head))
 
 
 def _ready_lane(
