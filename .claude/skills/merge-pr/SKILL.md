@@ -57,15 +57,21 @@ description: 「PRをマージして」などの明示的な依頼を受けた�
 5. マージ後にリリースを統合先へ取り込む。
    1. `git fetch origin master`の後、PRの`mergeCommit.oid`と`origin/master`が一致することを確かめ、以降のGit操作は`origin/master`を基準にする。
    2. `git worktree list --porcelain`で`branch refs/heads/develop`を持つ統合先worktreeを探す。
-      統合先が1件なら `git fetch origin develop` で取得した `origin/develop` の完全OIDを記録し、
-      `atk lane merge-release` にそのOIDを `--upstream-head`、確認した `origin/master` の完全OIDを `--release-head` で渡す。
+      統合先が1件なら `git fetch origin develop` で取得した `origin/develop` の完全OIDを記録する。
+      リリースのPRなら、取り込みの前にそのOIDでstatuslineの版を照合する（`release-dotfiles`の工程2の照合の2回目）。
+      `BASE_SHA=<release branchの元にした候補の完全OID> CURRENT_SHA=<記録したOID> uv run --frozen python scripts/check_statusline_version.py`を実行し、終了0の時だけ次へ進む。
+      候補の完全OIDは`release-dotfiles`の報告か、マージコミットの第二親から`git merge-base <第二親> <記録したOID>`で得る。
+      終了1なら、候補より後のstatuslineの変更が候補の版のまま残っている。
+      取り込みへ進まずに下の停止に従って止め、比較先のOID、候補の版、差分のファイルを添えて、`agent-toolkit:process-wi/SKILL.md`「CI修正」と同じ経路で`develop`の版上げを返す。
+      再開した時は`origin/develop`を取り直し、新しい完全OIDで照合し直してから使う。
+      照合が通ったOIDだけを、`atk lane merge-release` の `--upstream-head` へ渡し、確認した `origin/master` の完全OIDを `--release-head` で渡す。
       CLIは排他の中で公開済みの上流へfast-forwardしてから取り込むため、遅れは解消し、未公開の変更の上には取り込まない。
       同じ担当が、返った `merged_head` を公開の記録へ直ちに保存して候補に固定し、`agent-toolkit:publish-changes` の認可・差分・検証の条件をこのOIDで満たしてから公開する。
       検証中にローカルの `develop` が進んでも候補を差し替えない。
       直前に上流を再取得し、記録したOIDから進んでいなければ `git push --dry-run --porcelain origin <merged_head>:refs/heads/develop` で宛先を確認し、同じrefspecで送る（強制更新禁止）。
       取り込み済みで候補と上流が同じ場合はpushせず、そのOIDのCIを照会する。
       成功したpushは同じ公開先・`develop` push・完全OIDのCIで起動を確かめ、runと検収結果を `master` の結果と分けて返す。
-      統合先が無いか、未公開の変更・未commitの変更・中断状態・競合があるか、上流が進んだか、公開の条件を満たせない場合は、その工程を止める。
+      統合先が無いか、未公開の変更・未commitの変更・中断状態・競合があるか、statuslineの照合が通らないか、上流が進んだか、公開の条件を満たせない場合は、その工程を止める。
       競合時に残すのは公開済み上流へのfast-forwardまでとし、巻き戻しや強制pushはしない。
       `master` と公開済み `develop` のOID、取得した候補OID、停止理由と再開条件をオーケストレーターに返し、公開担当へ再開を、CI失敗ならCI修正担当へ修正を渡す。
       再開は記録した候補で未完了の工程から行う。

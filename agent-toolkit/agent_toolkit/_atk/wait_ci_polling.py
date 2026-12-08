@@ -41,7 +41,7 @@ from agent_toolkit._atk.wait_ci_records import (
     WaitRunListFn,
     _all_completed,
     _emit_cancelled_jobs,
-    _emit_failure_summary,
+    _emit_failures,
     _emit_summary,
     _failure_next_action,
     _failures,
@@ -226,8 +226,7 @@ def _wait_for_completion(
             return early, runs, elapsed
         if _snapshot_completed(runs, jobs):
             _emit_summary(runs)
-            for failure in _failures(runs, jobs, forge):
-                _emit_failure_summary(*failure)
+            _emit_failures(_failures(runs, jobs, forge), forge)
             if _all_success(runs):
                 return _finish(EXIT_SUCCESS, _NEXT_ACTION_SUCCESS), runs, elapsed
 
