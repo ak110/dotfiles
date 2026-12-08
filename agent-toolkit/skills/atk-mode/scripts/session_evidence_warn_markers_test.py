@@ -9,7 +9,7 @@ import pathlib
 import pytest
 import session_review_evidence as evidence
 from agent_toolkit._testing.helpers import _write_transcript
-from agent_toolkit._testing.session_evidence_support import read_jsonl
+from agent_toolkit._testing.session_evidence_support import hook_context, read_jsonl
 from session_evidence_warn import warning_count_main
 
 
@@ -613,3 +613,27 @@ def test_schema_definitions_are_not_runtime_warnings(
     candidates = (bundle / "candidates.jsonl").read_text(encoding="utf-8")
     assert "定義の説明文" not in candidates
     assert ("実際の警告" in candidates) is runtime
+
+
+@pytest.mark.parametrize(("written", "expected"), [("2026-11-26T23:00:00Z", 0), ("2026-11-27T12:00:00Z", 1)])
+def test_warning_count_skips_records_last_written_before_the_range(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    written: str,
+    expected: int,
+) -> None:
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
+    transcript = tmp_path / "claude" / "projects" / "repo" / "session.jsonl"
+    transcript.parent.mkdir(parents=True)
+    notice = "[auto-generated: agent-toolkit/fixture][warn] 対象を確認する"
+    hook = {"timestamp": "2026-11-27T10:00:00Z", **hook_context([notice], tool_use_id="hook-1", hook_name=None)}
+    transcript.write_text(json.dumps(hook, ensure_ascii=False) + "\n", encoding="utf-8")
+    stamp = datetime.datetime.fromisoformat(written).timestamp()
+    os.utime(transcript, (stamp, stamp))
+
+    code = warning_count_main(["--source", "fixture", "--since", "2026-11-27T00:00:00Z", "--until", "2026-11-28T00:00:00Z"])
+
+    assert code == 0
+    assert json.loads(capsys.readouterr().out)["sources"]["fixture"]["occurrences"] == expected
