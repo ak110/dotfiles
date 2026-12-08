@@ -132,6 +132,7 @@ class Element {{
     this.dataset = {{}};
     this.attributes = {{}};
     this.listeners = {{}};
+    this.registeredListeners = {{}};
     this.parentNode = null;
     this.ownText = '';
     this.value = '';
@@ -221,7 +222,37 @@ class Element {{
   setAttribute(name, value) {{ this.attributes[name] = String(value); }}
   getAttribute(name) {{ return this.attributes[name] ?? null; }}
   removeAttribute(name) {{ delete this.attributes[name]; }}
-  addEventListener(name, handler) {{ this.listeners[name] = handler; }}
+  // DOMと同じく同じイベントへ複数の処理を登録でき、captureの処理を先に呼び、stopImmediatePropagationで以後を止める。
+  // 試験は`listeners[name](event)`で発火し、呼んだ処理のうち最後の戻り値を受け取る。
+  addEventListener(name, handler, options) {{
+    const capture = options === true || Boolean(options?.capture);
+    const registered = (this.registeredListeners[name] ??= []);
+    if (registered.some(entry => entry.handler === handler && entry.capture === capture)) return;
+    registered.push({{handler, capture}});
+    this.listeners[name] = (event = {{}}) => {{
+      let stopped = false;
+      event.preventDefault ??= () => {{ event.defaultPrevented = true; }};
+      event.stopPropagation ??= () => {{}};
+      const stopImmediate = event.stopImmediatePropagation;
+      event.stopImmediatePropagation = () => {{
+        stopped = true;
+        stopImmediate?.call(event);
+      }};
+      let result;
+      for (const entry of [...registered.filter(item => item.capture), ...registered.filter(item => !item.capture)]) {{
+        if (stopped) break;
+        result = entry.handler.call(this, event);
+      }}
+      return result;
+    }};
+  }}
+  removeEventListener(name, handler, options) {{
+    const capture = options === true || Boolean(options?.capture);
+    const registered = this.registeredListeners[name] ?? [];
+    const index = registered.findIndex(entry => entry.handler === handler && entry.capture === capture);
+    if (index >= 0) registered.splice(index, 1);
+    if (!registered.length) delete this.listeners[name];
+  }}
   querySelector(selector) {{ return this.querySelectorAll(selector)[0] ?? null; }}
   querySelectorAll(selector) {{
     const matches = child => selector.split(',').some(part => {{
