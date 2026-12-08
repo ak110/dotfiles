@@ -109,7 +109,7 @@ def build_tell_parser(parser: argparse.ArgumentParser) -> None:
         "text",
         nargs="?",
         metavar="TEXT",
-        help="ユーザーの指示の欄。ユーザーの発話の逐語か、ユーザーが合意した提案の文面だけを渡す",
+        help="ユーザーの指示の欄。ユーザーの発話の逐語か、送り手が補ってユーザーが認めた文面だけを渡す",
     )
     parser.add_argument(
         "--note",
@@ -156,7 +156,7 @@ def _said_at(value: str) -> float:
 
 
 def cmd_tell(args: argparse.Namespace) -> int:
-    """ユーザーと合意した内容をスーパーバイザーの受付箱へ置き、伝言のIDを示す。  pyfltr: allow-comment
+    """ユーザーの指示をスーパーバイザーの受付箱へ置き、伝言のIDを示す。  pyfltr: allow-comment
 
     スーパーバイザーはオーケストレーターのturnの区切りで次の伝言に含めて送る。
     取り消しと置き換えも受付箱を通し、スーパーバイザーが未配達なら取り下げ、配達済みなら定型の知らせを送る。
@@ -178,7 +178,7 @@ def cmd_tell(args: argparse.Namespace) -> int:
         record["release"] = target
     else:
         if not text:
-            outcome.report_failure("伝える本文が空", next_action="ユーザーと合意した内容を本文に渡す")
+            outcome.report_failure("伝える本文が空", next_action="伝えるユーザーの指示を本文に渡す")
             return USAGE_ERROR
         record["text"] = text
         if args.note and args.note.strip():

@@ -133,7 +133,7 @@ WIの宛先は`atk wi add --target-branch <系統>`またはfrontmatterの`targe
 ### process-loopへの介入と停止
 
 様子がおかしい時は、会話で`/agent-toolkit:atk-mode intervene <気になった事象>`を起動する。
-記録と担当の会話から事実を確認し、合意した内容を`atk wi process-loop tell`でオーケストレーターへ伝える（新しい依頼はAWIとして登録すれば次の選定に入る）。
+記録と担当の会話から事実を示し、ユーザーの指示を`atk wi process-loop tell`でオーケストレーターへ伝える（新しい依頼はAWIとして登録すれば次の選定に入る）。
 
 停止は`atk wi process-loop stop`で行う。
 オーケストレーターを区切りで止めてスーパーバイザーを終える（担当とリースは残り、次の`run`で読み直して再開する）。

@@ -112,7 +112,7 @@ def _build_options(
         "PATH": cli_env["PATH"],
         plugin_environment.RUNTIME_DATA_ENV: cli_env[plugin_environment.RUNTIME_DATA_ENV],
     }
-    env.update(_delegated_session.handoff_environment(handoff_prompt))
+    env.update(_delegated_session.launch_environment(handoff_prompt))
     cli_instructions = cli_runtime_instructions(plugin_root)
     # CLIのturn状態の報告（`SystemMessage`のsubtype `session_state_changed`）を受け取る。
     # Claude Agent SDKはこの変数が無い場合だけ報告を自身の判定用に要求し、呼び出し側のストリームから除く。
@@ -190,7 +190,7 @@ def _build_options(
             isolation_keys=connection_settings.isolation_keys(connection),
             cwd=cwd,
             project_settings=not lightweight,
-            drop_parent_env=frozenset({_delegated_session.HANDOFF_PATH_ENV}),
+            drop_parent_env=frozenset({_delegated_session.HANDOFF_PATH_ENV, _delegated_session.SLOT_PRIORITY_ENV}),
             startup_overrides=startup_features.CLAUDE_SETTINGS if profile != "full" else None,
         )
         if isinstance(options["settings"], claude_settings.SettingsFile):

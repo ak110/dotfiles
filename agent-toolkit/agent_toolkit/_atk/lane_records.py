@@ -208,11 +208,34 @@ def lane_locked(record_path: pathlib.Path, *, blocking: bool = True) -> Generato
 def retire_record(path: pathlib.Path, lock: LaneLock) -> None:
     """登録を消し、ロックと空になった置き場所も解放時に消す。  pyfltr: allow-comment"""
     path.unlink(missing_ok=True)
+    ci_fix_marker(path).unlink(missing_ok=True)
     lock.retire()
 
 
+def ci_fix_marker(record_path: pathlib.Path) -> pathlib.Path:
+    """CI修正担当を起動したレーンの印。統合時検証が共有の実行枠を優先で取る。
+
+    統合は登録を読み込んだまま保存し直すため、登録の外のファイルに置いて統合中の起動でも失わない。  pyfltr: allow-comment
+    """
+    return record_path.with_suffix(".ci-fix")
+
+
+def mark_ci_fix(worktree: pathlib.Path) -> pathlib.Path | None:
+    resolved = worktree.resolve()
+    root = lanes_root()
+    for record in sorted(root.glob("*/*.json")) if root.is_dir() else []:
+        try:
+            value = json.loads(record.read_text(encoding="utf-8"))
+        except OSError, UnicodeError, ValueError:
+            continue
+        if isinstance(value, dict) and value.get("worktree") and pathlib.Path(value["worktree"]).resolve() == resolved:
+            atomic_file.atomic_write(ci_fix_marker(record), "")
+            return record
+    return None
+
+
 def sweep(state_root: pathlib.Path | None = None) -> None:
-    """登録の無いロック・旧形式の回収結果の索引・空の置き場所を消す。使用中のロックは残す。
+    """登録の無いロック・CI修正の印・旧形式の回収結果の索引・空の置き場所を消す。使用中のロックは残す。
 
     回収の後とagents_serverの定期の片付けが呼ぶ。期限を待たないのは、
     登録の無いロックと索引が判定に使われないためである。 pyfltr: allow-comment
@@ -227,6 +250,8 @@ def sweep(state_root: pathlib.Path | None = None) -> None:
                     item.unlink()
                 elif item.name == "operation.lock":
                     unused_locks.remove_if_unused(item, unused=lambda: True)
+                elif item.suffix == ".ci-fix" and not item.with_suffix(".json").exists():
+                    item.unlink()
                 elif item.suffix == ".lock":
                     record = item.with_suffix(".json")
                     if not record.exists():

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import pathlib
+import subprocess
 import typing
 
 import pytest
@@ -122,3 +124,25 @@ def test_review_session_batch_runs_when_sol_family_is_missing(
     assert manifest["analysis_succeeded"] and manifest["status"] == "completed"
     assert not session_review.pending()
     _assert_started_with_claude(engine_env, _NO_SOL_REASON)
+
+
+def test_shared_row_key_added_by_newer_version_does_not_fail_preflight(
+    engine_env: _Env, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """新しい版が共有設定の行へ足したキーがあっても、起動前確認でorchestrateのモデル設定を読める。  pyfltr: allow-comment"""
+    set_orchestrate_environment(monkeypatch, "claude:opus[1m]/medium")
+    monkeypatch.delenv("AGENT_TOOLKIT_CONFIG_ORCHESTRATE_MODEL")
+    notes = engine_env.repo.parent / "notes"
+    table = {"codex:a": {"codex_usage_limit_wait": "always", "codex_future_guard": "true"}}
+    settings = {"orchestrate_model": "claude:opus[1m]/medium", "account_settings": json.dumps(table)}
+    (notes / "atk-config.json").write_text(json.dumps(settings) + "\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(notes), "add", "atk-config.json"], check=True)
+    subprocess.run(["git", "-C", str(notes), "commit", "-qm", "settings"], check=True)
+
+    code, _out, err = _run(["--target-repo", str(engine_env.repo), "my-skill"], capsys)
+
+    assert code == 0, err
+    (session,) = _records(engine_env, "session")
+    assert session["name"] == "claude"
+    (log_path,) = _log_files(engine_env)
+    assert "run-skill-preflight-model-config" not in log_path.read_text(encoding="utf-8")

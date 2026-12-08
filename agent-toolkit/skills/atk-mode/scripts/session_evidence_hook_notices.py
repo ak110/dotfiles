@@ -231,12 +231,18 @@ def _collect_hook_records(value: Any, found: list[dict[str, Any]]) -> None:
 def _hook_notice_bodies(hook_record: dict[str, Any]) -> list[str]:
     bodies = []
     for body in _raw_hook_notice_bodies(hook_record):
-        path = persisted_output_reference.reference_path(body)
-        if path is None:
+        # 欄に本文を残す退避は欄の本文だけを数え、退避先は読めるかだけ確かめる。  pyfltr: allow-comment
+        # 全文の退避は退避先を数える。  pyfltr: allow-comment
+        if (split := persisted_output_reference.codex_details_reference(body)) is not None:
+            inline, path = split
+            bodies.append(inline)
+        elif (path := persisted_output_reference.reference_path(body)) is None:
             bodies.append(body)
             continue
         try:
-            bodies.append(path.read_text(encoding="utf-8"))
+            saved = path.read_text(encoding="utf-8")
+            if split is None:
+                bodies.append(saved)
         except (OSError, UnicodeError) as error:
             bodies.append(
                 next_action.with_next_action(

@@ -1,0 +1,446 @@
+import asyncio
+import contextlib
+import dataclasses
+import socket
+import tempfile
+import threading
+from collections.abc import AsyncGenerator, Callable, Generator
+from pathlib import Path
+from typing import Any
+
+import playwright.async_api
+import pytest
+import pytest_asyncio
+
+from agent_toolkit._atk import usage_refresh
+from agent_toolkit._atk.serve import app as serve_app
+from agent_toolkit._atk.serve import config, timings, wi_operations
+from agent_toolkit._atk.serve import plans as serve_plans
+from agent_toolkit._atk.serve import sessions as serve_sessions
+from agent_toolkit._atk.serve import state as serve_state
+from agent_toolkit._atk.wi import sync as wi_sync
+from agent_toolkit._common import state_paths
+from agent_toolkit._plan import creation_times as plan_creation_times
+from agent_toolkit._testing.pytest_plugin import _BROWSER_CONTEXTS, _BROWSER_EVIDENCE, _BROWSER_SAVE_ERRORS
+
+_SERVER_START_TIMEOUT_SEC = 10.0
+
+
+async def _hold_route(
+    route: playwright.async_api.Route,
+    *,
+    started: asyncio.Event,
+    release: asyncio.Event,
+) -> None:
+    started.set()
+    await release.wait()
+    await route.continue_()
+
+
+async def _observe_screen_requests(page: playwright.async_api.Page) -> None:
+    await page.add_init_script(
+        """(() => {
+          // completedByUrlは、同じパスへ並行する別条件の取得と区別して特定の要求の本文消費を待つ試験が使う。
+          const probe = window.__screenRequests = {
+            pending: 0, completed: {}, completedByUrl: {}, opened: {}, subscribed: {}, heartbeats: {}
+          };
+          const observed = new Set(['/api/entries', '/api/repos', '/api/sessions/list', '/api/plans/files']);
+          const originalFetch = window.fetch.bind(window);
+          window.fetch = async (...args) => {
+            const requestUrl = new URL(args[0]?.url || args[0], location.href);
+            const path = requestUrl.pathname;
+            if (!observed.has(path)) return originalFetch(...args);
+            probe.pending++;
+            let finished = false;
+            const finish = () => { if (!finished) { finished = true; probe.pending--; } };
+            try {
+              const response = await originalFetch(...args);
+              for (const method of ['json', 'text']) {
+                const consume = response[method].bind(response);
+                response[method] = async (...params) => {
+                  try {
+                    const value = await consume(...params);
+                    probe.completed[path] = (probe.completed[path] || 0) + 1;
+                    probe.completedByUrl[requestUrl.href] = (probe.completedByUrl[requestUrl.href] || 0) + 1;
+                    return value;
+                  } finally { finish(); }
+                };
+              }
+              return response;
+            } catch (error) { finish(); throw error; }
+          };
+          const NativeEventSource = window.EventSource;
+          window.EventSource = class extends NativeEventSource {
+            constructor(url, options) {
+              super(url, options);
+              const path = new URL(url, location.href).pathname;
+              this.addEventListener('open', () => { probe.opened[path] = (probe.opened[path] || 0) + 1; });
+              this.addEventListener('subscribed', () => { probe.subscribed[path] = (probe.subscribed[path] || 0) + 1; });
+              this.addEventListener('heartbeat', () => {
+                probe.heartbeats[path] = (probe.heartbeats[path] || 0) + 1;
+              });
+            }
+          };
+        })();"""
+    )
+
+
+async def _wait_screen_requests_consumed(page: playwright.async_api.Page, streams: tuple[str, ...]) -> None:
+    await page.wait_for_function(
+        """paths => {
+          const probe = window.__screenRequests;
+          // 計画・セッションはヘッダーのopen後に購読を登録する。WIの独立したSSE経路はopenで同期する。
+          return probe && paths.every(path => (path === '/api/events' ? probe.opened : probe.subscribed)[path] > 0)
+            && probe.pending === 0;
+        }""",
+        arg=list(streams),
+    )
+
+
+class _BrowserMutation(wi_sync.Mutation):
+    def commit(self, *_args: object, **_kwargs: object) -> int | None:
+        return 0
+
+
+@dataclasses.dataclass(frozen=True)
+class _BrowserStorage(wi_sync.Storage):
+    """外部Gitとプロセス間ロックを使わず、試験内の更新を直列化する。"""
+
+    lock: Any = dataclasses.field(default_factory=threading.RLock)
+
+    @contextlib.contextmanager
+    def mutation(
+        self, private_notes: Path, *, push_pending: bool = False, skip_push: bool = False
+    ) -> Generator[wi_sync.Mutation]:
+        del push_pending, skip_push
+        with self.lock:
+            yield _BrowserMutation(private_notes, skip_push=True)
+
+
+class _BrowserOperations(wi_operations.Operations):
+    """製品の更新処理を通し、画面の待機制御と呼出し記録を付加する。"""
+
+    def __init__(self, private_notes: Path) -> None:
+        super().__init__(private_notes, index_cache_path=None)
+        self._storage = _BrowserStorage(local_only=True)
+        self.delay_edit = False
+        self.edit_started = threading.Event()
+        self.edit_release = threading.Event()
+        self.edit_release.set()
+        self.edit_calls = 0
+        self.answer_calls = 0
+        self.delay_remove = False
+        self.remove_started = threading.Event()
+        self.remove_release = threading.Event()
+        self.remove_release.set()
+        self.remove_calls = 0
+        self.last_transition: tuple[str, list[str], str | None] | None = None
+        self.add_calls: list[dict[str, Any]] = []
+        self.batch_calls: list[str] = []
+        self.delay_user_comment = False
+        self.user_comment_started = threading.Event()
+        self.user_comment_release = threading.Event()
+        self.user_comment_release.set()
+        self.user_comment_calls = 0
+
+    def sync(self) -> bool:
+        return True
+
+    def background_sync(self, begin: Callable[[], bool]) -> bool | None:
+        return False if begin() else None
+
+    def user_comment(self, state: str, filename: str, comment: str, expected_content: str) -> bool:
+        self.user_comment_calls += 1
+        if self.delay_user_comment:
+            self.user_comment_started.set()
+            if not self.user_comment_release.wait(timeout=5):
+                raise TimeoutError("ユーザーコメント保存の解放を待機できませんでした")
+            self.delay_user_comment = False
+        return super().user_comment(state, filename, comment, expected_content)
+
+    def edit(self, state: str, filename: str, content: str, expected_content: str | None = None) -> bool:
+        self.edit_calls += 1
+        result = super().edit(state, filename, content, expected_content)
+        if self.delay_edit:
+            self.edit_started.set()
+            if not self.edit_release.wait(timeout=5):
+                raise TimeoutError("編集処理の解放を待機できませんでした")
+            self.delay_edit = False
+        return result
+
+    def transition(self, action: str, filenames: list[str], **kwargs: Any) -> list[str]:
+        self.last_transition = (action, filenames, kwargs.get("note"))
+        result = super().transition(action, filenames, **kwargs)
+        if action == "remove":
+            self.remove_calls += 1
+            if self.delay_remove:
+                self.remove_started.set()
+                if not self.remove_release.wait(timeout=5):
+                    raise TimeoutError("削除処理の解放を待機できませんでした")
+                self.delay_remove = False
+        return result
+
+    def add(
+        self,
+        messages: list[str],
+        *,
+        entry_type: str,
+        target_repo: str | None,
+        scope: str | None = None,
+        question_type: str | None = None,
+        choices: list[str] | None = None,
+        target_branch: str | None = None,
+    ) -> list[str]:
+        self.add_calls.append({"messages": messages, "target_repo": target_repo})
+        return super().add(
+            messages,
+            entry_type=entry_type,
+            target_repo=target_repo,
+            scope=scope,
+            question_type=question_type,
+            choices=choices,
+            target_branch=target_branch,
+        )
+
+    def add_batch(self, text: str) -> dict[str, object]:
+        self.batch_calls.append(text)
+        return super().add_batch(text)
+
+    def answer_uwi(self, filename: str, answer: str, expected_content: str | None = None, state: str | None = None) -> bool:
+        self.answer_calls += 1
+        return super().answer_uwi(filename, answer, expected_content, state)
+
+    def arm_edit_delay(self) -> None:
+        self.delay_edit = True
+        self.edit_started.clear()
+        self.edit_release.clear()
+
+    def arm_remove_delay(self) -> None:
+        self.delay_remove = True
+        self.remove_started.clear()
+        self.remove_release.clear()
+
+    def arm_user_comment_delay(self) -> None:
+        self.delay_user_comment = True
+        self.user_comment_started.clear()
+        self.user_comment_release.clear()
+
+
+@dataclasses.dataclass
+class _BrowserHarness:
+    page: playwright.async_api.Page
+    context: playwright.async_api.BrowserContext
+    root: Path
+    current_state: serve_state.ServeState
+    operations: _BrowserOperations
+    base_url: str
+
+
+def _reserve_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server_socket:
+        server_socket.bind(("127.0.0.1", 0))
+        return int(server_socket.getsockname()[1])
+
+
+async def _wait_for_server(port: int) -> None:
+    deadline = asyncio.get_running_loop().time() + _SERVER_START_TIMEOUT_SEC
+    while True:
+        try:
+            reader, writer = await asyncio.open_connection("127.0.0.1", port)
+        except OSError as error:
+            if asyncio.get_running_loop().time() >= deadline:
+                raise TimeoutError("テスト用サーバーが起動しませんでした") from error
+            await asyncio.sleep(0.01)
+            continue
+        writer.close()
+        await writer.wait_closed()
+        del reader
+        return
+
+
+@pytest_asyncio.fixture(loop_scope="session", name="browser")
+async def _browser_fixture(
+    request: pytest.FixtureRequest,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    shared_serve_browser: playwright.async_api.Browser,
+    browser_evidence_root: Path,
+) -> AsyncGenerator[playwright.async_api.Browser]:
+    _isolate_creation_time_index(tmp_path, monkeypatch)
+    evidence = Path(tempfile.mkdtemp(prefix="browser-failure-", dir=browser_evidence_root))
+    request.node.stash[_BROWSER_EVIDENCE] = evidence
+    monkeypatch.setattr(usage_refresh, "refresh", lambda **_options: [])
+    monkeypatch.setattr(usage_refresh, "read_antigravity_usage", lambda: [])
+    browser = shared_serve_browser
+    create_context = browser.new_context
+    contexts: list[playwright.async_api.BrowserContext] = []
+
+    async def traced_context(**kwargs: Any) -> playwright.async_api.BrowserContext:
+        context = await create_context(**kwargs)
+        contexts.append(context)
+        request.node.stash[_BROWSER_CONTEXTS] = len(contexts)
+        await context.tracing.start(screenshots=True, snapshots=True, sources=True)
+        close = context.close
+        index = len(contexts)
+
+        async def close_with_evidence(**options: Any) -> None:
+            errors = request.node.stash.setdefault(_BROWSER_SAVE_ERRORS, {})
+            try:
+                for number, page in enumerate(context.pages):
+                    png = f"{index}-{number}.png"
+                    try:
+                        await page.screenshot(path=evidence / png)
+                    except Exception as error:  # noqa: BLE001  # 証拠の保存失敗は記録し、残りの証拠の保存と終了を続ける
+                        errors[png] = str(error)
+                trace = f"{index}-trace.zip"
+                try:
+                    await context.tracing.stop(path=evidence / trace)
+                except Exception as error:  # noqa: BLE001  # 証拠の保存失敗は記録し、残りの証拠の保存と終了を続ける
+                    errors[trace] = str(error)
+                    request.node.add_report_section("teardown", "ブラウザー証拠保存", str(error))
+            except Exception as error:  # noqa: BLE001  # 証拠の保存失敗は記録し、終了を続ける
+                errors["PNG"] = str(error)
+                request.node.add_report_section("teardown", "ブラウザー証拠保存", str(error))
+            finally:
+                await close(**options)
+            if context in browser.contexts:
+                raise RuntimeError("終了したはずのブラウザーコンテキストが残っています。")
+
+        monkeypatch.setattr(context, "close", close_with_evidence)
+        return context
+
+    monkeypatch.setattr(browser, "new_context", traced_context)
+    try:
+        yield browser
+    finally:
+        for context in list(browser.contexts):
+            await context.close()
+
+
+async def _open_question(page: playwright.async_api.Page) -> playwright.async_api.Locator:
+    row = page.locator('#entry-list .entry-select[data-kind="uwi"]')
+    await row.click()
+    await page.locator("#detail-dialog").wait_for(state="visible")
+    return row
+
+
+async def _open_filters(page: playwright.async_api.Page) -> None:
+    await page.get_by_role("radio", name="条件検索", exact=True).check()
+
+
+async def _shift_click_default_prevented(link: playwright.async_api.Locator) -> bool:
+    default_prevented = await link.evaluate(
+        """element => {
+          let defaultPrevented = null;
+          element.addEventListener("click", event => {
+            defaultPrevented = event.defaultPrevented;
+            event.preventDefault();
+          }, {once: true});
+          element.dispatchEvent(new MouseEvent("click", {
+            bubbles: true,
+            cancelable: true,
+            button: 0,
+            shiftKey: true,
+          }));
+          return defaultPrevented;
+        }"""
+    )
+    assert default_prevented is not None, "Shiftクリックの観測ハンドラーへ到達しなかった"
+    return bool(default_prevented)
+
+
+def _isolate_creation_time_index(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(plan_creation_times, "index_path", lambda: tmp_path / "cache" / "index.json")
+
+
+@contextlib.asynccontextmanager
+async def _serve(
+    app: Any,
+    browser: playwright.async_api.Browser,
+) -> AsyncGenerator[tuple[playwright.async_api.BrowserContext, playwright.async_api.Page, int]]:
+    port = _reserve_port()
+    shutdown = asyncio.Event()
+
+    async def shutdown_trigger() -> None:
+        await shutdown.wait()
+
+    server_task = asyncio.create_task(app.run_task("127.0.0.1", port, shutdown_trigger=shutdown_trigger))
+    context = None
+    try:
+        await _wait_for_server(port)
+        # 画面の時刻はブラウザーのローカル時刻で出すため、実行ホストによらず期待値が定まるよう固定する。 pyfltr: allow-comment
+        context = await browser.new_context(timezone_id="Asia/Tokyo")
+        await context.grant_permissions(["clipboard-read", "clipboard-write"], origin=f"http://127.0.0.1:{port}")
+        page = await context.new_page()
+        yield context, page, port
+    finally:
+        try:
+            if context is not None:
+                await context.close()
+        finally:
+            shutdown.set()
+            with contextlib.suppress(asyncio.CancelledError):
+                await server_task
+
+
+def _require_browser_paths(root: Path, paths: dict[str, Path]) -> None:
+    for label, path in paths.items():
+        if not path.is_absolute() or not path.resolve().is_relative_to(root.resolve()):
+            raise ValueError(f"ブラウザー検証の一時領域外: {label} ({path})")
+
+
+def _browser_app(
+    tmp_path: Path,
+    plans_root: Path | None = None,
+    *,
+    plan_roots: tuple[serve_plans.RootSpec, ...] = (),
+    hostname: str = "browser-test",
+    agent_listing: Any = None,
+    current_state: serve_state.ServeState | None = None,
+    operations: _BrowserOperations | None = None,
+    **sessions_options: Any,
+) -> Any:
+    if (plans_root is None) == (not plan_roots):
+        raise ValueError("ブラウザー検証の計画ルートを単一または複数で指定する")
+    session_state = sessions_options.setdefault("state_dir", tmp_path / "state")
+    claude = tmp_path / "claude"
+    codex = tmp_path / "codex"
+    timing = tmp_path / "state" / "serve" / "timings.jsonl"
+    if sessions_options.get("remote_hosts") and sessions_options.get("ssh_runner") in (None, serve_sessions.default_ssh_runner):
+        raise ValueError("ブラウザー検証のリモートホストには代替SSH応答が必要")
+    _require_browser_paths(
+        tmp_path,
+        {
+            "home": Path.home(),
+            "状態": state_paths.state_dir(),
+            "既定の計測": timings.default_log_path(),
+            "WI": tmp_path,
+            "Claude Code": claude / "projects",
+            "Codex": codex / "sessions",
+            "古いCodex記録": codex / "archived_sessions",
+            "セッション状態": session_state,
+            "要約キャッシュ": session_state / "serve" / "session-summaries.json",
+            "一覧キャッシュ": session_state / "serve" / "session-list.json",
+            "費用キャッシュ": session_state / "serve" / "session-costs.json",
+            "費用記録": session_state / "serve" / "cost-records",
+            "計測": timing,
+            "計画作成時刻の索引": plan_creation_times.index_path(),
+            **({"計画": plans_root} if plans_root is not None else {}),
+            **{f"計画{index}": spec.path for index, spec in enumerate(plan_roots)},
+        },
+    )
+    return serve_app.create_app(
+        tmp_path,
+        config.ServeConfig("127.0.0.1", 28766),
+        current_state if current_state is not None else serve_state.ServeState(tmp_path),
+        operations=operations if operations is not None else _BrowserOperations(tmp_path),
+        agent_listing=agent_listing,
+        timing_log_path=timing,
+        plans_context=serve_plans.create_context(root=plans_root, roots=plan_roots or None, hostname=hostname),
+        sessions_context=serve_sessions.create_context(
+            hostname=hostname,
+            claude_home=claude,
+            codex_home=codex,
+            **sessions_options,
+        ),
+    )

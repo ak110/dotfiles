@@ -152,7 +152,7 @@ _HOOK_OUTPUT_SAVE_FAILED_BODY = HOOK_OUTPUT_OVER_LIMIT_BODY + "詳細を保存�
 
 # 出力の上限、回答通知と報告  # pyfltr: allow-comment
 _HOOK_OUTPUT_REFERENCE_BODY = (
-    HOOK_OUTPUT_OVER_LIMIT_BODY + "退避した本文: `{path}`。必要な通知を読むにはこのファイルを開いてください。"
+    HOOK_OUTPUT_OVER_LIMIT_BODY + "退避した詳細: `{path}`。通知の詳細が必要ならこのファイルを開いてください。"
 )
 _UWI_ANSWERED_REPOSITORY_BODY = "リポジトリ{target_repo}に新たに回答されたUWIがある: {filenames}。"
 _UWI_ANSWERED_NOTICE = "{found}`agent-toolkit:manage-wi/SKILL.md`「回答後の状態遷移」に従って反映してください。"

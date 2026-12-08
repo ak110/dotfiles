@@ -112,22 +112,42 @@ def starts_with_auto_element(text: str) -> bool:
     return text.lstrip().startswith(tuple(f"<{element}" for element in AUTO_ELEMENTS))
 
 
-def auto_message(body: str, *, source: str, kind: str, attributes: Mapping[str, str] | None = None) -> str:
-    """自動挿入本文へ共通の境界と出所を付ける。"""
+def auto_message(  # noqa: PLR0913 -- 本文の構造をキーワードで受け取る
+    body: str,
+    *,
+    source: str,
+    kind: str,
+    attributes: Mapping[str, str] | None = None,
+    details: str = "",
+    structured: bool = False,
+) -> str:
+    """自動挿入本文へ共通の境界と出所を付ける。
+
+    `details`は長さが変わる詳細（一覧、診断、引用した本文）で、本文の後へ置く。
+    記録には本文と詳細を分けて残し、出力の上限処理が詳細だけを退避できるようにする。
+    `structured`は生成元が本文と次の操作を組み立てたことを示し、詳細が空でも本文の境界として記録する。 pyfltr: allow-comment
+    """
     extras = {name: value for name, value in (attributes or {}).items() if name not in {"source", "kind"}}
-    text = xml_message(AUTO_INSERTED_ELEMENT, body, {"source": source, "kind": kind, **extras})
+    details = details.strip()
+    full = f"{body}\n\n{details}" if details else body
+    text = xml_message(AUTO_INSERTED_ELEMENT, full, {"source": source, "kind": kind, **extras})
     if _recordings:
-        _recordings[-1].append(GeneratedMessage(text, source, kind, body))
+        _recordings[-1].append(GeneratedMessage(text, source, kind, full, body if details or structured else "", details))
     return text
 
 
 class GeneratedMessage(NamedTuple):
-    """`auto_message`が生成した包装済みの本文と、その生成元・種別・包装前の本文。"""
+    """`auto_message`が生成した包装済みの本文と、その生成元・種別・包装前の本文。
+
+    詳細を分けた時は`lead`に詳細を除いた本文（事実と求める操作）、`details`に詳細を持つ。 pyfltr: allow-comment
+    """
 
     text: str
     source: str
     kind: str
     body: str
+    lead: str = ""
+    details: str = ""
 
 
 # 記録中の範囲ごとのリスト（入れ子では最も内側へ記録する）。範囲外では記録せず、

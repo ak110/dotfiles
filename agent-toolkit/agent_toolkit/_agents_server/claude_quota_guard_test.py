@@ -54,43 +54,43 @@ def test_claude_weekly_quota_guard_blocks_exhausted_and_reached_unless_overridde
 ) -> None:
     _record_claude_weekly(monkeypatch, percent=percent, remaining_seconds=remaining_seconds)
     with pytest.raises(backends.StartCandidateUnavailable, match="Claude週次枠の保護により") as raised:
-        manager_start._check_claude_quota("execute")  # pylint: disable=protected-access
+        manager_start.check_claude_quota("execute")
     next_action = raised.value.next_action or ""
     assert "claude_quota_override" in next_action
     assert "claude_worker_quota_guard" not in next_action
 
     token = manager_start.CLAUDE_QUOTA_OVERRIDE.set("緊急の不具合修正")
     try:
-        manager_start._check_claude_quota("execute")  # pylint: disable=protected-access
+        manager_start.check_claude_quota("execute")
     finally:
         manager_start.CLAUDE_QUOTA_OVERRIDE.reset(token)
 
 
 def test_claude_weekly_quota_guard_respects_decayed_margin_and_toggle_and_expiry(monkeypatch: pytest.MonkeyPatch) -> None:
     _record_claude_weekly(monkeypatch, percent=42.5, remaining_seconds=_HALF_MARGIN_REMAINING, now=2_000_000_000)
-    manager_start._check_claude_quota("execute")  # pylint: disable=protected-access
+    manager_start.check_claude_quota("execute")
 
     _record_claude_weekly(monkeypatch, percent=43.0, remaining_seconds=_HALF_MARGIN_REMAINING, now=2_000_000_010)
     with pytest.raises(backends.StartCandidateUnavailable, match="Claude週次枠の保護により"):
-        manager_start._check_claude_quota("execute")  # pylint: disable=protected-access
+        manager_start.check_claude_quota("execute")
 
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_WORKER_QUOTA_GUARD", "false")
-    manager_start._check_claude_quota("execute")  # pylint: disable=protected-access
+    manager_start.check_claude_quota("execute")
     monkeypatch.delenv("AGENT_TOOLKIT_CONFIG_CLAUDE_WORKER_QUOTA_GUARD", raising=False)
 
     now = 2_000_000_000
     monkeypatch.setattr(time, "time", lambda: now + 5 * 86400)
-    manager_start._check_claude_quota("execute")  # pylint: disable=protected-access
+    manager_start.check_claude_quota("execute")
 
 
 def test_claude_weekly_quota_guard_allows_credits_and_safe_or_unobserved_windows(monkeypatch: pytest.MonkeyPatch) -> None:
-    manager_start._check_claude_quota("execute")  # pylint: disable=protected-access
+    manager_start.check_claude_quota("execute")
     _record_claude_weekly(monkeypatch, percent=20.0, remaining_seconds=2 * 86400)
-    manager_start._check_claude_quota("execute")  # pylint: disable=protected-access
+    manager_start.check_claude_quota("execute")
 
     _record_claude_weekly(monkeypatch, percent=95.0, remaining_seconds=4 * 86400)
     atk_config.save_mutable_settings({"claude_credits_env": "ANTHROPIC_API_KEY=credits-test\n"})
-    manager_start._check_claude_quota("execute")  # pylint: disable=protected-access
+    manager_start.check_claude_quota("execute")
 
 
 def test_claude_guard_uses_recent_credit_shortage_for_same_configuration(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -112,28 +112,28 @@ def test_claude_guard_uses_recent_credit_shortage_for_same_configuration(tmp_pat
         first = runtime_environment.CallerContext(os.environ.copy(), tmp_path)
         other = runtime_environment.CallerContext(os.environ.copy(), tmp_path)
         with runtime_environment.bind(first):
-            manager_start._check_claude_quota("execute")
+            manager_start.check_claude_quota("execute")
             source = api_credits.credit_source(str(credit_file))
             assert source is not None
             api_credits.record_shortage("claude", source=source)
         with runtime_environment.bind(other):
             assert not api_credits.shortage_active("claude")
             with pytest.raises(backends.StartCandidateUnavailable, match="Claude週次枠の保護により"):
-                manager_start._check_claude_quota("execute")
+                manager_start.check_claude_quota("execute")
             now += api_credits.CREDIT_SHORTAGE_TTL_SECONDS
-            manager_start._check_claude_quota("execute")
+            manager_start.check_claude_quota("execute")
         credit_file.write_text("ANTHROPIC_API_KEY=updated-credits-test\n", encoding="utf-8")
         with runtime_environment.bind(first):
             api_credits.record_shortage("claude", source=source)
         with runtime_environment.bind(other):
-            manager_start._check_claude_quota("execute")
+            manager_start.check_claude_quota("execute")
     finally:
         api_credits.clear()
 
 
 def test_claude_five_hour_forecast_over_limit_does_not_block_with_weekly_headroom(monkeypatch: pytest.MonkeyPatch) -> None:
     _record_claude_weekly(monkeypatch, percent=20, remaining_seconds=2 * 86400, five_hour_percent=95)
-    manager_start._check_claude_quota("execute")  # pylint: disable=protected-access
+    manager_start.check_claude_quota("execute")
 
 
 @pytest.mark.parametrize(("margin", "blocked"), [("10", False), ("20", True), ("0", False), ("5.5", False)])
@@ -144,9 +144,9 @@ def test_claude_weekly_quota_margin_changes_the_blocking_boundary(
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_WORKER_QUOTA_MARGIN_PERCENT", margin)
     if blocked:
         with pytest.raises(backends.StartCandidateUnavailable, match="閾値=90%"):
-            manager_start._check_claude_quota("execute")  # pylint: disable=protected-access
+            manager_start.check_claude_quota("execute")
     else:
-        manager_start._check_claude_quota("execute")  # pylint: disable=protected-access
+        manager_start.check_claude_quota("execute")
 
 
 @pytest.mark.parametrize("value", ["100", "-1", "101", "nan", "inf", "", "abc", "10%"])
@@ -196,25 +196,25 @@ def test_account_row_controls_the_guard_for_that_account(
         monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_WORKER_QUOTA_GUARD", env)
     if blocked:
         with pytest.raises(backends.StartCandidateUnavailable, match="Claude週次枠の保護により"):
-            manager_start._check_claude_quota("execute")  # pylint: disable=protected-access
+            manager_start.check_claude_quota("execute")
     else:
-        manager_start._check_claude_quota("execute")  # pylint: disable=protected-access
+        manager_start.check_claude_quota("execute")
 
 
 def test_account_row_of_another_account_does_not_change_the_guard(monkeypatch: pytest.MonkeyPatch) -> None:
     _exhausted_weekly_for_account(monkeypatch, "key-b")
     _guard_table({"claude_worker_quota_guard": "false"})
     with pytest.raises(backends.StartCandidateUnavailable, match="Claude週次枠の保護により"):
-        manager_start._check_claude_quota("execute")  # pylint: disable=protected-access
+        manager_start.check_claude_quota("execute")
 
 
 def test_account_row_margin_changes_the_threshold_for_that_account(monkeypatch: pytest.MonkeyPatch) -> None:
     _record_claude_weekly(monkeypatch, percent=42.5, remaining_seconds=_HALF_MARGIN_REMAINING)
     usage_settings.record_metadata("claude", {"account": "guard-test", "contract": "max", "account_key": "key-a"})
-    manager_start._check_claude_quota("execute")  # pylint: disable=protected-access
+    manager_start.check_claude_quota("execute")
     _guard_table({"claude_worker_quota_margin_percent": "20"})
     with pytest.raises(backends.StartCandidateUnavailable, match="閾値=90%"):
-        manager_start._check_claude_quota("execute")  # pylint: disable=protected-access
+        manager_start.check_claude_quota("execute")
 
 
 @pytest.mark.asyncio

@@ -157,7 +157,7 @@ async def test_antigravity_uses_latest_acp_update_and_retains_terminal_usage(
 
     monkeypatch.setattr(antigravity.AntigravityManager, "prepare_command", fake_command)
 
-    monkeypatch.setattr(cli_turn, "_child_env", lambda _root: dict(os.environ))
+    monkeypatch.setattr(cli_turn, "_child_env", lambda _root, _prompt: dict(os.environ))
     async with antigravity.AntigravityManager() as backend:
         terminal = asyncio.Event()
 

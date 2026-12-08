@@ -19,8 +19,8 @@ from agent_toolkit._agents_server import (
 )
 from agent_toolkit._agents_server.result_projection import nonempty_error
 from agent_toolkit._agents_server.state import SessionState, utc_now
-from agent_toolkit._atk import claude_connection, usage_limit_policy
-from agent_toolkit._common import claude_usage_limit, connection_limit
+from agent_toolkit._atk import claude_connection, config_usage, usage_limit_policy
+from agent_toolkit._common import claude_usage_limit, connection_limit, usage_observation, usage_settings
 
 # Claude CodeのBashツールが背景実行へ許す実行時間の上限（ミリ秒を秒へ換算）。Claude Code 2.1.291の
 # Bashツールの入力スキーマは背景実行の`timeout`を「default 1800000, max 7200000」と説明し、上限に達した
@@ -433,6 +433,74 @@ def begin_usage_limit_wait(session: SessionState, result: dict[str, Any]) -> boo
     _record_usage_limit_error(session, limit, error)
     state_publication.notify_touch_listeners(session)
     return True
+
+
+def usage_recovered(limit_type: str | None, since: float) -> bool:
+    """同じアカウントの該当する利用枠が、再試行待ちに入った後の観測で上限未満に戻ったかを返す。  pyfltr: allow-comment
+
+    窓はSDKの利用枠通知（`seven_day`など）と`/usage`の読取（`weekly_all`、モデル別の`weekly_scoped`など）で
+    名前と範囲の書き方が異なるため、表示と同じ正規化で照合し、別モデルの窓と混同しない。
+    再試行待ちに入った後の観測だけを根拠にし、使用率を測っていない観測は上限未満に数えない。
+    動いているturnを無用に止めないためである。
+    """
+    if limit_type not in claude_usage_limit.REPORT_WINDOWS:
+        return False
+    target = claude_usage_limit.REPORT_WINDOWS[limit_type]
+    account = usage_settings.read_metadata("claude").get("account", "local-claude")
+    windows = [
+        window
+        for window in usage_observation.latest_windows("claude", account)
+        if (normalized := config_usage.normalized_window(window))["window_id"] == target[0] and normalized["scope"] == target[1]
+    ]
+    latest = max(windows, key=lambda window: window.get("observed_at") or 0.0, default=None)
+    if latest is None or (latest.get("observed_at") or 0.0) <= since or latest.get("rejected"):
+        return False
+    used = latest.get("used_percent")
+    return isinstance(used, (int, float)) and used < 100.0
+
+
+def resume_on_usage_recovery(session: SessionState, limit: claude_usage_limit.UsageLimitState) -> bool:
+    """利用上限の再試行待ちで眠るturnを、利用枠の回復を観測した時点で同じ会話の再開へ回す。  pyfltr: allow-comment
+
+    Claude Code本体は429の応答が示す解除予定時刻まで、APIを呼ばずにturnの中で待つ。
+    解除予定時刻の待機（`UsageLimitWait`）を今の時刻へ繰り上げ、待機を持たない場合も同じ保留を作ると、
+    保留の監視が既存の解除後の再開と同じ経路でCLIの待ちを止めて同じ会話を再開する。
+    """
+    if session.interrupt_requested or session.claude_api_resume_pending:
+        return False
+    now = asyncio.get_running_loop().time()
+    if isinstance(session.hold, turn_state.UsageLimitWait):
+        if session.hold.resume_at <= now:
+            return False
+        result = session.hold.result
+    elif session.hold is None:
+        result = {
+            "status": "failed",
+            "agent_message": session.agent_message,
+            "error": {
+                "message": limit.describe(),
+                "apiErrorStatus": 429,
+                "usageLimit": {"type": limit.limit_type, "resetsAt": limit.resets_at_iso()},
+            },
+        }
+    else:
+        return False
+    session.hold_result(turn_state.UsageLimitWait(result, now))
+    _LOG.info(
+        "claude_usage_recovered session_id=%s turn=%s limit_type=%s",
+        session.session_id,
+        session.turn_seq,
+        limit.limit_type,
+    )
+    state_publication.notify_touch_listeners(session)
+    return True
+
+
+def retry_followups(session: SessionState) -> tuple[str, ...]:
+    """再試行待ちの間に配送した追送を返す。CLIの待ちを止めると、配送キューに残った追送は読まれない。  pyfltr: allow-comment"""
+    if session.usage_retry_since is None:
+        return ()
+    return session.followup_prompts[session.usage_retry_followups :]
 
 
 def _record_usage_limit_error(session: SessionState, limit: claude_usage_limit.UsageLimitState, error: Any) -> None:

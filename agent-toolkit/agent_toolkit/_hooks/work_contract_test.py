@@ -46,8 +46,10 @@ def test_compact_contract_announces_location_without_body(
     path = tmp_path / "work-contract.md"
     path.write_text("長" * size + "\n", encoding="utf-8")
     monkeypatch.setattr(work_contract, "record_path", lambda _session: path)
-    notice = work_contract.notice("session")
-    assert notice is not None and str(path) in notice
+    result = work_contract.notice("session")
+    assert result is not None
+    notice, details = result
+    assert str(path) in notice and not details
     assert "長" * 50 not in notice
     assert "作業契約の原本を読み取りツールで全文読み" in notice
     assert ("作業契約が4000文字を超えています" in notice) == (size > 4000)
@@ -64,8 +66,11 @@ def test_unreadable_contract_reports_diagnostic(tmp_path: pathlib.Path, monkeypa
     path = tmp_path / "work-contract.md"
     path.write_bytes(b"\xff\xfe\x00broken")
     monkeypatch.setattr(work_contract, "record_path", lambda _session: path)
-    notice = work_contract.notice("session")
-    assert notice is not None and "現行の作業契約を読めない（UnicodeDecodeError" in notice
+    result = work_contract.notice("session")
+    assert result is not None
+    notice, details = result
+    assert "現行の作業契約を読めない（UnicodeDecodeError）" in notice
+    assert details.startswith("診断: UnicodeDecodeError: ")
     assert str(path) in notice
     assert "「更新する時点」" in notice
     assert _WORK_CONTRACT_SKILL in notice

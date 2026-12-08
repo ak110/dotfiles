@@ -94,6 +94,15 @@ async def _apply_api_retry(session: SessionState, data: dict[str, Any], started_
         )
     await _raise_changed_model(session, data.get("error_status"))
     recover_api_retry(session, data)
+    limit = session.usage_limit
+    if (
+        data.get("error_status") == 429
+        and limit is not None
+        and limit.is_wait_target
+        and session.usage_retry_since is not None
+        and await run_file_operation(resume_waits.usage_recovered, limit.limit_type, session.usage_retry_since)
+    ):
+        resume_waits.resume_on_usage_recovery(session, limit)
 
 
 async def _consume_rate_limit(message: Any, session: SessionState | None) -> claude_usage_limit.UsageLimitState | None:
@@ -619,6 +628,7 @@ class ClaudeStream(ClaudeTurns):
                     runtime.started(session)
                 resume_waits.release_auto_resume_hold(session)
                 session.api_error = None
+                session.usage_retry_since = None
                 session.usage_limit = None
                 if session.usage_limit_resume_at is not None:
                     resume_waits.clear_usage_limit_wait(session)

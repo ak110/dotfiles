@@ -2936,13 +2936,6 @@
     "一覧の取得中に`refresh`通知が続いても、一覧の要求を同時に2件以上発行せず、完了後に1回だけ取り直す。 通知ごとに要求を重ねると、サーバーで同じ走査が重なって他の画面の応答まで遅れる。 背景の再走査が完了後に送る通知も取得中に受信させ、走査の所要時間による追加取得を混ぜない。": 1,
     "一覧の取得失敗と、選択した記録の取得失敗・消失を、実ブラウザーの画面操作で起こし、区別できる表示を確かめる。": 1
   },
-  "agent-toolkit/agent_toolkit/_atk/serve/browser_support_test.py": {
-    "Claude CodeとCodexのセッション記録を1件ずつ作成する。": 1,
-    "ブラウザーの終了失敗でも、サーバーの終了待機まで完遂する。": 1,
-    "外部Gitとプロセス間ロックを使わず、試験内の更新を直列化する。": 1,
-    "終了だけを失敗させるブラウザーコンテキスト。": 1,
-    "製品の更新処理を通し、画面の待機制御と呼出し記録を付加する。": 1
-  },
   "agent-toolkit/agent_toolkit/_atk/serve/browser_wi_comments_test.py": {
     "sourceを持つAWIの画面の追記・置換・pending・SSE・競合復旧を実ブラウザーで検証する。": 1
   },
@@ -7042,11 +7035,22 @@
   "agent-toolkit/agent_toolkit/_testing/serve_app_support.py": {
     "単件登録と一括取り込みのどちらの処理でもロック・remote同期・commitを無効化する。": 1
   },
+  "agent-toolkit/agent_toolkit/_testing/serve_browser_harness_support.py": {
+    "Claude CodeとCodexのセッション記録を1件ずつ作成する。": 1
+  },
   "agent-toolkit/agent_toolkit/_testing/serve_browser_sessions_support.py": {
     "ローカルのClaude Codeの記録1件を、開始日時が既存の記録より新しい形で作成する。": 1
   },
   "agent-toolkit/agent_toolkit/_testing/serve_browser_shell_support.py": {
     "要求を受けた後、解放されるまで応答を保留するrouteの処理。失敗を模す場合は解析できないJSONを返す。": 1
+  },
+  "agent-toolkit/agent_toolkit/_testing/serve_browser_support.py": {
+    "外部Gitとプロセス間ロックを使わず、試験内の更新を直列化する。": 1,
+    "製品の更新処理を通し、画面の待機制御と呼出し記録を付加する。": 1
+  },
+  "agent-toolkit/agent_toolkit/_testing/serve_browser_support_test.py": {
+    "ブラウザーの終了失敗でも、サーバーの終了待機まで完遂する。": 1,
+    "終了だけを失敗させるブラウザーコンテキスト。": 1
   },
   "agent-toolkit/agent_toolkit/_testing/serve_browser_wi_support.py": {
     "公開された状態の生きた参照を取得し、保留の成立を同期の真偽値で待つ。": 1,

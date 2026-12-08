@@ -5,14 +5,16 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 import playwright.async_api
 import pytest
 
-from agent_toolkit._atk.serve.browser_support_test import (  # noqa: F401  # pylint: disable=unused-import
-    _browser_fixture,
-    _isolate_creation_time_index,
+from agent_toolkit._testing import wi_entry_files
+from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401  # pylint: disable=unused-import
     _screen_harness_fixture,
     _ScreenHarness,
 )
-from agent_toolkit._testing import wi_entry_files
 from agent_toolkit._testing.serve_browser_sessions_support import _show_all_events
+from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pylint: disable=unused-import
+    _browser_fixture,
+    _isolate_creation_time_index,
+)
 
 pytestmark = [pytest.mark.browser]
 _FILENAME = "20260102-030405-001.md"

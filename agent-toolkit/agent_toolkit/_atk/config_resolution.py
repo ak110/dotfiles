@@ -244,12 +244,13 @@ def resolve_mutable_setting(
         if key in config_settings.SAVED_ONLY_KEYS
         else (env_value or (temporary_settings() if temporary is None else temporary).get(key))
     )
+    stored = value is None
     if value is None:
         if local_error is not None:
             raise local_error
         value = config_settings.raw_mutable_setting(key, fallback=fallback, local=local, shared=shared, account=account)
     try:
-        config_settings.validate_mutable_setting(key, value)
+        config_settings.validate_mutable_setting(key, value, stored=stored)
     except ValueError as error:
         source = f"環境変数{env_name}" if env_value else f"設定キー{key}"
         next_action = (

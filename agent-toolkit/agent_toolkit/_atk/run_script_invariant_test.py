@@ -8,6 +8,7 @@ import types
 import pytest
 
 from agent_toolkit._atk import run_script
+from agent_toolkit._common import background_priority
 from agent_toolkit._testing import cli_examples
 
 
@@ -57,7 +58,7 @@ def test_dispatch_from_the_same_process_keeps_caller_priority_output_and_exit_co
 ) -> None:
     """同じプロセスから呼んでも呼び出し元の優先度は変わらず、出力と終了コードは従来と同じ。  pyfltr: allow-comment"""
     before = os.getpriority(os.PRIO_PROCESS, 0)
-    if before >= run_script.BACKGROUND_NICENESS:
+    if before >= background_priority.NICENESS:
         pytest.skip("呼び出し元が既に下げた優先度で動いており、引き下げを観測できない")
     script = tmp_path / "script.py"
     script.write_text("import sys\nprint(sys.argv[1:])\nraise SystemExit(3)\n", encoding="utf-8")
@@ -110,4 +111,4 @@ def test_only_registered_analysis_scripts_run_at_lower_priority(monkeypatch: pyt
     for name in ("wi-stage-costs", "verification", "wi-stage-costs"):
         assert run_script.dispatch(argparse.Namespace(script_name=name, script_args=[])) == 0
     # 同じプロセスで2回目を呼んでも累積しない。  pyfltr: allow-comment
-    assert calls == [run_script.BACKGROUND_NICENESS]
+    assert calls == [background_priority.NICENESS]

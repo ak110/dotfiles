@@ -239,6 +239,7 @@ def _bound_pretooluse_context(
         reserved_bytes=len(short_reason.encode("utf-8")) + (2 if short_reason else 0),
         agent_id=_agent_id.resolve_hook_agent_id(payload),
         operation_denied=denied,
+        generated=generated,
     )
     if reason:
         specific["permissionDecisionReason"] = short_reason
