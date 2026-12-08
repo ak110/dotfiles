@@ -259,7 +259,11 @@ def _add_mq_search_and_answer_parsers(sub: Any) -> None:
         help="一致した項目ごとに`filename`・`summary`・`match_count`・`state`を持つ1件1行のJSON Linesを出力する。",
     )
     grep.add_argument(
-        "--type", choices=("all", *_wi_constants.WI_TYPES), default="all", help="出力対象種別。省略時は全種別を表示する。"
+        "--type",
+        choices=("all", *_wi_constants.WI_TYPES),
+        action="append",
+        default=None,
+        help="出力対象種別（反復で複数指定可）。省略時は全種別を表示する。",
     )
     grep.add_argument(
         "--state",
@@ -267,14 +271,19 @@ def _add_mq_search_and_answer_parsers(sub: Any) -> None:
         dest="status",
         type=_wi_filters.parse_state_filter,
         metavar="STATE",
-        default="active",
-        help="frontmatterの状態で検索範囲を限定する（カンマ区切りで複数指定可）。省略時はactiveを対象とする。`list`と同じ選択肢と省略時の値を使う。",
+        action="append",
+        default=None,
+        help=(
+            "frontmatterの状態で検索範囲を限定する（カンマ区切りまたは反復で複数指定可）。"
+            "省略時はactiveを対象とする。`list`と同じ選択肢と省略時の値を使う。"
+        ),
     )
     grep.add_argument(
         "--answered",
         choices=("all", "yes", "no"),
-        default="all",
-        help="UWIの回答状況で限定する。省略時は全ての回答状況を含める。`yes`・`no`指定時はAWIを除外する。",
+        action="append",
+        default=None,
+        help="UWIの回答状況で限定する（反復で複数指定可）。省略時は全ての回答状況を含める。`yes`・`no`指定時はAWIを除外する。",
     )
     _arguments.add_source_arg(grep, multiple=True)
     grep.add_argument(
