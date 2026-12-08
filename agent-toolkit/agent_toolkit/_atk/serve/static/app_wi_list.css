@@ -239,7 +239,8 @@
 #screen-wi .entry-row:has([aria-current="true"]) { background: var(--color-primary-quiet); }
 #screen-wi :is(.wi-entry-head, .entry-row) > span:not(.row-copy-cell) { padding-inline-end: var(--space-2); }
 #screen-wi .summary-cell { min-inline-size: 0; }
-#screen-wi .status-cell { display: flex; align-items: center; gap: var(--space-1); }
+#screen-wi .status-cell { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); max-inline-size: 36ch; }
+#screen-wi .status-cell > .status-chip { white-space: nowrap; }
 #screen-wi .owner-badge > .owner-who {
   display: inline-block;
   max-inline-size: 12ch;

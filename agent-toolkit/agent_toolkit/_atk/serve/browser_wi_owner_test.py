@@ -75,6 +75,35 @@ async def test_owner_chip_shows_status_and_elapsed_and_truncates_only_the_host(
 
 
 @pytest.mark.asyncio(loop_scope="session")
+async def test_status_chips_wrap_instead_of_narrowing_the_title_column(browser_harness: _BrowserHarness) -> None:
+    """状態の列のチップが増えても、1280pxで状態の列は上限の幅で折り返し、題名の列の幅を保つ。
+
+    pyfltr: allow-comment
+    """
+    page = browser_harness.page
+    acquired = datetime.datetime.now(datetime.UTC) - datetime.timedelta(days=2, hours=3)
+    holder = (
+        _owner(_LONG_HOST, acquired) + "target_branch: release-candidate-branch\ndepends_on:\n  - missing-prerequisite.md\n"
+    )
+    _entry_path(browser_harness.root, "owned-many.md").write_text(
+        _processing("owned-many.md", "状態のチップが多い処理中の項目の題名", holder), encoding="utf-8"
+    )
+    await page.set_viewport_size({"width": 1280, "height": 840})
+    await page.goto(browser_harness.base_url + "/")
+    row = page.locator(".entry-row").filter(has=page.locator('.entry-select[data-key="owned-many.md"]'))
+    await playwright.async_api.expect(row.locator(".owner-badge")).to_be_visible()
+    measured = await row.evaluate(
+        "row => { const status = row.querySelector('.status-cell'); const chips = [...status.children]; "
+        "return {title: row.querySelector('.summary-cell').getBoundingClientRect().width, "
+        "status: status.getBoundingClientRect().width, limit: parseFloat(getComputedStyle(status).maxInlineSize), "
+        "overflow: chips.some(chip => chip.getBoundingClientRect().right > status.getBoundingClientRect().right + 1)}; }"
+    )
+    assert measured["status"] <= measured["limit"] + 1
+    assert not measured["overflow"]
+    assert measured["title"] >= 300
+
+
+@pytest.mark.asyncio(loop_scope="session")
 async def test_legacy_lease_detail_shows_the_owner_summary_once(browser_harness: _BrowserHarness) -> None:
     page = browser_harness.page
     acquired = datetime.datetime.now(datetime.UTC) - datetime.timedelta(hours=2)
