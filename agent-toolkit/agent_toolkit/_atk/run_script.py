@@ -19,6 +19,7 @@ SCRIPT_PATHS = {
     "work-dir": pathlib.Path("agent_toolkit/_atk/managed_temp/work_dir.py"),
     "improvement-intake": pathlib.Path("skills/atk-mode/scripts/improvement_intake.py"),
     "check-exec-review-origin": pathlib.Path("skills/atk-mode/scripts/check_exec_review_origin.py"),
+    "review-contract-table": pathlib.Path("skills/atk-mode/scripts/review_contract_table.py"),
     "review-adoption": pathlib.Path("skills/atk-mode/scripts/review_adoption.py"),
     "review-second-round": pathlib.Path("skills/atk-mode/scripts/review_second_round.py"),
     "wi-stage-costs": pathlib.Path("skills/atk-mode/scripts/wi_stage_costs.py"),

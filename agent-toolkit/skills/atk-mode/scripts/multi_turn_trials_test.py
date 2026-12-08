@@ -496,9 +496,10 @@ def test_grade_marks_outside_write_in_subject_record_inconclusive(tmp_path: path
 
 
 _FAKE_CLAUDE = """#!/usr/bin/env python3
-import json, pathlib, sys
+import json, os, pathlib, sys
 args = sys.argv[1:]
 pathlib.Path("argv.json").write_text(json.dumps(args), encoding="utf-8")
+pathlib.Path("mark.txt").write_text(os.environ.get("AGENT_TOOLKIT_EVALUATION_SUBJECT", ""), encoding="utf-8")
 target = pathlib.Path(sys.argv[-1].strip())
 edit_input = {"file_path": str(target), "old_string": "a", "new_string": "b"}
 edit = {"type": "tool_use", "id": "t1", "name": "Edit", "input": edit_input}
@@ -546,6 +547,7 @@ def test_run_launches_guarded_subject_and_reports_outside_writes(
     argv = json.loads((workspace / "argv.json").read_text(encoding="utf-8"))
     settings = json.loads(argv[argv.index("--settings") + 1])
     assert f"--root {workspace.resolve()}" in settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+    assert (workspace / "mark.txt").read_text(encoding="utf-8") == "1"
     if inside:
         assert output["status"] == "成立" and output["outside_writes"] == []
     else:

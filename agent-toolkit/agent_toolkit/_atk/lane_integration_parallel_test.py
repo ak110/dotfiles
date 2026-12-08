@@ -169,7 +169,10 @@ def test_second_lane_integrates_while_first_lane_verifies(
     repo, records = _prepare(tmp_path, monkeypatch, capsys)
     started, released = tmp_path / "first-verification.started", tmp_path / "second.done"
     first_manifest = _manifest(tmp_path / "first.json", "lane-01", verification=[_barrier(started, released)], wi_commands=[])
-    first_args = _integration_args(records["lane-01"], repo, first_manifest, records["lane-01"]["reviewed_head"])
+    first_args = (
+        *_integration_args(records["lane-01"], repo, first_manifest, records["lane-01"]["reviewed_head"]),
+        "--run-verification",
+    )
     process = _start_first(first_args, started, tmp_path)
     try:
         second_manifest = _manifest(tmp_path / "second.json", "lane-02", verification=[], wi_commands=[])
@@ -196,6 +199,7 @@ def test_second_lane_integrates_while_first_lane_verifies(
             records["lane-01"]["reviewed_head"],
         ),
         "--restart-review",
+        "--run-verification",
     )
     assert code == 0 and restarted["phase"] == "finalized", stderr
     assert restarted["new_base"] == records["lane-02"]["reviewed_head"]
@@ -223,7 +227,10 @@ def test_second_lane_updates_target_while_first_lane_finalizes(
         second_manifest = _manifest(
             tmp_path / "second.json", "lane-02", verification=[[sys.executable, "-c", "pass"]], wi_commands=[]
         )
-        second_args = _integration_args(records["lane-02"], repo, second_manifest, records["lane-02"]["reviewed_head"])
+        second_args = (
+            *_integration_args(records["lane-02"], repo, second_manifest, records["lane-02"]["reviewed_head"]),
+            "--run-verification",
+        )
         code, second, stderr = _invoke(capsys, *second_args)
         assert code == 0 and second["phase"] == "finalized", stderr
         assert git_repository.git_output(repo, "rev-parse", "HEAD") == second["new_head"]
@@ -280,7 +287,9 @@ def test_target_advance_before_short_update_keeps_target(
             advanced.append(git_repository.commit_all(repo, "別の統合"))
 
     monkeypatch.setattr(lane_integration_input, "verify", advance_target)
-    code, result, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, record["reviewed_head"]))
+    code, result, stderr = _invoke(
+        capsys, *_integration_args(record, repo, manifest, record["reviewed_head"]), "--run-verification"
+    )
     assert code == 1 and result["phase"] == "verified", stderr
     assert "統合先が準備の時点から進んだ" in stderr
     assert result["target_advanced"] == {"expected": record["initial_head"], "actual": advanced[0]}
@@ -288,7 +297,7 @@ def test_target_advance_before_short_update_keeps_target(
     stored = json.loads(pathlib.Path(record["record_path"]).read_text(encoding="utf-8"))
     assert stored["integration"]["phase"] == "verified"
     monkeypatch.setattr(lane_integration_input, "verify", original)
-    args = _integration_args(record, repo, manifest, record["reviewed_head"])
+    args = (*_integration_args(record, repo, manifest, record["reviewed_head"]), "--run-verification")
     code, result, stderr = _invoke(capsys, *args, "--restart-review")
     assert result["new_base"] == advanced[0], stderr
     assert code == 0 and result["phase"] == "finalized", stderr

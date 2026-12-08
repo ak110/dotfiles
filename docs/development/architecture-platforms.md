@@ -58,3 +58,4 @@ Windowsではbash補完を提供しない。
 
 - `.ps1.tmpl`は`.gitattributes`で`eol=crlf`を指定している（Windows PowerShell 5.1はLF改行だと構文解析に失敗する）
 - 全スクリプト冒頭に`Set-StrictMode -Version Latest`と`$ErrorActionPreference = 'Stop'`を記述
+  - Windows PowerShell 5.1で外部コマンドの標準エラーをリダイレクトすると`Stop`で例外になる条件と対処は、coding-standardsの`SKILL.md`「エラーハンドリング」に従う

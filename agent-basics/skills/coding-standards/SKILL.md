@@ -717,6 +717,7 @@ PSScriptAnalyzerが導入されていれば、対象バージョンで実際の�
   正規表現なら`IgnoreCase, CultureInvariant`、変換なら`.ToUpperInvariant()`・`.ToLowerInvariant()`を選ぶ。
   同じ大小文字で比較する入力では、`-like`・`-match`をこの理由だけで変えない。
 - 先頭で`Set-StrictMode -Version Latest`と`$ErrorActionPreference = 'Stop'`を設定する。
+  Windows PowerShell 5.1では外部コマンドの標準エラーで止まる条件があり、本書「エラーハンドリング」で扱う。
 - 関数名は承認済みの動詞のVerb-Noun形式（PascalCase。`PSUseApprovedVerbs`）、変数名はcamelCaseにする。
 
 ### エラーハンドリング
@@ -724,6 +725,10 @@ PSScriptAnalyzerが導入されていれば、対象バージョンで実際の�
 - 捕捉したい非終了エラーは`-ErrorAction Stop`で例外にする。
 - 外部の実行ファイルを実行した直後は`$LASTEXITCODE`を確かめ、0以外なら`throw`する（失敗を許す呼び出しは省いてよい）。
   外部コマンドの0以外の終了は`$ErrorActionPreference = 'Stop'`でも例外にならず、`$LASTEXITCODE`だけに残る。
+- Windows PowerShell 5.1では、外部コマンドの標準エラーがPowerShellのストリームへリダイレクトされると、各行が`NativeCommandError`のエラーレコードになり、`Stop`では最初の1行で例外になる。
+  リダイレクトには、スクリプト内の`2>&1`・`2>$null`・`*>&1`のほか、呼び出し側がスクリプトをプロセス内で呼んでその出力をリダイレクトする場合を含む。
+  標準エラーがOSのパイプやファイルへ直接つながる場合と、PowerShell 7.2以降では起きない。
+  標準エラーを出しうる外部コマンドの呼び出しは、関数やスクリプトブロックの中で`$ErrorActionPreference = 'Continue'`にするなど、その範囲だけ`Continue`にして成否を`$LASTEXITCODE`で判定する（リダイレクトをやめる方法でもよい）。
 
 ### COM操作
 

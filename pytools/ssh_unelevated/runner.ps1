@@ -32,22 +32,48 @@ if ($LeaveTaskJob) {
     Wait-Process -Id $created.ProcessId -ErrorAction SilentlyContinue
     exit 0
 }
-# 外部コマンドとの入出力をUTF-8にする（既定のコードページのままでは日本語が崩れる）。
-[Console]::OutputEncoding = [Text.Encoding]::UTF8
-$OutputEncoding = [Text.Encoding]::UTF8
 $scriptPath = Join-Path $PSScriptRoot 'script.ps1'
 $startFile = Join-Path $PSScriptRoot 'started.txt'
 Set-Content -LiteralPath "$startFile.tmp" -Value $RunId -Encoding ascii
 Move-Item -LiteralPath "$startFile.tmp" -Destination $startFile
+# スクリプトは別プロセスで起動し、出力をOSの水準でファイルへつなぐ（プロセス内でリダイレクトすると、5.1はStopのスクリプトを外部コマンドの標準エラーの1行目で止める）。  pyfltr: allow-comment
+# 包みは-Fileで起動し（-EncodedCommandでは5.1がエラーをCLIXMLで書く）、コンソールのUTF-8化は子の中で行う（起動前に変えると5.1の表示言語が英語になる）。  pyfltr: allow-comment
+$wrapperPath = Join-Path $PSScriptRoot 'wrapper.ps1'
+$wrapper = @'
+param([string] $ScriptPath)
+$ProgressPreference = 'SilentlyContinue'
+[Console]::OutputEncoding = New-Object Text.UTF8Encoding $false
+$OutputEncoding = New-Object Text.UTF8Encoding $false
+Set-StrictMode -Off
+$ErrorActionPreference = 'Continue'
 try {
-    # スクリプトはPowerShellの既定（strict modeなし、エラーで止めない）で動かす。
-    # スクリプトファイルとして呼ぶと、exitはスクリプトだけを終えて$LASTEXITCODEへ値を残す。
-    & {
-        Set-StrictMode -Off
-        $ErrorActionPreference = 'Continue'
-        & $scriptPath
-    } *>&1 | Out-File -LiteralPath $output -Encoding utf8 -Width 4096
+    & $ScriptPath | Out-String -Stream -Width 4096
     $code = if (Test-Path variable:global:LASTEXITCODE) { $global:LASTEXITCODE } else { 0 }
+} catch {
+    [Console]::Error.Write(($_ | Out-String -Width 4096))
+    $code = 1
+}
+exit $code
+'@
+[IO.File]::WriteAllText($wrapperPath, $wrapper, (New-Object Text.UTF8Encoding $true))
+$shell = (Get-Process -Id $PID).Path
+$options = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File'
+$start = New-Object Diagnostics.ProcessStartInfo
+$start.UseShellExecute = $false
+$start.WorkingDirectory = [Environment]::CurrentDirectory
+if ($env:OS -eq 'Windows_NT') {
+    $start.FileName = Join-Path $env:SystemRoot 'System32\cmd.exe'
+    $start.Arguments = "/d /s /c `"`"$shell`" $options `"$wrapperPath`" -ScriptPath `"$scriptPath`" > `"$output`" 2>&1`""
+} else {
+    $start.FileName = '/bin/sh'
+    foreach ($argument in @('-c', "exec `"`$0`" $options `"`$1`" -ScriptPath `"`$2`" > `"`$3`" 2>&1", $shell, $wrapperPath, $scriptPath, $output)) {
+        $start.ArgumentList.Add($argument)
+    }
+}
+try {
+    $child = [Diagnostics.Process]::Start($start)
+    $child.WaitForExit()
+    $code = $child.ExitCode
 } catch {
     $_ | Out-File -LiteralPath $output -Encoding utf8 -Width 4096 -Append
     $code = 1
