@@ -64,7 +64,11 @@ def test_integrate_stops_on_new_merge_commit_without_run_verification_and_allows
     upstream = git_repository.commit_all(repo, "先行統合")
     manifest = _write_json(
         tmp_path / "manifest.json",
-        {"plans": [], "wis": [{"name": "20261023-000000-001.md", "commands": []}]},
+        {
+            "plans": [],
+            "wis": [{"name": "20261023-000000-001.md", "commands": []}],
+            "verification": [[sys.executable, "-c", "raise SystemExit(3)"]],
+        },
     )
     code, result, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head))
     assert code == 1 and result.get("merge_verification_required"), stderr
@@ -72,6 +76,12 @@ def test_integrate_stops_on_new_merge_commit_without_run_verification_and_allows
 
     code_retry, retry_result, retry_stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head))
     assert code_retry == 1 and retry_result.get("merge_verification_required"), retry_stderr
+    assert git_repository.git_output(repo, "rev-parse", "HEAD") == upstream
+
+    code_fail, _, _ = _invoke(capsys, *_integration_args(record, repo, manifest, head), "--run-verification")
+    assert code_fail == 2
+    code_after_fail, after_fail_result, after_fail_stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head))
+    assert code_after_fail == 1 and after_fail_result.get("merge_verification_required"), after_fail_stderr
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == upstream
 
     merged_head = result["merge_verification_required"]

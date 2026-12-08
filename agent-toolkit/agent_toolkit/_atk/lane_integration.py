@@ -464,9 +464,6 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
                 state.pop("merge_verification_required", None)
                 _lane_records.save(path, record)
             if run_verification:
-                if pending_merge_head:
-                    state.pop("merge_verification_required", None)
-                    _lane_records.save(path, record)
                 required = (
                     []
                     if args.no_merge
@@ -488,6 +485,9 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
                         _lane_integration_input.verify(
                             record, state, required, worktree, prefix="verification-project", reuse_records=False
                         )
+                if pending_merge_head:
+                    state.pop("merge_verification_required", None)
+                    _lane_records.save(path, record)
             elif state.get("reviewed_in_target") and "verification-skipped" not in state["completed"]:
                 state["completed"].append("verification-skipped")
                 state.setdefault("results", {})["verification-skipped"] = {
