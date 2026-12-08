@@ -66,7 +66,7 @@ _RESERVED_EDIT_KEY_NEXT_ACTIONS = {
         "`atk wi edit <FILE> --cooldown-until <日時> --cooldown-reason <文>`で設定する"
     ),
     "hold_record": "frontmatterからhold_recordを除いて再実行する（保留の記録はatk wi holdが記録する）",
-    "effect_check": "frontmatterからeffect_checkを除き、効果は`atk wi effect-check`で記録する",
+    "effect_check": "frontmatterからeffect_checkを除いて再実行する（effect_checkは廃止した効果確認の記録で、新しく書けない）",
     "repair_target": "frontmatterからrepair_targetを除いて再実行する（repair_targetはatkが記録する）",
     "repair_kind": "frontmatterからrepair_kindを除いて再実行する（repair_kindはatkが記録する）",
     "plan_file": (

@@ -1,4 +1,3 @@
-import pathlib
 from typing import Any
 
 lazy from agent_toolkit._atk import help_text as _atk_help
@@ -38,20 +37,3 @@ def _add_mq_process_loop_parser(sub: Any) -> None:
         _atk_help.add_command(loop_sub, "periodic-done", **_atk_help.HELP["atk wi process-loop periodic-done"])
     )
     _atk_help.add_command(loop_sub, "stop", **_atk_help.HELP["atk wi process-loop stop"])
-
-
-def _add_mq_submit_parser(sub: Any) -> None:
-    submit = _atk_help.add_command(sub, "submit", **_atk_help.HELP["atk wi submit"])
-    operation = submit.add_mutually_exclusive_group(required=True)
-    operation.add_argument("--request-file", type=pathlib.Path, help="自己完結した受付JSONのUTF-8ファイル")
-    operation.add_argument("--show", metavar="REQUEST_ID", help="受付と同じ実行の処置・保存済みWIの対応を照会する")
-    operation.add_argument("--finish", type=pathlib.Path, help="投入専用セッションの要求ごとの結果JSON")
-    operation.add_argument(
-        "--resume", metavar="REQUEST_ID", help="同じ受付とrun_idの未完了工程を独立したスーパーバイザーへ再移管する"
-    )
-    operation.add_argument(
-        "--watch",
-        metavar="REQUEST_ID",
-        help="受付の実行が利用上限の解除待ちに入るか、終わるまで待って照会結果を返す",
-    )
-    submit.add_argument("--seen", metavar="WAIT_ID", help="--watchで報告済みの解除待ちの`run.wait.id`。同じ待機では返らない")

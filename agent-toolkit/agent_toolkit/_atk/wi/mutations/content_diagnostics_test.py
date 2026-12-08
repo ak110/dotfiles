@@ -143,7 +143,7 @@ class TestEditBodyFile:
     [
         ("depends_on", "[other.md]", "atk wi set-dependencies"),
         ("cooldown_until", "2026-08-15T00:00:00+00:00", "--cooldown-until"),
-        ("effect_check", "confirmed", "atk wi effect-check"),
+        ("effect_check", "confirmed", "effect_checkを除いて"),
         ("target_commit", "b" * 40, "target_commitを除き、調べ直した基点は--draft-base BRANCH OIDで指定する"),
         ("plan_file", "/tmp/plan.md", "plan_fileを除いて"),
     ],
@@ -303,26 +303,31 @@ def test_terminal_state_edit_rejection_guides_to_accepted_hold_form(tmp_path: pa
         parser.parse_args(["wi", "hold", "20260930-000000-001.md", "--state"])
 
 
-def test_record_observation_updates_needs_verify_without_modifying_user_comment(
+def test_appended_observation_record_resumes_observation_and_keeps_legacy_metadata(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from agent_toolkit._atk.serve.wi_operations import _awaiting_observation  # pylint: disable=import-outside-toplevel
 
     notes = _setup_notes(tmp_path)
-    path = _write_awi_file(
-        notes, "fb-001.md", body="## 反映後の観測だけが残る\n\n旧記録\n\n## ユーザーコメント\n\nユーザーの記入"
-    )
+    path = _write_awi_file(notes, "fb-001.md", body="旧記録\n\n## ユーザーコメント\n\nユーザーの記入")
+    # 撤去したeffect-checkが書いた旧キーを残す保存済みWIも、拒否せず追記できる。  pyfltr: allow-comment
+    legacy = path.read_text(encoding="utf-8").replace("type: awi\n", "type: awi\neffect_check: pending\n")
+    path.write_text(legacy, encoding="utf-8")
     monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
+    monkeypatch.setenv("CLAUDECODE", "1")
     details = tmp_path / "observation.md"
-    details.write_text("- 残る完成条件: 配備先で新しい挙動を確認する", encoding="utf-8")
 
     assert not _awaiting_observation("awi", "inbox", path.read_text(encoding="utf-8"))
-    for resume in ("needs-verify", "reimplement"):
+    for resume, awaiting in (("反映後の観測だけが残る", True), ("再実装へ戻す", False)):
+        details.write_text(
+            f"## 反映後の観測の再開記録\n\n- 再開区分: {resume}\n- 残る完成条件: 配備先で新しい挙動を確認する\n",
+            encoding="utf-8",
+        )
         with pytest.raises(SystemExit) as result:
-            atk.main(["wi", "record-observation", path.name, resume, "--body-file", str(details)], home=tmp_path)
+            atk.main(["wi", "edit", path.name, "--append", "--body-file", str(details)], home=tmp_path)
         assert result.value.code == 0
         saved = path.read_text(encoding="utf-8")
-        assert _awaiting_observation("awi", "inbox", saved) is (resume == "needs-verify")
-        assert "state: inbox" in saved
+        assert _awaiting_observation("awi", "inbox", saved) is awaiting
         assert "旧記録" in saved and saved.endswith("## ユーザーコメント\n\nユーザーの記入\n")
+    assert "effect_check: pending" in saved

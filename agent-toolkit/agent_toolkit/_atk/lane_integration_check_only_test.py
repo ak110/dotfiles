@@ -78,8 +78,8 @@ def _unchanged(repo: pathlib.Path, record: dict[str, Any], before: tuple[str, st
                 ("unknown-option", ["atk", "wi", "adopt", _WI, "--bogus"], "解釈できない引数: --bogus"),
                 (
                     "invalid-choice",
-                    ["atk", "wi", "adopt", _WI, "--effect-check", "zzz"],
-                    "argument --effect-check: invalid choice: 'zzz'",
+                    ["atk", "wi", "adopt", _WI, "--type", "zzz"],
+                    "argument --type: invalid choice: 'zzz'",
                 ),
             ]
         ),

@@ -15,6 +15,7 @@ from mcp.types import CallToolResult
 from agent_toolkit._agents_server import mcp_tools
 from agent_toolkit._atk import managed_temp
 from agent_toolkit._common import completion_exit, function_hook_requests
+from agent_toolkit._common.send_to_user import DELIVERED_NEXT_ACTION
 from agent_toolkit._hooks import agents_server_session_advisor
 from agent_toolkit._hooks.pretooluse import dispatch, user_facing_checks
 
@@ -158,7 +159,7 @@ async def test_saved_report_uses_one_validated_snapshot(monkeypatch, tmp_path, c
         inputs = {"message": expected, "kind": kind}
     request.assert_awaited_once_with(session, "send_to_user", inputs)
     assert isinstance(response, CallToolResult)
-    assert response.structured_content == confirmed
+    assert response.structured_content == {**confirmed, "next_action": DELIVERED_NEXT_ACTION}
     if kind is None:
         return
 

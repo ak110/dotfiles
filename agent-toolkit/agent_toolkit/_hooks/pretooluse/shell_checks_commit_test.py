@@ -6,6 +6,7 @@ import json
 import pathlib
 import re
 import shlex
+import subprocess
 
 import pytest
 
@@ -153,3 +154,29 @@ def test_wi_trailer_line_is_not_a_work_item_filename_violation(tmp_path: pathlib
     command = f"git commit -m {shlex.quote(message)}"
     result = _run({"tool_name": "Bash", "cwd": str(tmp_path), "tool_input": {"command": command}})
     assert ("作業項目のファイル名" in _hook_text(result)) is warned
+
+
+_CO_AUTHOR = "Co-Authored-By: テスト用モデル <noreply@example.com>"
+_WI_PARAGRAPH_CASES = [
+    pytest.param(f"feat: 変更\n\n本文\n\nWI: 20261207-014301-001.md\n\n{_CO_AUTHOR}\n", True, id="空行の後のCo-Authored-By"),
+    pytest.param("test: 変更\n\n本文\n\nWI: 20261201-163700-001.md\n\nWI: 20261128-151445-001.md\n", True, id="WI行の間の空行"),
+    pytest.param("docs: 変更\n\n- 項目\n規範の追従: 済み。\nWI: 20261207-155041-001.md\n", True, id="本文の行と同じ段落"),
+    pytest.param(f"chore: 変更\n\n本文\n\nWI: 20261207-014301-001.md\n{_CO_AUTHOR}\n", False, id="同じ段落"),
+    pytest.param(
+        f"chore: 変更\n\n本文\n\nWI: 20261207-014301-001.md\nWI: 20261207-014301-002.md\n{_CO_AUTHOR}\n", False, id="複数行"
+    ),
+]
+
+
+@pytest.mark.parametrize(("message", "warned"), _WI_PARAGRAPH_CASES)
+def test_wi_line_outside_git_trailers_warns_before_commit(tmp_path: pathlib.Path, message: str, warned: bool) -> None:
+    """`WI:`行がtrailerとして読まれない形だけを警告し、期待値はGit自身の解釈と一致する。  pyfltr: allow-comment"""
+    parsed = subprocess.run(
+        ["git", "interpret-trailers", "--parse"], input=message, capture_output=True, text=True, check=True
+    ).stdout
+    body_values = set(re.findall(r"(?m)^WI: (\S+)$", message))
+    assert (not body_values <= set(re.findall(r"(?m)^WI: (\S+)$", parsed))) is warned
+
+    command = f"git commit -m {shlex.quote(message)}"
+    result = _run({"tool_name": "Bash", "cwd": str(tmp_path), "tool_input": {"command": command}})
+    assert ("`trailer`として読まれない" in _hook_text(result)) is warned

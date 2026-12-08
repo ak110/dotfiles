@@ -92,13 +92,7 @@ pub(crate) fn render_for_session(root_session_id: &str) -> Vec<String> {
     transferred::apply_ownership(&directory, root_session_id, &mut files);
     let columns = statusline_columns(terminal_columns());
     let now = Utc::now();
-    let mut lines = state::state_base(std::env::consts::OS, environment)
-        .map(|base| {
-            rendering::render_submit_waits(&base.join("wi-submit"), root_session_id, columns, now)
-        })
-        .unwrap_or_default();
-    lines.extend(render_state_files(&files, columns, now));
-    lines
+    render_state_files(&files, columns, now)
 }
 
 #[cfg(test)]

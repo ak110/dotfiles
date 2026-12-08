@@ -264,4 +264,4 @@ dotfilesの不具合を原因分析した担当は、`agent-basics:bugfix/SKILL.
 ### 元の対策と今回の是正を対応付ける
 
 - 是正するAWIと元の対策のAWIの対応はWIの側に保つ。
-  元の対策が採用済みAWIにあれば、`.claude/skills/edit-dotfiles-norms/references/recurrence-record.md`のコマンド例を使って効果確認を`insufficient`にし、是正するAWIと対応付ける。
+  元の対策が採用済みAWIにあれば、是正するAWIの本文に元のAWIのファイル名と効果不足の判定を書いて対応付ける。

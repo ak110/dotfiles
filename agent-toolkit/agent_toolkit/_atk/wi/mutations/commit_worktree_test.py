@@ -44,9 +44,8 @@ def test_commit_transition_from_outside_worktree(
     target_argument = "github.com/example/target" if case == "missing-worktree" else str(target)
     revision = "no-such-revision" if case == "missing-revision" else oid
 
-    effect = ["--effect-check=pending"] if action == "adopt" else []
     with pytest.raises(SystemExit) as captured:
-        atk.main(["wi", action, "entry.md", "--target-repo", target_argument, "--commit", revision, *effect], home=tmp_path)
+        atk.main(["wi", action, "entry.md", "--target-repo", target_argument, "--commit", revision], home=tmp_path)
 
     output = capsys.readouterr()
     if case == "resolved":
@@ -102,8 +101,6 @@ def test_adopt_without_commit_records_commit_found_by_wi_trailer(
                 *(["--all", "--yes"] if bulk else ["entry.md"]),
                 "--target-repo",
                 str(target),
-                "--effect-check=not_required",
-                "--effect-check-reason=確認不要",
             ],
             home=tmp_path,
         )
@@ -111,5 +108,4 @@ def test_adopt_without_commit_records_commit_found_by_wi_trailer(
     assert captured.value.code == 0, capsys.readouterr()
     text = source.read_text(encoding="utf-8")
     assert ("- 対応commit件名: feat: 要求を反映する" in text) is trailer
-    assert ("effect_check: not_required" in text) is trailer
     assert "state: processing\n" in other.read_text(encoding="utf-8")

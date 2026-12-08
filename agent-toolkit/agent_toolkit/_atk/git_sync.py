@@ -397,7 +397,8 @@ _TEMPORARY_REMOTE_REASON = re.compile(
     r"|cannot (?:lock|update) ref '[^']+': "
     r"(?:is at \S+ but expected \S+|reference already exists|reference is missing but expected \S+)"
 )
-_REMOTE_REJECTION = re.compile(r"! \[remote rejected\] \S+ -> \S+ \((?P<reason>.+)\)")
+# Gitは状態の列を省略したOIDの桁数に揃えるため、`]`の後の空白は桁の長いリポジトリで複数になる。  # pyfltr: allow-comment
+_REMOTE_REJECTION = re.compile(r"! \[remote rejected\] +\S+ -> \S+ \((?P<reason>.+)\)")
 _GIT_COLOR = re.compile(r"\x1b\[[0-9;]*m")
 
 
@@ -442,7 +443,7 @@ def push_with_retry(
 ) -> None:
     """pushの拒否の後、remoteを取り直した上流の状態で、成功・取り込み・待っての送り直し・失敗を分ける。
 
-    - 上流が進んでいれば取り込んで送り直す。
+    - 上流が進んでいれば取り込んで送り直す。送り直しの間に上流がまた進めば、回数と期限の内側でその都度取り込む。
     - remoteが参照の更新を拒否し、上流が進んでおらず手元のHEADを含めば、送る内容は既にremoteにあるので、
       追加のpushをせずに成功を返す。拒否の文言によらない判定で、remoteが直前のpushの反映前の値で照合した拒否
       （GitHubの`cannot lock ref`など）が当たる。拒否行の無い失敗（通信の途切れなど）は、remoteが受け取っていても
@@ -481,13 +482,11 @@ def _retry_push(
     delivered: Callable[[], bool],
 ) -> bool:
     error = original
-    integrated = False
     for delay in (*_REMOTE_PUSH_RETRY_DELAYS, None):
         try:
             if advanced():
-                if integrated or delay is None:
+                if delay is None:
                     return False
-                integrated = True
                 if not integrate(original):
                     return True
             elif push_refused(error) and delivered():

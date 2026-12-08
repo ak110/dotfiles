@@ -7,7 +7,7 @@ import subprocess
 import sys
 
 from agent_toolkit._atk.wi.cli_mutation_parsers import _add_mq_edit_parsers, _add_mq_transition_parsers, _add_wi_add_parser
-from agent_toolkit._atk.wi.cli_process_parsers import _add_mq_process_loop_parser, _add_mq_submit_parser
+from agent_toolkit._atk.wi.cli_process_parsers import _add_mq_process_loop_parser
 from agent_toolkit._atk.wi.cli_read_parsers import _add_mq_read_parsers, _add_mq_search_and_answer_parsers
 lazy from agent_toolkit._atk import cli_support as _cli_support
 lazy from agent_toolkit._atk import git_sync as _atk_git_sync
@@ -19,7 +19,6 @@ lazy from agent_toolkit._atk.wi import attachments as _attachments
 lazy from agent_toolkit._atk.wi import background_sync as _background_sync
 lazy from agent_toolkit._atk.wi import batch as _batch
 lazy from agent_toolkit._atk.wi import constants as _wi_constants
-lazy from agent_toolkit._atk.wi import effect_check as _effect_check
 lazy from agent_toolkit._atk.wi import filters as _wi_filters
 lazy from agent_toolkit._atk.wi import grep as _grep
 lazy from agent_toolkit._atk.wi import listing as _listing
@@ -27,7 +26,6 @@ lazy from agent_toolkit._atk.wi import merge_verification as _merge_verification
 lazy from agent_toolkit._atk.wi import process_loop_alerts as _process_loop_alerts
 lazy from agent_toolkit._atk.wi import repo as _wi_repo
 lazy from agent_toolkit._atk.wi import show as _show
-lazy from agent_toolkit._atk.wi import submit as _submit
 lazy from agent_toolkit._atk.wi import sync as _wi_sync
 lazy from agent_toolkit._atk.wi import uwi as _uwi
 lazy from agent_toolkit._atk.wi import wait as _wait
@@ -52,7 +50,6 @@ def build_parser(mq: argparse.ArgumentParser) -> None:
         _add_mq_edit_parsers,
         _add_mq_search_and_answer_parsers,
         _add_mq_process_loop_parser,
-        _add_mq_submit_parser,
     ):
         register(sub)
     for name in ("attach", "attachments", "detach"):
@@ -353,8 +350,6 @@ def dispatch(
         except (OSError, ValueError) as error:
             _outcome.report_failure(str(error), next_action="process-loop statusで状態を確認し、原因を解消して再実行する")
             return 1
-    if sub == "submit":
-        return _submit.dispatch(args)
     if sub == "wait":
         return _wait.cmd_wait(args, _private_notes.default_private_notes(home))
     private_notes = (
@@ -372,14 +367,7 @@ def dispatch(
         "add": lambda: (
             _batch.cmd_add_batch(args, private_notes, now, home, prepare_storage=prepare_storage)
             if args.batch
-            else add_cli.cmd_add(
-                args,
-                private_notes,
-                now,
-                home,
-                matches_submit_bindings=_submit.matches_active_bindings,
-                prepare_storage=prepare_storage,
-            )
+            else add_cli.cmd_add(args, private_notes, now, home, prepare_storage=prepare_storage)
         ),
         **{key: lambda: _attachments.cmd_attachments(args, private_notes) for key in ("attach", "attachments", "detach")},
         "list": lambda: _listing.cmd_list(args, private_notes),
@@ -393,8 +381,6 @@ def dispatch(
         "rm": lambda: _transition_cli.cmd_rm(args, private_notes),
         "edit": lambda: _mutation_content.cmd_edit(args, private_notes),
         "verify-merge": lambda: _merge_verification.cmd_verify_merge(args, private_notes),
-        "record-observation": lambda: _mutation_content.cmd_record_observation(args, private_notes),
-        "effect-check": lambda: _effect_check.cmd_effect_check(args, private_notes),
         "set-dependencies": lambda: _mutation_dependencies.cmd_set_dependencies(args, private_notes),
         "grep": lambda: _grep.cmd_grep(args, private_notes),
         "answer": lambda: _uwi.cmd_answer(args, private_notes),
@@ -412,8 +398,6 @@ def dispatch(
             "adopt",
             "reject",
             "rm",
-            "record-observation",
-            "effect-check",
             "set-dependencies",
         }
         or sub in {"edit", "answer"}

@@ -574,6 +574,24 @@ class ServiceCoordinator(ServiceSessionControl):
                 return False
         return True
 
+    async def _reclaim_superseded(self, packet: dict, session: Any) -> bool:
+        """取り込む前に別のCLIで次のturnが始まった会話の、旧世代に残る未取り込みのraw資源を閉じる。  pyfltr: allow-comment
+
+        取り込みが初期化の期限で失敗すると旧資源は保留のまま残り、その間の追送は新しいCLIで会話を再開する。
+        旧資源を閉じずに保留だけを外すと、旧CLIは解放済みの会話の子として元の世代に残り、
+        元の世代も資源の回収を待って終了しない（2026-12-08、euryaleのlane-13のClaude CLIが約5時間半残った）。
+        """
+        if await self._reclaim_unadopted(packet):
+            return True
+        _LOG.warning(
+            "置き換わった未取り込み資源を閉じられないため、次の巡回で再試行します: session=%s pid=%s cwd=%s 元の世代=%s",
+            session.session_id,
+            packet["resource"].get("pid"),
+            session.cwd,
+            packet["resource"]["origin"].get("generation"),
+        )
+        return False
+
     async def _ended_unadopted(self, snapshot: dict) -> bool:
         session = service_state.restore(snapshot)
         if (
@@ -630,6 +648,12 @@ class ServiceCoordinator(ServiceSessionControl):
                 await backend.adopt_session(session, packet["resource"], packet["auxiliary"])
                 if packet["writer_session_id"] is not None:
                     backend._writer_session_ids[identifier] = packet["writer_session_id"]
+            elif (
+                packet["resource"] is not None
+                and getattr(getattr(client, "resource", None), "identifier", None) != packet["resource"]["identifier"]
+                and not await self._reclaim_superseded(packet, session)
+            ):
+                return
 
             packet["resource"] = None
             await manager.save_control_state()

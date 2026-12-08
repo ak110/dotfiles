@@ -34,10 +34,14 @@ async def test_transfer_retains_control_state_and_creates_new_locks(hold: turn_s
         retention_deadline=123.4,
         codex_subagent_activity_ids={("thread", "turn", "item", "completed")},
     )
+    session.context_deliveries.record(session.context_deliveries.prefix("server", "案内"))
     copied = service_state.restore(json.loads(json.dumps(await service_state.snapshot(session))))
     for field in dataclasses.fields(session):
         if field.name in {"turn_control_lock", "_registration_lock"}:
             assert getattr(copied, field.name) is not getattr(session, field.name)
+        elif field.name == "context_deliveries":
+            # 案内の送達記録は移譲先へ写さず、移譲後の最初の入力で送り直す。  pyfltr: allow-comment
+            assert copied.context_deliveries.snapshot() == ()
         else:
             assert getattr(copied, field.name) == getattr(session, field.name), field.name
     copied.live_child_session_ids.add("another")

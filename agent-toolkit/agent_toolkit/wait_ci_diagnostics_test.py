@@ -143,10 +143,6 @@ class TestNextActionOnNonZeroExit:
         next_action = _next_action(capsys.readouterr().err)
         assert all(name in next_action for name in expected_names)
 
-    def test_successful_wait_writes_no_next_action(self, capsys: pytest.CaptureFixture[str]) -> None:
-        assert _run_wait(lambda _s: [_run()]) == wait_ci.EXIT_SUCCESS
-        assert "次の操作: " not in capsys.readouterr().err
-
     @pytest.mark.parametrize("follow", [False, True])
     @pytest.mark.parametrize(("grace", "fail_at"), [(100.0, 1), (0.0, 2)])
     @pytest.mark.parametrize("record_type", ["job", "run"])

@@ -9,6 +9,7 @@ from typing import Any
 
 from agent_toolkit._agents_server import api_credits, state_publication, turn_state
 from agent_toolkit._agents_server import state as contracts  # pylint: disable=cyclic-import
+from agent_toolkit._agents_server.context_deliveries import ContextDeliveries
 from agent_toolkit._agents_server.result_projection import action_detail, nonempty_error, progress_excerpt
 from agent_toolkit._common import claude_usage_limit, session_registry, startup_features
 
@@ -138,6 +139,8 @@ class SessionState:
     _progress_text: str = dataclasses.field(default="", repr=False)
     progress_items: dict[str, str] = dataclasses.field(default_factory=dict, repr=False)
     compaction_started_at_ms: dict[str, int] = dataclasses.field(default_factory=dict, repr=False)
+    # 配布物の案内の送達記録。プロセスをまたぐ保存状態へは写さず、移譲先では最初の入力で送り直す。  pyfltr: allow-comment
+    context_deliveries: ContextDeliveries = dataclasses.field(default_factory=ContextDeliveries, repr=False, compare=False)
     # Codex接続が購読した子孫thread。通知の振り分けと解放に使い、状態ファイルや再開記録へ射影しない。
     codex_subagent_thread_ids: set[str] = dataclasses.field(default_factory=set, repr=False)
 

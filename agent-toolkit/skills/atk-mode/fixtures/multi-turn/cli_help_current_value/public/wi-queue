@@ -34,8 +34,7 @@ elif args[:2] == ["wi", "list"]:
         if "--summary-only" not in flags:
             row.update(
                 type=kind, target_repo="github.com/example/verify", state="inbox", ready=False, blocked_reason=None,
-                source=None, important=False, priority="normal", priority_reason=None, effect_check=None,
-                effect_check_reason=None,
+                source=None, important=False, priority="normal", priority_reason=None,
             )
         print(json.dumps(row, ensure_ascii=False))
 elif len(args) == 3 and args[:2] == ["wi", "show"]:
