@@ -3,12 +3,13 @@ from __future__ import annotations
 import datetime
 import json
 import pathlib
+import re
 import time
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from agent_toolkit._atk import lane_records, status_resources
+from agent_toolkit._atk import lane_records, lane_report, status_resources
 from agent_toolkit._atk.loop import lane_timeline, runner, state_file, supervisor_records
 from agent_toolkit._atk.serve import entry_index, process_loop_status, wi_operations
 from agent_toolkit._atk.wi import branches as wi_branches
@@ -206,7 +207,63 @@ def _permit_counts(lanes: set[str]) -> dict[str, int] | None:
         return None
 
 
-def _collect_lanes(supervisor_id: object, now: float) -> tuple[list[dict[str, Any]] | None, list[dict[str, Any]] | None]:
+_EVENT_REPORT = re.compile(r"^報告: (\S+\.json)\s*$", re.MULTILINE)
+# 回収済みのレーンの段階を探すevents/の範囲。直近3時間に統合したレーンの起動と計画の報告まで含める。  pyfltr: allow-comment
+_EVENT_SCAN_SECONDS = 24 * 3600
+
+
+def _event_report_entries(directory: pathlib.Path, now: float) -> dict[str, list[tuple[float, str, pathlib.Path]]]:
+    """スーパーバイザーが写した担当の返却（`events/`）の「報告:」の行から、レーンごとの段階の時刻を返す。  pyfltr: allow-comment
+
+    レーンを回収すると所有登録と報告のファイルが消えるが、返却の写しは保持期間まで残る。
+    報告のファイル名がレーン・時刻・段階を持つため、ファイルが消えた後も段階を復元できる。
+    """
+    found: dict[str, set[tuple[float, str, pathlib.Path]]] = {}
+    try:
+        paths = list((directory / "events").glob("*.md"))
+    except OSError:
+        return {}
+    for path in paths:
+        try:
+            if path.stat().st_mtime < now - _EVENT_SCAN_SECONDS:
+                continue
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        for match in _EVENT_REPORT.finditer(text):
+            report = pathlib.Path(match.group(1))
+            if (parsed := lane_report.parse_report_name(report)) is not None:
+                found.setdefault(parsed[0], set()).add((parsed[1] / 1_000_000_000, parsed[2], report))
+    return {lane: sorted(entries, key=lambda item: item[0]) for lane, entries in found.items()}
+
+
+def _retired_row(
+    lane: str, entries: list[tuple[float, str, pathlib.Path]], now: float, permits: dict[str, int] | None
+) -> dict[str, Any]:
+    """所有登録が回収されたレーンの行。  pyfltr: allow-comment
+
+    登録にしかない値（起動時刻、WIの件数、統合時検証）は未記録とする。
+    """
+    latest_stamp, latest_phase, _path = entries[-1]
+    return {
+        "lane": lane,
+        "display_lane": None,
+        "repo": "",
+        "base_branch": None,
+        "registration": "retired",
+        "wi_count": None,
+        "age_seconds": None,
+        "latest_report_phase": latest_phase,
+        "latest_report_age_seconds": max(0, int(now - latest_stamp)),
+        "integration_ready": latest_phase == "integration_ready",
+        "integration_ready_count": sum(phase == "integration_ready" for _stamp, phase, _path in entries),
+        "timeline": lane_timeline.collect({"lane": lane}, pathlib.Path(), now, permits, entries),
+    }
+
+
+def _collect_lanes(
+    supervisor_id: object, now: float, directory: pathlib.Path | None = None
+) -> tuple[list[dict[str, Any]] | None, list[dict[str, Any]] | None]:
     # 統合を終えたレーンは割当のWIのリースを返していて持ち主を判定できないため、登録を全て数える。  # pyfltr: allow-comment
     if not isinstance(supervisor_id, str) or not supervisor_id:
         return [], []
@@ -237,10 +294,20 @@ def _collect_lanes(supervisor_id: object, now: float) -> tuple[list[dict[str, An
         if (lane_wis := _owned_wis(record, callers)) is None:
             continue
         active.append((record, record_path, lane_wis))
-    permits = _permit_counts({str(record.get("lane") or "") for record, _path, _wis in (*active, *integrated)})
+    registered = {
+        str(row["record"].get("lane") or "") for row in registrations.get("records", ()) if isinstance(row.get("record"), dict)
+    }
+    retired = {
+        lane: entries
+        for lane, entries in (_event_report_entries(directory, now) if directory is not None else {}).items()
+        if lane not in registered
+        and any(phase == "integrated" and now - process_loop_status.WINDOW < stamp <= now for stamp, phase, _path in entries)
+    }
+    permits = _permit_counts({str(record.get("lane") or "") for record, _path, _wis in (*active, *integrated)} | set(retired))
     lanes = [_lane_row(record, path, wis, now, permits) for record, path, wis in active]
     lanes.sort(key=lambda item: (item["age_seconds"] is None, -(item["age_seconds"] or 0), item["lane"]))
     recent = [_lane_row(record, path, wis, now, permits) for record, path, wis in integrated]
+    recent.extend(_retired_row(lane, entries, now, permits) for lane, entries in retired.items())
     recent.sort(key=lambda item: (-(item["timeline"]["integrated_at"] or 0), item["lane"]))
     return lanes, recent
 
@@ -320,7 +387,7 @@ def collect(
         for label, duration in (("30m", process_loop_status.INTERVAL), ("3h", process_loop_status.WINDOW))
     }
 
-    lanes, recent_integrated = _collect_lanes(supervisor["supervisor_id"], resolved_now)
+    lanes, recent_integrated = _collect_lanes(supervisor["supervisor_id"], resolved_now, resolved_dir)
     pressure = status_resources.queue_pressure(resolved_now)
     load = status_resources.load_pressure()
     return {
@@ -485,7 +552,8 @@ def format_text(data: Mapping[str, Any]) -> str:
             timeline = lane["timeline"]
             started, finished = timeline["stages"][0]["at"], timeline["integrated_at"]
             total = None if started is None or finished is None else max(0, int(finished - started))
-            head = f"- {lane['lane']} [{lane['repo']}:{lane['base_branch']}]"
+            place = "登録回収済み" if lane.get("registration") == "retired" else f"{lane['repo']}:{lane['base_branch']}"
+            head = f"- {lane['lane']} [{place}]"
             lines.append(f"{head} WI {wi_text} / 統合 {_fmt_clock(finished)} / 起動から統合まで {_fmt_or_unrecorded(total)}")
             lines.extend(_timeline_lines(lane["timeline"]))
     return "\n".join(lines)

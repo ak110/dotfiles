@@ -119,9 +119,16 @@ def permit_counts(state_root: pathlib.Path, lanes: set[str]) -> dict[str, int]:
     return found
 
 
-def collect(record: dict[str, Any], record_path: pathlib.Path, now: float, permits: dict[str, int] | None) -> dict[str, Any]:
+def collect(
+    record: dict[str, Any],
+    record_path: pathlib.Path,
+    now: float,
+    permits: dict[str, int] | None,
+    entries: list[tuple[float, str, pathlib.Path]] | None = None,
+) -> dict[str, Any]:
+    """`entries`を渡すと報告のファイルの代わりに使う（回収で報告が消えたレーン）。  pyfltr: allow-comment"""
     lane = str(record.get("lane") or "")
-    entries = report_entries(record_path, lane)
+    entries = report_entries(record_path, lane) if entries is None else entries
     stages: list[dict[str, Any]] = [{"phase": "started", "at": stamp_of(record.get("lane_started_at"))}]
     stages.extend({"phase": phase, "at": stamp} for stamp, phase, _path in entries)
     previous: float | None = None
