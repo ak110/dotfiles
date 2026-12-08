@@ -218,6 +218,8 @@ def test_handoff_from_the_orchestrator_starts_a_successor_with_the_note(
 
     def predecessor_turn(session_id: str) -> None:
         monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", session_id)
+        monkeypatch.setenv("CLAUDECODE", "1")
+        monkeypatch.setenv("CODEX_THREAD_ID", session_id)
         results["exec"] = _atk(["wi", "process-loop", "exec", "--", "lane", "list"], capsys)
         results["direct"] = _atk(["lane", "list"], capsys)
         results["handoff"] = _atk(["wi", "process-loop", "handoff", "--file", str(note)], capsys)
@@ -238,6 +240,9 @@ def test_handoff_from_the_orchestrator_starts_a_successor_with_the_note(
     supervisor_id = json.loads((runner.root() / "state.json").read_text(encoding="utf-8"))["supervisor_id"]
     assert [argv[-2:] for argv, _ in executed] == [["lane", "list"], ["lane", "list"]]
     assert all(env["CLAUDE_CODE_SESSION_ID"] == supervisor_id for _, env in executed)
+    assert all(env.get("CLAUDECODE") == "1" and "CODEX_THREAD_ID" not in env for _, env in executed), (
+        "エージェント種別の判定は呼出元のまま"
+    )
     assert [key for key, _ in agents.launches] == ["orchestrator:0", "orchestrator:1"]
     assert [session for session, _ in agents.sent] == ["orch-1", "orch-2"]
     successor_text = agents.sent[1][1]

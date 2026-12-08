@@ -41,4 +41,14 @@ def rerun_as_supervisor(argv: Sequence[str]) -> int | None:
     # 子の起動の部品は重いため、オーケストレーターの呼び出しと分かった時だけ読み込む。  # pyfltr: allow-comment
     from agent_toolkit._atk.loop import children  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
 
-    return subprocess.run(children.argv(list(argv)), env=children.environment(supervisor), check=False).returncode
+    return subprocess.run(children.argv(list(argv)), env=environment(supervisor), check=False).returncode
+
+
+def environment(supervisor: str) -> dict[str, str]:
+    """呼出元の環境を保ち、会話IDだけをスーパーバイザーの会話IDに替える。  pyfltr: allow-comment
+
+    エージェント種別の判定（`CLAUDECODE`など）は呼出元のものを使う。
+    """
+    env = {key: value for key, value in os.environ.items() if key not in delegated_session.CURRENT_CONVERSATION_ENVS}
+    env["CLAUDE_CODE_SESSION_ID"] = supervisor
+    return env
