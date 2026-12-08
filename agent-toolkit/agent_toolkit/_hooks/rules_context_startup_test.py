@@ -269,5 +269,5 @@ def test_batch_startup_input_separates_procedure_from_termination(monkeypatch, c
     monkeypatch.setenv("AGENT_TOOLKIT_SESSION_START_INPUT", json.dumps(data))
     assert rules_context.main(json.dumps({"hook_event_name": "SessionStart", "source": "startup"}), host="claude") == 0
     before, contract = _output(capsys).split("終了契約", 1)
-    assert _ANSWER_TRANSITIONS in before and "review-session/SKILL.md" in before
-    assert _COMPLETION_PLAYBOOK in contract and "review-session/SKILL.md" not in contract
+    assert _ANSWER_TRANSITIONS in before and "review-session-batch/SKILL.md" in before
+    assert _COMPLETION_PLAYBOOK in contract and "review-session-batch/SKILL.md" not in contract

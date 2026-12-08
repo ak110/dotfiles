@@ -276,7 +276,7 @@ def test_claude_skill_invocation_is_body_delivery_evidence(tmp_path, is_error, e
             "message": {
                 "content": [
                     {"type": "tool_use", "id": "a", "name": "Skill", "input": {"skill": "agent-toolkit:manage-wi"}},
-                    {"type": "tool_use", "id": "b", "name": "Skill", "input": {"skill": "review-session"}},
+                    {"type": "tool_use", "id": "b", "name": "Skill", "input": {"skill": "agent-toolkit:review-session-batch"}},
                 ]
             },
         },

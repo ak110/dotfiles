@@ -168,6 +168,7 @@ pushとCIの確認後、公開対象について方式に対応する4項目を�
   `.git`は直接調べず、複数のrefを1回の`git rev-parse --short`に渡さない。
 
 1. `git -C <対象リポジトリの絶対パス> status --porcelain=v2 --branch`の出力の`# branch.head`が、ベースブランチ名と一致する。
+   ローカルのbranch名がマージ先と異なる専用の作業ツリー（all-reposの`worktree-`で始まるbranchなど）では、`# branch.upstream`がマージ先のbranchの追跡refであることで確かめ、HEADを切り替えない。
 2. `git -C <同じパス> merge-base --is-ancestor <pushしたcommit> <リモート追跡ブランチ>`が終了コード0である。
 3. 手順1の出力の`#`で始まらない行と`# branch.ab`のaheadに、今回公開するはずの変更が無い。
    無関係な状態（他者のメモや後続commit）は片付けずに報告する。

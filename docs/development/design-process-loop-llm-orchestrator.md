@@ -102,7 +102,7 @@ atk wi process-loop run（スーパーバイザー、前景の常駐プロセス
    仕事ごとに、オーケストレーターが`atk wi process-loop periodic-done`で記録した前回の実施（`periodic.json`）から30分で期日になる。
    期日の仕事は他の契機の伝言に毎回含め、他の契機が無ければ単独で起こす（記録の無いまま届け済みの仕事は、単独では30分に1回だけ起こし直す）。
    作り直しの直後は「30分の無変化」だけを契機にしたため、担当のturn終了が続く間は期日が来ず、自ホストの更新やCIの確認が止まった。
-   実行と結果の確認はオーケストレーターが行い（`agent-toolkit:process-loop/references/periodic-jobs.md`）、スーパーバイザーは期日を渡すだけである。
+   実行と結果の確認はオーケストレーターが行い（`agent-toolkit:process-loop-periodic`）、スーパーバイザーは期日を渡すだけである。
    `update-dotfiles`をスーパーバイザーのコードから実行しないのは、遅さや失敗にオーケストレーターが気付いて対処できるようにするためである。
    オーケストレーターのturnの実行中は送らずに溜め、turnの終了（同じ待機に出る）で1通にまとめて送る。
    ただし、結果の保留中（モデルのturnは終わり、バックグラウンドの処理を待つ間。`atk agents show`の`result_held`）はすぐに送り、モデルのturnが続く間も届けるべき最古の項目が`DELIVERY_DEADLINE_SECONDS`（600秒）を超えたらturnの途中へ送る。
@@ -134,7 +134,7 @@ atk wi process-loop run（スーパーバイザー、前景の常駐プロセス
    スーパーバイザーは続きに要る状態（配送の読み位置、オーケストレーターの会話ID、後任の起動を待つ交代の途中状態、配布物の不一致の記録、利用上限を待つ期限、停止の上限による休止の期限、管理領域）を`state.json`に置き、起動し直した後にそこから読み戻すので、どの時点でも起動し直せる。
    まだ受け付けていないオーケストレーターの交代の求め（`handoff.json`）と停止要求（`stop.json`）、伝言（`inbox/`）は、それぞれのファイルに残り、起動し直した後の点検で読む。
    配布物を更新する（`update-dotfiles`を実行する）のはスーパーバイザーでなくオーケストレーターで、公開を担当しない環境でも同じ基準で反映する。
-   手順は`agent-toolkit:process-loop/references/periodic-jobs.md`「自ホストのdotfilesの更新（`dotfiles-update`）」にある。
+   手順は`agent-toolkit:process-loop-periodic`「自ホストのdotfilesの更新（`dotfiles-update`）」にある。
    更新の失敗をオーケストレーターが読めるよう、スーパーバイザーやランチャーは更新を自動で実行しない（ユーザーの決定、UWI `20261121-180257-001.md` の回答）。
 5. 停止。
    `stop`でオーケストレーターを区切りで止めて自分も終わる。
@@ -146,7 +146,10 @@ atk wi process-loop run（スーパーバイザー、前景の常駐プロセス
 
 オーケストレーター（LLM）の責務は、選定と優先、レーンの起動と指示、検収、統合と公開の時機、続行できない時の処置、ユーザーへの知らせ（Web Push）である。
 手順は書かず、目的・制約・判断基準だけを`agent-toolkit:process-loop`スキルに書く。
-判断基準は`agent-toolkit:process-loop`スキルの「選定」「検収」「続行できない時」の節に置く。
+判断基準は`agent-toolkit:process-loop`スキルの「選定」「検収」と、`agent-toolkit:process-loop-recovery`スキルの「続行できない時」の節に置く。
+定期の仕事と処理量の目標は`agent-toolkit:process-loop-periodic`に置く。
+不良・続行不能・資源の回収・dotfilesの公開の検収は`agent-toolkit:process-loop-recovery`に置く。
+どちらも毎turn読む`agent-toolkit:process-loop`から起動の契機で指す。
 
 オーケストレーターが状態を変える操作は`atk lane`（作成、報告の検査、統合、削除）、`atk wi`、`atk agents`のCLIで行い、各CLIがGitの事実と所有を検査する。
 オーケストレーターは推測でなくCLIの出力と`git`で事実を確かめる。

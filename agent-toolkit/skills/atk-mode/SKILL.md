@@ -173,7 +173,7 @@ agent-toolkitの文書は次の語をこの意味で使い、詳細や手順は�
 - **オーケストレーター・スーパーバイザー**: オーケストレーターは、WIの選定、担当の起動と検収、統合と公開の時機を判断するLLMのセッション（process-wiのメイン、process-loopの常駐セッション）。
   スーパーバイザーは、判断をせずにオーケストレーターを起動・交代・停止するプロセス（`atk wi process-loop run`）である（process-loop）。
 - **画面差分**: エンドユーザーが操作する画面の追加・変更で、ユーザビリティレビューの対象になる（exec-review）。
-- **セッション記録**: Claude Code・Codexの会話の記録ファイル（review-session）。
+- **セッション記録**: Claude Code・Codexの会話の記録ファイル（query-session-records）。
 - **hook通知**: hookが`atk-auto`で囲んで届ける通知で、処置は「方針が衝突した時」に従う。
 
 ## 会話の容量と作業の区切り

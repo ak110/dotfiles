@@ -77,7 +77,7 @@
   選定結果が持つのは利用側が実際に参照する項目だけとし、委譲先が自分で参照できる基準文書やデータから判定できる属性を載せない。
   項目数がWI件数に比例して増える一方、レーン担当は計画起草時にAWI原文を取得するためである（2026年9月15日、ユーザー指摘）
 - 遷移の実行主体は、2026年9月にpickerへ移し、10月9日のユーザーの発話で選定とともにメインへ移した
-- 常駐のprocess-loopの配布物の更新（`update-dotfiles`）は、オーケストレーターが定期の仕事（`agent-toolkit:process-loop/references/periodic-jobs.md`）として実行し、スーパーバイザーのコードからは実行しない（理由は[設計](design-process-loop-llm-orchestrator.md)）。
+- 常駐のprocess-loopの配布物の更新（`update-dotfiles`）は、オーケストレーターが定期の仕事（`agent-toolkit:process-loop-periodic`）として実行し、スーパーバイザーのコードからは実行しない（理由は[設計](design-process-loop-llm-orchestrator.md)）。
   反復ごとの開始前に1回だけ更新した旧方式の規定は、反復方式の撤去で対象が無くなった
 
 ## 多数の単純作業の分担

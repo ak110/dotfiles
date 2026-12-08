@@ -60,10 +60,9 @@ def test_project_and_user_skill_passes(repo: pathlib.Path, directory: pathlib.Pa
 
 def test_unknown_skill_suggests_close_name(repo: pathlib.Path) -> None:
     _skill(repo / ".claude" / "skills", "check-logs")
-    assert run_skill_lookup.unknown_skill("agent-toolkit:session-review", repo) == (
-        "スキル`agent-toolkit:session-review`が見つからないため起動しなかった",
-        "候補（`agent-toolkit:review-session`）から選んで再実行する",
-    )
+    message, action = run_skill_lookup.unknown_skill("agent-toolkit:session-review", repo) or ("", "")
+    assert message == "スキル`agent-toolkit:session-review`が見つからないため起動しなかった"
+    assert action.startswith("候補（`agent-toolkit:review-session`")
     message, action = run_skill_lookup.unknown_skill("check-log", repo) or ("", "")
     assert message == "スキル`check-log`が見つからないため起動しなかった"
     assert "`check-logs`" in action

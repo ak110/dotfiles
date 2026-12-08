@@ -5,6 +5,7 @@
 ## 登録全体のオーケストレーターと対象別所有
 
 `atk wi process-loop`は`atk config repos`のうち`process_loop`が有効な登録全体を扱う唯一の常駐起動形式であり、常駐の現行手順は[process-loop](../../agent-toolkit/skills/process-loop/SKILL.md)が持つ。
+定期の仕事と回復の手順は、そこから起動する[process-loop-periodic](../../agent-toolkit/skills/process-loop-periodic/SKILL.md)と[process-loop-recovery](../../agent-toolkit/skills/process-loop-recovery/SKILL.md)が持つ。
 編集保護の別台帳は同じリポジトリを二重登録するため設けず、ファイル編集とgit commitの判定もこの設定を読む。
 
 - 対象数にかかわらず、オーケストレーターが対象・系統ごとに直接選定し、レーン（`exec`）と公開担当を起動・受領する。

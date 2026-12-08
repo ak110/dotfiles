@@ -79,7 +79,7 @@ Dependabotアラートも同じ監査へ集約する。
 選定の前の監査だけでは、キューが空で選定が起きない間にアラートを放置する。
 このため旧構成の待機中確認の目的を、オーケストレーターの定期の仕事`queue`（30分ごとのキューの再判定）が引き継ぐ。
 再判定で着手する候補が無かった時に`atk review-audit pending`を実行して保存する。
-1件以上か取得失敗なら、同じturnの選定へその保存先を`pending取得結果`として渡し、再照会しない（`agent-toolkit:process-loop/references/periodic-jobs.md`）。
+1件以上か取得失敗なら、同じturnの選定へその保存先を`pending取得結果`として渡し、再照会しない（`agent-toolkit:process-loop-periodic`）。
 
 バージョンの比較を要する判定は監査担当が担う。
 APIのバージョンを比較する仕組みは追加しない。

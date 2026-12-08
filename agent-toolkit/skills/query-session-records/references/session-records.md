@@ -146,7 +146,7 @@ APIリクエストの`display`パラメーターが`"updates"`の応答のうち
 | 条文がその時点のコンテキストにあったかを調べる | `--context-at <record>:<line> --phrase=<文字列>` |
 
 - 記録をまたぐ固定文字列の列挙で、ファイル名と件数だけを返すBashの検索は、原記録の本文参照の警告の対象外である。
-  列挙した各パスの照会は`agent-toolkit:review-session/SKILL.md`「セッション記録の照会と集計」に従う。
+  列挙した各パスの照会は`agent-toolkit:query-session-records/SKILL.md`に従う。
   `rg -L`はシンボリックリンクの先の本文を返す指定で、ファイル名だけを返す`grep -L`とは別物である。
 - `--scan-claude-projects`は複数のClaude projectを収めるディレクトリ、`--scan-codex-history`はCodexの履歴を走査する。
 - `--summary-only`の要約でも、出所、未解決の記録と委譲、エラー、終了コードは残る。

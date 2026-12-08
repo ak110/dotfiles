@@ -416,7 +416,7 @@ def _startup_input(record, monkeypatch, capsys, *, source="startup"):
     assert data == json.loads(raw)
     assert "manage-wi/SKILL.md" in context and "report-to-user/SKILL.md" in context
     if data["batch_manifest"]:
-        assert "review-session/SKILL.md" in context
+        assert "review-session-batch/SKILL.md" in context
     return data
 
 

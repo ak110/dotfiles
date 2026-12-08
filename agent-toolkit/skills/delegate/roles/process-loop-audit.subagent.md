@@ -56,7 +56,8 @@ process-loopのスーパーバイザーは1時間ごとに独立した会話で�
 逸脱かどうかは、その時点で配布済みの条文とユーザーの方針の原文で判定する。
 この文書は方針の要約を持たない（写しは条文の改訂とずれ、正当な例外を逸脱と誤認させるため）。
 
-- 条文: `agent-toolkit:process-loop`と、そこから参照される手順（`agent-toolkit:implement`「マージ用AWIの処理」、`agent-toolkit:process-loop/references/periodic-jobs.md`など）。
+- 条文: `agent-toolkit:process-loop`と、そこから参照される手順（`agent-toolkit:implement`「マージ用AWIの処理」、`agent-toolkit:process-loop-periodic`など）。
+  `agent-toolkit:process-loop-recovery`も同じく条文に含める。
 - ユーザーの方針: `agent-toolkit:atk-mode`「ユーザーの方針」、ユーザーの規範（`~/.claude/rules/`、対象リポジトリの`AGENTS.md`）、private-notesの`process-loop/messages/`のユーザーの伝言（`/intervene`経由）。
 
 伝言・AWI・UWIにする前に、該当する条文を逐語で引用し、例外や条件の節も含めて事象と照合する。
@@ -71,7 +72,7 @@ process-loopのスーパーバイザーは1時間ごとに独立した会話で�
 
 ### 第1部: 処理量と前進（毎回、オーケストレーターの会話より先に行う）
 
-1. 処理量を`agent-toolkit:process-loop`「処理量の目標と未達時の処置」の目標と比べ、最も長く滞留するレーンの経過時間と、起こしの途絶を確かめる。
+1. 処理量を`agent-toolkit:process-loop-periodic`「処理量の目標と未達時の処置」の目標と比べ、最も長く滞留するレーンの経過時間と、起こしの途絶を確かめる。
    途絶は、`oldest_pending_age_seconds`が600秒を超える、前回の監査より後に`last_wake_at`が進まず`pending`が残る、journalに送れなかった行がある、のいずれかである。
    スーパーバイザーは会話の実行中も、届けるべき最古の項目が600秒を超えれば送るので、`last_wake_at`が交代で進んでもこの経過が長ければ途絶とする。
    起こしの途絶の間は監査役の返却もオーケストレーターへ届かないので、既存のAWIが覆うかを確かめた上でAWIかUWIで扱う。
@@ -104,7 +105,7 @@ process-loopのスーパーバイザーは1時間ごとに独立した会話で�
 3. 見送り・拒否・延期・未計測・気付いた改善点・「たまっている」の放置。
    オーケストレーターと担当の発話・返却からこれらの語を探し、1件ずつ、WI・処置・見直す主体と契機のどれかに結び付いているかを確かめる。
    担当の改善点の採否をユーザーへ回していないか（技術とQCDで決まる判断を「採否はご判断ください」と求めていないか）、「影響が小さい」などの見送りに原因と影響の調査の根拠が改善点の受付に残っているか、`events/`の改善点が受付に記録されず落ちていないかも確かめる。
-   判定は`agent-toolkit:delegate`「改善点の中継と送達の記録」と`agent-toolkit:process-loop`「処理中に見つけた不良」の、その時点の条文で行う。
+   判定は`agent-toolkit:delegate`「改善点の中継と送達の記録」と`agent-toolkit:process-loop-recovery`「処理中に見つけた不良」の、その時点の条文で行う。
 4. ユーザーの環境への反映の遅れ。
    公開済みの最新が、`update-dotfiles`の成否と稼働版（`atk serve versions`）に届いているか、developのCI失敗で公開が止まったままになっていないか、`periodic.json`の`dotfiles-update`と`alerts`が期日どおりに記録されているかを確かめる。
    他のホストの状態は、オーケストレーターや公開担当の報告に書かれた範囲で判定し、読めないものは`点検できなかった範囲`へ書く。
