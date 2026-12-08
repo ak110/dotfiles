@@ -74,7 +74,7 @@ _RECURRENCE_CASES: dict[str, tuple[str, str | None]] = {
     "recurrence_procedure": (
         _RECORD.replace(_TEXT_ONLY_PREVENTION, "- 再発防止: 手順: 検証後の確認を送信前へ移す。")
         + "\n- 再発: 読込喪失: 前回の確認は送信後に読む手順にあった。",
-        None,
+        "`再発防止:`の行が対策の種類の語で始まらない",
     ),
     "recurrence_kind_without_reason": (f"{_RECORD}\n- 再発: 該当なし", "`再発:`の行が区分の語だけで根拠が無い"),
     "recurrence_structural": (f"{_RECORD}\n- 再発: 範囲不足: 前回は1つの経路だけを検査した。", None),
@@ -83,7 +83,7 @@ _RECURRENCE_CASES: dict[str, tuple[str, str | None]] = {
         None,
     ),
 }
-"""再発の区分・理由を検査し、文書・手順型の対策も受理する。 pyfltr: allow-comment"""
+"""再発の区分・理由を検査し、文書型の対策を受理して、後に残る成果物を名指さない`手順`を拒否する。 pyfltr: allow-comment"""
 _SECTIONS.update(_RECURRENCE_CASES)
 
 
@@ -167,6 +167,39 @@ def test_public_edit_keeps_saved_legacy_cause_table(
         assert finished.value.code == 0, err
         assert "原因分析の書式" not in err
     assert ("対策を分けて示す。" in path.read_text(encoding="utf-8")) is (edit == "append")
+
+
+@pytest.mark.parametrize("edit", ["append", "replace_other_section", "replace_cause_section"])
+def test_public_edit_keeps_saved_procedure_prevention_line(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    edit: str,
+) -> None:
+    notes = _setup_notes(tmp_path)
+    _patch_cmd_add_operations(monkeypatch)
+    monkeypatch.setenv("CLAUDECODE", "1")
+    monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
+    record = _RECORD.replace(_TEXT_ONLY_PREVENTION, "- 再発防止: 手順: 検証後の確認を送信前へ移す。")
+    body = f"# 表題\n\n説明\n\n## 反映内容と反映先\n対象\n\n## 原因分析\n\n{record}\n"
+    _write_awi_file(notes, "procedure.md", body=body, source="test")
+    edited = tmp_path / "edited.md"
+    if edit == "append":
+        edited.write_text("## 補足\n\n対象を補う。\n", encoding="utf-8")
+        argv = ["wi", "edit", "procedure.md", "--append", "--body-file", str(edited)]
+    elif edit == "replace_other_section":
+        edited.write_text(body.replace("## 反映内容と反映先\n対象", "## 反映内容と反映先\n対象を直した"), encoding="utf-8")
+        argv = ["wi", "edit", "procedure.md", "--body-file", str(edited), "--dry-run"]
+    else:
+        edited.write_text(body.replace("検証後の確認を送信前へ移す。", "検証後の確認を送信の直前へ移す。"), encoding="utf-8")
+        argv = ["wi", "edit", "procedure.md", "--body-file", str(edited), "--dry-run"]
+
+    with pytest.raises(SystemExit) as finished:
+        atk.main(argv, home=tmp_path)
+
+    err = capsys.readouterr().err
+    assert finished.value.code == 0, err
+    assert ("`再発防止:`の行が対策の種類の語で始まらない" in err) is (edit == "replace_cause_section")
 
 
 @pytest.mark.parametrize(
