@@ -2,16 +2,15 @@
 
 process-loopのオーケストレーターが、一次回収から漏れた資源を回収の判定と同じ入口から見つけ、利用中の資源を消さずに残りを放置しないための手順である。
 
-- レーンは`lane delete --list`で読む。
-  登録は割当ごとにあり、作った会話に依らず全て載る。
+- `lane delete --list`には、作った会話に依らず全ての割当の登録が載る。
 - レーンの回収は、終了した作成者の試行（`agent-toolkit:run-commands/SKILL.md`「試行用worktree」）も扱う。
   originの作業branchは、担当の引き継ぎ記録（`agents start`が返す`handoff_record_path`）の予定の行で候補を見つけ、作成済みの行と`agent-toolkit:commit-changes`「作業用ブランチと退避物の扱い」の確認を満たすものだけを消す。
   予定だけ・所有か用途の不明なrefは保持して報告する。
 - 残りを利用中・回収可能・判定不能に分け、件数と最古の経過時間で確かめ、回収可能な残りを放置しない。
-  通知や棚卸しを回収の代わりにしない。
 - 統合済みの割当は`lane delete`で回収する。
   採否の確定まで保持し、延期adoptだけ残る割当は`process-wi`の手順で観測担当を記録して回収する。
   未統合の割当は、再開するなら同じ割当識別子で`lane create`して成果を引き継ぎ、再開しないなら`lane delete --lane <割当識別子> --repo <統合先worktree> --discard`で回収する。
   残すか捨てるかの判定と根拠は割当のWIの本文へ記録する。
-  誤検出・破損登録で回収が停止したら`--lane`/`--record`で限定し、非稼働を確認後`lane delete --force`（破損登録は`--record`で登録のみ解放、リースずれは先に`atk wi return-to-inbox <WI> --force-lease <理由>`で解消）し、不具合をAWI化する。
+  誤検出や破損登録で止まれば、非稼働を確かめ`lane delete --force`を`--lane`か`--record`（破損登録は登録だけ解放）で実行し、不具合をAWIにする。
+  リースずれは先に`atk wi return-to-inbox <WI> --force-lease <理由>`で解く。
 - 稼働中、別の用途、所有や利用を判定できない資源は消さず、名前や経過時間だけで回収しない。
