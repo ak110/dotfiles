@@ -33,14 +33,12 @@ CI失敗のAWIは原因に合う担当（CI修正）へ、取り込んだIssue�
 
 `atk wi list`で、前回の再判定より後に増えた着手可能なAWI、回答が付いたUWI、期限を過ぎた冷却・延期の候補を確かめ、本スキル「選定」の基準で着手するか見送るかを決める。
 
-同じ一覧の`--jsonl`で冷却期限も見直す。
-根拠（`cooldown_reason`）も再確認の回数（`cooldown_recheck`）も無い冷却期限と、作業で解ける条件を待つ冷却期限は、期限前でも外して担当か依存に置き換える。
-保留（`hold`）はユーザーが置いたものであり、見直しの対象にしない。
+同じ一覧の`--jsonl`で、根拠も再確認の回数も無い冷却期限と、作業で解ける条件を待つ冷却期限を、期限前でも外して担当か依存に置き換える。
+保留（`hold`）はユーザーのものであり見直さない。
 
-`atk status`の要対応には、着手から長い処理中（`processing_long`）、所有者の生死を判定できない処理中（`processing_unknown`）、再確認の待ち直しが続く項目（`recheck_repeated`）が出る。
-これらがあれば、項目ごとに`atk wi process-loop judgment action --text '<打ち手>'`でユーザーの打ち手（戻すか続けるか、待ち続けるか取り下げるか）として記録する。
-所有は時刻で戻さないため、これらはユーザーが画面から判断する。
-所有者のホストが判定する（`other_host`）項目は拾わず、戻さない。
+`atk status`の要対応（`processing_long`・`processing_unknown`・`recheck_repeated`）があれば、全項目を1回の`atk wi process-loop judgment action --text`へまとめ、項目ごとにファイル名・種別・ユーザーの打ち手を1行ずつ書く。
+`action`は最後の1件だけを保つため項目ごとに分けず、500文字に収まらなければ種別ごとの件数と打ち手を書く。
+`other_host`の項目は選定の対象にせず、戻さない。
 
 続けて`atk wi process-loop exec -- status`で、取り込み先ごとのレーン数・通常のレーンのWI件数・未割当の件数と指摘を読む。
 指摘`lane_underfilled`か`lane_capacity_idle`が出ていれば、待っている関連するWIを既存レーンへ合流させるか、まとめたレーンを起動するかを決める。

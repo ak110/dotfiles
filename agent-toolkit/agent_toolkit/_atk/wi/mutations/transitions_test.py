@@ -197,7 +197,7 @@ def test_agent_can_remove_individual_entry_from_allowed_state(
     assert not target.exists()
 
 
-@pytest.mark.parametrize("state", ["processing", "adopted", "rejected"])
+@pytest.mark.parametrize("state", ["adopted", "rejected"])
 @pytest.mark.parametrize("explicit_state", [False, True], ids=["implicit", "explicit"])
 def test_agent_rejects_individual_entry_from_forbidden_state(
     state: str,
@@ -322,11 +322,14 @@ def test_set_dependencies_uses_graph_refreshed_after_pull(
         mutation_dependencies.set_entry_dependencies(notes, filename="second.md", depends_on=("first.md",))
 
 
-def test_cooldown_return_sets_one_utc_deadline_and_start_clears_it(
+def test_cooldown_return_sets_one_utc_deadline_and_start_keeps_it(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """複数AWIへ同じUTC期限と根拠を設定し、再開時に期限と根拠を除去する。  pyfltr: allow-comment"""
+    """複数AWIへ同じUTC期限と根拠を設定し、着手し直しても期限と根拠を保つ。
+
+    本文だけ直して戻した項目が期限より前に選定されないためである。  pyfltr: allow-comment
+    """
     notes = _setup_notes(tmp_path)
     first = _write_awi_file(notes, "first.md")
     second = _write_awi_file(notes, "second.md")
@@ -349,8 +352,9 @@ def test_cooldown_return_sets_one_utc_deadline_and_start_clears_it(
         assert "cooldown_recheck" not in text
     mutation_transitions.transition_entries(notes, action="start-processing", filenames=["first.md"], now=now)
     text = _test_entry_path(notes, "first.md").read_text(encoding="utf-8")
-    assert "cooldown_until" not in text
-    assert "cooldown_reason" not in text
+    assert "state: processing" in text
+    assert "cooldown_until: '2024-01-18T01:30:00+00:00'" in text
+    assert "cooldown_reason: 公開予定日が01-18と告知されている\n" in text
 
 
 def _return_cli(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, *extra: str) -> int:
@@ -384,11 +388,66 @@ def test_cooldown_return_without_reason_is_rejected_before_saving(
     assert entry_state_of(_test_entry_path(notes, "first.md")) == "processing"
 
 
-def test_return_without_cooldown_clears_saved_deadline_and_reason(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("saved", "extra", "kept"),
+    [
+        pytest.param("known", (), True, id="known-body-only"),
+        pytest.param("recheck", (), True, id="recheck-body-only"),
+        pytest.param("known", ("--cooldown-until", ""), False, id="known-cleared"),
+        pytest.param("recheck", ("--cooldown-until", ""), False, id="recheck-cleared"),
+    ],
+)
+def test_return_changes_saved_wait_only_when_specified(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, saved: str, extra: tuple[str, ...], kept: bool
+) -> None:
+    """待ちのある項目を着手で押さえて戻す時、待ちの指定が無ければ期限・根拠・再確認の回数を保ち、空文字列の指定でだけ外す。
+
+    pyfltr: allow-comment
+    """
+    notes = _setup_notes(tmp_path)
+    path = _write_awi_file(notes, "first.md", body="要求\n\n## 再確認の手順\n\n`gh release list`で確かめる\n")
+    _disable_transition_git(monkeypatch)
+    mutation_transitions.transition_entries(notes, action="start-processing", filenames=["first.md"], now=_FIXED_DT)
+    cooldown = (
+        mutation_transitions.Cooldown("2999-01-01T00:00:00+00:00", "利用枠の回復時刻が表示されている")
+        if saved == "known"
+        else mutation_transitions.Cooldown(recheck=True)
+    )
+    mutation_transitions.transition_entries(
+        notes, action="return-to-inbox", filenames=["first.md"], now=_FIXED_DT, cooldown=cooldown
+    )
+    before = frontmatter_parser.parse_frontmatter(path.read_text(encoding="utf-8"))
+    assert before is not None
+    waits = {key: before[0].get(key) for key in ("cooldown_until", "cooldown_reason", "cooldown_recheck")}
+    mutation_transitions.transition_entries(notes, action="start-processing", filenames=["first.md"], now=_FIXED_DT)
+    assert _return_cli(tmp_path, monkeypatch, *extra) == 0
+
+    after = frontmatter_parser.parse_frontmatter(path.read_text(encoding="utf-8"))
+    assert after is not None and after[0]["state"] == "inbox"
+    current = {key: after[0].get(key) for key in ("cooldown_until", "cooldown_reason", "cooldown_recheck")}
+    assert current == (waits if kept else dict.fromkeys(waits))
+
+
+def test_return_rejects_clearing_together_with_recheck(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     notes = _setup_notes(tmp_path)
-    path = _write_awi_file(notes, "first.md")
+    _write_awi_file(notes, "first.md")
+    _disable_transition_git(monkeypatch)
+    mutation_transitions.transition_entries(notes, action="start-processing", filenames=["first.md"], now=_FIXED_DT)
+    capsys.readouterr()
+
+    assert _return_cli(tmp_path, monkeypatch, "--cooldown-until", "", "--recheck") != 0
+
+    assert "同時に指定できません" in capsys.readouterr().err
+    assert entry_state_of(_test_entry_path(notes, "first.md")) == "processing"
+
+
+@pytest.mark.parametrize("action", ["adopt", "reject"])
+def test_finishing_drops_the_saved_wait(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, action: str) -> None:
+    """終了した項目に役目を終えた待ちを残さず、誤った採否から戻した項目がすぐ選定へ戻るようにする。  pyfltr: allow-comment"""
+    notes = _setup_notes(tmp_path)
+    _write_awi_file(notes, "first.md")
     _disable_transition_git(monkeypatch)
     mutation_transitions.transition_entries(notes, action="start-processing", filenames=["first.md"], now=_FIXED_DT)
     mutation_transitions.transition_entries(
@@ -396,15 +455,13 @@ def test_return_without_cooldown_clears_saved_deadline_and_reason(
         action="return-to-inbox",
         filenames=["first.md"],
         now=_FIXED_DT,
-        cooldown=mutation_transitions.Cooldown("2999-01-01T00:00:00+00:00", "利用枠の回復時刻が表示されている"),
+        cooldown=mutation_transitions.Cooldown("2999-01-01T00:00:00+00:00", "公開予定日の告知"),
     )
-    mutation_transitions.transition_entries(notes, action="start-processing", filenames=["first.md"], now=_FIXED_DT)
 
-    mutation_transitions.transition_entries(notes, action="return-to-inbox", filenames=["first.md"], now=_FIXED_DT)
+    mutation_transitions.transition_entries(notes, action=action, filenames=["first.md"], now=_FIXED_DT, note="結果")
 
-    text = path.read_text(encoding="utf-8")
-    assert "cooldown_until" not in text
-    assert "cooldown_reason" not in text
+    text = _test_entry_path(notes, "first.md").read_text(encoding="utf-8")
+    assert "cooldown_until" not in text and "cooldown_reason" not in text
 
 
 def test_cooldown_reason_without_deadline_is_rejected(

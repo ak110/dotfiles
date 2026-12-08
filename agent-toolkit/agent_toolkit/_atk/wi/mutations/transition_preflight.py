@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import pathlib
 import re
 import sys
@@ -8,6 +9,8 @@ import typing
 
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.wi import entries as _wi_entries
+from agent_toolkit._atk.wi import frontmatter as _frontmatter
+from agent_toolkit._atk.wi import lease as _lease
 from agent_toolkit._atk.wi import uwi_scan
 from agent_toolkit._atk.wi.constants import (
     BULK_SOURCE_STATES,
@@ -139,7 +142,7 @@ def validate_transition_options(
             f"未知のエントリ操作です: {action}",
             next_action="start-processing・return-to-inbox・hold・unhold・adopt・reject・removeのいずれかを指定する",
         )
-    if (cooldown.until is not None or cooldown.recheck) and action != "return-to-inbox":
+    if cooldown.specified and action != "return-to-inbox":
         raise WebInputError(
             "冷却期限はreturn-to-inboxでだけ指定できます",
             next_action="冷却期限の指定を外すか、return-to-inboxで指定して再実行する",
@@ -172,7 +175,7 @@ def resolve_transition_paths(
     missing_is_conflict: bool,
     actor_is_agent: bool,
 ) -> list[pathlib.Path]:
-    removable_states = WI_AGENT_REMOVABLE_STATES if actor_is_agent else WI_USER_REMOVABLE_STATES
+    removable_states = (*WI_AGENT_REMOVABLE_STATES, WI_STATE_PROCESSING) if actor_is_agent else WI_USER_REMOVABLE_STATES
     if action == "remove" and state is not None and state not in removable_states:
         raise WebInputError(f"エージェント環境ではstate={state}の項目を削除できません", next_action=_AGENT_REMOVE_NEXT_ACTION)
     try:
@@ -183,6 +186,8 @@ def resolve_transition_paths(
         if missing_is_conflict:
             raise RuntimeError("編集中に他プロセスが対象を変更しました") from error
         raise
+    if action == "remove" and actor_is_agent:
+        _reject_unowned_processing_removal(private_notes, [(path, text, actual) for path, _, text, actual, _ in records])
     return _select_transition_paths(
         action,
         state,
@@ -191,6 +196,27 @@ def resolve_transition_paths(
         missing_is_conflict=missing_is_conflict,
         actor_is_agent=actor_is_agent,
     )
+
+
+def _reject_unowned_processing_removal(private_notes: pathlib.Path, records: list[tuple[pathlib.Path, str, str]]) -> None:
+    """エージェントがprocessingの項目を削除できるのは、所有を持つ会話（着手した会話か委譲元が控える会話）に限る。
+
+    中止や代表の組み替えで自分が押さえた項目を片付けるためで、別の担当の着手と所有の記録の無い着手は守る。
+    所有の照合は削除の時にも`lease.guard`が上流と突き合わせる。  pyfltr: allow-comment
+    """
+    for path, text, actual in records:
+        if actual != WI_STATE_PROCESSING:
+            continue
+        parsed = _frontmatter.parse_frontmatter(text)
+        holder = _lease.holder_of(parsed[0]) if parsed is not None else None
+        if holder is None or not _lease.owns(holder, os.environ, private_notes, path.name):
+            raise WebInputError(
+                f"エージェント環境では、所有を持たないprocessingの項目を削除できません: {path.name}",
+                next_action=(
+                    "自分が`atk wi start-processing`で押さえた項目だけを削除できる。"
+                    "別の担当の項目は所有者に任せ、`atk wi list`で所有者の判定（JSON Linesの`owner.status`）を確かめる"
+                ),
+            )
 
 
 def _select_transition_paths(
@@ -202,7 +228,7 @@ def _select_transition_paths(
     missing_is_conflict: bool,
     actor_is_agent: bool,
 ) -> list[pathlib.Path]:
-    removable_states = WI_AGENT_REMOVABLE_STATES if actor_is_agent else WI_USER_REMOVABLE_STATES
+    removable_states = (*WI_AGENT_REMOVABLE_STATES, WI_STATE_PROCESSING) if actor_is_agent else WI_USER_REMOVABLE_STATES
     for _path, actual_state in candidates:
         if action == "remove" and actual_state not in removable_states:
             raise WebInputError(

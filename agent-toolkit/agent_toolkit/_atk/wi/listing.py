@@ -235,9 +235,12 @@ class OwnerView:
         holder = _lease.holder_of(metadata)
         if holder is None:
             return None
-        status = _lease.judge(holder, now=self.now, observer=self.observer()).status
+        observer = self.observer()
+        status = _lease.judge(holder, now=self.now, observer=observer).status
         kind = str(holder.kind) if isinstance(holder, _lease.Owner) else ("delegate" if holder.delegated else "legacy")
-        if kind == "delegate" and name in self.lane_wis():
+        # レーンの所有登録はホストごとにあり、手元の登録で見分けられるのは手元の委譲先だけである。  # pyfltr: allow-comment
+        # 別のホストの所有者は記録された種類をそのまま出す。  # pyfltr: allow-comment
+        if kind == "delegate" and holder.host == observer.host and name in self.lane_wis():
             kind = "lane"
         return {
             "kind": kind,

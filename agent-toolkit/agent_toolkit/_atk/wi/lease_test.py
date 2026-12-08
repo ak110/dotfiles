@@ -51,13 +51,13 @@ def _observer(
 
 
 _KEEP, _UPDATE, _RELEASE = lease.Action.KEEP, lease.Action.UPDATE, lease.Action.RELEASE
-_ALIVE, _OTHER, _UNKNOWN = lease.Status.ALIVE, lease.Status.OTHER_HOST, lease.Status.UNKNOWN
+_ALIVE, _OTHER, _UNKNOWN, _ENDED = lease.Status.ALIVE, lease.Status.OTHER_HOST, lease.Status.UNKNOWN, lease.Status.ENDED
 
 
 @pytest.mark.parametrize(
     ("held", "observer", "action", "status"),
     [
-        pytest.param(_owner(kind=lease.Kind.DELEGATE, process=None), _observer(), _RELEASE, _ALIVE, id="delegate-gone"),
+        pytest.param(_owner(kind=lease.Kind.DELEGATE, process=None), _observer(), _RELEASE, _ENDED, id="delegate-gone"),
         pytest.param(
             _owner(kind=lease.Kind.DELEGATE, process=None), _observer(registry="running"), _KEEP, _ALIVE, id="delegate-running"
         ),
@@ -93,7 +93,7 @@ _ALIVE, _OTHER, _UNKNOWN = lease.Status.ALIVE, lease.Status.OTHER_HOST, lease.St
             _owner(kind=lease.Kind.PROCESS_LOOP, session="loop", process=None),
             _observer(supervisor=("next-loop", True)),
             _RELEASE,
-            _ALIVE,
+            _ENDED,
             id="loop-replaced",
         ),
         pytest.param(
@@ -105,7 +105,7 @@ _ALIVE, _OTHER, _UNKNOWN = lease.Status.ALIVE, lease.Status.OTHER_HOST, lease.St
         ),
         pytest.param(_owner(), _observer("session-a", process=_PROCESS), _KEEP, _ALIVE, id="conversation-self"),
         pytest.param(_owner(), _observer(alive=True), _KEEP, _ALIVE, id="conversation-process-alive"),
-        pytest.param(_owner(), _observer(alive=False), _RELEASE, _ALIVE, id="conversation-process-ended"),
+        pytest.param(_owner(), _observer(alive=False), _RELEASE, _ENDED, id="conversation-process-ended"),
         pytest.param(_owner(), _observer(alive=None), _KEEP, _UNKNOWN, id="conversation-process-unobservable"),
         pytest.param(_owner(process=None), _observer(alive=False), _KEEP, _UNKNOWN, id="conversation-without-process"),
         pytest.param(_owner(kind=lease.Kind.USER, process=None), _observer(), _KEEP, _UNKNOWN, id="user"),
@@ -117,8 +117,8 @@ _ALIVE, _OTHER, _UNKNOWN = lease.Status.ALIVE, lease.Status.OTHER_HOST, lease.St
             _OTHER,
             id="other-host-delegate",
         ),
-        pytest.param(_legacy(expires=_NOW), _observer(), _RELEASE, _ALIVE, id="legacy-expired"),
-        pytest.param(_legacy(delegated=True), _observer(), _RELEASE, _ALIVE, id="legacy-lost-delegate"),
+        pytest.param(_legacy(expires=_NOW), _observer(), _RELEASE, _ENDED, id="legacy-expired"),
+        pytest.param(_legacy(delegated=True), _observer(), _RELEASE, _ENDED, id="legacy-lost-delegate"),
         pytest.param(_legacy(host="elsewhere", delegated=True), _observer(), _KEEP, _OTHER, id="legacy-other-host"),
         pytest.param(_legacy(), _observer("lane"), _UPDATE, _ALIVE, id="legacy-self-moves-to-owner"),
         pytest.param(_legacy(), _observer(supervisor=("lane", True)), _UPDATE, _ALIVE, id="legacy-supervisor-moves"),
@@ -338,7 +338,7 @@ def _assert_guidance_order(err: str) -> None:
     guidance = err.split("次の操作: ", 1)[1]
     steps = [
         "この項目の操作を止める",
-        "`atk wi list`で現在の状態と所有者の判定（owner_status）を照会する",
+        "`atk wi list`で現在の状態と所有者の判定（JSON Linesの`owner.status`、テキストの`owner_status=`）を照会する",
         "`atk wi start-processing`",
         "ユーザーが自分で引き取ると決めた時",
     ]
@@ -393,6 +393,37 @@ def test_successor_reclaims_processing_item_and_stranger_is_rejected(
     assert _atk(host_a, "successor", monkeypatch, tmp_path, "start-processing") == 0
     second = _remote_state(remote)[0][lease.KEY]
     assert second["id"] != first["id"] and second["session"] == "successor"
+
+
+def test_owner_removes_its_own_processing_item_and_stranger_is_rejected(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """中止や組み替えで自分が押さえたprocessingの項目は、所有を持つ会話が`--force`なしで削除でき、別の会話は削除できない。
+
+    pyfltr: allow-comment
+    """
+    remote, host_a, _ = _clones(tmp_path, None, state="inbox")
+    assert _atk(host_a, "session-a", monkeypatch, tmp_path, "start-processing") == 0
+    capsys.readouterr()
+    assert _atk(host_a, "stranger", monkeypatch, tmp_path, "rm") != 0
+    assert "所有を持たないprocessingの項目を削除できません" in capsys.readouterr().err
+    assert _remote_state(remote)[0]["state"] == "processing"
+    assert _atk(host_a, "session-a", monkeypatch, tmp_path, "rm") == 0
+    listed = git_repository.git_output(remote, "ls-tree", "-r", "--name-only", "main")
+    assert _NAME not in listed
+
+
+def test_agent_cannot_remove_processing_item_without_owner_record(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """所有の記録の無い処理中（旧版の着手）は、まだ処理中かを判定できないためエージェントは削除できない。
+
+    pyfltr: allow-comment
+    """
+    remote, host_a, _ = _clones(tmp_path, None)
+    assert _atk(host_a, "session-a", monkeypatch, tmp_path, "rm") != 0
+    assert "所有を持たないprocessingの項目を削除できません" in capsys.readouterr().err
+    assert _remote_state(remote)[0]["state"] == "processing"
 
 
 def test_holder_loses_when_the_item_is_reclaimed_between_check_and_push(

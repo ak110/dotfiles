@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import datetime
 import re
-from collections.abc import MutableMapping
+from collections.abc import Mapping, MutableMapping
 
 from agent_toolkit._atk.wi.constants import (
     RECHECK_INTERVAL_HOURS,
@@ -118,12 +118,16 @@ def set_recheck(data: MutableMapping[str, object], body: str, name: str, now: da
     data[WI_COOLDOWN_RECHECK_KEY] = str(count)
 
 
-def suspend_deadline(data: MutableMapping[str, object]) -> None:
-    """着手で期限と根拠を外し、再確認の回数は処理中の間だけ残して次の`--recheck`で数え続ける。  pyfltr: allow-comment"""
-    for key in ("cooldown_until", WI_COOLDOWN_REASON_KEY):
-        data.pop(key, None)
-
-
 def clear_deadline(data: MutableMapping[str, object]) -> None:
     for key in ("cooldown_until", WI_COOLDOWN_REASON_KEY, WI_COOLDOWN_RECHECK_KEY):
         data.pop(key, None)
+
+
+def basis_line(data: Mapping[str, object]) -> str | None:
+    """保存結果の表示で、期限の根拠か再確認の回数を1行で返す。期限が無ければNone。  pyfltr: allow-comment"""
+    if data.get("cooldown_until") is None:
+        return None
+    recheck = data.get(WI_COOLDOWN_RECHECK_KEY)
+    if recheck is not None:
+        return f"cooldown_recheck: {recheck}（時刻の分からない出来事の再確認待ち。数値は待ち直した回数）"
+    return f"cooldown_reason: {data.get(WI_COOLDOWN_REASON_KEY) or '未記録'}"

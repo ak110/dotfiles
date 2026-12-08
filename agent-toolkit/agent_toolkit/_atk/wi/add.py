@@ -40,6 +40,7 @@ from agent_toolkit._atk.wi.constants import (
     DETAILED_KEY,
     QUESTION_TYPE_REPORT,
     WI_COOLDOWN_REASON_KEY,
+    WI_COOLDOWN_RECHECK_KEY,
     WI_STATE_ADOPTED,
     WI_STATE_INBOX,
     WI_STATE_PROCESSING,
@@ -242,6 +243,7 @@ def read_saved_entry_details(path: pathlib.Path, *, expected_body: str) -> dict[
         "depends_on": depends_on,
         "cooldown_until": data.get("cooldown_until"),
         "cooldown_reason": data.get(WI_COOLDOWN_REASON_KEY),
+        "cooldown_recheck": data.get(WI_COOLDOWN_RECHECK_KEY),
         "source": data.get("source"),
         "extra_frontmatter": {key: value for key, value in data.items() if key not in _RESERVED_FRONTMATTER_KEYS},
     }
@@ -260,9 +262,9 @@ def print_entry_details(details: dict[str, object | None]) -> None:
     print(f"    depends_on: {rendered_dependencies}")
     cooldown_until = details.get("cooldown_until")
     print(f"    cooldown_until: {cooldown_until if cooldown_until is not None else 'なし'}")
-    if cooldown_until is not None:
-        cooldown_reason = details.get("cooldown_reason")
-        print(f"    cooldown_reason: {cooldown_reason if cooldown_reason is not None else '未記録'}")
+    basis = _waits.basis_line(details)
+    if basis is not None:
+        print(f"    {basis}")
     source = details["source"]
     print(f"    source: {source if source is not None else 'なし'}")
     extra_frontmatter = details["extra_frontmatter"]

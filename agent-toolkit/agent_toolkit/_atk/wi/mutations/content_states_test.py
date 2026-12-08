@@ -17,7 +17,7 @@ _EDITED_AWI_BODY = f"# 編集後\n\n{AGENT_AWI_SECTIONS}"
 def _awi_in_state(state: str, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> pathlib.Path:
     notes = _setup_notes(tmp_path)
     path = _write_awi_file(notes, "entry.md", body="本文", source="test")
-    if state == "hold":
+    if state != "inbox":
         path.write_text(path.read_text(encoding="utf-8").replace("state: inbox", f"state: {state}"), encoding="utf-8")
     monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
     return path
@@ -26,7 +26,7 @@ def _awi_in_state(state: str, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib
 class TestCooldownEdit:
     """再処理抑制期限の設定と解除を状態別に検証する。"""
 
-    @pytest.mark.parametrize("state", ["inbox", "hold"])
+    @pytest.mark.parametrize("state", ["inbox", "processing", "hold"])
     def test_set_and_clear(
         self, state: str, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
@@ -128,29 +128,6 @@ class TestCooldownEdit:
                 ["wi", "edit", "entry.md", "--cooldown-until", value, "--cooldown-reason", "上流の公開待ち"], home=tmp_path
             )
         assert failure.value.code == 1
-        assert path.read_text(encoding="utf-8") == original
-
-    @pytest.mark.parametrize("value", ["", "2999-01-01T00:00:00+00:00"])
-    def test_rejects_processing(self, value: str, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-        notes = _setup_notes(tmp_path)
-        path = _write_awi_file(notes, "entry.md", body="本文", source="test")
-        path.write_text(path.read_text(encoding="utf-8").replace("state: inbox", "state: processing"), encoding="utf-8")
-        original = path.read_text(encoding="utf-8")
-        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
-
-        with pytest.raises(SystemExit) as failure:
-            atk.main(
-                [
-                    "wi",
-                    "edit",
-                    "entry.md",
-                    "--cooldown-until",
-                    value,
-                    *(["--cooldown-reason", "上流の公開待ち"] if value else []),
-                ],
-                home=tmp_path,
-            )
-        assert failure.value.code == 2
         assert path.read_text(encoding="utf-8") == original
 
     @pytest.mark.parametrize("state", ["inbox", "hold"])

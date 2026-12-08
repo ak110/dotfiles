@@ -19,6 +19,7 @@ from agent_toolkit._atk.wi import waits as _waits
 from agent_toolkit._atk.wi.constants import WI_STATE_INBOX, normalized_wi_type
 from agent_toolkit._atk.wi.mutations.targets import candidate_local_worktree
 from agent_toolkit._atk.wi.mutations.transitions import Cooldown, apply_bulk_transition, transition_entries
+from agent_toolkit._atk.wi.web_input import WebInputError
 
 
 def _warn_skipped_processing(filenames: list[str]) -> None:
@@ -30,12 +31,20 @@ def _warn_skipped_processing(filenames: list[str]) -> None:
 
 
 def _cooldown(args: argparse.Namespace) -> Cooldown:
-    until = getattr(args, "cooldown_until", None) or None
+    """空文字列の`--cooldown-until`は`atk wi edit`と同じく保存済みの待ちの解除を表す。  pyfltr: allow-comment"""
+    raw = getattr(args, "cooldown_until", None)
+    until = raw or None
     recheck = bool(getattr(args, "recheck", False))
     reason = _waits.validate_cooldown_options(
         until, getattr(args, "cooldown_reason", None), recheck, deadline_option="--cooldown-until"
     )
-    return Cooldown(_add.normalize_cooldown_until(until) if until else None, reason, recheck)
+    clear = raw == ""
+    if clear and recheck:
+        raise WebInputError(
+            "--recheckと空文字列の--cooldown-untilは同時に指定できません",
+            next_action="待ちを外すなら--cooldown-until ''だけを、再確認で待ち直すなら--recheckだけを指定する",
+        )
+    return Cooldown(_add.normalize_cooldown_until(until) if until else None, reason, recheck, clear)
 
 
 def _single_target_repo(target_repo: str | typing.Iterable[str] | None) -> str | None:

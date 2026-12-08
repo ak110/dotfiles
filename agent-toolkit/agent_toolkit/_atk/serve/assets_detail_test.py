@@ -54,6 +54,7 @@ def test_operations_reads_local_entries_and_detail_without_pull(
         "target_repo": "example/repo",
         "source": "test",
         "summary": "要約本文",
+        "owner": None,
         "updated_at": result[0]["updated_at"],
     }
     detail = operations.detail("inbox", "entry.md")

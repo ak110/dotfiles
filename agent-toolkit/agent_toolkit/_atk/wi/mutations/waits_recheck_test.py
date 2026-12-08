@@ -87,12 +87,20 @@ def test_known_deadline_replaces_recheck_count(tmp_path: pathlib.Path, notes: pa
     assert "cooldown_recheck" not in metadata
 
 
-def test_add_recheck_saves_first_wait(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, notes: pathlib.Path) -> None:
+def test_add_recheck_saves_first_wait(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], notes: pathlib.Path
+) -> None:
     _patch_cmd_add_operations(monkeypatch)
     body = tmp_path / "body.md"
     body.write_text(f"{AGENT_AWI_BODY}\n\n{_PROCEDURE}", encoding="utf-8")
+    capsys.readouterr()
 
     assert _run(tmp_path, ["add", "--target-repo", "github.com/example/repo", "--body-file", str(body), "--recheck"]) == 0
+
+    # 成功出力は根拠の「未記録」ではなく、再確認の待ちと回数を示す。  # pyfltr: allow-comment
+    out = capsys.readouterr().out
+    assert "cooldown_reason" not in out
+    assert "    cooldown_recheck: 1（時刻の分からない出来事の再確認待ち。数値は待ち直した回数）" in out.splitlines()
 
     (path,) = notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md")
     metadata = _metadata(path)
@@ -161,3 +169,22 @@ def test_return_recheck_after_restart_counts_the_wait_again(
     assert _run(tmp_path, ["return-to-inbox", "entry.md", "--recheck"]) == 0
 
     assert str(_metadata(path)["cooldown_recheck"]) == "2"
+
+
+def test_processing_edit_sets_recheck_and_return_keeps_it(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, notes: pathlib.Path
+) -> None:
+    """押さえている間に`atk wi edit --recheck`で待ちを付け、指定なしの差し戻しがその待ちを保つ。  pyfltr: allow-comment"""
+    path = _write_awi_file(notes, "entry.md", body=f"要求\n\n{_PROCEDURE}")
+    _start(notes, monkeypatch)
+
+    assert _run(tmp_path, ["edit", "entry.md", "--recheck"]) == 0
+    assert _metadata(path)["state"] == "processing"
+    deadline = _deadline(path)
+
+    assert _run(tmp_path, ["return-to-inbox", "entry.md"]) == 0
+
+    metadata = _metadata(path)
+    assert metadata["state"] == "inbox"
+    assert _deadline(path) == deadline
+    assert str(metadata["cooldown_recheck"]) == "1"

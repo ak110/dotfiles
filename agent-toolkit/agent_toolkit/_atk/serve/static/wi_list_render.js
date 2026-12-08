@@ -1,6 +1,6 @@
 // WI一覧の行・状態・条件の描画と検索パラメーター。
 import {
-  KIND_LABELS, STATE_LABELS, TERMINAL_STATES, byId, entryKey, isPlainPrimaryClick, ownerText, repositoryCollisionNames, repositoryName,
+  KIND_LABELS, STATE_LABELS, TERMINAL_STATES, byId, entryKey, isPlainPrimaryClick, ownerParts, ownerText, repositoryCollisionNames, repositoryName,
   wiState
 } from "./wi_state.js";
 import {
@@ -173,9 +173,15 @@ function renderEntry(entry, collisions) {
     blocked.dataset.state = 'warning';
   }
   if (entry.owner) {
-    const owner = appendTextCell(status, 'status-chip owner-badge', `${entry.owner.kind}@${entry.owner.host}`);
+    // 判定と経過は見比べる値なので表示テキストに出し、長いホスト名だけを省略して他の列を圧迫しない。 pyfltr: allow-comment
+    const parts = ownerParts(entry.owner);
+    const owner = appendCell(status, 'status-chip owner-badge');
+    const who = document.createElement('span');
+    who.className = 'owner-who';
+    who.textContent = parts.who;
+    owner.append(who, `・${parts.shortStatus}・${parts.elapsed}`);
     owner.title = `所有者: ${ownerText(entry.owner)}`;
-    if (entry.owner.status === 'unknown') owner.dataset.state = 'warning';
+    if (parts.warning) owner.dataset.state = 'warning';
   }
   if (entry.target_branch) {
     const branch = document.createElement('span');

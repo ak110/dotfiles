@@ -21,7 +21,7 @@ WIの固定パスは`private-notes/yyyy/MM/<filename>`、種別と保存状態�
 
 依存先には、`target_repo`が異なるリポジトリの項目も指定できる。
 同じファイル名の項目が複数の`target_repo`にある時は、依存元と同じ`target_repo`の項目を依存先とし、それが無ければそのファイル名を持つ全ての項目を依存先とする。
-依存は`atk wi set-dependencies <filename> --depends-on <filename>`で、`inbox`、`processing`、`hold`の項目へ登録する。
+依存は`atk wi set-dependencies <filename> --add <filename>`（既存の依存を保つ。`--depends-on`は一覧全体の置換）で、`inbox`、`processing`、`hold`の項目へ登録する。
 このコマンドは保存状態を変えないため、着手して押さえている間に本文の修正と依存の確定をまとめて行える。
 依存による`blocked`はメタデータの依存から導く。
 冷却時間など別の着手条件は「状態と一覧集合」のとおり別に判定する。

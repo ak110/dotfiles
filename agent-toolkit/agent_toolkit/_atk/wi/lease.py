@@ -37,16 +37,15 @@ from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi.constants import WI_LEASE_KEY, WI_OWNER_KEY, WI_STATE_INBOX, WI_STATE_PROCESSING
-from agent_toolkit._atk.wi.frontmatter import parse_frontmatter, serialize_frontmatter
+from agent_toolkit._atk.wi.frontmatter import normalize_newlines, parse_frontmatter, serialize_frontmatter
 from agent_toolkit._atk.wi.layout import iter_entry_paths, unique_dated_entry_path
-from agent_toolkit._common import delegated_session
+from agent_toolkit._common import atomic_file, delegated_session
 from agent_toolkit._common.display_time import format_display_time
 from agent_toolkit._common.process_identity import ProcessIdentity
 from agent_toolkit._git import command as _git_command
 lazy from agent_toolkit._atk import managed_temp
 lazy from agent_toolkit._atk.loop import runner as _loop_runner
 lazy from agent_toolkit._atk.loop import state_file as _loop_state
-lazy from agent_toolkit._atk.wi.mutations.targets import atomic_write_text
 lazy from agent_toolkit._atk.wi.web_input import WebInputError
 lazy from agent_toolkit._common import session_activity, session_registry, session_state
 
@@ -72,6 +71,11 @@ class Status(enum.StrEnum):
     ALIVE = "alive"
     OTHER_HOST = "other_host"
     UNKNOWN = "unknown"
+    ENDED = "ended"
+    """所有者の終了を確かめた。書き換えない読取（一覧の表示）や同期の失敗の後にだけ見え、次の照会でinboxへ戻る。
+
+    pyfltr: allow-comment
+    """
 
 
 @dataclasses.dataclass(frozen=True)
@@ -328,7 +332,7 @@ def _not_held(reason: str) -> WebInputError:
         reason,
         next_action=(
             "(1) この項目の操作を止める。結果を残す場合は`atk wi edit --append`で本文へ追記する。"
-            "(2) `atk wi list`で現在の状態と所有者の判定（owner_status）を照会する。"
+            "(2) `atk wi list`で現在の状態と所有者の判定（JSON Linesの`owner.status`、テキストの`owner_status=`）を照会する。"
             "所有者の終了で解放されてinboxへ戻っていれば、"
             "担当が正規の着手（`atk wi start-processing`）からやり直す。"
             "processingのままなら所有者に、別の担当が着手し直していればその担当に任せる。"
@@ -443,7 +447,11 @@ class Action(enum.Enum):
 @dataclasses.dataclass(frozen=True)
 class Verdict:
     action: Action
-    status: Status = Status.ALIVE
+    status: Status
+    """一覧に出す判定。RELEASEは`ended`、UPDATEは照会した会話自身かスーパーバイザーの所有なので`alive`。
+
+    pyfltr: allow-comment
+    """
     reason: str = ""
     owner: Owner | None = None
     """UPDATEで書き直す所有。  pyfltr: allow-comment"""
@@ -457,24 +465,24 @@ def _owner_status(owner: Owner, observer: Observer) -> Verdict:
             return Verdict(Action.KEEP, Status.UNKNOWN)
         state = observer.resolve(owner.session)
         if state == "missing":
-            return Verdict(Action.RELEASE, reason="着手した委譲先の会話がagents_serverの登録から消えた")
+            return Verdict(Action.RELEASE, Status.ENDED, reason="着手した委譲先の会話がagents_serverの登録から消えた")
         return Verdict(Action.KEEP, Status.ALIVE if state != "unreadable" else Status.UNKNOWN)
     if owner.kind is Kind.PROCESS_LOOP:
         current, running = observer.supervisor()
         if current is not None and current != owner.session:
-            return Verdict(Action.RELEASE, reason="着手したスーパーバイザーが別の会話へ交代した")
+            return Verdict(Action.RELEASE, Status.ENDED, reason="着手したスーパーバイザーが別の会話へ交代した")
         if current == owner.session and running:
             return Verdict(Action.KEEP, Status.ALIVE)
         return Verdict(Action.KEEP, Status.UNKNOWN)
     if owner.session is not None and owner.session in observer.sessions:
         if observer.process is not None and observer.process != owner.process:
-            return Verdict(Action.UPDATE, owner=dataclasses.replace(owner, process=observer.process))
+            return Verdict(Action.UPDATE, Status.ALIVE, owner=dataclasses.replace(owner, process=observer.process))
         return Verdict(Action.KEEP, Status.ALIVE)
     if owner.process is None:
         return Verdict(Action.KEEP, Status.UNKNOWN)
     alive = observer.alive(owner.process)
     if alive is False:
-        return Verdict(Action.RELEASE, reason="着手した会話のプロセスが終了した")
+        return Verdict(Action.RELEASE, Status.ENDED, reason="着手した会話のプロセスが終了した")
     return Verdict(Action.KEEP, Status.ALIVE if alive else Status.UNKNOWN)
 
 
@@ -483,19 +491,23 @@ def _legacy_status(lease: Lease, *, now: datetime.datetime, observer: Observer) 
     tracked = local and lease.delegated and lease.session is not None
     state = observer.resolve(lease.session) if tracked and lease.session is not None else None
     if state == "missing":
-        return Verdict(Action.RELEASE, reason="着手した委譲先の会話がagents_serverの登録から消えた")
+        return Verdict(Action.RELEASE, Status.ENDED, reason="着手した委譲先の会話がagents_serverの登録から消えた")
     if now >= lease.expires:
-        return Verdict(Action.RELEASE, reason="期限までに所有者の更新が無かった")
+        return Verdict(Action.RELEASE, Status.ENDED, reason="期限までに所有者の更新が無かった")
     if not local:
         return Verdict(Action.KEEP, Status.OTHER_HOST)
     if lease.session is not None and lease.session == observer.supervisor()[0] and not lease.delegated:
-        return Verdict(Action.UPDATE, owner=Owner(lease.id, lease.host, Kind.PROCESS_LOOP, lease.session, None, lease.acquired))
+        return Verdict(
+            Action.UPDATE,
+            Status.ALIVE,
+            owner=Owner(lease.id, lease.host, Kind.PROCESS_LOOP, lease.session, None, lease.acquired),
+        )
     if lease.session is not None and lease.session in observer.sessions:
         kind, process = Kind.CONVERSATION, observer.process
         if lease.delegated:
             kind, process = Kind.DELEGATE, None
         converted = Owner(lease.id, lease.host, kind, lease.session, process, lease.acquired)
-        return Verdict(Action.UPDATE, owner=converted)
+        return Verdict(Action.UPDATE, Status.ALIVE, owner=converted)
     return Verdict(Action.KEEP, Status.ALIVE if state == "running" else Status.UNKNOWN)
 
 
@@ -667,7 +679,8 @@ def _apply(change: Change, now: datetime.datetime) -> None:
     else:
         data["state"] = WI_STATE_INBOX
         body = _append_trace(body, _trace(change, data, now))
-    atomic_write_text(change.path, serialize_frontmatter(data, body))
+    # `add`がこのモジュールを読むため、`mutations`を経由せずに保存して読み込みの循環を作らない。  # pyfltr: allow-comment
+    atomic_file.atomic_write(change.path, normalize_newlines(serialize_frontmatter(data, body)))
 
 
 class _UpstreamChanged(RuntimeError):

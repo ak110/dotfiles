@@ -309,7 +309,7 @@ export async function transitionDetail(action) {
   if (!wiState.currentEntry || wiState.detailRefreshRequired) return;
   const terminal = TERMINAL_STATES.has(wiState.currentEntry.state);
   const allowed = action === 'unhold' ? wiState.currentEntry.state === 'hold' :
-    action === 'return-to-inbox' ? terminal :
+    action === 'return-to-inbox' ? terminal || wiState.currentEntry.state === 'processing' :
       action === 'hold' ? PROCESSABLE_STATES.has(wiState.currentEntry.state) || terminal : MUTABLE_STATES.has(wiState.currentEntry.state);
   if (!allowed || (action === 'reject' && wiState.currentEntry.kind !== 'awi')) return;
   const key = entryKey(wiState.currentEntry);

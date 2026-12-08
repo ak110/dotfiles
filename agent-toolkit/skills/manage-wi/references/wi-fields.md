@@ -13,13 +13,16 @@ WIを「今は着手しない」状態に置く担当と、frontmatterの値を�
 
 | 待つもの | 設定 | 何が起きるか | いつ選定に戻るか |
 | --- | --- | --- | --- |
-| 先行WIの終了 | `atk wi set-dependencies <WI> --depends-on <先行WI>...`（`depends_on`） | 先行WIが終了するまで`blocked`になる | 先行WIが終了した後の次の選定 |
+| 先行WIの終了 | `atk wi set-dependencies <WI> --add <先行WI>...`（`depends_on`。既存の依存を保って加える） | 先行WIが終了するまで`blocked`になる | 先行WIが終了した後の次の選定 |
 | 既に分かっている時刻（利用枠の回復時刻、公開の予定日、観測に必要な稼働時間の終わりなど） | `--cooldown-until <時差付き時刻> --cooldown-reason <根拠の時刻と出所>`（`cooldown_until`・`cooldown_reason`） | 期限まで`blocked`になる。根拠は`atk wi list`に期限と並ぶ | 期限を過ぎた後の次の選定 |
 | 時刻の分からない外部の出来事（上流の版の公開など） | `--recheck`（`cooldown_until`・`cooldown_recheck`）。本文に`## 再確認の手順`（条件を確かめるコマンドか手順）が要る | ツールが期限を24時間後に、`cooldown_recheck`を待ち直した回数にする。エージェントは日付を選ばない | 期限を過ぎた後の次の選定。オーケストレーターが再確認の手順で条件を確かめ、成り立てば通常どおり割り当て、成り立たなければ同じ指定で待ち直す |
 | ユーザーの回答（判断・資料・認可） | 事前承認型UWIを保存し、元の項目の`depends_on`へ加える（manage-wiの「承認型UWIと元項目」） | UWIが未回答の間、元の項目は`blocked`になる | 回答でUWIが終了した後の次の選定 |
 
 - 冷却期限の3つの設定は`atk wi add`・`atk wi edit`・`atk wi return-to-inbox`で共通である。
-  `atk wi edit`の空文字列の`--cooldown-until`と、期限を付けない`return-to-inbox`は、期限・根拠・回数を外す。
+  待ちは明示した時だけ変わる。
+  着手と、待ちを指定しない`return-to-inbox`は期限・根拠・回数を保ち、外す時は`atk wi edit`か`return-to-inbox`に空文字列の`--cooldown-until ''`を渡す。
+  `processing`の項目にも`atk wi edit`で待ちを付けられる。
+  `adopt`・`reject`は待ちを外す。
 - 再確認の待ち直しが続くことは、上流を待つ項目では正常である。
   `cooldown_recheck`が7以上の項目は`atk status`の要対応に出て、ユーザーが待ち続けるか取り下げるかを決める。
 - 見送る時は上の3つのどれかを設定し、理由を1行だけ本文の`## 処理結果`に残す。
@@ -31,7 +34,7 @@ WIを「今は着手しない」状態に置く担当と、frontmatterの値を�
 
 | 手段 | 設定 | 何が起きるか | いつ戻るか |
 | --- | --- | --- | --- |
-| 着手の所有 | `atk wi start-processing <WI>`、新規は`atk wi add --start-processing`（`owner`） | `processing`になり選定の候補から外れる。本文は`atk wi edit`で編集できる | 作業を続けないなら担当が`atk wi return-to-inbox`で戻す。所有者が終わったと所有者のホストで確かめた項目は照会が自動で戻す |
+| 着手の所有 | `atk wi start-processing <WI>`、新規は`atk wi add --start-processing`（`owner`） | `processing`になり選定の候補から外れる。本文は`atk wi edit`で編集でき、既存の待ちは保たれる。所有を持つ会話は`atk wi rm`で削除できる | 作業を続けないなら担当が`atk wi return-to-inbox`で戻す。所有者が終わったと所有者のホストで確かめた項目は照会が自動で戻す |
 | ユーザーの保留 | ユーザーが`atk serve`か端末で`atk wi hold`を実行する（`hold`） | ユーザーが解くまで選定の候補から外れる | ユーザーが`atk wi unhold`か画面で解いた時。エージェントは解かない |
 
 - 調査、本文の修正、マージ用への更新、代表へまとめる間に項目を押さえる時も、着手する。
@@ -54,15 +57,20 @@ WIを「今は着手しない」状態に置く担当と、frontmatterの値を�
 | `conversation`（対話の会話） | 着手時に写した会話のプロセスの終了を確かめた | プロセスが存在する。照会した会話自身の所有は生きているとし、プロセスが変わっていれば記録を更新する |
 | `user`（エージェント環境でない着手） | 戻さない | 判定できない |
 
-一覧の`owner_status`（`--jsonl`は`owner.status`）は次の3つで、オーケストレーターはどれも拾わず、戻さない。
+一覧の`owner_status`（`--jsonl`は`owner.status`）は次の4つである。
+別ホストの所有者の種類は記録どおりに出す（手元の登録で`lane`と推測しない）。
+`alive`・`other_host`・`unknown`はオーケストレーターが選定の対象にせず、戻さない。
 
 - `alive`: 同じホストで生存を確かめた。
 - `other_host`: 別のホストが所有している。
   確認も作らない。
   所有者が終わった項目は、そのホストで次に照会を実行した時に戻る。
 - `unknown`: 同じホストで、記録が無いなどの理由で生死を確かめられない。
+- `ended`: 所有者の終了を確かめた。
+  次の照会で`inbox`へ戻る。
 
-着手から24時間以上たった処理中（`alive`・`other_host`）と`unknown`の処理中は`atk status`の要対応に出て、ユーザーが画面から戻すか続けるかを決める。
+着手から24時間以上たった処理中（`alive`・`other_host`）と`unknown`の処理中は`atk status`の要対応に出て、ユーザーが戻すか続けるかを決める。
+戻す時は`atk serve`のWI詳細の「inboxへ戻す」か`atk wi return-to-inbox`を使う。
 
 旧版が書く`lease`（期限付き）を持つ項目は、旧版と同じ期限と委譲先の消失で戻り、照会した会話自身かスーパーバイザーが自分の会話IDのリースを見つけると`owner`へ移る。
 

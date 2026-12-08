@@ -30,11 +30,19 @@ from agent_toolkit._atk.wi.mutations.targets import (
 
 @dataclasses.dataclass(frozen=True)
 class Cooldown:
-    """return-to-inboxで付ける冷却期限。`until`は既知の時刻（正規化済み）、`recheck`は再確認。  pyfltr: allow-comment"""
+    """return-to-inboxで変える冷却期限。`until`は既知の時刻（正規化済み）、`recheck`は再確認、`clear`は解除。
+
+    どれも指定しなければ保存済みの待ちを変えない。  pyfltr: allow-comment
+    """
 
     until: str | None = None
     reason: str | None = None
     recheck: bool = False
+    clear: bool = False
+
+    @property
+    def specified(self) -> bool:
+        return self.until is not None or self.recheck or self.clear
 
 
 def _update_transition_metadata(
@@ -44,7 +52,12 @@ def _update_transition_metadata(
     now: datetime.datetime,
     cooldown: Cooldown,
 ) -> None:
-    if action not in {"start-processing", "return-to-inbox"}:
+    """待ちは明示した時だけ変え、着手と差し戻しでは保つ。終了（採否）では役目を終えた待ちを外す。
+
+    着手で待ちを外すと、本文だけ直して戻した項目が期限より前に選定へ戻り、再確認の回数も失うためである。
+    pyfltr: allow-comment
+    """
+    if action not in {"return-to-inbox", "adopt", "reject"}:
         return
     for path in paths:
         text = path.read_text(encoding="utf-8")
@@ -52,16 +65,14 @@ def _update_transition_metadata(
         if parsed is None:
             continue
         data, body = parsed
-        if action == "return-to-inbox" and cooldown.recheck:
-            _waits.set_recheck(data, body, path.name, now)
-        elif action == "return-to-inbox" and cooldown.until is not None and cooldown.reason is not None:
-            _waits.set_known_deadline(data, cooldown.until, cooldown.reason)
-        elif action == "start-processing":
-            # 書き出しは処理中の項目にだけ期限の無い再確認の回数を残すため、遷移先の状態で書く。  pyfltr: allow-comment
-            data["state"] = WI_STATE_PROCESSING
-            _waits.suspend_deadline(data)
-        else:
+        if action in {"adopt", "reject"} or cooldown.clear:
             _waits.clear_deadline(data)
+        elif cooldown.recheck:
+            _waits.set_recheck(data, body, path.name, now)
+        elif cooldown.until is not None and cooldown.reason is not None:
+            _waits.set_known_deadline(data, cooldown.until, cooldown.reason)
+        else:
+            continue
         updated = _frontmatter.serialize_frontmatter(data, body)
         if updated != text:
             atomic_write_text(path, updated)
@@ -187,7 +198,9 @@ def transition_entries(
             target_repo=target_repo,
             expected_content=expected_content,
             cooldown=cooldown,
-            force=force,
+            # エージェントが削除できるprocessingは所有を持つ項目だけで、  # pyfltr: allow-comment
+            # 解決の時点で確かめているため`--force`を求めない。  # pyfltr: allow-comment
+            force=force or (actor_is_agent and action == "remove"),
         )
         lease_check = _lease.guard(private_notes, paths) if actor_is_agent else None
         answer_notes = _preflight.answer_disposition_notes(

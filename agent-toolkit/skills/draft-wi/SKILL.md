@@ -285,6 +285,8 @@ atk wi grep --summary-only --state=all --target-repo=<対象リポジトリの�
      宛先を調べ直した更新は、新しい宛先worktreeで`--draft-base <宛先ブランチ> <完全OID>`を加え、`--target-repo`は付けない。
      保存後に本文を読み戻し、宛先と`target_commit`が調査基点の指定と一致することを確かめる。
    - 新規UWIは`--type=uwi`と、その問いに必要な回答形式の指定を加える。
+   - 着手に条件がある新規AWIは、待ちを初回保存の引数で同時に設定する（`--depends-on`か`needs`、`--cooldown-until`と`--cooldown-reason`、`--recheck`）。
+     付随型では委譲元が原稿と一緒に待ちの指定を渡し、保存結果の検収で`atk wi list`の`blocked_reason`が待ちを示すことを確かめる。
    - 要求ごとに一度保存する。
    - リポジトリ、宛先系統、調査で固定したコミットが同じで、同時に確定した複数のAWIは、`--body-file`を反復して1回の`atk wi add`にまとめる（努力目標。commitとpushを1回にするため）。
    - 新規原稿の一括保存で`key`と`needs`を組にして依存を指定するのは、同じリポジトリでdraft-wiの本文の「AWIの粒度と統合」に従い別件とした組に限る。
@@ -315,6 +317,7 @@ atk wi grep --summary-only --state=all --target-repo=<対象リポジトリの�
    未プッシュの通知がある場合だけ`atk wi commit`で反映する。
 2. 既存項目の更新で着手して押さえた項目を`atk wi return-to-inbox`で戻す。
    専念型では作成主体が保存本文の一致を確かめた後に、付随型では委譲元が保存結果を検収した後に戻す。
+   保存の後もその項目で作業を続ける主体（implementの実装など）が押さえている項目は戻さず、その主体が作業を終えた時に戻す。
    誤って投入した項目の削除はmanage-wiが扱う。
 3. 作業中の要求を保存したら、検収した契約の所有者（付随型では委譲元）がwork-contractの手順で作業契約を更新する。
 

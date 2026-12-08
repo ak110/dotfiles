@@ -319,7 +319,8 @@ def _add_mq_transition_parsers(sub: Any) -> None:
         default=None,
         help=(
             "既知の時刻まで再処理の対象から外す。タイムゾーン付きISO 8601日時を指定し、--cooldown-reasonとの併用が必須。"
-            "--cooldown-untilと--recheckをどちらも省くと保存済みの期限を外す。" + _WAITS_REFERENCE
+            "--cooldown-untilと--recheckをどちらも省くと保存済みの待ちを変えない。空文字列で期限・根拠・再確認の回数を外す。"
+            + _WAITS_REFERENCE
         ),
     )
     return_to_inbox.add_argument("--cooldown-reason", metavar="TEXT", default=None, help=_REASON_HELP)
@@ -447,7 +448,7 @@ def _add_mq_edit_parsers(sub: Any) -> None:
         metavar="DATETIME",
         default=None,
         help=(
-            "inbox・holdのAWIへ既知の時刻の冷却期限をタイムゾーン付きISO 8601日時で設定する。"
+            "inbox・processing・holdのAWIへ既知の時刻の冷却期限をタイムゾーン付きISO 8601日時で設定する。"
             "期限の設定には--cooldown-reasonが必須。空文字列で期限・根拠・再確認の回数を解除する。UWIでは空文字列による解除だけを受け付ける。"
             + _WAITS_REFERENCE
         ),

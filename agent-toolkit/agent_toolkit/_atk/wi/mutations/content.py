@@ -30,10 +30,7 @@ from agent_toolkit._atk.wi import uwi_scan as _uwi_scan
 from agent_toolkit._atk.wi import waits as _waits
 from agent_toolkit._atk.wi.constants import (
     DETAILED_KEY,
-    WI_COOLDOWN_REASON_KEY,
-    WI_COOLDOWN_RECHECK_KEY,
     WI_STATE_INBOX,
-    WI_STATE_PROCESSING,
     WI_TYPE_AWI,
     WI_TYPE_UWI,
 )
@@ -145,12 +142,9 @@ def _print_cooldown_result(content: str) -> None:
     parsed = _frontmatter.parse_frontmatter(content)
     assert parsed is not None
     print(f"    cooldown_until: {parsed[0].get('cooldown_until', 'なし')}")
-    if "cooldown_until" in parsed[0]:
-        recheck = parsed[0].get(WI_COOLDOWN_RECHECK_KEY)
-        if recheck is not None:
-            print(f"    cooldown_recheck: {recheck}")
-        else:
-            print(f"    cooldown_reason: {parsed[0].get(WI_COOLDOWN_REASON_KEY, '未記録')}")
+    basis = _waits.basis_line(parsed[0])
+    if basis is not None:
+        print(f"    {basis}")
 
 
 def _apply_edit_draft_basis(content: str, args: argparse.Namespace) -> str:
@@ -264,12 +258,6 @@ def _cmd_edit(
                 _wi_sync.pull(private_notes)
             paths = resolve_editable_targets([args.filename], private_notes)
             path = paths[0]
-        if deadline is not None and _wi_entries.entry_state_of(path) == WI_STATE_PROCESSING:
-            _outcome.report_failure(
-                f"processingの項目は再処理抑制期限を変更できない: {path.name}",
-                next_action="処理を終えてinboxまたはholdへ移してから指定する",
-            )
-            sys.exit(2)
         snapshot = path.read_bytes()
         original = _frontmatter.decode_entry_text(snapshot)
         editing_body = message is not None or deadline is None
