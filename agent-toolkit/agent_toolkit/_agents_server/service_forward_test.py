@@ -395,6 +395,34 @@ def test_relaunch_appends_to_generation_stderr(tmp_path: pathlib.Path, monkeypat
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIXの起動処理を代用する")
+@pytest.mark.parametrize("unbounded", [True, False], ids=["unbounded", "bounded"])
+def test_ready_wait_deadline_is_skipped_only_when_unbounded(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, unbounded: bool
+) -> None:
+    directory = _service_directory(tmp_path, monkeypatch)
+    record, _pings = _launched_service(directory, monkeypatch, slow_first_ping=False)
+    service = SimpleNamespace(pid=0, returncode=None, poll=lambda: None, wait=lambda timeout=None: 0)
+    monkeypatch.setattr(service_forward, "_launch_service", lambda *_args, **_kwargs: service)
+    clock = [0.0]
+
+    def sleep(_seconds: float) -> None:
+        if clock[0]:
+            (directory / "G1.json").write_text(json.dumps(record), encoding="utf-8")
+        clock[0] += 31.0
+
+    monkeypatch.setattr(service_forward, "time", SimpleNamespace(monotonic=lambda: clock[0], sleep=sleep, time=time.time))
+    environment = {service_forward.DEFER_PUBLISH_ENV: "1"}
+    if unbounded:
+        environment[service_forward.READY_UNBOUNDED_ENV] = "1"
+    caller = runtime_environment.CallerContext(environment, tmp_path)
+    if unbounded:
+        assert service_forward.ensure_service(caller, tmp_path) == record
+    else:
+        with pytest.raises(TimeoutError, match="readyを確認できません"):
+            service_forward.ensure_service(caller, tmp_path)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIXの起動処理を代用する")
 @pytest.mark.parametrize("running", [True, False], ids=["running", "launched"])
 @pytest.mark.parametrize("defer", [True, False], ids=["deferred", "published"])
 def test_ensure_service_publishes_only_without_deferral(
