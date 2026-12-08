@@ -188,7 +188,7 @@ jobs:
           - 2/2
     container:
       image: ghcr.io/ak110/pyfltr:latest
-      options: --user root
+      options: --user root --init
     defaults:
       run:
         shell: bash
@@ -441,7 +441,7 @@ jobs:
     timeout-minutes: 14
     container:
       image: ghcr.io/ak110/pyfltr:latest
-      options: --user root
+      options: --user root --init
     defaults:
       run:
         shell: bash
@@ -527,7 +527,7 @@ jobs:
           '["1/2", "2/2"]' || '["1/1"]') }}
     container:
       image: ghcr.io/ak110/pyfltr:latest
-      options: --user root
+      options: --user root --init
     defaults:
       run:
         shell: bash
@@ -641,7 +641,7 @@ jobs:
     timeout-minutes: 16
     container:
       image: ghcr.io/ak110/pyfltr:latest
-      options: --user root
+      options: --user root --init
     defaults:
       run:
         shell: bash
