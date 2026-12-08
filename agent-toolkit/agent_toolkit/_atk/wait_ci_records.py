@@ -278,20 +278,34 @@ def _emit_failures(failures: list[tuple[RunRecord | JobRecord, str]], forge: str
     return details.saved
 
 
+# エージェント環境のatkは標準出力を終了後にまとめて出す。 pyfltr: allow-comment
+# 次の操作（標準エラー）が失敗の一覧より先に届くため、一覧の位置を参照しない。 pyfltr: allow-comment
 _NEXT_ACTION_SAVED_LOGS = (
-    "上の失敗jobごとの`ログ:`に保存した全jobログの失敗箇所を読んで原因を調べる（取得済みのため取り直さない）"
+    "失敗jobの一覧で各jobの`ログ:`に示した保存済みの全jobログの失敗箇所を読んで原因を調べる（取得済みのため取り直さない）"
 )
 
 
-def _saved_logs_next_action(
-    failures: list[tuple[RunRecord | JobRecord, str]], saved: frozenset[int], fetch: list[str]
+def _logs_next_action(
+    failures: list[tuple[RunRecord | JobRecord, str]],
+    saved: frozenset[int],
+    repository: str,
+    forge: str,
+    *,
+    known_jobs: list[tuple[RunRecord | JobRecord, str]],
 ) -> list[str]:
-    job_ids = {record.get("databaseId") for record, kind in failures if kind == "job"}
-    if job_ids and job_ids <= saved:
+    # 保存済みのログは所在だけを示し、未取得のjobはjob単位、失敗jobの不明なrunだけrun単位で取得させる。 pyfltr: allow-comment
+    runs_with_jobs = {record.get("runId") for record, kind in known_jobs if kind == "job"}
+    fetch = [
+        _failure_next_action(record, kind, repository, forge)
+        for record, kind in failures
+        if (kind == "job" and record.get("databaseId") not in saved)
+        or (kind == "run" and record.get("databaseId") not in runs_with_jobs)
+    ]
+    if not saved:
+        return fetch
+    if not fetch:
         return [_NEXT_ACTION_SAVED_LOGS]
-    if saved:
-        return [_NEXT_ACTION_SAVED_LOGS, "それ以外の失敗jobは次で取得する: " + "。".join(fetch)]
-    return fetch
+    return [_NEXT_ACTION_SAVED_LOGS, "それ以外の失敗は次で取得する: " + "。".join(fetch)]
 
 
 _GITHUB_EARLY_FAILURE_CONCLUSIONS = frozenset({"failure", "timed_out", "action_required"})
@@ -358,12 +372,7 @@ def _report_new_failures(
         if save is not None
         else "`--failure-record <記録ファイル>`を付けて呼び直し、以降は同じ引数で残りのjobの終了まで待つ"
     )
-    fetch = [
-        _failure_next_action(record, kind, repository, forge)
-        for record, kind in new
-        if not (kind == "job" and record.get("databaseId") in saved_logs)
-    ]
-    actions = _saved_logs_next_action(new, saved_logs, fetch)
+    actions = _logs_next_action(new, saved_logs, repository, forge, known_jobs=_failures(runs, jobs, forge))
     return _finish(EXIT_NEW_FAILURE, "。".join([*actions, resume]))
 
 

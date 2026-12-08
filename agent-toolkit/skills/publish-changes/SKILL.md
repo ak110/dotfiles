@@ -352,6 +352,7 @@ pipelineの一覧と各pipelineのジョブの一覧は、各ページが100件�
 run・pipelineとjobのID、全体の実行状態を確かめる。
 wait-ciが示す診断や実行直前のCLIヘルプで取得手段を確認する。
 GitHubは失敗した全jobのログをjob単位のAPI（`--allow-escape-sequences`）でmanaged-tempに保存し、欠落することがある `gh run view --log-failed` は使わない。
+wait-ciが保存したログ（失敗jobごとの`ログ:`）は先に読んで取り直さず、未取得のjobだけを取得する。
 進行中に判明した失敗は先にログで、取れなければ注釈やテスト名で分析し、全体終了後に再照会して全失敗を確かめる。
 VRTの差分画像やtest-resultsなどのartifactも取得する。
 取得例は `agent-toolkit:publish-changes/references/ci.md` にある。
