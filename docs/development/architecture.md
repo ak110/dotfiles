@@ -12,8 +12,12 @@
 - `.chezmoi-source/dot_gemini/`: Antigravity CLI用のユーザー設定（`GEMINI.md`と`antigravity-cli/skills/`）。
   `~/.gemini/`へデプロイする
 - `agent-toolkit/`: Agent Plugins、Claude Code、Codexが共有するプラグインルートであり、OpenCode向けスキルと規範の原本（「agent-toolkitのホスト別配布」を参照）
+- `agent-basics/`: 成果物の品質のスキルを独立して配るプラグインルート。
+  `agent-toolkit/`はagent-basicsへ一方向に依存し、agent-basicsは単体でも導入できる
 - `agent-toolkit-codex/`: `agent-toolkit/`から生成するCodex向けプラグインルート。
   Gitで追跡せず、`update-dotfiles`のpost-applyが生成する
+- `agent-toolkit-agy/`・`agent-basics-agy/`: `agent-toolkit/`・`agent-basics/`から生成するAntigravity向けプラグインルート。
+  Gitで追跡せず、生成と登録は[Antigravityへの配布](architecture-antigravity.md)を参照
 - `plugins/`: dotfilesユーザーが置く拡張ディレクトリ（Git追跡対象外）。
   直下の各プラグインの`.chezmoi-source/`と`post_apply.py`を本体反映後に名前順で適用する
 - `bin/`: ユーザーのPATHへ追加して使うコマンド（「対象環境とスクリプトの配置」を参照）
@@ -21,7 +25,7 @@
   「bash補完（`completions/`）」を参照
 - `docs/`: エンドユーザー向けガイド（`docs/guide/`）と開発者向け文書（`docs/development/`）
 - `.claude/`: 本リポジトリの開発で使うClaude Codeのプロジェクト設定とプロジェクトスキル（配布対象外）
-- `.claude-plugin/`: agent-toolkitを配布するマーケットプレイスの定義（`marketplace.json`）
+- `.claude-plugin/`: agent-toolkitとagent-basicsを配布するマーケットプレイスの定義（`marketplace.json`）
 - `.github/`: GitHub ActionsのワークフローとCIで使う共有アクション
 - `pytools/`: Pythonコマンドラインツール群（`uv tool install`でインストール）
 - `rust/`: Rust製コマンドラインツール群（CIでビルドしGitHub Releaseへ配布）
