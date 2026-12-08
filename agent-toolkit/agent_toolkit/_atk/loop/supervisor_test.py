@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 import pathlib
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
 import pytest
@@ -16,7 +16,7 @@ import pytest
 from agent_toolkit._atk import lane_report
 from agent_toolkit._atk.loop import periodic, supervisor_lines, supervisor_records
 from agent_toolkit._atk.loop import supervisor as sv
-from agent_toolkit._common import context_policy, service_load
+from agent_toolkit._common import context_policy, quota_failure, service_load
 
 NOW = 1_800_000_000.0
 
@@ -32,7 +32,18 @@ class FakeOps:
         self.tmp_path = tmp_path
         self.status: dict[str, str | None] = {}
         self.tokens: dict[str, float] = {}
-        self.limits: dict[str, float | None] = {}
+        self.quota: dict[str, quota_failure.Failure] = {}
+        """照会で利用上限・残高不足の失敗と判定される会話と、その判定（`supervisor_records.quota`の値）。
+
+        pyfltr: allow-comment
+        """
+        self.arguments: list[dict[str, Any]] = []
+        """起動のたびに渡した引数。  pyfltr: allow-comment"""
+        self.server_start: Callable[[str, Mapping[str, Any]], supervisor_records.Launch | None] | None = None
+        """起動の結果を返す偽物の外の処理（実際のagents_serverを通す試験が使う）。Noneを返すと従来の偽物で起動する。
+
+        pyfltr: allow-comment
+        """
         self.entries: list[dict[str, Any]] = []
         self.seq = 0
         self.sent: list[tuple[str, str]] = []
@@ -64,7 +75,13 @@ class FakeOps:
 
     def start(self, key: str, arguments: Mapping[str, Any]) -> supervisor_records.Launch:
         self.launches.append(key)
+        self.arguments.append(dict(arguments))
         self.contracts.append(pathlib.Path(arguments["whole_contract_path"]).read_text(encoding="utf-8"))
+        if self.server_start is not None and (served := self.server_start(key, arguments)) is not None:
+            if served.state == "started" and served.session_id:
+                self.started.append(key)
+                self.status.setdefault(served.session_id, "running")
+            return served
         if self.launch_results.get(key) in ("failed", "unknown"):
             return supervisor_records.Launch(self.launch_results[key], detail="起動の結果")
         if key not in self.started and key not in self.launch_results:
@@ -81,13 +98,11 @@ class FakeOps:
         self._crash("stop")
 
     def info(self, session_id: str) -> sv.SessionInfo:
-        limited = session_id in self.limits
         return sv.SessionInfo(
             self.status.get(session_id),
             self.tokens.get(session_id),
             1_000_000,
-            limited,
-            self.limits.get(session_id),
+            self.quota.get(session_id),
             self.turn_started.get(session_id),
             session_id in self.held,
         )

@@ -197,7 +197,7 @@ class AgentsOperations:
 
     def start(self, key: str, arguments: Mapping[str, Any]) -> supervisor_records.Launch:
         launch = launches.ensure(self.supervisor_id, key, lambda: dict(arguments), self.directory / "launch")
-        return supervisor_records.Launch(launch.state, launch.session_id, launch.detail)
+        return supervisor_records.Launch(launch.state, launch.session_id, launch.detail, launch.failure)
 
     def stop(self, session_id: str) -> None:
         # 前任の会話を破棄する（turn中なら先に中断する）。失敗しても後任は動けるので記録だけ残す。  # pyfltr: allow-comment
@@ -228,16 +228,15 @@ class AgentsOperations:
             value = children.json_output(result)
         except ValueError:
             return sv.SessionInfo(sv.UNREACHABLE)
-        limited, resets_at = supervisor_records.usage_limit(value)
         self._report_usage_wait(session_id, value)
         return sv.SessionInfo(
             str(value.get("status") or ""),
             _number(value.get("context_tokens")),
             _number(value.get("context_window")),
-            limited,
-            resets_at,
+            supervisor_records.quota(value),
             str(value["started_at"]) if value.get("started_at") else None,
             value.get("result_held") is True,
+            str(value["engine"]) if isinstance(value.get("engine"), str) else None,
         )
 
     def _report_usage_wait(self, session_id: str, value: Mapping[str, Any]) -> None:
@@ -473,8 +472,9 @@ class _Loop:
 
     def _requested(self) -> bool:
         st = self.supervisor.state
-        if st.failure_pause_until is not None and time.time() < st.failure_pause_until:
-            return (self.directory / "stop.json").exists()
+        for until in (st.failure_pause_until, st.launch_wait_until):
+            if until is not None and time.time() < until:
+                return (self.directory / "stop.json").exists()
         if st.pending_handoff is not None or st.orchestrator is None:
             return True
         inbox = self.directory / "inbox"

@@ -9,7 +9,7 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 from agent_toolkit._atk.loop.supervisor_audit import Audits
-from agent_toolkit._common import session_registry_state
+from agent_toolkit._common import quota_failure, session_registry_state
 from agent_toolkit._common.atomic_file import atomic_write
 
 
@@ -50,6 +50,9 @@ class Inbox(Audits):
             raw = entry.get("row")
             row: Mapping[str, Any] = raw if isinstance(raw, Mapping) else {}
             session = row.get("session_id")
+            if session in own and isinstance(judged := row.get(quota_failure.JOURNAL_KEY), Mapping) and _turn_end(entry):
+                # 結果を回収した後の照会には判定が残らないため、回収した待機が記録した判定を控える。  # pyfltr: allow-comment
+                st.quota_seen[str(session)] = dict(judged)
             if session is not None and session == st.audit_session:
                 if _turn_end(entry):
                     self._receive_audit(entry["seq"], row)

@@ -17,6 +17,7 @@ from agent_toolkit._agents_server.input_validation import validate_cwd
 from agent_toolkit._agents_server.launch_requests import REJECTED_START_VALUE
 from agent_toolkit._agents_server.mcp_transport import AgentsServerMCP
 from agent_toolkit._agents_server.service_transport import process_alive
+from agent_toolkit._agents_server.session_errors import START_FAILURE_KEY
 from agent_toolkit._agents_server.shared_roots import valid_session_id
 from agent_toolkit._common import agents_server_tools, file_lock
 from agent_toolkit._common.atomic_file import atomic_write
@@ -326,6 +327,9 @@ class StartRequests:
                     "state": "failed",
                     "diagnostics": [item.text for item in result.content if isinstance(item, TextContent)],
                 }
+                failure = (result.structured_content or {}).get(START_FAILURE_KEY)
+                if isinstance(failure, dict):
+                    record[START_FAILURE_KEY] = failure
             elif isinstance(result, CallToolResult) and (data := result.structured_content) and data.get("session_id"):
                 record = {**record, "state": "started", "result": data}
             else:
@@ -400,6 +404,8 @@ def _response(request_id: str, record: dict | None) -> CallToolResult:
             value["handoff_candidate"] = record["candidate"]
         if state == "failed":
             value["diagnostics"] = record["diagnostics"]
+            if isinstance(record.get(START_FAILURE_KEY), dict):
+                value[START_FAILURE_KEY] = record[START_FAILURE_KEY]
         elif state == "unknown":
             value["next_action"] = _USE_SAME_ID
     return CallToolResult(

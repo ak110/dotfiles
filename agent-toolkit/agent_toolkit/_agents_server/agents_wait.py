@@ -43,7 +43,7 @@ from agent_toolkit._agents_server import (
 from agent_toolkit._agents_server.wait_exit import WaitExit
 from agent_toolkit._atk import managed_temp as _managed_temp
 from agent_toolkit._atk.environment import is_human_terminal
-from agent_toolkit._common import delegated_session, session_registry, status_reader
+from agent_toolkit._common import delegated_session, quota_failure, session_registry, status_reader
 from agent_toolkit._common.file_lock import acquire_lock, release_lock
 from agent_toolkit._common.next_action import ActionableError, recover_from_failure, report_failure
 from agent_toolkit._common.wait_schedule import get_cli_wait_timeout
@@ -705,11 +705,15 @@ class _Route:
         """記録へ置く最小の参照。本文と通知の内容は置かない。
 
         `next_action`は、待機記録を読んで担当の終了を伝えるprocess-loopのスーパーバイザーが、
-        `atk agents wait`の呼び出し元と同じ次の操作をオーケストレーターへ届けるために置く。  pyfltr: allow-comment
+        `atk agents wait`の呼び出し元と同じ次の操作をオーケストレーターへ届けるために置く。
+        `quota_failure`は利用上限・残高不足による失敗の判定（本文を含まない）で、結果を回収した後は照会に`error`が残らないため、
+        スーパーバイザーがオーケストレーターの失敗を失敗に数えるか決めるために置く。  pyfltr: allow-comment
         """
         recorded = {
             key: row[key] for key in ("session_id", "status", "turn_seq", "agent_message_path", "next_action") if key in row
         }
+        if row.get("status") == "failed" and (failure := quota_failure.classify(row.get("error"))) is not None:
+            recorded[quota_failure.JOURNAL_KEY] = failure.public()
         if self.recipient and isinstance(body := row.get("agent_message"), str) and "agent_message_path" in row:
             recorded[wait_journal.SAVED_BODY_RECEIPT_KEY] = {
                 "recipient": self.recipient,

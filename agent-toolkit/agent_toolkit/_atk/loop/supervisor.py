@@ -18,7 +18,7 @@ import json
 import pathlib
 from typing import Any
 
-from agent_toolkit._atk.loop import judgment, periodic, retention, state_file
+from agent_toolkit._atk.loop import judgment, periodic, retention, state_file, supervisor_records
 from agent_toolkit._atk.loop.supervisor_inbox import Inbox
 from agent_toolkit._atk.loop.supervisor_lines import clock, integration_line, item_line, kept_line, periodic_line
 from agent_toolkit._atk.loop.supervisor_records import (
@@ -39,7 +39,7 @@ from agent_toolkit._atk.loop.supervisor_records import (
     load,
 )
 from agent_toolkit._atk.wi import process_loop_release
-from agent_toolkit._common import context_policy, progress_service_load
+from agent_toolkit._common import context_policy, progress_service_load, quota_failure
 from agent_toolkit._common.atomic_file import atomic_write
 
 WORK_DIRECTORY = "work"
@@ -64,7 +64,7 @@ DISTRIBUTION_LIMIT_SECONDS = 1800
 pyfltr: allow-comment
 """
 USAGE_LIMIT_WAIT_SECONDS = 1800
-"""オーケストレーターが利用上限で失敗し、解除予定時刻が取れない時に待つ間隔。  pyfltr: allow-comment"""
+"""利用上限・残高不足の解除予定時刻が取れない時に、待つか、拒否されたengineを外しておく間隔。  pyfltr: allow-comment"""
 LABEL = "オーケストレーター"
 UNREACHABLE = "unreachable"
 """agents_serverへ照会できなかった。オーケストレーターが止まったとは見なさず、次の点検で確かめ直す。  pyfltr: allow-comment"""
@@ -118,6 +118,9 @@ class Supervisor(Inbox):
         self._stamp_pending(now)
         if st.failure_pause_until is not None and (paused := self._await_failure_pause(now)) is not None:
             return paused
+        # 交代の途中でも、使える候補が無く待つ間は起動を試さない。  # pyfltr: allow-comment
+        if st.launch_wait_until is not None and (waited := self._await_launch_wait(now)) is not None:
+            return waited
         if st.pending_handoff is not None:
             return self._continue_handoff(now, distribution)
         if st.orchestrator is None:
@@ -141,17 +144,8 @@ class Supervisor(Inbox):
         # 管理サービスの手元でだけ再開できるものを含む。  # pyfltr: allow-comment
         # 照会は登録簿しか読めないので、turnの区切りとして扱い、起こしの送信の結果で交代を決める。  # pyfltr: allow-comment
         if info.status not in ("completed", None):
-            if info.usage_limited:
-                # 同じアカウントの後任も同じ上限で失敗するので、交代せず失敗にも数えずに解除を待つ。  # pyfltr: allow-comment
-                st.usage_limit_until = (
-                    info.resets_at if info.resets_at is not None and info.resets_at > now else now + USAGE_LIMIT_WAIT_SECONDS
-                )
-                self._save()
-                print(
-                    f"オーケストレーターが利用上限で止まった。{clock(st.usage_limit_until)}まで待ってから後任を起動する",
-                    flush=True,
-                )
-                return "continue"
+            if (quota := self._failure_quota(info)) is not None:
+                return self._quota_failed(now, distribution, quota)
             return self._begin_handoff(
                 now, distribution, f"オーケストレーターが止まった（状態: {info.status or '不明'}）", failure=True
             )
@@ -205,6 +199,73 @@ class Supervisor(Inbox):
         if int(record.get("count") or 0) >= 2:
             return str(record.get("delivery") or "配送の結果が未確定")
         return None
+
+    def _failure_quota(self, info: SessionInfo) -> quota_failure.Failure | None:
+        """失敗したオーケストレーターの利用上限・残高不足の判定。無ければNone。  pyfltr: allow-comment
+
+        結果が未回収なら照会（状態ファイルの行）が判定を持つ。rootの待機が回収した後は照会に残らず、回収した待機が
+        待機記録の行へ判定を記録している。この点検の取り込みの後に回収された場合に備え、照会で失敗を見たら取り込み直す。
+        """
+        st = self.state
+        assert st.orchestrator is not None
+        if info.quota is None and st.orchestrator not in st.quota_seen:
+            self._ingest()
+        seen = quota_failure.from_public(st.quota_seen.pop(st.orchestrator, None))
+        quota = info.quota or seen
+        if quota is not None and quota.engine is None and info.engine is not None:
+            quota = dataclasses.replace(quota, engine=info.engine)
+        if seen is not None:
+            self._save()
+        return quota
+
+    def _quota_failed(self, now: float, distribution: str, quota: quota_failure.Failure) -> Outcome:
+        """オーケストレーターが利用上限・残高不足で止まった。失敗には数えない。  pyfltr: allow-comment
+
+        拒否された接続に解除を待つ上限があれば、候補を変えずに解除まで待つ（待てば回復する接続があるため）。
+        待たない上限と残高不足だけなら、拒否されたengineを外して後任を起動する。
+        engineが分からない時は外す対象を決められないため、待つ上限と同じく待つ。
+        """
+        st = self.state
+        until = quota.retry_at(now, USAGE_LIMIT_WAIT_SECONDS)
+        label = "利用上限" if quota.kind == quota_failure.USAGE_LIMIT else "残高不足"
+        if quota.waits or quota.engine is None:
+            st.usage_limit_until = until
+            self._save()
+            print(f"オーケストレーターが{label}で止まった。{clock(until)}まで待ってから後任を起動する", flush=True)
+            return "continue"
+        st.rejected_engines[quota.engine] = max(until, st.rejected_engines.get(quota.engine, 0.0))
+        self._save()
+        print(
+            f"オーケストレーターが{label}で止まった（{quota.engine}）。{clock(until)}まで{quota.engine}を外して後任を起動する",
+            flush=True,
+        )
+        return self._begin_handoff(now, distribution, f"オーケストレーターが{label}で止まった（{quota.engine}）")
+
+    def _await_launch_wait(self, now: float) -> Outcome | None:
+        """使える候補が無い間は起動しない。停止要求には従い、期限を過ぎたらNoneを返して保留した交代か起動を続ける。
+
+        pyfltr: allow-comment
+        """
+        st = self.state
+        assert st.launch_wait_until is not None
+        if (self.directory / "stop.json").exists():
+            (self.directory / "stop.json").unlink(missing_ok=True)
+            return "stop"
+        if now < st.launch_wait_until:
+            return "continue"
+        st.launch_wait_until = None
+        self._save()
+        print("利用上限・残高不足による起動の待機を終え、後任の起動を再び試す", flush=True)
+        return None
+
+    def _excluded_engines(self, now: float) -> list[str]:
+        """後任の起動で外すengine。期限を過ぎた記録は消す。  pyfltr: allow-comment"""
+        st = self.state
+        active = {engine: until for engine, until in st.rejected_engines.items() if until > now}
+        if active != st.rejected_engines:
+            st.rejected_engines = active
+            self._save()
+        return sorted(active)
 
     def _await_usage_limit(self, now: float, distribution: str) -> Outcome:
         """利用上限の解除を待つ。待つ間も停止要求には従い、期限の後は後任を起動する。  pyfltr: allow-comment"""
@@ -284,9 +345,9 @@ class Supervisor(Inbox):
         atomic_write(contract, text)
         return contract
 
-    def _arguments(self) -> dict[str, Any]:
+    def _arguments(self, excluded: list[str] | None = None) -> dict[str, Any]:
         contract = self._write_contract()
-        return {
+        arguments: dict[str, Any] = {
             "cwd": str(self.directory / WORK_DIRECTORY),
             "mode": "delegate",
             "model_type": "orchestrate",
@@ -294,6 +355,9 @@ class Supervisor(Inbox):
             "whole_contract_path": str(contract),
             "label": LABEL,
         }
+        if excluded:
+            arguments["excluded_engines"] = excluded
+        return arguments
 
     def _launch(self, now: float) -> tuple[str | None, Outcome | None]:
         """オーケストレーターを起動する。  pyfltr: allow-comment
@@ -302,11 +366,28 @@ class Supervisor(Inbox):
         """
         st = self.state
         key = f"orchestrator:{st.launch_attempt}"
-        launch = self.ops.start(key, self._arguments())
+        excluded = self._excluded_engines(now)
+        launch = self.ops.start(key, self._arguments(excluded))
         if launch.state == "started" and launch.session_id:
             st.launch_attempt += 1
             st.launch_since = None
             return launch.session_id, None
+        quota, rejected = supervisor_records.launch_quota(launch, excluded)
+        if quota:
+            # 使える候補が利用上限・残高不足で無い。失敗に数えず、外したengineが回復しうるまで  # pyfltr: allow-comment
+            # 起動を試さない。  # pyfltr: allow-comment
+            for engine in rejected:
+                st.rejected_engines[engine] = max(now + USAGE_LIMIT_WAIT_SECONDS, st.rejected_engines.get(engine, 0.0))
+            st.launch_wait_until = min(st.rejected_engines.values(), default=now + USAGE_LIMIT_WAIT_SECONDS)
+            st.launch_attempt += 1
+            st.launch_since = None
+            self._save()
+            print(
+                f"利用上限・残高不足で使える候補が無い（外したengine: {', '.join(sorted(st.rejected_engines)) or 'なし'}）。"
+                f"{clock(st.launch_wait_until)}まで後任を起動せずに待つ",
+                flush=True,
+            )
+            return None, None
         if launch.state != "failed":
             if st.launch_since is None:
                 st.launch_since = now
@@ -382,6 +463,7 @@ class Supervisor(Inbox):
         st.send_failed_since = None
         st.last_wake_at = now
         st.wake_unconfirmed = None
+        st.quota_seen = {}
         if st.periodic_origin is None:
             st.periodic_origin = now
         st.orchestrators.append(

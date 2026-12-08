@@ -20,7 +20,7 @@ from agent_toolkit._agents_server import (
 from agent_toolkit._agents_server.result_projection import nonempty_error
 from agent_toolkit._agents_server.state import SessionState, utc_now
 from agent_toolkit._atk import claude_connection, usage_limit_policy
-from agent_toolkit._common import claude_usage_limit, connection_limit
+from agent_toolkit._common import claude_usage_limit, connection_limit, quota_failure
 
 # Claude CodeのBashツールが背景実行へ許す実行時間の上限（ミリ秒を秒へ換算）。Claude Code 2.1.291の
 # Bashツールの入力スキーマは背景実行の`timeout`を「default 1800000, max 7200000」と説明し、上限に達した
@@ -351,6 +351,7 @@ def begin_usage_limit_wait(session: SessionState, result: dict[str, Any]) -> boo
         and limit.is_wait_target
         and usage_limit_policy.should_wait("claude", limit.limit_type)
     )
+    session.claude_connection_failure_details[current] = _connection_detail(reason, limit, original_error)
     if wait_for_subscription:
         following = ()
     if (
@@ -415,6 +416,7 @@ def begin_usage_limit_wait(session: SessionState, result: dict[str, Any]) -> boo
             + "; ".join(choices.diagnostics),
             "cause": original_error,
             "connectionFailures": dict(session.claude_connection_failures),
+            quota_failure.CONNECTION_DETAILS_KEY: dict(session.claude_connection_failure_details),
         }
         return False
     if credit_error and limit is None:
@@ -433,6 +435,24 @@ def begin_usage_limit_wait(session: SessionState, result: dict[str, Any]) -> boo
     _record_usage_limit_error(session, limit, error)
     state_publication.notify_touch_listeners(session)
     return True
+
+
+def _connection_detail(reason: str, limit: claude_usage_limit.UsageLimitState | None, error: Any) -> dict[str, Any]:
+    """接続ごとの拒否の判定を、失敗の時点で確定する。本文は含めない。
+
+    解除まで待つかは、失敗した接続のアカウントの設定で決まるため、そのアカウントで失敗を観測したこの時点で判断し、
+    読者（process-loopのスーパーバイザー）が後から別のアカウントの設定で判定し直さないようにする。
+    pyfltr: allow-comment
+    """
+    detail: dict[str, Any] = {"reason": reason, "waits": False}
+    status = error.get("apiErrorStatus") if isinstance(error, dict) else None
+    if isinstance(status, int) and not isinstance(status, bool):
+        detail["apiErrorStatus"] = status
+    if reason == "usage_limit" and limit is not None:
+        detail["limitType"] = limit.limit_type
+        detail["resetsAt"] = limit.resets_at_iso()
+        detail["waits"] = limit.is_wait_target and usage_limit_policy.should_wait("claude", limit.limit_type)
+    return detail
 
 
 def _record_usage_limit_error(session: SessionState, limit: claude_usage_limit.UsageLimitState, error: Any) -> None:

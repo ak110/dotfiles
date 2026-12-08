@@ -329,7 +329,13 @@ class _FakeSupervisor:
         self.state = type(
             "State",
             (),
-            {"pending_handoff": None, "orchestrator": None, "failure_pause_until": None, "service_scope": "normal"},
+            {
+                "pending_handoff": None,
+                "orchestrator": None,
+                "failure_pause_until": None,
+                "launch_wait_until": None,
+                "service_scope": "normal",
+            },
         )()
         self.distributions: list[str] = []
         self._actions = actions

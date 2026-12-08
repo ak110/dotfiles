@@ -48,7 +48,12 @@ from agent_toolkit._agents_server.manager_start_lifecycle import (
 )
 from agent_toolkit._agents_server.plugin_root import SERVER_PLUGIN_ROOT
 from agent_toolkit._agents_server.responses import excluded_candidate_payload
-from agent_toolkit._agents_server.session_errors import ActionableRuntimeError, CandidatesQuotaExhausted
+from agent_toolkit._agents_server.session_errors import (
+    CALLER_EXCLUDED_REASON,
+    ActionableRuntimeError,
+    CandidatesQuotaExhausted,
+    attach_start_failure,
+)
 from agent_toolkit._agents_server.session_state import StartRequest
 from agent_toolkit._agents_server.state import LaunchKind, ModelCandidate, SessionState
 from agent_toolkit._atk import candidate_exclusions
@@ -629,12 +634,13 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
             return unavailable_response
         if not uncertain_start:
             await _finish_unstarted_handoff(excluded_candidate_payload(excluded, excluded_session_ids))
-        quota_only = bool(excluded) and all(
-            candidate_exclusions.quota_exclusion(engine, reason) for (engine, _, _), reason in excluded.items()
+        tried = {item: reason for item, reason in excluded.items() if reason != CALLER_EXCLUDED_REASON}
+        quota_only = bool(tried) and all(
+            candidate_exclusions.quota_exclusion(engine, reason) for (engine, _, _), reason in tried.items()
         )
-        raise (CandidatesQuotaExhausted if quota_only else ActionableRuntimeError)(
-            "no available model candidates: "
-            f"{model_type}; excluded={excluded_candidate_payload(excluded, excluded_session_ids)}",
+        payload = excluded_candidate_payload(excluded, excluded_session_ids)
+        failure = (CandidatesQuotaExhausted if quota_only else ActionableRuntimeError)(
+            f"no available model candidates: {model_type}; excluded={payload}",
             next_action="\n".join(
                 f"{engine}:{model}/{effort}: "
                 + candidate_actions.get(
@@ -644,3 +650,4 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
                 for engine, model, effort in sorted(excluded)
             ),
         )
+        raise attach_start_failure(failure, "quota_exhausted" if quota_only else "unavailable", payload)
