@@ -77,15 +77,15 @@ process-loopは、ユーザーが望んだ要件を実装し、数時間後に�
   オーケストレーターは報告とGitの事実を読み、計画を受け入れたら`instruction: 実装開始`、統合準備を受け入れたら`instruction: 統合許可`と承認HEADの`supplement`を`agents send-message`で送る。
   `統合許可`の前に`agent-toolkit:process-wi/SKILL.md`「統合の許可（オーケストレーター）」を読み、伝言の「集約の候補」の組は同節でまとめて渡す。
 - 公開の実行者と時機は`agent-toolkit:process-wi/SKILL.md`「公開の時機と単位（オーケストレーターの判断基準）」「CI修正」に従う。
-- dotfilesの公開担当の返却を受けたら、`agent-toolkit:process-loop/references/dotfiles-publication.md`で公開単位ごとの全ホストの区分を検収する。
-- 統合と公開を終えたレーンは`atk lane delete`で片付け、残りと誤動作・破損時の回復は`agent-toolkit:process-loop/references/resource-recovery.md`に従う。
+- dotfilesの公開担当の返却を受けたら、`agent-toolkit:process-loop-upkeep/references/dotfiles-publication.md`で公開単位ごとの全ホストの区分を検収する。
+- 統合と公開を終えたレーンは`atk lane delete`で片付け、残りと誤動作・破損時の回復は`agent-toolkit:process-loop-upkeep/references/resource-recovery.md`に従う。
 - 担当の終了は`atk agents wait`で待たず、コマンドもバックグラウンドで実行せずにturnを終える（残ると伝言が届かない）。
 - 担当が待ち条件を書いた`blocked`を報告したら、受け取った時点で、その条件を観測して担当へ伝える主体（オーケストレーター）と契機を決める。
   待っても解消しない判断事項は待ちにせず、その場で決めるか事前承認型UWIにする。
 
 ## 定期の仕事
 
-スーパーバイザーの伝言の`定期:`の行を受け取ったら`agent-toolkit:process-loop/references/periodic-jobs.md`を読んで実施し、済ませた仕事を`atk wi process-loop periodic-done <仕事>`で記録する。
+スーパーバイザーの伝言の`定期:`の行を受け取ったら`agent-toolkit:process-loop-upkeep`「定期の仕事」を読んで実施し、済ませた仕事を`atk wi process-loop periodic-done <仕事>`で記録する。
 交代の理由が配布物の更新の後任は、同書「自ホストのdotfilesの更新（`dotfiles-update`）」の手順5に従う。
 
 ## 交代とturnの返却

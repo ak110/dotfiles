@@ -1,9 +1,23 @@
-# 定期の仕事
+---
+name: process-loop-upkeep
+user-invocable: false
+description: >
+  process-loopのオーケストレーターが、スーパーバイザーの`定期:`の伝言を受けた時、dotfilesの公開担当の返却を検収する時、
+  一次回収から漏れたレーンなどの資源を回収する時に使う。
+---
+
+# process-loopの定期の仕事と後始末
+
+本書は`agent-toolkit:process-loop`のオーケストレーターが、レーンの進行とは別の契機で読む手順である。
+dotfilesの公開担当の返却の検収は`agent-toolkit:process-loop-upkeep/references/dotfiles-publication.md`にある。
+一次回収から漏れた資源の回収は`agent-toolkit:process-loop-upkeep/references/resource-recovery.md`にある。
+
+## 定期の仕事
 
 オーケストレーターは、作業の量によらず30分程度の間隔で自ホストの更新・CIとIssue・PR・公開待ち・キューを確かめ、更新の遅れ、CI失敗、放置されたレーン、新着の取りこぼしを残さない。
 仕事を済ませたら、結果の成否によらずその仕事を記録する（取得失敗の対象は記録の後も次の期日で再び確かめる）。
 
-## 自ホストのdotfilesの更新（`dotfiles-update`）
+### 自ホストのdotfilesの更新（`dotfiles-update`）
 
 処理中のリポジトリがdotfilesかどうか、このホストが公開を担当するかによらず行い、自ホストだけを更新する。
 
@@ -21,7 +35,7 @@
 5. 反映で配布物の世代が変わると（Gitの更新の後の段で失敗した時も）、スーパーバイザーが交代させる。
    後任は読み込んだagent-toolkitと`atk serve versions`のバージョンが反映した公開と一致するかを確かめ、同期結果から再実行かユーザーへの問いかを決める。
 
-## CI失敗とIssue・PR（`alerts`）
+### CI失敗とIssue・PR（`alerts`）
 
 対象は、`atk config repos list`の登録のうち`process_loop`が有効で、このホストにローカルの作業ツリーがあるリポジトリとする。
 各対象で、期日ごとに`atk wi check-alerts --target-repo <作業ツリー>`を1回実行する。
@@ -30,9 +44,9 @@ CIを確かめ、Issue・PRの取り込みを有効にした（`github_issues: t
 CI失敗のAWIは原因に合う担当（CI修正）へ、取り込んだIssue・PRはWIの処理へ回す。
 結果は対象ごとに、確認済み（終了コード0）か取得失敗（終了コード1。CIかIssue・PRのどちらかの取得失敗）でturnの出力に残す。
 
-## キューの再判定（`queue`）
+### キューの再判定（`queue`）
 
-`atk wi list`で、前回の再判定より後に増えた着手可能なAWI、回答が付いたUWI、期限を過ぎた冷却・延期の候補を確かめ、本スキル「選定」の基準で着手するか見送るかを決める。
+`atk wi list`で、前回の再判定より後に増えた着手可能なAWI、回答が付いたUWI、期限を過ぎた冷却・延期の候補を確かめ、`agent-toolkit:process-loop/SKILL.md`「選定」の基準で着手するか見送るかを決める。
 
 同じ一覧の`--jsonl`で、根拠も再確認の回数も無い冷却期限と、作業で解ける条件を待つ冷却期限を、期限前でも外して担当か依存に置き換える。
 保留（`hold`）はユーザーのものであり見直さない。
@@ -50,8 +64,8 @@ CI失敗のAWIは原因に合う担当（CI修正）へ、取り込んだIssue�
 
 着手する候補が無かった時に限り、CIと同じ対象のうちGitHubのリポジトリで`agent-toolkit:process-wi/SKILL.md`「オーケストレーターの手順」を行う。
 
-## 公開待ちと放置されたレーン（`publication`）
+### 公開待ちと放置されたレーン（`publication`）
 
 全所有分のレーン（`atk lane delete --list`）と各リポジトリのGitの事実から、統合済みで未公開の変更と、担当が終わったまま片付いていないレーンを確かめる。
 公開待ちは`agent-toolkit:process-wi/SKILL.md`「公開の時機と単位（オーケストレーターの判断基準）」に照らして公開担当を起動するか待つかを決める。
-放置されたレーンは`agent-toolkit:process-loop/references/resource-recovery.md`で片付ける。
+放置されたレーンは`agent-toolkit:process-loop-upkeep/references/resource-recovery.md`で片付ける。
