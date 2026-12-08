@@ -624,6 +624,7 @@ def test_marked_tests_collection_failure_is_not_treated_as_none(
         "not-completed",
         "no-failed-file",
         "unreadable",
+        "maxfail",
     ],
 )
 def test_integration_narrows_rerun_to_previous_failures_and_later_changed_tests(
@@ -634,6 +635,9 @@ def test_integration_narrows_rerun_to_previous_failures_and_later_changed_tests(
     test = "def test():\n    pass\n"
     for name in ("a_test.py", "b_test.py", "c_test.py"):
         (repo / "src" / name).write_text(test, encoding="utf-8")
+    if case == "maxfail":
+        # 前回の失敗数が上限に達していれば、打ち切りで実行されなかった試験があるとみなす。  pyfltr: allow-comment
+        (repo / "pyproject.toml").write_text('[tool.pytest.ini_options]\naddopts = ["--maxfail=1"]\n', encoding="utf-8")
     commit_all(repo, "init")
     base = run_git(repo, "rev-parse", "HEAD").stdout.strip()
     for name in ("a.py", "a_test.py", "b_test.py"):
@@ -645,7 +649,18 @@ def test_integration_narrows_rerun_to_previous_failures_and_later_changed_tests(
             (repo / "src" / "conftest.py").write_text("", encoding="utf-8")
         commit_all(repo, "H2")
     lint_summary = {"kind": "summary", "exit": 1 if case == "lint-failed" else 0, "completion": "completed"}
-    diagnostics = [] if case == "no-failed-file" else [{"kind": "diagnostic", "command": "pytest", "file": "src/b_test.py"}]
+    diagnostics = (
+        []
+        if case == "no-failed-file"
+        else [
+            {
+                "kind": "diagnostic",
+                "command": "pytest",
+                "file": "src/b_test.py",
+                "messages": [{"line": 1, "msg": "test: assert"}],
+            }
+        ]
+    )
     lines = [
         "統合の検証: 入力の同定値 " + ("sha256:other" if case == "other-inputs" else pyfltr_precommit._inputs_identity()),
         {"kind": "header", "commands": ["ruff-format"], "run_id": "LINT"},

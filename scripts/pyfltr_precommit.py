@@ -9,9 +9,11 @@ import io
 import json
 import os
 import pathlib
+import shlex
 import shutil
 import subprocess
 import sys
+import tomllib
 import typing
 
 from agent_toolkit._atk import run_command
@@ -581,11 +583,40 @@ def _previous_failures(root: pathlib.Path, output: str) -> tuple[set[str] | None
         or command.get("truncated")
     ):
         return None, "前回のpytestが試験の失敗だけで完了していない（時間切れ・収集の失敗・異常終了・出力の切り詰めを含む）"
-    files = {item.get("file") for item in pytest_run["diagnostics"] if item.get("command") == "pytest"}
+    diagnostics = [item for item in pytest_run["diagnostics"] if item.get("command") == "pytest"]
+    files = {item.get("file") for item in diagnostics}
     if not files or not all(isinstance(name, str) and name.endswith("_test.py") for name in files):
         return None, "前回の失敗した試験ファイルを取り出せない"
+    # 打ち切りで実行されなかった試験は失敗にも差分にも現れないため、上限に達した実行からは絞らない。  pyfltr: allow-comment
+    limit = _maxfail(root)
+    failures = sum(len(item.get("messages") or [None]) for item in diagnostics)
+    if limit is not None and failures >= limit:
+        return None, f"前回のpytestが失敗{failures}件で--maxfail={limit}の打ち切りに達した可能性がある"
     failed = {str(path if (path := pathlib.Path(name)).is_absolute() else root / path) for name in files}
     return {path for path in failed if pathlib.Path(path).is_file()}, str(pytest_run["header"].get("run_id", "不明"))
+
+
+def _maxfail(root: pathlib.Path) -> int | None:
+    """pytestの設定と環境変数のaddoptsが指定する失敗の上限を返す。指定が無ければ`None`。
+
+    pyfltr: allow-comment
+    """
+    try:
+        with (root / "pyproject.toml").open("rb") as stream:
+            options = tomllib.load(stream).get("tool", {}).get("pytest", {}).get("ini_options", {}).get("addopts", [])
+    except OSError, tomllib.TOMLDecodeError:
+        options = []
+    tokens = [*(shlex.split(options) if isinstance(options, str) else map(str, options))]
+    tokens += shlex.split(os.environ.get("PYTEST_ADDOPTS", ""))
+    limit: int | None = None
+    for index, token in enumerate(tokens):
+        if token in {"-x", "--exitfirst"}:
+            limit = 1
+        elif token.startswith("--maxfail="):
+            limit = int(token.split("=", 1)[1])
+        elif token == "--maxfail" and index + 1 < len(tokens):
+            limit = int(tokens[index + 1])
+    return limit if limit and limit > 0 else None
 
 
 def _run_review_static(
