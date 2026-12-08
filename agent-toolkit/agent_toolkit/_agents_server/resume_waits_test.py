@@ -5,6 +5,8 @@ from __future__ import annotations
 import pytest
 
 from agent_toolkit._agents_server import resume_waits, state, turn_state
+from agent_toolkit._atk import usage_refresh
+from agent_toolkit._common import usage_observation, usage_settings
 
 
 @pytest.mark.parametrize("finished", [False, True])
@@ -95,3 +97,55 @@ def test_clearing_wait_only_removes_the_matching_reason(clear_overload: bool, ho
     assert session.hold is (None if expected_clear else hold)
     assert session.overload_resume_count == (0 if clear_overload else 2)
     assert session.usage_limit_wait_count == (3 if clear_overload else 0)
+
+
+@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.parametrize(
+    ("limit_type", "row", "account", "observed_offset", "expected"),
+    [
+        (
+            "seven_day_opus",
+            {"kind": "weekly_scoped", "percent": 20, "scope": {"model": {"display_name": "Opus 5"}}},
+            None,
+            1,
+            True,
+        ),
+        (
+            "seven_day_sonnet",
+            {"kind": "weekly_scoped", "percent": 20, "scope": {"model": {"display_name": "Sonnet 5"}}},
+            None,
+            1,
+            True,
+        ),
+        (
+            "seven_day_opus",
+            {"kind": "weekly_scoped", "percent": 20, "scope": {"model": {"display_name": "Sonnet 5"}}},
+            None,
+            1,
+            False,
+        ),
+        ("seven_day", {"kind": "weekly_all", "percent": 20}, None, 1, True),
+        ("seven_day", {"kind": "weekly_all", "percent": 100}, None, 1, False),
+        ("seven_day", {"kind": "weekly_all"}, None, 1, False),
+        ("seven_day", {"kind": "weekly_all", "percent": 20}, "other-account", 1, False),
+        ("seven_day", {"kind": "weekly_all", "percent": 20}, None, -1, False),
+        ("five_hour", {"kind": "session", "percent": 20}, None, 1, True),
+    ],
+)
+def test_usage_recovery_requires_a_newer_measured_window_of_the_same_limit(
+    limit_type: str, row: dict[str, object], account: str | None, observed_offset: int, expected: bool, monkeypatch
+) -> None:
+    """同じアカウント・同じ枠の、再試行待ちより新しい観測で使用率が上限未満の時だけ回復とする。  pyfltr: allow-comment"""
+    monkeypatch.setattr(usage_settings, "read_metadata", lambda _engine: {"account": "fixture", "contract": "max"})
+    usage_refresh.record_claude_report({"rate_limits": {"limits": [row]}}, account=account or "fixture", contract="max")
+    observed = max(window["observed_at"] for window in usage_observation.latest_windows("claude", account or "fixture"))
+    assert resume_waits.usage_recovered(limit_type, observed - observed_offset) is expected
+
+
+@pytest.mark.usefixtures("agents_server_isolation")
+def test_usage_recovery_ignores_a_rejected_window(monkeypatch) -> None:
+    monkeypatch.setattr(usage_settings, "read_metadata", lambda _engine: {"account": "fixture", "contract": "max"})
+    usage_refresh.record_claude_event(
+        {"status": "rejected", "rateLimitType": "seven_day", "utilization": 0.5, "resetsAt": 2000000000}
+    )
+    assert not resume_waits.usage_recovered("seven_day", 0.0)

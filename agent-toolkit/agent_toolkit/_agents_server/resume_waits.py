@@ -19,7 +19,7 @@ from agent_toolkit._agents_server import (
 )
 from agent_toolkit._agents_server.result_projection import nonempty_error
 from agent_toolkit._agents_server.state import SessionState, utc_now
-from agent_toolkit._atk import claude_connection, usage_limit_policy
+from agent_toolkit._atk import claude_connection, config_usage, usage_limit_policy
 from agent_toolkit._common import claude_usage_limit, connection_limit, usage_observation, usage_settings
 
 # Claude CodeのBashツールが背景実行へ許す実行時間の上限（ミリ秒を秒へ換算）。Claude Code 2.1.291の
@@ -436,22 +436,27 @@ def begin_usage_limit_wait(session: SessionState, result: dict[str, Any]) -> boo
 
 
 def usage_recovered(limit_type: str | None, since: float) -> bool:
-    """同じアカウントの該当する利用枠が、再試行待ちに入った後の観測で回復したかを返す。  pyfltr: allow-comment
+    """同じアカウントの該当する利用枠が、再試行待ちに入った後の観測で上限未満に戻ったかを返す。  pyfltr: allow-comment
 
-    窓は、SDKの利用枠通知（`seven_day`など）と`/usage`の読取（`weekly_all`など）の両方の名前で記録される。
-    拒否を記録した時より新しい観測だけを根拠にし、拒否が続く間の古い観測で再開を繰り返さない。
+    窓はSDKの利用枠通知（`seven_day`など）と`/usage`の読取（`weekly_all`、モデル別の`weekly_scoped`など）で
+    名前と範囲の書き方が異なるため、表示と同じ正規化で照合し、別モデルの窓と混同しない。
+    再試行待ちに入った後の観測だけを根拠にし、使用率を測っていない観測は上限未満に数えない。
+    動いているturnを無用に止めないためである。
     """
     if limit_type not in claude_usage_limit.REPORT_WINDOWS:
         return False
-    report_kind, scope = claude_usage_limit.REPORT_WINDOWS[limit_type]
-    names = {limit_type, report_kind} if scope == "all" else {limit_type}
+    target = claude_usage_limit.REPORT_WINDOWS[limit_type]
     account = usage_settings.read_metadata("claude").get("account", "local-claude")
-    windows = [window for window in usage_observation.latest_windows("claude", account) if window.get("window_id") in names]
+    windows = [
+        window
+        for window in usage_observation.latest_windows("claude", account)
+        if (normalized := config_usage.normalized_window(window))["window_id"] == target[0] and normalized["scope"] == target[1]
+    ]
     latest = max(windows, key=lambda window: window.get("observed_at") or 0.0, default=None)
-    if latest is None or (latest.get("observed_at") or 0.0) <= since or latest.get("rejected") is not False:
+    if latest is None or (latest.get("observed_at") or 0.0) <= since or latest.get("rejected"):
         return False
     used = latest.get("used_percent")
-    return used is None or used < 100.0
+    return isinstance(used, (int, float)) and used < 100.0
 
 
 def resume_on_usage_recovery(session: SessionState, limit: claude_usage_limit.UsageLimitState) -> bool:
