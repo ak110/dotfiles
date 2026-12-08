@@ -11,6 +11,7 @@ import pathlib
 import sys
 
 NICENESS = 10
+_VALUE_OPTIONS = frozenset({"-X", "-W", "--check-hash-based-pycs"})
 
 
 def lower() -> None:
@@ -24,6 +25,18 @@ def lower_for_direct_run(script: str) -> None:
 
     優先度は非特権では戻せないため、`atk run-script`や試験のworkerなど他の処理と同じプロセスで動く時は変えない。
     """
-    entry = next((argument for argument in sys.orig_argv[1:] if not argument.startswith("-")), None)
-    if entry is not None and pathlib.Path(entry).resolve() == pathlib.Path(script).resolve():
+    if (entry := _interpreter_script()) is not None and pathlib.Path(entry).resolve() == pathlib.Path(script).resolve():
         lower()
+
+
+def _interpreter_script() -> str | None:
+    """インタープリターが実行するスクリプトのパスを返す。`-c`・`-m`の起動では`None`。  pyfltr: allow-comment"""
+    arguments = iter(sys.orig_argv[1:])
+    for argument in arguments:
+        if argument in _VALUE_OPTIONS:
+            next(arguments, None)
+        elif argument in {"-c", "-m"}:
+            return None
+        elif not argument.startswith("-"):
+            return argument
+    return None

@@ -52,5 +52,6 @@ def test_direct_run_lowers_priority_and_other_entries_keep_it(tmp_path: pathlib.
         return int(completed.stdout.strip())
 
     assert priority(str(script)) == background_priority.NICENESS
+    assert priority("-X", "utf8", "-W", "ignore", str(script)) == background_priority.NICENESS
     # 別のスクリプトが入口のプロセス（`atk run-script`や試験のworkerに当たる）では変えない。  pyfltr: allow-comment
     assert priority(str(script), str(tmp_path / "other.py")) < background_priority.NICENESS
