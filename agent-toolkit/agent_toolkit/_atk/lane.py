@@ -72,7 +72,10 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         "--wi",
         action="append",
         metavar="WI",
-        help="選定YAMLを使わない時（process-loop）に割り当てるWIのファイル名。反復指定する。再実行では割当の全件を渡す。",
+        help=(
+            "選定YAMLを使わない時（process-loop）に割り当てるWIのファイル名。反復指定する。再実行では割当の全件を渡す。"
+            "既存の割当を全て含めて増やすと、統合準備中のレーンでもbranchを動かさずに割当だけを足す。"
+        ),
     )
     create_parser.add_argument("--branch", help="専用branch名。省略すると統合先branchと割当識別子から決める。")
     create_parser.add_argument(

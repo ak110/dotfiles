@@ -31,6 +31,7 @@ from agent_toolkit._testing.exhaustive_marks import HEAVY_SCENARIO_MARKS
 
 _X = "20261207-110000-001.md"
 _Y = "20261207-110000-002.md"
+_Z = "20261207-110000-003.md"
 _LANE_X = "lane-20261207-110000-001"
 _LANE_Y = "lane-20261207-110000-002"
 pytestmark = pytest.mark.usefixtures("own_process_tree")
@@ -59,6 +60,7 @@ _SCENARIOS = (
     _Scenario("handover", 2, ("lane", "commit", "integrated", "settled")),
     _Scenario("handover-leased", 2, ("lane", "commit", "integrated", "settled"), leased=True),
     _Scenario("integrate-vs-delete", 2, ("lane", "commit")),
+    _Scenario("failed-reuse-vs-create", 2, ("lane", "commit", "integrated", "partial", "ahead"), wis=(_X, _Y)),
 )
 _CONVERSATIONS = {"A": "conversation-a", "B": "conversation-b", "C": "conversation-c"}
 
@@ -201,6 +203,9 @@ def _prepare(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, scenario: 
                 record = json.loads(path.read_text(encoding="utf-8"))
                 record.update(processed_wis=processed, integration={"phase": "finalized", "new_head": world.head})
                 lane_records.save(path, record)
+            if "ahead" in scenario.prepared:
+                (worktree / "pending").write_text("統合を待つ成果\n", encoding="utf-8")
+                world.head = git_repository.commit_all(worktree, "統合を待つ成果")
     shutil.copytree(work, world.snapshot / "work", symlinks=True)
     if state.exists():
         shutil.copytree(state, world.snapshot / "state", symlinks=True)
@@ -304,6 +309,8 @@ def _actors(world: _World, scenario: _Scenario) -> dict[str, Callable[[], Any]]:
             return {"B": delete("B"), "C": delete("C")}
         case "integrate-vs-delete":
             return {"A": integrate, "B": delete("B")}
+        case "failed-reuse-vs-create":
+            return {"A": create("A", _LANE_X, _Z), "B": create("B", _LANE_Y, _Z)}
     raise AssertionError(scenario.key)
 
 
@@ -328,9 +335,16 @@ def _reachable(repo: pathlib.Path, oid: str) -> bool:
 def _violations(world: _World, scenario: _Scenario, returns: dict[str, Any]) -> list[str]:
     found = []
     records = _records()
-    pending = [record["lane"] for record in records if _X in set(record.get("wis", [])) - set(record.get("processed_wis", []))]
-    if len(pending) > 1:
-        found.append(f"性質1: 同じWIを2つの割当が持つ（{pending}）")
+    for name in (_X, _Y, _Z):
+        pending = [
+            record["lane"] for record in records if name in set(record.get("wis", [])) - set(record.get("processed_wis", []))
+        ]
+        if len(pending) > 1:
+            found.append(f"性質1: 同じWIを2つの割当が持つ（{name}: {pending}）")
+    if scenario.key == "failed-reuse-vs-create" and not isinstance(returns.get("A"), dict):
+        kept = [record.get("wis") for record in records if record["lane"] == _LANE_X]
+        if kept != [sorted(scenario.wis)]:
+            found.append(f"性質1: 失敗した作成が割当のWIを変えたまま残した（{kept}）")
     outside = [record["display_lane"] for record in records if int(record["display_lane"][5:7]) > scenario.limit]
     if outside:
         found.append(f"性質2: 上限{scenario.limit}の外の番号へ配置した（{outside}）")
