@@ -557,7 +557,7 @@ GitLab CIでは、ジョブと同じイメージdigestとRunnerのバージョ�
   両方の試行のログを残す。
 - 再実行が成功しても、帰属は別に判定する。
   自セッションに帰属する場合は、成否によらず原因箇所を直す。
-  帰属しない揺れも、直すAWIを処理の妨げを解消する項目として後へ送らずに扱う（登録の手順は`agent-toolkit:publish-changes`「CI失敗の証拠と対処」の手順3）。
+  帰属しない揺れも、直す作業を作業項目に残し、処理の妨げを解消する項目として後へ送らずに扱う（登録の手順はプロジェクトの規範に従う）。
 - ログにRunnerの異常、アクションの取得失敗、外部サービスの応答エラー（HTTP 429・503など）がある場合は、再実行の前に提供元の公式な稼働状況を確認する。
   GitHubでは`curl -sS https://www.githubstatus.com/api/v2/components.json`を実行し、`components`の対象（ジョブ実行とアクション取得は`Actions`）の`status`を見る。
   値は`operational`、`degraded_performance`、`partial_outage`、`major_outage`の4つで、`operational`以外を広域の障害として扱う（出典: <https://www.githubstatus.com/api/>）。
