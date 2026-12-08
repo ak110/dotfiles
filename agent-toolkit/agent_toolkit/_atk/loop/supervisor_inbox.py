@@ -81,6 +81,8 @@ class Inbox(Audits):
                 }
                 if isinstance(row.get("next_action"), str) and row["next_action"]:
                     item["next_action"] = row["next_action"]
+                if notices := self._keep_body(entry["seq"], row.get("notice_path"), suffix="-notices"):
+                    item["notices"] = notices
                 if improvements := _improvement_count(item["body"]):
                     item["improvements"] = improvements
                 st.pending.append(item)
@@ -153,10 +155,10 @@ class Inbox(Audits):
         if st.kept != before:
             self._write_contract()
 
-    def _keep_body(self, seq: int, source: object) -> str | None:
+    def _keep_body(self, seq: int, source: object, suffix: str = "") -> str | None:
         if not isinstance(source, str):
             return None
-        target = self.directory / "events" / f"{seq}.md"
+        target = self.directory / "events" / f"{seq}{suffix}.md"
         if not target.exists():
             try:
                 text = pathlib.Path(source).read_text(encoding="utf-8", errors="replace")
