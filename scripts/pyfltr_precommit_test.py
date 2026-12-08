@@ -8,6 +8,7 @@ from typing import Any
 import pyfltr_precommit
 import pytest
 from _pyfltr_precommit_test_support import _repository
+from agent_toolkit._common import delegated_session
 from agent_toolkit._testing.git_repository import commit_all, run_git
 from pyfltr.config.config import load_config
 
@@ -436,6 +437,33 @@ def test_integration_does_not_start_pytest_when_lint_fails(
     assert "pytest" in lint[3].split(",")
     assert not collected
     assert slot_events == ["acquire", "launch", "release"]
+
+
+@pytest.mark.parametrize("marked", [False, True])
+def test_integration_requests_priority_only_for_ci_fix_lane(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, slot_events: list[str], marked: bool
+) -> None:
+    """`atk lane integrate`がCI修正担当の印を渡した統合時検証だけが、共有の実行枠を優先で取る。  pyfltr: allow-comment"""
+    repo, base = _layout_repository(tmp_path, "together")
+    (repo / "src" / "a.py").write_text("x = 2\n", encoding="utf-8")
+    commit_all(repo, "change")
+    monkeypatch.chdir(repo)
+    if marked:
+        monkeypatch.setenv(delegated_session.SLOT_PRIORITY_ENV, "1")
+    else:
+        monkeypatch.delenv(delegated_session.SLOT_PRIORITY_ENV, raising=False)
+    priorities: list[bool] = []
+
+    @contextlib.contextmanager
+    def hold(**kwargs: Any) -> Generator[None]:
+        priorities.append(kwargs["priority"])
+        yield
+
+    monkeypatch.setattr(pyfltr_precommit.execution_slot, "hold", hold)
+    _record_pyfltr(monkeypatch, lint_code=1, events=slot_events)
+
+    assert pyfltr_precommit.main(["--verification-manages-slot", "--integration", base]) == 1
+    assert priorities == [marked]
 
 
 def test_integration_holds_one_slot_and_collects_only_always_targets(

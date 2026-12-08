@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from agent_toolkit._agents_server import tool_names as _agents_server_tool_names
-from agent_toolkit._common import host_homes, session_record_paths, shell_segments, shell_tokens
+from agent_toolkit._common import background_priority, host_homes, session_record_paths, shell_segments, shell_tokens
 from agent_toolkit._common import message_format as _message_format
 from agent_toolkit._common.git_invocation import git_subcommand_tokens
 from agent_toolkit._common.persisted_output_reference import PERSISTED_OUTPUT_PREFIX
@@ -837,4 +837,5 @@ def warning_count_main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    background_priority.lower_for_direct_run(__file__)
     raise SystemExit(warning_count_main())

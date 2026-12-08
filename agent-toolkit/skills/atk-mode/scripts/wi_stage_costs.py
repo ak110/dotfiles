@@ -20,7 +20,7 @@ from typing import Any
 
 import draft_review_rounds
 import wi_review_findings
-from agent_toolkit._common import host_homes, session_record_paths
+from agent_toolkit._common import background_priority, host_homes, session_record_paths
 from agent_toolkit._common import state_paths as _state_paths
 from wi_stage_costs_lane import _bucket, _put_tokens, _role_key, _seconds, _with_total, lane_costs, review_reruns
 from wi_stage_costs_records import (
@@ -625,4 +625,5 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    background_priority.lower_for_direct_run(__file__)
     raise SystemExit(main())

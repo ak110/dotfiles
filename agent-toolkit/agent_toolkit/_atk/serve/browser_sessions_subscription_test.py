@@ -5,12 +5,14 @@ import playwright.async_api
 import pytest
 
 from agent_toolkit._atk.serve import sessions as serve_sessions
-from agent_toolkit._atk.serve.browser_support_test import (  # noqa: F401  # pylint: disable=unused-import
+from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401  # pylint: disable=unused-import
+    _screen_harness_fixture,
+    _ScreenHarness,
+)
+from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pylint: disable=unused-import
     _browser_fixture,
     _hold_route,
     _observe_screen_requests,
-    _screen_harness_fixture,
-    _ScreenHarness,
     _wait_screen_requests_consumed,
 )
 
