@@ -13,7 +13,7 @@ import pytest
 from agent_toolkit import atk
 from agent_toolkit._atk import lane_activity, managed_temp, trial_worktree
 from agent_toolkit._atk.managed_temp import paths, resources, sweep, trial_registry
-from agent_toolkit._common import commit_hook_environment, plugin_environment, process_identity
+from agent_toolkit._common import commit_hook_environment, plugin_environment, process_identity, session_activity
 from agent_toolkit._git import worktrees
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.git_repository import leaf_git_commands  # noqa: F401  # pylint: disable=unused-import
@@ -125,6 +125,8 @@ def test_incomplete_creation_retains_ref_until_child_releases_uncreated_path(rep
 
     with monkeypatch.context() as patch:
         patch.setattr(lane_activity, "_external_process_paths", observe)
+        patch.setattr(session_activity, "host_process", lambda: None)
+        patch.setattr(session_activity, "host_processes", lambda: ())
         result = _one_retry()
         assert not result.removed
         expected = f"参照しているか確認できないため、回収を保留した（pid=-1、{lane_activity.Uncertainty.SHELL.value}）"

@@ -23,7 +23,7 @@ from agent_toolkit._common import session_record_paths as _record_paths
 from agent_toolkit._common.agy_records import normalize_entries
 from agent_toolkit._common.json_lines import split_lines
 from agent_toolkit._common.runtime_inserted import is_runtime_generated, is_runtime_inserted_text
-from agent_toolkit._common.transcript import queued_prompt_text
+from agent_toolkit._common.transcript import queued_delegation_delivery, queued_prompt_text
 
 RECORD_SUFFIX = _record_paths.RECORD_SUFFIX
 CODEX_ROLLOUT_PREFIX = _record_paths.CODEX_ROLLOUT_PREFIX
@@ -139,6 +139,9 @@ def claude_events(records: typing.Iterable[dict[str, typing.Any]]) -> tuple[list
                 and (prompt := queued_prompt_text(attachment.get("prompt"))) is not None
             ):
                 events.append(SessionEvent(kind="user", timestamp=timestamp, text=prompt, line=line, ordinal=0))
+                startup = False
+            elif (delivery := queued_delegation_delivery(attachment)) is not None:
+                events.append(SessionEvent(kind="injected", timestamp=timestamp, text=delivery, line=line, ordinal=0))
                 startup = False
             continue
         if kind == "system" and record.get("subtype") == "compact_boundary":

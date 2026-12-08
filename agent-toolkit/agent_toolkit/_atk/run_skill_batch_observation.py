@@ -48,11 +48,7 @@ def start(batch: pathlib.Path, log_path: pathlib.Path) -> Attempt:
         for command, label in rules.AGGREGATES.items():
             match = re.search(rf"(?m)^- {re.escape(label)}: (.+)$", body)
             if match:
-                status = match[1].strip()
-                if re.match(r"^(?:確定|完了)(?:$|[ ：:（(])", status):
-                    initial[command] = False
-                elif re.match(r"^(?:未着手|未確定|途中)(?:$|[ ：:（(])", status):
-                    initial[command] = True
+                initial[command] = rules.aggregate_expected(match[1].strip())
     except OSError, ValueError:
         pass
     notes = session_review.resolve_report_notes((manifest.model_extra or {}).get("report_notes"))

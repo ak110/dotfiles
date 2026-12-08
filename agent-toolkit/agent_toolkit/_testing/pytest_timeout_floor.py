@@ -11,8 +11,14 @@ pyfltr: allow-comment
 """
 
 import os
+import re
 
 import pytest
+
+LANE_PYTEST_TIMEOUT = "60"
+"""レーンと統合時検証の打ち切り（秒）。負荷の高いホストで正常な試験が既定の10秒に届くのを避ける。  pyfltr: allow-comment"""
+
+_BROWSER_SELECTION = re.compile(r"(?<!not )\bbrowser\b")
 
 
 def environment_timeout(config: pytest.Config) -> float | None:
@@ -20,6 +26,14 @@ def environment_timeout(config: pytest.Config) -> float | None:
     if value is None:
         value = os.environ.get("PYTEST_TIMEOUT") or None
     return None if value is None else float(value)
+
+
+def apply_browser_default(config: pytest.Config) -> None:
+    """`-m browser`の実行で、環境の指定が無ければ打ち切りを`LANE_PYTEST_TIMEOUT`にする。  pyfltr: allow-comment"""
+    if config.getoption("timeout", default=None) is not None or os.environ.get("PYTEST_TIMEOUT"):
+        return
+    if _BROWSER_SELECTION.search(config.getoption("markexpr", default="") or ""):
+        config.option.timeout = float(LANE_PYTEST_TIMEOUT)
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:

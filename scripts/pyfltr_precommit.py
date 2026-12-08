@@ -21,14 +21,13 @@ from agent_toolkit._common import delegated_session, process_tree
 from agent_toolkit._common.shell_segments import extract_execution_pipelines
 from agent_toolkit._common.shell_tokens import strip_redirections
 from agent_toolkit._git import command as git_command
+from agent_toolkit._testing import pytest_timeout_floor
 lazy from pyfltr.command import execution_slot
 lazy from pyfltr.config.config import Config, load_config
 
 _QUERY_TIMEOUT_SECONDS = 60
 _COLLECT_TIMEOUT_SECONDS = 600
 _STATIC_RECORD_ENV = "DOTFILES_PRECOMMIT_STATIC_RECORD"
-# 統合時検証のpytestは並行レーンの負荷の下で動くため、未指定なら既定の10秒より長い上限を渡す。  pyfltr: allow-comment
-_INTEGRATION_PYTEST_TIMEOUT = "60"
 # 既定の-mで外れる印のうち、変わった試験にあれば統合時に実行する印の式。  pyfltr: allow-comment
 # live_agentsは実backendを使うため除く。  pyfltr: allow-comment
 _MARKED_EXPRESSION = "(browser or perf_controls) and not live_agents"
@@ -719,7 +718,7 @@ def _always_tests(root: pathlib.Path, patterns: list[str]) -> list[str]:
 
 def _integration_test_environment() -> dict[str, str]:
     env = dict(os.environ)
-    env.setdefault("PYTEST_TIMEOUT", _INTEGRATION_PYTEST_TIMEOUT)
+    env.setdefault("PYTEST_TIMEOUT", pytest_timeout_floor.LANE_PYTEST_TIMEOUT)
     return env
 
 
