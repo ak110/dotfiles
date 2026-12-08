@@ -204,6 +204,12 @@ Series = Mapping[int, Mapping[str, float]]
 """規模（件数）ごとの仕事量。"""
 
 _BYTE_SLACK = 4096
+_ENVIRONMENT_RATIO = 3.0
+"""基点との比較で`_ENVIRONMENT_KEYS`に許す倍率。  pyfltr: allow-comment
+
+`.pyc`を作り直した実行では、importの`open`が約2.3倍になる（2026-12-08の模擬で582回が1332回）。
+これを許しつつ、読み込むモジュールが大きく増える退行は止める。
+"""
 _STRICT = ("spawn", "processes", "list_proc")
 """基点より1つでも増えたら止める項目。子孫の生成とホスト全体のプロセスの走査（`/proc`直下などの列挙）。"""
 
@@ -268,7 +274,8 @@ def judge_against_base(base: Series, candidate: Series, *, ratio: float = 1.25, 
             if key not in base[size]:
                 continue
             before, after = base[size][key], candidate[size][key]
-            allowed = before if key in _STRICT else before * ratio + _slack(key, slack)
+            factor = _ENVIRONMENT_RATIO if key in _ENVIRONMENT_KEYS else ratio
+            allowed = before if key in _STRICT else before * factor + _slack(key, slack)
             if after > allowed:
                 worse[f"{key}@{size}"] = (before, after)
     return Verdict(not worse, f"基点 {dict(base)}、候補 {dict(candidate)}、悪化した項目 {worse}")

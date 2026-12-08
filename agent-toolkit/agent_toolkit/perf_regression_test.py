@@ -181,4 +181,5 @@ def test_scale_judges_ignore_environment_dependent_import_opens() -> None:
     }
     assert work_probe.judge_linear(noisy).ok
     assert work_probe.judge_constant({10: {"open": 5, "open_import": 600}, 300: {"open": 5, "open_import": 900}}).ok
-    assert not work_probe.judge_against_base({10: {"open_import": 600}}, {10: {"open_import": 1200}}).ok
+    assert work_probe.judge_against_base({10: {"open_import": 582}}, {10: {"open_import": 1332}}).ok
+    assert not work_probe.judge_against_base({10: {"open_import": 600}}, {10: {"open_import": 1900}}).ok
