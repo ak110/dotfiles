@@ -1,36 +1,30 @@
 # agent-toolkitの作業パターン
 
-リポジトリ登録は、`atk serve`の「設定」の「リポジトリ」でも行える。
+agent-toolkitでは、作業の頻度や進め方に合わせて4つのワークフローから選ぶ。
+どのパターンでも、技術的に決められる事項はエージェントが判断して報告し、ユーザーの判断・資料・操作が必要な事項だけを確認する（回答できなかった確認はUWIとして保存される）。
+リポジトリ登録は`atk serve`の「設定」→「リポジトリ」からも行える。
 
 ## 推奨ワークフロー
 
-作業の進め方は次の4パターンから選ぶ。
-
-| パターン | 向く場面 |
-| --- | --- |
-| 対話型 | 要件をその場で確定しながら進めたい |
-| 自律型 | AWIが継続して発生し、常駐実行で順に処理させたい |
-| まとめ処理型 | 数日に数件の頻度でたまったAWIをまとめて処理したい |
-| 定期実行型 | 決まったスキルを一定の間隔で自動実行したい |
-
-どのパターンでも、エージェントは技術的に決められる事項を自分で判断して結果を報告し、ユーザーの判断・資料・操作が必要な事項だけを確認する。
-回答できなかった確認は、UWIとして保存される。
+| パターン | 向く場面 | 主な入口 |
+| --- | --- | --- |
+| 対話型 | 要件をその場で確定しながら進めたい | 会話で直接依頼 |
+| 自律型 | AWIが継続して発生し、常駐実行で順に処理させたい | `atk wi process-loop run` |
+| まとめ処理型 | 数日に数件たまったAWIをまとめて処理したい | `/agent-toolkit:atk-mode process-wi` |
+| 定期実行型 | 決まったスキルを一定間隔で自動実行したい | `atk run-skill`（cron等） |
 
 ### 対話型
 
-エージェントへ作業を直接依頼する。
-達成したい目標と対象リポジトリを伝えれば、必要な調査・実装・検証の構成も任せられる。
-処理中のprocess-wiにも、同じリポジトリの目標を追加指示として伝えられる。
-目的や範囲の選択が残る場合は候補と推奨案を確認し、確定した目的内の技術判断はエージェントが進める。
-エージェントは調査・計画・実装・検証・公開まで進め、ユーザーだけが決められる事項を着手前に確認する。
+会話からエージェントへ作業を直接依頼する。
+達成したい目標と対象リポジトリを伝えれば、調査・計画・実装・検証・公開まで進め、ユーザーだけが決められる事項を着手前に確認する（処理中の`process-wi`にも、同じリポジトリの目標を追加指示として伝えられる）。
 
 ### 自律型
 
-`atk wi process-loop run`でWIを処理するオーケストレーターを常駐させ、依頼したい内容をAWIとして登録する。
-登録したAWIは、調査・計画・実装・レビュー・公開まで自動で処理される。
+`atk wi process-loop run`でオーケストレーターを常駐させ、依頼したい内容をAWIとして登録すると、調査・計画・実装・レビュー・公開まで自動で処理される（未回答の確認があっても、回答に依存しない作業は続く）。
 
-処理するリポジトリを登録し、ホームなどから起動する。
-相対パスや`~`は絶対パスへ解決される。
+#### 1. リポジトリを登録して起動する
+
+対象リポジトリを登録し、ホームディレクトリなどから起動する（相対パスや`~`は絶対パスへ解決される。systemdユーザーサービスやtmuxからも起動可。詳細は`atk wi process-loop run --help`）。
 
 ```bash
 atk config repos add ~/project-a --edit allow --process-loop
@@ -40,82 +34,59 @@ atk wi list --configured-repos
 atk wi process-loop run
 ```
 
-端末の前景のほか、systemdのユーザーサービスやtmuxからも起動できる。
-動作と止め方は`atk wi process-loop run --help`を参照。
+#### 2. リポジトリの主な設定オプション
 
-登録していないリポジトリへもAWIを登録できる（常駐実行の処理対象にはならない）。
-直接編集してよいリポジトリは`--edit allow`、AWIだけを投入するものは`--edit awi`、編集しないものは`--edit deny`で登録する。
-未登録は編集不可として扱われ、編集ツールと`git commit`が拒否される。
-同じprivate-notesを使う別の端末で登録済みなら、`atk config repos set github.com/example/project --path ~/project`でcloneを関連付けるだけで使える。
-編集可否・検証OS・系統などの属性は同じprivate-notesを使う端末で共有し、cloneの場所と巡回の有無だけを端末ごとに保存する（[設定の共有](claude-code-settings.md#設定の共有)）。
-cloneの無い対象も`atk config repos add github.com/example/project --edit awi`のように登録できる。
-検証OSを限定する場合は`atk config repos set ~/project-a --platforms windows`のように指定する（未指定はLinuxとWindows）。
-保守ブランチと次期開発ブランチのように作業が入るブランチが複数あるリポジトリは、ブランチを系統として登録すると系統ごとに処理される（[ブランチの系統](claude-code-wi.md#ブランチの系統)）。
-ほかの配列設定は`atk config add remote_hosts remote-host`と`atk config remove remote_hosts remote-host`で要素単位に操作できる。
+- 編集許可（`--edit`）: 直接編集可は`allow`、AWI投入のみは`awi`、編集不可は`deny`（未登録は編集不可扱いで編集ツールと`git commit`を拒否。登録していないリポジトリへもAWI登録自体は可能）
+- 別端末での共有とclone無し登録: 同じprivate-notesを使う端末では属性を共有し、cloneの場所と巡回有無だけ端末ごとに保存する（[設定の共有](claude-code-settings.md#設定の共有)）。
+  登録済みなら`atk config repos set github.com/example/project --path ~/project`で関連付けられる。
+  clone無し対象も`atk config repos add github.com/example/project --edit awi`で登録できる
+- 検証OSとブランチ系統: 検証OSの限定は`--platforms windows`（未指定はLinuxとWindows）。
+  複数ブランチを扱うリポジトリは系統を登録する（[ブランチの系統](claude-code-wi.md#ブランチの系統)）。
+  配列設定の要素操作は`atk config add remote_hosts remote-host`・`atk config remove remote_hosts remote-host`を使う
 
-起動後に担当不在や未公開の変更、確認できない情報を調べる時は `atk status` を使う。
-ローカルのcloneやworktreeを関連付けて巡回を有効にした登録先の要対応を、系統の登録があれば系統別に確認できる。
-対象を絞る操作と同期の違いは [process-loop](claude-code-wi.md#process-loop) を参照。
+#### 3. 稼働中の確認・介入・停止
 
-未回答の確認があっても、回答に依存しない作業は続く。
-
-常駐中の稼働の確認と停止は、別の端末で次のコマンドを使う。
+- 状況確認: 担当不在や未公開変更は`atk status`で確認する（詳細は[process-loop](claude-code-wi.md#process-loop)）。
+  スーパーバイザーの稼働確認と停止は別端末から実行する
 
 ```bash
 atk wi process-loop status
 atk wi process-loop stop
 ```
 
-指示は`/agent-toolkit:atk-mode intervene`の会話から依頼する（[process-loopへの介入と停止](claude-code-wi.md#process-loopへの介入と停止)）。
-新しい依頼はAWIとして登録すれば次の観測で選定に入る。
-各リポジトリの結果は進捗報告で確かめる。
-
-登録全体を1回だけ処理する場合は、会話で `/agent-toolkit:atk-mode process-wi all-repos` を実行する。
-`atk serve` のセッション一覧で、手動の全体処理は `process-wi all-repos` と表示される。
-セッション一覧の `publication` は、統合後の公開を担う担当である。
-手動の`process-wi`の対象へAWIを加えるかは`atk wi add`の`--process-wi-timing`で選ぶ（詳細は`atk wi add --help`）。
-常駐実行には対象の区切りが無いため、この指定を無視してAWIをキューに残し、常駐実行の選定で扱う。
-
-CIの失敗を1回確認してAWIとして登録する場合は、`atk wi check-alerts --target-repo <リポジトリの絶対パス>`を実行する（省略時は現在の作業ツリー）。
-Issue・PRの取り込みを有効にしたGitHubの登録では、同じ実行でIssue・PRも取り込む。
-AWIの処理は始めず、取得に失敗した場合は理由を示して終了コード1で終わる。
+- 介入と追加依頼: 指示は`/agent-toolkit:atk-mode intervene`から依頼する（[process-loopへの介入と停止](claude-code-wi.md#process-loopへの介入と停止)）。
+  新しい依頼はAWIとして登録すれば次の観測で選定に入り、結果は進捗報告で確認できる
+- 1回だけの全体処理とアラート確認: 登録全体を1回だけ処理するには`/agent-toolkit:atk-mode process-wi all-repos`を実行する。
+  `atk serve`セッション一覧では`process-wi all-repos`、公開担当は`publication`と表示される。
+  手動`process-wi`の対象に含めるかは`atk wi add --process-wi-timing`で指定でき、常駐実行では無視される。
+  CI失敗（および有効化済みのGitHub Issue・PR）を1回確認してAWI化する場合は`atk wi check-alerts --target-repo <リポジトリの絶対パス>`を使う（取得失敗時は終了コード1）
 
 ### まとめ処理型
 
-常駐実行を起動せず、数件のAWIがたまった時点で対象リポジトリの会話から`/agent-toolkit:atk-mode process-wi single-lane`を実行する。
-同じセッションの中で調査から実装、レビュー、公開まで進む。
-並列のレーンへ分けて処理する場合は`/agent-toolkit:atk-mode process-wi`を実行する。
+常駐実行を起動せず、数件のAWIがたまった時点で対象リポジトリの会話から実行する。
+
+- 1セッションで順に処理: `/agent-toolkit:atk-mode process-wi single-lane`
+- 並列レーンで処理: `/agent-toolkit:atk-mode process-wi`
 
 ### 定期実行型
 
-ログの点検のように、決まったスキルを一定の間隔で実行させたい場合は、cronなどへ`atk run-skill`を登録する。
-`atk run-skill`は指定したリポジトリで指定したスキルを1回実行し、結果を報告用UWIとして保存する。
-モデルの選択、利用上限の解除待ち、多重起動の防止、時間上限（省略時6時間）、ログの保存はコマンドが行う。
+ログ点検など決まったスキルを一定間隔で実行する場合は、cronなどへ`atk run-skill`を登録する。
+モデル選択、利用上限の解除待ち、多重起動防止、時間上限（省略時6時間）、ログ保存と報告用UWIの保存をコマンドが行う（オプションは`atk run-skill --help`）。
 
-cronは端末と異なる`PATH`で起動するため、`atk`・`claude`・`codex`の場所を`PATH`へ含める。
-標準出力を捨てると、失敗時だけ標準エラーの失敗行がcronのメールで届く。
+cronは端末と異なる`PATH`で動くため、`atk`・`claude`・`codex`の場所を含める（標準出力を捨てると失敗時だけ標準エラーがメールで届く）。
 
 ```bash
 PATH=/home/user/.local/bin:/usr/local/bin:/usr/bin:/bin
 0 3 */3 * * atk run-skill --target-repo /home/user/repo my-skill >/dev/null
 ```
 
-終了コード0は報告用UWIの保存（upstreamがあればpush）まで成功したこと、1は報告の保存に失敗したこと、124は時間上限に達したことを示す。
-ログは`atk config get state_dir`が示すディレクトリの`run-skill/`に保存される。
-未完了の実行入力とログは保持する。
-完了済みの記録とログは、最終更新から30日を過ぎた次の実行開始時に回収する。
-破壊的な操作など判断が必要な対応は実施されずにUWIとして届く。
-回答済みの承認は、次に起動するprocess-wiまたは同じスキルの定期実行が、そのスキルの手順で実施する。
-結果報告への回答は、次回の同じスキルの実行が扱う。
-オプションは`atk run-skill --help`で確認する。
+- 終了コード: `0`は報告用UWI保存（upstreamがあればpush）まで成功、`1`は報告保存に失敗、`124`は時間上限到達
+- ログと保持期間: `atk config get state_dir`配下の`run-skill/`へ保存し、完了済み記録とログは最終更新から30日経過後の次回実行時に回収する（未完了は保持）
+- 判断が要る対応の扱い: 破壊的操作などは実施せずUWIとして届き、回答済みの承認は次回の`process-wi`または同じスキルの定期実行で実施される（結果報告への回答は次回の同スキル実行が扱う）
 
-報告の保存に失敗した場合（終了コード1）は、標準エラーが示すログを開いて次の手順で保存を完了する。
+#### 報告の保存に失敗した場合（終了コード1）の再開手順
 
-1. ログの「実行識別子」を控える
-2. `RUN_ID`を控えた実行識別子へ置き換え、`atk run-skill --resume RUN_ID`を実行する
-3. 続行が報告の同期を確認して成功することを確認する
+1. 標準エラーが示すログを開き、「実行識別子」を控える
+2. `RUN_ID`を置き換えて`atk run-skill --resume RUN_ID`を実行し、報告同期の成功を確認する（再開時はスキル名・対象・cwd・引数・時間上限を変えない。完了済み実行の再指定では会話は再起動しない）
 
-再開時はスキル名・対象・cwd・引数・時間上限を変更しない。
-完了済みの実行を再度指定しても、会話の再起動は行わない。
-
-再開できない場合は、新しい会話でログの所在・実行識別子・スキル名を伝えて調査と復旧を依頼する。
+再開できない場合は、新しい会話でログの所在・実行識別子・スキル名を伝えて復旧を依頼する。

@@ -1,66 +1,57 @@
 # agent-toolkitの環境別導入
 
+本書では、マーケットプレイス・ZIPアップロード・Claude Codeクラウド環境へのagent-toolkit導入手順と、旧環境に残る常時規範ファイルの回収手順を説明する。
+環境ごとの対応機能は[READMEの対応ホストと機能](../../agent-toolkit/README.md#対応ホストと機能)を参照。
+
 ## Claudeの各環境への導入
 
-使う環境と対応機能は[READMEの対応ホストと機能](../../agent-toolkit/README.md#対応ホストと機能)を参照。
-ここではマーケットプレイス・ZIPからの追加とクラウドの詳細設定を扱う。
+### マーケットプレイスからの追加
 
-マーケットプレイスを追加する場合は、`Customize > Plugins > Add > Add marketplace`で`Add from a repository`を選び、`ak110/dotfiles`を入力して`agent-toolkit`を`Add`する。
+`Customize > Plugins > Add > Add marketplace`で`Add from a repository`を選び、`ak110/dotfiles`を入力して`agent-toolkit`を`Add`する。
 同期範囲と組織による制限は[Claudeのプラグイン利用手順](https://support.claude.com/en/articles/13837440-use-plugins-in-claude)を参照。
 
-### アップロード用ZIP
+### アップロード用ZIPの作成
 
-dotfilesのリポジトリで、公開済みcommitのプラグインだけをZIPへ入れる。
+dotfilesリポジトリで、公開済みcommitのプラグインだけ（Git追跡対象のみ）をZIP化する。
 
 ```bash
 git archive --format=zip --output=agent-toolkit.zip HEAD:agent-toolkit
 ```
 
-ZIPにはGitの追跡対象だけが入る。
-展開後の容量200 MB・5,000ファイル以内などの受付条件は[公式のプラグインアップロード要件](https://platform.claude.com/docs/en/manage-claude/plugins-api#upload-requirements)を参照。
+展開後容量200 MB・5,000ファイル以内などの受付条件は[公式のプラグインアップロード要件](https://platform.claude.com/docs/en/manage-claude/plugins-api#upload-requirements)を参照。
 
 ### Claude Codeクラウドの環境設定
 
-Claude Code 2.1.280以上のクラウド環境で、環境の設定画面の2つの欄へ次を保存する。
+Claude Code 2.1.280以上のクラウド環境で、設定画面の2つの欄へ次を保存する（ネットワークはGitHubとPythonパッケージ配布先へ接続できる`Trusted`等にする。制限時間やネットワーク設定は[クラウド環境の設定](https://code.claude.com/docs/en/cloud-environments)）。
 
-`Environment variables`欄:
+1. `Environment variables`欄へ次を保存する（セットアップ内の`export`は後続セッションへ引き継がれない）
 
 ```dotenv
 CLAUDE_CODE_PLUGIN_DIRS=/opt/agent-toolkit-src/agent-toolkit
 AGENT_TOOLKIT_RUNTIME_DATA=/opt/agent-toolkit-data
 ```
 
-`Setup script`欄:
+1. `Setup script`欄へ次を保存する
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/ak110/dotfiles/master/install-claude-cloud.sh | bash
 ```
 
-ネットワークは`Trusted`など、GitHubとPythonパッケージ配布先へ接続できる設定にする。
-環境変数は`Environment variables`欄へ保存する（セットアップ内の`export`は後続セッションへ引き継がれない）。
-保存後、新しいセッションでスキル一覧とMCPの接続を確認する。
-セットアップが失敗した場合は、出力の末尾に失敗した段と確認事項が表示される。
+1. 保存後に新しいセッションを開き、スキル一覧とMCP接続を確認する（失敗時は出力末尾に失敗段と確認事項が出る）
 
-取得先と依存領域を変える場合は、変数をパイプの右側の`bash`の直前へ置き（行頭へ置くと`curl`だけに渡る）、表示された2行を`Environment variables`欄へ保存する。
-取得先は絶対パスにする。
+取得先や依存領域を変えたい場合は、絶対パスをパイプ右側の`bash`直前へ置き（行頭だと`curl`だけに渡る）、出力された2行を`Environment variables`欄へ保存する。
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/ak110/dotfiles/master/install-claude-cloud.sh | AGENT_TOOLKIT_CLOUD_SRC=<取得先> AGENT_TOOLKIT_RUNTIME_DATA=<依存領域> bash
 ```
 
-setupの制限時間とネットワーク設定は[クラウド環境の設定](https://code.claude.com/docs/en/cloud-environments)を参照。
-
 ## 旧い常時規範の回収
 
-以前のagent-toolkitは、常時読み込む規範をホームへ配置していた。
-現在の規範の配置は[規範の配送の設計](../development/design-hosts-rules-delivery.md)を参照。
-旧い規範のファイルが残ると、廃止したスキルの起動を求める指示が読まれ続けるため、導入の形に応じて回収する。
+以前のagent-toolkitがホームへ配置していた常時規範が残ると、廃止スキルの起動指示が読まれ続けるため回収する（現行配置は[規範の配送の設計](../development/design-hosts-rules-delivery.md)）。
 
-- dotfilesユーザー: `update-dotfiles`の後処理が`~/.claude/rules/agent-toolkit/`と`~/.codex/agent-toolkit/rules/`を削除する。
-  Codex向け`AGENTS.md`、Antigravityのプラグイン、OpenCodeの`agent-toolkit.md`も同じ実行で規範の本文を含まない内容へ置き換わる。
-- プラグインだけの導入、agent-basicsだけを導入する`install-claude.sh --basics-only`（`install-claude.ps1 -BasicsOnly`）、dotfilesを入れずに以前のインストーラーでagent-toolkitを導入した環境: 自動では回収しない。
-  `install-claude.sh`と`install-claude.ps1`はagent-toolkitを導入・更新しなくなり、この削除も行わない。
-  次のコマンドで削除する。
+- dotfilesユーザー: `update-dotfiles`の後処理が`~/.claude/rules/agent-toolkit/`と`~/.codex/agent-toolkit/rules/`を自動削除する。
+  Codex向け`AGENTS.md`・Antigravityプラグイン・OpenCodeの`agent-toolkit.md`も同じ実行で置き換わる
+- それ以外の環境（プラグインのみ導入、`--basics-only`導入、旧インストーラーで導入した環境）: 自動回収されないため手動で削除し、新しいセッションで`atk-mode`が起動することを確認する
 
 ```bash
 rm -rf ~/.claude/rules/agent-toolkit ~/.claude/rules/agent-basics ~/.claude/rules-stage
@@ -69,5 +60,3 @@ rm -rf ~/.claude/rules/agent-toolkit ~/.claude/rules/agent-basics ~/.claude/rule
 ```powershell
 Remove-Item -LiteralPath "$HOME\.claude\rules\agent-toolkit", "$HOME\.claude\rules\agent-basics", "$HOME\.claude\rules-stage" -Recurse -Force -ErrorAction SilentlyContinue
 ```
-
-削除の後は新しいセッションを開始し、エージェントが`atk-mode`を起動することを確かめる。
