@@ -100,8 +100,11 @@ description: 「PRをマージして」などの明示的な依頼を受けた�
    4. 先に新しいバージョンが配布されていた場合は以前のバージョンへのlatestの巻き戻りがないことを確かめる。
       同じ`origin/master`の完全OIDに対応する結果だけを検収の対象とする。
 7. マージ後に到着したレビューを1回だけ確かめる（GitHub Copilotのレビューはマージの後に遅れて届くことがある）。
-   `atk review-audit pending --repo <OWNER>/<REPO>`の終了コードが0で、JSONの`reviews`と`threads`が取れて対象PRがどちらにも無ければ、取得を省く。
-   それ以外（対象PRがある、終了コードが0以外、解析できない）は、対象PRのCopilotのレビュー本文とスレッドを1回取得し、取得、判定、GitHubへの記録、判定済みの記録は`agent-toolkit/skills/delegate/roles/copilot-review-audit.subagent.md`の「取得」から「判定済みの記録」に従って対象PRだけに行う。
+   `atk review-audit pending --repo <OWNER>/<REPO>`は、エージェントの環境ではJSONを保存し、標準出力には「保存先:」の行と件数の`counts`だけを表示する（標準出力をファイルへ書き出しても配列は入らない）。
+   - 終了コードが0で、表示の`counts.reviews`と`counts.threads`がどちらも0なら、取得を省く。
+   - どちらかが1以上なら、「保存先:」が指すJSONの`reviews`と`threads`に対象PRがあるかを確かめ、無ければ取得を省く。
+   - それ以外（対象PRがある、終了コードが0以外、表示や保存先のJSONを解析できない）は、対象PRのCopilotのレビュー本文とスレッドを1回取得する。
+     取得、判定、GitHubへの記録、判定済みの記録は`agent-toolkit/skills/delegate/roles/copilot-review-audit.subagent.md`の「取得」から「判定済みの記録」に従って対象PRだけに行う。
    新しいレビューの要求と到着の待機はしない（未着分は次回以降の`agent-toolkit:atk-mode`の作業`process-wi`の選定工程の監査が取得する）。
    直すべき指摘は手順3と同じく分け、同じセッションで直す場合は`develop`への通常の変更とし、マージをやり直さず次の便で公開する。
 8. マージの後に同じセッションで`develop`へ加えた変更は、変更範囲のローカル検証を全て通してからpushする。
