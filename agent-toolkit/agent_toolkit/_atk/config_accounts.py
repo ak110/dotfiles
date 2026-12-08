@@ -76,7 +76,8 @@ def _update_table(updated: Callable[[str], str]) -> None:
     with _config_settings.local_config_lock(local_path):
         saved = _config_settings.load_config_strict()
         local = _config_settings.local_setting_strings(saved)
-        table = updated(_config_settings.raw_mutable_setting("account_settings", local=local))
+        # 書く先の端末の表から作る。Git管理でないprivate-notesの表から作ると端末の行を失う。  pyfltr: allow-comment
+        table = updated(_config_settings.raw_mutable_setting("account_settings", local=local, shared={}))
         _config_settings.write_config_locked(local_path, saved | {"account_settings": table})
 
 

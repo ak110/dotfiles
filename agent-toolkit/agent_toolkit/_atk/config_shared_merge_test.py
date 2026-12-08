@@ -107,6 +107,21 @@ def test_merge_keeps_both_hosts_changes_to_different_account_settings(ours, thei
     assert kept_keys == kept
 
 
+@pytest.mark.parametrize("reverse", (False, True), ids=("ours-old-version", "ours-new-version"))
+def test_merge_keeps_both_hosts_rows_when_both_create_account_settings(reverse: bool) -> None:
+    """基点に表が無く、両方の端末が表を初めて作った時も、表全体の競合にせず両方の行を残す。  pyfltr: allow-comment"""
+    old_version = _accounts(claude_a={"claude_worker_quota_guard": "false"})
+    new_version = {"account_settings": json.dumps({"claude:b": {"claude_future_guard": "true"}, "future:x": {"k": "1"}})}
+    ours, theirs = (new_version, old_version) if reverse else (old_version, new_version)
+    merged, kept_keys = config_shared_merge.merge({"orchestrate_model": "claude:opus"}, ours, theirs)
+    assert json.loads(merged["account_settings"]) == {
+        "claude:a": {"claude_worker_quota_guard": "false"},
+        "claude:b": {"claude_future_guard": "true"},
+        "future:x": {"k": "1"},
+    }
+    assert kept_keys == []
+
+
 @pytest.fixture(name="clones")
 def _clones(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> tuple[pathlib.Path, pathlib.Path, pathlib.Path]:
     """共有先、この環境のprivate-notes、別の環境のcloneを作る。共有設定の2キーは隣り合う行に置く。  pyfltr: allow-comment"""
