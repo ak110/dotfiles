@@ -41,7 +41,14 @@ def test_local_backup_copy_outside_temp(tmp_path: pathlib.Path, command: str, *,
 )
 @pytest.mark.parametrize(
     "form",
-    ["ssh host bash -s < {path}", "ssh host 'bash -s' < {path}", "cat {path} | ssh host sh -s", "ssh host pwsh - < {path}"],
+    [
+        "ssh host bash -s < {path}",
+        "ssh host 'bash -s' < {path}",
+        "cat {path} | ssh host sh -s",
+        "ssh host pwsh - < {path}",
+        "LC_ALL=C ssh host bash -s < {path}",
+        "ssh \\\n  host bash -s < {path}",
+    ],
 )
 def test_script_passed_to_remote_shell(tmp_path: pathlib.Path, script: str, form: str, *, expected: bool) -> None:
     path = tmp_path / "remote.sh"
@@ -49,8 +56,12 @@ def test_script_passed_to_remote_shell(tmp_path: pathlib.Path, script: str, form
     assert _warns(tmp_path, form.format(path="remote.sh")) is expected
 
 
-def test_heredoc_passed_to_remote_shell(tmp_path: pathlib.Path) -> None:
-    assert _warns(tmp_path, f"ssh host bash -s <<'EOF'\n{_REPORTED}\nEOF")
+@pytest.mark.parametrize(
+    "launcher",
+    ["ssh host bash -s", "ssh \\\n  host bash -s", "LC_ALL=C ssh host bash -s", "printf ok | ssh host 'bash -s'"],
+)
+def test_heredoc_passed_to_remote_shell(tmp_path: pathlib.Path, launcher: str) -> None:
+    assert _warns(tmp_path, f"{launcher} <<'EOF'\n{_REPORTED}\nEOF")
 
 
 def test_heredoc_not_passed_to_remote_shell_is_not_inspected(tmp_path: pathlib.Path) -> None:

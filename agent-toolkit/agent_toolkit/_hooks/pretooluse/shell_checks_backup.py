@@ -76,8 +76,14 @@ def _reads_script_from_stdin(tokens: tuple[str, ...]) -> bool:
     return False
 
 
+def _runs_ssh_stdin_shell(simple_command: str) -> bool:
+    invocations = extract_bash_invocations(simple_command)
+    tokens = invocations[-1].static_tokens if invocations else ()
+    return bool(tokens) and pathlib.PurePosixPath(tokens[0]).name == "ssh" and _reads_script_from_stdin(tokens)
+
+
 def _stdin_script_paths(command: str) -> list[str]:
-    lexer = shlex.shlex(command, posix=True, punctuation_chars=";&|<>")
+    lexer = shlex.shlex(command.replace("\\\n", " "), posix=True, punctuation_chars=";&|<>")
     lexer.whitespace = " \t\r"
     lexer.whitespace_split = False
     try:
@@ -94,10 +100,8 @@ def _stdin_script_paths(command: str) -> list[str]:
             groups[-1].append(token)
     paths: list[str] = []
     for position, group in enumerate(groups):
-        if not group or pathlib.PurePosixPath(group[0]).name != "ssh":
-            continue
         arguments = [token for index, token in enumerate(group) if token != "<" and (index == 0 or group[index - 1] != "<")]
-        if not _reads_script_from_stdin(tuple(arguments)):
+        if not arguments or not _runs_ssh_stdin_shell(shlex.join(arguments)):
             continue
         paths.extend(group[index + 1] for index, token in enumerate(group[:-1]) if token == "<")
         previous = groups[position - 1] if position else []
@@ -119,13 +123,10 @@ def _read_script(path: str, cwd: str) -> str | None:
 
 
 def _heredoc_feeds_ssh_shell(command: str, operator_start: int) -> bool:
-    line_start = command.rfind("\n", 0, operator_start) + 1
-    simple_command = re.split(r"\|\||&&|[|;&]", command[line_start:operator_start])[-1]
-    try:
-        tokens = tuple(shlex.split(simple_command))
-    except ValueError:
-        return False
-    return bool(tokens) and pathlib.PurePosixPath(tokens[0]).name == "ssh" and _reads_script_from_stdin(tokens)
+    line_start = command.rfind("\n", 0, operator_start)
+    while line_start > 0 and command[line_start - 1] == "\\":
+        line_start = command.rfind("\n", 0, line_start - 1)
+    return _runs_ssh_stdin_shell(command[line_start + 1 : operator_start])
 
 
 def _remote_scripts(command: str, cwd: str) -> list[str]:
