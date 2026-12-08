@@ -17,7 +17,7 @@ import tomllib
 import typing
 
 from agent_toolkit._atk import run_command
-from agent_toolkit._common import delegated_session, process_tree
+from agent_toolkit._common import delegated_session, json_lines, process_tree
 from agent_toolkit._common.shell_segments import extract_execution_pipelines
 from agent_toolkit._common.shell_tokens import strip_redirections
 from agent_toolkit._git import command as git_command
@@ -37,6 +37,10 @@ _INPUTS_LINE = "統合の検証: 入力の同定値 "
 # 変わると全試験の前提が変わるため、再実行を絞らずに全体を実行するファイル。  pyfltr: allow-comment
 _TEST_PREMISE_NAMES = frozenset({"pyproject.toml", "uv.lock", "conftest.py", ".python-version"})
 _TEST_PREMISE_PATHS = frozenset({"agent-toolkit/agent_toolkit/_testing/pytest_plugin.py"})
+# serveの画面のスクリプトが変わったら、模擬DOMで動かすNodeの画面試験を変わった試験と同じく実行する。  pyfltr: allow-comment
+# 画面のスクリプトと試験の模擬DOMの食い違いは、importでは選べずpush後のCIで初めて見つかったため。  pyfltr: allow-comment
+_SCREEN_SCRIPT_DIRECTORY = "agent-toolkit/agent_toolkit/_atk/serve/static/"
+_SCREEN_SCRIPT_RUNNER = "_run_node_ui"
 
 
 def _early_reader(tokens: tuple[str, ...]) -> str | None:
@@ -444,6 +448,7 @@ def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, 
     if not tests:
         return _run_review_static(root, executable, excluded, paths, config, label=label)
     changed_tests = [path for path in paths if path.endswith("_test.py")]
+    changed_tests += [path for path in _screen_script_tests(root, paths) if path not in changed_tests]
     print(f"{_INPUTS_LINE}{_inputs_identity()}", flush=True)
     narrowed = _narrowed_tests(root, os.environ.get(_PREVIOUS_RECORD_ENV), label=label)
     # lintとpytestで共有実行枠を待ち直さないよう枠を1回取る。子のpyfltrは祖先の枠を引き継ぐ。  pyfltr: allow-comment
@@ -460,6 +465,23 @@ def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, 
             return code
         # 前回はpytestの段で失敗して印付きの試験の段へ進んでいないため、印付きの試験は絞らずに選ぶ。  pyfltr: allow-comment
         return _run_marked_tests(root, executable, others, changed_tests, label=label)
+
+
+def _screen_script_tests(root: pathlib.Path, paths: list[str]) -> list[str]:
+    """変わったファイルにserveの画面のスクリプトがあれば、Nodeの画面試験のファイルを返す。
+
+    pyfltr: allow-comment
+    """
+    directory = root / _SCREEN_SCRIPT_DIRECTORY
+    if not any(pathlib.Path(path).is_relative_to(directory) for path in paths):
+        return []
+    listed = git_command.run(
+        ["grep", "-l", "-F", _SCREEN_SCRIPT_RUNNER, "--", "*_test.py"],
+        root,
+        capture_output=True,
+        timeout=_QUERY_TIMEOUT_SECONDS,
+    ).stdout
+    return sorted(str(root / os.fsdecode(name)) for name in listed.splitlines() if name)
 
 
 def _inputs_identity() -> str:
@@ -523,6 +545,7 @@ def _narrowed_tests(root: pathlib.Path, previous: str | None, *, label: str) -> 
     ]:
         return _full_run(label, f"前回から試験の前提ファイルが変わった（{', '.join(premises)}）")
     changed = [str(root / name) for name in names if name.endswith("_test.py") and (root / name).is_file()]
+    changed += [path for path in _screen_script_tests(root, [str(root / name) for name in names]) if path not in changed]
     targets = sorted({*failed, *changed})
     print(
         f"{label}: 前回の失敗した実行（{previous}、pyfltrのrun_id {detail}）から再実行を絞る: "
@@ -549,11 +572,12 @@ def _previous_failures(root: pathlib.Path, output: str) -> tuple[set[str] | None
     取り出せなければ`None`と理由を返す。
     pyfltr: allow-comment
     """
-    identity = next((line[len(_INPUTS_LINE) :] for line in output.splitlines() if line.startswith(_INPUTS_LINE)), None)
+    lines = json_lines.split_lines(output)
+    identity = next((line[len(_INPUTS_LINE) :] for line in lines if line.startswith(_INPUTS_LINE)), None)
     if identity != _inputs_identity():
         return None, "HEADの外の入力（pyfltrの全体設定の内容、pyfltrかPythonのバージョン）が前回と同じと照合できない"
     runs: list[dict[str, typing.Any]] = []
-    for line in output.splitlines():
+    for line in lines:
         try:
             item = json.loads(line)
         except ValueError:

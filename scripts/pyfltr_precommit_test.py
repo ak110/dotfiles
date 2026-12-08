@@ -696,3 +696,31 @@ def test_integration_narrows_rerun_to_previous_failures_and_later_changed_tests(
         return
     assert code == 0
     assert targets(tests) == changed_tests
+
+
+@pytest.mark.parametrize("changed", ["static", "other"])
+def test_integration_runs_node_screen_tests_when_screen_scripts_change(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, changed: str
+) -> None:
+    """serveの画面のスクリプトが変わった統合だけ、Nodeの画面試験を変わった試験と同じく実行する。  pyfltr: allow-comment"""
+    repo = _repository(tmp_path)
+    static = repo / "agent-toolkit/agent_toolkit/_atk/serve/static"
+    static.mkdir(parents=True)
+    (static / "app.js").write_text("const x = 1;\n", encoding="utf-8")
+    (static.parent / "screen_ui_test.py").write_text(
+        "from support import _run_node_ui\n\n\ndef test():\n    _run_node_ui('x')\n", encoding="utf-8"
+    )
+    (static.parent / "plain_test.py").write_text("def test():\n    pass\n", encoding="utf-8")
+    commit_all(repo, "init")
+    base = run_git(repo, "rev-parse", "HEAD").stdout.strip()
+    target = static / "app.js" if changed == "static" else repo / "src" / "a.py"
+    target.write_text("const x = 2;\n" if changed == "static" else "x = 2\n", encoding="utf-8")
+    commit_all(repo, "change")
+    monkeypatch.chdir(repo)
+    launched = _record_pyfltr(monkeypatch)
+
+    assert pyfltr_precommit.main(["--verification-manages-slot", "--integration", base]) == 0
+
+    tests = [path for argv in launched[1:] for path in argv if path.endswith("_test.py")]
+    expected = [str(static.parent / "screen_ui_test.py")] if changed == "static" else []
+    assert tests == expected

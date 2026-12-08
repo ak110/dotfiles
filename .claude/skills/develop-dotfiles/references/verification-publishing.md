@@ -14,6 +14,8 @@ uv run --frozen python -m agent_toolkit._atk.run_command -- uv run --frozen pyth
 1. lint: 統合先から候補HEADまでに変わったファイルに、下の規則で選んだ試験ファイルを加えて渡す。
 2. pytest: 統合先から候補HEADまでに変わった（追加・変更の）`*_test.py`と常時対象の`*_invariant_test.py`だけを、既定の`-m`（`browser`・`perf_controls`・`live_agents`の印の試験を除く）で実行する。
    下の規則で選んだが変わっていない試験は実行せず、`develop`へのpush後のCI全体が実行する。
+   `agent-toolkit/agent_toolkit/_atk/serve/static/`配下が変わった時は、模擬DOMで画面のスクリプトを動かすNodeの画面試験（`_run_node_ui`を使う試験）も変わった試験と同じく実行する。
+   画面のスクリプトと模擬DOMの食い違いはimportで選べず、push後のCIで初めて見つかったためである（2026年12月8日、develop `e2aed6acd`の25件。15ファイルで約65秒、負荷平均10）。
 3. 印付きの試験: 2の変わった試験のうち`browser`か`perf_controls`の印を持つものを、印を含めて実行する。
    `live_agents`の印の試験は実行せず、印の式は収集と実行の両方に使う。
    印付きの試験の収集が失敗（時間切れ・異常終了）したら、該当なしとせず統合時の検証を失敗にする。
@@ -49,7 +51,7 @@ manifestの`verification_timeout`はレーン固有と既定の検証の両方�
 - 実行条件（Pythonと環境変数）が、受け渡しの環境変数を除いて同じである。
 
 `scripts/pyfltr_precommit.py`は受けた記録の標準出力（pyfltrのJSONL）とGitの差分から次を確かめる。
-全て満たせばpytestを「前回の失敗ファイル、H1からH2までに変わった`*_test.py`、常時対象」に絞り、参照した記録、pyfltrのrun_id、ファイル数を出力する。
+全て満たせばpytestを「前回の失敗ファイル、H1からH2までに変わった`*_test.py`（画面のスクリプトが変わればNodeの画面試験を含む）、常時対象」に絞り、参照した記録、pyfltrのrun_id、ファイル数を出力する。
 
 - lintの実行が成功し、pytestの実行が`completion: completed`で、試験の失敗（`rc: 1`）だけで終わり、失敗したファイルを取り出せる。
 - 失敗の件数がaddoptsの`--maxfail`（dotfilesは5）に達していない（達していれば打ち切りで実行されなかった試験がある）。
