@@ -247,7 +247,7 @@ Codexで共有枠を取るpyfltr検証は、操作例2（`.claude/skills/develop
 ブラウザーを準備済みのworktreeで、全量の`make test-browser`と同じ開発モード、マーカー、検証プラグインを使う。
 
 操作例5（`.claude/skills/develop-dotfiles/references/verification-execution.md`）の初回は同じ引数に`--collect-only`を加え、必要な受入シナリオが対象に入ったことを確認する。
-レーンは選んだ試験を実ブラウザーで実行する。
+レーンは選んだ試験を実ブラウザーで実行し、統合で再利用するなら同じargv・cwdの`verify-command`で実行した`record_path`を渡す。
 
 ## テストとCIの所要基準
 
@@ -332,7 +332,7 @@ PYTEST_TIMEOUT=60 uv run --frozen pytest -q -n 4 skill_reference_form_invariant_
 ## push前のチェックとCIだけが実行するチェック
 
 push前の検証は`agent-toolkit:publish-changes/SKILL.md`「検証とCI」に従う。
-次の手順2・3のチェックはCIのpyfltrが無効にしており（理由はcommit `e65d480537`）、欠陥がCIを通ってホストへ届くため、既定ではpush前に手元で回す（実処理は約2秒と約13秒）。
+次の手順2・3のチェックはCIのpyfltrが無効にしており、欠陥がCIを通ってホストへ届くため、既定ではpush前に手元で回す（実処理は約2秒と約13秒）。
 同じtreeで成功済みのチェックは省き、成功記録の所在を返す。
 
 1. `make sync`で仮想環境を`uv.lock`と`.python-version`へ合わせる。
@@ -349,7 +349,7 @@ CIの領域選択を変える時は、選ばずに成功とした結果と判定
 
 ## CI試験の初回結果を確認する
 
-CIの対策の効果は、対策を含む最初のOIDの後のpush（`develop`の新しい20件）とPR（直近30日の全件。3件未満は件数不足）を分けて確かめる。
+CIの対策の効果は、対策を含む最初のOIDと反映日時を起点に記録し、その後のpush（`develop`の新しい20件）とPR（直近30日の全件。3件未満は件数不足）を分けて確かめる。
 各runは`gh api --paginate "repos/$repo/actions/runs/$run_id/attempts/1/jobs?per_page=100"`の初回のjobとstepで確かめる。
 対象は共通CIを所有し、直下とtoolkitの両方のpytest stepが実行されたrunだけとする（集約jobの結果では確認しない）。
 失敗の原因（製品、無関係な試験、原因不明）、jobの時間切れ（上限診断で取消と分ける）、非所有、取消、試験未実行、証拠の欠落を分けて数え、run ID・完全OID・初回のjobとstep・分類根拠を残す。
