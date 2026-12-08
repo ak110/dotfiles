@@ -147,9 +147,10 @@ function accountRows(engine, members) {
   const localAccount = budgets[engine]?.account;
   const localGroup = localAccount && groups.get(`account:${localAccount}`);
   for (const peer of localGroup ? budgets[engine].peers ?? [] : []) {
-    // pyfltr: allow-comment アカウントが未取得のため端末単独の組にした端末も、保存済みの値で同じアカウントと分かれば合算の行へ移す。
+    // pyfltr: allow-comment アカウントが未取得のため端末単独の組にした値の無い仮の行だけを、保存済みの値に従い合算の行へ移す。
+    // pyfltr: allow-comment 応答で別のアカウント（空の名前を含む）と分かった端末は、新しい応答を優先して移さない。
     const orphan = groups.get(`host:${peer.host}`);
-    if (orphan) {
+    if (orphan && orphan.members.every(item => !item.budget)) {
       groups.delete(`host:${peer.host}`);
       localGroup.members.push(...orphan.members);
     }

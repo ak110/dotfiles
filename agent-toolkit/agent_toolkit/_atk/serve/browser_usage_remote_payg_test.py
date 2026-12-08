@@ -456,3 +456,28 @@ async def test_weekly_payg_same_account_failure_without_value_is_not_loading(
     await expect(team.locator(".payg-share-note")).to_have_text(["peer-aの使用額を取得できないため、合計に含めていません。"])
     await expect(team).to_contain_text(re.compile(r"USD\s+6\.00\s*/\s*USD\s+10\.00（60%）"))
     await expect(team).not_to_contain_text("取得中")
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_weekly_payg_peer_answering_another_account_is_not_merged_by_stored_value(
+    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _same_account_peer(monkeypatch, store=True)
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    period = payg_budget.week_start_jst().isoformat()
+
+    # pyfltr: allow-comment teamとして値を保存した後に、peer-aがアカウント名を空にして正常に応答する。
+    def unassigned(host: str, **_options: bool):
+        assert host == "peer-a"
+        budget = {"week_start": period, "used_usd": 8, "own_used_usd": 8, "budget_usd": 20, "account": ""}
+        return {"settings": {}, "payg_budget": {"claude": budget}}, None
+
+    monkeypatch.setattr(settings_routes, "_remote_snapshot", unassigned)
+    await page.goto(screen_harness.base_url + "/usage")
+    claude = page.locator('[data-payg-engine="claude"]')
+    peer = _row(page, "claude", "peer-a")
+    await expect(peer.locator("h6")).to_have_text("peer-a")
+    await expect(peer).to_contain_text(re.compile(r"USD\s+8\.00\s*/\s*USD\s+20\.00"))
+    await expect(claude.locator(".payg-host-row")).to_have_count(2)
+    await expect(claude).not_to_contain_text(re.compile(r"USD\s+14\.00"))
