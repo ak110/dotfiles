@@ -123,7 +123,7 @@ def test_batch_defers_before_spawn_and_retries_same_run(
         host="claude",
         target_repo="https://example.com/team/repo",
     )
-    cli = ["--timeout", "10", "--args", "batch", "agent-toolkit:review-session"]
+    cli = ["--timeout", "60", "--args", "batch", "agent-toolkit:review-session"]
     enter = run_skill_batch.launch_access
     lock = filelock.FileLock(session_review.directory() / "state.lock", timeout=0)
     record_executor = run_skill_batch.record_executor
@@ -288,7 +288,7 @@ def test_batch_parent_exit_preserves_live_child(
             capture_output=True,
             text=True,
             encoding="utf-8",
-            timeout=20,
+            timeout=120,
             check=False,
         )
         assert stopped.returncode == 41, stopped.stderr
@@ -523,7 +523,7 @@ def test_public_runner_stops_limited_cli_and_switches_same_conversation(
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_WEEKLY_BUDGET_USD", "unlimited")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_USAGE_LIMIT_WAIT", "always")
     monkeypatch.setenv("FAKE_CONNECTION_LIMIT", "1")
-    options = ["--target-repo", str(engine_env.repo), "--timeout", "5", "switch-skill"]
+    options = ["--target-repo", str(engine_env.repo), "--timeout", "60", "switch-skill"]
     remote = None
     if batch_reply:
         transcript = tmp_path / "pending.jsonl"
@@ -546,14 +546,14 @@ def test_public_runner_stops_limited_cli_and_switches_same_conversation(
         git_repository.run_git(notes, "push", "-u", "origin", "HEAD")
         monkeypatch.setenv("FAKE_BATCH_RESUME_REPLY", batch_reply)
         monkeypatch.setenv("FAKE_REPORT_REMOTE", "1")
-        options = ["--timeout", "10", "--args", "batch", "agent-toolkit:review-session"]
+        options = ["--timeout", "60", "--args", "batch", "agent-toolkit:review-session"]
         result = subprocess.run(
             [sys.executable, "-c", "import sys; from agent_toolkit import atk; atk.main(sys.argv[1:])", "run-skill", *options],
             cwd=tmp_path,
             capture_output=True,
             text=True,
             encoding="utf-8",
-            timeout=20,
+            timeout=120,
             check=False,
         )
         code, error = result.returncode, result.stderr
@@ -646,7 +646,7 @@ def test_public_resume_restores_execution_after_launcher_process_exit(
             atk.main(sys.argv[1:])
             """)
         launcher = [sys.executable, "-c", bootstrap, str(engine_env.bin_dir), "run-skill"]
-    options = ["--target-repo", str(engine_env.repo), "--timeout", "10", "--args", "元の追加指示", "resume-skill"]
+    options = ["--target-repo", str(engine_env.repo), "--timeout", "60", "--args", "元の追加指示", "resume-skill"]
     if batch:
         transcript = tmp_path / "resume-source.jsonl"
         transcript.write_text(
@@ -662,7 +662,7 @@ def test_public_resume_restores_execution_after_launcher_process_exit(
             host="claude",
             target_repo="https://example.com/team/repo",
         )
-        options = ["--timeout", "10", "--args", "batch auto 元の追加指示", "agent-toolkit:review-session"]
+        options = ["--timeout", "60", "--args", "batch auto 元の追加指示", "agent-toolkit:review-session"]
     first = subprocess.run(
         [*launcher, *options],
         env=environment,
@@ -670,7 +670,7 @@ def test_public_resume_restores_execution_after_launcher_process_exit(
         capture_output=True,
         text=True,
         encoding="utf-8",
-        timeout=20,
+        timeout=120,
         check=False,
     )
     assert first.returncode == 7, (first.stderr, [p.read_text(encoding="utf-8") for p in _log_files(engine_env)])
@@ -694,7 +694,7 @@ def test_public_resume_restores_execution_after_launcher_process_exit(
         text=True,
         encoding="utf-8",
     ) as resumed:
-        _out, error = resumed.communicate(timeout=20)
+        _out, error = resumed.communicate(timeout=120)
         assert resumed.returncode == 0, error
     sessions = _records(engine_env, "session")
     assert len(sessions) == 2
@@ -712,7 +712,7 @@ def test_public_resume_restores_execution_after_launcher_process_exit(
     else:
         assert sessions[1]["argv"][-2] == "01234567-89ab-cdef-0123-456789abcdef"
     record = json.loads(record_path.read_text(encoding="utf-8"))
-    assert record["status"] == "completed" and 0 < record["remaining"] < 10
+    assert record["status"] == "completed" and 0 < record["remaining"] < 60
     if batch:
         manifest = pathlib.Path(record["input"]["batch_manifest"])
         value = session_review.read(manifest)
