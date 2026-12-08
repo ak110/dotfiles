@@ -61,7 +61,8 @@ function Disable-FastStartup {
 function Get-UsbSelectiveSuspendIndex {
     $subgroup = '2a737441-1930-4402-8d77-b2bebba308a3'
     $setting = '48e6b7a6-50f5-4782-a5d4-53bb8f07e226'
-    $output = & powercfg /query SCHEME_CURRENT $subgroup $setting 2>&1 | Out-String
+    # Windows PowerShell 5.1ではStopのまま標準エラーをリダイレクトすると最初の1行で止まるため、呼び出しの範囲だけContinueにする。  pyfltr: allow-comment
+    $output = & { $ErrorActionPreference = 'Continue'; & powercfg /query SCHEME_CURRENT $subgroup $setting 2>&1 | Out-String }
     if ($LASTEXITCODE -ne 0) {
         throw ("powercfg /query が失敗しました (exit={0})。次の操作: 管理者権限の端末でpowercfg /queryを実行してエラーを確認し、optimize-power-settingsを再実行してください。" -f $LASTEXITCODE)
     }

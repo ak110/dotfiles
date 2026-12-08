@@ -57,15 +57,15 @@ function Invoke-RequiredClaudeCommand {
 
 function Install-AgentBasicsPlugin {
     Write-Output 'agent-basics プラグインを user scope にインストール・更新します...'
-    & claude plugin marketplace add ak110/dotfiles --scope=user 2>&1 | Out-Null
+    & { $ErrorActionPreference = 'Continue'; & claude plugin marketplace add ak110/dotfiles --scope=user 2>&1 | Out-Null }
     Invoke-RequiredClaudeCommand 'Claude Codeマーケットプレイスの更新に失敗しました。' @('plugin', 'marketplace', 'update', 'ak110-dotfiles')
-    & claude plugin install $basicsPluginId --scope=user 2>&1 | Out-Null
+    & { $ErrorActionPreference = 'Continue'; & claude plugin install $basicsPluginId --scope=user 2>&1 | Out-Null }
     Invoke-RequiredClaudeCommand 'Claude Codeのagent-basicsプラグイン更新に失敗しました。' @('plugin', 'update', $basicsPluginId, '--scope=user')
 }
 
 function Get-CodexPluginState {
     param([string]$pluginId = $basicsPluginId)
-    $jsonLines = & codex plugin list --json --marketplace ak110-dotfiles 2>$null
+    $jsonLines = & { $ErrorActionPreference = 'Continue'; & codex plugin list --json --marketplace ak110-dotfiles 2>$null }
     if ($LASTEXITCODE -ne 0) { return $null }
     try {
         $data = ($jsonLines -join "`n") | ConvertFrom-Json -ErrorAction Stop
@@ -212,7 +212,7 @@ function Initialize-CodexMarketplace {
 
 function Get-CodexExpectedPluginVersion {
     param([string]$pluginName = 'agent-basics')
-    $jsonLines = & codex plugin marketplace list --json 2>$null
+    $jsonLines = & { $ErrorActionPreference = 'Continue'; & codex plugin marketplace list --json 2>$null }
     if ($LASTEXITCODE -ne 0) { throw 'Codexマーケットプレイス一覧を取得できません。' }
     try {
         $data = ($jsonLines -join "`n") | ConvertFrom-Json -ErrorAction Stop
