@@ -280,6 +280,12 @@ def test_integration_selects_tests_through_support_modules_snippets_and_scripts(
         "browser_direct_test.py": "import core\n\n" + mark.format("browser"),
         "browser_support_test.py": "import core_support\n\n" + mark.format("browser"),
         "live_test.py": "import core\n\n" + mark.format("live_agents"),
+        "mixed_support_test.py": "import core_support\n\n"
+        + mark.format("browser")
+        + "\n\n"
+        + mark.format("perf_controls").replace("test_marked", "test_perf"),
+        "browser_live_test.py": "import core\nimport pytest\n\n\n"
+        "@pytest.mark.browser\n@pytest.mark.live_agents\ndef test_both():\n    pass\n",
     }
     (repo / "pkg").mkdir()
     (repo / "pkg" / "__init__.py").write_text("", encoding="utf-8")
@@ -299,8 +305,10 @@ def test_integration_selects_tests_through_support_modules_snippets_and_scripts(
     def targets(argv: list[str]) -> set[str]:
         return {str(pathlib.Path(path).relative_to(repo)) for path in argv if path.startswith(str(repo))}
 
-    (lint, _), (tests, _), (marked, env) = launched
+    (lint, _), (tests, _), (direct_marked, direct_env), (support_marked, support_env) = launched
     selected = {
+        "mixed_support_test.py",
+        "browser_live_test.py",
         "via_support_test.py",
         "snippet_test.py",
         "module_arg_test.py",
@@ -311,9 +319,11 @@ def test_integration_selects_tests_through_support_modules_snippets_and_scripts(
     }
     assert targets(lint) == {"core.py", "pkg/core.py", *selected}
     assert targets(tests) == {"via_support_test.py", "snippet_test.py", "module_arg_test.py"}
-    # 補助を経て選んだ画面試験と、実backendの試験は実行しない。  pyfltr: allow-comment
-    assert targets(marked) == {"perf_test.py", "browser_direct_test.py"}
-    assert env is not None and "browser or perf_controls" in env["PYTEST_ADDOPTS"]
+    # 補助を経て選んだファイルの画面試験と、実backendの試験は実行しない（式は収集と実行の両方に使う）。  pyfltr: allow-comment
+    assert targets(direct_marked) == {"browser_direct_test.py"}
+    assert direct_env is not None and '"-m=(browser or perf_controls) and not live_agents"' in direct_env["PYTEST_ADDOPTS"]
+    assert targets(support_marked) == {"perf_test.py", "mixed_support_test.py"}
+    assert support_env is not None and '"-m=perf_controls and not live_agents"' in support_env["PYTEST_ADDOPTS"]
 
 
 @pytest.mark.parametrize("invariant", ["selected", "deselected"])

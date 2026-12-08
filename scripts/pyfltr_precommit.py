@@ -25,8 +25,10 @@ _COLLECT_TIMEOUT_SECONDS = 600
 _STATIC_RECORD_ENV = "DOTFILES_PRECOMMIT_STATIC_RECORD"
 # 統合時検証のpytestは並行レーンの負荷の下で動くため、未指定なら既定の10秒より長い上限を渡す。  pyfltr: allow-comment
 _INTEGRATION_PYTEST_TIMEOUT = "60"
-# 既定の-mで外れる印のうち、選ばれたら統合時に実行する印。live_agentsは実backendを使うため含めない。  pyfltr: allow-comment
-_MARKED_EXPRESSION = "browser or perf_controls"
+# 既定の-mで外れる印のうち、選ばれたら統合時に実行する印の式。live_agentsは実backendを使うため除く。  pyfltr: allow-comment
+# 画面試験は試験自身が直接使うファイルに限り、補助経由のファイルではperf_controlsだけを実行する。  pyfltr: allow-comment
+_DIRECT_MARKED_EXPRESSION = "(browser or perf_controls) and not live_agents"
+_SUPPORT_MARKED_EXPRESSION = "perf_controls and not live_agents"
 
 
 def _early_reader(tokens: tuple[str, ...]) -> str | None:
@@ -472,20 +474,20 @@ def _run_marked_tests(
     """
     # 印の名前を本文に含まないファイルは収集しない（収集の所要を、印を持ちうるファイルに限る）。  pyfltr: allow-comment
     tests = [path for path in paths if path.endswith("_test.py") and _mentions_marks(pathlib.Path(path))]
-    marked: set[str] = set()
+    # 群ごとの式で収集と実行の両方を行い、補助経由のファイルの画面試験と実backendの試験を実行しない。  pyfltr: allow-comment
     for group, expression in (
-        ([path for path in tests if path in direct], _MARKED_EXPRESSION),
-        ([path for path in tests if path not in direct], "perf_controls"),
+        ([path for path in tests if path in direct], _DIRECT_MARKED_EXPRESSION),
+        ([path for path in tests if path not in direct], _SUPPORT_MARKED_EXPRESSION),
     ):
-        if group:
-            marked |= _collected_files(root, group, [f"-m={expression}"]) or set()
-    if not marked:
-        return 0
-    targets = sorted(marked)
-    print(f"{label}: 既定で外れる印（{_MARKED_EXPRESSION}）の試験を実行する: {', '.join(targets)}")
-    env = _integration_test_environment()
-    env["PYTEST_ADDOPTS"] = " ".join(filter(None, [env.get("PYTEST_ADDOPTS", ""), f'"-m={_MARKED_EXPRESSION}"']))
-    return _run_pyfltr(root, executable, excluded, targets, env=env)
+        targets = sorted(_collected_files(root, group, [f"-m={expression}"]) or set()) if group else []
+        if not targets:
+            continue
+        print(f"{label}: 既定で外れる印（{expression}）の試験を実行する: {', '.join(targets)}")
+        env = _integration_test_environment()
+        env["PYTEST_ADDOPTS"] = " ".join(filter(None, [env.get("PYTEST_ADDOPTS", ""), f'"-m={expression}"']))
+        if code := _run_pyfltr(root, executable, excluded, targets, env=env):
+            return code
+    return 0
 
 
 def _mentions_marks(path: pathlib.Path) -> bool:
