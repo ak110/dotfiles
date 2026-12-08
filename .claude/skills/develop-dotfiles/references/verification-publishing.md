@@ -11,10 +11,19 @@ uv run --frozen python -m agent_toolkit._atk.run_command -- uv run --frozen pyth
 `atk lane integrate`は`pyproject.toml`の`[tool.agent-toolkit.lane-integration]`が指す`scripts/pyfltr_precommit.py --integration`を、末尾に統合先の完全OIDを付けて実行する。
 統合先から候補HEADまでに変わったファイルのlintを先に`pyfltr ci`で実行する。
 lintが1件でも失敗したらpytestを始めずに失敗で終える。
-lintが通った時だけ、変わったPythonモジュールを直接importする`*_test.py`（変わった試験自身を含む）と常時対象の不変条件の試験（`*_invariant_test.py`）のpytestを、もう1回の`pyfltr ci`で実行する。
-スクリプトが共有実行枠を1回取り、その内側で2回の`pyfltr ci`を順に起動するため、pytestの段は枠を待ち直さない。
-選ぶ規則はこれだけとし、取りこぼしの事象ごとに規則を足さない。
-漏れは`develop`へのpush後のCI全体が拾う。
+lintが通った時だけ、変わったPythonモジュールを使う`*_test.py`（変わった試験自身を含む）と常時対象の不変条件の試験（`*_invariant_test.py`）のpytestを、もう1回の`pyfltr ci`で実行する。
+使う試験は、試験のimportに加え、子プロセスへ渡す文字列のコード片のimport、`-m`へ渡す点付きのモジュール名、ファイル名で起動する同じディレクトリのスクリプトから選ぶ。
+試験がimportする補助モジュール（`_testing/`配下、`*_support.py`、`*_test.py`、`conftest.py`）の分も1段だけたどり、本体から本体へはたどらない。
+既定の`-m`で外れる`browser`と`perf_controls`の試験は、選ばれたら印を含めた3回目の`pyfltr ci`で実行する。
+画面試験は全件がサーバー全体をimportする補助を経るため、試験自身が直接importするか変わったファイルだけに限る。
+`live_agents`は実backendを使うため実行しない。
+スクリプトが共有実行枠を1回取り、その内側で`pyfltr ci`を順に起動するため、pytestの段は枠を待ち直さない。
+選ぶ規則はimportの構造から決めるこの1つとし、取りこぼしの事象ごとに手書きの規則を足さない。
+本体を経由する間接の利用などの漏れは`develop`へのpush後のCI全体が拾う。
+2026年12月8日、直接importだけの選定は、push後のCIで初めて落ちた5系統（補助経由、文字列のコード片、画面試験の印、ファイル名で起動するスクリプトと`perf_controls`の印）を選ばず、公開後の工程をそのたびに30分〜1時間半待たせた。
+今の規則は失敗を起こした4つの変更で5系統を全て選び、選ぶ試験ファイルは48→103、94→188、50→88、42→68件だった。
+直近40件のcommitでは合計879→1566件で、統合の所要の増分はcommit1件あたり平均約1分（変更が広い統合では数分）と見込む（euryale、負荷平均17〜28で94件196秒、画面試験2件96秒、`perf_regression_controls_test.py`は291秒）。
+本体を含む推移的な閉包は全1350ファイルの大半（約950件）を選ぶため採らない。
 所要は試験の数、ホストの負荷、共有実行枠の待ちで変わり、選定は全試験ファイルまで広がりうる。
 直接importする試験が107件以下の範囲は約36〜114秒（2026年12月5日）だった。
 2026年12月7日、マージ用AWI 27件の候補（pytestへ538ファイル）は、euryaleの負荷平均13〜15で約919秒、20〜34で約1626秒（pytest約1287秒、枠の待ち約280秒）だった。

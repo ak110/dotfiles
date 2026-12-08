@@ -25,6 +25,8 @@ _COLLECT_TIMEOUT_SECONDS = 600
 _STATIC_RECORD_ENV = "DOTFILES_PRECOMMIT_STATIC_RECORD"
 # 統合時検証のpytestは並行レーンの負荷の下で動くため、未指定なら既定の10秒より長い上限を渡す。  pyfltr: allow-comment
 _INTEGRATION_PYTEST_TIMEOUT = "60"
+# 既定の-mで外れる印のうち、選ばれたら統合時に実行する印。live_agentsは実backendを使うため含めない。  pyfltr: allow-comment
+_MARKED_EXPRESSION = "browser or perf_controls"
 
 
 def _early_reader(tokens: tuple[str, ...]) -> str | None:
@@ -109,7 +111,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--integration",
         metavar="BASE",
-        help="統合先のコミットからHEADまでに変わったファイルのlintと、変わったモジュールを直接importする試験を実行する。",
+        help="統合先のコミットからHEADまでに変わったファイルのlintと、変わったモジュールを使う試験（試験の補助モジュールを1段たどる。browser・perf_controlsの印を含む）を実行する。",
     )
     parser.add_argument(
         "--verification-manages-slot",
@@ -286,7 +288,57 @@ def _imported_names(root: pathlib.Path, relative: str, tree: ast.Module) -> set[
     return names
 
 
-def _importing_tests(root: pathlib.Path, base: str) -> list[str]:
+def _used_modules(root: pathlib.Path, relative: str, cache: dict[str, set[str]]) -> set[str]:
+    """ファイルが使うモジュール名を返す。
+
+    importに加え、子プロセスへ渡す文字列のコード片のimport、`-m`へ渡す点付きのモジュール名、
+    ファイル名で参照して起動する同じディレクトリのスクリプト（とそのimport）を含める。
+    pyfltr: allow-comment
+    """
+    if relative in cache:
+        return cache[relative]
+    cache[relative] = set()
+    try:
+        tree = ast.parse((root / relative).read_text(encoding="utf-8"))
+    except OSError, UnicodeError, SyntaxError, ValueError:
+        return cache[relative]
+    names = _imported_names(root, relative, tree)
+    scripts: list[str] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Constant) or not isinstance(node.value, str):
+            continue
+        value = node.value
+        if "import" in value:
+            for line in value.splitlines():
+                try:
+                    names |= _imported_names(root, relative, ast.parse(line.strip()))
+                except SyntaxError, ValueError:
+                    continue
+        elif value.endswith(".py") and "/" not in value and "\\" not in value:
+            script = pathlib.PurePosixPath(relative).parent / value
+            if (root / script).is_file():
+                scripts.append(script.as_posix())
+        elif "." in value and all(part.isidentifier() for part in value.split(".")):
+            names.add(value)
+    for script in scripts:
+        names.add(_module_name(root, script))
+        names |= _used_modules(root, script, cache)
+    cache[relative] = names
+    return names
+
+
+def _is_test_support(relative: str) -> bool:
+    path = pathlib.PurePosixPath(relative)
+    return "_testing" in path.parts[:-1] or path.name == "conftest.py" or path.name.endswith(("_support.py", "_test.py"))
+
+
+def _importing_tests(root: pathlib.Path, base: str) -> tuple[list[str], set[str]]:
+    """変わったモジュールを使う試験と、そのうち試験自身が直接importする試験を返す。
+
+    試験の単位（`_used_modules`）と、試験がimportする試験の補助モジュール（`_testing/`配下、`*_support.py`、
+    `*_test.py`、`conftest.py`）の単位を1段だけたどる。本体から本体へはたどらない（全体の試験に近づくため）。
+    pyfltr: allow-comment
+    """
     changed = git_command.run(
         ["diff", "--no-ext-diff", "--no-renames", "--name-only", "-z", base, "HEAD", "--", "*.py"],
         root,
@@ -295,22 +347,26 @@ def _importing_tests(root: pathlib.Path, base: str) -> list[str]:
         timeout=_QUERY_TIMEOUT_SECONDS,
     ).stdout
     modules = {_module_name(root, os.fsdecode(name)) for name in changed.split(b"\0") if name}
-    leaves = {module.rpartition(".")[2] for module in modules}
-    tests = git_command.run(
-        ["ls-files", "-z", "--", "*_test.py"], root, capture_output=True, check=True, timeout=_QUERY_TIMEOUT_SECONDS
+    tracked = git_command.run(
+        ["ls-files", "-z", "--", "*.py"], root, capture_output=True, check=True, timeout=_QUERY_TIMEOUT_SECONDS
     ).stdout
-    selected = []
-    for name in tests.split(b"\0"):
-        relative = os.fsdecode(name)
-        path = root / relative
-        if not name or not path.is_file():
+    relatives = [os.fsdecode(name) for name in tracked.split(b"\0") if name and (root / os.fsdecode(name)).is_file()]
+    supports = {_module_name(root, relative): relative for relative in relatives if _is_test_support(relative)}
+    cache: dict[str, set[str]] = {}
+    selected: list[str] = []
+    direct: set[str] = set()
+    for relative in relatives:
+        if not relative.endswith("_test.py"):
             continue
-        source = path.read_text(encoding="utf-8")
-        if _module_name(root, relative) in modules or (
-            any(leaf in source for leaf in leaves) and _imported_names(root, relative, ast.parse(source)) & modules
-        ):
-            selected.append(str(path))
-    return selected
+        used = _used_modules(root, relative, cache)
+        path = str(root / relative)
+        if _module_name(root, relative) in modules or used & modules:
+            selected.append(path)
+            direct.add(path)
+            continue
+        if any(_used_modules(root, supports[name], cache) & modules for name in used if name in supports):
+            selected.append(path)
+    return selected, direct
 
 
 def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, tests: bool) -> int:
@@ -338,8 +394,10 @@ def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, 
         timeout=_QUERY_TIMEOUT_SECONDS,
     ).stdout
     paths = [str(path) for name in changes.split(b"\0") if name and (path := root / os.fsdecode(name)).is_file()]
+    direct: set[str] = set()
     if tests:
-        paths.extend(path for path in _importing_tests(root, commit) if path not in paths)
+        selected, direct = _importing_tests(root, commit)
+        paths.extend(path for path in selected if path not in paths)
     if not paths:
         print(f"{label}: 検査対象の変更ファイルなし")
         return 0
@@ -353,7 +411,10 @@ def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, 
         if lint := _run_pyfltr(root, executable, [*excluded, "pytest"], paths):
             return lint
         others = [name for name in config.commands if name != "pytest"]
-        return _run_tests(root, executable, others, paths, config.values.get("pytest-always-targets", []), label=label)
+        patterns = config.values.get("pytest-always-targets", [])
+        if code := _run_tests(root, executable, others, paths, patterns, label=label):
+            return code
+        return _run_marked_tests(root, executable, others, paths, direct, label=label)
 
 
 def _run_review_static(
@@ -398,6 +459,41 @@ def _run_tests(
     if not remaining:
         return 0
     return _run_pyfltr(root, executable, excluded, remaining, env=env)
+
+
+def _run_marked_tests(
+    root: pathlib.Path, executable: str, excluded: list[str], paths: list[str], direct: set[str], *, label: str
+) -> int:
+    """既定の`-m`で外れる`browser`・`perf_controls`の試験を、選ばれた時に印を含めて実行する。
+
+    画面試験は全件がサーバー全体をimportする補助を経るため、補助をたどると大半が選ばれる。
+    画面試験は試験自身が直接importする（または変わった）ファイルだけに限る。`live_agents`は実backendを使うため実行しない。
+    pyfltr: allow-comment
+    """
+    # 印の名前を本文に含まないファイルは収集しない（収集の所要を、印を持ちうるファイルに限る）。  pyfltr: allow-comment
+    tests = [path for path in paths if path.endswith("_test.py") and _mentions_marks(pathlib.Path(path))]
+    marked: set[str] = set()
+    for group, expression in (
+        ([path for path in tests if path in direct], _MARKED_EXPRESSION),
+        ([path for path in tests if path not in direct], "perf_controls"),
+    ):
+        if group:
+            marked |= _collected_files(root, group, [f"-m={expression}"]) or set()
+    if not marked:
+        return 0
+    targets = sorted(marked)
+    print(f"{label}: 既定で外れる印（{_MARKED_EXPRESSION}）の試験を実行する: {', '.join(targets)}")
+    env = _integration_test_environment()
+    env["PYTEST_ADDOPTS"] = " ".join(filter(None, [env.get("PYTEST_ADDOPTS", ""), f'"-m={_MARKED_EXPRESSION}"']))
+    return _run_pyfltr(root, executable, excluded, targets, env=env)
+
+
+def _mentions_marks(path: pathlib.Path) -> bool:
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError, UnicodeError:
+        return True
+    return "browser" in text or "perf_controls" in text
 
 
 def _notify_slot_wait(label: str, owner: execution_slot.SlotOwner | None) -> None:

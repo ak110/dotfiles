@@ -427,7 +427,7 @@ pytestの分割間で所要に偏りがあれば本書「pytest分割の所要�
 
 - `atk lane integrate`は、Git統合を伴う統合のたびに統合時の検証（`scripts/pyfltr_precommit.py --integration`）を実行し、同じHEADの成功を再利用しない。
   仕様と所要の観測は`.claude/skills/develop-dotfiles/references/verification-publishing.md`「統合時の検証の実装と観測」にある。
-  変わったファイルのlintと、直接importする試験・不変条件の試験を含む。
+  変わったファイルのlintと、変わったモジュールを使う試験（補助モジュールを1段たどり、`browser`・`perf_controls`の印を含む）・不変条件の試験を含む。
 - 統合の後に`develop`へpushしたcommitのCIが全体を検証し、developを追跡するホストはCI成功の後に`update-dotfiles`で反映する。
   `develop`のCIの失敗はホストを壊さず、修正をレーンで次のpushへ入れる。
 
