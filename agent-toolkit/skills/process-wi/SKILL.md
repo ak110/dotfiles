@@ -588,7 +588,10 @@ publish-changesで、バージョン・生成物、push、CI、公開後の操�
 失敗は未完了として記録し、修正を統合した次のOIDの公開を塞がない。
 
 1. 公開担当は自ら直さず、CI記録を起動元へ渡す。
-   起動元は、公開担当からCIのjobの失敗の即時通知を受けた時点で、返却を待たずに次の手配を始める（実行中のrunの失敗jobとログの取り方は`agent-toolkit:publish-changes/references/ci.md`「失敗ログ取得の例」）。
+   起動元は、公開担当からCIのjobの失敗の即時通知を受けた時点で、返却を待たずに準備（入力SHA・run・jobの照合、失敗ログの取得、担当とworktreeの選定、修正認可根拠の特定）を始める。
+   実行中のrunの失敗jobとログの取り方は`agent-toolkit:publish-changes/references/ci.md`「失敗ログ取得の例」にある。
+   CI修正担当の起動と満枠のレーンの中断は、手順2のCI記録と修正認可根拠がそろってから行う（通知でそろえば返却を待たない）。
+   公開担当が監視を残して早く返したら、同じ担当へ同じbaselineでの監視の継続を送り、後から届いた失敗をCI修正担当へ追送して修正範囲に含める。
    起動元は役割`exec`で`CI修正担当`を専用worktree（既存レーンの修正はそのレーン、全体の修正は`atk lane create --integration-worktree`）で起動する。
    満枠なら部分統合済みレーンを`atk lane recover --lane <割当識別子>`で中断して空け、修正の検収後に再開する。
 2. CI記録の7項目を `agent-toolkit:process-wi/references/publishing.md` の対応表でそろえる。
