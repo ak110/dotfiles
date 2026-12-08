@@ -496,7 +496,8 @@ def test_cli_accepts_one_background_row_per_fence_without_skipping_actual_reques
         assert diagnostic == ""
 
 
-_VERDICTS_TABLE = pathlib.Path(__file__).resolve().parents[2] / "exec-review" / "references" / "review-record-verdicts.md"
+_VERDICTS_TABLE = pathlib.Path(__file__).resolve().parents[2] / "exec-review" / "references" / "review-record.md"
+_VERDICTS_HEADING = "## 条件別判定の区分"
 _EXPECTED_CATEGORIES: dict[str, tuple[str, dict[str, bool | str]]] = {
     "失効": ("未達", {"完成条件": True, "引用除外": True}),
     "割当外": ("未達", {"完成条件": False, "引用除外": True}),
@@ -510,7 +511,8 @@ _EXPECTED_CATEGORIES: dict[str, tuple[str, dict[str, bool | str]]] = {
 
 def _table_categories() -> dict[str, str]:
     categories = {}
-    for line in _VERDICTS_TABLE.read_text(encoding="utf-8").splitlines():
+    section = _VERDICTS_TABLE.read_text(encoding="utf-8").split(_VERDICTS_HEADING, 1)[1].split("\n## ", 1)[0]
+    for line in section.splitlines():
         cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
         if len(cells) >= 2 and cells[0].startswith("`") and cells[0].endswith("`"):
             categories[cells[0].strip("`")] = cells[1].strip("`")
