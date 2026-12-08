@@ -3,12 +3,15 @@ import datetime
 import playwright.async_api
 import pytest
 
-from agent_toolkit._atk.serve.browser_support_test import (  # noqa: F401  # pylint: disable=unused-import
-    _browser_fixture,
+# pytestがテストの引数名で参照するfixtureを、このモジュールへ登録する。
+from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401  # pylint: disable=unused-import
     _browser_harness_fixture,
-    _BrowserHarness,
     _screen_harness_fixture,
     _ScreenHarness,
+)
+from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pylint: disable=unused-import
+    _browser_fixture,
+    _BrowserHarness,
 )
 from agent_toolkit._testing.serve_browser_wi_support import _entry_path
 
