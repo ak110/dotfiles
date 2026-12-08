@@ -314,6 +314,7 @@ await Promise.resolve();
 const during = {
   inputDisabled: elements['edit-content'].disabled,
   submitDisabled: elements['save-entry-button'].disabled,
+  submitAriaDisabled: saveButton.getAttribute('aria-disabled'),
   closeDisabled: elements['detail-close-button'].disabled,
   label: saveButton.textContent,
   spinner: saveButton.classList.contains('is-pending'),
@@ -344,6 +345,7 @@ process.stdout.write(JSON.stringify({
   after: {
     inputDisabled: elements['edit-content'].disabled,
     submitDisabled: elements['save-entry-button'].disabled,
+    submitAriaDisabled: saveButton.getAttribute('aria-disabled'),
     label: saveButton.textContent,
     spinner: saveButton.classList.contains('is-pending'),
     busy: elements['detail-shell'].attributes['aria-busy']
@@ -354,7 +356,8 @@ process.stdout.write(JSON.stringify({
     assert result == {
         "during": {
             "inputDisabled": True,
-            "submitDisabled": True,
+            "submitDisabled": False,
+            "submitAriaDisabled": "true",
             "closeDisabled": False,
             "label": "保存",
             "spinner": True,
@@ -367,6 +370,7 @@ process.stdout.write(JSON.stringify({
         "after": {
             "inputDisabled": False,
             "submitDisabled": False,
+            "submitAriaDisabled": None,
             "label": "保存",
             "spinner": False,
             "busy": "false",
