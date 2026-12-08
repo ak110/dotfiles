@@ -238,7 +238,9 @@ Codexで共有枠を取るpyfltr検証は、操作例2（`.claude/skills/develop
 6. commitする（操作例3で先に静的検証した記録の絶対パスを`DOTFILES_PRECOMMIT_STATIC_RECORD`へ渡すと、indexと実効設定が一致する限りその検査を省く）。
    commit後、初回の実行レビューへ結果を渡す前に、追跡ファイルに未commitの差分が無い状態で操作例4の`--review-static`を実行し、成功記録を渡す（レーンとimplementのどちらも通る）。
    関所は変更ファイルのlint（textlint、文書量の上限、`verification-sync`を含む）、リポジトリ全体の型検査（ty）、常時対象の横断テストを順に実行し、代用できるのは同じHEADの`--review-static`の成功記録だけである。
-   その前に`scripts/removed_names_check.py`が撤去・改名した定義名への残った参照（`mock.patch`の対象パスなどの文字列を含む）を探して止まるので、統合準備の前に直す。
+   その前に`scripts/removed_names_check.py`が、`.py`で撤去・改名したPythonの定義名への残った参照（`mock.patch`の対象パスなどの文字列を含む）を探す。
+   元の定義を指すと解決できた参照があれば止まるので、統合準備の前に直す。
+   同名の一致は調査候補として表示するだけで続行するため、別の定義を指すかを読んで確かめる（Python以外の定義は対象外）。
    post-applyの工程表の試験（`pytools/post_apply_steps_test.py`）は関所で拾わないため、post-applyの工程を変えたら変更範囲の検証で選ぶ。
    レビュー指摘の修正をcommitしたら、統合準備の報告の前に統合入力のHEADで同じ関所を再実行する。
 7. 統合の最終検証は本書「統合の最終検証」に従う。

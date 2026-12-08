@@ -64,6 +64,43 @@ def test_same_name_defined_elsewhere_stops_only_references_through_the_original_
     )
 
 
+def test_reference_resolving_to_a_local_binding_is_only_a_candidate(tmp_path: pathlib.Path) -> None:
+    files = {
+        "pkg/helper.py": "def retired():\n    pass\n\n\ndef keep():\n    pass\n",
+        "pkg/actual.py": "from pkg import helper\n\n\ndef run():\n    helper.retired()\n",
+        "pkg/shadow.py": (
+            "from pkg import helper\n\n\ndef read(helper):\n    return helper.retired()\n\n\ndef run():\n    helper.keep()\n"
+        ),
+        "pkg/local_import.py": "def run():\n    from pkg import helper\n\n    helper.retired()\n",
+    }
+    repo, base = _repo(tmp_path, files)
+    _apply(repo, {"pkg/helper.py": "def keep():\n    pass\n"})
+
+    report = removed_names_check.check(repo, base)
+
+    assert _entries(report.blocking) == {"pkg.helper.retired": ["pkg/actual.py:5", "pkg/local_import.py:4"]}
+    assert "pkg/shadow.py:5" in _entries(report.candidates)["pkg.helper.retired"]
+
+
+@pytest.mark.parametrize(
+    "removed",
+    [{"pkg/sub/helper.py": None}, {"pkg/sub/helper.py": None, "pkg/sub/__init__.py": None}],
+    ids=["module-only", "whole-package"],
+)
+def test_import_from_deleted_package_module_stops(tmp_path: pathlib.Path, removed: dict[str, str | None]) -> None:
+    files = {
+        "pkg/sub/__init__.py": "",
+        "pkg/sub/helper.py": "def retired():\n    pass\n",
+        "pkg/consumer.py": "from pkg.sub.helper import retired\n\n\ndef run():\n    retired()\n",
+    }
+    repo, base = _repo(tmp_path, files)
+    _apply(repo, removed)
+
+    report = removed_names_check.check(repo, base)
+
+    assert _entries(report.blocking) == {"pkg.sub.helper.retired": ["pkg/consumer.py:1", "pkg/consumer.py:5"]}
+
+
 def test_deleted_file_and_references_outside_tests_stop(tmp_path: pathlib.Path) -> None:
     files = {
         "pkg/gone.py": "def run_gone():\n    pass\n",
