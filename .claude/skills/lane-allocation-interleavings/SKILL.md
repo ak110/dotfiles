@@ -1,5 +1,5 @@
 ---
-verified-digest: 0fa3223def15286897f665fc876e231033a92853aaf464da859a9dc9d329ebe4
+verified-digest: a61b388504326536aa56f032806b77bd8f611887c155e61a4f3663b02d7a7d1a
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
@@ -86,6 +86,8 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
 中断した登録（`atk lane recover`の後）を回収と並行させるシナリオは無く、その順序はこの検査の範囲外である。
 同日、延期adoptのWIへ観測担当を記録して割当から外す変更（`lane_records.handoff_observations`）と統合した後にも全シナリオ（39通り）を再実行し、違反は無かった。
 観測担当の記録と回収を並行させるシナリオは無い。
+同日、CI修正担当を起動したレーンの印（`lane_records.ci_fix_marker`、登録の回収と`sweep`で消す）を足した変更（WI 20261127-042112-001）の後にも全7シナリオ（39通り）を再実行し、違反は無かった。
+印を付ける操作（`mark_ci_fix`）と回収を並行させるシナリオは無い。
 
 | シナリオ | 主体 | 順序 | 結果の分布 |
 | --- | --- | --- | --- |
