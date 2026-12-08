@@ -569,3 +569,15 @@ def test_pending_separator_hint_only_for_misseparated_deferrals(verdict: str, ev
     assert bool(hint) is hinted
     if hinted:
         assert not review_contract.pending_observation_verdict(verdict, evidence)
+
+
+@pytest.mark.parametrize("pending_observation", [True, False])
+def test_origin_rejection_hints_separator_only_when_deferral_is_accepted(pending_observation: bool) -> None:
+    """延期を受理する検査でだけ、区切りを誤った原文要求の行の拒否に直し方を添える。  pyfltr: allow-comment"""
+    original = "## ユーザー指摘の逐語引用\n\n> 表示を保つ。\n"
+    result = (
+        f"{_FIRST} 引用照合1: 達成 — 根拠: 原文要求1\n{_FIRST} 原文要求1「表示を保つ。」: 根拠不足 — 根拠: 延期、統合後のCI\n"
+    )
+    with pytest.raises(ValueError, match="原文要求1") as raised:
+        review_contract.validate_origin_verdicts(result, {_FIRST: original}, pending_observation=pending_observation)
+    assert ("コロン、空白、句点" in str(raised.value)) is pending_observation

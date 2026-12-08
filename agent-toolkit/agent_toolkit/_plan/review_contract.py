@@ -606,7 +606,8 @@ def _validate_passage(
     verdict, evidence = matching[0]
     deferred = matched_deferred is not None and pending_observation_verdict(verdict, evidence)
     if not deferred and verdict in {"未達", "根拠不足"}:
-        return [f"{label}: {verdict}"]
+        hint = pending_separator_hint(verdict, evidence) if matched_deferred is not None else ""
+        return [f"{label}: {verdict}{hint}"]
 
     numbers = requirement_references(evidence) if verdict == "達成" or deferred else {}
     pending = {index: unit for index, unit in enumerate(units, 1) if index not in exclusions}
@@ -690,7 +691,8 @@ def validate_origin_verdicts(result: str, originals: Mapping[str, str], *, pendi
             rows = requirements.setdefault(name, {})
             accepted = verdict == "達成" or (pending_observation and pending_observation_verdict(verdict, evidence))
             if name in originals and (index in rows or not accepted):
-                errors.append(f"{name} 原文要求{index}: 重複または{verdict}{pending_separator_hint(verdict, evidence)}")
+                hint = pending_separator_hint(verdict, evidence) if pending_observation else ""
+                errors.append(f"{name} 原文要求{index}: 重複または{verdict}{hint}")
             rows[index] = (" ".join(quote.split()), verdict, evidence)
     for name, original in originals.items():
         passages = origin_units(original)
