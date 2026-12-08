@@ -103,7 +103,7 @@ process-loopは、ユーザーが望んだ要件を実装し、数時間後に�
   - GitHub上の対象リポジトリは、`agent-toolkit:process-wi/SKILL.md`「オーケストレーターの手順」で監査担当の起動の要否を決め、終了はスーパーバイザーの伝言で受け取る。
 - 処理可能なマージ用AWI（`atk wi list --jsonl`の`has_merge_branch`で見分ける）は、通常のAWIの新しいレーンより先に統合レーンで扱う。
   手順と取り込みの失敗は`agent-toolkit:implement/SKILL.md`「process-loopのレーン」に従う。
-- 通常のWIは、依存の解消と古さ（古い順）を基準に選ぶ。
+- 通常のWIは、依存の解消と古さ（古い順）を基準に選び、CIの成否の揺れを直すAWIは`agent-toolkit:process-wi/SKILL.md`「選定」のとおり先に選ぶ。
 - 対象・系統の範囲と所有の分け方は`agent-toolkit:process-wi`「対象と系統」、レーン数の上限、1レーンの件数の基本と減らす条件は`agent-toolkit:process-wi`「レーン分けと配分」に従う。
 - 並行するレーンの数は、この上限の内側で利用枠の残りと目的関数の制約で決める。
   利用枠の保護は該当エンジンの新規起動だけを止めるので、レーンは`agents start`で候補の選択を起動側に任せ、全候補の不可で失敗した時だけ見送って理由をturnの出力に残す。
