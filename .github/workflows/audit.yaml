@@ -161,7 +161,10 @@ jobs:
               failed=1
             elif [ "${audit_rc}" -ne 0 ]; then
               echo "::error::${lock}の監査でcargo-auditが異常終了しました。診断と接続を確認し、Auditを再実行してください。"
-              failed=1
+              # 異常終了はcargo-auditの終了コードを返し、脆弱性の検出（1）と区別する。先に失敗したロックの終了コードは保つ。
+              if [ "${failed}" -eq 0 ]; then
+                failed="${audit_rc}"
+              fi
             else
               echo "Rust監査完了: ${lock}に既知の脆弱性はありません。"
             fi

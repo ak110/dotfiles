@@ -266,8 +266,9 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument(
         "--published-head",
         help=(
-            "取得・検収済みの上流commitの完全OIDだけへfast-forwardする。HEADが先行していればHEADを保ち、"
-            "pluginの配布物をこのOIDの内容から作る。pullは行わない。"
+            "取得済みの追跡先に含まれる検収済みcommitの完全OIDまでfast-forwardし、それより後のcommitは取り込まない。"
+            "HEADが先行していればHEADを保ち、pluginの配布物をこのOIDの内容から作る。"
+            "公開中の配布物がこのOIDより新しければ作り直さない。pullは行わない。"
         ),
     )
     args = parser.parse_args([] if argv is None else argv)

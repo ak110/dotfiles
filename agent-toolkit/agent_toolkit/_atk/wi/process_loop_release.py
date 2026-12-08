@@ -7,8 +7,8 @@ from __future__ import annotations
 
 import time
 
-RELEASE_SLOT_HOURS = (8, 12, 17)
-"""リリースの便（ローカル時刻の時）。深夜の便は置かない。  pyfltr: allow-comment"""
+RELEASE_SLOT_HOURS = (3, 8, 12, 17, 22)
+"""リリースの便（ローカル時刻の時）。  pyfltr: allow-comment"""
 RELEASE_CUTOFF_SECONDS = 3600
 """便の締切は便の1時間前とする。締切までにCIが成功した候補だけを載せ、便の時刻までにmasterへ届ける。  pyfltr: allow-comment"""
 

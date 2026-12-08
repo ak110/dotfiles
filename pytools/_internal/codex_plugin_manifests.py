@@ -513,6 +513,7 @@ def repo_root() -> Path:
 class InstallSync(NamedTuple):
     changed: bool
     held_commits: int
+    kept_reason: str | None = None
 
 
 def sync_install(root: Path, *, published_head: str | None = None) -> InstallSync:
@@ -523,21 +524,31 @@ def sync_install(root: Path, *, published_head: str | None = None) -> InstallSyn
     作業ツリーを読み終えた後に判定するので、読み取りの間にHEADが進んだ場合も見送る。
     追跡先が無い作業ツリー（初回導入の直後など）は判定できず、配布物が無いと導入できないため公開する。
 
-    `published_head`（`update-dotfiles --published-head`の検収済み公開OID）がHEADより前にある時は、
+    `published_head`（`update-dotfiles --published-head`の検収済み公開OID）が追跡先に含まれ、HEADより前にある時は、
     作業ツリーを戻さずに公開OIDの内容と版から配布物を作って公開する。作業ツリーの派生JSONは今のHEADに合わせる。
+    公開中の配布物が`published_head`より新しい版なら作り直さず、理由を`kept_reason`に返す。
     pyfltr: allow-comment
     """
     expected, stale = _sync_outputs(root)
-    if published_head is not None and local_plugin_release.precedes_head(root, published_head):
-        with local_plugin_release.published_snapshot(root, published_head) as snapshot:
-            snapshot_expected, _ = _sync_outputs(snapshot)
-            outputs = _local_marketplace_outputs(snapshot, snapshot_expected, published=_Published(root, published_head))
-        return InstallSync(changed=local_plugin_release.publish(root, outputs) or stale, held_commits=0)
+    if published_head is not None:
+        reason = local_plugin_release.newer_release_reason(root, published_head)
+        if reason is not None:
+            return InstallSync(changed=stale, held_commits=0, kept_reason=reason)
+        if local_plugin_release.precedes_head(root, published_head):
+            with local_plugin_release.published_snapshot(root, published_head) as snapshot:
+                snapshot_expected, _ = _sync_outputs(snapshot)
+                outputs = _local_marketplace_outputs(snapshot, snapshot_expected, published=_Published(root, published_head))
+            changed = local_plugin_release.publish(root, outputs, source_commit=published_head)
+            return InstallSync(changed=changed or stale, held_commits=0)
     outputs = _local_marketplace_outputs(root, expected)
+    head = subprocess.run(  # noqa: S603
+        ["git", "rev-parse", "--verify", "--quiet", "HEAD"], cwd=root, check=False, capture_output=True, text=True
+    ).stdout.strip()
     held = local_plugin_release.unpublished_commits(root) or 0
     if held:
         return InstallSync(changed=stale, held_commits=held)
-    return InstallSync(changed=local_plugin_release.publish(root, outputs) or stale, held_commits=0)
+    changed = local_plugin_release.publish(root, outputs, source_commit=head or None)
+    return InstallSync(changed=changed or stale, held_commits=0)
 
 
 def _sync_outputs(root: Path) -> tuple[dict[Path, str], bool]:

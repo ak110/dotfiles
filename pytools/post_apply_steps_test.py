@@ -286,3 +286,23 @@ def test_held_codex_snapshot_reports_unpushed_commits(monkeypatch: pytest.Monkey
     assert outcome.notices[0].warning
     assert "未pushのcommitが3件" in outcome.notices[0].message
     assert "pushするか上流へ合わせて" in outcome.notices[0].message
+
+
+def test_kept_codex_snapshot_reports_reason(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(post_apply.setup_atk_launcher, "setup_atk_launcher", lambda _: post_apply_outcome.PostApplyOutcome())
+    monkeypatch.setattr(post_apply.codex_plugin_manifests, "repo_root", lambda: tmp_path)
+    monkeypatch.setattr(
+        post_apply.codex_plugin_manifests,
+        "sync_install",
+        lambda _root, **_kwargs: post_apply.codex_plugin_manifests.InstallSync(
+            changed=False, held_commits=0, kept_reason="公開中の配布物の元commit（b）が公開OID（a）より新しい"
+        ),
+    )
+
+    outcome = post_apply._sync_codex_plugin_manifests()
+
+    assert outcome.failure is None
+    assert not outcome.changed
+    assert len(outcome.notices) == 1
+    assert not outcome.notices[0].warning
+    assert "公開OID（a）より新しいため、ローカル導入用の配布物を作り直さず" in outcome.notices[0].message
