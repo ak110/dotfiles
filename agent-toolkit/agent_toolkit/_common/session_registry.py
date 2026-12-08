@@ -16,11 +16,13 @@ from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.process_identity import ProcessIdentity, recorded_processes
 from agent_toolkit._common.session_registry_state import (
+    RELEASED_IDENTITY_KEY,
     RELEASED_INFO_KEYS,
     RELEASED_RESUME_KEYS,
     PublicationState,
     Resolution,
     RunningOwnership,
+    released_identity,
     released_source,
 )
 from agent_toolkit._common.startup_features import StartupProfile
@@ -716,6 +718,8 @@ def release(
         instance = _recorded_server_instance(prior_payload)
         if instance is not None:
             payload["server_instance"] = instance
+        if (identity := released_identity(prior_payload)) is not None:
+            payload[RELEASED_IDENTITY_KEY] = identity
         turns = _recorded_interrupted_turns(prior_payload)
         if turns:
             payload["interrupted_turns"] = _interrupted_turns_payload(turns)
