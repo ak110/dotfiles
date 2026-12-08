@@ -5,6 +5,7 @@ import json
 import logging
 import pathlib
 from collections import defaultdict
+from collections.abc import Mapping
 
 from agent_toolkit._agents_server import delegation_ownership, shared_layout
 from agent_toolkit._agents_server.result_projection import public_notice
@@ -20,8 +21,11 @@ def recipient_matches(
     state_root: pathlib.Path | None = None,
     *,
     observed_writer: dict | None = None,
+    transfers: Mapping[str, delegation_ownership.Transfer] | None = None,
 ) -> bool | None:
-    if (transfer := delegation_ownership.lookup(session_id, state_root)) is not None:
+    """`transfers`を渡すと、移譲を照会せずにその写し（`lookup_many`の結果）から引く。  pyfltr: allow-comment"""
+    transfer = delegation_ownership.lookup(session_id, state_root) if transfers is None else transfers.get(session_id)
+    if transfer is not None:
         return (
             transfer.owner == recipient_session_id
             and root_session_id == transfer.source_root

@@ -70,6 +70,17 @@ def test_two_successors_cannot_take_the_same_child(tmp_path):
     assert ownership.children(chosen.owner, tmp_path) == [chosen]
 
 
+def test_lookup_many_answers_like_lookup_for_each_session(tmp_path, monkeypatch):
+    assert not ownership.lookup_many(["child-0"], tmp_path)
+    moved = [f"child-{index}" for index in range(0, 7, 2)]
+    for identifier in moved:
+        assert ownership.move(identifier, previous="former", successor="next", source=("initial", "root.json"), root=tmp_path)
+    monkeypatch.setattr(ownership, "_LOOKUP_CHUNK", 3)
+    asked = [f"child-{index}" for index in range(8)]
+    found = ownership.lookup_many(asked, tmp_path)
+    assert found == {identifier: ownership.lookup(identifier, tmp_path) for identifier in moved}
+
+
 def test_next_handoff_preserves_physical_parent(tmp_path):
     previous = ownership.move(
         "child",

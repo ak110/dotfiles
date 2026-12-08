@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import pathlib
+from collections.abc import Mapping
 from typing import Any
 
 from agent_toolkit._agents_server import (
@@ -69,6 +70,7 @@ def target_origins(
             (f"待機対象登録簿を読めません: {registry_error}", WaitExit.REGISTRY_UNREADABLE, _BROKEN_STATE_NEXT_ACTION),
         )
     transferred = _transfer_targets(recipient_session_id, state_root)
+    transfers = delegation_ownership.lookup_many(listed_ids | result_ids | registered_ids, state_root)
     # 古いhookが祖先の名前空間へ登録した対象は、本来の書込主体の通知を回収する権限を与えない。  # pyfltr: allow-comment
     owners = status_reader.load_root(root_session_id, state_root, reconcile_registry=False).sessions
     for session_id in registered_ids - transferred.keys():
@@ -83,6 +85,7 @@ def target_origins(
                 owner_status_file,
                 state_root,
                 observed_writer=owners,
+                transfers=transfers,
             )
             is False
         ):
@@ -116,11 +119,17 @@ def target_origins(
         ("transferred", transferred.keys()),
     ):
         for session_id in identifiers:
-            if origin == "transferred" or may_collect(session_id, recipient_session_id, state_root):
+            if origin == "transferred" or may_collect(session_id, recipient_session_id, state_root, transfers=transfers):
                 origins.setdefault(session_id, set()).add(origin)
     return origins, transferred, None
 
 
-def may_collect(session_id: str, recipient: str | None, state_root: pathlib.Path | None) -> bool:
-    transfer = delegation_ownership.lookup(session_id, state_root)
+def may_collect(
+    session_id: str,
+    recipient: str | None,
+    state_root: pathlib.Path | None,
+    *,
+    transfers: Mapping[str, delegation_ownership.Transfer] | None = None,
+) -> bool:
+    transfer = delegation_ownership.lookup(session_id, state_root) if transfers is None else transfers.get(session_id)
     return transfer is None or transfer.owner == recipient

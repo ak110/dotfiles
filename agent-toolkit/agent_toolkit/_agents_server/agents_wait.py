@@ -59,7 +59,7 @@ _LOCK_WAIT_SECONDS = 0.5
 def _poll_seconds(elapsed: float) -> float:
     """待機の開始からの経過秒に応じた次の確認までの秒数を返す。
 
-    待機の1周は全sessionの状態・通知・所有者の生存を読み直し、数十〜数百ミリ秒のCPUを使う。
+    待機の1周は状態投影と待ち行列を読み直し、案内しうる原本がある対象だけを所有・登録簿と照合する。
     オーケストレーターと各レーンが常に1本ずつ待機するため、待機が長引くほど周期を延ばして合計の負荷を抑える。
     結果の受け取りの遅れは最大でも最長の周期にとどまる。 pyfltr: allow-comment
     """
@@ -204,6 +204,27 @@ def wait_for_result(
             return route.wait(ordered_ids, released_interruptions, wakeup, started=started, deadline=deadline)
         finally:
             release_lock(lock_file)
+
+
+def _queued_session_ids(root: str, state_root: pathlib.Path | None) -> set[str] | None:
+    """rootの結果と通知の待ち行列にファイルを持つsessionを返す。読めない待ち行列があれば`None`（全sessionが候補）を返す。
+
+    結果と通知のファイル名は`<session_id>.json`か`<session_id>.<識別>.json`である。  pyfltr: allow-comment
+    """
+    identifiers: set[str] = set()
+    for directory in (shared_layout.results_directory(root, state_root), shared_layout.notices_directory(root, state_root)):
+        try:
+            with os.scandir(directory) as entries:
+                identifiers.update(entry.name.partition(".")[0] for entry in entries if entry.name.endswith(".json"))
+        except FileNotFoundError:
+            continue
+        except OSError:
+            return None
+    return identifiers
+
+
+def _may_contain(identifiers: set[str] | None, session_id: str) -> bool:
+    return identifiers is None or session_id in identifiers
 
 
 @dataclasses.dataclass(frozen=True)
@@ -443,6 +464,26 @@ class _Route:
                 snapshots[root] = wait_journal.read(wait_journal.journal_path(root, self.state_root))
             return snapshots[root]
 
+        listings: dict[str, set[str] | None] = {}
+
+        def queued_in(root: str) -> set[str] | None:
+            if root not in listings:
+                listings[root] = _queued_session_ids(root, self.state_root)
+            return listings[root]
+
+        elsewhere: list[set[str] | None] = []
+
+        def queued_elsewhere() -> set[str] | None:
+            # 所有者を失ったrootも登録簿が記録する起動時のrootも、自身以外のrootに含まれる。  # pyfltr: allow-comment
+            if not elsewhere:
+                union: set[str] | None = set()
+                for root in shared_layout.list_root_session_ids(self.state_root):
+                    if root != self.root_session_id:
+                        found = queued_in(root)
+                        union = None if found is None or union is None else union | found
+                elsewhere.append(union)
+            return elsewhere[0]
+
         status_paths = shared_layout.list_status_files(self.root_session_id, self.state_root)
         retry_status = wait_status.WaitRetryStatus(status_paths)
         owners = status_reader.load_root(self.root_session_id, self.state_root, reconcile_registry=False).sessions
@@ -451,12 +492,21 @@ class _Route:
         collected: list[_Collected] = []
         read_failure: str | None = None
         for session_id in ordered_ids:
-            if not wait_origins.may_collect(session_id, self.recipient, self.state_root):
-                continue
             grant = transferred.get(session_id)
             queue_root, queue_writer = (
                 (grant.source_root, grant.source_writer) if grant is not None else (self.root_session_id, self.writer)
             )
+            # 無変化の周回の仕事を対象数に比例させないため、所有・登録簿・所有プロセスの照合は、  # pyfltr: allow-comment
+            # 待ち行列・旧版の退避物・APIの再試行のどれかに項目がある対象に限る。  # pyfltr: allow-comment
+            if not (
+                session_id in self.legacy
+                or _may_contain(queued_in(queue_root), session_id)
+                or (grant is None and _may_contain(queued_elsewhere(), session_id))
+                or wait_status.unnotified_api_retry(retry_status.find(session_id), announced(queue_root)) is not None
+            ):
+                continue
+            if not wait_origins.may_collect(session_id, self.recipient, self.state_root):
+                continue
             if grant is None and owners.get(session_id, {}).get("owner_status_file") not in {None, self.writer}:
                 continue
             if grant is None and stranded_roots is None:
