@@ -17,7 +17,7 @@ from unittest.mock import Mock
 import psutil
 import pytest
 from agent_toolkit._common import windows_security
-from agent_toolkit._testing import helpers, late_descendant
+from agent_toolkit._testing import helpers, late_descendant, process_state
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
@@ -382,7 +382,7 @@ def test_public_job_limits_output_wait_after_parent_exit(
         assert str(job / "stdout.log") in stderr
         assert str(job / "stderr.log") in stderr
         assert "update-dotfilesを再実行" in stderr
-        assert not psutil.pid_exists(int(output_child.read_text(encoding="utf-8")))
+        assert process_state.stopped(int(output_child.read_text(encoding="utf-8")))
         retrieved = _invoke(project, "job", job.name)
         assert retrieved.returncode == controller.returncode
         saved = (job / "stderr.log").read_text(encoding="utf-8")

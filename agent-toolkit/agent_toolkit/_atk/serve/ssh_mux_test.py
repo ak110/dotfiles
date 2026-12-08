@@ -9,10 +9,10 @@ import threading
 import time
 import typing
 
-import psutil
 import pytest
 
 from agent_toolkit._atk.serve import remote, ssh_mux, ssh_mux_server, ssh_transport
+from agent_toolkit._testing import process_state
 
 _BOOTSTRAP = remote.mux_server_argv("3.15")[-1].strip('"')
 _PYTHON = f'"{sys.executable}" -I -c'
@@ -167,10 +167,10 @@ async def test_kill_and_timeout_stop_the_remote_command() -> None:
         process.kill()
         assert await asyncio.wait_for(process.wait(), 1) == 255
         for _ in range(100):
-            if not psutil.pid_exists(remote_pid):
+            if process_state.stopped(remote_pid):
                 break
             await asyncio.sleep(0.05)
-        assert not psutil.pid_exists(remote_pid)
+        assert process_state.stopped(remote_pid)
         with pytest.raises(subprocess.TimeoutExpired):
             await asyncio.to_thread(ssh_mux.run, _ssh(token, sleeper), input=None, timeout=0.5)
         with pytest.raises(subprocess.TimeoutExpired):
