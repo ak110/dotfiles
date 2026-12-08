@@ -17,21 +17,45 @@ _STATUS_RE = re.compile(r"<status>(completed|failed)</status>")
 _OUTPUT_RE = re.compile(r"<output-file>([^<]+)</output-file>")
 _EXIT_RE = re.compile(r"<summary>[^\n]*?exit code ([0-9]+)\)?</summary>")
 _READ_COMMANDS = frozenset({"cat", "head", "less", "more", "sed", "tail", "wc", "grep", "rg"})
+# 引用符・逆斜線・制御文字・非ASCIIを除く印字可能なASCII。JSONの文字列へ書いても同じバイト列のまま残る。  pyfltr: allow-comment
+_VERBATIM_PATH_RE = re.compile(r"[\x20\x21\x23-\x5b\x5d-\x7e]+")
 
 
 def command_reads_path(command: str, paths: set[str]) -> bool:
-    if not paths:
+    return bool(paths) and any(token in paths for token in _read_operands(command))
+
+
+def reads_pending_output(command: str, transcript_path: str, session_id: str) -> bool:
+    """コマンドが未完了の背景Bashの出力ファイルを読むかを返す。  pyfltr: allow-comment
+
+    出力パスは記録の本文の絶対パスに限るため、読み取りの引数に絶対パスが無いか、
+    どの引数も記録のバイト列に現れなければ、記録を解釈せずに偽を返す。
+    大きな記録でBashのたびに全体を解釈する所要を、出力ファイルを読む呼び出しだけに限るためである。
+    """
+    operands = {token for token in _read_operands(command) if token.startswith("/")}
+    if not operands or _absent_from_record(operands, transcript_path):
         return False
+    return command_reads_path(command, pending_task_output_paths(transcript_path, session_id))
+
+
+def _read_operands(command: str) -> list[str]:
+    operands: list[str] = []
     for segment in split_bash_segments(command):
         try:
             tokens = split_words(segment)
         except ValueError:
             continue
-        if not tokens or pathlib.PurePath(tokens[0]).name not in _READ_COMMANDS:
-            continue
-        if any(token in paths for token in tokens[1:]):
-            return True
-    return False
+        if tokens and pathlib.PurePath(tokens[0]).name in _READ_COMMANDS:
+            operands.extend(tokens[1:])
+    return operands
+
+
+def _absent_from_record(operands: set[str], transcript_path: str) -> bool:
+    """JSONの文字列で書き換わらない文字だけのパスが、どれも記録に無いと確かめられた時だけ真を返す。  pyfltr: allow-comment"""
+    if not all(_VERBATIM_PATH_RE.fullmatch(operand) for operand in operands):
+        return False
+    data = transcript.read_transcript_bytes(transcript_path)
+    return data is not None and not any(operand.encode("ascii") in data for operand in operands)
 
 
 def pending_bash_task_ids(transcript_path: str, session_id: str) -> set[str]:

@@ -246,6 +246,42 @@ def test_command_reads_path_only_for_read_command_operand() -> None:
     assert not subject.command_reads_path("cat /tmp/other.output", paths)
 
 
+@pytest.mark.parametrize(
+    ("command", "parsed"),
+    [
+        ("ls -la /tmp", False),
+        ("cat relative.output", False),
+        ("cat /tmp/absent.output", False),
+        ("tail /tmp/bg-1.output", True),
+        ('cat "/tmp/quote\\"d.output"', True),
+        ("cat /tmp/日本語.output", True),
+    ],
+)
+def test_reads_pending_output_parses_record_only_when_operand_may_be_output(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, command: str, parsed: bool
+) -> None:
+    transcript = tmp_path / "transcript.jsonl"
+    transcript.write_text(json.dumps({"text": "Output is being written to: /tmp/bg-1.output"}) + "\n", encoding="utf-8")
+    calls: list[str] = []
+
+    def _pending(path: str, _session_id: str) -> set[str]:
+        calls.append(path)
+        return {"/tmp/bg-1.output"}
+
+    monkeypatch.setattr(subject, "pending_task_output_paths", _pending)
+
+    assert subject.reads_pending_output(command, str(transcript), "sid") is (command == "tail /tmp/bg-1.output")
+    assert bool(calls) is parsed
+
+
+def test_reads_pending_output_parses_record_when_record_is_unreadable(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(subject, "pending_task_output_paths", lambda *_args: {"/tmp/bg-1.output"})
+
+    assert subject.reads_pending_output("cat /tmp/bg-1.output", str(tmp_path / "missing.jsonl"), "sid")
+
+
 def test_pretooluse_warns_only_for_pending_output_in_mixed_tasks(tmp_path, capsys) -> None:
     sid = "mixed-tasks"
     pending = str(tmp_path / "pending.output")
