@@ -801,6 +801,10 @@ Claude Codeでは`subagent_type: "fork"`（対話のセッションだけで有�
 分担の要否はbugfixで決め、分担は`agent-toolkit:delegate/roles/similar-review.parent.md`で起動する。
 AWIの登録時に確定した調査は、対象の変化か新しい証拠がある時だけ見直す。
 
+## 是正への再発防止の検収
+
+bugfixの「記録」が求める報告前の独立した検収は、`agent-toolkit:delegate/roles/recurrence-review.parent.md`で起動する。
+
 ## コンテキスト消費が大きい調査の切り出し
 
 大量の読み取りを委譲元のコンテキストの外で済ませ、全体像と結論の統合は委譲元が持つ。

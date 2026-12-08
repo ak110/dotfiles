@@ -38,6 +38,7 @@ GENERATORS = (
 )
 RETURN_TARGETS = (
     ("similar-review", "skills/delegate/roles/similar-review.parent.md", "類似見直し担当の返却契約", 2),
+    ("recurrence-review", "skills/delegate/roles/recurrence-review.parent.md", "再発防止の検収担当の返却契約", 2),
     ("exec", "skills/delegate/roles/exec.parent.md", "レーン担当の返却契約", 2),
     ("exec-review", "skills/delegate/roles/exec-review.parent.md", "実行レビューの返却契約", 2),
     ("reader-fit-review", "skills/delegate/roles/reader-fit-review.parent.md", "読者別探索の返却契約", 2),
