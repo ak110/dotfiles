@@ -198,15 +198,22 @@ export async function runPending(key, {container, button}, operation) {
   if (wiState.pendingOperations.has(key)) return undefined;
   wiState.pendingOperations.add(key);
   const controls = Array.from(container.querySelectorAll('input, select, textarea, button'))
-    .filter(control => !control.classList.contains('dialog-close'));
+    .filter(control => control !== button && !control.classList.contains('dialog-close'));
   const previous = controls.map(control => control.disabled);
   controls.forEach(control => { control.disabled = true; });
-  button.disabled = true;
+  const ignorePress = event => {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  };
+  button.addEventListener('click', ignorePress, true);
+  button.setAttribute('aria-disabled', 'true');
   button.classList.add('is-pending');
   button.setAttribute('aria-busy', 'true');
   container.setAttribute('aria-busy', 'true');
   const restorePendingState = () => {
     controls.forEach((control, index) => { control.disabled = previous[index]; });
+    button.removeEventListener('click', ignorePress, true);
+    button.removeAttribute('aria-disabled');
     button.classList.remove('is-pending');
     button.setAttribute('aria-busy', 'false');
     container.setAttribute('aria-busy', 'false');

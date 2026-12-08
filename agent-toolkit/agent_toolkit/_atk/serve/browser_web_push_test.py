@@ -95,9 +95,10 @@ async def test_worker_displays_notification_without_work_item_page(
         async with page.expect_response(
             lambda response: "/api/web-push" in response.url and response.request.method == "POST"
         ) as pending:
-            await subscribe.click()
+            await subscribe.focus()
+            await subscribe.press("Enter")
         assert await (await pending.value).json() == {"subscribed": True}
-        await playwright.async_api.expect(page.get_by_role("button", name="Web Pushを解除")).to_be_visible()
+        await playwright.async_api.expect(page.get_by_role("button", name="Web Pushを解除")).to_be_focused()
 
         item = "20261125-231000-001.md"
         async with page.expect_response(

@@ -391,8 +391,12 @@ async def test_settings_engine_order_shows_reordered_candidates_and_applies(
     await playwright.async_api.expect(engine_order.get_by_role("columnheader", name="適用後（未適用）")).to_be_visible()
     await playwright.async_api.expect(engine_order.get_by_role("columnheader", name="今")).to_have_count(0)
     assert not config_settings.load_config()
-    await engine_order.get_by_role("button", name="適用").click()
+    apply = engine_order.get_by_role("button", name="適用")
+    await apply.focus()
+    await apply.press("Enter")
     await playwright.async_api.expect(engine_order.get_by_role("status")).to_have_text("claude-primary を保存しました。")
+    await playwright.async_api.expect(apply).to_be_disabled()
+    await playwright.async_api.expect(apply).to_be_focused()
     assert all(
         config_settings.load_config()[name] == value
         for name, value in config_settings.ENGINE_ORDER_MODELS["claude-primary"].items()
