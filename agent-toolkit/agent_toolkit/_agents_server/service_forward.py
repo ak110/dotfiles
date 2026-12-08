@@ -3,6 +3,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
+import math
 import os
 import pathlib
 import signal
@@ -61,6 +62,8 @@ def _add_service_diagnostic(error: Exception, directory: pathlib.Path, generatio
 
 
 DEFER_PUBLISH_ENV = "AGENT_TOOLKIT_DEFER_SERVICE_PUBLISH"
+# pyfltr: allow-comment 実launcherを子として起動する試験で、負荷で延びた起動がreadyの期限で失敗しないようにする内部値。
+READY_UNBOUNDED_ENV = "AGENT_TOOLKIT_SERVICE_READY_UNBOUNDED"
 
 
 INHERITED_JOB_WARNING = with_next_action(
@@ -304,7 +307,7 @@ def ensure_service(
                             int(native_process._handle),  # pylint: disable=no-member,protected-access
                             process.pid,
                         )
-                    deadline = time.monotonic() + 30.0
+                    deadline = math.inf if caller.environment.get(READY_UNBOUNDED_ENV) == "1" else time.monotonic() + 30.0
                     while True:
                         record = json.loads(ready.read_text(encoding="utf-8")) if ready.exists() else None
                         # サービスは受付を始めてから自身の記録を置く。その間に前回の記録で接続すると、
