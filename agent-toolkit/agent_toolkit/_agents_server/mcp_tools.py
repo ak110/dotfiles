@@ -49,6 +49,7 @@ from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.send_to_user import (
     CLAUDE_TOOL_NAME,
     COMPLETION_KIND,
+    DELIVERED_NEXT_ACTION,
     UNKNOWN_DELIVERY_ACTION,
     normalize_completion_message,
 )
@@ -483,6 +484,8 @@ async def send_to_user(
         )
     ):
         guidance += "\n本文は表示済みだが、誤検出の申告は記録できなかった。本文は再掲しない。"
+    if result.get("ok") is True:
+        result["next_action"] = DELIVERED_NEXT_ACTION
     relayed = result.pop("warnings", None)
     warnings = [
         text

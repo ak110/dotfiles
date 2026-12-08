@@ -61,6 +61,19 @@ def wait_gone(owner: process_identity.ProcessIdentity) -> None:
         time.sleep(0.05)
 
 
+OVERLONG_WORD = "x" * 4097
+"""シェル本文の判定不能の経路を試す語。本文全体のパスの解決を、基点の長さによらずENAMETOOLONGにする。  pyfltr: allow-comment
+
+Linuxのパスの解決は、存在しない要素で先にENOENTを返して続けるため、長い要素だけではENAMETOOLONGにならない。
+本文全体がPATH_MAX（4096バイト）を超えた時だけその経路に入るため、この語だけで上限を超える長さにする。
+"""
+
+
+def assert_overlong_shell_body(body: str) -> None:
+    candidate = body.split("=", 1)[-1]
+    assert len(os.fsencode(candidate)) > 4096, "本文が判定不能の経路に入る長さに届かない"
+
+
 # Claude Code 2.1.337のBashツールの本文の前置き（2026-12-07、euryale）。パスは試験用。  # pyfltr: allow-comment
 CLAUDE_BASH_HEAD = """source {snapshot} 2>/dev/null || true && export PATH={scripts}:"$PATH"
 export AGENT_TOOLKIT_RUNTIME_DATA={data}

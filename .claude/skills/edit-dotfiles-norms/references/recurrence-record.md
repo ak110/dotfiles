@@ -1,9 +1,5 @@
 # 再発と撤去の記録の手順
 
-  ```sh
-  atk wi effect-check <元のAWI> --worktree <対象worktree> --file <元の対策で変更したファイル> --verdict insufficient --checked-on <判定日> --review-record <判定の記録位置> --corrective-awi <是正するAWI>
-  ```
-
 ## 撤去の記録
 
 撤去するcommitの本文に`撤去:`で始まる行を置き、同じ行に理由の要約、方針の所在、再導入の条件、`由来:`、`観測:`を書く。

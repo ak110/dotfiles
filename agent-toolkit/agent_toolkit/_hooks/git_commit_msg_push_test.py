@@ -169,3 +169,15 @@ def test_unreadable_range_passes_with_warning(
 
     assert git_commit_msg.run_hook("pre-push", ["origin", "unused"], hooks) == 0
     assert "pushするcommitの書式を検査できなかった" in capsys.readouterr().err
+
+
+def test_rejects_agent_commit_with_wi_line_outside_trailers(repo: pathlib.Path) -> None:
+    _publish_base(repo)
+    published = _remote_head(repo)
+    _commit(repo, f"件名\n\n本文\n\nWI: 20261207-014301-001.md\n\n{_TRAILER}")
+
+    rejected = _git(repo, "push", "origin", "main")
+
+    assert rejected.returncode != 0
+    assert "`trailer`として読まれない" in rejected.stderr
+    assert _remote_head(repo) == published

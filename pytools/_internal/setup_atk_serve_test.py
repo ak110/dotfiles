@@ -7,12 +7,14 @@
 
 import json
 import pathlib
+import re
 import stat
 import subprocess
 import typing
 
 import pytest
 from agent_toolkit._atk import config as toolkit_config
+from agent_toolkit._atk.serve import remote_reads
 
 from pytools._internal import common, host_roles, setup_atk_serve, systemd_user_unit
 
@@ -548,3 +550,10 @@ class TestRunCodeRevision:
         monkeypatch.setattr(systemd_user_unit, "setup", lambda **kwargs: True)
 
         assert setup_atk_serve.run().failure is None
+
+
+def test_remote_read_stop_leaves_room_within_the_unit_stop_timeout() -> None:
+    """遠隔取得の回収の待ちを強制終了までの時間の半分以下に収め、他の停止処理の余地を残す。  pyfltr: allow-comment"""
+    match = re.search(r"^TimeoutStopSec=(\d+)$", setup_atk_serve._UNIT_CONTENT, re.MULTILINE)  # pylint: disable=protected-access
+    assert match is not None
+    assert int(match.group(1)) >= remote_reads.STOP_SECONDS * 2

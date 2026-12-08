@@ -7,7 +7,7 @@ from typing import Any
 import quart
 
 from agent_toolkit._atk import config, config_settings, config_usage, payg_peers, usage_refresh
-from agent_toolkit._atk.serve import settings_routes, usage_exchange
+from agent_toolkit._atk.serve import remote_reads, settings_routes, usage_exchange
 from agent_toolkit._atk.serve.shell_routes import json_no_store, no_store, render_index, safe_base_path
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import claude_quota_guard, payg_budget, process_tree, usage_observation, usage_settings
@@ -163,7 +163,9 @@ def register_usage_routes(app: quart.Quart) -> None:
 
     async def refresh_remote_usage(host: str) -> None:
         try:
-            result = await asyncio.to_thread(_remote_usage, host)
+            result = await remote_reads.run(app, _remote_usage, host)
+        except remote_reads.Stopped:
+            return
         finally:
             remote_checked[host] = time.monotonic()
         previous = remote_usage.get(host, {})

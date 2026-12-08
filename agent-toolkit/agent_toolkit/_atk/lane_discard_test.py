@@ -16,6 +16,12 @@ from agent_toolkit._testing.lane_support import _create, _create_in, _invoke, _s
 pytestmark = pytest.mark.cpu_limit(3.0, reason="実Gitの隔離したレーン資源を公開CLIで回収・保持する。")
 
 
+@pytest.fixture(autouse=True)
+def _no_delegate_leftovers(monkeypatch: pytest.MonkeyPatch) -> None:
+    """利用中は`process_activity`の偽装で表し、委譲先の残りのCLIの照合に実OSを走査させない。  pyfltr: allow-comment"""
+    monkeypatch.setattr(lane_activity, "released_delegate_leftovers", lambda _worktree: [])
+
+
 @pytest.fixture(name="idle_lane")
 def _idle_lane(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(lane_activity, "process_activity", lambda _worktree: None)

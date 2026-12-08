@@ -1,3 +1,4 @@
+import os
 import pathlib
 import threading
 import time
@@ -10,6 +11,8 @@ from agent_toolkit._common import short_pytest
 
 @pytest.fixture(name="project")
 def _project(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
+    for name in [name for name in os.environ if name.endswith(("_INTERLEAVINGS", "_INTERLEAVINGS_MUTANT"))]:
+        monkeypatch.delenv(name)
     for name in ("a_test.py", "b_test.py", "slow_test.py"):
         (tmp_path / name).write_text("def test_sample():\n    pass\n", encoding="utf-8")
     (tmp_path / "package").mkdir()
@@ -42,6 +45,14 @@ def test_targets_are_short_limits_count_and_recorded_duration(
     project: pathlib.Path, targets: list[str], expected: bool
 ) -> None:
     assert short_pytest.targets_are_short(targets, project, project) is expected
+
+
+@pytest.mark.parametrize("name", ["AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS", "AGENT_TOOLKIT_LANE_ALLOCATION_INTERLEAVINGS_MUTANT"])
+def test_targets_are_not_short_while_an_exhaustive_check_is_requested(
+    project: pathlib.Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    monkeypatch.setenv(name, "all")
+    assert not short_pytest.targets_are_short(["b_test.py"], project, project)
 
 
 def test_targets_are_resolved_against_the_root_of_the_recorded_node_ids(project: pathlib.Path) -> None:
@@ -81,6 +92,14 @@ def test_pytest_arguments_find_the_pytest_launch(argv: list[str], expected: list
         (["-mbrowser", "b_test.py"], False),
         (["--test-shard=1/2", "b_test.py"], False),
         (["-p", "other_plugin", "b_test.py"], False),
+        (["-p", "no:cacheprovider", "b_test.py"], True),
+        (["-pno:cacheprovider", "-p", "no:randomly", "b_test.py"], True),
+        (["-p", "no:agent_toolkit._testing.pytest_plugin", "b_test.py"], False),
+        (["-p", "no:dotfiles-xdist-stop", "b_test.py"], False),
+        (["-pno:xdist", "b_test.py"], False),
+        (["-p", "no:timeout", "b_test.py"], False),
+        (["-p", "no:", "b_test.py"], False),
+        (["b_test.py", "-p"], False),
         (["--unknown-value", "x", "b_test.py"], False),
         (["package"], False),
         ([], False),

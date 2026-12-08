@@ -606,7 +606,10 @@ def _check_exec_review_materials(params: Mapping[str, str]) -> None:
             raise _material_error("WI記録", f"AWI本文を取得できません: {', '.join(missing)}")
         inputs = {path.name: (path, text) for path, _repo, text, _state, _kind in selected}
     texts = {name: text for name, (_path, text) in inputs.items()}
-    required = review_contract.condition_requirements(texts)
+    try:
+        required = review_contract.condition_requirements(texts)
+    except ValueError as error:
+        raise _material_error("WI記録", f"AWI本文の項目番号を数えられない: {error}") from error
     if not required:
         return
     value = params.get("review_contract", "")

@@ -17,7 +17,14 @@ from collections.abc import Generator
 
 import psutil
 import yaml
-from agent_toolkit._common import commit_hook_environment, delegated_session, git_invocation, next_action, process_tree
+from agent_toolkit._common import (
+    commit_hook_environment,
+    delegated_session,
+    git_invocation,
+    next_action,
+    process_tree,
+    slot_wait_notice,
+)
 from agent_toolkit._git import command as git_command
 from pyfltr.command import execution_slot
 
@@ -248,6 +255,9 @@ def main(argv: list[str] | None = None) -> int:
                 label="git commit",
                 should_abort=lambda: time.monotonic() >= deadline,
                 priority=delegated_session.slot_priority(os.environ),
+                on_wait=slot_wait_notice.notifier(
+                    "atk run-script commit-with-timeout", "commitを開始する", "待機時間は`--timeout`の上限に含まれる"
+                ),
             )
         )
         with (

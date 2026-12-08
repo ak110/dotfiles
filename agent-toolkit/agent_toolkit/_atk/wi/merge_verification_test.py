@@ -137,16 +137,19 @@ def test_does_not_count_unrelated_or_skipped_ci(monkeypatch, workflow, jobs, all
             merge_verification.check(_body(), head=_COMMIT)
 
 
-def test_dotfiles_requires_all_pytest_jobs_and_allows_other_skips():
+def test_skips_are_allowed_only_for_non_test_jobs():
     jobs = [
         {"name": name, "conclusion": "success"}
         for name in ("pytest (3.15)", "pytest-toolkit (3.15)", *(f"pytest-toolkit (3.15, {i}/3)" for i in range(1, 4)))
     ]
     jobs.append({"name": "plugin-version", "conclusion": "skipped"})
-    assert merge_verification._configured_checks_executed(jobs, dotfiles=True)  # pylint: disable=protected-access
+    assert merge_verification._configured_checks_executed(jobs)  # pylint: disable=protected-access
     jobs[2]["conclusion"] = "skipped"
-    assert not merge_verification._configured_checks_executed(jobs, dotfiles=True)  # pylint: disable=protected-access
-    assert not merge_verification._configured_checks_executed(jobs[3:], dotfiles=True)  # pylint: disable=protected-access
+    assert not merge_verification._configured_checks_executed(jobs)  # pylint: disable=protected-access
+    assert not merge_verification._configured_checks_executed(jobs[-1:])  # pylint: disable=protected-access
+    assert merge_verification._configured_checks_executed(  # pylint: disable=protected-access
+        [{"name": "lint", "conclusion": "failure", "allowFailure": True}, {"name": "test", "conclusion": "success"}]
+    )
 
 
 @pytest.mark.parametrize(

@@ -488,9 +488,8 @@ def test_first_write_does_not_wait_for_pressure_sweep(
         decision.write_text(review_table_support.repair_decision(), encoding="utf-8")
         args = ["review-table", "respond", str(target), "--row-id=1", f"--decision-file={decision}"]
     else:
-        target = tmp_path / "plan.md"
-        target.write_text("## 進捗ログ\n\n| 日時 | 完了した工程 | 結果・特記事項 |\n| --- | --- | --- |\n", encoding="utf-8")
-        args = ["run-script", "plan-progress", "--", str(target), "--completed-step=試験", "--result=修正した"]
+        target = tmp_path / "handoff.md"
+        args = ["run-script", "plan-progress", "--", str(target), "--handoff", "--completed-step=試験", "--result=修正した"]
 
     delay = tmp_path / "sitecustomize.py"
     delay.write_text(

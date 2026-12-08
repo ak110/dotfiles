@@ -151,3 +151,27 @@ def test_key_references_resolve_in_prose_and_code(add: Callable[..., int], tmp_p
     other = tmp_path / "second.md"
     other.write_text(second, encoding="utf-8")
     assert add(first, "--body-file", str(other)) == 0
+
+
+def test_append_rejects_appendix_requirement_heading_outside_the_decided_names(
+    stored: pathlib.Path, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = _write_awi_file(stored, "append.md", body=AGENT_AWI_BODY, source="agent")
+    before = path.read_bytes()
+
+    with pytest.raises(SystemExit) as rejected:
+        atk.main(
+            _edit_body_args(tmp_path, "append.md", "## 追記: 足す\n\n### 反映内容3への追加: 理由\n\n- 足す。", append=True),
+            home=tmp_path,
+        )
+    assert rejected.value.code == 1
+    error = capsys.readouterr().err
+    assert "「## 追記: 足す」の下の「### 反映内容3への追加: 理由」" in error
+    assert "### 反映内容と反映先（追加）・### 完成条件（追加）・### ユーザー指摘の逐語引用（追加）" in error
+    assert path.read_bytes() == before
+
+    appendix = "## 追記: 足す\n\n### 反映内容と反映先（追加）\n\n3. 足す。\n\n### 原因分析（追加）\n\n- 原因。"
+    with pytest.raises(SystemExit) as accepted:
+        atk.main(_edit_body_args(tmp_path, "append.md", appendix, append=True), home=tmp_path)
+    assert accepted.value.code == 0
+    assert path.read_text(encoding="utf-8").endswith("- 原因。")

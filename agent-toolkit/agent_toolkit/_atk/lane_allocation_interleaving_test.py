@@ -27,6 +27,7 @@ from agent_toolkit._atk import lane, lane_cleanup, lane_create, lane_integration
 from agent_toolkit._atk.wi import lease
 from agent_toolkit._common import state_paths
 from agent_toolkit._testing import git_repository
+from agent_toolkit._testing.exhaustive_marks import HEAVY_SCENARIO_MARKS
 
 _X = "20261207-110000-001.md"
 _Y = "20261207-110000-002.md"
@@ -398,9 +399,12 @@ def _check(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, scenario: _S
         pytest.param(
             scenario,
             id=scenario.key,
-            marks=pytest.mark.skipif(
-                not _EXHAUSTIVE,
-                reason="実Gitの順序の列挙は重いため通常の試験から外す。実行方法は.claude/skills/lane-allocation-interleavings/SKILL.md",
+            marks=(
+                pytest.mark.skipif(
+                    not _EXHAUSTIVE,
+                    reason="実Gitの順序の列挙は重いため通常の試験から外す。実行方法は.claude/skills/lane-allocation-interleavings/SKILL.md",
+                ),
+                *HEAVY_SCENARIO_MARKS,
             ),
         )
         for scenario in _SCENARIOS

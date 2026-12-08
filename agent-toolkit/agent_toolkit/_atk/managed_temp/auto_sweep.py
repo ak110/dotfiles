@@ -12,7 +12,7 @@ import threading
 from agent_toolkit._atk import outcome, trial_worktree
 from agent_toolkit._atk.managed_temp import paths, sweep
 from agent_toolkit._atk.managed_temp.errors import ManagedTempError
-from agent_toolkit._common import environment_usage, plugin_environment
+from agent_toolkit._common import environment_usage, inherited_venv, plugin_environment
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.windows_job import HIDDEN_DETACHED_CREATIONFLAGS
 
@@ -47,6 +47,7 @@ def _start_worker() -> None:
     root = str(pathlib.Path(__file__).resolve().parents[3])
     previous = environment.get("PYTHONPATH")
     environment["PYTHONPATH"] = root + (os.pathsep + previous if previous else "")
+    inherited_venv.record_launch_value(environment, "PYTHONPATH", previous)
     # 子が親のパイプを保持するとCLI終了後も呼び出し元が待つ。  # pyfltr: allow-comment
     worker = subprocess.Popen(  # noqa: SIM115  # pylint: disable=consider-using-with
         [sys.executable, "-P", "-m", "agent_toolkit._atk.managed_temp.auto_sweep"],

@@ -21,6 +21,7 @@ from agent_toolkit._testing import git_repository, review_bodies
 from agent_toolkit._testing.agents_server_support import (
     BlockingContinuationClaudeClient,
     FailedResumeBackend,
+    FakeBackend,
     _actionable_message,
     _assert_no_forbidden_keys,
     _complete,
@@ -460,6 +461,29 @@ async def test_send_message_timeout_reports_undetermined_delivery(
         assert "未配送と確かめられた場合だけ" in _actionable_message(raised.value)
 
 
+_SEND_HANG_GUARD = 30.0
+
+
+def _expire_send_timeout_after_delivery(delayed: pytest.MonkeyPatch, backend: FakeBackend, session: state.SessionState) -> None:
+    """送信の後で`send_message`の期限を今へ縮め、実時間に頼らず送信後の時間切れを起こす。  pyfltr: allow-comment"""
+    scopes: list[asyncio.Timeout] = []
+    original_timeout = asyncio.timeout
+
+    def recording_timeout(delay: float | None) -> asyncio.Timeout:
+        scope = original_timeout(delay)
+        if delay == _SEND_HANG_GUARD:
+            scopes.append(scope)
+        return scope
+
+    async def expire_after_send() -> None:
+        if backend.send_calls:
+            scopes[-1].reschedule(asyncio.get_running_loop().time())
+            await asyncio.Event().wait()
+
+    delayed.setattr(asyncio, "timeout", recording_timeout)
+    delayed.setattr(session, "drain_registration", expire_after_send)
+
+
 @pytest.mark.asyncio
 async def test_send_message_timeout_after_delivery_returns_confirmed_outcome(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
@@ -469,13 +493,9 @@ async def test_send_message_timeout_after_delivery_returns_confirmed_outcome(
         predecessor.turn_id = "turn-1"
         manager.sessions[predecessor.session_id] = predecessor
 
-        async def persist_after_send() -> None:
-            if backend.send_calls:
-                await asyncio.Event().wait()
-
         with monkeypatch.context() as delayed:
-            delayed.setattr(predecessor, "drain_registration", persist_after_send)
-            response = await manager.send_message(predecessor.session_id, "継続", timeout=0.05)
+            _expire_send_timeout_after_delivery(delayed, backend, predecessor)
+            response = await manager.send_message(predecessor.session_id, "継続", timeout=_SEND_HANG_GUARD)
         assert response["delivery"] == "steered" and backend.send_calls == 1
         assert response["warnings"][0]["scope"] == "post-delivery"
 
@@ -489,14 +509,10 @@ async def test_send_message_timeout_does_not_confirm_ambiguous_delivery(
         _complete(predecessor)
         manager.sessions[predecessor.session_id] = predecessor
 
-        async def persist_after_send() -> None:
-            if backend.send_calls:
-                await asyncio.Event().wait()
-
         with monkeypatch.context() as delayed:
-            delayed.setattr(predecessor, "drain_registration", persist_after_send)
+            _expire_send_timeout_after_delivery(delayed, backend, predecessor)
             with pytest.raises(TimeoutError, match="delivery is undetermined") as raised:
-                await manager.send_message(predecessor.session_id, "継続", timeout=0.05)
+                await manager.send_message(predecessor.session_id, "継続", timeout=_SEND_HANG_GUARD)
         assert backend.send_calls == 1
         message = _actionable_message(raised.value)
         assert "配送結果は確定" not in message

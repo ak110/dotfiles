@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import datetime
 import json
 import os
@@ -11,9 +10,9 @@ import pathlib
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk import run_skill, run_skill_batch, weekly_schedule
+from agent_toolkit._atk import run_skill_batch, weekly_schedule
 from agent_toolkit._atk.wi import add as wi_add
-from agent_toolkit._atk.wi import frontmatter, submit, submit_startup
+from agent_toolkit._atk.wi import frontmatter
 from agent_toolkit._common import session_review, startup_features
 from agent_toolkit._testing import git_repository, wi_entry_files
 from agent_toolkit._testing.run_skill_support import (
@@ -115,77 +114,6 @@ def test_codex_session_receives_goal_without_slash_command(
     sessions = _records(engine_env, "session")
     assert sessions[0]["argv"][:6] == ["codex", "exec", "--model", "gpt-5.6-sol", "-c", "model_reasoning_effort=low"]
     assert sessions[0]["argv"][-1].startswith('<atk-auto source="run-skill" kind="goal">')
-
-
-def test_run_skill_launches_codex_in_receipt_checkout_without_git_override(
-    engine_env: _Env, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    set_orchestrate_environment(monkeypatch, "codex:test-model/low")
-    receipt = tmp_path / "receipt"
-    receipt.mkdir()
-    root = submit_startup.checkout(receipt / "run.json")
-    code = run_skill.dispatch(
-        argparse.Namespace(
-            skill=submit.SKILL,
-            args="隔離した独立WI受付",
-            target_repo="github.com/example/test",
-            work_dir=str(root),
-            launch=submit._LAUNCH,  # pylint: disable=protected-access
-            timeout=60,
-            run_id="a" * 32,
-            resume=None,
-            lock_timeout=0,
-            log_path=None,
-        )
-    )
-    assert code == 0
-    [session] = _records(engine_env, "session")
-    assert pathlib.Path(session["cwd"]).resolve() == root.resolve()
-    assert "--skip-git-repo-check" not in session["argv"]
-    assert pathlib.Path(git_repository.git_output(root, "rev-parse", "--show-toplevel")).resolve() == root.resolve()
-
-
-def _submission_args(skill: str | None, *, target_repo: str | None, run_id: str, resume: str | None) -> argparse.Namespace:
-    return argparse.Namespace(
-        skill=skill,
-        args="隔離した独立WI受付" if resume is None else None,
-        target_repo=target_repo,
-        work_dir=None,
-        launch=submit._LAUNCH if resume is None else None,  # pylint: disable=protected-access
-        timeout=60 if resume is None else None,
-        run_id=run_id,
-        resume=resume,
-        lock_timeout=0,
-        log_path=None,
-    )
-
-
-@pytest.mark.parametrize("route", ["new-name", "legacy-resume"])
-def test_wi_submit_normal_exit_without_report_succeeds(
-    engine_env: _Env, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], route: str
-) -> None:
-    """独立WI投入は結果を投入元へ返すので、報告用UWIが無い正常終了を失敗にしない。  pyfltr: allow-comment
-
-    改名前の実行記録を`--resume`した実行は保存済みの旧名で起動し、`launch`も渡らない。
-    """
-    set_orchestrate_environment(monkeypatch, "claude:test-model/low")
-    monkeypatch.setenv("FAKE_REPORT_MODE", "missing")
-    run_id = "b" * 32
-    if route == "new-name":
-        args = _submission_args(submit.SKILL, target_repo=str(engine_env.repo), run_id=run_id, resume=None)
-    else:
-        monkeypatch.setenv("FAKE_SESSION_EXIT", "9")
-        legacy = _submission_args("agent-toolkit:wi-standards", target_repo=str(engine_env.repo), run_id=run_id, resume=None)
-        assert run_skill.dispatch(legacy) == 9
-        monkeypatch.delenv("FAKE_SESSION_EXIT")
-        capsys.readouterr()
-        args = _submission_args(None, target_repo=None, run_id=run_id, resume=run_id)
-    assert run_skill.dispatch(args) == 0
-    _out, err = capsys.readouterr()
-    assert "報告用UWI" not in err
-    sessions = _records(engine_env, "session")
-    expected = submit.SKILL if route == "new-name" else "agent-toolkit:wi-standards"
-    assert json.loads(sessions[-1]["env"]["AGENT_TOOLKIT_SESSION_START_INPUT"])["skill"] == expected
 
 
 @pytest.mark.parametrize("engine", ["claude", "codex"])

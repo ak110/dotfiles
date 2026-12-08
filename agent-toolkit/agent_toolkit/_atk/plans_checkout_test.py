@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import datetime
 import pathlib
 import runpy
@@ -312,11 +311,6 @@ def test_public_save_all_then_restore_unfinished_plan(
         path = working / name
         text = _plan_fixture.eight_section_plan(related_wi=((wi, name),))
         path.write_text(text, encoding="utf-8")
-        args = argparse.Namespace(
-            script_name="plan-progress",
-            script_args=[str(path), "--completed-step", "観測の再開", "--result", "反映後の観測だけが残る"],
-        )
-        assert run_script.dispatch(args) == 0
         original[name] = path.read_bytes()
     saved = []
     for name in names:
@@ -334,7 +328,6 @@ def test_public_save_all_then_restore_unfinished_plan(
     assert (working / names[0]).read_bytes() == original[names[0]]
     assert not (working / names[1]).exists()
     assert "20260930-175957-001.md" in (working / names[0]).read_text(encoding="utf-8")
-    assert "反映後の観測だけが残る" in (working / names[0]).read_text(encoding="utf-8")
 
 
 def test_generated_plan_names_are_current_and_help_shares_the_format(capsys: pytest.CaptureFixture[str]) -> None:

@@ -10,7 +10,6 @@ import pytest
 from agent_toolkit import atk
 from agent_toolkit._atk import config
 from agent_toolkit._atk.config_repositories import BranchSettings
-from agent_toolkit._atk.wi import submit
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.wi_add_support import _isolate_managed_temp as _isolate_managed_temp
 from agent_toolkit._testing.wi_add_support import _patch_add_editor, _patch_add_git
@@ -389,76 +388,21 @@ def test_process_wi_dry_run_reports_same_default_as_save(tmp_path: pathlib.Path,
     assert notices[0] == notices[1]
 
 
-@pytest.mark.parametrize(
-    "case",
-    [
-        "valid",
-        "hold",
-        "missing-run",
-        "missing-receipt",
-        "unaccepted-request",
-        "wrong-repo",
-        "completed",
-        "failed",
-        "flag",
-    ],
-)
-def test_process_wi_submission_bindings_at_add_boundary(tmp_path, monkeypatch, capsys, case):
+def test_legacy_submission_bindings_do_not_block_add(tmp_path, capsys):
+    """撤去した投入受付が書いた`wi_submit_bindings`を含む原稿も、process-wi由来の保存として扱う。  pyfltr: allow-comment"""
     notes = git_repository.init_repository(_setup_notes(tmp_path), commit_message="notes")
     target = "github.com/example/repo"
-    run_id = "a" * 32
-    request_id = "receipt-1"
-    if case != "missing-run":
-        run_path = submit._run_path(run_id)
-        run_path.parent.mkdir(parents=True)
-        run_path.write_text(
-            json.dumps(
-                {
-                    "run_id": run_id,
-                    "request_ids": [] if case == "unaccepted-request" else [request_id],
-                    "target_repo": target,
-                    "status": case if case in {"completed", "failed"} else "running",
-                }
-            ),
-            encoding="utf-8",
-        )
-    if case != "missing-receipt":
-        receipt_path = submit._receipt_path(request_id)
-        receipt_path.parent.mkdir(parents=True)
-        receipt_path.write_text(
-            json.dumps(
-                {
-                    "run_id": run_id,
-                    "accepted_at": 1,
-                    "request": {
-                        "request_id": request_id,
-                        "target_repo": "github.com/example/other" if case == "wrong-repo" else target,
-                    },
-                }
-            ),
-            encoding="utf-8",
-        )
     body = tmp_path / "body.md"
-    bindings = json.dumps({run_id: [request_id]})
     body.write_text(
-        f"---\ntarget_repo: {target}\nsource: process-wi\nwi_submit_bindings: {bindings}\n---\n"
+        f"---\ntarget_repo: {target}\nsource: process-wi\nwi_submit_bindings: {json.dumps({'a' * 32: ['receipt-1']})}\n---\n"
         "# 受付からの変更\n\n## 反映内容と反映先\n\n受付が確認した要件を保存する。\n",
         encoding="utf-8",
     )
-    extra = ["--source", "process-wi"] if case == "flag" else ["--hold"] if case == "hold" else []
     for options in (["--dry-run"], []):
         with pytest.raises(SystemExit) as status:
-            atk.main(
-                ["wi", "add", "--target-repo", "github.com/example/fallback", "--body-file", str(body), *extra, *options],
-                home=tmp_path,
-                now=_FIXED_DT,
-            )
+            atk.main(["wi", "add", "--body-file", str(body), *options], home=tmp_path, now=_FIXED_DT)
         captured = capsys.readouterr()
         assert status.value.code == 0, captured.err
-        assert "pick-wi-check --merge" not in captured.err
-        assert ("next-run" in captured.out) == (case not in {"valid", "hold"})
-        if options:
-            assert not tuple(notes.rglob("*.md"))
-        else:
-            (saved,) = notes.rglob("*.md")
-            assert "source: process-wi" in saved.read_text(encoding="utf-8")
+        assert "next-run" in captured.out
+    (saved,) = notes.rglob("*.md")
+    assert "source: process-wi" in saved.read_text(encoding="utf-8")

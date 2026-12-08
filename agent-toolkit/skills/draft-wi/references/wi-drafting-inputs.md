@@ -9,5 +9,5 @@ atk run-script session-review-evidence -- --user-events-file <元の保存ファ
 ```
 
 ```sh
-atk run-script session-review-evidence -- --delegation-record parent --tool-calls --since '2026-11-29T12:30:00+09:00' --input-regex 'atk wi submit'
+atk run-script session-review-evidence -- --delegation-record parent --tool-calls --since '2026-11-29T12:30:00+09:00' --input-regex 'atk wi add'
 ```

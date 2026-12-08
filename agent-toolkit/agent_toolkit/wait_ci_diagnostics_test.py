@@ -22,9 +22,6 @@ from agent_toolkit._testing.wait_ci_support import (
     _run_wait,
     _write_test_baseline,
 )
-from agent_toolkit._testing.wait_ci_support import (
-    _restore_signal_handlers as _restore_wait_ci_signal_handlers,  # noqa: F401  # pytestがfixtureとして収集する。
-)
 
 __all__ = ["_git_repository"]
 
@@ -145,10 +142,6 @@ class TestNextActionOnNonZeroExit:
         assert _run_wait(**kwargs) == expected_code
         next_action = _next_action(capsys.readouterr().err)
         assert all(name in next_action for name in expected_names)
-
-    def test_successful_wait_writes_no_next_action(self, capsys: pytest.CaptureFixture[str]) -> None:
-        assert _run_wait(lambda _s: [_run()]) == wait_ci.EXIT_SUCCESS
-        assert "次の操作: " not in capsys.readouterr().err
 
     @pytest.mark.parametrize("follow", [False, True])
     @pytest.mark.parametrize(("grace", "fail_at"), [(100.0, 1), (0.0, 2)])

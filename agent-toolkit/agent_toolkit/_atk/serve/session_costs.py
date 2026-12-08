@@ -12,8 +12,8 @@ import threading
 import time
 import typing
 
+from agent_toolkit._common import inherited_venv, windows_job
 from agent_toolkit._common import process_tree as _process_tree
-from agent_toolkit._common import windows_job
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.model_pricing import PRICE_DATE
 
@@ -309,7 +309,9 @@ _WORKER_START_CHECK = (
 def _start_worker() -> typing.Generator[subprocess.Popen[str]]:
     env = dict(os.environ)
     source = str(pathlib.Path(__file__).resolve().parents[3])
-    env["PYTHONPATH"] = source + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+    previous = env.get("PYTHONPATH")
+    env["PYTHONPATH"] = source + (os.pathsep + previous if previous else "")
+    inherited_venv.record_launch_value(env, "PYTHONPATH", previous)
     process = None
     try:
         with _process_tree.process_scope(

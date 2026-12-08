@@ -61,7 +61,6 @@ _NAMING_EXTRA_ALLOWED: dict[str, tuple[_AllowedLocation, ...]] = {
         # 旧形式の計画を読む構造定数と、その互換を確かめるテスト、旧形式の基準文書
         _AllowedLocation("agent-toolkit/agent_toolkit/_plan/structure/constants.py"),
         _AllowedLocation("agent-toolkit/agent_toolkit/_plan/structure/references_test.py"),
-        _AllowedLocation("agent-toolkit/skills/write-plan/references/plan-legacy-formats.md"),
     ),
     "基準コミット": (
         # 旧形式の計画の別名を読む互換の実装とそのテスト
@@ -82,11 +81,6 @@ _NAMING_EXTRA_ALLOWED: dict[str, tuple[_AllowedLocation, ...]] = {
         _AllowedLocation("*.md", "プロジェクト指示のAGENTS.md対応"),
         _AllowedLocation("*.md", "プロジェクト指示のCLAUDE.mdアダプター"),
     ),
-    "Skillツール": (
-        _AllowedLocation("agent-toolkit/skills/atk-mode/scripts/check_plan_file.py"),
-        _AllowedLocation("agent-toolkit/skills/atk-mode/scripts/check_plan_file_test.py"),
-        _AllowedLocation("agent-toolkit/skills/atk-mode/scripts/check_plan_file_references.py"),
-    ),
     "鮮度情報": (_AllowedLocation("agent-toolkit/agent_toolkit/_atk/wi/cli_read_parsers.py"),),
     "自律実行": (
         # ユーザーの設定から取り除く以前の規範の文面と一致させる文字列
@@ -101,7 +95,6 @@ _AMBIGUOUS_USER_TERM = "本人"
 
 _ENDING_TERM_ALLOWED = (
     _AllowedLocation("retired_terms_invariant_test.py"),
-    _AllowedLocation("agent-toolkit/skills/write-plan/references/plan-legacy-formats.md"),
     _AllowedLocation("docs/development/concepts*.md", "旧記録の読み替え:"),
     _AllowedLocation(
         "docs/development/concepts*.md",
@@ -141,7 +134,6 @@ _RETIRED_TERMS = (
             _AllowedLocation("agent-toolkit/agent_toolkit/_plan/structure/constants.py"),
             # 既存計画の旧名を読み取り互換として受理することを説明する文
             _AllowedLocation("agent-toolkit/skills/write-plan/references/plan-format.md", "読み取り互換"),
-            _AllowedLocation("agent-toolkit/skills/write-plan/references/plan-legacy-formats.md"),
             # 旧形式の計画を読む互換のテスト
             _AllowedLocation("*_test.py"),
         ),
@@ -277,7 +269,6 @@ _RETIRED_TERMS = (
             _AllowedLocation("*_test.py", "利用者合意"),
             _AllowedLocation("*_test.py", "利用者指示"),
             _AllowedLocation("*_test.py", "利用者と入口"),
-            _AllowedLocation("agent-toolkit/skills/write-plan/references/plan-legacy-formats.md", "利用者と入口"),
             _AllowedLocation("scripts/check_agent_doc_tone.py", "利用者と入口"),
             _AllowedLocation(
                 "agent-basics/skills/writing-standards/SKILL.md",
@@ -672,10 +663,7 @@ _ROLE_NAME_ALLOWED = (
     _AllowedLocation("agent-toolkit/agent_toolkit/_plan/selection.py", "OBSERVATION_OWNER_MAIN"),
     _AllowedLocation("agent-toolkit/agent_toolkit/_review/review_table_format.py", "DECISION_MAKER_VALUES"),
     _AllowedLocation("agent-toolkit/agent_toolkit/_atk/review_table_decisions_test.py", '"レーン担当", "統括"'),
-    _AllowedLocation("agent-toolkit/skills/atk-mode/scripts/check_plan_file_selection.py", "統括に観測を移管"),
-    _AllowedLocation("agent-toolkit/skills/atk-mode/scripts/check_plan_file_selection.py", "観測を統括へ移した"),
     _AllowedLocation("agent-toolkit/skills/atk-mode/scripts/check_selection.py", "観測を統括が引き取る"),
-    _AllowedLocation("agent-toolkit/agent_toolkit/_atk/wi/submit.py", "監督起動失敗: "),
     # 旧形式の記録を読む照合とその試験素材  # pyfltr: allow-comment
     _AllowedLocation("*", "統括会話 "),
     _AllowedLocation("agent-toolkit/agent_toolkit/_common/runtime_inserted.py", "[監督から "),
@@ -907,7 +895,6 @@ def test_retired_term_in_allowed_locations_is_accepted(tmp_path: pathlib.Path) -
         {
             "agent-toolkit/agent_toolkit/_plan/structure/constants.py": 'LEGACY = ("近接検証",)\n',
             "agent-toolkit/skills/write-plan/references/plan-format.md": ("旧名「近接検証」の表は読み取り互換で受理する。\n"),
-            "agent-toolkit/skills/write-plan/references/plan-legacy-formats.md": "- `近接検証`列\n",
             "agent-toolkit/agent_toolkit/_plan/structure/parsing_test.py": 'LEGACY = "近接検証"\n',
         },
     )

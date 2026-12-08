@@ -148,13 +148,12 @@
       ],
       "formal_verification": []
     },
-    "wi-submit-sync": {
+    "wi-add-sync": {
       "summary": "WIを投入・編集し、private-notesへcommitしてremoteへ届ける",
-      "entry": "atk wi add / edit / commit / submit",
-      "state": "private-notesのWIファイル、commit、remoteへのpush、同期ロック、submitの受付",
+      "entry": "atk wi add / edit / commit",
+      "state": "private-notesのWIファイル、commit、remoteへのpush、同期ロック",
       "owners": [
         "agent-toolkit/agent_toolkit/_atk/wi/add*.py",
-        "agent-toolkit/agent_toolkit/_atk/wi/submit*.py",
         "agent-toolkit/agent_toolkit/_atk/wi/sync*.py",
         "agent-toolkit/agent_toolkit/_atk/wi/background_sync*.py",
         "agent-toolkit/agent_toolkit/_atk/wi/bulk_sync*.py",
@@ -162,7 +161,7 @@
       ],
       "tests": [
         "agent-toolkit/agent_toolkit/_atk/git_sync_test.py::test_notes_cli_with_upstream_states",
-        "agent-toolkit/agent_toolkit/_atk/wi/submit_test.py::test_parent_exit_resend_ticket_and_synced_finish"
+        "agent-toolkit/agent_toolkit/_atk/wi/background_sync_test.py::test_worker_pushes_locally_committed_changes_without_holding_git_lock_during_network"
       ],
       "formal_verification": [
         "git-sync-interleavings",

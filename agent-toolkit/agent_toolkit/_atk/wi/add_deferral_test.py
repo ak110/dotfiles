@@ -415,7 +415,7 @@ def test_edit_lists_candidates_without_changing_result(
     assert ("先送りの候補の試験" in path.read_text(encoding="utf-8")) is not dry_run
 
 
-@pytest.mark.parametrize(("agent_environment", "heading"), [(False, ""), (True, ""), (True, "## 完成条件\n\n")])
+@pytest.mark.parametrize(("agent_environment", "heading"), [(False, ""), (True, ""), (True, "## 反映内容\n\n")])
 def test_append_reports_only_new_candidates(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,

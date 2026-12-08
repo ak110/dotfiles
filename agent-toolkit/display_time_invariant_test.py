@@ -45,7 +45,6 @@ _ALLOWED = (
     ("agent-toolkit/agent_toolkit/_common/send_misdetection.py", '"%Y-%m-%dT%H:%M:%S"', "行頭の時刻を集計が読むログ"),
     ("agent-toolkit/agent_toolkit/_hooks/stop_session.py", '"%Y-%m-%dT%H:%M:%S"', "行頭の時刻を集計が読むログ"),
     ("agent-toolkit/agent_toolkit/_hooks/clock_claims.py", '"%Y-%m-%d %H:%M"', "表示形式の申告値との照合"),
-    ("agent-toolkit/skills/atk-mode/scripts/append_progress_log.py", '"%Y-%m-%d %H:%M"', "既存の進捗表の行と同じ形で追記する"),
     ("agent-toolkit/skills/atk-mode/scripts/append_progress_log.py", '"%Y-%m-%dT%H:%M:%SZ"', "進捗記録の機械向けの時刻"),
     ("agent-toolkit/skills/atk-mode/scripts/session_review_prepare.py", '"%Y-%m-%dT%H:%M:%SZ"', "エージェントへ返すJSONの欄"),
     ("agent-toolkit/agent_toolkit/_agents_server/claude_messages.py", "resets_at_iso()", "APIエラーの状態の欄"),
