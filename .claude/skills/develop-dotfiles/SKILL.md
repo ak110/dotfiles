@@ -36,7 +36,7 @@ GitHub Actionsのハッシュピンだけなら `make update-actions` を使う�
 それ以外は、`Makefile`の`update`と子targetが依頼対象を含む時だけ`make update`を候補にする。
 両uvロックの更新後は`ci-deps-check`でコンテナー内の導入を確かめ、`prek autoupdate`、`mise lock`、`pinact`へ進む。
 Rustのロックは `Cargo.toml` の制約内で更新し、fmt・clippy・testを実行する。
-全体の検証は既定ではCIへ任せ、手元で全量を実行するかは`agent-basics:check-execution/SKILL.md`「ローカルとCIの分担」の比較で決める。
+全体の検証の範囲は本書「変更範囲の検証の値」に従う。
 
 ## ホスト本体のバイナリの検索
 
@@ -133,7 +133,7 @@ UI・ブラウザー経由のサーバー処理・静的資産・実ブラウザ
 
 ## 変更範囲の検証の値
 
-`agent-basics:check-execution/references/verification-scope.md`「直接影響範囲の類型」で対象を選び、ローカルで実行する範囲の上限は同じ資料の「ローカルとCIの分担」に従う。
+`agent-basics:check-execution/references/verification-scope.md`「直接影響範囲の類型」で対象を選び、ローカルで実行する範囲の上限は`agent-basics:check-execution/SKILL.md`「ローカルとCIの分担」に従う。
 手元は変更と直接影響を検証し、網羅はCIに任せる。
 前提は`docs/development/audit-records-project-verification.md`の「.claude/skills/develop-dotfiles/references/verification.md：変更範囲の検証の値：2026年10月4日」にある。
 再検証は同資料の「.claude/skills/develop-dotfiles/references/verification.md：変更範囲の検証の値：2026年10月18日」にある。
@@ -157,7 +157,7 @@ UI・ブラウザー経由のサーバー処理・静的資産・実ブラウザ
 - 期待値を持つテスト: `agent-toolkit/agent_toolkit/_hooks/`のエンドユーザー向け通知を変えたら各hookの`<hook名>_test.py`を実行し、通知や復旧案内の撤去では生成関数名と旧文言の両方で別ファイルのmockと期待値も探す。
   serveのAPIの辞書へ項目を足す変更では辞書全体を完全一致で比べるテスト（`agent-toolkit/agent_toolkit/_atk/serve/assets_test.py`、`assets_detail_test.py`、`cli_detail_test.py`など）を含める。
   hooks設定を新たに読む処理ではその処理を実行するテストのfixture、目的文や説明文の変更では旧文言を期待値に持つテスト（`agent-toolkit/agent_toolkit/_atk/agy_launch_test.py`など）を含める。
-  参照コメントの撤去では、それだけが監査見出しを契約へ結び付けていないかを調べる。
+  参照コメントの撤去では、それだけが監査見出しを契約へ結び付けていないかを調べ、唯一なら接続を保ち、監査の限定テストで確かめる。
 - 別の構文で定義を読むテストは`pyfltr fast`の対象外のため個別に指定する。
   `.github/workflows/`のジョブ名・ステップ名やpytestの対象指定の変更では`ci_workflow_test.py`、`ci_workflow_ownership_test.py`、`ci_workflow_windows_test.py`、`agent-toolkit/hooks/hooks.json`・`hooks.codex.json`の登録内容や`agent-toolkit/agent_toolkit/hook.py`と各イベント処理が読むモジュールの変更では`agent-toolkit/agent_toolkit/hook_test.py`を含める。
 - 共有契約の対象は`_common/`配下、`_hooks/`の通知の生成元で使う`source`や`kind`、`atk.py`のサブコマンド登録、2つ以上の`atk`サブコマンドが呼ぶ共通処理、`atk`のサブコマンドの終了コード・標準出力・標準エラーの約束である。
@@ -221,7 +221,6 @@ Codexで共有枠を取るpyfltr検証は、操作例2（`.claude/skills/develop
 2. 自動修正は`make format`（`uv run --frozen pyfltr fast`）、調査と計測は`--no-fix`を使い、commitの前に整形と生成物の更新を済ませて内容を確定する。
    分岐の効果を確かめる差分は`git diff --no-ext-diff --src-prefix=a/ --dst-prefix=b/`で保存し、`git apply`・`git apply -R`で適用・復元する（`diff.noprefix=true`でも解決できる形）。
 3. 変更したPythonファイルのコメントは、重い検証やcommitの前に`uv run --frozen python -m pyfltr.comment_check <変更したPythonファイル...>`で確かめる。
-   初回編集では代表ファイル1件で到達と診断を確かめてから同じ書き方を他へ展開する。
 4. commitする内容を確定してから、変更範囲の型・lintとpytestを実行し、失敗を直したら同じ形で実行し直す。
    `develop`・`master`・`main`以外のブランチ（レーンと内部群の作業ブランチ）では`--no-always-targets`を付け、変更ファイルと、変更が壊しうると分かっている試験を実行する。
    候補のCI全体を待つかは本書「統合の最終検証」の手順2で判定し、条件外でも`--required-only`なしで実行してよい。
@@ -247,9 +246,7 @@ Codexで共有枠を取るpyfltr検証は、操作例2（`.claude/skills/develop
 レーンの実ブラウザー受入は、変更した操作・共通部品の利用側に関わるファイルかpytestのnode IDを指定する。
 ブラウザーを準備済みのworktreeで、全量の`make test-browser`と同じ開発モード、マーカー、検証プラグインを使う。
 
-操作例5は `.claude/skills/develop-dotfiles/references/verification-execution.md` にある。
-
-初回は同じ引数に`--collect-only`を加え、必要な受入シナリオが対象に入ったことを確認する。
+操作例5（`.claude/skills/develop-dotfiles/references/verification-execution.md`）の初回は同じ引数に`--collect-only`を加え、必要な受入シナリオが対象に入ったことを確認する。
 レーンは選んだ試験を実ブラウザーで実行する。
 
 ## テストとCIの所要基準
@@ -266,7 +263,7 @@ Codexで共有枠を取るpyfltr検証は、操作例2（`.claude/skills/develop
   正常時にも既定を超える試験は先に短縮を検討し、実境界の検証に時間が要るなら手元の所要から`pytest.mark.timeout`で個別に指定する。
   共通プラグインは短い個別の値を`PYTEST_TIMEOUT`か`--timeout`の値まで引き上げるため、CIの遅さに合わせて個別の値を足したり上げたりしない。
 
-CI workflowの全体の改善判断値は、実行開始から必須ジョブの終了までの実時間10分（成功実績8〜9分に余裕を持たせた値。キュー待ちと承認待ちは除く）とし、公開とPRの検収の担当は律速ジョブの準備・本体・終了処理の内訳を記録して、超えたら原因を調べる。
+CI workflowの全体の改善判断値は、実行開始から必須ジョブの終了までの実時間10分（キュー待ちと承認待ちは除く）とし、公開とPRの検収の担当は律速ジョブの準備・本体・終了処理の内訳を記録して、超えたら原因を調べる。
 
 `ci.yaml`・`audit.yaml`・`release-statusline.yaml`の各ジョブの`timeout-minutes`は遅延を失敗として検出する上限である。
 値は同じジョブ（OS・行列・所有の有無）の直近60 runの正常完了（実処理のstepを実行した成功）の最大所要時間に、その50%と60秒の大きい方を加えて分単位に切り上げる。
@@ -293,11 +290,12 @@ pytestの分割間で所要に偏りがあれば本書「pytest分割の所要�
 1. 統合する担当は、統合先の最新内容へ追随した候補をcommitし、process-wiの統合条件を満たして`atk lane integrate`を実行する。
    manifestの`verification`（空は受け付けない）には、統合時の検証が覆わないレーン固有の検証（受入の操作、統合時の検証が選ばない試験など）を渡し、無ければ変更ファイルに当てる最も軽い検査（文書だけの変更なら文書のlint）を渡す。
    画面試験（`browser`マーカーの試験）は`pyproject.toml`の`addopts`が既定で除くため、ファイル名を並べただけでは0件の選択で終了5になる。
-   操作例5（`.claude/skills/develop-dotfiles/references/verification-execution.md`）の`-o addopts='' -p agent_toolkit._testing.pytest_plugin -m browser`の形で渡す。
-   本書「レーンのブラウザー受入」と同じく`--collect-only`を付けて選ばれる試験を先に確かめる。
+   操作例5（`.claude/skills/develop-dotfiles/references/verification-execution.md`）の引数で渡し、manifestの配列では引用符を除いて`-o`、`addopts=`と書く。
+   同じargvに`--collect-only`を付けて1件以上選ばれることを先に確かめ、成功記録は同じargvの`verify-command`で作る（収集は成功記録にしない）。
+   マーカー無しの補助試験は通常のpytestとして別に渡す。
    同じ候補HEADで済んだ成功は`verification_records`で再利用する。
-   統合許可を求める前に`atk lane integrate --check-only`の`project_verification`にある統合時の検証を候補で先に実行するかは比較で選ぶ。
-   比べるのは所要（同資料の観測で約36〜1626秒）とCPUを2回払う費用と、統合時の検証だけが行う検査（`verification-sync`など）の失敗を許可の後に直す再レビュー・再許可を比べる。
+   統合許可を求める前に`atk lane integrate --check-only`を常に実行し、出力の`project_verification`にある統合時の検証を候補で先に実行するかだけを比較で選ぶ。
+   所要（同資料の観測で約36〜1626秒）とCPUを2回払う費用を、統合時の検証だけが行う検査（`verification-sync`など）の失敗を許可後に直す再レビュー・再許可と比べる。
    生成物、設定、統合時の検証だけが行う検査の対象を変えた候補では先に実行し、変更範囲の検証が対象を覆った候補では省き、理由を引き継ぎ記録へ残す。
    レーンの差分（`git diff --name-only <統合先の完全OID>...HEAD`）が`.claude/skills/*/SKILL.md`のfrontmatterの`verifies`に当たる時は、比較に依らず`integration_ready`の前に次を行う。
    そのスキルの網羅検査を再実行し、`uv run --frozen pyfltr verification-sync --update <スキルのパス>`で`verified-digest`を更新してcommitする。
@@ -334,7 +332,7 @@ PYTEST_TIMEOUT=60 uv run --frozen pytest -q -n 4 skill_reference_form_invariant_
 ## push前のチェックとCIだけが実行するチェック
 
 push前の検証は`agent-toolkit:publish-changes/SKILL.md`「検証とCI」に従う。
-次の手順2・3のチェックはCIのpyfltrが無効にしており（`claude-plugin-validate`は`claude` CLIをCIへ安定して導入できないため、commit `e65d480537`）、欠陥がCIを通ってホストへ届くため、既定ではpush前に手元で回す（実処理は約2秒と約13秒）。
+次の手順2・3のチェックはCIのpyfltrが無効にしており（理由はcommit `e65d480537`）、欠陥がCIを通ってホストへ届くため、既定ではpush前に手元で回す（実処理は約2秒と約13秒）。
 同じtreeで成功済みのチェックは省き、成功記録の所在を返す。
 
 1. `make sync`で仮想環境を`uv.lock`と`.python-version`へ合わせる。
@@ -352,8 +350,10 @@ CIの領域選択を変える時は、選ばずに成功とした結果と判定
 ## CI試験の初回結果を確認する
 
 CIの対策の効果は、対策を含む最初のOIDの後のpush（`develop`の新しい20件）とPR（直近30日の全件。3件未満は件数不足）を分けて確かめる。
-各runは`gh api --paginate "repos/$repo/actions/runs/$run_id/attempts/1/jobs?per_page=100"`の初回のjobとstepで、各pytest stepが実際に実行されたrunだけを対象にする（集約jobの結果では確認しない）。
-失敗の原因（製品、無関係な試験、原因不明）、jobの時間切れ（上限診断で取消と分ける）、非所有、取消、試験未実行、証拠の欠落を分けて数え、不足や原因不明があれば無関係な失敗0件を確認済みとしない（公開は止めない）。
+各runは`gh api --paginate "repos/$repo/actions/runs/$run_id/attempts/1/jobs?per_page=100"`の初回のjobとstepで確かめる。
+対象は共通CIを所有し、直下とtoolkitの両方のpytest stepが実行されたrunだけとする（集約jobの結果では確認しない）。
+失敗の原因（製品、無関係な試験、原因不明）、jobの時間切れ（上限診断で取消と分ける）、非所有、取消、試験未実行、証拠の欠落を分けて数え、run ID・完全OID・初回のjobとstep・分類根拠を残す。
+不足や原因不明があれば無関係な失敗0件を確認済みとしない（公開は止めない）。
 
 ## Windowsの更新を最後まで試す
 

@@ -12,10 +12,10 @@ uv run --frozen python -m agent_toolkit._atk.run_command -- uv run --frozen pyth
 共有実行枠を1回取り、統合先から候補HEADまでに変わったファイルのlintを`pyfltr ci`で実行する。
 通った時だけ、変わったPythonモジュールを直接importする`*_test.py`（変わった試験自身を含む）と常時対象の`*_invariant_test.py`のpytestを、もう1回の`pyfltr ci`で実行する。
 選ぶ規則はこれだけとし、取りこぼしの事象ごとに規則を足さず、漏れは`develop`へのpush後のCI全体が拾う。
-所要は試験の数、ホストの負荷、共有実行枠の待ちで変わり、選定は全試験ファイルまで広がりうる。
 観測は、直接importする試験が107件以下の範囲で約36〜114秒（2026年12月5日）、マージ用AWI 27件の候補（pytestへ538ファイル）でeuryaleの負荷平均13〜15なら約919秒、20〜34なら約1626秒（2026年12月7日）だった。
-いずれもlintとpytestを並行させていた版の観測で、lintを先に実行する今の版は、lintが失敗する統合でpytestの時間を省く（変更後の所要は未計測）。
-ハングはpyfltrの上限（pytest 1500秒、他900秒）と試験ごとの60秒が打ち切るため、manifestへ`verification_timeout`を渡さない。
+いずれもlintとpytestを並行させていた版の観測である（lintを先に実行する今の版の所要は未計測）。
+既定のpyfltrの検証は、pyfltrの上限（pytest 1500秒、他900秒）と試験ごとの60秒がハングを打ち切るため、manifestへ`verification_timeout`を渡さない。
+直接pytestを起動するレーン固有の検証（画面試験など）は外側の上限が無いため、`verification_timeout`を渡す。
 渡した場合も、子孫（pyfltr）が共有実行枠を待つ区間は上限に数えず、実行記録の`slot_waits`へ`kind: descendant`で残る。
 
 ## 公開前フックの仕様
