@@ -16,13 +16,11 @@ from agent_toolkit._atk.selection_validation import (
     LANE_NONE,
     STALENESS_KEY,
     TOP_LEVEL_KEYS,
-    URGENT_DELAY_KEY,
     connected_members,
     has_text,
     is_non_negative_number,
     is_string_list,
 )
-from agent_toolkit._atk.wi import priority as _wi_priority
 from agent_toolkit._plan import selection as _selection
 
 
@@ -43,20 +41,6 @@ def require_shared_wait_basis(correction: object) -> None:
         )
 
 
-def check_urgent_candidates(facts: Mapping[str, Mapping[str, typing.Any]]) -> None:
-    errors: list[str] = []
-    for name, fact in facts.items():
-        if fact.get("priority") == _wi_priority.URGENT:
-            reason = fact.get("priority_reason")
-            if not isinstance(reason, str) or not reason.strip():
-                errors.append(
-                    f"{name}: urgentに優先の根拠が無い。"
-                    "`atk wi set-priority`で根拠を補うか、現在の支障など優先の根拠を示せなければnormalへ戻して候補を取り直す"
-                )
-    if errors:
-        raise ValueError("\n".join(errors))
-
-
 def check_urgent_order(
     decisions: typing.Iterable[Mapping[str, typing.Any]], facts: Mapping[str, Mapping[str, typing.Any]]
 ) -> None:
@@ -69,11 +53,6 @@ def check_urgent_order(
         if lane == LANE_NONE or candidate.get("type") == "uwi" or candidate.get("state") == "processing":
             continue
         if candidate.get("ready") is not True or candidate.get("prerequisites"):
-            continue
-        urgent = candidate.get("priority") == _wi_priority.URGENT
-        if urgent and not has_text(row.get(URGENT_DELAY_KEY)):
-            if lane in last_regular_by_lane:
-                errors.append(f"{name}: urgentを{lane}の通常WIより先に置くか、`{URGENT_DELAY_KEY}`を記す")
             continue
         if lane in last_regular_by_lane and name < last_regular_by_lane[lane]:
             errors.append(f"{name}: {lane}で着手可能な通常順のWIは古い順に置く（直前: {last_regular_by_lane[lane]}）")
@@ -113,7 +92,6 @@ def _confirm_exclusions(
     ):
         raise ValueError("除外候補は候補にある未選定WIだけを重複なく指定する")
     already_processing = {name for name in already_selected if facts.get(name, {}).get("state") == "processing"}
-    check_urgent_candidates(facts)
     remaining = _remaining_candidates(facts, selected | already_processing)
     missing = [name for name in remaining if name not in excluded]
     if EXCLUSION_CONFIRMATION_KEY in judgments and not full_candidates:

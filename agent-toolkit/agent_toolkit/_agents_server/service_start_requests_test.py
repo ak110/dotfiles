@@ -102,6 +102,39 @@ async def test_general_start_submit_still_rejects_handoff(tmp_path):
     assert await requests.read_handoff("owner", "old-session") is None
 
 
+@pytest.mark.parametrize(
+    ("arguments", "accepted"),
+    [
+        ({"handoff_from": "old-session", "prompt": "追加の指示"}, True),
+        ({"handoff_from": "old-session", "label": "別名"}, False),
+    ],
+)
+@pytest.mark.asyncio
+async def test_handoff_submit_accepts_only_an_additional_instruction(tmp_path, monkeypatch, arguments, accepted):
+    monkeypatch.setattr(service_start_requests, "process_alive", lambda process: process == "live")
+    requests = service_start_requests.StartRequests(tmp_path, "live")
+    submit = CallToolRequestParams(
+        name="start_submit", arguments={"request_id": requests.handoff_id("old-session"), "arguments": arguments}
+    )
+    received = []
+
+    async def start(params):
+        received.append(params.arguments)
+        record = await requests.reserve_handoff("owner", "old-session", str(tmp_path))
+        result = {"session_id": "new-session", "status": "running"}
+        await requests.update_handoff("old-session", {**record, "state": "started", "result": result})
+        return CallToolResult(content=[], structured_content=result)
+
+    if not accepted:
+        with pytest.raises(ActionableError, match="handoff_from"):
+            await requests.call("owner", submit, start)
+        assert received == []
+        return
+    await requests.call("owner", submit, start)
+    await asyncio.gather(*list(requests.tasks))
+    assert received == [arguments]
+
+
 @pytest.mark.asyncio
 async def test_handoff_submit_answers_once_the_record_is_reserved_and_the_launch_continues(tmp_path, monkeypatch):
     """引き継ぎの非同期受付は、前任ごとの記録の予約で応答し、後任の起動の完了を待たない。  pyfltr: allow-comment"""

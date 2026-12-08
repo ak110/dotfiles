@@ -135,7 +135,6 @@ async def test_duplicate_titles_are_not_displayed_or_removed_from_copy(browser_h
         await expect(row.locator(".target-repo-cell")).to_have_text("item-repo")
         await expect(row.locator(".entry-kind")).to_have_text("awi")
         await expect(row.locator(".state-badge")).to_have_text("inbox")
-        await expect(row.locator(".important-badge")).to_have_text("important")
         await expect(row.locator(".branch-badge")).to_have_text("demo")
         await expect(row.locator(".plan-badge")).to_have_text("plan")
         await expect(row.locator("time")).to_have_count(0)
@@ -231,7 +230,7 @@ async def test_copy_all_is_above_individual_copy(browser_harness: _BrowserHarnes
 @pytest.mark.cpu_limit(
     1.75,
     reason=(
-        "重要・検索・対象条件に一致する全ページを取得し、個別コピー形式でコピーする。実ブラウザーの観測と"
+        "検索・対象条件に一致する全ページを取得し、個別コピー形式でコピーする。実ブラウザーの観測と"
         "trace回収が必要（CPU最大実測0.724秒）。"
     ),
 )
@@ -247,11 +246,9 @@ async def test_copy_all_work_items_preserves_filters_across_pages(browser_harnes
         path = _entry_path(harness.root, filename)
         path.parent.mkdir(parents=True, exist_ok=True)
         state = "processing" if index == 0 else "inbox"
-        path.write_text(
-            f"---\ntype: awi\nstate: {state}\ntarget_repo: copy/repo\nimportant: true\n---\n\n{summary}\n", encoding="utf-8"
-        )
+        path.write_text(f"---\ntype: awi\nstate: {state}\ntarget_repo: copy/repo\n---\n\n{summary}\n", encoding="utf-8")
     _entry_path(harness.root, "copy-excluded.md").write_text(
-        "---\ntype: awi\nstate: inbox\ntarget_repo: copy/repo\n---\n\nコピー対象の非重要項目\n", encoding="utf-8"
+        "---\ntype: awi\nstate: inbox\ntarget_repo: copy/repo\n---\n\n検索語に一致しない除外項目\n", encoding="utf-8"
     )
     await harness.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=harness.base_url)
     await page.set_viewport_size({"width": 320, "height": 800})
@@ -267,7 +264,6 @@ async def test_copy_all_work_items_preserves_filters_across_pages(browser_harnes
     await expect(page.locator("#pagination-status")).to_contain_text("ページ 2 / 2")
     await expect(counts).to_have_text("inbox 305件、processing 1件")
     await _open_filters(page)
-    await page.get_by_label("重要", exact=True).select_option("yes")
     await page.get_by_label("対象リポジトリ", exact=True).select_option("copy/repo")
     await page.get_by_label("ワークアイテムを検索", exact=True).fill("コピー対象")
     await playwright.async_api.expect(page.locator("#pagination-status")).to_have_text("ページ 1 / 2（全301件）")

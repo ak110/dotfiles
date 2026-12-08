@@ -13,18 +13,21 @@ from agent_toolkit._testing.wait_ci_support import (
     _FULL_SHA,
     _job,
     _main_args,
+    _next_action,
     _run,
     _run_wait,
     _write_test_baseline,
 )
-from agent_toolkit._testing.wait_ci_support import (
-    _restore_signal_handlers as _restore_wait_ci_signal_handlers,  # noqa: F401  # pytestがfixtureとして収集する。
-)
 
 
 class TestSuccessAndFailurePaths:
-    def test_all_success_returns_exit_success(self):
+    def test_all_success_returns_exit_success(self, capsys):
         assert _run_wait(lambda _s: [_run()]) == wait_ci.EXIT_SUCCESS
+        # CI成功の直後に、続くリリースの判定の条文の所在を示す。 pyfltr: allow-comment
+        assert _next_action(capsys.readouterr().err) == (
+            "公開を担当しているなら、続くリリースの判定と公開後の操作を"
+            "`agent-toolkit:publish-changes/SKILL.md`「プロジェクト固有の公開後の操作とリリース」で決める"
+        )
 
 
 @pytest.mark.parametrize("registration_grace", [0.0, 60.0])

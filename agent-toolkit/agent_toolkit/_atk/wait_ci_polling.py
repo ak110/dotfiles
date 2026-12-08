@@ -22,6 +22,7 @@ from agent_toolkit._atk.wait_ci_records import (
     _NEXT_ACTION_CI_EXCLUDED,
     _NEXT_ACTION_NO_CI_CONFIG,
     _NEXT_ACTION_NO_RUNS,
+    _NEXT_ACTION_SUCCESS,
     _NEXT_ACTION_TIMEOUT,
     EXIT_CI_EXCLUDED,
     EXIT_CI_FAILED,
@@ -228,7 +229,7 @@ def _wait_for_completion(
             for failure in _failures(runs, jobs, forge):
                 _emit_failure_summary(*failure)
             if _all_success(runs):
-                return EXIT_SUCCESS, runs, elapsed
+                return _finish(EXIT_SUCCESS, _NEXT_ACTION_SUCCESS), runs, elapsed
 
             if follow_mode or not _all_cancelled(runs) or not follow_cancelled:
                 _emit_cancelled_jobs(runs, jobs, forge, repository)

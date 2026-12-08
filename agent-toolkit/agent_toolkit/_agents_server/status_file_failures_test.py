@@ -44,6 +44,8 @@ async def test_flush_failures_preserve_diagnostics_and_heartbeat(
         before = json.loads(writer.path.read_text(encoding="utf-8"))["heartbeat_at"]
         refusal = _ReplaceRefusal(monkeypatch, writer.path)
         try:
+            # 内容の変わらない予約の保存は書き込みを省くため、表示の欄を変えて置換の失敗を起こす。  pyfltr: allow-comment
+            session.label = "予約の保存を試す"
             writer.schedule()
             messages = ("予約した共有状態の保存に失敗しました", "heartbeatの保存に失敗しました")
 

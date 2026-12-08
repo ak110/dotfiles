@@ -9,7 +9,6 @@ import pathlib
 import re
 import secrets
 import tempfile
-from collections.abc import Iterator
 
 from agent_toolkit._common import (  # noqa: E402  # pylint: disable=wrong-import-position,import-error
     file_lock as _file_lock,
@@ -24,17 +23,12 @@ from agent_toolkit._plan import owner_records as _owner_records
 from agent_toolkit._plan import (  # noqa: E402  # pylint: disable=wrong-import-position,import-error
     structure as _plan_format,
 )
+from agent_toolkit._plan.structure.parsing import is_wi_list_plan
 
 PLAN_STEM_PLACEHOLDER = "__PLAN_STEM__"
 """本文中で最終計画stemが未確定であることを示す固定プレースホルダー。"""
-PORTABLE_PLAN_PREFIX = _plan_file.PORTABLE_PLAN_PREFIX
-"""計画本文の既存参照とキューmetadataで受理する可搬参照の固定接頭辞。"""
-PLAN_ADJUNCT_REFERENCE_PREFIX = _plan_file.PLAN_ADJUNCT_REFERENCE_PREFIX
-"""計画本文が同じ計画に属する付属ファイルを参照する固定接頭辞。"""
 
 _TOKEN_RE = re.compile(r"[0-9a-f]{4}\Z")
-_PORTABLE_REFERENCE_RE = re.compile(re.escape(PORTABLE_PLAN_PREFIX) + r"[^\s`<>\"']+")
-_ADJUNCT_REFERENCE_RE = re.compile(re.escape(PLAN_ADJUNCT_REFERENCE_PREFIX) + r"[^\s`<>\"']*")
 _FORBIDDEN_NAME_CHARACTERS = frozenset('/\\:*?"<>|')
 _PROCESS_LANE_PATTERN = re.compile(r"lane-(?P<number>[0-9]{2}|[0-9]{8}-[0-9]{6}-[0-9]{3})\Z")
 _TIMESTAMPED_NAME_PATTERN = re.compile(r"[0-9]{2}-[0-9]{4}_.+\Z")
@@ -158,60 +152,6 @@ def _remove_owned(path: pathlib.Path, identity: tuple[int, int], content: bytes)
     return True
 
 
-def _portable_reference_values(lines: Iterator[tuple[int, str]]) -> Iterator[tuple[int, str, str]]:
-    for lineno, source in lines:
-        for match in _PORTABLE_REFERENCE_RE.finditer(source):
-            value = match.group(0).rstrip(".,;:!?、。，；：！？)]}>")
-            if value:
-                yield lineno, source, value
-
-
-def _adjunct_reference_values(lines: Iterator[tuple[int, str]]) -> Iterator[tuple[int, str, str]]:
-    for lineno, source in lines:
-        for match in _ADJUNCT_REFERENCE_RE.finditer(source):
-            yield lineno, source, match.group(0).rstrip(".,;:!?、。，；：！？)]}>")
-
-
-def _check_plan_references(
-    plans: tuple[tuple[pathlib.Path, bytes], ...],
-    main_path: pathlib.Path,
-    private_notes: pathlib.Path | str | None,
-    home: pathlib.Path | str | None,
-) -> None:
-    """共通resolverで計画本文の参照値を安全に解決できるか確かめる。
-
-    付属ファイル参照は接頭辞を展開せず計画ファイルのディレクトリを基準に解決し、
-    既存の可搬参照は従来どおりprivate-notes基準で解決する。
-    参照の抽出対象はコードフェンスなどを除いたMarkdown本文の有効行に限る。
-    コードフェンス内はユーザー発言の逐語引用を含み、そこに現れる接頭辞は参照ではないためである。
-    """
-    for path, content in plans:
-        text = content.decode("utf-8")
-        for lineno, source in enumerate(text.splitlines(), start=1):
-            if PLAN_STEM_PLACEHOLDER in source:
-                raise PlanCreationError(
-                    f"計画本文に未解決のstemプレースホルダーがあります: {path.name}:{lineno}行目: {source}",
-                    next_action="`~/.claude/plans/__PLAN_STEM__.<拡張子>`の形の参照だけにプレースホルダーを置き、同じ引数で再実行する",
-                )
-        body_lines = tuple(_plan_format.iter_markdown_body_lines(text))
-        for lineno, source, reference in _portable_reference_values(iter(body_lines)):
-            try:
-                _plan_file.resolve_plan_file(reference, private_notes=private_notes, home=home)
-            except (OSError, ValueError) as error:
-                raise PlanCreationError(
-                    f"計画本文の可搬参照が不正です: {path.name}:{lineno}行目: {source}: {reference}: {error}",
-                    next_action=_SOURCE_NEXT_ACTION,
-                ) from error
-        for lineno, source, reference in _adjunct_reference_values(iter(body_lines)):
-            try:
-                _plan_file.resolve_plan_adjunct_reference(reference, plan_path=main_path)
-            except (OSError, ValueError) as error:
-                raise PlanCreationError(
-                    f"計画本文の参照値が不正です: {path.name}:{lineno}行目: {source}: {reference}: {error}",
-                    next_action=_SOURCE_NEXT_ACTION,
-                ) from error
-
-
 def _check_structure(
     main_path: pathlib.Path,
     work_dir: pathlib.Path,
@@ -220,7 +160,7 @@ def _check_structure(
 ) -> None:
     import check_plan_file  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
 
-    if check_plan_file.detect_plan_format(main_path, main_path.read_text(encoding="utf-8")) != check_plan_file.FORMAT_WI_LIST:
+    if not is_wi_list_plan(main_path.read_text(encoding="utf-8")):
         raise PlanCreationError(
             "処理対象WI一覧にはfrontmatter（launch_route・target_repo・related_wis）とH1だけを書きます",
             next_action=(
@@ -228,14 +168,7 @@ def _check_structure(
                 "本文を書き直し、同じ引数で再実行する"
             ),
         )
-    errors, _warnings = check_plan_file.check(
-        main_path,
-        work_dir,
-        private_notes=private_notes,
-        home=home,
-        reject_migration_warnings=True,
-        reject_progress_log_rows=True,
-    )
+    errors = check_plan_file.check(main_path, work_dir, private_notes=private_notes, home=home)
     if errors:
         raise PlanCreationError(
             "計画の構造が基準を満たしていません: "
@@ -294,9 +227,6 @@ def _finalize_candidate(
             _require_plans_root_path(path, plans_root)
             if path.read_bytes() != content:
                 raise PlanCreationError(f"確定後の計画本文を読み戻せません: {path}", next_action=_RETRY_NEXT_ACTION)
-        _check_plan_references(
-            tuple((path, content) for path, content, _suffix in plan_targets), main_path, private_notes, home
-        )
         _check_structure(main_path, work_dir, private_notes, home)
         _owner_records.record_plan_owner(main_path)
         return tuple(path for path, _content, _suffix in plan_targets)

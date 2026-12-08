@@ -53,12 +53,6 @@ async def test_start_followup_handoff_and_wait(
         assert successor_id in out and "後任が引き継いだ" in out
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "20261201-152657-001: 終了済みの担当への追送が交代の起動を求めて本文が届かず、start(handoff_from)はpromptを受け付けない"
-    ),
-)
 @pytest.mark.asyncio
 async def test_new_assignment_to_finished_session_reaches_successor(
     caller: pathlib.Path, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]

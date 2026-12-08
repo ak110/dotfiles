@@ -16,6 +16,7 @@ from mcp.types import CallToolRequestParams, CallToolResult
 from agent_toolkit._agents_server import mcp_tools, service_context
 from agent_toolkit._atk import managed_temp
 from agent_toolkit._common import function_hook_requests, runtime_environment, send_misdetection, session_record_paths
+from agent_toolkit._common.send_to_user import DELIVERED_NEXT_ACTION
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
@@ -415,7 +416,7 @@ async def test_send_to_user_misdetection_does_not_rewrite_message(monkeypatch, t
         )
 
     assert isinstance(result, CallToolResult)
-    assert result.structured_content == {"ok": True, "id": identifier}
+    assert result.structured_content == {"ok": True, "id": identifier, "next_action": DELIVERED_NEXT_ACTION}
     request.assert_awaited_once_with(
         "misdetection-mcp",
         "send_to_user",

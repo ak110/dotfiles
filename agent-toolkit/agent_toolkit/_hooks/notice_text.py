@@ -133,6 +133,10 @@ TASK_STOP_OWNER_MISMATCH = NoticeText(
     "起動を回復した主体と操作の呼出主体が異なる。",
     "起動時の主体から操作してください。",
 )
+SUBAGENT_MONITOR_LAUNCHED = NoticeText(
+    "委譲先が`Monitor`を起動した。結果を返した後も`Monitor`の通知が委譲先を再開させ、委譲元へ同じ結果が重ねて届く。",
+    "待つ対象を止めた時と結果を返す前に、この`Monitor`を`TaskStop`で止めるか完了を回収してください。",
+)
 _TASK_STOP_TARGETS_BODY = "停止対象: {targets}"
 SHELL_BLOCK_NOT_EXECUTED_NOTICE = (
     "このコマンドは全体が実行されていない。連結した他のコマンドの実行も、"
@@ -187,6 +191,12 @@ GIT_STASH_SHARED = NoticeText(
 GIT_COMMIT_SEPARATOR_MISSING = NoticeText(
     "`commit`の件名と本文の間の空行が欠けている。",
     "件名の次に空行を1行入れてください。",
+)
+GIT_COMMIT_WI_NOT_TRAILER = NoticeText(
+    "`WI:`行がGitの`trailer`として読まれない（末尾の段落の外にあるか、`trailer`でない行と同じ段落にある）。"
+    "統合の事前検査は`trailer`でWIと`commit`の対応を読むため、統合の時点で止まる。",
+    "`WI:`行を末尾の`Co-Authored-By:`行と同じ段落へ、空行を入れずに置いてください。"
+    "`commit`済みなら`git commit --amend`で本文を直してください。",
 )
 GIT_COMMIT_RECHECK_FIX = "`git commit`の件名と本文の書式を確認してください。"
 

@@ -606,7 +606,10 @@ def _check_exec_review_materials(params: Mapping[str, str]) -> None:
             raise _material_error("WI記録", f"AWI本文を取得できません: {', '.join(missing)}")
         inputs = {path.name: (path, text) for path, _repo, text, _state, _kind in selected}
     texts = {name: text for name, (_path, text) in inputs.items()}
-    required = review_contract.condition_requirements(texts)
+    try:
+        required = review_contract.condition_requirements(texts)
+    except ValueError as error:
+        raise _material_error("WI記録", f"AWI本文の項目番号を数えられない: {error}") from error
     if not required:
         return
     value = params.get("review_contract", "")
@@ -683,3 +686,20 @@ def _check_git_reader_materials(materials: dict[str, Any], current: list[pathlib
         )
         if shown.returncode != 0 or shown.stdout != (pathlib.Path(repository) / path).read_bytes():
             raise _material_error("比較資料", f"現行本文が指定のheadの内容と一致しない: {path}")
+
+
+READER_FIT_TARGETS_FORM = "reader-fitの`成果物`は、実在するファイルの絶対パス1件か、重複の無いその空でないJSON配列で渡す"
+
+
+def reader_fit_targets(value: str) -> list[str]:
+    """reader-fitの`成果物`入力を対象の一覧へ解釈する。不正なら理由を`ValueError`で返す。 pyfltr: allow-comment"""
+    text = value.strip()
+    try:
+        targets = json.loads(text) if text.startswith("[") else [text]
+    except json.JSONDecodeError as error:
+        raise ValueError(f"reader-fitの入力成果物のJSONを読めません: {error}") from error
+    if not isinstance(targets, list) or not targets or any(not isinstance(path, str) or not path for path in targets):
+        raise ValueError("reader-fitの入力成果物が空でないパス配列ではありません")
+    if len(set(targets)) != len(targets):
+        raise ValueError("reader-fitの入力成果物に重複があります")
+    return targets

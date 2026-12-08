@@ -66,13 +66,12 @@ _RESERVED_EDIT_KEY_NEXT_ACTIONS = {
         "`atk wi edit <FILE> --cooldown-until <日時> --cooldown-reason <文>`で設定する"
     ),
     "hold_record": "frontmatterからhold_recordを除いて再実行する（保留の記録はatk wi holdが記録する）",
-    "effect_check": "frontmatterからeffect_checkを除き、効果は`atk wi effect-check`で記録する",
+    "effect_check": "frontmatterからeffect_checkを除いて再実行する（effect_checkは廃止した効果確認の記録で、新しく書けない）",
     "repair_target": "frontmatterからrepair_targetを除いて再実行する（repair_targetはatkが記録する）",
     "repair_kind": "frontmatterからrepair_kindを除いて再実行する（repair_kindはatkが記録する）",
     "plan_file": (
         "frontmatterからplan_fileを除いて再実行する（plan_fileは廃止した型で保存された項目のメタデータであり、新しく書けない）"
     ),
-    "priority": "frontmatterからpriorityを除き、優先区分は`atk wi set-priority`で設定する",
     "github_source": "frontmatterからgithub_sourceを除き、保存されたGitHubの出所は変更しない",
     "detailed": "frontmatterからdetailedを除き、詳細化した本文の保存では--detailを指定する",
     "proposal_fingerprint": "frontmatterからproposal_fingerprintを除いて再実行する（原稿の指紋はatkが記録する）",
@@ -81,41 +80,6 @@ _RESERVED_EDIT_KEY_NEXT_ACTIONS = {
     "run_skill_run_id": "frontmatterからrun_skill_run_idを除いて再実行する（実行識別子はatkが記録する）",
 }
 """`atk wi edit`が変更を受け付けない予約キーと、代わりに行う操作の対応。"""
-
-
-def set_entry_importance(
-    private_notes: pathlib.Path,
-    *,
-    filename: str,
-    important: bool,
-    expected_content: str | None = None,
-    storage: _wi_sync.Storage = _wi_sync.DEFAULT_STORAGE,
-) -> bool:
-    with storage.mutation(private_notes) as mutation:
-        records, missing = _wi_entries.read_named_entries(
-            private_notes, _wi_entries.validate_named_filenames(private_notes, [filename]), target_repo=None
-        )
-        if missing:
-            raise FileNotFoundError(filename)
-        path, _, text, _, _ = records[0]
-        if expected_content is not None and text != expected_content:
-            raise RuntimeError("編集中に他プロセスが対象を変更しました")
-        parsed = _frontmatter.parse_frontmatter(text)
-        if parsed is None:
-            raise WebInputError("frontmatterを解析できません", next_action="保存済み本文のfrontmatterを確認する")
-        metadata, body = parsed
-        if (important and metadata.get("important") is True) or (not important and "important" not in metadata):
-            return False
-        if important:
-            metadata["important"] = True
-        else:
-            metadata.pop("important", None)
-        updated = _frontmatter.serialize_frontmatter(metadata, body)
-        if updated == text:
-            return False
-        _frontmatter.write_entry_text(path, updated)
-        mutation.commit("chore: update wi importance", [str(path.relative_to(private_notes))])
-    return True
 
 
 def _outside_fence_heading_offset(content: str, heading: str) -> int | None:
@@ -411,6 +375,15 @@ def _build_noninteractive_edit_content(path: pathlib.Path, original: str, messag
                 ),
             )
     updated_data = {**stored_data, **updates}
+    for retired_key in (
+        "important",
+        "priority",
+        "priority_operation",
+        "priority_impact",
+        "priority_evidence",
+        "priority_release",
+    ):
+        updated_data.pop(retired_key, None)
     if entry_type == WI_TYPE_UWI:
         updated_data = _add.run_report_metadata(updated_data)
     target_repo_changed = "target_repo" in updates and stored_data.get("target_repo") != updates["target_repo"]

@@ -16,7 +16,6 @@ from agent_toolkit._atk.wi import cli_input as _wi_cli_input
 from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import user_comment as _user_comment
-from agent_toolkit._atk.wi import uwi_body as _uwi_body
 from agent_toolkit._atk.wi import waits as _waits
 from agent_toolkit._atk.wi.add_reports import (
     print_deferral_candidates,
@@ -30,9 +29,7 @@ from agent_toolkit._atk.wi.add_validation import (
     _validate_add_entries,
     normalize_choices,
     parse_entry_message,
-    validate_retrospective_report,
     warn_cause_analysis_format,
-    warn_prevention_coverage,
 )
 from agent_toolkit._atk.wi.constants import (
     QUESTION_TYPE_REPORT,
@@ -43,7 +40,6 @@ from agent_toolkit._atk.wi.constants import (
 )
 from agent_toolkit._atk.wi.filenames import MISSING_DEPENDENCY_NEXT_ACTION
 from agent_toolkit._atk.wi.formatters import shorten_home
-from agent_toolkit._atk.wi.repo import resolve_repo_id_or_raise
 from agent_toolkit._atk.wi.web_input import WebInputError
 
 _DEFAULT_TIMING_INFO = "--process-wi-timingを省略したため、この単回実行の対象に加えずキューに残します（next-run）。"
@@ -53,20 +49,12 @@ def _resolve_process_wi_timing(
     args: argparse.Namespace,
     data: dict[str, object],
     target_repo: str | None,
-    matches_submit_bindings: Callable[[object, str], bool],
 ) -> str | None:
     timing = getattr(args, "process_wi_timing", None)
     if args.type != WI_TYPE_AWI:
         return None
     in_process_wi = args.source == "process-wi"
     if not in_process_wi and data.get("source") == "process-wi":
-        bindings = data.get("wi_submit_bindings")
-        if bindings:
-            raw_target_repo = data.get("target_repo", target_repo)
-            if isinstance(raw_target_repo, str) and matches_submit_bindings(
-                bindings, resolve_repo_id_or_raise(raw_target_repo)
-            ):
-                return None
         in_process_wi = True
     if in_process_wi and timing is None and getattr(args, "hold", False):
         _outcome.report_warning(
@@ -89,7 +77,6 @@ def cmd_add(
     now: datetime.datetime,
     home: pathlib.Path,
     *,
-    matches_submit_bindings: Callable[[object, str], bool],
     prepare_storage: Callable[[], pathlib.Path] | None = None,
 ) -> None:
     with saving_dry_run_output() if args.dry_run else contextlib.nullcontext() as output_directory:
@@ -98,7 +85,6 @@ def cmd_add(
             private_notes,
             now,
             home,
-            matches_submit_bindings=matches_submit_bindings,
             prepare_storage=prepare_storage,
             output_directory=output_directory,
         )
@@ -119,7 +105,6 @@ def _cmd_add(
     now: datetime.datetime,
     home: pathlib.Path,
     *,
-    matches_submit_bindings: Callable[[object, str], bool],
     prepare_storage: Callable[[], pathlib.Path] | None,
     output_directory: Callable[[], pathlib.Path] | None = None,
 ) -> None:
@@ -154,7 +139,7 @@ def _cmd_add(
                     next_action=_user_comment.AGENT_USER_COMMENT_ADD_NEXT_ACTION,
                 )
             frontmatter, body = parse_entry_message(message, entry_type=args.type)
-            if (timing := _resolve_process_wi_timing(args, frontmatter, target_repo, matches_submit_bindings)) is not None:
+            if (timing := _resolve_process_wi_timing(args, frontmatter, target_repo)) is not None:
                 timings.add(timing)
             warn_cause_analysis_format(body, entry_type=args.type)
         except WebInputError as error:
@@ -257,15 +242,6 @@ def _cmd_add(
                 agent_cli=is_agent_environment(),
             )
             item_branches, resolved_branch = add.resolve_item_branches(parsed_messages, normalized_target_repo, target_branch)
-            if args.type == WI_TYPE_UWI:
-                for frontmatter, body in parsed_messages:
-                    if not _uwi_body.is_report_entry(body, question_type=args.question_type, metadata=frontmatter):
-                        continue
-                    raw_repo = frontmatter.get("target_repo")
-                    item_repo = resolve_repo_id_or_raise(raw_repo) if isinstance(raw_repo, str) else normalized_target_repo
-                    validate_retrospective_report(
-                        private_notes, body, {"scope": add.item_scope(frontmatter, args.scope), "target_repo": item_repo}
-                    )
             advance = None
             if draft_basis is not None:
                 _add_drafts.ensure_destinations(draft_basis, parsed_messages, item_branches, resolved_branch)
@@ -326,8 +302,6 @@ def _cmd_add(
                     print(f"  登録時に照合しなかった変更を書き添えた本文（{index + 1}件目の原稿）:")
                     for line in advance.annotate(body).strip("\n").split("\n"):
                         print(f"    {line}" if line else "")
-            for message in messages:
-                warn_prevention_coverage(message, entry_type=args.type)
             report_dry_run_result("投入前の検証")
             if default_timing:
                 _outcome.report_info(_DEFAULT_TIMING_INFO)
@@ -375,8 +349,6 @@ def _cmd_add(
     inbox_dir = private_notes
     for warning in add.missing_dependency_warnings(private_notes, inbox_dir, generated, canonical_dependencies):
         _outcome.report_warning(warning, next_action=MISSING_DEPENDENCY_NEXT_ACTION, source="wi-missing-dependency")
-    for message in messages:
-        warn_prevention_coverage(message, entry_type=args.type)
     _outcome.report_success(
         f"{count}件をholdへ保存した" if hold else f"{count}件を報告として保存した" if report else f"{count}件をinboxへ投入した"
     )

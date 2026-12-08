@@ -4,8 +4,6 @@ import os
 import pathlib
 import shutil
 import sys
-import types
-import typing
 
 import pytest
 
@@ -168,43 +166,6 @@ def test_checkout_resolution_does_not_write_capability_record(tmp_path):
     for _ in range(3):
         assert plugin_root.resolve_stable_plugin_root(source) == source
     assert not list((state_paths.state_dir() / "plugin-root-leases").glob("*.json"))
-
-
-@pytest.mark.parametrize("platform", ["posix", "nt"])
-def test_independent_bootstrap_passes_held_cli_and_python_to_worker(tmp_path, monkeypatch, platform):
-    source = _source(tmp_path)
-    (source / "scripts").mkdir()
-    (source / "scripts/atk").write_text("entry", encoding="utf-8")
-    held = plugin_root.resolve_stable_plugin_root(source, independent=True)
-    captured: dict[str, typing.Any] = {}
-
-    class Replaced(Exception):
-        pass
-
-    def replace(executable, arguments, environment, **_kwargs):
-        captured.update(executable=executable, arguments=arguments, environment=environment)
-        raise Replaced()
-
-    def wait(arguments, **kwargs):
-        captured.update(arguments=arguments, environment=kwargs["env"])
-        return types.SimpleNamespace(returncode=0)
-
-    monkeypatch.setattr(plugin_root, "resolve_stable_plugin_root", lambda **_kwargs: held)
-    monkeypatch.setattr(
-        plugin_root.plugin_environment,
-        "prepared_python",
-        lambda *_args, **_kwargs: pathlib.Path(sys.executable),
-    )
-    monkeypatch.setattr(plugin_root, "os", types.SimpleNamespace(name=platform, environ=os.environ, execvpe=replace))
-    monkeypatch.setattr(plugin_root.subprocess, "run", wait)
-    if platform == "posix":
-        with pytest.raises(Replaced):
-            plugin_root.main(["--wi-submit-worker", "a" * 64])
-    else:
-        assert plugin_root.main(["--wi-submit-worker", "a" * 64]) == 0
-    assert captured["environment"]["PATH"].split(os.pathsep)[0] == str(held / "scripts")
-    assert captured["environment"]["PYTHONPATH"] == str(held)
-    assert captured["arguments"][0] == sys.executable
 
 
 def test_independent_versioned_source_reuses_the_held_copy(tmp_path):

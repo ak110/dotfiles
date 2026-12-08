@@ -4,7 +4,6 @@ import pathlib
 from typing import Any
 
 from agent_toolkit._atk.wi.cli_parser_support import (
-    _add_important_filter_arg,
     _add_mq_read_sync_args,
     _add_target_branch_filter_arg,
     _queue_filename_completer,
@@ -13,6 +12,7 @@ from agent_toolkit._atk.wi.cli_parser_support import (
 lazy from agent_toolkit._atk import help_text as _atk_help
 lazy from agent_toolkit._atk.wi import arguments as _arguments
 lazy from agent_toolkit._atk.wi import constants as _wi_constants
+lazy from agent_toolkit._atk.wi import filters as _wi_filters
 
 
 def _add_mq_read_parsers(sub: Any) -> None:
@@ -53,11 +53,12 @@ def _add_mq_read_parsers(sub: Any) -> None:
         "--state",
         "--status",
         dest="status",
-        choices=("all", "active", "processable", *_wi_constants.WI_STATES),
+        type=_wi_filters.parse_state_filter,
+        metavar="STATE",
         action="append",
         default=None,
         help=(
-            "状態フォルダで表示範囲を限定する。省略時はactiveを表示する。"
+            "frontmatterの状態で表示範囲を限定する（カンマ区切りまたは反復で複数指定可）。省略時はactiveを表示する。"
             "`active`は`inbox`・`processing`・`hold`、`processable`は`inbox`・`processing`を指す。"
             "回答状況での限定は`--answered`で別途行う。"
         ),
@@ -70,7 +71,6 @@ def _add_mq_read_parsers(sub: Any) -> None:
         help="UWIの回答状況で限定する。省略時は全ての回答状況を含める。`yes`・`no`指定時はAWIを除外する。",
     )
     _arguments.add_source_arg(list_, multiple=True)
-    _add_important_filter_arg(list_)
     _add_target_branch_filter_arg(list_)
     list_.add_argument(
         "--user-comment",
@@ -92,11 +92,6 @@ def _add_mq_read_parsers(sub: Any) -> None:
             "取り込み待ちのAWIは`--source=implement`ではなくこの指定で探す。"
             "`--state`の省略時はactiveなので、`--merge-branch yes`だけで取り込み待ちを一覧できる。"
         ),
-    )
-    list_.add_argument(
-        "--effect-check",
-        choices=("pending", "confirmed", "insufficient", "not_required"),
-        help="効果確認の全体判定で限定する。採用済みは--state=adoptedと併用する。",
     )
     list_.add_argument(
         "--selection-candidates",
@@ -194,11 +189,12 @@ def _add_mq_read_parsers(sub: Any) -> None:
         "--state",
         "--status",
         dest="status",
-        choices=("all", "active", "processable", *_wi_constants.WI_STATES),
+        type=_wi_filters.parse_state_filter,
+        metavar="STATE",
         action="append",
         default=None,
         help=(
-            "frontmatterの状態で表示範囲を限定する。省略時はactiveを対象とする。--all指定時のみ有効。"
+            "frontmatterの状態で表示範囲を限定する（カンマ区切りまたは反復で複数指定可）。省略時はactiveを対象とする。--all指定時のみ有効。"
             "`active`は`inbox`・`processing`・`hold`、`processable`は`inbox`・`processing`を指す。"
             "FILENAME指定時は本オプションを適用せず年月配置を探索する。"
         ),
@@ -211,7 +207,6 @@ def _add_mq_read_parsers(sub: Any) -> None:
         help="UWIの回答状況で限定する。省略時は全ての回答状況を対象とする。--all指定時のみ有効。`yes`・`no`指定時はAWIを除外する。",
     )
     _arguments.add_source_arg(show, multiple=True)
-    _add_important_filter_arg(show)
     _add_target_branch_filter_arg(show)
     _add_mq_read_sync_args(show)
     show.set_defaults(subparser=show)
@@ -270,9 +265,10 @@ def _add_mq_search_and_answer_parsers(sub: Any) -> None:
         "--state",
         "--status",
         dest="status",
-        choices=("all", "active", "processable", *_wi_constants.WI_STATES),
+        type=_wi_filters.parse_state_filter,
+        metavar="STATE",
         default="active",
-        help="状態フォルダで検索範囲を限定する。省略時はactiveを対象とする。`list`と同じ選択肢と省略時の値を使う。",
+        help="frontmatterの状態で検索範囲を限定する（カンマ区切りで複数指定可）。省略時はactiveを対象とする。`list`と同じ選択肢と省略時の値を使う。",
     )
     grep.add_argument(
         "--answered",
@@ -287,7 +283,6 @@ def _add_mq_search_and_answer_parsers(sub: Any) -> None:
         metavar="YYYY-MM-DD",
         help="ファイル名の投入日が指定日以後のWIだけを検索する。投入日を持たない旧名は含めない。",
     )
-    _add_important_filter_arg(grep)
     _add_target_branch_filter_arg(grep)
     _arguments.add_target_repo_arg(grep, allow_all=True)
     _add_mq_read_sync_args(grep)

@@ -17,9 +17,6 @@ from agent_toolkit._testing.wait_ci_support import (
     _port_endpoint_options,
     _wait_for_ci_without_runs,
 )
-from agent_toolkit._testing.wait_ci_support import (
-    _restore_signal_handlers as _restore_wait_ci_signal_handlers,  # noqa: F401  # pytestがfixtureとして収集する。
-)
 
 
 class TestGithubCiConfiguration:

@@ -63,15 +63,6 @@ def _worktree_name(value: str) -> str:
     return value
 
 
-def _add_important_filter_arg(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument(
-        "--important",
-        choices=("all", "yes", "no"),
-        default="all",
-        help="重要フラグで限定する。yesは重要項目、noは非重要項目、allと省略時は全項目を対象とする。",
-    )
-
-
 def _add_target_branch_filter_arg(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--target-branch",

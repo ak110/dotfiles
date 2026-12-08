@@ -16,7 +16,6 @@ from check_selection_lanes import derive_lane_order, unknown_start_dependencies
 from selection_candidate_inputs import CandidateInputs, source_dependencies
 from selection_check_inputs import Call, CheckRun
 from selection_contract import (
-    check_urgent_candidates,
     check_urgent_order,
 )
 from selection_publication_inputs import publication_input
@@ -305,28 +304,13 @@ def _scope_diagnostics(
         assert isinstance(urgent_order, Resolved)
         check_urgent_order(selected.values(), urgent_order.value)
 
-    def urgent_basis(name: str, reading: Reading[dict[str, typing.Any]]) -> None:
-        assert isinstance(reading, Resolved)
-        check_urgent_candidates({name: reading.value})
-
     lanes = (set(placed.values()) | {str(item[_selection.LANE_KEY]) for item in selected.values()}) - {_LANE_NONE}
     merge_targets = {str(item[_selection.LANE_KEY]) for item in prior_items}
     count = len(placed.keys() | scope_names)
     membership = {"候補原本と公開待ち": scope}
     assignment = () if complete else ("WI名と割当",)
     prerequisites_reads = {**membership, "候補の先行依存": prerequisites}
-    priorities = [
-        Call(
-            partial(urgent_basis, name, inputs.priority_basis[name]),
-            subject=name,
-            readings={**membership, "候補の優先根拠": inputs.priority_basis[name]},
-        )
-        for name in sorted(scope_names)
-    ]
-    if isinstance(scope, Unresolved):
-        priorities.append(Call(lambda: None, readings=membership))
     calls = {
-        "urgent-facts": priorities,
         "wi-prerequisites": [Call(lambda: allocations()[0], assignment, readings=prerequisites_reads)],
         "wi-urgent": [Call(urgent, assignment, readings={**membership, "候補の優先順": urgent_order})],
         "wi-bound": [Call(partial(_bound_error, lanes, merge_targets, count), assignment, readings=membership)],

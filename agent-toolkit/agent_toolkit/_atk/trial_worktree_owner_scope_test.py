@@ -12,6 +12,7 @@ from agent_toolkit._atk import lane_activity, trial_worktree
 from agent_toolkit._atk.managed_temp import paths, trial_registry
 from agent_toolkit._common import process_identity
 from agent_toolkit._testing.git_repository import leaf_git_commands  # noqa: F401  # pylint: disable=unused-import
+from agent_toolkit._testing.trial_worktree_support import OVERLONG_WORD, assert_overlong_shell_body
 from agent_toolkit._testing.trial_worktree_support import assert_removed as _assert_removed
 from agent_toolkit._testing.trial_worktree_support import claude_bash_body as _claude_bash_body
 from agent_toolkit._testing.trial_worktree_support import one_retry as _one_retry
@@ -26,7 +27,8 @@ pytestmark = [pytest.mark.windows, pytest.mark.usefixtures("leaf_git_commands")]
 def _waiting_shell(pid: int, repo: pathlib.Path, *, cwd: pathlib.Path | None = None, argument: str | None = None):
     """別の会話の`atk agents wait`を待つBashツールのシェル（展開を含み参照先を確定できない本文）。  pyfltr: allow-comment"""
     command = f"ATK={repo.parent / 'atk'}; timeout 3000 $ATK agents wait > {repo.parent / 'merge3-review.txt'} 2>&1"
-    body = _claude_bash_body(repo.parent.resolve(), f"{command} && printf '%s\\n' {'x' * 1200}")
+    body = _claude_bash_body(repo.parent.resolve(), f"{command} && printf '%s\\n' {OVERLONG_WORD}")
+    assert_overlong_shell_body(body)
     argv = ["/bin/bash", "-c", body, *([argument] if argument is not None else [])]
     return SimpleNamespace(
         pid=pid,

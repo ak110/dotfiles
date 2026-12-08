@@ -1,5 +1,5 @@
 ---
-verified-digest: 6ceeefb4396a2aa43e97edb1312562d6f8e86efb135277a6ebb85aeb914c7eea
+verified-digest: 545eeff37ef4678da872b6bfc624aa3c1b3a9ec4f148ce72f2f8d69fa1d029d0
 name: service-update-interleavings
 user-invocable: false
 description: >
@@ -35,6 +35,9 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_SERVICE_UPDATE_INTERLEAVINGS=all uv ru
   実際の索引に対して、生存する先発は上書きされず、先発の退役は後発の所有記録を消さず、新しい受付から旧版に戻らないことを確かめる。
   プロセスの生死は代用する。
   生存確認を無効にした対照では、生存中の上書きを拒否できず失敗した。
+- 環境変数で実行される重いシナリオは、試験ファイルの指定（`agent-toolkit/agent_toolkit/_testing/exhaustive_marks.py`）で試験全体の打ち切りを外し、CPU上限を列挙の量に見合う値へ上げる。
+  ホストの負荷で所要が延びても、上のコマンドとプロジェクトの既定の起動（`uv run --frozen pytest -n0 <試験ファイル>`に環境変数を付ける形）のどちらでも打ち切りで落ちない。
+  ハングは1つの順序の実行の上限（`_ORDER_TIMEOUT_SECONDS`、60秒）で検出する。
 - 出力はシナリオごとに、順序の数、所要、公開の有無と後続の起動の結果（`published/later`）の分布、違反した性質と最初の反例（手順の列）である。
 
 ## 対応と前提
@@ -104,6 +107,7 @@ WI 20261129-171031-001の完成条件も根拠にした。
 公開して受付の結果は、後続の起動が公開より前に受け付けられて終わった順序である。
 
 2026年12月2日に本書の `verified-digest` に対応する実装を検証したLinux環境では、全9シナリオの1,524通りに違反は無い。
+2026年12月8日、取り込みが期限切れで失敗した旧資源を元の世代で閉じる`service_coordinator.py`の変更（WI 20261208-051836-003）の後に、Linuxで全9シナリオ（1,524通り）を再実行し、違反は無かった。
 追加した配送確定と実行終了を分けた2シナリオの結果を次に示す。
 
 | シナリオ | 順序の数 | 公開時に旧世代の実行が継続中 | 実行終了後に公開 | 公開見送り |

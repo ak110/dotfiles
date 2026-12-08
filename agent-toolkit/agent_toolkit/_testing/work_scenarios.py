@@ -172,7 +172,10 @@ def status_event(workdir: pathlib.Path, size: int) -> dict[str, object]:
         target = sessions["s-0000"]
         before = writer.path.read_text(encoding="utf-8")
         with _counting() as counts:
+            # 本番のturnの完了と同じく、投影に載るstatusと更新時刻も変える（turn_end自体は投影しない）。  pyfltr: allow-comment
+            target.status = "completed"
             target.record_turn_completed()
+            target.touch()
             await writer.flush_async()
         changed = writer.path.read_text(encoding="utf-8") != before
         await writer.deactivate_async()

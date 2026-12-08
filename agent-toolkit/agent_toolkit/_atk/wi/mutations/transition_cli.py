@@ -73,8 +73,6 @@ def _bulk_transition(
             skip_push=skip_push,
             lease=lease,
             inbox_with_commit=inbox_with_commit,
-            effect_check=getattr(args, "effect_check", None),
-            effect_check_reason=getattr(args, "effect_check_reason", None),
             actor_is_agent=actor_is_agent,
             answer_dispositions=getattr(args, "answer_dispositions", None),
             cooldown_reason=cooldown_reason,
@@ -139,8 +137,6 @@ def cmd_adopt(args: argparse.Namespace, private_notes: pathlib.Path, now: dateti
         local_worktree=local_worktree,
         skip_push=args.skip_push,
         inbox_with_commit=inbox_with_commit,
-        effect_check=getattr(args, "effect_check", None),
-        effect_check_reason=getattr(args, "effect_check_reason", None),
         answer_dispositions=getattr(args, "answer_dispositions", None),
     )
     _warn_skipped_processing(inbox_with_commit)

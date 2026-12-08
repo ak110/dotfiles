@@ -3,7 +3,7 @@ import pathlib
 
 import pytest
 
-from agent_toolkit._atk.wi import add_drafts, branches, lease, priority
+from agent_toolkit._atk.wi import add_drafts, branches, lease
 from scripts.verification_scan_rules import scan_files
 
 _FIELD_USES = {
@@ -16,13 +16,11 @@ _FIELD_USES = {
     ),
     "depends_on": ("readiness", "処理を前提項目の終了まで待たせる"),
     "detailed": ("計画検査のwi_list_target_checks", "計画を作る時点の詳細化を終えたAWIを示す。手入力しない"),
-    "effect_check": ("effect_checkとlisting", "必要な項目の効果確認の結果を追跡する"),
     "github_source": ("alertsとgithub_submission_approval", "外部報告の再登録を防ぎ、承認したAWIの出所を記録する"),
     "hold_record": (
         "listingとprocess-loopのキューの再判定",
         "保留した主体・時刻・理由を残し、主体が終わって誰も解かない保留を見つけて解除できるようにする。手入力しない",
     ),
-    "important": ("filtersの重要度選択", "優先的に閲覧したい項目を区別する"),
     "lease": ("leaseのjudgeとreconcile", "processingの所有者と期限を記録し、所有者が消えた項目を解放する。手入力しない"),
     "legacy_operation_approval": ("operation_permissionsの旧承認処理", "旧形式の承認の消費を記録する。手入力しない"),
     "merge_branch": ("merge_verification", "取り込むブランチを識別する"),
@@ -31,10 +29,6 @@ _FIELD_USES = {
     "operation_approval": ("operation_permissions", "対象操作への回答と承認状態を結び付ける。手入力しない"),
     "operation_approval_last_use": ("atk wi showで消費記録を読む", "承認を消費した実行を追跡する。手入力しない"),
     "permission_request": ("operation_permissions", "承認対象の操作を限定する。手入力しない"),
-    "priority": ("priorityとlisting", "通常順を変える緊急項目を示す"),
-    "priority_evidence": ("priority.reason_of", "旧形式の緊急化の観測根拠を読む。手入力しない"),
-    "priority_impact": ("priority.reason_of", "旧形式の緊急化の影響を読む。手入力しない"),
-    "priority_release": ("priority.reason_of", "旧形式の緊急化の解除条件を読む。手入力しない"),
     "draft_retry_fingerprint": ("add_drafts.registered_retries", "作業契約ごとに同じAWIの再投入を照合する。手入力しない"),
     "proposal_fingerprint": ("add_draftsの重複検査", "登録済み原稿との内容の一致を照合する。手入力しない"),
     "proposal_id": ("addの重複検査", "同じ提案の再投入を防ぐ識別子を指定する"),
@@ -42,9 +36,9 @@ _FIELD_USES = {
     "queue_schedule": ("readinessの旧スケジュール読取", "旧形式の再開期限を維持する。手入力しない"),
     "repair_kind": ("readinessの修復対象選定", "処理を再開するための是正種別を識別する"),
     "repair_target": ("readinessの修復対象選定", "修復UWIが対応する元項目を識別する"),
-    "run_skill_report": ("submit", "報告用UWIと判断を求めるUWIを区別する"),
-    "run_skill_run_id": ("add_reportsとsubmit", "報告を起動した実行に関連付ける。手入力しない"),
-    "scope": ("add_reportsとsubmit", "問いと結果を対象作業へ対応付ける"),
+    "run_skill_report": ("add_reportsとuwi_body", "報告用UWIと判断を求めるUWIを区別する"),
+    "run_skill_run_id": ("add_reports", "報告を起動した実行に関連付ける。手入力しない"),
+    "scope": ("add_reports", "問いと結果を対象作業へ対応付ける"),
     "source": ("filtersとlisting", "項目の由来を区別する"),
     "state": ("layoutとreadiness", "キューの現在状態を状態遷移で更新する"),
     "submitter_session": ("uwi_scanの回答通知", "回答を届ける起票元を識別する。手入力しない"),
@@ -56,6 +50,7 @@ _FIELD_USES = {
 }
 
 _NON_ACTIVE_FIELDS = {
+    "effect_check",
     "origin_session",
     "origin_locator",
     "plan_file",
@@ -64,7 +59,6 @@ _NON_ACTIVE_FIELDS = {
     "target_commit_history",
     "target_filename",
     "token_hash",
-    "wi_submit_bindings",
 }
 _METADATA_NAMES = {"frontmatter_data", "data", "metadata", "updated_data", "updates", "stored_data", "frontmatter"}
 _METADATA_ASSIGNMENT_NAMES = _METADATA_NAMES | {"_RESERVED_ADD_KEY_NEXT_ACTIONS", "_RESERVED_EDIT_KEY_NEXT_ACTIONS"}
@@ -114,7 +108,6 @@ def test_each_wi_frontmatter_key_has_a_consumer_and_a_reason_to_change_it() -> N
     keys = {
         branches.KEY,
         lease.KEY,
-        priority.PRIORITY_KEY,
         "alert_keys",
         add_drafts.PROPOSAL_ID_KEY,
         add_drafts.FINGERPRINT,

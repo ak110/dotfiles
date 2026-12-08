@@ -395,6 +395,56 @@ async def test_exec_review_supplement_diagnostic_allows_one_repair(
     sender.assert_awaited_once()
 
 
+@pytest.mark.parametrize("appendix", ["itemized", "unitemized"])
+@pytest.mark.asyncio
+async def test_exec_review_contract_counts_wi_appendix(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, appendix: str
+) -> None:
+    name = "20261028-130047-001.md"
+    notes = tmp_path / "notes"
+    original = notes / "2026" / "10" / name
+    original.parent.mkdir(parents=True)
+    added = (
+        "### 反映内容と反映先（追加）\n\n2. 出力を記録する。\n\n### 完成条件（追加）\n\n2. 記録が残る。\n\n"
+        "### ユーザー指摘の逐語引用（追加）\n\n> 記録も残して。\n"
+        if appendix == "itemized"
+        else "- 観測: 拒否の件数は3件。\n- 処理担当への依頼: 拒否の理由も記録する。\n"
+    )
+    original.write_text(
+        "---\ntype: awi\nsource: fix\nstate: processing\ntarget_repo: github.com/ak110/dotfiles\n---\n\n"
+        "# 要求\n\n## 反映内容と反映先\n\n1. 入力を検査する。\n\n## 完成条件\n\n1. 有効な入力を受理する。\n\n"
+        f"## 処理結果\n\n採否は未記録。\n\n## 追記: 記録を足す\n\n{added}",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    rows = [
+        "| WI | 条件番号 | 区分 | 内容 | 出典 |",
+        "| --- | --- | --- | --- | --- |",
+        f"| {name} | R1 | 主要完成状態 | 入力を検査する。 | 反映内容1 |",
+        f"| {name} | 1 | 補足条件 | 有効な入力を受理する。 | 完成条件1 |",
+    ]
+    params, sender = _review_start_inputs(tmp_path, monkeypatch, name, rows)
+    with pytest.raises(ActionableError, match="review_contract") as rejected:
+        await mcp_tools.start(str(tmp_path), subagent_md_path="exec-review", extra_params=params)
+    if appendix == "itemized":
+        assert "追記1「## 追記: 記録を足す」の項目に対応する行が無い: 反映内容2、完成条件2、引用1" in str(rejected.value)
+        rows += [
+            f"| {name} | Q1 | 原文照合 | 記録も残す。 | 引用1 |",
+            f"| {name} | R2 | 主要完成状態 | 出力を記録する。 | 反映内容2 |",
+            f"| {name} | 2 | 補足条件 | 記録が残る。 | 完成条件2 |",
+        ]
+    else:
+        assert "追記1「## 追記: 記録を足す」に対応する行が無い" in str(rejected.value)
+        assert "出典を`追記1`とする行" in str(rejected.value)
+        rows.append(f"| {name} | A1 | 主要完成状態 | 拒否の理由を記録する。 | 追記1 |")
+    sender.assert_not_awaited()
+
+    pathlib.Path(params["review_contract"]).write_text("\n".join(rows), encoding="utf-8")
+    response = await mcp_tools.start(str(tmp_path), subagent_md_path="exec-review", extra_params=params)
+    assert response["session_id"] == "review"
+    sender.assert_awaited_once()
+
+
 @pytest.mark.parametrize("form", ["ordered", "bullet", "paragraph"])
 @pytest.mark.parametrize("coverage", ["whole-section", "partial", "wrong-wi", "number-prefix", "complete", "reason"])
 @pytest.mark.asyncio

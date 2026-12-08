@@ -497,6 +497,7 @@ def eligibility(
     割当のWIが処理中（リースを持つprocessing）の間は保持し、不要の明示（discard）はリースを持つ会話だけが行える。
     稼働中の利用、主・統合先のworktree、upstreamのbranch、ロック、別のworktreeの内包は常に保持する。
     同じworktreeかbranchを別の登録が指す時は保持し、不要の明示では登録だけを外して資源には触れない。
+    不要の明示では、終了済みの委譲先だけが使った作業ツリーに管理サービスの子として残るCLIを止めてから利用を判定する。
     branchのcommitは、統合先から辿れる時だけ回収する（`lane_retirement.prove`）。
     割当の全WIの処置（選定の統合状態か統合の記録）を確かめた登録だけを、作業ツリーの中身に依らず強制除去にする。
     処置を確かめられない割当は、Gitの状態（部分統合、最終化の未完了、branchの切替、開始HEADのまま）に依らず、
@@ -512,7 +513,14 @@ def eligibility(
         if foreign := _lane_records.foreign_leases(record, callers):
             return WorktreeData([f"割当のWIを別の会話がリース中: {', '.join(foreign)}"])
     elif busy := _lane_records.processing_wis(record):
-        return WorktreeData([f"割当のWIが処理中: {', '.join(busy)}。採否の確定かリースの解放の後に回収する"])
+        reason = f"割当のWIが処理中: {', '.join(busy)}。採否の確定かリースの解放の後に回収する"
+        if (record.get("integration") or {}).get("phase") == "finalized":
+            reason += (
+                "。統合を終えて公開後の観測（延期adopt）だけを待つWIなら、観測担当を記録して割当から外してから回収する"
+                "（選定原本が無ければ`atk lane delete --lane <割当識別子> --handoff-observation <WI>`、"
+                "あれば`pick-wi-check --handoff-observation <WI> --output <選定原本>`）"
+            )
+        return WorktreeData([reason])
     listed = _lane_records.list_resources()
     if sharing := sharing_records(record, record_path, listed):
         if not discard:
@@ -526,7 +534,7 @@ def eligibility(
     if repo != origin and record["base_branch"] not in _lane_records.branches(repo):
         return WorktreeData(["登録の統合先branchを確認できない"])
     if state.worktree_path:
-        activity = _lane_activity.worktree_activity(worktree, wait_release=wait_release)
+        activity = _lane_activity.worktree_activity(worktree, wait_release=wait_release, stop_released_delegates=discard)
         if activity:
             return WorktreeData([activity])
     trees = _lane_records.worktrees(repo)

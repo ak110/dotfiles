@@ -2,6 +2,7 @@
 
 import argparse
 import ast
+import functools
 import hashlib
 import io
 import json
@@ -17,7 +18,7 @@ from agent_toolkit._common.shell_segments import extract_execution_pipelines
 from agent_toolkit._common.shell_tokens import strip_redirections
 from agent_toolkit._git import command as git_command
 lazy from pyfltr.command import execution_slot
-lazy from pyfltr.config.config import load_config
+lazy from pyfltr.config.config import Config, load_config
 
 _QUERY_TIMEOUT_SECONDS = 60
 _COLLECT_TIMEOUT_SECONDS = 600
@@ -103,7 +104,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--review-static",
         metavar="BASE",
-        help="着手時のコミットからHEADまでに変わったファイルへ初回実行レビュー前の型・lintを実行する。",
+        help="着手時のコミットからHEADまでに変わったファイルのlint、リポジトリ全体の型検査、横断の不変条件の試験を初回実行レビューの前に実行する。",
     )
     parser.add_argument(
         "--integration",
@@ -345,14 +346,37 @@ def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, 
     config = load_config(config_dir=root)
     excluded = [name for name, tool in config.commands.items() if tool.type != "linter" and not (tests and name == "pytest")]
     if not tests:
-        return _run_pyfltr(root, executable, excluded, paths)
+        return _run_review_static(root, executable, excluded, paths, config, label=label)
     # lintとpytestで共有実行枠を待ち直さないよう枠を1回取る。子のpyfltrは祖先の枠を引き継ぐ。  pyfltr: allow-comment
-    with execution_slot.hold(label=label, on_wait=_notify_slot_wait):
+    with execution_slot.hold(label=label, on_wait=functools.partial(_notify_slot_wait, label)):
         # 短いlintを先に実行し、失敗したら長いpytestを始めない。  pyfltr: allow-comment
         if lint := _run_pyfltr(root, executable, [*excluded, "pytest"], paths):
             return lint
         others = [name for name in config.commands if name != "pytest"]
         return _run_tests(root, executable, others, paths, config.values.get("pytest-always-targets", []), label=label)
+
+
+def _run_review_static(
+    root: pathlib.Path, executable: str, excluded: list[str], paths: list[str], config: Config, *, label: str
+) -> int:
+    """変更ファイルのlintに加え、リポジトリ全体の型検査と横断の不変条件の試験を、担当の選択によらず実行する。
+
+    変更ファイルだけの型検査は呼び出し側の不整合を拾えず、横断の試験は変更名から選ばれないため、
+    push後のCIで初めて落ちていた。統合時検証と同じ常時対象の試験と全体の型検査を、初回の実行レビューの前へ前倒しする。
+    pyfltr: allow-comment
+    """
+    with execution_slot.hold(label=label, on_wait=functools.partial(_notify_slot_wait, label)):
+        if lint := _run_pyfltr(root, executable, [*excluded, "ty"], paths):
+            return lint
+        if typed := _run_pyfltr(root, executable, [name for name in config.commands if name != "ty"], []):
+            return typed
+        always = _always_tests(root, config.values.get("pytest-always-targets", []))
+        selected = _collected_files(root, always, []) if always else set()
+        targets = always if selected is None else [path for path in always if path in selected]
+        if not targets:
+            return 0
+        others = [name for name in config.commands if name != "pytest"]
+        return _run_pyfltr(root, executable, others, targets, env=_integration_test_environment())
 
 
 def _run_tests(
@@ -376,11 +400,9 @@ def _run_tests(
     return _run_pyfltr(root, executable, excluded, remaining, env=env)
 
 
-def _notify_slot_wait(owner: execution_slot.SlotOwner | None) -> None:
+def _notify_slot_wait(label: str, owner: execution_slot.SlotOwner | None) -> None:
     holder = f"（pid {owner.pid}、{owner.cwd}）" if owner is not None else ""
-    print(
-        f"統合の検証: 別の検証が共有実行枠を保持している{holder}。解放を待ってからlintとpytestを順に実行する。", file=sys.stderr
-    )
+    print(f"{label}: 別の検証が共有実行枠を保持している{holder}。解放を待ってから検査を順に実行する。", file=sys.stderr)
 
 
 def _always_tests(root: pathlib.Path, patterns: list[str]) -> list[str]:

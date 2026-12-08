@@ -19,10 +19,6 @@ async def test_waiting_api_selects_active_questions_across_pages_and_repos(tmp_p
             state=("inbox", "processing", "hold")[index % 3],
             target_repo=f"github.com/example/repo-{index % 2}",
         )
-    important = wi_entry_files.entry_path(tmp_path, names[-1])
-    important.write_text(
-        important.read_text(encoding="utf-8").replace("type: uwi", "type: uwi\nimportant: true"), encoding="utf-8"
-    )
     wi_entry_files.write_uwi(tmp_path, "answered.md", answer="保存済み")
     wi_entry_files.write_uwi(tmp_path, "adopted.md", state="adopted")
     wi_entry_files.write_uwi(tmp_path, "rejected.md", state="rejected")
@@ -37,10 +33,10 @@ async def test_waiting_api_selects_active_questions_across_pages_and_repos(tmp_p
     first = await client.get("/api/entries?view=waiting&page=1&type=awi&period=2w&status=rejected&q=absent")
     assert first.status_code == 200
     payload = await first.get_json()
-    assert [item["filename"] for item in payload["entries"]] == [names[-1], *names[:299]]
+    assert [item["filename"] for item in payload["entries"]] == names[:300]
     assert payload["pagination"] == {"page": 1, "page_size": 300, "page_count": 2, "total_count": 302}
     second = await (await client.get("/api/entries?view=waiting&page=2")).get_json()
-    assert [item["filename"] for item in second["entries"]] == [names[299], "answered.md"]
+    assert [item["filename"] for item in second["entries"]] == [names[300], "answered.md"]
     assert second["entries"][1]["answered"] is True
     limited = await (await client.get("/api/entries?view=waiting&target_repo=github.com/example/repo-1")).get_json()
     assert [item["filename"] for item in limited["entries"]] == names[1::2]
@@ -50,7 +46,7 @@ async def test_waiting_api_selects_active_questions_across_pages_and_repos(tmp_p
     moved = wi_entry_files.entry_path(tmp_path, names[2])
     moved.write_text(moved.read_text(encoding="utf-8").replace("state: hold", "state: adopted"), encoding="utf-8")
     updated = await (await client.get("/api/entries?view=waiting")).get_json()
-    assert [item["filename"] for item in updated["entries"]] == [names[-1], names[0], *names[3:-1], "answered.md"]
+    assert [item["filename"] for item in updated["entries"]] == [names[0], *names[3:], "answered.md"]
     invalid = await client.get("/api/entries?view=unknown")
     assert invalid.status_code == 400
 

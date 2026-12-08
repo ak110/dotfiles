@@ -92,6 +92,8 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
     create_parser.add_argument(
         "--session-id", help="操作する会話。割当のWIのリースと照合する。省略すると実行環境から解決する。"
     )
+    list_parser = help_text.add_command(children, "list", **help_text.HELP["atk lane list"])
+    list_parser.add_argument("--repo", type=pathlib.Path, help="登録外資源の照会先。登録済みレーンだけを一覧する時は省く。")
     delete_parser = help_text.add_command(children, "delete", **help_text.HELP["atk lane delete"])
     delete_parser.add_argument(
         "--session-id", help="操作する会話。割当のWIのリースと照合する。省略すると実行環境から解決する。"
@@ -105,6 +107,16 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         help="回収する1つの登録の絶対パス（`--list`のrecord_path）。同じ統合先に同じ割当識別子の登録が複数ある時に使う。",
     )
     delete_parser.add_argument("--list", action="store_true", help="全ての割当の登録を読み、削除しない。")
+    delete_parser.add_argument(
+        "--handoff-observation",
+        action="append",
+        metavar="WI",
+        help=(
+            "選定原本を持たない最終化済みの割当で、公開後の観測（延期adopt）を待つWIを割当から外してから回収する。"
+            "--laneか--recordと組で反復指定可。WIの状態・リース・観測の記録は変えない。"
+            "選定原本を持つ割当は`pick-wi-check --handoff-observation`を使う。"
+        ),
+    )
     delete_parser.add_argument(
         "--repo",
         type=pathlib.Path,
@@ -120,22 +132,24 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
             "--laneか--recordで指定した割当を不要と確定した時に、未統合のcommit、未commit・未追跡の変更、"
             "生成物を退避せずに捨てて回収する。割当のWIを別の会話がリース中の時、稼働中の担当、主・統合先のworktree、"
             "upstreamを設定したbranch、ロックは保持する。"
+            "終了済みの委譲先だけが使ったworktreeに管理サービスの子として残るCLIは、止めてから回収する。"
             "同じworktreeかbranchを別の登録が指す時は、指定した登録だけを外してworktreeと共有のbranchを残す。"
             "成果を引き継ぐ場合は使わず、同じ割当識別子でatk lane createを実行する。"
         ),
     )
-    recover_parser = help_text.add_command(children, "recover", **help_text.HELP["atk lane recover"])
-    recover_parser.add_argument(
-        "--session-id", help="操作する会話。割当のWIのリースと照合する。省略すると実行環境から解決する。"
-    )
-    recover_parser.add_argument(
-        "--lane", required=True, help="中断する割当識別子（lane-NNかlane-<先頭WIのID>）。部分統合済みの1割当を指定する。"
-    )
-    recover_parser.add_argument(
-        "--repo",
-        type=pathlib.Path,
-        help="統合先worktreeの絶対パス。同じ割当識別子が複数のリポジトリにある時に、その統合先の割当に限定する。",
-    )
+    for subname in ("recover", "suspend"):
+        recover_parser = help_text.add_command(children, subname, **help_text.HELP[f"atk lane {subname}"])
+        recover_parser.add_argument(
+            "--session-id", help="操作する会話。割当のWIのリースと照合する。省略すると実行環境から解決する。"
+        )
+        recover_parser.add_argument(
+            "--lane", required=True, help="中断する割当識別子（lane-NNかlane-<先頭WIのID>）。部分統合済みの1割当を指定する。"
+        )
+        recover_parser.add_argument(
+            "--repo",
+            type=pathlib.Path,
+            help="統合先worktreeの絶対パス。同じ割当識別子が複数のリポジトリにある時に、その統合先の割当に限定する。",
+        )
     _lane_report.build_parser(help_text.add_command(children, "report", **help_text.HELP["atk lane report"]))
     release_parser = help_text.add_command(children, "merge-release", **help_text.HELP["atk lane merge-release"])
     release_parser.add_argument("--target-worktree", type=pathlib.Path, required=True, help="統合先worktreeの絶対パス。")
@@ -235,7 +249,7 @@ def _print_result(result: object) -> None:
 
 
 def dispatch(args: argparse.Namespace) -> int:
-    if args.lane_subcommand == "delete" and getattr(args, "list", False):
+    if args.lane_subcommand == "list" or (args.lane_subcommand == "delete" and getattr(args, "list", False)):
         try:
             listed = _lane_records.list_resources()
             if getattr(args, "repo", None):
@@ -260,7 +274,7 @@ def dispatch(args: argparse.Namespace) -> int:
             result = _lane_create.create(args, callers)
         elif args.lane_subcommand == "integrate":
             result = _lane_integration.integrate(args, callers)
-        elif args.lane_subcommand == "recover":
+        elif args.lane_subcommand in {"recover", "suspend"}:
             result = _lane_cleanup.recover(callers, args.lane, args.repo.resolve() if args.repo else None)
         else:
             if args.lane is not None and args.record is not None:
@@ -273,6 +287,10 @@ def dispatch(args: argparse.Namespace) -> int:
             elif args.record is not None:
                 target = _lane_records.registered_path(args.record)
             caller = pathlib.Path.cwd()
+            if args.handoff_observation:
+                if target is None:
+                    raise ValueError("--handoff-observationには観測を引き取る割当の--laneか--recordが必要")
+                _lane_records.handoff_observations(target, set(args.handoff_observation))
             result = _lane_cleanup.cleanup(callers, target=target, discard=args.discard)
             if target is None:
                 # レーンの下位担当が残した試行も、同じ機会に試行の判定で回収する。  # pyfltr: allow-comment
@@ -300,9 +318,10 @@ def dispatch(args: argparse.Namespace) -> int:
             )
             return 1
         if result.get("retained"):
-            if args.lane_subcommand == "recover":
+            if args.lane_subcommand in {"recover", "suspend"}:
                 outcome.report_warning(
-                    "中断できない登録を保持した", next_action="retainedの理由を解消し同じlane recoverを再実行してください"
+                    "中断できない登録を保持した",
+                    next_action=f"retainedの理由を解消し同じlane {args.lane_subcommand}を再実行してください",
                 )
             else:
                 outcome.report_warning(

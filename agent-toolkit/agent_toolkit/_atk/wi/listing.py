@@ -18,12 +18,10 @@ from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.git_sync import has_remote
 from agent_toolkit._atk.wi import background_sync
 from agent_toolkit._atk.wi import branches as _wi_branches
-from agent_toolkit._atk.wi import effect_check as _effect_check
 from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import filters as _wi_filters
 from agent_toolkit._atk.wi import lease as _lease
 from agent_toolkit._atk.wi import observation_record as _wi_observation
-from agent_toolkit._atk.wi import priority as _priority
 from agent_toolkit._atk.wi import progress_source as _progress_source
 from agent_toolkit._atk.wi import readiness as _wi_readiness
 from agent_toolkit._atk.wi import snapshot as _wi_snapshot
@@ -106,8 +104,6 @@ class RepositorySnapshot:
                 "source": parse_source(text),
                 "detailed": is_detailed(metadata),
                 "depends_on": metadata.get("depends_on", []),
-                "priority": _priority.priority_of(metadata),
-                "priority_reason": _priority.reason_of(metadata, body),
                 "summary": uwi_body_summary(text, sys.maxsize) if kind == WI_TYPE_UWI else body_summary(text, sys.maxsize),
                 "body": text,
                 "staleness": _staleness(text, self.repository.worktree, now, base=base),
@@ -172,7 +168,17 @@ def selection_target(worktree: pathlib.Path) -> _config.ConfiguredRepository:
     location = config_repositories.locate(worktree)
     if location is None:
         raise ValueError(f"候補の対象worktreeを解決できない: {worktree}")
-    branch = _wi_branches.resolve_filter(_wi_branches.AUTO, location.repo_id, worktree, _wi_branches.registry())
+    try:
+        branch = _wi_branches.resolve_filter(_wi_branches.AUTO, location.repo_id, worktree, _wi_branches.registry())
+    except _wi_branches.WebInputError as error:
+        # pyfltr: allow-comment 選定の検査には系統を指定する引数が無いため、対象の作業ツリーで系統を選ばせる。
+        raise _wi_branches.WebInputError(
+            error.reason,
+            next_action=(
+                "登録した系統のブランチを追跡する作業ツリー（`git worktree add <パス> -b <名前> --track origin/<系統>`など）を"
+                "対象worktree（pick-wi-checkの`--work-dir`）に指定して再実行する"
+            ),
+        ) from error
     return _config.ConfiguredRepository(location.repo_id, location.worktree, location.common_dir, branch)
 
 
@@ -269,11 +275,6 @@ def print_entries(
                 reason_suffix += f" cooldown_until={cooldown_until} cooldown_reason={cooldown_reason or '未記録'}"
             if state == WI_STATE_HOLD and parsed is not None:
                 reason_suffix += _hold_suffix(parsed[0].get(WI_HOLD_RECORD_KEY))
-            if parsed is not None and parsed[0].get("effect_check"):
-                reason_suffix += f" effect_check={parsed[0]['effect_check']}"
-                effect_reason = _effect_check.pending_reason(text)
-                if effect_reason:
-                    reason_suffix += f" effect_check_reason={effect_reason}"
             prefix = f"{path.name}: {display_repo} [{label}]{reason_suffix} "
             available_width = shutil.get_terminal_size().columns - display_width(prefix) if sys.stdout.isatty() else sys.maxsize
             summary = (
@@ -354,12 +355,7 @@ def _print_json_entries(
             "blocked_reason": reason,
             "source": parse_source(text),
             "has_merge_branch": entry_type == WI_TYPE_AWI and has_merge_branch(metadata),
-            "important": _wi_filters.is_important(text),
             "merge_branch": _wi_filters.merge_branch(entry_type, metadata),
-            "priority": _priority.priority_of(metadata),
-            "priority_reason": _priority.reason_of(metadata, body),
-            "effect_check": (parse_frontmatter(text) or ({}, ""))[0].get("effect_check"),
-            "effect_check_reason": _effect_check.pending_reason(text),
             "cooldown_until": _json_text(metadata.get("cooldown_until")),
             "cooldown_reason": _json_text(metadata.get(WI_COOLDOWN_REASON_KEY)),
             "hold_record": _waits.describe_hold(metadata.get(WI_HOLD_RECORD_KEY)) if state == WI_STATE_HOLD else None,
@@ -434,13 +430,11 @@ def _validate_named_staleness_options(args: argparse.Namespace) -> None:
                 "no_jsonl",
                 "with_staleness",
                 "target_branch",
-                "effect_check",
                 "source",
             )
         )
         or args.type != ["all"]
         or args.answered != ["all"]
-        or args.important != "all"
         or getattr(args, "user_comment", "all") != "all"
         or getattr(args, "merge_branch", "all") != "all"
     ):
@@ -498,10 +492,8 @@ def cmd_list(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
         or set(args.status) != {"processable"}
         or set(args.type) != {"all"}
         or set(args.answered) != {"all"}
-        or getattr(args, "important", "all") != "all"
         or getattr(args, "user_comment", "all") != "all"
         or getattr(args, "merge_branch", "all") != "all"
-        or getattr(args, "effect_check", None) is not None
     ):
         args.subparser.error(
             "--selection-candidatesは--state=processableと対象リポジトリ・系統を指定し、他の条件と併用できない"
@@ -577,15 +569,10 @@ def cmd_list(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
                 and ("all" in kinds or entry[4] in kinds)
                 and _wi_filters.answered_matches(entry[4], entry[2], args.answered)
                 and _wi_filters.source_matches_any(parse_source(entry[2]), args.source)
-                and _wi_filters.important_matches(entry[2], getattr(args, "important", "all"))
                 and _wi_filters.user_comment_matches(entry[2], getattr(args, "user_comment", "all"))
                 and (
                     getattr(args, "merge_branch", "all") == "all"
                     or _wi_filters.merge_branch_matches(_wi_filters.merge_branch_of_text(entry[4], entry[2]), args.merge_branch)
-                )
-                and (
-                    getattr(args, "effect_check", None) is None
-                    or (parse_frontmatter(entry[2]) or ({}, ""))[0].get("effect_check") == args.effect_check
                 )
             ]
             total += len(selected)
@@ -630,17 +617,12 @@ def cmd_list(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
         answered=args.answered,
         source=args.source,
         texts=texts,
-        important=getattr(args, "important", "all"),
         snapshot=_wi_snapshot.new_entries(all_entries, baseline) if baseline is not None else all_entries,
         target_branch=target_branch,
         branch_settings=branch_settings,
         user_comment=getattr(args, "user_comment", "all"),
         merge_branch=getattr(args, "merge_branch", "all"),
     )
-    if getattr(args, "effect_check", None) is not None:
-        selected = [
-            entry for entry in selected if (parse_frontmatter(entry[2]) or ({}, ""))[0].get("effect_check") == args.effect_check
-        ]
 
     if candidate_only:
         if readiness_target is None:

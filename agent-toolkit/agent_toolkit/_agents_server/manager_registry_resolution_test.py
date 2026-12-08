@@ -19,6 +19,7 @@ from agent_toolkit._testing.agents_server_support import (
     _complete,
     _manager_with_fake,
     _publish_recovered_session,
+    strip_released_resume_info,
 )
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
@@ -212,6 +213,7 @@ async def test_session_released_by_another_server_is_reported_as_released(
             await owner.close()
         else:
             await owner.stop(session_id)
+        strip_released_resume_info(session_id)
         async with _manager_with_fake("codex") as (observer, _):
             with pytest.raises(ValueError) as exc_info:
                 if operation == "show":

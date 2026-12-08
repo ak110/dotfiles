@@ -243,10 +243,10 @@ def test_collect_and_format_snapshot(tmp_path: pathlib.Path, monkeypatch: pytest
     assert data["supervisor"]["oldest_pending_age_seconds"] == 1800
 
     assert data["windows"]["30m"]["adopted_total"] == 2
-    assert data["windows"]["30m"]["adopted_non_merge"] == 1
+    assert data["windows"]["30m"]["adopted_non_merge"] == 2
     assert data["windows"]["30m"]["rotations"] == 1
     assert data["windows"]["3h"]["adopted_total"] == 3
-    assert data["windows"]["3h"]["adopted_non_merge"] == 1
+    assert data["windows"]["3h"]["adopted_non_merge"] == 2
     assert data["windows"]["3h"]["rotations"] == 1
 
     assert data["queue"]["ready"] == 3
@@ -270,11 +270,56 @@ def test_collect_and_format_snapshot(tmp_path: pathlib.Path, monkeypatch: pytest
     assert data["resources"]["cpu_load"] == {"load1": 12.5, "cpus": 6}
 
     text = snapshot.format_text(data)
-    assert "非マージ採用 1件 / 目標60件" in text
+    assert "非マージ採用 2件 / 目標60件" in text
     assert "未達積残 2件（最古 30分前）" in text
     assert "統合待ち" in text
     assert "統合準備2回" in text
     assert "load1 12.50 / 6コア" in text
+
+
+def test_snapshot_and_status_count_adoptions_with_one_definition(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """同じ採用履歴で、snapshotとstatusの採用件数と目標値が一致する（UWIとマージ用AWIの扱いを含む）。  pyfltr: allow-comment"""
+    now = 1_796_640_000
+    notes = _init_notes(tmp_path, now)
+    monkeypatch.setattr(status_resources, "queue_pressure", lambda _now: None)
+    monkeypatch.setattr(status_resources, "load_pressure", lambda: None)
+
+    data = snapshot.collect(tmp_path / "missing-sup", notes, now=now)
+    loop_cli.print_throughput(notes, now)
+    status_text = capsys.readouterr().out
+
+    long, short = data["windows"]["3h"], data["windows"]["30m"]
+    assert (
+        f"採用（マージ用AWIを除く）: 直近3時間 {long['adopted_non_merge']}件、直近30分 {short['adopted_non_merge']}件"
+        f"（マージ用AWIを含めると直近3時間 {long['adopted_total']}件）、目標 直近3時間 {data['target_non_merge_3h']}件"
+    ) in status_text
+    assert long["adopted_total"] != long["adopted_non_merge"], "マージ用AWIの除外が働く履歴で比べる"
+
+
+def test_recently_integrated_lanes_are_listed_with_timeline(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    now = 1_796_640_000
+    sup_dir = _setup_supervisor_and_lanes(tmp_path, now, monkeypatch)
+    monkeypatch.setattr(status_resources, "queue_pressure", lambda _now: None)
+    monkeypatch.setattr(status_resources, "load_pressure", lambda: None)
+    lanes_dir = lane_records.record_directory("/tmp/dotfiles/.git", "develop")
+    (lanes_dir / "reports" / f"lane-02-{(now - 600) * 1_000_000_000}-integrated.json").write_text("{}", encoding="utf-8")
+    old = json.loads((lanes_dir / "lane-02.json").read_text(encoding="utf-8"))
+    old["lane"] = "lane-05"
+    old["integration"] = {"phase": "finalized", "finalization_values": {"completed_at": "2026-12-07T00:00:00+00:00"}}
+    (lanes_dir / "lane-05.json").write_text(json.dumps(old), encoding="utf-8")
+
+    data = snapshot.collect(sup_dir, tmp_path / "missing-notes", now=now)
+
+    assert [lane["lane"] for lane in data["lanes"]] == ["lane-01"]
+    assert [lane["lane"] for lane in data["recent_integrated_lanes"]] == ["lane-02"], "3時間より前の統合は出さない"
+    recent = data["recent_integrated_lanes"][0]
+    assert recent["timeline"]["integrated_at"] == now - 600
+    text = snapshot.format_text(data)
+    assert "直近3時間に統合したレーン(1本):" in text
+    assert "起動から統合まで 1時間20分" in text
+    assert "  段階: 起動 " in text
 
 
 def test_last_wake_zero_treated_as_unknown(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -366,7 +411,7 @@ def test_unreadable_lane_registration_makes_lanes_unknown(tmp_path: pathlib.Path
         (
             [
                 {"id": "audit-1", "audit": "なし", "quiet": True, "queued_at": 0.0},
-                {"id": "urgent-3", "urgent": "x.md", "queued_at": 100.0},
+                {"id": "msg-3", "text": "x", "queued_at": 100.0},
             ],
             4700,
         ),

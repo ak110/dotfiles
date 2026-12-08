@@ -56,12 +56,6 @@ def test_ordinary_post_approval_question_still_requires_grounds(notes, monkeypat
         _save(notes, "# 一覧の並びを変えた\n\n一覧の並びを変えた対応で問題ありませんか？", source=source)
 
 
-def test_retrospective_work_report_keeps_handoff_check(notes, capsys):
-    body = _REPORT + "\n\n- 未確定: 再現しない; 検証の引き継ぎ: "
-    _save(notes, body, scope="agent-toolkit:review-session batch")
-    assert "引き継ぎ" in capsys.readouterr().err
-
-
 def test_queue_intake_checks_destination_of_work_reports(notes, monkeypatch):
     checked: list[tuple[object, object]] = []
 

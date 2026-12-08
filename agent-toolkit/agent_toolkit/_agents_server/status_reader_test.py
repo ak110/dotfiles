@@ -21,6 +21,7 @@ from agent_toolkit._agents_server import (
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._common import session_registry, status_reader
 from agent_toolkit._common import state_paths as _state_paths
+from agent_toolkit._testing.agents_server_support import strip_released_resume_info
 
 _ROOT = "root-session"
 # 2026-11-29に解放済みのまま稼働中と表示された担当の識別子。同名の別担当とはsession IDで区別する。 pyfltr: allow-comment
@@ -71,7 +72,7 @@ def _row(session_id: str, turn_seq: int | None, status: str = "running") -> dict
     [
         ("released", 1, "completed"),
         ("released", None, "completed"),
-        # 起動依頼を持たない解放記録は終了状態を残さないため、中断として扱う。 pyfltr: allow-comment
+        # 起動依頼も再開情報も持たない旧形式の解放記録は終了状態を残さないため、中断として扱う。 pyfltr: allow-comment
         ("released-bare", 1, "interrupted"),
         ("terminal", 1, "failed"),
         ("terminal", 0, "failed"),
@@ -90,6 +91,7 @@ def test_registry_end_status_prefers_same_or_later_terminal(
     elif registry == "released-bare":
         _publish("child", session_registry.PublicationState.RESULT_COMPLETED, 1, state_root, prompt="")
         assert session_registry.release("child", reason="stopped", state_root=state_root)
+        strip_released_resume_info("child", state_root)
     elif registry == "terminal":
         _publish("child", session_registry.PublicationState.RESULT_FAILED, 1, state_root)
     elif registry == "terminal-previous-turn":

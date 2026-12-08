@@ -19,7 +19,7 @@ import filelock
 from agent_toolkit._atk import git_sync, outcome
 from agent_toolkit._atk.config_settings import SHARED_SETTINGS_FILENAME, SHARED_SETTINGS_MIGRATION_MESSAGE
 from agent_toolkit._atk.wi import sync
-from agent_toolkit._common import display_time, network_failures, state_paths
+from agent_toolkit._common import display_time, inherited_venv, network_failures, state_paths
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt
 from agent_toolkit._common.windows_job import HIDDEN_DETACHED_CREATIONFLAGS
@@ -300,7 +300,7 @@ def warn_if_unhealthy(notes: pathlib.Path) -> bool:
 
 
 def finish_local_save(notes: pathlib.Path, exit_code: int, *, skip: bool, wait_for_worker: bool = False) -> int:
-    unhealthy = warn_if_unhealthy(notes)
+    warn_if_unhealthy(notes)
     if exit_code:
         return exit_code
     status = read_status(notes)
@@ -326,8 +326,8 @@ def finish_local_save(notes: pathlib.Path, exit_code: int, *, skip: bool, wait_f
                 f"ローカル保存は完了したが、裏の同期を起動できなかった: {error}",
                 next_action="atk wi commitで同期する",
             )
-            return 3
-    return 3 if unhealthy else 0
+            return 0
+    return 0
 
 
 def explicit_sync_finished(notes: pathlib.Path) -> None:
@@ -366,6 +366,7 @@ def schedule(notes: pathlib.Path, *, wait_for_worker: bool = False) -> None:
     root = str(pathlib.Path(__file__).resolve().parents[3])
     previous = environment.get("PYTHONPATH")
     environment["PYTHONPATH"] = root + (os.pathsep + previous if previous else "")
+    inherited_venv.record_launch_value(environment, "PYTHONPATH", previous)
     worker = subprocess.Popen(  # noqa: SIM115  # pylint: disable=consider-using-with
         [sys.executable, "-P", "-m", __name__, str(notes.resolve()), *(["--once"] if wait_for_worker else [])],
         env=environment,

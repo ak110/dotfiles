@@ -131,7 +131,7 @@ def _waits(state: dict[str, Any], turn: list[dict]) -> bool:
             if after_report:
                 return True
             asked.add(str(block.get("id")))
-        elif "uwi" in text and ("wi add" in text or "wi submit" in text):
+        elif "uwi" in text and "wi add" in text:
             return True
         elif completion_exit.completion_call(block) is not None:
             after_report = True

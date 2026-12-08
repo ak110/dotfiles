@@ -333,11 +333,9 @@ async def test_interrupted_turn_reference_survives_resume_and_release(
         assert summary(_cli_show(capsys)["interrupted_turns"]) == expected
 
         async with server_manager.AgentsServerManager(None) as restarted:
-            with pytest.raises(ActionableError) as exc_info:
-                await _show_through_tool(monkeypatch, restarted, _ORPHANED_SESSION_ID)
-            message = str(exc_info.value)
-            assert "interrupted_turns=" in message
-            assert _DEAD_SERVER in message and str(diagnostics_path) in message
+            restored = await _show_through_tool(monkeypatch, restarted, _ORPHANED_SESSION_ID)
+            assert summary(restored["interrupted_turns"]) == expected
+            assert restored["interrupted_turns"][0]["diagnostics"]["path"] == str(diagnostics_path)
             await manager.close()
             await restarted.close()
 

@@ -513,6 +513,11 @@ def cancel_scope(cancelled: threading.Event) -> Generator[None]:
         _CANCELLED.reset(token)
 
 
+def cancellation_requested() -> bool:
+    cancelled = _CANCELLED.get()
+    return cancelled is not None and cancelled.is_set()
+
+
 def _communicate_until_cancelled(
     process: subprocess.Popen[Any], data: Any, timeout: float | None, cancelled: threading.Event
 ) -> tuple[Any, Any]:

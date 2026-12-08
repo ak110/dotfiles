@@ -2,10 +2,10 @@
 
 常駐のオーケストレーター（agents_server上のLLMのセッション）を起こし、交代させ、生かしておく。
 
-スーパーバイザーは判断をしない。担当のturn終了・ユーザーの伝言・急ぎのWIの新着・時刻の契機・定期の仕事の期日をオーケストレーターのturnの区切りで1通にまとめて送り
+スーパーバイザーは判断をしない。担当のturn終了・ユーザーの伝言・時刻の契機・定期の仕事の期日をオーケストレーターのturnの区切りで1通にまとめて送り
 （結果の保留中はすぐに、モデルのturnが続く間は最古の項目が`DELIVERY_DEADLINE_SECONDS`を超えた時に送る）、
 オーケストレーターが止まったか交代を求めた時に後任を起動するだけである（設計は`docs/development/design-process-loop-llm-orchestrator.md`）。
-スーパーバイザーの記録（`state.json`）は配送の読み位置（知らせ済みの急ぎのWIの名前を含む）とオーケストレーターの会話IDだけで、
+スーパーバイザーの記録（`state.json`）は配送の読み位置とオーケストレーターの会話IDだけで、
 レーンとWIの状態は持たない（正はレーンの登録・WIのリース・Git）。
 読み位置は送信の成功の後に進めるので、途中で落ちた時は同じ伝言を送り直す（少なくとも1回）。
 """
@@ -18,12 +18,13 @@ import json
 import pathlib
 from typing import Any
 
-from agent_toolkit._atk.loop import periodic, retention, state_file
+from agent_toolkit._atk.loop import judgment, periodic, retention, state_file
 from agent_toolkit._atk.loop.supervisor_inbox import Inbox
 from agent_toolkit._atk.loop.supervisor_lines import clock, integration_line, item_line, kept_line, periodic_line
 from agent_toolkit._atk.loop.supervisor_records import (
     DELIVERED,
     DELIVERY_DEADLINE_SECONDS,
+    DIRECTIVE_HEADING,
     IN_TURN_RETRY_SECONDS,
     KEPT_HEADING,
     LAUNCH_TIMEOUT_SECONDS,
@@ -263,12 +264,20 @@ class Supervisor(Inbox):
         )
 
     def _write_contract(self) -> pathlib.Path:
-        """契約を、固定の目的・制約と、届けた続けて守る指示から書く。  pyfltr: allow-comment"""
+        """契約を、固定の目的・制約と、届けた続けて守る指示と、記録された判断から書く。  pyfltr: allow-comment"""
         contract = self.directory / "contract.md"
         text = CONTRACT
         if self.state.kept:
             rows = [kept_line(item) for item in self.state.kept]
             text += f"\n{KEPT_HEADING}\n\n解除の知らせが届くまで、交代の後も従うユーザーの指示。\n\n" + "\n".join(rows) + "\n"
+        if decisions := judgment.directives(self.directory):
+            rows = [f"- [{row['id']}] {clock(row['at'])}記録: {row['text']}" for row in decisions]
+            text += (
+                f"\n{DIRECTIVE_HEADING}\n\n前任までのオーケストレーターが残した、レーンへの指示の改訂など交代の後も有効な判断。"
+                "起動時の記録（レーンの固有指示など）と矛盾すればこちらを優先し、当てはまらなくなれば外す。\n\n"
+                + "\n".join(rows)
+                + "\n"
+            )
         with contextlib.suppress(OSError):
             if contract.read_text(encoding="utf-8") == text:
                 return contract
@@ -489,7 +498,10 @@ class Supervisor(Inbox):
             )
         cutoff, slot = process_loop_release.release_cutoff(now)
         if st.last_wake_at < cutoff <= now:
-            lines.append(f"- リリースの便（{clock(slot)}）の締切（{clock(cutoff)}）を過ぎた。")
+            lines.append(
+                f"- リリースの便（{clock(slot)}）の締切（{clock(cutoff)}）を過ぎた。"
+                "agent-toolkit:process-wi/SKILL.md「公開の時機と単位（オーケストレーターの判断基準）」で、この便のリリースを決める。"
+            )
         due = self._due_jobs(now)
         if lines or loud or any(standalone for _, _, standalone in due):
             lines += [periodic_line(job, done) for job, done, _ in due]

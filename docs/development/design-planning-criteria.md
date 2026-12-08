@@ -43,7 +43,8 @@ process-wiの全てのレーンで計画を作るのは、add-awi-by-userのAWI�
 実績は既存の実行記録を参照する。
 前回これらの欄を残した理由は`atk lane integrate`が検証コマンドと採否を読むためと、中断後の再開のためだった。
 統合はmanifestを使い、再開は引き継ぎ記録とcommit履歴で行える。
-保存済みのAWI書式、表付き形式と更に古い形式は、読み取り、`plan-check`、進捗ログの追記、対応commitの記録で受け付ける（`agent-toolkit:write-plan/references/plan-legacy-formats.md`）。
+保存済みのAWI書式、表付き形式と更に古い形式は、`atk serve`の表示と参照にだけ使い、`plan-check`と進捗ログの追記は受け付けない。
+2026年12月8日に、読み取り互換の検査・移行警告・進捗ログの追記を撤去した（ユーザーが承認したatkの簡素化。現行形式へ移ってから旧形式で進行中の計画は無く、互換の維持費だけが残っていたため）。
 例外なく作成する案はバージョンなどの機械的な差し替えに検討を強いる。
 従来の複数基準を併存させる案は判断の所有者を分散させるため採用しない。
 レーン担当は初版の起草前に`agent-toolkit:write-plan/references/plan-format.md`を全文読む。
@@ -60,7 +61,6 @@ process-wiの全てのレーンで計画を作るのは、add-awi-by-userのAWI�
 
 知識境界は次のとおり分ける。
 `agent-toolkit:write-plan/references/plan-format.md`と`agent-toolkit:write-plan/references/plan-storage.md`は、作成された計画が満たす成果物要件だけを持つ。
-`agent-toolkit:write-plan/references/plan-legacy-formats.md`も同じく、成果物要件だけを持つ。
 要求の書き方は`agent-toolkit:draft-wi/SKILL.md`「通常AWIの本文」とその条件別の節が持ち、計画ファイルの基準へ再掲しない。
 `agent-toolkit:write-plan/SKILL.md`は調査から起動形態ごとの終了までの工程制御だけを持ち、成果物契約は作成基準を参照する。
 起動主体は渡す資源の絶対パスを工程の開始時に1回解決し、同じ工程では同じ値を使う。

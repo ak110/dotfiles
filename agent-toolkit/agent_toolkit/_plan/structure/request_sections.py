@@ -10,6 +10,7 @@ from agent_toolkit._common import markdown_headings
 from agent_toolkit._plan.structure.constants import (
     REQUEST_H2_LEGACY,
     REQUEST_H2_ORDER,
+    REQUEST_H2_QUOTATION,
     REQUEST_H2_REQUIRED,
     REQUEST_H2_USER_COMMENT,
 )
@@ -37,7 +38,21 @@ def awi_body_problems(text: str, *, allow_legacy: bool = False) -> list[str]:
         headings = markdown_headings.top_level_atx_headings(text, 1)
         if len(headings) != 1 or not headings[0][1].strip():
             problems.insert(0, f"H1には空でない見出しが1つ必要です（{len(headings)}件）")
+    if nested := _nested_quotation_headings(text):
+        problems.append(
+            f"{REQUEST_H2_QUOTATION}をH3以下の見出しに置いています（{'、'.join(nested)}）。"
+            f"引用の照合は末尾のH2「{REQUEST_H2_QUOTATION}」だけを読むため、引用は出所を添えてその節へ集めてください"
+        )
     return problems
+
+
+def _nested_quotation_headings(text: str) -> list[str]:
+    return [
+        content.strip()
+        for level in range(3, 7)
+        for _token, content in markdown_headings.top_level_atx_headings(text, level)
+        if content.strip().startswith(REQUEST_H2_QUOTATION)
+    ]
 
 
 def request_section_problems(sections: list[tuple[str, bool]], *, allow_legacy: bool = False) -> list[str]:

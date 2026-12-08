@@ -1,8 +1,6 @@
 //! 状態ファイルの親子順序とstatusline行の描画。
 
 use std::collections::HashSet;
-use std::fs;
-use std::path::Path;
 
 use chrono::{DateTime, Utc};
 use serde_json::Value;
@@ -134,71 +132,6 @@ fn display_status(session: &Session, now: DateTime<Utc>) -> String {
         }
     }
     session.status.clone()
-}
-
-pub(super) fn render_submit_waits(
-    root: &Path,
-    session_id: &str,
-    columns: usize,
-    now: DateTime<Utc>,
-) -> Vec<String> {
-    let mut waits = fs::read_dir(root.join("waits"))
-        .into_iter()
-        .flatten()
-        .filter_map(Result::ok)
-        .map(|entry| entry.path())
-        .collect::<Vec<_>>();
-    waits.sort();
-    waits
-        .iter()
-        .filter_map(|path| {
-            let run_id = path.file_stem()?.to_str()?;
-            if path.extension()?.to_str()? != "json"
-                || run_id.len() != 32
-                || !run_id.bytes().all(|byte| byte.is_ascii_hexdigit())
-            {
-                return None;
-            }
-            let wait: Value = serde_json::from_slice(&fs::read(path).ok()?).ok()?;
-            if !wait["submitters"]
-                .as_array()?
-                .iter()
-                .any(|value| value.as_str() == Some(session_id))
-            {
-                return None;
-            }
-            let resumes_at = DateTime::parse_from_rfc3339(wait["resumes_at"].as_str()?).ok()?;
-            if resumes_at <= now {
-                return None;
-            }
-            let run: Value = serde_json::from_slice(
-                &fs::read(root.join("runs").join(run_id).join("run.json")).ok()?,
-            )
-            .ok()?;
-            let current = &run["wait"];
-            if run["status"] != "waiting"
-                || current["reason"] != "usage_limit"
-                || current["id"].as_str()? != wait["id"].as_str()?
-            {
-                return None;
-            }
-            let remaining = format_elapsed(
-                Some(&Value::String(now.to_rfc3339())),
-                resumes_at.with_timezone(&Utc),
-            )?;
-            let name = "wi submit";
-            Some(render_line(
-                name,
-                &format!(
-                    "利用上限の解除待ち {}",
-                    current["limit_type"].as_str().unwrap_or("?")
-                ),
-                &[format!("再開まで{remaining}")],
-                columns,
-                display_width(name),
-            ))
-        })
-        .collect()
 }
 
 pub(super) fn flatten_sessions(files: &[StateFile]) -> Vec<DisplaySession<'_>> {

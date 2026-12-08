@@ -1,4 +1,4 @@
-"""スーパーバイザーが待機記録・受付箱・急ぎのWIから配送する項目を取り込む処理。  pyfltr: allow-comment"""
+"""スーパーバイザーが待機記録・受付箱から配送する項目を取り込む処理。  pyfltr: allow-comment"""
 
 from __future__ import annotations
 
@@ -73,8 +73,7 @@ class Inbox(Audits):
         for path in inbox:
             if f"msg-{path.stem}" not in known and f"release-{path.stem}" not in known:
                 self._ingest_message(path)
-        urgent_changed = self._ingest_urgent()
-        if not entries and not inbox and not urgent_changed:
+        if not entries and not inbox:
             return
         self._save()
         sent = self.directory / "inbox" / "sent"
@@ -137,27 +136,6 @@ class Inbox(Audits):
                 st.kept.insert(len(st.kept) if index is None else index, row)
         if st.kept != before:
             self._write_contract()
-
-    def _ingest_urgent(self) -> bool:
-        """新しく急ぎになったWIを項目にする。急ぎでなくなった名前は忘れ、再び急ぎになれば別のIDで知らせ直す。
-
-        IDは急ぎになった回ごとに連番を付ける。再配送は同じID、新しい急ぎの発生は別のIDになる。  pyfltr: allow-comment
-        """
-        st = self.state
-        found = self.ops.urgent()
-        if found is None:
-            return False
-        current = sorted(set(found))
-        if current == st.urgent_seen:
-            return False
-        queued = {item.get("urgent") for item in st.pending}
-        for name in current:
-            if name in st.urgent_seen or name in queued:
-                continue
-            st.urgent_seq += 1
-            st.pending.append({"id": f"urgent-{st.urgent_seq}", "urgent": name})
-        st.urgent_seen = current
-        return True
 
     def _keep_body(self, seq: int, source: object) -> str | None:
         if not isinstance(source, str):

@@ -17,6 +17,7 @@ from agent_toolkit._atk.serve.browser_support_test import (  # noqa: F401  # pyl
 from agent_toolkit._common import state_paths, usage_forecast
 from agent_toolkit._common.message_format import auto_message
 from agent_toolkit._common.process_identity import ProcessIdentity
+from agent_toolkit._testing.serve_browser_records_support import _record_lanes
 
 pytestmark = [pytest.mark.browser]
 
@@ -275,12 +276,11 @@ async def test_status_updates_at_boundary_without_new_utterances(
     at = 1_796_562_000
     now = at + 1799
     run_times: list[float] = []
-    lanes = {"lane-1"}
+    _record_lanes({"lane-1": ()})
     monkeypatch.setattr(process_loop_status, "clock", lambda: now)
-    monkeypatch.setattr(judgment, "lanes", lambda: frozenset(lanes))
 
     def reading(*, now: float):
-        return {"observed_at": now, "resets_at": now + 60}, usage_forecast.Forecast("sufficient", percent=99)
+        return {"observed_at": now, "resets_at": now + 7 * 86400}, usage_forecast.Forecast("sufficient", percent=99)
 
     monkeypatch.setattr(process_loop_status.claude_quota_guard, "observed", reading)
     resolve = process_loop_status.config.resolve_for_current_account
@@ -369,7 +369,7 @@ async def test_status_updates_at_boundary_without_new_utterances(
         stamp = page.locator("#process-loop-status-at")
         value_before = await stamp.inner_text()
         judgment.update(supervisor, _SESSIONS[-1], "action", "")
-        lanes.add("lane-2")
+        _record_lanes({"lane-2": ()})
         now = at + 1800
         await page.clock.fast_forward(11_000)
         await expect(stamp).not_to_have_text(value_before)
@@ -401,7 +401,6 @@ async def test_status_distinguishes_absence_from_unavailable_input(
     monkeypatch.setattr(process_loop_status, "_usage", lambda _now: {"Claude": False, "Codex": False})
     monkeypatch.setattr(process_loop_status, "_alternatives", lambda _usage, _now: {})
     monkeypatch.setattr(process_loop_status, "_orchestrator_stopped", lambda *_args: False)
-    monkeypatch.setattr(judgment, "lanes", lambda: frozenset())
     monkeypatch.setattr(process_loop_status.status_resources, "queue_pressure", lambda _now: (2, 0, 0))
     monkeypatch.setattr(process_loop_status.status_resources, "load_pressure", lambda: (0.0, 2))
     expect = playwright.async_api.expect
@@ -462,8 +461,7 @@ async def test_lane_counts_separate_integration_lanes_and_stack_on_narrow_screen
     monkeypatch.setattr(process_loop_status, "_merge_names", lambda _ops: merge_names)
     monkeypatch.setattr(process_loop_status, "_usage", lambda _now: usage)
     monkeypatch.setattr(process_loop_status, "_alternatives", lambda _usage, _now: {})
-    monkeypatch.setattr(judgment, "lanes", lambda: frozenset(lanes))
-    monkeypatch.setattr(judgment, "lane_wis", lambda: lanes)
+    _record_lanes(lanes)
     expect = playwright.async_api.expect
     async with _serve(_app(tmp_path), browser) as (_context, page, port):
         await page.goto(f"http://127.0.0.1:{port}/process-loop")

@@ -20,7 +20,7 @@
 保存済みの一覧や付属記録は、`atk wi-processing-lists checkout <保存元の絶対パス>`で取得して更新する。
 出力された取得先の絶対パスを`atk wi-processing-lists commit`へ渡し、元の保存先へ保存し直す。
 現行の計画は進捗ログを持たず、工程は既存の実行結果から確かめる。
-書き込み先がprivate-notesの新旧の保存先にある場合、`wi-processing-list-progress`と`atk review-table`の更新操作はファイルを変更せず非0で終了し、この手順を案内する。
+書き込み先がprivate-notesの新旧の保存先にある場合、`wi-processing-list-progress --handoff`と`atk review-table`の更新操作はファイルを変更せず非0で終了し、この手順を案内する。
 これらの補助処理は指定されたファイルを書き換えるだけでcommitしないため、保存先へ直接書き込むとprivate-notesに所有者のいない未コミット差分が残る。
 公開工程のCI修正担当が保存済み計画へ進捗ログを追記し、その差分が2日間残った事例がある。
 書込みの時点で拒否することで、規定の違反を後続主体の偶然の観測に頼らず、その場の失敗として示す。

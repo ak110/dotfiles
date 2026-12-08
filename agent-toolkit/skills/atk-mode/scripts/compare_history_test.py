@@ -276,7 +276,7 @@ def test_history_compare_accepts_same_content_after_parent_change(
 
 @pytest.mark.parametrize("operation", ["rebase", "autosquash"])
 def test_history_compare_rejects_whitespace_only_content_change(
-    repo: pathlib.Path, tmp_path: pathlib.Path, operation: str
+    repo: pathlib.Path, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], operation: str
 ) -> None:
     base = _git(repo, "rev-parse", "HEAD")
     if operation == "rebase":
@@ -299,6 +299,13 @@ def test_history_compare_rejects_whitespace_only_content_change(
     output = tmp_path / f"{operation}.json"
     assert _compare(repo, output, operation, (base, old_head, new_base, new_head)) == 1
     assert not output.exists()
+    # pyfltr: allow-comment 失敗の案内は、その操作で受け付ける指定か手順書の正規の経路だけを示す。
+    guidance = capsys.readouterr().err
+    if operation == "rebase":
+        assert "--resolved-conflictへ反復指定" in guidance and "--exclude-pathへ反復指定" in guidance
+    else:
+        assert "--resolved-conflictへ反復指定" not in guidance
+        assert "「失敗時の扱い」の手順4" in guidance and "rebase --continue" in guidance
 
 
 def test_rebase_rejects_resolved_conflict_with_same_content_after_parent_change(

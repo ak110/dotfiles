@@ -188,3 +188,53 @@ def test_releasing_an_undelivered_replacement_releases_the_replaced_kept_item(
     assert "指示A2" not in text
     assert original not in _contract(tmp_path) and "指示A" not in _contract(tmp_path)
     assert tell("--release", original)[0] == cli.USAGE_ERROR
+
+
+def test_orchestrator_directive_reaches_every_successor_until_cleared(
+    tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """オーケストレーターが残した判断は、理由の違う交代を続けても後任の契約に残り、外すと消える。  pyfltr: allow-comment"""
+    directory = tmp_path / "supervisor"
+    monkeypatch.setattr(runner, "root", lambda: directory)
+    supervisor, first = _started(tmp_path, ops)
+    parser = argparse.ArgumentParser(exit_on_error=False)
+    cli.build_judgment_parser(parser)
+
+    def judgment(session: str, *argv: str) -> str:
+        monkeypatch.setattr(cli, "_own_session", lambda: session)
+        assert cli.cmd_judgment(parser.parse_args(list(argv))) == 0
+        return capsys.readouterr().out
+
+    out = judgment(first, "directive", "--text", "lane-13へ: 起動指示の候補のCI全体の条件を取り消す（16:27のユーザーの指摘）")
+    found = re.search(r"判断(dir-\d+)を記録した", out)
+    assert found, out
+    ident = found.group(1)
+    with pytest.raises(ValueError, match="現在のオーケストレーター"):
+        judgment("someone-else", "directive", "--text", "他の会話からは記録しない")
+
+    # 配布物の更新、オーケストレーターの停止、オーケストレーターの求めで3回交代する。  # pyfltr: allow-comment
+    ops.status[first] = "completed"
+    supervisor.step(NOW + 20, "gen-2")
+    supervisor.step(NOW + 20 + sv.DISTRIBUTION_QUIET_SECONDS, "gen-2")
+    second = supervisor.state.orchestrator
+    assert second not in (None, first)
+    ops.status[second] = "failed"
+    supervisor.step(NOW + 700, "gen-2")
+    third = supervisor.state.orchestrator
+    assert third not in (None, first, second)
+    (directory / "handoff.json").write_text(json.dumps({"session_id": third}), encoding="utf-8")
+    ops.status[third] = "completed"
+    supervisor.step(NOW + 710, "gen-2")
+    fourth = supervisor.state.orchestrator
+    assert fourth not in (None, first, second, third)
+    assert len(ops.contracts) >= 4
+    assert all(f"[{ident}]" in contract and "候補のCI全体の条件を取り消す" in contract for contract in ops.contracts[-3:])
+
+    assert fourth is not None
+    judgment(fourth, "directive", "--clear", "--id", ident)
+    ops.status[fourth] = "failed"
+    supervisor.step(NOW + 1400, "gen-2")
+    assert supervisor.state.orchestrator not in (None, fourth)
+    assert ident not in ops.contracts[-1]
+    with pytest.raises(ValueError, match=ident):
+        judgment(supervisor.state.orchestrator, "directive", "--clear", "--id", ident)

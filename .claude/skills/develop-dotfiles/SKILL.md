@@ -199,8 +199,8 @@ WIの選定はprocess-wiが担う。
 - 横断テスト: 全量を確認する`pyfltr`の実行には`pytest-always-targets`で横断テストが加わり、`agent-toolkit/`を含むリポジトリ全体を直下の仮想環境で1回に実行する。
   保存した出力のpytestの終了状態と収集件数を確かめて、横断テストの結果に充てる。
   横断テストだけを実行する形は`uv run --frozen pyfltr fast --commands=pytest`（対象を渡さず、リポジトリルートで1回）である。
-  レーンの限定実行は、本書「検証コマンドの実行」の条件に従い、変更が直接影響する横断テストを指定する。
-  同じパッケージ内の複数のモジュールから呼び出し元などを列挙する試験は、列挙範囲に変更があれば横断テストとして選ぶ。
+  レーンとimplementでは、本書「検証コマンドの実行」の手順6の`--review-static`が`*_invariant_test.py`を全件実行するため、変更範囲の検証で選び直さない。
+  同じパッケージ内の複数のモジュールから呼び出し元などを列挙する試験は、名前で選ばれないため、列挙範囲に変更があれば変更範囲の検証に含める。
   そのために通常の動作試験をパッケージごと一律に追加する必要はない。
   直接pytestで切り分ける場合も、同じ影響範囲のテストを指定する。
   前提条件と再検証の手順は`docs/development/audit-records-project-verification.md`に記載されている。
@@ -218,6 +218,7 @@ WIの選定はprocess-wiが担う。
 - 会話・委譲の環境変数入力を足す時は、`_testing/isolation.py`の共通隔離との対応を`agent-toolkit/session_environment_invariant_test.py`で確かめる。
 - WI画面のアセットと擬似DOM: `_atk/serve/static/`の`common.js`、`wi.js`、`wi_*.js`、`index.html`と`_testing/serve_support.py`を変えたら、serveモジュール全体を実行する。
   形は`uv run --frozen pytest -p no:cacheprovider agent-toolkit/agent_toolkit/_atk/serve`である（`static/`の他のアセットは通常の類型で選ぶ）。
+  画面試験（`-m browser`）はこの実行にも統合時検証にも入らないため、`_atk/serve/static/`か`browser_*_test.py`を変えたレーンは、統合準備の報告の前に本書「レーンのブラウザー受入」で影響する画面の試験を実行する。
 - 期待値を持つテスト: `agent-toolkit/agent_toolkit/_hooks/`のエンドユーザー向け通知を変えたら、各hookの`<hook名>_test.py`を実行し、通知や復旧案内の撤去では生成関数名と旧文言の両方で別ファイルのmockと期待値も探す。
   serveのAPIの辞書へ項目を足す変更では、辞書全体を完全一致で比べるテスト（`agent-toolkit/agent_toolkit/_atk/serve/assets_test.py`、`assets_detail_test.py`、`cli_detail_test.py`など）を含める。
   hooks設定を新たに読む処理では、その処理を実行するテストのfixtureを含める。
@@ -352,10 +353,13 @@ Codexで共有枠を取るpyfltr検証には、枠待ちの結果を回収でき
    prekの独立したフックは実行する。
    commitのフックはステージ済みファイルの軽量な静的検査だけを行う。
    ブランチやdetached HEADの別にかかわらずpytestは実行せず、手順4の変更範囲の検証とCIが担う。
-   commit後、初回の実行レビューへ結果を渡す前に、commitと内容・検査対象が一致する型・lintの成功記録を確かめる。
-   その記録があれば渡す。
-   `pyfltr fast`やpytestだけの成功では代用できない。
-   必要な記録がなければ、追跡ファイルに未commitの差分がない状態で操作例の `--review-static` を実行し、成功記録を渡す。
+   commit後、初回の実行レビューへ結果を渡す前に、追跡ファイルに未commitの差分がない状態で操作例の `--review-static` を実行し、成功記録を渡す。
+   レーンとimplementのどちらも、担当が検証を選ぶかどうかによらずこの関所を通る。
+   関所は変更ファイルのlint（textlint、文書量の上限、照合値の検査`verification-sync`を含む）、リポジトリ全体の型検査（ty）、常時対象の横断テスト（`*_invariant_test.py`、統合時検証と同じ`PYTEST_TIMEOUT`の既定60秒）を順に実行する。
+   変更ファイルだけの型検査では呼び出し側の不整合を、名前で選ぶ試験では横断テストの崩れを拾えず、push後のCIで初めて落ちていたためである。
+   代用できるのは同じHEADの`--review-static`の成功記録だけで、`pyfltr fast`（textlintを含まない）、`pyfltr run`（照合値を検査しない）、pytestだけの成功では代用できない。
+   post-applyの工程表の試験（`pytools/post_apply_steps_test.py`）は常時対象でなく関所では拾わないため、post-applyの工程を変えたら変更範囲の検証で選ぶ。
+   レビュー指摘の修正をcommitしたら、統合準備の報告の前に統合入力のHEADで同じ関所を再実行する。
 
    操作例4は `.claude/skills/develop-dotfiles/references/verification-execution.md` にある。
 
@@ -391,7 +395,7 @@ pytestは試験が所有するCPUと、待機も含む実時間を別に判定�
   `seconds`の既定は0.5秒で、`call_limit`はgrossの判定に使わない。
 - ハングはpytest-timeoutで10秒を既定に打ち切る（CIは共有ランナーの遅さを見込み、環境変数`PYTEST_TIMEOUT`で90秒にする）。
   統合時検証（`scripts/pyfltr_precommit.py --integration`）は並行レーンの負荷を見込み、`PYTEST_TIMEOUT`が未設定ならpytestへ[統合時検証の入口](../../../scripts/pyfltr_precommit.py)の`_INTEGRATION_PYTEST_TIMEOUT`（60秒）を渡し、明示した値はそのまま使う。
-  レーン担当が直接起動する変更範囲の検証では、同じ値を`PYTEST_TIMEOUT`に指定する。
+  レーン担当やimplementの担当など、統合時検証の外で担当が直接起動する検証（変更範囲の検証、全体の実行）でも、同じ値を`PYTEST_TIMEOUT`に指定する。
   正常時にも既定を超える試験は、先に短縮を検討し、実境界の検証に時間が必要なら`pytest.mark.timeout`で個別に指定する。
   個別の値は手元の所要から決める。
   `PYTEST_TIMEOUT`か`--timeout`の指定がある環境では、試験の共通プラグインがそれより短い個別の値をその値まで引き上げるため、CIの遅さに合わせて個別の値を足したり上げたりしない。

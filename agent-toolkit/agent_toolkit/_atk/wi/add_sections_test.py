@@ -170,7 +170,7 @@ def test_add_accepts_colloquial_and_dash_without_warnings(
     if editor:
         args.body_file = None
         monkeypatch.setattr(_wi_cli_input, "collect_message_via_editor", lambda: body)
-        add_cli.cmd_add(args, notes, _FIXED_DT, tmp_path, matches_submit_bindings=lambda *_: False)
+        add_cli.cmd_add(args, notes, _FIXED_DT, tmp_path)
     else:
         _run_public_add(args, notes, _FIXED_DT, tmp_path)
     captured = capsys.readouterr()
@@ -220,6 +220,26 @@ def test_add_rejects_unordered_optional_sections(
         _run_public_add(_cmd_add_args(tmp_path, message, source="test", dry_run=True), notes, _FIXED_DT, tmp_path)
     assert exc_info.value.code == 1
     assert "H2の順序が規定と異なります" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("nested", [True, False])
+def test_add_rejects_quotation_heading_below_h2(
+    nested: bool, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    notes = _setup_notes(tmp_path)
+    _patch_cmd_add_operations(monkeypatch)
+    middle = "\n\n##### ユーザー指摘の逐語引用（追加）\n\n追記の原文" if nested else "\n\n- 引用の語を含む箇条"
+    message = f"{_AGENT_AWI_BODY}\n\n## 調査結果と判断根拠\n根拠{middle}\n\n## ユーザー指摘の逐語引用\n原文"
+    args = _cmd_add_args(tmp_path, message, source="test", dry_run=True)
+    if nested:
+        with pytest.raises(SystemExit) as exc_info:
+            _run_public_add(args, notes, _FIXED_DT, tmp_path)
+        assert exc_info.value.code == 1
+        err = capsys.readouterr().err
+        assert "ユーザー指摘の逐語引用をH3以下の見出しに置いています（ユーザー指摘の逐語引用（追加））" in err
+    else:
+        _run_public_add(args, notes, _FIXED_DT, tmp_path)
+        assert capsys.readouterr().err == ""
 
 
 def test_add_accepts_optional_sections_in_order(

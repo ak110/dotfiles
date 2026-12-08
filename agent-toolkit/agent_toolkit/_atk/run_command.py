@@ -20,13 +20,19 @@ from pyfltr.command import execution_slot
 from agent_toolkit._atk import managed_temp, outcome, verification_inputs, verification_pyfltr
 from agent_toolkit._atk.environment import is_human_terminal
 from agent_toolkit._atk.verification_inputs import verification_input_attributes
-from agent_toolkit._common import delegated_session, process_tree, short_pytest
+from agent_toolkit._common import delegated_session, process_tree, short_pytest, slot_wait_notice
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.inherited_venv import strip_inherited_venv
 from agent_toolkit._git import command as _git_command
 
 _EXIT_TIMEOUT = 124
 _EXIT_WRAPPER_FAILURE = 125
+# 実行枠の待ちの上限で子を起動せずに終えた。sysexitsのEX_TEMPFAIL（再実行してよい失敗）に当たる。  pyfltr: allow-comment
+_EXIT_SLOT_WAIT_TIMEOUT = 75
+
+_notify_slot_wait = slot_wait_notice.notifier(
+    "atk run-script verify-command", "検証を実行する", "待機時間は`--timeout`の処理時間に含まれない"
+)
 
 _GIT_STATE_TIMEOUT_SECONDS = 30.0
 # 成功記録の再利用判定で値を比べない環境変数。エージェントの会話・ツール呼び出し・委譲・巡回の識別子と引き継ぎ記録の場所、
@@ -193,6 +199,7 @@ def _metadata(
     signal_number: int | None,
     stdout_path: pathlib.Path | None,
     stderr_path: pathlib.Path | None,
+    slot_wait_timed_out: bool = False,
 ) -> dict[str, Any]:
     result: dict[str, Any] = {
         "argv_digest": argv_digest(argv),
@@ -201,6 +208,7 @@ def _metadata(
         "git_status": git_status,
         "child_exit_code": child_exit_code,
         "timed_out": timed_out,
+        "slot_wait_timed_out": slot_wait_timed_out,
         "signal": signal_number,
         "stdout_path": str(stdout_path) if stdout_path is not None else None,
         "stderr_path": str(stderr_path) if stderr_path is not None else None,
@@ -229,11 +237,14 @@ def execute(
     input_files: tuple[pathlib.Path, ...] = (),
     extra_env: dict[str, str] | None = None,
     descendant_slot: bool = False,
+    slot_wait_timeout: float | None = None,
 ) -> tuple[dict[str, Any], int, str | None]:
     """コマンドを実行して記録を返す。  pyfltr: allow-comment
 
     `descendant_slot`は、子孫（pyfltrなど）が共有の実行枠を取る検証を示す。
     外側は枠を取らず、枠を子孫以外が埋めている区間を待ちとして`timeout`の計時から除き、`slot_waits`へ残す。
+    `slot_wait_timeout`は検証が外側で枠を取る時の待ちの上限（秒）で、`None`なら上限なく待つ。
+    上限に達したら子を起動せず、記録の`slot_wait_timed_out`を真にして`_EXIT_SLOT_WAIT_TIMEOUT`を返す。
     """
     started = time.monotonic()
     timing: dict[str, Any] = {
@@ -244,6 +255,7 @@ def execute(
         "command_finished_at": None,
         "command_elapsed": None,
         "slot_waits": [] if verification or descendant_slot else None,
+        "slot_wait_timed_out": False,
     }
     try:
         directory = managed_temp.create_output_temp("atk-command")
@@ -277,6 +289,11 @@ def execute(
         timing["slot_waits"].append(wait)
         atomic_write(journal, json.dumps(timing, ensure_ascii=False) + "\n")
 
+    slot_wait_deadline: float | None = None
+
+    def wait_expired() -> bool:
+        return slot_wait_deadline is not None and time.monotonic() >= slot_wait_deadline
+
     # 検証は開始から子孫の回収まで実行枠を保持する。子のpyfltrとpytestは祖先の所有を継承する。
     # `pyfltr run --short-static`は枠の判断をpyfltrに任せ、外側では枠を取らない。  pyfltr: allow-comment
     ownership = contextlib.nullcontext()
@@ -295,14 +312,26 @@ def execute(
             pytest_arguments = short_pytest.pytest_arguments(argv)
             short_pytest_run = pytest_arguments is not None and short_pytest.arguments_are_short(pytest_arguments, cwd)
             if short_pytest.uses_short_slot(short_pytest_run):
-                ownership = short_pytest.hold(label="atk run-command", on_wait_interval=record_wait)
+                ownership = short_pytest.hold(
+                    label="atk run-command",
+                    on_wait=_notify_slot_wait,
+                    should_abort=wait_expired,
+                    on_wait_interval=record_wait,
+                )
                 if pytest_arguments is not None:
                     extra_env = {**(extra_env or {}), short_pytest.LAUNCH_ENV: "1"}
             else:
-                ownership = execution_slot.hold(label="atk run-command", on_wait_interval=record_wait)
+                ownership = execution_slot.hold(
+                    label="atk run-command",
+                    on_wait=_notify_slot_wait,
+                    should_abort=wait_expired,
+                    on_wait_interval=record_wait,
+                )
     observed: dict[str, Any] | None = None
     try:
         atomic_write(journal, json.dumps(timing, ensure_ascii=False) + "\n")
+        if slot_wait_timeout is not None:
+            slot_wait_deadline = time.monotonic() + slot_wait_timeout
         try:
             with ownership:
                 command_started = time.monotonic()
@@ -319,6 +348,11 @@ def execute(
                 )
                 timing["command_finished_at"] = datetime.datetime.now(datetime.UTC).isoformat()
                 timing["command_elapsed"] = time.monotonic() - command_started
+        except execution_slot.WaitAborted:
+            if slot_wait_timeout is None or not wait_expired():
+                raise
+            timing["slot_wait_timed_out"] = True
+            observed, code, failure = _slot_wait_timeout_record(argv, cwd, directory, slot_wait_timeout)
         finally:
             # 取得前の中断でも、完了した待機区間と未到達のコマンドを区別して保持する。
             timing["finished_at"] = datetime.datetime.now(datetime.UTC).isoformat()
@@ -326,6 +360,11 @@ def execute(
             atomic_write(journal, json.dumps(timing, ensure_ascii=False) + "\n")
         observed["timing"] = timing
         observed["timing_path"] = str(journal)
+        if observed["slot_wait_timed_out"]:
+            outcome.report_failure(
+                f"{failure}。記録: {directory}",
+                next_action="検証は未実行の初回であり、成功済みの再実行に当たらないため、同じ対象をそのまま起動し直してよい",
+            )
         if observed.get("record_path") is not None:
             atomic_write(pathlib.Path(observed["record_path"]), json.dumps(observed, ensure_ascii=False, sort_keys=True) + "\n")
     except KeyboardInterrupt:
@@ -356,6 +395,35 @@ def execute(
         failed.update(record_path=None, wrapper_exit_code=_EXIT_WRAPPER_FAILURE, failure=failure, timing=timing)
         return failed, _EXIT_WRAPPER_FAILURE, failure
     return observed, code, failure
+
+
+def _slot_wait_timeout_record(
+    argv: list[str], cwd: pathlib.Path, directory: pathlib.Path, limit: float
+) -> tuple[dict[str, Any], int, str]:
+    metadata = _metadata(
+        argv=argv,
+        cwd=cwd,
+        git_head=None,
+        git_status=None,
+        child_exit_code=None,
+        timed_out=False,
+        signal_number=None,
+        stdout_path=None,
+        stderr_path=None,
+        slot_wait_timed_out=True,
+    )
+    metadata.pop("_metric_errors")
+    failure = f"実行枠の待ちの上限（{limit:g}秒）に達し、検証を起動していない"
+    record_path = (directory / "record.json").resolve()
+    metadata.update(
+        record_path=str(record_path),
+        execution_conditions=None,
+        wrapper_exit_code=_EXIT_SLOT_WAIT_TIMEOUT,
+        failure=failure,
+    )
+    with record_path.open("x", encoding="utf-8") as stream:
+        stream.write(json.dumps(metadata, ensure_ascii=False, sort_keys=True) + "\n")
+    return metadata, _EXIT_SLOT_WAIT_TIMEOUT, failure
 
 
 def execution_conditions(environment: dict[str, str] | None = None) -> dict[str, Any]:
@@ -525,12 +593,13 @@ def _reusable_success(
 _SLOT_POLL_SECONDS = 1.0
 
 
-def _slots_held_by_others(pid: int) -> bool:
+def _slots_held_by_others(pid: int) -> list[execution_slot.SlotOwner] | None:
+    """枠の全てを子孫以外が保持していれば保持者を返し、そうでなければ`None`を返す。  pyfltr: allow-comment"""
     owners = execution_slot.read_owners()
     if len(owners) < execution_slot.slot_count():
-        return False
+        return None
     family = {pid, *(child.pid for child in process_tree.collect_descendants(pid))}
-    return not any(owner.pid in family for owner in owners)
+    return None if any(owner.pid in family for owner in owners) else owners
 
 
 def _wait_processing(
@@ -540,11 +609,13 @@ def _wait_processing(
 
     子孫が枠を取る検証では、外側の待機時間に枠の待ちが混ざると、他の検証が枠を持つ間に打ち切られる。
     枠の全てを子孫以外が保持している区間を待ちとみなし、上限の計時から除く。待ちには上限を設けない。
+    最初に待ちへ入った時に、外側で枠を待つ場合と同じ通知を標準エラーへ1回出す。
     """
     processed = 0.0
     last = time.monotonic()
     waiting: tuple[str, float] | None = None
     sequence = 0
+    notified = False
     try:
         while True:
             try:
@@ -554,11 +625,15 @@ def _wait_processing(
                 pass
             now = time.monotonic()
             try:
-                held = _slots_held_by_others(process.pid)
+                holders = _slots_held_by_others(process.pid)
             except OSError, ValueError:
-                held = False
-            if held and waiting is None:
+                holders = None
+            held = holders is not None
+            if holders is not None and waiting is None:
                 waiting = (datetime.datetime.now(datetime.UTC).isoformat(), now)
+                if not notified:
+                    notified = True
+                    _notify_slot_wait(holders[0] if holders else None)
             elif not held and waiting is not None:
                 on_wait(_descendant_wait(sequence, waiting, now, "released"))
                 sequence += 1
@@ -732,12 +807,25 @@ def is_git_diff_check(argv: list[str]) -> bool:
 def main() -> int:
     parser = argparse.ArgumentParser(description="検証を実行し、終了状態と出力の保存先をJSONで返す。")
     parser.add_argument("--timeout", type=float, default=600, help="実行枠を取得した後の時間上限（秒）。")
+    parser.add_argument(
+        "--slot-wait-timeout",
+        type=float,
+        metavar="SECONDS",
+        help=(
+            "実行枠の取得を待つ時間の上限（秒）。省略時は上限なく待つ。"
+            "待ち始めには保持者を標準エラーへ1回出す。上限に達したら検証を起動せず、"
+            f"出力の`slot_wait_timed_out`を真にして終了コード{_EXIT_SLOT_WAIT_TIMEOUT}で終える。"
+            "この終了は未実行の初回であり、同じ対象を起動し直してよい。"
+        ),
+    )
     parser.add_argument("--reuse", type=pathlib.Path, metavar="PATH", help="以前の同条件の検証結果JSON。")
     parser.add_argument("command", nargs=argparse.REMAINDER, metavar="ARGV", help="-- の後に指定する検証コマンドと引数。")
     args = parser.parse_args()
     argv = args.command[1:] if args.command[:1] == ["--"] else args.command
     if not argv or not 0 < args.timeout <= sys.float_info.max:
         parser.error("時間上限は正の有限の秒数とし、-- の後に実行するargvを指定する")
+    if args.slot_wait_timeout is not None and not 0 <= args.slot_wait_timeout <= sys.float_info.max:
+        parser.error("実行枠の待ちの上限は0以上の有限の秒数で指定する")
     cwd = pathlib.Path.cwd()
     needs_slot = not is_git_diff_check(argv)
     if needs_slot and args.reuse is not None:
@@ -746,7 +834,14 @@ def main() -> int:
         if saved is not None:
             _print_result(saved, reused_from=path)
             return 0
-    observed, code, _failure = execute(argv, cwd, args.timeout, verification=needs_slot, capture_inputs=needs_slot)
+    observed, code, _failure = execute(
+        argv,
+        cwd,
+        args.timeout,
+        verification=needs_slot,
+        capture_inputs=needs_slot,
+        slot_wait_timeout=args.slot_wait_timeout,
+    )
     _print_result(observed)
     return code
 
@@ -754,6 +849,8 @@ def main() -> int:
 def _print_result(observed: dict[str, Any], *, reused_from: pathlib.Path | None = None) -> None:
     fields = ("record_path", "git_head", "git_status", "stdout_path", "stderr_path", "wrapper_exit_code", "failure")
     result = {key: observed[key] for key in fields}
+    # この欄の追加前に保存した成功記録を再利用する時は、待ちの上限で終えていない。  pyfltr: allow-comment
+    result["slot_wait_timed_out"] = observed.get("slot_wait_timed_out", False)
     if reused_from is not None:
         result["reused_from"] = str(reused_from)
     print(json.dumps(result, ensure_ascii=False))

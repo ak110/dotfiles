@@ -63,9 +63,15 @@ _CREDENTIAL_NAME = re.compile(r"(?:TOKEN|API_?KEY|SECRET|PASSWORD|CREDENTIALS?)$
 試験の結果を変える標識ではなく、実ホストを使う試験が引き継ぐ。
 """
 
+_INTERLEAVINGS_NAME = re.compile(r"AGENT_TOOLKIT_[A-Z_]+_INTERLEAVINGS(?:_MUTANT)?")
+"""網羅検査を明示して起動する変数。  pyfltr: allow-comment
+
+各網羅検査は既定でskipし、スキルの手順がこの変数を付けて起動するため、除くと検査が実行されなくなる。
+"""
+
 
 def is_development_session_name(name: str) -> bool:
-    if name in INHERITED_ENVIRONMENT_NAMES or _CREDENTIAL_NAME.search(name):
+    if name in INHERITED_ENVIRONMENT_NAMES or _CREDENTIAL_NAME.search(name) or _INTERLEAVINGS_NAME.fullmatch(name):
         return False
     return name in DEVELOPMENT_SESSION_ENVIRONMENT_NAMES or name.startswith(DEVELOPMENT_SESSION_ENVIRONMENT_PREFIXES)
 

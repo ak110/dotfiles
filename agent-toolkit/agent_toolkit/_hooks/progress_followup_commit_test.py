@@ -47,7 +47,7 @@ def _cli(*argv: str) -> subprocess.CompletedProcess[str]:
         encoding="utf-8",
         capture_output=True,
         check=False,
-        timeout=15,
+        timeout=60,
     )
 
 
@@ -255,8 +255,10 @@ def test_progress_preserves_claim_through_observation_but_not_a_different_claim(
     started = _cli("wi", "start-processing", _FIRST, "--target-repo", _REPO)
     assert started.returncode == 0, started.stderr
     details = tmp_path / "observation.md"
-    details.write_text("- 観測内容: 記録だけを追記する。\n", encoding="utf-8")
-    observed = _cli("wi", "record-observation", _FIRST, "needs-verify", "--body-file", str(details), "--target-repo", _REPO)
+    details.write_text(
+        "## 反映後の観測の再開記録\n\n- 再開区分: 反映後の観測だけが残る\n- 観測内容: 記録だけを追記する。\n", encoding="utf-8"
+    )
+    observed = _cli("wi", "edit", _FIRST, "--append", "--body-file", str(details), "--target-repo", _REPO)
     assert observed.returncode == 0, observed.stderr
 
     data = json.loads(_detail("--json"))

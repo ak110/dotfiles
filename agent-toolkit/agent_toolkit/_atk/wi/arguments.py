@@ -119,12 +119,14 @@ def add_bulk_transition_args(parser: Any, *, action_label: str) -> None:
         help="--allの対象種別。省略時は全種別を対象とする。",
     )
     parser.add_argument(
+        "--state",
         "--status",
         dest="status",
-        choices=("all", "active", "processable", *_wi_constants.WI_STATES),
+        type=_wi_filters.parse_state_filter,
+        metavar="STATE",
         action="append",
         default=None,
-        help="--allの対象状態。省略時はactiveを対象とする。listと同じ集合名を受理する。",
+        help="対象状態（--all指定時はカンマ区切りまたは反復で複数指定可、省略時はactive。個別指定ではhold/return-to-inbox/rmの遷移元状態を指定する）。",
     )
     parser.add_argument(
         "--answered",
@@ -182,8 +184,6 @@ def add_adopt_parser(sub: Any) -> None:
     )
     # 撤去したWIの版の照合の引数。旧い手順のargvを止めないよう受理して読み捨てる。  pyfltr: allow-comment
     adopt.add_argument("--expect-revision", metavar="OID", help=argparse.SUPPRESS)
-    adopt.add_argument("--effect-check", choices=("pending", "not_required"), help="後日の効果確認を明示するときだけ指定する。")
-    adopt.add_argument("--effect-check-reason", help="確認要否の理由（not_requiredでは必須、1行）。")
     add_bulk_transition_args(adopt, action_label="採用")
     add_target_repo_arg(
         adopt,

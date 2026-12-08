@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import enum
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 if TYPE_CHECKING:
     from agent_toolkit._common.session_registry import SessionResolution
@@ -11,6 +11,21 @@ TERMINAL_STATUSES = frozenset({"completed", "failed", "interrupted"})
 
 agents_serverと、その外から待機記録の行を読む側（process-loopのスーパーバイザー）が共有する。
 """
+
+
+RELEASED_RESUME_KEYS = {"codex": "codex_resume_info", "claude": "claude_resume_info"}
+"""解放済みの記録が再開情報を置くエンジン別のキー。他のエンジンは`resume_info`に置く。  pyfltr: allow-comment
+
+CodexとClaudeは旧版の読み手と共有する既存のキーを使う。
+"""
+RELEASED_INFO_KEYS = ("handoff_info", *RELEASED_RESUME_KEYS.values(), "resume_info")
+
+
+def released_source(payload: dict[str, Any]) -> Any:
+    for key in RELEASED_INFO_KEYS:
+        if key in payload:
+            return payload[key]
+    return payload
 
 
 class PublicationState(enum.Enum):

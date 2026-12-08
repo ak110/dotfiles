@@ -8,40 +8,11 @@ from agent_toolkit._atk.wi import frontmatter as frontmatter_parser
 from agent_toolkit._atk.wi import uwi
 from agent_toolkit._atk.wi import web_input as _wi_web_input
 from agent_toolkit._atk.wi.mutations import content as mutation_content
-from agent_toolkit._testing import plan_fixture
 from agent_toolkit._testing.wi_bodies import AGENT_AWI_BODY
 from agent_toolkit._testing.wi_entry_files import entry_path as _fixed_path
 from agent_toolkit._testing.wi_mutations_content_support import _edit_body_args, _next_action_lines
 from agent_toolkit._testing.wi_mutations_support import _write_uwi_entry
 from agent_toolkit.atk_test import _FIXED_DT, _make_subprocess_fake, _setup_notes, _write_awi_file
-
-
-@pytest.mark.parametrize(
-    ("coverage", "cause_changes", "warned"),
-    [
-        ("- **再発防止:** 被覆: `AGENTS.md`「CI: `verify` で保護」", True, True),
-        ("- 再発防止: 被覆（既存の規範に定めた。）", True, True),
-        ("- 再発防止: 被覆: `feature_test.py`で観測した。", True, False),
-        ("- 再発防止: 被覆: `docs/case.md`:12 の実測結果。", True, False),
-        ("- 再発防止: 被覆: claude:ab12cd34-ea31:25 の観測。", True, False),
-        ("- 再発防止: 被覆: CI: `verify` の成功を確認した。", True, False),
-        ("- 再発防止: 被覆: 根拠なし。", False, False),
-    ],
-)
-def test_edit_reports_coverage_warning_only_for_changed_cause(tmp_path, monkeypatch, capsys, coverage, cause_changes, warned):
-    notes = _setup_notes(tmp_path)
-    monkeypatch.setenv("CLAUDECODE", "1")
-    monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
-    record = plan_fixture.cause_record()
-    changed = record.replace(plan_fixture.cause_record_line("再発防止"), coverage)
-    old = record if cause_changes else changed
-    body = "# 表題\n\n説明\n\n## 反映内容と反映先\n対象\n\n## 原因分析\n\n"
-    path = _write_awi_file(notes, "fb-001.md", body=body + old, source="test")
-    with pytest.raises(SystemExit) as finished:
-        atk.main(_edit_body_args(tmp_path, "fb-001.md", body.replace("対象", "更新対象") + changed), home=tmp_path)
-    assert finished.value.code == 0
-    assert coverage in path.read_text(encoding="utf-8")
-    assert ('<atk-auto source="prevention_coverage" kind="warn">' in capsys.readouterr().err) is warned
 
 
 class TestEditBodyFile:
@@ -172,7 +143,7 @@ class TestEditBodyFile:
     [
         ("depends_on", "[other.md]", "atk wi set-dependencies"),
         ("cooldown_until", "2026-08-15T00:00:00+00:00", "--cooldown-until"),
-        ("effect_check", "confirmed", "atk wi effect-check"),
+        ("effect_check", "confirmed", "effect_checkを除いて"),
         ("target_commit", "b" * 40, "target_commitを除き、調べ直した基点は--draft-base BRANCH OIDで指定する"),
         ("plan_file", "/tmp/plan.md", "plan_fileを除いて"),
     ],
@@ -332,26 +303,31 @@ def test_terminal_state_edit_rejection_guides_to_accepted_hold_form(tmp_path: pa
         parser.parse_args(["wi", "hold", "20260930-000000-001.md", "--state"])
 
 
-def test_record_observation_updates_needs_verify_without_modifying_user_comment(
+def test_appended_observation_record_resumes_observation_and_keeps_legacy_metadata(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from agent_toolkit._atk.serve.wi_operations import _awaiting_observation  # pylint: disable=import-outside-toplevel
 
     notes = _setup_notes(tmp_path)
-    path = _write_awi_file(
-        notes, "fb-001.md", body="## 反映後の観測だけが残る\n\n旧記録\n\n## ユーザーコメント\n\nユーザーの記入"
-    )
+    path = _write_awi_file(notes, "fb-001.md", body="旧記録\n\n## ユーザーコメント\n\nユーザーの記入")
+    # 撤去したeffect-checkが書いた旧キーを残す保存済みWIも、拒否せず追記できる。  pyfltr: allow-comment
+    legacy = path.read_text(encoding="utf-8").replace("type: awi\n", "type: awi\neffect_check: pending\n")
+    path.write_text(legacy, encoding="utf-8")
     monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
+    monkeypatch.setenv("CLAUDECODE", "1")
     details = tmp_path / "observation.md"
-    details.write_text("- 残る完成条件: 配備先で新しい挙動を確認する", encoding="utf-8")
 
     assert not _awaiting_observation("awi", "inbox", path.read_text(encoding="utf-8"))
-    for resume in ("needs-verify", "reimplement"):
+    for resume, awaiting in (("反映後の観測だけが残る", True), ("再実装へ戻す", False)):
+        details.write_text(
+            f"## 反映後の観測の再開記録\n\n- 再開区分: {resume}\n- 残る完成条件: 配備先で新しい挙動を確認する\n",
+            encoding="utf-8",
+        )
         with pytest.raises(SystemExit) as result:
-            atk.main(["wi", "record-observation", path.name, resume, "--body-file", str(details)], home=tmp_path)
+            atk.main(["wi", "edit", path.name, "--append", "--body-file", str(details)], home=tmp_path)
         assert result.value.code == 0
         saved = path.read_text(encoding="utf-8")
-        assert _awaiting_observation("awi", "inbox", saved) is (resume == "needs-verify")
-        assert "state: inbox" in saved
+        assert _awaiting_observation("awi", "inbox", saved) is awaiting
         assert "旧記録" in saved and saved.endswith("## ユーザーコメント\n\nユーザーの記入\n")
+    assert "effect_check: pending" in saved

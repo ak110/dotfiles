@@ -241,7 +241,7 @@ async def _saved_mutation_commit_failure(
     monkeypatch.setattr(harness.operations, "_entry_index", entry_index.EntryIndex(root))
     monkeypatch.setattr(harness.current_state, "root", root)
     monkeypatch.setattr(harness.operations, "_storage", wi_sync.Storage(local_only=True, lock_timeout=30))
-    for name in ("edit", "answer_uwi", "user_comment", "important", "transition", "add", "add_batch"):
+    for name in ("edit", "answer_uwi", "user_comment", "transition", "add", "add_batch"):
         monkeypatch.setattr(
             harness.operations, name, functools.partial(getattr(wi_operations.Operations, name), harness.operations)
         )
@@ -275,9 +275,6 @@ async def _saved_mutation_commit_failure(
             )
         route_pattern = "**/api/entries/batch" if operation == "batch" else "**/api/entries"
         submit = "#create-submit-button"
-    elif operation == "important":
-        route_pattern = "**/api/entries/important"
-        submit = "#important-button"
     else:
         assert case is not None
         if case.mode_button:
@@ -354,9 +351,6 @@ async def _saved_mutation_commit_failure(
         elif operation == "user-comment":
             assert saved == content + "\n## ユーザーコメント\n\nユーザーのコメント\n"
             await playwright.async_api.expect(page.locator("#detail-content")).to_contain_text("ユーザーのコメント")
-        elif operation == "important":
-            assert "important: true" in saved
-            await playwright.async_api.expect(page.locator("#important-button")).to_contain_text("重要解除")
         else:
             assert case is not None
             await playwright.async_api.expect(page.locator("#detail-state")).to_have_attribute("data-state", case.final_state)

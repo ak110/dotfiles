@@ -191,34 +191,6 @@ def test_wrong_execution_worktree_guides_recovery_without_changing_source(
     assert create_plan_files.main([*args, "--work-dir", str(repo)]) == 0
 
 
-def test_prior_plan_repository_mismatch_names_values_and_recovery(
-    repo: pathlib.Path, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _notes_with_wis(tmp_path, monkeypatch, "20261020-000000-001.md")
-    source = _source(repo, tmp_path)
-    prior = tmp_path / "prior.md"
-    other = tmp_path / "other"
-    prior.write_text(source.read_text(encoding="utf-8").replace(str(repo.resolve()), str(other)), encoding="utf-8")
-    source.write_text(
-        source.read_text(encoding="utf-8").replace("related_wis: []", "related_wis: [20261020-000000-001.md]"),
-        encoding="utf-8",
-    )
-    before = source.read_bytes(), prior.read_bytes()
-    args = [str(source), "--work-dir", str(repo), "--prior-plan", str(prior), "--expected-wi", "20261020-000000-001.md"]
-    assert check_plan_file.main(args) == 1
-    error = capsys.readouterr().err
-    assert f"先行計画の対象リポジトリが異なる: {prior}" in error
-    assert f"宣言={other}、--work-dir={repo.resolve()}" in error
-    assert "--prior-planへ同じ対象の計画" in error
-    assert "--work-dirへ対象worktree" in error
-    assert "先行計画の対象リポジトリを修正" in error
-    assert "各行が示す規定のとおりに計画ファイルを直し" not in error
-    assert (source.read_bytes(), prior.read_bytes()) == before
-    corrected = tmp_path / "correct-prior.md"
-    corrected.write_text(prior.read_text(encoding="utf-8").replace(str(other), str(repo.resolve())), encoding="utf-8")
-    assert check_plan_file.main([value if value != str(prior) else str(corrected) for value in args]) == 0
-
-
 @pytest.mark.parametrize("bom", [False, True])
 def test_cli_accepts_bom_source_and_preserves_bytes(
     repo: pathlib.Path,
@@ -249,38 +221,8 @@ def test_cli_accepts_bom_source_and_preserves_bytes(
     captured = capsys.readouterr()
     path = pathlib.Path(captured.out.strip())
     assert path.read_bytes() == original
-    errors, _warnings = check_plan_file.check(path, repo, home=tmp_path / "home", reject_migration_warnings=True)
+    errors = check_plan_file.check(path, repo, home=tmp_path / "home")
     assert not errors
-
-
-def test_prior_plan_repository_accepts_equivalent_path_notation(
-    repo: pathlib.Path, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _notes_with_wis(tmp_path, monkeypatch, "20261020-000000-001.md", "20261020-000000-002.md")
-    source = _source(repo, tmp_path)
-    prior = tmp_path / "prior.md"
-    prior.write_text(
-        source.read_text(encoding="utf-8")
-        .replace(str(repo.resolve()), f"{repo.resolve().as_posix()}/")
-        .replace("related_wis: []", "related_wis: [20261020-000000-002.md]"),
-        encoding="utf-8",
-    )
-    source.write_text(
-        source.read_text(encoding="utf-8").replace("related_wis: []", "related_wis: [20261020-000000-001.md]"),
-        encoding="utf-8",
-    )
-    args = [
-        str(source),
-        "--work-dir",
-        str(repo),
-        "--prior-plan",
-        str(prior),
-        "--expected-wi",
-        "20261020-000000-001.md",
-        "--expected-wi",
-        "20261020-000000-002.md",
-    ]
-    assert check_plan_file.main(args) == 0, capsys.readouterr().err
 
 
 def test_named_plan_name_rejects_naive_clock() -> None:
@@ -384,21 +326,3 @@ def test_public_plan_create_owner_reaches_listing(
     assert listed.value.code == 0
     (line,) = capsys.readouterr().out.splitlines()
     assert line.split("\t")[:2] == [str(main), owner or "なし"]
-
-
-@pytest.mark.parametrize(
-    "judgment",
-    [
-        "形式検証の判定: 当てない（受け付ける値の表示だけを変える）",
-        "例は形式検証の判定: 当てない（理由）を含む。",
-        "```text\n形式検証の判定: 当てない（理由）\n```",
-    ],
-)
-def test_formal_verification_words_do_not_gate_awi_plan(repo: pathlib.Path, tmp_path: pathlib.Path, judgment: str) -> None:
-    source = tmp_path / "awi.md"
-    content = _plan_fixture.awi_plan(repo=repo.resolve())
-    content = content.replace("既存の判定処理を読み、更新が必要な箇所を確かめた。", f"構文解析を変更する。\n\n{judgment}")
-    source.write_text(content, encoding="utf-8")
-    errors, warnings = check_plan_file.check(source, repo)
-    assert not errors, errors
-    assert not any("形式検証の判定" in warning for warning in warnings), warnings
