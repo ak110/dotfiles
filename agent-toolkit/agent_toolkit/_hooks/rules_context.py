@@ -150,7 +150,7 @@ def compose_session_start(
         parts.append(_llm_notice(ENTRY_COMPACT_NOTICE if source == "compact" else ENTRY_START_NOTICE))
         if host == "codex":
             parts.append(_llm_notice(CODEX_ENTRY_READ_NOTICE))
-    if host == "claude" and not delegated and os.environ.get("AGENT_TOOLKIT_RUN_SKILL_ID"):
+    if host == "claude" and not delegated and _without_screen():
         parts.append(_llm_notice(FINAL_REPLY_WITHOUT_SCREEN))
     elif host == "claude" and not delegated:
         parts.append(_llm_notice(QUESTIONS_WITH_TOOL))
@@ -164,6 +164,10 @@ def compose_session_start(
         cli = f"{cli}\n\n{BACKGROUND_TASKS_DISABLED_NOTICE}"
     parts.append(_llm_notice(cli))
     return "\n\n".join(parts) or None
+
+
+def _without_screen() -> bool:
+    return bool(os.environ.get("AGENT_TOOLKIT_RUN_SKILL_ID")) or os.environ.get("CLAUDE_CODE_ENTRYPOINT") == "sdk-cli"
 
 
 _CONTEXT_LOSING_SOURCES = frozenset({"startup", "clear", "compact"})

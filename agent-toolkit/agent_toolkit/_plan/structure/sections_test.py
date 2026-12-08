@@ -98,20 +98,24 @@ def test_structure_line_is_required_only_for_new_records() -> None:
     assert not plan_sections.cause_record_errors(_RECORD, saved_record=True)
 
 
+_KINDLESS = "対策の種類の語で始まらない"
+
+
 @pytest.mark.parametrize(
-    ("text", "accepted"),
+    ("text", "error"),
     [
-        ("自動検出: 保存時に検査する。文書: 実例を載せる。", True),
-        ("被覆 既存の検査が防ぐ。", True),
-        ("**引き継ぎ**: 観測は…", True),
-        ("規範に注意を書き足す。", False),
-        ("設計書を直す。", False),
+        ("自動検出: 保存時に検査する。文書: 実例を載せる。", None),
+        ("被覆 20261206-215456-001の検査が防ぐ。", None),
+        ("**引き継ぎ**: 観測は…。引継先はf844dba55の担当", None),
+        ("被覆 既存の検査が防ぐ。", "`被覆`に所在が無い"),
+        ("規範に注意を書き足す。", _KINDLESS),
+        ("設計書を直す。", _KINDLESS),
     ],
 )
-def test_prevention_kind_is_required_only_for_new_records(text: str, *, accepted: bool) -> None:
+def test_prevention_kind_is_required_only_for_new_records(text: str, error: str | None) -> None:
     record = _RECORD.replace(_plan_fixture.cause_record_line("再発防止"), f"- 再発防止: {text}")
     errors = plan_sections.cause_record_errors(record)
-    assert not errors if accepted else any("対策の種類の語で始まらない" in error for error in errors)
+    assert not errors if error is None else any(error in found for found in errors)
     assert not plan_sections.cause_record_errors(record, saved_record=True)
     assert not plan_sections.cause_record_errors(record, accept_legacy=True)
 
