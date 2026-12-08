@@ -321,8 +321,9 @@ async def test_weekly_payg_rows_of_the_same_account_are_summed(
     await expect(team.locator("h6")).to_have_text("team（browser-test・peer-a）")
     # pyfltr: allow-comment 上限は判定と同じく全端末の最小値（10 USD）で示し、設定不一致と各端末の値を添える。
     await expect(team).to_contain_text(re.compile(r"USD\s+12\.00\s*/\s*USD\s+10\.00（120%）"))
+    # pyfltr: allow-comment peer-aの取得が終わる前は、保存済みの値に取得中の注記が並ぶ。配列で比べ、注記が1件になるまで待つ。
     await expect(team.locator(".payg-share-note")).to_have_text(
-        "設定不一致: 端末ごとの週予算が異なります（browser-test USD 10.00、peer-a USD 20.00）。最小の週予算で判定します。"
+        ["設定不一致: 端末ごとの週予算が異なります（browser-test USD 10.00、peer-a USD 20.00）。最小の週予算で判定します。"]
     )
     await expect(_row(page, "claude", "peer-b").locator("h6")).to_have_text("peer-b")
     await expect(claude.locator(".payg-host-row")).to_have_count(2)
@@ -346,3 +347,140 @@ async def test_weekly_payg_rows_of_the_same_account_are_summed(
     await page.locator("#usage-refresh").click()
     await expect(team.get_by_text(re.compile("確認不能"))).to_have_count(0)
     await expect(team).to_contain_text(re.compile(r"USD\s+12\.00\s*/\s*USD\s+10\.00"))
+
+
+_MISMATCH_NOTE = (
+    "設定不一致: 端末ごとの週予算が異なります（browser-test USD 10.00、peer-a USD 20.00）。最小の週予算で判定します。"
+)
+_LOADING_NOTE = "peer-aは取得中です。保存済みの使用額で合算しています。"
+
+
+def _same_account_peer(monkeypatch: pytest.MonkeyPatch, *, store: bool) -> None:
+    """自端末とpeer-aを同じアカウントteamにし、storeなら予算判定にpeer-aの値（6 USD）を保存させる。  pyfltr: allow-comment"""
+    config_screen.update_settings({"action": "set", "key": "remote_hosts", "value": json.dumps(["peer-a"])})
+    config_screen.update_settings({"action": "set", "key": "claude_payg_weekly_budget_usd", "value": "10"})
+    config_screen.update_settings({"action": "set", "key": "claude_payg_account", "value": "team"})
+    monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_: {})
+    monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", lambda _engine, **_: 6)
+    monkeypatch.setattr(payg_budget, "_spend_cache", {})
+    monkeypatch.setattr(payg_peers, "_cache", {})
+    monkeypatch.setattr(usage_exchange, "fetch_daily_rate", lambda: None)
+    period = payg_budget.week_start_jst().isoformat()
+
+    def snapshot(host: str, **_options: bool):
+        assert host == "peer-a"
+        budget = {"week_start": period, "used_usd": 6, "own_used_usd": 6, "budget_usd": 20, "account": "team"}
+        return {"settings": {}, "payg_budget": {"claude": budget}}, None
+
+    monkeypatch.setattr(settings_routes, "_remote_snapshot", snapshot)
+    if store:
+        assert not config.payg_budget_status("claude").allowed
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_weekly_payg_same_account_marks_peer_as_loading_until_fetched(
+    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _same_account_peer(monkeypatch, store=True)
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    release = asyncio.Event()
+
+    async def delayed(route: playwright.async_api.Route) -> None:
+        await release.wait()
+        await route.continue_()
+
+    await page.route("**/api/settings?host=peer-a*", delayed)
+    try:
+        await page.goto(screen_harness.base_url + "/usage")
+        team = page.locator('[data-payg-engine="claude"] .payg-host-row[data-payg-account="team"]')
+        await expect(team.locator(".payg-share-note")).to_have_text([_MISMATCH_NOTE, _LOADING_NOTE])
+        await expect(team).to_contain_text(re.compile(r"USD\s+12\.00\s*/\s*USD\s+10\.00（120%）"))
+        await expect(team).not_to_contain_text("確認不能")
+        # pyfltr: allow-comment 取得中のpeer-aを、合算の行とは別の単独の行に重ねて出さない。
+        await expect(page.locator('[data-payg-engine="claude"] .payg-host-row')).to_have_count(1)
+        release.set()
+        await expect(team.locator(".payg-share-note")).to_have_text([_MISMATCH_NOTE])
+        await expect(team).to_contain_text(re.compile(r"USD\s+12\.00\s*/\s*USD\s+10\.00（120%）"))
+    finally:
+        release.set()
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_weekly_payg_same_account_stored_value_before_host_list_is_not_unconfirmed(
+    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _same_account_peer(monkeypatch, store=True)
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    release = asyncio.Event()
+
+    async def delayed(route: playwright.async_api.Route) -> None:
+        await release.wait()
+        await route.continue_()
+
+    # pyfltr: allow-comment 端末一覧（スナップショットと専用の応答）を遅らせ、保存済みの値を先に届ける。
+    await page.route("**/api/usage", delayed)
+    await page.route("**/api/usage/payg-hosts", delayed)
+    try:
+        await page.goto(screen_harness.base_url + "/usage")
+        team = page.locator('[data-payg-engine="claude"] .payg-host-row[data-payg-account="team"]')
+        await expect(team.locator("h6")).to_have_text("team（browser-test・peer-a）")
+        await expect(team).to_contain_text(re.compile(r"USD\s+12\.00\s*/\s*USD\s+10\.00（120%）"))
+        await expect(team.locator(".payg-share-note")).to_have_text([_MISMATCH_NOTE, _LOADING_NOTE])
+        await expect(team).not_to_contain_text("確認不能")
+        assert not release.is_set()
+    finally:
+        release.set()
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_weekly_payg_same_account_failure_without_value_is_not_loading(
+    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _same_account_peer(monkeypatch, store=False)
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    period = payg_budget.week_start_jst().isoformat()
+    fetched_at = datetime.datetime.now(datetime.UTC).isoformat()
+
+    # pyfltr: allow-comment アカウントだけを返し使用額を欠く応答で、同じアカウントと判別した後の失敗にする。
+    async def without_spend(route: playwright.async_api.Route) -> None:
+        budget = {"week_start": period, "budget_usd": 20, "account": "team"}
+        await route.fulfill(json={"settings_state": "ready", "fetched_at": fetched_at, "payg_budget": {"claude": budget}})
+
+    await page.route("**/api/settings?host=peer-a*", without_spend)
+    await page.goto(screen_harness.base_url + "/usage")
+    team = page.locator('[data-payg-engine="claude"] .payg-host-row[data-payg-account="team"]')
+    await expect(_status(page, "peer-a")).to_contain_text("取得できません")
+    await expect(team.locator(".payg-share-note")).to_have_text(["peer-aの使用額を取得できないため、合計に含めていません。"])
+    await expect(team).to_contain_text(re.compile(r"USD\s+6\.00\s*/\s*USD\s+10\.00（60%）"))
+    await expect(team).not_to_contain_text("取得中")
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_weekly_payg_peer_answering_another_account_is_not_merged_by_stored_value(
+    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _same_account_peer(monkeypatch, store=True)
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    period = payg_budget.week_start_jst().isoformat()
+
+    # pyfltr: allow-comment teamとして値を保存した後に、peer-aがアカウント名を空にして正常に応答する。
+    def unassigned(host: str, **_options: bool):
+        assert host == "peer-a"
+        budget = {"week_start": period, "used_usd": 8, "own_used_usd": 8, "budget_usd": 20, "account": ""}
+        return {"settings": {}, "payg_budget": {"claude": budget}}, None
+
+    monkeypatch.setattr(settings_routes, "_remote_snapshot", unassigned)
+    await page.goto(screen_harness.base_url + "/usage")
+    claude = page.locator('[data-payg-engine="claude"]')
+    peer = _row(page, "claude", "peer-a")
+    await expect(peer.locator("h6")).to_have_text("peer-a")
+    await expect(peer).to_contain_text(re.compile(r"USD\s+8\.00\s*/\s*USD\s+20\.00"))
+    await expect(claude.locator(".payg-host-row")).to_have_count(2)
+    # pyfltr: allow-comment 応答で外れたpeer-aの保存済みの値は、teamの合計にも残さない（自端末の6 USDだけ）。
+    local = _row(page, "claude", "")
+    await expect(local).to_contain_text(re.compile(r"USD\s+6\.00\s*/\s*USD\s+10\.00（60%）"))
+    await expect(claude).not_to_contain_text(re.compile(r"USD\s+1[24]\.00"))
