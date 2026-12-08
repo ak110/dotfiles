@@ -779,7 +779,7 @@ def _verify_saved_setting(key: str, value: str, *, account: str | None = None) -
         next_action = f"環境変数{source}を解除し、atk config get {key}で確かめる"
     else:
         next_action = f"atk config snapshotで設定元を確認し、atk config get {key}で現在値を確かめる"
-    raise _next_action.ActionableError(
+    raise config_defaults.SettingOverriddenError(
         f"{key}の指定値は保存済みだが、実効値は別の設定を優先している: {source}", next_action=next_action
     )
 
@@ -944,8 +944,11 @@ def dispatch(
             payload = json.load(sys.stdin.buffer)
             if not isinstance(payload, dict):
                 raise ValueError("標準入力に設定操作のJSONオブジェクトを指定してください")
-            update_settings(payload)
-            _outcome.report_success("設定操作を適用した")
+            try:
+                update_settings(payload)
+                _outcome.report_success("設定操作を適用した")
+            except config_defaults.SettingOverriddenError as error:
+                _outcome.report_success(f"設定操作を適用した（{error.reason}）")
         elif sub == "get":
             _cmd_config_get(args, home)
         elif sub == "engine-order":

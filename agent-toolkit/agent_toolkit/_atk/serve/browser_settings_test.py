@@ -254,14 +254,11 @@ async def test_settings_shows_supported_keys_and_saves_with_cli_validation(
     await port.get_by_label("browser-test", exact=True).fill("54002")
     await port.get_by_role("button", name="保存").click()
     expect = playwright.async_api.expect
-    warning = port.get_by_role("alert")
-    await expect(warning).to_be_visible()
-    await expect(warning).to_contain_text("serve_portの指定値は保存済み")
-    await expect(warning).to_contain_text("実効値は別の設定を優先している: AGENT_TOOLKIT_CONFIG_SERVE_PORT")
-    await expect(warning).to_contain_text(
-        "環境変数AGENT_TOOLKIT_CONFIG_SERVE_PORTを解除し、atk config get serve_portで確かめる"
-    )
-    await expect(page.get_by_text("設定を保存しました。", exact=True)).to_have_count(0)
+    await expect(port.locator("[data-row-result]")).to_have_text("保存しました: 54002。")
+    await expect(port.get_by_role("alert")).to_have_count(0)
+    port_note = port.locator(".settings-row-note")
+    await expect(port_note).to_contain_text("固定")
+    await expect(port_note).to_contain_text("実効値: 54001（AGENT_TOOLKIT_CONFIG_SERVE_PORT）")
     assert config_settings.load_config()["serve_port"] == "54002"
     assert config.resolve_mutable_setting("serve_port") == "54001"
     await expect(port.locator(":scope > summary")).to_contain_text("54001")
@@ -303,6 +300,7 @@ async def test_pinned_setting_returns_to_default_and_default_value_is_not_pinned
     await expect(note).to_have_text("既定値に従う")
     await expect(clear).to_have_count(0)
     await expect(row.get_by_label("browser-test", exact=True)).to_have_value(default)
+    await expect(row.get_by_label("browser-test", exact=True)).to_be_focused()
     assert "agents_concurrency" not in config_settings.load_config()
     await summary.click()
     await expect(summary.get_by_text("固定", exact=True)).to_have_count(0)
@@ -318,7 +316,7 @@ async def test_pinned_setting_returns_to_default_and_default_value_is_not_pinned
     assert "agents_concurrency" not in config_settings.load_config()
 
 
-@pytest.mark.cpu_limit(1.5, reason="実サーバーで優先元の付与と解除を往復させて表示を3回読み直す（CPU実測1.03秒）。")
+@pytest.mark.cpu_limit(2.5, reason="実サーバーで優先元の付与と解除を往復させて表示を5回読み直す（CPU実測1.87秒）。")
 @pytest.mark.asyncio(loop_scope="session")
 async def test_override_with_the_default_value_is_not_shown_as_following_the_default(
     screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
@@ -364,6 +362,28 @@ async def test_override_with_the_default_value_is_not_shown_as_following_the_def
     await expect(row.locator(".settings-row-note")).to_have_text(
         f"実効値: {concurrency}（AGENT_TOOLKIT_CONFIG_AGENTS_CONCURRENCY）"
     )
+    config.save_mutable_settings({"agents_concurrency": "2.5x"})
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_AGENTS_CONCURRENCY", "3x")
+    await page.reload()
+    await page.get_by_role("navigation", name="設定の分類").get_by_text("環境", exact=True).click()
+    row = page.locator('[data-setting="agents_concurrency"]')
+    await _open_setting(row)
+    await row.get_by_label("browser-test", exact=True).fill(concurrency)
+    await row.get_by_role("button", name="保存").click()
+    await expect(row.locator("[data-row-result]")).to_have_text(
+        f"保存しました: {concurrency}（既定値と同じため保存値を外した）。"
+    )
+    await expect(row.get_by_role("alert")).to_have_count(0)
+    await expect(row.locator(".settings-row-note")).to_have_text("実効値: 3x（AGENT_TOOLKIT_CONFIG_AGENTS_CONCURRENCY）")
+    assert "agents_concurrency" not in config_settings.load_config()
+    config.save_mutable_settings({"agents_concurrency": "2.5x"})
+    await page.reload()
+    await page.get_by_role("navigation", name="設定の分類").get_by_text("環境", exact=True).click()
+    await _open_setting(row)
+    await row.get_by_role("button", name="既定値に戻す", exact=True).click()
+    await expect(row.locator("[data-row-result]")).to_have_text("保存値を外しました。")
+    await expect(row.get_by_role("alert")).to_have_count(0)
+    assert "agents_concurrency" not in config_settings.load_config()
     monkeypatch.delenv("AGENT_TOOLKIT_CONFIG_AGENTS_CONCURRENCY")
     await page.reload()
     await page.get_by_role("navigation", name="設定の分類").get_by_text("環境", exact=True).click()

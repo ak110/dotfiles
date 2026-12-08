@@ -3,7 +3,16 @@
 from __future__ import annotations
 
 from agent_toolkit._atk import config_settings, config_shared_migration
+from agent_toolkit._common import next_action as _next_action
 lazy from agent_toolkit._atk import config as _config
+
+
+class SettingOverriddenError(_next_action.ActionableError):
+    """保存は済んだが、一時指定・環境変数などが優先して実効値が指定値にならない。
+
+    CLIの`set`はこの例外で終了2を返す。設定画面は保存の結果と実効値の差を分け、保存を成功として扱い、優先元を行の注記に任せる。
+    pyfltr: allow-comment
+    """
 
 
 def follows_default(key: str) -> bool:
