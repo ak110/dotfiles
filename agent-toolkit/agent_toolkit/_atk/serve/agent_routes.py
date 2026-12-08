@@ -4,7 +4,7 @@ from collections.abc import Callable
 
 import quart
 
-from agent_toolkit._atk.serve.agent_records import agent_ids, locate_agent_records
+from agent_toolkit._atk.serve.agent_records import AgentRecordIndex, agent_ids
 from agent_toolkit._atk.serve.sessions_models import SessionsContext
 from agent_toolkit._atk.serve.sessions_remote import _remote_call, is_safe_remote_record_path
 from agent_toolkit._atk.serve.shell_routes import json_no_store, no_store, read_error_response, render_index, safe_base_path
@@ -41,6 +41,7 @@ def _empty_listing(_include_terminated: bool) -> list[dict[str, typing.Any]]:
 
 def register_agent_routes(app: quart.Quart, context: SessionsContext, listing: AgentListing | None) -> None:
     failures: dict[str, str] = {}
+    record_index = AgentRecordIndex()
 
     @app.get("/agents")
     async def agents_index() -> quart.Response:
@@ -63,8 +64,13 @@ def register_agent_routes(app: quart.Quart, context: SessionsContext, listing: A
         if host is None:
             roots = await asyncio.to_thread(listing or _empty_listing, include_terminated == "1")
             try:
+                watch = context.state.record_watch
                 records = await asyncio.to_thread(
-                    locate_agent_records, context.claude_home, context.codex_home, agent_ids(roots)
+                    record_index.locate,
+                    context.claude_home,
+                    context.codex_home,
+                    agent_ids(roots),
+                    watch.tracker if watch is not None else None,
                 )
             except OSError:
                 records = {}

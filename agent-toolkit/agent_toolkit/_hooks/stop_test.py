@@ -7,7 +7,7 @@ import pathlib
 import pytest
 
 from agent_toolkit._agents_server import delegation_ownership
-from agent_toolkit._common import completion_exit, session_registry, session_state
+from agent_toolkit._common import completion_exit, registry_index, session_registry, session_state
 from agent_toolkit._common.send_to_user import COMPLETION_ENDING
 from agent_toolkit._hooks import agents_server_session_advisor, clock_claims, notice, stop
 from agent_toolkit._hooks import background_tasks as _background_tasks
@@ -187,7 +187,7 @@ def test_stop_bell_stays_silent_when_delegations_are_unreadable(
         def fail(**_kwargs: object) -> dict[str, list[str]]:
             raise OSError("登録簿を読めない")
 
-        monkeypatch.setattr(session_registry, "delegation_children", fail)
+        monkeypatch.setattr(registry_index, "delegation_children", fail)
         expected = "登録簿を読めない"
     else:
         _publish_delegation("broken-child", "bell-unreadable", session_registry.PublicationState.PENDING_RUNNING)

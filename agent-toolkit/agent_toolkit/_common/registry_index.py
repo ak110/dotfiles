@@ -45,6 +45,14 @@ def entries(state_root: pathlib.Path | None = None) -> dict[str, Entry]:
     )
 
 
+def delegation_children(*, state_root: pathlib.Path | None = None) -> dict[str, list[str]]:
+    children: dict[str, list[str]] = {}
+    for sid, entry in entries(state_root).items():
+        if entry.launcher is not None and session_launchers.valid_launcher(sid):
+            children.setdefault(entry.launcher, []).append(sid)
+    return children
+
+
 def child_session_ids(launcher_session_id: str, *, state_root: pathlib.Path | None = None) -> tuple[str, ...]:
     if not session_layout.valid_session_id(launcher_session_id):
         raise ValueError(f"invalid session id: {launcher_session_id!r}")

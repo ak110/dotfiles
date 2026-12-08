@@ -222,7 +222,7 @@ class FamilyCostWarmer:
             result = self._compute(engine, raw_path)
             if result is None:
                 continue
-            if result.get("complete"):
+            if result.get("reusable"):
                 self._cache.put(
                     pathlib.Path(raw_path),
                     [pathlib.Path(member) for member in result["members"]],

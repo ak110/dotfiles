@@ -17,7 +17,9 @@ agents_serverは認証を上書きする引数を渡さず、資格情報も読�
 
 2026年12月2日のユーザーの発話で、`write_model`に加えて`execute`・`review`・`review_fast`・`chores`・`chores_fast`の5工程の既定値と全エンジン順へ`agy`を加えた。
 `agy`は5時間枠で週次枠を持たないため、まず`agy`の5時間枠を上限まで使う配置（`codex-balanced`）を新しい初期値とした。
-2026年12月6日に`codex-balanced`と初期値を、オーケストレーターの判断と実装はClaude先頭、レビューと雑務はCodex先頭へ改めた（[工程別モデル設定とエンジン順の考え方](concepts-connections.md#工程別モデル設定とエンジン順の考え方)）。
+2026年12月6日に`codex-balanced`と初期値を、オーケストレーターの判断と実装はClaude先頭（`execute`はagy、Codexの順で続ける）、レビューと雑務はCodex先頭へ改めた。
+最近のCodexは手を抜く癖と作り込みすぎる癖があり、オーケストレーターの判断と実装を任せにくい一方、レビューと雑務は1回で終わり目的がはっきりしているためCodexに向くと判断した（同日のユーザーの指示による配置）。
+各エンジンの利用枠の使い方は[工程別モデル設定とエンジン順の考え方](concepts-connections.md#工程別モデル設定とエンジン順の考え方)にある。
 `orchestrate_model`は引き続きClaudeとCodexの2エンジン順のまま扱い、`agy`は加えない。
 委譲先が失敗で終了した場合は、共通の`cli_turn.py`から継承する`unavailable_reason`が標準エラー出力か失敗の本文を除外理由として返し、記録した除外理由は全てそのengineを除外する根拠になる。
 
