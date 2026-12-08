@@ -193,8 +193,8 @@ def register(
     @app.get("/api/process-loop/transcript")
     async def process_loop_transcript() -> quart.Response:
         arguments = quart.request.args
-        if set(arguments) - {"before", "limit"}:
-            raise WebApiInputError("指定できるqueryはbeforeとlimitだけです")
+        if set(arguments) - {"before", "limit", "host"}:
+            raise WebApiInputError("指定できるqueryはbefore・limit・hostだけです")
         try:
             before = Cursor.parse(arguments["before"]) if "before" in arguments else None
             limit = int(arguments.get("limit", PAGE_LIMIT))
@@ -205,6 +205,9 @@ def register(
         root = directory()
         running = await asyncio.to_thread(state_file.is_running, root)
         host = await process_loop_remote.supervisor_host(context, running)
+        if before is not None and "host" in arguments and arguments["host"] != (host or ""):
+            # pyfltr: allow-comment 古い側の位置は読んだホストの記録の中の位置なので、表示するホストが替わったら空で返す。
+            return json_no_store({"events": [], "before": None, "running": running, "host": host})
         if host is not None:
             arguments = {"before": None if before is None else str(before), "limit": limit}
             remote = await process_loop_remote.read(context, host, process_loop_remote.TRANSCRIPT, arguments)

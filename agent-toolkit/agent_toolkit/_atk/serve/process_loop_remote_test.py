@@ -216,3 +216,18 @@ def test_helper_status_is_collected_by_the_hosts_atk_for_the_requested_bucket(
 
     assert status == {"status": {"at": 1800.0, "ready": 3}}
     assert collected == [(orchestrator_identity.supervisor_directory(), 1800.0, previous)]
+
+
+@pytest.mark.asyncio
+async def test_older_page_of_a_host_no_longer_shown_is_not_read_from_the_new_host(tmp_path: pathlib.Path) -> None:
+    """古い側の位置は読んだホストの記録の中の位置なので、表示するホストが替わったら使わずに空で返す。  pyfltr: allow-comment"""
+    local = _supervisor(tmp_path / "local", running=True, utterances=3)
+    context = _context(tmp_path / "local")
+    client = _transcript_app(context, local)
+    first = await (await client.get("/api/process-loop/transcript?limit=2")).get_json()
+
+    moved = await (await client.get(f"/api/process-loop/transcript?limit=2&before={first['before']}&host=busy")).get_json()
+    same = await (await client.get(f"/api/process-loop/transcript?limit=2&before={first['before']}&host=")).get_json()
+
+    assert moved == {"events": [], "before": None, "running": True, "host": None}
+    assert [event["text"] for event in same["events"]] == ["応答0"]

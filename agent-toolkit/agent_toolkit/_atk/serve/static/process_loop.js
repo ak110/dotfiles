@@ -19,6 +19,8 @@ let loading = false;
 let generation = 0;
 let rendered = 0;
 let newest = null;
+// pyfltr: allow-comment 表示中の発話を読んだホスト（serveのホストは空文字列）。発話の位置とbeforeはこのホストの記録の中の位置である。
+let shownHost = null;
 let refreshing = false;
 
 const statusSummary = document.getElementById("process-loop-status-summary");
@@ -116,6 +118,7 @@ async function refreshStatus() {
 async function fetchPage(cursor, limit = PAGE_SIZE) {
   const query = new URLSearchParams({limit: String(limit)});
   if (cursor) query.set("before", cursor);
+  if (cursor) query.set("host", shownHost);
   const response = await recoverRead(SCREEN, `${BASE_PATH}/api/process-loop/transcript?${query}`);
   if (!response.ok) {
     const body = await response.json().catch(() => null);
@@ -185,6 +188,7 @@ async function loadLatest() {
       transcript.append(empty);
     }
     showPage(page);
+    shownHost = page.host ?? "";
     newest = page.events.at(-1)?.position ?? null;
     recordUpdateSuccess(SCREEN, "transcript");
     scroller.scrollTop = scroller.scrollHeight;
@@ -202,22 +206,30 @@ async function loadLatest() {
 
 async function loadOlder() {
   const current = generation;
+  let page;
   loading = true;
   try {
-    const page = await fetchPage(before);
-    if (current !== generation) return;
-    // 足した分だけ下へずらし、読んでいる発話を画面の同じ位置に保つ。  // pyfltr: allow-comment
-    const height = scroller.scrollHeight;
-    transcript.prepend(renderEvents(page.events));
-    scroller.scrollTop += scroller.scrollHeight - height;
-    showPage(page);
-    recordUpdateSuccess(SCREEN, "older");
+    page = await fetchPage(before);
   } catch (error) {
-    if (current === generation) setDisplayedReadError(SCREEN, "older", error.message, loadOlder);
+    if (current === generation) {
+      loading = false;
+      setDisplayedReadError(SCREEN, "older", error.message, loadOlder);
+    }
     return;
-  } finally {
-    if (current === generation) loading = false;
   }
+  if (current !== generation) return;
+  loading = false;
+  // pyfltr: allow-comment 表示するホストが替わったら、旧ホストの発話へ足さずに新しいホストの最新のページから読み直す。
+  if ((page.host ?? "") !== shownHost) {
+    void loadLatest();
+    return;
+  }
+  // 足した分だけ下へずらし、読んでいる発話を画面の同じ位置に保つ。  // pyfltr: allow-comment
+  const height = scroller.scrollHeight;
+  transcript.prepend(renderEvents(page.events));
+  scroller.scrollTop += scroller.scrollHeight - height;
+  showPage(page);
+  recordUpdateSuccess(SCREEN, "older");
   loadOlderNearTop();
 }
 
@@ -236,6 +248,10 @@ async function refresh() {
   try {
     const page = await fetchPage(null, REFRESH_SIZE);
     if (current !== generation || loading) return;
+    if ((page.host ?? "") !== shownHost) {
+      void loadLatest();
+      return;
+    }
     stopped.hidden = page.running;
     const fresh = page.events.filter(event => isNewer(event.position));
     if (!fresh.length) return;
