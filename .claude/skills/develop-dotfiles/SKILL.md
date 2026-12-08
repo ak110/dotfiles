@@ -163,7 +163,7 @@ UI・ブラウザー経由のサーバー処理・静的資産・実ブラウザ
 - 共有契約の対象は`_common/`配下、`_hooks/`の通知の生成元で使う`source`や`kind`、`atk.py`のサブコマンド登録、2つ以上の`atk`サブコマンドが呼ぶ共通処理、`atk`のサブコマンドの終了コード・標準出力・標準エラーの約束である。
   `agents_server`のMCPツールと`atk agents wait`の公開レスポンスの項目も含み、コメントと空白だけの変更は除く。
   同じ契約を読む試験と呼び出し側（公開レスポンスならMCP層・CLIの待機処理・自動再開の後処理）は配置によらず追跡する。
-  `atk`などのコマンド名でサブコマンドを子プロセスとして起動する試験は、統合時検証に選ばれない。
+  `atk`などのコマンド名だけで子プロセスを起動する参照からは統合時検証に選ばれない（同じ試験がモジュールをimportしていれば、そのimportで選ばれる）。
   約束を変えたら、変えた関数名、旧い値の比較（`returncode == 3`など）、旧い値を返す条件を作る入力（読む状態ファイルのパスや値、差し込む関数名）を`git grep`で試験（`*_test.py`）と呼び出し側の全体から探し、統合準備の前に追従させる。
 - パッケージ外の呼び出し元も含める（`agent-toolkit/skills/*/scripts/`、`agent-toolkit/`直下のスクリプトとテスト、`pytools/`、`scripts/`、`libexec/`、リポジトリ直下の結合テストと、将来の別の配置）。
   共有のGit処理では`libexec/update_dotfiles.py`・`update_dotfiles_stash.py`とそのテストも追跡する。
@@ -282,7 +282,7 @@ pytestの分割間で所要に偏りがあれば本書「pytest分割の所要�
 統合時とpush前に手元で回す検証は、`agent-toolkit:publish-changes/SKILL.md`「検証とCI」手順3の比較で選ぶ。
 本節と次の2節は、dotfilesでその比較に使う事実と、事実が変わらない間の既定の選択を示す。
 
-- `atk lane integrate`は、Git統合を伴う統合のたびに統合時の検証（`scripts/pyfltr_precommit.py --integration`。変わったファイルのlintと、変わったモジュールを使う試験・不変条件の試験）を実行し、同じHEADの成功を再利用しない。
+- `atk lane integrate`は、Git統合を伴う統合のたびに統合時の検証（`scripts/pyfltr_precommit.py --integration`。lintと試験の対象は次の行の参照先）を実行し、同じHEADの成功を再利用しない。
   試験の選定条件と例外、所要の観測は`.claude/skills/develop-dotfiles/references/verification-publishing.md`「統合時の検証の実装と観測」だけに置く。
 - 統合の後に`develop`へpushしたcommitのCIが全体を検証し、developを追跡するホストはCI成功の後に`update-dotfiles`で反映する。
   `develop`のCIの失敗はホストを壊さず、修正をレーンで次のpushへ入れる。
