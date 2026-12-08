@@ -156,5 +156,9 @@ Linuxではsystemdのユーザーサービス`atk-process-loop.service`として
 一覧・表示・検索は既定でローカル状態を読み、古い可能性がある場合は最終取得時刻を標準エラーへ出す。
 
 - 最新の受信を待つ: `atk wi pull`または読み取りコマンドの`--pull`を使う
-- 送信を待つ: `atk wi commit`を使う
+- 送信を待つ: `atk wi commit`を使う。
+  private-notesの作業ツリーにある未commitの差分（未追跡のファイルを含み、`.gitignore`で除外したファイルを除く）を全てcommitし、未送信のcommitとまとめてpushする。
+  WIのファイルに限らず、計画（`plans/`配下）、`atk-config.json`、`attachments/`など他のファイルの差分も送る。
+  実行前の確認や対象の選択は無い（差分が無ければ未送信のcommitを送るだけ）。
+  送られる差分は、実行前に`git -C "$(atk config get private_notes)" status --short`で確かめられる。
 - 過去の同期エラーが出た場合: 今回のローカル保存とは別に、案内された回復操作を行う
