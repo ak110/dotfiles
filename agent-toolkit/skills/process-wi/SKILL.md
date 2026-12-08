@@ -590,9 +590,9 @@ publish-changesで、バージョン・生成物、push、CI、公開後の操�
 1. 公開担当は自ら直さず、CI記録を起動元へ渡す。
    起動元は役割`exec`で`CI修正担当`を専用worktree（既存レーンの修正はそのレーン、全体の修正は`atk lane create --integration-worktree`）で起動する。
    満枠なら部分統合済みレーンを`atk lane recover --lane <割当識別子>`で中断して空け、修正の検収後に再開する。
-   この起動だけで、CI修正担当の検証（直接のpytest、`atk run-command --verification`、commitのhook）とそのレーンの`atk lane integrate`の統合時検証は、共有実行枠を待つ通常の検証より先に次の空き枠を取る。
+   この起動だけで、CI修正担当の検証（共通pytestプラグインを使う直接のpytest、`atk run-script verify-command`、commitのhook）とそのレーンの`atk lane integrate`の統合時検証は、共有実行枠を待つ通常の検証より先に次の空き枠を取る。
    実行中の検証は中断しないため、オーケストレーターは他のレーンへ検証の保留を追送しない。
-   CI修正担当が`pyfltr run`を直接起動する時は`--slot-priority`（MCPのrunでは`slot_priority`）を付ける。
+   CI修正担当が共有実行枠を待つ`pyfltr run`を直接起動する時は`--slot-priority`（MCPのrunでは`slot_priority`）を付ける（`--short-static`など枠外で動く実行には付けない）。
 2. CI記録の7項目を `agent-toolkit:process-wi/references/publishing.md` の対応表でそろえる。
    修正認可根拠（WIの要求か回答、原因の変更を認可したユーザー発話の原文、既存の公開契約）を特定できなければ、修正を始めずユーザーへ確かめる。
 3. 最初の失敗からCI成功か工程の終了までを1つの修正系列とし、原因commitが変わっても修正回数・CI記録・レビュー指摘管理表・`修正系列の開始時のHEAD`を引き継ぐ。
