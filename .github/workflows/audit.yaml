@@ -139,20 +139,31 @@ jobs:
       - name: Rust依存の監査
         run: |
           set -euo pipefail
-          report="${RUNNER_TEMP}/rust-audit.json"
-          audit_rc=0
-          mise exec -- cargo audit --file rust/claude-statusline/Cargo.lock --json > "${report}" || audit_rc=$?
-          if ! jq -e -s 'length == 1 and (.[0].vulnerabilities.found | type == "boolean")' "${report}" > /dev/null; then
-            echo "::error::Rust監査の結果を取得できません。導入・接続・cargo-auditの診断を確認し、Auditを再実行してください。"
+          mapfile -t locks < <(git ls-files -- '*Cargo.lock')
+          if [ "${#locks[@]}" -eq 0 ]; then
+            echo "::error::監査するCargo.lockが見つかりません。checkoutとリポジトリの構成を確認してください。"
             exit 1
           fi
-          cat "${report}"
-          if jq -e '.vulnerabilities.found == true' "${report}" > /dev/null; then
-            echo "::error::rust/claude-statusline/Cargo.lockに既知の脆弱性があります。上記のRustSec情報を確認して依存を更新してください。"
-            exit 1
-          fi
-          if [ "${audit_rc}" -ne 0 ]; then
-            echo "::error::cargo-auditが異常終了しました。診断と接続を確認し、Auditを再実行してください。"
-            exit "${audit_rc}"
-          fi
-          echo "Rust監査完了: rust/claude-statusline/Cargo.lockに既知の脆弱性はありません。"
+          failed=0
+          for lock in "${locks[@]}"; do
+            report="${RUNNER_TEMP}/rust-audit-${lock//\//_}.json"
+            audit_rc=0
+            echo "監査: ${lock}"
+            mise exec -- cargo audit --file "${lock}" --json > "${report}" || audit_rc=$?
+            if ! jq -e -s 'length == 1 and (.[0].vulnerabilities.found | type == "boolean")' "${report}" > /dev/null; then
+              echo "::error::${lock}のRust監査の結果を取得できません。導入・接続・cargo-auditの診断を確認し、Auditを再実行してください。"
+              failed=1
+              continue
+            fi
+            cat "${report}"
+            if jq -e '.vulnerabilities.found == true' "${report}" > /dev/null; then
+              echo "::error::${lock}に既知の脆弱性があります。上記のRustSec情報を確認して依存を更新してください。"
+              failed=1
+            elif [ "${audit_rc}" -ne 0 ]; then
+              echo "::error::${lock}の監査でcargo-auditが異常終了しました。診断と接続を確認し、Auditを再実行してください。"
+              failed=1
+            else
+              echo "Rust監査完了: ${lock}に既知の脆弱性はありません。"
+            fi
+          done
+          exit "${failed}"
