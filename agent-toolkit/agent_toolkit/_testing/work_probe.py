@@ -99,8 +99,17 @@ if _os.environ.get("{env}"):
             _flushed.append(True)
             _flush()
 
+    def _reset_in_child():
+        # forkした子は親の計数を写して持つため、子の仕事だけを数え直す。
+        global _started
+        for _key in _counts:
+            _counts[_key] = 0
+        _flushed.clear()
+        _started = _time.perf_counter()
+
     _sys.addaudithook(_hook)
     _atexit.register(_flush_once)
+    _os.register_at_fork(after_in_child=_reset_in_child)
 """
 
 

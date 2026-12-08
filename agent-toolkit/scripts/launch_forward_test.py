@@ -133,8 +133,10 @@ def test_hook_starts_prepared_python_under_monitor(monkeypatch: pytest.MonkeyPat
         stdin: typing.BinaryIO,
         cwd: pathlib.Path,
         pass_fds: tuple[int, ...],
+        fork_site_packages: pathlib.Path | None,
     ) -> typing.Generator[Process]:
         assert arguments == [str(prepared_python), str(target), *subcommand]
+        assert fork_site_packages is None
         assert environment == direct_env
         assert cwd == tmp_path
         assert stdin.read() == raw
@@ -269,3 +271,87 @@ def test_exit_paths_release_own_lease_and_keep_services_copy(tmp_path, monkeypat
 
     assert not own.exists()
     assert (root / path.relative_to(source)).is_file()
+
+
+_PROBE = """
+import json, os, signal, sys, time
+if sys.argv[1] == "sleep":
+    time.sleep(30)
+import psutil  # 依存環境のsite-packagesから読めること
+print(json.dumps({
+    "argv": sys.argv[1:],
+    "path": sys.path,
+    "prefix": sys.prefix,
+    "executable": sys.executable,
+    "cwd": os.getcwd(),
+    "stdin": sys.stdin.buffer.read().decode(),
+    "marker": os.environ.get("PROBE_MARKER"),
+    "session_leader": os.getsid(0) == os.getpid(),
+    "agent_toolkit_loaded": any(name.startswith("agent_toolkit") for name in sys.modules),
+    "psutil": psutil.__name__,
+}))
+print("probe-stderr", file=sys.stderr)
+sys.exit(int(sys.argv[2]))
+"""
+
+_DRIVER = """
+import importlib.util, json, pathlib, sys
+spec = importlib.util.spec_from_file_location("launch_under_test", sys.argv[1])
+launch = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(launch)
+launch._HOOK_TIMEOUT = float(sys.argv[2])
+selected = pathlib.Path(sys.prefix) if sys.argv[3] == "fork" else None
+probe = sys.argv[4]
+environment = {"PATH": "/usr/bin:/bin", "PYTHONPATH": sys.argv[5], "PROBE_MARKER": "環境"}
+sys.exit(launch._run_hook([sys.executable, probe, *sys.argv[6:]], environment, pass_fds=(), selected=selected))
+"""
+
+
+def _run_launch_driver(tmp_path: pathlib.Path, mode: str, *arguments: str, timeout: str = "60") -> typing.Any:
+    import subprocess
+
+    probe = tmp_path / "hook_probe.py"
+    probe.write_text(_PROBE, encoding="utf-8")
+    driver = tmp_path / "driver.py"
+    driver.write_text(_DRIVER, encoding="utf-8")
+    work = tmp_path / "work"
+    work.mkdir(exist_ok=True)
+    payload = json.dumps({"cwd": str(work), "marker": "入力"}, ensure_ascii=False)
+    root = str(_LAUNCH_PATH.parents[1])
+    return subprocess.run(
+        [sys.executable, str(driver), str(_LAUNCH_PATH), timeout, mode, str(probe), root, *arguments],
+        input=payload.encode(),
+        capture_output=True,
+        check=False,
+        timeout=60,
+    )
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windowsは分岐せず従来どおり子のPythonを起動する")
+def test_forked_hook_runs_like_a_started_python(tmp_path: pathlib.Path) -> None:
+    """分岐した子で本体を実行しても、子のPythonを起動した時と同じ環境・入出力・終了状態になる。  pyfltr: allow-comment
+
+    2026-12-08、hookは呼び出しごとに起動部分と本体の2つのPythonを起動し、何もしない呼び出しでも約0.17 CPU秒かかっていた。
+    """
+    started = _run_launch_driver(tmp_path, "spawn", "run", "3")
+    forked = _run_launch_driver(tmp_path, "fork", "run", "3")
+    assert started.returncode == forked.returncode == 3, (started.stderr, forked.stderr)
+    assert started.stderr == forked.stderr == b"probe-stderr\n"
+    spawned_state, forked_state = json.loads(started.stdout), json.loads(forked.stdout)
+    assert not forked_state.pop("agent_toolkit_loaded")
+    spawned_state.pop("agent_toolkit_loaded")
+    assert forked_state == spawned_state
+    assert forked_state["session_leader"] and forked_state["marker"] == "環境"
+    assert json.loads(forked_state["stdin"])["marker"] == "入力"
+
+
+@pytest.mark.real_host
+@pytest.mark.skipif(os.name == "nt", reason="Windowsは分岐せず従来どおり子のPythonを起動する")
+def test_forked_hook_is_reclaimed_at_the_hook_timeout(tmp_path: pathlib.Path) -> None:
+    """分岐した子も時間上限で回収され、従来と同じ124で終わる。  pyfltr: allow-comment"""
+    result = _run_launch_driver(tmp_path, "fork", "sleep", "0", timeout="0.5")
+    assert result.returncode == 124
+    assert "所有する子孫を回収しました" in result.stderr.decode()
+    assert not [
+        process for process in psutil.process_iter(["cmdline"]) if str(tmp_path) in " ".join(process.info["cmdline"] or [])
+    ]
