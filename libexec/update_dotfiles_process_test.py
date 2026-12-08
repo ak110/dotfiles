@@ -14,7 +14,7 @@ import typing
 
 import psutil
 import pytest
-from agent_toolkit._testing import late_descendant
+from agent_toolkit._testing import late_descendant, process_state
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import update_dotfiles  # noqa: E402  # pylint: disable=wrong-import-position
@@ -349,7 +349,7 @@ def test_git_pull_closes_real_pipes_after_detached_descendant_timeout(
         assert psutil.pid_exists(holder_pid)
         assert process.stdout is not None and process.stdout.closed
         assert process.stderr is not None and process.stderr.closed
-    assert holder_pid is not None and not psutil.pid_exists(holder_pid)
+    assert holder_pid is not None and process_state.stopped(holder_pid)
 
 
 @pytest.mark.parametrize("operation", ["pull", "stash", "probe"])

@@ -9,10 +9,10 @@ import threading
 import time
 import typing
 
-import psutil
 import pytest
 
 from agent_toolkit._atk.serve import remote, ssh_mux, ssh_mux_server, ssh_transport
+from agent_toolkit._testing import process_state
 
 _BOOTSTRAP = remote.mux_server_argv("3.15")[-1].strip('"')
 _PYTHON = f'"{sys.executable}" -I -c'
@@ -53,18 +53,6 @@ async def _path(transport: ssh_mux.MuxTransport, host: str = "host") -> str:
 
 def _ssh(token: str, *command: str, host: str = "host") -> list[str]:
     return ["ssh", *ssh_transport.client_options(token), *remote.SSH_SESSION_OPTIONS, host, *command]
-
-
-def _stopped(pid: int) -> bool:
-    """止めたコマンドが終わったかを返す。  pyfltr: allow-comment
-
-    コマンドを起動したシェルが先に終わると、コマンドは親を失い、回収はPID 1に任される。
-    PID 1が子を回収しないコンテナ（CIのjobの`tail -f /dev/null`など）ではゾンビとして残るため、ゾンビも終わったものとみなす。
-    """
-    try:
-        return psutil.Process(pid).status() in (psutil.STATUS_ZOMBIE, psutil.STATUS_DEAD)
-    except psutil.NoSuchProcess:
-        return True
 
 
 def _connection(token: str) -> typing.Any:
@@ -179,10 +167,10 @@ async def test_kill_and_timeout_stop_the_remote_command() -> None:
         process.kill()
         assert await asyncio.wait_for(process.wait(), 1) == 255
         for _ in range(100):
-            if _stopped(remote_pid):
+            if process_state.stopped(remote_pid):
                 break
             await asyncio.sleep(0.05)
-        assert _stopped(remote_pid)
+        assert process_state.stopped(remote_pid)
         with pytest.raises(subprocess.TimeoutExpired):
             await asyncio.to_thread(ssh_mux.run, _ssh(token, sleeper), input=None, timeout=0.5)
         with pytest.raises(subprocess.TimeoutExpired):

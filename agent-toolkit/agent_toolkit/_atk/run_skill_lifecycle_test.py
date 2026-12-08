@@ -21,7 +21,7 @@ import pytest
 from agent_toolkit._atk import run_skill, run_skill_batch, run_skill_state
 from agent_toolkit._atk.managed_temp import sweep
 from agent_toolkit._common import process_tree, reclaim_records, session_review
-from agent_toolkit._testing import git_repository, late_descendant
+from agent_toolkit._testing import git_repository, late_descendant, process_state
 from agent_toolkit._testing.run_skill_support import _engine_env, _Env, _log_files, _records, _run, set_orchestrate_environment
 
 pytestmark = pytest.mark.usefixtures("own_process_tree")
@@ -568,7 +568,7 @@ def test_public_runner_stops_limited_cli_and_switches_same_conversation(
     first, resumed = (record["argv"] for record in sessions)
     assert resumed[resumed.index("--resume") + 1] == first[first.index("--session-id") + 1]
     assert len({record["env"]["AGENT_TOOLKIT_RUN_SKILL_ID"] for record in sessions}) == 1
-    assert not psutil.pid_exists(sessions[0]["pid"])
+    assert process_state.stopped(sessions[0]["pid"])
     assert [record["connection"] for record in _records(engine_env, "probe")] == ["subscription", "subscription", "payg"]
     if batch_reply:
         run_id = sessions[1]["env"]["AGENT_TOOLKIT_RUN_SKILL_ID"]
