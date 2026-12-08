@@ -1,197 +1,157 @@
 # WIの登録と回答
 
-`atk wi add`などのローカル保存に対応した操作は、commitが済んだ時点で結果を返す。
-別ホストに届くまでは時間差がある。
-一覧・表示・検索は既定でローカルの状態を読み、古い可能性がある場合は最終取得時刻を標準エラーに出す。
-最新の受信を待つには`atk wi pull`または読み取りの`--pull`を使い、送信を待つには`atk wi commit`を使う。
-以前の同期エラーが表示された場合は、今回のローカル保存の結果とは分けて、案内された回復操作を行う。
-
-登録の確認・変更は、`atk serve`の「設定」の「リポジトリ」で行える。
+本書では、作業項目（AWI・UWI）の登録、UWIへの回答と一覧確認、対象リポジトリとブランチ系統の設定、`process-loop`の運用手順を説明する。
+リポジトリ登録の確認・変更は`atk serve`の「設定」→「リポジトリ」からも行える。
 
 ## 登録方法
 
+状況に合わせて、次の5つから登録方法を選ぶ。
+
 | 登録方法 | 選ぶ場面 |
 | --- | --- |
-| `atk wi add` | ユーザーが書いた、ユーザー発話の引用節を持たない本文をそのまま登録したい |
-| `atk wi add --batch` | 別環境の`atk wi show --all`の出力を複数件まとめて移行・復元したい |
-| `/agent-toolkit:atk-mode add-awi-by-user <要求>` | 依頼内容を具体化し、必要な要件確認を対話で行って登録したい |
-| `/agent-toolkit:atk-mode process-user-comments` | 登録済みAWIへ込み入ったユーザーコメントを書いた後、質問を対話で済ませて本文を整理し直してから自動処理へ渡したい |
-| `atk serve`の新規追加 | 画面から登録したい。種別「一括登録（show形式）」で移行・復元もできる |
+| `atk wi add` | 自分で書いた本文（ユーザー発話の引用節なし）をそのまま登録したい |
+| `atk wi add --batch` | 別環境の`atk wi show --all`出力を複数件まとめて移行・復元したい |
+| `/agent-toolkit:atk-mode add-awi-by-user <要求>` | 依頼内容を具体化し、必要な要件確認を対話で済ませて登録したい |
+| `/agent-toolkit:atk-mode process-user-comments` | 登録済みAWIへ込み入ったコメントを書いた後、対話で本文を整理し直したい |
+| `atk serve`の新規追加 | ブラウザー画面から登録したい。種別「一括登録（show形式）」で移行・復元もできる |
 
-対象の作業をモデル別ランチャーで行う場合の終了と再開については、[Claude Codeのモデル別ランチャー](claude-code-guide.md#claude-codeのモデル別ランチャー)を参照。
+モデル別ランチャーで作業した場合の自動終了と再開は[Claude Codeのモデル別ランチャー](claude-code-guide.md#claude-codeのモデル別ランチャー)を参照。
 
-ユーザーが書いた本文を直接登録する場合は、`atk wi add --body-file <本文ファイル>`を実行する。
-`atk wi add --cooldown-until '2026-10-11T12:00:00+09:00' --cooldown-reason '<解除の契機>' --body-file <本文ファイル>`のように、指定時刻まで処理を始めないAWIも登録できる。
-解除の契機（上流の公開、利用枠の回復など、期限で解ける理由と日付の根拠）は必須で、`atk wi list`に期限と並んで表示される。
-競合の解消やCIの修正のように作業で解ける条件には期限を使わない。
+### コマンドで直接登録・編集する
 
-ユーザー発話から通常AWIを起票したい場合はエージェントに `/agent-toolkit:atk-mode add-awi-by-user <要求>` で依頼する。
-登録済みのAWIをコメントに沿って整理し直す場合は `/agent-toolkit:atk-mode process-user-comments` を使う。
-起票・更新するエージェントとは別の担当が、元の発言と原稿を読み比べ、対象や求めた結果に漏れがないかを確かめる。
-確認済みの原稿はそのまま登録し、保存結果を読み戻して確かめる。
-以前の `--origin-review` と `--compare-opening-file` は廃止した（指定するとエラーになる）。
-確認結果を別ファイルに書き出す必要はない。
+自分で書いた本文を登録するには`--body-file`を使う。
+指定時刻まで処理を始めない場合は`--cooldown-until`と解除の契機（`--cooldown-reason`、必須）を付ける。
 
-巡回で担当が決まっただけのAWIは、エージェントが着手するまでは `inbox` に残り、ユーザーが編集できる。
-着手したAWIは `processing` に移る。
-着手後に更新があった場合、エージェントは統合・採否の前に更新後の内容を確かめる。
+```bash
+atk wi add --body-file <本文ファイル>
+atk wi add --cooldown-until '2026-10-11T12:00:00+09:00' --cooldown-reason '<解除の契機>' --body-file <本文ファイル>
+```
 
-登録済みAWIの原文・対象・目的・完成条件を変える場合は、ユーザーが本文を直接編集せず、コメント欄に変更を書いてエージェントへ上記の更新を依頼する。
-原要求に関係しない変更は、ユーザーが検収なしで実行できる。
-再処理抑制期限だけを変える例は `atk wi edit <ファイル名> --cooldown-until <日時> --cooldown-reason <解除の契機>`。
-`--cooldown-until ''`で期限と契機を外す。
-処理を一時的に止めるには`atk wi hold <ファイル名>`、再開するには`atk wi unhold <ファイル名>`を使う。
-処理中の項目は保留せず、変更内容を新しいAWIとして登録する。
+- 抑制期限（cooldown）の使い方: 上流の公開や利用枠の回復など、時間の経過で解ける理由に使う（競合の解消やCI修正のように作業で解ける条件には使わない）。
+  期限だけの変更は`atk wi edit <ファイル名> --cooldown-until <日時> --cooldown-reason <解除の契機>`、解除は`--cooldown-until ''`で行う
+- 一時停止と再開: `atk wi hold <ファイル名>`で保留し、`atk wi unhold <ファイル名>`で再開する。
+  処理中（`processing`）の項目は保留せず、変更内容を新しいAWIとして登録する
 
-AWIの`## ユーザーコメント`に込み入った指摘を書き、自動処理の中で質問の往復が増えそうな時は、`/agent-toolkit:atk-mode process-user-comments`を起動する。
-ユーザーコメント付きの未処理AWIについて、対話で質問を済ませて本文を書き直す（手順は[process-user-comments](../../agent-toolkit/skills/process-user-comments/SKILL.md)を参照）。
-コメントを書いた直後に`atk serve`の画面か`atk wi hold`で保留しておけば、起動までの間に自動処理が古い本文のまま着手しない（保留中の項目も対象に含み、元から保留だった項目は保留のまま残す）。
+### 対話で起票・コメント反映する
 
-目的・範囲・選好・認可など、ユーザーの判断が必要な点は対話で尋ねられる（確認する段階と条件は[add-awi-by-user](../../agent-toolkit/skills/add-awi-by-user/SKILL.md)を参照）。
-機能の追加・変更で役立つ関連機能がある場合は、推奨の理由を受け取り、その場で今回の範囲に含めるかを選べる。
-モードを選ぶ引数や、本文を書く前の一律の最終承認は不要である。
+要件の整理や確認をエージェントと対話しながら進める場合は、スキルを使う。
+
+- 新規起票（`/agent-toolkit:atk-mode add-awi-by-user <要求>`）: 目的・範囲・選好・認可など判断が要る点だけを対話で確認し、別の担当が元の発言と原稿を読み比べて漏れを確かめてから登録する（詳細は[add-awi-by-user](../../agent-toolkit/skills/add-awi-by-user/SKILL.md)）。
+  関連機能の提案がある場合はその場で範囲に含めるか選べ、本文保存前の一律承認は求めない
+- コメントの反映（`/agent-toolkit:atk-mode process-user-comments`）: 登録済みAWIの原文・対象・目的・完成条件を変える時は、本文を直接編集せず`## ユーザーコメント`に書いてこの作業を依頼する（詳細は[process-user-comments](../../agent-toolkit/skills/process-user-comments/SKILL.md)）。
+  コメント直後に`atk serve`か`atk wi hold`で保留しておくと、起動前に古い本文のまま自動着手されない（元から保留の項目は反映後も保留のまま残す）
+- 着手前後の編集境界: 担当が決まっただけのAWIは着手まで`inbox`に残り編集できる。
+  着手後は`processing`へ移り、着手後の更新は統合・採否の前にエージェントが確かめる
+- 廃止オプション: `atk wi add`・`atk wi edit`の以前の`--origin-review`と`--compare-opening-file`は廃止され、指定するとエラーになる
 
 ## UWIへの回答と状態確認
 
-未回答のUWIは`atk wi answer`で順に確認して回答できる。
-ファイル名と回答を指定する場合は次の形式を使う。
+### UWIへ回答する
+
+未回答のUWIは`atk wi answer`で順に確認して回答できる（ファイル名と回答を直接指定もできる）。
 
 ```bash
 atk wi answer <UWIファイル名> '<回答本文>'
 ```
 
-エージェントが実施済みの対応への承認を求めるUWI（本文の先頭に`question_type: post-approval`）では、「その対応で問題無い」と回答すると保存時に完了する。
-それ以外の回答は、次の処理でエージェントが元の作業へ反映する。
-処理中の会話へ「UWI回答した」と伝えると、同じ実行で反映される。
+回答が必要なのは未回答の一覧に出るUWIだけである。
+種別ごとの扱いは次のとおり。
 
-無人実行の作業結果の報告（表題が`報告:`で始まる事後承認型のUWI）は、`この対応で問題ありませんか？`に答える。
-「その対応で問題無い」で完了し、「問題がある」なら回答欄に是正内容を書くと、次の処理でエージェントが反映する。
-報告元の実行は回答を待たずに終わっている。
-使い方の案内や資格情報の所在の通知（`question_type: report`）は回答を求めない。
-保存した時点で完了し、未回答のUWIの一覧には出ず、`atk wi show <UWIファイル名>`や`atk serve`の詳細で読める。
-回答が必要なのは、未回答の一覧に出るUWIだけである。
+- 事後承認型（`question_type: post-approval`、無人実行の`報告:`UWIを含む）: 「その対応で問題無い」と回答すると保存時に完了する。
+  それ以外の是正回答は、次の処理でエージェントが反映する（処理中の会話へ「UWI回答した」と伝えると、同じ実行で反映される）
+- 通知型（`question_type: report`、使い方案内や資格情報所在の通知）: 回答を求めず保存時点で完了する。
+  未回答一覧には出ず、`atk wi show <UWIファイル名>`や`atk serve`の詳細で読める
 
-項目の確認には次の指定を使う。
-対象はカレントディレクトリのリポジトリで、全リポジトリを確認する場合は`--target-repo=all`を加える。
+### 一覧・検索コマンド
 
-- `atk wi list --status=active`: 現在の項目
-- `atk wi list --status=processable`: 自動処理へ渡せる項目
-- `atk wi list --type=uwi --answered=no`: 未回答のUWI
-- `atk wi list --source=human`: sourceが無い項目（`atk serve`の画面から作った項目など、人が書いた項目）。
-  `--source=agent`はsourceがある項目（エージェントが起票した項目）、`--source=all`は指定なしと同じ。
-  それ以外の値は完全一致（例: `--source=session-review`）、`!`付きは否定（例: `--source=!session-review`）で、`show`・`grep`と一括操作の`--all`でも同じ
-- `atk wi list --merge-branch yes`: implementで実装を終えた取り込み待ちのマージ用AWI。
-  implementは`source`を書き換えないので、`--source=implement`ではなくこの指定で探す
-- `atk wi grep --summary-only --state=all <語>`: 一致した項目の表題・一致行数・状態を1件1行で表示。
-  本文を比べるには`atk wi show`を使う
+対象はカレントディレクトリのリポジトリである（全リポジトリを対象にするには`--target-repo=all`を付ける）。
+
+| コマンド | 用途 |
+| --- | --- |
+| `atk wi list --status=active` | 現在の未終了項目を表示 |
+| `atk wi list --status=processable` | 自動処理へ渡せる項目を表示 |
+| `atk wi list --type=uwi --answered=no` | 未回答のUWIを表示 |
+| `atk wi list --source=human` | 人が書いた項目を表示（`agent`はエージェント起票、`all`は全て、特定値や`!値`で完全一致・否定も可能） |
+| `atk wi list --merge-branch yes` | `implement`で実装を終えた取り込み待ちのマージ用AWIを表示（`source`は変わらないためこの指定で探す） |
+| `atk wi grep --summary-only --state=all <語>` | 一致項目の表題・一致行数・状態を1件1行で表示（本文比較は`atk wi show`を使う） |
 
 ## 処理対象と検証OS
 
-`atk config repos`で登録済みリポジトリと属性を一覧表示する。
-`edit`は編集の許可、`process_loop`はprocess-loop（`atk wi process-loop`）の対象、`platforms`はテストを実行するOSを表す。
-`platforms`を省略した登録は`linux,windows`となり、リポジトリの内容から自動判定される値ではない。
-テストをWindowsで実行する対象は、次のように変更できる。
+`atk config repos`で登録済みリポジトリと属性を一覧できる。
+主な属性は`edit`（編集許可）、`process_loop`（`process-loop`の対象）、`platforms`（テストを実行するOS。省略時は`linux,windows`で、リポジトリ内容からの自動判定ではない）である。
+
+Windowsでテストを実行する対象は、次のように設定する（他の属性は変わらない）。
 
 ```bash
 atk config repos set github.com/ak110/gv --platforms windows
 atk config repos set github.com/ak110/lc --platforms windows
 ```
 
-この指定は他の属性を変更しない。
-Linux上のエージェントは、その環境で可能なクロスビルドなどを確認し、テストの合否はWindowsのCIで判断する。
-gv・lcはLinuxでも開発用のコンパイル確認ができるため、`platforms windows`はLinuxでの作業自体を禁止する設定ではない。
-Linuxで行うテストも検証へ含めたい場合は`--platforms linux,windows`を使う。
+Linux上のエージェントは可能なクロスビルド等を確認し、テスト合否はWindowsのCIで判断する（Linuxでの作業自体を禁止する設定ではない）。
+Linuxテストも検証に含める場合は`--platforms linux,windows`を指定する。
 
 ## ブランチの系統
 
-リリース済みのバージョンを直す保守ブランチと次のリリースに向けた開発ブランチのように、継続して作業が入るブランチが2つ以上あるリポジトリでは、それらのブランチを「系統」として登録する。
-登録すると、WIが宛先の系統を持ち、process-loopが系統ごとに処理する。
-系統を登録しないリポジトリの動作は変わらない。
+保守ブランチと次期開発ブランチのように継続して作業が入るブランチが複数あるリポジトリでは、それらを「系統」として登録するとWIと`process-loop`を系統ごとに管理できる（未登録リポジトリの動作は変わらない）。
 
 ```bash
 atk config repos set ~/project-a --branches release-1.x,main --default-branch main --merge-from main=release-1.x
 atk config repos list
 ```
 
-- `--branches`: 系統にするoriginのブランチ名。
-  originに無い名前は登録できず、登録にはローカルのパス（`--path`）が必要
-- `--default-branch`: 系統を指定しないWIの宛先（既定の系統）。
-  新しい要求の多くが入るブランチ（通常は次のリリースに向けた開発ブランチ）を選ぶ
-- `--merge-from`: `<取り込む側>=<取り込み元>`の組。
-  取り込む側はリリースの前に取り込み元をマージする。
-  保守ブランチの修正を次のリリースへ持ち込むため、通常は`<開発ブランチ>=<保守ブランチ>`とする
+- `--branches`: 系統にする`origin`のブランチ名（`origin`に無い名前は不可、ローカルの`--path`が必要）。
+  `--branches ""`で登録を外せ、外れた系統宛てのWIは`blocked_reason=branch-unregistered`になる
+- `--default-branch`: 系統未指定WIの宛先（通常は次のリリースに向けた開発ブランチ）
+- `--merge-from`: `<取り込む側>=<取り込み元>`（通常は`<開発ブランチ>=<保守ブランチ>`）。
+  両系統に必要な修正は取り込み元へ1件だけ登録し、取り込む側のリリース前マージで反映する
 
-`--branches ""`で系統の登録を外せる（既定の系統と取り込み元も外れる）。
-登録から外した系統を宛先に持つWIは、`atk wi list`で`blocked_reason=branch-unregistered`の着手不能になる。
-
-WIの宛先は`atk wi add --target-branch <系統>`か本文frontmatterの`target_branch`で指定し、省略すると既定の系統になる。
-登録済みのWIの系統は、`atk wi edit`で本文frontmatterの`target_branch`を書き換えて変更できる。
-両方の系統に必要な修正は取り込み元の系統（保守ブランチ）へ1件だけ登録し、取り込む側のリリース前のマージで反映する。
-`atk wi list`・`atk wi show --all`・`atk wi grep`は`--target-branch <系統>`で対象を限定できる。
-`--target-branch=auto`は、現在の作業ツリーが追跡するブランチの系統に限定する。
-
-process-loopは系統ごとに処理し、登録パスの作業ツリーのブランチは切り替えない（処理の単位とCI監視の分担は[巡回の所有の設計](../development/design-process-loop-ownership.md)を参照）。
-`/agent-toolkit:atk-mode process-wi`を手動で起動する場合は、処理したい系統を追跡する作業ツリーで起動する。
+WIの宛先は`atk wi add --target-branch <系統>`またはfrontmatterの`target_branch`で指定する（登録後は`atk wi edit`で変更可）。
+`list`・`show --all`・`grep`は`--target-branch <系統>`や作業ツリー追従の`--target-branch=auto`で限定できる。
+`process-loop`は登録パスの作業ツリーを切り替えずに系統ごとに処理し（詳細は[巡回の所有の設計](../development/design-process-loop-ownership.md)）、手動の`/agent-toolkit:atk-mode process-wi`は処理したい系統を追跡する作業ツリーで起動する。
 
 ## process-loop
 
-`atk wi process-loop run` で、登録リポジトリのWIを処理するスーパーバイザーを前景で起動する。
-スーパーバイザーはLLMのオーケストレーターのセッションを起動し、担当のturn終了などの契機でオーケストレーターを起こし、オーケストレーターを交代させ、止める。
-新着WIの選定、レーンの担当の起動と検収、統合と公開の時機、ユーザーへの知らせはオーケストレーターが判断する。
-同じOSアカウントで動くのは1つだけで、2つ目の起動は終了コード0で戻る。
-記録の場所、停止と再起動の扱いは`atk wi process-loop run --help`を参照。
+`atk wi process-loop run`で、登録リポジトリのWIを自律処理するスーパーバイザーを前景起動する。
+スーパーバイザーがLLMオーケストレーターの起動・起こし・交代・停止を担い、WI選定・レーン担当の検収・統合・公開はオーケストレーターが判断する。
+同じOSアカウントで稼働できるのは1つだけで、2つ目の起動は終了コード0で戻る（詳細は`atk wi process-loop run --help`を参照）。
 
-今の処理状況を横断で見るには `atk status` を使う。
-対象は、ローカルのcloneやworktreeを関連付けて巡回を有効にした登録先に限り、系統の登録があれば系統別に表示する。
-要対応、対象別のWI件数、レーンとセッション、取得できなかった情報を分けて表示する。
-`atk status --target-repo ~/project` でその対象に限定できる。
-既定ではローカルの情報だけを読み、private-notesの最新の内容が必要な時だけ `--pull` を指定する。
-`atk wi process-loop status` はスーパーバイザー自身の稼働と、process-loop画面と同じ直近3時間・30分の採用件数（マージ用AWIを除く値と含めた値）を表示する別のコマンドである。
+### 状況の確認とアラート取り込み
 
-公開GitHubリポジトリの開いているIssueとPRの取り込みは、登録ごとに有効にできる（初期値は無効）。
-
-```bash
-atk config repos set github.com/OWNER/REPO --github-issues
-```
-
-process-loopのオーケストレーターは、スーパーバイザーが30分ごとに渡す期日で、`process_loop`が有効でローカルの作業ツリーがある各リポジトリのCI失敗を`atk wi check-alerts`で確かめる。
-取り込みを有効にしたGitHubのリポジトリでは、同じ実行でIssue・PRも取り込む。
-手動で`atk wi check-alerts`を実行した場合も同じで、CI失敗を確かめ、取り込みを有効にした登録ではIssue・PRも取り込む。
-CIかIssue・PRの取得に失敗すると、理由を示して終了コード1で終わる。
-`gh`はGitHubでの認証が必要で、`gh auth status --hostname github.com`で確認できる。
-非公開のリポジトリや公開を確認できないリポジトリからは取り込まない。
-
-信頼する作成者のIssueはAWIにし、それ以外のIssueとPRは取り込みの可否を尋ねるUWIにする。
-信頼する作成者のPRは取り込まない。
-初期値として個人リポジトリは所有者だけを、組織リポジトリは誰も信頼しない。
-変更するには同じ登録に`--github-issue-trusted-authors OWNER,ACCOUNT`を指定する。
-空文字列は誰も信頼せず、`@default`は既定に戻す。
-`--no-github-issues`で取り込みを無効にする。
+- 横断状況（`atk status`）: ローカルのcloneやworktreeを関連付けて巡回を有効にした登録先の要対応・WI件数・レーン・取得不能情報を系統別に表示する。
+  `--target-repo ~/project`で限定でき、最新のprivate-notesが必要な時だけ`--pull`を付ける
+- スーパーバイザー稼働（`atk wi process-loop status`）: スーパーバイザー自身の稼働と、直近3時間・30分の採用件数（マージ用AWI除外・含む）を表示する
+- CI失敗とGitHub Issue・PRの取り込み: オーケストレーターは30分ごとに`atk wi check-alerts`でCI失敗を確認する（手動実行も同じ。失敗時は終了コード1）。
+  公開GitHubリポジトリでは`atk config repos set github.com/OWNER/REPO --github-issues`でIssue・PR取り込みを有効にできる。
+  `gh`はGitHubでの認証が必要であり、`gh auth status --hostname github.com`で認証状態を確認できる。
+  非公開リポジトリは対象外で、無効化は`--no-github-issues`で行う。
+  信頼する作成者のIssueはAWI、それ以外のIssueとPRは確認UWIにし、信頼する作成者のPRは取り込まない。
+  既定では個人リポジトリは所有者のみ・組織リポジトリは誰も信頼せず、`--github-issue-trusted-authors OWNER,ACCOUNT`（空文字列で誰も信頼しない、`@default`で既定へ戻す）で変更できる
 
 ### process-loopへの介入と停止
 
 様子がおかしい時は、会話で`/agent-toolkit:atk-mode intervene <気になった事象>`を起動する。
-その会話が記録と担当の会話を読んで事実を示し、合意した内容を`atk wi process-loop tell`でオーケストレーターへ伝える。
-新しい依頼はAWIとして登録すればオーケストレーターの選定に入る。
+記録と担当の会話から事実を確認し、合意した内容を`atk wi process-loop tell`でオーケストレーターへ伝える（新しい依頼はAWIとして登録すれば次の選定に入る）。
 
-`atk wi process-loop stop`はオーケストレーターを区切りで止め、スーパーバイザーも終える。
-担当とリースは残り、次の`run`のオーケストレーターが読み直して続ける。
+停止は`atk wi process-loop stop`で行う。
+オーケストレーターを区切りで止めてスーパーバイザーを終える（担当とリースは残り、次の`run`で読み直して再開する）。
 
 ### Linuxでサービスとして常駐させる
 
-Linuxでは、process-loopのスーパーバイザーをsystemdのユーザーサービス`atk-process-loop.service`として常駐させられる。
-`atk serve`の設定画面で`process_loop_service`を`true`にして保存するか、`atk config set process_loop_service true`を実行すると、その場でサービスが起動する。
-SSH先のホストも、設定画面でホストを選べば同じ操作で切り替えられる。
-サービスは異常終了した時とPCを再起動した時に自動で起動し直す。
-再起動の前に動いていたオーケストレーターは止まったものとして扱われ、スーパーバイザーが後任を起動して処理を続ける。
+Linuxではsystemdのユーザーサービス`atk-process-loop.service`として常駐させられる。
+`atk serve`の設定画面で`process_loop_service`を`true`にするか、`atk config set process_loop_service true`を実行すると即座に起動し、異常終了やPC再起動時も自動で再開する（SSH先ホストも設定画面から切り替え可能）。
 
-有効にする前に、次の2点を確かめる。
+有効にする前に次の2点を確かめる。
 
-- 端末から`atk wi process-loop run`を起動していれば、`atk wi process-loop stop`で止めておく。
-  動いたまま有効にするとエラーになり、設定は変わらない。
-- ログインしていない間もサービスを起動できるよう、lingerを有効にする。
-  atkが自動で有効にできない端末では、エラーが示す`sudo loginctl enable-linger <ユーザー名>`を実行してから、もう一度保存する。
+1. 端末で起動中の`atk wi process-loop run`があれば`atk wi process-loop stop`で止めておく（起動中だとエラーになる）
+2. ログインしていない間も動かすためlingerを有効にする（自動有効化できない端末では、エラーが示す`sudo loginctl enable-linger <ユーザー名>`を実行してから再保存する）
 
-サービスの状態も`atk wi process-loop status`で確認できる。
-常駐をやめるには`process_loop_service`を`false`にする。
-`atk wi process-loop stop`で止めた場合はサービスが有効のまま残るため、PCを再起動すると再び起動する。
+状態確認は`atk wi process-loop status`、常駐解除は`process_loop_service`を`false`にする（`atk wi process-loop stop`だけではサービスが有効のまま残り、PC再起動時に再び起動する）。
+
+## 同期のタイミングとローカル操作
+
+`atk wi add`などのローカル保存操作は、ローカルcommitが完了した時点で結果を返すため、別ホストへ届くまで時間差がある。
+一覧・表示・検索は既定でローカル状態を読み、古い可能性がある場合は最終取得時刻を標準エラーへ出す。
+
+- 最新の受信を待つ: `atk wi pull`または読み取りコマンドの`--pull`を使う
+- 送信を待つ: `atk wi commit`を使う
+- 過去の同期エラーが出た場合: 今回のローカル保存とは別に、案内された回復操作を行う
