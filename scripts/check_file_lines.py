@@ -3,6 +3,7 @@
 コードとテストはファイルごとの行数で測る。スキルの文書は、SKILL.mdとreferences配下のMarkdownの合計バイト数で測る
 （`scripts/skill_budgets.json`）。
 合計は`targets`（無ければ`default`）を目標とし、目標以上の増減は止めずに警告し、目標の2倍を超えた時だけ止める。
+止めた時は目標を整理後の水準として示し、上限の直下へ戻す削除でなく、スキルの分割と重複の削除で目標以下へ整理させる。
 2倍を超えている既存のスキルだけを`allowances`で一時的に許容する。許容値は減らすか外す変更だけを受け付ける。
 比較元に許容一覧が無い初回は、許容値を比較元での実測以下に限る（新しい超過を許容値で取り込ませない）。
 """
@@ -127,13 +128,13 @@ def _allowance_diagnostics(previous: Budgets | None, current: Budgets, revision:
         if before is not None and value > before.get(skill, -1):
             diagnostics.append(
                 f"{BUDGETS_PATH}:1: error: 許容一覧の{skill}を{before.get(skill, 'なし')}から{value}バイトへ増やしている。"
-                "次の操作: 許容値は減らすか外す変更だけにし、超過分は文書から削除する。"
+                "次の操作: 許容値は減らすか外す変更だけにし、超過分はスキルの分割か重複の削除で整理する。"
             )
         elif before is None and value > measured.get(skill, 0):
             diagnostics.append(
                 f"{BUDGETS_PATH}:1: error: 許容一覧の{skill}を初回に{value}バイトとしているが、"
                 f"比較元{revision}での実測は{measured.get(skill, 0)}バイト。"
-                "次の操作: 初回の許容値は比較元の実測以下にし、新しい超過分は文書から削除する。"
+                "次の操作: 初回の許容値は比較元の実測以下にし、新しい超過分はスキルの分割か重複の削除で整理する。"
             )
     return diagnostics
 
@@ -163,8 +164,10 @@ def _skill_diagnostics(
             diagnostics.append(
                 f"{skill}/SKILL.md:1: error: スキルの文書量{total}バイトが上限{limit}バイト"
                 f"（目標{target}バイトの{HARD_LIMIT_FACTOR}倍か許容値）を超えている。"
-                "次の操作: ファイルを分けずに削除する。"
-                "CLIの仕様の写しは--helpと入力検査へ任せ、同じ規則の再掲と上位の原則から導ける細則を消す。"
+                f"次の操作: 整理後の水準として目標{target}バイト以下まで整理する。"
+                "使う場面の違う手順は別のスキルへ分け、CLIの仕様の写しは--helpと入力検査へ任せ、"
+                "同じ規則の再掲と上位の原則から導ける細則を消す。"
+                "追記と無関係な記述を削って上限の直下へ戻さない（同じスキルの参照資料へ分けても合計は減らない）。"
             )
         elif allowance is not None and total <= ceiling:
             diagnostics.append(
@@ -180,6 +183,7 @@ def _skill_diagnostics(
                 f"{skill}/SKILL.md:1: warning: スキルの文書量{total}バイトが目標{target}バイト以上"
                 f"（超過{total - target}バイト、比較元から{delta:+}バイト、{limit}バイトを超えると止まる）。"
                 "次の操作: 他の資料と同じ規則の再掲と、上位の原則から導ける細則を削る。"
+                "使う場面の違う手順が増えたならスキルを分け、必要な記述を削って増えた分と釣り合わせない。"
             )
     return diagnostics
 
