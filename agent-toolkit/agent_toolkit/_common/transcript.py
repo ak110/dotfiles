@@ -10,6 +10,7 @@ import os
 import pathlib
 import typing
 
+from agent_toolkit._common import message_format
 from agent_toolkit._common.agy_records import normalize_entries
 from agent_toolkit._common.json_lines import split_joined_line, split_lines
 
@@ -31,6 +32,17 @@ def queued_prompt_text(prompt: object) -> str | None:
         )
         or None
     )
+
+
+def queued_delegation_delivery(attachment: dict[str, typing.Any]) -> str | None:
+    if (
+        attachment.get("type") != "queued_command"
+        or attachment.get("origin") is not None
+        or attachment.get("commandMode") == "task-notification"
+    ):
+        return None
+    prompt = queued_prompt_text(attachment.get("prompt"))
+    return prompt if prompt is not None and message_format.delegation_delivery_body(prompt) is not None else None
 
 
 def iter_latest_assistant_messages(transcript_path: str) -> collections.abc.Iterator[dict]:
