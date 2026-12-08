@@ -38,7 +38,7 @@ CI失敗のAWIは原因に合う担当（CI修正）へ、取り込んだIssue�
 保留は、主体が`atk agents list --include-terminated`で終了済みか、理由無く時が経ったものを、担当を決めるか、編集が不要なら解除する。
 
 続けて`atk status`で、取り込み先ごとのレーン数・通常のレーンのWI件数・未割当の件数と指摘を読む。
-要対応（エージェント環境のJSONでは`attention`の`kind`）に`lane_underfilled`か`lane_capacity_idle`（端末の表示では「レーンのWIが少なく着手可能なWIが待っている」「追加で配分できるレーンあり」）が出ていれば、待っている関連するWIを既存レーンへ合流させるか、まとめたレーンを起動するかを決める。
+指摘`lane_underfilled`か`lane_capacity_idle`が出ていれば、待っている関連するWIを既存レーンへ合流させるか、まとめたレーンを起動するかを決める。
 件数の基本と合流の条件は`agent-toolkit:process-wi/SKILL.md`「レーン分けと配分」に従う。
 
 続けて`atk wi process-loop status`の件数と、`atk status`の「見込み超過」「未確認」の全件（レーンと止まっている工程）を読み、`agent-toolkit:process-loop/SKILL.md`「処理量の目標と未達時の処置」に従う。
