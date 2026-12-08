@@ -527,6 +527,7 @@ class ClaudeServerManager(ClaudeStream):
         session.claude_api_env_file = None
         session.claude_subscription_retry_at = None
         session.claude_connection_failures.pop("subscription", None)
+        session.claude_connection_failure_details.pop("subscription", None)
         _LOG.info("claude_subscription_return session_id=%s", session.session_id)
         try:
             if child_delivery is None:

@@ -287,8 +287,11 @@ class TestRunServeSettings:
 
         assert setup_atk_serve.run().changed
 
-        stored = json.loads(toolkit_config.process_loop_configuration_path().read_text(encoding="utf-8"))
-        assert stored["serve_installed"] == "true"
+        path = toolkit_config.process_loop_configuration_path()
+        stored = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+        # 既定値と同じ導入状態は保存せず、既定値に従わせる。  # pyfltr: allow-comment
+        assert "serve_installed" not in stored
+        assert toolkit_config.resolve_mutable_setting("serve_installed") == "true"
         assert not set(self._USER_KEYS) & set(stored)
         assert toolkit_config.resolve_mutable_setting("remote_hosts") == "[]"
         assert toolkit_config.resolve_mutable_setting("serve_host") == "127.0.0.1"

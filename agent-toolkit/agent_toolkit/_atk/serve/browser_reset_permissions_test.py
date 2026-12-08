@@ -1,7 +1,7 @@
 import pytest
 from playwright.async_api import expect
 
-from agent_toolkit._atk import config, usage_refresh
+from agent_toolkit._atk import config_screen, usage_refresh
 from agent_toolkit._atk.serve import settings_routes
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401  # pylint: disable=unused-import
     _screen_harness_fixture,
@@ -45,7 +45,7 @@ async def test_settings_does_not_offer_any_reset_controls(screen_harness: _Scree
 @pytest.mark.asyncio(loop_scope="session")
 async def test_generic_settings_api_never_writes_reset_settings(screen_harness: _ScreenHarness, monkeypatch, remote) -> None:
     calls = []
-    monkeypatch.setattr(config, "update_settings", lambda payload: calls.append(("local", payload)))
+    monkeypatch.setattr(config_screen, "update_settings", lambda payload: calls.append(("local", payload)))
     monkeypatch.setattr(settings_routes, "_remote_hosts", lambda **_kwargs: ("old-host",))
     monkeypatch.setattr(settings_routes, "_remote_update", lambda host, payload, *_: calls.append((host, payload)))
     page = screen_harness.page

@@ -13,7 +13,7 @@ from typing import Literal
 import playwright.async_api
 import pytest
 
-from agent_toolkit._atk import config, usage_refresh
+from agent_toolkit._atk import config_screen, usage_refresh
 from agent_toolkit._atk.serve import settings_routes, usage_exchange
 from agent_toolkit._common import payg_budget, usage_observation, usage_settings
 from agent_toolkit._testing.config_support import _main
@@ -33,8 +33,8 @@ async def test_weekly_payg_budget_display_and_local_save(
 ) -> None:
     claude = "claude_payg_weekly_budget_usd"
     codex = "codex_payg_weekly_budget_usd"
-    config.update_settings({"action": "set", "key": claude, "value": "20"})
-    config.update_settings({"action": "set", "key": codex, "value": "unlimited"})
+    config_screen.update_settings({"action": "set", "key": claude, "value": "20"})
+    config_screen.update_settings({"action": "set", "key": codex, "value": "unlimited"})
     monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", lambda engine, **_: {"claude": 7.5, "codex": 3.25}[engine])
     monkeypatch.setattr(payg_budget, "_spend_cache", {})
     monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_: {"refresh_context": usage_settings.context_id()})
@@ -76,10 +76,10 @@ async def test_weekly_payg_budget_display_and_local_save(
     await value.fill("-1")
     await editor.get_by_role("button", name="保存", exact=True).click()
     await expect(editor.get_by_role("alert")).to_contain_text("0以上")
-    assert config.saved_setting_value(claude) == "20"
+    assert config_screen.saved_setting_value(claude) == "20"
     await editor.get_by_role("button", name="キャンセル").click()
     await expect(change).to_be_focused()
-    assert config.saved_setting_value(claude) == "20"
+    assert config_screen.saved_setting_value(claude) == "20"
 
     await change.click()
     await expect(value).to_have_value("20")
@@ -88,7 +88,7 @@ async def test_weekly_payg_budget_display_and_local_save(
     await expect(editor).to_be_hidden()
     await expect(claude_card).to_contain_text("無効")
     await expect(claude_card).to_contain_text(re.compile(r"USD\s+7\.50"))
-    assert config.saved_setting_value(codex) == "unlimited"
+    assert config_screen.saved_setting_value(codex) == "unlimited"
     await codex_change.click()
     codex_editor = page.get_by_role("dialog", name="Codexの週予算", exact=True)
     await expect(codex_editor.get_by_label("browser-test", exact=True)).to_have_value("unlimited")
@@ -106,9 +106,9 @@ async def test_weekly_payg_editor_keeps_effective_overrides_and_remote_scope(
 ) -> None:
     key = "claude_payg_weekly_budget_usd"
     host = "fixture-remote"
-    config.update_settings({"action": "set", "key": key, "value": "20"})
-    config.update_settings({"action": "temporary", "key": key, "value": "unlimited"})
-    config.update_settings({"action": "set", "key": "remote_hosts", "value": json.dumps([host])})
+    config_screen.update_settings({"action": "set", "key": key, "value": "20"})
+    config_screen.update_settings({"action": "temporary", "key": key, "value": "unlimited"})
+    config_screen.update_settings({"action": "set", "key": "remote_hosts", "value": json.dumps([host])})
     monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_: {})
     monkeypatch.setattr(settings_routes, "_remote_hosts", lambda: (host,))
     remote_value = "40"
@@ -183,7 +183,7 @@ async def test_weekly_payg_editor_keeps_effective_overrides_and_remote_scope(
     await expect(change).to_be_focused()
     await expect(card.locator(".payg-save-status")).to_contain_text(f"browser-test、{host}")
     assert remote_value == "60"
-    assert config.saved_setting_value(key) == "0"
+    assert config_screen.saved_setting_value(key) == "0"
     await page.locator(".app-nav:visible").get_by_role("link", name="設定", exact=True).click()
     await page.get_by_role("navigation", name="設定の分類").get_by_role("button", name="一時指定", exact=True).click()
     temporary = page.locator('[data-temporary-host=""]')

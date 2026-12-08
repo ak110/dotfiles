@@ -8,12 +8,13 @@ from agent_toolkit._atk import outcome
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.wi import constants as _constants
 from agent_toolkit._atk.wi import frontmatter as _frontmatter
+from agent_toolkit._atk.wi import observation_record as _observation_record
 from agent_toolkit._atk.wi import uwi_body as _uwi
 from agent_toolkit._atk.wi import waits as _waits
 from agent_toolkit._atk.wi.constants import REPORT_TITLE_PREFIX, WI_TYPE_AWI, WI_TYPE_UWI
 from agent_toolkit._atk.wi.repo import resolve_repo_id_or_raise
 from agent_toolkit._atk.wi.web_input import MissingTargetRepoError, WebInputError
-from agent_toolkit._common import markdown_headings, requirement_units, skill_modes
+from agent_toolkit._common import markdown_headings, prevention_kinds, requirement_units, skill_modes
 from agent_toolkit._plan import review_contract as _review_contract
 from agent_toolkit._plan import structure as _plan_structure
 
@@ -163,6 +164,20 @@ def reject_appendix_headings(message: str) -> None:
     )
 
 
+def reject_appended_reflection(message: str) -> None:
+    now = datetime.datetime.now(datetime.UTC).timestamp()
+    if not (problems := _observation_record.appended_reflection_problems(message, now)):
+        return
+    field = _observation_record.REFLECTION_FIELD
+    raise WebInputError(
+        f"追記を拒否した: 再開記録の`{field}`の書式が誤っている: {'、'.join(problems)}",
+        next_action=(
+            f"`- {field}: {_observation_record.REFLECTION_FORMAT}`の形に直して追記し直す"
+            "（`agent-toolkit:delegate/roles/publication.subagent.md`「延期adoptの終了」）"
+        ),
+    )
+
+
 def check_agent_awi_sections(
     body: str,
     frontmatter: dict[str, object],
@@ -215,6 +230,7 @@ def warn_cause_analysis_format(
     saved = saved_sections.get(_CAUSE_ANALYSIS_HEADING) if saved_sections is not None else None
     if saved is not None and "\n".join(saved).strip() == content.strip():
         return
+    _reject_retired_prevention_kinds(content)
     if errors := _plan_structure.cause_record_errors(content):
         labels = "・".join(f"`{label}:`" for label in _plan_structure.CAUSE_RECORD_REQUIRED_LABELS)
         _report_cause_problem(
@@ -257,6 +273,21 @@ def _warn_recurrence_record(
                 "前回の対策の所在と種類を`agent-basics:bugfix/SKILL.md`「前回の対策を調べる」に従って調べ、"
                 "`## 原因分析`か`## 調査結果と判断根拠`に区分の語で始まる`再発:`の行を置く"
             ),
+        )
+
+
+def _reject_retired_prevention_kinds(content: str) -> None:
+    retired = sorted(
+        {
+            kind
+            for line in _plan_structure.cause_record_lines(content)
+            if line.label == "再発防止" and (kind := prevention_kinds.retired_kind(line.text)) is not None
+        }
+    )
+    if retired:
+        raise WebInputError(
+            "原因分析の`再発防止:`の行が、採る策から外した語" + "・".join(f"`{kind}`" for kind in retired) + "で始まっている",
+            next_action=f"後に残る成果物を変える策を、その種類の語で書き直す（{prevention_kinds.KINDS_GUIDANCE}）",
         )
 
 
@@ -309,7 +340,10 @@ _RESERVED_ADD_KEY_NEXT_ACTIONS = {
     "depends_on": "--depends-onで指定する",
     "cooldown_until": "--cooldown-untilで指定する",
     "cooldown_reason": "--cooldown-untilと一緒に--cooldown-reasonで指定する",
-    "hold_record": "atkによる保留の記録に任せる（保留して保存するには--holdを指定する）",
+    "cooldown_recheck": "--recheckで指定する（回数はatkが記録する）",
+    "owner": "保存と同時に着手するには--start-processingを指定する（所有はatkが記録する）",
+    "lease": "frontmatterからleaseを除いて再実行する（旧版の所有の記録で、新しく書けない）",
+    "hold_record": "frontmatterからhold_recordを除いて再実行する（撤去した保留の記録で、新しく書けない）",
     "target_commit": "atkによる対象HEADの自動取得に任せる",
     "proposal_fingerprint": "atkによる原稿の指紋の記録に任せる",
     "draft_retry_fingerprint": "atkによる再投入の照合値の記録に任せる",
@@ -408,19 +442,18 @@ def _validate_add_entries(
     cooldown_until: str | None = None,
     cooldown_reason: str | None = None,
     agent_cli: bool = False,
+    recheck: bool = False,
 ) -> tuple[list[tuple[dict[str, object], str]], str | None, str | None]:
     if not messages:
         raise WebInputError("messagesには1件以上を指定してください", next_action="本文を1件以上指定して再投入する")
     normalized_cooldown = None
+    if (cooldown_until is not None or recheck) and entry_type != WI_TYPE_AWI:
+        raise WebInputError(
+            "冷却期限はAWIでのみ指定できる", next_action="--cooldown-until・--recheckを外すか--type=awiで投入する"
+        )
+    _waits.validate_cooldown_options(cooldown_until, cooldown_reason, recheck, deadline_option="--cooldown-until")
     if cooldown_until is not None:
-        if entry_type != WI_TYPE_AWI:
-            raise WebInputError(
-                "cooldown_untilはAWIでのみ指定できる", next_action="--cooldown-untilを外すか--type=awiで投入する"
-            )
         normalized_cooldown = normalize_cooldown_until(cooldown_until)
-        _waits.require_cooldown_reason(cooldown_reason, deadline_option="--cooldown-until")
-    else:
-        _waits.reject_reason_without_deadline(cooldown_reason, deadline_option="--cooldown-until")
     if target_commit is not None and re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", target_commit) is None:
         raise WebInputError(
             "target_commitは解決済みの40桁または64桁OIDで指定してください",

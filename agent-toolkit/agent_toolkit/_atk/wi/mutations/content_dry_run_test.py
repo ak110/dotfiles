@@ -159,7 +159,8 @@ def test_edit_dry_run_matches_save_judgement(
 @pytest.mark.parametrize(
     "extra",
     [
-        ["--dry-run", "--cooldown-until", "2026-10-08T00:00:00+09:00"],
+        ["--dry-run", "--cooldown-until", "2026-10-08T00:00:00+09:00", "--cooldown-reason", "公開予定日が告知されている"],
+        ["--dry-run", "--recheck"],
         ["--dry-run", "--append", "--opening-output", "opening.md"],
     ],
 )

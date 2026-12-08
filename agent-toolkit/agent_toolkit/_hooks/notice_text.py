@@ -62,6 +62,11 @@ CORRECTION_BUGFIX_NOT_STARTED = NoticeText(
     "`分類:`に是正を含む応答の後、直近のユーザー発話以降に`agent-basics:bugfix`の起動を確認できない。",
     "処置を進める前に`agent-basics:bugfix`を起動し、その手順で是正の原因を診断してください。",
 )
+RECURRENCE_REVIEW_NOT_STARTED = NoticeText(
+    "是正に分類した直近のユーザー発話の後、`再発防止:`を含む報告を、独立した検収の担当（役割`recurrence-review`）を"
+    "起動せずに送った。",
+    "`agent-toolkit:delegate/roles/recurrence-review.parent.md`で検収の担当を起動し、指摘を直してから報告し直してください。",
+)
 INTAKE_REQUEST_NOT_STARTED = NoticeText(
     "作業`add-awi-by-user`の起動入力にURLがあるが、`agent-toolkit:intake-request`の起動を確認できないまま"
     "`atk wi add`を実行しようとしている。",
@@ -173,6 +178,14 @@ SHELL_READ_DROPS_ERRORS = NoticeText(
     "読取・存在確認コマンドの標準エラーを`/dev/null`へ捨てるため、入力・パス・権限の異常の診断を失う。",
     "標準エラーの破棄を外して再実行してください。出力量は標準出力の対象限定・保存で抑え、"
     "標準エラーは呼び出し元へ残すか別ファイルへ保存し、別の呼び出しで読んでください。",
+)
+BACKUP_COPY_OUTSIDE_TEMP = NoticeText(
+    "一時領域（managed-temp）の外へ退避の複製（名前に`.bak`・`.orig`・`backup`を含む書込先）を作ろうとしている。"
+    "`ssh`で別ホストへ渡すスクリプトの中の書込も含む。",
+    "変更前の内容を`Git`などの履歴から取り戻せる、値が分かっていて書き直せる、生成し直せる、のいずれかなら退避を作らないでください。"
+    "取り戻せない時だけ、その作業の一時領域（managed-temp、別ホストではそのホストの一時`root`）へ置き、"
+    "変更を確かめた後に同じ作業の中で消してください"
+    "（`agent-toolkit:run-commands/SKILL.md`「設定領域を変更する前の退避」）。",
 )
 CONTAINER_WRITABLE_HOST_MOUNT = NoticeText(
     "`root`またはユーザー未指定のコンテナーへ、書き込み可能なホストのバインドマウントを渡している。"
@@ -514,7 +527,8 @@ ASSEMBLY: dict[str, str] = {
     "UTTERANCE_RECORD_FAILED_COMPONENT": "発話の記録",
     "UTTERANCE_WORK_CONTRACT_RECORD_FAILED_BODY": "今回のユーザー発話と現行の作業契約との対応を記録できない: {error}",
     "UTTERANCE_WORK_CONTRACT_RECORD_FAILED_COMPONENT": "作業契約の記録",
-    "EXAMPLE_SCOPE_BODY": "「発話の理解」では、対象の全体と例示を分けて示してください。`agent-toolkit:resolve-user-input/SK"
+    "EXAMPLE_SCOPE_BODY": "「発話の理解」では、例が対象の範囲の一例か、依頼の理由として挙げた具体例かを、"
+    "同じ発話の他の論点との関係とともに示してください。`agent-toolkit:resolve-user-input/SK"
     "ILL.md`「原文の保持と取り込み」に従い、原文の対象と例示の関係を判断してください。明示された限定は保ち、範囲を仮定する前に例示"
     "以外の候補を「発話の理解」へ挙げてください。",
     "WI_FILENAME_LOOKUP_BODY": "発話にWIのファイル名がある: {names}。本文は`atk wi show {names}`で取得できる。"

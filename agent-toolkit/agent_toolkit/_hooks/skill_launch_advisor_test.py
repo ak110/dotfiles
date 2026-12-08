@@ -369,3 +369,82 @@ def test_intake_notice_requires_external_material_named_work_and_wi_add(
     case = Case(tmp_path, monkeypatch)
     case.launch(prompt, work)
     assert _count(case.pre("Bash", {"command": command}), _INTAKE) == 0
+
+
+_RECURRENCE = "recurrence-review"
+_PREVENTION_REPORT = "直しました。\n\n- 再発防止: 手順: 作業記録へ1行残した。"
+_RECURRENCE_STARTS = {
+    "mcp-start": lambda: _call(_START, {"mode": "task", "subagent_md_path": "recurrence-review", "extra_params": {}}, "r1"),
+    "mcp-start-submit": lambda: _call(
+        "mcp__plugin_agent-toolkit_agents_server__start_submit",
+        {"arguments": {"mode": "task", "subagent_md_path": "/x/roles/recurrence-review.subagent.md"}},
+        "r1",
+    ),
+    "cli": lambda: _call("Bash", {"command": "atk agents start --subagent-md-path recurrence-review"}, "r1"),
+}
+
+
+def _stop_count(case: Case, message: str) -> int:
+    return _count(case.stop(message).get("hookSpecificOutput", {}).get("additionalContext", ""), _RECURRENCE)
+
+
+def test_prevention_report_after_correction_without_review_warns_once(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """是正の後、検収の担当を起動せず`再発防止:`を含む報告を送ると、止めずに発話ごとに1回案内する。  pyfltr: allow-comment"""
+    case = Case(tmp_path, monkeypatch)
+    case.turn("h1", "分類: 是正")
+    case.start_skill("agent-basics:bugfix")
+    result = case.stop(_PREVENTION_REPORT)
+    assert result.get("decision") != "block"
+    assert _count(result.get("hookSpecificOutput", {}).get("additionalContext", ""), _RECURRENCE) == 1
+    assert _stop_count(case, _PREVENTION_REPORT) == 0
+    case.turn("h2", "分類: 是正")
+    case.start_skill("agent-basics:bugfix", tool_use_id="skill-call-2")
+    assert _stop_count(case, _PREVENTION_REPORT) == 1
+
+
+@pytest.mark.parametrize("route", sorted(_RECURRENCE_STARTS))
+def test_review_started_after_correction_suppresses_prevention_notice(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, route: str
+) -> None:
+    """同じ発話の後に検収の担当を起動していれば案内しない。前の発話の起動は数えない。  pyfltr: allow-comment"""
+    case = Case(tmp_path, monkeypatch)
+    case.turn("h1", "分類: 是正")
+    case.append(_RECURRENCE_STARTS[route](), _result("r1"))
+    assert _RECURRENCE not in json.dumps(case.stop(_PREVENTION_REPORT), ensure_ascii=False)
+    case.turn("h2", "分類: 是正")
+    assert _stop_count(case, _PREVENTION_REPORT) == 1
+
+
+@pytest.mark.parametrize(
+    ("classification", "message", "start"),
+    [
+        ("分類: 是正", "直しました。", None),
+        ("分類: 要望", _PREVENTION_REPORT, None),
+        ("分類: 是正", "> - 再発防止: 引用だけ\n直しました。", None),
+        ("分類: 是正", _PREVENTION_REPORT, ("Read", {"file_path": "/x/roles/recurrence-review.subagent.md"})),
+    ],
+    ids=["no-prevention-line", "not-correction", "quoted-line", "read-is-not-start"],
+)
+def test_prevention_notice_requires_correction_line_and_missing_start(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    classification: str,
+    message: str,
+    start: tuple[str, dict] | None,
+) -> None:
+    case = Case(tmp_path, monkeypatch)
+    case.turn("h1", classification)
+    if start is not None:
+        case.append(_call(*start, "r1"), _result("r1"))
+    expected = 1 if start is not None else 0
+    assert _stop_count(case, message) == expected
+
+
+def test_subagents_are_not_warned_for_prevention_reports(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    case = Case(tmp_path, monkeypatch)
+    case.turn("h1", "分類: 是正")
+    payload = {**case.base(agent_id="child"), "hook_event_name": "Stop", "last_assistant_message": _PREVENTION_REPORT}
+    response = _run_hook_in_process("stop", payload, {})
+    assert _RECURRENCE not in response.stdout

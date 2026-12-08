@@ -2,16 +2,14 @@
 
 from __future__ import annotations
 
-import contextlib
 import dataclasses
-import datetime
 import pathlib
 import uuid
 from collections.abc import Iterable, Mapping
 from typing import Any, Literal, Protocol
 
 from agent_toolkit._atk.loop import state_file
-from agent_toolkit._common import service_load
+from agent_toolkit._common import quota_failure, service_load
 
 KEPT_HEADING = "## 有効なユーザーの指示"
 """続けて守る指示（`tell --keep`）をスーパーバイザーが書く契約の節。オーケストレーターは書き換えない。  pyfltr: allow-comment"""
@@ -24,6 +22,11 @@ class Launch:
     state: str
     session_id: str | None = None
     detail: str = ""
+    failure: Mapping[str, Any] | None = None
+    """起動候補が残らず起動できなかった時の構造（`start_status`の`start_failure`）。他の失敗ではNone。  pyfltr: allow-comment
+
+    `kind`（`no_candidates`、`quota_exhausted`、`unavailable`）と、候補ごとの`excluded`（`engine`、`reason`など）を持つ。
+    """
 
 
 @dataclasses.dataclass(frozen=True)
@@ -31,8 +34,8 @@ class SessionInfo:
     status: str | None  # Noneはagents_serverが会話を知らない  # pyfltr: allow-comment
     tokens: float | None = None
     window: float | None = None
-    usage_limited: bool = False
-    resets_at: float | None = None
+    quota: quota_failure.Failure | None = None
+    """失敗が利用上限・残高不足によるものなら、その判定（`quota`で読む）。  pyfltr: allow-comment"""
     started_at: str | None = None
     """今のturnを始めた時刻（`atk agents show`の`started_at`）。新しいturnが始まったかの判定に使う。  pyfltr: allow-comment"""
     result_held: bool = False
@@ -40,46 +43,45 @@ class SessionInfo:
 
     この間の送信はagents_serverが`reply`として受け付けるので、turnの区切りと同じく伝言を送る。  pyfltr: allow-comment
     """
+    engine: str | None = None
+    """会話のengine（`atk agents show`の`engine`）。待機記録から読んだ判定に、拒否されたengineを補う。  pyfltr: allow-comment"""
 
 
-_USAGE_LIMIT_MARKERS = ("usagelimit", "usage_limit", "usage limit", "hit your limit")
+def quota(value: Mapping[str, Any]) -> quota_failure.Failure | None:
+    """`atk agents show`の結果から、利用上限・残高不足による失敗の判定を返す。  pyfltr: allow-comment
 
-
-def usage_limit(value: Mapping[str, Any]) -> tuple[bool, float | None]:
-    """`atk agents show`の結果から、利用上限による失敗かと、分かれば解除予定時刻（epoch秒）を返す。
-
-    agents_serverは利用上限を`api_error`（`type: usage_limit`か`http_status: 429`、`resets_at`）と、
-    終了の`error`（Claudeの`usageLimit`・`apiErrorStatus: 429`、Codexの`codexErrorInfo: usageLimitExceeded`）に残す。
-    待つ種類の上限ならagents_server自身が待つので、ここに届くのは待たない種類（週次の上限など）の失敗である。
-    pyfltr: allow-comment
+    agents_serverは失敗で終わったsessionの判定を、結果の回収の後も`quota_failure`に出す。
+    その欄の無い応答（旧版のagents_server）は、未回収の間だけ出る`error`を同じ分類で読む。
+    待つかどうかは失敗の時点に生成側が接続のアカウントの設定で確定した`waits`に従い、ここでは設定を読み直さない。
     """
-    found: list[float] = []
-    limited = False
+    engine = value.get("engine") if isinstance(value.get("engine"), str) else None
+    failure = quota_failure.from_public(value.get("quota_failure"))
+    if failure is None:
+        failure = quota_failure.classify(value.get("error"), engine=engine)
+    if failure is not None and failure.engine is None and engine is not None:
+        failure = dataclasses.replace(failure, engine=engine)
+    return failure
 
-    def visit(node: object) -> None:
-        nonlocal limited
-        if isinstance(node, Mapping):
-            for key, item in node.items():
-                if key in ("resets_at", "resetsAt", "retry_at") and isinstance(item, str):
-                    with contextlib.suppress(ValueError):
-                        stamp = datetime.datetime.fromisoformat(item)
-                        if stamp.tzinfo is not None:
-                            found.append(stamp.timestamp())
-                if (
-                    key == "usageLimit"
-                    or (key in ("http_status", "apiErrorStatus") and item == 429)
-                    or (key == "type" and item == "usage_limit")
-                ):
-                    limited = True
-                visit(item)
-        elif isinstance(node, list):
-            for item in node:
-                visit(item)
-        elif isinstance(node, str) and any(marker in node.casefold() for marker in _USAGE_LIMIT_MARKERS):
-            limited = True
 
-    visit({key: value.get(key) for key in ("api_error", "error")})
-    return limited, (max(found) if limited and found else None)
+def launch_quota(launch: Launch, excluded: Iterable[str]) -> tuple[bool, set[str]]:
+    """起動の不成立が利用上限・残高不足によるかと、新たに利用枠で外れたengineを返す。  pyfltr: allow-comment
+
+    候補の解決で候補が残らない（`no_candidates`）のは、外したengine（`excluded`）があった時だけ利用枠によるとする。
+    試した候補が全て利用枠で外れた（`quota_exhausted`）時は、外していないengineを新たに外す対象として返す。
+    他の不成立（`unavailable`と構造の無い失敗）は通常の失敗とする。
+    """
+    failure = launch.failure
+    if failure is None or launch.state != "failed":
+        return False, set()
+    wanted = set(excluded)
+    items = [item for item in failure.get("excluded") or () if isinstance(item, Mapping)]
+    engines = {str(item["engine"]) for item in items if isinstance(item.get("engine"), str)}
+    kind = failure.get("kind")
+    if kind == "no_candidates":
+        return bool(engines & wanted), set()
+    if kind == "quota_exhausted":
+        return True, engines - wanted
+    return False, set()
 
 
 class Operations(Protocol):
@@ -164,7 +166,7 @@ AUDIT_NOTHING = "オーケストレーターへの伝言: なし"
 class State:
     """スーパーバイザーの永続状態。受付のファイルは内容をここへ書いてから移し、項目は配送が確定してから消す。
 
-    配送は少なくとも1回で、重複はありうる。項目は安定したID（待機記録の連番、受付ファイル名）を持ち、
+    配送は少なくとも1回で、重複はありうる。項目は安定したID（待機記録の連番、共有の受付の伝言のファイル名）を持ち、
     オーケストレーターは処理済みのIDを無視する。  pyfltr: allow-comment
     """
 
@@ -196,7 +198,23 @@ class State:
     distribution_first_at: float | None = None
     distribution_changed_at: float | None = None
     usage_limit_until: float | None = None
-    """オーケストレーターが利用上限で失敗した時、後任を起動せずに待つ期限。  pyfltr: allow-comment"""
+    """オーケストレーターが解除を待つ上限で失敗した時、後任を起動せずに待つ期限。  pyfltr: allow-comment"""
+    rejected_engines: dict[str, float] = dataclasses.field(default_factory=dict)
+    """利用上限・残高不足で拒否されたengineと、後任の起動で外しておく期限（epoch秒）。  pyfltr: allow-comment
+
+    期限は拒否された接続のどれかが回復しうる最も早い時刻（解除予定、取れなければ`USAGE_LIMIT_WAIT_SECONDS`後）。
+    """
+    quota_seen: dict[str, dict[str, Any]] = dataclasses.field(default_factory=dict)
+    """オーケストレーターの会話ごとに、待機記録の行から読んだ利用上限・残高不足の判定（`quota_failure`の公開形）。
+
+    結果を回収した後の照会には判定が残らないため、照会で失敗を見た時にこれを使う。交代で次の会話を採用したら消す。
+    pyfltr: allow-comment
+    """
+    launch_wait_until: float | None = None
+    """後任の起動が利用上限・残高不足で使える候補を得られなかった時、起動を試さずに待つ期限。  pyfltr: allow-comment
+
+    交代の途中（`pending_handoff`）でも、この期限までは起動しない。
+    """
     periodic_sent: dict[str, float] = dataclasses.field(default_factory=dict)
     """定期の仕事ごとに、期日の行を最後に届けた時刻。単独で起こし直す間隔の判定に使う。  pyfltr: allow-comment"""
     load_seen: dict[str, int] = dataclasses.field(default_factory=dict)
@@ -207,6 +225,11 @@ class State:
     """
     orchestrators_pruned_until: float | None = None
     """`orchestrators`を刈り込んだ境界。残る最古の世代の起動時刻で、これより前の世代は記録に無い。  pyfltr: allow-comment"""
+    messages_done: list[str] = dataclasses.field(default_factory=list)
+    """共有の受付で印の判定が済んだ伝言のファイル名（拡張子なし）。自分が取った伝言は項目に写し済みである。
+
+    印が保持期間より古くなったら刈り込む。  pyfltr: allow-comment
+    """
     kept: list[dict[str, Any]] = dataclasses.field(default_factory=list)
     """届けた続けて守る指示（`tell --keep`）。  pyfltr: allow-comment
 

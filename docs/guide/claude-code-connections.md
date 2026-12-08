@@ -110,6 +110,9 @@ Claude・Codex・Antigravity・OpenCodeの相互切替に対応する。
 
 `agents_server`は、マシン全体で作業中の委譲先数（役割・エンジン・起動ディレクトリを合算。process-loopのオーケストレーターは除外）が上限に達すると、新規起動と停止中委譲先への追送を空きが出るまで待機させる。
 既定は論理CPU数の1.5倍で、`atk config set agents_concurrency <値>`により係数（例: `3x`）、絶対値（例: `12`）、`off`（無制限）で変更できる（詳細は[起動契約の設計](../development/design-agents-server-start.md#同時に動かす委譲先の上限)）。
+`agents_concurrency`は端末ごとの設定である。
+既定値へ戻すには、戻したい端末で`atk config set agents_concurrency --clear`を実行するか、`atk serve`の「設定」→「環境」の`agents_concurrency`で、その端末の名前の行の「既定値に戻す」を押す。
+どちらも保存値を消すだけで、環境変数`AGENT_TOOLKIT_CONFIG_AGENTS_CONCURRENCY`が優先している間は実効値が変わらないため、解除してから`atk config get agents_concurrency`で確かめる（[既定値と固定](claude-code-settings.md#atk-config)）。
 
 ## 補足・廃止したキーと保存値の確認
 

@@ -1,7 +1,7 @@
 """完了報告と自動終了の手順を持つ作業で、WIを保存・更新した直後に完了報告の残りの工程を案内する。  pyfltr: allow-comment
 
-`implement`はマージ用AWIの保留を解いた直後、`add-awi-by-user`と`process-user-comments`は
-`--dry-run`の無い`atk wi add`・`atk wi edit`・`atk wi unhold`が成功した直後に、
+`implement`はマージ用AWIをキューへ戻した直後、`add-awi-by-user`と`process-user-comments`は
+`--dry-run`の無い`atk wi add`・`atk wi edit`・`atk wi return-to-inbox`が成功した直後に、
 未保存の原稿の保存、未処理の是正の解消、完了報告の書式・送達と自動終了の要点を届ける。
 手順書を開かずに報告を書いて終える会話（2026年11月30日の2件、12月6日の`add-awi-by-user`）で、残りの工程へ届かせるためである。
 
@@ -33,7 +33,7 @@ lazy from agent_toolkit._hooks.termination_evidence_state import named_work
 
 _IMPLEMENT = "implement"
 _SAVING_WORKS = frozenset({"add-awi-by-user", "process-user-comments"})
-_SAVING_SUBCOMMANDS = frozenset({"add", "edit", "unhold"})
+_SAVING_SUBCOMMANDS = frozenset({"add", "edit", "return-to-inbox"})
 _STATE_INBOX = "inbox"
 _STATE_KEY = "completion_guidance"
 _FULL_KEY = "full"
@@ -97,7 +97,7 @@ def _is_released_merge_awi(root: pathlib.Path, name: str) -> bool:
 
 
 def _released_merge_awis(command: str) -> list[str]:
-    names = [name for _, operation_names in _wi_operations(command, frozenset({"unhold"})) for name in operation_names]
+    names = [name for _, operation_names in _wi_operations(command, frozenset({"return-to-inbox"})) for name in operation_names]
     if not names:
         return []
     root = private_notes_root()

@@ -1,0 +1,120 @@
+"""process-loop画面が、スーパーバイザーの動くホストの集計と発話を読む。  pyfltr: allow-comment
+
+スーパーバイザーは起動したホストの状態ディレクトリへ記録を書く。serveが別のホストで動く時にserveのホストの記録を読むと、
+動いているスーパーバイザーを「止まっています」と表示する。そこで、serveのホストで動いていなければ、remote_hostsの
+常駐接続でスーパーバイザーが動くホストを探し、そのホストのセッション画面のヘルパーで集計と発話を読む。
+ヘルパー側（`payload`）は接続元が用意する依存だけで動く。集計はpyfltrなどを読むため、ヘルパーのホストのatk
+（`atk wi process-loop status --json`）に任せる。
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import pathlib
+import shutil
+import typing
+from collections.abc import Mapping, Sequence
+
+from agent_toolkit._atk.loop import orchestrator_identity, state_file
+lazy from agent_toolkit._atk.serve import process_loop_transcript, sessions_remote
+lazy from agent_toolkit._atk.serve.sessions_models import SessionsContext
+lazy from agent_toolkit._common import host_homes
+lazy from agent_toolkit._common.process_tree import run_with_timeout
+
+RUNNING = "process-loop-running"
+STATUS = "process-loop-status"
+TRANSCRIPT = "process-loop-transcript"
+OPS = frozenset({RUNNING, STATUS, TRANSCRIPT})
+_NONE = "-"
+logger = logging.getLogger(__name__)
+STATUS_SECONDS = 50.0
+"""ヘルパーのホストのatkが集計を返すまでの上限。接続元の操作の上限（60秒）より短くする。  pyfltr: allow-comment"""
+
+
+async def supervisor_host(context: SessionsContext, local_running: bool) -> str | None:
+    """スーパーバイザーが動くホストを返す。serveのホストで動いているか、どのホストでも見つからなければNone。
+
+    探すのは接続済みの常駐接続だけとし、接続できないホストの単発SSHで画面の更新を待たせない。  pyfltr: allow-comment
+    """
+    if local_running:
+        return None
+    for host in context.remote_hosts:
+        client = context.state.clients.get(host)
+        if client is None or not client.is_connected():
+            continue
+        try:
+            response = await client.request(RUNNING)
+        except Exception as error:  # noqa: BLE001
+            logger.debug("process-loopのスーパーバイザーの照会に失敗 host=%s: %s", host, error)
+            continue
+        if response.get("ok") and response.get("running") is True:
+            return host
+    return None
+
+
+async def read(context: SessionsContext, host: str, op: str, args: Mapping[str, typing.Any]) -> dict[str, typing.Any]:
+    return await sessions_remote.read_remote(context, host, op, dict(args))
+
+
+def cli_argv(op: str, args: Mapping[str, typing.Any]) -> list[str]:
+    """常駐接続が使えない時の単発SSHへ渡す引数。SSH先のシェルが解釈する文字を含まない値だけを渡す。  pyfltr: allow-comment"""
+    if op == STATUS:
+        previous = args.get("previous")
+        return [str(int(args["at"])), _NONE if previous is None else str(int(previous))]
+    if op == TRANSCRIPT:
+        return [str(args.get("before") or _NONE), str(int(args["limit"]))]
+    return []
+
+
+def cli_args(op: str, argv: Sequence[str]) -> dict[str, typing.Any]:
+    if op == STATUS and len(argv) == 2:
+        return {"at": int(argv[0]), "previous": None if argv[1] == _NONE else int(argv[1])}
+    if op == TRANSCRIPT and len(argv) == 2:
+        return {"before": None if argv[0] == _NONE else argv[0], "limit": int(argv[1])}
+    if op == RUNNING and not argv:
+        return {}
+    raise ValueError(f"{op}の引数が不正: {list(argv)}")
+
+
+def payload(op: str, args: Mapping[str, typing.Any], directory: pathlib.Path | None = None) -> dict[str, typing.Any]:
+    """ヘルパーのホストのスーパーバイザーについて、`op`の応答を返す。  pyfltr: allow-comment"""
+    root = orchestrator_identity.supervisor_directory() if directory is None else directory
+    if op == RUNNING:
+        return {"running": state_file.is_running(root)}
+    if op == STATUS:
+        return {"status": _collect(float(args["at"]), args.get("previous"))}
+    if op == TRANSCRIPT:
+        before = args.get("before")
+        limit = int(args["limit"])
+        if not 1 <= limit <= process_loop_transcript.MAX_PAGE_LIMIT:
+            raise ValueError(f"limitは1から{process_loop_transcript.MAX_PAGE_LIMIT}まで: {limit}")
+        page = process_loop_transcript.read_page(
+            root,
+            before=None if before is None else process_loop_transcript.Cursor.parse(str(before)),
+            limit=limit,
+            claude_home=host_homes.claude_config_dir(),
+            codex_home=host_homes.codex_home(),
+        )
+        return {
+            "events": page.events,
+            "before": None if page.before is None else str(page.before),
+            "running": state_file.is_running(root),
+        }
+    raise ValueError(f"process-loopの操作ではない: {op}")
+
+
+def _collect(at: float, previous: object) -> dict[str, typing.Any]:
+    atk = shutil.which("atk")
+    if atk is None:
+        raise OSError("ヘルパーのホストのPATHにatkが無いため、process-loopの集計を読めない")
+    command = [atk, "wi", "process-loop", "status", "--json", "--at", str(at)]
+    if previous is not None:
+        command += ["--previous", str(int(typing.cast(int, previous)))]
+    result = run_with_timeout(command, capture_output=True, timeout=STATUS_SECONDS, text=True, encoding="utf-8")
+    if result.returncode != 0:
+        raise OSError(f"atk wi process-loop status --jsonが終了コード{result.returncode}で失敗: {result.stderr.strip()[-500:]}")
+    data = json.loads(result.stdout)
+    if not isinstance(data, dict):
+        raise ValueError("atk wi process-loop status --jsonの出力がオブジェクトではない")
+    return data

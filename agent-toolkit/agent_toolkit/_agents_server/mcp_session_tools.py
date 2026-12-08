@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import pathlib
-from collections.abc import Awaitable, Callable, Coroutine
+from collections.abc import Awaitable, Callable, Coroutine, Iterable
 from typing import TYPE_CHECKING, Annotated, Any, Literal, TypedDict
 
 from mcp.types import ToolAnnotations
@@ -10,7 +10,9 @@ from pydantic import Field
 
 from agent_toolkit._agents_server import lane_naming, result_projection, service_forward_delivery, state, subagent_contract
 from agent_toolkit._agents_server.file_operations import run_file_operation
+from agent_toolkit._agents_server.session_errors import CALLER_EXCLUDED_REASON
 from agent_toolkit._agents_server.session_listing import activity_summary, add_activity_summary
+from agent_toolkit._agents_server.state import ModelCandidate
 from agent_toolkit._agents_server.tool_descriptions import (
     COMMAND_DESCRIPTION,
     CWD_DESCRIPTION,
@@ -37,6 +39,7 @@ from agent_toolkit._agents_server.tool_descriptions import (
     StartMode,
     parameter_description,
 )
+from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._atk import lane_records
 from agent_toolkit._common import (
     agents_server_tools,
@@ -72,6 +75,30 @@ async def _classified_send(call: Awaitable[dict[str, Any]]) -> dict[str, Any]:
                 ),
             )
         ) from error
+
+
+def _excluded_engine_candidates(model_type: str, engines: Iterable[str]) -> dict[ModelCandidate, str] | None:
+    """`excluded_engines`のengineに当たる候補を、呼出元が外した理由で除外する。  pyfltr: allow-comment
+
+    候補の解決（`_resolve_start_candidates`）は除外した候補を候補列から除き、記録の巡回で戻して試さない。
+    """
+    wanted = set(engines)
+    if not wanted:
+        return None
+    from agent_toolkit._agents_server.backends import SUPPORTED_ENGINES  # pylint: disable=import-outside-toplevel
+
+    unknown = sorted(wanted - SUPPORTED_ENGINES)
+    if unknown:
+        raise ActionableError(
+            f"excluded_enginesに未知のengineがあります: {', '.join(unknown)}",
+            next_action=f"excluded_enginesには{', '.join(sorted(SUPPORTED_ENGINES))}のいずれかを渡す",
+        )
+    try:
+        candidates = _atk_config.parse_unresolved_model_candidates(model_type)
+    except ValueError:
+        # 工程名の誤りは起動の候補解決が案内付きで返す。  # pyfltr: allow-comment
+        return None
+    return {candidate: CALLER_EXCLUDED_REASON for candidate in candidates if candidate[0] in wanted}
 
 
 def register_session_tools(
@@ -130,6 +157,10 @@ def register_session_tools(
             str | None,
             Field(description="Claude週次枠の保護ガードが抑制した際、緊急のバグ修正などで続行する理由を明示して起動する。"),
         ] = None,
+        excluded_engines: Annotated[
+            list[str] | None,
+            Field(description="mode=delegateの新規起動で試さないengine。前任が利用上限・残高不足で拒否されたengineを外す。"),
+        ] = None,
     ) -> dict[str, Any]:
         from agent_toolkit._agents_server import launch_requests  # pylint: disable=import-outside-toplevel
         from agent_toolkit._agents_server.manager_start import (  # pylint: disable=import-outside-toplevel
@@ -142,6 +173,11 @@ def register_session_tools(
         CLAUDE_QUOTA_OVERRIDE.set(claude_quota_override)
 
         model_type = model_type or None
+        if excluded_engines and (handoff_from is not None or (mode or "delegate") != "delegate"):
+            raise ActionableError(
+                "excluded_enginesはmode=delegateの新規起動だけで指定できます",
+                next_action="引き継ぎと他のmodeではexcluded_enginesを省く",
+            )
         if handoff_retry_failed is not None and (handoff_from is None or HANDOFF_RESERVE.get() is None):
             raise ActionableError(
                 "管理サービスで前任の失敗を確認した引き継ぎだけを再試行できます",
@@ -290,7 +326,13 @@ def register_session_tools(
                 )
                 delegate_prompt = await subagent_contract.prepare_launch(delegate_prompt, prompt, warnings)
                 response = await _manager().start(
-                    model_type, delegate_prompt, cwd, label=await run_file_operation(lane_naming.write_label, cwd, label)
+                    model_type,
+                    delegate_prompt,
+                    cwd,
+                    label=await run_file_operation(lane_naming.write_label, cwd, label),
+                    excluded_candidates=await run_file_operation(
+                        _excluded_engine_candidates, model_type, excluded_engines or ()
+                    ),
                 )
                 if warnings:
                     response.setdefault("warnings", []).extend(warnings)

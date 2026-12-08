@@ -5,7 +5,7 @@ import sys
 
 import pytest
 
-from agent_toolkit._atk import claude_connection, config, config_settings
+from agent_toolkit._atk import claude_connection, config, config_screen, config_settings
 from agent_toolkit._atk.config_sharing_test import _Hosts
 from agent_toolkit._common import env_values, runtime_environment
 from agent_toolkit._testing.config_support import _main
@@ -38,7 +38,7 @@ def test_host_environment_cli_masking_and_launch_isolation(tmp_path, monkeypatch
     public = capsys.readouterr().out
     assert "[REDACTED]" in public and "fixture-api" not in public
     assert "https://example.invalid" in public
-    snapshot = config.settings_snapshot(tmp_path)
+    snapshot = config_screen.settings_snapshot(tmp_path)
     assert "fixture-api" not in json.dumps(snapshot)
     for role in ("delegate", "orchestrator"):
         selected = claude_connection.candidates(role).require_first()
@@ -48,7 +48,9 @@ def test_host_environment_cli_masking_and_launch_isolation(tmp_path, monkeypatch
         )
         assert child["ANTHROPIC_API_KEY"] == "fixture-api" and child["CUSTOM_CONNECTION"] == "payg"
         assert "CLAUDE_CODE_OAUTH_TOKEN" not in child
-    config.update_settings({"action": "set", "key": "claude_payg_env", "value": public.replace("us-east-1", "eu-west-1")})
+    config_screen.update_settings(
+        {"action": "set", "key": "claude_payg_env", "value": public.replace("us-east-1", "eu-west-1")}
+    )
     assert env_values.parse(config.resolve_mutable_setting("claude_payg_env"))["AWS_REGION"] == "eu-west-1"
     assert env_values.parse(config.resolve_mutable_setting("claude_payg_env"))["ANTHROPIC_API_KEY"] == "fixture-api"
     hosts.use("b")

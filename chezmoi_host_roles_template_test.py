@@ -51,19 +51,29 @@ def test_myprojects_selects_section_by_role(hostname: str) -> None:
     assert ("## プロジェクト間の同期" in text) is (hostname.lower() == "euryale")
 
 
-@pytest.mark.parametrize("hostname", _HOSTNAMES)
-def test_ssh_peer_hosts_rule_only_for_peer_hosts(hostname: str) -> None:
+_SSH_RULE_EXPECTED = {
+    "stheno": {"ssh aki@euryale"},
+    "euryale": {"ssh ms@stheno"},
+    "circe": {"ssh ms@stheno", "ssh aki@euryale"},
+}
+
+
+@pytest.mark.parametrize("hostname", [*_HOSTNAMES, "circe", "Circe"])
+def test_ssh_rule_sources_list_other_targets_and_stheno_rules_only_with_stheno(hostname: str) -> None:
     text = _execute(SOURCE / "dot_claude" / "rules" / "ssh-peer-hosts.local.md.tmpl", hostname)
-    short = hostname.lower()
-    assert ("ssh-unelevated ms@stheno" in text) is (short == "euryale")
-    if short == "stheno":
-        assert "ssh aki@euryale" in text
-        assert "stheno`" not in text
-    elif short == "euryale":
-        assert "ssh ms@stheno" in text
-        assert "euryale`" not in text
-    else:
+    expected = _SSH_RULE_EXPECTED.get(hostname.lower())
+    if expected is None:
         assert text.strip() == ""
+        return
+    for command in ("ssh aki@euryale", "ssh ms@stheno"):
+        assert (f"`{command}`" in text) is (command in expected)
+    assert ("ssh-unelevated ms@stheno" in text) is ("ssh ms@stheno" in expected)
+
+
+def test_ssh_rule_sources_do_not_widen_reflection_authorization() -> None:
+    for hostname, granted in (("stheno", True), ("euryale", True), ("circe", False), ("other", False)):
+        text = _execute(SOURCE / "dot_claude" / "rules" / "myprojects.md.tmpl", hostname)
+        assert ("## dotfilesの公開後の利用環境への反映" in text) is granted
 
 
 def test_ssh_peer_hosts_rule_target_is_local_md() -> None:

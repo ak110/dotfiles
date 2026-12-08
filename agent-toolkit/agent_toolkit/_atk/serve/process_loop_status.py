@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import datetime
 import io
+import logging
 import os
 import pathlib
 import subprocess
@@ -15,19 +16,23 @@ from collections import Counter
 from collections.abc import AsyncGenerator, Callable, Sequence
 from typing import Any
 
-import quart
+# SSH先のヘルパーは集計だけを使い、quartを持たない。  pyfltr: allow-comment
+lazy import quart
 
 from agent_toolkit._atk import candidate_exclusions, claude_connection, codex_connection, config, status_resources
 from agent_toolkit._atk.loop import judgment as loop_judgment
 from agent_toolkit._atk.loop import runner, state_file
-from agent_toolkit._atk.serve import wi_operations
-from agent_toolkit._atk.serve.shell_routes import json_no_store
+from agent_toolkit._atk.serve import process_loop_remote, wi_operations
 from agent_toolkit._atk.wi import filters as wi_filters
 from agent_toolkit._atk.wi import observation_record
 from agent_toolkit._atk.wi.constants import OBSERVATION_ONLY_RESUME_LINE
 from agent_toolkit._common import claude_quota_guard, codex_reserve, status_reader, unavailable_candidates
 from agent_toolkit._common.wi_layout import DATED_NAME
 from agent_toolkit._git import command as git
+lazy from agent_toolkit._atk.serve.sessions_models import SessionsContext
+lazy from agent_toolkit._atk.serve.shell_routes import json_no_store
+
+logger = logging.getLogger(__name__)
 
 INTERVAL = 1800
 WINDOW = 10800
@@ -328,7 +333,7 @@ def collect(operations: wi_operations.Operations, directory: pathlib.Path, now: 
     pressure = status_resources.queue_pressure(now)
     load = status_resources.load_pressure()
     heartbeat = directory / "runner.json"
-    running = None if heartbeat.exists() and runner.read_heartbeat(directory) is None else runner.is_running(directory)
+    running = None if heartbeat.exists() and state_file.read_heartbeat(directory) is None else state_file.is_running(directory)
     new_hour = _count(added, now, 3600)
     rotation_count = _count(rotations, now, INTERVAL)
     backlog = None if ready is None or new_hour is None or previous is None else ready - new_hour >= previous
@@ -394,17 +399,43 @@ class Samples:
             return self._rows[bucket]
 
 
-def register(app: quart.Quart, operations: wi_operations.Operations) -> None:
-    samples = Samples(lambda now, previous: collect(operations, runner.root(), now, previous))
+def register(app: quart.Quart, operations: wi_operations.Operations, context: SessionsContext) -> None:
+    """スーパーバイザーが動くホストの集計を返す。
+
+    serveのホストで動いていなければremote_hostsの動くホストで集計し、`host`にそのホストを添える。  pyfltr: allow-comment
+    """
+    local = Samples(lambda now, previous: collect(operations, runner.root(), now, previous))
+    remote: dict[str, Samples] = {}
+
+    def samples(host: str | None, loop: asyncio.AbstractEventLoop) -> Samples:
+        if host is None:
+            return local
+        if host not in remote:
+
+            def sample(now: float, previous: int | None) -> dict[str, Any]:
+                request = process_loop_remote.read(context, host, process_loop_remote.STATUS, {"at": now, "previous": previous})
+                return asyncio.run_coroutine_threadsafe(request, loop).result()["status"]
+
+            remote[host] = Samples(sample)
+        return remote[host]
+
+    async def current(now: float) -> dict[str, Any]:
+        running = await asyncio.to_thread(state_file.is_running, runner.root())
+        host = await process_loop_remote.supervisor_host(context, running)
+        row = await asyncio.to_thread(samples(host, asyncio.get_running_loop()).get, now)
+        return {**row, "host": host}
 
     @app.get("/api/process-loop/status")
     async def process_loop_status() -> quart.Response:
-        return json_no_store(await asyncio.to_thread(samples.get, clock()))
+        return json_no_store(await current(clock()))
 
     async def sample_boundaries() -> None:
         while True:
             now = clock()
-            await asyncio.to_thread(samples.get, now)
+            try:
+                await current(now)
+            except Exception as error:  # noqa: BLE001
+                logger.warning("process-loopの境界の集計に失敗: %s", error)
             await asyncio.sleep(max(0, (int(now) // INTERVAL + 1) * INTERVAL - clock()))
 
     @app.while_serving

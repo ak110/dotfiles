@@ -5,7 +5,7 @@ import urllib.parse
 import playwright.async_api
 import pytest
 
-from agent_toolkit._atk import config
+from agent_toolkit._atk import config_screen
 from agent_toolkit._atk.serve.browser_settings_test import _open_setting
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401  # pylint: disable=unused-import
     _screen_harness_fixture,
@@ -20,7 +20,7 @@ pytestmark = [pytest.mark.browser]
 async def test_periodic_settings_reads_neither_refresh_usage_nor_replace_a_draft(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path
 ) -> None:
-    snapshot = config.settings_snapshot(tmp_path)
+    snapshot = config_screen.settings_snapshot(tmp_path)
     state = "initial"
     remote_reads: list[str] = []
 

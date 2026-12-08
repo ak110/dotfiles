@@ -31,11 +31,13 @@ from pydantic import ValidationError
 
 from agent_toolkit._agents_server import logging_config, tool_call_metrics
 from agent_toolkit._agents_server.session_errors import (
+    START_FAILURE_KEY,
     CandidatesQuotaExhausted,
     DelegateBackendError,
     LaunchInputError,
     SessionInitializationTimeoutError,
     StartInputError,
+    start_failure,
 )
 from agent_toolkit._agents_server.tool_descriptions import KIND_MCP_TOOL, StartMode, schema_text
 from agent_toolkit._common.next_action import ActionableError, recover_from_failure, with_next_action
@@ -231,6 +233,16 @@ def _unexpected_error_next_action(error: Exception) -> str:
     )
 
 
+def _error_result(text: str, error: BaseException) -> CallToolResult:
+    """誤り応答。起動の不成立の構造があれば、本文を読まずに区別できるよう構造化欄に載せる。  pyfltr: allow-comment"""
+    failure = start_failure(error)
+    return CallToolResult(
+        content=[TextContent(type="text", text=text)],
+        is_error=True,
+        structured_content={START_FAILURE_KEY: failure} if failure is not None else None,
+    )
+
+
 def _actionable_tool(fn: Callable[..., Any]) -> Callable[..., Any]:
 
     @functools.wraps(fn)
@@ -340,12 +352,12 @@ class AgentsServerMCP(MCPServer[None]):
                             input_error = _input_error(call.tool, error)
                 raise
         except ActionableError as error:
-            return CallToolResult(content=[TextContent(type="text", text=error.message)], is_error=True)
+            return _error_result(error.message, error)
         except ToolError as error:
             text = str(error)
             if "次の操作:" not in text:
                 text = with_next_action(text, "ツールの説明で引数の受理形式を確かめて再発行する")
-            return CallToolResult(content=[TextContent(type="text", text=text)], is_error=True)
+            return _error_result(text, error)
         finally:
             if call is not None:
                 with contextlib.suppress(Exception):

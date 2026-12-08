@@ -43,7 +43,7 @@ from agent_toolkit._agents_server import (
 from agent_toolkit._agents_server.wait_exit import WaitExit
 from agent_toolkit._atk import managed_temp as _managed_temp
 from agent_toolkit._atk.environment import is_human_terminal
-from agent_toolkit._common import delegated_session, session_registry, status_reader
+from agent_toolkit._common import delegated_session, quota_failure, session_registry, status_reader
 from agent_toolkit._common.file_lock import acquire_lock, release_lock
 from agent_toolkit._common.next_action import ActionableError, recover_from_failure, report_failure
 from agent_toolkit._common.wait_schedule import get_cli_wait_timeout
@@ -547,6 +547,7 @@ class _Route:
                     response: dict[str, Any] = {"session_id": session_id, "status": ended.resume_info.status}
                 wait_status.add_session_label(response, status_paths, session_id)
                 response["notices"] = notices
+                _write_notice_body(response, body_writer, session_id, notices)
                 response["next_action"] = wait_output.notice_next_action(response.get("label"))
                 collected.append(_Collected(queue_root, notice_keys, response, None, fresh))
             elif (seconds := wait_status.unnotified_api_retry(retry_status.find(session_id), seen)) is not None:
@@ -611,6 +612,7 @@ class _Route:
                 )
         if notices:
             result["notices"] = notices
+            _write_notice_body(result, body_writer, session_id, notices)
         result = result_projection.concise_review_receipt(
             wait_output.with_result_next_action(result, self.state_root), self.recipient
         )
@@ -702,14 +704,20 @@ class _Route:
         return WaitExit.COLLECTED
 
     def _journal_row(self, row: dict[str, Any]) -> dict[str, Any]:
-        """記録へ置く最小の参照。本文と通知の内容は置かない。
+        """記録へ置く最小の参照。本文と通知の内容は置かず、書き出したファイルの所在だけを置く。
 
         `next_action`は、待機記録を読んで担当の終了を伝えるprocess-loopのスーパーバイザーが、
-        `atk agents wait`の呼び出し元と同じ次の操作をオーケストレーターへ届けるために置く。  pyfltr: allow-comment
+        `atk agents wait`の呼び出し元と同じ次の操作をオーケストレーターへ届けるために置く。
+        `quota_failure`は利用上限・残高不足による失敗の判定（本文を含まない）で、結果を回収した後は照会に`error`が残らないため、
+        スーパーバイザーがオーケストレーターの失敗を失敗に数えるか決めるために置く。  pyfltr: allow-comment
         """
         recorded = {
-            key: row[key] for key in ("session_id", "status", "turn_seq", "agent_message_path", "next_action") if key in row
+            key: row[key]
+            for key in ("session_id", "status", "turn_seq", "agent_message_path", "notice_path", "next_action")
+            if key in row
         }
+        if row.get("status") == "failed" and (failure := quota_failure.classify(row.get("error"))) is not None:
+            recorded[quota_failure.JOURNAL_KEY] = failure.public()
         if self.recipient and isinstance(body := row.get("agent_message"), str) and "agent_message_path" in row:
             recorded[wait_journal.SAVED_BODY_RECEIPT_KEY] = {
                 "recipient": self.recipient,
@@ -754,3 +762,18 @@ class _Route:
                 "前回と今回の指摘を原因と害で対応付け、`agent-basics:review-standards/SKILL.md`「方式見直しと再レビュー」手順11の条件に当たるかを判定してから"
                 "修正を依頼する。この行は、論点の再発や再レビューの要否を判定したものではない。",
             )
+
+
+def _write_notice_body(
+    row: dict[str, Any], body_writer: wait_output.BodyFileWriter, session_id: str, notices: list[dict[str, str]]
+) -> None:
+    """通知の本文をファイルへ書き、所在を`notice_path`に置く。  pyfltr: allow-comment
+
+    待機記録から担当の通知を読むprocess-loopのスーパーバイザーが、本文をオーケストレーターへ届けるために置く。
+    書けない時は所在を置かずに案内を続ける（通知そのものは出力の`notices`で届く）。
+    """
+    text = "\n\n".join(notice["body"] for notice in notices if isinstance(notice.get("body"), str))
+    try:
+        row["notice_path"] = str(body_writer.write(f"{session_id}.notices", text))
+    except _managed_temp.ManagedTempError, OSError:
+        return

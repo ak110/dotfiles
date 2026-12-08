@@ -4,7 +4,7 @@ from urllib.parse import parse_qs, urlparse
 import playwright.async_api
 import pytest
 
-from agent_toolkit._atk import config, usage_refresh
+from agent_toolkit._atk import config_screen, usage_refresh
 from agent_toolkit._atk.serve import settings_routes
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401  # pylint: disable=unused-import
     _screen_harness_fixture,
@@ -30,7 +30,7 @@ async def test_weekly_budget_retry_keeps_draft_without_resending_saved_hosts(
     key = f"{engine.lower()}_payg_weekly_budget_usd"
     host = "fixture-peer"
     last_host = "fixture-tail"
-    config.update_settings({"action": "set", "key": key, "value": "20"})
+    config_screen.update_settings({"action": "set", "key": key, "value": "20"})
     monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_: {})
     monkeypatch.setattr(settings_routes, "_remote_hosts", lambda: (host, last_host) if failure == "conflict" else (host,))
 
@@ -147,4 +147,4 @@ async def test_weekly_budget_retry_keeps_draft_without_resending_saved_hosts(
         assert [post for post in posts if post[0] == last_host] == [(last_host, "70", "45")]
         assert last_value == "70"
     assert len(posts) == (4 if failure == "conflict" else 3) and remote_value == "60"
-    assert config.saved_setting_value(key) == "25"
+    assert config_screen.saved_setting_value(key) == "25"

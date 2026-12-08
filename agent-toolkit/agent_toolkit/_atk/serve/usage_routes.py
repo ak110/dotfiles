@@ -6,7 +6,7 @@ from typing import Any
 
 import quart
 
-from agent_toolkit._atk import config, config_settings, config_usage, payg_peers, usage_refresh
+from agent_toolkit._atk import config, config_screen, config_settings, config_usage, payg_peers, usage_refresh
 from agent_toolkit._atk.serve import remote_reads, settings_routes, usage_exchange
 from agent_toolkit._atk.serve.shell_routes import json_no_store, no_store, render_index, safe_base_path
 from agent_toolkit._atk.wi.web_input import WebInputError
@@ -216,7 +216,7 @@ def register_usage_routes(app: quart.Quart) -> None:
                     await asyncio.shield(task)
                 remote_checked.pop(host, None)
             else:
-                await asyncio.to_thread(config.update_settings, payload)
+                await asyncio.to_thread(config_screen.update_settings, payload)
         except (ValueError, TypeError, OSError, subprocess.TimeoutExpired) as error:
             raise WebInputError(
                 str(error) or "アカウントの設定を保存できません", next_action="入力を確かめ、利用枠画面で保存し直す"

@@ -10,7 +10,15 @@ import threading
 import playwright.async_api
 import pytest
 
-from agent_toolkit._atk import config, config_repository_readers, config_settings, usage_refresh
+from agent_toolkit._atk import (
+    config,
+    config_repository_readers,
+    config_screen,
+    config_settings,
+    config_stage_models,
+    config_usage,
+    usage_refresh,
+)
 from agent_toolkit._atk.serve import settings_routes
 from agent_toolkit._testing import git_repository as git
 from agent_toolkit._testing import wi_entry_files
@@ -31,7 +39,7 @@ def isolate_observation_refresh(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.mark.asyncio(loop_scope="session")
 async def test_repository_short_name_save_refreshes_existing_work_list(screen_harness: _ScreenHarness) -> None:
     repo = "github.com/example/long-name"
-    config.update_settings({"action": "repo", "operation": "add", "repo": repo, "edit": "awi"})
+    config_screen.update_settings({"action": "repo", "operation": "add", "repo": repo, "edit": "awi"})
     path = wi_entry_files.entry_path(screen_harness.root.parent, "repo-name.md")
     path.write_text(f"---\ntype: awi\nstate: inbox\ntarget_repo: {repo}\n---\n\n# Repository\n", encoding="utf-8")
     page = screen_harness.page
@@ -254,14 +262,11 @@ async def test_settings_shows_supported_keys_and_saves_with_cli_validation(
     await port.get_by_label("browser-test", exact=True).fill("54002")
     await port.get_by_role("button", name="保存").click()
     expect = playwright.async_api.expect
-    warning = port.get_by_role("alert")
-    await expect(warning).to_be_visible()
-    await expect(warning).to_contain_text("serve_portの指定値は保存済み")
-    await expect(warning).to_contain_text("実効値は別の設定を優先している: AGENT_TOOLKIT_CONFIG_SERVE_PORT")
-    await expect(warning).to_contain_text(
-        "環境変数AGENT_TOOLKIT_CONFIG_SERVE_PORTを解除し、atk config get serve_portで確かめる"
-    )
-    await expect(page.get_by_text("設定を保存しました。", exact=True)).to_have_count(0)
+    await expect(port.locator("[data-row-result]")).to_have_text("保存しました: 54002。")
+    await expect(port.get_by_role("alert")).to_have_count(0)
+    port_note = port.locator(".settings-row-note")
+    await expect(port_note).to_contain_text("固定")
+    await expect(port_note).to_contain_text("実効値: 54001（AGENT_TOOLKIT_CONFIG_SERVE_PORT）")
     assert config_settings.load_config()["serve_port"] == "54002"
     assert config.resolve_mutable_setting("serve_port") == "54001"
     await expect(port.locator(":scope > summary")).to_contain_text("54001")
@@ -270,6 +275,130 @@ async def test_settings_shows_supported_keys_and_saves_with_cli_validation(
     await page.reload()
     await page.get_by_role("navigation", name="設定の分類").get_by_text("atk serve", exact=True).click()
     await expect(port.locator(":scope > summary")).to_contain_text("54002")
+
+
+@pytest.mark.parametrize("mobile", [False, True])
+@pytest.mark.cpu_limit(1.0, reason="実サーバーで既定値への戻しと既定値の保存を2回ずつ往復させる（CPU実測0.61秒）。")
+@pytest.mark.asyncio(loop_scope="session")
+async def test_pinned_setting_returns_to_default_and_default_value_is_not_pinned(
+    screen_harness: _ScreenHarness, mobile: bool
+) -> None:
+    config.save_mutable_settings({"agents_concurrency": "2.5x"})
+    default = config_settings.MUTABLE_KEY_DEFAULTS["agents_concurrency"]
+    expect = playwright.async_api.expect
+    page = screen_harness.page
+    if mobile:
+        await page.set_viewport_size({"width": 320, "height": 640})
+    await page.goto(screen_harness.base_url + "/settings")
+    if mobile:
+        await page.get_by_role("combobox", name="分類", exact=True).select_option(label="環境")
+    else:
+        await page.get_by_role("navigation", name="設定の分類").get_by_text("環境", exact=True).click()
+    row = page.locator('[data-setting="agents_concurrency"]')
+    summary = row.locator(":scope > summary")
+    await expect(summary.get_by_text("固定", exact=True)).to_be_visible()
+    await _open_setting(row)
+    note = row.locator(".settings-row-note")
+    await expect(note).to_have_text("固定")
+    clear = row.get_by_role("button", name="既定値に戻す", exact=True)
+    await expect(clear).to_have_accessible_description("browser-test")
+    await clear.focus()
+    await page.keyboard.press("Enter")
+    await expect(row.locator("[data-row-result]")).to_have_text("保存値を外しました。")
+    await expect(note).to_have_text("既定値に従う")
+    await expect(clear).to_have_count(0)
+    await expect(row.get_by_label("browser-test", exact=True)).to_have_value(default)
+    await expect(row.get_by_label("browser-test", exact=True)).to_be_focused()
+    assert "agents_concurrency" not in config_settings.load_config()
+    await summary.click()
+    await expect(summary.get_by_text("固定", exact=True)).to_have_count(0)
+    await summary.click()
+    field = row.get_by_label("browser-test", exact=True)
+    await field.fill("2x")
+    await row.get_by_role("button", name="保存").click()
+    await expect(note).to_have_text("固定")
+    await field.fill(default)
+    await row.get_by_role("button", name="保存").click()
+    await expect(row.locator("[data-row-result]")).to_have_text(f"保存しました: {default}（既定値と同じため保存値を外した）。")
+    await expect(note).to_have_text("既定値に従う")
+    assert "agents_concurrency" not in config_settings.load_config()
+
+
+@pytest.mark.cpu_limit(2.5, reason="実サーバーで優先元の付与と解除を往復させて表示を5回読み直す（CPU実測1.87秒）。")
+@pytest.mark.asyncio(loop_scope="session")
+async def test_override_with_the_default_value_is_not_shown_as_following_the_default(
+    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    expect = playwright.async_api.expect
+    page = screen_harness.page
+    concurrency = config_settings.MUTABLE_KEY_DEFAULTS["agents_concurrency"]
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_AGENTS_CONCURRENCY", concurrency)
+    config_usage.update_temporary("claude_code_mode", config_settings.MUTABLE_KEY_DEFAULTS["claude_code_mode"], None)
+    await page.goto(screen_harness.base_url + "/settings")
+    await page.get_by_role("navigation", name="設定の分類").get_by_text("環境", exact=True).click()
+    for key, source in (("agents_concurrency", "AGENT_TOOLKIT_CONFIG_AGENTS_CONCURRENCY"), ("claude_code_mode", "一時指定")):
+        row = page.locator(f'[data-setting="{key}"]')
+        await _open_setting(row)
+        note = row.locator(".settings-row-note")
+        await expect(note).to_contain_text(f"（{source}）")
+        await expect(note).not_to_contain_text("既定値に従う")
+    monkeypatch.delenv("AGENT_TOOLKIT_CONFIG_AGENTS_CONCURRENCY")
+    config_usage.update_temporary(None, None, None)
+    config.save_mutable_settings({"agents_concurrency": "2x"})
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_AGENTS_CONCURRENCY", concurrency)
+    await page.reload()
+    await page.get_by_role("navigation", name="設定の分類").get_by_text("環境", exact=True).click()
+    row = page.locator('[data-setting="agents_concurrency"]')
+    await _open_setting(row)
+    await expect(row.locator(".settings-row-note")).to_have_text(
+        f"固定 実効値: {concurrency}（AGENT_TOOLKIT_CONFIG_AGENTS_CONCURRENCY）"
+    )
+    await row.get_by_role("button", name="既定値に戻す", exact=True).click()
+    await expect(row.locator("[data-row-result]")).to_have_text("保存値を外しました。")
+    await expect(row.locator(".settings-row-note")).to_have_text(
+        f"実効値: {concurrency}（AGENT_TOOLKIT_CONFIG_AGENTS_CONCURRENCY）"
+    )
+    assert "agents_concurrency" not in config_settings.load_config()
+    await row.get_by_label("browser-test", exact=True).fill("2x")
+    await row.get_by_role("button", name="保存").click()
+    await expect(row.locator(".settings-row-note")).to_contain_text("固定")
+    await row.get_by_label("browser-test", exact=True).fill(concurrency)
+    await row.get_by_role("button", name="保存").click()
+    await expect(row.locator("[data-row-result]")).to_have_text(
+        f"保存しました: {concurrency}（既定値と同じため保存値を外した）。"
+    )
+    await expect(row.locator(".settings-row-note")).to_have_text(
+        f"実効値: {concurrency}（AGENT_TOOLKIT_CONFIG_AGENTS_CONCURRENCY）"
+    )
+    config.save_mutable_settings({"agents_concurrency": "2.5x"})
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_AGENTS_CONCURRENCY", "3x")
+    await page.reload()
+    await page.get_by_role("navigation", name="設定の分類").get_by_text("環境", exact=True).click()
+    row = page.locator('[data-setting="agents_concurrency"]')
+    await _open_setting(row)
+    await row.get_by_label("browser-test", exact=True).fill(concurrency)
+    await row.get_by_role("button", name="保存").click()
+    await expect(row.locator("[data-row-result]")).to_have_text(
+        f"保存しました: {concurrency}（既定値と同じため保存値を外した）。"
+    )
+    await expect(row.get_by_role("alert")).to_have_count(0)
+    await expect(row.locator(".settings-row-note")).to_have_text("実効値: 3x（AGENT_TOOLKIT_CONFIG_AGENTS_CONCURRENCY）")
+    assert "agents_concurrency" not in config_settings.load_config()
+    config.save_mutable_settings({"agents_concurrency": "2.5x"})
+    await page.reload()
+    await page.get_by_role("navigation", name="設定の分類").get_by_text("環境", exact=True).click()
+    await _open_setting(row)
+    await row.get_by_role("button", name="既定値に戻す", exact=True).click()
+    await expect(row.locator("[data-row-result]")).to_have_text("保存値を外しました。")
+    await expect(row.get_by_role("alert")).to_have_count(0)
+    assert "agents_concurrency" not in config_settings.load_config()
+    monkeypatch.delenv("AGENT_TOOLKIT_CONFIG_AGENTS_CONCURRENCY")
+    await page.reload()
+    await page.get_by_role("navigation", name="設定の分類").get_by_text("環境", exact=True).click()
+    for key in ("agents_concurrency", "claude_code_mode"):
+        row = page.locator(f'[data-setting="{key}"]')
+        await _open_setting(row)
+        await expect(row.locator(".settings-row-note")).to_have_text("既定値に従う")
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -398,7 +527,7 @@ async def test_settings_engine_order_shows_reordered_candidates_and_applies(
     await playwright.async_api.expect(apply).to_be_disabled()
     await playwright.async_api.expect(apply).to_be_focused()
     assert all(
-        config_settings.load_config()[name] == value
+        config.resolve_mutable_setting(name) == value
         for name, value in config_settings.ENGINE_ORDER_MODELS["claude-primary"].items()
     )
     await playwright.async_api.expect(engine_order.locator("td.engine-order-changed")).to_have_count(0)
@@ -412,9 +541,9 @@ async def test_settings_engine_order_shows_reordered_candidates_and_applies(
 async def test_settings_lists_only_the_host_model_catalogs(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(config, "refresh_model_catalogs", lambda: None)
+    monkeypatch.setattr(config_stage_models, "refresh_model_catalogs", lambda: None)
     monkeypatch.setattr(
-        config.model_catalog, "cached", lambda engine: {"catalog-model": ["high"]} if engine == "codex" else None
+        config_screen.model_catalog, "cached", lambda engine: {"catalog-model": ["high"]} if engine == "codex" else None
     )
     remotes = _remotes(tmp_path, monkeypatch, ("other-host", "offline"))
     remotes.failures["offline"] = OSError("offline")
@@ -507,7 +636,7 @@ class _FakeRemotes:
 
 def _remotes(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, names: tuple[str, ...]) -> _FakeRemotes:
     config_settings.save_config({"remote_hosts": json.dumps(list(names)), "serve_host": "local-host"})
-    remotes = _FakeRemotes(config.settings_snapshot(tmp_path), {name: {"serve_host": f"{name}-host"} for name in names})
+    remotes = _FakeRemotes(config_screen.settings_snapshot(tmp_path), {name: {"serve_host": f"{name}-host"} for name in names})
     remotes.install(monkeypatch)
     return remotes
 
@@ -687,8 +816,8 @@ async def test_repository_separates_shared_and_per_host_attributes(
 ) -> None:
     repo = "github.com/example/project"
     remotes = _remotes(tmp_path, monkeypatch, ("alpha",))
-    config.update_settings({"action": "repo", "operation": "add", "repo": repo, "edit": "deny"})
-    remotes.local = config.settings_snapshot(tmp_path)
+    config_screen.update_settings({"action": "repo", "operation": "add", "repo": repo, "edit": "deny"})
+    remotes.local = config_screen.settings_snapshot(tmp_path)
     remotes.repositories["alpha"] = {repo: {"edit": "deny", "path": "/srv/alpha-clone", "process_loop": False}}
     page = screen_harness.page
     await page.set_viewport_size({"width": 1280, "height": 900})
@@ -822,7 +951,7 @@ async def test_long_repository_name_keeps_edit_permission_visible(
 ) -> None:
     repo = "github.com/example/" + "very-long-repository-name-" * 12
     _remotes(tmp_path, monkeypatch, ())
-    config.update_settings({"action": "repo", "operation": "add", "repo": repo, "edit": "awi"})
+    config_screen.update_settings({"action": "repo", "operation": "add", "repo": repo, "edit": "awi"})
     page = screen_harness.page
     await page.set_viewport_size({"width": width, "height": 900})
     await page.goto(screen_harness.base_url + "/settings")

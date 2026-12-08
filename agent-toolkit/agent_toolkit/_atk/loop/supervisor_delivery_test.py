@@ -5,17 +5,20 @@
 
 from __future__ import annotations
 
-import datetime
 import json
 import pathlib
 from typing import Any
 
 import pytest
 
+from agent_toolkit._atk.loop import message_box, supervisor_records
 from agent_toolkit._atk.loop import supervisor as sv
-from agent_toolkit._atk.loop import supervisor_inbox, supervisor_records
 from agent_toolkit._atk.loop.supervisor_test import NOW, Crash, FakeOps, _ids, _started
 from agent_toolkit._common import service_load
+from agent_toolkit._testing import quota_failure_samples as samples
+from agent_toolkit._testing.message_box_support import boxed, put
+
+pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
 
 @pytest.fixture(name="ops")
@@ -23,11 +26,14 @@ def _ops(tmp_path: pathlib.Path) -> FakeOps:
     return FakeOps(tmp_path)
 
 
-def test_usage_limit_failure_waits_for_the_reset_instead_of_rotating(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+def test_usage_limit_failure_waits_for_the_reset_instead_of_rotating(
+    tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """待つ上限が残高不足と同居する失敗は、候補を変えずに解除を待つ（待てば回復する接続があるため）。  pyfltr: allow-comment"""
     supervisor, orchestrator = _started(tmp_path, ops)
     resets = NOW + 3 * 3600
     ops.status[orchestrator] = "failed"
-    ops.limits[orchestrator] = resets
+    ops.quota[orchestrator] = samples.waiting_quota(monkeypatch, tmp_path, resets_at=int(resets))
     ops.end("worker-a")
     for offset in (10, 600, 3 * 3600 - 1):
         assert supervisor.step(NOW + offset, "gen-1") == "continue"
@@ -37,6 +43,7 @@ def test_usage_limit_failure_waits_for_the_reset_instead_of_rotating(tmp_path: p
     assert supervisor.step(resets, "gen-1") == "continue"
     successor = supervisor.state.orchestrator
     assert ops.stopped == [orchestrator] and successor not in (None, orchestrator)
+    assert "excluded_engines" not in ops.arguments[-1], "待つ上限では候補を変えない"
     assert supervisor.state.orchestrators[-1]["reason"] == "利用上限の解除を待った後の再開"
     ops.status[successor] = "completed"
     supervisor.step(resets + 10, "gen-1")
@@ -44,7 +51,7 @@ def test_usage_limit_failure_waits_for_the_reset_instead_of_rotating(tmp_path: p
 
 
 def test_usage_limit_without_a_reset_time_waits_the_default_interval_and_never_stops(
-    tmp_path: pathlib.Path, ops: FakeOps
+    tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     supervisor, _ = _started(tmp_path, ops)
     now = NOW
@@ -52,7 +59,7 @@ def test_usage_limit_without_a_reset_time_waits_the_default_interval_and_never_s
         current = supervisor.state.orchestrator
         assert current is not None
         ops.status[current] = "failed"
-        ops.limits[current] = None
+        ops.quota[current] = samples.waiting_quota(monkeypatch, tmp_path, resets_at=None)
         now += 10
         assert supervisor.step(now, "gen-1") == "continue"
         assert supervisor.state.orchestrator == current
@@ -62,62 +69,32 @@ def test_usage_limit_without_a_reset_time_waits_the_default_interval_and_never_s
     assert not ops.notified and not (tmp_path / "supervisor" / "stopped.json").exists()
 
 
-def test_stop_request_is_honored_while_waiting_for_the_usage_limit(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+def test_stop_request_is_honored_while_waiting_for_the_usage_limit(
+    tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch
+) -> None:
     supervisor, orchestrator = _started(tmp_path, ops)
     ops.status[orchestrator] = "failed"
-    ops.limits[orchestrator] = None
+    ops.quota[orchestrator] = samples.waiting_quota(monkeypatch, tmp_path, resets_at=None)
     supervisor.step(NOW + 10, "gen-1")
     (tmp_path / "supervisor" / "stop.json").write_text("{}", encoding="utf-8")
     assert supervisor.step(NOW + 20, "gen-1") == "stop"
     assert ops.started == ["orchestrator:0"]
 
 
-_RESET = datetime.datetime(2027, 1, 15, 8, tzinfo=datetime.UTC).timestamp()
-
-
-@pytest.mark.parametrize(
-    ("shown", "expected"),
-    [
-        pytest.param(
-            {
-                "status": "failed",
-                "error": {
-                    "message": "Claude usage limit reached",
-                    "apiErrorStatus": 429,
-                    "usageLimit": {"type": "seven_day", "resetsAt": "2027-01-15T08:00:00+00:00"},
-                },
-            },
-            (True, _RESET),
-            id="claude-weekly",
-        ),
-        pytest.param({"status": "failed", "error": {"codexErrorInfo": "usageLimitExceeded"}}, (True, None), id="codex"),
-        pytest.param(
-            {"status": "failed", "api_error": {"type": "usage_limit", "resets_at": "2027-01-15T08:00:00+00:00"}},
-            (True, _RESET),
-            id="api-error",
-        ),
-        pytest.param({"status": "failed", "error": {"message": "process exited 1"}}, (False, None), id="other"),
-        pytest.param({"status": "failed"}, (False, None), id="no-error"),
-    ],
-)
-def test_usage_limit_is_read_from_the_shown_session(shown: dict[str, Any], expected: tuple[bool, float | None]) -> None:
-    assert supervisor_records.usage_limit(shown) == expected
-
-
-def _restarted(tmp_path: pathlib.Path, ops: FakeOps, now: float) -> sv.Supervisor:
+def _restarted(tmp_path: pathlib.Path, ops: FakeOps, now: float, box: pathlib.Path | None = None) -> sv.Supervisor:
     """kill -9の後の起動し直し。状態はファイルから読み直す。  pyfltr: allow-comment"""
-    again = sv.Supervisor(tmp_path / "supervisor", ops)
+    again = sv.Supervisor(tmp_path / "supervisor", ops, box=box)
     again.step(now, "gen-1")
     return again
 
 
 @pytest.mark.parametrize("reply", ["reply_handoff_required", "reply_ambiguous"])
-def test_an_undeliverable_message_goes_to_the_successor(tmp_path: pathlib.Path, ops: FakeOps, reply: str) -> None:
-    supervisor, orchestrator = _started(tmp_path, ops)
+def test_an_undeliverable_message_goes_to_the_successor(
+    tmp_path: pathlib.Path, ops: FakeOps, reply: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    supervisor, orchestrator, notes = boxed(tmp_path, ops, monkeypatch)
     ops.end("worker-a")
-    inbox = tmp_path / "supervisor" / "inbox"
-    inbox.mkdir()
-    (inbox / "1.json").write_text(json.dumps({"text": "lane-02を止めて"}), encoding="utf-8")
+    put(notes, "lane-02を止めて")
     ops.status[orchestrator] = "completed"
     ops.replies = [reply]
     supervisor.step(NOW + 10, "gen-1")
@@ -197,48 +174,45 @@ def test_unconfirmed_wake_survives_restart(tmp_path: pathlib.Path, ops: FakeOps)
     assert again.state.orchestrator not in (None, orchestrator) and ops.stopped == [orchestrator]
 
 
-def test_a_crash_after_delivery_repeats_items_with_the_same_ids(tmp_path: pathlib.Path, ops: FakeOps) -> None:
-    supervisor, orchestrator = _started(tmp_path, ops)
+def test_a_crash_after_delivery_repeats_items_with_the_same_ids(
+    tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    supervisor, orchestrator, notes = boxed(tmp_path, ops, monkeypatch)
     ops.end("worker-a")
-    inbox = tmp_path / "supervisor" / "inbox"
-    inbox.mkdir()
-    (inbox / "1.json").write_text(json.dumps({"text": "lane-02を止めて"}), encoding="utf-8")
+    ident = put(notes, "lane-02を止めて")
     ops.status[orchestrator] = "completed"
     ops.crash_after = "send"
     with pytest.raises(Crash):
         supervisor.step(NOW + 10, "gen-1")
 
     ops.status[orchestrator] = "completed"
-    _restarted(tmp_path, ops, NOW + 20)
+    _restarted(tmp_path, ops, NOW + 20, notes)
     first, second = (_ids(text) for _, text in ops.sent)
-    assert first == second == ["end-1", "msg-1"], "失わず、重複は同じIDで届くのでオーケストレーターが無視できる"
+    assert first == second == ["end-1", ident], "失わず、重複は同じIDで届くのでオーケストレーターが無視できる"
 
 
-def test_a_crash_before_moving_the_inbox_file_keeps_one_item(
+def test_a_crash_after_pushing_the_mark_keeps_one_item(
     tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    supervisor, orchestrator = _started(tmp_path, ops)
-    inbox = tmp_path / "supervisor" / "inbox"
-    inbox.mkdir()
-    for name in ("1", "2"):
-        (inbox / f"{name}.json").write_text(json.dumps({"text": f"指示{name}"}), encoding="utf-8")
-    moved: list[str] = []
+    """配達の印をpushした後、状態を保存する前に落ちても、起動し直した後に1回だけ届く。  pyfltr: allow-comment"""
+    supervisor, orchestrator, notes = boxed(tmp_path, ops, monkeypatch)
+    first, second = put(notes, "指示1"), put(notes, "指示2")
+    real = message_box.claim
 
-    def move(source: pathlib.Path, target: pathlib.Path) -> None:
-        if moved:
-            raise Crash("移動の途中")
-        moved.append(source.name)
-        source.rename(target)
+    def claim(*args: Any, **kwargs: Any) -> message_box.View | None:
+        real(*args, **kwargs)
+        raise Crash("印のpushの後")
 
-    monkeypatch.setattr(supervisor_inbox.shutil, "move", move)
+    monkeypatch.setattr(message_box, "claim", claim)
     with pytest.raises(Crash):
         supervisor.step(NOW + 5, "gen-1")
-    monkeypatch.undo()
+    monkeypatch.setattr(message_box, "claim", real)
 
     ops.status[orchestrator] = "completed"
-    _restarted(tmp_path, ops, NOW + 10)
-    assert [_ids(text) for _, text in ops.sent] == [["msg-1", "msg-2"]]
-    assert not list(inbox.glob("*.json"))
+    again = _restarted(tmp_path, ops, NOW + 10, notes)
+    ops.status[orchestrator] = "completed"
+    again.step(NOW + 20, "gen-1")
+    assert [_ids(text) for _, text in ops.sent] == [[first, second]]
 
 
 def test_items_accepted_before_a_crash_reach_the_successor_with_the_same_ids(tmp_path: pathlib.Path, ops: FakeOps) -> None:

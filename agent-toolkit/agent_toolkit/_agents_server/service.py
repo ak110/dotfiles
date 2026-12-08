@@ -311,6 +311,8 @@ async def _rpc(
             result = None
         elif operation == "request_retire":
             result = coordinator.request_retire()
+        elif operation == "resource_held" and isinstance(arguments, dict):
+            result = coordinator.resource_held(arguments["resource_id"])
         elif operation == "parent_sessions" and isinstance(arguments, dict):
             result = await coordinator.parent_sessions(arguments["parent"], bool(arguments["include_terminated"]))
         elif operation == "ping":

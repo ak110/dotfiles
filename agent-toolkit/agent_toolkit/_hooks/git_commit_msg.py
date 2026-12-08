@@ -186,7 +186,29 @@ def _push_format_violations(refs: bytes, original: dict[str, str]) -> list[tuple
     return found
 
 
+_PUSH_CHECK_KEY = "agent-toolkit.pushFormatCheck"
+
+
+def _push_check_disabled(original: dict[str, str]) -> bool:
+    """別の場所で公開済みの履歴を取り込むリポジトリが、設定で検査を外したかを返す。pyfltr: allow-comment"""
+    result = git_command.run(
+        ["config", "--type=bool", "--get", _PUSH_CHECK_KEY],
+        env=original,
+        capture_output=True,
+        check=False,
+        text=True,
+        recover_stale_lock=False,
+    )
+    return result.returncode == 0 and result.stdout.strip() == "false"
+
+
 def _check_push(refs: bytes, original: dict[str, str]) -> int:
+    if _push_check_disabled(original):
+        next_action.report(
+            f"情報: `{_PUSH_CHECK_KEY}`がfalseのため、pushするcommitの書式を検査しない。",
+            next_action=f"検査を戻す時は`git config --unset {_PUSH_CHECK_KEY}`を実行してください。",
+        )
+        return 0
     try:
         found = _push_format_violations(refs, original)
         head = _git_text(original, "rev-parse", "HEAD").strip() if found else ""

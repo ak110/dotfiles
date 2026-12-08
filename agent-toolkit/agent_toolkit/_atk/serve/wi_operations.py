@@ -42,6 +42,7 @@ from agent_toolkit._common.markdown_headings import normalize_newlines, top_leve
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.wi_layout import DATED_NAME
 from agent_toolkit._git import remote as _git_remote
+lazy from agent_toolkit._atk.wi import listing as wi_listing
 
 type JsonObject = dict[str, typing.Any]
 
@@ -398,6 +399,8 @@ class Operations:
 
     def _entries(self, filters: dict[str, str]) -> tuple[list[dict[str, object]], list[dict[str, str]]]:
         result: list[dict[str, object]] = []
+        # 所有者の判定はプロセスと登録簿の観測で変わるため、項目のキャッシュに含めず照会ごとに出す。  # pyfltr: allow-comment
+        owners = wi_listing.OwnerView()
         waiting = filters.get("view") == "waiting"
         if waiting:
             filters = {key: value for key, value in filters.items() if key in {"view", "page", "target_repo"}}
@@ -521,6 +524,7 @@ class Operations:
                     "blocked": reason is not None or (processable and answered and filename in readiness.unconfirmed_branches),
                     "blocked_reason": reason,
                     "waiting_for_answer": reason is not None and filename in readiness.unanswered_uwi_waits,
+                    "owner": owners.describe(filename, metadata) if indexed.state == wi_constants.WI_STATE_PROCESSING else None,
                     **_branch_field(item_branch),
                 }
             )
@@ -593,6 +597,9 @@ class Operations:
             detail_entry = {
                 **_entry(path, kind or "unknown", state, text, metadata, body),
                 **_branch_field(_target_branch(metadata, metadata.get("target_repo"), wi_branches.registry())),
+                "owner": wi_listing.OwnerView().describe(path.name, metadata)
+                if state == wi_constants.WI_STATE_PROCESSING
+                else None,
             }
             display_text = wi_observation_record.for_display(text)
             if kind == wi_constants.WI_TYPE_UWI and uwi_mutations.ANSWER_MARKER in text:

@@ -34,16 +34,6 @@ _returnable_filename_completer = _wi_filenames.make_filename_completer(
 _uwi_filename_completer = _wi_filenames.make_filename_completer(_wi_constants.WI_ACTIVE_STATES, _wi_constants.WI_TYPE_UWI)
 
 
-def _cooldown_days(value: str) -> int:
-    try:
-        days = int(value)
-    except ValueError as error:
-        raise _cli_support.argument_type_error(f"整数ではない: {value}", "3以上の整数を指定する") from error
-    if days < 3:
-        raise _cli_support.argument_type_error(f"3未満の値: {value}", "3以上の整数を指定する")
-    return days
-
-
 def _nonnegative_finite_float(value: str) -> float:
     try:
         parsed = float(value)

@@ -6,11 +6,17 @@ AWIの原因分析の保存時の検査（`_plan/structure/sections_bugs.py`）�
 
 import re
 
-ADOPTED_KINDS = ("原因の除去", "入力の制限", "判断の集約", "設計", "自動検出", "確認項目", "手順", "文書")
+ADOPTED_KINDS = ("原因の除去", "入力の制限", "判断の集約", "設計", "自動検出", "確認項目", "文書")
 
 NOT_ADOPTED_KINDS = ("非欠陥", "処置済み", "被覆", "所有範囲外", "見送り")
 
 UNRESOLVED_KIND = "引き継ぎ"
+
+RETIRED_KINDS = ("手順",)
+"""採る策から外した語。後に残る成果物を名指さずに書けたため外した。
+
+保存済みの記録の読み取りと、原因分析を変えない編集では受け付ける。 pyfltr: allow-comment
+"""
 
 PREVENTION_KINDS = (*ADOPTED_KINDS, *NOT_ADOPTED_KINDS, UNRESOLVED_KIND)
 
@@ -33,6 +39,14 @@ KINDS_GUIDANCE = (
 
 def starts_with_kind(text: str) -> bool:
     return _KIND_HEAD.match(text.lstrip(_LEADING_DECORATION)) is not None
+
+
+_RETIRED_HEAD = re.compile("(?:" + "|".join(re.escape(kind) for kind in RETIRED_KINDS) + r")(?=$|[\s:：、。,（(*_`])")
+
+
+def retired_kind(text: str) -> str | None:
+    match = _RETIRED_HEAD.match(text.lstrip(_LEADING_DECORATION))
+    return match.group(0) if match is not None else None
 
 
 # 2つ目以降の策の語は、文の区切りの直後に置かれたものだけを数え、要旨の中の語と取り違えない。  pyfltr: allow-comment

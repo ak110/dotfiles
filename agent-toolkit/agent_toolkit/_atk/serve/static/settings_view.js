@@ -28,9 +28,13 @@ export function hostLabel(name) {
   return name || SERVE_HOST;
 }
 
+// 一時指定か環境変数が保存値と既定値より優先しているか。  pyfltr: allow-comment
+function overridden(item) {
+  return item.source === "一時指定" || Boolean(item.source?.startsWith("AGENT_TOOLKIT_CONFIG_"));
+}
+
 function reflection(key, item, data) {
-  const {source} = item;
-  if (source === "一時指定" || source?.startsWith("AGENT_TOOLKIT_CONFIG_")) return "上書きの解除後";
+  if (overridden(item)) return "上書きの解除後";
   if (data.listen?.[key] && data.listen[key][1] !== "atk config") return "起動時の指定を外して再起動した後";
   if (key === "remote_hosts") return "保存後。計画・セッションは次回起動時";
   if (key.startsWith("serve_")) return "次回のatk serve起動時";
@@ -252,16 +256,44 @@ export function createSettingsView({content, navigation, actions}) {
       row.inputs = [input];
       row.saved = undefined;
       reconcileInputs(row, settingRowValues(key, item));
+      syncDefaultControl(row, key, item);
       notes.push(...valueNotes(row, key, item));
     }
     showNote(row, notes);
   }
 
+  // 保存値のある行にだけ既定値へ戻す操作を出す。`pinned`を返さない旧版のホストには出さない。  pyfltr: allow-comment
+  function syncDefaultControl(row, key, item) {
+    const value = row.element.querySelector(".settings-host-value");
+    if (!item.pinned) {
+      // 押した直後に消えるボタンのフォーカスがBODYへ移らないよう、同じ端末の値の欄へ引き継ぐ。  pyfltr: allow-comment
+      const focused = row.clearButton !== undefined && row.clearButton === document.activeElement;
+      row.clearButton?.remove();
+      row.clearButton = undefined;
+      if (focused) row.inputs[0]?.focus();
+      return;
+    }
+    if (!row.clearButton) {
+      row.clearButton = button("既定値に戻す", () => {
+        void actions.run(row.host, {action: "clear", key, expected: row.saved}, row.result, "保存値を外しました。");
+      }, "button-secondary");
+      // 名前は表示どおりに保ち、どの端末の行かは端末名のラベルで補う。  pyfltr: allow-comment
+      const label = row.element.querySelector("label");
+      label.id ||= `settings-host-label-${++fieldCount}`;
+      row.clearButton.setAttribute("aria-describedby", label.id);
+    }
+    if (row.clearButton.parentElement !== value) value.append(row.clearButton);
+  }
+
   function valueNotes(row, key, item) {
     const notes = [];
+    // 同じ値でも優先元がある間は既定値の変更に従わないため、「既定値に従う」と出さずに優先元を示す。  pyfltr: allow-comment
+    if (item.pinned || (item.pinned === false && !overridden(item))) notes.push(item.pinned ? "固定" : "既定値に従う");
     const running = row.host ? undefined : data("")?.listen?.[key];
     if (running && String(running[0]) !== item.effective) notes.push(`実行中: ${running[0]}（${running[1]}）`);
-    if (item.saved !== item.effective) notes.push(`実効値: ${valueLabel(key, item, item.effective)}（${item.source}）`);
+    if (item.saved !== item.effective || overridden(item)) {
+      notes.push(`実効値: ${valueLabel(key, item, item.effective)}（${item.source}）`);
+    }
     if (item.error) notes.push(item.error);
     return notes;
   }
@@ -278,6 +310,7 @@ export function createSettingsView({content, navigation, actions}) {
       return;
     }
     reconcileInputs(row, settingRowValues(key, item));
+    syncDefaultControl(row, key, item);
     showNote(row, valueNotes(row, key, item));
   }
 
@@ -295,7 +328,9 @@ export function createSettingsView({content, navigation, actions}) {
     row.describe = () => {
       const item = data(host)?.settings?.[record.key];
       if (!item) return "保存しました。";
-      return `保存しました: ${valueLabel(record.key, item, item.saved)}。`;
+      // 実効値の状態は行の注記が優先元とともに示すため、操作結果は保存値の事実だけを述べる。  pyfltr: allow-comment
+      const following = item.pinned === false ? "（既定値と同じため保存値を外した）" : "";
+      return `保存しました: ${valueLabel(record.key, item, item.saved)}${following}。`;
     };
     return row;
   }
@@ -382,7 +417,7 @@ export function createSettingsView({content, navigation, actions}) {
   function updateDetails(record, key, item) {
     const lines = [];
     if (item.format && !item.choices?.length && key !== "serve_port") lines.push(`形式: ${item.format}`);
-    if (item.default !== undefined) lines.push(`初期値: ${item.default || "未指定"}`);
+    if (item.default !== undefined) lines.push(`既定値: ${item.default || "未指定"}`);
     const timing = reflection(key, item, data(""));
     if (timing) lines.push(`反映: ${timing}`);
     if (item.environment && item.import_status) lines.push(item.import_status);
@@ -418,6 +453,14 @@ export function createSettingsView({content, navigation, actions}) {
     }
     record.block.toggleAttribute("data-shared", sharedWith(key, ""));
     record.current.textContent = summaryValue(key);
+    const pinned = wanted.some(([host]) => data(host)?.settings?.[key]?.pinned);
+    if (pinned && !record.pinnedBadge) {
+      record.pinnedBadge = element("span", "固定", "settings-account-badge secondary-text");
+      record.current.after(record.pinnedBadge);
+    } else if (!pinned) {
+      record.pinnedBadge?.remove();
+      record.pinnedBadge = undefined;
+    }
     record.submit.hidden = ![...record.hostRows.values()].some(row => row.inputs.length);
   }
 

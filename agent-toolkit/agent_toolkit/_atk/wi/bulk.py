@@ -73,6 +73,7 @@ def bulk_apply_entries(
     source: Iterable[str] | None,
     actor_is_agent: bool,
     apply_fn: bulk_sync.ApplyCandidates,
+    user_instruction: bool = False,
 ) -> list[str]:
     """対象リポジトリの候補を一覧表示し、確認後に一括でその操作を適用する。  pyfltr: allow-comment
 
@@ -80,7 +81,7 @@ def bulk_apply_entries(
     適用の直前は`skip_pull`によらずremote同期し、確認済みで内容が変わらない項目だけへ適用する。
     """
     label = BULK_ACTION_LABELS[action]
-    source_states = bulk_source_states(action, actor_is_agent=actor_is_agent)
+    source_states = bulk_source_states(action, actor_is_agent=actor_is_agent, user_instruction=user_instruction)
     normalized_repos = tuple(dict.fromkeys(resolve_repo_id(repo) for repo in target_repo))
 
     def select() -> list[_wi_entries.EntryRecord]:

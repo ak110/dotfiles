@@ -14,6 +14,7 @@ from agent_toolkit._atk import (
     config_repositories,
     config_repositories_cli,
     config_repository_readers,
+    config_screen,
     config_settings,
     config_shared_migration,
 )
@@ -136,6 +137,47 @@ def test_settings_reach_other_clone_but_host_values_stay(hosts, capsys):
     assert hosts.local("b") == {}
 
 
+def test_clear_removes_shared_and_leftover_host_values_for_every_clone(hosts, capsys):
+    hosts.use("a")
+    assert _main(hosts.tmp_path, "config", "set", "claude_code_mode", "false") == 0
+    hosts.write_local("a", {"claude_code_mode": "false", "serve_port": "30001"})
+    assert _main(hosts.tmp_path, "config", "set", "claude_code_mode", "--clear") == 0
+    shared = json.loads((hosts.notes["a"] / config_settings.SHARED_SETTINGS_FILENAME).read_text(encoding="utf-8"))
+    assert "claude_code_mode" not in shared
+    assert hosts.local("a") == {"serve_port": "30001"}
+    hosts.use("b")
+    capsys.readouterr()
+    assert _main(hosts.tmp_path, "config", "get", "claude_code_mode") == 0
+    assert capsys.readouterr().out == config_settings.MUTABLE_KEY_DEFAULTS["claude_code_mode"] + "\n"
+    assert _main(hosts.tmp_path, "config", "set", "review_model", "codex:sol/medium") == 0
+    assert _main(hosts.tmp_path, "config", "set", "review_model", config_settings.MUTABLE_KEY_DEFAULTS["review_model"]) == 0
+    shared = json.loads((hosts.notes["b"] / config_settings.SHARED_SETTINGS_FILENAME).read_text(encoding="utf-8"))
+    assert "review_model" not in shared
+
+
+def test_broken_host_settings_fail_every_default_restore_without_touching_shared_values(hosts, capsys):
+    hosts.use("a")
+    assert _main(hosts.tmp_path, "config", "set", "claude_code_mode", "false") == 0
+    shared_path = hosts.notes["a"] / config_settings.SHARED_SETTINGS_FILENAME
+    shared_before = shared_path.read_text(encoding="utf-8")
+    head_before = git.run_git(hosts.notes["a"], "rev-parse", "HEAD").stdout
+    local_path = hosts.tmp_path / "host-a" / "config" / config_settings.CONFIG_FILENAME
+    local_path.parent.mkdir(parents=True, exist_ok=True)
+    local_path.write_text("{broken", encoding="utf-8")
+    default = config_settings.MUTABLE_KEY_DEFAULTS["claude_code_mode"]
+    assert _main(hosts.tmp_path, "config", "set", "claude_code_mode", "--clear") == 2
+    assert _main(hosts.tmp_path, "config", "set", "claude_code_mode", default) == 2
+    with pytest.raises(next_action.ActionableError, match="設定ファイル"):
+        config_screen.update_settings({"action": "clear", "key": "claude_code_mode"})
+    assert shared_path.read_text(encoding="utf-8") == shared_before
+    assert git.run_git(hosts.notes["a"], "rev-parse", "HEAD").stdout == head_before
+    assert local_path.read_text(encoding="utf-8") == "{broken"
+    hosts.use("b")
+    capsys.readouterr()
+    assert _main(hosts.tmp_path, "config", "get", "claude_code_mode") == 0
+    assert capsys.readouterr().out == "false\n"
+
+
 def test_show_does_not_contact_remote(hosts, monkeypatch):
     hosts.use("a")
     run_git = sync.run_git
@@ -216,14 +258,14 @@ def test_repository_path_recovers_while_a_legacy_reader_is_in_use(hosts, monkeyp
     hosts.write_local("b", {"repositories": json.dumps({repo: registered})})
     config_set = {"action": "repo", "operation": "set", "repo": repo}
     with pytest.raises(ValueError, match="同じorigin"):
-        config_module.update_settings({**config_set, "path": str(wrong)})
+        config_screen.update_settings({**config_set, "path": str(wrong)})
     assert _main(hosts.tmp_path, "config", "repos", "set", repo, "--path", str(wrong)) == 2
     assert json.loads(hosts.local("b")["repositories"]) == {repo: registered}
 
     assert _main(hosts.tmp_path, "config", "repos", "set", repo, "--path", str(clone)) == 0
     assert json.loads(hosts.local("b")["repositories"]) == {repo: {**values, "path": str(clone.resolve())}}
     second = _clone(hosts.tmp_path, "another-checkout", "https://example.test/team/proj.git")
-    config_module.update_settings({**config_set, "path": str(second)})
+    config_screen.update_settings({**config_set, "path": str(second)})
     expected = {repo: {**values, "path": str(second.resolve())}}
     assert json.loads(hosts.local("b")["repositories"]) == expected
     assert not (root / "state" / "services").exists()
@@ -341,7 +383,7 @@ def test_local_common_values_move_to_shared_on_next_run(hosts, capsys):
         "example.test/team/added": "shared",
         config_repositories.identifier(str(no_origin))[0]: "no-origin",
     }
-    assert config_module.settings_snapshot(hosts.tmp_path)["migration_notices"]
+    assert config_screen.settings_snapshot(hosts.tmp_path)["migration_notices"]
     config_repositories_cli._print_repositories(shown_b, {}, config_local_migration.notices())
     printed = capsys.readouterr().out
     assert "\n  共有設定への移行: " in printed and "共有の値" in printed
@@ -434,5 +476,5 @@ def test_repository_without_private_notes_stays_on_host(tmp_path, monkeypatch):
     assert _main(tmp_path, "config", "repos", "add", repo, "--edit", "awi") == 0
     assert json.loads(config_settings.load_config()["repositories"])[repo]["edit"] == "awi"
     assert config_settings.repository_scopes() == {repo: "no-shared"}
-    snapshot = config_module.settings_snapshot(tmp_path)
+    snapshot = config_screen.settings_snapshot(tmp_path)
     assert snapshot["repository_scopes"] == {repo: config_settings.REPOSITORY_SCOPE_LABELS["no-shared"]}

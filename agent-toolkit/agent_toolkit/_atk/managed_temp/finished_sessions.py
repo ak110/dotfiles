@@ -12,7 +12,7 @@ from collections.abc import Callable, Mapping
 
 from agent_toolkit._atk.managed_temp import creation
 from agent_toolkit._atk.managed_temp.ownership import marked_owner_alive
-from agent_toolkit._atk.wi.constants import WI_LEASE_KEY, WI_STATE_PROCESSING, WI_STATES
+from agent_toolkit._atk.wi.constants import WI_LEASE_KEY, WI_OWNER_KEY, WI_STATE_PROCESSING, WI_STATES
 from agent_toolkit._common import private_notes, process_identity, registry_index, session_activity, session_registry, wi_layout
 
 _FINISHED = frozenset({session_registry.Resolution.TERMINAL, session_registry.Resolution.RELEASED})
@@ -75,7 +75,10 @@ def _ancestor_alive(session_id: str, entries: Mapping[str, registry_index.Entry]
 
 
 def processing_sessions(notes: pathlib.Path) -> set[str]:
-    """processingのWIの`lease`が指す会話IDを返す。読めなければ`OSError`か`ValueError`を送出する。  pyfltr: allow-comment"""
+    """processingのWIの所有（`owner`と旧版の`lease`）が指す会話IDを返す。
+
+    読めなければ`OSError`か`ValueError`を送出する。  pyfltr: allow-comment
+    """
     try:
         notes.stat()
     except FileNotFoundError:
@@ -93,7 +96,7 @@ def processing_sessions(notes: pathlib.Path) -> set[str]:
 
 
 def _lease_session(text: str) -> str | None:
-    """frontmatterの`state`と`lease`の`session`を行から読む。  pyfltr: allow-comment
+    """frontmatterの`state`と、所有（`owner`か旧版の`lease`）の`session`を行から読む。  pyfltr: allow-comment
 
     YAMLの解析器は`update-dotfiles`など掃引を呼ぶ起動部分の依存に無いため、書き手（`atk wi start-processing`）の形だけを読む。
     """
@@ -111,9 +114,9 @@ def _lease_session(text: str) -> str | None:
         if not line.startswith((" ", "\t")):
             section = key
             top[key] = value
-        elif section == WI_LEASE_KEY:
-            lease[key] = value
-    session = lease.get("session")
+        elif section in {WI_LEASE_KEY, WI_OWNER_KEY} and line.startswith(("  session:", "\tsession:")):
+            lease[section] = value
+    session = lease.get(WI_LEASE_KEY) or lease.get(WI_OWNER_KEY)
     return session if top.get("state") == WI_STATE_PROCESSING and session else None
 
 

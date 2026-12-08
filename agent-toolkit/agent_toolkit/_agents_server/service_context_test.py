@@ -452,6 +452,49 @@ async def test_monitor_keeps_saving_state_while_migration_check_fails(monkeypatc
 
 
 @pytest.mark.asyncio
+async def test_monitor_advances_waits_quickly_but_checks_generation_once_per_second(monkeypatch, tmp_path):
+    """自動再開の待ちは0.1秒ごとに進め、世代の確認と心拍は1秒ごとに留める。 pyfltr: allow-comment
+
+    2026-12-08、euryaleで待ちのある間は監視の全体が0.1秒ごとに回り、世代の索引の照会が毎秒約56回になった。
+    """
+    from agent_toolkit._testing.agents_server_support import _manager_with_fake  # pylint: disable=import-outside-toplevel
+
+    async with _manager_with_fake("codex") as (manager, _backend):
+        manager.sessions["waiting"] = SessionState(session_id="waiting", cwd=str(tmp_path), status="running", engine="codex")
+        caller = runtime_environment.CallerContext({"HOME": str(tmp_path)}, tmp_path)
+        pool = service_context.ServiceManagers(state_root=tmp_path)
+        pool.conversations["parent"] = service_context.Conversation(manager, caller)
+        checks: list[float] = []
+        resumes: list[float] = []
+        heartbeats: list[float] = []
+        loop = asyncio.get_running_loop()
+
+        async def check() -> bool:
+            checks.append(loop.time())
+            return True
+
+        async def refresh_control_heartbeat() -> None:
+            heartbeats.append(loop.time())
+
+        async def auto_resume(**_kwargs) -> bool:
+            resumes.append(loop.time())
+            return True
+
+        pool.before_controls = check
+        monkeypatch.setattr(manager, "refresh_control_heartbeat", refresh_control_heartbeat)
+        monkeypatch.setattr(manager, "_process_auto_resume", auto_resume)
+        async with pool:
+            async with asyncio.timeout(10):
+                while len(checks) < 3:
+                    await asyncio.sleep(0.05)
+        manager.sessions.pop("waiting", None)
+    span = checks[-1] - checks[0]
+    assert span >= 0.9 * (len(checks) - 1)
+    assert len([moment for moment in resumes if checks[0] <= moment <= checks[-1]]) >= 10
+    assert len(heartbeats) <= len(checks)
+
+
+@pytest.mark.asyncio
 async def test_monitor_stops_reading_release_request_past_deadline(monkeypatch, tmp_path):
     """2026-12-01、5〜8日前に期限を過ぎた解放要求8件を、全ての管理サービスが毎秒読み直していた。 pyfltr: allow-comment"""
     from agent_toolkit._common import registry_requests  # pylint: disable=import-outside-toplevel

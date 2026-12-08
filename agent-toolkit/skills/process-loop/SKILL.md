@@ -27,16 +27,17 @@ process-loopは、ユーザーが望んだ要件を実装し、数時間後に�
 ## 制約
 
 - 状態は会話に持たず、毎turn次の読み取りとGitで読み直す。
-  担当の所有とWIのリースはスーパーバイザーの会話ID（`atk wi process-loop status`が示す）にあるので、担当の読み取りも`exec`で行う。
-  - 担当は`atk wi process-loop exec -- agents list --include-terminated`で読む。
-  - レーンは`atk wi process-loop exec -- lane delete --list`で読む。
+  担当とWIの所有はスーパーバイザーの会話ID（`atk wi process-loop status`が示す）にある。
+  オーケストレーターの会話から呼んだ`atk`は、`atk wi process-loop`自身を除いてスーパーバイザーの会話IDで動く。
+  - 担当は`atk agents list --include-terminated`で読む。
+  - レーンは`atk lane delete --list`で読む。
   - WIは`atk wi list`と`atk wi show`で読む。
 - レーン数を決めた時に、機械的に分からない増やさない理由を`atk wi process-loop judgment lane-reason --text '<理由>'`でprocess-loop画面に記録する。
   レーン数や理由が変われば更新し、理由が当てはまらなくなれば`judgment lane-reason --clear`で取り消す。
 - ユーザーの打ち手で判断が要るものは`atk wi process-loop judgment action --text '<打ち手>'`で記録し、解消したら`judgment action --clear`で取り消す。
   件数・利用枠など機械的な値は画面が集計するので、定期報告のために集め直したり転記したりしない。
 - レーンへの指示を改めた時と複数のレーンにまたがる判断を決めた時は、同じturnで`judgment directive`に対象・変えた条件・根拠を残す。
-- 所有を変える操作（`atk lane`、`atk agents`の起動・送信・停止、WIの状態の変更）は`atk wi process-loop exec -- <atkの引数>`で行う。
+- 所有を変える操作（`atk lane`、`atk agents`の起動・送信・停止、WIの状態の変更）も`atk`で行う。
   MCPツールでは担当を起動しない（所有がオーケストレーターの会話に付く）。
   `agents start`・`send-message`の引数は、シェルの展開を避けてクォートしたヒアドキュメントでファイルへ書き`--arguments-file`で渡す。
 - オーケストレーターの会話に書いてもユーザーは答えない。
@@ -75,7 +76,7 @@ process-loopは、ユーザーが望んだ要件を実装し、数時間後に�
 - 担当は相の区切りを`atk lane report`のファイルで報告する（`agent-toolkit:delegate/roles/exec.subagent.md`「レーンの相の報告」）。
   オーケストレーターは報告とGitの事実を読み、計画を受け入れたら`instruction: 実装開始`、統合準備を受け入れたら`instruction: 統合許可`と承認HEADの`supplement`を`agents send-message`で送る。
   `統合許可`の前に`agent-toolkit:process-wi/SKILL.md`「統合の許可（オーケストレーター）」を読み、伝言の「集約の候補」の組は同節でまとめて渡す。
-- 公開の実行者と時機は`agent-toolkit:process-wi/SKILL.md`「公開の時機と単位（オーケストレーターの判断基準）」に従う。
+- 公開の実行者と時機は`agent-toolkit:process-wi/SKILL.md`「公開の時機と単位（オーケストレーターの判断基準）」「CI修正」に従う。
 - dotfilesの公開担当の返却を受けたら、`agent-toolkit:process-loop/references/dotfiles-publication.md`で公開単位ごとの全ホストの区分を検収する。
 - 統合と公開を終えたレーンは`atk lane delete`で片付ける。
 - 担当の中断・異常終了とオーケストレーターの交代で一次回収から漏れた資源は、`agent-toolkit:process-loop/references/resource-recovery.md`に従って回収する。
@@ -93,6 +94,7 @@ process-loopは、ユーザーが望んだ要件を実装し、数時間後に�
 
 - 交代の引き継ぎには、進行中の意図・約束・処理済みの伝言IDだけを書く。
 - 各turnの最終応答は委譲先の返却形式で、行ったことと次に待つ契機を短く書く。
+  改善点は届き方によらず、最終応答に一覧も処置も書かない。
 
 ## 判断基準
 
@@ -102,16 +104,15 @@ process-loopは、ユーザーが望んだ要件を実装し、数時間後に�
   - ユーザーの規範が個人プロジェクトの選定前の横断同期と依存更新の判定を定める環境では、そのプロジェクトを選ぶ前に判定する（同じHEADとロックファイルなら判定を再利用する）。
   - GitHub上の対象リポジトリは、`agent-toolkit:process-wi/SKILL.md`「オーケストレーターの手順」で監査担当の起動の要否を決め、終了はスーパーバイザーの伝言で受け取る。
 - 処理可能なマージ用AWI（`atk wi list --jsonl`の`has_merge_branch`で見分ける）は、通常のAWIの新しいレーンより先に統合レーンで扱う。
-  手順は`agent-toolkit:implement/SKILL.md`「process-loopのレーン」に従う。
+  手順と取り込みの失敗は`agent-toolkit:implement/SKILL.md`「process-loopのレーン」に従う。
 - 通常のWIは、依存の解消と古さ（古い順）を基準に選ぶ。
 - 対象・系統の範囲と所有の分け方は`agent-toolkit:process-wi`「対象と系統」、レーン数の上限、1レーンの件数の基本と減らす条件は`agent-toolkit:process-wi`「レーン分けと配分」に従う。
 - 並行するレーンの数は、この上限の内側で利用枠の残りと目的関数の制約で決める。
-  利用枠の保護（Claudeの週次枠、Codexの週次の取り置き）は該当エンジンのサブスクリプション接続の新規起動だけを止めるので、着手できるレーンは`agents start`で候補の選択を起動側に任せ、全候補の不可で失敗した時だけ見送って理由をturnの出力に残す。
+  利用枠の保護は該当エンジンの新規起動だけを止めるので、レーンは`agents start`で候補の選択を起動側に任せ、全候補の不可で失敗した時だけ見送って理由をturnの出力に残す。
 - 完成条件の表現が曖昧なWIは原要求から結果を復元し、外部の前提が欠けるWIは代替で補えるかを調べ、補えれば着手する。
-  復元できないWIと、補えない外部の前提が欠けるWI（依存が未解消など）は、理由、拾い直す契機、拾い直す主体をWIへ残して見送る。
-  見送りは未達や取り下げと別に扱い、ユーザーの操作・判断か合意済みの範囲の変更が要る時だけ、下の契機の経路でユーザーへ届ける。
-  契機は、時刻か外部の出来事なら契機付きの期限、先行項目の終了なら依存、作業で解ける条件なら担当の割り当て、ユーザーの判断なら事前承認型UWIへの依存、本文の不備なら編集のための保留と同じ手順での修正と解除とする（`agent-toolkit:manage-wi`「保留と本文修正」）。
+  復元できないWIと、補えない外部の前提が欠けるWIは、`agent-toolkit:manage-wi/references/wi-fields.md`「待ちの手段」のどれかを設定して見送り、理由を1行だけ`## 処理結果`に残す（本文の不備は着手して直す）。
   レーンの空きだけを待つ着手可能なWIは、そのままinboxに置く。
+- 期限を過ぎた再確認の候補は、割り当てる直前に`## 再確認の手順`で確かめ、成り立たなければ`atk wi edit <WI> --recheck`で待ち直す（作業が要る手順は最初の工程としてレーンへ渡す）。
 
 ### 検収
 
@@ -127,13 +128,12 @@ process-loopは、ユーザーが望んだ要件を実装し、数時間後に�
 改善点の採否と処置はオーケストレーターが決める（ユーザーへ問うのは本書「制約」の個別UWIに限る）。
 改善点の受付は`atk run-script improvement-intake`で、使い方は`agent-toolkit:report-to-user/SKILL.md`「作業中の改善点の報告」にある。
 受付にまだ無い改善点（担当の返却の`気付いた改善点:`の行など）は、WI投入担当へ渡す前を含め、原文を受付へ`capture`し、`decide`で処置（渡した担当、AWIのファイル名、見送り）と根拠を残す。
-turnの出力には改善点の一覧と処置を書かない。
 見送る時は同節の手順1の最小の調査（原因と影響）を済ませ、根拠を`decide --status discarded --reason`に残す。
-判断を後へ送るのは`agent-toolkit:atk-mode`「ユーザーの方針」の先送り条件に当たる時だけとし、再開条件付きのAWIにする。
+判断を後へ送るのは`agent-toolkit:atk-mode`「ユーザーの方針」の先送り条件に当たる時だけとしてAWIにし、条件があれば待ちの手段を設定する。
 
 ### 続行できない時
 
 - 環境や権限の欠けは原因を診断し、既存の隔離環境や認可済みの実行経路など許可された代替で続ける。
   ユーザーにしかできない操作か追加の認可が要る時だけ、1回の操作で答えられる問いにする。
-- WIの前提が崩れた時は、「選定」の見送りと同じく復元と代替を調べ、補えなければレーンを片付けて、理由、拾い直す契機、拾い直す主体をWIへ残す。
+- WIの前提が崩れた時は、「選定」の見送りと同じく復元と代替を調べ、補えなければレーンを片付けて、待ちの手段を設定して戻す。
 - マージ用AWIの取り込みの失敗は`agent-toolkit:implement/SKILL.md`「process-loopのレーン」に従う。

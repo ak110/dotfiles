@@ -3,7 +3,7 @@
 # requires-python = ">=3.15"
 # dependencies = []
 # ///
-"""statusline（`rust/claude-statusline/`配下）のバージョンとタグの判定を1か所で持つ。
+"""statusline（`rust/claude-statusline/`配下）のバージョンとタグの判定を1か所で持つ。  pyfltr: allow-comment
 
 `release-statusline.yaml`は`rust/claude-statusline/`配下に差分がある`master`のマージに対して
 タグ`statusline-v<version>`とGitHub Releaseを作成する。バージョンを据え置くと既存タグと衝突するため、
@@ -17,7 +17,9 @@
 - 比較先: 環境変数`CURRENT_SHA`があればそのcommit、無ければ作業ツリー（未commitの変更と未追跡ファイルを含む）とする。
   ローカル検証はcommit前にも実行されるため、作業ツリーを比較先にする
 - 差分が無ければ成功とし、差分があり基点と現在の`[package].version`が等しければ失敗とする
-- `cargo metadata --locked`で`Cargo.lock`との整合を確かめ、`statusline-v<version>`タグがoriginに既にあれば失敗とする
+- `cargo metadata --locked`で`Cargo.lock`との整合を確かめ、`statusline-v<version>`タグがoriginに既にあれば失敗とする。
+  比較先がcommitなら、そのcommitの`rust/claude-statusline/`を一時ディレクトリへ取り出して確かめ、
+  作業ツリーがどのcommitを指していても同じ判定にする
 
 `release-statusline.yaml`は次の2つの指定で同じ判定を使い、結果を`--github-output`のファイルへ`key=value`行で追記する。
 いずれも環境変数`CURRENT_SHA`のcommitを対象にし、マージ済みのcommitを公開するためバージョンの据え置きは検査しない。
@@ -42,6 +44,8 @@ import os
 import pathlib
 import subprocess
 import sys
+import tarfile
+import tempfile
 import tomllib
 
 _STATUSLINE_DIR = "rust/claude-statusline"
@@ -97,6 +101,31 @@ def _has_changes(repo_root: pathlib.Path, base: str, current: str | None) -> boo
     return bool(untracked)
 
 
+def _require_metadata(repo_root: pathlib.Path, metadata_command: collections.abc.Sequence[str], revision: str | None) -> None:
+    """`revision`（省略時は作業ツリー）のstatuslineで`cargo metadata --locked`を確かめる。  pyfltr: allow-comment"""
+    if revision is None:
+        _require(
+            subprocess.run(list(metadata_command), cwd=repo_root, capture_output=True, text=True, check=False),
+            "cargo metadata --locked",
+        )
+        return
+    with tempfile.TemporaryDirectory(prefix="statusline-metadata-") as temporary:
+        archive = subprocess.run(
+            ["git", "archive", "--format=tar", revision, "--", _STATUSLINE_DIR], cwd=repo_root, capture_output=True, check=False
+        )
+        if archive.returncode != 0:
+            detail = archive.stderr.decode("utf-8", errors="replace").strip()
+            raise CheckError(f"{revision}の{_STATUSLINE_DIR}の取り出しに失敗した（終了コード{archive.returncode}）: {detail}")
+        with tarfile.open(fileobj=io.BytesIO(archive.stdout)) as tar:
+            tar.extractall(temporary, filter="data")
+        manifest = str(pathlib.Path(temporary, _MANIFEST))
+        command = [manifest if part == _MANIFEST else part for part in metadata_command]
+        _require(
+            subprocess.run(command, cwd=repo_root, capture_output=True, text=True, check=False),
+            f"cargo metadata --locked（{revision}）",
+        )
+
+
 def _read_version(text: str) -> str:
     return str(tomllib.loads(text)["package"]["version"])
 
@@ -115,12 +144,14 @@ def check(
         return None
 
     base_version = _read_version(_require(_git(repo_root, "show", f"{base}:{_MANIFEST}"), "基点のCargo.tomlの取得"))
-    current_version = _read_version((repo_root / _MANIFEST).read_text(encoding="utf-8"))
+    if current:
+        current_version = _manifest_version_at(repo_root, current)
+    else:
+        current_version = _read_version((repo_root / _MANIFEST).read_text(encoding="utf-8"))
     if base_version == current_version:
         return "statuslineの変更にはCargo.tomlのバージョン更新が必要である。"
 
-    metadata = subprocess.run(list(metadata_command), cwd=repo_root, capture_output=True, text=True, check=False)
-    _require(metadata, "cargo metadata --locked")
+    _require_metadata(repo_root, metadata_command, current)
 
     tag = f"statusline-v{current_version}"
     tag_result = _git(repo_root, "ls-remote", "--exit-code", "--refs", "origin", f"refs/tags/{tag}")
@@ -169,8 +200,7 @@ def release_prepare(
     if not _has_changes(repo_root, base, current):
         print("statuslineの変更がないため、リリースを省略する。対応不要。")
         return None, {"changed": "false", "version": "", "tag": ""}
-    metadata = subprocess.run(list(metadata_command), cwd=repo_root, capture_output=True, text=True, check=False)
-    _require(metadata, "cargo metadata --locked")
+    _require_metadata(repo_root, metadata_command, current)
     version = _manifest_version_at(repo_root, current)
     tag = f"statusline-v{version}"
     failure, _ = _release_tag_failure(repo_root, tag, current)

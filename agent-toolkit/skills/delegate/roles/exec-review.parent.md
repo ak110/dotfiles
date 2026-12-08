@@ -53,7 +53,7 @@
 - 修正を指示する前は、exec-reviewの「レビュー修正」。
   自分で直す時は`agent-toolkit:exec-review/SKILL.md`「担当種別ごとの修正」（返却の書式は`agent-toolkit:exec-review/references/review-fix.md`）。
 - 再レビューへ進む前は、`agent-toolkit:exec-review/SKILL.md`「ラウンドの遷移」。
-  レビュー後にHEADが変わった時は`agent-toolkit:exec-review/SKILL.md`「HEADの更新と再レビューの要否」（比較コマンドは`agent-toolkit:exec-review/references/exec-review-head-update.md`）。
+  レビュー後にHEADが変わった時は`agent-toolkit:exec-review/SKILL.md`「HEADの更新と再レビューの要否」（比較コマンドは`agent-toolkit:exec-review/references/exec-review-launch.md`「HEADの比較コマンド」）。
 - `review_contract`を生成する時は`agent-toolkit:exec-review/SKILL.md`「`review_contract`の生成」（書式は`agent-toolkit:exec-review/references/review-contract.md`）。
   管理表の操作は同「指摘管理表」。
 - 収束を判定する前は、exec-reviewの「収束と統合への引渡し」。

@@ -13,6 +13,7 @@ from collections.abc import AsyncGenerator, Callable
 from typing import Any
 
 from agent_toolkit._agents_server import (
+    logging_config,
     resume_waits,
     retained_results,
     service_io,
@@ -23,11 +24,13 @@ from agent_toolkit._agents_server import (
     shared_layout,
 )
 from agent_toolkit._agents_server.file_operations import run_file_operation
+from agent_toolkit._agents_server.service_claude_io import SdkResource
 from agent_toolkit._agents_server.service_context import Conversation, ServiceManagers
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._agents_server.service_move_source import MoveSource
 from agent_toolkit._agents_server.service_projection import ProjectionHub, seed_from_previous
 from agent_toolkit._agents_server.service_registry import RegistryForwarder, restore_generation
+from agent_toolkit._agents_server.service_resource_reaper import ResourceReaper
 from agent_toolkit._agents_server.service_session_control import ServiceSessionControl, _caller_payload
 from agent_toolkit._agents_server.service_start_requests import StartRequests
 from agent_toolkit._common import agents_generation_index, file_lock, session_registry
@@ -91,6 +94,7 @@ class ServiceCoordinator(ServiceSessionControl):
         self._pending_restores: dict[str, MoveSource] = {}
         self._contexts: set[str] = set()
         self._pending_adoptions: dict[str, dict] = {}
+        self._reaper: ResourceReaper | None = None
         self._supervisors: set[asyncio.Task[None]] = set()
         self._discovery_written = False
         self.retire_requested = False
@@ -288,6 +292,26 @@ class ServiceCoordinator(ServiceSessionControl):
         if any(not task.done() for task in self._moving.values()):
             held.append("担当の移送中")
         return held
+
+    def resource_held(self, resource_id: str) -> bool:
+        """この世代が資源を参照しているか、参照し得る処理の途中ならTrueを返す。  pyfltr: allow-comment"""
+        if (
+            self._updates
+            or self._uncertain
+            or self._pending_restores
+            or self.start_requests.tasks
+            or any(not task.done() for task in self._moving.values())
+        ):
+            return True
+        packets = (*self._incoming.values(), *self._pending_adoptions.values())
+        if any((packet.get("resource") or {}).get("identifier") == resource_id for packet in packets):
+            return True
+        clients = list(self._ended_sdk_clients.values())
+        for conversation in self.managers.conversations.values():
+            for backend in conversation.manager._backends.values():
+                for name in ("_sdk_clients", "_clients", "_unassigned_clients"):
+                    clients.extend(getattr(backend, name, {}).values())
+        return any(getattr(getattr(client, "resource", None), "identifier", None) == resource_id for client in clients)
 
     def holds_handover(self) -> bool:
         return bool(self._handover_holdings())
@@ -494,6 +518,8 @@ class ServiceCoordinator(ServiceSessionControl):
             self._pending_adoptions
         )
         for identifier in set(self._ended) - retained:
+            if not await self._close_unmoved_client(identifier):
+                continue
             self._ended.pop(identifier, None)
             self._ended_sdk_clients.pop(identifier, None)
         for identifier, task in tuple(self._moving.items()):
@@ -517,6 +543,17 @@ class ServiceCoordinator(ServiceSessionControl):
                 del self._pending_restores[identifier]
             elif not self._updates:
                 self._schedule_move(identifier)
+        if current["generation"] != self.generation and self._runtime is not None and not self._updates:
+            if self._reaper is None:
+                instance = logging_config.current_server_instance()
+                self._reaper = ResourceReaper(
+                    self._runtime.broker,
+                    self._runtime.owner,
+                    self.registry.generations,
+                    self.resource_held,
+                    None if instance is None else instance.path.parent,
+                )
+            await self._reaper.sweep(asyncio.get_running_loop().time())
         if current["generation"] == self.generation:
             # pyfltr: allow-comment 自分が現行の記録にいる通常経路では、索引を読み直さない。
             registered_here = current is not self.target and current.get("process") == self.target.get("process")
@@ -543,6 +580,46 @@ class ServiceCoordinator(ServiceSessionControl):
                 )
                 await self.managers.close_conversation(key)
         return False
+
+    async def _close_unmoved_client(self, identifier: str) -> bool:
+        """会話を離れた終了済みの会話のうち、移譲の印を付けたまま移していないSDK資源を元の世代で閉じる。  pyfltr: allow-comment
+
+        移譲の印を付けた資源は所有taskが切断せずに終わるため、移す前に保持期限の解放などで会話が離れると、
+        CLIを切断する主体が残らない。参照だけを捨てると、CLIは元の世代の子として残り、
+        元の世代も資源の回収を待って終了しない（2026-12-07、euryaleのsession bb448500のCLIが解放後も残った）。
+        所有が別の世代へ移った資源は移した先が使うため閉じない。戻り値は参照を捨ててよいか。
+        """
+        client = self._ended_sdk_clients.get(identifier)
+        if not isinstance(client, SdkResource) or not client.transferred:
+            return True
+        if (moving := self._moving.get(identifier)) is not None and not moving.done():
+            return False
+        resource = client.resource
+        try:
+            if not resource.local and not service_transport.process_alive(resource.origin.get("process")):
+                return True
+            if not await resource.operation(
+                "transfer", expected_owner=resource.runtime.owner, new_owner=resource.runtime.owner
+            ):
+                return True
+            await client.disconnect()
+        except KeyError:
+            return True
+        except (OSError, EOFError, RuntimeError, PermissionError) as error:
+            _LOG.warning(
+                "移していない終了済みの会話の資源を閉じられないため、次の巡回で再試行します: session=%s 資源=%s %s: %s",
+                identifier,
+                resource.identifier,
+                type(error).__name__,
+                error,
+            )
+            return False
+        _LOG.warning(
+            "移していないまま会話を離れた終了済みの委譲先のCLIを元の世代で閉じました: session=%s 資源=%s",
+            identifier,
+            resource.identifier,
+        )
+        return True
 
     async def _retry_adoptions(self) -> None:
         for identifier in tuple(self._pending_adoptions):

@@ -161,6 +161,7 @@ lazy from agent_toolkit._hooks.pretooluse.shell_checks import (
     _warn_git_rev_parse_short_multiple,
     _warn_windows_drive_letter_path,
 )
+lazy from agent_toolkit._hooks.pretooluse.shell_checks_backup import _warn_backup_copy_outside_temp
 lazy from agent_toolkit._hooks.pretooluse.shell_checks_git import (
     check_shared_stash_creation,
     commit_input_unchanged_by_options,
@@ -604,6 +605,8 @@ def _decide_bash_tool(payload: dict, tool_input: dict, session_id: str, *, is_co
     ):
         if message := check(command):
             warnings.append(message)
+    if backup_warning := _warn_backup_copy_outside_temp(command, cwd):
+        warnings.append(backup_warning)
     if search_warning := _check_bash_option_after_terminator(command, session_id, _agent_id.resolve_hook_agent_id(payload)):
         warnings.append(search_warning)
     drive_letter_path_warning = _warn_windows_drive_letter_path(command, is_codex=is_codex)
