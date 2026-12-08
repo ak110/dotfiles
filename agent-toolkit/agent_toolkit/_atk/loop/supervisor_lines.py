@@ -52,19 +52,24 @@ def item_line(item: Mapping[str, Any]) -> str:
         return (
             f"{head} 担当 {item.get('session')} がturnの途中で通知を送った。本文 {item.get('body') or '（保存できなかった）'}"
             "\n  本文の事項へ対処する。担当のturnは続いており、終了は別の項目で届く。"
-        )
+        ) + _improvement_note(item)
     body = item.get("body") or "（本文なし）"
     line = f"{head} 担当 {item.get('session')} のturnが終わった。状態 {item.get('status')}。本文 {body}"
     if notices := item.get("notices"):
         line += f"\n  同じ回収で届いた通知（返却の本文とは別）: {notices}"
     if action := item.get("next_action"):
         line += "\n  次の操作（atk agents waitの案内）: " + str(action).replace("\n", "\n  ")
-    if count := item.get("improvements"):
-        line += (
-            f"\n  改善点{count}件: 受付（atk run-script improvement-intake）へcaptureし、decideで処置と根拠を残す。"
-            "最終応答にはこの改善点の一覧も処置も書かない（他の用件の報告は従来どおり書く）。"
-        )
-    return line
+    return line + _improvement_note(item)
+
+
+def _improvement_note(item: Mapping[str, Any]) -> str:
+    """本文の改善点を受付へ残し、最終応答へ並べない扱い。改善点の無い項目では空。  pyfltr: allow-comment"""
+    if not (count := item.get("improvements")):
+        return ""
+    return (
+        f"\n  改善点{count}件: 受付（atk run-script improvement-intake）へcaptureし、decideで処置と根拠を残す。"
+        "最終応答にはこの改善点の一覧も処置も書かない（他の用件の報告は従来どおり書く）。"
+    )
 
 
 def kept_line(row: Mapping[str, Any]) -> str:
