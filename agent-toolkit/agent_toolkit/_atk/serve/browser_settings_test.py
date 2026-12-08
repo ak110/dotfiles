@@ -299,7 +299,7 @@ async def test_pinned_setting_returns_to_default_and_default_value_is_not_pinned
     await expect(clear).to_have_accessible_description("browser-test")
     await clear.focus()
     await page.keyboard.press("Enter")
-    await expect(row.locator("[data-row-result]")).to_have_text("既定値に戻しました。")
+    await expect(row.locator("[data-row-result]")).to_have_text("保存値を外しました。")
     await expect(note).to_have_text("既定値に従う")
     await expect(clear).to_have_count(0)
     await expect(row.get_by_label("browser-test", exact=True)).to_have_value(default)
@@ -313,7 +313,7 @@ async def test_pinned_setting_returns_to_default_and_default_value_is_not_pinned
     await expect(note).to_have_text("固定")
     await field.fill(default)
     await row.get_by_role("button", name="保存").click()
-    await expect(row.locator("[data-row-result]")).to_have_text(f"保存しました: {default}（既定値に従う）。")
+    await expect(row.locator("[data-row-result]")).to_have_text(f"保存しました: {default}（既定値と同じため保存値を外した）。")
     await expect(note).to_have_text("既定値に従う")
     assert "agents_concurrency" not in config_settings.load_config()
 
@@ -347,9 +347,24 @@ async def test_override_with_the_default_value_is_not_shown_as_following_the_def
     await expect(row.locator(".settings-row-note")).to_have_text(
         f"固定 実効値: {concurrency}（AGENT_TOOLKIT_CONFIG_AGENTS_CONCURRENCY）"
     )
-    await expect(row.get_by_role("button", name="既定値に戻す", exact=True)).to_be_visible()
+    await row.get_by_role("button", name="既定値に戻す", exact=True).click()
+    await expect(row.locator("[data-row-result]")).to_have_text("保存値を外しました。")
+    await expect(row.locator(".settings-row-note")).to_have_text(
+        f"実効値: {concurrency}（AGENT_TOOLKIT_CONFIG_AGENTS_CONCURRENCY）"
+    )
+    assert "agents_concurrency" not in config_settings.load_config()
+    await row.get_by_label("browser-test", exact=True).fill("2x")
+    await row.get_by_role("button", name="保存").click()
+    await expect(row.locator(".settings-row-note")).to_contain_text("固定")
+    await row.get_by_label("browser-test", exact=True).fill(concurrency)
+    await row.get_by_role("button", name="保存").click()
+    await expect(row.locator("[data-row-result]")).to_have_text(
+        f"保存しました: {concurrency}（既定値と同じため保存値を外した）。"
+    )
+    await expect(row.locator(".settings-row-note")).to_have_text(
+        f"実効値: {concurrency}（AGENT_TOOLKIT_CONFIG_AGENTS_CONCURRENCY）"
+    )
     monkeypatch.delenv("AGENT_TOOLKIT_CONFIG_AGENTS_CONCURRENCY")
-    config.clear_mutable_setting("agents_concurrency")
     await page.reload()
     await page.get_by_role("navigation", name="設定の分類").get_by_text("環境", exact=True).click()
     for key in ("agents_concurrency", "claude_code_mode"):

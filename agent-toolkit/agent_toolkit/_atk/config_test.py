@@ -386,15 +386,15 @@ def test_default_value_follows_later_default_change_after_override_and_clear(tmp
     assert _main(tmp_path, "config", "set", "agents_concurrency", "2.5x") == 0
     assert _saved(tmp_path)["agents_concurrency"] == "2.5x"
     assert _main(tmp_path, "config", "set", "agents_concurrency", default) == 0
-    assert "既定値と同じため保存せず、既定値に従う" in capsys.readouterr().out
+    assert "既定値と同じため保存値を外した" in capsys.readouterr().out
     assert "agents_concurrency" not in _saved(tmp_path)
     assert _main(tmp_path, "config", "set", "agents_concurrency", "2.5x") == 0
     capsys.readouterr()
     assert _main(tmp_path, "config", "set", "agents_concurrency", "--clear") == 0
-    assert f"設定を既定値へ戻した: agents_concurrency（既定値: {default}）" in capsys.readouterr().out
+    assert f"保存値を外した: agents_concurrency（既定値: {default}）" in capsys.readouterr().out
     assert "agents_concurrency" not in _saved(tmp_path)
     assert _main(tmp_path, "config", "set", "agents_concurrency", "--clear") == 0
-    assert "保存値は無く、既に既定値に従っている" in capsys.readouterr().out
+    assert "保存値は無い: agents_concurrency" in capsys.readouterr().out
     monkeypatch.setitem(config_settings.MUTABLE_KEY_DEFAULTS, "agents_concurrency", "1x")
     assert config_module.resolve_mutable_setting("agents_concurrency") == "1x"
 
@@ -462,3 +462,39 @@ def test_other_notation_of_the_default_is_not_pinned(tmp_path, key, variant):
 def test_absolute_concurrency_equal_to_the_default_factor_stays_pinned(tmp_path):
     assert _main(tmp_path, "config", "set", "agents_concurrency", "6") == 0
     assert _saved(tmp_path)["agents_concurrency"] == "6"
+
+
+@pytest.mark.parametrize("operation", ["set", "clear"])
+@pytest.mark.parametrize(
+    ("key", "override", "pinned", "kind"),
+    [
+        ("agents_concurrency", "1.5x", "2x", "env"),
+        ("agents_concurrency", "3x", "2x", "env"),
+        ("claude_code_mode", "true", "false", "temporary"),
+        ("claude_code_mode", "false", "false", "temporary"),
+        ("agents_concurrency", None, "2x", None),
+    ],
+)
+def test_restoring_the_default_reports_only_the_saved_value_and_an_active_override(
+    tmp_path, monkeypatch, capsys, operation, key, override, pinned, kind
+):
+    _write_config(tmp_path, {key: pinned})
+    if kind == "env":
+        monkeypatch.setenv(f"AGENT_TOOLKIT_CONFIG_{key.upper()}", override)
+    elif kind == "temporary":
+        config_usage.update_temporary(key, override, None)
+    default = config_settings.MUTABLE_KEY_DEFAULTS[key]
+    argv = (key, "--clear") if operation == "clear" else (key, default)
+    code = _main(tmp_path, "config", "set", *argv)
+    captured = capsys.readouterr()
+    assert key not in _saved(tmp_path)
+    assert "既定値に従う" not in captured.out + captured.err
+    source = f"AGENT_TOOLKIT_CONFIG_{key.upper()}" if kind == "env" else "一時指定"
+    if override is None:
+        assert code == 0 and source not in captured.out
+    elif override == default:
+        assert code == 0
+        assert f"実効値は{source}が優先しており、解除するまで既定値の変更に従わない" in captured.out
+    else:
+        assert code == 2
+        assert f"実効値は別の設定を優先している: {source}" in captured.err
