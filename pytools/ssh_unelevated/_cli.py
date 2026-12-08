@@ -19,6 +19,7 @@ import signal
 import subprocess
 import sys
 import time
+import typing
 from collections.abc import Sequence
 from importlib import resources
 
@@ -193,6 +194,10 @@ def main(argv: Sequence[str] | None = None) -> None:
         help=f"スクリプトの実行の上限秒（既定{_DEFAULT_TIMEOUT_SECONDS}）",
     )
     parser.add_argument("--control-path", type=pathlib.Path, help="既存のPOSIX OpenSSH管理接続の絶対パス")
+    # pyfltr: allow-comment 接続を別の主体（atk serveの集約したSSH接続）が持つ時の分割実行。
+    # pyfltr: allow-comment 前半で要求を出力し、後半で結果を解釈する。
+    parser.add_argument("--emit-request", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--interpret-result", metavar="RUN_ID", help=argparse.SUPPRESS)
     parser.add_argument("host", help="sshの接続先")
     parser.add_argument("script", nargs="?", default="-", help="PowerShellスクリプトのファイル（省略か-で標準入力）")
     enable_completion(parser)
@@ -202,6 +207,8 @@ def main(argv: Sequence[str] | None = None) -> None:
     for stream in (sys.stdout, sys.stderr):
         if isinstance(stream, io.TextIOWrapper):
             stream.reconfigure(encoding="utf-8", errors="replace")
+    if args.interpret_result is not None:
+        _finish(*interpret_relayed(sys.stdin.buffer.read(), run_id=args.interpret_result, host=args.host, timeout=args.timeout))
     try:
         data = sys.stdin.buffer.read() if args.script == "-" else pathlib.Path(args.script).read_bytes()
         script = data.decode("utf-8-sig")
@@ -210,6 +217,15 @@ def main(argv: Sequence[str] | None = None) -> None:
 
     run_id = secrets.token_hex(8)
     limit = args.timeout + _SSH_MARGIN_SECONDS
+    if args.emit_request:
+        request = {
+            "command": build_ssh_command(args.host)[-1],
+            "stdin": _b64(build_payload(script, run_id, args.timeout)),
+            "run_id": run_id,
+            "limit": limit,
+        }
+        sys.stdout.write(json.dumps(request) + "\n")
+        sys.exit(0)
     stderr = b""
     try:
         payload = build_payload(script, run_id, args.timeout)
@@ -240,19 +256,40 @@ def main(argv: Sequence[str] | None = None) -> None:
         )
     except subprocess.TimeoutExpired as e:
         stderr = e.stderr or b""
-        outcome = Outcome(
-            _EXIT_TIMEOUT,
-            _decode(_split_start(e.stdout or b"", run_id)[1]),
-            f"sshが{limit}秒以内に終わらず打ち切った。{args.host}での実行結果は不明。再実行する前に接続先の結果を確かめる。",
-        )
+        outcome = _timeout_outcome(e.stdout or b"", run_id=run_id, host=args.host, limit=limit)
     else:
         outcome = interpret(stdout, returncode, run_id=run_id, host=args.host, timeout=args.timeout)
+    _finish(outcome, stderr)
+
+
+def _finish(outcome: Outcome, stderr: bytes = b"") -> typing.NoReturn:
     sys.stdout.write(outcome.output)
     sys.stdout.flush()
     sys.stderr.write(_decode(stderr))
     if outcome.diagnostic is not None:
         print(f"ssh-unelevated: {outcome.diagnostic}", file=sys.stderr)
     sys.exit(outcome.exit_code)
+
+
+def _timeout_outcome(stdout: bytes, *, run_id: str, host: str, limit: int) -> Outcome:
+    return Outcome(
+        _EXIT_TIMEOUT,
+        _decode(_split_start(stdout, run_id)[1]),
+        f"sshが{limit}秒以内に終わらず打ち切った。{host}での実行結果は不明。再実行する前に接続先の結果を確かめる。",
+    )
+
+
+def interpret_relayed(data: bytes, *, run_id: str, host: str, timeout: int) -> tuple[Outcome, bytes]:
+    """`--emit-request`の要求を別の主体が実行した結果（JSON）を、直接のsshで実行した時と同じ結果へ戻す。  pyfltr: allow-comment
+
+    JSONは`returncode`、base64の`stdout`・`stderr`、上限に達して打ち切ったかを表す`timed_out`を持つ。
+    """
+    relayed = json.loads(data)
+    stdout = base64.b64decode(relayed.get("stdout") or "")
+    stderr = base64.b64decode(relayed.get("stderr") or "")
+    if relayed.get("timed_out"):
+        return _timeout_outcome(stdout, run_id=run_id, host=host, limit=timeout + _SSH_MARGIN_SECONDS), stderr
+    return interpret(stdout, int(relayed["returncode"]), run_id=run_id, host=host, timeout=timeout), stderr
 
 
 def build_ssh_command(host: str, *, control_path: pathlib.Path | None = None) -> list[str]:

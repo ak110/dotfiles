@@ -12,7 +12,7 @@ import typing
 import quart
 
 from agent_toolkit._atk import config, config_settings, git_sync, usage_refresh
-from agent_toolkit._atk.serve import remote_reads, ssh_transport
+from agent_toolkit._atk.serve import remote_reads, ssh_mux, ssh_transport
 from agent_toolkit._atk.serve.config import ServeConfig
 from agent_toolkit._atk.serve.remote import SSH_CREATIONFLAGS, SSH_SESSION_OPTIONS
 from agent_toolkit._atk.serve.shell_routes import json_no_store, no_store, render_index, safe_base_path
@@ -61,8 +61,11 @@ def _ssh(host: str, operation: str, payload: dict[str, typing.Any] | None = None
     packet = json.dumps(payload).encode("ascii") if payload is not None else b""
 
     def attempt(socket: str | None, remaining: float) -> subprocess.CompletedProcess[bytes]:
+        command = ["ssh", *ssh_transport.client_options(socket), *SSH_SESSION_OPTIONS, "--", host, operation]
+        if ssh_mux.is_token(socket):
+            return ssh_mux.run(command, input=packet, timeout=remaining)
         return run_with_timeout(
-            ["ssh", *ssh_transport.client_options(socket), *SSH_SESSION_OPTIONS, "--", host, operation],
+            command,
             input=packet,
             capture_output=True,
             timeout=remaining,
@@ -136,6 +139,12 @@ def _ssh_unelevated(
     retry = _can_retry_setting_read(operation, payload)
 
     def launch(socket: str | None, remaining: float) -> subprocess.CompletedProcess[bytes]:
+        if ssh_mux.is_token(socket):
+            assert socket is not None
+            multiplexed = _ssh_unelevated_multiplexed(host, socket, script, remaining, retry=retry)
+            if multiplexed is not None:
+                return multiplexed
+            socket = None
         command = ["ssh-unelevated", "--timeout", str(math.ceil(remaining))]
         if socket is not None:
             command.extend(("--control-path", socket))
@@ -152,6 +161,59 @@ def _ssh_unelevated(
         return _run_setting_attempts(host, operation, payload, timeout, launch)
     except FileNotFoundError as error:
         raise ValueError("SSH先の設定を非昇格で操作するため、このホストにssh-unelevatedを導入してください") from error
+
+
+_UNELEVATED_LOCAL_TIMEOUT = 30
+
+
+def _ssh_unelevated_multiplexed(
+    host: str, socket: str, script: str, remaining: float, *, retry: bool
+) -> subprocess.CompletedProcess[bytes] | None:
+    """ssh-unelevatedの接続先での実行だけを集約した接続のチャネルで行い、同じ終了コード・出力・診断を返す。
+
+    pyfltr: allow-comment
+
+    ssh-unelevatedに要求の組み立て（`--emit-request`）と結果の解釈（`--interpret-result`）を任せ、その間のsshだけを置き換える。
+    ssh-unelevatedがこの2つに対応しなければ`None`を返し、呼び出し側は直接のsshで実行する。
+    """
+    timeout = str(math.ceil(remaining))
+    prepared = run_with_timeout(
+        ["ssh-unelevated", "--emit-request", "--timeout", timeout, "--", host, "-"],
+        input=script.encode("utf-8"),
+        capture_output=True,
+        timeout=_UNELEVATED_LOCAL_TIMEOUT,
+        check=False,
+    )
+    if prepared.returncode == 2:
+        return None
+    if prepared.returncode != 0:
+        return subprocess.CompletedProcess(prepared.args, prepared.returncode, prepared.stdout, prepared.stderr)
+    request = json.loads(prepared.stdout)
+    limit = float(request["limit"])
+    command = ["ssh", *ssh_transport.client_options(socket), "--", host, request["command"]]
+    result: dict[str, typing.Any] = {"timed_out": False}
+    try:
+        channel = ssh_mux.run(
+            command, input=base64.b64decode(request["stdin"]), timeout=min(limit, remaining) if retry else limit
+        )
+    except subprocess.TimeoutExpired:
+        if retry:
+            raise
+        result.update(timed_out=True, returncode=124, stdout="", stderr="")
+    else:
+        result.update(
+            returncode=channel.returncode,
+            stdout=base64.b64encode(channel.stdout).decode("ascii"),
+            stderr=base64.b64encode(channel.stderr).decode("ascii"),
+        )
+    interpreted = run_with_timeout(
+        ["ssh-unelevated", "--interpret-result", request["run_id"], "--timeout", timeout, "--", host],
+        input=json.dumps(result).encode("ascii"),
+        capture_output=True,
+        timeout=_UNELEVATED_LOCAL_TIMEOUT,
+        check=False,
+    )
+    return subprocess.CompletedProcess(command, interpreted.returncode, interpreted.stdout, interpreted.stderr)
 
 
 type _ConfigRunner = typing.Callable[[str, str, dict[str, typing.Any] | None], subprocess.CompletedProcess[bytes]]

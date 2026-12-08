@@ -5,7 +5,9 @@
 `runner.ps1`が出力と終了コードを残すこと、予定タスクのジョブの外でスクリプトを起動できない場合に理由を残すこと）を確かめる。
 """
 
+import base64
 import codecs
+import io
 import json
 import os
 import pathlib
@@ -345,3 +347,48 @@ try {
     )
     assert result.stdout.splitlines() == ["ssh-unelevated-1-eeee"]
     assert "cleanup raced" in result.stderr
+
+
+def test_emit_request_prints_the_ssh_command_and_input_without_running_ssh(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: pathlib.Path
+) -> None:
+    script = tmp_path / "script.ps1"
+    script.write_text("Write-Output 'x'", encoding="utf-8")
+    monkeypatch.setattr(_cli, "process_scope", lambda *_args, **_kwargs: pytest.fail("sshを起動した"))
+    with pytest.raises(SystemExit) as excinfo:
+        _cli.main(["--emit-request", "--timeout", "60", "stheno", str(script)])
+    assert excinfo.value.code == 0
+    request = json.loads(capsys.readouterr().out)
+    assert request["command"] == _cli.build_ssh_command("stheno")[-1]
+    assert request["limit"] == 60 + _cli._SSH_MARGIN_SECONDS  # pylint: disable=protected-access
+    assert request["stdin"].encode() == base64.b64encode(_cli.build_payload("Write-Output 'x'", request["run_id"], 60))
+
+
+@pytest.mark.parametrize(
+    ("relayed", "exit_code", "part"),
+    [
+        ({"returncode": 0, "timed_out": False}, 23, None),
+        ({"returncode": 255, "timed_out": False, "stdout": ""}, 255, "接続できなかった"),
+        ({"timed_out": True}, 124, "打ち切った"),
+    ],
+)
+def test_interpret_result_matches_the_direct_ssh_outcome(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    relayed: dict[str, object],
+    exit_code: int,
+    part: str | None,
+) -> None:
+    stdout = f"SSH_UNELEVATED_STARTED:{_RUN_ID}\n".encode() + _remote_stdout(b"out", {"status": "completed", "exit_code": 23})
+    relayed = {"stdout": _cli._b64(stdout), "stderr": _cli._b64(b"ssh says\n"), **relayed}  # pylint: disable=protected-access
+    monkeypatch.setattr(sys, "stdin", type("Stdin", (), {"buffer": io.BytesIO(json.dumps(relayed).encode())})())
+    with pytest.raises(SystemExit) as excinfo:
+        _cli.main(["--interpret-result", _RUN_ID, "--timeout", "60", "stheno"])
+    assert excinfo.value.code == exit_code
+    captured = capsys.readouterr()
+    assert "ssh says" in captured.err
+    if part is None:
+        assert captured.out == "out"
+        assert "ssh-unelevated:" not in captured.err
+    else:
+        assert part in captured.err
