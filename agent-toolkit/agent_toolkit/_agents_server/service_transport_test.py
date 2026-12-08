@@ -38,6 +38,7 @@ from agent_toolkit._agents_server import (
     windows_service_transport,
 )
 from agent_toolkit._agents_server.manager import AgentsServerManager
+from agent_toolkit._agents_server.service_claude_io import SdkResource
 from agent_toolkit._agents_server.service_coordinator_test import _coordinator
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._agents_server.service_projection import ProjectionHub
@@ -412,6 +413,20 @@ async def _reclaim_unadopted(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyP
         assert coordinator.holds_handover() == (not acknowledged)
 
 
+async def _close_unmoved_client(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """元の世代が終了したか照会を拒まれた移譲済みの資源も、巡回を失敗させずに参照を片付ける。  pyfltr: allow-comment"""
+    coordinator, _session, _backend = _coordinator(tmp_path, monkeypatch)
+    coordinator.managers.conversations.clear()
+    assert coordinator._runtime is not None
+    client = SdkResource(service_io.Resource(coordinator._runtime, "raw", {"generation": "G0", "process": _REUSED}))
+    client.pause()
+    coordinator._ended["expired"] = (1, None)
+    coordinator._ended_sdk_clients["expired"] = client
+    monkeypatch.setattr(service_rpc, "request", AsyncMock(return_value=True))
+    await coordinator.tick()
+    assert "expired" not in coordinator._ended_sdk_clients
+
+
 async def _foreign_sessions(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """親会話のsession一覧を失敗させず、終了した世代へ照会しない。"""
     coordinator, _session, _backend = _coordinator(tmp_path, monkeypatch)
@@ -635,6 +650,7 @@ DENIED_GENERATION_SCENES: dict[str, Callable[[pathlib.Path, pytest.MonkeyPatch],
     "service_coordinator.ServiceCoordinator._deferred": _deferred,
     "service_coordinator.ServiceCoordinator.tick": _tick,
     "service_coordinator.ServiceCoordinator._reclaim_unadopted": _reclaim_unadopted,
+    "service_coordinator.ServiceCoordinator._close_unmoved_client": _close_unmoved_client,
     "service_session_control.ServiceSessionControl._foreign_sessions": _foreign_sessions,
     "service_session_control.ServiceSessionControl._owns": _owns,
     "service_session_control.ServiceSessionControl.disconnect": _disconnect,
