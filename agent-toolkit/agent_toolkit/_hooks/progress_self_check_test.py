@@ -545,7 +545,7 @@ def test_manually_selected_main_repeats_answered_uwi_until_processing(monkeypatc
     sid = _session_id()
     monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
     monkeypatch.delenv(OWNER_SESSION_ENV, raising=False)
-    monkeypatch.setattr(progress_self_check, "_orphan_worktree_notice", lambda *_args: "")
+    monkeypatch.setattr(progress_self_check, "_orphan_worktree_notice", lambda *_args: ("", ""))
     session_state.update_state(sid, lambda state: {**state, session_state.PROCESS_WI_STATE_KEY: True})
     name = "20261123-145959-001.md"
     rows = (NewWorkItem(name, "process-wi", False, answered_inbox=True),)

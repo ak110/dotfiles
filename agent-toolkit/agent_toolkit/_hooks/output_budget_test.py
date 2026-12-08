@@ -90,9 +90,12 @@ def test_only_final_reference_is_written_and_reused(monkeypatch: pytest.MonkeyPa
     for _ in range(2):
         response = {"hookSpecificOutput": {"additionalContext": original}}
         assert output_budget.bound_response(response, _SESSION, generated)
-        assert _read_reference(notice.output_text(response)) == original
+        bounded = notice.output_text(response)
+        assert texts[1] in bounded and texts[2] in bounded
+        assert len(bounded) <= output_budget.HOOK_CONTEXT_CHARS
+        assert _read_reference(bounded) == f"{texts[0]}\n\n{texts[3]}"
     (saved,) = tmp_path.glob("*.md")
-    assert saved.read_text(encoding="utf-8") == original
+    assert saved.read_text(encoding="utf-8") == f"{texts[0]}\n\n{texts[3]}"
 
 
 def _read_reference(text: str) -> str:
@@ -164,7 +167,7 @@ def test_total_limit_across_output_fields_preserves_decision_and_full_text() -> 
     bounded_reason = response["reason"]
     assert isinstance(bounded_reason, str) and reason in bounded_reason
     assert _read_reference(bounded_reason) == detail
-    assert _read_reference(specific["additionalContext"]) == joined
+    assert specific["additionalContext"] == joined
 
 
 def test_oversized_delayed_notifications_use_one_reference() -> None:
@@ -280,3 +283,71 @@ def test_guidance_after_a_long_value_on_the_first_line_is_kept() -> None:
     assert "待機の再開が必要: session-0000" in bounded
     assert "で回収してください。" in bounded
     assert identifiers in _read_reference(bounded)
+
+
+@pytest.mark.parametrize("total_over", [False, True], ids=["notice-over", "total-over"])
+def test_only_details_are_saved_and_every_notice_keeps_body_and_next_action(
+    total_over: bool, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    """生成元が分けた詳細と、本文・次の操作の間の診断だけが退避され、同じ欄の短い通知は全文が残る。  pyfltr: allow-comment"""
+    monkeypatch.setattr(managed_temp, "resolve_session_temp", lambda _sid: tmp_path)
+    body = "要確認: 報告前に次を確かめる。" + "根" * 300
+    action = "次の操作: 不足した証拠を追加する。" + "操" * 150
+    diagnosis = "診" * (output_budget.NOTICE_BODY_CHARS + 400)
+    with message_format.record_generated() as generated:
+        separated = notice.formatter("fixture")(body, fix=action, details=diagnosis)
+        mixed = llm_notice(f"{body}\n{diagnosis}\n{action}", "fixture")
+        shorts = [llm_notice(f"短い通知{index}。" + "短" * 430, "fixture") for index in range(2)]
+        extra = llm_notice("固定欄" + "E" * 2990, "fixture") if total_over else ""
+    specific = {"hookEventName": "PostToolUse", "additionalContext": "\n\n".join([shorts[0], separated, shorts[1]])}
+    response: dict = {"hookSpecificOutput": specific}
+    if total_over:
+        specific["additionalContext"] = "\n\n".join([shorts[0], mixed, shorts[1]])
+        response.update(decision="continue", reason=extra + "F" * 2400)
+    assert output_budget.bound_response(response, _SESSION, generated)
+    bounded = specific["additionalContext"]
+    assert all(short in bounded for short in shorts)
+    assert body in bounded and action in bounded and diagnosis not in bounded
+    saved = "\n".join(path.read_text(encoding="utf-8") for path in tmp_path.glob("*.md"))
+    assert diagnosis in saved and body not in saved and action not in saved
+    assert len(notice.output_text(response)) <= output_budget.HOOK_CONTEXT_CHARS
+    if total_over:
+        assert response["reason"].startswith(extra)
+
+
+def test_split_notice_counts_as_delivered_when_the_details_are_saved(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    monkeypatch.setattr(managed_temp, "resolve_session_temp", lambda _sid: tmp_path)
+    notice.begin_delivery()
+    with notice.notice_cycle(_SESSION, "fixture-split", "main"), message_format.record_generated() as generated:
+        text = notice.formatter("fixture")("本文。", fix="次の操作: 確かめる。", details="詳" * 3200)
+    response = {"hookSpecificOutput": {"additionalContext": text}}
+    assert output_budget.bound_response(response, _SESSION, generated)
+    context = notice.output_text(response)
+    assert "本文。\n次の操作: 確かめる。" in context
+    notice.record_delivery(context)
+    fingerprints = read_state(_SESSION).get("notice_fingerprints", {})
+    assert any(key.startswith("fixture-split|main|") for key in fingerprints)
+
+
+@pytest.mark.parametrize("recorded", [True, False], ids=["generated", "parsed"])
+def test_codex_context_keeps_body_and_next_action_of_every_notice(
+    recorded: bool, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    """CodexのPreToolUseでも、上限を超えた文脈から詳細だけを退避し、各通知の本文と次の操作を残す。  pyfltr: allow-comment"""
+    monkeypatch.setattr(managed_temp, "resolve_session_temp", lambda _sid: tmp_path)
+    body = "要確認: 報告前に次を確かめる。"
+    action = "次の操作: 不足した証拠を追加する。"
+    with message_format.record_generated() as generated:
+        short = llm_notice("作業ツリーを確認する。" + "短" * 100, "fixture", tag="warn")
+        long = llm_notice(f"{body}\n{'長' * 3400}\n{action}", "fixture", tag="warn")
+    context = warning_context.bounded_codex_context(
+        f"{short}\n\n{long}", session_id=_SESSION, generated=generated if recorded else ()
+    )
+    assert len(context.encode("utf-8")) <= warning_context.CODEX_CONTEXT_BYTES
+    assert short in context and body in context and action in context
+    (saved,) = tmp_path.glob("codex-pretooluse-notices-*.md")
+    content = saved.read_text(encoding="utf-8")
+    assert "長" * 3400 in content and body not in content and action not in content
+    assert str(saved) in context
