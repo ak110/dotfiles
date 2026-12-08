@@ -206,7 +206,7 @@ agent-toolkitの文書は次の語をこの意味で使い、詳細や手順は�
   実行レビューを起動・受領する: exec-review
 - commitする、履歴を書き換える、未commitの差分を破棄する: commit-changes。
   push・公開・CIを扱う: publish-changes
-- コマンドを実行・待機する、一時ファイルを置く、設定領域（`/etc`など）を変更する前に退避する: run-commands
+- コマンドを実行・待機する、一時ファイルを置く、設定や設定領域（`/etc`など）を変更する前に退避の要否を決める: run-commands
 - エンドユーザー向け日本語文書の節を追加・改稿する: `agent-toolkit:delegate/SKILL.md`「日本語の文面の書き直し」
 - 表記を一括置換した: `agent-toolkit:delegate/roles/bulk-replace-review.parent.md`で一括置換後レビュー担当を起動し、受領する
 - 外部へ投稿する前: review-external-writes。
