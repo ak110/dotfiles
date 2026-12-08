@@ -376,6 +376,12 @@ def _physical_line_count(path: pathlib.Path) -> int:
     return len(path.read_bytes().splitlines())
 
 
+def _last_appended_line(path: pathlib.Path, size_before: int, first_line: int) -> int:
+    if not path.exists() or path.stat().st_size <= size_before:
+        return first_line - 1
+    return _physical_line_count(path)
+
+
 def _first_appended_line(path: pathlib.Path) -> int:
     if not path.exists():
         return 1
@@ -415,6 +421,7 @@ def _run_subject(args: argparse.Namespace) -> int:
             args.record.parent.mkdir(parents=True, exist_ok=True)
             start = len(subject_write_guard.read_records(args.record)) if args.record.exists() else 0
             first_line = _first_appended_line(args.record)
+            size_before = args.record.stat().st_size if args.record.exists() else 0
             err = stack.enter_context(stderr_path.open("a", encoding="utf-8"))
             out = stack.enter_context(args.record.open("a", encoding="utf-8"))
         except (OSError, ValueError) as error:
@@ -458,7 +465,7 @@ def _run_subject(args: argparse.Namespace) -> int:
                 "argv": command[:-1],
                 "write_roots": [str(workspace)],
                 "record": str(args.record.resolve()),
-                "record_lines": [first_line, _physical_line_count(args.record)],
+                "record_lines": [first_line, _last_appended_line(args.record, size_before, first_line)],
                 "outside_writes": outside,
                 "execution_errors": errors,
             },

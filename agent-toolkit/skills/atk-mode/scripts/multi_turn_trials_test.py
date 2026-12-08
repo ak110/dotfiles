@@ -609,6 +609,30 @@ def test_run_record_lines_are_physical_line_numbers(
     assert len(lines) == expected[1]
 
 
+@pytest.mark.parametrize("previous", ['{"type":"result","result":"前1"}\n', '{"type":"result","result":"前1"}\n{"type":"res'])
+def test_run_record_lines_are_empty_when_nothing_is_appended(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, previous: str
+) -> None:
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    message = tmp_path / "message.md"
+    message.write_text("noop", encoding="utf-8")
+    record = tmp_path / "subject.jsonl"
+    record.write_text(previous, encoding="utf-8")
+    fake = tmp_path / "bin"
+    fake.mkdir()
+    (fake / "claude").write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+    (fake / "claude").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{fake}{os.pathsep}{os.environ['PATH']}")
+
+    proc = _subject_run(workspace, message, record)
+
+    start, end = json.loads(proc.stdout)["record_lines"]
+    assert proc.returncode == 2
+    assert end < start
+    assert record.read_text(encoding="utf-8") == previous
+
+
 @pytest.mark.parametrize("broken", ["workspace", "message", "record"])
 def test_run_preparation_failure_launches_nothing_and_appends_no_record(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, broken: str
