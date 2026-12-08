@@ -300,8 +300,11 @@ agents_serverの返却契約の検査に最終応答の点検を足す案は、�
   send_to_userの判定はセッション画面と同じ`serve/sessions_models.py`の`report_message`（ツール名は`_common/agents_server_tools.py`の`is_send_to_user_tool`）を使う。
   描画はセッション画面と同じ部品（`static/session_event.js`の`renderSessionEvent`。セッション画面の`sessions_detail.js`も同じ部品を使う）で行う。
 - 長くなっても重くしないため、発話はページ単位で読む。
-  `GET /api/process-loop/transcript?before=<世代>:<バイト位置>&limit=200`は、位置より前の発話を新しい側から`limit`件以上（1行の発話は分けない）と、さらに古い側を読む`before`（無ければ`null`）、スーパーバイザーの稼働有無`running`を返す。
-  初回は`before`を付けない。
+  `GET /api/process-loop/transcript?before=<世代>:<バイト位置>&host=<ホスト>&limit=200`は、位置より前の発話を新しい側から`limit`件以上（1行の発話は分けない）と、さらに古い側を読む`before`（無ければ`null`）、スーパーバイザーの稼働有無`running`、発話を読んだホスト`host`（serveのホストなら`null`）を返す。
+  初回は`before`と`host`を付けない。
+  `before`の位置は読んだホストの記録の中の位置なので、古いページの要求には`before`を返した応答の`host`（`null`なら空文字列）を`host`に添える。
+  サーバーは要求ごとに表示するホストを決め直し、添えた`host`がそれと違えば、`before`を使わずに空のページ（`events`が空、`before`が`null`）と現在の`host`を返す。
+  `host`を添えない古いページの要求は、現在表示するホストの記録で`before`を読むため、ホストが替わった後は別の記録の位置を読むか、位置の誤りとして失敗する。
   発話の形はセッション画面の詳細のイベントと同じで、各発話は`position`（世代、行頭のバイト位置、行内の順）を持つ。
 - スーパーバイザーは起動したホストの状態ディレクトリに記録を書くため、画面は記録を持つホストから読む。
   serveのホストでスーパーバイザーが動いていなければ、`remote_hosts`のうち常駐接続が繋がっているホストへ稼働を照会し、動いているホストの発話と状況欄を、セッション画面の遠隔ヘルパー（`serve/process_loop_remote.py`）経由で読む。
@@ -320,6 +323,7 @@ agents_serverの返却契約の検査に最終応答の点検を足す案は、�
   画面を開いている間は10秒ごとに末尾の50件を読み、`position`が新しい発話だけを末尾へ足す。
   最下部を読んでいた時だけ最下部へ追従する。
   50件を超えて増えていた時は、間を欠かさないよう最新のページから読み直す。
+  末尾の読み込みか古いページの応答の`host`が表示中の発話を読んだホストと違う時は、発話を足さずに最新のページから読み直し、旧ホストの`before`と`position`を使い続けない。
 - 表示の基準は、有る時と無い時でユーザーの次の判断か操作が変わる要素だけを置くことである（`agent-basics:ui-ux-standards`）。
   状況欄は `GET /api/process-loop/status` で読み、発話の追加がなくても10秒間隔の取得で更新する。
   serveが30分の境界ごとに一度、WIキューとprivate-notesのGit履歴、レーン登録、利用枠、スーパーバイザーと委譲の状態、検証枠・CPUから集計する。
