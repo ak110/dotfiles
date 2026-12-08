@@ -278,13 +278,25 @@ def test_improvements_in_mid_turn_notices_carry_the_same_handling(tmp_path: path
     assert "improvement-intake" not in worker_b
 
 
+@pytest.mark.parametrize(
+    ("notice_text", "expected"),
+    [
+        ("気付いた改善点: Dが無い", "改善点2件"),
+        ("- 気付いた改善点: Eが遅い", "改善点1件"),
+        ("後発のjob lint が失敗した", "改善点1件"),
+    ],
+    ids=["別の改善点は合わせて数える", "通知と返却の同じ改善点は1件に統合する", "返却だけにある改善点を数える"],
+)
 def test_improvements_in_a_notice_collected_with_the_end_are_counted_with_the_return(
-    tmp_path: pathlib.Path, ops: FakeOps
+    tmp_path: pathlib.Path, ops: FakeOps, notice_text: str, expected: str
 ) -> None:
-    """終了と同じ回収で届いた通知の改善点は、返却の改善点と合わせて終了の項目の件数に数える。  pyfltr: allow-comment"""
+    """終了と同じ回収で届いた通知の改善点は、返却の改善点と統合して終了の項目の件数に数える。  pyfltr: allow-comment
+
+    担当は同じ改善点を通知と最終返却に1回ずつ残すため、同じ行は1件に統合する。
+    """
     supervisor, _ = _started(tmp_path, ops)
     notice = tmp_path / "worker.notices.md"
-    notice.write_text("気付いた改善点: Dが無い", encoding="utf-8")
+    notice.write_text(notice_text, encoding="utf-8")
     report = tmp_path / "worker.md"
     report.write_text("状態: completed\n気付いた改善点: Eが遅い", encoding="utf-8")
     ops.seq = 1
@@ -301,4 +313,4 @@ def test_improvements_in_a_notice_collected_with_the_end_are_counted_with_the_re
             },
         }
     )
-    assert "改善点2件" in _deliver(supervisor, ops, NOW + 5)
+    assert expected in _deliver(supervisor, ops, NOW + 5)

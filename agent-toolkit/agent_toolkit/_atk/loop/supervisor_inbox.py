@@ -85,7 +85,7 @@ class Inbox(Audits):
                     item["next_action"] = row["next_action"]
                 if notices := self._keep_body(entry["seq"], row.get("notice_path"), suffix="-notices"):
                     item["notices"] = notices
-                if improvements := _improvement_count(item["body"]) + _improvement_count(notices):
+                if improvements := _improvement_count(item["body"], notices):
                     item["improvements"] = improvements
                 st.pending.append(item)
             st.ingested = entry["seq"]
@@ -171,15 +171,21 @@ class Inbox(Audits):
         return str(target)
 
 
-def _improvement_count(body: str | None) -> int:
-    """担当の返却か通知の行頭の`気付いた改善点:`の件数。受領turnの扱いを伝言で示すために数える。  pyfltr: allow-comment"""
-    if body is None:
-        return 0
-    try:
-        text = pathlib.Path(body).read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return 0
-    return len(runtime_inserted.reported_improvement_lines(text))
+def _improvement_count(*bodies: str | None) -> int:
+    """担当の返却と通知の行頭の`気付いた改善点:`の件数。受領turnの扱いを伝言で示すために数える。
+
+    同じ項目の本文どうしで同じ行は1件に統合する（担当は同じ改善点を通知と最終返却に1回ずつ残すため）。  pyfltr: allow-comment
+    """
+    lines: list[str] = []
+    for body in bodies:
+        if body is None:
+            continue
+        try:
+            text = pathlib.Path(body).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        lines += runtime_inserted.reported_improvement_lines(text)
+    return len(dict.fromkeys(lines))
 
 
 def _notice(entry: Mapping[str, Any]) -> bool:

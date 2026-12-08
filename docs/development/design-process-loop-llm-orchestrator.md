@@ -157,7 +157,7 @@ agents_serverの負荷が担当数・イベント数に見合わない区間が�
 待機記録の行が`next_action`を持ち、スーパーバイザーはそれを項目へ写すだけで、案内を作り直さない。
 返却か途中の通知（終了と同じ回収で届いた通知を含む）の本文に行頭の`気付いた改善点:`があれば、取り込みの時に件数を数えて項目に持たせ、その項目の行へ受領turnの扱いを1行添える。
 扱いは、改善点の受付（`atk run-script improvement-intake`の`capture`・`decide`。スーパーバイザーの伝言の受付箱`inbox/`とは別）へ処置と根拠を残し、最終応答にはその改善点の一覧も処置も書かないことで、同じ伝言の他の用件の報告は妨げない。
-件数は報告の行の抽出（`_common/runtime_inserted.py`の`reported_improvement_lines`）で数え、箇条書きの標識を含め、コードブロックの中と同じ行の重複を除く。
+件数は報告の行の抽出（`_common/runtime_inserted.py`の`reported_improvement_lines`）で数え、箇条書きの標識を含め、コードブロックの中を除き、同じ項目の返却と通知の間を含めて同じ行は1件に統合する。
 期待件数は`supervisor_messages_test.py`の`test_worker_improvements_carry_how_the_receiving_turn_handles_them`で確かめる。
 スキルの条文だけでは、受領turnの最終応答に行ったこととして処置を並べる事例が反映後にも続いた（2026年12月8日の観測）。
 そのため、改善点が届いたturnに限って、決める場面で扱いを示す。
