@@ -2,7 +2,7 @@
 
 対象は注記・時刻・続けて守る指示・取り消し・置き換えである。
 
-伝言は公開の`tell`で受付箱へ置き、スーパーバイザーの点検で届ける。交代は合成した状態で起こす。
+伝言は公開の`tell`でprivate-notesの共有の受付へ書き、スーパーバイザーの点検で届ける。交代は合成した状態で起こす。
 """
 
 from __future__ import annotations
@@ -15,14 +15,19 @@ import re
 
 import pytest
 
-from agent_toolkit._atk.loop import cli, runner, supervisor_lines
+from agent_toolkit._atk.loop import cli, message_box, runner, supervisor_lines
 from agent_toolkit._atk.loop import supervisor as sv
-from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps, _ops, _started  # noqa: F401  # pylint: disable=unused-import
+from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps, _ops  # noqa: F401  # pylint: disable=unused-import
+from agent_toolkit._common import private_notes as _private_notes
+from agent_toolkit._testing.message_box_support import boxed, clone
+
+pytestmark = pytest.mark.cpu_limit(1.5, reason="伝言ごとに実Gitのprivate-notesの複製とbareのremoteで取得・commit・pushする")
 
 
 @pytest.fixture(name="tell")
 def _tell(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]):
     monkeypatch.setattr(runner, "root", lambda: tmp_path / "supervisor")
+    monkeypatch.setenv(_private_notes.PRIVATE_NOTES_ENV, str(clone(tmp_path, "host")))
     for name in (
         "AGENT_TOOLKIT_DELEGATED_SESSION",
         "AGENT_TOOLKIT_OWNER_SESSION",
@@ -33,7 +38,7 @@ def _tell(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytes
     cli.build_tell_parser(parser)
 
     def tell(*argv: str) -> tuple[int, str]:
-        code = cli.cmd_tell(parser.parse_args(list(argv)))
+        code = cli.cmd_tell(parser.parse_args(list(argv)), tmp_path)
         captured = capsys.readouterr()
         return code, captured.out + captured.err
 
@@ -44,6 +49,19 @@ def _id(out: str) -> str:
     found = re.search(r"伝言(msg-\S+?)を受け付けた", out)
     assert found, out
     return found.group(1)
+
+
+@pytest.fixture(name="started")
+def _started_fixture(tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch):
+    def start() -> tuple[sv.Supervisor, str]:
+        supervisor, orchestrator, _ = boxed(tmp_path, ops, monkeypatch)
+        return supervisor, orchestrator
+
+    return start
+
+
+def _messages(tmp_path: pathlib.Path) -> int:
+    return len(message_box.read_messages(clone(tmp_path, "host")))
 
 
 def _contract(tmp_path: pathlib.Path) -> str:
@@ -60,9 +78,9 @@ def _deliver(supervisor: sv.Supervisor, ops: FakeOps, at: float) -> str:
     return ops.sent[-1][1]
 
 
-def test_kept_instruction_reaches_every_successor_until_released(tmp_path: pathlib.Path, ops: FakeOps, tell) -> None:
+def test_kept_instruction_reaches_every_successor_until_released(tmp_path: pathlib.Path, ops: FakeOps, tell, started) -> None:
     """続けて守る指示は、理由の違う交代を続けても後任の契約に残り、取り消しで消える。  pyfltr: allow-comment"""
-    supervisor, first = _started(tmp_path, ops)
+    supervisor, first = started()
     code, out = tell("当面はdotfilesのWIだけを選ぶ", "--keep", "--said-at", "2026-12-07T11:19+09:00")
     assert code == 0
     kept = _id(out)
@@ -101,8 +119,8 @@ def test_kept_instruction_reaches_every_successor_until_released(tmp_path: pathl
     assert tell("--release", kept)[0] == cli.USAGE_ERROR, "取り消し済みのIDは拒否する"
 
 
-def test_note_is_a_separate_heading_and_is_not_kept(tmp_path: pathlib.Path, ops: FakeOps, tell) -> None:
-    supervisor, _ = _started(tmp_path, ops)
+def test_note_is_a_separate_heading_and_is_not_kept(tmp_path: pathlib.Path, ops: FakeOps, tell, started) -> None:
+    supervisor, _ = started()
     tell("レビューを先に終える", "--keep", "--note", "process-wi SKILLの手順5を参照")
     text = _deliver(supervisor, ops, NOW + 10)
     instruction = next(line for line in text.splitlines() if "ユーザーの指示（/intervene経由）" in line)
@@ -111,8 +129,40 @@ def test_note_is_a_separate_heading_and_is_not_kept(tmp_path: pathlib.Path, ops:
     assert "レビューを先に終える" in _contract(tmp_path) and "手順5" not in _contract(tmp_path)
 
 
-def test_release_withdraws_undelivered_and_announces_delivered_messages(tmp_path: pathlib.Path, ops: FakeOps, tell) -> None:
-    supervisor, _ = _started(tmp_path, ops)
+def test_a_note_only_message_arrives_under_the_note_heading_alone(tmp_path: pathlib.Path, ops: FakeOps, tell, started) -> None:
+    """注記だけの伝言は、ユーザーの指示の見出しなしで1回だけ届き、契約に残らない。
+
+    2026-12-08に、/interveneの会話が自分で足した訂正の所在を送るためにユーザーへ尋ねた事例の再現。  pyfltr: allow-comment
+    """
+    supervisor, _ = started()
+    code, out = tell("--note", "処理中のWI 20261208-102619-001.mdへ訂正を追記した")
+    assert code == 0
+    ident = _id(out)
+    text = _deliver(supervisor, ops, NOW + 10)
+    assert f"[{ident}] 送り手の注記（ユーザーの指示ではない）: 処理中のWI 20261208-102619-001.mdへ訂正を追記した" in text
+    assert "ユーザーの指示（/intervene経由" not in text
+    assert "20261208-102619-001" not in _contract(tmp_path), "注記は契約に残さない"
+    ops.end("worker-a")
+    assert ident not in _deliver(supervisor, ops, NOW + 20), "注記は1回だけ届く"
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [("--keep",), ("--said-at", "2026-12-08T11:07"), ("--replace", "msg-0-x-0")],
+    ids=["keep", "said-at", "replace"],
+)
+def test_a_note_only_message_rejects_options_for_user_instructions(
+    tmp_path: pathlib.Path, tell, extra: tuple[str, ...]
+) -> None:
+    code, out = tell("--note", "記録の所在", *extra)
+    assert code == cli.USAGE_ERROR and "注記だけの伝言には--keep・--said-at・--replaceを渡さない" in out
+    assert _messages(tmp_path) == 0, "拒否した時は何も書かない"
+
+
+def test_release_withdraws_undelivered_and_announces_delivered_messages(
+    tmp_path: pathlib.Path, ops: FakeOps, tell, started
+) -> None:
+    supervisor, _ = started()
     _, out = tell("lane-01を先に統合する", "--keep")
     pending = _id(out)
     assert tell("--release", pending)[0] == 0
@@ -128,17 +178,17 @@ def test_release_withdraws_undelivered_and_announces_delivered_messages(tmp_path
     assert f"[{once}]を取り消した" in _deliver(supervisor, ops, NOW + 30), "配達済みの一回限りの伝言は定型の知らせを届ける"
 
     before = json.dumps(supervisor.state.pending)
-    code, out = tell("--release", "msg-0-0")
-    assert code == cli.USAGE_ERROR and "伝言msg-0-0は存在しないIDのため、何も変えなかった" in out
+    code, out = tell("--release", "msg-0-x-0")
+    assert code == cli.USAGE_ERROR and "伝言msg-0-x-0は存在しないIDのため、何も変えなかった" in out
     code, out = tell("--replace", once, "別の文面")
     assert code == cli.USAGE_ERROR and f"{once}は取り消し済みのIDのため、何も変えなかった" in out
     supervisor.step(NOW + 40, "gen-1")
     assert json.dumps(supervisor.state.pending) == before
-    assert not list((tmp_path / "supervisor" / "inbox").glob("*.json")), "拒否した時は何も置かない"
+    assert _messages(tmp_path) == 4, "拒否した時は何も書かない"
 
 
-def test_replace_rewrites_only_the_replaced_kept_item(tmp_path: pathlib.Path, ops: FakeOps, tell) -> None:
-    supervisor, _ = _started(tmp_path, ops)
+def test_replace_rewrites_only_the_replaced_kept_item(tmp_path: pathlib.Path, ops: FakeOps, tell, started) -> None:
+    supervisor, _ = started()
     _, out = tell("指示A", "--keep")
     first = _id(out)
     _, out = tell("指示B", "--keep")
@@ -157,24 +207,24 @@ def test_replace_rewrites_only_the_replaced_kept_item(tmp_path: pathlib.Path, op
 
 
 def test_delegated_conversations_cannot_tell_release_or_replace(
-    tmp_path: pathlib.Path, ops: FakeOps, tell, monkeypatch: pytest.MonkeyPatch
+    tmp_path: pathlib.Path, ops: FakeOps, tell, monkeypatch: pytest.MonkeyPatch, started
 ) -> None:
-    _started(tmp_path, ops)
+    started()
     _, out = tell("指示A")
     sent = _id(out)
     monkeypatch.setenv("AGENT_TOOLKIT_DELEGATED_SESSION", "1")
     for argv in (("指示B", "--keep"), ("--release", sent), ("指示C", "--replace", sent)):
         code, out = tell(*argv)
         assert code == cli.USAGE_ERROR and "ユーザーが起動した会話だけ" in out
-    assert len(list((tmp_path / "supervisor" / "inbox").glob("*.json"))) == 1
+    assert _messages(tmp_path) == 1
 
 
 @pytest.mark.parametrize("depth", [1, 2])
 def test_releasing_an_undelivered_replacement_releases_the_replaced_kept_item(
-    tmp_path: pathlib.Path, ops: FakeOps, tell, depth: int
+    tmp_path: pathlib.Path, ops: FakeOps, tell, depth: int, started
 ) -> None:
     """未配達の置き換え（1段と2段）を取り消すと、置き換えられていた配達済みの指示も取り消す。  pyfltr: allow-comment"""
-    supervisor, _ = _started(tmp_path, ops)
+    supervisor, _ = started()
     _, out = tell("指示A", "--keep")
     original = _id(out)
     _deliver(supervisor, ops, NOW + 10)
@@ -191,12 +241,12 @@ def test_releasing_an_undelivered_replacement_releases_the_replaced_kept_item(
 
 
 def test_orchestrator_directive_reaches_every_successor_until_cleared(
-    tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], started
 ) -> None:
     """オーケストレーターが残した判断は、理由の違う交代を続けても後任の契約に残り、外すと消える。  pyfltr: allow-comment"""
     directory = tmp_path / "supervisor"
     monkeypatch.setattr(runner, "root", lambda: directory)
-    supervisor, first = _started(tmp_path, ops)
+    supervisor, first = started()
     parser = argparse.ArgumentParser(exit_on_error=False)
     cli.build_judgment_parser(parser)
 
@@ -240,14 +290,16 @@ def test_orchestrator_directive_reaches_every_successor_until_cleared(
         judgment(supervisor.state.orchestrator, "directive", "--clear", "--id", ident)
 
 
-def test_worker_improvements_carry_how_the_receiving_turn_handles_them(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+def test_worker_improvements_carry_how_the_receiving_turn_handles_them(
+    tmp_path: pathlib.Path, ops: FakeOps, tell, started
+) -> None:
     """担当の返却の改善点は件数とともに、受付に記録して最終応答へ書かない扱いを受領の伝言で示す。  pyfltr: allow-comment
 
     コードブロックの中の標識と同じ行の重複は数えず、改善点の無い返却と同じ伝言の他の用件には扱いを添えない。
     """
-    supervisor, _ = _started(tmp_path, ops)
-    (tmp_path / "supervisor" / "inbox").mkdir(parents=True)
-    (tmp_path / "supervisor" / "inbox" / "a.json").write_text(json.dumps({"text": "キューを再判定して"}), encoding="utf-8")
+    supervisor, _ = started()
+    code, _ = tell("キューを再判定して")
+    assert code == 0
     ops.end(
         "worker-a",
         text="状態: completed\n気付いた改善点: Aが遅い\n- 気付いた改善点: Bが無い\n気付いた改善点: Aが遅い\n"
@@ -265,9 +317,9 @@ def test_worker_improvements_carry_how_the_receiving_turn_handles_them(tmp_path:
     assert "improvement-intake" not in other, "同じ伝言で届いた他の用件の項目には扱いを添えない"
 
 
-def test_improvements_in_mid_turn_notices_carry_the_same_handling(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+def test_improvements_in_mid_turn_notices_carry_the_same_handling(tmp_path: pathlib.Path, ops: FakeOps, started) -> None:
     """担当がturnの途中で送った通知の改善点にも、受付へ残して最終応答へ書かない扱いを添える。  pyfltr: allow-comment"""
-    supervisor, _ = _started(tmp_path, ops)
+    supervisor, _ = started()
     ops.notice("worker-a", text="気付いた改善点: Cが重い")
     ops.notice("worker-b", text="CIが失敗した")
     text = _deliver(supervisor, ops, NOW + 5)
@@ -288,13 +340,13 @@ def test_improvements_in_mid_turn_notices_carry_the_same_handling(tmp_path: path
     ids=["別の改善点は合わせて数える", "通知と返却の同じ改善点は1件に統合する", "返却だけにある改善点を数える"],
 )
 def test_improvements_in_a_notice_collected_with_the_end_are_counted_with_the_return(
-    tmp_path: pathlib.Path, ops: FakeOps, notice_text: str, expected: str
+    tmp_path: pathlib.Path, ops: FakeOps, notice_text: str, expected: str, started
 ) -> None:
     """終了と同じ回収で届いた通知の改善点は、返却の改善点と統合して終了の項目の件数に数える。  pyfltr: allow-comment
 
     担当は同じ改善点を通知と最終返却に1回ずつ残すため、同じ行は1件に統合する。
     """
-    supervisor, _ = _started(tmp_path, ops)
+    supervisor, _ = started()
     notice = tmp_path / "worker.notices.md"
     notice.write_text(notice_text, encoding="utf-8")
     report = tmp_path / "worker.md"

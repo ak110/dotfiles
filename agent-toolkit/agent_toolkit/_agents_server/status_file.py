@@ -44,7 +44,7 @@ from agent_toolkit._agents_server.state import (
     utc_now,
 )
 from agent_toolkit._agents_server.wait_targets import release_wait_target
-from agent_toolkit._common import interval_gate, session_launchers, session_registry, status_reader
+from agent_toolkit._common import interval_gate, quota_failure, session_launchers, session_registry, status_reader
 from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._common.atomic_file import atomic_write
 
@@ -980,6 +980,7 @@ def _serialize_retained_session(session: SessionState | SessionResumeState) -> d
         "updated_at": session.updated_at,
         "output_updated_at": session.output_updated_at,
         **context_usage.fields(session.context_tokens, session.context_window),
+        **quota_failure.status_field(session.status, session.error, session.engine),
     }
 
 

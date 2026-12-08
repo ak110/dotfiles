@@ -18,6 +18,8 @@ from agent_toolkit._agents_server import (
     shared_layout,
 )
 from agent_toolkit._atk.config_settings import ConfiguredRepository
+from agent_toolkit._atk.wi import lease, listing
+from agent_toolkit._atk.wi.frontmatter import serialize_frontmatter
 from agent_toolkit._atk.wi.listing import ProgressWiSnapshot, RepositorySnapshot
 from agent_toolkit._atk.wi.readiness import ReadinessResult
 from agent_toolkit._common import session_registry, state_paths
@@ -395,7 +397,7 @@ def test_progress_coverage_checks_the_transferred_sources(monkeypatch, tmp_path,
     assert active == ({"transferred-a": "next", "transferred-b": "next"} if source != "unavailable" else None)
 
 
-def test_status_reconciles_leases_only_after_pull(tmp_path):
+def test_status_reconciles_processing_owners_only_after_pull(tmp_path):
     remote = git_repository.init_bare_repository(tmp_path / "remote.git")
     git_repository.init_repository(tmp_path / "seed", initial_branch="main", origin=str(remote), commit_message="空のキュー")
     git_repository.run_git(tmp_path / "seed", "push", "--quiet", "-u", "origin", "main")
@@ -423,7 +425,7 @@ def test_status_reconciles_leases_only_after_pull(tmp_path):
     assert git_repository.git_output(local, "rev-parse", "HEAD") == before
     assert git_repository.git_output(remote, "log", "-1", "--format=%s", "main") == "chore: start processing 1 entry"
     progress_status.collect(local, None, pull=True, home=tmp_path, now=now)
-    assert git_repository.git_output(remote, "log", "-1", "--format=%s", "main") == "chore: release 2 processing lease(s)"
+    assert git_repository.git_output(remote, "log", "-1", "--format=%s", "main") == "chore: release 2 processing owner(s)"
     for relative in paths:
         released = git_repository.git_output(remote, "show", f"main:{relative}")
         assert "state: inbox" in released and "## 着手の解放" in released
@@ -467,7 +469,8 @@ def test_underfilled_lanes_are_reported_only_when_the_limit_is_full_with_waiting
     )
     observed = progress_findings.ScopeEvidence(frozenset(), {}, set(waiting), set(waiting), set(lanes), "clear", (), ((), ()))
     report = progress_status.Report()
-    progress_status._repository(report, scope, observed, assigned, 0)  # pylint: disable=protected-access
+    owners = listing.OwnerView(datetime.datetime(2026, 12, 7, tzinfo=datetime.UTC))
+    progress_status._repository(report, scope, observed, assigned, 0, owners)  # pylint: disable=protected-access
     findings = [row for row in report.attention if row["kind"] == "lane_underfilled"]
     assert bool(findings) is underfilled
     row = report.repositories[0]
@@ -477,6 +480,75 @@ def test_underfilled_lanes_are_reported_only_when_the_limit_is_full_with_waiting
         report.freshness["checked_at"] = "fixture"
         summary = progress_status.format_text(report)
         assert "通常のレーンのWI 1・1・1・1件" in summary and "未割当39件" in summary
+
+
+def _owned(owner: lease.Owner) -> dict[str, object]:
+    return {"type": "awi", "state": "processing", lease.KEY: owner.to_frontmatter()}
+
+
+def test_long_unknown_processing_and_repeated_recheck_are_reported_for_the_user_to_decide(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """所有は時刻で戻さないため、長い処理中・判定できない処理中・待ち直しの続く再確認を要対応へ出す。  pyfltr: allow-comment"""
+    now = datetime.datetime(2026, 12, 8, 12, tzinfo=datetime.UTC)
+    hours = datetime.timedelta(hours=1)
+
+    def owner(kind: lease.Kind, host: str, session: str, age: datetime.timedelta) -> lease.Owner:
+        return lease.Owner(session * 4, host, kind, session, None, now - age)
+
+    metadata = {
+        "long-alive.md": _owned(owner(lease.Kind.CONVERSATION, "here", "live", 25 * hours)),
+        "long-other-host.md": _owned(owner(lease.Kind.CONVERSATION, "elsewhere", "far", 30 * hours)),
+        "recent-alive.md": _owned(owner(lease.Kind.CONVERSATION, "here", "live", 23 * hours)),
+        "recent-unknown.md": _owned(owner(lease.Kind.USER, "here", "user", hours)),
+        "recheck-7.md": {"type": "awi", "state": "inbox", "cooldown_until": "2026-12-09T12:00:00+00:00", "cooldown_recheck": 7},
+        "recheck-6.md": {"type": "awi", "state": "inbox", "cooldown_until": "2026-12-09T12:00:00+00:00", "cooldown_recheck": 6},
+    }
+    repo = ConfiguredRepository("example.test/team/repo", tmp_path, tmp_path / ".git", None)
+    entries = tuple(
+        (tmp_path / name, repo.repo_id, serialize_frontmatter(data, "# WI\n"), str(data["state"]), "awi")
+        for name, data in metadata.items()
+    )
+    scope = RepositorySnapshot(repo, entries, ReadinessResult(), tmp_path)
+    observer = lease.Observer("here", frozenset({"live"}), lambda _session: "missing")
+    monkeypatch.setattr(lease, "observer", lambda: observer)
+    monkeypatch.setattr(listing, "_lane_wis", frozenset)
+    observed = progress_findings.ScopeEvidence(frozenset(), {}, set(), set(), set(), "clear", (), ((), ()))
+    report = progress_status.Report()
+    progress_status._repository(  # pylint: disable=protected-access
+        report, scope, observed, progress_evidence.Assignments(complete=True), 0, listing.OwnerView(now)
+    )
+
+    found = {
+        row["wi"]: row
+        for row in report.attention
+        if row["kind"] in {"processing_long", "processing_unknown", "recheck_repeated"}
+    }
+    assert {name: row["kind"] for name, row in found.items()} == {
+        "long-alive.md": "processing_long",
+        "long-other-host.md": "processing_long",
+        "recent-unknown.md": "processing_unknown",
+        "recheck-7.md": "recheck_repeated",
+    }
+    assert found["long-alive.md"] | {"target": None} == {
+        "kind": "processing_long",
+        "target": None,
+        "wi": "long-alive.md",
+        "owner_kind": "conversation",
+        "host": "here",
+        "owner_status": "alive",
+        "elapsed_seconds": 25 * 3600,
+    }
+    assert found["long-other-host.md"]["owner_status"] == "other_host"
+    assert found["recheck-7.md"]["rechecks"] == 7
+
+    report.freshness["checked_at"] = "fixture"
+    summary = progress_status.format_text(report)
+    assert "着手から長い処理中（続けるか戻すかを判断する） " in summary
+    assert "（所有者 conversation@here、判定alive、経過1d1h）" in summary
+    assert "所有者の生死を判定できない処理中（続けるか戻すかを判断する） " in summary
+    assert "（所有者 user@here、判定unknown、経過1h）" in summary
+    assert "再確認の待ち直しが続く（待ち続けるか取り下げるかを判断する） " in summary and "（待ち直し7回）" in summary
 
 
 def test_cpu_saturation_names_the_action_to_take(monkeypatch: pytest.MonkeyPatch) -> None:

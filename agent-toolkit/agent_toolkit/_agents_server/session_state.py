@@ -42,6 +42,11 @@ class SessionState:
     claude_connection_diagnostics: tuple[str, ...] = ()
     claude_mcp_diagnostics: tuple[str, ...] = ()
     claude_connection_failures: dict[str, str] = dataclasses.field(default_factory=dict, repr=False)
+    claude_connection_failure_details: dict[str, dict[str, Any]] = dataclasses.field(default_factory=dict, repr=False)
+    """接続ごとの拒否の理由と、失敗の時点で確定した解除待ちの判断（`quota_failure.CONNECTION_DETAILS_KEY`の値）。
+
+    pyfltr: allow-comment
+    """
 
     claude_subscription_retry_at: float | None = None
     model_type: str | None = None

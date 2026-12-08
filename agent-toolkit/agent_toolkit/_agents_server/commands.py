@@ -278,6 +278,7 @@ def _public_session(session: Mapping[str, Any], *, detailed: bool = False, human
         "started_at",
         "seconds_since_activity",
         "api_error",
+        "quota_failure",
         "released",
     )
     if detailed:

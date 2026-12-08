@@ -31,7 +31,7 @@
   載せる・外す時は本書「外した流れ」を更新する。
 - process-loopのオーケストレーター（LLM）の判断（選定、並行数、公開の時機、/interveneで伝える内容）は試験の対象にしない。
   コードはオーケストレーターの判断を置き換えない（[process-loopの設計コンセプト](concepts-process-loop.md)）。
-  経路の試験は、スーパーバイザー・CLI・レーン・リースなどコードの契約に置く。
+  経路の試験は、スーパーバイザー・CLI・レーン・WIの所有などコードの契約に置く。
 
 ## process-loop周りの3時点比較
 
@@ -92,7 +92,7 @@
   `process-loop-orchestrator-instructions`として、委譲プロンプトとスキルが指す`atk`のサブコマンドとオプションの実在を確かめる。
 - レーンの統合と回収は修正が最も多く、`lane-machine-interleavings`の撤去で全順序の検査を失った。
   `process-loop-lanes`は公開入口から通す既存の試験を結び付けた。
-- 選定とリース（`process-loop-selection`）は`process_flow_e2e_test.py`の通しとリースの競合の試験を結び付けた。
+- 選定と所有（`process-loop-selection`）は`process_flow_e2e_test.py`の通しと所有の競合の試験を結び付けた。
 - オーケストレーターが質問で止まらないこと（予備調査の候補G）は、`e7e39665e`で質問できる状態へ戻した意図的な変更であり、台帳に載せない。
 
 ## 形式検証の判定

@@ -27,7 +27,11 @@ from agent_toolkit._agents_server.input_validation import validate_cwd, validate
 from agent_toolkit._agents_server.launch_requests import MODEL_TYPE_NEXT_ACTION
 from agent_toolkit._agents_server.launch_requests_preflight import require_working_directory
 from agent_toolkit._agents_server.responses import excluded_candidate_payload
-from agent_toolkit._agents_server.session_errors import SessionInitializationTimeoutError, StartInputError
+from agent_toolkit._agents_server.session_errors import (
+    SessionInitializationTimeoutError,
+    StartInputError,
+    attach_start_failure,
+)
 from agent_toolkit._agents_server.state import LaunchKind, ModelCandidate, SessionResumeState, SessionState
 from agent_toolkit._atk import candidate_exclusions
 from agent_toolkit._atk import config as _atk_config
@@ -62,6 +66,7 @@ class NoResolvedCandidates(ActionableError):
     def __init__(self, excluded: Mapping[ModelCandidate, str]) -> None:
         super().__init__("no model candidates remain: " + "; ".join(excluded.values()), next_action=MODEL_TYPE_NEXT_ACTION)
         self.excluded = excluded
+        attach_start_failure(self, "no_candidates", excluded_candidate_payload(excluded))
 
 
 async def _finish_unstarted_handoff(excluded: list[dict[str, Any]] | None = None) -> None:

@@ -72,7 +72,7 @@ def _post(  # noqa: PLR0913 -- hookの入力の各欄をキーワードで変え
         ("/atk-mode implement 直して", "process-wi"),
     ],
 )
-def test_notice_after_unholding_merge_awi(capsys, launch, source):
+def test_notice_after_returning_merge_awi(capsys, launch, source):
     _prompt(launch, capsys)
     _prompt("方針はそれで合っている", capsys)
     # implementの手順が使う起草のスキルを起動しても、ユーザーが名指しした作業は替わらない。 pyfltr: allow-comment
@@ -89,52 +89,58 @@ def test_notice_after_unholding_merge_awi(capsys, launch, source):
         after=True,
     )
     _save_awi(source)
-    context = _post(f"{_ATK} wi unhold {_NAME}", capsys)
+    context = _post(f"{_ATK} wi return-to-inbox {_NAME}", capsys)
     assert 'kind="notice"' in context
     assert "完了で終える場合は" in context
     for point in _FULL_POINTS + (_NAME,):
         assert point in context
     # 2回目以降は要点の1行にし、同じ呼び出しの再観測では重ねない。 pyfltr: allow-comment
-    again = _post(f"{_ATK} wi unhold {_NAME}", capsys, tool_use_id="again")
+    again = _post(f"{_ATK} wi return-to-inbox {_NAME}", capsys, tool_use_id="again")
     assert "完了で終える場合は、先の案内どおり" in again
     assert "工程3" not in again
     assert _NAME in again
-    assert "完了で終える場合は" not in _post(f"{_ATK} wi unhold {_NAME}", capsys, tool_use_id="again")
+    assert "完了で終える場合は" not in _post(f"{_ATK} wi return-to-inbox {_NAME}", capsys, tool_use_id="again")
 
 
 @pytest.mark.parametrize(
     ("prompts", "source", "command", "extra"),
     [
         pytest.param(["/atk-mode implement 直して"], "implement", f"{_ATK} wi hold {_NAME}", {}, id="other-subcommand"),
-        pytest.param(["/atk-mode implement 直して"], "implement", f"{_ATK} wi unhold --help", {}, id="help"),
+        pytest.param(["/atk-mode implement 直して"], "implement", f"{_ATK} wi return-to-inbox --help", {}, id="help"),
         pytest.param(
             ["/atk-mode implement 直して"],
             "implement",
-            f"{_ATK} wi unhold {_NAME}",
+            f"{_ATK} wi return-to-inbox {_NAME}",
             {"event": "PostToolUseFailure"},
             id="failed",
         ),
         pytest.param(
-            ["/atk-mode implement 直して"], "implement", f"{_ATK} wi unhold {_NAME}", {"agent_id": "child"}, id="subagent"
+            ["/atk-mode implement 直して"],
+            "implement",
+            f"{_ATK} wi return-to-inbox {_NAME}",
+            {"agent_id": "child"},
+            id="subagent",
         ),
-        pytest.param(["/atk-mode implement 直して"], "implement", f"{_ATK} wi unhold {_NAME}", {"turn_id": "turn"}, id="codex"),
-        pytest.param(["/atk-mode process-wi"], "implement", f"{_ATK} wi unhold {_NAME}", {}, id="process-wi"),
-        pytest.param(["/atk-mode process-loop"], "implement", f"{_ATK} wi unhold {_NAME}", {}, id="process-loop"),
+        pytest.param(
+            ["/atk-mode implement 直して"], "implement", f"{_ATK} wi return-to-inbox {_NAME}", {"turn_id": "turn"}, id="codex"
+        ),
+        pytest.param(["/atk-mode process-wi"], "implement", f"{_ATK} wi return-to-inbox {_NAME}", {}, id="process-wi"),
+        pytest.param(["/atk-mode process-loop"], "implement", f"{_ATK} wi return-to-inbox {_NAME}", {}, id="process-loop"),
         pytest.param(
             ["/atk-mode implement 直して", "/atk-mode intervene"],
             "implement",
-            f"{_ATK} wi unhold {_NAME}",
+            f"{_ATK} wi return-to-inbox {_NAME}",
             {},
             id="replaced-by-later-launch",
         ),
         pytest.param(
             ["/implement 直して", "/intervene"],
             "implement",
-            f"{_ATK} wi unhold {_NAME}",
+            f"{_ATK} wi return-to-inbox {_NAME}",
             {},
             id="replaced-by-later-direct-launch",
         ),
-        pytest.param(["保留を解いて"], "implement", f"{_ATK} wi unhold {_NAME}", {}, id="unknown-work"),
+        pytest.param(["キューへ戻して"], "implement", f"{_ATK} wi return-to-inbox {_NAME}", {}, id="unknown-work"),
     ],
 )
 def test_no_notice_outside_implement_completion(capsys, prompts, source, command, extra):
@@ -147,14 +153,14 @@ def test_no_notice_outside_implement_completion(capsys, prompts, source, command
 def test_no_notice_when_awi_remains_on_hold(capsys):
     _prompt("/atk-mode implement 直して", capsys)
     _save_awi("implement", state="hold")
-    assert "完了で終える場合は" not in _post(f"{_ATK} wi unhold {_NAME}", capsys)
+    assert "完了で終える場合は" not in _post(f"{_ATK} wi return-to-inbox {_NAME}", capsys)
 
 
 @pytest.mark.parametrize("source", ["implement", "process-wi"])
 def test_no_notice_for_awi_without_merge_branch(capsys, source):
     _prompt("/atk-mode implement 直して", capsys)
     _save_awi(source, merge_branch=False)
-    assert "完了で終える場合は" not in _post(f"{_ATK} wi unhold {_NAME}", capsys)
+    assert "完了で終える場合は" not in _post(f"{_ATK} wi return-to-inbox {_NAME}", capsys)
 
 
 def _added(*names: str) -> str:
@@ -169,7 +175,7 @@ def _added(*names: str) -> str:
         ("/add-awi-by-user 直して", f"{_ATK} wi add --hold --body-file /tmp/a.md --target-repo r", True),
         ("/atk-mode add-awi-by-user 直して", f"{_ATK} wi edit {{name}} --body-file /tmp/draft.md", False),
         ("/atk-mode process-user-comments", f"{_ATK} wi edit --body-file /tmp/draft.md {{name}}", False),
-        ("/process-user-comments", f"{_ATK} wi unhold {{name}}", False),
+        ("/process-user-comments", f"{_ATK} wi return-to-inbox {{name}}", False),
         ("/atk-mode process-user-comments", f"cd /repo && {_ATK} wi edit {{name}} --body-file /tmp/d.md", False),
     ],
 )

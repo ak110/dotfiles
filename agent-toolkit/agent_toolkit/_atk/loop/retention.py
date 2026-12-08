@@ -29,10 +29,12 @@ LEGACY_LOOP_ENTRIES = (
     "requests",
     "responses",
     "inbox",
+    "supervisor/inbox",
 )
-"""`process-loop/`直下の旧スケジューラーの記録。  pyfltr: allow-comment
+"""`process-loop/`配下の旧方式の記録。  pyfltr: allow-comment
 
 直下で現行なのは`service.lock`・`lanes/`・`publications/`・`supervisor/`だけである。
+`supervisor/inbox`は`tell`の旧受付箱で、伝言はprivate-notesの共有の受付へ移った（`message_box.py`）。
 """
 LEGACY_STATE_ENTRIES = (
     "process-loop.s7-trial1",
@@ -46,7 +48,7 @@ LEGACY_STATE_ENTRIES = (
     "process-loop-schedule.lock",
 )
 """状態ディレクトリ直下の旧方式の記録。  pyfltr: allow-comment"""
-SUPERVISOR_EXPIRING = ("events", "inbox/sent", "launch", "handoffs", "work")
+SUPERVISOR_EXPIRING = ("events", "launch", "handoffs", "work")
 """スーパーバイザーの記録のうち、ファイルごとに最終更新から期限で消すディレクトリ。  pyfltr: allow-comment"""
 
 Report = Callable[[str], None]

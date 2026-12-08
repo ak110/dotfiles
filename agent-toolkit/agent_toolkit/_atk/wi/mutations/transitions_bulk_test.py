@@ -205,7 +205,13 @@ def test_bulk_cooldown_rejects_non_awi_like_individual_route(
 
     with pytest.raises(SystemExit) as individual:
         atk.main(
-            ["wi", "return-to-inbox", "question.md", "--cooldown-days=3", "--cooldown-reason=上流の公開待ち"],
+            [
+                "wi",
+                "return-to-inbox",
+                "question.md",
+                "--cooldown-until=2026-12-31T09:00:00+09:00",
+                "--cooldown-reason=上流の公開待ち",
+            ],
             home=tmp_path,
             now=_FIXED_DT,
         )
@@ -220,7 +226,7 @@ def test_bulk_cooldown_rejects_non_awi_like_individual_route(
                 "--target-repo=github.com/example/foo",
                 "--status=all",
                 "--yes",
-                "--cooldown-days=3",
+                "--cooldown-until=2026-12-31T09:00:00+09:00",
                 "--cooldown-reason=上流の公開待ち",
             ],
             home=tmp_path,
@@ -228,7 +234,7 @@ def test_bulk_cooldown_rejects_non_awi_like_individual_route(
         )
 
     assert bulk_run.value.code == individual.value.code
-    assert "cooldown-days" in capsys.readouterr().err
+    assert "冷却期限はAWI専用です: question.md" in capsys.readouterr().err
     assert not commits
     assert awi_entry.is_file()
     assert uwi_entry.is_file()

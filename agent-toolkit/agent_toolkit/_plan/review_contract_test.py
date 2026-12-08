@@ -550,3 +550,34 @@ def test_appendix_heading_problems_name_only_nonconforming_requirement_headings(
         "「## 追記: 足す」の下の「### 反映内容3への追加: 理由」",
         "「## 追記: 足す」の下の「### 完成条件」",
     ]
+
+
+@pytest.mark.parametrize(
+    ("verdict", "evidence", "hinted"),
+    [
+        ("根拠不足", "延期-後続の観測で確かめる", True),
+        ("根拠不足", "公開後（反映の後に確かめる）", True),
+        ("根拠不足", "延期: 後続の観測で確かめる", False),
+        ("根拠不足", "公開後 反映の後に確かめる", False),
+        ("根拠不足", "観測なし", False),
+        ("未達", "延期-後続", False),
+    ],
+)
+def test_pending_separator_hint_only_for_misseparated_deferrals(verdict: str, evidence: str, hinted: bool) -> None:
+    """区切りを誤った延期・公開後の行だけに直し方を示し、受理される行と他の区分には示さない。  pyfltr: allow-comment"""
+    hint = review_contract.pending_separator_hint(verdict, evidence)
+    assert bool(hint) is hinted
+    if hinted:
+        assert not review_contract.pending_observation_verdict(verdict, evidence)
+
+
+@pytest.mark.parametrize("pending_observation", [True, False])
+def test_origin_rejection_hints_separator_only_when_deferral_is_accepted(pending_observation: bool) -> None:
+    """延期を受理する検査でだけ、区切りを誤った原文要求の行の拒否に直し方を添える。  pyfltr: allow-comment"""
+    original = "## ユーザー指摘の逐語引用\n\n> 表示を保つ。\n"
+    result = (
+        f"{_FIRST} 引用照合1: 達成 — 根拠: 原文要求1\n{_FIRST} 原文要求1「表示を保つ。」: 根拠不足 — 根拠: 延期、統合後のCI\n"
+    )
+    with pytest.raises(ValueError, match="原文要求1") as raised:
+        review_contract.validate_origin_verdicts(result, {_FIRST: original}, pending_observation=pending_observation)
+    assert ("コロン、空白、句点" in str(raised.value)) is pending_observation

@@ -38,12 +38,12 @@ def _selection(path: pathlib.Path, lanes: dict[str, list[str]], *, count: int | 
 
 
 def _held(monkeypatch: pytest.MonkeyPatch, holders: dict[str, str]) -> None:
-    """WIごとに、processingのリースを持つ会話を差し替える。  pyfltr: allow-comment"""
+    """WIごとに、processingの所有を持つ会話を差し替える。  pyfltr: allow-comment"""
     now = datetime.datetime.now(datetime.UTC)
 
-    def current(_notes: pathlib.Path, names: Iterable[str]) -> dict[str, lease.Lease]:
+    def current(_notes: pathlib.Path, names: Iterable[str]) -> dict[str, lease.Holder]:
         return {
-            name: lease.Lease("id", lease.host_name(), holders[name], False, False, now, now + lease.TTL)
+            name: lease.Owner("id", lease.host_name(), lease.Kind.DELEGATE, holders[name], None, now)
             for name in names
             if name in holders
         }

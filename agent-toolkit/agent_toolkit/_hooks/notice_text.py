@@ -62,6 +62,11 @@ CORRECTION_BUGFIX_NOT_STARTED = NoticeText(
     "`分類:`に是正を含む応答の後、直近のユーザー発話以降に`agent-basics:bugfix`の起動を確認できない。",
     "処置を進める前に`agent-basics:bugfix`を起動し、その手順で是正の原因を診断してください。",
 )
+RECURRENCE_REVIEW_NOT_STARTED = NoticeText(
+    "是正に分類した直近のユーザー発話の後、`再発防止:`を含む報告を、独立した検収の担当（役割`recurrence-review`）を"
+    "起動せずに送った。",
+    "`agent-toolkit:delegate/roles/recurrence-review.parent.md`で検収の担当を起動し、指摘を直してから報告し直してください。",
+)
 INTAKE_REQUEST_NOT_STARTED = NoticeText(
     "作業`add-awi-by-user`の起動入力にURLがあるが、`agent-toolkit:intake-request`の起動を確認できないまま"
     "`atk wi add`を実行しようとしている。",

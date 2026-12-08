@@ -329,7 +329,13 @@ class _FakeSupervisor:
         self.state = type(
             "State",
             (),
-            {"pending_handoff": None, "orchestrator": None, "failure_pause_until": None, "service_scope": "normal"},
+            {
+                "pending_handoff": None,
+                "orchestrator": None,
+                "failure_pause_until": None,
+                "launch_wait_until": None,
+                "service_scope": "normal",
+            },
         )()
         self.distributions: list[str] = []
         self._actions = actions
@@ -357,12 +363,12 @@ def _run_loop(
             pass
 
     monkeypatch.setattr(runner, "_ROOT", running)
-    monkeypatch.setattr(runner.sv, "Supervisor", lambda directory, ops, state_dir: supervisor)
+    monkeypatch.setattr(runner.sv, "Supervisor", lambda directory, ops, state_dir, box: supervisor)
     monkeypatch.setattr(runner, "AgentsOperations", lambda directory: type("Ops", (), {"supervisor_id": ""})())
     monkeypatch.setattr(runner.sessions, "Waiter", Waiter)
     monkeypatch.setattr(runner.children, "ensure_service", lambda session_id: None)
     monkeypatch.setattr(runner.children, "_service_scope", None)
-    monkeypatch.setattr(runner.leases, "renew", lambda session_id, now: None)
+    monkeypatch.setattr(runner.leases, "reconcile", lambda session_id, now: None)
     monkeypatch.setattr(runner, "_TICK_SECONDS", 0.0)
     monkeypatch.setattr(runner, "_CHECK_SECONDS", 0.0)
     monkeypatch.setattr(runner, "_GENERATION_SECONDS", 0.0)

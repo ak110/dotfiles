@@ -50,14 +50,14 @@ process-wiのレーンと、WIを持つ作業は計画を作る（実行レビ�
 | 印の無い`source: user`のAWI | 本文が十分なら、そのまま計画に載せる。本文を具体化する場合だけ`atk wi edit --detail`で保存する。印だけの保存は求めない |
 | それ以外のAWI | `atk wi edit <ファイル名> --body-file <原稿> --detail`で本文を置き換え、詳細化済みの印を付ける |
 | 回答済みUWI | UWIは置き換えず一覧に残す。作業を伴う回答の扱いは表の後の「回答済みUWIの扱い」に従う |
-| WIの無い協調モードの依頼 | add-awi-by-userと同じ粒度のAWIを`atk wi add --detailed --hold`で保存し、一覧に載せる。完了時に`atk wi adopt`で終える |
+| WIの無い協調モードの依頼 | add-awi-by-userと同じ粒度のAWIを`atk wi add --detailed --start-processing`で保存と同時に着手し、一覧に載せる。完了時に`atk wi adopt`で終える |
 
 回答済みUWIの扱い:
 
 - 元のAWIが同じレーンにあり、上の表に従って本文を詳細化する場合は、回答をそのAWIへ反映する。
 - 元のAWIが同じレーンにあり、その本文を基準にする場合は、AWIの本文は変えず、UWIの`## 回答`をそのまま実装と実行レビューの基準にする。
   UWIは一覧に載るため実装担当が読み、実行レビューはUWIの`## 回答`を原文要求として判定する。
-- UWIが元のAWIを持たない時だけ、回答から`atk wi add --detailed --hold`で詳細化済みのAWIを作って一覧へ加える。
+- UWIが元のAWIを持たない時だけ、回答から`atk wi add --detailed --start-processing`で詳細化済みのAWIを作って一覧へ加える。
   原稿のfrontmatterの`proposal_id`は`answer/<UWIのファイル名>`とし、中断後の再投入では保存済みの1件を使う。
   加えたAWIは検査の集合へ含める（レーンでは`wi-processing-list-check`の`--added-wi`、single-laneでは対応表へ加えて`--expected-wi`）。
 - 元のAWIが終了済み・回答待ち・別の担当の処理中なら新しいAWIを作らず、process-wiの選定工程の扱いに従う。

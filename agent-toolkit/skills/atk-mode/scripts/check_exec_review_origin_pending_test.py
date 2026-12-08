@@ -98,7 +98,11 @@ def test_origin_acceptance_defers_only_matching_units(
         argv.extend(["--local-fix", str(table), "1", "--adoption-head", "a" * 40])
     original_result = report.read_bytes()
     request = argparse.Namespace(script_name="check-exec-review-origin", script_args=argv)
-    assert run_script.dispatch(request) == expected, capsys.readouterr().err
+    status = run_script.dispatch(request)
+    err = capsys.readouterr().err
+    assert status == expected, err
+    if case == "類似語":
+        assert "コロン、空白、句点" in err
     assert report.read_bytes() == original_result
 
 

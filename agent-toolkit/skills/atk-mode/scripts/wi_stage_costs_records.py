@@ -25,6 +25,7 @@ _STAGES = {
     "plan-review": "計画",
     "reader-fit-review": "セルフレビュー",
     "similar-review": "セルフレビュー",
+    "recurrence-review": "セルフレビュー",
     "bulk-replace-review": "セルフレビュー",
     "exec-review": "実行レビュー",
     "usability-review": "ユーザビリティレビュー",

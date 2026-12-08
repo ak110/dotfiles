@@ -8,6 +8,7 @@ from agent_toolkit._atk import outcome
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.wi import constants as _constants
 from agent_toolkit._atk.wi import frontmatter as _frontmatter
+from agent_toolkit._atk.wi import observation_record as _observation_record
 from agent_toolkit._atk.wi import uwi_body as _uwi
 from agent_toolkit._atk.wi import waits as _waits
 from agent_toolkit._atk.wi.constants import REPORT_TITLE_PREFIX, WI_TYPE_AWI, WI_TYPE_UWI
@@ -159,6 +160,20 @@ def reject_appendix_headings(message: str) -> None:
         next_action=(
             f"見出しを{names}のどれかに直す。反映内容と完成条件の項目には本文と前の追記から続く番号を付ける"
             "（`agent-toolkit:draft-wi/SKILL.md`「追記」）"
+        ),
+    )
+
+
+def reject_appended_reflection(message: str) -> None:
+    now = datetime.datetime.now(datetime.UTC).timestamp()
+    if not (problems := _observation_record.appended_reflection_problems(message, now)):
+        return
+    field = _observation_record.REFLECTION_FIELD
+    raise WebInputError(
+        f"追記を拒否した: 再開記録の`{field}`の書式が誤っている: {'、'.join(problems)}",
+        next_action=(
+            f"`- {field}: {_observation_record.REFLECTION_FORMAT}`の形に直して追記し直す"
+            "（`agent-toolkit:delegate/roles/publication.subagent.md`「延期adoptの終了」）"
         ),
     )
 
@@ -325,7 +340,10 @@ _RESERVED_ADD_KEY_NEXT_ACTIONS = {
     "depends_on": "--depends-onで指定する",
     "cooldown_until": "--cooldown-untilで指定する",
     "cooldown_reason": "--cooldown-untilと一緒に--cooldown-reasonで指定する",
-    "hold_record": "atkによる保留の記録に任せる（保留して保存するには--holdを指定する）",
+    "cooldown_recheck": "--recheckで指定する（回数はatkが記録する）",
+    "owner": "保存と同時に着手するには--start-processingを指定する（所有はatkが記録する）",
+    "lease": "frontmatterからleaseを除いて再実行する（旧版の所有の記録で、新しく書けない）",
+    "hold_record": "frontmatterからhold_recordを除いて再実行する（撤去した保留の記録で、新しく書けない）",
     "target_commit": "atkによる対象HEADの自動取得に任せる",
     "proposal_fingerprint": "atkによる原稿の指紋の記録に任せる",
     "draft_retry_fingerprint": "atkによる再投入の照合値の記録に任せる",
@@ -424,19 +442,18 @@ def _validate_add_entries(
     cooldown_until: str | None = None,
     cooldown_reason: str | None = None,
     agent_cli: bool = False,
+    recheck: bool = False,
 ) -> tuple[list[tuple[dict[str, object], str]], str | None, str | None]:
     if not messages:
         raise WebInputError("messagesには1件以上を指定してください", next_action="本文を1件以上指定して再投入する")
     normalized_cooldown = None
+    if (cooldown_until is not None or recheck) and entry_type != WI_TYPE_AWI:
+        raise WebInputError(
+            "冷却期限はAWIでのみ指定できる", next_action="--cooldown-until・--recheckを外すか--type=awiで投入する"
+        )
+    _waits.validate_cooldown_options(cooldown_until, cooldown_reason, recheck, deadline_option="--cooldown-until")
     if cooldown_until is not None:
-        if entry_type != WI_TYPE_AWI:
-            raise WebInputError(
-                "cooldown_untilはAWIでのみ指定できる", next_action="--cooldown-untilを外すか--type=awiで投入する"
-            )
         normalized_cooldown = normalize_cooldown_until(cooldown_until)
-        _waits.require_cooldown_reason(cooldown_reason, deadline_option="--cooldown-until")
-    else:
-        _waits.reject_reason_without_deadline(cooldown_reason, deadline_option="--cooldown-until")
     if target_commit is not None and re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", target_commit) is None:
         raise WebInputError(
             "target_commitは解決済みの40桁または64桁OIDで指定してください",

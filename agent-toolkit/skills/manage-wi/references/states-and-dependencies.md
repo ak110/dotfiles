@@ -8,8 +8,8 @@ WIの固定パスは`private-notes/yyyy/MM/<filename>`、種別と保存状態�
 | 分類 | 値 | 意味 |
 | --- | --- | --- |
 | 保存状態 | `inbox` | 次の処理主体による取得を待っている。依存が未解決なら`blocked`と判定する |
-| 保存状態 | `processing` | `process-wi`などが取得し、処理を進めている |
-| 保存状態 | `hold` | ユーザーかエージェントが編集中のため、自動処理の対象から外れている |
+| 保存状態 | `processing` | `process-wi`などが着手し、所有者（`owner`）が処理を進めているか押さえている |
+| 保存状態 | `hold` | ユーザーが保留したため、ユーザーが解くまで自動処理の対象から外れている |
 | 保存状態 | `adopted` | 採用した要求の実施が完了した |
 | 保存状態 | `rejected` | 全ての要求を採用しないことが確定した |
 | 導出判定 | `ready` | 全ての依存先が終了し、UWIの回答、metadata、計画が有効で着手できる |
@@ -21,8 +21,8 @@ WIの固定パスは`private-notes/yyyy/MM/<filename>`、種別と保存状態�
 
 依存先には、`target_repo`が異なるリポジトリの項目も指定できる。
 同じファイル名の項目が複数の`target_repo`にある時は、依存元と同じ`target_repo`の項目を依存先とし、それが無ければそのファイル名を持つ全ての項目を依存先とする。
-依存は`atk wi set-dependencies <filename> --depends-on <filename>`で、`inbox`、`processing`、`hold`の項目へ登録する。
-このコマンドは保存状態を変えないため、保留の間に本文の修正と依存の確定をまとめて行える。
+依存は`atk wi set-dependencies <filename> --add <filename>`（既存の依存を保つ。`--depends-on`は一覧全体の置換）で、`inbox`、`processing`、`hold`の項目へ登録する。
+このコマンドは保存状態を変えないため、着手して押さえている間に本文の修正と依存の確定をまとめて行える。
 依存による`blocked`はメタデータの依存から導く。
 冷却時間など別の着手条件は「状態と一覧集合」のとおり別に判定する。
 

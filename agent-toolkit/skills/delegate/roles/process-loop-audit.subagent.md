@@ -40,7 +40,7 @@ process-loopのスーパーバイザーは1時間ごとに独立した会話で�
 | 起こしの配送 | `atk wi process-loop snapshot`の`oldest_pending_age_seconds`（届けるべき項目の最古の経過秒。伝言の無い監査結果を除く）と、`state.json`の`last_wake_at`（最後に起こしが届いた時刻か、後任を起動した時刻）と`pending` |
 | スーパーバイザーの出力 | `journalctl --user -u atk-process-loop.service --since "<前回の監査の時刻>"`。オーケストレーターへ送れなかった行も読む（サービスで動かしていない端末では読めないので、その旨を返却に書く） |
 | 改善点の受付 | `atk run-script improvement-intake -- list`（担当の「気付いた改善点」の処置と根拠） |
-| 伝言と担当の返却 | `inbox/sent/`（ユーザーの伝言）、`events/`（担当のturn終了の本文）、`handoffs/`（交代の引き継ぎ） |
+| 伝言と担当の返却 | private-notesの`process-loop/messages/`（`/intervene`経由の伝言。配達の印は`atk wi process-loop tell --status <ID>`）、`events/`（担当のturn終了の本文）、`handoffs/`（交代の引き継ぎ） |
 | 定期の仕事の実施 | `periodic.json`（仕事ごとの前回の実施時刻） |
 | レーン | `atk wi process-loop snapshot`（スーパーバイザーが持つレーンと直近3時間に統合したレーンごとのWI件数、段階の時刻と所要、統合準備から統合までの待ち、統合許可・統合時検証の失敗・実行レビューの回数）、`atk lane delete --list`（全sessionの登録と前回の回収結果を読むだけで、削除しない）と、各登録の`reports/`。`lane delete --list`は全文を読まず、表の後の式で登録ごとに抜き出す |
 | WI | 件数は`atk wi list --count`に`--state`・`--type`・`--merge-branch`を付けて数え、個々の項目は条件を付けた`atk wi list --summary-only`で読む。`has_merge_branch`が要る時だけ条件を付けた`atk wi list --jsonl`を読む。`atk wi grep --state all` |
@@ -57,7 +57,7 @@ process-loopのスーパーバイザーは1時間ごとに独立した会話で�
 この文書は方針の要約を持たない（写しは条文の改訂とずれ、正当な例外を逸脱と誤認させるため）。
 
 - 条文: `agent-toolkit:process-loop`と、そこから参照される手順（`agent-toolkit:implement`「マージ用AWIの処理」、`agent-toolkit:process-loop/references/periodic-jobs.md`など）。
-- ユーザーの方針: `agent-toolkit:atk-mode`「ユーザーの方針」、ユーザーの規範（`~/.claude/rules/`、対象リポジトリの`AGENTS.md`）、`inbox/sent/`のユーザーの伝言（`/intervene`経由）。
+- ユーザーの方針: `agent-toolkit:atk-mode`「ユーザーの方針」、ユーザーの規範（`~/.claude/rules/`、対象リポジトリの`AGENTS.md`）、private-notesの`process-loop/messages/`のユーザーの伝言（`/intervene`経由）。
 
 伝言・AWI・UWIにする前に、該当する条文を逐語で引用し、例外や条件の節も含めて事象と照合する。
 引用と照合の結果は、返却の各項目に条文の所在とともに添える。
@@ -97,7 +97,7 @@ process-loopのスーパーバイザーは1時間ごとに独立した会話で�
 1. 前回の指摘の処置。
    `前回の監査結果`の伝言とWIごとに、オーケストレーターの会話か記録で処置したか、処置しない理由を残したかを確かめる。
    どちらも無い指摘は、もう一度伝言にして「前回からの持ち越し」と明記する。
-   `inbox/sent/`のユーザーの伝言も、交代の後の世代が守っているかを確かめる。
+   `process-loop/messages/`のユーザーの伝言も、交代の後の世代が守っているかを確かめる。
    守られていない指示は、ユーザーの原文と所在を添えて伝言で今の世代に守らせ、`contract.md`の「有効なユーザーの指示」に無ければ`判断の誤り`へ「残す指定の漏れ（伝言のID）」と書く（`/intervene`の会話がこれを読んで残す指定に置き換える）。
 2. マージ用AWIの扱い。
    統合レーンへのまとめ方、取り込みの見送り、保留が、`agent-toolkit:process-loop`「選定」と`agent-toolkit:implement`「マージ用AWIの処理」の現行の条文どおりかを確かめる。
@@ -109,7 +109,7 @@ process-loopのスーパーバイザーは1時間ごとに独立した会話で�
    公開済みの最新が、`update-dotfiles`の成否と稼働版（`atk serve versions`）に届いているか、developのCI失敗で公開が止まったままになっていないか、`periodic.json`の`dotfiles-update`と`alerts`が期日どおりに記録されているかを確かめる。
    他のホストの状態は、オーケストレーターや公開担当の報告に書かれた範囲で判定し、読めないものは`点検できなかった範囲`へ書く。
 5. 古いファイル・worktree・複製の蓄積と、交代。
-   片付いていないレーン（レーンの抜き出しの登録数と、そのうち`phase`が`finalized`の数）、`git worktree list`の残り、状態ディレクトリの古い記録（`events/`、`inbox/sent/`、plugin-rootの複製など）の件数と最古の時刻を数え、前回の数と比べる。
+   片付いていないレーン（レーンの抜き出しの登録数と、そのうち`phase`が`finalized`の数）、`git worktree list`の残り、状態ディレクトリの古い記録（`events/`、plugin-rootの複製など）の件数と最古の時刻を数え、前回の数と比べる。
    `state.json`の`orchestrators`から前回より後の交代の回数と理由を数え、異常終了による交代が続いていないか、配布物の更新ごとに`uv`の入れ子が増えていないか（`ps -o pid,ppid,args`でスーパーバイザーの祖先をたどる）を確かめる。
 6. 無駄。
    見直す主体と契機が書かれていない待ち、同じ記録の読み直し、起こしても何もしないturnの繰り返しを探す。

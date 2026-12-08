@@ -57,7 +57,12 @@ class Audits:
                 self._save()
             return
         if not st.audit_launching:
-            if st.orchestrator is None or st.usage_limit_until is not None or st.periodic_origin is None:
+            if (
+                st.orchestrator is None
+                or st.usage_limit_until is not None
+                or st.launch_wait_until is not None
+                or st.periodic_origin is None
+            ):
                 return
             since = st.audit_started_at if st.audit_started_at is not None else st.periodic_origin
             undelivered = any(not item.get("quiet") for item in st.pending)

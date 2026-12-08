@@ -12,5 +12,20 @@ all_projects = ["euryale"]
 windows_apps = ["stheno"]
 # media-remoteを自動起動するWindowsホスト
 media_remote = ["stheno"]
-# 互いにsshで接続でき、別OSでの検証と手作業の対象になる私用の2ホスト
+# 公開後のdotfilesの反映を認可する私用の2ホスト（`myprojects.md`の「dotfilesの公開後の利用環境への反映」）。
+# 接続の規範の配布先は下の`[ssh_rule]`が別に定める。
 ssh_peers = ["stheno", "euryale"]
+
+# 私用ホストへのssh接続の規範（`~/.claude/rules/ssh-peer-hosts.local.md`）の配布。
+# `sources`の各ホストへ、`targets`から自分を除いた全ての接続先の接続方法を配る。
+# 公開後の反映の認可（`host_roles.ssh_peers`）とは別の定義で、ここへ足しても認可は広がらない。
+[ssh_rule]
+sources = ["stheno", "euryale", "circe"]
+
+[ssh_rule.targets.stheno]
+os = "Windows"
+user = "ms"
+
+[ssh_rule.targets.euryale]
+os = "Linux"
+user = "aki"

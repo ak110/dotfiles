@@ -480,6 +480,27 @@ def _deferral_rows(message: str) -> list[tuple[int, str, tuple[str, ...]]]:
     ]
 
 
+_REVIEW_NOTICE_TAIL = (
+    "反映内容・完成条件・手順・再開条件の意味を変えたなら、作成者と前提を共有しない担当に、"
+    "変えた範囲とその直接影響を検収させ、指摘を直す。記録だけの変更なら対応は要らない。"
+    "保存の成否は変えない"
+    "（根拠: `agent-toolkit:draft-wi/SKILL.md`「保存前の確認」手順5と「投入」手順1）"
+)
+
+
+def appended_requirement_heading(message: str) -> str | None:
+    """追記原稿のうち、要件を足す追記の見出し（`## 追記:`で始まるH2）を返す。無ければ`None`。  pyfltr: allow-comment"""
+    for _token, heading in _markdown_headings.parse_headings(_frontmatter.normalize_newlines(message), 2):
+        if heading.strip().startswith("追記:"):
+            return heading.strip()
+    return None
+
+
+def print_requirement_review_notice(reason: str, filename: str) -> None:
+    """エージェントがAWIの要件を変えうる保存をした時に、別の担当の検収が要ることを`情報:`の行で示す。  pyfltr: allow-comment"""
+    _outcome.report_info(f"要件を変えうる保存（{filename}、{reason}）。{_REVIEW_NOTICE_TAIL}")
+
+
 def print_deferral_candidates(messages: list[str], sources: list[str], *, previous: str | None = None) -> None:
     """AWIの原稿ごとに先送りの候補を`情報:`の行で示す。候補が無い原稿は何も出さない。"""
     for message, source in zip(messages, sources, strict=True):

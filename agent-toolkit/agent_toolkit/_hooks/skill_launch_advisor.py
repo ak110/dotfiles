@@ -7,6 +7,9 @@
   直近のユーザー発話の後に`agent-basics:bugfix`の起動を観測しないまま次のツールを呼ぶか、ターンを終えると案内する。
   Codexは応答本文をStopの`last_assistant_message`でしか受け取れず、Stopの非遮断の通知をモデルへ返す経路が無いため対象外とする
   （`docs/development/internals-session-state-operation-skills.md`）。
+- 再発防止の検収（Claude Codeのメインだけ）: 是正に分類した直近のユーザー発話の後、最終応答に`再発防止:`の行があり、
+  同じ発話の後に役割`recurrence-review`の起動（agents_serverの`start`・`start_submit`か`atk agents start`）を
+  セッション記録に観測できない時に、ターンの終わりで案内する。
 - AWIの起草: 作業`add-awi-by-user`の起動入力にURLがあり、起動の後に`agent-toolkit:intake-request`の起動を観測しないまま
   `atk wi add`（`--dry-run`を含む）を実行する時に案内する。
 
@@ -22,6 +25,7 @@ import re
 
 from agent_toolkit._common.session_conversation_rows import CORRECTION_CATEGORY
 lazy from agent_toolkit._common import full_reads, transcript
+lazy from agent_toolkit._common.agents_server_tools import MCP_NAMESPACES
 lazy from agent_toolkit._common.json_lines import split_lines
 lazy from agent_toolkit._common.session_conversation_rows import interpretation_categories
 lazy from agent_toolkit._common.session_state import read_state, update_state
@@ -30,11 +34,16 @@ lazy from agent_toolkit._common.shell_tokens import ATK_SHELL_TOOLS, is_atk_comm
 lazy from agent_toolkit._hooks import correction_record, notice, termination_evidence_state
 lazy from agent_toolkit._hooks.agent_id import MAIN_AGENT_ID, is_main_agent_context, resolve_hook_agent_id
 lazy from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload
-lazy from agent_toolkit._hooks.notice_text import CORRECTION_BUGFIX_NOT_STARTED, INTAKE_REQUEST_NOT_STARTED
+lazy from agent_toolkit._hooks.notice_text import (
+    CORRECTION_BUGFIX_NOT_STARTED,
+    INTAKE_REQUEST_NOT_STARTED,
+    RECURRENCE_REVIEW_NOT_STARTED,
+)
 lazy from agent_toolkit._hooks.pretooluse import operation_skills
 lazy from agent_toolkit._hooks.user_response_advisor import latest_human_turn_context
 
 CORRECTION_SOURCE = "bugfix-correction"
+RECURRENCE_SOURCE = "recurrence-review"
 INTAKE_SOURCE = "intake-request-launch"
 _STATE_KEY = "skill_launch_notices"
 _WORK = "add-awi-by-user"
@@ -43,6 +52,9 @@ _TAIL_BYTES = 1024 * 1024
 _SKILL_ENTRY_NAMES = frozenset({"SKILL.md", "antigravity-full-instructions.md"})
 _CLASSIFICATION_BYTES = "分類".encode()
 _CORRECTION_BYTES = CORRECTION_CATEGORY.encode()
+_RECURRENCE_ROLE = "recurrence-review"
+_RECURRENCE_LINE = re.compile(r"^\s*(?:[-*] )?再発防止[：:][ \t]*\S")
+_CLI_START = re.compile(r"\bagents\s+start(?:-submit)?\b")
 
 
 def _latest_human_id(path: object) -> str | None:
@@ -135,17 +147,23 @@ def _claim(session_id: str, kind: str, value: str) -> bool:
     return bool(update_state(session_id, remember))
 
 
-def _correction_notice(payload: dict, session_id: str, *, last_message: object = None) -> str:
+def _correction_turn(payload: dict, session_id: str, last_message: object) -> tuple[list[dict], str] | None:
+    """Claude Codeのメインで、直近のユーザー発話の後の記録と発話の識別子を返す。  pyfltr: allow-comment"""
     if not session_id or not is_main_agent_context(payload) or is_codex_payload(payload) or is_antigravity_payload(payload):
-        return ""
+        return None
     path = payload.get("transcript_path")
     if not isinstance(path, str) or not path or not _may_classify_correction(path, last_message):
-        return ""
+        return None
     current = correction_record.latest_turn(path)
     if current is None or not current[2]:
+        return None
+    return current[1], current[2]
+
+
+def _correction_notice(payload: dict, session_id: str, *, last_message: object = None) -> str:
+    if (turn := _correction_turn(payload, session_id, last_message)) is None:
         return ""
-    _, entries, human_id = current
-    assert human_id is not None
+    entries, human_id = turn
     records = read_state(session_id).get(_STATE_KEY)
     if isinstance(records, dict) and records.get("correction") == human_id:
         return ""
@@ -174,6 +192,51 @@ def correction_notice(payload: dict, tool_name: str, tool_input: dict, session_i
     return _correction_notice(payload, session_id)
 
 
+def _starts_recurrence_review(name: object, args: object) -> bool:
+    if not isinstance(name, str) or not isinstance(args, dict):
+        return False
+    if name in ATK_SHELL_TOOLS:
+        command = args.get("command")
+        return isinstance(command, str) and _RECURRENCE_ROLE in command and _CLI_START.search(command) is not None
+    if not any(name in (namespace + "start", namespace + "start_submit") for namespace in MCP_NAMESPACES):
+        return False
+    arguments = args.get("arguments") if name.endswith("__start_submit") else args
+    role = arguments.get("subagent_md_path") if isinstance(arguments, dict) else None
+    return isinstance(role, str) and _RECURRENCE_ROLE in role
+
+
+def _recurrence_notice(payload: dict, session_id: str, last_message: object) -> str:
+    """是正への`再発防止:`を、独立した検収の担当を起動せずに報告する時に一度だけ案内する。  pyfltr: allow-comment"""
+    if not isinstance(last_message, str) or not any(
+        _RECURRENCE_LINE.match(line) for line in correction_record.unquoted_lines(last_message)
+    ):
+        return ""
+    if (turn := _correction_turn(payload, session_id, last_message)) is None:
+        return ""
+    entries, human_id = turn
+    if not _classified_as_correction(entries, last_message):
+        return ""
+    for entry in entries:
+        message = entry.get("message")
+        content = message.get("content") if isinstance(message, dict) else None
+        for block in content if isinstance(content, list) else ():
+            if (
+                isinstance(block, dict)
+                and block.get("type") == "tool_use"
+                and _starts_recurrence_review(block.get("name"), block.get("input"))
+            ):
+                return ""
+    if not _claim(session_id, "recurrence", human_id):
+        return ""
+    return notice.warning_formatter(RECURRENCE_SOURCE)(
+        RECURRENCE_REVIEW_NOT_STARTED,
+        cause=RECURRENCE_SOURCE,
+        session_id=session_id,
+        removable_cause=True,
+        fingerprint_input=human_id,
+    )
+
+
 def evaluate(payload_text: str) -> tuple[str, str]:
     try:
         payload = json.loads(payload_text)
@@ -182,7 +245,12 @@ def evaluate(payload_text: str) -> tuple[str, str]:
     if not isinstance(payload, dict) or not isinstance(session_id := payload.get("session_id"), str):
         return "approve", ""
     notice.set_warning_session_id(session_id)
-    text = _correction_notice(payload, session_id, last_message=payload.get("last_assistant_message"))
+    last_message = payload.get("last_assistant_message")
+    texts = [
+        _correction_notice(payload, session_id, last_message=last_message),
+        _recurrence_notice(payload, session_id, last_message),
+    ]
+    text = "\n".join(text for text in texts if text)
     return ("notify", text) if text else ("approve", "")
 
 

@@ -290,17 +290,17 @@ def test_editor_failure_keeps_entry_and_names_retry_command(
     assert path.read_text(encoding="utf-8") == original
 
 
-def test_terminal_state_edit_rejection_guides_to_accepted_hold_form(tmp_path: pathlib.Path) -> None:
+def test_terminal_state_edit_rejection_guides_to_accepted_return_form(tmp_path: pathlib.Path) -> None:
     with pytest.raises(_wi_web_input.WebInputError) as raised:
         mutation_content.edit_entry_content(tmp_path, state="adopted", filename="20260930-000000-001.md", content="本文")
 
     next_action = raised.value.next_action
-    assert "`atk wi hold <ファイル名> --state <adopted|rejected>`" in next_action
+    assert "`atk wi return-to-inbox <ファイル名> --state <adopted|rejected>`" in next_action
     parser = atk._build_parser()  # pylint: disable=protected-access
-    parser.parse_args(["wi", "hold", "20260930-000000-001.md", "--state", "adopted"])
+    parser.parse_args(["wi", "return-to-inbox", "20260930-000000-001.md", "--state", "adopted"])
 
     with pytest.raises(SystemExit):
-        parser.parse_args(["wi", "hold", "20260930-000000-001.md", "--state"])
+        parser.parse_args(["wi", "return-to-inbox", "20260930-000000-001.md", "--state"])
 
 
 def test_appended_observation_record_resumes_observation_and_keeps_legacy_metadata(

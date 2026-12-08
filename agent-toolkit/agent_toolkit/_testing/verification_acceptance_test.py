@@ -141,6 +141,11 @@ _FEW_TESTS_PYPROJECT = (
     "[tool.pytest.ini_options]\n"
     "addopts=['-p', 'agent_toolkit._testing.pytest_plugin', '-m', 'not browser and not live_agents', '-n', '2']\n"
 )
+# 長い検証の側はworkerを使わない。枠の待ちだけを確かめ、CIの負荷の下ではworkerの起動が時間切れを招く。  pyfltr: allow-comment
+_LONG_PYPROJECT = (
+    "[tool.pytest.ini_options]\n"
+    "addopts=['-p', 'agent_toolkit._testing.pytest_plugin', '-m', 'not browser and not live_agents']\n"
+)
 # xdistのworkerで動くと`PYTEST_XDIST_WORKER`が付くため、worker 0で動いたことを試験の成否で確かめる。  pyfltr: allow-comment
 _FEW_TESTS_SOURCE = """\
 import os, pathlib, time
@@ -170,7 +175,7 @@ def _few_tests_project(path: pathlib.Path) -> pathlib.Path:
     return path
 
 
-@pytest.mark.timeout(150)
+@pytest.mark.timeout(240)
 def test_few_selected_tests_run_while_long_verifications_hold_both_slots(tmp_path: pathlib.Path) -> None:
     """少数の試験だけを指定した実行は、共有実行枠2つを長い検証が持つ間も、専用の枠で待たずに終わる。  pyfltr: allow-comment"""
     environment = {**_environment(tmp_path), "PYFLTR_EXECUTION_SLOTS": "2", "SHORT_RELEASE": str(tmp_path / "short.release")}
@@ -181,7 +186,7 @@ def test_few_selected_tests_run_while_long_verifications_hold_both_slots(tmp_pat
     project = _few_tests_project(tmp_path / "project")
     long_project = tmp_path / "long-project"
     long_project.mkdir()
-    (long_project / "pyproject.toml").write_text(_FEW_TESTS_PYPROJECT, encoding="utf-8")
+    (long_project / "pyproject.toml").write_text(_LONG_PYPROJECT, encoding="utf-8")
     (long_project / "sample_test.py").write_text("def test_sample():\n    pass\n", encoding="utf-8")
     pytest_command = ["-m", "pytest", "-q", "-p", "no:cacheprovider"]
     with contextlib.ExitStack() as stack:

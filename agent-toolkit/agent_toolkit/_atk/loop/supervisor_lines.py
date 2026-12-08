@@ -46,6 +46,8 @@ def item_line(item: Mapping[str, Any]) -> str:
         if item.get("note"):
             line += f"\n  - 送り手の注記（ユーザーの指示ではない）: {item['note']}"
         return line
+    if "note" in item:
+        return f"{head} 送り手の注記（ユーザーの指示ではない）: {item['note']}"
     if "audit" in item:
         return f"{head} {AUDIT_LINE_QUIET if item.get('quiet') else AUDIT_LINE_FINDINGS}\n{item['audit']}"
     if "notice" in item:
