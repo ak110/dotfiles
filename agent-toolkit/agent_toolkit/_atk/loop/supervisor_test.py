@@ -269,6 +269,26 @@ def test_notice_from_running_publisher_reaches_the_orchestrator_with_its_body(tm
     assert not any(item.get("session") == "publisher" and "status" in item for item in supervisor.state.pending)
 
 
+def test_a_lane_report_saved_mid_turn_wakes_the_orchestrator_once_with_its_path(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    """turnの途中で保存した相の報告は、実行中のオーケストレーターへも配送の期限の内に1回だけ届く。  pyfltr: allow-comment"""
+    supervisor, orchestrator = _started(tmp_path, ops)
+    report = lane_report.LaneReport.model_validate(
+        {"lane_id": "lane-01", "phase": "plan_ready", "head": "0" * 40, "summary": "計画", "wis": ("w.md",)}
+    )
+    saved = tmp_path / "reports" / "lane-01-1-plan_ready.json"
+    ops.notice("lane-worker", text=lane_report.report_notice_body(report, saved))
+    supervisor.step(NOW + 10, "gen-1")
+    assert not ops.sent, "実行中のturnへは期限前に割り込まない"
+    ops.replies.append("steered")
+    supervisor.step(NOW + 10 + supervisor_records.DELIVERY_DEADLINE_SECONDS, "gen-1")
+    assert len(ops.sent) == 1
+    body = re.search(r"本文 (\S+)", ops.sent[0][1])
+    assert body is not None and str(saved) in pathlib.Path(body[1]).read_text(encoding="utf-8")
+    ops.status[orchestrator] = "completed"
+    supervisor.step(NOW + 20 + supervisor_records.DELIVERY_DEADLINE_SECONDS, "gen-1")
+    assert len(ops.sent) == 1, "同じ報告で2回目の起こしを送らない"
+
+
 def test_notice_collected_with_the_end_is_delivered_once_with_both_bodies(tmp_path: pathlib.Path, ops: FakeOps) -> None:
     """公開担当の終了と通知が同じ待機の行で回収されても、通知の本文を終了の項目で1回だけ届ける。  pyfltr: allow-comment"""
     supervisor, orchestrator = _started(tmp_path, ops)

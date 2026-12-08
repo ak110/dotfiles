@@ -5,6 +5,7 @@ import json
 import pathlib
 import subprocess
 import time
+from collections.abc import Callable
 
 lazy import psutil
 
@@ -288,7 +289,7 @@ def _print_result(result: object) -> None:
     print(json.dumps(_without_execution_conditions(result), ensure_ascii=False))
 
 
-def dispatch(args: argparse.Namespace) -> int:
+def dispatch(args: argparse.Namespace, *, notify_owner: Callable[[str], bool] | None = None) -> int:
     if args.lane_subcommand == "list" or (args.lane_subcommand == "delete" and getattr(args, "list", False)):
         try:
             listed = _lane_records.list_resources()
@@ -307,7 +308,7 @@ def dispatch(args: argparse.Namespace) -> int:
     if args.lane_subcommand == "merge-release":
         return _lane_release.dispatch(args)
     if args.lane_subcommand == "report":
-        return _lane_report.dispatch(args)
+        return _lane_report.dispatch(args, notify_owner=notify_owner)
     callers = _lane_records.caller_sessions(args.session_id)
     try:
         if args.lane_subcommand == "create":

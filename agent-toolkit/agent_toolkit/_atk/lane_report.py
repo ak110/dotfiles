@@ -291,6 +291,13 @@ def save(record_path: pathlib.Path, report: LaneReport) -> pathlib.Path:
     return path
 
 
+def report_notice_body(report: LaneReport, path: pathlib.Path) -> str:
+    return (
+        f"レーンの報告: {report.lane_id} {report.phase}\n報告: {path.resolve()}\n"
+        "担当のturn終了で同じ報告ファイルのパスを受けたら、既に受けた報告として二度処理しない。"
+    )
+
+
 def _reconcile_manual_integration(record_path: pathlib.Path, report: LaneReport, reason: str | None) -> None:
     """手動統合後の--force報告に合わせて、所有登録のintegration.phaseとprocessed_wisを整合させる。  pyfltr: allow-comment"""
     from agent_toolkit._atk import lane_records as _lane_records
@@ -338,7 +345,8 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
     )
 
 
-def dispatch(args: argparse.Namespace) -> int:
+def dispatch(args: argparse.Namespace, *, notify_owner: Callable[[str], bool] | None = None) -> int:
+    """`notify_owner`は委譲先の中で委譲元への通知を保存する部品で、層をまたぐため起動層が渡す。  pyfltr: allow-comment"""
     if args.schema:
         print(json.dumps(LaneReport.model_json_schema(), ensure_ascii=False))
         return 0
@@ -382,6 +390,14 @@ def dispatch(args: argparse.Namespace) -> int:
             next_action="バイパスした理由とコマンドの不具合を報告に残し、必要なら再発防止のAWIを起票してください",
         )
     path = save(args.record, report)
+    try:
+        if notify_owner is not None:
+            notify_owner(report_notice_body(report, path))
+    except OSError as error:
+        outcome.report_warning(
+            f"報告は保存したが、委譲元への通知を保存できない: {error}",
+            next_action="報告は有効である。turnを終える時に相の見出しと報告のパスを最終応答で返す",
+        )
     payload: dict[str, Any] = {"lane_id": report.lane_id, "phase": report.phase, "report": str(path)}
     if bypass_warnings:
         if reason is not None:

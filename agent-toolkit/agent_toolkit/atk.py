@@ -16,10 +16,12 @@ from agent_toolkit._common import storage_locations
 # pylint: disable=wrong-import-position,protected-access
 # 使うサブコマンドだけを読み込む。
 lazy from agent_toolkit._agents_server import commands as _agents
+lazy from agent_toolkit._agents_server import notify as _notify
 lazy from agent_toolkit._agents_server import progress_status as _progress_status
 lazy from agent_toolkit._agents_server import runtime_version as _agents_runtime_version
 lazy from agent_toolkit._agents_server import service_forward as _service_forward
 lazy from agent_toolkit._agents_server import service_transport as _service_transport
+lazy from agent_toolkit._agents_server import shared_roots as _shared_roots
 lazy from agent_toolkit._agents_server import wait_journal as _wait_journal
 lazy from agent_toolkit._agents_server.session_listing import serve_agent_listing as _agent_listing  # noqa: E402
 lazy from agent_toolkit._atk import agents_exit_session as _agents_exit_session  # noqa: E402
@@ -306,6 +308,15 @@ def serve_agent_listing(include_terminated: bool) -> list[dict[str, Any]]:
     return _agent_listing(include_terminated=include_terminated)
 
 
+def _notify_owner(body: str) -> bool:
+    """turnを続ける担当のレーンの報告も届くよう、即時通知と同じ保存先へ置く。委譲先の外では置かない。  pyfltr: allow-comment"""
+    identity = _shared_roots.resolve_status_file_identity(os.environ)
+    if identity is None or identity.host_session_id is None:
+        return False
+    _notify.save_notification(body, identity)
+    return True
+
+
 def _dispatch_wi(invocation: _Invocation) -> int:
     args = invocation.args
     if args.wi_subcommand == "process-loop" and args.process_loop_subcommand == "run":
@@ -326,7 +337,7 @@ _COMMANDS: dict[str, Callable[[_Invocation], int]] = {
     "weekly": lambda invocation: _weekly_cmd.dispatch(invocation.args),
     "agents": lambda invocation: _agents.dispatch(invocation.args),
     "agents-exit-session": lambda invocation: _agents_exit_session.dispatch(invocation.args),
-    "lane": lambda invocation: _lane.dispatch(invocation.args),
+    "lane": lambda invocation: _lane.dispatch(invocation.args, notify_owner=_notify_owner),
     "run-script": lambda invocation: _cli_support.run_rejecting_value_error(invocation.args, _run_script.dispatch),
     "run-skill": lambda invocation: _run_skill.dispatch(invocation.args),
     "serve": lambda invocation: _serve_command.dispatch(
