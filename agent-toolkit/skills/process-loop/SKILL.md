@@ -71,7 +71,7 @@ process-loopは、ユーザーが望んだ要件を実装し、数時間後に�
 ## レーンの進め方
 
 - レーンは`atk lane create --lane lane-<先頭WIのID> --wi <WI>`で作り、担当を`agents start`で起動する。
-  既存のレーンへは今の割当も`--wi`に並べて足し、次の統合では、足したWIの統合入力（`wis`の項目）の`commands`を`[]`とする。
+  既存のレーンへは今の割当も`--wi`に並べて足し、次の統合では、足したWIを統合入力の`wis`へ`commands: []`で並べ、処置するまで`processed_wis`へ入れない（`atk lane integrate`が入力に求める形）。
   起動引数は`subagent_md_path: exec`、`cwd`はレーンの作業ツリー、`whole_contract_path`はオーケストレーターが書く作業契約（process-loopのオーケストレーターが管理するレーンであることと、対象のWI）とする。
   `extra_params`に`担当種別: レーン担当`、`所有登録`、`統合先worktree`、`統合先branch`、`レーン識別子`、`環境構築: レーン担当が実行`を渡す。
 - 担当は相の区切りを`atk lane report`のファイルで報告する（`agent-toolkit:delegate/roles/exec.subagent.md`「レーンの相の報告」）。
