@@ -515,6 +515,48 @@ def test_remote_helper_serve_mode_answers_agents_list_during_a_long_scan(monkeyp
     assert responses[1]["agents_list_answered_during_scan"] is True
 
 
+def test_remote_helper_serve_mode_answers_reads_while_process_loop_status_is_collected(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """process-loopの集計中も、稼働の照会・発話・記録の読み取りが集計の終わりを待たずに応答する。  pyfltr: allow-comment"""
+    helper = _load_remote_helper()
+    answered = {2: threading.Event(), 3: threading.Event(), 4: threading.Event()}
+
+    class Output(io.StringIO):
+        def write(self, text: str) -> int:
+            for key, event in answered.items():
+                if f'"id": {key},' in text:
+                    event.set()
+            return super().write(text)
+
+    def payload(op: str, _args: object) -> dict[str, object]:
+        if op == helper.process_loop_remote.STATUS:
+            during = all(event.wait(timeout=5) for event in answered.values())
+            return {"status": {"reads_answered_during_collect": during}}
+        if op == helper.process_loop_remote.RUNNING:
+            return {"running": True}
+        return {"events": [], "before": None, "running": True}
+
+    monkeypatch.setattr(helper, "_start_watch", lambda: (None, None))
+    monkeypatch.setattr(helper.process_loop_remote, "payload", payload)
+    monkeypatch.setattr(helper, "_read_payload", lambda _path: {"events": []})
+    requests = [
+        {"id": 1, "op": "process-loop-status", "at": 0, "previous": None},
+        {"id": 2, "op": "process-loop-running"},
+        {"id": 3, "op": "process-loop-transcript", "before": None, "limit": 5},
+        {"id": 4, "op": "read", "path": "x"},
+    ]
+    monkeypatch.setattr(sys, "stdin", io.StringIO("".join(json.dumps(request) + "\n" for request in requests)))
+    output = Output()
+    monkeypatch.setattr(sys, "stdout", output)
+
+    assert helper._serve() == 0
+
+    responses = [json.loads(line) for line in output.getvalue().splitlines() if '"response"' in line]
+    assert [response["id"] for response in responses][-1] == 1
+    assert responses[-1]["status"] == {"reads_answered_during_collect": True}
+
+
 @pytest.mark.asyncio
 async def test_remote_detail_session_name_follows_local_rules(tmp_path: pathlib.Path) -> None:
     """実際のremote helperのreadを経由し、リモートの記録にもローカルと同じ規則でセッション名を付ける。
