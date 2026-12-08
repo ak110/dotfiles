@@ -535,13 +535,16 @@ def _quota_report(observed: dict[str, Any], raw_windows: list[dict[str, Any]], f
         )
 
 
-def _codex_reserve(metadata: dict[str, Any], *, enabled: bool, margin_percent: str) -> dict[str, Any]:
+def _codex_reserve(metadata: dict[str, Any], *, configured: bool, auto_reset: bool, margin_percent: str) -> dict[str, Any]:
+    """`codex_auto_reset`がONなら取り置きを無効として扱う（`enabled`が偽）。  pyfltr: allow-comment"""
+    enabled = configured and not auto_reset
     observed = codex_reserve.observed(margin_percent=margin_percent)
     if observed is None:
         contract = str(metadata.get("contract") or "")
         plan = "" if contract.startswith("unknown") else contract
         return {
             "enabled": enabled,
+            "auto_reset": auto_reset,
             "plan": plan,
             "threshold": codex_reserve.threshold(plan, margin_percent),
             "configured_threshold": codex_reserve.threshold(plan, margin_percent),
@@ -550,6 +553,7 @@ def _codex_reserve(metadata: dict[str, Any], *, enabled: bool, margin_percent: s
         }
     return {
         "enabled": enabled,
+        "auto_reset": auto_reset,
         "plan": observed.plan,
         "threshold": observed.threshold,
         "configured_threshold": codex_reserve.threshold(observed.plan, margin_percent),
@@ -622,7 +626,8 @@ def dispatch(
     codex_account = config_resolution.current_account("codex")
     reserve = _codex_reserve(
         metadata["codex"],
-        enabled=resolve("codex_worker_quota_guard", account=codex_account) == "true",
+        configured=resolve("codex_worker_quota_guard", account=codex_account) == "true",
+        auto_reset=resolve("codex_auto_reset", account=codex_account) == "true",
         margin_percent=resolve("codex_worker_quota_margin_percent", account=codex_account),
     )
     claude_account = config_resolution.current_account("claude")
@@ -667,6 +672,8 @@ def dispatch(
                 "（閾値以上ではCodexのサブスク接続による新規起動と新しいturnを止める"
                 f"{'。現在停止中' if reserve['reached'] else ''}。{_OTHER_CANDIDATES}）"
                 if reserve["enabled"]
+                else "（codex_auto_resetがONのため無効として扱い、利用上限に届いた時にリセット権を使う）"
+                if reserve["auto_reset"]
                 else "（無効のため、閾値以上でも止めない）"
             )
         )

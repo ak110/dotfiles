@@ -58,7 +58,7 @@ def test_connection_keys_show_get_set_and_validate(tmp_path, capsys):
 
 @pytest.mark.parametrize(
     "key",
-    ("claude_orchestrator_connections", "serve_web_push", "unknown_custom_key"),
+    ("claude_orchestrator_connections", "serve_web_push", "codex_explicit_credits_provider", "unknown_custom_key"),
 )
 def test_unknown_and_removed_keys_are_ignored_when_loading(tmp_path, capsys, key):
     for arguments in (("get", key), ("set", key, "value")):
@@ -79,7 +79,7 @@ def test_fixed_connection_order_and_payg_budget(monkeypatch):
     assert config_module.connection_order("claude", "delegate") == ("credits", "subscription")
     assert config_module.connection_order("codex", "cli") == ("subscription",)
     assert config_module.connection_order("codex", "orchestrate") == ("subscription",)
-    assert config_module.connection_order("codex", "delegate") == ("subscription",)
+    assert config_module.connection_order("codex", "delegate") == ("credits", "subscription")
 
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "20")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_WEEKLY_BUDGET_USD", "20")
@@ -90,7 +90,7 @@ def test_fixed_connection_order_and_payg_budget(monkeypatch):
     assert config_module.connection_order("claude", "orchestrate") == ("subscription", "payg")
     assert config_module.connection_order("claude", "delegate") == ("credits", "subscription", "payg")
     assert config_module.connection_order("codex", "orchestrate") == ("subscription", "payg")
-    assert config_module.connection_order("codex", "delegate") == ("subscription", "payg")
+    assert config_module.connection_order("codex", "delegate") == ("credits", "subscription", "payg")
 
     monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", lambda _engine, **_kwargs: 12.0)
     monkeypatch.setattr(payg_budget, "_spend_cache", {})
@@ -115,15 +115,15 @@ def test_each_product_budget_ignores_the_other_products_budget_and_spend(monkeyp
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "0")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_WEEKLY_BUDGET_USD", "20")
     assert config_module.connection_order("claude", "delegate") == ("credits", "subscription")
-    assert config_module.connection_order("codex", "delegate") == ("subscription", "payg")
+    assert config_module.connection_order("codex", "delegate") == ("credits", "subscription", "payg")
 
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "60")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_WEEKLY_BUDGET_USD", "6")
     assert config_module.connection_order("claude", "delegate") == ("credits", "subscription", "payg")
-    assert config_module.connection_order("codex", "delegate") == ("subscription", "payg")
+    assert config_module.connection_order("codex", "delegate") == ("credits", "subscription", "payg")
     spend["codex"] = 6.0
     monkeypatch.setattr(payg_budget, "_spend_cache", {})
-    assert config_module.connection_order("codex", "delegate") == ("subscription",)
+    assert config_module.connection_order("codex", "delegate") == ("credits", "subscription")
     assert config_module.connection_order("claude", "delegate") == ("credits", "subscription", "payg")
 
 
@@ -185,15 +185,28 @@ def test_explicit_claude_payg_checks_budget_and_does_not_select_credits(monkeypa
         claude_connection.configured_connection("credits", interactive=True)
 
 
-def test_codex_explicit_credits_are_not_in_default_order(monkeypatch):
+def test_codex_credits_lead_only_the_delegate_order(monkeypatch):
     from agent_toolkit._atk import codex_connection
 
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_EXPLICIT_CREDITS_PROVIDER", "credits-only")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_CREDITS_PROVIDER", "credits-only")
+    assert codex_connection.managed()
+    assert codex_connection.provider_entries("delegate") == (("credits", "credits-only"), ("subscription", "openai"))
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_PROVIDER", "paid")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_WEEKLY_BUDGET_USD", "unlimited")
+    assert codex_connection.provider_entries("delegate") == (
+        ("credits", "credits-only"),
+        ("subscription", "openai"),
+        ("payg", "paid"),
+    )
+    for role in ("cli", "orchestrate"):
+        assert "credits" not in dict(codex_connection.provider_entries(role))
     assert codex_connection.configured_provider("credits") == "credits-only"
     assert codex_connection.recorded_explicit_kind("credits-only", None) == "credits"
-    assert "credits-only" not in dict(codex_connection.provider_entries("delegate")).values()
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_PROVIDER", "credits-only")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_CREDITS_PROVIDER", "openai")
     with pytest.raises(ValueError, match="別の専用provider"):
         codex_connection.configured_provider("credits")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_CREDITS_PROVIDER", "paid")
+    with pytest.raises(ValueError, match="別の専用provider"):
+        codex_connection.configured_provider("credits")
+    with pytest.raises(ValueError, match="同じprovider ID"):
+        codex_connection.provider_entries("delegate")

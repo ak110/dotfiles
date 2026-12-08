@@ -1,7 +1,7 @@
 import {BOOLEAN_LABELS, choiceLabels, formatDisplayTime, SERVE_HOST, valueLabel} from "./common.js";
 
-// SSH先ホストに残っている廃止済みのリセット設定も編集欄に出さない。 pyfltr: allow-comment
-const resetSettings = new Set(["codex_auto_reset", "usage_reset_permissions", "account_settings"]);
+// SSH先ホストに残っている廃止済みのリセット設定も編集欄に出さない。codex_auto_resetはアカウント別の設定として除く。 pyfltr: allow-comment
+const resetSettings = new Set(["usage_reset_permissions", "account_settings"]);
 const usageBudgetSettings = new Set(["claude_payg_weekly_budget_usd", "codex_payg_weekly_budget_usd"]);
 const REPOSITORY_SHARED = [
   ["edit", "編集可否", ["allow", "awi", "deny"]],

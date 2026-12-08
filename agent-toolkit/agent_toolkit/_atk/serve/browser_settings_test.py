@@ -578,7 +578,7 @@ async def test_settings_host_scope_and_native_deadline(
     await expect(page.get_by_label("期限（このブラウザーの時刻）")).to_have_attribute("type", "datetime-local")
     await expect(page.get_by_role("heading", name="工程別モデル")).not_to_be_visible()
     await page.get_by_role("navigation", name="設定の分類").get_by_text("利用枠", exact=True).click()
-    for key in ("usage_reset_permissions", "codex_auto_reset", "claude_auto_reset"):
+    for key in ("usage_reset_permissions", "claude_auto_reset", *config_settings.ACCOUNT_SETTING_KEYS["codex"]):
         await expect(page.locator(f'[data-setting="{key}"]')).to_have_count(0)
 
 

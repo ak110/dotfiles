@@ -6,8 +6,10 @@ import { compactionNotices, startNextTurn } from "./automated_message.ts";
 // 「agent-toolkit/hooks/compact_conversation.ts：会話圧縮の予約：2026年10月9日」に記録する。
 // 圧縮の要約を原本の所在へ置き換える方式の観測と再検証は同資料の
 // 「agent-toolkit/hooks/compact_conversation.ts：原本参照圧縮：2026年11月2日」にある。
-// 公開modの結合試験による予約・見送り・失敗の観測と再検証は同資料の
-// 「agent-toolkit/hooks/compact_conversation.ts：会話圧縮の予約：2026年10月23日」にある。
+// 2.1.339で要約モデルを呼ばないことと子の要約の観測は同資料の pyfltr: allow-comment
+// 「agent-toolkit/hooks/compact_conversation.ts：要約モデルを呼ばない圧縮：2026年12月8日」にある。 pyfltr: allow-comment
+// 公開modの結合試験による予約・失敗の観測と再検証は同資料の pyfltr: allow-comment
+// 「agent-toolkit/hooks/compact_conversation.ts：会話圧縮の予約：2026年10月23日」にある。 pyfltr: allow-comment
 
 type CompactState = { pending: boolean; turnRunning: boolean; scheduled: boolean };
 
@@ -21,24 +23,15 @@ function schedule($: EngineInterface, state: CompactState): void {
       await $.state.set({ plugin: "agent-toolkit", key: "compactRequested" }, false);
       let compacted = false;
       try {
-        const interactive = (await $.session.surfaces()).length > 0;
-        if (resume && !interactive) {
+        if (resume && (await $.session.surfaces()).length === 0) {
           state.pending = false;
           $.ui.toast(compactionNotices.noTerminal());
           return;
         }
-        // headlessでは直接APIが拒否されるため、ホストが実行する/compactを使う。
-        // 実ホストの制約と両経路の観測は監査記録の
-        // 「agent-toolkit/hooks/compact_conversation.ts：会話圧縮の予約：2026年11月4日」にある。
-        if (!interactive) {
-          await $.command.run({ command: "compact" });
-        } else {
-          const result = await $.session.compact();
-          compacted = result.skip === undefined;
-          if (!compacted) {
-            $.ui.toast(compactionNotices.skipped({ reason: result.skip }));
-          }
-        }
+        // $.session.compact()は自身の呼び出しとして再入扱いになり要約モデルが動くため、置換hookへ届く/compactを使う。 pyfltr: allow-comment
+        // 観測は監査記録の「agent-toolkit/hooks/compact_conversation.ts：要約モデルを呼ばない圧縮：2026年12月8日」にある。 pyfltr: allow-comment
+        await $.command.run({ command: "compact" });
+        compacted = true;
         state.pending = false;
       } catch (error) {
         state.pending = false;
@@ -63,7 +56,7 @@ export function register(on: On): void {
     return result;
   });
   on("session.compact", { trigger: /^(manual|auto|plugin|precompute)$/ }, async ($, e, next) => {
-    if (e.agentId !== undefined) return next(e);
+    if (e.agentId !== undefined) return e.trigger === "precompute" ? { skip: "子の会話では要約の先行生成を行わない。" } : next(e);
     // 送り先の案内（register.tsのprompt.submit）を、圧縮後の最初の発話へ再び届ける。 pyfltr: allow-comment
     // 組織の既定でsession.compactが省かれる環境では再送されず、送達の欠落はStopの再掲判定が止める。 pyfltr: allow-comment
     await $.state.set({ plugin: "agent-toolkit", key: "sendContractNotified" }, false);

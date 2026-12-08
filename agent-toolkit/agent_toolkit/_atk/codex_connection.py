@@ -15,12 +15,12 @@ SUBSCRIPTION_PROVIDER = "openai"
 
 API_KEY_SUBSCRIPTION_DIAGNOSTIC = (
     "Codexの有効なアカウントがChatGPTログインではないため、subscription候補から除いた。"
-    "APIキーのアカウントを従量課金で使う場合は`atk config set codex_payg_provider openai`を設定する"
+    "APIキーのアカウントを従量課金で使う場合は`atk config set codex_payg_provider openai`、"
+    "APIクレジットとして使う場合は`atk config set codex_credits_provider openai`を設定する"
 )
 """ChatGPTログイン以外のアカウントでsubscriptionを除いたことを示す診断。"""
 
-# クレジットの接続は自動で選ばない（ユーザーが決めた方針、2026-12-01）。 pyfltr: allow-comment
-_PROVIDER_KEYS = {"payg": "codex_payg_provider"}
+_PROVIDER_KEYS = {"credits": "codex_credits_provider", "payg": "codex_payg_provider"}
 _CHATGPT_LOGIN_STATUS = "Logged in using ChatGPT"
 """`codex login status`がChatGPTログインを示す出力（Codex CLI 0.165.0の本体文字列で確認）。"""
 
@@ -41,6 +41,11 @@ def role_of(model_type: str | None) -> str:
 
 def _api_providers() -> dict[str, str]:
     providers = {kind: config.resolve_mutable_setting(key) for kind, key in _PROVIDER_KEYS.items()}
+    if providers["credits"] and providers["credits"] == providers["payg"]:
+        raise ValueError(
+            f"codex_credits_providerとcodex_payg_providerに同じprovider ID（{providers['credits']}）を設定している。"
+            "接続先とキーが別のproviderを`config.toml`へ定義し、それぞれへ設定する"
+        )
     return {kind: provider for kind, provider in providers.items() if provider}
 
 
@@ -62,7 +67,7 @@ def configured_provider(kind: str) -> str:
             raise ValueError("Codexの週予算が無効または上限に達しているため、従量課金では起動できません。")
         key = "codex_payg_provider"
     elif kind == "credits":
-        key = "codex_explicit_credits_provider"
+        key = "codex_credits_provider"
     else:
         raise ValueError(f"Codexで指定できない接続です: {kind}")
     if not (provider := config.resolve_mutable_setting(key)):
@@ -76,7 +81,7 @@ def recorded_explicit_kind(provider: str | None, subscription_provider: str | No
     if (
         provider
         and provider not in {SUBSCRIPTION_PROVIDER, config.resolve_mutable_setting("codex_payg_provider")}
-        and provider == config.resolve_mutable_setting("codex_explicit_credits_provider")
+        and provider == config.resolve_mutable_setting("codex_credits_provider")
     ):
         return "credits"
     return provider_kind(provider, subscription_provider=subscription_provider)
