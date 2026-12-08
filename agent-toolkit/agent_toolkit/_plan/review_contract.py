@@ -550,7 +550,7 @@ def _raw_origin_units(original: str) -> set[str]:
     return units
 
 
-_EXCLUSIONS = r"(失効|割当外|投入元で完了|回答済み|背景|重複)"
+_EXCLUSIONS = r"(失効|割当外|投入元で完了|回答済み|背景|重複|reject)"
 _NUMBER_RANGE = r"([1-9][0-9]*)(?:-([1-9][0-9]*))?"
 
 
@@ -567,6 +567,18 @@ def requirement_references(evidence: str) -> dict[str, None]:
             else:
                 numbers.update(dict.fromkeys(part for part in item.replace("～", "〜").split("〜")))
     return numbers
+
+
+_REJECT_EVIDENCE = re.compile(r"reject(?:[:：]|\s)")
+
+
+def rejected_wis(result: str) -> set[str]:
+    verdicts: dict[str, list[bool]] = {}
+    for line in result.splitlines():
+        if match := re.fullmatch(r"(\S+) 完成条件[^\s:]+: (達成|未達|根拠不足) — 根拠: (\S.*)", line):
+            name, verdict, evidence = match.groups()
+            verdicts.setdefault(name, []).append(verdict == "未達" and bool(_REJECT_EVIDENCE.match(evidence)))
+    return {name for name, flags in verdicts.items() if all(flags)}
 
 
 def pending_observation_verdict(verdict: str, evidence: str) -> bool:
@@ -631,6 +643,7 @@ def validate_origin_verdicts(result: str, originals: Mapping[str, str], *, pendi
     requirements: dict[str, dict[str, tuple[str, str, str]]] = {}
     exclusions: dict[str, dict[int, dict[int, list[str]]]] = {}
     whole_blocks: dict[str, dict[int, list[str]]] = {}
+    rejected = rejected_wis(result)
     errors = []
     for line in result.splitlines():
         if match := re.fullmatch(
@@ -646,7 +659,13 @@ def validate_origin_verdicts(result: str, originals: Mapping[str, str], *, pendi
             rf"(\S+) 引用除外{_NUMBER_RANGE}(?:\.{_NUMBER_RANGE})?: {_EXCLUSIONS} — 根拠: (\S.*)",
             line,
         ):
-            name, block, block_last, unit, unit_last, _, evidence = match.groups()
+            name, block, block_last, unit, unit_last, category, evidence = match.groups()
+            if category == "reject" and name not in rejected:
+                errors.append(
+                    f"{name} 引用除外{block}: `reject`は全ての完成条件行を"
+                    "`未達 — 根拠: reject …`にした全体の不採用のWIだけに使う"
+                )
+                continue
             blocks = range(int(block), int(block_last or block) + 1)
             if (block_last is not None and (unit is not None or int(block_last) <= int(block))) or (
                 unit_last is not None and int(unit_last) <= int(unit)
@@ -670,7 +689,7 @@ def validate_origin_verdicts(result: str, originals: Mapping[str, str], *, pendi
         passages = origin_units(original)
         recorded = requirements.get(name, {})
         raw_units = _raw_origin_units(original)
-        if raw_units:
+        if raw_units and name not in rejected:
             if not any(
                 quote in raw_units
                 and (verdict == "達成" or (pending_observation and pending_observation_verdict(verdict, evidence)))
