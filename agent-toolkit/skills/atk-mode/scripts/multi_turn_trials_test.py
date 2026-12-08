@@ -584,6 +584,31 @@ def test_run_record_lines_separate_the_current_turn(tmp_path: pathlib.Path, monk
     assert second["record_lines"] == [4, 6]
 
 
+@pytest.mark.parametrize(
+    ("previous", "expected"),
+    [
+        ('{"type":"result","result":"前1"}\n\n{"type":"result","result":"前2"}\n', [4, 6]),
+        ('{"type":"result","result":"前1"}\n{"type":"res', [2, 4]),
+    ],
+)
+def test_run_record_lines_are_physical_line_numbers(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, previous: str, expected: list[int]
+) -> None:
+    _fake_claude(tmp_path, monkeypatch)
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    message = tmp_path / "message.md"
+    message.write_text(str(workspace / "task.py"), encoding="utf-8")
+    record = tmp_path / "subject.jsonl"
+    record.write_text(previous, encoding="utf-8")
+
+    result = json.loads(_subject_run(workspace, message, record).stdout)
+
+    lines = record.read_text(encoding="utf-8").splitlines()
+    assert result["record_lines"] == expected
+    assert len(lines) == expected[1]
+
+
 @pytest.mark.parametrize("broken", ["workspace", "message", "record"])
 def test_run_preparation_failure_launches_nothing_and_appends_no_record(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, broken: str

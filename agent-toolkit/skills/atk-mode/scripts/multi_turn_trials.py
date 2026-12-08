@@ -370,6 +370,20 @@ def _not_launched(reason: str) -> int:
     return 2
 
 
+def _physical_line_count(path: pathlib.Path) -> int:
+    if not path.exists():
+        return 0
+    return len(path.read_bytes().splitlines())
+
+
+def _first_appended_line(path: pathlib.Path) -> int:
+    if not path.exists():
+        return 1
+    data = path.read_bytes()
+    count = len(data.splitlines())
+    return count if data and not data.endswith((b"\n", b"\r")) else count + 1
+
+
 def _run_subject(args: argparse.Namespace) -> int:
     from agent_toolkit._agents_server import direct_launch_quota  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
     from agent_toolkit._common import (  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
@@ -400,6 +414,7 @@ def _run_subject(args: argparse.Namespace) -> int:
             message = args.message_file.read_text(encoding="utf-8")
             args.record.parent.mkdir(parents=True, exist_ok=True)
             start = len(subject_write_guard.read_records(args.record)) if args.record.exists() else 0
+            first_line = _first_appended_line(args.record)
             err = stack.enter_context(stderr_path.open("a", encoding="utf-8"))
             out = stack.enter_context(args.record.open("a", encoding="utf-8"))
         except (OSError, ValueError) as error:
@@ -443,7 +458,7 @@ def _run_subject(args: argparse.Namespace) -> int:
                 "argv": command[:-1],
                 "write_roots": [str(workspace)],
                 "record": str(args.record.resolve()),
-                "record_lines": [start + 1, len(records)],
+                "record_lines": [first_line, _physical_line_count(args.record)],
                 "outside_writes": outside,
                 "execution_errors": errors,
             },
