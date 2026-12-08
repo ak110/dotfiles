@@ -100,6 +100,8 @@
 
 Claude Code公式の`CLAUDE_CODE_EXPERIMENTAL_CODE_MODE`は対応する対話ターミナルの通常起動で有効にする。
 Agent SDKを使う`claude_options.py`は接続環境と親設定を合成した後に`0`を指定し、通常起動の`1`をSDKへ継承しない。
+Claude Codeが起動の種類として設定する`CLAUDE_CODE_ENTRYPOINT`は、SessionStartの`rules_context.py`が読み、`sdk-cli`（`claude -p`の起動）を画面の無い起動として扱う。
+対話の`cli`、agents_serverの委譲先の`sdk-py`、未観測の値と未設定は画面のある起動の文面のままにする。
 Claude Codeはユーザー設定（`~/.claude/settings.json`）の`env`をプロセスの環境変数より優先する（2026年12月1日、2.1.333で観測）。
 このため起動ごとに変える値はプロセスの環境変数ではなく`--settings`の`env`で渡す。
 ラッパー（`pytools/agent_launcher.py`）と巡回のオーケストレーター・可用性判定・`atk run-skill`の起動では、`_atk/claude_code_mode.py`の`settings_env`で`claude_code_mode`の値を渡す。
