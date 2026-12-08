@@ -378,3 +378,62 @@ def test_shared_identity_uses_remote_and_upstream_branch_without_exposing_creden
     assert snapshot_identity() == identity
     commands["for-each-ref"] = "upstream\0refs/heads/second"
     assert snapshot_identity() != identity
+
+
+def test_default_value_follows_later_default_change_after_override_and_clear(tmp_path, monkeypatch, capsys):
+    """euryaleの事例（上書き、既定値の選択、既定値の変更）を再現し、既定値の変更に従うことを確かめる。  pyfltr: allow-comment"""
+    default = config_settings.MUTABLE_KEY_DEFAULTS["agents_concurrency"]
+    assert _main(tmp_path, "config", "set", "agents_concurrency", "2.5x") == 0
+    assert _saved(tmp_path)["agents_concurrency"] == "2.5x"
+    assert _main(tmp_path, "config", "set", "agents_concurrency", default) == 0
+    assert "既定値と同じため保存せず、既定値に従う" in capsys.readouterr().out
+    assert "agents_concurrency" not in _saved(tmp_path)
+    assert _main(tmp_path, "config", "set", "agents_concurrency", "2.5x") == 0
+    capsys.readouterr()
+    assert _main(tmp_path, "config", "set", "agents_concurrency", "--clear") == 0
+    assert f"設定を既定値へ戻した: agents_concurrency（既定値: {default}）" in capsys.readouterr().out
+    assert "agents_concurrency" not in _saved(tmp_path)
+    assert _main(tmp_path, "config", "set", "agents_concurrency", "--clear") == 0
+    assert "保存値は無く、既に既定値に従っている" in capsys.readouterr().out
+    monkeypatch.setitem(config_settings.MUTABLE_KEY_DEFAULTS, "agents_concurrency", "1x")
+    assert config_module.resolve_mutable_setting("agents_concurrency") == "1x"
+
+
+@pytest.mark.parametrize(
+    ("argv", "message"),
+    [
+        (("agents_concurrency", "2x", "--clear"), "`--clear`では値を指定しない"),
+        (("repositories", "--clear"), "表を持つ設定"),
+        (("account_settings", "--clear"), "表を持つ設定"),
+        (("claude_worker_quota_guard", "--clear"), "アカウントごとの設定"),
+        (("unknown_key", "--clear"), "変更できない設定キー"),
+    ],
+)
+def test_clear_rejects_values_and_keys_without_a_default_to_follow(tmp_path, capsys, argv, message):
+    _write_config(tmp_path, {"repositories": "{}"})
+    assert _main(tmp_path, "config", "set", *argv) == 2
+    assert message in capsys.readouterr().err
+    assert _saved(tmp_path) == {"repositories": "{}"}
+
+
+def test_screen_clear_and_default_save_remove_the_key_and_report_pinned(tmp_path):
+    _write_config(tmp_path, {"serve_port": "45401", "other": "kept"})
+    assert config_module.settings_snapshot(tmp_path)["settings"]["serve_port"]["pinned"] is True
+    config_module.update_settings({"action": "clear", "key": "serve_port"})
+    assert _saved(tmp_path) == {"other": "kept"}
+    item = config_module.settings_snapshot(tmp_path)["settings"]["serve_port"]
+    assert (item["pinned"], item["source"]) == (False, "省略時の値")
+    config_module.update_settings({"action": "set", "key": "serve_host", "value": "0.0.0.0"})
+    config_module.update_settings({"action": "set", "key": "serve_host", "value": "127.0.0.1"})
+    assert _saved(tmp_path) == {"other": "kept"}
+    snapshot = config_module.settings_snapshot(tmp_path)["settings"]
+    assert "pinned" not in snapshot["claude_worker_quota_guard"]
+    assert "pinned" not in snapshot["repositories"]
+
+
+def test_screen_clear_reports_an_override_that_keeps_the_effective_value(tmp_path, monkeypatch):
+    _write_config(tmp_path, {"agents_concurrency": "2x"})
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_AGENTS_CONCURRENCY", "3x")
+    with pytest.raises(ValueError, match="AGENT_TOOLKIT_CONFIG_AGENTS_CONCURRENCY"):
+        config_module.update_settings({"action": "clear", "key": "agents_concurrency"})
+    assert "agents_concurrency" not in _saved(tmp_path)

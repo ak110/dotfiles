@@ -133,6 +133,12 @@ server-managed settingsで配信する場合は、サーバーがその会話の
 値の出所と反映の時機を確認し、保存値を変更する。
 画面を開けない環境では、`atk config show`で実効値を確認し、`atk config --help`で利用できる操作を調べる。
 
+既定値と同じ値を保存すると、値を固定せずに既定値に従う（後で既定値が変わると新しい既定値で動く）。
+既定値と異なる値を保存すると、その値に固定する。
+画面は各端末の行に「既定値に従う」か「固定」を示し、固定した設定は項目名の横にも「固定」と出す。
+固定した値を外すには、画面の「既定値に戻す」を押すか、`atk config set <キー> --clear`を実行する。
+アカウントごとの設定と、表を持つ`repositories`・`account_settings`は対象外である。
+
 設定ディレクトリは、Linuxでは`$XDG_CONFIG_HOME/agent-toolkit`、未指定なら`~/.config/agent-toolkit`である。
 Windowsでは`%LOCALAPPDATA%\agent-toolkit`を使い、`%APPDATA%`（Roaming）は使わない。
 実際のパスは`atk config get config_dir`で確認する。
