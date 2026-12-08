@@ -125,23 +125,34 @@ def test_note_is_a_separate_heading_and_is_not_kept(tmp_path: pathlib.Path, ops:
     text = _deliver(supervisor, ops, NOW + 10)
     instruction = next(line for line in text.splitlines() if "ユーザーの指示（/intervene経由）" in line)
     assert "process-wi SKILLの手順5" not in instruction
-    assert "送り手の注記（ユーザーの指示ではない）: process-wi SKILLの手順5を参照" in text
+    assert f"{supervisor_lines.NOTE_HEADING}: process-wi SKILLの手順5を参照" in text
     assert "レビューを先に終える" in _contract(tmp_path) and "手順5" not in _contract(tmp_path)
 
 
-def test_a_note_only_message_arrives_under_the_note_heading_alone(tmp_path: pathlib.Path, ops: FakeOps, tell, started) -> None:
-    """注記だけの伝言は、ユーザーの指示の見出しなしで1回だけ届き、契約に残らない。
+@pytest.mark.parametrize(
+    ("note", "marker"),
+    [
+        ("処理中のWI 20261208-102619-001.mdへ訂正を追記した", "20261208-102619-001"),
+        ("CI修正のレーンを先に単独で統合して", "CI修正"),
+    ],
+    ids=["fact", "request"],
+)
+def test_a_note_only_message_arrives_under_the_note_heading_alone(
+    tmp_path: pathlib.Path, ops: FakeOps, tell, started, note: str, marker: str
+) -> None:
+    """注記だけの伝言は、事実でも送り手の依頼でも、ユーザーの指示の見出しなしで1回だけ届き、契約に残らない。
 
-    2026-12-08に、/interveneの会話が自分で足した訂正の所在を送るためにユーザーへ尋ねた事例の再現。  pyfltr: allow-comment
+    2026-12-08に、/interveneの会話が自分で足した訂正の所在や自分の依頼を送るため、ユーザーへ尋ねた事例の再現。
+    pyfltr: allow-comment
     """
     supervisor, _ = started()
-    code, out = tell("--note", "処理中のWI 20261208-102619-001.mdへ訂正を追記した")
+    code, out = tell("--note", note)
     assert code == 0
     ident = _id(out)
     text = _deliver(supervisor, ops, NOW + 10)
-    assert f"[{ident}] 送り手の注記（ユーザーの指示ではない）: 処理中のWI 20261208-102619-001.mdへ訂正を追記した" in text
+    assert f"[{ident}] {supervisor_lines.NOTE_HEADING}: {note}" in text
     assert "ユーザーの指示（/intervene経由" not in text
-    assert "20261208-102619-001" not in _contract(tmp_path), "注記は契約に残さない"
+    assert marker not in _contract(tmp_path), "注記は契約に残さない"
     ops.end("worker-a")
     assert ident not in _deliver(supervisor, ops, NOW + 20), "注記は1回だけ届く"
 
