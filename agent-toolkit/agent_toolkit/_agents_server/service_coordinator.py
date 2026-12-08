@@ -28,6 +28,7 @@ from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._agents_server.service_move_source import MoveSource
 from agent_toolkit._agents_server.service_projection import ProjectionHub, seed_from_previous
 from agent_toolkit._agents_server.service_registry import RegistryForwarder, restore_generation
+from agent_toolkit._agents_server.service_resource_reaper import ResourceReaper
 from agent_toolkit._agents_server.service_session_control import ServiceSessionControl, _caller_payload
 from agent_toolkit._agents_server.service_start_requests import StartRequests
 from agent_toolkit._common import agents_generation_index, file_lock, session_registry
@@ -91,6 +92,7 @@ class ServiceCoordinator(ServiceSessionControl):
         self._pending_restores: dict[str, MoveSource] = {}
         self._contexts: set[str] = set()
         self._pending_adoptions: dict[str, dict] = {}
+        self._reaper: ResourceReaper | None = None
         self._supervisors: set[asyncio.Task[None]] = set()
         self._discovery_written = False
         self.retire_requested = False
@@ -288,6 +290,26 @@ class ServiceCoordinator(ServiceSessionControl):
         if any(not task.done() for task in self._moving.values()):
             held.append("担当の移送中")
         return held
+
+    def resource_held(self, resource_id: str) -> bool:
+        """この世代が資源を参照しているか、参照し得る処理の途中ならTrueを返す。  pyfltr: allow-comment"""
+        if (
+            self._updates
+            or self._uncertain
+            or self._pending_restores
+            or self.start_requests.tasks
+            or any(not task.done() for task in self._moving.values())
+        ):
+            return True
+        packets = (*self._incoming.values(), *self._pending_adoptions.values())
+        if any((packet.get("resource") or {}).get("identifier") == resource_id for packet in packets):
+            return True
+        clients = list(self._ended_sdk_clients.values())
+        for conversation in self.managers.conversations.values():
+            for backend in conversation.manager._backends.values():
+                for name in ("_sdk_clients", "_clients", "_unassigned_clients"):
+                    clients.extend(getattr(backend, name, {}).values())
+        return any(getattr(getattr(client, "resource", None), "identifier", None) == resource_id for client in clients)
 
     def holds_handover(self) -> bool:
         return bool(self._handover_holdings())
@@ -517,6 +539,12 @@ class ServiceCoordinator(ServiceSessionControl):
                 del self._pending_restores[identifier]
             elif not self._updates:
                 self._schedule_move(identifier)
+        if current["generation"] != self.generation and self._runtime is not None and not self._updates:
+            if self._reaper is None:
+                self._reaper = ResourceReaper(
+                    self._runtime.broker, self._runtime.owner, self.registry.generations, self.resource_held
+                )
+            await self._reaper.sweep(asyncio.get_running_loop().time())
         if current["generation"] == self.generation:
             # pyfltr: allow-comment 自分が現行の記録にいる通常経路では、索引を読み直さない。
             registered_here = current is not self.target and current.get("process") == self.target.get("process")
