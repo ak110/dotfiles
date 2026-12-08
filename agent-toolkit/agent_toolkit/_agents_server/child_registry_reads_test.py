@@ -11,7 +11,7 @@ import pytest
 
 from agent_toolkit._agents_server import child_registry_reads, resume_waits, state, wait_file
 from agent_toolkit._agents_server.manager import AgentsServerManager
-from agent_toolkit._common import session_registry
+from agent_toolkit._common import reclaim_records, session_registry
 from agent_toolkit._common.process_identity import ProcessIdentity
 
 
@@ -81,7 +81,7 @@ def test_wait_lookup_still_checks_process_liveness(monkeypatch: pytest.MonkeyPat
     _write_record(child_file, owner=identity)
     alive = True
     monkeypatch.setattr(ProcessIdentity, "exists", lambda self: self == identity and alive)
-    monkeypatch.setattr(session_registry.reclaim_records, "pending", lambda *_: False)
+    monkeypatch.setattr(reclaim_records, "pending", lambda *_: False)
 
     def resolve() -> session_registry.SessionResolution:
         return session_registry.resolve("child", state_root=tmp_path, load_payload=child_registry_reads.load_payload)

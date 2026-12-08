@@ -33,7 +33,7 @@ raw資源の生成元は受付先の変更で書き換えない。
 | 対象 | モジュール |
 | --- | --- |
 | 所有サーバーを失った実行中セッションの診断、委譲先CLIの停止、所有者のいない他ルートからの通知・終了結果の回収 | `owner_lost.py` |
-| 全セッションの終了登録、および実行プロセス不在による中断状態の解決 | `../_common/session_registry.py`（`atk lane`からも参照されるため、レイヤー構成上、前段の`_common`配下に配置する） |
+| 全セッションの終了登録、および実行プロセス不在による中断状態の解決 | `../_common/session_registry.py`（書き込みとロック）と`../_common/session_registry_records.py`（記録の解決と再開情報への変換）。`atk lane`からも参照されるため、レイヤー構成上、前段の`_common`配下に配置する |
 | 終了済みセッションの解放要求と応答、ファイル等の回収 | `../_common/session_release.py`（回収CLIと所有MCPサーバーで共有する） |
 | 前任エージェントのログ抽出と後任へ渡す引き継ぎプロンプトの作成 | `session_handoff.py`（既存の`review-session`の会話抽出機能を利用する） |
 
@@ -76,7 +76,7 @@ App Serverが先に終了してしまうと、子孫プロセスの親PIDが変�
 
 セッションの`created_at`は初回の開始時刻を表し、ターンごとに更新される`started_at`とは区別して保持する。
 また、`label`と`prompt`も初回の`start`時点で確定する。
-これら3つの項目は、セッションの再開や再起動をまたいで保持される基本起動情報であり、その定義は`agent-toolkit/agent_toolkit/_common/session_registry.py`の`LaunchInfo`で一元管理されている。
+これら3つの項目は、セッションの再開や再起動をまたいで保持される基本起動情報であり、その定義は`agent-toolkit/agent_toolkit/_common/session_registry_records.py`の`LaunchInfo`で一元管理されている。
 MCPサーバーのメモリー上の値を正とし、状態ファイルやセッション登録簿（フォーマットバージョン2のオプショナル項目）へ反映（射影）される。
 再開されたセッションは、登録簿または退避済みの再開情報から各項目を引き継ぐ。
 これらの項目を持たない旧形式の登録簿から再開された場合は、`label`と`prompt`を空文字列とし、`created_at`は再開時刻を起点として扱い直す。
