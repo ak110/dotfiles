@@ -38,7 +38,7 @@ CIと同じチェックをpushの前に重ねると、重複する検証の所�
 pushの前に実行したチェックが失敗した場合はCI修正と同じ手順へ進み、pushとCIの往復を経ずに修正する。
 
 dotfilesの統合の検証は、変更ファイルのlintと、変更したモジュールを使う試験を手元で実行する（`scripts/pyfltr_precommit.py --integration`）。
-使う試験の選び方（補助モジュールを1段たどるimport、文字列のコード片、ファイル名で起動するスクリプト、`browser`・`perf_controls`の印）と、直接importだけの選定から広げた比較（2026年12月8日）は`.claude/skills/develop-dotfiles/references/verification-publishing.md`「統合時の検証の実装と観測」にある。
+使う試験の選び方と、直接importだけの選定から広げた比較（2026年12月8日）は`.claude/skills/develop-dotfiles/references/verification-publishing.md`「統合時の検証の実装と観測」にある。
 手順は`.claude/skills/develop-dotfiles/SKILL.md`「統合の最終検証」にある。
 手書きの選定規則とエージェントの意味判定で統合前の必須試験を選ぶ方式は撤去した。
 選定漏れのたびに規則と証拠の受け渡しを足し続けていた（経緯は`git log -i -E --grep='横断検証|利用試験'`）。
