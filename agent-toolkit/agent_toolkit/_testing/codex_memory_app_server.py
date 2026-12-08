@@ -30,6 +30,10 @@ class MemoryAppServer(codex.JsonRpcProcess):
         self.stream = asyncio.StreamReader()
         self.turn_count = 0
         self.weekly_usage: Any = 10
+        self.weekly_resets_at = 1900000000
+        # Noneは在庫を応答に含めない。数値は在庫数で、消費はbackendと同じ結果を返す。 pyfltr: allow-comment
+        self.reset_credits: int | None = None
+        self.redeemed: set[str] = set()
         self.plan_type = "promax"
         self.silent: set[str] = set()
         self.thread_id = "memory-thread"
@@ -68,9 +72,17 @@ class MemoryAppServer(codex.JsonRpcProcess):
                     "limitId": "codex",
                     "planType": self.plan_type,
                     "primary": {"usedPercent": 1, "windowDurationMins": 300, "resetsAt": 1899990000},
-                    "secondary": {"usedPercent": self.weekly_usage, "windowDurationMins": 10080, "resetsAt": 1900000000},
+                    "secondary": {
+                        "usedPercent": self.weekly_usage,
+                        "windowDurationMins": 10080,
+                        "resetsAt": self.weekly_resets_at,
+                    },
                 }
             }
+            if self.reset_credits is not None:
+                result["rateLimitResetCredits"] = {"availableCount": self.reset_credits}
+        elif method == "account/rateLimitResetCredit/consume":
+            result = {"outcome": self.consume_reset(params["idempotencyKey"])}
         elif method == "thread/unsubscribe":
             result = {"status": "notLoaded"}
         else:
@@ -81,6 +93,19 @@ class MemoryAppServer(codex.JsonRpcProcess):
         elif method == "turn/interrupt":
             turn = {"id": params["turnId"], "status": "interrupted", "error": None, "items": []}
             self.emit("turn/completed", {"threadId": params["threadId"], "turn": turn})
+
+    def consume_reset(self, key: str) -> str:
+        if key in self.redeemed:
+            return "alreadyRedeemed"
+        if self.weekly_usage < 100:
+            return "nothingToReset"
+        if not self.reset_credits:
+            return "noCredit"
+        self.reset_credits -= 1
+        self.redeemed.add(key)
+        self.weekly_usage = 0
+        self.weekly_resets_at += 7 * 86400
+        return "reset"
 
     def emit(self, method: str, params: dict[str, Any]) -> None:
         self.stream.feed_data((json.dumps({"method": method, "params": params}) + "\n").encode())

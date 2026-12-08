@@ -154,8 +154,7 @@ def connection_order(
         if effective_mode == "exclude":
             return ("subscription",)
         return ("subscription", "payg") if budget.allowed else ("subscription",)
-    # Codexはクレジットの接続を自動の候補に含めない（ユーザーが決めた方針、2026-12-01）。 pyfltr: allow-comment
-    base = ("subscription",) if engine == "codex" else ("credits", "subscription")
+    base = ("credits", "subscription")
     if effective_mode == "exclude":
         return base
     return (*base, "payg") if budget.allowed else base
@@ -165,7 +164,7 @@ def connections_configured(engine: str) -> bool:
     if engine == "claude":
         keys = ("claude_credits_env", "claude_payg_env")
     elif engine == "codex":
-        keys = ("codex_payg_provider",)
+        keys = ("codex_credits_provider", "codex_payg_provider")
     else:
         raise KeyError(engine)
     stored = config_settings.load_config()
@@ -218,9 +217,16 @@ def resolve_for_current_account(key: str) -> str:
     return resolve_mutable_setting(key, account=current_account(engine))
 
 
+def codex_auto_reset_enabled() -> bool:
+    return resolve_for_current_account("codex_auto_reset") == "true"
+
+
 def codex_reserve_margin() -> str | None:
-    """Codexの週次枠の取り置きが有効なら余裕幅の設定値を、無効なら`None`を返す。  pyfltr: allow-comment"""
-    if resolve_for_current_account("codex_worker_quota_guard") != "true":
+    """Codexの週次枠の取り置きが有効なら余裕幅の設定値を、無効なら`None`を返す。  pyfltr: allow-comment
+
+    `codex_auto_reset`がONのアカウントは利用上限でリセット権を使うため、取り置きを無効として扱う。
+    """
+    if resolve_for_current_account("codex_worker_quota_guard") != "true" or codex_auto_reset_enabled():
         return None
     return resolve_for_current_account("codex_worker_quota_margin_percent")
 

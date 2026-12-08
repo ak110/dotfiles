@@ -13,6 +13,7 @@ from agent_toolkit._agents_server import (
     codex_providers,
     codex_resume_state,
     session_identity,
+    turn_state,
 )
 from agent_toolkit._agents_server.codex_protocol import JsonRpcResponseError
 from agent_toolkit._agents_server.codex_rpc import JsonRpcProcess
@@ -137,7 +138,22 @@ class CodexManager(typing.Protocol):
 
     async def _wait_after_steer_rejection(self, session: SessionState, expected_turn_id: str, client: Any) -> str: ...
 
-    def _hold_usage_limit_failure(self, session: SessionState, limit: codex_usage_limit.UsageLimitState | None) -> bool: ...
+    def _hold_usage_limit_failure(
+        self, session: SessionState, limit: codex_usage_limit.UsageLimitState | None, *, auto_reset: bool = False
+    ) -> bool: ...
+
+    async def _auto_reset_configured(self, session: SessionState) -> bool: ...
+
+    async def _reset_before_reply(self, session: SessionState, client: Any) -> None: ...
+
+    async def _auto_reset_after_limit(
+        self,
+        session: SessionState,
+        hold: turn_state.UsageLimitWait,
+        limit: codex_usage_limit.UsageLimitState,
+        *,
+        wait: bool,
+    ) -> None: ...
 
     async def start(
         self,

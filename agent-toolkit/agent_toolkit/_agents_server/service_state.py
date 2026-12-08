@@ -23,6 +23,7 @@ _NON_WIRE_FIELDS = {
     "context_deliveries",
 }
 # 撤去した欄。旧世代からの移譲で届くため、受信側で読み捨てる（2026-12-01）。 pyfltr: allow-comment
+# 2026-12-08に戻した自動リセットは、確認中の状態を利用上限の保留だけで持ち、この欄を使わない。 pyfltr: allow-comment
 _RETIRED_FIELDS = frozenset({"codex_auto_reset_pending"})
 _STATE_PROJECTIONS = (
     "current_item",
