@@ -17,7 +17,7 @@ import psutil
 
 from agent_toolkit._agents_server import service_rpc
 from agent_toolkit._agents_server.service_resources import ResourceBroker
-from agent_toolkit._common import agents_generation_index
+from agent_toolkit._common import agents_generation_index, process_identity
 
 _LOG = logging.getLogger(__name__)
 SWEEP_SECONDS = 60.0
@@ -95,9 +95,9 @@ class ResourceReaper:
             return None
         try:
             process = psutil.Process(pid)
-            if process.status() in (psutil.STATUS_ZOMBIE, psutil.STATUS_DEAD):
+            if process_identity.terminated(process):
                 return False
-            return abs(process.create_time() - create_time) < 0.01
+            return True if process_identity.matches(process, create_time, conservative=True) else None
         except psutil.NoSuchProcess:
             return False
         except psutil.Error:

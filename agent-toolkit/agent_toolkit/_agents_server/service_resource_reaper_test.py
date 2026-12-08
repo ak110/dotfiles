@@ -162,7 +162,11 @@ async def test_resource_of_unindexed_owner_is_kept_while_alive_or_unknown(tmp_pa
     _write_started(tmp_path, "alive-instance", os.getpid(), psutil.Process().create_time())
     reaper = ResourceReaper(broker, "old-instance", dict, lambda _identifier: True, tmp_path)
     assert await _sweep_twice(reaper) == []
-    broker._resources[identifier]["owner"] = "unrecorded-instance"  # pylint: disable=protected-access
+    _write_started(tmp_path, "shifted-instance", os.getpid(), psutil.Process().create_time() + 5.0)
+    broker._resources[identifier]["owner"] = "shifted-instance"  # pylint: disable=protected-access
     assert await reaper.sweep(2 * SWEEP_SECONDS) == []
     assert await reaper.sweep(3 * SWEEP_SECONDS) == []
+    broker._resources[identifier]["owner"] = "unrecorded-instance"  # pylint: disable=protected-access
+    assert await reaper.sweep(4 * SWEEP_SECONDS) == []
+    assert await reaper.sweep(5 * SWEEP_SECONDS) == []
     assert not closed
