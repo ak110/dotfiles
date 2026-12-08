@@ -6,6 +6,7 @@ import datetime
 import hashlib
 import json
 import math
+import os
 import pathlib
 import re
 import subprocess
@@ -22,6 +23,8 @@ from agent_toolkit._common import atomic_file, delegated_session, wi_layout
 from agent_toolkit._common import private_notes as _private_notes
 from agent_toolkit._plan import structure as _plan_structure
 lazy from agent_toolkit._atk.wi import cli as _wi_cli
+
+PREVIOUS_RECORD_ENV = "AGENT_TOOLKIT_PREVIOUS_VERIFICATION_RECORD"
 
 RESUME_WITHOUT_RESTART_REVIEW = (
     "--restart-reviewを付けていれば外し、同じmanifest・--reviewed-headで同じatk lane integrateを再実行する"
@@ -520,7 +523,7 @@ class IntegrationStepError(ValueError):
         super().__init__(message)
         keys = ("phase", "completed", "old_head", "new_head", "target_head", "integrated_head")
         self.result = {key: state[key] for key in keys if key in state}
-        result_keys = ("record_path", "child_exit_code", "stdout_path", "stderr_path")
+        result_keys = ("record_path", "child_exit_code", "stdout_path", "stderr_path", "narrowed_from")
         self.result.update(
             record_path=record_path,
             failed_step=step,
@@ -547,6 +550,7 @@ def integration_command(
     *,
     timeout: float | None,
     shared_slot: bool | None = None,
+    narrow_from: str | None = None,
 ) -> None:
     plan_args = lane_plan_save.arguments(key, argv)
     if key in state["completed"] and plan_args is None:
@@ -563,6 +567,10 @@ def integration_command(
     require_slot = is_verification if shared_slot is None else shared_slot
     if is_verification and _lane_records.ci_fix_marker(pathlib.Path(record["record_path"])).exists():
         environment = {**(environment or {}), delegated_session.SLOT_PRIORITY_ENV: "1"}
+    if narrow_from is not None and _same_conditions(narrow_from, environment):
+        environment = {**(environment or {}), PREVIOUS_RECORD_ENV: narrow_from}
+    else:
+        narrow_from = None
     observed, code, failure = run_command.execute(
         atk_script(*plan_args) if plan_args is not None else argv,
         cwd,
@@ -573,6 +581,8 @@ def integration_command(
         descendant_slot=is_verification and not require_slot and not run_command.is_git_diff_check(argv),
         extra_env=environment,
     )
+    if narrow_from is not None:
+        observed["narrowed_from"] = narrow_from
     observed = _lane_records.persist_observed(record, key, observed)
     state.setdefault("results", {})[key] = observed
     if code == 0 and plan_args is None:
@@ -628,6 +638,55 @@ def _finish_saved_transition(record: dict[str, typing.Any], state: dict[str, typ
     }
     state["completed"].append(key)
     _lane_records.save(pathlib.Path(record["record_path"]), record)
+
+
+def _previous_failure(record: dict[str, typing.Any], key: str, argv: list[str], cwd: pathlib.Path) -> str | None:
+    """`--restart-review`の前の統合で同じ段が同じargvのまま試験の失敗で終わり、そのHEADが今のHEADの真の祖先なら記録を返す。
+
+    時間切れ・シグナル・保存の失敗で終わった実行と、記録やそのHEADを読めない場合は返さない（検証コマンドは全体を実行する）。
+    pyfltr: allow-comment
+    """
+    previous = record.get("previous_integration", {}).get("results", {}).get(key, {}).get("record_path")
+    if not isinstance(previous, str) or not previous:
+        return None
+    try:
+        observed = json.loads(pathlib.Path(previous).read_text(encoding="utf-8"))
+    except OSError, ValueError:
+        return None
+    if (
+        not isinstance(observed, dict)
+        or observed.get("argv_digest") != run_command.argv_digest(argv)
+        or observed.get("child_exit_code") in {None, 0}
+        or observed.get("timed_out") is not False
+        or observed.get("signal") is not None
+        or observed.get("failure") is not None
+    ):
+        return None
+    head = observed.get("git_head")
+    current = _lane_records.git(cwd, "rev-parse", "HEAD")
+    if not isinstance(head, str) or head == current:
+        return None
+    try:
+        return previous if _lane_records.is_ancestor(cwd, head, current) else None
+    except ValueError:
+        return None
+
+
+def _same_conditions(previous: str, environment: dict[str, str] | None) -> bool:
+    """前回の実行条件（Pythonと環境変数）が、受け渡しの環境変数を除いて今回と一致するかを返す。pyfltr: allow-comment"""
+    try:
+        observed = json.loads(pathlib.Path(previous).read_text(encoding="utf-8")).get("execution_conditions")
+    except OSError, ValueError, AttributeError:
+        return False
+    current = run_command.execution_conditions({**os.environ, **(environment or {})})
+    if not isinstance(observed, dict) or not isinstance(observed.get("environment"), dict):
+        return False
+
+    def without_handoff(conditions: dict[str, typing.Any]) -> dict[str, typing.Any]:
+        variables = {name: value for name, value in conditions["environment"].items() if name != PREVIOUS_RECORD_ENV}
+        return {**conditions, "environment": variables}
+
+    return without_handoff(observed) == without_handoff(current)
 
 
 def project_verification(cwd: pathlib.Path, base: str, candidate: str) -> list[tuple[list[str], bool]]:
@@ -699,6 +758,7 @@ def verify(
                 cwd,
                 timeout=state["input"]["manifest"].get("verification_timeout"),
                 shared_slot=shared_slot and not git_diff_check,
+                narrow_from=None if reuse_records else _previous_failure(record, key, argv, cwd),
             )
 
 

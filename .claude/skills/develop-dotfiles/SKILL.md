@@ -292,19 +292,20 @@ pytestの分割間で所要に偏りがあれば本書「pytest分割の所要�
 本節と次の2節は、dotfilesでその比較に使う事実と、事実が変わらない間の既定の選択を示す。
 
 - `atk lane integrate`は、Git統合を伴う統合のたびに統合時の検証（`scripts/pyfltr_precommit.py --integration`。lintと試験の対象は次の行の参照先）を実行し、同じHEADの成功を再利用しない。
-  試験の選定条件と例外、所要の観測は`.claude/skills/develop-dotfiles/references/verification-publishing.md`「統合時の検証の実装と観測」だけに置く。
+  pytestは変わった試験と常時対象だけを実行し（暫定）、失敗後に直した候補の再実行は、前回の記録を受けて前回の失敗とその後に変わった試験へ絞る。
+  試験の選定条件と例外、全体へ戻る条件、所要の観測は`.claude/skills/develop-dotfiles/references/verification-publishing.md`「統合時の検証の実装と観測」だけに置く。
 - 統合の後に`develop`へpushしたcommitのCIが全体を検証し、developを追跡するホストはCI成功の後に`update-dotfiles`で反映する。
   `develop`のCIの失敗はホストを壊さず、修正をレーンで次のpushへ入れる。
 
 1. 統合する担当は、統合先の最新内容へ追随した候補をcommitし、process-wiの統合条件を満たして`atk lane integrate`を実行する。
-   manifestの`verification`（空は受け付けない）には、統合時の検証が覆わないレーン固有の検証（受入の操作、統合時の検証が選ばない試験など）を渡し、無ければ変更ファイルに当てる最も軽い検査（文書だけの変更なら文書のlint）を渡す。
+   manifestの`verification`（空は受け付けない）には、統合時の検証が覆わないレーン固有の検証（受入の操作、統合時の検証がpytestで実行しない、変更モジュールを使う試験など）を渡し、無ければ変更ファイルに当てる最も軽い検査（文書だけの変更なら文書のlint）を渡す。
    画面試験（`browser`マーカーの試験）は`pyproject.toml`の`addopts`が既定で除くため、ファイル名を並べただけでは0件の選択で終了5になる。
    操作例5（`.claude/skills/develop-dotfiles/references/verification-execution.md`）の引数で渡し、manifestの配列では引用符を除いて`-o`、`addopts=`と書く。
    同じargvに`--collect-only`を付けて1件以上選ばれることを先に確かめ、成功記録は同じargvの`verify-command`で作る（収集は成功記録にしない）。
    マーカー無しの補助試験は通常のpytestとして別に渡す。
    同じ候補HEADで済んだ成功は`verification_records`で再利用する。
    統合許可を求める前に`atk lane integrate --check-only`を常に実行し、出力の`project_verification`にある統合時の検証を候補で先に実行するかだけを比較で選ぶ。
-   所要（同資料の旧版の観測と今の版の増分の見込み）とCPUを2回払う費用を、統合時の検証だけが行う検査（`verification-sync`など）の失敗を許可後に直す再レビュー・再許可と比べる。
+   所要（同資料の観測。pytestは変わった試験と常時対象だけ）とCPUを2回払う費用を、統合時の検証だけが行う検査（`verification-sync`など）の失敗を許可後に直す再レビュー・再許可と比べる。
    生成物、設定、統合時の検証だけが行う検査の対象を変えた候補では先に実行し、変更範囲の検証が対象を覆った候補では省き、理由を引き継ぎ記録へ残す。
    レーンの差分（`git diff --name-only <統合先の完全OID>...HEAD`）が`.claude/skills/*/SKILL.md`のfrontmatterの`verifies`に当たる時は、比較に依らず`integration_ready`の前に次を行う。
    そのスキルの網羅検査を再実行し、`uv run --frozen pyfltr verification-sync --update <スキルのパス>`で`verified-digest`を更新してcommitする。
