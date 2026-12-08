@@ -18,7 +18,6 @@ armedされた場合も、端末フォーカスが`focused`の間は自動継続
 2026年11月10日のユーザー回答に従い、process-loopのClaudeのオーケストレーターも`AskUserQuestion`を使える。
 フォーカスによる待機延長はユーザーが離席時のペイン状態に気を付けて対処し、質問を拒否してUWIへ固定するhookは撤去した。
 Claude Code 2.1.331で`askUserQuestionTimeout`を`never`にしても、REPL経由の質問は2時間後に`REPL execution exceeded its wall-clock limit`で中断した。
-この中断は回答期限でも回答でもなく、質問を聞き直す（`agent-toolkit:confirm-with-user/SKILL.md`「手段の選択」）。
 `dialogExpiry`は対話TUIが描画する`AskUserQuestion`を対象にしない。
 `dialogExpiry`が未設定の場合の値を解決する関数の呼び出し元は、bridgeへ転送したダイアログの駐留、制御プロトコルのユーザーダイアログ要求、cross-sessionのHELDメッセージの失効の3箇所だけであり、`AskUserQuestion`の転送はいずれにも該当しない。
 このため`atk wi process-loop`のClaude起動は`--settings`へ`remoteControlAtStartup`の偽を渡し、常駐実行のセッションでbridgeを接続しない。
@@ -27,6 +26,8 @@ Claude Code 2.1.331で`askUserQuestionTimeout`を`never`にしても、REPL経�
 再検証ではバイナリから`hasExternalRacer`を設定する箇所と自動継続のarmed条件を読む。
 `CLAUDE_AFK_TIMEOUT_MS`を参照する待機関数と`terminalFocus`を更新する入力処理も読む。
 `dialogExpiry`が未設定の場合の値を解決する関数の呼び出し元を読み、`AskUserQuestion`の転送が含まれないことを確かめる。
+
+本節が記録する配布の事実が規範の判断へ及ぼす影響は、[concepts.md](concepts.md)の「確認・合意の運用」が保持する。
 
 `dialogExpiry`の対象はリモートクライアントへ転送された権限ダイアログとユーザーダイアログが回答を待って駐留できる上限、およびHELD状態のcross-sessionメッセージが承認を待つ時間である。
 上限を超えるとキャンセルまたは拒否付きのdropへ解決するため、エージェントは期限切れとユーザーの拒否を区別できない。

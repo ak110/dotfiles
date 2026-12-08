@@ -29,7 +29,7 @@ description: >
 | 配布するプラグインの文書、スキル、役割の契約を編集する、機構や外部インターフェースの変更に伴う文書と生成物の追随先を確定する、観測に基づく技術的条文と監査記録を扱う | 本書「付帯作業の扱い」以降の対象の節 |
 | 読込表の行を書く・直す | `agent-basics:agent-document-standards/SKILL.md`「読込表」 |
 | WI処理の工程や運用を担うスキル、`agent-toolkit/skills/delegate/roles/`の`<役割名>.subagent.md`、`atk wi`の実装、`agent-toolkit/agent_toolkit/_atk/run_skill.py`、`agent-toolkit/agent_toolkit/_atk/orchestrator.py`を編集する | `agent-toolkit:atk-mode/references/workflow-overview.md`を読む。ユーザーの判断、操作、観測結果が変わる時だけ、対応する`docs/guide/`の節も読む |
-| process-loop（`atk wi process-loop`）を変える | 目的関数の定義`agent-toolkit:process-loop/SKILL.md`「目的関数」（届ける完了を増やす）と`docs/development/design-process-loop-llm-orchestrator.md`に照らし、オーケストレーターの判断をコードへ置き換える局所修正を避ける。ユーザーが採用した由来と判断の主体は`docs/development/concepts-process-loop.md` |
+| process-loop（`atk wi process-loop`）を変える | `docs/development/concepts-process-loop.md`に照らし、オーケストレーターの判断をコードへ置き換える局所修正を避ける。設計は`docs/development/design-process-loop-llm-orchestrator.md` |
 | スキル（`SKILL.md`、`references/`）を新設・編集する | `agent-basics:agent-document-standards/references/agent-skills.md` |
 | `.ps1`、`.ps1.tmpl`、`.psm1`、`.psd1`を編集する | `agent-basics:coding-standards/references/powershell.md` |
 | レビュー担当への指示かモデルの割り当てを変える、レビュー評価の事例・合成素材を足す・直す | 本書「レビュー役割の評価」、 `.claude/skills/agent-toolkit-edit/references/review-eval-set.md`（課題の対応） |
@@ -488,7 +488,7 @@ WIのfrontmatterは、履歴を保つ、正本に接続できない時に読む�
 
 1. 改める時は構造定数を変え、同じ名前を使う文書を同じ変更でそろえる。
    対象は`agent-toolkit/skills/write-plan/references/plan-format.md`と、`agent-toolkit/skills/delegate/roles/`の`<役割名>.subagent.md`である。
-   `docs/development/`の該当する設計資料も対象に含む。
+   `docs/development/`の該当する設計資料と`concepts.md`も対象に含む。
    ユーザーの操作か画面の観測結果が変わる時だけ、対応するガイドも直す。
 2. 現行の必須項目は`agent-toolkit:write-plan/references/plan-format.md`「処理対象WI一覧の構成」に従う。
    保存済みの旧形式の計画は`atk serve`の表示と参照にだけ使い、検査の対象にしない。
