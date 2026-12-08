@@ -23,7 +23,7 @@ def _wait_with_failed_jobs(
         return _run_wait(lambda _s: [run], registration_grace=100.0, job_list_fn=lambda _r: jobs)
 
 
-_SAVED_LOGS = "`ログ:`に保存した全jobログの失敗箇所を読んで原因を調べる（取得済みのため取り直さない）"
+_SAVED_LOGS = "各jobの`ログ:`に示した保存済みの全jobログの失敗箇所を読んで原因を調べる（取得済みのため取り直さない）"
 
 
 def test_log_fetch_failure_keeps_early_exit(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -119,23 +119,67 @@ def test_saved_logs_are_pointed_to_instead_of_fetched_again(
     assert "gh run view" not in captured.err
 
 
-@pytest.mark.parametrize(
-    ("completed", "fetch_command"),
-    [(False, "gh api repos/owner/repository/actions/jobs/11/logs"), (True, "gh run view 1")],
-    ids=["early", "completed"],
-)
-def test_only_unsaved_logs_are_fetched(
-    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], completed: bool, fetch_command: str
-) -> None:
-    def fetch(command, _timeout):
-        if "jobs/11/logs" in " ".join(command):
-            raise OSError("終了コード1: HTTP 502")
-        return b"FAILED pkg/a_test.py::test_x\n"
+_JOB_11_FETCH = "`gh api repos/owner/repository/actions/jobs/11/logs --allow-escape-sequences`"
 
-    _wait_with_failed_jobs(tmp_path, [10, 11], fetch, completed=completed)
+
+def _fail_job_11(command, _timeout):
+    if "jobs/11/logs" in " ".join(command):
+        raise OSError("終了コード1: HTTP 502")
+    return b"FAILED pkg/a_test.py::test_x\n"
+
+
+@pytest.mark.parametrize("completed", [False, True], ids=["early", "completed"])
+def test_only_unsaved_jobs_are_fetched_within_a_run(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], completed: bool
+) -> None:
+    _wait_with_failed_jobs(tmp_path, [10, 11], _fail_job_11, completed=completed)
     err = capsys.readouterr().err
     assert _SAVED_LOGS in err
-    assert f"それ以外の失敗jobは次で取得する: `{fetch_command}" in err
+    assert f"それ以外の失敗は次で取得する: {_JOB_11_FETCH}" in err
+    assert "jobs/10/logs" not in err
+    assert "gh run view" not in err
+
+
+def _wait_with_runs(log_dir: pathlib.Path, runs: list[dict], jobs: dict[int, list[dict]], fetch) -> int:
+    with wait_ci_failed_tests.enabled("owner/repository", lambda: log_dir, fetch):
+        return _run_wait(lambda _s: runs, registration_grace=100.0, job_list_fn=lambda run: jobs[run["databaseId"]])
+
+
+@pytest.mark.parametrize("completed", [False, True], ids=["early", "completed"])
+def test_unsaved_job_of_another_run_is_fetched_by_its_id(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], completed: bool
+) -> None:
+    status = {"status": "completed", "conclusion": "failure"} if completed else {"status": "in_progress", "conclusion": None}
+    runs = [_run(name="a", db_id=1, **status), _run(name="b", db_id=2, **status)]
+    jobs = {
+        1: [_job(name="job-10", conclusion="failure", db_id=10)],
+        2: [_job(name="job-11", conclusion="failure", db_id=11)],
+    }
+    expected = wait_ci.EXIT_CI_FAILED if completed else wait_ci.EXIT_NEW_FAILURE
+    assert _wait_with_runs(tmp_path, runs, jobs, _fail_job_11) == expected
+    err = capsys.readouterr().err
+    assert f"それ以外の失敗は次で取得する: {_JOB_11_FETCH}" in err
+    assert "jobs/10/logs" not in err
+    assert "gh run view" not in err
+
+
+@pytest.mark.parametrize("completed", [False, True], ids=["early", "completed"])
+def test_run_without_known_failed_job_is_queried_by_run(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], completed: bool
+) -> None:
+    run_b = _run(name="b", db_id=2, conclusion="startup_failure")
+    run_a = (
+        _run(name="a", db_id=1, conclusion="failure")
+        if completed
+        else _run(name="a", db_id=1, status="in_progress", conclusion=None)
+    )
+    jobs = {1: [_job(name="job-10", conclusion="failure", db_id=10)], 2: []}
+    expected = wait_ci.EXIT_CI_FAILED if completed else wait_ci.EXIT_NEW_FAILURE
+    assert _wait_with_runs(tmp_path, [run_a, run_b], jobs, _fail_job_11) == expected
+    err = capsys.readouterr().err
+    assert _SAVED_LOGS in err
+    assert "それ以外の失敗は次で取得する: `gh run view 2 " in err
+    assert "gh run view 1 " not in err
     assert "jobs/10/logs" not in err
 
 

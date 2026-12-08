@@ -317,7 +317,8 @@ push前のbaselineが無い場合と、他の主体がpushしたcommitを待つ�
 - 全ての監視対象が終了コード0で終わった時だけ「CI通過」とする。
   出力が空の時と、成功の完了を示す表示が無い時は、未判定として状態を直接確かめる。
 - 判定の対象はbaselineに保存したcommit SHAのrunであり、push後に送信元のブランチが進んでも同じSHAで判定する。
-  待機専用の記録の形式（`--wait-sha`と`--failure-record`）では、baselineを作らずに`--wait-sha`へ渡したSHAの全てのrunを同じ条件で判定する。
+  待機専用の記録の形式（`--wait-sha`と`--failure-record`）では、baselineを作らずに、元の待機が固定した公開先（`--repo`・`--ref`）と`--wait-sha`のSHAに当たる全てのrunを同じ条件で判定する。
+  同じSHAでも別のref（作業refなど）のrunは判定に含めず、その成否で公開先の判定を代えない。
 - 試験自身の不良で結果が揺れると確かめた試験が同じSHAの再実行だけで成功した時は、「CI通過」とせず本書「CI失敗の証拠と対処」の手順7で対処を決める。
 - 成功した時も、対象プロジェクトが定める段階別と全体の所要時間の基準を読んで実際の所要時間と比べ、既存のCIの検証記録へ残す。
   比べ方と超過した時の改善の判断はcheck-executionに従う。
@@ -352,6 +353,7 @@ pipelineの一覧と各pipelineのジョブの一覧は、各ページが100件�
 run・pipelineとjobのID、全体の実行状態を確かめる。
 wait-ciが示す診断や実行直前のCLIヘルプで取得手段を確認する。
 GitHubは失敗した全jobのログをjob単位のAPI（`--allow-escape-sequences`）でmanaged-tempに保存し、欠落することがある `gh run view --log-failed` は使わない。
+wait-ciが保存したログ（失敗jobごとの`ログ:`）は先に読んで取り直さず、未取得のjobだけを取得する。
 進行中に判明した失敗は先にログで、取れなければ注釈やテスト名で分析し、全体終了後に再照会して全失敗を確かめる。
 VRTの差分画像やtest-resultsなどのartifactも取得する。
 取得例は `agent-toolkit:publish-changes/references/ci.md` にある。

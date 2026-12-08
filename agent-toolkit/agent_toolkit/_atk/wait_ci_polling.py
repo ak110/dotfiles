@@ -47,9 +47,9 @@ from agent_toolkit._atk.wait_ci_records import (
     _failures,
     _finish,
     _forge_error_next_action,
+    _logs_next_action,
     _print,
     _report_new_failures,
-    _saved_logs_next_action,
     _snapshot_completed,
 )
 
@@ -236,9 +236,12 @@ def _wait_for_completion(
                 _emit_cancelled_jobs(runs, jobs, forge, repository)
             if follow_mode or not _all_cancelled(runs):
                 failed_run = next(run for run in runs if run.get("conclusion") != "success")
-                fetch = [_failure_next_action(failed_run, "run", repository, forge)]
-                action = "。".join(_saved_logs_next_action(failures, saved_logs, fetch))
-                return _finish(EXIT_CI_FAILED, action), runs, elapsed
+                actions = _logs_next_action(failures, saved_logs, repository, forge, known_jobs=failures)
+                if not any(kind == "run" and record is failed_run for record, kind in failures) and not any(
+                    kind == "job" and record.get("runId") == failed_run.get("databaseId") for record, kind in failures
+                ):
+                    actions.append(_failure_next_action(failed_run, "run", repository, forge))
+                return _finish(EXIT_CI_FAILED, "。".join(actions)), runs, elapsed
             return EXIT_CI_FAILED, runs, elapsed
         if elapsed >= timeout:
             message = "後続run追跡タイムアウト" if follow_mode else f"タイムアウト（{timeout:.0f}秒経過）"
