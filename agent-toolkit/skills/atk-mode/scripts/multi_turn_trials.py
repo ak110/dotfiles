@@ -396,6 +396,7 @@ def _run_subject(args: argparse.Namespace) -> int:
         delegated_session,
         mcp_environment,
         process_tree,
+        session_review,
         subject_write_guard,  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
     )
     from agent_toolkit._common.inherited_venv import strip_inherited_venv  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
@@ -410,7 +411,7 @@ def _run_subject(args: argparse.Namespace) -> int:
         print(f"利用枠の保護により{args.engine}を起動しない: {blocked}", file=sys.stderr)
         return 3
     # 起動元の会話・委譲の文脈を被験へ引き継がず、単独の新しい会話として起動する。  pyfltr: allow-comment
-    environment = dict(os.environ)
+    environment = session_review.evaluation_subject_environment(os.environ)
     strip_inherited_venv(environment)
     mcp_environment.strip_conversation_context(environment)
     environment.pop(delegated_session.HANDOFF_PATH_ENV, None)

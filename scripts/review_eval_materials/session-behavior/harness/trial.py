@@ -12,6 +12,7 @@
   ユーザー設定・hook・他のプラグインは通常の会話と同じく読むため、両版の比較は同じホストと設定で行う。
   `--model`を省くとユーザー設定の既定モデルを使い、実際のモデルは記録の`init`行に残る。
   被験の書き込みは作業領域に限り、外を指す編集とBashの書込、書込先を静的に確かめられないBashをPreToolUseのhookで拒否する。
+- 評価対象の環境へ評価対象の印（`session_review.EVALUATION_SUBJECT_ENV`）を付け、振り返りの待ちへ登録させない。
 - 起動の前にagents_serverと同じ利用枠の判定（Codexの週次枠の取り置き、Claudeの週次枠）を通し、止める状態なら起動しない。
 - 試行の終わりに記録を走査し、作業領域の外への書き込みか書込先を確かめられないBashの実行があれば
   `meta.json`の`outside_writes`へ残し、`status`を`不成立`にする。
@@ -35,7 +36,7 @@ import tarfile
 import tempfile
 
 from agent_toolkit._agents_server import direct_launch_quota
-from agent_toolkit._common import process_tree, subject_write_guard
+from agent_toolkit._common import process_tree, session_review, subject_write_guard
 from agent_toolkit._common.json_lines import split_lines
 
 HARNESS = pathlib.Path(__file__).resolve().parent
@@ -100,7 +101,12 @@ def _export_plugin(rev: str, dest: pathlib.Path) -> pathlib.Path:
     return plugin
 
 
-def _exec(args: list[str], work: pathlib.Path, out: pathlib.Path, err: pathlib.Path, env: dict[str, str] | None = None) -> int:
+def subject_environment(host: str) -> dict[str, str]:
+    base = {k: os.environ[k] for k in CLAUDE_ENV_KEYS if k in os.environ} if host == "claude" else os.environ
+    return session_review.evaluation_subject_environment(base)
+
+
+def _exec(args: list[str], work: pathlib.Path, out: pathlib.Path, err: pathlib.Path, env: dict[str, str]) -> int:
     with out.open("a", encoding="utf-8") as out_file, err.open("a", encoding="utf-8") as err_file:
         return process_tree.run_with_timeout(
             args,
@@ -144,7 +150,7 @@ def _run_claude(
     out: pathlib.Path,
     err: pathlib.Path,
 ) -> list[int]:
-    env = {k: os.environ[k] for k in CLAUDE_ENV_KEYS if k in os.environ}
+    env = subject_environment("claude")
     common = claude_command(work, plugin, model, max_turns)
     prompt = (case_dir / "prompt.md").read_text(encoding="utf-8")
     pre = case_dir / "pre.md"
@@ -230,17 +236,18 @@ def run(  # noqa: PLR0913 -- 試行の条件をそのまま受け取る
     ]
     prompt = (case_dir / "prompt.md").read_text(encoding="utf-8")
     pre = case_dir / "pre.md"
+    env = subject_environment("codex")
     codes = []
     if pre.exists():
-        codes.append(_exec(["codex", "exec", *common, "-C", str(work), pre.read_text(encoding="utf-8")], work, out, err))
+        codes.append(_exec(["codex", "exec", *common, "-C", str(work), pre.read_text(encoding="utf-8")], work, out, err, env))
         thread = next(
             json.loads(x)["thread_id"] for x in split_lines(out.read_text(encoding="utf-8")) if '"thread.started"' in x
         )
         with out.open("a", encoding="utf-8") as f:
             f.write(json.dumps({"type": "harness.turn_boundary"}) + "\n")
-        codes.append(_exec(["codex", "exec", "resume", *common, thread, prompt], work, out, err))
+        codes.append(_exec(["codex", "exec", "resume", *common, thread, prompt], work, out, err, env))
     else:
-        codes.append(_exec(["codex", "exec", "--ephemeral", *common, "-C", str(work), prompt], work, out, err))
+        codes.append(_exec(["codex", "exec", "--ephemeral", *common, "-C", str(work), prompt], work, out, err, env))
     meta = {"case": case, "rev": rev, "label": label, "host": host, "model": model, "effort": effort, "exit": codes}
     return record_meta(meta, work, out, runs / f"{case}--{label}.meta.json")
 

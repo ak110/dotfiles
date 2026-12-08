@@ -48,7 +48,9 @@ def test_integrate_manifest_timeout_reclaims_verification_descendants(
     assert not marker.exists()
     data.update(verification=[[sys.executable, "-c", program]], verification_timeout=0.5)
     manifest.write_text(json.dumps(data), encoding="utf-8")
-    code, _result, _stderr = _invoke(capsys, *_integration_args(record, repo, manifest, record["initial_head"]))
+    code, _result, _stderr = _invoke(
+        capsys, *_integration_args(record, repo, manifest, record["initial_head"]), "--run-verification"
+    )
     child = None
     with contextlib.suppress(lane.psutil.NoSuchProcess):
         if marker.exists():
@@ -136,7 +138,7 @@ def test_integrate_verification_is_not_limited_by_procedure_timeout(
         ),
         encoding="utf-8",
     )
-    code, result, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head))
+    code, result, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head), "--run-verification")
     assert code == 0 and result["phase"] == "finalized", stderr
     assert "verification-0" in result["completed"]
 

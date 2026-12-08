@@ -281,6 +281,7 @@ def _add_mq_transition_parsers(sub: Any) -> None:
         help="保留するファイル名。--allと併用せず、個別指定では1個以上を指定する。",
     ).completer = _holdable_filename_completer
     _add_user_instruction_arg(hold, "保留")
+    _arguments.add_force_lease_arg(hold)
     _arguments.add_bulk_transition_args(hold, action_label="保留")
     hold.set_defaults(state=None)
     _arguments.add_target_repo_arg(
@@ -325,6 +326,7 @@ def _add_mq_transition_parsers(sub: Any) -> None:
     )
     return_to_inbox.add_argument("--cooldown-reason", metavar="TEXT", default=None, help=_REASON_HELP)
     return_to_inbox.add_argument("--recheck", action="store_true", help=_RECHECK_HELP)
+    _arguments.add_force_lease_arg(return_to_inbox)
     _arguments.add_bulk_transition_args(return_to_inbox, action_label="差し戻し")
     return_to_inbox.set_defaults(state=None)
     _arguments.add_target_repo_arg(
@@ -374,6 +376,7 @@ def _add_mq_transition_parsers(sub: Any) -> None:
     )
     # 撤去したWIの版の照合の引数。旧い手順のargvを止めないよう受理して読み捨てる。  pyfltr: allow-comment
     reject.add_argument("--expect-revision", metavar="OID", help=argparse.SUPPRESS)
+    _arguments.add_force_lease_arg(reject)
     _arguments.add_bulk_transition_args(reject, action_label="不採用")
     _arguments.add_target_repo_arg(
         reject,

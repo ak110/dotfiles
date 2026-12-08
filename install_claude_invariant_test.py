@@ -84,3 +84,156 @@ def test_daemon_restart_guide_preserves_native_exit(tmp_path: pathlib.Path, exit
     assert result.returncode == exit_code, (result.stdout, result.stderr)
     assert '{"status":"shutdown_requested"}' in result.stdout
     assert '{"status":"restarted"}' in result.stdout
+
+
+_NATIVE_STDERR_HARNESS = r"""
+param([string] $Root, [string] $Work)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$env:PATH = "$Work;$env:PATH"
+function Get-FunctionText([string] $Path, [string] $Name) {
+    $tokens = $errors = $null
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile($Path, [ref] $tokens, [ref] $errors)
+    $definition = $ast.Find({
+        param($node)
+        $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $Name
+    }, $true)
+    if ($null -eq $definition) { throw "$Name が $Path にありません" }
+    return $definition.Extent.Text
+}
+function Write-Stub([string] $Name, [string[]] $Lines) {
+    Set-Content -LiteralPath (Join-Path $Work "$Name.cmd") -Value (@('@echo off') + $Lines) -Encoding ascii
+}
+function Write-Text([string] $Path, [string] $Value) {
+    $full = Join-Path $Work $Path
+    $null = New-Item -ItemType Directory -Force -Path (Split-Path -Parent $full)
+    Set-Content -LiteralPath $full -Encoding ascii -Value $Value
+}
+$installer = Join-Path $Root 'install-claude.ps1'
+$functions = @(
+    @($installer, 'Invoke-RequiredClaudeCommand'),
+    @($installer, 'Install-AgentBasicsPlugin'),
+    @($installer, 'Get-CodexPluginState'),
+    @($installer, 'Get-CodexExpectedPluginVersion'),
+    @((Join-Path $Root 'libexec/optimize-power-settings.ps1'), 'Get-UsbSelectiveSuspendIndex')
+)
+foreach ($function in $functions) {
+    . ([scriptblock]::Create((Get-FunctionText $function[0] $function[1])))
+}
+$templatePath = Join-Path $Root '.chezmoi-source/run_after_post-apply-windows.ps1.tmpl'
+$template = Get-Content -LiteralPath $templatePath -Raw -Encoding UTF8
+$start = $template.IndexOf('$uvToolBaseDir = $null')
+$end = $template.IndexOf('if (-not $uvToolBaseDir)')
+$uvSnippet = [scriptblock]::Create($template.Substring($start, $end - $start))
+$basicsPluginId = 'agent-basics@ak110-dotfiles'
+
+Write-Stub 'claude' @(
+    '>&2 echo claude-progress',
+    '>>"%~dp0claude.log" echo %*',
+    'if "%2"=="update" exit /b 0',
+    'if "%3"=="update" exit /b 0',
+    'exit /b 1'
+)
+Write-Stub 'codex' @(
+    '>&2 echo codex-progress',
+    'if "%2"=="list" type "%~dp0plugin-list.json"',
+    'if "%3"=="list" type "%~dp0marketplace-list.json"',
+    'exit /b %STUB_EXIT%'
+)
+Write-Stub 'powercfg' @('>&2 echo powercfg-progress', 'echo Current AC Power Setting Index: 0x00000001', 'exit /b %STUB_EXIT%')
+Write-Stub 'uv' @('>&2 echo uv-progress', 'echo C:\uv-tools-from-stub', 'exit /b %STUB_EXIT%')
+Write-Text 'plugin-list.json' '{"installed":[{"pluginId":"agent-basics@ak110-dotfiles","version":"1.2.3","enabled":true}]}'
+Write-Text 'marketplace/.claude-plugin/marketplace.json' '{"plugins":[{"name":"agent-basics","source":"./agent-basics"}]}'
+Write-Text 'marketplace/agent-basics/.codex-plugin/plugin.json' '{"name":"agent-basics","version":"9.9.9"}'
+$marketplaces = @{ marketplaces = @(@{ name = 'ak110-dotfiles'; root = (Join-Path $Work 'marketplace') }) }
+Write-Text 'marketplace-list.json' (ConvertTo-Json -Compress -Depth 5 $marketplaces)
+$failed = 0
+function Test-Case([string] $Name, [string] $ExitCode, [scriptblock] $Check) {
+    $env:STUB_EXIT = $ExitCode
+    try {
+        $detail = & $Check
+        if ($detail) { throw $detail }
+        Write-Output "PASS $Name"
+    } catch {
+        Write-Output "FAIL $Name $($_.Exception.Message -replace '\s+', ' ')"
+        $script:failed++
+    }
+}
+Test-Case 'claude-continues' '0' {
+    Install-AgentBasicsPlugin | Out-Null
+    $log = @(Get-Content -LiteralPath (Join-Path $Work 'claude.log'))
+    if ($log.Count -ne 4) { "呼び出しが4回でない: $($log -join ' / ')" }
+}
+Test-Case 'codex-list-success' '0' {
+    $state = Get-CodexPluginState
+    if ($null -eq $state -or -not $state.Present -or $state.Version -ne '1.2.3') { "想定外の状態: $state" }
+}
+Test-Case 'codex-list-failure' '5' {
+    if ($null -ne (Get-CodexPluginState)) { '0以外の終了で$nullにならない' }
+}
+Test-Case 'codex-marketplace-success' '0' {
+    $version = Get-CodexExpectedPluginVersion
+    if ($version -ne '9.9.9') { "想定外のversion: $version" }
+}
+Test-Case 'codex-marketplace-failure' '5' {
+    try { Get-CodexExpectedPluginVersion | Out-Null; '例外にならない' } catch {
+        $message = $_.Exception.Message
+        if ($message -ne 'Codexマーケットプレイス一覧を取得できません。') { "想定外の例外: $message" }
+    }
+}
+Test-Case 'powercfg-success' '0' {
+    $index = @(Get-UsbSelectiveSuspendIndex)
+    if ($index -notcontains 1) { "想定外の値: $index" }
+}
+Test-Case 'powercfg-failure' '2' {
+    try { Get-UsbSelectiveSuspendIndex | Out-Null; '例外にならない' } catch {
+        $message = $_.Exception.Message
+        if ($message -notmatch '^powercfg /query が失敗しました \(exit=2\)。次の操作:') { "想定外の例外: $message" }
+    }
+}
+Test-Case 'uv-success' '0' {
+    . $uvSnippet
+    if ($uvToolBaseDir -ne 'C:\uv-tools-from-stub') { "想定外のパス: $uvToolBaseDir" }
+}
+Test-Case 'uv-failure' '3' {
+    . $uvSnippet
+    if ($null -ne $uvToolBaseDir) { "0以外の終了で既定へ戻らない: $uvToolBaseDir" }
+}
+exit $failed
+"""
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows PowerShell 5.1の標準エラー処理を検証する")
+def test_native_stderr_does_not_stop_strict_callers(tmp_path: pathlib.Path) -> None:
+    """Stopで標準エラーをリダイレクトしていた箇所が、標準エラーで止まらず終了コードで判定する。  pyfltr: allow-comment
+
+    標準エラーへ書く`.cmd`のスタブを置き、各箇所の合否を1行ずつ書く検査用のスクリプトを実行する。
+    """
+    powershell = shutil.which("powershell.exe")
+    assert powershell is not None
+    harness = tmp_path / "harness.ps1"
+    harness.write_text(_NATIVE_STDERR_HARNESS, encoding="utf-8-sig")
+    work = tmp_path / "work"
+    work.mkdir()
+    result = subprocess.run(
+        [
+            powershell,
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            str(harness),
+            "-Root",
+            str(REPO_ROOT),
+            "-Work",
+            str(work),
+        ],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+        timeout=120,
+    )
+    assert result.returncode == 0, (result.stdout, result.stderr)
+    assert "FAIL" not in result.stdout
