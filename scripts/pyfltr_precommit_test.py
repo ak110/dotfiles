@@ -3,6 +3,7 @@ import json
 import os
 import pathlib
 import subprocess
+import sys
 from collections.abc import Generator
 from typing import Any
 
@@ -130,20 +131,22 @@ def test_review_static_types_whole_repository_and_runs_always_target_tests(
         monkeypatch.delenv("PYTEST_TIMEOUT", raising=False)
     else:
         monkeypatch.setenv("PYTEST_TIMEOUT", configured)
-    launched = _record_pyfltr_with_env(monkeypatch, slot_events)
+    whole: list[list[str]] = []
+    launched = _record_pyfltr_with_env(monkeypatch, slot_events, whole)
 
     assert pyfltr_precommit.main(["--review-static", base]) == 0
 
     assert slot_events == ["acquire", "launch", "launch", "launch", "release"]
-    (lint, lint_env), (typed, typed_env), (tests, tests_env) = launched
+    (lint, lint_env), (tests, tests_env) = launched
+    [typed] = whole
     commands = set(load_config(config_dir=repo).commands)
-    assert {"ty", "pytest"} <= set(lint[3].split(","))
+    assert {"ty", "arid", "pytest"} <= set(lint[3].split(","))
     assert [path for path in lint if path.startswith(str(repo))] == [str(repo / "src" / "a.py")]
-    assert set(typed[3].split(",")) == commands - {"ty"}
+    assert set(typed[3].split(",")) == commands - {"ty", "arid"}
     assert not [path for path in typed if path.startswith(str(repo))]
     assert set(tests[3].split(",")) == commands - {"pytest"}
     assert [path for path in tests if path.startswith(str(repo))] == [str(repo / "scan_invariant_test.py")]
-    assert lint_env is None and typed_env is None
+    assert lint_env is None
     assert tests_env is not None and tests_env["PYTEST_TIMEOUT"] == (configured or "60")
 
 
@@ -226,7 +229,8 @@ def test_integration_lints_importing_tests_but_runs_only_changed_tests(
         (repo / "pkg/core_test.py").write_text("from pkg import core\n\n\ndef test():\n    pass\n", encoding="utf-8")
     commit_all(repo, "change")
     monkeypatch.chdir(repo)
-    launched = _record_pyfltr(monkeypatch)
+    whole: list[list[str]] = []
+    launched = _record_pyfltr(monkeypatch, whole=whole)
 
     assert pyfltr_precommit.main(["--verification-manages-slot", "--integration", base]) == 0
 
@@ -235,7 +239,10 @@ def test_integration_lints_importing_tests_but_runs_only_changed_tests(
 
     # lintはimportで選んだ試験まで広げ、pytestは変わった試験だけを実行する。  pyfltr: allow-comment
     lint = launched[0]
-    assert {"ruff-format", "pytest"} <= set(lint[3].split(","))
+    assert {"ruff-format", "pytest", "arid", "ty"} <= set(lint[3].split(","))
+    # aridとtyは変更していないファイルとの関係を見るため、対象を渡さずに作業ツリー全体へかける。  pyfltr: allow-comment
+    [whole_lint] = whole
+    assert not targets(whole_lint)
     assert targets(lint) == {
         "pkg/core.py",
         "tools/helper.py",
@@ -249,6 +256,52 @@ def test_integration_lints_importing_tests_but_runs_only_changed_tests(
     _, tests = launched
     assert "pytest" not in tests[3].split(",")
     assert targets(tests) == {"pkg/core_test.py"}
+
+
+@pytest.mark.parametrize("mode", ["--integration", "--review-static"])
+def test_duplicate_with_unchanged_file_fails_static_checks(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
+    """変更したファイルと変更していないファイルの間の重複を、実際のaridで見つけて失敗にする。
+
+    09c5cdff5では、足した試験の11行が変更していない共通の補助と重複し、変更ファイルだけにかけたaridを通った。
+    pyfltr: allow-comment
+    """
+    repo = _repository(tmp_path)
+    body = "".join(f"    total = total * {index} + values[{index}]\n" for index in range(12))
+    function = "def {}(values):\n    total = 0\n" + body + "    return total\n"
+    (repo / "pyproject.toml").write_text("[tool.arid]\nmin-lines = 10\n", encoding="utf-8")
+    (repo / "src" / "support.py").write_text(function.format("combine"), encoding="utf-8")
+    commit_all(repo, "init")
+    base = run_git(repo, "rev-parse", "HEAD").stdout.strip()
+    (repo / "src" / "added.py").write_text(function.format("combine_again"), encoding="utf-8")
+    commit_all(repo, "change")
+    monkeypatch.chdir(repo)
+    arid = pathlib.Path(sys.executable).with_name("arid")
+    actual_run = subprocess.run
+    actual_which = pyfltr_precommit.shutil.which
+    outputs: list[str] = []
+
+    def run(args: list[str], **kwargs: Any) -> subprocess.CompletedProcess[Any]:
+        if args[0] != "test-pyfltr":
+            return actual_run(args, check=kwargs.pop("check", False), **kwargs)
+        if "arid" in args[3].split(","):
+            return subprocess.CompletedProcess(args, 0)
+        # pyfltrは対象が無ければ作業ツリー全体を渡す。aridだけを実物で実行する。  pyfltr: allow-comment
+        targets = [path for path in args if path.startswith(str(repo))] or ["."]
+        result = actual_run([str(arid), *targets], cwd=repo, capture_output=True, text=True, check=False)
+        outputs.append(result.stdout)
+        return subprocess.CompletedProcess(args, result.returncode)
+
+    monkeypatch.setattr(
+        pyfltr_precommit.shutil, "which", lambda name, **kw: "test-pyfltr" if name == "pyfltr" else actual_which(name, **kw)
+    )
+    monkeypatch.setattr(pyfltr_precommit.subprocess, "run", run)
+
+    slot = ["--verification-manages-slot"] if mode == "--integration" else []
+    assert pyfltr_precommit.main([*slot, mode, base]) != 0
+    assert "DUP001" in outputs[-1]
+    assert "support.py" in outputs[-1] and "added.py" in outputs[-1]
 
 
 @pytest.mark.parametrize("collection", ["ok", "error"])
@@ -525,12 +578,12 @@ def test_integration_holds_one_slot_and_collects_only_always_targets(
     monkeypatch.setattr(
         pyfltr_precommit, "_collected_files", lambda root, tests, extra: collected.append(tests) or actual(root, tests, extra)
     )
-    launched = _record_pyfltr(monkeypatch, events=slot_events)
+    launched = _record_pyfltr(monkeypatch, events=slot_events, whole=[])
 
     assert pyfltr_precommit.main(["--verification-manages-slot", "--integration", base]) == 0
 
     assert collected == [[str(repo / "scan_invariant_test.py")]]
-    assert slot_events == ["acquire", "launch", "launch", "release"]
+    assert slot_events == ["acquire", "launch", "launch", "launch", "release"]
     lint, tests = launched
     assert "pytest" in lint[3].split(",") and "pytest" not in tests[3].split(",")
 
@@ -550,16 +603,30 @@ def _layout_repository(tmp_path: pathlib.Path, layout: str) -> tuple[pathlib.Pat
     return repo, run_git(repo, "rev-parse", "HEAD").stdout.strip()
 
 
+def _is_whole_tree_lint(args: list[str]) -> bool:
+    disabled = args[3].split(",")
+    return "pytest" in disabled and not set(pyfltr_precommit._WHOLE_TREE_LINTERS) & set(disabled)
+
+
 def _record_pyfltr(
-    monkeypatch: pytest.MonkeyPatch, *, lint_code: int = 0, pytest_code: int = 0, events: list[str] | None = None
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    lint_code: int = 0,
+    pytest_code: int = 0,
+    events: list[str] | None = None,
+    whole: list[list[str]] | None = None,
 ) -> list[list[str]]:
+    """pyfltrの起動を記録する。全体へかける検査は`launched`でなく`whole`へ入れる。  pyfltr: allow-comment"""
     launched: list[list[str]] = []
     actual_run = subprocess.run
     actual_which = pyfltr_precommit.shutil.which
 
     def run(args: list[str], **kwargs: Any) -> subprocess.CompletedProcess[Any]:
         if args[0] == "test-pyfltr":
-            launched.append(args)
+            if not _is_whole_tree_lint(args):
+                launched.append(args)
+            elif whole is not None:
+                whole.append(args)
             if events is not None:
                 events.append("launch")
             return subprocess.CompletedProcess(args, lint_code if "pytest" in args[3].split(",") else pytest_code)
@@ -573,15 +640,19 @@ def _record_pyfltr(
 
 
 def _record_pyfltr_with_env(
-    monkeypatch: pytest.MonkeyPatch, events: list[str] | None = None
+    monkeypatch: pytest.MonkeyPatch, events: list[str] | None = None, whole: list[list[str]] | None = None
 ) -> list[tuple[list[str], dict[str, str] | None]]:
+    """pyfltrの起動を環境変数とともに記録する。全体へかける検査は`_record_pyfltr`と同じ。  pyfltr: allow-comment"""
     launched: list[tuple[list[str], dict[str, str] | None]] = []
     actual_run = subprocess.run
     actual_which = pyfltr_precommit.shutil.which
 
     def run(args: list[str], **kwargs: Any) -> subprocess.CompletedProcess[Any]:
         if args[0] == "test-pyfltr":
-            launched.append((args, kwargs.get("env")))
+            if not _is_whole_tree_lint(args):
+                launched.append((args, kwargs.get("env")))
+            elif whole is not None:
+                whole.append(args)
             if events is not None:
                 events.append("launch")
             return subprocess.CompletedProcess(args, 0)
@@ -673,6 +744,8 @@ def test_integration_narrows_rerun_to_previous_failures_and_later_changed_tests(
         "統合の検証: 入力の同定値 " + ("sha256:other" if case == "other-inputs" else pyfltr_precommit._inputs_identity()),
         {"kind": "header", "commands": ["ruff-format"], "run_id": "LINT"},
         lint_summary,
+        {"kind": "header", "commands": list(pyfltr_precommit._WHOLE_TREE_LINTERS), "run_id": "WHOLE"},
+        {"kind": "summary", "exit": 0, "completion": "completed"},
         {"kind": "header", "commands": ["pytest"], "run_id": "RUN1"},
         *diagnostics,
         {"kind": "command", "command": "pytest", "status": "failed", "rc": 1},
@@ -686,7 +759,7 @@ def test_integration_narrows_rerun_to_previous_failures_and_later_changed_tests(
     )
     monkeypatch.setenv(pyfltr_precommit._PREVIOUS_RECORD_ENV, str(record))
     monkeypatch.chdir(repo)
-    launched = _record_pyfltr(monkeypatch, pytest_code=1 if case == "still-failing" else 0)
+    launched = _record_pyfltr(monkeypatch, pytest_code=1 if case == "still-failing" else 0, whole=[])
 
     code = pyfltr_precommit.main(["--verification-manages-slot", "--integration", base])
 
