@@ -8,12 +8,13 @@
 処理中のリポジトリがdotfilesかどうか、このホストが公開を担当するかによらず行い、自ホストだけを更新する。
 
 1. 作業ツリーが実際に追跡する系統（`develop`、`master`など）を`git rev-parse --abbrev-ref @{upstream}`で確かめ、上流を`git fetch`する。
-2. 候補は上流の先端の完全OIDで、`develop`ではそのCIの全実行の成功（`gh run list --commit <OID>`）、`master`ではリリースを要する。
+2. 候補は上流に含まれるcommitのうち、`develop`ではCIの全実行が成功した（`gh run list --commit <OID>`）、`master`ではリリースを要する最新の完全OIDとする。
+   先端が未完了か失敗なら、`gh run list --branch <追跡系統> --workflow CI --status success`から上流の祖先で最新のものを選ぶ。
    候補で`atk serve versions --published <OID> --published-branch <追跡系統>`が一致し、前回の`update-dotfiles`が終了0なら実行しない。
 3. 実行する時は、担当への指示を出し終えた区切りでオーケストレーター自身が`update-dotfiles --published-head <候補>`（Windowsは通常ユーザー権限の`update-dotfiles.cmd`）を実行し、終了コードと手順2の照会の一致を確かめる。
    同時の実行は`update-dotfiles`自身の排他に任せる。
-   push前の統合でHEADが先行していても、HEADを保って候補の内容を反映し、照会は「公開OIDを含む」で一致とする。
-   候補が条件を満たさない回と、上流の前進か候補との分岐で止まった回は、失敗とせず理由をturnの出力に残して次の期日に確かめ直す（CI失敗は`alerts`が扱う）。
+   push前の統合でHEADが先行していても、照会は「公開OIDを含む」で一致とする。
+   候補が無い回と、候補との分岐で止まった回は、失敗とせず理由をturnの出力に残して次の期日に確かめ直す（CI失敗は`alerts`が扱う）。
    cleanでないと止まった時は、`mise.lock`だけの差分なら破棄して実行し直し、他は手順4で調べる。
 4. 失敗、不一致、時間切れ、普段より明らかに遅い実行は、`update-dotfiles logs`と`sync-report.json`で原因を調べて対処し、自分で直せないものはWIにする。
    直るまでは今のバージョンで巡回を続け、診断と再開の条件をturnの出力に残す。

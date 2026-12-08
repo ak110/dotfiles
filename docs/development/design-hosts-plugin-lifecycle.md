@@ -28,12 +28,20 @@ process-loopのホストは統合先の作業ツリーで`update-dotfiles`も動
 push済みでCIが未完了か失敗した先端は防がない（CIの照会をupdate-dotfilesへ持ち込むと全ホストの更新がネットワークと認証に依存するため）。
 process-loopの定期の更新は、CIが成功した先端だけを`update-dotfiles --published-head`で取り込む（`agent-toolkit:process-loop/references/periodic-jobs.md`）。
 process-loopのホストはCIの所要（約10分）の間に次の統合がHEADへ入るため、HEADが公開OIDに一致する時がほとんど無く、見送りが続いて配布物が古いまま残った（2026-12-07、AWI 20261207-224636-001）。
-そのため`--published-head`の指定があり、追跡先がそのOIDでHEADがその子孫の時は、作業ツリーとHEADを戻さない。
+そのため`--published-head`の指定があり、追跡先がそのOIDを含みHEADがその子孫の時は、作業ツリーとHEADを戻さない。
 配布物の原本には、公開OIDの`git archive`のtarを`releases/.staging-snapshot-*`へ展開したものを使う（`local_plugin_release.py`）。
 改行変換はcheckoutと同じく`.gitattributes`に従い、modeはtarの値を使わずに実行ビットの有無から0755か0644に決め直す。
 `update-dotfiles`は公開OIDを環境変数`UPDATE_DOTFILES_PUBLISHED_HEAD`でpost-applyへ渡す。
 版の第4成分は公開OIDまでのcommit数で、modeはGitの記録から決めるため、HEADが公開OIDに一致する時に作業ツリーから作る配布物と同じ内容・同じ`release_id`になる。
-追跡先と異なる指定（後続の操作へ残った環境変数など）では従来の見送りで判定し、追跡先より古い版を公開しない。
+process-loopは統合のたびにpushするため、公開OIDのCIが成功するころには追跡先が次のOIDへ進んでいることが多い。
+追跡先との一致を求めると、先端のCIが1回失敗するだけで、その前に成功したOIDも反映できなかった（2026-12-08、AWI 20261208-192840-001）。
+そのため追跡先は公開OIDを含めばよく、Gitの更新は`merge --ff-only <公開OID>`で公開OIDまでに留め、それより後のcommitは作業ツリーにも配布物にも入れない。
+追跡先との一致が防いでいたのは、後続の操作へ残った環境変数や古い候補での再実行で、今より古い版の配布物を作ることだった。
+この害は公開ごとに配布物の元commitを`.local-plugin-marketplace/published-source.json`へ記録し、公開OIDがその真の祖先なら作り直さないことで防ぐ（`local_plugin_release.py`の`newer_release_reason`）。
+作り直さなかった回はpost-applyの案内に理由を出し、終了コードは0とする。
+記録の無い配布物（この変更より前に作った配布物）は新旧を比べられないため、追跡先が公開OIDと一致する時だけ作り直し、追跡先が先へ進んでいれば次の検収済み公開まで残す。
+古い版へ戻す害を、反映が1回遅れる害より重く見るためである。
+元commitの取り方には、版の第4成分（commit数）を比べる案もあったが、commit数の大小は祖先関係を表さないため、記録する方式を選んだ。
 chezmoiの設定とrulesは今どおり作業ツリーから写すため、この時はrulesと設定がHEAD、pluginが公開OIDの版になる（素の実行の見送りと同じずれ）。
 `atk serve`は作業ツリーのコードで動くため、起動版が公開OIDの子孫で作業ツリーのHEADと一致する時は、版の確認で「公開OIDを含む」として一致と同じに扱う。
 退けた案は次の3つである。

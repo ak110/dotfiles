@@ -232,10 +232,11 @@ def update_git_with_recovery(step_no: int, total: int, *, timeout: int | None, p
 def _update_to_published_head(published_head: str) -> int:
     git_value = update_dotfiles_process.git_value
     upstream_head = git_value("rev-parse", "--verify", "@{upstream}^{commit}")
-    if upstream_head != published_head:
+    # 追跡先が公開OIDより先へ進んでいても、fast-forwardは公開OIDまでなので未検証のcommitは入らない。  pyfltr: allow-comment
+    if upstream_head is None or git_value("merge-base", upstream_head, published_head) != published_head:
         return _skip_git_update(
-            f"追跡先の取得済みOID（{upstream_head or '不明'}）が公開OID（{published_head}）と異なる",
-            action="追跡先と検収済みの公開OIDを照合してください。追跡先が前進済みなら次の検収済み公開へ引き継いでください。",
+            f"追跡先の取得済みOID（{upstream_head or '不明'}）が公開OID（{published_head}）を含まない",
+            action="追跡先と検収済みの公開OIDを照合してください。追跡先が公開OIDから分岐していれば次の検収済み公開へ引き継いでください。",
         )
     status = git_value("status", "--porcelain=v1", "--untracked-files=all")
     if status != "":

@@ -31,6 +31,7 @@ LOCAL_RELEASES = Path("releases")
 LOCAL_RELEASE_RETENTION = datetime.timedelta(days=7)
 _LEGACY_LOCAL_ROOTS = (Path("agent-toolkit"), Path("agent-basics"), CODEX_PLUGIN_ROOT_TARGET)
 _RETIREMENTS = Path("retired-releases.json")
+_PUBLISHED_SOURCE = Path("published-source.json")
 _LOCAL_CATALOGS = (MARKETPLACE_TARGET, MARKETPLACE_SOURCE)
 # 公開OIDのスナップショットへ書き出す範囲。配布物の生成が読むファイルはこの中にある。  pyfltr: allow-comment
 _SNAPSHOT_PATHS = (Path("agent-toolkit"), Path("agent-basics"), MARKETPLACE_SOURCE.parent)
@@ -65,14 +66,16 @@ def local_release(root: Path) -> Path | None:
     return local / LOCAL_RELEASES / source.parts[1]
 
 
-def publish(root: Path, outputs: dict[Path, tuple[bytes, int]]) -> bool:
+def publish(root: Path, outputs: dict[Path, tuple[bytes, int]], *, source_commit: str | None) -> bool:
     """配布物を公開ごとの不変ディレクトリへ置き、marketplaceの参照先をそこへ切り替える。
 
     Claude Codeはdirectory型marketplaceのpluginをcacheへ複製せず、sourceのディレクトリからhookとMCPを起動する。
     公開済みのディレクトリを書き換えると、更新の途中で起動したhookが新旧の混ざったモジュールを読む。
     そのため完成した配布物を別名で用意してから、1ファイルのmarketplace記述を原子的に置き換えて切り替える。
     起動中の会話は開始時の参照先を使い続けるため、旧版は切り替えの完了を記録し、
-    `LOCAL_RELEASE_RETENTION`を過ぎて参照するプロセスが無くなるまで残す。pyfltr: allow-comment
+    `LOCAL_RELEASE_RETENTION`を過ぎて参照するプロセスが無くなるまで残す。
+    切り替えた後に配布物の元commit（`source_commit`）を記録し、`newer_release_reason`が古い版へ戻すかの判定に使う。
+    pyfltr: allow-comment
     """
     local = root / LOCAL_MARKETPLACE
     files = {path: item for path, item in outputs.items() if path not in _LOCAL_CATALOGS}
@@ -96,6 +99,10 @@ def publish(root: Path, outputs: dict[Path, tuple[bytes, int]]) -> bool:
         if not common.atomic_write_bytes(target, content, mode=mode, tag="local plugin marketplace"):
             raise OSError(f"ローカル導入用marketplaceの書き込みに失敗: {path}")
         changed = True
+    if source_commit is not None and published_source(root) != source_commit:
+        content = (json.dumps({"commit": source_commit}, ensure_ascii=False, indent=2) + "\n").encode()
+        if not common.atomic_write_bytes(local / _PUBLISHED_SOURCE, content, mode=0o644, tag="local plugin source"):
+            raise OSError(f"配布物の元commitの記録の書き込みに失敗: {local / _PUBLISHED_SOURCE}")
     if previous != release:
         retired = [previous] if previous is not None else [local / path for path in _LEGACY_LOCAL_ROOTS]
         _record_retirement(local, [path for path in retired if path.exists()])
@@ -264,27 +271,74 @@ def unpublished_commits(root: Path) -> int | None:
     )
 
 
-def precedes_head(root: Path, commit: str) -> bool:
-    """`commit`が追跡先の先端かつHEADの祖先で、HEADと異なる（手元の統合が先行している）かを返す。
+def published_source(root: Path) -> str | None:
+    try:
+        record = json.loads((root / LOCAL_MARKETPLACE / _PUBLISHED_SOURCE).read_text(encoding="utf-8"))
+    except OSError, ValueError:
+        return None
+    commit = record.get("commit") if isinstance(record, dict) else None
+    return commit if isinstance(commit, str) and commit else None
 
-    追跡先との一致も求めるのは、環境変数が後続の操作へ残っても、追跡先より古い版で配布物を作らないためである。
+
+def precedes_head(root: Path, commit: str) -> bool:
+    """`commit`が追跡先に含まれ、HEADの祖先でHEADと異なる（手元の統合が先行している）かを返す。
+
+    古い公開OIDで今より古い版の配布物を作らないことは、呼び出し元が`newer_release_reason`で先に確かめる。
     pyfltr: allow-comment
     """
-    upstream = subprocess.run(  # noqa: S603
+    upstream = _upstream_head(root)
+    head = subprocess.run(  # noqa: S603
+        ["git", "rev-parse", "--verify", "HEAD"], cwd=root, check=True, capture_output=True, text=True
+    ).stdout.strip()
+    if upstream is None or head == commit:
+        return False
+    return _is_ancestor(root, commit, upstream) and _is_ancestor(root, commit, head)
+
+
+def newer_release_reason(root: Path, commit: str) -> str | None:
+    """公開中の配布物が公開OID`commit`より新しい版の時に、作り直さない理由を返す。
+
+    環境変数の残留や古い候補での再実行で古い公開OIDが指定されても、古い版へ戻さないためにある。
+    元commitを読めない時は新旧を比べられないため、追跡先が公開OIDと一致する時だけ作り直してよいとする。
+    pyfltr: allow-comment
+    """
+    if not (root / LOCAL_MARKETPLACE / MARKETPLACE_SOURCE).is_file():
+        return None
+    source = published_source(root)
+    if source is not None and _is_commit(root, source):
+        if source != commit and _is_ancestor(root, commit, source):
+            return f"公開中の配布物の元commit（{source}）が公開OID（{commit}）より新しい"
+        return None
+    upstream = _upstream_head(root)
+    if upstream == commit:
+        return None
+    return f"公開中の配布物の元commitを読めず、追跡先（{upstream or '不明'}）が公開OID（{commit}）と異なる"
+
+
+def _upstream_head(root: Path) -> str | None:
+    result = subprocess.run(  # noqa: S603
         ["git", "rev-parse", "--verify", "--quiet", "@{upstream}^{commit}"],
         cwd=root,
         check=False,
         capture_output=True,
         text=True,
-    ).stdout.strip()
-    head = subprocess.run(  # noqa: S603
-        ["git", "rev-parse", "--verify", "HEAD"], cwd=root, check=True, capture_output=True, text=True
-    ).stdout.strip()
-    if upstream != commit or head == commit:
-        return False
+    )
+    return result.stdout.strip() if result.returncode == 0 else None
+
+
+def _is_commit(root: Path, commit: str) -> bool:
     return (
         subprocess.run(  # noqa: S603
-            ["git", "merge-base", "--is-ancestor", commit, head], cwd=root, check=False, capture_output=True
+            ["git", "cat-file", "-e", f"{commit}^{{commit}}"], cwd=root, check=False, capture_output=True
+        ).returncode
+        == 0
+    )
+
+
+def _is_ancestor(root: Path, ancestor: str, descendant: str) -> bool:
+    return (
+        subprocess.run(  # noqa: S603
+            ["git", "merge-base", "--is-ancestor", ancestor, descendant], cwd=root, check=False, capture_output=True
         ).returncode
         == 0
     )
