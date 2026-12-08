@@ -89,7 +89,12 @@ Claude Code 2.1.324以降でリモートmarketplaceを使う場合は次の3点�
 agent-toolkitの設定は、`atk serve`の「設定」画面（CLIと同じキー名と日本語説明を表示。キーボード移動時も読み上げ）またはCLIで確認・変更する。
 
 - 既定値と固定: 既定値と同じ値を保存すると値を固定せずに既定値に従い（後で既定値が変わると新しい既定値で動く）、異なる値を保存するとその値に固定する。
-  画面は各端末の行に「既定値に従う」か「固定」を示し、固定を外すには「既定値に戻す」を押すか`atk config set <キー> --clear`を実行する（アカウントごとの設定と、表を持つ`repositories`・`account_settings`は対象外）
+  画面は各端末の行に「既定値に従う」か「固定」を示す。
+  環境変数（`AGENT_TOOLKIT_CONFIG_<キーの大文字>`）か一時指定が優先している間は「既定値に従う」と出さず、実効値と優先元を示す。
+  固定を外すには、「設定」で対象のキーの項目を開き、外したい端末の名前の行（全端末で共有する設定は「共通」の行）で「既定値に戻す」を押す。
+  CLIでは、その端末で`atk config set <キー> --clear`を実行する（アカウントごとの設定と、表を持つ`repositories`・`account_settings`は対象外）。
+  どちらもその行の保存値を消すだけで、環境変数か一時指定が優先していれば実効値は変わらない（CLIは保存値を消したうえで優先元を示し、終了コード2で終わる）。
+  優先元を解除してから`atk config get <キー>`で実効値を確かめる
 - 一覧と確認: `atk config list`（または`atk config show`）で実効値を一覧し、`atk config get <KEY>`で個別確認する（操作一覧は`atk config --help`）
 - リポジトリ設定の確認: `atk config repos list`で編集可否・処理対象・検証OSを確認する（[登録例](claude-code-workflows.md#自律型)）
 - ワークアイテム画面の短縮名: `atk config repos set REPO --short-name 名前`（解除は`--short-name ''`、設定画面からも変更可）。
