@@ -238,3 +238,23 @@ def test_orchestrator_directive_reaches_every_successor_until_cleared(
     assert ident not in ops.contracts[-1]
     with pytest.raises(ValueError, match=ident):
         judgment(supervisor.state.orchestrator, "directive", "--clear", "--id", ident)
+
+
+def test_worker_improvements_carry_how_the_receiving_turn_handles_them(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    """担当の返却の改善点は件数とともに、受付に記録して最終応答へ書かない扱いを受領の伝言で示す。  pyfltr: allow-comment
+
+    コードブロックの中の標識と同じ行の重複は数えず、改善点の無い返却には扱いを添えない。
+    """
+    supervisor, _ = _started(tmp_path, ops)
+    ops.end(
+        "worker-a",
+        text="状態: completed\n気付いた改善点: Aが遅い\n- 気付いた改善点: Bが無い\n気付いた改善点: Aが遅い\n"
+        "```text\n気付いた改善点: 例\n```\n",
+    )
+    ops.end("worker-b")
+    text = _deliver(supervisor, ops, NOW + 5)
+    worker_a, worker_b = re.split(r"^(?=- \[end-)", text, flags=re.MULTILINE)[1:]
+    assert "worker-a" in worker_a and "worker-b" in worker_b
+    assert "改善点2件" in worker_a
+    assert "improvement-intake" in worker_a and "最終応答" in worker_a
+    assert "improvement-intake" not in worker_b

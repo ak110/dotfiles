@@ -9,7 +9,7 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 from agent_toolkit._atk.loop.supervisor_audit import Audits
-from agent_toolkit._common import session_registry_state
+from agent_toolkit._common import runtime_inserted, session_registry_state
 from agent_toolkit._common.atomic_file import atomic_write
 
 
@@ -67,6 +67,8 @@ class Inbox(Audits):
                 }
                 if isinstance(row.get("next_action"), str) and row["next_action"]:
                     item["next_action"] = row["next_action"]
+                if improvements := _improvement_count(item["body"]):
+                    item["improvements"] = improvements
                 st.pending.append(item)
             st.ingested = entry["seq"]
         inbox = sorted((self.directory / "inbox").glob("*.json")) if (self.directory / "inbox").is_dir() else []
@@ -149,6 +151,17 @@ class Inbox(Audits):
             target.parent.mkdir(parents=True, exist_ok=True)
             atomic_write(target, text)
         return str(target)
+
+
+def _improvement_count(body: str | None) -> int:
+    """担当の返却の行頭の`気付いた改善点:`の件数。受領turnの扱いを伝言で示すために数える。  pyfltr: allow-comment"""
+    if body is None:
+        return 0
+    try:
+        text = pathlib.Path(body).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return 0
+    return len(runtime_inserted.reported_improvement_lines(text))
 
 
 def _turn_end(entry: Mapping[str, Any]) -> bool:
