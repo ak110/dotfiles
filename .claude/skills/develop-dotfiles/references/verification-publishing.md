@@ -14,8 +14,8 @@ uv run --frozen python -m agent_toolkit._atk.run_command -- uv run --frozen pyth
 選ぶ規則はこれだけとし、取りこぼしの事象ごとに規則を足さず、漏れは`develop`へのpush後のCI全体が拾う。
 観測は、直接importする試験が107件以下の範囲で約36〜114秒（2026年12月5日）、マージ用AWI 27件の候補（pytestへ538ファイル）でeuryaleの負荷平均13〜15なら約919秒、20〜34なら約1626秒（2026年12月7日）だった。
 いずれもlintとpytestを並行させていた版の観測である（lintを先に実行する今の版の所要は未計測）。
-既定のpyfltrの検証は、pyfltrの上限（pytest 1500秒、他900秒）と試験ごとの60秒がハングを打ち切るため、manifestへ`verification_timeout`を渡さない。
-直接pytestを起動するレーン固有の検証（画面試験など）は外側の上限が無いため、`verification_timeout`を渡す。
+既定のpyfltrの検証は自身の上限（pytest 1500秒、他900秒）と試験ごとの60秒がハングを打ち切る。
+manifestの`verification_timeout`はレーン固有と既定の検証の両方に掛かるため、直接pytestを起動する検証（画面試験）を含む時だけ両方の所要を覆う値で渡す。
 渡した場合も、子孫（pyfltr）が共有実行枠を待つ区間は上限に数えず、実行記録の`slot_waits`へ`kind: descendant`で残る。
 
 ## 公開前フックの仕様
