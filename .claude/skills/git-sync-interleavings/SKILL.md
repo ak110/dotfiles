@@ -1,5 +1,5 @@
 ---
-verified-digest: b45e5548cf758bc3dd41f20acabc5a43590fa2ed6e92cc4b7e83d515426d6afc
+verified-digest: d456e39e337def813f151b1f91f41251122626c665f7f74f33c35d80353bc91c
 name: git-sync-interleavings
 user-invocable: false
 description: >
@@ -245,3 +245,7 @@ Wの起動1回の内側にある再試行は、製品コードの上限を使う
   `separate-clones`の既知の反例（98通り）は解消したため、`_KNOWN_FINDINGS`と`xfail`を外した。
   残る`conflict`（395通り、774秒）・`conflict-shared-clone`（199通り、407秒）・`worker-external`（38通り、18秒）・`worker-conflict`（587通り、588秒）も同じ日に同じ環境で実行し、全て違反は無かった。
   有界検査は2回目の他の主体のpushと複数の空白の拒否行へ範囲を広げ、負の対照を`.claude/skills/git-sync-interleavings/references/push-retry-bounded.md`に記した。
+- 2026年12月8日に、着手の所有を期限の無い`owner`へ改め、エージェントの保留を拒否した（WI 20261208-102619-001）。
+  対象のうち`wi/mutations/transitions.py`と`transition_preflight.py`の所有の照合と保留の判定だけを変え、`Storage.mutation`の呼び方、`push_pending`、commitの単位、`commit_guarded`への渡し方は変えていない。
+  この網羅検査の主体は`transitions.py`を通らないため、検査が実行するコードと網羅検査の枠組みは前回と同じである。
+  Linuxで`shared-clone`（17通り）を実行して違反は無く、補助試験と関連試験137件の成功（7件は網羅検査の変数が無くskip）を確かめて、全シナリオを再実行せずに記録を進めた。
