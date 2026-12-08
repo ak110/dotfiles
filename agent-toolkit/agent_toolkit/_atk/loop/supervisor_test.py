@@ -123,13 +123,18 @@ class FakeOps:
         return lane_report.integration_groups(self.tmp_path / "lanes")
 
     def end(
-        self, session: str, status: str = "completed", recipient: str | None = None, next_action: str | None = None
+        self,
+        session: str,
+        status: str = "completed",
+        recipient: str | None = None,
+        next_action: str | None = None,
+        text: str | None = None,
     ) -> None:
         """`session`のturn終了を`recipient`（省略時はスーパーバイザー）の待機が案内した行。  pyfltr: allow-comment"""
         self.seq += 1
         body = self.tmp_path / "results" / f"{session}-{self.seq}.md"
         body.parent.mkdir(exist_ok=True)
-        body.write_text(f"{session}の報告", encoding="utf-8")
+        body.write_text(text or f"{session}の報告", encoding="utf-8")
         self.entries.append(
             {
                 "seq": self.seq,

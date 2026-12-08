@@ -52,6 +52,11 @@ def item_line(item: Mapping[str, Any]) -> str:
     line = f"{head} 担当 {item.get('session')} のturnが終わった。状態 {item.get('status')}。本文 {body}"
     if action := item.get("next_action"):
         line += "\n  次の操作（atk agents waitの案内）: " + str(action).replace("\n", "\n  ")
+    if count := item.get("improvements"):
+        line += (
+            f"\n  改善点{count}件: 受付（atk run-script improvement-intake）へcaptureし、decideで処置と根拠を残す。"
+            "処置は受付に記録するので、このturnの最終応答には改善点の一覧も処置も書かず、次の操作と待つ契機だけを書く。"
+        )
     return line
 
 
