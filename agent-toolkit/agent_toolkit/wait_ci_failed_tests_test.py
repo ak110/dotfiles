@@ -12,14 +12,18 @@ from agent_toolkit._atk import wait_ci_failed_tests
 from agent_toolkit._testing.wait_ci_support import _job, _run, _run_wait
 
 
-def _wait_with_failed_jobs(log_dir: pathlib.Path, job_ids: list[int], fetch, *, total_timeout: float = 60.0) -> int:
+def _wait_with_failed_jobs(
+    log_dir: pathlib.Path, job_ids: list[int], fetch, *, total_timeout: float = 60.0, completed: bool = False
+) -> int:
     jobs = [_job(name=f"job-{job_id}", conclusion="failure", db_id=job_id) for job_id in job_ids]
+    run = _run(conclusion="failure") if completed else _run(status="in_progress", conclusion=None)
     with wait_ci_failed_tests.enabled(
         "owner/repository", lambda: log_dir, fetch, job_timeout=30.0, total_timeout=total_timeout
     ):
-        return _run_wait(
-            lambda _s: [_run(status="in_progress", conclusion=None)], registration_grace=100.0, job_list_fn=lambda _r: jobs
-        )
+        return _run_wait(lambda _s: [run], registration_grace=100.0, job_list_fn=lambda _r: jobs)
+
+
+_SAVED_LOGS = "`ログ:`に保存した全jobログの失敗箇所を読んで原因を調べる（取得済みのため取り直さない）"
 
 
 def test_log_fetch_failure_keeps_early_exit(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -95,3 +99,59 @@ def test_extract_failed_tests_reads_summary_lines_only() -> None:
         "test_delimiter.py::test_delimiter[actual - expected]",
         "test_delimiter.py::test_end[a - b]",
     ]
+
+
+@pytest.mark.parametrize(
+    ("completed", "exit_code"),
+    [(False, wait_ci.EXIT_NEW_FAILURE), (True, wait_ci.EXIT_CI_FAILED)],
+    ids=["early", "completed"],
+)
+def test_saved_logs_are_pointed_to_instead_of_fetched_again(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], completed: bool, exit_code: int
+) -> None:
+    log = "2026-12-08T00:00:01Z FAILED pkg/a_test.py::test_x - assert 0\n"
+    assert _wait_with_failed_jobs(tmp_path, [10, 11], lambda _c, _t: log.encode(), completed=completed) == exit_code
+    captured = capsys.readouterr()
+    assert f"ログ: {tmp_path / 'job-10.log'}" in captured.out
+    assert f"ログ: {tmp_path / 'job-11.log'}" in captured.out
+    assert _SAVED_LOGS in captured.err
+    assert "gh api" not in captured.err
+    assert "gh run view" not in captured.err
+
+
+@pytest.mark.parametrize(
+    ("completed", "fetch_command"),
+    [(False, "gh api repos/owner/repository/actions/jobs/11/logs"), (True, "gh run view 1")],
+    ids=["early", "completed"],
+)
+def test_only_unsaved_logs_are_fetched(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], completed: bool, fetch_command: str
+) -> None:
+    def fetch(command, _timeout):
+        if "jobs/11/logs" in " ".join(command):
+            raise OSError("終了コード1: HTTP 502")
+        return b"FAILED pkg/a_test.py::test_x\n"
+
+    _wait_with_failed_jobs(tmp_path, [10, 11], fetch, completed=completed)
+    err = capsys.readouterr().err
+    assert _SAVED_LOGS in err
+    assert f"それ以外の失敗jobは次で取得する: `{fetch_command}" in err
+    assert "jobs/10/logs" not in err
+
+
+def test_aggregate_job_shows_its_error_annotation(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+    log = (
+        "2026-12-08T01:51:15.9950626Z python3 scripts/ci_result.py\n"
+        "2026-12-08T01:51:16.0266184Z ##[error]必須checkの依存jobが未成功です。依存jobのログを確認してください。\n"
+        "2026-12-08T01:51:16.0287905Z ##[error]Process completed with exit code 1.\n"
+    )
+    assert _wait_with_failed_jobs(tmp_path, [10], lambda _c, _t: log.encode()) == wait_ci.EXIT_NEW_FAILURE
+    out = capsys.readouterr().out
+    assert "試験名を抜き出せなかった: ログにpytestの失敗の行（FAILED・ERROR）が無い" in out
+    assert "  エラーの注記: 必須checkの依存jobが未成功です。依存jobのログを確認してください。" in out
+    assert "Process completed" not in out
+
+
+def test_extract_error_annotations_keeps_order_and_limit() -> None:
+    log = "\n".join(["##[error]a", "##[error]b", "##[error]a", "##[error]c", "##[error]d", "##[warning]w"])
+    assert wait_ci_failed_tests.extract_error_annotations(log) == ["a", "b", "c"]
