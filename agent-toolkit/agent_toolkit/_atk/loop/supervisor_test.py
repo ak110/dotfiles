@@ -253,6 +253,39 @@ def test_notice_from_running_publisher_reaches_the_orchestrator_with_its_body(tm
     assert not any(item.get("session") == "publisher" and "status" in item for item in supervisor.state.pending)
 
 
+def test_notice_collected_with_the_end_is_delivered_once_with_both_bodies(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    """公開担当の終了と通知が同じ待機の行で回収されても、通知の本文を終了の項目で1回だけ届ける。  pyfltr: allow-comment"""
+    supervisor, orchestrator = _started(tmp_path, ops)
+    notice = tmp_path / "publisher.notices.md"
+    notice.write_text("後発のjob lint が失敗した", encoding="utf-8")
+    report = tmp_path / "publisher.md"
+    report.write_text("CI修正待ち", encoding="utf-8")
+    ops.seq = 1
+    ops.entries.append(
+        {
+            "seq": 1,
+            "keys": ["end:publisher:1:turn-1", "notice:publisher:n-1"],
+            "recipient": supervisor.supervisor_id,
+            "row": {
+                "session_id": "publisher",
+                "status": "completed",
+                "agent_message_path": str(report),
+                "notice_path": str(notice),
+            },
+        }
+    )
+    ops.status[orchestrator] = "completed"
+    supervisor.step(NOW + 10, "gen-1")
+    assert len(ops.sent) == 1
+    sent = ops.sent[0][1]
+    assert _ids(sent) == ["end-1"], "終了と通知を別の項目に重ねない"
+    paths = re.findall(r"(?:本文|同じ回収で届いた通知（返却の本文とは別）:) (\S+)", sent)
+    assert [pathlib.Path(path).read_text(encoding="utf-8") for path in paths] == ["CI修正待ち", "後発のjob lint が失敗した"]
+    ops.status[orchestrator] = "completed"
+    supervisor.step(NOW + 20, "gen-1")
+    assert len(ops.sent) == 1
+
+
 def test_rows_other_than_turn_ends_only_advance_the_read_position(tmp_path: pathlib.Path, ops: FakeOps) -> None:
     """スーパーバイザー宛てでも、API再試行の通知や旧版のrunの印など終了でない行では起こさない。  pyfltr: allow-comment"""
     supervisor, orchestrator = _started(tmp_path, ops)

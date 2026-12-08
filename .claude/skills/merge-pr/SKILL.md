@@ -62,8 +62,12 @@ description: 「PRをマージして」などの明示的な依頼を受けた�
       `BASE_SHA=<release branchの元にした候補の完全OID> CURRENT_SHA=<記録したOID> uv run --frozen python scripts/check_statusline_version.py`を実行し、終了0の時だけ取り込みへ進む。
       候補の完全OIDは`release-dotfiles`の工程6が渡した値を使い、停止の返却と再開へも同じ値を引き継ぐ。
       渡されない直接の依頼では、第二親から第一親をたどり、`release_dotfiles.py prepare`が作るcommit（`chore(release): <名前>の便を採番する`と`Merge <12桁> into release`）を除いた最初のcommitを候補とし、推定した値と報告に書く。
-      終了1（原因の分け方は`release-dotfiles`の工程2）なら、取り込みと`develop`の公開だけを保留し、手順5.3・5.4と手順6の`master`の検収は続ける。
-      比較先のOID、候補の版、診断、差分のファイルを添えて`develop`の版上げを返す（CI jobではないので存在しないrun・jobを待たず、この照合の出力を入力に担当を手配し、通常の統合で入れる）。
+      終了1と終了2のどちらでも、取り込みと`develop`の公開だけを保留し、手順5.3・5.4と手順6の`master`の検収は続ける。
+      - 終了1（原因の分け方は`release-dotfiles`の工程2）: 比較先のOID、候補の版、診断、差分のファイルを添えて`develop`の版上げを手配する。
+        委譲された時は委譲元へ返し、直接の依頼では自分が通常の統合の経路で版上げを入れる（認可が無ければ報告して止める）。
+        CI jobではないので存在しないrun・jobを待たず、この照合の出力を入力にする。
+        版上げが`origin/develop`へ入ったら再開する。
+      - 終了2（前提の操作の失敗）: 標準エラーの失敗した操作を直してから同じ照合をやり直す（直せなければ診断を添えて報告する）。
       再開した時は`origin/develop`を取り直し、新しい完全OIDで照合し直してから使う。
       照合が通ったOIDだけを、`atk lane merge-release` の `--upstream-head` へ渡し、確認した `origin/master` の完全OIDを `--release-head` で渡す。
       CLIは排他の中で公開済みの上流へfast-forwardしてから取り込むため、遅れは解消し、未公開の変更の上には取り込まない。

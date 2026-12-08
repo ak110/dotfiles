@@ -159,8 +159,36 @@ def test_explicit_types_report_version_without_changing_compiler_status(
     assert "PATH上のClaude Code: 2.1.312" in captured.out
     assert ("警告" in captured.err) is warning
     if warning:
-        assert "指定された型で検査を続ける" in captured.err
+        assert "結果は暫定である" in captured.err
         assert "--types" in captured.err
+
+
+@pytest.mark.parametrize(("version", "warning"), [("2.1.310", True), ("2.1.312", False)])
+def test_worktree_types_take_priority_and_report_whether_they_match_claude(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    version: str,
+    warning: bool,
+) -> None:
+    """worktree内の旧い生成型が同梱型より優先される時も、使った型の版を示し、異なれば暫定と警告する。  pyfltr: allow-comment"""
+    definition = tmp_path / "agent-toolkit/.claude-plugin/types/claude-code.d.ts"
+    definition.parent.mkdir(parents=True)
+    definition.write_text(f"// Written by Claude Code {version}.\n", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("FUNCTION_HOOKS_TYPES", raising=False)
+    monkeypatch.setattr("sys.argv", ["check"])
+    monkeypatch.setattr(check_function_hooks_types, "_claude_version", lambda: "2.1.312")
+    monkeypatch.setattr(
+        check_function_hooks_types, "_bundled_types", lambda: pytest.fail("worktree内の型があるのに同梱型を探した")
+    )
+    monkeypatch.setattr(
+        check_function_hooks_types, "run_subprocess", lambda command, **_kwargs: subprocess.CompletedProcess(command, 0, "", "")
+    )
+    assert check_function_hooks_types.main() == 0
+    captured = capsys.readouterr()
+    assert f"worktree内の生成型: {version}、PATH上のClaude Code: 2.1.312" in captured.out
+    assert ("結果は暫定である" in captured.err) is warning
 
 
 def _write_bundled(root: pathlib.Path, version: str, header: str | None = None, base: str = "claude-1000") -> pathlib.Path:

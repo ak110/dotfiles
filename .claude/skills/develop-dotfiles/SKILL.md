@@ -343,8 +343,9 @@ push前の検証は`agent-toolkit:publish-changes/SKILL.md`「検証とCI」に�
 1. `make sync`で仮想環境を`uv.lock`と`.python-version`へ合わせる。
 2. `uv run --frozen pyfltr run --commands=function-hooks-types`を単独で先に実行する。
    型が未展開で止まったら（検査コマンドの終了コード2。pyfltrの`command`レコードの`rc`で、pyfltr全体の終了コードは1）、出力が示す操作を取って同じコマンドを再実行する。
-   `FUNCTION_HOOKS_TYPES`で別バージョンの型を指定した再実行の終了0は暫定であり、push前の成功記録に使わない。
-   `claude`と同じバージョンの型を展開してから指定を外して再実行し、その成功を記録する（できなければ暫定の結果と理由を返す）。
+   出力に「結果は暫定である」の警告がある終了0（明示した型かworktree内の生成型が`claude`と別のバージョン）は、push前の成功記録に使わない。
+   同じバージョンの型で再実行し、警告の無い成功を記録する（できなければ暫定の結果と理由を返す）。
+   同じtreeの成功を再利用する時も、その出力に警告が無いことを確かめる。
 3. `uv run --frozen pyfltr run --commands=claude-plugin-validate`を実行し、結果を確かめてから公開へ進む。
    CIとローカルの担当の一覧は`.claude/skills/develop-dotfiles/references/verification-publishing.md`にある。
    `statusline-version`はCIのジョブが、`plugin-version`はリリースPRのCIと`scripts/release_dotfiles.py prepare`が確かめるため、手元では実行しない。

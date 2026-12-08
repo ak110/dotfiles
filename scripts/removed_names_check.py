@@ -238,6 +238,7 @@ class _Bindings:
 
 
 _SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
+_COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.GeneratorExp, ast.DictComp)
 
 
 def _local_names(function: ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda, matching: set[tuple[int, str]]) -> set[str]:
@@ -255,7 +256,7 @@ def _local_names(function: ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda, 
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             names.add(node.name)
             continue
-        if isinstance(node, ast.Lambda):
+        if isinstance(node, (ast.Lambda, *_COMPREHENSIONS)):
             continue
         if isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del)):
             names.add(node.id)
@@ -272,15 +273,42 @@ def _local_names(function: ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda, 
     return names - declared
 
 
+def _scoped_children(
+    node: ast.AST, shadowed: frozenset[str], matching: set[tuple[int, str]]
+) -> list[tuple[ast.AST, frozenset[str]]]:
+    """子ノードと、その子を評価するスコープで隠れる名前の組を返す。  pyfltr: allow-comment
+
+    関数の本体と内包表記は自身のスコープで評価し、デコレーター・既定値・注釈・最初の`for`の反復対象は
+    定義の外側で評価する（Pythonの名前解決と同じ）。クラスの本体の束縛はメソッドを隠さないため数えない。
+    """
+    if isinstance(node, _SCOPES):
+        inner = shadowed | _local_names(node, matching)
+        body = node.body if isinstance(node.body, list) else [node.body]
+        outer = [child for child in ast.iter_child_nodes(node) if child not in body]
+        return [(child, shadowed) for child in outer] + [(child, inner) for child in body]
+    if isinstance(node, _COMPREHENSIONS):
+        targets = frozenset(name for generator in node.generators for name in _target_names(generator.target))
+        first = node.generators[0].iter
+        return [(child, shadowed if child is first else shadowed | targets) for child in _comprehension_parts(node)]
+    return [(child, shadowed) for child in ast.iter_child_nodes(node)]
+
+
+def _comprehension_parts(node: ast.ListComp | ast.SetComp | ast.GeneratorExp | ast.DictComp) -> list[ast.AST]:
+    parts = [node.key, node.value] if isinstance(node, ast.DictComp) else [node.elt]
+    elements: list[ast.AST] = [part for part in parts if part is not None]
+    for generator in node.generators:
+        elements.extend([generator.target, generator.iter, *generator.ifs])
+    return elements
+
+
 def _walk_with_shadows(tree: ast.Module, matching: set[tuple[int, str]]) -> list[tuple[ast.AST, frozenset[str]]]:
-    """各ノードと、そのノードを囲む関数が束縛して外側の名前を隠す名前の組を返す。  pyfltr: allow-comment"""
+    """各ノードと、そのノードを評価するスコープで束縛し直されて外側の名前を隠す名前の組を返す。  pyfltr: allow-comment"""
     result: list[tuple[ast.AST, frozenset[str]]] = []
     stack: list[tuple[ast.AST, frozenset[str]]] = [(tree, frozenset())]
     while stack:
         node, shadowed = stack.pop()
         result.append((node, shadowed))
-        inner = shadowed | _local_names(node, matching) if isinstance(node, _SCOPES) else shadowed
-        stack.extend((child, inner) for child in ast.iter_child_nodes(node))
+        stack.extend(_scoped_children(node, shadowed, matching))
     return result
 
 

@@ -452,7 +452,7 @@ class Supervisor(Inbox):
 
     def _kept_files(self) -> list[pathlib.Path]:
         st = self.state
-        kept = [pathlib.Path(str(item["body"])) for item in st.pending if item.get("body")]
+        kept = [pathlib.Path(str(item[key])) for item in st.pending for key in ("body", "notices") if item.get(key)]
         for notice in (st.rotation_notice, st.pending_handoff):
             if notice and notice.get("note"):
                 kept.append(pathlib.Path(notice["note"]))
