@@ -456,3 +456,35 @@ async def test_kill_waits_for_terminal_save_started_after_initial_drain(
         assert session.result_delivered
         assert not writer.result_exists(session.session_id)
         assert flush.done()
+
+
+@pytest.mark.asyncio
+async def test_projection_removed_between_write_and_stamp_is_written_again(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """書込の直後に別スレッドが状態ファイルを消しても、次の保存で書き直す。  pyfltr: allow-comment
+
+    `activate_async`は自身の状態ファイルを書込の排他の外で消す。書込と刻印の取得の間に消えると刻印は「無し」で残る。
+    同じ内容の保存を省く判定が「無し」同士を一致とみなすと、状態ファイルが無いまま残り、
+    `atk agents wait`が待機対象0件で終わる。
+    """
+    session = state.SessionState("session", str(tmp_path), engine="codex", announced=True, status="running", turn_id="turn")
+    writer = status_file.StatusFileWriter(
+        {session.session_id: session}, shared_roots.StatusFileIdentity("root", "root.json", None), state_root=tmp_path
+    )
+    await writer.activate_async()
+    path = writer._projection_path
+    assert path.exists()
+    original = status_file.atomic_write
+
+    def write_then_removed(target: pathlib.Path, text: str) -> None:
+        original(target, text)
+        target.unlink()
+
+    monkeypatch.setattr(status_file, "atomic_write", write_then_removed)
+    path.unlink()
+    await writer.flush_async()
+    monkeypatch.setattr(status_file, "atomic_write", original)
+    await writer.flush_async()
+    assert path.exists()
+    writer.deactivate()
