@@ -25,7 +25,6 @@ from agent_toolkit._agents_server import service_forward, service_forward_link, 
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._common import plugin_environment, runtime_environment, windows_job
 from agent_toolkit._testing.codex_plugin_support import (
-    _REAL_MCP_PREPARE_TIMEOUT,
     _real_mcp_environment,
     _stop_mcp_services,
 )
@@ -714,7 +713,8 @@ def test_public_mcp_without_site_packages_reports_missing_service_copy(
 ) -> None:
     plugin = pathlib.Path(__file__).resolve().parents[2]
     environment = _real_mcp_environment(tmp_path, tmp_path_factory)
-    prepare_plugin_environment(plugin, environment, timeout=_REAL_MCP_PREPARE_TIMEOUT)
+    environment[service_forward.READY_UNBOUNDED_ENV] = "1"
+    prepare_plugin_environment(plugin, environment, timeout=None)
     caller = service_transport.plugin_caller(runtime_environment.CallerContext(environment, tmp_path), plugin)
     registry = GenerationRegistry(service_transport.namespace(caller))
     parameters = StdioServerParameters(
