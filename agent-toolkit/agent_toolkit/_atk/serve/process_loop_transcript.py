@@ -17,14 +17,22 @@ import re
 import typing
 from collections.abc import Callable, Iterator
 
-import quart
+# SSH先のヘルパーはページの読み取りだけを使い、quartを持たない。  pyfltr: allow-comment
+lazy import quart
 
 from agent_toolkit._atk import session_record_format
-from agent_toolkit._atk.loop import runner, state_file
+from agent_toolkit._atk.loop import orchestrator_identity, state_file
 from agent_toolkit._atk.serve.sessions_models import SessionsContext, report_message
-from agent_toolkit._atk.serve.shell_routes import json_no_store, no_store, render_index, safe_base_path, with_assistant_html
-from agent_toolkit._atk.serve.wi_operations import WebApiInputError
 from agent_toolkit._common.session_record_paths import find_session_record
+lazy from agent_toolkit._atk.serve import process_loop_remote
+lazy from agent_toolkit._atk.serve.shell_routes import (
+    json_no_store,
+    no_store,
+    render_index,
+    safe_base_path,
+    with_assistant_html,
+)
+lazy from agent_toolkit._atk.serve.wi_operations import WebApiInputError
 
 PAGE_LIMIT = 200
 MAX_PAGE_LIMIT = 500
@@ -168,7 +176,7 @@ def _utterances(engine: str, line: bytes) -> list[dict[str, typing.Any]]:
 def register(
     app: quart.Quart,
     context: SessionsContext,
-    directory: Callable[[], pathlib.Path] = runner.root,
+    directory: Callable[[], pathlib.Path] = orchestrator_identity.supervisor_directory,
 ) -> None:
 
     @app.get("/process-loop")
@@ -191,16 +199,25 @@ def register(
         if not 1 <= limit <= MAX_PAGE_LIMIT:
             raise WebApiInputError(f"limitは1から{MAX_PAGE_LIMIT}までで指定してください")
         root = directory()
-        try:
-            page = await asyncio.to_thread(
-                read_page, root, before=before, limit=limit, claude_home=context.claude_home, codex_home=context.codex_home
-            )
-        except ValueError as error:
-            raise WebApiInputError("beforeは前の応答のbeforeをそのまま指定してください") from error
+        running = await asyncio.to_thread(state_file.is_running, root)
+        host = await process_loop_remote.supervisor_host(context, running)
+        if host is not None:
+            arguments = {"before": None if before is None else str(before), "limit": limit}
+            remote = await process_loop_remote.read(context, host, process_loop_remote.TRANSCRIPT, arguments)
+            events, older, running = remote["events"], remote["before"], remote["running"]
+        else:
+            try:
+                page = await asyncio.to_thread(
+                    read_page, root, before=before, limit=limit, claude_home=context.claude_home, codex_home=context.codex_home
+                )
+            except ValueError as error:
+                raise WebApiInputError("beforeは前の応答のbeforeをそのまま指定してください") from error
+            events, older = page.events, None if page.before is None else str(page.before)
         return json_no_store(
             {
-                "events": with_assistant_html({"events": page.events})["events"],
-                "before": None if page.before is None else str(page.before),
-                "running": runner.is_running(root),
+                "events": with_assistant_html({"events": events})["events"],
+                "before": older,
+                "running": running,
+                "host": host,
             }
         )

@@ -117,14 +117,16 @@
       ]
     },
     "process-loop-screen": {
-      "summary": "atk serveのprocess-loop画面がオーケストレーターの会話の記録とスーパーバイザーの状態を返す",
+      "summary": "atk serveのprocess-loop画面が、serveのホストかremote_hostsのスーパーバイザーが動くホストの、オーケストレーターの会話の記録とスーパーバイザーの状態を返す",
       "entry": "atk serveのGET /process-loop と GET /api/process-loop/transcript",
       "state": "なし（スーパーバイザーの記録とオーケストレーターのセッション記録の読み取り）",
       "owners": [
+        "agent-toolkit/agent_toolkit/_atk/serve/process_loop_remote.py",
         "agent-toolkit/agent_toolkit/_atk/serve/process_loop_transcript.py",
         "agent-toolkit/agent_toolkit/_atk/serve/static/process_loop.js"
       ],
       "tests": [
+        "agent-toolkit/agent_toolkit/_atk/serve/process_loop_remote_test.py::test_transcript_comes_from_the_host_where_the_supervisor_runs",
         "agent-toolkit/agent_toolkit/_atk/serve/process_loop_transcript_test.py::test_api_returns_pages_and_supervisor_state"
       ],
       "formal_verification": []

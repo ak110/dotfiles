@@ -66,19 +66,29 @@ class _RemoteRuntimeOnly(importlib.abc.MetaPathFinder):
 
 
 sys.meta_path.insert(0, _RemoteRuntimeOnly())
-helper_path, operation = sys.argv[1:]
-sys.argv = [helper_path, operation]
+helper_path, *operation = sys.argv[1:]
+sys.argv = [helper_path, *operation]
 namespace = {"__name__": "__main__", "__file__": helper_path}
 with open(helper_path, encoding="utf-8") as file:
     exec(compile(file.read(), helper_path, "exec"), namespace)
 """
 
 
-@pytest.mark.parametrize("operation", ["list", "serve", "agents-list", "agents-list-all"])
-def test_helper_imports_only_remote_runtime_dependencies(operation: str) -> None:
+@pytest.mark.parametrize(
+    "operation",
+    [
+        ["list"],
+        ["serve"],
+        ["agents-list"],
+        ["agents-list-all"],
+        ["process-loop-running"],
+        ["process-loop-transcript", "-", "5"],
+    ],
+)
+def test_helper_imports_only_remote_runtime_dependencies(operation: list[str]) -> None:
     helper_path = pathlib.Path(__file__).resolve().parents[3] / "scripts" / "atk_serve_sessions_remote_helper.py"
     completed = subprocess.run(
-        [sys.executable, "-c", _RESTRICTED_RUNNER, str(helper_path), operation],
+        [sys.executable, "-c", _RESTRICTED_RUNNER, str(helper_path), *operation],
         stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
@@ -92,10 +102,14 @@ def test_helper_imports_only_remote_runtime_dependencies(operation: str) -> None
     assert completed.stderr == ""
     payload = json.loads(completed.stdout)
     assert "read_failure" not in payload, payload
-    if operation == "list":
+    if operation == ["list"]:
         assert payload["entries"] == []
-    elif operation.startswith("agents-list"):
+    elif operation[0].startswith("agents-list"):
         assert payload["roots"] == []
+    elif operation[0] == "process-loop-running":
+        assert payload == {"running": False}
+    elif operation[0] == "process-loop-transcript":
+        assert payload == {"events": [], "before": None, "running": False}
     else:
         assert payload["type"] == "ready"
 

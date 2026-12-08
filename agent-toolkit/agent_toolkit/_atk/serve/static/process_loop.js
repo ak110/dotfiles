@@ -70,7 +70,8 @@ function displayStatus(data) {
   ]);
   summary[1].classList.toggle("process-loop-status-attention", actions.length > 0);
   statusSummary.replaceChildren(...summary);
-  const rows = [];
+  // pyfltr: allow-comment serveと別のホストで動くスーパーバイザーを表示している時だけ、そのホストを示す。
+  const rows = data.host ? [["スーパーバイザーのホスト", data.host]] : [];
   for (const [index, label] of ["直近30分", "直近3時間"].entries()) {
     const values = data.windows[index];
     rows.push([label, `採用 ${amount(values.adopted_regular)}（マージ用AWIを含めると ${amount(values.adopted)}）、統合済み（観測待ち） ${amount(values.observation)}、` +
@@ -100,9 +101,9 @@ async function refreshStatus() {
     const response = await recoverRead(SCREEN, `${BASE_PATH}/api/process-loop/status`);
     if (!response.ok) throw new Error(`オーケストレーターの状況を取得できません（HTTP ${response.status}）。`);
     const data = await response.json();
-    if (data.at !== statusAt) {
+    if (`${data.at}:${data.host}` !== statusAt) {
       displayStatus(data);
-      statusAt = data.at;
+      statusAt = `${data.at}:${data.host}`;
     }
     recordUpdateSuccess(SCREEN, "status");
   } catch (error) {

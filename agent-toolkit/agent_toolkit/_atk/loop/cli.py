@@ -54,10 +54,28 @@ def print_throughput(private_notes: pathlib.Path, now: float) -> None:
     print(f"着手できる通常のAWI: {_count_text(counts['ready_regular'])}")
 
 
+def build_status_parser(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="process-loop画面と同じ集計をJSONで出力する（別のホストのatk serveが、このホストのスーパーバイザーの状況を読む）",
+    )
+    parser.add_argument("--at", type=float, help="--jsonの集計時刻（UNIX秒）。省略時は現在")
+    parser.add_argument("--previous", type=int, help="--jsonで残りが減らないかを比べる、1時間前の境界の処理可能なWIの件数")
+
+
+def print_status_json(private_notes: pathlib.Path, args: argparse.Namespace) -> None:
+    from agent_toolkit._atk.serve import process_loop_status, wi_operations  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+
+    now = time.time() if args.at is None else args.at
+    data = process_loop_status.collect(wi_operations.Operations(private_notes), runner.root(), now, args.previous)
+    print(json.dumps(data, ensure_ascii=False))
+
+
 def print_status(private_notes: pathlib.Path | None = None) -> None:
     directory = runner.root()
-    if runner.is_running(directory):
-        pid = (runner.read_heartbeat(directory) or {}).get("pid", "不明")
+    if state_file.is_running(directory):
+        pid = (state_file.read_heartbeat(directory) or {}).get("pid", "不明")
         print(f"スーパーバイザー: 稼働中（PID {pid}）")
     else:
         print("スーパーバイザー: 停止（atk wi process-loop runで起動する）")
@@ -191,7 +209,7 @@ def cmd_tell(args: argparse.Namespace) -> int:
     path.parent.mkdir(parents=True, exist_ok=True)
     atomic_write(path, json.dumps(record, ensure_ascii=False))
     accepted = f"伝言{target}の取り消しを受け付けた" if args.release else f"伝言msg-{stem}を受け付けた"
-    if runner.is_running(directory):
+    if state_file.is_running(directory):
         outcome.report_success(f"{accepted}。オーケストレーターのturnの区切りで届く（{path}）")
     else:
         outcome.report_success(
@@ -264,7 +282,7 @@ def cmd_exec(args: argparse.Namespace) -> int:
 
 def cmd_stop() -> int:
     directory = runner.root()
-    if not runner.is_running(directory):
+    if not state_file.is_running(directory):
         outcome.report_success("スーパーバイザーは止まっている")
         return 0
     atomic_write(directory / "stop.json", json.dumps({"at": time.time()}))

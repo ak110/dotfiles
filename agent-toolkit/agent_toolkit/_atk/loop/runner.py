@@ -34,6 +34,7 @@ from filelock import FileLock, Timeout
 from agent_toolkit._atk import lane_records, lane_report, outcome
 from agent_toolkit._atk.loop import children, launches, leases, orchestrator_identity, sessions, supervisor_records
 from agent_toolkit._atk.loop import supervisor as sv
+from agent_toolkit._atk.loop.state_file import read_heartbeat
 from agent_toolkit._atk.run_skill_batch_evidence import plugin_version
 from agent_toolkit._common import (
     delivery_class,
@@ -66,22 +67,6 @@ def root() -> pathlib.Path:
 
 def orchestrator_cwd() -> pathlib.Path:
     return root() / sv.WORK_DIRECTORY
-
-
-def read_heartbeat(directory: pathlib.Path) -> dict[str, Any] | None:
-    try:
-        value = json.loads((directory / "runner.json").read_text(encoding="utf-8"))
-    except OSError, ValueError:
-        return None
-    return value if isinstance(value, dict) else None
-
-
-def is_running(directory: pathlib.Path) -> bool:
-    process = (read_heartbeat(directory) or {}).get("process")
-    try:
-        return ProcessIdentity.parse(process).exists()
-    except ValueError:
-        return False
 
 
 def generation(plugin_root: pathlib.Path) -> str:
