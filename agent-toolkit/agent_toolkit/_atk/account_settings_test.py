@@ -169,6 +169,13 @@ def test_codex_reserve_settings_follow_cli_and_account_rows(tmp_path: pathlib.Pa
     }
     assert _main(tmp_path, "config", "set", "--account", "current", "codex_worker_quota_guard", "--clear") == 0
     assert config.codex_reserve_margin() == "20"
+    assert _main(tmp_path, "config", "set", "codex_auto_reset", "true") == 2
+    assert "--account current" in capsys.readouterr().err
+    assert _main(tmp_path, "config", "set", "--account", "current", "codex_auto_reset", "true") == 0
+    assert config.codex_auto_reset_enabled() and config.codex_reserve_margin() is None
+    assert json.loads(config.resolve_mutable_setting("account_settings")) == {
+        "codex:codex-a": {"codex_worker_quota_margin_percent": "20", "codex_auto_reset": "true"}
+    }
     capsys.readouterr()
 
 

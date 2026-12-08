@@ -20,7 +20,7 @@ modの予約と起動側の再開が競合しないよう、process-loopとrun-s
 委譲先の使用順でAPI（`credits`）が先頭にあると、API残高が不足している間に起動する新しい委譲先が毎回APIで失敗し、サブスクリプションへの切替と再開の往復を繰り返していた。
 そこで`credits`接続のturnが残高不足で失敗した時刻をagents_serverのプロセス内メモリーへエンジン別に記録し（`_agents_server/api_credits.py`）、1時間以内に起動する委譲先では`credits`候補を使用順の後ろへ回す。
 候補からは外さず、オーケストレーターの使用順と利用上限の切替は変えない。
-Codexはクレジットの接続を使わないため対象外とする（2026年12月1日にユーザーが決めた方針）。
+ClaudeとCodexの双方の委譲先に同じ規則を適用する。
 観測を永続化する案は採用しない。
 API残高は月1回の付与などで外部から回復し、永続化した判定ではその回復を拾えないためである。
 1時間ごとにAPIを再び試すことで回復を確かめる（ユーザー要件）。
@@ -38,11 +38,11 @@ Claudeの巡回のオーケストレーターは、同じアカウントと契�
 稼働中の枯渇予測と従量課金の予算消化は既存の交代で通知し、次の起動で可用性を判定する。
 
 Codexの接続先は、役割別の固定接続順、`codex_payg_weekly_budget_usd`、および種別ごとのprovider IDから決める。
-委譲先と`orchestrate_model`は1巡目で全モデル候補のサブスクリプション（Claude委譲先は`credits`と`subscription`、agyは自身の認証）を試し、どの候補も起動できない時だけ2巡目で予算内の`payg`を使う。
+委譲先と`orchestrate_model`は1巡目で全モデル候補のサブスクリプション（Claude・Codexの委譲先は`credits`と`subscription`、agyは自身の認証）を試し、どの候補も起動できない時だけ2巡目で予算内の`payg`を使う。
 Codexの`atk wi process-loop`のオーケストレーターCLI（撤去済み）は、従量課金の週次予算が`unlimited`か残額が週次予算の半分以上の間は1巡目から`payg`を先頭にし、半分を下回ると通常どおり`subscription`を先頭にする（週次枠90%以上のひっ迫時は`payg`を先頭）。
 委譲先は待機対象外のサブスク利用上限とAPIの不受理で、状態互換性を確認して使用順の次の候補へ同じ会話を移すが、待たない利用上限で他に1巡目で起動できるモデル候補がある間は`payg`へ移らず引き継ぎを案内する。
 オーケストレーターは会話の中で切り替えない。
-`codex_payg_provider`を設定しない場合はCodex通常設定に従い代替試行しない。
+`codex_credits_provider`・`codex_payg_provider`のどちらも設定しない場合はCodex通常設定に従い代替試行しない。
 `codex` CLIで起動するprocess-loopのオーケストレーターは、可用性判定（`--ignore-user-config`を付けた`codex exec`）をproviderごとに行う。
 可用性判定は`config.toml`を読まないため、本起動が読む`config.toml`の`model_providers.<ID>`の定義を`-c`で同じ判定へ渡し、判定と本起動で同じ定義を評価させる。
 判定だけ`--ignore-user-config`を外す案は、ユーザー設定のMCPやrulesを判定へ持ち込むため採らない。

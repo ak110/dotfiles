@@ -98,8 +98,9 @@ try {
 
 ## CodexのサブスクとAPI接続先
 
-`agents_server`のCodex委譲先とCodexオーケストレーターは、サブスクリプションと従量課金APIを役割ごとの固定順で使い分ける（クレジットの自動利用はしない。全体の使用順は[接続の使い分け](claude-code-connections.md#接続の使い分け)を参照）。
+`agents_server`のCodex委譲先はAPIクレジット・サブスクリプション・従量課金APIを、Codexオーケストレーターはサブスクリプションと従量課金APIを役割ごとの固定順で使い分ける（オーケストレーターはクレジットを自動では使わない。全体の使用順は[接続の使い分け](claude-code-connections.md#接続の使い分け)を参照）。
 
+- APIクレジット（`credits`）: `config.toml`へproviderを定義し、APIキーを環境変数へ設定して`codex_credits_provider`へ登録する（`openai`および`codex_payg_provider`と同値は不可）
 - サブスクリプション（`subscription`）: `codex login`でChatGPTログインし、provider `openai`を使う
 - 従量課金API（`payg`）: `config.toml`へproviderを定義し、APIキーを環境変数へ設定して`codex_payg_provider`へ登録する（APIキーでCodexへログインしている場合は`openai`を指定する）
 
@@ -139,7 +140,9 @@ Codexの週次枠を使い果たすとChatGPTでのチャットも止まるた�
 | Plus以下・不明なプラン | 50% |
 
 新規起動はClaudeなど次の候補へ進み、既存会話への送信は理由と次回リセット時刻を返す。
-閾値とプランは`atk config usage`の「Codex週次の取り置き」で確認する（リセット権の自動使用機能は無い）。
+アカウント別設定`codex_auto_reset`（初期値`false`）がONのアカウントでは取り置きを無効扱いとし、委譲は週次の利用上限まで続けて上限到達時にリセット権があれば1回使って続ける。
+在庫が無い時は`codex_usage_limit_wait`に従い待つか、理由と次回リセット時刻を返して止まる。
+閾値とプラン、および`codex_auto_reset`による無効扱いの状態は、`atk config usage`の`Codex 週次の取り置き`欄と`atk serve`の利用枠画面で確認する。
 
 ## Codex CLI本体
 

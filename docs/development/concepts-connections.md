@@ -22,11 +22,14 @@
 
 - Claude・Codexの接続は、サブスクリプション（`subscription`）、有限のAPIクレジット（`credits`）、従量課金API（`payg`）の3種別とする。
   役割別×エンジン別の4つの使用順キー（`claude_*_connections`・`codex_*_connections`）は2026年11月30日のユーザー判断で廃止した。
-  代わりに固定の接続順（Claudeの委譲先は`credits,subscription[,payg]`、オーケストレーターは`subscription[,payg]`）と、従量課金の週次上限を使う。
+  代わりに固定の接続順（Claude・Codexとも委譲先は`credits,subscription[,payg]`、オーケストレーターは`subscription[,payg]`）と、従量課金の週次上限を使う。
   週次上限は2026年12月1日のユーザー要望で製品別の`claude_payg_weekly_budget_usd`・`codex_payg_weekly_budget_usd`（既定`0`、数値のUSDか`unlimited`）に分け、それぞれの製品の使用額だけと比べる。
   全環境で初期値のままだったため、旧キー`payg_weekly_budget_usd`からの移行処理は持たない（同日のユーザーの発話）。
-  Codexは2026年12月1日にユーザーが選んだ方針に従い、クレジットの接続は使わず、委譲先・オーケストレーターとも`subscription[,payg]`とする。
-  委譲先と`orchestrate_model`の全工程では、どのモデル候補もサブスクリプション（Claude委譲先は`credits`と`subscription`、agyは自身の認証）で起動できない時だけ、2巡目として予算内の`payg`を使う（2026年12月2日、ユーザー発話）。
+  Codexのクレジット接続は2026年12月1日に一度撤去し、2026年12月3日に`--credits`専用の`codex_explicit_credits_provider`を追加した。
+  2026年12月8日のユーザー指示で`codex_credits_provider`へ改名し、委譲先ではClaudeと同じく`credits,subscription[,payg]`の順で自動で使うようにした。
+  オーケストレーターではClaudeと同じくCodexもクレジットを自動では使わない。
+  旧キー`codex_explicit_credits_provider`の読み替えと移行処理は持たず、設定ファイルに残っても読み込みで無視する。
+  委譲先と`orchestrate_model`の全工程では、どのモデル候補もサブスクリプション（Claude・Codexの委譲先は`credits`と`subscription`、agyは自身の認証）で起動できない時だけ、2巡目として予算内の`payg`を使う（2026年12月2日、ユーザー発話）。
   実行中の委譲先が待たない利用上限で拒否された時も、他候補が1巡目で起動できる間は同じ会話のまま`payg`へ移らず引き継ぎを案内し、どの候補も起動できない時だけ`payg`へ移る（同日、ユーザー発話）。
   週次予算の使用額は、既存の`session_cost`と`model_pricing`を使って`payg`接続セッションの推定USDを月曜0:00 JST起点で合算する。
   委譲先の固定順は、失効する前払いのクレジットを先に使い、サブスクリプションを次に使う順とする。
@@ -50,10 +53,11 @@
 - Codexの週次枠の取り置きも、Claudeと同じ形のアカウントごとの設定で入切と閾値を変えられる（2026年12月7日、ユーザーの要望。以前はプランごとの取り置きが常に有効だった）。
   入切は`codex_worker_quota_guard`（初期値`true`）、閾値は`codex_worker_quota_margin_percent`（初期値は空欄でプランごとの値、数値で上書き）で変える。
   初期値のままなら従来と同じプランごとの取り置きで止まる。
+  ただし、Codexのリセット権の自動消費`codex_auto_reset`（アカウントごとの設定、初期値`false`）がONのアカウントでは取り置きを無効扱いとし、委譲は週次の利用上限まで続けて上限到達時にリセット権を1回使う（2026年12月8日、ユーザー指示・是正）。
 - 対話Claude CodeのCode Modeは共有設定`claude_code_mode`（既定`true`）で制御し、仕事環境など従量課金APIを使う環境では`false`にして無効化できる。
   `payg`接続での`process-loop`起動時は自動で無効にする（2026年11月30日、ユーザー要望）。
 - 接続先・資格情報・従量課金の週次予算は、private-notesで共有せずホストごとの設定に置く。
-  対象は`claude_credits_env`・`claude_payg_env`・`weekly_research_x_env`・`codex_payg_provider`である。
+  対象は`claude_credits_env`・`claude_payg_env`・`weekly_research_x_env`・`codex_credits_provider`・`codex_payg_provider`である。
   従量課金予算2キー（`claude_payg_weekly_budget_usd`・`codex_payg_weekly_budget_usd`）も同じくホストごとの設定とする。
   別のアカウントのサブスクリプションで動かすホストへ同じAPIキーや接続先が適用されることを避けるためである（2026年12月1日・12月2日、ユーザーの発話）。
   Claude週次ペース保護とCodex週次の取り置きの入切と幅は、当初はホストごとの設定だったが、次項のアカウントごとの設定だけにした（2026年12月7日、ユーザーの発話）。
@@ -71,10 +75,10 @@
   今週一度も取得できていないホストは合算から除いてその旨を示し、そのホストの停止だけで全ホストを止めない。
   合算するのは`remote_hosts`に同じ名前のホストを登録したホストだけであり、登録していないホストは自ホストの使用額だけで判定する。
   atk serveの利用枠の画面は、表示しているホストから参照できるアカウントだけを示す。
-- 利用枠に結び付く7つの設定は、アカウントごとの値を共有設定`account_settings`の表に置く（2026年12月6日、ユーザーが対象を選んだ。Codexの取り置きの2つは2026年12月7日にClaudeの保護と同じ扱いで加えた）。
+- 利用枠に結び付く8つの設定は、アカウントごとの値を共有設定`account_settings`の表に置く（2026年12月6日、ユーザーが対象を選んだ。Codexの取り置きの2つは2026年12月7日に、`codex_auto_reset`は2026年12月8日に加えた）。
   2026年12月7日に、ホストごとの設定を廃止してアカウントごとの設定だけにし、利用枠画面だけで設定できるようにした（ユーザーの発話「ホストごとの設定は廃止してアカウント毎の設定だけにして。利用枠画面でだけ設定できるようにして」）。
   対象のうちClaudeのアカウントは`claude_worker_quota_guard`・`claude_worker_quota_margin_percent`・`claude_usage_limit_wait`である。
-  Codexのアカウントは`codex_worker_quota_guard`・`codex_worker_quota_margin_percent`・`codex_usage_limit_wait`・`codex_fast_mode`である。
+  Codexのアカウントは`codex_worker_quota_guard`・`codex_worker_quota_margin_percent`・`codex_auto_reset`・`codex_usage_limit_wait`・`codex_fast_mode`である。
   表のキーは`claude:<account_key>`と`codex:<codex_account>`で、どちらも端末をまたいで一致する識別子である。
   観測できない・代替の識別子（`unknown`始まり、`local`始まり）は行のキーにしない。
   解決順は、環境変数、一時指定、アカウントの行、既定値である。
@@ -86,7 +90,7 @@
   共有設定の値は表にある同じ製品の全ての行とこのホストのアカウントの行へ移してから消し、端末の値はこのホストのアカウントの行へ移してから消す。
   解決に使わなくなった値が黙って既定値へ変わらないようにするためである（エージェントの判断）。
   アカウントを識別できず移せない端末の値は、利用枠画面に示す。
-  資格情報を持つ`claude_credits_env`・`claude_payg_env`、使用額をアカウント別に集計していない従量課金の週次予算、`config.toml`に結び付く`codex_payg_provider`などは対象にしない。
+  資格情報を持つ`claude_credits_env`・`claude_payg_env`、使用額をアカウント別に集計していない従量課金の週次予算、`config.toml`に結び付く`codex_credits_provider`・`codex_payg_provider`などは対象にしない。
 
 ## 工程別モデル設定とエンジン順の考え方
 

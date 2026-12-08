@@ -545,6 +545,10 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
             raise WebInputError("JSONオブジェクトを指定してください", next_action="画面から値を入力して保存する")
         if payload.get("action") == "reset-reissue" or payload.get("key") in config_settings.RETIRED_RESET_KEYS:
             raise WebInputError("撤去済みのリセット設定は変更できません", next_action="設定画面の他の項目を変更する")
+        if payload.get("action") != "account-setting" and payload.get("key") in config_settings.ACCOUNT_SETTING_ENGINE:
+            raise WebInputError(
+                "アカウントごとの設定は設定画面から変更できません", next_action="利用枠画面の「アカウントの設定」で変更する"
+            )
         expected = payload.pop("expected", None)
         try:
             host = await asyncio.to_thread(_request_host)
