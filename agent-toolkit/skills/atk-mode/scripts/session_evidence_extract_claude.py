@@ -167,6 +167,11 @@ def _claude_entry_events(
             event = _event("user", prompt)
             if event:
                 events.append(event)
+        elif (delivery := _transcript.queued_delegation_delivery(attachment)) is not None:
+            event = _event("user", delivery)
+            if event:
+                event["runtime_generated"] = True
+                events.append(event)
     if isinstance(message, dict):
         role = message.get("role")
         if entry_type == "user" and role == "user":

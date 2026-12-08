@@ -2,6 +2,7 @@ import dataclasses
 import datetime
 import json
 import pathlib
+import re
 from collections.abc import Mapping
 from typing import Any, Literal
 
@@ -9,6 +10,30 @@ ANSWER_TRANSITIONS = "manage-wi/SKILL.md"
 BATCH_PLAYBOOK = "review-session/SKILL.md"
 REPORT_PLAYBOOK = "report-to-user/SKILL.md"
 AGGREGATES = {"review-adoption": "採否集計", "review-second-round": "2回目の合格率"}
+AGGREGATE_ROWS = (*AGGREGATES.values(), "CI履歴", "MCP", "hookの所要")
+AGGREGATE_STATES = {
+    "未着手": (True, "まだ集計していない"),
+    "起動済み": (True, "`起動済み（<実行識別子>、出力: <パス>）`。終了を確かめて結果を回収する"),
+    "確定": (False, "`確定: <結果>`。結果が無い時は`確定: 結果なし（<経過と観測>）`で、再実行しない"),
+}
+"""分析記録の横断の集計欄の状態。値は（今回の実行で集計を見込むか、意味）。  pyfltr: allow-comment"""
+TARGET_STATES = {"未着手": (False, "まだ読んでいない"), "途中": (False, "読み終えていない"), "完了": (True, "指摘なしも完了")}
+"""分析記録の対象の表の状態。値は（完了とみなすか、意味）。  pyfltr: allow-comment"""
+_STATE_END = r"(?:$|[ ：:（(])"
+
+
+def aggregate_expected(status: str) -> bool | None:
+    """横断の集計欄の値から、今回の実行で集計を見込むかを返す。定義に無い値は判定しない。  pyfltr: allow-comment"""
+    for state, (expected, _meaning) in AGGREGATE_STATES.items():
+        if re.match(rf"^{re.escape(state)}{_STATE_END}", status):
+            return expected
+    return None
+
+
+def states_guide(states: Mapping[str, tuple[bool, str]]) -> str:
+    return "状態の値: " + "、".join(f"`{state}`（{meaning}）" for state, (_expected, meaning) in states.items())
+
+
 REPORT = "報告用UWI"
 ITEMS = (ANSWER_TRANSITIONS, BATCH_PLAYBOOK, *AGGREGATES, REPORT_PLAYBOOK, REPORT)
 LOG_PREFIX = "[batch-observation] "

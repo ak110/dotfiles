@@ -241,7 +241,9 @@ function renderAccountSettings(section, engine, suffix, members, stopped) {
   heading.id = `${prefix}-heading`;
   group.setAttribute("aria-labelledby", heading.id);
   group.append(heading);
+  const guardOff = items.some(item => item.key === `${engine}_worker_quota_guard` && item.value === "false");
   for (const item of items) {
+    if (guardOff && MARGIN_KEYS.has(item.key)) continue;
     const id = `${prefix}-${item.key}`;
     const statusId = accountStatusId(prefix, item.key);
     const write = accountWrites.get(statusId);
@@ -696,13 +698,14 @@ function updateVisiblePayg() {
 
 function renderRefreshButton() {
   const busy = pending || manualPaygPending;
-  refreshButton.disabled = busy;
+  if (busy) refreshButton.setAttribute("aria-disabled", "true");
+  else refreshButton.removeAttribute("aria-disabled");
   refreshButton.setAttribute("aria-busy", String(busy));
   refreshButton.textContent = busy ? "再取得中" : "再取得";
 }
 
 async function refreshProviders() {
-  if (manualPaygPending) return;
+  if (pending || manualPaygPending) return;
   manualPaygPending = true;
   renderRefreshButton();
   try {

@@ -295,3 +295,31 @@ def test_claude_skill_invocation_is_body_delivery_evidence(tmp_path, is_error, e
     found = _finish(log, attempt, tmp_path)
     assert found[rules.ANSWER_TRANSITIONS] == expected
     assert found[rules.BATCH_PLAYBOOK] == "実施を確認"
+
+
+@pytest.mark.parametrize(
+    ("status", "expected"),
+    [
+        ("未着手", True),
+        ("起動済み（run-01、出力: /tmp/review-adoption.out）", True),
+        ("確定: 採用率80%", False),
+        ("確定: 結果なし（2回起動し600秒で出力なし）", False),
+        ("不明", None),
+        ("完了", None),
+    ],
+)
+def test_start_reads_aggregate_status_from_the_shared_definition(tmp_path, status, expected):
+    manifest = tmp_path / "batch.json"
+    session_review.write(manifest, {"run_id": _RUN, "status": "running", "targets": [], "prepared": []})
+    labels = "".join(f"- {label}: {status}\n" for label in rules.AGGREGATES.values())
+    session_review.batch_analysis_path(manifest).write_text("## 横断の集計\n\n" + labels, encoding="utf-8")
+    log = tmp_path / _LOG
+    log.touch()
+    attempt = observation.start(manifest, log)
+    assert all(attempt.expected[command] is expected for command in rules.AGGREGATES)
+
+
+def test_every_defined_aggregate_status_is_classified() -> None:
+    for state, (expected, _meaning) in rules.AGGREGATE_STATES.items():
+        assert rules.aggregate_expected(state) is expected
+        assert rules.aggregate_expected(f"{state}（補足）") is expected

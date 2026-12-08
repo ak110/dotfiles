@@ -4,6 +4,7 @@ import re
 import subprocess
 import sys
 import textwrap
+import typing
 
 import pytest
 
@@ -84,3 +85,35 @@ def test_environment_timeout_floors_shorter_markers_and_detects_hangs(
     observed = dict(re.findall(r"FAILED probe_test\.py::(\w+) - Failed: Timeout \(>([0-9.]+)s\)", output))
     assert observed == expected, output
     assert "1 passed" in output, output
+
+
+class _Config:
+    def __init__(self, markexpr: str, timeout: float | None) -> None:
+        self.option = type("Option", (), {"markexpr": markexpr, "timeout": timeout})()
+
+    def getoption(self, name: str, default: object = None) -> object:
+        return getattr(self.option, name, default)
+
+
+@pytest.mark.parametrize(
+    ("markexpr", "option", "environment", "expected"),
+    [
+        ("browser", None, None, 60.0),
+        ("browser and not live_agents", None, None, 60.0),
+        ("not browser", None, None, None),
+        ("", None, None, None),
+        ("browser", None, "90", None),
+        ("browser", 5.0, None, 5.0),
+    ],
+    ids=["browser", "browser-expression", "not-browser", "no-marker", "environment", "option"],
+)
+def test_browser_selection_uses_lane_timeout_unless_specified(
+    monkeypatch: pytest.MonkeyPatch, markexpr: str, option: float | None, environment: str | None, expected: float | None
+) -> None:
+    if environment is None:
+        monkeypatch.delenv("PYTEST_TIMEOUT", raising=False)
+    else:
+        monkeypatch.setenv("PYTEST_TIMEOUT", environment)
+    config = _Config(markexpr, option)
+    pytest_timeout_floor.apply_browser_default(typing.cast(pytest.Config, config))
+    assert config.option.timeout == expected

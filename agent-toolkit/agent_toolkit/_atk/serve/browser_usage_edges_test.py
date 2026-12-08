@@ -1,3 +1,4 @@
+import asyncio
 import threading
 import time
 
@@ -376,3 +377,44 @@ async def test_claude_team_and_max_reports_display_all_observed_windows(
     for heading in absent_headings:
         await expect(cards.get_by_role("heading", name=heading, exact=True)).to_have_count(0)
     await expect(page.locator("#usage-attention").get_by_text("無効", exact=False)).to_have_count(0)
+
+
+async def test_refresh_keeps_keyboard_focus_while_and_after_refreshing(
+    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_: {})
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    release = asyncio.Event()
+    release.set()
+    requests = 0
+
+    async def held(route: playwright.async_api.Route) -> None:
+        nonlocal requests
+        requests += 1
+        await release.wait()
+        await route.continue_()
+
+    await page.route("**/api/usage/refresh", held)
+    await page.goto(screen_harness.base_url + "/usage")
+    refresh = page.locator("#usage-refresh")
+    await expect(refresh).to_have_attribute("aria-busy", "false")
+    before = requests
+    release.clear()
+    try:
+        await refresh.focus()
+        await refresh.press("Enter")
+        await expect(refresh).to_have_text("再取得中")
+        await expect(refresh).to_have_attribute("aria-busy", "true")
+        await expect(refresh).to_be_disabled()
+        await expect(refresh).to_be_focused()
+        await refresh.press("Enter")
+        await refresh.evaluate("node => node.click()")
+        await expect(refresh).to_be_focused()
+    finally:
+        release.set()
+    await expect(refresh).to_have_text("再取得")
+    await expect(refresh).to_have_attribute("aria-busy", "false")
+    await expect(refresh).to_be_enabled()
+    await expect(refresh).to_be_focused()
+    assert requests == before + 1

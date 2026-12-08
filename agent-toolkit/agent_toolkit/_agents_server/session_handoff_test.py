@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import datetime
 import json
 import pathlib
@@ -25,7 +26,7 @@ from agent_toolkit._agents_server import (
     state,
 )
 from agent_toolkit._atk import config
-from agent_toolkit._common import delegated_session, session_registry, task_documents
+from agent_toolkit._common import delegated_session, session_registry, task_documents, unavailable_candidates
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing.agents_server_support import (
     FakeBackend,
@@ -280,6 +281,13 @@ async def test_start_handoff_restores_route_and_excludes_predecessor_after_recor
         _complete(predecessor, message="中断までの進捗", error=error)
         # 候補除外記録のない状態と、結果回収後を同時に用意する。
         predecessor.result_delivered = True
+        await asyncio.gather(*manager._candidate_tasks)
+        if quota:
+            # 利用上限の記録は解除まで次の起動の1回目から外すため、期限切れを消して再現する。  pyfltr: allow-comment
+            now = datetime.datetime.now(datetime.UTC)
+            codex = ("codex", "first", "medium")
+            assert codex in unavailable_candidates.load_unavailable_candidates(stage, launch_kind, now=now)
+            unavailable_candidates.clear_unavailable_candidate(stage, launch_kind, codex, now=now)
         response = await mcp_tools.start(handoff_from=predecessor.session_id)
         successor = manager.sessions[response["session_id"]]
         assert response["session_id"] != predecessor.session_id

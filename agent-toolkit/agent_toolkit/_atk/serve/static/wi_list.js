@@ -86,13 +86,18 @@ export function renderPagination(view = captureListLoadingView()) {
   const page = wiState.pagination.page || wiState.currentPage;
   const pageCount = wiState.pagination.page_count || 1;
   status.textContent = `ページ ${page} / ${pageCount}（全${wiState.pagination.total_count}件）`;
-  previous.disabled = wiState.listRequestPending || wiState.userListOperationPending || page <= 1;
-  next.disabled = wiState.listRequestPending || wiState.userListOperationPending || page >= pageCount;
+  const busy = wiState.listRequestPending || wiState.userListOperationPending;
+  for (const [button, unavailable] of [[previous, busy || page <= 1], [next, busy || page >= pageCount]]) {
+    button.disabled = false;
+    if (unavailable) button.setAttribute('aria-disabled', 'true');
+    else button.removeAttribute('aria-disabled');
+  }
   previous.setAttribute('aria-label', `前のページ（現在${page}ページ）`);
   next.setAttribute('aria-label', `次のページ（現在${page}ページ）`);
 }
 
 export async function movePage(offset) {
+  if (wiState.listRequestPending || wiState.userListOperationPending) return;
   const targetPage = Math.min(
     Math.max(1, wiState.currentPage + offset),
     wiState.pagination.page_count || 1
