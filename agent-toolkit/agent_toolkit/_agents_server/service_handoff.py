@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 from agent_toolkit._agents_server import delegation_ownership as ownership
 from agent_toolkit._agents_server import shared_layout, shared_roots, wait_legacy
 from agent_toolkit._agents_server.file_operations import run_file_operation
-from agent_toolkit._common import session_activity, session_launchers, session_registry, status_reader
+from agent_toolkit._common import registry_index, session_activity, session_launchers, session_registry, status_reader
 from agent_toolkit._common.next_action import ActionableError
 
 if TYPE_CHECKING:
@@ -130,7 +130,7 @@ class ServiceHandoff:
             await self._require_predecessor(predecessor)
         if identifier is None:
             assert predecessor is not None
-            recorded = await run_file_operation(session_registry.delegation_children, state_root=root)
+            recorded = await run_file_operation(registry_index.delegation_children, state_root=root)
             old = self.managers.conversations.get(predecessor)
             local = set() if old is None else old.started_children - old.manager.stopped_sessions.keys()
             assigned = await run_file_operation(ownership.children, predecessor, root)
