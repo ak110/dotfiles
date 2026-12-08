@@ -1,5 +1,5 @@
 ---
-verified-digest: b45e5548cf758bc3dd41f20acabc5a43590fa2ed6e92cc4b7e83d515426d6afc
+verified-digest: a5b010ecb51188196c42519caa13c3fdd4526a26136bdc06270c39400047d313
 name: git-sync-interleavings
 user-invocable: false
 description: >
@@ -20,6 +20,8 @@ verifies:
   - agent-toolkit/agent_toolkit/_git/command.py
   - agent-toolkit/agent_toolkit/_atk/git_sync_interleaving_test.py
   - agent-toolkit/agent_toolkit/_atk/git_sync_push_retry_bounded_test.py
+  - agent-toolkit/agent_toolkit/_atk/loop/message_box.py
+  - agent-toolkit/agent_toolkit/_atk/loop/message_box_interleaving_test.py
 ---
 
 # private-notesのGit同期の網羅検査
@@ -151,6 +153,28 @@ Wの起動1回の内側にある再試行は、製品コードの上限を使う
 2026年12月8日まで、`separate-clones`の性質1（操作の終了時）を98通りの既知の反例として`xfail(strict=True)`で記録していた。
 別ホストのpushが自分の取り込みと再送の間に入ると、再送の後に上流が再び進み、取り込みを1回に限っていた`_retry_push`が失敗を返していた（受理前の失敗30通り、受理後の未push68通り）。
 上流が進むたびに回数と期限の内側で取り込む形（WI 20261208-051836-004）へ改めた後、`separate-clones`の403通りで違反は無く、xfailを外した。
+
+## tellの共有の受付
+
+`agent-toolkit/agent_toolkit/_atk/loop/message_box_interleaving_test.py`は、`message_box.post`・`message_box.claim`の順序を本書の網羅検査と同じ枠組み（`scheduled_git`、`_Run`）で列挙する。
+2つの関数は、`atk wi process-loop tell`の伝言をprivate-notesの共有の受付で届ける。
+送り手Tと2つのスーパーバイザーS1・S2は別々の複製を使い、各主体は1回ずつ操作する（Tは伝言か取り消しを1件書いてpush、S1・S2は受付を1回取得して印をpush）。
+後続の取得は他の主体が動かない状態でS1・S2の順に2回ずつ行い、スーパーバイザーの取り込みと同じ規則（push済みと確かめた履歴で自分の配達の印が最初）で届けた伝言を数える。
+3回以上の取得、3つ以上のスーパーバイザー、印のpushの通信失敗、スーパーバイザーの状態保存の前の停止は列挙しない（停止は`supervisor_delivery_test.py`の単体試験で確かめる）。
+
+```bash
+cd <dotfilesのworktree> && AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=all uv run --frozen pytest -v -s -o addopts='' -p no:cacheprovider agent-toolkit/agent_toolkit/_atk/loop/message_box_interleaving_test.py
+```
+
+| 性質 | 破れた時の害 |
+| --- | --- |
+| 伝言を失わない（後続の取得の後にremoteにある） | `/intervene`の依頼がどのオーケストレーターにも届かない |
+| 最初の印は全ての複製で同じ | ホストごとに配達者の判定が分かれ、二重配達か未配達になる |
+| 取り下げの印が最初でない伝言は1つのスーパーバイザーからだけ届く | 同じ依頼が2つのオーケストレーターへ届くか、どこにも届かない |
+| 取り下げの印が最初の伝言はどこからも届かない | 取り消した依頼が担当へ伝わる |
+
+2026年12月8日（Linux、Git 2.47.3、負荷平均約20の共有ホスト）に、`tell-two-supervisors`（伝言1件、9通り、10秒）と`release-two-supervisors`（先に置いた未配達の伝言の取り消し、98通り、196秒）を実行し、どちらも違反は無かった。
+`first_marks`の`git log`から`--reverse`を外し、最後に現れた印を有効とする変異では、`tell-two-supervisors`の9通りのうち2通りで同じ伝言が2回届いた（worktreeには適用せず、戻した後に元の結果へ戻ることを確かめた）。
 
 ## pushの送り直しの有界検査
 

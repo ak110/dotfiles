@@ -363,7 +363,7 @@ def _run_loop(
             pass
 
     monkeypatch.setattr(runner, "_ROOT", running)
-    monkeypatch.setattr(runner.sv, "Supervisor", lambda directory, ops, state_dir: supervisor)
+    monkeypatch.setattr(runner.sv, "Supervisor", lambda directory, ops, state_dir, box: supervisor)
     monkeypatch.setattr(runner, "AgentsOperations", lambda directory: type("Ops", (), {"supervisor_id": ""})())
     monkeypatch.setattr(runner.sessions, "Waiter", Waiter)
     monkeypatch.setattr(runner.children, "ensure_service", lambda session_id: None)

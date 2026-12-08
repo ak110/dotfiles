@@ -17,6 +17,7 @@ from agent_toolkit._atk import lane_report
 from agent_toolkit._atk.loop import periodic, supervisor_lines, supervisor_records
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._common import context_policy, quota_failure, service_load
+from agent_toolkit._testing.message_box_support import boxed, put
 
 NOW = 1_800_000_000.0
 
@@ -536,18 +537,19 @@ def test_an_orchestrator_lost_to_a_reboot_is_replaced_by_the_restarted_superviso
     assert ops.stopped == [orchestrator]
 
 
-def test_user_message_and_quiet_period_wake_the_orchestrator(tmp_path: pathlib.Path, ops: FakeOps) -> None:
-    supervisor, orchestrator = _started(tmp_path, ops)
+def test_user_message_and_quiet_period_wake_the_orchestrator(
+    tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    supervisor, orchestrator, notes = boxed(tmp_path, ops, monkeypatch)
     ops.status[orchestrator] = "completed"
     supervisor.step(NOW + 60, "gen-1")
     assert not ops.sent, "契機が無ければ起こさない"
 
-    inbox = tmp_path / "supervisor" / "inbox"
-    inbox.mkdir()
-    (inbox / "1.json").write_text(json.dumps({"text": "lane-02を止めて"}), encoding="utf-8")
+    put(notes, "lane-02を止めて")
     supervisor.step(NOW + 70, "gen-1")
     assert "lane-02を止めて" in ops.sent[-1][1]
-    assert not list(inbox.glob("*.json")), "送った伝言は送信済みへ移す"
+    supervisor.step(NOW + 75, "gen-1")
+    assert len([text for _, text in ops.sent if "lane-02を止めて" in text]) == 1, "印の判定が済んだ伝言は送り直さない"
 
     ops.status[orchestrator] = "completed"
     supervisor.step(NOW + 70 + periodic.JOBS[0].interval, "gen-1")

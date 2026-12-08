@@ -43,6 +43,7 @@ from agent_toolkit._common import (
     service_load,
     state_paths,
 )
+from agent_toolkit._common import private_notes as _private_notes
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.process_identity import ProcessIdentity
 from agent_toolkit._common.service_code_identity import code_digest
@@ -385,7 +386,9 @@ class _Loop:
         self.directory = directory
         self.launched_code = launched_code
         self.ops = AgentsOperations(directory)
-        self.supervisor = sv.Supervisor(directory, self.ops, state_dir=state_paths.state_dir())
+        self.supervisor = sv.Supervisor(
+            directory, self.ops, state_dir=state_paths.state_dir(), box=_private_notes.default_private_notes()
+        )
         self.ops.supervisor_id = self.supervisor.supervisor_id
         # 会話の状態を持つ管理領域を初回に記録し、コードの位置が変わった後もその領域を使う。  # pyfltr: allow-comment
         scope = self.supervisor.state.service_scope
@@ -477,12 +480,7 @@ class _Loop:
                 return (self.directory / "stop.json").exists()
         if st.pending_handoff is not None or st.orchestrator is None:
             return True
-        inbox = self.directory / "inbox"
-        return (
-            (self.directory / "stop.json").exists()
-            or (self.directory / "handoff.json").exists()
-            or (inbox.is_dir() and any(inbox.glob("*.json")))
-        )
+        return (self.directory / "stop.json").exists() or (self.directory / "handoff.json").exists()
 
     def _poll_waiters(self) -> bool:
         if self.supervisor.state.orchestrator is None:

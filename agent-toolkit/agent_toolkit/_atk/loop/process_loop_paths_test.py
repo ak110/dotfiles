@@ -19,7 +19,9 @@ import pytest
 from agent_toolkit import atk
 from agent_toolkit._atk.loop import cli, runner, supervisor_records
 from agent_toolkit._atk.loop import supervisor as sv
+from agent_toolkit._common import private_notes as _private_notes
 from agent_toolkit._common import service_load
+from agent_toolkit._testing.message_box_support import clone
 
 
 class _Agents:
@@ -108,6 +110,7 @@ def _agents(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> _Agents:
         return agents
 
     monkeypatch.setattr(runner, "AgentsOperations", operations)
+    monkeypatch.setenv(_private_notes.PRIVATE_NOTES_ENV, str(clone(tmp_path, "host")))
     monkeypatch.setattr(runner.sessions, "Waiter", _Waiter)
     monkeypatch.setattr(runner.children, "ensure_service", lambda session_id: None)
     monkeypatch.setattr(runner, "generation", lambda root: "gen-1")
@@ -132,7 +135,7 @@ def test_run_starts_the_orchestrator_delivers_once_and_stops_at_the_turn_boundar
     stopでturnの区切りに止まる。
     """
     code, out = _atk(["wi", "process-loop", "tell", "lane-01を先に統合する"], capsys)
-    assert code == 0 and "次のatk wi process-loop runの後に届く" in out
+    assert code == 0 and "このホストのスーパーバイザーは止まっている" in out and "private-notesへpushした" in out
     seen: dict[str, tuple[int, str]] = {}
 
     def first_turn(session_id: str) -> None:
@@ -161,7 +164,7 @@ def test_run_starts_the_orchestrator_delivers_once_and_stops_at_the_turn_boundar
     assert seen["stop"][0] == 0 and "停止を求めた" in seen["stop"][1]
     state = json.loads((runner.root() / "state.json").read_text(encoding="utf-8"))
     assert state["orchestrator"] == "orch-1" and state["pending"] == [] and state["ingested"] == 1
-    assert not list((runner.root() / "inbox").glob("*.json"))
+    assert len(state["messages_done"]) == 1
     assert agents.stopped == []
 
 
@@ -169,7 +172,7 @@ def test_run_removes_the_legacy_records_and_keeps_the_current_ones(agents: _Agen
     """runの起動で旧方式のprocess-loopの記録が消え、現行の記録と旧スケジューラーのIDは残る。  pyfltr: allow-comment"""
     state_dir = runner.root().parent.parent
     loop = state_dir / "process-loop"
-    for name in ("judgments", "reports", "requests", "responses", "inbox"):
+    for name in ("judgments", "reports", "requests", "responses", "inbox", "supervisor/inbox/sent"):
         (loop / name).mkdir(parents=True)
         (loop / name / "old.json").write_text("{}", encoding="utf-8")
     for name in ("events.jsonl", "cursor.json", "wait.log", "run.lock", "runner.json"):
@@ -192,6 +195,7 @@ def test_run_removes_the_legacy_records_and_keeps_the_current_ones(agents: _Agen
     assert sorted(path.name for path in loop.iterdir()) == ["lanes", "publications", "service.lock", "supervisor"]
     assert not [path.name for path in state_dir.iterdir() if path.name.startswith("process-loop") and path != loop]
     assert all(path.exists() for path in current)
+    assert not (runner.root() / "inbox").exists(), "tellの旧受付箱も消す"
     state = json.loads((runner.root() / "state.json").read_text(encoding="utf-8"))
     assert state["legacy_scheduler_id"] == "scheduler-1"
 
@@ -204,9 +208,13 @@ def test_handoff_from_the_orchestrator_starts_a_successor_with_the_note(
     note.write_text("lane-02はCI待ち", encoding="utf-8")
     executed: list[tuple[list[str], dict[str, str]]] = []
 
-    def fake_run(argv: list[str], *, env: dict[str, str], check: bool) -> Any:
-        del check
-        executed.append((argv, env))
+    real_run = cli.subprocess.run
+
+    def fake_run(argv: list[str], **kwargs: Any) -> Any:
+        if argv[:1] == ["git"] or kwargs.get("cwd") is not None:
+            # スーパーバイザーが共有の受付を取得するGitはそのまま実行する。  # pyfltr: allow-comment
+            return real_run(argv, **kwargs)
+        executed.append((argv, kwargs["env"]))
         return type("Completed", (), {"returncode": 0})()
 
     monkeypatch.setattr(cli.subprocess, "run", fake_run)

@@ -166,7 +166,7 @@ AUDIT_NOTHING = "オーケストレーターへの伝言: なし"
 class State:
     """スーパーバイザーの永続状態。受付のファイルは内容をここへ書いてから移し、項目は配送が確定してから消す。
 
-    配送は少なくとも1回で、重複はありうる。項目は安定したID（待機記録の連番、受付ファイル名）を持ち、
+    配送は少なくとも1回で、重複はありうる。項目は安定したID（待機記録の連番、共有の受付の伝言のファイル名）を持ち、
     オーケストレーターは処理済みのIDを無視する。  pyfltr: allow-comment
     """
 
@@ -225,6 +225,11 @@ class State:
     """
     orchestrators_pruned_until: float | None = None
     """`orchestrators`を刈り込んだ境界。残る最古の世代の起動時刻で、これより前の世代は記録に無い。  pyfltr: allow-comment"""
+    messages_done: list[str] = dataclasses.field(default_factory=list)
+    """共有の受付で印の判定が済んだ伝言のファイル名（拡張子なし）。自分が取った伝言は項目に写し済みである。
+
+    印が保持期間より古くなったら刈り込む。  pyfltr: allow-comment
+    """
     kept: list[dict[str, Any]] = dataclasses.field(default_factory=list)
     """届けた続けて守る指示（`tell --keep`）。  pyfltr: allow-comment
 

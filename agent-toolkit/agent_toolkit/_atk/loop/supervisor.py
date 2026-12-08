@@ -79,14 +79,24 @@ CONTRACT = """# process-loopのオーケストレーターの作業契約
 
 
 class Supervisor(Inbox):
-    def __init__(self, directory: pathlib.Path, ops: Operations, *, state_dir: pathlib.Path | None = None) -> None:
+    def __init__(
+        self,
+        directory: pathlib.Path,
+        ops: Operations,
+        *,
+        state_dir: pathlib.Path | None = None,
+        box: pathlib.Path | None = None,
+    ) -> None:
         """`state_dir`を渡すと、最初の点検でその配下の旧方式の記録を消す。  pyfltr: allow-comment
 
         `directory`は`<state_dir>/process-loop/supervisor`である。
+        `box`は`tell`の伝言の共有の受付を持つprivate-notesで、Noneなら伝言を扱わない。
         """
         self.directory = directory
         self.ops = ops
         self.state_dir = state_dir
+        self.box = box
+        self._box_polled_at = None
         directory.mkdir(parents=True, exist_ok=True)
         (directory / WORK_DIRECTORY).mkdir(exist_ok=True)
         self.state = load(directory)
@@ -110,7 +120,7 @@ class Supervisor(Inbox):
         送信はturnの区切りと結果の保留中に行い、モデルのturnが続く間は最古の項目が期限を超えた時だけ行う。
         """
         st = self.state
-        self._ingest()
+        self._ingest(now)
         self._housekeep(now)
         self._reap_abandoned()
         self._observe_distribution(now, distribution)
@@ -144,7 +154,7 @@ class Supervisor(Inbox):
         # 管理サービスの手元でだけ再開できるものを含む。  # pyfltr: allow-comment
         # 照会は登録簿しか読めないので、turnの区切りとして扱い、起こしの送信の結果で交代を決める。  # pyfltr: allow-comment
         if info.status not in ("completed", None):
-            if (quota := self._failure_quota(info)) is not None:
+            if (quota := self._failure_quota(now, info)) is not None:
                 return self._quota_failed(now, distribution, quota)
             return self._begin_handoff(
                 now, distribution, f"オーケストレーターが止まった（状態: {info.status or '不明'}）", failure=True
@@ -200,7 +210,7 @@ class Supervisor(Inbox):
             return str(record.get("delivery") or "配送の結果が未確定")
         return None
 
-    def _failure_quota(self, info: SessionInfo) -> quota_failure.Failure | None:
+    def _failure_quota(self, now: float, info: SessionInfo) -> quota_failure.Failure | None:
         """失敗したオーケストレーターの利用上限・残高不足の判定。無ければNone。  pyfltr: allow-comment
 
         結果が未回収なら照会（状態ファイルの行）が判定を持つ。rootの待機が回収した後は照会に残らず、回収した待機が
@@ -209,7 +219,7 @@ class Supervisor(Inbox):
         st = self.state
         assert st.orchestrator is not None
         if info.quota is None and st.orchestrator not in st.quota_seen:
-            self._ingest()
+            self._ingest(now)
         seen = quota_failure.from_public(st.quota_seen.pop(st.orchestrator, None))
         quota = info.quota or seen
         if quota is not None and quota.engine is None and info.engine is not None:

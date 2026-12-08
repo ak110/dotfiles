@@ -7,14 +7,16 @@ from __future__ import annotations
 
 import json
 import pathlib
+from typing import Any
 
 import pytest
 
+from agent_toolkit._atk.loop import message_box, supervisor_records
 from agent_toolkit._atk.loop import supervisor as sv
-from agent_toolkit._atk.loop import supervisor_inbox, supervisor_records
 from agent_toolkit._atk.loop.supervisor_test import NOW, Crash, FakeOps, _ids, _started
 from agent_toolkit._common import service_load
 from agent_toolkit._testing import quota_failure_samples as samples
+from agent_toolkit._testing.message_box_support import boxed, put
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
@@ -79,20 +81,20 @@ def test_stop_request_is_honored_while_waiting_for_the_usage_limit(
     assert ops.started == ["orchestrator:0"]
 
 
-def _restarted(tmp_path: pathlib.Path, ops: FakeOps, now: float) -> sv.Supervisor:
+def _restarted(tmp_path: pathlib.Path, ops: FakeOps, now: float, box: pathlib.Path | None = None) -> sv.Supervisor:
     """kill -9の後の起動し直し。状態はファイルから読み直す。  pyfltr: allow-comment"""
-    again = sv.Supervisor(tmp_path / "supervisor", ops)
+    again = sv.Supervisor(tmp_path / "supervisor", ops, box=box)
     again.step(now, "gen-1")
     return again
 
 
 @pytest.mark.parametrize("reply", ["reply_handoff_required", "reply_ambiguous"])
-def test_an_undeliverable_message_goes_to_the_successor(tmp_path: pathlib.Path, ops: FakeOps, reply: str) -> None:
-    supervisor, orchestrator = _started(tmp_path, ops)
+def test_an_undeliverable_message_goes_to_the_successor(
+    tmp_path: pathlib.Path, ops: FakeOps, reply: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    supervisor, orchestrator, notes = boxed(tmp_path, ops, monkeypatch)
     ops.end("worker-a")
-    inbox = tmp_path / "supervisor" / "inbox"
-    inbox.mkdir()
-    (inbox / "1.json").write_text(json.dumps({"text": "lane-02を止めて"}), encoding="utf-8")
+    put(notes, "lane-02を止めて")
     ops.status[orchestrator] = "completed"
     ops.replies = [reply]
     supervisor.step(NOW + 10, "gen-1")
@@ -172,48 +174,45 @@ def test_unconfirmed_wake_survives_restart(tmp_path: pathlib.Path, ops: FakeOps)
     assert again.state.orchestrator not in (None, orchestrator) and ops.stopped == [orchestrator]
 
 
-def test_a_crash_after_delivery_repeats_items_with_the_same_ids(tmp_path: pathlib.Path, ops: FakeOps) -> None:
-    supervisor, orchestrator = _started(tmp_path, ops)
+def test_a_crash_after_delivery_repeats_items_with_the_same_ids(
+    tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    supervisor, orchestrator, notes = boxed(tmp_path, ops, monkeypatch)
     ops.end("worker-a")
-    inbox = tmp_path / "supervisor" / "inbox"
-    inbox.mkdir()
-    (inbox / "1.json").write_text(json.dumps({"text": "lane-02を止めて"}), encoding="utf-8")
+    ident = put(notes, "lane-02を止めて")
     ops.status[orchestrator] = "completed"
     ops.crash_after = "send"
     with pytest.raises(Crash):
         supervisor.step(NOW + 10, "gen-1")
 
     ops.status[orchestrator] = "completed"
-    _restarted(tmp_path, ops, NOW + 20)
+    _restarted(tmp_path, ops, NOW + 20, notes)
     first, second = (_ids(text) for _, text in ops.sent)
-    assert first == second == ["end-1", "msg-1"], "失わず、重複は同じIDで届くのでオーケストレーターが無視できる"
+    assert first == second == ["end-1", ident], "失わず、重複は同じIDで届くのでオーケストレーターが無視できる"
 
 
-def test_a_crash_before_moving_the_inbox_file_keeps_one_item(
+def test_a_crash_after_pushing_the_mark_keeps_one_item(
     tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    supervisor, orchestrator = _started(tmp_path, ops)
-    inbox = tmp_path / "supervisor" / "inbox"
-    inbox.mkdir()
-    for name in ("1", "2"):
-        (inbox / f"{name}.json").write_text(json.dumps({"text": f"指示{name}"}), encoding="utf-8")
-    moved: list[str] = []
+    """配達の印をpushした後、状態を保存する前に落ちても、起動し直した後に1回だけ届く。  pyfltr: allow-comment"""
+    supervisor, orchestrator, notes = boxed(tmp_path, ops, monkeypatch)
+    first, second = put(notes, "指示1"), put(notes, "指示2")
+    real = message_box.claim
 
-    def move(source: pathlib.Path, target: pathlib.Path) -> None:
-        if moved:
-            raise Crash("移動の途中")
-        moved.append(source.name)
-        source.rename(target)
+    def claim(*args: Any, **kwargs: Any) -> message_box.View | None:
+        real(*args, **kwargs)
+        raise Crash("印のpushの後")
 
-    monkeypatch.setattr(supervisor_inbox.shutil, "move", move)
+    monkeypatch.setattr(message_box, "claim", claim)
     with pytest.raises(Crash):
         supervisor.step(NOW + 5, "gen-1")
-    monkeypatch.undo()
+    monkeypatch.setattr(message_box, "claim", real)
 
     ops.status[orchestrator] = "completed"
-    _restarted(tmp_path, ops, NOW + 10)
-    assert [_ids(text) for _, text in ops.sent] == [["msg-1", "msg-2"]]
-    assert not list(inbox.glob("*.json"))
+    again = _restarted(tmp_path, ops, NOW + 10, notes)
+    ops.status[orchestrator] = "completed"
+    again.step(NOW + 20, "gen-1")
+    assert [_ids(text) for _, text in ops.sent] == [[first, second]]
 
 
 def test_items_accepted_before_a_crash_reach_the_successor_with_the_same_ids(tmp_path: pathlib.Path, ops: FakeOps) -> None:
