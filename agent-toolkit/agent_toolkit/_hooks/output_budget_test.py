@@ -91,11 +91,11 @@ def test_only_final_reference_is_written_and_reused(monkeypatch: pytest.MonkeyPa
         response = {"hookSpecificOutput": {"additionalContext": original}}
         assert output_budget.bound_response(response, _SESSION, generated)
         bounded = notice.output_text(response)
-        assert texts[1] in bounded and texts[2] in bounded
+        assert texts[2] in bounded and texts[3] in bounded
         assert len(bounded) <= output_budget.HOOK_CONTEXT_CHARS
-        assert _read_reference(bounded) == f"{texts[0]}\n\n{texts[3]}"
+        assert _read_reference(bounded) == f"{texts[0]}\n\n{texts[1]}"
     (saved,) = tmp_path.glob("*.md")
-    assert saved.read_text(encoding="utf-8") == f"{texts[0]}\n\n{texts[3]}"
+    assert saved.read_text(encoding="utf-8") == f"{texts[0]}\n\n{texts[1]}"
 
 
 def _read_reference(text: str) -> str:
@@ -351,3 +351,61 @@ def test_codex_context_keeps_body_and_next_action_of_every_notice(
     content = saved.read_text(encoding="utf-8")
     assert "長" * 3400 in content and body not in content and action not in content
     assert str(saved) in context
+
+
+@pytest.mark.parametrize("condition", ["saved", "disk-full", "long-path", "no-session"])
+def test_codex_context_keeps_bodies_when_details_cannot_be_saved(
+    condition: str, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    """退避できない時も本文・次の操作と短い通知を残し、詳細を退避した通知を配送済みにしない。  pyfltr: allow-comment"""
+    directory = tmp_path / ("x" * 2200) if condition == "long-path" else tmp_path
+    monkeypatch.setattr(managed_temp, "resolve_session_temp", lambda _sid: directory)
+    if condition == "disk-full":
+
+        def fail_write(*_args, **_kwargs):
+            raise OSError(errno.ENOSPC, "試験用の容量不足")
+
+        monkeypatch.setattr(warning_context, "atomic_write", fail_write)
+    session = f"{_SESSION}-{condition}"
+    notice.begin_delivery()
+    with notice.notice_cycle(session, "fixture-codex", "main"), message_format.record_generated() as generated:
+        long = notice.formatter("fixture")(
+            "確認: 実行状況を確認する。",
+            tag="warn",
+            removable_cause=False,
+            fix="保存済みの状態を読み戻す。",
+            details="診断" * 1300,
+        )
+        short = llm_notice("別件: 作業ツリーの状態を確認する。", "fixture")
+    context = warning_context.bounded_codex_context(
+        f"{long}\n\n{short}", session_id="" if condition == "no-session" else session, generated=generated
+    )
+    assert len(context.encode("utf-8")) <= warning_context.CODEX_CONTEXT_BYTES
+    assert "確認: 実行状況を確認する。\n保存済みの状態を読み戻す。" in context
+    assert short in context and "診断" * 10 not in context
+    notice.record_delivery(context)
+    fingerprints = read_state(session).get("notice_fingerprints", {}) if condition != "no-session" else {}
+    assert any(key.startswith("fixture-codex|main|fixture|") for key in fingerprints) is (condition == "saved")
+
+
+@pytest.mark.parametrize(("codex", "length"), [(False, 1065), (False, 1080), (True, 1280), (True, 1320)])
+def test_explicit_fix_stays_when_notices_are_merged_over_the_total(
+    codex: bool, length: int, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    """明示のfixを持ち詳細の無い短い通知は、他の通知と合算して上限を超えても本文と次の操作が残る。  pyfltr: allow-comment"""
+    monkeypatch.setattr(managed_temp, "resolve_session_temp", lambda _sid: tmp_path)
+    body = "この是正の処置前の記録がありません。必要な応急処置は止めません。"
+    fix = "原因と再発防止の方針を、既存の作業記録に残してください。処置後に確認する点は、予定を記入してください。"
+    with message_format.record_generated() as generated:
+        correction = notice.formatter("fixture")(body, fix=fix, tag="warn", removable_cause=False)
+        others = [llm_notice(f"同じ欄の別の通知{index}:" + "X" * length, "fixture") for index in range(1 if codex else 5)]
+    merged = "\n\n".join([*others, correction])
+    if codex:
+        result = warning_context.bounded_codex_context(merged + "\n" + "外" * 850, session_id=_SESSION, generated=generated)
+        assert len(result.encode("utf-8")) <= warning_context.CODEX_CONTEXT_BYTES
+    else:
+        response = {"decision": "continue", "reason": merged + "\n" + "外" * 1550}
+        assert output_budget.bound_response(response, _SESSION, generated)
+        result = response["reason"]
+        assert len(result) <= output_budget.HOOK_CONTEXT_CHARS
+    assert f"{body}\n{fix}" in result

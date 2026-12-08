@@ -24,6 +24,6 @@ NOTICE_ELEMENT = AUTO_INSERTED_ELEMENT
 __all__ = ["NOTICE_ELEMENT", "llm_notice", "xml_message"]
 
 
-def llm_notice(body: str, hook_id: str, *, tag: str = "", details: str = "") -> str:
+def llm_notice(body: str, hook_id: str, *, tag: str = "", details: str = "", structured: bool = False) -> str:
     kind = tag or "notice"
-    return auto_message(body, source=hook_id, kind=kind, details=details)
+    return auto_message(body, source=hook_id, kind=kind, details=details, structured=structured)

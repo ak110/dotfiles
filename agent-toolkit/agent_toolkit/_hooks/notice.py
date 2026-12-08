@@ -283,7 +283,7 @@ def _claim_notice(  # noqa: PLR0913 -- 同じ通知文でも影響する入力�
     if details and repeat_identity is None:
         fields.append(details)
     fingerprint = hashlib.sha256(json.dumps(fields, ensure_ascii=False).encode("utf-8")).hexdigest()
-    text = _message_format.llm_notice(_with_fix(body, fix), hook_id, tag=tag, details=details)
+    text = _message_format.llm_notice(_with_fix(body, fix), hook_id, tag=tag, details=details, structured=fix is not None)
     return _claim_text(session_id, key, fingerprint, text, replace=repeat_identity is not None)
 
 
@@ -377,7 +377,7 @@ def formatter(hook_id: str, *, default_tag: str = "") -> Callable[..., str]:
             details=details,
         ):
             return ""
-        return _message_format.llm_notice(_with_fix(body, fix), hook_id, tag=tag, details=details)
+        return _message_format.llm_notice(_with_fix(body, fix), hook_id, tag=tag, details=details, structured=fix is not None)
 
     return format_notice
 
@@ -433,6 +433,6 @@ def warning_formatter(hook_id: str) -> Callable[..., str]:
             details=details,
         ):
             return ""
-        return _message_format.llm_notice(_with_fix(body, fix), hook_id, tag=_WARN_TAG, details=details)
+        return _message_format.llm_notice(_with_fix(body, fix), hook_id, tag=_WARN_TAG, details=details, structured=True)
 
     return format_warning

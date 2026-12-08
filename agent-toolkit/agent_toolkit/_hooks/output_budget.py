@@ -122,10 +122,13 @@ def _middle_elided(line: str, limit: int) -> str:
 
 
 def _notice_excerpt(item: GeneratedMessage, body: str) -> str:
-    """本文と次の操作自体が上限を超える通知に限り、先頭の行と`次の操作:`の行を中央を省いて残す。  pyfltr: allow-comment"""
+    """先頭の行と次の操作の行（生成元が組み立てた通知は最後の行）を、中央を省いて残す。  pyfltr: allow-comment"""
     lines = body.strip().splitlines() or [""]
     kept = [_middle_elided(lines[0], _BLOCK_INLINE_LIMIT // 3)]
-    if next_action := next((line for line in reversed(lines[1:]) if line.startswith("次の操作: ")), None):
+    next_action = next((line for line in reversed(lines[1:]) if line.startswith("次の操作: ")), None)
+    if next_action is None and item.lead and len(lines) > 1:
+        next_action = lines[-1]
+    if next_action:
         kept.append(_middle_elided(next_action, _BLOCK_INLINE_LIMIT // 3))
     return llm_notice("\n…\n".join(kept), item.source, tag=item.kind)
 
@@ -136,7 +139,7 @@ def _lead_and_details(item: GeneratedMessage) -> tuple[str, str]:
     生成元が詳細を分けた通知はその境界を使う。分けていない通知は、先頭の行（検出した事実と求める操作）と
     最後の`次の操作:`以降の行を本文とし、間の行を詳細とみなす。 pyfltr: allow-comment
     """
-    if item.details:
+    if item.lead:
         return item.lead, item.details
     lines = item.body.strip().splitlines()
     index = next((i for i in range(len(lines) - 1, 0, -1) if lines[i].startswith("次の操作: ")), len(lines))
@@ -153,6 +156,12 @@ class _Segment:
 
     def inline(self) -> str:
         return self.text if self.state == "keep" else self.lead
+
+    def excerpt(self) -> None:
+        """本文と次の操作を中央省略で残し、全文を退避する。  pyfltr: allow-comment"""
+        if self.item is not None and self.state in {"keep", "split"}:
+            lead, _ = _lead_and_details(self.item)
+            self.state, self.lead, self.saved = "excerpt", _notice_excerpt(self.item, lead), self.text
 
     def split(self, cap: int, size: Callable[[str], int]) -> bool:
         """詳細だけを退避へ回す。本文と次の操作が上限を超える時は抜粋を残し、全文を退避する。  pyfltr: allow-comment"""
@@ -233,7 +242,10 @@ class _Field:
 
 
 def _shrink(fields: Sequence[_Field], fits: Callable[[], bool], size: Callable[[str], int], cap: int) -> None:
-    """長い通知の詳細、生成元の外の本文、短い通知の詳細、後ろの通知の全文の順に、収まるまで退避する。  pyfltr: allow-comment"""
+    """収まるまで、長い通知の詳細、生成元の外の本文、短い通知の詳細の順に退避する。
+
+    それでも収まらない時は長い通知を大きい順に中央省略へ、次に全文の退避へ回し、短い通知を残す。 pyfltr: allow-comment
+    """
     notices = sorted((s for field in fields for s in field.notices()), key=lambda s: size(s.text), reverse=True)
     steps = [
         *(s for s in notices if size(s.text) > _BLOCK_INLINE_LIMIT),
@@ -244,7 +256,12 @@ def _shrink(fields: Sequence[_Field], fits: Callable[[], bool], size: Callable[[
         if fits():
             return
         segment.split(cap, size)
-    for segment in reversed([s for field in fields for s in field.notices()]):
+    for segment in notices:
+        if fits():
+            return
+        if size(segment.text) > _BLOCK_INLINE_LIMIT:
+            segment.excerpt()
+    for segment in notices:
         if fits():
             return
         segment.state, segment.lead, segment.saved = "moved", "", segment.text
