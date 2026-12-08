@@ -10,7 +10,7 @@ import threading
 import playwright.async_api
 import pytest
 
-from agent_toolkit._atk import config, config_repository_readers, config_settings, usage_refresh
+from agent_toolkit._atk import config, config_repository_readers, config_settings, config_usage, usage_refresh
 from agent_toolkit._atk.serve import settings_routes
 from agent_toolkit._atk.serve.browser_support_test import (  # noqa: F401  # pylint: disable=unused-import
     _browser_fixture,
@@ -316,6 +316,46 @@ async def test_pinned_setting_returns_to_default_and_default_value_is_not_pinned
     await expect(row.locator("[data-row-result]")).to_have_text(f"保存しました: {default}（既定値に従う）。")
     await expect(note).to_have_text("既定値に従う")
     assert "agents_concurrency" not in config_settings.load_config()
+
+
+@pytest.mark.cpu_limit(1.5, reason="実サーバーで優先元の付与と解除を往復させて表示を3回読み直す（CPU実測1.03秒）。")
+@pytest.mark.asyncio(loop_scope="session")
+async def test_override_with_the_default_value_is_not_shown_as_following_the_default(
+    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    expect = playwright.async_api.expect
+    page = screen_harness.page
+    concurrency = config_settings.MUTABLE_KEY_DEFAULTS["agents_concurrency"]
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_AGENTS_CONCURRENCY", concurrency)
+    config_usage.update_temporary("claude_code_mode", config_settings.MUTABLE_KEY_DEFAULTS["claude_code_mode"], None)
+    await page.goto(screen_harness.base_url + "/settings")
+    await page.get_by_role("navigation", name="設定の分類").get_by_text("環境", exact=True).click()
+    for key, source in (("agents_concurrency", "AGENT_TOOLKIT_CONFIG_AGENTS_CONCURRENCY"), ("claude_code_mode", "一時指定")):
+        row = page.locator(f'[data-setting="{key}"]')
+        await _open_setting(row)
+        note = row.locator(".settings-row-note")
+        await expect(note).to_contain_text(f"（{source}）")
+        await expect(note).not_to_contain_text("既定値に従う")
+    monkeypatch.delenv("AGENT_TOOLKIT_CONFIG_AGENTS_CONCURRENCY")
+    config_usage.update_temporary(None, None, None)
+    config.save_mutable_settings({"agents_concurrency": "2x"})
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_AGENTS_CONCURRENCY", concurrency)
+    await page.reload()
+    await page.get_by_role("navigation", name="設定の分類").get_by_text("環境", exact=True).click()
+    row = page.locator('[data-setting="agents_concurrency"]')
+    await _open_setting(row)
+    await expect(row.locator(".settings-row-note")).to_have_text(
+        f"固定 実効値: {concurrency}（AGENT_TOOLKIT_CONFIG_AGENTS_CONCURRENCY）"
+    )
+    await expect(row.get_by_role("button", name="既定値に戻す", exact=True)).to_be_visible()
+    monkeypatch.delenv("AGENT_TOOLKIT_CONFIG_AGENTS_CONCURRENCY")
+    config.clear_mutable_setting("agents_concurrency")
+    await page.reload()
+    await page.get_by_role("navigation", name="設定の分類").get_by_text("環境", exact=True).click()
+    for key in ("agents_concurrency", "claude_code_mode"):
+        row = page.locator(f'[data-setting="{key}"]')
+        await _open_setting(row)
+        await expect(row.locator(".settings-row-note")).to_have_text("既定値に従う")
 
 
 @pytest.mark.asyncio(loop_scope="session")

@@ -28,9 +28,13 @@ export function hostLabel(name) {
   return name || SERVE_HOST;
 }
 
+// 一時指定か環境変数が保存値と既定値より優先しているか。  pyfltr: allow-comment
+function overridden(item) {
+  return item.source === "一時指定" || Boolean(item.source?.startsWith("AGENT_TOOLKIT_CONFIG_"));
+}
+
 function reflection(key, item, data) {
-  const {source} = item;
-  if (source === "一時指定" || source?.startsWith("AGENT_TOOLKIT_CONFIG_")) return "上書きの解除後";
+  if (overridden(item)) return "上書きの解除後";
   if (data.listen?.[key] && data.listen[key][1] !== "atk config") return "起動時の指定を外して再起動した後";
   if (key === "remote_hosts") return "保存後。計画・セッションは次回起動時";
   if (key.startsWith("serve_")) return "次回のatk serve起動時";
@@ -280,10 +284,13 @@ export function createSettingsView({content, navigation, actions}) {
 
   function valueNotes(row, key, item) {
     const notes = [];
-    if (item.pinned !== undefined) notes.push(item.pinned ? "固定" : "既定値に従う");
+    // 同じ値でも優先元がある間は既定値の変更に従わないため、「既定値に従う」と出さずに優先元を示す。  pyfltr: allow-comment
+    if (item.pinned || (item.pinned === false && !overridden(item))) notes.push(item.pinned ? "固定" : "既定値に従う");
     const running = row.host ? undefined : data("")?.listen?.[key];
     if (running && String(running[0]) !== item.effective) notes.push(`実行中: ${running[0]}（${running[1]}）`);
-    if (item.saved !== item.effective) notes.push(`実効値: ${valueLabel(key, item, item.effective)}（${item.source}）`);
+    if (item.saved !== item.effective || overridden(item)) {
+      notes.push(`実効値: ${valueLabel(key, item, item.effective)}（${item.source}）`);
+    }
     if (item.error) notes.push(item.error);
     return notes;
   }
