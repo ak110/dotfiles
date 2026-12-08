@@ -81,9 +81,10 @@ async def test_status_chips_wrap_instead_of_narrowing_the_title_column(browser_h
     pyfltr: allow-comment
     """
     page = browser_harness.page
-    acquired = datetime.datetime.now(datetime.UTC) - datetime.timedelta(days=2, hours=3)
+    acquired = datetime.datetime.now(datetime.UTC) - datetime.timedelta(days=12, hours=23)
     holder = (
-        _owner(_LONG_HOST, acquired) + "target_branch: release-candidate-branch\ndepends_on:\n  - missing-prerequisite.md\n"
+        _owner(_LONG_HOST, acquired).replace("kind: conversation", "kind: user")
+        + "target_branch: release-candidate-branch\ndepends_on:\n  - missing-prerequisite.md\n"
     )
     _entry_path(browser_harness.root, "owned-many.md").write_text(
         _processing("owned-many.md", "状態のチップが多い処理中の項目の題名", holder), encoding="utf-8"
@@ -96,10 +97,12 @@ async def test_status_chips_wrap_instead_of_narrowing_the_title_column(browser_h
         "row => { const status = row.querySelector('.status-cell'); const chips = [...status.children]; "
         "return {title: row.querySelector('.summary-cell').getBoundingClientRect().width, "
         "status: status.getBoundingClientRect().width, limit: parseFloat(getComputedStyle(status).maxInlineSize), "
-        "overflow: chips.some(chip => chip.getBoundingClientRect().right > status.getBoundingClientRect().right + 1)}; }"
+        "overflow: chips.some(chip => chip.getBoundingClientRect().right > status.getBoundingClientRect().right + 1), "
+        "clipped: chips.some(chip => chip.scrollWidth > chip.clientWidth + 1)}; }"
     )
     assert measured["status"] <= measured["limit"] + 1
     assert not measured["overflow"]
+    assert not measured["clipped"]
     assert measured["title"] >= 300
 
 
