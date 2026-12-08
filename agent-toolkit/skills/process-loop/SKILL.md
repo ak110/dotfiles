@@ -27,7 +27,7 @@ process-loopは、ユーザーが望んだ要件を実装し、数時間後に�
 ## 制約
 
 - 状態は会話に持たず、毎turn次の読み取りとGitで読み直す。
-  担当の所有とWIの所有はスーパーバイザーの会話ID（`atk wi process-loop status`が示す）にある。
+  担当とWIの所有はスーパーバイザーの会話ID（`atk wi process-loop status`が示す）にある。
   オーケストレーターの会話から呼んだ`atk`は、`atk wi process-loop`自身を除いてスーパーバイザーの会話IDで動く。
   - 担当は`atk agents list --include-terminated`で読む。
   - レーンは`atk lane delete --list`で読む。
