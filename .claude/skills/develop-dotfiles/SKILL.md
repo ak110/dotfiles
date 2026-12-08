@@ -44,6 +44,7 @@ Rustのロックは `Cargo.toml` の制約内で更新し、fmt・clippy・test�
 タイムアウトと該当なしを区別し、件数が少なければ文字列テーブルとJavaScriptソースの両方の一致を調べるため、`-m`で制限せず全件を保存する。
 公式資料の欄の一覧に載っていないことは、ホストがその設定を読まない根拠にしない（Antigravityのスキルのfrontmatterの一覧は`name`と`description`だけだったが、本体は`disable-model-invocation`を読む）。
 機能が無いと判断する前に、本体の文字列を同じ方法で調べる。
+Antigravityの観測と再検証は`docs/development/audit-records-antigravity.md`「.claude/skills/develop-dotfiles/SKILL.md：ホスト本体のバイナリの検索：2026年12月8日」にある。
 検索例は`.claude/skills/develop-dotfiles/references/host-binaries.md`にあり、結果は`agent-basics:bugfix/SKILL.md`「場面ごとの確かめ方」に沿って公式資料・Issueと合わせて判断する。
 
 ## 所要時間と完了条件

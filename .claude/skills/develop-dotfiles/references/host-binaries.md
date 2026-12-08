@@ -2,7 +2,7 @@
 
 | 対象 | パス・コマンド |
 | --- | --- |
-| 実体 | `B=$(readlink -f "$(command -v claude)")`、 `C=$(readlink -f "$(command -v codex)")` |
+| 実体 | `B=$(readlink -f "$(command -v claude)")`、 `C=$(readlink -f "$(command -v codex)")`、 `A=$(readlink -f "$(command -v agy)")`（版は`agy --version`） |
 | 特定版のClaude Code | `~/.local/share/claude/versions/<バージョン>` |
 | 件数 | `timeout 60 rg -a -c -F -- '<検索文字列>' "$B"` |
 | 前後の文 | `timeout 60 rg -a -o -- '.{0,200}<正規表現にエスケープした検索文字列>.{0,200}' "$B"` |

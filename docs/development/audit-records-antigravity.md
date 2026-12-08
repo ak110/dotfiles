@@ -2,6 +2,16 @@
 
 [監査記録の索引](audit-records.md)に収録対象と記録の書式を示す。
 
+## .claude/skills/develop-dotfiles/SKILL.md：ホスト本体のバイナリの検索：2026年12月8日
+
+2026年12月8日、Antigravity CLI 1.5.25（`agy --version`）で確認した。
+公式資料（antigravity.google/docs/skills「Frontmatter fields」）が挙げる欄は`name`と`description`だけだった。
+本体の文字列には`yaml:"disable-model-invocation,omitempty"`の欄（`DisableModelInvocation`）があった。
+同梱スキル`swarm`のfrontmatterも`disable-model-invocation: true`を持っていた。
+再検証は`A=$(readlink -f "$(command -v agy)")`で実体を得て、次の2つを確かめる。
+`timeout 60 rg -a -c -F -- 'disable-model-invocation' "$A"`の件数が1以上である。
+`strings -n 8 "$A" | rg -F 'yaml:"disable-model-invocation'`が一致する。
+
 ## agent-toolkit/agent_toolkit/_common/effort.py：Antigravity CLIのモデル指定：2026年9月18日
 
 2026年9月18日、Antigravity CLI 1.2.5（`/home/aki/.local/bin/agy`）で確認した。
