@@ -317,6 +317,8 @@ async def _rpc(
             result = await coordinator.parent_sessions(arguments["parent"], bool(arguments["include_terminated"]))
         elif operation == "ping":
             result = {"generation": coordinator.generation}
+        elif operation == "release_terminal" and isinstance(arguments, dict):
+            result = await coordinator.release_terminal(arguments["session_id"])
         elif operation == "owns" and isinstance(arguments, dict):
             result = coordinator.owns(arguments["parent"], arguments["session_id"])
         elif operation in {"public_call", "owned_call", "recover_owner"} and isinstance(arguments, dict):
