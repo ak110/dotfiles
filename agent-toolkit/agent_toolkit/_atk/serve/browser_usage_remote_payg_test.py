@@ -8,7 +8,7 @@ import re
 import playwright.async_api
 import pytest
 
-from agent_toolkit._atk import config, payg_peers, usage_refresh
+from agent_toolkit._atk import config, config_screen, payg_peers, usage_refresh
 from agent_toolkit._atk.serve import settings_routes, usage_exchange, usage_routes
 from agent_toolkit._common import payg_budget
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401  # pylint: disable=unused-import
@@ -41,8 +41,8 @@ async def test_weekly_payg_remote_observation_states(
     page = screen_harness.page
     expect = playwright.async_api.expect
     ready_host, delayed_host = "remote-ready", "remote-delayed"
-    config.update_settings({"action": "set", "key": "remote_hosts", "value": json.dumps([ready_host, delayed_host])})
-    config.update_settings({"action": "set", "key": "claude_payg_weekly_budget_usd", "value": "12"})
+    config_screen.update_settings({"action": "set", "key": "remote_hosts", "value": json.dumps([ready_host, delayed_host])})
+    config_screen.update_settings({"action": "set", "key": "claude_payg_weekly_budget_usd", "value": "12"})
     monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_: {})
     monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", lambda _engine, **_: 1)
     monkeypatch.setattr(payg_budget, "_spend_cache", {})
@@ -220,18 +220,18 @@ async def test_weekly_payg_rereads_host_list_after_failure(
     notice = page.locator("#usage-payg-remote-host-status")
     await expect(notice).to_have_text("登録済み端末を取得できません。再取得を試してください。")
     fail = False
-    config.update_settings({"action": "set", "key": "remote_hosts", "value": '["remote-old"]'})
+    config_screen.update_settings({"action": "set", "key": "remote_hosts", "value": '["remote-old"]'})
     refresh = page.locator("#usage-refresh")
     await refresh.click()
     old = _row(page, "claude", "remote-old")
     await expect(old).to_contain_text(re.compile(r"USD\s+5\.00"))
     await expect(notice).to_be_empty()
-    config.update_settings({"action": "set", "key": "remote_hosts", "value": '["remote-mid"]'})
+    config_screen.update_settings({"action": "set", "key": "remote_hosts", "value": '["remote-mid"]'})
     await refresh.click()
     middle = _row(page, "claude", "remote-mid")
     await expect(middle).to_contain_text(re.compile(r"USD\s+5\.00"))
     await expect(old).to_have_count(0)
-    config.update_settings({"action": "set", "key": "remote_hosts", "value": '["remote-new", "remote-legacy"]'})
+    config_screen.update_settings({"action": "set", "key": "remote_hosts", "value": '["remote-new", "remote-legacy"]'})
     await page.clock.fast_forward(300_000)
     await expect(_row(page, "claude", "remote-new")).to_contain_text(re.compile(r"USD\s+5\.00"))
     await expect(_status(page, "remote-legacy")).to_contain_text("SSH先のatkを更新してください。")
@@ -246,7 +246,7 @@ async def test_weekly_payg_remote_save_readback_failure_keeps_previous_value(
     key = "claude_payg_weekly_budget_usd"
     period = payg_budget.week_start_jst().isoformat()
     saved = False
-    config.update_settings({"action": "set", "key": "remote_hosts", "value": json.dumps([host])})
+    config_screen.update_settings({"action": "set", "key": "remote_hosts", "value": json.dumps([host])})
     monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_: {})
     monkeypatch.setattr(usage_exchange, "fetch_daily_rate", lambda: None)
 
@@ -294,9 +294,9 @@ async def test_weekly_payg_rows_of_the_same_account_are_summed(
 ) -> None:
     page = screen_harness.page
     expect = playwright.async_api.expect
-    config.update_settings({"action": "set", "key": "remote_hosts", "value": json.dumps(["peer-a", "peer-b"])})
-    config.update_settings({"action": "set", "key": "claude_payg_weekly_budget_usd", "value": "10"})
-    config.update_settings({"action": "set", "key": "claude_payg_account", "value": "team"})
+    config_screen.update_settings({"action": "set", "key": "remote_hosts", "value": json.dumps(["peer-a", "peer-b"])})
+    config_screen.update_settings({"action": "set", "key": "claude_payg_weekly_budget_usd", "value": "10"})
+    config_screen.update_settings({"action": "set", "key": "claude_payg_account", "value": "team"})
     monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_: {})
     monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", lambda _engine, **_: 6)
     monkeypatch.setattr(payg_budget, "_spend_cache", {})
@@ -357,9 +357,9 @@ _LOADING_NOTE = "peer-aは取得中です。保存済みの使用額で合算し
 
 def _same_account_peer(monkeypatch: pytest.MonkeyPatch, *, store: bool) -> None:
     """自端末とpeer-aを同じアカウントteamにし、storeなら予算判定にpeer-aの値（6 USD）を保存させる。  pyfltr: allow-comment"""
-    config.update_settings({"action": "set", "key": "remote_hosts", "value": json.dumps(["peer-a"])})
-    config.update_settings({"action": "set", "key": "claude_payg_weekly_budget_usd", "value": "10"})
-    config.update_settings({"action": "set", "key": "claude_payg_account", "value": "team"})
+    config_screen.update_settings({"action": "set", "key": "remote_hosts", "value": json.dumps(["peer-a"])})
+    config_screen.update_settings({"action": "set", "key": "claude_payg_weekly_budget_usd", "value": "10"})
+    config_screen.update_settings({"action": "set", "key": "claude_payg_account", "value": "team"})
     monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_: {})
     monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", lambda _engine, **_: 6)
     monkeypatch.setattr(payg_budget, "_spend_cache", {})

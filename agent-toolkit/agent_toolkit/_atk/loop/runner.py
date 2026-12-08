@@ -32,8 +32,9 @@ from typing import Any
 from filelock import FileLock, Timeout
 
 from agent_toolkit._atk import lane_records, lane_report, outcome
-from agent_toolkit._atk.loop import children, launches, leases, sessions, supervisor_records
+from agent_toolkit._atk.loop import children, launches, leases, orchestrator_identity, sessions, supervisor_records
 from agent_toolkit._atk.loop import supervisor as sv
+from agent_toolkit._atk.loop.state_file import read_heartbeat
 from agent_toolkit._atk.run_skill_batch_evidence import plugin_version
 from agent_toolkit._common import (
     delivery_class,
@@ -43,6 +44,7 @@ from agent_toolkit._common import (
     service_load,
     state_paths,
 )
+from agent_toolkit._common import private_notes as _private_notes
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.process_identity import ProcessIdentity
 from agent_toolkit._common.service_code_identity import code_digest
@@ -61,27 +63,11 @@ _WAIT_NOTICE_SECONDS = 20.0
 
 
 def root() -> pathlib.Path:
-    return state_paths.state_dir() / "process-loop" / "supervisor"
+    return orchestrator_identity.supervisor_directory()
 
 
 def orchestrator_cwd() -> pathlib.Path:
     return root() / sv.WORK_DIRECTORY
-
-
-def read_heartbeat(directory: pathlib.Path) -> dict[str, Any] | None:
-    try:
-        value = json.loads((directory / "runner.json").read_text(encoding="utf-8"))
-    except OSError, ValueError:
-        return None
-    return value if isinstance(value, dict) else None
-
-
-def is_running(directory: pathlib.Path) -> bool:
-    process = (read_heartbeat(directory) or {}).get("process")
-    try:
-        return ProcessIdentity.parse(process).exists()
-    except ValueError:
-        return False
 
 
 def generation(plugin_root: pathlib.Path) -> str:
@@ -197,7 +183,7 @@ class AgentsOperations:
 
     def start(self, key: str, arguments: Mapping[str, Any]) -> supervisor_records.Launch:
         launch = launches.ensure(self.supervisor_id, key, lambda: dict(arguments), self.directory / "launch")
-        return supervisor_records.Launch(launch.state, launch.session_id, launch.detail)
+        return supervisor_records.Launch(launch.state, launch.session_id, launch.detail, launch.failure)
 
     def stop(self, session_id: str) -> None:
         # 前任の会話を破棄する（turn中なら先に中断する）。失敗しても後任は動けるので記録だけ残す。  # pyfltr: allow-comment
@@ -228,16 +214,15 @@ class AgentsOperations:
             value = children.json_output(result)
         except ValueError:
             return sv.SessionInfo(sv.UNREACHABLE)
-        limited, resets_at = supervisor_records.usage_limit(value)
         self._report_usage_wait(session_id, value)
         return sv.SessionInfo(
             str(value.get("status") or ""),
             _number(value.get("context_tokens")),
             _number(value.get("context_window")),
-            limited,
-            resets_at,
+            supervisor_records.quota(value),
             str(value["started_at"]) if value.get("started_at") else None,
             value.get("result_held") is True,
+            str(value["engine"]) if isinstance(value.get("engine"), str) else None,
         )
 
     def _report_usage_wait(self, session_id: str, value: Mapping[str, Any]) -> None:
@@ -386,7 +371,9 @@ class _Loop:
         self.directory = directory
         self.launched_code = launched_code
         self.ops = AgentsOperations(directory)
-        self.supervisor = sv.Supervisor(directory, self.ops, state_dir=state_paths.state_dir())
+        self.supervisor = sv.Supervisor(
+            directory, self.ops, state_dir=state_paths.state_dir(), box=_private_notes.default_private_notes()
+        )
         self.ops.supervisor_id = self.supervisor.supervisor_id
         # 会話の状態を持つ管理領域を初回に記録し、コードの位置が変わった後もその領域を使う。  # pyfltr: allow-comment
         scope = self.supervisor.state.service_scope
@@ -473,16 +460,12 @@ class _Loop:
 
     def _requested(self) -> bool:
         st = self.supervisor.state
-        if st.failure_pause_until is not None and time.time() < st.failure_pause_until:
-            return (self.directory / "stop.json").exists()
+        for until in (st.failure_pause_until, st.launch_wait_until):
+            if until is not None and time.time() < until:
+                return (self.directory / "stop.json").exists()
         if st.pending_handoff is not None or st.orchestrator is None:
             return True
-        inbox = self.directory / "inbox"
-        return (
-            (self.directory / "stop.json").exists()
-            or (self.directory / "handoff.json").exists()
-            or (inbox.is_dir() and any(inbox.glob("*.json")))
-        )
+        return (self.directory / "stop.json").exists() or (self.directory / "handoff.json").exists()
 
     def _poll_waiters(self) -> bool:
         if self.supervisor.state.orchestrator is None:

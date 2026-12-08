@@ -18,6 +18,22 @@ def test_mode_is_persisted_without_losing_other_settings(tmp_path, monkeypatch):
     assert json.loads(path.read_text()) == {"base_engine": "codex", "other": {"value": 1}, "dotfiles_mode": "minimal"}
 
 
+def test_default_mode_is_not_pinned_and_clear_returns_to_default(tmp_path, monkeypatch, capsys):
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps({"dotfiles_mode": "minimal", "other": "kept"}))
+    monkeypatch.setattr(dotfiles_mode, "configuration_path", lambda: path)
+    monkeypatch.delenv(dotfiles_mode.MODE_ENV, raising=False)
+    assert dotfiles_mode.select("full") == "full"
+    assert json.loads(path.read_text()) == {"other": "kept"}
+    dotfiles_mode.select("minimal")
+    monkeypatch.delenv(dotfiles_mode.MODE_ENV)
+    assert dotfiles_mode.dispatch_arguments(["config", "set", "dotfiles_mode", "--clear"]) == 0
+    assert json.loads(path.read_text()) == {"other": "kept"}
+    assert "保存値を外した: dotfiles_mode（既定値: full）" in capsys.readouterr().out
+    monkeypatch.delenv(dotfiles_mode.MODE_ENV)
+    assert dotfiles_mode.resolve() == dotfiles_mode.DEFAULT_MODE
+
+
 @pytest.mark.parametrize("value", ["agent", "", "MINIMAL"])
 def test_invalid_mode_leaves_saved_settings_unchanged(value, tmp_path, monkeypatch):
     path = tmp_path / "config.json"

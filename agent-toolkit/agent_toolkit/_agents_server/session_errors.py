@@ -37,6 +37,42 @@ class CandidatesQuotaExhausted(ActionableRuntimeError):
     """全ての起動候補が利用枠（利用上限、取り置き、週次枠の保護）で外れ、`start`が起動できなかった。  pyfltr: allow-comment"""
 
 
+CALLER_EXCLUDED_REASON = "呼出元が`excluded_engines`で外した"
+"""`start`の`excluded_engines`で外した候補の除外理由。  pyfltr: allow-comment
+
+利用枠の理由と同じく、他の候補の不成立が全て利用枠によるかの判定（`CandidatesQuotaExhausted`）からは除く。
+"""
+START_FAILURE_KEY = "start_failure"
+"""起動候補が残らず`start`が起動できなかった時、誤り応答の構造化欄と`start_status`の記録に載せる鍵。  pyfltr: allow-comment
+
+値は`{"kind": <START_FAILURE_KINDS>, "excluded": [{"engine", "model", "effort", "reason"}]}`で、
+呼出元（process-loopのスーパーバイザー）が応答本文を読まずに、利用枠による不成立と他の不成立を区別するために使う。
+"""
+START_FAILURE_KINDS = ("no_candidates", "quota_exhausted", "unavailable")
+"""`no_candidates`は候補の解決で候補が残らない、`quota_exhausted`は試した候補が全て利用枠で外れた、
+`unavailable`は他の理由を含む不成立。  pyfltr: allow-comment
+"""
+
+
+def attach_start_failure(error: BaseException, kind: str, excluded: list[dict[str, typing.Any]]) -> BaseException:
+    if kind not in START_FAILURE_KINDS:
+        raise ValueError(kind)
+    setattr(error, START_FAILURE_KEY, {"kind": kind, "excluded": excluded})
+    return error
+
+
+def start_failure(error: BaseException | None) -> dict[str, typing.Any] | None:
+    """例外とその原因の連鎖から、起動の不成立の構造を探す。  pyfltr: allow-comment"""
+    seen: set[int] = set()
+    while error is not None and id(error) not in seen:
+        seen.add(id(error))
+        value = getattr(error, START_FAILURE_KEY, None)
+        if isinstance(value, dict):
+            return value
+        error = error.__cause__
+    return None
+
+
 class LaunchInputError(ActionableError):
     pass
 

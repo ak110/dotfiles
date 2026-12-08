@@ -625,27 +625,20 @@ def reflection(
     if wait_until is not None and wait_until > now:
         return None, True, None
     waiting_flag = False if waiting == "なし" else None
-    raw = evidence_field(lines, "観測先への反映")
-    if raw is None:
+    # 所属は記録を持つWIで、観測先は記録を書く条件で決まるため、`対象`と`環境`の欄は照合しない。  pyfltr: allow-comment
+    raw = evidence_field(lines, observation_record.REFLECTION_FIELD)
+    if raw is None or observation_record.reflection_problems(raw, now):
         return None, waiting_flag, None
     evidence = json.loads(raw)
-    if not isinstance(evidence, dict) or not all(
-        isinstance(evidence.get(field), str) and evidence[field].strip() for field in ("環境", "結果")
-    ):
-        return None, waiting_flag, None
-    if evidence.get("対象") != scope.repository.key or evidence["環境"] != evidence_field(lines, "観測環境"):
-        return None, waiting_flag, None
-    published = evidence.get("公開HEAD")
+    published = evidence["公開HEAD"]
     integrated = evidence_field(lines, "実装commit")
     if (
-        not isinstance(published, str)
-        or not OID.fullmatch(published)
-        or not integrated
+        not integrated
         or not OID.fullmatch(integrated)
         or ancestry(scope.repository.worktree, integrated, published) != "published"
     ):
         return None, waiting_flag, None
-    reflected_at = read_timestamp(evidence.get("反映確認時刻"), now)
+    reflected_at = read_timestamp(evidence["反映確認時刻"], now)
     if reflected_at is None:
         return None, waiting_flag, None
     return True, waiting_flag, max(reflected_at, wait_until) if wait_until is not None else None

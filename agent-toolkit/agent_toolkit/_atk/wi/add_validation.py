@@ -8,12 +8,13 @@ from agent_toolkit._atk import outcome
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.wi import constants as _constants
 from agent_toolkit._atk.wi import frontmatter as _frontmatter
+from agent_toolkit._atk.wi import observation_record as _observation_record
 from agent_toolkit._atk.wi import uwi_body as _uwi
 from agent_toolkit._atk.wi import waits as _waits
 from agent_toolkit._atk.wi.constants import REPORT_TITLE_PREFIX, WI_TYPE_AWI, WI_TYPE_UWI
 from agent_toolkit._atk.wi.repo import resolve_repo_id_or_raise
 from agent_toolkit._atk.wi.web_input import MissingTargetRepoError, WebInputError
-from agent_toolkit._common import markdown_headings, requirement_units, skill_modes
+from agent_toolkit._common import markdown_headings, prevention_kinds, requirement_units, skill_modes
 from agent_toolkit._plan import review_contract as _review_contract
 from agent_toolkit._plan import structure as _plan_structure
 
@@ -163,6 +164,20 @@ def reject_appendix_headings(message: str) -> None:
     )
 
 
+def reject_appended_reflection(message: str) -> None:
+    now = datetime.datetime.now(datetime.UTC).timestamp()
+    if not (problems := _observation_record.appended_reflection_problems(message, now)):
+        return
+    field = _observation_record.REFLECTION_FIELD
+    raise WebInputError(
+        f"追記を拒否した: 再開記録の`{field}`の書式が誤っている: {'、'.join(problems)}",
+        next_action=(
+            f"`- {field}: {_observation_record.REFLECTION_FORMAT}`の形に直して追記し直す"
+            "（`agent-toolkit:delegate/roles/publication.subagent.md`「延期adoptの終了」）"
+        ),
+    )
+
+
 def check_agent_awi_sections(
     body: str,
     frontmatter: dict[str, object],
@@ -215,6 +230,7 @@ def warn_cause_analysis_format(
     saved = saved_sections.get(_CAUSE_ANALYSIS_HEADING) if saved_sections is not None else None
     if saved is not None and "\n".join(saved).strip() == content.strip():
         return
+    _reject_retired_prevention_kinds(content)
     if errors := _plan_structure.cause_record_errors(content):
         labels = "・".join(f"`{label}:`" for label in _plan_structure.CAUSE_RECORD_REQUIRED_LABELS)
         _report_cause_problem(
@@ -257,6 +273,21 @@ def _warn_recurrence_record(
                 "前回の対策の所在と種類を`agent-basics:bugfix/SKILL.md`「前回の対策を調べる」に従って調べ、"
                 "`## 原因分析`か`## 調査結果と判断根拠`に区分の語で始まる`再発:`の行を置く"
             ),
+        )
+
+
+def _reject_retired_prevention_kinds(content: str) -> None:
+    retired = sorted(
+        {
+            kind
+            for line in _plan_structure.cause_record_lines(content)
+            if line.label == "再発防止" and (kind := prevention_kinds.retired_kind(line.text)) is not None
+        }
+    )
+    if retired:
+        raise WebInputError(
+            "原因分析の`再発防止:`の行が、採る策から外した語" + "・".join(f"`{kind}`" for kind in retired) + "で始まっている",
+            next_action=f"後に残る成果物を変える策を、その種類の語で書き直す（{prevention_kinds.KINDS_GUIDANCE}）",
         )
 
 

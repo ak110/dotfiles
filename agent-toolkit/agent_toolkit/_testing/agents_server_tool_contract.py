@@ -147,6 +147,10 @@ EXPECTED_TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
                 "claude_quota_override": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": None},
                 "command": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": None},
                 "cwd": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": None},
+                "excluded_engines": {
+                    "anyOf": [{"items": {"type": "string"}, "type": "array"}, {"type": "null"}],
+                    "default": None,
+                },
                 "extra_params": {
                     "anyOf": [{"additionalProperties": {"type": "string"}, "type": "object"}, {"type": "null"}],
                     "default": None,

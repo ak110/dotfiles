@@ -109,6 +109,7 @@ def test_line_with_kind_and_summary_is_accepted(tmp_path: pathlib.Path, line: st
         "直しました。\n> 再発防止: 処置済み: 引用した過去の報告",
         "直しました。\n```text\n再発防止: 文書: 例示\n```",
         "直しました。\n再発防止: 今後気を付けます",
+        "直しました。\n再発防止: 手順: 小さな変更では退避を作らない。遠隔ホストの一時物は同じスクリプトで消す",
     ],
 )
 def test_kind_only_quoted_or_kindless_line_counts_as_missing(tmp_path: pathlib.Path, final: str) -> None:

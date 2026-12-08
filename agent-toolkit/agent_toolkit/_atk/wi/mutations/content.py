@@ -495,6 +495,8 @@ def cmd_append(
     entry_type = _wi_entries.entry_type_of(path, normalized)
     _add_validation.reject_appended_placeholders(normalized, message, entry_type=entry_type)
     _add_validation.reject_appendix_headings(message)
+    if entry_type == WI_TYPE_AWI:
+        _add_validation.reject_appended_reflection(message)
     if entry_type == WI_TYPE_AWI and (duplicate := _duplicate_leading_h2(normalized, message)) is not None:
         _outcome.report_failure(
             f"追記を拒否した: 追記の見出し「## {duplicate}」は本文の既存の節と同じです: {path.name}",

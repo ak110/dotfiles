@@ -41,12 +41,13 @@ from agent_toolkit._atk.wait_ci_records import (
     WaitRunListFn,
     _all_completed,
     _emit_cancelled_jobs,
-    _emit_failure_summary,
+    _emit_failures,
     _emit_summary,
     _failure_next_action,
     _failures,
     _finish,
     _forge_error_next_action,
+    _logs_next_action,
     _print,
     _report_new_failures,
     _snapshot_completed,
@@ -226,8 +227,8 @@ def _wait_for_completion(
             return early, runs, elapsed
         if _snapshot_completed(runs, jobs):
             _emit_summary(runs)
-            for failure in _failures(runs, jobs, forge):
-                _emit_failure_summary(*failure)
+            failures = _failures(runs, jobs, forge)
+            saved_logs = _emit_failures(failures, forge)
             if _all_success(runs):
                 return _finish(EXIT_SUCCESS, _NEXT_ACTION_SUCCESS), runs, elapsed
 
@@ -235,7 +236,12 @@ def _wait_for_completion(
                 _emit_cancelled_jobs(runs, jobs, forge, repository)
             if follow_mode or not _all_cancelled(runs):
                 failed_run = next(run for run in runs if run.get("conclusion") != "success")
-                return _finish(EXIT_CI_FAILED, _failure_next_action(failed_run, "run", repository, forge)), runs, elapsed
+                actions = _logs_next_action(failures, saved_logs, repository, forge, known_jobs=failures)
+                if not any(kind == "run" and record is failed_run for record, kind in failures) and not any(
+                    kind == "job" and record.get("runId") == failed_run.get("databaseId") for record, kind in failures
+                ):
+                    actions.append(_failure_next_action(failed_run, "run", repository, forge))
+                return _finish(EXIT_CI_FAILED, "。".join(actions)), runs, elapsed
             return EXIT_CI_FAILED, runs, elapsed
         if elapsed >= timeout:
             message = "後続run追跡タイムアウト" if follow_mode else f"タイムアウト（{timeout:.0f}秒経過）"

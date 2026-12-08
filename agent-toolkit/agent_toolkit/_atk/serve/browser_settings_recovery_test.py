@@ -6,7 +6,7 @@ import threading
 import playwright.async_api
 import pytest
 
-from agent_toolkit._atk import config, config_settings
+from agent_toolkit._atk import config_screen, config_settings
 from agent_toolkit._atk.serve import settings_routes
 from agent_toolkit._atk.serve.browser_settings_test import (  # noqa: F401  # pylint: disable=unused-import
     _open_setting,
@@ -113,7 +113,7 @@ async def test_settings_periodic_read_preserves_draft_and_reports_a_newer_saved_
     await field.fill("draft-host")
     await field.evaluate("field => field.setSelectionRange(2, 5)")
     field_before = await field.evaluate("control => control.getBoundingClientRect().top")
-    config.update_settings({"action": "set", "key": "serve_host", "value": "saved-host"})
+    config_screen.update_settings({"action": "set", "key": "serve_host", "value": "saved-host"})
     await page.clock.fast_forward(30_000)
     expect = playwright.async_api.expect
     result = editor.locator("[data-row-result]")
@@ -143,7 +143,7 @@ async def test_saving_over_an_unseen_change_is_rejected_with_the_latest_value(
     field = editor.get_by_label("browser-test", exact=True)
     await _open_setting(editor)
     await field.fill("draft-host")
-    config.update_settings({"action": "set", "key": "serve_host", "value": "other-host"})
+    config_screen.update_settings({"action": "set", "key": "serve_host", "value": "other-host"})
     await editor.get_by_role("button", name="保存", exact=True).click()
     expect = playwright.async_api.expect
     await expect(editor.get_by_role("alert")).to_contain_text("保存値が他で変更されました。最新の保存値: other-host")
@@ -190,7 +190,7 @@ async def test_settings_search_and_unsaved_navigation(
 async def test_shared_setting_has_one_common_row_and_saves_locally(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, same_shared: bool
 ) -> None:
-    snapshot = config.settings_snapshot(tmp_path)
+    snapshot = config_screen.settings_snapshot(tmp_path)
     shared = snapshot["settings"]["execute_model"]
     shared.update(shared=True, shared_sync=True, saved="claude:sonnet/medium", effective="claude:sonnet/medium")
     snapshot.update(shared_identity="same", hosts=["remote"])
@@ -238,7 +238,7 @@ async def test_retrying_a_failed_host_keeps_editing_in_another_item(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     config_settings.save_config({"remote_hosts": '["cold", "offline"]'})
-    snapshot = config.settings_snapshot(tmp_path)
+    snapshot = config_screen.settings_snapshot(tmp_path)
     unavailable = {"cold", "offline"}
     release = threading.Event()
 

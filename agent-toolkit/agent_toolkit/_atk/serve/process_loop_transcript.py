@@ -17,14 +17,13 @@ import re
 import typing
 from collections.abc import Callable, Iterator
 
-import quart
-
 from agent_toolkit._atk import session_record_format
-from agent_toolkit._atk.loop import runner, state_file
+from agent_toolkit._atk.loop import orchestrator_identity, state_file
 from agent_toolkit._atk.serve.sessions_models import SessionsContext, report_message
-from agent_toolkit._atk.serve.shell_routes import json_no_store, no_store, render_index, safe_base_path, with_assistant_html
-from agent_toolkit._atk.serve.wi_operations import WebApiInputError
 from agent_toolkit._common.session_record_paths import find_session_record
+
+if typing.TYPE_CHECKING:
+    import quart
 
 PAGE_LIMIT = 200
 MAX_PAGE_LIMIT = 500
@@ -168,8 +167,21 @@ def _utterances(engine: str, line: bytes) -> list[dict[str, typing.Any]]:
 def register(
     app: quart.Quart,
     context: SessionsContext,
-    directory: Callable[[], pathlib.Path] = runner.root,
+    directory: Callable[[], pathlib.Path] = orchestrator_identity.supervisor_directory,
 ) -> None:
+    # SSH先のヘルパーはページの読み取りだけを使い、quartを持たない。  pyfltr: allow-comment
+    # 画面の部品は遠隔の読み取りを経て本モジュールへ戻るため、登録の時に読む。  pyfltr: allow-comment
+    import quart  # pylint: disable=import-outside-toplevel
+
+    from agent_toolkit._atk.serve import process_loop_remote  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk.serve.shell_routes import (  # pylint: disable=import-outside-toplevel
+        json_no_store,
+        no_store,
+        render_index,
+        safe_base_path,
+        with_assistant_html,
+    )
+    from agent_toolkit._atk.serve.wi_operations import WebApiInputError  # pylint: disable=import-outside-toplevel
 
     @app.get("/process-loop")
     async def process_loop_index() -> quart.Response:
@@ -181,8 +193,8 @@ def register(
     @app.get("/api/process-loop/transcript")
     async def process_loop_transcript() -> quart.Response:
         arguments = quart.request.args
-        if set(arguments) - {"before", "limit"}:
-            raise WebApiInputError("指定できるqueryはbeforeとlimitだけです")
+        if set(arguments) - {"before", "limit", "host"}:
+            raise WebApiInputError("指定できるqueryはbefore・limit・hostだけです")
         try:
             before = Cursor.parse(arguments["before"]) if "before" in arguments else None
             limit = int(arguments.get("limit", PAGE_LIMIT))
@@ -191,16 +203,28 @@ def register(
         if not 1 <= limit <= MAX_PAGE_LIMIT:
             raise WebApiInputError(f"limitは1から{MAX_PAGE_LIMIT}までで指定してください")
         root = directory()
-        try:
-            page = await asyncio.to_thread(
-                read_page, root, before=before, limit=limit, claude_home=context.claude_home, codex_home=context.codex_home
-            )
-        except ValueError as error:
-            raise WebApiInputError("beforeは前の応答のbeforeをそのまま指定してください") from error
+        running = await asyncio.to_thread(state_file.is_running, root)
+        host = await process_loop_remote.supervisor_host(context, running)
+        if before is not None and "host" in arguments and arguments["host"] != (host or ""):
+            # pyfltr: allow-comment 古い側の位置は読んだホストの記録の中の位置なので、表示するホストが替わったら空で返す。
+            return json_no_store({"events": [], "before": None, "running": running, "host": host})
+        if host is not None:
+            arguments = {"before": None if before is None else str(before), "limit": limit}
+            remote = await process_loop_remote.read(context, host, process_loop_remote.TRANSCRIPT, arguments)
+            events, older, running = remote["events"], remote["before"], remote["running"]
+        else:
+            try:
+                page = await asyncio.to_thread(
+                    read_page, root, before=before, limit=limit, claude_home=context.claude_home, codex_home=context.codex_home
+                )
+            except ValueError as error:
+                raise WebApiInputError("beforeは前の応答のbeforeをそのまま指定してください") from error
+            events, older = page.events, None if page.before is None else str(page.before)
         return json_no_store(
             {
-                "events": with_assistant_html({"events": page.events})["events"],
-                "before": None if page.before is None else str(page.before),
-                "running": runner.is_running(root),
+                "events": with_assistant_html({"events": events})["events"],
+                "before": older,
+                "running": running,
+                "host": host,
             }
         )

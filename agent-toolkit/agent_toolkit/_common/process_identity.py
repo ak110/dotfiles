@@ -1,4 +1,5 @@
 import dataclasses
+import functools
 import math
 import pathlib
 import sys
@@ -10,12 +11,17 @@ import psutil
 _PROC_ROOT = pathlib.Path("/proc")
 
 
+@functools.cache
+def _boot_id(root: pathlib.Path) -> str:
+    return (root / "sys/kernel/random/boot_id").read_text(encoding="ascii").strip()
+
+
 def start_id(process: psutil.Process) -> str | None:
     """Linuxではboot IDと起動ticksを返す。他OSではpsutilの世代識別を使う。"""
     if sys.platform.startswith("linux"):
         if not process.is_running():
             raise psutil.NoSuchProcess(process.pid)
-        boot = (_PROC_ROOT / "sys/kernel/random/boot_id").read_text(encoding="ascii").strip()
+        boot = _boot_id(_PROC_ROOT)
         try:
             stat = (_PROC_ROOT / str(process.pid) / "stat").read_bytes()
         except (FileNotFoundError, ProcessLookupError) as error:

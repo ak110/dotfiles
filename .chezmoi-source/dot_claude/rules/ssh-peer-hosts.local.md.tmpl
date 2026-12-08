@@ -1,29 +1,33 @@
 {{- $hostname := lower .chezmoi.hostname -}}
 {{- /*
-  役割ssh_peers: 互いにsshで接続できる私用のstheno（Windows）とeuryale（Linux）
-  役割とホスト名の対応は.chezmoidata.tomlが定める
-  役割を持たないホストでは出力が空になり、chezmoiは配布先にファイルを作らない
+  接続先（.ssh_rule.targets）ごとのOSとユーザー名と、規範を配る接続元（.ssh_rule.sources）は.chezmoidata.tomlが定める
+  接続元には自分以外の全ての接続先を並べ、接続元でないホストでは出力が空になり、chezmoiは配布先にファイルを作らない
 */ -}}
-{{- if has $hostname .host_roles.ssh_peers -}}
-{{- $peer := "stheno" -}}
-{{- $peerOs := "Windows" -}}
-{{- $peerUser := "ms" -}}
-{{- if eq $hostname "stheno" -}}
-{{- $peer = "euryale" -}}
-{{- $peerOs = "Linux" -}}
-{{- $peerUser = "aki" -}}
+{{- if has $hostname .ssh_rule.sources -}}
+{{- $peers := list -}}
+{{- range $name, $target := .ssh_rule.targets -}}
+{{- if ne $name $hostname -}}
+{{- $peers = append $peers $name -}}
 {{- end -}}
-# ssh-peer-hosts.local.md: 私用2ホストの相互接続
+{{- end -}}
+{{- $hasStheno := has "stheno" $peers -}}
+# ssh-peer-hosts.local.md: 私用ホストへの接続
 
-私用のstheno（Windows）とeuryale（Linux）で、別OSでの調査と認可済みの操作を行う時に使う。
-ユーザーの手を借りずに両OSでの検証やホストごとの操作を済ませ、接続先の既存の作業ツリーを変えないためである。
-両ホストでの結果はこの2環境の結果として記録する。
+このホストから私用ホストへsshで接続し、別OSでの調査と認可済みの操作を行う時に使う。
+ユーザーの手を借りずに別OSでの検証やホストごとの操作を済ませ、接続先の既存の作業ツリーを変えないためである。
+各ホストでの結果は、そのホストの環境の結果として記録する。
 
 ## 接続
 
-接続先は{{ $peer }}（{{ $peerOs }}）で、`ssh {{ $peerUser }}@{{ $peer }}` で接続し、対話なしの鍵認証を使う。
-接続先のユーザー名は手元と異なるため、`ssh`、`scp`、`ssh-unelevated` の接続先には常にユーザー名を付ける。
-{{ if eq $peer "stheno" }}
+接続先は次のとおりで、対話なしの鍵認証を使う。
+接続先のユーザー名は手元と異なりうるため、`ssh`、`scp`、`ssh-unelevated` の接続先には常にユーザー名を付ける。
+{{ range $peers }}{{ $target := index $.ssh_rule.targets . }}
+- {{ . }}（{{ $target.os }}）: `ssh {{ $target.user }}@{{ . }}`
+{{- end }}
+
+{{ if $hasStheno -}}
+sthenoでは次を守る。
+
 - 読み取りは `ssh ms@stheno` で行う。
   既定シェルはcmd.exeで、UACにより昇格している。
   PowerShellで読み取る時は、命令をUTF-16LEのバイト列からBase64へ変換し、`powershell -NoProfile -NonInteractive -EncodedCommand <Base64>` で渡すか、`ssh-unelevated ms@stheno <PowerShellスクリプトのファイル>` を使う。
@@ -55,14 +59,14 @@
 ## ホストごとの操作と確認
 
 ホストごとの手作業（設定、移行、導入、残った設定の除去など）や公開後の確認が必要になったら、必要なホストごとに到達可否を確かめ、到達できる私用ホストではユーザーに作業を頼まずに実施する。
-現在のホストでは直接、もう一方のホストではsshで実施し、結果を記録する。
+現在のホストでは直接、他の接続先ではsshで実施し、結果を記録する。
 
-- もう一方のホストへ接続できない場合や、そこでの操作が失敗した場合は、そのホストの分を実施済みとしない。
+- 接続先へ接続できない場合や、そこでの操作が失敗した場合は、そのホストの分を実施済みとしない。
   行えなかった操作と理由を残作業として報告し、他の環境向けの案内の対象にも含める。
-- `process-wi`の`agent-toolkit:process-wi/references/publishing.md`の「到達可能かつ認可済みの設定・移行はエージェントが実施する」について、両ホストでの手作業と公開後の確認は、以下の制限の範囲で認可済みとする。
+- `process-wi`の`agent-toolkit:process-wi/references/publishing.md`の「到達可能かつ認可済みの設定・移行はエージェントが実施する」について、接続先と現在のホストでの手作業と公開後の確認は、以下の制限の範囲で認可済みとする。
 - 対話的なログインや資格情報の入力など、ユーザーしか行えない操作は除く。
 - 取り消しの難しい操作の確認など、共通規範が操作の種類ごとに求める事前確認は、この認可では省かず共通規範のとおり扱う。
-- 両ホストの`~/dotfiles`はdevelopに追従する。
+- sthenoとeuryaleの`~/dotfiles`はdevelopに追従する。
   developへのpushとCIの成功の後に`update-dotfiles`で取り込めるため、修正の効果はmasterへのリリースを待たずにこの反映の後に確かめる。
   この反映はdotfilesの公開工程の一部で、本節の手作業には含めない。
 - 同節の案内UWIに、必要な環境のうち、エージェントが実施できる私用ホストの分を含めない。

@@ -387,6 +387,11 @@ def _main(
     # Windowsのcp932環境で日本語出力が文字化けする事象を根本回避するためUTF-8を強制する。
     _outcome.force_utf8_stdio()
     raw_argv = argv if argv is not None else sys.argv[1:]
+    if not _output_capture_active and "_ARGCOMPLETE" not in os.environ:
+        from agent_toolkit._atk.loop import orchestrator_identity  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+
+        if (rerun_exit := orchestrator_identity.rerun_as_supervisor(raw_argv)) is not None:
+            sys.exit(rerun_exit)
 
     default_operations = {
         ("config", "repos"): "list",

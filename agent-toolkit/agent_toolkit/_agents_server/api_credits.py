@@ -22,15 +22,10 @@ import pathlib
 import time
 from collections.abc import Callable, Mapping, Sequence
 
-from agent_toolkit._common import runtime_environment, usage_observation
+from agent_toolkit._common import quota_failure, runtime_environment, usage_observation
 from agent_toolkit._common.usage_observation import CREDIT_SHORTAGE_TTL_SECONDS as CREDIT_SHORTAGE_TTL_SECONDS
 
-_CREDIT_SHORTAGE_MARKERS = (
-    "credit balance is too low",
-    "credit balance too low",
-    "billing_error",
-    "insufficient credits",
-)
+_CREDIT_SHORTAGE_MARKERS = quota_failure.CREDIT_SHORTAGE_MARKERS
 """Claude APIの残高不足を示すエラーの文言（小文字）。利用上限の文言は含めない。"""
 
 _observations: dict[str, float] = {}

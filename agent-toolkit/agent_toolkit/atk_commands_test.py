@@ -8,7 +8,10 @@ import pathlib
 import pytest
 
 from agent_toolkit import atk
+from agent_toolkit._atk.loop import message_box
+from agent_toolkit._common.private_notes import PRIVATE_NOTES_ENV
 from agent_toolkit._testing.atk_support import _assert_review_table_recovery_error, _isolate_agent_and_managed_temp_environment
+from agent_toolkit._testing.message_box_support import clone
 
 __all__ = ["_isolate_agent_and_managed_temp_environment"]
 
@@ -26,7 +29,7 @@ def test_process_loop_commands_only_accept_the_current_orchestrator(
     for argv, code, expected in (
         (["status"], 0, "スーパーバイザー: 停止"),
         (["handoff", "--file", str(note)], 2, "今のオーケストレーターの会話だけ"),
-        (["exec", "--", "lane", "list"], 2, "今のオーケストレーターの会話だけ"),
+        (["exec", "--", "lane", "list"], 2, "今のオーケストレーターの会話からのatkの操作だけ"),
         (["stop"], 0, "スーパーバイザーは止まっている"),
     ):
         with pytest.raises(SystemExit) as exc_info:
@@ -40,25 +43,29 @@ def test_process_loop_commands_only_accept_the_current_orchestrator(
     assert not (tmp_path / "private-notes").exists()
 
 
-def test_tell_reaches_the_supervisor_inbox_only_from_a_user_conversation(
+def test_tell_reaches_the_shared_box_only_from_a_user_conversation(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """ユーザーの会話からのtellは受付箱へ届き、委譲先（オーケストレーター・担当）からのtellは拒む。  pyfltr: allow-comment"""
-    inbox = tmp_path / "state" / "agent-toolkit" / "process-loop" / "supervisor" / "inbox"
+    """ユーザーの会話からのtellはprivate-notesの共有の受付へ届き、委譲先（オーケストレーター・担当）からのtellは拒む。
+
+    pyfltr: allow-comment
+    """
+    notes = clone(tmp_path, "host")
+    monkeypatch.setenv(PRIVATE_NOTES_ENV, str(notes))
     monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
     monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
     with pytest.raises(SystemExit) as exc_info:
         atk.main(["wi", "process-loop", "tell", "lane-01を打ち切る"], home=tmp_path)
     assert exc_info.value.code == 0
-    assert "次のatk wi process-loop runの後に届く" in capsys.readouterr().out
-    assert [json.loads(path.read_text(encoding="utf-8"))["text"] for path in inbox.glob("*.json")] == ["lane-01を打ち切る"]
+    assert "private-notesへpushした" in capsys.readouterr().out
+    assert [raw["text"] for raw in message_box.read_messages(notes).values()] == ["lane-01を打ち切る"]
 
     monkeypatch.setenv("AGENT_TOOLKIT_OWNER_SESSION", "supervisor")
     with pytest.raises(SystemExit) as exc_info:
         atk.main(["wi", "process-loop", "tell", "委譲先からの伝言"], home=tmp_path)
     assert exc_info.value.code == 2
     assert "ユーザーが起動した会話だけ" in capsys.readouterr().err
-    assert len(list(inbox.glob("*.json"))) == 1
+    assert len(message_box.read_messages(notes)) == 1
 
 
 def test_review_table_subcommands_are_public() -> None:

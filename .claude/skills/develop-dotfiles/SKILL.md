@@ -55,7 +55,7 @@ Antigravityの観測と再検証は`docs/development/audit-records-antigravity.m
 
 レーン数の上限と費用の要件は`agent-toolkit:process-wi/SKILL.md`「レーン分けと配分」に従い、その枠内で配分・順序・共有検証と成功の再利用を比べる。
 方式・性能の全量比較の計測は共有実行枠を占めるため必須検証と重ならない時間へ置き（本書「検証コマンドの実行」）、別セッションの計測はその担当と合意した空き時間で行う。
-内部担当の同時数は、マシン全体の委譲先の上限（`atk config`の`agents_concurrency`。初期値は論理CPU数×2.5）を超えて見込まない。
+内部担当の同時数は、マシン全体の委譲先の上限（`atk config`の`agents_concurrency`。初期値は論理CPU数×1.5）を超えて見込まない。
 計測範囲は`.chezmoi-source/dot_claude/docs/session-review-dotfiles.md`「セッションの所要時間目標」、比較の基準値は`docs/development/design-session-review-materials.md`「所要分析の基準値」に従う。
 
 ## コミットメッセージ方針
@@ -173,7 +173,9 @@ UI・ブラウザー経由のサーバー処理・静的資産・実ブラウザ
 - 配布パッケージのバージョンの指定を変えたら、post-applyの`uv tool install`を実際に確かめる`uv run --frozen pytest -v -p no:cacheprovider install_sh_test.py`を含める。
   指定は`agent-toolkit/.mcp.json`と生成物、直下の`pyproject.toml`と`agent-toolkit/scripts/launch.py`の`dependencies`、`.chezmoi-source/`の導入・更新処理が渡す値である。
 - Function hooksモジュール（`agent-toolkit/hooks/`の`*.ts`・`*.tsx`）: 変更パスを渡した`pyfltr run`で`function-hooks-types`を実行する。
-  CIは生成型を用意しないため、Claude Codeの`plugin-authoring`で生成した`claude-code.d.ts`を環境変数`FUNCTION_HOOKS_TYPES`へ絶対パスで渡す（一時設定と生成型はcommitしない）。
+  CIは生成型を用意しない。
+  検査はPATH上の`claude`と同じバージョンの`plugin-authoring`の型を一時領域から自動で探し、見つからない時は出力が実行中のセッションのバージョンに応じた次の操作と、使える別バージョンの型のパスを示す（一時設定と型はcommitしない）。
+  使用した全ての型が同じバージョンだと確かめられない成功は暫定であり、本書「push前のチェックとCIだけが実行するチェック」の手順2のとおり確かめ直す。
   モジュールのテストは`claude plugin test <worktree>/agent-toolkit`（引数はプラグインのルート）で実行する。
 - CIのコンテナージョブで`uv sync`が読む入力を変えたら、`make ci-deps-check`を実行する。
   入力は`.python-version`、`ci.yaml`のmatrixのPythonのバージョンと「ネイティブ依存インストール」ステップ、直下の`uv.lock`と`pyproject.toml`の依存の宣言・`[tool.uv]`で、lockだけの更新を含む。
@@ -240,6 +242,10 @@ Codexで共有枠を取るpyfltr検証は、操作例2（`.claude/skills/develop
 6. commitする（操作例3で先に静的検証した記録の絶対パスを`DOTFILES_PRECOMMIT_STATIC_RECORD`へ渡すと、indexと実効設定が一致する限りその検査を省く）。
    commit後、初回の実行レビューへ結果を渡す前に、追跡ファイルに未commitの差分が無い状態で操作例4の`--review-static`を実行し、成功記録を渡す（レーンとimplementのどちらも通る）。
    関所は変更ファイルのlint（textlint、文書量の上限、`verification-sync`を含む）、リポジトリ全体の型検査（ty）、常時対象の横断テストを順に実行し、代用できるのは同じHEADの`--review-static`の成功記録だけである。
+   その前に`scripts/removed_names_check.py`が、`.py`で撤去・改名したPythonの定義名への残った参照（`mock.patch`の対象パスなどの文字列を含む）を探す。
+   元の定義を指すと静的に解決できた参照（定数で書いた属性・import・対象パス）があれば、試験が実行しない関数本体の中でも止まるので、統合準備の前に直す。
+   同名の一致は調査候補として表示するだけで続行するため、別の定義を指すかを読んで確かめる（Python以外の定義は対象外）。
+   実行時に名前を組み立てる参照（文字列の連結で作る属性名や対象パスなど）は解決できず候補にも出ないことがあるため、そうした箇所は自分で確かめる。
    post-applyの工程表の試験（`pytools/post_apply_steps_test.py`）は関所で拾わないため、post-applyの工程を変えたら変更範囲の検証で選ぶ。
    レビュー指摘の修正をcommitしたら、統合準備の報告の前に統合入力のHEADで同じ関所を再実行する。
 7. 統合の最終検証は本書「統合の最終検証」に従う。
@@ -340,7 +346,13 @@ push前の検証は`agent-toolkit:publish-changes/SKILL.md`「検証とCI」に�
 
 1. `make sync`で仮想環境を`uv.lock`と`.python-version`へ合わせる。
 2. `uv run --frozen pyfltr run --commands=function-hooks-types`を単独で先に実行する。
-   型が未展開で終了2になったら、本書「変更範囲の検証の値」のFunction hooksモジュールの項のとおり型を`FUNCTION_HOOKS_TYPES`で渡して再実行する。
+   型が未展開で止まったら（検査コマンドの終了コード2。pyfltrの`command`レコードの`rc`で、pyfltr全体の終了コードは1）、出力が示す操作を取って同じコマンドを再実行する。
+   push前の成功記録にするのは、出力に「型のバージョン確認: 使用した全ての型がPATH上のClaude Codeと一致 <版>」の行がある終了0だけとする。
+   pyfltrのJSONLの既定出力は成功時に検査の出力を出さない。
+   そのため、pyfltrの終了0と、検査コマンドの生出力にその行があることの両方を確かめる。
+   生出力は`header`レコードの`run_id`を渡した`uv run --frozen pyfltr show-run <run_id> --commands=function-hooks-types --output`で読む。
+   その行が無い終了0（別のバージョンか版の分からない型が混じる）は暫定であり、同じバージョンの型で再実行する（できなければ暫定の結果と理由を返す）。
+   同じtreeの成功を再利用する時は、その行の版が今の`claude --version`と同じことを確かめ、異なれば再実行する。
 3. `uv run --frozen pyfltr run --commands=claude-plugin-validate`を実行し、結果を確かめてから公開へ進む。
    CIとローカルの担当の一覧は`.claude/skills/develop-dotfiles/references/verification-publishing.md`にある。
    `statusline-version`はCIのジョブが、`plugin-version`はリリースPRのCIと`scripts/release_dotfiles.py prepare`が確かめるため、手元では実行しない。

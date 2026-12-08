@@ -226,7 +226,12 @@ async def test_api_returns_pages_and_supervisor_state(tmp_path: pathlib.Path) ->
     supervisor, _ = _setup(tmp_path)
     app = quart.Quart(__name__)
     context = typing.cast(
-        "SessionsContext", type("Context", (), {"claude_home": tmp_path / "claude", "codex_home": tmp_path / "codex"})
+        "SessionsContext",
+        type(
+            "Context",
+            (),
+            {"claude_home": tmp_path / "claude", "codex_home": tmp_path / "codex", "remote_hosts": (), "hostname": "here"},
+        ),
     )
     shell_routes.register_error_handlers(app)
     process_loop_transcript.register(app, context, directory=lambda: supervisor)
@@ -238,6 +243,6 @@ async def test_api_returns_pages_and_supervisor_state(tmp_path: pathlib.Path) ->
 
     assert [event["text"] for event in first["events"]] == ["g3-起こし5", "g3-応答5"]
     assert first["events"][1]["html"] == "<p>g3-応答5</p>\n"
-    assert first["running"] is False
+    assert first["running"] is False and first["host"] is None
     assert [event["text"] for event in second["events"]] == ["g3-起こし4", "g3-応答4"]
     assert rejected.status_code == 400

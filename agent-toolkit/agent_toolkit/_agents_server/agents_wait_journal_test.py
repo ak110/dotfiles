@@ -133,7 +133,11 @@ def test_notice_is_announced_once_and_its_body_is_not_recorded(wait_environment,
     assert code == 0
     assert [notice["body"] for notice in rows[0]["notices"]] == ["途中経過"]
     assert _wait(capsys)[0] == 3
-    assert "途中経過" not in wait_journal.journal_path("root-session", tmp_path).read_text(encoding="utf-8")
+    journal = wait_journal.journal_path("root-session", tmp_path)
+    assert "途中経過" not in journal.read_text(encoding="utf-8")
+    recorded = wait_journal.entries(journal)[0]["row"]["notice_path"]
+    assert pathlib.Path(recorded).read_text(encoding="utf-8") == "途中経過", "スーパーバイザーが本文を届けられる"
+    assert "notice_path" not in rows[0], "呼び出し元への出力は変えない"
 
 
 def test_wait_stopped_after_the_journal_only_removes_the_original(wait_environment, tmp_path, capsys):

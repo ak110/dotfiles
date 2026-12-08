@@ -108,7 +108,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--review-static",
         metavar="BASE",
-        help="着手時のコミットからHEADまでに変わったファイルのlint、リポジトリ全体の型検査、横断の不変条件の試験を初回実行レビューの前に実行する。",
+        help=(
+            "着手時のコミットからHEADまでに.pyで撤去・改名したPythonの定義名への残った参照の検査"
+            "（元の定義を指すと静的に解決できた参照だけで止め、同名の候補は表示して続行する。"
+            "実行時に組み立てる名前は解決できない）、変わったファイルのlint、"
+            "リポジトリ全体の型検査、横断の不変条件の試験を初回実行レビューの前に実行する。"
+        ),
     )
     parser.add_argument(
         "--integration",
@@ -396,11 +401,29 @@ def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, 
         timeout=_QUERY_TIMEOUT_SECONDS,
     ).stdout
     paths = [str(path) for name in changes.split(b"\0") if name and (path := root / os.fsdecode(name)).is_file()]
+    deleted = False
     direct: set[str] = set()
     if tests:
         selected, direct = _importing_tests(root, commit)
         paths.extend(path for path in selected if path not in paths)
-    if not paths:
+    else:
+        import removed_names_check  # noqa: PLC0415
+
+        removed = removed_names_check.check(root, commit)
+        if text := removed_names_check.render(removed):
+            print(text)
+        if removed.blocking:
+            return 1
+        deleted = bool(
+            git_command.run(
+                ["diff", "--no-ext-diff", "--no-renames", "--name-only", "--diff-filter=D", commit, "HEAD", "--"],
+                root,
+                capture_output=True,
+                check=True,
+                timeout=_QUERY_TIMEOUT_SECONDS,
+            ).stdout.strip()
+        )
+    if not paths and not deleted:
         print(f"{label}: 検査対象の変更ファイルなし")
         return 0
     config = load_config(config_dir=root)
@@ -431,7 +454,7 @@ def _run_review_static(
     pyfltr: allow-comment
     """
     with execution_slot.hold(label=label, on_wait=functools.partial(_notify_slot_wait, label)):
-        if lint := _run_pyfltr(root, executable, [*excluded, "ty"], paths):
+        if paths and (lint := _run_pyfltr(root, executable, [*excluded, "ty"], paths)):
             return lint
         if typed := _run_pyfltr(root, executable, [name for name in config.commands if name != "ty"], []):
             return typed

@@ -1,5 +1,6 @@
 """スーパーバイザーの常駐ループが、WIの所有の照合を定期的に行う。  pyfltr: allow-comment
 
+オーケストレーターのatkの操作はスーパーバイザーの会話IDで動く（`orchestrator_identity.py`）。
 所有の照合（`lease.reconcile`）は`atk wi list`・`atk status`・agents_serverの照会でも実行するが、
 照会する主体が居ない時間にも、所有者が終わった項目をinboxへ戻すため、スーパーバイザーが定期的に行う。
 照会者はスーパーバイザーの会話ID（`supervisor_id`）とし、旧版の`lease`をスーパーバイザーの会話IDで持つ項目を

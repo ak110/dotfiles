@@ -580,3 +580,34 @@ def test_overrun_without_a_live_lane_shows_the_registered_lane(monkeypatch: pyte
     text = progress_status.format_text(report)
     assert "20261207-111900-001.md（経過28912秒、中央値11037秒、lane-10）" in text
     assert "20261207-120000-001.md（経過28912秒、中央値11037秒、レーン未確認）" in text
+
+
+def test_released_cli_left_alive_is_reported_with_its_location(tmp_path: pathlib.Path) -> None:
+    """解放した登録に載ったCLIが生きていれば、要対応にpid・session・作業ディレクトリ・所有世代が出る。  pyfltr: allow-comment"""
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
+    try:
+        cli = session_registry.ProcessIdentity.of(child.pid)
+        owner = session_registry.owner_process()
+        assert cli is not None and owner is not None
+        session_registry.publish(
+            "left-cli",
+            state=session_registry.PublicationState.RESULT_COMPLETED,
+            cwd=str(tmp_path),
+            processes=(owner, cli),
+        )
+        assert session_registry.release("left-cli", reason="retention_expired")
+        report = progress_status.Report(freshness={"checked_at": "2026-12-08T09:00:00+09:00"})
+        progress_status._released_leftovers(report)  # pylint: disable=protected-access
+        [issue] = report.attention
+        assert (issue["kind"], issue["session_id"], issue["pid"], issue["cwd"]) == (
+            "released_delegate_leftover",
+            "left-cli",
+            child.pid,
+            str(tmp_path),
+        )
+        assert "service" in issue
+        text = progress_status.format_text(report)
+        assert f"pid={child.pid}" in text and "left-cli" in text and str(tmp_path) in text
+    finally:
+        child.kill()
+        child.wait(10)

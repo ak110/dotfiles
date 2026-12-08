@@ -30,6 +30,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 from agent_toolkit._atk import session_record_format  # noqa: E402  # pylint: disable=wrong-import-position
 from agent_toolkit._atk.serve import (  # noqa: E402  # pylint: disable=wrong-import-position
     agent_records,
+    process_loop_remote,
     session_parents,
     session_watch,
     sessions_models,
@@ -301,6 +302,8 @@ def _handle_request(
             return {"type": "response", "id": req_id, "ok": True, **payload}
         if op == "read":
             return {"type": "response", "id": req_id, "ok": True, **_read_payload(str(req.get("path", "")))}
+        if op in process_loop_remote.OPS:
+            return {"type": "response", "id": req_id, "ok": True, **process_loop_remote.payload(op, req)}
         return {"type": "response", "id": req_id, "ok": False, "error": f"unknown op: {op}"}
     except Exception as error:  # noqa: BLE001  # RPC境界。失敗を応答の失敗情報へ変換する
         return {
@@ -355,11 +358,14 @@ def _serve() -> int:
     記録の全件を走査する一覧と検索は初回に数十秒かかる（2026-12-05のeuryaleで一覧88秒、エージェント一覧0.4秒）。
     エージェント一覧と記録1件の読み取りは別の列で処理し、走査の完了待ちで操作ごとの応答上限を超えないようにする。
     走査の列は索引を共有するため直列に保つ。応答の順序は要求と一致しなくてよく、呼び出し側はidで対応付ける。
+    process-loopの集計はヘルパーのホストのatkを起動して最長50秒かかるため、さらに別の列で1件ずつ処理し、
+    稼働の照会（5秒の上限）と記録の読み取りを待たせない。
     """
     watch, tracker = _start_watch()
     index = session_watch.RecordSummaryIndex()
     scans = concurrent.futures.ThreadPoolExecutor(max_workers=1)
     reads = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+    collects = concurrent.futures.ThreadPoolExecutor(max_workers=1)
     closed = threading.Event()
 
     def respond(req: dict[str, typing.Any]) -> None:
@@ -381,12 +387,14 @@ def _serve() -> int:
             except json.JSONDecodeError as error:
                 _emit({"type": "response", "id": -1, "ok": False, "error": f"json: {error}"})
                 continue
-            (scans if isinstance(req, dict) and req.get("op") in _SCAN_OPS else reads).submit(respond, req)
+            op = req.get("op") if isinstance(req, dict) else None
+            (scans if op in _SCAN_OPS else collects if op == process_loop_remote.STATUS else reads).submit(respond, req)
     except BrokenPipeError:
         return 0
     finally:
         scans.shutdown()
         reads.shutdown()
+        collects.shutdown()
         if watch is not None:
             watch.stop()
     return 0
@@ -402,6 +410,8 @@ def _single_read(op: str) -> dict[str, typing.Any] | None:
         return _read_payload(sys.argv[2])
     if op in {"agents-list", "agents-list-all"}:
         return _agents_payload(op)
+    if op in process_loop_remote.OPS:
+        return process_loop_remote.payload(op, process_loop_remote.cli_args(op, sys.argv[2:]))
     return None
 
 

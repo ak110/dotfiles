@@ -528,7 +528,19 @@ class ServiceManagers:
         # 毎巡（1秒）同じ例外の全文を記録するとログが埋まるため、失敗の種類が変わった時と回復した時だけ記録する。
         migration_failure: tuple[str, str] | None = None
         repeated_failures = 0
+        next_full = 0.0
+        allow_resume = True
+        awaiting = False
         while True:
+            if awaiting and asyncio.get_running_loop().time() < next_full:
+                try:
+                    awaiting = await self._advance_auto_resume(allow_resume)
+                except Exception:  # noqa: BLE001  # 監視ループの境界。例外ログに残し次の巡回で再確認する
+                    _LOG.exception("自動再開の待ちの前進が失敗しました。次の巡回で再確認します")
+                    awaiting = False
+                await asyncio.sleep(0.1 if awaiting else max(0.0, next_full - asyncio.get_running_loop().time()))
+                continue
+            next_full = asyncio.get_running_loop().time() + 1.0
             try:
                 owners = {}
                 active = 0
@@ -579,24 +591,33 @@ class ServiceManagers:
                     if migration_failure is not None:
                         _LOG.info("世代移行の確認が回復しました（連続失敗%d回）。自動再開を再開します", repeated_failures)
                         migration_failure, repeated_failures = None, 0
-                for conversation in tuple(self.conversations.values()):
-                    with self._bound(conversation):
-                        if allow_resume:
-                            gate = conversation.runtime.gate if conversation.runtime else None
-                            try:
-                                async with gate.admit(new_turn=True) if gate else contextlib.nullcontext():
-                                    awaiting |= await conversation.manager._process_auto_resume(process_controls=False)
-                            except service_turns.MoveRequired:
-                                pass
-                        if heartbeat and not any(identifier in active_controls for identifier in conversation.manager.sessions):
-                            await conversation.manager.refresh_control_heartbeat()
+                awaiting = await self._advance_auto_resume(allow_resume)
+                if heartbeat:
+                    for conversation in tuple(self.conversations.values()):
+                        with self._bound(conversation):
+                            if not any(identifier in active_controls for identifier in conversation.manager.sessions):
+                                await conversation.manager.refresh_control_heartbeat()
                 if heartbeat:
                     next_heartbeat = asyncio.get_running_loop().time() + status_file.HEARTBEAT_INTERVAL_SECONDS
                 await self._collect_disconnected_conversations()
             except Exception:  # noqa: BLE001  # 監視ループの境界。例外ログに残し次の巡回で再確認する
                 _LOG.exception("共有監視の1巡が失敗しました。所有状態を保持して次の巡回で再確認します")
                 awaiting = False
-            await asyncio.sleep(0.1 if awaiting else 1.0)
+            await asyncio.sleep(0.1 if awaiting else max(0.0, next_full - asyncio.get_running_loop().time()))
+
+    async def _advance_auto_resume(self, allow_resume: bool) -> bool:
+        awaiting = False
+        if not allow_resume:
+            return awaiting
+        for conversation in tuple(self.conversations.values()):
+            with self._bound(conversation):
+                gate = conversation.runtime.gate if conversation.runtime else None
+                try:
+                    async with gate.admit(new_turn=True) if gate else contextlib.nullcontext():
+                        awaiting |= await conversation.manager._process_auto_resume(process_controls=False)
+                except service_turns.MoveRequired:
+                    pass
+        return awaiting
 
     async def _process_control(
         self, conversation: Conversation | None, path: pathlib.Path, payload: dict, *, effort_request: bool

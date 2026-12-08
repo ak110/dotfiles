@@ -414,9 +414,10 @@ def _registry_state(session_id: str) -> str:
 
 def _supervisor_state() -> tuple[str | None, bool]:
     from agent_toolkit._atk.loop import runner as _loop_runner  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk.loop import state_file as _loop_state_file  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
 
     directory = _loop_runner.root()
-    return _supervisor_id(), _loop_runner.is_running(directory)
+    return _supervisor_id(), _loop_state_file.is_running(directory)
 
 
 def _process_alive(identity: ProcessIdentity) -> bool | None:

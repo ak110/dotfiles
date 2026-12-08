@@ -41,7 +41,7 @@ CI失敗のAWIは原因に合う担当（CI修正）へ、取り込んだIssue�
 `action`は最後の1件だけを保つため項目ごとに分けず、500文字に収まらなければ種別ごとの件数と打ち手を書く。
 `other_host`の項目は選定の対象にせず、戻さない。
 
-続けて`atk wi process-loop exec -- status`で、取り込み先ごとのレーン数・通常のレーンのWI件数・未割当の件数と指摘を読む。
+続けて`atk status`で、取り込み先ごとのレーン数・通常のレーンのWI件数・未割当の件数と指摘を読む。
 指摘`lane_underfilled`か`lane_capacity_idle`が出ていれば、待っている関連するWIを既存レーンへ合流させるか、まとめたレーンを起動するかを決める。
 件数の基本と合流の条件は`agent-toolkit:process-wi/SKILL.md`「レーン分けと配分」に従う。
 
@@ -51,6 +51,6 @@ CI失敗のAWIは原因に合う担当（CI修正）へ、取り込んだIssue�
 
 ## 公開待ちと放置されたレーン（`publication`）
 
-全所有分のレーン（`atk wi process-loop exec -- lane delete --list`）と各リポジトリのGitの事実から、統合済みで未公開の変更と、担当が終わったまま片付いていないレーンを確かめる。
+全所有分のレーン（`atk lane delete --list`）と各リポジトリのGitの事実から、統合済みで未公開の変更と、担当が終わったまま片付いていないレーンを確かめる。
 公開待ちは`agent-toolkit:process-wi/SKILL.md`「公開の時機と単位（オーケストレーターの判断基準）」に照らして公開担当を起動するか待つかを決める。
 放置されたレーンは`agent-toolkit:process-loop/references/resource-recovery.md`で片付ける。

@@ -14,12 +14,12 @@ from agent_toolkit._atk import (
     config_accounts,
     config_repositories,
     config_repository_readers,
+    config_screen,
     config_settings,
     config_shared_merge,
     config_shared_migration,
     git_sync,
 )
-from agent_toolkit._atk import config as config_module
 from agent_toolkit._atk.wi import background_sync
 from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._common.next_action import ActionableError
@@ -170,7 +170,7 @@ def _recover(notes: pathlib.Path, via: str, monkeypatch: pytest.MonkeyPatch) -> 
         assert background_sync.run(notes)
         assert background_sync.read_status(notes)["state"] == "synced"
     else:
-        config_module.update_settings({"action": "set", "key": "session_review_auto_start", "value": "false"})
+        config_screen.update_settings({"action": "set", "key": "session_review_auto_start", "value": "false"})
 
 
 def _shared(remote: pathlib.Path) -> dict[str, str]:
@@ -181,9 +181,9 @@ def test_short_names_share_without_changing_the_existing_registry(clones, monkey
     remote, notes, other = clones
     repo = "github.com/team/long-repo"
     monkeypatch.setattr(config_repository_readers, "require_compatible_readers", lambda *_args, **_kwargs: None)
-    config_module.update_settings({"action": "repo", "operation": "add", "repo": repo, "edit": "awi"})
+    config_screen.update_settings({"action": "repo", "operation": "add", "repo": repo, "edit": "awi"})
     base = _shared(remote)
-    config_module.update_settings({"action": "repo", "operation": "set", "repo": repo, "short_name": "共有"})
+    config_screen.update_settings({"action": "repo", "operation": "set", "repo": repo, "short_name": "共有"})
     assert _shared(remote) == base
     name = config_repositories.shared_short_name_path(notes / "atk-config.json", repo)
     assert config_repositories.read_short_name(name) == {"name": "共有"}
@@ -193,7 +193,7 @@ def test_short_names_share_without_changing_the_existing_registry(clones, monkey
         registered = config_settings.repository_settings(check_paths=False, read_only=True)
         assert registered[repo]["short_name"] == "共有"
         assert registered[repo]["edit"] == "awi"
-    config_module.update_settings({"action": "repo", "operation": "set", "repo": repo, "short_name": ""})
+    config_screen.update_settings({"action": "repo", "operation": "set", "repo": repo, "short_name": ""})
     assert config_repositories.read_short_name(name) == {}
     assert _shared(remote) == base
 
@@ -205,7 +205,7 @@ def test_only_short_name_is_saved_while_repository_changes_are_blocked(clones, m
     base_args = {"action": "repo", "repo": repo}
     with monkeypatch.context() as ready:
         ready.setattr(config_repository_readers, "require_compatible_readers", lambda *_args, **_kwargs: None)
-        config_module.update_settings({**base_args, "operation": "add", "edit": "awi"})
+        config_screen.update_settings({**base_args, "operation": "add", "edit": "awi"})
     before_shared = _shared(remote)
     local_file = config_settings.config_file_path()
     local_before = local_file.read_bytes() if local_file.is_file() else None
@@ -216,15 +216,15 @@ def test_only_short_name_is_saved_while_repository_changes_are_blocked(clones, m
     monkeypatch.setattr(config_repository_readers, "require_compatible_readers", unavailable)
     unchanged = {"edit": "awi", "process_loop": False} if resend else {}
     change_name = {**base_args, "operation": "set", **unchanged, "short_name": "表示"}
-    config_module.update_settings(change_name)
+    config_screen.update_settings(change_name)
     short_name = config_repositories.shared_short_name_path(notes / "atk-config.json", repo)
     assert config_repositories.read_short_name(short_name) == {"name": "表示"}
     with pytest.raises(ActionableError, match="登録変更を保留"):
-        config_module.update_settings({**change_name, "edit": "allow", "short_name": "保存しない"})
+        config_screen.update_settings({**change_name, "edit": "allow", "short_name": "保存しない"})
     assert config_repositories.read_short_name(short_name) == {"name": "表示"}
     with pytest.raises(ValueError, match="未登録"):
-        config_module.update_settings({**change_name, "repo": "github.com/team/unregistered"})
-    config_module.update_settings({**change_name, "short_name": ""})
+        config_screen.update_settings({**change_name, "repo": "github.com/team/unregistered"})
+    config_screen.update_settings({**change_name, "short_name": ""})
     assert config_repositories.read_short_name(short_name) == {}
     assert _shared(remote) == before_shared
     assert (local_file.read_bytes() if local_file.is_file() else None) == local_before
@@ -236,12 +236,12 @@ def test_short_name_sync_failure_is_not_reported_as_saved(clones, monkeypatch) -
     base_args = {"action": "repo", "repo": repo}
     with monkeypatch.context() as ready:
         ready.setattr(config_repository_readers, "require_compatible_readers", lambda *_args, **_kwargs: None)
-        config_module.update_settings({**base_args, "operation": "add", "edit": "awi"})
+        config_screen.update_settings({**base_args, "operation": "add", "edit": "awi"})
     before_shared = _shared(remote)
     before_remote = git_repository.git_output(remote, "rev-parse", "main")
     monkeypatch.setattr(config_shared_migration, "_push_pending", lambda *_args, **_kwargs: False)
     with pytest.raises(ActionableError, match="共有先へ同期できていない"):
-        config_module.update_settings({**base_args, "operation": "set", "short_name": "未同期"})
+        config_screen.update_settings({**base_args, "operation": "set", "short_name": "未同期"})
     assert _shared(remote) == before_shared
     assert git_repository.git_output(remote, "rev-parse", "main") == before_remote
 
@@ -250,7 +250,7 @@ def test_cli_reports_short_name_instead_of_repository_registration(clones, monke
     repo = "github.com/team/long-repo"
     with monkeypatch.context() as ready:
         ready.setattr(config_repository_readers, "_prepare", lambda: config_repository_readers._ReaderReadiness.READY)
-        config_module.update_settings({"action": "repo", "repo": repo, "operation": "add", "edit": "awi"})
+        config_screen.update_settings({"action": "repo", "repo": repo, "operation": "add", "edit": "awi"})
     monkeypatch.setattr(config_repository_readers, "_prepare", lambda: config_repository_readers._ReaderReadiness.LEGACY_IN_USE)
     capsys.readouterr()
     with pytest.raises(SystemExit, match="2"):
@@ -270,7 +270,7 @@ def test_first_short_name_writes_on_separate_hosts_do_not_conflict(clones, monke
     first, second = ("github.com/team/one", "github.com/team/two")
     monkeypatch.setattr(config_repository_readers, "require_compatible_readers", lambda *_args, **_kwargs: None)
     for repo in (first, second):
-        config_module.update_settings({"action": "repo", "operation": "add", "repo": repo, "edit": "awi"})
+        config_screen.update_settings({"action": "repo", "operation": "add", "repo": repo, "edit": "awi"})
     registry = _shared(remote)
     git_repository.run_git(other, "pull", "--ff-only")
     push = config_shared_migration._push_pending
@@ -282,11 +282,11 @@ def test_first_short_name_writes_on_separate_hosts_do_not_conflict(clones, monke
             interleaved = True
             with monkeypatch.context() as second_host:
                 second_host.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(other))
-                config_module.update_settings({"action": "repo", "operation": "set", "repo": second, "short_name": "別"})
+                config_screen.update_settings({"action": "repo", "operation": "set", "repo": second, "short_name": "別"})
         return push(root, allow_offline=allow_offline)
 
     monkeypatch.setattr(config_shared_migration, "_push_pending", push_with_another_host)
-    config_module.update_settings({"action": "repo", "operation": "set", "repo": first, "short_name": "共通"})
+    config_screen.update_settings({"action": "repo", "operation": "set", "repo": first, "short_name": "共通"})
     assert interleaved and not git_sync.is_rebase_in_progress(notes)
     git_repository.run_git(other, "pull", "--ff-only")
     for clone in (notes, other):
@@ -447,6 +447,6 @@ def test_engine_order_from_a_stale_clone_reorders_other_hosts_models(clones) -> 
     remote, _, other = clones
     _push_from_other(other, {"review_model": _REMOTE_VALUE})
     name = next(iter(config_settings.ENGINE_ORDERS))
-    config_module.update_settings({"action": "engine-order", "engine_order": name})
+    config_screen.update_settings({"action": "engine-order", "engine_order": name})
     expected = config_settings.engine_order_models(name, {"review_model": _REMOTE_VALUE})["review_model"]
     assert _shared(remote)["review_model"] == expected == _REMOTE_VALUE

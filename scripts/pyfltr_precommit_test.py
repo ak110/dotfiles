@@ -100,8 +100,13 @@ def test_review_static_uses_only_existing_committed_changes(
         assert {"pytest", "ruff-format", "ty"} <= excluded
         assert "ruff-check" not in excluded
         assert argv[-1:] == [str(renamed)]
+    elif change == "delete":
+        assert result == 41
+        [typed] = launched
+        assert "ty" not in typed[3].split(",")
+        assert not [path for path in typed if path.startswith(str(repo))]
     else:
-        failed = change not in {"delete", "unchanged"}
+        failed = change != "unchanged"
         assert result == (2 if failed else 0)
         assert not launched
         if failed:
@@ -171,6 +176,27 @@ def test_review_static_stops_at_the_first_failing_stage(
 
     assert pyfltr_precommit.main(["--review-static", base]) == 3
     assert len(launched) == (1 if failing == "lint" else 2)
+
+
+def test_review_static_stops_before_lint_when_reference_to_removed_name_remains(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], slot_events: list[str]
+) -> None:
+    repo = _repository(tmp_path)
+    (repo / "src" / "__init__.py").write_text("", encoding="utf-8")
+    (repo / "src" / "a.py").write_text("def handler():\n    pass\n", encoding="utf-8")
+    (repo / "src" / "b_test.py").write_text(
+        'from src import a\n\n\ndef test_b(monkeypatch):\n    monkeypatch.setattr(a, "handler", None)\n', encoding="utf-8"
+    )
+    base = commit_all(repo, "init")
+    (repo / "src" / "a.py").write_text("x = 1\n", encoding="utf-8")
+    commit_all(repo, "remove")
+    monkeypatch.chdir(repo)
+    launched = _record_pyfltr(monkeypatch, events=slot_events)
+
+    assert pyfltr_precommit.main(["--review-static", base]) == 1
+
+    assert not launched
+    assert "src/b_test.py:5" in capsys.readouterr().out
 
 
 def test_integration_runs_lint_and_tests_that_directly_import_changed_modules(

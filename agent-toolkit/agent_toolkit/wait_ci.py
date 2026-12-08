@@ -15,16 +15,20 @@ from __future__ import annotations
 import argparse
 import contextlib
 import dataclasses
+import functools
 import math
 import os
 import pathlib
 import re
 import signal
 import sys
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from typing import NoReturn
 
 from agent_toolkit._atk import outcome as _outcome
+from agent_toolkit._atk import wait_ci_failed_tests as _failed_tests
+from agent_toolkit._atk.managed_temp import creation as _managed_temp_creation
+from agent_toolkit._atk.managed_temp.errors import ManagedTempError as _ManagedTempError
 from agent_toolkit._atk.wait_ci_forge import (
     _default_run_list_fn,
     _follow_shas,
@@ -375,6 +379,20 @@ def _run_wait(args: argparse.Namespace, forge: str, baseline: CiBaseline | None,
     return _wait_from_record(args, baseline, args.baseline)
 
 
+def _failure_log_dir(path: pathlib.Path | None) -> Callable[[], pathlib.Path]:
+    if path is not None:
+        return lambda: path.with_name(f"{path.name}.logs")
+
+    @functools.cache
+    def create() -> pathlib.Path:
+        try:
+            return _managed_temp_creation.create_managed_temp("wait-ci-logs")
+        except (_ManagedTempError, ValueError) as error:
+            raise OSError(str(error)) from error
+
+    return create
+
+
 def _wait_from_record(args: argparse.Namespace, baseline: CiBaseline, path: pathlib.Path | None) -> int:
     """対象と報告済み集合を待機へ渡し、部分結果の返却前に同じ記録を更新する。"""
 
@@ -382,21 +400,22 @@ def _wait_from_record(args: argparse.Namespace, baseline: CiBaseline, path: path
         if path is not None:
             _write_baseline(path, dataclasses.replace(baseline, reported_failures=frozenset(reported)))
 
-    return wait_for_ci(
-        baseline.sha,
-        args.timeout,
-        args.poll_interval,
-        args.registration_grace,
-        args.follow_cancelled,
-        args.subprocess_timeout,
-        repository=args.repo,
-        ref=args.ref,
-        source_ref=args.source_ref,
-        baseline_ids=baseline.run_ids,
-        forge=baseline.forge,
-        reported_failures=baseline.reported_failures,
-        save_failures=save if path is not None else None,
-    )
+    with _failed_tests.enabled(args.repo, _failure_log_dir(path)):
+        return wait_for_ci(
+            baseline.sha,
+            args.timeout,
+            args.poll_interval,
+            args.registration_grace,
+            args.follow_cancelled,
+            args.subprocess_timeout,
+            repository=args.repo,
+            ref=args.ref,
+            source_ref=args.source_ref,
+            baseline_ids=baseline.run_ids,
+            forge=baseline.forge,
+            reported_failures=baseline.reported_failures,
+            save_failures=save if path is not None else None,
+        )
 
 
 if __name__ == "__main__":
