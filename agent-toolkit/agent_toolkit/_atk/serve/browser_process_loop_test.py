@@ -1,3 +1,4 @@
+import asyncio
 import json
 import os
 import pathlib
@@ -656,3 +657,67 @@ async def test_switching_the_supervisor_host_replaces_the_utterances(
         await page.locator("#process-loop-app").evaluate("element => { element.scrollTop = 0; }")
         await expect(events).to_have_count(len(hosts["host-b"][1]))
         await expect(page.locator("#process-loop-transcript")).not_to_contain_text("host-a")
+
+
+@pytest.mark.cpu_limit(1.0, reason="1ページを超える発話を描画し、古いページの応答を保留したままホストを替える")
+@pytest.mark.asyncio(loop_scope="session")
+async def test_host_switch_while_an_older_page_is_pending_hides_the_old_hosts_utterances(
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """旧ホストが古いページの要求を受理して応答を保留している間にホストが替わっても、状況欄と発話欄のホストは揃う。
+
+    旧ホストの発話は状況欄が新しいホストを示した時点で外れ、保留が解けた後の応答でも戻らない。  pyfltr: allow-comment
+    """
+    _write_orchestrators(tmp_path, monkeypatch, running=False)
+    hosts = {"host-a": _host_records(tmp_path, "host-a", 7, 210), "host-b": _host_records(tmp_path, "host-b", 1, 3)}
+    monkeypatch.setattr(host_homes, "claude_config_dir", lambda *_a, **_k: tmp_path / "claude")
+    operations = wi_operations.Operations(tmp_path / "notes")
+    current = {"host": "host-a"}
+    accepted = asyncio.Event()
+    release = asyncio.Event()
+
+    async def supervisor_host(_context: object, _local_running: bool) -> str | None:
+        return current["host"]
+
+    async def read(_context: object, host: str, op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any]:
+        directory = hosts[host][0]
+        if op == process_loop_remote.STATUS:
+            return {"status": process_loop_status.collect(operations, directory, args["at"], args["previous"])}
+        if host == "host-a" and args.get("before") is not None:
+            accepted.set()
+            await release.wait()
+        return process_loop_remote.payload(op, args, directory=directory)
+
+    monkeypatch.setattr(process_loop_remote, "supervisor_host", supervisor_host)
+    monkeypatch.setattr(process_loop_remote, "read", read)
+    expect = playwright.async_api.expect
+    async with _serve(_app(tmp_path), browser) as (_context, page, port):
+        await page.clock.install()
+        await page.goto(f"http://127.0.0.1:{port}/process-loop")
+        transcript = page.locator("#process-loop-transcript")
+        details = page.locator("#process-loop-status-details")
+        await details.locator("summary").click()
+        host_term = details.locator("dt").get_by_text("スーパーバイザーのホスト", exact=True)
+        status_host = host_term.locator("xpath=following-sibling::dd[1]")
+        await expect(transcript.locator(".event").last).to_contain_text(hosts["host-a"][1][-1])
+        await expect(status_host).to_have_text("host-a")
+
+        await page.locator("#process-loop-app").evaluate("element => { element.scrollTop = 0; }")
+        await asyncio.wait_for(accepted.wait(), timeout=5)
+        current["host"] = "host-b"
+        await page.clock.fast_forward(11_000)
+        await expect(status_host).to_have_text("host-b")
+        await expect(transcript).not_to_contain_text("host-a")
+        await expect(transcript.locator(".event")).to_have_count(len(hosts["host-b"][1]))
+        await expect(transcript.locator(".event").last).to_contain_text(hosts["host-b"][1][-1])
+        if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
+            await page.screenshot(path=pathlib.Path(directory) / "process-loop-host-switch-pending-older-status.png")
+            await details.locator("summary").click()
+            await page.screenshot(path=pathlib.Path(directory) / "process-loop-host-switch-pending-older-transcript.png")
+            await details.locator("summary").click()
+
+        release.set()
+        await page.clock.fast_forward(11_000)
+        await expect(status_host).to_have_text("host-b")
+        await expect(transcript).not_to_contain_text("host-a")
+        await expect(transcript.locator(".event")).to_have_count(len(hosts["host-b"][1]))
