@@ -19,6 +19,7 @@ from agent_toolkit._atk import review_table, session_record_format
 from agent_toolkit._atk.wi import layout as wi_layout
 from agent_toolkit._atk.wi.constants import WI_STATES
 from agent_toolkit._common import (
+    background_priority,
     host_homes,
     model_pricing,
     private_notes,
@@ -836,4 +837,5 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    background_priority.lower_for_direct_run(__file__)
     sys.exit(main())

@@ -67,6 +67,10 @@ class SessionState:
     unstarted_switch_excluded: dict[contracts.ModelCandidate, str] = dataclasses.field(default_factory=dict, repr=False)
     switched_from_candidates: list[dict[str, Any]] | None = dataclasses.field(default=None, repr=False)
     followup_prompts: tuple[str, ...] = ()
+    # CLIの429の再試行待ちに入った時刻と、その時点の追送の件数。  pyfltr: allow-comment
+    # 利用枠の回復で同じ会話を再開する判定と、眠っている間の追送の再掲に使う。  pyfltr: allow-comment
+    usage_retry_since: float | None = None
+    usage_retry_followups: int = 0
     final_responses: tuple[tuple[int, str], ...] = ()
     terminal_error: str | None = None
     effort_history: tuple[tuple[str, str, str, str], ...] = ()

@@ -425,3 +425,75 @@ def test_oldest_pending_age_counts_only_items_to_deliver(
     summary = snapshot._supervisor_summary(tmp_path, {"pending": pending, "last_wake_at": 4500.0}, 4800.0)
     assert summary["oldest_pending_age_seconds"] == expected
     assert summary["pending_count"] == len(pending)
+
+
+def test_retired_lanes_are_rebuilt_from_supervisor_events(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """回収で所有登録と報告が消えたレーンも、events/の返却の「報告:」の行から直近3時間の統合に数える。  pyfltr: allow-comment
+
+    2026-12-08 09:49、09:06と09:44に統合したレーンが回収の後に一覧から消え、律速の判定に所要を添えられなかった。
+    """
+    now = 1_796_640_000
+    sup_dir = _setup_supervisor_and_lanes(tmp_path, now, monkeypatch)
+    monkeypatch.setattr(status_resources, "queue_pressure", lambda _now: None)
+    monkeypatch.setattr(status_resources, "load_pressure", lambda: None)
+    gone = tmp_path / "state" / "lanes" / "x" / "reports"
+
+    def event(name: str, phase: str, offset: int, label: str) -> None:
+        path = sup_dir / "events" / name
+        path.write_text(f"{label}\n報告: {gone}/lane-09-{(now - offset) * 1_000_000_000}-{phase}.json\n", encoding="utf-8")
+        os.utime(path, (now - offset, now - offset))
+
+    event("2.md", "plan_ready", 7200, "計画作成完了")
+    event("3.md", "integration_ready", 3600, "統合準備完了")
+    event("4.md", "integrated", 600, "統合完了")
+    old = sup_dir / "events" / "5.md"
+    old.write_text(f"統合完了\n報告: {gone}/lane-08-{(now - 20000) * 1_000_000_000}-integrated.json\n", encoding="utf-8")
+    os.utime(old, (now - 20000, now - 20000))
+    registered = sup_dir / "events" / "6.md"
+    registered.write_text(
+        f"統合準備完了\n報告: {gone}/lane-01-{(now - 300) * 1_000_000_000}-integration_ready.json\n", encoding="utf-8"
+    )
+
+    data = snapshot.collect(sup_dir, tmp_path / "missing-notes", now=now)
+
+    assert [lane["lane"] for lane in data["recent_integrated_lanes"]] == ["lane-09"], "3時間より前と登録の残るレーンは足さない"
+    retired = data["recent_integrated_lanes"][0]
+    assert retired["registration"] == "retired"
+    assert retired["timeline"]["integrated_at"] == now - 600
+    assert retired["timeline"]["ready_to_integrated_seconds"] == 3000
+    assert [stage["phase"] for stage in retired["timeline"]["stages"]] == [
+        "started",
+        "plan_ready",
+        "integration_ready",
+        "integrated",
+    ]
+    text = snapshot.format_text(data)
+    assert "- lane-09 [登録回収済み] WI ?件 / " in text
+    assert "起動から統合まで 未記録" in text
+    assert "統合準備から統合まで 50分" in text
+
+
+def test_retired_lane_without_ready_report_shows_unrecorded_counts(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """統合の報告だけが残る回収済みレーンは、統合時刻を示し、統合準備とレビューの回数を未記録とする。  pyfltr: allow-comment"""
+    now = 1_796_640_000
+    sup_dir = _setup_supervisor_and_lanes(tmp_path, now, monkeypatch)
+    monkeypatch.setattr(status_resources, "queue_pressure", lambda _now: None)
+    monkeypatch.setattr(status_resources, "load_pressure", lambda: None)
+    gone = tmp_path / "state" / "lanes" / "x" / "reports"
+    path = sup_dir / "events" / "2.md"
+    path.write_text(f"統合完了\n報告: {gone}/lane-09-{(now - 600) * 1_000_000_000}-integrated.json\n", encoding="utf-8")
+    os.utime(path, (now - 600, now - 600))
+
+    data = snapshot.collect(sup_dir, tmp_path / "missing-notes", now=now)
+
+    (retired,) = data["recent_integrated_lanes"]
+    assert retired["timeline"]["integrated_at"] == now - 600
+    assert retired["integration_ready_count"] is None
+    assert retired["timeline"]["integration_ready_count"] is None
+    assert retired["timeline"]["review_count"] is None
+    text = snapshot.format_text(data)
+    assert "統合準備 未記録 / " in text
+    assert "実行レビュー 未記録" in text
+    assert "統合準備 0回" not in text and "実行レビュー 0回" not in text

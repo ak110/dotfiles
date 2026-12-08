@@ -146,7 +146,7 @@ def _cli_metadata(metadata: dict[str, dict[str, Any]]) -> dict[str, dict[str, An
     }
 
 
-def _normalized_window(original: dict[str, Any]) -> dict[str, Any]:
+def normalized_window(original: dict[str, Any]) -> dict[str, Any]:
     window = original.copy()
     kind, scope = window["window_id"], window["scope"]
     if window["engine"] != "claude":
@@ -177,7 +177,7 @@ def _normalized_window(original: dict[str, Any]) -> dict[str, Any]:
 
 
 def report_window_keys(windows: list[Any]) -> list[list[str]]:
-    keys = {_display_key(_normalized_window(asdict(window)))[1:] for window in windows}
+    keys = {_display_key(normalized_window(asdict(window)))[1:] for window in windows}
     return sorted([list(key) for key in keys])
 
 
@@ -208,7 +208,7 @@ def drop_missing_from_report(windows: list[dict[str, Any]], fetch: dict[str, Any
 def display_windows(windows: list[dict[str, Any]], history: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
     grouped: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
     for original in windows:
-        window = _normalized_window(original)
+        window = normalized_window(original)
         grouped.setdefault(_display_key(window), []).append(window)
 
     visible = []
@@ -217,7 +217,7 @@ def display_windows(windows: list[dict[str, Any]], history: list[dict[str, Any]]
         latest = {**ordered[0], "usage_observed_at": ordered[0]["observed_at"]}
         if latest["engine"] == "claude" and latest["used_percent"] is None:
             candidates = [
-                _normalized_window(prior)
+                normalized_window(prior)
                 for prior in history or []
                 if prior["engine"] == "claude" and prior["account"] == latest["account"]
             ]
@@ -505,7 +505,7 @@ def _claude_credit_status() -> str:
 def _quota_report(observed: dict[str, Any], raw_windows: list[dict[str, Any]], failures: list[str]) -> None:
     latest_raw: dict[tuple[str, str, str], dict[str, Any]] = {}
     for original in raw_windows:
-        key = _display_key(_normalized_window(original))
+        key = _display_key(normalized_window(original))
         previous = latest_raw.get(key)
         if previous is None or previous["observed_at"] < original["observed_at"]:
             latest_raw[key] = original

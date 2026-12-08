@@ -30,9 +30,9 @@ import session_conversation
 import session_evidence_execution
 import session_review_evidence
 from agent_toolkit._atk import managed_temp, phase_costs, run_script
+from agent_toolkit._common import background_priority, send_misdetection, session_record_paths, session_registry, session_review
 from agent_toolkit._common import host_homes as _host_homes
 from agent_toolkit._common import next_action as _next_action
-from agent_toolkit._common import send_misdetection, session_record_paths, session_registry, session_review
 from agent_toolkit._common.next_action import recover_from_failure
 from agent_toolkit._git import command as _git_command
 from session_conversation_arrivals import ARRIVAL_KIND
@@ -741,4 +741,5 @@ def main(argv: list[str] | None = None, *, now: datetime.datetime | None = None)
 
 
 if __name__ == "__main__":
+    background_priority.lower_for_direct_run(__file__)
     sys.exit(main())

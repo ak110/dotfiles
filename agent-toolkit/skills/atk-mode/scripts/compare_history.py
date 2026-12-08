@@ -10,6 +10,7 @@ import subprocess
 import tempfile
 
 from agent_toolkit._atk import outcome
+from agent_toolkit._common import background_priority
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._git import command as git_command
 
@@ -586,4 +587,5 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    background_priority.lower_for_direct_run(__file__)
     raise SystemExit(main())

@@ -93,13 +93,13 @@ def build_tell_parser(parser: argparse.ArgumentParser) -> None:
         "text",
         nargs="?",
         metavar="TEXT",
-        help="ユーザーの指示の欄。ユーザーの発話の逐語か、ユーザーが合意した提案の文面だけを渡す。注記だけの伝言では省く",
+        help="ユーザーの指示の欄。ユーザーの発話の逐語か、送り手が補ってユーザーが認めた文面だけを渡す。注記だけの伝言では省く",
     )
     parser.add_argument(
         "--note",
         metavar="TEXT",
         help="送り手の注記（条文の引用・記録の所在などの事実）。ユーザーの指示として扱われず、1回だけ届く。"
-        "TEXTを省くと注記だけの伝言になり、ユーザーの合意なしに送れる",
+        "TEXTを省くと注記だけの伝言になり、ユーザーに尋ねずに送れる",
     )
     parser.add_argument(
         "--said-at",
@@ -172,7 +172,7 @@ def cmd_tell(args: argparse.Namespace, home: pathlib.Path) -> int:
     if isinstance(record, str):
         outcome.report_failure(
             record,
-            next_action="ユーザーと合意した内容を本文に、送り手が決めた事実を--noteに渡す（取り消しは--release <ID>だけ）",
+            next_action="伝えるユーザーの指示を本文に、送り手が決めた事実を--noteに渡す（取り消しは--release <ID>だけ）",
         )
         return USAGE_ERROR
     private_notes = wi_sync.ensure_environment(home)

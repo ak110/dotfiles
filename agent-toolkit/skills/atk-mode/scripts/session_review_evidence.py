@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import session_evidence_failures
-from agent_toolkit._common import opencode_records
+from agent_toolkit._common import background_priority, opencode_records
 from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._common.session_family import _RecordRecovery, _started_after_boundary
 from session_evidence_ancestors import RESOLVE_NEXT_ACTION, AmbiguousOwnerRecord, delegation_record, owner_record
@@ -643,4 +643,5 @@ def main(
 
 
 if __name__ == "__main__":
+    background_priority.lower_for_direct_run(__file__)
     raise SystemExit(main())
