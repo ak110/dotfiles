@@ -9,6 +9,7 @@ from unittest import mock
 import pytest
 
 from agent_toolkit import wait_ci
+from agent_toolkit._atk import wait_ci_failed_tests
 from agent_toolkit._testing.wait_ci_support import (
     _FULL_SHA,
     _job,
@@ -134,6 +135,12 @@ def test_main_resumes_after_reported_failure_and_returns_all_failures(
         return result
 
     original_wait = wait_ci.wait_for_ci
+    fetched: list[str] = []
+
+    def fetch_log(command, _timeout):
+        job_id = command[2].split("/")[-2]
+        fetched.append(job_id)
+        return f"2026-12-08T00:00:00.0000000Z FAILED pkg/x_test.py::test_{job_id} - AssertionError\n".encode()
 
     def invoke(*positional, **keywords):
         clock = iter(range(10000))
@@ -148,10 +155,16 @@ def test_main_resumes_after_reported_failure_and_returns_all_failures(
             follow_shas_fn=lambda _: ["b" * 40],
         )
 
-    with mock.patch.object(wait_ci, "wait_for_ci", side_effect=invoke):
+    with (
+        mock.patch.object(wait_ci, "wait_for_ci", side_effect=invoke),
+        mock.patch.object(wait_ci_failed_tests, "fetch_with_gh", side_effect=fetch_log),
+    ):
         assert wait_ci.main(args) == 6
         first = capsys.readouterr()
         assert "job failure-A:" in first.out
+        if forge == "github":
+            assert "失敗した試験: pkg/x_test.py::test_10" in first.out
+            assert f"ログ: {record.with_name('wait.json.logs') / 'job-10.log'}" in first.out
         assert "同じ引数" in first.err
         current.update(stage=1, poll=0)
         assert wait_ci.main(args) == 6
@@ -165,6 +178,10 @@ def test_main_resumes_after_reported_failure_and_returns_all_failures(
         assert "job failure-A:" in final.out
         assert "job failure-B:" in final.out
         assert "run CI:" in final.out
+        if forge == "github":
+            assert "失敗した試験: pkg/x_test.py::test_10" in final.out
+            assert "失敗した試験: pkg/x_test.py::test_11" in final.out
+    assert fetched == (["10", "11"] if forge == "github" else [])
 
 
 class TestFailureClassifications:

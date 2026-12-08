@@ -75,7 +75,7 @@ process-loopは、ユーザーが望んだ要件を実装し、数時間後に�
 - 担当は相の区切りを`atk lane report`のファイルで報告する（`agent-toolkit:delegate/roles/exec.subagent.md`「レーンの相の報告」）。
   オーケストレーターは報告とGitの事実を読み、計画を受け入れたら`instruction: 実装開始`、統合準備を受け入れたら`instruction: 統合許可`と承認HEADの`supplement`を`agents send-message`で送る。
   `統合許可`の前に`agent-toolkit:process-wi/SKILL.md`「統合の許可（オーケストレーター）」を読み、伝言の「集約の候補」の組は同節でまとめて渡す。
-- 公開の実行者と時機は`agent-toolkit:process-wi/SKILL.md`「公開の時機と単位（オーケストレーターの判断基準）」に従う。
+- 公開の実行者と時機は`agent-toolkit:process-wi/SKILL.md`「公開の時機と単位（オーケストレーターの判断基準）」「CI修正」に従う。
 - dotfilesの公開担当の返却を受けたら、`agent-toolkit:process-loop/references/dotfiles-publication.md`で公開単位ごとの全ホストの区分を検収する。
 - 統合と公開を終えたレーンは`atk lane delete`で片付ける。
 - 担当の中断・異常終了とオーケストレーターの交代で一次回収から漏れた資源は、`agent-toolkit:process-loop/references/resource-recovery.md`に従って回収する。

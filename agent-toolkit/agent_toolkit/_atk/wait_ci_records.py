@@ -11,6 +11,7 @@ import sys
 from collections.abc import Callable
 from typing import Any
 
+from agent_toolkit._atk import wait_ci_failed_tests as _failed_tests
 from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._git import forge_cli as _forge_cli
 from agent_toolkit._git import remote as _git_remote
@@ -268,6 +269,14 @@ def _emit_failure_summary(record: RunRecord | JobRecord, record_type: str) -> No
     print(f"{record_type} {record.get('name', '?')}: {state} {record.get('url', '')}")
 
 
+def _emit_failures(failures: list[tuple[RunRecord | JobRecord, str]], forge: str) -> None:
+    details = _failed_tests.describe_failures(failures, forge)
+    for record, kind in failures:
+        _emit_failure_summary(record, kind)
+        for line in details.get(record.get("databaseId"), []) if kind == "job" else []:
+            print(line, flush=True)
+
+
 _GITHUB_EARLY_FAILURE_CONCLUSIONS = frozenset({"failure", "timed_out", "action_required"})
 
 
@@ -326,8 +335,7 @@ def _report_new_failures(
         except OSError as exc:
             print(f"[wait_ci] 報告済み失敗の保存に失敗: {exc}", file=sys.stderr)
             return _finish(EXIT_GH_ERROR, "待機記録の保存先が書き込めることを確かめ、同じ引数で再実行する")
-    for failure in new:
-        _emit_failure_summary(*failure)
+    _emit_failures(new, forge)
     resume = (
         "同じ引数で呼び直すと残りのjobの終了まで待てる"
         if save is not None

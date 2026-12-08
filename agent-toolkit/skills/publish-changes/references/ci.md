@@ -35,12 +35,12 @@ atk run-script wait-ci -- --wait-sha <40桁のSHA> --failure-record <待機専�
 | 終了コード | 意味 |
 | --- | --- |
 | 0 | CI通過 |
-| 1 | 全てのrunが終わり、CIが失敗した。報告済みのものを含む失敗ジョブの全体を出力する |
+| 1 | 全てのrunが終わり、CIが失敗した。報告済みのものを含む失敗ジョブの全体を出力する（GitHubの失敗ジョブには、ログから抜き出した失敗した試験名とログの保存先を添える） |
 | 2 | タイムアウト |
 | 3 | forge CLIの実行の失敗か、対象のリポジトリ・refの特定の失敗 |
 | 4 | runが未登録 |
 | 5 | CI定義が無く、監視の対象が無い |
-| 6 | 未報告の新しい失敗を検出し、実行中のrunかjobが残っている |
+| 6 | 未報告の新しい失敗を検出し、実行中のrunかjobが残っている。GitHubの失敗ジョブには、終了コード1と同じく失敗した試験名とログの保存先を添える |
 | 7 | コマンドの引数の誤り |
 | 8 | GitLab CI Lintで、対象commit・refのpipelineの非生成を確定した（CI実行対象外） |
 | 130 | 処理の中断 |
@@ -60,3 +60,5 @@ curl --cacert "${GITLAB_CA_CERT}" -H "PRIVATE-TOKEN: ${GITLAB_TOKEN}" \
 - GitHubのジョブ一覧: `gh run view <run ID> --repo <OWNER>/<REPO> --json jobs`
 - GitHubの実行時間とジョブ構成: `gh run view <run ID> --json startedAt,updatedAt,jobs`（実時間は `updatedAt - startedAt`）
 - `gh run view --log-failed`は64KiBを超える行以降を欠いても終了コード0を返す場合がある
+- runの実行中に確定した失敗jobは、`gh run view <run ID> --json jobs`の`conclusion`で見つけ、上のジョブログのAPIで取る（`gh run view --log-failed`と`--job <ID> --log`はrun全体の終了までログを返さない）
+- `wait-ci`の失敗ジョブのログの保存先は`--failure-record`（または`--baseline`）の隣の`<記録名>.logs/`、指定が無ければmanaged-tempの新しいディレクトリ（取得の上限は1ジョブ30秒・合計60秒で、超えたジョブは試験名を未取得とし終了コードを変えない）
