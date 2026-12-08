@@ -345,7 +345,9 @@ push前の検証は`agent-toolkit:publish-changes/SKILL.md`「検証とCI」に�
 2. `uv run --frozen pyfltr run --commands=function-hooks-types`を単独で先に実行する。
    型が未展開で止まったら（検査コマンドの終了コード2。pyfltrの`command`レコードの`rc`で、pyfltr全体の終了コードは1）、出力が示す操作を取って同じコマンドを再実行する。
    push前の成功記録にするのは、出力に「型のバージョン確認: 使用した全ての型がPATH上のClaude Codeと一致 <版>」の行がある終了0だけとする。
-   pyfltrのJSONLの既定出力は成功時に検査の出力を出さないため、pyfltrの終了0と、`header`レコードの`run_id`を渡した`uv run --frozen pyfltr show-run <run_id> --commands=function-hooks-types --output`が示す検査コマンドの生出力にその行があることの両方を確かめる。
+   pyfltrのJSONLの既定出力は成功時に検査の出力を出さない。
+   そのため、pyfltrの終了0と、検査コマンドの生出力にその行があることの両方を確かめる。
+   生出力は`header`レコードの`run_id`を渡した`uv run --frozen pyfltr show-run <run_id> --commands=function-hooks-types --output`で読む。
    その行が無い終了0（別のバージョンか版の分からない型が混じる）は暫定であり、同じバージョンの型で再実行する（できなければ暫定の結果と理由を返す）。
    同じtreeの成功を再利用する時は、その行の版が今の`claude --version`と同じことを確かめ、異なれば再実行する。
 3. `uv run --frozen pyfltr run --commands=claude-plugin-validate`を実行し、結果を確かめてから公開へ進む。
