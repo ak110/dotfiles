@@ -33,7 +33,7 @@ def account_target(account: str, key: str) -> str:
 
 def update_account_setting(account: str, key: str, value: str | None) -> None:
     """共有設定の`account_settings`の表で、アカウントの行のキーを書き換える。`None`なら消す。  pyfltr: allow-comment"""
-    table = _config_settings.parse_account_settings(resolve_mutable_setting("account_settings"))
+    table = _config_settings.parse_account_settings(resolve_mutable_setting("account_settings"), keep_unknown=True)
     row = dict(table.get(account, {}))
     if value is None:
         row.pop(key, None)
@@ -88,13 +88,13 @@ def migrate_host_account_settings() -> list[str]:
     if shared_path is not None:
 
         def update(current: dict[str, str]) -> dict[str, str]:
-            table = _config_settings.parse_account_settings(current.get("account_settings", "{}"))
+            table = _config_settings.parse_account_settings(current.get("account_settings", "{}"), keep_unknown=True)
             remaining = {key: value for key, value in current.items() if key not in shared}
             return remaining | {"account_settings": normalized(merge(table))}
 
         config_shared_migration.update_shared_settings(shared_path, update)
     else:
-        table = _config_settings.parse_account_settings(resolve_mutable_setting("account_settings"))
+        table = _config_settings.parse_account_settings(resolve_mutable_setting("account_settings"), keep_unknown=True)
         config.save_mutable_settings({"account_settings": normalized(merge(table))})
     if local:
         with _config_settings.local_config_lock(local_path):

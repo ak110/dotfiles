@@ -124,7 +124,8 @@ def _save_mutable_settings(updates: dict[str, str]) -> bool:
             raise _next_action.ActionableError(
                 f"{key}はアカウントごとの設定であり、端末の値としては保存できない", next_action=account_setting_guidance(key)
             )
-        _config_settings.validate_mutable_setting(key, value)
+        # CLIの入力は呼び出し元が厳格に検査済みで、ここでは保存済みの表の書き戻しも受ける。  # pyfltr: allow-comment
+        _config_settings.validate_mutable_setting(key, value, stored=True)
     updates = {key: _config_settings.normalize_setting(key, value) for key, value in updates.items()}
     env_updates = {key: value for key, value in updates.items() if key in env_values.SETTING_FILES}
     env_changed = config_env.save(env_updates) if env_updates else False
@@ -570,6 +571,7 @@ def update_settings(payload: dict[str, Any]) -> None:
         confirm_saved = payload.get("confirm_saved", False)
         if not isinstance(confirm_saved, bool) or (confirm_saved and key not in _config_settings.PAYG_BUDGET_KEYS):
             raise ValueError("保存値だけを確認できる設定は従量課金の週予算です")
+        _config_settings.validate_mutable_setting(key, value)
         normalized = _config_settings.normalize_setting(key, value)
         save_mutable_settings({key: value})
         if confirm_saved:
