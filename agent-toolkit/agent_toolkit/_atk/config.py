@@ -643,8 +643,18 @@ def _cmd_config_clear(args: argparse.Namespace) -> None:
     default = config_defaults.default_value(args.key)
     _verify_saved_setting(args.key, default)
     shown = env_values.public(args.key, default) or "空文字列"
-    result = "設定を既定値へ戻した" if changed else "保存値は無く、既に既定値に従っている"
-    _outcome.report_success(f"{result}: {args.key}（既定値: {shown}）")
+    result = "保存値を外した" if changed else "保存値は無い"
+    _outcome.report_success(f"{result}: {args.key}（既定値: {shown}）{_override_note(args.key)}")
+
+
+def _override_note(key: str) -> str:
+    """保存値を外しても一時指定・環境変数が実効値を決めている時に、その優先元を示す文を返す。  pyfltr: allow-comment"""
+    path = _config_settings.shared_settings_path()
+    shared = _config_settings.load_shared_settings(path) if path is not None else {}
+    source = _mutable_source(key, _config_settings.load_config(), shared, usage_settings.temporary_settings())
+    if source != "一時指定" and not source.startswith(_config_settings.CONFIG_ENV_PREFIX):
+        return ""
+    return f"。実効値は{source}が優先しており、解除するまで既定値の変更に従わない"
 
 
 def _cmd_config_get_account(args: argparse.Namespace) -> None:
@@ -744,7 +754,7 @@ def _cmd_config_set(args: argparse.Namespace) -> None:
     _verify_saved_setting(args.key, value)
     following = ""
     if config_defaults.is_default_value(args.key, value):
-        following = "（既定値と同じため保存せず、既定値に従う）"
+        following = f"（既定値と同じため保存値を外した）{_override_note(args.key)}"
     _outcome.report_success(f"設定を更新した: {args.key}={env_values.public(args.key, value)}{following}")
 
 

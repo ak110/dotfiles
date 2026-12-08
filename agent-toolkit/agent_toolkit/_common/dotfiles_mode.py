@@ -90,7 +90,7 @@ def dispatch_arguments(arguments: list[str]) -> int | None:
         if arguments[1] == "set" and len(arguments) == 4:
             override = os.environ.get(MODE_ENV)
             if arguments[3] == "--clear":
-                print(f"設定を既定値へ戻した: dotfiles_mode（既定値: {select(DEFAULT_MODE)}）")
+                print(f"保存値を外した: dotfiles_mode（既定値: {select(DEFAULT_MODE)}）")
             else:
                 print(f"設定を更新した: dotfiles_mode={select(arguments[3])}")
             if override:

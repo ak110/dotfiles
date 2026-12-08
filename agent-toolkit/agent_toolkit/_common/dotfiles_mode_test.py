@@ -29,7 +29,7 @@ def test_default_mode_is_not_pinned_and_clear_returns_to_default(tmp_path, monke
     monkeypatch.delenv(dotfiles_mode.MODE_ENV)
     assert dotfiles_mode.dispatch_arguments(["config", "set", "dotfiles_mode", "--clear"]) == 0
     assert json.loads(path.read_text()) == {"other": "kept"}
-    assert "設定を既定値へ戻した: dotfiles_mode（既定値: full）" in capsys.readouterr().out
+    assert "保存値を外した: dotfiles_mode（既定値: full）" in capsys.readouterr().out
     monkeypatch.delenv(dotfiles_mode.MODE_ENV)
     assert dotfiles_mode.resolve() == dotfiles_mode.DEFAULT_MODE
 

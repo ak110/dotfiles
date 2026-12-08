@@ -272,7 +272,7 @@ export function createSettingsView({content, navigation, actions}) {
     }
     if (!row.clearButton) {
       row.clearButton = button("既定値に戻す", () => {
-        void actions.run(row.host, {action: "clear", key, expected: row.saved}, row.result, "既定値に戻しました。");
+        void actions.run(row.host, {action: "clear", key, expected: row.saved}, row.result, "保存値を外しました。");
       }, "button-secondary");
       // 名前は表示どおりに保ち、どの端末の行かは端末名のラベルで補う。  pyfltr: allow-comment
       const label = row.element.querySelector("label");
@@ -325,7 +325,8 @@ export function createSettingsView({content, navigation, actions}) {
     row.describe = () => {
       const item = data(host)?.settings?.[record.key];
       if (!item) return "保存しました。";
-      const following = item.pinned === false ? "（既定値に従う）" : "";
+      // 実効値の状態は行の注記が優先元とともに示すため、操作結果は保存値の事実だけを述べる。  pyfltr: allow-comment
+      const following = item.pinned === false ? "（既定値と同じため保存値を外した）" : "";
       return `保存しました: ${valueLabel(record.key, item, item.saved)}${following}。`;
     };
     return row;
