@@ -279,6 +279,7 @@ def test_notice_collected_with_the_end_is_delivered_once_with_both_bodies(tmp_pa
     assert len(ops.sent) == 1
     sent = ops.sent[0][1]
     assert _ids(sent) == ["end-1"], "終了と通知を別の項目に重ねない"
+    assert "通知のファイルも読み、返却に無い事項" in sent
     paths = re.findall(r"(?:本文|同じ回収で届いた通知（返却の本文とは別）:) (\S+)", sent)
     assert [pathlib.Path(path).read_text(encoding="utf-8") for path in paths] == ["CI修正待ち", "後発のjob lint が失敗した"]
     ops.status[orchestrator] = "completed"
