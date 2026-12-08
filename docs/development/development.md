@@ -96,8 +96,8 @@ docker exec CONTAINER_ID cat /work/.xdg/state/agent-toolkit/update-dotfiles.log 
 
 ## サプライチェーン攻撃対策
 
-`make update`はPython・mise・Actionsの更新に加え、`rust/claude-statusline/Cargo.lock`をCargo.tomlの制約内で更新し、fmt・clippy・testを実行する。
-定期・手動のAudit workflowはRustSecの`cargo-audit`でも同じlockを監査する。
+`make update`はPython・mise・Actionsの更新に加え、Git管理下の全ての`Cargo.lock`（`rust/atk-launcher`と`rust/claude-statusline`）をCargo.tomlの制約内で更新し、それぞれのfmt・clippy・testを実行する。
+定期・手動のAudit workflowはRustSecの`cargo-audit`で同じ全てのlockを監査し、検出したlockをエラーで示す。
 Rustの検出内容はActionsの「Rust依存の監査」ログで確認し、脆弱性検出とツール異常はそれぞれの診断で失敗する。
 Pythonの検出結果は従来どおりCode Scanningで管理する。
 
