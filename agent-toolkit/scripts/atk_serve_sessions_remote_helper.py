@@ -262,15 +262,19 @@ def _emit(payload: dict[str, typing.Any]) -> None:
         sys.stdout.flush()
 
 
+def _agent_listing(include_terminated: bool) -> list[dict[str, typing.Any]]:  # noqa: FBT001
+    # セッション記録だけを読む起動では、エージェントの状態管理を読み込まない。pyfltr: allow-comment
+    from agent_toolkit._agents_server.session_listing import serve_agent_listing  # pylint: disable=import-outside-toplevel
+
+    return serve_agent_listing(include_terminated=include_terminated)
+
+
 def _agents_payload(
     op: str,
     tracker: session_watch.RecordChangeTracker | None = None,
     record_index: agent_records.AgentRecordIndex | None = None,
 ) -> dict[str, typing.Any]:
-    # セッション記録だけを読む起動では、エージェントの状態管理を読み込まない。pyfltr: allow-comment
-    from agent_toolkit._agents_server.session_listing import serve_agent_listing  # pylint: disable=import-outside-toplevel
-
-    roots = serve_agent_listing(include_terminated=op == "agents-list-all")
+    roots = _agent_listing(op == "agents-list-all")
     claude_home, codex_home, ids = host_homes.claude_config_dir(), host_homes.codex_home(), agent_records.agent_ids(roots)
     try:
         if record_index is None:

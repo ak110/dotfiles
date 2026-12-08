@@ -12,7 +12,6 @@ import typing
 import pytest
 import quart
 
-from agent_toolkit._agents_server import session_listing
 from agent_toolkit._atk import session_record_format
 from agent_toolkit._atk.serve import agent_records, agent_routes, session_watch, sessions_models
 from agent_toolkit._testing import session_tree
@@ -117,8 +116,8 @@ def test_remote_helper_serve_mode_reuses_record_paths_until_the_record_set_chang
             "children": [{"id": session_tree.CODEX_CHILD_ID}, {"id": session_tree.SUBAGENT_ID}, {"id": _NEW_ID}],
         }
     ]
-    monkeypatch.setattr(session_listing, "serve_agent_listing", lambda include_terminated: copy.deepcopy(roots))
     helper = _load_remote_helper()
+    monkeypatch.setattr(helper, "_agent_listing", lambda _include_terminated: copy.deepcopy(roots))
     tracker = session_watch.RecordChangeTracker(
         [(claude_home / "projects", "claude"), (codex_home / "sessions", "codex")], lambda _refresh, _records: None
     )
