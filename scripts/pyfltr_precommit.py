@@ -479,7 +479,14 @@ def _run_marked_tests(
         ([path for path in tests if path in direct], _DIRECT_MARKED_EXPRESSION),
         ([path for path in tests if path not in direct], _SUPPORT_MARKED_EXPRESSION),
     ):
-        targets = sorted(_collected_files(root, group, [f"-m={expression}"]) or set()) if group else []
+        if not group:
+            continue
+        collected = _collected_files(root, group, [f"-m={expression}"])
+        # 収集の失敗（時間切れ・異常終了）は該当なしと区別し、統合時検証の失敗とする。  pyfltr: allow-comment
+        if collected is None:
+            print(f"{label}: 既定で外れる印（{expression}）の試験を収集できなかった: {', '.join(group)}", file=sys.stderr)
+            return 1
+        targets = sorted(collected)
         if not targets:
             continue
         print(f"{label}: 既定で外れる印（{expression}）の試験を実行する: {', '.join(targets)}")

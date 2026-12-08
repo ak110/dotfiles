@@ -520,3 +520,21 @@ def _record_pyfltr_with_env(
     )
     monkeypatch.setattr(pyfltr_precommit.subprocess, "run", run)
     return launched
+
+
+def test_marked_tests_collection_failure_is_not_treated_as_none(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    test_file = tmp_path / "perf_test.py"
+    test_file.write_text("import pytest\n\n\n@pytest.mark.perf_controls\ndef test_marked():\n    pass\n", encoding="utf-8")
+    monkeypatch.setattr(pyfltr_precommit, "_collected_files", lambda *_args: None)
+    launched: list[list[str]] = []
+    monkeypatch.setattr(
+        pyfltr_precommit, "_run_pyfltr", lambda _root, _exe, _excluded, targets, **_kw: launched.append(targets) or 0
+    )
+
+    code = pyfltr_precommit._run_marked_tests(tmp_path, "pyfltr", [], [str(test_file)], {str(test_file)}, label="統合時検証")
+
+    assert code == 1
+    assert not launched
+    assert "収集できなかった" in capsys.readouterr().err
