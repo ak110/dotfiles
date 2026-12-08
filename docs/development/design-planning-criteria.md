@@ -35,7 +35,7 @@ process-wiの全てのレーンで計画を作るのは、add-awi-by-userのAWI�
 - 詳細化した内容を計画側に持ち、WIは要約だけにする案: 情報の二重化が残る。
 - 選定時にメインが詳細化する案: 直列のメインに集中し、レーンで並行できる調査を失う。
 
-詳細化は`atk wi edit --detail`で保存する（[`atk`の出力と操作](concepts-workflows.md#atkの出力と操作)）。
+詳細化は`atk wi edit --detail`で保存する。
 実装着手後は基準本文を変えず、実行レビューは実装時に確定したWI本文を読む。
 `plan-check` の読取検査と `atk wi edit --detail` の保存検査は別である。
 
