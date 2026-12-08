@@ -77,6 +77,43 @@ def test_committed_change_is_judged_against_current_sha(repo: pathlib.Path, monk
     assert _check(repo) == "statuslineの変更にはCargo.tomlのバージョン更新が必要である。"
 
 
+def test_current_sha_version_is_read_from_commit_not_worktree(repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _write(repo, "rust/claude-statusline/Cargo.lock", "# lock\n")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "lock only")
+    before_bump = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=repo, check=True, capture_output=True, text=True
+    ).stdout.strip()
+    _write(repo, "rust/claude-statusline/Cargo.toml", _MANIFEST_TEMPLATE.format(version="0.1.1"))
+    monkeypatch.setenv("CURRENT_SHA", before_bump)
+
+    assert _check(repo) == "statuslineの変更にはCargo.tomlのバージョン更新が必要である。"
+
+
+def test_change_after_release_candidate_requires_bump_from_candidate_worktree(
+    repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write(repo, "rust/claude-statusline/Cargo.toml", _MANIFEST_TEMPLATE.format(version="0.1.1"))
+    candidate = _commit(repo, "bump in this cycle")
+    _write(repo, "rust/claude-statusline/Cargo.lock", "# lock\n")
+    tip = _commit(repo, "lock only after candidate")
+    _git(repo, "checkout", "--detach", candidate)
+    monkeypatch.setenv("BASE_SHA", candidate)
+    monkeypatch.setenv("CURRENT_SHA", tip)
+
+    assert _check(repo) == "statuslineの変更にはCargo.tomlのバージョン更新が必要である。"
+
+    _git(repo, "checkout", "develop")
+    _write(repo, "rust/claude-statusline/Cargo.toml", _MANIFEST_TEMPLATE.format(version="0.1.2"))
+    bumped = _commit(repo, "bump after candidate")
+    _git(repo, "checkout", "--detach", candidate)
+    monkeypatch.setenv("CURRENT_SHA", bumped)
+    assert _check(repo) is None
+
+    monkeypatch.setenv("CURRENT_SHA", candidate)
+    assert _check(repo) is None
+
+
 def test_existing_tag_for_new_version_fails(repo: pathlib.Path) -> None:
     """更新後のバージョンのタグがoriginに既にあれば失敗とする。"""
     _git(repo, "tag", "statusline-v0.1.1")

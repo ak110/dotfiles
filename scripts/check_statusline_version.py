@@ -115,7 +115,10 @@ def check(
         return None
 
     base_version = _read_version(_require(_git(repo_root, "show", f"{base}:{_MANIFEST}"), "基点のCargo.tomlの取得"))
-    current_version = _read_version((repo_root / _MANIFEST).read_text(encoding="utf-8"))
+    if current:
+        current_version = _manifest_version_at(repo_root, current)
+    else:
+        current_version = _read_version((repo_root / _MANIFEST).read_text(encoding="utf-8"))
     if base_version == current_version:
         return "statuslineの変更にはCargo.tomlのバージョン更新が必要である。"
 

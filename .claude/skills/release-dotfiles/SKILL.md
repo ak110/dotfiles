@@ -40,6 +40,8 @@ process-loopのオーケストレーターは、スーパーバイザーが締�
 `rust/claude-statusline/`配下に差分（テストとテスト入力だけ、`Cargo.lock`だけの変更を含む）があれば、`develop`へpushする前に`rust/claude-statusline/Cargo.toml`の`version`を上げる。
 `release-statusline.yaml`は差分のあるマージごとに`statusline-v<version>`タグを作るため、据え置くと既存のタグと衝突する。
 レーン担当は更新の根拠を計画か引き継ぎ記録へ残し、統合の検証は`statusline-version`のCIジョブ（`develop`へのpushとリリースPRで実行される）が確かめる。
+このCIジョブはmasterとのmerge-baseを基点にするため、リリースの候補より後に入った変更の版の据え置きは、リリースでタグが付くまで見つからない。
+依存更新のPRに版上げを必須とする案は、同じ周期で版を上げた後の正しい変更を止めるため採らず、手順の工程2と`merge-pr`の取り込みの直前に候補と`develop`の先端を照合する。
 
 ## 手順
 
@@ -58,6 +60,14 @@ process-loopのオーケストレーターは、スーパーバイザーが締�
    採番が要るプラグインは工程1の出力の`plugins_to_bump`が示す。
    それぞれの種別は`.claude/skills/agent-toolkit-edit/SKILL.md`「配布時の採番」で決める。
    `statusline_changed`が真なら、工程7でstatuslineのReleaseも検収する。
+   続けて、候補より後に`develop`へ入ったstatuslineの変更の版を照合する（1回目。2回目は`merge-pr`の工程5の取り込みの直前）。
+   `git fetch origin develop`の後の`origin/develop`の完全OIDを比較先にし、ツールのcheckoutのルートで`BASE_SHA=<候補の完全OID> CURRENT_SHA=<比較先の完全OID> uv run --frozen python scripts/check_statusline_version.py`を実行する。
+   検査は比較先の版をそのcommitから読むため、作業ツリーがどのcommitを指していても同じ判定になる。
+   - 終了1なら、候補より後のstatuslineの変更が候補の版のまま残り、リリースの後の`develop`のCIで`statusline-version`が必ず失敗する。
+     比較先のOID、候補の版、差分のファイル（`git diff --name-only <候補> <比較先> -- rust/claude-statusline`）を添えて、`agent-toolkit:process-wi/SKILL.md`「CI修正」と同じ経路で`develop`の版上げを委譲元へ返す。
+     版上げは通常の統合の経路で`develop`へ入れる。
+     リリースは止めずに続け（候補は検査を通った版で、後の変更は次のリリースで出る）、統合先への取り込みは`merge-pr`の2回目の照合が通るまで待たせる。
+   - 終了2（前提の操作の失敗）なら工程8に従う。
    - 完了条件: 挙がった全プラグインに種別と根拠（差分の要約）がある。
 3. release branchを作る。
    ツールのcheckoutのルートで`atk trial-worktree create <managed-temp内の絶対パス> --base <候補のOID>`（run-commandsの「試行用worktree」）を実行して作業ツリーを作る。
