@@ -7,10 +7,14 @@
 最終化済みでも選定が未統合へ戻れば現在の入力で再統合し、過去の成功を同じHEADの再開へ流用して終了しない。
 新しいレーンの追加や未保存差分の破棄で再開する案は、上限と成果保全を損なうため採らない。
 
-統合時の検証は保存済み成功の被覆をチェック単位で検収し、未実施と結果が変わる範囲をmanifestへ残す。
-dirtyな証拠の本文・条件をレーンが検収する判断と、CLIがcleanなHEAD・argv・環境の完全一致で成功を再利用する処理を分ける。
-一括コマンドを毎回そのまま再実行する案は、被覆済みの静的検査まで反復するため採らない。
+統合時の検証は保存済み成功の被覆をチェック単位で検収し、未実施と結果が変わる範囲をエージェントが統合前に実行する。
+`atk lane integrate`は既定で検証を自動実行せず、コマンド内で自動実行させたい場合だけ`--run-verification`を明示する（ただし統合先の取り込みで新しいmerge commitを生成した時は未検証のまま進めず、検証後の再実行か`--run-verification`/`--force`を求める）。
+一括コマンドを毎回そのまま再実行する案は、被覆済みの静的検査や事前実行済みの`project_verification`まで反復して長時間ブロックするため採らない。
 統合後に初めて成立する組み合わせと必要な全体検証は残す。
+
+`atk lane integrate`・`atk lane report`・`atk lane delete`の検査は、回復不能な実害を防ぐ硬い制約（未commit差分の非破壊、主・統合先worktreeと共有・upstream付きbranchの保護、統合先のfast-forward整合、他会話がリース中のWI保護）と、エージェントのうっかり対策（`--reviewed-head`不一致、`WI:` trailer欠落、所有登録の`finalized`要件、未処置WIや稼働プロセス誤検出等）の2層に分ける。
+既定ではうっかり対策をエラーで止めて再考を促しつつ、コマンドの不具合や誤判定で進行不可になった時は`--force`（任意の`--reason`）で警告へ降格して通過でき、手動統合（`git merge --ff-only`・`atk wi adopt`）後も`atk lane report --force`でGit上の統合事実を照合して所有登録の`integration.phase`と`processed_wis`を整合させ、後続の`atk lane delete`へ合流できる。
+`atk wi`の状態遷移（`adopt`・`reject`・`return-to-inbox`・`hold`）も個別指定に限り`--force-lease <理由>`でリース不一致検査を警告へ降格できる。
 
 レーンの初回入力には合意済みの書き込み担当一覧を渡す。
 `atk lane integrate`は一覧外の実書込をGit変更前に拒否する。

@@ -85,7 +85,7 @@ def test_project_verification_rechecks_external_input_before_fast_forward(
         assert code == 0 and failure is None
         data = json.loads(manifest.read_text(encoding="utf-8"))
         manifest.write_text(json.dumps({**data, "verification_records": [observed["record_path"]]}), encoding="utf-8")
-    args = _integration_args(record, repo, manifest, head)
+    args = (*_integration_args(record, repo, manifest, head), "--run-verification")
     if source == "previous":
         with monkeypatch.context() as interrupted:
             interrupted.setattr(lane_integration, "_update_target", lambda *_args: {"expected": base, "actual": base})
@@ -366,6 +366,7 @@ def test_integrate_uses_registered_composed_candidate(
         candidate["record_path"],
         "--writer-session",
         "candidate-writer",
+        "--run-verification",
     )
     assert code == 0 and result["integrated_head"] == head, stderr
     assert (repo / "composed.txt").read_text(encoding="utf-8") == "合成"
@@ -592,7 +593,7 @@ def test_integration_distinguishes_own_gitlink_update_from_child_edit(
     assert all(
         not git_repository.git_output(tree, "status", "--porcelain=v1", "--ignore-submodules=none") for tree in (worktree, repo)
     )
-    args = _integration_args(record, repo, manifest, head)
+    args = (*_integration_args(record, repo, manifest, head), "--run-verification")
     code, result, stderr = _invoke(capsys, *args)
 
     assert git_repository.git_output(worktree / name, "rev-parse", "HEAD") == original
@@ -610,7 +611,7 @@ def test_integration_distinguishes_own_gitlink_update_from_child_edit(
             assert result["record_path"] == record["record_path"] and result["error"] in stderr
             assert result["results"]["verification-0"]["child_exit_code"] == 42
             assert "execution_conditions" not in json.dumps(result)
-            args = (*_integration_args(record, repo, manifest, current), "--restart-review")
+            args = (*_integration_args(record, repo, manifest, current), "--restart-review", "--run-verification")
 
             git_repository.run_git(worktree / name, "commit", "--allow-empty", "-m", "別の子HEAD")
             alternate = git_repository.git_output(worktree / name, "rev-parse", "HEAD")
@@ -623,7 +624,7 @@ def test_integration_distinguishes_own_gitlink_update_from_child_edit(
             assert git_repository.git_output(repo, "rev-parse", "HEAD") == target
             code, result, stderr = _invoke(capsys, *args)
             assert git_repository.git_output(worktree / name, "rev-parse", "HEAD") == alternate
-            args = _integration_args(record, repo, manifest, current)
+            args = (*_integration_args(record, repo, manifest, current), "--run-verification")
         assert code == 0 and result["phase"] == "finalized" and "verification-0" in result["completed"], stderr
         assert git_repository.git_output(repo, "rev-parse", "HEAD") == result["integrated_head"]
         assert (repo / "feature").read_text(encoding="utf-8") == "成果"
@@ -823,7 +824,7 @@ def test_integrate_refreshes_publication_before_rewriting(
     (repo / "upstream").write_text("先行統合", encoding="utf-8")
     before = git_repository.commit_all(repo, "先行統合")
     manifest = _write_empty_finalization_manifest(tmp_path)
-    code, _result, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head))
+    code, _result, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head), "--run-verification")
     assert code == 0, stderr
     git_repository.run_git(repo, "merge-base", "--is-ancestor", head, "HEAD")
     git_repository.run_git(repo, "merge-base", "--is-ancestor", before, "HEAD")
@@ -842,7 +843,7 @@ def test_integrate_restarts_after_reviewed_correction(
     reviewed = git_repository.commit_all(worktree, "是正")
     value["verification"] = [[sys.executable, "-c", "pass"]]
     manifest.write_text(json.dumps(value), encoding="utf-8")
-    args = _integration_args(record, repo, manifest, reviewed)
+    args = (*_integration_args(record, repo, manifest, reviewed), "--run-verification")
     code, _result, stderr = _invoke(capsys, *args)
     assert code == 2 and "--restart-review" in stderr
     code, result, stderr = _invoke(capsys, *args, "--restart-review")
