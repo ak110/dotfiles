@@ -110,18 +110,7 @@ def test_resumed_integration_reuses_range_but_retries_project_verification(
     external_targets = tmp_path / "targets"
     if external != "missing":
         external_targets.write_text("before", encoding="utf-8")
-    project = [
-        sys.executable,
-        "-c",
-        "from pathlib import Path; import sys; counter = Path(sys.argv[1]); "
-        "counter.write_text((counter.read_text() if counter.exists() else '') + 'x'); "
-        "raise SystemExit(counter.read_text() == 'x')",
-        str(project_calls),
-    ]
-    (worktree / "pyproject.toml").write_text(
-        "[tool.agent-toolkit.lane-integration]\nverification = " + json.dumps(project) + "\n", encoding="utf-8"
-    )
-    head = git_repository.commit_all(worktree, "合成候補の必須検証")
+    head = _commit_project_failing_once(worktree, project_calls)
     checker = [
         sys.executable,
         "-c",
@@ -166,3 +155,51 @@ def test_resumed_integration_reuses_range_but_retries_project_verification(
         assert "reused_from" not in result and range_calls.read_text() == "xx"
         if external == "changed":
             assert "after" in pathlib.Path(result["stdout_path"]).read_text(encoding="utf-8")
+
+
+def test_restart_review_reuses_previous_success_for_same_head(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, selection, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_selection(selection, monkeypatch, repo)
+    worktree = pathlib.Path(record["worktree"])
+    range_calls = tmp_path / "range-calls"
+    project_calls = tmp_path / "project-calls"
+    head = _commit_project_failing_once(worktree, project_calls)
+    checker = [
+        sys.executable,
+        "-c",
+        "from pathlib import Path; import sys; counter = Path(sys.argv[1]); "
+        "counter.write_text((counter.read_text() if counter.exists() else '') + 'x')",
+        str(range_calls),
+    ]
+    manifest = _write_empty_finalization_manifest(tmp_path)
+    data = json.loads(manifest.read_text(encoding="utf-8"))
+    manifest.write_text(json.dumps({**data, "verification": [checker]}), encoding="utf-8")
+    args = _integration_args(record, repo, manifest, head)
+    clock = time.time_ns
+    monkeypatch.setattr(verification_inputs.time, "time_ns", lambda: clock() + 2_000_000_000)
+    code, state, stderr = _invoke(capsys, *args)
+    assert code != 0 and state["failed_step"] == "verification-project-0", stderr
+    saved = state["results"]["verification-0"]["record_path"]
+
+    code, resumed, stderr = _invoke(capsys, *args, "--restart-review")
+    assert code == 0 and resumed["phase"] == "finalized", stderr
+    assert resumed["results"]["verification-0"]["reused_from"] == saved
+    assert range_calls.read_text() == "x"
+    assert project_calls.read_text() == "xx"
+
+
+def _commit_project_failing_once(worktree: pathlib.Path, calls: pathlib.Path) -> str:
+    project = [
+        sys.executable,
+        "-c",
+        "from pathlib import Path; import sys; counter = Path(sys.argv[1]); "
+        "counter.write_text((counter.read_text() if counter.exists() else '') + 'x'); "
+        "raise SystemExit(counter.read_text() == 'x')",
+        str(calls),
+    ]
+    (worktree / "pyproject.toml").write_text(
+        "[tool.agent-toolkit.lane-integration]\nverification = " + json.dumps(project) + "\n", encoding="utf-8"
+    )
+    return git_repository.commit_all(worktree, "合成候補の必須検証")
