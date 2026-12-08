@@ -266,8 +266,11 @@ export function createSettingsView({content, navigation, actions}) {
   function syncDefaultControl(row, key, item) {
     const value = row.element.querySelector(".settings-host-value");
     if (!item.pinned) {
+      // 押した直後に消えるボタンのフォーカスがBODYへ移らないよう、同じ端末の値の欄へ引き継ぐ。  pyfltr: allow-comment
+      const focused = row.clearButton !== undefined && row.clearButton === document.activeElement;
       row.clearButton?.remove();
       row.clearButton = undefined;
+      if (focused) row.inputs[0]?.focus();
       return;
     }
     if (!row.clearButton) {

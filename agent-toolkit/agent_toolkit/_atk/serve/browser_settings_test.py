@@ -300,6 +300,7 @@ async def test_pinned_setting_returns_to_default_and_default_value_is_not_pinned
     await expect(note).to_have_text("既定値に従う")
     await expect(clear).to_have_count(0)
     await expect(row.get_by_label("browser-test", exact=True)).to_have_value(default)
+    await expect(row.get_by_label("browser-test", exact=True)).to_be_focused()
     assert "agents_concurrency" not in config_settings.load_config()
     await summary.click()
     await expect(summary.get_by_text("固定", exact=True)).to_have_count(0)
