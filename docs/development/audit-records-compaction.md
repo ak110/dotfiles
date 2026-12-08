@@ -38,6 +38,7 @@ PTYに予約の受付と、その後の`Conversation compacted`・`Compacted`表
 
 Claude Code 2.1.309の`claude plugin test agent-toolkit`で、公開modの登録・時計・turn・背景タスク・圧縮APIを使う結合テストを実行した。
 `session.compact()`はturn間に呼び、成功のmessages、見送りのskip、例外を別の結果として扱う。
+これは当時の実行方法で、現在の予約は`command.run`で実行する（2026年12月8日の項）。
 5秒未満、利用率49%、状態未保存、委譲先とサブエージェントは自動圧縮しない。
 50%の境界、5秒後、turn完了への持越し、完了通知による取消し、失敗後の解放と自動再試行の抑止、閾値未満を経た再開を確認した。
 Python側の公開`wait-compaction-context`も、所有・mode・待機登録・保存時刻の12ケースで確認した。
@@ -60,6 +61,30 @@ modの全136件は成功した。
   `claude plugin test agent-toolkit`で公開hook入力のmanual・auto・plugin・precomputeと、記録未解決・失敗時の標準処理を検証する。
   同plugin予約はテストハーネスの外からのplugin入力と区別する。
 
+## agent-toolkit/hooks/compact_conversation.ts：要約モデルを呼ばない圧縮：2026年12月8日
+
+- 観測日: 2026年12月8日。
+- 確認した環境: Claude Code 2.1.339（一部は2.1.337の記録）。
+- 集計と実会話（`72bdfe8a`など）の記録は、リポジトリ外の手元の会話記録（`~/.claude/projects/`）にある。
+  直近7日の主会話の圧縮52件のうち、2.1.337・2.1.339の手動・自動の48件は全て原本参照だった。
+  LLM要約は2.1.336の1会話の4件だけだった。
+- `claude -p`に`--autocompact 100000`と`--debug-file`を付けたメイン会話: 自動圧縮6回が全て`session.compact (auto): a hook's 1 messages stand …; core never ran`で終わった。
+  API要求に`source=compact`は無かった。
+- 同じ条件でAgentツールの子に読ませた会話: 子の自動圧縮4回で`source=compact`の要約要求が出た（窓100kで1回あたり約12〜18秒）。
+- tmux上の対話会話（同じ窓）: 自動圧縮11回が全て置き換えで終わり、`source=compact`は無かった。
+- いずれも`routing through reactive`で、先行要約の経路は出なかった。
+  hookの`precompute`の`skip`自体は実機で観測していない。
+- 予約の実行方法: tmux上の新しい対話会話で、修正前の`compact_conversation`の予約（`$.session.compact()`）を2回試した。
+  どちらもdebugに`session.compact skipped: re-entry (the plugin's own code raised it; origin agent-toolkit)`と`source=compact`の要約要求が出た。
+  `session.compact`で置き換えを返すだけの検証用pluginを`--plugin-dir`で読み込んだ対話会話でも、同じpluginの`$.session.compact()`は再入除外で要約要求になった。
+  同じpluginの`command.run({command:"compact"})`は、そのpluginのhookへ`trigger=manual`で届き、`core never ran`で終わった。
+  実会話`72bdfe8a`などの記録には、修正前の予約の直後の圧縮が原本参照になった例もあるが、再入除外を免れた条件は特定していない。
+- 再検証: 使い捨てのディレクトリに大きな文書を置き、上の起動方法で順に読ませて文脈を窓まで増やす。
+  デバッグログを`core never ran`、`source=compact`、`precompute`で検索し、メインの置き換えと子の要約要求を数える。
+  対話会話はtmuxなどの擬似端末で起動する。
+  予約経路は、同じ対話会話で`compact_conversation`を引数なしで1回呼ばせてターンを終える。
+  ログに`session.compact (manual)`と`core never ran`の行が出て、`source=compact`と`skipped: re-entry`の行が出ないことを確かめる。
+
 ## agent-toolkit/hooks/compact_conversation.ts：会話圧縮の予約：2026年11月4日
 
 - 観測日: 2026年11月4日。
@@ -71,6 +96,6 @@ modの全136件は成功した。
   試行では使用量の閾値を縮小し、所有照会と原本所在だけをfixtureへ差し替えたため、製品の400,000トークン・40%閾値と所有判定の実データでの成立はこの観測の対象外である。
 - 自動予約撤去後の再検証: 2026年11月23日にバックグラウンド待機からの自動予約を撤去した。
   隔離したheadless会話で手動予約し、turn完了後の`command.run`、compact_boundary、同一会話の背景結果回収を確認する。
-  対話画面を持つ会話では直接APIとskip判定を比較する。
-  `claude plugin test agent-toolkit`で手動予約の成功、自動再開の明示指定、skipと例外を確認する。
+  対話画面を持つ会話も同じく手動予約し、turn完了後の`command.run`とcompact_boundaryを確認する。
+  `claude plugin test agent-toolkit`で手動予約の成功、自動再開の明示指定、置換hookへ届かない圧縮と例外を確認する。
   通常の作業会話へ検証用の圧縮を送らない。

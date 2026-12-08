@@ -20,10 +20,12 @@
 | `permissions` | [管理設定の例](https://github.com/ak110/dotfiles/blob/master/share/claude_settings_json_managed.json) | 許可・拒否するツールやパターンを指定 |
 | `autoCompactWindow` | 配布値（共通定義から生成） | 作業区切りでの圧縮ができなかった時の安全網 |
 
+- 圧縮の費用: Claude Codeのメイン会話の圧縮は、agent-toolkitが要約を作らずに元の会話の記録を参照する形へ置き換える。
+  要約の料金と待ちは無く、復元で読み直す分の費用だけが残る（仕組みと例外は[設計記録](../development/design-hooks-compaction-resume.md#メインの会話圧縮予約)）。
 - 上書きに注意する配布値: トップレベルの`autoCompactWindow`と`feedbackDrafts`は、`update-dotfiles`のたびに配布値で上書きされる。
   自動圧縮の境界を恒久的に変えたい時はモデルごとの`/autocompact <値>`（`modelSettings`へ保存）を使う。
   配布値へ戻す時は`modelSettings.<モデル>.autoCompactWindow`を削除する（`/autocompact auto`はモデル標準値へ戻る。仕様は[設定の仕様](https://code.claude.com/docs/en/settings-reference#modelsettings)）。
-  `feedbackDrafts`を恒久的に変える場合は配布原本`share/claude_settings_json_managed.json`を編集して`update-dotfiles`を実行する
+  `feedbackDrafts`を恒久的に変える場合は配布原本`share/claude_settings_json_managed.json`を編集して`update-dotfiles`を実行する。
 
 ### Code Mode
 
