@@ -667,6 +667,7 @@ def command_receipt(observed: dict[str, typing.Any]) -> dict[str, typing.Any]:
             "signal",
             "failure",
             "reused_from",
+            "narrowed_from",
         )
         if key in observed
     }

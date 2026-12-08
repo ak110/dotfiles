@@ -1,4 +1,5 @@
 import contextlib
+import json
 import os
 import pathlib
 import subprocess
@@ -199,8 +200,9 @@ def test_review_static_stops_before_lint_when_reference_to_removed_name_remains(
     assert "src/b_test.py:5" in capsys.readouterr().out
 
 
-def test_integration_runs_lint_and_tests_that_directly_import_changed_modules(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("test_changed", [False, True])
+def test_integration_lints_importing_tests_but_runs_only_changed_tests(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, test_changed: bool
 ) -> None:
     repo = _repository(tmp_path)
     files = {
@@ -220,18 +222,33 @@ def test_integration_runs_lint_and_tests_that_directly_import_changed_modules(
     base = run_git(repo, "rev-parse", "HEAD").stdout.strip()
     for name in ("pkg/core.py", "tools/helper.py"):
         (repo / name).write_text("z = 2\n", encoding="utf-8")
+    if test_changed:
+        (repo / "pkg/core_test.py").write_text("from pkg import core\n\n\ndef test():\n    pass\n", encoding="utf-8")
     commit_all(repo, "change")
     monkeypatch.chdir(repo)
     launched = _record_pyfltr(monkeypatch)
 
     assert pyfltr_precommit.main(["--verification-manages-slot", "--integration", base]) == 0
 
-    lint, tests = launched
+    def targets(argv: list[str]) -> set[str]:
+        return {str(pathlib.Path(path).relative_to(repo)) for path in argv if path.startswith(str(repo))}
+
+    # lintはimportで選んだ試験まで広げ、pytestは変わった試験だけを実行する。  pyfltr: allow-comment
+    lint = launched[0]
     assert {"ruff-format", "pytest"} <= set(lint[3].split(","))
+    assert targets(lint) == {
+        "pkg/core.py",
+        "tools/helper.py",
+        "pkg/core_test.py",
+        "pkg/relative_test.py",
+        "tools/helper_test.py",
+    }
+    if not test_changed:
+        assert launched == [lint]
+        return
+    _, tests = launched
     assert "pytest" not in tests[3].split(",")
-    expected = {"pkg/core.py", "tools/helper.py", "pkg/core_test.py", "pkg/relative_test.py", "tools/helper_test.py"}
-    for argv in (lint, tests):
-        assert {str(pathlib.Path(path).relative_to(repo)) for path in argv if path.startswith(str(repo))} == expected
+    assert targets(tests) == {"pkg/core_test.py"}
 
 
 @pytest.mark.parametrize("collection", ["ok", "error"])
@@ -325,6 +342,9 @@ def test_integration_selects_tests_through_support_modules_snippets_and_scripts(
     base = run_git(repo, "rev-parse", "HEAD").stdout.strip()
     (repo / "core.py").write_text("x = 2\n", encoding="utf-8")
     (repo / "pkg" / "core.py").write_text("y = 2\n", encoding="utf-8")
+    # 変わった試験は、補助を経て選ばれる試験でも印付きの試験を含めて実行する。  pyfltr: allow-comment
+    for name in ("via_support_test.py", "browser_direct_test.py", "browser_support_test.py"):
+        (repo / name).write_text(files[name] + "\n# 変更\n", encoding="utf-8")
     commit_all(repo, "change")
     monkeypatch.chdir(repo)
     launched = _record_pyfltr_with_env(monkeypatch)
@@ -334,7 +354,7 @@ def test_integration_selects_tests_through_support_modules_snippets_and_scripts(
     def targets(argv: list[str]) -> set[str]:
         return {str(pathlib.Path(path).relative_to(repo)) for path in argv if path.startswith(str(repo))}
 
-    (lint, _), (tests, _), (direct_marked, direct_env), (support_marked, support_env) = launched
+    (lint, _), (tests, _), (marked, marked_env) = launched
     selected = {
         "mixed_support_test.py",
         "browser_live_test.py",
@@ -348,14 +368,10 @@ def test_integration_selects_tests_through_support_modules_snippets_and_scripts(
         "compound_support_test.py",
     }
     assert targets(lint) == {"core.py", "pkg/core.py", *selected}
-    assert targets(tests) == {"via_support_test.py", "snippet_test.py", "module_arg_test.py"}
-    # 補助を経て選んだファイルの画面試験と、実backendの試験は実行しない（式は収集と実行の両方に使う）。  pyfltr: allow-comment
-    assert targets(direct_marked) == {"browser_direct_test.py"}
-    assert direct_env is not None and '"-m=(browser or perf_controls) and not live_agents"' in direct_env["PYTEST_ADDOPTS"]
-    assert targets(support_marked) == {"perf_test.py", "mixed_support_test.py"}
-    # 補助を経て選んだファイルでは、browserとperf_controlsを併記した試験も画面試験として実行しない。  pyfltr: allow-comment
-    assert support_env is not None
-    assert '"-m=perf_controls and not browser and not live_agents"' in support_env["PYTEST_ADDOPTS"]
+    # importで選んだが変わっていない試験は、pytestにも印付きの試験にも渡さない（push後のCIが実行する）。  pyfltr: allow-comment
+    assert targets(tests) == {"via_support_test.py"}
+    assert targets(marked) == {"browser_direct_test.py", "browser_support_test.py"}
+    assert marked_env is not None and '"-m=(browser or perf_controls) and not live_agents"' in marked_env["PYTEST_ADDOPTS"]
 
 
 @pytest.mark.parametrize("invariant", ["selected", "deselected"])
@@ -388,7 +404,7 @@ def test_integration_runs_always_target_tests_even_when_unchanged(
         assert "pytest" in lint[3].split(",") and "--no-always-targets" in lint
         assert "pytest" not in tests[3].split(",") and "--no-always-targets" not in tests
         assert [path for path in lint if path.startswith(str(repo))] == changed
-        assert [path for path in tests if path.startswith(str(repo))] == changed
+        assert [path for path in tests if path.startswith(str(repo))] == [str(repo / "src" / "a_test.py")]
         return
     lint, tests = launched
     assert "--no-always-targets" in lint and "--no-always-targets" in tests
@@ -534,7 +550,9 @@ def _layout_repository(tmp_path: pathlib.Path, layout: str) -> tuple[pathlib.Pat
     return repo, run_git(repo, "rev-parse", "HEAD").stdout.strip()
 
 
-def _record_pyfltr(monkeypatch: pytest.MonkeyPatch, *, lint_code: int = 0, events: list[str] | None = None) -> list[list[str]]:
+def _record_pyfltr(
+    monkeypatch: pytest.MonkeyPatch, *, lint_code: int = 0, pytest_code: int = 0, events: list[str] | None = None
+) -> list[list[str]]:
     launched: list[list[str]] = []
     actual_run = subprocess.run
     actual_which = pyfltr_precommit.shutil.which
@@ -544,7 +562,7 @@ def _record_pyfltr(monkeypatch: pytest.MonkeyPatch, *, lint_code: int = 0, event
             launched.append(args)
             if events is not None:
                 events.append("launch")
-            return subprocess.CompletedProcess(args, lint_code if "pytest" in args[3].split(",") else 0)
+            return subprocess.CompletedProcess(args, lint_code if "pytest" in args[3].split(",") else pytest_code)
         return actual_run(args, check=kwargs.pop("check", False), **kwargs)
 
     monkeypatch.setattr(
@@ -587,8 +605,79 @@ def test_marked_tests_collection_failure_is_not_treated_as_none(
         pyfltr_precommit, "_run_pyfltr", lambda _root, _exe, _excluded, targets, **_kw: launched.append(targets) or 0
     )
 
-    code = pyfltr_precommit._run_marked_tests(tmp_path, "pyfltr", [], [str(test_file)], {str(test_file)}, label="統合時検証")
+    code = pyfltr_precommit._run_marked_tests(tmp_path, "pyfltr", [], [str(test_file)], label="統合時検証")
 
     assert code == 1
     assert not launched
     assert "収集できなかった" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "narrowed",
+        "still-failing",
+        "other-inputs",
+        "premise",
+        "same-head",
+        "lint-failed",
+        "not-completed",
+        "no-failed-file",
+        "unreadable",
+    ],
+)
+def test_integration_narrows_rerun_to_previous_failures_and_later_changed_tests(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    """前回の失敗した統合時検証を受けた再実行は、条件を満たす時だけpytestを絞る。  pyfltr: allow-comment"""
+    repo = _repository(tmp_path)
+    test = "def test():\n    pass\n"
+    for name in ("a_test.py", "b_test.py", "c_test.py"):
+        (repo / "src" / name).write_text(test, encoding="utf-8")
+    commit_all(repo, "init")
+    base = run_git(repo, "rev-parse", "HEAD").stdout.strip()
+    for name in ("a.py", "a_test.py", "b_test.py"):
+        (repo / "src" / name).write_text(test + "# H1\n", encoding="utf-8")
+    first = commit_all(repo, "H1")
+    if case != "same-head":
+        (repo / "src" / "c_test.py").write_text(test + "# H2\n", encoding="utf-8")
+        if case == "premise":
+            (repo / "src" / "conftest.py").write_text("", encoding="utf-8")
+        commit_all(repo, "H2")
+    lint_summary = {"kind": "summary", "exit": 1 if case == "lint-failed" else 0, "completion": "completed"}
+    diagnostics = [] if case == "no-failed-file" else [{"kind": "diagnostic", "command": "pytest", "file": "src/b_test.py"}]
+    lines = [
+        "統合の検証: 入力の同定値 " + ("sha256:other" if case == "other-inputs" else pyfltr_precommit._inputs_identity()),
+        {"kind": "header", "commands": ["ruff-format"], "run_id": "LINT"},
+        lint_summary,
+        {"kind": "header", "commands": ["pytest"], "run_id": "RUN1"},
+        *diagnostics,
+        {"kind": "command", "command": "pytest", "status": "failed", "rc": 1},
+        {"kind": "summary", "exit": 1, "completion": "not_reached" if case == "not-completed" else "completed"},
+    ]
+    stdout = tmp_path / "stdout.bin"
+    stdout.write_text("\n".join(line if isinstance(line, str) else json.dumps(line) for line in lines) + "\n", encoding="utf-8")
+    record = tmp_path / "record.json"
+    record.write_text(
+        "{" if case == "unreadable" else json.dumps({"git_head": first, "stdout_path": str(stdout)}), encoding="utf-8"
+    )
+    monkeypatch.setenv(pyfltr_precommit._PREVIOUS_RECORD_ENV, str(record))
+    monkeypatch.chdir(repo)
+    launched = _record_pyfltr(monkeypatch, pytest_code=1 if case == "still-failing" else 0)
+
+    code = pyfltr_precommit.main(["--verification-manages-slot", "--integration", base])
+
+    def targets(argv: list[str]) -> set[str]:
+        return {str(pathlib.Path(path).relative_to(repo)) for path in argv if path.startswith(str(repo))}
+
+    lint, tests = launched
+    changed_tests = {"src/a_test.py", "src/b_test.py", *(() if case == "same-head" else ("src/c_test.py",))}
+    assert targets(lint) >= changed_tests
+    if case in {"narrowed", "still-failing"}:
+        # 前回の失敗（b）とH1から変わった試験（c）だけを実行し、統合先から変わった試験（a）は除く。  pyfltr: allow-comment
+        assert targets(tests) == {"src/b_test.py", "src/c_test.py"}
+        # 絞った実行で前回の失敗が直っていなければ、統合時検証は失敗する。  pyfltr: allow-comment
+        assert code == (1 if case == "still-failing" else 0)
+        return
+    assert code == 0
+    assert targets(tests) == changed_tests

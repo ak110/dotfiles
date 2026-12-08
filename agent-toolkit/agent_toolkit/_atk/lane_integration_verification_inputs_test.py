@@ -7,7 +7,7 @@ import time
 
 import pytest
 
-from agent_toolkit._atk import run_command, verification_inputs
+from agent_toolkit._atk import lane_integration_input, run_command, verification_inputs
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.lane_integration_support import (
     _integration_args,
@@ -188,6 +188,48 @@ def test_restart_review_reuses_previous_success_for_same_head(
     assert resumed["results"]["verification-0"]["reused_from"] == saved
     assert range_calls.read_text() == "x"
     assert project_calls.read_text() == "xx"
+
+
+@pytest.mark.parametrize("fixed", [True, False])
+def test_restart_review_hands_previous_failure_to_project_verification_of_fixed_candidate(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], fixed: bool
+) -> None:
+    """失敗後に直した候補の再開では前回の実行記録を渡し、直していなければ統合先を進めない。  pyfltr: allow-comment"""
+    repo, selection, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_selection(selection, monkeypatch, repo)
+    worktree = pathlib.Path(record["worktree"])
+    seen = tmp_path / "seen"
+    project = [
+        sys.executable,
+        "-c",
+        "from pathlib import Path; import os, sys; seen = Path(sys.argv[1]); "
+        "seen.write_text((seen.read_text() if seen.exists() else '') "
+        f"+ os.environ.get('{lane_integration_input.PREVIOUS_RECORD_ENV}', '-') + '\\n'); "
+        "raise SystemExit(0 if Path('fixed').exists() else 1)",
+        str(seen),
+    ]
+    (worktree / "pyproject.toml").write_text(
+        "[tool.agent-toolkit.lane-integration]\nverification = " + json.dumps(project) + "\n", encoding="utf-8"
+    )
+    head = git_repository.commit_all(worktree, "合成候補の必須検証")
+    manifest = _write_empty_finalization_manifest(tmp_path)
+    code, failed, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head))
+    assert code != 0 and failed["failed_step"] == "verification-project-0", stderr
+    previous = failed["results"]["verification-project-0"]["record_path"]
+    target = git_repository.git_output(repo, "rev-parse", "HEAD")
+    (worktree / ("fixed" if fixed else "other")).write_text("", encoding="utf-8")
+    repaired = git_repository.commit_all(worktree, "失敗の修正")
+
+    code, resumed, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, repaired), "--restart-review")
+
+    assert seen.read_text(encoding="utf-8").splitlines() == ["-", previous]
+    result = resumed["results"]["verification-project-0"]
+    assert result["narrowed_from"] == previous
+    if fixed:
+        assert code == 0 and resumed["phase"] == "finalized", stderr
+        return
+    assert code != 0 and resumed["failed_step"] == "verification-project-0", stderr
+    assert git_repository.git_output(repo, "rev-parse", "HEAD") == target
 
 
 def _commit_project_failing_once(worktree: pathlib.Path, calls: pathlib.Path) -> str:
