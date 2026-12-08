@@ -103,14 +103,14 @@ def test_display_shows_delivery_queued_during_a_turn_apart_from_human_input() ->
         }
         for line, prompt, origin in (
             (1, delivery, {}),
-            (2, "本人の途中発話", {"origin": {"kind": "human"}}),
+            (2, "ユーザーの途中発話", {"origin": {"kind": "human"}}),
             (3, "配信ではない本文", {}),
         )
     ]
     events, _totals = session_record_format.claude_events(records)
     assert [(event.kind, event.text, event.line) for event in events] == [
         ("injected", delivery, 1),
-        ("user", "本人の途中発話", 2),
+        ("user", "ユーザーの途中発話", 2),
     ]
 
 
