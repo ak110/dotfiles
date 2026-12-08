@@ -1,4 +1,5 @@
 import argparse
+import contextlib
 import importlib.util
 import json
 import os
@@ -363,6 +364,12 @@ def _subject_reply(engine: str, lines: list[dict[str, Any]]) -> tuple[str | None
     return session, reply
 
 
+def _not_launched(reason: str) -> int:
+    """起動前の準備の失敗。標準出力へ何も出さず、記録へ追記せずに終了コード2で終わる。  pyfltr: allow-comment"""
+    print(f"被験を起動していない（記録への追記なし）: {reason}", file=sys.stderr)
+    return 2
+
+
 def _run_subject(args: argparse.Namespace) -> int:
     from agent_toolkit._agents_server import direct_launch_quota  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
     from agent_toolkit._common import (  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
@@ -375,7 +382,9 @@ def _run_subject(args: argparse.Namespace) -> int:
 
     workspace = args.workspace.resolve()
     if not workspace.is_dir():
-        raise ValueError(f"作業領域が存在しません: {workspace}。prepareで作った公開素材のディレクトリを指定してください")
+        return _not_launched(
+            f"作業領域がディレクトリとして存在しない: {workspace}。prepareで作った公開素材のディレクトリを指定する"
+        )
     blocked = direct_launch_quota.blocked_reason(args.engine)
     if blocked is not None:
         print(f"利用枠の保護により{args.engine}を起動しない: {blocked}", file=sys.stderr)
@@ -385,12 +394,17 @@ def _run_subject(args: argparse.Namespace) -> int:
     strip_inherited_venv(environment)
     mcp_environment.strip_conversation_context(environment)
     environment.pop(delegated_session.HANDOFF_PATH_ENV, None)
-    message = args.message_file.read_text(encoding="utf-8")
-    command = _subject_command(args, message)
-    args.record.parent.mkdir(parents=True, exist_ok=True)
-    start = len(subject_write_guard.read_records(args.record)) if args.record.exists() else 0
     stderr_path = args.record.with_name(args.record.name + ".stderr")
-    with args.record.open("a", encoding="utf-8") as out, stderr_path.open("a", encoding="utf-8") as err:
+    with contextlib.ExitStack() as stack:
+        try:
+            message = args.message_file.read_text(encoding="utf-8")
+            args.record.parent.mkdir(parents=True, exist_ok=True)
+            start = len(subject_write_guard.read_records(args.record)) if args.record.exists() else 0
+            err = stack.enter_context(stderr_path.open("a", encoding="utf-8"))
+            out = stack.enter_context(args.record.open("a", encoding="utf-8"))
+        except (OSError, ValueError) as error:
+            return _not_launched(f"発話か記録を準備できない: {error}")
+        command = _subject_command(args, message)
         launch_error: str | None = None
         try:
             # 時間上限で被験の子孫も止めるため、共通の停止処理を通す。  pyfltr: allow-comment
@@ -429,6 +443,7 @@ def _run_subject(args: argparse.Namespace) -> int:
                 "argv": command[:-1],
                 "write_roots": [str(workspace)],
                 "record": str(args.record.resolve()),
+                "record_lines": [start + 1, len(records)],
                 "outside_writes": outside,
                 "execution_errors": errors,
             },
@@ -458,6 +473,9 @@ def main(argv: list[str] | None = None) -> int:
             "標準エラーへ理由を示して終了コード3で終わる。"
             "記録を走査して作業領域の外への書き込みか書込先を確かめられないBashの実行を見つけた時と、"
             "被験の起動・実行が失敗した時は、不成立のJSONを表示して終了コード2で終わる。"
+            "JSONのrecord_linesは今回のターンが追記した記録の行の範囲である。"
+            "作業領域・発話・記録の準備に失敗した時と引数の誤りでは、起動せず、JSONを出さず記録へ追記せずに"
+            "標準エラーへ理由を示して終了コード2で終わる。"
         ),
     )
     run.add_argument("--engine", choices=("claude", "codex"), required=True, help="起動するCLI")

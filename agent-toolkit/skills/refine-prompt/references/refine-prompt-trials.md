@@ -55,10 +55,14 @@ ClaudeはOSの仕組みで書込範囲を限れないため、作業領域の外
 | 終了コード | 意味 | 出力 | 次の操作 |
 | --- | --- | --- | --- |
 | 0 | 起動して正常に終わり、記録に境界の違反が無い | JSON（`status: 成立`） | 応答を次のターンか採点へ渡す |
-| 2 | 不成立（外への書き込み、書込先を確かめられないBashの実行、起動・実行の失敗） | JSON（`status: 不成立`と`execution_errors`）と記録 | JSONと記録を保存し、不成立として扱う |
+| 2（JSONあり） | 起動後の不成立（外への書き込み、書込先を確かめられないBashの実行、起動・実行の失敗） | JSON（`status: 不成立`と`execution_errors`）と記録への追記 | JSONと`record_lines`の範囲の記録を保存し、不成立として扱う |
+| 2（JSONなし） | 引数か作業領域・発話・記録の準備の誤りで起動していない | 標準エラーの理由だけ（記録へ追記しない） | 理由を直して同じターンを起動し直す |
 | 3 | 利用枠の保護による起動の見送り | 標準エラーの理由だけ（JSONも記録も無い） | 試行を始めず、示された次の操作に従う |
 
-JSONは`status`、`session`、`exit_code`、`response`（評価対象の応答全文）、`argv`、`write_roots`、`record`、`outside_writes`、`execution_errors`を持つ。
+JSONは`status`、`session`、`exit_code`、`response`（評価対象の応答全文）、`argv`、`write_roots`、`record`、`record_lines`、`outside_writes`、`execution_errors`を持つ。
+`record_lines`は今回のターンが追記した記録の行の範囲（1始まりの先頭と末尾）で、同じ記録にある以前のターンの行と区別する。
+末尾が先頭より小さい時（起動できなかった時など）は、今回の追記が無い。
+JSONが無い終了では記録の行はどれも以前のターンのものである。
 
 ## 両役の入力と返却
 

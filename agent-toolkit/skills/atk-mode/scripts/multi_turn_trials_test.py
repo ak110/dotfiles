@@ -1,3 +1,4 @@
+import importlib.util
 import json
 import os
 import pathlib
@@ -550,3 +551,91 @@ def test_run_launches_guarded_subject_and_reports_outside_writes(
     else:
         assert output["status"] == "不成立"
         assert output["execution_errors"] == [f"作業領域の外への書き込み: {target}"]
+
+
+def _fake_claude(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    fake = bin_dir / "claude"
+    fake.write_text(_FAKE_CLAUDE, encoding="utf-8")
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}:{os.environ['PATH']}")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_WORKER_QUOTA_GUARD", "false")
+
+
+def _subject_run(workspace: pathlib.Path, message: pathlib.Path, record: pathlib.Path) -> subprocess.CompletedProcess[str]:
+    return _run(
+        "run", "--engine", "claude", "--workspace", str(workspace), "--message-file", str(message), "--record", str(record)
+    )
+
+
+def test_run_record_lines_separate_the_current_turn(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _fake_claude(tmp_path, monkeypatch)
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    message = tmp_path / "message.md"
+    message.write_text(str(workspace / "task.py"), encoding="utf-8")
+    record = tmp_path / "subject.jsonl"
+
+    first = json.loads(_subject_run(workspace, message, record).stdout)
+    second = json.loads(_subject_run(workspace, message, record).stdout)
+
+    assert first["record_lines"] == [1, 3]
+    assert second["record_lines"] == [4, 6]
+
+
+@pytest.mark.parametrize("broken", ["workspace", "message", "record"])
+def test_run_preparation_failure_launches_nothing_and_appends_no_record(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, broken: str
+) -> None:
+    _fake_claude(tmp_path, monkeypatch)
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    message = tmp_path / "message.md"
+    message.write_text("x", encoding="utf-8")
+    record = tmp_path / "subject.jsonl"
+    record.write_text('{"type": "earlier-turn"}\n', encoding="utf-8")
+    if broken == "workspace":
+        workspace = tmp_path / "not-a-directory"
+        workspace.write_text("", encoding="utf-8")
+    elif broken == "message":
+        message = tmp_path / "missing.md"
+    else:
+        record = tmp_path / "record-dir"
+        record.mkdir()
+
+    process = _subject_run(workspace, message, record)
+
+    assert process.returncode == 2
+    assert process.stdout == ""
+    assert "被験を起動していない（記録への追記なし）" in process.stderr
+    assert not (tmp_path / "argv.json").exists() and not (workspace / "argv.json").exists()
+    if broken != "record":
+        assert record.read_text(encoding="utf-8") == '{"type": "earlier-turn"}\n'
+
+
+def test_run_quota_block_launches_nothing(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from agent_toolkit._agents_server import direct_launch_quota  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+
+    spec = importlib.util.spec_from_file_location("multi_turn_trials_under_test", SCRIPT)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    monkeypatch.setattr(direct_launch_quota, "blocked_reason", lambda _engine: "週次枠の残りが少ない。次の操作: 解除を待つ")
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    message = tmp_path / "message.md"
+    message.write_text("x", encoding="utf-8")
+    record = tmp_path / "subject.jsonl"
+
+    code = module.main(
+        ["run", "--engine", "claude", "--workspace", str(workspace), "--message-file", str(message), "--record", str(record)]
+    )
+
+    captured = capsys.readouterr()
+    assert code == 3
+    assert captured.out == ""
+    assert "利用枠の保護によりclaudeを起動しない" in captured.err
+    assert not record.exists()
