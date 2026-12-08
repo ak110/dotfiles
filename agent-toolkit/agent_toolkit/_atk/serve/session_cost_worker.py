@@ -40,7 +40,7 @@ def main() -> int:
                 "path": job["path"],
                 "cost": estimated.cost,
                 "members": [str(member) for member in estimated.members],
-                "complete": estimated.complete,
+                "reusable": estimated.reusable,
                 "started_ns": started_ns,
             }
         # ASCIIに限定し、Windowsの標準出力の文字コードに左右されないようにする。
