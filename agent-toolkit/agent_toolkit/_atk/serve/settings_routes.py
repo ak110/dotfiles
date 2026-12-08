@@ -14,7 +14,7 @@ import quart
 from agent_toolkit._atk import config, config_settings, git_sync, usage_refresh
 from agent_toolkit._atk.serve import remote_reads, ssh_transport
 from agent_toolkit._atk.serve.config import ServeConfig
-from agent_toolkit._atk.serve.remote import SSH_SESSION_OPTIONS
+from agent_toolkit._atk.serve.remote import SSH_CREATIONFLAGS, SSH_SESSION_OPTIONS
 from agent_toolkit._atk.serve.shell_routes import json_no_store, no_store, render_index, safe_base_path
 from agent_toolkit._atk.wi.web_input import WebInputError, web_input_error_from
 from agent_toolkit._common import network_failures, network_retry, storage_locations
@@ -67,6 +67,7 @@ def _ssh(host: str, operation: str, payload: dict[str, typing.Any] | None = None
             capture_output=True,
             timeout=remaining,
             check=False,
+            creationflags=SSH_CREATIONFLAGS,
         )
 
     return _run_setting_attempts(host, operation, payload, timeout, attempt)

@@ -5,14 +5,16 @@ import urllib.parse
 import playwright.async_api
 import pytest
 
-from agent_toolkit._atk.serve.browser_support_test import (  # noqa: F401  # pylint: disable=unused-import
-    _browser_fixture,
+from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401  # pylint: disable=unused-import
     _browser_harness_fixture,
+    _screen_harness_fixture,
+    _ScreenHarness,
+)
+from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pylint: disable=unused-import
+    _browser_fixture,
     _BrowserHarness,
     _observe_screen_requests,
     _open_filters,
-    _screen_harness_fixture,
-    _ScreenHarness,
     _shift_click_default_prevented,
     _wait_screen_requests_consumed,
 )

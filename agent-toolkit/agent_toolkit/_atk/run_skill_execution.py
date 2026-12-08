@@ -69,8 +69,8 @@ def _resume_prompt(*, batch: bool, batch_run_id: str | None) -> str:
     )
 
 
-def build_goal(skill: str, skill_args: str | None, *, launch: str | None = None) -> str:
-    """起動したセッション自身が担当するスキルとモードの工程の完遂と、その始め方を目的にする。
+def build_goal(skill: str, skill_args: str | None) -> str:
+    """起動したセッション自身が担当するスキルとモードの工程の完遂と、その始め方を目的にする。  pyfltr: allow-comment
 
     工程・終了条件を目的文へ加えるとスキルと定義が二重化するため、起動データと終了契約の参照先はSessionStartで渡す。
     完了はStop hookが報告用UWIの保存で判定するため、主語をセッション自身に限り、
@@ -79,12 +79,8 @@ def build_goal(skill: str, skill_args: str | None, *, launch: str | None = None)
     始め方は全てのホストで目的文が示す（SessionStartは起動を差し込まない）。
     入口`atk-mode`の作業の名前（`skill_modes.ENTRY_WORKS`。修飾名と接頭辞の無い名前）は、入口を作業と引数で起動させ、
     それ以外はそのスキルの起動を書く。入口の起動は`dispatch`が作業の名前へ読み替えてから渡す。
-    `launch`は、`skill`が保存上の作業名で同名のスキルを持たない起動（`atk wi submit`）が、作業の始め方を1文で渡す。
-    起動単位の名前（ロック、ログ、報告用UWIの`scope`）は`skill`のまま保ち、スキルの実在に依存させない。
     """
     scope = skill_modes.invocation_scope(skill, skill_args)
-    if launch is not None:
-        return f"このセッションが担当する作業`{scope}`の工程を完遂する（起動元が終了後に行う検収と確定は含まない）。{launch}"
     if (name := skill_modes.entry_work(skill)) is not None:
         work = skill_modes.invocation_scope(name, skill_args).removeprefix("agent-toolkit:")
         start = skill_modes.entry_launch(work, free_text=True)
@@ -205,7 +201,7 @@ def run_locked(
         observe_start("launched", {"candidate": candidate, "log_path": str(log_path.resolve())})
     batch_run_id = run_id if manifest else None
     goal = _automated_prompt.wrap(
-        build_goal(args.skill, args.args, launch=getattr(args, "launch", None)),
+        build_goal(args.skill, args.args),
         source=_automated_prompt.SOURCE_RUN_SKILL,
         kind=_automated_prompt.KIND_GOAL,
         batch_run_id=batch_run_id,

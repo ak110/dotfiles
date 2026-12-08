@@ -16,7 +16,6 @@ _FIELD_USES = {
     ),
     "depends_on": ("readiness", "処理を前提項目の終了まで待たせる"),
     "detailed": ("計画検査のwi_list_target_checks", "計画を作る時点の詳細化を終えたAWIを示す。手入力しない"),
-    "effect_check": ("effect_checkとlisting", "必要な項目の効果確認の結果を追跡する"),
     "github_source": ("alertsとgithub_submission_approval", "外部報告の再登録を防ぎ、承認したAWIの出所を記録する"),
     "hold_record": (
         "listingとprocess-loopのキューの再判定",
@@ -37,9 +36,9 @@ _FIELD_USES = {
     "queue_schedule": ("readinessの旧スケジュール読取", "旧形式の再開期限を維持する。手入力しない"),
     "repair_kind": ("readinessの修復対象選定", "処理を再開するための是正種別を識別する"),
     "repair_target": ("readinessの修復対象選定", "修復UWIが対応する元項目を識別する"),
-    "run_skill_report": ("submit", "報告用UWIと判断を求めるUWIを区別する"),
-    "run_skill_run_id": ("add_reportsとsubmit", "報告を起動した実行に関連付ける。手入力しない"),
-    "scope": ("add_reportsとsubmit", "問いと結果を対象作業へ対応付ける"),
+    "run_skill_report": ("add_reportsとuwi_body", "報告用UWIと判断を求めるUWIを区別する"),
+    "run_skill_run_id": ("add_reports", "報告を起動した実行に関連付ける。手入力しない"),
+    "scope": ("add_reports", "問いと結果を対象作業へ対応付ける"),
     "source": ("filtersとlisting", "項目の由来を区別する"),
     "state": ("layoutとreadiness", "キューの現在状態を状態遷移で更新する"),
     "submitter_session": ("uwi_scanの回答通知", "回答を届ける起票元を識別する。手入力しない"),
@@ -51,6 +50,7 @@ _FIELD_USES = {
 }
 
 _NON_ACTIVE_FIELDS = {
+    "effect_check",
     "origin_session",
     "origin_locator",
     "plan_file",
@@ -59,7 +59,6 @@ _NON_ACTIVE_FIELDS = {
     "target_commit_history",
     "target_filename",
     "token_hash",
-    "wi_submit_bindings",
 }
 _METADATA_NAMES = {"frontmatter_data", "data", "metadata", "updated_data", "updates", "stored_data", "frontmatter"}
 _METADATA_ASSIGNMENT_NAMES = _METADATA_NAMES | {"_RESERVED_ADD_KEY_NEXT_ACTIONS", "_RESERVED_EDIT_KEY_NEXT_ACTIONS"}

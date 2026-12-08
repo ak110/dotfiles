@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import json
 import pathlib
 import subprocess
@@ -10,8 +9,7 @@ import typing
 
 import pytest
 
-from agent_toolkit._atk import outcome, run_skill
-from agent_toolkit._atk.wi import submit
+from agent_toolkit._atk import outcome
 from agent_toolkit._common import codex_models, next_action, session_activity, session_review
 from agent_toolkit._testing.run_skill_support import (
     _engine_env,
@@ -99,27 +97,6 @@ def test_all_candidates_unresolvable_fails_preflight_with_each_reason(
     log = log_path.read_text(encoding="utf-8")
     assert "終了状態: run-skill-preflight-model-config: " in log
     assert _NO_SOL_REASON in log and "reasoning effort max" in log
-
-
-def test_submit_launch_excludes_unresolvable_codex_candidate(engine_env: _Env, monkeypatch: pytest.MonkeyPatch) -> None:
-    set_orchestrate_environment(monkeypatch, _CANDIDATES)
-    _catalog_without_sol(monkeypatch)
-    args = argparse.Namespace(
-        skill=submit.SKILL,
-        args="独立WI受付の合成入力",
-        launch=submit._LAUNCH,  # pylint: disable=protected-access
-        target_repo=str(engine_env.repo),
-        work_dir=None,
-        timeout=60,
-        resume=None,
-        lock_timeout=0,
-        log_path=None,
-    )
-
-    run_skill.dispatch(args)
-
-    assert not getattr(args, "batch_failure", None)
-    _assert_started_with_claude(engine_env, _NO_SOL_REASON)
 
 
 @pytest.mark.cpu_limit(1.0, reason="実prepare・偽ホストの子プロセス・実Gitの報告同期を通してbatchの完了を検収する。")

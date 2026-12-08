@@ -17,7 +17,6 @@ stemは次の形である（`dd`は作成日、`HHmm`は作成時刻）。
 
 一覧と付属記録は同じstemで対応し、同じcommitに保存される。
 同じstemの既知の一時ファイル（`.lock`、`.bak`、`.tmp`）は作業環境の回収対象で、それ以外の同じstemのファイルは保存も削除もされない。
-旧計画の付属ファイル参照に含まれる `~/.claude/plans/` は設定と独立した固定の接頭辞で、相対先は計画と同じディレクトリの単一ファイル名である。
 
 現在のCLIの読取先は `plans/` と `wi-processing-lists/`、新規作成・保存の根は `plans/` である。
 private-notesの場所は `atk config get private_notes` の出力にある。

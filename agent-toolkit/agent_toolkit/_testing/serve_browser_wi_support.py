@@ -11,11 +11,11 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk.serve import entry_index, wi_operations
-from agent_toolkit._atk.serve.browser_support_test import _BrowserHarness
 from agent_toolkit._atk.wi import entries as wi_entries
 from agent_toolkit._atk.wi import frontmatter as wi_frontmatter
 from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._testing import git_repository
+from agent_toolkit._testing.serve_browser_support import _BrowserHarness
 from agent_toolkit._testing.wi_bodies import AGENT_AWI_SECTIONS
 
 

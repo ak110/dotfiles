@@ -135,14 +135,7 @@ def compose_session_start(
                 f"review-sessionスキル（`agent-toolkit:{review_batch_observation.BATCH_PLAYBOOK}`）の"
                 "「複数セッションの非同期振り返り」に従ってください。"
             )
-        if isinstance(skill := data.get("skill"), str) and skill_modes.is_wi_submit(skill):
-            # pyfltr: allow-comment 独立WI投入は結果を投入元へ返すため、報告用UWIを保存する完了報告の手順書を終了契約にしない。
-            guidance += (
-                "\n次の終了契約: 起動入力の`arguments`が示す手順書の「投入セッション契約」に従い、"
-                "finishの保存で終えてください。報告用UWIは保存しません。"
-            )
-        else:
-            guidance += f"\n次の終了契約: 完了報告の手順書`{completion_playbook_path()}`の全文を読んでください。"
+        guidance += f"\n次の終了契約: 完了報告の手順書`{completion_playbook_path()}`の全文を読んでください。"
         parts.append(
             message_format.auto_message(
                 "起動入力: " + html.escape(json.dumps(data, ensure_ascii=False)) + "\n" + guidance,
@@ -388,7 +381,7 @@ def main(payload_text: str, *, host: str = "claude") -> int:
                 and subject == MAIN_AGENT_ID
                 and (contract_notice := work_contract.notice(session_id))
             ):
-                context = _llm_notice(contract_notice)
+                context = _llm_notice(contract_notice[0], details=contract_notice[1])
                 content = f"{content}\n\n{context}" if content else context
             if source == "compact":
                 recovery = _compact_recovery_context()

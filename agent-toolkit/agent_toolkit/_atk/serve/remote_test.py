@@ -915,3 +915,46 @@ def test_stderr_excerpt_redacts_credentials_before_taking_tail(prefix: str) -> N
 )
 def test_read_failure_status_preserves_the_cause(error, status):
     assert serve_remote.read_failure_status(error) == status
+
+
+def test_ssh_creationflags_hide_new_console_only_on_windows() -> None:
+    from agent_toolkit._common import windows_job  # pylint: disable=import-outside-toplevel
+
+    expected = windows_job.CREATE_NO_WINDOW if sys.platform == "win32" else 0
+    assert expected == serve_remote.SSH_CREATIONFLAGS
+
+
+# test-copy-contract: sshの起動に渡す起動フラグを確かめ、外すとコンソールなしのatk serveがsshごとに端末のタブを開く退行を防ぐ。
+@pytest.mark.asyncio
+async def test_one_shot_ssh_passes_creationflags(monkeypatch: pytest.MonkeyPatch) -> None:
+    real_exec = asyncio.create_subprocess_exec
+    seen: list[typing.Any] = []
+
+    async def capture(*cmd: str, **kwargs: typing.Any) -> asyncio.subprocess.Process:
+        del cmd
+        seen.append(kwargs.get("creationflags"))
+        return await real_exec(sys.executable, "-c", "pass", **kwargs)
+
+    monkeypatch.setattr(serve_remote.asyncio, "create_subprocess_exec", capture)
+
+    assert (await serve_remote.run_ssh(["ssh", "host", "true"], timeout=30))[0] == 0
+    assert seen == [serve_remote.SSH_CREATIONFLAGS]
+
+
+# test-copy-contract: sshの起動に渡す起動フラグを確かめ、外すとコンソールなしのatk serveがsshごとに端末のタブを開く退行を防ぐ。
+@pytest.mark.asyncio
+async def test_resident_helper_ssh_passes_creationflags(
+    add_remote_host: _AddRemoteHost, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    host, _ = add_remote_host("3.15.10")
+    fake_exec = serve_remote.asyncio.create_subprocess_exec
+    seen: list[typing.Any] = []
+
+    async def capture(*cmd: str, **kwargs: typing.Any) -> asyncio.subprocess.Process:
+        seen.append(kwargs.get("creationflags"))
+        return await fake_exec(*cmd, **kwargs)
+
+    monkeypatch.setattr(serve_remote.asyncio, "create_subprocess_exec", capture)
+
+    await _connect_resident(host)
+    assert seen == [serve_remote.SSH_CREATIONFLAGS]

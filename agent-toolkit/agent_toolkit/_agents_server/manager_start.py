@@ -25,6 +25,7 @@ from agent_toolkit._agents_server import (
     state,
     unstarted_switch,
 )
+from agent_toolkit._agents_server.context_deliveries import ContextDeliveries
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.input_validation import (
     validate_cwd,
@@ -103,7 +104,7 @@ def _refresh_claude_quota(role: str) -> None:
         _LOG.warning("Claudeの使用率を取得し直せないため、直近の観測で判定する: %s", error)
 
 
-def _check_claude_quota(model_type: str) -> None:
+def check_claude_quota(model_type: str) -> None:
     if _config_resolution.PAYG_MODE.get() == "only":
         return
     override = CLAUDE_QUOTA_OVERRIDE.get()
@@ -387,14 +388,20 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
                         validate_model_effort(model, effort)
 
                         try:
-                            resource_instructions = await run_file_operation(
-                                launch_prompts.plugin_resource_instructions, SERVER_PLUGIN_ROOT, engine, cwd, starting=True
+                            resource_prefix = await run_file_operation(
+                                launch_prompts.resource_prefix,
+                                ContextDeliveries(),
+                                "server",
+                                SERVER_PLUGIN_ROOT,
+                                engine,
+                                cwd,
+                                starting=True,
                             )
                             initial_documents = await run_file_operation(
                                 self._startup_documents, startup_document, startup_inputs, engine, cwd
                             )
                             initial_body = launch_requests.with_startup_documents(prompt, initial_documents)
-                            delivery_body = resource_instructions + "\n\n" + wrap_delivery_body(initial_body + result_guidance)
+                            delivery_body = resource_prefix.apply(wrap_delivery_body(initial_body + result_guidance))
                             if await run_file_operation(
                                 advice_request.advice_request_eligible,
                                 parent_model,
@@ -415,7 +422,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
                             continue
                     try:
                         if engine == "claude":
-                            await run_file_operation(_check_claude_quota, model_type)
+                            await run_file_operation(check_claude_quota, model_type)
                         elif engine == "codex":
                             await codex_weekly_reserve.check_start(model_type)
                         session = await self._start_until_initialized(
@@ -479,6 +486,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
                             "cli_start_failed engine=%s model_type=%s model=%s reason=%s", engine, model_type, model, reason
                         )
                         continue
+                    session.context_deliveries.record(resource_prefix)
                     await release_unavailable(successor_started=True)
                     if connection_limit.current() is not None:
                         await run_file_operation(

@@ -97,11 +97,11 @@
 
 ## 形式検証の判定
 
-- wi-transfer: 形式検証の判定: 当てない（逐次の一覧・表示・削除で、削除の同期の競合はwi-submit-syncの検証が扱う）
+- wi-transfer: 形式検証の判定: 当てない（逐次の一覧・表示・削除で、削除の同期の競合はwi-add-syncの検証が扱う）
 - process-loop-supervisor: 形式検証の判定: 当てない（`run.lock`でスーパーバイザーは1つで、起動し直しも状態をファイルだけに持つ。経路の試験で届く）
 - process-loop-orchestration: 形式検証の判定: 当てない（書き手はスーパーバイザー1つで、配送の少なくとも1回とkill時点ごとの再送は`supervisor_test.py`のクラッシュ点の試験が網羅する）
 - process-loop-orchestrator-instructions・process-loop-screen・hook-delivery・update-dotfiles: 形式検証の判定: 当てない（並行する更新や状態遷移を持たないか、逐次の処理である）
-- process-loop-selection・wi-submit-sync: 形式検証の判定: 当てる（リースとWIの同期の競合）。
+- process-loop-selection・wi-add-sync: 形式検証の判定: 当てる（リースとWIの同期の競合）。
   既存の`git-sync-interleavings`・`operation-approval-interleavings`を台帳から指す
 - agents-delegation: 形式検証の判定: 当てる（委譲の受領と管理サービスの世代交代の競合）。
   既存の`rotation-receipt-interleavings`・`forward-reconnect-interleavings`・`service-update-interleavings`を台帳から指す
@@ -134,7 +134,7 @@
 | process-loop-selection | `_atk/wi/lease.py`（期限の計算） | 4件 | 1件失敗 |
 | process-loop-screen | `_atk/serve/process_loop_transcript.py`（`read_page`） | 1件 | 1件失敗 |
 | update-dotfiles | `libexec/update_dotfiles.py`（`main`） | 10件 | 1件失敗 |
-| wi-submit-sync | `_atk/git_sync.py`（`pull`） | 6件 | 6件失敗 |
+| wi-add-sync（確認時の名前は`wi-submit-sync`） | `_atk/git_sync.py`（`pull`） | 6件 | 6件失敗 |
 | agents-delegation | `_agents_server/agents_wait.py`（`wait_for_result`） | 8件 | 1件失敗 |
 | hook-delivery | `hooks/hooks.json`（PreToolUseのサブコマンド名） | 24件 | 1件失敗 |
 

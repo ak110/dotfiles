@@ -11,6 +11,7 @@ import shlex
 import sys
 
 from agent_toolkit._agents_server import session_errors
+from agent_toolkit._agents_server.context_deliveries import ContextDeliveries, ContextPrefix, Source
 from agent_toolkit._agents_server.state import LaunchKind
 from agent_toolkit._common import delegated_session, message_format, plugin_environment, plugin_roots, runtime_environment
 
@@ -258,6 +259,22 @@ def plugin_resource_instructions(toolkit_root: pathlib.Path, host: str, project:
     )
     caller = caller_runtime_instructions(toolkit_root)
     return resources if caller is None else f"{resources}\n\n{caller}"
+
+
+def resource_prefix(
+    deliveries: ContextDeliveries,
+    source: Source,
+    toolkit_root: pathlib.Path,
+    host: str,
+    project: str,
+    *,
+    starting: bool = False,
+    required: bool = False,
+) -> ContextPrefix:
+    """委譲先の入力へ前置する案内は、送達の判定を経るようにこの関数からだけ組み立てる。  pyfltr: allow-comment"""
+    text = plugin_resource_instructions(toolkit_root, host, project, starting=starting)
+    recorded = plugin_resource_instructions(toolkit_root, host, project) if starting else None
+    return deliveries.prefix(source, text, recorded=recorded, required=required)
 
 
 def caller_runtime_instructions(toolkit_root: pathlib.Path) -> str | None:

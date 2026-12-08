@@ -103,7 +103,6 @@ def _check_layout(notes: pathlib.Path) -> None:
                 state / "run-skill" / "runs",
                 state / "services",
                 state / "session-review",
-                state / "wi-submit",
                 *(
                     pathlib.Path(storage_locations.environment_directory(key) or home / default)
                     for key, default in _XDG_DEFAULTS.items()

@@ -13,8 +13,10 @@ def test_saved_hook_notices_restore_kinds_and_report_missing_files(tmp_path, cap
     body = first + "\n" + last
     if runtime == "codex":
         reference = warning_context.bounded_codex_context(body, session_id="persisted-notice-test")
-        path = persisted_output_reference.reference_path(reference)
-        assert path is not None and path.read_text(encoding="utf-8") == body
+        split = persisted_output_reference.codex_details_reference(reference)
+        assert split is not None
+        inline, path = split
+        assert "分類対象の後段警告" in inline and first in path.read_text(encoding="utf-8")
     else:
         # 2026年11月に観測したClaude Codeのhook_additional_context退避形式。
         path = tmp_path / "hook-additionalContext.txt"
@@ -42,4 +44,6 @@ def test_saved_hook_notices_restore_kinds_and_report_missing_files(tmp_path, cap
     assert "FileNotFoundError" in missing[0]["kind_text"]
     assert str(path) in missing[0]["kind_text"]
     assert "保存元の通知詳細ファイルの所在・読取権限・文字コードを確かめ" in missing[0]["kind_text"]
-    assert missing[-1] == {"kind": "summary", "count": 1, "unexpanded_count": 1}
+    # Codexは各通知の本文が欄に残るため、退避先が無くても欄の2件を数える。  pyfltr: allow-comment
+    expected_count = 3 if runtime == "codex" else 1
+    assert missing[-1] == {"kind": "summary", "count": expected_count, "unexpanded_count": 1}

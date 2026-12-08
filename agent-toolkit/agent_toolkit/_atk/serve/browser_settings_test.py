@@ -12,13 +12,13 @@ import pytest
 
 from agent_toolkit._atk import config, config_repository_readers, config_settings, usage_refresh
 from agent_toolkit._atk.serve import settings_routes
-from agent_toolkit._atk.serve.browser_support_test import (  # noqa: F401  # pylint: disable=unused-import
-    _browser_fixture,
+from agent_toolkit._testing import git_repository as git
+from agent_toolkit._testing import wi_entry_files
+from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401  # pylint: disable=unused-import
     _screen_harness_fixture,
     _ScreenHarness,
 )
-from agent_toolkit._testing import git_repository as git
-from agent_toolkit._testing import wi_entry_files
+from agent_toolkit._testing.serve_browser_support import _browser_fixture  # noqa: F401  # pylint: disable=unused-import
 
 pytestmark = [pytest.mark.browser]
 

@@ -1,116 +1,93 @@
 # agent-toolkitの接続設定
 
-Claudeの認証とCodexの認証の所在は、`atk serve`の「設定」→「接続・資格情報」で変更する。
-従量課金の週次上限は[利用枠画面から変更する](claude-code-settings.md#設定の共有)。
-接続の使用順は役割ごとに固定で、ユーザーは並べ替えられない。
+agent-toolkitは、サブスクリプション・APIクレジット・従量課金APIの3種類の接続を役割ごとに自動で使い分ける。
+本書では、接続種別の概要と使い分け、起動ごとの明示指定、認証の用意、緊急時の従量課金許可、委譲先の上限設定を説明する。
+具体的な設定例は[接続の設定例](claude-code-connection-examples.md)を参照。
 
-接続の準備と切替条件を扱う。
-保存するコマンドは[接続の設定例](claude-code-connection-examples.md)を参照。
-
-## 起動ごとに接続を指定する
-
-`opus`・`sonnet`・`fable` と `sol`・`astra`・`terra` では `--subscription`、`--payg`、`--credits` のうち1つで接続を選ぶ。
-たとえば `opus --subscription` から `agents_server` で委譲すると、子・孫ともにClaudeのサブスクリプション接続だけを使う。
-指定した接続が使えない場合は、理由を表示して起動せず、別の製品や接続には切り替えない。
-`--payg` を指定しても、週次予算が0か上限に達していれば起動しない。
-
-- Claudeの月次APIクレジットは、`opus --credits -p '依頼'` のような非対話起動とAgent SDKの委譲で使う。
-  対話起動には適用しない。
-- Codexの `--credits` を使う前に、専用のAPI認証を定義した `model_providers` のIDを `atk config set codex_explicit_credits_provider <ID>` で設定する。
-  サブスクリプション・従量課金と同じproviderは指定できない。
-  自動選択ではこの専用接続を使わない。
-- Codexの `--subscription` はChatGPTログインを指定する。
-  ChatGPTアカウント内でのプラン枠と購入済み利用クレジットの優先順は、OpenAI側のアカウント設定と契約に従う。
-  Codexの `--credits` が指定する専用API接続とは別である。
+認証の所在は`atk serve`の「設定」→「接続・資格情報」から、従量課金の週予算は[利用枠画面](claude-code-settings.md#設定の共有)から変更できる（画面を使えない場合は`atk config set`を使う）。
 
 ## 接続の使い分け
 
-設定画面では、共有する設定を項目内の「共通」の入力欄で編集する。
-ホストごとの設定は、項目を開くと全ホストの入力欄が並び、まとめて保存できる。
+### 対象範囲と3種類の接続
 
-従量課金の製品ごとの週次上限（`claude_payg_weekly_budget_usd`・`codex_payg_weekly_budget_usd`）とCodexのprovider ID（`codex_payg_provider`）は、端末ごとに設定する。
-端末ごとにアカウントと契約が異なるためで、同じprivate-notesを同期する環境でも共有しない。
-利用上限の待機方針は共有する。
-provider IDの定義と認証は各端末の`config.toml`と環境変数に置く。
-設定したIDがその端末の`config.toml`に無い場合は、「設定」に端末名・キーとともに警告が出る。
-共有設定ファイルの場所は`atk config show`の標準エラーで確認できる。
-特定のホストだけ変えるには`atk config temporary`か環境変数を使う。
-
-`agents_server`の委譲先と、all-reposのオーケストレーターは、Claude・Codexのそれぞれで次の3種類の接続を役割ごとの固定の順序で使い分ける。
-`atk run-skill`のClaude起動もオーケストレーターの使用順を使う。
-ユーザーが直接起動するClaude Code・Codex、組み込みのサブエージェント、Codexの`atk run-skill`は対象外である。
+自動切替の対象は、`agents_server`の委譲先、`all-repos`のオーケストレーター、および`atk run-skill`のClaude起動である（ユーザーが直接起動するClaude Code・Codex、組み込みサブエージェント、Codexの`atk run-skill`は対象外）。
 
 | 種別 | 接続 | 用意するもの |
 | --- | --- | --- |
-| `subscription` | サブスクリプション（ClaudeのPro・Max、ChatGPTのプラン） | Claudeは`claude auth login`、Codexは`codex login`によるChatGPTログイン |
-| `credits` | 有限のAPIクレジット（Claudeのみ。Codexではクレジットを自動で使わない） | 対象端末の`claude_credits_env`へ保存するAPI接続の環境変数 |
-| `payg` | 従量課金API | Claudeは`credits`と同じ形式で対象端末の`claude_payg_env`へ接続先とキーを保存する。Codexは`config.toml`のprovider定義 |
+| `subscription` | サブスクリプション（Claude Pro・Max、ChatGPTプラン） | Claudeは`claude auth login`、Codexは`codex login`（ChatGPTログイン） |
+| `credits` | 有限のAPIクレジット（Claudeのみ。Codexでは自動利用しない） | 対象端末の`claude_credits_env`へ保存するAPI接続の環境変数 |
+| `payg` | 従量課金API | Claudeは対象端末の`claude_payg_env`、Codexは`config.toml`のprovider定義 |
 
-Claudeの認証には[種別ごとの環境変数](#認証の用意)を用意する。
-画面を開けない場合は`atk config set <キー> <値>`で保存する。
+関連する設定キーは次のとおり。
+従量課金の上限とprovider ID・認証情報は端末ごとに契約が異なるため、private-notes同期環境でも共有せず端末ごとに保存する（利用上限の待機方針は共有する）。
 
 | キー | 内容 | 初期値 |
 | --- | --- | --- |
-| `codex_payg_provider` | Codexの`config.toml`の`model_providers`に定義したprovider ID（`openai`も指定できる） | 空 |
-| `claude_credits_env`・`claude_payg_env` | Claudeの有限クレジット・従量課金APIの環境変数（KEY=VALUE） | 空 |
-| `claude_payg_weekly_budget_usd`・`codex_payg_weekly_budget_usd` | 製品ごとの従量課金APIの週次上限（USD。`0`で禁止、数値で週次上限、`unlimited`で無制限）。それぞれの製品の使用額だけと比べる | `0` |
+| `codex_payg_provider` | Codexの`config.toml`の`model_providers`に定義したprovider ID（`openai`も可。未定義時は設定画面に警告が出る） | 空 |
+| `claude_credits_env`・`claude_payg_env` | Claudeの有限クレジット・従量課金APIの環境変数（`KEY=VALUE`） | 空 |
+| `claude_payg_weekly_budget_usd`・`codex_payg_weekly_budget_usd` | 製品ごとの従量課金APIの週次上限（USD。`0`で禁止、数値で上限、`unlimited`で無制限） | `0` |
 
-接続の使用順は役割別の固定規約とする（認証を設定していない種別は自動で除く）。
+### 役割ごとの接続順（固定）
 
-- 委譲先と`orchestrate_model`: 1巡目で全モデル候補のサブスクリプション（Claude委譲先は`credits`→`subscription`、agyは自身の認証）を順に試し、どの候補も起動できない時だけ2巡目で予算内の`payg`を使う。
-- Claudeのオーケストレーター: サブスクリプションを優先する。
-  次の作業の区切りまでにサブスクリプションの枠が尽きる見込みか、既に上限に達した場合は、週予算内の従量課金を優先する。
-- Codexのオーケストレーター: 従量課金の週次予算が無制限、残額が半分以上、またはサブスクリプションの週間枠の使用率が90%以上の場合、週予算内の従量課金を優先する。
+接続の使用順は役割ごとに固定されており、ユーザーは並べ替えられない（認証未設定の種別は自動で候補から外れる）。
 
-従量課金は、その製品の週次上限（`claude_payg_weekly_budget_usd`・`codex_payg_weekly_budget_usd`）へ正の数値または`unlimited`を設定した環境だけで使う。
-その製品の今週（月曜0:00 JST起点）の推定使用額が上限に達すると、新規の`payg`起動とフォールバックを自動で抑止する。
+- 委譲先と`orchestrate_model`: 1巡目で全モデル候補のサブスクリプション（Claude委譲先は`credits`→`subscription`、agyは自身の認証）を試し、どの候補も起動できない時だけ2巡目で予算内の`payg`を使う
+- Claudeのオーケストレーター（`atk run-skill`のClaude起動を含む）: サブスクリプションを優先する。
+  次の安全な作業区切りまでに枯渇する見込みがあるか上限に達しており、週予算が残る時だけ`payg`を優先する（`claude` CLI起動のため[APIクレジット](https://platform.claude.com/docs/en/about-claude/api-credits-for-subscribers)は対象外。Agent SDKで起動する`agents_server`のClaude委譲先のみ`credits`を使う）
+- Codexのオーケストレーター: 従量課金の週予算が無制限、残額が半分以上、またはサブスクリプション週間枠の使用率が90%以上の時、`payg`を優先する
 
-- エンジンごとのAPI接続のキーをどちらも設定していない場合は、親の環境変数と通常の認証（ClaudeはAPIキー・Bedrock・Vertexなど、Codexは`config.toml`の通常設定）をそのまま使い、別の接続へ切り替えない。
-  API接続のキーは、Claudeでは`claude_credits_env`・`claude_payg_env`、Codexでは`codex_payg_provider`である。
-- 接続を設定していて、ある役割で使える接続が1つも無い場合は、原因と設定方法を表示して起動を止める。
-- 認証の値が空の種別は候補から除く。
-  値を設定したのに読めないか、認証・接続方式の変数が無い場合は、キー名と修正方法を表示して候補から除く。
-- [APIクレジット](https://platform.claude.com/docs/en/about-claude/api-credits-for-subscribers)はClaude APIとAgent SDKを対象とし、Claude Codeを対象外とする。
-  そのため`claude` CLIで起動するClaudeのオーケストレーター（`atk run-skill`を含む）は`credits`を候補から除く。
-  Agent SDKで起動する`agents_server`のClaudeは`credits`を使う。
-- Codexの`subscription`はprovider `openai`をChatGPTログインで使う場合だけを指す。
-  APIキーでログインしている場合は`subscription`を候補から除いて診断を表示するため、`codex_payg_provider`へ`openai`を設定する。
+従量課金は、該当製品の週次上限へ正の数値または`unlimited`を設定した端末だけで使い、今週（月曜0:00 JST起点）の推定使用額が上限に達すると新規起動とフォールバックを抑止する。
 
-委譲先は`subscription`の利用上限、`credits`の残高不足、`payg`の不受理で、同じ会話のまま使用順の次の接続へ移る。
-ただし、実行中の委譲先が待たない利用上限で拒否された時、その工程の別モデル候補がサブスクリプション（または`credits`・agy）で起動できる間は、同じ会話のまま`payg`へは移らず別モデルへの引き継ぎを案内し、どの候補も1巡目で起動できない時だけ`payg`へ移る。
-解除を待つ設定（`claude_usage_limit_wait`・`codex_usage_limit_wait`）の対象の利用上限では、移らずに解除を待つ。
-工程別モデル設定を変えた後、変更前のモデルで動く委譲先が利用上限で拒否された場合は、別モデルへの引き継ぎ起動を案内する。
-案内に従った後任は、変更後の設定で新しい会話として作業を引き継ぐ（引き継ぐ記録は[引き継ぎ起動の設計](../development/design-agents-runtime-handoff-resume.md)を参照）。
-設定を変えていない場合と、モデル候補を直接指定した委譲先では、元の待機・接続切替を保つ。
-`credits`の残高不足を観測してから1時間は、新しい委譲先で`credits`を使用順の最後へ回す。
-Claudeのオーケストレーターは、起動時と再開時に利用可能な接続を確かめ、本作業にも同じ接続を使う。
-サブスクに余裕があるか枯渇の見込みが不明なら、サブスクを先に試す。
-次の安全な作業の区切りまでに枯渇する見込みがあり、週予算が残っていて従量課金に接続できる場合だけ、先に従量課金へ切り替える。
-区切りまでの見積りは[接続切替の設計](../development/design-agents-runtime-connections.md#api失敗過負荷利用上限の待機)を参照。
-代替がない場合の待機には既存の待機設定を使う。
-Codexのオーケストレーターは起動時に使用順の先頭の使える接続を選び、会話の途中では切り替えない。
+- エンジンごとのAPI接続キー（Claudeは`claude_credits_env`・`claude_payg_env`、Codexは`codex_payg_provider`）がいずれも空の場合は、そのエンジンで親の環境変数と通常の認証をそのまま使い接続切替を行わない
+- 接続を設定しているのに使える接続が1つも無い場合は、原因と設定方法を表示して起動を止める
+- 認証を設定したのに読めない、または必須変数が欠けている場合は、キー名と修正方法を表示して候補から除く
+- CodexでAPIキーログインしている場合は`subscription`対象外となるため、`codex_payg_provider`へ`openai`を設定する
 
-継続・再開する会話は、Claudeのオーケストレーターの接続切替を除き、選んだ接続を使い続ける。
-認証を消した場合や従量課金の週次上限に達した場合など、その種別が使用順から外れた場合は、次の継続で使用順の先頭の使える接続へ移り、外れた種別へは戻らない。
-利用上限で`subscription`から移ったClaudeの委譲先は、使用順で`subscription`が前にあれば、解除予定時刻の後の最初の継続で`subscription`へ戻る。
-Codexの会話は移った接続を使い続け、新しい会話だけを使用順の先頭から評価する。
+### 切替とフォールバックの挙動
 
-`AGENT_TOOLKIT_CONFIG_<キー名の大文字>`の環境変数を設定すると保存値より優先するため、設定を変える場合はこの変数も確認する。
-切替と保持の詳細は[design-agents-runtime-connections.md](../development/design-agents-runtime-connections.md#api失敗過負荷利用上限の待機)を参照。
+- 実行中の切替: 委譲先は`subscription`の利用上限、`credits`の残高不足、`payg`の不受理で同じ会話のまま次の接続へ移る。
+  ただし、待たない利用上限で拒否された時に別モデル候補が1巡目（サブスクリプション等）で起動できるなら、`payg`へ移らず別モデルへの引き継ぎを案内する。
+  解除待機設定（`claude_usage_limit_wait`・`codex_usage_limit_wait`）の対象上限では移らずに待機する
+- 設定変更後の引き継ぎ: 工程別モデル設定を変えた後に旧モデルの委譲先が利用上限で拒否された場合は、変更後設定での新しい会話への引き継ぎを案内する（[引き継ぎ起動の設計](../development/design-agents-runtime-handoff-resume.md)）
+- `credits`残高不足の扱い: 観測から1時間は、新しい委譲先で`credits`を優先順の最後へ回す
+- 継続会話の保持: 継続・再開する会話は原則として選んだ接続を使い続ける（認証削除や予算到達で外れた種別は先頭の使える接続へ移る）。
+  利用上限で移ったClaude委譲先は解除予定時刻後の最初の継続で`subscription`へ戻るが、Codex会話は移った接続を使い続け新しい会話だけ先頭から評価する
+- オーケストレーターの切替: Claudeは起動・再開時に見積りで判定し（[接続切替の設計](../development/design-agents-runtime-connections.md#api失敗過負荷利用上限の待機)）、Codexは起動時に先頭の接続を選んで途中では切り替えない
+- 環境変数と一時指定: `AGENT_TOOLKIT_CONFIG_<キー名の大文字>`は保存値より優先する。
+  特定ホストだけ変える時は`atk config temporary`か環境変数を使う（共有設定ファイルの場所は`atk config show`の標準エラーで確認）
 
-### 廃止したキーと保存値の確認
+## 起動ごとに接続を指定する
 
-役割別の使用順のキー（`claude_worker_connections`など）と旧接続キー（`claude_api_env_file`・`codex_model_providers`など）は廃止し、2026年11月に自動移行も撤去した。
-設定ファイルにこれらのキーが残っていても、読み込み時に無視する。
-共有設定に残ったキーは、次に共有設定を保存した時に消える。
-未知キーや重複保存の扱いは[未知の設定キーと重複保存の扱い](claude-code-settings.md#未知の設定キーと重複保存の扱い)を参照。
+`opus`・`sonnet`・`fable`と`sol`・`astra`・`terra`では、`--subscription`・`--payg`・`--credits`のいずれかで接続を明示できる。
+指定した接続は`agents_server`の委譲先（子・孫）にも引き継がれ、使えない場合は理由を表示して起動を止める（別製品や別接続へ切り替えない）。
+`--payg`指定時も、週予算が0か上限到達なら起動しない。
 
-`set` で保存した値が環境変数や一時指定に覆われると、設定元と解除方法を案内して非0で終わる。
-覆っている設定を解除すれば再保存せずに `get` で保存値を確かめられる。
+- Claudeの`--credits`: `opus --credits -p '依頼'`のような非対話起動とAgent SDK委譲で使い、対話起動には適用しない
+- Codexの`--credits`: 事前に専用の`model_providers` IDを`atk config set codex_explicit_credits_provider <ID>`で設定する（サブスクリプション・従量課金と同じproviderは不可、自動選択では使わない）
+- Codexの`--subscription`: ChatGPTログインを指定する（プラン枠と購入済みクレジットの優先順はOpenAI側の契約に従い、専用API接続の`--credits`とは別）
 
-### 緊急時だけ従量課金を許可する
+## 認証の用意
 
-通常は製品ごとの週次上限を`0`（または仕事環境の上限額）にし、緊急に追加支出が必要なときだけ一時指定で上限を緩める。
+ClaudeのAPI接続用環境変数は、端末ごとの`claude_credits_env`（クレジット）・`claude_payg_env`（従量課金）へ保存する（共有リポジトリへ複製しないため端末保存）。
+Anthropicへ直接接続する場合は[Claude ConsoleのAPI keys](https://platform.claude.com/settings/keys)のキーを`ANTHROPIC_API_KEY`へ記入し、Consoleで課金設定を用意する。
+
+`atk serve`の「設定」→「接続・資格情報」の「保存値」へ入力するか、CLIで`atk config set claude_payg_env <KEY=VALUEの複数行文字列>`を実行する（確認は`atk config get claude_payg_env`）。
+
+```dotenv
+ANTHROPIC_API_KEY=YOUR_API_KEY
+```
+
+- 書式: 1行1つの`KEY=VALUE`（`export`・引用符・`#`コメント行も可）。
+  別接続先では`ANTHROPIC_BASE_URL`と`ANTHROPIC_AUTH_TOKEN`を使う（`ANTHROPIC_AUTH_TOKEN`は`ANTHROPIC_API_KEY`より優先するため、直接接続にはAPIキーだけを書く。仕様は[Claude Codeの認証仕様](https://code.claude.com/docs/en/authentication#authentication-precedence)）
+- 伏せ字と編集: 画面とCLIでは名前に`KEY`・`TOKEN`・`SECRET`・`PASSWORD`を含む値を`[REDACTED]`で伏せる。
+  伏せ字のまま保存すると秘密値を保持し、行を消すと変数削除、空欄保存で項目全体を空にする
+- 保存と適用: 端末設定ファイルへ目視で読めない形に難読化して保存する（暗号ではなく同ユーザープロセスは元の値へ戻せるためファイル権限を制限する。旧管理サービスが残る間は平文保存で、更新後または`update-dotfiles`で難読化する）。
+  環境変数は新しい会話の開始・再開時に適用され、ユーザー設定（`~/.claude/settings.json`）の`env`へ書いた接続関連変数は委譲先とオーケストレーターのコマンドへ空値で渡る
+- CodexのAPI接続: `config.toml`へproviderとして定義する（書き方は[Codex利用ガイド](codex-guide.md#codexのサブスクとapi接続先)）
+
+## 緊急時だけ従量課金を許可する
+
+通常は製品ごとの週次上限を`0`（または仕事環境の上限額）に保ち、緊急時だけ一時指定で上限と待機設定を緩める。
 
 ```sh
 atk config temporary set claude_payg_weekly_budget_usd unlimited
@@ -120,53 +97,21 @@ atk config temporary set codex_usage_limit_wait never
 atk config temporary show
 ```
 
-必要なAPI認証は既存のローカル接続定義を使う。
-仕事の社内プロキシの実値や認証情報はリポジトリへ保存しない。
-設定変更だけで実行中CLIの接続は変わらず、次の継続境界で適用する。
-緊急指定を解除する操作は`atk config temporary clear`であり、その時点の通常設定へ戻る。
-モデルの一時指定だけでは、従量課金やresetの消費を許可しない。
+解除は`atk config temporary clear`で行う（通常設定へ戻る）。
+設定変更だけで実行中CLIの接続は変わらず次の継続境界から適用され、モデルの一時指定だけでは従量課金やreset消費を許可しない。
+仕事の社内プロキシ実値や認証情報はリポジトリへ保存しない。
 
-### 委譲先のモデルを指定して切り替える
+## 委譲先のモデルを指定して切り替える
 
-作業を依頼しているエージェントへ、委譲先と切り替え先のモデルを指示する。
-前任が終了したら、エージェントが前任の記録を要約せずに新しい会話へ渡す。
-会話の行番号やWIを指定する必要はない（[引き継ぎの設計](../development/design-agents-runtime-handoff-resume.md)）。
-切替元・切替先はClaude・Codex・Antigravity・OpenCodeに対応する。
+作業を依頼しているエージェントへ委譲先と切替先モデルを指示すると、前任終了後に記録を要約せず新しい会話へ引き継ぐ（行番号やWIの指定は不要。詳細は[引き継ぎの設計](../development/design-agents-runtime-handoff-resume.md)）。
+Claude・Codex・Antigravity・OpenCodeの相互切替に対応する。
 
-### 同時に動かす委譲先の上限
+## 同時に動かす委譲先の上限
 
-`agents_server`は、マシン全体で作業中の委譲先の数が上限に達すると、新しい起動と止まった委譲先への追送を空きが出るまで待たせる。
-役割・エンジン・起動ディレクトリを問わず合算する。
-ただしprocess-loopのオーケストレーターは数えず、待たせない。
-上限は既定で論理CPU数の1.5倍で、`atk config set agents_concurrency <値>`で変えられる。
-値は係数（例: `3x`）、絶対値（例: `12`）、`off`（制限しない）のいずれかとする。
-数える対象と判定の時点は[起動契約の設計](../development/design-agents-server-start.md#同時に動かす委譲先の上限)を参照。
+`agents_server`は、マシン全体で作業中の委譲先数（役割・エンジン・起動ディレクトリを合算。process-loopのオーケストレーターは除外）が上限に達すると、新規起動と停止中委譲先への追送を空きが出るまで待機させる。
+既定は論理CPU数の1.5倍で、`atk config set agents_concurrency <値>`により係数（例: `3x`）、絶対値（例: `12`）、`off`（無制限）で変更できる（詳細は[起動契約の設計](../development/design-agents-server-start.md#同時に動かす委譲先の上限)）。
 
-### 認証の用意
+## 補足・廃止したキーと保存値の確認
 
-ClaudeのAPI接続は、接続用の環境変数を端末ごとの設定の`claude_credits_env`（クレジット）・`claude_payg_env`（従量課金）へ保存する。
-資格情報を共有のリポジトリへ複製しないため、private-notesを同期する環境でも端末ごとに保存する。
-Anthropicへ直接接続する場合は、[Claude ConsoleのAPI keys](https://platform.claude.com/settings/keys)で発行したキーを`ANTHROPIC_API_KEY`へ記入し、Consoleで課金設定も用意する。
-`atk serve`の「設定」→「接続・資格情報」で、端末の欄の対応するキーの「保存値」へ入力する。
-CLIでは`atk config set claude_payg_env <KEY=VALUEの複数行文字列>`で保存し、`atk config get claude_payg_env`で確認する。
-
-```dotenv
-ANTHROPIC_API_KEY=YOUR_API_KEY
-```
-
-形式は1行1つの`KEY=VALUE`で、`export`、引用符、`#`のコメント行も使える。
-別の接続先を使う場合は、提供元が指定するURLを`ANTHROPIC_BASE_URL`へ、Bearer認証のトークンを`ANTHROPIC_AUTH_TOKEN`へ記入する。
-`ANTHROPIC_AUTH_TOKEN`は`ANTHROPIC_API_KEY`より優先するため、直接接続用の項目にはAPIキーだけを書く。
-変数の意味は[Claude Codeの認証仕様](https://code.claude.com/docs/en/authentication#authentication-precedence)を参照。
-
-値は端末の設定ファイルへ、目視で読めない形に難読化して保存する。
-暗号ではなく、同じユーザーのプロセスは元の値へ戻せるため、そのファイルへのアクセスを制限する。
-難読化は、更新前の版の管理サービスが残っていない時に保存する操作か`update-dotfiles`で行い、それまでは平文のまま保存する。
-画面とCLIでは、名前に`KEY`・`TOKEN`・`SECRET`・`PASSWORD`を含む変数の値を`[REDACTED]`に伏せ、URL・リージョン・モデル名はそのまま表示する。
-伏せ字を変えずに保存すると秘密値を保持し、新しい値で上書きできる。
-変数の行を消すとその変数を削除し、空欄で保存するとその項目を空にする。
-接続の環境変数は新しい会話の開始・再開時に適用する。
-ユーザー設定（`~/.claude/settings.json`）などのsettingsの`env`へ接続関連の変数（`ANTHROPIC_API_KEY`、`AWS_PROFILE`など）を書いた場合、委譲先とオーケストレーターが実行するコマンドにはその変数が空の値で渡る。
-
-CodexのAPI接続は、`config.toml`へ接続先とAPIキーの環境変数名をproviderとして定義する。
-定義の書き方は[Codex利用ガイド](codex-guide.md#codexのサブスクとapi接続先)を参照。
+- 廃止キー: 役割別使用順キー（`claude_worker_connections`等）と旧接続キー（`claude_api_env_file`・`codex_model_providers`等）は廃止済みで、読み込み時に無視する（共有設定に残るキーは次の保存で消える。詳細は[未知の設定キーと重複保存の扱い](claude-code-settings.md#未知の設定キーと重複保存の扱い)）
+- 上書き時の診断: `atk config set`で保存した値が環境変数や一時指定に覆われると、上書き元と解除方法を案内して非0で終わる（上書き解除後に再保存せず`get`で確かめられる）

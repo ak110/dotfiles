@@ -20,8 +20,9 @@ let generation = 0;
 let rendered = 0;
 let newest = null;
 let refreshing = false;
-// 最下部を見ている間は、表示領域が縮んで（状況欄の表示など）最下部から外れても、新しい発話へ追従する。  // pyfltr: allow-comment
+// 最新の発話へ追従しているか。状況欄や通知の表示で発話の欄の高さが変わっても、ユーザーが上へ戻すまで追従を保つ。  // pyfltr: allow-comment
 let followingTail = true;
+let lastScrollTop = 0;
 
 const statusSummary = document.getElementById("process-loop-status-summary");
 const statusValues = document.getElementById("process-loop-status-values");
@@ -188,8 +189,7 @@ async function loadLatest() {
     showPage(page);
     newest = page.events.at(-1)?.position ?? null;
     recordUpdateSuccess(SCREEN, "transcript");
-    scroller.scrollTop = scroller.scrollHeight;
-    followingTail = true;
+    followTail();
   } catch (error) {
     if (current === generation) setDisplayedReadError(SCREEN, "transcript", error.message, loadLatest);
     return;
@@ -247,11 +247,10 @@ async function refresh() {
       void loadLatest();
       return;
     }
-    const following = followingTail;
     transcript.querySelector(":scope > .empty-state")?.remove();
     transcript.append(renderEvents(fresh));
     newest = fresh.at(-1).position;
-    if (following) scroller.scrollTop = scroller.scrollHeight;
+    if (followingTail) followTail();
     recordUpdateSuccess(SCREEN, "refresh");
   } catch (error) {
     if (current === generation) setDisplayedReadError(SCREEN, "refresh", error.message, refresh);
@@ -260,18 +259,32 @@ async function refresh() {
   }
 }
 
+function followTail() {
+  scroller.scrollTop = scroller.scrollHeight;
+  lastScrollTop = scroller.scrollTop;
+  followingTail = true;
+}
+
+// 欄の高さの変化はscrollTopを変えないため、末尾に届いた時と上へ戻した時だけ追従を切り替える。  // pyfltr: allow-comment
+function trackTail() {
+  if (scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= FOLLOW_TAIL_PX) followingTail = true;
+  else if (scroller.scrollTop < lastScrollTop) followingTail = false;
+  lastScrollTop = scroller.scrollTop;
+}
+
 function loadOlderNearTop() {
   if (loading || !before || document.body.dataset.screen !== SCREEN) return;
   if (scroller.scrollTop <= LOAD_AHEAD_PX) void loadOlder();
 }
 
-scroller.addEventListener("scroll", () => {
-  followingTail = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= FOLLOW_TAIL_PX;
-  loadOlderNearTop();
-}, {passive: true});
-new ResizeObserver(() => {
-  if (followingTail) scroller.scrollTop = scroller.scrollHeight;
-}).observe(scroller);
+scroller.addEventListener("scroll", trackTail, {passive: true});
+scroller.addEventListener("scroll", loadOlderNearTop, {passive: true});
+// 状況欄が後から伸びて発話の欄が縮んだ時なども、追従中なら最新の発話を画面の最下部に保つ。  // pyfltr: allow-comment
+const tailKeeper = new ResizeObserver(() => {
+  if (followingTail && document.body.dataset.screen === SCREEN) followTail();
+});
+tailKeeper.observe(scroller);
+tailKeeper.observe(transcript);
 // 画面を開くたびに（最初に開いた時も含む）最新のページから読み直す。  // pyfltr: allow-comment
 document.addEventListener("atk-screen-change", event => {
   if (event.detail !== SCREEN) return;

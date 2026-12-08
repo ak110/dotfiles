@@ -13,7 +13,7 @@ import subprocess
 import sys
 
 from agent_toolkit._atk import run_command
-from agent_toolkit._common import process_tree
+from agent_toolkit._common import delegated_session, process_tree
 from agent_toolkit._common.shell_segments import extract_execution_pipelines
 from agent_toolkit._common.shell_tokens import strip_redirections
 from agent_toolkit._git import command as git_command
@@ -348,7 +348,9 @@ def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, 
     if not tests:
         return _run_review_static(root, executable, excluded, paths, config, label=label)
     # lintとpytestで共有実行枠を待ち直さないよう枠を1回取る。子のpyfltrは祖先の枠を引き継ぐ。  pyfltr: allow-comment
-    with execution_slot.hold(label=label, on_wait=functools.partial(_notify_slot_wait, label)):
+    with execution_slot.hold(
+        label=label, on_wait=functools.partial(_notify_slot_wait, label), priority=delegated_session.slot_priority(os.environ)
+    ):
         # 短いlintを先に実行し、失敗したら長いpytestを始めない。  pyfltr: allow-comment
         if lint := _run_pyfltr(root, executable, [*excluded, "pytest"], paths):
             return lint

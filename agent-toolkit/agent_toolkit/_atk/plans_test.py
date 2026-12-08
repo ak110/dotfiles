@@ -45,10 +45,8 @@ def test_commit_updates_checked_out_plan_and_preserves_saved_creation_time(tmp_p
     working_detail.unlink()
     working_attachment = working_main.with_name(working_main.stem + ".supplement.md")
     working_attachment.write_text("# supplement\n", encoding="utf-8")
-    handoffs = working_main.with_suffix(".prior-handoffs.json")
-    handoffs.write_text('{"lane":"lane-01","handoffs":[]}\n', encoding="utf-8")
-    handoff_review = working_main.with_suffix(".prior-handoff-review.json")
-    handoff_review.write_text('{"lane":"lane-01","reviewer":"fixture","handoffs":[]}\n', encoding="utf-8")
+    review = working_main.with_suffix(".exec-review.tsv")
+    review.write_text("1\n", encoding="utf-8")
     _set_stable_mtime(working_main)
 
     _atk_plans.commit_plan(notes, saved_main.name, home=home)
@@ -60,13 +58,11 @@ def test_commit_updates_checked_out_plan_and_preserves_saved_creation_time(tmp_p
     assert saved_detail.read_text(encoding="utf-8") == "# saved detail\n"
     assert not (saved_main.parent / working_attachment.name).exists()
     assert working_attachment.read_text(encoding="utf-8") == "# supplement\n"
-    saved_handoffs = saved_main.with_name(handoffs.name)
-    assert saved_handoffs.read_bytes() == b'{"lane":"lane-01","handoffs":[]}\n'
-    assert not handoffs.exists()
-    assert not handoff_review.exists()
+    saved_review = saved_main.with_name(review.name)
+    assert saved_review.read_bytes() == b"1\n"
+    assert not review.exists()
     _atk_plans.checkout_plan(notes, relative.as_posix(), home=home)
-    assert handoffs.read_bytes() == saved_handoffs.read_bytes()
-    assert handoff_review.read_bytes() == b'{"lane":"lane-01","reviewer":"fixture","handoffs":[]}\n'
+    assert review.read_bytes() == saved_review.read_bytes()
 
 
 def test_commit_uses_recorded_relative_main_instead_of_birth_month(

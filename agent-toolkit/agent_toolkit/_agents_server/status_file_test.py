@@ -336,3 +336,41 @@ def test_recorded_root_is_rechecked_after_a_miss(monkeypatch: pytest.MonkeyPatch
 
     monkeypatch.setattr(subject, "list_root_session_ids", publish_before_full_listing)
     assert subject.live_writer_holds_session("recovery-target", tmp_path, recorded_root="original")
+
+
+def test_projection_skips_rewriting_unchanged_content_until_heartbeat_is_due(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    writer = subject.StatusFileWriter({}, shared_roots.StatusFileIdentity("root", "root.json", None), state_root=tmp_path)
+    path = writer.path
+    path.parent.mkdir(parents=True)
+    clock = [1000.0]
+    monkeypatch.setattr(subject.time, "monotonic", lambda: clock[0])
+    writes: list[str] = []
+    atomic_write = subject.atomic_write
+
+    def record(target, content, **kwargs):
+        writes.append(content)
+        atomic_write(target, content, **kwargs)
+
+    monkeypatch.setattr(subject, "atomic_write", record)
+
+    def payload(heartbeat: str, rows: list[dict]) -> dict:
+        return {"version": 1, "heartbeat_at": heartbeat, "updated_at": None, "sessions": rows}
+
+    writer._write_projection(payload("h1", []))
+    clock[0] += 1
+    writer._write_projection(payload("h2", []))
+    assert len(writes) == 1
+    clock[0] += 1
+    writer._write_projection(payload("h3", [{"session_id": "a"}]))
+    assert len(writes) == 2
+    assert json.loads(path.read_text(encoding="utf-8"))["sessions"] == [{"session_id": "a"}]
+    clock[0] += subject.HEARTBEAT_INTERVAL_SECONDS
+    writer._write_projection(payload("h4", [{"session_id": "a"}]))
+    assert len(writes) == 3
+    assert json.loads(path.read_text(encoding="utf-8"))["heartbeat_at"] == "h4"
+    path.unlink()
+    writer._write_projection(payload("h5", [{"session_id": "a"}]))
+    assert len(writes) == 4
+    assert path.is_file()

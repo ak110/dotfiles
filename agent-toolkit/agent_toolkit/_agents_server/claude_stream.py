@@ -36,6 +36,7 @@ from agent_toolkit._agents_server.claude_diagnostics import _InitializationDiagn
 from agent_toolkit._agents_server.claude_messages import consume_assistant_message, recover_api_retry
 from agent_toolkit._agents_server.claude_plugins import ClaudePluginReloader
 from agent_toolkit._agents_server.claude_turns import ClaudeTurns
+from agent_toolkit._agents_server.context_deliveries import ContextDeliveries
 from agent_toolkit._agents_server.file_operations import finish_task, run_file_operation
 from agent_toolkit._agents_server.service_claude_io import SdkResource
 from agent_toolkit._agents_server.session_errors import SessionOwnerGoneError
@@ -211,6 +212,13 @@ class ClaudeStream(ClaudeTurns):
         # sessionの作成時に引き継ぐ。
         early_cli_turn_state: str | None = None
         runtime_started_at = shared_state.utc_now()
+        deliveries = (
+            existing_session.context_deliveries
+            if existing_session is not None
+            else prompt.deliveries
+            if isinstance(prompt, ResumePrompt)
+            else ContextDeliveries()
+        )
 
         async def initialize_session(session_id: str, data: dict[str, Any]) -> None:
             """initから同じ所有タスクのsessionを登録し、途中失敗時もその状態を保持する。"""
@@ -234,6 +242,7 @@ class ClaudeStream(ClaudeTurns):
                 claude_api_env_file=api_env_file or None,
                 claude_connection=connection_kind,
                 claude_role="orchestrator" if model_type == "cli" else "delegate",
+                context_deliveries=deliveries,
             )
             session.claude_connection = connection_kind
             session.claude_api_env_file = api_env_file
@@ -284,7 +293,7 @@ class ClaudeStream(ClaudeTurns):
                 await client.connect()
             diagnostic.capture_client(client)
             diagnostic.stage = "connected"
-            query_with_resources = functools.partial(self._query_with_resources, client, options, reloader, cwd)
+            query_with_resources = functools.partial(self._query_with_resources, client, options, reloader, cwd, deliveries)
             if adopted_client is not None:
                 assert existing_session is not None
                 session = existing_session
@@ -416,6 +425,7 @@ class ClaudeStream(ClaudeTurns):
                                 and getattr(message, "subtype", None) == "compact_boundary"
                                 and session is not None
                             ):
+                                session.context_deliveries.forget()
                                 usage_observer.request(session)
                             elif name == "SystemMessage" and getattr(message, "subtype", None) == "session_state_changed":
                                 # CLIのturn状態の報告。`idle`は次のturnが発生しないことを示すため、保留中の結果を

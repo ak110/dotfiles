@@ -439,7 +439,7 @@ def commit_and_push(
 
     不変条件表明: `repo_lock`保持下でのみ呼び出す。
     pushが他プロセス・他端末による先行pushとの非fast-forwardで拒否された場合は、
-    `git fetch`後に明示した`@{u}`へrebaseしてpushを1回だけ再試行する。rebase自体が
+    `git fetch`後に明示した`@{u}`へrebaseしてpushを再試行する（上流が進むたびに、回数と期限の内側で取り込む）。rebase自体が
     失敗した場合はrebase中の状態を保持し、競合解消と`git rebase --continue`の手順を
     stderrへ出力して元の例外を送出する。
     remoteが直前のpushの処理中に一時的に拒否した場合は、間隔を空けて上限内で送り直す。

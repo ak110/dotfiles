@@ -152,7 +152,7 @@ _HOOK_OUTPUT_SAVE_FAILED_BODY = HOOK_OUTPUT_OVER_LIMIT_BODY + "詳細を保存�
 
 # 出力の上限、回答通知と報告  # pyfltr: allow-comment
 _HOOK_OUTPUT_REFERENCE_BODY = (
-    HOOK_OUTPUT_OVER_LIMIT_BODY + "退避した本文: `{path}`。必要な通知を読むにはこのファイルを開いてください。"
+    HOOK_OUTPUT_OVER_LIMIT_BODY + "退避した詳細: `{path}`。通知の詳細が必要ならこのファイルを開いてください。"
 )
 _UWI_ANSWERED_REPOSITORY_BODY = "リポジトリ{target_repo}に新たに回答されたUWIがある: {filenames}。"
 _UWI_ANSWERED_NOTICE = "{found}`agent-toolkit:manage-wi/SKILL.md`「回答後の状態遷移」に従って反映してください。"
@@ -191,6 +191,12 @@ GIT_STASH_SHARED = NoticeText(
 GIT_COMMIT_SEPARATOR_MISSING = NoticeText(
     "`commit`の件名と本文の間の空行が欠けている。",
     "件名の次に空行を1行入れてください。",
+)
+GIT_COMMIT_WI_NOT_TRAILER = NoticeText(
+    "`WI:`行がGitの`trailer`として読まれない（末尾の段落の外にあるか、`trailer`でない行と同じ段落にある）。"
+    "統合の事前検査は`trailer`でWIと`commit`の対応を読むため、統合の時点で止まる。",
+    "`WI:`行を末尾の`Co-Authored-By:`行と同じ段落へ、空行を入れずに置いてください。"
+    "`commit`済みなら`git commit --amend`で本文を直してください。",
 )
 GIT_COMMIT_RECHECK_FIX = "`git commit`の件名と本文の書式を確認してください。"
 

@@ -498,7 +498,10 @@ class Supervisor(Inbox):
             )
         cutoff, slot = process_loop_release.release_cutoff(now)
         if st.last_wake_at < cutoff <= now:
-            lines.append(f"- リリースの便（{clock(slot)}）の締切（{clock(cutoff)}）を過ぎた。")
+            lines.append(
+                f"- リリースの便（{clock(slot)}）の締切（{clock(cutoff)}）を過ぎた。"
+                "agent-toolkit:process-wi/SKILL.md「公開の時機と単位（オーケストレーターの判断基準）」で、この便のリリースを決める。"
+            )
         due = self._due_jobs(now)
         if lines or loud or any(standalone for _, _, standalone in due):
             lines += [periodic_line(job, done) for job, done, _ in due]

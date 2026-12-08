@@ -17,7 +17,6 @@ SCRIPT_PATHS = {
     "decision-signal": pathlib.Path("agent_toolkit/_atk/decision_signal.py"),
     "cost-metrics": pathlib.Path("skills/atk-mode/scripts/cost_metrics.py"),
     "work-dir": pathlib.Path("agent_toolkit/_atk/managed_temp/work_dir.py"),
-    "effect-candidates": pathlib.Path("skills/atk-mode/scripts/effect_candidates.py"),
     "improvement-intake": pathlib.Path("skills/atk-mode/scripts/improvement_intake.py"),
     "check-exec-review-origin": pathlib.Path("skills/atk-mode/scripts/check_exec_review_origin.py"),
     "review-adoption": pathlib.Path("skills/atk-mode/scripts/review_adoption.py"),
@@ -27,7 +26,7 @@ SCRIPT_PATHS = {
     "history-compare": pathlib.Path("skills/atk-mode/scripts/compare_history.py"),
     "commit-with-timeout": pathlib.Path("skills/atk-mode/scripts/run_commit.py"),
     "verification": pathlib.Path("agent_toolkit/_atk/verification_runner.py"),
-    "claude-eval-launch": pathlib.Path("agent_toolkit/_atk/claude_eval_launch.py"),
+    "claude-eval-launch": pathlib.Path("skills/atk-mode/scripts/claude_eval_launch.py"),
     "materialize-review-history": pathlib.Path("agent_toolkit/_atk/review_material_history.py"),
     "agent-doc-changes": pathlib.Path("skills/atk-mode/scripts/list_agent_doc_changes.py"),
     "wi-processing-list-create": pathlib.Path("skills/atk-mode/scripts/create_plan_files.py"),
@@ -68,7 +67,6 @@ BACKGROUND_SCRIPTS = frozenset(
         "warning-count",
         "continuation-count",
         "fix-rework",
-        "effect-candidates",
         "research-sources",
     }
 )

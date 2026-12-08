@@ -7,13 +7,16 @@
   一時拒否の理由と色の装飾は試行ごとに入れ替える。
   上流が進んだ後の拒否は、標準のGitが返す`fetch first`と`failed to update ref`、
   GitHubが返す`cannot lock ref`を試行ごとに入れ替える。
-- 他の主体のpushは1回だけで、自分のremote操作（fetch・push）の0〜9番目の直前か、起きないかの11通り。
-  その更新は、別のcommitを足すか、同じcloneの別の実行が手元のHEADを送るかの2通り。
+- 他の主体のpushは、自分のremote操作（fetch・push）の0〜9番目の直前に1回か2回、または起きない。
+  1回目の更新は、別のcommitを足すか、同じcloneの別の実行が手元のHEADを送るかの2通り。
   後者ではremoteが手元のHEADを既に持ち、続く自分のpushを直前のpushの反映前の値で照合した`cannot lock ref`で1回拒否する。
   上流の照合付きの経路では、別のcommitが対象のWIを変えるか、別のファイルだけを変えるかも分け、3通りとする。
+  2回目の更新は、1回目が対象のWIの外へ別のcommitを足し、残り時間が120秒の時に限り、その後の位置で別のcommitを足す
+  （照合付きの経路では対象のWIを変えるかも分ける）。
+- 拒否行は、省略したOIDの桁に揃えて状態の列の後を複数の空白で区切る形（偶数回目の試行）と、空白1つで区切る形を入れ替える。
 - 排他ロックの残り時間は120・16・9・6秒の4通り。Gitの1回の起動は0.5秒とする。
 
-範囲外: 他の主体の2回以上のpush、Gitの起動途中の割り込み、rebaseの競合、手元の未保存の変更。
+範囲外: 他の主体の3回以上のpush、Gitの起動途中の割り込み、rebaseの競合、手元の未保存の変更。
 これらは`git_sync_interleaving_test.py`と`git_sync_recovery_test.py`が扱う。
 pyfltr: allow-comment
 """
@@ -26,6 +29,7 @@ import io
 import itertools
 import pathlib
 import subprocess
+from collections.abc import Iterator
 
 import pytest
 
@@ -38,6 +42,7 @@ _RETRY_LIMIT = 3
 _STEP_SECONDS = 0.5
 _BUDGETS = (120.0, 16.0, 9.0, 6.0)
 _LOCK_CONFLICT = " ! [remote rejected] main -> main (cannot lock ref 'refs/heads/main': is at {} but expected {})\n"
+_PADDED = "     "
 _TEMPORARY = (
     " ! [remote rejected] main -> main (incorrect old value provided)\n",
     " \x1b[31m! [remote rejected]\x1b[m main -> main (unable to migrate objects to permanent storage)\n",
@@ -49,6 +54,7 @@ _HISTORY = (
     _LOCK_CONFLICT.format("2" * 40, "1" * 40),
 )
 _PEERS = ("other", "wi", "head")
+_SECOND_PEERS = ("other", "wi")
 _AUTH = "git@example.invalid: Permission denied (publickey).\nfatal: Could not read from remote repository.\n"
 _PATH = pathlib.Path("/model/private-notes")
 
@@ -63,8 +69,7 @@ def _response_schedules() -> list[tuple[str, ...]]:
 @dataclasses.dataclass
 class _Model:
     responses: tuple[str, ...]
-    peer_at: int | None
-    peer: str
+    peer_events: dict[int, str]
     clock: float = 0.0
     remote_length: int = 1
     tracking: int = 1
@@ -80,6 +85,7 @@ class _Model:
     rolled_back: bool = False
     failures: list[subprocess.CalledProcessError] = dataclasses.field(default_factory=list)
     pushes: int = 0
+    integrations: int = 0
 
     def monotonic(self) -> float:
         return self.clock
@@ -88,10 +94,11 @@ class _Model:
         self.clock += seconds
 
     def _remote_step(self) -> None:
-        if self.remote_operations == self.peer_at:
-            if self.peer != "head":
+        peer = self.peer_events.get(self.remote_operations)
+        if peer is not None:
+            if peer != "head":
                 self.remote_length += 1
-                self.wi_edited = self.wi_edited or self.peer == "wi"
+                self.wi_edited = self.wi_edited or peer == "wi"
             elif self.remote_length == self.base and not self.remote_has_head:
                 self.remote_length += 1
                 self.remote_has_head = True
@@ -119,6 +126,7 @@ class _Model:
                 raise subprocess.CalledProcessError(1, ["git", *args])
         elif args[-2:] == ["rebase", "@{u}"]:
             self.base = self.tracking
+            self.integrations += 1
         elif args[:2] == ["reset", "--keep"]:
             self.rolled_back = True
         else:
@@ -145,6 +153,8 @@ class _Model:
             self.remote_length += 1
             self.accepted = True
             return
+        if attempt % 2 == 0:
+            stderr = stderr.replace("] ", "]" + _PADDED, 1)
         error = subprocess.CalledProcessError(1, ["git", "push"], stderr=stderr)
         self.failures.append(error)
         raise error
@@ -229,6 +239,27 @@ def _violations(model: _Model, budget: float, outcome: str, stderr: str, *, guar
     return found
 
 
+def _cases(guarded: bool) -> Iterator[tuple[tuple[str, ...], dict[int, str], float]]:
+    """応答・他の主体のpush（位置と更新の種類）・残り時間の組。
+
+    2回目の他の主体のpushは、1回目が対象のWIの外へcommitを足し、残り時間が120秒の時だけ置く。
+    上流の前進のたびに取り込む性質は期限に余裕がある時に問われ、件数を試験の所要に収めるためである。  pyfltr: allow-comment
+    """
+    first_peers = _PEERS if guarded else ("other", "head")
+    second_peers = _SECOND_PEERS if guarded else ("other",)
+    singles: list[dict[int, str]] = [{}, *({at: peer} for at, peer in itertools.product(range(10), first_peers))]
+    doubles = [
+        {first_at: "other", second_at: second}
+        for first_at in range(10)
+        for second_at, second in itertools.product(range(first_at + 1, 10), second_peers)
+    ]
+    for responses in _response_schedules():
+        for peer_events, budget in itertools.product(singles, _BUDGETS):
+            yield responses, peer_events, budget
+        for peer_events in doubles:
+            yield responses, peer_events, _BUDGETS[0]
+
+
 @pytest.mark.parametrize("guarded", [False, True], ids=["normal", "guarded"])
 def test_push_retry_keeps_revision_cap_and_deadline_in_all_bounded_schedules(
     model_environment: None, monkeypatch: pytest.MonkeyPatch, guarded: bool
@@ -236,23 +267,25 @@ def test_push_retry_keeps_revision_cap_and_deadline_in_all_bounded_schedules(
     del model_environment
     counterexamples: dict[str, str] = {}
     outcomes: dict[str, int] = {}
-    peers = _PEERS if guarded else ("other", "head")
-    cases = itertools.product(_response_schedules(), (None, *range(10)), peers, _BUDGETS)
+    cases = _cases(guarded)
     total = 0
     delivered = 0
-    for responses, peer_at, peer, budget in cases:
+    integrated_twice = 0
+    for responses, peer_events, budget in cases:
         total += 1
-        model = _Model(responses, peer_at, peer)
+        model = _Model(responses, peer_events)
         outcome, stderr = _run(model, budget, guarded=guarded, monkeypatch=monkeypatch)
         outcomes[outcome] = outcomes.get(outcome, 0) + 1
         delivered += model.stale_rejected
+        integrated_twice += model.integrations >= 2 and outcome == "succeeded"
         for violation in _violations(model, budget, outcome, stderr, guarded=guarded):
             counterexamples.setdefault(
-                violation, f"応答={responses} 他の主体={peer_at} 他の主体の更新={peer} 残り={budget}秒 結果={outcome}"
+                violation, f"応答={responses} 他の主体（位置: 更新）={peer_events} 残り={budget}秒 結果={outcome}"
             )
 
     assert not counterexamples, counterexamples
-    assert total == (1716 if guarded else 1144)
+    assert total == (13 * (31 * 4 + 90) if guarded else 13 * (21 * 4 + 45))
     assert delivered, "remoteが手元のHEADを既に持つ状態で拒否された順序が無い"
+    assert integrated_twice, "上流の前進を2回取り込んで成功した順序が無い"
     assert all(outcomes.get(name) for name in ("succeeded", "failed")), outcomes
     assert not guarded or outcomes.get("guard-rejected"), outcomes

@@ -124,8 +124,8 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     },
     "atk wi adopt": {
         "summary": "採用として終了し対応結果を記録する",
-        "description": "採用として終了し対応結果を記録する。\n\n目的: 対応済みの項目をadoptedへ移して終了し、採否の結果と対応commitの短縮OID・件名を記録する。ユーザーと後続の担当が、どの変更で要求に応えたかを後から確かめられるようにする。\n利用場面: 要求への対応を完了し、対象リポジトリへ反映したとき。引用符・改行・バッククォートを含むメモは`--note-file`でシェルのエスケープを介さず渡す。\n対象と出力: private-notesのinbox・processing・holdのいずれかからadoptedへファイルを移動する。同名の項目が複数の状態にある場合はprocessing、inbox、holdの順に優先する。`--note`または`--note-file`の内容と、`--commit`で指定したcommitの短縮OID・件名を本文末尾の`## 処理結果`節へ追記してcommitとpushを行う。終了した各項目の保存先を絶対パスで標準出力へ書く。エージェント環境では、成功した各項目に正式なユーザーコメント欄または回答欄があれば、欄の種類・保存本文上の1始まりの開始行・`atk wi show <ファイル名> --section ユーザーコメント`または`--section 回答`の読取方法を示す。欄が無い項目には追加しない。既読・未読は判定しない。\n前提: 対象がinbox、processing、holdのいずれかにあること。`--note-file`はUTF-8ファイルの絶対パスで指定する。`--commit`で指定するrevisionと対象リポジトリはローカル作業ツリーで解決できること。後日の利用で効果を確かめる実装commit付きAWIだけ `--effect-check=pending` を付ける。\n復元・後始末: 終了した項目はキューの一覧に現れない。取り消す場合は`atk wi return-to-inbox --state=adopted`で再処理へ戻す。連続操作の中間では`--skip-push`でpushを省略し、最後の操作では指定しない。",
-        "epilog": '実行例:\n\n  atk wi adopt <WIのファイル名> --note="計画で対応済み"\n  atk wi adopt <WIのファイル名> --commit=abc1234\n  atk wi adopt <WIのファイル名> --commit=def5678 --effect-check=pending\n\n実値の取得:\n\n  atk wi list --state=all --summary-only',
+        "description": "採用として終了し対応結果を記録する。\n\n目的: 対応済みの項目をadoptedへ移して終了し、採否の結果と対応commitの短縮OID・件名を記録する。ユーザーと後続の担当が、どの変更で要求に応えたかを後から確かめられるようにする。\n利用場面: 要求への対応を完了し、対象リポジトリへ反映したとき。引用符・改行・バッククォートを含むメモは`--note-file`でシェルのエスケープを介さず渡す。\n対象と出力: private-notesのinbox・processing・holdのいずれかからadoptedへファイルを移動する。同名の項目が複数の状態にある場合はprocessing、inbox、holdの順に優先する。`--note`または`--note-file`の内容と、`--commit`で指定したcommitの短縮OID・件名を本文末尾の`## 処理結果`節へ追記してcommitとpushを行う。終了した各項目の保存先を絶対パスで標準出力へ書く。エージェント環境では、成功した各項目に正式なユーザーコメント欄または回答欄があれば、欄の種類・保存本文上の1始まりの開始行・`atk wi show <ファイル名> --section ユーザーコメント`または`--section 回答`の読取方法を示す。欄が無い項目には追加しない。既読・未読は判定しない。\n前提: 対象がinbox、processing、holdのいずれかにあること。`--note-file`はUTF-8ファイルの絶対パスで指定する。`--commit`で指定するrevisionと対象リポジトリはローカル作業ツリーで解決できること。\n復元・後始末: 終了した項目はキューの一覧に現れない。取り消す場合は`atk wi return-to-inbox --state=adopted`で再処理へ戻す。連続操作の中間では`--skip-push`でpushを省略し、最後の操作では指定しない。",
+        "epilog": '実行例:\n\n  atk wi adopt <WIのファイル名> --note="計画で対応済み"\n  atk wi adopt <WIのファイル名> --commit=abc1234\n\n実値の取得:\n\n  atk wi list --state=all --summary-only',
     },
     "atk wi reject": {
         "summary": "不採用として終了し理由を記録する",
@@ -142,45 +142,10 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
         "description": "エントリの本文とメタデータを編集する。\n\n目的: 既存項目の本文とメタデータを、非対話または$EDITORで編集する。\n利用場面: 投入済みの要求へ情報を補うとき。記述の誤りを直すとき。再処理抑制期限を設定または解除するとき。更新原稿を保存前に確かめるとき（`--dry-run`）。\n対象と出力: private-notesの対象ファイルを書き換え、commitとpushを行う。書き込み前に確定した本文と保存結果から読み直した本文が一致するかを確かめ、不一致では非0で終了して差異の特定に必要な内容を標準エラーへ書く。エージェントの実行環境から起動した場合は、`## ユーザーコメント`節を編集の対象から外し、保存済みの内容をそのまま残す。例外として`--move-user-comment <整理に使ったコメントのファイル>`を指定した場合は、保存済みのコメントがそのファイルの内容と一致し、全行が本文の`## ユーザー指摘の逐語引用`に含まれる時だけコメント節を削除して保存し、満たさない時は保存しない（コメントを本文へ移した後の整理に使う）。\n前提: 対象はinbox・processing・holdのいずれかにあり、編集で保存状態は変わらない。FILENAMEを省略した場合は、inbox配下でファイル名順が最大の項目を$EDITORで開く。非対話の本文編集には`--body-file`を使う。`--cooldown-until`はinbox・holdのAWIへタイムゾーン付きISO 8601日時を渡して期限を設定し、`--cooldown-reason`の解除の契機を必須とする（時間の経過か外部の出来事で解ける待ちにだけ使い、作業で解ける条件は担当の割り当てか依存で表す）。空文字列で期限と契機を解除する。UWIへの日時の指定は拒否し、保存済みの期限は空文字列で解除できる。本文frontmatterからの同キーの変更は受理しない。`--append`は`--body-file`の本文を追記し、UWIを対象にしない。AWIへの追記が本文の既存のH2（`## 処理結果`を除く）と同じ見出しで始まる時は保存せず、`## 追記:`の見出しか本文の置換へ案内する。エージェントの実行環境から起動した場合、本文へ`## ユーザーコメント`節を含めると編集を拒否する。エージェントの実行環境から起動した場合、holdの詳細化済み（`detailed: true`）のAWIとholdの`source: implement`のAWIは、`merge_branch`を持つ本文への置換（マージ用への更新）だけを保留のまま受け付け、他の本文置換を拒否する。マージ用への更新は保留を解く前に行う。マージ用への更新では形式を検査する。取り込みの可否は`atk wi verify-merge`で確認する。`--detail`による詳細化の保存ではfrontmatterへ`detailed: true`を付ける。--appendによる追記は拒否しない。`--dry-run`はFILENAMEと`--body-file`による本文置換を保存と同じ取り込みと検証にかけ、成立したらキューへ保存せず、検証済み入力原稿のH1から最初のフェンス外H2直前までを原文のまま標準出力とmanaged-tempへ出力する。入力パス・冒頭保存先・文字数を返し、差分なしでも抽出する。`--opening-output`が無い時の冒頭は`出力保存先:`と同じディレクトリの`draft-opening.md`に置く。その実行の標準出力の全体をmanaged-tempへ保存し、最後の行の`出力保存先:`で絶対パスを示す（保存先の行自体は含めない）。検証・抽出保存・出力保存の失敗は非0で終了する。抽出と出力の回収は作成主体が検収・受渡しを終えた後に行い、残したファイルは7日保持後の自動削除に従う。他の拒否では保存と同じ終了コード、理由および次の操作を返す。`--append`と併用した`--dry-run`は、更新同期をせず手元の現在の本文に対し、保存と同じ挿入位置・対象・種別・状態・形式の検査を行い、追記原稿の絶対パスと実際に挿入される追記本文を標準出力へ示す（冒頭抽出と`--opening-output`は使わない）。本保存は従来どおり更新同期の後の現在の本文を検査して追記する。未pushのcommitの送信、対象ファイルの書き換え、commitとpushを行わず、private-notesとremoteを変えない。AWIでは、本文全体（逐語引用の節・引用・コードブロックを除く）から、判断を処理工程へ回す言い回しや見出しに一致する行を、保存と`--dry-run`のどちらでも`情報:`の行で先送りの候補として行番号と一致した語句つきで標準出力へ示す。候補は投入前レビューが判定する材料であり、成否と終了コードを変えない。\n復元・後始末: 編集前の内容はprivate-notesのGit履歴に残る。",
         "epilog": "実行例:\n\n  atk wi edit <WIのファイル名> --body-file=<WI原稿の絶対パス>\n\n実値の取得:\n\n  atk wi list --state=all --summary-only",
     },
-    "atk wi effect-check": {
-        "summary": "採用済みAWIの効果と確認待ち・確認不要の理由を記録する",
-        "description": (
-            "採用済みAWIの効果と確認待ち・確認不要の理由を記録する。\n\n"
-            "目的: 実装済みの対策を実利用で確認し、結果を元のAWIへ保存する。採用した対策がユーザーの目的を実際に果たしたかを、採用とは別に確かめる。\n"
-            "利用場面: 振り返りで適用機会と効果を調べるとき。\n"
-            "対象と出力: FILENAMEを1件以上指定し、全対象へ同じ判定と理由を適用する。全件を検証してから書き込み、"
-            "通常のrepo lockの下でcommitとpushを一回にまとめる。採用状態、要求本文、コメント、既存処理結果と"
-            "ファイル別判定を保持する。--fileを省略すると、作業項目の目的を達したかの判定を全体へ保存する"
-            "（confirmed・insufficientも指定できる）。--fileを指定した部分確認はpending、全変更ファイルが"
-            "confirmedならconfirmed、一つでもinsufficientならinsufficientを記録する。規範以外の変更も集約対象とする。"
-            "pending・not_requiredは--fileを省略して全体判定と理由を保存する。処理結果節のない旧項目には"
-            "既存本文を保持して節と全体効果行を末尾へ追記する。pendingは日数によらず確認待ちとして保持する。"
-            "一覧は`atk wi list --state=adopted --effect-check=pending`で対象を限定できる。\n"
-            "前提: --worktreeは対象リポジトリを指定する（省略時はカレントディレクトリ）。ファイル別判定では対応commitの解決を要する。"
-            "--fileはリポジトリ相対パス、--checked-onはYYYY-MM-DD（省略時は実行日）、--review-recordは判定の記録位置を指定する。"
-            "pending・not_requiredには--reason、insufficientには保存済み是正先の--corrective-awiが必須。"
-            "全体へのconfirmed・insufficientには--reasonで判定の根拠を添えられる。"
-            "機会なしや日時・commit不明は全体のpendingと理由を保存できる。同じ引数での再実行は判定行を重複させない。\n"
-            "復元・後始末: 変更前の内容はprivate-notesのGit履歴に残る。途中保存やcommit・pushの失敗を解消して同じ引数で再実行する。"
-        ),
-        "epilog": "実行例:\n\n  atk wi effect-check <WIのファイル名> --worktree <リポジトリの絶対パス> --file agent-toolkit/skills/atk-mode/SKILL.md --verdict confirmed --review-record session:42\n\n実値の取得:\n\n  atk wi list --state=all --summary-only",
-    },
     "atk wi set-dependencies": {
         "summary": "AWIの明示依存だけを更新する",
         "description": "AWIの明示依存だけを更新する。\n\n目的: 既存AWIの明示依存だけを更新する。\n利用場面: 先に終了すべき項目が判明したとき。依存を追加・削除・解除するとき。\n対象と出力: private-notesの対象ファイルのfrontmatterへ依存先のファイル名を記録し、commitとpushを行う。\n前提: 対象がinbox、processingまたはholdにあること。依存の更新は保存状態を変えない。既存依存を保ったまま更新する場合は`--add`・`--remove`を使う（`--depends-on`は一覧全体を置換し、無指定で省略すると依存を全て解除する）。\n復元・後始末: 変更前の依存はprivate-notesのGit履歴に残る。",
         "epilog": "実行例:\n\n  atk wi set-dependencies <WIのファイル名> --add=<WIのファイル名>\n  atk wi set-dependencies <WIのファイル名> --remove=<WIのファイル名>\n  atk wi set-dependencies <WIのファイル名> --depends-on=<WIのファイル名>\n\n実値の取得:\n\n  atk wi list --state=all --summary-only",
-    },
-    "atk wi record-observation": {
-        "summary": "未終了AWIの反映後の観測の再開記録を更新する",
-        "description": (
-            "AWIの再開記録を最新の一節に更新する。\n\n"
-            "目的: 次に行う観測か再実装を引き継ぐ。反映後の確認や再実装が担当の交代で失われないようにする。\n"
-            "利用場面: 公開後の観測だけが残るか、観測して再実装が必要と判定したとき。\n"
-            "対象と出力: 最新の見出しと再開区分を保存し、commitとpushを行う。状態と冷却期限は変えない。\n"
-            "前提: 対象は未終了のAWIとし、詳細はUTF-8のファイルで渡す。\n"
-            "復元・後始末: 区分を変える場合は同じコマンドで更新する。旧記録の境界が不明なら保存せず、該当パスの履歴を確認する。"
-        ),
-        "epilog": "実行例:\n\n  atk wi record-observation <WIのファイル名> needs-verify --body-file observation.md\n\n実値の取得:\n\n  atk wi list --state=all --summary-only",
     },
     "atk wi answer": {
         "summary": "UWIへ回答する",
@@ -201,11 +166,6 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
         "summary": "CI失敗を1回確認して新規AWIを投入する",
         "description": "CI失敗を1回確認して新規AWIを投入する。\n\n目的: 常駐監視と共有するCI収集・重複除外・本文生成・保存を1回実行する。CIの失敗を見落とさず、重複なくAWIとして処理へ回す。\n利用場面: process-loopの定期の仕事や、エージェントがprocess-wiの実行途中などにCI失敗を確認するとき。\n対象と出力: --target-repoのローカル作業ツリー、未指定時は現在の作業ツリーを対象とする。GitHubのワークフローとイベント別の直近完了run、GitLabの最新pipelineと有効なPipeline Scheduleを確認し、未投入の失敗をsource=alert-monitor・alert_keys付きのAWIへ保存する。GitHubでは、Issue・PRの取り込みを有効にした登録（`atk config repos`の`github_issues`）に限り、続けてIssue・PRも取り込む。CIの確認と、取り込みを有効にした登録の取り込みは、呼び出しごとに毎回行う。成功行へ投入件数を書き、0件を含め終了コード0で終わる。CIの全体・一部の取得失敗は理由と投入件数を分けて示し、Issue・PRの取り込みの失敗は取り込みの成功行を出さずに理由を示し、どちらも終了コード1で終わる。対象・引数の不正は終了コード2、保存失敗は非0で終わる。\n前提: private-notes、対象のorigin、追跡先またはorigin/HEADとforgeの認証が有効であること。\n復元・後始末: 実行後に終了する。保存したAWIは通常のキュー操作で扱う。process-loop・process-wi・Dependabot監査は起動せず、呼び出す時機は各環境が選ぶ。",
         "epilog": "実行例:\n\n  atk wi check-alerts\n  atk wi check-alerts --target-repo <リポジトリの絶対パス> --forge github",
-    },
-    "atk wi submit": {
-        "summary": "自己完結したWI要求を独立したスーパーバイザーへ永続受付する",
-        "description": "WI要求を独立した投入実行へ渡す。\n\n目的: 親の終了後もWIの意味確認・保存を完遂する。報告用UWIは出さず、結果は--watchと--showで投入元へ返す。\n利用場面: 確定済みの要件と由来・逐語原文・証拠を投入専用セッションへ引き渡すとき。\n対象と出力: --request-fileのJSONを状態ディレクトリのwi-submitへ保存し、スーパーバイザーのPID世代と所有移管を確認してJSON受付票を返す。同じrequest_idの同じ入力は同じ受付へ対応し、異なる入力は拒否する。受付時に対象のローカル作業ツリーを`atk config repos`の`path`の登録、実行したcwdが属する同じリポジトリの主作業ツリーの順に解決して受付票の`target_worktree`へ記録し、投入セッションの起動入力へ渡す。解決できない時も受付は成立し、標準エラーへ警告と登録の手順を出す。--showは受付と結果・保存済みWIの対応を返し、実行が待機中なら`run.status`を`waiting`、`run.wait.reason`を利用上限の解除待ち（`usage_limit`。利用枠の種類、候補、解除予定、再開予定、ログの絶対パスを伴う）か排他待ち（`concurrent`）にする。--watchは実行が利用上限の解除待ち（--seenで指定した報告済みの待機を除く）に入るか、終わるまで（最大25分）待って同じ照会結果と`watch_result`（`usage_limit`、`finished`、`timeout`）を返す。--watchも--showと同じ再観測を通し、スーパーバイザーが消えた待機は失敗を確定して`finished`で返す。--finishは対応するrun-skill実行から要求ごとの結果を保存する。\n前提: JSONの項目は`agent-toolkit:draft-wi/SKILL.md`「入力と受付票」、投入セッションの契約は`agent-toolkit:draft-wi/SKILL.md`「投入セッション契約」を参照する。受付票は投入完了と区別する。\n復元・後始末: 未完了は保持して失敗時は再開AWIを同期し、SessionStart/SessionEndと--showで再観測する。成否不明の要求を新しいモデルへ再送しない。完了した受付とログは最終更新から30日後の再観測で回収する。",
-        "epilog": "受付入力: 単一の要求object、または同じtarget_repoと一意のrequest_idを持つ要求objectの非空配列。\n単一入力には単一応答、配列には入力順の応答配列を返す。同時に確定した要求は1つの配列で渡す。\n\n実行例:\n\n  atk wi submit --request-file <要求JSONの絶対パス>\n  atk wi submit --show request-1\n  atk wi submit --watch request-1\n  atk wi submit --watch request-1 --seen <run.wait.id>\n  atk wi submit --finish <結果JSONの絶対パス>\n  atk wi submit --resume request-1",
     },
     "atk wi process-loop": {
         "summary": "process-loopのスーパーバイザーを起動し、稼働を照会し、オーケストレーターへ伝える",

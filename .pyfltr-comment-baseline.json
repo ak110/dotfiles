@@ -2936,13 +2936,6 @@
     "一覧の取得中に`refresh`通知が続いても、一覧の要求を同時に2件以上発行せず、完了後に1回だけ取り直す。 通知ごとに要求を重ねると、サーバーで同じ走査が重なって他の画面の応答まで遅れる。 背景の再走査が完了後に送る通知も取得中に受信させ、走査の所要時間による追加取得を混ぜない。": 1,
     "一覧の取得失敗と、選択した記録の取得失敗・消失を、実ブラウザーの画面操作で起こし、区別できる表示を確かめる。": 1
   },
-  "agent-toolkit/agent_toolkit/_atk/serve/browser_support_test.py": {
-    "Claude CodeとCodexのセッション記録を1件ずつ作成する。": 1,
-    "ブラウザーの終了失敗でも、サーバーの終了待機まで完遂する。": 1,
-    "外部Gitとプロセス間ロックを使わず、試験内の更新を直列化する。": 1,
-    "終了だけを失敗させるブラウザーコンテキスト。": 1,
-    "製品の更新処理を通し、画面の待機制御と呼出し記録を付加する。": 1
-  },
   "agent-toolkit/agent_toolkit/_atk/serve/browser_wi_comments_test.py": {
     "sourceを持つAWIの画面の追記・置換・pending・SSE・競合復旧を実ブラウザーで検証する。": 1
   },
@@ -3927,14 +3920,6 @@
   "agent-toolkit/agent_toolkit/_atk/wi/dedup_test.py": {
     "重複指定を除去し、各サブコマンドで対象を1回だけ処理する。": 1
   },
-  "agent-toolkit/agent_toolkit/_atk/wi/effect_check.py": {
-    "全件検証後に保存する。途中保存後の再試行も同じ入力から重複のない結果になる。": 1
-  },
-  "agent-toolkit/agent_toolkit/_atk/wi/effect_check_test.py": {
-    "公開複数指定で全件を検証し、旧本文を保持して部分保存・commit失敗から再開する。": 1,
-    "効果記録と旧確認キーの公開契約を検証する。": 1,
-    "部分記録後のGit失敗でもpendingを保持し、同じ公開操作でcommitから再開する。": 1
-  },
   "agent-toolkit/agent_toolkit/_atk/wi/entries.py": {
     "`iter_entries`が返す1件（パス、対象repo、本文、状態、種別）。": 1,
     "検証済みの指定名を状態の優先順で読み、該当項目と見つからない要求名を返す。 明示名の照会では状態と回答有無を検索条件にしない。同期と表示は呼出側が担う。": 1,
@@ -4169,24 +4154,6 @@
   },
   "agent-toolkit/agent_toolkit/_atk/wi/snapshot.py": {
     "保存した集合を検証して読み、不正・読取不能は基準を変更せず失敗させる。": 1
-  },
-  "agent-toolkit/agent_toolkit/_atk/wi/submit.py": {
-    "保存済み報告を先に照会し、同期不能時は同じ報告の同期だけを再開する。": 1,
-    "報告同期の間に同じ会話がfinishを保存しても、その要求ごとの結果を保持する。": 1,
-    "子セッションが従う手順書の、plugin rootからの相対パス。": 1,
-    "子セッションの目的文へ足す作業の始め方。起動単位の名前とスキルの実在を切り離す。": 1,
-    "子孫が残る間は実行を確定しない。スーパーバイザーの消失を検出する処理が、": 1,
-    "従来の申請読取処理はowner/executorをProcessIdentity(**value)で読むため、追加情報を同じobjectへ入れない。": 1,
-    "独立WI投入の起動単位の名前。報告用UWIの`scope`、ロック、実行記録へ保存済みの値であり、同名のスキルは無い。": 1,
-    "スーパーバイザーが途中の集合を取得しないよう、全件を確認した後に同じロック内で保存する。": 1,
-    "製品側の待機集合から独立受付を外すための所有移管票。": 1,
-    "記録した同じ実行者へ停止を再試行してから確定する。": 1
-  },
-  "agent-toolkit/agent_toolkit/_atk/wi/submit_runtime_test.py": {
-    "Win32のDETACHED_PROCESS=0x8、CREATE_NO_WINDOW=0x08000000、CREATE_NEW_PROCESS_GROUP=0x200。": 1,
-    "acceptへ所有権を渡し、所有移管失敗時の停止・回収を検証する。": 1,
-    "実際の既存ロックを保持した利用側を用意し、公開dispatchの排他結果を確認する。": 1,
-    "独立workerのWindows起動は非表示コンソールを使い、子孫に可視ウィンドウを作らせない。": 1
   },
   "agent-toolkit/agent_toolkit/_atk/wi/sync.py": {
     "Git tree上のファイル内容を前後の空白も保持して返す。": 1,
@@ -7066,11 +7033,22 @@
   "agent-toolkit/agent_toolkit/_testing/serve_app_support.py": {
     "単件登録と一括取り込みのどちらの処理でもロック・remote同期・commitを無効化する。": 1
   },
+  "agent-toolkit/agent_toolkit/_testing/serve_browser_harness_support.py": {
+    "Claude CodeとCodexのセッション記録を1件ずつ作成する。": 1
+  },
   "agent-toolkit/agent_toolkit/_testing/serve_browser_sessions_support.py": {
     "ローカルのClaude Codeの記録1件を、開始日時が既存の記録より新しい形で作成する。": 1
   },
   "agent-toolkit/agent_toolkit/_testing/serve_browser_shell_support.py": {
     "要求を受けた後、解放されるまで応答を保留するrouteの処理。失敗を模す場合は解析できないJSONを返す。": 1
+  },
+  "agent-toolkit/agent_toolkit/_testing/serve_browser_support.py": {
+    "外部Gitとプロセス間ロックを使わず、試験内の更新を直列化する。": 1,
+    "製品の更新処理を通し、画面の待機制御と呼出し記録を付加する。": 1
+  },
+  "agent-toolkit/agent_toolkit/_testing/serve_browser_support_test.py": {
+    "ブラウザーの終了失敗でも、サーバーの終了待機まで完遂する。": 1,
+    "終了だけを失敗させるブラウザーコンテキスト。": 1
   },
   "agent-toolkit/agent_toolkit/_testing/serve_browser_wi_support.py": {
     "公開された状態の生きた参照を取得し、保留の成立を同期の真偽値で待つ。": 1,
@@ -8057,46 +8035,9 @@
     "受理は登録の記録だけに基づく。削除が移管先の引受（別環境への移動など）によるものかは履歴の本文で確かめる。": 1,
     "計画に必要な情報と実体が揃っているか確かめる。 計画メタ情報、見出し構造、`関連WI`、スキル・サブエージェント参照を共有parserで読み取り、基準を満たすか判定する。 旧単一ファイル形式と旧二ファイル形式は読み取り互換で受理し、現行形式への移行をwarningで案内する。": 1
   },
-  "agent-toolkit/skills/atk-mode/scripts/check_plan_file_formats.py": {
-    "`計画ファイル（バグ）`行を持つバグ対応計画について、参照先の計画ファイル（バグ）の実在、stemの一致、構造が基準を満たすかを確かめる。 同行を持たない計画は関連WIの`## 原因分析`に従うため、計画ファイル（バグ）の参照を判定しない。 同行の要否は計画構造の自動チェックが計画メタ情報の`関連WI`から判定する。 新しい参照値は接頭辞を展開せず計画ファイルのディレクトリを基準に解決し、 既存の可搬表記と絶対パスは読み取り互換として従来と同じ処理で解決する。 廃止した表で書いたバグ単位は読み取りで受理し、新規作成・改訂では移行warningをエラーへ変える。": 1,
-    "旧形式（単一ファイル9節）が基準を満たすか判定し、エラーと警告を返す。読み取り互換であり新規作成では生成しない。": 1,
-    "現行形式のままでも計画が成立するためadvisory警告とする。": 1,
-    "由来の注記は実施内容表の移行を促すmigration警告とし、環境が原因で由来と原文の突き合わせを省いた通知は": 1
-  },
-  "agent-toolkit/skills/atk-mode/scripts/check_plan_file_migration.py": {
-    "旧検証名の表を読取互換で受理し、改訂時だけ移行を求める。": 1,
-    "読み取り互換で受理した旧形式の固定記法に移行警告を返す。": 1
-  },
-  "agent-toolkit/skills/atk-mode/scripts/check_plan_file_migration_test.py": {
-    "改訂用CLI入力では読み取り互換の移行警告をエラーとして返す。": 1,
-    "旧二ファイル形式で同時に発生する移行警告を全てエラーへ移す。": 1,
-    "旧形式の計画ファイル（バグ）参照を読み取り互換で受理し、移行警告を返す。": 1,
-    "旧形式の詳細参照項目を読み取り互換で受理し、移行警告を返す。": 1,
-    "進捗ログの内容行を持つ本文は新規作成で失敗し、既存計画の読み取りでは成功する。": 1
-  },
-  "agent-toolkit/skills/atk-mode/scripts/check_plan_file_origins_test.py": {
-    "WI本文の取得に失敗しても省略を助言に保ち、取得エラーの解消を案内する。": 1
-  },
-  "agent-toolkit/skills/atk-mode/scripts/check_plan_file_paths_test.py": {
-    "`~/.claude/plans`直下に無い計画ファイルの名前が所定の形式であるかは判定しない。": 1,
-    "`~/.claude/plans`直下の計画ファイル名が保存工程と同じ受理条件を満たすか確かめる。": 1
-  },
-  "agent-toolkit/skills/atk-mode/scripts/check_plan_file_references.py": {
-    "Claude Codeの組み込みのagent定義。ローカルの定義ファイルを持たないため実在の検査から外す。": 1,
-    "参照先として実在するサブエージェント名を返す。": 1,
-    "参照先として実在するスキル名を、プラグイン修飾付きとプロジェクトの素の名前で返す。": 1
-  },
   "agent-toolkit/skills/atk-mode/scripts/check_plan_file_selection.py": {
     "選定結果のdecisionが既存計画での再開を示すキーと、行を省略した場合に使う値": 1,
     "（`atk run-script pick-wi-check -- --help`）。": 1
-  },
-  "agent-toolkit/skills/atk-mode/scripts/check_plan_file_selection_test.py": {
-    "人間由来の実施行に根拠がない計画は、選定レーンを指定すると基準を満たさず失敗する。": 1
-  },
-  "agent-toolkit/skills/atk-mode/scripts/check_plan_file_sets_test.py": {
-    "初回に分割した3計画を1回の公開CLIで確かめ、各計画の構造とレーンのWI集合が一致すれば成功する。 先行計画の逐次指定ではまだ確かめていない後続計画のWIが集合に入らず途中の計画で失敗するため、集合を1回で受け取る。": 1,
-    "返却予定のエージェント向け文書は、その文書を変更する計画にだけあれば受理し、どの計画にも無ければ失敗にする。": 1,
-    "集合の任意の1計画の構造不備と、WIの不足・余分・計画間の重複・根拠の欠落を、原因の計画かWIを示して失敗にする。": 1
   },
   "agent-toolkit/skills/atk-mode/scripts/check_selection.py": {
     "目標の設定は先行する`check`の呼出しで検証済みのため、ここでは読込の失敗が起きない。": 1

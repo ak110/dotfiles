@@ -10,6 +10,7 @@ import subprocess
 import sys
 from collections.abc import Mapping, MutableMapping, Sequence
 
+from agent_toolkit._agents_server import direct_launch_quota
 from agent_toolkit._common import (
     delegated_session,
     host_homes,
@@ -18,6 +19,7 @@ from agent_toolkit._common import (
     runtime_environment,
     state_paths,
     storage_locations,
+    subject_write_guard,
 )
 from agent_toolkit._common.inherited_venv import strip_inherited_venv
 
@@ -133,6 +135,8 @@ def check(
             if not inside:
                 problems.append(f"{label}: {name} が評価領域の外を指す（{resolved}）")
 
+    if "--bare" in command:
+        problems.append("--bareが作業領域の外への書込を止めるhookを読まないため受け付けない")
     judge("環境", environ)
     try:
         sources = _settings_sources(command, environ, cwd)
@@ -145,6 +149,8 @@ def check(
         except ValueError:
             problems.append(f"{name}: 設定をJSONとして読めず、envによる保存先の上書きを確かめられない")
             continue
+        if isinstance(settings, dict) and settings.get("disableAllHooks"):
+            problems.append(f"{name}: disableAllHooksが作業領域の外への書込を止めるhookを無効にするため受け付けない")
         overrides = settings.get("env") if isinstance(settings, dict) else None
         if not isinstance(overrides, dict):
             continue
@@ -172,6 +178,12 @@ def isolated_environment(environ: Mapping[str, str], area: pathlib.Path) -> dict
     return result
 
 
+def install_write_guard(environ: Mapping[str, str], cwd: pathlib.Path) -> pathlib.Path:
+    path = pathlib.Path(environ[host_homes.CLAUDE_CONFIG_DIR_ENV]) / "settings.json"
+    path.write_text(json.dumps(subject_write_guard.claude_settings([cwd]), ensure_ascii=False), encoding="utf-8")
+    return path
+
+
 def child_environment(source: Mapping[str, str]) -> dict[str, str]:
     result: MutableMapping[str, str] = dict(source)
     strip_inherited_venv(result)
@@ -192,6 +204,10 @@ def build_parser() -> argparse.ArgumentParser:
             "評価用のClaude Codeを、起動ごとに評価領域へ作る新しい専用ホーム（`home-*`）で起動する。"
             "ホーム・Claude設定・XDGの各保存先をその配下に置き、設定・履歴・作業・振り返り待ちの保存先が全て評価領域内と照合できた時だけ起動する。"
             "Claude Codeの設定のenvで保存先の環境変数を上書きする起動は受け付けない。"
+            "専用ホームのユーザー設定へ、作業ディレクトリの外を指す編集とBashの書込、書込先を静的に確かめられないBashを"
+            "拒否するhookを置き、"
+            "hookを無効にする起動（`--bare`、`disableAllHooks`）は受け付けない。"
+            "起動の前にagents_serverと同じClaudeの週次枠の判定を通し、止める状態なら起動しない。"
             "外を指す保存先か確かめられない保存先があれば起動せず終了コード3で終わる。"
             f"照合の結果と子の終了コードは評価領域の{EVIDENCE_NAME}へ追記する。Linux専用。"
         ),
@@ -230,6 +246,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         return EXIT_REFUSED
     environ = isolated_environment(child_environment(os.environ), area)
+    if cwd.is_dir():
+        install_write_guard(environ, cwd)
     rows, problems = check(environ, cwd, area, command)
     if not cwd.is_dir():
         problems.append(f"作業ディレクトリが存在しない: {cwd}")
@@ -242,7 +260,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"根拠: {evidence}", file=sys.stderr)
         print(_NEXT_STEP, file=sys.stderr)
         return EXIT_REFUSED
-    _append(evidence, {**record, "decision": "launched"})
+    quota = direct_launch_quota.blocked_reason("claude")
+    if quota is not None:
+        _append(evidence, {**record, "decision": "refused", "problems": [quota]})
+        print(f"拒否: 利用枠の保護によりClaude Codeを起動しない: {quota}", file=sys.stderr)
+        return EXIT_REFUSED
+    _append(evidence, {**record, "decision": "launched", "write_roots": [str(cwd)]})
     returncode = subprocess.run(command, cwd=cwd, env=environ, check=False).returncode
     _append(evidence, {"area": str(area.resolve()), "argv": argv, "decision": "finished", "returncode": returncode})
     return returncode

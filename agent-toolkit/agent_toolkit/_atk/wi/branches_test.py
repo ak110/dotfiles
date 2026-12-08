@@ -40,8 +40,6 @@ _LEGACY_JSON_KEYS = {
     "source",
     "merge_branch",
     "has_merge_branch",
-    "effect_check",
-    "effect_check_reason",
     "cooldown_until",
     "cooldown_reason",
     "hold_record",

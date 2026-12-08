@@ -89,7 +89,7 @@ def _example(
 ) -> None:
     _prompt(path, launch, capsys)
     _write(
-        path, [_queued("完成条件は手段に依存しないものであるべき"), *_question("ask"), *_bash("save", "atk wi submit draft.md")]
+        path, [_queued("完成条件は手段に依存しないものであるべき"), *_question("ask"), *_bash("save", "atk wi add draft.md")]
     )
 
 

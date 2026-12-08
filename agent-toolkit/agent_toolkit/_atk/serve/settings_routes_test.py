@@ -472,3 +472,22 @@ async def test_settings_save_distinguishes_unsent_from_unconfirmed_and_never_rep
     before = updates
     assert (await client.post("/api/settings?host=host", json=payload)).status_code == 200
     assert updates == before + 1
+
+
+# test-copy-contract: sshの起動に渡す起動フラグを確かめ、外すとコンソールなしのatk serveがsshごとに端末のタブを開く退行を防ぐ。
+def test_settings_ssh_passes_creationflags(monkeypatch):
+    seen = []
+
+    def run(command, **kwargs):
+        seen.append(kwargs.get("creationflags"))
+        return subprocess.CompletedProcess(command, 0, b"", b"")
+
+    monkeypatch.setattr(settings_routes, "run_with_timeout", run)
+    monkeypatch.setattr(
+        settings_routes,
+        "_run_setting_attempts",
+        lambda host, operation, payload, timeout, launch: launch(None, timeout),
+    )
+
+    assert settings_routes._ssh("host", "uname -s").returncode == 0  # noqa: SLF001  # pylint: disable=protected-access
+    assert seen == [settings_routes.SSH_CREATIONFLAGS]

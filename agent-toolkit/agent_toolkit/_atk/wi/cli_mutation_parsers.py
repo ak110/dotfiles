@@ -402,19 +402,6 @@ def _add_mq_transition_parsers(sub: Any) -> None:
 
 
 def _add_mq_edit_parsers(sub: Any) -> None:
-    effect = _atk_help.add_command(sub, "effect-check", **_atk_help.HELP["atk wi effect-check"])
-    effect.add_argument("filenames", metavar="FILENAME", nargs="+", help="効果を記録する採用済みAWIのファイル名（1件以上）")
-    effect.add_argument(
-        "--worktree", help="対応commitの変更ファイルを確かめる対象リポジトリの作業ツリー。省略時はカレントディレクトリ。"
-    )
-    effect.add_argument("--file", help="対応commitで変更したリポジトリ相対パス。省略時は作業項目の全体へ判定を記録する。")
-    effect.add_argument(
-        "--verdict", required=True, choices=("pending", "confirmed", "insufficient", "not_required"), help="効果の判定"
-    )
-    effect.add_argument("--checked-on", help="判定日（YYYY-MM-DD）。省略時は実行日（ローカル日付）。")
-    effect.add_argument("--review-record", required=True, help="判定した振り返りの記録位置")
-    effect.add_argument("--corrective-awi", help="効果不足の是正先AWIの保存済みファイル名")
-    effect.add_argument("--reason", help="判定の理由（pending・not_requiredでは必須）")
     edit = _atk_help.add_command(sub, "edit", **_atk_help.HELP["atk wi edit"])
     edit.add_argument(
         "filename",
@@ -537,9 +524,3 @@ def _add_mq_edit_parsers(sub: Any) -> None:
         help="既存の依存から外すキュー項目。複数回指定可。--depends-onとは併用できない。",
     )
     _arguments.add_target_repo_arg(set_dependencies, help_extra="省略時は現在の作業リポジトリと一致するか確かめる。")
-
-    observation = _atk_help.add_command(sub, "record-observation", **_atk_help.HELP["atk wi record-observation"])
-    observation.add_argument("filename", metavar="FILENAME", help="再開記録を更新する未終了AWI。")
-    observation.add_argument("resume", choices=("needs-verify", "reimplement"), help="観測だけを再開するか、再実装へ戻すか。")
-    observation.add_argument("--body-file", required=True, metavar="PATH", help="見出しと再開区分を含まない記録の詳細。")
-    _arguments.add_target_repo_arg(observation, help_extra="省略時は現在の作業リポジトリと一致するか確かめる。")

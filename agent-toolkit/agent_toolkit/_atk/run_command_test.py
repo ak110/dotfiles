@@ -16,7 +16,7 @@ import pytest
 
 from agent_toolkit._atk import managed_temp, run_command
 from agent_toolkit._atk.managed_temp import sweep
-from agent_toolkit._common import process_tree
+from agent_toolkit._common import delegated_session, process_tree
 from agent_toolkit._testing import git_repository, late_descendant
 
 
@@ -154,6 +154,32 @@ def test_short_static_run_reports_unmet_conditions_once_and_keeps_the_exit_statu
     else:
         assert len(lines) == 1 and message in lines[0]
     assert bool(held) is ("--commands=ruff-check" in suffix and not any("--short-static" in token for token in suffix))
+
+
+@pytest.mark.parametrize(
+    ("inherited", "extra", "expected"),
+    [(None, None, False), ("1", None, True), (None, "1", True)],
+)
+def test_verification_requests_priority_only_with_ci_fix_mark(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    inherited: str | None,
+    extra: str | None,
+    expected: bool,
+) -> None:
+    """CI修正担当の印（自プロセスか統合時検証が渡す環境）を持つ検証だけが共有枠を優先で取る。  pyfltr: allow-comment"""
+    if inherited is None:
+        monkeypatch.delenv(delegated_session.SLOT_PRIORITY_ENV, raising=False)
+    else:
+        monkeypatch.setenv(delegated_session.SLOT_PRIORITY_ENV, inherited)
+    pyfltr = _fake_pyfltr(tmp_path / "bin", 0)
+    held = []
+    monkeypatch.setattr(run_command.managed_temp, "create_output_temp", lambda _prefix: tmp_path / "output")
+    (tmp_path / "output").mkdir()
+    monkeypatch.setattr(run_command.execution_slot, "hold", lambda **kwargs: held.append(kwargs) or contextlib.nullcontext())
+    environment = {delegated_session.SLOT_PRIORITY_ENV: extra} if extra is not None else None
+    run_command.execute([str(pyfltr), "run", "--no-fix"], tmp_path, 30, verification=True, extra_env=environment)
+    assert [kwargs["priority"] for kwargs in held] == [expected]
 
 
 @pytest.mark.skipif(os.name != "posix", reason="ホストからのプロセスグループSIGINTを再現する")
