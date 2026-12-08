@@ -588,3 +588,71 @@ async def test_supervisor_on_another_host_is_shown_with_its_host(
         await expect(host.locator("xpath=following-sibling::dd[1]")).to_have_text("scorpionfish04")
         if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
             await page.screenshot(path=pathlib.Path(directory) / "process-loop-remote-host-360x640.png")
+
+
+def _host_records(tmp_path: pathlib.Path, name: str, generation: int, count: int) -> tuple[pathlib.Path, list[str]]:
+    directory = tmp_path / "hosts" / name
+    directory.mkdir(parents=True)
+    session = f"44444444-0000-4000-8000-{generation:012d}"
+    orchestrators = [{"generation": generation, "session_id": session, "started_at": 0, "reason": "起動"}]
+    (directory / "state.json").write_text(json.dumps({"orchestrators": orchestrators}), encoding="utf-8")
+    texts = [f"{name}の応答{index}" for index in range(count)]
+    lines = [
+        {"type": "assistant", "timestamp": "2026-12-08T00:00:00Z", "message": {"content": [{"type": "text", "text": text}]}}
+        for text in texts
+    ]
+    record = tmp_path / "claude" / "projects" / "-hosts" / f"{session}.jsonl"
+    record.parent.mkdir(parents=True, exist_ok=True)
+    record.write_text("".join(json.dumps(line, ensure_ascii=False) + "\n" for line in lines), encoding="utf-8")
+    return directory, texts
+
+
+@pytest.mark.cpu_limit(1.0, reason="1ページを超える発話を描画し、ホストを替えながら読み直す")
+@pytest.mark.asyncio(loop_scope="session")
+async def test_switching_the_supervisor_host_replaces_the_utterances(
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """表示するホストが替わると、新しいホストの発話だけに置き換わる。
+
+    世代の大小と古い側の読み込み中の切り替えによらない。  pyfltr: allow-comment
+    """
+    local = _write_orchestrators(tmp_path, monkeypatch, running=False)
+    hosts = {
+        "host-a": _host_records(tmp_path, "host-a", 7, 210),
+        "host-b": _host_records(tmp_path, "host-b", 1, 3),
+        "host-c": _host_records(tmp_path, "host-c", 9, 2),
+    }
+    monkeypatch.setattr(host_homes, "claude_config_dir", lambda *_a, **_k: tmp_path / "claude")
+    current: dict[str, str | None] = {"host": "host-a"}
+
+    async def supervisor_host(_context: object, _local_running: bool) -> str | None:
+        return current["host"]
+
+    async def read(_context: object, host: str, op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any]:
+        assert op == process_loop_remote.TRANSCRIPT
+        return process_loop_remote.payload(op, args, directory=hosts[host][0])
+
+    monkeypatch.setattr(process_loop_remote, "supervisor_host", supervisor_host)
+    monkeypatch.setattr(process_loop_remote, "read", read)
+    expect = playwright.async_api.expect
+    async with _serve(_app(tmp_path), browser) as (_context, page, port):
+        await page.clock.install()
+        await page.goto(f"http://127.0.0.1:{port}/process-loop")
+        events = page.locator("#process-loop-transcript > .event")
+        await expect(events.last).to_contain_text(hosts["host-a"][1][-1])
+
+        for host, expected in (("host-b", hosts["host-b"][1]), ("host-c", hosts["host-c"][1]), (None, local)):
+            current["host"] = host
+            await page.clock.fast_forward(11_000)
+            await expect(events.last).to_contain_text(expected[-1])
+            if host is not None:
+                await expect(events).to_have_count(len(expected))
+            await expect(page.locator("#process-loop-transcript")).not_to_contain_text("host-a")
+
+        current["host"] = "host-a"
+        await page.clock.fast_forward(11_000)
+        await expect(events.last).to_contain_text(hosts["host-a"][1][-1])
+        current["host"] = "host-b"
+        await page.locator("#process-loop-app").evaluate("element => { element.scrollTop = 0; }")
+        await expect(events).to_have_count(len(hosts["host-b"][1]))
+        await expect(page.locator("#process-loop-transcript")).not_to_contain_text("host-a")
