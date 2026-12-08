@@ -1,0 +1,218 @@
+"""process-loop画面が、serveと別のホストで動くスーパーバイザーの発話と集計を表示することを確かめる。  pyfltr: allow-comment"""
+
+import io
+import json
+import os
+import pathlib
+import subprocess
+import sys
+import types
+import typing
+
+import pytest
+import quart
+
+from agent_toolkit import atk
+from agent_toolkit._atk.loop import orchestrator_identity
+from agent_toolkit._atk.serve import process_loop_remote, process_loop_status, process_loop_transcript, shell_routes
+from agent_toolkit._common import host_homes
+from agent_toolkit._common.process_identity import ProcessIdentity
+from agent_toolkit._testing.serve_sessions_support import _context, _load_remote_helper
+
+_SESSION = "11111111-0000-4000-8000-000000000009"
+
+
+def _supervisor(root: pathlib.Path, *, running: bool, utterances: int = 0) -> pathlib.Path:
+    directory = root / "supervisor"
+    directory.mkdir(parents=True)
+    orchestrators = [{"generation": 1, "session_id": _SESSION, "started_at": 0, "reason": "起動", "predecessor": None}]
+    (directory / "state.json").write_text(json.dumps({"orchestrators": orchestrators}), encoding="utf-8")
+    if running:
+        identity = ProcessIdentity.of(os.getpid())
+        assert identity is not None
+        (directory / "runner.json").write_text(
+            json.dumps({"pid": os.getpid(), "process": identity.payload()}), encoding="utf-8"
+        )
+    record = root / "claude" / "projects" / "-orch" / f"{_SESSION}.jsonl"
+    record.parent.mkdir(parents=True)
+    lines = [
+        {
+            "type": "assistant",
+            "timestamp": "2026-12-08T00:00:00Z",
+            "message": {"content": [{"type": "text", "text": f"応答{i}"}]},
+        }
+        for i in range(utterances)
+    ]
+    record.write_text("".join(json.dumps(line, ensure_ascii=False) + "\n" for line in lines), encoding="utf-8")
+    return directory
+
+
+class _Peer:
+    def __init__(
+        self, *, connected: bool = True, running: bool = False, answer: typing.Callable[..., typing.Any] | None = None
+    ):
+        self.connected = connected
+        self.running = running
+        self.answer = answer
+        self.ops: list[str] = []
+
+    def is_connected(self) -> bool:
+        return self.connected
+
+    async def request(self, op: str, args: dict[str, typing.Any] | None = None) -> dict[str, typing.Any]:
+        self.ops.append(op)
+        if op == process_loop_remote.RUNNING:
+            return {"ok": True, "running": self.running}
+        if self.answer is None:
+            raise ConnectionError("常駐接続を失った")
+        return {"ok": True, **self.answer(op, args or {})}
+
+
+def _transcript_app(context: typing.Any, local: pathlib.Path) -> typing.Any:
+    app = quart.Quart(__name__)
+    shell_routes.register_error_handlers(app)
+    process_loop_transcript.register(app, context, directory=lambda: local)
+    return app.test_client()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("resident", [True, False])
+async def test_transcript_comes_from_the_host_where_the_supervisor_runs(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, resident: bool
+) -> None:
+    """serveのホストで止まっていれば、接続済みのremote_hostsから動いているホストを選び、その発話と稼働を返す。
+
+    常駐接続で読めない時は、単発SSHの引数でヘルパーへ渡しても同じページを返す。  pyfltr: allow-comment
+    """
+    local = _supervisor(tmp_path / "local", running=False, utterances=1)
+    remote = _supervisor(tmp_path / "remote", running=True, utterances=3)
+    monkeypatch.setattr(host_homes, "claude_config_dir", lambda *_a, **_k: tmp_path / "remote" / "claude")
+    monkeypatch.setattr(host_homes, "codex_home", lambda *_a, **_k: tmp_path / "remote" / "codex")
+    single: list[list[str]] = []
+
+    async def ssh(host: str, op: str, argv: list[str]) -> str:
+        assert host == "busy"
+        single.append(argv)
+        return json.dumps(process_loop_remote.payload(op, process_loop_remote.cli_args(op, argv), directory=remote))
+
+    context = _context(tmp_path, remote_hosts=["idle", "down", "busy"], ssh_runner=ssh)
+    answer = (lambda op, args: process_loop_remote.payload(op, args, directory=remote)) if resident else None
+    peers = {"idle": _Peer(), "down": _Peer(connected=False, running=True), "busy": _Peer(running=True, answer=answer)}
+    context.state.clients.update(typing.cast(typing.Any, peers))
+    client = _transcript_app(context, local)
+
+    first = await (await client.get("/api/process-loop/transcript?limit=2")).get_json()
+    second = await (await client.get(f"/api/process-loop/transcript?limit=2&before={first['before']}")).get_json()
+
+    assert first["host"] == "busy" and first["running"] is True
+    assert [event["text"] for event in first["events"]] == ["応答1", "応答2"]
+    assert first["events"][0]["html"] == "<p>応答1</p>\n"
+    assert [event["text"] for event in second["events"]] == ["応答0"] and second["before"] is None
+    assert peers["down"].ops == []
+    assert single == ([] if resident else [["-", "2"], [first["before"], "2"]])
+
+
+@pytest.mark.asyncio
+async def test_local_supervisor_is_shown_without_asking_remote_hosts(tmp_path: pathlib.Path) -> None:
+    local = _supervisor(tmp_path / "local", running=True, utterances=1)
+    peer = _Peer(running=True)
+    context = _context(tmp_path / "local", remote_hosts=["busy"])
+    context.state.clients["busy"] = typing.cast(typing.Any, peer)
+
+    page = await (await _transcript_app(context, local).get("/api/process-loop/transcript")).get_json()
+
+    assert page["host"] is None and page["running"] is True
+    assert [event["text"] for event in page["events"]] == ["応答0"]
+    assert peer.ops == []
+
+
+@pytest.mark.asyncio
+async def test_hosts_that_cannot_answer_leave_the_local_supervisor_shown_as_stopped(tmp_path: pathlib.Path) -> None:
+    """更新前のヘルパー（操作を知らない）と、照会に失敗したホストは、動いているホストとして扱わない。  pyfltr: allow-comment"""
+    local = _supervisor(tmp_path / "local", running=False)
+
+    async def unknown(_op: str, _args: object = None) -> dict[str, typing.Any]:
+        return {"ok": False, "error": f"unknown op: {process_loop_remote.RUNNING}"}
+
+    async def broken(_op: str, _args: object = None) -> dict[str, typing.Any]:
+        raise TimeoutError("応答なし")
+
+    context = _context(tmp_path / "local", remote_hosts=["old", "broken"])
+    context.state.clients.update(
+        typing.cast(
+            typing.Any,
+            {
+                "old": types.SimpleNamespace(is_connected=lambda: True, request=unknown),
+                "broken": types.SimpleNamespace(is_connected=lambda: True, request=broken),
+            },
+        )
+    )
+
+    page = await (await _transcript_app(context, local).get("/api/process-loop/transcript")).get_json()
+
+    assert page["host"] is None and page["running"] is False and page["events"] == []
+
+
+@pytest.mark.asyncio
+async def test_status_is_collected_on_the_host_where_the_supervisor_runs(tmp_path: pathlib.Path) -> None:
+    requests: list[dict[str, typing.Any]] = []
+
+    def answer(op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any]:
+        assert op == process_loop_remote.STATUS
+        requests.append(args)
+        return {"status": {"at": args["at"], "lanes": 4, "ready": 2}}
+
+    context = _context(tmp_path, remote_hosts=["busy"])
+    context.state.clients["busy"] = typing.cast(typing.Any, _Peer(running=True, answer=answer))
+    app = quart.Quart(__name__)
+    process_loop_status.register(app, typing.cast(typing.Any, None), context)
+
+    status = await (await app.test_client().get("/api/process-loop/status")).get_json()
+
+    assert status["host"] == "busy" and status["lanes"] == 4
+    assert [args["at"] % process_loop_status.INTERVAL for args in requests] == [0]
+
+
+def test_remote_helper_answers_the_process_loop_operations(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    helper = _load_remote_helper()
+    directory = _supervisor(tmp_path, running=True)
+    monkeypatch.setattr(process_loop_remote.orchestrator_identity, "supervisor_directory", lambda: directory)
+
+    response = helper._handle_request({"id": 7, "op": process_loop_remote.RUNNING})
+    monkeypatch.setattr(sys, "argv", ["helper", process_loop_remote.RUNNING])
+    monkeypatch.setattr(sys, "stdout", io.StringIO())
+    assert helper.main() == 0
+    single = json.loads(typing.cast(io.StringIO, sys.stdout).getvalue())
+
+    assert response == {"type": "response", "id": 7, "ok": True, "running": True}
+    assert single == {"running": True}
+    assert not capsys.readouterr().err
+
+
+@pytest.mark.parametrize("previous", [None, 12])
+def test_helper_status_is_collected_by_the_hosts_atk_for_the_requested_bucket(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], previous: int | None
+) -> None:
+    """集計はヘルパーのホストのatkが、接続元の境界の時刻と1時間前の件数で行う。  pyfltr: allow-comment"""
+    collected: list[tuple[pathlib.Path, float, int | None]] = []
+
+    def collect(_operations: object, directory: pathlib.Path, now: float, before: int | None) -> dict[str, typing.Any]:
+        collected.append((directory, now, before))
+        return {"at": now, "ready": 3}
+
+    def run(command: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        assert command[0] == "atk"
+        with pytest.raises(SystemExit) as exit_info:
+            atk.main(command[1:])
+        return subprocess.CompletedProcess(command, typing.cast(int, exit_info.value.code), capsys.readouterr().out, "")
+
+    monkeypatch.setattr(process_loop_status, "collect", collect)
+    monkeypatch.setattr(process_loop_remote.shutil, "which", lambda name: name)
+    monkeypatch.setattr(process_loop_remote, "run_with_timeout", run)
+
+    status = process_loop_remote.payload(process_loop_remote.STATUS, {"at": 1800.0, "previous": previous})
+
+    assert status == {"status": {"at": 1800.0, "ready": 3}}
+    assert collected == [(orchestrator_identity.supervisor_directory(), 1800.0, previous)]

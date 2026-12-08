@@ -2,19 +2,21 @@ import json
 import os
 import pathlib
 import re
+import shutil
+import typing
 from types import SimpleNamespace
 
 import playwright.async_api
 import pytest
 
 from agent_toolkit._atk.loop import judgment, supervisor_records
-from agent_toolkit._atk.serve import process_loop_status
+from agent_toolkit._atk.serve import process_loop_remote, process_loop_status, wi_operations
 from agent_toolkit._atk.serve.browser_support_test import (  # noqa: F401  # pylint: disable=unused-import
     _browser_app,
     _browser_fixture,
     _serve,
 )
-from agent_toolkit._common import state_paths, usage_forecast
+from agent_toolkit._common import host_homes, state_paths, usage_forecast
 from agent_toolkit._common.message_format import auto_message
 from agent_toolkit._common.process_identity import ProcessIdentity
 from agent_toolkit._testing.serve_browser_records_support import _record_lanes
@@ -540,3 +542,49 @@ async def test_lane_counts_separate_integration_lanes_and_stack_on_narrow_screen
         await page.set_viewport_size({"width": 1280, "height": 800})
         await page.reload()
         await expect(status).to_contain_text("4本（WIの件数は未確認）")
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_supervisor_on_another_host_is_shown_with_its_host(
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """serveのホストで止まっていても、別のホストで動くスーパーバイザーの発話と稼働を表示する。
+
+    内訳にそのホストを示す。  pyfltr: allow-comment
+    """
+    texts = _write_orchestrators(tmp_path, monkeypatch, running=False)
+    remote = tmp_path / "remote-supervisor"
+    shutil.copytree(tmp_path / "state" / "agent-toolkit" / "process-loop" / "supervisor", remote)
+    identity = ProcessIdentity.of(os.getpid())
+    assert identity is not None
+    (remote / "runner.json").write_text(json.dumps({"pid": os.getpid(), "process": identity.payload()}), encoding="utf-8")
+    monkeypatch.setattr(host_homes, "claude_config_dir", lambda *_a, **_k: tmp_path / "claude")
+    operations = wi_operations.Operations(tmp_path / "notes")
+
+    async def supervisor_host(_context: object, local_running: bool) -> str | None:
+        assert local_running is False
+        return "scorpionfish04"
+
+    async def read(_context: object, host: str, op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any]:
+        assert host == "scorpionfish04"
+        if op == process_loop_remote.STATUS:
+            return {"status": process_loop_status.collect(operations, remote, args["at"], args["previous"])}
+        return process_loop_remote.payload(op, args, directory=remote)
+
+    monkeypatch.setattr(process_loop_remote, "supervisor_host", supervisor_host)
+    monkeypatch.setattr(process_loop_remote, "read", read)
+    expect = playwright.async_api.expect
+    async with _serve(_app(tmp_path), browser) as (_context, page, port):
+        await page.set_viewport_size({"width": 360, "height": 640})
+        await page.goto(f"http://127.0.0.1:{port}/process-loop")
+        await expect(page.locator("#process-loop-transcript > .event").last).to_contain_text(texts[-1])
+        await expect(page.locator("#process-loop-stopped")).to_be_hidden()
+        await expect(_summary_value(page.locator("#process-loop-status"), "要打ち手")).not_to_contain_text(
+            "スーパーバイザーの停止、"
+        )
+        details = page.locator("#process-loop-status-details")
+        await details.locator("summary").click()
+        host = details.locator("dt").get_by_text("スーパーバイザーのホスト", exact=True)
+        await expect(host.locator("xpath=following-sibling::dd[1]")).to_have_text("scorpionfish04")
+        if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
+            await page.screenshot(path=pathlib.Path(directory) / "process-loop-remote-host-360x640.png")

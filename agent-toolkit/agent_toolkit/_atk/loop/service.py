@@ -135,12 +135,12 @@ def _state_directory() -> pathlib.Path:
 
 
 def _supervisor_pid() -> int | None:
-    from agent_toolkit._atk.loop import runner  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk.loop import state_file  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
 
     directory = _state_directory()
-    if not runner.is_running(directory):
+    if not state_file.is_running(directory):
         return None
-    pid = (runner.read_heartbeat(directory) or {}).get("pid")
+    pid = (state_file.read_heartbeat(directory) or {}).get("pid")
     return pid if isinstance(pid, int) and not isinstance(pid, bool) else None
 
 

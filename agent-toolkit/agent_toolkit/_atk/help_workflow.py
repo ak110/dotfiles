@@ -179,8 +179,8 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     },
     "atk wi process-loop status": {
         "summary": "process-loopのスーパーバイザーの稼働と採用件数を表示する",
-        "description": "process-loopのスーパーバイザーの稼働と採用件数を表示する。\n\n目的: スーパーバイザー（`atk wi process-loop run`）が動いているかと、今のオーケストレーター、処理量の目標と比べる採用件数を確かめる。\n利用場面: 稼働を確認するとき。オーケストレーターと監査役が処理量を目標と比べるとき。\n対象と出力: `run.lock`の保持者（`runner.json`のプロセス）が生きていれば稼働中とPIDを、いなければ停止を書く。Linuxではサービス`atk-process-loop.service`の有効・稼働の状態（未設定ならその旨）、今のオーケストレーターの会話IDと世代、スーパーバイザーの会話ID（担当・レーン・WIのリースの所有者）、スーパーバイザーが止まった理由（あれば）、記録の場所も書く。process-loop画面と同じ定義で、手元のprivate-notesの履歴から数えた直近3時間と30分の採用件数（マージ用AWIを除く値と含めた値）と、着手できる通常のAWIの件数も書く（読めない値は「未確認」）。ファイルは変更しない。\n前提: スーパーバイザーと同じ状態ディレクトリを使う。採用件数は同期（pull）せずに手元の履歴から数える。\n復元・後始末: 変更が無いため不要。",
-        "epilog": "実行例:\n\n  atk wi process-loop status",
+        "description": "process-loopのスーパーバイザーの稼働と採用件数を表示する。\n\n目的: スーパーバイザー（`atk wi process-loop run`）が動いているかと、今のオーケストレーター、処理量の目標と比べる採用件数を確かめる。\n利用場面: 稼働を確認するとき。オーケストレーターと監査役が処理量を目標と比べるとき。\n対象と出力: `run.lock`の保持者（`runner.json`のプロセス）が生きていれば稼働中とPIDを、いなければ停止を書く。Linuxではサービス`atk-process-loop.service`の有効・稼働の状態（未設定ならその旨）、今のオーケストレーターの会話IDと世代、スーパーバイザーの会話ID（担当・レーン・WIのリースの所有者）、スーパーバイザーが止まった理由（あれば）、記録の場所も書く。process-loop画面と同じ定義で、手元のprivate-notesの履歴から数えた直近3時間と30分の採用件数（マージ用AWIを除く値と含めた値）と、着手できる通常のAWIの件数も書く（読めない値は「未確認」）。`--json`はprocess-loop画面と同じ集計（`--at`の時刻、`--previous`は1時間前の境界の処理可能なWIの件数）をJSONで書き、スーパーバイザーと別のホストで動く`atk serve`がSSH先のヘルパー経由で読む。ファイルは変更しない。\n前提: スーパーバイザーと同じ状態ディレクトリを使う。採用件数は同期（pull）せずに手元の履歴から数える。\n復元・後始末: 変更が無いため不要。",
+        "epilog": "実行例:\n\n  atk wi process-loop status\n  atk wi process-loop status --json",
     },
     "atk wi process-loop snapshot": {
         "summary": "process-loopの処理量・滞留・レーン・負荷を1回で集計する",

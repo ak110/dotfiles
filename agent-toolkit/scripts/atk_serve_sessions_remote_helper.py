@@ -30,6 +30,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 from agent_toolkit._atk import session_record_format  # noqa: E402  # pylint: disable=wrong-import-position
 from agent_toolkit._atk.serve import (  # noqa: E402  # pylint: disable=wrong-import-position
     agent_records,
+    process_loop_remote,
     session_parents,
     session_watch,
     sessions_models,
@@ -301,6 +302,8 @@ def _handle_request(
             return {"type": "response", "id": req_id, "ok": True, **payload}
         if op == "read":
             return {"type": "response", "id": req_id, "ok": True, **_read_payload(str(req.get("path", "")))}
+        if op in process_loop_remote.OPS:
+            return {"type": "response", "id": req_id, "ok": True, **process_loop_remote.payload(op, req)}
         return {"type": "response", "id": req_id, "ok": False, "error": f"unknown op: {op}"}
     except Exception as error:  # noqa: BLE001  # RPC境界。失敗を応答の失敗情報へ変換する
         return {
@@ -402,6 +405,8 @@ def _single_read(op: str) -> dict[str, typing.Any] | None:
         return _read_payload(sys.argv[2])
     if op in {"agents-list", "agents-list-all"}:
         return _agents_payload(op)
+    if op in process_loop_remote.OPS:
+        return process_loop_remote.payload(op, process_loop_remote.cli_args(op, sys.argv[2:]))
     return None
 
 

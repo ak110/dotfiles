@@ -65,6 +65,9 @@ OPERATION_TIMEOUT_SEC = {
     "search": 30.0,
     "agents-list": 15.0,
     "agents-list-all": 15.0,
+    "process-loop-running": 5.0,
+    "process-loop-status": 60.0,
+    "process-loop-transcript": 30.0,
 }
 
 
