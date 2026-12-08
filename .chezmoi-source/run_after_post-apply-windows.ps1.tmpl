@@ -54,13 +54,13 @@ $mediaRemoteBin = Join-Path $env:USERPROFILE '.local\bin\dotfiles-media-remote.e
 . "{{ joinPath .chezmoi.workingTree "libexec/locking_process.ps1" }}"
 # uv tool venvの場所はOSと環境変数（UV_TOOL_DIR等）で変動する。
 # `uv tool dir`の出力を一次情報源とし、取得失敗時はuvがWindowsで使う`%APPDATA%\uv\tools`へフォールバックする。
+# Windows PowerShell 5.1ではStopのまま標準エラーをリダイレクトすると最初の1行で止まるため、呼び出しの範囲だけContinueにする。
 $uvToolBaseDir = $null
 try {
-    $uvToolBaseDir = (& uv tool dir 2>$null | Select-Object -First 1)
+    $uvOutput = @(& { $ErrorActionPreference = 'Continue'; & uv tool dir 2>$null })
     # $ErrorActionPreference = 'Stop'はネイティブexeの非ゼロ終了を例外化しないため、
-    # uv呼び出し直後で$LASTEXITCODEを明示判定し非ゼロなら$uvToolBaseDirを破棄する。
-    if ($LASTEXITCODE -ne 0) { $uvToolBaseDir = $null }
-    elseif ($uvToolBaseDir) { $uvToolBaseDir = $uvToolBaseDir.Trim() }
+    # uv呼び出し直後で$LASTEXITCODEを明示判定し、0の時だけ出力の1行目を使う。
+    if ($LASTEXITCODE -eq 0 -and $uvOutput.Count -gt 0) { $uvToolBaseDir = "$($uvOutput[0])".Trim() }
 } catch {
     $uvToolBaseDir = $null
 }
