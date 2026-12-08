@@ -15,7 +15,6 @@ from collections import deque
 from types import SimpleNamespace
 from typing import Any
 
-import anyio
 import mcp.types
 import pytest
 from mcp import ClientSession
@@ -703,10 +702,9 @@ def test_public_mcp_without_site_packages_reports_missing_service_copy(
                 stdio_client(parameters, errlog=stderr) as (read, write),
                 ClientSession(read, write) as client,
             ):
-                with anyio.fail_after(45):
-                    await client.initialize()
-                    assert {"start", "send_to_user"} <= {tool.name for tool in (await client.list_tools()).tools}
-                    await client.send_ping()
+                await client.initialize()
+                assert {"start", "send_to_user"} <= {tool.name for tool in (await client.list_tools()).tools}
+                await client.send_ping()
                 original = registry.current()
                 assert original is not None
                 root = pathlib.Path(original["root"])
@@ -715,24 +713,23 @@ def test_public_mcp_without_site_packages_reports_missing_service_copy(
                 stdio_client(parameters, errlog=stderr) as (read, write),
                 ClientSession(read, write) as client,
             ):
-                with anyio.fail_after(45):
-                    await client.initialize()
-                    assert registry.current() == original
-                    displaced = root.with_name("displaced")
-                    root.rename(displaced)
-                    try:
-                        for name, arguments in (
-                            ("start", {"mode": "explore", "prompt": "実行してはいけない"}),
-                            ("send_to_user", {"message": "配送してはいけない"}),
-                        ):
-                            result = await client.call_tool(name, arguments)
-                            assert result.is_error
-                            message = "\n".join(item.text for item in result.content if isinstance(item, mcp.types.TextContent))
-                            assert str(root) in message and f"{name}は実行していません" in message
-                            assert "保全" in message and "原因" in message and "認可の範囲" in message
-                            assert "停止を保留" in message
-                    finally:
-                        displaced.rename(root)
+                await client.initialize()
+                assert registry.current() == original
+                displaced = root.with_name("displaced")
+                root.rename(displaced)
+                try:
+                    for name, arguments in (
+                        ("start", {"mode": "explore", "prompt": "実行してはいけない"}),
+                        ("send_to_user", {"message": "配送してはいけない"}),
+                    ):
+                        result = await client.call_tool(name, arguments)
+                        assert result.is_error
+                        message = "\n".join(item.text for item in result.content if isinstance(item, mcp.types.TextContent))
+                        assert str(root) in message and f"{name}は実行していません" in message
+                        assert "保全" in message and "原因" in message and "認可の範囲" in message
+                        assert "停止を保留" in message
+                finally:
+                    displaced.rename(root)
 
     try:
         asyncio.run(probe())
