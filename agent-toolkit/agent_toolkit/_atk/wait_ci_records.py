@@ -269,12 +269,29 @@ def _emit_failure_summary(record: RunRecord | JobRecord, record_type: str) -> No
     print(f"{record_type} {record.get('name', '?')}: {state} {record.get('url', '')}")
 
 
-def _emit_failures(failures: list[tuple[RunRecord | JobRecord, str]], forge: str) -> None:
+def _emit_failures(failures: list[tuple[RunRecord | JobRecord, str]], forge: str) -> frozenset[int]:
     details = _failed_tests.describe_failures(failures, forge)
     for record, kind in failures:
         _emit_failure_summary(record, kind)
-        for line in details.get(record.get("databaseId"), []) if kind == "job" else []:
+        for line in details.lines.get(record.get("databaseId"), []) if kind == "job" else []:
             print(line, flush=True)
+    return details.saved
+
+
+_NEXT_ACTION_SAVED_LOGS = (
+    "上の失敗jobごとの`ログ:`に保存した全jobログの失敗箇所を読んで原因を調べる（取得済みのため取り直さない）"
+)
+
+
+def _saved_logs_next_action(
+    failures: list[tuple[RunRecord | JobRecord, str]], saved: frozenset[int], fetch: list[str]
+) -> list[str]:
+    job_ids = {record.get("databaseId") for record, kind in failures if kind == "job"}
+    if job_ids and job_ids <= saved:
+        return [_NEXT_ACTION_SAVED_LOGS]
+    if saved:
+        return [_NEXT_ACTION_SAVED_LOGS, "それ以外の失敗jobは次で取得する: " + "。".join(fetch)]
+    return fetch
 
 
 _GITHUB_EARLY_FAILURE_CONCLUSIONS = frozenset({"failure", "timed_out", "action_required"})
@@ -335,13 +352,18 @@ def _report_new_failures(
         except OSError as exc:
             print(f"[wait_ci] 報告済み失敗の保存に失敗: {exc}", file=sys.stderr)
             return _finish(EXIT_GH_ERROR, "待機記録の保存先が書き込めることを確かめ、同じ引数で再実行する")
-    _emit_failures(new, forge)
+    saved_logs = _emit_failures(new, forge)
     resume = (
         "同じ引数で呼び直すと残りのjobの終了まで待てる"
         if save is not None
         else "`--failure-record <記録ファイル>`を付けて呼び直し、以降は同じ引数で残りのjobの終了まで待つ"
     )
-    actions = [_failure_next_action(record, kind, repository, forge) for record, kind in new]
+    fetch = [
+        _failure_next_action(record, kind, repository, forge)
+        for record, kind in new
+        if not (kind == "job" and record.get("databaseId") in saved_logs)
+    ]
+    actions = _saved_logs_next_action(new, saved_logs, fetch)
     return _finish(EXIT_NEW_FAILURE, "。".join([*actions, resume]))
 
 

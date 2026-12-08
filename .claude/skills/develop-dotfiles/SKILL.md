@@ -243,7 +243,6 @@ Codexで共有枠を取るpyfltr検証は、操作例2（`.claude/skills/develop
    元の定義を指すと静的に解決できた参照（定数で書いた属性・import・対象パス）があれば、試験が実行しない関数本体の中でも止まるので、統合準備の前に直す。
    同名の一致は調査候補として表示するだけで続行するため、別の定義を指すかを読んで確かめる（Python以外の定義は対象外）。
    実行時に名前を組み立てる参照（文字列の連結で作る属性名や対象パスなど）は解決できず候補にも出ないことがあるため、そうした箇所は自分で確かめる。
-   直近の履歴での実測（撤去を含む18件のcommitで誤検出0・見逃し0）は、当時の試験・importと静的な照合で判定できた範囲の値で、試験が実行しない経路の動的な参照の見逃しは保証しない。
    post-applyの工程表の試験（`pytools/post_apply_steps_test.py`）は関所で拾わないため、post-applyの工程を変えたら変更範囲の検証で選ぶ。
    レビュー指摘の修正をcommitしたら、統合準備の報告の前に統合入力のHEADで同じ関所を再実行する。
 7. 統合の最終検証は本書「統合の最終検証」に従う。
@@ -346,6 +345,9 @@ push前の検証は`agent-toolkit:publish-changes/SKILL.md`「検証とCI」に�
 2. `uv run --frozen pyfltr run --commands=function-hooks-types`を単独で先に実行する。
    型が未展開で止まったら（検査コマンドの終了コード2。pyfltrの`command`レコードの`rc`で、pyfltr全体の終了コードは1）、出力が示す操作を取って同じコマンドを再実行する。
    push前の成功記録にするのは、出力に「型のバージョン確認: 使用した全ての型がPATH上のClaude Codeと一致 <版>」の行がある終了0だけとする。
+   pyfltrのJSONLの既定出力は成功時に検査の出力を出さない。
+   そのため、pyfltrの終了0と、検査コマンドの生出力にその行があることの両方を確かめる。
+   生出力は`header`レコードの`run_id`を渡した`uv run --frozen pyfltr show-run <run_id> --commands=function-hooks-types --output`で読む。
    その行が無い終了0（別のバージョンか版の分からない型が混じる）は暫定であり、同じバージョンの型で再実行する（できなければ暫定の結果と理由を返す）。
    同じtreeの成功を再利用する時は、その行の版が今の`claude --version`と同じことを確かめ、異なれば再実行する。
 3. `uv run --frozen pyfltr run --commands=claude-plugin-validate`を実行し、結果を確かめてから公開へ進む。
