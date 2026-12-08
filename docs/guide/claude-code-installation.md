@@ -26,20 +26,20 @@ Claude Code 2.1.280以上のクラウド環境で、設定画面の2つの欄へ
 
 1. `Environment variables`欄へ次を保存する（セットアップ内の`export`は後続セッションへ引き継がれない）
 
-```dotenv
-CLAUDE_CODE_PLUGIN_DIRS=/opt/agent-toolkit-src/agent-toolkit
-AGENT_TOOLKIT_RUNTIME_DATA=/opt/agent-toolkit-data
-```
+   ```dotenv
+   CLAUDE_CODE_PLUGIN_DIRS=/opt/agent-toolkit-src/agent-toolkit
+   AGENT_TOOLKIT_RUNTIME_DATA=/opt/agent-toolkit-data
+   ```
 
-1. `Setup script`欄へ次を保存する
+2. `Setup script`欄へ次を保存する
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/ak110/dotfiles/master/install-claude-cloud.sh | bash
-```
+   ```bash
+   curl -fsSL https://raw.githubusercontent.com/ak110/dotfiles/master/install-claude-cloud.sh | bash
+   ```
 
-1. 保存後に新しいセッションを開き、スキル一覧とMCP接続を確認する（失敗時は出力末尾に失敗段と確認事項が出る）
+3. 保存後に新しいセッションを開き、スキル一覧とMCP接続を確認する（失敗時は出力末尾に失敗段と確認事項が出る）
 
-取得先や依存領域を変えたい場合は、絶対パスをパイプ右側の`bash`直前へ置き（行頭だと`curl`だけに渡る）、出力された2行を`Environment variables`欄へ保存する。
+取得先や依存領域を変えたい場合は、環境変数（`AGENT_TOOLKIT_CLOUD_SRC`・`AGENT_TOOLKIT_RUNTIME_DATA`、いずれも絶対パス）をパイプ右側の`bash`直前へ置き（行頭だと`curl`だけに渡る）、出力された2行を`Environment variables`欄へ保存する。
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/ak110/dotfiles/master/install-claude-cloud.sh | AGENT_TOOLKIT_CLOUD_SRC=<取得先> AGENT_TOOLKIT_RUNTIME_DATA=<依存領域> bash

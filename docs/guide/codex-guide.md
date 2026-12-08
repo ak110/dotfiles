@@ -11,7 +11,8 @@ dotfiles環境では`update-dotfiles`または`chezmoi apply`が、Codex向け`A
 `astra`、`sol`、`terra`は、ローカルのCodexからモデル一覧を取得し、対応系列の利用可能な最新モデルで起動するランチャーである。
 
 - モデルの上書き: `--model VALUE`、`--model=VALUE`、`-m VALUE`を指定すると一覧取得せず指定値を渡す。
-  一覧取得失敗や系列不在時は起動を中止するため、ログインを確認するか完全モデルIDを指定する（OSS providerや`-c model_provider=...`のOpenAI以外も補完しない）
+  一覧取得失敗や系列不在時は起動を中止するため、ログインを確認するか完全モデルIDを指定する。
+  OSS providerや`-c model_provider=...`でOpenAI以外のproviderを選んだ場合は、ランチャーからモデルを補わない
 - ヘルプと管理操作: `sol --help`等はランチャーのヘルプ、`codex --help`は本体のヘルプを表示する（ヘルプ・バージョン・補完・ログイン時は一覧取得しない）
 - 追加機能の抑制と解除: Apps・リモートプラグイン・画像生成などを停止しつつ手動導入のプラグインとMCPを保つ。
   先頭に`--full`を置くと停止せず普段のCodex設定で起動する
@@ -24,7 +25,8 @@ dotfiles環境では`update-dotfiles`または`chezmoi apply`が、Codex向け`A
 - 対話の自動復旧: 同じ端末・会話・作業ディレクトリで再開する（通常終了・Ctrl+C・完了済み仕事は再実行しない。権限方針を保持し、再起動前の承認応答は転用しないため、新しい承認・認証は画面に従って操作する）
 - 非対話と委譲先: `atk run-skill`の非対話Codexと`agents_server`の委譲先も再起動後に継続し、親へ結果を返す（仕組みは[Codexの実行基盤の設計](../development/design-hosts-codex-runtime.md)。明示した`--remote`や`--no-daemon`はその指定に従う）
 - 失敗時の対処とアーカイブ: 自動復旧に失敗した場合は診断を確認し、`codex doctor`で状態を調べてから`codex resume`で元の会話を開く。
-  終了済みの委譲先を手動で開く時は`codex unarchive <thread ID>`の後に`codex resume <thread ID>`を実行する（Windowsで公式CLI導入後は新しい端末を開いてPATHを反映する）
+  終了済みの委譲先を手動で開く時は`codex unarchive <thread ID>`の後に`codex resume <thread ID>`を実行する
+- WindowsのPATH反映: 公式CLIを導入した後は新しい端末を開いて更新されたPATHを使う
 
 ## プラグイン更新の反映
 
@@ -60,7 +62,8 @@ codex-daemon-restart
 - OSごとの接続判定の差:
   - Linux: ソケット接続を`/proc/net/unix`で数え、相手プロセスを`ss`で示す
   - Windows: 稼働中のCodexからdaemon接続し得る起動形（引数なし対話・`resume`・`app-server proxy`等）を接続とみなす（`exec`・`--no-daemon`・`app-server --stdio`・`unix:`以外の`--remote`は除外。未接続を数えて延期する場合がある）
-  - リモート操作有効時（`--remote-control`や設定）は遠隔接続を数えられないため延期する（`daemon version`や`thread/loaded/list`は無接続確認に使えない。詳細は[daemonの再起動の確認](../development/operations-codex.md#daemonの再起動の確認)）
+- 共通の制約: リモート操作が有効なdaemon（`--remote-control`または`~/.codex/app-server-daemon/settings.json`の設定）では遠隔接続を数えられないため延期する。
+  `daemon version`や`thread/loaded/list`は無接続確認に使えない（詳細は[daemonの再起動の確認](../development/operations-codex.md#daemonの再起動の確認)）
 
 #### 手動で再起動・起動し直す場合
 
@@ -114,7 +117,8 @@ export MY_PAYG_API_KEY='<従量課金APIのキー>'
 atk config set codex_payg_provider my-payg
 ```
 
-- 注意点: ChatGPTのtokenをAPIキーとして使わない。
+- 注意点: provider IDは同じprivate-notesを使う端末で共有するため、各端末の`config.toml`に同じIDの定義を置く。
+  ChatGPTのtokenをAPIキーとして使わない。
   API料金は接続先の課金規則に従い継続会話にも発生する。
   直接起動したCodexと`atk run-skill`の接続先は変えない
 
@@ -147,14 +151,17 @@ dotfiles環境では、`chezmoi apply`後の処理が公式インストーラー
 
 ### Windowsでの更新延期とnpm・pnpm版の扱い
 
-- WindowsでCodex実行中: 公式版の導入・更新・旧パッケージ整理を次回へ延期する（デスクトップアプリ、app-server daemon、npx起動は延期理由にしない。詳細は[Codex CLI本体の整理](../development/operations-codex.md#codex-cli本体の古いバージョンの整理)）。
-  除去を延期した起動ファイルが残る時は、該当プロセスを終了して表示された削除コマンドをPowerShellで実行する（PATHで先に見つかる間は`dotfiles\bin\codex.cmd`をフルパス指定する）
+- WindowsでCodex実行中: 公式版の導入・更新・旧パッケージ整理を次回へ延期し、miseで導入した除去対象のCodexを実行中ならその除去だけを次回へ延期する（デスクトップアプリ、app-server daemon、npx起動は延期理由にしない。詳細は[Codex CLI本体の整理](../development/operations-codex.md#codex-cli本体の古いバージョンの整理)）。
+  除去を延期した起動ファイルが残る時は、除去対象の配置から起動したと確認できたプロセスを終了して表示された削除コマンドをPowerShellで実行する（PATHで先に見つかる間は`dotfiles\bin\codex.cmd`をフルパス指定する）
 - npm・pnpm版が残る場合: 自動削除しない（公式より先に見つかる間は警告の公式起動先をフルパス指定）。
   不要と確認できた場合だけ、次を順に実行する
 
-1. npm・pnpm版のCodexを終了する
-2. 自分で配置・編集したファイルがあれば退避する
-3. 警告に表示された削除コマンドを実行する（削除コマンドが出ない警告は、示されたnpmや`package.json`を直して`update-dotfiles`を再実行する。本体が見つからない起動ファイルは不要なものだけ退避する）
+  1. npm・pnpm版のCodexを終了する
+  2. 自分で配置・編集したファイルがあれば退避する
+  3. 警告に表示された削除コマンドを実行する
+
+- 削除コマンドが表示されない警告・本体不在ファイル: 警告が示すnpmや`package.json`を直してから`update-dotfiles`を再実行し、削除コマンドが表示された場合だけ実行する。
+  本体が見つからない起動ファイルは、不要と確認できたものだけ別の場所へ移す
 
 ### 完成済みパッケージの整理
 

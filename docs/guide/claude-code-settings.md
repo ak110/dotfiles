@@ -69,11 +69,12 @@ Claude Code 2.1.324以降でリモートmarketplaceを使う場合は次の3点�
 
 補足・注意点:
 
-- ローカルmarketplace配布: 管理設定の絶対パスと各端末の配置を合わせ、管理者だけが書き込めるディレクトリにする（`strictKnownMarketplaces`は導入制限用で組織Mod区分には使わない。digest指定の例は2.1.322で確認）
+- ローカルmarketplace配布: 管理設定の絶対パスと各端末の配置を合わせ、marketplaceからプラグインを相対パスで列挙する。
+  そのディレクトリと上位ディレクトリは管理者だけが書き込めるようにする（`strictKnownMarketplaces`は導入制限用で組織Mod区分には使わない。digest指定の例は2.1.322で確認）
 - 組み込みガードを使わない組織: `{"prependPlugins": []}`で組み込みガード全体を外すと全Modのhookが省略されずに動く（特定hookだけの有効化には使えない）
 - 反映確認: server-managed settingsは反映まで時間がかかる場合があるため、新しい会話の`/plugin`または`claude --debug`（`tier prepend`）で確認する（個別組織での実配信は未確認）
 
-### VSCode設定（任意）
+## VSCode設定（任意）
 
 ターミナル内での右クリックによる意図しない貼り付けを防ぐには、`settings.json`へ次を追加する。
 

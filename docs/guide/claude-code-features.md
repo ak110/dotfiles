@@ -20,7 +20,8 @@ Modsは、Claude Codeの画面やツール呼び出しを拡張するプラグ�
 セッション開始時と会話圧縮の後には、フックが入口スキル`atk-mode`の起動を求める1行を通知し、エージェントが規範を読み直せるようにする（配置と配送は[入口のスキル](../../agent-toolkit/skills/atk-mode/SKILL.md)・[規範の配送の設計](../development/design-hosts-rules-delivery.md)、スキル・フック・MCPの役割は[READMEの構成と機能](../../agent-toolkit/README.md#構成と機能)を参照）。
 
 - 途中報告と完了の見分け方: 作業途中の報告は会話内Modが表示し、最後の回答はClaude Codeの通常テキストで表示される。
-  完了は末尾の「以上で、このセッションの作業は全て終わった」で見分けられる（`send_to_user`の誤検出時の扱いは[本文送信と再送](../../agent-toolkit/skills/confirm-with-user/SKILL.md#claude-codeの本文送信と再送)）
+  完了は末尾の「以上で、このセッションの作業は全て終わった」で見分けられる。
+  会話内の表示を担う`send_to_user`の本文検査が誤検出した時の扱いは[本文送信と再送](../../agent-toolkit/skills/confirm-with-user/SKILL.md#claude-codeの本文送信と再送)を参照
 - フック仕様とCodex対応: 各フックの判定条件は[design-hooks-host-support.md](../development/design-hooks-host-support.md#フックごとの処理とcodexの対応範囲)、Codexでの信頼操作は[フックの信頼確認](codex-guide.md#フックの信頼確認)を参照
 
 ### 手動で起動する主なスキル
@@ -53,7 +54,7 @@ Claude Codeでは`/`、Codexでは`$`を付けて起動する（最初の操作�
 ### 週次Xの承認残額を登録する
 
 週次X調査で有料X APIを使うには、週次の設定担当が承認残額を事前照合して登録する（既存の有効設定や件数・レート制限からは引き継がない。Xが未設定・残額不足でも他情報源の調査は続く）。
-全体の流れは「1. 有料送信と自動起動の停止 → 2. 課金状況の確認 → 3. 承認JSONの作成 → 4. 事前照合と登録 → 5. 全入口の版確認と再開」の5段階である。
+全体の流れは「1. 有料送信と自動起動の停止 → 2. 課金状況の確認 → 3. 承認JSONの作成 → 4. 事前照合と登録 → 5. 全入口のバージョン確認と再開」の5段階である。
 
 #### 1. 有料送信と自動起動を止め、実行中の終了を確かめる
 
@@ -82,11 +83,12 @@ Claude Codeでは`/`、Codexでは`$`を付けて起動する（最初の操作�
 | `weekly_cap`・`weekly_spent` | 週次配分とその確定消費（同請求周期の更新時は累計） |
 | `billing_cap`・`billing_spent`・`unconfirmed` | 請求枠、その確定消費、未確定分 |
 | `post_price`・`user_price` | 承認期間を通じた投稿・ユーザーごとの上限単価 |
-| `uncertain_slot` | 移行時に課金不明要求がある週の回識別子（`research@2026-11-29`や`research@u2026-12-01`）。該当無しと確認できた時のみ`null`（特定不能・複数時は停止のまま） |
+| `uncertain_slot` | 移行時に課金不明要求がある週の回識別子（起動時の`AGENT_TOOLKIT_WEEKLY_SLOT`や週次の記録からそのまま写す。`research@2026-11-29`や`research@u2026-12-01`）。該当無しと確認できた時のみ`null`（特定不能・複数時は停止のまま） |
 
 #### 4. 事前照合して登録する
 
 有料送信を止めたまま、事前照合で残額を計算してから登録する（`--preview-x-approval`は状態変更も通信もしない）。
+次の例では、`5000000`を事前照合の出力に表示された残額へ置き換えて実行する。
 
 ```bash
 atk run-script research-sources -- --preview-x-approval approval.json
@@ -104,11 +106,13 @@ atk run-script research-sources -- --install-x-approval approval.json --expected
 - セッションフック: 旧フックを使うセッションを終了し、新セッションで配布先を確認
 - 常駐プロセス: `atk serve versions`で公開OIDとの一致を確認（[公開単位ごとの反映の確認](../development/operations-services.md#公開単位ごとの反映と稼働中のバージョンの確認)）
 - OSスケジューラ: Linuxは`systemctl --user cat atk-weekly.service`の`ExecStart`、Windowsは`(Get-ScheduledTask -TaskName agent-toolkit-weekly).Actions`を確認
-- 手動入口: 各入口と同じ起動先の`atk info`で`plugin root`を照合
+- 常駐以外の各入口（手動起動を含む）: 各入口と同じ起動先の`atk info`で`plugin root`を照合
 
 全入口の照合と残額一致を確認できた場合だけ、指定ホストの`weekly_research_x_api`を`true`へ戻し、更新済み入口の週次自動起動を戻す（他情報源の調査は有料送信の有無によらず再開可）。
 
-- 運用上の制約: 同じ承認は上書き不可で、別承認は旧承認期限後に登録できる（同請求周期では確保済み最大費用を差し引いた残額を超えない）。
-  状態ファイル（`state_dir`配下の`session-review/weekly/research-x-approval.sqlite3`）の削除・複製・巻き戻しで残額を補充しない。
-  送信前に最大費用を確保し成功・通信切断でも返さず、課金不明の同情報源や停止済み旧回は再送しない。
-  残額・認可・単価が不明になった時は`weekly_research_x_api`を`false`にして有料分だけ止め、結果へ確認項目を残す
+#### 登録後の運用上の制約
+
+- 同じ承認は上書きできず、別承認は旧承認の期限後に登録できる（同じ請求周期では確保済みの最大費用を差し引いた残額を超えない）
+- 状態ファイル（`state_dir`配下の`session-review/weekly/research-x-approval.sqlite3`）の削除・複製・巻き戻しで残額を補充しない
+- 送信前に最大費用を確保し、成功や通信切断でも返却しない（課金不明の同情報源や停止済み旧回は再送しない）
+- 残額・認可・単価が不明になった時は`weekly_research_x_api`を`false`にして有料分だけを止め、結果へ確認項目を残す

@@ -41,13 +41,13 @@ atk wi process-loop run
   登録済みなら`atk config repos set github.com/example/project --path ~/project`で関連付けられる。
   clone無し対象も`atk config repos add github.com/example/project --edit awi`で登録できる
 - 検証OSとブランチ系統: 検証OSの限定は`--platforms windows`（未指定はLinuxとWindows）。
-  複数ブランチを扱うリポジトリは系統を登録する（[ブランチの系統](claude-code-wi.md#ブランチの系統)）。
-  配列設定の要素操作は`atk config add remote_hosts remote-host`・`atk config remove remote_hosts remote-host`を使う
+  複数ブランチを扱うリポジトリは系統を登録する（[ブランチの系統](claude-code-wi.md#ブランチの系統)）
+- 配列設定の要素操作: `atk config add remote_hosts remote-host`・`atk config remove remote_hosts remote-host`で要素単位に操作できる
 
 #### 3. 稼働中の確認・介入・停止
 
 - 状況確認: 担当不在や未公開変更は`atk status`で確認する（詳細は[process-loop](claude-code-wi.md#process-loop)）。
-  スーパーバイザーの稼働確認と停止は別端末から実行する
+  `process-loop`の稼働確認と停止は別端末から実行する
 
 ```bash
 atk wi process-loop status

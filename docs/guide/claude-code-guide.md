@@ -38,9 +38,12 @@
 - npm・pnpmで導入したClaude Codeが残る場合: 自動では削除しない（公式より先に見つかる間は警告の公式起動先をフルパス指定する）。
   不要と確認できた場合だけ、次を順に実行する
 
-1. npm・pnpm版のClaude Codeを終了する
-2. 自分で配置・編集したファイルがあれば退避する
-3. 警告に表示された削除コマンドを実行する（削除コマンドが出ない警告は、示されたnpmや`package.json`を直して`update-dotfiles`を再実行する。本体が見つからない起動ファイルは不要なものだけ退避する）
+  1. npm・pnpm版のClaude Codeを終了する
+  2. 自分で配置・編集したファイルがあれば退避する
+  3. 警告に表示された削除コマンドを実行する
+
+- 削除コマンドが表示されない警告・本体不在ファイル: 警告が示すnpmや`package.json`を直してから`update-dotfiles`を再実行し、削除コマンドが表示された場合だけ実行する。
+  本体が見つからない起動ファイルは、不要と確認できたものだけ別の場所へ移す
 
 ## 基本的な使い方
 
@@ -53,7 +56,8 @@
 - 自動連携の抑制と解除: 手動導入の開発機能を保ったままclaude.ai自動連携とChrome連携を止める。
   先頭に`--full`を置くと停止せずに起動する
 - 完了後の自動終了: 対話端末で`opus`・`sonnet`・`fable`から`/agent-toolkit:atk-mode`の`add-awi-by-user`・`implement`・`process-user-comments`を終えると、完了報告と再開コマンドを残して自動終了する。
-  回答待ちや未回収作業・セッション内cronが残る場合は終了せず、無効化は環境変数`AGENT_TOOLKIT_KEEP_SESSION`を設定する（詳細は[完了報告の後の自動終了](../development/operations-claude-settings.md#完了報告の後の自動終了の対象)）
+  回答待ちや未回収作業・セッション内cronが残る場合は終了しない。
+  無効にするには起動前に環境変数`AGENT_TOOLKIT_KEEP_SESSION`（値は任意）を設定する（詳細は[完了報告の後の自動終了](../development/operations-claude-settings.md#完了報告の後の自動終了の対象)）
 
 ### 委譲先の名前を付ける
 

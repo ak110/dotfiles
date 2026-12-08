@@ -55,7 +55,7 @@ OpenCodeは`agents_server`の委譲先として使い、作業全体を統括す
 
 ### 1. OpenCode側でproviderを定義する
 
-Qwen3.8-27BなどのOpenAI互換エンドポイントは、[OpenCodeのprovider設定](https://opencode.ai/docs/providers/#custom-provider)へ定義する（URL・モデルID・認証は実際の接続先へ合わせる）。
+Qwen3.8-27BなどのOpenAI互換エンドポイントは、`opencode.json`の[OpenCodeのprovider設定](https://opencode.ai/docs/providers/#custom-provider)へ定義する（URL・モデルID・認証は実際の接続先へ合わせる）。
 
 ```json
 {
@@ -80,8 +80,11 @@ atk config set review_model opencode:local/qwen3.8-27b,claude:sonnet/medium
 atk config set chores_model opencode:local/qwen3.8-27b
 ```
 
-- 対話ホストとしてOpenCodeを使う場合: 後処理がagent-toolkit・agent-basicsのスキルと入口起動案内を導入する（配置先は`OPENCODE_CONFIG_DIR`＞`XDG_CONFIG_HOME`＞`~/.config/opencode/`）。
-  既存設定は保持し、MCPサーバーとClaude Code用hookは未登録のため、`update-dotfiles`後の新しいセッションで確認する（構成は[OpenCodeの対話ホストへの導入](../development/architecture-distribution.md#opencodeの対話ホストへの導入)、検出仕様は[OpenCodeのskills仕様](https://opencode.ai/docs/skills/)）
+### 対話ホストとしてOpenCodeを使う場合
+
+`update-dotfiles`の後処理が、agent-toolkit・agent-basicsのスキルと入口起動案内を導入する（配置先は`OPENCODE_CONFIG_DIR`＞`$XDG_CONFIG_HOME/opencode/`＞`~/.config/opencode/`）。
+既存の接続設定・権限・規範は保持し、MCPサーバーとClaude Code用hookは登録しない。
+反映は`update-dotfiles`後の新しいOpenCodeセッションで確認する（構成は[OpenCodeの対話ホストへの導入](../development/architecture-distribution.md#opencodeの対話ホストへの導入)、検出仕様は[OpenCodeのskills仕様](https://opencode.ai/docs/skills/)）。
 
 ## dotfilesプラグイン
 

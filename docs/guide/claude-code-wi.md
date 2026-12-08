@@ -42,6 +42,7 @@ atk wi add --cooldown-until '2026-10-11T12:00:00+09:00' --cooldown-reason '<解�
   コメント直後に`atk serve`か`atk wi hold`で保留しておくと、起動前に古い本文のまま自動着手されない（元から保留の項目は反映後も保留のまま残す）
 - 着手前後の編集境界: 担当が決まっただけのAWIは着手まで`inbox`に残り編集できる。
   着手後は`processing`へ移り、着手後の更新は統合・採否の前にエージェントが確かめる
+- 廃止オプション: `atk wi add`・`atk wi edit`の以前の`--origin-review`と`--compare-opening-file`は廃止され、指定するとエラーになる
 
 ## UWIへの回答と状態確認
 
@@ -121,7 +122,8 @@ WIの宛先は`atk wi add --target-branch <系統>`またはfrontmatterの`targe
 - スーパーバイザー稼働（`atk wi process-loop status`）: スーパーバイザー自身の稼働と、直近3時間・30分の採用件数（マージ用AWI除外・含む）を表示する
 - CI失敗とGitHub Issue・PRの取り込み: オーケストレーターは30分ごとに`atk wi check-alerts`でCI失敗を確認する（手動実行も同じ。失敗時は終了コード1）。
   公開GitHubリポジトリでは`atk config repos set github.com/OWNER/REPO --github-issues`でIssue・PR取り込みを有効にできる。
-  `gh auth status --hostname github.com`で認証が必要で、非公開リポジトリは対象外（無効化は`--no-github-issues`）。
+  `gh`はGitHubでの認証が必要であり、`gh auth status --hostname github.com`で認証状態を確認できる。
+  非公開リポジトリは対象外で、無効化は`--no-github-issues`で行う。
   信頼する作成者のIssueはAWI、それ以外のIssueとPRは確認UWIにし、信頼する作成者のPRは取り込まない。
   既定では個人リポジトリは所有者のみ・組織リポジトリは誰も信頼せず、`--github-issue-trusted-authors OWNER,ACCOUNT`（空文字列で誰も信頼しない、`@default`で既定へ戻す）で変更できる
 
@@ -164,4 +166,3 @@ atk wi submit --show REQUEST_ID
 - 最新の受信を待つ: `atk wi pull`または読み取りコマンドの`--pull`を使う
 - 送信を待つ: `atk wi commit`を使う
 - 過去の同期エラーが出た場合: 今回のローカル保存とは別に、案内された回復操作を行う
-- 廃止オプション: 以前の`--origin-review`と`--compare-opening-file`は廃止され、指定するとエラーになる
