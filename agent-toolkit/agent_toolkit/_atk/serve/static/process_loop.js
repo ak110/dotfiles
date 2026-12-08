@@ -20,6 +20,8 @@ let generation = 0;
 let rendered = 0;
 let newest = null;
 let refreshing = false;
+// 最下部を見ている間は、表示領域が縮んで（状況欄の表示など）最下部から外れても、新しい発話へ追従する。  // pyfltr: allow-comment
+let followingTail = true;
 
 const statusSummary = document.getElementById("process-loop-status-summary");
 const statusValues = document.getElementById("process-loop-status-values");
@@ -187,6 +189,7 @@ async function loadLatest() {
     newest = page.events.at(-1)?.position ?? null;
     recordUpdateSuccess(SCREEN, "transcript");
     scroller.scrollTop = scroller.scrollHeight;
+    followingTail = true;
   } catch (error) {
     if (current === generation) setDisplayedReadError(SCREEN, "transcript", error.message, loadLatest);
     return;
@@ -244,7 +247,7 @@ async function refresh() {
       void loadLatest();
       return;
     }
-    const following = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= FOLLOW_TAIL_PX;
+    const following = followingTail;
     transcript.querySelector(":scope > .empty-state")?.remove();
     transcript.append(renderEvents(fresh));
     newest = fresh.at(-1).position;
@@ -262,7 +265,13 @@ function loadOlderNearTop() {
   if (scroller.scrollTop <= LOAD_AHEAD_PX) void loadOlder();
 }
 
-scroller.addEventListener("scroll", loadOlderNearTop, {passive: true});
+scroller.addEventListener("scroll", () => {
+  followingTail = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= FOLLOW_TAIL_PX;
+  loadOlderNearTop();
+}, {passive: true});
+new ResizeObserver(() => {
+  if (followingTail) scroller.scrollTop = scroller.scrollHeight;
+}).observe(scroller);
 // 画面を開くたびに（最初に開いた時も含む）最新のページから読み直す。  // pyfltr: allow-comment
 document.addEventListener("atk-screen-change", event => {
   if (event.detail !== SCREEN) return;

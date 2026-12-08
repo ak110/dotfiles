@@ -1,3 +1,5 @@
+import asyncio
+import contextlib
 import json
 import os
 import pathlib
@@ -152,6 +154,45 @@ async def test_new_utterances_appear_while_screen_is_open(
         await page.clock.fast_forward(11_000)
         await expect(events.last).to_contain_text("後から足した応答")
         await expect(events.last).to_be_in_viewport()
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_new_utterances_follow_tail_when_status_arrives_after_transcript(
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write_orchestrators(tmp_path, monkeypatch, running=True)
+    record = tmp_path / "claude" / "projects" / "-orchestrator" / f"{_SESSIONS[-1]}.jsonl"
+    expect = playwright.async_api.expect
+    release = asyncio.Event()
+
+    async def hold_status(route: playwright.async_api.Route) -> None:
+        await release.wait()
+        with contextlib.suppress(playwright.async_api.Error):
+            await route.continue_()
+
+    async with _serve(_app(tmp_path), browser) as (_context, page, port):
+        await page.route("**/api/process-loop/status", hold_status, times=1)
+        try:
+            await page.clock.install()
+            await page.goto(f"http://127.0.0.1:{port}/process-loop")
+            events = page.locator("#process-loop-transcript > .event")
+            await expect(events.last).to_contain_text(f"世代3の応答{_PER_GENERATION - 1}")
+            await expect(events.last).to_be_in_viewport()
+            release.set()
+            await expect(page.locator("#process-loop-status-at")).not_to_be_empty()
+            with record.open("a", encoding="utf-8") as stream:
+                stream.write(
+                    json.dumps(
+                        {"type": "assistant", "message": {"content": [{"type": "text", "text": "後から足した応答"}]}},
+                        ensure_ascii=False,
+                    )
+                    + "\n"
+                )
+            await page.clock.fast_forward(11_000)
+            await expect(events.last).to_contain_text("後から足した応答")
+            await expect(events.last).to_be_in_viewport()
+        finally:
+            release.set()
 
 
 @pytest.mark.cpu_limit(1.0, reason="空の表示から数百件の発話を読み、上へのスクロールで先頭まで読み足す")
