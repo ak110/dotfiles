@@ -9,7 +9,7 @@ import pytest
 from agent_toolkit import atk
 from agent_toolkit._atk.wi import lease
 from agent_toolkit._atk.wi.frontmatter import parse_frontmatter, serialize_frontmatter
-from agent_toolkit._common import session_activity
+from agent_toolkit._common import session_activity, session_registry
 from agent_toolkit._common.process_identity import ProcessIdentity
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.git_sync_support import reject_pushes
@@ -71,6 +71,20 @@ _ALIVE, _OTHER, _UNKNOWN, _ENDED = lease.Status.ALIVE, lease.Status.OTHER_HOST, 
         ),
         pytest.param(
             _owner(kind=lease.Kind.DELEGATE, process=None),
+            _observer(registry="stopped"),
+            _RELEASE,
+            _ENDED,
+            id="delegate-stopped",
+        ),
+        pytest.param(
+            _owner(kind=lease.Kind.DELEGATE, process=None),
+            _observer(registry="released"),
+            _KEEP,
+            _ALIVE,
+            id="delegate-retention-expired-is-resumable",
+        ),
+        pytest.param(
+            _owner(kind=lease.Kind.DELEGATE, process=None),
             _observer(registry="unreadable"),
             _KEEP,
             _UNKNOWN,
@@ -125,11 +139,39 @@ _ALIVE, _OTHER, _UNKNOWN, _ENDED = lease.Status.ALIVE, lease.Status.OTHER_HOST, 
         pytest.param(_legacy(), _observer(supervisor=("lane", True)), _UPDATE, _ALIVE, id="legacy-supervisor-moves"),
         pytest.param(_legacy(), _observer("stranger"), _KEEP, _UNKNOWN, id="legacy-stranger"),
         pytest.param(_legacy(delegated=True), _observer(registry="running"), _KEEP, _ALIVE, id="legacy-running-delegate"),
+        pytest.param(_legacy(delegated=True), _observer(registry="stopped"), _RELEASE, _ENDED, id="legacy-stopped-delegate"),
+        pytest.param(
+            _legacy(delegated=True), _observer(registry="released"), _KEEP, _UNKNOWN, id="legacy-retention-expired-delegate"
+        ),
     ],
 )
 def test_judge(held: lease.Holder, observer: lease.Observer, action: lease.Action, status: lease.Status) -> None:
     verdict = lease.judge(held, now=_NOW, observer=observer)
     assert (verdict.action, verdict.status) == (action, status)
+
+
+@pytest.mark.parametrize(
+    ("resolution", "expected"),
+    [
+        pytest.param(
+            session_registry.SessionResolution(session_registry.Resolution.RELEASED, released_reason="stopped"),
+            "stopped",
+            id="stopped",
+        ),
+        pytest.param(
+            session_registry.SessionResolution(session_registry.Resolution.RELEASED, released_reason="retention_expired"),
+            "released",
+            id="retention-expired",
+        ),
+        pytest.param(session_registry.SessionResolution(session_registry.Resolution.TERMINAL), "terminal", id="terminal"),
+    ],
+)
+def test_registry_state_separates_stopped_from_resumable_release(
+    monkeypatch: pytest.MonkeyPatch, resolution: session_registry.SessionResolution, expected: str
+) -> None:
+    """明示の停止による解放だけを終了の状態にし、保持期限の失効は再開できる解放として残す。  pyfltr: allow-comment"""
+    monkeypatch.setattr(session_registry, "resolve", lambda _session_id: resolution)
+    assert lease._registry_state("session-a") == expected  # pylint: disable=protected-access
 
 
 @pytest.mark.parametrize("held", [_owner(), _owner(kind=lease.Kind.DELEGATE, process=None)], ids=["conversation", "delegate"])
