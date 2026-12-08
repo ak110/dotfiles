@@ -1,5 +1,5 @@
 ---
-verified-digest: a61b388504326536aa56f032806b77bd8f611887c155e61a4f3663b02d7a7d1a
+verified-digest: 7b25c31e384b623ff39b41ab5748323dfe1bff715dc4ea69ba98a6b78a919e7f
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
@@ -88,6 +88,8 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
 観測担当の記録と回収を並行させるシナリオは無い。
 同日、CI修正担当を起動したレーンの印（`lane_records.ci_fix_marker`、登録の回収と`sweep`で消す）を足した変更（WI 20261127-042112-001）の後にも全7シナリオ（39通り）を再実行し、違反は無かった。
 印を付ける操作（`mark_ci_fix`）と回収を並行させるシナリオは無い。
+同日、`--integration-worktree`の作成で上限の算出にupstreamの登録した系統を使う変更（`lane_records.registered_branch`、WI 20261208-094225-002）の後にも全7シナリオ（39通り）を再実行し、違反は無かった。
+上限は検査で固定値へ差し替えるため、系統の解決そのものは範囲外である。
 
 | シナリオ | 主体 | 順序 | 結果の分布 |
 | --- | --- | --- | --- |
