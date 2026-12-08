@@ -1,5 +1,5 @@
 ---
-verified-digest: 729e201dcee0d0cccae06be8e3855ec68341950b6b919c56813de642cf8bec7a
+verified-digest: 4ea87da6c59f23ec3e34a477cb402f852bd5c1cbcbd89f8200072eb350f39b23
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
@@ -91,6 +91,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
 同日、着手の所有を期限の無い`owner`へ改めた変更（WI 20261208-102619-001）で、検査のリースの差し替えを`lease.Owner`へ追従させた後に全7シナリオ（39通り）を再実行し、違反は無かった。
 同日、`--integration-worktree`の作成で上限の算出にupstreamの登録した系統を使う変更（`lane_records.registered_branch`、WI 20261208-094225-002）の後にも全7シナリオ（39通り）を再実行し、違反は無かった。
 上限は検査で固定値へ差し替えるため、系統の解決そのものは範囲外である。
+同日、`lane_records.lane_limit`のdocstringを現行の算出（`min((N+9)//10, max(4, 論理CPU数//2))`）へ直した変更（WI 20261208-210517-001）の後にも全7シナリオ（39通り）を再実行し、違反は無かった。
 
 | シナリオ | 主体 | 順序 | 結果の分布 |
 | --- | --- | --- | --- |

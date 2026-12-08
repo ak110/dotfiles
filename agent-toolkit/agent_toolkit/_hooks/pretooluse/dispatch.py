@@ -427,7 +427,7 @@ def _decide(payload: dict, tool_name: str, tool_input: dict, session_id: str, *,
     cwd = cwd_raw if isinstance(cwd_raw, str) else ""
     if tool_name in _SEARCH_TOOL_NAMES:
         return Decision()
-    if tool_name == "Read" and (role_read := subagent_definition_read_notice(tool_name, tool_input, cwd, session_id)):
+    if tool_name == "Read" and (role_read := subagent_definition_read_notice(tool_name, tool_input, cwd, session_id, payload)):
         decided = _decide_edit_tool(tool_name, tool_input, cwd, payload)
         return dataclasses.replace(decided, notices=(*decided.notices, role_read))
     if (
@@ -573,7 +573,7 @@ def _decide_bash_tool(payload: dict, tool_input: dict, session_id: str, *, is_co
     if block := _check_bash_process_kill_by_pattern(command):
         return Decision(block=block)
     warnings: list[str] = []
-    if role_read := subagent_definition_read_notice("Bash", tool_input, cwd, session_id):
+    if role_read := subagent_definition_read_notice("Bash", tool_input, cwd, session_id, payload):
         warnings.append(role_read)
     if duplicate_subject := duplicate_autosquash_subject(command, cwd):
         notice, block = duplicate_subject

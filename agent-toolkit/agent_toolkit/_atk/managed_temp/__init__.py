@@ -6,6 +6,7 @@
 
 # pyfltr: allow-comment 旧update-dotfilesは更新後のelevationを旧プロセスで読み込む。再exportの実装は参照時まで読み込まない。
 lazy from agent_toolkit._atk.managed_temp.creation import (
+    READER_MATERIALS_PREFIX,
     SESSION_TEMP_PREFIX,
     create_managed_temp,
     create_output_temp,
@@ -44,6 +45,7 @@ __all__ = [
     "OWNER_FILE",
     "PLUGIN_ROOT_MAX_AGE_SECONDS",
     "PLUGIN_ROOT_PREFIX",
+    "READER_MATERIALS_PREFIX",
     "SESSION_TEMP_PREFIX",
     "ManagedTempError",
     "SpacePressure",

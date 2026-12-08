@@ -53,7 +53,7 @@ SessionStartでの登録をやめて最初の発話で登録する案は通常�
 ## batchの共有状態
 
 2026年11月19日に、振り返りのbatchの手順書（現在は`agent-toolkit:review-session-batch/SKILL.md`）から状態の詳しい説明を外し、本節へ移した。
-状態の仕様は`agent-toolkit:review-session-batch/references/batch-state.md`にある。
+状態の仕様は`docs/development/internals-session-state-review-batch.md`にある。
 手順書にはエージェントが守る所有の境界と処理済みを確定する条件だけを残している。
 
 `_common/session_review.py`はhookと活動状態の削除から独立した、OSアカウント共通の`{state_dir}/session-review/`を管理する。
@@ -66,8 +66,7 @@ SessionStartでの登録をやめて最初の発話で登録する案は通常�
   元の記録が全て無く、pending、未解決の失敗、未確定のmanifestのどれからも参照されない時だけ回収する。
 - `runs/`: 実行IDごとのmanifestに、開始日時、固定した対象、報告先、準備範囲、分析結果、プロセス、失敗を保持し、中断後の報告同期と未確定範囲の検収に使う。
   未確定と報告未達のものは確定まで保持する。
-- `record-index/<runtime>-<走査rootのハッシュ>.json`: `_common/record_metadata_index.py`が、カタログ走査の使う記録ごとの本文なしの値を保存する。
-  記録の識別（inode、更新時刻、大きさ）と値を計算するコードの識別情報が同じ記録は解析し直さず、全記録の列挙とstatは照会のたびに行う。
+- `record-index/<runtime>-<走査rootのハッシュ>.json`: カタログ走査の索引で、再利用と置き換えの条件は`docs/development/internals-session-state-review-batch.md`にある。
 - `state.lock`: 登録、状態の更新、成功の確定を短時間だけ排他する。
   モデルの起動、利用上限の待機、WIの保存はこの排他の外で行う。
 - `batch.lock`: 自動と手動の全リポジトリで、対象の選定から報告同期の検収と成功の確定まで共有する。

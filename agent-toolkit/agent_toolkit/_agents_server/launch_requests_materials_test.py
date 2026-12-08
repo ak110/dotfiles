@@ -424,3 +424,88 @@ async def test_start_accepts_external_evidence_identifiers(
     assert locator == identifier
     source = pathlib.Path(locator.removeprefix("記録1（取得先: ").removesuffix("）"))
     assert source.read_text(encoding="utf-8") == "観測済み\n"
+
+
+@pytest.mark.parametrize("defect", ["no-array", "missing"])
+@pytest.mark.asyncio
+async def test_reader_material_rejection_shows_git_form(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, defect: str
+) -> None:
+    params = _observed_input_params("reader-fit-review.subagent.md", tmp_path)
+    paths = [tmp_path / "guide.md", tmp_path / "second.md"]
+    materials = [_saved_reader_materials(tmp_path, path) for path in paths]
+    params["成果物"] = json.dumps([str(path) for path in paths])
+    params["比較資料"] = json.dumps(materials[0] if defect == "no-array" else materials[:1], ensure_ascii=False)
+    manager = TaskManager(start=AsyncMock(return_value={"session_id": "reader", "status": "running", "label": "reader"}))
+    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+
+    with pytest.raises(ActionableError) as raised:
+        await mcp_tools.start(str(tmp_path), subagent_md_path="reader-fit-review", extra_params=params)
+
+    message = _actionable_message(raised.value)
+    assert '{"repository":"<作業ツリーの絶対パス>","base":"<比較元OID>","head":"<現行OID>","paths":[' in message
+    manager.start.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_reader_fit_start_accepts_git_form_for_multiple_artifacts(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    params = _observed_input_params("reader-fit-review.subagent.md", tmp_path)
+    repository = init_repository(
+        tmp_path / "repo", files={"guide.md": "旧本文\n", "docs/second.md": "旧本文\n"}, commit_message="比較元"
+    )
+    base = git_output(repository, "rev-parse", "HEAD")
+    (repository / "guide.md").write_text("現行本文\n", encoding="utf-8")
+    (repository / "docs" / "second.md").write_text("現行本文\n", encoding="utf-8")
+    head = commit_all(repository, "本文を更新")
+    params["成果物"] = json.dumps([str(repository / "guide.md"), str(repository / "docs" / "second.md")])
+    params["比較資料"] = json.dumps(
+        {"repository": str(repository), "base": base, "head": head, "paths": ["guide.md", "docs/second.md"]},
+        ensure_ascii=False,
+    )
+    manager = TaskManager(start=AsyncMock(return_value={"session_id": "reader", "status": "running", "label": "reader"}))
+    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+
+    response = await mcp_tools.start(str(repository), subagent_md_path="reader-fit-review", extra_params=params)
+
+    assert response["session_id"] == "reader"
+    manager.start.assert_awaited_once()
+
+
+@pytest.mark.parametrize("scope", [None, "今回の影響先: 参照元C"])
+@pytest.mark.asyncio
+async def test_reader_git_materials_continuation_keeps_previous_scope(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, scope: str | None
+) -> None:
+    params = _observed_input_params("reader-fit-review.subagent.md", tmp_path)
+    repository = init_repository(tmp_path / "repo", files={"guide.md": "旧本文\n"}, commit_message="比較元")
+    base = git_output(repository, "rev-parse", "HEAD")
+    (repository / "guide.md").write_text("現行本文\n", encoding="utf-8")
+    head = commit_all(repository, "本文を更新")
+    params.update(
+        {
+            "成果物": str(repository / "guide.md"),
+            "修正範囲": "初回の影響先: 参照元A・B",
+            "未解決事項": "なし",
+            "比較資料": json.dumps({"repository": str(repository), "base": base, "head": head, "paths": ["guide.md"]}),
+        }
+    )
+    manager = TaskManager(start=AsyncMock(return_value={"session_id": "reader", "status": "running", "label": "reader"}))
+    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+    await mcp_tools.start(str(repository), subagent_md_path="reader-fit-review", extra_params=params)
+    prompt = manager.start.await_args.args[1]
+    (repository / "guide.md").write_text("再修正\n", encoding="utf-8")
+    rereviewed = commit_all(repository, "再修正")
+    updates = {
+        "成果物": str(repository / "guide.md"),
+        "比較資料": json.dumps({"repository": str(repository), "base": head, "head": rereviewed, "paths": ["guide.md"]}),
+        "レビュー種別": "再レビュー",
+    }
+    if scope is not None:
+        updates["修正範囲"] = scope
+
+    followup = continuation_prompt(prompt, (), instruction="対象を更新して再レビューせよ", extra_params=updates)
+
+    expected = scope if scope is not None else "前回の修正範囲の影響先を引き継ぐ"
+    assert f"修正範囲: {expected}（比較元: {head}、対象コミット: {rereviewed}）" in followup.splitlines()

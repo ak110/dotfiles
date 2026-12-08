@@ -40,6 +40,7 @@ hook間で共有する状態ファイルの設計、生存期間、排他制御�
 | Function hooksの終了要求、利用上限の再開予約、バックグラウンド待機の共有状態 | `docs/development/internals-session-state-function-hooks.md` |
 | 作業契約の状態、plan・セッション名の状態 | `docs/development/internals-session-state-planning.md` |
 | 振り返り・モード・無進捗停止の状態、進捗点検の状態 | `docs/development/internals-session-state-progress.md` |
+| 非同期振り返り（batch）の状態と走査索引 | `docs/development/internals-session-state-review-batch.md` |
 | 検証失敗後のbugfixの起動、操作の直前のスキルの案内、終了工程の証拠 | `docs/development/internals-session-state-operation-skills.md` |
 | hookの診断計測、通知の反復抑止・配送状態 | `docs/development/internals-session-state-notifications.md` |
 | agents_serverの呼び出し・所有・待機の観測状態 | `docs/development/internals-session-state-agents-server.md` |

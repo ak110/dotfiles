@@ -1,5 +1,9 @@
 # 非同期振り返りの状態仕様
 
+状態の保存先はOSアカウント共通の`{state_dir}/session-review/`（`_common/session_review_storage.py`）である。
+各ファイルの構成と保持・回収の条件は`docs/development/design-session-review-startup.md`「batchの共有状態」にある。
+走査索引（`record-index/`）の仕様は本書が正本である。
+
 ## 状態定義
 
 batchの状態（待ち、処理済みの範囲、実行ごとのmanifest、排他、失敗の記録）は`_common/session_review.py`がOSアカウント共通で管理し、batchセッションが書くのは`finish`による分析完了の記録だけである。

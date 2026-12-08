@@ -4,6 +4,11 @@
 復元する重い解析を使う。毎回のツール呼び出しで動くこの判定は、hookの通常経路が既に使う読み取り対象の解析
 （`shell_file_reads`）に限り、同じ解析の読込を避ける。
 pyfltr: allow-comment
+
+リポジトリの原本（Gitが追跡している役割文書）を読むのは編集・レビュー・照合であり、
+サブエージェント（hook入力に`agent_id`がある呼び出し）が読むのは組み込み委譲の正規の経路であるため、
+どちらも警告しない。作業ツリー内でもGitに無視される配布先は対象に残す。
+読者別探索の担当がagents_serverの保存した成果物のコピー（managed-tempの比較資料）を読むのもレビューであり、警告しない。
 """
 
 from __future__ import annotations
@@ -11,14 +16,18 @@ from __future__ import annotations
 import os
 import pathlib
 
+lazy from agent_toolkit._atk import managed_temp
 lazy from agent_toolkit._common import delegated_session, session_registry, shell_cwd
 lazy from agent_toolkit._common.shell_file_reads import bash_read_paths
+lazy from agent_toolkit._git import command as git_command
+lazy from agent_toolkit._hooks.agent_id import MAIN_AGENT_ID, resolve_hook_agent_id
 lazy from agent_toolkit._hooks.notice import NoticeText
 lazy from agent_toolkit._hooks.pretooluse.notices import _llm_notice
 
 _SUFFIX = ".subagent.md"
 _ROLES_DIRECTORY = ("skills", "delegate", "roles")
 _READ_TOOLS = frozenset({"Read", "read_file"})
+_GIT_TIMEOUT_SECONDS = 5.0
 
 
 def _role_documents(tool_name: str, tool_input: dict, cwd: str) -> list[pathlib.Path]:
@@ -55,6 +64,28 @@ def _head_tail_paths(command: str, cwd: str) -> list[pathlib.Path]:
     return paths
 
 
+def _git_tracked(document: pathlib.Path) -> bool:
+    return (
+        git_command.optional_stdout(
+            ["ls-files", "--error-unmatch", "--", document.name], document.parent, timeout=_GIT_TIMEOUT_SECONDS
+        )
+        is not None
+    )
+
+
+def _saved_reader_material(document: pathlib.Path) -> bool:
+    try:
+        relative = pathlib.Path(os.path.abspath(document)).relative_to(managed_temp.temp_root_path())
+    except ValueError, OSError, managed_temp.ManagedTempError:
+        return False
+    parts = relative.parts
+    return (
+        len(parts) > 3
+        and parts[0].startswith(f"{managed_temp.READER_MATERIALS_PREFIX}-")
+        and parts[2] in {"head", "base", "diff"}
+    )
+
+
 def _own_role(session_id: str) -> str | None:
     if not delegated_session.is_delegated(os.environ):
         return None
@@ -66,14 +97,16 @@ def _own_role(session_id: str) -> str | None:
     return info.launch_info.task_role if info is not None else None
 
 
-def subagent_definition_read_notice(tool_name: str, tool_input: dict, cwd: str, session_id: str) -> str | None:
+def subagent_definition_read_notice(tool_name: str, tool_input: dict, cwd: str, session_id: str, payload: object) -> str | None:
+    if resolve_hook_agent_id(payload) != MAIN_AGENT_ID:
+        return None
     documents = _role_documents(tool_name, tool_input, cwd)
     if not documents:
         return None
     own = _own_role(session_id)
     for document in documents:
         role = document.name.removesuffix(_SUFFIX)
-        if role == own:
+        if role == own or _saved_reader_material(document) or _git_tracked(document):
             continue
         parent = document.with_name(f"{role}.parent.md")
         return _llm_notice(
