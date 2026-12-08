@@ -6,6 +6,7 @@ import pathlib
 import shutil
 import subprocess
 import threading
+import time
 
 import pytest
 import quart
@@ -578,6 +579,46 @@ async def test_account_setting_is_saved_for_the_hosts_account(usage_client, monk
         ("remote-host", {**{k: v for k, v in request.items() if k != "host"}, "action": "account-setting"})
     ]
     assert (await usage_client.post("/api/usage/account-setting", json={**request, "host": "other"})).status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_remote_account_setting_is_not_shown_with_a_read_started_before_saving(
+    usage_client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """保存前に始まった遠隔の取得の結果を、保存後の再取得の結果として返さない。  pyfltr: allow-comment"""
+    host = "remote-host"
+    saved = {"value": "true"}
+    started = asyncio.Event()
+    release = threading.Event()
+    loop = asyncio.get_running_loop()
+
+    finished = threading.Event()
+
+    def remote_usage(_host: str) -> dict:
+        value = saved["value"]
+        if not started.is_set():
+            loop.call_soon_threadsafe(started.set)
+            release.wait(5)
+            # 保存の応答が取得の終わりを待たなければ、この間に応答が返る。  # pyfltr: allow-comment
+            time.sleep(0.2)
+            finished.set()
+        return {"usage": {"guard": value}}
+
+    def remote_update(_host: str, payload: dict) -> None:
+        saved["value"] = payload["value"]
+        release.set()
+
+    monkeypatch.setattr(usage_routes, "_payg_remote_hosts", lambda: (host,))
+    monkeypatch.setattr(usage_routes, "_remote_usage", remote_usage)
+    monkeypatch.setattr(settings_routes, "_remote_update", remote_update)
+    before = asyncio.create_task(usage_client.post("/api/usage/remote", json={"host": host, "force": True}))
+    await asyncio.wait_for(started.wait(), 5)
+    request = {"host": host, "engine": "claude", "account_key": "k", "key": "claude_worker_quota_guard", "value": "false"}
+    assert (await usage_client.post("/api/usage/account-setting", json=request)).status_code == 200
+    assert finished.is_set()
+    after = await usage_client.post("/api/usage/remote", json={"host": host, "force": True})
+    assert (await after.get_json())["usage"] == {"guard": "false"}
+    assert (await (await before).get_json())["usage"] == {"guard": "true"}
 
 
 @pytest.mark.asyncio
