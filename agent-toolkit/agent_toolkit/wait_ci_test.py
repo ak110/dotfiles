@@ -140,7 +140,9 @@ def test_main_resumes_after_reported_failure_and_returns_all_failures(
     def fetch_log(command, _timeout):
         job_id = command[2].split("/")[-2]
         fetched.append(job_id)
-        return f"2026-12-08T00:00:00.0000000Z FAILED pkg/x_test.py::test_{job_id} - AssertionError\n".encode()
+        return (
+            f"2026-12-08T00:00:00.0000000Z FAILED pkg/x_test.py::test_{job_id}[actual - expected] - AssertionError\n".encode()
+        )
 
     def invoke(*positional, **keywords):
         clock = iter(range(10000))
@@ -163,7 +165,7 @@ def test_main_resumes_after_reported_failure_and_returns_all_failures(
         first = capsys.readouterr()
         assert "job failure-A:" in first.out
         if forge == "github":
-            assert "失敗した試験: pkg/x_test.py::test_10" in first.out
+            assert "失敗した試験: pkg/x_test.py::test_10[actual - expected]\n" in first.out
             assert f"ログ: {record.with_name('wait.json.logs') / 'job-10.log'}" in first.out
         assert "同じ引数" in first.err
         current.update(stage=1, poll=0)
@@ -179,8 +181,8 @@ def test_main_resumes_after_reported_failure_and_returns_all_failures(
         assert "job failure-B:" in final.out
         assert "run CI:" in final.out
         if forge == "github":
-            assert "失敗した試験: pkg/x_test.py::test_10" in final.out
-            assert "失敗した試験: pkg/x_test.py::test_11" in final.out
+            assert "失敗した試験: pkg/x_test.py::test_10[actual - expected]\n" in final.out
+            assert "失敗した試験: pkg/x_test.py::test_11[actual - expected]\n" in final.out
     assert fetched == (["10", "11"] if forge == "github" else [])
 
 

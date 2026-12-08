@@ -172,6 +172,7 @@ UI・ブラウザー経由のサーバー処理・静的資産・実ブラウザ
 - Function hooksモジュール（`agent-toolkit/hooks/`の`*.ts`・`*.tsx`）: 変更パスを渡した`pyfltr run`で`function-hooks-types`を実行する。
   CIは生成型を用意しない。
   検査はPATH上の`claude`と同じバージョンの`plugin-authoring`の型を一時領域から自動で探し、見つからない時は出力が実行中のセッションのバージョンに応じた次の操作と、使える別バージョンの型のパスを示す（一時設定と型はcommitしない）。
+  別バージョンの型で得た成功は暫定であり、本書「push前のチェックとCIだけが実行するチェック」の手順2のとおり同じバージョンの型で確かめ直す。
   モジュールのテストは`claude plugin test <worktree>/agent-toolkit`（引数はプラグインのルート）で実行する。
 - CIのコンテナージョブで`uv sync`が読む入力を変えたら、`make ci-deps-check`を実行する。
   入力は`.python-version`、`ci.yaml`のmatrixのPythonのバージョンと「ネイティブ依存インストール」ステップ、直下の`uv.lock`と`pyproject.toml`の依存の宣言・`[tool.uv]`で、lockだけの更新を含む。
@@ -238,7 +239,9 @@ Codexで共有枠を取るpyfltr検証は、操作例2（`.claude/skills/develop
 6. commitする（操作例3で先に静的検証した記録の絶対パスを`DOTFILES_PRECOMMIT_STATIC_RECORD`へ渡すと、indexと実効設定が一致する限りその検査を省く）。
    commit後、初回の実行レビューへ結果を渡す前に、追跡ファイルに未commitの差分が無い状態で操作例4の`--review-static`を実行し、成功記録を渡す（レーンとimplementのどちらも通る）。
    関所は変更ファイルのlint（textlint、文書量の上限、`verification-sync`を含む）、リポジトリ全体の型検査（ty）、常時対象の横断テストを順に実行し、代用できるのは同じHEADの`--review-static`の成功記録だけである。
-   その前に`scripts/removed_names_check.py`が撤去・改名した定義名への残った参照（`mock.patch`の対象パスなどの文字列を含む）を探して止まるので、統合準備の前に直す。
+   その前に`scripts/removed_names_check.py`が、`.py`で撤去・改名したPythonの定義名への残った参照（`mock.patch`の対象パスなどの文字列を含む）を探す。
+   元の定義を指すと解決できた参照があれば止まるので、統合準備の前に直す。
+   同名の一致は調査候補として表示するだけで続行するため、別の定義を指すかを読んで確かめる（Python以外の定義は対象外）。
    post-applyの工程表の試験（`pytools/post_apply_steps_test.py`）は関所で拾わないため、post-applyの工程を変えたら変更範囲の検証で選ぶ。
    レビュー指摘の修正をcommitしたら、統合準備の報告の前に統合入力のHEADで同じ関所を再実行する。
 7. 統合の最終検証は本書「統合の最終検証」に従う。
@@ -340,6 +343,8 @@ push前の検証は`agent-toolkit:publish-changes/SKILL.md`「検証とCI」に�
 1. `make sync`で仮想環境を`uv.lock`と`.python-version`へ合わせる。
 2. `uv run --frozen pyfltr run --commands=function-hooks-types`を単独で先に実行する。
    型が未展開で止まったら（検査コマンドの終了コード2。pyfltrの`command`レコードの`rc`で、pyfltr全体の終了コードは1）、出力が示す操作を取って同じコマンドを再実行する。
+   `FUNCTION_HOOKS_TYPES`で別バージョンの型を指定した再実行の終了0は暫定であり、push前の成功記録に使わない。
+   `claude`と同じバージョンの型を展開してから指定を外して再実行し、その成功を記録する（できなければ暫定の結果と理由を返す）。
 3. `uv run --frozen pyfltr run --commands=claude-plugin-validate`を実行し、結果を確かめてから公開へ進む。
    CIとローカルの担当の一覧は`.claude/skills/develop-dotfiles/references/verification-publishing.md`にある。
    `statusline-version`はCIのジョブが、`plugin-version`はリリースPRのCIと`scripts/release_dotfiles.py prepare`が確かめるため、手元では実行しない。

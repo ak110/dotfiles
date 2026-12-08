@@ -54,12 +54,14 @@ def _git(root: pathlib.Path, *args: str, check: bool = True) -> subprocess.Compl
     return git_command.run(list(args), root, capture_output=True, check=check, timeout=_QUERY_TIMEOUT_SECONDS)
 
 
-def module_name(root: pathlib.Path, relative: str) -> str:
+def module_name(root: pathlib.Path, relative: str, packages: frozenset[str] | None = None) -> str:
+    """`packages`を渡すと、その`__init__.py`の一覧でパッケージを判定する（削除済みのファイル用）。  pyfltr: allow-comment"""
     path = pathlib.PurePosixPath(relative)
     parts = [] if path.name == "__init__.py" else [path.stem]
-    directory = root / path.parent
+    directory = path.parent
     for name in reversed(path.parent.parts):
-        if not (directory / "__init__.py").is_file():
+        init = directory / "__init__.py"
+        if not (str(init) in packages if packages is not None else (root / init).is_file()):
             break
         parts.insert(0, name)
         directory = directory.parent
@@ -188,6 +190,8 @@ def removed_names(root: pathlib.Path, base: str, report: Report) -> list[Removed
     ).stdout.split(b"\0")
     removed: list[Removed] = []
     modules: dict[str, str] = {}
+    listing = _git(root, "ls-tree", "-r", "-z", "--name-only", base).stdout.split(b"\0")
+    base_packages = frozenset(os.fsdecode(name) for name in listing if name.endswith(b"__init__.py"))
     for status, name in zip(changes[::2], changes[1::2], strict=False):
         relative = os.fsdecode(name)
         before = _parse(_git(root, "show", f"{base}:{relative}").stdout, f"{base}:{relative}", report)
@@ -202,7 +206,7 @@ def removed_names(root: pathlib.Path, base: str, report: Report) -> list[Removed
         new_names, new_attributes, star = definitions(after)
         if star:
             continue
-        module = module_name(root, relative)
+        module = module_name(root, relative, base_packages)
         for removed_name, kind in old_names.items():
             if removed_name in new_names or removed_name.startswith("__"):
                 continue
@@ -230,6 +234,54 @@ class _Bindings:
     imported_lines: set[int] = dataclasses.field(default_factory=set)
     imported_names: set[str] = dataclasses.field(default_factory=set)
     other_names: set[str] = dataclasses.field(default_factory=set)
+    matching: set[tuple[int, str]] = dataclasses.field(default_factory=set)
+
+
+_SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
+
+
+def _local_names(function: ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda, matching: set[tuple[int, str]]) -> set[str]:
+    """関数の中で束縛する名前を返す。撤去した定義を指すimportの束縛は除く。  pyfltr: allow-comment"""
+    arguments = function.args
+    names = {
+        argument.arg
+        for argument in [*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs, arguments.vararg, arguments.kwarg]
+        if argument
+    }
+    declared: set[str] = set()
+    stack: list[ast.AST] = list(function.body) if isinstance(function.body, list) else [function.body]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            names.add(node.name)
+            continue
+        if isinstance(node, ast.Lambda):
+            continue
+        if isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del)):
+            names.add(node.id)
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            for alias in node.names:
+                local = alias.asname or alias.name.split(".")[0]
+                if (alias.lineno, local) not in matching:
+                    names.add(local)
+        elif isinstance(node, ast.ExceptHandler) and node.name:
+            names.add(node.name)
+        elif isinstance(node, (ast.Global, ast.Nonlocal)):
+            declared.update(node.names)
+        stack.extend(ast.iter_child_nodes(node))
+    return names - declared
+
+
+def _walk_with_shadows(tree: ast.Module, matching: set[tuple[int, str]]) -> list[tuple[ast.AST, frozenset[str]]]:
+    """各ノードと、そのノードを囲む関数が束縛して外側の名前を隠す名前の組を返す。  pyfltr: allow-comment"""
+    result: list[tuple[ast.AST, frozenset[str]]] = []
+    stack: list[tuple[ast.AST, frozenset[str]]] = [(tree, frozenset())]
+    while stack:
+        node, shadowed = stack.pop()
+        result.append((node, shadowed))
+        inner = shadowed | _local_names(node, matching) if isinstance(node, _SCOPES) else shadowed
+        stack.extend((child, inner) for child in ast.iter_child_nodes(node))
+    return result
 
 
 def _bindings(tree: ast.Module, file_module: str, target: Removed) -> _Bindings:
@@ -240,13 +292,16 @@ def _bindings(tree: ast.Module, file_module: str, target: Removed) -> _Bindings:
             for alias in node.names:
                 if alias.name == target.module and alias.asname:
                     bindings.module_aliases.add(alias.asname)
+                    bindings.matching.add((alias.lineno, alias.asname))
         elif isinstance(node, ast.ImportFrom):
             source = _resolve_from(file_module, node)
             for alias in node.names:
                 local = alias.asname or alias.name
                 if source == parent and alias.name == leaf:
                     bindings.module_aliases.add(local)
+                    bindings.matching.add((alias.lineno, local))
                 elif source == target.module and alias.name == (target.owner or target.name):
+                    bindings.matching.add((alias.lineno, local))
                     if target.owner:
                         bindings.owner_aliases.add(local)
                     else:
@@ -273,22 +328,23 @@ def _blocking_lines(tree: ast.Module, file_module: str, target: Removed, *, fixt
     holders = bindings.owner_aliases if target.owner else bindings.module_aliases
     lines = set(bindings.imported_lines)
     usable = bindings.imported_names - bindings.other_names
-    for node in ast.walk(tree):
+    for node, shadowed in _walk_with_shadows(tree, bindings.matching):
+        visible = holders - shadowed
         if isinstance(node, ast.Attribute) and node.attr == target.name:
             value = node.value
-            if (isinstance(value, ast.Name) and value.id in holders) or (
+            if (isinstance(value, ast.Name) and value.id in visible) or (
                 target.owner
                 and isinstance(value, ast.Attribute)
                 and value.attr == target.owner
                 and isinstance(value.value, ast.Name)
-                and value.value.id in bindings.module_aliases
+                and value.value.id in bindings.module_aliases - shadowed
             ):
                 lines.add(node.end_lineno or node.lineno)
-        elif isinstance(node, ast.Name) and node.id in usable:
+        elif isinstance(node, ast.Name) and node.id in usable - shadowed:
             lines.add(node.lineno)
         elif isinstance(node, ast.Call) and len(node.args) >= 2 and _call_name(node) in _ATTRIBUTE_CALLS:
             holder, attribute = node.args[0], node.args[1]
-            if isinstance(holder, ast.Name) and holder.id in holders and _string_value(attribute) == target.name:
+            if isinstance(holder, ast.Name) and holder.id in visible and _string_value(attribute) == target.name:
                 lines.add(attribute.lineno)
         if fixture_scope and target.kind == "fixture":
             if isinstance(node, ast.arg) and node.arg == target.name:

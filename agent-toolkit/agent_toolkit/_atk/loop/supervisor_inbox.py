@@ -33,9 +33,9 @@ class Inbox(Audits):
     def _ingest(self) -> None:
         """待機記録の新しい行とユーザーの伝言を項目として状態へ写す。写した後に受付のファイルを移す。
 
-        待機記録はrootの木の全ての待機が案内した行を持つ。項目にするのはスーパーバイザー宛てのturn終了だけで、
-        他の担当宛ての行はその担当が受け取り済みであり、進捗やAPI再試行の通知など終了でない行は起こす契機に含めない。
-        読み位置は全行で進める。  pyfltr: allow-comment
+        待機記録はrootの木の全ての待機が案内した行を持つ。項目にするのはスーパーバイザー宛てのturn終了と
+        担当の`atk agents notify`の通知（委譲元の判断が要る事項に限る契約）で、他の担当宛ての行はその担当が
+        受け取り済みであり、API再試行の案内など他の行は起こす契機に含めない。読み位置は全行で進める。  pyfltr: allow-comment
         """
         st = self.state
         known = {item["id"] for item in st.pending}
@@ -53,6 +53,20 @@ class Inbox(Audits):
             if session is not None and session == st.audit_session:
                 if _turn_end(entry):
                     self._receive_audit(entry["seq"], row)
+            elif (
+                session not in own
+                and session not in st.audit_discarded
+                and entry.get("recipient") == st.supervisor_id
+                and not _turn_end(entry)
+                and _notice(entry)
+            ):
+                item = {
+                    "id": f"notice-{entry['seq']}",
+                    "session": session,
+                    "notice": True,
+                    "body": self._keep_body(entry["seq"], row.get("notice_path")),
+                }
+                st.pending.append(item)
             elif (
                 session not in own
                 and session not in st.audit_discarded
@@ -164,8 +178,13 @@ def _improvement_count(body: str | None) -> int:
     return len(runtime_inserted.reported_improvement_lines(text))
 
 
+def _notice(entry: Mapping[str, Any]) -> bool:
+    """担当の`atk agents notify`の通知を案内した行か。  pyfltr: allow-comment"""
+    return any(isinstance(key, str) and key.startswith("notice:") for key in entry.get("keys") or ())
+
+
 def _turn_end(entry: Mapping[str, Any]) -> bool:
-    """turn終了を案内した行か。進捗の通知・API再試行など終了でない行と、行の無い旧版のrunの印は除く。
+    """turn終了を案内した行か。通知・API再試行など終了でない行と、行の無い旧版のrunの印は除く。
 
     現行の終了は`end:`の鍵を持つ（同じ配送の通知の鍵が並ぶことがある）。旧版の待機から写した行は
     `legacy-run:<run>:<session>`の鍵を持ち、終了の行だけが終了状態を持つ。  pyfltr: allow-comment

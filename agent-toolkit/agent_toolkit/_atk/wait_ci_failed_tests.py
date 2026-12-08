@@ -31,7 +31,11 @@ TOTAL_LOG_TIMEOUT = 60.0
 
 LogFetchFn = Callable[[Sequence[str], float], bytes]
 
-_SUMMARY_LINE = re.compile(r"^(?:\d{4}-\d{2}-\d{2}T\S+Z )?(?:FAILED|ERROR) (?P<node>\S.*?\.py(?:::.*?)?)(?: - .*)?\s*$")
+# パラメーターIDは「 - 」を含みうるため、角括弧の中は区切りか行末の直前の「]」までとする。 pyfltr: allow-comment
+_SUMMARY_LINE = re.compile(
+    r"^(?:\d{4}-\d{2}-\d{2}T\S+Z )?(?:FAILED|ERROR) "
+    r"(?P<node>\S+?\.py(?:::[^\s\[]+)*(?:\[.*?\](?= - |\s*$))?)(?: - .*)?\s*$"
+)
 
 
 @dataclasses.dataclass

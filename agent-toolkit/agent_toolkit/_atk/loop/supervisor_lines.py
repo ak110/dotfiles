@@ -48,6 +48,11 @@ def item_line(item: Mapping[str, Any]) -> str:
         return line
     if "audit" in item:
         return f"{head} {AUDIT_LINE_QUIET if item.get('quiet') else AUDIT_LINE_FINDINGS}\n{item['audit']}"
+    if "notice" in item:
+        return (
+            f"{head} 担当 {item.get('session')} がturnの途中で通知を送った。本文 {item.get('body') or '（保存できなかった）'}"
+            "\n  本文の事項へ対処する。担当のturnは続いており、終了は別の項目で届く。"
+        )
     body = item.get("body") or "（本文なし）"
     line = f"{head} 担当 {item.get('session')} のturnが終わった。状態 {item.get('status')}。本文 {body}"
     if action := item.get("next_action"):

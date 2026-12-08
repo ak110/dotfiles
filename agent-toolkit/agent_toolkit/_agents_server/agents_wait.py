@@ -547,6 +547,7 @@ class _Route:
                     response: dict[str, Any] = {"session_id": session_id, "status": ended.resume_info.status}
                 wait_status.add_session_label(response, status_paths, session_id)
                 response["notices"] = notices
+                _write_notice_body(response, body_writer, session_id, notices)
                 response["next_action"] = wait_output.notice_next_action(response.get("label"))
                 collected.append(_Collected(queue_root, notice_keys, response, None, fresh))
             elif (seconds := wait_status.unnotified_api_retry(retry_status.find(session_id), seen)) is not None:
@@ -611,6 +612,7 @@ class _Route:
                 )
         if notices:
             result["notices"] = notices
+            _write_notice_body(result, body_writer, session_id, notices)
         result = result_projection.concise_review_receipt(
             wait_output.with_result_next_action(result, self.state_root), self.recipient
         )
@@ -702,13 +704,15 @@ class _Route:
         return WaitExit.COLLECTED
 
     def _journal_row(self, row: dict[str, Any]) -> dict[str, Any]:
-        """記録へ置く最小の参照。本文と通知の内容は置かない。
+        """記録へ置く最小の参照。本文と通知の内容は置かず、書き出したファイルの所在だけを置く。
 
         `next_action`は、待機記録を読んで担当の終了を伝えるprocess-loopのスーパーバイザーが、
         `atk agents wait`の呼び出し元と同じ次の操作をオーケストレーターへ届けるために置く。  pyfltr: allow-comment
         """
         recorded = {
-            key: row[key] for key in ("session_id", "status", "turn_seq", "agent_message_path", "next_action") if key in row
+            key: row[key]
+            for key in ("session_id", "status", "turn_seq", "agent_message_path", "notice_path", "next_action")
+            if key in row
         }
         if self.recipient and isinstance(body := row.get("agent_message"), str) and "agent_message_path" in row:
             recorded[wait_journal.SAVED_BODY_RECEIPT_KEY] = {
@@ -754,3 +758,18 @@ class _Route:
                 "前回と今回の指摘を原因と害で対応付け、`agent-basics:review-standards/SKILL.md`「方式見直しと再レビュー」手順11の条件に当たるかを判定してから"
                 "修正を依頼する。この行は、論点の再発や再レビューの要否を判定したものではない。",
             )
+
+
+def _write_notice_body(
+    row: dict[str, Any], body_writer: wait_output.BodyFileWriter, session_id: str, notices: list[dict[str, str]]
+) -> None:
+    """通知の本文をファイルへ書き、所在を`notice_path`に置く。  pyfltr: allow-comment
+
+    待機記録から担当の通知を読むprocess-loopのスーパーバイザーが、本文をオーケストレーターへ届けるために置く。
+    書けない時は所在を置かずに案内を続ける（通知そのものは出力の`notices`で届く）。
+    """
+    text = "\n\n".join(notice["body"] for notice in notices if isinstance(notice.get("body"), str))
+    try:
+        row["notice_path"] = str(body_writer.write(f"{session_id}.notices", text))
+    except _managed_temp.ManagedTempError, OSError:
+        return

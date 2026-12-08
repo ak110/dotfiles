@@ -59,10 +59,11 @@ description: 「PRをマージして」などの明示的な依頼を受けた�
    2. `git worktree list --porcelain`で`branch refs/heads/develop`を持つ統合先worktreeを探す。
       統合先が1件なら `git fetch origin develop` で取得した `origin/develop` の完全OIDを記録する。
       リリースのPRなら、取り込みの前にそのOIDでstatuslineの版を照合する（`release-dotfiles`の工程2の照合の2回目）。
-      `BASE_SHA=<release branchの元にした候補の完全OID> CURRENT_SHA=<記録したOID> uv run --frozen python scripts/check_statusline_version.py`を実行し、終了0の時だけ次へ進む。
-      候補の完全OIDは`release-dotfiles`の報告か、マージコミットの第二親から`git merge-base <第二親> <記録したOID>`で得る。
-      終了1なら、候補より後のstatuslineの変更が候補の版のまま残っている。
-      取り込みへ進まずに下の停止に従って止め、比較先のOID、候補の版、差分のファイルを添えて、`agent-toolkit:process-wi/SKILL.md`「CI修正」と同じ経路で`develop`の版上げを返す。
+      `BASE_SHA=<release branchの元にした候補の完全OID> CURRENT_SHA=<記録したOID> uv run --frozen python scripts/check_statusline_version.py`を実行し、終了0の時だけ取り込みへ進む。
+      候補の完全OIDは`release-dotfiles`の工程6が渡した値を使い、停止の返却と再開へも同じ値を引き継ぐ。
+      渡されない直接の依頼では、第二親から第一親をたどり、`release_dotfiles.py prepare`が作るcommit（`chore(release): <名前>の便を採番する`と`Merge <12桁> into release`）を除いた最初のcommitを候補とし、推定した値と報告に書く。
+      終了1（原因の分け方は`release-dotfiles`の工程2）なら、取り込みと`develop`の公開だけを保留し、手順5.3・5.4と手順6の`master`の検収は続ける。
+      比較先のOID、候補の版、診断、差分のファイルを添えて`develop`の版上げを返す（CI jobではないので存在しないrun・jobを待たず、この照合の出力を入力に担当を手配し、通常の統合で入れる）。
       再開した時は`origin/develop`を取り直し、新しい完全OIDで照合し直してから使う。
       照合が通ったOIDだけを、`atk lane merge-release` の `--upstream-head` へ渡し、確認した `origin/master` の完全OIDを `--release-head` で渡す。
       CLIは排他の中で公開済みの上流へfast-forwardしてから取り込むため、遅れは解消し、未公開の変更の上には取り込まない。

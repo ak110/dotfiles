@@ -145,18 +145,18 @@ class FakeOps:
             }
         )
 
-    def notice(self, session: str, recipient: str | None = None) -> None:
-        """`session`の進捗の通知を`recipient`の待機が案内した行。  pyfltr: allow-comment
-
-        `recipient`の省略時はスーパーバイザー。本文を持たない。
-        """
+    def notice(self, session: str, recipient: str | None = None, text: str | None = None) -> None:
+        """`session`の通知を`recipient`（省略時はスーパーバイザー）の待機が案内した行。  pyfltr: allow-comment"""
         self.seq += 1
+        body = self.tmp_path / "results" / f"{session}.notices-{self.seq}.md"
+        body.parent.mkdir(exist_ok=True)
+        body.write_text(text or f"{session}の通知", encoding="utf-8")
         self.entries.append(
             {
                 "seq": self.seq,
                 "keys": [f"notice:{session}:notice-{self.seq}"],
                 "recipient": recipient or self._supervisor_id(),
-                "row": {"session_id": session, "status": "running"},
+                "row": {"session_id": session, "status": "running", "notice_path": str(body)},
             }
         )
 
@@ -226,14 +226,31 @@ def test_only_turn_ends_addressed_to_the_supervisor_wake_the_orchestrator(tmp_pa
     supervisor.step(NOW + 10, "gen-1")
     assert not ops.sent and supervisor.state.ingested == 51, "受け取らない行も読み位置は進める"
     supervisor.step(NOW + 15, "gen-1")
-    assert [_ids(text) for _, text in ops.sent] == [["end-3", "end-5", "end-20"]], "受理されるまで同じIDで送り直す"
+    expected = ["end-3", "end-5", "notice-9", "notice-17", "end-20"]
+    assert [_ids(text) for _, text in ops.sent] == [expected], "受理されるまで同じIDで送り直す"
 
-    ops.notice("publisher-52")
+    ops.notice("fixer-52", recipient="lane-worker")
     ops.end("reviewer-53", recipient="lane-worker")
     ops.status[orchestrator] = "completed"
     supervisor.step(NOW + 20, "gen-1")
-    assert len(ops.sent) == 1, "スーパーバイザー宛てでない行と通知の行だけでは起こさない"
+    assert len(ops.sent) == 1, "スーパーバイザー宛てでない行だけでは起こさない"
     assert supervisor.state.ingested == 53
+
+
+def test_notice_from_running_publisher_reaches_the_orchestrator_with_its_body(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    """公開担当がturnの途中で送ったCI失敗の通知を、担当の終了を待たずに本文ごと届ける。  pyfltr: allow-comment"""
+    supervisor, orchestrator = _started(tmp_path, ops)
+    text = "CIのjobが失敗した: run 123 job pytest (3.15, 2/3)、失敗した試験 pkg/x_test.py::test_a、ログ /tmp/job-9.log"
+    ops.notice("publisher", text=text)
+    ops.status[orchestrator] = "completed"
+    supervisor.step(NOW + 10, "gen-1")
+    assert len(ops.sent) == 1
+    sent = ops.sent[0][1]
+    assert _ids(sent) == ["notice-1"]
+    assert "担当 publisher がturnの途中で通知を送った" in sent
+    path = re.search(r"本文 (\S+)", sent)
+    assert path is not None and pathlib.Path(path[1]).read_text(encoding="utf-8") == text
+    assert not any(item.get("session") == "publisher" and "status" in item for item in supervisor.state.pending)
 
 
 def test_rows_other_than_turn_ends_only_advance_the_read_position(tmp_path: pathlib.Path, ops: FakeOps) -> None:
