@@ -12,7 +12,7 @@ import pytest
 
 from agent_toolkit._common import process_scan, process_tree
 
-pytestmark = [pytest.mark.windows, pytest.mark.usefixtures("own_process_tree")]
+pytestmark = [pytest.mark.windows, pytest.mark.real_host]
 
 
 @pytest.mark.cpu_limit(3.0, reason="取消で実プロセスとその子を回収する代表例。")
@@ -98,7 +98,6 @@ def _cancel_after_root_exits(pids: pathlib.Path, cancelled: threading.Event, hol
     return thread
 
 
-@pytest.mark.real_host
 @pytest.mark.cpu_limit(3.0, reason="起点が先に終わり出力を保持する孫が残る実プロセス2つで、取消が孫まで止めることを確かめる。")
 def test_cancel_after_root_exits_stops_the_output_holder(tmp_path):
     """再レビュー#10-1: 起点が先に終わって親から離れた孫も、取消で止めてから`ProcessCancelled`を返す。  pyfltr: allow-comment"""
@@ -124,7 +123,6 @@ def test_cancel_after_root_exits_stops_the_output_holder(tmp_path):
                 holder.kill()
 
 
-@pytest.mark.real_host
 @pytest.mark.skipif(sys.platform == "win32", reason="プロセスグループへの終了要求を差し替える。WindowsはJobの終了で止める")
 @pytest.mark.cpu_limit(3.0, reason="起点が先に終わり孫が止まらない実プロセス2つで、取消の完了と回収不能を区別する。")
 def test_cancel_that_cannot_stop_the_holder_is_not_a_plain_cancel(tmp_path, monkeypatch):
@@ -187,7 +185,6 @@ def _cancel_and_expect_empty_group(root: str, pids: pathlib.Path) -> int:
                 holder.kill()
 
 
-@pytest.mark.real_host
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIXのプロセスグループの回収。WindowsはJobの所属数で確かめる")
 @pytest.mark.cpu_limit(
     3.0, reason="次の子を起動して自分は終わる孫の連鎖を実プロセスで回し、取消が連鎖の全世代を止めることを確かめる。"
@@ -214,7 +211,6 @@ def test_cancel_stops_grandchildren_that_keep_replacing_themselves(tmp_path):
             assert _exited(psutil.Process(pid)), f"孫の連鎖の{pid}が動いている"
 
 
-@pytest.mark.real_host
 @pytest.mark.skipif(
     not sys.platform.startswith("linux"), reason="リーダースレッドだけを終了させる手順がLinuxのpthreadに依存する"
 )
@@ -246,7 +242,6 @@ def test_cancel_stops_grandchild_whose_leader_thread_exited(tmp_path):
         assert _exited(psutil.Process(holder_pid)), "リーダースレッドだけが終了した孫の別のスレッドが動いている"
 
 
-@pytest.mark.real_host
 @pytest.mark.cpu_limit(
     3.0,
     reason=(
@@ -280,7 +275,6 @@ def test_run_with_timeout_reclaims_output_holder_left_by_exited_root(tmp_path, m
     assert not finished.exists(), "時間切れの後、出力を保持する子の自然終了まで待った"
 
 
-@pytest.mark.real_host
 @pytest.mark.skipif(sys.platform == "win32", reason="中間プロセスの終了で子孫を親から切り離す手順がPOSIXの親子関係に依存する")
 @pytest.mark.cpu_limit(
     3.0, reason="起点・中間・保持者の実プロセス3つで、観測できない出力保持者が残っても時間上限内に戻ることを確かめる。"
