@@ -527,7 +527,8 @@ ASSEMBLY: dict[str, str] = {
     "UTTERANCE_RECORD_FAILED_COMPONENT": "発話の記録",
     "UTTERANCE_WORK_CONTRACT_RECORD_FAILED_BODY": "今回のユーザー発話と現行の作業契約との対応を記録できない: {error}",
     "UTTERANCE_WORK_CONTRACT_RECORD_FAILED_COMPONENT": "作業契約の記録",
-    "EXAMPLE_SCOPE_BODY": "「発話の理解」では、対象の全体と例示を分けて示してください。`agent-toolkit:resolve-user-input/SK"
+    "EXAMPLE_SCOPE_BODY": "「発話の理解」では、例が対象の範囲の一例か、依頼の理由として挙げた具体例かを、"
+    "同じ発話の他の論点との関係とともに示してください。`agent-toolkit:resolve-user-input/SK"
     "ILL.md`「原文の保持と取り込み」に従い、原文の対象と例示の関係を判断してください。明示された限定は保ち、範囲を仮定する前に例示"
     "以外の候補を「発話の理解」へ挙げてください。",
     "WI_FILENAME_LOOKUP_BODY": "発話にWIのファイル名がある: {names}。本文は`atk wi show {names}`で取得できる。"

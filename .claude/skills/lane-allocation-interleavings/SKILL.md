@@ -1,5 +1,5 @@
 ---
-verified-digest: a091693dfabd3a6ecd354eef6b14e177dcfb2953ff73d9d68b7c4edbc2a1e1bc
+verified-digest: 54acdf5af131b645378d4ee8a837d3a91215acfe11950682523c60eec34e3804
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
@@ -89,6 +89,8 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
 同日、CI修正担当を起動したレーンの印（`lane_records.ci_fix_marker`、登録の回収と`sweep`で消す）を足した変更（WI 20261127-042112-001）の後にも全7シナリオ（39通り）を再実行し、違反は無かった。
 印を付ける操作（`mark_ci_fix`）と回収を並行させるシナリオは無い。
 同日、着手の所有を期限の無い`owner`へ改めた変更（WI 20261208-102619-001）で、検査のリースの差し替えを`lease.Owner`へ追従させた後に全7シナリオ（39通り）を再実行し、違反は無かった。
+同日、`--integration-worktree`の作成で上限の算出にupstreamの登録した系統を使う変更（`lane_records.registered_branch`、WI 20261208-094225-002）の後にも全7シナリオ（39通り）を再実行し、違反は無かった。
+上限は検査で固定値へ差し替えるため、系統の解決そのものは範囲外である。
 
 | シナリオ | 主体 | 順序 | 結果の分布 |
 | --- | --- | --- | --- |
