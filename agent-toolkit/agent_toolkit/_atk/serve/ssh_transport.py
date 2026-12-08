@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 
 import quart
 
+from agent_toolkit._atk.serve import ssh_mux
 from agent_toolkit._common import private_directory
 from agent_toolkit._common.process_tree import ProcessCancelled, cancellation_requested, run_with_timeout, stop_process_tree
 
@@ -63,15 +64,21 @@ def _runtime_directory() -> pathlib.Path | None:
 
 
 def install(app: quart.Quart) -> None:
+    """接続元のOSに合う集約の方式を登録する。イベントループの中で呼ぶ。  pyfltr: allow-comment
+
+    POSIXはOpenSSHの`ControlMaster`、`ControlMaster`を使えないWindowsは`ssh_mux`の多重化を使う。
+    """
     if (runtime := _runtime_directory()) is not None:
         app.extensions[_APP_KEY] = _Transport(runtime)
+    elif os.name == "nt":
+        app.extensions[_APP_KEY] = ssh_mux.MuxTransport(asyncio.get_running_loop(), idle_timeout=_IDLE_TIMEOUT)
 
 
-def _active_transport() -> _Transport | None:
+def _active_transport() -> _Transport | ssh_mux.MuxTransport | None:
     if not quart.has_app_context():
         return None
     transport = quart.current_app.extensions.get(_APP_KEY)
-    return transport if isinstance(transport, _Transport) else None
+    return transport if isinstance(transport, (_Transport, ssh_mux.MuxTransport)) else None
 
 
 def control_path(host: str, timeout: float) -> str | None:
@@ -84,12 +91,13 @@ def enabled() -> bool:
 
 
 def track_resident(socket: str | None, process: asyncio.subprocess.Process) -> None:
-    if socket is not None and (transport := _active_transport()) is not None:
+    # pyfltr: allow-comment 多重化した接続は実行中のチャネルを数えて保つため、常駐の登録は要らない。
+    if socket is not None and isinstance(transport := _active_transport(), _Transport):
         transport.track_resident(socket, process.wait)
 
 
 def close(app: quart.Quart) -> None:
-    if isinstance(transport := app.extensions.get(_APP_KEY), _Transport):
+    if isinstance(transport := app.extensions.get(_APP_KEY), (_Transport, ssh_mux.MuxTransport)):
         transport.close()
 
 

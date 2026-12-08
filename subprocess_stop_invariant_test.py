@@ -80,6 +80,10 @@ _ALLOWED: dict[tuple[str, str], str] = {
         "agent-toolkit/agent_toolkit/_atk/serve/remote.py",
         "stop_resident_helper",
     ): "ローカルのsshだけを停止し、remoteはEOFで終了する",
+    (
+        "agent-toolkit/agent_toolkit/_atk/serve/ssh_mux.py",
+        "communicate",
+    ): "OSのプロセスではなく集約したSSH接続の論理チャネルを止める合図で、接続先の多重化サーバーが子孫ごと停止する",
     ("agent-toolkit/agent_toolkit/_common/claude_connection.py", "subscription_available"): "claude auth statusの単発照会",
     ("agent-toolkit/agent_toolkit/_common/wait_schedule.py", "_has_valid_subscription_status"): "claude auth statusの単発照会",
     ("agent-toolkit/agent_toolkit/_common/json_command.py", "run"): "gh・glabのAPI読取",
