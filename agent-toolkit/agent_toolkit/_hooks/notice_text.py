@@ -443,7 +443,8 @@ ASSEMBLY: dict[str, str] = {
     "NORM_EXCUSE_FIX": "次の操作: `agent-basics:bugfix`を起動し、同スキルの「7つの問い」に従って、既存対策が防げなかった理由"
     "を区分し、文言・出し方の修正と仕組みの変更を比べてください。引用漏れなど実際の見送りでなければ、本文を変える必要はありま"
     "せん。",
-    "CORRECTION_PREVENTION_BODY": "是正を受けたこのターンの報告に、対策の種類の語と要旨で始まる`再発防止:`の行がありません。"
+    "CORRECTION_PREVENTION_BODY": "是正を受けたこのターンの報告に、対策の種類の語と要旨で始まり、"
+    "`被覆`・`引き継ぎ`には所在を添えた`再発防止:`の行がありません。"
     "{kinds_guidance}",
     "CORRECTION_PREVENTION_FIX": "是正への再発防止は報告の前に同じ作業で決め（`agent-basics:handle-rule-failure`の手順4）、結果"
     "を`再発防止: <種類の語>: <要旨>`の1行で報告に含めてください。",
