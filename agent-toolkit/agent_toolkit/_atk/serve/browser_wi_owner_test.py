@@ -3,7 +3,6 @@ import datetime
 import playwright.async_api
 import pytest
 
-# pytestがテストの引数名で参照するfixtureを、このモジュールへ登録する。
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401  # pylint: disable=unused-import
     _browser_harness_fixture,
     _screen_harness_fixture,

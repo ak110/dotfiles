@@ -44,7 +44,6 @@ from agent_toolkit._common.display_time import format_display_time
 from agent_toolkit._common.process_identity import ProcessIdentity
 from agent_toolkit._git import command as _git_command
 lazy from agent_toolkit._atk import managed_temp
-lazy from agent_toolkit._atk.loop import runner as _loop_runner
 lazy from agent_toolkit._atk.loop import state_file as _loop_state
 lazy from agent_toolkit._atk.wi.web_input import WebInputError
 lazy from agent_toolkit._common import session_activity, session_registry, session_state
@@ -212,6 +211,8 @@ def host_name() -> str:
 
 
 def _supervisor_id() -> str | None:
+    from agent_toolkit._atk.loop import runner as _loop_runner  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+
     state = _loop_state.read(_loop_runner.root())
     value = state.get("supervisor_id") if state is not None else None
     return value if isinstance(value, str) and value else None
@@ -412,6 +413,8 @@ def _registry_state(session_id: str) -> str:
 
 
 def _supervisor_state() -> tuple[str | None, bool]:
+    from agent_toolkit._atk.loop import runner as _loop_runner  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+
     directory = _loop_runner.root()
     return _supervisor_id(), _loop_runner.is_running(directory)
 

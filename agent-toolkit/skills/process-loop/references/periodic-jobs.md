@@ -36,7 +36,8 @@ CI失敗のAWIは原因に合う担当（CI修正）へ、取り込んだIssue�
 同じ一覧の`--jsonl`で、根拠も再確認の回数も無い冷却期限と、作業で解ける条件を待つ冷却期限を、期限前でも外して担当か依存に置き換える。
 保留（`hold`）はユーザーのものであり見直さない。
 
-`atk status`の要対応（`processing_long`・`processing_unknown`・`recheck_repeated`）があれば、全項目を1回の`atk wi process-loop judgment action --text`へまとめ、項目ごとにファイル名・種別・ユーザーの打ち手を1行ずつ書く。
+`atk status`の要対応（`processing_long`・`processing_unknown`・`recheck_repeated`）があれば、全項目を1回の`atk wi process-loop judgment action --text`へまとめる。
+項目ごとにファイル名・種別・ユーザーの打ち手を1行ずつ書く。
 `action`は最後の1件だけを保つため項目ごとに分けず、500文字に収まらなければ種別ごとの件数と打ち手を書く。
 `other_host`の項目は選定の対象にせず、戻さない。
 
