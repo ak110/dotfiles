@@ -62,7 +62,7 @@ def item_line(item: Mapping[str, Any]) -> str:
     if count := item.get("improvements"):
         line += (
             f"\n  改善点{count}件: 受付（atk run-script improvement-intake）へcaptureし、decideで処置と根拠を残す。"
-            "処置は受付に記録するので、このturnの最終応答には改善点の一覧も処置も書かず、次の操作と待つ契機だけを書く。"
+            "最終応答にはこの改善点の一覧も処置も書かない（他の用件の報告は従来どおり書く）。"
         )
     return line
 
