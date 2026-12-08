@@ -13,6 +13,7 @@ from typing import NamedTuple
 from agent_toolkit._common.prevention_kinds import (
     KINDS_GUIDANCE,
     RECURRENCE_GUIDANCE,
+    kinds_missing_location,
     mentions_recurrence,
     recurrence_kind,
     recurrence_reason,
@@ -140,6 +141,12 @@ def _label_line_errors(unit: _CauseRecordUnit, *, saved_record: bool) -> list[st
             f"`再発防止:`の行が対策の種類の語で始まらない（{KINDS_GUIDANCE}）"
             for line in lines
             if line.label == "再発防止" and line.text and not starts_with_kind(line.text)
+        )
+        errors.extend(
+            f"`再発防止:`の行の`{kind}`に所在が無い（{KINDS_GUIDANCE}）"
+            for line in lines
+            if line.label == "再発防止" and line.text and starts_with_kind(line.text)
+            for kind in kinds_missing_location(line.text)
         )
         errors.extend(_recurrence_line_errors(lines))
     return errors

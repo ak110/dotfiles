@@ -10,7 +10,7 @@ import pytest
 
 from agent_toolkit._atk import lane_activity, trial_worktree
 from agent_toolkit._atk.managed_temp import paths, trial_registry
-from agent_toolkit._common import process_identity
+from agent_toolkit._common import process_identity, session_activity
 from agent_toolkit._testing.git_repository import leaf_git_commands  # noqa: F401  # pylint: disable=unused-import
 from agent_toolkit._testing.trial_worktree_support import OVERLONG_WORD, assert_overlong_shell_body
 from agent_toolkit._testing.trial_worktree_support import assert_removed as _assert_removed
@@ -95,8 +95,7 @@ def test_finish_retry_keeps_owner_scope_after_held_failure(repo, scan_processes,
     _assert_removed(repo, trial)
 
 
-@pytest.mark.skipif(os.name != "posix", reason="観測したBashツールの本文の形をPOSIXのパスで再現する")
-def test_retry_after_owner_exit_holds_any_undetermined_shell(repo, scan_processes, monkeypatch):
+def _trial_with_exited_owner(repo: pathlib.Path) -> trial_registry.Trial:
     with subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"]) as child:
         try:
             owner = process_identity.ProcessIdentity.of(child.pid)
@@ -105,21 +104,60 @@ def test_retry_after_owner_exit_holds_any_undetermined_shell(repo, scan_processe
         finally:
             child.terminate()
     _wait_gone(owner)
+    return trial
+
+
+def _install_hosts(monkeypatch, *, caller: bool, lineage: dict[str, bool | None]) -> None:
+    """呼び出し元（caller）と他の会話（other）の対話CLIを置き、シェルの系統を決める。  pyfltr: allow-comment"""
+    identities = {}
+    for name, pid in (("caller", os.getpid()), ("other", os.getppid())):
+        identity = process_identity.ProcessIdentity.of(pid)
+        assert identity is not None
+        identities[name] = identity
+    hosts = {name: session_activity.HostProcess("claude", identity) for name, identity in identities.items()}
+    monkeypatch.setattr(session_activity, "host_process", lambda: hosts["caller"] if caller else None)
+    monkeypatch.setattr(session_activity, "host_processes", lambda: tuple(hosts.values()))
+    names = {identity: name for name, identity in identities.items()}
+    monkeypatch.setattr(trial_worktree, "_descends_from", lambda _pid, owner: lineage.get(names.get(owner, ""), False))
+
+
+@pytest.mark.skipif(os.name != "posix", reason="観測したBashツールの本文の形をPOSIXのパスで再現する")
+@pytest.mark.parametrize(
+    ("caller", "lineage", "held"),
+    [
+        (True, {"other": True}, None),
+        (False, {"other": True}, None),
+        (True, {"caller": True, "other": True}, "回収を呼んだ会話の対話CLIの子孫"),
+        (True, {"caller": None}, "親を辿れない"),
+        (True, {}, "どの対話CLIの子孫とも確かめられない"),
+        (False, {}, "どの対話CLIの子孫とも確かめられない"),
+    ],
+    ids=["other-session", "caller-outside-cli", "caller-session", "untraceable", "no-session", "no-session-outside-cli"],
+)
+def test_retry_after_owner_exit_scopes_undetermined_shell_by_session(repo, scan_processes, monkeypatch, caller, lineage, held):
+    trial = _trial_with_exited_owner(repo)
     monkeypatch.setattr(lane_activity, "_external_process_paths", scan_processes)
     monkeypatch.setattr(psutil, "process_iter", lambda _attrs: iter((_waiting_shell(-43, repo),)))
-    monkeypatch.setattr(trial_worktree, "_descends_from", lambda _pid, _owner: False)
+    _install_hosts(monkeypatch, caller=caller, lineage=lineage)
 
+    if held is None:
+        assert trial_worktree.finish(trial.id) == trial_worktree.Result(trial.path, True)
+        _assert_removed(repo, trial)
+        return
     for result in (trial_worktree.finish(trial.id), _one_retry()):
         assert not result.removed
         assert f"回収を保留した（pid=-43、{lane_activity.Uncertainty.SHELL.value}）" in result.reason
-        assert "所有者が記録に無いか終了しているため、全プロセスのシェル本文の判定不能" in result.reason
+        assert "所有者が記録に無いか終了しているため、" + held in result.reason
     assert trial.path.is_dir()
 
 
 @pytest.mark.skipif(os.name != "posix", reason="観測したBashツールの本文の形をPOSIXのパスで再現する")
 @pytest.mark.parametrize(("reference", "expected"), [("cwd", "使用中: pid=-43"), ("argument", "資源を参照中: pid=-43")])
-def test_unrelated_process_with_determined_trial_reference_still_holds(repo, scan_processes, monkeypatch, reference, expected):
-    trial = _owned_trial(repo)
+@pytest.mark.parametrize("owner_alive", [True, False], ids=["owner-alive", "owner-exited"])
+def test_unrelated_process_with_determined_trial_reference_still_holds(
+    repo, scan_processes, monkeypatch, reference, expected, owner_alive
+):
+    trial = _owned_trial(repo) if owner_alive else _trial_with_exited_owner(repo)
     shell = (
         _waiting_shell(-43, repo, cwd=trial.path)
         if reference == "cwd"

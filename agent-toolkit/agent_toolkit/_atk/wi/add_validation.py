@@ -286,8 +286,8 @@ def _reject_retired_prevention_kinds(content: str) -> None:
     )
     if retired:
         raise WebInputError(
-            "原因分析の`再発防止:`の行が、採る策から外した語" + "・".join(f"`{kind}`" for kind in retired) + "で始まっている",
-            next_action=f"後に残る成果物を変える策を、その種類の語で書き直す（{prevention_kinds.KINDS_GUIDANCE}）",
+            "原因分析の`再発防止:`の行が、区分から外した語" + "・".join(f"`{kind}`" for kind in retired) + "で始まっている",
+            next_action=f"採る策は変える成果物を名指してその種類の語で、採らない場合は残る区分で書き直す（{prevention_kinds.KINDS_GUIDANCE}）",
         )
 
 

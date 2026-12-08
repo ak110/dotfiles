@@ -433,7 +433,7 @@ async def test_account_settings_rows_match_the_settings_screen_rows(
     await page.goto(screen_harness.base_url + "/usage")
     section = page.locator("#usage-content .metric-section").filter(has_text="Claude（browser-test）")
     guard = await _open_account_setting(section, "claude_worker_quota_guard")
-    await guard.get_by_label("claude_worker_quota_guard", exact=True).select_option("false")
+    await guard.get_by_label("claude_worker_quota_guard", exact=True).select_option("true")
     await guard.get_by_role("button", name="保存").click()
     await expect(guard.locator('[id$="-status"]')).to_have_text("保存しました。")
     margin = await _open_account_setting(section, "claude_worker_quota_margin_percent")
@@ -468,7 +468,7 @@ async def test_account_settings_rows_match_the_settings_screen_rows(
     for row in (guard, margin):
         await row.locator("summary").click()
     # pyfltr: allow-comment 閉じた行は、狭い幅でも項目名と現在値が省略されずに読める。
-    for row, current in ((guard, "無効"), (margin, "10%")):
+    for row, current in ((guard, "有効"), (margin, "10%")):
         summary = row.locator("summary")
         await expect(summary.locator(".settings-current-values")).to_be_visible()
         await expect(summary.locator(".settings-current-values")).to_contain_text(current)
@@ -507,6 +507,45 @@ async def test_account_setting_status_belongs_to_its_own_setting_and_invalid_inp
     await expect(margin_input).to_have_attribute("aria-invalid", "true")
     assert json.loads(config.resolve_mutable_setting("account_settings")) == {
         "claude:mail-a": {"claude_worker_quota_margin_percent": "25"}
+    }
+
+
+async def test_margin_row_is_shown_only_while_the_saved_guard_is_enabled(
+    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _observe_local(time.time())
+    _serve_local_only(monkeypatch)
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    await page.goto(screen_harness.base_url + "/usage")
+    await _wait_usage_loaded(page)
+    sections = page.locator("#usage-content .metric-section")
+    claude = sections.filter(has_text="Claude（browser-test）")
+    codex = sections.filter(has_text="Codex（browser-test")
+    margin = await _open_account_setting(claude, "claude_worker_quota_margin_percent")
+    await margin.get_by_label("claude_worker_quota_margin_percent", exact=True).fill("25")
+    await margin.get_by_role("button", name="保存").click()
+    await expect(margin.locator('[id$="-status"]')).to_have_text("保存しました。")
+
+    for section, engine in ((claude, "claude"), (codex, "codex")):
+        guard = await _open_account_setting(section, f"{engine}_worker_quota_guard")
+        await guard.get_by_label(f"{engine}_worker_quota_guard", exact=True).select_option("false")
+        await expect(_account_row(section, f"{engine}_worker_quota_margin_percent")).to_have_count(1)
+        await guard.get_by_role("button", name="保存").click()
+        await expect(guard.locator('[id$="-status"]')).to_have_text("保存しました。")
+        await expect(_account_row(section, f"{engine}_worker_quota_margin_percent")).to_have_count(0)
+        await expect(_account_row(section, f"{engine}_usage_limit_wait")).to_have_count(1)
+    await _shot(page, "usage-account-guard-off")
+
+    guard = _account_row(claude, "claude_worker_quota_guard")
+    await guard.get_by_label("claude_worker_quota_guard", exact=True).select_option("true")
+    await guard.get_by_role("button", name="保存").click()
+    await expect(guard.locator('[id$="-status"]')).to_have_text("保存しました。")
+    restored = _account_row(claude, "claude_worker_quota_margin_percent")
+    await expect(restored.locator("summary .settings-current-values")).to_have_text("25%")
+    assert json.loads(config.resolve_mutable_setting("account_settings"))["claude:mail-a"] == {
+        "claude_worker_quota_margin_percent": "25",
+        "claude_worker_quota_guard": "true",
     }
 
 

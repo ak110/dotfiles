@@ -414,3 +414,60 @@ async def test_copy_all_delayed_feedback_does_not_return_to_old_filter(browser_h
     await playwright.async_api.expect(page.locator("#copy-all-announcement")).to_be_empty()
     assert await page.evaluate("navigator.clipboard.readText()") == "copy-delayed.md コピー遅延の対象"
     await page.unroute("**/api/entries?*", delay_copy)
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_page_and_copy_buttons_keep_keyboard_focus_while_and_after_loading(browser_harness: _BrowserHarness) -> None:
+    harness = browser_harness
+    page = harness.page
+    expect = playwright.async_api.expect
+    for index in range(601):
+        path = _entry_path(harness.root, f"focus-{index:03}.md")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f"---\ntype: awi\nstate: inbox\ntarget_repo: focus/repo\n---\n\n項目 {index}\n", encoding="utf-8")
+    await harness.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=harness.base_url)
+    await page.goto(harness.base_url + "/")
+    status = page.locator("#pagination-status")
+    await expect(status).to_contain_text("ページ 1 / 3")
+    release = asyncio.Event()
+    requests: list[str] = []
+
+    async def held(route: playwright.async_api.Route) -> None:
+        requests.append(route.request.url)
+        await release.wait()
+        await route.continue_()
+
+    await page.route("**/api/entries?*", held)
+    try:
+        for button, expected, available in (
+            ("#next-page-button", "ページ 2 / 3", True),
+            ("#previous-page-button", "ページ 1 / 3", False),
+        ):
+            release.clear()
+            pressed = page.locator(button)
+            await pressed.focus()
+            await pressed.press("Enter")
+            await expect(pressed).to_be_disabled()
+            await expect(pressed).to_be_focused()
+            await pressed.press("Enter")
+            release.set()
+            await expect(status).to_contain_text(expected)
+            await expect(pressed).to_be_enabled(enabled=available)
+            await expect(pressed).to_be_focused()
+        assert len(requests) == 2
+        release.clear()
+        copy = page.locator("#copy-all-button")
+        await copy.focus()
+        await copy.press("Enter")
+        await expect(copy).to_have_attribute("aria-busy", "true")
+        await expect(copy).to_be_disabled()
+        await expect(copy).to_be_focused()
+        await copy.press("Enter")
+        release.set()
+        await expect(page.locator("#copy-all-announcement")).to_have_text(re.compile(r"^\d+件をコピーしました。$"))
+        await expect(copy).to_be_enabled()
+        await expect(copy).to_be_focused()
+        assert len(requests) == 3
+    finally:
+        release.set()
+        await page.unroute("**/api/entries?*", held)

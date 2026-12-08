@@ -37,7 +37,7 @@ pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
 
 @pytest.mark.asyncio
-async def test_late_quota_failure_rechecks_first_candidate(
+async def test_late_quota_failure_moves_first_candidate_back(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
@@ -45,14 +45,16 @@ async def test_late_quota_failure_rechecks_first_candidate(
     async with _carry_over_late_unavailability(monkeypatch, tmp_path, candidates) as (manager, available):
         response = await manager.start("plan", "再試行", str(tmp_path))
 
-        assert response["model"] == "first"
-        assert response["effort"] == "high"
-        assert available.start_calls == [("first", "high", "delegate")]
+        assert (response["model"], response["effort"]) == ("second", "medium")
+        assert available.start_calls == [("second", "medium", "delegate")]
+        assert [(item["model"], item["reason"]) for item in response["excluded_candidates"]] == [
+            ("first", "usageLimitExceeded")
+        ]
 
 
 @pytest.mark.parametrize("providers", ["", "subscription,payg"])
 @pytest.mark.asyncio
-async def test_quota_failure_does_not_poison_the_next_start(
+async def test_quota_failure_record_applies_to_following_starts(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
     providers: str,
@@ -65,9 +67,9 @@ async def test_quota_failure_does_not_poison_the_next_start(
         following = await manager.start("plan", "通常起動", str(tmp_path))
 
         for response in (recovered, following):
-            assert response["model"] == "first"
-            assert "excluded_candidates" not in response
-        assert available.start_calls == [("first", "high", "delegate")] * 2
+            assert response["model"] == "second"
+            assert [item["model"] for item in response["excluded_candidates"]] == ["first"]
+        assert available.start_calls == [("second", "medium", "delegate")] * 2
 
 
 @pytest.mark.asyncio
@@ -119,7 +121,7 @@ async def test_shell_launch_carries_over_candidate_within_shell_launch_kind(
 
 @pytest.mark.parametrize("providers", ["", "subscription,payg"])
 @pytest.mark.asyncio
-async def test_stop_without_wait_does_not_skip_the_quota_recheck(
+async def test_stop_without_wait_keeps_the_quota_record(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
     providers: str,
@@ -134,13 +136,13 @@ async def test_stop_without_wait_does_not_skip_the_quota_recheck(
 
         response = await manager.start("plan", "再試行", str(tmp_path))
 
-        assert response["model"] == "first"
-        assert available.start_calls == [("first", "high", "delegate")]
-        assert "excluded_candidates" not in response
+        assert response["model"] == "second"
+        assert available.start_calls == [("second", "medium", "delegate")]
+        assert [item["model"] for item in response["excluded_candidates"]] == ["first"]
 
 
 @pytest.mark.asyncio
-async def test_expired_kill_does_not_skip_the_quota_recheck(
+async def test_expired_kill_keeps_the_quota_record(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
@@ -153,8 +155,8 @@ async def test_expired_kill_does_not_skip_the_quota_recheck(
 
         response = await manager.start("plan", "再試行", str(tmp_path))
 
-        assert response["model"] == "first"
-        assert available.start_calls == [("first", "high", "delegate")]
+        assert response["model"] == "second"
+        assert available.start_calls == [("second", "medium", "delegate")]
 
 
 @pytest.mark.parametrize(
@@ -181,28 +183,6 @@ async def test_codex_limit_uses_current_wait_policy(monkeypatch, tmp_path, polic
         response = await manager.start("plan", "調査", str(tmp_path))
         assert response["engine"] == expected
         assert bool(claude.start_calls) == (expected == "claude")
-
-
-@pytest.mark.asyncio
-async def test_old_provider_quota_record_does_not_skip_codex(monkeypatch, tmp_path):
-    candidate = ("codex", "first", "high")
-    candidates = [candidate, ("claude", "second", "medium")]
-    monkeypatch.setattr(_atk_config, "parse_unresolved_model_candidates", lambda _model_type, **_kwargs: candidates)
-    unavailable_candidates.record_unavailable_candidate(
-        "plan",
-        "delegate",
-        candidate,
-        "Codexの接続を開始していない（provider=openai）: ordinaryUsageAllowed=false",
-        now=datetime.datetime.now(datetime.UTC),
-    )
-    async with _manager_with_fake("codex") as (manager, backend):
-        response = await manager.start("plan", "調査", str(tmp_path))
-        assert response["engine"] == "codex"
-        assert backend.start_calls == [("first", "high", "delegate")]
-        assert response["launch_preference"] == {
-            "preferred": {"engine": "codex", "model": "first", "effort": "high"},
-            "reason": "preferred",
-        }
 
 
 @pytest.mark.asyncio
@@ -641,6 +621,87 @@ async def test_recorded_candidate_is_retried_on_subscription_when_unrecorded_can
         else:
             assert (response["engine"], response["status"]) == ("claude", "running")
             assert claude_candidate not in remaining
+
+
+@pytest.mark.parametrize(
+    "reason",
+    ["usageLimitExceeded", "Codexの接続を開始していない（provider=openai）: ordinaryUsageAllowed=false"],
+    ids=["turn_failure", "old_prelaunch_record"],
+)
+@pytest.mark.asyncio
+async def test_recorded_codex_usage_limit_starts_unrecorded_candidate_first(monkeypatch, tmp_path, reason):
+    codex_candidate = ("codex", "gpt-test", "medium")
+    monkeypatch.setattr(
+        _atk_config,
+        "parse_unresolved_model_candidates",
+        lambda *_args, **_kwargs: [codex_candidate, ("claude", "opus", "medium")],
+    )
+    unavailable_candidates.record_unavailable_candidate(
+        "execute", "delegate", codex_candidate, reason, now=datetime.datetime.now(datetime.UTC)
+    )
+    async with server_manager.AgentsServerManager() as manager:
+        codex = FakeBackend(manager.sessions, "codex")
+        claude = FakeBackend(manager.sessions, "claude")
+        _install_backend(manager, "codex", codex)
+        _install_backend(manager, "claude", claude)
+        response = await manager.start("execute", "作業", str(tmp_path))
+        assert (response["engine"], response["status"]) == ("claude", "running")
+        assert not codex.start_calls
+        assert [(item["engine"], item["reason"]) for item in response["excluded_candidates"]] == [("codex", reason)]
+        assert all("session_id" not in item for item in response["excluded_candidates"])
+
+
+@pytest.mark.parametrize(
+    ("used_percent", "resets_at_field", "kept_until_reset"),
+    [(100.0, False, True), (95.0, False, False), (None, False, False), (None, True, True)],
+    ids=["observed_limit", "reserve_threshold_only", "unknown_reset", "structured_reset"],
+)
+@pytest.mark.asyncio
+async def test_late_codex_usage_limit_record_is_kept_until_known_reset(
+    monkeypatch, tmp_path, used_percent, resets_at_field, kept_until_reset
+):
+    monkeypatch.setenv(_atk_config._config_env_name("codex_worker_quota_guard"), "false")
+    resets_at = int(time.time()) + 2 * 86400
+    if used_percent is not None:
+        usage_refresh.record_codex(
+            {
+                "rateLimits": {
+                    "limitId": "codex",
+                    "planType": "promax",
+                    "secondary": {"usedPercent": used_percent, "windowDurationMins": 10080, "resetsAt": resets_at},
+                }
+            },
+            account="reserve-test",
+            contract="promax",
+            observed_at=time.time(),
+        )
+    error: dict[str, Any] = {"message": "usage limit", "codexErrorInfo": "usageLimitExceeded"}
+    if resets_at_field:
+        error["usageLimit"] = {
+            "type": None,
+            "resetsAt": datetime.datetime.fromtimestamp(resets_at, datetime.UTC).isoformat(),
+        }
+    monkeypatch.setattr(
+        _atk_config, "parse_unresolved_model_candidates", lambda *_args, **_kwargs: [("codex", "first", "high")]
+    )
+    monkeypatch.setattr(server_manager, "START_AVAILABILITY_TIMEOUT", 0.001)
+    async with server_manager.AgentsServerManager() as manager:
+        release = asyncio.Event()
+        delayed = DelayedUnavailableBackend(manager.sessions, "codex", manager._condition, error=error, failure_release=release)
+        _install_backend(manager, "codex", delayed)
+        await manager.start("plan", "調査", str(tmp_path))
+        release.set()
+        await asyncio.gather(*delayed.pending)
+        await manager.wait()
+        await asyncio.gather(*manager._candidate_tasks)
+    later = datetime.datetime.now(datetime.UTC) + datetime.timedelta(
+        seconds=unavailable_candidates.UNAVAILABLE_CANDIDATES_RETENTION_SECONDS + 60
+    )
+    assert unavailable_candidates.load_unavailable_candidates("plan", "delegate", now=datetime.datetime.now(datetime.UTC))
+    kept = unavailable_candidates.load_unavailable_candidates("plan", "delegate", now=later)
+    assert bool(kept) is kept_until_reset
+    reset = datetime.datetime.fromtimestamp(resets_at, datetime.UTC)
+    assert not unavailable_candidates.load_unavailable_candidates("plan", "delegate", now=reset)
 
 
 @pytest.mark.asyncio

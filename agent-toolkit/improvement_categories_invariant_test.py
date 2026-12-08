@@ -22,10 +22,15 @@ def _sender_categories(text: str) -> dict[str, set[str]]:
     return {status: set(ast.literal_eval(values)) for status, values in definitions}
 
 
+_REPORT_ONLY_UNNEEDED = "処置済み"
+"""再発防止の区分から外し、AWI化ステータスの`不要`にだけ残した区分。意味はreport-to-userが定める。 pyfltr: allow-comment"""
+
+
 def _assert_categories_match(sender: str, rules: str, prevention: str) -> None:
     checks = _sender_categories(sender)
     assert set(checks) == {"不要", "予定"}
-    assert checks["不要"] == _bullet_categories(prevention)
+    assert f"`{_REPORT_ONLY_UNNEEDED}`は" in rules
+    assert checks["不要"] == _bullet_categories(prevention) | {_REPORT_ONLY_UNNEEDED}
     assert checks["予定"] == _status_categories(rules, "予定")
     advisor = (_ROOT / "agent_toolkit/_hooks/improvement_status_advisor.py").read_text(encoding="utf-8")
     categories = next(

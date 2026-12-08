@@ -4,7 +4,6 @@ from agent_toolkit._testing.serve_support import _run_node_ui
 
 
 def test_assets_global_error_focuses_refresh_after_synchronization() -> None:
-    """同期中の共通エラー消去後も、再び操作可能になった同期ボタンへフォーカスを移す。"""
     result = _run_node_ui(
         """
 bindEvents();
@@ -22,6 +21,7 @@ elements['refresh-button'].focus();
 const synchronization = elements['refresh-button'].listeners.click();
 await Promise.resolve();
 const disabled = elements['refresh-button'].disabled;
+const ariaDisabled = elements['refresh-button'].getAttribute('aria-disabled');
 const duplicateSynchronization = elements['refresh-button'].listeners.click();
 setGlobalError('同期中の外部更新失敗');
 elements['operation-notice-close-button'].focus();
@@ -34,10 +34,12 @@ releaseSync();
 await Promise.all([synchronization, duplicateSynchronization]);
 process.stdout.write(JSON.stringify({
   disabled,
+  ariaDisabled,
   syncCalls,
   during,
   after: {
     disabled: elements['refresh-button'].disabled,
+    ariaDisabled: elements['refresh-button'].getAttribute('aria-disabled'),
     focused,
     hidden: elements['operation-notice'].hidden
   }
@@ -45,10 +47,11 @@ process.stdout.write(JSON.stringify({
 """
     )
     assert result == {
-        "disabled": True,
+        "disabled": False,
+        "ariaDisabled": "true",
         "syncCalls": 1,
-        "during": {"hidden": True, "focused": "operation-notice-close-button"},
-        "after": {"disabled": False, "focused": "refresh-button", "hidden": True},
+        "during": {"hidden": True, "focused": "refresh-button"},
+        "after": {"disabled": False, "ariaDisabled": None, "focused": "refresh-button", "hidden": True},
     }
 
 

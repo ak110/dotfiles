@@ -6,7 +6,7 @@ import pytest
 from agent_toolkit import atk
 from agent_toolkit._atk.wi import add as wi_add
 from agent_toolkit._atk.wi import add_cli, add_drafts, frontmatter, layout
-from agent_toolkit._testing import git_repository
+from agent_toolkit._testing import git_repository, plan_fixture
 from agent_toolkit._testing.wi_bodies import UWI_DECISION_FIELDS
 from agent_toolkit.atk_test import _FIXED_DT, _setup_notes
 
@@ -333,3 +333,19 @@ def test_retry_fingerprint_cannot_be_supplied_or_changed(
     assert exit_info.value.code == 1
     assert reserved in capsys.readouterr().err
     assert saved.read_bytes() == before
+
+
+def test_cli_accepts_draft_key_reference_as_handover_location(
+    drafts: tuple[pathlib.Path, Callable[..., int]],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    notes, add = drafts
+    monkeypatch.setenv("CLAUDECODE", "1")
+    record = plan_fixture.cause_record().replace(
+        plan_fixture.cause_record_line("再発防止"), "- 再発防止: 引き継ぎ: {{key:B}}で次に確かめる問いを調べる。"
+    )
+    a = f"{_draft('A', needs='B')}\n## 原因分析\n\n{record}\n"
+    assert add(a, _draft("B")) == 0, capsys.readouterr().err
+    saved = _saved(notes)
+    assert saved["B"][0] in saved["A"][2]

@@ -93,6 +93,27 @@ def test_display_keeps_queued_human_caption_at_its_record_line() -> None:
     assert [(event.kind, event.text, event.line, event.ordinal) for event in events] == [("user", "画面の説明をして", 2, 0)]
 
 
+def test_display_shows_delivery_queued_during_a_turn_apart_from_human_input() -> None:
+    delivery = message_format.auto_message("実行中に届いた追送", source="agents-server", kind="delivery")
+    records: list[dict[str, object]] = [
+        {
+            "type": "attachment",
+            "_serve_line": line,
+            "attachment": {"type": "queued_command", "prompt": prompt, "commandMode": "prompt", **origin},
+        }
+        for line, prompt, origin in (
+            (1, delivery, {}),
+            (2, "ユーザーの途中発話", {"origin": {"kind": "human"}}),
+            (3, "配信ではない本文", {}),
+        )
+    ]
+    events, _totals = session_record_format.claude_events(records)
+    assert [(event.kind, event.text, event.line) for event in events] == [
+        ("injected", delivery, 1),
+        ("user", "ユーザーの途中発話", 2),
+    ]
+
+
 def test_codex_display_distinguishes_startup_notice_from_other_developer_messages() -> None:
     notice = message_format.delegation_notice_text()
     assert notice

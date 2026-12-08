@@ -206,24 +206,59 @@ def _uncertain_reference(
     own: _InvocationReferences,
     owner: process_identity.ProcessIdentity | None,
 ) -> str | None:
+    hosts = _HostScope()
     for pid, kind in unresolved:
         if f"外部プロセスが資源を参照中: pid={pid}" in own:
             continue
-        # 試行のパスを受け取るのは所有者の系統だけで、他の会話が使えば確定した参照として現れる。  # pyfltr: allow-comment
-        if owner is not None and kind is lane_activity.Uncertainty.SHELL and _descends_from(pid, owner) is False:
-            continue
         scope = ""
         if kind is lane_activity.Uncertainty.SHELL:
-            scope = (
-                f"シェル本文の判定不能は回収を始めた所有者（pid={owner.pid}）の子孫に限って保留の理由にした。"
-                if owner is not None
-                else "回収を始めた所有者が記録に無いか終了しているため、全プロセスのシェル本文の判定不能を保留の理由にした。"
-            )
+            # 試行のパスを受け取るのは所有者の系統だけで、他の会話が使えば確定した参照として現れる。  # pyfltr: allow-comment
+            if owner is not None:
+                if _descends_from(pid, owner) is False:
+                    continue
+                scope = f"シェル本文の判定不能は回収を始めた所有者（pid={owner.pid}）の子孫に限って保留の理由にした。"
+            else:
+                scope = hosts.hold_scope(pid)
+                if scope is None:
+                    continue
         return (
             f"外部プロセスの引数が試行worktreeを参照しているか確認できないため、回収を保留した（pid={pid}、{kind.value}）。"
             f"{scope}対象を参照していないこと、またはそのプロセスの終了を確認してから、同じ回収操作を再実行してください。"
         )
     return None
+
+
+class _HostScope:
+    """所有者が終了した後のシェル本文の判定不能を、どの会話の子孫かで保留するか決める。  pyfltr: allow-comment"""
+
+    def __init__(self) -> None:
+        self._caller: process_identity.ProcessIdentity | None = None
+        self._caller_loaded = False
+        self._others: list[process_identity.ProcessIdentity] | None = None
+
+    def _caller_identity(self) -> process_identity.ProcessIdentity | None:
+        if not self._caller_loaded:
+            caller = session_activity.host_process()
+            self._caller = caller.identity if caller is not None else None
+            self._caller_loaded = True
+        return self._caller
+
+    def _other_identities(self) -> list[process_identity.ProcessIdentity]:
+        if self._others is None:
+            caller = self._caller_identity()
+            self._others = [host.identity for host in session_activity.host_processes() if host.identity != caller]
+        return self._others
+
+    def hold_scope(self, pid: int) -> str | None:
+        prefix = "回収を始めた所有者が記録に無いか終了しているため、"
+        own = self._caller_identity()
+        if own is not None and (descends := _descends_from(pid, own)) is not False:
+            if descends:
+                return prefix + "回収を呼んだ会話の対話CLIの子孫のシェル本文の判定不能を保留の理由にした。"
+            return prefix + "親を辿れないシェル本文の判定不能を保留の理由にした。"
+        if any(_descends_from(pid, other) for other in self._other_identities()):
+            return None
+        return prefix + "どの対話CLIの子孫とも確かめられないシェル本文の判定不能を保留の理由にした。"
 
 
 def _descends_from(pid: int, owner: process_identity.ProcessIdentity) -> bool | None:

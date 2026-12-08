@@ -704,7 +704,7 @@ def test_digest_shows_failed_background_task_and_foreground_agent_result(
     ]
 
 
-@pytest.mark.parametrize("host", ["claude", "codex"])
+@pytest.mark.parametrize("host", ["claude", "claude-queued", "codex"])
 def test_digest_shows_follow_up_delivery_in_full_after_the_first_request(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], host: str
 ) -> None:
@@ -715,7 +715,7 @@ def test_digest_shows_follow_up_delivery_in_full_after_the_first_request(
         f"{resources}\n\n{message_format.auto_message(follow_up, source='agents-server', kind='delivery')}",
     ]
     stamp = "2026-09-06T12:00:00Z"
-    if host == "claude":
+    if host != "codex":
         entries: list[dict[str, Any]] = [
             support.timestamped_entry(stamp, texts[0]),
             {
@@ -723,7 +723,18 @@ def test_digest_shows_follow_up_delivery_in_full_after_the_first_request(
                 "timestamp": stamp,
                 "message": {"role": "assistant", "content": [{"type": "text", "text": "着手する"}]},
             },
-            support.timestamped_entry(stamp, texts[1]),
+            support.timestamped_entry(stamp, texts[1])
+            if host == "claude"
+            else {
+                "type": "attachment",
+                "timestamp": stamp,
+                "attachment": {
+                    "type": "queued_command",
+                    "prompt": texts[1],
+                    "commandMode": "prompt",
+                    "hostsOwnTurn": True,
+                },
+            },
         ]
         path = tmp_path / "77777777-1111-4222-8333-444444444446.jsonl"
         support.write_jsonl(path, entries)
@@ -755,7 +766,9 @@ def test_digest_shows_follow_up_delivery_in_full_after_the_first_request(
         == 0
     )
 
-    document = pathlib.Path(json.loads(capsys.readouterr().out)["conversation_path"]).read_text(encoding="utf-8")
+    output = json.loads(capsys.readouterr().out)
+    assert output["conversation_window"]["user_count"] == 0
+    document = pathlib.Path(output["conversation_path"]).read_text(encoding="utf-8")
     rows = [line for line in document.splitlines() if line.startswith("- 委譲元の")]
     assert rows == ["- 委譲元の依頼: 最初の依頼", f"- 委譲元の追送: {follow_up}"]
     assert "追送のリソース案内" not in document
