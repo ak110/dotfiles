@@ -27,7 +27,7 @@ from agent_toolkit._atk.serve import config as serve_config
 from agent_toolkit._atk.serve import versions
 from agent_toolkit._atk.wi import constants, filters, lease, listing, snapshot
 from agent_toolkit._atk.wi.repo import resolve_repo_id
-from agent_toolkit._common import session_activity, session_state
+from agent_toolkit._common import released_leftovers, session_activity, session_state
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._git import command as git
 
@@ -262,6 +262,31 @@ def _resources(report: Report, now: float) -> None:
         report.unknown("verification", "pyfltrの共有検証枠を確認できない")
 
 
+def _released_leftovers(report: Report) -> None:
+    try:
+        leftovers = released_leftovers.released_leftovers()
+    except OSError as error:
+        report.unknown("released_leftovers", f"解放した委譲先の登録を読めない（{type(error).__name__}）")
+        return
+    for leftover in leftovers:
+        report.issue(
+            "released_delegate_leftover",
+            session_id=leftover.session_id,
+            pid=leftover.pid,
+            cwd=leftover.cwd,
+            service=leftover.server_instance,
+            parent_pid=leftover.parent_pid,
+            released_reason=leftover.released_reason,
+            released_at=leftover.released_at,
+            description=(
+                f"pid={leftover.pid}（親pid={leftover.parent_pid}、作業ディレクトリ={leftover.cwd or '不明'}）は"
+                f"解放済み（{leftover.released_reason}、{leftover.released_at or '時刻不明'}）の登録に載ったCLIで、"
+                "解放の後も生きている。所有世代の管理サービスの退役を妨げうるため、成果を確かめてから止めるか、"
+                "止めずに残す理由を記録する"
+            ),
+        )
+
+
 def _versions(report: Report, progress: listing.ProgressWiSnapshot, home: pathlib.Path) -> None:
     checkout = versions.dotfiles_checkout(home)
     if checkout is None:
@@ -382,6 +407,7 @@ def collect(
             progress = listing.status_snapshot(private_notes, target, pull=False)
     except (ActionableError, OSError, ValueError, subprocess.CalledProcessError) as error:
         report.unknown("wi_queue", f"候補を取得できない（{type(error).__name__}）", target)
+        _released_leftovers(report)
         _resources(report, now)
         return report
     report.freshness["wi_queue"] = "pulled" if pull else "local"
@@ -431,6 +457,7 @@ def collect(
         report.unconfirmed[:] = [
             row for row in report.unconfirmed if "target" not in row or row["target"] in (allowed | {target})
         ]
+    _released_leftovers(report)
     _resources(report, now)
     return report
 
@@ -449,6 +476,7 @@ _LABELS = {
     "published_version_mismatch": "公開中と稼働中のバージョンが不一致",
     "cpu_saturated": "CPUの負荷が高い",
     "verification_saturated": "検証枠が飽和",
+    "released_delegate_leftover": "解放後も残る委譲先のCLI",
 }
 
 

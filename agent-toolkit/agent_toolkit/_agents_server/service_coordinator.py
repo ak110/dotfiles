@@ -23,6 +23,7 @@ from agent_toolkit._agents_server import (
     shared_layout,
 )
 from agent_toolkit._agents_server.file_operations import run_file_operation
+from agent_toolkit._agents_server.service_claude_io import SdkResource
 from agent_toolkit._agents_server.service_context import Conversation, ServiceManagers
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._agents_server.service_move_source import MoveSource
@@ -516,6 +517,8 @@ class ServiceCoordinator(ServiceSessionControl):
             self._pending_adoptions
         )
         for identifier in set(self._ended) - retained:
+            if not await self._close_unmoved_client(identifier):
+                continue
             self._ended.pop(identifier, None)
             self._ended_sdk_clients.pop(identifier, None)
         for identifier, task in tuple(self._moving.items()):
@@ -571,6 +574,46 @@ class ServiceCoordinator(ServiceSessionControl):
                 )
                 await self.managers.close_conversation(key)
         return False
+
+    async def _close_unmoved_client(self, identifier: str) -> bool:
+        """会話を離れた終了済みの会話のうち、移譲の印を付けたまま移していないSDK資源を元の世代で閉じる。  pyfltr: allow-comment
+
+        移譲の印を付けた資源は所有taskが切断せずに終わるため、移す前に保持期限の解放などで会話が離れると、
+        CLIを切断する主体が残らない。参照だけを捨てると、CLIは元の世代の子として残り、
+        元の世代も資源の回収を待って終了しない（2026-12-07、euryaleのsession bb448500のCLIが解放後も残った）。
+        所有が別の世代へ移った資源は移した先が使うため閉じない。戻り値は参照を捨ててよいか。
+        """
+        client = self._ended_sdk_clients.get(identifier)
+        if not isinstance(client, SdkResource) or not client.transferred:
+            return True
+        if (moving := self._moving.get(identifier)) is not None and not moving.done():
+            return False
+        resource = client.resource
+        try:
+            if not resource.local and not service_transport.process_alive(resource.origin.get("process")):
+                return True
+            if not await resource.operation(
+                "transfer", expected_owner=resource.runtime.owner, new_owner=resource.runtime.owner
+            ):
+                return True
+            await client.disconnect()
+        except KeyError:
+            return True
+        except (OSError, EOFError, RuntimeError, PermissionError) as error:
+            _LOG.warning(
+                "移していない終了済みの会話の資源を閉じられないため、次の巡回で再試行します: session=%s 資源=%s %s: %s",
+                identifier,
+                resource.identifier,
+                type(error).__name__,
+                error,
+            )
+            return False
+        _LOG.warning(
+            "移していないまま会話を離れた終了済みの委譲先のCLIを元の世代で閉じました: session=%s 資源=%s",
+            identifier,
+            resource.identifier,
+        )
+        return True
 
     async def _retry_adoptions(self) -> None:
         for identifier in tuple(self._pending_adoptions):
