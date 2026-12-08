@@ -1,5 +1,11 @@
 from __future__ import annotations
 
+import json
+import os
+import subprocess
+import sys
+
+import psutil
 import pytest
 
 from agent_toolkit._agents_server import service_resource_reaper
@@ -125,3 +131,38 @@ async def test_released_resource_with_unread_events_is_discarded():
     reaper = ResourceReaper(broker, "old-instance", dict, lambda _identifier: False)
     assert await _sweep_twice(reaper) == [identifier]
     assert not broker._resources  # pylint: disable=protected-access
+
+
+def _write_started(directory, instance_id: str, pid: int, create_time: float) -> None:
+    started = {"at": "x", "event": "started", "writer": "server", "pid": pid, "create_time": create_time}
+    (directory / f"{instance_id}.jsonl").write_text(json.dumps(started) + "\n", encoding="utf-8")
+
+
+@pytest.mark.asyncio
+async def test_resource_of_owner_replaced_by_restart_of_same_generation_is_closed(tmp_path):
+    closed: list[str] = []
+    broker, identifier = _broker(closed)
+    owner = "gone-instance"
+    broker._resources[identifier]["owner"] = owner  # pylint: disable=protected-access
+    with subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"]) as exited:
+        create_time = psutil.Process(exited.pid).create_time()
+        exited.kill()
+    _write_started(tmp_path, owner, exited.pid, create_time)
+    entries = {"new": {"server_instance": "restarted-instance", "process": "1:2"}}
+    reaper = ResourceReaper(broker, "old-instance", lambda: entries, lambda _identifier: True, tmp_path)
+    assert await _sweep_twice(reaper) == [identifier]
+    assert closed == [identifier]
+
+
+@pytest.mark.asyncio
+async def test_resource_of_unindexed_owner_is_kept_while_alive_or_unknown(tmp_path):
+    closed: list[str] = []
+    broker, identifier = _broker(closed)
+    broker._resources[identifier]["owner"] = "alive-instance"  # pylint: disable=protected-access
+    _write_started(tmp_path, "alive-instance", os.getpid(), psutil.Process().create_time())
+    reaper = ResourceReaper(broker, "old-instance", dict, lambda _identifier: True, tmp_path)
+    assert await _sweep_twice(reaper) == []
+    broker._resources[identifier]["owner"] = "unrecorded-instance"  # pylint: disable=protected-access
+    assert await reaper.sweep(2 * SWEEP_SECONDS) == []
+    assert await reaper.sweep(3 * SWEEP_SECONDS) == []
+    assert not closed

@@ -13,6 +13,7 @@ from collections.abc import AsyncGenerator, Callable
 from typing import Any
 
 from agent_toolkit._agents_server import (
+    logging_config,
     resume_waits,
     retained_results,
     service_io,
@@ -544,8 +545,13 @@ class ServiceCoordinator(ServiceSessionControl):
                 self._schedule_move(identifier)
         if current["generation"] != self.generation and self._runtime is not None and not self._updates:
             if self._reaper is None:
+                instance = logging_config.current_server_instance()
                 self._reaper = ResourceReaper(
-                    self._runtime.broker, self._runtime.owner, self.registry.generations, self.resource_held
+                    self._runtime.broker,
+                    self._runtime.owner,
+                    self.registry.generations,
+                    self.resource_held,
+                    None if instance is None else instance.path.parent,
                 )
             await self._reaper.sweep(asyncio.get_running_loop().time())
         if current["generation"] == self.generation:

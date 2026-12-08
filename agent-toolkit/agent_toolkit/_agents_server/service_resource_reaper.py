@@ -7,9 +7,13 @@
 
 from __future__ import annotations
 
+import json
 import logging
+import pathlib
 from collections.abc import Callable
 from typing import Any
+
+import psutil
 
 from agent_toolkit._agents_server import service_rpc
 from agent_toolkit._agents_server.service_resources import ResourceBroker
@@ -26,11 +30,13 @@ class ResourceReaper:
         local_owner: str,
         generations: Callable[[], dict[str, dict[str, Any]]],
         held_locally: Callable[[str], bool],
+        instance_directory: pathlib.Path | None = None,
     ) -> None:
         self._broker = broker
         self._local_owner = local_owner
         self._generations = generations
         self._held_locally = held_locally
+        self._instance_directory = instance_directory
         self._suspects: dict[str, str] = {}
         self._next = 0.0
 
@@ -61,7 +67,8 @@ class ResourceReaper:
             return self._held_locally(identifier)
         entry = next((item for item in self._generations().values() if item.get("server_instance") == owner), None)
         if entry is None:
-            return None
+            # 同じ世代の再起動で記録が上書きされると元の所有者は消えるため、診断記録で生死を確かめる。 pyfltr: allow-comment
+            return None if self._instance_alive(owner) is not False else False
         liveness = agents_generation_index.generation_process_liveness(entry.get("process"))
         if liveness is False:
             return False
@@ -73,3 +80,25 @@ class ResourceReaper:
             _LOG.debug("資源の参照を照会できません: resource=%s 所有世代=%s", identifier, owner, exc_info=True)
             return None
         return held if isinstance(held, bool) else None
+
+    def _instance_alive(self, instance_id: str) -> bool | None:
+        """起動単位の診断記録の`started`から生死を返す。記録が無いか読めなければNone。  pyfltr: allow-comment"""
+        if self._instance_directory is None:
+            return None
+        try:
+            with (self._instance_directory / f"{instance_id}.jsonl").open(encoding="utf-8") as stream:
+                started = json.loads(stream.readline())
+            pid, create_time = started["pid"], started["create_time"]
+            if started.get("event") != "started" or not isinstance(pid, int) or not isinstance(create_time, float):
+                return None
+        except OSError, ValueError, KeyError, TypeError:
+            return None
+        try:
+            process = psutil.Process(pid)
+            if process.status() in (psutil.STATUS_ZOMBIE, psutil.STATUS_DEAD):
+                return False
+            return abs(process.create_time() - create_time) < 0.01
+        except psutil.NoSuchProcess:
+            return False
+        except psutil.Error:
+            return None
