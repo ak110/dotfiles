@@ -736,3 +736,21 @@ def test_integration_runs_node_screen_tests_when_screen_scripts_change(
     tests = [path for argv in launched[1:] for path in argv if path.endswith("_test.py")]
     expected = [str(static.parent / "screen_ui_test.py")] if changed == "static" else []
     assert tests == expected
+
+
+@pytest.mark.parametrize("build", ["_static_environment", "_integration_test_environment"])
+def test_child_environments_drop_a_distribution_pythonpath(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, build: str
+) -> None:
+    """会話のシェルに残った配布物の`PYTHONPATH`で、検査とpytestが配布物の`agent_toolkit`を読まない。  pyfltr: allow-comment"""
+    distribution = tmp_path / "plugin-input" / "agent-toolkit"
+    (distribution / "agent_toolkit").mkdir(parents=True)
+    (distribution / "agent_toolkit/__init__.py").write_text("", encoding="utf-8")
+    worktree = tmp_path / "worktree"
+    inside = worktree / "agent-toolkit"
+    (inside / "agent_toolkit").mkdir(parents=True)
+    (inside / "agent_toolkit/__init__.py").write_text("", encoding="utf-8")
+    monkeypatch.chdir(worktree)
+    monkeypatch.setenv("PYTHONPATH", os.pathsep.join([str(distribution), str(tmp_path / "other"), str(inside)]))
+    environment = getattr(pyfltr_precommit, build)()
+    assert environment["PYTHONPATH"] == os.pathsep.join([str(tmp_path / "other"), str(inside)])

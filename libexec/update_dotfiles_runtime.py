@@ -13,7 +13,7 @@ from collections.abc import Generator
 
 import platformdirs
 import update_dotfiles_report
-from agent_toolkit._common import process_tree
+from agent_toolkit._common import inherited_venv, process_tree
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 
 from pytools._internal import sync_report, update_log
@@ -246,6 +246,8 @@ def child_env() -> dict[str, str]:
     env = os.environ.copy()
     env.pop("VIRTUAL_ENV", None)
     env.pop("VIRTUAL_ENV_PROMPT", None)
+    # 会話のシェルに残った配布物の`PYTHONPATH`で、post-applyが旧い版から生成物を書き戻さないようにする。  pyfltr: allow-comment
+    inherited_venv.strip_distribution_pythonpath(env, keep_under=DOTFILES_ROOT)
     env["MISE_AUTO_INSTALL"] = "0"
     env["PYTHONIOENCODING"] = "utf-8:replace"
     if current_run_id is not None:

@@ -17,7 +17,7 @@ import tomllib
 import typing
 
 from agent_toolkit._atk import run_command
-from agent_toolkit._common import delegated_session, json_lines, process_tree
+from agent_toolkit._common import delegated_session, inherited_venv, json_lines, process_tree
 from agent_toolkit._common.shell_segments import extract_execution_pipelines
 from agent_toolkit._common.shell_tokens import strip_redirections
 from agent_toolkit._git import command as git_command
@@ -245,6 +245,7 @@ def _static_inputs(pyfltr: str, files: list[str]) -> dict[str, object] | None:
 
 def _static_environment() -> dict[str, str]:
     env = dict(os.environ)
+    inherited_venv.strip_distribution_pythonpath(env, keep_under=pathlib.Path.cwd())
     env.pop(_STATIC_RECORD_ENV, None)
     env["PRE_COMMIT"] = "1"
     env.setdefault("PREK_HOOK_STAGE", "pre-commit")
@@ -742,6 +743,7 @@ def _always_tests(root: pathlib.Path, patterns: list[str]) -> list[str]:
 
 def _integration_test_environment() -> dict[str, str]:
     env = dict(os.environ)
+    inherited_venv.strip_distribution_pythonpath(env, keep_under=pathlib.Path.cwd())
     env.setdefault("PYTEST_TIMEOUT", pytest_timeout_floor.LANE_PYTEST_TIMEOUT)
     return env
 
