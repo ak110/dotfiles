@@ -18,6 +18,7 @@ import statistics
 import sys
 from typing import Any
 
+from agent_toolkit._common import background_priority
 from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._git import command as _git_command
 
@@ -238,4 +239,5 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    background_priority.lower_for_direct_run(__file__)
     sys.exit(main())

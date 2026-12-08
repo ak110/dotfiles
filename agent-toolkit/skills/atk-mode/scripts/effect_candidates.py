@@ -13,7 +13,14 @@ from pathlib import Path
 
 from agent_toolkit._atk import config_repositories
 from agent_toolkit._atk.config_settings import repository_settings
-from agent_toolkit._common import host_homes, next_action, private_notes, session_record_data, session_record_paths
+from agent_toolkit._common import (
+    background_priority,
+    host_homes,
+    next_action,
+    private_notes,
+    session_record_data,
+    session_record_paths,
+)
 from agent_toolkit._common.session_family import _codex_text_blocks, _record_timestamp, _text_blocks
 from agent_toolkit._common.session_record_data import _load_records, _Record
 from effect_candidate_classification import Observation, Release, Result, classify
@@ -353,4 +360,5 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    background_priority.lower_for_direct_run(__file__)
     raise SystemExit(main())

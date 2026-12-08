@@ -1,0 +1,56 @@
+"""分析・計測のスクリプトが、直接起動された時にも自分で優先度を下げることを確かめる。  pyfltr: allow-comment"""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import os
+import pathlib
+import runpy
+import subprocess
+import sys
+
+import pytest
+
+from agent_toolkit._atk import run_script
+from agent_toolkit._common import background_priority
+
+
+@pytest.mark.parametrize("name", sorted(run_script.BACKGROUND_SCRIPTS))
+def test_analysis_script_lowers_priority_when_run_directly(name: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    script = run_script.PLUGIN_ROOT / run_script.SCRIPT_PATHS[name]
+    calls: list[int] = []
+    monkeypatch.setattr(sys, "orig_argv", [sys.executable, str(script), "--help"])
+    monkeypatch.setattr(sys, "argv", [str(script), "--help"])
+    monkeypatch.setattr(os, "getpriority", lambda _which, _who: 0, raising=False)
+    monkeypatch.setattr(os, "setpriority", lambda _which, _who, value: calls.append(value), raising=False)
+    monkeypatch.setattr(os, "PRIO_PROCESS", 0, raising=False)
+    monkeypatch.syspath_prepend(str(script.parent))
+    with pytest.raises(SystemExit), contextlib.redirect_stdout(io.StringIO()):
+        runpy.run_path(str(script), run_name="__main__")
+    assert calls == [background_priority.NICENESS]
+
+
+@pytest.mark.skipif(not hasattr(os, "setpriority"), reason="優先度の引き下げはPOSIXだけで行う")
+def test_direct_run_lowers_priority_and_other_entries_keep_it(tmp_path: pathlib.Path) -> None:
+    if os.getpriority(os.PRIO_PROCESS, 0) >= background_priority.NICENESS:
+        pytest.skip("呼び出し元が既に下げた優先度で動いており、引き下げを観測できない")
+    script = tmp_path / "analysis.py"
+    script.write_text(
+        "import os, sys\n"
+        "from agent_toolkit._common import background_priority\n"
+        "background_priority.lower_for_direct_run(sys.argv[1] if len(sys.argv) > 1 else __file__)\n"
+        "print(os.getpriority(os.PRIO_PROCESS, 0))\n",
+        encoding="utf-8",
+    )
+    environment = {**os.environ, "PYTHONPATH": str(run_script.PLUGIN_ROOT)}
+
+    def priority(*arguments: str) -> int:
+        completed = subprocess.run(
+            [sys.executable, *arguments], capture_output=True, text=True, check=True, env=environment, timeout=60
+        )
+        return int(completed.stdout.strip())
+
+    assert priority(str(script)) == background_priority.NICENESS
+    # 別のスクリプトが入口のプロセス（`atk run-script`や試験のworkerに当たる）では変えない。  pyfltr: allow-comment
+    assert priority(str(script), str(tmp_path / "other.py")) < background_priority.NICENESS
