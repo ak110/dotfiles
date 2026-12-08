@@ -12,7 +12,8 @@
   ユーザーが委譲先のモデルを明示して切り替えた時と、工程別モデル設定を変えた後の利用上限の拒否では、前任の記録を新しい会話へ渡して切り替える（2026年11月11日、ユーザーの発話）。
 - 従量課金API（`payg`）は、どのモデル候補もサブスクリプションと有限のAPIクレジットで起動できない時だけ使う（2026年12月2日、ユーザーの発話）。
   使用額は、製品別の週次上限`claude_payg_weekly_budget_usd`・`codex_payg_weekly_budget_usd`（既定`0`、数値のUSDか`unlimited`）の内に収め、それぞれの製品の使用額だけと比べる（2026年12月1日、ユーザーの要望）。
-  Codexではクレジットの接続を使わない（2026年12月1日、ユーザーが選んだ方針）。
+  Codexのクレジットの接続は2026年12月1日に一度撤去したが、2026年12月8日のユーザーの指示で`codex_credits_provider`として戻し、委譲先ではClaudeと同じく`credits,subscription[,payg]`の順で自動で使う。
+  オーケストレーターは、Claudeと同じくCodexでもクレジットを自動では使わない。
   Claudeで利用上限によりサブスクリプションから移した委譲先は、上限の解除後に同じ会話をサブスクリプションへ戻す（2026年10月18日、ユーザーの発話）。
 - 接続の使い分けのエンドユーザー向けの説明と条件ごとの設定例は`docs/guide/claude-code-connections.md`「接続の使い分け」に置き、`atk config --help`からその節を案内する（2026年10月29日、ユーザーの発話）。
 - Claude週次枠のペース保護（`claude_worker_quota_guard`）は、週次枠の見込み使用率が高い間、新規のClaudeサブスク委譲を対話セッションを含めて警告付きで抑制する（2026年11月30日のユーザー回答）。
@@ -20,18 +21,19 @@
   保護の余裕幅はアカウントごとに変えられ（2026年12月6日、ユーザーの発話）、リセットまでに枠を余さず使いながら、リセットまで遠いうちは余裕を残す（2026年12月7日、ユーザーの発話「リセットまでにちゃんと使い切りたい」）。
   5時間枠では抑制しない（2026年12月2日、ユーザーの発話）。
 - Codexの週次枠の取り置きも、Claudeと同じ形でアカウントごとに入切と幅を変えられる（2026年12月7日、ユーザーの要望）。
+  ただし、Codexのリセット権の自動消費`codex_auto_reset`（アカウントごとの設定）がONのアカウントでは取り置きで止めず、週次の利用上限に届いた時にリセット権を1回使う（2026年12月8日、ユーザーの指示・是正）。
 - 対話Claude CodeのCode Modeは共有設定`claude_code_mode`で無効にでき、従量課金APIを使う環境で使わずに済むようにする。
   `payg`接続での`process-loop`起動時は自動で無効にする（2026年11月30日、ユーザーの要望）。
-- 接続先・資格情報（`claude_credits_env`・`claude_payg_env`・`weekly_research_x_env`・`codex_payg_provider`）と従量課金の週次上限は、private-notesで共有せずホストごとの設定に置く。
+- 接続先・資格情報（`claude_credits_env`・`claude_payg_env`・`weekly_research_x_env`・`codex_credits_provider`・`codex_payg_provider`）と従量課金の週次上限は、private-notesで共有せずホストごとの設定に置く。
   別のアカウントのサブスクリプションで動かすホストへ同じAPIキーや接続先が適用されることを避けるためである（2026年12月1日・12月2日、ユーザーの発話）。
 - 複数ホストで同じ従量課金アカウントを使う場合は、ホストごとの設定`claude_payg_account`・`codex_payg_account`にユーザーが同じ名前を付け、1つの週次上限として判定する（2026年12月6日、ユーザーの要望）。
   アカウントの同一性はAPIキーから推測せず、ユーザーが付けた名前で判定する（既定の空文字列はそのホストだけの枠）。
   合算するのは、判定するホストの`remote_hosts`に登録したホストのうち同じアカウント名のホストの使用額だけであり、登録していないホストの分は合算しない。
-- 利用枠に結び付く7つの設定は、ホストごとの値を持たずアカウントごとの値だけとし、`atk serve`の利用枠画面で設定する。
-  対象は2026年12月6日にユーザーが選び、アカウントごとの値だけにすることは12月7日のユーザーの発話「ホストごとの設定は廃止してアカウント毎の設定だけにして。利用枠画面でだけ設定できるようにして」による。
+- 利用枠に結び付く8つの設定は、ホストごとの値を持たずアカウントごとの値だけとし、`atk serve`の利用枠画面で設定する。
+  対象は2026年12月6日にユーザーが選び（`codex_auto_reset`は2026年12月8日に加えた）、アカウントごとの値だけにすることは12月7日のユーザーの発話「ホストごとの設定は廃止してアカウント毎の設定だけにして。利用枠画面でだけ設定できるようにして」による。
   Claudeの対象は`claude_worker_quota_guard`・`claude_worker_quota_margin_percent`・`claude_usage_limit_wait`である。
-  Codexの対象は`codex_worker_quota_guard`・`codex_worker_quota_margin_percent`・`codex_usage_limit_wait`・`codex_fast_mode`である。
-  資格情報を持つ設定、従量課金の週次上限、`codex_payg_provider`は対象にせず、前項のとおりホストごとの設定に置く。
+  Codexの対象は`codex_worker_quota_guard`・`codex_worker_quota_margin_percent`・`codex_auto_reset`・`codex_usage_limit_wait`・`codex_fast_mode`である。
+  資格情報を持つ設定、従量課金の週次上限、`codex_credits_provider`・`codex_payg_provider`は対象にせず、前項のとおりホストごとの設定に置く。
 
 ## 工程別モデル設定とエンジン順の考え方
 

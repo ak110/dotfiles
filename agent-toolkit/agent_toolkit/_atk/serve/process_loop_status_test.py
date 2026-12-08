@@ -180,11 +180,14 @@ def test_codex_stop_reason_follows_reserve_settings(monkeypatch: pytest.MonkeyPa
         return status.codex_reserve.Reserve("pro", reserve.used_percent, threshold, reserve.resets_at, now)
 
     monkeypatch.setattr(status.codex_reserve, "observed", observed)
-    settings = {"codex_worker_quota_guard": "true", "codex_worker_quota_margin_percent": ""}
-    monkeypatch.setattr(config_resolution, "resolve_for_current_account", lambda key: settings.get(key, "true"))
+    settings = {"codex_worker_quota_guard": "true", "codex_worker_quota_margin_percent": "", "codex_auto_reset": "false"}
+    monkeypatch.setattr(config_resolution, "resolve_for_current_account", lambda key: settings[key])
     assert status._usage(now)["Codex"] is False
     settings["codex_worker_quota_margin_percent"] = "20"
     assert "閾値=80%" in str(status._usage(now)["Codex"])
+    settings["codex_auto_reset"] = "true"
+    assert status._usage(now)["Codex"] is False
+    settings["codex_auto_reset"] = "false"
     settings["codex_worker_quota_guard"] = "false"
     assert status._usage(now)["Codex"] is False
     assert margins == ["", "20"]

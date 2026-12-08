@@ -285,6 +285,7 @@ class CodexRepliesMixin:
             await self._notify_waiters()
             return "reply_failed", session.public_status(), exc
         try:
+            await self._reset_before_reply(session, client)
             await self._start_turn(session, prompt, client)
         except asyncio.CancelledError:
             if held is not None and not session.turn_start_sent:

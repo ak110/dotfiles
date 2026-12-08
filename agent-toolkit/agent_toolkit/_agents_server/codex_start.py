@@ -4,12 +4,19 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import dataclasses
 import logging
 import time
 import typing
 from typing import Any
 
-from agent_toolkit._agents_server import codex_providers, codex_resume_state, session_identity, shared_roots
+from agent_toolkit._agents_server import (
+    codex_auto_reset,
+    codex_providers,
+    codex_resume_state,
+    session_identity,
+    shared_roots,
+)
 from agent_toolkit._agents_server import state as shared_state
 from agent_toolkit._agents_server.codex_instructions import (
     _current_service_tier,
@@ -222,6 +229,8 @@ class CodexStartMixin:
         session.status = "starting"
         session.touch()
         try:
+            if selection is None:
+                await self._reset_before_reply(session, client)
             if selection is None or selection.auth is None:
                 await self._start_turn(session, prompt, client)
             else:
@@ -278,6 +287,20 @@ class CodexStartMixin:
                     if not codex_providers.has_provider_configuration():
                         selection = None
                 thread_response = None
+                if (
+                    selection is not None
+                    and selection.subscription
+                    and selection.ordinary_usage_allowed is False
+                    and selection.usage_limit_type != "five_hour"
+                    and await run_file_operation(codex_auto_reset.enabled)
+                ):
+                    reset = await codex_auto_reset.reset_with_client(client)
+                    if reset.recovered:
+                        selection = dataclasses.replace(
+                            selection, ordinary_usage_allowed=True, usage_limit_type=None, usage_limit_resets_at=None
+                        )
+                    else:
+                        _LOG.info("Codex起動前の自動リセットで回復を確認できない: %s", reset.diagnostic)
                 if selection is not None and (selection.primary or selection.candidates):
                     order = (selection.primary, *selection.candidates)
                     failures: list[str] = []

@@ -170,6 +170,8 @@ const accountOpen = new Map();
 const settingOrigins = {account: "アカウント別の値", default: "既定値"};
 const MARGIN_KEYS = new Set(["claude_worker_quota_margin_percent", "codex_worker_quota_margin_percent"]);
 const GUARD_KEYS = new Set(["claude_worker_quota_guard", "codex_worker_quota_guard", ...MARGIN_KEYS]);
+const CODEX_RESERVE_KEYS = new Set(["codex_worker_quota_guard", "codex_worker_quota_margin_percent"]);
+const CODEX_RESERVE_OVERRIDDEN = "自動リセットで無効扱い";
 
 function accountStatusId(prefix, key) {
   return `${prefix}-${key}-status`;
@@ -234,6 +236,7 @@ function renderAccountSettings(section, engine, suffix, members, stopped) {
   const {target, accountKey} = found;
   const prefix = `usage-${engine}${suffix}-account-settings`;
   const items = target.usage.account_settings[engine];
+  const autoReset = items.some(item => item.key === "codex_auto_reset" && item.value === "true");
   const group = element("div", "", "account-settings");
   group.id = prefix;
   group.setAttribute("role", "group");
@@ -253,9 +256,10 @@ function renderAccountSettings(section, engine, suffix, members, stopped) {
     block.dataset.openKey = id;
     block.open = accountOpen.get(id) ?? (stopped && GUARD_KEYS.has(item.key));
     block.addEventListener("toggle", () => accountOpen.set(id, block.open));
+    const overridden = autoReset && CODEX_RESERVE_KEYS.has(item.key);
     const summary = element("summary");
     summary.append(element("strong", item.key, "settings-row-label"),
-      element("span", accountSettingValue(item), "settings-current-values"));
+      element("span", overridden ? CODEX_RESERVE_OVERRIDDEN : accountSettingValue(item), "settings-current-values"));
     if (item.origin === "account") summary.append(element("span", "アカウント別の値", "settings-account-badge secondary-text"));
     const description = element("p", item.choices.length ? item.description : `${item.description}。${item.format}で入力する。`,
       "secondary-text setting-description");
@@ -289,6 +293,10 @@ function renderAccountSettings(section, engine, suffix, members, stopped) {
     input.setAttribute("aria-describedby", description.id);
     const origin = element("p", `値の出所: ${settingOrigins[item.origin] ?? item.origin}`, "settings-row-note secondary-text");
     wrapper.append(origin);
+    if (overridden) {
+      wrapper.append(element("p", `保存値は${accountSettingValue(item)}です。codex_auto_resetがONの間は週次枠の取り置きで委譲を止めず、` +
+        "利用上限に届いた時にリセット権を使います。", "settings-row-note secondary-text"));
+    }
     const start = target.usage.codex_fast_start;
     if (item.key === "codex_fast_mode" && item.value === "auto" && start) {
       const speed = start.speed ? `${start.speed}（${start.source}）` : start.source;
