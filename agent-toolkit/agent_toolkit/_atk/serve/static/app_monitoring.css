@@ -66,15 +66,35 @@
 #agents-app .agent-row[data-attention] { background: var(--color-warning-quiet); }
 
 .metric-reading { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.metric-row-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-2);
+}
+.metric-row-head > h5 { margin: 0; font-size: var(--font-size-base); font-weight: var(--weight-label); }
+.metric-percent {
+  color: var(--color-secondary-text);
+  font-size: var(--font-size-small);
+  font-variant-numeric: tabular-nums;
+}
 .usage-host-notices { grid-column: 1 / -1; }
 .usage-host-notices > p { margin-block: 0 var(--space-2); }
 .usage-official-links { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); margin-inline-end: auto; }
-.metric-quota-group > h4 { margin-block: var(--space-3) var(--space-1); }
+.metric-quota-group > h4 {
+  margin-block: var(--space-3) var(--space-1);
+  font-size: var(--font-size-heading);
+  font-weight: var(--weight-heading);
+}
 .metric-quota-group > .metric-row { padding-block: var(--space-2); }
-.metric-quota-group > .metric-row > h5 { margin-block: 0 var(--space-1); }
 .metric-row .metric-track { margin-block-start: var(--space-2); }
 .metric-row .metric-track:has(.metric-marker) {
   margin-block-start: var(--space-5);
+}
+.metric-row .metric-track[data-period="five-hour"] {
+  block-size: var(--space-1);
+  margin-inline: var(--space-5);
 }
 .metric-row .metric-tick {
   inset-block: 100% auto;

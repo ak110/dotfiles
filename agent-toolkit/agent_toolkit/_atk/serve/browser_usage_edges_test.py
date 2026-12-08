@@ -63,7 +63,7 @@ async def test_claude_report_and_sdk_windows_render_once(
     weekly = rows.filter(has=page.locator(".metric-tick"))
     await expect(weekly).to_have_count(1)
     if crossed_reset:
-        await expect(weekly.locator(".metric-value")).to_have_text("使用率 不明")
+        await expect(weekly.locator(".metric-percent")).to_have_text("使用率 不明")
         await expect(weekly).not_to_contain_text("見込みは出せません")
         await expect(weekly.get_by_role("progressbar")).to_have_count(0)
     else:
@@ -126,12 +126,13 @@ async def test_missing_usage_still_reports_only_a_current_rejection(screen_harne
                         "rejected": rejected,
                         "duration_seconds": 18000,
                         "observed_at": now - 240,
-                        "resets_at": now + offset,
+                        "resets_at": None if offset is None else now + offset,
                     }
                     for scope, rejected, offset in (
                         ("rejected", True, 3600),
                         ("missing", False, 3600),
                         ("expired", True, -120),
+                        ("unscheduled", False, None),
                     )
                 ],
                 "metadata": {},
@@ -144,15 +145,19 @@ async def test_missing_usage_still_reports_only_a_current_rejection(screen_harne
     await page.goto(screen_harness.base_url + "/usage")
     rows = page.locator('.metric-row:has(h5[id^="usage-claude-quota"])')
     expect = playwright.async_api.expect
-    await expect(rows).to_have_count(2)
+    await expect(rows).to_have_count(3)
     await expect(rows.filter(has=page.locator('h5[id*="%22expired%22"]'))).to_have_count(0)
     for scope, reached in (("rejected", True), ("missing", False)):
         row = rows.filter(has=page.locator(f'h5[id*="%22{scope}%22"]'))
-        await expect(row.locator(".metric-value")).to_have_text("使用率 不明")
+        await expect(row.locator(".metric-percent")).to_have_text("使用率 不明")
         await expect(row.get_by_role("progressbar")).to_have_count(0)
         await expect(row.locator("summary")).to_have_count(0)
         await expect(row.get_by_text("次回リセット", exact=True)).to_be_visible()
         await expect(row.get_by_text("上限に到達", exact=True)).to_have_count(int(reached))
+        await expect(row.locator('.metric-track[data-period="five-hour"]')).to_have_count(1)
+    unscheduled = rows.filter(has=page.locator('h5[id*="%22unscheduled%22"]'))
+    await expect(unscheduled.locator(".metric-percent")).to_have_text("使用率 不明")
+    await expect(unscheduled.get_by_text("次回リセット", exact=True)).to_have_count(0)
 
 
 async def test_reset_inventory_distinguishes_zero_and_missing(
