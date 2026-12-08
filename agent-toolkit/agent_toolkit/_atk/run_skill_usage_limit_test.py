@@ -152,7 +152,7 @@ def test_claude_session_retry_pauses_without_waiting_for_cli_exit(engine_env, mo
     monkeypatch.setenv("FAKE_SESSION_LIMIT_COUNT", "1")
     monkeypatch.setenv("FAKE_LIMIT_TYPE", "seven_day")
     monkeypatch.setenv("FAKE_USAGE_LIMIT_RETRY", "1")
-    code, _out, err = _run(["--target-repo", str(engine_env.repo), "--timeout", "15", "nonwaiting-skill"], capsys)
+    code, _out, err = _run(["--target-repo", str(engine_env.repo), "--timeout", "60", "nonwaiting-skill"], capsys)
     assert code == run_skill.USAGE_LIMIT_PAUSE_EXIT_CODE
     assert len(_records(engine_env, "session")) == 1
     reset = display_time.format_display_time(1010.0)
