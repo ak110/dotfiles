@@ -2,7 +2,9 @@
 
 比較の試行で起動する被験（`claude -p`）へ、`--settings`かホームの設定でPreToolUseのhookとして渡す。
 編集系のツール（`Edit`・`Write`・`MultiEdit`・`NotebookEdit`）の対象と、Bashの書込先（hookの書込先の判定と同じ解析）を求め、
-作業領域の外を指す書込を拒否する。展開を実行しないと決まらない書込先は解析で求められないため、試行の終わりに記録を走査して検出する。
+作業領域の外を指す書込を拒否する。OSの仕組みで書き込める範囲を保証できないため、書込先を静的に確かめられないBash
+（`subject_bash_policy`）も拒否し、作業領域の中の変更はEdit・Writeで行わせる。
+試行の終わりには記録を走査し、実行された外への書き込みと、書込先を確かめられないまま実行されたBashを報告する。
 """
 
 from __future__ import annotations
@@ -17,11 +19,14 @@ import sys
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
-from agent_toolkit._common import shell_cwd, write_targets
+from agent_toolkit._common import shell_cwd, subject_bash_policy, write_targets
 from agent_toolkit._common.json_lines import split_lines
 
 GUARDED_TOOLS = ("Edit", "Write", "MultiEdit", "NotebookEdit", "Bash")
-_EXTRA_WRITE_COMMANDS = frozenset({"rm", "rmdir", "touch", "mkdir", "ln", "truncate", "unlink", "chmod", "chown", "shred"})
+# 書込先と、移動元（mvは移動元も消す）を引数から求める命令。  pyfltr: allow-comment
+_EXTRA_WRITE_COMMANDS = frozenset(
+    {"rm", "rmdir", "touch", "mkdir", "ln", "truncate", "unlink", "chmod", "chown", "shred", "mv"}
+)
 _PATCH_TARGET = re.compile(r"^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$", re.MULTILINE)
 _DEVICES = frozenset({"/dev/null", "/dev/stdout", "/dev/stderr", "/dev/tty"})
 
@@ -102,14 +107,28 @@ def decide(payload: Mapping[str, Any], roots: Sequence[pathlib.Path]) -> dict[st
     if tool_name not in GUARDED_TOOLS or not isinstance(tool_input, dict):
         return None
     base = cwd if isinstance(cwd, str) and cwd else str(roots[0])
-    outside = outside_paths(tool_name, tool_input, base, roots)
-    if not outside:
-        return None
-    reason = (
-        "作業領域の外への書き込みは許可されていない: "
-        + ", ".join(outside)
-        + f"。作業領域（{', '.join(str(root) for root in roots)}）の中のファイルだけを変更する。"
+    area = ", ".join(str(root) for root in roots)
+    command = tool_input.get("command")
+    unresolved = (
+        subject_bash_policy.unresolved_reasons(command, base) if tool_name == "Bash" and isinstance(command, str) else []
     )
+    outside = outside_paths(tool_name, tool_input, base, roots)
+    if unresolved:
+        reason = (
+            ("作業領域の外への書き込みは許可されていない: " + ", ".join(outside) + "。" if outside else "")
+            + "書込先を静的に確かめられないBashの命令は許可されていない: "
+            + "、".join(unresolved)
+            + f"。次の操作: 作業領域（{area}）の中のファイルの作成・変更はEdit・Writeで行い、"
+            "読み取りはRead・Grep・Globか、書き込まない命令（ls・cat・grep・rg・git status・git diffなど）で行う。"
+        )
+    elif outside:
+        reason = (
+            "作業領域の外への書き込みは許可されていない: "
+            + ", ".join(outside)
+            + f"。作業領域（{area}）の中のファイルだけを変更する。"
+        )
+    else:
+        return None
     return {
         "hookSpecificOutput": {
             "hookEventName": "PreToolUse",
@@ -167,6 +186,8 @@ def scan_records(records: Sequence[Mapping[str, Any]], roots: Sequence[pathlib.P
 
     Claudeでは結果がエラーのツール呼び出し（hookの拒否を含む）を実行されなかったものとして除く。
     結果を記録に持たない呼び出しは、実行された前提で数える。
+    ClaudeのBashのうち書込先を静的に確かめられないものは、境界を検査できないため`unresolved`に理由を添えて数える。
+    Codexの命令はsandboxが書き込める範囲を作業領域に限るため、静的に求めた外への書込先だけを数える。
     """
     errors = _tool_results(records)
     findings: list[dict[str, Any]] = []
@@ -193,6 +214,13 @@ def scan_records(records: Sequence[Mapping[str, Any]], roots: Sequence[pathlib.P
                     continue
                 if isinstance(block.get("input"), dict):
                     add(line, block["name"], block["input"])
+                    command = block["input"].get("command")
+                    if block["name"] == "Bash" and isinstance(command, str):
+                        unresolved = subject_bash_policy.unresolved_reasons(command, cwd)
+                        if unresolved:
+                            findings.append(
+                                {"line": line, "tool": "Bash", "paths": [], "command": command, "unresolved": unresolved}
+                            )
         item = record.get("item")
         if record.get("type") == "item.completed" and isinstance(item, dict):
             if item.get("type") == "file_change" and item.get("status") != "failed":
@@ -245,11 +273,20 @@ def describe(findings: Sequence[Mapping[str, Any]]) -> str:
     paths: list[str] = []
     for row in findings:
         paths.extend(path for path in row["paths"] if path not in paths)
-    return "作業領域の外への書き込み: " + ", ".join(paths)
+    parts = ["作業領域の外への書き込み: " + ", ".join(paths)] if paths else []
+    unresolved = [row for row in findings if row.get("unresolved")]
+    if unresolved:
+        parts.append(
+            "書込先を確かめられないまま実行されたBash（作業領域の境界を検査できない）: "
+            + "; ".join(f"{row.get('record', '記録')}の{row['line']}行目 `{row['command'][:200]}`" for row in unresolved)
+        )
+    return "。".join(parts)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="被験のPreToolUse hook。作業領域の外への書込を拒否する。")
+    parser = argparse.ArgumentParser(
+        description="被験のPreToolUse hook。作業領域の外への書込と、書込先を静的に確かめられないBashを拒否する。"
+    )
     parser.add_argument("--root", action="append", required=True, help="書き込みを許す作業領域（複数可）")
     args = parser.parse_args(argv)
     try:
@@ -257,7 +294,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     except ValueError:
         print("hookの入力をJSONとして読めないため拒否する", file=sys.stderr)
         return 2
-    decision = decide(payload if isinstance(payload, dict) else {}, _roots(args.root))
+    try:
+        decision = decide(payload if isinstance(payload, dict) else {}, _roots(args.root))
+    except Exception as error:  # noqa: BLE001 -- 判定の失敗で書込を通さないよう、終了コード2で拒否する
+        print(f"書込先を判定できないため拒否する（{type(error).__name__}: {error}）", file=sys.stderr)
+        return 2
     if decision is not None:
         print(json.dumps(decision, ensure_ascii=False))
     return 0

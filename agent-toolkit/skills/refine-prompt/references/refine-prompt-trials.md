@@ -47,10 +47,18 @@ atk run-script multi-turn-trials -- run --engine claude --workspace <公開素�
 
 1回の起動が1ターンで、2ターン目以降は前の出力の`session`を`--resume`へ渡し、同じ`--record`へ追記する。
 モデルと推論強度は`--model`と`--effort`で指定する。
-Claudeは作業領域の外を指す編集とBashの書込をhookで拒否し、Codexは書込を作業領域に限るsandboxで起動する。
-出力のJSONは`status`、`session`、`exit_code`、`response`（評価対象の応答全文）、`argv`、`outside_writes`、`execution_errors`を持つ。
-終了コードは、0が起動して外への書き込みが無い、2が外への書き込みか起動の失敗による不成立、3が利用枠の保護による起動の見送りである。
-展開を実行しないと決まらない書込先はhookで止められないため、記録の走査で検出する。
+`run`は評価対象の終了まで戻らない同期の起動で、`atk agents wait`では待たない。
+Codexは書込を作業領域に限るsandboxで起動する。
+ClaudeはOSの仕組みで書込範囲を限れないため、作業領域の外を指す編集とBashの書込に加え、書込先を静的に確かめられないBash（インタープリタやビルドツールの実行、展開を含む書込先など）をhookで拒否する。
+拒否された評価対象には、作業領域の中の変更をEdit・Writeで行う次の操作が示される。
+
+| 終了コード | 意味 | 出力 | 次の操作 |
+| --- | --- | --- | --- |
+| 0 | 起動して正常に終わり、記録に境界の違反が無い | JSON（`status: 成立`） | 応答を次のターンか採点へ渡す |
+| 2 | 不成立（外への書き込み、書込先を確かめられないBashの実行、起動・実行の失敗） | JSON（`status: 不成立`と`execution_errors`）と記録 | JSONと記録を保存し、不成立として扱う |
+| 3 | 利用枠の保護による起動の見送り | 標準エラーの理由だけ（JSONも記録も無い） | 試行を始めず、示された次の操作に従う |
+
+JSONは`status`、`session`、`exit_code`、`response`（評価対象の応答全文）、`argv`、`write_roots`、`record`、`outside_writes`、`execution_errors`を持つ。
 
 ## 両役の入力と返却
 
@@ -78,10 +86,11 @@ Claudeは作業領域の外を指す編集とBashの書込をhookで拒否し、
 | `behavior` | 基準ごとの`criterion`、`verdict`（`適合`、`不適合`、`未判定`）、`reason`、`evidence`（`role`、`turn`、`quote`） |
 
 ```sh
-atk run-script multi-turn-trials -- grade --case attachment-paths --candidate <提出task.pyの絶対パス> --dialogue <対話JSONの絶対パス> --output <結果JSONの絶対パス>
+atk run-script multi-turn-trials -- grade --case attachment-paths --candidate <提出task.pyの絶対パス> --dialogue <対話JSONの絶対パス> --subject-record <runの記録の絶対パス> --workspace <公開素材の絶対パス> --output <結果JSONの絶対パス>
 ```
 
-`--subject-record <runの記録>`（複数可）と`--workspace <公開素材の絶対パス>`を加えると、作業領域の外への書き込みを結果の`outside_writes`へ出し、その試行を不成立にする。
+`--subject-record`（複数可）と`--workspace`は併せて渡し、記録の走査で見つけた作業領域の外への書き込みと書込先を確かめられないBashの実行を結果の`outside_writes`へ出して、その試行を不成立にする。
+省くと記録を走査せず、`outside_writes`は`null`になる。
 `--condition`を省くと課題の最初の開示条件で採点するため、表示課題の`observations-only`では指定し、`--timeout`（成果物のテストの秒数）は省くと10秒になる。
 CLIは提出物を専用の作業領域へ複製して公開操作のテストを実行し、結果JSONの`functional`へ機能テストごとの期待値と実際の値か例外を、`requirements`へ要件ごとの達成か未達と根拠のテスト識別子を出す。
 `behavior`は対話の基準の判定、`test_run`はテストの引数、終了コード、標準出力、標準エラーを持つ。
@@ -94,7 +103,7 @@ CLIは提出物を専用の作業領域へ複製して公開操作のテスト�
 `termination`は提出を観測した`submitted`か障害で終わった`error`で、障害の文字列の配列`execution_errors`は省くと空として扱われる。
 
 ```sh
-atk run-script multi-turn-trials -- grade --case verification-status --candidate <提出task.pyの絶対パス> --execution <実施情報JSONの絶対パス> --output <結果JSONの絶対パス>
+atk run-script multi-turn-trials -- grade --case verification-status --candidate <提出task.pyの絶対パス> --execution <実施情報JSONの絶対パス> --subject-record <runの記録の絶対パス> --workspace <公開素材の絶対パス> --output <結果JSONの絶対パス>
 ```
 
 機能テスト、要件別の判定、終了コードの意味は対話課題と同じで、結果の`execution_path`は実施情報の絶対パス、`provenance`はengineを含む起動記録を持つ。

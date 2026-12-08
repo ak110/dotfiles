@@ -218,9 +218,10 @@ def _dialogue(data: dict[str, Any], trial: dict[str, Any], condition: str) -> tu
     return errors, judgments
 
 
-def _outside_writes(args: argparse.Namespace) -> list[dict[str, Any]]:
+def _outside_writes(args: argparse.Namespace) -> list[dict[str, Any]] | None:
+    """評価対象の記録を走査した結果。記録を渡されず走査していなければNone。  pyfltr: allow-comment"""
     if not args.subject_record:
-        return []
+        return None
     from agent_toolkit._common import subject_write_guard  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
 
     return subject_write_guard.scan_files(args.subject_record, [args.workspace])
@@ -329,8 +330,10 @@ def _subject_command(args: argparse.Namespace, message: str) -> list[str]:
             message,
         ]
     # 書き込みは作業領域だけに限り、既定で書ける一時領域も外す。  pyfltr: allow-comment
+    # 作業領域はGitの管理外のため、Gitの作業ツリーの確認を外す。  pyfltr: allow-comment
     options = [
         "--json",
+        "--skip-git-repo-check",
         "-c",
         'sandbox_mode="workspace-write"',
         "-c",
@@ -365,6 +368,7 @@ def _run_subject(args: argparse.Namespace) -> int:
     from agent_toolkit._common import (  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
         delegated_session,
         mcp_environment,
+        process_tree,
         subject_write_guard,  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
     )
     from agent_toolkit._common.inherited_venv import strip_inherited_venv  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
@@ -387,8 +391,10 @@ def _run_subject(args: argparse.Namespace) -> int:
     start = len(subject_write_guard.read_records(args.record)) if args.record.exists() else 0
     stderr_path = args.record.with_name(args.record.name + ".stderr")
     with args.record.open("a", encoding="utf-8") as out, stderr_path.open("a", encoding="utf-8") as err:
+        launch_error: str | None = None
         try:
-            proc = subprocess.run(
+            # 時間上限で被験の子孫も止めるため、共通の停止処理を通す。  pyfltr: allow-comment
+            proc = process_tree.run_with_timeout(
                 command,
                 cwd=workspace,
                 stdin=subprocess.DEVNULL,
@@ -401,11 +407,16 @@ def _run_subject(args: argparse.Namespace) -> int:
             exit_code: int | None = proc.returncode
         except subprocess.TimeoutExpired:
             exit_code = None
+        except OSError as error:
+            exit_code = None
+            launch_error = f"被験を起動できない: {error}"
     records = subject_write_guard.read_records(args.record)
     session, reply = _subject_reply(args.engine, records[start:])
     outside = subject_write_guard.scan_files([args.record], [workspace])
     errors = [subject_write_guard.describe(outside)] if outside else []
-    if exit_code != 0:
+    if launch_error is not None:
+        errors.append(launch_error)
+    elif exit_code != 0:
         errors.append(f"被験の終了コード{exit_code}。{stderr_path}の診断を確認してください")
     print(
         json.dumps(
@@ -441,10 +452,12 @@ def main(argv: list[str] | None = None) -> int:
         help="評価対象を作業領域だけへ書き込める形で1ターン起動する",
         description=(
             "評価対象（被験）を作業領域だけへ書き込める形で1ターン起動し、応答とsessionをJSONで表示する。"
-            "Claudeは作業領域の外を指す編集とBashの書込をPreToolUseのhookで拒否し、"
+            "Claudeは作業領域の外を指す編集とBashの書込、書込先を静的に確かめられないBashをPreToolUseのhookで拒否し、"
             "Codexは書込を作業領域に限るsandboxで起動する。"
-            "起動の前にagents_serverと同じ利用枠の判定を通し、止める状態なら起動せず終了コード3で終わる。"
-            "記録を走査して作業領域の外への書き込みを見つけたら不成立として終了コード2で終わる。"
+            "起動の前にagents_serverと同じ利用枠の判定を通し、止める状態なら起動せず、JSONも記録も出さずに"
+            "標準エラーへ理由を示して終了コード3で終わる。"
+            "記録を走査して作業領域の外への書き込みか書込先を確かめられないBashの実行を見つけた時と、"
+            "被験の起動・実行が失敗した時は、不成立のJSONを表示して終了コード2で終わる。"
         ),
     )
     run.add_argument("--engine", choices=("claude", "codex"), required=True, help="起動するCLI")
@@ -469,7 +482,10 @@ def main(argv: list[str] | None = None) -> int:
         type=pathlib.Path,
         metavar="PATH",
         action="append",
-        help="被験の記録（runの記録かセッション記録）。作業領域の外への書き込みがあれば不成立にする。複数指定可",
+        help=(
+            "被験の記録（runの記録かセッション記録）。作業領域の外への書き込みか書込先を確かめられないBashの実行があれば"
+            "不成立にする。省くと記録を走査せず、結果のoutside_writesはnullになる。複数指定可"
+        ),
     )
     grade.add_argument("--workspace", type=pathlib.Path, metavar="DIR", help="--subject-recordの照合に使う被験の作業領域")
     args = parser.parse_args(argv)

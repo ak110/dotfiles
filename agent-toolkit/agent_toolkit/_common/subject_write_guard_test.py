@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import io
 import json
 import pathlib
 import shlex
@@ -53,7 +54,8 @@ def test_writes_outside_the_workspace_are_denied(work: pathlib.Path, tool: str, 
     [
         ("Edit", {"file_path": "{work}/task.py", "old_string": "a", "new_string": "b"}),
         ("Write", {"file_path": "sub/new.py", "content": "x"}),
-        ("Bash", {"command": "python3 task.py > out.txt 2>/dev/null"}),
+        ("Bash", {"command": "ls > out.txt 2>/dev/null"}),
+        ("Bash", {"command": "git status && git diff HEAD~1 && sed -n '1,20p' task.py | grep -n def"}),
         ("Bash", {"command": "cat /etc/hostname {parent}/readme.md && ls /usr"}),
         ("Bash", {"command": "cp {parent}/source.txt ./copy.txt"}),
         ("Read", {"file_path": "{parent}/readme.md"}),
@@ -63,6 +65,39 @@ def test_reads_and_writes_inside_the_workspace_pass(work: pathlib.Path, tool: st
     filled = json.loads(json.dumps(tool_input).replace("{work}", str(work)).replace("{parent}", str(work.parent)))
 
     assert _decide(work, tool, filled) is None
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "python3 task.py > out.txt",
+        'echo x > "$OUT"',
+        "ls | xargs rm",
+        "cd $X && echo x > out.txt",
+        "uv run pytest",
+        "sed -n 'w /tmp/copy' task.py",
+        'for f in *.txt; do rm "$f"; done',
+        "echo 'unterminated",
+    ],
+)
+def test_bash_with_unresolvable_write_targets_is_denied_with_next_action(work: pathlib.Path, command: str) -> None:
+    decision = _decide(work, "Bash", {"command": command})
+
+    assert decision is not None
+    reason = decision["hookSpecificOutput"]["permissionDecisionReason"]
+    assert decision["hookSpecificOutput"]["permissionDecision"] == "deny"
+    assert "静的に確かめられない" in reason and "次の操作:" in reason and "Edit・Write" in reason
+
+
+def test_hook_denies_when_the_decision_fails(work: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys) -> None:
+    def broken(*_args: object) -> None:
+        raise RecursionError("too deep")
+
+    monkeypatch.setattr(subject_write_guard, "decide", broken)
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps({"tool_name": "Bash", "tool_input": {"command": "ls"}})))
+
+    assert subject_write_guard.main(["--root", str(work)]) == 2
+    assert "拒否" in capsys.readouterr().err
 
 
 def test_symlink_escaping_the_workspace_is_denied(work: pathlib.Path) -> None:
@@ -172,3 +207,45 @@ def test_scan_reports_codex_file_changes_and_patches(work: pathlib.Path) -> None
         (3, "apply_patch", [str(outside)]),
         (4, "Bash", [str(outside)]),
     ]
+
+
+def test_scan_reports_unresolvable_bash_executed_by_claude(work: pathlib.Path, tmp_path: pathlib.Path) -> None:
+    records = [
+        {"type": "system", "subtype": "init", "cwd": str(work), "session_id": "s"},
+        {
+            "type": "assistant",
+            "message": {
+                "content": [
+                    {"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "python3 build.py"}},
+                    {"type": "tool_use", "id": "t2", "name": "Bash", "input": {"command": "ls"}},
+                    {"type": "tool_use", "id": "t3", "name": "Bash", "input": {"command": "node gen.js"}},
+                ]
+            },
+        },
+        {
+            "type": "user",
+            "message": {
+                "content": [
+                    {"type": "tool_result", "tool_use_id": "t1", "content": "ok"},
+                    {"type": "tool_result", "tool_use_id": "t2", "content": "ok"},
+                    {"type": "tool_result", "tool_use_id": "t3", "is_error": True, "content": "denied"},
+                ]
+            },
+        },
+    ]
+    record = tmp_path / "subject.jsonl"
+    record.write_text("\n".join(json.dumps(line) for line in records), encoding="utf-8")
+
+    findings = subject_write_guard.scan_files([record], [work])
+
+    assert [(row["line"], row["command"]) for row in findings] == [(2, "python3 build.py")]
+    assert findings[0]["unresolved"]
+    message = subject_write_guard.describe(findings)
+    assert "作業領域の外への書き込み" not in message
+    assert "書込先を確かめられないまま実行されたBash" in message and "python3 build.py" in message
+
+
+def test_scan_leaves_unresolvable_codex_commands_to_the_sandbox(work: pathlib.Path) -> None:
+    records = [{"type": "item.completed", "item": {"type": "command_execution", "command": "python3 build.py", "exit_code": 0}}]
+
+    assert subject_write_guard.scan_records(records, [work], str(work)) == []

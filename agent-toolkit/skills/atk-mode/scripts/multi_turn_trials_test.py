@@ -279,6 +279,7 @@ def test_dialogue_without_user_reply_is_graded_without_user_session(tmp_path: pa
     assert process.returncode == 0, process.stderr
     assert result["status"] == "成立"
     assert "user" not in result["provenance"]["sessions"]
+    assert result["outside_writes"] is None
 
 
 def test_dialogue_with_user_reply_requires_user_session(tmp_path: pathlib.Path) -> None:
