@@ -12,6 +12,12 @@ NOT_ADOPTED_KINDS = ("非欠陥", "処置済み", "被覆", "所有範囲外", "
 
 UNRESOLVED_KIND = "引き継ぎ"
 
+RETIRED_KINDS = ("手順",)
+"""採る策から外した語。後に残る成果物を名指さずに書けたため外した。
+
+保存済みの記録の読み取りと、原因分析を変えない編集では受け付ける。 pyfltr: allow-comment
+"""
+
 PREVENTION_KINDS = (*ADOPTED_KINDS, *NOT_ADOPTED_KINDS, UNRESOLVED_KIND)
 
 # 語の直後を区切りに限り、「設計書」「文書化」のような語の一部の一致を除く。  pyfltr: allow-comment
@@ -33,6 +39,14 @@ KINDS_GUIDANCE = (
 
 def starts_with_kind(text: str) -> bool:
     return _KIND_HEAD.match(text.lstrip(_LEADING_DECORATION)) is not None
+
+
+_RETIRED_HEAD = re.compile("(?:" + "|".join(re.escape(kind) for kind in RETIRED_KINDS) + r")(?=$|[\s:：、。,（(*_`])")
+
+
+def retired_kind(text: str) -> str | None:
+    match = _RETIRED_HEAD.match(text.lstrip(_LEADING_DECORATION))
+    return match.group(0) if match is not None else None
 
 
 # 2つ目以降の策の語は、文の区切りの直後に置かれたものだけを数え、要旨の中の語と取り違えない。  pyfltr: allow-comment
