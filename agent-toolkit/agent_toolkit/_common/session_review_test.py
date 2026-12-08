@@ -258,6 +258,22 @@ def test_record_only_top_level_and_keep_identity(host, tmp_path, monkeypatch) ->
     assert len(session_review.pending()) == 2
 
 
+@pytest.mark.parametrize("host", ["claude", "codex"])
+def test_record_skips_evaluation_subject(host, tmp_path, monkeypatch) -> None:
+    payload = {
+        "hook_event_name": "SessionStart",
+        "session_id": "subject-id",
+        "transcript_path": str(tmp_path / "subject-id.jsonl"),
+        "cwd": str(tmp_path),
+    }
+    monkeypatch.setenv(session_review.EVALUATION_SUBJECT_ENV, "1")
+    assert not session_review.record(payload, host=host)
+    assert not session_review.pending()
+    monkeypatch.delenv(session_review.EVALUATION_SUBJECT_ENV)
+    assert session_review.record(payload, host=host)
+    assert [item["session_id"] for item in session_review.pending()] == ["subject-id"]
+
+
 @pytest.mark.parametrize("transcript", [None, "", 123, "digest-benchmark.jsonl"])
 def test_claude_record_requires_preparable_transcript(transcript: object) -> None:
     """記録先の無いClaude入力を待ちへ追加せず、準備不能な再試行を防ぐ。"""

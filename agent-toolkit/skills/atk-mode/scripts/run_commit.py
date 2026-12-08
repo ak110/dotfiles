@@ -49,6 +49,7 @@ _PREK_HOOK = re.compile(
     r"""(?: --config="\.pre-commit-config\.yaml")? -- "\$@"\n{1,2}"""
 )
 _HOOK_CONFIG = ".pre-commit-config.yaml"
+_SESSION_HANG_SECONDS = 120.0
 _PYFLTR_HOOK_ENTRY = "uv run --project . --frozen python scripts/pyfltr_precommit.py --hook"
 _COMMIT_HOOKS = (
     "pre-commit",
@@ -206,11 +207,47 @@ def _interrupt(process: subprocess.Popen[bytes]) -> None:
         for target in targets:
             with contextlib.suppress(psutil.NoSuchProcess):
                 target.send_signal(signal.SIGINT)
-        alive = process_tree.wait_until_released(targets, timeout=process_tree.RECLAIM_TIMEOUT_SECONDS)
+        alive = _wait_for_session(process.pid, targets)
         result = process_tree.stop_tree(None, known=alive, pins=pins)
         if residual := result.descriptions():
             raise process_tree.ReclaimError(residual, result.targets, context="git commit interruption")
         process.wait(timeout=process_tree.RECLAIM_TIMEOUT_SECONDS)
+
+
+def _wait_for_session(session: int, targets: list[psutil.Process]) -> list[psutil.Process]:
+    """commitのセッションが空になるまで待ち、残った対象を返す。
+
+    SIGINTを受けたgitは先に終わり、prekは退避の復元（`git apply`）を後から起動して親を失っても続けるため、
+    根や列挙済みの対象の終了は復元の完了を意味しない。復元の所要は負荷で延びるので、
+    セッションに残る全てのプロセスの終了を待ち、上限はハングの検出だけに使う。
+
+    pyfltr: allow-comment
+    """
+    deadline = time.monotonic() + _SESSION_HANG_SECONDS
+    while True:
+        members = [*targets, *_session_members(session)]
+        alive = process_tree.wait_until_released(members, timeout=0)
+        if not any(_in_session(member, session) for member in alive) or time.monotonic() >= deadline:
+            return alive
+        time.sleep(0.05)
+
+
+def _session_members(session: int) -> list[psutil.Process]:
+    members = []
+    for pid in psutil.pids():
+        if pid == os.getpid():
+            continue
+        with contextlib.suppress(psutil.Error, OSError):
+            if os.getsid(pid) == session:
+                members.append(psutil.Process(pid))
+    return members
+
+
+def _in_session(process: psutil.Process, session: int) -> bool:
+    try:
+        return os.getsid(process.pid) == session
+    except OSError:
+        return False
 
 
 def _term_as_interrupt(_number: int, _frame: object) -> None:

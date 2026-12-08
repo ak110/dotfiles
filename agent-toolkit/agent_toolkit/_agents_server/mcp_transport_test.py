@@ -25,6 +25,7 @@ from mcp.client.stdio import StdioServerParameters, stdio_client
 
 from agent_toolkit._agents_server import (
     logging_config,
+    service_forward,
     service_transport,
 )
 from agent_toolkit._common import (
@@ -108,6 +109,8 @@ class _LaunchedServer:
             LOCALAPPDATA=str(tmp_path),
             TMPDIR=str(tmp_path / "tmp"),
         )
+        # pyfltr: allow-comment 負荷で延びた起動がreadyの期限で失敗しないよう期限を外す。ハングはpytestの打ち切りで止める。
+        env[service_forward.READY_UNBOUNDED_ENV] = "1"
         (tmp_path / "tmp").mkdir(parents=True, exist_ok=True)
         search_path = os.pathsep.join(
             directory for directory in os.get_exec_path(host_environment) if pathlib.Path(directory).name != "shims"
