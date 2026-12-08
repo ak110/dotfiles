@@ -56,7 +56,10 @@ def item_line(item: Mapping[str, Any]) -> str:
     body = item.get("body") or "（本文なし）"
     line = f"{head} 担当 {item.get('session')} のturnが終わった。状態 {item.get('status')}。本文 {body}"
     if notices := item.get("notices"):
-        line += f"\n  同じ回収で届いた通知（返却の本文とは別）: {notices}"
+        line += (
+            f"\n  同じ回収で届いた通知（返却の本文とは別）: {notices}"
+            "\n  通知のファイルも読み、返却に無い事項（後から失敗したCIのjobなど）にも対処する。"
+        )
     if action := item.get("next_action"):
         line += "\n  次の操作（atk agents waitの案内）: " + str(action).replace("\n", "\n  ")
     if count := item.get("improvements"):
