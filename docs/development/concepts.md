@@ -4,14 +4,15 @@
 設計・方式・手順・手段・検証の範囲・既定値などの技術判断は、エージェントが今の要件とQCDで決め、本文書には置かない。
 技術判断の理由と防いでいた害は[design.md](design.md)の索引から選ぶ設計資料と、commit本文（`git log --grep`）にある。
 実行時に従う規範は入口のスキル`agent-toolkit:atk-mode`と場面ごとのスキルが定め、本文書は規範本文を代替しない。
-記述が現行規範と矛盾する場合は現行規範を正とし、本文書側を更新する。
+本文書の記録の誤りは原資料（発話、回答、commit本文）と照合して直す。
+規範が有効なユーザーの決定と一致しない時は、決定を規範に合わせて書き換えず、`agent-toolkit:atk-mode/SKILL.md`「方針が衝突した時」に従って解く。
 各項目は内容を規範述語で直接書き、「決まった」「確定した」のような決定イベントの報告として書かない。
 経緯を述べる場合は行為者（ユーザーなど）を明示し、時期・契機・出典は括弧書きで添える。
 エージェント向け文書の編集前に、本文書と[運用と実行環境の決定](concepts-operations.md)の全文を読み、ユーザーの決定を失わせないかを確かめる。
 本文書は判断・品質・文書・確認の決定を、運用と実行環境の決定は分冊が持つ。
 箇条書きは決定の要旨で、本文は各見出しのリンク先にある。
 
-主題を補う記録: [承認の範囲](concepts-approval.md)、[確認の提示と経緯](concepts-confirmation-format.md)、[規範文書の知識と手順](concepts-document-knowledge.md)、[品質基準の独立提供](concepts-quality-ownership.md)、[委譲の分担と入力](concepts-delegation.md)、[WIの完成条件と本文](concepts-wi-content.md)。
+主題を補う記録: [承認の範囲](concepts-approval.md)、[確認の提示と経緯](concepts-confirmation-format.md)、[規範文書の知識と手順](concepts-document-knowledge.md)、[品質基準の独立提供](concepts-quality-ownership.md)、[委譲先の出力言語](concepts-delegation.md)、[WIの完成条件と本文](concepts-wi-content.md)。
 
 ## [完遂と縮退の禁止](concepts-completion.md#完遂と縮退の禁止)
 
@@ -29,8 +30,8 @@
 
 ## [process-loopの設計コンセプト](concepts-process-loop.md#常駐するオーケストレーターの目的関数)
 
-- オーケストレーターは`agent-toolkit:process-loop`スキルの目的関数とユーザーの資源の制約に照らして判断する。
-- 解除まで続けるユーザーの指示はオーケストレーターの交代で失わせない（2026年12月8日のユーザー是正「その場で対処しただけだといずれ再発するでしょ」）。
+- オーケストレーターは`agent-toolkit:process-loop`スキルの目的関数とユーザーの資源の制約に照らして判断し、その判断をコードで置き換えない。
+- 解除まで続けるユーザーの指示はオーケストレーターの交代で失わせない（2026年12月8日のユーザー是正「その場で対処しただけだといずれ再発するでしょ」。送り方と保存先は[/interveneからオーケストレーターへの伝え方](design-process-loop-llm-orchestrator.md#interveneからオーケストレーターへの伝え方)）。
 
 ## [計画と実行の運用](concepts-planning.md#計画と実行の運用)
 
@@ -41,7 +42,7 @@
 
 - process-wiは処理可能な全件を扱う。
   3時間は配分と工程改善の目標とし、対象の選定に使わない。
-- レーン数の上限`floor((WI数+9)/10)`には初回候補数、追加時には処理中とこれから処理するWIの総数を使い、時間・不可分成分による例外は設けない。
+- レーン数の上限`floor((WI数+9)/10)`には時間・不可分成分・処理中の追加による例外を設けない（数えるWIの範囲は`agent-toolkit:process-wi/SKILL.md`「レーン分けと配分」）。
 - 所要時間とコストの交換ではコストを強く重視し、巨大WIだけを具体的な根拠とユーザー承認で時間目標から除外できる。
 
 ## [付帯作業の単位](concepts-incidental-work.md#付帯作業の単位)

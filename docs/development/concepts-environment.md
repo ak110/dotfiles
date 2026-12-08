@@ -7,9 +7,9 @@
   表示できる範囲の情報をすべて含める。
   秘匿値が現れ得ることを理由に、ツール呼び出しの引数、コマンド文字列その他の入力を表示から除かない
   （2026年9月15日、ユーザーの発話）。
-- `atk wi process-loop`は、オーケストレーターが柔軟に采配して単位時間あたりのWI処理数を上げることを目的とする。
-  ユーザーは`atk serve`のprocess-loop画面でオーケストレーターの発話を時系列で読み、指示は自分で起動した`/intervene`の会話から`tell`で伝える
-  （2026年12月6日、ユーザーが承認。設計は`design-process-loop-llm-orchestrator.md`）。
+- ユーザーは`atk serve`のprocess-loop画面でオーケストレーターの発話を時系列で読み、指示は自分で起動した`/intervene`の会話から伝える。
+  `atk wi process-loop tell`を実行するのはその会話のエージェントで、ユーザーは直接実行しない
+  （2026年12月6日、ユーザーが承認。伝え方と継続指示の保存は[/interveneからオーケストレーターへの伝え方](design-process-loop-llm-orchestrator.md#interveneからオーケストレーターへの伝え方)、判断の主体は[process-loopの設計コンセプト](concepts-process-loop.md)）。
 - 同一の変更がpushとPR/MRで重複してCIを起動することを避ける1回限りのCIスキップは許可の対象とする。
   リポジトリまたは組織のチェック設定を変える操作（必須チェックの解除、branch protectionの変更、ワークフローの無効化）は、この許可に含めない
   （2026年9月17日、ユーザーの発話。一時的にCI無効でpushする手順を持つプロジェクトがあるため）。
