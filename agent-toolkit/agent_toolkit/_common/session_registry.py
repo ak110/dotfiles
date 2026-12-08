@@ -113,14 +113,6 @@ def registry_directory(state_root: pathlib.Path | None = None) -> pathlib.Path:
     return _session_launchers.registry_directory(_state_paths.state_dir() if state_root is None else state_root)
 
 
-def delegation_children(*, state_root: pathlib.Path) -> dict[str, list[str]]:
-    children: dict[str, list[str]] = {}
-    for path in registry_directory(state_root).glob("*.json"):
-        if _session_launchers.valid_launcher(path.stem) and (launcher := _session_launchers.read_launcher(path)):
-            children.setdefault(launcher, []).append(path.stem)
-    return children
-
-
 @contextlib.contextmanager
 def registry_lock(session_id: str, *, state_root: pathlib.Path | None = None) -> Generator[None]:
     """公開・比較更新・掃引をsession単位で直列化する。登録簿の無い7日超の実体だけ掃引が消す。  pyfltr: allow-comment"""

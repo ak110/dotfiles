@@ -682,7 +682,7 @@ async def test_used_percent_is_shown_as_a_rounded_integer(
     page = screen_harness.page
     await page.goto(screen_harness.base_url + "/usage")
     section = page.locator("#usage-content .metric-section").filter(has_text="Claude（browser-test）")
-    await playwright.async_api.expect(section.locator(".metric-value").first).to_have_text("使用率 57%")
+    await playwright.async_api.expect(section.locator(".metric-percent").first).to_have_text("使用率 57%")
 
 
 async def test_codex_fast_mode_row_shows_the_last_start_decision(
@@ -789,10 +789,10 @@ async def test_value_less_five_hour_event_does_not_hide_the_usage_of_the_same_wi
     await expect(row).to_have_count(1)
     await _shot(page, f"usage-five-hour-{newer}")
     if newer == "none":
-        await expect(row.locator(".metric-value")).to_have_text("使用率 不明")
+        await expect(row.locator(".metric-percent")).to_have_text("使用率 不明")
         await expect(row.get_by_role("progressbar")).to_have_count(0)
     else:
-        await expect(row.locator(".metric-value")).to_have_text("使用率 46%")
+        await expect(row.locator(".metric-percent")).to_have_text("使用率 46%")
         await expect(row.get_by_role("progressbar")).to_have_attribute("value", "46")
 
 
@@ -838,4 +838,4 @@ async def test_host_merge_shows_the_most_recently_read_usage_of_the_same_window(
     section = page.locator("#usage-content .metric-section").filter(has_text="Claude（browser-test・host-0")
     row = section.locator("article.metric-row").filter(has=page.get_by_role("heading", name="5時間"))
     await expect(section).to_contain_text("・".join(hosts))
-    await expect(row.locator(".metric-value")).to_have_text("使用率 46%")
+    await expect(row.locator(".metric-percent")).to_have_text("使用率 46%")

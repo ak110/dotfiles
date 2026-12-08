@@ -494,6 +494,20 @@ class RecordChangeTracker:
         self._list_invalid = True
 
         self._list_appended: set[str] = set()
+        self._paths_generation = 0
+        self._seen_paths: set[str] = set()
+
+    def paths_generation(self) -> int:
+        with self._lock:
+            return self._paths_generation
+
+    def _note_path(self, key: str | None) -> None:
+        with self._lock:
+            if key is None:
+                self._paths_generation += 1
+            elif key not in self._seen_paths:
+                self._seen_paths.add(key)
+                self._paths_generation += 1
 
     def take_list_changes(self) -> tuple[bool, frozenset[str]]:
         with self._lock:
@@ -534,10 +548,12 @@ class RecordChangeTracker:
         if engine is None:
             return
         if not path.name.endswith(RECORD_SUFFIX):
+            self._note_path(None)
             self._note_list_change()
             self._schedule(refresh=True)
             return
         key = str(path)
+        self._note_path(key)
         with self._lock:
             known = self._listed.get(key)
         if known:
@@ -560,6 +576,8 @@ class RecordChangeTracker:
             return
         key = str(path)
         with self._lock:
+            self._seen_paths.discard(key)
+            self._paths_generation += 1
             known = self._listed.pop(key, None)
         if known is False:
             return
@@ -567,6 +585,7 @@ class RecordChangeTracker:
         self._schedule(refresh=True)
 
     def structure_changed(self) -> None:
+        self._note_path(None)
         self._note_list_change()
         self._schedule(refresh=True)
 

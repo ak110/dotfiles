@@ -190,7 +190,9 @@ SSH_CREATIONFLAGS = windows_job.CREATE_NO_WINDOW if sys.platform == "win32" else
 
 
 async def run_ssh(cmd: list[str], timeout: float) -> tuple[int, bytes, bytes]:
-    proc = await asyncio.create_subprocess_exec(
+    from agent_toolkit._atk.serve import ssh_mux  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+
+    proc = await ssh_mux.create_process(
         *cmd,
         stdin=asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.PIPE,
@@ -346,6 +348,48 @@ def _uv_run_python(python: str, *, offline: bool) -> list[str]:
         "python",
         "-B",
     ]
+
+
+def mux_server_argv(python: str) -> list[str]:
+    """集約したSSH接続の多重化サーバーを起動するargv要素列を返す。  pyfltr: allow-comment
+
+    多重化サーバーは標準ライブラリだけを使うため、`--with`の依存も索引への照会も要らず、専用キャッシュだけで起動する。
+    本体は標準入力の1行目でbase64として受け取り、コマンド行の長さとシェルの記号の制約（`remote_command_argv`）を避ける。
+    """
+    bootstrap = "import base64, sys; exec(compile(base64.b64decode(sys.stdin.buffer.readline()), 'atk-ssh-mux', 'exec'))"
+    return [
+        "uv",
+        "run",
+        "--cache-dir",
+        _HELPER_UV_CACHE,
+        "--offline",
+        "--no-project",
+        "--no-python-downloads",
+        "--python",
+        python,
+        "python",
+        "-B",
+        "-c",
+        f'"{bootstrap}"',
+    ]
+
+
+async def mux_pythons(host: str, deadline: float) -> typing.AsyncGenerator[str]:
+    """多重化サーバーを起動するPythonの候補を、前回に起動できたもの、照会の結果の順に返す。  pyfltr: allow-comment
+
+    照会は集約した接続より前に直接のSSHで行う。`deadline`はイベントループの時刻で、照会の期限は`_resolved_pythons`に従う。
+    """
+    remembered = _remote_pythons.get(host)
+    if remembered is not None:
+        yield remembered
+    async with contextlib.aclosing(_resolved_pythons(host, ssh_options=SSH_SESSION_OPTIONS, deadline=deadline)) as pythons:
+        async for python in pythons:
+            if python != remembered:
+                yield python
+
+
+def remember_python(host: str, python: str) -> None:
+    _remote_pythons[host] = python
 
 
 def remote_command_argv(bootstrap: str, op: str, args: list[str], *, python: str, offline: bool) -> list[str]:
@@ -556,7 +600,9 @@ async def start_resident_helper(
     options, remaining, socket = await _shared_ssh_options(host, ssh_options, _PREPARE_TIMEOUT_SEC)
     python, _ = await _launch(host, options, ["-c", "pass"], timeout=remaining)
 
-    proc = await asyncio.create_subprocess_exec(
+    from agent_toolkit._atk.serve import ssh_mux  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+
+    proc = await ssh_mux.create_process(
         "ssh",
         *options,
         host,

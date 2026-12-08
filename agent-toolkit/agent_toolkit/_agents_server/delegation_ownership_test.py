@@ -37,6 +37,7 @@ from agent_toolkit._agents_server import delegation_ownership as ownership
 from agent_toolkit._agents_server.manager import AgentsServerManager
 from agent_toolkit._agents_server.service_publication_test import _coordinator
 from agent_toolkit._common import (
+    registry_index,
     runtime_environment,
     session_activity,
     session_registry,
@@ -68,6 +69,17 @@ def test_two_successors_cannot_take_the_same_child(tmp_path):
     chosen = grants[0]
     assert ownership.lookup("child", tmp_path) == chosen
     assert ownership.children(chosen.owner, tmp_path) == [chosen]
+
+
+def test_lookup_many_answers_like_lookup_for_each_session(tmp_path, monkeypatch):
+    assert not ownership.lookup_many(["child-0"], tmp_path)
+    moved = [f"child-{index}" for index in range(0, 7, 2)]
+    for identifier in moved:
+        assert ownership.move(identifier, previous="former", successor="next", source=("initial", "root.json"), root=tmp_path)
+    monkeypatch.setattr(ownership, "_LOOKUP_CHUNK", 3)
+    asked = [f"child-{index}" for index in range(8)]
+    found = ownership.lookup_many(asked, tmp_path)
+    assert found == {identifier: ownership.lookup(identifier, tmp_path) for identifier in moved}
 
 
 def test_next_handoff_preserves_physical_parent(tmp_path):
@@ -112,7 +124,7 @@ async def test_partial_batch_transfer_refreshes_statusline(tmp_path, monkeypatch
     monkeypatch.setattr(handoff, "_require_predecessor", AsyncMock())
     monkeypatch.setattr(handoff, "_physical_parent", lambda _: "former")
     monkeypatch.setattr(handoff, "_wait_source", lambda *_: ("former", "root.json"))
-    monkeypatch.setattr(session_registry, "delegation_children", lambda **_: {"former": children})
+    monkeypatch.setattr(registry_index, "delegation_children", lambda **_: {"former": children})
 
     def resolve(child, **_):
         if child == "second" and not conflict:

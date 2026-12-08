@@ -41,7 +41,7 @@ def test_project_verification_can_check_saved_success_without_claiming_slot(
 
     launches = []
 
-    def command(_record, _state, key, argv, cwd, *, timeout, shared_slot=None):
+    def command(_record, _state, key, argv, cwd, *, timeout, shared_slot=None, narrow_from=None):
         launches.append((key, argv, cwd, timeout, shared_slot))
 
     monkeypatch.setattr(lane_integration_input, "integration_command", command)

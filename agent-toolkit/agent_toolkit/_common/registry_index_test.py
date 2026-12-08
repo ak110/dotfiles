@@ -47,6 +47,11 @@ def test_parent_child_queries_follow_record_rewrites(tmp_path: pathlib.Path) -> 
     ]
     _settle(*paths)
     assert registry_index.child_session_ids("parent", state_root=tmp_path) == ("child",)
+    assert registry_index.delegation_children(state_root=tmp_path) == {
+        "parent": ["child"],
+        "child": ["grandchild"],
+        "other": ["unrelated"],
+    }
     assert registry_index.descendant_session_ids({"parent"}, state_root=tmp_path) == {"parent", "child", "grandchild"}
 
     paths[2].unlink()

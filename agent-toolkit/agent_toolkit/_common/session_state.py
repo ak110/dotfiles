@@ -17,7 +17,9 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import hashlib
 import json
+import os
 import pathlib
 import sys
 import tempfile
@@ -26,9 +28,11 @@ from collections.abc import Callable, Generator
 
 from agent_toolkit._common import state_paths
 from agent_toolkit._common import transcript as _transcript
+from agent_toolkit._common.agy_records import is_agy_entry
 from agent_toolkit._common.atomic_file import atomic_write as _atomic_write
 from agent_toolkit._common.file_lock import acquire_lock as _acquire_lock
 from agent_toolkit._common.file_lock import release_lock as _release_lock
+from agent_toolkit._common.json_lines import split_joined_line, split_lines
 lazy from agent_toolkit._common import session_activity
 
 _FILENAME_PREFIX = "claude-agent-toolkit-"
@@ -37,6 +41,8 @@ _LOCK_SUFFIX = ".lock"
 _INHERITED_FROM_SESSION_KEY = "inherited_from_session_id"
 _WARN_NOTICE_COUNTS_KEY = "warn_notice_counts"
 _TRANSCRIPT_SESSION_ID_KEYS = ("sessionId", "session_id")
+_SCAN_CURSOR_SUFFIX = ".inherit-scan.json"
+_SCAN_ANCHOR_BYTES = 128
 
 STALE_STATE_MAX_AGE_SECONDS = 14 * 24 * 60 * 60
 """状態ファイルを回収するまでの経過時間。
@@ -169,23 +175,7 @@ def inherit_state_from_transcript(session_id: str, transcript_path: str) -> bool
             if target.exists():
                 return False
         candidates: dict[str, dict] = {}
-        for line in _transcript.read_transcript_lines(transcript_path) or []:
-            try:
-                entry = json.loads(line)
-            except json.JSONDecodeError, ValueError:
-                continue
-            if not isinstance(entry, dict):
-                continue
-            predecessor = next(
-                (
-                    value
-                    for key in _TRANSCRIPT_SESSION_ID_KEYS
-                    if isinstance((value := entry.get(key)), str) and value and value != session_id
-                ),
-                None,
-            )
-            if predecessor is None or predecessor in candidates:
-                continue
+        for predecessor in _transcript_predecessors(session_id, transcript_path, target):
             predecessor_path = state_path(predecessor)
             if predecessor_path.parent != target.parent:
                 continue
@@ -207,6 +197,91 @@ def inherit_state_from_transcript(session_id: str, transcript_path: str) -> bool
             return True
     except OSError:
         return False
+
+
+def _scan_cursor_path(target: pathlib.Path) -> pathlib.Path:
+    """継承元の探索で読んだ位置の保存先。  pyfltr: allow-comment
+
+    名前が状態ファイルと同じ形のため、期限切れの回収の対象に含まれる。
+    """
+    return target.with_name(f"{target.name.removesuffix(_FILENAME_SUFFIX)}{_SCAN_CURSOR_SUFFIX}")
+
+
+def _transcript_predecessors(session_id: str, transcript_path: str, target: pathlib.Path) -> list[str]:
+    """記録に現れた別の会話IDを出現順に返し、読んだ位置を次の呼び出しへ残して追記分だけを読む。  pyfltr: allow-comment
+
+    状態ファイルが無い会話では、hookが呼ばれるたびに継承元を探す。
+    大きな記録を毎回全体から読み直さないよう、読み終えた完全な行の位置と、そこまでに見た会話IDを保存する。
+    記録の置き換え（識別子か直前の内容の不一致、縮小）を検知したら先頭から読み直す。
+    Antigravityの記録を変換した行は会話IDの鍵を持たないため、変換前の行は継承元の候補から外す。
+    """
+    try:
+        stat = os.stat(transcript_path)
+    except OSError, ValueError:
+        return []
+    identity = [transcript_path, stat.st_dev, stat.st_ino]
+    cursor_path = _scan_cursor_path(target)
+    try:
+        cursor = json.loads(cursor_path.read_text(encoding="utf-8"))
+    except OSError, ValueError:
+        cursor = {}
+    if not isinstance(cursor, dict):
+        cursor = {}
+    offset, seen = cursor.get("offset"), cursor.get("predecessors")
+    if (
+        cursor.get("identity") != identity
+        or not isinstance(offset, int)
+        or not 0 <= offset <= stat.st_size
+        or not isinstance(seen, list)
+        or not all(isinstance(value, str) for value in seen)
+    ):
+        offset, seen = 0, []
+    anchor = max(0, offset - _SCAN_ANCHOR_BYTES)
+    data = _transcript.read_transcript_bytes(transcript_path, offset=anchor)
+    if data is None:
+        return []
+    if offset and hashlib.sha256(data[: offset - anchor]).hexdigest() != cursor.get("anchor"):
+        data = _transcript.read_transcript_bytes(transcript_path)
+        if data is None:
+            return []
+        anchor, offset, seen = 0, 0, []
+    body = data[offset - anchor :]
+    complete = offset + body.rfind(b"\n") + 1
+    seen = _add_predecessors(list(seen), split_lines(body[: complete - offset]), session_id)
+    predecessors = _add_predecessors(list(seen), split_lines(body[complete - offset :]), session_id)
+    state = {
+        "identity": identity,
+        "offset": complete,
+        "anchor": hashlib.sha256(data[max(0, complete - anchor - _SCAN_ANCHOR_BYTES) : complete - anchor]).hexdigest(),
+        "predecessors": seen,
+    }
+    if state != cursor:
+        with contextlib.suppress(OSError):
+            _atomic_write(cursor_path, json.dumps(state, ensure_ascii=False))
+    return predecessors
+
+
+def _add_predecessors(predecessors: list[str], lines: list[bytes], session_id: str) -> list[str]:
+    for raw in lines:
+        entry: object
+        try:
+            entry = json.loads(raw.decode("utf-8"))
+        except ValueError:
+            joined = split_joined_line(raw)
+            entry = joined[1] if joined is not None else None
+        if not isinstance(entry, dict) or is_agy_entry(entry) and "_agy_original" not in entry:
+            continue
+        predecessor = next(
+            (
+                value
+                for key in _TRANSCRIPT_SESSION_ID_KEYS
+                if isinstance((value := entry.get(key)), str) and value and value != session_id
+            ),
+            None,
+        )
+        if predecessor is not None and predecessor not in predecessors:
+            predecessors.append(predecessor)
+    return predecessors
 
 
 def update_state(session_id: str, mutator: Callable[[dict], dict | None], *, state_root: pathlib.Path | None = None) -> bool:

@@ -209,6 +209,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
             "{{integrated_head_short}}・{{completed_at}}・{{lane_seconds}}を確定値で展開する。"
             "{{expand-file:ABS}}はテンプレートABSへ確定値を展開したファイルの絶対パスへ置き換わるため、"
             "--note-fileなどファイルを受け取る引数に使う（--noteには使わない）。"
+            "--note-fileへ直接渡したファイルの中身は置き換わらないため、参照を残すとadopt・rejectが拒否する。"
             "実装なしのplans/wisにはno_merge:trueを指定する。"
         ),
     )

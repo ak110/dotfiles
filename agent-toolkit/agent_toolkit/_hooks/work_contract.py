@@ -13,7 +13,7 @@ from agent_toolkit._hooks import notice as notice_module
 from agent_toolkit._hooks.notice import NoticeText, resolve_notice
 lazy from agent_toolkit._agents_server import delegation_ownership
 lazy from agent_toolkit._atk import managed_temp
-lazy from agent_toolkit._common import markdown_headings, session_registry, state_paths
+lazy from agent_toolkit._common import markdown_headings, registry_index, session_registry, state_paths
 lazy from agent_toolkit._hooks.notice_render import delegated_work_contract_notice
 
 RECORD_NAME = "work-contract.md"
@@ -238,7 +238,7 @@ def length_notice(path: pathlib.Path, body: str) -> str:
 
 def owned_delegations(session_id: str) -> set[str]:
     state_root = state_paths.state_dir()
-    physical = set(session_registry.delegation_children(state_root=state_root).get(session_id, []))
+    physical = set(registry_index.delegation_children(state_root=state_root).get(session_id, []))
     outgoing = {grant.session_id for grant in delegation_ownership.physical_children(session_id) if grant.owner != session_id}
     incoming = {grant.session_id for grant in delegation_ownership.children(session_id)}
     return (physical - outgoing) | incoming

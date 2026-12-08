@@ -78,6 +78,7 @@ function usageProgress(title, fraction, warned) {
   progress.max = 100;
   progress.value = fraction;
   progress.setAttribute("aria-label", `${title}の使用率`);
+  progress.title = `使用率 ${percent.format(fraction / 100)}`;
   if (warned) progress.dataset.warning = "";
   return progress;
 }
@@ -89,6 +90,7 @@ function windowTrack(row, title, fraction, duration, resetAt, now, reached = fal
   const bar = element("div", "", "metric-track");
   if (Number.isFinite(fraction)) bar.append(usageProgress(title, fraction, reached));
   const segments = duration === 7 * DAY ? 7 : duration === 5 * 3600 ? 5 : 0;
+  if (segments === 5) bar.dataset.period = "five-hour";
   for (let index = 1; index < segments; index += 1) {
     const tick = element("span", "", "metric-tick");
     tick.style.insetInlineStart = `${100 * index / segments}%`;
@@ -124,6 +126,14 @@ function mergedWindow(windows) {
   return {...latest, used_percent: reading.used_percent, usage_observed_at: measuredAt(reading)};
 }
 
+// pyfltr: allow-comment 枠の名前を主に、使用率は同じ行の補助の文字に下げる。値はバーのツールチップと読み上げでも得られる。
+function rowHead(heading, percentText) {
+  const head = element("div", "", "metric-row-head");
+  head.append(heading);
+  if (percentText) head.append(element("span", percentText, "metric-percent"));
+  return head;
+}
+
 function quota(window, now, id, prediction, sharedPeriod) {
   const row = element("article", "", "list-row metric-row");
   const title = quotaName(window);
@@ -132,17 +142,13 @@ function quota(window, now, id, prediction, sharedPeriod) {
   heading.setAttribute('aria-label', sharedPeriod ? rowTitle : title);
   heading.id = id;
   heading.tabIndex = -1;
-  row.append(heading);
   const fraction = window.used_percent;
   const measured = Number.isFinite(fraction);
-  if (measured || window.engine === "claude") {
-    const reading = element("div", "", "metric-reading");
-    reading.append(element("span", measured ? `使用率 ${percent.format(fraction / 100)}` : "使用率 不明", "metric-value"));
-    row.append(reading);
-  }
+  const percentText = measured ? `使用率 ${percent.format(fraction / 100)}` : window.engine === "claude" ? "使用率 不明" : "";
+  row.append(rowHead(heading, percentText));
   windowTrack(row, sharedPeriod ? rowTitle : title, measured ? fraction : null, window.duration_seconds, window.resets_at, now,
     ["reached", "exhausted"].includes(prediction.kind));
-  values(row, [["次回リセット", resetTime(window.resets_at, now)]]);
+  if (Number.isFinite(window.resets_at)) values(row, [["次回リセット", resetTime(window.resets_at, now)]]);
   const forecastLabel = measured || prediction.kind === "reached" ? forecastText(prediction) : "";
   if (forecastLabel) {
     const warning = ["reached", "exhausted"].includes(prediction.kind);
@@ -657,17 +663,12 @@ function renderAntigravity(result) {
       const heading = element("h5", title);
       heading.id = id;
       heading.tabIndex = -1;
-      row.append(heading);
       const expired = Number.isFinite(window.resets_at) && window.resets_at <= now;
       const showRemaining = Number.isFinite(window.remaining_fraction) && !expired;
-      if (showRemaining) {
-        const reading = element("div", "", "metric-reading");
-        reading.append(element("span", `使用率 ${percent.format(1 - window.remaining_fraction)}`, "metric-value"));
-        row.append(reading);
-      }
+      row.append(rowHead(heading, showRemaining ? `使用率 ${percent.format(1 - window.remaining_fraction)}` : ""));
       windowTrack(row, `${name}・${title}`, showRemaining ? 100 * (1 - window.remaining_fraction) : null,
         duration, window.resets_at, now);
-      if (!expired) values(row, [["次回リセット", resetTime(window.resets_at, now)]]);
+      if (!expired && Number.isFinite(window.resets_at)) values(row, [["次回リセット", resetTime(window.resets_at, now)]]);
       group.append(row);
     }
     content.append(group);

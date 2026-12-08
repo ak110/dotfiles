@@ -109,24 +109,28 @@ def test_state_cleanup_keeps_one_fixed_lock() -> None:
     assert {path.name for path in directory.iterdir()} == {".state.lock"}
 
 
-def test_transcript_preparation_keeps_shared_lock_available(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_transcript_preparation_keeps_shared_lock_available(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+    transcript = tmp_path / "record.jsonl"
+    transcript.write_text(json.dumps({"sessionId": "previous"}) + "\n", encoding="utf-8")
     assert update_state("previous", lambda _current: {"inherited": True})
     reading = threading.Event()
     release = threading.Event()
     mutation_done = threading.Event()
     inherited: list[bool] = []
 
-    def read_lines(_path: str) -> list[str]:
+    original = session_state._transcript.read_transcript_bytes
+
+    def read_bytes(path: str, *, offset: int = 0) -> bytes | None:
         reading.set()
         assert release.wait(timeout=5)
-        return [json.dumps({"sessionId": "previous"})]
+        return original(path, offset=offset)
 
     def mutate() -> None:
         update_state("other", lambda _current: {"updated": True})
         mutation_done.set()
 
-    monkeypatch.setattr("agent_toolkit._common.transcript.read_transcript_lines", read_lines)
-    preparation = threading.Thread(target=lambda: inherited.append(inherit_state_from_transcript("current", "record")))
+    monkeypatch.setattr(session_state._transcript, "read_transcript_bytes", read_bytes)
+    preparation = threading.Thread(target=lambda: inherited.append(inherit_state_from_transcript("current", str(transcript))))
     mutation = threading.Thread(target=mutate)
     preparation.start()
     try:
@@ -258,6 +262,62 @@ class TestStateInheritance:
         assert inherit_state_from_transcript("current", str(transcript)) is False
         assert read_state("current") == {}
         assert inherit_state_from_transcript("current", str(tmp_path / "missing.jsonl")) is False
+
+    def test_appended_predecessor_is_found_by_reading_only_new_bytes(
+        self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        update_state("previous", lambda current: {**current, "previous": True})
+        transcript = tmp_path / "transcript.jsonl"
+        first = json.dumps({"sessionId": "current", "padding": "x" * 500}) + "\n"
+        transcript.write_text(first, encoding="utf-8")
+        offsets: list[int] = []
+        original = session_state._transcript.read_transcript_bytes
+
+        def _recording(path: str, *, offset: int = 0) -> bytes | None:
+            offsets.append(offset)
+            return original(path, offset=offset)
+
+        monkeypatch.setattr(session_state._transcript, "read_transcript_bytes", _recording)
+
+        assert inherit_state_from_transcript("current", str(transcript)) is False
+        with transcript.open("a", encoding="utf-8") as stream:
+            stream.write(json.dumps({"sessionId": "previous"}) + "\n")
+
+        assert inherit_state_from_transcript("current", str(transcript)) is True
+        assert read_state("current")["inherited_from_session_id"] == "previous"
+        assert offsets == [0, len(first.encode()) - session_state._SCAN_ANCHOR_BYTES]
+
+    def test_unfinished_last_line_is_read_again_after_completion(self, tmp_path: pathlib.Path) -> None:
+        update_state("first", lambda current: {**current, "first": True})
+        update_state("second", lambda current: {**current, "second": True})
+        transcript = tmp_path / "transcript.jsonl"
+        complete = json.dumps({"sessionId": "first"}) + "\n"
+        transcript.write_text(complete + '{"sessionId": ', encoding="utf-8")
+
+        assert inherit_state_from_transcript("current", str(transcript)) is True
+        assert read_state("current")["inherited_from_session_id"] == "first"
+        delete_state("current")
+        with transcript.open("a", encoding="utf-8") as stream:
+            stream.write('"second"}\n')
+
+        assert inherit_state_from_transcript("current", str(transcript)) is False
+        assert read_state("current") == {}
+
+    def test_replaced_transcript_is_read_from_the_start(self, tmp_path: pathlib.Path) -> None:
+        update_state("first", lambda current: {**current, "first": True})
+        update_state("second", lambda current: {**current, "second": True})
+        transcript = tmp_path / "transcript.jsonl"
+        transcript.write_text(
+            "\n".join((json.dumps({"sessionId": "first"}), json.dumps({"sessionId": "second"}))) + "\n",
+            encoding="utf-8",
+        )
+        assert inherit_state_from_transcript("current", str(transcript)) is False
+
+        with transcript.open("r+", encoding="utf-8") as stream:
+            stream.write(json.dumps({"padding": "xxxx"}) + "\n" + json.dumps({"sessionId": "second"}) + "\n" * 8)
+
+        assert inherit_state_from_transcript("current", str(transcript)) is True
+        assert read_state("current")["inherited_from_session_id"] == "second"
 
 
 class TestDeleteState:
