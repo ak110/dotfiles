@@ -35,7 +35,8 @@ Codexへの配送手段を追加・変更する主体は、この対応で届か
 
 ユーザー単位の`*.local.md`と`~/.claude/CLAUDE.md`の2種類は実行ホストごとにユーザーが置くファイルであり、リポジトリから生成する`~/.codex/AGENTS.md`へ埋め込めない。
 dotfilesがホストを限って配る`*.local.md`もある。
-例は`.chezmoi-source/dot_claude/rules/ssh-peer-hosts.local.md.tmpl`で、`.chezmoidata.toml`の役割`ssh_peers`のホストだけに本文が出て、他のホストではファイルが作られない。
+例は`.chezmoi-source/dot_claude/rules/ssh-peer-hosts.local.md.tmpl`で、`.chezmoidata.toml`の`[ssh_rule]`の接続元（`sources`）だけに、接続先（`targets`）から自分を除いた接続方法が出て、他のホストではファイルが作られない。
+接続先と接続元を公開後の反映の認可（役割`ssh_peers`）と別に定めるのは、接続元だけのホスト（circe）へ規範を配っても認可を広げないためである。
 ホストごとに中身が違うため、これも同様に埋め込めない。
 読込指示は実行時のファイルの有無によらず共通であるため、プロジェクト直下の`.claude/rules/`と同じ手段を選ぶ。
 2026年10月6日に、`agents_server`で起動したCodexの委譲先が、`~/.claude/rules/`直下の`*.local.md`が使えないと定めたコマンドを実行して失敗した。
