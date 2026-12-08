@@ -54,10 +54,10 @@ def cmd_grep(args: argparse.Namespace, private_notes: pathlib.Path) -> int:
     matched = False
     for path, entry_repo, text, state, entry_type in _wi_entries.select_entries(
         private_notes,
-        status=args.status,
+        status=args.status or "active",
         target_repo=filter_repo,
-        entry_type=args.type,
-        answered=args.answered,
+        entry_type=args.type or "all",
+        answered=args.answered or "all",
         source=args.source,
         target_branch=target_branch,
         branch_settings=branch_settings,

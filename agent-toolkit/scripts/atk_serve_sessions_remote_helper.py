@@ -262,15 +262,25 @@ def _emit(payload: dict[str, typing.Any]) -> None:
         sys.stdout.flush()
 
 
-def _agents_payload(op: str) -> dict[str, typing.Any]:
+def _agent_listing(include_terminated: bool) -> list[dict[str, typing.Any]]:  # noqa: FBT001
     # セッション記録だけを読む起動では、エージェントの状態管理を読み込まない。pyfltr: allow-comment
     from agent_toolkit._agents_server.session_listing import serve_agent_listing  # pylint: disable=import-outside-toplevel
 
-    roots = serve_agent_listing(include_terminated=op == "agents-list-all")
+    return serve_agent_listing(include_terminated=include_terminated)
+
+
+def _agents_payload(
+    op: str,
+    tracker: session_watch.RecordChangeTracker | None = None,
+    record_index: agent_records.AgentRecordIndex | None = None,
+) -> dict[str, typing.Any]:
+    roots = _agent_listing(op == "agents-list-all")
+    claude_home, codex_home, ids = host_homes.claude_config_dir(), host_homes.codex_home(), agent_records.agent_ids(roots)
     try:
-        records = agent_records.locate_agent_records(
-            host_homes.claude_config_dir(), host_homes.codex_home(), agent_records.agent_ids(roots)
-        )
+        if record_index is None:
+            records = agent_records.locate_agent_records(claude_home, codex_home, ids)
+        else:
+            records = record_index.locate(claude_home, codex_home, ids, tracker)
     except OSError:
         records = None
     return {"roots": roots, "records": records}
@@ -287,6 +297,7 @@ def _handle_request(
     req: dict[str, typing.Any],
     tracker: session_watch.RecordChangeTracker | None = None,
     index: session_watch.RecordSummaryIndex | None = None,
+    record_index: agent_records.AgentRecordIndex | None = None,
 ) -> dict[str, typing.Any]:
     req_id = req.get("id")
     op = req.get("op")
@@ -296,7 +307,7 @@ def _handle_request(
         if op == "list":
             return {"type": "response", "id": req_id, "ok": True, **_list_payload(tracker, index)}
         if op in {"agents-list", "agents-list-all"}:
-            return {"type": "response", "id": req_id, "ok": True, **_agents_payload(op)}
+            return {"type": "response", "id": req_id, "ok": True, **_agents_payload(op, tracker, record_index)}
         if op == "search":
             payload = _search_payload(str(req.get("query", "")), tracker, index, str(req.get("paths", "")))
             return {"type": "response", "id": req_id, "ok": True, **payload}
@@ -360,9 +371,12 @@ def _serve() -> int:
     走査の列は索引を共有するため直列に保つ。応答の順序は要求と一致しなくてよく、呼び出し側はidで対応付ける。
     process-loopの集計はヘルパーのホストのatkを起動して最長50秒かかるため、さらに別の列で1件ずつ処理し、
     稼働の照会（5秒の上限）と記録の読み取りを待たせない。
+    エージェント一覧の識別子から記録パスへの対応は、変更監視が記録の集合の変化を観測するまで再利用する。
+    画面は一覧を数秒ごとに取得し直し、全記録の列挙は記録の総数に比例するためである。監視を起動できない時は要求ごとに列挙する。
     """
     watch, tracker = _start_watch()
     index = session_watch.RecordSummaryIndex()
+    record_index = agent_records.AgentRecordIndex() if watch is not None else None
     scans = concurrent.futures.ThreadPoolExecutor(max_workers=1)
     reads = concurrent.futures.ThreadPoolExecutor(max_workers=1)
     collects = concurrent.futures.ThreadPoolExecutor(max_workers=1)
@@ -370,7 +384,7 @@ def _serve() -> int:
 
     def respond(req: dict[str, typing.Any]) -> None:
         try:
-            _emit(_handle_request(req, tracker, index))
+            _emit(_handle_request(req, tracker, index, record_index))
         except BrokenPipeError:
             closed.set()
 

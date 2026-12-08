@@ -73,7 +73,7 @@ def test_skill_total_warns_above_target_and_fails_above_double(
     if severity == "warning":
         assert f"比較元から+{size}バイト" in output
     if severity == "error":
-        assert "ファイルを分けずに削除する" in output
+        assert "目標100バイト以下" in output
 
 
 @pytest.mark.parametrize(

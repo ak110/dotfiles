@@ -1,0 +1,179 @@
+"""`atk lane create`の失敗が割当のWIを変えず、統合準備中のレーンへbranchを保ってWIを足せることを確かめる。
+
+pyfltr: allow-comment
+"""
+
+from __future__ import annotations
+
+import json
+import pathlib
+
+import pytest
+
+from agent_toolkit._atk import lane, lane_records
+from agent_toolkit._testing import git_repository, lane_support
+from agent_toolkit._testing.lane_support import _invoke
+
+pytestmark = [pytest.mark.usefixtures("own_process_tree"), pytest.mark.usefixtures("leaf_git_commands")]
+
+_LANE = "lane-20261207-100000-001"
+_DONE = "20261207-100000-001.md"
+_PENDING = "20261207-100000-002.md"
+_ADDED = "20261207-100000-003.md"
+
+
+def _create(capsys: pytest.CaptureFixture[str], repo: pathlib.Path, lane_id: str, *wis: str) -> tuple[int, dict, str]:
+    arguments = [argument for name in wis for argument in ("--wi", name)]
+    return _invoke(capsys, "create", "--repo", str(repo), "--base-branch", "main", "--lane", lane_id, *arguments)
+
+
+def _stored(record: dict) -> dict:
+    return json.loads(pathlib.Path(record["record_path"]).read_text(encoding="utf-8"))
+
+
+def _edit(record: dict, **values: object) -> None:
+    path = pathlib.Path(record["record_path"])
+    stored = json.loads(path.read_text(encoding="utf-8"))
+    stored.update(values)
+    lane_records.save(path, stored)
+
+
+def _integrate(
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: pathlib.Path,
+    repo: pathlib.Path,
+    record: dict,
+    head: str,
+    wis: list[str],
+    processed: list[str],
+) -> tuple[int, dict, str]:
+    manifest = tmp_path / f"integration-{head[:8]}.json"
+    rows = [{"name": name, "commands": []} for name in wis]
+    manifest.write_text(
+        json.dumps({"plans": [], "wis": rows, "processed_wis": processed, "verification": []}), encoding="utf-8"
+    )
+    return _invoke(
+        capsys,
+        "integrate",
+        "--record",
+        record["record_path"],
+        "--reviewed-head",
+        head,
+        "--target-worktree",
+        str(repo),
+        "--target-branch",
+        "main",
+        "--manifest",
+        str(manifest),
+    )
+
+
+def _ready_lane(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], phase: str | None
+) -> tuple[pathlib.Path, dict, str]:
+    """統合準備中のレーン（branchが統合先より先行）を作る。`phase`がfinalizedなら先頭のWIを統合・最終化済みにする。
+
+    pyfltr: allow-comment
+    """
+    monkeypatch.setenv(lane.SESSION_ENV, "owner")
+    lane_support.allow_lanes(monkeypatch, 2)
+    repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="初期状態")
+    code, created, stderr = _create(capsys, repo, _LANE, _DONE, _PENDING)
+    assert code == 0, stderr
+    worktree = pathlib.Path(created["worktree"])
+    if phase == "finalized":
+        (worktree / "done.txt").write_text("統合した成果\n", encoding="utf-8")
+        integrated = git_repository.commit_all(worktree, "統合した成果")
+        code, result, stderr = _integrate(capsys, tmp_path, repo, created, integrated, [_DONE, _PENDING], [_DONE])
+        assert code == 0 and result["phase"] == "finalized", stderr
+    elif phase is not None:
+        _edit(created, integration={"phase": phase})
+    (worktree / "pending.txt").write_text("統合を待つ成果\n", encoding="utf-8")
+    head = git_repository.commit_all(worktree, "統合を待つ成果")
+    return repo, created, head
+
+
+def test_failed_reuse_keeps_wis_and_the_wi_can_go_to_another_lane(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, created, _head = _ready_lane(tmp_path, monkeypatch, capsys, "finalized")
+    before = _stored(created)
+
+    code, _result, stderr = _create(capsys, repo, _LANE, _ADDED)
+
+    assert code == 2
+    assert "fast-forwardで対応付けられない" in stderr
+    assert "既存の割当（2件）を全て--wiへ含めて足す" in stderr
+    assert _stored(created)["wis"] == before["wis"] == [_DONE, _PENDING]
+    code, other, stderr = _create(capsys, repo, "lane-20261207-100000-003", _ADDED)
+    assert code == 0, stderr
+    assert other["wis"] == [_ADDED]
+
+
+@pytest.mark.parametrize("phase", [None, "finalized"])
+def test_adding_wis_to_a_lane_waiting_for_integration_keeps_branch_and_integration(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], phase: str | None
+) -> None:
+    repo, created, head = _ready_lane(tmp_path, monkeypatch, capsys, phase)
+    worktree = pathlib.Path(created["worktree"])
+    before = _stored(created)
+
+    code, result, stderr = _create(capsys, repo, _LANE, _DONE, _PENDING, _ADDED)
+
+    assert code == 0, stderr
+    assert result["reused"]
+    after = _stored(created)
+    assert after["wis"] == [_DONE, _PENDING, _ADDED]
+    assert after.get("integration") == before.get("integration")
+    assert {key: value for key, value in after.items() if key != "wis"} == {
+        key: value for key, value in before.items() if key != "wis"
+    }
+    assert git_repository.git_output(worktree, "rev-parse", "HEAD").strip() == head
+
+    code, integrated, stderr = _integrate(capsys, tmp_path, repo, created, head, after["wis"], [_PENDING])
+    assert code == 0 and integrated["phase"] == "finalized", stderr
+    assert lane_records.is_ancestor(repo, head, "main")
+    final = _stored(created)
+    assert _ADDED in final["wis"]
+    assert _ADDED not in final.get("processed_wis", [])
+    assert _ADDED in lane_records.allocation(final)["lane_wis"]
+
+
+@pytest.mark.parametrize("phase", ["prepared", "merging", "verified", "git-integrated"])
+def test_adding_wis_during_integration_fails_without_changes(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], phase: str
+) -> None:
+    repo, created, _head = _ready_lane(tmp_path, monkeypatch, capsys, phase)
+    before = pathlib.Path(created["record_path"]).read_bytes()
+
+    code, _result, stderr = _create(capsys, repo, _LANE, _DONE, _PENDING, _ADDED)
+
+    assert code == 2
+    assert f"統合の途中（{phase}）" in stderr and "統合の完了後" in stderr
+    assert pathlib.Path(created["record_path"]).read_bytes() == before
+
+
+def test_narrowing_wis_keeps_the_reuse_path(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, created, _head = _ready_lane(tmp_path, monkeypatch, capsys, "finalized")
+
+    code, _result, stderr = _create(capsys, repo, _LANE, _PENDING)
+
+    assert code == 2 and "fast-forwardで対応付けられない" in stderr
+    assert _stored(created)["wis"] == [_DONE, _PENDING]
+
+
+def test_selection_lane_is_not_a_target_of_adding(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, _selected, record = lane_support._create(tmp_path, monkeypatch, capsys)
+    assert _stored(record)["selection_file"] is not None
+
+    code, result, stderr = _create(capsys, repo, "lane-01", _ADDED)
+
+    assert code == 0, stderr
+    assert result["reused"]
+    stored = _stored(record)
+    assert stored["selection_file"] is None
+    assert stored["wis"] == [_ADDED]

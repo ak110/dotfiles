@@ -593,6 +593,18 @@ def _warning_records() -> list[tuple[str, Path, str]]:
     return sorted(claude + codex)
 
 
+def _written_before(path: Path, since: datetime.datetime) -> bool:
+    """最後の書き込みが範囲の開始より前の記録かを返す。
+
+    セッション記録は追記だけで増えるため、その記録は範囲内の行を持たない。全記録の読み直しでHDDを飽和させないために読まずに外す。
+    pyfltr: allow-comment
+    """
+    try:
+        return path.stat().st_mtime < since.timestamp()
+    except OSError:
+        return False
+
+
 def _has_warning_candidate(path: Path, needles: tuple[bytes, ...]) -> bool:
     overlap = max(map(len, needles)) - 1
     try:
@@ -775,7 +787,7 @@ def warning_count_main(argv: list[str] | None = None) -> int:
     unresolved: set[Path] = set()
     paths = _warning_records()
     for engine, path, session in paths:
-        if not _has_warning_candidate(path, needles):
+        if _written_before(path, since) or not _has_warning_candidate(path, needles):
             continue
         candidates += 1
         loaded = _load_records_checked(str(path))

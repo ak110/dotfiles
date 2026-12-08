@@ -56,7 +56,7 @@ process-loopのスーパーバイザーは1時間ごとに独立した会話で�
 逸脱かどうかは、その時点で配布済みの条文とユーザーの方針の原文で判定する。
 この文書は方針の要約を持たない（写しは条文の改訂とずれ、正当な例外を逸脱と誤認させるため）。
 
-- 条文: `agent-toolkit:process-loop`と、そこから参照される手順（`agent-toolkit:implement`「マージ用AWIの処理」、`agent-toolkit:process-loop/references/periodic-jobs.md`など）。
+- 条文: `agent-toolkit:process-loop`と、そこから参照される手順（`agent-toolkit:implement`「マージ用AWIの処理」、`agent-toolkit:process-loop-upkeep`など）。
 - ユーザーの方針: `agent-toolkit:atk-mode`「ユーザーの方針」、ユーザーの規範（`~/.claude/rules/`、対象リポジトリの`AGENTS.md`）、private-notesの`process-loop/messages/`のユーザーの伝言（`/intervene`経由）。
 
 伝言・AWI・UWIにする前に、該当する条文を逐語で引用し、例外や条件の節も含めて事象と照合する。

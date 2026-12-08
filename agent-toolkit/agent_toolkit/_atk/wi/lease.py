@@ -405,11 +405,27 @@ class Observer:
     process: ProcessIdentity | None = None
 
 
+_STOPPED = "stopped"
+"""明示の停止で登録を解放した委譲先の状態。agents_serverも破棄済みとして扱う（`service_handoff`）。
+
+保持期限の失効による解放（`retention_expired`）は`send_message`で同じ会話を続けられるため、`released`のまま区別する。
+pyfltr: allow-comment
+"""
+
+_ENDED_DELEGATE = {
+    "missing": "着手した委譲先の会話がagents_serverの登録から消えた",
+    _STOPPED: "着手した委譲先の会話が停止され、登録が解放された",
+}
+
+
 def _registry_state(session_id: str) -> str:
     try:
-        return str(session_registry.resolve(session_id).state)
+        resolution = session_registry.resolve(session_id)
     except ValueError:
         return "unreadable"
+    if resolution.state is session_registry.Resolution.RELEASED and resolution.released_reason == "stopped":
+        return _STOPPED
+    return str(resolution.state)
 
 
 def _supervisor_state() -> tuple[str | None, bool]:
@@ -468,8 +484,8 @@ def _owner_status(owner: Owner, observer: Observer) -> Verdict:
         if owner.session is None:
             return Verdict(Action.KEEP, Status.UNKNOWN)
         state = observer.resolve(owner.session)
-        if state == "missing":
-            return Verdict(Action.RELEASE, Status.ENDED, reason="着手した委譲先の会話がagents_serverの登録から消えた")
+        if state in _ENDED_DELEGATE:
+            return Verdict(Action.RELEASE, Status.ENDED, reason=_ENDED_DELEGATE[state])
         return Verdict(Action.KEEP, Status.ALIVE if state != "unreadable" else Status.UNKNOWN)
     if owner.kind is Kind.PROCESS_LOOP:
         current, running = observer.supervisor()
@@ -494,8 +510,8 @@ def _legacy_status(lease: Lease, *, now: datetime.datetime, observer: Observer) 
     local = lease.host == observer.host
     tracked = local and lease.delegated and lease.session is not None
     state = observer.resolve(lease.session) if tracked and lease.session is not None else None
-    if state == "missing":
-        return Verdict(Action.RELEASE, Status.ENDED, reason="着手した委譲先の会話がagents_serverの登録から消えた")
+    if state in _ENDED_DELEGATE:
+        return Verdict(Action.RELEASE, Status.ENDED, reason=_ENDED_DELEGATE[state])
     if now >= lease.expires:
         return Verdict(Action.RELEASE, Status.ENDED, reason="期限までに所有者の更新が無かった")
     if not local:

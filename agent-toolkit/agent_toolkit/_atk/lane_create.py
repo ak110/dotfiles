@@ -296,10 +296,13 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
             _lane_records.require_writable(existing, callers)
             selection_file = None if args.selection_file is None else str(args.selection_file.resolve())
             new_run = selection_file != existing.get("selection_file")
+            adding_only = _adds_wis_only(existing, args)
+            previous_wis = list(existing.get("wis", []))
             existing["selection_file"] = selection_file
             if args.wi:
                 existing["wis"] = sorted(set(args.wi))
             current = _lane_records.allocation(existing)
+            saved = existing
             with _lane_records.placement_locked(common, scope):
                 _require_unshared_wis(common, args.base_branch, path, current["lane_wis"])
                 if args.wi:
@@ -307,39 +310,33 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
                     saved = json.loads(path.read_text(encoding="utf-8"))
                     saved["wis"] = existing["wis"]
                     _lane_records.save(path, saved)
-            if args.commands_file is not None:
-                existing["commands"] = commands
-            recovery = existing.get("recovery", {})
-            if recovery.get("suspended") and recovery.get("phase") == "started":
-                raise ValueError("中断でworktreeの解放が未完了。同じlane recoverを再実行する")
-            registered = _lane_records.worktrees(repo).get(existing["worktree"])
-            if bounded and registered is None and not recovery and existing.get("ready") and _has_pending(current):
-                state = _lane_records.resource_state(existing)
-                if _only_owned_branch(existing, state):
-                    head = _lane_records.git(repo, "rev-parse", f"refs/heads/{existing['branch']}")
-                    existing["recovery"] = {"phase": "done", "head": head}
-            if _lane_records.recovered(existing):
-                if not bounded:
-                    raise ValueError("中断したレーンは--integration-worktreeで再開する")
-                _resume_suspended(repo, scope, existing, path, limit)
-            if not existing.get("ready"):
-                prepare(existing, path)
-                return dict(_lane_records.record_summary(existing), record_path=str(path), reused=True)
-            if not pathlib.Path(existing["worktree"]).is_dir():
-                raise ValueError(
-                    f"再利用元のworktreeが無い: {existing['worktree']}。"
-                    f"`atk lane delete --lane {existing['lane']}`で登録を回収してから再実行する"
+            if adding_only:
+                return dict(_lane_records.record_summary(saved), record_path=str(path), reused=True)
+            try:
+                return _reuse(
+                    args,
+                    callers,
+                    existing,
+                    current,
+                    path,
+                    repo=repo,
+                    scope=scope,
+                    limit=limit,
+                    bounded=bounded,
+                    new_run=new_run,
+                    commands=commands,
                 )
-            if registered == existing["branch"]:
-                refresh_finalized_lane(existing, current, callers)
-                if new_run and existing.get("integration", {}).get("phase") == "finalized" and not current["integrated"]:
-                    existing["previous_integration"] = _lane_records.integration_receipt(existing.pop("integration"))
-                    existing.pop("lane_started_at", None)
-                    existing["initial_head"] = _lane_records.git(pathlib.Path(existing["worktree"]), "rev-parse", "HEAD")
-                _record_start_if_missing(existing)
-                _lane_records.save(path, existing)
-                return dict(_lane_records.record_summary(existing), record_path=str(path), reused=True)
-            raise ValueError(f"レーンの作成が未完了: {path}。記録と残った資源を確認して回復する")
+            except BaseException as error:
+                if not args.wi:
+                    raise
+                notes = [_restore_wis(common, scope, path, previous_wis, existing["wis"])]
+                if not set(previous_wis) <= set(args.wi) and args.selection_file is None:
+                    notes.append(
+                        f"既存の割当（{len(previous_wis)}件）を全て--wiへ含めて足すと、branchを動かさずに割当だけを増やせる"
+                    )
+                if isinstance(error, ValueError):
+                    raise ValueError("。".join([str(error).rstrip("。"), *filter(None, notes)])) from error
+                raise
         initial_head = _lane_records.git(repo, "rev-parse", "--verify", f"refs/heads/{args.base_branch}")
         branch = args.branch or _lane_records.resource_name(args.lane, config_repositories.branch_slug(args.base_branch))
         _lane_records.git(repo, "check-ref-format", "--branch", branch)
@@ -397,6 +394,96 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
             _lane_records.save(path, record)
         prepare(record, path)
         return dict(_lane_records.record_summary(record), record_path=str(path), reused=False)
+
+
+def _reuse(
+    args: argparse.Namespace,
+    callers: frozenset[str],
+    existing: dict[str, typing.Any],
+    current: dict[str, typing.Any],
+    path: pathlib.Path,
+    *,
+    repo: pathlib.Path,
+    scope: str | None,
+    limit: int,
+    bounded: bool,
+    new_run: bool,
+    commands: dict[str, typing.Any],
+) -> dict[str, typing.Any]:
+    if args.commands_file is not None:
+        existing["commands"] = commands
+    recovery = existing.get("recovery", {})
+    if recovery.get("suspended") and recovery.get("phase") == "started":
+        raise ValueError("中断でworktreeの解放が未完了。同じlane recoverを再実行する")
+    registered = _lane_records.worktrees(repo).get(existing["worktree"])
+    if bounded and registered is None and not recovery and existing.get("ready") and _has_pending(current):
+        state = _lane_records.resource_state(existing)
+        if _only_owned_branch(existing, state):
+            head = _lane_records.git(repo, "rev-parse", f"refs/heads/{existing['branch']}")
+            existing["recovery"] = {"phase": "done", "head": head}
+    if _lane_records.recovered(existing):
+        if not bounded:
+            raise ValueError("中断したレーンは--integration-worktreeで再開する")
+        _resume_suspended(repo, scope, existing, path, limit)
+    if not existing.get("ready"):
+        prepare(existing, path)
+        return dict(_lane_records.record_summary(existing), record_path=str(path), reused=True)
+    if not pathlib.Path(existing["worktree"]).is_dir():
+        raise ValueError(
+            f"再利用元のworktreeが無い: {existing['worktree']}。"
+            f"`atk lane delete --lane {existing['lane']}`で登録を回収してから再実行する"
+        )
+    if registered == existing["branch"]:
+        refresh_finalized_lane(existing, current, callers)
+        if new_run and existing.get("integration", {}).get("phase") == "finalized" and not current["integrated"]:
+            existing["previous_integration"] = _lane_records.integration_receipt(existing.pop("integration"))
+            existing.pop("lane_started_at", None)
+            existing["initial_head"] = _lane_records.git(pathlib.Path(existing["worktree"]), "rev-parse", "HEAD")
+        _record_start_if_missing(existing)
+        _lane_records.save(path, existing)
+        return dict(_lane_records.record_summary(existing), record_path=str(path), reused=True)
+    raise ValueError(f"レーンの作成が未完了: {path}。記録と残った資源を確認して回復する")
+
+
+_UNFINISHED_INTEGRATION = frozenset({"prepared", "merging", "verified", "git-integrated"})
+
+
+def _adds_wis_only(existing: dict[str, typing.Any], args: argparse.Namespace) -> bool:
+    """既存の割当を全て含めてWIを足すだけの指定かを返す。
+
+    統合準備中のレーンへ、branchを統合先へ進めずに割当だけを足すためにある（再開の経路は早送りを試みる）。
+    `atk lane integrate`が入力を保存してから最終化するまでの間は、統合の集合が変わるため足さずに止める。
+    pyfltr: allow-comment
+    """
+    if not args.wi or args.selection_file is not None or existing.get("selection_file") or args.commands_file is not None:
+        return False
+    if not set(existing.get("wis", [])) < set(args.wi):
+        return False
+    phase = existing.get("integration", {}).get("phase")
+    if phase in _UNFINISHED_INTEGRATION:
+        raise ValueError(f"統合の途中（{phase}）のレーンへはWIを足せない。統合の完了後に同じ指定で再実行する")
+    worktree = pathlib.Path(existing["worktree"])
+    if not existing.get("ready") or existing.get("recovery") or not worktree.is_dir():
+        return False
+    if phase is None:
+        return True
+    head = _lane_records.git(worktree, "rev-parse", "HEAD")
+    base = _lane_records.git(pathlib.Path(existing["repo"]), "rev-parse", f"refs/heads/{existing['base_branch']}")
+    return not _lane_records.is_ancestor(worktree, head, base)
+
+
+def _restore_wis(common: str, scope: str | None, path: pathlib.Path, previous: list[str], attempted: list[str]) -> str | None:
+    """失敗した作成が先に保存した割当のWIを戻し、戻せなければ理由を返す。  pyfltr: allow-comment"""
+    with _lane_records.placement_locked(common, scope):
+        try:
+            saved = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as error:
+            return f"割当のWIを実行前へ戻せない（登録を読めない: {error}）"
+        if saved.get("wis") != attempted:
+            return f"割当のWIは他の操作が書き換えたため戻していない（現在: {saved.get('wis')}）"
+        saved["wis"] = previous
+        _lane_records.save(path, saved)
+    return None
 
 
 def refresh_finalized_lane(record: dict[str, typing.Any], current: dict[str, typing.Any], callers: frozenset[str]) -> None:

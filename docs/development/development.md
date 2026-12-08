@@ -118,7 +118,8 @@ Pythonの検出結果は従来どおりCode Scanningで管理する。
   紐づく誤検知は却下し、実在する脆弱性は依存更新へ回す。
   `atk wi process-loop`では、常駐のオーケストレーターが選定の前に同じ`atk review-audit pending`を確かめ、
   1件以上か取得の失敗・解釈不能なら監査担当を起動し、全件0なら起動しない（定義は`agent-toolkit:process-wi/SKILL.md`「オーケストレーターの手順」）。
-  キューが空の間も、オーケストレーターは定期の仕事`queue`の期日（30分）に着手する候補が無ければ同じ`pending`を確かめ、結果を同じturnの選定へ渡す（`agent-toolkit:process-loop/references/periodic-jobs.md`）。
+  キューが空の間も、オーケストレーターは定期の仕事`queue`の期日（30分）に着手する候補が無ければ同じ`pending`を確かめ、結果を同じturnの選定へ渡す。
+  手順は`agent-toolkit:process-loop-upkeep`「キューの再判定（`queue`）」にある。
   どの場合もAWIは起票しない。
   Code Scanning由来のアラートは
   これらの処理の対象に含めない

@@ -503,7 +503,7 @@ def test_remote_helper_serve_mode_answers_agents_list_during_a_long_scan(monkeyp
 
     monkeypatch.setattr(helper, "_start_watch", lambda: (None, None))
     monkeypatch.setattr(helper, "_list_payload", slow_scan)
-    monkeypatch.setattr(helper, "_agents_payload", lambda _op: {"roots": [], "records": {}})
+    monkeypatch.setattr(helper, "_agents_payload", lambda *_args: {"roots": [], "records": {}})
     monkeypatch.setattr(sys, "stdin", io.StringIO('{"id": 1, "op": "list"}\n{"id": 2, "op": "agents-list"}\n'))
     output = Output()
     monkeypatch.setattr(sys, "stdout", output)

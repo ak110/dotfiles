@@ -71,21 +71,22 @@ process-loopは、ユーザーが望んだ要件を実装し、数時間後に�
 ## レーンの進め方
 
 - レーンは`atk lane create --lane lane-<先頭WIのID> --wi <WI>`で作り、担当を`agents start`で起動する。
+  既存のレーンへは今の割当も`--wi`に並べて足し、次の統合では、足したWIを統合入力の`wis`へ`commands: []`で並べ、処置するまで`processed_wis`へ入れない（`atk lane integrate`が入力に求める形）。
   起動引数は`subagent_md_path: exec`、`cwd`はレーンの作業ツリー、`whole_contract_path`はオーケストレーターが書く作業契約（process-loopのオーケストレーターが管理するレーンであることと、対象のWI）とする。
   `extra_params`に`担当種別: レーン担当`、`所有登録`、`統合先worktree`、`統合先branch`、`レーン識別子`、`環境構築: レーン担当が実行`を渡す。
 - 担当は相の区切りを`atk lane report`のファイルで報告する（`agent-toolkit:delegate/roles/exec.subagent.md`「レーンの相の報告」）。
   オーケストレーターは報告とGitの事実を読み、計画を受け入れたら`instruction: 実装開始`、統合準備を受け入れたら`instruction: 統合許可`と承認HEADの`supplement`を`agents send-message`で送る。
   `統合許可`の前に`agent-toolkit:process-wi/SKILL.md`「統合の許可（オーケストレーター）」を読み、伝言の「集約の候補」の組は同節でまとめて渡す。
 - 公開の実行者と時機は`agent-toolkit:process-wi/SKILL.md`「公開の時機と単位（オーケストレーターの判断基準）」「CI修正」に従う。
-- dotfilesの公開担当の返却を受けたら、`agent-toolkit:process-loop/references/dotfiles-publication.md`で公開単位ごとの全ホストの区分を検収する。
-- 統合と公開を終えたレーンは`atk lane delete`で片付け、残りと誤動作・破損時の回復は`agent-toolkit:process-loop/references/resource-recovery.md`に従う。
+- dotfilesの公開担当の返却を受けたら、`agent-toolkit:process-loop-upkeep/references/dotfiles-publication.md`で公開単位ごとの全ホストの区分を検収する。
+- 統合と公開を終えたレーンは`atk lane delete`で片付け、残りと誤動作・破損時の回復は`agent-toolkit:process-loop-upkeep/references/resource-recovery.md`に従う。
 - 担当の終了は`atk agents wait`で待たず、コマンドもバックグラウンドで実行せずにturnを終える（残ると伝言が届かない）。
 - 担当が待ち条件を書いた`blocked`を報告したら、受け取った時点で、その条件を観測して担当へ伝える主体（オーケストレーター）と契機を決める。
   待っても解消しない判断事項は待ちにせず、その場で決めるか事前承認型UWIにする。
 
 ## 定期の仕事
 
-スーパーバイザーの伝言の`定期:`の行を受け取ったら`agent-toolkit:process-loop/references/periodic-jobs.md`を読んで実施し、済ませた仕事を`atk wi process-loop periodic-done <仕事>`で記録する。
+スーパーバイザーの伝言の`定期:`の行を受け取ったら`agent-toolkit:process-loop-upkeep`「定期の仕事」を読んで実施し、済ませた仕事を`atk wi process-loop periodic-done <仕事>`で記録する。
 交代の理由が配布物の更新の後任は、同書「自ホストのdotfilesの更新（`dotfiles-update`）」の手順5に従う。
 
 ## 交代とturnの返却
@@ -103,6 +104,12 @@ process-loopは、ユーザーが望んだ要件を実装し、数時間後に�
   - GitHub上の対象リポジトリは、`agent-toolkit:process-wi/SKILL.md`「オーケストレーターの手順」で監査担当の起動の要否を決め、終了はスーパーバイザーの伝言で受け取る。
 - 処理可能なマージ用AWI（`atk wi list --jsonl`の`has_merge_branch`で見分ける）は、通常のAWIの新しいレーンより先に統合レーンで扱う。
   手順と取り込みの失敗は`agent-toolkit:implement/SKILL.md`「process-loopのレーン」に従う。
+- 今のprocess-loopの処理量・統合・検証・公開を現に妨げている事象を取り除くか減らすWIは、古い順より先に選ぶ。
+  先にするのは、事象を観測した記録があり（統合時検証の失敗・時間切れ、CIの失敗や成否の揺れ、公開の停止、「処理量の目標と未達時の処置」で律速と判定した工程など）、そのWIの完成条件が事象を取り除くか減らし、事象が今も続く時だけとする。
+  分類や題材だけでは先にせず、事象が解消したら古い順へ戻す。
+  検証の重さを理由に冷却期限で待たせない。
+- 先にしたWIと根拠（事象の記録と、そのWIが取り除く関係）は`judgment lane-reason`に1行ずつ残す。
+  割り当てる時は担当へ先に着手するよう伝え（起動時の作業契約か、稼働中のレーンなら`agents send-message`）、伝えたWIが計画に入っていなければレーンの遅れとして扱う。
 - 通常のWIは、依存の解消と古さ（古い順）を基準に選ぶ。
 - 対象・系統の範囲と所有の分け方は`agent-toolkit:process-wi`「対象と系統」、レーン数の上限、1レーンの件数の基本と減らす条件は`agent-toolkit:process-wi`「レーン分けと配分」に従う。
 - 並行するレーンの数は、この上限の内側で利用枠の残りと目的関数の制約で決める。

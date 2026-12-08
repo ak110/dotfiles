@@ -11,7 +11,7 @@ import re
 
 import pytest
 
-from agent_toolkit._atk.loop import cli, message_box, runner, supervisor_inbox
+from agent_toolkit._atk.loop import cli, message_box, runner, supervisor_inbox, supervisor_lines
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps
 from agent_toolkit._common import private_notes as _private_notes
@@ -158,7 +158,7 @@ def test_a_message_waits_while_no_supervisor_runs_and_reaches_the_next_one(hosts
     assert code == 0
     receiver.start()
     body = receiver.deliver(NOW + 10)
-    assert body is not None and "送り手の注記（ユーザーの指示ではない）: WI 20261208-102619-001.mdに訂正を追記した" in body
+    assert body is not None and f"{supervisor_lines.NOTE_HEADING}: WI 20261208-102619-001.mdに訂正を追記した" in body
     assert "ユーザーの指示（/intervene経由）" not in body
 
 
