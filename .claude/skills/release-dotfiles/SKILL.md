@@ -62,10 +62,12 @@ process-loopのオーケストレーターは、スーパーバイザーが締�
    `statusline_changed`が真なら、工程7でstatuslineのReleaseも検収する。
    続けて、候補より後に`develop`へ入ったstatuslineの変更の版を照合する（1回目。2回目は`merge-pr`の工程5の取り込みの直前）。
    `git fetch origin develop`の後の`origin/develop`の完全OIDを比較先にし、ツールのcheckoutのルートで`BASE_SHA=<候補の完全OID> CURRENT_SHA=<比較先の完全OID> uv run --frozen python scripts/check_statusline_version.py`を実行する。
-   検査は比較先の版をそのcommitから読むため、作業ツリーがどのcommitを指していても同じ判定になる。
-   - 終了1なら、候補より後のstatuslineの変更が候補の版のまま残り、リリースの後の`develop`のCIで`statusline-version`が必ず失敗する。
-     比較先のOID、候補の版、差分のファイル（`git diff --name-only <候補> <比較先> -- rust/claude-statusline`）を添えて、`agent-toolkit:process-wi/SKILL.md`「CI修正」と同じ経路で`develop`の版上げを委譲元へ返す。
-     版上げは通常の統合の経路で`develop`へ入れる。
+   検査は比較先の版と`Cargo.lock`の整合をそのcommitから読むため、作業ツリーがどのcommitを指していても同じ判定になる。
+   - 終了1は標準エラーの診断で原因を分ける。
+     「バージョン更新が必要」なら候補より後のstatuslineの変更が候補の版のまま残り、「既存タグがある」なら比較先の版が公開済みのタグと重なる。
+     どちらもリリースの後の`develop`のCIで`statusline-version`が必ず失敗するため、比較先の版を未公開の版へ上げる。
+     比較先のOID、候補と比較先の版、診断、差分のファイル（`git diff --name-only <候補> <比較先> -- rust/claude-statusline`）を添えて、`develop`の版上げを委譲元へ返す（委譲元がいない協調モードでは自分で手配する）。
+     この照合はCI jobではないため、`agent-toolkit:process-wi/SKILL.md`「CI修正」のうち担当の手配と通常の統合の経路だけを使い、存在しないrun・jobを待たずにこの診断を入力にする。
      リリースは止めずに続け（候補は検査を通った版で、後の変更は次のリリースで出る）、統合先への取り込みは`merge-pr`の2回目の照合が通るまで待たせる。
    - 終了2（前提の操作の失敗）なら工程8に従う。
    - 完了条件: 挙がった全プラグインに種別と根拠（差分の要約）がある。
@@ -102,7 +104,7 @@ process-loopのオーケストレーターは、スーパーバイザーが締�
 
    作成の直前に`agent-toolkit:review-external-writes/SKILL.md`を読み（タイトルも文面ファイルへ含める）、headを`release/<名前>`、baseを`master`としてPRを作る。
    - 完了条件: PRのURLがあり、PRの`headRefOid`が工程3の`head`と一致する。
-6. PRの完全なURLを指定して`merge-pr`を起動する。
+6. PRの完全なURLと工程1の候補の完全OIDを渡して`merge-pr`を起動する。
    `merge-pr`がマージ、統合先へのリリースの取り込みとその `origin/develop` への公開、release branchの削除、`master`のCIとstatuslineのReleaseの検収まで行う。
    - 完了条件: `merge-pr`がマージコミットの完全OIDと、統合先への取り込み（`atk lane merge-release`の結果）、`develop`の公開OIDとCI結果、または未完了の工程と担当・再開条件を返している。
 7. 利用環境へ反映する。
