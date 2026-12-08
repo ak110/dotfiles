@@ -492,19 +492,6 @@ def _add_mq_edit_parsers(sub: Any) -> None:
         ),
     )
     edit.add_argument(
-        "--submit-binding",
-        metavar="REQUEST_ID",
-        default=None,
-        help=(
-            "独立WI受付の投入セッションで、既存のWIへ受付との対応（frontmatterのwi_submit_bindings）を加える。"
-            "run_idは実行中の受付の環境変数AGENT_TOOLKIT_RUN_SKILL_IDから取り、REQUEST_IDがその受付に含まれ、"
-            "WIのtarget_repoが受付と一致する時だけ保存する。既存の対応は残す。"
-            "単独では本文と状態を変えずに対応だけを付け、inbox・processing・holdに加えてadopted・rejectedのWIにも使える（再利用）。"
-            "--appendと併用すると、追記と対応の付与を1回の保存で行い、holdの詳細化済みAWIも保留のまま追記できる。"
-            "--body-fileによる本文置換・--cooldown-until・--detail・--dry-runとは併用できない（本文置換ではfrontmatterに書く）。"
-        ),
-    )
-    edit.add_argument(
         "--dry-run",
         action="store_true",
         help=(

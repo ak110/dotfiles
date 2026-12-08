@@ -27,7 +27,6 @@ from agent_toolkit._atk.wi import (
     layout,
     submit_progress,
     submit_recovery,
-    submit_request_files,
     submit_startup,
     submit_wait,
     sync,
@@ -222,20 +221,6 @@ def matches_active_bindings(bindings: object, target_repo: str) -> bool:
     except OSError, ValueError, TypeError, KeyError:
         return False
     return True
-
-
-def add_binding(metadata: dict[str, Any], request_id: str) -> dict[str, Any]:
-    run_id = os.environ.get("AGENT_TOOLKIT_RUN_SKILL_ID", "")
-    target_repo = metadata.get("target_repo")
-    if not isinstance(target_repo, str) or not matches_active_bindings({run_id: [request_id]}, target_repo):
-        raise ValueError(
-            f"実行中の受付にrequest_id {request_id}が無いか、WIのtarget_repoが受付と一致しない（run_id: {run_id or '未設定'}）"
-        )
-    bindings = metadata.get("wi_submit_bindings")
-    merged = {key: list(value) for key, value in bindings.items()} if isinstance(bindings, dict) else {}
-    if request_id not in merged.setdefault(run_id, []):
-        merged[run_id].append(request_id)
-    return {**metadata, "wi_submit_bindings": merged}
 
 
 def _target(request: dict[str, Any]) -> str:
@@ -654,17 +639,9 @@ def _execute(run_id: str) -> int:
     located = worktree or (
         f"未解決（`atk config repos set {run['target_repo']} --path <PATH>`で登録するか、対象の作業ツリーから投入し直す）"
     )
-    conversation = run.get("resume_mode") == "conversation"
-    startup = ""
-    if not conversation:
-        requests, contract = submit_request_files.write(path.parent, run, worktree or run["target_repo"])
-        startup = f"add-wi担当の要求ファイル: {requests}。全体作業契約: {contract}。"
     args = argparse.Namespace(
         skill=SKILL,
-        args=(
-            f"独立WI受付: {path}。対象の作業ツリー: {located}。{startup}"
-            f"手順書: {root / _PLAYBOOK}。「投入セッション契約」を適用する。"
-        ),
+        args=f"独立WI受付: {path}。対象の作業ツリー: {located}。手順書: {root / _PLAYBOOK}。「投入セッション契約」を適用する。",
         launch=_LAUNCH,
         target_repo=run["target_repo"],
         work_dir=None,
@@ -674,7 +651,7 @@ def _execute(run_id: str) -> int:
         lock_timeout=WAIT_SECONDS,
         log_path=None,
     )
-    if conversation:
+    if run.get("resume_mode") == "conversation":
         args = argparse.Namespace(
             skill=None,
             args=None,
