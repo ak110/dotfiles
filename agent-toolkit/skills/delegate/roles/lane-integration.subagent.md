@@ -29,7 +29,7 @@ writes_worktree: true
 ## 処理
 
 1. 統合の手順の「統合の前（レーン担当）」を満たして`atk lane integrate`で統合する。
-   `マージあり`では`agent-toolkit:exec-review/SKILL.md`「統合時の完成条件判定」（照合コマンドは`agent-toolkit:exec-review/references/review-record-acceptance.md`）で統合時の完成条件を判定し直し、manifestの`verification`の範囲をcheck-executionの「範囲の決め方」で決める。
+   `マージあり`では`agent-toolkit:exec-review/SKILL.md`「統合時の完成条件判定」（照合コマンドは`agent-toolkit:exec-review/references/review-record.md`「統合時の照合コマンド」）で統合時の完成条件を判定し直し、manifestの`verification`の範囲をcheck-executionの「範囲の決め方」で決める。
    手元で回すかCIへ任せるかは`agent-toolkit:publish-changes/SKILL.md`「検証とCI」手順3の比較で選び、リポジトリの統合時の検証が覆う検査と、同じtreeで済んだ成功（`verification_records`で再利用する）を重ねない。
    全量テストをCIへ任せるプロジェクトでは、レーンの変更と競合解消に関わる検証の結果を全量のCI結果と分けて記録する。
 2. mergeの競合とmerge後の検証の失敗は、統合の手順の「回復で成り立たせること」に従う。
