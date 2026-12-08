@@ -16,7 +16,7 @@ from typing import Any
 import pytest
 from claude_agent_sdk._internal.message_parser import parse_message
 
-from agent_toolkit._agents_server import claude, manager, result_contract, state
+from agent_toolkit._agents_server import claude, manager, result_contract, resume_waits, state
 from agent_toolkit._atk import claude_connection, usage_refresh
 from agent_toolkit._common import host_homes
 from agent_toolkit._testing import late_descendant
@@ -539,3 +539,76 @@ async def test_api_switch_serializes_kill_and_reports_switch_failure(
             result = await kill
             assert result["status"] == "interrupted"
         assert cli.disconnected and resumed.disconnected
+
+
+@pytest.mark.parametrize("policy", ["five-hour", "always"])
+@pytest.mark.asyncio
+async def test_sleeping_retry_resumes_when_usage_recovers(
+    policy: str, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """CLIの再試行待ちで眠るturnを、利用枠の回復の観測で同じ会話へ再開し、眠っている間の追送を届ける。  pyfltr: allow-comment
+
+    five-hourは2026-12-08の事象（credits切替後のseven_dayの429で解除待ちの保留を作らない）、
+    alwaysは解除予定時刻までの保留を持つ経路である。
+    """
+    credit_file = tmp_path / "credits.env"
+    credit_file.write_text("ANTHROPIC_API_KEY=credits-test\n", encoding="utf-8")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_USAGE_LIMIT_WAIT", policy)
+    monkeypatch.setattr(
+        claude_connection,
+        "candidates",
+        lambda *_args, **_kwargs: claude_connection.Candidates(
+            (claude_connection.Connection("credits", str(credit_file)), claude_connection.Connection("subscription"))
+        ),
+    )
+    monkeypatch.setattr(claude, "_build_options", lambda *_args, **_kwargs: SimpleNamespace())
+    monkeypatch.setattr(manager, "START_AVAILABILITY_TIMEOUT", 0.001)
+    checks: list[bool] = []
+    original = resume_waits.usage_recovered
+
+    def observed(limit_type: str | None, since: float) -> bool:
+        checks.append(original(limit_type, since))
+        return checks[-1]
+
+    monkeypatch.setattr(resume_waits, "usage_recovered", observed)
+    initial, sleeping, resumed = _RetryCLI("sleep"), _RetryCLI("sleep"), _RetryCLI("sleep")
+    clients = iter((initial, sleeping, resumed))
+    followup = "索引には作成者名も含める"
+    async with (
+        manager.AgentsServerManager(None) as owner,
+        claude.ClaudeServerManager(owner.sessions, owner._condition, client_factory=lambda _options: next(clients)) as backend,
+    ):
+        install_backend(owner, "claude", backend)
+        started = await owner.start("claude:opus/medium", "作業を継続する", str(tmp_path))
+        await owner.activate_async()
+        session = owner.sessions[started["session_id"]]
+        initial.messages.put_nowait(ResultMessage("Credit balance is too low", is_error=True, api_error_status=400))
+        async with asyncio.timeout(5):
+            while not sleeping.queries:
+                await asyncio.sleep(0)
+        assert session.claude_connection == "subscription"
+        sleeping.messages.put_nowait(_limit("seven_day"))
+        sleeping.messages.put_nowait(_retry())
+        async with asyncio.timeout(5):
+            while not checks:
+                await asyncio.sleep(0)
+        if policy == "five-hour":
+            assert session.usage_limit_resume_at is None
+            assert (await owner.send_message(session.session_id, followup))["delivery"] == "steered"
+        else:
+            assert session.usage_limit_resume_at is not None
+        sleeping.messages.put_nowait(_retry())
+        async with asyncio.timeout(5):
+            while len(checks) < 2:
+                await asyncio.sleep(0)
+        assert checks == [False, False] and not resumed.queries and not sleeping.disconnected
+        usage_refresh.record_claude_event(
+            {"status": "allowed", "rateLimitType": "seven_day", "utilization": 0.03, "resetsAt": 2000000000}
+        )
+        sleeping.messages.put_nowait(_retry())
+        async with asyncio.timeout(5):
+            while not resumed.queries:
+                await asyncio.sleep(0)
+        assert checks[-1] and sleeping.disconnected
+        assert "解除を待った" in resumed.queries[0]
+        assert (followup in resumed.queries[0]) == (policy == "five-hour")
