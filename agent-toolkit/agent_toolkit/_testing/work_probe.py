@@ -22,8 +22,11 @@ import subprocess
 import time
 from collections.abc import Mapping, Sequence
 
-COUNT_KEYS = ("open", "open_proc", "list", "list_proc", "list_entries", "spawn")
+COUNT_KEYS = ("open", "open_import", "open_proc", "list", "list_proc", "list_entries", "spawn")
 """監査フックで数える、時間とホストの負荷に左右されない仕事量の項目。"""
+
+_ENVIRONMENT_KEYS = ("open_import",)
+"""件数ではなく実行環境（`.pyc`の有無など）で決まる項目。基点との比較だけに使う。  pyfltr: allow-comment"""
 
 PROBE_DIR_ENV = "AGENT_TOOLKIT_WORK_PROBE_DIR"
 """数えた結果を書くディレクトリ。設定された時だけ`sitecustomize`が監査フックを入れる。"""
@@ -37,10 +40,16 @@ if _os.environ.get("{env}"):
     import sys as _sys
     import time as _time
 
-    _counts = {{"open": 0, "open_proc": 0, "list": 0, "list_proc": 0, "list_entries": 0, "spawn": 0}}
+    _counts = {{"open": 0, "open_import": 0, "open_proc": 0, "list": 0, "list_proc": 0, "list_entries": 0, "spawn": 0}}
     _inside = []
     _directory = _os.environ["{env}"]
     _started = _time.perf_counter()
+
+    def _from_import():
+        try:
+            return _sys._getframe(2).f_code.co_filename.startswith("<frozen importlib")
+        except ValueError:
+            return False
 
     def _proc_kind(value):
         try:
@@ -67,7 +76,7 @@ if _os.environ.get("{env}"):
             if kind == "host":
                 _counts["open_proc"] += 1
             elif kind is None:
-                _counts["open"] += 1
+                _counts["open_import" if _from_import() else "open"] += 1
         elif event in ("os.listdir", "os.scandir"):
             if _inside:
                 return
@@ -78,9 +87,7 @@ if _os.environ.get("{env}"):
             _counts["list"] += 1
             if kind == "host":
                 _counts["list_proc"] += 1
-            elif isinstance(target, (str, bytes, _os.PathLike)) and not _sys._getframe(1).f_code.co_filename.startswith(
-                "<frozen importlib"
-            ):
+            elif isinstance(target, (str, bytes, _os.PathLike)) and not _from_import():
                 _inside.append(True)
                 try:
                     _counts["list_entries"] += len(_os.listdir(target))
@@ -120,6 +127,7 @@ class Work:
     """1回の入口の実行で数えた仕事量。`processes`は数えられたPythonのプロセス数。"""
 
     open: int
+    open_import: int
     open_proc: int
     list: int
     list_proc: int
@@ -221,7 +229,7 @@ def judge_constant(series: Series, *, slack: int = 2, allow: Sequence[str] = ())
     grown = {
         key: (smallest[key], largest[key])
         for key in _judged(smallest)
-        if key not in allow and largest[key] - smallest[key] > _slack(key, slack)
+        if key not in allow and key not in _ENVIRONMENT_KEYS and largest[key] - smallest[key] > _slack(key, slack)
     }
     return Verdict(not grown, f"件数{sizes}の仕事量 {[dict(series[size]) for size in sizes]}、増えた項目 {grown}")
 
@@ -239,6 +247,8 @@ def judge_linear(series: Series, *, ratio: float = 1.5, slack: int = 4) -> Verdi
     second = sizes[-1] - sizes[-2]
     worse = {}
     for key in _judged(small):
+        if key in _ENVIRONMENT_KEYS:
+            continue
         before = max(0.0, middle[key] - small[key]) / first
         after = max(0.0, large[key] - middle[key]) / second
         if after > before * ratio + _slack(key, slack) / second:
