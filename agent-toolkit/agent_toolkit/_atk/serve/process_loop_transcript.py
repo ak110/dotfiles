@@ -17,22 +17,13 @@ import re
 import typing
 from collections.abc import Callable, Iterator
 
-# SSH先のヘルパーはページの読み取りだけを使い、quartを持たない。  pyfltr: allow-comment
-lazy import quart
-
 from agent_toolkit._atk import session_record_format
 from agent_toolkit._atk.loop import orchestrator_identity, state_file
 from agent_toolkit._atk.serve.sessions_models import SessionsContext, report_message
 from agent_toolkit._common.session_record_paths import find_session_record
-lazy from agent_toolkit._atk.serve import process_loop_remote
-lazy from agent_toolkit._atk.serve.shell_routes import (
-    json_no_store,
-    no_store,
-    render_index,
-    safe_base_path,
-    with_assistant_html,
-)
-lazy from agent_toolkit._atk.serve.wi_operations import WebApiInputError
+
+if typing.TYPE_CHECKING:
+    import quart
 
 PAGE_LIMIT = 200
 MAX_PAGE_LIMIT = 500
@@ -178,6 +169,19 @@ def register(
     context: SessionsContext,
     directory: Callable[[], pathlib.Path] = orchestrator_identity.supervisor_directory,
 ) -> None:
+    # SSH先のヘルパーはページの読み取りだけを使い、quartを持たない。  pyfltr: allow-comment
+    # 画面の部品は遠隔の読み取りを経て本モジュールへ戻るため、登録の時に読む。  pyfltr: allow-comment
+    import quart  # pylint: disable=import-outside-toplevel
+
+    from agent_toolkit._atk.serve import process_loop_remote  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk.serve.shell_routes import (  # pylint: disable=import-outside-toplevel
+        json_no_store,
+        no_store,
+        render_index,
+        safe_base_path,
+        with_assistant_html,
+    )
+    from agent_toolkit._atk.serve.wi_operations import WebApiInputError  # pylint: disable=import-outside-toplevel
 
     @app.get("/process-loop")
     async def process_loop_index() -> quart.Response:
