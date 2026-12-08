@@ -28,7 +28,7 @@ def test_merge_preserves_lane_and_target_oids(tmp_path, monkeypatch, capsys):
     (repo / "upstream").write_text("先行成果", encoding="utf-8")
     upstream = git_repository.commit_all(repo, "先行成果")
     manifest = _write_empty_finalization_manifest(tmp_path)
-    args = _integration_args(record, repo, manifest, original)
+    args = (*_integration_args(record, repo, manifest, original), "--run-verification")
     code, result, stderr = _invoke(capsys, *args)
     assert code == 0, stderr
     assert result["phase"] == "finalized"

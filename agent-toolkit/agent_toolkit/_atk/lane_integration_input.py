@@ -712,15 +712,21 @@ def atk_script(*arguments: str) -> list[str]:
     return [sys.executable, "-c", source, *arguments]
 
 
-def amend_finalization(state: dict[str, typing.Any], identity: dict[str, typing.Any], digest: str) -> None:
+def amend_finalization(
+    state: dict[str, typing.Any], identity: dict[str, typing.Any], digest: str, *, force: bool = False
+) -> None:
     previous = state["input"]
     if state["phase"] not in {"verified", "git-integrated"}:
         raise ValueError(
             "最終化入力の補完はmerge後の検証済み状態かGit統合済みの工程で行う。"
             f"現在の工程は{state['phase']}のため、--amend-finalizationを外して同じ入力で再実行する"
         )
-    if any(
-        previous.get(key) != identity.get(key) for key in ("reviewed_head", "target", "branch", "no_merge", "candidate_record")
+    if (
+        any(
+            previous.get(key) != identity.get(key)
+            for key in ("reviewed_head", "target", "branch", "no_merge", "candidate_record")
+        )
+        and not force
     ):
         raise ValueError(
             "最終化入力の補完ではレビューHEADと統合先を変更しない。変更する場合はGit統合前に--restart-reviewで再開し、"
@@ -729,29 +735,31 @@ def amend_finalization(state: dict[str, typing.Any], identity: dict[str, typing.
     old, new = manifest_snapshot(previous["manifest"]), identity["manifest"]
     if "selection-mark" in state["completed"] and set(processed_wis(old)) != set(processed_wis(new)):
         raise ValueError("記録済みの処置済みWIは変更できない。processed_wisを前回と同じ値へ戻して再実行する")
-    if state["phase"] == "git-integrated" and set(processed_wis(old)) != set(processed_wis(new)):
-        raise ValueError("Git統合後は処置済みWIを変更できない。processed_wisを前回と同じ値へ戻して再実行する")
-    verification_keys = ("verification", "verification_input_files", "lane_started_at")
-    if any(old.get(key) != new.get(key) for key in verification_keys):
-        raise ValueError(
-            "最終化入力の補完では検証・レーン開始時刻を変更しない。"
-            "Git統合前なら--amend-finalizationを外して--restart-reviewで是正して再開し、"
-            "Git統合後は前回と同じ値のまま未完了の最終化argvだけを補完する"
-        )
-    for group in ("plans", "wis"):
-        if [row["name"] for row in old[group]] != [row["name"] for row in new[group]]:
+    if not force:
+        if state["phase"] == "git-integrated" and set(processed_wis(old)) != set(processed_wis(new)):
+            raise ValueError("Git統合後は処置済みWIを変更できない。processed_wisを前回と同じ値へ戻して再実行する")
+        verification_keys = ("verification", "verification_input_files", "lane_started_at")
+        if any(old.get(key) != new.get(key) for key in verification_keys):
             raise ValueError(
-                "最終化入力の補完では全計画・WIの集合と順序を変更しない。前回と同じ名前と順序のmanifestへ直して再実行する"
+                "最終化入力の補完では検証・レーン開始時刻を変更しない。"
+                "Git統合前なら--amend-finalizationを外して--restart-reviewで是正して再開し、"
+                "Git統合後は前回と同じ値のまま未完了の最終化argvだけを補完する"
             )
-        for before, after in zip(old[group], new[group], strict=True):
-            if before.get("no_merge", False) != after.get("no_merge", False):
-                raise ValueError("最終化入力の補完では実装有無の区分を変更しない。前回と同じno_mergeの値で再実行する")
-            for index, argv in enumerate(before["commands"]):
-                key = f"{group}:{before['name']}:{index}"
-                if key in state["completed"] and (index >= len(after["commands"]) or after["commands"][index] != argv):
-                    raise ValueError(
-                        f"成功済みの最終化操作を変更できない: {key}。このargvは前回と同じ値へ戻し、未完了の操作だけを補完する"
-                    )
+        for group in ("plans", "wis"):
+            if [row["name"] for row in old[group]] != [row["name"] for row in new[group]]:
+                raise ValueError(
+                    "最終化入力の補完では全計画・WIの集合と順序を変更しない。前回と同じ名前と順序のmanifestへ直して再実行する"
+                )
+            for before, after in zip(old[group], new[group], strict=True):
+                if before.get("no_merge", False) != after.get("no_merge", False):
+                    raise ValueError("最終化入力の補完では実装有無の区分を変更しない。前回と同じno_mergeの値で再実行する")
+                for index, argv in enumerate(before["commands"]):
+                    key = f"{group}:{before['name']}:{index}"
+                    if key in state["completed"] and (index >= len(after["commands"]) or after["commands"][index] != argv):
+                        raise ValueError(
+                            f"成功済みの最終化操作を変更できない: {key}。"
+                            "このargvは前回と同じ値へ戻し、未完了の操作だけを補完する"
+                        )
     state.update(previous_manifest=old, input=identity, input_digest=digest)
 
 

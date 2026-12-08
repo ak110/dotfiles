@@ -1,0 +1,323 @@
+from __future__ import annotations
+
+import json
+import pathlib
+import sys
+from typing import Any
+
+import pytest
+
+from agent_toolkit import atk
+from agent_toolkit._atk import lane_activity, lane_records
+from agent_toolkit._atk.wi import lease as wi_lease
+from agent_toolkit._testing import git_repository, wi_entry_files
+from agent_toolkit._testing.lane_integration_support import (
+    _integration_args,
+    _integration_selection,
+)
+from agent_toolkit._testing.lane_support import _create, _invoke, hold_leases
+
+
+def _write_json(path: pathlib.Path, data: dict[str, Any]) -> pathlib.Path:
+    path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    return path
+
+
+def test_integrate_skips_verification_by_default_and_runs_only_when_explicit(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_selection(selected, monkeypatch, repo)
+    worktree = pathlib.Path(record["worktree"])
+    marker = tmp_path / "verify-called"
+    checker = [sys.executable, "-c", "import pathlib,sys; pathlib.Path(sys.argv[1]).write_text('1')", str(marker)]
+    (worktree / "pyproject.toml").write_text(
+        "[tool.agent-toolkit.lane-integration]\nverification = " + json.dumps(checker) + "\n", encoding="utf-8"
+    )
+    head = git_repository.commit_all(worktree, "成果\n\nWI: 20261023-000000-001.md")
+    manifest = _write_json(
+        tmp_path / "manifest.json",
+        {"plans": [], "wis": [{"name": "20261023-000000-001.md", "commands": []}]},
+    )
+    code, result, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head))
+    assert code == 0 and result["phase"] == "finalized", stderr
+    assert not marker.exists()
+    assert git_repository.git_output(repo, "rev-parse", "HEAD") == head
+
+    (worktree / "next.txt").write_text("次", encoding="utf-8")
+    head2 = git_repository.commit_all(worktree, "追加成果\n\nWI: 20261023-000000-001.md")
+    code, result2, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head2), "--run-verification")
+    assert code == 0 and result2["phase"] == "finalized", stderr
+    assert marker.exists()
+    assert git_repository.git_output(repo, "rev-parse", "HEAD") == head2
+
+
+def test_integrate_stops_on_new_merge_commit_without_run_verification_and_allows_force(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_selection(selected, monkeypatch, repo)
+    worktree = pathlib.Path(record["worktree"])
+    (worktree / "feature").write_text("成果", encoding="utf-8")
+    head = git_repository.commit_all(worktree, "成果\n\nWI: 20261023-000000-001.md")
+    (repo / "upstream").write_text("先行統合", encoding="utf-8")
+    upstream = git_repository.commit_all(repo, "先行統合")
+    manifest = _write_json(
+        tmp_path / "manifest.json",
+        {
+            "plans": [],
+            "wis": [{"name": "20261023-000000-001.md", "commands": []}],
+            "verification": [[sys.executable, "-c", "raise SystemExit(3)"]],
+        },
+    )
+    code, result, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head))
+    assert code == 1 and result.get("merge_verification_required"), stderr
+    assert git_repository.git_output(repo, "rev-parse", "HEAD") == upstream
+
+    code_retry, retry_result, retry_stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head))
+    assert code_retry == 1 and retry_result.get("merge_verification_required"), retry_stderr
+    assert git_repository.git_output(repo, "rev-parse", "HEAD") == upstream
+
+    code_fail, _, _ = _invoke(capsys, *_integration_args(record, repo, manifest, head), "--run-verification")
+    assert code_fail == 2
+    code_after_fail, after_fail_result, after_fail_stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head))
+    assert code_after_fail == 1 and after_fail_result.get("merge_verification_required"), after_fail_stderr
+    assert git_repository.git_output(repo, "rev-parse", "HEAD") == upstream
+
+    merged_head = result["merge_verification_required"]
+    code, forced, stderr = _invoke(
+        capsys, *_integration_args(record, repo, manifest, merged_head), "--force", "--reason", "確認済み"
+    )
+    assert code == 0 and forced["phase"] == "finalized", stderr
+    assert git_repository.git_output(repo, "rev-parse", "HEAD") == merged_head
+
+
+def test_integrate_force_bypasses_trailer_and_reviewed_head_but_keeps_dirty_tree_guard(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_selection(selected, monkeypatch, repo)
+    worktree = pathlib.Path(record["worktree"])
+    (worktree / "a.txt").write_text("1", encoding="utf-8")
+    first = git_repository.commit_all(worktree, "trailerなしのcommit")
+    (worktree / "b.txt").write_text("2", encoding="utf-8")
+    second = git_repository.commit_all(worktree, "追加commit")
+    manifest = _write_json(
+        tmp_path / "manifest.json",
+        {
+            "plans": [],
+            "wis": [{"name": "20261023-000000-001.md", "commands": [["atk", "wi", "adopt", "20261023-000000-001.md"]]}],
+        },
+    )
+    (worktree / "dirty.txt").write_text("未保存", encoding="utf-8")
+    code, _, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, first), "--force")
+    assert code == 2 and "未commitまたは未追跡の変更" in stderr
+    (worktree / "dirty.txt").unlink()
+
+    code, _, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, first), "--reason", "理由だけ")
+    assert code == 2 and "--reasonは--forceと併せて指定する" in stderr
+
+    manifest_ok = _write_json(
+        tmp_path / "manifest-ok.json",
+        {"plans": [], "wis": [{"name": "20261023-000000-001.md", "commands": []}]},
+    )
+    code, result, stderr = _invoke(
+        capsys, *_integration_args(record, repo, manifest_ok, first), "--force", "--reason", "誤判定回避"
+    )
+    assert code == 0 and result["phase"] == "finalized", stderr
+    assert result.get("bypass_warnings")
+    assert git_repository.git_output(repo, "rev-parse", "HEAD") == second
+
+
+def test_manual_merge_then_report_force_allows_normal_lane_delete(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_selection(selected, monkeypatch, repo)
+    wi = "20261023-000000-001.md"
+    notes = selected.parent / "notes"
+    selected.unlink()
+    worktree = pathlib.Path(record["worktree"])
+    (worktree / "manual.txt").write_text("手動統合", encoding="utf-8")
+    head = git_repository.commit_all(worktree, f"手動統合\n\nWI: {wi}")
+
+    report_path = _write_json(
+        tmp_path / "report.json",
+        {
+            "lane_id": "lane-01",
+            "phase": "integrated",
+            "head": head,
+            "integrated_head": head,
+            "summary": "手動統合完了",
+            "outcome": {
+                "plans": [],
+                "adopted": [wi],
+                "rejected": [],
+                "deferred": [],
+                "agent_docs": [],
+                "agent_docs_total": [],
+            },
+        },
+    )
+    code, _, stderr = _invoke(capsys, "report", "--record", record["record_path"], "--file", str(report_path), "--force")
+    assert code == 1 and "integrated_headを含まない" in stderr
+
+    git_repository.run_git(repo, "merge", "--ff-only", head)
+    code, _, stderr = _invoke(capsys, "report", "--record", record["record_path"], "--file", str(report_path))
+    assert code == 1 and "所有登録の統合が完了していない" in stderr
+
+    code, reported, stderr = _invoke(
+        capsys,
+        "report",
+        "--record",
+        record["record_path"],
+        "--file",
+        str(report_path),
+        "--force",
+        "--reason",
+        "コマンド不具合のため手動統合",
+    )
+    assert code == 0 and reported["phase"] == "integrated", stderr
+    stored = json.loads(pathlib.Path(record["record_path"]).read_text(encoding="utf-8"))
+    assert stored["integration"]["phase"] == "finalized"
+    assert stored["processed_wis"] == [wi]
+    assert lane_records.allocation(stored)["integrated"] is True
+
+    wi_entry_files.entry_path(notes, wi, state="processing").unlink()
+    monkeypatch.setattr(lane_activity, "worktree_activity", lambda *_a, **_kw: None)
+    code, deleted, stderr = _invoke(capsys, "delete")
+    assert code == 0 and deleted["removed"] == ["lane-01"], stderr
+
+
+def test_lane_delete_force_releases_corrupted_record_and_keeps_foreign_lease_guard(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_selection(selected, monkeypatch, repo)
+    record_path = pathlib.Path(record["record_path"])
+    worktree = pathlib.Path(record["worktree"])
+
+    leases = hold_leases(monkeypatch, {"20261023-000000-001.md": "other-session"})
+    code, held, stderr = _invoke(capsys, "delete", "--record", str(record_path), "--force", "--reason", "強制回収テスト")
+    assert code == 1 and "別の会話がリース中" in held["retained"][0]["reason"], stderr
+    leases.clear()
+
+    dirty_file = worktree / "uncommitted.txt"
+    dirty_file.write_text("未保存の作業", encoding="utf-8")
+    monkeypatch.setattr(lane_activity, "worktree_activity", lambda *_a, **_kw: None)
+    code, held_dirty, stderr = _invoke(
+        capsys, "delete", "--record", str(record_path), "--force", "--reason", "未commit保護テスト"
+    )
+    assert code == 1 and held_dirty["retained"], stderr
+    assert dirty_file.exists()
+    dirty_file.unlink()
+
+    record_path.write_text("{broken-json", encoding="utf-8")
+    code, deleted, stderr = _invoke(capsys, "delete", "--record", str(record_path), "--force", "--reason", "破損登録解放")
+    assert code == 0 and deleted["removed"] == ["lane-01"], stderr
+    assert not record_path.exists()
+    assert worktree.exists()
+
+
+def test_lane_delete_force_detach_preserves_unmerged_branch_without_discard(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_selection(selected, monkeypatch, repo)
+    worktree = pathlib.Path(record["worktree"])
+    (worktree / "feature.txt").write_text("未統合成果", encoding="utf-8")
+    git_repository.commit_all(worktree, "未統合成果")
+    record_path = pathlib.Path(record["record_path"])
+    twin_path = record_path.with_name("lane-02.json")
+    twin = {**record, "lane": "lane-02", "record_path": str(twin_path), "branch": "other-branch"}
+    twin_path.write_text(json.dumps(twin, ensure_ascii=False), encoding="utf-8")
+    git_repository.run_git(worktree, "checkout", "--detach", "HEAD")
+
+    monkeypatch.setattr(lane_activity, "worktree_activity", lambda *_a, **_kw: None)
+    code, deleted, stderr = _invoke(capsys, "delete", "--record", str(record_path), "--force", "--reason", "共有登録解除テスト")
+    assert code == 0 and deleted["removed"] == ["lane-01"], stderr
+    assert record["branch"] in lane_records.branches(repo)
+
+
+def test_wi_force_lease_bypasses_lease_guard_for_individual_transitions_only(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    notes = git_repository.init_repository(tmp_path / "notes")
+    git_repository.init_repository(tmp_path / "repo", files={"README.md": "init\n"})
+    wi = "20261023-000000-001.md"
+    entry = wi_entry_files.entry_path(notes, wi, state="processing")
+    entry.write_text(
+        "---\n"
+        "type: awi\n"
+        "state: processing\n"
+        "target_repo: github.com/example/repo\n"
+        "lease:\n"
+        "  id: foreign-lease-id\n"
+        "  acquired: '2026-12-08T00:00:00+00:00'\n"
+        "  expires: '2099-12-08T00:00:00+00:00'\n"
+        "  host: other-host\n"
+        "  session: other-session\n"
+        "---\n"
+        "# テスト項目\n",
+        encoding="utf-8",
+    )
+    git_repository.commit_all(notes, "add processing wi")
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    monkeypatch.setenv("CLAUDECODE", "1")
+    monkeypatch.setenv("AGENT_TOOLKIT_SESSION_ID", "current-session")
+    monkeypatch.setattr(wi_lease, "held", lambda _session, _notes: {})
+
+    with pytest.raises(SystemExit) as denied:
+        atk.main(["wi", "hold", wi, "--state", "processing", "--target-repo", "github.com/example/repo", "--user-instruction"])
+    assert denied.value.code != 0
+    assert "この会話はその所有を持たない" in capsys.readouterr().err
+
+    with pytest.raises(SystemExit) as empty_reason:
+        atk.main(
+            ["wi", "hold", wi, "--state", "processing", "--target-repo", "github.com/example/repo", "--force-lease", "   "]
+        )
+    assert empty_reason.value.code != 0
+    capsys.readouterr()
+
+    with pytest.raises(SystemExit) as bulk_denied:
+        atk.main(["wi", "hold", "--all", "--yes", "--target-repo", "github.com/example/repo", "--force-lease", "理由"])
+    assert bulk_denied.value.code != 0
+    capsys.readouterr()
+
+    with pytest.raises(SystemExit) as hold_ok:
+        atk.main(
+            [
+                "wi",
+                "hold",
+                wi,
+                "--state",
+                "processing",
+                "--target-repo",
+                "github.com/example/repo",
+                "--user-instruction",
+                "--force-lease",
+                "別セッション停止確認済み",
+            ]
+        )
+    captured = capsys.readouterr()
+    assert hold_ok.value.code == 0, captured.err
+    assert "リース不一致チェックを--force-leaseによりバイパスした" in captured.err
+
+    entry.write_text(entry.read_text(encoding="utf-8").replace("state: hold", "state: processing"), encoding="utf-8")
+    git_repository.commit_all(notes, "back to processing")
+    with pytest.raises(SystemExit) as adopt_ok:
+        atk.main(
+            [
+                "wi",
+                "adopt",
+                wi,
+                "--target-repo",
+                "github.com/example/repo",
+                "--skip-push",
+                "--force-lease",
+                "手動統合後の採用回復",
+            ]
+        )
+    captured = capsys.readouterr()
+    assert adopt_ok.value.code == 0, captured.err
+    assert "リース不一致チェックを--force-leaseによりバイパスした" in captured.err

@@ -57,7 +57,7 @@ def test_composed_lane_verifies_once_and_both_lanes_finalize(
         json.dumps({"plans": [], "wis": [{"name": _WI, "commands": []}], "verification": verification}),
         encoding="utf-8",
     )
-    code, result, stderr = _invoke(capsys, *_integration_args(first, repo, manifest, composed))
+    code, result, stderr = _invoke(capsys, *_integration_args(first, repo, manifest, composed), "--run-verification")
     assert code == 0 and result["phase"] == "finalized", stderr
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == composed
     git_repository.run_git(second_tree, "merge", "--ff-only", composed)
@@ -95,7 +95,7 @@ def _failed_merged_verification(
         "verification": [[sys.executable, "-c", "raise SystemExit(3)"]],
     }
     manifest.write_text(json.dumps(value), encoding="utf-8")
-    code, _result, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, reviewed))
+    code, _result, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, reviewed), "--run-verification")
     assert code == 2 and "verification-0" in stderr, stderr
     state = json.loads(pathlib.Path(record["record_path"]).read_text(encoding="utf-8"))["integration"]
     assert state["phase"] == "verified"
@@ -229,7 +229,7 @@ def test_resume_before_git_integration_keeps_accepted_wis(
     manifest = tmp_path / "integration.json"
     accepted = {"plans": [], "wis": [{"name": done, "commands": []}], "verification": [check]}
     manifest.write_text(json.dumps(accepted), encoding="utf-8")
-    args = _integration_args(record, repo, manifest, head)
+    args = (*_integration_args(record, repo, manifest, head), "--run-verification")
     code, stopped, stderr = _invoke(capsys, *args)
     assert code == 2 and stopped["phase"] == "verified" and stopped["failed_step"] == "verification-0", stderr
 
@@ -248,7 +248,10 @@ def test_resume_before_git_integration_keeps_accepted_wis(
         args = (*args, "--restart-review")
     elif change == "reviewed-head":
         (worktree / "feature.txt").write_text("検証後の変更", encoding="utf-8")
-        args = _integration_args(record, repo, manifest, git_repository.commit_all(worktree, "検証後の変更"))
+        args = (
+            *_integration_args(record, repo, manifest, git_repository.commit_all(worktree, "検証後の変更")),
+            "--run-verification",
+        )
     elif change == "manifest":
         manifest.write_text(json.dumps({**accepted, "verification": [check, check]}), encoding="utf-8")
 

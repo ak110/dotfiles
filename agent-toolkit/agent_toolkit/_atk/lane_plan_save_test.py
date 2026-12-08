@@ -170,7 +170,7 @@ def test_lane_integrate_recovers_plan_save_without_rewriting(
         ),
         encoding="utf-8",
     )
-    args = _integration_args(record, repo, manifest, head)
+    args = (*_integration_args(record, repo, manifest, head), "--run-verification")
 
     code, result, stderr = _invoke(capsys, *args)
 

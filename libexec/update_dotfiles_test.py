@@ -155,7 +155,9 @@ def test_public_mode_argument_persists_and_reaches_every_update_stage(
     monkeypatch.setattr(subprocess, "Popen", _fake_popen({}, calls, environments=environments))
     monkeypatch.setattr(subprocess, "run", _fake_run({}, calls, environments=environments))
     assert update_dotfiles.main(["--mode", mode]) == 0
-    assert json.loads(configuration.read_text(encoding="utf-8")) == {"dotfiles_mode": mode, "other": 42}
+    # 既定値のfullは保存せず（既定値の変更に追随させる）、minimalだけを保存する。  pyfltr: allow-comment
+    expected = {"other": 42} if mode == update_dotfiles.dotfiles_mode.DEFAULT_MODE else {"dotfiles_mode": mode, "other": 42}
+    assert json.loads(configuration.read_text(encoding="utf-8")) == expected
     assert environments
     assert all(environment[update_dotfiles.dotfiles_mode.MODE_ENV] == mode for environment in environments)
     assert [call[:2] for call in calls if call[0] == "chezmoi"] == [

@@ -223,11 +223,11 @@ def test_main_reports_stdin_not_arriving(
     assert "結果が返らなかった" in captured.err
 
 
-def _run_runner(tmp_path: pathlib.Path, script: str) -> tuple[str, str]:
+def _run_runner(tmp_path: pathlib.Path, script: str, shell: str = "pwsh") -> tuple[str, str]:
     runner = tmp_path / "runner.ps1"
     runner.write_bytes(pathlib.Path(_cli.__file__).with_name("runner.ps1").read_bytes())
     (tmp_path / "script.ps1").write_bytes(codecs.BOM_UTF8 + script.encode("utf-8"))
-    subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-File", str(runner), "-RunId", _RUN_ID], check=True, timeout=60)
+    subprocess.run([shell, "-NoProfile", "-NonInteractive", "-File", str(runner), "-RunId", _RUN_ID], check=True, timeout=60)
     output = (tmp_path / "output.txt").read_text(encoding="utf-8-sig")
     assert (tmp_path / "started.txt").read_text(encoding="ascii").strip() == _RUN_ID
     run_id, code = (tmp_path / "exit.txt").read_text(encoding="ascii").split()
@@ -235,6 +235,7 @@ def _run_runner(tmp_path: pathlib.Path, script: str) -> tuple[str, str]:
     return output, code
 
 
+@pytest.mark.timeout(60)
 @_requires_pwsh
 @pytest.mark.parametrize(
     ("script", "expected_output", "expected_exit"),
@@ -252,6 +253,36 @@ def test_runner_records_output_and_exit_code(
     output, exit_code = _run_runner(tmp_path, script)
     assert expected_output in output
     assert exit_code == expected_exit
+
+
+@pytest.mark.timeout(60)
+@pytest.mark.parametrize(
+    "shell",
+    [
+        pytest.param("pwsh", marks=_requires_pwsh),
+        pytest.param(
+            "powershell",
+            marks=pytest.mark.skipif(
+                sys.platform != "win32" or shutil.which("powershell") is None, reason="Windows PowerShellが必要"
+            ),
+        ),
+    ],
+)
+def test_runner_keeps_stop_script_running_on_native_stderr(tmp_path: pathlib.Path, shell: str) -> None:
+    """Stopのスクリプトが、リダイレクトを書かずに標準エラーへ出力する外部コマンドを呼んでも最後まで進む。  pyfltr: allow-comment
+
+    runnerがスクリプトの出力をPowerShellのリダイレクトで受けると、Windows PowerShell 5.1では最初の1行で例外になる。
+    """
+    script = (
+        "$ErrorActionPreference = 'Stop'\n"
+        "& (Get-Process -Id $PID).Path -NoProfile -Command \"[Console]::Error.WriteLine('native-progress'); exit 0\"\n"
+        "Write-Output 'after-native'"
+    )
+    output, exit_code = _run_runner(tmp_path, script, shell)
+    assert "native-progress" in output
+    assert "after-native" in output
+    assert "NativeCommandError" not in output
+    assert exit_code == "0"
 
 
 @_requires_pwsh

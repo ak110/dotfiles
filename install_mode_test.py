@@ -63,7 +63,8 @@ def test_install_entry_persists_and_transmits_mode(mode, shell, tmp_path):
     result = subprocess.run(arguments, env=environment, cwd=tmp_path, capture_output=True, text=True, check=False, timeout=30)
     assert result.returncode == 0, (result.stdout, result.stderr)
     path = home / ".config/agent-toolkit/config.json"
-    assert json.loads(path.read_text())["dotfiles_mode"] == mode
+    # 既定値のfullは保存せず（既定値の変更に追随させる）、minimalだけを保存する。  pyfltr: allow-comment
+    assert json.loads(path.read_text()).get("dotfiles_mode") == (None if mode == "full" else mode)
     assert (home / "observed-mode").read_text().strip() == mode
 
 

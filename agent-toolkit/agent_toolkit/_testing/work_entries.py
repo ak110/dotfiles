@@ -288,7 +288,13 @@ IN_PROCESS = frozenset({"server_start", "server_event", "server_tick", "sessione
 def measure_series(
     entry: Entry, tree: pathlib.Path, workdir: pathlib.Path, sizes: tuple[int, ...] = SIZES
 ) -> dict[int, dict[str, float]]:
-    """規模ごとに新しい合成環境を作って数える。"""
+    """規模ごとに新しい合成環境を作って数える。
+
+    最初の起動だけが行うバイトコードの生成（`.py`を開いて`.pyc`を書く）を件数の仕事量に数えないよう、
+    最小の規模で1回空実行してから数える。生成を数えると最小の規模だけが重くなり、1件あたりの増分の伸びを誤って示す。
+    pyfltr: allow-comment
+    """
+    entry.measure(tree, pathlib.Path(tempfile.mkdtemp(prefix=f"{entry.name}-warmup-", dir=workdir)), min(sizes))
     series = {}
     for size in sizes:
         directory = pathlib.Path(tempfile.mkdtemp(prefix=f"{entry.name}-{size}-", dir=workdir))

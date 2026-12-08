@@ -204,31 +204,46 @@ def facts(record: dict[str, Any], report: LaneReport) -> ReportFacts:
     )
 
 
-def problems(record: dict[str, Any], report: LaneReport, observed: ReportFacts) -> list[str]:
+def problems(
+    record: dict[str, Any], report: LaneReport, observed: ReportFacts, *, force: bool = False
+) -> tuple[list[str], list[str]]:
     found = [
         f"{name}が無い（phaseが{report.phase}の時は必須）"
         for name in _REQUIRED.get(report.phase, ())
         if getattr(report, name) is None
     ]
+    warnings: list[str] = []
     if report.lane_id != record["lane"]:
         found.append(f"lane_idが所有登録のレーン（{record['lane']}）と異なる: {report.lane_id}")
     if not observed.head_is_tip:
-        found.append(f"headがレーンのbranch（{record['branch']}）の先端と異なる: {report.head}")
-        if observed.detached_head == report.head:
-            worktree = record["worktree"]
-            found.append(
-                f"レーンの作業ツリー（{worktree}）がbranchを外れたdetached HEADで、headのcommitがbranchに載っていない。"
-                f"`git -C {worktree} checkout {record['branch']}`と"
-                f"`git -C {worktree} merge --ff-only {report.head}`でbranchへ戻してから報告し直す"
-                "（fast-forwardできなければ、外れた後のcommitをbranchへ取り込む）"
-            )
+        if force and report.phase == "integrated" and observed.integrated_contained:
+            warnings.append(f"headがレーンのbranch（{record['branch']}）の先端と異なるが--forceにより受理した: {report.head}")
+        else:
+            found.append(f"headがレーンのbranch（{record['branch']}）の先端と異なる: {report.head}")
+            if observed.detached_head == report.head:
+                worktree = record["worktree"]
+                found.append(
+                    f"レーンの作業ツリー（{worktree}）がbranchを外れたdetached HEADで、headのcommitがbranchに載っていない。"
+                    f"`git -C {worktree} checkout {record['branch']}`と"
+                    f"`git -C {worktree} merge --ff-only {report.head}`でbranchへ戻してから報告し直す"
+                    "（fast-forwardできなければ、外れた後のcommitをbranchへ取り込む）"
+                )
     if report.phase == "integrated" and report.integrated_head is not None and not observed.integrated_contained:
         found.append(f"統合先branch（{record['base_branch']}）がintegrated_headを含まない: {report.integrated_head}")
     integration = record.get("integration")
     if report.phase == "integrated" and not (isinstance(integration, dict) and integration.get("phase") == "finalized"):
-        # WIの採否と選定の統合状態は`atk lane integrate`が書く。Gitの統合だけではレーンを回収できない。  # pyfltr: allow-comment
-        found.append("所有登録の統合が完了していない（`atk lane integrate`で統合とWIの採否を済ませてから報告する）")
-    return found
+        if force and observed.integrated_contained:
+            warnings.append(
+                "所有登録の統合がfinalizedではないが、"
+                "統合先branchがintegrated_headを含むため--forceにより受理し所有登録をfinalizedへ整合させた"
+            )
+        else:
+            # WIの採否と選定の統合状態は`atk lane integrate`が書く。  # pyfltr: allow-comment
+            found.append(
+                "所有登録の統合が完了していない（`atk lane integrate`で統合とWIの採否を済ませてから報告する。"
+                "コマンドの不具合で手動統合した場合は`--force`を付ける）"
+            )
+    return found, warnings
 
 
 _REQUIRED_FIELDS = {"plan_ready": ("merge",), "integration_ready": ("merge",), "integrated": ("outcome",)}
@@ -276,17 +291,65 @@ def save(record_path: pathlib.Path, report: LaneReport) -> pathlib.Path:
     return path
 
 
+def _reconcile_manual_integration(record_path: pathlib.Path, report: LaneReport, reason: str | None) -> None:
+    """手動統合後の--force報告に合わせて、所有登録のintegration.phaseとprocessed_wisを整合させる。  pyfltr: allow-comment"""
+    from agent_toolkit._atk import lane_records as _lane_records
+
+    with _lane_records.lane_locked(record_path):
+        current = json.loads(record_path.read_text(encoding="utf-8"))
+        integration = current.get("integration")
+        if not isinstance(integration, dict):
+            integration = {}
+            current["integration"] = integration
+        if integration.get("phase") != "finalized":
+            integration["phase"] = "finalized"
+            integration["integrated_head"] = report.integrated_head
+            integration["new_head"] = report.head
+            if reason is not None:
+                integration["manual_bypass_reason"] = reason
+            processed = set(current.get("processed_wis", []))
+            if report.outcome is not None:
+                processed.update(report.outcome.adopted)
+                processed.update(report.outcome.rejected)
+            else:
+                processed.update(_lane_records.allocation(current)["lane_wis"])
+            current["processed_wis"] = sorted(processed)
+            _lane_records.save(record_path, current)
+
+
 def build_parser(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--record", type=pathlib.Path, required=True, help="atk lane createが返した所有登録の絶対パス。")
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--file", metavar="PATH", help="報告のJSONを書いたUTF-8のファイル。`-`は標準入力から読む。")
     source.add_argument("--schema", action="store_true", help="報告のJSON Schemaを表示する。")
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help=(
+            "コマンドの不具合や手動統合時に、うっかり対策のチェック（所有登録のfinalized要件など）を警告へ降格して報告を受理する。"
+            "統合先branchがintegrated_headを含むGitの事実は維持し、受理時に所有登録をfinalizedへ整合させる。"
+        ),
+    )
+    parser.add_argument(
+        "--reason",
+        metavar="TEXT",
+        default=None,
+        help="--forceを指定する任意の理由（コマンドの誤動作や手動統合の経緯など）。",
+    )
 
 
 def dispatch(args: argparse.Namespace) -> int:
     if args.schema:
         print(json.dumps(LaneReport.model_json_schema(), ensure_ascii=False))
         return 0
+    force = bool(getattr(args, "force", False))
+    reason = (getattr(args, "reason", None) or "").strip() or None
+    if not force and getattr(args, "reason", None) is not None:
+        outcome.report_failure(
+            "--reasonは--forceと併せて指定する",
+            next_action="バイパスする場合は--forceを付け、通常報告なら--reasonを外して再実行する",
+        )
+        return 2
     resubmit = "誤りを直した報告を同じコマンドで出し直す。形は`atk lane report --record <所有登録> --schema`で確かめる"
     try:
         record = read_record(args.record)
@@ -303,12 +366,26 @@ def dispatch(args: argparse.Namespace) -> int:
             "\n".join(("報告の形が誤り", *(f"- {line}" for line in validation_problems(error)))), next_action=resubmit
         )
         return 1
-    found = field_problems(report) + problems(record, report, facts(record, report))
+    found_problems, bypass_warnings = problems(record, report, facts(record, report), force=force)
+    found = field_problems(report) + found_problems
     if found:
         outcome.report_failure(
             "\n".join(("報告をGitの事実と照合できない", *(f"- {line}" for line in found))), next_action=resubmit
         )
         return 1
+    if force and report.phase == "integrated":
+        _reconcile_manual_integration(args.record.resolve(), report, reason)
+    reason_suffix = f"（理由: {reason}）" if reason else ""
+    for warning in bypass_warnings:
+        outcome.report_warning(
+            f"{warning}{reason_suffix}",
+            next_action="バイパスした理由とコマンドの不具合を報告に残し、必要なら再発防止のAWIを起票してください",
+        )
     path = save(args.record, report)
-    print(json.dumps({"lane_id": report.lane_id, "phase": report.phase, "report": str(path)}, ensure_ascii=False))
+    payload: dict[str, Any] = {"lane_id": report.lane_id, "phase": report.phase, "report": str(path)}
+    if bypass_warnings:
+        if reason is not None:
+            payload["bypass_reason"] = reason
+        payload["bypass_warnings"] = bypass_warnings
+    print(json.dumps(payload, ensure_ascii=False))
     return 0
