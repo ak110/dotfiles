@@ -300,7 +300,6 @@ MCPサーバーの再起動後と、`show`が`ownership: owner_lost`を示した
 ## 待機手段の選択
 
 完了通知を待機の解除手段とし、`sleep`などのフォアグラウンドの時間待ちをしない（待ちの間にセッションが止まり、ユーザーの割り込みと並行作業を妨げるため。例外は本書「外部サービスの状態変化を待つ場合」）。
-ホストの複雑さに対してエージェントの行動を単純にするために、ユーザーが決めた要件である（dotfilesでは`docs/development/concepts-waiting.md`）。
 
 | 待機対象 | 待機手段 |
 | --- | --- |
@@ -402,7 +401,7 @@ MCPサーバーの再起動後と、`show`が`ownership: owner_lost`を示した
 - `api_error`の再試行中（Claudeは活動時刻が進まないため`retry_at`を見る）と、Codexの`willRetry: true`・`serverOverloaded`後の自動継続の間（追加の送信を控え`next_action`に従う）。
 - Claudeの`usage_limit`の間。
   `claude_usage_limit_wait`の設定に従い、省略時は解除を待って同じセッションで再開し、Codexなど別の候補へ切り替えない。
-  利用上限の間も同じClaudeで続けることはユーザーが決めた要件であり（切替で文脈を失う損失の方が大きい。dotfilesでは`docs/development/concepts-connections.md`「委譲全般と利用上限」）、期限に遅れる見込みは報告する。
+  切替で文脈を失う損失の方が大きいためであり、期限に遅れる見込みは報告する。
   切替はユーザーの明示の指示か工程別モデル設定の変更の後に本書「代替起動」で行う。
 - `active_tool_uses`に同じ呼び出しが同じ開始時刻のまま続く間。
 - `result_held`が真の間（`live_background_tasks`と`live_child_sessions`で待つかを決め、後続が不要なら`kill`で保留中の結果を受け取る）。
@@ -617,7 +616,7 @@ process-wiのレーンの返却ではprocess-wiスキルのレーンの受領の
   自分のリポジトリ内の検査など明らかに許容される依頼に限り、誤検出として別の担当へ1回だけ渡せる。
   拒否を通すために文脈、内容、範囲、目的を隠したりモデルを変えたりせず、再び拒否されたら理由と許容される代替を委譲元へ返す。
 - ユーザーの質問・提案・指摘では担当を止めず、exec-reviewスキルの担当種別ごとの修正の手順で採否を確定した差分だけを追送する。
-  止めると文脈と途中の成果を失い、稼働中の委譲先を強制終了しないことはユーザーが決めた要件である（dotfilesでは`docs/development/concepts-delegation.md`）。
+  止めると文脈と途中の成果を失うためである。
   明示の中止と認可の取消は`agent-toolkit:resolve-user-input`「割り込み・訂正・中止」に従う。
   ほかに止めるのは、対象か前提が無効になり、続けると誤った成果物ができ、完了まで待てない場合に限る。
 - Claude Codeの`Agent`ツールの担当は`SendMessage`で同じ基準を適用し、継続直前に確かめた実効の`engine`、`model`、`effort`が起動時と一致する時だけ再開する。

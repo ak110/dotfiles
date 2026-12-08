@@ -27,8 +27,6 @@ Claude Code 2.1.331で`askUserQuestionTimeout`を`never`にしても、REPL経�
 `CLAUDE_AFK_TIMEOUT_MS`を参照する待機関数と`terminalFocus`を更新する入力処理も読む。
 `dialogExpiry`が未設定の場合の値を解決する関数の呼び出し元を読み、`AskUserQuestion`の転送が含まれないことを確かめる。
 
-本節が記録する配布の事実が規範の判断へ及ぼす影響は、[concepts.md](concepts.md)の「確認・合意の運用」が保持する。
-
 `dialogExpiry`の対象はリモートクライアントへ転送された権限ダイアログとユーザーダイアログが回答を待って駐留できる上限、およびHELD状態のcross-sessionメッセージが承認を待つ時間である。
 上限を超えるとキャンセルまたは拒否付きのdropへ解決するため、エージェントは期限切れとユーザーの拒否を区別できない。
 リモートクライアントが接続していないローカル専用の権限プロンプトは影響を受けない。

@@ -62,7 +62,7 @@ atk config set chores_model opencode:local/Qwen/Qwen3.8-27B@thinking,claude:sonn
 各`*_model`に定義したモデル名とeffortを保ったまま並び替え、新しいエンジン順に含まれていて現在値に無いエンジンは既定値（`MODEL_DEFAULTS`）から補う（`orchestrate_model`は`agy`を補わない）。
 引数を省くか`show`を指定すると保存せずに結果を確認でき、`atk serve`の「設定」→「工程別モデル」でも変更前後を比べて適用できる。
 
-普段は`codex-balanced`（初期値と同じ）を使い、Claudeやagyの利用枠の偏りに合わせて他を選ぶ（配置の理由は[接続とモデルの方針](../development/concepts-connections.md#工程別モデル設定とエンジン順の考え方)を参照）。
+普段は`codex-balanced`（初期値と同じ）を使い、Claudeやagyの利用枠の偏りに合わせて他を選ぶ（配置の理由は[Antigravity CLI backendの設計記録](../development/design-agents-server-antigravity.md)を参照）。
 `execute`は次のレーンから、`orchestrate`は担当が起動し直した時から有効になる。
 
 | エンジン順 | execute | orchestrate | chores・chores_fast | review・review_fast |
