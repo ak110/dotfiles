@@ -204,3 +204,37 @@ def test_check_only_reports_target_not_contained(
 
     assert rc == 0, stderr
     assert not result["target_contained"] and result["project_verification"] == []
+
+
+def test_note_file_with_unfilled_reference_is_rejected_before_integration(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, record, worktree, manifest = _prepare(tmp_path, monkeypatch, capsys)
+    note = tmp_path / "note.md"
+    note.write_text("統合 {{integrated_head_short}}\n", encoding="utf-8")
+    _write_wis(manifest, [{"name": _WI, "commands": [["atk", "wi", "adopt", _WI, f"--note-file={note}"]]}])
+    head = _commit(worktree, f"実装\n\nWI: {_WI}")
+    before = (git_repository.git_output(repo, "rev-parse", "HEAD"), json.dumps(record.get("integration")))
+    expected = f"{_WI}の`atk wi adopt`がメモの内容で拒否される"
+
+    rc, _, stderr = _check(capsys, record, repo, manifest, head)
+
+    assert rc == 2 and expected in stderr and "1行目の{{integrated_head_short}}" in stderr, stderr
+    _unchanged(repo, record, before)
+    rc, _, integrate_stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head))
+    assert rc == 2 and expected in integrate_stderr
+    _unchanged(repo, record, before)
+
+
+def test_note_file_with_quoted_reference_passes_check_only(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, record, worktree, manifest = _prepare(tmp_path, monkeypatch, capsys)
+    note = tmp_path / "note.md"
+    note.write_text("`{{integrated_head_short}}`の置き換えを直した。integrated_head_shortは確定値になる。\n", encoding="utf-8")
+    _write_wis(manifest, [{"name": _WI, "commands": [["atk", "wi", "adopt", _WI, "--note-file", str(note)]]}])
+    head = _commit(worktree, f"実装\n\nWI: {_WI}")
+
+    rc, result, stderr = _check(capsys, record, repo, manifest, head)
+
+    assert rc == 0 and result["passed"], stderr

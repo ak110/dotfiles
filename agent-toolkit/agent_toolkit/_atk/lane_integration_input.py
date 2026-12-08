@@ -395,6 +395,25 @@ def _check_wi_transitions(rows: object, issues: list[str]) -> None:
             resolved = [REFERENCE.sub(_placeholder, value) for value in arguments[1:]]
             if problem := _wi_cli.transition_argument_problem(arguments[0], resolved):
                 issues.append(f"{row.get('name')}の`atk wi {arguments[0]}`が引数の誤りで拒否される: {problem}")
+            for note in _transition_notes(arguments[1:]):
+                if problem := _wi_cli.note_placeholder_problem(note):
+                    issues.append(f"{row.get('name')}の`atk wi {arguments[0]}`がメモの内容で拒否される: {problem}")
+
+
+def _transition_notes(arguments: list[str]) -> list[str]:
+    notes: list[str] = []
+    for index, value in enumerate(arguments):
+        option, separator, raw = value.partition("=")
+        if option not in {"--note", "--note-file"}:
+            continue
+        if not separator:
+            raw = arguments[index + 1] if index + 1 < len(arguments) else ""
+        if option == "--note":
+            notes.append(REFERENCE.sub(_placeholder, raw))
+        elif not REFERENCE.search(raw):
+            with contextlib.suppress(OSError, UnicodeError):
+                notes.append(pathlib.Path(raw).read_text(encoding="utf-8"))
+    return notes
 
 
 def _note_expands_file(arguments: list[str]) -> bool:

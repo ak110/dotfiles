@@ -261,3 +261,49 @@ class TestSpaceSeparatedOptionWithoutWarning:
 
         assert exc_info.value.code == 0
         assert "VALUE形式" not in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("subcommand", ("adopt", "reject"))
+@pytest.mark.parametrize("kind", ("awi", "uwi"))
+@pytest.mark.parametrize("via_file", (False, True), ids=("note", "note-file"))
+def test_transition_note_with_unfilled_reference_is_rejected(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    subcommand: str,
+    kind: str,
+    via_file: bool,
+) -> None:
+    notes = _setup_notes(tmp_path)
+    entry = (_write_awi_file if kind == "awi" else _write_uwi_file)(notes, "entry.md")
+    before = entry.read_text(encoding="utf-8")
+    note = "統合 {{integrated_head_short}}\n"
+    note_file = tmp_path / "note.txt"
+    note_file.write_text(note, encoding="utf-8")
+    option = ["--note-file", str(note_file)] if via_file else ["--note", note]
+    monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
+
+    with pytest.raises(SystemExit) as exc_info:
+        atk.main(["wi", subcommand, "entry.md", *option], home=tmp_path)
+
+    assert exc_info.value.code == 2
+    message = capsys.readouterr().err
+    assert "1行目の{{integrated_head_short}}" in message
+    assert "--note-file={{expand-file:<絶対パス>}}" in message
+    assert entry.read_text(encoding="utf-8") == before
+
+
+@pytest.mark.parametrize("subcommand", ("adopt", "reject"))
+def test_transition_note_with_quoted_reference_or_plain_name_is_accepted(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, subcommand: str
+) -> None:
+    notes = _setup_notes(tmp_path)
+    entry = _write_awi_file(notes, "entry.md")
+    note = "`{{integrated_head_short}}`の置き換えを直した。integrated_head_shortは確定値になる。\n"
+    monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
+
+    with pytest.raises(SystemExit) as exc_info:
+        atk.main(["wi", subcommand, "entry.md", "--note", note], home=tmp_path)
+
+    assert exc_info.value.code == 0
+    assert f"- メモ: {note}" in entry.read_text(encoding="utf-8")
