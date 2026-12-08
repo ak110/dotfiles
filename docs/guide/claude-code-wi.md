@@ -164,4 +164,6 @@ WIのファイルに限らず、計画（`plans/`配下）、`atk-config.json`�
 実行前の確認や対象の選択は無い。
 private-notesにremoteのupstreamが無ければcommitだけを行い、別ホストへは送らない。
 新たにcommitされる差分は、実行前に`git -C "$(atk config get private_notes)" status --short`で確かめられる。
-未送信のcommitの中身はこの表示に含まれず、`git -C "$(atk config get private_notes)" log --stat '@{u}..'`で確かめられる。
+未送信のcommitはこの表示に含まれない。
+upstreamがある時は、未送信のcommitの一覧を`git -C "$(atk config get private_notes)" log --oneline '@{u}..'`で、それらが送る変更の内容（マージによる変更を含む）を`git -C "$(atk config get private_notes)" diff '@{u}...HEAD'`で確かめられる。
+upstreamが無い時は何も送らないため、確かめる対象は作業ツリーの差分だけである。
