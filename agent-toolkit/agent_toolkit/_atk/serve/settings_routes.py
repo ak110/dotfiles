@@ -30,11 +30,11 @@ def _setting_timeout(operation: str, payload: dict[str, typing.Any] | None) -> i
     if operation == "atk config update" and payload is not None:
         action, key = payload.get("action"), payload.get("key")
         writes_shared = (
-            action in ("set", "array-add", "array-remove")
+            action in ("set", "clear", "array-add", "array-remove")
             and isinstance(key, str)
             and key in config_settings.SHARED_SETTING_KEYS
         )
-        if action == "set" and key == config_settings.PROCESS_LOOP_SERVICE_SETTING:
+        if action in ("set", "clear") and key == config_settings.PROCESS_LOOP_SERVICE_SETTING:
             # 保存の前にサービスをそろえ、失敗時は戻し終えるため、その上限に応答の余裕を足して待つ。  # pyfltr: allow-comment
             return int(loop_service.SAVE_SECONDS) + 60
         if action in ("engine-order", "repo", "reset-reissue") or writes_shared:
@@ -174,7 +174,7 @@ class _SettingConflict(Exception):
 def _check_expected(payload: dict[str, typing.Any], expected: typing.Any, saved: typing.Callable[[str], typing.Any]) -> None:
     """画面が表示した保存値と現在の保存値が異なれば、別の主体の変更を上書きせず保存を拒む。  pyfltr: allow-comment"""
     key = payload.get("key")
-    if payload.get("action") != "set" or not isinstance(expected, str) or not isinstance(key, str):
+    if payload.get("action") not in ("set", "clear") or not isinstance(expected, str) or not isinstance(key, str):
         return
     latest = saved(key)
     if latest is not None and latest != expected:
@@ -259,7 +259,7 @@ def _remote_update(host: str, payload: dict[str, typing.Any], expected: typing.A
         raise _unsent_remote_save() from error
     _check_expected(payload, expected, lambda key: snapshot["settings"].get(key, {}).get("saved"))
     action = payload.get("action")
-    if action in ("set", "temporary", "array-add", "array-remove"):
+    if action in ("set", "clear", "temporary", "array-add", "array-remove"):
         key = config.operation_text(payload, "key")
         if key is None or snapshot["settings"].get(key, {"read_only": True}).get("read_only"):
             raise ValueError("このホストで変更できる設定を選んでください")
@@ -267,6 +267,8 @@ def _remote_update(host: str, payload: dict[str, typing.Any], expected: typing.A
     if not snapshot.get("legacy"):
         operation = "atk config update"
     else:
+        if action != "set":
+            raise ValueError("この操作を設定画面から行うにはSSH先のatkを更新してください")
         key, value = config.operation_text(payload, "key"), config.operation_text(payload, "value")
         # pyfltr: allow-comment 接続先のCLIが標準入力に対応しないため、cmd.exe・POSIXシェルの両方で引用が不要な1引数に限る。
         if action != "set" or key is None or value is None or not _LEGACY_TOKEN.fullmatch(value):

@@ -272,6 +272,52 @@ async def test_settings_shows_supported_keys_and_saves_with_cli_validation(
     await expect(port.locator(":scope > summary")).to_contain_text("54002")
 
 
+@pytest.mark.parametrize("mobile", [False, True])
+@pytest.mark.cpu_limit(1.0, reason="実サーバーで既定値への戻しと既定値の保存を2回ずつ往復させる（CPU実測0.61秒）。")
+@pytest.mark.asyncio(loop_scope="session")
+async def test_pinned_setting_returns_to_default_and_default_value_is_not_pinned(
+    screen_harness: _ScreenHarness, mobile: bool
+) -> None:
+    config.save_mutable_settings({"agents_concurrency": "2.5x"})
+    default = config_settings.MUTABLE_KEY_DEFAULTS["agents_concurrency"]
+    expect = playwright.async_api.expect
+    page = screen_harness.page
+    if mobile:
+        await page.set_viewport_size({"width": 320, "height": 640})
+    await page.goto(screen_harness.base_url + "/settings")
+    if mobile:
+        await page.get_by_role("combobox", name="分類", exact=True).select_option(label="環境")
+    else:
+        await page.get_by_role("navigation", name="設定の分類").get_by_text("環境", exact=True).click()
+    row = page.locator('[data-setting="agents_concurrency"]')
+    summary = row.locator(":scope > summary")
+    await expect(summary.get_by_text("固定", exact=True)).to_be_visible()
+    await _open_setting(row)
+    note = row.locator(".settings-row-note")
+    await expect(note).to_have_text("固定")
+    clear = row.get_by_role("button", name="既定値に戻す", exact=True)
+    await expect(clear).to_have_accessible_description("browser-test")
+    await clear.focus()
+    await page.keyboard.press("Enter")
+    await expect(row.locator("[data-row-result]")).to_have_text("既定値に戻しました。")
+    await expect(note).to_have_text("既定値に従う")
+    await expect(clear).to_have_count(0)
+    await expect(row.get_by_label("browser-test", exact=True)).to_have_value(default)
+    assert "agents_concurrency" not in config_settings.load_config()
+    await summary.click()
+    await expect(summary.get_by_text("固定", exact=True)).to_have_count(0)
+    await summary.click()
+    field = row.get_by_label("browser-test", exact=True)
+    await field.fill("2x")
+    await row.get_by_role("button", name="保存").click()
+    await expect(note).to_have_text("固定")
+    await field.fill(default)
+    await row.get_by_role("button", name="保存").click()
+    await expect(row.locator("[data-row-result]")).to_have_text(f"保存しました: {default}（既定値に従う）。")
+    await expect(note).to_have_text("既定値に従う")
+    assert "agents_concurrency" not in config_settings.load_config()
+
+
 @pytest.mark.asyncio(loop_scope="session")
 async def test_settings_save_notice_is_visible_at_bottom_of_narrow_screen(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
@@ -394,7 +440,7 @@ async def test_settings_engine_order_shows_reordered_candidates_and_applies(
     await engine_order.get_by_role("button", name="適用").click()
     await playwright.async_api.expect(engine_order.get_by_role("status")).to_have_text("claude-primary を保存しました。")
     assert all(
-        config_settings.load_config()[name] == value
+        config.resolve_mutable_setting(name) == value
         for name, value in config_settings.ENGINE_ORDER_MODELS["claude-primary"].items()
     )
     await playwright.async_api.expect(engine_order.locator("td.engine-order-changed")).to_have_count(0)

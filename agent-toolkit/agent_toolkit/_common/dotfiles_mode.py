@@ -19,6 +19,7 @@ if not __package__:
 from agent_toolkit._common import storage_locations  # noqa: E402
 
 MODES = ("full", "minimal")
+DEFAULT_MODE = MODES[0]
 MODE_ENV = "AGENT_TOOLKIT_CONFIG_DOTFILES_MODE"
 
 
@@ -43,7 +44,7 @@ def _settings() -> dict[str, object]:
 
 
 def resolve() -> str:
-    value = os.environ.get(MODE_ENV) or _settings().get("dotfiles_mode", "full")
+    value = os.environ.get(MODE_ENV) or _settings().get("dotfiles_mode", DEFAULT_MODE)
     if not isinstance(value, str):
         raise ValueError("dotfiles_modeは文字列で保存してください")
     return validate(value)
@@ -53,7 +54,11 @@ def select(value: str | None = None) -> str:
     if value is not None:
         validate(value)
         settings = _settings()
-        settings["dotfiles_mode"] = value
+        # 既定値は保存せず、既定値を変えた時に追随させる（atk configの保存と同じ扱い）。  pyfltr: allow-comment
+        if value == DEFAULT_MODE:
+            settings.pop("dotfiles_mode", None)
+        else:
+            settings["dotfiles_mode"] = value
         path = configuration_path()
         path.parent.mkdir(parents=True, exist_ok=True)
         temporary: Path | None = None
@@ -84,7 +89,10 @@ def dispatch_arguments(arguments: list[str]) -> int | None:
             return 0
         if arguments[1] == "set" and len(arguments) == 4:
             override = os.environ.get(MODE_ENV)
-            print(f"設定を更新した: dotfiles_mode={select(arguments[3])}")
+            if arguments[3] == "--clear":
+                print(f"設定を既定値へ戻した: dotfiles_mode（既定値: {select(DEFAULT_MODE)}）")
+            else:
+                print(f"設定を更新した: dotfiles_mode={select(arguments[3])}")
             if override:
                 print(f"環境変数{MODE_ENV}が優先されます。保存値を使う場合は解除してください。", file=sys.stderr)
             return 0

@@ -9,7 +9,14 @@ import sys
 from collections.abc import Callable
 from typing import Any, cast
 
-from agent_toolkit._atk import claude_code_mode, config_env, config_repositories_cli, config_shared_migration, config_usage
+from agent_toolkit._atk import (
+    claude_code_mode,
+    config_defaults,
+    config_env,
+    config_repositories_cli,
+    config_shared_migration,
+    config_usage,
+)
 from agent_toolkit._atk import config_settings as _config_settings
 from agent_toolkit._atk import help_text as _atk_help
 from agent_toolkit._atk import outcome as _outcome
@@ -126,12 +133,14 @@ def _save_mutable_settings(updates: dict[str, str]) -> bool:
             )
         _config_settings.validate_mutable_setting(key, value)
     updates = {key: _config_settings.normalize_setting(key, value) for key, value in updates.items()}
+    updates, defaults = config_defaults.partition_default_values(updates)
+    defaults_changed = config_defaults.remove_saved_keys(defaults)
     env_updates = {key: value for key, value in updates.items() if key in env_values.SETTING_FILES}
     env_changed = config_env.save(env_updates) if env_updates else False
     updates = {key: value for key, value in updates.items() if key not in env_updates}
     shared = {key: value for key, value in updates.items() if key in _config_settings.SHARED_SETTING_KEYS}
     path = config_shared_migration.shared_write_path() if shared else None
-    shared_changed = env_changed
+    shared_changed = env_changed or defaults_changed
     if path is not None and shared:
         shared_changed = _save_shared_settings(path, shared) or shared_changed
         updates = {key: value for key, value in updates.items() if key not in shared}
@@ -145,6 +154,25 @@ def _save_mutable_settings(updates: dict[str, str]) -> bool:
             return shared_changed
         _config_settings.write_config_locked(local_path, config | local_updates)
     return True
+
+
+def clear_mutable_setting(key: str) -> bool:
+    """端末の保存値（共有設定を含む）からキーを消して既定値へ戻し、保存内容が変わったかを返す。  pyfltr: allow-comment"""
+    if not config_defaults.follows_default(key):
+        if key in _config_settings.ACCOUNT_SETTING_ENGINE:
+            raise _next_action.ActionableError(
+                f"{key}はアカウントごとの設定であり、端末の値を持たない", next_action=account_setting_guidance(key)
+            )
+        raise _next_action.ActionableError(
+            f"{key}は表を持つ設定であり、既定値へ戻すと全ての行を消すため対象外である",
+            next_action=(
+                "`atk config repos remove <REPO>`で登録ごとに消す"
+                if key in _config_settings.SPLIT_SETTING_KEYS
+                else "`atk config set <KEY> --account <ACCOUNT> --clear`でアカウントの行のキーごとに消す"
+            ),
+        )
+    # 既定値の保存はキーの削除になり、サービスの切替などの保存時の処理も同じ経路で通る。  pyfltr: allow-comment
+    return save_mutable_settings({key: _config_settings.mutable_setting_default(key)})
 
 
 def account_setting_guidance(key: str) -> str:
@@ -444,6 +472,11 @@ def settings_snapshot(home: pathlib.Path) -> dict[str, Any]:
             "saved": _saved_public_value(key, local, shared, shared_sync),
             "default": default,
             "source": source,
+            **(
+                {"pinned": key in local or (key in _config_settings.SHARED_SETTING_KEYS and key in shared)}
+                if config_defaults.follows_default(key)
+                else {}
+            ),
             "shared": shared_key,
             "shared_sync": shared_key and shared_sync,
             "description": description,
@@ -563,6 +596,9 @@ def update_settings(payload: dict[str, Any]) -> None:
             settings_form=True,
         )
         return
+    if action == "clear":
+        _clear_setting_from_screen(payload)
+        return
     key, value = operation_text(payload, "key"), operation_text(payload, "value")
     if key is None or value is None or key not in _config_settings.MUTABLE_KEY_DEFAULTS:
         raise ValueError("変更可能な設定を選んでください")
@@ -585,6 +621,30 @@ def update_settings(payload: dict[str, Any]) -> None:
             save_mutable_settings({key: updated})
     else:
         raise ValueError("設定の操作が不正です")
+
+
+def _clear_setting_from_screen(payload: dict[str, Any]) -> None:
+    key = operation_text(payload, "key")
+    if key is None or key not in _config_settings.MUTABLE_KEY_DEFAULTS:
+        raise ValueError("変更可能な設定を選んでください")
+    clear_mutable_setting(key)
+    _verify_saved_setting(key, config_defaults.default_value(key))
+
+
+def _cmd_config_clear(args: argparse.Namespace) -> None:
+    if args.value is not None:
+        raise ValueError("`--clear`では値を指定しない")
+    if args.key not in _config_settings.MUTABLE_KEY_DEFAULTS:
+        raise _next_action.ActionableError(
+            f"変更できない設定キーを指定した: {args.key}",
+            next_action=f"変更可能なキーから選び直す: {', '.join(_config_settings.MUTABLE_KEY_DEFAULTS)}",
+        )
+    changed = clear_mutable_setting(args.key)
+    default = config_defaults.default_value(args.key)
+    _verify_saved_setting(args.key, default)
+    shown = env_values.public(args.key, default) or "空文字列"
+    result = "設定を既定値へ戻した" if changed else "保存値は無く、既に既定値に従っている"
+    _outcome.report_success(f"{result}: {args.key}（既定値: {shown}）")
 
 
 def _cmd_config_get_account(args: argparse.Namespace) -> None:
@@ -643,8 +703,9 @@ def _cmd_config_set(args: argparse.Namespace) -> None:
     if account is not None or clear:
         try:
             if account is None:
-                raise ValueError("`--clear`は`--account`と一緒に指定する")
-            _cmd_config_set_account(args)
+                _cmd_config_clear(args)
+            else:
+                _cmd_config_set_account(args)
         except ValueError as error:
             action = (
                 error.next_action
@@ -681,7 +742,10 @@ def _cmd_config_set(args: argparse.Namespace) -> None:
     value = _config_settings.normalize_setting(args.key, args.value)
     save_mutable_settings({args.key: value})
     _verify_saved_setting(args.key, value)
-    _outcome.report_success(f"設定を更新した: {args.key}={env_values.public(args.key, value)}")
+    following = ""
+    if config_defaults.follows_default(args.key) and value == config_defaults.default_value(args.key):
+        following = "（既定値と同じため保存せず、既定値に従う）"
+    _outcome.report_success(f"設定を更新した: {args.key}={env_values.public(args.key, value)}{following}")
 
 
 def _verify_saved_setting(key: str, value: str, *, account: str | None = None) -> None:
@@ -824,7 +888,11 @@ def build_parser(config: argparse.ArgumentParser) -> None:
     set_.add_argument("key", metavar="KEY", help=f"変更可能なキー: {', '.join(_config_settings.MUTABLE_KEY_DEFAULTS)}")
     set_.add_argument("value", metavar="VALUE", nargs="?", help="設定する値。モデルの複数候補はASCIIカンマ区切りで指定する。")
     set_.add_argument("--account", metavar="ACCOUNT", help=_ACCOUNT_HELP)
-    set_.add_argument("--clear", action="store_true", help="`--account`の行からKEYの値を消し、既定値へ戻す。")
+    set_.add_argument(
+        "--clear",
+        action="store_true",
+        help="KEYの保存値（共有設定を含む）を消し、既定値へ戻す。`--account`と組むとその行からKEYの値を消す。",
+    )
     engine_order = _atk_help.add_command(sub, "engine-order", **_atk_help.HELP["atk config engine-order"])
     engine_order.add_argument(
         "engine_order",

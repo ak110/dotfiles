@@ -136,6 +136,24 @@ def test_settings_reach_other_clone_but_host_values_stay(hosts, capsys):
     assert hosts.local("b") == {}
 
 
+def test_clear_removes_shared_and_leftover_host_values_for_every_clone(hosts, capsys):
+    hosts.use("a")
+    assert _main(hosts.tmp_path, "config", "set", "claude_code_mode", "false") == 0
+    hosts.write_local("a", {"claude_code_mode": "false", "serve_port": "30001"})
+    assert _main(hosts.tmp_path, "config", "set", "claude_code_mode", "--clear") == 0
+    shared = json.loads((hosts.notes["a"] / config_settings.SHARED_SETTINGS_FILENAME).read_text(encoding="utf-8"))
+    assert "claude_code_mode" not in shared
+    assert hosts.local("a") == {"serve_port": "30001"}
+    hosts.use("b")
+    capsys.readouterr()
+    assert _main(hosts.tmp_path, "config", "get", "claude_code_mode") == 0
+    assert capsys.readouterr().out == config_settings.MUTABLE_KEY_DEFAULTS["claude_code_mode"] + "\n"
+    assert _main(hosts.tmp_path, "config", "set", "review_model", "codex:sol/medium") == 0
+    assert _main(hosts.tmp_path, "config", "set", "review_model", config_settings.MUTABLE_KEY_DEFAULTS["review_model"]) == 0
+    shared = json.loads((hosts.notes["b"] / config_settings.SHARED_SETTINGS_FILENAME).read_text(encoding="utf-8"))
+    assert "review_model" not in shared
+
+
 def test_show_does_not_contact_remote(hosts, monkeypatch):
     hosts.use("a")
     run_git = sync.run_git

@@ -104,7 +104,8 @@ def test_engine_orders_save_exact_six_stage_values_and_preserve_write(tmp_path, 
     _write_config(tmp_path, kept)
     assert _main(tmp_path, "config", "engine-order", name) == 0
     assert not capsys.readouterr().err
-    assert _saved(tmp_path) == {**kept, **expected}
+    pinned = {key: value for key, value in expected.items() if value != config_settings.MUTABLE_KEY_DEFAULTS[key]}
+    assert _saved(tmp_path) == {**kept, **pinned}
     assert _main(tmp_path, "config", "get", *expected) == 0
     assert capsys.readouterr().out.splitlines() == list(expected.values())
 

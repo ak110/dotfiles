@@ -1,0 +1,54 @@
+"""既定値と同じ値を保存せず、保存値を消して既定値へ戻す判定と削除を持つ。  pyfltr: allow-comment"""
+
+from __future__ import annotations
+
+from agent_toolkit._atk import config_settings, config_shared_migration
+
+
+def follows_default(key: str) -> bool:
+    """既定値と同じ値を保存せず、`--clear`で既定値へ戻せるキーかを返す。
+
+    アカウントごとの設定は端末の値を持たない。表を持つ設定は既定値が空の表であり、戻すと全ての行を消すため除く。
+    pyfltr: allow-comment
+    """
+    return (
+        key in config_settings.MUTABLE_KEY_DEFAULTS
+        and key not in config_settings.ACCOUNT_SETTING_ENGINE
+        and key not in _TABLE_SETTING_KEYS
+    )
+
+
+_TABLE_SETTING_KEYS = config_settings.SPLIT_SETTING_KEYS | {"account_settings"}
+
+
+def partition_default_values(updates: dict[str, str]) -> tuple[dict[str, str], frozenset[str]]:
+    """正規化済みの更新を、書き込む値と既定値と同じ値のキーへ分ける。
+
+    既定値と同じ値を書くと既定値を固定し、後で既定値を変えてもそのホストだけ古い値で動くため、キーを消して既定値に従わせる。
+    pyfltr: allow-comment
+    """
+    defaults = frozenset(key for key, value in updates.items() if follows_default(key) and value == default_value(key))
+    return {key: value for key, value in updates.items() if key not in defaults}, defaults
+
+
+def remove_saved_keys(keys: frozenset[str]) -> bool:
+    """端末の設定ファイルと共有設定からキーを消し、保存内容が変わったかを返す。  pyfltr: allow-comment"""
+    if not keys:
+        return False
+    changed = False
+    shared_keys = keys & config_settings.SHARED_SETTING_KEYS
+    if shared_keys and (path := config_shared_migration.shared_write_path()) is not None:
+        changed = config_shared_migration.update_shared_settings(
+            path, lambda current: {key: value for key, value in current.items() if key not in shared_keys}
+        )
+    local_path = config_settings.config_file_path()
+    with config_settings.local_config_lock(local_path):
+        config = config_settings.load_config_strict()
+        if keys & config.keys():
+            config_settings.write_config_locked(local_path, {key: value for key, value in config.items() if key not in keys})
+            changed = True
+    return changed
+
+
+def default_value(key: str) -> str:
+    return config_settings.normalize_setting(key, config_settings.mutable_setting_default(key))
