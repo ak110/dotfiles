@@ -500,6 +500,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
                             runtime_environment.environment(),
                             self._state_root(),
                         )
+                    session.label = display_label
                     if record_candidate := HANDOFF_CANDIDATE.get():
                         await record_candidate(session)
                     session.engine = engine

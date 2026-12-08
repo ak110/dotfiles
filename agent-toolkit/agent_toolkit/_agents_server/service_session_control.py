@@ -27,7 +27,7 @@ from agent_toolkit._agents_server.service_force import _force_target
 from agent_toolkit._agents_server.service_session_local import _RESULT, ServiceLocalSessionControl
 from agent_toolkit._agents_server.service_session_move import _caller_payload, _restore_caller
 from agent_toolkit._agents_server.shared_layout import valid_session_id
-from agent_toolkit._common import connection_limit, runtime_environment, session_registry
+from agent_toolkit._common import connection_limit, registry_forwarding, runtime_environment, session_registry
 from agent_toolkit._common.next_action import ActionableError
 
 if TYPE_CHECKING:
@@ -160,6 +160,81 @@ class ServiceSessionControl(ServiceLocalSessionControl):  # pylint: disable=abst
                     }
                 )
         return {"sessions": sessions, "unreachable": unreachable}
+
+    async def _owner_release(self, identifier: str) -> bool:
+        """生存中の別の世代が記録を持つ終了済みsessionの登録を、その世代に解放させる。  pyfltr: allow-comment
+
+        依頼を受けられない版の世代、応答しない世代、解放を断った世代では偽を返し、呼び出し側は従来の拒否を返す。
+        """
+        resolution, executing = await run_file_operation(_terminal_record, identifier, self.directory.parent.parent)
+        instance = resolution.server_instance
+        if (
+            resolution.state is not session_registry.Resolution.TERMINAL
+            or instance is None
+            or instance == self.target["server_instance"]
+            or executing
+        ):
+            return False
+        target = self._known_owner(instance)
+        if target is None or target["generation"] == self.generation:
+            return False
+        try:
+            reply = await service_rpc.request(
+                target, "release_terminal", {"session_id": identifier}, timeout=_OWNER_PROBE_SECONDS
+            )
+        except (OSError, EOFError, TimeoutError, RuntimeError) as error:
+            _LOG.warning(
+                "終了済みsessionの登録の解放を記録元の世代へ依頼できませんでした: session_id=%s generation=%s %s: %s",
+                identifier,
+                target["generation"],
+                type(error).__name__,
+                error,
+            )
+            return False
+        return isinstance(reply, dict) and reply.get("released") is True
+
+    async def _release_unheld_terminal(self, identifier: str) -> bool:
+        return (await self.release_terminal(identifier, retain_result=True)).get("released") is True
+
+    async def release_terminal(self, identifier: str, *, retain_result: bool = False) -> dict:
+        """別の世代が`stop`を受けた終了済みsessionについて、この世代が書き手である登録を解放する。  pyfltr: allow-comment
+
+        会話がsessionの状態を持てば、その会話の`stop`で破棄する（`retain_result`は`stop`と同じ意味）。
+        どの会話も持たなければ、登録の書き手はこの世代だけなので、登録だけを解放する。
+        実行中、再開の受付中、移譲中、実行プロセスの生存中、記録の書き手が別の世代のsessionは解放しない。
+        """
+        if not valid_session_id(identifier):
+            return {"released": False}
+        state_root = self.directory.parent.parent
+        async with self._locks.setdefault(identifier, asyncio.Lock()):
+            resolution, executing = await run_file_operation(_terminal_record, identifier, state_root)
+            moving = self._moving.get(identifier)
+            if (
+                resolution.state is not session_registry.Resolution.TERMINAL
+                or resolution.server_instance != self.target["server_instance"]
+                or resolution.resume_pending
+                or executing
+                or (moving is not None and not moving.done())
+            ):
+                return {"released": False}
+            conversation = self.managers.holder(identifier)
+            if conversation is None:
+                released = await run_file_operation(
+                    _release_unheld, identifier, state_root, (self.target["server_instance"], resolution.recorded_turn_seq)
+                )
+                return {"released": released}
+            manager = conversation.manager
+            session = manager.sessions.get(identifier)
+            if (session is not None and not session.terminal) or identifier in manager._service_paused:
+                return {"released": False}
+            gate = conversation.runtime.gate if conversation.runtime else None
+            with self.managers._bound(conversation):
+                try:
+                    async with gate.admit(new_turn=False, session_id=identifier) if gate else contextlib.nullcontext():
+                        await manager.stop(identifier, retain_result=retain_result)
+                except service_turns.MoveRequired:
+                    return {"released": False}
+            return {"released": True}
 
     def owns(self, parent: str, identifier: str) -> bool:
         conversation = self.managers.conversations.get(parent)
@@ -485,3 +560,16 @@ class ServiceSessionControl(ServiceLocalSessionControl):  # pylint: disable=abst
                 ),
             )
         return None
+
+
+def _terminal_record(identifier: str, state_root: pathlib.Path) -> tuple[session_registry.SessionResolution, bool]:
+    resolution = session_registry.resolve(identifier, state_root=state_root)
+    return resolution, any(process.exists() for process in resolution.executor_processes)
+
+
+def _release_unheld(identifier: str, state_root: pathlib.Path, expected_owner: tuple[str, int | None]) -> bool:
+    owner = registry_forwarding.PublicationIdentity(
+        session_registry.owner_process(), session_registry.owner_server_instance(), session_registry.effort_receiver()
+    )
+    with registry_forwarding.bind(None, owner=owner):
+        return session_registry.release(identifier, reason="stopped", state_root=state_root, expected_owner=expected_owner)

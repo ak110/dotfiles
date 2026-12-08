@@ -78,7 +78,8 @@ REPLY_NEXT_ACTIONS = {
         "前任には未配送。handoff_fromとhandoff_record_onlyに元の入力をpromptとして添えて後任を起動し、"
         "後任の最初のturnへ届ける。"
         "起動応答を失ったら、前任のshowが返すhandoff_request_idでstart_statusを照会する。"
-        "pending・unknownの間は再起動も配送もしない。failedを確認し再起動するときは、そのIDをhandoff_retry_failedで指定する"
+        "起動の処理が打ち切られた要求は、照会の時に後任の候補の状態からstartedかfailedへ確定する。"
+        "pending・unknown（成否不明）の間は再起動も配送もしない。failedを確認し再起動するときは、そのIDをhandoff_retry_failedで指定する"
     ),
     "reply_failed": "新しいturnを開始できなかった。`atk agents wait`で終了時の結果を受領して原因を確かめてから次の操作を選ぶ",
     "reply_duplicate": "同じ配送IDの指示は受理済みのため配送していない。再送せず、`atk agents wait`で結果を受け取る",

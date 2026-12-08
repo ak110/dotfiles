@@ -6,6 +6,7 @@ import pytest
 from mcp.types import CallToolRequestParams, CallToolResult, TextContent
 
 from agent_toolkit._agents_server import manager_start, service_start_requests, session_handoff
+from agent_toolkit._common import session_registry
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing.agents_server_support import _complete, _manager_with_fake
 
@@ -393,3 +394,85 @@ async def test_successor_of_a_handed_off_launcher_may_hand_off_its_children(tmp_
     assert not await requests.succeeds(broken, unrelated)
     (requests.directory / requests.handoff_id(broken)).write_text("[]", encoding="utf-8")
     assert not await requests.succeeds(broken, unrelated)
+
+
+_PREDECESSOR, _CANDIDATE = "01a253c4-0f6e-7c1a-9d2b-3e4f5a6b7c8d", "01a253f8-4643-7810-9350-4fe38dfab698"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("candidate_status", "expected"),
+    [(None, "failed"), ("failed", "failed"), ("running", "started"), ("completed", "started"), ("unregistered", "unknown")],
+)
+async def test_abandoned_handoff_settles_from_the_candidate_state(tmp_path, monkeypatch, candidate_status, expected):
+    """世代交代で起動の処理が打ち切られた引き継ぎを、照会の時に後任の候補の状態で確定する。  pyfltr: allow-comment
+
+    2026-12-08、起動の処理の世代が交代で終わり、`start_status`が`unknown`のまま同じ前任から起動し直せなかった。
+    候補が無いか失敗なら同じ前任からの`handoff_retry_failed`を許し、候補が動いていれば二重に起動しない。
+    候補の状態を読めない時だけ`unknown`を残す。
+    """
+    monkeypatch.setattr(service_start_requests, "process_alive", lambda process: process == "new")
+    directory = tmp_path / "services" / "agents-server"
+    old = service_start_requests.StartRequests(directory, "old")
+    new = service_start_requests.StartRequests(directory, "new")
+    record = await old.reserve_handoff("owner", _PREDECESSOR, str(tmp_path))
+    if candidate_status is not None:
+        await old.update_handoff(_PREDECESSOR, {**record, "candidate": _CANDIDATE})
+    if candidate_status not in {None, "unregistered"}:
+        session_registry.publish(
+            _CANDIDATE,
+            state=session_registry.PublicationState.from_status(
+                candidate_status, result_available=candidate_status != "running"
+            ),
+            cwd=str(tmp_path),
+            turn_seq=1,
+            state_root=tmp_path,
+        )
+    request_id = new.handoff_id(_PREDECESSOR)
+
+    async def unexpected_start(_params):
+        pytest.fail("照会が起動を実行した")
+
+    async def status(request):
+        query = CallToolRequestParams(name="start_status", arguments={"request_id": request})
+        return (await new.call("owner", query, unexpected_start)).structured_content
+
+    settled = await status(request_id)
+    assert settled["request_status"] == expected
+    assert (await status(request_id)) == settled
+    if expected == "started":
+        assert settled["session_id"] == _CANDIDATE
+        with pytest.raises(ActionableError, match="引き継ぎ済み"):
+            await new.reserve_handoff("owner", _PREDECESSOR, str(tmp_path), retry_failed=request_id)
+    elif expected == "failed":
+        assert settled["diagnostics"][0] == service_start_requests.HANDOFF_FAILED
+        if candidate_status == "failed":
+            assert _CANDIDATE in settled["diagnostics"][1]
+        retry = await new.reserve_handoff("owner", _PREDECESSOR, str(tmp_path), retry_failed=request_id)
+        assert retry["attempt"] == 2
+    else:
+        assert settled["handoff_candidate"] == _CANDIDATE
+        with pytest.raises(ActionableError, match="受付済み"):
+            await new.reserve_handoff("owner", _PREDECESSOR, str(tmp_path), retry_failed=request_id)
+
+
+@pytest.mark.asyncio
+async def test_handoff_candidate_carries_the_successor_label_when_recorded(tmp_path):
+    """後任の候補を引き継ぎの記録へ書く時点で、前任から引き継ぐlabelが候補に付いている。  pyfltr: allow-comment
+
+    2026-12-08、失敗した候補の記録のlabelが空で、候補を前任にした後任のlabelが`delegate`になった。
+    """
+    recorded: list[str] = []
+
+    async def record_candidate(candidate):
+        if candidate is not None:
+            recorded.append(candidate.label)
+
+    async with _manager_with_fake("codex") as (manager, _backend):
+        token = manager_start.HANDOFF_CANDIDATE.set(record_candidate)
+        try:
+            response = await manager.start("execute", "調査", str(tmp_path), label="lane-05-usability-review")
+        finally:
+            manager_start.HANDOFF_CANDIDATE.reset(token)
+    assert response["label"] == "lane-05-usability-review"
+    assert recorded == ["lane-05-usability-review"]

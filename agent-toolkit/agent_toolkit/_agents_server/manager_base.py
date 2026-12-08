@@ -7,7 +7,7 @@ import datetime
 import json
 import logging
 import pathlib
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
 from agent_toolkit._agents_server import (
@@ -77,6 +77,7 @@ class ManagerBase:
         self.stopped_sessions: dict[str, SessionResumeState] = {}
         self._pending_resumes: dict[str, PendingResume] = {}
         self._service_paused: set[str] = set()
+        self.release_by_owner: Callable[[str], Awaitable[bool]] | None = None
         self._recovery_initialized = False
         self._recovery_targets: set[str] = set()
         self._recovery_attempts: dict[str, asyncio.Task[SessionState]] = {}

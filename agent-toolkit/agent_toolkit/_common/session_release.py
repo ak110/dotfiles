@@ -138,7 +138,13 @@ async def process_requests(
     *,
     state_root: pathlib.Path | None = None,
     requests: Sequence[tuple[pathlib.Path, dict[str, Any]]] | None = None,
+    release_unheld: Callable[[str], Awaitable[bool]] | None = None,
 ) -> None:
+    """所有する担当の解放要求に応答する。  pyfltr: allow-comment
+
+    `release_unheld`は、どの会話も保持しない終了済みの担当について、記録の書き手として登録だけを解放する。
+    渡さない場合と解放しない場合は応答せず、要求側の期限で保持の理由を返させる。
+    """
     for request, payload in pending(state_root) if requests is None else requests:
         response_path = request.with_suffix(".release-response")
         try:
@@ -160,6 +166,12 @@ async def process_requests(
                     )
                     if current_processes and not current_processes[0].compatible_with(original_owner):
                         response["error"] = "要求後に所有または終了状態が変わった"
+                        registry_requests.respond(request, response_path, response)
+                    elif (
+                        resolution.state is session_registry.Resolution.TERMINAL
+                        and release_unheld is not None
+                        and await release_unheld(session_id)
+                    ):
                         registry_requests.respond(request, response_path, response)
                 continue
             digest, _processes = _record(session_id, state_root)

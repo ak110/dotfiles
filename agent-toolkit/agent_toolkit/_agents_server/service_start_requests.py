@@ -19,7 +19,7 @@ from agent_toolkit._agents_server.mcp_transport import AgentsServerMCP
 from agent_toolkit._agents_server.service_transport import process_alive
 from agent_toolkit._agents_server.session_errors import START_FAILURE_KEY
 from agent_toolkit._agents_server.shared_roots import valid_session_id
-from agent_toolkit._common import agents_server_tools, file_lock
+from agent_toolkit._common import agents_server_tools, file_lock, session_registry
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._common.next_action import ActionableError
@@ -28,6 +28,7 @@ _LOG = logging.getLogger(__name__)
 _USE_SAME_ID = "同じ要求IDで`start_status`を照会する。成否不明の要求を別のIDで起動し直さない"
 _HANDOFF_PREFIX = "handoff-"
 HANDOFF_FAILED = "後任を起動できませんでした"
+_HANDOFF_ABANDONED = "起動の処理が打ち切られた（後任のsessionは作られていない）"
 
 
 def handoff_failure_diagnostics(response: dict[str, Any]) -> list[str]:
@@ -80,6 +81,7 @@ def handoff_completed_error(predecessor: str, successor: str) -> ActionableError
 class StartRequests:
     def __init__(self, directory: pathlib.Path, process: str) -> None:
         self.directory = directory / "start-requests"
+        self._state_root = directory.parent.parent
         self.process = process
         self.tasks: set[asyncio.Task[Any]] = set()
         # 非同期受付の引き継ぎが、同期の起動経路で前任ごとの記録を予約するのを待つ。  # pyfltr: allow-comment
@@ -141,6 +143,53 @@ class StartRequests:
     async def update_handoff(self, predecessor: str, record: dict[str, Any]) -> None:
         await run_file_operation(atomic_write, self.directory / self.handoff_id(predecessor), json.dumps(record))
 
+    def _settle_abandoned(self, path: pathlib.Path) -> dict | None:
+        """打ち切られた引き継ぎを、後任の候補の状態で成功か失敗に確定して保存する。  pyfltr: allow-comment
+
+        世代交代などで起動の処理が外から止められると、記録は`pending`のまま残る。
+        候補が無ければ後任は作られておらず、候補が失敗で終わっていれば後任は動いていないため、失敗として同じ前任からの
+        `handoff_retry_failed`を許す。候補が実行中か終了済み（失敗以外）なら成功とし、二重に起動しない。
+        候補の状態を読めなければ`unknown`のまま残す。
+        """
+        with (self.directory / "reserve.lock").open("a+", encoding="utf-8") as lock:
+            file_lock.acquire_lock(lock)
+            try:
+                record = _read(path)
+                if record is None or not _abandoned(record):
+                    return record
+                predecessor = path.name.removeprefix(_HANDOFF_PREFIX)
+                candidate = record.get("candidate")
+                if candidate is None:
+                    record = {**record, "state": "failed", "diagnostics": [HANDOFF_FAILED, _HANDOFF_ABANDONED]}
+                    session_registry.finish_handoff(predecessor, None, state_root=self._state_root)
+                else:
+                    try:
+                        resolution = session_registry.resolve(candidate, state_root=self._state_root)
+                    except ValueError:
+                        return record
+                    ended = resolution.state in {
+                        session_registry.Resolution.TERMINAL,
+                        session_registry.Resolution.RELEASED,
+                    }
+                    status = resolution.resume_info.status if resolution.resume_info is not None else None
+                    if resolution.state is session_registry.Resolution.RUNNING or (ended and status not in {None, "failed"}):
+                        record = {**record, "state": "started", "result": {"session_id": candidate, "cwd": record["cwd"]}}
+                        session_registry.finish_handoff(predecessor, candidate, state_root=self._state_root)
+                    elif ended and status == "failed":
+                        record = {
+                            **record,
+                            "state": "failed",
+                            "diagnostics": [HANDOFF_FAILED, f"後任の候補 {candidate} は失敗で終了した（status: failed）"],
+                        }
+                        session_registry.finish_handoff(predecessor, None, state_root=self._state_root)
+                    else:
+                        return record
+                    record.pop("candidate", None)
+                atomic_write(path, json.dumps(record))
+                return record
+            finally:
+                file_lock.release_lock(lock)
+
     async def call(
         self,
         owner: str,
@@ -161,6 +210,8 @@ class StartRequests:
             if handoff is not None:
                 key, attempt = handoff
                 record = await self._owned_record(owner, self.directory / key)
+                if record is not None and _abandoned(record):
+                    record = await run_file_operation(self._settle_abandoned, self.directory / key)
                 if record is None or attempt > record.get("attempt", 1):
                     return _response(request_id, None)
                 if attempt < record.get("attempt", 1):
@@ -381,6 +432,11 @@ def _handoff_status_id(value: object) -> tuple[str, int] | None:
         return None
     attempt = int(number)
     return (key, attempt) if attempt > 1 else None
+
+
+def _abandoned(record: dict) -> bool:
+    # 処理が自ら書いた`unknown`は応答を失った成否不明で、後任の有無を候補から判定できないため確定しない。  pyfltr: allow-comment
+    return record.get("digest") == "handoff" and record["state"] == "pending" and not process_alive(record["process"])
 
 
 def _read(path: pathlib.Path) -> dict | None:
