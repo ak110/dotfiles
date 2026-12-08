@@ -39,7 +39,7 @@ process-loopは、ユーザーが望んだ要件を実装し、数時間後に�
 - レーンへの指示を改めた時と複数のレーンにまたがる判断を決めた時は、同じturnで`judgment directive`に対象・変えた条件・根拠を残す。
 - 所有を変える操作（`atk lane`、`atk agents`の起動・送信・停止、WIの状態の変更）も`atk`で行う。
   MCPツールでは担当を起動しない（所有がオーケストレーターの会話に付く）。
-  `agents start`・`send-message`の引数は、クォートしたヒアドキュメントでファイルへ書き`--arguments-file`で渡す。
+  `agents start`・`send-message`の引数は、シェルの展開を避けてクォートしたヒアドキュメントでファイルへ書き`--arguments-file`で渡す。
 - オーケストレーターの会話に書いてもユーザーは答えない。
   ユーザーにしか決められない目的・要件・選好・認可が要る時は`agent-toolkit:confirm-with-user`の個別UWIで問いを1つ残し、答えを待つ間も他のレーンを進める。
 - ユーザーの次の操作が変わる時（個別UWIで問いを残した時など）だけ、`atk serve notify --title <詳細を含まない題名> --url <画面のパス>`で通知を送る。
@@ -72,7 +72,7 @@ process-loopは、ユーザーが望んだ要件を実装し、数時間後に�
 
 - レーンは`atk lane create --lane lane-<先頭WIのID> --wi <WI>`で作り、担当を`agents start`で起動する。
   既存のレーンへは今の割当も`--wi`に並べて足し、次の統合で`commands: []`とする。
-  起動引数は`subagent_md_path: exec`、`cwd`はレーンの作業ツリー、`whole_contract_path`はオーケストレーターが書く作業契約（管理下のレーンであることと対象のWI）とする。
+  起動引数は`subagent_md_path: exec`、`cwd`はレーンの作業ツリー、`whole_contract_path`はオーケストレーターが書く作業契約（process-loopのオーケストレーターが管理するレーンであることと、対象のWI）とする。
   `extra_params`に`担当種別: レーン担当`、`所有登録`、`統合先worktree`、`統合先branch`、`レーン識別子`、`環境構築: レーン担当が実行`を渡す。
 - 担当は相の区切りを`atk lane report`のファイルで報告する（`agent-toolkit:delegate/roles/exec.subagent.md`「レーンの相の報告」）。
   オーケストレーターは報告とGitの事実を読み、計画を受け入れたら`instruction: 実装開始`、統合準備を受け入れたら`instruction: 統合許可`と承認HEADの`supplement`を`agents send-message`で送る。
@@ -81,7 +81,7 @@ process-loopは、ユーザーが望んだ要件を実装し、数時間後に�
 - dotfilesの公開担当の返却を受けたら、`agent-toolkit:process-loop-upkeep/references/dotfiles-publication.md`で公開単位ごとの全ホストの区分を検収する。
 - 統合と公開を終えたレーンは`atk lane delete`で片付け、残りと誤動作・破損時の回復は`agent-toolkit:process-loop-upkeep/references/resource-recovery.md`に従う。
 - 担当の終了は`atk agents wait`で待たず、コマンドもバックグラウンドで実行せずにturnを終える（残ると伝言が届かない）。
-- 担当が待ち条件を書いた`blocked`を報告したら、その条件を観測して担当へ伝える主体（オーケストレーター）と契機を決める。
+- 担当が待ち条件を書いた`blocked`を報告したら、受け取った時点で、その条件を観測して担当へ伝える主体（オーケストレーター）と契機を決める。
   待っても解消しない判断事項は待ちにせず、その場で決めるか事前承認型UWIにする。
 
 ## 定期の仕事
