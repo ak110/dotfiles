@@ -118,17 +118,23 @@ def _read_script(path: str, cwd: str) -> str | None:
         return None
 
 
+def _heredoc_feeds_ssh_shell(command: str, operator_start: int) -> bool:
+    line_start = command.rfind("\n", 0, operator_start) + 1
+    simple_command = re.split(r"\|\||&&|[|;&]", command[line_start:operator_start])[-1]
+    try:
+        tokens = tuple(shlex.split(simple_command))
+    except ValueError:
+        return False
+    return bool(tokens) and pathlib.PurePosixPath(tokens[0]).name == "ssh" and _reads_script_from_stdin(tokens)
+
+
 def _remote_scripts(command: str, cwd: str) -> list[str]:
     scripts = [script for path in _stdin_script_paths(command) if (script := _read_script(path, cwd)) is not None]
-    for invocation in extract_bash_invocations(command):
-        tokens = invocation.static_tokens
-        if (
-            invocation.inline_input
-            and tokens
-            and pathlib.PurePosixPath(tokens[0]).name == "ssh"
-            and _reads_script_from_stdin(tokens)
-        ):
-            scripts.extend(command[body.start : body.end] for body in heredoc_bodies(command))
+    scripts.extend(
+        command[body.start : body.end]
+        for body in heredoc_bodies(command)
+        if _heredoc_feeds_ssh_shell(command, body.operator_start)
+    )
     return scripts
 
 
