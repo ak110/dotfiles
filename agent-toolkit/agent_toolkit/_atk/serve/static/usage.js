@@ -235,7 +235,9 @@ function renderAccountSettings(section, engine, suffix, members, stopped) {
   heading.id = `${prefix}-heading`;
   group.setAttribute("aria-labelledby", heading.id);
   group.append(heading);
+  const guardOff = items.some(item => item.key === `${engine}_worker_quota_guard` && item.value === "false");
   for (const item of items) {
+    if (guardOff && MARGIN_KEYS.has(item.key)) continue;
     const id = `${prefix}-${item.key}`;
     const statusId = accountStatusId(prefix, item.key);
     const write = accountWrites.get(statusId);
