@@ -620,8 +620,22 @@ def test_ci_push_without_review_table_counts_the_first_run_of_the_pushed_commit(
             ),
             (_PUSH_WAIT.replace(f" --sha '{_PUSHED}'", ""), f"CI: completed/success {_PUSH_URL}3"),
         ],
+        [
+            (
+                _PUSH_BASELINE.replace(f"--source-ref '{_PUSHED}'", "--source-ref HEAD"),
+                "[wait_ci] baseline保存: /ci/develop.json (0件)\n",
+            ),
+            (_PUSH_WAIT, f"CI: completed/success {_PUSH_URL}3"),
+        ],
     ],
-    ids=["rerun-of-the-same-commit", "baseline-of-another-record", "follow-cancelled", "other-sha", "unresolved-sha"],
+    ids=[
+        "rerun-of-the-same-commit",
+        "baseline-of-another-record",
+        "follow-cancelled",
+        "other-sha",
+        "unresolved-sha",
+        "baseline-sha-unresolved-wait-sha-only",
+    ],
 )
 def test_ci_push_is_not_first_without_an_empty_baseline_of_the_same_record(steps: list[tuple[str, str]]) -> None:
     family = _family(steps)

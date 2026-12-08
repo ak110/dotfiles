@@ -394,10 +394,7 @@ def _ci_publication_scope(
             return None
     if "--ref" in command and (provided_ref is None or _ci_ref(provided_ref) != ref):
         return None
-    if "--sha" in command and (provided_sha is None or sha not in {None, provided_sha}):
-        return None
-    sha = sha or provided_sha
-    if sha is None:
+    if sha is None or "--sha" in command and provided_sha != sha:
         return None
     expected = _ci_repository(run_url).split("/actions/runs/", 1)[0].split("/-/pipelines/", 1)[0]
     if "/" in repository and (repository == expected or expected == f"github.com/{repository}"):

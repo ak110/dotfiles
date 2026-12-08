@@ -19,8 +19,8 @@
 `first_pass` の `stage: ci` で初回失敗だった単位には、記録が示した `run_url` が付く。
 [公開時のbaseline](../../agent-toolkit/skills/publish-changes/SKILL.md#baselineの作成)は、push前に同じリポジトリ・宛先ref・コミットで見つかったrunのID一覧である。
 同じ会話の記録で、その一覧が空のbaselineを書き、同じbaselineを指定したCI待機で正式結果を得た場合だけ初回に数える。
-コミットは`--sha`、40桁の`--source-ref`、待機の`--sha`の順に取り、宛先refは`refs/heads/`付きへそろえる。
-コミットを特定できない待機、`--follow-cancelled`の待機、別の会話が書いたbaselineの待機は初回に数えない。
+コミットはbaselineを書いた呼び出しの`--sha`か40桁の`--source-ref`から取り、宛先refは`refs/heads/`付きへそろえる。
+baselineのコミットを特定できない待機（待機の`--sha`だけで補わない）、待機の`--sha`がbaselineと異なる待機、`--follow-cancelled`の待機、別の会話が書いたbaselineの待機は初回に数えない。
 実行レビューの記録から作業の計画、対象リポジトリ、宛先ref、レビュー済みコミットが一致すると特定できる場合は、単位をその管理表（`table:<管理表>:<job>`）とする。
 特定できない場合は、pushしたコミットの単位（`push:<リポジトリ>:<宛先ref>:<SHA>:<job>`）とする。
 process-loopではレーンが審査するのはレーンブランチのHEADで、公開担当がpushするのは統合後のSHAのため、多くはコミットの単位になる。
