@@ -8987,7 +8987,7 @@
   "dot_codex_config_test.py": {
     "chezmoiのCodex設定原本`modify_private_config.toml`の評価結果を検証する。 原本を置く`.chezmoi-source/`はpytestの通常の収集から外れる隠しディレクトリのため、リポジトリ直下へ置く。": 1,
     "chezmoiの実行結果へ共有設定を反映し、無関係なユーザー設定を保持する。": 1,
-    "コンテキスト設定の有無と値によらず指定値を反映し、無関係な設定を保つ。 固定値の目的と、値を変える前に観測する条件は`docs/development/concepts-codex-context.md`「Codexのコンテキスト長設定」にある。 このテストは生成値だけを確かめ、目的（圧縮の頻度と待ち時間）の達成は確かめない。": 1,
+    "コンテキスト設定の有無と値によらず指定値を反映し、無関係な設定を保つ。 固定値の目的は`docs/development/concepts-codex-context.md`、値を変える前に観測する条件は`docs/development/design-hooks-compaction-resume.md`の「Codexのコンテキスト長設定」にある。 このテストは生成値だけを確かめ、目的（圧縮の頻度と待ち時間）の達成は確かめない。": 1,
     "マウスホイールの移動量を浮動小数点数の5.0にし、Codexが書いた他の`tui`キーを再適用後も保持する。 codex 0.165.0では値が1イベントあたりの行数になり、正の有限数でない値は起動時に拒否される。": 1
   },
   "dot_config_herdr_config_test.py": {
