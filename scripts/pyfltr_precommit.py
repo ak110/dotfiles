@@ -113,7 +113,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--integration",
         metavar="BASE",
-        help="統合先のコミットからHEADまでに変わったファイルのlintと、変わったモジュールを使う試験（試験の補助モジュールを1段たどる。browser・perf_controlsの印を含む）を実行する。",
+        help="統合先のコミットからHEADまでに変わったファイルのlintと、変わったモジュールを使う試験（試験の補助モジュールを1段たどる。perf_controlsの印を含み、browserの印は試験が直接使うファイルの分だけを含む）を実行する。",
     )
     parser.add_argument(
         "--verification-manages-slot",
