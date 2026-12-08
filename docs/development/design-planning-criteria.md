@@ -35,7 +35,7 @@ process-wiの全てのレーンで計画を作るのは、add-awi-by-userのAWI�
 - 詳細化した内容を計画側に持ち、WIは要約だけにする案: 情報の二重化が残る。
 - 選定時にメインが詳細化する案: 直列のメインに集中し、レーンで並行できる調査を失う。
 
-詳細化は`atk wi edit --detail`で保存する（[`atk`の出力と操作](concepts-workflows.md#atkの出力と操作)）。
+詳細化は`atk wi edit --detail`で保存する。
 実装着手後は基準本文を変えず、実行レビューは実装時に確定したWI本文を読む。
 `plan-check` の読取検査と `atk wi edit --detail` の保存検査は別である。
 
@@ -50,7 +50,7 @@ process-wiの全てのレーンで計画を作るのは、add-awi-by-userのAWI�
 レーン担当は初版の起草前に`agent-toolkit:write-plan/references/plan-format.md`を全文読む。
 
 計画ファイル固有の要件の追加先は同書へ置く。
-要求の書き方の定義元は[計画ファイルの体裁の扱い](concepts-workflows-lanes.md#計画ファイルの体裁の扱い)のとおり`agent-toolkit:draft-wi/SKILL.md`「通常AWIの本文」とその条件別の節の1か所である。
+要求の書き方の定義元は`agent-toolkit:draft-wi/SKILL.md`「通常AWIの本文」とその条件別の節の1か所である。
 対象WIの`## 完成条件`（入口からの操作と期待結果）を実装前の具体化と自己検収の比較元にし、試験選定は`agent-basics:testing-standards/references/testing-design.md`が所有する。
 利用目的と後続行動を入口からの操作と期待結果の対応付けへ含め、要求の字面と内部構造だけで期待結果が決まることを防ぐ。
 別の台帳や専用評価工程を設ける案は、既存の計画・実装・レビューで判断を共有できるため採らない。

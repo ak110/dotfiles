@@ -15,6 +15,4 @@ WI・委譲・承認・記録・工程管理はagent-toolkitが担い、toolkit�
 - agent-toolkit: ユーザーとのやり取りの作法（確認の要否・時機・出し方、応答の順序や態度）と、作業の進め方（WI、委譲、認可、公開、振り返り、ツール運用）を置く
 - 迷ったときは「ユーザーや工程がなくても、成果物や判断の良し悪しを決める規定か」を問い、決めるならagent-basicsに置く
 
-この基準により、原因分析・レビュー・文書作成の場面での確認と応答の作法はagent-toolkitの入口`atk-mode`と場面ごとのスキルに置く。
-そのスキルは`agent-toolkit:confirm-with-user/SKILL.md`と`agent-toolkit:interpret-user-input/SKILL.md`である。
-報告・回答の正確さと、ユーザー入力を判断材料として検証する基準はagent-basicsの`review-standards`と`writing-standards`に置く。
+個々の規範をこの基準でどのスキルへ置くかは、エージェントが`.claude/skills/edit-dotfiles-norms/references/norm-layer-map.md`で決める。
